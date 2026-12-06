@@ -995,6 +995,9 @@ func resolveExecutableBuildTarget(
 		stats, err := buildFreestanding(inputPath, outputPath, tgt, opt)
 		return nativeBuildTarget{}, true, stats, err
 	}
+	if opt.KernelReturnThunk {
+		return nativeBuildTarget{}, false, nil, fmt.Errorf("kernel return thunks need freestanding")
+	}
 	if opt.Emit == EmitBinary || opt.CodeModel != "" || opt.NoSSE {
 		return nativeBuildTarget{}, false, nil, fmt.Errorf(
 			"--emit bin, --code-model and --no-sse require a freestanding build",
@@ -7043,6 +7046,12 @@ func (p *sourcePrinter) file(file *frontend.FileAST) {
 	if len(file.Imports) > 0 {
 		p.blank()
 	}
+	for _, source := range file.GlobalAssembly {
+		p.line(0, "unsafe global_asm("+quoteTetraString([]byte(source))+")")
+	}
+	if len(file.GlobalAssembly) > 0 {
+		p.blank()
+	}
 	for _, capsule := range file.Capsules {
 		p.targetGuard(capsule.At)
 		p.capsuleDecl(capsule)
@@ -7361,6 +7370,7 @@ func (p *sourcePrinter) associatedTypes(types []frontend.AssociatedTypeDecl) {
 }
 
 func (p *sourcePrinter) globalDecl(g *frontend.GlobalDecl) {
+	p.driverAttributes(0, g.Driver)
 	if g.Extern != "" {
 		p.line(0, publicPrefix(g.Public)+`extern "C":`)
 		header := "static "
@@ -7401,6 +7411,7 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 	name string,
 	indent int,
 ) {
+	p.driverAttributes(indent, fn.Driver)
 	if fn.Extern != "" {
 		p.externFunction(fn, indent)
 		return
@@ -7428,7 +7439,9 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 		}
 		return
 	}
-	if fn.ExportName != "" {
+	derivedExport := fn.Driver.NoMangle || fn.Driver.LinkName != "" ||
+		((fn.Driver.Interrupt || fn.Driver.Weak) && fn.ExportName == fn.Name)
+	if fn.ExportName != "" && !derivedExport {
 		p.line(indent, "@export("+strconv.Quote(fn.ExportName)+")")
 	}
 	typeParams := formatTypeParameters(fn.TypeParams, fn.TypeParamBounds)
@@ -8233,7 +8246,7 @@ func (p *sourcePrinter) formatExprPrec(expr frontend.Expr, parent int) string {
 		if len(e.TypeArgs) > 0 {
 			typeArgs = "<" + strings.Join(formatTypeList(e.TypeArgs), ", ") + ">"
 		}
-		return e.Name + typeArgs + "(" + strings.Join(p.formatArguments(e), ", ") + ")"
+		return sourceCallName(e.Name) + typeArgs + "(" + strings.Join(p.formatArguments(e), ", ") + ")"
 	case *frontend.StructLitExpr:
 		fields := make([]string, 0, len(e.Fields))
 		for _, f := range e.Fields {

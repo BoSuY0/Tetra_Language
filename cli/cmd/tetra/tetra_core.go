@@ -206,6 +206,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	fs.BoolVar(&noSSE, "no-sse", false, "reject floating-point and SIMD instructions")
 	fs.BoolVar(&noSSE, "soft-float", false, "alias for --no-sse")
 	codeModel := fs.String("code-model", "", "x86-64 address model: kernel, small, or large")
+	returnThunk := fs.Bool("kernel-return-thunk", false, "use the Linux x86 return thunk in objects")
 	noPIE := fs.Bool("no-pie", false, "use a fixed image address for Linux x64 executables")
 	explain := fs.Bool(
 		"explain",
@@ -386,6 +387,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		opt.NoPIE = *noPIE
 		opt.Freestanding, opt.NoRedZone = freestanding, *noRedZone
 		opt.NoSSE, opt.CodeModel = noSSE, *codeModel
+		opt.KernelReturnThunk = *returnThunk
 		nativeLink.apply(&opt)
 		applyBuildReportOptions(
 			&opt,
@@ -504,6 +506,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	opt.NoPIE = *noPIE
 	opt.Freestanding, opt.NoRedZone = freestanding, *noRedZone
 	opt.NoSSE, opt.CodeModel = noSSE, *codeModel
+	opt.KernelReturnThunk = *returnThunk
 	nativeLink.apply(&opt)
 	if strings.TrimSpace(*buildManifest) != "" && opt.UsesSystemLinker() {
 		writeValidationDiagnostic(stderr, *diagnostics,

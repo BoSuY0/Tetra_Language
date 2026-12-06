@@ -1,0 +1,57 @@
+module ring
+
+@export("tetra_ring_open")
+func ring_open(head: u32, used: u32) -> i32:
+    if head >= 256u32 || used > 256u32:
+        return -5
+    return 0
+
+@export("tetra_ring_write")
+func ring_write(
+    bytes: *mut u8,
+    head: u32,
+    used_out: *mut u32,
+    source: *const u8,
+    limit: u32
+) -> u32:
+    unsafe:
+        let used = used_out.read()
+        var n: u32 = 0u32
+        while n < limit && used + n < 256u32:
+            let slot = head + used + n & 255u32
+            let dest = bytes.offset(slot as isize)
+            let from = source.offset(n as isize)
+            dest.write(from.read())
+            n = n + 1u32
+        used_out.write(used + n)
+        return n
+
+@export("tetra_ring_peek")
+func ring_peek(bytes: *const u8, head: u32, used: u32, out: *mut u8, limit: u32) -> u32:
+    unsafe:
+        var n: u32 = 0u32
+        while n < limit && n < used:
+            let slot = head + n & 255u32
+            let dest = out.offset(n as isize)
+            let from = bytes.offset(slot as isize)
+            dest.write(from.read())
+            n = n + 1u32
+        return n
+
+@export("tetra_ring_consume")
+func ring_consume(head: *mut u32, used: *mut u32, count: u32) -> void:
+    unsafe:
+        let available = used.read()
+        var n: u32 = count
+        if n > available:
+            n = available
+        head.write(head.read() + n & 255u32)
+        used.write(available - n)
+
+@export("tetra_ring_ioctl")
+func ring_ioctl(request: u32, used: u32, answer: *mut u32) -> i32:
+    if request != 0x80045401u32:
+        return -25
+    unsafe:
+        answer.write(used)
+    return 0

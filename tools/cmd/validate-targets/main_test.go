@@ -88,6 +88,17 @@ func TestValidateTargetsReportRejectsLinuxHostNativeMarkedUnsupported(t *testing
 	}
 }
 
+func TestValidateTargetsReportRejectsFreestandingHostRun(t *testing.T) {
+	targets := defaultTargetsForTest(true)
+	target := &targets[len(targets)-1]
+	target.RunSupported = true
+	target.RunUnsupportedReason = ""
+	err := validateTargetsReport(targetsReportJSON(targets))
+	if err == nil || !strings.Contains(err.Error(), "must not claim host or runtime support") {
+		t.Fatalf("expected freestanding run rejection, got %v", err)
+	}
+}
+
 func TestValidateTargetsReportRejectsWrongOrder(t *testing.T) {
 	raw := targetsReportJSONWithLists(
 		[]string{"windows-x64", "linux-x64", "macos-x64", "wasm32-wasi", "wasm32-web"},
@@ -306,7 +317,7 @@ func freestandingTargetForTest(triple string) targetReportEntry {
 	entry := targetReportEntry{
 		Triple: triple, Status: "build_only", OS: "freestanding", Format: "elf", ExeExt: ".elf",
 		BuildOnly: true, RunMode: "unsupported", RunUnsupportedReason: "requires a boot environment",
-		RuntimeStatus: "none", StdlibStatus: "none",
+		RuntimeStatus: "none", StdlibStatus: "none", UIRuntimeStatus: "unsupported",
 		MemoryBuild: "yes", MemoryLower: "yes", MemoryRun: "no", MemoryRawDiagnostics: "partial",
 		MemoryRegionLowering: "none", MemoryClaimLevel: "build_lower_only",
 	}

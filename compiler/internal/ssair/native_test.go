@@ -68,6 +68,27 @@ func TestNativeSSAKeepsVolatileAtomicAndBarrierInOrder(t *testing.T) {
 	}
 }
 
+func TestNativeSSARawVolatileUsesCompilerFence(t *testing.T) {
+	program, err := plir.NativeFromLegalized(ir.IRFunc{
+		Name: "device", LocalSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRDeviceOperation, Imm64: uint64(ir.DeviceFenceCompiler)},
+			{Kind: ir.IRConstI64, Imm64: 0x1000},
+			{Kind: ir.IRRawLoad, Imm: 8, Volatile: true},
+			{Kind: ir.IRStoreLocal}, {Kind: ir.IRReturn},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := NativeFromPLIR(program)
+	fence, read := fn.Blocks[0].Instructions[0], fn.Blocks[0].Instructions[2]
+	if fence.Effect != EffectBarrier || read.Effect != EffectVolatile ||
+		read.MemoryIn != fence.MemoryOut {
+		t.Fatal("volatile read must consume the compiler fence memory token")
+	}
+}
+
 func TestPLIRTypePreservesSourceAggregates(t *testing.T) {
 	for _, name := range []string{
 		"i8", "u64", "f32", "f64", "char", "pkg.Record", "[]u16", "[8]u8", "?f64",

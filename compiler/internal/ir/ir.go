@@ -38,7 +38,8 @@ func RejectSynchronousAsyncFallbackV1(target string, fn IRFunc) error {
 
 type IRFunc struct {
 	Name                    string
-	Debug                   *debuginfo.Source `json:"-"`
+	Debug                   *debuginfo.Source         `json:"-"`
+	Driver                  frontend.DriverAttributes `json:",omitzero"`
 	ExportName              string
 	ExportABI               *CCallABI `json:",omitempty"`
 	CExportTarget           string    `json:",omitempty"`
@@ -391,6 +392,8 @@ const (
 	IRRawCopy
 	// IRTrap terminates execution when a runtime invariant fails.
 	IRTrap
+	IRInlineAssembly
+	IRDeviceOperation
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
@@ -492,8 +495,10 @@ type IRBulkCopyV1 struct {
 
 type IRInstr struct {
 	Kind                               IRInstrKind
-	CABI                               *CCallABI `json:",omitempty"`
-	CAddress                           bool      `json:",omitempty"`
+	CABI                               *CCallABI       `json:",omitempty"`
+	CAddress                           bool            `json:",omitempty"`
+	Assembly                           *InlineAssembly `json:",omitempty"`
+	Volatile                           bool            `json:",omitempty"`
 	Imm                                int32
 	Imm64                              uint64
 	Local                              int

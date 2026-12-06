@@ -11,6 +11,8 @@ import (
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64abi"
 	"tetra_language/compiler/internal/backend/x64obj"
+	"tetra_language/compiler/internal/backend/x86assembly"
+	"tetra_language/compiler/internal/backend/x86device"
 	"tetra_language/compiler/internal/debuginfo"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/machine"
@@ -474,6 +476,17 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		features, err := opt.EffectiveTargetFeatures()
 		if err != nil {
 			return fmt.Errorf("x64 backend: invalid target features: %w", err)
+		}
+		if opt.KernelCodeModel {
+			e.Emit(0xf3, 0x0f, 0x1e, 0xfa) // endbr64
+		}
+		if fn.CExportTarget != "" && fn.Driver.Interrupt {
+			return emitInterrupt(e, abi, fn, callPatches)
+		}
+		if fn.Driver.Naked {
+			code, err := x86assembly.Naked(fn, 64)
+			e.Emit(code...)
+			return err
 		}
 		level := opt.Optimization.Effective(opt.ReleaseOptimize)
 		if opt.DisableMachinePaths || opt.EmitRuntimeHeapTelemetry {
@@ -1195,6 +1208,25 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 					return err
 				}
 				push(1)
+			case ir.IRInlineAssembly:
+				if err := pop(instr.ArgSlots); err != nil {
+					return err
+				}
+				code, err := x86assembly.InlineForTarget(instr.Assembly, 64, opt.KernelCodeModel)
+				if err != nil {
+					return fmt.Errorf("%s: %w", fn.Name, err)
+				}
+				e.Emit(code...)
+				push(instr.RetSlots)
+			case ir.IRDeviceOperation:
+				n, results, _ := ir.StackEffect(&instr)
+				if err := pop(n); err != nil {
+					return err
+				}
+				if err := x86device.Emit(instr, e.Emit); err != nil {
+					return err
+				}
+				push(results)
 			case ir.IRRawLoad, ir.IRRawStore:
 				n := 1
 				if instr.Kind == ir.IRRawStore {

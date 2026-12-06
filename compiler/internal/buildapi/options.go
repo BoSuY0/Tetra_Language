@@ -65,6 +65,7 @@ type BuildOptions struct {
 	NoRedZone                                        bool
 	NoSSE                                            bool
 	CodeModel                                        string
+	KernelReturnThunk                                bool
 	Runtime                                          RuntimeMode
 	RuntimeObjectPath                                string
 	TrustedRuntimeBundleID                           string

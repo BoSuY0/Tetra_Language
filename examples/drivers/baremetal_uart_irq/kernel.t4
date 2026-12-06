@@ -1,0 +1,93 @@
+module kernel
+
+repr(C) struct InterruptStackFrame:
+    instruction_pointer: u64
+    code_segment: u64
+    flags: u64
+    stack_pointer: u64
+    stack_segment: u64
+
+@section(".data.driver")
+@link_name("driver_page")
+@align(4096)
+@used
+var driver_page_marker: i32
+
+@section(".text.irq")
+@interrupt
+func pit_irq(frame: *const InterruptStackFrame) -> void
+uses mmio
+noalloc
+noblock
+realtime:
+    unsafe:
+        let saved = frame.read()
+        if saved.code_segment == 8u64:
+            core.mmio_write_u8(0x180000u64 as usize, 1u8)
+        core.port_out_u8(0x20u16, 0x20u8)
+
+@weak
+@cold
+func fallback() -> i32:
+    return 0
+
+@naked
+@no_mangle
+func stop_interrupts() -> void:
+    unsafe:
+        asm("cli; ret")
+
+@inline(always)
+func first_vector() -> i32:
+    return 32
+
+@inline(never)
+func uart_init() -> void
+uses mmio:
+    unsafe:
+        core.port_out_u8(0x3f9u16, 0u8)
+        core.port_out_u8(0x3fbu16, 0x80u8)
+        core.port_out_u8(0x3f8u16, 1u8)
+        core.port_out_u8(0x3f9u16, 0u8)
+        core.port_out_u8(0x3fbu16, 3u8)
+        core.port_out_u8(0x3fau16, 0xc7u8)
+        core.port_out_u8(0x3fcu16, 0xbu8)
+
+func uart(message: String) -> void
+uses mmio:
+    for byte in message:
+        unsafe:
+            while core.port_in_u8(0x3fdu16) & 0x20u8 == 0u8:
+                core.cpu_relax()
+            core.port_out_u8(0x3f8u16, byte)
+
+@export("kernel_main")
+func kernel_main() -> void
+uses mmio:
+    uart_init()
+    uart("Tetra UART ready\r\n")
+    unsafe:
+        let tick = 0x180000u64 as usize
+        core.mmio_write_u8(tick, 0u8)
+        // Remap the two PICs and allow only the timer interrupt.
+        core.port_out_u8(0x20u16, 0x11u8)
+        core.port_out_u8(0xa0u16, 0x11u8)
+        core.port_out_u8(0x21u16, first_vector() as u8)
+        core.port_out_u8(0xa1u16, 40u8)
+        core.port_out_u8(0x21u16, 4u8)
+        core.port_out_u8(0xa1u16, 2u8)
+        core.port_out_u8(0x21u16, 1u8)
+        core.port_out_u8(0xa1u16, 1u8)
+        core.port_out_u8(0x21u16, 0xfeu8)
+        core.port_out_u8(0xa1u16, 0xffu8)
+        // Program channel 0 for a single interrupt after about 10 ms.
+        core.port_out_u8(0x43u16, 0x30u8)
+        core.port_out_u8(0x40u16, 0x9cu8)
+        core.port_out_u8(0x40u16, 0x2eu8)
+        asm("sti")
+        while core.mmio_read_u8(tick) == 0u8:
+            core.cpu_relax()
+    stop_interrupts()
+    uart("Tetra PIT interrupt returned\r\n")
+    unsafe:
+        core.port_out_u32(0xf4u16, 0u32)

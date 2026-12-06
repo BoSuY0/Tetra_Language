@@ -120,7 +120,10 @@ func buildObjectWithDataPrefixV3(
 		functionSigs[fn.Name] = fn
 	}
 
-	e := &x64.Emitter{Freestanding: opt.Freestanding, LargeCodeModel: opt.LargeCodeModel}
+	e := &x64.Emitter{
+		Freestanding: opt.Freestanding, LargeCodeModel: opt.LargeCodeModel,
+		KernelReturnThunk: opt.KernelReturnThunk,
+	}
 	var leaPatches []LeaPatch
 	dataBlobs := append([][]byte(nil), dataPrefix...)
 	funcOffsets := make(map[string]int)
@@ -153,12 +156,15 @@ func buildObjectWithDataPrefixV3(
 		funcOffsets[fn.Name] = len(e.Buf)
 		symbolOffsets[fn.Name] = len(e.Buf)
 		symbolSigs[fn.Name] = fn
-		if fn.ExportName != "" && fn.ExportABI == nil {
+		if fn.ExportName != "" && fn.ExportABI == nil && !fn.Driver.Interrupt {
 			if _, exists := symbolOffsets[fn.ExportName]; exists {
 				return nil, fmt.Errorf("duplicate exported symbol '%s'", fn.ExportName)
 			}
 			symbolOffsets[fn.ExportName] = len(e.Buf)
 			symbolSigs[fn.ExportName] = fn
+			if opt.Freestanding {
+				cExports[fn.ExportName] = struct{}{}
+			}
 		}
 		if opt.DebugInfo {
 			e.StartDebugFunction(fn.Name, fn.Debug)
@@ -176,10 +182,11 @@ func buildObjectWithDataPrefixV3(
 		}
 	}
 	for _, fn := range funcs {
-		if fn.ExportABI == nil {
+		if fn.ExportABI == nil && !fn.Driver.Interrupt {
 			continue
 		}
-		if !tobj.ValidCLinkName(fn.ExportName) || fn.ExportABI.Indirect || fn.ExportABI.Variadic {
+		if !tobj.ValidCLinkName(fn.ExportName) ||
+			fn.ExportABI != nil && (fn.ExportABI.Indirect || fn.ExportABI.Variadic) {
 			return nil, fmt.Errorf("invalid C export %q", fn.ExportName)
 		}
 		if _, exists := cExports[fn.ExportName]; exists {
@@ -193,6 +200,7 @@ func buildObjectWithDataPrefixV3(
 		symbolSigs[fn.ExportName] = fn
 		adapter := ir.IRFunc{
 			Name: fn.ExportName, CExportTarget: fn.Name, ExportABI: fn.ExportABI,
+			Driver:     fn.Driver,
 			ParamSlots: fn.ParamSlots, LocalSlots: fn.ParamSlots, ReturnSlots: fn.ReturnSlots,
 		}
 		if opt.DebugInfo {
@@ -212,6 +220,11 @@ func buildObjectWithDataPrefixV3(
 
 	code := e.Buf
 	var relocs []tobj.Reloc
+	for _, at := range e.KernelReturnSites {
+		relocs = append(relocs, tobj.Reloc{
+			Kind: tobj.RelocCJumpRel32, At: uint32(at), Name: "__x86_return_thunk",
+		})
+	}
 	validatePatchOffset := func(kind string, at int) error {
 		if at < 0 || at > len(code)-4 {
 			return fmt.Errorf("invalid patch offset %d for %s", at, kind)
@@ -255,7 +268,7 @@ func buildObjectWithDataPrefixV3(
 			} else {
 				relocKind = tobj.RelocFuncAddrAbs64
 			}
-		} else if target, ok := funcOffsets[patch.Name]; ok &&
+		} else if target, ok := funcOffsets[patch.Name]; ok && !opt.Freestanding &&
 			(patch.Kind == PatchCallRel32 || patch.Kind == PatchFuncAddrRel32) {
 			if err := x64.PatchRel32(code, patch.At, target); err != nil {
 				return nil, err

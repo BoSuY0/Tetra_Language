@@ -2875,6 +2875,9 @@ func inferExprTypeForDecl(
 			return "", fmt.Errorf("unsupported binary operator")
 		}
 	case *frontend.FieldAccessExpr:
+		if _, ok := ImportedI32Constant(e, locals, globals); ok {
+			return "i32", nil
+		}
 		if typeName, _, ok, err := resolveEnumCaseExpr(
 			e,
 			locals,
@@ -2928,6 +2931,9 @@ func inferExprTypeForDecl(
 	case *frontend.CallExpr:
 		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 			return inferAggregateLiteral(e, types, infer)
+		}
+		if spec, ok := DeviceIntrinsic(e.Name); ok {
+			return checkDeviceCall(e, spec, types, module, imports, infer)
 		}
 		if e.Name == frontend.AddressOfCall {
 			name, _, err := cStaticAddress(e, locals, globals)

@@ -18,6 +18,8 @@ type CodegenOptions struct {
 	DisableSmallHeap                 bool
 	Freestanding                     bool
 	LargeCodeModel                   bool
+	KernelCodeModel                  bool
+	KernelReturnThunk                bool
 	PointerWidthBits                 int
 	NativeIntWidthBits               int
 	RegisterWidthBits                int
@@ -73,6 +75,8 @@ type Emitter struct {
 	DebugFunction         *debuginfo.Function
 	Freestanding          bool
 	LargeCodeModel        bool
+	KernelReturnThunk     bool
+	KernelReturnSites     []int
 	absoluteSymbolFields  map[int]bool
 	emittedISARequirement EmittedISARequirement
 }
@@ -1120,5 +1124,9 @@ func (e *Emitter) Syscall() {
 }
 
 func (e *Emitter) Ret() {
+	if e.KernelReturnThunk {
+		e.KernelReturnSites = append(e.KernelReturnSites, e.JmpRel32())
+		return
+	}
 	e.Emit(0xC3)
 }

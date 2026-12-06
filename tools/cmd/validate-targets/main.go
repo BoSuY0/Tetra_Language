@@ -893,6 +893,9 @@ func validateRunContract(entry targetReportEntry) error {
 				"target %s: freestanding targets must not claim host or runtime support", entry.Triple,
 			)
 		}
+		if entry.RunUnsupportedReason != "requires a boot environment" {
+			return fmt.Errorf("target %s: run reason must require a boot environment", entry.Triple)
+		}
 	case "host_native":
 		if entry.RunRunner != "" {
 			return fmt.Errorf(

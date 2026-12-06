@@ -55,6 +55,27 @@ func checkCallExprWithEffects(
 		)
 		return name, err
 	}
+	if e.Name == frontend.InlineAssemblyCall {
+		if state == nil || !state.inUnsafe() {
+			return "", regionNone, effectDiagnosticf(e.At, "asm requires an unsafe block")
+		}
+		if caller, ok := currentCallerSignature(effects, funcs); ok && caller.HasRealtime {
+			return "", regionNone, effectDiagnosticf(e.At, "realtime functions cannot use inline asm")
+		}
+		return "void", regionNone, checkAssembly(e, locals, types, scalarCheck)
+	}
+	if spec, ok := DeviceIntrinsic(e.Name); ok {
+		if state == nil || !state.inUnsafe() {
+			return "", regionNone, effectDiagnosticf(e.At, "%s requires an unsafe block", e.Name)
+		}
+		if spec.requiresMMIO() {
+			if err := effects.require(e.At, "mmio"); err != nil {
+				return "", regionNone, err
+			}
+		}
+		result, err := checkDeviceCall(e, spec, types, module, imports, scalarCheck)
+		return result, regionNone, err
+	}
 	if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 		if e.Name == frontend.ArrayLiteralCall && len(e.Args) != 0 {
 			if caller, ok := currentCallerSignature(effects, funcs); ok {

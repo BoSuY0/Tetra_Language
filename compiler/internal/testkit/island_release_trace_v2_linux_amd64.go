@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"tetra_language/internal/evidencestop"
 )
 
 type islandTraceBirthV2 struct {
@@ -84,9 +86,11 @@ func requireIslandNativeResultV2(
 		t.Fatal(err)
 	}
 	defer stderr.Close()
-	process, err := os.StartProcess(path, []string{path}, &os.ProcAttr{
-		Env: os.Environ(), Files: []*os.File{os.Stdin, stdout, stderr},
-		Sys: &syscall.SysProcAttr{Ptrace: true},
+	process, err := evidencestop.RetryLaunch(func() (*os.Process, error) {
+		return os.StartProcess(path, []string{path}, &os.ProcAttr{
+			Env: os.Environ(), Files: []*os.File{os.Stdin, stdout, stderr},
+			Sys: &syscall.SysProcAttr{Ptrace: true},
+		})
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -1,6 +1,7 @@
 package semantics
 
 import (
+	"encoding/binary"
 	"fmt"
 	"strings"
 	"tetra_language/compiler/internal/frontend"
@@ -211,12 +212,37 @@ func addPublicImportFunctionAliases(
 	return nil
 }
 
-func addImportedFunctionTypedGlobalAliases(
+func addImportedGlobalAliases(
 	world *module.World,
-	globalsByModule map[string]map[string]GlobalInfo,
+	checked *CheckedProgram,
 ) error {
 	if world == nil {
 		return nil
+	}
+	globalsByModule := checked.GlobalsByModule
+	importGlobal := func(module string, global GlobalInfo) (GlobalInfo, bool) {
+		if !global.Public {
+			return GlobalInfo{}, false
+		}
+		if global.Const && global.TypeName == "i32" && global.ImportedI32 == nil {
+			blobs := checked.GlobalDataByModule[module]
+			if i := global.DataIndex; i >= 0 && i < len(blobs) && len(blobs[i]) >= 4 {
+				value := int32(binary.LittleEndian.Uint32(blobs[i]))
+				global.ImportedI32 = &value
+			}
+		}
+		if global.ImportedI32 != nil {
+			global.DataIndex = -1 // No storage in the importing module.
+			global.Public = false
+			return global, true
+		}
+		if !global.FunctionTypeValue || global.FunctionValue == "" {
+			return GlobalInfo{}, false
+		}
+		if global.Mutable {
+			global.FunctionValue = ""
+		}
+		return global, true
 	}
 	for _, file := range world.Files {
 		if file == nil {
@@ -239,13 +265,9 @@ func addImportedFunctionTypedGlobalAliases(
 				}
 				moduleName := symbol[:dot]
 				globalName := symbol[dot+1:]
-				global, ok := globalsByModule[moduleName][globalName]
-				if !ok || !global.Public || !global.FunctionTypeValue ||
-					global.FunctionValue == "" {
+				global, ok := importGlobal(moduleName, globalsByModule[moduleName][globalName])
+				if !ok {
 					continue
-				}
-				if global.Mutable {
-					global.FunctionValue = ""
 				}
 				globals[alias] = global
 				globals[symbol] = global
@@ -253,12 +275,9 @@ func addImportedFunctionTypedGlobalAliases(
 			}
 			importedGlobals := globalsByModule[target]
 			for name, global := range importedGlobals {
-				if !global.Public || !global.FunctionTypeValue ||
-					global.FunctionValue == "" {
+				global, ok := importGlobal(target, global)
+				if !ok {
 					continue
-				}
-				if global.Mutable {
-					global.FunctionValue = ""
 				}
 				globals[alias+"."+name] = global
 				globals[target+"."+name] = global
@@ -266,6 +285,33 @@ func addImportedFunctionTypedGlobalAliases(
 		}
 	}
 	return nil
+}
+
+func ImportedI32Constant(
+	expr frontend.Expr, locals map[string]LocalInfo, globals map[string]GlobalInfo,
+) (int32, bool) {
+	var names []string
+	for {
+		switch e := expr.(type) {
+		case *frontend.FieldAccessExpr:
+			names = append(names, e.Field)
+			expr = e.Base
+		case *frontend.IdentExpr:
+			if _, shadowed := locals[e.Name]; shadowed {
+				return 0, false
+			}
+			name := e.Name
+			for i := len(names) - 1; i >= 0; i-- {
+				name += "." + names[i]
+			}
+			if value := globals[name].ImportedI32; value != nil {
+				return *value, true
+			}
+			return 0, false
+		default:
+			return 0, false
+		}
+	}
 }
 
 func fileUsesExplicitPublic(file *frontend.FileAST) bool {

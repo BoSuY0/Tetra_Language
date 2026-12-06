@@ -55,6 +55,7 @@ func filterTargetFile(file *frontend.FileAST, tgt target.Target) {
 	for _, guard := range file.TargetGuards {
 		if (guard.OS != "" && guard.OS != tgt.OS.String()) ||
 			(guard.Arch != "" && guard.Arch != arch && guard.Arch != tgt.Arch.String()) ||
+			(guard.ABI != "" && guard.ABI != tgt.ABI.String()) ||
 			guard.Freestanding && !freestanding {
 			disabled = append(disabled, guard)
 		}

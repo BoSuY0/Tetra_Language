@@ -1,0 +1,75 @@
+module driver
+
+import lib.sys.linux as linux
+
+func main() -> i32
+uses io, mmio:
+    unsafe:
+        let terminal = "/dev/ptmx\x00"
+        let terminal_fd = linux.openat(
+            linux.AT_FDCWD as i64,
+            terminal.ptr as *const u8,
+            (linux.O_RDWR | linux.O_NOCTTY | linux.O_CLOEXEC) as u64,
+            0u32
+        )
+        if terminal_fd < 0i64:
+            return 1
+        let name = "tetra-driver-buffer\x00"
+        let mem = linux.memfd_create(name.ptr as *const u8, linux.MFD_CLOEXEC as u32)
+        let zero = "\x00"
+        if mem < 0i64 || linux.pwrite(mem, zero.ptr as *const u8, 1usize, 4095u64) != 1i64:
+            return 2
+        let mapped = linux.mmap(
+            0usize,
+            4096usize,
+            (linux.PROT_READ | linux.PROT_WRITE) as u64,
+            linux.MAP_SHARED as u64,
+            mem,
+            0u64
+        )
+        if mapped < 0i64:
+            return 3
+        let base = mapped as usize
+        let number = (base + 64usize) as *mut u32
+        if linux.ioctl(terminal_fd, 0x80045430u64, number as usize) != 0i64:
+            return 4
+        let id = core.volatile_read<u32>(number)
+        if id > 1048575u32:
+            return 5
+        let event = base as *mut linux.EpollEvent
+        event.write(linux.EpollEvent(events: linux.EPOLLIN as u32, data: 0x12345678u64))
+        let counter = (base + 72usize) as *mut u64
+        core.volatile_write<u64>(counter, 1u64)
+        let notify = linux.eventfd(0u32, (linux.EFD_CLOEXEC | linux.EFD_NONBLOCK) as u32)
+        let epoll = linux.epoll_create(linux.EPOLL_CLOEXEC as u32)
+        if notify < 0i64 || epoll < 0i64:
+            return 6
+        if linux.epoll_ctl(epoll, linux.EPOLL_CTL_ADD, notify, event as *const linux.EpollEvent) !=
+           0i64:
+            return 7
+        if linux.write(notify, counter as *const u8, 8usize) != 8i64:
+            return 8
+        if linux.epoll_wait(epoll, event, 1, 1000) != 1i64:
+            return 9
+        let ready = event.read()
+        if ready.data != 0x12345678u64 || ready.events & 1u32 == 0u32:
+            return 10
+        if linux.read(notify, counter as *mut u8, 8usize) != 8i64:
+            return 11
+        if core.volatile_read<u64>(counter) != 1u64:
+            return 12
+        let dma = linux.dma_alloc_pages(4096usize)
+        if dma < 0i64 || dma as usize & 4095usize != 0usize:
+            return 13
+        if linux.dma_free_pages(dma as usize, 4096usize) != 0i64:
+            return 14
+        if linux.close(epoll) != 0i64 || linux.close(notify) != 0i64:
+            return 15
+        if linux.munmap(base, 4096usize) != 0i64 || linux.close(mem) != 0i64:
+            return 16
+        if linux.close(terminal_fd) != 0i64:
+            return 17
+        let message = "Tetra Linux userspace driver passed\n"
+        if linux.write(1i64, message.ptr as *const u8, message.len as usize) < 0i64:
+            return 18
+    return 0

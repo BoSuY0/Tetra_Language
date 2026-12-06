@@ -214,6 +214,7 @@ type GlobalInfo struct {
 	StringLiteralInit       []byte
 	ArrayBackings           []GlobalArrayBackingInfo
 	ConstantTable           *ConstantTable
+	ImportedI32             *int32 `json:",omitempty"`
 }
 
 type ConstantTable struct {

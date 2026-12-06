@@ -5,6 +5,8 @@ import (
 	"sort"
 
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/backend/x86assembly"
+	"tetra_language/compiler/internal/backend/x86device"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
@@ -284,6 +286,11 @@ func emitFunc(
 	opt x64.CodegenOptions,
 	scalarTrapReturnedDataIndex int,
 ) error {
+	if fn.Driver.Naked {
+		code, err := x86assembly.Naked(fn, 32)
+		e.emit(code...)
+		return err
+	}
 	if fn.ParamSlots < 0 || fn.LocalSlots < fn.ParamSlots || fn.ReturnSlots < 0 {
 		return fmt.Errorf("x86 backend: function '%s' has invalid slots", fn.Name)
 	}
@@ -859,6 +866,31 @@ func emitFunc(
 				return err
 			}
 			push(1)
+		case ir.IRInlineAssembly:
+			if err := pop(instr.ArgSlots); err != nil {
+				return err
+			}
+			code, err := x86assembly.Inline(instr.Assembly, 32)
+			if err != nil {
+				return fmt.Errorf("%s: %w", fn.Name, err)
+			}
+			e.emit(code...)
+			push(instr.RetSlots)
+		case ir.IRDeviceOperation, ir.IRRawLoad, ir.IRRawStore:
+			n, results, _ := ir.StackEffect(&instr)
+			if err := pop(n); err != nil {
+				return err
+			}
+			var err error
+			if instr.Kind == ir.IRDeviceOperation {
+				err = x86device.Emit(instr, e.emit)
+			} else {
+				err = emitTypedRawAccess(e, instr)
+			}
+			if err != nil {
+				return err
+			}
+			push(results)
 		case ir.IRTrap:
 			e.emit(0x0f, 0x0b) // ud2
 			stackDepth = 0

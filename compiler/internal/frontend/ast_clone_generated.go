@@ -13,6 +13,7 @@ func cloneFileAST(value FileAST) FileAST {
 	value.Protocols = cloneSyntaxPointers(value.Protocols, cloneProtocolDecl)
 	value.TypeAliases = cloneSyntaxPointers(value.TypeAliases, cloneTypeAliasDecl)
 	value.TargetGuards = cloneSyntaxValues(value.TargetGuards)
+	value.GlobalAssembly = cloneSyntaxValues(value.GlobalAssembly)
 	value.Extensions = cloneSyntaxPointers(value.Extensions, cloneExtensionDecl)
 	value.Impls = cloneSyntaxPointers(value.Impls, cloneImplDecl)
 	value.Globals = cloneSyntaxPointers(value.Globals, cloneGlobalDecl)

@@ -66,6 +66,18 @@ type Object struct {
 	// DebugFunctions is an in-memory sidecar for the Linux executable linker.
 	// It is never serialized into, or trusted as evidence by, the TOBJ format.
 	DebugFunctions []debuginfo.Function
+	// NativeLayout is used by the ELF writer before TOBJ serialization.
+	NativeLayout []NativePlacement `json:"-"`
+}
+
+type NativePlacement struct {
+	Name     string
+	Section  string
+	Align    uint32
+	Size     uint32
+	Weak     bool
+	Retain   bool
+	ReadOnly bool
 }
 
 // SectionAlignmentDefault applies when an object declares no alignment for
@@ -152,6 +164,7 @@ const (
 	RelocCAddrAbs64    RelocKind = 18
 	RelocRDataAbs64    RelocKind = 19
 	RelocDataAbs64     RelocKind = 20
+	RelocCJumpRel32    RelocKind = 21
 )
 
 type Reloc struct {

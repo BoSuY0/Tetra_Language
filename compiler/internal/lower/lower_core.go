@@ -196,6 +196,7 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRPtrAdd, cost: 1},
 	{kind: ir.IRRawLoad, cost: 1},
 	{kind: ir.IRRawStore, cost: 1},
+	{kind: ir.IRDeviceOperation, cost: 1},
 	{kind: ir.IRRawCopy, cost: 1},
 	{kind: ir.IRMmioReadI32, cost: 1},
 	{kind: ir.IRMmioWriteI32, cost: 1},
@@ -4235,6 +4236,7 @@ func lowerCheckedFuncWithOptions(
 	}
 	out := ir.IRFunc{
 		Name:                   fn.Name,
+		Driver:                 fn.Decl.Driver,
 		ExportName:             fn.Decl.ExportName,
 		ExportABI:              exportABI,
 		ParamSlots:             paramSlots,
