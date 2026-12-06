@@ -1647,6 +1647,21 @@ Use `open_dir` with `close_dir` for a cursor that owns its descriptor.
 `lib.core.fs.path` converts path text to a NUL-terminated byte slice and
 returns lexical directory, name, and suffix ranges.
 
+## Native processes
+
+`lib.core.process` runs an executable path with explicit arguments. It uses the
+system link lane on Linux x86-64 with process descriptor support. Set child
+variables with `env`, or disable inheritance with `inherit_environment`.
+Synchronize inheritance with other environment access. A child handle owns its
+requested pipe descriptors. Close each pipe after use and call `wait` to reap
+the child. `kill` uses the process descriptor, so it cannot signal a later
+process that has reused the same PID.
+
+`lib.core.process.capture.output` closes stdin and reads stdout and stderr into
+separate caller buffers. If the capture times out or fills either buffer, it
+stops and reaps the child. Discard partial output when the result reports an
+error.
+
 ## `lib.core.net`
 
 `lib.core.net` is a stable capability-bound Linux TCP socket client/server I/O slice

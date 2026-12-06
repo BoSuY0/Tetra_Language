@@ -1,0 +1,523 @@
+// Linux x86-64 process creation. Use an executable path, not a shell command.
+module lib.core.process
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Command:
+    data: wire.Buffer
+    records: wire.Buffer
+    used: Int
+    argc: Int
+    envc: Int
+    inherit: Bool
+    pub status: Int
+
+struct Row:
+    start: Int
+    length: Int
+    key: Int
+
+struct Pipe:
+    source: Int
+    target: Int
+    status: Int
+
+pub struct ExitStatus:
+    pub status: Int
+    pub code: Int
+    pub signal: Int
+
+pub struct Child:
+    pid: Int
+    identity: Int
+    input: Int
+    output: Int
+    error: Int
+    result: ExitStatus
+    pub status: Int
+
+pub extension Command:
+    func arg(self: inout Command, value: borrow String) -> Int:
+        return arg(self, value)
+    func env(self: inout Command, name: borrow String, value: borrow String) -> Int:
+        return env(self, name, value)
+    func spawn(self: borrow Command, flags: Int) -> Child
+    uses io, link:
+        return spawn(self, flags)
+
+pub const PIPE_STDIN: Int = 1
+pub const PIPE_STDOUT: Int = 2
+pub const PIPE_STDERR: Int = 4
+const DATA_BYTES: Int = 65536
+const ARGUMENTS: Int = 128
+const OVERRIDES: Int = 128
+const INHERITED: Int = 1024
+const ARGV: Int = 16
+const ENVP: Int = 1048
+const LAUNCH_BYTES: Int = 10272
+extern "C":
+    static environ: ptr
+
+func failed_command(status: Int) -> Command:
+    return Command(
+        data: wire.empty(),
+        records: wire.empty(),
+        used: 0,
+        argc: 0,
+        envc: 0,
+        inherit: false,
+        status: status,
+    )
+
+func row_pointer(records: borrow wire.Buffer, index: Int) -> *const Row:
+    unsafe:
+        let size = sizeof(Row) as Int
+        return wire.read_ptr(records, index * size, size) as *const Row
+
+func row(command: borrow Command, index: Int) -> Row:
+    unsafe:
+        return __method.read(row_pointer(command.records, index))
+
+func set_row(command: inout Command, index: Int, entry: Row) -> void:
+    unsafe:
+        let size = sizeof(Row) as Int
+        let record = wire.write_ptr(command.records, index * size, size) as *mut Row
+        record.write(entry)
+
+pub func close_command(command: inout Command) -> Int
+uses io:
+    wire.clear(command.data, 0, wire.capacity(command.data))
+    let status = wire.close(command.data)
+    let other = wire.close(command.records)
+    command.status = -9
+    if status != 0:
+        return status
+    return other
+
+// Append one argument. An empty argument is valid. Reject embedded NUL bytes.
+pub func arg(command: inout Command, value: borrow String) -> Int:
+    if command.status != 0:
+        return command.status
+    let data = wire.text_view(value)
+    if !wire.no_nul(data):
+        return -linux.EINVAL
+    if command.argc >= ARGUMENTS || data.len >= DATA_BYTES - command.used:
+        return -7
+    let start = command.used
+    wire.put_view(command.data, start, data)
+    wire.put_byte(command.data, start + data.len, 0u8)
+    set_row(command, command.argc, Row(start: start, length: data.len + 1, key: 0))
+    command.argc = command.argc + 1
+    command.used = start + data.len + 1
+    return 0
+
+pub func command(executable: borrow String) -> Command
+uses io:
+    if executable.len <= 0 || executable.len > 4095:
+        return failed_command(-linux.EINVAL)
+    var result = Command(
+        data: wire.allocate(DATA_BYTES),
+        records: wire.allocate((ARGUMENTS + OVERRIDES) * sizeof(Row) as Int),
+        used: 0,
+        argc: 0,
+        envc: 0,
+        inherit: true,
+        status: 0,
+    )
+    if result.data.status != 0 || result.records.status != 0:
+        close_command(result)
+        return failed_command(-12)
+    let status = arg(result, executable)
+    if status != 0:
+        close_command(result)
+        return failed_command(status)
+    return result
+
+pub func inherit_environment(command: inout Command, enabled: Bool) -> Int:
+    if command.status != 0:
+        return command.status
+    command.inherit = enabled
+    return 0
+
+func valid_name(key: wire.View) -> Bool:
+    if key.len == 0 || !wire.no_nul(key):
+        return false
+    var i: Int = 0
+    while i < key.len:
+        if wire.view_byte(key, i) == 61:
+            return false
+        i = i + 1
+    return true
+
+func equal_name(command: borrow Command, entry: Row, label: wire.View) -> Bool:
+    if entry.key != label.len:
+        return false
+    var i: Int = 0
+    while i < label.len:
+        if wire.byte_at(command.data, entry.start + i) != wire.view_byte(label, i):
+            return false
+        i = i + 1
+    return true
+
+// Set or replace a variable in the child environment only.
+pub func env(command: inout Command, name: borrow String, value: borrow String) -> Int:
+    if command.status != 0:
+        return command.status
+    let key = wire.text_view(name)
+    let data = wire.text_view(value)
+    let remaining = DATA_BYTES - command.used
+    if key.len > remaining - 2 || data.len > remaining - 2 - key.len:
+        return -7
+    if !valid_name(key) || !wire.no_nul(data):
+        return -linux.EINVAL
+    var index: Int = 0
+    while index < command.envc:
+        if equal_name(command, row(command, ARGUMENTS + index), key):
+            break
+        index = index + 1
+    if index >= OVERRIDES:
+        return -7
+    let start = command.used
+    let separator = start + key.len
+    let length = key.len + data.len + 2
+    wire.put_view(command.data, start, key)
+    wire.put_byte(command.data, separator, 61u8)
+    wire.put_view(command.data, separator + 1, data)
+    wire.put_byte(command.data, start + length - 1, 0u8)
+    set_row(command, ARGUMENTS + index, Row(start: start, length: length, key: key.len))
+    if index == command.envc:
+        command.envc = command.envc + 1
+    command.used = start + length
+    return 0
+
+func replaced(command: borrow Command, candidate: *const u8) -> Bool:
+    var slot: Int = 0
+    while slot < command.envc:
+        let entry = row(command, ARGUMENTS + slot)
+        var i: Int = 0
+        unsafe:
+            while i < entry.key:
+                let byte = __method.read(candidate.offset(i as isize))
+                if byte as Int != wire.byte_at(command.data, entry.start + i):
+                    break
+                i = i + 1
+            if i == entry.key && __method.read(candidate.offset(i as isize)) == 61u8:
+                return true
+        slot = slot + 1
+    return false
+
+func prepare(command: borrow Command, launch: inout wire.Buffer) -> Int
+uses link:
+    unsafe:
+        let argv = wire.write_ptr(launch, ARGV, ENVP - ARGV) as *mut ptr
+        let envp = wire.write_ptr(launch, ENVP, LAUNCH_BYTES - ENVP) as *mut ptr
+        let nil: ptr = 0
+        var n: Int = 0
+        while n < command.argc:
+            let entry = row(command, n)
+            let item = wire.read_ptr(command.data, entry.start, entry.length) as ptr
+            __method.write(argv.offset(n as isize), item)
+            n = n + 1
+        __method.write(argv.offset(n as isize), nil)
+        var index: Int = 0
+        if command.inherit && environ != nil:
+            let inherited = environ as *const ptr
+            var i: Int = 0
+            while i <= INHERITED:
+                let variable = __method.read(inherited.offset(i as isize))
+                if variable == nil:
+                    break
+                if i == INHERITED:
+                    return -7
+                if !replaced(command, variable as *const u8):
+                    __method.write(envp.offset(index as isize), variable)
+                    index = index + 1
+                i = i + 1
+        n = 0
+        while n < command.envc:
+            let override = row(command, ARGUMENTS + n)
+            let stored = wire.read_ptr(command.data, override.start, override.length) as ptr
+            __method.write(envp.offset(index as isize), stored)
+            index = index + 1
+            n = n + 1
+        __method.write(envp.offset(index as isize), nil)
+    return 0
+
+func no_pipe(status: Int) -> Pipe:
+    return Pipe(source: -1, target: -1, status: status)
+
+func close_fd(fd: Int) -> void
+uses io:
+    if fd >= 0:
+        linux.close(fd as i64)
+
+func shift_fd(fd: Int) -> Int
+uses io:
+    if fd >= 3:
+        return fd
+    let higher = linux.syscall3(72u64, fd as u64, 1030u64, 3u64)
+    close_fd(fd)
+    return higher as Int
+
+func pipe(launch: inout wire.Buffer, needed: Bool) -> Pipe
+uses io:
+    if !needed:
+        return no_pipe(0)
+    unsafe:
+        let addresses = wire.write_ptr(launch, 0, 8) as *mut i32
+        let status = linux.syscall2(293u64, addresses as u64, linux.O_CLOEXEC as u64)
+        if status < 0i64:
+            return no_pipe(status as Int)
+        let source = shift_fd(addresses.read())
+        let target = shift_fd(__method.read(addresses.offset(1isize)))
+        if source < 0 || target < 0:
+            close_fd(source)
+            close_fd(target)
+            if source < 0:
+                return no_pipe(source)
+            return no_pipe(target)
+        return Pipe(source: source, target: target, status: 0)
+
+func close_pipe(pipe: Pipe) -> void
+uses io:
+    close_fd(pipe.source)
+    close_fd(pipe.target)
+
+func lost(status: Int) -> ExitStatus:
+    return ExitStatus(status: status, code: -1, signal: 0)
+
+func failed_child(status: Int) -> Child:
+    return Child(
+        pid: -1,
+        identity: -1,
+        input: -1,
+        output: -1,
+        error: -1,
+        result: lost(status),
+        status: status,
+    )
+
+func dup(old: Int, new: Int) -> Int
+uses io:
+    if old < 0:
+        return 0
+    var result = linux.syscall2(33u64, old as u64, new as u64)
+    while result == -linux.EINTR as i64:
+        result = linux.syscall2(33u64, old as u64, new as u64)
+    if result < 0i64:
+        return result as Int
+    return 0
+
+func exec_child(
+    launch: inout wire.Buffer,
+    input: Pipe,
+    output: Pipe,
+    error: Pipe,
+    report: Pipe
+) -> Int
+uses io:
+    // After fork, use only syscalls until exec or exit. All temporary FDs are CLOEXEC.
+    var status = dup(input.source, 0)
+    if status == 0:
+        status = dup(output.target, 1)
+    if status == 0:
+        status = dup(error.target, 2)
+    unsafe:
+        if status == 0:
+            let argv = wire.read_ptr(launch, ARGV, ENVP - ARGV)
+            let envp = wire.read_ptr(launch, ENVP, LAUNCH_BYTES - ENVP)
+            let first = argv as *const ptr
+            status = linux.syscall3(59u64, first.read() as u64, argv as u64, envp as u64) as Int
+        let payload = wire.write_ptr(launch, 0, 4) as *mut i32
+        payload.write(status)
+        let bytes = payload as *const u8
+        var sent = linux.write(report.target as i64, bytes, 4usize)
+        while sent == -linux.EINTR as i64:
+            sent = linux.write(report.target as i64, bytes, 4usize)
+        linux.syscall1(60u64, 127u64)
+    return -linux.EIO
+
+func wait_for(identity: Int, info: inout wire.Buffer) -> ExitStatus
+uses io:
+    unsafe:
+        // waitid(P_PIDFD, fd, siginfo, WEXITED, NULL).
+        let data = wire.write_ptr(info, 0, 128) as *mut i32
+        let address = data as u64
+        var result = linux.syscall5(247u64, 3u64, identity as u64, address, 4u64, 0u64)
+        while result == -linux.EINTR as i64:
+            result = linux.syscall5(247u64, 3u64, identity as u64, address, 4u64, 0u64)
+        if result < 0i64:
+            return lost(result as Int)
+        let kind = __method.read(data.offset(2isize))
+        let code = __method.read(data.offset(6isize))
+        if kind == 1:
+            return ExitStatus(status: 0, code: code, signal: 0)
+        return ExitStatus(status: 0, code: -1, signal: code)
+
+func send_signal(identity: Int, signal: Int) -> Int
+uses io:
+    return linux.syscall4(424u64, identity as u64, signal as u64, 0u64, 0u64) as Int
+
+func fork_with_identity(launch: inout wire.Buffer) -> Int
+uses io:
+    unsafe:
+        // CLONE_PIDFD | SIGCHLD with the existing stack and a private address space.
+        let identity = wire.write_ptr(launch, 8, 4) as u64
+        return linux.syscall5(56u64, 0x1011u64, 0u64, identity, 0u64, 0u64) as Int
+
+func report_error(launch: inout wire.Buffer, pipe: Pipe) -> Int
+uses io:
+    let input = wire.write_ptr(launch, 0, 4)
+    var count = linux.read(pipe.source as i64, input, 4usize)
+    while count == -linux.EINTR as i64:
+        count = linux.read(pipe.source as i64, input, 4usize)
+    if count == 0i64:
+        return 0
+    if count == 4i64:
+        unsafe:
+            let reason = input as *const i32
+            return reason.read()
+    return -linux.EIO
+
+// Use PIPE_* flags to connect standard streams. The caller owns the returned child.
+// Synchronize spawn with environment changes if inheritance is enabled.
+pub func spawn(command: borrow Command, flags: Int) -> Child
+uses io, link:
+    if command.status != 0:
+        return failed_child(command.status)
+    if flags < 0 || flags > 7:
+        return failed_child(-linux.EINVAL)
+    var launch = wire.allocate(LAUNCH_BYTES)
+    defer:
+        wire.close(launch)
+    if launch.status != 0:
+        return failed_child(launch.status)
+    let prepared = prepare(command, launch)
+    if prepared != 0:
+        return failed_child(prepared)
+    let input = pipe(launch, flags & PIPE_STDIN != 0)
+    let output = pipe(launch, flags & PIPE_STDOUT != 0)
+    let error = pipe(launch, flags & PIPE_STDERR != 0)
+    let report = pipe(launch, true)
+    return launch_child(launch, input, output, error, report)
+
+func launch_child(
+    launch: inout wire.Buffer,
+    input: Pipe,
+    output: Pipe,
+    error: Pipe,
+    report: Pipe
+) -> Child
+uses io:
+    var status = input.status
+    if status == 0:
+        status = output.status
+    if status == 0:
+        status = error.status
+    if status == 0:
+        status = report.status
+    if status != 0:
+        close_pipe(input)
+        close_pipe(output)
+        close_pipe(error)
+        close_pipe(report)
+        return failed_child(status)
+    let pid = fork_with_identity(launch)
+    if pid == 0:
+        return failed_child(exec_child(launch, input, output, error, report))
+    close_fd(input.source)
+    close_fd(output.target)
+    close_fd(error.target)
+    close_fd(report.target)
+    var identity: Int = -1
+    if pid < 0:
+        status = pid
+    else:
+        unsafe:
+            let descriptor = wire.read_ptr(launch, 8, 4) as *const i32
+            identity = descriptor.read()
+        status = report_error(launch, report)
+        if status < 0:
+            send_signal(identity, 9)
+            wait_for(identity, launch)
+    close_fd(report.source)
+    if status != 0:
+        close_fd(input.target)
+        close_fd(output.source)
+        close_fd(error.source)
+        close_fd(identity)
+        return failed_child(status)
+    return Child(
+        pid: pid,
+        identity: identity,
+        input: input.target,
+        output: output.source,
+        error: error.source,
+        result: lost(-11),
+        status: 0,
+    )
+
+pub func pid(child: borrow Child) -> Int:
+    return child.pid
+
+// Poll this borrowed descriptor for process exit. Only wait closes it.
+pub func identity_descriptor(child: borrow Child) -> Int:
+    return child.identity
+
+pub func stdin(child: borrow Child) -> Int:
+    return child.input
+
+pub func stdout(child: borrow Child) -> Int:
+    return child.output
+
+pub func stderr(child: borrow Child) -> Int:
+    return child.error
+
+pub func close_stdin(child: inout Child) -> void
+uses io:
+    close_fd(child.input)
+    child.input = -1
+
+pub func close_stdout(child: inout Child) -> void
+uses io:
+    close_fd(child.output)
+    child.output = -1
+
+pub func close_stderr(child: inout Child) -> void
+uses io:
+    close_fd(child.error)
+    child.error = -1
+
+// Signal an unreaped child. After wait succeeds this handle cannot signal its old PID.
+pub func kill(child: borrow Child, signal: Int) -> Int
+uses io:
+    if child.identity < 0 || signal < 1 || signal > 64:
+        return -linux.EINVAL
+    return send_signal(child.identity, signal)
+
+pub func wait(child: inout Child) -> ExitStatus
+uses io:
+    if child.identity < 0:
+        return child.result
+    var scratch = wire.allocate(128)
+    defer:
+        wire.close(scratch)
+    if scratch.status != 0:
+        return lost(scratch.status)
+    return wait_in(child, scratch)
+
+// Use caller-owned scratch space. A successful wait is safe to repeat.
+pub func wait_in(child: inout Child, scratch: inout wire.Buffer) -> ExitStatus
+uses io:
+    if child.identity < 0:
+        return child.result
+    if !wire.fits(scratch, 0, 128):
+        return lost(-linux.EINVAL)
+    let result = wait_for(child.identity, scratch)
+    if result.status == 0 || result.status == -10:
+        close_fd(child.identity)
+        child.identity = -1
+        child.pid = -1
+        child.result = result
+    return result
