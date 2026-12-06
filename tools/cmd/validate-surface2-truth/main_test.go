@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -80,16 +81,22 @@ func TestRunAuditOutputIsByteDeterministic(t *testing.T) {
 }
 
 func TestRunAuditRejectsApprovedBundleBeforeOutputOnDirtyWorktree(t *testing.T) {
-	root := currentRepositoryRoot(t)
-	report, err := surface2truth.ScanRepository(root)
-	if err != nil {
-		t.Fatalf("scan repository: %v", err)
+	root := filepath.Join(t.TempDir(), "fixture")
+	for _, args := range [][]string{
+		{"clone", "-q", "--shared", "--no-checkout", "--no-tags", "--single-branch",
+			"--", currentRepositoryRoot(t), root},
+		{"-C", root, "sparse-checkout", "set", "lib/core/morph", "scripts/release/surface",
+			"tools/cmd/surface-perf-smoke", "tools/cmd/surface-runtime-smoke",
+			"tools/internal/surfacerender", "tools/validators/surfaceinspector"},
+		{"-C", root, "checkout", "-q", "--detach", "HEAD"},
+	} {
+		args = append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)
+		if output, err := exec.CommandContext(t.Context(), "git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, output)
+		}
 	}
-	if !report.WorktreeDirty {
-		t.Skip(
-			"requires an intentionally dirty worktree; " +
-				"the validator package covers this boundary hermetically",
-		)
+	if err := os.WriteFile(filepath.Join(root, "dirty.txt"), []byte("untracked\n"), 0600); err != nil {
+		t.Fatal(err)
 	}
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
