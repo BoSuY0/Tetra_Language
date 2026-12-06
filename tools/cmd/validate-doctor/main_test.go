@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,6 +42,39 @@ func TestValidateDoctorReportAcceptsExpectedShape(t *testing.T) {
 	raw := validDoctorReportJSON()
 	if err := validateDoctorReport(raw); err != nil {
 		t.Fatalf("validate doctor: %v", err)
+	}
+}
+
+func TestValidateDoctorReportRequiresBothNativeSchedulerAdapters(t *testing.T) {
+	var report doctorReport
+	if err := json.Unmarshal(validDoctorReportJSON(), &report); err != nil {
+		t.Fatal(err)
+	}
+	report.Checks = slices.DeleteFunc(report.Checks, func(check doctorCheck) bool {
+		return strings.HasPrefix(check.Name, "__rt/")
+	})
+	for _, name := range []string{
+		"actor_scheduler.tetra", "actor_scheduler_linux_x64.tetra", "actor_scheduler_macos_x64.tetra",
+	} {
+		report.Checks = append(report.Checks, doctorCheck{
+			Name: "compiler/selfhostrt/" + name, Status: "pass",
+		})
+	}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateDoctorReport(raw); err != nil {
+		t.Fatalf("validate canonical runtime sources: %v", err)
+	}
+	report.Checks = report.Checks[:len(report.Checks)-1]
+	raw, err = json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateDoctorReport(raw); err == nil ||
+		!strings.Contains(err.Error(), "missing scheduler source checks") {
+		t.Fatalf("accepted a missing macOS adapter probe: %v", err)
 	}
 }
 

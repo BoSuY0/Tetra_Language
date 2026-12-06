@@ -9754,7 +9754,7 @@ func TestDoctorCommandJSON(t *testing.T) {
 		if check.Name == "build-only targets" && check.Status == "pass" {
 			sawBuildOnlyTargets = true
 		}
-		if check.Name == "__rt/actors_sysv.tetra" && check.Status == "pass" {
+		if check.Name == "compiler/selfhostrt/actor_scheduler.tetra" && check.Status == "pass" {
 			sawRuntime = true
 		}
 		if check.Name == "docs/generated/manifest.json" && check.Status == "pass" {
@@ -9985,10 +9985,10 @@ func TestDoctorReportFilesystemProbesFailInIncompleteRepo(t *testing.T) {
 		t.Fatalf("doctor status = %q, checks=%#v", report.Status, report.Checks)
 	}
 	requiredFailures := map[string]bool{
-		"__rt/actors_sysv.tetra":                false,
-		"compiler/selfhostrt/actors_sysv.tetra": false,
-		"examples/flow/flow_hello.tetra":        false,
-		"docs/generated/manifest.json":          false,
+		"compiler/selfhostrt/actor_scheduler.tetra": false,
+		"compiler/selfhostrt/actors_sysv.tetra":     false,
+		"examples/flow/flow_hello.tetra":            false,
+		"docs/generated/manifest.json":              false,
 	}
 	for _, check := range report.Checks {
 		if _, ok := requiredFailures[check.Name]; ok && check.Status == "fail" {

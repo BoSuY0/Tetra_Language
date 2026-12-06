@@ -397,6 +397,59 @@ uses actors, alloc, mem:
 	}
 }
 
+func TestBuildCommandCanonicalRuntimeModesShareSchedulerAndAllocator(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native Linux x64 actors and allocator")
+	}
+	dir := t.TempDir()
+	source := filepath.Join(dir, "main.tetra")
+	if err := os.WriteFile(source, []byte(`
+func worker() -> i32
+uses actors:
+    let value = core.recv()
+    let _sent = core.send(core.sender(), value + 1)
+    return 0
+
+func main() -> i32
+uses actors, alloc, mem:
+    let child = core.spawn("worker")
+    var bytes: []u8 = core.make_u8(96)
+    bytes[0] = 41 as u8
+    let message = bytes[0] as i32
+    drop(bytes)
+    let _sent = core.send(child, message)
+    return core.recv()
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var canonical []byte
+	for _, mode := range []string{"auto", "builtin", "selfhost"} {
+		output := filepath.Join(dir, mode)
+		var stdout, stderr bytes.Buffer
+		if code := runCLI([]string{
+			"build", "--target=linux-x64", "--allocator=global", "--actor-workers=2", "-O2",
+			"--runtime=" + mode, "-o", output, source,
+		}, &stdout, &stderr); code != 0 {
+			t.Fatalf("%s build: exit=%d stdout=%q stderr=%q", mode, code, &stdout, &stderr)
+		}
+		image, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if canonical == nil {
+			canonical = image
+		} else if !bytes.Equal(canonical, image) {
+			t.Fatalf("%s selected a different executable runtime", mode)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+		err = evidencestop.Run(exec.CommandContext(ctx, output))
+		cancel()
+		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 42 {
+			t.Fatalf("%s runtime result = %v, want status 42", mode, err)
+		}
+	}
+}
+
 func TestBuildCommandActorWorkersExecuteConcurrently(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || runtime.NumCPU() < 2 {
 		t.Skip("needs at least two Linux x64 CPUs")

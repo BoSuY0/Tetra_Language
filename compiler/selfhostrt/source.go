@@ -1,0 +1,68 @@
+// Package selfhostrt owns the compiler's Tetra runtime sources.
+package selfhostrt
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+)
+
+//go:embed actor_scheduler.tetra actor_scheduler_linux_x64.tetra actor_scheduler_macos_x64.tetra
+//go:embed actors_sysv.tetra actors_i386.tetra actors_win64.tetra time_ilp32.tetra
+//go:embed fault_linux_x64.tetra
+var sources embed.FS
+
+func Scheduler(target string) ([]byte, string, error) {
+	var platform string
+	switch target {
+	case "linux-x64":
+		platform = "actor_scheduler_linux_x64.tetra"
+	case "macos-x64":
+		platform = "actor_scheduler_macos_x64.tetra"
+	default:
+		return nil, "", fmt.Errorf("native scheduler unavailable for %s", target)
+	}
+	shared, _, err := read("actor_scheduler.tetra")
+	if err != nil {
+		return nil, "", err
+	}
+	adapter, filename, err := read(platform)
+	if err != nil {
+		return nil, "", err
+	}
+	declarations, functions, ok := bytes.Cut(adapter, []byte("// Platform functions\n"))
+	module, body, hasModule := bytes.Cut(shared, []byte("\n"))
+	if !ok || !hasModule {
+		return nil, "", fmt.Errorf("invalid embedded actor scheduler source for %s", target)
+	}
+	return bytes.Join([][]byte{module, declarations, body, functions}, []byte("\n")), filename, nil
+}
+
+func CompatibilityActors(target string) ([]byte, string, error) {
+	switch target {
+	case "linux-x32", "macos-x64":
+		return read("actors_sysv.tetra")
+	case "linux-x86":
+		return read("actors_i386.tetra")
+	case "windows-x64":
+		return read("actors_win64.tetra")
+	default:
+		return nil, "", fmt.Errorf("compatibility actors unavailable for %s", target)
+	}
+}
+
+func CompatibilityTime(target string) ([]byte, string, error) {
+	if target != "linux-x86" {
+		return nil, "", fmt.Errorf("compatibility clock unavailable for %s", target)
+	}
+	return read("time_ilp32.tetra")
+}
+
+func FaultReporter() ([]byte, string, error) {
+	return read("fault_linux_x64.tetra")
+}
+
+func read(name string) ([]byte, string, error) {
+	data, err := sources.ReadFile(name)
+	return data, "<embedded runtime " + name + ">", err
+}

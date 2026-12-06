@@ -398,19 +398,9 @@ isolation guarantees.
 
 ## Runtime sources
 
-The canonical self-host runtime sources live under `__rt/actors_sysv.tetra`,
-`__rt/actors_i386.tetra`, and `__rt/actors_win64.tetra`. The compiler embeds matching copies from
-`compiler/selfhostrt/actors_sysv.tetra`, `compiler/selfhostrt/actors_i386.tetra`,
-and `compiler/selfhostrt/actors_win64.tetra` when `--runtime=selfhost` is used,
-or when `--runtime=auto` can use a self-host actor/task surface for a target
-without a builtin runtime.
-
-The canonical modules are `__rt.actors_sysv` for `linux-x64`/`macos-x64`/
-`linux-x32`, `__rt.actors_i386` for `linux-x86`, and `__rt.actors_win64` for
-`windows-x64`.
-
-The older `actors_poc_*` files are retained as historical PoC snapshots and
-compatibility references.
+The compiler embeds the [runtime sources](runtime/actors.md#runtime-sources) from
+`compiler/selfhostrt`. Linux x64 and macOS x64 use the same Tetra scheduler with target-specific
+syscall adapters.
 
 Future extensions:
 - Copy-based passing of `[]u8` into a receiver-owned island.

@@ -55,7 +55,7 @@ func (compilerOperation) buildFile(
 		opt.ActorLimit != 0 || opt.ActorWorkers != 0
 	if configuresActors && targetErr == nil &&
 		(tgt.Triple != "linux-x64" || freestanding || opt.Emit != EmitExe ||
-			opt.Runtime == RuntimeSelfHost || opt.RuntimeObjectPath != "") {
+			opt.RuntimeObjectPath != "") {
 		return nil, fmt.Errorf("actor limits require the Linux x64 builtin scheduler")
 	}
 	if opt.MemoryRuntimePolicy == MemoryRuntimeNone && !freestanding && targetErr == nil {

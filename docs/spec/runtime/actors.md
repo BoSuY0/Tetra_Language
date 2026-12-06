@@ -29,7 +29,6 @@ non-Linux distributed actor runtime claim.
 
 ## Non-goals
 
-- Multi-threaded scheduling.
 - Broad zero-copy message passing of arbitrary region-backed data.
 - Arbitrary generic actor mailboxes or reference-carrying typed messages.
 - Shared mutable actor state across OS threads.
@@ -465,19 +464,18 @@ report stops if the next frame is unreadable or uses an unsupported layout.
 The Linux reactor handles `SIGINT` and `SIGTERM` through `signalfd`.
 Frozen Island images retain their separate entry and link contract.
 
-### Embedded sources
+### Native scheduler and platform adapters
 
-The canonical self-host runtime sources live under `__rt/actors_sysv.tetra`,
-`__rt/actors_i386.tetra`, and `__rt/actors_win64.tetra`. The compiler embeds matching copies from
-`compiler/selfhostrt/actors_sysv.tetra`, `compiler/selfhostrt/actors_i386.tetra`, and
-`compiler/selfhostrt/actors_win64.tetra` when `--runtime=selfhost` is used, or when `--runtime=auto`
-can use a self-host actor/task surface for a target without a builtin runtime.
+`compiler/selfhostrt/actor_scheduler.tetra` defines the Linux x64 scheduler and the macOS x64
+local actor and async scheduler. The compiler embeds it with the matching adapter. The ABI supplies
+context switches, stack mappings, mailbox primitives, and worker entry points. On Linux,
+workers attach to the selected `memrt` allocator through that ABI. Each worker uses the allocator
+bound to its runtime domain.
 
-The canonical modules are `__rt.actors_sysv` for `linux-x64`/`macos-x64`/ `linux-x32`,
-`__rt.actors_i386` for `linux-x86`, and `__rt.actors_win64` for `windows-x64`.
-
-The older `actors_poc_*` files are retained as historical PoC snapshots and compatibility
-references.
+The `auto` and `builtin` modes use this runtime. On the same targets, `selfhost` still checks its
+historical feature limits and uses the same scheduler for programs in its native scope. The old
+SysV, i386, and Win64 adapters support compatibility builds on Linux x32, Linux x86, Windows x64,
+and the older macOS task surface. The runtime source directory has the only copies of these files.
 
 Future extensions:
 
@@ -487,7 +485,7 @@ Future extensions:
 - Generic actor mailbox APIs beyond the current enum-only message calls.
 - Cancellation or structured-concurrency guarantees beyond the scoped cooperative task-group wake
   matrix above.
-- Non-Linux-x64 distributed actor runtime targets, multi-threaded actor scheduling, and production
+- Non-Linux-x64 distributed actor runtime targets and production
   broker deployments beyond the current loopback TCP smoke envelope.
 
 ## Distributed Runtime Promotion Surface

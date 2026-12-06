@@ -56,8 +56,6 @@ func validateDoctorReport(raw []byte) error {
 		"build-only targets":                     false,
 		"planned targets":                        false,
 		"repo root":                              false,
-		"__rt/actors_sysv.tetra":                 false,
-		"__rt/actors_win64.tetra":                false,
 		"compiler/selfhostrt/actors_sysv.tetra":  false,
 		"compiler/selfhostrt/actors_win64.tetra": false,
 		"examples/flow/flow_hello.tetra":         false,
@@ -92,6 +90,13 @@ func validateDoctorReport(raw []byte) error {
 		if !ok {
 			return fmt.Errorf("doctor missing required check %s", name)
 		}
+	}
+	canonical := seen["compiler/selfhostrt/actor_scheduler.tetra"] &&
+		seen["compiler/selfhostrt/actor_scheduler_linux_x64.tetra"] &&
+		seen["compiler/selfhostrt/actor_scheduler_macos_x64.tetra"]
+	legacy := seen["__rt/actors_sysv.tetra"] && seen["__rt/actors_win64.tetra"]
+	if !canonical && !legacy {
+		return fmt.Errorf("doctor missing scheduler source checks")
 	}
 	return nil
 }

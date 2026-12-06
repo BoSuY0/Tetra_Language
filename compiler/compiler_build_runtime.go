@@ -1,7 +1,6 @@
 package compiler
 
 import (
-	"bytes"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
@@ -42,6 +41,7 @@ import (
 	"tetra_language/compiler/internal/runtimeobjecttrust"
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/version"
+	"tetra_language/compiler/selfhostrt"
 	ctarget "tetra_language/compiler/target"
 	"time"
 )
@@ -924,7 +924,9 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 			objectsHaveLinuxDynamicImportsV1(linkedObjectObjects(linkedObjects)))
 	builtinScheduler := opt.Runtime == RuntimeAuto || opt.Runtime == RuntimeBuiltin
 	nativeAsync := stackfulAwait || scopedFutures || waitIO
-	darwinScheduler := native.triple == "macos-x64" && nativeAsync
+	darwinLegacyTasks := tasksUsed || taskGroupsUsed || typedTasksUsed || timeRuntimeUsed
+	darwinScheduler := native.triple == "macos-x64" && coreRuntimeUsed &&
+		(nativeAsync || !darwinLegacyTasks)
 	if nativeAsync && (!builtinScheduler || !runtimeabi.HasNativeActorAsync(native.triple) ||
 		opt.RuntimeObjectPath != "" || ordinaryDynamicProduct) {
 		return fmt.Errorf("async actors require the standalone Linux or macOS x64 builtin runtime")
@@ -1030,6 +1032,9 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 			runtimeMode, err := selectRuntimeModeForNativeTarget(native.triple, requestedRuntime, usage)
 			if err != nil {
 				return err
+			}
+			if darwinScheduler {
+				runtimeMode = RuntimeBuiltin
 			}
 			if native.triple == "linux-x32" && opt.RuntimeObjectPath == "" &&
 				runtimeMode == RuntimeBuiltin {
@@ -3652,32 +3657,10 @@ func appendLinuxX32BasicNetRuntimeObject(rt *Object) error {
 
 // ---- selfhostrt_build.go ----
 
-func embeddedSelfHostActorsRuntimeSource(target string) ([]byte, string, error) {
-	switch target {
-	case "linux-x64", "macos-x64", "linux-x32":
-		return embeddedActorsSysV, "<embedded selfhostrt actors_sysv>", nil
-	case "linux-x86":
-		return embeddedActorsI386, "<embedded selfhostrt actors_i386>", nil
-	case "windows-x64":
-		return embeddedActorsWin64, "<embedded selfhostrt actors_win64>", nil
-	default:
-		return nil, "", fmt.Errorf("self-host runtime not available for target %s", target)
-	}
-}
-
-func embeddedSelfHostTimeRuntimeSource(target string) ([]byte, string, error) {
-	switch target {
-	case "linux-x86":
-		return embeddedTimeILP32, "<embedded selfhostrt time_ilp32>", nil
-	default:
-		return nil, "", fmt.Errorf("self-host time runtime not available for target %s", target)
-	}
-}
-
 func buildEmbeddedSelfHostActorsRuntimeObject(
 	native nativeBuildTarget,
 ) (*Object, error) {
-	src, filename, err := embeddedSelfHostActorsRuntimeSource(native.triple)
+	src, filename, err := selfhostrt.CompatibilityActors(native.triple)
 	if err != nil {
 		return nil, err
 	}
@@ -3687,7 +3670,7 @@ func buildEmbeddedSelfHostActorsRuntimeObject(
 func buildEmbeddedSelfHostTimeRuntimeObject(
 	native nativeBuildTarget,
 ) (*Object, error) {
-	src, filename, err := embeddedSelfHostTimeRuntimeSource(native.triple)
+	src, filename, err := selfhostrt.CompatibilityTime(native.triple)
 	if err != nil {
 		return nil, err
 	}
@@ -3695,18 +3678,12 @@ func buildEmbeddedSelfHostTimeRuntimeObject(
 }
 
 func buildEmbeddedActorSchedulerObject(native nativeBuildTarget, input []*Object) (*Object, error) {
-	adapter := embeddedActorSchedulerLinuxX64
-	if native.triple == "macos-x64" {
-		adapter = embeddedActorSchedulerMacOSX64
+	source, filename, err := selfhostrt.Scheduler(native.triple)
+	if err != nil {
+		return nil, err
 	}
-	declarations, functions, ok := bytes.Cut(adapter, []byte("// Platform functions\n"))
-	module, shared, hasModule := bytes.Cut(embeddedActorScheduler, []byte("\n"))
-	if !ok || !hasModule {
-		return nil, fmt.Errorf("invalid embedded actor scheduler source for %s", native.triple)
-	}
-	source := bytes.Join([][]byte{module, declarations, shared, functions}, []byte("\n"))
 	scheduler, err := buildnative.BuildCachedSelfHostRuntimeObject(
-		native.selection, source, "<embedded actor scheduler "+native.triple+">",
+		native.selection, source, filename,
 	)
 	if err != nil {
 		return nil, err
@@ -3731,8 +3708,12 @@ func buildEmbeddedSurfaceV2RuntimeObject(
 }
 
 func buildEmbeddedFaultRuntime(native nativeBuildTarget) ([]*Object, error) {
+	source, filename, err := selfhostrt.FaultReporter()
+	if err != nil {
+		return nil, err
+	}
 	reporter, err := buildnative.BuildCachedSelfHostRuntimeObject(
-		native.selection, embeddedFaultLinuxX64, "<embedded Linux fault reporter>",
+		native.selection, source, filename,
 	)
 	if err != nil {
 		return nil, err
@@ -3765,30 +3746,6 @@ func buildEmbeddedFaultRuntime(native nativeBuildTarget) ([]*Object, error) {
 // Embedded self-host runtime sources.
 //
 // These are compiled into TOBJ objects on demand and linked when actors are used.
-
-//go:embed selfhostrt/actors_sysv.tetra
-var embeddedActorsSysV []byte
-
-//go:embed selfhostrt/actors_win64.tetra
-var embeddedActorsWin64 []byte
-
-//go:embed selfhostrt/actors_i386.tetra
-var embeddedActorsI386 []byte
-
-//go:embed selfhostrt/time_ilp32.tetra
-var embeddedTimeILP32 []byte
-
-//go:embed selfhostrt/actor_scheduler.tetra
-var embeddedActorScheduler []byte
-
-//go:embed selfhostrt/actor_scheduler_linux_x64.tetra
-var embeddedActorSchedulerLinuxX64 []byte
-
-//go:embed selfhostrt/actor_scheduler_macos_x64.tetra
-var embeddedActorSchedulerMacOSX64 []byte
-
-//go:embed selfhostrt/fault_linux_x64.tetra
-var embeddedFaultLinuxX64 []byte
 
 //go:embed selfhostrt/privacy_token_linux_x64.tetra
 var embeddedPrivacyTokenLinuxX64 []byte

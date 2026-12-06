@@ -96,7 +96,9 @@ func RuntimeModeForNativeTarget(
 	selected buildapi.RuntimeMode,
 	usage UsageProfile,
 ) (buildapi.RuntimeMode, error) {
-	if target == "linux-x64" && requested == buildapi.RuntimeAuto {
+	if target == "linux-x64" {
+		// The compatibility option still checks its original feature subset.
+		// Admitted programs use the same Tetra scheduler as the default option.
 		return buildapi.RuntimeBuiltin, nil
 	}
 	caps := CapabilitiesForTarget(target)

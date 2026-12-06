@@ -183,8 +183,9 @@ func (cli cliInvocation) buildDoctorReportForRoot(root string) doctorReport {
 	checks := append(cli.doctorInstallChecks(),
 		passCheck("repo root", root),
 		pathCheck(root, lib.CoreMathPath),
-		pathCheck(root, "__rt/actors_sysv.tetra"),
-		pathCheck(root, "__rt/actors_win64.tetra"),
+		pathCheck(root, "compiler/selfhostrt/actor_scheduler.tetra"),
+		pathCheck(root, "compiler/selfhostrt/actor_scheduler_linux_x64.tetra"),
+		pathCheck(root, "compiler/selfhostrt/actor_scheduler_macos_x64.tetra"),
 		pathCheck(root, "compiler/selfhostrt/actors_sysv.tetra"),
 		pathCheck(root, "compiler/selfhostrt/actors_win64.tetra"),
 		pathCheck(root, "examples/flow/flow_hello.tetra"),
@@ -372,24 +373,33 @@ func smokeSourcesCheck(root string) doctorCheck {
 }
 
 func runtimeExportsCheck(root string) doctorCheck {
-	paths := []string{
-		"__rt/actors_sysv.tetra",
-		"__rt/actors_win64.tetra",
-		"compiler/selfhostrt/actors_sysv.tetra",
-		"compiler/selfhostrt/actors_win64.tetra",
+	compatibility := append(actorRuntimeSymbols(), timeRuntimeSymbols()...)
+	clock := []string{
+		"__tetra_actor_clock_init", "__tetra_actor_clock_read", "__tetra_actor_clock_stop",
 	}
-	required := append(actorRuntimeSymbols(), timeRuntimeSymbols()...)
+	providers := []struct {
+		path    string
+		symbols []string
+	}{
+		{"compiler/selfhostrt/actor_scheduler.tetra", []string{"__tetra_actor_scheduler_loop"}},
+		{"compiler/selfhostrt/actor_scheduler_linux_x64.tetra", clock},
+		{"compiler/selfhostrt/actor_scheduler_macos_x64.tetra", clock},
+		{"compiler/selfhostrt/actors_sysv.tetra", compatibility},
+		{"compiler/selfhostrt/actors_win64.tetra", compatibility},
+	}
 	var missing []string
-	for _, rel := range paths {
-		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	var count int
+	for _, provider := range providers {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(provider.path)))
 		if err != nil {
-			missing = append(missing, rel+": "+err.Error())
+			missing = append(missing, provider.path+": "+err.Error())
 			continue
 		}
 		text := string(raw)
-		for _, symbol := range required {
+		count += len(provider.symbols)
+		for _, symbol := range provider.symbols {
 			if !strings.Contains(text, "@export("+strconv.Quote(symbol)+")") {
-				missing = append(missing, rel+":"+symbol)
+				missing = append(missing, provider.path+":"+symbol)
 			}
 		}
 	}
@@ -399,7 +409,7 @@ func runtimeExportsCheck(root string) doctorCheck {
 	}
 	return passCheck(
 		"runtime exports",
-		fmt.Sprintf("%d files, %d symbols", len(paths), len(required)),
+		fmt.Sprintf("%d files, %d exported symbols", len(providers), count),
 	)
 }
 
