@@ -46,12 +46,4 @@ pub func valid(
             outside(params.aad, out, length, work, size)
 
 pub func equal_tag(a: *const u8, b: *const u8) -> Bool:
-    unsafe:
-        var diff: u8 = 0u8
-        var i: Int = 0
-        while i < TAG_BYTES:
-            let left = __method.read(a.offset(i as isize))
-            let right = __method.read(b.offset(i as isize))
-            diff = diff | left ^ right
-            i = i + 1
-        return diff == 0u8
+    return scratch.equal_bytes(a, b, TAG_BYTES)

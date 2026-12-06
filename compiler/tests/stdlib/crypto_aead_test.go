@@ -10,17 +10,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
-
-	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
 )
 
 func TestNativeChaCha20Poly1305(t *testing.T) {
-	path := buildAEADFixture(t)
+	path := buildCryptoFixture(t, "authenticated_encryption.tetra")
 	t.Run("RFC8439", func(t *testing.T) {
 		// RFC 8439 section 2.8.2.
 		key := pattern(32, 1, 0x80)
@@ -67,7 +62,7 @@ func TestNativeChaCha20Poly1305(t *testing.T) {
 }
 
 func TestNativeAES256GCM(t *testing.T) {
-	path := buildAEADFixture(t)
+	path := buildCryptoFixture(t, "authenticated_encryption.tetra")
 	t.Run("ZeroKeyAndBlock", func(t *testing.T) {
 		want := decodeHex(t, "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919")
 		zero := sealNative(t, path, 'a', make([]byte, 32), make([]byte, 12), nil, make([]byte, 16))
@@ -95,20 +90,6 @@ func TestNativeAES256GCM(t *testing.T) {
 			}
 		})
 	}
-}
-
-func buildAEADFixture(t *testing.T) string {
-	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native crypto fixture uses the Linux x86-64 ABI")
-	}
-	entry := testkit.RepoPath(t, "examples", "stdlib", "authenticated_encryption.tetra")
-	path := filepath.Join(t.TempDir(), "aead")
-	opt := compiler.BuildOptions{Jobs: 1, ReleaseOptimize: true}
-	if _, err := compiler.BuildFileWithStatsOpt(entry, path, "linux-x64", opt); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 func pattern(length, scale, bias int) []byte {

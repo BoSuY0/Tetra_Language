@@ -1,0 +1,227 @@
+// Extended Edwards coordinates and the complete addition law from RFC 8032.
+module lib.core.crypto.edwards25519
+
+import lib.core.crypto.field25519 as field
+import lib.core.crypto.scratch as scratch
+
+pub struct Point:
+    x: field.Element
+    y: field.Element
+    z: field.Element
+    t: field.Element
+
+pub struct Arena:
+    work: *mut u8
+
+pub const WORK_BYTES: Int = 6784
+const POINT: Int = 24
+const ENCODING: Int = 6656
+
+func element(arena: Arena, index: Int) -> field.Element:
+    return field.at(arena.work, index)
+
+// Points 1 and 2 are reserved for the scalar ladder. Points 0 and 3-6 are caller slots.
+pub func at(arena: Arena, index: Int) -> Point:
+    let start = POINT + 4 * index
+    return Point(
+        x: element(arena, start),
+        y: element(arena, start + 1),
+        z: element(arena, start + 2),
+        t: element(arena, start + 3),
+    )
+
+pub func initialize(work: *mut u8) -> Arena:
+    let arena = Arena(work: work)
+    // d = -121665 / 121666, and sqrt(-1) = 2^((p - 1)/4).
+    field.set_words(
+        element(arena, 1),
+        0x75eb4dca135978a3u64,
+        0x700a4d4141d8abu64,
+        0x8cc740797779e898u64,
+        0x52036cee2b6ffe73u64
+    )
+    field.set_words(
+        element(arena, 2),
+        0xebd69b9426b2f159u64,
+        0xe0149a8283b156u64,
+        0x198e80f2eef3d130u64,
+        0x2406d9dc56dffce7u64
+    )
+    field.set_words(
+        element(arena, 3),
+        0xc4ee1b274a0ea0b0u64,
+        0x2f431806ad2fe478u64,
+        0x2b4d00993dfbd7a7u64,
+        0x2b8324804fc1df0bu64
+    )
+    return arena
+
+pub func base(arena: Arena) -> Point:
+    let point = at(arena, 0)
+    field.set_words(
+        point.x,
+        0xc9562d608f25d51au64,
+        0x692cc7609525a7b2u64,
+        0xc0a4e231fdd6dc5cu64,
+        0x216936d3cd6e53feu64
+    )
+    field.set_words(
+        point.y,
+        0x6666666666666658u64,
+        0x6666666666666666u64,
+        0x6666666666666666u64,
+        0x6666666666666666u64
+    )
+    field.fill(point.z, 1u64)
+    field.multiply(point.t, point.x, point.y, element(arena, 0))
+    return point
+
+func identity(point: Point) -> void:
+    field.fill(point.x, 0u64)
+    field.fill(point.y, 1u64)
+    field.fill(point.z, 1u64)
+    field.fill(point.t, 0u64)
+
+func copy(out: Point, input: Point) -> void:
+    field.copy(out.x, input.x)
+    field.copy(out.y, input.y)
+    field.copy(out.z, input.z)
+    field.copy(out.t, input.t)
+
+func swap(a: Point, b: Point, mask: u64) -> void:
+    field.swap(a.x, b.x, mask)
+    field.swap(a.y, b.y, mask)
+    field.swap(a.z, b.z, mask)
+    field.swap(a.t, b.t, mask)
+
+pub func add(arena: Arena, out: Point, a: Point, b: Point) -> void:
+    let product = element(arena, 0)
+    let aa = element(arena, 4)
+    let bb = element(arena, 5)
+    let cc = element(arena, 6)
+    let dd = element(arena, 7)
+    let ee = element(arena, 8)
+    let ff = element(arena, 9)
+    let gg = element(arena, 10)
+    let hh = element(arena, 11)
+    let temp = element(arena, 12)
+    field.subtract(aa, a.y, a.x)
+    field.subtract(temp, b.y, b.x)
+    field.multiply(aa, aa, temp, product)
+    field.add(bb, a.y, a.x)
+    field.add(temp, b.y, b.x)
+    field.multiply(bb, bb, temp, product)
+    field.multiply(cc, a.t, b.t, product)
+    field.multiply(cc, cc, element(arena, 2), product)
+    field.multiply(dd, a.z, b.z, product)
+    field.add(dd, dd, dd)
+    field.subtract(ee, bb, aa)
+    field.subtract(ff, dd, cc)
+    field.add(gg, dd, cc)
+    field.add(hh, bb, aa)
+    field.multiply(out.x, ee, ff, product)
+    field.multiply(out.y, gg, hh, product)
+    field.multiply(out.t, ee, hh, product)
+    field.multiply(out.z, ff, gg, product)
+
+// Scan all scalar bits. Point selection does not branch on the scalar.
+pub func scale(arena: Arena, out: Point, point: Point, scalar: *const u8) -> void:
+    let low = at(arena, 1)
+    let high = at(arena, 2)
+    identity(low)
+    copy(high, point)
+    unsafe:
+        var bit: Int = 255
+        while bit >= 0:
+            let byte = __method.read(scalar.offset((bit / 8) as isize))
+            let mask = 0u64 - (byte >> (bit & 7) & 1u8) as u64
+            swap(low, high, mask)
+            add(arena, high, low, high)
+            add(arena, low, low, low)
+            swap(low, high, mask)
+            bit = bit - 1
+    copy(out, low)
+
+func field_equal(arena: Arena, a: field.Element, b: field.Element) -> Bool:
+    return field.equal(a, b, element(arena, 20), element(arena, 21), element(arena, 22))
+
+pub func is_identity(arena: Arena, point: Point) -> Bool:
+    let zero = element(arena, 19)
+    field.fill(zero, 0u64)
+    return field_equal(arena, point.x, zero) && field_equal(arena, point.y, point.z)
+
+pub func equal(arena: Arena, a: Point, b: Point) -> Bool:
+    let product = element(arena, 0)
+    let left = element(arena, 17)
+    let right = element(arena, 18)
+    field.multiply(left, a.x, b.z, product)
+    field.multiply(right, b.x, a.z, product)
+    if !field_equal(arena, left, right):
+        return false
+    field.multiply(left, a.y, b.z, product)
+    field.multiply(right, b.y, a.z, product)
+    return field_equal(arena, left, right)
+
+pub func encode(arena: Arena, point: Point, out: *mut u8) -> void:
+    let inverse = element(arena, 13)
+    let ax = element(arena, 14)
+    let ay = element(arena, 15)
+    let product = element(arena, 0)
+    let normal = element(arena, 20)
+    let candidate = element(arena, 21)
+    field.invert(inverse, point.z, product)
+    field.multiply(ax, point.x, inverse, product)
+    field.multiply(ay, point.y, inverse, product)
+    field.store(out, ay, normal, candidate)
+    let sign = field.parity(ax, normal, candidate)
+    unsafe:
+        let top = out.offset(31isize)
+        top.write(top.read() | sign as u8 << 7)
+
+// Decode only canonical point encodings. Reject points outside the curve.
+pub func decode(arena: Arena, point: Point, input: *const u8) -> Bool:
+    let product = element(arena, 0)
+    let y_squared = element(arena, 13)
+    let numerator = element(arena, 14)
+    let denominator = element(arena, 15)
+    let inverse = element(arena, 16)
+    let ratio = element(arena, 17)
+    let check = element(arena, 18)
+    let zero = element(arena, 19)
+    let normal = element(arena, 20)
+    let candidate = element(arena, 21)
+    var sign: Int = 0
+    unsafe:
+        let encoded = arena.work.offset(ENCODING as isize)
+        let canonical = encoded.offset(32isize)
+        scratch.copy(encoded, input, 32)
+        let high = encoded.offset(31isize)
+        sign = (high.read() >> 7) as Int
+        high.write(high.read() & 127u8)
+        field.load(point.y, encoded as *const u8)
+        field.store(canonical, point.y, normal, candidate)
+        if !scratch.equal_bytes(encoded as *const u8, canonical as *const u8, 32):
+            return false
+    field.fill(point.z, 1u64)
+    field.fill(zero, 0u64)
+    field.multiply(y_squared, point.y, point.y, product)
+    field.subtract(numerator, y_squared, point.z)
+    field.multiply(denominator, y_squared, element(arena, 1), product)
+    field.add(denominator, denominator, point.z)
+    if field_equal(arena, denominator, zero):
+        return false
+    field.invert(inverse, denominator, product)
+    field.multiply(ratio, numerator, inverse, product)
+    field.sqrt_candidate(point.x, ratio, product)
+    field.multiply(check, point.x, point.x, product)
+    if !field_equal(arena, check, ratio):
+        field.subtract(check, zero, check)
+        if !field_equal(arena, check, ratio):
+            return false
+        field.multiply(point.x, point.x, element(arena, 3), product)
+    if sign != 0 && field_equal(arena, point.x, zero):
+        return false
+    if field.parity(point.x, normal, candidate) != sign:
+        field.subtract(point.x, zero, point.x)
+    field.multiply(point.t, point.x, point.y, product)
+    return true

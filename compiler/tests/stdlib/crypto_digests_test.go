@@ -18,15 +18,7 @@ import (
 )
 
 func TestNativeCryptoDigests(t *testing.T) {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("the native crypto fixture uses the Linux x86-64 ABI")
-	}
-	entry := testkit.RepoPath(t, "examples", "stdlib", "crypto_digests.tetra")
-	path := filepath.Join(t.TempDir(), "crypto")
-	opt := compiler.BuildOptions{Jobs: 1, ReleaseOptimize: true}
-	if _, err := compiler.BuildFileWithStatsOpt(entry, path, "linux-x64", opt); err != nil {
-		t.Fatal(err)
-	}
+	path := buildCryptoFixture(t, "crypto_digests.tetra")
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path)
@@ -34,6 +26,25 @@ func TestNativeCryptoDigests(t *testing.T) {
 	if err != nil {
 		t.Fatalf("native digest fixture: %v", err)
 	}
+	checkCryptoDigests(t, got)
+}
+
+func buildCryptoFixture(t *testing.T, file string) string {
+	t.Helper()
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the native crypto fixture uses the Linux x86-64 ABI")
+	}
+	entry := testkit.RepoPath(t, "examples", "stdlib", file)
+	path := filepath.Join(t.TempDir(), "crypto")
+	opt := compiler.BuildOptions{Jobs: 1, ReleaseOptimize: true}
+	if _, err := compiler.BuildFileWithStatsOpt(entry, path, "linux-x64", opt); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func checkCryptoDigests(t *testing.T, got []byte) {
+	t.Helper()
 	check := func(name string, want []byte) {
 		t.Helper()
 		if len(got) < len(want) {
@@ -51,6 +62,10 @@ func TestNativeCryptoDigests(t *testing.T) {
 	for _, n := range []int{0, 1, 111, 112, 127, 128, 129, 255, 256, 1024} {
 		digest := sha512.Sum512(input[:n])
 		check("SHA-512", digest[:])
+	}
+	for _, n := range []int{1024, 128} {
+		digest := sha512.Sum512(input[:n])
+		check("SHA-512 with split input", digest[:])
 	}
 	for _, vector := range []struct {
 		key  []byte

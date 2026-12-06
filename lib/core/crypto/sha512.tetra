@@ -181,34 +181,44 @@ func store(output: *mut u8, at: Int, word: u64) -> void:
         let address = output.offset(at as isize) as *mut u64
         address.write(bswap64(word))
 
-func finish(
+func absorb(state: inout State, part: wire.View, tail: Int, work: *mut u8) -> Int:
+    if part.len == 0:
+        return tail
+    unsafe:
+        let last = work.offset(BLOCK as isize)
+        var offset: Int = 0
+        if tail > 0:
+            let room = BLOCK_BYTES - tail
+            if part.len < room:
+                scratch.copy(last.offset(tail as isize), part.data, part.len)
+                return tail + part.len
+            scratch.copy(last.offset(tail as isize), part.data, room)
+            transform(state, last as *const u8, work)
+            offset = room
+        while part.len - offset >= BLOCK_BYTES:
+            transform(state, part.data.offset(offset as isize), work)
+            offset = offset + BLOCK_BYTES
+        let remaining = part.len - offset
+        scratch.copy(last, part.data.offset(offset as isize), remaining)
+        return remaining
+
+func finish_tail(
     state: inout State,
-    prefix: Int,
-    input: *const u8,
-    length: Int,
+    remaining: Int,
+    length: u64,
     output: *mut u8,
     work: *mut u8
 ) -> void:
     unsafe:
-        var offset: Int = 0
-        while length - offset >= BLOCK_BYTES:
-            transform(state, input.offset(offset as isize), work)
-            offset = offset + BLOCK_BYTES
         let last = work.offset(BLOCK as isize)
-        scratch.clear(last, BLOCK_BYTES)
-        let remaining = length - offset
-        var i: Int = 0
-        while i < remaining:
-            let dest = last.offset(i as isize)
-            dest.write(__method.read(input.offset((offset + i) as isize)))
-            i = i + 1
         let marker = last.offset(remaining as isize)
+        scratch.clear(marker, BLOCK_BYTES - remaining)
         marker.write(0x80u8)
         if remaining >= 112:
             transform(state, last as *const u8, work)
             scratch.clear(last, BLOCK_BYTES)
-        let bits = prefix as u64 + length as u64 << 3
-        store(last, 120, bits)
+        store(last, 112, length >> 61)
+        store(last, 120, length << 3)
         transform(state, last as *const u8, work)
         store(output, 0, state.a)
         store(output, 8, state.b)
@@ -218,6 +228,18 @@ func finish(
         store(output, 40, state.f)
         store(output, 48, state.g)
         store(output, 56, state.h)
+
+func finish(
+    state: inout State,
+    prefix: Int,
+    input: *const u8,
+    length: Int,
+    output: *mut u8,
+    work: *mut u8
+) -> void:
+    let part = wire.View(data: input, len: length)
+    let tail = absorb(state, part, 0, work)
+    finish_tail(state, tail, prefix as u64 + length as u64, output, work)
 
 func key_pad(key: *const u8, key_len: Int, work: *mut u8) -> *mut u8:
     unsafe:
@@ -236,7 +258,6 @@ func key_pad(key: *const u8, key_len: Int, work: *mut u8) -> *mut u8:
             if i < length:
                 value = __method.read(normalized.offset(i as isize))
             let byte = pad.offset(i as isize)
-            // The upper half of the bit length is zero because length is an Int.
             byte.write(value ^ 0x36u8)
             i = i + 1
         return pad
@@ -282,6 +303,35 @@ pub func digest(
         prepare(work)
         var state = initial()
         finish(state, 0, input, length, output, work)
+        scratch.clear(work, WORK_BYTES)
+    return true
+
+// Hash up to three parts in order, without copying them into one buffer.
+pub func digest_parts(
+    first: wire.View,
+    second: wire.View,
+    third: wire.View,
+    output: *mut u8,
+    workspace: inout wire.Buffer
+) -> Bool:
+    unsafe:
+        let work = wire.write_ptr(workspace, 0, WORK_BYTES)
+        let base = work as usize
+        if base == 0usize || !scratch.separate(output as usize, DIGEST_BYTES, base, WORK_BYTES):
+            return false
+        if !scratch.separate(first.data as usize, first.len, base, WORK_BYTES):
+            return false
+        if !scratch.separate(second.data as usize, second.len, base, WORK_BYTES):
+            return false
+        if !scratch.separate(third.data as usize, third.len, base, WORK_BYTES):
+            return false
+        prepare(work)
+        var state = initial()
+        var tail = absorb(state, first, 0, work)
+        tail = absorb(state, second, tail, work)
+        tail = absorb(state, third, tail, work)
+        let length = first.len as u64 + second.len as u64 + third.len as u64
+        finish_tail(state, tail, length, output, work)
         scratch.clear(work, WORK_BYTES)
     return true
 

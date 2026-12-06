@@ -1733,6 +1733,12 @@ data before writing any plaintext. Exact in-place input and output are
 permitted. Keep the key, nonce, associated data, and scratch buffer outside the
 output.
 
+`lib.core.crypto.ed25519` derives public keys, signs messages, and verifies
+signatures. Generate a 32-byte seed with `generate_seed` and keep it private.
+Use a separate workspace for each concurrent operation. Close the workspace
+when finished. Verification requires a canonical signature and a non-identity
+public key of prime order.
+
 ## `lib.core.json`
 
 `lib.core.json` is a stable executable JSON helper module covered by

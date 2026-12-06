@@ -32,6 +32,17 @@ pub func copy(output: *mut u8, input: *const u8, count: Int) -> void:
             __method.write(output.offset(offset), __method.read(input.offset(offset)))
             i = i + 1
 
+pub func equal_bytes(a: *const u8, b: *const u8, count: Int) -> Bool:
+    unsafe:
+        var diff: u8 = 0u8
+        var i: Int = 0
+        while i < count:
+            let left = __method.read(a.offset(i as isize))
+            let right = __method.read(b.offset(i as isize))
+            diff = diff | left ^ right
+            i = i + 1
+        return diff == 0u8
+
 // The buffers are separate or input and output start at the same address.
 pub func xor_stream(input: *const u8, output: *mut u8, stream: *const u8, count: Int) -> void:
     unsafe:

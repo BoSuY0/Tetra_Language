@@ -60,6 +60,19 @@ uses io:
         if !emit(output, 1, output_size):
             return 4
         i = i + 1
+    let first = wire.view(input, 1, 1)
+    let second = wire.view(input, 2, 111)
+    let third = wire.view(input, 113, 912)
+    if !sha512.digest_parts(first, second, third, target, workspace):
+        return 21
+    if !all_zero(workspace) || !emit(output, 1, output_size):
+        return 22
+    let full = wire.view(input, 1, 127)
+    let last = wire.view(input, 128, 1)
+    if !sha512.digest_parts(full, last, wire.text_view(""), target, workspace):
+        return 23
+    if !all_zero(workspace) || !emit(output, 1, output_size):
+        return 24
     fill(input, 0, 20, 0xbu8)
     let short_message = wire.text_view("Hi There")
     let short_key = wire.view(input, 0, 20)

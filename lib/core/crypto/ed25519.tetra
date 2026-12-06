@@ -1,0 +1,196 @@
+// Deterministic Ed25519 signatures (RFC 8032). Close each workspace once.
+module lib.core.crypto.ed25519
+
+import lib.core.crypto.edwards25519 as curve
+import lib.core.crypto.random as random
+import lib.core.crypto.scalar25519 as scalar
+import lib.core.crypto.scratch as scratch
+import lib.core.crypto.sha512 as sha
+import lib.core.wire as wire
+
+pub struct Workspace:
+    curve_data: wire.Buffer
+    hash_data: wire.Buffer
+    pub status: Int
+
+pub const SEED_BYTES: Int = 32
+pub const PUBLIC_BYTES: Int = 32
+pub const SIGNATURE_BYTES: Int = 64
+const EXPANDED: Int = 6784
+const HASHED: Int = 6848
+const PUBLIC: Int = 6912
+const NONCE: Int = 6944
+const CHALLENGE: Int = 6976
+const ORDER: Int = 7008
+const SIGNATURE: Int = 7040
+const WORK_BYTES: Int = 7104
+
+pub func workspace() -> Workspace
+uses io:
+    var work = Workspace(
+        curve_data: wire.allocate(WORK_BYTES),
+        hash_data: wire.allocate(sha.WORK_BYTES),
+        status: 0,
+    )
+    if work.curve_data.status != 0 || work.hash_data.status != 0:
+        close(work)
+    return work
+
+pub func close(work: inout Workspace) -> Int
+uses io:
+    wire.clear(work.curve_data, 0, WORK_BYTES)
+    wire.clear(work.hash_data, 0, sha.WORK_BYTES)
+    let first = wire.close(work.curve_data)
+    let second = wire.close(work.hash_data)
+    work.status = -1
+    if first != 0:
+        return first
+    return second
+
+pub func generate_seed(output: inout wire.Buffer, at: Int) -> Bool
+uses io:
+    if !wire.fits(output, at, SEED_BYTES):
+        return false
+    let bytes = wire.write_ptr(output, at, SEED_BYTES)
+    return random.fill_raw(bytes, SEED_BYTES) == SEED_BYTES
+
+func outside(bytes: wire.View, work: borrow Workspace) -> Bool:
+    if work.status != 0:
+        return false
+    unsafe:
+        let data = bytes.data as usize
+        let fields = wire.read_ptr(work.curve_data, 0, WORK_BYTES) as usize
+        let hashes = wire.read_ptr(work.hash_data, 0, sha.WORK_BYTES) as usize
+        return scratch.separate(data, bytes.len, fields, WORK_BYTES) &&
+            scratch.separate(data, bytes.len, hashes, sha.WORK_BYTES)
+
+func expand(seed: wire.View, work: inout Workspace) -> Bool:
+    let output = wire.write_ptr(work.curve_data, EXPANDED, sha.DIGEST_BYTES)
+    if !sha.digest(seed.data, seed.len, output, work.hash_data):
+        return false
+    unsafe:
+        let top = output.offset(31isize)
+        output.write(output.read() & 248u8)
+        top.write(top.read() & 63u8 | 64u8)
+    return true
+
+func arena(work: inout Workspace) -> curve.Arena:
+    return curve.initialize(wire.write_ptr(work.curve_data, 0, curve.WORK_BYTES))
+
+func scale_base(arena: curve.Arena, private: *const u8, encoded: *mut u8) -> void:
+    let base = curve.base(arena)
+    let result = curve.at(arena, 3)
+    curve.scale(arena, result, base, private)
+    curve.encode(arena, result, encoded)
+
+pub func public_key(
+    seed: wire.View,
+    output: inout wire.Buffer,
+    at: Int,
+    work: inout Workspace
+) -> Bool:
+    if seed.len != SEED_BYTES || !outside(seed, work):
+        return false
+    if !wire.fits(output, at, PUBLIC_BYTES):
+        return false
+    if !outside(wire.view(output, at, PUBLIC_BYTES), work):
+        return false
+    defer:
+        wire.clear(work.curve_data, 0, WORK_BYTES)
+    if !expand(seed, work):
+        return false
+    let ctx = arena(work)
+    let private = wire.read_ptr(work.curve_data, EXPANDED, 32)
+    scale_base(ctx, private, wire.write_ptr(output, at, PUBLIC_BYTES))
+    return true
+
+func hash_scalar(
+    first: wire.View,
+    second: wire.View,
+    message: wire.View,
+    offset: Int,
+    work: inout Workspace
+) -> Bool:
+    let hash = wire.write_ptr(work.curve_data, HASHED, sha.DIGEST_BYTES)
+    if !sha.digest_parts(first, second, message, hash, work.hash_data):
+        return false
+    let bytes = wire.read_ptr(work.curve_data, HASHED, sha.DIGEST_BYTES)
+    scalar.reduce(bytes, wire.write_ptr(work.curve_data, offset, 32))
+    return true
+
+pub func sign(
+    seed: wire.View,
+    msg: wire.View,
+    output: inout wire.Buffer,
+    at: Int,
+    work: inout Workspace
+) -> Bool:
+    if seed.len != SEED_BYTES || !outside(seed, work) || !outside(msg, work):
+        return false
+    if !wire.fits(output, at, SIGNATURE_BYTES):
+        return false
+    if !outside(wire.view(output, at, SIGNATURE_BYTES), work):
+        return false
+    defer:
+        wire.clear(work.curve_data, 0, WORK_BYTES)
+    if !expand(seed, work):
+        return false
+    let ctx = arena(work)
+    let private = wire.read_ptr(work.curve_data, EXPANDED, 32)
+    scale_base(ctx, private, wire.write_ptr(work.curve_data, PUBLIC, PUBLIC_BYTES))
+    let prefix = wire.view(work.curve_data, EXPANDED + 32, 32)
+    if !hash_scalar(prefix, wire.text_view(""), msg, NONCE, work):
+        return false
+    let nonce = wire.read_ptr(work.curve_data, NONCE, 32)
+    scale_base(ctx, nonce, wire.write_ptr(work.curve_data, SIGNATURE, 32))
+    let r = wire.view(work.curve_data, SIGNATURE, 32)
+    let public = wire.view(work.curve_data, PUBLIC, PUBLIC_BYTES)
+    if !hash_scalar(r, public, msg, CHALLENGE, work):
+        return false
+    let challenge = wire.read_ptr(work.curve_data, CHALLENGE, 32)
+    scalar.sign_scalar(
+        nonce,
+        challenge,
+        private,
+        wire.write_ptr(work.curve_data, SIGNATURE + 32, 32)
+    )
+    return wire.copy(output, at, work.curve_data, SIGNATURE, SIGNATURE_BYTES)
+
+// Require canonical encodings, a non-identity prime-order public key, and S < L.
+pub func verify(
+    public: wire.View,
+    msg: wire.View,
+    signature: wire.View,
+    work: inout Workspace
+) -> Bool:
+    if public.len != PUBLIC_BYTES || signature.len != SIGNATURE_BYTES:
+        return false
+    if !outside(public, work) || !outside(msg, work) || !outside(signature, work):
+        return false
+    defer:
+        wire.clear(work.curve_data, 0, WORK_BYTES)
+    unsafe:
+        let s = signature.data.offset(32isize)
+        if !scalar.canonical(s):
+            return false
+        let ctx = arena(work)
+        let public_point = curve.at(ctx, 3)
+        if !curve.decode(ctx, public_point, public.data) || curve.is_identity(ctx, public_point):
+            return false
+        let right = curve.at(ctx, 5)
+        scalar.store_order(wire.write_ptr(work.curve_data, ORDER, 32))
+        curve.scale(ctx, right, public_point, wire.read_ptr(work.curve_data, ORDER, 32))
+        if !curve.is_identity(ctx, right):
+            return false
+        let r_point = curve.at(ctx, 4)
+        if !curve.decode(ctx, r_point, signature.data):
+            return false
+        let r = wire.View(data: signature.data, len: 32)
+        if !hash_scalar(r, public, msg, CHALLENGE, work):
+            return false
+        let challenge = wire.read_ptr(work.curve_data, CHALLENGE, 32)
+        curve.scale(ctx, right, public_point, challenge)
+        curve.add(ctx, right, right, r_point)
+        let left = curve.at(ctx, 6)
+        curve.scale(ctx, left, curve.base(ctx), s)
+        return curve.equal(ctx, left, right)

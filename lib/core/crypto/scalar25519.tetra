@@ -1,0 +1,126 @@
+// Scalar arithmetic modulo the prime order of the Ed25519 base point.
+module lib.core.crypto.scalar25519
+
+struct Number:
+    a: u64
+    b: u64
+    c: u64
+    d: u64
+
+struct Difference:
+    value: Number
+    carry: u64
+
+func zero() -> Number:
+    return Number(a: 0u64, b: 0u64, c: 0u64, d: 0u64)
+
+func order() -> Number:
+    return Number(
+        a: 0x5812631a5cf5d3edu64,
+        b: 0x14def9dea2f79cd6u64,
+        c: 0u64,
+        d: 0x1000000000000000u64,
+    )
+
+func load(bytes: *const u8) -> Number:
+    unsafe:
+        let word = bytes as *const u64
+        return Number(
+            a: word.read(),
+            b: __method.read(word.offset(1isize)),
+            c: __method.read(word.offset(2isize)),
+            d: __method.read(word.offset(3isize)),
+        )
+
+func store(number: Number, bytes: *mut u8) -> void:
+    unsafe:
+        let word = bytes as *mut u64
+        word.write(number.a)
+        __method.write(word.offset(1isize), number.b)
+        __method.write(word.offset(2isize), number.c)
+        __method.write(word.offset(3isize), number.d)
+
+func borrow_bit(a: u64, b: u64, difference: u64) -> u64:
+    return (~a & b | ~(a ^ b) & difference) >> 63
+
+func carry_bit(a: u64, b: u64, sum: u64) -> u64:
+    return (a & b | (a | b) & ~sum) >> 63
+
+func subtract(a: Number, b: Number) -> Difference:
+    let x0 = a.a - b.a
+    let carry0 = borrow_bit(a.a, b.a, x0)
+    let x1 = a.b - b.b
+    let y1 = x1 - carry0
+    let carry1 = borrow_bit(a.b, b.b, x1) | borrow_bit(x1, carry0, y1)
+    let x2 = a.c - b.c
+    let y2 = x2 - carry1
+    let carry2 = borrow_bit(a.c, b.c, x2) | borrow_bit(x2, carry1, y2)
+    let x3 = a.d - b.d
+    let y3 = x3 - carry2
+    let carry3 = borrow_bit(a.d, b.d, x3) | borrow_bit(x3, carry2, y3)
+    return Difference(value: Number(a: x0, b: y1, c: y2, d: y3), carry: carry3)
+
+func subtract_order(a: Number) -> Number:
+    let diff = subtract(a, order())
+    let mask = diff.carry - 1u64
+    return Number(
+        a: a.a ^ (a.a ^ diff.value.a) & mask,
+        b: a.b ^ (a.b ^ diff.value.b) & mask,
+        c: a.c ^ (a.c ^ diff.value.c) & mask,
+        d: a.d ^ (a.d ^ diff.value.d) & mask,
+    )
+
+func append_bit(a: Number, bit: u64) -> Number:
+    let expanded = Number(
+        a: a.a << 1 | bit,
+        b: a.b << 1 | a.a >> 63,
+        c: a.c << 1 | a.b >> 63,
+        d: a.d << 1 | a.c >> 63,
+    )
+    return subtract_order(expanded)
+
+func add_masked(a: Number, b: Number, mask: u64) -> Number:
+    let b0 = b.a & mask
+    let b1 = b.b & mask
+    let b2 = b.c & mask
+    let b3 = b.d & mask
+    let x0 = a.a + b0
+    let carry0 = carry_bit(a.a, b0, x0)
+    let x1 = a.b + b1
+    let y1 = x1 + carry0
+    let carry1 = carry_bit(a.b, b1, x1) | carry_bit(x1, carry0, y1)
+    let x2 = a.c + b2
+    let y2 = x2 + carry1
+    let carry2 = carry_bit(a.c, b2, x2) | carry_bit(x2, carry1, y2)
+    return subtract_order(Number(a: x0, b: y1, c: y2, d: a.d + b3 + carry2))
+
+func bit_at(bytes: *const u8, bit: Int) -> u64:
+    unsafe:
+        let word = __method.read(bytes.offset((bit / 8) as isize))
+        return (word >> (bit & 7) & 1u8) as u64
+
+// Reduce a 64-byte hash to its canonical 32-byte scalar.
+pub func reduce(hash: *const u8, output: *mut u8) -> void:
+    var value = zero()
+    var bit: Int = 511
+    while bit >= 0:
+        value = append_bit(value, bit_at(hash, bit))
+        bit = bit - 1
+    store(value, output)
+
+// Compute r + k * secret modulo the order. k and r are already reduced.
+pub func sign_scalar(r: *const u8, k: *const u8, secret: *const u8, output: *mut u8) -> void:
+    let factor = load(k)
+    var value = zero()
+    var bit: Int = 255
+    while bit >= 0:
+        value = append_bit(value, 0u64)
+        value = add_masked(value, factor, 0u64 - bit_at(secret, bit))
+        bit = bit - 1
+    store(add_masked(value, load(r), 0xffffffffffffffffu64), output)
+
+pub func canonical(input: *const u8) -> Bool:
+    return subtract(load(input), order()).carry == 1u64
+
+pub func store_order(output: *mut u8) -> void:
+    store(order(), output)

@@ -1,0 +1,192 @@
+// Field arithmetic modulo 2^255 - 19 for Edwards25519.
+module lib.core.crypto.field25519
+
+pub struct Element:
+    words: *mut u64
+
+pub const ELEMENT_BYTES: Int = 128
+
+pub func at(work: *mut u8, index: Int) -> Element:
+    unsafe:
+        let bytes = work.offset((index * ELEMENT_BYTES) as isize)
+        return Element(words: bytes as *mut u64)
+
+func limb(value: Element, index: Int) -> u64:
+    unsafe:
+        return __method.read(value.words.offset(index as isize))
+
+func set(value: Element, index: Int, word: u64) -> void:
+    unsafe:
+        __method.write(value.words.offset(index as isize), word)
+
+pub func fill(value: Element, least: u64) -> void:
+    set(value, 0, least)
+    var i: Int = 1
+    while i < 16:
+        set(value, i, 0u64)
+        i = i + 1
+
+func set_four(element: Element, start: Int, word: u64) -> void:
+    var i: Int = 0
+    while i < 4:
+        set(element, start + i, word >> 16 * i & 65535u64)
+        i = i + 1
+
+pub func set_words(element: Element, a: u64, b: u64, c: u64, d: u64) -> void:
+    set_four(element, 0, a)
+    set_four(element, 4, b)
+    set_four(element, 8, c)
+    set_four(element, 12, d)
+
+pub func copy(output: Element, input: Element) -> void:
+    var i: Int = 0
+    while i < 16:
+        set(output, i, limb(input, i))
+        i = i + 1
+
+// Each pass propagates base-2^16 carries. A top carry contributes 38 to limb zero.
+func normalize(value: Element) -> void:
+    var pass: Int = 0
+    while pass < 3:
+        var carry: u64 = 0u64
+        var i: Int = 0
+        while i < 16:
+            let word = limb(value, i) + carry
+            set(value, i, word & 65535u64)
+            carry = word >> 16
+            i = i + 1
+        set(value, 0, limb(value, 0) + carry * 38u64)
+        pass = pass + 1
+
+func modulus_limb(i: Int) -> u64:
+    if i == 0:
+        return 65517u64
+    if i == 15:
+        return 32767u64
+    return 65535u64
+
+pub func add(output: Element, a: Element, b: Element) -> void:
+    var i: Int = 0
+    while i < 16:
+        set(output, i, limb(a, i) + limb(b, i))
+        i = i + 1
+    normalize(output)
+
+pub func subtract(output: Element, a: Element, b: Element) -> void:
+    var i: Int = 0
+    while i < 16:
+        let bias = modulus_limb(i) * 4u64
+        set(output, i, limb(a, i) + bias - limb(b, i))
+        i = i + 1
+    normalize(output)
+
+// The product workspace is separate. Output may overlap either operand.
+pub func multiply(output: Element, a: Element, b: Element, product: Element) -> void:
+    fill(product, 0u64)
+    var i: Int = 0
+    while i < 16:
+        let aw = limb(a, i)
+        var j: Int = 0
+        while j < 16:
+            var at = i + j
+            var word = aw * limb(b, j)
+            if at >= 16:
+                at = at - 16
+                word = word * 38u64
+            set(product, at, limb(product, at) + word)
+            j = j + 1
+        i = i + 1
+    normalize(product)
+    copy(output, product)
+
+func conditional_copy(output: Element, other: Element, mask: u64) -> void:
+    var i: Int = 0
+    while i < 16:
+        let same = limb(output, i)
+        let different = limb(other, i)
+        set(output, i, same ^ (same ^ different) & mask)
+        i = i + 1
+
+// Swap all limbs if the mask is all ones. Leave them unchanged if it is zero.
+pub func swap(a: Element, b: Element, mask: u64) -> void:
+    var i: Int = 0
+    while i < 16:
+        let aw = limb(a, i)
+        let bw = limb(b, i)
+        let diff = (aw ^ bw) & mask
+        set(a, i, aw ^ diff)
+        set(b, i, bw ^ diff)
+        i = i + 1
+
+func reduce_once(value: Element, temporary: Element) -> void:
+    var carry: u64 = 0u64
+    var i: Int = 0
+    while i < 16:
+        let word = limb(value, i) - modulus_limb(i) - carry
+        set(temporary, i, word & 65535u64)
+        carry = word >> 63
+        i = i + 1
+    conditional_copy(value, temporary, carry - 1u64)
+
+func canonical(output: Element, input: Element, temporary: Element) -> void:
+    copy(output, input)
+    // A normalized value is below 2^256 and may require two subtractions.
+    reduce_once(output, temporary)
+    reduce_once(output, temporary)
+
+// The caller provides 32 bytes of input and clears the point sign bit first.
+pub func load(output: Element, input: *const u8) -> void:
+    unsafe:
+        let words = input as *const u16
+        var i: Int = 0
+        while i < 16:
+            let word = __method.read(words.offset(i as isize))
+            set(output, i, word as u64)
+            i = i + 1
+
+pub func store(output: *mut u8, input: Element, reduced: Element, temporary: Element) -> void:
+    canonical(reduced, input, temporary)
+    unsafe:
+        let words = output as *mut u16
+        var i: Int = 0
+        while i < 16:
+            __method.write(words.offset(i as isize), limb(reduced, i) as u16)
+            i = i + 1
+
+pub func parity(input: Element, reduced: Element, temporary: Element) -> Int:
+    canonical(reduced, input, temporary)
+    return (limb(reduced, 0) & 1u64) as Int
+
+pub func equal(
+    a: Element,
+    b: Element,
+    reduced_a: Element,
+    reduced_b: Element,
+    temporary: Element
+) -> Bool:
+    canonical(reduced_a, a, temporary)
+    canonical(reduced_b, b, temporary)
+    var diff: u64 = 0u64
+    var i: Int = 0
+    while i < 16:
+        diff = diff | limb(reduced_a, i) ^ limb(reduced_b, i)
+        i = i + 1
+    return diff == 0u64
+
+// out, input, and product are separate. The exponent depends only on the operation.
+func power(out: Element, input: Element, product: Element, inverse: Bool) -> void:
+    fill(out, 1u64)
+    var bit: Int = 251
+    if inverse:
+        bit = 254
+    while bit >= 0:
+        multiply(out, out, out, product)
+        if inverse && bit != 2 && bit != 4 || !inverse && bit != 0:
+            multiply(out, out, input, product)
+        bit = bit - 1
+
+pub func invert(out: Element, input: Element, product: Element) -> void:
+    power(out, input, product, true)
+
+pub func sqrt_candidate(out: Element, input: Element, product: Element) -> void:
+    power(out, input, product, false)
