@@ -1,0 +1,203 @@
+// A growing vector backed by an owned scalar slice.
+module lib.core.collections.vector
+
+import lib.core.collections.order as order
+
+pub struct Vec<T>:
+    items: []T
+    pub len: Int
+
+pub struct Iter:
+    index: Int
+
+pub struct BinaryHeap<T>:
+    items: []T
+    len: Int
+    less: fn(T, T) -> Bool
+
+// Keep the byte count in range for the largest admitted scalar, i32.
+pub const MAX_CAPACITY: Int = 536870911
+
+pub func new<T>() -> Vec<T>
+uses alloc, mem:
+    return with_capacity<T>(0)
+
+pub func with_capacity<T>(capacity: Int) -> Vec<T>
+uses alloc, mem:
+    var size = capacity
+    if size < 0 || size > MAX_CAPACITY:
+        size = 0
+    let items = core.slice_new<T>(size)
+    return Vec<T>(items: items, len: 0)
+
+pub func capacity<T>(vec: borrow Vec<T>) -> Int:
+    return vec.items.len
+
+func copy_to<T>(vec: borrow Vec<T>, size: Int) -> Vec<T>
+uses alloc, mem:
+    let items = copy_items<T>(vec.items, vec.len, size)
+    return Vec<T>(items: items, len: vec.len)
+
+func copy_items<T>(source: borrow []T, length: Int, size: Int) -> []T
+uses alloc, mem:
+    var items = core.slice_new<T>(size)
+    var i: Int = 0
+    while i < length:
+        items[i] = source[i]
+        i += 1
+    return items
+
+func grow<T>(vec: inout Vec<T>, size: Int) -> Bool
+uses alloc, mem:
+    vec = copy_to<T>(vec, size)
+    return true
+
+// Reserve room for this many additional elements. On false, the vector is unchanged.
+pub func reserve<T>(vec: inout Vec<T>, additional: Int) -> Bool
+uses alloc, mem:
+    if additional < 0 || additional > MAX_CAPACITY - vec.len:
+        return false
+    let required = vec.len + additional
+    let current = vec.items.len
+    if required <= current:
+        return true
+    return grow<T>(vec, capacity_for(current, required))
+
+func capacity_for(current: Int, required: Int) -> Int:
+    var size = 4
+    if current > MAX_CAPACITY / 2:
+        size = MAX_CAPACITY
+    else if current >= 4:
+        size = current * 2
+    if size < required:
+        size = required
+    return size
+
+pub func push<T>(vec: inout Vec<T>, value: T) -> Bool
+uses alloc, mem:
+    if !reserve<T>(vec, 1):
+        return false
+    vec.items[vec.len] = value
+    vec.len += 1
+    return true
+
+pub func insert<T>(vec: inout Vec<T>, index: Int, value: T) -> Bool
+uses alloc, mem:
+    if index < 0 || index > vec.len || !reserve<T>(vec, 1):
+        return false
+    var i = vec.len
+    while i > index:
+        vec.items[i] = vec.items[i - 1]
+        i -= 1
+    vec.items[index] = value
+    vec.len += 1
+    return true
+
+pub func pop<T>(vec: inout Vec<T>) -> T?
+uses mem:
+    if vec.len == 0:
+        return none
+    vec.len -= 1
+    return vec.items[vec.len]
+
+pub func remove<T>(vec: inout Vec<T>, index: Int) -> T?
+uses mem:
+    if index < 0 || index >= vec.len:
+        return none
+    let removed: T = vec.items[index]
+    vec.len -= 1
+    var i = index
+    while i < vec.len:
+        vec.items[i] = vec.items[i + 1]
+        i += 1
+    return removed
+
+pub func clear<T>(vec: inout Vec<T>) -> Int:
+    vec.len = 0
+    return 0
+
+pub func get<T>(vec: borrow Vec<T>, index: Int) -> T?
+uses mem:
+    if index < 0 || index >= vec.len:
+        return none
+    return vec.items[index]
+
+pub func set<T>(vec: inout Vec<T>, index: Int, value: T) -> Bool
+uses mem:
+    if index < 0 || index >= vec.len:
+        return false
+    vec.items[index] = value
+    return true
+
+pub func as_slice<T>(vec: borrow Vec<T>) -> borrow []T
+uses mem:
+    return core.slice_prefix<T>(vec.items, vec.len)
+
+pub func iter() -> Iter:
+    return Iter(index: 0)
+
+pub func next<T>(vec: borrow Vec<T>, iterator: inout Iter) -> T?
+uses mem:
+    let index = iterator.index
+    if index >= vec.len:
+        return none
+    iterator.index += 1
+    return vec.items[index]
+
+pub func new_heap<T>(less: fn(T, T) -> Bool) -> BinaryHeap<T>
+uses alloc, mem:
+    let items = core.slice_new<T>(0)
+    return BinaryHeap<T>(items: items, len: 0, less: less)
+
+pub func heap_len<T>(heap: borrow BinaryHeap<T>) -> Int:
+    return heap.len
+
+func heap_copy<T>(heap: borrow BinaryHeap<T>, size: Int) -> BinaryHeap<T>
+uses alloc, mem:
+    let items = copy_items<T>(heap.items, heap.len, size)
+    return BinaryHeap<T>(items: items, len: heap.len, less: heap.less)
+
+func heap_grow<T>(heap: inout BinaryHeap<T>, size: Int) -> Bool
+uses alloc, mem:
+    heap = heap_copy<T>(heap, size)
+    return true
+
+pub func heap_push<T>(heap: inout BinaryHeap<T>, value: T) -> Bool
+uses alloc, mem:
+    if heap.len >= MAX_CAPACITY:
+        return false
+    if heap.len == heap.items.len:
+        heap_grow<T>(heap, capacity_for(heap.items.len, heap.len + 1))
+    sift_up<T>(heap.items, heap.len, value, heap.less)
+    heap.len += 1
+    return true
+
+func sift_up<T>(items: inout []T, last: Int, value: T, less: fn(T, T) -> Bool) -> Int
+uses mem:
+    var index = last
+    while index > 0:
+        let parent = (index - 1) / 2
+        let previous: T = items[parent]
+        if !less(previous, value):
+            break
+        items[index] = previous
+        index = parent
+    items[index] = value
+    return index
+
+pub func heap_peek<T>(heap: borrow BinaryHeap<T>) -> T?
+uses mem:
+    if heap.len == 0:
+        return none
+    return heap.items[0]
+
+pub func heap_pop<T>(heap: inout BinaryHeap<T>) -> T?
+uses mem:
+    if heap.len == 0:
+        return none
+    let result: T = heap.items[0]
+    heap.len -= 1
+    if heap.len != 0:
+        heap.items[0] = heap.items[heap.len]
+        order.sift_down<T>(heap.items, heap.len, 0, heap.less)
+    return result

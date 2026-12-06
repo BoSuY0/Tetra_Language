@@ -1647,6 +1647,19 @@ Use `open_dir` with `close_dir` for a cursor that owns its descriptor.
 `lib.core.fs.path` converts path text to a NUL-terminated byte slice and
 returns lexical directory, name, and suffix ranges.
 
+## Growing collections with scalar elements
+
+`lib.core.collections.vector` provides an owned vector and binary heap.
+`lib.core.collections.deque` provides a circular buffer. `lib.core.collections.hash`
+provides a Robin Hood table and set with automatic growth. Use `new_keyed` or
+`new_key_set` with `HashKey`, which requires hashing and equality, or supply callbacks.
+`lib.core.collections.btree` provides an ordered map with node splits, merges and reuse.
+`lib.core.collections.order` provides in-place heap sort using `Ord` or a comparator.
+
+Vectors, deques, heaps, maps and sets in these modules store `i32`, `u8`, `u16` or `bool`.
+The memory runtime releases their backing slices. These constructors do not admit
+elements with managed ownership or `Drop`. The stable caller-owned views remain available.
+
 ## Transcendental math and decimal conversion
 
 `lib.core.math.real` implements `exp`, `log`, `pow`, `sin`, `cos`, and `tan` for `f32`

@@ -1,0 +1,98 @@
+// A circular buffer with amortized constant-time insertion at either end.
+module lib.core.collections.deque
+
+import lib.core.collections.vector as vector
+
+pub struct VecDeque<T>:
+    items: []T
+    first: Int
+    pub len: Int
+
+pub func new<T>() -> VecDeque<T>
+uses alloc, mem:
+    let storage = core.slice_new<T>(4)
+    return VecDeque<T>(items: storage, first: 0, len: 0)
+
+func physical<T>(deque: borrow VecDeque<T>, index: Int) -> Int:
+    let start = deque.first + index
+    if start >= deque.items.len:
+        return start - deque.items.len
+    return start
+
+func rebuild<T>(deque: borrow VecDeque<T>, capacity: Int) -> VecDeque<T>
+uses alloc, mem:
+    var storage = core.slice_new<T>(capacity)
+    var i: Int = 0
+    while i < deque.len:
+        storage[i] = deque.items[physical<T>(deque, i)]
+        i += 1
+    return VecDeque<T>(items: storage, first: 0, len: deque.len)
+
+func grow<T>(deque: inout VecDeque<T>, capacity: Int) -> Bool
+uses alloc, mem:
+    deque = rebuild<T>(deque, capacity)
+    return true
+
+pub func reserve<T>(deque: inout VecDeque<T>, additional: Int) -> Bool
+uses alloc, mem:
+    if additional < 0 || additional > vector.MAX_CAPACITY - deque.len:
+        return false
+    let required = deque.len + additional
+    let current = deque.items.len
+    if required <= current:
+        return true
+    var capacity = current * 2
+    if capacity > vector.MAX_CAPACITY:
+        capacity = vector.MAX_CAPACITY
+    if capacity < required:
+        capacity = required
+    return grow<T>(deque, capacity)
+
+pub func push_back<T>(deque: inout VecDeque<T>, value: T) -> Bool
+uses alloc, mem:
+    if !reserve<T>(deque, 1):
+        return false
+    let i = physical<T>(deque, deque.len)
+    deque.items[i] = value
+    deque.len += 1
+    return true
+
+pub func push_front<T>(deque: inout VecDeque<T>, value: T) -> Bool
+uses alloc, mem:
+    if !reserve<T>(deque, 1):
+        return false
+    if deque.first == 0:
+        deque.first = deque.items.len
+    deque.first -= 1
+    deque.items[deque.first] = value
+    deque.len += 1
+    return true
+
+pub func pop_back<T>(deque: inout VecDeque<T>) -> T?
+uses mem:
+    if deque.len == 0:
+        return none
+    deque.len -= 1
+    return deque.items[physical<T>(deque, deque.len)]
+
+pub func pop_front<T>(deque: inout VecDeque<T>) -> T?
+uses mem:
+    if deque.len == 0:
+        return none
+    let value: T = deque.items[deque.first]
+    deque.len -= 1
+    deque.first += 1
+    if deque.first == deque.items.len:
+        deque.first = 0
+    return value
+
+pub func get<T>(deque: borrow VecDeque<T>, index: Int) -> T?
+uses mem:
+    if index < 0 || index >= deque.len:
+        return none
+    return deque.items[physical<T>(deque, index)]
+
+pub func clear<T>(deque: inout VecDeque<T>) -> Int:
+    deque.first = 0
+    deque.len = 0
+    return 0

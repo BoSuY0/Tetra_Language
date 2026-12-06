@@ -402,6 +402,9 @@ func monomorphizeExpr(
 		e.Type.Name = resolved
 		return resolved, nil
 	case *frontend.CallExpr:
+		if err := rewriteGenericScalarSlice(e, module, imports); err != nil {
+			return "", err
+		}
 		if err := monomorphizeFunctionTypedEnumPayloadArgs(
 			e,
 			enumDecls,

@@ -286,6 +286,49 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnSlots:       2,
 			ReturnRegionParam: regionNone,
 		},
+		"core.slice_new": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "slice",
+			ReturnSlots:       2,
+			ReturnRegionParam: regionNone,
+		},
+		"core.slice_prefix": {
+			ParamTypes:        []string{"slice", "i32"},
+			ParamOwnership:    []string{"borrow"},
+			ParamSlots:        3,
+			ReturnType:        "slice",
+			ReturnSlots:       2,
+			ReturnRegionParam: 0,
+		},
+		"core.slice_pack": {
+			ParamTypes:        []string{"T"},
+			ParamSlots:        1,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.slice_unpack": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "T",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.bool_to_i32": {
+			ParamTypes:        []string{"bool"},
+			ParamSlots:        1,
+			ReturnType:        "i32",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.i32_to_bool": {
+			ParamTypes:        []string{"i32"},
+			ParamSlots:        1,
+			ReturnType:        "bool",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
 		"core.make_u16": {
 			ParamTypes:        []string{"i32"},
 			ParamSlots:        1,
@@ -2266,6 +2309,8 @@ func ResolveBuiltinAlias(name string) (string, bool) {
 		return "core.secret_unseal_i32", true
 	case "core.__alloc_bytes_internal",
 		"core.collection_new",
+		"core.slice_new", "core.slice_prefix", "core.slice_pack", "core.slice_unpack",
+		"core.bool_to_i32", "core.i32_to_bool",
 		"core.make_u8",
 		"core.make_u16",
 		"core.make_i32",
@@ -3111,6 +3156,9 @@ func inferExprTypeForDecl(
 				return inferExprTypeForDecl(arg, locals, globals, funcs, types, module, imports)
 			})
 		}
+		if err := rewriteGenericScalarSlice(e, module, imports); err != nil {
+			return "", err
+		}
 		if builtin, ok := ResolveBuiltinAlias(e.Name); ok &&
 			builtin == "core.collection_new" {
 			if len(e.TypeArgs) != 1 {
@@ -3566,7 +3614,7 @@ func builtinEffects(name string) []string {
 	case "core.panic":
 		effects = []string{"io"}
 	case "core.__alloc_bytes_internal", "core.__shadow_stack_token_internal",
-		"core.collection_new":
+		"core.collection_new", "core.slice_new":
 		effects = []string{"alloc", "mem"}
 	case "core.memrt_allocator", "core.allocate_raw", "core.free_raw":
 		effects = []string{"mem"}

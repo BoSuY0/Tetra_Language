@@ -1,0 +1,281 @@
+// Open addressing with Robin Hood insertion and backward-shift deletion.
+module lib.core.collections.hash
+
+pub struct HashMap<K, V>:
+    slots: []i32
+    hash: fn(K) -> u64
+    equal: fn(K, K) -> Bool
+    pub len: Int
+
+pub struct HashSet<T>:
+    table: HashMap<T, Int>
+
+pub struct Entry<K, V>:
+    pub key: K
+    pub value: V
+
+pub struct Iter:
+    index: Int
+
+// A key provides both hashing and equality. Equal keys must return the same hash.
+pub protocol HashKey:
+    func hash_value(self: borrow Self) -> u64
+    func key_equals(self: borrow Self, other: borrow Self) -> Bool
+
+pub extension Int:
+    func hash_value(self: borrow Int) -> u64:
+        return hash_i32(self)
+    func key_equals(self: borrow Int, other: borrow Int) -> Bool:
+        return equal_i32(self, other)
+
+pub extension UInt8:
+    func hash_value(self: borrow UInt8) -> u64:
+        return self as u64
+    func key_equals(self: borrow UInt8, other: borrow UInt8) -> Bool:
+        return self == other
+
+pub extension UInt16:
+    func hash_value(self: borrow UInt16) -> u64:
+        return self as u64
+    func key_equals(self: borrow UInt16, other: borrow UInt16) -> Bool:
+        return self == other
+
+pub extension Bool:
+    func hash_value(self: borrow Bool) -> u64:
+        return core.bool_to_i32(self) as u64
+    func key_equals(self: borrow Bool, other: borrow Bool) -> Bool:
+        return self == other
+
+impl Int: HashKey
+
+impl UInt8: HashKey
+
+impl UInt16: HashKey
+
+impl Bool: HashKey
+
+const MAX_BUCKETS: Int = 134217728
+const STRIDE: Int = 3
+
+func table<K, V>(size: Int, hash: fn(K) -> u64, equal: fn(K, K) -> Bool) -> HashMap<K, V>
+uses alloc, mem:
+    let slots = core.make_i32(size * STRIDE)
+    return HashMap<K, V>(slots: slots, hash: hash, equal: equal, len: 0)
+
+// The callbacks must give equal keys the same hash and define a stable equality relation.
+pub func new<K, V>(hash: fn(K) -> u64, equal: fn(K, K) -> Bool) -> HashMap<K, V>
+uses alloc, mem:
+    return table<K, V>(8, hash, equal)
+
+func protocol_hash<T: HashKey>(key: T) -> u64:
+    return T.hash_value(key)
+
+func protocol_equal<T: HashKey>(left: T, right: T) -> Bool:
+    return T.key_equals(left, right)
+
+pub func new_keyed<K: HashKey, V>() -> HashMap<K, V>
+uses alloc, mem:
+    let digest: fn(K) -> u64 = protocol_hash
+    let equal: fn(K, K) -> Bool = protocol_equal
+    let map: HashMap<K, V> = new<K, V>(digest, equal)
+    return map
+
+func bucket<K, V>(map: borrow HashMap<K, V>, key: K, mask: Int) -> Int:
+    let hash: u64 = map.hash(key)
+    let first = (hash ^ hash >> 30) * 0xbf58476d1ce4e5b9u64
+    let second = (first ^ first >> 27) * 0x94d049bb133111ebu64
+    return ((second ^ second >> 31) & mask as u64) as Int
+
+func find<K, V>(map: borrow HashMap<K, V>, key: K) -> Int
+uses mem:
+    let mask = map.slots.len / STRIDE - 1
+    var index = bucket<K, V>(map, key, mask)
+    var distance: Int = 1
+    while map.slots[index * STRIDE] >= distance:
+        let entry = index * STRIDE
+        let occupant: K = core.slice_unpack<K>(map.slots[entry + 1])
+        if map.equal(occupant, key):
+            return entry
+        index = index + 1 & mask
+        distance += 1
+    return -1
+
+func place(slots: inout []i32, key: Int, value: Int, initial: Int) -> Bool
+uses mem:
+    let mask = slots.len / STRIDE - 1
+    var pending_key = key
+    var pending_value = value
+    var distance: Int = 1
+    var index = initial
+    while slots[index * STRIDE] != 0:
+        let entry = index * STRIDE
+        let resident = slots[entry]
+        if resident < distance:
+            let other_key = slots[entry + 1]
+            let other_value = slots[entry + 2]
+            slots[entry + 1] = pending_key
+            slots[entry + 2] = pending_value
+            slots[entry] = distance
+            pending_key = other_key
+            pending_value = other_value
+            distance = resident
+        index = index + 1 & mask
+        distance += 1
+    let at = index * STRIDE
+    slots[at] = distance
+    slots[at + 1] = pending_key
+    slots[at + 2] = pending_value
+    return true
+
+func rehash<K, V>(source: borrow HashMap<K, V>, size: Int) -> HashMap<K, V>
+uses alloc, mem:
+    var result = table<K, V>(size, source.hash, source.equal)
+    var i: Int = 0
+    while i < source.slots.len:
+        if source.slots[i] > 0:
+            let key: K = core.slice_unpack<K>(source.slots[i + 1])
+            let initial = bucket<K, V>(source, key, size - 1)
+            place(result.slots, source.slots[i + 1], source.slots[i + 2], initial)
+            result.len += 1
+        i += STRIDE
+    return result
+
+func grow<K, V>(map: inout HashMap<K, V>, size: Int) -> Bool
+uses alloc, mem:
+    map = rehash<K, V>(map, size)
+    return true
+
+// Preserve a maximum load of 75 percent. Return false if the requested size exceeds the limit.
+pub func reserve<K, V>(map: inout HashMap<K, V>, additional: Int) -> Bool
+uses alloc, mem:
+    if additional < 0 || additional > MAX_BUCKETS / 4 * 3 - map.len:
+        return false
+    let required = map.len + additional
+    let current = map.slots.len / STRIDE
+    var size = current
+    while required > size / 4 * 3:
+        size *= 2
+    if size == current:
+        return true
+    return grow<K, V>(map, size)
+
+pub func insert<K, V>(map: inout HashMap<K, V>, key: K, value: V) -> Bool
+uses alloc, mem:
+    let index = find<K, V>(map, key)
+    let packed: Int = core.slice_pack<V>(value)
+    if index >= 0:
+        map.slots[index + 2] = packed
+        return true
+    if !reserve<K, V>(map, 1):
+        return false
+    let initial = bucket<K, V>(map, key, map.slots.len / STRIDE - 1)
+    let key_word: Int = core.slice_pack<K>(key)
+    place(map.slots, key_word, packed, initial)
+    map.len += 1
+    return true
+
+pub func get<K, V>(map: borrow HashMap<K, V>, key: K) -> V?
+uses mem:
+    let index = find<K, V>(map, key)
+    if index < 0:
+        return none
+    return core.slice_unpack<V>(map.slots[index + 2])
+
+pub func contains<K, V>(map: borrow HashMap<K, V>, key: K) -> Bool
+uses mem:
+    return find<K, V>(map, key) >= 0
+
+// Call update only for an existing key, and store its result in the value slot.
+pub func get_mut<K, V>(map: inout HashMap<K, V>, key: K, update: fn(V) -> V) -> Bool
+uses mem:
+    let index = find<K, V>(map, key)
+    if index < 0:
+        return false
+    return replace_at<V>(map.slots, index + 2, update)
+
+func replace_at<V>(slots: inout []i32, index: Int, update: fn(V) -> V) -> Bool
+uses mem:
+    let current: V = core.slice_unpack<V>(slots[index])
+    let replacement: V = update(current)
+    slots[index] = core.slice_pack<V>(replacement)
+    return true
+
+pub func remove<K, V>(map: inout HashMap<K, V>, key: K) -> V?
+uses mem:
+    var hole = find<K, V>(map, key)
+    if hole < 0:
+        return none
+    let removed: V = core.slice_unpack<V>(map.slots[hole + 2])
+    var index = after(hole, map.slots.len)
+    while map.slots[index] > 1:
+        map.slots[hole] = map.slots[index] - 1
+        map.slots[hole + 1] = map.slots[index + 1]
+        map.slots[hole + 2] = map.slots[index + 2]
+        hole = index
+        index = after(index, map.slots.len)
+    map.slots[hole] = 0
+    map.len -= 1
+    return removed
+
+func after(position: Int, limit: Int) -> Int:
+    if position == limit - STRIDE:
+        return 0
+    return position + STRIDE
+
+pub func iter() -> Iter:
+    return Iter(index: 0)
+
+// Do not modify the table while using this iterator.
+pub func next<K, V>(map: borrow HashMap<K, V>, iterator: inout Iter) -> Entry<K, V>?
+uses mem:
+    while iterator.index < map.slots.len:
+        let index = iterator.index
+        iterator.index += STRIDE
+        if map.slots[index] > 0:
+            let key: K = core.slice_unpack<K>(map.slots[index + 1])
+            let value: V = core.slice_unpack<V>(map.slots[index + 2])
+            return Entry<K, V>(key: key, value: value)
+    return none
+
+pub func new_set<T>(hash: fn(T) -> u64, equal: fn(T, T) -> Bool) -> HashSet<T>
+uses alloc, mem:
+    let result: HashMap<T, Int> = new<T, Int>(hash, equal)
+    return HashSet<T>(table: result)
+
+pub func new_key_set<T: HashKey>() -> HashSet<T>
+uses alloc, mem:
+    let digest: fn(T) -> u64 = protocol_hash
+    let equal: fn(T, T) -> Bool = protocol_equal
+    let set: HashSet<T> = new_set<T>(digest, equal)
+    return set
+
+pub func set_len<T>(set: borrow HashSet<T>) -> Int:
+    return set.table.len
+
+pub func set_insert<T>(set: inout HashSet<T>, key: T) -> Bool
+uses alloc, mem:
+    return insert<T, Int>(set.table, key, 1)
+
+pub func set_contains<T>(set: borrow HashSet<T>, key: T) -> Bool
+uses mem:
+    return contains<T, Int>(set.table, key)
+
+pub func set_remove<T>(set: inout HashSet<T>, key: T) -> Bool
+uses mem:
+    let removed: Int? = remove<T, Int>(set.table, key)
+    if let existed = removed:
+        return existed == 1
+    return false
+
+pub func set_next<T>(set: borrow HashSet<T>, iterator: inout Iter) -> T?
+uses mem:
+    let result: Entry<T, Int>? = next<T, Int>(set.table, iterator)
+    if let entry = result:
+        return entry.key
+    return none
+
+pub func hash_i32(value: Int) -> u64:
+    return value as u32 as u64
+
+pub func equal_i32(a: Int, b: Int) -> Bool:
+    return a == b

@@ -20,6 +20,9 @@ func checkCallExprWithEffects(
 	effects *effectContext,
 	analysis *functionAnalysisState,
 ) (string, int, error) {
+	if err := rewriteGenericScalarSlice(e, module, imports); err != nil {
+		return "", regionNone, err
+	}
 	if err := rewriteScopedClosureCall(e, locals, funcs, state); err != nil {
 		return "", regionNone, err
 	}
