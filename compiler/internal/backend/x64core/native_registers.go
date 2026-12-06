@@ -45,8 +45,8 @@ func prepareNative(
 	if regs.RematerializeConstants && !opt.Debug && len(reductions) == 0 && registerOnlyLeaf(&body) {
 		// The prologue has already saved the arguments. With no macros or
 		// calls, these registers remain free throughout the body.
-		regs.GPR = []machine.PhysReg{"r10", "r11", "r9", "rbx", "r12", "r13", "rsi", "rdi"}
-		regs.Volatile = []machine.PhysReg{"r10", "r11", "r9", "xmm2", "xmm3", "xmm4", "xmm5"}
+		regs.GPR = []machine.PhysReg{"r10", "r11", "r9", "r8", "rbx", "r12", "r13", "rsi", "rdi"}
+		regs.Volatile = []machine.PhysReg{"r10", "r11", "r9", "r8", "xmm2", "xmm3", "xmm4", "xmm5"}
 	}
 	allocation, err := machine.AllocateNative(&body, regs, nativeClobbers, trace)
 	return body, allocation, reductions, err
@@ -190,6 +190,8 @@ func nativeRegCode(reg machine.PhysReg) byte {
 		return 6
 	case "rdi":
 		return 7
+	case "r8":
+		return 8
 	case "r9":
 		return 9
 	case "r10":
@@ -241,6 +243,10 @@ func (f *nativeFrame) read(v ssair.NativeValue, dst byte) {
 		emitNativeMove(f.e, dst, nativeRegCode(reg))
 		return
 	}
+	if slot, ok := f.a.FrameHomes[v]; ok {
+		f.loadFrame(dst, slot)
+		return
+	}
 	if immediate, ok := f.a.Immediates[v]; ok {
 		emitRegisterConstant(f.e, dst, immediate)
 		return
@@ -259,6 +265,10 @@ func (f *nativeFrame) read(v ssair.NativeValue, dst byte) {
 func (f *nativeFrame) write(v ssair.NativeValue, src byte) {
 	if reg := f.a.LocalAliases[v]; reg != "" {
 		emitNativeMove(f.e, nativeRegCode(reg), src)
+		return
+	}
+	if slot, ok := f.a.FrameHomes[v]; ok {
+		f.storeFrame(src, slot)
 		return
 	}
 	home := f.a.Homes[v]
@@ -323,7 +333,15 @@ func (f *nativeFrame) emitPrivateCall(
 		return false
 	}
 	kind, _, known := scalarCallABIFromBackendABI(abi)
-	if !known || len(op.Uses) > scalarRegisterCallMaxArgs(kind) || len(op.Defs) > 2 {
+	if !known || instr.ArgSlots != len(op.Uses) || instr.RetSlots != len(op.Defs) {
+		return false
+	}
+	if x64abi.UsesCallerReturnBuffer(len(op.Defs)) ||
+		len(op.Uses) > scalarRegisterCallMaxArgs(kind) && len(op.Defs) <= 2 {
+		f.emitFramedHomeCall(op, kind, patches)
+		return true
+	}
+	if len(op.Uses) > scalarRegisterCallMaxArgs(kind) || len(op.Defs) > 2 {
 		return false
 	}
 	for i, v := range op.Uses {
@@ -349,6 +367,60 @@ func (f *nativeFrame) emitPrivateCall(
 	return true
 }
 
+// Assemble the ABI frame directly from allocated homes. Staging the complete
+// operand list on the stack first would keep a second copy of large values
+// live throughout the call.
+func (f *nativeFrame) emitFramedHomeCall(
+	op *machine.NativeInstruction, kind scalarCallABIKind, patches *[]x64obj.CallPatch,
+) {
+	e := f.e
+	registers, shadow := scalarRegisterCallMaxArgs(kind), 0
+	if kind == scalarCallABIWin64 {
+		shadow = 32
+	}
+	first, resultBytes := 0, 0
+	if x64abi.UsesCallerReturnBuffer(len(op.Defs)) {
+		first, resultBytes = 1, len(op.Defs)*8
+	}
+	arguments := max(0, len(op.Uses)+first-registers) * 8
+	frame := x64.AlignStackSize(shadow + arguments + resultBytes)
+	e.SubRspImm32(int32(frame))
+	for i, v := range op.Uses {
+		f.read(v, nativeRAX)
+		if arg := i + first; arg < registers {
+			emitMoveRaxToScalarCallArg(e, kind, arg)
+		} else {
+			e.MovMem64RspDispRax(int32(shadow + (arg-registers)*8))
+		}
+	}
+	if first != 0 {
+		if kind == scalarCallABIWin64 {
+			e.LeaRcxRspDisp(int32(frame - resultBytes))
+		} else {
+			e.LeaRdiRspDisp(int32(frame - resultBytes))
+		}
+	}
+	saveActorScratch := actorRuntimeCall(op.Encoding)
+	if saveActorScratch {
+		f.actorScratch(true)
+	}
+	*patches = append(*patches, x64obj.CallPatch{At: e.CallSymbol(), Name: op.Encoding.Name})
+	if saveActorScratch {
+		f.actorScratch(false)
+	}
+	if first != 0 {
+		for i, v := range op.Defs {
+			e.MovRaxFromRspDisp(int32(frame - (i+1)*8))
+			f.write(v, nativeRAX)
+		}
+	} else {
+		for i, v := range op.Defs {
+			f.write(v, [...]byte{nativeRAX, nativeRDX}[i])
+		}
+	}
+	e.AddRspImm32(int32(frame))
+}
+
 func (f *nativeFrame) emitDirect(
 	op *machine.NativeInstruction, localOffset func(int) (int32, error), trap emitScalarTrapV1Func,
 	boundsTrap func(int),
@@ -370,6 +442,9 @@ func (f *nativeFrame) emitDirect(
 			if f.a.LocalAliases[op.Defs[0]] != "" {
 				return true, nil
 			}
+			if _, ok := f.a.FrameHomes[op.Defs[0]]; ok {
+				return true, nil
+			}
 			if reg := f.a.LocalHomes[instr.Local]; reg != "" {
 				f.write(op.Defs[0], nativeRegCode(reg))
 				return true, nil
@@ -380,6 +455,9 @@ func (f *nativeFrame) emitDirect(
 			}
 			emitNativeRBP(e, 0x8b, nativeRAX, off)
 		case ir.IRStoreLocal:
+			if slot, ok := f.a.FrameHomes[op.Uses[0]]; ok && instr.Local == slot {
+				return true, nil
+			}
 			if reg := f.a.LocalHomes[instr.Local]; reg != "" {
 				f.read(op.Uses[0], nativeRegCode(reg))
 				return true, nil
@@ -609,7 +687,8 @@ func (f *nativeFrame) emitIndex(
 	if store {
 		reg = f.gprHome(op.Uses[3])
 		if reg == nativeRAX {
-			reg = 8
+			// The check above has finished using its scratch register.
+			reg = nativeRCX
 			f.read(op.Uses[3], reg)
 		}
 	} else {

@@ -3,6 +3,7 @@ package cache
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/debuginfo"
 	"tetra_language/compiler/internal/entryledger/capture"
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/internal/strictjson"
 )
 
 // Store debug data separately from the authenticated TOBJ wire format. Type IDs
@@ -78,14 +80,21 @@ func makeDebugSidecar(wire []byte, frames []debuginfo.Function) debugSidecar {
 
 func loadDebugSidecar(path string, wire []byte, obj *tobj.Object) bool {
 	path += ".debug.json"
-	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		capture.Lookup(path, err)
-	} else {
-		capture.Read(path, raw, err)
+	file, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			capture.Lookup(path, err)
+		} else {
+			capture.Read(path, nil, err)
+		}
+		return false
 	}
+	defer file.Close()
+	limits := strictjson.DefaultLimits()
+	raw, err := io.ReadAll(io.LimitReader(file, int64(limits.MaxInputBytes)+1))
+	capture.Read(path, raw, err)
 	var data debugSidecar
-	if err != nil || json.Unmarshal(raw, &data) != nil ||
+	if err != nil || strictjson.Decode(raw, &data, limits) != nil ||
 		data.Object != sha256.Sum256(wire) || len(data.Frames) == 0 {
 		return false
 	}

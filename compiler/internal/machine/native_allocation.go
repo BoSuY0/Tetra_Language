@@ -25,6 +25,7 @@ type NativeAllocation struct {
 	Homes        []NativeHome
 	Immediates   map[ssair.NativeValue]uint64
 	LocalAliases map[ssair.NativeValue]PhysReg
+	FrameHomes   map[ssair.NativeValue]int
 	SpillSlots   int
 	PhiSlots     int
 	Saved        []PhysReg
@@ -60,6 +61,7 @@ func AllocateNative(
 		}
 		out.LocalAliases = nativeLocalAliases(fn, out.LocalHomes)
 	}
+	out.FrameHomes = nativeTransferHomes(fn, out.LocalHomes)
 	if registers.RematerializeConstants {
 		for _, op := range fn.Ops {
 			var bits uint64
@@ -82,6 +84,9 @@ func AllocateNative(
 	defBlock := make([]int, len(fn.Types))
 	touch := func(v ssair.NativeValue, pos int) {
 		if _, ok := out.Immediates[v]; ok || out.LocalAliases[v] != "" {
+			return
+		}
+		if _, ok := out.FrameHomes[v]; ok {
 			return
 		}
 		interval := &intervals[v]

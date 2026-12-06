@@ -31,7 +31,7 @@ const compilerCacheABIVersion = ("linux-x64-memory-runtime-abi-v10-actor-ref-v2-
 	tobj.StructuredScopeObjectDigestV1 + "-" +
 	callabi.LinuxX64CallABISchemaV3 + "-" + callabi.MemoryCallABIContractDigestV3 + "-" +
 	callabi.PrivacyCallABIContractDigestV1 + "-" +
-	semantics.FunctionContractSchemaV4 + "-tobj-v9-codegen-variant-emitted-isa-native-ssa-context")
+	semantics.FunctionContractSchemaV4 + "-tobj-v9-codegen-variant-emitted-isa-native-ssa-homes")
 
 // CodegenCacheVariant is a validated discriminator for machine-code inputs
 // that are not represented by source, target, build tag, or object contracts.

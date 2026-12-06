@@ -771,44 +771,44 @@ func TestCodegenObjectLinuxX64LargeAggregateReturnRunsThroughCallerOwnedBuffer(t
 		t.Skip("linux/amd64 only")
 	}
 
-	calleeInstrs := make([]ir.IRInstr, 0, 12)
-	for value := int32(1); value <= 11; value++ {
-		calleeInstrs = append(calleeInstrs, ir.IRInstr{Kind: ir.IRConstI32, Imm: value})
+	const slots = 19
+	var calleeInstrs, mainInstrs []ir.IRInstr
+	for i := range slots {
+		calleeInstrs = append(calleeInstrs, ir.IRInstr{Kind: ir.IRLoadLocal, Local: slots - 1 - i})
+		mainInstrs = append(mainInstrs, ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(i + 1)},
+			ir.IRInstr{Kind: ir.IRStoreLocal, Local: i})
 	}
 	calleeInstrs = append(calleeInstrs, ir.IRInstr{Kind: ir.IRReturn})
-
-	mainInstrs := []ir.IRInstr{
-		{Kind: ir.IRCall, Name: "large_result", RetSlots: 11},
-		{Kind: ir.IRStoreLocal, Local: 0},
+	for i := range slots {
+		mainInstrs = append(mainInstrs, ir.IRInstr{Kind: ir.IRLoadLocal, Local: i})
 	}
-	for i := 0; i < 10; i++ {
-		mainInstrs = append(mainInstrs, ir.IRInstr{Kind: ir.IRStoreLocal, Local: 1})
+	mainInstrs = append(mainInstrs,
+		ir.IRInstr{Kind: ir.IRCall, Name: "reverse_slots", ArgSlots: slots, RetSlots: slots})
+	for i := range slots {
+		mainInstrs = append(mainInstrs, ir.IRInstr{Kind: ir.IRStoreLocal, Local: i})
 	}
 	mainInstrs = append(mainInstrs,
 		ir.IRInstr{Kind: ir.IRLoadLocal, Local: 0},
+		ir.IRInstr{Kind: ir.IRLoadLocal, Local: 6},
+		ir.IRInstr{Kind: ir.IRConstI32, Imm: 2},
+		ir.IRInstr{Kind: ir.IRMulI32},
+		ir.IRInstr{Kind: ir.IRAddI32},
+		ir.IRInstr{Kind: ir.IRLoadLocal, Local: slots - 1},
+		ir.IRInstr{Kind: ir.IRConstI32, Imm: 3},
+		ir.IRInstr{Kind: ir.IRMulI32},
+		ir.IRInstr{Kind: ir.IRAddI32},
 		ir.IRInstr{Kind: ir.IRReturn},
 	)
-
-	got := buildLinkRunLinuxX64(
-		t,
-		[]ir.IRFunc{
-			{
-				Name:        "large_result",
-				ReturnSlots: 11,
-				Instrs:      calleeInstrs,
-			},
-			{
-				Name:        "main",
-				LocalSlots:  2,
-				ReturnSlots: 1,
-				Instrs:      mainInstrs,
-			},
-		},
-		x64.CodegenOptions{DisableMachinePaths: true},
-		"large-aggregate-return",
-	)
-	if got != 11 {
-		t.Fatalf("large aggregate last slot = %d, want 11", got)
+	funcs := []ir.IRFunc{
+		{Name: "reverse_slots", ParamSlots: slots, LocalSlots: slots, ReturnSlots: slots,
+			Instrs: calleeInstrs},
+		{Name: "main", LocalSlots: slots, ReturnSlots: 1, Instrs: mainInstrs},
+	}
+	for _, opt := range []x64.CodegenOptions{{}, {DisableMachinePaths: true}} {
+		got := buildLinkRunLinuxX64(t, funcs, opt, "large-aggregate-return")
+		if got != 72 {
+			t.Fatalf("large aggregate checksum = %d with options %+v, want 72", got, opt)
+		}
 	}
 }
 
