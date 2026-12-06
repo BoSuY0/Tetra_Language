@@ -72,6 +72,16 @@ func (b developmentBatch) stream(ctx context.Context, root, out string, opts Opt
 ) (map[string]*developmentOutput, error) {
 	argv := []string{"go", "test", "-json", "-p=" + strconv.Itoa(b.slots),
 		"-timeout=" + opts.Timeout.String()}
+	stripBatch := len(b.jobs) > 0
+	for _, job := range b.jobs {
+		if !canStripTestSymbols(opts, job.Package) {
+			stripBatch = false
+			break
+		}
+	}
+	if stripBatch {
+		argv = append(argv, "-ldflags=-s -w")
+	}
 	if opts.TestParallel > 0 {
 		// Most concurrency comes from running different packages here.
 		argv = append(argv, "-parallel="+strconv.Itoa(min(opts.TestParallel, 2)))

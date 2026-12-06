@@ -2,7 +2,10 @@
 
 ## Go workspace safety
 
-- Before a direct Go build, test, run, or generation command outside a repository script, create separate task-unique `GOCACHE` and `GOTMPDIR` directories under the repository root's `.cache/` directory and set both variables. Do not use `/tmp`. Repository scripts own their environment. Remove only directories created by the current task.
+- For direct Go commands outside repo scripts, prefer `/dev/shm` (`tmpfs`) for task-unique
+  `GOTMPDIR` and `GOCACHEPROG=tetra-gocacheprog` (RAM-backed cache, zero SSD wear; fallback to
+  task-unique `.cache/` dirs if `/dev/shm` is unavailable). Do not use `/tmp`. Remove only
+  directories created by the current task. Repository scripts manage their own environment.
 - Run at most 4 `tetra build` or compiler processes at once. Each one can use about 700 MiB of RAM.
 
 ## Search scope
