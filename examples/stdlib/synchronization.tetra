@@ -15,6 +15,7 @@ struct Shared:
     barrier: sync.Barrier
     once: sync.Once
     queue: mpsc.Channel<Int>
+    numbers: mpsc.ValueChannel<Int>
 
 struct Producer:
     state: *const Shared
@@ -74,6 +75,10 @@ uses io, link:
         for i in 0..<4:
             if mpsc.send<Int>(shared.queue, start.values.offset(i as isize)) != 0:
                 return nil
+        for number in 0..<4:
+            let address = start.values.offset(number as isize)
+            if mpsc.send_value<Int>(shared.numbers, address.read() - 4) != 0:
+                return nil
         return context
 
 func exercise(shared: Shared, first: *mut Producer, second: *mut Producer) -> Int
@@ -103,6 +108,21 @@ uses io, link:
             if value < 0 || value >= 8 || seen & 1 << value != 0:
                 return 6
             seen = seen | 1 << value
+        var next_first: Int = 0
+        var next_second: Int = 4
+        for received in 0..<8:
+            let number = mpsc.receive_value<Int>(shared.numbers)
+            let index = number.value + 4
+            if number.status != 0 || index < 0 || index >= 8:
+                return 16
+            if index < 4:
+                if index != next_first:
+                    return 16
+                next_first += 1
+            else:
+                if index != next_second:
+                    return 16
+                next_second += 1
         let a = thread.join(one)
         let b = thread.join(two)
         if a.status != 0 || b.status != 0 || a.value == nil || b.value == nil:
@@ -124,6 +144,17 @@ uses io, link:
             return 14
         if mpsc.receive<Int>(shared.queue).status != mpsc.END:
             return 15
+        if mpsc.send_value<Int>(shared.numbers, -2147483648) != 0:
+            return 17
+        if mpsc.close_value_send<Int>(shared.numbers) != 0:
+            return 18
+        if mpsc.send_value<Int>(shared.numbers, 1) >= 0:
+            return 19
+        let last = mpsc.receive_value<Int>(shared.numbers)
+        if last.status != 0 || last.value != -2147483648:
+            return 20
+        if mpsc.receive_value<Int>(shared.numbers).status != mpsc.END:
+            return 21
     return 0
 
 func main() -> Int
@@ -156,10 +187,13 @@ uses io, link:
             barrier: sync.barrier(2),
             once: sync.once(),
             queue: mpsc.channel<Int>(2),
+            numbers: mpsc.value_channel<Int>(2),
         )
         if shared.mutex.status != 0 || shared.condition.status != 0 || shared.rwlock.status != 0:
             return 31
         if shared.barrier.status != 0 || shared.once.status != 0 || shared.queue.status != 0:
+            return 31
+        if mpsc.value_status<Int>(shared.numbers) != 0:
             return 31
         state.write(shared)
         first.write(Producer(state: state as *const Shared, values: values))
@@ -168,6 +202,8 @@ uses io, link:
         if status != 0:
             return status
         if mpsc.close<Int>(shared.queue) != 0 || sync.close_once(shared.once) != 0:
+            return 32
+        if mpsc.close_values<Int>(shared.numbers) != 0:
             return 32
         if sync.close_barrier(shared.barrier) != 0 || locks.close_rwlock<Int>(shared.rwlock) != 0:
             return 32

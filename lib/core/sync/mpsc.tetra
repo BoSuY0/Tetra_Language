@@ -1,4 +1,4 @@
-// A bounded channel that passes references to caller-owned messages.
+// Bounded channels for scalar values or references to caller-owned messages.
 module lib.core.sync.mpsc
 
 import lib.core.sync.futex as futex
@@ -15,6 +15,17 @@ pub struct Received<T>:
     pub message: *mut T
     pub status: Int
 
+pub struct ValueChannel<T>:
+    queue: Channel<T>
+
+pub struct ReceivedValue<T>:
+    pub value: T
+    pub status: Int
+
+struct Word:
+    bits: u64
+    status: Int
+
 pub const END: Int = 1
 const SEQUENCE: Int = 8
 const FIRST: Int = 12
@@ -27,9 +38,9 @@ func word(state: borrow wire.Buffer, offset: Int) -> *mut i32:
     unsafe:
         return wire.read_ptr(state, offset, 4) as *mut i32
 
-func slot<T>(channel: borrow Channel<T>, index: Int) -> *mut ptr:
+func slot<T>(channel: borrow Channel<T>, index: Int) -> *mut u64:
     unsafe:
-        return wire.read_ptr(channel.ring, index * 8, 8) as *mut ptr
+        return wire.read_ptr(channel.ring, index * 8, 8) as *mut u64
 
 pub func channel<T>(capacity: Int) -> Channel<T>
 uses io:
@@ -54,14 +65,10 @@ uses io, link:
         return woken
     return 0
 
-// The caller keeps the message live until the receiver finishes using it.
-pub func send<T>(channel: borrow Channel<T>, message: *mut T) -> Int
+func push<T>(channel: borrow Channel<T>, bits: u64) -> Int
 uses io, link:
     if channel.status != 0:
         return channel.status
-    unsafe:
-        if message as usize == 0usize:
-            return -linux.EINVAL
     let gate = word(channel.state, 0)
     let sequence = word(channel.state, SEQUENCE)
     let count = word(channel.state, COUNT)
@@ -81,45 +88,57 @@ uses io, link:
     let index = futex.load(next)
     unsafe:
         let target = slot<T>(channel, index)
-        target.write(message as ptr)
+        target.write(bits)
     futex.store(next, (index + 1) % channel.capacity)
     futex.add(count, 1)
-    return changed(gate, sequence)
+    changed(gate, sequence)
+    return 0
 
-func unavailable<T>(status: Int) -> Received<T>:
-    unsafe:
-        return Received<T>(message: 0usize as *mut T, status: status)
-
-pub func receive<T>(channel: borrow Channel<T>) -> Received<T>
+func pop<T>(channel: borrow Channel<T>) -> Word
 uses io, link:
     if channel.status != 0:
-        return unavailable<T>(channel.status)
+        return Word(bits: 0u64, status: channel.status)
     let gate = word(channel.state, 0)
     let sequence = word(channel.state, SEQUENCE)
     let count = word(channel.state, COUNT)
     let closed = word(channel.state, CLOSED)
     let acquired = futex.lock(gate)
     if acquired != 0:
-        return unavailable<T>(acquired)
+        return Word(bits: 0u64, status: acquired)
     while futex.load(count) == 0 && futex.load(closed) == 0:
         let status = futex.wait_under_gate(gate, sequence)
         if status != 0:
             futex.unlock(gate)
-            return unavailable<T>(status)
+            return Word(bits: 0u64, status: status)
     if futex.load(count) == 0:
         futex.unlock(gate)
-        return unavailable<T>(END)
+        return Word(bits: 0u64, status: END)
     let first = word(channel.state, FIRST)
     let index = futex.load(first)
     unsafe:
-        let pointer = slot<T>(channel, index)
-        let message = pointer.read() as *mut T
-        let nil: ptr = 0
-        pointer.write(nil)
+        let source = slot<T>(channel, index)
+        let bits = source.read()
+        source.write(0u64)
         futex.store(first, (index + 1) % channel.capacity)
         futex.add(count, -1)
         changed(gate, sequence)
-        return Received<T>(message: message, status: 0)
+        return Word(bits: bits, status: 0)
+
+// Keep the message live until the receiver finishes using it.
+pub func send<T>(channel: borrow Channel<T>, message: *mut T) -> Int
+uses io, link:
+    if channel.status != 0:
+        return channel.status
+    unsafe:
+        if message as usize == 0usize:
+            return -linux.EINVAL
+        return push<T>(channel, message as u64)
+
+pub func receive<T>(channel: borrow Channel<T>) -> Received<T>
+uses io, link:
+    let entry = pop<T>(channel)
+    unsafe:
+        return Received<T>(message: entry.bits as *mut T, status: entry.status)
 
 // Wake all participants. The receiver drains queued messages before END.
 pub func close_send<T>(channel: borrow Channel<T>) -> Int
@@ -144,3 +163,29 @@ uses io, link:
     if status != 0:
         return status
     return other
+
+// Send i32, u8, u16, or bool by value. These types need no release on dequeue.
+pub func value_channel<T>(capacity: Int) -> ValueChannel<T>
+uses io:
+    return ValueChannel<T>(queue: channel<T>(capacity))
+
+pub func value_status<T>(channel: borrow ValueChannel<T>) -> Int:
+    return channel.queue.status
+
+pub func send_value<T>(channel: borrow ValueChannel<T>, value: T) -> Int
+uses io, link:
+    return push<T>(channel.queue, core.slice_pack<T>(value) as u64)
+
+pub func receive_value<T>(channel: borrow ValueChannel<T>) -> ReceivedValue<T>
+uses io, link:
+    let entry = pop<T>(channel.queue)
+    let value: T = core.slice_unpack<T>(entry.bits as Int)
+    return ReceivedValue<T>(value: value, status: entry.status)
+
+pub func close_value_send<T>(channel: borrow ValueChannel<T>) -> Int
+uses io, link:
+    return close_send<T>(channel.queue)
+
+pub func close_values<T>(channel: inout ValueChannel<T>) -> Int
+uses io, link:
+    return close<T>(channel.queue)

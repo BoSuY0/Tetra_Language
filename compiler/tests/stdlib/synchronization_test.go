@@ -2,9 +2,11 @@ package stdlib_test
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,5 +30,29 @@ func TestNativeSynchronization(t *testing.T) {
 	defer cancel()
 	if log, err := exec.CommandContext(ctx, program).CombinedOutput(); err != nil || len(log) != 0 {
 		t.Fatalf("native synchronization fixture: %v\n%s", err, log)
+	}
+}
+
+func TestNativeValueChannelRejectsOwnedMessages(t *testing.T) {
+	const source = `module app
+import lib.core.sync.mpsc as mpsc
+
+func main() -> Int uses alloc, mem, io, link:
+    var queue = mpsc.value_channel<String>(2)
+    let message: String = "owned".copy()
+    return mpsc.send_value<String>(queue, message)
+`
+	dir := t.TempDir()
+	entry := filepath.Join(dir, "app.tetra")
+	if err := os.WriteFile(entry, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opt := compiler.BuildOptions{
+		Jobs: 1, Linker: "cc", Libraries: []string{"atomic"},
+		DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
+	}
+	_, err := compiler.BuildFileWithStatsOpt(entry, filepath.Join(dir, "fixture"), "linux-x64", opt)
+	if err == nil || !strings.Contains(err.Error(), "supports only i32, u8, u16, and bool elements") {
+		t.Fatalf("expected a scalar-only diagnostic, got %v", err)
 	}
 }
