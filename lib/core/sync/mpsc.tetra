@@ -1,0 +1,146 @@
+// A bounded channel that passes references to caller-owned messages.
+module lib.core.sync.mpsc
+
+import lib.core.sync.futex as futex
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Channel<T>:
+    state: wire.Buffer
+    ring: wire.Buffer
+    capacity: Int
+    pub status: Int
+
+pub struct Received<T>:
+    pub message: *mut T
+    pub status: Int
+
+pub const END: Int = 1
+const SEQUENCE: Int = 8
+const FIRST: Int = 12
+const NEXT: Int = 16
+const COUNT: Int = 20
+const CLOSED: Int = 24
+const WAKE_ALL: Int = 2147483647
+
+func word(state: borrow wire.Buffer, offset: Int) -> *mut i32:
+    unsafe:
+        return wire.read_ptr(state, offset, 4) as *mut i32
+
+func slot<T>(channel: borrow Channel<T>, index: Int) -> *mut ptr:
+    unsafe:
+        return wire.read_ptr(channel.ring, index * 8, 8) as *mut ptr
+
+pub func channel<T>(capacity: Int) -> Channel<T>
+uses io:
+    if capacity <= 0 || capacity > 268435455:
+        return Channel<T>(state: wire.empty(), ring: wire.empty(), capacity: 0, status: -22)
+    var state = wire.allocate(28)
+    var ring = wire.allocate(capacity * 8)
+    if state.status != 0 || ring.status != 0:
+        wire.close(state)
+        wire.close(ring)
+        return Channel<T>(state: wire.empty(), ring: wire.empty(), capacity: 0, status: -12)
+    return Channel<T>(state: state, ring: ring, capacity: capacity, status: 0)
+
+func changed(gate: *mut i32, sequence: *mut i32) -> Int
+uses io, link:
+    futex.add(sequence, 1)
+    let released = futex.unlock(gate)
+    let woken = futex.wake(sequence, WAKE_ALL)
+    if released != 0:
+        return released
+    if woken < 0:
+        return woken
+    return 0
+
+// The caller keeps the message live until the receiver finishes using it.
+pub func send<T>(channel: borrow Channel<T>, message: *mut T) -> Int
+uses io, link:
+    if channel.status != 0:
+        return channel.status
+    unsafe:
+        if message as usize == 0usize:
+            return -linux.EINVAL
+    let gate = word(channel.state, 0)
+    let sequence = word(channel.state, SEQUENCE)
+    let count = word(channel.state, COUNT)
+    let closed = word(channel.state, CLOSED)
+    let acquired = futex.lock(gate)
+    if acquired != 0:
+        return acquired
+    while futex.load(count) == channel.capacity && futex.load(closed) == 0:
+        let status = futex.wait_under_gate(gate, sequence)
+        if status != 0:
+            futex.unlock(gate)
+            return status
+    if futex.load(closed) != 0:
+        futex.unlock(gate)
+        return -32
+    let next = word(channel.state, NEXT)
+    let index = futex.load(next)
+    unsafe:
+        let target = slot<T>(channel, index)
+        target.write(message as ptr)
+    futex.store(next, (index + 1) % channel.capacity)
+    futex.add(count, 1)
+    return changed(gate, sequence)
+
+func unavailable<T>(status: Int) -> Received<T>:
+    unsafe:
+        return Received<T>(message: 0usize as *mut T, status: status)
+
+pub func receive<T>(channel: borrow Channel<T>) -> Received<T>
+uses io, link:
+    if channel.status != 0:
+        return unavailable<T>(channel.status)
+    let gate = word(channel.state, 0)
+    let sequence = word(channel.state, SEQUENCE)
+    let count = word(channel.state, COUNT)
+    let closed = word(channel.state, CLOSED)
+    let acquired = futex.lock(gate)
+    if acquired != 0:
+        return unavailable<T>(acquired)
+    while futex.load(count) == 0 && futex.load(closed) == 0:
+        let status = futex.wait_under_gate(gate, sequence)
+        if status != 0:
+            futex.unlock(gate)
+            return unavailable<T>(status)
+    if futex.load(count) == 0:
+        futex.unlock(gate)
+        return unavailable<T>(END)
+    let first = word(channel.state, FIRST)
+    let index = futex.load(first)
+    unsafe:
+        let pointer = slot<T>(channel, index)
+        let message = pointer.read() as *mut T
+        let nil: ptr = 0
+        pointer.write(nil)
+        futex.store(first, (index + 1) % channel.capacity)
+        futex.add(count, -1)
+        changed(gate, sequence)
+        return Received<T>(message: message, status: 0)
+
+// Wake all participants. The receiver drains queued messages before END.
+pub func close_send<T>(channel: borrow Channel<T>) -> Int
+uses io, link:
+    if channel.status != 0:
+        return channel.status
+    let gate = word(channel.state, 0)
+    let acquired = futex.lock(gate)
+    if acquired != 0:
+        return acquired
+    futex.store(word(channel.state, CLOSED), 1)
+    return changed(gate, word(channel.state, SEQUENCE))
+
+// After all participants finish, release an empty channel.
+pub func close<T>(channel: inout Channel<T>) -> Int
+uses io, link:
+    if channel.status == 0 && futex.load(word(channel.state, COUNT)) != 0:
+        return -16
+    channel.status = -linux.EINVAL
+    let status = wire.close(channel.ring)
+    let other = wire.close(channel.state)
+    if status != 0:
+        return status
+    return other

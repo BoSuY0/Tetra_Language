@@ -1,0 +1,93 @@
+// Reusable barriers and once-only initialization. Link with cc and atomic.
+module lib.core.sync.primitives
+
+import lib.core.sync.futex as futex
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub typealias Initialize = fn() -> Int uses io, link
+
+pub struct Barrier:
+    state: wire.Buffer
+    parties: Int
+    pub status: Int
+
+pub struct Once:
+    state: wire.Buffer
+    pub status: Int
+
+pub struct Initialized:
+    pub status: Int
+    pub value: Int
+
+func word(state: borrow wire.Buffer, offset: Int) -> *mut i32:
+    unsafe:
+        return wire.read_ptr(state, offset, 4) as *mut i32
+
+pub func barrier(parties: Int) -> Barrier
+uses io:
+    if parties <= 0:
+        return Barrier(state: wire.empty(), parties: 0, status: -linux.EINVAL)
+    var state = wire.allocate(8)
+    if state.status == 0:
+        unsafe:
+            let remaining = wire.write_ptr(state, 0, 4) as *mut i32
+            remaining.write(parties)
+    return Barrier(state: state, parties: parties, status: state.status)
+
+// Use exactly parties participants. Return 1 to the last arrival and 0 to the rest.
+pub func arrive(barrier: borrow Barrier) -> Int
+uses io, link:
+    if barrier.status != 0:
+        return barrier.status
+    let remaining = word(barrier.state, 0)
+    let sequence = word(barrier.state, 4)
+    let generation = futex.load(sequence)
+    let left = futex.add(remaining, -1)
+    if left <= 0:
+        futex.add(remaining, 1)
+        return -linux.EINVAL
+    if left == 1:
+        futex.store(remaining, barrier.parties)
+        futex.add(sequence, 1)
+        let status = futex.wake(sequence, 2147483647)
+        if status < 0:
+            return status
+        return 1
+    while futex.load(sequence) == generation:
+        let blocked = futex.wait(sequence, generation)
+        if blocked != 0:
+            return blocked
+    return 0
+
+pub func close_barrier(barrier: inout Barrier) -> Int
+uses io:
+    barrier.status = -linux.EINVAL
+    return wire.close(barrier.state)
+
+pub func once() -> Once
+uses io:
+    let state = wire.allocate(16)
+    return Once(state: state, status: state.status)
+
+// Execute initialize once. All callers receive its result. Do not call it recursively.
+pub func run(once: borrow Once, initialize: Initialize) -> Initialized
+uses io, link:
+    if once.status != 0:
+        return Initialized(status: once.status, value: 0)
+    let gate = word(once.state, 0)
+    let complete = word(once.state, 8)
+    let result = word(once.state, 12)
+    let acquired = futex.lock(gate)
+    if acquired != 0:
+        return Initialized(status: acquired, value: 0)
+    if futex.load(complete) == 0:
+        futex.store(result, initialize())
+        futex.store(complete, 1)
+    let value = futex.load(result)
+    return Initialized(status: futex.unlock(gate), value: value)
+
+pub func close_once(once: inout Once) -> Int
+uses io:
+    once.status = -linux.EINVAL
+    return wire.close(once.state)

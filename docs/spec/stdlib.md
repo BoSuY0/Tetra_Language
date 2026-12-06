@@ -1662,6 +1662,21 @@ separate caller buffers. If the capture times out or fills either buffer, it
 stops and reaps the child. Discard partial output when the result reports an
 error.
 
+## Native synchronization
+
+Linux x86-64 applications can link `lib.core.sync.thread` with `cc` and `pthread`. The
+entry point follows the C ABI. Keep its input and any shared state live until `join` returns.
+
+`lib.core.sync.locks` provides a mutex, reader/writer lock, and condition variable.
+`lib.core.sync.primitives` provides a reusable barrier and once-only initialization.
+`lib.core.sync.mpsc` provides a bounded channel. These modules use Linux private futexes
+and 32-bit atomics from the system's `libatomic`; link with `-l atomic`.
+
+Locks protect caller-owned cells. The channel transfers pointers to caller-owned
+messages. A sender must not change a queued message, and the last user must release it.
+After all users stop, close each handle once. `close_send` wakes waiting senders and lets
+the receiver drain the queue before it returns `END`.
+
 ## `lib.core.net`
 
 `lib.core.net` is a stable capability-bound Linux TCP socket client/server I/O slice

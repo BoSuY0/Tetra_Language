@@ -1,0 +1,176 @@
+module examples.stdlib.synchronization
+
+import lib.core.sync.futex as futex
+import lib.core.sync.locks as locks
+import lib.core.sync.mpsc as mpsc
+import lib.core.sync.primitives as sync
+import lib.core.sync.thread as thread
+import lib.core.wire as wire
+
+struct Shared:
+    mutex: locks.Mutex<Int>
+    condition: locks.Condvar
+    ready: *mut i32
+    rwlock: locks.RwLock<Int>
+    barrier: sync.Barrier
+    once: sync.Once
+    queue: mpsc.Channel<Int>
+
+struct Producer:
+    state: *const Shared
+    values: *mut Int
+
+func initialize() -> Int:
+    return 73
+
+func repeated() -> Int:
+    return 89
+
+func increment(value: *mut Int) -> Int:
+    unsafe:
+        let next = value.read() + 1
+        value.write(next)
+        return next
+
+func read(value: *const Int) -> Int:
+    unsafe:
+        return __method.read(value)
+
+@export("phase6_sync_producer")
+func produce(context: ptr) -> ptr
+uses io, link:
+    let nil: ptr = 0
+    unsafe:
+        let start = __method.read(context as *const Producer)
+        let shared = __method.read(start.state)
+        if locks.lock<Int>(shared.mutex) != 0:
+            return nil
+        let cell = locks.locked_cell<Int>(shared.mutex)
+        futex.add(shared.ready, 1)
+        futex.wake(shared.ready, 2)
+        while cell.read() == 0:
+            if locks.wait<Int>(shared.condition, shared.mutex) != 0:
+                locks.unlock<Int>(shared.mutex)
+                return nil
+        increment(cell)
+        if locks.unlock<Int>(shared.mutex) != 0:
+            return nil
+        if sync.arrive(shared.barrier) < 0:
+            return nil
+        let first = sync.run(shared.once, initialize)
+        if first.status != 0 || first.value != 73:
+            return nil
+        if sync.arrive(shared.barrier) < 0:
+            return nil
+        let second = sync.run(shared.once, repeated)
+        if second.status != 0 || second.value != 73:
+            return nil
+        if locks.with_read<Int>(shared.rwlock, read) != 40:
+            return nil
+        if sync.arrive(shared.barrier) < 0:
+            return nil
+        if locks.with_write<Int>(shared.rwlock, increment) < 41:
+            return nil
+        for i in 0..<4:
+            if mpsc.send<Int>(shared.queue, start.values.offset(i as isize)) != 0:
+                return nil
+        return context
+
+func exercise(shared: Shared, first: *mut Producer, second: *mut Producer) -> Int
+uses io, link:
+    let nil: ptr = 0
+    unsafe:
+        let entry = produce as extern "C" fn(ptr) -> ptr
+        var one = thread.spawn(entry, first as ptr)
+        var two = thread.spawn(entry, second as ptr)
+        if one.status != 0 || two.status != 0:
+            return 1
+        var ready = futex.load(shared.ready)
+        while ready < 2:
+            if futex.wait(shared.ready, ready) != 0:
+                return 2
+            ready = futex.load(shared.ready)
+        if locks.with_lock<Int>(shared.mutex, increment) != 1:
+            return 3
+        if locks.notify_all(shared.condition) != 0:
+            return 4
+        var seen: Int = 0
+        for i in 0..<8:
+            let item = mpsc.receive<Int>(shared.queue)
+            if item.status != 0:
+                return 5
+            let value = item.message.read()
+            if value < 0 || value >= 8 || seen & 1 << value != 0:
+                return 6
+            seen = seen | 1 << value
+        let a = thread.join(one)
+        let b = thread.join(two)
+        if a.status != 0 || b.status != 0 || a.value == nil || b.value == nil:
+            return 7
+        if thread.join(one).status == 0:
+            return 8
+        if locks.with_read<Int>(shared.rwlock, read) != 42:
+            return 9
+        if locks.with_lock<Int>(shared.mutex, increment) != 4:
+            return 10
+        let extra = __method.read(first as *const Producer)
+        if mpsc.send<Int>(shared.queue, extra.values) != 0:
+            return 11
+        if mpsc.close_send<Int>(shared.queue) != 0:
+            return 12
+        if mpsc.send<Int>(shared.queue, extra.values) >= 0:
+            return 13
+        if mpsc.receive<Int>(shared.queue).status != 0:
+            return 14
+        if mpsc.receive<Int>(shared.queue).status != mpsc.END:
+            return 15
+    return 0
+
+func main() -> Int
+uses io, link:
+    unsafe:
+        let size = sizeof(Shared) as Int
+        let producer_size = sizeof(Producer) as Int
+        var memory = wire.allocate(size + producer_size * 2 + 44)
+        defer:
+            wire.close(memory)
+        if memory.status != 0:
+            return 30
+        let state = wire.write_ptr(memory, 0, size) as *mut Shared
+        let first = wire.write_ptr(memory, size, producer_size) as *mut Producer
+        let second = wire.write_ptr(memory, size + producer_size, producer_size) as *mut Producer
+        let start = size + producer_size * 2
+        let ready = wire.write_ptr(memory, start, 4) as *mut i32
+        let cell = wire.write_ptr(memory, start + 4, 4) as *mut Int
+        let read_cell = wire.write_ptr(memory, start + 8, 4) as *mut Int
+        let values = wire.write_ptr(memory, start + 12, 32) as *mut Int
+        read_cell.write(40)
+        for i in 0..<8:
+            let slot = values.offset(i as isize)
+            slot.write(i)
+        var shared = Shared(
+            mutex: locks.mutex<Int>(cell),
+            condition: locks.condvar(),
+            ready: ready,
+            rwlock: locks.rwlock<Int>(read_cell),
+            barrier: sync.barrier(2),
+            once: sync.once(),
+            queue: mpsc.channel<Int>(2),
+        )
+        if shared.mutex.status != 0 || shared.condition.status != 0 || shared.rwlock.status != 0:
+            return 31
+        if shared.barrier.status != 0 || shared.once.status != 0 || shared.queue.status != 0:
+            return 31
+        state.write(shared)
+        first.write(Producer(state: state as *const Shared, values: values))
+        second.write(Producer(state: state as *const Shared, values: values.offset(4isize)))
+        let status = exercise(shared, first, second)
+        if status != 0:
+            return status
+        if mpsc.close<Int>(shared.queue) != 0 || sync.close_once(shared.once) != 0:
+            return 32
+        if sync.close_barrier(shared.barrier) != 0 || locks.close_rwlock<Int>(shared.rwlock) != 0:
+            return 32
+        if locks.close_condvar(shared.condition) != 0 || locks.close_mutex<Int>(shared.mutex) != 0:
+            return 32
+    return 0

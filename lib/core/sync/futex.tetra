@@ -1,0 +1,95 @@
+// Linux private futex operations and system-link atomics on aligned 32-bit words.
+module lib.core.sync.futex
+
+import lib.sys.linux as linux
+
+const ORDER: Int = 5
+
+extern "C":
+    func atomic_load(word: ptr, order: c_int) -> c_int as __atomic_load_4
+
+extern "C":
+    func atomic_store(word: ptr, value: c_int, order: c_int) -> void as __atomic_store_4
+
+extern "C":
+    func atomic_exchange(word: ptr, value: c_int, order: c_int) -> c_int as __atomic_exchange_4
+
+extern "C":
+    func atomic_add(word: ptr, value: c_int, order: c_int) -> c_int as __atomic_fetch_add_4
+
+pub func load(word: *mut i32) -> Int
+uses link:
+    unsafe:
+        return atomic_load(word as ptr, ORDER)
+
+pub func store(word: *mut i32, value: Int) -> void
+uses link:
+    unsafe:
+        atomic_store(word as ptr, value, ORDER)
+
+func exchange(word: *mut i32, value: Int) -> Int
+uses link:
+    unsafe:
+        return atomic_exchange(word as ptr, value, ORDER)
+
+pub func add(word: *mut i32, value: Int) -> Int
+uses link:
+    unsafe:
+        return atomic_add(word as ptr, value, ORDER)
+
+// Zero, EINTR, and EAGAIN all require the caller to recheck its predicate.
+pub func wait(word: *mut i32, value: Int) -> Int
+uses io:
+    unsafe:
+        let status = linux.syscall6(202u64, word as u64, 128u64, value as u64, 0u64, 0u64, 0u64)
+        if status == -linux.EINTR as i64 || status == -linux.EAGAIN as i64:
+            return 0
+        return status as Int
+
+pub func wake(word: *mut i32, count: Int) -> Int
+uses io:
+    unsafe:
+        return linux.syscall3(202u64, word as u64, 129u64, count as u64) as Int
+
+func waiters(word: *mut i32) -> *mut i32:
+    unsafe:
+        return word.offset(1isize)
+
+// Supply two adjacent words, initially zero: the held flag and waiter count.
+pub func lock(word: *mut i32) -> Int
+uses io, link:
+    if exchange(word, 1) == 0:
+        return 0
+    let queued = waiters(word)
+    add(queued, 1)
+    while exchange(word, 1) != 0:
+        let status = wait(word, 1)
+        if status != 0:
+            add(queued, -1)
+            return status
+    add(queued, -1)
+    return 0
+
+pub func unlock(word: *mut i32) -> Int
+uses io, link:
+    let old = exchange(word, 0)
+    if old == 0:
+        return -linux.EINVAL
+    if load(waiters(word)) > 0:
+        let status = wake(word, 1)
+        if status < 0:
+            return status
+    return 0
+
+// Wait for a generation change and reacquire the gate before returning.
+pub func wait_under_gate(gate: *mut i32, sequence: *mut i32) -> Int
+uses io, link:
+    let expected = load(sequence)
+    let released = unlock(gate)
+    if released != 0:
+        return released
+    let result = wait(sequence, expected)
+    let acquired = lock(gate)
+    if acquired != 0:
+        return acquired
+    return result

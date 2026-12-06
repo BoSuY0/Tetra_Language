@@ -1,0 +1,236 @@
+// Futex locks for caller-owned shared cells. Link with cc and atomic.
+module lib.core.sync.locks
+
+import lib.core.sync.futex as futex
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Mutex<T>:
+    cell: *mut T
+    state: wire.Buffer
+    pub status: Int
+
+pub struct Condvar:
+    state: wire.Buffer
+    pub status: Int
+
+pub struct RwLock<T>:
+    cell: *mut T
+    state: wire.Buffer
+    pub status: Int
+
+const SEQUENCE: Int = 8
+const READERS: Int = 12
+const PENDING_WRITERS: Int = 16
+const WRITING: Int = 20
+const WAKE_ALL: Int = 2147483647
+
+func word(state: borrow wire.Buffer, offset: Int) -> *mut i32:
+    unsafe:
+        // Futex words are the interior mutable state of a borrowed handle.
+        return wire.read_ptr(state, offset, 4) as *mut i32
+
+// Keep the typed cell live and access it only through the lock.
+pub func mutex<T>(cell: *mut T) -> Mutex<T>
+uses io:
+    unsafe:
+        if cell as usize == 0usize:
+            return Mutex<T>(cell: cell, state: wire.empty(), status: -linux.EINVAL)
+    let state = wire.allocate(8)
+    return Mutex<T>(cell: cell, state: state, status: state.status)
+
+// Close only after all users have stopped accessing the lock.
+pub func close_mutex<T>(lock: inout Mutex<T>) -> Int
+uses io:
+    lock.status = -linux.EINVAL
+    return wire.close(lock.state)
+
+pub func lock<T>(mutex: borrow Mutex<T>) -> Int
+uses io, link:
+    if mutex.status != 0:
+        return mutex.status
+    return futex.lock(word(mutex.state, 0))
+
+pub func unlock<T>(mutex: borrow Mutex<T>) -> Int
+uses io, link:
+    if mutex.status != 0:
+        return mutex.status
+    return futex.unlock(word(mutex.state, 0))
+
+// The cell pointer is valid for the caller's critical section only.
+pub func locked_cell<T>(mutex: borrow Mutex<T>) -> *mut T:
+    return mutex.cell
+
+pub func with_lock<T>(mutex: borrow Mutex<T>, use: fn(*mut T) -> Int uses io, link) -> Int
+uses io, link:
+    let acquired = lock<T>(mutex)
+    if acquired != 0:
+        return acquired
+    let result = use(mutex.cell)
+    let released = unlock<T>(mutex)
+    if released != 0:
+        return released
+    return result
+
+pub func condvar() -> Condvar
+uses io:
+    let state = wire.allocate(4)
+    return Condvar(state: state, status: state.status)
+
+pub func close_condvar(condition: inout Condvar) -> Int
+uses io:
+    condition.status = -linux.EINVAL
+    return wire.close(condition.state)
+
+// The caller holds the mutex on entry. Wait returns after reacquiring it.
+// Test the predicate under the mutex before waiting and again after each wake.
+pub func wait<T>(condition: borrow Condvar, mutex: borrow Mutex<T>) -> Int
+uses io, link:
+    if condition.status != 0:
+        return condition.status
+    if mutex.status != 0:
+        return mutex.status
+    return futex.wait_under_gate(word(mutex.state, 0), word(condition.state, 0))
+
+pub func notify_one(condition: borrow Condvar) -> Int
+uses io, link:
+    return notify(condition, 1)
+
+pub func notify_all(condition: borrow Condvar) -> Int
+uses io, link:
+    return notify(condition, WAKE_ALL)
+
+func notify(condition: borrow Condvar, count: Int) -> Int
+uses io, link:
+    if condition.status != 0:
+        return condition.status
+    let sequence = word(condition.state, 0)
+    futex.add(sequence, 1)
+    let woken = futex.wake(sequence, count)
+    if woken < 0:
+        return woken
+    return 0
+
+pub func rwlock<T>(cell: *mut T) -> RwLock<T>
+uses io:
+    unsafe:
+        if cell as usize == 0usize:
+            return RwLock<T>(cell: cell, state: wire.empty(), status: -linux.EINVAL)
+    let state = wire.allocate(24)
+    return RwLock<T>(cell: cell, state: state, status: state.status)
+
+pub func close_rwlock<T>(lock: inout RwLock<T>) -> Int
+uses io:
+    lock.status = -linux.EINVAL
+    return wire.close(lock.state)
+
+pub func read_lock<T>(lock: borrow RwLock<T>) -> Int
+uses io, link:
+    if lock.status != 0:
+        return lock.status
+    let gate = word(lock.state, 0)
+    let sequence = word(lock.state, SEQUENCE)
+    let readers = word(lock.state, READERS)
+    let writers = word(lock.state, PENDING_WRITERS)
+    let writing = word(lock.state, WRITING)
+    let acquired = futex.lock(gate)
+    if acquired != 0:
+        return acquired
+    while futex.load(writers) > 0 || futex.load(writing) != 0:
+        let status = futex.wait_under_gate(gate, sequence)
+        if status != 0:
+            futex.unlock(gate)
+            return status
+    let count = futex.load(readers)
+    if count == WAKE_ALL:
+        futex.unlock(gate)
+        return -75
+    futex.store(readers, count + 1)
+    return futex.unlock(gate)
+
+pub func write_lock<T>(lock: borrow RwLock<T>) -> Int
+uses io, link:
+    if lock.status != 0:
+        return lock.status
+    let gate = word(lock.state, 0)
+    let sequence = word(lock.state, SEQUENCE)
+    let readers = word(lock.state, READERS)
+    let writers = word(lock.state, PENDING_WRITERS)
+    let writing = word(lock.state, WRITING)
+    let acquired = futex.lock(gate)
+    if acquired != 0:
+        return acquired
+    if futex.load(writers) == WAKE_ALL:
+        futex.unlock(gate)
+        return -75
+    futex.add(writers, 1)
+    while futex.load(readers) > 0 || futex.load(writing) != 0:
+        let status = futex.wait_under_gate(gate, sequence)
+        if status != 0:
+            futex.add(writers, -1)
+            futex.add(sequence, 1)
+            futex.unlock(gate)
+            futex.wake(sequence, WAKE_ALL)
+            return status
+    futex.add(writers, -1)
+    futex.store(writing, 1)
+    return futex.unlock(gate)
+
+func release<T>(lock: borrow RwLock<T>, exclusive: Bool) -> Int
+uses io, link:
+    if lock.status != 0:
+        return lock.status
+    let gate = word(lock.state, 0)
+    let sequence = word(lock.state, SEQUENCE)
+    let readers = word(lock.state, READERS)
+    let writing = word(lock.state, WRITING)
+    let acquired = futex.lock(gate)
+    if acquired != 0:
+        return acquired
+    var changed = false
+    if exclusive && futex.load(writing) != 0:
+        futex.store(writing, 0)
+        changed = true
+    else if !exclusive && futex.load(readers) > 0:
+        changed = futex.add(readers, -1) == 1
+    else:
+        futex.unlock(gate)
+        return -linux.EINVAL
+    if changed:
+        futex.add(sequence, 1)
+    let released = futex.unlock(gate)
+    if changed:
+        futex.wake(sequence, WAKE_ALL)
+    return released
+
+pub func read_unlock<T>(lock: borrow RwLock<T>) -> Int
+uses io, link:
+    return release<T>(lock, false)
+
+pub func write_unlock<T>(lock: borrow RwLock<T>) -> Int
+uses io, link:
+    return release<T>(lock, true)
+
+pub func with_read<T>(lock: borrow RwLock<T>, use: fn(*const T) -> Int uses io, link) -> Int
+uses io, link:
+    let acquired = read_lock<T>(lock)
+    if acquired != 0:
+        return acquired
+    var result: Int = 0
+    unsafe:
+        result = use(lock.cell as *const T)
+    let released = read_unlock<T>(lock)
+    if released != 0:
+        return released
+    return result
+
+pub func with_write<T>(lock: borrow RwLock<T>, use: fn(*mut T) -> Int uses io, link) -> Int
+uses io, link:
+    let acquired = write_lock<T>(lock)
+    if acquired != 0:
+        return acquired
+    let result = use(lock.cell)
+    let released = write_unlock<T>(lock)
+    if released != 0:
+        return released
+    return result

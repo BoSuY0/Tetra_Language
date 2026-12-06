@@ -1,0 +1,58 @@
+// Linux x86-64 system-link threads. Link with cc and pthread.
+module lib.core.sync.thread
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub typealias Entry = extern "C" fn(ptr) -> ptr
+
+pub struct Thread:
+    id: u64
+    live: Bool
+    pub status: Int
+
+pub struct Joined:
+    pub value: ptr
+    pub status: Int
+
+extern "C":
+    func pthread_create(thread: *mut u64, attributes: ptr, entry: Entry, context: ptr) -> c_int
+
+extern "C":
+    func pthread_join(thread: u64, value: *mut ptr) -> c_int
+
+// Keep the context and all shared storage live through join. Entry uses the C ABI.
+pub func spawn(entry: Entry, context: ptr) -> Thread
+uses io, link:
+    var scratch = wire.allocate(8)
+    defer:
+        wire.close(scratch)
+    if scratch.status != 0:
+        return Thread(id: 0u64, live: false, status: scratch.status)
+    let default_attributes: ptr = 0
+    unsafe:
+        let handle = wire.write_ptr(scratch, 0, 8) as *mut u64
+        let status: Int = pthread_create(handle, default_attributes, entry, context)
+        if status != 0:
+            return Thread(id: 0u64, live: false, status: -status)
+        return Thread(id: handle.read(), live: true, status: 0)
+
+// On success, this consumes the thread handle. A failed join leaves it live.
+pub func join(thread: inout Thread) -> Joined
+uses io, link:
+    let nil: ptr = 0
+    if !thread.live:
+        return Joined(value: nil, status: -linux.EINVAL)
+    var scratch = wire.allocate(8)
+    defer:
+        wire.close(scratch)
+    if scratch.status != 0:
+        return Joined(value: nil, status: scratch.status)
+    unsafe:
+        let output = wire.write_ptr(scratch, 0, 8) as *mut ptr
+        let status: Int = pthread_join(thread.id, output)
+        if status != 0:
+            return Joined(value: nil, status: -status)
+        thread.live = false
+        thread.status = -linux.EINVAL
+        return Joined(value: output.read(), status: 0)

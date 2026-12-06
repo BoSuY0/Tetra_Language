@@ -765,6 +765,10 @@ func bindGenericType(
 		if elemActual, ok := arrayElemName(actual, param.Len); ok {
 			return bindGenericType(*param.Elem, elemActual, typeParams, subst)
 		}
+	case frontend.TypeRefRawPointer:
+		if elem, _, ok := RawPointerElement(actual); ok && param.Elem != nil {
+			return bindGenericType(*param.Elem, elem, typeParams, subst)
+		}
 	}
 	return nil
 }

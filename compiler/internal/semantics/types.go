@@ -23,7 +23,8 @@ func validateGenericTypeRef(ref frontend.TypeRef, params map[string]struct{}) er
 			return nil
 		}
 		return nil
-	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional:
+	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional,
+		frontend.TypeRefRawPointer:
 		if ref.Elem == nil {
 			return fmt.Errorf("%s: missing element type", frontend.FormatPos(ref.At))
 		}
@@ -292,6 +293,11 @@ func formatGenericTypeRef(ref frontend.TypeRef) string {
 			return "?"
 		}
 		return formatGenericTypeRef(*ref.Elem) + "?"
+	case frontend.TypeRefRawPointer:
+		if ref.Elem == nil {
+			return ref.Name + "?"
+		}
+		return ref.Name + formatGenericTypeRef(*ref.Elem)
 	case frontend.TypeRefFunction:
 		parts := make([]string, 0, len(ref.Params))
 		for i, param := range ref.Params {
