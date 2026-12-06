@@ -1,0 +1,123 @@
+// Read whitespace-separated JSON values in bounded chunks.
+module lib.core.json.stream
+
+import lib.core.io as io
+import lib.core.json.codec as codec
+import lib.core.json.value as value
+import lib.sys.linux as linux
+
+pub struct Reader<R>:
+    pub inner: R
+    buffer: []u8
+    start: Int
+    end: Int
+    eof: Bool
+    pub status: Int
+    pub error: i64
+
+pub const END: Int = 1
+pub const INPUT_ERROR: Int = -4
+const DEFAULT_CHUNK: Int = 8192
+
+pub func open<R: io.Reader>(inner: R, chunk_bytes: Int) -> Reader<R>
+uses alloc, mem:
+    var size = chunk_bytes
+    if size <= 0:
+        size = DEFAULT_CHUNK
+    let buffer = core.make_u8(size)
+    return Reader<R>(
+        inner: inner,
+        buffer: buffer,
+        start: 0,
+        end: 0,
+        eof: false,
+        status: 0,
+        error: 0i64,
+    )
+
+func whitespace(byte: Int) -> Bool:
+    return byte == 32 || byte == 9 || byte == 10 || byte == 13
+
+// Peek at the next byte without dropping buffered data from a following value.
+func peek<R: io.Reader>(stream: inout Reader<R>) -> Int
+uses io, mem:
+    if stream.eof:
+        return -1
+    if stream.start == stream.end:
+        let capacity = stream.buffer.len
+        let count = R.read(stream.inner, stream.buffer, 0, capacity)
+        if count > capacity as i64:
+            stream.error = -linux.EIO as i64
+            return -1
+        if count < 0i64:
+            stream.error = count
+            return -1
+        if count == 0i64:
+            stream.eof = true
+            return -1
+        stream.start = 0
+        stream.end = count as Int
+    return stream.buffer[stream.start] as Int
+
+func stop<R>(stream: inout Reader<R>, status: Int, offset: Int) -> value.ParseResult:
+    stream.status = status
+    return value.ParseResult(status: status, offset: offset, count: 0)
+
+// Return one value in document and tokens. A failure stops subsequent reads.
+// JsonValue ranges refer to document until the next call overwrites its bytes.
+pub func next<R: io.Reader>(
+    stream: inout Reader<R>,
+    document: inout []u8,
+    tokens: inout []i32
+) -> value.ParseResult
+uses io, mem:
+    if stream.status != 0:
+        return stop<R>(stream, stream.status, 0)
+    var byte = peek<R>(stream)
+    while whitespace(byte):
+        stream.start = stream.start + 1
+        byte = peek<R>(stream)
+    if byte < 0:
+        if stream.error != 0i64:
+            return stop<R>(stream, INPUT_ERROR, 0)
+        return stop<R>(stream, END, 0)
+    let simple = byte != 34 && byte != 91 && byte != 123
+    var depth: Int = 0
+    var quoted = false
+    var escaped = false
+    var length: Int = 0
+    while byte >= 0:
+        if simple && whitespace(byte):
+            break
+        if length >= document.len:
+            return stop<R>(stream, value.CAPACITY, length)
+        document[length] = byte as u8
+        length = length + 1
+        stream.start = stream.start + 1
+        if !simple:
+            if quoted:
+                if escaped:
+                    escaped = false
+                else if byte == 92:
+                    escaped = true
+                else if byte == 34:
+                    quoted = false
+            else if byte == 34:
+                quoted = true
+            else if byte == 91 || byte == 123:
+                depth = depth + 1
+                if depth > codec.MAX_DEPTH:
+                    return stop<R>(stream, value.DEPTH, length - 1)
+            else if byte == 93 || byte == 125:
+                depth = depth - 1
+            if depth == 0 && !quoted:
+                byte = peek<R>(stream)
+                if byte >= 0 && !whitespace(byte):
+                    return stop<R>(stream, value.SYNTAX, length)
+                break
+        byte = peek<R>(stream)
+    if stream.error != 0i64:
+        return stop<R>(stream, INPUT_ERROR, length)
+    let parsed = value.parse(document, length, tokens)
+    stream.status = parsed.status
+    return parsed

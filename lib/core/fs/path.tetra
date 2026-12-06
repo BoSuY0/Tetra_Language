@@ -1,0 +1,71 @@
+// Lexical helpers for NUL-terminated Unix pathnames. They do not access the filesystem.
+module lib.core.fs.path
+
+import lib.core.fs as fs
+
+pub struct Part:
+    pub start: Int
+    pub len: Int
+
+pub struct Parts:
+    pub directory: Part
+    pub name: Part
+    pub status: Int
+
+func text_size(value: borrow String) -> Int:
+    if value.len == 0 || value.len > 4095:
+        return 0
+    for byte in value:
+        if byte == 0:
+            return 0
+    return value.len + 1
+
+// Copy path text and add its NUL terminator. Return an empty slice on invalid input.
+pub func from_text(value: borrow String) -> []u8
+uses alloc, mem:
+    let size = text_size(value)
+    var output = core.make_u8(size)
+    if size == 0:
+        return output
+    var i: Int = 0
+    for byte in value:
+        output[i] = byte
+        i = i + 1
+    return output
+
+pub func is_absolute(path: borrow []u8) -> Bool
+uses mem:
+    return fs.valid_c_path(path) && path[0] == 47u8
+
+// Return byte ranges in the original path. A root has an empty name.
+pub func split(path: borrow []u8) -> Parts
+uses mem:
+    let empty = Part(start: 0, len: 0)
+    if !fs.valid_c_path(path):
+        return Parts(directory: empty, name: empty, status: -22)
+    var end = path.len - 1
+    while end > 1 && path[end - 1] == 47u8:
+        end = end - 1
+    var start = end
+    while start > 0 && path[start - 1] != 47u8:
+        start = start - 1
+    var parent = start
+    while parent > 1 && path[parent - 1] == 47u8:
+        parent = parent - 1
+    return Parts(
+        directory: Part(start: 0, len: parent),
+        name: Part(start: start, len: end - start),
+        status: 0,
+    )
+
+// Return the bytes after the last dot of a name. A leading dot alone is not a suffix.
+pub func suffix(path: borrow []u8) -> Part
+uses mem:
+    let parts = split(path)
+    let end = parts.name.start + parts.name.len
+    var offset = end - 1
+    while offset > parts.name.start:
+        if path[offset] == 46u8:
+            return Part(start: offset + 1, len: end - offset - 1)
+        offset = offset - 1
+    return Part(start: end, len: 0)

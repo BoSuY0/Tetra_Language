@@ -1630,6 +1630,23 @@ Function behavior:
   increasing byte order and returns `0`. The caller remains responsible for
   choosing valid readable and writable regions and for any overlap assumptions.
 
+## Native files and buffered I/O
+
+`lib.core.io.buffered` wraps a `Reader` or `Writer` with owned byte storage.
+Pass zero for the default capacity. A buffered read can return fewer bytes than
+requested. Call `flush` before closing a buffered writer's inner handle. If
+a flush fails, it retains the unwritten bytes for retry.
+
+`lib.core.fs.copy` copies regular files. It refuses a symlink destination and
+copies onto the same file. If I/O fails after truncation, the destination may
+be partial. `read_to_string` takes a byte limit and rejects invalid UTF-8.
+`map_read_only` maps a byte window that remains readable after the file is
+closed. Do not truncate the file while the window is in use. Call `unmap` when
+finished.
+Use `open_dir` with `close_dir` for a cursor that owns its descriptor.
+`lib.core.fs.path` converts path text to a NUL-terminated byte slice and
+returns lexical directory, name, and suffix ranges.
+
 ## `lib.core.net`
 
 `lib.core.net` is a stable capability-bound Linux TCP socket client/server I/O slice
@@ -1755,6 +1772,11 @@ part of the stable `lib.core.json` Tetra-source surface.
 
 For verifier stability: callers own destination buffer capacity. Writer helpers
 return the next byte index after the encoded JSON payload.
+
+`lib.core.json.stream` reads whitespace-separated values from a `Reader`. It
+retains bytes it reads ahead and uses caller-provided document and token
+buffers. It waits for a separator or EOF before returning a value. An invalid
+value, an input error, or insufficient capacity stops the stream.
 
 `lib.core.json.value` parses one document into `JsonValue` tokens backed by the
 input bytes and a caller-owned table. `lib.core.json.codec` provides the same

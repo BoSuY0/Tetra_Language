@@ -1,0 +1,135 @@
+// Buffered readers and writers with owned byte storage.
+module lib.core.io.buffered
+
+import lib.core.io as io
+import lib.sys.linux as linux
+
+pub struct BufReader<R>:
+    pub inner: R
+    buffer: []u8
+    start: Int
+    end: Int
+
+pub struct BufWriter<W>:
+    pub inner: W
+    buffer: []u8
+    start: Int
+    end: Int
+
+pub extension<R: io.Reader> BufReader<R>:
+    func read(self: inout BufReader<R>, output: inout []u8, start: Int, count: Int) -> i64
+    uses io, mem:
+        return read<R>(self, output, start, count)
+
+pub extension<W: io.Writer> BufWriter<W>:
+    func write(self: inout BufWriter<W>, input: borrow []u8, start: Int, count: Int) -> i64
+    uses io, mem:
+        return write<W>(self, input, start, count)
+
+impl<R: io.Reader> BufReader<R>: io.Reader
+
+impl<W: io.Writer> BufWriter<W>: io.Writer
+
+pub const DEFAULT_CAPACITY: Int = 8192
+
+func capacity(requested: Int) -> Int:
+    if requested > 0:
+        return requested
+    return DEFAULT_CAPACITY
+
+func fits(length: Int, at: Int, count: Int) -> Bool:
+    return at >= 0 && at <= length && count >= 0 && count <= length - at
+
+func minimum(a: Int, b: Int) -> Int:
+    if a < b:
+        return a
+    return b
+
+func copy(output: inout []u8, at: Int, input: borrow []u8, from: Int, count: Int) -> Int
+uses mem:
+    var i: Int = 0
+    while i < count:
+        output[at + i] = input[from + i]
+        i = i + 1
+    return count
+
+pub func reader<R: io.Reader>(inner: R, size: Int) -> BufReader<R>
+uses alloc, mem:
+    let storage = core.make_u8(capacity(size))
+    return BufReader<R>(inner: inner, buffer: storage, start: 0, end: 0)
+
+pub func writer<W: io.Writer>(inner: W, size: Int) -> BufWriter<W>
+uses alloc, mem:
+    let storage = core.make_u8(capacity(size))
+    return BufWriter<W>(inner: inner, buffer: storage, start: 0, end: 0)
+
+pub func read<R: io.Reader>(
+    source: inout BufReader<R>,
+    output: inout []u8,
+    at: Int,
+    count: Int
+) -> i64
+uses io, mem:
+    if !fits(output.len, at, count):
+        return -linux.EINVAL as i64
+    if count == 0:
+        return 0i64
+    if source.start == source.end:
+        let space = source.buffer.len
+        if count >= space:
+            let direct = R.read(source.inner, output, at, count)
+            if direct > count as i64:
+                return -linux.EIO as i64
+            return direct
+        let filled = R.read(source.inner, source.buffer, 0, space)
+        if filled > space as i64:
+            return -linux.EIO as i64
+        if filled <= 0i64:
+            return filled
+        source.start = 0
+        source.end = filled as Int
+    let copied = minimum(count, source.end - source.start)
+    copy(output, at, source.buffer, source.start, copied)
+    source.start = source.start + copied
+    return copied as i64
+
+// If a write fails, retain the unwritten suffix for an explicit retry.
+pub func flush<W: io.Writer>(target: inout BufWriter<W>) -> i64
+uses io, mem:
+    while target.start < target.end:
+        let count = target.end - target.start
+        let sent = W.write(target.inner, target.buffer, target.start, count)
+        if sent < 0i64:
+            return sent
+        if sent == 0i64 || sent > count as i64:
+            return -linux.EIO as i64
+        target.start = target.start + sent as Int
+    target.start = 0
+    target.end = 0
+    return 0i64
+
+pub func write<W: io.Writer>(
+    target: inout BufWriter<W>,
+    input: borrow []u8,
+    at: Int,
+    count: Int
+) -> i64
+uses io, mem:
+    if !fits(input.len, at, count):
+        return -linux.EINVAL as i64
+    if count == 0:
+        return 0i64
+    let size = target.buffer.len
+    if target.end == size:
+        let failed = flush<W>(target)
+        if failed != 0i64:
+            return failed
+    if target.start == target.end && count >= size:
+        let direct = W.write(target.inner, input, at, count)
+        if direct == 0i64 || direct > count as i64:
+            return -linux.EIO as i64
+        return direct
+    let accepted = minimum(count, size - target.end)
+    copy(target.buffer, target.end, input, at, accepted)
+    target.end = target.end + accepted
+    return accepted as i64

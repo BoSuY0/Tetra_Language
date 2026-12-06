@@ -34,6 +34,7 @@ pub const NULL: Int = 7
 pub const SYNTAX: Int = -1
 pub const CAPACITY: Int = -2
 pub const DEPTH: Int = -3
+pub const MAX_DEPTH: Int = 128
 
 func peek(input: *const u8, offset: Int) -> u8:
     unsafe:
@@ -126,7 +127,7 @@ func parse_value(
     let first = peek(input, cursor.offset)
     if first == 34:
         return parse_string(cursor, input, length, tokens)
-    if (first == 91 || first == 123) && depth == 128:
+    if (first == 91 || first == 123) && depth == MAX_DEPTH:
         return DEPTH
     if cursor.count >= tokens.capacity:
         return CAPACITY
