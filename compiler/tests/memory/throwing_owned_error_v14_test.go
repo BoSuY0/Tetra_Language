@@ -171,29 +171,11 @@ func TestThrowingOwnedErrorV14Native(t *testing.T) {
 	for _, family := range throwingOwnedErrorFamiliesV14() {
 		for _, fail := range []bool{false, true} {
 			for _, v2 := range []bool{false, true} {
-				var firstPeak int64
-				for _, iterations := range []int{1000, 2000} {
-					name := fmt.Sprintf(
-						"%s/fail-%t/v2-%t/%d", family.name, fail, v2, iterations,
-					)
-					t.Run(name, func(t *testing.T) {
-						binary := throwingOwnedErrorBuildV14(
-							t, scratch, family.name, family.source(iterations, fail), v2,
-						)
-						// The success and the owned throw paths both birth two
-						// owners: the frame leaf and the result or error leaf.
-						want := uint64(2 * iterations)
-						peak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, binary, want)
-						t.Logf("births=releases=%d peak=%d KiB", want, peak)
-						if iterations == 1000 {
-							firstPeak = peak
-							return
-						}
-						if growth := peak - firstPeak; firstPeak > 0 && growth > 512 {
-							t.Fatalf("exact RSS grew: 1000=%d 2000=%d KiB", firstPeak, peak)
-						}
-					})
-				}
+				// Both paths birth the frame leaf and the result or error leaf.
+				name := fmt.Sprintf("%s/fail-%t/v2-%t", family.name, fail, v2)
+				requireThrowingOwnedErrorPeaks(t, name, 2, func(t *testing.T, n int) string {
+					return throwingOwnedErrorBuildV14(t, scratch, family.name, family.source(n, fail), v2)
+				})
 			}
 		}
 	}

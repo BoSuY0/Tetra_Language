@@ -9,6 +9,7 @@ import (
 )
 
 func TestTestAllQuickJSONIncludesStepExitCodes(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -52,6 +53,7 @@ func TestTestAllQuickJSONIncludesStepExitCodes(t *testing.T) {
 }
 
 func TestTestAllQuickWritesTOONSummaryMirror(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -106,6 +108,7 @@ func TestTestAllRunsUnsafePromotionBlockerSuite(t *testing.T) {
 }
 
 func TestTestAllQuickReportsUnsafePromotionBlockerSuite(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -158,6 +161,7 @@ func TestTestAllQuickIgnoresAmbientFakeFailureControls(t *testing.T) {
 }
 
 func TestTestAllRequiredNameMembershipIsPipefailSafe(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	installLargeMemoryFactsListWrapper(t, root)
 
@@ -250,6 +254,7 @@ func shellSingleQuote(s string) string {
 }
 
 func TestTestAllQuickFailsWhenUnsafePromotionBlockerSuiteMissing(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -335,6 +340,7 @@ func TestTestAllRunsBoundsProofBlockerSuite(t *testing.T) {
 }
 
 func TestTestAllQuickReportsBoundsProofBlockerSuite(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -359,6 +365,7 @@ func TestTestAllQuickReportsBoundsProofBlockerSuite(t *testing.T) {
 }
 
 func TestTestAllQuickFailsWhenBoundsProofBlockerSuiteMissing(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -441,6 +448,7 @@ func TestTestAllRunsMemoryFuzzOracleGate(t *testing.T) {
 }
 
 func TestTestAllQuickReportsMemoryFuzzOracleGate(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -492,6 +500,7 @@ func TestTestAllRunsRAMContractFuzzOracleGate(t *testing.T) {
 }
 
 func TestTestAllQuickReportsRAMContractFuzzOracleGate(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -516,6 +525,7 @@ func TestTestAllQuickReportsRAMContractFuzzOracleGate(t *testing.T) {
 }
 
 func TestTestAllQuickFailsWhenRAMContractFuzzOracleGateTestsMissing(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -571,6 +581,7 @@ func TestTestAllQuickFailsWhenRAMContractFuzzOracleGateTestsMissing(t *testing.T
 }
 
 func TestTestAllQuickFailsWhenMemoryFuzzOracleGateTestsMissing(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -689,6 +700,7 @@ func TestTestAllRunsCurrentMemorySurface2StabilityGate(t *testing.T) {
 }
 
 func TestTestAllQuickReportsHostLeakBlockerSuite(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -713,6 +725,7 @@ func TestTestAllQuickReportsHostLeakBlockerSuite(t *testing.T) {
 }
 
 func TestTestAllQuickFailsWhenHostLeakBlockerSuiteMissing(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -767,6 +780,7 @@ func TestTestAllQuickFailsWhenHostLeakBlockerSuiteMissing(t *testing.T) {
 }
 
 func TestTestAllStabilizationRunsCurrentMemorySurface2Gate(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -890,6 +904,7 @@ func TestTestAllWorkflowLivesInCIEntryPoint(t *testing.T) {
 }
 
 func TestTestAllReleaseArtifactFollowsReleaseVersion(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(t, root, []string{
@@ -909,6 +924,7 @@ func TestTestAllReleaseArtifactFollowsReleaseVersion(t *testing.T) {
 }
 
 func TestTestAllReleaseArtifactCanBeOverridden(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(t, root, []string{
@@ -1103,6 +1119,7 @@ func TestTestAllRejectsSymlinkToExistingReportArtifacts(t *testing.T) {
 }
 
 func TestTestAllAllowsExistingEmptyReportDir(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	if err := os.MkdirAll(reportDir, 0o755); err != nil {
@@ -1127,6 +1144,7 @@ func TestTestAllAllowsExistingEmptyReportDir(t *testing.T) {
 }
 
 func TestTestAllAllowsDashPrefixedFreshReportDir(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := "-fresh-report"
 	goLog := filepath.Join(root, "go.log")
@@ -1286,6 +1304,7 @@ func TestTestAllRejectsDashPrefixedSymlinkToExistingReportArtifacts(t *testing.T
 }
 
 func TestTestAllRunsFromNestedWorkingDirectory(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	nested := filepath.Join(root, "sub", "dir")
 	if err := os.MkdirAll(nested, 0o755); err != nil {
@@ -1311,6 +1330,7 @@ func TestTestAllRunsFromNestedWorkingDirectory(t *testing.T) {
 }
 
 func TestTestAllKeepGoingJSONRecordsFailingExitCode(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, true)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -1359,6 +1379,7 @@ func TestTestAllKeepGoingJSONRecordsFailingExitCode(t *testing.T) {
 }
 
 func TestTestAllJSONSmokeValidatorFailureIsNotMasked(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -1385,6 +1406,7 @@ func TestTestAllJSONSmokeValidatorFailureIsNotMasked(t *testing.T) {
 }
 
 func TestTestAllFailurePathPreservesSummaryWhenSummaryValidatorFails(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, true)
 	reportDir := filepath.Join(root, "report")
 	stdout, stderr, err := runTestAllSplit(t, root, []string{

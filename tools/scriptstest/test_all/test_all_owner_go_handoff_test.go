@@ -15,6 +15,7 @@ import (
 )
 
 func TestTestAllOwnerGoSealSelection(t *testing.T) {
+	t.Parallel()
 	control := t.TempDir()
 	producer := filepath.Join(control, "observe-test-all")
 	build := exec.Command("go", "build", "-p=1", "-buildvcs=false", "-o", producer,

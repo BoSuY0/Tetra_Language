@@ -12,6 +12,7 @@ import (
 )
 
 func TestTestAllQuickShadowBindsRunnerReports(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	repo := repoRoot(t)
 	reportDir := filepath.Join(root, "report")

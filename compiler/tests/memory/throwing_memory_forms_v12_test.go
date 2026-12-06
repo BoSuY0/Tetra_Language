@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	compiler "tetra_language/compiler"
@@ -479,6 +480,7 @@ func TestThrowingMemoryFormsNativeV12(t *testing.T) {
 	rows := 0
 	var totalBirths uint64
 	var maxPeak, maxGrowth int64
+	var summaryMu sync.Mutex
 	t.Cleanup(func() {
 		t.Logf(
 			"summary rows=%d births=drop_begins=drop_completes=releases=%d "+
@@ -527,6 +529,8 @@ func TestThrowingMemoryFormsNativeV12(t *testing.T) {
 								t, binary, mode.births(iterations),
 							)
 						})
+						summaryMu.Lock()
+						defer summaryMu.Unlock()
 						rows++
 						totalBirths += mode.births(iterations)
 						if peak > maxPeak {

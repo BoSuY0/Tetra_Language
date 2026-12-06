@@ -380,6 +380,7 @@ func TestTestAllTopLevelGoTestBypassesCache(t *testing.T) {
 }
 
 func TestTestAllQuickGoShardRequiresOptIn(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		shards bool
@@ -555,6 +556,7 @@ func TestTestAllFullRunsSafetyReadinessGate(t *testing.T) {
 }
 
 func TestTestAllFullFailsOnSafetyReadinessValidatorFailure(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(

@@ -23,6 +23,7 @@ import (
 )
 
 func TestRuntimeObjectManifestV1TrustedCoordinatorSealsLifecycleVMAsNative(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"plan", "evidence", "control"} {
 		t.Run(target, func(t *testing.T) {
 			stub, enterAt, shutdownAt, targetAddressAt := runtimeTrustCoordinatorSealProbeV1()

@@ -4,7 +4,7 @@
   "slot_lane_cpus": 0,
   "packages": {
     "tetra_language/compiler": {
-      "shards": 4,
+      "shards": 5,
       "rss_mib": 2304,
       "parallel_rss_mib": 4096,
       "parallel_quiet_tests": [
@@ -49,7 +49,7 @@
       "rss_mib": 128
     },
     "tetra_language/compiler/tests/memory": {
-      "shards": 12,
+      "shards": 18,
       "rss_mib": 384,
       "parallel_rss_mib": 3072,
       "memory_soaks": true,
@@ -77,7 +77,8 @@
           "TestForRangeDropReleaseUnderAnAddressSpaceCap": 0.85,
           "TestCleanupOnlyReleaseUnderAnAddressSpaceCap": 0.86,
           "TestNestedControlFlowDropReleaseUnderAnAddressSpaceCap": 0.83,
-          "TestCleanupOnlyReleaseWithACallUnderAnAddressSpaceCap": 0.82
+          "TestCleanupOnlyReleaseWithACallUnderAnAddressSpaceCap": 0.82,
+          "TestAggregateReleaseLifecycleV1": 50.37
         }
       },
       "quiet_tests": [
@@ -89,19 +90,19 @@
       ]
     },
     "tetra_language/compiler/tests/semantics": {
-      "shards": 4,
+      "shards": 6,
       "rss_mib": 2253,
       "parallel_rss_mib": 4096
     },
     "tetra_language/cli/cmd/tetra": {
-      "shards": 4,
+      "shards": 5,
       "rss_mib": 5120,
       "env": {
         "WAYLAND_DISPLAY": ""
       }
     },
     "tetra_language/tools/scriptstest/release_v10": {
-      "shards": 2,
+      "shards": 3,
       "rss_mib": 2048
     },
     "tetra_language/tools/scriptstest/workspace": {
@@ -121,7 +122,7 @@
       "rss_mib": 1536
     },
     "tetra_language/compiler/internal/linker/linkcore": {
-      "shards": 4,
+      "shards": 3,
       "rss_mib": 1024
     },
     "tetra_language/tools/scriptstest/surface/probes": {
@@ -129,6 +130,27 @@
     },
     "tetra_language/tools/internal/verify/trust": {
       "rss_mib": 1024
+    },
+    "tetra_language/tools/internal/controlseal": {
+      "shards": 2,
+      "rss_mib": 1024
+    },
+    "tetra_language/tools/cmd/verify": {
+      "shards": 2,
+      "rss_mib": 1024
+    },
+    "tetra_language/tools/internal/goshard": {
+      "shards": 2,
+      "rss_mib": 1024
+    },
+    "tetra_language/internal/surface2frame": {
+      "shards": 2,
+      "rss_mib": 1024
+    },
+    "tetra_language/internal/surface2performance": {
+      "parallel_quiet_tests": [
+        "TestSurfacePerfSmokeCollectsTimedIdleProcessWithExplicitSamplerTermination"
+      ]
     }
   }
 }

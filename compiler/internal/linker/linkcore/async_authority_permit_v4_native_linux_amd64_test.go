@@ -64,6 +64,7 @@ const (
 
 // The P61 entry symbol is a closed gate: it never runs the async body.
 func TestAsyncAuthorityPermitV4NativeEntryGateRefuses(t *testing.T) {
+	t.Parallel()
 	asyncAuthorityNativeRunV3(t, asyncAuthorityNativeGateV3)
 }
 
@@ -71,23 +72,27 @@ func TestAsyncAuthorityPermitV4NativeEntryGateRefuses(t *testing.T) {
 // completes with the retained authority pair, and destroy then releases the
 // frame last. A claim after release is refused.
 func TestAsyncAuthorityPermitV4NativeResumeCompletesThenReleases(t *testing.T) {
+	t.Parallel()
 	asyncAuthorityNativeRunV3(t, asyncAuthorityNativeResumeV3)
 }
 
 // Cancel before resume finalizes and releases the frame last.
 func TestAsyncAuthorityPermitV4NativeCancelBeforeResumeFinalizes(t *testing.T) {
+	t.Parallel()
 	asyncAuthorityNativeRunV3(t, asyncAuthorityNativeCancelV3)
 }
 
 // Destroy finalizes only a resumed frame (see the resume test). Destroy of a
 // suspended frame is refused without side effects, and cancel then finalizes.
 func TestAsyncAuthorityPermitV4NativeDestroyBeforeResumeRefuses(t *testing.T) {
+	t.Parallel()
 	asyncAuthorityNativeRunV3(t, asyncAuthorityNativeDestroyV3)
 }
 
 // Resume returns each awaited Int it committed to the frame result cell, and
 // destroy scrubs the cell before the frame is released.
 func TestAsyncAuthorityPermitV4NativeResumeReturnsAwaitedInt(t *testing.T) {
+	t.Parallel()
 	asyncAuthorityNativeRunV3(t, asyncAuthorityNativeResumeValuesV3)
 }
 

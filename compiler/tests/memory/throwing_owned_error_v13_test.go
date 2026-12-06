@@ -151,50 +151,38 @@ func TestThrowingOwnedErrorV13Native(t *testing.T) {
 				births = family.throwBirths
 			}
 			for _, v2 := range []bool{false, true} {
-				var firstPeak int64
-				for _, iterations := range []int{1000, 2000} {
-					name := fmt.Sprintf(
-						"%s/fail-%t/v2-%t/%d", family.name, fail, v2, iterations,
-					)
-					t.Run(name, func(t *testing.T) {
-						dir, err := os.MkdirTemp(scratch, family.name+"-")
-						if err != nil {
-							t.Fatal(err)
-						}
-						input := filepath.Join(dir, "main.tetra")
-						binary := filepath.Join(dir, "program")
-						source := family.source(iterations, fail)
-						if err := os.WriteFile(input, []byte(source), 0o644); err != nil {
-							t.Fatal(err)
-						}
-						stats, err := compiler.BuildFileWithStatsOpt(
-							input, binary, "linux-x64", compiler.BuildOptions{
-								Jobs: 1, MemoryRuntimeV2: v2, EmitMemoryReport: true,
-							},
-						)
-						if err != nil {
-							t.Fatalf("build: %v", err)
-						}
-						if stats.MemoryRuntimeSelection == nil ||
-							stats.MemoryRuntimeSelection.SelectedRoute != "v2" {
-							t.Fatalf("selected another route: %+v",
-								stats.MemoryRuntimeSelection)
-						}
-						want := uint64(births * iterations)
-						peak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, binary, want)
-						t.Logf("births=releases=%d peak=%d KiB", want, peak)
-						if iterations == 1000 {
-							firstPeak = peak
-							return
-						}
-						if growth := peak - firstPeak; firstPeak > 0 && growth > 512 {
-							t.Fatalf("exact RSS grew: 1000=%d 2000=%d KiB", firstPeak, peak)
-						}
-					})
-				}
+				name := fmt.Sprintf("%s/fail-%t/v2-%t", family.name, fail, v2)
+				requireThrowingOwnedErrorPeaks(t, name, births, func(t *testing.T, n int) string {
+					return throwingOwnedErrorBuildV14(t, scratch, family.name, family.source(n, fail), v2)
+				})
 			}
 		}
 	}
+}
+
+// Each lane owns its binaries and peaks. Keep its two comparisons in order.
+func requireThrowingOwnedErrorPeaks(t *testing.T, name string, births int,
+	build func(*testing.T, int) string,
+) {
+	t.Helper()
+	t.Run(name, func(t *testing.T) {
+		t.Parallel()
+		var firstPeak int64
+		for _, iterations := range []int{1000, 2000} {
+			t.Run(fmt.Sprint(iterations), func(t *testing.T) {
+				want := uint64(births * iterations)
+				peak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, build(t, iterations), want)
+				t.Logf("births=releases=%d peak=%d KiB", want, peak)
+				if iterations == 1000 {
+					firstPeak = peak
+					return
+				}
+				if firstPeak > 0 && peak-firstPeak > 512 {
+					t.Fatalf("exact RSS grew: 1000=%d 2000=%d KiB", firstPeak, peak)
+				}
+			})
+		}
+	})
 }
 
 type throwingOwnedErrorRefusalV13 struct {

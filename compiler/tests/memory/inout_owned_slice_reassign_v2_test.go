@@ -41,6 +41,7 @@ func TestInoutOwnedSliceReassignPLIRV2(t *testing.T) {
 	t.Parallel()
 	for _, test := range inoutOwnedSliceReassignCasesV2 {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			checked, err := checkBorrowReturnSourceV2(ownedSliceThrowingPreludeV2+test.body, true)
 			if err != nil {
 				t.Fatal(err)

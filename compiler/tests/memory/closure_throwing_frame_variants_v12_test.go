@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 
 	compiler "tetra_language/compiler"
@@ -126,6 +127,7 @@ func TestThrowingClosureFrameVariantsNativeV12(t *testing.T) {
 			for _, explicit := range []bool{false, true} {
 				// The 1000 and 2000 rows run in either order. The second one
 				// to finish compares the two peaks.
+				var peakMu sync.Mutex
 				peaks := map[int]int64{}
 				for _, iterations := range []int{1000, 2000} {
 					name := fmt.Sprintf(
@@ -176,6 +178,8 @@ func TestThrowingClosureFrameVariantsNativeV12(t *testing.T) {
 								uint64(iterations),
 							)
 						})
+						peakMu.Lock()
+						defer peakMu.Unlock()
 						peaks[iterations] = peak
 						if len(peaks) == 2 && peaks[2000]-peaks[1000] > 512 {
 							t.Fatalf(

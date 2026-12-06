@@ -210,6 +210,7 @@ func newTaskAuthorityFinalFixtureV4(t *testing.T) *taskAuthorityFinalFixtureV4 {
 }
 
 func TestTaskAuthorityFinalV4CompleteImageYieldsExactlyOnePermit(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	permit, err := PrepareTaskAuthorityFinalPermitV4(fixture.input)
 	if err != nil {
@@ -315,6 +316,7 @@ func taskAuthorityComparePackageAPatchesV4(
 }
 
 func TestTaskAuthorityFinalV4DeniesMissingOrForeignOrigins(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	base := fixture.input
 	foreignScheduler, err := fixture.constructor.ObjectV3(runtimeabi.TaskOwnerObjectSchedulerV3)
@@ -498,6 +500,7 @@ func TestTaskAuthorityFinalV4DeniesMissingOrForeignOrigins(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV4DeniesForeignEdgeResolution(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	closed := []*tobj.Object{fixture.input.Main, fixture.input.Producer, fixture.input.Join}
 	closed = append(closed, fixture.input.Owner[:]...)
@@ -535,6 +538,7 @@ func TestTaskAuthorityFinalV4DeniesForeignEdgeResolution(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV4RefusesMutationBeforeAndAfterRetention(t *testing.T) {
+	t.Parallel()
 	t.Run("before", func(t *testing.T) {
 		for _, mutate := range []func(*TaskAuthorityFinalInputV4){
 			func(in *TaskAuthorityFinalInputV4) { in.Producer.Code[0] ^= 1 },
@@ -571,6 +575,7 @@ func TestTaskAuthorityFinalV4RefusesMutationBeforeAndAfterRetention(t *testing.T
 }
 
 func TestTaskAuthorityFinalV4DeniesStalePermitUse(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	permit, err := PrepareTaskAuthorityFinalPermitV4(fixture.input)
 	if err != nil {
@@ -771,6 +776,7 @@ func taskAuthorityForgedSetForTestV4(
 }
 
 func TestTaskAuthorityFinalV4ConsumeDeniesChangedObjectSet(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	constructor := &taskAuthorityConstructorOverrideV4{
 		TaskOwnerConstructorV3: fixture.constructor,
@@ -910,6 +916,7 @@ func taskAuthorityLeafPartsForTestV4(
 }
 
 func TestTaskAuthorityFinalV4PrepareIsOncePerImage(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	first, err := PrepareTaskAuthorityFinalPermitV4(fixture.input)
 	if err != nil {
@@ -991,6 +998,7 @@ func TestTaskAuthorityFinalV4IssueMarkIsOnceAndWeak(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV4ConsumeDeniesChangedIdentity(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	base := fixture.input
 	otherChecked := taskSourceOriginCheckedFixtureV3(t, 4)
@@ -1074,6 +1082,7 @@ func TestTaskAuthorityFinalV4ConsumeDeniesChangedIdentity(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV4PlacementDeniesForeignImageState(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	image := fixture.input.Image
 	closed := taskAuthorityClosedForTestV4(fixture.input)
@@ -1166,6 +1175,7 @@ func TestTaskAuthorityFinalV4PlacementDeniesForeignImageState(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV4StartupDeniesForeignEntry(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	base := fixture.input
 	placed, err := taskAuthorityPlacementsV4(base.Image, taskAuthorityClosedForTestV4(base))
@@ -1268,6 +1278,7 @@ func TestTaskAuthorityFinalV4StartupDeniesForeignEntry(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV4EdgesDenyUnaccountedRelocations(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	image := fixture.input.Image
 	placed, err := taskAuthorityPlacementsV4(image, taskAuthorityClosedForTestV4(fixture.input))
@@ -1403,6 +1414,7 @@ func TestTaskAuthorityFinalV4EdgesDenyUnaccountedRelocations(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV4PrivatePatchesDenyForeignSites(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	base := fixture.input
 	placed, err := taskAuthorityPlacementsV4(base.Image, taskAuthorityClosedForTestV4(base))
@@ -1749,6 +1761,7 @@ func TestTaskAuthorityFinalV4PrivatePatchesDenyForeignSites(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV4DigestBindsEveryInput(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV4(t)
 	base := fixture.input
 	placed, err := taskAuthorityPlacementsV4(base.Image, taskAuthorityClosedForTestV4(base))

@@ -199,6 +199,7 @@ func TestClosureAggregateV10NativeFreshProcessLoops(t *testing.T) {
 	for _, tc := range closureAggregateNativeCasesV10() {
 		for _, count := range []int{1, 1000, 1500} {
 			t.Run(fmt.Sprintf("%s/%d", tc.name, count), func(t *testing.T) {
+				t.Parallel()
 				dir := t.TempDir()
 				if root := os.Getenv("CLOSURE_V10_NATIVE_DIR"); root != "" {
 					dir = filepath.Join(root, fmt.Sprintf("%s-%d", tc.name, count))

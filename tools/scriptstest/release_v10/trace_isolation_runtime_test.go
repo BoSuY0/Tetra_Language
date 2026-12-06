@@ -137,6 +137,7 @@ func TestTraceIsolationRuntimeBootScriptIsFailClosed(t *testing.T) {
 }
 
 func TestTraceIsolationRuntimeGuestAndRolesAreReproducible(t *testing.T) {
+	t.Parallel()
 	repository := repoRoot(t)
 	sourceRoot := filepath.Join(repository, filepath.FromSlash(traceIsolationRuntimeRoot))
 	guestSource := filepath.Join(sourceRoot, "trace_isolation_guest.go")

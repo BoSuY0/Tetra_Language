@@ -147,6 +147,7 @@ func TestAggregateOverwriteV16KeepsRSSFlat(t *testing.T) {
 	}
 	for _, row := range aggregateOverwriteRowsV16 {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			short, err := buildBlockLocalSource(t, row.name+"-1000",
 				guardedSumSourceV14(row.source+aggregateOverwriteLoopV15, "1000"))
 			if err != nil {

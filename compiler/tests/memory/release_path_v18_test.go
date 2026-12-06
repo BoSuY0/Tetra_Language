@@ -137,20 +137,26 @@ func TestReleasePathV18MatchOverCallKeepsRSSFlat(t *testing.T) {
 		t.Skip("native RSS evidence requires linux-x64")
 	}
 	row := releasePathRowsV18[0]
-	binaries := map[int]string{}
-	for _, iterations := range []int{1000, 2000, 5000, 20000} {
-		name := fmt.Sprintf("%s-%d", row.name, iterations)
-		binary, err := buildBlockLocalSource(t, name,
-			releasePathSourceV18(row.step, iterations))
-		if err != nil {
-			t.Fatalf("explicit v2 build: %v", err)
+	var peaks [2]int64
+	t.Run("iterations", func(t *testing.T) {
+		for index, iterations := range []int{1000, 2000, 5000, 20000} {
+			name := fmt.Sprintf("%s-%d", row.name, iterations)
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				binary, err := buildBlockLocalSource(t, name,
+					releasePathSourceV18(row.step, iterations))
+				if err != nil {
+					t.Fatalf("explicit v2 build: %v", err)
+				}
+				runIsolatedNativeRSSV1(t, name, binary, 1600000, 4096)
+				if index < len(peaks) {
+					want := uint64(iterations) * row.births
+					peaks[index] = testkit.RequireGlobalOwnedNativePeakRSSV8(t, binary, want)
+				}
+			})
 		}
-		runIsolatedNativeRSSV1(t, name, binary, 1600000, 4096)
-		binaries[iterations] = binary
-	}
-	shortPeak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, binaries[1000], 1000*row.births)
-	longPeak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, binaries[2000], 2000*row.births)
-	if longPeak-shortPeak > 512 {
-		t.Fatalf("peak RSS grew %d KiB from 1000 to 2000 iterations", longPeak-shortPeak)
+	})
+	if peaks[0] > 0 && peaks[1]-peaks[0] > 512 {
+		t.Fatalf("peak RSS grew %d KiB from 1000 to 2000 iterations", peaks[1]-peaks[0])
 	}
 }

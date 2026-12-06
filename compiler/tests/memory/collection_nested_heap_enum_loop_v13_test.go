@@ -164,6 +164,7 @@ func requireNativeLaneRowsV13(t *testing.T, rows []nativeLaneRowV13) {
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			build := func(iterations int, explicit bool) int64 {
 				t.Helper()
 				dir := t.TempDir()

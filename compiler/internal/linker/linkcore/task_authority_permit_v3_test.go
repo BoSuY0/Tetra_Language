@@ -118,6 +118,7 @@ func (fixture *taskSourceFinalFixtureV3) sourceAtV3(local uint32) int {
 }
 
 func TestTaskSourceLeafFinalV3BindsExactFinalTargets(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskSourceFinalFixtureV3(t)
 	locatorAt := fixture.sourceAtV3(fixture.origin.locator.At)
 	if binary.LittleEndian.Uint32(fixture.p68.linked.Code[locatorAt:locatorAt+4]) != 0 {
@@ -160,6 +161,7 @@ func TestTaskSourceLeafFinalV3BindsExactFinalTargets(t *testing.T) {
 }
 
 func TestTaskSourceLeafFinalV3RejectsPrePlacementMutation(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		mutate func(*taskSourceFinalFixtureV3)
@@ -327,6 +329,7 @@ func TestTaskSourceLeafFinalV3RejectsPrePlacementMutation(t *testing.T) {
 }
 
 func TestTaskSourceLeafFinalV3RejectsPostRetentionMutation(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name   string
 		mutate func(*taskSourceFinalFixtureV3, *TaskSourceLeafFinalV3)
@@ -432,6 +435,7 @@ func TestTaskAuthorityPermitV3RetainsFinalSourceIdentity(t *testing.T) {
 }
 
 func TestTaskAuthorityPermitV3KeepsExactIncompleteDenial(t *testing.T) {
+	t.Parallel()
 	for _, input := range []p68PermitInputV2{
 		{},
 		{image: &Result{}, finalImage: &RuntimeTrustLinkOutputV1{}},

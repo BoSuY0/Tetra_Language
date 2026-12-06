@@ -240,6 +240,7 @@ func materializeRoadmapStoreFixture(t *testing.T) (string, []byte) {
 }
 
 func TestRoadmapHistoricalV1ReconstructsCanonicalCASStore(t *testing.T) {
+	t.Parallel()
 	rootPath, raw := materializeRoadmapStoreFixture(t)
 	root := openRoadmapRoot(t, rootPath)
 	store, err := roadmapschemastore.NewHistoricalV1(
@@ -315,6 +316,7 @@ func TestRoadmapHistoricalV1HasNoCurrentInstallOrConversionSurface(t *testing.T)
 }
 
 func TestRoadmapHistoricalV1RejectsMixedGenerationDigestPathCountOrderAndCAS(t *testing.T) {
+	t.Parallel()
 	sourceRoot := repoRoot(t)
 	raw := roadmapManifest(t, sourceRoot, historicalSchemaStorePath)
 	ranges := arrayObjectRanges(t, raw, "members")
@@ -556,6 +558,7 @@ func TestRoadmapHistoricalV1RejectsMixedGenerationDigestPathCountOrderAndCAS(t *
 }
 
 func TestRoadmapHistoricalV1RejectsMutableCanonicalSlotSubstitution(t *testing.T) {
+	t.Parallel()
 	temporaryRoot, raw := materializeRoadmapStoreFixture(t)
 	paths := decodeHistoricalPaths(t, raw)
 	for _, row := range paths.Members {

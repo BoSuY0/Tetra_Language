@@ -490,6 +490,7 @@ print(json.dumps(cases, sort_keys=True))
 }
 
 func TestRoadmapStagedValidatorStaticInvalidationSnapshotBinding(t *testing.T) {
+	t.Parallel()
 	program := `
 import copy, hashlib, json, runpy, sys
 m = runpy.run_path(sys.argv[1])
@@ -1020,6 +1021,7 @@ func repeatByte(value byte, count int) []byte {
 }
 
 func TestRoadmapStagedValidatorRepoViewIsDescriptorRelativeAndNoFollow(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "safe"), 0o700); err != nil {
 		t.Fatal(err)
@@ -1070,6 +1072,7 @@ print(json.dumps({"safe": safe.decode("ascii"), "symlink_rejected": symlink_reje
 }
 
 func TestRoadmapStagedValidatorTraversalLimitsFailClosed(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	rootFile, err := os.Open(root)
 	if err != nil {
@@ -1348,6 +1351,7 @@ print(json.dumps({
 }
 
 func TestRoadmapStagedValidatorInvalidationAdjacencyMerkle(t *testing.T) {
+	t.Parallel()
 	program := `
 import copy, json, runpy, sys
 m = runpy.run_path(sys.argv[1])
@@ -1417,6 +1421,7 @@ print(json.dumps({
 }
 
 func TestRoadmapStagedValidatorTreeV2(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	tree := filepath.Join(root, "tree")
 	if err := os.MkdirAll(filepath.Join(tree, "d"), 0o700); err != nil {

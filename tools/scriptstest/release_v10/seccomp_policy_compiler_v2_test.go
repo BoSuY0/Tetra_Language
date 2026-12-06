@@ -858,6 +858,7 @@ func seccompV2Bundle(t *testing.T) (*seccompc.Template, []byte, *seccompc.Bundle
 }
 
 func TestSeccompPolicyCompilerV2(t *testing.T) {
+	t.Parallel()
 	const sampleRecords = 4096
 	root := repoRoot(t)
 	template, templateRaw, bundle := seccompV2Bundle(t)
@@ -1121,6 +1122,7 @@ else: raise SystemExit("relocation overflow passed")`,
 }
 
 func TestSeccompProgramMutationV2(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	_, _, bundle := seccompV2Bundle(t)
 	for _, artifact := range bundle.Programs {
@@ -1196,6 +1198,7 @@ else: raise SystemExit("superseded cap passed")`,
 }
 
 func TestSeccompPolicyCompilerV2ContractSchemasClosedDraft202012(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	template, templateRaw, bundle := seccompV2Bundle(t)
 	policy, _, err := seccompc.BuildSyntheticResolvedPolicy(template, bundle, 5)
@@ -1350,6 +1353,7 @@ for marker in (".go","tools/internal/seccompc","go run"):
 }
 
 func TestSeccompPolicyCompilerV2IndependentOracleControlSourceClosure(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	template, _ := seccompV2ConformanceTemplate(t)
 	relationOnly := *template

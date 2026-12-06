@@ -127,6 +127,7 @@ func TestTestAllFullValidatesTechEmpowerReportsWhenPresent(t *testing.T) {
 }
 
 func TestTestAllFullRunsTechEmpowerReportValidationForPresentReports(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	for _, report := range []string{
 		"docs/benchmarks/techempower_local_smoke_skip_db_report.json",
@@ -190,6 +191,7 @@ func TestTestAllFullRunsTechEmpowerReportValidationForPresentReports(t *testing.
 }
 
 func TestTestAllFullRunsDocsManifestDiffStep(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -323,6 +325,7 @@ func Test_test_all_validates_tool011_eco_reports(t *testing.T) {
 }
 
 func TestTestAllFullValidatesCrossTargetSmokeReports(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	goLog := filepath.Join(root, "go.log")
@@ -379,6 +382,7 @@ func TestTestAllFullValidatesCrossTargetSmokeReports(t *testing.T) {
 }
 
 func TestTestAllFullCrossTargetSmokeRetainsMacFailure(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name      string
 		keepGoing bool
@@ -451,6 +455,7 @@ func TestTestAllWasmSchemaValidationUsesPersistedArtifactReports(t *testing.T) {
 }
 
 func TestTestAllFullAggregatesToolingSummary(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -491,6 +496,7 @@ func TestTestAllFullAggregatesToolingSummary(t *testing.T) {
 }
 
 func TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -537,6 +543,7 @@ func TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact(t *testing.T) 
 }
 
 func TestTestAllStabilizationToolingSummaryRequiresFocusedArtifacts(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	out, err := runTestAll(
@@ -591,6 +598,7 @@ func TestTestAllStabilizationToolingSummaryRequiresFocusedArtifacts(t *testing.T
 }
 
 func TestTestAllStabilizationRunsFocusedGates(t *testing.T) {
+	t.Parallel()
 	root := testAllFakeRepo(t, false)
 	reportDir := filepath.Join(root, "report")
 	goLog := filepath.Join(root, "go.log")

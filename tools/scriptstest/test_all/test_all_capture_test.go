@@ -17,6 +17,7 @@ import (
 )
 
 func TestTestAllCaptureProducesBoundAuditAndTerminalResults(t *testing.T) {
+	t.Parallel()
 	control := t.TempDir()
 	repo := repoRoot(t)
 	build := func(name, pkg string) string {

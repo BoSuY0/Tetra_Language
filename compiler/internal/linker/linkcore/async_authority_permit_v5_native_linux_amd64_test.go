@@ -26,6 +26,7 @@ import (
 
 // The P61 entry symbol is a closed gate: it never runs the async body.
 func TestAsyncAuthorityPermitV5NativeFinalImageLeafEntryGateRefuses(t *testing.T) {
+	t.Parallel()
 	asyncAuthorityNativeRunV5(t, asyncAuthorityNativeGateV3)
 }
 
@@ -33,17 +34,20 @@ func TestAsyncAuthorityPermitV5NativeFinalImageLeafEntryGateRefuses(t *testing.T
 // completes with the retained authority pair, and destroy then releases the
 // frame last. A claim after release is refused.
 func TestAsyncAuthorityPermitV5NativeFinalImageLeafResumeCompletesThenReleases(t *testing.T) {
+	t.Parallel()
 	asyncAuthorityNativeRunV5(t, asyncAuthorityNativeResumeV3)
 }
 
 // Cancel before resume finalizes and releases the frame last.
 func TestAsyncAuthorityPermitV5NativeFinalImageLeafCancelBeforeResumeFinalizes(t *testing.T) {
+	t.Parallel()
 	asyncAuthorityNativeRunV5(t, asyncAuthorityNativeCancelV3)
 }
 
 // Destroy of a suspended frame is refused without side effects, and cancel
 // then finalizes.
 func TestAsyncAuthorityPermitV5NativeFinalImageLeafDestroyBeforeResumeRefuses(t *testing.T) {
+	t.Parallel()
 	asyncAuthorityNativeRunV5(t, asyncAuthorityNativeDestroyV3)
 }
 
@@ -51,12 +55,14 @@ func TestAsyncAuthorityPermitV5NativeFinalImageLeafDestroyBeforeResumeRefuses(t 
 // INT64_MIN, INT64_MAX) it committed to the frame result cell, and destroy
 // scrubs the cell before the frame is released.
 func TestAsyncAuthorityPermitV5NativeFinalImageLeafResumeReturnsAwaitedInt(t *testing.T) {
+	t.Parallel()
 	asyncAuthorityNativeRunV5(t, asyncAuthorityNativeResumeValuesV3)
 }
 
 // The control proves the run reads the final-image leaf bytes: one flipped
 // bit in the leaf's entry gate makes the same harness fail.
 func TestAsyncAuthorityPermitV5NativeFinalImageLeafMutationControl(t *testing.T) {
+	t.Parallel()
 	image, leafAt, _ := asyncAuthorityNativeImageV5(t, asyncAuthorityNativeGateV3)
 	image.Code[leafAt] ^= 0xff
 	exit := asyncAuthorityNativeExecV5(t, image, "control")

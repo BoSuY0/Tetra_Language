@@ -173,22 +173,20 @@ func TestClosureCaptureCollectionV18Native(t *testing.T) {
 	}
 	for _, row := range closureCaptureCollectionRowsV18 {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			auto := closureCaptureCollectionBuildV18(t, row.step, 1000, false)
 			if output, err := testkit.NativeCombinedOutput(auto); err != nil ||
 				len(output) != 0 {
 				t.Fatalf("default result: error=%v output=%q", err, output)
 			}
 			small := closureCaptureCollectionBuildV18(t, row.step, 1000, true)
-			testkit.RequireGlobalOwnedNativePeakRSSV8(t, small, uint64(row.births*1000))
+			smallPeak := testkit.RequireNativeReleaseAndRSS(t, small, uint64(row.births*1000), false)
 			large := closureCaptureCollectionBuildV18(t, row.step, 20000, true)
-			var peaks [2]int64
-			for index, binary := range []string{small, large} {
-				peak := testkit.RequireNativeExactRSSV10c(t, binary, 1_600_000, 60*time.Second)
-				if len(peak.Stdout) != 0 || len(peak.Stderr) != 0 {
-					t.Fatalf("native stdout=%q stderr=%q", peak.Stdout, peak.Stderr)
-				}
-				peaks[index] = peak.RSS
+			largePeak := testkit.RequireNativeExactRSSV10c(t, large, 1_600_000, 60*time.Second)
+			if len(largePeak.Stdout) != 0 || len(largePeak.Stderr) != 0 {
+				t.Fatalf("native stdout=%q stderr=%q", largePeak.Stdout, largePeak.Stderr)
 			}
+			peaks := [2]int64{smallPeak.RSS, largePeak.RSS}
 			if peaks[1] > peaks[0]+512 {
 				t.Fatalf("closure collection RSS grows with iterations: %v KiB", peaks)
 			}

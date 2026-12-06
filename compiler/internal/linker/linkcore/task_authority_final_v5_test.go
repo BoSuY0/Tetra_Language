@@ -61,6 +61,7 @@ func taskAuthorityExtraObjectForTestV5(t *testing.T) *tobj.Object {
 }
 
 func TestTaskAuthorityFinalV5ClosedSetIncludesAsyncLeaf(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV5(t)
 	image := fixture.input.Base.Image
 	if got := len(image.normalStackOriginLedgerV2.placement.entries); got != 16 {
@@ -127,6 +128,7 @@ func TestTaskAuthorityFinalV5ClosedSetIncludesAsyncLeaf(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV4RefusesSixteenObjectImage(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV5(t)
 	for range 2 {
 		permit, err := PrepareTaskAuthorityFinalPermitV4(fixture.input.Base)
@@ -142,6 +144,7 @@ func TestTaskAuthorityFinalV4RefusesSixteenObjectImage(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV5DeniesMissingExtraOrForeignLeaf(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskAuthorityFinalFixtureV5(t)
 	otherOrigin := asyncAuthorityOriginForTestV3(t)
 	for _, tc := range []struct {
@@ -223,6 +226,7 @@ func TestTaskAuthorityFinalV5DeniesMissingExtraOrForeignLeaf(t *testing.T) {
 }
 
 func TestTaskAuthorityFinalV5ConsumeOnce(t *testing.T) {
+	t.Parallel()
 	erased := func(t *testing.T, permit *TaskAuthorityFinalPermitV5) {
 		t.Helper()
 		if permit.state != taskAuthorityPermitUsedV4 ||

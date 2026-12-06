@@ -152,25 +152,29 @@ func newAsyncAuthorityFixtureForOriginV5(
 // the sixteen-object C v5 set and yields a single-use P3 grant that places the
 // leaf, before the native runs exercise it.
 func TestAsyncAuthoritySetLinkShapesV5(t *testing.T) {
+	t.Parallel()
 	for index, row := range asyncAuthoritySetRowsV5() {
-		origin, certificate := asyncAuthoritySetOriginV5(t, row)
-		if got := len(certificate.Suspensions); got != len(row.awaited) {
-			t.Fatalf("row %d suspensions=%d, awaited=%d", index+1, got, len(row.awaited))
-		}
-		fixture := newAsyncAuthorityFixtureForOriginV5(t, origin)
-		permit, err := prepareAsyncAuthorityPermitV5(fixture.inputV5())
-		if err != nil {
-			t.Fatalf("row %d prepare: %v", index+1, err)
-		}
-		grant, err := permit.consumeV5(fixture.c.input, fixture.binding)
-		if err != nil {
-			t.Fatalf("row %d consume: %v", index+1, err)
-		}
-		object := origin.ObjectV3()
-		leafAt := grant.c.LeafCodeBaseV5()
-		t.Logf("SETV5 row=%d fn=%s suspensions=%d leafBytes=%d leafAt=%d edges=%d exit=%d",
-			index+1, row.function, len(certificate.Suspensions), len(object.Code),
-			leafAt, len(grant.c.LeafEdgesV5()), row.exit)
+		t.Run(fmt.Sprintf("row%d", index+1), func(t *testing.T) {
+			t.Parallel()
+			origin, certificate := asyncAuthoritySetOriginV5(t, row)
+			if got := len(certificate.Suspensions); got != len(row.awaited) {
+				t.Fatalf("row %d suspensions=%d, awaited=%d", index+1, got, len(row.awaited))
+			}
+			fixture := newAsyncAuthorityFixtureForOriginV5(t, origin)
+			permit, err := prepareAsyncAuthorityPermitV5(fixture.inputV5())
+			if err != nil {
+				t.Fatalf("row %d prepare: %v", index+1, err)
+			}
+			grant, err := permit.consumeV5(fixture.c.input, fixture.binding)
+			if err != nil {
+				t.Fatalf("row %d consume: %v", index+1, err)
+			}
+			object := origin.ObjectV3()
+			leafAt := grant.c.LeafCodeBaseV5()
+			t.Logf("SETV5 row=%d fn=%s suspensions=%d leafBytes=%d leafAt=%d edges=%d exit=%d",
+				index+1, row.function, len(certificate.Suspensions), len(object.Code),
+				leafAt, len(grant.c.LeafEdgesV5()), row.exit)
+		})
 	}
 }
 

@@ -62,6 +62,7 @@ func TestThrowingAggregateResultReleasesEveryPathV1(t *testing.T) {
 			for _, fail := range []bool{false, true} {
 				name := fmt.Sprintf("optimize_%t/leaves_%d/fail_%t", optimize, leaves, fail)
 				t.Run(name, func(t *testing.T) {
+					t.Parallel()
 					source := throwingAggregateResultSourceV1(leaves, fail)
 					dir := t.TempDir()
 					input := filepath.Join(dir, "main.tetra")
@@ -85,6 +86,7 @@ func TestThrowingAggregateResultReleasesEveryPathV1(t *testing.T) {
 		for _, fail := range []bool{false, true} {
 			name := fmt.Sprintf("named_borrow/optimize_%t/fail_%t", optimize, fail)
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				source := throwingAggregateResultSourceV1(3, fail)
 				source = strings.Replace(source, "func make(fail: Bool)",
 					"func make(seed: borrow []u8, fail: Bool)", 1)
