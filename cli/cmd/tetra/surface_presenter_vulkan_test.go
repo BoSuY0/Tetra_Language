@@ -175,8 +175,9 @@ uses alloc, capability, mem, surface:
 		t.Fatal(err)
 	}
 	if _, err := compiler.BuildFileWithStatsOpt(sourcePath, binaryPath, "linux-x64", compiler.BuildOptions{
-		DependencyRoots: []compiler.ModuleRoot{{Root: repoRoot}},
-		Jobs:            1,
+		DependencyRoots:     []compiler.ModuleRoot{{Root: repoRoot}},
+		Jobs:                1,
+		MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy,
 	}); err != nil {
 		t.Fatalf("build Vulkan Host-lease fixture: %v", err)
 	}
