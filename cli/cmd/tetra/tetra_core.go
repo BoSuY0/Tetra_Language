@@ -1212,11 +1212,14 @@ func execProgram(path string, stdout io.Writer, stderr io.Writer) int {
 }
 
 func execProgramInDir(path, workDir string, stdout io.Writer, stderr io.Writer) int {
-	cmd := exec.Command(path)
-	cmd.Dir = workDir
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	if err := evidencestop.Run(cmd); err != nil {
+	err := evidencestop.RunRetryLaunch(func() *exec.Cmd {
+		cmd := exec.Command(path)
+		cmd.Dir = workDir
+		cmd.Stdout = stdout
+		cmd.Stderr = stderr
+		return cmd
+	})
+	if err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
 			return exit.ExitCode()
 		}

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"tetra_language/internal/evidencestop"
 )
 
 func RepoRoot(t testing.TB) string {
@@ -66,13 +68,13 @@ func NativeCombinedOutput(path string) ([]byte, error) {
 }
 
 func NativeCombinedOutputContext(ctx context.Context, path string) ([]byte, error) {
-	return retryBinaryLaunch(func() ([]byte, error) {
+	return evidencestop.RetryLaunch(func() ([]byte, error) {
 		return exec.CommandContext(ctx, path).CombinedOutput()
 	})
 }
 
 func RunNative(path string) error {
-	_, err := retryBinaryLaunch(func() (struct{}, error) {
+	_, err := evidencestop.RetryLaunch(func() (struct{}, error) {
 		return struct{}{}, exec.Command(path).Run()
 	})
 	return err

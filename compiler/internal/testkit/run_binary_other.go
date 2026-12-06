@@ -26,10 +26,6 @@ func runBinaryProcess(ctx context.Context, path string) (string, string, int, er
 	return stdout.String(), stderr.String(), -1, err
 }
 
-func retryBinaryLaunch[T any](launch func() (T, error)) (T, error) {
-	return launch()
-}
-
 func RunCommandContinuingEvidenceStops(command *exec.Cmd) error {
 	return evidencestop.Run(command)
 }

@@ -5,22 +5,14 @@ package testkit
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os/exec"
-	"syscall"
-	"time"
 
 	"tetra_language/internal/evidencestop"
 )
 
-const (
-	binaryTextBusyRetryCount = 100
-	binaryTextBusyRetryDelay = 2 * time.Millisecond
-)
-
 func runBinaryProcess(ctx context.Context, path string) (string, string, int, error) {
 	type output struct{ stdout, stderr string }
-	out, err := retryBinaryLaunch(func() (output, error) {
+	out, err := evidencestop.RetryLaunch(func() (output, error) {
 		command := exec.CommandContext(ctx, path)
 		var stdout bytes.Buffer
 		var stderr bytes.Buffer
@@ -36,16 +28,6 @@ func runBinaryProcess(ctx context.Context, path string) (string, string, int, er
 		return out.stdout, out.stderr, exitErr.ExitCode(), nil
 	}
 	return out.stdout, out.stderr, -1, err
-}
-
-func retryBinaryLaunch[T any](launch func() (T, error)) (T, error) {
-	for attempt := 0; ; attempt++ {
-		out, err := launch()
-		if !errors.Is(err, syscall.ETXTBSY) || attempt == binaryTextBusyRetryCount {
-			return out, err
-		}
-		time.Sleep(binaryTextBusyRetryDelay)
-	}
 }
 
 func RunCommandContinuingEvidenceStops(command *exec.Cmd) error {

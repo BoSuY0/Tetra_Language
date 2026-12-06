@@ -5,7 +5,6 @@ package testkit
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -18,6 +17,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"tetra_language/internal/evidencestop"
 )
 
 const lightSoakMarkerV19 = "TETRA_SOAK_BOUNDARY_V19"
@@ -236,16 +237,10 @@ func RequireNativeLightSoakV19(t *testing.T, path string, virtualKiB, residentKi
 	}
 }
 
-// A simultaneous fork can briefly inherit a writer for a freshly built ELF.
-// Use the same bounded ETXTBSY policy as the existing native binary helper.
 func startNativeLightSoakV19(path string, attr *os.ProcAttr) (*os.Process, error) {
-	for attempt := 0; ; attempt++ {
-		process, err := os.StartProcess(path, []string{path}, attr)
-		if !errors.Is(err, syscall.ETXTBSY) || attempt == binaryTextBusyRetryCount {
-			return process, err
-		}
-		time.Sleep(binaryTextBusyRetryDelay)
-	}
+	return evidencestop.RetryLaunch(func() (*os.Process, error) {
+		return os.StartProcess(path, []string{path}, attr)
+	})
 }
 
 func nativeVmHWMV19(pid int) (int64, error) {
