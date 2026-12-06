@@ -1158,7 +1158,7 @@ uses actors, runtime:
 		srcPath,
 		outPath,
 		"linux-x64",
-		compiler.BuildOptions{Jobs: 1},
+		compiler.BuildOptions{Jobs: 1, ActorMailboxBytes: 64 * 1024, DeterministicClock: true},
 	); err != nil {
 		t.Fatalf("build linux runtime smoke: %v", err)
 	}

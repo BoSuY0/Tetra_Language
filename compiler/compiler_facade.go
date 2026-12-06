@@ -2913,9 +2913,9 @@ func compileNativeModulePlanWithCodegenSelectionCore(
 		}
 	}
 	codegen := native.backend.codegen(selection.Options())
-	var releaseReachable map[string]bool
-	if opt.ReleaseOptimize && opt.Emit == EmitExe {
-		releaseReachable = releaseReachableFunctionNames(loweringResult.Program)
+	releaseReachable, err := releaseExecutableFunctionNames(loweringResult.Program, checked, opt)
+	if err != nil {
+		return nil, err
 	}
 
 	worker := func() {

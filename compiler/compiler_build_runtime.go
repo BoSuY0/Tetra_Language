@@ -1006,7 +1006,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 						"runtime builtins"),
 				)
 			}
-			var rt *Object
+			var rt, schedulerObject *Object
 			if opt.RuntimeObjectPath != "" {
 				rt, err = ReadObject(opt.RuntimeObjectPath)
 				if err != nil {
@@ -1031,28 +1031,34 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 			} else {
 				switch runtimeMode {
 				case RuntimeSelfHost:
+					if native.triple == "linux-x64" && timeRuntimeUsed && !opt.DeterministicClock {
+						return fmt.Errorf("self-host actors require --deterministic-clock for timers")
+					}
 					rt, err = buildEmbeddedSelfHostActorsRuntimeObject(native)
 				case RuntimeBuiltin:
 					if native.backend.actorRuntime == nil {
 						return fmt.Errorf("actors runtime is not supported on target %s", native.triple)
 					}
-					if opt.SurfaceHostRequired {
-						ipcOptions := actorsrt.SurfaceHostIPCOptions{
-							SocketPath: opt.SurfaceHostSocketPath,
+					if native.triple == "linux-x64" {
+						scheduler := actorsrt.LinuxSchedulerOptions{
+							Integrated:    !ordinaryDynamicProduct,
+							Monotonic:     timeRuntimeUsed && !opt.DeterministicClock,
+							Deterministic: opt.DeterministicClock,
+							Owned:         lower.CheckedSendTypedOwnedMailboxNeedV2(checked),
+							Mailbox:       opt.ActorMailboxBytes,
+							MailboxDepth:  opt.ActorMailboxDepth,
+							ActorLimit:    opt.ActorLimit,
+							Workers:       opt.ActorWorkers,
+							WorkerMemory:  opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects),
 						}
-						if ordinaryDynamicProduct {
-							rt, err = actorsrt.BuildLinuxX64OrdinaryDynamicWithSurfaceHostIPC(
-								actorEntries,
-								ipcOptions,
-							)
-						} else {
-							rt, err = actorsrt.BuildLinuxX64WithSurfaceHostIPC(
-								actorEntries,
-								ipcOptions,
-							)
+						if opt.SurfaceHostRequired {
+							scheduler.SurfaceHost.SocketPath = opt.SurfaceHostSocketPath
 						}
-					} else if native.triple == "linux-x64" && ordinaryDynamicProduct {
-						rt, err = actorsrt.BuildLinuxX64OrdinaryDynamic(actorEntries)
+						rt, err = actorsrt.BuildLinuxX64Scheduler(actorEntries, scheduler)
+						if err == nil {
+							input := append(append([]*Object(nil), objects...), linkedObjectObjects(linkedObjects)...)
+							schedulerObject, err = buildEmbeddedActorSchedulerObject(native, input)
+						}
 					} else {
 						rt, err = native.backend.actorRuntime(actorEntries)
 					}
@@ -1180,6 +1186,12 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 				if err := attestCompilerGeneratedNativeObject(native, rt); err != nil {
 					return err
 				}
+			}
+			if schedulerObject != nil {
+				if err := attestCompilerGeneratedNativeObject(native, schedulerObject); err != nil {
+					return err
+				}
+				objects = append(objects, schedulerObject)
 			}
 			objects = append(objects, rt)
 			if !surfaceKernelDirectMain {
@@ -2655,9 +2667,9 @@ func buildWASM32WASIWithStatsOpt(
 	if err != nil {
 		return nil, err
 	}
-	var releaseReachable map[string]bool
-	if opt.ReleaseOptimize && opt.Emit == EmitExe {
-		releaseReachable = releaseReachableFunctionNames(loweringResult.Program)
+	releaseReachable, err := releaseExecutableFunctionNames(loweringResult.Program, checked, opt)
+	if err != nil {
+		return nil, err
 	}
 	for _, module := range modules {
 		moduleFuncs, err := loweringResult.ModuleFuncs(module)
@@ -2796,9 +2808,9 @@ func buildWASM32WEBWithStatsOpt(
 		return nil, err
 	}
 	finishPhase("lower")
-	var releaseReachable map[string]bool
-	if opt.ReleaseOptimize && opt.Emit == EmitExe {
-		releaseReachable = releaseReachableFunctionNames(loweringResult.Program)
+	releaseReachable, err := releaseExecutableFunctionNames(loweringResult.Program, checked, opt)
+	if err != nil {
+		return nil, err
 	}
 	for _, module := range modules {
 		moduleFuncs, err := loweringResult.ModuleFuncs(module)
@@ -3616,6 +3628,19 @@ func buildEmbeddedSelfHostTimeRuntimeObject(
 	return buildnative.BuildCachedSelfHostRuntimeObject(native.selection, src, filename)
 }
 
+func buildEmbeddedActorSchedulerObject(native nativeBuildTarget, input []*Object) (*Object, error) {
+	scheduler, err := buildnative.BuildCachedSelfHostRuntimeObject(
+		native.selection, embeddedActorSchedulerLinuxX64, "<embedded actor scheduler linux-x64>",
+	)
+	if err != nil {
+		return nil, err
+	}
+	if err := actorsrt.BindLinuxActorScheduler(scheduler, input); err != nil {
+		return nil, err
+	}
+	return scheduler, nil
+}
+
 func buildEmbeddedSurfaceV2RuntimeObject(
 	native nativeBuildTarget,
 ) (*Object, error) {
@@ -3646,6 +3671,9 @@ var embeddedActorsI386 []byte
 
 //go:embed selfhostrt/time_ilp32.tetra
 var embeddedTimeILP32 []byte
+
+//go:embed selfhostrt/actor_scheduler_linux_x64.tetra
+var embeddedActorSchedulerLinuxX64 []byte
 
 //go:embed selfhostrt/privacy_token_linux_x64.tetra
 var embeddedPrivacyTokenLinuxX64 []byte

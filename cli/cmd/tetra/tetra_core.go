@@ -205,6 +205,11 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		"legacy-memory-runtime", false, "keep the legacy memory runtime",
 	)
 	allocator := fs.String("allocator", "", "allocator: global, arena, or none")
+	deterministicClock := fs.Bool("deterministic-clock", false, "use virtual actor time for tests")
+	mailboxBytes := fs.Int("actor-mailbox-bytes", 0, "Linux actor mailbox budget in bytes")
+	mailboxDepth := fs.Int("actor-mailbox-depth", 0, "maximum messages in each Linux actor mailbox")
+	actorLimit := fs.Int("actor-limit", 0, "maximum Linux actor slots including main")
+	actorWorkers := fs.Int("actor-workers", 0, "Linux actor workers including main")
 	optimizationFlags := addBuildOptimizationFlags(fs)
 	var debugInfo bool
 	fs.BoolVar(&debugInfo, "g", false, "include DWARF debug information in a Linux x64 executable")
@@ -519,6 +524,11 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	}
 	opt.Optimization = optimization
 	opt.DebugInfo = debugInfo
+	opt.DeterministicClock = *deterministicClock
+	opt.ActorMailboxBytes = *mailboxBytes
+	opt.ActorMailboxDepth = *mailboxDepth
+	opt.ActorLimit = *actorLimit
+	opt.ActorWorkers = *actorWorkers
 	opt.NoPIE = *noPIE
 	opt.Freestanding, opt.NoRedZone = freestanding, *noRedZone
 	opt.NoSSE, opt.CodeModel = noSSE, *codeModel
@@ -847,6 +857,11 @@ func (cli cliInvocation) runRun(args []string, stdout io.Writer, stderr io.Write
 		"removed Surface 1 sidecar report option (always rejected)",
 	)
 	islandsDebug := fs.Bool("islands-debug", false, "enable islands debug runtime checks")
+	deterministicClock := fs.Bool("deterministic-clock", false, "use virtual actor time for tests")
+	mailboxBytes := fs.Int("actor-mailbox-bytes", 0, "Linux actor mailbox budget in bytes")
+	mailboxDepth := fs.Int("actor-mailbox-depth", 0, "maximum messages in each Linux actor mailbox")
+	actorLimit := fs.Int("actor-limit", 0, "maximum Linux actor slots including main")
+	actorWorkers := fs.Int("actor-workers", 0, "Linux actor workers including main")
 	runtimeMode := fs.String("runtime", "auto", "actors runtime: auto, selfhost, or builtin")
 	runtimeObject := fs.String("runtime-object", "", "actors runtime object override")
 	jobs := fs.Int("jobs", 1, "parallel module build jobs")
@@ -961,6 +976,11 @@ func (cli cliInvocation) runRun(args []string, stdout io.Writer, stderr io.Write
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
+	opt.DeterministicClock = *deterministicClock
+	opt.ActorMailboxBytes = *mailboxBytes
+	opt.ActorMailboxDepth = *mailboxDepth
+	opt.ActorLimit = *actorLimit
+	opt.ActorWorkers = *actorWorkers
 	if _, err := cli.deps.buildFile(input, output, tgt.Triple, opt); err != nil {
 		writeDiagnostic(stderr, *diagnostics, err)
 		return 1

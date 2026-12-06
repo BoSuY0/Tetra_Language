@@ -464,6 +464,9 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		if e == nil {
 			return fmt.Errorf("missing emitter")
 		}
+		if unix, ok := abi.(*x64abi.SysVUnix); ok {
+			e.ProbeStack = !opt.Freestanding && unix.SysMmap == x64abi.LinuxSysV().SysMmap
+		}
 		if dataBlobs == nil || leaPatches == nil || callPatches == nil {
 			return fmt.Errorf("missing patches buffers")
 		}

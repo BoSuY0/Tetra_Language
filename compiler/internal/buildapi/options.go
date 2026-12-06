@@ -68,6 +68,11 @@ type BuildOptions struct {
 	CodeModel                                        string
 	KernelReturnThunk                                bool
 	Runtime                                          RuntimeMode
+	DeterministicClock                               bool
+	ActorMailboxBytes                                int
+	ActorMailboxDepth                                int
+	ActorLimit                                       int
+	ActorWorkers                                     int
 	RuntimeObjectPath                                string
 	TrustedRuntimeBundleID                           string
 	UnsafeTrustedRuntimeBundleManifestPathForTesting string

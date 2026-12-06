@@ -146,9 +146,9 @@ func prepareCheckedSourceCoreV1(
 	if err != nil {
 		return nil, err
 	}
-	var reachable map[string]bool
-	if opt.ReleaseOptimize && opt.Emit == EmitExe {
-		reachable = releaseReachableFunctionNames(lowering.Program)
+	reachable, err := releaseExecutableFunctionNames(lowering.Program, checked, opt)
+	if err != nil {
+		return nil, err
 	}
 	jobByModule := make(map[string]moduleBuildJob, len(plan.ToCompile))
 	knownModules := make(map[string]bool, len(modules))

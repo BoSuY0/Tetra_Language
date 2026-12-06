@@ -110,13 +110,6 @@ func TestActorRuntimeByteCounterLayoutIsStable(t *testing.T) {
 		actorBackpressureEventsOff%8 != 0 {
 		t.Fatalf("actor byte counter offsets must remain u64-aligned")
 	}
-	if maxActorMailboxBytes != maxActorMailboxMsgs*msgSize {
-		t.Fatalf(
-			"maxActorMailboxBytes=%d, want maxActorMailboxMsgs*msgSize=%d",
-			maxActorMailboxBytes,
-			maxActorMailboxMsgs*msgSize,
-		)
-	}
 	if schedMsgPoolAllocFailuresOff != schedMsgPoolReclaimedBytesOff+8 {
 		t.Fatalf("scheduler message-pool counters must remain densely packed")
 	}
@@ -210,6 +203,13 @@ func TestActorRuntimeRemoteGenerationLayoutIsStable(t *testing.T) {
 			schedMonitorNextIDOff,
 			schedNodeEpoch0Off+maxActors*4,
 		)
+	}
+}
+
+func TestActorRuntimeTypedReceiveScratchDoesNotOverlapCounters(t *testing.T) {
+	counterEnd := schedMsgPoolAllocFailuresOff + 8
+	if schedRecvScratchOff < counterEnd || schedRecvScratchOff+msgSize > schedActorWakeAt0Off {
+		t.Fatal("typed receive scratch overlaps scheduler fields")
 	}
 }
 
@@ -1147,7 +1147,7 @@ func TestLinuxRuntimeSendEntrypointsDecodeV2LocalActorRefs(t *testing.T) {
 		"local high-slot validation": movEaxEsiEncoding(),
 		"local high-slot compare":    cmpEaxImm32Encoding(actorRefLocalHighSlot),
 		"slot extraction":            []byte{0xC1, 0xE8, 0x10},
-		"slot bounds check":          cmpEaxImm32Encoding(maxActors),
+		"slot bounds check":          {0x41, 0x3b, 0x47, schedCountOff},
 		"generation mask":            andEaxImm32Encoding(0xFFFF),
 		"generation load":            movEaxFromRdiDispEncoding(actorGenerationOff),
 		"generation compare":         cmpEaxEdxEncoding(),
@@ -1477,7 +1477,7 @@ func TestLinuxRuntimeActorWaitParksUntilTargetDone(t *testing.T) {
 
 	want := map[string][]byte{
 		"target done check":          cmpEaxImm32Encoding(statusDone),
-		"wait table target storage":  addRaxImm32Encoding(schedActorWait0Off),
+		"wait target storage":        addRdiImm32Encoding(actorWaitTargetOff),
 		"park target slot from r12":  movEaxR12dEncoding(),
 		"current actor waiting park": movMem32RdiDispImm32Encoding(actorStatusOff, statusWaiting),
 		"yield call":                 []byte{0xE8},
@@ -2018,11 +2018,11 @@ func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForPresentAndPoll(t *testing.
 		if bytes.Contains(body, movEaxImm32Encoding(linuxSysLseek)) {
 			t.Fatalf("%s still uses lseek/memfd cursor behavior in host-required runtime", name)
 		}
-		if !bytes.Contains(body, movEaxImm32Encoding(linuxSysWrite)) {
-			t.Fatalf("%s does not write a Surface host IPC request", name)
+		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysSendto)) {
+			t.Fatalf("%s does not send a Surface host IPC record", name)
 		}
-		if !bytes.Contains(body, movEaxImm32Encoding(linuxSysRead)) {
-			t.Fatalf("%s does not read a Surface host IPC response", name)
+		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysRecvfrom)) {
+			t.Fatalf("%s does not receive a Surface host IPC record", name)
 		}
 		if !bytes.Contains(body, uint32LE(surfaceHostMagic)) {
 			t.Fatalf("%s does not embed the Surface host protocol magic", name)
@@ -2047,11 +2047,11 @@ func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForScalarEventAccessors(t *te
 		if !ok {
 			t.Fatalf("surface host IPC runtime missing %s", name)
 		}
-		if !bytes.Contains(body, movEaxImm32Encoding(linuxSysWrite)) {
-			t.Fatalf("%s does not write a Surface host IPC request", name)
+		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysSendto)) {
+			t.Fatalf("%s does not send a Surface host IPC record", name)
 		}
-		if !bytes.Contains(body, movEaxImm32Encoding(linuxSysRead)) {
-			t.Fatalf("%s does not read a Surface host IPC response", name)
+		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysRecvfrom)) {
+			t.Fatalf("%s does not receive a Surface host IPC record", name)
 		}
 		if !bytes.Contains(body, uint32LE(surfaceHostMagic)) {
 			t.Fatalf("%s does not embed the Surface host protocol magic", name)
@@ -2077,11 +2077,11 @@ func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForTextClipboardAndCompositio
 		if !ok {
 			t.Fatalf("surface host IPC runtime missing %s", name)
 		}
-		if !bytes.Contains(body, movEaxImm32Encoding(linuxSysWrite)) {
-			t.Fatalf("%s does not write a Surface host IPC request", name)
+		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysSendto)) {
+			t.Fatalf("%s does not send a Surface host IPC record", name)
 		}
-		if !bytes.Contains(body, movEaxImm32Encoding(linuxSysRead)) {
-			t.Fatalf("%s does not read a Surface host IPC response", name)
+		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysRecvfrom)) {
+			t.Fatalf("%s does not receive a Surface host IPC record", name)
 		}
 		if !bytes.Contains(body, uint32LE(surfaceHostMagic)) {
 			t.Fatalf("%s does not embed the Surface host protocol magic", name)
@@ -2142,7 +2142,7 @@ func TestLinuxSurfaceHostIPCPresentReturnsOneOnSuccess(t *testing.T) {
 	}
 }
 
-func TestLinuxSurfaceHostIPCPresentUsesStreamWriteLoop(t *testing.T) {
+func TestLinuxSurfaceHostIPCPresentSendsWholeRecordsInChunks(t *testing.T) {
 	obj, err := BuildLinuxX64WithSurfaceHostIPC([]string{"main"}, SurfaceHostIPCOptions{
 		SocketPath: "/tmp/tetra-surface-host.sock",
 	})
@@ -2153,14 +2153,13 @@ func TestLinuxSurfaceHostIPCPresentUsesStreamWriteLoop(t *testing.T) {
 	if !ok {
 		t.Fatalf("surface host IPC runtime missing __tetra_surface_present_rgba")
 	}
-	if bytes.Contains(body, []byte{0x48, 0x39, 0xC2}) {
-		t.Fatalf(
-			"__tetra_surface_present_rgba still uses single-write cmp rdx,rax instead of stream write loop",
-		)
+	if !bytes.Contains(body, linuxSyscallEncoding(linuxSysSendto)) ||
+		!bytes.Contains(body, []byte{0x48, 0x39, 0xd0}) {
+		t.Fatal("Surface present must compare each record's send result with the record length")
 	}
 	if !bytes.Contains(body, []byte{0x48, 0x01, 0xC6}) ||
 		!bytes.Contains(body, []byte{0x48, 0x29, 0xC2}) {
-		t.Fatalf("__tetra_surface_present_rgba missing stream pointer/remaining update loop")
+		t.Fatal("Surface present must advance after each complete record")
 	}
 }
 
@@ -2477,6 +2476,16 @@ func addRaxImm32Encoding(value int32) []byte {
 	e := &x64.Emitter{}
 	e.AddRaxImm32(value)
 	return append([]byte(nil), e.Buf...)
+}
+
+func addRdiImm32Encoding(value int32) []byte {
+	e := &x64.Emitter{}
+	e.AddRdiImm32(value)
+	return append([]byte(nil), e.Buf...)
+}
+
+func linuxSyscallEncoding(number uint32) []byte {
+	return append(movEaxImm32Encoding(number), 0x0f, 0x05)
 }
 
 func movEaxR12dEncoding() []byte {

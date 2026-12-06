@@ -2,10 +2,7 @@ package compiler
 
 import "tetra_language/compiler/internal/ir"
 
-// pruneReleaseExecutableFunctions removes functions unreachable from the
-// executable entry, explicit exports, symbol references, and exact function
-// names embedded for runtime dispatch. It preserves source order so release
-// output remains deterministic.
+// pruneReleaseExecutableFunctions preserves source order for deterministic output.
 func pruneReleaseExecutableFunctions(program *ir.IRProgram) {
 	reachable := releaseReachableFunctionNames(program)
 	if program == nil || len(program.Funcs) == 0 {
@@ -25,7 +22,24 @@ func pruneReleaseExecutableFunctions(program *ir.IRProgram) {
 	}
 }
 
-func releaseReachableFunctionNames(program *ir.IRProgram) map[string]bool {
+func releaseExecutableFunctionNames(
+	program *ir.IRProgram, checked *CheckedProgram, opt BuildOptions,
+) (map[string]bool, error) {
+	if !opt.ReleaseOptimize || opt.Emit != EmitExe {
+		return nil, nil
+	}
+	// Spawn lowers to a numbered entry. An ordinary IR call does not reference
+	// that function, but the native actor dispatch table still references it.
+	_, entries, _, err := collectActorEntries(checked)
+	if err != nil {
+		return nil, err
+	}
+	return releaseReachableFunctionNames(program, entries...), nil
+}
+
+func releaseReachableFunctionNames(
+	program *ir.IRProgram, runtimeEntries ...string,
+) map[string]bool {
 	reachableNames := map[string]bool{}
 	if program == nil || len(program.Funcs) == 0 {
 		return reachableNames
@@ -48,6 +62,11 @@ func releaseReachableFunctionNames(program *ir.IRProgram) map[string]bool {
 		mark(index)
 	} else {
 		mark(program.MainIndex)
+	}
+	for _, name := range runtimeEntries {
+		if index, ok := byName[name]; ok {
+			mark(index)
+		}
 	}
 	for i := range program.Funcs {
 		if program.Funcs[i].ExportName != "" {

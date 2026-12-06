@@ -51,6 +51,13 @@ func (compilerOperation) buildFile(
 	}
 	tgt, targetErr := ctarget.Parse(target)
 	freestanding := opt.Freestanding || targetErr == nil && tgt.OS == ctarget.OSFreestanding
+	configuresActors := opt.ActorMailboxBytes != 0 || opt.ActorMailboxDepth != 0 ||
+		opt.ActorLimit != 0 || opt.ActorWorkers != 0
+	if configuresActors && targetErr == nil &&
+		(tgt.Triple != "linux-x64" || freestanding || opt.Emit != EmitExe ||
+			opt.Runtime == RuntimeSelfHost || opt.RuntimeObjectPath != "") {
+		return nil, fmt.Errorf("actor limits require the Linux x64 builtin scheduler")
+	}
 	if opt.MemoryRuntimePolicy == MemoryRuntimeNone && !freestanding && targetErr == nil {
 		return nil, fmt.Errorf("allocator none requires a freestanding build")
 	}

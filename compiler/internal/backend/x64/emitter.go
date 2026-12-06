@@ -75,6 +75,7 @@ type Emitter struct {
 	DebugFunction         *debuginfo.Function
 	Freestanding          bool
 	LargeCodeModel        bool
+	ProbeStack            bool
 	KernelReturnThunk     bool
 	KernelReturnSites     []int
 	absoluteSymbolFields  map[int]bool
@@ -435,6 +436,22 @@ func (e *Emitter) MovRbpRsp() {
 }
 
 func (e *Emitter) SubRspImm32(v int32) {
+	const page = 4096
+	if e.ProbeStack && v > page {
+		// Touch each page before moving past it. A single large subtraction
+		// can skip an actor's guard page.
+		for v > 0 {
+			chunk := min(page, v)
+			e.subRspImm32(chunk)
+			e.Emit(0xf6, 0x04, 0x24, 0x00) // test byte ptr [rsp], 0
+			v -= chunk
+		}
+		return
+	}
+	e.subRspImm32(v)
+}
+
+func (e *Emitter) subRspImm32(v int32) {
 	e.Emit(0x48, 0x81, 0xEC)
 	var buf [4]byte
 	binary.LittleEndian.PutUint32(buf[:], uint32(v))

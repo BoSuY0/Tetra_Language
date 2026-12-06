@@ -1486,6 +1486,7 @@ type smokeCase struct {
 	name               string
 	srcPath            string
 	expectedExit       int
+	deterministicClock bool
 	debugOnly          bool
 	expectedDiagnostic string
 }
@@ -1659,7 +1660,9 @@ func (cli cliInvocation) runSmoke(args []string, stdout io.Writer, stderr io.Wri
 			Unsupported:        c.expectedDiagnostic != "",
 			ExpectedDiagnostic: c.expectedDiagnostic,
 		}
-		if _, err := compiler.BuildFileWithStatsOpt(srcAbs, outPath, tgt.Triple, opt); err != nil {
+		caseOpt := opt
+		caseOpt.DeterministicClock = c.deterministicClock
+		if _, err := compiler.BuildFileWithStatsOpt(srcAbs, outPath, tgt.Triple, caseOpt); err != nil {
 			if c.expectedDiagnostic != "" {
 				caseReport.OutPath = ""
 				caseReport.Diagnostic = err.Error()
@@ -1979,9 +1982,10 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 			expectedExit: 0,
 		},
 		{
-			name:         "actor_sleep_pingpong",
-			srcPath:      "examples/actors/actor_sleep_pingpong.tetra",
-			expectedExit: 0,
+			name:               "actor_sleep_pingpong",
+			srcPath:            "examples/actors/actor_sleep_pingpong.tetra",
+			expectedExit:       0,
+			deterministicClock: true,
 		},
 		{
 			name:         "flow_hello",
@@ -2134,19 +2138,22 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 			expectedExit: 0,
 		},
 		{
-			name:         "task_sleep_deadline_smoke",
-			srcPath:      "examples/tasks/task_sleep_deadline_smoke.tetra",
-			expectedExit: 0,
+			name:               "task_sleep_deadline_smoke",
+			srcPath:            "examples/tasks/task_sleep_deadline_smoke.tetra",
+			expectedExit:       0,
+			deterministicClock: true,
 		},
 		{
-			name:         "task_join_wait_smoke",
-			srcPath:      "examples/tasks/task_join_wait_smoke.tetra",
-			expectedExit: 5,
+			name:               "task_join_wait_smoke",
+			srcPath:            "examples/tasks/task_join_wait_smoke.tetra",
+			expectedExit:       5,
+			deterministicClock: true,
 		},
 		{
-			name:         "task_group_cancel_smoke",
-			srcPath:      "examples/tasks/task_group_cancel_smoke.tetra",
-			expectedExit: 1,
+			name:               "task_group_cancel_smoke",
+			srcPath:            "examples/tasks/task_group_cancel_smoke.tetra",
+			expectedExit:       1,
+			deterministicClock: true,
 		},
 		{
 			name:         "task_group_lifecycle_smoke",
@@ -2154,14 +2161,16 @@ var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
 			expectedExit: 42,
 		},
 		{
-			name:         "deadline_aware_waits_smoke",
-			srcPath:      "examples/async/deadline_aware_waits_smoke.tetra",
-			expectedExit: 0,
+			name:               "deadline_aware_waits_smoke",
+			srcPath:            "examples/async/deadline_aware_waits_smoke.tetra",
+			expectedExit:       0,
+			deterministicClock: true,
 		},
 		{
-			name:         "wait_composition_smoke",
-			srcPath:      "examples/async/wait_composition_smoke.tetra",
-			expectedExit: 0,
+			name:               "wait_composition_smoke",
+			srcPath:            "examples/async/wait_composition_smoke.tetra",
+			expectedExit:       0,
+			deterministicClock: true,
 		},
 		{
 			name:         "core_math_smoke",

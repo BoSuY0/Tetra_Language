@@ -51,6 +51,7 @@ const (
 	ownedRecvIntentV2          = 160
 	ownedFailedRowV2           = 1280
 	ownedFailedSlotsV2         = 1360
+	ownedRowsMappingV2         = 2040
 	ownedNodeRowsV2            = 2048
 	ownedMailboxDataBytesV2    = ownedNodeRowsV2 + 2*msgPoolSize
 	ownedRowTypeV2             = 0
@@ -58,20 +59,22 @@ const (
 )
 
 type ownedMailboxEmitterV2 struct {
-	e      *x64.Emitter
-	calls  *[]callPatch
-	relocs []tobj.Reloc
+	e         *x64.Emitter
+	calls     *[]callPatch
+	relocs    []tobj.Reloc
+	poolBytes uint32
 }
 
 var ownedMailboxEmittersV2 sync.Map // *x64.Emitter -> *ownedMailboxEmitterV2
 
 func newOwnedMailboxEmitterV2(
 	e *x64.Emitter, mmap uint32, calls *[]callPatch, needed bool,
+	poolBytes uint32,
 ) *ownedMailboxEmitterV2 {
 	if !needed || mmap != 9 { // Gate sidecar, helper definitions and all inline hooks together.
 		return nil
 	}
-	c := &ownedMailboxEmitterV2{e: e, calls: calls}
+	c := &ownedMailboxEmitterV2{e: e, calls: calls, poolBytes: poolBytes}
 	ownedMailboxEmittersV2.Store(e, c)
 	return c
 }
@@ -88,13 +91,32 @@ func (c *ownedMailboxEmitterV2) object(obj *tobj.Object) *tobj.Object {
 		// NOBITS would require a separate P68 placement proof. These bounded
 		// zero bytes and their exact relocations remain in the trusted object.
 		base := (len(obj.Data) + 15) &^ 15
-		obj.Data = append(obj.Data, make([]byte, base-len(obj.Data)+ownedMailboxDataBytesV2)...)
+		staticBytes := ownedMailboxDataBytesV2
+		if c.poolBytes != msgPoolSize {
+			staticBytes = ownedNodeRowsV2
+		}
+		obj.Data = append(obj.Data, make([]byte, base-len(obj.Data)+staticBytes)...)
 		for _, reloc := range c.relocs {
 			reloc.Addend += uint32(base)
 			obj.Relocs = append(obj.Relocs, reloc)
 		}
 	}
 	return obj
+}
+
+// Larger pools keep only the root fields in the image. Linux commits row
+// pages as messages use them; the pool budget also bounds this mapping.
+func (c *ownedMailboxEmitterV2) mapRows(mmap, mapFlags uint32) error {
+	if c.poolBytes == msgPoolSize {
+		return nil
+	}
+	emitMmapAnon(c.e, int32(2*c.poolBytes), mmap, mapFlags)
+	if err := emitRequireActorMapping(c.e); err != nil {
+		return err
+	}
+	c.metadata(2, ownedRowsMappingV2)
+	c.store(2, 0, 0)
+	return nil
 }
 
 func (c *ownedMailboxEmitterV2) appendFunctions(emit func(string, func() error) error) error {
@@ -255,14 +277,20 @@ func (c *ownedMailboxEmitterV2) row() {
 	c.mov(0, 7)
 	c.load(1, 15, schedMsgBaseOff)
 	c.bin(0x29, 0, 1)
-	c.imm(1, msgPoolSize-msgSize)
+	c.imm(1, uint64(c.poolBytes-msgSize))
 	c.bin(0x39, 0, 1)
 	c.e.Emit(0x0f, 0x86, 0, 0, 0, 0)
 	inRange := len(c.e.Buf) - 4
 	c.call("__tetra_actor_owned_fatal_v2")
 	c.patch(inRange)
 	c.bin(0x01, 0, 0)
-	c.metadata(1, ownedNodeRowsV2)
+	if c.poolBytes == msgPoolSize {
+		c.metadata(1, ownedNodeRowsV2)
+	} else {
+		c.metadata(1, ownedRowsMappingV2)
+		c.load(1, 1, 0)
+		c.requireNonzero(1)
+	}
 	c.bin(0x01, 0, 1)
 	c.e.Ret()
 }

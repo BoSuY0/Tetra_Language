@@ -1,0 +1,160 @@
+package actorsrt
+
+import (
+	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/format/tobj"
+)
+
+const (
+	actorStackHandler  = "__tetra_actor_stack_signal"
+	actorStackRestorer = "__tetra_actor_stack_signal_return"
+)
+
+type actorStackFault struct {
+	e           *x64.Emitter
+	workerLocal bool
+	relocs      []tobj.Reloc
+}
+
+func (s *actorStackFault) rootAddress() {
+	s.relocs = append(s.relocs, tobj.Reloc{
+		Kind: tobj.RelocDataDisp32, At: uint32(s.e.LeaRaxRipDisp()),
+	})
+}
+
+func (s *actorStackFault) install(mmap, flags uint32, leas *[]leaPatch) error {
+	const alternateBytes = 64 * 1024
+	e := s.e
+	if !s.workerLocal {
+		s.rootAddress()
+		e.MovRdiRax()
+		e.MovRaxR15()
+		e.MovMem64RdiDispRax(0)
+	}
+	if err := emitMapGuardedLinuxStack(e, alternateBytes, mmap, flags, nil); err != nil {
+		return err
+	}
+	e.SubRspImm32(32)
+	e.MovMem64RspDispRax(0)
+	e.XorEaxEax()
+	e.MovMem64RspDispRax(8)
+	e.MovEaxImm32(alternateBytes)
+	e.MovMem64RspDispRax(16)
+	emitLeaRdiRspDisp(e, 0)
+	e.Emit(0x31, 0xf6) // xor esi, esi
+	e.MovEaxImm32(131) // sigaltstack
+	e.Syscall()
+	if err := emitRequireActorMapping(e); err != nil {
+		return err
+	}
+	*leas = append(*leas, leaPatch{at: e.LeaRaxRipDisp(), name: actorStackHandler})
+	e.MovMem64RspDispRax(0)
+	e.MovEaxImm32(0x0c000004) // SA_ONSTACK | SA_RESTORER | SA_SIGINFO
+	e.MovMem64RspDispRax(8)
+	*leas = append(*leas, leaPatch{at: e.LeaRaxRipDisp(), name: actorStackRestorer})
+	e.MovMem64RspDispRax(16)
+	e.XorEaxEax()
+	e.MovMem64RspDispRax(24)
+	e.MovEdiImm32(11) // SIGSEGV
+	emitLeaRsiRspDisp(e, 0)
+	e.XorEdxEdx()
+	e.MovR10dImm32(8) // Kernel sigset size.
+	e.MovEaxImm32(13) // rt_sigaction
+	e.Syscall()
+	e.AddRspImm32(32)
+	return emitRequireActorMapping(e)
+}
+
+func (s *actorStackFault) handler() error {
+	e := s.e
+	e.MovRaxRsi() // Kernel siginfo.
+	e.MovRdiRax()
+	e.MovEaxFromRdiDisp(8)
+	e.CmpEaxImm32(2) // SEGV_ACCERR
+	generic := []int{e.JnzRel32()}
+	e.MovRaxFromRdiDisp(16)
+	e.MovR8Rax() // Fault address.
+	var checkWorker []int
+	if s.workerLocal {
+		emitLoadLinuxActiveActor(e)
+		e.TestRaxRax()
+		checkWorker = append(checkWorker, e.JzRel32())
+	} else {
+		s.rootAddress()
+		e.MovRdiRax()
+		e.MovRaxFromRdiDisp(0)
+		e.MovR15Rax()
+		e.MovRdiRax()
+		e.MovRaxFromRdiDisp(schedActorsPtrOff)
+		e.TestRaxRax()
+		generic = append(generic, e.JzRel32())
+		actorPtrInRax(e)
+	}
+	e.MovRdiRax()
+	e.MovRaxFromRdiDisp(actorStackInitRspOff)
+	e.TestRaxRax()
+	checkWorker = append(checkWorker, e.JzRel32())
+
+	// initRsp lies 48 bytes below the top of the writable stack.
+	e.AddRaxImm32(-stackSize - actorGuardPageBytes + 48)
+	checkWorker = append(checkWorker, emitActorGuardAddressCheck(e, stackSize)...)
+	if err := emitFatalActorDiagnostic(e, "tetra: actor stack guard page fault\n", 139); err != nil {
+		return err
+	}
+	for _, jump := range checkWorker {
+		if err := x64.PatchRel32(e.Buf, jump, len(e.Buf)); err != nil {
+			return err
+		}
+	}
+	if s.workerLocal {
+		emitLoadLinuxActorWorker(e)
+		e.MovRdiRax()
+		e.MovRaxFromRdiDisp(workerStackMapOff)
+		e.TestRaxRax()
+		generic = append(generic, e.JzRel32())
+		generic = append(generic, emitActorGuardAddressCheck(e, linuxActorWorkerStackBytes)...)
+		if err := emitFatalActorDiagnostic(e, "tetra: worker stack guard page fault\n", 139); err != nil {
+			return err
+		}
+	}
+	for _, jump := range generic {
+		if err := x64.PatchRel32(e.Buf, jump, len(e.Buf)); err != nil {
+			return err
+		}
+	}
+	return emitFatalActorDiagnostic(e, "tetra: invalid memory access (SIGSEGV)\n", 139)
+}
+
+// Fall through for addresses in either guard. The caller patches the other addresses.
+func emitActorGuardAddressCheck(e *x64.Emitter, stackBytes int32) []int {
+	e.MovRdxRax()
+	e.MovRaxR8()
+	e.Emit(0x48, 0x29, 0xd0) // sub rax, rdx
+	e.CmpRaxImm32(actorGuardPageBytes)
+	lowerGuard := e.JbRel32()
+	e.CmpRaxImm32(actorGuardPageBytes + stackBytes)
+	insideStack := e.JbRel32()
+	e.CmpRaxImm32(2*actorGuardPageBytes + stackBytes)
+	outside := e.JaeRel32()
+	if err := x64.PatchRel32(e.Buf, lowerGuard, len(e.Buf)); err != nil {
+		panic(err)
+	}
+	return []int{insideStack, outside}
+}
+
+func emitFatalActorDiagnostic(e *x64.Emitter, message string, status uint32) error {
+	e.MovEdiImm32(2)
+	address := e.LeaRsiRipDisp()
+	e.MovEdxImm32(uint32(len(message)))
+	e.MovEaxImm32(1) // write
+	e.Syscall()
+	e.MovEdiImm32(status)
+	e.MovEaxImm32(231) // exit_group
+	e.Syscall()
+	e.Emit(0x0f, 0x0b)
+	if err := x64.PatchRel32(e.Buf, address, len(e.Buf)); err != nil {
+		return err
+	}
+	e.Buf = append(e.Buf, message...)
+	return nil
+}

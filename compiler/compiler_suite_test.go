@@ -453,7 +453,9 @@ uses actors:
         return 31
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxBytes: 65536, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -509,7 +511,9 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxBytes: 65536, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -561,7 +565,9 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxBytes: 65536, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -622,7 +628,9 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxBytes: 65536, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -683,7 +691,9 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxBytes: 65536, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -742,7 +752,9 @@ uses actors:
         return 40
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxBytes: 65536, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -758,7 +770,7 @@ func TestActorMailboxFullReturnsCheckedBackpressure(t *testing.T) {
 	}
 
 	src := `
-val MAILBOX_CAPACITY: i32 = 256
+val MAILBOX_CAPACITY: i32 = 384
 
 func sleeper() -> Int
 uses runtime:
@@ -780,7 +792,9 @@ uses actors:
         return 20
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxDepth: 384, ActorWorkers: 1},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -796,7 +810,7 @@ func TestActorMailboxBackpressureRecoversAfterSelfDrainBuildAndRun(t *testing.T)
 	}
 
 	src := `
-val MAILBOX_CAPACITY: i32 = 256
+val MAILBOX_CAPACITY: i32 = 384
 
 func main() -> Int
 uses actors:
@@ -836,7 +850,9 @@ uses actors:
         return 80
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxDepth: 384},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -852,7 +868,7 @@ func TestActorTaggedMailboxBackpressureRecoversAfterSelfDrainBuildAndRun(t *test
 	}
 
 	src := `
-val MAILBOX_CAPACITY: i32 = 256
+val MAILBOX_CAPACITY: i32 = 384
 
 func main() -> Int
 uses actors:
@@ -894,7 +910,9 @@ uses actors:
         return 90 + after.tag
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxDepth: 384},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -918,7 +936,7 @@ enum Telemetry:
     case sample(Int, Int, Int)
     case poison(Int, Int, Int)
 
-val MAILBOX_CAPACITY: i32 = 256
+val MAILBOX_CAPACITY: i32 = 384
 
 func main() -> Int
 uses actors:
@@ -966,7 +984,9 @@ uses actors:
         return 90 + a + b + c
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxDepth: 384},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -1442,7 +1462,7 @@ uses actors, runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{Runtime: RuntimeBuiltin},
+		BuildOptions{Runtime: RuntimeBuiltin, ActorLimit: 128, DeterministicClock: true},
 		2*time.Second,
 	)
 	if timedOut {
@@ -1974,7 +1994,7 @@ uses actors, runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{Runtime: RuntimeBuiltin},
+		BuildOptions{Runtime: RuntimeBuiltin, DeterministicClock: true},
 		2*time.Second,
 	)
 	if timedOut {
@@ -2156,7 +2176,9 @@ uses actors, runtime:
         return 40 + after
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -2218,7 +2240,9 @@ uses actors, runtime:
         return 40 + after
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -2628,7 +2652,9 @@ uses actors, runtime:
         return 60
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxBytes: 65536, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -2805,7 +2831,9 @@ uses actors, runtime:
         return 70
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorMailboxBytes: 65536, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -2828,7 +2856,9 @@ func TestActorRuntimeCapacityLimitsDocumented(t *testing.T) {
 		"## Runtime Capacity Limits",
 		"`maxActors = 128`",
 		"127 child actors",
-		"`maxActorMailboxMsgs = 256`",
+		"`--actor-limit`",
+		"4,096 messages per actor",
+		"`--actor-mailbox-depth`",
 		"full mailbox",
 		"`-2`",
 		"backpressure is recoverable when the receiver drains messages",
@@ -2846,7 +2876,7 @@ func TestActorRuntimeCapacityLimitsDocumented(t *testing.T) {
 		"done actor",
 		"`-4`",
 		"Waited reclaimable actor slots reset stored",
-		"initial stack frames instead of mapping a fresh stack",
+		"initial stack frames when a stack is retained",
 		"more than 10,000 lifetime spawns",
 		"nonzero actor entry returns become the same user-visible `done`",
 		"public `lib.core.actors` lifecycle wrapper surface is present",
@@ -3642,7 +3672,7 @@ uses actors, runtime:
         return 40 + now
     return 0
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{DeterministicClock: true})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -3720,7 +3750,7 @@ uses actors, runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -3771,7 +3801,7 @@ uses actors, runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -3800,7 +3830,7 @@ uses actors, runtime:
         return 40 + result.value
     return core.time_now_ms()
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{DeterministicClock: true})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -3828,7 +3858,7 @@ uses actors, runtime:
         return 40 + result.value
     return core.time_now_ms()
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{DeterministicClock: true})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -3895,7 +3925,7 @@ uses actors, runtime:
         return 100 + second.tag
     return core.time_now_ms()
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{DeterministicClock: true})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -4501,7 +4531,9 @@ uses actors, runtime:
         received = received + msg.value
     return 250
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{Runtime: RuntimeBuiltin})
+	stdout, exitCode := buildAndRunWithOptions(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorLimit: 128, DeterministicClock: true},
+	)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -27719,7 +27751,7 @@ uses actors, runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -27776,7 +27808,7 @@ uses actors, runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28077,7 +28109,7 @@ uses runtime:
     let deadline: Int = core.deadline_ms(7)
     return (after - start) + deadline + err
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{DeterministicClock: true})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -28103,7 +28135,7 @@ uses runtime:
         return 30 + immediate
     return (after - start) * 10 + (finalTime - after)
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{DeterministicClock: true})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -28134,7 +28166,7 @@ uses runtime:
     let slowValue: Int = core.task_join_i32(slowTask)
     return fastValue * 10 + slowValue
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{DeterministicClock: true})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -28172,7 +28204,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28205,7 +28237,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28324,7 +28356,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28452,7 +28484,7 @@ uses runtime:
 					stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 						t,
 						tt.src,
-						BuildOptions{Runtime: rt.mode},
+						BuildOptions{Runtime: rt.mode, DeterministicClock: true},
 						250*time.Millisecond,
 					)
 					if timedOut {
@@ -28557,7 +28589,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{Runtime: RuntimeSelfHost},
+		BuildOptions{Runtime: RuntimeSelfHost, DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28587,7 +28619,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28619,7 +28651,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{Runtime: RuntimeSelfHost},
+		BuildOptions{Runtime: RuntimeSelfHost, DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28664,7 +28696,7 @@ uses runtime:
 			stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 				t,
 				src,
-				BuildOptions{Runtime: tc.rt},
+				BuildOptions{Runtime: tc.rt, DeterministicClock: true},
 				250*time.Millisecond,
 			)
 			if timedOut {
@@ -28708,7 +28740,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28748,7 +28780,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28792,7 +28824,7 @@ uses runtime:
         return 40 + now
     return result.error
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{DeterministicClock: true})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -28897,7 +28929,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28945,7 +28977,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28996,7 +29028,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -29047,7 +29079,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -29093,7 +29125,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {

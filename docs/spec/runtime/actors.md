@@ -211,7 +211,13 @@ reclamation and false readiness are forbidden.
 
 ## Scheduling semantics
 
-- Single OS thread.
+- In a standalone Linux x64 builtin image, the first child actor can start a pool of OS workers.
+  The pool grows with actor demand up to the available CPU count and a limit of 64 workers.
+  Use `--actor-workers` to set a lower limit, including the primary worker.
+- Tetra code queues fresh actors by worker. The local worker takes the oldest entry. An idle
+  worker can take a fresh actor from the other end of a peer's queue. After an actor starts,
+  its saved stack and worker-local state stay on that worker. The scheduler alternates fresh
+  and resumed actors when both queues contain work.
 - Cooperative: actors yield only when:
   - explicitly calling `core.yield()`,
   - blocked in `core.recv()`, `core.recv_until(deadline)`, or `core.recv_msg_until(deadline)`,
@@ -219,12 +225,17 @@ reclamation and false readiness are forbidden.
     `core.task_join_until_i32(task, deadline)`, or `core.select2_i32(task, deadline)`,
   - sleeping in `core.sleep_ms()` or `core.sleep_until(deadline)`,
   - finished execution.
-- Scheduler policy: round-robin over runnable actors (current profile).
+- Deterministic-clock, host-bound, dynamic, and explicit owned-mailbox images use one worker.
+  The single-worker policy selects runnable actors in round-robin order.
 - If no actor is ready but one or more actors have timed sleep, receive, or join deadlines, the
-  runtime advances the logical clock to the nearest deadline and wakes due actors.
-- Current executable evidence covers bounded cooperative progress for yielding runnable actors and
-  deterministic deadline-order wake for sleeping actors. This is a single-thread cooperative
-  fairness boundary, not preemptive scheduling or a production multi-threaded scheduler claim.
+  Linux x64 builtin runtime waits on a monotonic timer and wakes due actors. A separate Linux
+  reactor thread owns the timer and polls it with epoll. In a standalone static image, the
+  reactor also handles SIGINT and SIGTERM, exiting with status 130 or 143 respectively. Use
+  `--deterministic-clock` with `tetra build` or `tetra run` to advance a virtual clock
+  instead. Tests that check exact logical deadlines use this option.
+- Current executable tests check overlapping actor turns on distinct Linux thread IDs, bounded
+  cooperative progress, real clock delays, and deterministic deadline order. An actor must yield
+  before another actor can use the same worker.
 - `core.send()` wakes actors blocked in `core.recv()`; sleeping actors wake only through their
   deadline or task-group cancellation.
 - Task-group cancellation has a scoped cooperative wake matrix: `core.recv_until(deadline)` returns
@@ -240,7 +251,7 @@ reclamation and false readiness are forbidden.
 - Successful `core.task_join_i32(task)`, `core.task_join_result_i32(task)`,
   `core.task_join_until_i32(task, deadline)`, and typed task joins consume the completed task result
   and then mark the target actor slot `reclaimable`. This lets sequential task lifetimes exceed the
-  127 child actor concurrent cap after each result is joined. `core.task_poll_i32(task)` is
+  configured actor limit after each result is joined. `core.task_poll_i32(task)` is
   non-consuming: it treats `done`/`reclaimable` task actors as terminal readiness but does not
   reclaim
   a completed task actor slot by itself. `core.task_group_close(group)` treats joined
@@ -327,16 +338,20 @@ beyond the enum message type used at each `send_typed`/`recv_typed` call site.
 
 ## Runtime Capacity Limits
 
-The current actor runtime has fixed local capacities. These are implementation limits for the v1
-local runtime, not distributed scheduling or resource isolation guarantees.
+These limits apply to the local runtime. They do not guarantee distributed delivery
+or resource isolation.
 
-- Built-in x64 runtime actor table: `maxActors = 128`, including the main actor. This leaves
-  capacity for 127 child actors. When the table is full, `__tetra_actor_spawn` returns the raw
-  handle value `-1` and does not create a runnable actor. A completed actor remains `done` until
+- The Linux x64 builtin runtime starts with up to 128 actor slots and grows on demand.
+  The default limit is 65,536 slots, including the main actor. Use `--actor-limit` to
+  set a smaller limit. The legacy `maxActors = 128` limit leaves capacity for 127 child actors.
+  Linux commits the reserved slot pages on use and maps each normal stack with two
+  inaccessible guard pages. If a stack reservation fails or the actor limit is reached,
+  `__tetra_actor_spawn` returns the raw handle value `-1` without issuing a slot.
+  A completed actor remains `done` until
   `__tetra_actor_wait` or `__tetra_actor_wait_until` observes its result; only then does the runtime
   mark that slot reclaimable for future spawn reuse. Waited reclaimable actor slots reset stored
-  initial stack frames instead of mapping a fresh stack for that slot; raw unobserved `done` slots
-  are not reused. The current built-in runtime has smoke evidence for
+  initial stack frames when a stack is retained; raw unobserved `done` slots are not reused.
+  A Linux x64 native test reserves 10,240 actor slots. The current builtin runtime also tests
   more than 10,000 lifetime spawns under the concurrent actor cap. Successful consuming task joins
   have matching smoke evidence for more than 10,000 sequential task lifetimes under the same
   concurrent cap. Group close treats joined reclaimable task actors as terminal for completion.
@@ -351,7 +366,8 @@ local runtime, not distributed scheduling or resource isolation guarantees.
   for status, wait, stop, link, unlink, monitor, demonitor, and trap-exit operations, with local
   runtime evidence for the current P01 slice. It is not supervision, restart, remote lifecycle
   completion, OTP lifecycle behavior, or a general production shutdown framework.
-- Built-in x64 per-actor mailbox depth: `maxActorMailboxMsgs = 256`. A local send to a full mailbox
+- Linux x64 builtin mailboxes default to 4,096 messages per actor. Use `--actor-mailbox-depth`
+  to change this limit. A local send to a full mailbox
   returns checked backpressure `-2` before allocating a message node. Receiving a message decrements
   the mailbox depth, so this backpressure is recoverable when the receiver drains messages. The same
   checked `-2` contract applies to local legacy, tagged, and typed sends; a failed typed send does
@@ -359,11 +375,14 @@ local runtime, not distributed scheduling or resource isolation guarantees.
   local mailbox policy, not a generic
   unbounded mailbox, automatic retry, or distributed delivery guarantee.
   In short: a failed typed send does not enqueue a partial typed payload.
-- Built-in x64 runtime message pool: 64 KiB, with a bump allocator plus a free list for drained
-  message nodes. The current message node size is 96 bytes because typed mailbox payload slots are
+- The Linux x64 builtin runtime defaults to a 16 MiB message pool budget. Use
+  `--actor-mailbox-bytes` to set the budget from 4 KiB to 64 MiB.
+  The pool reserves address space and needs physical pages only as messages use them.
+  The allocator uses a bump pointer and reuses drained nodes from a free list.
+  The message node size is 96 bytes because typed mailbox payload slots are
   stored as local 64-bit slots and the node carries a runtime-only system-message kind; this gives
   room for pointer-like local slice fields while keeping typed payloads capped at 8 value slots by
-  the checker. With the fixed 64 KiB pool, 682 single-slot live messages fit in the pool before
+  the checker. With a 64 KiB budget, 682 single-slot live messages fit in the pool before
   reclamation. When a later local send would exceed the pool while those messages remain live, the
   built-in runtime returns checked failure `-1` and does not enqueue an overflow message.
   Drained message nodes are reclaimed after receive or actor completion, and scrub their runtime

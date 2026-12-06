@@ -31,3 +31,19 @@ The runner bounds each sample with a wall-time limit.
 The echo client is shared. It opens an ephemeral loopback connection and
 passes the accepted socket to the native program. Connection setup is outside
 the benchmark, and no request goes to an external host.
+
+## Actor scheduler soak
+
+Build the Linux x64 workload after bootstrapping the CLI:
+
+```sh
+./tetra build -O2 --target=linux-x64 --allocator=global --actor-mailbox-depth=12288 \
+  -o .cache/actor-soak benchmarks/native/actor_soak.tetra
+```
+
+The workload keeps 10,240 child actors live for about five and a half minutes.
+The child actors compute and yield. The main actor allocates and releases memory
+and checks that all child actors send a computed result. Start measuring CPU
+time and RSS after `ready` and a 15-second warm-up. Measure for five minutes.
+Divide the CPU time by elapsed seconds and the physical core count available
+to the process. Check for `done` and a successful exit.

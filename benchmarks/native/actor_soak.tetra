@@ -1,0 +1,57 @@
+const ACTORS: Int = 10240
+const DURATION_MS: Int = 335000
+const TURN_ITERATIONS: Int = 160000
+
+func worker() -> Int
+uses actors, runtime:
+    let deadline = core.recv()
+    let parent = core.sender()
+    var digest: u64 = 1u64
+    while core.time_now_ms() < deadline:
+        var i: Int = 0
+        while i < TURN_ITERATIONS:
+            digest = digest ^ digest << 13
+            digest = digest ^ digest >> 7
+            digest = digest ^ digest << 17
+            i = i + 1
+        let _yielded = core.yield()
+    let result = (digest & 65535u64) as Int
+    if core.send(parent, result) != result:
+        return 1
+    return 0
+
+func main() -> Int
+uses actors, alloc, io, mem, runtime:
+    let deadline = core.deadline_ms(DURATION_MS)
+    var count: Int = 0
+    while count < ACTORS:
+        let child = core.spawn("worker")
+        if core.send(child, deadline) != deadline:
+            return 1
+        count = count + 1
+    print("ready\n")
+    var rounds: Int = 0
+    while core.time_now_ms() < deadline:
+        var i: Int = 0
+        while i < 128:
+            var block: []u8 = core.make_u8(96)
+            let value = (i ^ rounds) & 255
+            block[0] = value as u8
+            let observed = block[0] as Int
+            drop(block)
+            if observed != value:
+                return 2
+            i = i + 1
+        rounds = rounds + 1
+        let _yielded = core.yield()
+    if rounds < 20:
+        return 3
+    let finish = core.deadline_ms(30000)
+    var replies: Int = 0
+    while replies < ACTORS:
+        let message = core.recv_until(finish)
+        if message.error != 0:
+            return 4
+        replies = replies + 1
+    print("done\n")
+    return 0

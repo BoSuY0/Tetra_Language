@@ -29,14 +29,15 @@ import (
 
 func TestSendTypedOwnedPrivateMetadataV2(t *testing.T) {
 	for _, test := range []struct {
-		name  string
-		build func([]string) (*tobj.Object, error)
-		owned bool
+		name       string
+		build      func([]string) (*tobj.Object, error)
+		owned      bool
+		integrated bool
 	}{
-		{"integrated_default", BuildLinuxX64, false},
-		{"ordinary_default", BuildLinuxX64OrdinaryDynamic, false},
-		{"integrated_explicit_owned", BuildLinuxX64SendTypedOwnedV2, true},
-		{"ordinary_explicit_owned", BuildLinuxX64OrdinaryDynamicSendTypedOwnedV2, true},
+		{"integrated_default", BuildLinuxX64, false, true},
+		{"ordinary_default", BuildLinuxX64OrdinaryDynamic, false, false},
+		{"integrated_explicit_owned", BuildLinuxX64SendTypedOwnedV2, true, true},
+		{"ordinary_explicit_owned", BuildLinuxX64OrdinaryDynamicSendTypedOwnedV2, true, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			obj, err := test.build([]string{"main"})
@@ -52,20 +53,36 @@ func TestSendTypedOwnedPrivateMetadataV2(t *testing.T) {
 					helpers++
 				}
 			}
+			prefixBytes, guardRelocations := 0, 0
+			if test.integrated {
+				prefixBytes, guardRelocations = 8, 2
+			}
+			guardDataReferences := 0
+			for _, reloc := range obj.Relocs {
+				if reloc.Kind == tobj.RelocDataDisp32 && reloc.Addend == 0 && test.integrated {
+					guardDataReferences++
+				}
+			}
+			if guardDataReferences != guardRelocations {
+				t.Fatalf("guard root has %d references, want %d",
+					guardDataReferences, guardRelocations)
+			}
 			if !test.owned {
-				if len(obj.Data) != 0 || helpers != 0 {
+				if len(obj.Data) != prefixBytes || helpers != 0 {
 					t.Fatalf("ordinary factory acquired owned protocol: Data=%d helpers=%d",
 						len(obj.Data), helpers)
 				}
 				for _, reloc := range obj.Relocs {
-					if reloc.Kind == tobj.RelocDataDisp32 ||
+					if (reloc.Kind == tobj.RelocDataDisp32 &&
+						(!test.integrated || reloc.Addend != 0)) ||
 						strings.HasPrefix(reloc.Name, "__tetra_actor_owned_") {
 						t.Fatal("ordinary factory acquired an owned protocol boundary hook")
 					}
 				}
 				return
 			}
-			if helpers != 17 || len(obj.Data) != ownedMailboxDataBytesV2 {
+			alignedPrefix := (prefixBytes + 15) &^ 15
+			if helpers != 17 || len(obj.Data) != alignedPrefix+ownedMailboxDataBytesV2 {
 				t.Fatal("private metadata moved the predecessor layout or lost its bounded sidecar")
 			}
 			base := len(obj.Data) - ownedMailboxDataBytesV2
@@ -106,6 +123,9 @@ func TestSendTypedOwnedPrivateMetadataV2(t *testing.T) {
 					t.Fatal("private metadata requires an unproved ordinary NOBITS placement")
 				}
 				if reloc.Kind == tobj.RelocDataDisp32 {
+					if test.integrated && reloc.Addend == 0 {
+						continue // The separate stack fault root.
+					}
 					metadata++
 					if reloc.Name != "" || int(reloc.Addend) < base ||
 						int(reloc.Addend) >= len(obj.Data) || int(reloc.At)+4 > len(obj.Code) {

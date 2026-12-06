@@ -36,13 +36,15 @@ const (
 	schedNodeIDOff                     = 120 // u32
 	schedNetStatusOff                  = 124 // u32
 	schedMsgFreeOff                    = 128 // u64
-	schedRecvScratchOff                = 136 // message-layout scratch for typed recv slots
 	schedMsgPoolCapacityBytesOff       = 224 // u64
 	schedMsgPoolLiveBytesOff           = 232 // u64
 	schedMsgPoolReclaimedBytesOff      = 240 // u64
 	schedMsgPoolAllocFailuresOff       = 248 // u64
 	maxActors                          = 128
-	schedActorGroup0Off                = 256  // u32[maxActors]
+	schedRecvScratchOff                = 256  // msgSize bytes for typed receive
+	schedTurnLockOff                   = 352  // u32 futex word
+	schedWorkerEpochOff                = 356  // u32 futex notification word
+	schedTurnTableOff                  = 360  // u64
 	schedActorWakeAt0Off               = 768  // u32[maxActors]
 	schedActorWait0Off                 = 1280 // u32[maxActors]
 	schedRemoteGeneration0Off          = 1792 // u32[maxActors]
@@ -114,9 +116,12 @@ const (
 	actorTerminalReasonCodeOff            = 400 // u32
 	actorShadowStackBaseOff               = 408 // u64
 	actorShadowTokenOff                   = 416 // u64
+	actorWakeAtOff                        = 424 // u32
+	actorWaitTargetOff                    = 428 // u32
+	actorExecutingOff                     = 432 // u32; the saved stack is off-limits when set
+	actorWorkerOff                        = 436 // u32; 0=unclaimed, otherwise 1-based worker
 	maxActorMonitors                      = 128
 	maxActorMailboxMsgs                   = 256
-	maxActorMailboxBytes                  = maxActorMailboxMsgs * msgSize
 
 	actorGenerationInitial = 1
 	actorGenerationMax     = 0xFFFF
@@ -163,6 +168,7 @@ const (
 const (
 	stackSize                  = 128 * 1024
 	maxRetainedDoneActorStacks = 8
+	maxLinuxActorSlots         = 1 << 16 // One 16-bit slot in a local actor reference.
 	msgPoolSize                = 64 * 1024
 	systemEventPoolSize        = 64 * 1024
 	schedAllocSize             = schedSize + maxActors*actorSize
@@ -303,18 +309,54 @@ func buildSysVUnixX64(
 	surfaceHost SurfaceHostIPCOptions,
 	ownedMailboxNeedV2 ...bool,
 ) (*tobj.Object, error) {
+	actorLimit := int32(maxActors)
+	if sysMmap == x64abi.LinuxSysV().SysMmap {
+		actorLimit = maxLinuxActorSlots
+	}
+	return buildSysVUnixX64WithOptions(
+		entries, sysMmap, sysMunmap, mapFlags, shadowStackSwitch, distributedActorNet,
+		surfaceHost, false, actorClockDisabled, len(ownedMailboxNeedV2) == 1 && ownedMailboxNeedV2[0],
+		msgPoolSize, maxActorMailboxMsgs, actorLimit, linuxActorWorkers{},
+	)
+}
+
+func buildSysVUnixX64WithOptions(
+	entries []string,
+	sysMmap uint32,
+	sysMunmap uint32,
+	mapFlags uint32,
+	shadowStackSwitch bool,
+	distributedActorNet bool,
+	surfaceHost SurfaceHostIPCOptions,
+	nativePolicy bool,
+	clockMode actorClockMode,
+	ownedMailbox bool,
+	mailboxBytes uint32,
+	mailboxDepth uint32,
+	actorLimit int32,
+	workers linuxActorWorkers,
+) (*tobj.Object, error) {
 	if err := validateRuntimeEntrySymbols(entries); err != nil {
 		return nil, err
 	}
 
+	realClock := clockMode == actorClockMonotonic
+	workerLocal := nativePolicy && shadowStackSwitch
+	turnLock := workerLocal && !ownedMailbox
 	e := &x64.Emitter{}
 	funcOffsets := make(map[string]int)
 	var callPatches []callPatch
 	var leaPatches []leaPatch
-	ownedMailboxV2 := newOwnedMailboxEmitterV2(
-		e, sysMmap, &callPatches, len(ownedMailboxNeedV2) == 1 && ownedMailboxNeedV2[0],
-	)
+	if turnLock && workers.limit != 1 {
+		linuxActorQueueEmitters.Store(e, &callPatches)
+		defer linuxActorQueueEmitters.Delete(e)
+	}
+	ownedMailboxV2 := newOwnedMailboxEmitterV2(e, sysMmap, &callPatches, ownedMailbox, mailboxBytes)
 	defer ownedMailboxV2.close()
+	var stackFault *actorStackFault
+	if sysMmap == x64abi.LinuxSysV().SysMmap && shadowStackSwitch {
+		stackFault = &actorStackFault{e: e, workerLocal: workerLocal}
+	}
 
 	emitFunc := func(name string, fn func() error) error {
 		if _, exists := funcOffsets[name]; exists {
@@ -336,6 +378,14 @@ func buildSysVUnixX64(
 				sysMunmap,
 				mapFlags,
 				shadowStackSwitch,
+				nativePolicy,
+				clockMode,
+				mailboxBytes,
+				mailboxDepth,
+				actorLimit,
+				workers.limit,
+				ownedMailboxV2,
+				stackFault,
 				&callPatches,
 				&leaPatches,
 			)
@@ -349,9 +399,19 @@ func buildSysVUnixX64(
 	); err != nil {
 		return nil, err
 	}
+	if nativePolicy {
+		if err := emitLinuxActorSchedulerBridges(
+			e, emitFunc, shadowStackSwitch, workerLocal, turnLock, &callPatches,
+		); err != nil {
+			return nil, err
+		}
+		if err := emitLinuxActorWorkerBootstrap(e, emitFunc, workers, &callPatches); err != nil {
+			return nil, err
+		}
+	}
 	if err := emitFunc(
 		"__tetra_actor_yield",
-		func() error { return emitActorYield(e, shadowStackSwitch, &callPatches) },
+		func() error { return emitActorYield(e, shadowStackSwitch, workerLocal, &callPatches) },
 	); err != nil {
 		return nil, err
 	}
@@ -375,7 +435,7 @@ func buildSysVUnixX64(
 	}
 	if err := emitFunc(
 		"__tetra_actor_trampoline",
-		func() error { return emitActorTrampoline(e, &callPatches) },
+		func() error { return emitActorTrampoline(e, turnLock, &callPatches) },
 	); err != nil {
 		return nil, err
 	}
@@ -389,6 +449,8 @@ func buildSysVUnixX64(
 				sysMunmap,
 				mapFlags,
 				shadowStackSwitch,
+				actorLimit,
+				mailboxDepth,
 				&callPatches,
 				&leaPatches,
 			)
@@ -396,15 +458,19 @@ func buildSysVUnixX64(
 	); err != nil {
 		return nil, err
 	}
-	if err := emitFunc("__tetra_actor_send", func() error { return emitSend(e) }); err != nil {
+	if err := emitFunc("__tetra_actor_send", func() error {
+		return emitSend(e, mailboxDepth)
+	}); err != nil {
 		return nil, err
 	}
-	if err := emitFunc("__tetra_actor_send_msg", func() error { return emitSendMsg(e) }); err != nil {
+	if err := emitFunc("__tetra_actor_send_msg", func() error {
+		return emitSendMsg(e, mailboxDepth)
+	}); err != nil {
 		return nil, err
 	}
 	if err := emitFunc(
 		"__tetra_actor_send_begin",
-		func() error { return emitSendBegin(e) },
+		func() error { return emitSendBegin(e, mailboxDepth) },
 	); err != nil {
 		return nil, err
 	}
@@ -644,25 +710,40 @@ func buildSysVUnixX64(
 	); err != nil {
 		return nil, err
 	}
-	if err := emitFunc("__tetra_time_now_ms", func() error { return emitTimeNowMs(e) }); err != nil {
-		return nil, err
+	emitClocked := func(name string, body func() error) error {
+		return emitFunc(name, func() error {
+			if realClock {
+				if err := emitActorClockCall(e, actorClockRead, &callPatches); err != nil {
+					return err
+				}
+			}
+			return body()
+		})
 	}
-	if err := emitFunc(
-		"__tetra_sleep_ms",
-		func() error { return emitSleepMs(e, &callPatches) },
+	if err := emitClocked(
+		"__tetra_time_now_ms",
+		func() error { return emitTimeNowMs(e) },
 	); err != nil {
 		return nil, err
 	}
-	if err := emitFunc(
+	if err := emitClocked(
+		"__tetra_sleep_ms",
+		func() error { return emitSleepMs(e, &callPatches, realClock) },
+	); err != nil {
+		return nil, err
+	}
+	if err := emitClocked(
 		"__tetra_sleep_until_ms",
 		func() error { return emitSleepUntilMs(e, &callPatches) },
 	); err != nil {
 		return nil, err
 	}
-	if err := emitFunc("__tetra_deadline_ms", func() error { return emitDeadlineMs(e) }); err != nil {
+	if err := emitClocked(
+		"__tetra_deadline_ms", func() error { return emitDeadlineMs(e, realClock) },
+	); err != nil {
 		return nil, err
 	}
-	if err := emitFunc(
+	if err := emitClocked(
 		"__tetra_timer_ready_ms",
 		func() error { return emitTimerReadyMs(e) },
 	); err != nil {
@@ -1023,6 +1104,41 @@ func buildSysVUnixX64(
 	if err := ownedMailboxV2.appendFunctions(emitFunc); err != nil {
 		return nil, err
 	}
+	if nativePolicy {
+		if err := emitFunc(actorReactorStart, func() error {
+			return emitActorStartReactor(e, workerLocal, &callPatches)
+		}); err != nil {
+			return nil, err
+		}
+		if workerLocal {
+			if err := emitFunc(actorReactorBoot, func() error {
+				return emitLinuxActorReactorBoot(e, &callPatches)
+			}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if stackFault != nil {
+		if err := emitFunc(actorStackHandler, stackFault.handler); err != nil {
+			return nil, err
+		}
+		if err := emitFunc(actorStackRestorer, func() error {
+			e.MovEaxImm32(15) // rt_sigreturn
+			e.Syscall()
+			e.Emit(0x0f, 0x0b)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
+	var publicOffsets map[string]int
+	if turnLock {
+		var err error
+		publicOffsets, err = emitLinuxActorEntryWrappers(e, funcOffsets, &callPatches)
+		if err != nil {
+			return nil, err
+		}
+	}
 	code := e.Buf
 	for _, patch := range leaPatches {
 		target, ok := funcOffsets[patch.name]
@@ -1034,6 +1150,11 @@ func buildSysVUnixX64(
 		}
 	}
 	var relocs []tobj.Reloc
+	var data []byte
+	if stackFault != nil && len(stackFault.relocs) != 0 {
+		data = make([]byte, 8)
+		relocs = append(relocs, stackFault.relocs...)
+	}
 	for _, patch := range callPatches {
 		target, ok := funcOffsets[patch.name]
 		if ok {
@@ -1060,14 +1181,18 @@ func buildSysVUnixX64(
 	sort.Strings(names)
 	symbols := make([]tobj.Symbol, 0, len(names))
 	for _, name := range names {
+		offset := funcOffsets[name]
+		if wrapper, ok := publicOffsets[name]; ok {
+			offset = wrapper
+		}
 		symbols = append(
 			symbols,
-			tobj.Symbol{Name: name, Offset: uint32(funcOffsets[name])},
+			tobj.Symbol{Name: name, Offset: uint32(offset)},
 		)
 	}
 
 	return ownedMailboxV2.object(&tobj.Object{
-		Code: code, Data: nil, Symbols: symbols, Relocs: relocs,
+		Code: code, Data: data, Symbols: symbols, Relocs: relocs,
 	}), nil
 }
 
@@ -1496,8 +1621,8 @@ func emitCopyMessageNodeToRecvScratchFromRspDisp(e *x64.Emitter, disp int32) {
 	e.MovMem64RdiDispRax(schedPendingMsgOff)
 }
 
-func emitInitSchedulerMessagePoolCounters(e *x64.Emitter) {
-	e.MovEaxImm32(msgPoolSize)
+func emitInitSchedulerMessagePoolCounters(e *x64.Emitter, bytes uint32) {
+	e.MovEaxImm32(bytes)
 	e.MovMem64RdiDispRax(schedMsgPoolCapacityBytesOff)
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(schedMsgPoolLiveBytesOff)
@@ -1516,7 +1641,7 @@ func emitInitSchedulerSystemEventPoolCounters(e *x64.Emitter) {
 	e.MovMem64RdiDispRax(schedSystemEventReservedCreditsOff)
 }
 
-func emitInitActorByteCountersInRdi(e *x64.Emitter) {
+func emitInitActorByteCountersInRdi(e *x64.Emitter, mailboxDepth uint32) {
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(actorMailboxBytesOff)
 	e.MovMem64RdiDispRax(actorMailboxPeakBytesOff)
@@ -1525,7 +1650,7 @@ func emitInitActorByteCountersInRdi(e *x64.Emitter) {
 	e.MovMem64RdiDispRax(actorCopyCountOff)
 	e.MovMem64RdiDispRax(actorOverBudgetCountOff)
 	e.MovMem64RdiDispRax(actorBackpressureEventsOff)
-	e.MovEaxImm32(maxActorMailboxBytes)
+	e.MovEaxImm32(mailboxDepth * msgSize)
 	e.MovMem64RdiDispRax(actorByteBudgetOff)
 }
 
@@ -1705,6 +1830,7 @@ func emitWakeActorIfBlockedOnSystemMailboxInRdi(e *x64.Emitter) {
 	notSystemAt := e.JnzRel32()
 	e.MovMem32RdiDispImm32(actorStatusOff, statusReady)
 	e.MovMem32RdiDispImm32(actorWaitKindOff, actorWaitKindNone)
+	emitLinuxActorPublishSlot(e)
 	doneTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, notBlockedAt, doneTo); err != nil {
 		panic(err)
@@ -1723,6 +1849,7 @@ func emitWakeActorIfBlockedOnUserMailboxInRdi(e *x64.Emitter) {
 	notUserAt := e.JnzRel32()
 	e.MovMem32RdiDispImm32(actorStatusOff, statusReady)
 	e.MovMem32RdiDispImm32(actorWaitKindOff, actorWaitKindNone)
+	emitLinuxActorPublishSlot(e)
 	doneTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, notBlockedAt, doneTo); err != nil {
 		panic(err)
@@ -2121,11 +2248,11 @@ func emitClearPendingMsg(e *x64.Emitter) {
 	e.MovMem64RdiDispRax(schedPendingMsgOff)
 }
 
-func emitMailboxFullCheckForReceiverInEcx(e *x64.Emitter) int {
+func emitMailboxFullCheckForReceiverInEcx(e *x64.Emitter, mailboxDepth uint32) int {
 	e.MovEaxEcx()
 	actorPtrFromEaxToRdi(e)
 	e.MovEaxFromRdiDisp(actorMailboxCountOff)
-	e.CmpEaxImm32(maxActorMailboxMsgs)
+	e.CmpEaxImm32(int32(mailboxDepth))
 	return e.JaeRel32()
 }
 
@@ -2225,50 +2352,22 @@ func emitLeaRsiRspDisp(e *x64.Emitter, disp byte) {
 }
 
 func emitMmapAnon(e *x64.Emitter, length int32, sysMmap uint32, mapFlags uint32) {
-	// mmap(NULL, length, PROT_READ|PROT_WRITE, flags, -1, 0)
+	emitMmapAnonProtect(e, length, sysMmap, mapFlags, 3)
+}
+
+func emitMmapAnonProtect(
+	e *x64.Emitter, length int32, sysMmap uint32, mapFlags, protection uint32,
+) {
+	// mmap(NULL, length, protection, flags, -1, 0)
 	e.MovEdiImm32(0)
 	e.MovEaxImm32(uint32(length))
 	e.MovRsiRax()
-	e.MovEdxImm32(3)
+	e.MovEdxImm32(protection)
 	e.MovR10dImm32(mapFlags)
 	e.MovR8dImm32(0xFFFFFFFF)
 	e.MovR9dImm32(0)
 	e.MovEaxImm32(sysMmap)
 	e.Syscall()
-}
-
-func emitInitActorShadowStackForSavedActor(
-	e *x64.Emitter,
-	replace bool,
-	sysMunmap uint32,
-) {
-	// The actor pointer is immediately below the current native stack top.
-	// Preserve the normal-stack initial RSP across both syscalls.
-	e.PushRcx()
-	if replace {
-		emitMovRdiFromRspDisp(e, 8)
-		e.MovRaxFromRdiDisp(actorShadowStackBaseOff)
-		e.MovRdiRax()
-		e.MovEaxImm32(ActorShadowStackExtentBytesV1)
-		e.MovRsiRax()
-		e.MovEaxImm32(sysMunmap)
-		e.Syscall()
-	}
-
-	// map_shadow_stack(0, 65536, SHADOW_STACK_SET_TOKEN)
-	e.MovEdiImm32(0)
-	e.MovEaxImm32(ActorShadowStackExtentBytesV1)
-	e.MovRsiRax()
-	e.MovEdxImm32(1)
-	e.MovEaxImm32(453)
-	e.Syscall()
-
-	e.MovRdxRax()
-	emitMovRdiFromRspDisp(e, 8)
-	e.MovMem64RdiDispRdx(actorShadowStackBaseOff)
-	e.AddRaxImm32(ActorShadowStackExtentBytesV1 - 8)
-	e.MovMem64RdiDispRax(actorShadowTokenOff)
-	e.PopRcx()
 }
 
 func emitTrimDoneActorStacks(
@@ -2288,12 +2387,15 @@ func emitTrimDoneActorStacks(
 	e.PushRax()
 	e.PushRdx()
 	actorPtrFromEaxToRdi(e)
+	e.MovEaxFromRdiDisp(actorExecutingOff)
+	e.TestEaxEax()
+	activeAt := e.JnzRel32()
 	e.MovEaxFromRdiDisp(actorStatusOff)
 	e.CmpEaxImm32(statusDone)
 	doneStackAt := e.JzRel32()
 	e.CmpEaxImm32(statusReclaimable)
 	reclaimableStackAt := e.JzRel32()
-	nextAts := []int{e.JmpRel32()}
+	nextAts := []int{activeAt, e.JmpRel32()}
 
 	stackCandidateOff := len(e.Buf)
 	for _, at := range []int{doneStackAt, reclaimableStackAt} {
@@ -2354,9 +2456,13 @@ func emitReleaseDoneActorStack(
 	if shadowStackSwitch {
 		frameBytes = 48
 	}
-	e.AddRaxImm32(-stackSize + frameBytes)
+	guard := int32(0)
+	if sysMunmap == x64abi.LinuxSysV().SysMunmap {
+		guard = actorGuardPageBytes
+	}
+	e.AddRaxImm32(-stackSize - guard + frameBytes)
 	e.MovRdiRax()
-	e.MovEaxImm32(stackSize)
+	e.MovEaxImm32(uint32(stackSize + 2*guard))
 	e.MovRsiRax()
 	e.MovEaxImm32(sysMunmap)
 	e.Syscall()
@@ -2400,22 +2506,62 @@ func emitEntry(
 	sysMunmap uint32,
 	mapFlags uint32,
 	shadowStackSwitch bool,
+	nativePolicy bool,
+	clockMode actorClockMode,
+	mailboxBytes uint32,
+	mailboxDepth uint32,
+	actorLimit int32,
+	workerLimit int,
+	owned *ownedMailboxEmitterV2,
+	stackFault *actorStackFault,
 	callPatches *[]callPatch,
 	leaPatches *[]leaPatch,
 ) error {
 	// Allocate scheduler + actor slots.
-	emitMmapAnon(e, schedAllocSize, sysMmap, mapFlags)
+	headerBytes := int32(schedSize)
+	realClock := clockMode == actorClockMonotonic
+	workerLocal := nativePolicy && shadowStackSwitch
+	if workerLocal {
+		headerBytes = linuxReactorWorkerOff + linuxWorkerBytes
+	} else if realClock {
+		headerBytes += actorClockStateBytes
+	}
+	// The legacy remote notification table still addresses its first 128 slots.
+	reservedSlots := max(int32(maxActors), actorLimit)
+	bytes := reservedSlots*actorSize + headerBytes
+	if workerLocal {
+		bytes += reservedSlots * linuxActorTurnBytes
+	}
+	emitMmapAnon(e, bytes, sysMmap, mapFlags)
+	if sysMmap == x64abi.LinuxSysV().SysMmap {
+		if err := emitRequireActorMapping(e); err != nil {
+			return err
+		}
+	}
 	e.MovR15Rax()
+	if workerLocal {
+		if err := emitBindLinuxMainActorWorker(e); err != nil {
+			return err
+		}
+	}
+	if stackFault != nil {
+		if err := stackFault.install(sysMmap, mapFlags, leaPatches); err != nil {
+			return err
+		}
+	}
 
 	// sched.actorsPtr = sched + schedSize
 	e.MovRdiR15()
-	e.AddRdiImm32(schedSize)
+	e.AddRdiImm32(headerBytes)
 	e.MovRaxRdi()
 	e.MovRdiR15()
 	e.MovMem64RdiDispRax(schedActorsPtrOff)
+	if workerLocal {
+		e.AddRaxImm32(reservedSlots * actorSize)
+		e.MovMem64RdiDispRax(schedTurnTableOff)
+	}
 
-	// sched.capacity = maxActors, sched.count = 1, sched.currentIdx = 0
-	e.MovMem32RdiDispImm32(schedCapacityOff, maxActors)
+	e.MovMem32RdiDispImm32(schedCapacityOff, min(int32(maxActors), actorLimit))
 	e.MovMem32RdiDispImm32(schedCountOff, 1)
 	e.MovMem32RdiDispImm32(schedCurrentIdxOff, 0)
 	e.MovMem32RdiDispImm32(schedGroupCountOff, 0)
@@ -2433,20 +2579,44 @@ func emitEntry(
 	}
 	e.MovMem32RdiDispImm32(schedMonitorNextIDOff, 1)
 	e.MovMem32RdiDispImm32(schedMonitorCountOff, 0)
+	if realClock {
+		emitXorEsiEsi(e)
+		if stackFault != nil {
+			e.Emit(0xbe, 0x01, 0x00, 0x00, 0x00) // mov esi, 1: own interrupt signals
+		}
+		if err := emitActorClockCall(e, actorClockInit, callPatches); err != nil {
+			return err
+		}
+	}
 
 	// Message pool
-	emitMmapAnon(e, msgPoolSize, sysMmap, mapFlags)
+	emitMmapAnon(e, int32(mailboxBytes), sysMmap, mapFlags)
+	if sysMmap == x64abi.LinuxSysV().SysMmap {
+		if err := emitRequireActorMapping(e); err != nil {
+			return err
+		}
+	}
 	e.MovRdiR15()
 	e.MovMem64RdiDispRax(schedMsgBaseOff)
 	e.MovMem64RdiDispRax(schedMsgBumpOff)
-	e.AddRaxImm32(msgPoolSize)
+	e.AddRaxImm32(int32(mailboxBytes))
 	e.MovMem64RdiDispRax(schedMsgEndOff)
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(schedMsgFreeOff)
-	emitInitSchedulerMessagePoolCounters(e)
+	emitInitSchedulerMessagePoolCounters(e, mailboxBytes)
+	if owned != nil {
+		if err := owned.mapRows(sysMmap, mapFlags); err != nil {
+			return err
+		}
+	}
 
 	// Runtime-owned system event pool, physically separate from user messages.
 	emitMmapAnon(e, systemEventPoolSize, sysMmap, mapFlags)
+	if sysMmap == x64abi.LinuxSysV().SysMmap {
+		if err := emitRequireActorMapping(e); err != nil {
+			return err
+		}
+	}
 	e.MovRdiR15()
 	e.MovMem64RdiDispRax(schedSystemEventBaseOff)
 	e.MovMem64RdiDispRax(schedSystemEventBumpOff)
@@ -2478,7 +2648,7 @@ func emitEntry(
 	e.MovMem32RdiDispImm32(actorTaskCountOff, 0)
 	e.MovMem32RdiDispImm32(actorTaskGroupOff, 0)
 	e.MovMem32RdiDispImm32(actorMailboxCountOff, 0)
-	emitInitActorByteCountersInRdi(e)
+	emitInitActorByteCountersInRdi(e, mailboxDepth)
 	emitInitActorSystemMailboxInRdi(e)
 	for i := 0; i < maxActorStateSlots; i++ {
 		e.MovMem32RdiDispImm32(actorStateSlot0Off+int32(i*4), 0)
@@ -2493,11 +2663,14 @@ func emitEntry(
 		mapFlags,
 		shadowStackSwitch,
 		leaPatches,
+		nil,
 	); err != nil {
 		return err
 	}
 	if shadowStackSwitch {
-		emitInitActorShadowStackForSavedActor(e, false, sysMunmap)
+		if err := emitInitActorShadowStackForSavedActor(e, sysMunmap, true, nil); err != nil {
+			return err
+		}
 	}
 	e.PopRdx()
 	// Store actor0.rsp = initRsp
@@ -2505,6 +2678,11 @@ func emitEntry(
 	e.MovRaxRcx()
 	e.MovMem64RdiDispRax(actorRspOff)
 	e.MovMem64RdiDispRax(actorStackInitRspOff)
+	if nativePolicy {
+		return emitEnterLinuxActorScheduler(
+			e, clockMode, workerLocal, workerLocal && owned == nil, workerLimit, callPatches,
+		)
+	}
 	e.MovMem32RdiDispImm32(actorStatusOff, statusRunning)
 
 	// Switch to actor0 to start execution.
@@ -2815,13 +2993,16 @@ func emitEntry(
 
 	// drain remaining explicit-v2 payloads before the root coordinator
 	emitSendTypedOwnedProcessDrainV2(e)
-	// Return actor0 exit code.
+	emitActorRootExit(e)
+	return nil
+}
+
+func emitActorRootExit(e *x64.Emitter) {
 	e.MovRdiR15()
 	e.MovRaxFromRdiDisp(schedActorsPtrOff)
 	e.MovRdiRax()
 	e.MovEaxFromRdiDisp(actorExitCodeOff)
 	e.Ret()
-	return nil
 }
 
 func emitSwitchTo(e *x64.Emitter, shadowStackSwitch bool) error {
@@ -3149,11 +3330,15 @@ func emitWaitingTaskWakeCheck(e *x64.Emitter) ([]int, []int, error) {
 func emitActorYield(
 	e *x64.Emitter,
 	shadowStackSwitch bool,
+	workerLocal bool,
 	callPatches *[]callPatch,
 ) error {
-	// switch_to(&actor.rsp, &sched.rsp)
-	// rdi = &actor.rsp (actorPtr)
-	actorPtrInRax(e)
+	// switch_to(&actor.rsp, &worker.rsp)
+	if workerLocal {
+		emitLoadLinuxActiveActor(e)
+	} else {
+		actorPtrInRax(e)
+	}
 	e.MovRdiRax()
 	e.MovEaxFromRdiDisp(actorStatusOff)
 	e.CmpEaxImm32(statusRunning)
@@ -3163,8 +3348,16 @@ func emitActorYield(
 	if err := x64.PatchRel32(e.Buf, notRunningAt, notRunningTo); err != nil {
 		return err
 	}
-	// rsi = &sched.rsp
-	if shadowStackSwitch {
+	// rsi = &worker.rsp
+	if workerLocal {
+		e.MovRaxRdi()
+		e.AddRaxImm32(actorShadowTokenOff)
+		e.MovRcxRax()
+		emitLoadLinuxActorWorker(e)
+		e.MovRsiRax()
+		e.Emit(0x48, 0x8b, 0x56, workerShadowTokenOff) // mov rdx, [rsi+token]
+		e.AddRsiImm32(workerSavedRspOff)
+	} else if shadowStackSwitch {
 		e.MovRdiR15()
 		e.MovRdxFromRdiDisp(schedShadowTokenOff)
 		actorPtrInRax(e)
@@ -3353,6 +3546,7 @@ func emitPropagateLinkedAbnormalExitFromActorPtrInRdiExitCodeInEdx(e *x64.Emitte
 		e.MovMem32RdiDispEax(actorExitCodeOff)
 		emitReleaseSystemEventCreditForActorPtrInRdi(e)
 		e.MovMem32RdiDispImm32(actorStatusOff, statusDone)
+		emitLinuxActorPublishSlot(e)
 		killedAt := e.JmpRel32()
 
 		trapTo := len(e.Buf)
@@ -3809,6 +4003,7 @@ func emitDeliverRemoteLinkedNodeDownFromRspFrame(e *x64.Emitter) error {
 		e.MovR9dFromRspDisp(8)
 		emitRemoveLinkRefFromActorPtrInRdiRefLowInEdxHighInR9d(e)
 		e.MovMem32RdiDispImm32(actorStatusOff, statusDone)
+		emitLinuxActorPublishSlot(e)
 		handledAt := e.JmpRel32()
 
 		trapExitTo := len(e.Buf)
@@ -3908,12 +4103,17 @@ func emitLoadNodeDownStatusFromRspFrameDispToEax(e *x64.Emitter, statusDisp int3
 	}
 }
 
-func emitActorTrampoline(e *x64.Emitter, callPatches *[]callPatch) error {
+func emitActorTrampoline(e *x64.Emitter, turnLock bool, callPatches *[]callPatch) error {
 	// entryID := currentActor.entryID
 	actorPtrInRax(e)
 	e.MovRdiRax()
 	e.MovEaxFromRdiDisp(actorEntryIDOff)
 	e.MovEdiEax()
+	if turnLock {
+		e.PushRdi()
+		emitLinuxActorWorkerHook(e, actorLeaveRuntime, callPatches)
+		e.PopRdi()
+	}
 	at := e.CallRel32()
 	*callPatches = append(
 		*callPatches,
@@ -3921,6 +4121,13 @@ func emitActorTrampoline(e *x64.Emitter, callPatches *[]callPatch) error {
 	)
 	// exit(code)
 	e.MovEdiEax()
+	if turnLock {
+		e.PushRdi()
+		if err := emitLinuxActorLockTurn(e, callPatches); err != nil {
+			return err
+		}
+		e.PopRdi()
+	}
 	at = e.CallRel32()
 	*callPatches = append(*callPatches, callPatch{at: at, name: "__tetra_actor_exit"})
 	e.MovEaxImm32(0)
@@ -4047,6 +4254,10 @@ func actorPtrFromEaxToRdi(e *x64.Emitter) {
 	e.MovRdiRax()
 }
 
+func emitCmpActorSlotCount(e *x64.Emitter) {
+	e.Emit(0x41, 0x3b, 0x47, schedCountOff) // cmp eax, [r15 + schedCountOff]
+}
+
 func remoteGenerationPtrFromEaxToRdi(e *x64.Emitter) {
 	e.MovEcxEax()
 	e.MovRbxRcx()
@@ -4137,7 +4348,7 @@ func emitDecodeLocalActorRefInRdiRsiToEcx(e *x64.Emitter) ([]int, error) {
 
 	e.MovEaxEdi()
 	e.Emit(0xC1, 0xE8, 0x10) // shr eax, 16
-	e.CmpEaxImm32(maxActors)
+	emitCmpActorSlotCount(e)
 	invalidAts = append(invalidAts, e.JaeRel32())
 	e.MovEcxEax()
 
@@ -4169,7 +4380,7 @@ func emitDecodeLocalActorRefInRdiRsiToEcxClassified(
 
 	e.MovEaxEdi()
 	e.Emit(0xC1, 0xE8, 0x10) // shr eax, 16
-	e.CmpEaxImm32(maxActors)
+	emitCmpActorSlotCount(e)
 	invalidAts = append(invalidAts, e.JaeRel32())
 	e.MovEcxEax()
 
@@ -4332,22 +4543,13 @@ func patchActorStatusRawResultReturns(
 }
 
 func actorGroupPtrFromEaxToRdi(e *x64.Emitter) {
-	e.MovEcxEax()
-	e.MovRbxRcx()
-	e.ShlRbxImm8(2)
-	e.MovRaxR15()
-	e.AddRaxImm32(schedActorGroup0Off)
-	e.AddRaxRbx()
-	e.MovRdiRax()
+	actorPtrFromEaxToRdi(e)
+	e.AddRdiImm32(actorTaskGroupOff)
 }
 
 func actorGroupPtrFromR12ToRdi(e *x64.Emitter) {
-	e.MovRbxR12()
-	e.ShlRbxImm8(2)
-	e.MovRaxR15()
-	e.AddRaxImm32(schedActorGroup0Off)
-	e.AddRaxRbx()
-	e.MovRdiRax()
+	actorPtrFromR12ToRdi(e)
+	e.AddRdiImm32(actorTaskGroupOff)
 }
 
 func storeActorGroupForHandleInRaxGroupInRdx(e *x64.Emitter) {
@@ -4431,6 +4633,7 @@ func emitTaskGroupCancel(e *x64.Emitter) error {
 	e.PushRax()
 	groupStatePtrFromEdi(e)
 	e.MovMem32RdiDispImm32(0, taskGroupCanceled)
+	emitLinuxActorNotifyCancellation(e)
 	e.PopRax()
 	e.Ret()
 	return nil
@@ -4560,7 +4763,7 @@ func emitTimerReadyMs(e *x64.Emitter) error {
 	return nil
 }
 
-func emitSleepMs(e *x64.Emitter, callPatches *[]callPatch) error {
+func emitSleepMs(e *x64.Emitter, callPatches *[]callPatch, realClock bool) error {
 	if callPatches == nil {
 		return fmt.Errorf("missing callPatches")
 	}
@@ -4581,7 +4784,9 @@ func emitSleepMs(e *x64.Emitter, callPatches *[]callPatch) error {
 	e.MovRdiR15()
 	e.MovEaxFromRdiDisp(schedTimeMsOff)
 	e.PopRcx()
-	e.AddEaxEcx()
+	if err := emitRelativeActorDeadline(e, realClock); err != nil {
+		return err
+	}
 	e.PushRax()
 	e.MovRdiR15()
 	e.MovEaxFromRdiDisp(schedCurrentIdxOff)
@@ -4637,13 +4842,15 @@ func emitSleepUntilMs(e *x64.Emitter, callPatches *[]callPatch) error {
 	return nil
 }
 
-func emitDeadlineMs(e *x64.Emitter) error {
+func emitDeadlineMs(e *x64.Emitter, realClock bool) error {
 	if err := clampEdiNonNegativeIntoEcx(e); err != nil {
 		return err
 	}
 	e.MovRdiR15()
 	e.MovEaxFromRdiDisp(schedTimeMsOff)
-	e.AddEaxEcx()
+	if err := emitRelativeActorDeadline(e, realClock); err != nil {
+		return err
+	}
 	e.Ret()
 	return nil
 }
@@ -5792,6 +5999,8 @@ func emitSpawn(
 	sysMunmap uint32,
 	mapFlags uint32,
 	shadowStackSwitch bool,
+	actorLimit int32,
+	mailboxDepth uint32,
 	callPatches *[]callPatch,
 	leaPatches *[]leaPatch,
 ) error {
@@ -5807,10 +6016,13 @@ func emitSpawn(
 	noReusableAt := e.JaeRel32()
 	e.PushRax() // candidate slot
 	actorPtrFromEaxToRdi(e)
+	e.MovEaxFromRdiDisp(actorExecutingOff)
+	e.TestEaxEax()
+	activeAt := e.JnzRel32()
 	e.MovEaxFromRdiDisp(actorStatusOff)
 	e.CmpEaxImm32(statusReclaimable)
 	reclaimableAt := e.JzRel32()
-	skipCandidateAts := []int{e.JmpRel32()}
+	skipCandidateAts := []int{activeAt, e.JmpRel32()}
 
 	reclaimableTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, reclaimableAt, reclaimableTo); err != nil {
@@ -5829,6 +6041,7 @@ func emitSpawn(
 		sysMunmap,
 		mapFlags,
 		shadowStackSwitch,
+		mailboxDepth,
 		leaPatches,
 		true,
 	); err != nil {
@@ -5856,25 +6069,41 @@ func emitSpawn(
 	e.MovEaxFromRdiDisp(schedCapacityOff)
 	e.MovEcxFromRdiDisp(schedCountOff)
 	e.CmpEaxEcx()
-	notFullAt := e.JnzRel32()
-	// full -> return -1
+	hasCapacity := []int{e.JnzRel32()}
+	if actorLimit > maxActors {
+		e.CmpEaxImm32(actorLimit)
+		atLimit := e.JaeRel32()
+		// The slot reservation stays at a stable address. Linux commits its
+		// pages on first use. Only newly issued slots get a stack.
+		e.AddEaxEcx()
+		e.CmpEaxImm32(actorLimit)
+		fits := e.JleRel32()
+		e.MovEaxImm32(uint32(actorLimit))
+		if err := x64.PatchRel32(e.Buf, fits, len(e.Buf)); err != nil {
+			return err
+		}
+		e.MovMem32RdiDispEax(schedCapacityOff)
+		hasCapacity = append(hasCapacity, e.JmpRel32())
+		if err := x64.PatchRel32(e.Buf, atLimit, len(e.Buf)); err != nil {
+			return err
+		}
+	}
+	// At the configured limit, report backpressure without issuing a slot.
+	e.MovMem32RdiDispImm32(schedSpawnGroupOff, 0)
 	e.MovEaxImm32(uint32(^uint32(0)))
 	e.XorEdxEdx()
 	e.Ret()
 	notFullTo := len(e.Buf)
-	if err := x64.PatchRel32(e.Buf, notFullAt, notFullTo); err != nil {
-		return err
+	for _, jump := range hasCapacity {
+		if err := x64.PatchRel32(e.Buf, jump, notFullTo); err != nil {
+			return err
+		}
 	}
 
 	// newIdx = count (ecx)
 	e.MovEaxEcx()
 	e.PushRax() // save newIdx
 	e.PushRdx() // save entryID
-
-	// sched.count = count+1
-	e.AddEaxImm32(1)
-	e.MovRdiR15()
-	e.MovMem32RdiDispEax(schedCountOff)
 
 	// actorPtr = sched.actorsPtr + (newIdx << shift)
 	e.MovEaxEcx()
@@ -5891,6 +6120,7 @@ func emitSpawn(
 		sysMunmap,
 		mapFlags,
 		shadowStackSwitch,
+		mailboxDepth,
 		leaPatches,
 		false,
 	)
@@ -5902,11 +6132,55 @@ func emitSpawnSlotInit(
 	sysMunmap uint32,
 	mapFlags uint32,
 	shadowStackSwitch bool,
+	mailboxDepth uint32,
 	leaPatches *[]leaPatch,
 	reuseGeneration bool,
 ) error {
 	// Precondition: rdi=actorPtr, stack top=entryID, next stack slot=actor index.
-	e.MovMem32RdiDispImm32(actorStatusOff, statusStarting)
+	e.PushRdi()
+	var failed []int
+	stackReadyAt := -1
+	if reuseGeneration {
+		e.MovRaxFromRdiDisp(actorStackInitRspOff)
+		e.TestRaxRax()
+		allocateStackAt := e.JzRel32()
+		e.MovRcxRax()
+		if err := emitFillActorStackFrameInRcx(e, shadowStackSwitch, leaPatches); err != nil {
+			return err
+		}
+		if shadowStackSwitch {
+			if err := emitInitActorShadowStackForSavedActor(
+				e, sysMunmap, false, &failed,
+			); err != nil {
+				return err
+			}
+		}
+		stackReadyAt = e.JmpRel32()
+		if err := x64.PatchRel32(e.Buf, allocateStackAt, len(e.Buf)); err != nil {
+			return err
+		}
+	}
+	if err := emitInitActorStack(
+		e, sysMmap, mapFlags, shadowStackSwitch, leaPatches, &failed,
+	); err != nil {
+		return err
+	}
+	if shadowStackSwitch {
+		if err := emitInitActorShadowStackForSavedActor(e, sysMunmap, true, &failed); err != nil {
+			return err
+		}
+	}
+	if stackReadyAt >= 0 {
+		if err := x64.PatchRel32(e.Buf, stackReadyAt, len(e.Buf)); err != nil {
+			return err
+		}
+	}
+
+	// Publish the slot only after reserving both stacks.
+	e.PopRdi()
+	e.MovRaxRcx()
+	e.MovMem64RdiDispRax(actorRspOff)
+	e.MovMem64RdiDispRax(actorStackInitRspOff)
 
 	// actor.entryID = entryID (saved)
 	e.PopRdx()
@@ -5929,72 +6203,13 @@ func emitSpawnSlotInit(
 	e.MovMem32RdiDispImm32(actorExitCodeOff, 0)
 	e.MovMem32RdiDispImm32(actorTaskCountOff, 0)
 	e.MovMem32RdiDispImm32(actorTaskGroupOff, 0)
+	e.MovMem32RdiDispImm32(actorWakeAtOff, 0)
+	e.MovMem32RdiDispImm32(actorWaitTargetOff, 0)
+	e.MovMem32RdiDispImm32(actorWorkerOff, 0)
 	e.MovMem32RdiDispImm32(actorMailboxCountOff, 0)
-	emitInitActorByteCountersInRdi(e)
+	emitInitActorByteCountersInRdi(e, mailboxDepth)
 	emitInitActorSystemMailboxInRdi(e)
-
-	// Save actorPtr across stack init.
-	e.MovRaxRdi()
-	e.PushRax()
-
-	// Stack init (initRsp -> rcx).
-	if reuseGeneration {
-		e.MovRaxFromRdiDisp(actorStackInitRspOff)
-		e.TestRaxRax()
-		allocateStackAt := e.JzRel32()
-		e.MovRcxRax()
-		if err := emitFillActorStackFrameInRcx(
-			e,
-			shadowStackSwitch,
-			leaPatches,
-		); err != nil {
-			return err
-		}
-		if shadowStackSwitch {
-			emitInitActorShadowStackForSavedActor(e, true, sysMunmap)
-		}
-		stackReadyAt := e.JmpRel32()
-		allocateStackTo := len(e.Buf)
-		if err := x64.PatchRel32(e.Buf, allocateStackAt, allocateStackTo); err != nil {
-			return err
-		}
-		if err := emitInitActorStack(
-			e,
-			sysMmap,
-			mapFlags,
-			shadowStackSwitch,
-			leaPatches,
-		); err != nil {
-			return err
-		}
-		if shadowStackSwitch {
-			emitInitActorShadowStackForSavedActor(e, true, sysMunmap)
-		}
-		stackReadyTo := len(e.Buf)
-		if err := x64.PatchRel32(e.Buf, stackReadyAt, stackReadyTo); err != nil {
-			return err
-		}
-	} else {
-		if err := emitInitActorStack(
-			e,
-			sysMmap,
-			mapFlags,
-			shadowStackSwitch,
-			leaPatches,
-		); err != nil {
-			return err
-		}
-		if shadowStackSwitch {
-			emitInitActorShadowStackForSavedActor(e, false, sysMunmap)
-		}
-	}
-
-	// Restore actorPtr.
-	e.PopRax()
-	e.MovRdiRax()
-	e.MovRaxRcx()
-	e.MovMem64RdiDispRax(actorRspOff)
-	e.MovMem64RdiDispRax(actorStackInitRspOff)
+	e.MovMem32RdiDispImm32(actorStatusOff, statusStarting)
 
 	e.PushRdi()
 	e.MovRdiR15()
@@ -6015,16 +6230,35 @@ func emitSpawnSlotInit(
 
 	// return local actor ref for newIdx
 	e.PopRax()
+	if !reuseGeneration {
+		e.PushRax()
+		e.AddEaxImm32(1)
+		e.MovMem32R15DispEax(schedCountOff)
+		e.PopRax()
+	}
 	storeActorGroupForHandleInRaxGroupInRdx(e)
 	e.PushRax()
 	actorPtrFromEaxToRdi(e)
 	e.PopRax()
+	emitLinuxActorPublishSlot(e)
 	emitLocalActorRefReturnFromSlotInEaxActorPtrInRdi(e)
 	e.Ret()
+	if len(failed) > 0 {
+		for _, jump := range failed {
+			if err := x64.PatchRel32(e.Buf, jump, len(e.Buf)); err != nil {
+				return err
+			}
+		}
+		e.AddRspImm32(24) // Discard actor pointer, entry ID, and slot index.
+		e.MovRdiR15()
+		e.MovMem32RdiDispImm32(schedSpawnGroupOff, 0)
+		e.XorEdxEdx()
+		emitMessagePoolExhaustedReturn(e)
+	}
 	return nil
 }
 
-func emitSend(e *x64.Emitter) error {
+func emitSend(e *x64.Emitter, mailboxDepth uint32) error {
 	// Args: rdi=to.low, rsi=to.high, rdx=value (i32)
 	// Returns: eax=value.
 
@@ -6052,7 +6286,7 @@ func emitSend(e *x64.Emitter) error {
 
 	doneAts := emitDoneActorCheckForReceiverInEcx(e)
 	budgetAt := emitMailboxByteBudgetCheckForReceiverInEcx(e)
-	fullAt := emitMailboxFullCheckForReceiverInEcx(e)
+	fullAt := emitMailboxFullCheckForReceiverInEcx(e, mailboxDepth)
 
 	overflowAt := emitCheckedMessagePoolAlloc(e)
 
@@ -6219,7 +6453,7 @@ func emitRemoteSendI32(e *x64.Emitter) error {
 	return nil
 }
 
-func emitSendMsg(e *x64.Emitter) error {
+func emitSendMsg(e *x64.Emitter, mailboxDepth uint32) error {
 	// Args: rdi=to.low, rsi=to.high, rdx=value (i32), rcx=tag (i32)
 	// Returns: eax=value.
 
@@ -6250,7 +6484,7 @@ func emitSendMsg(e *x64.Emitter) error {
 
 	doneAts := emitDoneActorCheckForReceiverInEcx(e)
 	budgetAt := emitMailboxByteBudgetCheckForReceiverInEcx(e)
-	fullAt := emitMailboxFullCheckForReceiverInEcx(e)
+	fullAt := emitMailboxFullCheckForReceiverInEcx(e, mailboxDepth)
 	e.PushR9() // preserve tag across scheduler/actor pointer loads
 
 	overflowAt := emitCheckedMessagePoolAlloc(e)
@@ -6422,7 +6656,7 @@ func emitRemoteSendMsg(e *x64.Emitter) error {
 	return nil
 }
 
-func emitSendBegin(e *x64.Emitter) error {
+func emitSendBegin(e *x64.Emitter, mailboxDepth uint32) error {
 	// Args: rdi=to.low, rsi=to.high, rdx=tag, rcx=payload slot count.
 	emitMovR10dEdx(e)
 	emitMovR11dEcx(e)
@@ -6451,7 +6685,7 @@ func emitSendBegin(e *x64.Emitter) error {
 
 	doneAts := emitDoneActorCheckForReceiverInEcx(e)
 	budgetAt := emitMailboxByteBudgetCheckForReceiverInEcx(e)
-	fullAt := emitMailboxFullCheckForReceiverInEcx(e)
+	fullAt := emitMailboxFullCheckForReceiverInEcx(e, mailboxDepth)
 	e.PushR10()
 	e.PushR11()
 
@@ -9321,6 +9555,7 @@ func emitActorStop(e *x64.Emitter) error {
 	}
 	e.MovMem32RdiDispR8d(actorExitCodeOff)
 	e.MovMem32RdiDispImm32(actorStatusOff, statusStopping)
+	emitLinuxActorPublishSlot(e)
 	e.XorEaxEax()
 	e.Ret()
 	return patchInvalidActorHandleReturns(e, invalidAts)
@@ -10032,23 +10267,13 @@ func actorPtrInRax(e *x64.Emitter) {
 }
 
 func actorWakeAtPtrFromEaxToRdi(e *x64.Emitter) {
-	e.MovEcxEax()
-	e.MovRbxRcx()
-	e.ShlRbxImm8(2)
-	e.MovRaxR15()
-	e.AddRaxImm32(schedActorWakeAt0Off)
-	e.AddRaxRbx()
-	e.MovRdiRax()
+	actorPtrFromEaxToRdi(e)
+	e.AddRdiImm32(actorWakeAtOff)
 }
 
 func actorWaitTargetPtrFromEaxToRdi(e *x64.Emitter) {
-	e.MovEcxEax()
-	e.MovRbxRcx()
-	e.ShlRbxImm8(2)
-	e.MovRaxR15()
-	e.AddRaxImm32(schedActorWait0Off)
-	e.AddRaxRbx()
-	e.MovRdiRax()
+	actorPtrFromEaxToRdi(e)
+	e.AddRdiImm32(actorWaitTargetOff)
 }
 
 func emitInitActorStack(
@@ -10057,9 +10282,15 @@ func emitInitActorStack(
 	mapFlags uint32,
 	shadowStackSwitch bool,
 	leaPatches *[]leaPatch,
+	failed *[]int,
 ) error {
-	// Stack mapping.
-	emitMmapAnon(e, stackSize, sysMmap, mapFlags)
+	if sysMmap == x64abi.LinuxSysV().SysMmap {
+		if err := emitMapGuardedLinuxStack(e, stackSize, sysMmap, mapFlags, failed); err != nil {
+			return err
+		}
+	} else {
+		emitMmapAnon(e, stackSize, sysMmap, mapFlags)
+	}
 	frameBytes := int32(56)
 	if shadowStackSwitch {
 		frameBytes = 48
@@ -11315,18 +11546,20 @@ func buildWindowsX64(entries []string) (*tobj.Object, error) {
 	); err != nil {
 		return nil, err
 	}
-	if err := emitFunc("__tetra_actor_send_impl", func() error { return emitSend(e) }); err != nil {
+	if err := emitFunc("__tetra_actor_send_impl", func() error {
+		return emitSend(e, maxActorMailboxMsgs)
+	}); err != nil {
 		return nil, err
 	}
 	if err := emitFunc(
 		"__tetra_actor_send_msg_impl",
-		func() error { return emitSendMsg(e) },
+		func() error { return emitSendMsg(e, maxActorMailboxMsgs) },
 	); err != nil {
 		return nil, err
 	}
 	if err := emitFunc(
 		"__tetra_actor_send_begin_impl",
-		func() error { return emitSendBegin(e) },
+		func() error { return emitSendBegin(e, maxActorMailboxMsgs) },
 	); err != nil {
 		return nil, err
 	}
@@ -11480,7 +11713,7 @@ func buildWindowsX64(entries []string) (*tobj.Object, error) {
 	}
 	if err := emitFunc(
 		"__tetra_sleep_ms_impl",
-		func() error { return emitSleepMs(e, &callPatches) },
+		func() error { return emitSleepMs(e, &callPatches, false) },
 	); err != nil {
 		return nil, err
 	}
@@ -11492,7 +11725,7 @@ func buildWindowsX64(entries []string) (*tobj.Object, error) {
 	}
 	if err := emitFunc(
 		"__tetra_deadline_ms_impl",
-		func() error { return emitDeadlineMs(e) },
+		func() error { return emitDeadlineMs(e, false) },
 	); err != nil {
 		return nil, err
 	}
@@ -12390,7 +12623,7 @@ func emitSwitchToWindowsX64(e *x64.Emitter) error {
 }
 
 func emitActorYieldWindowsX64(e *x64.Emitter, callPatches *[]callPatch) error {
-	return emitActorYield(e, false, callPatches)
+	return emitActorYield(e, false, false, callPatches)
 }
 
 func emitActorExitWindowsX64(e *x64.Emitter, callPatches *[]callPatch) error {

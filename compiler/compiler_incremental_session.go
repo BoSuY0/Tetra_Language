@@ -857,9 +857,9 @@ func buildWASM32WebIncrementalSession(
 	}
 	phases["lower_validate"] = time.Since(lowerValidationStarted).Milliseconds()
 	finish("lower")
-	var releaseReachable map[string]bool
-	if opt.ReleaseOptimize && opt.Emit == EmitExe {
-		releaseReachable = releaseReachableFunctionNames(loweringResult.Program)
+	releaseReachable, err := releaseExecutableFunctionNames(loweringResult.Program, checked, opt)
+	if err != nil {
+		return nil, nil, err
 	}
 	var funcs []IRFunc
 	var dataPrefix [][]byte

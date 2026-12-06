@@ -96,6 +96,9 @@ func RuntimeModeForNativeTarget(
 	selected buildapi.RuntimeMode,
 	usage UsageProfile,
 ) (buildapi.RuntimeMode, error) {
+	if target == "linux-x64" && requested == buildapi.RuntimeAuto {
+		return buildapi.RuntimeBuiltin, nil
+	}
 	caps := CapabilitiesForTarget(target)
 	if !caps.SelfHostActorsRuntime || caps.BuiltinRuntime ||
 		requested != buildapi.RuntimeAuto ||
