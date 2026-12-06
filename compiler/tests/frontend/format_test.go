@@ -40,6 +40,35 @@ func TestFormatterPublicAPITestsLiveInFrontend(t *testing.T) {
 	}
 }
 
+func TestFormatSourceRoundTripsPublicMembers(t *testing.T) {
+	source := []byte(`module formatting.public_members
+
+pub struct Sample:
+    value: Int
+
+pub extension Sample:
+    func get(self: Sample) -> Int:
+        return self.value
+
+pub actor Worker:
+    func run() -> Int:
+        return 0
+`)
+	once, err := compiler.FormatSource(source, "public_members.tetra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(once)
+	if !strings.Contains(got, "pub extension Sample:") ||
+		!strings.Contains(got, "pub actor Worker:") || strings.Contains(got, "    pub func") {
+		t.Fatalf("member visibility must come from its declaration:\n%s", got)
+	}
+	twice, err := compiler.FormatSource(once, "public_members.tetra")
+	if err != nil || string(twice) != got {
+		t.Fatalf("formatting public members did not round-trip: %v\n%s", err, twice)
+	}
+}
+
 func TestFormatSourcePreservesSealedSurfaceTextIntrinsicDescriptors(t *testing.T) {
 	path := filepath.Join(
 		repoRoot(t), "lib", "core", "widgets", "text_editor.tetra",

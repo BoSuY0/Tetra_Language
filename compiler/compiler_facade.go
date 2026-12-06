@@ -7241,7 +7241,7 @@ func (p *sourcePrinter) actorDecl(group actorMethodGroup) {
 	}
 	for _, fn := range group.Methods {
 		_, methodName, _ := actorMethodName(fn)
-		p.funcDeclWithNameAt(fn, methodName, 1)
+		p.memberDecl(fn, methodName, group.Public)
 	}
 }
 
@@ -7361,8 +7361,15 @@ func (p *sourcePrinter) extensionDecl(ext *frontend.ExtensionDecl) {
 	header += formatTypeParameters(ext.TypeParams, ext.TypeParamBounds)
 	p.line(0, header+" "+formatTypeRef(ext.Target)+":")
 	for _, fn := range ext.Methods {
-		p.funcDeclWithNameAt(fn, strings.TrimPrefix(fn.Name, fn.ExtensionOf+"."), 1)
+		name := strings.TrimPrefix(fn.Name, fn.ExtensionOf+".")
+		p.memberDecl(fn, name, ext.Public)
 	}
+}
+
+func (p *sourcePrinter) memberDecl(fn *frontend.FuncDecl, name string, inheritedPublic bool) {
+	member := *fn
+	member.Public = fn.Public && !inheritedPublic
+	p.funcDeclWithNameAt(&member, name, 1)
 }
 
 func (p *sourcePrinter) implDecl(impl *frontend.ImplDecl) {
