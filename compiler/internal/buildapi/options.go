@@ -23,6 +23,7 @@ type BuildOptions struct {
 	Jobs                             int
 	IslandsDebug                     bool
 	DebugInfo                        bool
+	NativeFaultDiagnostics           bool // Internal Linux executable setting.
 	Optimization                     optlevel.Level
 	ReleaseOptimize                  bool
 	SurfaceInspectorEnabled          bool

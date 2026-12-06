@@ -361,7 +361,8 @@ func buildSysVUnixX64WithOptions(
 	defer ownedMailboxV2.close()
 	var stackFault *actorStackFault
 	if sysMmap == x64abi.LinuxSysV().SysMmap && shadowStackSwitch {
-		stackFault = &actorStackFault{e: e, workerLocal: workerLocal}
+		stackFault = &actorStackFault{e: e, workerLocal: workerLocal, trace: workers.faultTrace}
+		stackFault.patches = &callPatches
 	}
 
 	emitFunc := func(name string, fn func() error) error {

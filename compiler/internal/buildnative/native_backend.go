@@ -82,6 +82,7 @@ func CodegenOptionsForTarget(
 	return x64.CodegenOptions{
 		IslandsDebug:                     opt.IslandsDebug,
 		DebugInfo:                        opt.DebugInfo,
+		NativeFaultDiagnostics:           opt.NativeFaultDiagnostics,
 		ReleaseOptimize:                  opt.ReleaseOptimize,
 		Optimization:                     opt.Optimization.Effective(opt.ReleaseOptimize),
 		PointerWidthBits:                 tgt.PointerWidthBits,

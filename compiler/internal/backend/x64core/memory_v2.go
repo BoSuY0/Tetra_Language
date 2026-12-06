@@ -6,6 +6,7 @@ import (
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64abi"
 	"tetra_language/compiler/internal/backend/x64obj"
+	"tetra_language/compiler/internal/faultabi"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
 )
@@ -13,6 +14,34 @@ import (
 const memoryV2AllocationTrapExitCode int32 = 2
 
 const rawMemoryCapabilityV1 uint32 = 0xC11
+
+func emitMemoryV2AllocFailure(
+	e *x64.Emitter, abi x64abi.ABI, stackDepth int, importPatches *[]x64obj.ImportPatch,
+) error {
+	if !e.NativeFaultDiagnostics {
+		return abi.EmitExit(e, memoryV2AllocationTrapExitCode, stackDepth, importPatches)
+	}
+	e.CmpEaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusResourceExhausted))
+	exhausted := e.JzRel32()
+	e.CmpEaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusBudgetExceeded))
+	budget := e.JzRel32()
+	e.CmpEaxImm32(int32(runtimeabi.MemoryRuntimeV2StatusOSError))
+	other := e.JnzRel32()
+	e.Emit(0x48, 0xc1, 0xe8, 0x20) // shr rax, 32: inspect the packed Linux errno
+	e.CmpEaxImm32(12)              // ENOMEM
+	errno := e.JzRel32()
+	if err := x64.PatchRel32(e.Buf, other, len(e.Buf)); err != nil {
+		return err
+	}
+	e.EmitFaultCall(faultabi.AllocError)
+	for _, at := range []int{exhausted, budget, errno} {
+		if err := x64.PatchRel32(e.Buf, at, len(e.Buf)); err != nil {
+			return err
+		}
+	}
+	e.EmitFaultCall(faultabi.Alloc)
+	return nil
+}
 
 func emitMemoryRawAllocateV1(
 	e *x64.Emitter,
@@ -615,12 +644,7 @@ func emitMemoryV2MakeSlice(
 	})
 	e.TestRaxRax()
 	statusOKAt := e.JzRel32()
-	if err := abi.EmitExit(
-		e,
-		memoryV2AllocationTrapExitCode,
-		baseDepth+1,
-		importPatches,
-	); err != nil {
+	if err := emitMemoryV2AllocFailure(e, abi, baseDepth+1, importPatches); err != nil {
 		return err
 	}
 	if err := x64.PatchRel32(e.Buf, statusOKAt, len(e.Buf)); err != nil {
@@ -768,12 +792,7 @@ func emitCollectionLeafRuntimeDropV1(
 		}
 		e.TestRaxRax()
 		statusOKAt := e.JzRel32()
-		if err := abi.EmitExit(
-			e,
-			memoryV2AllocationTrapExitCode,
-			stackDepth,
-			importPatches,
-		); err != nil {
+		if err := emitMemoryV2AllocFailure(e, abi, stackDepth, importPatches); err != nil {
 			return err
 		}
 		if err := x64.PatchRel32(e.Buf, statusOKAt, len(e.Buf)); err != nil {
@@ -1122,12 +1141,7 @@ func emitMemoryV2Drop(
 	}
 	e.TestRaxRax()
 	statusOKAt := e.JzRel32()
-	if err := abi.EmitExit(
-		e,
-		memoryV2AllocationTrapExitCode,
-		*stackDepth,
-		importPatches,
-	); err != nil {
+	if err := emitMemoryV2AllocFailure(e, abi, *stackDepth, importPatches); err != nil {
 		return err
 	}
 	if err := x64.PatchRel32(e.Buf, statusOKAt, len(e.Buf)); err != nil {

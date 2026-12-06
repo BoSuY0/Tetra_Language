@@ -168,6 +168,10 @@ func linkLinuxX64RuntimeTrustWithNOBITSChoiceV3(
 			}
 		}
 	}
+	initAt := -1
+	if closedSource == nil && nobitsSelection == nil && linuxFaultEntry(objects) {
+		initAt = prependLinuxTrustFaultEntry(&stub)
+	}
 	ordinary, err := linkcore.InspectX64ObjectsForRuntimeTrustV1(
 		objects,
 		mainName,
@@ -178,6 +182,21 @@ func linkLinuxX64RuntimeTrustWithNOBITSChoiceV3(
 	)
 	if err != nil {
 		return nil, err
+	}
+	if initAt >= 0 {
+		objects, err = planLinuxTrustTrace(objects, ordinary, mainName)
+		if err != nil {
+			return nil, err
+		}
+		if err := patchLinuxFaultEntry(stub.code, ordinary, initAt); err != nil {
+			return nil, err
+		}
+		ordinary, err = linkcore.InspectX64ObjectsForRuntimeTrustV1(
+			objects, mainName, stub.code, stub.mainCallAt, 0, entryABI.paramSlots,
+		)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(ordinary.IATRelocs) != 0 || len(ordinary.ImportCalls) != 0 {
 		return nil, fmt.Errorf("dynamic ELF runtime trust image is not permitted")

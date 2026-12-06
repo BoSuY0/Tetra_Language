@@ -1,0 +1,282 @@
+module __rt.fault_linux_x64
+
+// Keep this path independent of the allocator, scheduler, and thread locks.
+const SYS_WRITE: i32 = 1
+const SYS_GETPID: i32 = 39
+const SYS_EXIT_GROUP: i32 = 231
+const SYS_PROCESS_VM_READV: i32 = 310
+const STACK_WINDOW: i32 = 16777216
+const MAX_FRAMES: i32 = 32
+const MAX_MESSAGE: i32 = 1024
+const TRACE_MAGIC: i32 = 0x54465254
+const RECORDS: i32 = 136
+const RECORD_BYTES: i32 = 32
+const LABELS: i32 = 24
+const HEX: i32 = 48
+const LOCAL: i32 = 64
+const REMOTE: i32 = 80
+const PAIR: i32 = 96
+
+extern "C":
+    func trace_index() -> usize as tetra_trace_index uses link
+
+extern "C":
+    func trace_origin() -> usize as tetra_trace_origin uses link
+
+func load32(address: usize) -> u32
+uses link:
+    unsafe:
+        let ptr = address as *const u32
+        return ptr.read()
+
+func load_word(address: usize) -> usize
+uses link:
+    unsafe:
+        let ptr = address as *const usize
+        return ptr.read()
+
+func store_word(address: usize, value: usize) -> void
+uses link:
+    unsafe:
+        let ptr = address as *mut usize
+        ptr.write(value)
+
+func outside(base: usize, length: usize, address: usize, bytes: usize) -> bool:
+    return address < base || bytes > length || address - base > length - bytes
+
+func write_bytes(address: usize, length: usize) -> void
+uses io:
+    var cursor = address
+    var left = length
+    while left > 0usize:
+        var result = 0i64
+        unsafe:
+            asm(
+                "syscall",
+                in("rax", SYS_WRITE as i64),
+                in("rdi", 2usize),
+                in("rsi", cursor),
+                in("rdx", left),
+                lateout("rax", result),
+                clobber_abi("C"),
+                options(nostack, volatile)
+            )
+        if result > 0i64 && result as usize <= left:
+            cursor = cursor + result as usize
+            left = left - result as usize
+        else if result != -4i64:
+            return
+
+func write_label(index: usize, label: usize) -> void
+uses io, link:
+    let entry = index + LABELS as usize + label * 8usize
+    let offset = load32(entry) as usize
+    let length = load32(entry + 4usize) as usize
+    write_bytes(index + offset, length)
+
+func write_hex(scratch: usize, value: usize) -> void
+uses io, link:
+    unsafe:
+        let dst = (scratch + HEX as usize) as *mut u8
+        var pos = 0usize
+        var rest = value
+        while pos < 16usize:
+            let digit = (rest & 15usize) as i32
+            var ascii = digit + 48
+            if digit > 9:
+                ascii = digit + 87
+            let byte = dst.offset((15usize - pos) as isize)
+            byte.write(ascii as u8)
+            rest = rest >> 4
+            pos = pos + 1usize
+        write_bytes(dst as usize, 16usize)
+
+func capture_pair(pid: usize, source: usize, scratch: usize, two: bool) -> bool
+uses io, link:
+    var size = 8usize
+    if two:
+        size = 16usize
+    store_word(scratch + LOCAL as usize, scratch + PAIR as usize)
+    store_word(scratch + LOCAL as usize + 8usize, size)
+    store_word(scratch + REMOTE as usize, source)
+    store_word(scratch + REMOTE as usize + 8usize, size)
+    var result = 0i64
+    unsafe:
+        asm(
+            "syscall",
+            in("rax", SYS_PROCESS_VM_READV as i64),
+            in("rdi", pid),
+            in("rsi", scratch + LOCAL as usize),
+            in("rdx", 1usize),
+            in("r10", scratch + REMOTE as usize),
+            in("r8", 1usize),
+            in("r9", 0usize),
+            lateout("rax", result),
+            clobber_abi("C"),
+            options(nostack, volatile)
+        )
+    return result == size as i64
+
+func get_pid() -> usize
+uses io:
+    var result = 0usize
+    unsafe:
+        asm(
+            "syscall",
+            in("rax", SYS_GETPID as i64),
+            lateout("rax", result),
+            clobber_abi("C"),
+            options(nostack, volatile)
+        )
+    return result
+
+func find_record(index: usize, address: usize) -> usize
+uses link:
+    var left = 0usize
+    var right = load32(index + 4usize) as usize
+    while left < right:
+        let mid = left + (right - left >> 1)
+        let record = index + RECORDS as usize + mid * RECORD_BYTES as usize
+        let start = load32(record) as usize
+        let size = load32(record + 4usize) as usize
+        if address < start:
+            right = mid
+        else if address - start >= size:
+            left = mid + 1usize
+        else:
+            return record
+    return 0usize
+
+// Use the frame rules produced with the ELF debug records. A return address
+// points after the call, so use its preceding byte in the caller's rule.
+func frame_rule(index: usize, record: usize, pc: usize) -> i32
+uses link:
+    let begin = load32(record + 16usize) as usize
+    let established = load32(record + 20usize) as usize
+    if begin == 0usize:
+        return -1
+    if pc < begin:
+        return 0
+    if pc < established:
+        return 1
+    let table = index + load32(record + 24usize) as usize
+    let count = load32(record + 28usize) as usize
+    var entry = 0usize
+    while entry < count:
+        let leave = load32(table + entry * 8usize) as usize
+        let returned = load32(table + entry * 8usize + 4usize) as usize
+        if pc >= leave && pc < returned:
+            return 0
+        entry = entry + 1usize
+    return 2
+
+func write_trace(index: usize, scratch: usize) -> void
+uses io, link:
+    let pid = get_pid()
+    var origin = 0usize
+    unsafe:
+        origin = trace_origin()
+    let code = origin - load_word(index + 8usize)
+    let size = load32(index + 16usize) as usize
+    let initial_sp = load_word(scratch + 16usize)
+    var pc = load_word(scratch + 8usize)
+    var sp = initial_sp
+    var bp = load_word(scratch + 24usize)
+    var depth = 0
+    while pc != 0usize && depth < MAX_FRAMES:
+        write_label(index, 10usize)
+        if outside(code, size, pc, 1usize):
+            write_label(index, 11usize)
+            write_hex(scratch, pc)
+            write_label(index, 12usize)
+            return
+        let record = find_record(index, pc - code)
+        if record == 0usize:
+            write_label(index, 11usize)
+            write_hex(scratch, pc)
+            write_label(index, 12usize)
+            return
+        let offset = pc - code - load32(record) as usize
+        let name = index + load32(record + 8usize) as usize
+        let length = load32(record + 12usize) as usize
+        write_bytes(name, length)
+        write_label(index, 11usize)
+        write_hex(scratch, offset)
+        write_label(index, 12usize)
+        let rule = frame_rule(index, record, offset)
+        if rule < 0:
+            return
+        var row = sp
+        if rule == 2:
+            row = bp
+        if row < sp || outside(initial_sp, STACK_WINDOW as usize, row, 16usize):
+            return
+        if row & 7usize != 0usize:
+            return
+        if !capture_pair(pid, row, scratch, rule != 0):
+            return
+        let first = load_word(scratch + PAIR as usize)
+        var resume = first
+        sp = row + 8usize
+        if rule != 0:
+            resume = load_word(scratch + PAIR as usize + 8usize)
+            bp = first
+            sp = row + 16usize
+        if resume == 0usize:
+            return
+        pc = resume - 1usize
+        depth = depth + 1
+
+@export("__tetra_report_failure")
+func report_failure(scratch: usize) -> void
+uses io, link:
+    var index = 0usize
+    unsafe:
+        index = trace_index()
+    let reason = load32(scratch) as i32
+    var label = 5usize
+    var status = 139
+    if reason == 1:
+        label = 0usize
+        status = 1
+    else if reason == 2:
+        label = 1usize
+        status = 2
+    else if reason == 3:
+        label = 2usize
+        status = 101
+    else if reason == 4:
+        label = 3usize
+    else if reason == 5:
+        label = 4usize
+    else if reason == 6:
+        label = 13usize
+        status = 2
+    else if reason >= 256 && reason < 320:
+        let signal = reason - 256
+        status = 128 + signal
+        if signal == 7:
+            label = 6usize
+        else if signal == 6:
+            label = 7usize
+        else if signal == 2:
+            label = 8usize
+        else if signal == 15:
+            label = 9usize
+    if load32(index) == TRACE_MAGIC as u32:
+        write_label(index, label)
+        if reason == 3:
+            var bytes = load_word(scratch + 40usize)
+            if bytes > MAX_MESSAGE as usize:
+                bytes = MAX_MESSAGE as usize
+            write_bytes(load_word(scratch + 32usize), bytes)
+            write_label(index, 12usize)
+        write_trace(index, scratch)
+    unsafe:
+        asm(
+            "syscall\nud2",
+            in("rax", SYS_EXIT_GROUP as i64),
+            in("rdi", status as usize),
+            clobber_abi("C"),
+            options(nostack, volatile)
+        )

@@ -14,6 +14,7 @@ import (
 	"tetra_language/compiler/internal/backend/x86assembly"
 	"tetra_language/compiler/internal/backend/x86device"
 	"tetra_language/compiler/internal/debuginfo"
+	"tetra_language/compiler/internal/faultabi"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/machine"
 	ssapass "tetra_language/compiler/internal/opt/ssa"
@@ -2807,7 +2808,9 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 
 		if indexTrapLabel != 0 {
 			labelOffsets[indexTrapLabel] = len(e.Buf)
-			if err := abi.EmitExit(e, 1, 0, importPatches); err != nil {
+			if e.NativeFaultDiagnostics {
+				e.EmitFaultCall(faultabi.Bounds)
+			} else if err := abi.EmitExit(e, 1, 0, importPatches); err != nil {
 				return err
 			}
 			e.Emit(0x0f, 0x0b) // the exit must not reach the next code origin

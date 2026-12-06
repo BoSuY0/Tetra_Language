@@ -70,6 +70,7 @@ type LinuxSchedulerOptions struct {
 	WaitIO        bool
 	StackfulAwait bool
 	ScopedFutures bool
+	FaultTrace    bool
 }
 
 type actorClockMode byte
@@ -267,6 +268,7 @@ func BuildLinuxX64Scheduler(entries []string, opt LinuxSchedulerOptions) (*tobj.
 	}
 	workers.stackfulAwait = opt.StackfulAwait
 	workers.scopedFutures = opt.ScopedFutures
+	workers.faultTrace = opt.FaultTrace
 	clock := actorClockDisabled
 	if opt.Monotonic && opt.Deterministic {
 		return nil, fmt.Errorf("actor scheduler cannot use both monotonic and deterministic time")

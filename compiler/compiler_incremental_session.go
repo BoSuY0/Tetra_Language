@@ -268,6 +268,7 @@ func buildLinuxX64IncrementalSession(
 	moduleHashes map[string][32]byte,
 	previous *incrementalWebBuildState,
 ) (*BuildStats, *incrementalWebBuildState, error) {
+	opt.NativeFaultDiagnostics = true
 	native, handled, _, err := resolveExecutableBuildTarget(
 		inputPath,
 		outputPath,

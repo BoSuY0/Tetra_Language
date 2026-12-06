@@ -14,6 +14,12 @@ import (
 func linkLinuxDebug(
 	objects []*tobj.Object, res *linkcore.Result, main string,
 ) (*elf.DebugInfo, error) {
+	return linuxLinkedDebug(objects, res, main, false)
+}
+
+func linuxLinkedDebug(
+	objects []*tobj.Object, res *linkcore.Result, main string, alwaysSymbols bool,
+) (*elf.DebugInfo, error) {
 	var debug elf.DebugInfo
 	sizes := make(map[int]int)
 	for _, obj := range objects {
@@ -28,7 +34,7 @@ func linkLinuxDebug(
 			sizes[at] = fn.Size
 		}
 	}
-	if len(debug.Functions) == 0 {
+	if len(debug.Functions) == 0 && !alwaysSymbols {
 		return nil, nil
 	}
 	debug.Main = main

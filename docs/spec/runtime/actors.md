@@ -450,6 +450,23 @@ or resource isolation.
 
 ## Runtime sources
 
+### Linux x64 failure diagnostics
+
+Linux x64 executable builds report invalid memory access, bus errors, aborts, and
+actor stack guard faults on standard error. Bounds checks and failed mandatory
+allocations also report the cause. `core.panic("message")` reports the message
+and terminates the process with status 101. Use the allocator's fallible API
+when the program can continue after an allocation fails.
+
+The reporter reads a mapped index built from the linker symbols and frame rules.
+It prints function names and offsets without allocating memory. With `-g`, the
+same linker input also produces `.symtab` and `.eh_frame` for a debugger. The
+report stops if the next frame is unreadable or uses an unsupported layout.
+The Linux reactor handles `SIGINT` and `SIGTERM` through `signalfd`.
+Frozen Island images retain their separate entry and link contract.
+
+### Embedded sources
+
 The canonical self-host runtime sources live under `__rt/actors_sysv.tetra`,
 `__rt/actors_i386.tetra`, and `__rt/actors_win64.tetra`. The compiler embeds matching copies from
 `compiler/selfhostrt/actors_sysv.tetra`, `compiler/selfhostrt/actors_i386.tetra`, and

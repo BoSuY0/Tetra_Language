@@ -30,6 +30,7 @@ import (
 	"tetra_language/compiler/internal/buildruntime/scalarrt"
 	"tetra_language/compiler/internal/buildwasm"
 	"tetra_language/compiler/internal/cache"
+	"tetra_language/compiler/internal/faultabi"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/ir"
@@ -1085,6 +1086,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 							WaitIO:        waitIO,
 							StackfulAwait: stackfulAwait,
 							ScopedFutures: scopedFutures,
+							FaultTrace:    opt.NativeFaultDiagnostics,
 						}
 						if opt.SurfaceHostRequired {
 							scheduler.SurfaceHost.SocketPath = opt.SurfaceHostSocketPath
@@ -1495,6 +1497,13 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		); err != nil {
 			return err
 		}
+	}
+	if opt.NativeFaultDiagnostics && closedOrigin == nil {
+		faults, err := buildEmbeddedFaultRuntime(native)
+		if err != nil {
+			return err
+		}
+		objects = append(objects, faults...)
 	}
 	requirement, err := buildnative.NativeArtifactISARequirementForExecutable(
 		objects,
@@ -3721,6 +3730,36 @@ func buildEmbeddedSurfaceV2RuntimeObject(
 	)
 }
 
+func buildEmbeddedFaultRuntime(native nativeBuildTarget) ([]*Object, error) {
+	reporter, err := buildnative.BuildCachedSelfHostRuntimeObject(
+		native.selection, embeddedFaultLinuxX64, "<embedded Linux fault reporter>",
+	)
+	if err != nil {
+		return nil, err
+	}
+	for i := range reporter.Relocs {
+		ref := &reporter.Relocs[i]
+		if ref.Kind == tobj.RelocCCallRel32 &&
+			(ref.Name == faultabi.Index || ref.Name == faultabi.Origin) {
+			ref.Kind = tobj.RelocCallRel32
+		}
+	}
+	bridge, err := faultabi.Build()
+	if err != nil {
+		return nil, err
+	}
+	objects := []*Object{reporter, bridge}
+	if err := finalizeCompilerGeneratedObjectsV9(objects, native.triple, 0); err != nil {
+		return nil, err
+	}
+	for _, obj := range objects {
+		if err := attestCompilerGeneratedNativeObject(native, obj); err != nil {
+			return nil, err
+		}
+	}
+	return objects, nil
+}
+
 // ---- selfhostrt_embed.go ----
 
 // Embedded self-host runtime sources.
@@ -3747,6 +3786,9 @@ var embeddedActorSchedulerLinuxX64 []byte
 
 //go:embed selfhostrt/actor_scheduler_macos_x64.tetra
 var embeddedActorSchedulerMacOSX64 []byte
+
+//go:embed selfhostrt/fault_linux_x64.tetra
+var embeddedFaultLinuxX64 []byte
 
 //go:embed selfhostrt/privacy_token_linux_x64.tetra
 var embeddedPrivacyTokenLinuxX64 []byte

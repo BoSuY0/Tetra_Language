@@ -38,6 +38,7 @@ type linuxActorWorkers struct {
 	waitIO        bool
 	stackfulAwait bool
 	scopedFutures bool
+	faultTrace    bool
 }
 
 func emitBindLinuxMainActorWorker(e *x64.Emitter) error {

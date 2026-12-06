@@ -62,6 +62,9 @@ func BuildTagFromOptions(
 	if opt.DebugInfo {
 		tags = append(tags, "debug-info")
 	}
+	if opt.NativeFaultDiagnostics {
+		tags = append(tags, "native-faults")
+	}
 	if opt.ReleaseOptimize {
 		tags = append(tags, "release-opt")
 	}

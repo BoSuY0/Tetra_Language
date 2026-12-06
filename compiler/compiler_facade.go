@@ -614,6 +614,10 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 		}
 		opt.RuntimeHeapTelemetryActorDomains = actorDomains
 	}
+	opt.NativeFaultDiagnostics = native.triple == "linux-x64" && !opt.UsesSystemLinker() &&
+		build.autoMemoryRuntimeRoute != autoMemoryRuntimeIslandClosedV2 &&
+		build.autoMemoryRuntimeRoute != autoMemoryRuntimeIslandStandalone &&
+		build.closedIslandSourceSnapshot == nil && build.explicitIslandStaticSourceSnapshot == nil
 	if err := configureNativeBuildTargetCodegen(&native, opt); err != nil {
 		return nil, err
 	}

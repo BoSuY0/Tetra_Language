@@ -5,6 +5,7 @@ import (
 
 	"tetra_language/compiler/internal/backend/x64"
 	"tetra_language/compiler/internal/backend/x64obj"
+	"tetra_language/compiler/internal/faultabi"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
 )
@@ -505,7 +506,7 @@ func (a *SysVUnix) emitMmapFailureGuard(e *x64.Emitter, stackSlots int) error {
 	failAt := e.JaeRel32()
 	doneAt := e.JmpRel32()
 	failOff := len(e.Buf)
-	if err := a.EmitExit(e, 2, stackSlots, nil); err != nil {
+	if err := a.emitAllocFailure(e, stackSlots); err != nil {
 		return err
 	}
 	doneOff := len(e.Buf)
@@ -521,11 +522,25 @@ func (a *SysVUnix) emitMmapFailureGuard(e *x64.Emitter, stackSlots int) error {
 func (a *SysVUnix) emitStatusFailureGuard(e *x64.Emitter, stackSlots int) error {
 	e.TestRaxRax()
 	okAt := e.JzRel32()
-	if err := a.EmitExit(e, 2, stackSlots, nil); err != nil {
+	if err := a.emitAllocFailure(e, stackSlots); err != nil {
 		return err
 	}
 	okOff := len(e.Buf)
 	return x64.PatchRel32(e.Buf, okAt, okOff)
+}
+
+func (a *SysVUnix) emitAllocFailure(e *x64.Emitter, stackSlots int) error {
+	if !e.NativeFaultDiagnostics || a.SysExit != 60 {
+		return a.EmitExit(e, 2, stackSlots, nil)
+	}
+	e.CmpRaxImm32(-12) // ENOMEM
+	outOfMemory := e.JzRel32()
+	e.EmitFaultCall(faultabi.AllocError)
+	if err := x64.PatchRel32(e.Buf, outOfMemory, len(e.Buf)); err != nil {
+		return err
+	}
+	e.EmitFaultCall(faultabi.Alloc)
+	return nil
 }
 
 func (a *SysVUnix) EmitMemoryReserve(e *x64.Emitter) {

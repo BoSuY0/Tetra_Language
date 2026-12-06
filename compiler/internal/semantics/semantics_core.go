@@ -1199,6 +1199,13 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnSlots:       1,
 			ReturnRegionParam: regionNone,
 		},
+		"core.panic": {
+			ParamTypes:        []string{"str"},
+			ParamSlots:        2,
+			ParamOwnership:    []string{"borrow"},
+			ReturnType:        "void",
+			ReturnRegionParam: regionNone,
+		},
 		"core.sleep_ms": {
 			ParamTypes:        []string{"i32"},
 			ParamSlots:        1,
@@ -3533,6 +3540,8 @@ func builtinEffects(name string) []string {
 	}
 	var effects []string
 	switch name {
+	case "core.panic":
+		effects = []string{"io"}
 	case "core.__alloc_bytes_internal", "core.__shadow_stack_token_internal",
 		"core.collection_new":
 		effects = []string{"alloc", "mem"}

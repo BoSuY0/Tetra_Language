@@ -122,7 +122,8 @@ func buildObjectWithDataPrefixV3(
 
 	e := &x64.Emitter{
 		Freestanding: opt.Freestanding, LargeCodeModel: opt.LargeCodeModel,
-		KernelReturnThunk: opt.KernelReturnThunk,
+		KernelReturnThunk:      opt.KernelReturnThunk,
+		NativeFaultDiagnostics: opt.NativeFaultDiagnostics,
 	}
 	var leaPatches []LeaPatch
 	dataBlobs := append([][]byte(nil), dataPrefix...)
@@ -219,6 +220,9 @@ func buildObjectWithDataPrefixV3(
 	}
 
 	code := e.Buf
+	for _, fault := range e.FaultCalls {
+		callPatches = append(callPatches, CallPatch{Name: fault.Name, At: fault.At})
+	}
 	var relocs []tobj.Reloc
 	for _, at := range e.KernelReturnSites {
 		relocs = append(relocs, tobj.Reloc{

@@ -12,6 +12,8 @@ type Signature struct {
 	ReturnSlots int
 }
 
+const FaultPanicSymbol = "__tetra_fault_panic"
+
 // ActorHandleABIContract describes the compiler-owned actor reference ABI.
 type ActorHandleABIContract struct {
 	Version               int

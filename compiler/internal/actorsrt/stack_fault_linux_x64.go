@@ -2,6 +2,7 @@ package actorsrt
 
 import (
 	"tetra_language/compiler/internal/backend/x64"
+	"tetra_language/compiler/internal/faultabi"
 	"tetra_language/compiler/internal/format/tobj"
 )
 
@@ -13,6 +14,8 @@ const (
 type actorStackFault struct {
 	e           *x64.Emitter
 	workerLocal bool
+	trace       bool
+	patches     *[]callPatch
 	relocs      []tobj.Reloc
 }
 
@@ -67,6 +70,9 @@ func (s *actorStackFault) install(mmap, flags uint32, leas *[]leaPatch) error {
 
 func (s *actorStackFault) handler() error {
 	e := s.e
+	if s.trace {
+		e.PushRdx() // Preserve the kernel context across guard detection.
+	}
 	e.MovRaxRsi() // Kernel siginfo.
 	e.MovRdiRax()
 	e.MovEaxFromRdiDisp(8)
@@ -98,7 +104,7 @@ func (s *actorStackFault) handler() error {
 	// initRsp lies 48 bytes below the top of the writable stack.
 	e.AddRaxImm32(-stackSize - actorGuardPageBytes + 48)
 	checkWorker = append(checkWorker, emitActorGuardAddressCheck(e, stackSize)...)
-	if err := emitFatalActorDiagnostic(e, "tetra: actor stack guard page fault\n", 139); err != nil {
+	if err := s.fail(4, "tetra: actor stack guard page fault\n"); err != nil {
 		return err
 	}
 	for _, jump := range checkWorker {
@@ -113,7 +119,7 @@ func (s *actorStackFault) handler() error {
 		e.TestRaxRax()
 		generic = append(generic, e.JzRel32())
 		generic = append(generic, emitActorGuardAddressCheck(e, linuxActorWorkerStackBytes)...)
-		if err := emitFatalActorDiagnostic(e, "tetra: worker stack guard page fault\n", 139); err != nil {
+		if err := s.fail(5, "tetra: worker stack guard page fault\n"); err != nil {
 			return err
 		}
 	}
@@ -122,7 +128,19 @@ func (s *actorStackFault) handler() error {
 			return err
 		}
 	}
-	return emitFatalActorDiagnostic(e, "tetra: invalid memory access (SIGSEGV)\n", 139)
+	return s.fail(256+11, "tetra: invalid memory access (SIGSEGV)\n")
+}
+
+func (s *actorStackFault) fail(reason uint32, message string) error {
+	if !s.trace {
+		return emitFatalActorDiagnostic(s.e, message, 139)
+	}
+	e := s.e
+	e.PopRdx()
+	e.MovEdiImm32(reason)
+	faultabi.EmitSignalContext(e)
+	*s.patches = append(*s.patches, callPatch{at: faultabi.EmitReport(e), name: faultabi.Report})
+	return nil
 }
 
 // Fall through for addresses in either guard. The caller patches the other addresses.

@@ -316,7 +316,9 @@ func runActorStackOverflow(t *testing.T, source string) {
 	err := evidencestop.Run(command)
 	exit, ok := err.(*exec.ExitError)
 	if !ok || exit.ExitCode() != 139 ||
-		!strings.Contains(stderr.String(), "tetra: actor stack guard page fault") {
+		!strings.Contains(stderr.String(), "tetra: actor stack guard page fault") ||
+		(!strings.Contains(stderr.String(), "at descend +0x") &&
+			!strings.Contains(stderr.String(), "at allocate_frame +0x")) {
 		t.Fatalf("native guard exit: %v stderr=%q", err, &stderr)
 	}
 }

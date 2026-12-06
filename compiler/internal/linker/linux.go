@@ -175,6 +175,13 @@ func linkLinuxSysV(
 	} else {
 		stub, stubCallAt = emitEntryStubSysVUnixX64WithMemoryBinding(sysExit, entryABI.binding)
 	}
+	initAt := -1
+	if expectedTarget == "linux-x64" && linuxFaultEntry(objects) {
+		var added int
+		stub, added, initAt = prependLinuxFaultEntry(stub)
+		stubCallAt += added
+		argumentsAt += added
+	}
 	res, err := linkcore.LinkX64Objects(
 		objects,
 		mainName,
@@ -185,6 +192,11 @@ func linkLinuxSysV(
 	)
 	if err != nil {
 		return nil, err
+	}
+	if initAt >= 0 {
+		if err := bindLinuxFaultEntry(res, initAt); err != nil {
+			return nil, err
+		}
 	}
 	if options.processArguments {
 		offset, ok := res.DataSymbols[runtimeabi.LinuxProcessArgumentsSymbol]
@@ -218,6 +230,11 @@ func linkLinuxSysV(
 		debug, err = linkLinuxDebug(objects, res, mainName)
 		if err != nil {
 			return nil, err
+		}
+		if initAt >= 0 {
+			if err := reserveLinuxTrace(res, debug, objects, mainName); err != nil {
+				return nil, err
+			}
 		}
 		if debug != nil {
 			res.RData, err = debug.ReserveFrames(res.RData)

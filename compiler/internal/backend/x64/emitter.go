@@ -11,6 +11,7 @@ import (
 type CodegenOptions struct {
 	IslandsDebug                     bool
 	DebugInfo                        bool
+	NativeFaultDiagnostics           bool
 	Optimization                     optlevel.Level
 	ReleaseOptimize                  bool
 	DisableMachinePaths              bool
@@ -71,15 +72,27 @@ func (o CodegenOptions) RegisterWidthBytes() (int32, error) {
 }
 
 type Emitter struct {
-	Buf                   []byte
-	DebugFunction         *debuginfo.Function
-	Freestanding          bool
-	LargeCodeModel        bool
-	ProbeStack            bool
-	KernelReturnThunk     bool
-	KernelReturnSites     []int
-	absoluteSymbolFields  map[int]bool
-	emittedISARequirement EmittedISARequirement
+	Buf                    []byte
+	DebugFunction          *debuginfo.Function
+	Freestanding           bool
+	LargeCodeModel         bool
+	ProbeStack             bool
+	KernelReturnThunk      bool
+	KernelReturnSites      []int
+	NativeFaultDiagnostics bool
+	FaultCalls             []FaultCall
+	absoluteSymbolFields   map[int]bool
+	emittedISARequirement  EmittedISARequirement
+}
+
+type FaultCall struct {
+	Name string
+	At   int
+}
+
+func (e *Emitter) EmitFaultCall(symbol string) {
+	e.FaultCalls = append(e.FaultCalls, FaultCall{Name: symbol, At: e.CallSymbol()})
+	e.Emit(0x0f, 0x0b)
 }
 
 func (e *Emitter) Emit(b ...byte) {

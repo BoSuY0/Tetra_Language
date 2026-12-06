@@ -4286,6 +4286,13 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 			},
 		)
 		return 1, nil
+	case "core.panic":
+		if l.target != "linux-x64" || total != 2 {
+			return 0, fmt.Errorf("%s: panic requires a Linux x64 executable and a string",
+				frontend.FormatPos(e.At))
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRCall, Name: runtimeabi.FaultPanicSymbol, ArgSlots: 2, Pos: e.At})
+		return 0, nil
 	case "core.time_now_ms":
 		if total != 0 {
 			return 0, fmt.Errorf(
