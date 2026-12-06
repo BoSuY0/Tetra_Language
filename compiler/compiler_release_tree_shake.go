@@ -1,6 +1,12 @@
 package compiler
 
-import "tetra_language/compiler/internal/ir"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+
+	"tetra_language/compiler/internal/ir"
+)
 
 // pruneReleaseExecutableFunctions preserves source order for deterministic output.
 func pruneReleaseExecutableFunctions(program *ir.IRProgram) {
@@ -35,6 +41,24 @@ func releaseExecutableFunctionNames(
 		return nil, err
 	}
 	return releaseReachableFunctionNames(program, entries...), nil
+}
+
+// A pruned object's symbols depend on the whole executable, not just its module's IR.
+func releaseReachabilityCacheTag(buildTag string, reachable map[string]bool) string {
+	if reachable == nil {
+		return buildTag
+	}
+	names := make([]string, 0, len(reachable))
+	for name := range reachable {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	digest := sha256.New()
+	for _, name := range names {
+		_, _ = digest.Write([]byte(name))
+		_, _ = digest.Write([]byte{0})
+	}
+	return buildTag + "+reachability=" + hex.EncodeToString(digest.Sum(nil))
 }
 
 func releaseReachableFunctionNames(

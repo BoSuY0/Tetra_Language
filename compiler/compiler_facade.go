@@ -2481,6 +2481,11 @@ func planNativeModuleBuildWithReuseCore(
 	if targetSupportsStackAllocationLowering(target) && !opt.MemoryRuntimeV2 {
 		buildTag = buildplan.WithStackAllocationBuildTag(buildTag)
 	}
+	releaseReachable, err := releaseExecutableFunctionNames(expectedLowering.Program, checked, opt)
+	if err != nil {
+		return moduleBuildPlan{}, nil, err
+	}
+	buildTag = releaseReachabilityCacheTag(buildTag, releaseReachable)
 	objectsByModule := make(map[string]*Object, len(modules))
 	memoryPlanDigests := map[string]string{}
 	memoryLoweringDigests := map[string]string{}

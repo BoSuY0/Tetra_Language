@@ -2,10 +2,12 @@ package compiler_test
 
 import (
 	"debug/elf"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +105,70 @@ func TestSystemLinkRejectsTrustedRuntimeOptions(t *testing.T) {
 		}
 		if _, err := os.Stat(output); !os.IsNotExist(err) {
 			t.Fatalf("rejected build must not create its output: %v", err)
+		}
+	}
+}
+
+func TestSystemLinkReleaseCacheKeepsReachableExports(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("Linux AMD64 system compiler required")
+	}
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("system C compiler unavailable")
+	}
+	root := t.TempDir()
+	testkit.WriteFiles(t, root, map[string]string{
+		"shared.t4": `module shared
+extern "C":
+    func getpid() -> c_int
+pub func first() -> Int
+uses link:
+    unsafe:
+        let pid = getpid()
+        if pid > 0:
+            return 11
+    return 1
+pub func second() -> Int
+uses link:
+    unsafe:
+        let pid = getpid()
+        if pid > 0:
+            return 22
+    return 2
+`,
+		"first.t4": `module first
+import shared
+func main() -> Int
+uses link:
+    return shared.first()
+`,
+		"second.t4": `module second
+import shared
+func main() -> Int
+uses link:
+    return shared.second()
+`,
+	})
+	options := compiler.BuildOptions{Jobs: 1, Linker: "cc", ReleaseOptimize: true}
+	for _, fixture := range []struct {
+		name     string
+		code     int
+		cacheHit bool
+	}{{"first", 11, false}, {"second", 22, false}, {"second", 22, true}} {
+		input := filepath.Join(root, fixture.name+".t4")
+		output := filepath.Join(root, fixture.name+".exe")
+		stats, err := compiler.BuildFileWithStatsOpt(input, output, "linux-x64", options)
+		if err != nil {
+			t.Fatalf("build %s: %v", fixture.name, err)
+		}
+		if slices.Contains(stats.CacheHits, "shared") != fixture.cacheHit {
+			t.Fatalf("build %s with shared cache hit %v: %v", fixture.name,
+				fixture.cacheHit, stats.CacheHits)
+		}
+		log, err := exec.CommandContext(t.Context(), output).CombinedOutput()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != fixture.code {
+			t.Fatalf("run %s: %v, want exit %d\n%s", fixture.name, err, fixture.code, log)
 		}
 	}
 }
