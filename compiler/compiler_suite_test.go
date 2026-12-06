@@ -32,7 +32,6 @@ import (
 	"tetra_language/compiler/internal/semantics"
 	"tetra_language/compiler/internal/testkit"
 	ctarget "tetra_language/compiler/target"
-	"tetra_language/internal/evidencestop"
 	"time"
 )
 
@@ -29232,13 +29231,11 @@ func runBinaryOrSkipUnsupportedTarget(t *testing.T, path string) (string, int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
+	cmd := exec.CommandContext(ctx, path)
 	var out bytes.Buffer
-	err := evidencestop.RunRetryLaunch(func() *exec.Cmd {
-		cmd := exec.CommandContext(ctx, path)
-		cmd.Stdout, cmd.Stderr = &out, &out
-		return cmd
-	})
-	if err != nil {
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := testkit.RunCommandContinuingEvidenceStops(cmd); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			t.Fatalf("target binary timed out after 2s: %s output=%q", path, out.String())
 		}
@@ -29260,7 +29257,7 @@ func runBinaryOrSkipUnsupportedTarget(t *testing.T, path string) (string, int) {
 		}
 		t.Fatalf("run binary: %v", err)
 	}
-	return out.String(), 0
+	return out.String(), cmd.ProcessState.ExitCode()
 }
 
 func findIRFunc(t *testing.T, funcs []IRFunc, name string) IRFunc {

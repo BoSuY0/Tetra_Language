@@ -91,7 +91,24 @@ func TestLiveOnlyResultsCannotPass(t *testing.T) {
 }
 
 func TestLiveOnlyDoesNotRequireRunnablePreflight(t *testing.T) {
-	root, _ := liveFixture(t)
+	// Preflight checks repository free space. The test TMPDIR can be a small tmpfs.
+	base, err := filepath.Abs("../../../.cache")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.MkdirTemp(base, "verify-live-preflight-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Errorf("remove live-only fixture: %v", err)
+		}
+	})
+	writeLiveFixture(t, root)
 	oldFS := filesystemIsBtrfs
 	t.Cleanup(func() { filesystemIsBtrfs = oldFS })
 	filesystemIsBtrfs = func(string) (bool, error) { return true, nil }

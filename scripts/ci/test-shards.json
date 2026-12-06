@@ -33,6 +33,7 @@
         "TestTetraBug0010DualBlockingRecvValueFanIn",
         "TestTimerReadyAndSelect2TaskTimerBuildAndRun",
         "TestWaitCompositionRuntimeSelfHostBuildAndRun",
+        "TestX86StagedTypedTaskRuntimeBuildsSelfHostRuntime",
         "TestYieldAllowsReadyTaskToRunBuildAndRun"
       ]
     },
