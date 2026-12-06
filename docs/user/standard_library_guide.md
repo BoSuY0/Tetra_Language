@@ -751,6 +751,9 @@ Entries:
   - Pass status: `0` when both `i32` values are equal
   - Fail status: `1` when they differ
 
+Use `assert_eq<T>` and `assert_ne<T>` for types with equality. Use `assert_ok`
+and `assert_err` to check for a zero or nonzero `Int` status, respectively.
+
 Use `testing.combine(lhs, rhs)` to merge status values. It returns `lhs` when
 `lhs` is non-zero, otherwise it returns `rhs`, so the first failing status is
 preserved and later checks run only as far as the caller chooses to evaluate
@@ -775,6 +778,48 @@ integer milliseconds or seconds and has no effects.
   overflow `Int`, it returns `2147483647`; otherwise it returns the summed
   millisecond duration. A negative `base` can still recover when a positive
   `delta` makes the sum non-negative.
+
+## Native Library Examples
+
+On Linux x86-64, build the file tools with:
+
+```sh
+./tetra build -o .cache/tfind examples/stdlib/tfind.tetra
+./tetra build -o .cache/tgrep examples/stdlib/tgrep.tetra
+```
+
+`tfind [--] ROOT [NAME]` walks directories without following symbolic links.
+If you supply `NAME`, it compares each entry's full name. `tgrep [-i] [--]
+NEEDLE [FILE]` searches a file or standard input. `-i` ignores ASCII letter
+case. The tool returns `1` if no line matches and `2` on error. It rejects
+lines longer than 1 MiB.
+
+`lib.core.os.args` reads NUL-separated arguments from Linux procfs into a caller
+buffer. `lib.core.cli` reads byte ranges from that buffer and respects `--`.
+`lib.core.fs` accepts NUL-terminated paths as byte slices, including paths with
+non-UTF-8 bytes. Pair each successful `open` with `close`. Use separate storage
+for each directory cursor and output buffer. For `read_all`, supply one byte
+beyond the maximum accepted length so the function can detect excess input.
+Use `mmap_read` only while the file size is stable. It unmaps before returning.
+
+`lib.core.string.StringBuf` owns its UTF-8 bytes. Its append operations return
+`false` when the input is malformed or does not fit. Use `copy_with_capacity`
+to make a larger buffer. `lib.core.fmt` writes decimal integers and substitutes
+string arguments into `{}` slots in a caller buffer. `lib.core.json.value`
+validates a complete JSON document and indexes it in a caller token table.
+It keeps numbers as source bytes. It does not reject duplicate object keys.
+
+On Linux x86-64, `instant_now` reads the monotonic clock and `system_time_now`
+reads UTC. Use `duration_between` with monotonic samples and `format_iso8601`
+with UTC samples. `lib.core.crypto.fill_random` fills a caller buffer with
+bytes from the Linux kernel. If it returns an error, discard the partial data.
+
+`lib.core.tls` uses system OpenSSL. Build ordinary native programs that use this
+module with `--linker=cc -l ssl -l crypto`. This link mode cannot use the
+authenticated Tetra allocator. The client uses the system trust store by default
+and verifies the server DNS name. Close each context and stream once, and close
+the underlying socket separately. Configure socket timeouts and handle SIGPIPE
+before using the blocking transport.
 
 ## Experimental Mirrors
 

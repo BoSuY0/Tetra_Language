@@ -1,0 +1,116 @@
+// Exchange HTTP over TLS 1.3 on an already connected descriptor (fd 3).
+module examples.stdlib.tls_socket
+
+import lib.core.tls as tls
+
+var response: [16384]u8
+
+extern "C":
+    func getenv(name: *const u8) -> *const u8
+
+func mode() -> Int
+uses link:
+    unsafe:
+        let key = "TETRA_TLS_TEST_MODE\x00"
+        let value = getenv(key.ptr as *const u8)
+        let nil: ptr = 0
+        if value as ptr == nil:
+            return 0
+        return value.read() as Int
+
+func verify_response(stream: borrow tls.Stream) -> Bool
+uses io, link:
+    var total: Int = 0
+    while total < response.len:
+        var got: Int = 0
+        unsafe:
+            let output = __method.offset(response.ptr as *mut u8, total as isize)
+            got = tls.read_raw(stream, output, response.len - total)
+        if got < 0:
+            return false
+        if got == 0:
+            break
+        total = total + got
+    let success = "HTTP/1.1 200 "
+    if total < success.len:
+        return false
+    var i: Int = 0
+    for byte in success:
+        if response[i] != byte:
+            return false
+        i = i + 1
+    while i + 3 < total:
+        if response[i] == 13 && response[i + 1] == 10:
+            if response[i + 2] == 13 && response[i + 3] == 10:
+                i = i + 4
+                let body = "{\"ok\":true}"
+                if total - i != body.len:
+                    return false
+                for expected in body:
+                    if response[i] != expected:
+                        return false
+                    i = i + 1
+                return true
+        i = i + 1
+    return false
+
+func client(test_mode: Int) -> Int
+uses io, link:
+    var trust: String = "ca.pem\x00"
+    if test_mode == 117:
+        trust = "wrong-ca.pem\x00"
+    var ctx = tls.client_context(trust)
+    defer:
+        tls.close_context(ctx)
+    if ctx.status != 0:
+        return 1
+    var host: String = "localhost\x00"
+    if test_mode == 109:
+        host = "mismatch.invalid\x00"
+    var stream = tls.connect(ctx, 3, host)
+    defer:
+        tls.close(stream)
+    if test_mode == 109 || test_mode == 117:
+        if stream.status == tls.VERIFICATION:
+            return 0
+        return 2
+    if stream.status != 0:
+        return 3
+    let request = "GET /api HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    if tls.write_text(stream, request) != request.len || !verify_response(stream):
+        return 4
+    let closed = tls.shutdown(stream)
+    if closed < 0:
+        return 5
+    return 0
+
+func server() -> Int
+uses io, link:
+    var ctx = tls.server_context("certificate.pem\x00", "key.pem\x00")
+    defer:
+        tls.close_context(ctx)
+    if ctx.status != 0:
+        return 6
+    var stream = tls.accept(ctx, 3)
+    defer:
+        tls.close(stream)
+    if stream.status != 0:
+        return 7
+    unsafe:
+        let request = tls.read_raw(stream, response.ptr as *mut u8, response.len)
+        if request <= 0:
+            return 8
+    let head = "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n"
+    if tls.write_text(stream, head) != head.len || tls.write_text(stream, "{\"ok\":true}") != 11:
+        return 9
+    let closed = tls.shutdown(stream)
+    if closed < 0:
+        return 10
+    return 0
+
+func main() -> Int
+uses io, link:
+    let test_mode = mode()
+    if test_mode == 115:
+        return server()
+    return client(test_mode)

@@ -25,3 +25,43 @@ func clamp_i32(value: Int, lo: Int, hi: Int) -> Int:
     if value > hi:
         return hi
     return value
+
+// The unsigned result can represent the magnitude of the smallest signed integer.
+func abs_i32(value: Int) -> u32:
+    if value < 0:
+        return -(value + 1) as u32 + 1u32
+    return value as u32
+
+func abs_i64(value: i64) -> u64:
+    if value < 0i64:
+        return -(value + 1i64) as u64 + 1u64
+    return value as u64
+
+func abs_u64(value: u64) -> u64:
+    return value
+
+func min_i64(a: i64, b: i64) -> i64:
+    if a < b:
+        return a
+    return b
+
+func max_i64(a: i64, b: i64) -> i64:
+    if a > b:
+        return a
+    return b
+
+func clamp_i64(value: i64, lo: i64, hi: i64) -> i64:
+    return min_i64(max_i64(value, lo), hi)
+
+func min_u64(a: u64, b: u64) -> u64:
+    if a < b:
+        return a
+    return b
+
+func max_u64(a: u64, b: u64) -> u64:
+    if a > b:
+        return a
+    return b
+
+func clamp_u64(value: u64, lo: u64, hi: u64) -> u64:
+    return min_u64(max_u64(value, lo), hi)

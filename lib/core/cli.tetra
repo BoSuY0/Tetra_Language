@@ -1,0 +1,63 @@
+module lib.core.cli
+
+pub struct ArgCursor:
+    offset: Int
+    options: Bool
+
+pub struct Arg:
+    kind: Int
+    start: Int
+    length: Int
+
+pub func start() -> ArgCursor:
+    return ArgCursor(offset: 0, options: true)
+
+pub func after_program(input: borrow []u8, length: Int) -> ArgCursor
+uses mem:
+    var cursor = ArgCursor(offset: 0, options: false)
+    let program = next(cursor, input, length)
+    cursor.options = true
+    return cursor
+
+pub func positional() -> Int:
+    return 1
+
+pub func flag() -> Int:
+    return 2
+
+// Read one NUL-separated argument. A negative kind marks malformed input.
+// Before --, a leading '-' marks a flag, except for the one-byte argument '-'.
+pub func next(cursor: inout ArgCursor, input: borrow []u8, length: Int) -> Arg
+uses mem:
+    if cursor.offset < 0 || length < cursor.offset || length > input.len:
+        return Arg(kind: -1, start: 0, length: 0)
+    while cursor.offset < length:
+        let begin = cursor.offset
+        var end = begin
+        while end < length && input[end] != 0:
+            end = end + 1
+        if end == length:
+            return Arg(kind: -1, start: 0, length: 0)
+        cursor.offset = end + 1
+        let size = end - begin
+        if cursor.options && size > 1 && input[begin] == 45:
+            if size == 2 && input[begin + 1] == 45:
+                cursor.options = false
+            else:
+                return Arg(kind: flag(), start: begin, length: size)
+        else:
+            return Arg(kind: positional(), start: begin, length: size)
+    return Arg(kind: 0, start: length, length: 0)
+
+pub func equals(input: borrow []u8, argument: Arg, spelling: borrow String) -> Bool
+uses mem:
+    if argument.length != spelling.len || argument.start < 0 || argument.start > input.len:
+        return false
+    if argument.length > input.len - argument.start:
+        return false
+    var at = argument.start
+    for expected in spelling:
+        if input[at] != expected:
+            return false
+        at = at + 1
+    return true

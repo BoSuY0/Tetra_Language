@@ -1,0 +1,67 @@
+module lib.core.os
+
+import lib.core.fs as fs
+import lib.sys.linux as linux
+
+// Read the Linux kernel's NUL-separated argv, including argv[0]. The caller owns output.
+// Return the byte count, or a negative Linux errno. Empty arguments are preserved.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func args(output: inout []u8) -> i64
+uses io, mem:
+    let path = "/proc/self/cmdline\x00"
+    var file = fs.File(descriptor: -1i64)
+    unsafe:
+        file.descriptor = linux.openat(
+            linux.AT_FDCWD as i64,
+            path.ptr as *const u8,
+            linux.O_CLOEXEC as u64,
+            0u32
+        )
+        while file.descriptor == -linux.EINTR as i64:
+            file.descriptor = linux.openat(
+                linux.AT_FDCWD as i64,
+                path.ptr as *const u8,
+                linux.O_CLOEXEC as u64,
+                0u32
+            )
+    if file.descriptor < 0i64:
+        return file.descriptor
+    let result = fs.read_all(file, output)
+    let closed = fs.close(file)
+    if result < 0i64:
+        return result
+    if closed < 0i64:
+        return closed
+    if result == 0i64 || output[result as Int - 1] != 0:
+        return -linux.EIO as i64
+    return result
+
+// Return the path length without its NUL terminator, or a negative Linux errno.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func cwd(output: inout []u8) -> i64
+uses io, mem:
+    if output.len == 0:
+        return -linux.EINVAL as i64
+    unsafe:
+        let result = linux.syscall2(79u64, output.ptr as u64, output.len as u64)
+        if result < 0i64:
+            return result
+        return result - 1i64
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func chdir(path: borrow []u8) -> i64
+uses io, mem:
+    if !fs.valid_c_path(path):
+        return -linux.EINVAL as i64
+    unsafe:
+        return linux.syscall1(80u64, path.ptr as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func pid() -> i64
+uses io:
+    return linux.syscall0(39u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func exit(status: Int) -> Int
+uses io:
+    return linux.syscall1(231u64, status as u64) as Int

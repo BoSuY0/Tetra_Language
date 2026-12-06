@@ -113,3 +113,37 @@ uses mem:
             return map.values[index]
         index = index + 1
     return fallback
+
+// Sort copyable elements in place. The comparator must define a strict weak order.
+// Heap sort uses constant space and O(n log n) comparisons, including on sorted input.
+func sort_by<T>(items: inout []T, less: fn(T, T) -> Bool) -> Int
+uses mem:
+    var start = items.len / 2
+    var end = items.len
+    while start > 0 || end > 1:
+        if start > 0:
+            start = start - 1
+        else:
+            end = end - 1
+            let maximum: T = items[0]
+            items[0] = items[end]
+            items[end] = maximum
+        var root = start
+        while root < end / 2:
+            var child = 2 * root + 1
+            if child + 1 < end && less(items[child], items[child + 1]):
+                child = child + 1
+            if !less(items[root], items[child]):
+                break
+            let parent: T = items[root]
+            items[root] = items[child]
+            items[child] = parent
+            root = child
+    return items.len
+
+func sort_i32(items: inout []i32) -> Int
+uses mem:
+    return sort_by<Int>(items, less_i32)
+
+func less_i32(a: Int, b: Int) -> Bool:
+    return a < b

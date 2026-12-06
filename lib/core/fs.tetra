@@ -1,0 +1,379 @@
+// Linux filesystem operations. A successful open returns a descriptor owned by the caller.
+module lib.core.fs
+
+import lib.core.io as io
+import lib.sys.linux as linux
+
+// The descriptor is negative on failure. Do not copy an open File and close both copies.
+pub struct File:
+    descriptor: i64
+
+pub struct DirCursor:
+    file: File
+    offset: Int
+    length: Int
+
+// A positive status describes a name in the caller's buffer until the next call.
+// Zero marks end of directory. A negative status is a Linux errno.
+pub struct DirEntry:
+    status: Int
+    start: Int
+    length: Int
+    kind: Int
+
+pub struct Metadata:
+    status: i64
+    mode: Int
+    size: u64
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+extension File:
+    func read(self: inout File, output: inout []u8, start: Int, count: Int) -> i64
+    uses io, mem:
+        return read(self, output, start, count)
+    func write(self: inout File, input: borrow []u8, start: Int, count: Int) -> i64
+    uses io, mem:
+        return write(self, input, start, count)
+    func seek(self: inout File, offset: i64, whence: Int) -> i64
+    uses io:
+        return seek(self, offset, whence)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+impl File: io.Reader
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+impl File: io.Writer
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+impl File: io.Seeker
+
+// A C path holds one trailing NUL byte, including in its slice length.
+pub func valid_c_path(path: borrow []u8) -> Bool
+uses mem:
+    if path.len < 2 || path.len > 4096 || path[path.len - 1] != 0:
+        return false
+    var i: Int = 0
+    while i < path.len - 1:
+        if path[i] == 0:
+            return false
+        i = i + 1
+    return true
+
+// Copy a byte window and add the terminator. Return an empty slice if the window is invalid.
+pub func c_path(bytes: borrow []u8, start: Int, length: Int) -> []u8
+uses alloc, mem:
+    var size: Int = 0
+    if start >= 0 && start <= bytes.len && length > 0 && length <= bytes.len - start:
+        if length <= 4095:
+            size = length + 1
+    var path = core.make_u8(size)
+    if size > 0:
+        var i: Int = 0
+        while i < length:
+            path[i] = bytes[start + i]
+            i = i + 1
+    return path
+
+// Join a terminated parent path and one name from a directory entry.
+pub func join(parent: borrow []u8, names: borrow []u8, start: Int, length: Int) -> []u8
+uses alloc, mem:
+    var separator: Int = 1
+    if parent.len > 1 && parent[parent.len - 2] == 47:
+        separator = 0
+    var size: Int = 0
+    if valid_c_path(parent) && start >= 0 && start <= names.len:
+        if length > 0 && length <= names.len - start && length <= 4096 - parent.len - separator:
+            size = parent.len + separator + length
+    var path = core.make_u8(size)
+    if size > 0:
+        var i: Int = 0
+        while i < parent.len - 1:
+            path[i] = parent[i]
+            i = i + 1
+        if separator == 1:
+            path[i] = 47
+            i = i + 1
+        var j: Int = 0
+        while j < length:
+            path[i + j] = names[start + j]
+            j = j + 1
+    return path
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func open_at(directory: i64, path: borrow []u8, flags: i32, mode: u32) -> File
+uses io, mem:
+    if !valid_c_path(path):
+        return File(descriptor: -linux.EINVAL as i64)
+    unsafe:
+        let address = path.ptr as *const u8
+        let options = (flags | linux.O_CLOEXEC) as u64
+        var descriptor = linux.openat(directory, address, options, mode)
+        while descriptor == -linux.EINTR as i64:
+            descriptor = linux.openat(directory, address, options, mode)
+        return File(descriptor: descriptor)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func open_options(path: borrow []u8, flags: i32, mode: u32) -> File
+uses io, mem:
+    return open_at(linux.AT_FDCWD as i64, path, flags, mode)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func open(path: borrow []u8) -> File
+uses io, mem:
+    return open_options(path, linux.O_RDONLY, 0u32)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func create(path: borrow []u8) -> File
+uses io, mem:
+    let flags = linux.O_WRONLY | linux.O_CREAT | linux.O_TRUNC
+    return open_options(path, flags, 0x1b6u32)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func close(file: inout File) -> i64
+uses io:
+    let descriptor = file.descriptor
+    file.descriptor = -1i64
+    if descriptor < 0i64:
+        return -9i64
+    // Linux releases the descriptor even if close reports EINTR. Do not retry.
+    return linux.close(descriptor)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func read(file: borrow File, output: inout []u8, start: Int, count: Int) -> i64
+uses io, mem:
+    return io.read(file.descriptor, output, start, count)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func write(file: borrow File, input: borrow []u8, start: Int, count: Int) -> i64
+uses io, mem:
+    return io.write(file.descriptor, input, start, count)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func seek(file: borrow File, offset: i64, whence: Int) -> i64
+uses io:
+    return linux.lseek(file.descriptor, offset, whence)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func sync_all(file: borrow File) -> i64
+uses io:
+    var status = linux.fsync(file.descriptor)
+    while status == -linux.EINTR as i64:
+        status = linux.fsync(file.descriptor)
+    return status
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func write_all(file: borrow File, input: borrow []u8) -> i64
+uses io, mem:
+    return io.write_all(file.descriptor, input, 0, input.len)
+
+// Read to EOF. Leave one extra byte in output to detect streams above its limit.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func read_all(file: borrow File, output: inout []u8) -> i64
+uses io, mem:
+    if output.len == 0:
+        return -linux.EINVAL as i64
+    var used: Int = 0
+    while used < output.len:
+        let count = io.read(file.descriptor, output, used, output.len - used)
+        if count < 0i64:
+            return count
+        if count == 0i64:
+            return used as i64
+        used = used + count as Int
+    // The extra byte distinguishes a full buffer from a truncated stream.
+    return -27i64
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func read_file(path: borrow []u8, output: inout []u8) -> i64
+uses io, mem:
+    var file = open(path)
+    if file.descriptor < 0i64:
+        return file.descriptor
+    let total = read_all(file, output)
+    let closed = close(file)
+    if total >= 0i64 && closed < 0i64:
+        return closed
+    return total
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func write_file(path: borrow []u8, input: borrow []u8) -> i64
+uses io, mem:
+    var file = create(path)
+    if file.descriptor < 0i64:
+        return file.descriptor
+    let total = write_all(file, input)
+    let closed = close(file)
+    if total >= 0i64 && closed < 0i64:
+        return closed
+    return total
+
+// Check whether the named file exists without opening it. Follow symbolic links.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func exists(path: borrow []u8) -> Bool
+uses io, mem:
+    if !valid_c_path(path):
+        return false
+    unsafe:
+        return linux.syscall3(269u64, linux.AT_FDCWD as u64, path.ptr as u64, 0u64) == 0i64
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func remove_file(path: borrow []u8) -> i64
+uses io, mem:
+    if !valid_c_path(path):
+        return -linux.EINVAL as i64
+    unsafe:
+        return linux.syscall3(263u64, linux.AT_FDCWD as u64, path.ptr as u64, 0u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func rename(old_path: borrow []u8, new_path: borrow []u8) -> i64
+uses io, mem:
+    if !valid_c_path(old_path) || !valid_c_path(new_path):
+        return -linux.EINVAL as i64
+    unsafe:
+        let at_cwd = linux.AT_FDCWD as u64
+        return linux.syscall4(264u64, at_cwd, old_path.ptr as u64, at_cwd, new_path.ptr as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func mkdir_prefix(path: *const u8, mode: u32) -> i64
+uses io:
+    let cwd = linux.AT_FDCWD as i64
+    unsafe:
+        let result = linux.syscall3(258u64, cwd as u64, path as u64, mode as u64)
+        if result != -17i64:
+            return result
+        // O_PATH avoids requiring read permission on a directory that already exists.
+        let flags = (linux.O_DIRECTORY | linux.O_CLOEXEC | 0x200000) as u64
+        var fd = linux.openat(cwd, path, flags, 0u32)
+        while fd == -linux.EINTR as i64:
+            fd = linux.openat(cwd, path, flags, 0u32)
+        if fd < 0i64:
+            return fd
+        return linux.close(fd)
+
+// Create missing directories. The caller's terminated path is unchanged on return.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func create_dir_all(path: inout []u8, mode: u32) -> i64
+uses io, mem:
+    if !valid_c_path(path):
+        return -linux.EINVAL as i64
+    var i: Int = 1
+    while i < path.len:
+        if (path[i] == 47 || i == path.len - 1) && path[i - 1] != 47:
+            let saved = path[i]
+            path[i] = 0
+            var result: i64 = 0i64
+            unsafe:
+                result = mkdir_prefix(path.ptr as *const u8, mode)
+            path[i] = saved
+            if result < 0i64:
+                return result
+        i = i + 1
+    return 0i64
+
+// Map a private, read-only window, copy it, and unmap it before returning.
+// The offset must be page-aligned. The caller must keep the file size stable.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func mmap_read(file: borrow File, offset: i64, output: inout []u8) -> Int
+uses alloc, io, mem:
+    if offset < 0i64:
+        return -linux.EINVAL
+    let stat = metadata(file)
+    if stat.status < 0i64:
+        return stat.status as Int
+    let start = offset as u64
+    if start > stat.size || output.len as u64 > stat.size - start:
+        return -linux.EINVAL
+    if output.len == 0:
+        return 0
+    let protection = linux.PROT_READ as u64
+    let flags = linux.MAP_PRIVATE as u64
+    let length = output.len as usize
+    let address = linux.mmap(0usize, length, protection, flags, file.descriptor, start)
+    if address < 0i64:
+        return address as Int
+    unsafe:
+        let base = address as *const u8
+        var i: Int = 0
+        while i < output.len:
+            output[i] = __method.read(base.offset(i as isize))
+            i = i + 1
+    let result = linux.munmap(address as usize, length)
+    if result < 0i64:
+        return result as Int
+    return output.len
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func read_dir(file: File) -> DirCursor:
+    return DirCursor(file: file, offset: 0, length: 0)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func refill(cursor: inout DirCursor, buffer: inout []u8) -> Int
+uses io, mem:
+    unsafe:
+        let address = buffer.ptr as *mut u8
+        let size = buffer.len as usize
+        var count = linux.getdents64(cursor.file.descriptor, address, size)
+        while count == -linux.EINTR as i64:
+            count = linux.getdents64(cursor.file.descriptor, address, size)
+        cursor.offset = 0
+        cursor.length = count as Int
+        return cursor.length
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func next_entry(cursor: inout DirCursor, buffer: inout []u8) -> DirEntry
+uses io, mem:
+    if cursor.offset < 0 || cursor.length > buffer.len:
+        return DirEntry(status: -22, start: 0, length: 0, kind: 0)
+    while true:
+        if cursor.offset >= cursor.length:
+            let got = refill(cursor, buffer)
+            if got <= 0:
+                return DirEntry(status: got, start: 0, length: 0, kind: 0)
+        let offset = cursor.offset
+        // linux_dirent64 has d_reclen at byte 16, d_type at 18, and d_name at 19.
+        if cursor.length - offset < 20:
+            return DirEntry(status: -5, start: 0, length: 0, kind: 0)
+        let size = buffer[offset + 16] as Int + 256 * buffer[offset + 17] as Int
+        if size < 20 || size > cursor.length - offset:
+            return DirEntry(status: -5, start: 0, length: 0, kind: 0)
+        let start = offset + 19
+        let end = offset + size
+        var finish = start
+        while finish < end && buffer[finish] != 0:
+            finish = finish + 1
+        if finish == start || finish == end:
+            return DirEntry(status: -5, start: 0, length: 0, kind: 0)
+        cursor.offset = end
+        let length = finish - start
+        let dot = buffer[start] == 46 && length == 1
+        let dotdot = length == 2 && buffer[start] == 46 && buffer[start + 1] == 46
+        if !dot && !dotdot:
+            return DirEntry(status: 1, start: start, length: length, kind: buffer[offset + 18])
+    return DirEntry(status: -5, start: 0, length: 0, kind: 0)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func metadata(file: borrow File) -> Metadata
+uses alloc, io, mem:
+    let name = "\x00"
+    var stat = core.make_u8(256)
+    unsafe:
+        let result = linux.syscall5(
+            332u64,
+            file.descriptor as u64,
+            name.ptr as u64,
+            0x1000u64,
+            0x203u64,
+            stat.ptr as u64
+        )
+        if result < 0i64:
+            return Metadata(status: result, mode: 0, size: 0u64)
+        let mask = stat.ptr as *const u32
+        if mask.read() & 0x203u32 != 0x203u32:
+            return Metadata(status: -linux.EIO as i64, mode: 0, size: 0u64)
+        let words = stat.ptr as *const u16
+        let longs = stat.ptr as *const u64
+        return Metadata(
+            status: 0i64,
+            mode: __method.read(words.offset(14isize)) as Int,
+            size: __method.read(longs.offset(5isize)),
+        )

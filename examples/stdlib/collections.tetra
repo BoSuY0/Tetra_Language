@@ -1,0 +1,30 @@
+module examples.stdlib.collections
+
+import lib.core.collections as collections
+
+func descending(a: Int, b: Int) -> Bool:
+    return a > b
+
+func main() -> Int
+uses alloc, mem:
+    var items = core.make_i32(7)
+    items[0] = 42
+    items[1] = -2147483648
+    items[2] = 42
+    items[3] = -1
+    items[4] = 0
+    items[5] = 2147483647
+    items[6] = 1
+    if collections.sort_i32(items) != 7:
+        return 1
+    if items[0] != -2147483648 || items[1] != -1 || items[2] != 0 || items[3] != 1:
+        return 2
+    if items[4] != 42 || items[5] != 42 || items[6] != 2147483647:
+        return 3
+    if collections.sort_by<Int>(items, descending) != 7:
+        return 4
+    if items[0] != 2147483647 || items[1] != 42 || items[2] != 42 || items[3] != 1:
+        return 5
+    if items[4] != 0 || items[5] != -1 || items[6] != -2147483648:
+        return 6
+    return 0

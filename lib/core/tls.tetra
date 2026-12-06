@@ -1,0 +1,338 @@
+// TLS 1.3 through system OpenSSL. Link with --linker=cc -l ssl -l crypto.
+// Close each successful context or stream once. Do not copy open handles.
+module lib.core.tls
+
+pub struct Context:
+    handle: ptr
+    server: Bool
+    pub status: Int
+
+pub struct Stream:
+    handle: ptr
+    pub status: Int
+
+pub const INVALID: Int = -100
+pub const CONFIGURATION: Int = -101
+pub const HANDSHAKE: Int = -102
+pub const VERIFICATION: Int = -103
+pub const WANT_READ: Int = -2
+pub const WANT_WRITE: Int = -3
+
+extern "C":
+    func TLS_client_method() -> ptr
+
+extern "C":
+    func TLS_server_method() -> ptr
+
+extern "C":
+    func SSL_CTX_new(method: ptr) -> ptr
+
+extern "C":
+    func SSL_CTX_free(ctx: ptr) -> void
+
+extern "C":
+    func SSL_CTX_ctrl(ctx: ptr, command: c_int, argument: isize, buffer: ptr) -> isize
+
+extern "C":
+    func SSL_CTX_set_verify(ctx: ptr, mode: c_int, callback: ptr) -> void
+
+extern "C":
+    func SSL_CTX_set_default_verify_paths(ctx: ptr) -> c_int
+
+extern "C":
+    func SSL_CTX_load_verify_locations(ctx: ptr, file: *const u8, dir: ptr) -> c_int
+
+extern "C":
+    func SSL_CTX_use_certificate_chain_file(ctx: ptr, file: *const u8) -> c_int
+
+extern "C":
+    func SSL_CTX_use_PrivateKey_file(ctx: ptr, file: *const u8, format: c_int) -> c_int
+
+extern "C":
+    func SSL_CTX_check_private_key(ctx: ptr) -> c_int
+
+extern "C":
+    func BIO_new_socket(fd: c_int, close_flag: c_int) -> ptr
+
+extern "C":
+    func BIO_up_ref(bio: ptr) -> c_int
+
+extern "C":
+    func BIO_free(bio: ptr) -> c_int
+
+extern "C":
+    func SSL_new(ctx: ptr) -> ptr
+
+extern "C":
+    func SSL_free(ssl: ptr) -> void
+
+extern "C":
+    func SSL_set0_rbio(ssl: ptr, bio: ptr) -> void
+
+extern "C":
+    func SSL_set0_wbio(ssl: ptr, bio: ptr) -> void
+
+extern "C":
+    func SSL_set1_host(ssl: ptr, name: *const u8) -> c_int
+
+extern "C":
+    func SSL_set_hostflags(ssl: ptr, flags: u32) -> void
+
+extern "C":
+    func SSL_ctrl(ssl: ptr, command: c_int, argument: isize, buffer: ptr) -> isize
+
+extern "C":
+    func SSL_connect(ssl: ptr) -> c_int
+
+extern "C":
+    func SSL_accept(ssl: ptr) -> c_int
+
+extern "C":
+    func SSL_get_verify_result(ssl: ptr) -> isize
+
+extern "C":
+    func SSL_get_error(ssl: ptr, result: c_int) -> c_int
+
+extern "C":
+    func SSL_read(ssl: ptr, output: *mut u8, count: c_int) -> c_int
+
+extern "C":
+    func SSL_write(ssl: ptr, input: *const u8, count: c_int) -> c_int
+
+extern "C":
+    func SSL_shutdown(ssl: ptr) -> c_int
+
+extern "C":
+    func ERR_clear_error() -> void
+
+func c_string(text: borrow String) -> Bool:
+    if text.len < 2:
+        return false
+    var i: Int = 0
+    for byte in text:
+        if (byte == 0) != (i == text.len - 1):
+            return false
+        i = i + 1
+    return true
+
+func dns_name(text: borrow String) -> Bool:
+    if text.len > 254 || !c_string(text):
+        return false
+    var size: Int = 0
+    var hyphen: Bool = false
+    var letter: Bool = false
+    for byte in text:
+        if byte == 46 || byte == 0:
+            if size == 0 || hyphen:
+                return false
+            size = 0
+        else:
+            let lower = byte | 32
+            let alpha = lower >= 97 && lower <= 122
+            let digit = byte >= 48 && byte <= 57
+            hyphen = byte == 45
+            if !alpha && !digit && !hyphen || hyphen && size == 0 || size == 63:
+                return false
+            letter = letter || alpha
+            size = size + 1
+    return letter
+
+func new_context(server: Bool) -> Context
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        var method = TLS_client_method()
+        if server:
+            method = TLS_server_method()
+        let ctx = SSL_CTX_new(method)
+        if ctx == nil:
+            return Context(handle: nil, server: server, status: CONFIGURATION)
+        // SSL_CTRL_SET_{MIN,MAX}_PROTO_VERSION and TLS1_3_VERSION.
+        if SSL_CTX_ctrl(ctx, 123, 0x304isize, nil) != 1isize:
+            SSL_CTX_free(ctx)
+            return Context(handle: nil, server: server, status: CONFIGURATION)
+        if SSL_CTX_ctrl(ctx, 124, 0x304isize, nil) != 1isize:
+            SSL_CTX_free(ctx)
+            return Context(handle: nil, server: server, status: CONFIGURATION)
+        return Context(handle: ctx, server: server, status: 0)
+
+// Pass an empty string for the system trust store, or a NUL-terminated PEM CA path.
+pub func client_context(ca_file: borrow String) -> Context
+uses io, link:
+    let nil: ptr = 0
+    if ca_file.len != 0 && !c_string(ca_file):
+        return Context(handle: nil, server: false, status: INVALID)
+    let ctx = new_context(false)
+    if ctx.status != 0:
+        return ctx
+    unsafe:
+        SSL_CTX_set_verify(ctx.handle, 1, nil)
+        var loaded: Int = 0
+        if ca_file.len == 0:
+            loaded = SSL_CTX_set_default_verify_paths(ctx.handle)
+        else:
+            loaded = SSL_CTX_load_verify_locations(ctx.handle, ca_file.ptr as *const u8, nil)
+        if loaded != 1:
+            SSL_CTX_free(ctx.handle)
+            return Context(handle: nil, server: false, status: CONFIGURATION)
+    return ctx
+
+// Use NUL-terminated PEM paths. The certificate file may include its chain.
+pub func server_context(certificate: borrow String, private_key: borrow String) -> Context
+uses io, link:
+    let nil: ptr = 0
+    if !c_string(certificate) || !c_string(private_key):
+        return Context(handle: nil, server: true, status: INVALID)
+    let ctx = new_context(true)
+    if ctx.status != 0:
+        return ctx
+    unsafe:
+        let chain = SSL_CTX_use_certificate_chain_file(ctx.handle, certificate.ptr as *const u8)
+        if chain != 1:
+            SSL_CTX_free(ctx.handle)
+            return Context(handle: nil, server: true, status: CONFIGURATION)
+        let key = SSL_CTX_use_PrivateKey_file(ctx.handle, private_key.ptr as *const u8, 1)
+        if key != 1:
+            SSL_CTX_free(ctx.handle)
+            return Context(handle: nil, server: true, status: CONFIGURATION)
+        if SSL_CTX_check_private_key(ctx.handle) != 1:
+            SSL_CTX_free(ctx.handle)
+            return Context(handle: nil, server: true, status: CONFIGURATION)
+    return ctx
+
+// Close a context once. Existing streams keep their own OpenSSL reference.
+pub func close_context(ctx: inout Context) -> void
+uses link:
+    let nil: ptr = 0
+    if ctx.handle != nil:
+        unsafe:
+            SSL_CTX_free(ctx.handle)
+        ctx.handle = nil
+        ctx.status = INVALID
+
+func attach(ctx: borrow Context, fd: Int) -> Stream
+uses link:
+    let nil: ptr = 0
+    if ctx.handle == nil || fd < 0:
+        return Stream(handle: nil, status: INVALID)
+    unsafe:
+        let ssl = SSL_new(ctx.handle)
+        if ssl == nil:
+            return Stream(handle: nil, status: CONFIGURATION)
+        let bio = BIO_new_socket(fd, 0)
+        if bio == nil:
+            SSL_free(ssl)
+            return Stream(handle: nil, status: CONFIGURATION)
+        if BIO_up_ref(bio) != 1:
+            let freed = BIO_free(bio)
+            SSL_free(ssl)
+            return Stream(handle: nil, status: CONFIGURATION)
+        SSL_set0_rbio(ssl, bio)
+        SSL_set0_wbio(ssl, bio)
+        return Stream(handle: ssl, status: 0)
+
+// Use a blocking socket with caller-configured timeouts and SIGPIPE handling.
+// The descriptor stays open until its owner closes it.
+pub func connect(ctx: borrow Context, fd: Int, hostname: borrow String) -> Stream
+uses io, link:
+    let nil: ptr = 0
+    if ctx.server || !dns_name(hostname):
+        return Stream(handle: nil, status: INVALID)
+    let stream = attach(ctx, fd)
+    if stream.status != 0:
+        return stream
+    unsafe:
+        let ssl = stream.handle
+        SSL_set_hostflags(ssl, 4u32)
+        let host = hostname.ptr as *const u8
+        if SSL_set1_host(ssl, host) != 1 || SSL_ctrl(ssl, 55, 0isize, host as ptr) != 1isize:
+            SSL_free(ssl)
+            return Stream(handle: nil, status: CONFIGURATION)
+        ERR_clear_error()
+        let opened = SSL_connect(ssl)
+        let verified = SSL_get_verify_result(ssl) == 0isize
+        if !verified || opened != 1:
+            SSL_free(ssl)
+            if !verified:
+                return Stream(handle: nil, status: VERIFICATION)
+            return Stream(handle: nil, status: HANDSHAKE)
+    return stream
+
+pub func accept(ctx: borrow Context, fd: Int) -> Stream
+uses io, link:
+    let nil: ptr = 0
+    if !ctx.server:
+        return Stream(handle: nil, status: INVALID)
+    let stream = attach(ctx, fd)
+    if stream.status != 0:
+        return stream
+    unsafe:
+        ERR_clear_error()
+        if SSL_accept(stream.handle) != 1:
+            SSL_free(stream.handle)
+            return Stream(handle: nil, status: HANDSHAKE)
+    return stream
+
+// The caller must provide count bytes of writable storage. Zero is a verified TLS EOF.
+pub func read_raw(stream: borrow Stream, output: *mut u8, count: Int) -> Int
+uses io, link:
+    let nil: ptr = 0
+    unsafe:
+        if stream.handle == nil || output as ptr == nil || count <= 0:
+            return INVALID
+        ERR_clear_error()
+        let got = SSL_read(stream.handle, output, count)
+        if got > 0:
+            return got
+        let code = SSL_get_error(stream.handle, got)
+        if code == 6:
+            return 0
+        return -code
+
+// The caller must provide count bytes of readable storage.
+pub func write_raw(stream: borrow Stream, input: *const u8, count: Int) -> Int
+uses io, link:
+    let nil: ptr = 0
+    unsafe:
+        if stream.handle == nil || input as ptr == nil || count <= 0:
+            return INVALID
+        ERR_clear_error()
+        let wrote = SSL_write(stream.handle, input, count)
+        if wrote > 0:
+            return wrote
+        return -SSL_get_error(stream.handle, wrote)
+
+pub func write_text(stream: borrow Stream, text: borrow String) -> Int
+uses io, link:
+    var offset: Int = 0
+    unsafe:
+        let base = text.ptr as *const u8
+        while offset < text.len:
+            let wrote = write_raw(stream, base.offset(offset as isize), text.len - offset)
+            if wrote <= 0:
+                return wrote
+            offset = offset + wrote
+    return offset
+
+// Send close_notify. One means both alerts arrived. Zero means only our alert was sent.
+pub func shutdown(stream: borrow Stream) -> Int
+uses io, link:
+    let nil: ptr = 0
+    if stream.handle == nil:
+        return INVALID
+    unsafe:
+        ERR_clear_error()
+        let result = SSL_shutdown(stream.handle)
+        if result >= 0:
+            return result
+        return -SSL_get_error(stream.handle, result)
+
+// Free once. The caller may shut down TLS first and must close the descriptor separately.
+pub func close(stream: inout Stream) -> void
+uses link:
+    let nil: ptr = 0
+    if stream.handle != nil:
+        unsafe:
+            SSL_free(stream.handle)
+        stream.handle = nil
+        stream.status = INVALID

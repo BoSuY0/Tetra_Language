@@ -17,9 +17,20 @@ func assert_false(value: Bool) -> Int:
     return 0
 
 func assert_eq_i32(actual: Int, expected: Int) -> Int:
-    if actual == expected:
-        return 0
-    return 1
+    return assert_eq<Int>(actual, expected)
+
+func assert_eq<T>(actual: borrow T, expected: borrow T) -> Int:
+    return assert_true(actual == expected)
+
+func assert_ne<T>(actual: borrow T, unexpected: borrow T) -> Int:
+    return assert_true(actual != unexpected)
+
+// Status assertions follow the test runner convention: zero means success.
+func assert_ok(status: Int) -> Int:
+    return assert_true(status == 0)
+
+func assert_err(status: Int) -> Int:
+    return assert_true(status != 0)
 
 func combine(lhs: Int, rhs: Int) -> Int:
     if lhs != 0:

@@ -1,0 +1,65 @@
+// Run in an empty temporary directory. The fixture creates a scratch subdirectory.
+module examples.stdlib.files
+
+import lib.core.fs as fs
+import lib.core.os as os
+
+func path(text: borrow String) -> []u8
+uses alloc, mem:
+    var output = core.make_u8(text.len + 1)
+    var i: Int = 0
+    for byte in text:
+        output[i] = byte
+        i = i + 1
+    return output
+
+func verify_file(name: borrow []u8, output: inout []u8) -> Int
+uses alloc, io, mem:
+    var file = fs.open(name)
+    if file.descriptor < 0i64:
+        return 4
+    let stat = fs.metadata(file)
+    if stat.status != 0i64 || stat.size != 3u64 || stat.mode & 0xf000 != 0x8000:
+        return 5
+    if fs.seek(file, 1i64, 0) != 1i64 || fs.read(file, output, 0, 1) != 1i64 || output[0] != 42:
+        return 6
+    var mapped = core.make_u8(3)
+    let read = fs.mmap_read(file, 0i64, mapped)
+    let closed = fs.close(file)
+    if read != 3 || closed != 0i64 || mapped[1] != 42:
+        return 8
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    var directory = path("scratch/inside")
+    if fs.create_dir_all(directory, 0x1c0u32) != 0i64:
+        return 1
+    if fs.create_dir_all(directory, 0x1c0u32) != 0i64 || os.chdir(directory) != 0i64:
+        return 2
+    var cwd = core.make_u8(4096)
+    let written = os.cwd(cwd) as Int
+    if written <= 0 || cwd[written] != 0 || os.pid() <= 0i64:
+        return 3
+    let original = path("old file")
+    var content = core.make_u8(3)
+    content[0] = 11
+    content[1] = 42
+    content[2] = 7
+    if fs.write_file(original, content) != 3i64:
+        return 9
+    var output = core.make_u8(4)
+    let status = verify_file(original, output)
+    if status != 0:
+        return status
+    let renamed = path("new file")
+    if fs.rename(original, renamed) != 0i64 || fs.exists(original) || !fs.exists(renamed):
+        return 10
+    var short = core.make_u8(3)
+    if fs.read_file(renamed, short) != -27i64:
+        return 11
+    if fs.read_file(renamed, output) != 3i64 || output[0] != 11 || output[2] != 7:
+        return 12
+    if fs.remove_file(renamed) != 0i64 || fs.exists(renamed):
+        return 13
+    return 0

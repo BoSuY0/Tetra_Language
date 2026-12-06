@@ -1,0 +1,89 @@
+module lib.core.fmt
+
+pub protocol Display:
+    func display(self: borrow Self, output: inout []u8) -> Int uses mem
+
+pub protocol Debug:
+    func debug(self: borrow Self, output: inout []u8) -> Int uses mem
+
+pub const SYNTAX: Int = -1
+pub const CAPACITY: Int = -2
+pub const ARGUMENTS: Int = -3
+
+// Write signed or unsigned decimal text. Leave output unchanged on CAPACITY.
+pub func write_i64(value: i64, output: inout []u8) -> Int
+uses mem:
+    if value < 0i64:
+        let magnitude = -(value + 1i64) as u64 + 1u64
+        return decimal(magnitude, true, output)
+    return decimal(value as u64, false, output)
+
+pub func write_u64(value: u64, output: inout []u8) -> Int
+uses mem:
+    return decimal(value, false, output)
+
+func decimal(value: u64, sign: Bool, output: inout []u8) -> Int
+uses mem:
+    var length: Int = 1
+    var remaining = value
+    while remaining >= 10u64:
+        length = length + 1
+        remaining = remaining / 10u64
+    var begin: Int = 0
+    if sign:
+        begin = 1
+    let total = begin + length
+    if total > output.len:
+        return CAPACITY
+    if sign:
+        output[0] = 45
+    var i = total
+    remaining = value
+    while i > begin:
+        i = i - 1
+        output[i] = 48 + (remaining % 10u64) as Int
+        remaining = remaining / 10u64
+    return total
+
+// Substitute {} in argument order. Double a brace to write it literally.
+// Return the byte count or a negative status. On error, discard partial output.
+pub func format(template: borrow String, args: borrow []String, output: inout []u8) -> Int
+uses mem:
+    var argument: Int = 0
+    var used: Int = 0
+    var brace: Int = 0
+    for byte in template:
+        if brace == 123 && byte == 125:
+            if argument >= args.len:
+                return ARGUMENTS
+            let written = write_at(args[argument], output, used)
+            if written < 0:
+                return written
+            used = used + written
+            argument = argument + 1
+            brace = 0
+        else if brace == 0 && (byte == 123 || byte == 125):
+            brace = byte
+        else:
+            if brace != 0 && byte != brace:
+                return SYNTAX
+            if used == output.len:
+                return CAPACITY
+            output[used] = byte
+            used = used + 1
+            brace = 0
+    if brace != 0:
+        return SYNTAX
+    if argument != args.len:
+        return ARGUMENTS
+    return used
+
+func write_at(text: borrow String, output: inout []u8, start: Int) -> Int
+uses mem:
+    if text.len > output.len - start:
+        return CAPACITY
+    var i = start
+    for byte in text:
+        output[i] = byte
+        i = i + 1
+    return i - start

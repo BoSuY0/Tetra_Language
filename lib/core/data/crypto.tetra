@@ -12,6 +12,8 @@
 // ```
 module lib.core.crypto
 
+import lib.sys.linux as linux
+
 func interface_strength() -> Int:
     return 21
 
@@ -32,20 +34,31 @@ uses mem:
 
 func constant_time_eq_u8(lhs: []u8, rhs: []u8) -> Bool
 uses mem:
-    var lhs_count: Int = 0
-    for lhs_item in lhs:
-        lhs_count = lhs_count + lhs_item * 0
-        lhs_count = lhs_count + 1
-    var rhs_count: Int = 0
-    for rhs_item in rhs:
-        rhs_count = rhs_count + rhs_item * 0
-        rhs_count = rhs_count + 1
-    if lhs_count != rhs_count:
+    if lhs.len != rhs.len:
         return false
     var diff: Int = 0
     var i: Int = 0
-    while i < lhs_count:
-        if lhs[i] != rhs[i]:
-            diff = diff + 1
+    while i < lhs.len:
+        diff = diff | lhs[i] as Int ^ rhs[i] as Int
         i = i + 1
     return diff == 0
+
+// Fill the requested window from the kernel CSPRNG. Discard partial output on error.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func fill_random(output: inout []u8, start: Int, count: Int) -> Int
+uses io, mem:
+    if start < 0 || start > output.len || count < 0 || count > output.len - start:
+        return -linux.EINVAL
+    var done: Int = 0
+    unsafe:
+        let base = output.ptr as *mut u8
+        while done < count:
+            let address = base.offset((start + done) as isize)
+            let result = linux.syscall3(318u64, address as u64, (count - done) as u64, 0u64)
+            if result != -linux.EINTR as i64:
+                if result < 0i64:
+                    return result as Int
+                if result == 0i64:
+                    return -linux.EIO
+                done = done + result as Int
+    return done

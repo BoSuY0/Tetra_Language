@@ -6,7 +6,8 @@
 //     unsafe:
 //         let io_cap: cap.io = lib.core.io.capability_io()
 //         let allocator: raw.Allocator = core.memrt_allocator(mem)
-//         let allocation: raw.Allocation = try core.allocate_raw(raw.Layout(bytes: 4, alignment: 4), allocator, mem)
+//         let layout = raw.Layout(bytes: 4, alignment: 4)
+//         let allocation: raw.Allocation = try core.allocate_raw(layout, allocator, mem)
 //         let p: ptr = core.borrow_raw(allocation)
 //         let _: Int = lib.core.io.mmio_write_i32(p, 9, io_cap)
 //         let value: Int = lib.core.io.mmio_read_i32(p, io_cap)
@@ -16,17 +17,99 @@
 // ```
 module lib.core.io
 
-func capability_io() -> cap.io
+import lib.sys.linux as linux
+
+pub protocol Reader:
+    func read(self: inout Self, output: inout []u8, start: Int, count: Int) -> i64 uses io, mem
+
+pub protocol Writer:
+    func write(self: inout Self, input: borrow []u8, start: Int, count: Int) -> i64 uses io, mem
+
+pub protocol Seeker:
+    func seek(self: inout Self, offset: i64, whence: Int) -> i64 uses io
+
+pub func stdin() -> i64:
+    return 0i64
+
+pub func stdout() -> i64:
+    return 1i64
+
+pub func stderr() -> i64:
+    return 2i64
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func read(fd: i64, output: inout []u8, start: Int, count: Int) -> i64
+uses io, mem:
+    if start < 0 || start > output.len || count < 0 || count > output.len - start:
+        return -linux.EINVAL as i64
+    if count == 0:
+        return 0i64
+    unsafe:
+        let address = __method.offset(output.ptr as *mut u8, start as isize)
+        var status = linux.read(fd, address, count as usize)
+        while status == -linux.EINTR as i64:
+            status = linux.read(fd, address, count as usize)
+        return status
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func write(fd: i64, input: borrow []u8, start: Int, count: Int) -> i64
+uses io, mem:
+    if start < 0 || start > input.len || count < 0 || count > input.len - start:
+        return -linux.EINVAL as i64
+    if count == 0:
+        return 0i64
+    unsafe:
+        let address = __method.offset(input.ptr as *const u8, start as isize)
+        var status = linux.write(fd, address, count as usize)
+        while status == -linux.EINTR as i64:
+            status = linux.write(fd, address, count as usize)
+        return status
+
+// Write exactly count bytes, or return a negative Linux errno.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func write_all(fd: i64, input: borrow []u8, start: Int, count: Int) -> i64
+uses io, mem:
+    if start < 0 || start > input.len || count < 0 || count > input.len - start:
+        return -linux.EINVAL as i64
+    var done: Int = 0
+    while done < count:
+        let written = write(fd, input, start + done, count - done)
+        if written < 0i64:
+            return written
+        if written == 0i64:
+            return -linux.EIO as i64
+        done = done + written as Int
+    return count as i64
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func write_text(fd: i64, text: borrow String) -> i64
+uses io:
+    var done: Int = 0
+    unsafe:
+        let base = text.ptr as *const u8
+        while done < text.len:
+            let address = base.offset(done as isize)
+            let count = (text.len - done) as usize
+            let written = linux.write(fd, address, count)
+            if written != -linux.EINTR as i64:
+                if written < 0i64:
+                    return written
+                if written == 0i64:
+                    return -linux.EIO as i64
+                done = done + written as Int
+    return done as i64
+
+pub func capability_io() -> cap.io
 uses capability, io:
     unsafe:
         return core.cap_io()
 
-func mmio_read_i32(addr: ptr, io_cap: cap.io) -> Int
+pub func mmio_read_i32(addr: ptr, io_cap: cap.io) -> Int
 uses io, mmio:
     unsafe:
         return core.mmio_read_i32(addr, io_cap)
 
-func mmio_write_i32(addr: ptr, value: Int, io_cap: cap.io) -> Int
+pub func mmio_write_i32(addr: ptr, value: Int, io_cap: cap.io) -> Int
 uses io, mmio:
     unsafe:
         return core.mmio_write_i32(addr, value, io_cap)

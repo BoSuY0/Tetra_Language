@@ -29,9 +29,18 @@ pub repr(C) struct VfioDmaUnmap:
 
 pub const AT_FDCWD: i32 = -100
 pub const O_RDONLY: i32 = 0
+pub const O_WRONLY: i32 = 1
 pub const O_RDWR: i32 = 2
+pub const O_CREAT: i32 = 0x40
+pub const O_TRUNC: i32 = 0x200
+pub const O_APPEND: i32 = 0x400
 pub const O_NOCTTY: i32 = 0x100
+pub const O_DIRECTORY: i32 = 0x10000
+pub const O_NOFOLLOW: i32 = 0x20000
 pub const O_CLOEXEC: i32 = 0x80000
+pub const EINTR: i32 = 4
+pub const EIO: i32 = 5
+pub const EINVAL: i32 = 22
 pub const PROT_READ: i32 = 1
 pub const PROT_WRITE: i32 = 2
 pub const MAP_SHARED: i32 = 1
@@ -188,6 +197,24 @@ pub func write(fd: i64, buf: *const u8, size: usize) -> i64
 uses io:
     unsafe:
         return syscall3(1u64, fd as u64, buf as u64, size as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func lseek(fd: i64, offset: i64, whence: Int) -> i64
+uses io:
+    unsafe:
+        return syscall3(8u64, fd as u64, offset as u64, whence as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func fsync(fd: i64) -> i64
+uses io:
+    unsafe:
+        return syscall1(74u64, fd as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func getdents64(fd: i64, buf: *mut u8, size: usize) -> i64
+uses io:
+    unsafe:
+        return syscall3(217u64, fd as u64, buf as u64, size as u64)
 
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func ioctl(fd: i64, request: u64, arg: usize) -> i64

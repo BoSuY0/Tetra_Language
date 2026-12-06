@@ -1,0 +1,32 @@
+module examples.stdlib.format
+
+import lib.core.fmt as fmt
+import lib.core.testing as testing
+
+func main() -> Int
+uses alloc, mem:
+    var output = core.make_u8(20)
+    if fmt.write_i64(-9223372036854775808i64, output) != 20:
+        return 1
+    var i: Int = 0
+    for byte in "-9223372036854775808":
+        if output[i] != byte:
+            return 2
+        i = i + 1
+    var args = core.collection_new<String>(2)
+    let left = __method.copy("one")
+    let right = __method.copy("two")
+    args[0] = left
+    args[1] = right
+    if fmt.format("{{{}}}-{}", args, output) != 9:
+        return 3
+    i = 0
+    for expected in "{one}-two":
+        if expected != output[i]:
+            return 4
+        i = i + 1
+    if fmt.format("{}", args, output) != fmt.ARGUMENTS:
+        return 5
+    if fmt.format("{x}", args, output) != fmt.SYNTAX:
+        return 6
+    return testing.assert_eq<Int>(testing.assert_ne<Int>(1, 2), 0)

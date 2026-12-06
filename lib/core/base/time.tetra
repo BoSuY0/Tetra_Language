@@ -1,5 +1,4 @@
-// Stable v1 core time helpers promoted from lib.experimental.time.
-// Effects: none
+// Duration, clocks, and UTC formatting.
 // ```tetra doctest
 // func time_doctest() -> Int:
 //     let millis: Int = lib.core.time.millis_from_seconds(7)
@@ -9,26 +8,196 @@
 // ```
 module lib.core.time
 
-func millis_from_seconds(seconds: Int) -> Int:
+import lib.sys.linux as linux
+
+pub enum ClockError:
+    case system(Int)
+    case invalid_duration
+
+pub struct Duration:
+    seconds: i64
+    nanoseconds: Int
+
+pub struct MonotonicInstant:
+    seconds: i64
+    nanoseconds: Int
+
+pub struct SystemTime:
+    unix_seconds: i64
+    nanoseconds: Int
+
+struct ClockReading:
+    time: SystemTime
+    status: i64
+
+pub func duration(seconds: i64, nanoseconds: Int) -> Duration?:
+    if seconds < 0i64 || nanoseconds < 0 || nanoseconds >= 1000000000:
+        return none
+    return Duration(seconds: seconds, nanoseconds: nanoseconds)
+
+pub func duration_from_millis(milliseconds: i64) -> Duration?:
+    if milliseconds < 0i64:
+        return none
+    return duration(milliseconds / 1000i64, (milliseconds % 1000i64) as Int * 1000000)
+
+pub func duration_between(start: MonotonicInstant, end: MonotonicInstant) -> Duration?:
+    if start.seconds < 0i64 || start.nanoseconds < 0 || start.nanoseconds >= 1000000000:
+        return none
+    if end.seconds < start.seconds || end.nanoseconds < 0 || end.nanoseconds >= 1000000000:
+        return none
+    var seconds = end.seconds - start.seconds
+    var nanoseconds = end.nanoseconds - start.nanoseconds
+    if nanoseconds < 0:
+        seconds = seconds - 1i64
+        nanoseconds = nanoseconds + 1000000000
+    return duration(seconds, nanoseconds)
+
+pub func unix_time(seconds: i64, nanoseconds: Int) -> SystemTime?:
+    if nanoseconds < 0 || nanoseconds >= 1000000000:
+        return none
+    return SystemTime(unix_seconds: seconds, nanoseconds: nanoseconds)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func read_clock(clock: u64) -> ClockReading
+uses alloc, io, mem:
+    var storage = core.make_u8(16)
+    unsafe:
+        let status = linux.syscall2(228u64, clock, storage.ptr as u64)
+        let parts = storage.ptr as *const i64
+        let nanos = __method.read(parts.offset(1isize)) as Int
+        let value = SystemTime(unix_seconds: parts.read(), nanoseconds: nanos)
+        return ClockReading(time: value, status: status)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func instant_now() -> MonotonicInstant throws ClockError
+uses alloc, io, mem:
+    let reading = read_clock(1u64)
+    if reading.status != 0i64:
+        throw ClockError.system(-reading.status as Int)
+    let value = reading.time
+    return MonotonicInstant(seconds: value.unix_seconds, nanoseconds: value.nanoseconds)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func system_time_now() -> SystemTime throws ClockError
+uses alloc, io, mem:
+    let reading = read_clock(0u64)
+    if reading.status != 0i64:
+        throw ClockError.system(-reading.status as Int)
+    return reading.time
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func nanosleep(delay: Duration) -> i64
+uses alloc, io, mem:
+    var storage = core.make_u8(16)
+    unsafe:
+        let parts = storage.ptr as *mut i64
+        parts.write(delay.seconds)
+        let fraction = parts.offset(1isize)
+        fraction.write(delay.nanoseconds as i64)
+        let address = storage.ptr as u64
+        var status = linux.syscall2(35u64, address, address)
+        while status == -linux.EINTR as i64:
+            status = linux.syscall2(35u64, address, address)
+        return status
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func sleep(delay: Duration) -> Int throws ClockError
+uses alloc, io, mem:
+    if delay.seconds < 0i64 || delay.nanoseconds < 0 || delay.nanoseconds >= 1000000000:
+        throw ClockError.invalid_duration
+    let status = nanosleep(delay)
+    if status != 0i64:
+        throw ClockError.system(-status as Int)
+    return 0
+
+// Write YYYY-MM-DDTHH:MM:SS[.nnnnnnnnn]Z. Return -1 without writing on error.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func format_iso8601(utc: SystemTime, output: inout []u8) -> Int
+uses mem:
+    if utc.unix_seconds < -62167219200i64 || utc.unix_seconds >= 253402300800i64:
+        return -1
+    let nanos = utc.nanoseconds
+    if nanos < 0 || nanos >= 1000000000:
+        return -1
+    var size: Int = 20
+    if nanos != 0:
+        size = 30
+    if output.len < size:
+        return -1
+    var days = (utc.unix_seconds / 86400i64) as Int
+    var second = (utc.unix_seconds % 86400i64) as Int
+    if second < 0:
+        days = days - 1
+        second = second + 86400
+    // Shift to March so the leap day ends each year. Count complete 400-year cycles.
+    let shifted = days + 719468
+    var era = shifted / 146097
+    if shifted < 0:
+        era = (shifted - 146096) / 146097
+    let day_of_era = shifted - era * 146097
+    let leap_correction = day_of_era / 1460 - day_of_era / 36524 + day_of_era / 146096
+    let year_of_era = (day_of_era - leap_correction) / 365
+    var year = year_of_era + era * 400
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)
+    let march_month = (5 * day_of_year + 2) / 153
+    let day = day_of_year - (153 * march_month + 2) / 5 + 1
+    var month = march_month + 3
+    if month > 12:
+        month = month - 12
+        year = year + 1
+    output[0] = 48 + year / 1000
+    output[1] = 48 + year / 100 % 10
+    output[2] = 48 + year / 10 % 10
+    output[3] = 48 + year % 10
+    output[4] = 45
+    output[5] = 48 + month / 10
+    output[6] = 48 + month % 10
+    output[7] = 45
+    output[8] = 48 + day / 10
+    output[9] = 48 + day % 10
+    output[10] = 84
+    let hours = second / 3600
+    output[11] = 48 + hours / 10
+    output[12] = 48 + hours % 10
+    output[13] = 58
+    let minutes = second / 60 % 60
+    output[14] = 48 + minutes / 10
+    output[15] = 48 + minutes % 10
+    output[16] = 58
+    second = second % 60
+    output[17] = 48 + second / 10
+    output[18] = 48 + second % 10
+    if nanos != 0:
+        output[19] = 46
+        var fraction = nanos
+        var i: Int = 28
+        while i >= 20:
+            output[i] = 48 + fraction % 10
+            fraction = fraction / 10
+            i = i - 1
+    output[size - 1] = 90
+    return size
+
+pub func millis_from_seconds(seconds: Int) -> Int:
     if seconds < 0:
         return 0
     if seconds > 2147483:
         return 2147483647
     return seconds * 1000
 
-func seconds_from_millis(milliseconds: Int) -> Int:
+pub func seconds_from_millis(milliseconds: Int) -> Int:
     if milliseconds < 0:
         return 0
     return milliseconds / 1000
 
-func clamp_timeout_ms(value: Int, lo: Int, hi: Int) -> Int:
+pub func clamp_timeout_ms(value: Int, lo: Int, hi: Int) -> Int:
     if value < lo:
         return lo
     if value > hi:
         return hi
     return value
 
-func add_duration_ms(base: Int, delta: Int) -> Int:
+pub func add_duration_ms(base: Int, delta: Int) -> Int:
     if delta > 0:
         if base > 2147483647 - delta:
             return 2147483647

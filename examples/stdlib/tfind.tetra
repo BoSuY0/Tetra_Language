@@ -1,0 +1,93 @@
+module examples.stdlib.tfind
+
+import lib.core.cli as cli
+import lib.core.fs as fs
+import lib.core.io as io
+import lib.core.os as os
+import lib.sys.linux as linux
+
+func report(message: String) -> Int
+uses io:
+    io.write_text(io.stderr(), message)
+    return 2
+
+func print_path(path: borrow []u8) -> Bool
+uses io, mem:
+    let wrote = io.write_all(io.stdout(), path, 0, path.len - 1)
+    if wrote < 0i64:
+        return false
+    return io.write_text(io.stdout(), "\n") == 1i64
+
+func matches(names: borrow []u8, entry: fs.DirEntry, arguments: borrow []u8, name: cli.Arg) -> Bool
+uses mem:
+    if name.kind == 0:
+        return true
+    if entry.length != name.length:
+        return false
+    var i: Int = 0
+    while i < name.length:
+        if names[entry.start + i] != arguments[name.start + i]:
+            return false
+        i = i + 1
+    return true
+
+func walk(file: fs.File, parent: borrow []u8, arguments: borrow []u8, name: cli.Arg) -> Int
+uses alloc, io, mem:
+    var cursor = fs.read_dir(file)
+    var buffer = core.make_u8(4096)
+    while true:
+        let entry = fs.next_entry(cursor, buffer)
+        if entry.status < 0:
+            return report("tfind: cannot read directory\n")
+        if entry.status == 0:
+            return 0
+        let matches_name = matches(buffer, entry, arguments, name)
+        let might_be_dir = entry.kind == 4 || entry.kind == 0
+        if matches_name || might_be_dir:
+            let path = fs.join(parent, buffer, entry.start, entry.length)
+            if path.len == 0:
+                return report("tfind: path too long\n")
+            if matches_name && !print_path(path):
+                return report("tfind: cannot write path\n")
+            if might_be_dir:
+                let flags = linux.O_DIRECTORY | linux.O_NOFOLLOW
+                let child_name = fs.c_path(buffer, entry.start, entry.length)
+                var child = fs.open_at(file.descriptor, child_name, flags, 0u32)
+                if child.descriptor >= 0i64:
+                    let status = walk(child, path, arguments, name)
+                    let closed = fs.close(child)
+                    if status != 0:
+                        return status
+                    if closed < 0i64:
+                        return report("tfind: cannot close directory\n")
+                else:
+                    let not_dir = child.descriptor == -20i64 || child.descriptor == -40i64
+                    if entry.kind == 4 || !not_dir:
+                        return report("tfind: cannot open directory\n")
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    var arguments = core.make_u8(6291457)
+    let bytes = os.args(arguments)
+    if bytes < 0i64:
+        return report("tfind: cannot read arguments\n")
+    let length = bytes as Int
+    var cursor = cli.after_program(arguments, length)
+    let root = cli.next(cursor, arguments, length)
+    let name = cli.next(cursor, arguments, length)
+    let extra = cli.next(cursor, arguments, length)
+    if root.kind != cli.positional() || root.length == 0 || extra.kind != 0:
+        return report("usage: tfind [--] ROOT [NAME]\n")
+    if name.kind != 0 && name.kind != cli.positional():
+        return report("usage: tfind [--] ROOT [NAME]\n")
+    let path = fs.c_path(arguments, root.start, root.length)
+    let flags = linux.O_DIRECTORY | linux.O_NOFOLLOW
+    var file = fs.open_options(path, flags, 0u32)
+    if file.descriptor < 0i64:
+        return report("tfind: cannot open root\n")
+    let status = walk(file, path, arguments, name)
+    let closed = fs.close(file)
+    if status == 0 && closed < 0i64:
+        return report("tfind: cannot close root\n")
+    return status

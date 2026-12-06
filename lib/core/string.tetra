@@ -1,0 +1,342 @@
+// An owned UTF-8 buffer and UTF-8 decoding.
+module lib.core.string
+
+pub struct StringBuf:
+    storage: []u8
+    pub len: Int
+
+pub struct Character:
+    scalar: Int
+    width: Int
+
+pub struct Range:
+    start: Int
+    end: Int
+
+pub struct Line:
+    text: Range
+    next: Int
+
+pub struct ParsedU64:
+    value: u64
+    ok: Bool
+
+pub struct ParsedI64:
+    value: i64
+    ok: Bool
+
+struct Decimal:
+    magnitude: u64
+    negative: Bool
+    valid: Bool
+
+pub func new() -> StringBuf
+uses alloc, mem:
+    return with_capacity(32)
+
+pub func with_capacity(capacity: Int) -> StringBuf
+uses alloc, mem:
+    var size = capacity
+    if size < 32:
+        size = 32
+    return StringBuf(storage: core.make_u8(size), len: 0)
+
+pub func to_bytes(text: borrow StringBuf) -> []u8
+uses alloc, mem:
+    var output = core.make_u8(text.len)
+    var i: Int = 0
+    while i < text.len:
+        output[i] = text.storage[i]
+        i = i + 1
+    return output
+
+pub func utf8_width(bytes: borrow []u8, start: Int) -> Int
+uses mem:
+    if start < 0 || start >= bytes.len:
+        return 0
+    let first = bytes[start] as Int
+    if first < 128:
+        return 1
+    var width: Int = 0
+    var lower: Int = 128
+    var upper: Int = 191
+    if first >= 194 && first <= 223:
+        width = 2
+    else if first >= 224 && first <= 239:
+        width = 3
+        if first == 224:
+            lower = 160
+        if first == 237:
+            upper = 159
+    else if first >= 240 && first <= 244:
+        width = 4
+        if first == 240:
+            lower = 144
+        if first == 244:
+            upper = 143
+    else:
+        return 0
+    if width > bytes.len - start:
+        return 0
+    let second = bytes[start + 1] as Int
+    if second < lower || second > upper:
+        return 0
+    var i: Int = 2
+    while i < width:
+        let next = bytes[start + i] as Int
+        if next < 128 || next > 191:
+            return 0
+        i = i + 1
+    return width
+
+// Return the byte offset of the first malformed sequence, or -1 for valid UTF-8.
+pub func invalid_utf8_at(bytes: borrow []u8) -> Int
+uses mem:
+    var index: Int = 0
+    while index < bytes.len:
+        let width = utf8_width(bytes, index)
+        if width == 0:
+            return index
+        index = index + width
+    return -1
+
+pub func capacity(text: borrow StringBuf) -> Int:
+    return text.storage.len
+
+// Copy text into a buffer with room for at least the requested byte count.
+pub func copy_with_capacity(text: borrow StringBuf, needed: Int) -> StringBuf
+uses alloc, mem:
+    let old_capacity = text.storage.len
+    var capacity: Int = needed
+    if capacity < 32:
+        capacity = 32
+    if capacity <= old_capacity:
+        capacity = old_capacity
+    else if old_capacity <= 1073741823 && old_capacity * 2 > capacity:
+        capacity = old_capacity * 2
+    var bytes = core.make_u8(capacity)
+    var i: Int = 0
+    while i < text.len:
+        bytes[i] = text.storage[i]
+        i = i + 1
+    return StringBuf(storage: bytes, len: text.len)
+
+// Return false if the suffix is malformed or does not fit. Reserve more space to grow.
+pub func push_str(text: inout StringBuf, suffix: borrow String) -> Bool
+uses mem:
+    if suffix.len > text.storage.len - text.len:
+        return false
+    let start = text.len
+    var index: Int = 0
+    for byte in suffix:
+        text.storage[start + index] = byte
+        index = index + 1
+    let invalid = invalid_utf8_at(core.slice_window_u8(text.storage, start, index))
+    if invalid >= 0:
+        return false
+    text.len = start + index
+    return true
+
+pub func push_utf8(text: inout StringBuf, suffix: borrow []u8) -> Bool
+uses mem:
+    if suffix.len > text.storage.len - text.len || invalid_utf8_at(suffix) >= 0:
+        return false
+    let start = text.len
+    var i: Int = 0
+    while i < suffix.len:
+        text.storage[start + i] = suffix[i]
+        i = i + 1
+    text.len = start + i
+    return true
+
+pub func append(text: inout StringBuf, suffix: borrow StringBuf) -> Bool
+uses mem:
+    if suffix.len > text.storage.len - text.len:
+        return false
+    let start = text.len
+    var i: Int = 0
+    while i < suffix.len:
+        text.storage[start + i] = suffix.storage[i]
+        i = i + 1
+    text.len = start + i
+    return true
+
+pub func push_char(text: inout StringBuf, scalar: Int) -> Bool
+uses mem:
+    if scalar < 0 || scalar > 1114111 || scalar >= 55296 && scalar <= 57343:
+        return false
+    var width: Int = 1
+    if scalar >= 65536:
+        width = 4
+    else if scalar >= 2048:
+        width = 3
+    else if scalar >= 128:
+        width = 2
+    if width > text.storage.len - text.len:
+        return false
+    let start = text.len
+    var i = width - 1
+    var remaining = scalar
+    while i > 0:
+        text.storage[start + i] = 128 + remaining % 64
+        remaining = remaining / 64
+        i = i - 1
+    if width == 2:
+        remaining = remaining + 192
+    else if width == 3:
+        remaining = remaining + 224
+    else if width == 4:
+        remaining = remaining + 240
+    text.storage[start] = remaining
+    text.len = start + width
+    return true
+
+// Return width zero at the end of the input or at a malformed sequence.
+pub func next_char(bytes: borrow []u8, start: Int) -> Character
+uses mem:
+    let width = utf8_width(bytes, start)
+    if width == 0:
+        return Character(scalar: 0, width: 0)
+    var scalar = bytes[start] as Int
+    if width > 1:
+        scalar = scalar & 127 >> width
+    var i: Int = 1
+    while i < width:
+        scalar = scalar * 64 + (bytes[start + i] as Int & 63)
+        i = i + 1
+    return Character(scalar: scalar, width: width)
+
+func decimal(text: borrow String, signed: Bool) -> Decimal:
+    var negative: Bool = false
+    var limit: u64 = 18446744073709551615u64
+    if signed:
+        limit = 9223372036854775807u64
+    var value: u64 = 0u64
+    var first: Bool = true
+    var seen: Bool = false
+    for byte in text:
+        if first && (byte == 43 || byte == 45 && signed):
+            if byte == 45:
+                negative = true
+                limit = limit + 1u64
+        else:
+            if byte < 48 || byte > 57:
+                return Decimal(magnitude: 0u64, negative: false, valid: false)
+            let digit = (byte - 48) as u64
+            if value > (limit - digit) / 10u64:
+                return Decimal(magnitude: 0u64, negative: false, valid: false)
+            value = value * 10u64 + digit
+            seen = true
+        first = false
+    return Decimal(magnitude: value, negative: negative, valid: seen)
+
+// Decimal digits with an optional leading '+'. Reject overflow and trailing bytes.
+pub func parse_u64(text: borrow String) -> ParsedU64:
+    let number = decimal(text, false)
+    if !number.valid:
+        return ParsedU64(value: 0u64, ok: false)
+    return ParsedU64(value: number.magnitude, ok: true)
+
+// Decimal digits with an optional sign. Accept the full signed 64-bit range.
+pub func parse_i64(text: borrow String) -> ParsedI64:
+    let number = decimal(text, true)
+    if !number.valid:
+        return ParsedI64(value: 0i64, ok: false)
+    if number.negative:
+        if number.magnitude == 9223372036854775808u64:
+            return ParsedI64(value: -9223372036854775808i64, ok: true)
+        return ParsedI64(value: -(number.magnitude as i64), ok: true)
+    return ParsedI64(value: number.magnitude as i64, ok: true)
+
+func matches_at(bytes: borrow []u8, pattern: borrow []u8, start: Int) -> Bool
+uses mem:
+    if start < 0 || pattern.len > bytes.len - start:
+        return false
+    var i: Int = 0
+    while i < pattern.len:
+        if bytes[start + i] != pattern[i]:
+            return false
+        i = i + 1
+    return true
+
+pub func starts_with(bytes: borrow []u8, pattern: borrow []u8) -> Bool
+uses mem:
+    return matches_at(bytes, pattern, 0)
+
+pub func ends_with(bytes: borrow []u8, pattern: borrow []u8) -> Bool
+uses mem:
+    return matches_at(bytes, pattern, bytes.len - pattern.len)
+
+// Return the first matching byte offset, or -1. Scan in linear time.
+pub func find(bytes: borrow []u8, pattern: borrow []u8) -> Int
+uses alloc, mem:
+    if pattern.len == 0:
+        return 0
+    if pattern.len > bytes.len:
+        return -1
+    var table = core.make_i32(pattern.len)
+    var matched: Int = 0
+    var i: Int = 1
+    while i < pattern.len:
+        while matched > 0 && pattern[i] != pattern[matched]:
+            matched = table[matched - 1]
+        if pattern[i] == pattern[matched]:
+            matched = matched + 1
+        table[i] = matched
+        i = i + 1
+    matched = 0
+    i = 0
+    while i < bytes.len:
+        while matched > 0 && bytes[i] != pattern[matched]:
+            matched = table[matched - 1]
+        if bytes[i] == pattern[matched]:
+            matched = matched + 1
+            if matched == pattern.len:
+                return i + 1 - matched
+        i = i + 1
+    return -1
+
+func whitespace(scalar: Int) -> Bool:
+    if scalar >= 9 && scalar <= 13 || scalar == 32 || scalar == 133 || scalar == 160:
+        return true
+    if scalar >= 8192 && scalar <= 8202 || scalar == 8232 || scalar == 8233:
+        return true
+    return scalar == 5760 || scalar == 8239 || scalar == 8287 || scalar == 12288
+
+// Return the byte range without leading or trailing Unicode White_Space characters.
+// Treat malformed UTF-8 bytes as non-whitespace.
+pub func trim(bytes: borrow []u8) -> Range
+uses mem:
+    var start: Int = 0
+    var end: Int = 0
+    var i: Int = 0
+    while i < bytes.len:
+        let character = next_char(bytes, i)
+        if character.width == 0:
+            end = i + 1
+            i = end
+        else:
+            if whitespace(character.scalar):
+                if i == start && end <= start:
+                    start = start + character.width
+            else:
+                end = i + character.width
+            i = i + character.width
+    if end < start:
+        end = start
+    return Range(start: start, end: end)
+
+// Read one line without its LF or CRLF. A negative next offset marks end of input.
+pub func next_line(bytes: borrow []u8, start: Int) -> Line
+uses mem:
+    if start < 0 || start >= bytes.len:
+        return Line(text: Range(start: bytes.len, end: bytes.len), next: -1)
+    var end = start
+    while end < bytes.len && bytes[end] != 10:
+        end = end + 1
+    if end == bytes.len:
+        return Line(text: Range(start: start, end: end), next: end)
+    let next = end + 1
+    if end > start && bytes[end - 1] == 13:
+        end = end - 1
+    return Line(text: Range(start: start, end: end), next: next)
