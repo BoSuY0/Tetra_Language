@@ -92,9 +92,12 @@ func main() -> Int uses alloc, mem:
     var values = vector.new<u16>()
     if !vector.push<u16>(values, 123u16) || !vector.reserve<u16>(values, 8):
         return 1
-    let prefix = vector.as_slice<u16>(values)
-    if prefix.len != 1 || prefix[0] != 123u16:
+    let middle = 321u16
+    if !vector.insert<u16>(values, 0, middle):
         return 2
+    let prefix = vector.as_slice<u16>(values)
+    if prefix.len != 2 || prefix[0] != middle || prefix[1] != 123u16:
+        return 3
     return 0
 `
 	dir := t.TempDir()
@@ -113,27 +116,27 @@ func main() -> Int uses alloc, mem:
 	run(t, output, 0, "")
 }
 
-func TestNativeOwnedVectorPush(t *testing.T) {
+func TestNativeOwnedVectorGrowth(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires Linux x86-64")
 	}
 	for _, lane := range []string{"normal", "optimized", "auto"} {
 		t.Run(lane, func(t *testing.T) {
 			entry := testkit.RepoPath(t, "examples", "stdlib", "owned_vector.tetra")
-			output := filepath.Join(t.TempDir(), "vector-push")
+			output := filepath.Join(t.TempDir(), "vector-growth")
 			opt := compiler.BuildOptions{
 				Jobs: 1, ReleaseOptimize: lane == "optimized", MemoryRuntimeV2: lane != "auto",
 			}
 			if _, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", opt); err != nil {
 				t.Fatal(err)
 			}
-			// Five backings, seven Strings, and three records with two owned fields each.
-			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 5+7+3*2)
+			// Eight backings, 13 Strings, and five records with two owned fields each.
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 8+13+5*2)
 		})
 	}
 }
 
-func TestNativeOwnedVectorPushRejectsAliases(t *testing.T) {
+func TestNativeOwnedVectorGrowthRejectsAliases(t *testing.T) {
 	const prefix = `module app
 import lib.core.collections.vector as vector
 
@@ -157,6 +160,21 @@ func main() -> Int uses alloc, mem:
 			name: "live borrowed prefix",
 			caller: `    let view = vector.as_slice<String>(values)
     vector.push<String>(values, label)
+    return view.len
+`,
+			want: "local 'view' has no disjoint-owner proof",
+		},
+		{
+			name: "insert moves element",
+			caller: `    vector.insert<String>(values, 0, label)
+    return label.len
+`,
+			want: "cannot use consumed value 'label'",
+		},
+		{
+			name: "insert rejects live borrowed prefix",
+			caller: `    let view = vector.as_slice<String>(values)
+    vector.insert<String>(values, 0, label)
     return view.len
 `,
 			want: "local 'view' has no disjoint-owner proof",

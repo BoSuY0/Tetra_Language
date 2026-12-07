@@ -70,7 +70,7 @@ func forwardManagedBackingInout(
 	if !state.explicitMemoryRuntimeV2 || fn.Closure {
 		return 0, false
 	}
-	if index, owner, ok := managedBackingAppendProof(fn, sig, funcs, types, module, imports); ok {
+	if index, owner, ok := managedBackingPutProof(fn, sig, funcs, types, module, imports); ok {
 		state.managedBackingInoutPath = owner
 		return index, true
 	}
@@ -240,8 +240,12 @@ func managedBackingParameters(sig FuncSig, types map[string]*TypeInfo) (int, int
 		return 0, 0, false
 	}
 	if element >= 0 {
-		field, found := ManagedBackingField(sig.ParamTypes[target], types)
-		if !found || field.TypeName != "[]"+sig.ParamTypes[element] {
+		backing := sig.ParamTypes[target]
+		if field, found := ManagedBackingField(backing, types); found {
+			backing = field.TypeName
+		}
+		if _, managed := CollectionRecordWidth(backing, types); !managed ||
+			backing != "[]"+sig.ParamTypes[element] {
 			return 0, 0, false
 		}
 	}

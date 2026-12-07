@@ -731,7 +731,8 @@ also construct a vector for `String` or for a flat record with heap-owned fields
 result to a local. `vector.capacity` reads its capacity, and `vector.as_slice` borrows the
 initialized prefix. `vector.reserve` moves that prefix to a larger backing when needed.
 It returns false if the requested capacity exceeds the limit for the record layout.
-`vector.push` copies a scalar and consumes an owned element. If it returns false, it drops the
+`vector.push` and `vector.insert` copy scalars and consume owned elements. Insertion moves
+existing records to make room and keeps their order. If either call returns false, it drops the
 unused owned element and leaves the vector unchanged. See `examples/stdlib/owned_vector.tetra`.
 Other vector mutations and the other growing containers still support scalar elements only.
 See `examples/stdlib/production_collections.tetra` and
