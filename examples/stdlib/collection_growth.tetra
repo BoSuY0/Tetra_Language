@@ -157,11 +157,14 @@ func vector_constructors() -> Int
 uses alloc, mem:
     let empty = vectors.new<String>()
     let invalid = vectors.with_capacity<String>(-1)
-    let labels = vectors.with_capacity<String>(4)
-    let rows = vectors.with_capacity<Row>(3)
+    let oversized = vectors.with_capacity<Row>(vectors.MAX_CAPACITY)
+    var labels = vectors.with_capacity<String>(4)
+    var rows = vectors.with_capacity<Row>(3)
     if empty.len != 0 || vectors.capacity<String>(empty) != 0:
         return 13
     if invalid.len != 0 || vectors.capacity<String>(invalid) != 0:
+        return 14
+    if oversized.len != 0 || vectors.capacity<Row>(oversized) != 0:
         return 14
     if labels.len != 0 || vectors.capacity<String>(labels) != 4:
         return 15
@@ -169,6 +172,16 @@ uses alloc, mem:
         return 16
     if vectors.as_slice<String>(labels).len != 0 || vectors.as_slice<Row>(rows).len != 0:
         return 17
+    if !vectors.reserve<String>(labels, 0) || vectors.reserve<String>(labels, -1):
+        return 18
+    if vectors.capacity<String>(labels) != 4 || !vectors.reserve<String>(labels, 5):
+        return 19
+    if vectors.capacity<String>(labels) != 8 || labels.len != 0:
+        return 20
+    if !vectors.reserve<Row>(rows, 10) || vectors.capacity<Row>(rows) != 10 || rows.len != 0:
+        return 21
+    if vectors.reserve<Row>(rows, vectors.MAX_CAPACITY) || vectors.capacity<Row>(rows) != 10:
+        return 22
     return 0
 
 func main() -> Int

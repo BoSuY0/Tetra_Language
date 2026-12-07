@@ -1689,6 +1689,7 @@ type regionState struct {
 	// collections ("bag.items"). See aggregate_collection_birth_v1.go.
 	aggregateCollectionBirthCallsV1 map[*frontend.CallExpr]bool
 	aggregateCollectionBirthPathsV1 map[string]bool
+	futureBackingLocals             map[string]*frontend.LetStmt
 
 	// The field lent to the last call of a proved carrier writeback frame.
 	managedBackingInoutPath string

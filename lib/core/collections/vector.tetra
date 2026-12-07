@@ -2,6 +2,7 @@
 module lib.core.collections.vector
 
 import lib.core.collections.order as order
+import lib.core.collections.storage as storage
 
 pub struct Vec<T>:
     items: []T
@@ -26,9 +27,10 @@ uses alloc, mem:
 pub func with_capacity<T>(capacity: Int) -> Vec<T>
 uses alloc, mem:
     var size = capacity
+    let limit = capacity_limit<T>()
     if size < 0:
         size = 0
-    if size > MAX_CAPACITY:
+    if size > limit:
         size = 0
     let result = Vec<T>(items: core.collection_new<T>(size), len: 0)
     return result
@@ -50,30 +52,52 @@ uses alloc, mem:
         i += 1
     return items
 
-func grow<T>(vec: inout Vec<T>, size: Int) -> Bool
+func grow_packed<T>(vec: inout Vec<T>, size: Int) -> Bool
 uses alloc, mem:
     vec = copy_to<T>(vec, size)
     return true
 
+func grow_owned<T>(vec: inout Vec<T>, size: Int) -> Bool
+uses alloc, mem:
+    let changed = storage.resize<T>(vec.items, vec.len, size)
+    return changed == size
+
 // Reserve room for this many additional elements. On false, the vector is unchanged.
 pub func reserve<T>(vec: inout Vec<T>, additional: Int) -> Bool
 uses alloc, mem:
-    if additional < 0 || additional > MAX_CAPACITY - vec.len:
-        return false
-    let required = vec.len + additional
     let current = vec.items.len
+    let used = vec.len
+    if used < 0:
+        return false
+    if used > current:
+        return false
+    if additional < 0:
+        return false
+    let limit = capacity_limit<T>()
+    if additional > limit - used:
+        return false
+    let required = used + additional
     if required <= current:
         return true
-    return grow<T>(vec, capacity_for(current, required))
+    let size = capacity_for(current, required, limit)
+    return core.collection_dispatch<T>(grow_packed, grow_owned, vec, size)
 
-func capacity_for(current: Int, required: Int) -> Int:
+func capacity_limit<T>() -> Int:
+    let limit = core.collection_capacity_limit<T>()
+    if limit < MAX_CAPACITY:
+        return limit
+    return MAX_CAPACITY
+
+func capacity_for(current: Int, required: Int, limit: Int) -> Int:
     var size = 4
-    if current > MAX_CAPACITY / 2:
-        size = MAX_CAPACITY
+    if current > limit / 2:
+        size = limit
     else if current >= 4:
         size = current * 2
     if size < required:
         size = required
+    if size > limit:
+        return limit
     return size
 
 pub func push<T>(vec: inout Vec<T>, value: T) -> Bool
@@ -170,7 +194,7 @@ uses alloc, mem:
     if heap.len >= MAX_CAPACITY:
         return false
     if heap.len == heap.items.len:
-        heap_grow<T>(heap, capacity_for(heap.items.len, heap.len + 1))
+        heap_grow<T>(heap, capacity_for(heap.items.len, heap.len + 1, MAX_CAPACITY))
     sift_up<T>(heap.items, heap.len, value, heap.less)
     heap.len += 1
     return true

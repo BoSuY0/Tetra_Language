@@ -402,6 +402,9 @@ func monomorphizeExpr(
 		e.Type.Name = resolved
 		return resolved, nil
 	case *frontend.CallExpr:
+		if err := rewriteCollectionDispatch(e, env, module, imports, generics); err != nil {
+			return "", err
+		}
 		if err := rewriteGenericScalarSlice(e, module, imports); err != nil {
 			return "", err
 		}
@@ -460,6 +463,9 @@ func monomorphizeExpr(
 		}
 		if frontend.IsLayoutQuery(e.Name) {
 			return "usize", nil
+		}
+		if e.Name == CollectionCapacityLimitBuiltin {
+			return "i32", nil
 		}
 		if _, _, intrinsic := ScalarIntrinsic(e.Name); intrinsic && len(argTypes) > 0 {
 			_, shadowed := env[e.Name]

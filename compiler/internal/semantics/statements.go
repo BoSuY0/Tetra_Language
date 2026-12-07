@@ -651,6 +651,9 @@ func checkStmts(
 			}
 			state.exitIsland()
 		case *frontend.LetStmt:
+			if state.futureBackingLocals[s.Name] == s {
+				delete(state.futureBackingLocals, s.Name)
+			}
 			state.clearConsumed(s.Name)
 			resolved, err := resolveTypeName(&s.Type, module, imports)
 			if err != nil {

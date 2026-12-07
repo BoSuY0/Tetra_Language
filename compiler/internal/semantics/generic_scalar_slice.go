@@ -29,9 +29,7 @@ func rewriteGenericScalarSlice(
 	if err != nil {
 		return err
 	}
-	switch elem {
-	case "i32", "u8", "u16", "bool":
-	default:
+	if packedSliceWidth(elem) == 0 {
 		if collection || call.Name == managedSlicePrefixBuiltin {
 			return nil // The managed collection checker handles other layouts.
 		}

@@ -171,6 +171,7 @@ func collectCalleesFromExpr(
 		_, raw := semantics.RawPointerOperation(e.Name)
 		if e.Name == frontend.CastCall || scalar && strings.HasPrefix(e.Name, "core.") ||
 			raw || frontend.IsLayoutQuery(e.Name) || frontend.RichPattern(e) ||
+			e.Name == semantics.CollectionCapacityLimitBuiltin ||
 			e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall ||
 			isEnumCaseConstructorName(e.Name, mod, types, imports) {
 			for _, arg := range e.Args {

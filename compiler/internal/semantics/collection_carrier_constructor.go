@@ -52,8 +52,11 @@ func managedBackingConstructorCandidate(
 		!collectionFieldIdentV1(exit.Value, birth.Name) {
 		return FieldInfo{}, ""
 	}
+	scalarRead := func(expr frontend.Expr) bool {
+		return managedBackingScalarInitializer(expr, funcs, module, imports)
+	}
 	for _, stmt := range fn.Body[:last-1] {
-		if !managedBackingConstructorScalarStmt(stmt, locals) {
+		if !managedBackingConstructorScalarStmt(stmt, locals, scalarRead) {
 			return FieldInfo{}, ""
 		}
 	}
@@ -91,11 +94,12 @@ func managedBackingConstructorCandidate(
 	return field, joinResourcePath(birth.Name, field.Name)
 }
 
-func managedBackingConstructorScalarStmt(stmt frontend.Stmt, locals map[string]LocalInfo) bool {
+func managedBackingConstructorScalarStmt(
+	stmt frontend.Stmt, locals map[string]LocalInfo, scalarRead func(frontend.Expr) bool,
+) bool {
 	switch value := stmt.(type) {
 	case *frontend.LetStmt:
-		return managedBackingScalar(locals[value.Name].TypeName) &&
-			OwnedSliceBranchPlainReadV2(value.Value)
+		return managedBackingScalar(locals[value.Name].TypeName) && scalarRead(value.Value)
 	case *frontend.AssignStmt:
 		id, direct := value.Target.(*frontend.IdentExpr)
 		return direct && managedBackingScalar(locals[id.Name].TypeName) &&
@@ -107,7 +111,7 @@ func managedBackingConstructorScalarStmt(stmt frontend.Stmt, locals map[string]L
 		}
 		for _, arm := range [][]frontend.Stmt{value.Then, value.Else} {
 			for _, child := range arm {
-				if !managedBackingConstructorScalarStmt(child, locals) {
+				if !managedBackingConstructorScalarStmt(child, locals, scalarRead) {
 					return false
 				}
 			}

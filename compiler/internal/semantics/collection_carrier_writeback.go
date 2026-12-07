@@ -79,7 +79,10 @@ func forwardManagedBackingInout(
 	if !found {
 		return 0, false
 	}
-	call, direct := managedBackingForwardCall(fn.Body, locals)
+	scalarRead := func(expr frontend.Expr) bool {
+		return managedBackingScalarInitializer(expr, funcs, module, imports)
+	}
+	call, direct := managedBackingForwardCall(fn.Body, locals, scalarRead)
 	if !direct || !OwnedSliceBranchArmArgsPlainV2(call) {
 		return 0, false
 	}
@@ -116,6 +119,7 @@ func forwardManagedBackingInout(
 // exactly one writeback and may read its scalar result without another call.
 func managedBackingForwardCall(
 	body []frontend.Stmt, locals map[string]LocalInfo,
+	scalarRead func(frontend.Expr) bool,
 ) (*frontend.CallExpr, bool) {
 	last := len(body) - 1
 	if last < 0 {
@@ -146,8 +150,7 @@ func managedBackingForwardCall(
 	for _, stmt := range body[:last] {
 		switch val := stmt.(type) {
 		case *frontend.LetStmt:
-			if !managedBackingScalar(locals[val.Name].TypeName) ||
-				!OwnedSliceBranchPlainReadV2(val.Value) {
+			if !managedBackingScalar(locals[val.Name].TypeName) || !scalarRead(val.Value) {
 				return nil, false
 			}
 		case *frontend.IfStmt:
@@ -164,6 +167,26 @@ func managedBackingForwardCall(
 		}
 	}
 	return call, true
+}
+
+// A pure scalar helper cannot keep an alias of the backing across writeback.
+func managedBackingScalarInitializer(
+	expr frontend.Expr, funcs map[string]FuncSig, module string, imports map[string]string,
+) bool {
+	if OwnedSliceBranchPlainReadV2(expr) {
+		return true
+	}
+	call, direct := expr.(*frontend.CallExpr)
+	if !direct || !OwnedSliceBranchArmArgsPlainV2(call) {
+		return false
+	}
+	name, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
+	if err != nil {
+		return false
+	}
+	sig := funcs[name]
+	return managedBackingScalarFrame(sig) && managedBackingConstructorSignature(sig) &&
+		len(sig.Effects) == 0
 }
 
 func managedBackingScalarFrame(sig FuncSig) bool {

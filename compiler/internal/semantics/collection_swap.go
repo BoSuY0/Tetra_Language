@@ -2,14 +2,29 @@ package semantics
 
 import (
 	"fmt"
+	"math"
 
 	"tetra_language/compiler/internal/frontend"
 )
 
 const (
-	collectionSwapBuiltin     = "core.collection_swap"
-	collectionTransferBuiltin = "core.collection_transfer"
+	collectionSwapBuiltin          = "core.collection_swap"
+	collectionTransferBuiltin      = "core.collection_transfer"
+	CollectionCapacityLimitBuiltin = "core.collection_capacity_limit"
 )
+
+func packedSliceWidth(element string) uint32 {
+	switch element {
+	case "i32", "bool":
+		return 4
+	case "u8":
+		return 1
+	case "u16":
+		return 2
+	default:
+		return 0
+	}
+}
 
 // CollectionRecordWidth returns the size of one record, including its owner
 // tokens. A plain scalar slice has no per-element release state.
@@ -18,13 +33,8 @@ func CollectionRecordWidth(name string, types map[string]*TypeInfo) (width uint3
 	if !ok {
 		return 0, false
 	}
-	switch elem {
-	case "i32", "bool":
-		return 4, false
-	case "u8":
-		return 1, false
-	case "u16":
-		return 2, false
+	if width := packedSliceWidth(elem); width != 0 {
+		return width, false
 	}
 	info := types[name]
 	if info == nil {
@@ -41,6 +51,46 @@ func CollectionRecordWidth(name string, types map[string]*TypeInfo) (width uint3
 		}
 	}
 	return layout.Stride, true
+}
+
+// CollectionCapacityLimit is the largest count in the signed byte-count ABI.
+func CollectionCapacityLimit(name string, types map[string]*TypeInfo) (int32, bool) {
+	width, _ := CollectionRecordWidth(name, types)
+	if width == 0 || width > math.MaxInt32 {
+		return 0, false
+	}
+	return math.MaxInt32 / int32(width), true
+}
+
+func checkCollectionCapacityLimit(
+	call *frontend.CallExpr, types map[string]*TypeInfo, module string,
+	imports map[string]string, state *regionState,
+) error {
+	at := frontend.FormatPos(call.At)
+	if len(call.TypeArgs) != 1 || len(call.Args) != 0 || len(call.ArgLabels) != 0 {
+		return fmt.Errorf("%s: collection_capacity_limit expects only an element type", at)
+	}
+	elem, err := resolveTypeName(&call.TypeArgs[0], module, imports)
+	if err != nil {
+		return err
+	}
+	name := "[]" + elem
+	if packedSliceWidth(elem) == 0 {
+		if state == nil || !state.explicitMemoryRuntimeV2 {
+			return fmt.Errorf("%s: slice element type '%s' is not supported", at, elem)
+		}
+		if types[name] == nil {
+			if _, err := ensureCanonicalCollectionTypeInfoV1(name, types); err != nil {
+				return err
+			}
+		}
+	}
+	if _, supported := CollectionCapacityLimit(name, types); !supported {
+		return fmt.Errorf("%s: collection_capacity_limit has no flat backing for '%s'", at, elem)
+	}
+	call.TypeArgs[0].Name = elem
+	call.ResolvedType = "i32"
+	return nil
 }
 
 func collectionMoveSignature(

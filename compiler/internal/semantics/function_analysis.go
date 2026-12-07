@@ -1321,6 +1321,9 @@ func checkDeferBody(
 	analysis *functionAnalysisState,
 ) error {
 	savedRegionVars := copyRegionVars(state.regionVars)
+	savedFutureBackingLocals := state.futureBackingLocals
+	// The deferred body may run after a later binding has become live.
+	state.futureBackingLocals = nil
 	savedUnknownVars := copyBoolMap(state.unknownVars)
 	savedUnknownConflicts := copyRegionConflictMap(state.unknownConflicts)
 	savedReachable := state.reachable
@@ -1351,6 +1354,7 @@ func checkDeferBody(
 	savedAllowAwaitCall := state.allowAwaitCall
 	defer func() {
 		state.regionVars = savedRegionVars
+		state.futureBackingLocals = savedFutureBackingLocals
 		state.unknownVars = savedUnknownVars
 		state.unknownConflicts = savedUnknownConflicts
 		state.reachable = savedReachable

@@ -3120,6 +3120,9 @@ func inferExprTypeForDecl(
 			_, _, err := ResolveLayoutQuery(e, types, module, imports)
 			return "usize", err
 		}
+		if e.Name == CollectionCapacityLimitBuiltin {
+			return "i32", nil
+		}
 		if op, receiver, args := rawOperationSource(e, locals, globals); receiver != nil {
 			if pointer, err := infer(receiver); err == nil {
 				if _, _, typed := RawPointerElement(pointer); typed {

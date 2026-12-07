@@ -203,6 +203,29 @@ func InoutBareOwnedSliceReleaseV2(program *CheckedProgram, name string, index in
 	return false
 }
 
+// Locals are predeclared for type checking. An immutable binding in the
+// function body cannot hold an alias before its initializer runs.
+func collectFutureBackingLocals(
+	body []frontend.Stmt, locals map[string]LocalInfo, types map[string]*TypeInfo,
+) map[string]*frontend.LetStmt {
+	var future map[string]*frontend.LetStmt
+	for _, stmt := range body {
+		bind, direct := stmt.(*frontend.LetStmt)
+		if !direct || bind.Mutable {
+			continue
+		}
+		local := locals[bind.Name]
+		if local.ActorField || !typeMayContainRegion(local.TypeName, types) {
+			continue
+		}
+		if future == nil {
+			future = make(map[string]*frontend.LetStmt)
+		}
+		future[bind.Name] = bind
+	}
+	return future
+}
+
 func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncSig,
 	locals map[string]LocalInfo, funcs map[string]FuncSig, types map[string]*TypeInfo, module string,
 	imports map[string]string, state *regionState,
@@ -240,6 +263,9 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 			continue
 		}
 		if managed || carrier {
+			if state.futureBackingLocals[name] != nil {
+				continue
+			}
 			// A consumed name cannot keep a readable view. A live owned sibling
 			// must have its own checked claim and a different canonical owner.
 			_, consumed := state.consumedVars[name]
@@ -248,6 +274,17 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 				(ownedAllocationSliceType(info.TypeName) || BareInoutOwnerType(info.TypeName, types) ||
 					info.TypeName == "str") {
 				continue
+			}
+			if !info.ActorField {
+				field, found := ManagedBackingField(info.TypeName, types)
+				if found {
+					path := joinResourcePath(name, field.Name)
+					if state.aggregateCollectionBirthPathsV1[path] &&
+						canonicalOwnedAllocationSliceOwnerV1(path, state) == path &&
+						!state.resourcePathsAlias(path, owner) {
+						continue
+					}
+				}
 			}
 		} else if ownedAllocationSliceType(info.TypeName) && state.ownedAllocationSlices[name] {
 			continue

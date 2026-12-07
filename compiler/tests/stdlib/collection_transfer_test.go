@@ -25,8 +25,8 @@ func TestNativeGrowthOfOwnedCollectionBacking(t *testing.T) {
 			if _, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", opt); err != nil {
 				t.Fatal(err)
 			}
-			// Fourteen backings, ten strings, and six rows with two owned fields each.
-			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 14+10+6*2)
+			// Sixteen backings, ten strings, and six rows with two owned fields each.
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 16+10+6*2)
 		})
 	}
 }
@@ -86,6 +86,14 @@ CALLER
 			name: "borrowed prefix survives writeback",
 			caller: `    let view = core.slice_prefix<String>(items, 1)
     return resize(items, 2) + view[0].len`,
+			refusal: "local 'view' has no disjoint-owner proof",
+		},
+		{
+			name: "deferred writeback can see later prefix",
+			caller: `    defer:
+        resize(items, 2)
+    let view = core.slice_prefix<String>(items, 1)
+    return view[0].len`,
 			refusal: "local 'view' has no disjoint-owner proof",
 		},
 		{

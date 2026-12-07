@@ -109,7 +109,8 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 			return e.ResolvedType, nil
 		}
 		if _, raw := semantics.RawPointerOperation(e.Name); raw ||
-			e.Name == frontend.CastCall || frontend.IsLayoutQuery(e.Name) {
+			e.Name == frontend.CastCall || frontend.IsLayoutQuery(e.Name) ||
+			e.Name == semantics.CollectionCapacityLimitBuiltin {
 			return e.ResolvedType, nil
 		}
 		if _, ok := scalarIntrinsicOp(e.Name); ok && len(e.Args) > 0 {
@@ -1609,6 +1610,16 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			}
 			l.emitScalarLiteral("usize", n, e.At)
 			return 1, nil
+		}
+		if e.Name == semantics.CollectionCapacityLimitBuiltin {
+			if len(e.TypeArgs) == 1 && e.ResolvedType == "i32" {
+				limit, ok := semantics.CollectionCapacityLimit("[]"+e.TypeArgs[0].Name, l.types)
+				if ok {
+					l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: limit, Pos: e.At})
+					return 1, nil
+				}
+			}
+			return 0, lowerUnsupportedError(e.At, "collection capacity needs a checked layout")
 		}
 		if op, raw := semantics.RawPointerOperation(e.Name); raw {
 			return l.lowerRawMethod(e, op)

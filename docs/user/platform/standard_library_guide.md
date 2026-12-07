@@ -729,8 +729,10 @@ storage supports `i32`, `u8`, `u16`, and `bool`. The memory runtime releases the
 On Linux x86-64 with Memory Runtime V2, `vector.new` and `vector.with_capacity`
 also construct a vector for `String` or for a flat record with heap-owned fields. Bind the
 result to a local. `vector.capacity` reads its capacity, and `vector.as_slice` borrows the
-initialized prefix. Vector mutation and the other growing containers still support scalar
-elements only. See `examples/stdlib/production_collections.tetra` and
+initialized prefix. `vector.reserve` moves that prefix to a larger backing when needed.
+It returns false if the requested capacity exceeds the limit for the record layout.
+Other vector mutations and the other growing containers still support scalar elements only.
+See `examples/stdlib/production_collections.tetra` and
 `examples/stdlib/collection_growth.tetra`.
 
 P7 adds an internal runtime/storage-planning model for region-aware `Vec`, `StringBuilder`,

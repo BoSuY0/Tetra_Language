@@ -39,6 +39,9 @@ func checkCallExprWithEffects(
 		}
 		return "usize", regionNone, err
 	}
+	if e.Name == CollectionCapacityLimitBuiltin {
+		return "i32", regionNone, checkCollectionCapacityLimit(e, types, module, imports, state)
+	}
 	if e.Name == frontend.AddressOfCall {
 		if err := requireCOperation(e.At, state, effects); err != nil {
 			return "", regionNone, err
