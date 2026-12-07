@@ -140,6 +140,11 @@ func TestSendTypedOwnedPrivateMetadataV2(t *testing.T) {
 	}
 }
 
+const (
+	ownedRSSWarmCheckpoint = 2000
+	ownedRSSLateCheckpoint = 9000
+)
+
 // These fixtures exercise the private native protocol with the real frozen
 // Memory provider. The first successful run preceded public compiler admission.
 // The test-only drop-begin tail probe writes one D and preserves every input
@@ -184,20 +189,50 @@ func TestSendTypedOwnedNativeRootProtocolV2(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			stdin, err := command.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
 			if err := command.Start(); err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() {
+				cancel()
+				if command.ProcessState == nil {
+					_ = command.Wait()
+				}
+			})
 			type sample struct{ drops, rss int }
 			var samples []sample
 			drops := 0
+			checkpoints := 0
 			buffer := make([]byte, 256)
 			for {
 				n, readErr := stdout.Read(buffer)
 				for _, value := range buffer[:n] {
-					if value != 'D' {
-						t.Errorf("unexpected native callback output %q", buffer[:n])
+					switch value {
+					case 'D':
+						drops++
+					case 'S':
+						expected := ownedRSSWarmCheckpoint
+						if checkpoints == 1 {
+							expected = ownedRSSLateCheckpoint
+						}
+						if checkpoints > 1 || drops != expected {
+							t.Fatalf("unexpected RSS checkpoint after %d drops", drops)
+						}
+						rss := sendTypedOwnedRSSV2(command.Process.Pid)
+						if rss == 0 {
+							t.Fatalf("no RSS sample at checkpoint after %d drops", drops)
+						}
+						samples = append(samples, sample{drops, rss})
+						if _, err := stdin.Write([]byte{1}); err != nil {
+							t.Fatalf("release RSS checkpoint: %v", err)
+						}
+						checkpoints++
+					default:
+						t.Fatalf("unexpected native callback output byte %q", value)
 					}
-					drops++
 				}
 				if rss := sendTypedOwnedRSSV2(command.Process.Pid); rss > 0 {
 					samples = append(samples, sample{drops, rss})
@@ -235,7 +270,7 @@ func TestSendTypedOwnedNativeRootProtocolV2(t *testing.T) {
 						late = value.rss
 					}
 				}
-				if warm == 0 || late == 0 || late > warm+4096 {
+				if checkpoints != 2 || warm == 0 || late == 0 || late > warm+4096 {
 					t.Fatalf("no-growth proof missing or exceeded: warm=%d late=%d KiB (%d samples)",
 						warm, late, len(samples))
 				}
@@ -293,7 +328,7 @@ func sendTypedOwnedNativeImageV2(t *testing.T, test string, iterations int) *elf
 		sendTypedOwnedNativeMainV2(main, worker, test, iterations),
 		{Name: worker, ReturnSlots: 1, Instrs: []ir.IRInstr{{Kind: ir.IRConstI32}, {Kind: ir.IRReturn}}},
 	}
-	observer := sendTypedOwnedNativeBeginV2()
+	observer := sendTypedOwnedNativeBeginV2(t)
 	if strings.HasSuffix(test, "_pair") || test == "empty" || test == "nonroot_config" {
 		funcs[4] = sendTypedOwnedNativeOrderMainV2(main, worker, test)
 		observer = sendTypedOwnedNativeOrderObserverV2()
@@ -331,7 +366,8 @@ func sendTypedOwnedNativeImageV2(t *testing.T, test string, iterations int) *elf
 	return image
 }
 
-func sendTypedOwnedNativeBeginV2() *tobj.Object {
+func sendTypedOwnedNativeBeginV2(t *testing.T) *tobj.Object {
+	t.Helper()
 	e := &x64.Emitter{}
 	var calls []callPatch
 	c := &ownedMailboxEmitterV2{e: e, calls: &calls}
@@ -339,13 +375,47 @@ func sendTypedOwnedNativeBeginV2() *tobj.Object {
 	for index, reg := range []int{7, 6, 2, 1} {
 		c.store(5, -8*int32(index+1), reg)
 	}
-	c.imm(0, 'D')
-	c.store(5, -40, 0)
-	e.MovEaxImm32(1)
-	e.MovEdiImm32(1)
+	writeByte := func(value uint64) {
+		c.imm(0, value)
+		c.store(5, -40, 0)
+		e.MovEaxImm32(1)
+		e.MovEdiImm32(1)
+		c.mem(0x8d, 6, 5, -40)
+		e.MovEdxImm32(1)
+		e.Syscall()
+	}
+	writeByte('D')
+	// Keep the process alive at the warm and late measurements even if the
+	// test runner does not read stdout until after many drops are buffered.
+	counter := uint32(e.LeaRaxRipDisp())
+	e.MovRdiRax()
+	e.MovEaxFromRdiDisp(0)
+	e.AddEaxImm32(1)
+	e.MovMem32RdiDispEax(0)
+	e.CmpRaxImm32(ownedRSSWarmCheckpoint)
+	warm := e.JzRel32()
+	e.CmpRaxImm32(ownedRSSLateCheckpoint)
+	skip := e.JnzRel32()
+	if err := x64.PatchRel32(e.Buf, warm, len(e.Buf)); err != nil {
+		t.Fatal(err)
+	}
+	writeByte('S')
+	e.XorEaxEax() // read one byte from stdin after the RSS measurement
+	e.MovEdiImm32(0)
 	c.mem(0x8d, 6, 5, -40)
 	e.MovEdxImm32(1)
 	e.Syscall()
+	e.CmpRaxImm32(1)
+	read := e.JzRel32()
+	e.MovEaxImm32(231)
+	e.MovEdiImm32(98)
+	e.Syscall()
+	e.Emit(0x0f, 0x0b)
+	for _, jump := range []int{skip, read} {
+		if err := x64.PatchRel32(e.Buf, jump, len(e.Buf)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for index, reg := range []int{7, 6, 2, 1} {
 		c.load(reg, 5, -8*int32(index+1))
 	}
@@ -363,14 +433,16 @@ func sendTypedOwnedNativeBeginV2() *tobj.Object {
 	e.RepStosq() // touch every payload page before placing it in the mailbox
 	e.XorEaxEax()
 	e.Ret()
-	return &tobj.Object{Module: "send_typed_owned_native_begin_v2", Code: e.Buf,
+	return &tobj.Object{Module: "send_typed_owned_native_begin_v2", Code: e.Buf, Data: make([]byte, 8),
 		Symbols: []tobj.Symbol{
 			{Name: "__send_typed_native_begin_v2", HasSignature: true, ParamSlots: 4, ReturnSlots: 1},
 			{Name: "__send_typed_native_touch_v2", Offset: touch,
 				HasSignature: true, ParamSlots: 2, ReturnSlots: 1},
 		},
-		Relocs: []tobj.Reloc{{Kind: tobj.RelocFuncAddrDisp32, At: at,
-			Name: runtimeabi.MemoryRuntimeDropBeginV2Symbol}},
+		Relocs: []tobj.Reloc{
+			{Kind: tobj.RelocDataDisp32, At: counter},
+			{Kind: tobj.RelocFuncAddrDisp32, At: at, Name: runtimeabi.MemoryRuntimeDropBeginV2Symbol},
+		},
 	}
 }
 

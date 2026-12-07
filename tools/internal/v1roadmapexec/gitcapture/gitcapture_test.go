@@ -83,7 +83,13 @@ func initializeRepository(t *testing.T, gitPath string) string {
 	if err := os.WriteFile(filepath.Join(root, "tracked.txt"), []byte("tracked\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, argv := range [][]string{{"-C", root, "add", "tracked.txt"}, {"-C", root, "commit", "-q", "-m", "fixture"}} {
+	// Fixture setup must not leave maintenance writing .git after the
+	// first source snapshot. Keep the capture itself under test unchanged.
+	commands = [][]string{
+		{"-C", root, "add", "tracked.txt"},
+		{"-C", root, "-c", "maintenance.auto=false", "-c", "gc.auto=0", "commit", "-qm", "fixture"},
+	}
+	for _, argv := range commands {
 		if output, err := exec.Command(gitPath, argv...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v: %s", argv, err, output)
 		}
