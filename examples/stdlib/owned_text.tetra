@@ -2,7 +2,6 @@ module examples.stdlib.owned_text
 
 import lib.core.cli as cli
 import lib.core.os as os
-import lib.core.os.argv as argv
 import lib.core.string as text
 
 func same(actual: borrow String, expected: borrow String) -> Bool:
@@ -74,7 +73,7 @@ uses alloc, mem:
 func flags() -> Int
 uses alloc, io, mem:
     var bytes = core.make_u8(16384)
-    let size = os.args(bytes)
+    let size = os.args_into(bytes)
     if size < 0i64:
         return 21
     let length = size as Int
@@ -110,7 +109,7 @@ uses alloc, io, mem:
 
 func main() -> Int
 uses alloc, io, mem:
-    let args = argv.arguments()
+    let args = os.args()
     if args.len == 0:
         return 77
     if args.len != 11 || args[0].len == 0 || !same(args[7], "--literal"):

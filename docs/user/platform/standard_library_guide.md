@@ -734,7 +734,9 @@ It returns false if the requested capacity exceeds the limit for the record layo
 `vector.push` and `vector.insert` copy scalars and consume owned elements. Insertion moves
 existing records to make room and keeps their order. If either call returns false, it drops the
 unused owned element and leaves the vector unchanged. See `examples/stdlib/owned_vector.tetra`.
-Other vector mutations and the other growing containers still support scalar elements only.
+`vector.clear` drops initialized owned elements before it returns and keeps the allocated
+capacity. End any borrowed view before clearing owned elements. Other vector mutations and the
+other growing containers still support scalar elements only.
 See `examples/stdlib/production_collections.tetra` and
 `examples/stdlib/collection_growth.tetra`.
 

@@ -69,6 +69,30 @@ pub actor Worker:
 	}
 }
 
+func TestFormatSourcePreservesMemoryRuntimeGuard(t *testing.T) {
+	source := []byte(`@cfg(memory_runtime="v2")
+func empty() -> Int:
+    return 0
+
+@cfg(memory_runtime="v2", target_os="linux")
+func linux_only() -> Int:
+    return 0
+`)
+	once, err := compiler.FormatSource(source, "memory_runtime_guard.tetra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(once)
+	if !strings.Contains(got, `@cfg(memory_runtime = "v2")`) ||
+		!strings.Contains(got, `@cfg(target_os = "linux", memory_runtime = "v2")`) {
+		t.Fatalf("the formatter changed the runtime guard:\n%s", got)
+	}
+	twice, err := compiler.FormatSource(once, "memory_runtime_guard.tetra")
+	if err != nil || string(twice) != got {
+		t.Fatalf("the runtime guard did not round-trip: %v\n%s", err, twice)
+	}
+}
+
 func TestFormatSourcePreservesSealedSurfaceTextIntrinsicDescriptors(t *testing.T) {
 	path := filepath.Join(
 		repoRoot(t), "lib", "core", "widgets", "text_editor.tetra",

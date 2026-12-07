@@ -69,7 +69,7 @@ uses alloc, io, mem:
 func main() -> Int
 uses alloc, io, mem:
     var arguments = core.make_u8(6291457)
-    let bytes = os.args(arguments)
+    let bytes = os.args_into(arguments)
     if bytes < 0i64:
         return report("tfind: cannot read arguments\n")
     let length = bytes as Int

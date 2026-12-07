@@ -1,48 +1,10 @@
-// An owned UTF-8 argument list. Use lib.core.os.args for the original bytes.
+// Use lib.core.os.args for the owned API and lib.core.os.args_into for the bytes.
 module lib.core.os.argv
 
 import lib.core.os as os
-import lib.core.string as text
 
-const LIMIT: Int = 8388608
-
-func empty() -> []String
-uses alloc, mem:
-    return core.collection_new<String>(0)
-
-func decode(raw: borrow []u8, length: Int) -> []String
-uses alloc, mem:
-    let bytes = core.slice_prefix_u8(raw, length)
-    if text.invalid_utf8_at(bytes) >= 0:
-        return empty()
-    var at: Int = 0
-    var count: Int = 0
-    while at < length:
-        if bytes[at] == 0:
-            count += 1
-        at += 1
-    var output = core.collection_new<String>(count)
-    var start: Int = 0
-    var index: Int = 0
-    at = 0
-    while at < length:
-        if bytes[at] == 0:
-            let part = core.slice_window_u8(bytes, start, at - start)
-            unsafe:
-                let view = core.string_view_u8_unchecked(part)
-                let item = core.string_copy(view)
-                output[index] = item
-            index += 1
-            start = at + 1
-        at += 1
-    return output
-
-// Include argv[0] and empty arguments. Return an empty list on I/O or UTF-8 failure.
-@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+// Compatibility entry point for the owned UTF-8 argument list.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv", memory_runtime = "v2")
 pub func arguments() -> []String
 uses alloc, io, mem:
-    var bytes = core.make_u8(LIMIT)
-    let length = os.args(bytes)
-    if length < 0i64:
-        return empty()
-    return decode(bytes, length as Int)
+    return os.args()

@@ -1679,9 +1679,9 @@ on the result of `from_utf8`, `to_string`, `concat`, or `replace`. `next_split` 
 byte ranges into the input. `StringBuf` writes fail if the buffer is full; use
 `copy_with_capacity` to grow it.
 
-`lib.core.os.argv.arguments` returns owned UTF-8 strings, including the program name and
-empty arguments. On malformed UTF-8 or an I/O error it returns an empty list. Use
-`lib.core.os.args` to read the original bytes. `lib.core.cli` parses long flags, short flag
+With Memory Runtime V2, `lib.core.os.args()` returns owned UTF-8 strings, including the program
+name and empty arguments. On malformed UTF-8 or an I/O error it returns an empty list. Use
+`lib.core.os.args_into` to read the original bytes. `lib.core.cli` parses long flags, short flag
 groups, attached values, and `--`. Call `take_value` only for a flag that expects a value.
 
 ## Native processes

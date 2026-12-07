@@ -25,6 +25,9 @@ func (p *sourcePrinter) targetGuard(at frontend.Position) {
 		if guard.Freestanding {
 			options = append(options, "freestanding")
 		}
+		if guard.MemoryV2 {
+			options = append(options, `memory_runtime = "v2"`)
+		}
 		p.line(0, "@cfg("+strings.Join(options, ", ")+")")
 	}
 }

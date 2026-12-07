@@ -83,7 +83,7 @@ uses alloc, io, mem:
 func main() -> Int
 uses alloc, io, mem:
     var arguments = core.make_u8(6291457)
-    let size = os.args(arguments)
+    let size = os.args_into(arguments)
     if size < 0i64:
         return report("tgrep: cannot read arguments\n")
     let length = size as Int

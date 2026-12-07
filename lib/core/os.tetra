@@ -1,12 +1,17 @@
 module lib.core.os
 
 import lib.core.fs as fs
+import lib.core.string as text
 import lib.sys.linux as linux
+
+const ARGUMENT_BUFFER_START: Int = 4096
+const ARGUMENT_BUFFER_LIMIT: Int = 8388608
+const ARGUMENT_BUFFER_FULL: Int = -27
 
 // Read the Linux kernel's NUL-separated argv, including argv[0]. The caller owns output.
 // Return the byte count, or a negative Linux errno. Empty arguments are preserved.
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
-pub func args(output: inout []u8) -> i64
+pub func args_into(output: inout []u8) -> i64
 uses io, mem:
     let path = "/proc/self/cmdline\x00"
     var file = fs.File(descriptor: -1i64)
@@ -35,6 +40,54 @@ uses io, mem:
     if result == 0i64 || output[result as Int - 1] != 0:
         return -linux.EIO as i64
     return result
+
+@cfg(memory_runtime = "v2")
+func empty_arguments() -> []String
+uses alloc, mem:
+    return core.collection_new<String>(0)
+
+@cfg(memory_runtime = "v2")
+func decode_arguments(raw: borrow []u8, length: Int) -> []String
+uses alloc, mem:
+    let bytes = core.slice_prefix_u8(raw, length)
+    if text.invalid_utf8_at(bytes) >= 0:
+        return empty_arguments()
+    var at: Int = 0
+    var count: Int = 0
+    while at < length:
+        if bytes[at] == 0:
+            count += 1
+        at += 1
+    var output = core.collection_new<String>(count)
+    var start: Int = 0
+    var index: Int = 0
+    at = 0
+    while at < length:
+        if bytes[at] == 0:
+            let part = core.slice_window_u8(bytes, start, at - start)
+            unsafe:
+                let view = core.string_view_u8_unchecked(part)
+                let item = core.string_copy(view)
+                output[index] = item
+            index += 1
+            start = at + 1
+        at += 1
+    return output
+
+// Include argv[0] and empty arguments. Return an empty list on I/O or UTF-8 failure.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv", memory_runtime = "v2")
+pub func args() -> []String
+uses alloc, io, mem:
+    var capacity = ARGUMENT_BUFFER_START
+    while capacity <= ARGUMENT_BUFFER_LIMIT:
+        var bytes = core.make_u8(capacity)
+        let length = args_into(bytes)
+        if length >= 0i64:
+            return decode_arguments(bytes, length as Int)
+        if length != ARGUMENT_BUFFER_FULL as i64:
+            return empty_arguments()
+        capacity *= 2
+    return empty_arguments()
 
 // Return the path length without its NUL terminator, or a negative Linux errno.
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")

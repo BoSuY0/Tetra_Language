@@ -31,7 +31,7 @@ func selectTargetDeclarations(world *module.World, opt CheckOptions) (*module.Wo
 		active := cloneClosureASTValueV7(
 			reflect.ValueOf(file), make(map[uintptr]reflect.Value),
 		).Interface().(*frontend.FileAST)
-		filterTargetFile(active, tgt)
+		filterTargetFile(active, tgt, opt.CanonicalAggregateReleaseV1)
 		out.Files[index] = active
 		for name, original := range out.ByModule {
 			if original == file {
@@ -45,7 +45,7 @@ func selectTargetDeclarations(world *module.World, opt CheckOptions) (*module.Wo
 	return out, nil
 }
 
-func filterTargetFile(file *frontend.FileAST, tgt target.Target) {
+func filterTargetFile(file *frontend.FileAST, tgt target.Target, memoryV2 bool) {
 	arch := tgt.Arch.String()
 	if tgt.Arch == target.ArchX64 {
 		arch = "x86_64"
@@ -56,7 +56,7 @@ func filterTargetFile(file *frontend.FileAST, tgt target.Target) {
 		if (guard.OS != "" && guard.OS != tgt.OS.String()) ||
 			(guard.Arch != "" && guard.Arch != arch && guard.Arch != tgt.Arch.String()) ||
 			(guard.ABI != "" && guard.ABI != tgt.ABI.String()) ||
-			guard.Freestanding && !freestanding {
+			guard.Freestanding && !freestanding || guard.MemoryV2 && !memoryV2 {
 			disabled = append(disabled, guard)
 		}
 	}

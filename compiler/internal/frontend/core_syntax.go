@@ -21,6 +21,7 @@ type TargetGuard struct {
 	Arch         string
 	ABI          string `json:",omitempty"`
 	Freestanding bool
+	MemoryV2     bool `json:",omitempty"`
 }
 
 func (p *parser) parseTargetGuard() (TargetGuard, error) {
@@ -47,7 +48,7 @@ func (p *parser) parseTargetGuard() (TargetGuard, error) {
 		switch key.lit {
 		case "freestanding":
 			guard.Freestanding = true
-		case "target_os", "target_arch", "target_abi":
+		case "target_os", "target_arch", "target_abi", "memory_runtime":
 			if _, err := p.expect(TokenAssign); err != nil {
 				return guard, err
 			}
@@ -65,6 +66,11 @@ func (p *parser) parseTargetGuard() (TargetGuard, error) {
 				guard.Arch = string(value.str)
 			case "target_abi":
 				guard.ABI = string(value.str)
+			case "memory_runtime":
+				if string(value.str) != "v2" {
+					return guard, diagnosticErrorf(value.pos, "@cfg memory_runtime expects \"v2\"")
+				}
+				guard.MemoryV2 = true
 			}
 		default:
 			return guard, diagnosticErrorf(key.pos, "unknown @cfg key '%s'", key.lit)

@@ -783,7 +783,8 @@ function.
 Place `@cfg(target_os = "linux", target_arch = "x86_64")` before a declaration
 to compile it only for that target. Separate keys with commas to require all
 of them. The `freestanding` key selects the web WASM target, which has no
-hosted OS ABI.
+hosted OS ABI. Use `memory_runtime = "v2"` for a declaration that requires
+Memory Runtime V2. A legacy build excludes that declaration before type checking.
 
 Unsafe and scoped islands:
 
