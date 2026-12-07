@@ -112,6 +112,86 @@ func TestManagedBackingTakeKeepsResultAndBackingTokensSeparate(t *testing.T) {
 	}
 }
 
+func TestPairedBackingTakeChecksBothWritebackTokens(t *testing.T) {
+	source := strings.Replace(collectionCarrierTakeSource,
+		"struct Buffer:\n", "struct Buffer:\n    control: []i32\n", 1)
+	const setup = `func new_buffer() -> Buffer uses alloc, mem:
+    let buffer = Buffer(control: core.make_i32(2), items: core.collection_new<String>(1), len: 0)
+    return buffer
+
+func fits(values: inout Buffer) -> Bool uses mem:
+    return values.len < values.items.len
+
+func put(values: inout Buffer, text: consume String) -> Bool uses mem:
+    if !fits(values):
+        return false
+    values.items[values.len] = text
+    values.len += 1
+    return true
+
+func main() -> Int uses alloc, mem:`
+	source = strings.Replace(source, "func main() -> Int uses alloc, mem:", setup, 1)
+	source = strings.Replace(source,
+		"Buffer(items: core.collection_new<String>(1), len: 1)", "new_buffer()", 1)
+	source = strings.Replace(source, "values.items[0] = text", "put(values, text)", 1)
+	checked, schedule, program := lowerGenericOwnedProgramV12(
+		t, source, "paired-backing-take.tetra",
+	)
+	abi, err := deriveLinuxX64OwnerTokenLoweringABI("take", checked.FuncSigs["take"],
+		checked.Types, checked.ReleaseDescriptors, "linux-x64", true)
+	if err != nil || abi == nil {
+		t.Fatalf("take ABI: %v", err)
+	}
+	lanes := map[string]int{}
+	count := abi.contract.ResultSlotCount
+	for _, slot := range abi.contract.ResultSlots {
+		if slot.Kind == callabi.LinuxX64SlotInoutTokenV2 && slot.Token != nil {
+			lanes[slot.Token.LeafPath] = slot.Slot
+		}
+	}
+	items, itemLane := lanes["items"]
+	control, controlLane := lanes["control"]
+	if len(lanes) != 2 || !itemLane || !controlLane || control == items {
+		t.Fatalf("missing independent writebacks: %v", lanes)
+	}
+	reject := func(fn ir.IRFunc, at, other int) {
+		t.Helper()
+		if fn.Instrs[at].Kind != ir.IRLoadLocal {
+			t.Fatalf("%s instruction %d: missing writeback load", fn.Name, at)
+		}
+		fn.Instrs = append([]ir.IRInstr(nil), fn.Instrs...)
+		fn.Instrs[at].Local = other
+		err := schedule.functions[fn.Name].validateIR(fn)
+		if err == nil || !strings.Contains(err.Error(), "token mismatch") {
+			t.Fatalf("%s instruction %d accepted a swapped writeback: %v", fn.Name, at, err)
+		}
+	}
+	returns, calls := 0, 0
+	for _, fn := range program.Funcs {
+		for index, instr := range fn.Instrs {
+			switch {
+			case instr.Kind == ir.IRReturn && fn.Name == "take":
+				base := index - count
+				reject(fn, base+control, fn.Instrs[base+items].Local)
+				returns++
+			case instr.Kind == ir.IRCall && instr.Name == "take":
+				base := fn.Instrs[index+1].Local - count + 1
+				for at := index + count + 1; at < len(fn.Instrs); at++ {
+					load := fn.Instrs[at]
+					if load.Kind == ir.IRLoadLocal && load.Local == base+control {
+						reject(fn, at, base+items)
+						calls++
+						break
+					}
+				}
+			}
+		}
+	}
+	if returns != 2 || calls != 1 {
+		t.Fatalf("checked %d returns and %d calls, want 2 returns and 1 call", returns, calls)
+	}
+}
+
 func TestManagedBackingTakeRequiresIdentityReorder(t *testing.T) {
 	const reorder = `func reorder(items: inout []String, last: Int) -> Int uses mem:
     core.collection_swap(items, 0, last)

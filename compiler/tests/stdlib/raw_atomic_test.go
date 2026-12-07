@@ -93,6 +93,31 @@ uses alloc, capability, mem:
 	run(t, path, 2, "")
 }
 
+func TestNativeAtomicWordSliceUsesByteExtent(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("authenticated slice allocation uses the Linux x86-64 runtime")
+	}
+	const source = `module app
+
+func main() -> Int uses alloc, capability, mem:
+    let words = core.make_i32(2)
+    unsafe:
+        let memory = core.cap_mem()
+        let second = core.ptr_add(words.ptr, 4, memory)
+        core.atomic_store_i32_release(second, 87, memory)
+        if words[0] != 0 || words[1] != 87:
+            return 3
+        let end = core.ptr_add(words.ptr, 8, memory)
+        core.atomic_store_i32_release(end, 15, memory)
+    return 0
+`
+	path, err := buildVectorFixture(t, source, "optimized")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, path, 2, "")
+}
+
 func TestAtomicsRejectAReleasedRawBorrow(t *testing.T) {
 	const transfer = "        return change(word, memory)"
 	expired := "        drop(owned)\n" + transfer

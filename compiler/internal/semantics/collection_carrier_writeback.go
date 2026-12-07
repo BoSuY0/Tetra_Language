@@ -150,9 +150,11 @@ func forwardManagedBackingInout(
 	if take, ok := ProveManagedBackingTake(fn, sig, funcs, types, module, imports); ok {
 		state.managedBackingTake = take.Index
 		state.managedBackingScopedRead = true
-		state.managedBackingInoutPath = joinResourcePath(
-			fn.Params[take.Parameter].Name, take.Backing.Name,
-		)
+		root := fn.Params[take.Parameter].Name
+		state.managedBackingInoutPath = joinResourcePath(root, take.Backing.Name)
+		if take.Directory.Name != "" {
+			state.managedBackingDirectory = joinResourcePath(root, take.Directory.Name)
+		}
 		return take.Parameter, true
 	}
 	if index, owner, ok := managedSparseDrop(fn, sig, funcs, types, module, imports); ok {

@@ -1,0 +1,105 @@
+// Storage for the owning MPSC channel. Every edit needs exclusive access.
+module lib.core.sync.mpsc.ring
+
+import lib.core.collections.storage as storage
+import lib.core.sync.native_futex as futex
+
+pub struct Ring<T>:
+    control: []i32
+    slots: []T
+    first: Int
+    len: Int
+
+// The first two control words hold the gate and notification sequence.
+const CONTROL_WORDS: Int = 3
+const SEQUENCE_BYTES: Int = 4
+const CLOSED: Int = 2
+const MAX_CAPACITY: Int = 268435455
+
+func ring_capacity<T>(capacity: Int) -> Int:
+    let limit = storage.capacity_limit<T>(MAX_CAPACITY)
+    if capacity < 1 || capacity > limit:
+        return 0
+    return capacity
+
+// An invalid capacity creates a ring that cannot accept messages.
+pub func new<T>(capacity: Int) -> Ring<T>
+uses alloc, mem:
+    let size = ring_capacity<T>(capacity)
+    let ring = Ring<T>(
+        control: core.make_i32(CONTROL_WORDS),
+        slots: core.collection_new<T>(size),
+        first: 0,
+        len: 0,
+    )
+    return ring
+
+pub func len<T>(ring: borrow Ring<T>) -> Int:
+    return ring.len
+
+pub func capacity<T>(ring: borrow Ring<T>) -> Int:
+    return ring.slots.len
+
+pub func lock<T>(ring: borrow Ring<T>, memory: cap.mem) -> Int
+uses io, mem:
+    unsafe:
+        let gate = core.ptr_add(ring.control.ptr, 0, memory)
+        return futex.lock_word(gate, memory)
+
+pub func unlock<T>(ring: borrow Ring<T>, memory: cap.mem) -> Int
+uses io, mem:
+    unsafe:
+        let gate = core.ptr_add(ring.control.ptr, 0, memory)
+        return futex.unlock_word(gate, memory)
+
+pub func sequence<T>(ring: borrow Ring<T>, memory: cap.mem) -> Int
+uses mem:
+    unsafe:
+        let word = core.ptr_add(ring.control.ptr, SEQUENCE_BYTES, memory)
+        return core.atomic_load_i32_acquire(word, memory)
+
+pub func notify<T>(ring: borrow Ring<T>, memory: cap.mem) -> Int
+uses io, mem:
+    unsafe:
+        let word = core.ptr_add(ring.control.ptr, SEQUENCE_BYTES, memory)
+        return futex.notify_word(word, memory)
+
+pub func wait_change<T>(ring: borrow Ring<T>, expected: Int, memory: cap.mem) -> Int
+uses io, mem:
+    unsafe:
+        let word = core.ptr_add(ring.control.ptr, SEQUENCE_BYTES, memory)
+        return futex.wait_word(word, expected, memory)
+
+func room<T>(ring: inout Ring<T>) -> Bool
+uses mem:
+    if ring.control[CLOSED] != 0:
+        return false
+    return ring.len < ring.slots.len
+
+// On failure the input is dropped. The other messages keep their order.
+pub func push<T>(ring: inout Ring<T>, value: move T) -> Bool
+uses mem:
+    if !room<T>(ring):
+        return false
+    ring.slots[(ring.first + ring.len) % ring.slots.len] = value
+    ring.len += 1
+    return true
+
+pub func pop<T>(ring: inout Ring<T>) -> T?
+uses mem:
+    if ring.len <= 0:
+        return none
+    if ring.len > ring.slots.len:
+        return none
+    let last = ring.len - 1
+    let position = ring.first
+    let result: T = ring.slots[position]
+    ring.first = (position + 1) % ring.slots.len
+    ring.len = last
+    return result
+
+// Refuse new messages. Leave queued messages available to the receiver.
+pub func close_send<T>(ring: inout Ring<T>) -> Bool
+uses mem:
+    ring.control[CLOSED] = 1
+    return true

@@ -162,11 +162,20 @@ func InoutOwnedReleaseWritebackV1(sig FuncSig, index int) bool {
 		return false
 	}
 	// Only a certified backing of this exact element type can share a
-	// writeback with an optional owned result.
+	// writeback with an optional owned result. A paired backing must also
+	// carry its unchanged packed directory in a separate lane.
 	field := FieldInfo{Name: path, TypeName: "[]" + payload}
-	backing, err := deriveBackingCarrierRelease(name, field)
-	return err == nil && backing.Root != nil &&
-		backing.Root.DescriptorID == sig.ParamReleaseDescriptors[index].DescriptorID
+	hasDescriptor := func(fields ...FieldInfo) bool {
+		backing, err := deriveBackingCarrierRelease(name, fields...)
+		return err == nil && backing.Root != nil &&
+			backing.Root.DescriptorID == sig.ParamReleaseDescriptors[index].DescriptorID
+	}
+	if sig.ManagedBackingDirectory != "" {
+		directory := FieldInfo{Name: sig.ManagedBackingDirectory, TypeName: "[]i32"}
+		// Field declaration order controls cleanup order.
+		return hasDescriptor(field, directory) || hasDescriptor(directory, field)
+	}
+	return hasDescriptor(field)
 }
 
 // OwnedAllocationLeafV1 names storage relative to a checked aggregate root.

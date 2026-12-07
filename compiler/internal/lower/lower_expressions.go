@@ -7319,7 +7319,7 @@ func (l *lowerer) lowerRawOffsetAddress(
 ) (memoryRawBorrowBindingV1, bool, bool, error) {
 	binding, hasMemoryRawBounds := l.memoryRawBorrowForExpr(expr)
 	if !hasMemoryRawBounds {
-		sliceBinding, ok, err := l.lowerMemorySliceU8PointerBorrowV1(expr, pos)
+		sliceBinding, ok, err := l.lowerMemorySlicePointerBorrowV1(expr, pos)
 		if err != nil {
 			return memoryRawBorrowBindingV1{}, false, true, err
 		}
@@ -7387,7 +7387,7 @@ func (l *lowerer) lowerRawOffsetAddress(
 	}
 	baseSlots := 0
 	if !hasMemoryRawBounds {
-		sliceBinding, ok, err := l.lowerMemorySliceU8PointerBorrowV1(call.Args[0], pos)
+		sliceBinding, ok, err := l.lowerMemorySlicePointerBorrowV1(call.Args[0], pos)
 		if err != nil {
 			return memoryRawBorrowBindingV1{}, false, true, err
 		}
@@ -7435,7 +7435,7 @@ func (l *lowerer) lowerRawOffsetAddress(
 	return binding, hasMemoryRawBounds, true, nil
 }
 
-func (l *lowerer) lowerMemorySliceU8PointerBorrowV1(
+func (l *lowerer) lowerMemorySlicePointerBorrowV1(
 	expr frontend.Expr,
 	pos frontend.Position,
 ) (memoryRawBorrowBindingV1, bool, error) {
@@ -7447,7 +7447,8 @@ func (l *lowerer) lowerMemorySliceU8PointerBorrowV1(
 		return memoryRawBorrowBindingV1{}, false, nil
 	}
 	target, err := l.resolveLValue(field.Base)
-	if err != nil || target.TypeName != "[]u8" || target.SlotCount != 2 {
+	if err != nil || target.SlotCount != 2 ||
+		(target.TypeName != "[]u8" && target.TypeName != "[]i32") {
 		return memoryRawBorrowBindingV1{}, false, nil
 	}
 	if !target.Global {
@@ -7461,6 +7462,11 @@ func (l *lowerer) lowerMemorySliceU8PointerBorrowV1(
 	}
 	l.emit(ir.IRInstr{Kind: loadKind, Local: target.Base, Pos: pos})
 	l.emit(ir.IRInstr{Kind: loadKind, Local: target.Base + 1, Pos: pos})
+	if target.TypeName == "[]i32" {
+		// The existing raw-borrow instruction takes a byte extent.
+		l.emit(ir.IRInstr{Kind: ir.IRConstI64, Imm64: 4, Pos: pos})
+		l.emit(ir.IRInstr{Kind: ir.IRMulI64, Pos: pos})
+	}
 	boundsBase := l.allocScratchSlots(2)
 	binding := memoryRawBorrowBindingV1{
 		BaseLocal:   boundsBase,
@@ -7658,7 +7664,7 @@ func (l *lowerer) lowerPtrAddValueCall(e *frontend.CallExpr) (int, bool, error) 
 			frontend.FormatPos(e.At),
 		)
 	}
-	if binding, ok, err := l.lowerMemorySliceU8PointerBorrowV1(e.Args[0], e.At); err != nil {
+	if binding, ok, err := l.lowerMemorySlicePointerBorrowV1(e.Args[0], e.At); err != nil {
 		return 0, true, err
 	} else if ok {
 		offsetSlots, err := l.lowerExpr(e.Args[1])

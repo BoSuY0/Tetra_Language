@@ -31,6 +31,11 @@ uses io, mem:
         return -linux.EINVAL
     unsafe:
         let word = core.ptr_add(state.ptr, 0, memory)
+        return lock_word(word, memory)
+
+pub func lock_word(word: borrow ptr, memory: cap.mem) -> Int
+uses io, mem:
+    unsafe:
         if try_acquire(word, memory):
             return 0
         var old = core.atomic_exchange_i32_acquire(word, CONTENDED, memory)
@@ -47,6 +52,11 @@ uses io, mem:
         return -linux.EINVAL
     unsafe:
         let word = core.ptr_add(state.ptr, 0, memory)
+        return unlock_word(word, memory)
+
+pub func unlock_word(word: borrow ptr, memory: cap.mem) -> Int
+uses io, mem:
+    unsafe:
         let old = core.atomic_exchange_i32_release(word, FREE, memory)
         if old == FREE:
             return -linux.EINVAL
@@ -71,6 +81,13 @@ uses io, mem:
         return -linux.EINVAL
     unsafe:
         let word = core.ptr_add(state.ptr, SEQUENCE, memory)
+        return wait_word(word, expected, memory)
+
+pub func wait_word(word: borrow ptr, expected: Int, memory: cap.mem) -> Int
+uses io, mem:
+    unsafe:
+        // Validate alignment and the full word before giving its address to Linux.
+        core.atomic_load_i32_acquire(word, memory)
         return syscall.wait(word as u64, expected)
 
 // Publish a change to the condition protected by the gate.
@@ -80,6 +97,11 @@ uses io, mem:
         return -linux.EINVAL
     unsafe:
         let word = core.ptr_add(state.ptr, SEQUENCE, memory)
+        return notify_word(word, memory)
+
+pub func notify_word(word: borrow ptr, memory: cap.mem) -> Int
+uses io, mem:
+    unsafe:
         core.atomic_fetch_add_i32_release(word, 1, memory)
         let status = syscall.wake(word as u64, WAKE_ALL)
         if status < 0:

@@ -11,6 +11,7 @@ import (
 type ManagedBackingTake struct {
 	Parameter int
 	Backing   FieldInfo
+	Directory FieldInfo
 	Index     *frontend.IndexExpr
 	Edit      *frontend.CallExpr
 	Result    string
@@ -27,7 +28,7 @@ func managedBackingOptionalFrame(
 	if !single {
 		return 0, FieldInfo{}, false
 	}
-	field, found := ManagedBackingField(sig.ParamTypes[index], types)
+	field, found := managedBackingRecordField(sig.ParamTypes[index], types)
 	result := types[sig.ReturnType]
 	if !found || result == nil || result.Kind != TypeOptional ||
 		field.TypeName != "[]"+result.ElemType {
@@ -133,8 +134,10 @@ func ProveManagedBackingTake(
 		!managedRingTake(beforeTake[0], index, head, backing, root, length, last.Name, carrier) {
 		return refused, false
 	}
+	_, directory, _ := managedBackingDirectoryFields(sig.ParamTypes[param], types)
 	return ManagedBackingTake{
 		Parameter: param, Backing: field, Index: index, Edit: edit, Result: value.Name, ReturnAt: ret.At,
+		Directory: directory,
 	}, true
 }
 

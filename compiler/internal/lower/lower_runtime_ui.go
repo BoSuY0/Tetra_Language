@@ -231,7 +231,7 @@ func (l *lowerer) lowerAtomicBuiltinCall(e *frontend.CallExpr) (int, bool, error
 	for i, arg := range e.Args {
 		if i == 0 {
 			var err error
-			addressBounds, bounded, err = l.lowerMemorySliceU8PointerBorrowV1(arg, arg.Pos())
+			addressBounds, bounded, err = l.lowerMemorySlicePointerBorrowV1(arg, arg.Pos())
 			if err != nil {
 				return 0, true, err
 			}

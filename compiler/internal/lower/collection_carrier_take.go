@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"slices"
 	"strings"
 
 	"tetra_language/compiler/internal/callabi"
@@ -11,7 +12,7 @@ import (
 )
 
 // Return the token from the exact collection take, under the optional's
-// payload path. The inout result still returns the separate backing token.
+// payload path. The inout result still returns the separate backing tokens.
 func (l *lowerer) managedBackingTakeResultToken(
 	expr frontend.Expr, path string, pos frontend.Position,
 ) (int, bool) {
@@ -118,7 +119,7 @@ func (f *canonicalReleaseFunction) managedBackingTakeReturnMatches(
 	if !bound || binding.storage != canonicalReleaseStorageAllocation {
 		return true, false
 	}
-	owner := checked.Decl.Params[take.Parameter].Name + "." + take.Backing.Name
+	root := checked.Decl.Params[take.Parameter].Name
 	matches := 0
 	for _, slot := range abi.contract.ResultSlots {
 		if slot.Token == nil {
@@ -127,8 +128,19 @@ func (f *canonicalReleaseFunction) managedBackingTakeReturnMatches(
 		depth := fn.ReturnSlots - 1 - slot.Slot
 		switch slot.Kind {
 		case callabi.LinuxX64SlotInoutTokenV2:
-			if f.managedBackingTakeOwner(binding, take, owner) &&
-				slot.Token.ParamIndex == take.Parameter && slot.Token.LeafPath == take.Backing.Name &&
+			if slot.Token.ParamIndex != take.Parameter {
+				continue
+			}
+			field := slot.Token.LeafPath
+			owner := root + "." + field
+			var held bool
+			switch field {
+			case take.Backing.Name:
+				held = f.managedBackingTakeOwner(binding, take, owner)
+			case take.Directory.Name:
+				held = field != "" && binding.entry && binding.localName == owner
+			}
+			if held &&
 				canonicalIslandInputSlotLocalV2(fn, index, token, depth) {
 				matches++
 			}
@@ -181,7 +193,7 @@ func (f *canonicalReleaseFunction) managedBackingTakeOwner(
 	return false
 }
 
-// Check the physical result capture from the two distinct output lanes.
+// Check the physical result capture from the distinct output lanes.
 // The scratch spill preserves the ABI slot indexes even when the call uses
 // a hidden result buffer. Neither binding may adopt the other's token.
 func (f *canonicalReleaseFunction) managedBackingTakeCallStored(
@@ -196,35 +208,42 @@ func (f *canonicalReleaseFunction) managedBackingTakeCallStored(
 	if !take {
 		return false, false
 	}
+	writebackTypes := map[string]string{field.Name: field.TypeName}
+	if sig.ManagedBackingDirectory != "" {
+		writebackTypes[sig.ManagedBackingDirectory] = "[]i32"
+	}
 	op := f.operations[ref.ActionID]
 	abi, err := deriveLinuxX64OwnerTokenLoweringABI(instr.Name, sig, f.types,
 		f.sourceCheckedProgramV1.ReleaseDescriptors, "linux-x64", true)
 	if err != nil || abi == nil || abi.contract.Digest != instr.CallABIDigest ||
-		op.Kind != plir.OpCall || op.CallTarget != instr.Name || len(op.Outputs) != 2 ||
+		op.Kind != plir.OpCall || op.CallTarget != instr.Name ||
+		len(op.Outputs) != 1+len(writebackTypes) ||
 		op.Source != releaseSource(instr.Pos) || sig.ReturnReleaseDescriptor == nil {
 		return true, false
 	}
-	var result, backing, input canonicalReleaseBinding
+	var result canonicalReleaseBinding
+	inputs := make(map[string]canonicalReleaseBinding, len(writebackTypes))
+	outputs := make(map[string]canonicalReleaseBinding, len(writebackTypes))
+	root := ""
 	for _, use := range op.ReleaseUses {
 		candidate := f.bindings[use.BindingID]
 		switch use.Role {
 		case plir.ReleaseUseProduce:
-			switch candidate.binding.ValueID {
-			case op.Outputs[0]:
+			if candidate.binding.ValueID == op.Outputs[0] {
 				result = candidate
-			case op.Outputs[1]:
-				backing = candidate
+			} else if slices.Contains(op.Outputs[1:], candidate.binding.ValueID) {
+				outputs[candidate.localName] = candidate
+				if prefix, matched := strings.CutSuffix(candidate.localName, "."+field.Name); matched {
+					root = prefix
+				}
 			}
 		case plir.ReleaseUseConsume:
-			input = candidate
+			inputs[candidate.localName] = candidate
 		}
 	}
-	if !result.composite || len(result.leaves) == 0 || backing.localName == "" ||
+	if !result.composite || len(result.leaves) == 0 || root == "" ||
 		result.binding.DescriptorID != sig.ReturnReleaseDescriptor.DescriptorID ||
-		backing.binding.TypeName != field.TypeName ||
-		input.localName != backing.localName ||
-		input.binding.DescriptorID != backing.binding.DescriptorID ||
-		binding.binding.ID != result.binding.ID && binding.binding.ID != backing.binding.ID {
+		len(inputs) != len(writebackTypes) || len(outputs) != len(writebackTypes) {
 		return true, false
 	}
 	next := index + 1
@@ -276,13 +295,30 @@ func (f *canonicalReleaseFunction) managedBackingTakeCallStored(
 	if leaves != len(result.leaves) {
 		return true, false
 	}
-	lane := abi.contract.ResultSlots[count-1]
-	old, held := f.tokenLocals[input.tokenValueID]
-	newToken, returned := f.tokenLocals[backing.tokenValueID]
-	if lane.Kind != callabi.LinuxX64SlotInoutTokenV2 || lane.Token == nil ||
-		lane.Token.ParamIndex != param || lane.Token.LeafPath != field.Name ||
-		!held || !returned || !pair(base+lane.Slot, old) {
-		return true, false
+	checkedBinding := binding.binding.ID == result.binding.ID
+	for _, lane := range abi.contract.ResultSlots {
+		if lane.Kind != callabi.LinuxX64SlotInoutTokenV2 {
+			continue
+		}
+		if lane.Token == nil || lane.Token.ParamIndex != param {
+			return true, false
+		}
+		name := lane.Token.LeafPath
+		typeName, expected := writebackTypes[name]
+		path := root + "." + name
+		input, hasInput := inputs[path]
+		backing, hasOutput := outputs[path]
+		old, held := f.tokenLocals[input.tokenValueID]
+		newToken, returned := f.tokenLocals[backing.tokenValueID]
+		if !expected || !hasInput || !hasOutput || backing.binding.TypeName != typeName ||
+			input.binding.TypeName != typeName ||
+			input.binding.DescriptorID != backing.binding.DescriptorID ||
+			!held || !returned || !pair(base+lane.Slot, old) ||
+			old != newToken && !pair(old, newToken) {
+			return true, false
+		}
+		delete(writebackTypes, name)
+		checkedBinding = checkedBinding || binding.binding.ID == backing.binding.ID
 	}
-	return true, old == newToken || pair(old, newToken)
+	return true, len(writebackTypes) == 0 && checkedBinding
 }
