@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["uri", "diagnostics", "symbols", "hovers"],
+  "additionalProperties": false,
+  "$defs": {
+    "line": {"type": "integer", "minimum": 1},
+    "text": {"type": "string", "minLength": 1}
+  },
+  "properties": {
+    "uri": {"type": "string", "pattern": "\\.(t4|tetra)$"},
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["message", "severity", "line", "column"],
+        "additionalProperties": false,
+        "properties": {
+          "message": {"$ref": "#/$defs/text"},
+          "severity": {"enum": ["error", "warning", "info", "hint"]},
+          "line": {"$ref": "#/$defs/line"},
+          "column": {"$ref": "#/$defs/line"},
+          "code": {"type": "string"},
+          "file": {"type": "string"},
+          "hint": {"type": "string"}
+        }
+      }
+    },
+    "symbols": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "line", "column"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"$ref": "#/$defs/text"},
+          "kind": {"$ref": "#/$defs/text"},
+          "line": {"$ref": "#/$defs/line"},
+          "column": {"$ref": "#/$defs/line"},
+          "detail": {"type": "string"}
+        }
+      }
+    },
+    "hovers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "contents", "line", "column"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"$ref": "#/$defs/text"},
+          "contents": {"$ref": "#/$defs/text"},
+          "line": {"$ref": "#/$defs/line"},
+          "column": {"$ref": "#/$defs/line"}
+        }
+      }
+    }
+  }
+}
