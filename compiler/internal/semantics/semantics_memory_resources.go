@@ -1695,6 +1695,7 @@ type regionState struct {
 
 	// The field lent to the last call of a proved carrier writeback frame.
 	managedBackingInoutPath  string
+	managedBackingDirectory  string
 	managedBackingScopedRead bool
 	// The exact tail slot left vacant after this frame shortens the prefix.
 	managedBackingTake *frontend.IndexExpr

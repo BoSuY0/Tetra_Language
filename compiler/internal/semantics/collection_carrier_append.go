@@ -24,7 +24,7 @@ func managedBackingPutProof(
 		return 0, "", false
 	}
 	carrierType := sig.ParamTypes[index]
-	field, found := ManagedBackingField(carrierType, types)
+	field, found := managedBackingRecordField(carrierType, types)
 	if !found {
 		return 0, "", false
 	}
@@ -52,7 +52,18 @@ func managedBackingPutProof(
 		)
 	}
 	canReorder := func(stmt frontend.Stmt) bool {
-		return managedBackingIdentityStep(stmt, owner, field.TypeName, funcs, types, module, imports)
+		if managedBackingIdentityStep(stmt, owner, field.TypeName, funcs, types, module, imports) {
+			return true
+		}
+		_, _, paired := managedBackingDirectoryFields(carrierType, types)
+		expr, direct := stmt.(*frontend.ExprStmt)
+		if !paired || !direct {
+			return false
+		}
+		call, direct := expr.Expr.(*frontend.CallExpr)
+		return direct && managedDirectoryIdentityStep(
+			call, carrierType, root, funcs, types, module, imports,
+		)
 	}
 	call, direct := managedBackingPutCall(fn.Body, root, types[carrierType], canPut, canReorder)
 	if !direct || !managedBackingForwardTarget(

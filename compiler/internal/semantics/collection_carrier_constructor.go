@@ -2,18 +2,21 @@ package semantics
 
 import "tetra_language/compiler/internal/frontend"
 
-// ManagedBackingConstructorField identifies a local constructor contract with
-// one fresh backing. The layout alone cannot grant a return claim.
-func ManagedBackingConstructorField(sig FuncSig, types map[string]*TypeInfo) (FieldInfo, bool) {
+// ManagedBackingConstructorFields identifies a local constructor contract with
+// fresh backings. The layout alone cannot grant a return claim.
+func ManagedBackingConstructorFields(sig FuncSig, types map[string]*TypeInfo) []FieldInfo {
 	if !managedBackingConstructorSignature(sig) || sig.ReleaseLifecycleUnsupported != "" ||
 		sig.ReturnReleaseDescriptor == nil {
-		return FieldInfo{}, false
+		return nil
 	}
-	field, contract, found, err := ManagedBackingCarrierDescriptor(sig.ReturnType, types)
-	return field, found && err == nil && contract.Root != nil &&
-		sig.ReturnReleaseDescriptor.DescriptorID == contract.Root.DescriptorID &&
-		sig.ReturnReleaseDescriptor.Kind == contract.Root.Kind &&
-		sig.ReturnReleaseDescriptor.TypeParamIndex == nil
+	fields, contract, err := ManagedBackingCarrierDescriptor(sig.ReturnType, types)
+	if err != nil || contract.Root == nil ||
+		sig.ReturnReleaseDescriptor.DescriptorID != contract.Root.DescriptorID ||
+		sig.ReturnReleaseDescriptor.Kind != contract.Root.Kind ||
+		sig.ReturnReleaseDescriptor.TypeParamIndex != nil {
+		return nil
+	}
+	return fields
 }
 
 func managedBackingConstructorSignature(sig FuncSig) bool {
@@ -37,61 +40,75 @@ func managedBackingConstructorCandidate(
 	fn *frontend.FuncDecl, sig FuncSig, funcs map[string]FuncSig,
 	types map[string]*TypeInfo, locals map[string]LocalInfo, module string,
 	imports map[string]string, explicit bool,
-) (FieldInfo, string) {
+) ([]FieldInfo, string) {
 	if !explicit || fn.Closure || len(fn.Body) < 2 || !managedBackingConstructorSignature(sig) {
-		return FieldInfo{}, ""
+		return nil, ""
 	}
-	field, found := ManagedBackingField(sig.ReturnType, types)
-	if !found {
-		return FieldInfo{}, ""
+	fields := ManagedBackingFields(sig.ReturnType, types)
+	if len(fields) == 0 {
+		return nil, ""
 	}
 	last := len(fn.Body) - 1
 	birth, bound := fn.Body[last-1].(*frontend.LetStmt)
 	exit, returned := fn.Body[last].(*frontend.ReturnStmt)
 	if !bound || !returned || locals[birth.Name].TypeName != sig.ReturnType ||
 		!collectionFieldIdentV1(exit.Value, birth.Name) {
-		return FieldInfo{}, ""
+		return nil, ""
 	}
 	scalarRead := func(expr frontend.Expr) bool {
 		return managedBackingScalarInitializer(expr, funcs, module, imports)
 	}
 	for _, stmt := range fn.Body[:last-1] {
 		if !managedBackingConstructorScalarStmt(stmt, locals, scalarRead) {
-			return FieldInfo{}, ""
+			return nil, ""
 		}
 	}
 	switch value := birth.Value.(type) {
 	case *frontend.StructLitExpr:
 		if len(value.Fields) != len(types[sig.ReturnType].Fields) {
-			return FieldInfo{}, ""
+			return nil, ""
 		}
-		allocated := false
+		wanted := make(map[string]string, len(fields))
+		for _, field := range fields {
+			wanted[field.Name] = field.TypeName
+		}
 		for _, init := range value.Fields {
-			if init.Name == field.Name {
+			if want, found := wanted[init.Name]; found {
 				call, direct := init.Value.(*frontend.CallExpr)
-				if !direct || !collectionNewBuiltinV1(call.Name) ||
+				if !direct || !managedBackingConstructorAllocation(call.Name, want) ||
 					!OwnedSliceBranchArmArgsPlainV2(call) {
-					return FieldInfo{}, ""
+					return nil, ""
 				}
-				allocated = true
+				delete(wanted, init.Name)
 			} else if !OwnedSliceBranchPlainReadV2(init.Value) {
-				return FieldInfo{}, ""
+				return nil, ""
 			}
 		}
-		if !allocated {
-			return FieldInfo{}, ""
+		if len(wanted) != 0 {
+			return nil, ""
 		}
 	case *frontend.CallExpr:
 		callee, err := resolveCheckedCallName(value.Name, funcs, module, imports, value.At)
 		target := funcs[callee]
-		if _, checked := ManagedBackingConstructorField(target, types); err != nil || !checked ||
-			target.ReturnType != sig.ReturnType || !OwnedSliceBranchArmArgsPlainV2(value) {
-			return FieldInfo{}, ""
+		if err != nil || target.ReturnType != sig.ReturnType ||
+			len(ManagedBackingConstructorFields(target, types)) == 0 ||
+			!OwnedSliceBranchArmArgsPlainV2(value) {
+			return nil, ""
 		}
 	default:
-		return FieldInfo{}, ""
+		return nil, ""
 	}
-	return field, joinResourcePath(birth.Name, field.Name)
+	return fields, birth.Name
+}
+
+func managedBackingConstructorAllocation(name, typeName string) bool {
+	if collectionNewBuiltinV1(name) {
+		return true
+	}
+	if alias, ok := ResolveBuiltinAlias(name); ok {
+		name = alias
+	}
+	return typeName == "[]i32" && name == "core.make_i32"
 }
 
 func managedBackingConstructorScalarStmt(
@@ -133,12 +150,14 @@ func markManagedBackingResultLocal(
 	if err != nil {
 		return
 	}
-	field, found := ManagedBackingConstructorField(funcs[target], types)
-	if !found {
+	fields := ManagedBackingConstructorFields(funcs[target], types)
+	if len(fields) == 0 {
 		return
 	}
 	if state.aggregateCollectionBirthPathsV1 == nil {
 		state.aggregateCollectionBirthPathsV1 = map[string]bool{}
 	}
-	state.aggregateCollectionBirthPathsV1[joinResourcePath(name, field.Name)] = true
+	for _, field := range fields {
+		state.aggregateCollectionBirthPathsV1[joinResourcePath(name, field.Name)] = true
+	}
 }

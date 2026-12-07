@@ -592,9 +592,9 @@ func (b *builder) attachCallReleaseLifecycle(
 	if sig.ReturnOwnership != "borrow" {
 		info := b.types[sig.ReturnType]
 		if b.fn.ExplicitMemoryRuntimeV2 {
-			if _, managed := semantics.ManagedBackingField(sig.ReturnType, b.types); managed {
+			if len(semantics.ManagedBackingFields(sig.ReturnType, b.types)) != 0 {
 				local, found := b.fn.Locals[targetName]
-				if _, proved := semantics.ManagedBackingConstructorField(sig, b.types); !proved ||
+				if len(semantics.ManagedBackingConstructorFields(sig, b.types)) == 0 ||
 					!found || local.ActorField || local.TypeName != sig.ReturnType ||
 					b.ops[opIndex].CallDispatch != CallDispatchDirect {
 					b.setReleaseError("plir: call %s does not adopt an exact backing result",

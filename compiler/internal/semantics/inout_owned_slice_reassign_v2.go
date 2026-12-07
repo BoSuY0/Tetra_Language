@@ -126,6 +126,13 @@ func managedInoutProducer(expr frontend.Expr, owner, typeName string,
 	funcs map[string]FuncSig, types map[string]*TypeInfo, module string,
 	imports map[string]string,
 ) bool {
+	return managedBackingProducer(expr, owner, typeName, false, funcs, types, module, imports)
+}
+
+func managedBackingProducer(expr frontend.Expr, owner, typeName string, borrowBacking bool,
+	funcs map[string]FuncSig, types map[string]*TypeInfo, module string,
+	imports map[string]string,
+) bool {
 	call, direct := expr.(*frontend.CallExpr)
 	if !direct || !OwnedSliceBranchArmArgsPlainV2(call) {
 		return false
@@ -161,18 +168,24 @@ func managedInoutProducer(expr frontend.Expr, owner, typeName string,
 		case "consume":
 			return false
 		case "inout":
-			arg, direct := call.Args[index].(*frontend.IdentExpr)
 			leaves := sig.InoutSliceOwnerSummary[index]
-			if !direct || arg.Name != owner || seenOwner || typ != typeName || len(leaves) != 1 ||
+			if !managedRingPathIs(call.Args[index], owner) || seenOwner ||
+				typ != typeName || len(leaves) != 1 ||
 				len(leaves[""]) != 1 || leaves[""][0] != (ResourceProvenance{ParamIndex: index}) {
 				return false
 			}
 			seenOwner = true
-		default:
-			if typeMayContainRegion(typ, types) || typeMayContainPtr(typ, types) ||
-				semanticTypeNeedsReleaseLifecycleV1(typ, types) {
-				return false
+			continue
+		case "borrow":
+			if borrowBacking && !seenOwner && typ == typeName &&
+				managedRingPathIs(call.Args[index], owner) {
+				seenOwner = true
+				continue
 			}
+		}
+		if typeMayContainRegion(typ, types) || typeMayContainPtr(typ, types) ||
+			semanticTypeNeedsReleaseLifecycleV1(typ, types) {
+			return false
 		}
 	}
 	return true
@@ -278,8 +291,15 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 	} else {
 		return nil
 	}
-	return requireDisjointSliceOwnerV2(arg, root, owner, proved, managed || carrier,
-		locals, types, state)
+	if err := requireDisjointSliceOwnerV2(arg, root, owner, proved, managed || carrier,
+		locals, types, state); err != nil {
+		return err
+	}
+	if carrier && sig.ManagedBackingDirectory != "" {
+		directory := joinResourcePath(root, sig.ManagedBackingDirectory)
+		return requireDisjointSliceOwnerV2(arg, root, directory, proved, true, locals, types, state)
+	}
+	return nil
 }
 
 func requireDisjointSliceOwnerV2(arg frontend.Expr, root, owner string, proved, managed bool,
@@ -315,14 +335,16 @@ func requireDisjointSliceOwnerV2(arg frontend.Expr, root, owner string, proved, 
 					disjointManagedOptional(name, info.TypeName, owner, types, state) {
 					continue
 				}
-				field, found := ManagedBackingField(info.TypeName, types)
-				if found {
+				fields := ManagedBackingFields(info.TypeName, types)
+				disjoint := len(fields) != 0
+				for _, field := range fields {
 					path := joinResourcePath(name, field.Name)
-					if state.aggregateCollectionBirthPathsV1[path] &&
+					disjoint = disjoint && state.aggregateCollectionBirthPathsV1[path] &&
 						canonicalOwnedAllocationSliceOwnerV1(path, state) == path &&
-						!state.resourcePathsAlias(path, owner) {
-						continue
-					}
+						!state.resourcePathsAlias(path, owner)
+				}
+				if disjoint {
+					continue
 				}
 			}
 		} else if ownedAllocationSliceType(info.TypeName) && state.ownedAllocationSlices[name] {
@@ -343,7 +365,8 @@ func requireDisjointSliceOwnerV2(arg frontend.Expr, root, owner string, proved, 
 func disjointBackingBorrowParameter(
 	name, typeName, owner string, types map[string]*TypeInfo, state *regionState,
 ) bool {
-	if !state.managedBackingScopedRead || state.managedBackingInoutPath != owner ||
+	if !state.managedBackingScopedRead ||
+		(state.managedBackingInoutPath != owner && state.managedBackingDirectory != owner) ||
 		typeMayContainPtr(typeName, types) || typeContainsResourceHandle(typeName, types) {
 		return false
 	}

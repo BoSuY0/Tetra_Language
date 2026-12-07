@@ -1,0 +1,215 @@
+// Ordered entries with owned keys or values. Page edits move only record indexes.
+module lib.core.collections.owned_btree
+
+import lib.core.collections.btree_pages as pages
+import lib.core.collections.order as order
+import lib.core.collections.storage as storage
+
+pub struct Entry<K, V>:
+    key: K
+    pub value: V
+
+pub struct BTreeMap<K, V>:
+    nodes: []i32
+    records: []Entry<K, V>
+    pub len: Int
+
+const INITIAL: Int = 16
+const MAX_ENTRIES: Int = 7340032
+
+pub func new<K: order.Ord, V>() -> BTreeMap<K, V>
+uses alloc, mem:
+    let tree = BTreeMap<K, V>(
+        nodes: core.make_i32((INITIAL / pages.MIN_KEYS + 4) * pages.WIDTH),
+        records: core.collection_new<Entry<K, V>>(INITIAL),
+        len: 0,
+    )
+    return tree
+
+pub func entry<K, V>(key: move K, value: move V) -> Entry<K, V>:
+    return Entry<K, V>(key: key, value: value)
+
+pub func key<K, V>(row: borrow Entry<K, V>) -> borrow K:
+    return row.key
+
+func bound<K: order.Ord, V>(
+    nodes: borrow []i32,
+    records: borrow []Entry<K, V>,
+    node: Int,
+    key: borrow K
+) -> Int
+uses mem:
+    var first = 0
+    var end = nodes[node]
+    while first < end:
+        let middle = first + (end - first) / 2
+        let id = nodes[node + pages.KEY + middle]
+        if K.less(records[id].key, key):
+            first = middle + 1
+        else:
+            end = middle
+    return first
+
+func locate<K: order.Ord, V>(
+    nodes: borrow []i32,
+    records: borrow []Entry<K, V>,
+    key: borrow K
+) -> Int
+uses mem:
+    var node = pages.root(nodes)
+    while node != 0:
+        let index = bound<K, V>(nodes, records, node, key)
+        let at = node + pages.KEY + index
+        if index < nodes[node] && !K.less(key, records[nodes[at]].key):
+            return at
+        node = pages.child(nodes, node, index)
+    return 0
+
+func locate_id<K: order.Ord, V>(nodes: borrow []i32, records: borrow []Entry<K, V>, id: Int) -> Int
+uses mem:
+    return locate<K, V>(nodes, records, records[id].key)
+
+pub func get<K: order.Ord, V>(tree: borrow BTreeMap<K, V>, key: borrow K) -> borrow Entry<K, V>?
+uses mem:
+    let at = locate<K, V>(tree.nodes, tree.records, key)
+    if at == 0:
+        return none
+    return tree.records[tree.nodes[at]]
+
+pub func contains<K: order.Ord, V>(tree: borrow BTreeMap<K, V>, key: borrow K) -> Bool
+uses mem:
+    return locate<K, V>(tree.nodes, tree.records, key) != 0
+
+func resize<K, V>(tree: inout BTreeMap<K, V>, size: Int) -> Bool
+uses alloc, mem:
+    tree.records = storage.reallocate<Entry<K, V>>(tree.records, tree.len, size)
+    tree.nodes = storage.copy_packed<Int>(
+        tree.nodes,
+        tree.nodes.len,
+        (size / pages.MIN_KEYS + 4) * pages.WIDTH
+    )
+    return tree.records.len == size
+
+// Each non-root page holds at least MIN_KEYS records, including during a split.
+// Four extra pages cover the header, root, and the limit during a new insert.
+func reserve<K, V>(tree: inout BTreeMap<K, V>) -> Bool
+uses alloc, mem:
+    let size = storage.reserve_capacity<Entry<K, V>>(tree.records.len, tree.len, 1, MAX_ENTRIES)
+    if size < 0:
+        return false
+    if size == tree.records.len:
+        return true
+    return resize<K, V>(tree, size)
+
+func insert_id<K: order.Ord, V>(nodes: inout []i32, records: borrow []Entry<K, V>, id: Int) -> Int
+uses mem:
+    var node = pages.root(nodes)
+    if nodes[node] == pages.MAX_KEYS:
+        let next = pages.allocate(nodes)
+        nodes[next + pages.CHILD] = node
+        pages.split(nodes, next, 0)
+        nodes[pages.ROOT] = next
+        node = next
+    while pages.child(nodes, node, 0) != 0:
+        var index = bound<K, V>(nodes, records, node, records[id].key)
+        if nodes[pages.child(nodes, node, index)] == pages.MAX_KEYS:
+            pages.split(nodes, node, index)
+            let pivot = nodes[node + pages.KEY + index]
+            if K.less(records[pivot].key, records[id].key):
+                index += 1
+        node = pages.child(nodes, node, index)
+    let leaf_index = bound<K, V>(nodes, records, node, records[id].key)
+    return pages.entry_insert(nodes, node, leaf_index, id, 0)
+
+func index_record<K: order.Ord, V>(tree: inout BTreeMap<K, V>, id: Int) -> Bool
+uses mem:
+    let at = locate_id<K, V>(tree.nodes, tree.records, id)
+    if at == 0:
+        insert_id<K, V>(tree.nodes, tree.records, id)
+        return true
+    let existing = tree.nodes[at]
+    core.__collection_drop_span_internal(tree.records, existing, 1)
+    core.__collection_relocate_internal(tree.records, existing, id)
+    tree.len -= 1
+    return true
+
+// Move an entry into the tree. An equal key replaces and drops the old entry.
+pub func insert<K: order.Ord, V>(tree: inout BTreeMap<K, V>, row: consume Entry<K, V>) -> Bool
+uses alloc, mem:
+    if !reserve<K, V>(tree):
+        return false
+    tree.records[tree.len] = row
+    tree.len += 1
+    index_record<K, V>(tree, tree.len - 1)
+    return true
+
+func erase<K: order.Ord, V>(
+    nodes: inout []i32,
+    records: borrow []Entry<K, V>,
+    key: borrow K
+) -> Bool
+uses mem:
+    var node = pages.root(nodes)
+    while node != 0:
+        let index = bound<K, V>(nodes, records, node, key)
+        let left = pages.child(nodes, node, index)
+        if index < nodes[node] && !K.less(key, records[nodes[node + pages.KEY + index]].key):
+            if left == 0:
+                pages.entry_remove(nodes, node, index)
+                return true
+            let right = pages.child(nodes, node, index + 1)
+            if nodes[left] > pages.MIN_KEYS:
+                pages.take_extreme(nodes, left, true, node, index)
+                return true
+            if nodes[right] > pages.MIN_KEYS:
+                pages.take_extreme(nodes, right, false, node, index)
+                return true
+            node = pages.merge(nodes, node, index)
+        else:
+            if left == 0:
+                return false
+            node = pages.visit_child(nodes, node, index)
+    return false
+
+// Remove and drop the entry for this key. Return false if the key is absent.
+pub func remove<K: order.Ord, V>(tree: inout BTreeMap<K, V>, key: borrow K) -> Bool
+uses mem:
+    let at = locate<K, V>(tree.nodes, tree.records, key)
+    if at == 0:
+        return false
+    let id = tree.nodes[at]
+    erase<K, V>(tree.nodes, tree.records, key)
+    pages.compact_root(tree.nodes)
+    let last = tree.len - 1
+    if id != last:
+        let tail = locate_id<K, V>(tree.nodes, tree.records, last)
+        tree.nodes[tail] = id
+    core.__collection_drop_span_internal(tree.records, id, 1)
+    if id != last:
+        core.__collection_relocate_internal(tree.records, id, last)
+    tree.len -= 1
+    return true
+
+func visit<K, V>(
+    nodes: borrow []i32,
+    records: borrow []Entry<K, V>,
+    node: Int,
+    use: fn(borrow Entry<K, V>) -> Bool
+) -> Bool
+uses mem:
+    if node == 0:
+        return true
+    let count = nodes[node]
+    var index = 0
+    while index < count:
+        if !visit<K, V>(nodes, records, pages.child(nodes, node, index), use):
+            return false
+        if !use(records[nodes[node + pages.KEY + index]]):
+            return false
+        index += 1
+    return visit<K, V>(nodes, records, pages.child(nodes, node, count), use)
+
+// Borrow each entry in key order. Stop if the callback returns false.
+pub func each<K, V>(tree: borrow BTreeMap<K, V>, use: fn(borrow Entry<K, V>) -> Bool) -> Bool
+uses mem:
+    return visit<K, V>(tree.nodes, tree.records, pages.root(tree.nodes), use)

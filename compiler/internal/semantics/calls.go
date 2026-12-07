@@ -1347,8 +1347,8 @@ func checkCallExprWithEffects(
 		}
 	}
 	if state != nil && state.explicitMemoryRuntimeV2 && sig.ReturnOwnership != "borrow" {
-		if _, managed := ManagedBackingField(sig.ReturnType, types); managed {
-			if _, proved := ManagedBackingConstructorField(sig, types); !proved ||
+		if len(ManagedBackingFields(sig.ReturnType, types)) != 0 {
+			if len(ManagedBackingConstructorFields(sig, types)) == 0 ||
 				state.managedBackingResultCall != e {
 				return "", regionNone, ownershipDiagnosticf(e.At,
 					"owned backing result requires a checked constructor that initializes a local")

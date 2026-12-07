@@ -1,37 +1,61 @@
 package semantics
 
 import (
+	"slices"
 	"strings"
 
 	"tetra_language/compiler/internal/frontend"
 	"tetra_language/compiler/internal/releasederive"
 )
 
-// ManagedBackingField recognizes a direct flat collection field and scalar
-// metadata. The layout alone does not grant authority for the field.
+// ManagedBackingField identifies carriers whose only claim is the record
+// backing. Single-claim mutation proofs must not accept a second owner.
 func ManagedBackingField(name string, types map[string]*TypeInfo) (FieldInfo, bool) {
+	fields := ManagedBackingFields(name, types)
+	if len(fields) != 1 {
+		return FieldInfo{}, false
+	}
+	return fields[0], true
+}
+
+// ManagedBackingFields recognizes a flat record backing with scalar metadata
+// and an optional packed directory. It lists the owned fields in declaration
+// order. The layout alone does not grant authority for a field.
+func ManagedBackingFields(name string, types map[string]*TypeInfo) []FieldInfo {
 	info := types[name]
 	if info == nil || info.Kind != TypeStruct || info.RuntimeOwned || info.DropMethod != "" ||
 		info.Repr != frontend.StructReprDefault || len(info.Fields) < 2 {
-		return FieldInfo{}, false
+		return nil
 	}
-	var backing FieldInfo
+	var fields []FieldInfo
+	var records, directory bool
 	for _, field := range info.Fields {
-		if _, managed := CollectionRecordWidth(field.TypeName, types); managed {
-			if backing.Name != "" || field.Name == "" || field.SlotCount != 2 ||
-				!field.UserAssignable || field.FunctionTypeValue {
-				return FieldInfo{}, false
-			}
-			backing = field
-		} else if !managedBackingScalar(field.TypeName) || field.FunctionTypeValue {
-			return FieldInfo{}, false
+		if field.FunctionTypeValue {
+			return nil
 		}
+		_, managed := CollectionRecordWidth(field.TypeName, types)
+		if !managed && field.TypeName != "[]i32" {
+			if !managedBackingScalar(field.TypeName) {
+				return nil
+			}
+			continue
+		}
+		if field.Name == "" || field.SlotCount != 2 || !field.UserAssignable ||
+			(managed && records) || (!managed && directory) {
+			return nil
+		}
+		records = records || managed
+		directory = directory || !managed
+		fields = append(fields, field)
 	}
-	return backing, backing.Name != ""
+	if !records {
+		return nil
+	}
+	return fields
 }
 
-// ManagedBackingInoutField identifies the single authority written back by a
-// checked carrier call. The caller still needs an exact owner for that field.
+// ManagedBackingInoutField identifies the record claim written back by a
+// checked carrier call. A paired carrier also returns its packed directory.
 func ManagedBackingInoutField(
 	sig FuncSig, index int, types map[string]*TypeInfo,
 ) (FieldInfo, bool) {
@@ -40,7 +64,22 @@ func ManagedBackingInoutField(
 	}
 	name := semanticStringAt(sig.ParamTypes, index)
 	field, found := ManagedBackingField(name, types)
-	if !found {
+	paired := sig.ManagedBackingDirectory != ""
+	if paired {
+		var directory FieldInfo
+		field, directory, found = managedBackingDirectoryFields(name, types)
+		if !found || directory.Name != sig.ManagedBackingDirectory ||
+			index >= len(sig.ParamReleaseDescriptors) ||
+			!managedDirectoryWritebackSources(sig, index, field.Name, directory.Name) {
+			return FieldInfo{}, false
+		}
+		_, descriptor, err := ManagedBackingCarrierDescriptor(name, types)
+		ref := sig.ParamReleaseDescriptors[index]
+		if err != nil || descriptor.Root == nil || ref == nil || ref.TypeParamIndex != nil ||
+			ref.Kind != descriptor.Root.Kind || ref.DescriptorID != descriptor.Root.DescriptorID {
+			return FieldInfo{}, false
+		}
+	} else if !found {
 		return FieldInfo{}, false
 	}
 	if managedBackingScalarFrame(sig) {
@@ -56,6 +95,9 @@ func ManagedBackingInoutField(
 			parameter != index {
 			return FieldInfo{}, false
 		}
+	}
+	if paired {
+		return field, true
 	}
 	leaves := sig.InoutSliceOwnerSummary[index]
 	if len(leaves) != 1 {
@@ -82,6 +124,14 @@ func forwardManagedBackingInout(
 	if !state.explicitMemoryRuntimeV2 || fn.Closure {
 		return 0, false
 	}
+	if index, record, directory, ok := managedDirectoryEditFrame(
+		fn, sig, funcs, types, locals, module, imports,
+	); ok {
+		state.managedBackingInoutPath = record
+		state.managedBackingDirectory = directory
+		state.managedBackingScopedRead = slices.Equal(sig.Effects, []string{"mem"})
+		return index, true
+	}
 	if index, ok := managedSparseEditFrame(fn, sig, types, locals); ok {
 		state.managedBackingInoutPath = fn.Params[index].Name
 		return index, true
@@ -92,6 +142,9 @@ func forwardManagedBackingInout(
 	}
 	if index, owner, ok := managedBackingPutProof(fn, sig, funcs, types, module, imports); ok {
 		state.managedBackingInoutPath = owner
+		if _, directory, paired := managedBackingDirectoryFields(sig.ParamTypes[index], types); paired {
+			state.managedBackingDirectory = joinResourcePath(fn.Params[index].Name, directory.Name)
+		}
 		return index, true
 	}
 	if take, ok := ProveManagedBackingTake(fn, sig, funcs, types, module, imports); ok {
@@ -180,21 +233,59 @@ func managedBackingDropPrefixFrame(
 
 func managedBackingIdentityPath(sig FuncSig, index int) string {
 	leaves := sig.InoutSliceOwnerSummary[index]
-	if len(leaves) == 1 {
-		for path, sources := range leaves {
-			if path != "" && !strings.Contains(path, ".") && len(sources) == 1 &&
-				sources[0] == (ResourceProvenance{ParamIndex: index, ParamPath: path}) {
-				return path
-			}
+	directory := sig.ManagedBackingDirectory
+	count := 1
+	if directory != "" {
+		count++
+		if !managedBackingIdentityLeaf(leaves[directory], index, directory) {
+			return ""
+		}
+	}
+	if len(leaves) != count {
+		return ""
+	}
+	for path, sources := range leaves {
+		if path != directory && managedBackingIdentityLeaf(sources, index, path) {
+			return path
 		}
 	}
 	return ""
 }
 
+func managedBackingIdentityLeaf(sources []ResourceProvenance, index int, path string) bool {
+	return path != "" && !strings.Contains(path, ".") && len(sources) == 1 &&
+		sources[0] == (ResourceProvenance{ParamIndex: index, ParamPath: path})
+}
+
+func managedDirectoryWritebackSources(sig FuncSig, index int, record, directory string) bool {
+	leaves := sig.InoutSliceOwnerSummary[index]
+	if len(leaves) != 2 {
+		return false
+	}
+	for _, path := range []string{record, directory} {
+		if len(leaves[path]) == 0 {
+			return false
+		}
+		for _, source := range leaves[path] {
+			switch source {
+			case ResourceProvenance{ParamIndex: index, ParamPath: path}:
+			case ResourceProvenance{ParamIndex: SummaryParamNone}:
+				if !slices.Contains(sig.Effects, "alloc") {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Publish the loan only after checking the body. The ordinary inout token
 // writeback then returns the same backing while callers prove disjointness.
 func bindManagedBackingIdentity(
-	checked *CheckedProgram, sig *FuncSig, facts map[int]bool,
+	checked *CheckedProgram, sig *FuncSig, fn *frontend.FuncDecl, facts map[int]bool,
+	directoryPath string,
 ) error {
 	for index := range facts {
 		if !managedBackingScalarFrame(*sig) {
@@ -212,6 +303,16 @@ func bindManagedBackingIdentity(
 		if _, managed := CollectionRecordWidth(name, checked.Types); managed &&
 			bareManagedBackingIdentity(*sig, index) {
 			derived, err = deriveSemanticOwnedAllocationSliceDescriptor(name)
+		} else if directoryPath != "" {
+			field, directory, found := managedBackingDirectoryFields(name, checked.Types)
+			if !found || directoryPath != joinResourcePath(fn.Params[index].Name, directory.Name) {
+				continue
+			}
+			if !managedDirectoryWritebackSources(*sig, index, field.Name, directory.Name) {
+				continue
+			}
+			_, derived, err = ManagedBackingCarrierDescriptor(name, checked.Types)
+			sig.ManagedBackingDirectory = directory.Name
 		} else {
 			field, found := ManagedBackingField(name, checked.Types)
 			if !found || managedBackingIdentityPath(*sig, index) != field.Name {
@@ -371,7 +472,7 @@ func managedBackingParameters(sig FuncSig, types map[string]*TypeInfo) (int, int
 		return target, element, single
 	}
 	backing := sig.ParamTypes[target]
-	if field, found := ManagedBackingField(backing, types); found {
+	if field, found := managedBackingRecordField(backing, types); found {
 		backing = field.TypeName
 	}
 	if _, managed := CollectionRecordWidth(backing, types); !managed ||
@@ -428,16 +529,19 @@ func managedBackingBorrowingInout(sig FuncSig) (int, bool) {
 	return index, index >= 0
 }
 
-// deriveBackingCarrierRelease gives an admitted carrier one ordinary
-// aggregate token lane. The backing allocation retains its own descriptor.
-func deriveBackingCarrierRelease(name string, field FieldInfo) (releasederive.ResultV1, error) {
+// Each backing allocation of an admitted carrier retains its own claim.
+func deriveBackingCarrierRelease(name string, fields ...FieldInfo) (releasederive.ResultV1, error) {
+	children := make([]releasederive.OwnershipChild, 0, len(fields))
+	for _, field := range fields {
+		children = append(children, releasederive.OwnershipChild{
+			Path: field.Name, Tree: semanticOwnedAllocationReleaseTreeV1(field.TypeName),
+		})
+	}
 	return releasederive.DeriveReleaseDescriptorV1(releasederive.OwnershipTree{
 		Kind:             releasederive.NodeStruct,
 		ShapeKey:         semanticOwnedAggregateReleaseShapeV1(name),
 		EarlyReleaseSafe: true,
-		Children: []releasederive.OwnershipChild{{
-			Path: field.Name, Tree: semanticOwnedAllocationReleaseTreeV1(field.TypeName),
-		}},
+		Children:         children,
 	})
 }
 
@@ -445,13 +549,13 @@ func deriveBackingCarrierRelease(name string, field FieldInfo) (releasederive.Re
 // for use at the call boundary. A caller must also prove that its claim is live.
 func ManagedBackingCarrierDescriptor(
 	name string, types map[string]*TypeInfo,
-) (FieldInfo, releasederive.ResultV1, bool, error) {
-	field, found := ManagedBackingField(name, types)
-	if !found {
-		return FieldInfo{}, releasederive.ResultV1{}, false, nil
+) ([]FieldInfo, releasederive.ResultV1, error) {
+	fields := ManagedBackingFields(name, types)
+	if len(fields) == 0 {
+		return nil, releasederive.ResultV1{}, nil
 	}
-	result, err := deriveBackingCarrierRelease(name, field)
-	return field, result, true, err
+	result, err := deriveBackingCarrierRelease(name, fields...)
+	return fields, result, err
 }
 
 func managedBackingArgumentPath(
@@ -469,16 +573,24 @@ func managedBackingArgumentPath(
 			return "", "", false
 		}
 		owner := joinResourcePath(root, field.Name)
-		return root, owner, state.managedBackingInoutPath == owner ||
-			state.aggregateCollectionBirthPathsV1[owner]
+		owned := managedBackingPathOwned(owner, state)
+		if _, directory, paired := managedBackingDirectoryFields(typeName, types); paired {
+			owned = owned && managedBackingPathOwned(joinResourcePath(root, directory.Name), state)
+		}
+		return root, owner, owned
 	}
 	if projected {
-		if member, layout := ManagedBackingField(local.TypeName, types); layout &&
-			selected == member.Name && typeName == member.TypeName {
-			return root, path, state.managedBackingInoutPath == path ||
-				state.aggregateCollectionBirthPathsV1[path]
+		for _, member := range ManagedBackingFields(local.TypeName, types) {
+			if selected == member.Name && typeName == member.TypeName {
+				return root, path, managedBackingPathOwned(path, state)
+			}
 		}
 		return "", "", false
 	}
 	return root, root, state.managedBackingInoutPath == root || state.ownedAllocationSlices[root]
+}
+
+func managedBackingPathOwned(path string, state *regionState) bool {
+	return state.managedBackingInoutPath == path || state.managedBackingDirectory == path ||
+		state.aggregateCollectionBirthPathsV1[path]
 }

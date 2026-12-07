@@ -44,6 +44,12 @@ func functionCanUseReleaseDataflowV1(
 		if canonical && name == "island" {
 			continue
 		}
+		if canonical && len(explicitV2) != 0 && explicitV2[0] &&
+			index < len(sig.ParamTypes) && semanticStringAt(sig.ParamOwnership, index) == "borrow" {
+			if _, _, paired := managedBackingDirectoryFields(name, types); paired {
+				continue // Neither backing supplies a claim to the borrowed parameter.
+			}
+		}
 		if !ownedAllocationSliceType(name) && semanticTypeNeedsReleaseLifecycleV1(name, types) {
 			_, aggregateSupported := OwnedAllocationLeavesV1(name, types)
 			if canonical {
@@ -140,8 +146,17 @@ func functionCanUseReleaseDataflowV1(
 func CheckedFunctionCanUseReleaseDataflowV1(
 	fn CheckedFunc, funcs map[string]FuncSig, types map[string]*TypeInfo,
 ) bool {
+	sig := funcs[fn.Name]
+	if fn.ExplicitMemoryRuntimeV2 && fn.CanonicalAggregateReleaseV1 &&
+		sig.ManagedBackingDirectory != "" {
+		for index, proved := range fn.InoutOwnedSlicesV2 {
+			if _, paired := ManagedBackingInoutField(sig, index, types); proved && paired {
+				return true
+			}
+		}
+	}
 	return functionCanUseReleaseDataflowV1(
-		fn.Decl, funcs[fn.Name], funcs, types, fn.Module, fn.Imports, fn.CanonicalAggregateReleaseV1,
+		fn.Decl, sig, funcs, types, fn.Module, fn.Imports, fn.CanonicalAggregateReleaseV1,
 		fn.ExplicitMemoryRuntimeV2,
 	)
 }
@@ -320,7 +335,7 @@ func (s *releaseDataflowBoundaryV1) statements(stmts []frontend.Stmt) bool {
 				_, supported := OwnedAllocationLeavesV1(name, s.types)
 				if s.canonicalAggregates {
 					_, supported = OwnedReleaseLeavesV2(name, s.types)
-					supported = supported ||
+					supported = supported || s.managedBackingConstructorBirth(name, v.Value) ||
 						closureAggregateDataflowV10(name, s.types, []bool{s.explicitDeferredReleaseV2}) ||
 						closureCollectionMapDataflowV12(name, s.types, []bool{s.explicitDeferredReleaseV2}) ||
 						s.explicitDeferredReleaseV2 && CollectionEnumStructCarrierV14(name, s.types) ||
@@ -795,6 +810,9 @@ func (s *releaseDataflowBoundaryV1) expressionHasOwnedAggregateBirthV1(expr fron
 	case *frontend.CallExpr:
 		name, _ := resolveCheckedCallName(value.Name, s.funcs, s.module, s.imports, value.At)
 		sig := s.funcs[name]
+		if s.hasManagedBackingConstructor(sig) {
+			return true
+		}
 		leaves, _ := OwnedAllocationLeavesV1(sig.ReturnType, s.types)
 		for _, leaf := range leaves {
 			if _, aliases := OwnedAllocationReturnSourceV1(sig, leaf, s.types); !aliases &&
@@ -806,6 +824,22 @@ func (s *releaseDataflowBoundaryV1) expressionHasOwnedAggregateBirthV1(expr fron
 		}
 	}
 	return false
+}
+
+func (s *releaseDataflowBoundaryV1) managedBackingConstructorBirth(
+	typeName string, expr frontend.Expr,
+) bool {
+	call, ok := expr.(*frontend.CallExpr)
+	if !ok || !s.explicitDeferredReleaseV2 {
+		return false
+	}
+	name, err := resolveCheckedCallName(call.Name, s.funcs, s.module, s.imports, call.At)
+	sig := s.funcs[name]
+	return err == nil && sig.ReturnType == typeName && s.hasManagedBackingConstructor(sig)
+}
+
+func (s *releaseDataflowBoundaryV1) hasManagedBackingConstructor(sig FuncSig) bool {
+	return s.explicitDeferredReleaseV2 && len(ManagedBackingConstructorFields(sig, s.types)) != 0
 }
 
 func (s *releaseDataflowBoundaryV1) assignmentNeedsAggregateWritebackV1(
@@ -896,7 +930,7 @@ func (s *releaseDataflowBoundaryV1) expression(expr frontend.Expr) bool {
 		}
 		name, _ := resolveCheckedCallName(v.Name, s.funcs, s.module, s.imports, v.At)
 		sig := s.funcs[name]
-		if !ownedAllocationSliceType(sig.ReturnType) {
+		if !ownedAllocationSliceType(sig.ReturnType) && !s.hasManagedBackingConstructor(sig) {
 			leaves, _ := OwnedAllocationLeavesV1(sig.ReturnType, s.types)
 			for _, leaf := range leaves {
 				if _, exact := OwnedAllocationReturnSourceV1(sig, leaf, s.types); !exact &&

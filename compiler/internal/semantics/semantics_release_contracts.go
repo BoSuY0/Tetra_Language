@@ -113,9 +113,9 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 			// Default Island parameters retain their caller's ownership. Only
 			// an explicit consume may acquire a struct's Island leaves.
 			unguarded = unguarded && !typeContainsIslandReleaseV2(typeName, checked.Types, nil)
-			field, managedCarrier := FieldInfo{}, false
+			managedCarrier := false
 			if checkedWritebacks[name][index] {
-				field, managedCarrier = ManagedBackingInoutField(sig, index, checked.Types)
+				_, managedCarrier = ManagedBackingInoutField(sig, index, checked.Types)
 			}
 			switch {
 			case GlobalOwnedInoutReleaseV10(checked, name, index) && sliceRoots[typeName] != nil:
@@ -123,7 +123,7 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 			case InoutBareOwnedSliceReleaseV2(checked, name, index) && sliceRoots[typeName] != nil:
 				paramRoots[index] = cloneSemanticReleaseRef(sliceRoots[typeName])
 			case managedCarrier:
-				derived, err := deriveBackingCarrierRelease(typeName, field)
+				_, derived, err := ManagedBackingCarrierDescriptor(typeName, checked.Types)
 				if err != nil {
 					return fmt.Errorf("semantics: derive %s carrier writeback: %w", typeName, err)
 				}
@@ -189,7 +189,7 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 			sig.ReturnOwnership != "borrow":
 			// A checked constructor already proved the exact backing it returns.
 			// The generic aggregate root does not encode that backing claim.
-			if _, backing := ManagedBackingConstructorField(sig, checked.Types); !backing {
+			if len(ManagedBackingConstructorFields(sig, checked.Types)) == 0 {
 				sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(aggregateRoots[sig.ReturnType])
 			}
 		case sig.ReturnType == "island" && sig.ReturnOwnership != "borrow" &&

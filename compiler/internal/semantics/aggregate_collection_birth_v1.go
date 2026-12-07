@@ -34,12 +34,9 @@ const (
 		"field cannot be moved out of the field"
 )
 
-// markAggregateCollectionBirthsV1 admits the core.collection_new calls that
-// fill a direct field of value, the struct literal initializing the local
-// name of typeName, and records each such field path as the owner of its
-// collection. It runs before the literal is checked, so the field's source
-// check (consumeAggregateCollectionSourceV1) can tell an admitted birth from
-// one in any other place.
+// markAggregateCollectionBirthsV1 anchors a backing created directly in a
+// local struct's field. A checked carrier can also create a packed directory.
+// The field's source check can distinguish this birth from any other use.
 func markAggregateCollectionBirthsV1(
 	name string,
 	typeName string,
@@ -58,13 +55,21 @@ func markAggregateCollectionBirthsV1(
 	if info == nil || info.Kind != TypeStruct {
 		return
 	}
+	hasDirectory := len(ManagedBackingFields(typeName, types)) == 2
 	for _, field := range lit.Fields {
 		call, ok := field.Value.(*frontend.CallExpr)
-		if !ok || !collectionNewBuiltinV1(call.Name) {
+		if !ok {
 			continue
 		}
 		declared, found := info.FieldMap[field.Name]
-		if !found || !ownedCollectionTypeV1(declared.TypeName, types) {
+		if !found {
+			continue
+		}
+		managedBirth := ownedCollectionTypeV1(declared.TypeName, types) &&
+			collectionNewBuiltinV1(call.Name)
+		directoryBirth := hasDirectory && declared.TypeName == "[]i32" &&
+			managedBackingConstructorAllocation(call.Name, declared.TypeName)
+		if !managedBirth && !directoryBirth {
 			continue
 		}
 		if state.aggregateCollectionBirthCallsV1 == nil {

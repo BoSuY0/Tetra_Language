@@ -24,9 +24,12 @@ func managedSparseEditFrame(
 }
 
 type sparseEditCheck struct {
-	backing string
-	locals  map[string]LocalInfo
-	changed bool
+	backing   string
+	directory string
+	metadata  func(string) bool
+	scoped    func(*frontend.CallExpr) bool
+	locals    map[string]LocalInfo
+	changed   bool
 }
 
 func (c *sparseEditCheck) scalar(name string) bool {
@@ -45,7 +48,8 @@ func (c *sparseEditCheck) read(expr frontend.Expr) bool {
 			return c.read(value.X)
 		}
 	case *frontend.CallExpr:
-		return value.Name == collectionSlotLiveBuiltin && c.operation(value, 2)
+		return value.Name == collectionSlotLiveBuiltin && c.operation(value, 2) ||
+			c.scoped != nil && c.scoped(value)
 	}
 	return OwnedSliceBranchPlainReadV2(expr)
 }
@@ -58,8 +62,7 @@ func (c *sparseEditCheck) body(stmts []frontend.Stmt, loop bool) bool {
 				return false
 			}
 		case *frontend.AssignStmt:
-			id, direct := val.Target.(*frontend.IdentExpr)
-			if !direct || !c.scalar(id.Name) || !c.read(val.Value) || !c.read(val.CompoundValue) {
+			if !c.target(val.Target) || !c.read(val.Value) || !c.read(val.CompoundValue) {
 				return false
 			}
 		case *frontend.ExprStmt:
@@ -89,9 +92,30 @@ func (c *sparseEditCheck) body(stmts []frontend.Stmt, loop bool) bool {
 	return true
 }
 
+func (c *sparseEditCheck) target(expr frontend.Expr) bool {
+	switch target := expr.(type) {
+	case *frontend.IdentExpr:
+		return c.scalar(target.Name)
+	case *frontend.IndexExpr:
+		return c.directory != "" && managedRingPathIs(target.Base, c.directory) &&
+			c.read(target.Index)
+	case *frontend.FieldAccessExpr:
+		path, named := aggregateCollectionBirthPathV1(target)
+		return named && c.metadata != nil && c.metadata(path)
+	default:
+		return false
+	}
+}
+
 func (c *sparseEditCheck) edit(expr frontend.Expr) bool {
 	call, direct := expr.(*frontend.CallExpr)
-	if !direct || !c.operation(call, 3) {
+	if !direct {
+		return false
+	}
+	if c.scoped != nil && c.scoped(call) {
+		return true
+	}
+	if !c.operation(call, 3) {
 		return false
 	}
 	switch call.Name {

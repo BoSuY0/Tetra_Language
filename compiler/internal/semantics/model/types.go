@@ -288,6 +288,7 @@ type FuncSig struct {
 	ThrowResourceSummary                ReturnResourceSummary
 	ThrowReleaseDescriptor              *releasecontract.ReleaseDescriptorRefV1
 	InoutSliceOwnerSummary              map[int]ReturnResourceSummary
+	ManagedBackingDirectory             string          `json:"-"` // local checked carrier field
 	GlobalOwnedWritebacksV10            map[int]bool    `json:"-"`
 	GlobalOwnedRootsV10                 map[string]bool `json:"-"`
 	ActorTaskSourceAPISchema            string

@@ -2231,7 +2231,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					); err != nil {
 						return nil, err
 					}
-					managedResult, managedResultPath := managedBackingConstructorCandidate(
+					managedResult, managedResultRoot := managedBackingConstructorCandidate(
 						fn, sig, checked.FuncSigs, types, locals, module, imports,
 						state.explicitMemoryRuntimeV2,
 					)
@@ -2241,7 +2241,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						types,
 						module,
 						state,
-						fullName == collectionFieldCandidate || managedResultPath != "",
+						fullName == collectionFieldCandidate || managedResultRoot != "",
 					); err != nil {
 						return nil, err
 					}
@@ -2340,8 +2340,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					); err != nil {
 						return nil, err
 					}
-					canonicalDataflow := opt.CanonicalAggregateReleaseV1 &&
-						functionCanUseReleaseDataflowV1(
+					directoryFrame := state.managedBackingDirectory != ""
+					canonicalDataflow := managedResultRoot != "" || directoryFrame ||
+						opt.CanonicalAggregateReleaseV1 && functionCanUseReleaseDataflowV1(
 							fn, sig, checked.FuncSigs, types, module, imports, true,
 							opt.ExplicitMemoryRuntimeV2,
 						)
@@ -2360,8 +2361,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 							throwingOptionalCatchTransferV14(
 								fn, sig, checked.FuncSigs, types, module, imports,
 							)
-					if sig.ReleaseLifecycleUnsupported ==
-						ReleaseLifecycleUnsupportedAggregateTransferV1 && canonicalDataflow {
+					unsupported := sig.ReleaseLifecycleUnsupported
+					if unsupported == ReleaseLifecycleUnsupportedAggregateTransferV1 &&
+						canonicalDataflow || unsupported == ReleaseLifecycleUnsupportedControlFlowV1 &&
+						directoryFrame {
 						sig.ReleaseLifecycleUnsupported = ""
 						checked.FuncSigs[fullName] = sig
 					}
@@ -2377,6 +2380,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						analysis.releaseLifecycleUnsupported = ""
 					}
 					if opt.CanonicalAggregateReleaseV1 && !enumFieldTransferV13 &&
+						managedResultRoot == "" && !directoryFrame &&
 						functionNeedsAggregateDataflowQuarantineV1(
 							fn, checked.FuncSigs, types, module, imports, true,
 							opt.ExplicitMemoryRuntimeV2,
@@ -2394,7 +2398,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					) {
 						markReleaseLifecycleCleanupFrame(analysis)
 					}
-					if functionNeedsControlFlowReleaseQuarantine(
+					if !directoryFrame && functionNeedsControlFlowReleaseQuarantine(
 						fn,
 						sig,
 						checked.FuncSigs,
@@ -2412,13 +2416,16 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 							analysis.releaseLifecycleUnsupported
 						checked.FuncSigs[fullName] = sig
 					}
-					if managedResultPath != "" {
-						if !state.aggregateCollectionBirthPathsV1[managedResultPath] ||
-							sig.ReleaseLifecycleUnsupported != "" {
-							return nil, ownershipDiagnosticf(fn.ReturnType.At,
-								"constructor has no checked backing result at '%s'", managedResultPath)
+					if managedResultRoot != "" {
+						for _, field := range managedResult {
+							path := joinResourcePath(managedResultRoot, field.Name)
+							if !state.aggregateCollectionBirthPathsV1[path] ||
+								sig.ReleaseLifecycleUnsupported != "" {
+								return nil, ownershipDiagnosticf(fn.ReturnType.At,
+									"constructor has no checked backing result at '%s'", path)
+							}
 						}
-						release, err := deriveBackingCarrierRelease(sig.ReturnType, managedResult)
+						release, err := deriveBackingCarrierRelease(sig.ReturnType, managedResult...)
 						if err != nil {
 							return nil, err
 						}
@@ -2473,7 +2480,8 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					}
 					if state.managedBackingInoutPath != "" {
 						err := bindManagedBackingIdentity(
-							&checked, &sig, inoutOwnedSlicesByFuncV2[fullName],
+							&checked, &sig, fn, inoutOwnedSlicesByFuncV2[fullName],
+							state.managedBackingDirectory,
 						)
 						if err != nil {
 							return nil, err

@@ -1,42 +1,25 @@
 // An ordered map. Each node has up to 15 keys and 16 children in one contiguous slab.
 module lib.core.collections.btree
 
+import lib.core.collections.btree_pages as pages
 import lib.core.collections.order as order
 
 pub struct BTreeMap<K, V>:
     slots: []i32
     compare: fn(K, K) -> Int
-    root: Int
-    used: Int
-    free_head: Int
-    free_count: Int
     pub len: Int
 
 struct Position:
     node: Int
     index: Int
 
-const MIN_KEYS: Int = 7
-const MAX_KEYS: Int = 15
-const WIDTH: Int = 47
-const CHILD: Int = 1
-const KEY: Int = 17
-const VALUE: Int = 32
 const MAX_NODES: Int = 1048576
 
 // compare returns a negative number, zero, or a positive number in key order.
 pub func new<K, V>(compare: fn(K, K) -> Int) -> BTreeMap<K, V>
 uses alloc, mem:
-    let slots = core.make_i32(8 * WIDTH)
-    return BTreeMap<K, V>(
-        slots: slots,
-        compare: compare,
-        root: WIDTH,
-        used: 2 * WIDTH,
-        free_head: 0,
-        free_count: 0,
-        len: 0,
-    )
+    let slots = core.make_i32(8 * pages.WIDTH)
+    return BTreeMap<K, V>(slots: slots, compare: compare, len: 0)
 
 func protocol_compare<K: order.Ord>(left: K, right: K) -> Int:
     if K.less(left, right):
@@ -51,17 +34,13 @@ uses alloc, mem:
     let tree: BTreeMap<K, V> = new<K, V>(compare)
     return tree
 
-func child(slots: borrow []i32, node: Int, index: Int) -> Int
-uses mem:
-    return slots[node + CHILD + index]
-
 func bound<K, V>(tree: borrow BTreeMap<K, V>, node: Int, key: K) -> Int
 uses mem:
     var first: Int = 0
     var end = tree.slots[node]
     while first < end:
         let middle = first + (end - first) / 2
-        let here: K = core.slice_unpack<K>(tree.slots[node + KEY + middle])
+        let here: K = core.slice_unpack<K>(tree.slots[node + pages.KEY + middle])
         if tree.compare(here, key) < 0:
             first = middle + 1
         else:
@@ -72,17 +51,17 @@ func matches<K, V>(tree: borrow BTreeMap<K, V>, node: Int, index: Int, key: K) -
 uses mem:
     if index >= tree.slots[node]:
         return false
-    let here: K = core.slice_unpack<K>(tree.slots[node + KEY + index])
+    let here: K = core.slice_unpack<K>(tree.slots[node + pages.KEY + index])
     return tree.compare(here, key) == 0
 
 func locate<K, V>(tree: borrow BTreeMap<K, V>, key: K) -> Position
 uses mem:
-    var node = tree.root
+    var node = pages.root(tree.slots)
     while node != 0:
         let index = bound<K, V>(tree, node, key)
         if matches<K, V>(tree, node, index, key):
             return Position(node: node, index: index)
-        node = child(tree.slots, node, index)
+        node = pages.child(tree.slots, node, index)
     return Position(node: 0, index: 0)
 
 pub func get<K, V>(tree: borrow BTreeMap<K, V>, key: K) -> V?
@@ -90,7 +69,7 @@ uses mem:
     let found = locate<K, V>(tree, key)
     if found.node == 0:
         return none
-    return core.slice_unpack<V>(tree.slots[found.node + VALUE + found.index])
+    return core.slice_unpack<V>(tree.slots[found.node + pages.VALUE + found.index])
 
 pub func contains<K, V>(tree: borrow BTreeMap<K, V>, key: K) -> Bool
 uses mem:
@@ -98,20 +77,12 @@ uses mem:
 
 func rebuild<K, V>(tree: borrow BTreeMap<K, V>, size: Int) -> BTreeMap<K, V>
 uses alloc, mem:
-    var slots = core.make_i32(size * WIDTH)
+    var slots = core.make_i32(size * pages.WIDTH)
     var i: Int = 0
-    while i < tree.used:
+    while i < pages.used_end(tree.slots):
         slots[i] = tree.slots[i]
         i += 1
-    return BTreeMap<K, V>(
-        slots: slots,
-        compare: tree.compare,
-        root: tree.root,
-        used: tree.used,
-        free_head: tree.free_head,
-        free_count: tree.free_count,
-        len: tree.len,
-    )
+    return BTreeMap<K, V>(slots: slots, compare: tree.compare, len: tree.len)
 
 func resize<K, V>(tree: inout BTreeMap<K, V>, size: Int) -> Bool
 uses alloc, mem:
@@ -122,242 +93,69 @@ func reserve<K, V>(tree: inout BTreeMap<K, V>) -> Bool
 uses alloc, mem:
     // At most one split per level, plus a new root.
     var needed: Int = 1
-    var node = tree.root
+    var node = pages.root(tree.slots)
     while node != 0:
         needed += 1
-        node = child(tree.slots, node, 0)
-    let current = tree.slots.len / WIDTH
-    let required = tree.used / WIDTH - tree.free_count + needed
+        node = pages.child(tree.slots, node, 0)
+    let current = tree.slots.len / pages.WIDTH
+    let required = pages.used_end(tree.slots) / pages.WIDTH - tree.slots[pages.FREE_COUNT] + needed
     if required <= current:
         return true
     if required > MAX_NODES:
         return false
     return resize<K, V>(tree, current * 2)
 
-func allocate<K, V>(tree: inout BTreeMap<K, V>) -> Int
-uses mem:
-    let recycled = tree.free_head
-    if recycled != 0:
-        tree.free_head = tree.slots[recycled]
-        tree.free_count -= 1
-        tree.slots[recycled] = 0
-        var i: Int = 0
-        while i <= MAX_KEYS:
-            tree.slots[recycled + CHILD + i] = 0
-            i += 1
-        return recycled
-    let node = tree.used
-    tree.used += WIDTH
-    return node
-
-func recycle<K, V>(tree: inout BTreeMap<K, V>, node: Int) -> Int
-uses mem:
-    tree.slots[node] = tree.free_head
-    tree.free_head = node
-    tree.free_count += 1
-    return tree.free_count
-
-func entry_copy(slots: inout []i32, to: Int, index: Int, from: Int, source: Int) -> Int
-uses mem:
-    slots[to + KEY + index] = slots[from + KEY + source]
-    slots[to + VALUE + index] = slots[from + VALUE + source]
-    return index
-
-func entry_insert(slots: inout []i32, node: Int, index: Int, key: Int, value: Int) -> Int
-uses mem:
-    let count = slots[node]
-    var i = count
-    while i > index:
-        entry_copy(slots, node, i, node, i - 1)
-        i -= 1
-    slots[node + KEY + index] = key
-    slots[node + VALUE + index] = value
-    slots[node] = count + 1
-    return count
-
-func entry_remove(slots: inout []i32, node: Int, index: Int) -> Int
-uses mem:
-    let count = slots[node] - 1
-    var i = index
-    while i < count:
-        entry_copy(slots, node, i, node, i + 1)
-        i += 1
-    slots[node] = count
-    return count
-
-func split_slots(slots: inout []i32, node: Int, index: Int, sibling: Int) -> Int
-uses mem:
-    let full = child(slots, node, index)
-    var i: Int = 0
-    while i < MIN_KEYS:
-        entry_copy(slots, sibling, i, full, MIN_KEYS + 1 + i)
-        i += 1
-    var j: Int = 0
-    while j <= MIN_KEYS:
-        slots[sibling + CHILD + j] = child(slots, full, MIN_KEYS + 1 + j)
-        j += 1
-    let promoted_key = slots[full + KEY + MIN_KEYS]
-    let promoted_value = slots[full + VALUE + MIN_KEYS]
-    let before = entry_insert(slots, node, index, promoted_key, promoted_value)
-    var link = before
-    while link > index:
-        slots[node + CHILD + link + 1] = child(slots, node, link)
-        link -= 1
-    slots[node + CHILD + index + 1] = sibling
-    slots[full] = MIN_KEYS
-    slots[sibling] = MIN_KEYS
-    return sibling
-
-func split<K, V>(tree: inout BTreeMap<K, V>, node: Int, index: Int) -> Int
-uses mem:
-    let sibling = allocate<K, V>(tree)
-    return split_slots(tree.slots, node, index, sibling)
-
 pub func insert<K, V>(tree: inout BTreeMap<K, V>, key: K, value: V) -> Bool
 uses alloc, mem:
     let found = locate<K, V>(tree, key)
     let encoded: Int = core.slice_pack<V>(value)
     if found.node != 0:
-        tree.slots[found.node + VALUE + found.index] = encoded
+        tree.slots[found.node + pages.VALUE + found.index] = encoded
         return true
     if !reserve<K, V>(tree):
         return false
-    if tree.slots[tree.root] == MAX_KEYS:
-        let root = allocate<K, V>(tree)
-        tree.slots[root + CHILD] = tree.root
-        split<K, V>(tree, root, 0)
-        tree.root = root
-    var node = tree.root
-    while child(tree.slots, node, 0) != 0:
+    if tree.slots[pages.root(tree.slots)] == pages.MAX_KEYS:
+        let root = pages.allocate(tree.slots)
+        tree.slots[root + pages.CHILD] = pages.root(tree.slots)
+        pages.split(tree.slots, root, 0)
+        tree.slots[pages.ROOT] = root
+    var node = pages.root(tree.slots)
+    while pages.child(tree.slots, node, 0) != 0:
         var index = bound<K, V>(tree, node, key)
-        if tree.slots[child(tree.slots, node, index)] == MAX_KEYS:
-            split<K, V>(tree, node, index)
-            let pivot: K = core.slice_unpack<K>(tree.slots[node + KEY + index])
+        if tree.slots[pages.child(tree.slots, node, index)] == pages.MAX_KEYS:
+            pages.split(tree.slots, node, index)
+            let pivot: K = core.slice_unpack<K>(tree.slots[node + pages.KEY + index])
             if tree.compare(pivot, key) < 0:
                 index += 1
-        node = child(tree.slots, node, index)
+        node = pages.child(tree.slots, node, index)
     let leaf_index = bound<K, V>(tree, node, key)
     let key_word: Int = core.slice_pack<K>(key)
-    entry_insert(tree.slots, node, leaf_index, key_word, encoded)
+    pages.entry_insert(tree.slots, node, leaf_index, key_word, encoded)
     tree.len += 1
     return true
 
-func combine(slots: inout []i32, node: Int, index: Int, left: Int, right: Int) -> Int
-uses mem:
-    let left_count = slots[left]
-    let right_count = slots[right]
-    entry_copy(slots, left, left_count, node, index)
-    var i: Int = 0
-    while i < right_count:
-        entry_copy(slots, left, left_count + i + 1, right, i)
-        i += 1
-    var j: Int = 0
-    while j <= right_count:
-        slots[left + CHILD + left_count + j + 1] = child(slots, right, j)
-        j += 1
-    slots[left] = left_count + right_count + 1
-    let remaining = entry_remove(slots, node, index)
-    var link = index + 1
-    while link <= remaining:
-        slots[node + CHILD + link] = child(slots, node, link + 1)
-        link += 1
-    return left
-
-func merge<K, V>(tree: inout BTreeMap<K, V>, node: Int, index: Int) -> Int
-uses mem:
-    let left = child(tree.slots, node, index)
-    let right = child(tree.slots, node, index + 1)
-    combine(tree.slots, node, index, left, right)
-    recycle<K, V>(tree, right)
-    return left
-
-func pull_left(slots: inout []i32, node: Int, index: Int, target: Int, sibling: Int) -> Int
-uses mem:
-    let promoted_key = slots[node + KEY + index - 1]
-    let promoted_value = slots[node + VALUE + index - 1]
-    let count = entry_insert(slots, target, 0, promoted_key, promoted_value)
-    var i = count
-    while i >= 0:
-        slots[target + CHILD + i + 1] = child(slots, target, i)
-        i -= 1
-    let source = slots[sibling]
-    slots[target + CHILD] = child(slots, sibling, source)
-    entry_copy(slots, node, index - 1, sibling, source - 1)
-    slots[sibling] = source - 1
-    return target
-
-func pull_right(slots: inout []i32, node: Int, index: Int, target: Int, sibling: Int) -> Int
-uses mem:
-    let count = slots[target]
-    entry_copy(slots, target, count, node, index)
-    slots[target + CHILD + count + 1] = child(slots, sibling, 0)
-    slots[target] = count + 1
-    entry_copy(slots, node, index, sibling, 0)
-    let remaining = entry_remove(slots, sibling, 0)
-    var i: Int = 0
-    while i <= remaining:
-        slots[sibling + CHILD + i] = child(slots, sibling, i + 1)
-        i += 1
-    return target
-
-func visit_child<K, V>(tree: inout BTreeMap<K, V>, node: Int, index: Int) -> Int
-uses mem:
-    let target = child(tree.slots, node, index)
-    if tree.slots[target] > MIN_KEYS:
-        return target
-    if index > 0:
-        let before = child(tree.slots, node, index - 1)
-        if tree.slots[before] > MIN_KEYS:
-            return pull_left(tree.slots, node, index, target, before)
-    if index < tree.slots[node]:
-        let after = child(tree.slots, node, index + 1)
-        if tree.slots[after] > MIN_KEYS:
-            return pull_right(tree.slots, node, index, target, after)
-        return merge<K, V>(tree, node, index)
-    return merge<K, V>(tree, node, index - 1)
-
-func take_extreme<K, V>(
-    tree: inout BTreeMap<K, V>,
-    source: Int,
-    highest: Bool,
-    target: Int,
-    index: Int
-) -> Int
-uses mem:
-    var node = source
-    while child(tree.slots, node, 0) != 0:
-        var which: Int = 0
-        if highest:
-            which = tree.slots[node]
-        node = visit_child<K, V>(tree, node, which)
-    var entry: Int = 0
-    if highest:
-        entry = tree.slots[node] - 1
-    entry_copy(tree.slots, target, index, node, entry)
-    return entry_remove(tree.slots, node, entry)
-
 func erase<K, V>(tree: inout BTreeMap<K, V>, key: K) -> Bool
 uses mem:
-    var node = tree.root
+    var node = pages.root(tree.slots)
     while node != 0:
         let index = bound<K, V>(tree, node, key)
-        let left = child(tree.slots, node, index)
+        let left = pages.child(tree.slots, node, index)
         if matches<K, V>(tree, node, index, key):
             if left == 0:
-                entry_remove(tree.slots, node, index)
+                pages.entry_remove(tree.slots, node, index)
                 return true
-            let right = child(tree.slots, node, index + 1)
-            if tree.slots[left] > MIN_KEYS:
-                take_extreme<K, V>(tree, left, true, node, index)
+            let right = pages.child(tree.slots, node, index + 1)
+            if tree.slots[left] > pages.MIN_KEYS:
+                pages.take_extreme(tree.slots, left, true, node, index)
                 return true
-            if tree.slots[right] > MIN_KEYS:
-                take_extreme<K, V>(tree, right, false, node, index)
+            if tree.slots[right] > pages.MIN_KEYS:
+                pages.take_extreme(tree.slots, right, false, node, index)
                 return true
-            node = merge<K, V>(tree, node, index)
+            node = pages.merge(tree.slots, node, index)
         else:
             if left == 0:
                 return false
-            node = visit_child<K, V>(tree, node, index)
+            node = pages.visit_child(tree.slots, node, index)
     return false
 
 pub func remove<K, V>(tree: inout BTreeMap<K, V>, key: K) -> V?
@@ -365,14 +163,10 @@ uses mem:
     let position = locate<K, V>(tree, key)
     if position.node == 0:
         return none
-    let removed: V = core.slice_unpack<V>(tree.slots[position.node + VALUE + position.index])
+    let removed: V = core.slice_unpack<V>(tree.slots[position.node + pages.VALUE + position.index])
     if !erase<K, V>(tree, key):
         return none
-    let old_root = tree.root
-    let replacement = child(tree.slots, old_root, 0)
-    if tree.slots[old_root] == 0 && replacement != 0:
-        tree.root = replacement
-        recycle<K, V>(tree, old_root)
+    pages.compact_root(tree.slots)
     tree.len -= 1
     return removed
 
@@ -383,16 +177,16 @@ uses mem:
     let count = slots[node]
     var index: Int = 0
     while index < count:
-        if !visit<K, V>(slots, child(slots, node, index), use):
+        if !visit<K, V>(slots, pages.child(slots, node, index), use):
             return false
-        let key: K = core.slice_unpack<K>(slots[node + KEY + index])
-        let value: V = core.slice_unpack<V>(slots[node + VALUE + index])
+        let key: K = core.slice_unpack<K>(slots[node + pages.KEY + index])
+        let value: V = core.slice_unpack<V>(slots[node + pages.VALUE + index])
         if !use(key, value):
             return false
         index += 1
-    return visit<K, V>(slots, child(slots, node, count), use)
+    return visit<K, V>(slots, pages.child(slots, node, count), use)
 
 // Visit entries in key order. Stop if the callback returns false.
 pub func each<K, V>(tree: borrow BTreeMap<K, V>, use: fn(K, V) -> Bool) -> Bool
 uses mem:
-    return visit<K, V>(tree.slots, tree.root, use)
+    return visit<K, V>(tree.slots, pages.root(tree.slots), use)

@@ -1660,6 +1660,12 @@ Vectors, deques, heaps, maps and sets in these modules store `i32`, `u8`, `u16` 
 The memory runtime releases their backing slices. These constructors do not admit
 elements with managed ownership or `Drop`. The stable caller-owned views remain available.
 
+`lib.core.collections.owned_btree` stores flat entries with an owned key or value in a growing
+B-tree. Its keys implement `Ord`. Use `entry` and `insert` to move both fields into the map.
+`get` borrows an entry. An equal key replaces and drops the old entry. `remove` drops the key
+and value and reports whether the key existed. `each` visits borrowed entries in key order.
+End all entry borrows before changing the map.
+
 ## Transcendental math and decimal conversion
 
 `lib.core.math.real` implements `exp`, `log`, `pow`, `sin`, `cos`, and `tan` for `f32`

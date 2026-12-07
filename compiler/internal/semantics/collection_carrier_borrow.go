@@ -26,7 +26,7 @@ func borrowedManagedElement(index *frontend.IndexExpr, locals map[string]LocalIn
 	}
 	backing := local.TypeName
 	if projected {
-		storage, known := ManagedBackingField(backing, types)
+		storage, known := managedBackingRecordField(backing, types)
 		if !known || field != storage.Name {
 			return "", regionNone, "", false
 		}
@@ -74,7 +74,7 @@ func rejectIndirectManagedElementBorrow(call *frontend.CallExpr, result, ownersh
 		if semanticStringAt(paramOwnership, i) != "borrow" {
 			continue
 		}
-		if field, known := ManagedBackingField(param, types); known {
+		if field, known := managedBackingRecordField(param, types); known {
 			param = field.TypeName
 		}
 		if elem, known := lendingCollectionElement(param, types); known && elem == optional.ElemType {
@@ -111,7 +111,7 @@ func managedBackingBorrowSource(
 	}
 	backing := sig.ParamTypes[i]
 	if origin.ParamPath != "" {
-		field, ok := ManagedBackingField(backing, types)
+		field, ok := managedBackingRecordField(backing, types)
 		if !ok || field.Name != origin.ParamPath {
 			return refused, false
 		}

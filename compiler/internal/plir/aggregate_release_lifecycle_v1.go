@@ -115,7 +115,9 @@ func (b *builder) checkInoutReleaseBirthV1(stmt frontend.Stmt, binding ReleaseBi
 				supported = true
 			}
 			if field, carrier := semantics.ManagedBackingInoutField(sig, index, b.types); carrier &&
-				path == root+"."+field.Name && binding.TypeName == field.TypeName {
+				(path == root+"."+field.Name && binding.TypeName == field.TypeName ||
+					sig.ManagedBackingDirectory != "" &&
+						path == root+"."+sig.ManagedBackingDirectory && binding.TypeName == "[]i32") {
 				supported = true
 			}
 		}
@@ -155,20 +157,28 @@ func (b *builder) checkManagedBackingReturn(op *Operation, root string) {
 		return
 	}
 	sig := b.funcs[b.fn.Name]
-	field, proved := semantics.ManagedBackingConstructorField(sig, b.types)
-	if !proved {
+	fields := semantics.ManagedBackingConstructorFields(sig, b.types)
+	if len(fields) == 0 {
 		return
 	}
 	local, found := b.fn.Locals[root]
 	if found && !local.ActorField && local.TypeName == sig.ReturnType &&
-		len(op.ReleaseUses) == 1 {
-		use := op.ReleaseUses[0]
-		binding, bound := b.releaseBindingByID[use.BindingID]
-		path := root + "." + field.Name
-		backing, err := semantics.OwnedAllocationDescriptorIDV1(field.TypeName)
-		if bound && err == nil && use.Role == ReleaseUseTransfer &&
-			binding.TypeName == field.TypeName && binding.DescriptorID == backing &&
-			releaseOperationValueMatches(binding.ValueID, path) {
+		len(op.ReleaseUses) == len(fields) {
+		matches := 0
+		for _, field := range fields {
+			path := root + "." + field.Name
+			backing, err := semantics.OwnedAllocationDescriptorIDV1(field.TypeName)
+			for _, use := range op.ReleaseUses {
+				binding, bound := b.releaseBindingByID[use.BindingID]
+				if bound && err == nil && use.Role == ReleaseUseTransfer &&
+					binding.TypeName == field.TypeName && binding.DescriptorID == backing &&
+					releaseOperationValueMatches(binding.ValueID, path) {
+					matches++
+					break
+				}
+			}
+		}
+		if matches == len(fields) {
 			return
 		}
 	}
@@ -441,26 +451,38 @@ func (b *builder) aggregateReleaseLeavesV1(
 	typeName, descriptorID string,
 ) ([]aggregateReleaseLeafV1, bool) {
 	if b.fn.ExplicitMemoryRuntimeV2 {
-		field, derived, carrier, err := semantics.ManagedBackingCarrierDescriptor(typeName, b.types)
+		fields, derived, err := semantics.ManagedBackingCarrierDescriptor(typeName, b.types)
 		if err != nil {
 			b.setReleaseError("plir: derive %s backing carrier: %v", typeName, err)
 			return nil, false
 		}
-		if carrier && derived.Root != nil && derived.Root.DescriptorID == descriptorID {
-			leaf, err := semantics.OwnedAllocationDescriptorIDV1(field.TypeName)
-			if err != nil {
-				b.setReleaseError("plir: derive %s backing claim: %v", typeName, err)
-				return nil, false
-			}
+		if len(fields) != 0 && derived.Root != nil && derived.Root.DescriptorID == descriptorID {
 			root := releaseDescriptorsInPool(b.releasePool)[descriptorID]
 			if root.Action.Kind != releasecontract.ReleaseActionChildren ||
-				len(root.Guards) != 0 || len(root.Children) != 1 ||
-				root.Children[0].Path != field.Name || root.Children[0].DescriptorID != leaf ||
-				len(root.Children[0].Guards) != 0 {
+				len(root.Guards) != 0 || len(root.Children) != len(fields) {
 				b.setReleaseError("plir: %s backing carrier descriptor disagrees with layout", typeName)
 				return nil, false
 			}
-			return []aggregateReleaseLeafV1{{field.Name, field.TypeName, leaf}}, true
+			out := make([]aggregateReleaseLeafV1, 0, len(fields))
+			for _, field := range fields {
+				leaf, err := semantics.OwnedAllocationDescriptorIDV1(field.TypeName)
+				if err != nil {
+					b.setReleaseError("plir: derive %s backing claim: %v", typeName, err)
+					return nil, false
+				}
+				for _, child := range root.Children {
+					if child.Path == field.Name && child.DescriptorID == leaf &&
+						len(child.Guards) == 0 {
+						out = append(out, aggregateReleaseLeafV1{field.Name, field.TypeName, leaf})
+						break
+					}
+				}
+			}
+			if len(out) != len(fields) {
+				b.setReleaseError("plir: %s backing carrier descriptor disagrees with layout", typeName)
+				return nil, false
+			}
+			return out, true
 		}
 	}
 	leaves, supported := semantics.OwnedAllocationLeavesV1(typeName, b.types)
@@ -859,27 +881,36 @@ func (b *builder) walkBareOwnedSliceInoutOverwriteV2(stmt *frontend.AssignStmt) 
 	if !b.fn.ExplicitMemoryRuntimeV2 {
 		return false
 	}
-	target, direct := stmt.Target.(*frontend.IdentExpr)
-	if !direct {
+	target := exprPath(stmt.Target)
+	root, field, projected := strings.Cut(target, ".")
+	if root == "" {
 		return false
 	}
 	for index, param := range b.fn.Decl.Params {
-		if param.Name != target.Name ||
+		if param.Name != root ||
 			!b.fn.InoutOwnedSlicesV2[index] && !b.globalOwnedBareInoutV10(index) {
 			continue
+		}
+		if projected {
+			sig := b.funcs[b.fn.Name]
+			record, paired := semantics.ManagedBackingInoutField(sig, index, b.types)
+			if !paired || sig.ManagedBackingDirectory == "" ||
+				field != record.Name && field != sig.ManagedBackingDirectory {
+				return false
+			}
 		}
 		if b.frameIsReleaseQuarantinedV1() {
 			b.setReleaseError("plir: bare slice inout overwrite is release quarantined")
 			return true
 		}
-		if _, live := b.releaseBindingForValue(target.Name); !live {
+		if _, live := b.releaseBindingForValue(target); !live {
 			b.setReleaseError("plir: bare slice inout overwrite has no incoming owner")
 			return true
 		}
 		// The incoming claim is a parameter value. The assignment creates the
 		// successor local generation in the same two physical slots.
-		b.ensureCallResultValue(target.Name, "", stmt.At)
-		return b.walkOwnedReleaseOverwrite(stmt, target.Name)
+		b.ensureCallResultValue(target, "", stmt.At)
+		return b.walkOwnedReleaseOverwrite(stmt, target)
 	}
 	return false
 }

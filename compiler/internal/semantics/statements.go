@@ -723,7 +723,7 @@ func checkStmts(
 			if !handledFunctionSymbol {
 				var constructorCall *frontend.CallExpr
 				if state.explicitMemoryRuntimeV2 {
-					if _, managed := ManagedBackingField(resolved, types); managed {
+					if len(ManagedBackingFields(resolved, types)) != 0 {
 						constructorCall, _ = s.Value.(*frontend.CallExpr)
 					}
 				}

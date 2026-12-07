@@ -650,10 +650,15 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 			semantics.InoutOwnedReleaseWritebackV1(sig, index) {
 			typeName := sig.ParamTypes[index]
 			path := ""
+			directory := false
 			if field, carrier := semantics.ManagedBackingInoutField(sig, index, l.types); carrier {
 				typeName, path = field.TypeName, field.Name
+				if sig.ManagedBackingDirectory != "" && token.Lane.LeafPath == sig.ManagedBackingDirectory {
+					typeName, path = "[]i32", sig.ManagedBackingDirectory
+					directory = true
+				}
 			}
-			if _, managed := semantics.CollectionRecordWidth(typeName, l.types); managed {
+			if _, managed := semantics.CollectionRecordWidth(typeName, l.types); managed || directory {
 				if token.Lane.LeafPath != path {
 					return lowerUnsupportedError(call.At, "managed inout token has the wrong field")
 				}

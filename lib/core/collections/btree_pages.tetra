@@ -1,0 +1,214 @@
+// Packed page storage shared by ordered maps. Page zero holds the directory header.
+module lib.core.collections.btree_pages
+
+pub const MIN_KEYS: Int = 7
+pub const MAX_KEYS: Int = 15
+pub const WIDTH: Int = 47
+pub const CHILD: Int = 1
+pub const KEY: Int = 17
+pub const VALUE: Int = 32
+pub const ROOT: Int = 0
+const USED: Int = 1
+const FREE_HEAD: Int = 2
+pub const FREE_COUNT: Int = 3
+
+// An all-zero header describes an empty root page.
+pub func root(slots: borrow []i32) -> Int
+uses mem:
+    let active = slots[ROOT]
+    if active == 0:
+        return WIDTH
+    return active
+
+pub func used_end(slots: borrow []i32) -> Int
+uses mem:
+    let end = slots[USED]
+    if end == 0:
+        return 2 * WIDTH
+    return end
+
+pub func child(slots: borrow []i32, node: Int, index: Int) -> Int
+uses mem:
+    return slots[node + CHILD + index]
+
+pub func allocate(slots: inout []i32) -> Int
+uses mem:
+    let recycled = slots[FREE_HEAD]
+    if recycled != 0:
+        slots[FREE_HEAD] = slots[recycled]
+        slots[FREE_COUNT] -= 1
+        slots[recycled] = 0
+        var i: Int = 0
+        while i <= MAX_KEYS:
+            slots[recycled + CHILD + i] = 0
+            i += 1
+        return recycled
+    let node = used_end(slots)
+    slots[USED] = node + WIDTH
+    return node
+
+pub func recycle(slots: inout []i32, node: Int) -> Int
+uses mem:
+    slots[node] = slots[FREE_HEAD]
+    slots[FREE_HEAD] = node
+    slots[FREE_COUNT] += 1
+    return slots[FREE_COUNT]
+
+func entry_copy(slots: inout []i32, to: Int, index: Int, from: Int, source: Int) -> Int
+uses mem:
+    slots[to + KEY + index] = slots[from + KEY + source]
+    slots[to + VALUE + index] = slots[from + VALUE + source]
+    return index
+
+pub func entry_insert(slots: inout []i32, node: Int, index: Int, key: Int, value: Int) -> Int
+uses mem:
+    let count = slots[node]
+    var i = count
+    while i > index:
+        entry_copy(slots, node, i, node, i - 1)
+        i -= 1
+    slots[node + KEY + index] = key
+    slots[node + VALUE + index] = value
+    slots[node] = count + 1
+    return count
+
+pub func entry_remove(slots: inout []i32, node: Int, index: Int) -> Int
+uses mem:
+    let count = slots[node] - 1
+    var i = index
+    while i < count:
+        entry_copy(slots, node, i, node, i + 1)
+        i += 1
+    slots[node] = count
+    return count
+
+func split_slots(slots: inout []i32, node: Int, index: Int, sibling: Int) -> Int
+uses mem:
+    let full = child(slots, node, index)
+    var i: Int = 0
+    while i < MIN_KEYS:
+        entry_copy(slots, sibling, i, full, MIN_KEYS + 1 + i)
+        i += 1
+    var j: Int = 0
+    while j <= MIN_KEYS:
+        slots[sibling + CHILD + j] = child(slots, full, MIN_KEYS + 1 + j)
+        j += 1
+    let promoted_key = slots[full + KEY + MIN_KEYS]
+    let promoted_value = slots[full + VALUE + MIN_KEYS]
+    let before = entry_insert(slots, node, index, promoted_key, promoted_value)
+    var link = before
+    while link > index:
+        slots[node + CHILD + link + 1] = child(slots, node, link)
+        link -= 1
+    slots[node + CHILD + index + 1] = sibling
+    slots[full] = MIN_KEYS
+    slots[sibling] = MIN_KEYS
+    return sibling
+
+pub func split(slots: inout []i32, node: Int, index: Int) -> Int
+uses mem:
+    let sibling = allocate(slots)
+    return split_slots(slots, node, index, sibling)
+
+func combine(slots: inout []i32, node: Int, index: Int, left: Int, right: Int) -> Int
+uses mem:
+    let left_count = slots[left]
+    let right_count = slots[right]
+    entry_copy(slots, left, left_count, node, index)
+    var i: Int = 0
+    while i < right_count:
+        entry_copy(slots, left, left_count + i + 1, right, i)
+        i += 1
+    var j: Int = 0
+    while j <= right_count:
+        slots[left + CHILD + left_count + j + 1] = child(slots, right, j)
+        j += 1
+    slots[left] = left_count + right_count + 1
+    let remaining = entry_remove(slots, node, index)
+    var link = index + 1
+    while link <= remaining:
+        slots[node + CHILD + link] = child(slots, node, link + 1)
+        link += 1
+    return left
+
+pub func merge(slots: inout []i32, node: Int, index: Int) -> Int
+uses mem:
+    let left = child(slots, node, index)
+    let right = child(slots, node, index + 1)
+    combine(slots, node, index, left, right)
+    recycle(slots, right)
+    return left
+
+func pull_left(slots: inout []i32, node: Int, index: Int, target: Int, sibling: Int) -> Int
+uses mem:
+    let promoted_key = slots[node + KEY + index - 1]
+    let promoted_value = slots[node + VALUE + index - 1]
+    let count = entry_insert(slots, target, 0, promoted_key, promoted_value)
+    var i = count
+    while i >= 0:
+        slots[target + CHILD + i + 1] = child(slots, target, i)
+        i -= 1
+    let source = slots[sibling]
+    slots[target + CHILD] = child(slots, sibling, source)
+    entry_copy(slots, node, index - 1, sibling, source - 1)
+    slots[sibling] = source - 1
+    return target
+
+func pull_right(slots: inout []i32, node: Int, index: Int, target: Int, sibling: Int) -> Int
+uses mem:
+    let count = slots[target]
+    entry_copy(slots, target, count, node, index)
+    slots[target + CHILD + count + 1] = child(slots, sibling, 0)
+    slots[target] = count + 1
+    entry_copy(slots, node, index, sibling, 0)
+    let remaining = entry_remove(slots, sibling, 0)
+    var i: Int = 0
+    while i <= remaining:
+        slots[sibling + CHILD + i] = child(slots, sibling, i + 1)
+        i += 1
+    return target
+
+pub func visit_child(slots: inout []i32, node: Int, index: Int) -> Int
+uses mem:
+    let target = child(slots, node, index)
+    if slots[target] > MIN_KEYS:
+        return target
+    if index > 0:
+        let before = child(slots, node, index - 1)
+        if slots[before] > MIN_KEYS:
+            return pull_left(slots, node, index, target, before)
+    if index < slots[node]:
+        let after = child(slots, node, index + 1)
+        if slots[after] > MIN_KEYS:
+            return pull_right(slots, node, index, target, after)
+        return merge(slots, node, index)
+    return merge(slots, node, index - 1)
+
+pub func take_extreme(
+    slots: inout []i32,
+    source: Int,
+    highest: Bool,
+    target: Int,
+    index: Int
+) -> Int
+uses mem:
+    var node = source
+    while child(slots, node, 0) != 0:
+        var which: Int = 0
+        if highest:
+            which = slots[node]
+        node = visit_child(slots, node, which)
+    var entry: Int = 0
+    if highest:
+        entry = slots[node] - 1
+    entry_copy(slots, target, index, node, entry)
+    return entry_remove(slots, node, entry)
+
+pub func compact_root(slots: inout []i32) -> Int
+uses mem:
+    let old = root(slots)
+    let next = child(slots, old, 0)
+    if slots[old] == 0 && next != 0:
+        slots[ROOT] = next
+        recycle(slots, old)
+    return root(slots)
