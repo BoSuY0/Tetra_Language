@@ -24,9 +24,6 @@ type World struct {
 	InterfaceHashes  map[string]string
 	Files            []*frontend.FileAST
 	ByModule         map[string]*frontend.FileAST
-	primaryWins      bool
-	overlay          map[string][]byte
-	ctx              context.Context
 }
 
 type LoadOptions struct {
@@ -125,9 +122,6 @@ func LoadWorldOpt(entryPath string, opt LoadOptions) (*World, error) {
 		InterfaceHashes:  map[string]string{},
 		Files:            []*frontend.FileAST{entryFile},
 		ByModule:         map[string]*frontend.FileAST{},
-		primaryWins:      opt.PrimaryWins,
-		overlay:          opt.Overlay,
-		ctx:              opt.Context,
 	}
 	world.ByModule[entryFile.Module] = entryFile
 
@@ -140,7 +134,7 @@ func LoadWorldOpt(entryPath string, opt LoadOptions) (*World, error) {
 		}
 	}
 	for _, imp := range entryFile.Imports {
-		if err := world.loadModule(root, imp.Path, state, sourceRoots, dependencyRoots); err != nil {
+		if err := world.loadModule(imp.Path, state, opt); err != nil {
 			return nil, err
 		}
 	}
@@ -151,14 +145,9 @@ func LoadWorldOpt(entryPath string, opt LoadOptions) (*World, error) {
 	return world, nil
 }
 
-func (w *World) loadModule(
-	root, module string,
-	state map[string]int,
-	sourceRoots []string,
-	dependencyRoots []ModuleRoot,
-) error {
-	if w.ctx != nil && w.ctx.Err() != nil {
-		return w.ctx.Err()
+func (w *World) loadModule(module string, state map[string]int, opt LoadOptions) error {
+	if opt.Context != nil && opt.Context.Err() != nil {
+		return opt.Context.Err()
 	}
 	switch state[module] {
 	case loadStateVisiting:
@@ -168,11 +157,11 @@ func (w *World) loadModule(
 	}
 	state[module] = loadStateVisiting
 
-	path, isInterface, err := w.resolveSource(root, module, sourceRoots, dependencyRoots)
+	path, isInterface, err := w.resolveSource(module, opt)
 	if err != nil {
 		return fmt.Errorf("load module '%s': %w", module, err)
 	}
-	file, err := parseModuleFileSetFromPath(path, w.overlay)
+	file, err := parseModuleFileSetFromPath(path, opt.Overlay)
 	if err != nil {
 		return fmt.Errorf("load module '%s': %w", module, err)
 	}
@@ -212,7 +201,7 @@ func (w *World) loadModule(
 	w.Files = append(w.Files, file)
 
 	for _, imp := range file.Imports {
-		if err := w.loadModule(root, imp.Path, state, sourceRoots, dependencyRoots); err != nil {
+		if err := w.loadModule(imp.Path, state, opt); err != nil {
 			return err
 		}
 	}
@@ -220,16 +209,14 @@ func (w *World) loadModule(
 	return nil
 }
 
-func (w *World) resolveSource(
-	root, name string, sourceRoots []string, dependencies []ModuleRoot,
-) (string, bool, error) {
-	if w.primaryWins {
-		path, iface, found, err := resolveModulePathInRoot(root, name, sourceRoots)
+func (w *World) resolveSource(name string, opt LoadOptions) (string, bool, error) {
+	if opt.PrimaryWins {
+		path, iface, found, err := resolveModulePathInRoot(w.Root, name, w.SourceRoots)
 		if err != nil || found {
 			return path, iface, err
 		}
 	}
-	return resolveModulePath(root, name, sourceRoots, dependencies, w.overlay)
+	return resolveModulePath(w.Root, name, w.SourceRoots, w.DependencyRoots, opt.Overlay)
 }
 
 func parseFileFromPath(path string) (*frontend.FileAST, error) {
