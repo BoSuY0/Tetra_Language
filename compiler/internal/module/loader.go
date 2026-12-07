@@ -11,6 +11,7 @@ import (
 	"tetra_language/compiler/internal/entryledger/capture"
 	"tetra_language/compiler/internal/formats"
 	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/internal/surfacebundle"
 	"tetra_language/compiler/internal/t4iface"
 )
 
@@ -487,6 +488,22 @@ func resolveModulePath(
 	}
 	if len(matches) == 1 {
 		return matches[0].Path, matches[0].IsInterface, nil
+	}
+	if surfacebundle.OwnsModule(module) {
+		packageRoot := surfacebundle.RootFrom(root)
+		if packageRoot == "" {
+			for _, dep := range dependencyRoots {
+				if packageRoot = surfacebundle.RootFrom(dep.Root); packageRoot != "" {
+					break
+				}
+			}
+		}
+		if packageRoot != "" {
+			path, iface, found, err := resolveModulePathInRoot(packageRoot, module, nil)
+			if found || err != nil {
+				return path, iface, err
+			}
+		}
 	}
 	sourceCandidates := cleanSourceRoots(sourceRoots)
 	if len(sourceCandidates) == 0 {

@@ -16,6 +16,7 @@ import (
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/linker"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/surfacebundle"
 )
 
 func TestExecutionKernelObjectHasExactProvidersNotesAndRelocations(t *testing.T) {
@@ -416,7 +417,13 @@ func TestSurfacePersistentProgramDispatchRegistryLanePolicyIsClosed(t *testing.T
 }
 
 func TestSurfacePersistentCompanionStartsPhysicalWorkersBeforeReadyOnly(t *testing.T) {
-	source := string(embeddedExecutionKernelSurfaceV1Source)
+	raw, err := surfacebundle.Read(
+		"native/surface_companion_linux_x64.c", executionKernelSurfaceV1SourceSHA256,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(raw)
 	const spawnLoop = `surface_state.started_workers = 1;
     for (u32 slot = 1; slot < surface_state.cpu_cap; ++slot) {
         if (!spawn_worker(slot)) {

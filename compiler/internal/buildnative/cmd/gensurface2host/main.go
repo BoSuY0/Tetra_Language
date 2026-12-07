@@ -10,8 +10,9 @@ import (
 	"tetra_language/compiler/internal/buildnative/internal/objectembed"
 )
 
-const sourcePath = "native/surface_host_v2_linux_x64.c"
-const outputPath = "surface_host_v2_linux_object_generated.go"
+const packagePath = "../../../packages/tetra-surface/"
+const sourcePath = packagePath + "native/surface_host_v2_linux_x64.c"
+const outputPath = "surface_host_pins_generated.go"
 
 var exports = []string{
 	"__tetra_surface_host_v2_abi_version",
@@ -55,7 +56,9 @@ func main() {
 	if err != nil {
 		fail(fmt.Errorf("compile Host v2 object: %w\n%s", err, output))
 	}
-	linkArgs := []string{"-r", "-T", "native/surface_v2_text_linux_x64.ld", "--gc-sections"}
+	linkArgs := []string{
+		"-r", "-T", packagePath + "native/surface_v2_text_linux_x64.ld", "--gc-sections",
+	}
 	for _, name := range exports {
 		linkArgs = append(linkArgs, "--undefined="+name)
 	}
@@ -70,8 +73,7 @@ func main() {
 	fail(err)
 	source, err := os.ReadFile(sourcePath)
 	fail(err)
-	fail(objectembed.Write(outputPath, "embedded/surface_host_v2_linux_x64.o",
-		"embeddedSurfaceHostV2LinuxX64Object", object,
+	fail(objectembed.Write(outputPath, packagePath+"objects/surface_host_v2_linux_x64.o", object,
 		objectembed.Sum("compilerOwnedSurfaceHostV2SourceSHA256", source),
 		objectembed.Sum("compilerOwnedSurfaceHostV2ObjectSHA256", object),
 	))

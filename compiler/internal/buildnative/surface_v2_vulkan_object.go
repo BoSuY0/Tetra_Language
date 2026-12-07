@@ -1,21 +1,9 @@
 package buildnative
 
 import (
-	"crypto/sha256"
-	_ "embed"
-	"fmt"
-
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/surfacebundle"
 )
-
-//go:embed native/surface_v2_vulkan_linux_x64.c
-var embeddedSurfaceV2VulkanLinuxX64Source []byte
-
-//go:embed native/surface_v2_vulkan_probe.comp
-var embeddedSurfaceV2VulkanProbeShaderSource []byte
-
-//go:embed native/surface_v2_vulkan_minimal.h
-var embeddedSurfaceV2VulkanMinimalHeader []byte
 
 var compilerOwnedSurfaceV2VulkanSignatures = map[string]TrustedNativeSymbol{
 	"__tetra_surface_v2_vulkan_abi_version":     {Name: "__tetra_surface_v2_vulkan_abi_version", ParamSlots: 0, ReturnSlots: 1},
@@ -60,23 +48,26 @@ func BuildCompilerOwnedSurfaceV2VulkanObject() (*tobj.Object, error) {
 var surfaceV2VulkanObject = tobj.CacheObject(buildSurfaceV2VulkanObject)
 
 func buildSurfaceV2VulkanObject() (*tobj.Object, error) {
-	if got := fmt.Sprintf("%x", sha256.Sum256(embeddedSurfaceV2VulkanLinuxX64Source)); got != compilerOwnedSurfaceV2VulkanSourceSHA256 {
-		return nil, fmt.Errorf("compiler-owned Vulkan source sha256 mismatch")
+	for _, input := range []struct{ name, digest string }{
+		{"native/surface_v2_vulkan_linux_x64.c", compilerOwnedSurfaceV2VulkanSourceSHA256},
+		{"native/surface_v2_vulkan_probe.comp", compilerOwnedSurfaceV2VulkanShaderSourceSHA256},
+		{"native/surface_v2_vulkan_minimal.h", compilerOwnedSurfaceV2VulkanHeaderSHA256},
+	} {
+		if _, err := surfacebundle.Read(input.name, input.digest); err != nil {
+			return nil, err
+		}
 	}
-	if got := fmt.Sprintf("%x", sha256.Sum256(embeddedSurfaceV2VulkanProbeShaderSource)); got != compilerOwnedSurfaceV2VulkanShaderSourceSHA256 {
-		return nil, fmt.Errorf("compiler-owned Vulkan shader source sha256 mismatch")
-	}
-	if got := fmt.Sprintf("%x", sha256.Sum256(embeddedSurfaceV2VulkanMinimalHeader)); got != compilerOwnedSurfaceV2VulkanHeaderSHA256 {
-		return nil, fmt.Errorf("compiler-owned Vulkan minimal header sha256 mismatch")
-	}
-	if got := fmt.Sprintf("%x", sha256.Sum256(embeddedSurfaceV2VulkanLinuxX64Object)); got != compilerOwnedSurfaceV2VulkanObjectSHA256 {
-		return nil, fmt.Errorf("compiler-owned Vulkan object sha256 mismatch")
+	raw, err := surfacebundle.Read("objects/surface_v2_vulkan_linux_x64.o",
+		compilerOwnedSurfaceV2VulkanObjectSHA256)
+	if err != nil {
+		return nil, err
 	}
 	allowed := make(map[string]struct{}, len(compilerOwnedSurfaceV2VulkanSignatures))
 	for name := range compilerOwnedSurfaceV2VulkanSignatures {
 		allowed[name] = struct{}{}
 	}
-	object, err := readTrustedELFObject(embeddedSurfaceV2VulkanLinuxX64Object, "surface-v2-vulkan", "runtime", compilerOwnedSurfaceV2VulkanSignatures, allowed, compilerOwnedSurfaceV2VulkanImports)
+	object, err := readTrustedELFObject(raw, "surface-v2-vulkan", "runtime",
+		compilerOwnedSurfaceV2VulkanSignatures, allowed, compilerOwnedSurfaceV2VulkanImports)
 	if err != nil {
 		return nil, err
 	}

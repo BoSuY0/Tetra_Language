@@ -10,7 +10,7 @@ import (
 func TestSurfaceTreeAppUsesHardenedComponentTreeAPI(t *testing.T) {
 	root := repoRoot(t)
 	componentRaw, err := os.ReadFile(
-		filepath.Join(root, "lib", "core", "surface", "component.tetra"),
+		filepath.Join(root, "packages", "tetra-surface", "lib", "core", "surface", "component.tetra"),
 	)
 	if err != nil {
 		t.Fatalf("read component helper module: %v", err)
@@ -26,7 +26,7 @@ func TestSurfaceTreeAppUsesHardenedComponentTreeAPI(t *testing.T) {
 	} {
 		if !strings.Contains(componentModule, want) {
 			t.Fatalf(
-				"lib/core/surface/component.tetra must expose hardened helper %q",
+				"packages/tetra-surface/lib/core/surface/component.tetra must expose hardened helper %q",
 				want,
 			)
 		}
@@ -79,7 +79,7 @@ func TestSurfaceTreeAppUsesHardenedComponentTreeAPI(t *testing.T) {
 func TestSurfaceToolkitFormUsesReusableWidgetModule(t *testing.T) {
 	root := repoRoot(t)
 	widgetsRaw, err := os.ReadFile(
-		filepath.Join(root, "lib", "core", "widgets", "widgets.tetra"),
+		filepath.Join(root, "packages", "tetra-surface", "lib", "core", "widgets", "widgets.tetra"),
 	)
 	if err != nil {
 		t.Fatalf("read widgets helper module: %v", err)
@@ -102,7 +102,7 @@ func TestSurfaceToolkitFormUsesReusableWidgetModule(t *testing.T) {
 	} {
 		if !strings.Contains(widgetsModule, want) {
 			t.Fatalf(
-				"lib/core/widgets/widgets.tetra must expose minimal toolkit API %q",
+				"packages/tetra-surface/lib/core/widgets/widgets.tetra must expose minimal toolkit API %q",
 				want,
 			)
 		}
@@ -258,7 +258,7 @@ func TestSurfaceToolkitSettingsUsesReusableWidgetModule(t *testing.T) {
 func TestSurfaceAccessibilitySettingsUsesMetadataTreeHelpers(t *testing.T) {
 	root := repoRoot(t)
 	accessibilityRaw, err := os.ReadFile(
-		filepath.Join(root, "lib", "core", "surface", "accessibility.tetra"),
+		filepath.Join(root, "packages", "tetra-surface", "lib", "core", "surface", "accessibility.tetra"),
 	)
 	if err != nil {
 		t.Fatalf("read accessibility helper module: %v", err)
@@ -276,14 +276,14 @@ func TestSurfaceAccessibilitySettingsUsesMetadataTreeHelpers(t *testing.T) {
 	} {
 		if !strings.Contains(accessibilityModule, want) {
 			t.Fatalf(
-				"lib/core/surface/accessibility.tetra must expose metadata helper %q",
+				"packages/tetra-surface/lib/core/surface/accessibility.tetra must expose metadata helper %q",
 				want,
 			)
 		}
 	}
 
 	widgetsRaw, err := os.ReadFile(
-		filepath.Join(root, "lib", "core", "widgets", "widgets.tetra"),
+		filepath.Join(root, "packages", "tetra-surface", "lib", "core", "widgets", "widgets.tetra"),
 	)
 	if err != nil {
 		t.Fatalf("read widgets helper module: %v", err)
@@ -298,7 +298,7 @@ func TestSurfaceAccessibilitySettingsUsesMetadataTreeHelpers(t *testing.T) {
 	} {
 		if !strings.Contains(widgetsModule, want) {
 			t.Fatalf(
-				"lib/core/widgets/widgets.tetra must expose accessibility helper %q",
+				"packages/tetra-surface/lib/core/widgets/widgets.tetra must expose accessibility helper %q",
 				want,
 			)
 		}

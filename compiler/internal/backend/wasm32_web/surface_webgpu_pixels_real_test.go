@@ -665,7 +665,8 @@ func findRealWebGPURepoRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "lib", "core", "surface", "scene.tetra")); err == nil {
+		file := filepath.Join(dir, "packages/tetra-surface/lib/core/surface/scene.tetra")
+		if _, err := os.Stat(file); err == nil {
 			return dir
 		}
 		parent := filepath.Dir(dir)

@@ -32,6 +32,7 @@ var defaultRoots = []string{
 	"cli",
 	"tools",
 	"lib",
+	"packages",
 	"examples",
 	"docs",
 	"scripts",

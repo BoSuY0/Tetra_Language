@@ -6,14 +6,20 @@ import (
 	"testing"
 
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/surfacebundle"
 )
 
 func TestSurfaceV2FreeTypeModuleListCanBeIncludedRepeatedly(t *testing.T) {
-	if bytes.Contains(embeddedSurfaceV2TextFreeTypeModules, []byte("#pragma once")) ||
-		bytes.Contains(embeddedSurfaceV2TextFreeTypeModules, []byte("#ifndef")) {
+	modules, err := surfacebundle.Read(
+		"native/surface_v2_freetype_modules.h", compilerOwnedSurfaceV2TextModulesSHA256,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(modules, []byte("#pragma once")) || bytes.Contains(modules, []byte("#ifndef")) {
 		t.Fatal("FreeType module list must not have an include guard; ftinit.c includes it twice")
 	}
-	if got := bytes.Count(embeddedSurfaceV2TextFreeTypeModules, []byte("FT_USE_MODULE")); got != 3 {
+	if got := bytes.Count(modules, []byte("FT_USE_MODULE")); got != 3 {
 		t.Fatalf("FreeType module registrations = %d, want 3", got)
 	}
 }

@@ -67,7 +67,7 @@ func TestScanRepositoryBindsCompleteContentAndDirtyState(t *testing.T) {
 		t.Fatalf("identical scans differ: %q != %q", first.ScanSHA256, second.ScanSHA256)
 	}
 
-	changed := filepath.Join(root, "lib", "core", "morph", "morph.tetra")
+	changed := filepath.Join(root, "packages", "tetra-surface", "lib", "core", "morph", "morph.tetra")
 	file, err := os.OpenFile(changed, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		t.Fatalf("open scan input: %v", err)
@@ -105,7 +105,7 @@ func TestScanRepositoryRejectsNestedRepositoryDirectory(t *testing.T) {
 
 func TestScanRepositoryRejectsMissingRequiredScanFile(t *testing.T) {
 	root := newFixtureRepository(t)
-	required := filepath.Join(root, "lib", "core", "morph", "morph.tetra")
+	required := filepath.Join(root, "packages", "tetra-surface", "lib", "core", "morph", "morph.tetra")
 	if err := os.Remove(required); err != nil {
 		t.Fatalf("remove required scan file: %v", err)
 	}
@@ -549,7 +549,7 @@ func newFixtureRepository(t *testing.T) string {
 				"scenario headlessScenario)",
 		},
 		{
-			path: "lib/core/morph/morph.tetra",
+			path: "packages/tetra-surface/lib/core/morph/morph.tetra",
 			content: "func render_studio_shell_frame(" +
 				"active: Bool, frame: inout surface.Frame) -> Int",
 		},

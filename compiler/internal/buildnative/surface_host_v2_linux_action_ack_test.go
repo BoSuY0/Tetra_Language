@@ -29,7 +29,10 @@ int main(void) {
 		t.Fatal(err)
 	}
 	executable := filepath.Join(dir, "action-ack")
-	compile := exec.Command(clang, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector", "-I.", harness, "-o", executable)
+	compile := exec.Command(clang,
+		"-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector",
+		"-I"+surfaceHostTestRoot, harness, "-o", executable,
+	)
 	if output, err := compile.CombinedOutput(); err != nil {
 		t.Fatalf("compile target acknowledgement harness: %v\n%s", err, output)
 	}
@@ -56,7 +59,7 @@ int main(void) {
 		t.Fatalf("exclusive target acknowledgement was overwritten: %s", output)
 	}
 
-	source, err := os.ReadFile(filepath.Join("native", "surface_host_v2_linux_x64.c"))
+	source, err := os.ReadFile(surfaceHostTestSource)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +87,10 @@ int main(void) { return host_write_action_ready_ack() == TETRA_STATE ? 0 : 1; }
 		t.Fatal(err)
 	}
 	executable := filepath.Join(dir, "action-ack-partial")
-	compile := exec.Command(clang, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector", "-I.", harness, "-o", executable)
+	compile := exec.Command(clang,
+		"-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector",
+		"-I"+surfaceHostTestRoot, harness, "-o", executable,
+	)
 	if output, err := compile.CombinedOutput(); err != nil {
 		t.Fatalf("compile partial acknowledgement harness: %v\n%s", err, output)
 	}

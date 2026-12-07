@@ -1354,9 +1354,9 @@ func validateAccessibilityToolkitEvidence(report Report) []string {
 		}
 	}
 	for _, source := range []string{
-		"lib/core/widgets/widgets.tetra:add_accessible_textbox",
-		"lib/core/widgets/widgets.tetra:add_accessible_button",
-		"lib/core/widgets/widgets.tetra:add_accessible_status",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:add_accessible_textbox",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:add_accessible_button",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:add_accessible_status",
 	} {
 		if !contains(toolkit.ReusableSources, source) {
 			issues = append(
@@ -11993,12 +11993,12 @@ func validateMinimalToolkitEvidence(report Report) []string {
 		}
 	}
 	for _, source := range []string{
-		"lib/core/widgets/widgets.tetra:panel_init",
-		"lib/core/widgets/widgets.tetra:column_init",
-		"lib/core/widgets/widgets.tetra:text_init",
-		"lib/core/widgets/widgets.tetra:textbox_init",
-		"lib/core/widgets/widgets.tetra:row_init",
-		"lib/core/widgets/widgets.tetra:button_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:panel_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:column_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:text_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:textbox_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:row_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:button_init",
 	} {
 		if !contains(toolkit.ReusableSources, source) {
 			issues = append(
@@ -12395,15 +12395,15 @@ func validateToolkitReuseEvidence(report Report) []string {
 		}
 	}
 	for _, source := range []string{
-		"lib/core/widgets/widgets.tetra:panel_init",
-		"lib/core/widgets/widgets.tetra:column_init",
-		"lib/core/widgets/widgets.tetra:text_init",
-		"lib/core/widgets/widgets.tetra:textbox_init",
-		"lib/core/widgets/widgets.tetra:row_init",
-		"lib/core/widgets/widgets.tetra:button_init",
-		"lib/core/widgets/widgets.tetra:hit_test",
-		"lib/core/widgets/widgets.tetra:textbox_text_input",
-		"lib/core/widgets/widgets.tetra:button_key_event",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:panel_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:column_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:text_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:textbox_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:row_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:button_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:hit_test",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:textbox_text_input",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:button_key_event",
 	} {
 		if !contains(toolkit.ReusableSources, source) {
 			issues = append(
@@ -12869,23 +12869,23 @@ func validateProductionToolkitEvidence(report Report) []string {
 		}
 	}
 	for _, source := range []string{
-		"lib/core/widgets/widgets.tetra:panel_init",
-		"lib/core/widgets/widgets.tetra:column_init",
-		"lib/core/widgets/widgets.tetra:text_init",
-		"lib/core/widgets/widgets.tetra:label_init",
-		"lib/core/widgets/widgets.tetra:status_text_init",
-		"lib/core/widgets/widgets.tetra:textbox_init",
-		"lib/core/widgets/widgets.tetra:checkbox_init",
-		"lib/core/widgets/widgets.tetra:checkbox_toggle",
-		"lib/core/widgets/widgets.tetra:row_init",
-		"lib/core/widgets/widgets.tetra:stack_init",
-		"lib/core/widgets/widgets.tetra:scroll_init",
-		"lib/core/widgets/widgets.tetra:scroll_set_offset",
-		"lib/core/widgets/widgets.tetra:spacer_init",
-		"lib/core/widgets/widgets.tetra:button_init",
-		"lib/core/widgets/widgets.tetra:hit_test_release_form",
-		"lib/core/widgets/style.tetra:default_theme",
-		"lib/core/widgets/style.tetra:style_for_state",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:panel_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:column_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:text_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:label_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:status_text_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:textbox_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:checkbox_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:checkbox_toggle",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:row_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:stack_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:scroll_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:scroll_set_offset",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:spacer_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:button_init",
+		"packages/tetra-surface/lib/core/widgets/widgets.tetra:hit_test_release_form",
+		"packages/tetra-surface/lib/core/widgets/style.tetra:default_theme",
+		"packages/tetra-surface/lib/core/widgets/style.tetra:style_for_state",
 	} {
 		if !contains(toolkit.ReusableSources, source) {
 			issues = append(

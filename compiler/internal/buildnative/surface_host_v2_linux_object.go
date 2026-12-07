@@ -1,16 +1,9 @@
 package buildnative
 
 import (
-	"crypto/sha256"
-	_ "embed"
-	"encoding/hex"
-	"fmt"
-
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/surfacebundle"
 )
-
-//go:embed native/surface_host_v2_linux_x64.c
-var embeddedSurfaceHostV2LinuxX64Source []byte
 
 var compilerOwnedSurfaceHostV2Signatures = map[string]TrustedNativeSymbol{
 	"__tetra_surface_host_v2_abi_version": {
@@ -70,20 +63,21 @@ func BuildCompilerOwnedSurfaceHostV2LinuxObject() (*tobj.Object, error) {
 var surfaceHostV2LinuxObject = tobj.CacheObject(buildSurfaceHostV2LinuxObject)
 
 func buildSurfaceHostV2LinuxObject() (*tobj.Object, error) {
-	sourceHash := sha256.Sum256(embeddedSurfaceHostV2LinuxX64Source)
-	if hex.EncodeToString(sourceHash[:]) != compilerOwnedSurfaceHostV2SourceSHA256 {
-		return nil, fmt.Errorf("compiler-owned Surface Host v2 source sha256 mismatch")
+	if _, err := surfacebundle.Read("native/surface_host_v2_linux_x64.c",
+		compilerOwnedSurfaceHostV2SourceSHA256); err != nil {
+		return nil, err
 	}
-	objectHash := sha256.Sum256(embeddedSurfaceHostV2LinuxX64Object)
-	if hex.EncodeToString(objectHash[:]) != compilerOwnedSurfaceHostV2ObjectSHA256 {
-		return nil, fmt.Errorf("compiler-owned Surface Host v2 object sha256 mismatch")
+	raw, err := surfacebundle.Read("objects/surface_host_v2_linux_x64.o",
+		compilerOwnedSurfaceHostV2ObjectSHA256)
+	if err != nil {
+		return nil, err
 	}
 	allowed := make(map[string]struct{}, len(compilerOwnedSurfaceHostV2Signatures))
 	for name := range compilerOwnedSurfaceHostV2Signatures {
 		allowed[name] = struct{}{}
 	}
 	object, err := readTrustedELFObject(
-		embeddedSurfaceHostV2LinuxX64Object,
+		raw,
 		"surface-host-v2-linux-x64",
 		"wayland-core",
 		compilerOwnedSurfaceHostV2Signatures,

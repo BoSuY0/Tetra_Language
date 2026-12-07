@@ -57,8 +57,8 @@ scaffold_dir="$report_dir/scaffold/SurfaceDesk"
 report_path="$report_dir/surface-dev-workflow.json"
 artifact_dir="$report_dir/dev-artifacts"
 source_path="examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
-tokens_path="lib/core/morph/morph.tetra"
-recipes_path="lib/core/morph/morph.tetra"
+tokens_path="packages/tetra-surface/lib/core/morph/morph.tetra"
+recipes_path="packages/tetra-surface/lib/core/morph/morph.tetra"
 package_path="$report_dir/surface-desk.tdx"
 
 format_command() {

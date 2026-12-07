@@ -57,11 +57,11 @@
   ],
   "allowed_raw_literal_scopes": [
     {
-      "path": "lib/core/morph/morph.tetra",
+      "path": "packages/tetra-surface/lib/core/morph/morph.tetra",
       "reason": "canonical token graph source"
     },
     {
-      "path": "lib/core/widgets/style.tetra",
+      "path": "packages/tetra-surface/lib/core/widgets/style.tetra",
       "reason": "legacy Surface v1 style compatibility"
     },
     {

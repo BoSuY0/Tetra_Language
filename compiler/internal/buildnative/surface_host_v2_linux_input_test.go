@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+const surfaceHostTestRoot = "../../../packages/tetra-surface"
+const surfaceHostTestSource = surfaceHostTestRoot + "/native/surface_host_v2_linux_x64.c"
+
 func compileAndRunSurfaceHostHarness(t *testing.T, name, source string) {
 	t.Helper()
 	compileAndRunSurfaceHostHarnessWithRunner(t, name, source, nil, nil)
@@ -35,7 +38,7 @@ func compileAndRunSurfaceHostHarnessWithRunner(
 	executable := filepath.Join(dir, name)
 	compile := exec.Command(clang,
 		"-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector",
-		"-I.", harness, "-o", executable,
+		"-I"+surfaceHostTestRoot, harness, "-o", executable,
 	)
 	if output, err := compile.CombinedOutput(); err != nil {
 		t.Fatalf("compile Linux %s harness: %v\n%s", name, err, output)

@@ -1,0 +1,81 @@
+module lib.surface.canvas
+
+import lib.core.collections.vector as vector
+import lib.core.io as io
+import lib.core.string as text
+
+pub struct Rectangle:
+    pub x: i32
+    pub y: i32
+    pub width: i32
+    pub height: i32
+    pub rgba: u32
+
+pub struct Canvas:
+    output: i64
+
+pub struct DrawList:
+    words: vector.Vec<i32>
+
+func put_word(data: inout []u8, at: i32, word: u32) -> void
+uses mem:
+    data[at] = word as u8
+    data[at + 1] = (word >> 8u32) as u8
+    data[at + 2] = (word >> 16u32) as u8
+    data[at + 3] = (word >> 24u32) as u8
+
+// The caller owns the pipe. Give its read end to the native presenter.
+pub func open(output: i64, title: borrow text.StringBuf, width: i32, height: i32) -> Canvas
+uses alloc, io, mem:
+    if output < 0i64 || width < 1 || width > 65535 || height < 1 || height > 65535:
+        return Canvas(output: -1i64)
+    if title.len < 0 || title.len > 65535:
+        return Canvas(output: -1i64)
+    let label = text.to_string(title)
+    if label.status != 0:
+        return Canvas(output: -1i64)
+    var header = core.make_u8(16)
+    put_word(header, 0, 0x31534354u32)
+    put_word(header, 4, width as u32)
+    put_word(header, 8, height as u32)
+    put_word(header, 12, label.value.len as u32)
+    if io.write_all(output, header, 0, 16) != 16i64:
+        return Canvas(output: -1i64)
+    if io.write_text(output, label.value) != label.value.len as i64:
+        return Canvas(output: -1i64)
+    return Canvas(output: output)
+
+pub func is_open(canvas: borrow Canvas) -> Bool:
+    return canvas.output >= 0i64
+
+pub func new_draw_list() -> DrawList
+uses alloc, mem:
+    return DrawList(words: vector.new<i32>())
+
+pub func fill(list: inout DrawList, rectangle: Rectangle) -> Bool
+uses alloc, mem:
+    if list.words.len >= 327680 || !vector.reserve<i32>(list.words, 5):
+        return false
+    return vector.push<i32>(list.words, rectangle.x) &&
+        vector.push<i32>(list.words, rectangle.y) &&
+        vector.push<i32>(list.words, rectangle.width) &&
+        vector.push<i32>(list.words, rectangle.height) &&
+        vector.push<i32>(list.words, rectangle.rgba as i32)
+
+// RGBA values use red in bits 31–24 and alpha in bits 7–0.
+// Return 0 when the frame has been sent, or -1 on failure.
+pub func present(canvas: borrow Canvas, background: u32, list: borrow DrawList) -> i32
+uses alloc, io, mem:
+    if canvas.output < 0i64:
+        return -1
+    let view = vector.as_slice<i32>(list.words)
+    var packet = core.make_u8(8 + 4 * view.len)
+    put_word(packet, 0, background)
+    put_word(packet, 4, (view.len / 5) as u32)
+    var index = 0
+    while index < view.len:
+        put_word(packet, 8 + 4 * index, view[index] as u32)
+        index += 1
+    if io.write_all(canvas.output, packet, 0, packet.len) != packet.len as i64:
+        return -1
+    return 0

@@ -22,14 +22,15 @@ const (
 	stbImageSHA256  = "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3"
 	webPArchive     = "libwebp-1.6.0.tar.gz"
 	webPSHA256      = "656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561"
-	bridgePath      = "native/surface_v2_text_linux_x64.c"
-	assetBridgePath = "native/surface_v2_assets.c"
-	shimPath        = "native/surface_v2_text_libc_linux_x64.c"
-	modulesPath     = "native/surface_v2_freetype_modules.h"
-	fontsPath       = "native/surface_v2_builtin_fonts.h"
-	linkerPath      = "native/surface_v2_text_linux_x64.ld"
-	outputPath      = "surface_v2_text_object_generated.go"
-	assetOutputPath = "surface_v2_assets_object_generated.go"
+	packagePath     = "../../../packages/tetra-surface/"
+	bridgePath      = packagePath + "native/surface_v2_text_linux_x64.c"
+	assetBridgePath = packagePath + "native/surface_v2_assets.c"
+	shimPath        = packagePath + "native/surface_v2_text_libc_linux_x64.c"
+	modulesPath     = packagePath + "native/surface_v2_freetype_modules.h"
+	fontsPath       = packagePath + "native/surface_v2_builtin_fonts.h"
+	linkerPath      = packagePath + "native/surface_v2_text_linux_x64.ld"
+	outputPath      = "surface_text_pins_generated.go"
+	assetOutputPath = "surface_asset_pins_generated.go"
 )
 
 var publicExports = []string{
@@ -221,8 +222,7 @@ func main() {
 
 	object, err := os.ReadFile(generatedObject)
 	failIf(err)
-	failIf(objectembed.Write(outputPath, "embedded/surface_v2_text_linux_x64.o",
-		"embeddedSurfaceV2TextLinuxX64Object", object,
+	failIf(objectembed.Write(outputPath, packagePath+"objects/surface_v2_text_linux_x64.o", object,
 		inputPin("compilerOwnedSurfaceV2TextSourceSHA256", bridgePath),
 		inputPin("compilerOwnedSurfaceV2TextShimSHA256", shimPath),
 		inputPin("compilerOwnedSurfaceV2TextModulesSHA256", modulesPath),
@@ -233,8 +233,8 @@ func main() {
 
 	assetObject, err := os.ReadFile(generatedAssetObject)
 	failIf(err)
-	failIf(objectembed.Write(assetOutputPath, "embedded/surface_v2_assets_linux_x64.o",
-		"embeddedSurfaceV2AssetsLinuxX64Object", assetObject,
+	failIf(objectembed.Write(assetOutputPath,
+		packagePath+"objects/surface_v2_assets_linux_x64.o", assetObject,
 		inputPin("compilerOwnedSurfaceV2AssetsSourceSHA256", assetBridgePath),
 		objectembed.Pin{Name: "compilerOwnedSurfaceV2AssetsSTBSHA256", Digest: stbImageSHA256},
 		objectembed.Pin{Name: "compilerOwnedSurfaceV2AssetsWebPSHA256", Digest: webPSHA256},

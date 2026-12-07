@@ -1632,6 +1632,8 @@ func TestSurfaceV2RejectsUnknownCompilerOwnedTrustedRuntimeBundleID(t *testing.T
 	}
 }
 
+const surfaceTestCore = "../packages/tetra-surface/lib/core"
+
 func installSurfaceV2TestModule(t *testing.T, root string) {
 	t.Helper()
 	coreDir := filepath.Join(root, "lib", "core")
@@ -1650,7 +1652,7 @@ func installSurfaceV2TestModule(t *testing.T, root string) {
 		t.Fatalf("create Surface module path: %v", err)
 	}
 	for _, name := range []string{"surface.tetra", "text.tetra"} {
-		raw, err := os.ReadFile(filepath.Join("..", "lib", "core", "surface", name))
+		raw, err := os.ReadFile(filepath.Join(surfaceTestCore, "surface", name))
 		if err != nil {
 			t.Fatalf("read Surface module %s: %v", name, err)
 		}
@@ -1663,7 +1665,7 @@ func installSurfaceV2TestModule(t *testing.T, root string) {
 		t.Fatalf("create Surface text parts path: %v", err)
 	}
 	for _, name := range []string{"bidi_linebreak.tetra", "grapheme_data.tetra"} {
-		raw, err := os.ReadFile(filepath.Join("..", "lib", "core", "surface", "text.parts", name))
+		raw, err := os.ReadFile(filepath.Join(surfaceTestCore, "surface", "text.parts", name))
 		if err != nil {
 			t.Fatalf("read Surface text part %s: %v", name, err)
 		}
@@ -1677,7 +1679,7 @@ func installSurfaceV2RendererTestModules(t *testing.T, root string) {
 	t.Helper()
 	coreDir := filepath.Join(root, "lib", "core")
 	for _, name := range []string{"surface_renderer.tetra", "surface_frame.tetra"} {
-		raw, err := os.ReadFile(filepath.Join("..", "lib", "core", name))
+		raw, err := os.ReadFile(filepath.Join(surfaceTestCore, name))
 		if err != nil {
 			t.Fatalf("read Surface renderer module %s: %v", name, err)
 		}
@@ -1686,14 +1688,14 @@ func installSurfaceV2RendererTestModules(t *testing.T, root string) {
 		}
 	}
 	sceneDir := filepath.Join(coreDir, "surface")
-	sceneRaw, err := os.ReadFile(filepath.Join("..", "lib", "core", "surface", "scene.tetra"))
+	sceneRaw, err := os.ReadFile(filepath.Join(surfaceTestCore, "surface", "scene.tetra"))
 	if err != nil {
 		t.Fatalf("read Surface scene module: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(sceneDir, "scene.tetra"), sceneRaw, 0o644); err != nil {
 		t.Fatalf("write Surface scene module: %v", err)
 	}
-	parts, err := os.ReadDir(filepath.Join("..", "lib", "core", "surface", "scene.parts"))
+	parts, err := os.ReadDir(filepath.Join(surfaceTestCore, "surface", "scene.parts"))
 	if err != nil {
 		t.Fatalf("read Surface scene parts: %v", err)
 	}
@@ -1706,7 +1708,7 @@ func installSurfaceV2RendererTestModules(t *testing.T, root string) {
 			continue
 		}
 		raw, err := os.ReadFile(
-			filepath.Join("..", "lib", "core", "surface", "scene.parts", part.Name()),
+			filepath.Join(surfaceTestCore, "surface", "scene.parts", part.Name()),
 		)
 		if err != nil {
 			t.Fatalf("read Surface scene part %s: %v", part.Name(), err)
@@ -1725,7 +1727,7 @@ func installSurfaceV2PresenterTestModules(t *testing.T, root string) {
 		"surface_host_v2.tetra",
 		"surface_host_runtime_v2.tetra",
 	} {
-		raw, err := os.ReadFile(filepath.Join("..", "lib", "core", name))
+		raw, err := os.ReadFile(filepath.Join(surfaceTestCore, name))
 		if err != nil {
 			t.Fatalf("read Surface presenter module %s: %v", name, err)
 		}

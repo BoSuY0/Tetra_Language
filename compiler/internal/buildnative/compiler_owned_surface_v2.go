@@ -10,8 +10,9 @@ import (
 const (
 	CompilerOwnedSurfaceV2CoreBundleID = "surface-v2-core"
 	compilerOwnedSurfaceV2InputsSchema = "tetra.surface.trusted-native-inputs.v1"
-	compilerOwnedSurfaceV2PolicySHA256 = "61f71852ba9e1d83c95cb6f184b8ed1e5369730921000e61829e7a027d9f604c"
-	compilerOwnedRootLicenseSHA256     = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+	compilerOwnedSurfaceV2PolicySHA256 = "56f3c42b0d9728e9c9c2a812" +
+		"d2babf2c308363dba3e306e3fc803eff05da0af6"
+	compilerOwnedRootLicenseSHA256 = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
 )
 
 type compilerOwnedSurfaceV2Inputs struct {
@@ -43,8 +44,8 @@ type compilerOwnedExcluded struct {
 }
 
 // ValidateCompilerOwnedSurfaceV2Inputs authenticates the policy that is embedded
-// into the compiler together with the compiler-owned Surface v2 source. It does
-// not authorize filesystem artifacts; those use the explicitly unsafe test hook.
+// into the compiler with the Surface v2 ABI source. Installed package files
+// must match the exact built-in pins; a local manifest cannot authorize them.
 func ValidateCompilerOwnedSurfaceV2Inputs(policyRaw, sourceRaw []byte) error {
 	if err := verifyTrustedSHA256(
 		"compiler-owned Surface v2 policy",
@@ -86,23 +87,24 @@ func ValidateCompilerOwnedSurfaceV2Inputs(policyRaw, sourceRaw []byte) error {
 	if err := verifyTrustedSHA256("compiler-owned Surface v2 source", sourceRaw, input.Source.SHA256); err != nil {
 		return err
 	}
-	if input.TextBridge.Path != "internal/buildnative/native/surface_v2_text_linux_x64.c" ||
+	const nativePath = "../packages/tetra-surface/native/"
+	if input.TextBridge.Path != nativePath+"surface_v2_text_linux_x64.c" ||
 		input.TextBridge.SHA256 != compilerOwnedSurfaceV2TextSourceSHA256 ||
 		input.TextObject != compilerOwnedSurfaceV2TextObjectSHA256 {
 		return fmt.Errorf("compiler-owned Surface v2 text bridge/object pin mismatch")
 	}
 	if input.FontManifest.Path != "assets/surface/fonts/manifest.json" ||
 		input.FontManifest.SHA256 != "1fd11f53e8bcb0bec9201f2f72d985ea6e288e0d94066eb44b581a5e4eb6984c" ||
-		input.FontHeader.Path != "internal/buildnative/native/surface_v2_builtin_fonts.h" ||
+		input.FontHeader.Path != nativePath+"surface_v2_builtin_fonts.h" ||
 		input.FontHeader.SHA256 != compilerOwnedSurfaceV2BuiltinFontsSHA256 {
 		return fmt.Errorf("compiler-owned Surface v2 font pack pin mismatch")
 	}
-	if input.AssetBridge.Path != "internal/buildnative/native/surface_v2_assets.c" ||
+	if input.AssetBridge.Path != nativePath+"surface_v2_assets.c" ||
 		input.AssetBridge.SHA256 != compilerOwnedSurfaceV2AssetsSourceSHA256 ||
 		input.AssetObject != compilerOwnedSurfaceV2AssetsObjectSHA256 {
 		return fmt.Errorf("compiler-owned Surface v2 asset bridge/object pin mismatch")
 	}
-	if err := verifyEmbeddedSurfaceV2TextInputs(); err != nil {
+	if err := verifySurfaceV2TextInputs(); err != nil {
 		return err
 	}
 	if err := validateCompilerOwnedSurfaceV2Dependencies(input.Dependencies); err != nil {

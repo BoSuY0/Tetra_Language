@@ -91,7 +91,7 @@ func TestValidatorRejectsSourceAPIBodyAndDigestMutation(t *testing.T) {
 	if err := copyValidationInputs(root, fixture); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(fixture, "lib", "core", "widgets", "text_editor.tetra")
+	path := filepath.Join(fixture, "packages/tetra-surface/lib/core/widgets/text_editor.tetra")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

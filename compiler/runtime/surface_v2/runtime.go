@@ -1,15 +1,17 @@
-// Package surfacev2runtime owns the compiler-pinned Surface 2 runtime inputs.
+// Package surfacev2runtime verifies the optional Surface 2 Web runtime.
 package surfacev2runtime
 
-import _ "embed"
+import "tetra_language/compiler/internal/surfacebundle"
 
 //go:generate go run ./cmd/genfonthdr
 //go:generate go run ./cmd/gentextweb
 
-//go:embed surface_v2_text_web.wasm
-var webTextWASM []byte
-
-// WebTextWASM returns a copy so callers cannot mutate compiler-owned bytes.
+// WebTextWASM returns the verified runtime or an empty slice if it is unavailable.
 func WebTextWASM() []byte {
-	return append([]byte(nil), webTextWASM...)
+	module, _ := VerifiedWebTextWASM()
+	return module
+}
+
+func VerifiedWebTextWASM() ([]byte, error) {
+	return surfacebundle.Read("web/surface_v2_text_web.wasm", WebTextWASMSHA256)
 }

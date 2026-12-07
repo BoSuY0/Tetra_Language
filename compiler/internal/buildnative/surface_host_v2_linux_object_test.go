@@ -23,7 +23,7 @@ func TestSurfaceHostV2LinuxObjectIsFreestanding(t *testing.T) {
 	command := exec.Command(clang,
 		"-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-ffreestanding",
 		"-fno-builtin", "-fno-stack-protector", "-fvisibility=hidden", "-c",
-		filepath.Join("native", "surface_host_v2_linux_x64.c"), "-o", object,
+		surfaceHostTestSource, "-o", object,
 	)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("compile freestanding Host v2 object: %v\n%s", err, output)
@@ -88,7 +88,10 @@ int main(void) {
 		t.Fatalf("write window spec harness: %v", err)
 	}
 	executable := filepath.Join(dir, "surface-host-v2-window-spec")
-	compile := exec.Command(clang, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector", filepath.Join("native", "surface_host_v2_linux_x64.c"), harness, "-o", executable)
+	compile := exec.Command(clang,
+		"-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector",
+		surfaceHostTestSource, harness, "-o", executable,
+	)
 	if output, err := compile.CombinedOutput(); err != nil {
 		t.Fatalf("compile window spec harness: %v\n%s", err, output)
 	}
@@ -174,7 +177,10 @@ int main(void) {
 		t.Fatalf("write lifecycle harness: %v", err)
 	}
 	executable := filepath.Join(dir, "surface-host-v2-lifecycle")
-	compile := exec.Command(clang, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector", filepath.Join("native", "surface_host_v2_linux_x64.c"), harness, "-o", executable)
+	compile := exec.Command(clang,
+		"-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector",
+		surfaceHostTestSource, harness, "-o", executable,
+	)
 	if output, err := compile.CombinedOutput(); err != nil {
 		t.Fatalf("compile real Wayland lifecycle harness: %v\n%s", err, output)
 	}

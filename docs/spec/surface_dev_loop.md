@@ -19,8 +19,8 @@ tetra surface dev \
   --target linux-x64 \
   --out-dir <report-dir>/dev-artifacts \
   --report <report-dir>/surface-dev-workflow.json \
-  --change-file token:lib/core/morph/morph.tetra \
-  --change-file recipe:lib/core/morph/morph.tetra \
+  --change-file token:packages/tetra-surface/lib/core/morph/morph.tetra \
+  --change-file recipe:packages/tetra-surface/lib/core/morph/morph.tetra \
   --change-file source:examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra
 go run -buildvcs=false ./tools/cmd/validate-surface-dev-workflow \
   --report <report-dir>/surface-dev-workflow.json

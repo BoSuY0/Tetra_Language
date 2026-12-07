@@ -95,7 +95,7 @@ func linux_only() -> Int:
 
 func TestFormatSourcePreservesSealedSurfaceTextIntrinsicDescriptors(t *testing.T) {
 	path := filepath.Join(
-		repoRoot(t), "lib", "core", "widgets", "text_editor.tetra",
+		repoRoot(t), "packages", "tetra-surface", "lib", "core", "widgets", "text_editor.tetra",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {

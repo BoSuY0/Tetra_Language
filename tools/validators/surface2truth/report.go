@@ -154,12 +154,12 @@ var repositoryScanRules = []scanRule{
 	},
 	{
 		class:  BlockerManualMorphFrameRenderer,
-		path:   "lib/core/morph/morph.tetra",
+		path:   "packages/tetra-surface/lib/core/morph/morph.tetra",
 		marker: "func render_studio_shell_frame(",
 	},
 	{
 		class:  BlockerManualMorphFrameRenderer,
-		path:   "lib/core/morph/morph.tetra",
+		path:   "packages/tetra-surface/lib/core/morph/morph.tetra",
 		marker: "func render_guest_dashboard_frame(",
 	},
 	{

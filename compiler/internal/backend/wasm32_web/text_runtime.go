@@ -1,9 +1,6 @@
 package wasm32_web
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -17,12 +14,7 @@ func TextRuntimeModule() []byte {
 }
 
 func VerifiedTextRuntimeModule() ([]byte, error) {
-	module := TextRuntimeModule()
-	digest := sha256.Sum256(module)
-	if got := hex.EncodeToString(digest[:]); got != TextRuntimeWASMSHA256() {
-		return nil, fmt.Errorf("compiler-owned Surface v2 Web text runtime SHA-256 = %s, want %s", got, TextRuntimeWASMSHA256())
-	}
-	return module, nil
+	return surfacev2runtime.VerifiedWebTextWASM()
 }
 
 func TextRuntimeSourceSHA256() string {

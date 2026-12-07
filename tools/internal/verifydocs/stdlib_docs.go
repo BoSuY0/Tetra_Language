@@ -864,7 +864,12 @@ func sameEffectSet(a []string, b []string) bool {
 }
 
 func currentStableModulePaths() []string {
-	return currentModulePaths(filepath.FromSlash("lib/core"))
+	paths := currentModulePaths(filepath.FromSlash("lib/core"))
+	paths = append(paths, currentModulePaths(
+		filepath.FromSlash("packages/tetra-surface/lib/core"),
+	)...)
+	sort.Strings(paths)
+	return paths
 }
 
 func currentExperimentalModulePaths() []string {

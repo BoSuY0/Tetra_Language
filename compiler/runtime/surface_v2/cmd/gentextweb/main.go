@@ -19,9 +19,10 @@ const (
 	stbImageSHA256  = "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3"
 	webPArchive     = "libwebp-1.6.0.tar.gz"
 	webPSHA256      = "656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561"
-	bridgePath      = "native/surface_v2_text_web.c"
-	assetBridgePath = "../../internal/buildnative/native/surface_v2_assets.c"
-	wasmPath        = "surface_v2_text_web.wasm"
+	packagePath     = "../../../packages/tetra-surface/"
+	bridgePath      = packagePath + "web/native/surface_v2_text_web.c"
+	assetBridgePath = packagePath + "native/surface_v2_assets.c"
+	wasmPath        = packagePath + "web/surface_v2_text_web.wasm"
 	metadataPath    = "runtime_generated.go"
 	wasiSysroot     = "/usr/share/wasi-sysroot"
 )
@@ -129,7 +130,7 @@ func main() {
 		"-I"+filepath.Join(harfbuzzSource, "src"),
 		"-I"+filepath.Join(freetypeSource, "include"),
 		"-I"+filepath.Join(freetypeBuild, "include"),
-		"-I"+filepath.Join("..", "..", "internal", "buildnative", "native"),
+		"-I"+packagePath+"native",
 		"-c", bridgePath, "-o", bridgeObject,
 	)
 	assetBridgeObject := filepath.Join(buildRoot, "surface_v2_assets_web.o")

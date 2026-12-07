@@ -1,0 +1,9 @@
+module smoke
+
+extern "C":
+    func tetra_canvas_serve() -> i32 uses io, link
+
+func main() -> i32
+uses io, link:
+    unsafe:
+        return tetra_canvas_serve()

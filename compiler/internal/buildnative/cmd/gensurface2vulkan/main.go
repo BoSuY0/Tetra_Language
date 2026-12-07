@@ -11,12 +11,14 @@ import (
 	"tetra_language/compiler/internal/buildnative/internal/objectembed"
 )
 
+const packagePath = "../../../packages/tetra-surface/"
+
 func main() {
 	dir, err := os.MkdirTemp("", "tetra-vulkan-")
 	must(err)
 	defer os.RemoveAll(dir)
-	source := "native/surface_v2_vulkan_linux_x64.c"
-	shaderSource := "native/surface_v2_vulkan_probe.comp"
+	source := packagePath + "native/surface_v2_vulkan_linux_x64.c"
+	shaderSource := packagePath + "native/surface_v2_vulkan_probe.comp"
 	shaderObject := filepath.Join(dir, "probe.spv")
 	shader := exec.Command("glslc", "--target-env=vulkan1.0", "-O", shaderSource, "-o", shaderObject)
 	shader.Env = append(os.Environ(), "LC_ALL=C", "SOURCE_DATE_EPOCH=0")
@@ -65,10 +67,10 @@ func main() {
 	must(err)
 	shaderSourceRaw, err := os.ReadFile(shaderSource)
 	must(err)
-	headerRaw, err := os.ReadFile("native/surface_v2_vulkan_minimal.h")
+	headerRaw, err := os.ReadFile(packagePath + "native/surface_v2_vulkan_minimal.h")
 	must(err)
-	must(objectembed.Write("surface_v2_vulkan_object_generated.go",
-		"embedded/surface_v2_vulkan_linux_x64.o", "embeddedSurfaceV2VulkanLinuxX64Object", raw,
+	must(objectembed.Write("surface_vulkan_pins_generated.go",
+		packagePath+"objects/surface_v2_vulkan_linux_x64.o", raw,
 		objectembed.Sum("compilerOwnedSurfaceV2VulkanSourceSHA256", sourceRaw),
 		objectembed.Sum("compilerOwnedSurfaceV2VulkanObjectSHA256", raw),
 		objectembed.Sum("compilerOwnedSurfaceV2VulkanShaderSourceSHA256", shaderSourceRaw),

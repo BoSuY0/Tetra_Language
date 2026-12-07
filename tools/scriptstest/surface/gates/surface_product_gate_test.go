@@ -144,8 +144,8 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 		(`--mode wasm32-web-browser-canvas-block-system --source "$flagship_source" ` +
 			`--report "$wasm_report"`),
 		`go run ./cli/cmd/tetra surface dev --source "$flagship_source"`,
-		`--change-file "token:lib/core/morph/morph.tetra"`,
-		`--change-file "recipe:lib/core/morph/morph.tetra"`,
+		`--change-file "token:packages/tetra-surface/lib/core/morph/morph.tetra"`,
+		`--change-file "recipe:packages/tetra-surface/lib/core/morph/morph.tetra"`,
 		`bash scripts/release/surface/surface-package-smoke.sh --report-dir "$package_dir"`,
 		`--app-id studio-shell`,
 		`--expected-exit-code 0`,

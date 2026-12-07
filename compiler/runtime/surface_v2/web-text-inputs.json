@@ -26,10 +26,10 @@
   },
   "generator": {
     "path": "cmd/gentextweb/main.go",
-    "sha256": "980a220934866a2fde97c949875c0761a5995657ac0720d7e3cfb86d373856b4"
+    "sha256": "9feccac99ea274209ed557ff6bda5d770634b099fd5c687a49fd2f66d19d6b62"
   },
   "bridge": {
-    "path": "native/surface_v2_text_web.c",
+    "path": "../../../packages/tetra-surface/web/native/surface_v2_text_web.c",
     "sha256": "b6d17579ef2c3ce55caad7356576fe1f7f6cdad62e40d13a90a514e7cf0319eb"
   },
   "font_manifest": {
@@ -37,15 +37,15 @@
     "sha256": "1fd11f53e8bcb0bec9201f2f72d985ea6e288e0d94066eb44b581a5e4eb6984c"
   },
   "font_header": {
-    "path": "../../internal/buildnative/native/surface_v2_builtin_fonts.h",
+    "path": "../../../packages/tetra-surface/native/surface_v2_builtin_fonts.h",
     "sha256": "64074e05512713bd046f2f59af766548b6de1976138784e5b3638a331f334f27"
   },
   "asset_bridge": {
-    "path": "../../internal/buildnative/native/surface_v2_assets.c",
+    "path": "../../../packages/tetra-surface/native/surface_v2_assets.c",
     "sha256": "e7857c971dadc8586da3966fb0ac74368558fde0f0d964b857a5f2b7fe3a5e46"
   },
   "artifact": {
-    "path": "surface_v2_text_web.wasm",
+    "path": "../../../packages/tetra-surface/web/surface_v2_text_web.wasm",
     "sha256": "a31064a6644a5cce6fbf78b2850b362e18aa63dc13c8390c297f39ad552c3089"
   },
   "dependencies": [

@@ -2,17 +2,12 @@ package execkernel
 
 import (
 	"bytes"
-	"crypto/sha256"
-	_ "embed"
-	"encoding/hex"
 	"fmt"
 
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/surfacebundle"
 )
-
-//go:embed native/surface_companion_linux_x64.c
-var embeddedExecutionKernelSurfaceV1Source []byte
 
 var executionKernelSurfaceContractsV1 = map[string]struct {
 	params  int
@@ -37,15 +32,16 @@ var executionKernelSurfaceContractsV1 = map[string]struct {
 }
 
 func buildLinuxX64SurfaceObjectV1(programRegistry []byte) (*tobj.Object, error) {
-	sourceDigest := sha256.Sum256(embeddedExecutionKernelSurfaceV1Source)
-	if hex.EncodeToString(sourceDigest[:]) != executionKernelSurfaceV1SourceSHA256 {
-		return nil, fmt.Errorf("EXECSURFACE1001 compiler-owned Surface source sha256 mismatch")
+	if _, err := surfacebundle.Read("native/surface_companion_linux_x64.c",
+		executionKernelSurfaceV1SourceSHA256); err != nil {
+		return nil, fmt.Errorf("EXECSURFACE1001: %w", err)
 	}
-	wireDigest := sha256.Sum256(embeddedExecutionKernelSurfaceV1TOBJ)
-	if hex.EncodeToString(wireDigest[:]) != executionKernelSurfaceV1TOBJSHA256 {
-		return nil, fmt.Errorf("EXECSURFACE1002 compiler-owned Surface TOBJ sha256 mismatch")
+	raw, err := surfacebundle.Read("objects/surface_companion_linux_x64.tobj",
+		executionKernelSurfaceV1TOBJSHA256)
+	if err != nil {
+		return nil, fmt.Errorf("EXECSURFACE1002: %w", err)
 	}
-	object, err := tobj.ParseObject(embeddedExecutionKernelSurfaceV1TOBJ)
+	object, err := tobj.ParseObject(raw)
 	if err != nil {
 		return nil, fmt.Errorf("EXECSURFACE1003 parse compiler-owned Surface TOBJ: %w", err)
 	}

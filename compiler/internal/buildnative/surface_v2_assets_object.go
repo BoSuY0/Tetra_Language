@@ -1,19 +1,14 @@
 package buildnative
 
 import (
-	"crypto/sha256"
-	_ "embed"
-	"encoding/hex"
 	"fmt"
 
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/surfacebundle"
 )
 
 // The asset object is generated together with the text object so both use the
 // same pinned compiler/linker/canonical-ELF toolchain.
-
-//go:embed native/surface_v2_assets.c
-var embeddedSurfaceV2AssetsLinuxX64Source []byte
 
 var compilerOwnedSurfaceV2AssetsSignatures = map[string]TrustedNativeSymbol{
 	"__tetra_surface_v2_asset_capabilities": {
@@ -45,7 +40,8 @@ func BuildCompilerOwnedSurfaceV2AssetsObject() (*tobj.Object, error) {
 var surfaceV2AssetsObject = tobj.CacheObject(buildSurfaceV2AssetsObject)
 
 func buildSurfaceV2AssetsObject() (*tobj.Object, error) {
-	if err := verifyEmbeddedSurfaceV2AssetsInputs(); err != nil {
+	raw, err := verifiedSurfaceAssetObject()
+	if err != nil {
 		return nil, err
 	}
 	allowedGlobals := make(map[string]struct{}, len(compilerOwnedSurfaceV2AssetsSignatures))
@@ -53,7 +49,7 @@ func buildSurfaceV2AssetsObject() (*tobj.Object, error) {
 		allowedGlobals[name] = struct{}{}
 	}
 	object, err := readTrustedELFObject(
-		embeddedSurfaceV2AssetsLinuxX64Object,
+		raw,
 		CompilerOwnedSurfaceV2CoreBundleID,
 		"assets-linux-x64",
 		compilerOwnedSurfaceV2AssetsSignatures,
@@ -67,18 +63,21 @@ func buildSurfaceV2AssetsObject() (*tobj.Object, error) {
 	return object, nil
 }
 
+func verifiedSurfaceAssetObject() ([]byte, error) {
+	if _, err := surfacebundle.Read("native/surface_v2_assets.c",
+		compilerOwnedSurfaceV2AssetsSourceSHA256); err != nil {
+		return nil, err
+	}
+	const stb = "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3"
+	const webp = "656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561"
+	if compilerOwnedSurfaceV2AssetsSTBSHA256 != stb || compilerOwnedSurfaceV2AssetsWebPSHA256 != webp {
+		return nil, fmt.Errorf("compiler-owned Surface v2 asset codec dependency pin mismatch")
+	}
+	return surfacebundle.Read("objects/surface_v2_assets_linux_x64.o",
+		compilerOwnedSurfaceV2AssetsObjectSHA256)
+}
+
 func verifyEmbeddedSurfaceV2AssetsInputs() error {
-	sourceHash := sha256.Sum256(embeddedSurfaceV2AssetsLinuxX64Source)
-	if hex.EncodeToString(sourceHash[:]) != compilerOwnedSurfaceV2AssetsSourceSHA256 {
-		return fmt.Errorf("compiler-owned Surface v2 assets source sha256 mismatch")
-	}
-	objectHash := sha256.Sum256(embeddedSurfaceV2AssetsLinuxX64Object)
-	if hex.EncodeToString(objectHash[:]) != compilerOwnedSurfaceV2AssetsObjectSHA256 {
-		return fmt.Errorf("compiler-owned Surface v2 assets object sha256 mismatch")
-	}
-	if compilerOwnedSurfaceV2AssetsSTBSHA256 != "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3" ||
-		compilerOwnedSurfaceV2AssetsWebPSHA256 != "656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561" {
-		return fmt.Errorf("compiler-owned Surface v2 asset codec dependency pin mismatch")
-	}
-	return nil
+	_, err := verifiedSurfaceAssetObject()
+	return err
 }

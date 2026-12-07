@@ -1,31 +1,11 @@
 package buildnative
 
 import (
-	"crypto/sha256"
-	_ "embed"
-	"encoding/hex"
-	"fmt"
-	"sync"
-
 	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/internal/surfacebundle"
 )
 
 //go:generate go run ./cmd/gensurface2text
-
-//go:embed native/surface_v2_text_linux_x64.c
-var embeddedSurfaceV2TextLinuxX64Source []byte
-
-//go:embed native/surface_v2_text_libc_linux_x64.c
-var embeddedSurfaceV2TextLinuxX64Shim []byte
-
-//go:embed native/surface_v2_freetype_modules.h
-var embeddedSurfaceV2TextFreeTypeModules []byte
-
-//go:embed native/surface_v2_builtin_fonts.h
-var embeddedSurfaceV2BuiltinFonts []byte
-
-//go:embed native/surface_v2_text_linux_x64.ld
-var embeddedSurfaceV2TextLinuxX64Linker []byte
 
 var compilerOwnedSurfaceV2TextSignatures = map[string]TrustedNativeSymbol{
 	"__tetra_surface_v2_allocation_snapshot": {
@@ -67,7 +47,8 @@ func BuildCompilerOwnedSurfaceV2TextObject() (*tobj.Object, error) {
 var surfaceV2TextObject = tobj.CacheObject(buildSurfaceV2TextObject)
 
 func buildSurfaceV2TextObject() (*tobj.Object, error) {
-	if err := verifyEmbeddedSurfaceV2TextInputs(); err != nil {
+	raw, err := verifiedSurfaceTextObject()
+	if err != nil {
 		return nil, err
 	}
 	allowedGlobals := make(map[string]struct{}, len(compilerOwnedSurfaceV2TextSignatures))
@@ -75,7 +56,7 @@ func buildSurfaceV2TextObject() (*tobj.Object, error) {
 		allowedGlobals[name] = struct{}{}
 	}
 	object, err := readTrustedELFObject(
-		embeddedSurfaceV2TextLinuxX64Object,
+		raw,
 		CompilerOwnedSurfaceV2CoreBundleID,
 		"text-linux-x64",
 		compilerOwnedSurfaceV2TextSignatures,
@@ -89,30 +70,23 @@ func buildSurfaceV2TextObject() (*tobj.Object, error) {
 	return object, nil
 }
 
-var verifyEmbeddedSurfaceV2TextInputs = sync.OnceValue(checkEmbeddedSurfaceV2TextInputs)
-
-func checkEmbeddedSurfaceV2TextInputs() error {
-	sourceHash := sha256.Sum256(embeddedSurfaceV2TextLinuxX64Source)
-	if hex.EncodeToString(sourceHash[:]) != compilerOwnedSurfaceV2TextSourceSHA256 {
-		return fmt.Errorf("compiler-owned Surface v2 text source sha256 mismatch")
-	}
-	for label, input := range map[string]struct {
-		raw  []byte
-		want string
-	}{
-		"shim":    {embeddedSurfaceV2TextLinuxX64Shim, compilerOwnedSurfaceV2TextShimSHA256},
-		"modules": {embeddedSurfaceV2TextFreeTypeModules, compilerOwnedSurfaceV2TextModulesSHA256},
-		"fonts":   {embeddedSurfaceV2BuiltinFonts, compilerOwnedSurfaceV2BuiltinFontsSHA256},
-		"linker":  {embeddedSurfaceV2TextLinuxX64Linker, compilerOwnedSurfaceV2TextLinkerSHA256},
+func verifiedSurfaceTextObject() ([]byte, error) {
+	for _, input := range []struct{ name, digest string }{
+		{"native/surface_v2_text_linux_x64.c", compilerOwnedSurfaceV2TextSourceSHA256},
+		{"native/surface_v2_text_libc_linux_x64.c", compilerOwnedSurfaceV2TextShimSHA256},
+		{"native/surface_v2_freetype_modules.h", compilerOwnedSurfaceV2TextModulesSHA256},
+		{"native/surface_v2_builtin_fonts.h", compilerOwnedSurfaceV2BuiltinFontsSHA256},
+		{"native/surface_v2_text_linux_x64.ld", compilerOwnedSurfaceV2TextLinkerSHA256},
 	} {
-		hash := sha256.Sum256(input.raw)
-		if hex.EncodeToString(hash[:]) != input.want {
-			return fmt.Errorf("compiler-owned Surface v2 text %s sha256 mismatch", label)
+		if _, err := surfacebundle.Read(input.name, input.digest); err != nil {
+			return nil, err
 		}
 	}
-	objectHash := sha256.Sum256(embeddedSurfaceV2TextLinuxX64Object)
-	if hex.EncodeToString(objectHash[:]) != compilerOwnedSurfaceV2TextObjectSHA256 {
-		return fmt.Errorf("compiler-owned Surface v2 text object sha256 mismatch")
-	}
-	return nil
+	return surfacebundle.Read("objects/surface_v2_text_linux_x64.o",
+		compilerOwnedSurfaceV2TextObjectSHA256)
+}
+
+func verifySurfaceV2TextInputs() error {
+	_, err := verifiedSurfaceTextObject()
+	return err
 }

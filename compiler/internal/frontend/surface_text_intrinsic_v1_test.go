@@ -9,7 +9,7 @@ import (
 )
 
 func TestSurfaceTextIntrinsicCanonicalModuleAndDescriptorV1(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "lib", "core", "widgets", "text_editor.tetra")
+	path := filepath.Join("../../..", "packages/tetra-surface/lib/core/widgets/text_editor.tetra")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestSurfaceTextIntrinsicCanonicalModuleAndDescriptorV1(t *testing.T) {
 }
 
 func TestSurfaceTextIntrinsicRejectsDuplicateRegistryNameV1(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "lib", "core", "widgets", "text_editor.tetra")
+	path := filepath.Join("../../..", "packages/tetra-surface/lib/core/widgets/text_editor.tetra")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestSurfaceTextIntrinsicRejectsDuplicateRegistryNameV1(t *testing.T) {
 }
 
 func TestSurfaceTextIntrinsicRejectsSignatureMutationV1(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "lib", "core", "widgets", "text_editor.tetra")
+	path := filepath.Join("../../..", "packages/tetra-surface/lib/core/widgets/text_editor.tetra")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

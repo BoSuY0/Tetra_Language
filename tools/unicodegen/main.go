@@ -20,6 +20,7 @@ import (
 )
 
 const unicodeVersion = "17.0.0"
+const defaultGraphemePath = "packages/tetra-surface/lib/core/surface/text.parts/grapheme_data.tetra"
 
 type sourceSpec struct {
 	Name   string
@@ -63,7 +64,7 @@ func main() {
 	var output string
 	var syncSources bool
 	flag.StringVar(&sourceDir, "source-dir", filepath.FromSlash("tools/unicodegen/testdata/17.0.0"), "directory containing pinned Unicode source files")
-	flag.StringVar(&output, "out", filepath.FromSlash("lib/core/surface/text.parts/grapheme_data.tetra"), "generated Tetra output")
+	flag.StringVar(&output, "out", filepath.FromSlash(defaultGraphemePath), "generated Tetra output")
 	flag.BoolVar(&syncSources, "sync", false, "download pinned sources before generation")
 	flag.Parse()
 
@@ -234,7 +235,7 @@ func generate(dir string) ([]byte, error) {
 	emitLookup(&out, "unicode_east_asian", mergeRanges(eastAsian), 0, true)
 	formatted, err := compiler.FormatSource(
 		[]byte(out.String()),
-		filepath.FromSlash("lib/core/surface/text.parts/grapheme_data.tetra"),
+		filepath.FromSlash(defaultGraphemePath),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("format generated Unicode table: %w", err)

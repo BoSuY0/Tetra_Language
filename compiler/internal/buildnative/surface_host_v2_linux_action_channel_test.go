@@ -52,7 +52,10 @@ int main(void) {
 		t.Fatal(err)
 	}
 	executable := filepath.Join(dir, "action-channel")
-	compile := exec.Command(clang, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector", "-I.", harness, "-o", executable)
+	compile := exec.Command(clang,
+		"-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-builtin", "-fno-stack-protector",
+		"-I"+surfaceHostTestRoot, harness, "-o", executable,
+	)
 	if output, err := compile.CombinedOutput(); err != nil {
 		t.Fatalf("compile interactive action channel harness: %v\n%s", err, output)
 	}

@@ -22,7 +22,7 @@ func TestPinnedUnicode17SourcesAndGeneratedTableAreDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(filepath.Join(root, "lib", "core", "surface", "text.parts", "grapheme_data.tetra"))
+	got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(defaultGraphemePath)))
 	if err != nil {
 		t.Fatal(err)
 	}

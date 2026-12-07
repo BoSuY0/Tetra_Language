@@ -173,8 +173,8 @@ go run ./cli/cmd/tetra surface dev \
   --target linux-x64 \
   --out-dir "$dev_dir/dev-artifacts" \
   --report "$dev_report" \
-  --change-file "token:lib/core/morph/morph.tetra" \
-  --change-file "recipe:lib/core/morph/morph.tetra" \
+  --change-file "token:packages/tetra-surface/lib/core/morph/morph.tetra" \
+  --change-file "recipe:packages/tetra-surface/lib/core/morph/morph.tetra" \
   --change-file "source:$flagship_source"
 go run ./tools/cmd/validate-surface-dev-workflow --report "$dev_report"
 

@@ -17,7 +17,7 @@ import (
 
 const module = "__tetra_exec_surface_v1"
 
-// pinnedClangVersion is the host clang that produced the embedded companion
+// pinnedClangVersion is the host clang that produced the shipped companion
 // object. It moved from 22.1.5 when the host toolchain was upgraded and the
 // Surface Text privacy successor changed the companion source.
 const pinnedClangVersion = "clang version 23.1.4"
@@ -124,7 +124,7 @@ func main() {
 	defer os.RemoveAll(temporary)
 	sourcePath := filepath.Join(
 		root,
-		"compiler/internal/buildruntime/execkernel/native/surface_companion_linux_x64.c",
+		"packages/tetra-surface/native/surface_companion_linux_x64.c",
 	)
 	assemblyPath := filepath.Join(temporary, "surface-compiled.s")
 	compiledPath := filepath.Join(temporary, "surface-compiled.o")
@@ -151,8 +151,7 @@ func main() {
 		fail(fmt.Errorf("assemble execution-kernel Surface companion: %w\n%s", err, output))
 	}
 	linkArgs := []string{
-		"-r", "-T", filepath.Join(root, "compiler/internal/buildnative/native/surface_v2_text_"+
-			"linux_x64.ld"),
+		"-r", "-T", filepath.Join(root, "packages/tetra-surface/native/surface_v2_text_linux_x64.ld"),
 		"--gc-sections",
 	}
 	exportNames := make([]string, 0, len(exports))
@@ -214,26 +213,15 @@ func main() {
 	)
 	fail(err)
 	generated.WriteString(wireDigest)
-	fmt.Fprintln(&generated)
-	fmt.Fprintln(&generated, "var embeddedExecutionKernelSurfaceV1TOBJ = []byte{")
-	for index, value := range wire {
-		if index%12 == 0 {
-			fmt.Fprint(&generated, "\t")
-		}
-		fmt.Fprintf(&generated, "0x%02x,", value)
-		if index%12 == 11 || index == len(wire)-1 {
-			fmt.Fprintln(&generated)
-		} else {
-			fmt.Fprint(&generated, " ")
-		}
-	}
-	fmt.Fprintln(&generated, "}")
 	formatted, err := format.Source(generated.Bytes())
 	fail(err)
 	outputPath := filepath.Join(
 		root,
 		"compiler/internal/buildruntime/execkernel/surface_companion_linux_x64_generated.go",
 	)
+	objectFile := filepath.Join(root,
+		"packages/tetra-surface/objects/surface_companion_linux_x64.tobj")
+	fail(os.WriteFile(objectFile, wire, 0o644))
 	fail(os.WriteFile(outputPath, formatted, 0o644))
 }
 

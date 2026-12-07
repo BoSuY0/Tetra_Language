@@ -67,12 +67,12 @@ var digestReplacements = []digestReplacement{
 var validationInputPaths = []string{
 	textArchitecturePath,
 	digestSuccessorPath,
-	"lib/core/surface/text.tetra",
-	"lib/core/surface/text_document_v1.tetra",
-	"lib/core/surface/text_history_v1.tetra",
-	"lib/core/surface/text_snapshot_v1.tetra",
-	"lib/core/widgets/text_editor.tetra",
-	"lib/core/widgets/widgets.tetra",
+	"packages/tetra-surface/lib/core/surface/text.tetra",
+	"packages/tetra-surface/lib/core/surface/text_document_v1.tetra",
+	"packages/tetra-surface/lib/core/surface/text_history_v1.tetra",
+	"packages/tetra-surface/lib/core/surface/text_snapshot_v1.tetra",
+	"packages/tetra-surface/lib/core/widgets/text_editor.tetra",
+	"packages/tetra-surface/lib/core/widgets/widgets.tetra",
 	"compiler/internal/surfacetext/document_v1.go",
 	"compiler/internal/surfacetext/document_v1_test.go",
 	"compiler/internal/surfacetext/rope_cow_v1.go",
@@ -115,12 +115,12 @@ var goImplementationPaths = []string{
 }
 
 var tetraImplementationPaths = []string{
-	"lib/core/surface/text.tetra",
-	"lib/core/surface/text_document_v1.tetra",
-	"lib/core/surface/text_history_v1.tetra",
-	"lib/core/surface/text_snapshot_v1.tetra",
-	"lib/core/widgets/text_editor.tetra",
-	"lib/core/widgets/widgets.tetra",
+	"packages/tetra-surface/lib/core/surface/text.tetra",
+	"packages/tetra-surface/lib/core/surface/text_document_v1.tetra",
+	"packages/tetra-surface/lib/core/surface/text_history_v1.tetra",
+	"packages/tetra-surface/lib/core/surface/text_snapshot_v1.tetra",
+	"packages/tetra-surface/lib/core/widgets/text_editor.tetra",
+	"packages/tetra-surface/lib/core/widgets/widgets.tetra",
 }
 
 type Report struct {
@@ -248,7 +248,7 @@ func validateRepository(root string) (Report, error) {
 		return Report{}, err
 	}
 
-	editor, err := readInput(root, "lib/core/widgets/text_editor.tetra", 64<<10)
+	editor, err := readInput(root, "packages/tetra-surface/lib/core/widgets/text_editor.tetra", 64<<10)
 	if err != nil {
 		return Report{}, err
 	}
@@ -625,13 +625,15 @@ func expectedIntrinsics() []intrinsicContract {
 }
 
 func validateTetraCore(root string) (int, error) {
+	const source = "packages/tetra-surface/lib/core/surface/"
+	const module = "module lib.core.surface."
 	specs := []struct {
 		path   string
 		module string
 	}{
-		{"lib/core/surface/text_document_v1.tetra", "module lib.core.surface.text_document_v1\n"},
-		{"lib/core/surface/text_history_v1.tetra", "module lib.core.surface.text_history_v1\n"},
-		{"lib/core/surface/text_snapshot_v1.tetra", "module lib.core.surface.text_snapshot_v1\n"},
+		{source + "text_document_v1.tetra", module + "text_document_v1\n"},
+		{source + "text_history_v1.tetra", module + "text_history_v1\n"},
+		{source + "text_snapshot_v1.tetra", module + "text_snapshot_v1\n"},
 	}
 	total := 0
 	for _, spec := range specs {
@@ -663,14 +665,14 @@ func validateLegacyAdapters(root string) error {
 		body string
 	}{
 		{
-			"lib/core/surface/text.tetra",
+			"packages/tetra-surface/lib/core/surface/text.tetra",
 			"legacy_flat_buffer_adapter_claim_v1",
 			"func legacy_flat_buffer_adapter_claim_v1(state: inout Int) -> Bool:\n" +
 				"    if state != 0:\n        return false\n" +
 				"    state = 1\n    return true\n",
 		},
 		{
-			"lib/core/widgets/widgets.tetra",
+			"packages/tetra-surface/lib/core/widgets/widgets.tetra",
 			"legacy_textbox_adapter_claim_v1",
 			"func legacy_textbox_adapter_claim_v1(state: inout Int) -> Bool:\n" +
 				"    if state != 0:\n        return false\n" +

@@ -30,7 +30,7 @@
     "sha256": "d6c88ffb2bac9884784bf8690b577607a2b41d352df36e9c79819d37cc78b8ed"
   },
   "text_bridge": {
-    "path": "internal/buildnative/native/surface_v2_text_linux_x64.c",
+    "path": "../packages/tetra-surface/native/surface_v2_text_linux_x64.c",
     "sha256": "847aa42bb11654aaa9c0db9c0b9436eefde81e51d35ff13b4d68915fb3baef8a"
   },
   "font_manifest": {
@@ -38,12 +38,12 @@
     "sha256": "1fd11f53e8bcb0bec9201f2f72d985ea6e288e0d94066eb44b581a5e4eb6984c"
   },
   "font_header": {
-    "path": "internal/buildnative/native/surface_v2_builtin_fonts.h",
+    "path": "../packages/tetra-surface/native/surface_v2_builtin_fonts.h",
     "sha256": "64074e05512713bd046f2f59af766548b6de1976138784e5b3638a331f334f27"
   },
   "text_object_sha256": "f399569f5e3a2def6e3007fa8bebe59cba178cb0a824015c6daf83238c84f849",
   "asset_bridge": {
-    "path": "internal/buildnative/native/surface_v2_assets.c",
+    "path": "../packages/tetra-surface/native/surface_v2_assets.c",
     "sha256": "e7857c971dadc8586da3966fb0ac74368558fde0f0d964b857a5f2b7fe3a5e46"
   },
   "asset_object_sha256": "d96613051b3883acd23f116e3f9957b18770d4eb337e65c4a1c95a8c2e0be5c7",

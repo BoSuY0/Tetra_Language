@@ -14,7 +14,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	output := filepath.Join(root, "compiler", "internal", "buildnative", "native", "surface_v2_builtin_fonts.h")
+	output := filepath.Join(root, "packages/tetra-surface/native/surface_v2_builtin_fonts.h")
 	if err := fontpackgen.Generate(root, output); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

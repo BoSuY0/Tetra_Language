@@ -558,7 +558,7 @@ func TestVerifyStdlibModulePathsRejectsStableVersionSuffix(t *testing.T) {
 
 func TestVerifyStdlibModulePathsAcceptsFrozenSurfaceProtocolSuffix(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "lib", "core", "surface_host_v2.tetra")
+	path := filepath.Join(dir, "packages", "tetra-surface", "lib", "core", "surface_host_v2.tetra")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -580,7 +580,7 @@ func TestVerifyStdlibModulePathsAcceptsFrozenSurfaceProtocolSuffix(t *testing.T)
 
 func TestVerifyStdlibModulePathsAcceptsFrozenNestedSurfaceTextModule(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "lib", "core", "surface", "text_document_v1.tetra")
+	path := filepath.Join(dir, "packages/tetra-surface/lib/core/surface/text_document_v1.tetra")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

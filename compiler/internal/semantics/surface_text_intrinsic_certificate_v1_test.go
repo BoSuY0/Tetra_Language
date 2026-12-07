@@ -10,7 +10,7 @@ import (
 )
 
 func TestSurfaceTextIntrinsicSignaturesCarryAuthenticatedCertificatesV1(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "lib", "core", "widgets", "text_editor.tetra")
+	path := filepath.Join("../../..", "packages/tetra-surface/lib/core/widgets/text_editor.tetra")
 	world, err := module.LoadWorld(path)
 	if err != nil {
 		t.Fatalf("LoadWorld: %v", err)
@@ -45,7 +45,7 @@ func TestSurfaceTextIntrinsicSignaturesCarryAuthenticatedCertificatesV1(t *testi
 }
 
 func TestSurfaceTextIntrinsicCertificateIsRequiredByFunctionContractDigestV1(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "lib", "core", "widgets", "text_editor.tetra")
+	path := filepath.Join("../../..", "packages/tetra-surface/lib/core/widgets/text_editor.tetra")
 	world, err := module.LoadWorld(path)
 	if err != nil {
 		t.Fatal(err)

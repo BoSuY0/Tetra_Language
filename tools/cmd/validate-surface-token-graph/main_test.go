@@ -67,7 +67,7 @@ func validTokenGraphCLIContractRaw(t *testing.T) []byte {
 		"mples/surface/morph_core/surface_morph_command_palette.tetra\"" +
 		"],\n  \"allowed_raw_literal_scopes\": [\n    {\"path\": \"lib/" +
 		"core/morph/morph.tetra\", \"reason\": \"canonical token graph " +
-		"source\"},\n    {\"path\": \"lib/core/widgets/style.tetra\", " +
+		"source\"},\n    {\"path\": \"packages/tetra-surface/lib/core/widgets/style.tetra\", " +
 		"\"reason\": \"legacy Surface v1 style compatibility\"},\n    {" +
 		"\"path\": \"examples/surface/block_*/surface_block_*.tetra\", " +
 		"\"reason\": \"experimental raw Block fixture until recipe migr" +
