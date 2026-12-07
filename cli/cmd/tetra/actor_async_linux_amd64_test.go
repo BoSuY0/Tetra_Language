@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,14 +123,95 @@ uses runtime, tasks:
 	}
 }
 
+func TestBuildCommandScopedWorkerWithOwnedParent(t *testing.T) {
+	const source = `module main
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+async func worker(output: Int) -> Int
+uses io:
+    var message = wire.allocate(4)
+    defer:
+        wire.close(message)
+    if message.status != 0:
+        return 1
+    wire.put_u32be(message, 0, linux.syscall0(186u64) as u32)
+    unsafe:
+        let address = wire.read_ptr(message, 0, 4)
+        return 4 - linux.syscall3(1u64, output as u64, address as u64, 4u64) as Int
+
+func run_worker() -> Int
+uses io, tasks:
+    var scratch = wire.allocate(8)
+    defer:
+        wire.close(scratch)
+    if scratch.status != 0:
+        return 2
+    unsafe:
+        let descriptors = wire.write_ptr(scratch, 0, 8) as *mut Int
+        if linux.syscall2(293u64, descriptors as u64, linux.O_CLOEXEC as u64) != 0i64:
+            return 3
+        let input = descriptors.read()
+        let output = descriptors.offset(1isize).read()
+        defer:
+            linux.syscall1(3u64, input as u64)
+            linux.syscall1(3u64, output as u64)
+        let parent = linux.syscall0(186u64)
+        let scope = core.task_scope_open(-1)
+        let started = core.start_async(scope, worker(output))
+        // This blocks the current kernel thread. A different worker must write the reply.
+        if linux.syscall3(0u64, input as u64, descriptors as u64, 4u64) != 4i64:
+            return 4
+        let child = wire.u32be_at(scratch, 0)
+        if child <= 0i64 || child == parent || core.task_scope_close(scope) != 0:
+            return 5
+    return 0
+
+func main() -> Int
+uses alloc, io, mem, tasks:
+    let owned = "root".copy()
+    return run_worker() + owned.len - 4
+`
+	t.Run("separate worker", func(t *testing.T) {
+		if runtime.NumCPU() < 2 {
+			t.Skip("the worker pool needs two available CPUs for concurrent turns")
+		}
+		output := runActorNativeFixture(t, source, "--memory-runtime-v2", "--actor-workers=2")
+		if output != "" {
+			t.Fatalf("scoped worker output = %q", output)
+		}
+	})
+	t.Run("refuse managed worker", func(t *testing.T) {
+		input := filepath.Join(t.TempDir(), "main.tetra")
+		denied := strings.Replace(source, "uses io:\n", "uses io, mem:\n", 1)
+		denied = strings.Replace(denied, "uses io, tasks:\n", "uses io, mem, tasks:\n", 1)
+		if err := os.WriteFile(input, []byte(denied), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		args := []string{"build", "--target=linux-x64", "--memory-runtime-v2", input}
+		if code := runCLI(args, &stdout, &stderr); code == 0 ||
+			!strings.Contains(stderr.String(), "async target cannot cross the task boundary") {
+			t.Fatalf("build exit %d: %s%s", code, &stdout, &stderr)
+		}
+	})
+}
+
 func runActorAsyncNative(t *testing.T, source string, options ...string) string {
+	t.Helper()
+	options = append([]string{"--allocator=global"}, options...)
+	return runActorNativeFixture(t, source, options...)
+}
+
+func runActorNativeFixture(t *testing.T, source string, options ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	input, output := filepath.Join(dir, "main.tetra"), filepath.Join(dir, "program")
 	if err := os.WriteFile(input, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"build", "--target=linux-x64", "--allocator=global"}
+	args := []string{"build", "--target=linux-x64"}
 	args = append(args, options...)
 	args = append(args, "-o", output, input)
 	var buildOut, buildErr bytes.Buffer
