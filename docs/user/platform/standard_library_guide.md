@@ -1028,6 +1028,18 @@ references to caller-owned data. Keep each referenced message live until the rec
 using it. The channel does not transfer ownership of that data. See
 `examples/stdlib/synchronization.tetra`.
 
+## Formatting
+
+Use `lib.core.fmt.format` to replace `{}` with strings in order. Use
+`fmt.format_display<T>` for a slice of values that implement `fmt.Display`. Double a brace
+to keep it in the output. The functions write into a caller-owned byte buffer and return
+the number of bytes written. Discard the partial output if the result is negative.
+
+Use `fmt.display<T>` or `fmt.debug<T>` for one value. `String`, `Bool`, `Int`, `i64`, and
+`u64` implement both protocols. String debug output adds quotes and escapes quotes,
+backslashes, and ASCII control bytes. A custom type supplies a `display` or `debug` method
+with the same buffer contract. See `examples/stdlib/format.tetra`.
+
 ## Testing Status Helpers
 
 Use `import lib.core.testing as testing` for small status-returning checks in examples, smoke tests,

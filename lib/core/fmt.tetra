@@ -6,9 +6,83 @@ pub protocol Display:
 pub protocol Debug:
     func debug(self: borrow Self, output: inout []u8) -> Int uses mem
 
+pub extension String:
+    func display(self: borrow String, output: inout []u8) -> Int
+    uses mem:
+        return write_text(self, output)
+    func debug(self: borrow String, output: inout []u8) -> Int
+    uses mem:
+        return quote(self, output)
+
+pub extension Bool:
+    func display(self: borrow Bool, output: inout []u8) -> Int
+    uses mem:
+        if self:
+            return write_text("true", output)
+        return write_text("false", output)
+    func debug(self: borrow Bool, output: inout []u8) -> Int
+    uses mem:
+        return self.display(output)
+
+pub extension Int:
+    func display(self: borrow Int, output: inout []u8) -> Int
+    uses mem:
+        return write_i64(self as i64, output)
+    func debug(self: borrow Int, output: inout []u8) -> Int
+    uses mem:
+        return self.display(output)
+
+pub extension i64:
+    func display(self: borrow i64, output: inout []u8) -> Int
+    uses mem:
+        return write_i64(self, output)
+    func debug(self: borrow i64, output: inout []u8) -> Int
+    uses mem:
+        return self.display(output)
+
+pub extension u64:
+    func display(self: borrow u64, output: inout []u8) -> Int
+    uses mem:
+        return write_u64(self, output)
+    func debug(self: borrow u64, output: inout []u8) -> Int
+    uses mem:
+        return self.display(output)
+
+impl String: Display
+
+impl String: Debug
+
+impl Bool: Display
+
+impl Bool: Debug
+
+impl Int: Display
+
+impl Int: Debug
+
+impl i64: Display
+
+impl i64: Debug
+
+impl u64: Display
+
+impl u64: Debug
+
 pub const SYNTAX: Int = -1
 pub const CAPACITY: Int = -2
 pub const ARGUMENTS: Int = -3
+const QUOTE: Int = 34
+const BACKSLASH: Int = 92
+
+// Write a value for display. Discard partial output on a negative status.
+pub func display<T: Display>(value: borrow T, output: inout []u8) -> Int
+uses mem:
+    return T.display(value, output)
+
+// Write a value with delimiters and escapes where applicable.
+pub func debug<T: Debug>(value: borrow T, output: inout []u8) -> Int
+uses mem:
+    return T.debug(value, output)
 
 // Write signed or unsigned decimal text. Leave output unchanged on CAPACITY.
 pub func write_i64(value: i64, output: inout []u8) -> Int
@@ -45,9 +119,17 @@ uses mem:
         remaining = remaining / 10u64
     return total
 
+pub func format(template: borrow String, args: borrow []String, output: inout []u8) -> Int
+uses mem:
+    return format_display<String>(template, args, output)
+
 // Substitute {} in argument order. Double a brace to write it literally.
 // Return the byte count or a negative status. On error, discard partial output.
-pub func format(template: borrow String, args: borrow []String, output: inout []u8) -> Int
+pub func format_display<T: Display>(
+    template: borrow String,
+    args: borrow []T,
+    output: inout []u8
+) -> Int
 uses mem:
     var argument: Int = 0
     var used: Int = 0
@@ -56,9 +138,13 @@ uses mem:
         if brace == 123 && byte == 125:
             if argument >= args.len:
                 return ARGUMENTS
-            let written = write_at(args[argument], output, used)
+            let remaining = output.len - used
+            var tail = core.slice_suffix_u8(output, used)
+            let written = T.display(args[argument], tail)
             if written < 0:
                 return written
+            if written > remaining:
+                return CAPACITY
             used = used + written
             argument = argument + 1
             brace = 0
@@ -78,12 +164,60 @@ uses mem:
         return ARGUMENTS
     return used
 
-func write_at(text: borrow String, output: inout []u8, start: Int) -> Int
+func write_text(text: borrow String, output: inout []u8) -> Int
 uses mem:
-    if text.len > output.len - start:
+    if text.len > output.len:
         return CAPACITY
-    var i = start
+    var i = 0
     for byte in text:
         output[i] = byte
         i = i + 1
-    return i - start
+    return i
+
+func short_escape(byte: Int) -> Int:
+    if byte == QUOTE || byte == BACKSLASH:
+        return byte
+    if byte == 9:
+        return 116
+    if byte == 10:
+        return 110
+    if byte == 13:
+        return 114
+    return -1
+
+func hex_digit(nibble: Int) -> Int:
+    if nibble < 10:
+        return 48 + nibble
+    return 87 + nibble
+
+func quote(text: borrow String, output: inout []u8) -> Int
+uses mem:
+    if output.len < 2 || text.len > output.len - 2:
+        return CAPACITY
+    output[0] = QUOTE
+    let end = output.len - 1
+    var used = 1
+    for byte in text:
+        let escaped = short_escape(byte)
+        let left = end - used
+        if escaped >= 0:
+            if left < 2:
+                return CAPACITY
+            output[used] = BACKSLASH
+            output[used + 1] = escaped
+            used += 2
+        else if byte < 32 || byte == 127:
+            if left < 4:
+                return CAPACITY
+            output[used] = BACKSLASH
+            output[used + 1] = 120
+            output[used + 2] = hex_digit(byte / 16)
+            output[used + 3] = hex_digit(byte % 16)
+            used += 4
+        else:
+            if left == 0:
+                return CAPACITY
+            output[used] = byte
+            used += 1
+    output[used] = QUOTE
+    return used + 1
