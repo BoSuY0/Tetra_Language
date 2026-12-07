@@ -758,6 +758,8 @@ Construct an entry with `owned_hash.entry(key, value)` and move it into the map 
 `owned_hash.insert`. Inserting an equal key drops the old entry. The map moves entries
 when it grows or fills gaps left by a removal. `get` and `next` borrow an entry, and
 `remove` transfers the whole entry to the caller. Use `owned_hash.key` to read its key.
+`get_mut` runs a `ValueEditor` for an existing key. The editor borrows the old value and
+returns a replacement. The map drops the old value and leaves the key in place.
 `capacity` gives the number of entries the current table can hold before it grows.
 See `examples/stdlib/owned_hash.tetra`. This map uses Memory Runtime V2 on Linux x86-64.
 Use `owned_hash.new_set<K>()` for a set of heap-owned keys. `set_insert` consumes the

@@ -128,3 +128,70 @@ func TestOwnedHashSetRejectsRemovalWithBorrowedKey(t *testing.T) {
 		t.Fatalf("want a live key borrow refusal, got %v", err)
 	}
 }
+
+const ownedHashEditFixture = `module app
+import lib.core.collections.owned_hash as hash
+
+struct Replace:
+    enabled: Bool
+
+extension Replace:
+    func edit(self: borrow Replace, old: borrow String) -> String uses alloc, mem:
+        if self.enabled && old.len == 5:
+            return "edited".copy()
+        return old.copy()
+
+impl Replace: hash.ValueEditor:
+    type Value = String
+
+func main() -> Int uses alloc, mem:
+    var table = hash.new<String, String>()
+    let key = "test".copy()
+    let value = "first".copy()
+    let row = hash.entry<String, String>(key, value)
+    if !hash.insert<String, String>(table, row):
+        return 1
+    let editor = Replace(enabled: true)
+`
+
+func TestNativeOwnedHashEditsValue(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native release evidence requires Linux x86-64")
+	}
+	const source = ownedHashEditFixture + `    if hash.get_mut<String, String, Replace>(
+        table, "missing", editor
+    ):
+        return 2
+    if !hash.get_mut<String, String, Replace>(table, "test", editor):
+        return 3
+    if table.len != 1:
+        return 4
+    let result = hash.get<String, String>(table, "test")
+    if let current = result:
+        return current.value.len - 6
+    return 5
+`
+	for _, lane := range []string{"normal", "optimized", "auto"} {
+		t.Run(lane, func(t *testing.T) {
+			path, err := buildVectorFixture(t, source, lane)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// One backing, one key, and two values. A missing key skips the editor.
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, path, 0, 4)
+		})
+	}
+}
+
+func TestOwnedHashRejectsEditWithLiveValue(t *testing.T) {
+	const source = ownedHashEditFixture + `    let before = hash.get<String, String>(table, "test")
+    hash.get_mut<String, String, Replace>(table, "test", editor)
+    if let view = before:
+        return view.value.len - 5
+    return 1
+`
+	_, err := buildVectorFixture(t, source, "normal")
+	if err == nil || !strings.Contains(err.Error(), "no disjoint-owner proof") {
+		t.Fatalf("want a live value borrow refusal, got %v", err)
+	}
+}

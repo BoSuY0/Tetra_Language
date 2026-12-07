@@ -42,14 +42,23 @@ func managedSparseDrop(
 		!literal || !one.IsUnsuffixedMagnitude(1) {
 		return 0, "", false
 	}
-	for _, stmt := range fn.Body[:last-2] {
+	if !managedSparseLookupPrefix(fn.Body[:last-2], funcs, module, imports) {
+		return 0, "", false
+	}
+	return index, owner, true
+}
+
+func managedSparseLookupPrefix(
+	body []frontend.Stmt, funcs map[string]FuncSig, module string, imports map[string]string,
+) bool {
+	for _, stmt := range body {
 		if guard, ok := stmt.(*frontend.IfStmt); ok && managedBackingFalseExit(guard) &&
 			OwnedSliceBranchPlainReadV2(guard.Cond) {
 			continue
 		}
 		if !managedSparseLookupBinding(stmt, funcs, module, imports) {
-			return 0, "", false
+			return false
 		}
 	}
-	return index, owner, true
+	return true
 }

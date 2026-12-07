@@ -20,6 +20,10 @@ pub struct HashSet<K>:
 pub struct Iter:
     index: Int
 
+pub protocol ValueEditor:
+    type Value
+    func edit(self: borrow Self, value: borrow Self.Value) -> Self.Value uses alloc, mem
+
 const MAX_BUCKETS: Int = 134217728
 
 pub func new<K: hash.HashKey, V>() -> HashMap<K, V>
@@ -150,6 +154,28 @@ uses mem:
 pub func contains<K: hash.HashKey, V>(table: borrow HashMap<K, V>, key: borrow K) -> Bool
 uses mem:
     return locate<K, V>(table.slots, key, digest<K>(key)) >= 0
+
+func edit_at<K, V, E: ValueEditor>(slots: inout []Entry<K, V>, at: Int, editor: borrow E) -> Bool
+uses alloc, mem:
+    let replacement: V = E.edit(editor, slots[at].value)
+    var row: Entry<K, V> = slots[at]
+    row.value = replacement
+    slots[at] = row
+    return true
+
+// If the key exists, compute a new value while borrowing the old value.
+// The map keeps the key and drops the old value before returning.
+pub func get_mut<K: hash.HashKey, V, E: ValueEditor>(
+    table: inout HashMap<K, V>,
+    key: borrow K,
+    editor: borrow E
+) -> Bool
+uses alloc, mem:
+    let code = digest<K>(key)
+    let found = locate<K, V>(table.slots, key, code)
+    if found < 0:
+        return false
+    return edit_at<K, V, E>(table.slots, found, editor)
 
 // Retire a record and keep the probe chain continuous.
 func close_gap<K, V>(slots: inout []Entry<K, V>, found: Int, held: Int, drop: Bool) -> Int

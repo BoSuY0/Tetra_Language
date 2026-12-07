@@ -4127,9 +4127,25 @@ func localUsageCounts(instrs []ir.IRInstr) (map[int]int, map[int]int) {
 			stores[instr.Local]++
 		case ir.IRLoadLocal:
 			loads[instr.Local]++
+		case ir.IRCollectionPutV1:
+			visitCollectionPutInputs(instr, func(local int) { loads[local]++ })
 		}
 	}
 	return stores, loads
+}
+
+// A collection put reads these frame slots directly, without load instructions.
+func visitCollectionPutInputs(instr ir.IRInstr, use func(int)) {
+	for _, local := range instr.CollectionValueLocals {
+		use(local)
+	}
+	for _, local := range instr.CollectionTokenLocals {
+		use(local)
+	}
+	if instr.RequiresMemDomain {
+		use(instr.MemoryDomainLocal)
+		use(instr.AllocatorAuthorityLocal)
+	}
 }
 
 func localLoadIndexes(instrs []ir.IRInstr) map[int]int {
@@ -7149,6 +7165,8 @@ func eliminateSimpleDeadStores(instrs []ir.IRInstr) ([]ir.IRInstr, bool) {
 		switch instr.Kind {
 		case ir.IRLoadLocal:
 			live[instr.Local] = true
+		case ir.IRCollectionPutV1:
+			visitCollectionPutInputs(instr, func(local int) { live[local] = true })
 		case ir.IRStoreLocal:
 			if !live[instr.Local] {
 				if start := deadStoreProducerStart(instrs, remove, i); start >= 0 {
@@ -8054,6 +8072,7 @@ func clearLocalCopies(copies map[int]int) {
 func clearsCopyFacts(kind ir.IRInstrKind) bool {
 	switch kind {
 	case ir.IRCall, ir.IRStoreGlobal, ir.IRIndexStoreI32, ir.IRIndexStoreU8,
+		ir.IRCollectionTakeV1, ir.IRCollectionPutV1,
 		ir.IRIndexStoreU16, ir.IRMemWriteI32, ir.IRMemWriteU8,
 		ir.IRMemWritePtr, ir.IRMemWriteArchPtr, ir.IRMemWriteI32Offset,
 		ir.IRMemWriteU8Offset, ir.IRMemWritePtrOffset,

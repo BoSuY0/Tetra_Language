@@ -196,3 +196,40 @@ func TestSparseCollectionTakeRejectsDifferentGuardIndex(t *testing.T) {
 		t.Fatalf("want take refusal for a different slot, got %v", err)
 	}
 }
+
+func TestNativeCollectionRestoresEditedRecord(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native release evidence requires Linux x86-64")
+	}
+	const source = `module app
+
+struct Row:
+    label: String
+    value: Int
+
+func update(slots: inout []Row, at: Int, replacement: Int) -> Int uses mem:
+    var current: Row = slots[at]
+    current.value = replacement
+    slots[at] = current
+    return 0
+
+func main() -> Int uses alloc, mem:
+    var items = core.collection_new<Row>(1)
+    let label = "key".copy()
+    let row = Row(label: label, value: 11)
+    items[0] = row
+    update(items, 0, 22)
+    if items[0].value != 22 || items[0].label.len != 3:
+        return 1
+    return 0
+`
+	for _, lane := range []string{"normal", "optimized", "auto"} {
+		t.Run(lane, func(t *testing.T) {
+			path, err := buildVectorFixture(t, source, lane)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, path, 0, 2)
+		})
+	}
+}

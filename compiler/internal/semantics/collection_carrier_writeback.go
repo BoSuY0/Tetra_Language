@@ -86,6 +86,10 @@ func forwardManagedBackingInout(
 		state.managedBackingInoutPath = fn.Params[index].Name
 		return index, true
 	}
+	if index, ok := managedBackingValueEdit(fn, sig, funcs, types, module, imports); ok {
+		state.managedBackingInoutPath = fn.Params[index].Name
+		return index, true
+	}
 	if index, owner, ok := managedBackingPutProof(fn, sig, funcs, types, module, imports); ok {
 		state.managedBackingInoutPath = owner
 		return index, true
@@ -99,6 +103,13 @@ func forwardManagedBackingInout(
 		return take.Parameter, true
 	}
 	if index, owner, ok := managedSparseDrop(fn, sig, funcs, types, module, imports); ok {
+		state.managedBackingScopedRead = true
+		state.managedBackingInoutPath = owner
+		return index, true
+	}
+	if index, owner, ok := managedBackingForwardValueEdit(
+		fn, sig, funcs, types, module, imports,
+	); ok {
 		state.managedBackingScopedRead = true
 		state.managedBackingInoutPath = owner
 		return index, true
