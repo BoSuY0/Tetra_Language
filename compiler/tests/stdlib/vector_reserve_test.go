@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"tetra_language/compiler"
@@ -110,4 +111,72 @@ func main() -> Int uses alloc, mem:
 		t.Fatal(err)
 	}
 	run(t, output, 0, "")
+}
+
+func TestNativeOwnedVectorPush(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native release evidence requires Linux x86-64")
+	}
+	for _, lane := range []string{"normal", "optimized", "auto"} {
+		t.Run(lane, func(t *testing.T) {
+			entry := testkit.RepoPath(t, "examples", "stdlib", "owned_vector.tetra")
+			output := filepath.Join(t.TempDir(), "vector-push")
+			opt := compiler.BuildOptions{
+				Jobs: 1, ReleaseOptimize: lane == "optimized", MemoryRuntimeV2: lane != "auto",
+			}
+			if _, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", opt); err != nil {
+				t.Fatal(err)
+			}
+			// Five backings, seven Strings, and three records with two owned fields each.
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 5+7+3*2)
+		})
+	}
+}
+
+func TestNativeOwnedVectorPushRejectsAliases(t *testing.T) {
+	const prefix = `module app
+import lib.core.collections.vector as vector
+
+func main() -> Int uses alloc, mem:
+    var values = vector.with_capacity<String>(1)
+    let label: String = core.string_copy("owned")
+`
+	for _, row := range []struct {
+		name   string
+		caller string
+		want   string
+	}{
+		{
+			name: "moved element",
+			caller: `    vector.push<String>(values, label)
+    return label.len
+`,
+			want: "cannot use consumed value 'label'",
+		},
+		{
+			name: "live borrowed prefix",
+			caller: `    let view = vector.as_slice<String>(values)
+    vector.push<String>(values, label)
+    return view.len
+`,
+			want: "local 'view' has no disjoint-owner proof",
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			dir := t.TempDir()
+			entry := filepath.Join(dir, "app.tetra")
+			if err := os.WriteFile(entry, []byte(prefix+row.caller), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opt := compiler.BuildOptions{
+				Jobs: 1, MemoryRuntimeV2: true,
+				DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
+			}
+			output := filepath.Join(dir, "vector")
+			_, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", opt)
+			if err == nil || !strings.Contains(err.Error(), row.want) {
+				t.Fatalf("want %q, got %v", row.want, err)
+			}
+		})
+	}
 }

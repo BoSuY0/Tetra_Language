@@ -100,7 +100,7 @@ func capacity_for(current: Int, required: Int, limit: Int) -> Int:
         return limit
     return size
 
-pub func push<T>(vec: inout Vec<T>, value: T) -> Bool
+pub func push<T>(vec: inout Vec<T>, value: move T) -> Bool
 uses alloc, mem:
     if !reserve<T>(vec, 1):
         return false

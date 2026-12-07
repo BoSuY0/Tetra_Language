@@ -896,6 +896,12 @@ func cloneParams(
 	for i, p := range params {
 		out[i] = p
 		out[i].Type = substituteTypeRef(p.Type, subst)
+		if p.Ownership == frontend.MoveParamOwnership && subst[p.Type.Name] != "" {
+			out[i].Ownership = "consume"
+			if managedBackingScalar(out[i].Type.Name) {
+				out[i].Ownership = ""
+			}
+		}
 	}
 	return out
 }

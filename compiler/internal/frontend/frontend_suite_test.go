@@ -3983,6 +3983,27 @@ func TestParseOwnershipMarkerSyntaxDiagnostics(t *testing.T) {
 	}
 }
 
+func TestParseMoveParameter(t *testing.T) {
+	const good = `func take<T>(value: move T) -> T:
+    return value
+`
+	prog, err := Parse([]byte(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if param := prog.Funcs[0].Params[0]; param.Ownership != MoveParamOwnership ||
+		param.Type.Name != "T" {
+		t.Fatalf("move parameter = %#v", param)
+	}
+	const bad = `func take<T>(value: move Int) -> Int:
+    return value
+`
+	if _, err := Parse([]byte(bad)); err == nil ||
+		!strings.Contains(err.Error(), "move requires a bare function type parameter") {
+		t.Fatalf("concrete move parameter: %v", err)
+	}
+}
+
 func TestParseBorrowReturnSyntaxMatrix(t *testing.T) {
 	src := `
 protocol Views:

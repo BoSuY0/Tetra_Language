@@ -263,7 +263,7 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 			continue
 		}
 		if managed || carrier {
-			if state.futureBackingLocals[name] != nil {
+			if !state.localNameActive(name) || state.futureBackingLocals[name] != nil {
 				continue
 			}
 			// A consumed name cannot keep a readable view. A live owned sibling
@@ -276,6 +276,9 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 				continue
 			}
 			if !info.ActorField {
+				if disjointManagedRecord(name, info.TypeName, owner, types, state) {
+					continue
+				}
 				field, found := ManagedBackingField(info.TypeName, types)
 				if found {
 					path := joinResourcePath(name, field.Name)
@@ -297,6 +300,34 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 		}
 	}
 	return nil
+}
+
+func disjointManagedRecord(
+	root, typeName, owner string, types map[string]*TypeInfo, state *regionState,
+) bool {
+	if info := types[typeName]; info == nil || info.Kind != TypeStruct {
+		return false
+	}
+	slice := "[]" + typeName
+	if _, flat := CollectionRecordWidth(slice, types); !flat {
+		return false
+	}
+	layout := types[slice].CollectionElement
+	leaves, owned := OwnedAllocationLeavesV1(typeName, types)
+	if !owned || len(leaves) != len(layout.OwnedLeaves) {
+		return false
+	}
+	for i, leaf := range leaves {
+		path := joinResourcePath(root, leaf.Path)
+		if layout.OwnedLeaves[i].Path != leaf.Path ||
+			layout.OwnedLeaves[i].TypeName != leaf.TypeName ||
+			!state.ownedAllocationSlices[path] ||
+			canonicalOwnedAllocationSliceOwnerV1(path, state) == owner ||
+			state.resourcePathsAlias(path, owner) {
+			return false
+		}
+	}
+	return true
 }
 
 func exprNameForInoutV2(expr frontend.Expr) string {

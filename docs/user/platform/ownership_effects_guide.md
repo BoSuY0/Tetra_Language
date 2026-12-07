@@ -13,6 +13,10 @@ rejection, use-after-`consume`, borrow escape diagnostics, and conservative reso
 for task, island, region-backed slice, and containing-struct paths. It is not a full SSA lifetime
 solver.
 
+Use `value: move T` when a named generic function takes a value of its type parameter `T`.
+For a scalar type, the call copies the value. For other types, it consumes the value.
+The instantiated function uses the normal copy or consume checks.
+
 Use diagnostics from `./tetra check <file>` as the source of truth. If a rule is documented here but
 not covered by tests and release evidence, it remains a future blocker rather than a user guarantee.
 

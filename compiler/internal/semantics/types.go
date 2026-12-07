@@ -73,7 +73,12 @@ func genericParamNames(params []frontend.ParamDecl) []string {
 func genericParamOwnership(params []frontend.ParamDecl) []string {
 	out := make([]string, 0, len(params))
 	for _, param := range params {
-		out = append(out, param.Ownership)
+		ownership := param.Ownership
+		if ownership == frontend.MoveParamOwnership {
+			// Templates cannot be called. An instance replaces this conservative mode.
+			ownership = "consume"
+		}
+		out = append(out, ownership)
 	}
 	return out
 }

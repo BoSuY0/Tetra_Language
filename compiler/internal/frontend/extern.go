@@ -77,7 +77,7 @@ func (p *parser) parseExternFunc(public bool) (*FuncDecl, error) {
 	if _, err := p.expect(TokenLParen); err != nil {
 		return nil, err
 	}
-	params, err := p.parseFixedParams(true)
+	params, err := p.parseFixedParams(true, nil)
 	if err != nil {
 		return nil, err
 	}

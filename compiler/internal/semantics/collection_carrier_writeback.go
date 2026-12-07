@@ -35,7 +35,7 @@ func ManagedBackingField(name string, types map[string]*TypeInfo) (FieldInfo, bo
 func ManagedBackingInoutField(
 	sig FuncSig, index int, types map[string]*TypeInfo,
 ) (FieldInfo, bool) {
-	parameter, single := managedBackingInoutParameter(sig)
+	parameter, _, single := managedBackingParameters(sig, types)
 	if !managedBackingScalarFrame(sig) || !single || parameter != index ||
 		!InoutOwnedReleaseWritebackV1(sig, index) {
 		return FieldInfo{}, false
@@ -67,11 +67,19 @@ func forwardManagedBackingInout(
 	types map[string]*TypeInfo, module string, imports map[string]string, state *regionState,
 	locals map[string]LocalInfo,
 ) (int, bool) {
-	if !state.explicitMemoryRuntimeV2 || fn.Closure || !managedBackingScalarFrame(sig) {
+	if !state.explicitMemoryRuntimeV2 || fn.Closure {
 		return 0, false
 	}
-	index, carrier := managedBackingInoutParameter(sig)
-	if !carrier || index >= len(fn.Params) || fn.Params[index].Ownership != "inout" {
+	if index, owner, ok := managedBackingAppendProof(fn, sig, funcs, types, module, imports); ok {
+		state.managedBackingInoutPath = owner
+		return index, true
+	}
+	if !managedBackingScalarFrame(sig) {
+		return 0, false
+	}
+	index, element, carrier := managedBackingParameters(sig, types)
+	if !carrier || element >= 0 || index >= len(fn.Params) ||
+		fn.Params[index].Ownership != "inout" {
 		return 0, false
 	}
 	carrierType := sig.ParamTypes[index]
@@ -82,37 +90,45 @@ func forwardManagedBackingInout(
 	scalarRead := func(expr frontend.Expr) bool {
 		return managedBackingScalarInitializer(expr, funcs, module, imports)
 	}
+	root := fn.Params[index].Name
 	call, direct := managedBackingForwardCall(fn.Body, locals, scalarRead)
-	if !direct || !OwnedSliceBranchArmArgsPlainV2(call) {
+	if !direct || !managedBackingForwardTarget(
+		call, carrierType, field, root, funcs, types, module, imports,
+	) {
 		return 0, false
+	}
+	state.managedBackingInoutPath = joinResourcePath(root, field.Name)
+	return index, true
+}
+
+func managedBackingForwardTarget(
+	call *frontend.CallExpr, carrierType string, field FieldInfo, root string,
+	funcs map[string]FuncSig, types map[string]*TypeInfo, module string, imports map[string]string,
+) bool {
+	if !OwnedSliceBranchArmArgsPlainV2(call) {
+		return false
 	}
 	name, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
 	callee, known := funcs[name]
 	if err != nil || !known || !managedBackingScalarFrame(callee) ||
 		len(call.Args) != len(callee.ParamTypes) {
-		return 0, false
+		return false
 	}
-	target, single := managedBackingInoutParameter(callee)
-	if !single || !InoutOwnedReleaseWritebackV1(callee, target) {
-		return 0, false
+	target, moved, single := managedBackingParameters(callee, types)
+	if !single || moved >= 0 || !InoutOwnedReleaseWritebackV1(callee, target) {
+		return false
 	}
-	root := fn.Params[index].Name
-	owner := joinResourcePath(root, field.Name)
-	expected := owner
+	expected := joinResourcePath(root, field.Name)
 	if callee.ParamTypes[target] == carrierType {
 		if _, same := ManagedBackingInoutField(callee, target, types); !same {
-			return 0, false
+			return false
 		}
 		expected = root
 	} else if callee.ParamTypes[target] != field.TypeName {
-		return 0, false
+		return false
 	}
 	path, simple := aggregateCollectionBirthPathV1(call.Args[target])
-	if !simple || path != expected {
-		return 0, false
-	}
-	state.managedBackingInoutPath = owner
-	return index, true
+	return simple && path == expected
 }
 
 // Early returns leave the entry claim alone. The remaining path performs
@@ -200,24 +216,36 @@ func managedBackingScalar(name string) bool {
 	return name == "bool" || sourceScalarTypeV1(name)
 }
 
-func managedBackingInoutParameter(sig FuncSig) (int, bool) {
-	target := -1
+func managedBackingParameters(sig FuncSig, types map[string]*TypeInfo) (int, int, bool) {
+	target, element := -1, -1
 	for index, typ := range sig.ParamTypes {
 		switch semanticStringAt(sig.ParamOwnership, index) {
 		case "inout":
 			if target >= 0 {
-				return 0, false
+				return 0, 0, false
 			}
 			target = index
 		case "consume":
-			return 0, false
+			if element >= 0 {
+				return 0, 0, false
+			}
+			element = index
 		default:
 			if !managedBackingScalar(typ) {
-				return 0, false
+				return 0, 0, false
 			}
 		}
 	}
-	return target, target >= 0
+	if target < 0 {
+		return 0, 0, false
+	}
+	if element >= 0 {
+		field, found := ManagedBackingField(sig.ParamTypes[target], types)
+		if !found || field.TypeName != "[]"+sig.ParamTypes[element] {
+			return 0, 0, false
+		}
+	}
+	return target, element, true
 }
 
 // deriveBackingCarrierRelease gives an admitted carrier one ordinary

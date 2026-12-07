@@ -221,6 +221,8 @@ final release audit proves that separate checkout state.
   parameter ownership markers, requirement signature shape, and visibility diagnostics. This does
   not introduce calls through generic protocol bounds, witness tables, trait objects, runtime
   protocol values, or dynamic dispatch.
+- A named generic function can mark a parameter `move T`, where `T` is one of its type
+  parameters. Scalar instances copy the value. Other instances use the existing `consume` mode.
 - P22.2 records the protocol / trait-object decision as an evidence-only report,
   `tetra.language.protocol_trait_object_decision.v1` / `p22.2_protocol_trait_object_decision`, with
   decision `keep_static_conformance_only`. The report validates rows for static conformance fast

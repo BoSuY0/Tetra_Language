@@ -3947,7 +3947,7 @@ func (p *parser) parseAttributedFunc(public bool, attrs declarationAttributes) (
 	if _, err := p.expect(TokenLParen); err != nil {
 		return nil, err
 	}
-	params, err := p.parseParams()
+	params, err := p.parseFixedParams(false, typeParams)
 	if err != nil {
 		return nil, err
 	}
@@ -6478,10 +6478,14 @@ func (p *parser) expectPathPart() (token, error) {
 }
 
 func (p *parser) parseParams() ([]ParamDecl, error) {
-	return p.parseFixedParams(false)
+	return p.parseFixedParams(false, nil)
 }
 
-func (p *parser) parseFixedParams(variadic bool) ([]ParamDecl, error) {
+// MoveParamOwnership is resolved to a copy or consume when a generic function
+// is instantiated. It is not a physical calling convention.
+const MoveParamOwnership = "move"
+
+func (p *parser) parseFixedParams(variadic bool, moveTypes []string) ([]ParamDecl, error) {
 	if p.cur.typ == TokenRParen {
 		return nil, nil
 	}
@@ -6498,7 +6502,8 @@ func (p *parser) parseFixedParams(variadic bool) ([]ParamDecl, error) {
 			return nil, err
 		}
 		ownership := ""
-		if p.cur.typ == TokenIdent && isOwnershipMarker(p.cur.lit) {
+		move := p.cur.lit == MoveParamOwnership && p.peek.typ == TokenIdent
+		if p.cur.typ == TokenIdent && (isOwnershipMarker(p.cur.lit) || move) {
 			ownershipTok := p.cur
 			ownership = ownershipTok.lit
 			if err := p.next(); err != nil {
@@ -6524,6 +6529,10 @@ func (p *parser) parseFixedParams(variadic bool) ([]ParamDecl, error) {
 		typeRef, err := p.parseTypeRef()
 		if err != nil {
 			return nil, err
+		}
+		if move && (typeRef.Kind != TypeRefNamed || len(typeRef.TypeArgs) != 0 ||
+			!slices.Contains(moveTypes, typeRef.Name)) {
+			return nil, diagnosticErrorf(typeRef.At, "move requires a bare function type parameter")
 		}
 		params = append(
 			params,

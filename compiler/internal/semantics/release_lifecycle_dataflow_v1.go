@@ -23,6 +23,9 @@ func functionCanUseReleaseDataflowV1(
 		return true
 	}
 	if canonical && len(explicitV2) != 0 && explicitV2[0] {
+		if _, _, append := managedBackingAppendProof(fn, sig, funcs, types, module, imports); append {
+			return true
+		}
 		if _, proved := structOptionalFieldSourceV3(fn, sig, funcs, types, module, imports); proved {
 			return true
 		}
@@ -185,6 +188,12 @@ func functionNeedsAggregateDataflowQuarantineV1(
 		fn, funcs[qualifyName(module, fn.Name)], types, module, imports,
 	) {
 		return false
+	}
+	if canonical && len(explicitV2) != 0 && explicitV2[0] {
+		sig := funcs[qualifyName(module, fn.Name)]
+		if _, _, append := managedBackingAppendProof(fn, sig, funcs, types, module, imports); append {
+			return false
+		}
 	}
 	if canonical {
 		if _, exact := CheckedLoopCurrentOwnerCandidateV1(CheckedFunc{

@@ -1,0 +1,61 @@
+module examples.stdlib.owned_vector
+
+import lib.core.collections.vector as vector
+
+struct Row:
+    key: Int
+    label: String
+    payload: []u8
+
+func push_strings() -> Int
+uses alloc, mem:
+    var values = vector.with_capacity<String>(1)
+    for i in 0..<5:
+        let value: String = core.string_copy("left")
+        if !vector.push<String>(values, value):
+            return 1
+    let tail: String = core.string_copy("right")
+    if !vector.push<String>(values, tail):
+        return 2
+    if values.len != 6 || vector.capacity<String>(values) != 8:
+        return 3
+    // Reject an invalid length and release the unused element.
+    values.len = -1
+    let rejected: String = core.string_copy("rejected")
+    if vector.push<String>(values, rejected):
+        return 4
+    values.len = 6
+    let prefix = vector.as_slice<String>(values)
+    if prefix.len != 6 || prefix[0].len != 4 || prefix[5].len != 5:
+        return 5
+    return 0
+
+func make_payload(key: Int) -> []u8
+uses alloc, mem:
+    var payload = core.make_u8(1)
+    payload[0] = key as u8
+    return payload
+
+func push_rows() -> Int
+uses alloc, mem:
+    var values = vector.with_capacity<Row>(1)
+    for i in 0..<3:
+        let row = Row(key: i, label: core.string_copy("row"), payload: make_payload(i))
+        if !vector.push<Row>(values, row):
+            return 6
+    let prefix = vector.as_slice<Row>(values)
+    if prefix.len != 3 || vector.capacity<Row>(values) != 4:
+        return 7
+    for index in 0..<3:
+        if prefix[index].key != index || prefix[index].label.len != 3:
+            return 8
+        if prefix[index].payload[0] != index:
+            return 8
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    let strings = push_strings()
+    if strings != 0:
+        return strings
+    return push_rows()
