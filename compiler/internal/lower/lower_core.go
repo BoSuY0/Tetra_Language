@@ -7873,6 +7873,13 @@ func (l *lowerer) bindIslandSliceTreeFromCallSummary(
 						sourceToken, found = base, true
 						l.islandSliceLocals[dstPath] = l.canonicalIslandLocalName(sourcePath)
 					}
+					if l.explicitMemoryRuntimeV2 && stored && slots == 2 && kind == typeName && leaf == "" {
+						if _, managed := semantics.CollectionRecordWidth(kind, l.types); managed {
+							// A borrowed heap backing needs only its header. Its caller retains
+							// the release token, and the records contain no Island leaves.
+							continue
+						}
+					}
 				}
 				if !found {
 					return true, fmt.Errorf(

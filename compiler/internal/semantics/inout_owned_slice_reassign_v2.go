@@ -94,6 +94,32 @@ func checkInoutOwnedSliceReassignV2(fn *frontend.FuncDecl, sig FuncSig,
 	return facts, nil
 }
 
+// Retain the exact managed writeback for PLIR. The generic aggregate scan
+// cannot distinguish moving records into fresh storage from aliasing a backing.
+func managedBackingReplacementProof(
+	fn *frontend.FuncDecl, sig FuncSig, funcs map[string]FuncSig,
+	types map[string]*TypeInfo, module string, imports map[string]string,
+) bool {
+	if fn == nil || fn.Closure {
+		return false
+	}
+	if sig.ReleaseLifecycleUnsupported == ReleaseLifecycleUnsupportedAggregateTransferV1 {
+		sig.ReleaseLifecycleUnsupported = ""
+	}
+	if !managedBackingScalarFrame(sig) {
+		return false
+	}
+	index, movable, single := managedBackingParameters(sig, types)
+	if !single || movable >= 0 {
+		return false
+	}
+	if _, managed := CollectionRecordWidth(sig.ParamTypes[index], types); !managed {
+		return false
+	}
+	facts, err := checkInoutOwnedSliceReassignV2(fn, sig, funcs, types, module, imports, true)
+	return err == nil && facts[index]
+}
+
 // The producer may move records from the incoming backing. It cannot replace
 // that backing or leak it as the result. The assignment retires it after the call.
 func managedInoutProducer(expr frontend.Expr, owner, typeName string,

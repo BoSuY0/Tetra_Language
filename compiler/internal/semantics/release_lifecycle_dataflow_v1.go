@@ -29,6 +29,9 @@ func functionCanUseReleaseDataflowV1(
 		if _, take := ProveManagedBackingTake(fn, sig, types); take {
 			return true
 		}
+		if managedBackingReplacementProof(fn, sig, funcs, types, module, imports) {
+			return true
+		}
 		if _, proved := structOptionalFieldSourceV3(fn, sig, funcs, types, module, imports); proved {
 			return true
 		}
@@ -198,6 +201,9 @@ func functionNeedsAggregateDataflowQuarantineV1(
 			return false
 		}
 		if _, take := ProveManagedBackingTake(fn, sig, types); take {
+			return false
+		}
+		if managedBackingReplacementProof(fn, sig, funcs, types, module, imports) {
 			return false
 		}
 	}

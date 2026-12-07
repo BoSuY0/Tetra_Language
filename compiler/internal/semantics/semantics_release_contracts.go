@@ -187,7 +187,11 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		case aggregateRoots[sig.ReturnType] != nil && sig.ReleaseContractLocal && !sig.Async &&
 			keepStringAggregateReturnDescriptorV7(sig, checked.Types) &&
 			sig.ReturnOwnership != "borrow":
-			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(aggregateRoots[sig.ReturnType])
+			// A checked constructor already proved the exact backing it returns.
+			// The generic aggregate root does not encode that backing claim.
+			if _, backing := ManagedBackingConstructorField(sig, checked.Types); !backing {
+				sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(aggregateRoots[sig.ReturnType])
+			}
 		case sig.ReturnType == "island" && sig.ReturnOwnership != "borrow" &&
 			islandRoot != nil:
 			sig.ReturnReleaseDescriptor = cloneSemanticReleaseRef(islandRoot)

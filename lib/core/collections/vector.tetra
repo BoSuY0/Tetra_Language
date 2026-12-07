@@ -190,6 +190,7 @@ uses mem:
     vec.items[index] = value
     return true
 
+// Borrow the live prefix. Use `for item in as_slice<T>(vec)` to iterate over owned elements.
 pub func as_slice<T>(vec: borrow Vec<T>) -> borrow []T
 uses mem:
     return core.slice_prefix<T>(vec.items, vec.len)
