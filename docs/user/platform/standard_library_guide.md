@@ -1063,6 +1063,23 @@ Close the scope with `core.task_scope_close(scope)`. Close waits for any unjoine
 The threads run to completion. See `examples/stdlib/scoped_threads.tetra` for a build that
 runs on two workers.
 
+Use `lib.core.sync.mpsc.scoped` to move owned messages between these workers. Build
+`examples/stdlib/scoped_channels.tetra` with `--memory-runtime-v2 --actor-workers 3`.
+Pass a `Runner` to `with_channel<T, R>`. Its `run` method receives the scope and the
+channel. Its associated `Channel` type is `mpsc.Channel<T>`. A worker can take a
+`Sender<T>` as an argument. The root keeps the receiver.
+
+Allocate one `staging<T>()` slice per caller. If `send` succeeds, it clears the
+staging slot and the channel owns the message. If it fails, the caller still owns
+the message. `receive` moves a message into the slot. Before the next receive, move
+the owned value out or drop it with `core.__collection_drop_span_internal`, as the
+example shows. Closing the sender stops new messages
+and wakes waiting producers. Receive returns `END` once the closed channel is empty.
+When the callback returns, `with_channel` closes the sender, joins any remaining
+workers, and drops unread messages. The callback must leave scope close to
+`with_channel`. Supported messages are packed scalars, `String`, and flat records
+with heap-owned fields that the Memory runtime supports.
+
 On Linux x86-64, use `lib.core.sync.thread` with the system C linker and `pthread`. Link
 `lib.core.sync.locks`, `.primitives`, and `.mpsc` with `atomic`. Keep shared storage live until all
 threads join. Close each handle after its callers finish.

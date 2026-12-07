@@ -57,21 +57,22 @@ const (
 )
 
 type LinuxSchedulerOptions struct {
-	SurfaceHost   SurfaceHostIPCOptions
-	Integrated    bool
-	Owned         bool
-	Monotonic     bool
-	Deterministic bool
-	Mailbox       int
-	MailboxDepth  int
-	ActorLimit    int
-	Workers       int
-	WorkerMemory  bool
-	WaitIO        bool
-	StackfulAwait bool
-	ScopedFutures bool
-	ScopedThreads bool
-	FaultTrace    bool
+	SurfaceHost    SurfaceHostIPCOptions
+	Integrated     bool
+	Owned          bool
+	Monotonic      bool
+	Deterministic  bool
+	Mailbox        int
+	MailboxDepth   int
+	ActorLimit     int
+	Workers        int
+	WorkerMemory   bool
+	WaitIO         bool
+	StackfulAwait  bool
+	ScopedFutures  bool
+	ScopedThreads  bool
+	ScopedChannels bool
+	FaultTrace     bool
 }
 
 type actorClockMode byte
@@ -261,6 +262,9 @@ func BuildLinuxX64Scheduler(entries []string, opt LinuxSchedulerOptions) (*tobj.
 		!opt.WorkerMemory || opt.Workers == 1 || opt.Owned || opt.SurfaceHost.enabled()) {
 		return nil, fmt.Errorf("scoped threads require standalone parallel Memory workers")
 	}
+	if opt.ScopedChannels && !opt.ScopedThreads {
+		return nil, fmt.Errorf("scoped channels require scoped threads")
+	}
 	workers := linuxActorWorkers{limit: opt.Workers, memory: opt.WorkerMemory, waitIO: opt.WaitIO}
 	if !opt.Integrated || opt.Deterministic || opt.Owned || opt.SurfaceHost.enabled() {
 		if opt.Workers > 1 {
@@ -274,6 +278,7 @@ func BuildLinuxX64Scheduler(entries []string, opt LinuxSchedulerOptions) (*tobj.
 	workers.stackfulAwait = opt.StackfulAwait
 	workers.scopedFutures = opt.ScopedFutures
 	workers.scopedThreads = opt.ScopedThreads
+	workers.scopedChannels = opt.ScopedChannels
 	workers.faultTrace = opt.FaultTrace
 	clock := actorClockDisabled
 	if opt.Monotonic && opt.Deterministic {

@@ -449,6 +449,11 @@ func buildSysVUnixX64WithOptions(
 				return nil, err
 			}
 		}
+		if workers.scopedChannels {
+			if err := emitScopedChannelBridges(e, emitFunc, &callPatches); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err := emitFunc(
 		"__tetra_actor_yield",
@@ -479,7 +484,11 @@ func buildSysVUnixX64WithOptions(
 	}
 	if err := emitFunc(
 		"__tetra_actor_exit",
-		func() error { return emitActorExit(e, nativePolicy, workers.scopedFutures, &callPatches) },
+		func() error {
+			return emitActorExit(
+				e, nativePolicy, workers.scopedFutures, workers.scopedChannels, &callPatches,
+			)
+		},
 	); err != nil {
 		return nil, err
 	}
@@ -3486,7 +3495,7 @@ func emitActorYieldNow(e *x64.Emitter, callPatches *[]callPatch) error {
 }
 
 func emitActorExit(
-	e *x64.Emitter, nativePolicy, scopedFutures bool, callPatches *[]callPatch,
+	e *x64.Emitter, nativePolicy, scopedFutures, scopedChannels bool, callPatches *[]callPatch,
 ) error {
 	// Argument: exitCode in edi.
 	// actor.exitCode = edi; drain pending mailbox nodes; actor.status = done; yield.
@@ -3496,6 +3505,11 @@ func emitActorExit(
 		e.Emit(0x48, 0x83, 0xe4, 0xf0) // and rsp, -16
 		e.PushRdi()
 		emitLinuxActorSchedulerCall(e, actorScopeExitLinux, 0, callPatches)
+		if scopedChannels {
+			if err := emitScopedChannelTrim(e, callPatches); err != nil {
+				return err
+			}
+		}
 		e.PopRdi()
 		e.Leave()
 	}
@@ -13164,7 +13178,7 @@ func emitActorYieldWindowsX64(e *x64.Emitter, callPatches *[]callPatch) error {
 }
 
 func emitActorExitWindowsX64(e *x64.Emitter, callPatches *[]callPatch) error {
-	return emitActorExit(e, false, false, callPatches)
+	return emitActorExit(e, false, false, false, callPatches)
 }
 
 func emitActorTrampolineWindowsX64(e *x64.Emitter, callPatches *[]callPatch) error {

@@ -111,7 +111,12 @@ const (
 	ActorFutureSelectSymbol   = "__tetra_actor_future_select"
 	ActorThreadStartSymbol    = "__tetra_actor_thread_start"
 	ActorThreadJoinSymbol     = "__tetra_actor_thread_join"
+	ActorChannelOpenSymbol    = "__tetra_actor_channel_open"
+	ActorChannelControlSymbol = "__tetra_actor_channel_control"
+	ActorChannelSlotSymbol    = "__tetra_actor_channel_slot"
 	MaxFutureSlots            = 1024
+	// CHANNEL_CONTROL_WORDS in the native scheduler validates this exact extent.
+	ScopedChannelControlWords = 9
 )
 
 func HasNativeActorAsync(target string) bool {
@@ -122,7 +127,8 @@ func IsActorFutureSymbol(name string) bool {
 	switch name {
 	case ActorScopeOpenSymbol, ActorScopeCancelSymbol, ActorScopeCloseSymbol,
 		ActorFutureStartSymbol, ActorFutureArgumentSymbol, ActorFutureCompleteSymbol,
-		ActorFutureWaitSymbol, ActorFutureSelectSymbol, ActorThreadStartSymbol, ActorThreadJoinSymbol:
+		ActorFutureWaitSymbol, ActorFutureSelectSymbol, ActorThreadStartSymbol, ActorThreadJoinSymbol,
+		ActorChannelOpenSymbol, ActorChannelControlSymbol, ActorChannelSlotSymbol:
 		return true
 	default:
 		return false
@@ -421,14 +427,17 @@ func SignatureForSymbol(name string) (Signature, bool) {
 		return Signature{ParamSlots: 1, ReturnSlots: 2}, true
 	case ActorScopeCancelSymbol, ActorScopeCloseSymbol:
 		return Signature{ParamSlots: 2, ReturnSlots: 1}, true
-	case ActorFutureStartSymbol, ActorFutureArgumentSymbol, ActorFutureSelectSymbol:
+	case ActorFutureStartSymbol, ActorFutureArgumentSymbol, ActorFutureSelectSymbol,
+		ActorChannelOpenSymbol:
 		return Signature{ParamSlots: 1, ReturnSlots: 1}, true
 	case ActorFutureCompleteSymbol:
 		return Signature{ParamSlots: 2, ReturnSlots: 0}, true
-	case ActorFutureWaitSymbol, ActorThreadStartSymbol:
+	case ActorFutureWaitSymbol, ActorThreadStartSymbol, ActorChannelControlSymbol:
 		return Signature{ParamSlots: 3, ReturnSlots: 1}, true
 	case ActorThreadJoinSymbol:
 		return Signature{ParamSlots: 3, ReturnSlots: 2}, true
+	case ActorChannelSlotSymbol:
+		return Signature{ParamSlots: 4, ReturnSlots: 1}, true
 	case "__tetra_actor_status":
 		return Signature{ParamSlots: actorRefSlots, ReturnSlots: 1}, true
 	case ActorExportNodeEntry:

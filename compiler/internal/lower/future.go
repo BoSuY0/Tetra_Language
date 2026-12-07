@@ -23,7 +23,7 @@ func (l *lowerer) futureTarget(pos frontend.Position) error {
 	return nil
 }
 
-func (l *lowerer) futureScratch(slots int) int {
+func (l *lowerer) nativeRuntimeScratch(slots int) int {
 	base := l.allocScratchSlots(slots)
 	if l.storageScratchKinds == nil {
 		l.storageScratchKinds = make(map[int]ir.IRScalarKindV1)
@@ -75,7 +75,7 @@ func (l *lowerer) lowerFutureStart(e *frontend.CallExpr, thread bool) (int, erro
 		prefix = threadEntryPrefix
 	}
 	const header = 5
-	base := l.futureScratch(header + sig.ParamSlots)
+	base := l.nativeRuntimeScratch(header + sig.ParamSlots)
 	staged, err := l.lowerExpr(e.Args[0])
 	if err != nil {
 		return 0, err
@@ -160,7 +160,7 @@ func (l *lowerer) lowerFutureWait(e *frontend.AwaitExpr, name string) (int, erro
 }
 
 func (l *lowerer) lowerFuturePayload(pos frontend.Position, payload int) error {
-	base := l.futureScratch(payload)
+	base := l.nativeRuntimeScratch(payload)
 	for i := range payload {
 		l.emit(ir.IRInstr{Kind: ir.IRConstI32, Pos: pos})
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + i, Pos: pos})
@@ -204,7 +204,7 @@ func (l *lowerer) lowerFutureComposition(e *frontend.CallExpr) (int, error) {
 		return 0, err
 	}
 	count := len(e.Args)
-	base := l.futureScratch(1 + count)
+	base := l.nativeRuntimeScratch(1 + count)
 	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(count), Pos: e.At})
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base, Pos: e.At})
 	for i, arg := range e.Args {

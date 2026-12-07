@@ -55,7 +55,8 @@ func CollectActorEntries(
 			case "core.start_async", semantics.ScopedThreadStart:
 				used = true
 				spawnCount++
-			case semantics.ScopedThreadJoin:
+			case semantics.ScopedThreadJoin, semantics.ScopedChannelOpen, semantics.ScopedChannelControl,
+				semantics.ScopedChannelSend, semantics.ScopedChannelReceive:
 				used = true
 			case "core.task_spawn_i32":
 				used = true

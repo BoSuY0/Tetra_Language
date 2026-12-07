@@ -584,7 +584,11 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	stackfulAwait := objectsReferenceRuntimeSymbol(runtimeInputs, runtimeabi.ActorAwaitTurnSymbol)
 	waitIO := objectsReferenceRuntimeSymbol(runtimeInputs, runtimeabi.ActorWaitFDSymbol)
 	builtinScheduler := opt.Runtime == RuntimeAuto || opt.Runtime == RuntimeBuiltin
-	scopedThreads := objectsReferenceRuntimeSymbol(objects, runtimeabi.ActorThreadStartSymbol) ||
+	scopedChannels := objectsReferenceRuntimeSymbol(objects, runtimeabi.ActorChannelOpenSymbol) ||
+		objectsReferenceRuntimeSymbol(objects, runtimeabi.ActorChannelControlSymbol) ||
+		objectsReferenceRuntimeSymbol(objects, runtimeabi.ActorChannelSlotSymbol)
+	scopedThreads := scopedChannels ||
+		objectsReferenceRuntimeSymbol(objects, runtimeabi.ActorThreadStartSymbol) ||
 		objectsReferenceRuntimeSymbol(objects, runtimeabi.ActorThreadJoinSymbol)
 	if scopedThreads && (native.triple != "linux-x64" || !opt.MemoryRuntimeV2 ||
 		opt.RuntimeObjectPath != "" || opt.SurfaceHostRequired || closedOrigin != nil ||
@@ -1094,20 +1098,21 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 						workerMemory := opt.MemoryRuntimeV2 &&
 							(scopedThreads || objectsReferenceMemoryRuntimeV2(objects))
 						scheduler := actorsrt.LinuxSchedulerOptions{
-							Integrated:    !ordinaryDynamicProduct,
-							Monotonic:     (timeRuntimeUsed || distributedActorsUsed) && !opt.DeterministicClock,
-							Deterministic: opt.DeterministicClock,
-							Owned:         lower.CheckedSendTypedOwnedMailboxNeedV2(checked),
-							Mailbox:       opt.ActorMailboxBytes,
-							MailboxDepth:  opt.ActorMailboxDepth,
-							ActorLimit:    opt.ActorLimit,
-							Workers:       opt.ActorWorkers,
-							WorkerMemory:  workerMemory,
-							WaitIO:        waitIO,
-							StackfulAwait: stackfulAwait,
-							ScopedFutures: scopedFutures,
-							ScopedThreads: scopedThreads,
-							FaultTrace:    opt.NativeFaultDiagnostics,
+							Integrated:     !ordinaryDynamicProduct,
+							Monotonic:      (timeRuntimeUsed || distributedActorsUsed) && !opt.DeterministicClock,
+							Deterministic:  opt.DeterministicClock,
+							Owned:          lower.CheckedSendTypedOwnedMailboxNeedV2(checked),
+							Mailbox:        opt.ActorMailboxBytes,
+							MailboxDepth:   opt.ActorMailboxDepth,
+							ActorLimit:     opt.ActorLimit,
+							Workers:        opt.ActorWorkers,
+							WorkerMemory:   workerMemory,
+							WaitIO:         waitIO,
+							StackfulAwait:  stackfulAwait,
+							ScopedFutures:  scopedFutures,
+							ScopedThreads:  scopedThreads,
+							ScopedChannels: scopedChannels,
+							FaultTrace:     opt.NativeFaultDiagnostics,
 						}
 						if opt.SurfaceHostRequired {
 							scheduler.SurfaceHost.SocketPath = opt.SurfaceHostSocketPath

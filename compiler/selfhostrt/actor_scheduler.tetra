@@ -659,7 +659,11 @@ uses io, link:
     let owner = actor_row(table, index)
     if !valid_scope(owner, index, scope):
         return FUTURE_UNAVAILABLE
+    if index == 0 && scope_channels_pending(scheduler):
+        return FUTURE_UNAVAILABLE
     drain_scope(table, owner)
+    if index == 0:
+        release_scope_channels(scheduler)
     return FUTURE_READY
 
 @export("__tetra_actor_scope_exit_linux")
@@ -671,6 +675,8 @@ uses io, link:
     if read_field(owner, SCOPE_STATE_OFFSET) != 0:
         cancel_scope(scheduler, owner)
         drain_scope(table, owner)
+        if index == 0:
+            release_scope_channels(scheduler)
 
 // The compiler supplies [owner, scope epoch, continuation, argument/result slots, arguments].
 // Machine slots in a generated stack record are stored in descending address order.

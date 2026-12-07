@@ -101,9 +101,15 @@ uses io, mem:
 
 pub func notify_word(word: borrow ptr, memory: cap.mem) -> Int
 uses io, mem:
+    return notify_word_count(word, WAKE_ALL, memory)
+
+pub func notify_word_count(word: borrow ptr, count: Int, memory: cap.mem) -> Int
+uses io, mem:
+    if count < 1:
+        return -linux.EINVAL
     unsafe:
         core.atomic_fetch_add_i32_release(word, 1, memory)
-        let status = syscall.wake(word as u64, WAKE_ALL)
+        let status = syscall.wake(word as u64, count)
         if status < 0:
             return status
         return 0

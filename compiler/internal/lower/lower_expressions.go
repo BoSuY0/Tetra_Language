@@ -2178,6 +2178,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return l.lowerFutureStart(e, true)
 	case semantics.ScopedThreadJoin:
 		return l.lowerScopedThreadJoin(e)
+	case semantics.ScopedChannelOpen, semantics.ScopedChannelControl,
+		semantics.ScopedChannelSend, semantics.ScopedChannelReceive:
+		return l.lowerScopedChannel(e)
 	case "core.select", "core.join_all":
 		return l.lowerFutureComposition(e)
 	case "core.task_scope_open":

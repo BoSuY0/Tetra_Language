@@ -1,0 +1,253 @@
+// Bounded multiple-producer, single-consumer channel for Linux x86-64.
+// Tickets identify a channel in one native scope. No owner crosses a thread
+// boundary except by moving its record through the guarded queue.
+module lib.core.sync.mpsc.scoped
+
+import lib.core.capability as capability
+import lib.core.collections.storage as storage
+import lib.core.sync.native_futex as futex
+import lib.sys.linux as linux
+
+pub struct Sender<T>:
+    ticket: u64
+    pub capacity: Int
+
+pub struct Receiver<T>:
+    ticket: u64
+    pub capacity: Int
+
+pub struct Channel<T>:
+    pub sender: Sender<T>
+    pub receiver: Receiver<T>
+
+struct Attempt:
+    status: Int
+    epoch: Int
+
+pub protocol Runner:
+    type Channel
+    func run(self: borrow Self, scope: TaskScope, channel: Self.Channel) -> Int
+    uses alloc, capability, io, mem, tasks
+
+// Status for a receiver that has drained a closed channel.
+pub const END: Int = 1
+// Sending has stopped. The sender still owns its submitted value.
+pub const SEND_CLOSED: Int = -32
+const WAIT: Int = 2
+const MAX_CAPACITY: Int = 536870911
+// The scheduler checks this extent and the final state at byte offset 28.
+const CONTROL_WORDS: Int = 9
+const READABLE: Int = 4
+const WRITABLE: Int = 8
+const READERS: Int = 12
+const WRITERS: Int = 16
+const HEAD: Int = 20
+const COUNT: Int = 24
+const STATE: Int = 28
+const CAPACITY: Int = 32
+const CLOSED: Int = 1
+const FINALIZED: Int = 2
+
+func state_word(gate: borrow ptr, offset: Int, memory: cap.mem) -> Int
+uses mem:
+    unsafe:
+        return core.load_i32(core.ptr_add(gate, offset, memory), memory)
+
+func set_word(gate: borrow ptr, offset: Int, value: Int, memory: cap.mem) -> void
+uses mem:
+    unsafe:
+        core.store_i32(core.ptr_add(gate, offset, memory), value, memory)
+
+func signal_one(gate: borrow ptr, offset: Int, waiters: Int, memory: cap.mem) -> void
+uses io, mem:
+    if state_word(gate, waiters, memory) > 0:
+        unsafe:
+            let sequence = core.ptr_add(gate, offset, memory)
+            if futex.notify_word_count(sequence, 1, memory) != 0:
+                core.panic("Native channel could not wake its waiter")
+
+func step_locked<T>(
+    gate: borrow ptr,
+    ticket: u64,
+    staging: inout []T,
+    sending: Bool,
+    waiting: Bool,
+    wait_status: Int,
+    memory: cap.mem
+) -> Attempt
+uses io, mem:
+    var waiters = READERS
+    var sequence_offset = READABLE
+    if sending:
+        waiters = WRITERS
+        sequence_offset = WRITABLE
+    let pending = state_word(gate, waiters, memory)
+    if waiting:
+        set_word(gate, waiters, pending - 1, memory)
+        if wait_status != 0:
+            return Attempt(status: wait_status, epoch: 0)
+    let count = state_word(gate, COUNT, memory)
+    let state = state_word(gate, STATE, memory)
+    let capacity = state_word(gate, CAPACITY, memory)
+    let head = state_word(gate, HEAD, memory)
+    unsafe:
+        if sending:
+            if state != 0:
+                return Attempt(status: SEND_CLOSED, epoch: 0)
+            if count < capacity:
+                let index = (head + count) % capacity
+                if !core.__channel_send_internal<T>(ticket, index, staging, memory):
+                    return Attempt(status: -linux.EINVAL, epoch: 0)
+                set_word(gate, COUNT, count + 1, memory)
+                signal_one(gate, READABLE, READERS, memory)
+                return Attempt(status: 0, epoch: 0)
+        else:
+            if count > 0:
+                if !core.__channel_receive_internal<T>(ticket, head, staging, memory):
+                    return Attempt(status: -linux.EINVAL, epoch: 0)
+                set_word(gate, HEAD, (head + 1) % capacity, memory)
+                set_word(gate, COUNT, count - 1, memory)
+                signal_one(gate, WRITABLE, WRITERS, memory)
+                return Attempt(status: 0, epoch: 0)
+            if state != 0:
+                return Attempt(status: END, epoch: 0)
+        // Record the waiter and read its sequence before releasing the gate.
+        let current = state_word(gate, waiters, memory)
+        set_word(gate, waiters, current + 1, memory)
+        let word = core.ptr_add(gate, sequence_offset, memory)
+        return Attempt(status: WAIT, epoch: core.atomic_load_i32_acquire(word, memory))
+
+func step<T>(
+    gate: borrow ptr,
+    ticket: u64,
+    staging: inout []T,
+    sending: Bool,
+    waiting: Bool,
+    wait_status: Int,
+    memory: cap.mem
+) -> Attempt
+uses io, mem:
+    let acquired = futex.lock_word(gate, memory)
+    if acquired != 0:
+        return Attempt(status: acquired, epoch: 0)
+    let attempt = step_locked<T>(gate, ticket, staging, sending, waiting, wait_status, memory)
+    if futex.unlock_word(gate, memory) != 0:
+        core.panic("Native channel could not release its gate")
+    return attempt
+
+func staging_packed<T>(_staging: borrow []T, _sending: Bool) -> Bool:
+    return true
+
+func staging_owned<T>(staging: borrow []T, sending: Bool) -> Bool
+uses mem:
+    return core.__collection_slot_live_internal(staging, 0) == sending
+
+func transfer<T>(ticket: u64, staging: inout []T, sending: Bool) -> Int
+uses capability, io, mem:
+    if staging.len != 1:
+        return -linux.EINVAL
+    if !core.collection_dispatch<T>(staging_packed, staging_owned, staging, sending):
+        return -linux.EINVAL
+    let memory = capability.mem()
+    unsafe:
+        let control = core.__channel_control_internal<T>(ticket, memory)
+        if control.len != CONTROL_WORDS:
+            return -linux.EINVAL
+        let gate = core.ptr_add(control.ptr, 0, memory)
+        var offset = READABLE
+        if sending:
+            offset = WRITABLE
+        let sequence = core.ptr_add(gate, offset, memory)
+        var result = step<T>(gate, ticket, staging, sending, false, 0, memory)
+        while result.status == WAIT:
+            let status = futex.wait_word(sequence, result.epoch, memory)
+            result = step<T>(gate, ticket, staging, sending, true, status, memory)
+        return result.status
+
+func finish_locked(gate: borrow ptr, state: Int, memory: cap.mem) -> Int
+uses io, mem:
+    if state_word(gate, STATE, memory) >= state:
+        return 0
+    set_word(gate, STATE, state, memory)
+    unsafe:
+        let read_word = core.ptr_add(gate, READABLE, memory)
+        let write_word = core.ptr_add(gate, WRITABLE, memory)
+        let read_status = futex.notify_word(read_word, memory)
+        let write_status = futex.notify_word(write_word, memory)
+        if read_status != 0:
+            return read_status
+        return write_status
+
+func finish_gate(gate: borrow ptr, state: Int, memory: cap.mem) -> Int
+uses io, mem:
+    let acquired = futex.lock_word(gate, memory)
+    if acquired != 0:
+        return acquired
+    let result = finish_locked(gate, state, memory)
+    let released = futex.unlock_word(gate, memory)
+    if result != 0:
+        return result
+    return released
+
+func finish<T>(ticket: u64, state: Int) -> Int
+uses capability, io, mem:
+    let memory = capability.mem()
+    var status = 0
+    unsafe:
+        let control = core.__channel_control_internal<T>(ticket, memory)
+        if control.len != CONTROL_WORDS:
+            return -linux.EINVAL
+        let gate = core.ptr_add(control.ptr, 0, memory)
+        status = finish_gate(gate, state, memory)
+    return status
+
+// Run with an owned queue. After run returns, stop sending and drain the
+// native workers before dropping any messages that the receiver left queued.
+// The callback can start and join threads in the scope. This function closes it.
+pub func with_channel<T, R: Runner>(capacity: Int, runner: borrow R) -> Int
+uses alloc, capability, io, mem, tasks:
+    let limit = storage.capacity_limit<T>(MAX_CAPACITY)
+    if capacity < 1 || capacity > limit:
+        return -linux.EINVAL
+    var control = core.make_i32(CONTROL_WORDS)
+    control[CAPACITY / 4] = capacity
+    let slots = core.collection_new<T>(capacity)
+    let scope = core.task_scope_open(-1)
+    let memory = capability.mem()
+    var ticket = 0u64
+    unsafe:
+        ticket = core.__channel_open_internal<T>(scope, control, slots, memory)
+    if ticket == 0u64:
+        core.task_scope_close(scope)
+        return -linux.EINVAL
+    let sender = Sender<T>(ticket: ticket, capacity: capacity)
+    let receiver = Receiver<T>(ticket: ticket, capacity: capacity)
+    let channel = Channel<T>(sender: sender, receiver: receiver)
+    let status = R.run(runner, scope, channel)
+    if finish<T>(ticket, FINALIZED) != 0 || core.task_scope_close(scope) != 0:
+        // Never release a backing with a live loan.
+        core.panic("Native channel could not drain its scope")
+    return status
+
+// Make one private staging slot for a producer or the receiver.
+pub func staging<T>() -> []T
+uses alloc, mem:
+    return core.collection_new<T>(1)
+
+// Block until the queue has room or sending stops. On success, move source[0]
+// into the queue and clear the slot. On failure, leave source unchanged.
+pub func send<T>(sender: Sender<T>, source: inout []T) -> Int
+uses capability, io, mem:
+    return transfer<T>(sender.ticket, source, true)
+
+// Block until one value arrives or the channel is drained and closed.
+// Move the value into destination[0]. An owned destination must be vacant.
+// Return END on drain, or a negative status on error, leaving it unchanged.
+pub func receive<T>(receiver: Receiver<T>, destination: inout []T) -> Int
+uses capability, io, mem:
+    return transfer<T>(receiver.ticket, destination, false)
+
+// Stop accepting new values. Values in the queue remain available to receive.
+pub func close_send<T>(receiver: Receiver<T>) -> Int
+uses capability, io, mem:
+    return finish<T>(receiver.ticket, CLOSED)

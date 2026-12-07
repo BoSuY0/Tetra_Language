@@ -65,13 +65,17 @@ func checkCallExprWithEffects(
 		return checkFutureStart(e, funcs, types, state, effects, scalarCheck)
 	}
 	if e.Name == ScopedThreadStart {
-		return checkScopedThreadStart(e, funcs, state, effects, scalarCheck)
+		return checkScopedThreadStart(e, funcs, types, state, effects, scalarCheck)
 	}
 	if e.Name == ScopedThreadJoin && (state == nil || state.async || !state.explicitMemoryRuntimeV2) {
 		return "", regionNone, fmt.Errorf(
 			"%s: join_thread requires a synchronous function and explicit Memory runtime v2",
 			frontend.FormatPos(e.At),
 		)
+	}
+	if e.Name == ScopedChannelOpen || e.Name == ScopedChannelControl ||
+		e.Name == ScopedChannelSend || e.Name == ScopedChannelReceive {
+		return checkScopedChannel(e, types, module, imports, state, effects, scalarCheck)
 	}
 	if IsFutureCombinator(e.Name) {
 		result, err := checkFutureComposition(e, types, state, effects, scalarCheck)

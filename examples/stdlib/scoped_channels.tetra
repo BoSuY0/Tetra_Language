@@ -1,0 +1,148 @@
+module scoped_channels
+
+import lib.core.collections.hash as hash
+import lib.core.sync.mpsc.scoped as mpsc
+
+struct Message:
+    producer: Int
+    ordinal: Int
+    text: String
+    bytes: []u8
+
+struct Deliver:
+    each: Int
+
+struct Discard:
+    sample: Int
+
+struct Packed:
+    sample: Int
+
+extension Deliver:
+    func run(self: borrow Deliver, scope: TaskScope, channel: mpsc.Channel<Message>) -> Int
+    uses alloc, capability, io, mem, tasks:
+        if core.task_scope_close(scope) == 0:
+            return 1
+        let left = core.start_thread(scope, produce(channel.sender, 0, self.each, false))
+        let right = core.start_thread(scope, produce(channel.sender, 1, self.each, false))
+        var destination = mpsc.staging<Message>()
+        if mpsc.send<Message>(channel.sender, destination) >= 0:
+            return 2
+        var left_count = 0
+        var right_count = 0
+        for i in 0..<self.each * 2:
+            if mpsc.receive<Message>(channel.receiver, destination) != 0:
+                return 3
+            let lane = identify(destination[0], left_count, right_count)
+            core.__collection_drop_span_internal(destination, 0, 1)
+            if lane == 0:
+                left_count += 1
+            else:
+                if lane != 1:
+                    return 3
+                right_count += 1
+        let first = core.join_thread(scope, left)
+        let second = core.join_thread(scope, right)
+        if first.error != 0 || second.error != 0 || first.value != 0 || second.value != 0:
+            return 4
+        if left_count != self.each || right_count != self.each:
+            return 5
+        if mpsc.close_send<Message>(channel.receiver) != 0:
+            return 6
+        if mpsc.receive<Message>(channel.receiver, destination) != mpsc.END:
+            return 7
+        return 0
+
+extension Discard:
+    func run(self: borrow Discard, scope: TaskScope, channel: mpsc.Channel<Message>) -> Int
+    uses alloc, capability, io, mem, tasks:
+        let first = core.start_thread(scope, produce(channel.sender, self.sample, 1, false))
+        let queued = core.join_thread(scope, first)
+        if queued.error != 0 || queued.value != 0:
+            return 8
+        let second = core.start_thread(scope, produce(channel.sender, self.sample, 1, true))
+        if mpsc.close_send<Message>(channel.receiver) != 0:
+            return 9
+        let rejected = core.join_thread(scope, second)
+        if rejected.error != 0 || rejected.value != 0:
+            return 10
+        if core.task_scope_close(scope) == 0:
+            return 11
+        // Leave the first message queued. Scope cleanup must drop it.
+        return 0
+
+extension Packed:
+    func run(self: borrow Packed, _scope: TaskScope, channel: mpsc.Channel<Int>) -> Int
+    uses alloc, capability, io, mem, tasks:
+        var storage = mpsc.staging<Int>()
+        storage[0] = self.sample
+        if mpsc.send<Int>(channel.sender, storage) != 0 || storage[0] != 0:
+            return 12
+        if mpsc.receive<Int>(channel.receiver, storage) != 0 || storage[0] != self.sample:
+            return 13
+        return 0
+
+impl Deliver: mpsc.Runner:
+    type Channel = mpsc.Channel<Message>
+
+impl Discard: mpsc.Runner:
+    type Channel = mpsc.Channel<Message>
+
+impl Packed: mpsc.Runner:
+    type Channel = mpsc.Channel<Int>
+
+func prepare_message(slot: inout []Message, producer: Int, ordinal: Int) -> Int
+uses alloc, mem:
+    let text = __method.copy("worker")
+    var bytes = core.make_u8(1)
+    bytes[0] = ordinal as u8
+    let message = Message(producer: producer, ordinal: ordinal, text: text, bytes: bytes)
+    slot[0] = message
+    return 0
+
+func produce(sender: mpsc.Sender<Message>, producer: Int, count: Int, expect_close: Bool) -> Int
+uses alloc, capability, io, mem:
+    var source = mpsc.staging<Message>()
+    var ordinal = 0
+    while ordinal < count:
+        prepare_message(source, producer, ordinal)
+        let status = mpsc.send<Message>(sender, source)
+        if status != 0:
+            if !expect_close || status != mpsc.SEND_CLOSED:
+                return 14
+            let retained: Message = source[0]
+            if !matches(retained, producer, ordinal):
+                return 15
+            return 0
+        ordinal += 1
+    if expect_close:
+        return 16
+    return 0
+
+func matches(message: borrow Message, producer: Int, ordinal: Int) -> Bool
+uses mem:
+    if message.producer != producer || message.ordinal != ordinal:
+        return false
+    let text_matches = message.text.key_equals("worker")
+    return text_matches && message.bytes.len == 1 && message.bytes[0] == ordinal as u8
+
+func identify(message: borrow Message, left: Int, right: Int) -> Int
+uses mem:
+    if matches(message, 0, left):
+        return 0
+    if matches(message, 1, right):
+        return 1
+    return -1
+
+func main() -> Int
+uses alloc, capability, io, mem, tasks:
+    let deliver = Deliver(each: 24)
+    let delivered = mpsc.with_channel<Message, Deliver>(2, deliver)
+    if delivered != 0:
+        return delivered
+    let discard = Discard(sample: 7)
+    let discarded = mpsc.with_channel<Message, Discard>(1, discard)
+    if discarded != 0:
+        return discarded
+    let packed = Packed(sample: 123)
+    return mpsc.with_channel<Int, Packed>(1, packed)

@@ -126,6 +126,21 @@ const WORKER_MAP_OFFSET: i32 = 64
 const WORKER_SIGNAL_OFFSET: i32 = 72
 const WORKER_ARGS_OFFSET: i32 = 96
 const WORKER_ALT_OFFSET: i32 = 73728
+// Two words in the main worker row anchor the current scope's loans.
+const CHANNEL_TABLE_OFFSET: i32 = 80
+const CHANNEL_SEQUENCE_OFFSET: i32 = 88
+const CHANNEL_BYTES: i32 = 64
+const CHANNEL_SLOTS: i32 = 64
+const CHANNEL_CONTROL_WORDS: i32 = 9
+const CHANNEL_CONTROL_STATE: i32 = 28
+const CHANNEL_FINALIZED: i32 = 2
+const CHANNEL_SCOPE: i32 = 8
+const CHANNEL_TYPE_LOW: i32 = 16
+const CHANNEL_TYPE_HIGH: i32 = 24
+const CHANNEL_CONTROL: i32 = 32
+const CHANNEL_DATA: i32 = 40
+const CHANNEL_CAPACITY: i32 = 48
+const CHANNEL_STRIDE: i32 = 52
 const WORKER_MAP_BYTES: i32 = 143360
 const THREAD_STACK_BYTES: i32 = 65536
 const NORMAL_STACK_MAP_BYTES: i32 = 73728
@@ -398,6 +413,150 @@ func unmap_future_frame(address: usize, bytes: i32) -> void
 uses io:
     if call_linux(SYS_MUNMAP, address, bytes as usize, 0usize, 0usize) < 0i64:
         exit_process(70)
+
+func release_scope_channels(scheduler: *mut u8) -> void
+uses io, link:
+    let main = worker_row(scheduler, 0)
+    let table = read_address(main, CHANNEL_TABLE_OFFSET)
+    if has_frame(table):
+        write_address(main, CHANNEL_TABLE_OFFSET, 0usize)
+        unsafe:
+            unmap_future_frame(table as usize, CHANNEL_SLOTS * CHANNEL_BYTES)
+
+func channel_row(table: *mut u8, slot: i32) -> *mut u8
+uses link:
+    unsafe:
+        return table.offset((slot * CHANNEL_BYTES) as isize)
+
+// Closing an open channel in user mode wakes its blocked senders before the
+// scheduler waits for them. Never acquire a channel gate under the turn lock.
+func scope_channels_pending(scheduler: *mut u8) -> bool
+uses link:
+    let table = read_address(worker_row(scheduler, 0), CHANNEL_TABLE_OFFSET)
+    if !has_frame(table):
+        return false
+    var i = 0
+    while i < CHANNEL_SLOTS:
+        let channel = channel_row(table, i)
+        if read_frame_word(channel, 0) != 0u64:
+            unsafe:
+                let control = read_frame_word(channel, CHANNEL_CONTROL) as *mut u8
+                if read_field(control, CHANNEL_CONTROL_STATE) != CHANNEL_FINALIZED:
+                    return true
+        i += 1
+    return false
+
+// Only the scope owner can register a loan. The library retains both backings
+// until scope close has drained every thread and removed the table.
+@export("__tetra_actor_channel_open_linux")
+func channel_open(scheduler: *mut u8, request: *mut u8) -> u64
+uses io, link:
+    if read_field(scheduler, CURRENT_ACTOR_OFFSET) != 0:
+        return 0u64
+    let owner = actor_row(read_address(scheduler, 0), 0)
+    let scope = read_frame_word(request, -8) << 32 | read_frame_word(request, 0) as u32 as u64
+    if !valid_scope(owner, 0, scope) || read_field(owner, SCOPE_STATE_OFFSET) != SCOPE_OPEN:
+        return 0u64
+    if read_field(owner, SCOPE_DEADLINE_OFFSET) != -1:
+        return 0u64
+    let control = read_frame_word(request, -16)
+    let control_count = read_frame_word(request, -24) as i32
+    let data = read_frame_word(request, -32)
+    let capacity = read_frame_word(request, -40) as i32
+    let type_low = read_frame_word(request, -48)
+    let type_high = read_frame_word(request, -56)
+    let stride = read_frame_word(request, -64) as i32
+    if control == 0u64 || control & 3u64 != 0u64 || control_count != CHANNEL_CONTROL_WORDS:
+        return 0u64
+    if data == 0u64:
+        return 0u64
+    if stride <= 0 || capacity <= 0 || capacity > 2147483647 / stride || control == data:
+        return 0u64
+    let main = worker_row(scheduler, 0)
+    let sequence = read_frame_word(main, CHANNEL_SEQUENCE_OFFSET)
+    if sequence == 0xffffffffffffffffu64 >> 6:
+        return 0u64
+    var table = read_address(main, CHANNEL_TABLE_OFFSET)
+    if !has_frame(table):
+        let mapped = map_future_frame(CHANNEL_SLOTS * CHANNEL_BYTES)
+        if mapped < 0i64:
+            return 0u64
+        unsafe:
+            table = mapped as *mut u8
+            write_address(main, CHANNEL_TABLE_OFFSET, mapped as usize)
+    var vacant = -1
+    var i = 0
+    while i < CHANNEL_SLOTS:
+        let row = channel_row(table, i)
+        if read_frame_word(row, 0) == 0u64:
+            if vacant < 0:
+                vacant = i
+        else:
+            let same_control = read_frame_word(row, CHANNEL_CONTROL) == control
+            if same_control || read_frame_word(row, CHANNEL_DATA) == data:
+                return 0u64
+        i = i + 1
+    if vacant < 0:
+        return 0u64
+    let next = sequence + 1u64
+    let ticket = next << 6 | vacant as u64
+    let channel = channel_row(table, vacant)
+    write_frame_word(channel, CHANNEL_SCOPE, scope)
+    write_frame_word(channel, CHANNEL_TYPE_LOW, type_low)
+    write_frame_word(channel, CHANNEL_TYPE_HIGH, type_high)
+    write_frame_word(channel, CHANNEL_CONTROL, control)
+    write_frame_word(channel, CHANNEL_DATA, data)
+    write_field(channel, CHANNEL_CAPACITY, capacity)
+    write_field(channel, CHANNEL_STRIDE, stride)
+    write_frame_word(main, CHANNEL_SEQUENCE_OFFSET, next)
+    write_frame_word(channel, 0, ticket)
+    return ticket
+
+func find_scope_channel(scheduler: *mut u8, ticket: u64, low: u64, high: u64) -> *mut u8
+uses link:
+    unsafe:
+        let absent = 0usize as *mut u8
+        let table = read_address(worker_row(scheduler, 0), CHANNEL_TABLE_OFFSET)
+        if !has_frame(table) || ticket == 0u64:
+            return absent
+        let channel = channel_row(table, (ticket & (CHANNEL_SLOTS - 1) as u64) as i32)
+        let same_ticket = read_frame_word(channel, 0) == ticket
+        if !same_ticket || read_frame_word(channel, CHANNEL_TYPE_LOW) != low:
+            return absent
+        if read_frame_word(channel, CHANNEL_TYPE_HIGH) != high:
+            return absent
+        let scope = read_frame_word(channel, CHANNEL_SCOPE)
+        let actors = read_address(scheduler, 0)
+        let owner = actor_row(actors, 0)
+        if !valid_scope(owner, 0, scope):
+            return absent
+        let index = read_field(scheduler, CURRENT_ACTOR_OFFSET)
+        if index != 0:
+            let child = actor_row(actors, index)
+            let frame = read_address(child, FUTURE_FRAME_OFFSET)
+            if !has_frame(frame) || read_field(frame, FRAME_THREAD_WORKER_OFFSET) <= 0:
+                return absent
+            let matches_owner = read_field(frame, FRAME_OWNER_OFFSET) as u32 == scope as u32
+            if !matches_owner || read_field(frame, FRAME_SCOPE_OFFSET) as u64 != scope >> 32:
+                return absent
+        return channel
+
+@export("__tetra_actor_channel_control_linux")
+func channel_control(scheduler: *mut u8, ticket: u64, low: u64, high: u64) -> u64
+uses link:
+    let channel = find_scope_channel(scheduler, ticket, low, high)
+    if !has_frame(channel):
+        return 0u64
+    return read_frame_word(channel, CHANNEL_CONTROL)
+
+@export("__tetra_actor_channel_slot_linux")
+func channel_slot(scheduler: *mut u8, ticket: u64, low: u64, high: u64, index: i32) -> u64
+uses link:
+    let channel = find_scope_channel(scheduler, ticket, low, high)
+    if !has_frame(channel) || index < 0 || index >= read_field(channel, CHANNEL_CAPACITY):
+        return 0u64
+    return read_frame_word(channel, CHANNEL_DATA) +
+        (index * read_field(channel, CHANNEL_STRIDE)) as u64
 
 func node_socket_option(storage: *mut u8, option: i32, bytes: i32) -> i64
 uses io, link:

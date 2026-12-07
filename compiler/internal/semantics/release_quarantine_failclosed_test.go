@@ -74,6 +74,13 @@ func TestReleaseQuarantineFloatLiteralIsInert(t *testing.T) {
 	}
 }
 
+func TestReleaseQuarantineUnitIsInert(t *testing.T) {
+	literal := &frontend.UnitExpr{}
+	if releaseQuarantineExprContainsControlFlow(literal) || failClosedMaterializes(t, literal) {
+		t.Fatal("the unit value in a void return has no internal control flow or owner")
+	}
+}
+
 func TestReleaseQuarantineControlFlowClosureFailsClosed(t *testing.T) {
 	// A closure carries its own FuncDecl body and this walker never enters it,
 	// so the closure counts as control flow whatever the body holds.

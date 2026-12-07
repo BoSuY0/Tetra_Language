@@ -652,7 +652,7 @@ func releaseQuarantineExprContainsControlFlow(expr frontend.Expr) bool {
 	case nil:
 		return false
 	case *frontend.IdentExpr, *frontend.NumberExpr, *frontend.FloatExpr, *frontend.StringLitExpr,
-		*frontend.BoolLitExpr, *frontend.NoneLitExpr,
+		*frontend.BoolLitExpr, *frontend.NoneLitExpr, *frontend.UnitExpr,
 		*frontend.SomePatternExpr, *frontend.EnumCasePatternExpr:
 		// Leaves. A literal, a name and a pattern head hold no nested
 		// expression, so none of them can hide control flow.
@@ -915,7 +915,7 @@ func releaseQuarantineExprMaterializesLifecycle(
 	case nil:
 		return false
 	case *frontend.IdentExpr, *frontend.NumberExpr, *frontend.FloatExpr, *frontend.StringLitExpr,
-		*frontend.BoolLitExpr, *frontend.NoneLitExpr,
+		*frontend.BoolLitExpr, *frontend.NoneLitExpr, *frontend.UnitExpr,
 		*frontend.SomePatternExpr, *frontend.EnumCasePatternExpr:
 		// Leaves. Naming or reading a value allocates nothing; only the call
 		// that produced it can materialise a lifecycle, and that call is

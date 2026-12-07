@@ -1395,6 +1395,27 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnSlots:       2,
 			ReturnRegionParam: regionNone,
 		},
+		ScopedChannelOpen: {
+			ReturnType:        "u64",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		ScopedChannelControl: {
+			ReturnType:        "[]i32",
+			ReturnSlots:       2,
+			ReturnOwnership:   "borrow",
+			ReturnRegionParam: regionNone,
+		},
+		ScopedChannelSend: {
+			ReturnType:        "bool",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		ScopedChannelReceive: {
+			ReturnType:        "bool",
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
 		"core.select": {
 			ReturnType:        "i32",
 			ReturnSlots:       1,
@@ -2139,7 +2160,8 @@ func builtinNeedsUnsafe(name string, argRegions []int) bool {
 		"core.sym_addr",
 		"core.ctx_switch",
 		"core.actor_ref_local",
-		"core.actor_ref_slot":
+		"core.actor_ref_slot", ScopedChannelOpen, ScopedChannelControl,
+		ScopedChannelSend, ScopedChannelReceive:
 		return true
 	case "core.island_make_u8",
 		"core.island_make_u16",
@@ -3808,6 +3830,10 @@ func builtinEffects(name string) []string {
 		effects = []string{"tasks"}
 	case ScopedThreadStart:
 		effects = []string{"mem", "tasks"}
+	case ScopedChannelOpen:
+		effects = []string{"io", "mem"}
+	case ScopedChannelControl, ScopedChannelSend, ScopedChannelReceive:
+		effects = []string{"mem"}
 	case "core.task_group_open",
 		"core.task_group_close",
 		"core.task_group_cancel",

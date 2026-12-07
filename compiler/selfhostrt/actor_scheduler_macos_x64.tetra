@@ -236,6 +236,12 @@ func publish_work(_scheduler: *mut u8) -> void:
 func publish_changes(_scheduler: *mut u8) -> void:
     return
 
+func release_scope_channels(_scheduler: *mut u8) -> void:
+    return
+
+func scope_channels_pending(_scheduler: *mut u8) -> bool:
+    return false
+
 func grow_actor_pool(_scheduler: *mut u8, _limit: i32, _count: i32) -> void
 uses io, link:
     exit_process(70)

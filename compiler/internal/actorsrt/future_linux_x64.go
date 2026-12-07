@@ -73,6 +73,9 @@ func emitLinuxActorFutures(
 func emitLinuxActorSchedulerCall(
 	e *x64.Emitter, target string, args int, patches *[]callPatch,
 ) {
+	if args >= 4 {
+		e.Emit(0x49, 0x89, 0xc8) // mov r8, rcx
+	}
 	if args >= 3 {
 		e.Emit(0x48, 0x89, 0xd1) // mov rcx, rdx
 	}
