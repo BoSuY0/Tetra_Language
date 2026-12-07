@@ -15,7 +15,7 @@ func managedBackingPutProof(
 	if sig.ReleaseLifecycleUnsupported == ReleaseLifecycleUnsupportedAggregateTransferV1 {
 		sig.ReleaseLifecycleUnsupported = ""
 	}
-	if fn.Closure || !managedBackingScalarFrame(sig) {
+	if fn == nil || fn.Closure || !managedBackingScalarFrame(sig) {
 		return 0, "", false
 	}
 	index, element, carrier := managedBackingParameters(sig, types)
@@ -30,10 +30,10 @@ func managedBackingPutProof(
 	}
 	root := fn.Params[index].Name
 	owner := joinResourcePath(root, field.Name)
-	canPut := func(stmt frontend.Stmt, length string) bool {
+	canPut := func(stmt frontend.Stmt, head *frontend.AssignStmt, length string) bool {
 		return managedBackingPutStatement(
-			stmt, owner, length, fn.Params[element].Name, field.TypeName,
-			funcs, types, module, imports,
+			stmt, head, owner, root, length, fn.Params[element].Name, field.TypeName,
+			types[carrierType], funcs, types, module, imports,
 		)
 	}
 	call, direct := managedBackingPutCall(fn.Body, root, types[carrierType], canPut)
@@ -49,21 +49,27 @@ func managedBackingPutProof(
 // path stores it in the same backing and increments the length.
 func managedBackingPutCall(
 	body []frontend.Stmt, root string, carrier *TypeInfo,
-	canPut func(frontend.Stmt, string) bool,
+	canPut func(frontend.Stmt, *frontend.AssignStmt, string) bool,
 ) (*frontend.CallExpr, bool) {
 	if len(body) < 4 {
 		return nil, false
 	}
-	for _, stmt := range body[:len(body)-4] {
+	guardAt := len(body) - 4
+	var head *frontend.AssignStmt
+	if update, assigned := body[guardAt].(*frontend.AssignStmt); assigned && guardAt > 0 {
+		// The front insertion form updates the head immediately after reserve.
+		head, guardAt = update, guardAt-1
+	}
+	for _, stmt := range body[:guardAt] {
 		guard, guarded := stmt.(*frontend.IfStmt)
 		if !guarded || !managedBackingFalseExit(guard) || !OwnedSliceBranchPlainReadV2(guard.Cond) {
 			return nil, false
 		}
 	}
-	body = body[len(body)-4:]
-	guard, guarded := body[0].(*frontend.IfStmt)
-	advance, advanced := body[2].(*frontend.AssignStmt)
-	complete, returned := body[3].(*frontend.ReturnStmt)
+	guard, guarded := body[guardAt].(*frontend.IfStmt)
+	storeAt := len(body) - 3
+	advance, advanced := body[storeAt+1].(*frontend.AssignStmt)
+	complete, returned := body[storeAt+2].(*frontend.ReturnStmt)
 	if !guarded || !advanced || !returned || !managedBackingFalseExit(guard) ||
 		!returnBoolean(complete, true) {
 		return nil, false
@@ -79,14 +85,15 @@ func managedBackingPutCall(
 	}
 	length, _ := aggregateCollectionBirthPathV1(advance.Target)
 	member, field := strings.CutPrefix(length, root+".")
-	if !field || carrier.FieldMap[member].TypeName != "i32" || !canPut(body[1], length) {
+	if !field || carrier.FieldMap[member].TypeName != "i32" || !canPut(body[storeAt], head, length) {
 		return nil, false
 	}
 	return call, true
 }
 
 func managedBackingPutStatement(
-	stmt frontend.Stmt, backing, length, source, backingType string,
+	stmt frontend.Stmt, head *frontend.AssignStmt, backing, root, length, source, backingType string,
+	carrier *TypeInfo,
 	funcs map[string]FuncSig, types map[string]*TypeInfo, module string, imports map[string]string,
 ) bool {
 	switch put := stmt.(type) {
@@ -95,12 +102,19 @@ func managedBackingPutStatement(
 		if !indexed || put.CompoundValue != nil || !collectionFieldIdentV1(put.Value, source) {
 			return false
 		}
-		base, _ := aggregateCollectionBirthPathV1(target.Base)
-		index, _ := aggregateCollectionBirthPathV1(target.Index)
-		return base == backing && index == length
+		if !managedRingPathIs(target.Base, backing) {
+			return false
+		}
+		if head == nil {
+			return managedRingPathIs(target.Index, length) ||
+				managedRingPosition(target.Index, backing, root, length, length, carrier)
+		}
+		first, _ := aggregateCollectionBirthPathV1(target.Index)
+		return first != length && managedRingScalarField(first, root, carrier) &&
+			managedRingHeadStep(head, backing, first, first, true)
 	case *frontend.ExprStmt:
 		call, direct := put.Expr.(*frontend.CallExpr)
-		if !direct || !OwnedSliceBranchArmArgsPlainV2(call) {
+		if head != nil || !direct || !OwnedSliceBranchArmArgsPlainV2(call) {
 			return false
 		}
 		name, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)

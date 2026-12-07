@@ -99,12 +99,13 @@ func forwardManagedBackingInout(
 		return 0, false
 	}
 	root := fn.Params[index].Name
-	if managedBackingDropPrefixFrame(fn.Body, root, field, types[carrierType]) {
-		state.managedBackingInoutPath = joinResourcePath(root, field.Name)
-		return index, true
-	}
 	scalarRead := func(expr frontend.Expr) bool {
 		return managedBackingScalarInitializer(expr, funcs, module, imports)
+	}
+	if managedBackingDropPrefixFrame(fn.Body, root, field, types[carrierType]) ||
+		managedBackingDropRingFrame(fn.Body, root, field, types[carrierType], locals, scalarRead) {
+		state.managedBackingInoutPath = joinResourcePath(root, field.Name)
+		return index, true
 	}
 	call, direct := managedBackingForwardCall(fn.Body, locals, scalarRead)
 	if !direct || !managedBackingForwardTarget(
@@ -255,26 +256,32 @@ func managedBackingForwardCall(
 	if !direct {
 		return nil, false
 	}
-	for _, stmt := range body[:last] {
+	return call, managedBackingScalarPrelude(body[:last], locals, scalarRead)
+}
+
+func managedBackingScalarPrelude(
+	stmts []frontend.Stmt, locals map[string]LocalInfo, scalarRead func(frontend.Expr) bool,
+) bool {
+	for _, stmt := range stmts {
 		switch val := stmt.(type) {
 		case *frontend.LetStmt:
 			if !managedBackingScalar(locals[val.Name].TypeName) || !scalarRead(val.Value) {
-				return nil, false
+				return false
 			}
 		case *frontend.IfStmt:
 			if len(val.Then) != 1 || len(val.Else) != 0 ||
 				!OwnedSliceBranchPlainReadV2(val.Cond) {
-				return nil, false
+				return false
 			}
 			early, returned := val.Then[0].(*frontend.ReturnStmt)
 			if !returned || !OwnedSliceBranchPlainReadV2(early.Value) {
-				return nil, false
+				return false
 			}
 		default:
-			return nil, false
+			return false
 		}
 	}
-	return call, true
+	return true
 }
 
 // A pure scalar helper cannot keep an alias of the backing across writeback.

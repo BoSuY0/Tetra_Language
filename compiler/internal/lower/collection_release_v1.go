@@ -183,9 +183,13 @@ func (l *lowerer) setCollectionDropScratch(instr *ir.IRInstr, length int) {
 	instr.CollectionAddressLocal = scratch + 2
 }
 
-func (l *lowerer) lowerCollectionDropPrefix(call *frontend.CallExpr) (int, error) {
-	if len(call.Args) != 2 {
-		return 0, lowerUnsupportedError(call.At, "collection prefix drop needs two operands")
+func (l *lowerer) lowerCollectionDrop(call *frontend.CallExpr, span bool) (int, error) {
+	count := 2
+	if span {
+		count = 3
+	}
+	if len(call.Args) != count {
+		return 0, lowerUnsupportedError(call.At, "collection drop needs %d operands", count)
 	}
 	name, err := l.inferExprType(call.Args[0])
 	if err != nil {
@@ -199,16 +203,32 @@ func (l *lowerer) lowerCollectionDropPrefix(call *frontend.CallExpr) (int, error
 		l.allocatorAuthorityLocal < 0) {
 		return 0, lowerUnsupportedError(call.At, "collection prefix drop needs a memory binding")
 	}
-	for index, typ := range []string{name, "i32"} {
-		slots, err := l.lowerExprAs(call.Args[index], typ)
+	for index, arg := range call.Args {
+		typ, expected := "i32", 1
+		if index == 0 {
+			typ, expected = name, 2
+		}
+		slots, err := l.lowerExprAs(arg, typ)
 		if err != nil {
 			return 0, err
 		}
-		if slots != 2-index {
-			return 0, lowerUnsupportedError(call.At, "invalid collection prefix drop operands")
+		if slots != expected {
+			return 0, lowerUnsupportedError(call.At, "invalid collection drop operands")
 		}
 	}
-	l.emit(ir.IRInstr{Kind: ir.IRSlicePrefix, Pos: call.At})
+	view := ir.IRInstr{Kind: ir.IRSlicePrefix, Pos: call.At}
+	if span {
+		view.Kind = ir.IRSliceWindow
+		switch {
+		case managed:
+			view.CollectionStride = width
+		case width == 4:
+			view.Imm = 2
+		case width == 2:
+			view.Imm = 1
+		}
+	}
+	l.emit(view)
 	length := l.allocScratchSlots(1)
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: length, Pos: call.At})
 	if !managed {

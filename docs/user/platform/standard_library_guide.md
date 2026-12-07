@@ -737,8 +737,15 @@ unused owned element and leaves the vector unchanged. See `examples/stdlib/owned
 `vector.clear` drops initialized owned elements before it returns and keeps the allocated
 capacity. `vector.pop` and `vector.remove` transfer an element to the caller as an optional
 value. They keep capacity, and `remove` preserves the order of the remaining elements.
-End any borrowed view before removing or clearing owned elements. Other vector mutations and
-the other growing containers still support scalar elements only.
+`vector.get`, `vector.next`, and `vector.as_slice` borrow initialized elements.
+
+On the same target, `deque.new` also supports owned elements, including `String`, `[]u8`, and
+flat records with heap-owned fields. `deque.push_front` and `deque.push_back` consume an owned
+element. `deque.reserve` preserves element order when the backing grows, even if the live range
+wraps. Both pop functions transfer ownership. `deque.get` borrows an element by logical index.
+`deque.clear` drops all live elements and keeps the allocated backing. End a borrowed view
+before changing its container. `vector.set`, the binary heap, the hash table, and the B-tree
+still support scalar elements only.
 See `examples/stdlib/production_collections.tetra` and
 `examples/stdlib/collection_growth.tetra`.
 

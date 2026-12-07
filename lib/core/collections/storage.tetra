@@ -1,6 +1,24 @@
 // Backing allocation for collections that own elements.
 module lib.core.collections.storage
 
+pub func capacity_limit<T>(maximum: Int) -> Int:
+    let limit = core.collection_capacity_limit<T>()
+    if limit < maximum:
+        return limit
+    return maximum
+
+pub func capacity_for(current: Int, required: Int, limit: Int) -> Int:
+    var size = 4
+    if current > limit / 2:
+        size = limit
+    else if current >= 4:
+        size = current * 2
+    if size < required:
+        size = required
+    if size > limit:
+        return limit
+    return size
+
 // Allocate a backing of the requested capacity and move the initialized prefix.
 // The caller keeps the old backing and can release it independently.
 pub func reallocate<T>(source: inout []T, used: Int, capacity: Int) -> []T
@@ -14,4 +32,32 @@ uses alloc, mem:
 pub func resize<T>(items: inout []T, used: Int, capacity: Int) -> Int
 uses alloc, mem:
     items = reallocate<T>(items, used, capacity)
+    return items.len
+
+// Count the elements before the circular range reaches the end of the backing.
+pub func ring_tail(first: Int, used: Int, capacity: Int) -> Int:
+    let available = capacity - first
+    if used < available:
+        return used
+    return available
+
+// Grow without changing the head index. Move the wrapped part into the new
+// space first, then keep any remainder at the start of the backing.
+func reallocate_ring<T>(source: inout []T, first: Int, used: Int, capacity: Int) -> []T
+uses alloc, mem:
+    let previous = source.len
+    let tail = ring_tail(first, used, previous)
+    let wrapped = used - tail
+    let extended = ring_tail(previous, wrapped, capacity)
+    var destination = core.collection_new<T>(capacity)
+    core.collection_transfer(destination, first, source, first, tail)
+    core.collection_transfer(destination, previous, source, 0, extended)
+    core.collection_transfer(destination, 0, source, extended, wrapped - extended)
+    return destination
+
+// Replace a backing without moving its head index. Capacity must not shrink,
+// and the given circular range must contain live elements.
+pub func resize_ring<T>(items: inout []T, first: Int, used: Int, capacity: Int) -> Int
+uses alloc, mem:
+    items = reallocate_ring<T>(items, first, used, capacity)
     return items.len

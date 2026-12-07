@@ -2149,8 +2149,7 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			case ir.IRSliceWindow, ir.IRSlicePrefix, ir.IRSliceSuffix:
 				if err := emitSliceView(
 					e,
-					instr.Kind,
-					byte(instr.Imm),
+					instr,
 					pop,
 					push,
 					&stackDepth,
@@ -4053,8 +4052,7 @@ func rawSliceMaxElements(shift int32) int32 {
 
 func emitSliceView(
 	e *x64.Emitter,
-	kind ir.IRInstrKind,
-	shift byte,
+	instr ir.IRInstr,
 	pop func(int) error,
 	push func(int),
 	stackDepth *int,
@@ -4062,8 +4060,13 @@ func emitSliceView(
 	importPatches *[]x64obj.ImportPatch,
 ) error {
 	failPatches := []int{}
-	switch kind {
+	shift := byte(instr.Imm)
+	switch instr.Kind {
 	case ir.IRSliceWindow:
+		stride := instr.CollectionStride
+		if stride != 0 && (stride%8 != 0 || stride > 0x7fffffff || instr.Imm != 0) {
+			return fmt.Errorf("x64 backend: invalid collection window stride")
+		}
 		if err := pop(4); err != nil {
 			return err
 		}
@@ -4081,7 +4084,9 @@ func emitSliceView(
 		e.SubEcxEdx()
 		e.CmpR8dEcx()
 		failPatches = append(failPatches, e.JgRel32())
-		if shift > 0 {
+		if stride != 0 {
+			e.ImulRdxImm32(stride)
+		} else if shift > 0 {
 			e.ShlRdxImm8(shift)
 		}
 		e.AddRaxRdx()
@@ -4127,7 +4132,7 @@ func emitSliceView(
 		push(2)
 		return patchSliceViewFailure(e, failPatches, failStackDepth, abi, importPatches)
 	default:
-		return fmt.Errorf("x64 backend: unsupported slice view kind %v", kind)
+		return fmt.Errorf("x64 backend: unsupported slice view kind %v", instr.Kind)
 	}
 }
 

@@ -1,6 +1,7 @@
 // A circular buffer with amortized constant-time insertion at either end.
 module lib.core.collections.deque
 
+import lib.core.collections.storage as storage
 import lib.core.collections.vector as vector
 
 pub struct VecDeque<T>:
@@ -10,8 +11,10 @@ pub struct VecDeque<T>:
 
 pub func new<T>() -> VecDeque<T>
 uses alloc, mem:
-    let storage = core.slice_new<T>(4)
-    return VecDeque<T>(items: storage, first: 0, len: 0)
+    let limit = storage.capacity_limit<T>(vector.MAX_CAPACITY)
+    let capacity = storage.capacity_for(0, 0, limit)
+    let result = VecDeque<T>(items: core.collection_new<T>(capacity), first: 0, len: 0)
+    return result
 
 func physical<T>(deque: borrow VecDeque<T>, index: Int) -> Int:
     let start = deque.first + index
@@ -28,71 +31,105 @@ uses alloc, mem:
         i += 1
     return VecDeque<T>(items: storage, first: 0, len: deque.len)
 
-func grow<T>(deque: inout VecDeque<T>, capacity: Int) -> Bool
+func grow_packed<T>(deque: inout VecDeque<T>, capacity: Int) -> Bool
 uses alloc, mem:
     deque = rebuild<T>(deque, capacity)
     return true
 
+func grow_owned<T>(deque: inout VecDeque<T>, capacity: Int) -> Bool
+uses alloc, mem:
+    let changed = storage.resize_ring<T>(deque.items, deque.first, deque.len, capacity)
+    return changed == capacity
+
+// Reserve room for this many additional elements. On false, keep the deque unchanged.
 pub func reserve<T>(deque: inout VecDeque<T>, additional: Int) -> Bool
 uses alloc, mem:
-    if additional < 0 || additional > vector.MAX_CAPACITY - deque.len:
-        return false
-    let required = deque.len + additional
+    let used = deque.len
     let current = deque.items.len
+    if used < 0:
+        return false
+    if used > current:
+        return false
+    if additional < 0:
+        return false
+    let limit = storage.capacity_limit<T>(vector.MAX_CAPACITY)
+    if additional > limit - used:
+        return false
+    let required = used + additional
     if required <= current:
         return true
-    var capacity = current * 2
-    if capacity > vector.MAX_CAPACITY:
-        capacity = vector.MAX_CAPACITY
-    if capacity < required:
-        capacity = required
-    return grow<T>(deque, capacity)
+    let capacity = storage.capacity_for(current, required, limit)
+    return core.collection_dispatch<T>(grow_packed, grow_owned, deque, capacity)
 
-pub func push_back<T>(deque: inout VecDeque<T>, value: T) -> Bool
+pub func push_back<T>(deque: inout VecDeque<T>, value: move T) -> Bool
 uses alloc, mem:
     if !reserve<T>(deque, 1):
         return false
-    let i = physical<T>(deque, deque.len)
-    deque.items[i] = value
+    deque.items[(deque.first + deque.len) % deque.items.len] = value
     deque.len += 1
     return true
 
-pub func push_front<T>(deque: inout VecDeque<T>, value: T) -> Bool
+pub func push_front<T>(deque: inout VecDeque<T>, value: move T) -> Bool
 uses alloc, mem:
     if !reserve<T>(deque, 1):
         return false
-    if deque.first == 0:
-        deque.first = deque.items.len
-    deque.first -= 1
+    deque.first = (deque.first + deque.items.len - 1) % deque.items.len
     deque.items[deque.first] = value
     deque.len += 1
     return true
 
 pub func pop_back<T>(deque: inout VecDeque<T>) -> T?
 uses mem:
-    if deque.len == 0:
+    if deque.len <= 0:
         return none
-    deque.len -= 1
-    return deque.items[physical<T>(deque, deque.len)]
+    if deque.len > deque.items.len:
+        return none
+    let last = deque.len - 1
+    let position = (deque.first + last) % deque.items.len
+    let value: T = deque.items[position]
+    deque.len = last
+    return value
 
 pub func pop_front<T>(deque: inout VecDeque<T>) -> T?
 uses mem:
-    if deque.len == 0:
+    if deque.len <= 0:
         return none
-    let value: T = deque.items[deque.first]
-    deque.len -= 1
-    deque.first += 1
-    if deque.first == deque.items.len:
-        deque.first = 0
+    if deque.len > deque.items.len:
+        return none
+    let last = deque.len - 1
+    let position = deque.first
+    let value: T = deque.items[position]
+    deque.first = (position + 1) % deque.items.len
+    deque.len = last
     return value
 
-pub func get<T>(deque: borrow VecDeque<T>, index: Int) -> T?
+// Bind the result before reading an owned element. The deque keeps ownership.
+pub func get<T>(deque: borrow VecDeque<T>, index: Int) -> borrow T?
 uses mem:
-    if index < 0 || index >= deque.len:
+    if index < 0 || index >= deque.len || index >= deque.items.len:
         return none
     return deque.items[physical<T>(deque, index)]
 
-pub func clear<T>(deque: inout VecDeque<T>) -> Int:
+func clear_packed<T>(deque: inout VecDeque<T>) -> Int:
     deque.first = 0
     deque.len = 0
     return 0
+
+func clear_owned<T>(deque: inout VecDeque<T>) -> Int
+uses mem:
+    if deque.len < 0:
+        return -1
+    if deque.len > deque.items.len:
+        return -1
+    let tail = storage.ring_tail(deque.first, deque.len, deque.items.len)
+    let wrapped = deque.len - tail
+    core.__collection_drop_prefix_internal(deque.items, wrapped)
+    core.__collection_drop_span_internal(deque.items, deque.first, tail)
+    deque.first = 0
+    deque.len = 0
+    return 0
+
+// Drop the live elements without reallocating the backing.
+pub func clear<T>(deque: inout VecDeque<T>) -> Int
+uses mem:
+    return core.collection_dispatch<T>(clear_packed, clear_owned, deque)

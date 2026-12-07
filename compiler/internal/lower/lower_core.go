@@ -7642,6 +7642,14 @@ func (l *lowerer) clearIslandSliceLocalTree(
 	prefix string,
 	pos frontend.Position,
 ) {
+	l.clearIslandSliceLocalTreeExcept(prefix, nil, pos)
+}
+
+func (l *lowerer) clearIslandSliceLocalTreeExcept(
+	prefix string,
+	retained map[string]bool,
+	pos frontend.Position,
+) {
 	paths := make([]string, 0, len(l.islandSliceOwnerTokens))
 	for path := range l.islandSliceOwnerTokens {
 		paths = append(paths, path)
@@ -7649,7 +7657,7 @@ func (l *lowerer) clearIslandSliceLocalTree(
 	sort.Strings(paths)
 	for _, path := range paths {
 		tokenLocal := l.islandSliceOwnerTokens[path]
-		if path != prefix && !strings.HasPrefix(path, prefix+".") {
+		if retained[path] || (path != prefix && !strings.HasPrefix(path, prefix+".")) {
 			continue
 		}
 		// Reachable as soon as a release binding is anchored at a dotted path:
@@ -7662,7 +7670,7 @@ func (l *lowerer) clearIslandSliceLocalTree(
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: tokenLocal, Pos: pos})
 	}
 	for path := range l.islandSliceLocals {
-		if path == prefix || strings.HasPrefix(path, prefix+".") {
+		if !retained[path] && (path == prefix || strings.HasPrefix(path, prefix+".")) {
 			delete(l.islandSliceLocals, path)
 		}
 	}
@@ -10868,10 +10876,10 @@ func (l *lowerer) emitInoutSliceOwnerWritebacks(
 		owner           string
 		tokenLocal      int
 		snapshotLocal   int
-		exact           bool
 	}
 	plans := make([]writebackPlan, 0)
 	destinationRoots := make([]string, 0, len(destinations))
+	identityLeaves := make(map[string]bool)
 	for _, paramIndex := range destinations {
 		if paramIndex < 0 || paramIndex >= len(call.Args) {
 			continue
@@ -10892,18 +10900,13 @@ func (l *lowerer) emitInoutSliceOwnerWritebacks(
 		sort.Strings(leaves)
 		for _, leaf := range leaves {
 			dstPath := joinIslandSlicePath(dst, leaf)
-			plan := writebackPlan{
-				destinationPath: dstPath,
-				tokenLocal:      l.ensureIslandSliceOwnerToken(dstPath, pos),
-				snapshotLocal:   -1,
-			}
 			provenances := summary[leaf]
 			if len(provenances) != 1 {
 				return conditionalInoutSliceOwnerTokenABIError(pos, dstPath)
 			}
 			provenance := provenances[0]
 			if provenance.ParamIndex == semantics.SummaryParamNone {
-				plans = append(plans, plan)
+				l.ensureIslandSliceOwnerToken(dstPath, pos)
 				continue
 			}
 			if provenance.ParamIndex < 0 || provenance.ParamIndex >= len(call.Args) {
@@ -10914,29 +10917,31 @@ func (l *lowerer) emitInoutSliceOwnerWritebacks(
 				return conditionalInoutSliceOwnerTokenABIError(pos, dstPath)
 			}
 			source = joinIslandSlicePath(source, provenance.ParamPath)
-			plan.owner = l.islandSliceLocals[source]
-			if sourceToken, found := l.islandSliceOwnerTokens[source]; found {
-				plan.snapshotLocal = l.allocScratchSlots(1)
-				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: sourceToken, Pos: pos})
-				l.emit(ir.IRInstr{
-					Kind:  ir.IRStoreLocal,
-					Local: plan.snapshotLocal,
-					Pos:   pos,
-				})
-				plan.exact = true
-			} else {
+			if source == dstPath {
+				// Identity writeback keeps the canonical token slot dominant across
+				// branches. A replacement scratch slot may be unset on another path.
+				identityLeaves[dstPath] = true
+				continue
+			}
+			sourceToken, found := l.islandSliceOwnerTokens[source]
+			if !found {
 				return conditionalInoutSliceOwnerTokenABIError(pos, dstPath)
 			}
+			plan := writebackPlan{
+				destinationPath: dstPath,
+				owner:           l.islandSliceLocals[source],
+				tokenLocal:      l.ensureIslandSliceOwnerToken(dstPath, pos),
+				snapshotLocal:   l.allocScratchSlots(1),
+			}
+			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: sourceToken, Pos: pos})
+			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: plan.snapshotLocal, Pos: pos})
 			plans = append(plans, plan)
 		}
 	}
 	for _, root := range destinationRoots {
-		l.clearIslandSliceLocalTree(root, pos)
+		l.clearIslandSliceLocalTreeExcept(root, identityLeaves, pos)
 	}
 	for _, plan := range plans {
-		if !plan.exact {
-			continue
-		}
 		if plan.owner != "" {
 			l.islandSliceLocals[plan.destinationPath] = plan.owner
 		}

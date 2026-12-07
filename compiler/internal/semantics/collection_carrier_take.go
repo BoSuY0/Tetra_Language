@@ -7,7 +7,7 @@ import (
 )
 
 // ManagedBackingTake identifies the one owned element removed from a checked
-// logical prefix. The caller lends the backing and gets that same claim back.
+// backing. The caller lends the backing and gets that same claim back.
 type ManagedBackingTake struct {
 	Parameter int
 	Backing   FieldInfo
@@ -43,9 +43,9 @@ func ManagedBackingTakeResult(sig FuncSig, types map[string]*TypeInfo) (int, Fie
 		managedBackingIdentityPath(sig, index) == field.Name
 }
 
-// ProveManagedBackingTake admits one final take at length minus one, followed
-// by publication of that exact index as the new length. Before the take the
-// frame may return none or rotate live elements to bring one to the tail.
+// ProveManagedBackingTake admits one final take from a prefix or circular
+// range, followed by publishing its new length. Before the take the frame
+// may return none. A prefix may rotate a live element to its tail.
 func ProveManagedBackingTake(
 	fn *frontend.FuncDecl, sig FuncSig, types map[string]*TypeInfo,
 ) (ManagedBackingTake, bool) {
@@ -60,6 +60,10 @@ func ProveManagedBackingTake(
 	}
 	root := fn.Params[param].Name
 	takeAt := len(fn.Body) - 3
+	var head *frontend.AssignStmt
+	if step, assigned := fn.Body[takeAt].(*frontend.AssignStmt); assigned {
+		head, takeAt = step, takeAt-1
+	}
 	lastAt := 0
 	for ; lastAt < takeAt; lastAt++ {
 		guard, guarded := fn.Body[lastAt].(*frontend.IfStmt)
@@ -83,8 +87,8 @@ func ProveManagedBackingTake(
 	}
 	last, lastOK := fn.Body[lastAt].(*frontend.LetStmt)
 	value, valueOK := fn.Body[takeAt].(*frontend.LetStmt)
-	shrink, shrinkOK := fn.Body[takeAt+1].(*frontend.AssignStmt)
-	ret, retOK := fn.Body[takeAt+2].(*frontend.ReturnStmt)
+	shrink, shrinkOK := fn.Body[len(fn.Body)-2].(*frontend.AssignStmt)
+	ret, retOK := fn.Body[len(fn.Body)-1].(*frontend.ReturnStmt)
 	if !lastOK || !valueOK || !shrinkOK || !retOK || last.Mutable || value.Mutable ||
 		shrink.CompoundValue != nil || !collectionFieldIdentV1(shrink.Value, last.Name) ||
 		!collectionFieldIdentV1(ret.Value, value.Name) {
@@ -92,8 +96,7 @@ func ProveManagedBackingTake(
 	}
 	minus, subtracts := last.Value.(*frontend.BinaryExpr)
 	index, indexed := value.Value.(*frontend.IndexExpr)
-	if !subtracts || minus.Op != frontend.TokenMinus || !indexed ||
-		!collectionFieldIdentV1(index.Index, last.Name) {
+	if !subtracts || minus.Op != frontend.TokenMinus || !indexed {
 		return refused, false
 	}
 	one, literal := minus.Right.(*frontend.NumberExpr)
@@ -101,10 +104,18 @@ func ProveManagedBackingTake(
 	target, _ := aggregateCollectionBirthPathV1(shrink.Target)
 	backing, _ := aggregateCollectionBirthPathV1(index.Base)
 	member, direct := strings.CutPrefix(length, root+".")
+	carrier := types[sig.ParamTypes[param]]
 	if !literal || !one.IsUnsuffixedMagnitude(1) || length != target || !direct ||
-		types[sig.ParamTypes[param]].FieldMap[member].TypeName != "i32" ||
-		backing != joinResourcePath(root, field.Name) ||
-		!managedBackingRotateTail(fn.Body[lastAt+1:takeAt], backing, last.Name) {
+		carrier.FieldMap[member].TypeName != "i32" || backing != joinResourcePath(root, field.Name) {
+		return refused, false
+	}
+	beforeTake := fn.Body[lastAt+1 : takeAt]
+	if head == nil && collectionFieldIdentV1(index.Index, last.Name) {
+		if !managedBackingRotateTail(beforeTake, backing, last.Name) {
+			return refused, false
+		}
+	} else if len(beforeTake) != 1 ||
+		!managedRingTake(beforeTake[0], index, head, backing, root, length, last.Name, carrier) {
 		return refused, false
 	}
 	return ManagedBackingTake{

@@ -11,6 +11,7 @@ const (
 	collectionSwapBuiltin          = "core.collection_swap"
 	collectionTransferBuiltin      = "core.collection_transfer"
 	collectionDropPrefixBuiltin    = "core.__collection_drop_prefix_internal"
+	collectionDropSpanBuiltin      = "core.__collection_drop_span_internal"
 	CollectionCapacityLimitBuiltin = "core.collection_capacity_limit"
 )
 
@@ -128,10 +129,14 @@ func collectionMoveSignature(
 			call.At, "owned %s requires memory runtime v2", builtin,
 		)
 	}
-	if managed && builtin == collectionDropPrefixBuiltin {
+	if managed && (builtin == collectionDropPrefixBuiltin || builtin == collectionDropSpanBuiltin) {
 		if !state.explicitMemoryRuntimeV2 || !OwnedSliceBranchArmArgsPlainV2(call) {
+			part := "prefix"
+			if builtin == collectionDropSpanBuiltin {
+				part = "span"
+			}
 			return empty, ownershipDiagnosticf(
-				call.At, "dropping a collection prefix requires memory runtime v2 and plain operands",
+				call.At, "dropping a collection %s requires memory runtime v2 and plain operands", part,
 			)
 		}
 		arg := call.Args[0]

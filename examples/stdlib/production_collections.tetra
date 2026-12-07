@@ -142,6 +142,12 @@ uses alloc, mem:
             return 22
         if !deque.push_front<u16>(queue, i as u16):
             return 23
+    let peeked = deque.get<u16>(queue, 0)
+    if let head = peeked:
+        if head != 127u16:
+            return 24
+    else:
+        return 24
     for j in 0..<128:
         let first: u16? = deque.pop_front<u16>(queue)
         let last: u16? = deque.pop_back<u16>(queue)
@@ -156,6 +162,10 @@ uses alloc, mem:
         else:
             return 25
     if queue.len != 0:
+        return 26
+    if !deque.push_back<u16>(queue, 42u16):
+        return 26
+    if deque.clear<u16>(queue) != 0 || queue.len != 0:
         return 26
     return 0
 
