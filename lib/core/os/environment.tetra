@@ -2,11 +2,14 @@
 // with all environment access in the process, including access by linked libraries.
 module lib.core.os.environment
 
+import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
 
 pub const MISSING: Int = -2
 pub const TOO_LONG: Int = -7
 pub const INVALID: Int = -22
+pub const INVALID_UTF8: Int = -84
+pub const MAX_TEXT_BYTES: Int = 8388608
 
 extern "C":
     func getenv(name: *const u8) -> *const u8
@@ -20,15 +23,34 @@ extern "C":
 extern "C":
     func __errno_location() -> *const c_int
 
-func valid_name(name: wire.View) -> Bool:
-    if !wire.c_string(name):
+func valid_key(name: wire.View) -> Bool:
+    if name.len <= 0 || !wire.valid_view(name):
         return false
     var i: Int = 0
-    while i < name.len - 1:
-        if wire.view_byte(name, i) == 61:
+    while i < name.len:
+        let byte = wire.view_byte(name, i)
+        if byte == 0 || byte == 61:
             return false
         i = i + 1
     return true
+
+func valid_name(name: wire.View) -> Bool:
+    if name.len < 2 || wire.view_byte(name, name.len - 1) != 0:
+        return false
+    return valid_key(wire.View(data: name.data, len: name.len - 1))
+
+func check_text_key(name: borrow String) -> Int:
+    if name.len > MAX_TEXT_BYTES:
+        return TOO_LONG
+    let label = wire.text_view(name)
+    if !valid_key(label):
+        return INVALID
+    if utf8.invalid_at(label.data, label.len) >= 0:
+        return INVALID_UTF8
+    return 0
+
+func put_c_text(buffer: inout wire.Buffer, at: Int, value: borrow String) -> Bool:
+    return wire.put_text(buffer, at, value) && wire.put_byte(buffer, at + value.len, 0u8)
 
 // Copy a variable into the caller's buffer, including its final NUL. Return the
 // number of bytes before that NUL. Leave the buffer unchanged on error.
@@ -38,13 +60,25 @@ uses io, link:
     let label = wire.text_view(name)
     if !valid_name(label) || capacity <= 0 || !wire.fits(output, offset, capacity):
         return INVALID
+    return read_into(label.data, output, offset, capacity, false)
+
+func read_into(
+    name: *const u8,
+    output: inout wire.Buffer,
+    offset: Int,
+    capacity: Int,
+    verify_text: Bool
+) -> Int
+uses io, link:
     unsafe:
-        let data = getenv(label.data)
+        let data = getenv(name)
         if data as usize == 0usize:
             return MISSING
         var len: Int = 0
         while len < capacity:
             if __method.read(data.offset(len as isize)) == 0u8:
+                if verify_text && utf8.invalid_at(data, len) >= 0:
+                    return INVALID_UTF8
                 wire.put_view(output, offset, wire.View(data: data, len: len + 1))
                 return len
             len = len + 1
@@ -60,10 +94,64 @@ uses io, link:
         return INVALID
     if !(content.len == 1 && wire.view_byte(content, 0) == 0) && !wire.c_string(content):
         return INVALID
+    return replace(label.data, content.data)
+
+func replace(name: *const u8, value: *const u8) -> Int
+uses io, link:
     unsafe:
-        if setenv(label.data, content.data, 1) != 0:
+        if setenv(name, value, 1) != 0:
             return -__method.read(__errno_location())
     return 0
+
+// Accept plain UTF-8 text. The variable belongs to the current process.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func set_env(name: borrow String, value: borrow String) -> Int
+uses io, link:
+    let checked = check_text_key(name)
+    if checked != 0:
+        return checked
+    if value.len > MAX_TEXT_BYTES:
+        return TOO_LONG
+    let content = wire.text_view(value)
+    if !wire.no_nul(content):
+        return INVALID
+    if utf8.invalid_at(content.data, content.len) >= 0:
+        return INVALID_UTF8
+    let value_at = name.len + 1
+    let size = value_at + value.len + 1
+    var buffer = wire.allocate(size)
+    if buffer.status != 0:
+        return buffer.status
+    if !put_c_text(buffer, 0, name) || !put_c_text(buffer, value_at, value):
+        wire.close(buffer)
+        return INVALID
+    let status = replace(
+        wire.read_ptr(buffer, 0, value_at),
+        wire.read_ptr(buffer, value_at, value.len + 1)
+    )
+    wire.close(buffer)
+    return status
+
+// Accept a plain name and validate the value as UTF-8. On error, leave output unchanged.
+// On success, copy the value and its final NUL. Return the byte count before the NUL.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func env(name: borrow String, output: inout wire.Buffer, offset: Int, capacity: Int) -> Int
+uses io, link:
+    let checked = check_text_key(name)
+    if checked != 0:
+        return checked
+    if capacity <= 0 || !wire.fits(output, offset, capacity):
+        return INVALID
+    let size = name.len + 1
+    var label = wire.allocate(size)
+    if label.status != 0:
+        return label.status
+    if !put_c_text(label, 0, name):
+        wire.close(label)
+        return INVALID
+    let status = read_into(wire.read_ptr(label, 0, size), output, offset, capacity, true)
+    wire.close(label)
+    return status
 
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func unset(name: borrow String) -> Int

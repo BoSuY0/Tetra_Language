@@ -43,6 +43,18 @@ pub func width(bytes: *const u8, length: Int, start: Int) -> Int:
             i = i + 1
         return size
 
+// Return the first invalid byte offset, or -1 if all bytes are valid.
+pub func invalid_at(bytes: *const u8, length: Int) -> Int:
+    if length < 0:
+        return 0
+    var index = 0
+    while index < length:
+        let size = width(bytes, length, index)
+        if size == 0:
+            return index
+        index += size
+    return -1
+
 // Supply a writable range of capacity bytes. Return zero without writing on failure.
 pub func encode(scalar: Int, output: *mut u8, capacity: Int) -> Int:
     if scalar < 0 || scalar > 1114111 || scalar >= 55296 && scalar <= 57343:

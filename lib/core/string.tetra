@@ -94,24 +94,12 @@ uses mem:
 // Return the byte offset of the first malformed sequence, or -1 for valid UTF-8.
 pub func invalid_utf8_at(bytes: borrow []u8) -> Int
 uses mem:
-    var index: Int = 0
-    while index < bytes.len:
-        let width = utf8_width(bytes, index)
-        if width == 0:
-            return index
-        index = index + width
-    return -1
+    unsafe:
+        return utf8.invalid_at(bytes.ptr as *const u8, bytes.len)
 
 pub func valid_text(text: borrow String) -> Bool:
     unsafe:
-        let bytes = text.ptr as *const u8
-        var index: Int = 0
-        while index < text.len:
-            let width = utf8.width(bytes, text.len, index)
-            if width == 0:
-                return false
-            index += width
-    return true
+        return utf8.invalid_at(text.ptr as *const u8, text.len) < 0
 
 pub func concat(left: borrow String, right: borrow String) -> TextResult
 uses alloc, mem:

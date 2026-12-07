@@ -1017,6 +1017,17 @@ The modules with `capability`, `io`, `mem`, or `mmio` effects do not grant host 
 alone. The calling function still declares matching `uses` effects and obtains any required
 capability token through the documented unsafe boundary.
 
+## Process Environment
+
+On Linux x86-64, import `lib.core.os.environment` and use the system C linker. `env` accepts
+a UTF-8 name without a C terminator. It copies the value and its final NUL into a caller-owned
+buffer and returns the byte count before the NUL. An empty value returns zero. A missing value,
+invalid text, or a short buffer returns a negative status and leaves the buffer unchanged.
+
+`set_env` accepts a UTF-8 name and value without C terminators. It changes only the current
+process environment. Keep all environment access, including calls from linked libraries,
+synchronized with changes. See `examples/stdlib/environment_resolver.tetra`.
+
 ## Native Threads and Channels
 
 On Linux x86-64, use `lib.core.sync.thread` with the system C linker and `pthread`. Link
