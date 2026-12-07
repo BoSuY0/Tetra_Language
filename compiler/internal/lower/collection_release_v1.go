@@ -172,11 +172,62 @@ func (l *lowerer) annotateCollectionDropV1(
 		}
 	}
 	applyCollectionLayoutV1(instr, layout)
-	instr.CollectionLengthLocal = binding.local + 1
+	l.setCollectionDropScratch(instr, binding.local+1)
+}
+
+func (l *lowerer) setCollectionDropScratch(instr *ir.IRInstr, length int) {
+	instr.CollectionLengthLocal = length
 	scratch := l.allocScratchSlots(3)
 	instr.CollectionBaseLocal = scratch
 	instr.CollectionIndexLocal = scratch + 1
 	instr.CollectionAddressLocal = scratch + 2
+}
+
+func (l *lowerer) lowerCollectionDropPrefix(call *frontend.CallExpr) (int, error) {
+	if len(call.Args) != 2 {
+		return 0, lowerUnsupportedError(call.At, "collection prefix drop needs two operands")
+	}
+	name, err := l.inferExprType(call.Args[0])
+	if err != nil {
+		return 0, err
+	}
+	width, managed := semantics.CollectionRecordWidth(name, l.types)
+	if width == 0 {
+		return 0, lowerUnsupportedError(call.At, "collection prefix drop has no layout for %q", name)
+	}
+	if managed && (l.canonicalRelease == nil || l.memoryDomainLocal < 0 ||
+		l.allocatorAuthorityLocal < 0) {
+		return 0, lowerUnsupportedError(call.At, "collection prefix drop needs a memory binding")
+	}
+	for index, typ := range []string{name, "i32"} {
+		slots, err := l.lowerExprAs(call.Args[index], typ)
+		if err != nil {
+			return 0, err
+		}
+		if slots != 2-index {
+			return 0, lowerUnsupportedError(call.At, "invalid collection prefix drop operands")
+		}
+	}
+	l.emit(ir.IRInstr{Kind: ir.IRSlicePrefix, Pos: call.At})
+	length := l.allocScratchSlots(1)
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: length, Pos: call.At})
+	if !managed {
+		// Packed elements have no per-element Drop. Consume the pointer too.
+		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: length, Pos: call.At})
+		return 0, nil
+	}
+	instr := ir.IRInstr{
+		Kind:                    ir.IRCollectionDropPrefix,
+		Pos:                     call.At,
+		RequiresMemDomain:       true,
+		MemoryDomainLocal:       l.memoryDomainLocal,
+		AllocatorAuthorityLocal: l.allocatorAuthorityLocal,
+		RequirementUses:         ir.IRRequirementUsesMemoryV1,
+	}
+	applyCollectionLayoutV1(&instr, l.types[name].CollectionElement)
+	l.setCollectionDropScratch(&instr, length)
+	l.emit(instr)
+	return 0, nil
 }
 
 func (l *lowerer) lowerCollectionIndexStoreV1(

@@ -2292,6 +2292,24 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				if err := emit(e, instr, stackDepth, abi, importPatches); err != nil {
 					return err
 				}
+			case ir.IRCollectionDropPrefix:
+				if !instr.RequiresMemDomain || !fn.RequiresMemDomain ||
+					instr.MemoryDomainLocal != fn.MemoryDomainLocal ||
+					instr.AllocatorAuthorityLocal != fn.AllocatorAuthorityLocal {
+					return fmt.Errorf("x64 backend: collection prefix drop lacks its memory binding")
+				}
+				if err := validateFlatHeapCollectionLayout(instr); err != nil {
+					return err
+				}
+				if err := pop(1); err != nil {
+					return err
+				}
+				if err := emitCollectionDropContentsV1(
+					e, instr, stackDepth+1, abi, callPatches, importPatches,
+				); err != nil {
+					return err
+				}
+				e.PopRax()
 			case ir.IRCollectionTakeV1:
 				if err := emitCollectionTakeV1(
 					e,

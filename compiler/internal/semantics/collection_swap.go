@@ -10,6 +10,7 @@ import (
 const (
 	collectionSwapBuiltin          = "core.collection_swap"
 	collectionTransferBuiltin      = "core.collection_transfer"
+	collectionDropPrefixBuiltin    = "core.__collection_drop_prefix_internal"
 	CollectionCapacityLimitBuiltin = "core.collection_capacity_limit"
 )
 
@@ -125,6 +126,21 @@ func collectionMoveSignature(
 		return FuncSig{}, ownershipDiagnosticf(
 			call.At, "owned %s requires memory runtime v2", builtin,
 		)
+	}
+	if managed && builtin == collectionDropPrefixBuiltin {
+		if !state.explicitMemoryRuntimeV2 || !OwnedSliceBranchArmArgsPlainV2(call) {
+			return FuncSig{}, ownershipDiagnosticf(
+				call.At, "dropping a collection prefix requires memory runtime v2 and plain operands",
+			)
+		}
+		arg := call.Args[0]
+		root, owner, proved := managedBackingArgumentPath(
+			arg, name, FieldInfo{}, false, locals, types, state,
+		)
+		if err := requireDisjointSliceOwnerV2(arg, root, owner, proved, true,
+			locals, types, state); err != nil {
+			return FuncSig{}, err
+		}
 	}
 	sig.ParamTypes = append([]string(nil), sig.ParamTypes...)
 	sig.ParamTypes[0] = name

@@ -138,7 +138,9 @@ func InoutOwnedReleaseWritebackV1(sig FuncSig, index int) bool {
 			}
 		}
 	}
-	return fresh
+	return fresh || managedBackingScalarFrame(sig) && managedBackingIdentityPath(sig, index) != "" &&
+		index < len(sig.ParamReleaseDescriptors) && sig.ParamReleaseDescriptors[index] != nil &&
+		sig.ParamReleaseDescriptors[index].Kind == releasecontract.DescriptorRefConcrete
 }
 
 // OwnedAllocationLeafV1 names storage relative to a checked aggregate root.

@@ -2476,6 +2476,15 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						)
 						checked.FuncSigs[fullName] = sig
 					}
+					if state.managedBackingInoutPath != "" {
+						err := bindManagedBackingIdentity(
+							&checked, &sig, inoutOwnedSlicesByFuncV2[fullName],
+						)
+						if err != nil {
+							return nil, err
+						}
+						checked.FuncSigs[fullName] = sig
+					}
 					newReturnParam := regionNone
 					newReturnRegionSummary := ReturnRegionSummary(nil)
 					if len(state.returnRegionSummary) > 0 {

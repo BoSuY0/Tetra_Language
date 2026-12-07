@@ -161,7 +161,10 @@ uses mem:
         i += 1
     return removed
 
-pub func clear<T>(vec: inout Vec<T>) -> Int:
+// Drop each element and keep the allocated capacity.
+pub func clear<T>(vec: inout Vec<T>) -> Int
+uses mem:
+    core.__collection_drop_prefix_internal(vec.items, vec.len)
     vec.len = 0
     return 0
 

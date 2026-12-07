@@ -15,8 +15,7 @@ func TestNativeOwnedVectorReserveRetainsPrefix(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires Linux x86-64")
 	}
-	// Seed the private backing inside the vector module. The public API does not
-	// yet insert owned elements. All growth and observation use the public API.
+	// Seed the backing directly so this test exercises reserve independently of push.
 	const fixture = `
 func seed(items: inout []String, index: Int, text: borrow String) -> Int uses alloc, mem:
     let value: String = core.string_copy(text)
@@ -98,6 +97,11 @@ func main() -> Int uses alloc, mem:
     let prefix = vector.as_slice<u16>(values)
     if prefix.len != 2 || prefix[0] != middle || prefix[1] != 123u16:
         return 3
+    let capacity_before = vector.capacity<u16>(values)
+    vector.clear<u16>(values)
+    let cleared = vector.as_slice<u16>(values)
+    if cleared.len != 0 || vector.capacity<u16>(values) != capacity_before:
+        return 4
     return 0
 `
 	dir := t.TempDir()

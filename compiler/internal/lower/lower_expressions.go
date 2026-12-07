@@ -2167,6 +2167,8 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return l.lowerCollectionMove(e, ir.IRCollectionSwap)
 	case "core.collection_transfer":
 		return l.lowerCollectionMove(e, ir.IRCollectionTransfer)
+	case "core.__collection_drop_prefix_internal":
+		return l.lowerCollectionDropPrefix(e)
 	case "core.start_async":
 		return l.lowerFutureStart(e)
 	case "core.select", "core.join_all":

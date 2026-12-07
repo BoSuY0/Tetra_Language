@@ -18721,6 +18721,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRCollectionPutV1:          1,
 		ir.IRCollectionSwap:           1,
 		ir.IRCollectionTransfer:       1,
+		ir.IRCollectionDropPrefix:     1,
 		ir.IRIslandNew:                1,
 		ir.IRIslandMakeSliceU8:        1,
 		ir.IRIslandMakeSliceU16:       1,

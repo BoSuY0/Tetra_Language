@@ -1296,14 +1296,16 @@ func checkCallExprWithEffects(
 			resolved,
 		)
 	}
-	if (resolved == collectionSwapBuiltin || resolved == collectionTransferBuiltin) &&
-		len(e.Args) == len(sig.ParamTypes) {
-		var err error
-		sig, err = collectionMoveSignature(
-			e, resolved, sig, locals, globals, funcs, types, module, imports, state,
-		)
-		if err != nil {
-			return "", regionNone, err
+	switch resolved {
+	case collectionSwapBuiltin, collectionTransferBuiltin, collectionDropPrefixBuiltin:
+		if len(e.Args) == len(sig.ParamTypes) {
+			var err error
+			sig, err = collectionMoveSignature(
+				e, resolved, sig, locals, globals, funcs, types, module, imports, state,
+			)
+			if err != nil {
+				return "", regionNone, err
+			}
 		}
 	}
 	if resolved == managedSlicePrefixBuiltin {

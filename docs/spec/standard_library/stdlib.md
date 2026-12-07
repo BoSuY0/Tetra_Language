@@ -76,6 +76,11 @@ covered by a checked dry-run `truth-bench-harness` artifact for scope `p19.1_gen
 with hash-table Tetra/C++/Rust rows and Tetra proof/allocation/bounds/performance report paths; it
 records source-equivalent shape only, not measured speed.
 
+The allocator-backed vector in `lib.core.collections.vector` is a separate source module.
+Its `clear<T>(vec: inout Vec<T>)` function uses `mem`. With Memory Runtime V2 on Linux x86-64,
+it drops the initialized prefix of a flat heap-owned vector before it returns. It sets the
+length to zero and retains the capacity. End any borrowed view before clearing owned elements.
+
 P19.2 foundation evidence adds a source-first HTTP/JSON gate for `lib.core.http` and
 `lib.core.json`. The checked `p19.2_http_json_source_first` dry-run artifact records Tetra-only
 `HTTP plaintext` and `HTTP JSON` rows, with proof/allocation/bounds and

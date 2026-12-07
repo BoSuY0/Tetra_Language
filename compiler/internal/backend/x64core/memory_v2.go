@@ -1033,6 +1033,7 @@ func emitCollectionDropContentsV1(
 	e.MovMem64RbpDispRax(-int32((instr.CollectionIndexLocal + 1) * 8))
 	loopOff := len(e.Buf)
 	emitCollectionElementAddressV1(e, instr)
+	clearRecords := instr.Kind == ir.IRCollectionDropPrefix
 	for index := len(instr.CollectionLiveOffsets) - 1; index >= 0; index-- {
 		e.MovRdiFromRbpDisp(-int32((instr.CollectionAddressLocal + 1) * 8))
 		e.MovRaxFromRdiDisp(int32(instr.CollectionLiveOffsets[index]))
@@ -1060,12 +1061,27 @@ func emitCollectionDropContentsV1(
 				return err
 			}
 		}
-		e.MovRdiFromRbpDisp(-int32((instr.CollectionAddressLocal + 1) * 8))
-		e.XorEaxEax()
-		e.MovMem64RdiDispRax(int32(instr.CollectionTokenOffsets[index]))
-		e.MovMem64RdiDispRax(int32(instr.CollectionLiveOffsets[index]))
+		if !clearRecords {
+			e.MovRdiFromRbpDisp(-int32((instr.CollectionAddressLocal + 1) * 8))
+			e.XorEaxEax()
+			e.MovMem64RdiDispRax(int32(instr.CollectionTokenOffsets[index]))
+			e.MovMem64RdiDispRax(int32(instr.CollectionLiveOffsets[index]))
+		}
 		if err := x64.PatchRel32(e.Buf, emptyAt, len(e.Buf)); err != nil {
 			return err
+		}
+	}
+	if clearRecords {
+		e.MovRdiFromRbpDisp(-int32((instr.CollectionAddressLocal + 1) * 8))
+		e.XorEaxEax()
+		if instr.CollectionStride <= 64 {
+			for off := uint32(0); off < instr.CollectionStride; off += 8 {
+				e.MovMem64RdiDispRax(int32(off))
+			}
+		} else {
+			e.MovEcxImm32(instr.CollectionStride / 8)
+			e.ClearDirectionFlag()
+			e.RepStosq()
 		}
 	}
 	e.MovRaxFromRbpDisp(-int32((instr.CollectionIndexLocal + 1) * 8))

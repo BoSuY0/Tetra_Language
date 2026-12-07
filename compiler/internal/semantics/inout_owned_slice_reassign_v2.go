@@ -252,6 +252,13 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 	} else {
 		return nil
 	}
+	return requireDisjointSliceOwnerV2(arg, root, owner, proved, managed || carrier,
+		locals, types, state)
+}
+
+func requireDisjointSliceOwnerV2(arg frontend.Expr, root, owner string, proved, managed bool,
+	locals map[string]LocalInfo, types map[string]*TypeInfo, state *regionState,
+) error {
 	if !proved {
 		return ownershipDiagnosticf(arg.Pos(),
 			"owned slice inout writeback requires a named local owner; "+
@@ -262,7 +269,7 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 		if name == root {
 			continue
 		}
-		if managed || carrier {
+		if managed {
 			if !state.localNameActive(name) || state.futureBackingLocals[name] != nil {
 				continue
 			}

@@ -87,10 +87,14 @@ func forwardManagedBackingInout(
 	if !found {
 		return 0, false
 	}
+	root := fn.Params[index].Name
+	if managedBackingDropPrefixFrame(fn.Body, root, field, types[carrierType]) {
+		state.managedBackingInoutPath = joinResourcePath(root, field.Name)
+		return index, true
+	}
 	scalarRead := func(expr frontend.Expr) bool {
 		return managedBackingScalarInitializer(expr, funcs, module, imports)
 	}
-	root := fn.Params[index].Name
 	call, direct := managedBackingForwardCall(fn.Body, locals, scalarRead)
 	if !direct || !managedBackingForwardTarget(
 		call, carrierType, field, root, funcs, types, module, imports,
@@ -99,6 +103,78 @@ func forwardManagedBackingInout(
 	}
 	state.managedBackingInoutPath = joinResourcePath(root, field.Name)
 	return index, true
+}
+
+// The intrinsic can retire elements, but never the backing claim. This closed
+// frame exposes no alias and resets the same length it uses for the prefix.
+func managedBackingDropPrefixFrame(
+	body []frontend.Stmt, root string, field FieldInfo, carrier *TypeInfo,
+) bool {
+	if len(body) != 3 {
+		return false
+	}
+	drop, called := body[0].(*frontend.ExprStmt)
+	reset, assigned := body[1].(*frontend.AssignStmt)
+	ret, returned := body[2].(*frontend.ReturnStmt)
+	if !called || !assigned || !returned || reset.CompoundValue != nil ||
+		!OwnedSliceBranchPlainReadV2(ret.Value) {
+		return false
+	}
+	call, direct := drop.Expr.(*frontend.CallExpr)
+	zero, literal := reset.Value.(*frontend.NumberExpr)
+	if !direct || call.Name != collectionDropPrefixBuiltin || len(call.Args) != 2 ||
+		len(call.TypeArgs) != 0 || len(call.ArgLabels) != 0 ||
+		!literal || !zero.IsUnsuffixedMagnitude(0) {
+		return false
+	}
+	backing, _ := aggregateCollectionBirthPathV1(call.Args[0])
+	length, _ := aggregateCollectionBirthPathV1(call.Args[1])
+	target, _ := aggregateCollectionBirthPathV1(reset.Target)
+	member, directMember := strings.CutPrefix(length, root+".")
+	return backing == joinResourcePath(root, field.Name) && length == target &&
+		directMember && carrier.FieldMap[member].TypeName == "i32"
+}
+
+func managedBackingIdentityPath(sig FuncSig, index int) string {
+	leaves := sig.InoutSliceOwnerSummary[index]
+	if len(leaves) == 1 {
+		for path, sources := range leaves {
+			if path != "" && !strings.Contains(path, ".") && len(sources) == 1 &&
+				sources[0] == (ResourceProvenance{ParamIndex: index, ParamPath: path}) {
+				return path
+			}
+		}
+	}
+	return ""
+}
+
+// Publish the loan only after checking the body. The ordinary inout token
+// writeback then returns the same backing while callers prove disjointness.
+func bindManagedBackingIdentity(
+	checked *CheckedProgram, sig *FuncSig, facts map[int]bool,
+) error {
+	for index := range facts {
+		if !managedBackingScalarFrame(*sig) ||
+			index < len(sig.ParamReleaseDescriptors) && sig.ParamReleaseDescriptors[index] != nil {
+			continue
+		}
+		name := semanticStringAt(sig.ParamTypes, index)
+		field, found := ManagedBackingField(name, checked.Types)
+		if !found || managedBackingIdentityPath(*sig, index) != field.Name {
+			continue
+		}
+		derived, err := deriveBackingCarrierRelease(name, field)
+		if err != nil {
+			return err
+		}
+		if err := mergeSemanticReleaseDescriptors(checked, derived.Pool.Descriptors); err != nil {
+			return err
+		}
+		refs := cloneSemanticReleaseRefs(sig.ParamReleaseDescriptors, len(sig.ParamTypes))
+		refs[index] = derived.Root
+		sig.ParamReleaseDescriptors = refs
+	}
+	return nil
 }
 
 func managedBackingForwardTarget(

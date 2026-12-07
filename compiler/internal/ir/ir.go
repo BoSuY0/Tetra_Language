@@ -398,6 +398,8 @@ const (
 	IRCollectionSwap
 	// IRCollectionTransfer takes initialized records into vacant, disjoint storage.
 	IRCollectionTransfer
+	// IRCollectionDropPrefix retires a bounds-checked prefix without freeing its backing.
+	IRCollectionDropPrefix
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
