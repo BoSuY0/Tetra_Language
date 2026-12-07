@@ -12589,6 +12589,10 @@ func verifyAsyncCleanupFrameV1(
 }
 
 func memoryRawBoundsConsumerV1(kind ir.IRInstrKind) bool {
+	if kind >= ir.IRAtomicLoadPtr && kind <= ir.IRAtomicCompareExchangePtr ||
+		kind >= ir.IRAtomicLoadI32 && kind <= ir.IRAtomicFetchXorI16 {
+		return true
+	}
 	switch kind {
 	case ir.IRMemReadI32Offset,
 		ir.IRMemWriteI32Offset,

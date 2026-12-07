@@ -226,7 +226,20 @@ func (l *lowerer) lowerAtomicBuiltinCall(e *frontend.CallExpr) (int, bool, error
 		)
 	}
 	total := 0
-	for _, arg := range e.Args {
+	var addressBounds memoryRawBorrowBindingV1
+	var bounded bool
+	for i, arg := range e.Args {
+		if i == 0 {
+			var err error
+			addressBounds, bounded, err = l.lowerMemorySliceU8PointerBorrowV1(arg, arg.Pos())
+			if err != nil {
+				return 0, true, err
+			}
+			if bounded {
+				total++
+				continue
+			}
+		}
 		slots, err := l.lowerExpr(arg)
 		if err != nil {
 			return 0, true, err
@@ -250,7 +263,14 @@ func (l *lowerer) lowerAtomicBuiltinCall(e *frontend.CallExpr) (int, bool, error
 	if err != nil {
 		return 0, true, err
 	}
-	l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
+	if !bounded {
+		addressBounds, bounded = l.memoryRawBorrowForExpr(e.Args[0])
+	}
+	if bounded {
+		l.emit(memoryRawAccessInstrV1(kind, addressBounds, true, e.At))
+	} else {
+		l.emit(ir.IRInstr{Kind: kind, Pos: e.At})
+	}
 	return 1, true, nil
 }
 

@@ -1852,6 +1852,7 @@ func addAtomicBuiltinSpecs(specs map[string]funcSigSpec, capMem string) {
 			name := "core.atomic_load_" + valueType.Suffix + "_" + order
 			specs[name] = funcSigSpec{
 				ParamTypes:        []string{"ptr", capMem},
+				ParamOwnership:    []string{"borrow", ""},
 				ParamSlots:        2,
 				ReturnType:        valueType.TypeName,
 				ReturnSlots:       1,
@@ -1862,6 +1863,7 @@ func addAtomicBuiltinSpecs(specs map[string]funcSigSpec, capMem string) {
 			name := "core.atomic_store_" + valueType.Suffix + "_" + order
 			specs[name] = funcSigSpec{
 				ParamTypes:        []string{"ptr", valueType.TypeName, capMem},
+				ParamOwnership:    []string{"borrow", "", ""},
 				ParamSlots:        3,
 				ReturnType:        valueType.TypeName,
 				ReturnSlots:       1,
@@ -1880,6 +1882,7 @@ func addAtomicBuiltinSpecs(specs map[string]funcSigSpec, capMem string) {
 				name := "core.atomic_" + op + "_" + valueType.Suffix + "_" + order
 				specs[name] = funcSigSpec{
 					ParamTypes:        []string{"ptr", valueType.TypeName, capMem},
+					ParamOwnership:    []string{"borrow", "", ""},
 					ParamSlots:        3,
 					ReturnType:        valueType.TypeName,
 					ReturnSlots:       1,
@@ -1896,6 +1899,7 @@ func addAtomicBuiltinSpecs(specs map[string]funcSigSpec, capMem string) {
 					valueType.TypeName,
 					capMem,
 				},
+				ParamOwnership:    []string{"borrow", "", "", ""},
 				ParamSlots:        4,
 				ReturnType:        valueType.TypeName,
 				ReturnSlots:       1,
@@ -1911,6 +1915,7 @@ func addAtomicBuiltinSpecs(specs map[string]funcSigSpec, capMem string) {
 					valueType.TypeName,
 					capMem,
 				},
+				ParamOwnership:    []string{"borrow", "", "", ""},
 				ParamSlots:        4,
 				ReturnType:        valueType.TypeName,
 				ReturnSlots:       1,

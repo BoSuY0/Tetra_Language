@@ -1715,6 +1715,10 @@ entry point follows the C ABI. Keep its input and any shared state live until `j
 `lib.core.sync.mpsc` provides a bounded channel. These modules use Linux private futexes
 and 32-bit atomics from the system's `libatomic`; link with `-l atomic`.
 
+`lib.core.sync.native_futex` uses built-in 32-bit atomics in authenticated Linux x86-64
+programs. Give it aligned, zeroed byte storage of at least `SIZE` bytes. The atomic
+operations check the alignment and extent of the borrowed storage before access.
+
 Locks protect caller-owned cells. The channel transfers pointers to caller-owned
 messages. A sender must not change a queued message, and the last user must release it.
 After all users stop, close each handle once. `close_send` wakes waiting senders and lets

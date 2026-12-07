@@ -1,0 +1,27 @@
+// The wait and wake operations shared by both Linux futex implementations.
+module lib.core.sync.futex_sys
+
+import lib.sys.linux as linux
+
+const SYS_FUTEX: Int = 202
+const WAIT_PRIVATE: Int = 128
+const WAKE_PRIVATE: Int = 129
+
+pub func wait(address: u64, value: Int) -> Int
+uses io:
+    let status = linux.syscall6(
+        SYS_FUTEX as u64,
+        address,
+        WAIT_PRIVATE as u64,
+        value as u64,
+        0u64,
+        0u64,
+        0u64
+    )
+    if status == -linux.EINTR as i64 || status == -linux.EAGAIN as i64:
+        return 0
+    return status as Int
+
+pub func wake(address: u64, count: Int) -> Int
+uses io:
+    return linux.syscall3(SYS_FUTEX as u64, address, WAKE_PRIVATE as u64, count as u64) as Int

@@ -674,7 +674,7 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			e.MovEdxImm32(0)
 			return guardAllocationOffsetRawAccess(width)
 		}
-		guardMemoryRawBorrowAccess := func(instr ir.IRInstr, width int32) error {
+		guardMemoryRawBorrowAccess := func(instr ir.IRInstr, width int32, aligned bool) error {
 			if !instr.HasMemoryRawBounds || width <= 0 {
 				return fmt.Errorf("x64 backend: raw Memory access lacks bounds authority")
 			}
@@ -696,6 +696,12 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			// result is stored in a local and used by a later raw access.
 			e.AddRaxRdx()
 			fatalPatches = append(fatalPatches, e.JbRel32())
+			if aligned && width > 1 {
+				e.MovRdiRax()
+				e.AndRdiImm32(width - 1)
+				e.TestRdiRdi()
+				fatalPatches = append(fatalPatches, e.JnzRel32())
+			}
 			e.MovR9Rax()
 			e.MovRdiFromRbpDisp(baseOff)
 			e.TestRdiRdi()
@@ -733,7 +739,7 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		}
 		guardRawOffsetAccess := func(instr ir.IRInstr, width int32) error {
 			if instr.HasMemoryRawBounds {
-				return guardMemoryRawBorrowAccess(instr, width)
+				return guardMemoryRawBorrowAccess(instr, width, false)
 			}
 			return guardAllocationOffsetRawAccess(width)
 		}
@@ -2509,7 +2515,25 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				ir.IRAtomicCompareExchangeI16, ir.IRAtomicFetchAddI16,
 				ir.IRAtomicFetchSubI16, ir.IRAtomicFetchAndI16,
 				ir.IRAtomicFetchOrI16, ir.IRAtomicFetchXorI16:
-				if err := emitAtomicInstr(e, instr, atomicOps); err != nil {
+				ops := atomicOps
+				if instr.HasMemoryRawBounds {
+					ops.guardAllocationBaseRawAccess = func(width int32) error {
+						// Atomics pop the capability into RDX. The exact bounds
+						// guard expects it in RCX and a separate byte offset.
+						e.PushRdx()
+						e.PopRcx()
+						e.MovEdxImm32(0)
+						// The compare-exchange operand in R9 stays live.
+						e.PushR9()
+						push(1)
+						if err := guardMemoryRawBorrowAccess(instr, width, true); err != nil {
+							return err
+						}
+						e.PopR9()
+						return pop(1)
+					}
+				}
+				if err := emitAtomicInstr(e, instr, ops); err != nil {
 					return err
 				}
 			case ir.IRMemReadI32Offset:

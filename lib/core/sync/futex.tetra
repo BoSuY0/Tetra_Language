@@ -1,6 +1,7 @@
 // Linux private futex operations and system-link atomics on aligned 32-bit words.
 module lib.core.sync.futex
 
+import lib.core.sync.futex_sys as syscall
 import lib.sys.linux as linux
 
 const ORDER: Int = 5
@@ -41,15 +42,12 @@ uses link:
 pub func wait(word: *mut i32, value: Int) -> Int
 uses io:
     unsafe:
-        let status = linux.syscall6(202u64, word as u64, 128u64, value as u64, 0u64, 0u64, 0u64)
-        if status == -linux.EINTR as i64 || status == -linux.EAGAIN as i64:
-            return 0
-        return status as Int
+        return syscall.wait(word as u64, value)
 
 pub func wake(word: *mut i32, count: Int) -> Int
 uses io:
     unsafe:
-        return linux.syscall3(202u64, word as u64, 129u64, count as u64) as Int
+        return syscall.wake(word as u64, count)
 
 func waiters(word: *mut i32) -> *mut i32:
     unsafe:
