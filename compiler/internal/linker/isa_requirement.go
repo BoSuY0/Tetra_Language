@@ -97,7 +97,7 @@ func nativeEntryStubISARequirementForTarget(
 		e, _ := buildEntryStubSysVUnixX64(x32SyscallBit + 60)
 		return e.EmittedISARequirement(), nil
 	case "macos-x64":
-		e, _ := buildEntryStubSysVUnixX64(macosSyscallExit)
+		e, _ := buildDarwinEntryStubX64()
 		return e.EmittedISARequirement(), nil
 	case "windows-x64":
 		e, _, _ := buildEntryStubWin64X64()

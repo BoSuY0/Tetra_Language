@@ -1,0 +1,43 @@
+func uart(message: String) -> void
+uses mmio:
+    for byte in message:
+        unsafe:
+            while core.mmio_read_u32(0x9000018u64 as usize) & 32u32 != 0u32:
+                core.cpu_relax()
+            core.mmio_write_u32(0x9000000u64 as usize, byte as u32)
+
+func check_gic() -> Bool
+uses mmio:
+    var level: u64 = 0u64
+    unsafe:
+        asm("mrs x0, CurrentEL", out("x0", level), options(nostack, volatile))
+        asm("msr daifset, #15; isb", options(nostack, volatile))
+        if level != 4u64:
+            return false
+        core.mmio_write_u32(0x8000000u64 as usize, 1u32)
+        core.mmio_write_u32(0x8010004u64 as usize, 255u32)
+        core.mmio_write_u32(0x8010000u64 as usize, 1u32)
+        asm("dsb sy; isb", options(nostack, volatile))
+        // Send software interrupt 1 back to this CPU and acknowledge it.
+        core.mmio_write_u32(0x8000f00u64 as usize, 0x2000001u32)
+        asm("dmb sy; dsb sy", options(nostack, volatile))
+        var attempt: Int = 0
+        while attempt < 100000:
+            let pending = core.mmio_read_u32(0x801000cu64 as usize)
+            if pending & 1023u32 == 1u32:
+                core.mmio_write_u32(0x8010010u64 as usize, pending)
+                return true
+            attempt += 1
+    return false
+
+func main() -> i32
+uses mmio:
+    if check_gic():
+        uart("Tetra ARM64 PL011 and GIC OK\r\n")
+    else:
+        uart("Tetra ARM64 GIC failed\r\n")
+    unsafe:
+        // QEMU virt supplies the PSCI hypervisor conduit.
+        asm("hvc #0", in("x0", 0x84000008u64), options(nostack, volatile))
+        asm("wfi", options(nostack, volatile))
+    return 0

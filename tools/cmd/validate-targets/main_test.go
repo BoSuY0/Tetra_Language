@@ -52,10 +52,18 @@ func TestReadTargetsReportReportsTargetsCommandFailure(t *testing.T) {
 
 func TestValidateTargetsReportRejectsFreestandingRuntimeClaim(t *testing.T) {
 	targets := defaultTargetsForTest(true)
-	targets[len(targets)-1].RunSupported = true
-	err := validateTargetsReport(targetsReportJSON(targets))
-	if err == nil || !strings.Contains(err.Error(), "must not claim host or runtime support") {
-		t.Fatalf("freestanding runtime claim: %v", err)
+	for i, entry := range targets {
+		if entry.OS != "freestanding" {
+			continue
+		}
+		t.Run(entry.Triple, func(t *testing.T) {
+			targets[i].RunSupported = true
+			err := validateTargetsReport(targetsReportJSON(targets))
+			targets[i].RunSupported = false
+			if err == nil || !strings.Contains(err.Error(), "must not claim host or runtime support") {
+				t.Fatalf("freestanding runtime claim: %v", err)
+			}
+		})
 	}
 }
 
@@ -90,7 +98,7 @@ func TestValidateTargetsReportRejectsLinuxHostNativeMarkedUnsupported(t *testing
 
 func TestValidateTargetsReportRejectsFreestandingHostRun(t *testing.T) {
 	targets := defaultTargetsForTest(true)
-	target := &targets[len(targets)-1]
+	target := &targets[len(targets)-2] // i386-freestanding
 	target.RunSupported = true
 	target.RunUnsupportedReason = ""
 	err := validateTargetsReport(targetsReportJSON(targets))
@@ -101,10 +109,13 @@ func TestValidateTargetsReportRejectsFreestandingHostRun(t *testing.T) {
 
 func TestValidateTargetsReportRejectsWrongOrder(t *testing.T) {
 	raw := targetsReportJSONWithLists(
-		[]string{"windows-x64", "linux-x64", "macos-x64", "wasm32-wasi", "wasm32-web"},
+		[]string{
+			"windows-x64", "linux-x64", "macos-x64", "wasm32-wasi", "wasm32-web",
+			"linux-arm64", "macos-arm64",
+		},
+		buildOnlyTargetOrder,
 		[]string{},
-		[]string{},
-		[]targetReportEntry{},
+		defaultTargetsForTest(false),
 	)
 	if err := validateTargetsReport(raw); err == nil {
 		t.Fatalf("expected wrong-order failure")
@@ -270,8 +281,8 @@ func TestValidateMemoryCapabilityClaimsRejectsAlignmentWithoutTargetABI(t *testi
 
 func targetsReportJSON(targets []targetReportEntry) []byte {
 	return targetsReportJSONWithLists(
-		[]string{"linux-x64", "windows-x64", "macos-x64", "wasm32-wasi", "wasm32-web"},
-		[]string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"},
+		supportedTargetOrder,
+		buildOnlyTargetOrder,
 		[]string{},
 		targets,
 	)
@@ -306,11 +317,34 @@ func defaultTargetsForTest(wasiRunnerAvailable bool) []targetReportEntry {
 		hostRequiredTargetForTest("macos-x64"),
 		wasiTargetForTest(wasiRunnerAvailable),
 		webTargetForTest(),
+		arm64TargetForTest("linux-arm64"),
+		arm64TargetForTest("macos-arm64"),
 		linuxBuildOnlyTargetForTest("linux-x86"),
 		linuxBuildOnlyTargetForTest("linux-x32"),
 		freestandingTargetForTest("x86_64-freestanding"),
 		freestandingTargetForTest("i386-freestanding"),
+		freestandingTargetForTest("aarch64-freestanding"),
 	}
+}
+
+func arm64TargetForTest(triple string) targetReportEntry {
+	entry := targetReportEntry{
+		Triple: triple, Status: "supported", OS: "linux", Arch: "arm64", ABI: "aapcs64",
+		Format: "elf", RunMode: "host_native", UIRuntimeStatus: "unsupported",
+		RunUnsupportedReason: triple + " cannot run on host linux/amd64",
+		MemoryBuild:          "yes", MemoryLower: "yes", MemoryRun: "host-required",
+		MemoryRawDiagnostics: "partial", MemoryRegionLowering: "none",
+		MemoryAlignmentSemantics: "AAPCS64", MemoryClaimLevel: "build_lower_only unless run",
+		SupportsReleaseOptimize: true,
+	}
+	if triple == "macos-arm64" {
+		entry.OS, entry.Format = "macos", "macho"
+	} else {
+		entry.SyscallInstruction, entry.SyscallNumbering = "svc", "linux-aarch64"
+		entry.SyscallArgRegisters = []string{"x0", "x1", "x2", "x3", "x4", "x5"}
+		entry.SyscallErrorRange = "-4095..-1"
+	}
+	return entry
 }
 
 func freestandingTargetForTest(triple string) targetReportEntry {
@@ -323,6 +357,9 @@ func freestandingTargetForTest(triple string) targetReportEntry {
 	}
 	if triple == "x86_64-freestanding" {
 		entry.Arch, entry.ABI, entry.MemoryAlignmentSemantics = "x64", "sysv", "yes"
+		entry.SupportsReleaseOptimize = true
+	} else if triple == "aarch64-freestanding" {
+		entry.Arch, entry.ABI, entry.MemoryAlignmentSemantics = "arm64", "aapcs64", "AAPCS64"
 		entry.SupportsReleaseOptimize = true
 	} else {
 		entry.Arch, entry.ABI, entry.MemoryAlignmentSemantics = "x86", "i386-sysv", "partial"

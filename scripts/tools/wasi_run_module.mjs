@@ -4,19 +4,36 @@ import fs from 'node:fs';
 import process from 'node:process';
 import { WASI } from 'node:wasi';
 
-const wasmPath = process.argv[2];
-if (!wasmPath) {
-  console.error('usage: node scripts/tools/wasi_run_module.mjs <module.wasm> [args...]');
-  process.exit(2);
-}
-
 try {
+  const args = process.argv.slice(2);
+  const env = Object.create(null);
+  const preopens = Object.create(null);
+  while (args[0] === '--dir' || args[0] === '--env') {
+    const flag = args.shift();
+    const value = args.shift();
+    if (!value) throw new Error(`${flag} requires a value`);
+    if (flag === '--dir') {
+      const [host, guest = '.'] = value.split('::');
+      if (!host || !guest) throw new Error('--dir requires HOST[::GUEST]');
+      preopens[guest] = host;
+    } else {
+      const end = value.indexOf('=');
+      if (end <= 0) throw new Error('--env requires NAME=VALUE');
+      env[value.slice(0, end)] = value.slice(end + 1);
+    }
+  }
+  const wasmPath = args[0];
+  if (!wasmPath) {
+    console.error('usage: wasi_run_module.mjs [--dir HOST[::GUEST]] ' +
+      '[--env KEY=VALUE] MODULE [args]');
+    process.exit(2);
+  }
   const bytes = fs.readFileSync(wasmPath);
   const wasi = new WASI({
     version: 'preview1',
-    args: process.argv.slice(2),
-    env: process.env,
-    preopens: {},
+    args,
+    env,
+    preopens,
   });
   const module = await WebAssembly.compile(bytes);
   const instance = await WebAssembly.instantiate(module, {

@@ -31,7 +31,7 @@ func buildSysVX64Object(target string, sysWrite uint32, sysExit uint32) (*tobj.O
 	e := &x64.Emitter{}
 	e.CmpEdiImm32(int32(contract.IntegerDivideByZeroCode))
 	knownAt := e.JzRel32()
-	relocs := emitLinuxX64TrapTerminal(
+	relocs := emitSysVX64TrapTerminal(
 		e,
 		unknownDataOffset,
 		len(contract.UnknownCodeDiagnostic),
@@ -39,12 +39,13 @@ func buildSysVX64Object(target string, sysWrite uint32, sysExit uint32) (*tobj.O
 		len(contract.ReturnedDiagnostic),
 		sysWrite,
 		sysExit,
+		target == "macos-x64",
 	)
 	knownOffset := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, knownAt, knownOffset); err != nil {
 		return nil, fmt.Errorf("scalar trap runtime: patch known-code branch: %w", err)
 	}
-	relocs = append(relocs, emitLinuxX64TrapTerminal(
+	relocs = append(relocs, emitSysVX64TrapTerminal(
 		e,
 		knownDataOffset,
 		len(contract.IntegerDivideByZeroDiagnostic),
@@ -52,7 +53,13 @@ func buildSysVX64Object(target string, sysWrite uint32, sysExit uint32) (*tobj.O
 		len(contract.ReturnedDiagnostic),
 		sysWrite,
 		sysExit,
+		target == "macos-x64",
 	)...)
+	for _, patch := range e.ImportPatches {
+		relocs = append(relocs, tobj.Reloc{
+			Kind: tobj.RelocIATDisp32, At: uint32(patch.At), Name: patch.Name,
+		})
+	}
 	data := make([]byte, 0, len(contract.UnknownCodeDiagnostic)+
 		len(contract.IntegerDivideByZeroDiagnostic)+len(contract.ReturnedDiagnostic))
 	data = append(data, contract.UnknownCodeDiagnostic...)
@@ -84,7 +91,7 @@ func buildSysVX64Object(target string, sysWrite uint32, sysExit uint32) (*tobj.O
 	return obj, nil
 }
 
-func emitLinuxX64TrapTerminal(
+func emitSysVX64TrapTerminal(
 	e *x64.Emitter,
 	diagnosticDataOffset int,
 	diagnosticBytes int,
@@ -92,25 +99,37 @@ func emitLinuxX64TrapTerminal(
 	returnedBytes int,
 	sysWrite uint32,
 	sysExit uint32,
+	libSystem bool,
 ) []tobj.Reloc {
+	write := func() {
+		if libSystem {
+			e.CallSysVImport("_write")
+			return
+		}
+		e.MovEaxImm32(sysWrite)
+		e.Syscall()
+	}
+	exit := func() {
+		e.MovEdiImm32(runtimeabi.ScalarTrapExitEquivalentV1)
+		if libSystem {
+			e.CallSysVImport("_exit")
+			return
+		}
+		e.MovEaxImm32(sysExit)
+		e.Syscall()
+	}
 	e.MovEdiImm32(2)
 	diagnosticRelocAt := e.LeaRsiRipDisp()
 	e.MovEdxImm32(uint32(diagnosticBytes))
-	e.MovEaxImm32(sysWrite)
-	e.Syscall()
-	e.MovEdiImm32(runtimeabi.ScalarTrapExitEquivalentV1)
-	e.MovEaxImm32(sysExit)
-	e.Syscall()
+	write()
+	exit()
 	// A returned exit syscall is an ABI fault. Report it through the same raw
 	// stderr/exit path without recursively invoking the trap helper.
 	e.MovEdiImm32(2)
 	returnedRelocAt := e.LeaRsiRipDisp()
 	e.MovEdxImm32(uint32(returnedBytes))
-	e.MovEaxImm32(sysWrite)
-	e.Syscall()
-	e.MovEdiImm32(runtimeabi.ScalarTrapExitEquivalentV1)
-	e.MovEaxImm32(sysExit)
-	e.Syscall()
+	write()
+	exit()
 	e.Emit(0x0f, 0x0b) // ud2
 	return []tobj.Reloc{
 		{

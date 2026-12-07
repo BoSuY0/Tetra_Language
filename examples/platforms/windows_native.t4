@@ -1,0 +1,79 @@
+module examples.platforms.windows_native
+
+import lib.sys.windows as win
+
+extern "C":
+    func byte_length(address: ptr) -> i32 as lstrlenA uses io, link
+
+@export("tetra_windows_worker")
+func worker(parent: ptr) -> u32
+uses io, link:
+    unsafe:
+        if win.thread_id() as usize == parent as usize:
+            return 0u32
+    return 0x6261u32
+
+func test_thread(null_address: ptr, buffer: ptr) -> i32
+uses io, link:
+    unsafe:
+        let id = buffer as *mut u32
+        let result = (buffer as usize + 8usize) as *mut u32
+        let parent = win.thread_id() as usize as ptr
+        let entry = worker as extern "C" fn(ptr) -> u32
+        let thread = win.create_thread(null_address, 0usize, entry, parent, 0u32, id)
+        if thread == 0usize:
+            return 1
+        let wait = win.wait_handle(thread, 5000u32)
+        let read = win.thread_result(thread, result)
+        let closed = win.close_handle(thread)
+        if wait != 0u32 || read == 0 || closed == 0:
+            return 2
+        if byte_length(result as ptr) != 2:
+            return 2
+    return 0
+
+func test_completion(null_address: ptr, buffer: ptr) -> i32
+uses io, link:
+    unsafe:
+        if win.winsock_start(514u16, buffer) != 0:
+            return 3
+        let socket = win.socket(2, 1, 6, null_address, 0u32, 1u32)
+        let port = win.completion_port(socket, 0usize, 0x616263usize, 1u32)
+        if port == 0usize:
+            let closed = win.close_socket(socket)
+            let _cleaned = win.winsock_stop()
+            return 4
+        let sent = win.queue_completion(port, 42u32, 0x616263usize, null_address)
+        let bytes = (buffer as usize + 1024usize) as *mut u32
+        let key = (buffer as usize + 1032usize) as *mut usize
+        let overlapped = (buffer as usize + 1040usize) as *mut ptr
+        let received = win.wait_completion(port, bytes, key, overlapped, 5000u32)
+        let closed_port = win.close_handle(port)
+        let closed_socket = win.close_socket(socket)
+        let stopped = win.winsock_stop()
+        if sent == 0 || received == 0 || closed_port == 0 || closed_socket != 0 || stopped != 0:
+            return 5
+        if byte_length(bytes as ptr) != 1 || byte_length(key as ptr) != 3:
+            return 6
+    return 0
+
+func main() -> i32
+uses io, link:
+    unsafe:
+        let null_address = 0usize as ptr
+        let heap = win.process_heap()
+        let buffer = win.heap_alloc(heap, 8u32, 4096usize)
+        if buffer == null_address:
+            return 7
+        let rng = win.random_bytes(null_address, buffer, 32u32, 2u32)
+        let thread = test_thread(null_address, buffer)
+        let completion = test_completion(null_address, buffer)
+        let freed = win.heap_free(heap, 0u32, buffer)
+        if rng != 0 || freed == 0:
+            return 8
+        if thread != 0:
+            return thread
+        if completion != 0:
+            return completion
+        print("Tetra Windows native APIs OK\n")
+    return 0

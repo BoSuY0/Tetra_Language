@@ -36,10 +36,7 @@ type CallPatch struct {
 	Kind PatchKind
 }
 
-type ImportPatch struct {
-	At   int
-	Name string
-}
+type ImportPatch = x64.ImportPatch
 
 type EmitFunc func(
 	e *x64.Emitter,
@@ -289,7 +286,7 @@ func buildObjectWithDataPrefixV3(
 			},
 		)
 	}
-	for _, patch := range importPatches {
+	for _, patch := range append(importPatches, e.ImportPatches...) {
 		if err := validatePatchOffset("import", patch.At); err != nil {
 			return nil, err
 		}

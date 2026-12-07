@@ -20,6 +20,7 @@ type SysVUnix struct {
 	SysMapShadowStack uint32
 	ShadowStackSwitch bool
 	StackfulAwait     bool
+	LibSystem         bool
 }
 
 func LinuxSysV() *SysVUnix {
@@ -50,12 +51,7 @@ func LinuxX32SysV() *SysVUnix {
 
 func MacSysV() *SysVUnix {
 	return &SysVUnix{
-		SysExit:       0x2000001,
-		SysWrite:      0x2000004,
-		SysMmap:       0x20000C5,
-		SysMunmap:     0x2000049,
-		SysMprotect:   0x200000A,
-		SysMadvise:    0x200004B,
+		LibSystem:     true,
 		StackfulAwait: true,
 	}
 }
@@ -166,6 +162,11 @@ func (a *SysVUnix) emitWriteFD(
 	*stackDepth -= 2
 	e.PopRdx()
 	e.PopRsi()
+	if a.LibSystem {
+		e.MovEdiImm32(fd)
+		e.CallSysVImport("_write")
+		return nil
+	}
 	e.MovEaxImm32(a.SysWrite)
 	e.MovEdiImm32(fd)
 	e.Syscall()
@@ -185,6 +186,11 @@ func (a *SysVUnix) EmitExit(
 		return nil
 	}
 	e.MovEdiImm32(uint32(code))
+	if a.LibSystem {
+		e.CallSysVImport("_exit")
+		e.Emit(0x0f, 0x0b) // ud2 if the terminal call returns
+		return nil
+	}
 	e.MovEaxImm32(a.SysExit)
 	e.Syscall()
 	return nil
@@ -546,6 +552,13 @@ func (a *SysVUnix) emitAllocFailure(e *x64.Emitter, stackSlots int) error {
 func (a *SysVUnix) EmitMemoryReserve(e *x64.Emitter) {
 	e.MovEdiImm32(0)
 	e.MovEdxImm32(0)
+	if a.LibSystem {
+		e.MovEcxImm32(0x1002) // MAP_PRIVATE | MAP_ANON
+		e.MovR8dImm32(0xFFFFFFFF)
+		e.MovR9dImm32(0)
+		e.CallSysVImport("_mmap")
+		return
+	}
 	e.MovR10dImm32(0x22)
 	e.MovR8dImm32(0xFFFFFFFF)
 	e.MovR9dImm32(0)
@@ -555,11 +568,27 @@ func (a *SysVUnix) EmitMemoryReserve(e *x64.Emitter) {
 
 func (a *SysVUnix) EmitMemoryCommit(e *x64.Emitter) {
 	e.MovEdxImm32(3)
+	if a.LibSystem {
+		e.CallSysVImport("_mprotect")
+		e.MovsxdRaxEax()
+		return
+	}
 	e.MovEaxImm32(a.SysMprotect)
 	e.Syscall()
 }
 
 func (a *SysVUnix) EmitMemoryDecommit(e *x64.Emitter) {
+	if a.LibSystem {
+		e.PushRdi()
+		e.PushRsi()
+		e.MovEdxImm32(4) // MADV_DONTNEED
+		e.CallSysVImport("_madvise")
+		e.PopRsi()
+		e.PopRdi()
+		e.MovEdxImm32(0)
+		e.CallSysVImport("_mprotect")
+		return
+	}
 	if a.SysMadvise != 0 {
 		e.PushRdi()
 		e.PushRsi()
@@ -575,6 +604,10 @@ func (a *SysVUnix) EmitMemoryDecommit(e *x64.Emitter) {
 }
 
 func (a *SysVUnix) EmitMemoryRelease(e *x64.Emitter) {
+	if a.LibSystem {
+		e.CallSysVImport("_munmap")
+		return
+	}
 	e.MovEaxImm32(a.SysMunmap)
 	e.Syscall()
 }

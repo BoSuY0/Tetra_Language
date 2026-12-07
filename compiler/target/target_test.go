@@ -31,15 +31,17 @@ func TestParse(t *testing.T) {
 }
 
 func TestTargetListsAreStable(t *testing.T) {
-	if got := SupportedTriples(); len(got) != 5 || got[0] != "linux-x64" ||
-		got[1] != "windows-x64" ||
-		got[2] != "macos-x64" ||
-		got[3] != "wasm32-wasi" ||
-		got[4] != "wasm32-web" {
+	if got := SupportedTriples(); !reflect.DeepEqual(got, []string{
+		"linux-x64", "windows-x64", "macos-x64", "wasm32-wasi", "wasm32-web",
+		"linux-arm64", "macos-arm64",
+	}) {
 		t.Fatalf("supported triples = %#v", got)
 	}
 	if got := BuildOnlyTriples(); !reflect.DeepEqual(got,
-		[]string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"}) {
+		[]string{
+			"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding",
+			"aarch64-freestanding",
+		}) {
 		t.Fatalf("build-only triples = %#v", got)
 	}
 	if got := PlannedTriples(); len(got) != 0 {
@@ -53,7 +55,9 @@ func TestTargetListsAreStable(t *testing.T) {
 }
 
 func TestFreestandingTargets(t *testing.T) {
-	for triple, width := range map[string]int{"x86_64-freestanding": 64, "i386-freestanding": 32} {
+	for triple, width := range map[string]int{
+		"x86_64-freestanding": 64, "i386-freestanding": 32, "aarch64-freestanding": 64,
+	} {
 		tgt, err := Parse(triple)
 		if err != nil {
 			t.Fatal(err)

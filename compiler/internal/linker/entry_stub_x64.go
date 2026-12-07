@@ -160,9 +160,10 @@ func emitEntryStubWin64X64() ([]byte, int, int) {
 
 func buildEntryStubWin64X64() (*x64.Emitter, int, int) {
 	e := &x64.Emitter{}
-	e.SubRspImm32(32)
+	e.SubRspImm32(40) // home space and call alignment at the PE entry point
 	callMainAt := e.CallRel32()
 	e.MovEcxEax()
 	callExitAt := e.CallRipDisp32()
+	e.Emit(0x0f, 0x0b) // ExitProcess must not return
 	return e, callMainAt, callExitAt
 }

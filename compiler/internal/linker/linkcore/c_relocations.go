@@ -13,7 +13,8 @@ func applyInternalCRelocation(result *Result, obj *tobj.Object, textBase int, r 
 		return fmt.Errorf("invalid C relocation in module %q", obj.Module)
 	}
 	target, ok := result.CExports[r.Name]
-	if !ok {
+	importName, allowed := platformImportName(obj.Target, r.Name)
+	if !ok && !allowed {
 		return fmt.Errorf("unresolved C symbol %q; link a native definition with a system linker",
 			r.Name)
 	}
@@ -30,8 +31,16 @@ func applyInternalCRelocation(result *Result, obj *tobj.Object, textBase int, r 
 		if r.At < 3 || !bytes.Equal(result.Text[at-3:at], []byte{0x48, 0x8b, 0x05}) {
 			return fmt.Errorf("C address relocation for %q does not name a GOT load", r.Name)
 		}
-		// The internal linker has one local definition and no interposition.
-		result.Text[at-2] = 0x8d // Replace MOV with LEA.
+		if ok {
+			// The internal linker has one local definition and no interposition.
+			result.Text[at-2] = 0x8d // Replace MOV with LEA.
+		}
+	}
+	if !ok {
+		result.cImports = append(result.cImports, cImportRelocation{
+			at: at, name: importName, direct: r.Kind == tobj.RelocCCallRel32,
+		})
+		return nil
 	}
 	return x64.PatchRel32(result.Text, at, target)
 }

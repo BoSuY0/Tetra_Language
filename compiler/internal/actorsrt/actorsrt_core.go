@@ -346,7 +346,7 @@ func buildSysVUnixX64WithOptions(
 	}
 
 	realClock := clockMode == actorClockMonotonic
-	darwin := sysMmap == x64abi.MacSysV().SysMmap
+	darwin := sysMmap == darwinLibraryCall
 	sysExit := actorProcessExitSyscall(darwin)
 	workerLocal := nativePolicy && shadowStackSwitch
 	stackBytes := int32(stackSize)
@@ -1225,6 +1225,11 @@ func buildSysVUnixX64WithOptions(
 	}
 	var relocs []tobj.Reloc
 	var data []byte
+	for _, patch := range e.ImportPatches {
+		relocs = append(relocs, tobj.Reloc{
+			Kind: tobj.RelocIATDisp32, At: uint32(patch.At), Name: patch.Name,
+		})
+	}
 	if stackFault != nil && len(stackFault.relocs) != 0 {
 		data = make([]byte, 8)
 		relocs = append(relocs, stackFault.relocs...)
@@ -2455,6 +2460,13 @@ func emitMmapAnonProtect(
 	e.MovEaxImm32(uint32(length))
 	e.MovRsiRax()
 	e.MovEdxImm32(protection)
+	if sysMmap == darwinLibraryCall {
+		e.MovEcxImm32(mapFlags)
+		e.MovR8dImm32(0xFFFFFFFF)
+		e.MovR9dImm32(0)
+		emitDarwinActorMemoryCall(e, "_mmap")
+		return
+	}
 	e.MovR10dImm32(mapFlags)
 	e.MovR8dImm32(0xFFFFFFFF)
 	e.MovR9dImm32(0)
@@ -2464,17 +2476,12 @@ func emitMmapAnonProtect(
 
 func actorProcessExitSyscall(darwin bool) uint32 {
 	if darwin {
-		return x64abi.MacSysV().SysExit
+		return darwinLibraryCall
 	}
 	return 231 // Linux exit_group.
 }
 
 func emitCheckUnixActorMapping(e *x64.Emitter, darwin bool) error {
-	if darwin {
-		if err := emitNormalizeDarwinError(e); err != nil {
-			return err
-		}
-	}
 	return emitRequireUnixActorMapping(e, darwin)
 }
 
@@ -2564,15 +2571,12 @@ func emitReleaseDoneActorStack(
 	e.PushRdi()
 	frameBytes := actorInitialFrameBytes(shadowStackSwitch)
 	guard := int32(0)
-	if sysMunmap == x64abi.LinuxSysV().SysMunmap || sysMunmap == x64abi.MacSysV().SysMunmap {
+	if sysMunmap == x64abi.LinuxSysV().SysMunmap || sysMunmap == darwinLibraryCall {
 		guard = actorGuardPageBytes
 	}
 	e.AddRaxImm32(-stackBytes - guard + frameBytes)
 	e.MovRdiRax()
-	e.MovEaxImm32(uint32(stackBytes + 2*guard))
-	e.MovRsiRax()
-	e.MovEaxImm32(sysMunmap)
-	e.Syscall()
+	emitUnmapActorExtent(e, sysMunmap, uint32(stackBytes+2*guard))
 	e.TestRaxRax()
 	failedAt := e.JnzRel32()
 
@@ -2628,7 +2632,7 @@ func emitEntry(
 	// Allocate scheduler + actor slots.
 	headerBytes := int32(schedSize)
 	realClock := clockMode == actorClockMonotonic
-	darwin := sysMmap == x64abi.MacSysV().SysMmap
+	darwin := sysMmap == darwinLibraryCall
 	sysExit := actorProcessExitSyscall(darwin)
 	workerLocal := nativePolicy && shadowStackSwitch
 	if workerLocal {
@@ -11396,12 +11400,11 @@ func BuildMacOSX64(entries []string) (*tobj.Object, error) {
 }
 
 func buildMacOSX64(entries []string) (*tobj.Object, error) {
-	abi := x64abi.MacSysV()
 	const macMapPrivateAnon = 0x1002
 	return buildSysVUnixX64(
 		entries,
-		abi.SysMmap,
-		abi.SysMunmap,
+		darwinLibraryCall,
+		darwinLibraryCall,
 		macMapPrivateAnon,
 		false,
 		false,

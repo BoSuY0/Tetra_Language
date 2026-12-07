@@ -3,11 +3,13 @@ package wasm32_wasi
 import (
 	"bytes"
 	"fmt"
+	"slices"
 
 	"tetra_language/compiler/internal/backend/wasmcore"
 	"tetra_language/compiler/internal/backend/wasmrdata"
 	"tetra_language/compiler/internal/backend/wasmscalar"
 	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/runtimeabi"
 )
 
 const (
@@ -25,7 +27,13 @@ type Object = wasmcore.Object
 var wasmSymbolTokenHash = wasmcore.SymbolToken
 
 func objectConfig() wasmcore.ObjectConfig {
-	return wasmcore.ObjectConfig{Target: "wasm32-wasi", SymbolToken: wasmSymbolTokenHash}
+	return wasmcore.ObjectConfig{
+		Target:      "wasm32-wasi",
+		SymbolToken: wasmSymbolTokenHash,
+		ImportSignature: func(name string) (wasmcore.Signature, bool) {
+			return wasmcore.Signature{ParamSlots: 5, ReturnSlots: 1}, name == previewBridge
+		},
+	}
 }
 
 func CodegenObject(funcs []ir.IRFunc, mainName string) (*Object, error) {
@@ -57,16 +65,24 @@ func LinkObject(obj *Object) ([]byte, error) {
 	)
 	hasScalarTrap := false
 	for _, fn := range obj.Functions {
-		if wasmscalar.HasDivisionTrap(fn.Instrs) {
-			hasScalarTrap = true
-			break
+		switch fn.Name {
+		case previewBridge, runtimeabi.ScalarTrapSymbolV1, wasiExitSymbol:
+			return nil, fmt.Errorf("WASI reserved symbol %q", fn.Name)
 		}
+		hasScalarTrap = hasScalarTrap || wasmscalar.HasDivisionTrap(fn.Instrs)
 	}
 	importCount := 2
-	scalarTrapImport := wasmscalar.NoTrapImport
+	withPreview := needsPreviewBridge(obj.Functions)
+	firstPreviewImport := uint32(importCount)
+	if withPreview {
+		importCount += len(previewImports)
+	}
+	functions := obj.Functions
+	scalarTrapIndex := wasmscalar.NoTrapImport
 	if hasScalarTrap {
-		scalarTrapImport = uint32(importCount)
-		importCount++
+		// A WASI command does not need a Tetra-specific host import.
+		scalarTrapIndex = uint32(importCount + len(functions))
+		functions = append(slices.Clone(functions), scalarTrapFunction())
 	}
 
 	typeIdxBySig := map[string]uint32{}
@@ -93,11 +109,18 @@ func LinkObject(obj *Object) ([]byte, error) {
 
 	fdWriteType := typeIndex(4, 1)
 	procExitType := typeIndex(1, 0)
+	var previewTypes []uint32
+	if withPreview {
+		for _, entry := range previewImports {
+			previewTypes = append(previewTypes, typeIndexTypes([]byte(entry.params), []byte{0x7f}))
+		}
+	}
 
-	funcIndexByName := make(map[string]uint32, len(obj.Functions))
-	returnSlotsByName := make(map[string]int, len(obj.Functions))
-	funcTypeIdx := make([]uint32, 0, len(obj.Functions)+1)
-	for i, fn := range obj.Functions {
+	funcIndexByName := make(map[string]uint32, len(functions)+1)
+	funcIndexByName[wasiExitSymbol] = procExitImport
+	returnSlotsByName := make(map[string]int, len(functions))
+	funcTypeIdx := make([]uint32, 0, len(functions)+1)
+	for i, fn := range functions {
 		funcIndexByName[fn.Name] = uint32(importCount + i)
 		returnSlotsByName[fn.Name] = fn.ReturnSlots
 		funcTypeIdx = append(funcTypeIdx, typeIndexTypes(
@@ -117,34 +140,49 @@ func LinkObject(obj *Object) ([]byte, error) {
 		)
 	}
 	startTypeIdx := typeIndex(0, 0)
-	startFuncIdx := uint32(importCount + len(obj.Functions))
+	startFuncIdx := uint32(importCount + len(functions))
 	funcTypeIdx = append(funcTypeIdx, startTypeIdx)
+	if withPreview {
+		funcIndexByName[previewBridge] = startFuncIdx + 1
+		funcTypeIdx = append(funcTypeIdx, typeIndex(5, 1))
+	}
 
-	data, err := wasmcore.LayoutData(obj.Functions, false)
+	data, err := wasmcore.LayoutData(functions, false)
 	if err != nil {
 		return nil, err
 	}
-	if err := wasmrdata.ValidateGeneratedStoresV1(
-		data.RDataInterval(),
-		[]wasmrdata.StoreIntervalV1{
-			{Offset: iovecAddr, Bytes: 4},
-			{Offset: iovecAddr + 4, Bytes: 4},
-		},
-	); err != nil {
+	maxUsed := max(data.End(), nwrittenPtr+4)
+	var previewBase uint32
+	stores := []wasmrdata.StoreIntervalV1{{Offset: iovecAddr, Bytes: 8},
+		{Offset: nwrittenPtr, Bytes: 4}}
+	if withPreview {
+		previewBase, maxUsed, err = previewMemory(maxUsed)
+		if err != nil {
+			return nil, err
+		}
+		stores = append(stores, wasmrdata.StoreIntervalV1{
+			Offset: previewBase, Bytes: previewScratchSize,
+		})
+	}
+	if err := wasmrdata.ValidateGeneratedStoresV1(data.RDataInterval(), stores); err != nil {
 		return nil, err
 	}
-	codeBodies := make([][]byte, 0, len(obj.Functions)+1)
+	codeBodies := make([][]byte, 0, len(functions)+1)
 	const heapGlobalIndex = uint32(0)
-	for _, fn := range obj.Functions {
+	for _, fn := range functions {
+		fd := int32(1)
+		if fn.Name == runtimeabi.ScalarTrapSymbolV1 {
+			fd = 2
+		}
 		body, err := wasmcore.CompileFunction(
 			fn,
 			data,
 			funcIndexByName,
 			wasmcore.FunctionOptions{
 				Write: func(body *bytes.Buffer, ptr, length uint32) {
-					emitWrite(body, ptr, length, fdWriteImport)
+					emitWrite(body, ptr, length, fdWriteImport, fd)
 				},
-				ScalarTrapImport: scalarTrapImport,
+				ScalarTrapImport: scalarTrapIndex,
 				SymbolToken:      wasmSymbolTokenHash,
 			},
 			heapGlobalIndex,
@@ -156,10 +194,10 @@ func LinkObject(obj *Object) ([]byte, error) {
 	}
 	startBody := compileStartFunction(mainFuncIdx, procExitImport)
 	codeBodies = append(codeBodies, startBody)
-
-	maxUsed := data.End()
-	if reserved := nwrittenPtr + 4; reserved > maxUsed {
-		maxUsed = reserved
+	if withPreview {
+		codeBodies = append(codeBodies, compilePreviewBridge(
+			previewBase, firstPreviewImport, fdWriteImport,
+		))
 	}
 	heapBase, err := wasmcore.AlignHeapBase(maxUsed)
 	if err != nil {
@@ -195,11 +233,11 @@ func LinkObject(obj *Object) ([]byte, error) {
 		sec.WriteByte(0x00) // import kind: func
 		wasmcore.WriteULEB(sec, procExitType)
 
-		if hasScalarTrap {
-			wasmcore.WriteName(sec, "tetra.runtime")
-			wasmcore.WriteName(sec, "scalar_trap_v1")
+		for i, typ := range previewTypes {
+			wasmcore.WriteName(sec, "wasi_snapshot_preview1")
+			wasmcore.WriteName(sec, previewImports[i].name)
 			sec.WriteByte(0x00)
-			wasmcore.WriteULEB(sec, typeIndex(1, 0))
+			wasmcore.WriteULEB(sec, typ)
 		}
 	})
 
@@ -255,7 +293,7 @@ func LinkObject(obj *Object) ([]byte, error) {
 	})
 
 	data.WriteSection(&module)
-	wasmcore.WriteFunctionNames(&module, importCount, obj.Functions, "_start")
+	wasmcore.WriteFunctionNames(&module, importCount, functions, "_start")
 	return module.Bytes(), nil
 }
 

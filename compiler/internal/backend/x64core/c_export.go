@@ -30,13 +30,11 @@ func emitCExport(
 	savedGP := []byte{3, 12, 13, 14, 15}
 	win := plan.Win64ShadowSpaceBytes != 0
 	if win {
-		savedGP = append(savedGP, 6, 7)
+		// The Win64 frame already protects every nonvolatile integer register.
+		// Tetra's Win64 code generation only uses volatile XMM registers.
+		savedGP = nil
 	}
 	size := len(savedGP) * 8
-	xmmBase := cAlign(size, 16)
-	if win {
-		size = xmmBase + 10*16
-	}
 	sretPtr := size
 	if plan.Return.Indirect {
 		size += 8
@@ -60,9 +58,6 @@ func emitCExport(
 		cStore(e, reg, cRegSP, i*8, 8)
 		e.NoteDebugSave(reg, i*8-frame)
 	}
-	if win {
-		cSaveWinVectorRegisters(e, xmmBase, true)
-	}
 	if plan.Return.Indirect {
 		cStore(e, cGPRegisters[plan.Return.Register], cRegSP, sretPtr, 8)
 	}
@@ -84,6 +79,9 @@ func emitCExport(
 		if loc.StackSlotBytes != 0 {
 			// The saved rbp and return address occupy the first two words.
 			offset = 16 + plan.Win64ShadowSpaceBytes + loc.StackOffsetBytes
+			if win {
+				offset += x64.Win64FramePrefixBytes
+			}
 		}
 		if loc.Indirect {
 			cLoad(e, cRegR11, base, offset, 8, false)
@@ -112,24 +110,11 @@ func emitCExport(
 	} else {
 		cLoadRegisters(e, plan.Return, ret)
 	}
-	if win {
-		cSaveWinVectorRegisters(e, xmmBase, false)
-	}
 	for i, reg := range savedGP {
 		cLoad(e, reg, cRegSP, i*8, 8, false)
 	}
 	e.ReturnDebugFrame()
 	return nil
-}
-
-func cSaveWinVectorRegisters(e *x64.Emitter, at int, save bool) {
-	opcode := byte(0x6f)
-	if save {
-		opcode = 0x7f
-	}
-	for reg := byte(6); reg <= 15; reg++ {
-		cMem(e, reg, cRegSP, at+16*int(reg-6), 0xf3, false, 0x0f, opcode)
-	}
 }
 
 func cCopyToIndirectResult(e *x64.Emitter, source, size int) {

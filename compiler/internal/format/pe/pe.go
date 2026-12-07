@@ -32,22 +32,31 @@ type DataReloc struct {
 	TargetOff uint32
 }
 
+type PointerReloc struct {
+	At           int
+	TargetOff    uint32
+	TargetIsText bool
+}
+
 type PEImage struct {
-	Text        []byte
-	RData       []byte
-	Data        []byte
-	EntryOffset uint32
-	Imports     []string
-	IATRelocs   []IATReloc
-	RDataRelocs []RDataReloc
-	DataRelocs  []DataReloc
+	Text             []byte
+	RData            []byte
+	Data             []byte
+	EntryOffset      uint32
+	Imports          []string
+	IATRelocs        []IATReloc
+	RDataRelocs      []RDataReloc
+	DataRelocs       []DataReloc
+	AbsolutePtrs     []PointerReloc
+	RelativeCodePtrs []DataReloc
+	Unwind           []UnwindFunction
 }
 
 func WritePE64WindowsX64(path string, img *PEImage) error {
 	if img == nil {
 		return fmt.Errorf("missing PE image")
 	}
-	if img.EntryOffset > uint32(len(img.Text)) {
+	if img.EntryOffset >= uint32(len(img.Text)) {
 		return fmt.Errorf("entry offset out of range")
 	}
 	if len(img.Imports) == 0 {
@@ -58,7 +67,8 @@ func WritePE64WindowsX64(path string, img *PEImage) error {
 	rdataData := append([]byte(nil), img.RData...)
 	dataData := append([]byte(nil), img.Data...)
 
-	headersSize := alignUp(peDosStubSize+4+20+peOptionalHdrSize+5*40, peFileAlign)
+	const sections = 7
+	headersSize := alignUp(peDosStubSize+4+20+peOptionalHdrSize+sections*40, peFileAlign)
 	textRVA := alignUp(headersSize, peSectionAlign)
 	textRawOffset := headersSize
 	textRawSize := alignUp(len(textData), peFileAlign)
@@ -69,13 +79,13 @@ func WritePE64WindowsX64(path string, img *PEImage) error {
 	rdataRawOffset := textRawOffset + textRawSize
 	rdataRawSize := alignUp(len(rdataData), peFileAlign)
 	rdataVirtSize := len(rdataData)
-	rdataVirtAligned := alignUp(rdataVirtSize, peSectionAlign)
+	rdataVirtAligned := alignUp(max(1, rdataVirtSize), peSectionAlign)
 
 	dataRVA := rdataRVA + rdataVirtAligned
 	dataRawOffset := rdataRawOffset + rdataRawSize
 	dataRawSize := alignUp(len(dataData), peFileAlign)
 	dataVirtSize := len(dataData)
-	dataVirtAligned := alignUp(dataVirtSize, peSectionAlign)
+	dataVirtAligned := alignUp(max(1, dataVirtSize), peSectionAlign)
 
 	idataRVA := dataRVA + dataVirtAligned
 	idataRawOffset := dataRawOffset + dataRawSize
@@ -134,9 +144,23 @@ func WritePE64WindowsX64(path string, img *PEImage) error {
 	idataVirtSize := len(idataData)
 	idataVirtAligned := alignUp(idataVirtSize, peSectionAlign)
 
-	relocRVA := idataRVA + idataVirtAligned
-	relocRawOffset := idataRawOffset + idataRawSize
-	relocData := buildRelocSection()
+	xdataRVA := idataRVA + idataVirtAligned
+	xdataRawOffset := idataRawOffset + idataRawSize
+	pdataData, xdataData, err := buildUnwind(img, uint32(textRVA), uint32(xdataRVA))
+	if err != nil {
+		return err
+	}
+	xdataRawSize := alignUp(len(xdataData), peFileAlign)
+	pdataRVA := xdataRVA + alignUp(max(1, len(xdataData)), peSectionAlign)
+	pdataRawOffset := xdataRawOffset + xdataRawSize
+	pdataRawSize := alignUp(len(pdataData), peFileAlign)
+
+	relocRVA := pdataRVA + alignUp(max(1, len(pdataData)), peSectionAlign)
+	relocRawOffset := pdataRawOffset + pdataRawSize
+	relocData, err := relocateAbsoluteData(img, dataData, uint32(textRVA), uint32(dataRVA))
+	if err != nil {
+		return err
+	}
 	relocRawSize := alignUp(len(relocData), peFileAlign)
 	relocVirtSize := len(relocData)
 
@@ -145,7 +169,9 @@ func WritePE64WindowsX64(path string, img *PEImage) error {
 	entryRVA := uint32(textRVA) + img.EntryOffset
 
 	sizeOfCode := uint32(textRawSize)
-	sizeOfInitData := uint32(rdataRawSize + dataRawSize + idataRawSize + relocRawSize)
+	sizeOfInitData := uint32(
+		rdataRawSize + dataRawSize + idataRawSize + xdataRawSize + pdataRawSize + relocRawSize,
+	)
 
 	var buf bytes.Buffer
 	dosStub := make([]byte, peDosStubSize)
@@ -162,7 +188,7 @@ func WritePE64WindowsX64(path string, img *PEImage) error {
 	if err := writePEU16(&buf, 0x8664); err != nil {
 		return err
 	}
-	if err := writePEU16(&buf, 5); err != nil {
+	if err := writePEU16(&buf, sections); err != nil {
 		return err
 	}
 	if err := writePEU32(&buf, 0); err != nil {
@@ -276,6 +302,10 @@ func WritePE64WindowsX64(path string, img *PEImage) error {
 		case 1:
 			rva = uint32(idataRVA)
 			size = importDirSize
+		case 3:
+			if len(pdataData) != 0 {
+				rva, size = uint32(pdataRVA), uint32(len(pdataData))
+			}
 		case 5:
 			rva = uint32(relocRVA)
 			size = uint32(relocVirtSize)
@@ -335,6 +365,14 @@ func WritePE64WindowsX64(path string, img *PEImage) error {
 	); err != nil {
 		return err
 	}
+	if err := writeSectionHeader(&buf, ".xdata", uint32(len(xdataData)), uint32(xdataRVA),
+		uint32(xdataRawSize), uint32(xdataRawOffset), 0x40000040); err != nil {
+		return err
+	}
+	if err := writeSectionHeader(&buf, ".pdata", uint32(len(pdataData)), uint32(pdataRVA),
+		uint32(pdataRawSize), uint32(pdataRawOffset), 0x40000040); err != nil {
+		return err
+	}
 	if err := writeSectionHeader(
 		&buf,
 		".reloc",
@@ -353,35 +391,13 @@ func WritePE64WindowsX64(path string, img *PEImage) error {
 	if err := writePadding(&buf, headersSize-buf.Len()); err != nil {
 		return err
 	}
-	if _, err := buf.Write(textData); err != nil {
-		return err
-	}
-	if err := writePadding(&buf, textRawSize-len(textData)); err != nil {
-		return err
-	}
-	if _, err := buf.Write(rdataData); err != nil {
-		return err
-	}
-	if err := writePadding(&buf, rdataRawSize-len(rdataData)); err != nil {
-		return err
-	}
-	if _, err := buf.Write(dataData); err != nil {
-		return err
-	}
-	if err := writePadding(&buf, dataRawSize-len(dataData)); err != nil {
-		return err
-	}
-	if _, err := buf.Write(idataData); err != nil {
-		return err
-	}
-	if err := writePadding(&buf, idataRawSize-len(idataData)); err != nil {
-		return err
-	}
-	if _, err := buf.Write(relocData); err != nil {
-		return err
-	}
-	if err := writePadding(&buf, relocRawSize-len(relocData)); err != nil {
-		return err
+	for _, data := range [][]byte{
+		textData, rdataData, dataData, idataData, xdataData, pdataData, relocData,
+	} {
+		buf.Write(data)
+		if err := writePadding(&buf, alignUp(len(data), peFileAlign)-len(data)); err != nil {
+			return err
+		}
 	}
 
 	if err := os.WriteFile(path, buf.Bytes(), 0o755); err != nil {
@@ -526,13 +542,6 @@ func normalizeImportKey(full string) (string, error) {
 func importKey(dll, sym string) string {
 	base := strings.ToLower(strings.TrimSuffix(dll, ".dll"))
 	return base + "." + sym
-}
-
-func buildRelocSection() []byte {
-	data := make([]byte, 12)
-	writeU32At(data, 0, 0)
-	writeU32At(data, 4, 12)
-	return data
 }
 
 func patchRipDisp32(code []byte, at int, srcRVA uint32, targetRVA uint32) error {

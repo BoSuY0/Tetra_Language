@@ -1,0 +1,14 @@
+func total(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, i: i32) -> i32:
+    return a + b + c + d + e + f + g + h + i
+
+func ratio(a: f32, b: f64, count: i32) -> f64:
+    return a as f64 * b * count as f64
+
+func main() -> i32
+uses io:
+    if total(1, 2, 3, 4, 5, 6, 7, 8, 9) != 45:
+        return 1
+    if ratio(1.5f32, 2.0f64, 3) != 9.0f64:
+        return 2
+    print("Tetra cross-platform CLI OK\n")
+    return 0

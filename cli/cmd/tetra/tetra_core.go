@@ -42,8 +42,8 @@ func (m *multiFlag) Set(v string) error {
 	return nil
 }
 
-const supportedTargetsHelp = ("linux-x64, windows-x64, macos-x64, wasm32-wasi, wasm32-" +
-	"web; build-only: linux-x86, linux-x32, x86_64-freestanding, i386-freestanding")
+var supportedTargetsHelp = strings.Join(ctarget.SupportedTriples(), ", ") +
+	"; build-only: " + strings.Join(ctarget.BuildOnlyTriples(), ", ")
 
 func main() {
 	os.Exit(runCLI(os.Args[1:], os.Stdout, os.Stderr))

@@ -15474,18 +15474,20 @@ func TestTargetsCommandJSON(t *testing.T) {
 	if strings.Join(
 		report.Supported,
 		",",
-	) != "linux-x64,windows-x64,macos-x64,wasm32-wasi,wasm32-web" {
+	) != "linux-x64,windows-x64,macos-x64,wasm32-wasi,wasm32-web,linux-arm64,macos-arm64" {
 		t.Fatalf("supported targets = %#v", report.Supported)
 	}
-	wantBuildOnly := []string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"}
+	wantBuildOnly := []string{
+		"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding", "aarch64-freestanding",
+	}
 	if !reflect.DeepEqual(report.BuildOnly, wantBuildOnly) {
 		t.Fatalf("build-only targets = %#v", report.BuildOnly)
 	}
 	if len(report.Planned) != 0 {
 		t.Fatalf("planned targets = %#v", report.Planned)
 	}
-	if len(report.Targets) != 9 {
-		t.Fatalf("targets metadata count = %d, want 9: %#v", len(report.Targets), report.Targets)
+	if len(report.Targets) != 12 {
+		t.Fatalf("targets metadata count = %d, want 12: %#v", len(report.Targets), report.Targets)
 	}
 	byTriple := map[string]targetMeta{}
 	for _, tgt := range report.Targets {

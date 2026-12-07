@@ -18,7 +18,7 @@ func BuildMacOSX64Object() (*tobj.Object, error) {
 var macOSX64Object = tobj.CacheObject(buildMacOSX64Object)
 
 func buildMacOSX64Object() (*tobj.Object, error) {
-	return buildSysVX64Object("macos-x64", 0x2000004, 0x2000001)
+	return buildSysVX64Object("macos-x64", 0, 0)
 }
 
 func BuildLinuxX32Object() (*tobj.Object, error) {
@@ -40,6 +40,8 @@ func buildWindowsX64Object() (*tobj.Object, error) {
 	returnedDataOffset := len(contract.UnknownCodeDiagnostic) +
 		len(contract.IntegerDivideByZeroDiagnostic)
 	e := &x64.Emitter{}
+	// Reserve shadow space and the fifth argument before either branch.
+	e.SubRspImm32(56)
 	e.CmpEcxImm32(int32(contract.IntegerDivideByZeroCode))
 	knownAt := e.JzRel32()
 	relocs := emitWindowsX64TrapTerminalV1(
@@ -83,9 +85,6 @@ func emitWindowsX64TrapTerminalV1(
 	returnedDataOffset int,
 	returnedBytes int,
 ) []tobj.Reloc {
-	// Win64 entry RSP is 8 mod 16. Reserve shadow space, the fifth argument,
-	// one DWORD result, and alignment for both calls.
-	e.SubRspImm32(56)
 	writeDiagnostic := func(offset int, length int) []tobj.Reloc {
 		e.MovEcxImm32(0xfffffff4) // STD_ERROR_HANDLE (-12)
 		getStdHandleAt := e.CallRipDisp32()
@@ -122,7 +121,6 @@ func emitWindowsX64TrapTerminalV1(
 	relocs = append(relocs, tobj.Reloc{
 		Kind: tobj.RelocImportCallRel32, At: uint32(returnedExitProcessAt), Name: "kernel32.ExitProcess",
 	})
-	e.AddRspImm32(56)
 	e.Emit(0x0f, 0x0b) // ud2 if ExitProcess returns
 	return relocs
 }

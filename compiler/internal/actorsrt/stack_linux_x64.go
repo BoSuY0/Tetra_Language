@@ -12,18 +12,9 @@ const actorGuardPageBytes = 4096
 func emitMapGuardedActorStack(
 	e *x64.Emitter, stackBytes int32, sysMmap, mapFlags uint32, failed *[]int,
 ) error {
-	macABI := x64abi.MacSysV()
-	darwin := sysMmap == macABI.SysMmap
+	darwin := sysMmap == darwinLibraryCall
 	abi := x64abi.LinuxSysV()
-	if darwin {
-		abi = macABI
-	}
 	emitMmapAnonProtect(e, stackBytes+2*actorGuardPageBytes, sysMmap, mapFlags, 0)
-	if darwin {
-		if err := emitNormalizeDarwinError(e); err != nil {
-			return err
-		}
-	}
 	if failed == nil {
 		if err := emitRequireUnixActorMapping(e, darwin); err != nil {
 			return err
@@ -38,8 +29,13 @@ func emitMapGuardedActorStack(
 	e.MovEaxImm32(uint32(stackBytes))
 	e.MovRsiRax()
 	e.MovEdxImm32(3) // PROT_READ | PROT_WRITE
-	e.MovEaxImm32(abi.SysMprotect)
-	e.Syscall()
+	if darwin {
+		emitDarwinActorMemoryCall(e, "_mprotect")
+		e.MovsxdRaxEax()
+	} else {
+		e.MovEaxImm32(abi.SysMprotect)
+		e.Syscall()
+	}
 	e.TestRaxRax()
 	writable := e.JzRel32()
 	if failed == nil {
@@ -51,7 +47,11 @@ func emitMapGuardedActorStack(
 		e.AddRaxImm32(-actorGuardPageBytes)
 		e.MovRdiRax()
 		size := uint32(stackBytes + 2*actorGuardPageBytes)
-		emitUnmapActorExtent(e, abi.SysMunmap, size)
+		unmap := abi.SysMunmap
+		if darwin {
+			unmap = darwinLibraryCall
+		}
+		emitUnmapActorExtent(e, unmap, size)
 		*failed = append(*failed, e.JmpRel32())
 	}
 	if err := x64.PatchRel32(e.Buf, writable, len(e.Buf)); err != nil {
@@ -81,8 +81,7 @@ func emitActorStackMapFailure(e *x64.Emitter) error {
 func emitUnixActorStackMapFailure(e *x64.Emitter, darwin bool) error {
 	const message = "tetra: cannot map actor runtime memory\n"
 	if darwin {
-		abi := x64abi.MacSysV()
-		return emitFatalUnixActorDiagnostic(e, message, 71, abi.SysWrite, abi.SysExit)
+		return emitFatalUnixActorDiagnostic(e, message, 71, darwinLibraryCall, darwinLibraryCall)
 	}
 	return emitFatalActorDiagnostic(e, message, 71)
 }
@@ -90,6 +89,11 @@ func emitUnixActorStackMapFailure(e *x64.Emitter, darwin bool) error {
 func emitUnmapActorExtent(e *x64.Emitter, sysMunmap, length uint32) {
 	e.MovEaxImm32(length)
 	e.MovRsiRax()
+	if sysMunmap == darwinLibraryCall {
+		emitDarwinActorMemoryCall(e, "_munmap")
+		e.MovsxdRaxEax()
+		return
+	}
 	e.MovEaxImm32(sysMunmap)
 	e.Syscall()
 }

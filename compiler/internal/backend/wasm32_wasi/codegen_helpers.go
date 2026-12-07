@@ -4,7 +4,35 @@ import (
 	"bytes"
 
 	"tetra_language/compiler/internal/backend/wasmcore"
+	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/internal/runtimeabi"
 )
+
+const wasiExitSymbol = "__tetra_wasi_proc_exit"
+
+func scalarTrapFunction() Function {
+	contract := runtimeabi.ScalarTrapContractV1()
+	const unknown, exit = 1, 2
+	return Function{
+		Name: contract.Symbol, ParamSlots: 1, LocalSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal, Local: 0},
+			{Kind: ir.IRConstI32, Imm: int32(contract.IntegerDivideByZeroCode)},
+			{Kind: ir.IRCmpEqI32},
+			{Kind: ir.IRJmpIfZero, Label: unknown},
+			{Kind: ir.IRStrLit, Str: contract.IntegerDivideByZeroDiagnostic},
+			{Kind: ir.IRWrite},
+			{Kind: ir.IRJmp, Label: exit},
+			{Kind: ir.IRLabel, Label: unknown},
+			{Kind: ir.IRStrLit, Str: contract.UnknownCodeDiagnostic},
+			{Kind: ir.IRWrite},
+			{Kind: ir.IRLabel, Label: exit},
+			{Kind: ir.IRConstI32, Imm: int32(contract.ExitEquivalent)},
+			{Kind: ir.IRCall, Name: wasiExitSymbol, ArgSlots: 1},
+			{Kind: ir.IRTrap},
+		},
+	}
+}
 
 func compileStartFunction(mainFuncIdx uint32, procExitImport int) []byte {
 	var body bytes.Buffer
@@ -25,7 +53,7 @@ func compileStartFunction(mainFuncIdx uint32, procExitImport int) []byte {
 	return body.Bytes()
 }
 
-func emitWrite(body *bytes.Buffer, tempPtr, tempLen, fdWriteImport uint32) {
+func emitWrite(body *bytes.Buffer, tempPtr, tempLen, fdWriteImport uint32, fd int32) {
 	body.WriteByte(0x21)
 	wasmcore.WriteULEB(body, tempLen)
 	body.WriteByte(0x21)
@@ -42,7 +70,7 @@ func emitWrite(body *bytes.Buffer, tempPtr, tempLen, fdWriteImport uint32) {
 	body.WriteByte(0x36)
 	wasmcore.WriteULEB(body, 2)
 	wasmcore.WriteULEB(body, 0)
-	wasmcore.WriteI32Const(body, 1)
+	wasmcore.WriteI32Const(body, fd)
 	wasmcore.WriteI32Const(body, int32(iovecAddr))
 	wasmcore.WriteI32Const(body, 1)
 	wasmcore.WriteI32Const(body, int32(nwrittenPtr))

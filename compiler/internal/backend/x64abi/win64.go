@@ -44,6 +44,9 @@ func (a *Win64) SpillParams(e *x64.Emitter, fn ir.IRFunc) {
 			e.MovMem64RbpDispR9(off)
 		default:
 			stackOff := int32(48 + 8*(abiIndex-4))
+			if e.Win64Frame {
+				stackOff += x64.Win64FramePrefixBytes
+			}
 			e.MovRaxFromRbpDisp(stackOff)
 			e.MovMem64RbpDispRax(off)
 		}
@@ -188,6 +191,15 @@ func (a *Win64) EmitAllocBytes(
 		x64obj.ImportPatch{At: at, Name: winImportVirtualAlloc},
 	)
 	e.AddRspImm32(frameBytes)
+	e.TestRaxRax()
+	ok := e.JnzRel32()
+	if err := a.EmitExit(e, 2, *stackDepth, importPatches); err != nil {
+		return err
+	}
+	e.Emit(0x0f, 0x0b)
+	if err := x64.PatchRel32(e.Buf, ok, len(e.Buf)); err != nil {
+		return err
+	}
 	e.PushRax()
 	*stackDepth++
 	return nil

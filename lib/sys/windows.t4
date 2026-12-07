@@ -1,0 +1,85 @@
+// Native Windows x64 bindings. Callers own handles and the buffers passed to the OS.
+module lib.sys.windows
+
+pub extern "C":
+    func close_handle(handle: usize) -> i32 as CloseHandle uses io, link
+
+pub extern "C":
+    func thread_id() -> u32 as GetCurrentThreadId uses io, link
+
+pub extern "C":
+    func thread_result(thread: usize, code: *mut u32) -> i32 as GetExitCodeThread uses io, link
+
+pub extern "C":
+    func wait_handle(handle: usize, timeout_ms: u32) -> u32 as WaitForSingleObject uses io, link
+
+pub extern "C":
+    func create_thread(
+        attributes: ptr,
+        stack_bytes: usize,
+        entry: extern "C" fn(ptr) -> u32,
+        value: ptr,
+        flags: u32,
+        id: *mut u32
+    ) -> usize as CreateThread uses io, link
+
+pub extern "C":
+    func process_heap() -> usize as GetProcessHeap uses link
+
+pub extern "C":
+    func heap_alloc(heap: usize, flags: u32, bytes: usize) -> ptr as HeapAlloc uses io, link
+
+pub extern "C":
+    func heap_free(heap: usize, flags: u32, address: ptr) -> i32 as HeapFree uses io, link
+
+pub extern "C":
+    func random_bytes(
+        algorithm: ptr,
+        address: ptr,
+        bytes: u32,
+        flags: u32
+    ) -> i32 as BCryptGenRandom uses io, link
+
+pub extern "C":
+    func winsock_start(version: u16, data: ptr) -> i32 as WSAStartup uses io, link
+
+pub extern "C":
+    func winsock_stop() -> i32 as WSACleanup uses io, link
+
+pub extern "C":
+    func socket(
+        family: i32,
+        kind: i32,
+        protocol: i32,
+        options: ptr,
+        group: u32,
+        flags: u32
+    ) -> usize as WSASocketW uses io, link
+
+pub extern "C":
+    func close_socket(handle: usize) -> i32 as closesocket uses io, link
+
+pub extern "C":
+    func completion_port(
+        handle: usize,
+        port: usize,
+        key: usize,
+        threads: u32
+    ) -> usize as CreateIoCompletionPort uses io, link
+
+pub extern "C":
+    func queue_completion(
+        port: usize,
+        bytes: u32,
+        key: usize,
+        overlapped: ptr
+    ) -> i32 as PostQueuedCompletionStatus uses io, link
+
+pub extern "C":
+    func wait_completion(
+        port: usize,
+        bytes: *mut u32,
+        key: *mut usize,
+        overlapped: *mut ptr,
+        timeout_ms: u32
+    ) -> i32 as GetQueuedCompletionStatus uses io, link

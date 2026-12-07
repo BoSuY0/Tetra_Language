@@ -1000,6 +1000,10 @@ func resolveExecutableBuildTarget(
 	if err := opt.ValidateNativeLinkOptions(); err != nil {
 		return nativeBuildTarget{}, false, nil, err
 	}
+	if tgt.Arch == ctarget.ArchARM64 {
+		stats, err := buildARM64(inputPath, outputPath, tgt, opt)
+		return nativeBuildTarget{}, true, stats, err
+	}
 	if tgt.OS == ctarget.OSFreestanding || opt.Freestanding {
 		stats, err := buildFreestanding(inputPath, outputPath, tgt, opt)
 		return nativeBuildTarget{}, true, stats, err

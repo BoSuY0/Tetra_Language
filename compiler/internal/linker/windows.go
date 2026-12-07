@@ -31,6 +31,10 @@ func LinkWindowsX64(objects []*tobj.Object, mainName string) (*pe.PEImage, error
 	if err != nil {
 		return nil, err
 	}
+	textWithoutThunks := res.Text
+	if err := linkcore.BindPlatformCImports(res); err != nil {
+		return nil, err
+	}
 
 	iatRelocs := make([]pe.IATReloc, 0, len(res.IATRelocs)+1)
 	iatRelocs = append(
@@ -58,7 +62,7 @@ func LinkWindowsX64(objects []*tobj.Object, mainName string) (*pe.PEImage, error
 
 	imports := linkcore.CollectImports(res.IATRelocs, []string{winImportExitProcess})
 
-	return &pe.PEImage{
+	image := &pe.PEImage{
 		Text:        res.Text,
 		RData:       res.RData,
 		Data:        res.Data,
@@ -67,5 +71,22 @@ func LinkWindowsX64(objects []*tobj.Object, mainName string) (*pe.PEImage, error
 		IATRelocs:   iatRelocs,
 		RDataRelocs: rdataRelocs,
 		DataRelocs:  dataRelocs,
-	}, nil
+		Unwind:      windowsUnwind(textWithoutThunks, res.EntryOffset, res.Symbols, res.CExports),
+	}
+	for _, reloc := range res.DataFuncDispRelocs {
+		image.RelativeCodePtrs = append(image.RelativeCodePtrs, pe.DataReloc{
+			At: reloc.At, TargetOff: uint32(reloc.TargetOff),
+		})
+	}
+	for _, reloc := range res.DataFuncAbsRelocs {
+		image.AbsolutePtrs = append(image.AbsolutePtrs, pe.PointerReloc{
+			At: reloc.At, TargetOff: uint32(reloc.TargetOff), TargetIsText: true,
+		})
+	}
+	for _, reloc := range res.DataDataAbsRelocs {
+		image.AbsolutePtrs = append(image.AbsolutePtrs, pe.PointerReloc{
+			At: reloc.At, TargetOff: uint32(reloc.TargetOff),
+		})
+	}
+	return image, nil
 }

@@ -1,0 +1,52 @@
+// WASI Preview 1 command I/O. Preview 2 uses the standard command adapter.
+module lib.sys.wasi
+
+// These operations load NUL-separated UTF-8 strings into the guest I/O buffer.
+// A negative result is a WASI errno. The buffer holds up to 32 KiB.
+pub func load_args() -> i32
+uses io:
+    unsafe:
+        return core.wasi_preview1(0u32, 0u32, 0u32, "")
+
+pub func load_env() -> i32
+uses io:
+    unsafe:
+        return core.wasi_preview1(1u32, 0u32, 0u32, "")
+
+// Read a byte from the most recent load, clock or file read.
+pub func byte_at(index: u32) -> i32
+uses io:
+    unsafe:
+        return core.wasi_preview1(2u32, index, 0u32, "")
+
+pub func open_read(directory: u32, path: borrow String) -> i32
+uses io:
+    unsafe:
+        return core.wasi_preview1(3u32, directory, 0u32, path)
+
+pub func open_write(directory: u32, path: borrow String) -> i32
+uses io:
+    unsafe:
+        return core.wasi_preview1(4u32, directory, 0u32, path)
+
+pub func read(fd: u32, limit: u32) -> i32
+uses io:
+    unsafe:
+        return core.wasi_preview1(5u32, fd, limit, "")
+
+pub func write_text(fd: u32, contents: borrow String) -> i32
+uses io:
+    unsafe:
+        return core.wasi_preview1(6u32, fd, 0u32, contents)
+
+pub func close(fd: u32) -> i32
+uses io:
+    unsafe:
+        return core.wasi_preview1(7u32, fd, 0u32, "")
+
+// Clock 0 is realtime. Clock 1 is monotonic. The result is eight bytes in
+// little-endian order, as an unsigned nanosecond count.
+pub func load_clock(clock: u32) -> i32
+uses io:
+    unsafe:
+        return core.wasi_preview1(8u32, clock, 0u32, "")

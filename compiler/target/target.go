@@ -56,6 +56,7 @@ const (
 	ArchX86
 	ArchX64
 	ArchWASM32
+	ArchARM64
 )
 
 func (a Arch) String() string {
@@ -66,6 +67,8 @@ func (a Arch) String() string {
 		return "x64"
 	case ArchWASM32:
 		return "wasm32"
+	case ArchARM64:
+		return "arm64"
 	default:
 		return "unknown"
 	}
@@ -81,6 +84,7 @@ const (
 	ABIWin64
 	ABIWASI
 	ABIWeb
+	ABIAAPCS64
 )
 
 func (a ABI) String() string {
@@ -97,6 +101,8 @@ func (a ABI) String() string {
 		return "wasi"
 	case ABIWeb:
 		return "web"
+	case ABIAAPCS64:
+		return "aapcs64"
 	default:
 		return "unknown"
 	}
@@ -436,11 +442,16 @@ func SupportedTriples() []string {
 		"macos-x64",
 		"wasm32-wasi",
 		"wasm32-web",
+		"linux-arm64",
+		"macos-arm64",
 	}
 }
 
 func BuildOnlyTriples() []string {
-	return []string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"}
+	return []string{
+		"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding",
+		"aarch64-freestanding",
+	}
 }
 
 func PlannedTriples() []string {
@@ -498,10 +509,12 @@ func Parse(triple string) (Target, error) {
 	rawTriple := strings.TrimSpace(triple)
 	canonical := normalizeAlias(rawTriple)
 	switch canonical {
-	case "x86_64-freestanding", "i386-freestanding":
+	case "x86_64-freestanding", "i386-freestanding", "aarch64-freestanding":
 		base := "linux-x64"
 		if canonical == "i386-freestanding" {
 			base = "linux-x86"
+		} else if canonical == "aarch64-freestanding" {
+			base = "linux-arm64"
 		}
 		t, err := Parse(base)
 		if err != nil {
@@ -518,6 +531,8 @@ func Parse(triple string) (Target, error) {
 		t.SyscallArgRegisters = nil
 		t.RunRunner, t.RunnerProbeCommand, t.ReleaseGate, t.EvidenceArtifacts = "", "", "", nil
 		return t, nil
+	case "linux-arm64", "macos-arm64":
+		return arm64Target(canonical), nil
 	case "linux-x86":
 		return Target{
 			Triple:              "linux-x86",
@@ -828,6 +843,13 @@ func normalizeAlias(triple string) string {
 	case "darwin-x64", "macos-amd64", "macos-x86_64",
 		"x86_64-apple-darwin", "amd64-apple-darwin":
 		return "macos-x64"
+	case "arm64", "aarch64", "linux-arm64", "linux-aarch64", "aarch64-linux-gnu",
+		"arm64-linux-gnu", "aarch64-unknown-linux-gnu":
+		return "linux-arm64"
+	case "darwin-arm64", "macos-aarch64", "arm64-apple-darwin", "aarch64-apple-darwin":
+		return "macos-arm64"
+	case "arm64-freestanding", "aarch64-none-elf":
+		return "aarch64-freestanding"
 	case "x32", "x86_64-x32", "linux-x32", "linux-x86_64-x32",
 		"x86_64-linux-gnux32", ("x86_64-unknown-linux-g" +
 			"nux32"), "x86_64-pc-linux-gnux32", "linux-x86_64-gnux32":
@@ -1352,6 +1374,10 @@ func Host() (Target, bool) {
 	case "darwin/amd64":
 		t, _ := Parse("macos-x64")
 		return t, true
+	case "linux/arm64":
+		return arm64Target("linux-arm64"), true
+	case "darwin/arm64":
+		return arm64Target("macos-arm64"), true
 	default:
 		return Target{}, false
 	}

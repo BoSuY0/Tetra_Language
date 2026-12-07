@@ -77,10 +77,12 @@ type Emitter struct {
 	Freestanding           bool
 	LargeCodeModel         bool
 	ProbeStack             bool
+	Win64Frame             bool
 	KernelReturnThunk      bool
 	KernelReturnSites      []int
 	NativeFaultDiagnostics bool
 	FaultCalls             []FaultCall
+	ImportPatches          []ImportPatch
 	absoluteSymbolFields   map[int]bool
 	emittedISARequirement  EmittedISARequirement
 }
@@ -88,6 +90,22 @@ type Emitter struct {
 type FaultCall struct {
 	Name string
 	At   int
+}
+
+type ImportPatch struct {
+	At   int
+	Name string
+}
+
+// CallSysVImport keeps the current evaluation stack intact and aligns the
+// machine stack for a System V library call. r12 is saved across the call.
+func (e *Emitter) CallSysVImport(symbol string) {
+	e.Emit(0x41, 0x54)             // push r12
+	e.Emit(0x49, 0x89, 0xe4)       // mov r12, rsp
+	e.Emit(0x48, 0x83, 0xe4, 0xf0) // and rsp, -16
+	e.ImportPatches = append(e.ImportPatches, ImportPatch{At: e.CallRipDisp32(), Name: symbol})
+	e.Emit(0x4c, 0x89, 0xe4) // mov rsp, r12
+	e.Emit(0x41, 0x5c)       // pop r12
 }
 
 func (e *Emitter) EmitFaultCall(symbol string) {

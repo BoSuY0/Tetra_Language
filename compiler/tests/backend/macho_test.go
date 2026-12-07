@@ -2,6 +2,7 @@ package compiler_test
 
 import (
 	"bytes"
+	debugmacho "debug/macho"
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -47,13 +48,33 @@ func TestBuildMachOHeaders(t *testing.T) {
 	if info.entry < text.addr || info.entry-text.addr >= text.size {
 		t.Fatalf("entry %#x is outside __text at %#x", info.entry, text.addr)
 	}
-	if info.ncmds != 5 {
-		t.Fatalf("load command count = %d, want 5", info.ncmds)
-	}
 	findMachOSection(t, info.sections, "__TEXT", "__const")
 	findMachOSection(t, info.sections, "__DATA", "__data")
-	if len(info.sections) != 3 {
-		t.Fatalf("section count = %d, want 3", len(info.sections))
+	findMachOSection(t, info.sections, "__DATA_CONST", "__got")
+	if len(info.sections) != 4 {
+		t.Fatalf("section count = %d, want 4", len(info.sections))
+	}
+	file, err := debugmacho.Open(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	zero := file.Segment("__PAGEZERO")
+	if zero == nil || zero.Addr != 0 || zero.Memsz != 0x100000000 || zero.Filesz != 0 {
+		t.Fatalf("invalid page-zero segment: %v", zero)
+	}
+	libraries, err := file.ImportedLibraries()
+	if err != nil || len(libraries) != 1 || libraries[0] != "/usr/lib/libSystem.B.dylib" {
+		t.Fatalf("libraries: %v (%v)", libraries, err)
+	}
+	symbols, err := file.ImportedSymbols()
+	if err != nil || len(symbols) != 1 || symbols[0] != "_write" {
+		t.Fatalf("imports: %v (%v)", symbols, err)
+	}
+	for _, cmd := range []uint32{2, 0xb, 0xe, 0x1d, 0x80000028, 0x80000034} {
+		if !info.commands[cmd] {
+			t.Fatalf("missing load command %#x", cmd)
+		}
 	}
 }
 
@@ -314,7 +335,7 @@ type machoInfo struct {
 	magic    uint32
 	cpuType  uint32
 	fileType uint32
-	ncmds    uint32
+	commands map[uint32]bool
 	entry    uint64
 	sections []machoSection
 }
@@ -334,7 +355,9 @@ func parseMachOInfo(t *testing.T, data []byte) machoInfo {
 	}
 	off := 32
 	var entry uint64
+	var textAddress uint64
 	var sections []machoSection
+	commands := make(map[uint32]bool)
 
 	for i := 0; i < int(ncmds); i++ {
 		if off+8 > len(data) {
@@ -345,6 +368,10 @@ func parseMachOInfo(t *testing.T, data []byte) machoInfo {
 		if cmdsize == 0 || off+int(cmdsize) > len(data) {
 			t.Fatalf("invalid load command size")
 		}
+		if cmd != macho.MachOCmdSegment64 && commands[cmd] {
+			t.Fatalf("duplicate load command %#x", cmd)
+		}
+		commands[cmd] = true
 		switch cmd {
 		case macho.MachOCmdSegment64:
 			segOff := off
@@ -352,6 +379,9 @@ func parseMachOInfo(t *testing.T, data []byte) machoInfo {
 				t.Fatalf("truncated segment command")
 			}
 			segname := readMachOName(data[segOff+8 : segOff+24])
+			if segname == "__TEXT" {
+				textAddress = binary.LittleEndian.Uint64(data[segOff+24:])
+			}
 			nsects := binary.LittleEndian.Uint32(data[segOff+64:])
 			sectOff := segOff + 72
 			for s := 0; s < int(nsects); s++ {
@@ -376,15 +406,12 @@ func parseMachOInfo(t *testing.T, data []byte) machoInfo {
 				t.Fatalf("missing segment name")
 			}
 		case macho.MachOCmdMain:
-			t.Fatal("standalone Mach-O entry requires a thread command")
-		case macho.MachOCmdUnixThread:
-			const flavor64, count64, ripRegister = 4, 42, 16
-			if cmdsize != 16+count64*4 ||
-				binary.LittleEndian.Uint32(data[off+8:]) != flavor64 ||
-				binary.LittleEndian.Uint32(data[off+12:]) != count64 {
-				t.Fatal("invalid x64 Mach-O thread state")
+			if cmdsize != 24 {
+				t.Fatal("invalid LC_MAIN size")
 			}
-			entry = binary.LittleEndian.Uint64(data[off+16+ripRegister*8:])
+			entry = binary.LittleEndian.Uint64(data[off+8:])
+		case macho.MachOCmdUnixThread:
+			t.Fatal("dyld executable must use LC_MAIN instead of a thread state")
 		}
 		off += int(cmdsize)
 	}
@@ -393,8 +420,8 @@ func parseMachOInfo(t *testing.T, data []byte) machoInfo {
 		magic:    magic,
 		cpuType:  cpuType,
 		fileType: fileType,
-		ncmds:    ncmds,
-		entry:    entry,
+		commands: commands,
+		entry:    textAddress + entry,
 		sections: sections,
 	}
 }

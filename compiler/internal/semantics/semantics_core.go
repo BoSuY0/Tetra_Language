@@ -1300,6 +1300,11 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ParamOwnership: []string{"borrow", "", "", "", "", "", "", "inout", "inout", "inout"},
 			ReturnType:     "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
 		},
+		"core.wasi_preview1": {
+			ParamTypes: []string{"u32", "u32", "u32", "str"}, ParamSlots: 5,
+			ParamOwnership: []string{"", "", "", "borrow"},
+			ReturnType:     "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
 		"core.time_now_ms": {
 			ParamTypes:        nil,
 			ParamSlots:        0,
@@ -2132,7 +2137,8 @@ func builtinNeedsUnsafe(name string, argRegions []int) bool {
 		return true
 	}
 	switch name {
-	case "core.__alloc_bytes_internal",
+	case "core.wasi_preview1",
+		"core.__alloc_bytes_internal",
 		"core.__shadow_stack_token_internal",
 		"core.memrt_allocator",
 		"core.allocate_raw",
@@ -3705,7 +3711,7 @@ func builtinEffects(name string) []string {
 	}
 	var effects []string
 	switch name {
-	case "core.panic":
+	case "core.panic", "core.wasi_preview1":
 		effects = []string{"io"}
 	case "core.__alloc_bytes_internal", "core.__shadow_stack_token_internal",
 		"core.collection_new", "core.slice_new":

@@ -103,6 +103,7 @@ type Result struct {
 	DataDataAbsRelocs  []DataDataAbs64Reloc
 	IATRelocs          []IATDisp32Reloc
 	ImportCalls        []ImportCallRel32Reloc
+	cImports           []cImportRelocation
 	BSSRelocs          []BSSDisp32Reloc
 
 	// RDataAlign is the alignment the target must give the read-only region,

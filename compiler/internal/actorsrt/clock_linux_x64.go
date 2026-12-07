@@ -328,8 +328,7 @@ func emitActorClockCall(
 	ok := e.JgeRel32()
 	// Kernel timer failures cannot fall back to virtual time.
 	e.MovEdiImm32(70)
-	e.MovEaxImm32(sysExit)
-	e.Syscall()
+	emitActorExitCall(e, sysExit)
 	e.Emit(0x0f, 0x0b)
 	return x64.PatchRel32(e.Buf, ok, len(e.Buf))
 }

@@ -100,7 +100,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	}
 	world = activeWorld
 	freestanding := opt.TargetTriple == "x86_64-freestanding" ||
-		opt.TargetTriple == "i386-freestanding"
+		opt.TargetTriple == "i386-freestanding" || opt.TargetTriple == "aarch64-freestanding"
 	for _, file := range world.Files {
 		if err := opt.cancellation(); err != nil {
 			return nil, err

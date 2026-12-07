@@ -4335,6 +4335,15 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRCall, Name: runtimeabi.FaultPanicSymbol, ArgSlots: 2, Pos: e.At})
 		return 0, nil
+	case "core.wasi_preview1":
+		if l.target != "wasm32-wasi" || total != 5 {
+			return 0, fmt.Errorf("%s: wasi_preview1 requires wasm32-wasi",
+				frontend.FormatPos(e.At))
+		}
+		l.emit(ir.IRInstr{
+			Kind: ir.IRCall, Name: "__tetra_wasi_preview1", ArgSlots: 5, RetSlots: 1, Pos: e.At,
+		})
+		return 1, nil
 	case "core.time_now_ms":
 		if total != 0 {
 			return 0, fmt.Errorf(

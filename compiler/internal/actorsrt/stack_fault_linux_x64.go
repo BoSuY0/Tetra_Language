@@ -171,11 +171,14 @@ func emitFatalUnixActorDiagnostic(
 	e.MovEdiImm32(2)
 	address := e.LeaRsiRipDisp()
 	e.MovEdxImm32(uint32(len(message)))
-	e.MovEaxImm32(sysWrite)
-	e.Syscall()
+	if sysWrite == darwinLibraryCall {
+		e.CallSysVImport("_write")
+	} else {
+		e.MovEaxImm32(sysWrite)
+		e.Syscall()
+	}
 	e.MovEdiImm32(status)
-	e.MovEaxImm32(sysExit)
-	e.Syscall()
+	emitActorExitCall(e, sysExit)
 	e.Emit(0x0f, 0x0b)
 	if err := x64.PatchRel32(e.Buf, address, len(e.Buf)); err != nil {
 		return err

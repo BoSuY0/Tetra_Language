@@ -118,6 +118,14 @@ func readTargetsReport(path string) ([]byte, error) {
 	return raw, nil
 }
 
+var supportedTargetOrder = []string{
+	"linux-x64", "windows-x64", "macos-x64", "wasm32-wasi", "wasm32-web",
+	"linux-arm64", "macos-arm64",
+}
+var buildOnlyTargetOrder = []string{
+	"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding", "aarch64-freestanding",
+}
+
 func validateTargetsReport(raw []byte) error {
 	var report targetsReport
 	if err := decodeStrictJSON(raw, &report); err != nil {
@@ -126,14 +134,14 @@ func validateTargetsReport(raw []byte) error {
 	if err := validateTargetList(
 		"supported",
 		report.Supported,
-		[]string{"linux-x64", "windows-x64", "macos-x64", "wasm32-wasi", "wasm32-web"},
+		supportedTargetOrder,
 	); err != nil {
 		return err
 	}
 	if err := validateTargetList(
 		"build_only",
 		report.BuildOnly,
-		[]string{"linux-x86", "linux-x32", "x86_64-freestanding", "i386-freestanding"},
+		buildOnlyTargetOrder,
 	); err != nil {
 		return err
 	}
@@ -233,6 +241,14 @@ func validateTargetMetadata(got []targetReportEntry) error {
 			SupportsReleaseOptimize: true,
 		},
 		{
+			Triple: "linux-arm64", Status: "supported", OS: "linux", Arch: "arm64",
+			ABI: "aapcs64", Format: "elf", RunMode: "host_native", SupportsReleaseOptimize: true,
+		},
+		{
+			Triple: "macos-arm64", Status: "supported", OS: "macos", Arch: "arm64",
+			ABI: "aapcs64", Format: "macho", RunMode: "host_native", SupportsReleaseOptimize: true,
+		},
+		{
 			Triple:                  "linux-x86",
 			Status:                  "build_only",
 			OS:                      "linux",
@@ -280,6 +296,11 @@ func validateTargetMetadata(got []targetReportEntry) error {
 			ExeExt:    ".elf",
 			BuildOnly: true,
 			RunMode:   "unsupported",
+		},
+		{
+			Triple: "aarch64-freestanding", Status: "build_only", OS: "freestanding",
+			Arch: "arm64", ABI: "aapcs64", Format: "elf", ExeExt: ".elf", BuildOnly: true,
+			RunMode: "unsupported", SupportsReleaseOptimize: true,
 		},
 	}
 	if len(got) != len(want) {
@@ -411,6 +432,11 @@ func validateLinuxNativeSyscallMetadata(entry targetReportEntry) error {
 			numbering:   "x32_syscall_bit",
 			registers:   []string{"rax", "rdi", "rsi", "rdx", "r10", "r8", "r9"},
 		},
+		"linux-arm64": {
+			instruction: "svc",
+			numbering:   "linux-aarch64",
+			registers:   []string{"x0", "x1", "x2", "x3", "x4", "x5"},
+		},
 	}[entry.Triple]
 	if !ok {
 		return nil
@@ -498,6 +524,14 @@ func expectedMemoryCapability(triple string) (memoryCapabilityExpectation, bool)
 	case "i386-freestanding":
 		return memoryCapabilityExpectation{
 			"yes", "yes", "no", "partial", "none", "partial", "build_lower_only",
+		}, true
+	case "linux-arm64", "macos-arm64":
+		return memoryCapabilityExpectation{
+			"yes", "yes", "host-required", "partial", "none", "AAPCS64", "build_lower_only unless run",
+		}, true
+	case "aarch64-freestanding":
+		return memoryCapabilityExpectation{
+			"yes", "yes", "no", "partial", "none", "AAPCS64", "build_lower_only",
 		}, true
 	case "macos-x64", "windows-x64":
 		return memoryCapabilityExpectation{
@@ -692,7 +726,7 @@ func hasLoweredArtifactEvidence(entry targetReportEntry) bool {
 
 func requiresTargetABIForAlignment(kind string) bool {
 	switch kind {
-	case "yes", "partial", "special", "wasm rules":
+	case "yes", "partial", "special", "wasm rules", "AAPCS64":
 		return true
 	default:
 		return false
@@ -714,6 +748,8 @@ func hasTargetSpecificABIEvidence(entry targetReportEntry) bool {
 		return entry.Triple == "linux-x32" && entry.ABI == "x32-sysv"
 	case "wasm rules":
 		return entry.Triple == "wasm32-wasi" || entry.Triple == "wasm32-web"
+	case "AAPCS64":
+		return entry.ABI == "aapcs64" && entry.Arch == "arm64"
 	default:
 		return true
 	}
@@ -838,15 +874,18 @@ func validateUIRuntimeMetadata(entry targetReportEntry) error {
 		return nil
 	}
 	wantStatus := map[string]string{
-		"linux-x64":           "production",
-		"windows-x64":         "requires_target_host_evidence",
-		"macos-x64":           "requires_target_host_evidence",
-		"wasm32-web":          "production",
-		"wasm32-wasi":         "unsupported",
-		"linux-x86":           "unsupported",
-		"linux-x32":           "unsupported",
-		"x86_64-freestanding": "unsupported",
-		"i386-freestanding":   "unsupported",
+		"linux-x64":            "production",
+		"windows-x64":          "requires_target_host_evidence",
+		"macos-x64":            "requires_target_host_evidence",
+		"wasm32-web":           "production",
+		"wasm32-wasi":          "unsupported",
+		"linux-x86":            "unsupported",
+		"linux-x32":            "unsupported",
+		"x86_64-freestanding":  "unsupported",
+		"i386-freestanding":    "unsupported",
+		"linux-arm64":          "unsupported",
+		"macos-arm64":          "unsupported",
+		"aarch64-freestanding": "unsupported",
 	}[entry.Triple]
 	if entry.UIRuntimeStatus != wantStatus {
 		return fmt.Errorf(
@@ -1070,6 +1109,10 @@ func validatorHostTriple() (string, bool) {
 		return "windows-x64", true
 	case "darwin/amd64":
 		return "macos-x64", true
+	case "linux/arm64":
+		return "linux-arm64", true
+	case "darwin/arm64":
+		return "macos-arm64", true
 	default:
 		return "", false
 	}

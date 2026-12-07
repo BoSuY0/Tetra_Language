@@ -13,15 +13,16 @@ repr(C, packed) struct KqueueEvent:
     tag: u64
 
 const REACTOR_INLINE: bool = true
-const SYS_EXIT: i32 = 0x2000001
-const SYS_CLOSE: i32 = 0x2000006
-const SYS_MUNMAP: i32 = 0x2000049
-const SYS_FCNTL: i32 = 0x200005c
-const SYS_GETTIMEOFDAY: i32 = 0x2000074
-const SYS_MMAP: i32 = 0x20000c5
-const SYS_KQUEUE: i32 = 0x200016a
-const SYS_KEVENT: i32 = 0x200016b
-const CLOCK_SAMPLE: i32 = 8
+// Private selectors for the libSystem bridge.
+const CALL_EXIT: i32 = 1
+const CALL_CLOSE: i32 = 2
+const CALL_MUNMAP: i32 = 3
+const CALL_FCNTL: i32 = 4
+const CALL_CLOCK: i32 = 5
+const CALL_MMAP: i32 = 6
+const CALL_KQUEUE: i32 = 7
+const CALL_KEVENT: i32 = 8
+const CLOCK_MONOTONIC_RAW: i32 = 4
 const KQUEUE_TIMEOUT: i32 = 16
 const KQUEUE_EVENT: i32 = 32
 const KQUEUE_FD: i32 = 64
@@ -58,18 +59,18 @@ uses io, link:
 
 func close_fd(fd: i32) -> i32
 uses io, link:
-    return call_darwin(SYS_CLOSE, fd as usize, 0usize, 0usize) as i32
+    return call_darwin(CALL_CLOSE, fd as usize, 0usize, 0usize) as i32
 
 func exit_process(code: i32) -> void
 uses io, link:
-    let _exited = call_darwin(SYS_EXIT, code as usize, 0usize, 0usize)
+    let _exited = call_darwin(CALL_EXIT, code as usize, 0usize, 0usize)
 
 func map_future_frame(bytes: i32) -> i64
 uses io, link:
     unsafe:
         // MAP_PRIVATE | MAP_ANON, PROT_READ | PROT_WRITE.
         return darwin_syscall(
-            SYS_MMAP,
+            CALL_MMAP,
             0usize,
             bytes as usize,
             3usize,
@@ -80,30 +81,26 @@ uses io, link:
 
 func unmap_future_frame(address: usize, bytes: i32) -> void
 uses io, link:
-    if call_darwin(SYS_MUNMAP, address, bytes as usize, 0usize) < 0i64:
+    if call_darwin(CALL_MUNMAP, address, bytes as usize, 0usize) < 0i64:
         exit_process(70)
 
-func monotonic_ns(storage: *mut u8) -> i64
+func monotonic_ns() -> i64
 uses io, link:
-    unsafe:
-        // Request only the Mach absolute time. Intel ticks are nanoseconds.
-        let status = call_darwin(SYS_GETTIMEOFDAY, 0usize, 0usize, storage as usize)
-        if status < 0i64:
-            return status
-        return __method.read(storage as *const i64)
+    return call_darwin(CALL_CLOCK, CLOCK_MONOTONIC_RAW as usize, 0usize, 0usize)
 
 @export("__tetra_actor_clock_init")
 func clock_init(state: *mut u8, _own_signals: i32) -> i32
 uses io, link:
-    let origin = monotonic_ns(state)
-    if origin < 0i64:
-        return origin as i32
-    let queue = call_darwin(SYS_KQUEUE, 0usize, 0usize, 0usize) as i32
+    let origin = monotonic_ns()
+    unsafe:
+        let stored = state as *mut i64
+        stored.write(origin)
+    let queue = call_darwin(CALL_KQUEUE, 0usize, 0usize, 0usize) as i32
     if queue < 0:
         return queue
     let set_flags = FD_SET_DESCRIPTOR_FLAGS as usize
     let close_on_exec = FD_CLOEXEC as usize
-    let status = call_darwin(SYS_FCNTL, queue as usize, set_flags, close_on_exec) as i32
+    let status = call_darwin(CALL_FCNTL, queue as usize, set_flags, close_on_exec) as i32
     if status < 0:
         let _closed = close_fd(queue)
         return status
@@ -114,9 +111,7 @@ uses io, link:
 func clock_read(state: *mut u8) -> i32
 uses io, link:
     unsafe:
-        let sample = monotonic_ns(state.offset(CLOCK_SAMPLE as isize))
-        if sample < 0i64:
-            return sample as i32
+        let sample = monotonic_ns()
         let elapsed = (sample - __method.read(state as *const i64)) / NS_PER_MS as i64
         if elapsed > LAST_DEADLINE_MS as i64:
             return LAST_DEADLINE_MS
@@ -143,14 +138,14 @@ uses io, link:
         )
         let queue = read_field(state, KQUEUE_FD) as usize
         let change = event as usize
-        return darwin_syscall(SYS_KEVENT, queue, change, 1usize, 0usize, 0usize, 0usize) as i32
+        return darwin_syscall(CALL_KEVENT, queue, change, 1usize, 0usize, 0usize, 0usize) as i32
 
 func watch_fd(state: *mut u8, fd: i32, interests: i32, tag: u64) -> i32
 uses io, link:
-    let watched = call_darwin(SYS_FCNTL, fd as usize, FD_DUP_CLOEXEC as usize, 3usize) as i32
+    let watched = call_darwin(CALL_FCNTL, fd as usize, FD_DUP_CLOEXEC as usize, 3usize) as i32
     if watched < 0:
         return watched
-    let flags = call_darwin(SYS_FCNTL, watched as usize, FD_GET_FLAGS as usize, 0usize)
+    let flags = call_darwin(CALL_FCNTL, watched as usize, FD_GET_FLAGS as usize, 0usize)
     if flags < 0i64 || flags as i32 & FD_NONBLOCK == 0:
         let _closed = close_fd(watched)
         return -22
@@ -185,7 +180,7 @@ uses io, link:
             timeout = relative as usize
         let queue = read_field(state, KQUEUE_FD) as usize
         let result = darwin_syscall(
-            SYS_KEVENT,
+            CALL_KEVENT,
             queue,
             0usize,
             0usize,

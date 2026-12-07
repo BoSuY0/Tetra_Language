@@ -1535,11 +1535,13 @@ func addPointerRetentionFactsForOperation(
 	op plir.Operation,
 	values map[string]plir.Value,
 ) error {
+	seen := make(map[string]bool)
 	for _, input := range op.Inputs {
 		value, ok := plirValueForPath(input, values)
-		if !ok || !plirValueMayRetainPointer(value) {
+		if !ok || !plirValueMayRetainPointer(value) || seen[value.ID] {
 			continue
 		}
+		seen[value.ID] = true
 		if _, err := graph.AddFact(
 
 			functionSummaryFact(

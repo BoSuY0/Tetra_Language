@@ -1,40 +1,57 @@
 package macho
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"os"
 )
 
 const (
-	machoMagic64          = 0xFEEDFACF
-	machoCpuTypeX86_64    = 0x01000007
-	machoCpuSubtypeX86_64 = 3
-	machoFiletypeExecute  = 2
-	machoCmdSegment64     = 0x19
-	machoCmdMain          = 0x80000028
-	machoCmdUnixThread    = 0x5
-	machoX86ThreadState64 = 4
-	machoX86ThreadCount64 = 42
-	machoX86RegisterRIP   = 16
-	machoPageSize         = 0x1000
-	machoBaseAddr         = 0x100000000
+	MachOMagic64          = 0xfeedfacf
+	MachOCpuTypeX86_64    = 0x01000007
+	MachOCpuTypeARM64     = 0x0100000c
+	MachOCpuSubtypeX86_64 = 3
+	MachOFiletypeExecute  = 2
+	MachOCmdSegment64     = 0x19
+	MachOCmdMain          = 0x80000028
+	MachOCmdUnixThread    = 5
+
+	machOSymtab          = 2
+	machODysymtab        = 0xb
+	machOLoadDylib       = 0xc
+	machOLoadDylinker    = 0xe
+	machOCodeSignature   = 0x1d
+	machOBuildVersion    = 0x32
+	machODyldExportsTrie = 0x80000033
+	machODyldFixups      = 0x80000034
+
+	machOHeaderBytes  = 32
+	machOBase         = 0x100000000
+	machOMacOSVersion = 12 << 16
+	libSystem         = "/usr/lib/libSystem.B.dylib"
 )
 
-const (
-	MachOMagic64          = machoMagic64
-	MachOCpuTypeX86_64    = machoCpuTypeX86_64
-	MachOCpuSubtypeX86_64 = machoCpuSubtypeX86_64
-	MachOFiletypeExecute  = machoFiletypeExecute
-	MachOCmdSegment64     = machoCmdSegment64
-	MachOCmdMain          = machoCmdMain
-	MachOCmdUnixThread    = machoCmdUnixThread
-)
+var le = binary.LittleEndian
 
+// DataReloc patches an address in text. On x86-64 it identifies a RIP-relative
+// disp32; on ARM64 it identifies the ADRP at the start of an ADRP+ADD pair.
 type DataReloc struct {
 	At        int
 	TargetOff uint32
+}
+
+// ImportReloc uses a loader-bound pointer in __DATA_CONST. ARM64 uses
+// ADRP+LDR; x86-64 uses a RIP-relative displacement.
+type ImportReloc struct {
+	At   int
+	Name string
+}
+
+type PointerReloc struct {
+	At           int
+	TargetOff    uint32
+	TargetIsText bool
 }
 
 type MachOImage struct {
@@ -44,373 +61,202 @@ type MachOImage struct {
 	EntryTextOff      uint32
 	DataRelocs        []DataReloc
 	MutableDataRelocs []DataReloc
+	ImportRelocs      []ImportReloc
+	RelativeCodePtrs  []DataReloc
+	AbsolutePtrs      []PointerReloc
+	TextSymbols       map[string]int
+	RDataAlign        int
 }
 
 func WriteMachO64MacOSX64(path string, img *MachOImage) error {
+	return writeExecutable(path, img, MachOCpuTypeX86_64, MachOCpuSubtypeX86_64, 4096)
+}
+
+func WriteMachO64MacOSARM64(path string, img *MachOImage) error {
+	return writeExecutable(path, img, MachOCpuTypeARM64, 0, 16384)
+}
+
+func writeExecutable(path string, img *MachOImage, cpu, subtype uint32, page int) error {
+	out, err := renderExecutable(img, cpu, subtype, page)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, out, 0o755)
+}
+
+type executableLayout struct {
+	text, rdata, got, data, linkedit int
+	page, rdataAlign                 int
+}
+
+func layoutExecutable(img *MachOImage, page, imports int) (executableLayout, error) {
+	align := max(64, img.RDataAlign)
+	// The load commands, VM addresses and PC-relative displacements all
+	// need to describe the same layout. Bound it before computing offsets.
+	if align > page || align&(align-1) != 0 ||
+		uint64(len(img.Text))+uint64(len(img.RData))+uint64(len(img.Data))+
+			uint64(imports)*8 >= math.MaxInt32-6*uint64(page) {
+		return executableLayout{}, fmt.Errorf("Mach-O image exceeds layout limits")
+	}
+	l := executableLayout{text: page, page: page, rdataAlign: align}
+	l.rdata = alignUp(l.text+len(img.Text), align)
+	l.got = alignUp(l.rdata+len(img.RData), page)
+	l.data = l.got + alignUp(max(1, imports*8), page)
+	l.linkedit = alignUp(l.data+max(1, len(img.Data)), page)
+	return l, nil
+}
+
+func renderExecutable(img *MachOImage, cpu, subtype uint32, page int) ([]byte, error) {
 	if img == nil {
-		return fmt.Errorf("missing Mach-O image")
+		return nil, fmt.Errorf("missing Mach-O image")
 	}
-	if uint64(img.EntryTextOff) >= uint64(len(img.Text)) {
-		return fmt.Errorf("entry offset out of range")
+	if uint64(img.EntryTextOff) >= uint64(len(img.Text)) ||
+		cpu == MachOCpuTypeARM64 && (img.EntryTextOff%4 != 0 || len(img.Text)%4 != 0) {
+		return nil, fmt.Errorf("entry offset out of range or unaligned text")
 	}
-
-	textData := append([]byte(nil), img.Text...)
-	rdataData := append([]byte(nil), img.RData...)
-	dataData := append([]byte(nil), img.Data...)
-
-	segmentCmdSize := 72
-	sectionSize := 80
-	textCmdSize := segmentCmdSize + sectionSize
-	rdataCmdSize := segmentCmdSize + sectionSize
-	dataCmdSize := segmentCmdSize + sectionSize
-	threadCmdSize := 16 + machoX86ThreadCount64*4
-	sizeofcmds := segmentCmdSize + textCmdSize + rdataCmdSize + dataCmdSize + threadCmdSize
-
-	headerSize := 32 + sizeofcmds
-	textFileOff := alignUp(headerSize, machoPageSize)
-	textFileSize := alignUp(len(textData), machoPageSize)
-	rdataFileOff := textFileOff + textFileSize
-	rdataFileSize := alignUp(len(rdataData), machoPageSize)
-	dataFileOff := rdataFileOff + rdataFileSize
-	dataFileSize := alignUp(len(dataData), machoPageSize)
-
-	textVMAddr := machoBaseAddr + uint64(textFileOff)
-	rdataVMAddr := machoBaseAddr + uint64(rdataFileOff)
-	dataVMAddr := machoBaseAddr + uint64(dataFileOff)
-
-	for _, reloc := range img.DataRelocs {
-		if !validDisp32PatchOffset(textData, reloc.At) {
-			return fmt.Errorf("rdata relocation out of range")
-		}
-		if reloc.TargetOff >= uint32(len(rdataData)) {
-			return fmt.Errorf("rdata relocation target out of range")
-		}
-		target := rdataVMAddr + uint64(reloc.TargetOff)
-		if err := patchRipDisp32From64(textData, reloc.At, textVMAddr, target); err != nil {
-			return err
-		}
+	imports, err := orderedImports(img.ImportRelocs)
+	if err != nil {
+		return nil, err
 	}
-	for _, reloc := range img.MutableDataRelocs {
-		if !validDisp32PatchOffset(textData, reloc.At) {
-			return fmt.Errorf("mutable data relocation out of range")
-		}
-		if reloc.TargetOff >= uint32(len(dataData)) {
-			return fmt.Errorf("mutable data relocation target out of range")
-		}
-		target := dataVMAddr + uint64(reloc.TargetOff)
-		if err := patchRipDisp32From64(textData, reloc.At, textVMAddr, target); err != nil {
-			return err
-		}
+	l, err := layoutExecutable(img, page, len(imports))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, l.linkedit)
+	copy(out[l.text:], img.Text)
+	copy(out[l.rdata:], img.RData)
+	copy(out[l.data:], img.Data)
+	if err := patchText(out[l.text:l.text+len(img.Text)], img, l, cpu, imports); err != nil {
+		return nil, err
+	}
+	fixups, err := buildChainedFixups(out, img, l, imports)
+	if err != nil {
+		return nil, err
+	}
+	syms, strs, locals, err := makeSymbolTable(img, l, imports)
+	if err != nil {
+		return nil, err
 	}
 
-	var buf bytes.Buffer
-	if err := writeMachOU32(&buf, machoMagic64); err != nil {
-		return err
-	}
-	if err := writeMachOU32(&buf, machoCpuTypeX86_64); err != nil {
-		return err
-	}
-	if err := writeMachOU32(&buf, machoCpuSubtypeX86_64); err != nil {
-		return err
-	}
-	if err := writeMachOU32(&buf, machoFiletypeExecute); err != nil {
-		return err
-	}
-	if err := writeMachOU32(&buf, 5); err != nil {
-		return err
-	}
-	if err := writeMachOU32(&buf, uint32(sizeofcmds)); err != nil {
-		return err
-	}
-	if err := writeMachOU32(&buf, 0); err != nil {
-		return err
-	}
-	if err := writeMachOU32(&buf, 0); err != nil {
-		return err
-	}
+	out = append(out, fixups...)
+	exports := len(out)
+	out = append(out, make([]byte, 8)...) // empty exports trie
+	symoff := len(out)
+	out = append(out, syms...)
+	stroff := len(out)
+	out = append(out, strs...)
+	sigoff := alignUp(len(out), 16)
+	out = append(out, make([]byte, sigoff-len(out))...)
+	sigbytes := signatureSize(sigoff)
 
-	if err := writeSegment64(
-		&buf, "__PAGEZERO", segmentCmdSize, 0, machoBaseAddr, 0, 0, 0, 0, 0,
-	); err != nil {
-		return err
-	}
-	if err := writeSegment64(
-		&buf,
-		"__TEXT",
-		textCmdSize,
-		machoBaseAddr,
-		uint64(rdataFileOff),
-		0,
-		uint64(rdataFileOff),
-		0x5,
-		0x5,
-		1,
-	); err != nil {
-		return err
-	}
-	if err := writeSection64(
-		&buf,
-		"__text",
-		"__TEXT",
-		textVMAddr,
-		uint64(len(textData)),
-		uint32(textFileOff),
-		4,
-		0x80000400,
-	); err != nil {
-		return err
-	}
+	cmds := loadCommands{}
+	appendSegments(&cmds, img, l, len(imports), sigoff+sigbytes-l.linkedit)
+	cmds.add(machODyldFixups, uint32(l.linkedit), uint32(len(fixups)))
+	cmds.add(machODyldExportsTrie, uint32(exports), 8)
+	cmds.add(machOSymtab, uint32(symoff), uint32(len(syms)/16), uint32(stroff), uint32(len(strs)))
+	cmds.add(machODysymtab, 0, locals, locals, 0, locals, uint32(len(imports)),
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	cmds.addPath(machOLoadDylinker, "/usr/lib/dyld", 12)
+	cmds.add(machOBuildVersion, 1, machOMacOSVersion, machOMacOSVersion, 0)
+	cmds.add(MachOCmdMain, uint32(l.text)+img.EntryTextOff, 0, 0, 0)
+	cmds.addPath(machOLoadDylib, libSystem, 24)
+	cmds.add(machOCodeSignature, uint32(sigoff), uint32(sigbytes))
 
-	if err := writeSegment64(
-		&buf,
-		"__TEXT",
-		rdataCmdSize,
-		rdataVMAddr,
-		uint64(rdataFileSize),
-		uint64(rdataFileOff),
-		uint64(rdataFileSize),
-		0x1,
-		0x1,
-		1,
-	); err != nil {
-		return err
+	const flags = 0x200085 // MH_PIE | MH_TWOLEVEL | MH_DYLDLINK | MH_NOUNDEFS
+	if machOHeaderBytes+len(cmds.bytes) > l.text {
+		return nil, fmt.Errorf("Mach-O load commands exceed header page")
 	}
-	if err := writeSection64(
-		&buf,
-		"__const",
-		"__TEXT",
-		rdataVMAddr,
-		uint64(len(rdataData)),
-		uint32(rdataFileOff),
-		6,
-		0,
-	); err != nil {
-		return err
-	}
-
-	if err := writeSegment64(
-		&buf,
-		"__DATA",
-		dataCmdSize,
-		dataVMAddr,
-		uint64(dataFileSize),
-		uint64(dataFileOff),
-		uint64(dataFileSize),
-		0x3,
-		0x3,
-		1,
-	); err != nil {
-		return err
-	}
-	if err := writeSection64(
-		&buf,
-		"__data",
-		"__DATA",
-		dataVMAddr,
-		uint64(len(dataData)),
-		uint32(dataFileOff),
-		6,
-		0,
-	); err != nil {
-		return err
-	}
-
-	if err := writeUnixThread64(&buf, threadCmdSize, textVMAddr+uint64(img.EntryTextOff)); err != nil {
-		return err
-	}
-
-	if buf.Len() > textFileOff {
-		return fmt.Errorf("unexpected header size")
-	}
-	if err := writePadding(&buf, textFileOff-buf.Len()); err != nil {
-		return err
-	}
-	if _, err := buf.Write(textData); err != nil {
-		return err
-	}
-	if err := writePadding(&buf, textFileSize-len(textData)); err != nil {
-		return err
-	}
-	if _, err := buf.Write(rdataData); err != nil {
-		return err
-	}
-	if err := writePadding(&buf, rdataFileSize-len(rdataData)); err != nil {
-		return err
-	}
-	if _, err := buf.Write(dataData); err != nil {
-		return err
-	}
-	if err := writePadding(&buf, dataFileSize-len(dataData)); err != nil {
-		return err
-	}
-
-	if err := os.WriteFile(path, buf.Bytes(), 0o755); err != nil {
-		return err
-	}
-	return nil
+	putWords(out, MachOMagic64, cpu, subtype, MachOFiletypeExecute, cmds.count,
+		uint32(len(cmds.bytes)), flags, 0)
+	copy(out[machOHeaderBytes:], cmds.bytes)
+	return append(out, adHocSignature(out, l.got)...), nil
 }
 
-func writeUnixThread64(w *bytes.Buffer, size int, entry uint64) error {
-	// LC_MAIN requires dyld. A standalone image must supply a thread state.
-	header := []uint32{
-		machoCmdUnixThread, uint32(size), machoX86ThreadState64, machoX86ThreadCount64,
-	}
-	for _, word := range header {
-		if err := writeMachOU32(w, word); err != nil {
-			return err
-		}
-	}
-	var registers [machoX86ThreadCount64 / 2]uint64
-	registers[machoX86RegisterRIP] = entry
-	for _, register := range registers {
-		if err := writeMachOU64(w, register); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func writeSegment64(
-	w *bytes.Buffer,
-	name string,
-	cmdsize int,
-	vmaddr, vmsize, fileoff, filesize uint64,
-	maxprot, initprot uint32,
-	nsects uint32,
+func patchText(
+	text []byte, img *MachOImage, l executableLayout, cpu uint32, imports []string,
 ) error {
-	if err := writeMachOU32(w, machoCmdSegment64); err != nil {
-		return err
+	for _, group := range []struct {
+		relocs []DataReloc
+		start  int
+		size   int
+		name   string
+	}{
+		{img.DataRelocs, l.rdata, len(img.RData), "rdata"},
+		{img.MutableDataRelocs, l.data, len(img.Data), "mutable data"},
+	} {
+		for _, reloc := range group.relocs {
+			if uint64(reloc.TargetOff) >= uint64(group.size) {
+				return fmt.Errorf("%s relocation target out of range", group.name)
+			}
+			err := patchAddress(text, reloc.At, l.text, group.start+int(reloc.TargetOff), cpu, false)
+			if err != nil {
+				return fmt.Errorf("%s relocation out of range: %w", group.name, err)
+			}
+		}
 	}
-	if err := writeMachOU32(w, uint32(cmdsize)); err != nil {
-		return err
+	index := make(map[string]int, len(imports))
+	for i, name := range imports {
+		index[name] = i
 	}
-	if err := writeMachOName(w, name); err != nil {
-		return err
-	}
-	if err := writeMachOU64(w, vmaddr); err != nil {
-		return err
-	}
-	if err := writeMachOU64(w, vmsize); err != nil {
-		return err
-	}
-	if err := writeMachOU64(w, fileoff); err != nil {
-		return err
-	}
-	if err := writeMachOU64(w, filesize); err != nil {
-		return err
-	}
-	if err := writeMachOU32(w, maxprot); err != nil {
-		return err
-	}
-	if err := writeMachOU32(w, initprot); err != nil {
-		return err
-	}
-	if err := writeMachOU32(w, nsects); err != nil {
-		return err
-	}
-	if err := writeMachOU32(w, 0); err != nil {
-		return err
+	for _, reloc := range img.ImportRelocs {
+		if err := patchAddress(text, reloc.At, l.text, l.got+8*index[reloc.Name], cpu, true); err != nil {
+			return fmt.Errorf("import %s: %w", reloc.Name, err)
+		}
 	}
 	return nil
 }
 
-func writeSection64(
-	w *bytes.Buffer,
-	sectName, segName string,
-	addr, size uint64,
-	offset uint32,
-	align uint32,
-	flags uint32,
-) error {
-	if err := writeMachOName(w, sectName); err != nil {
-		return err
+func patchAddress(code []byte, at, start, target int, cpu uint32, load bool) error {
+	if cpu == MachOCpuTypeX86_64 {
+		return patchDisp32(code, at, start, target)
 	}
-	if err := writeMachOName(w, segName); err != nil {
-		return err
+	return PatchARM64Address(code, at, start, target, load)
+}
+
+// PatchARM64Address applies a page and low-12 pair to an image with a 4 KiB-aligned base.
+func PatchARM64Address(code []byte, at, start, target int, load bool) error {
+	if at < 0 || at > len(code)-8 || at%4 != 0 {
+		return fmt.Errorf("invalid ARM64 address pair offset")
 	}
-	if err := writeMachOU64(w, addr); err != nil {
-		return err
+	adrp, access := le.Uint32(code[at:]), le.Uint32(code[at+4:])
+	base := adrp & 31
+	const imm12Mask = 0x003ffc00
+	if adrp&0xffffffe0 != 0x90000000 || base != (access>>5)&31 ||
+		load && (access&^0x3ff != 0xf9400000 || target%8 != 0) ||
+		!load && access&^0x3ff != 0x91000000 {
+		return fmt.Errorf("invalid ARM64 address pair encoding")
 	}
-	if err := writeMachOU64(w, size); err != nil {
-		return err
+	pages := (target >> 12) - ((start + at) >> 12)
+	if pages < -(1<<20) || pages >= 1<<20 {
+		return fmt.Errorf("ARM64 address page displacement overflow")
 	}
-	if err := writeMachOU32(w, offset); err != nil {
-		return err
+	displacement := uint32(pages) & 0x1fffff
+	adrp |= (displacement&3)<<29 | (displacement>>2)<<5
+	offset := uint32(target) & 0xfff
+	if load {
+		offset /= 8
 	}
-	if err := writeMachOU32(w, align); err != nil {
-		return err
-	}
-	if err := writeMachOU32(w, 0); err != nil {
-		return err
-	}
-	if err := writeMachOU32(w, 0); err != nil {
-		return err
-	}
-	if err := writeMachOU32(w, flags); err != nil {
-		return err
-	}
-	if err := writeMachOU32(w, 0); err != nil {
-		return err
-	}
-	if err := writeMachOU32(w, 0); err != nil {
-		return err
-	}
-	if err := writeMachOU32(w, 0); err != nil {
-		return err
-	}
+	le.PutUint32(code[at:], adrp)
+	le.PutUint32(code[at+4:], (access&^imm12Mask)|offset<<10)
 	return nil
 }
 
-func writeMachOName(w *bytes.Buffer, name string) error {
-	var buf [16]byte
-	copy(buf[:], name)
-	_, err := w.Write(buf[:])
-	return err
-}
-
-func writeMachOU32(w *bytes.Buffer, v uint32) error {
-	return binary.Write(w, binary.LittleEndian, v)
-}
-
-func writeMachOU64(w *bytes.Buffer, v uint64) error {
-	return binary.Write(w, binary.LittleEndian, v)
-}
-
-func alignUp(size, align int) int {
-	if align <= 0 {
-		return size
+func patchDisp32(section []byte, at, start, target int) error {
+	if at < 0 || at > len(section)-4 {
+		return fmt.Errorf("invalid displacement offset")
 	}
-	rem := size % align
-	if rem == 0 {
-		return size
+	delta := int64(target) - (int64(start) + int64(at) + 4)
+	if delta < math.MinInt32 || delta > math.MaxInt32 {
+		return fmt.Errorf("displacement overflow")
 	}
-	return size + (align - rem)
-}
-
-func writePadding(w *bytes.Buffer, size int) error {
-	if size < 0 {
-		return fmt.Errorf("negative padding size")
-	}
-	if size == 0 {
-		return nil
-	}
-	_, err := w.Write(make([]byte, size))
-	return err
-}
-
-func patchRipDisp32From64(code []byte, at int, srcVA, targetVA uint64) error {
-	if !validDisp32PatchOffset(code, at) {
-		return fmt.Errorf("rel32 patch offset out of range")
-	}
-	next := srcVA + uint64(at+4)
-	disp := int64(targetVA) - int64(next)
-	if disp < -2147483648 || disp > 2147483647 {
-		return fmt.Errorf("rel32 target out of range")
-	}
-	binary.LittleEndian.PutUint32(code[at:at+4], uint32(int32(disp)))
+	le.PutUint32(section[at:], uint32(int32(delta)))
 	return nil
 }
 
-func validDisp32PatchOffset(code []byte, at int) bool {
-	return at >= 0 && at <= len(code)-4
+func putWords(out []byte, fields ...uint32) {
+	for i, field := range fields {
+		le.PutUint32(out[i*4:], field)
+	}
 }
+
+func alignUp(n, a int) int { return (n + a - 1) &^ (a - 1) }

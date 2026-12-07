@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -69,6 +70,36 @@ func TestBuildWindowsPEHeaders(t *testing.T) {
 	textBytes := sectionData(t, data, info.sections, ".text")
 	if !bytes.Contains(textBytes, []byte{0xFF, 0x15}) {
 		t.Fatalf("expected indirect call pattern in .text")
+	}
+}
+
+func TestWindowsNativeIOAndThreadImports(t *testing.T) {
+	src := testkit.RepoPath(t, "examples", "platforms", "windows_native.t4")
+	path := filepath.Join(t.TempDir(), "windows-native.exe")
+	if err := compiler.BuildFile(src, path, "windows-x64"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := parsePEInfo(t, raw)
+	imports := readPEImports(t, raw, info)
+	for dll, names := range map[string][]string{
+		"KERNEL32.dll": {"CreateThread", "GetExitCodeThread", "HeapAlloc", "HeapFree",
+			"CreateIoCompletionPort", "GetQueuedCompletionStatus"},
+		"WS2_32.dll": {"WSAStartup", "WSASocketW", "closesocket"},
+		"BCRYPT.dll": {"BCryptGenRandom"},
+	} {
+		for _, name := range names {
+			assertImportHas(t, imports[dll], name)
+		}
+	}
+	for _, name := range []string{".reloc", ".pdata", ".xdata"} {
+		findSection(t, info.sections, name)
+	}
+	if runtime.GOOS == "windows" && runtime.GOARCH == "amd64" {
+		assertOutput(t, "Tetra Windows native APIs OK", path)
 	}
 }
 
