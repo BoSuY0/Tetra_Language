@@ -310,7 +310,7 @@ func requireDisjointSliceOwnerV2(arg frontend.Expr, root, owner string, proved, 
 			}
 			if !info.ActorField {
 				if disjointIncomingBacking(name, info.TypeName, owner, types, state) ||
-					disjointTakeParameter(name, info.TypeName, owner, types, state) ||
+					disjointBackingBorrowParameter(name, info.TypeName, owner, types, state) ||
 					disjointManagedRecord(name, info.TypeName, owner, types, state) ||
 					disjointManagedOptional(name, info.TypeName, owner, types, state) {
 					continue
@@ -338,12 +338,12 @@ func requireDisjointSliceOwnerV2(arg frontend.Expr, root, owner string, proved, 
 	return nil
 }
 
-// A checked take lends the backing exclusively at its call boundary. Its
-// other borrowed parameters can remain in scope while its editor runs.
-func disjointTakeParameter(
+// The caller lends the backing exclusively. An unchanged borrowed parameter
+// can remain in scope during the checked edit.
+func disjointBackingBorrowParameter(
 	name, typeName, owner string, types map[string]*TypeInfo, state *regionState,
 ) bool {
-	if state.managedBackingTake == nil || state.managedBackingInoutPath != owner ||
+	if !state.managedBackingScopedRead || state.managedBackingInoutPath != owner ||
 		typeMayContainPtr(typeName, types) || typeContainsResourceHandle(typeName, types) {
 		return false
 	}

@@ -1694,7 +1694,8 @@ type regionState struct {
 	futureBackingLocals             map[string]*frontend.LetStmt
 
 	// The field lent to the last call of a proved carrier writeback frame.
-	managedBackingInoutPath string
+	managedBackingInoutPath  string
+	managedBackingScopedRead bool
 	// The exact tail slot left vacant after this frame shortens the prefix.
 	managedBackingTake *frontend.IndexExpr
 	// The exact call that initializes the struct local currently being checked.

@@ -760,6 +760,9 @@ when it grows or fills gaps left by a removal. `get` and `next` borrow an entry,
 `remove` transfers the whole entry to the caller. Use `owned_hash.key` to read its key.
 `capacity` gives the number of entries the current table can hold before it grows.
 See `examples/stdlib/owned_hash.tetra`. This map uses Memory Runtime V2 on Linux x86-64.
+Use `owned_hash.new_set<K>()` for a set of heap-owned keys. `set_insert` consumes the
+key. An equal key replaces the stored one without changing the count. `set_remove`
+drops the key if present. Use `iter`, `set_next`, and `owned_hash.key` to borrow keys.
 
 End a borrowed view before changing its container. `vector.set`, the comparator heap in
 `lib.core.collections.vector`, `lib.core.collections.hash`, and the B-tree support scalars only.

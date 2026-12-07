@@ -61,3 +61,70 @@ func main() -> Int uses alloc, mem:
 		})
 	}
 }
+
+const ownedSetPrefix = `module app
+import lib.core.collections.owned_hash as hash
+
+func main() -> Int uses alloc, mem:
+    var set = hash.new_set<String>()
+    let key = "first".copy()
+    if !hash.set_insert<String>(set, key):
+        return 2
+`
+
+func TestNativeOwnedHashSet(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native release evidence requires Linux x86-64")
+	}
+	const source = ownedSetPrefix + `    let duplicate = "first".copy()
+    if !hash.set_insert<String>(set, duplicate):
+        return 3
+    if set.len != 1 || !hash.set_contains<String>(set, "first"):
+        return 4
+    let second = "é".copy()
+    if !hash.set_insert<String>(set, second) || !hash.set_reserve<String>(set, 20):
+        return 5
+    if !hash.set_contains<String>(set, "é") || set.len != 2:
+        return 6
+    if !hash.set_remove<String>(set, "é") || hash.set_remove<String>(set, "é"):
+        return 7
+    if set.len != 1 || hash.set_contains<String>(set, "é"):
+        return 8
+    var cursor = hash.iter()
+    let selected = hash.set_next<String>(set, cursor)
+    if let row = selected:
+        if !hash.key<String, Bool>(row).key_equals("first"):
+            return 9
+    else:
+        return 10
+    let more = hash.set_next<String>(set, cursor)
+    if let unexpected = more:
+        return 11
+    return 0
+`
+	for _, lane := range []string{"normal", "optimized", "auto"} {
+		t.Run(lane, func(t *testing.T) {
+			path, err := buildVectorFixture(t, source, lane)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Two backings and three keys. Replacement and removal release a key each.
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, path, 0, 5)
+		})
+	}
+}
+
+func TestOwnedHashSetRejectsRemovalWithBorrowedKey(t *testing.T) {
+	const source = ownedSetPrefix + `    var cursor = hash.iter()
+    let view = hash.set_next<String>(set, cursor)
+    if let row = view:
+        let alias = hash.key<String, Bool>(row)
+        if hash.set_remove<String>(set, alias):
+            return 0
+    return 3
+`
+	_, err := buildVectorFixture(t, source, "normal")
+	if err == nil || !strings.Contains(err.Error(), "no disjoint-owner proof") {
+		t.Fatalf("want a live key borrow refusal, got %v", err)
+	}
+}

@@ -18,7 +18,7 @@ func managedBackingPutProof(
 	if fn == nil || fn.Closure || !managedBackingScalarFrame(sig) {
 		return 0, "", false
 	}
-	index, element, carrier := managedBackingParameters(sig, types)
+	index, element, carrier := managedBackingParameterModes(sig)
 	if !carrier || element < 0 || index >= len(fn.Params) || element >= len(fn.Params) ||
 		fn.Params[index].Ownership != "inout" || fn.Params[element].Ownership != "consume" {
 		return 0, "", false
@@ -30,8 +30,16 @@ func managedBackingPutProof(
 	}
 	root := fn.Params[index].Name
 	owner := joinResourcePath(root, field.Name)
+	source := fn.Params[element].Name
+	if managedBackingForwardPut(fn.Body, root, source, sig.ParamTypes[element], carrierType, field,
+		funcs, types, module, imports) {
+		return index, owner, true
+	}
+	if field.TypeName != "[]"+sig.ParamTypes[element] {
+		return 0, "", false
+	}
 	if reserve, staged := managedBackingStagePut(
-		fn.Body, root, field, fn.Params[element].Name, types[carrierType],
+		fn.Body, root, field, source, types[carrierType],
 		funcs, types, module, imports,
 	); staged && managedBackingForwardTarget(reserve, carrierType, field, root, funcs, types,
 		module, imports) {
@@ -39,7 +47,7 @@ func managedBackingPutProof(
 	}
 	canPut := func(stmt frontend.Stmt, head *frontend.AssignStmt, length string) bool {
 		return managedBackingPutStatement(
-			stmt, head, owner, root, length, fn.Params[element].Name, field.TypeName,
+			stmt, head, owner, root, length, source, field.TypeName,
 			types[carrierType], funcs, types, module, imports,
 		)
 	}

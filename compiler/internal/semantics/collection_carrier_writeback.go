@@ -44,7 +44,10 @@ func ManagedBackingInoutField(
 		return FieldInfo{}, false
 	}
 	if managedBackingScalarFrame(sig) {
-		parameter, _, single := managedBackingParameters(sig, types)
+		parameter, _, single := managedBackingParameterModes(sig)
+		if !single {
+			parameter, single = managedBackingBorrowingInout(sig)
+		}
 		if !single || parameter != index {
 			return FieldInfo{}, false
 		}
@@ -89,10 +92,16 @@ func forwardManagedBackingInout(
 	}
 	if take, ok := ProveManagedBackingTake(fn, sig, funcs, types, module, imports); ok {
 		state.managedBackingTake = take.Index
+		state.managedBackingScopedRead = true
 		state.managedBackingInoutPath = joinResourcePath(
 			fn.Params[take.Parameter].Name, take.Backing.Name,
 		)
 		return take.Parameter, true
+	}
+	if index, owner, ok := managedSparseDrop(fn, sig, funcs, types, module, imports); ok {
+		state.managedBackingScopedRead = true
+		state.managedBackingInoutPath = owner
+		return index, true
 	}
 	if !managedBackingScalarFrame(sig) {
 		return 0, false
@@ -346,6 +355,22 @@ func managedBackingScalar(name string) bool {
 }
 
 func managedBackingParameters(sig FuncSig, types map[string]*TypeInfo) (int, int, bool) {
+	target, element, single := managedBackingParameterModes(sig)
+	if !single || element < 0 {
+		return target, element, single
+	}
+	backing := sig.ParamTypes[target]
+	if field, found := ManagedBackingField(backing, types); found {
+		backing = field.TypeName
+	}
+	if _, managed := CollectionRecordWidth(backing, types); !managed ||
+		backing != "[]"+sig.ParamTypes[element] {
+		return 0, 0, false
+	}
+	return target, element, true
+}
+
+func managedBackingParameterModes(sig FuncSig) (int, int, bool) {
 	target, element := -1, -1
 	for index, typ := range sig.ParamTypes {
 		switch semanticStringAt(sig.ParamOwnership, index) {
@@ -368,17 +393,28 @@ func managedBackingParameters(sig FuncSig, types map[string]*TypeInfo) (int, int
 	if target < 0 {
 		return 0, 0, false
 	}
-	if element >= 0 {
-		backing := sig.ParamTypes[target]
-		if field, found := ManagedBackingField(backing, types); found {
-			backing = field.TypeName
-		}
-		if _, managed := CollectionRecordWidth(backing, types); !managed ||
-			backing != "[]"+sig.ParamTypes[element] {
-			return 0, 0, false
+	return target, element, true
+}
+
+func managedBackingBorrowingInout(sig FuncSig) (int, bool) {
+	index := -1
+	for i, name := range sig.ParamTypes {
+		switch semanticStringAt(sig.ParamOwnership, i) {
+		case "inout":
+			if index >= 0 {
+				return 0, false
+			}
+			index = i
+		case "borrow":
+		case "", "owned":
+			if !managedBackingScalar(name) {
+				return 0, false
+			}
+		default:
+			return 0, false
 		}
 	}
-	return target, element, true
+	return index, index >= 0
 }
 
 // deriveBackingCarrierRelease gives an admitted carrier one ordinary

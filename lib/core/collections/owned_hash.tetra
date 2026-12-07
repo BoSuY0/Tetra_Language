@@ -11,7 +11,11 @@ pub struct Entry<K, V>:
 
 pub struct HashMap<K, V>:
     slots: []Entry<K, V>
-    len: Int
+    pub len: Int
+
+pub struct HashSet<K>:
+    slots: []Entry<K, Bool>
+    pub len: Int
 
 pub struct Iter:
     index: Int
@@ -40,16 +44,16 @@ uses mem:
 pub func key<K, V>(row: borrow Entry<K, V>) -> borrow K:
     return row.key
 
-func locate<K: hash.HashKey, V>(table: borrow HashMap<K, V>, key: borrow K, code: Int) -> Int
+func locate<K: hash.HashKey, V>(slots: borrow []Entry<K, V>, key: borrow K, code: Int) -> Int
 uses mem:
-    let mask = table.slots.len - 2
+    let mask = slots.len - 2
     var index = code & mask
     var distance = 0
-    while core.__collection_slot_live_internal(table.slots, index):
-        let probe = index - (table.slots[index].digest & mask) & mask
+    while core.__collection_slot_live_internal(slots, index):
+        let probe = index - (slots[index].digest & mask) & mask
         if probe < distance:
             return -1
-        if table.slots[index].digest == code && K.key_equals(table.slots[index].key, key):
+        if slots[index].digest == code && K.key_equals(slots[index].key, key):
             return index
         index = index + 1 & mask
         distance += 1
@@ -103,7 +107,7 @@ func required_buckets<K, V>(current: Int, used: Int, additional: Int) -> Int:
         size *= 2
     return size
 
-pub func reserve<K, V>(table: inout HashMap<K, V>, additional: Int) -> Bool
+func reserve_table<K, V, Table>(table: inout Table, additional: Int) -> Bool
 uses alloc, mem:
     let current = table.slots.len - 1
     let size = required_buckets<K, V>(current, table.len, additional)
@@ -113,36 +117,47 @@ uses alloc, mem:
         return true
     return resize<K, V>(table.slots, size)
 
+pub func reserve<K, V>(table: inout HashMap<K, V>, additional: Int) -> Bool
+uses alloc, mem:
+    return reserve_table<K, V, HashMap<K, V>>(table, additional)
+
 func insertion_cost(found: Int) -> Int:
     return core.bool_to_i32(found < 0)
 
-// Move the entry into the table. An equal key replaces and drops the old entry.
-pub func insert<K: hash.HashKey, V>(table: inout HashMap<K, V>, row: consume Entry<K, V>) -> Bool
+func insert_into<K: hash.HashKey, V, Table>(table: inout Table, row: consume Entry<K, V>) -> Bool
 uses alloc, mem:
-    let found = locate<K, V>(table, row.key, row.digest)
+    let found = locate<K, V>(table.slots, row.key, row.digest)
     let additional = insertion_cost(found)
-    if !reserve<K, V>(table, additional):
+    if !reserve_table<K, V, Table>(table, additional):
         return false
     table.slots[table.slots.len - 1] = row
     let added = place<K, V>(table.slots, table.slots.len - 1, found)
     table.len += added
     return true
 
+// Move the entry into the table. An equal key replaces and drops the old entry.
+pub func insert<K: hash.HashKey, V>(table: inout HashMap<K, V>, row: consume Entry<K, V>) -> Bool
+uses alloc, mem:
+    return insert_into<K, V, HashMap<K, V>>(table, row)
+
 pub func get<K: hash.HashKey, V>(table: borrow HashMap<K, V>, key: borrow K) -> borrow Entry<K, V>?
 uses mem:
-    let found = locate<K, V>(table, key, digest<K>(key))
+    let found = locate<K, V>(table.slots, key, digest<K>(key))
     if found < 0:
         return none
     return table.slots[found]
 
 pub func contains<K: hash.HashKey, V>(table: borrow HashMap<K, V>, key: borrow K) -> Bool
 uses mem:
-    return locate<K, V>(table, key, digest<K>(key)) >= 0
+    return locate<K, V>(table.slots, key, digest<K>(key)) >= 0
 
-// Move the removed record to the last slot. Keep the probe chain continuous.
-func close_gap<K, V>(slots: inout []Entry<K, V>, found: Int, held: Int) -> Int
+// Retire a record and keep the probe chain continuous.
+func close_gap<K, V>(slots: inout []Entry<K, V>, found: Int, held: Int, drop: Bool) -> Int
 uses mem:
-    core.__collection_relocate_internal(slots, held, found)
+    if drop:
+        core.__collection_drop_span_internal(slots, found, 1)
+    else:
+        core.__collection_relocate_internal(slots, held, found)
     let mask = held - 1
     var gap = found
     var index = gap + 1 & mask
@@ -160,11 +175,11 @@ uses mem:
     if table.len <= 0:
         return none
     let code = digest<K>(key)
-    let found = locate<K, V>(table, key, code)
+    let found = locate<K, V>(table.slots, key, code)
     if found < 0:
         return none
     let held = table.slots.len - 1
-    close_gap<K, V>(table.slots, found, held)
+    close_gap<K, V>(table.slots, found, held, false)
     if !core.__collection_slot_live_internal(table.slots, held):
         return none
     let count = table.len - 1
@@ -175,13 +190,56 @@ uses mem:
 pub func iter() -> Iter:
     return Iter(index: 0)
 
-// An insertion, removal, or reserve ends an iteration. Start a new cursor after a change.
-pub func next<K, V>(table: borrow HashMap<K, V>, iterator: inout Iter) -> borrow Entry<K, V>?
+func next_index<K, V>(slots: borrow []Entry<K, V>, iterator: inout Iter) -> Int
 uses mem:
-    let limit = table.slots.len - 1
+    let limit = slots.len - 1
     while iterator.index < limit:
         let at = iterator.index
         iterator.index += 1
-        if core.__collection_slot_live_internal(table.slots, at):
-            return table.slots[at]
-    return none
+        if core.__collection_slot_live_internal(slots, at):
+            return at
+    return -1
+
+// An insertion, removal, or reserve ends an iteration. Start a new cursor after a change.
+pub func next<K, V>(table: borrow HashMap<K, V>, iterator: inout Iter) -> borrow Entry<K, V>?
+uses mem:
+    let index = next_index<K, V>(table.slots, iterator)
+    if index < 0:
+        return none
+    return table.slots[index]
+
+pub func new_set<K: hash.HashKey>() -> HashSet<K>
+uses alloc, mem:
+    let set = HashSet<K>(slots: core.collection_new<Entry<K, Bool>>(9), len: 0)
+    return set
+
+pub func set_reserve<K>(set: inout HashSet<K>, additional: Int) -> Bool
+uses alloc, mem:
+    return reserve_table<K, Bool, HashSet<K>>(set, additional)
+
+pub func set_insert<K: hash.HashKey>(set: inout HashSet<K>, key: move K) -> Bool
+uses alloc, mem:
+    let row = entry<K, Bool>(key, true)
+    return insert_into<K, Bool, HashSet<K>>(set, row)
+
+pub func set_contains<K: hash.HashKey>(set: borrow HashSet<K>, key: borrow K) -> Bool
+uses mem:
+    return locate<K, Bool>(set.slots, key, digest<K>(key)) >= 0
+
+// Drop the matching key. Return false if it is absent.
+pub func set_remove<K: hash.HashKey>(set: inout HashSet<K>, key: borrow K) -> Bool
+uses mem:
+    let code = digest<K>(key)
+    let found = locate<K, Bool>(set.slots, key, code)
+    if found < 0:
+        return false
+    close_gap<K, Bool>(set.slots, found, set.slots.len - 1, true)
+    set.len -= 1
+    return true
+
+pub func set_next<K>(set: borrow HashSet<K>, iterator: inout Iter) -> borrow Entry<K, Bool>?
+uses mem:
+    let index = next_index<K, Bool>(set.slots, iterator)
+    if index < 0:
+        return none
+    return set.slots[index]

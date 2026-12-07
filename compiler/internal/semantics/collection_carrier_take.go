@@ -23,24 +23,8 @@ func managedBackingOptionalFrame(
 	if !managedBackingLocalFrame(sig) {
 		return 0, FieldInfo{}, false
 	}
-	index := -1
-	for i, name := range sig.ParamTypes {
-		switch semanticStringAt(sig.ParamOwnership, i) {
-		case "inout":
-			if index >= 0 {
-				return 0, FieldInfo{}, false
-			}
-			index = i
-		case "borrow":
-		case "", "owned":
-			if !managedBackingScalar(name) {
-				return 0, FieldInfo{}, false
-			}
-		default:
-			return 0, FieldInfo{}, false
-		}
-	}
-	if index < 0 {
+	index, single := managedBackingBorrowingInout(sig)
+	if !single {
 		return 0, FieldInfo{}, false
 	}
 	field, found := ManagedBackingField(sig.ParamTypes[index], types)
