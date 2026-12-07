@@ -40,17 +40,8 @@ pub func capacity<T>(vec: borrow Vec<T>) -> Int:
 
 func copy_to<T>(vec: borrow Vec<T>, size: Int) -> Vec<T>
 uses alloc, mem:
-    let items = copy_items<T>(vec.items, vec.len, size)
+    let items = storage.copy_packed<T>(vec.items, vec.len, size)
     return Vec<T>(items: items, len: vec.len)
-
-func copy_items<T>(source: borrow []T, length: Int, size: Int) -> []T
-uses alloc, mem:
-    var items = core.slice_new<T>(size)
-    var i: Int = 0
-    while i < length:
-        items[i] = source[i]
-        i += 1
-    return items
 
 func grow_packed<T>(vec: inout Vec<T>, size: Int) -> Bool
 uses alloc, mem:
@@ -66,20 +57,11 @@ uses alloc, mem:
 pub func reserve<T>(vec: inout Vec<T>, additional: Int) -> Bool
 uses alloc, mem:
     let current = vec.items.len
-    let used = vec.len
-    if used < 0:
+    let size = storage.reserve_capacity<T>(current, vec.len, additional, MAX_CAPACITY)
+    if size < 0:
         return false
-    if used > current:
-        return false
-    if additional < 0:
-        return false
-    let limit = storage.capacity_limit<T>(MAX_CAPACITY)
-    if additional > limit - used:
-        return false
-    let required = used + additional
-    if required <= current:
+    if size == current:
         return true
-    let size = storage.capacity_for(current, required, limit)
     return core.collection_dispatch<T>(grow_packed, grow_owned, vec, size)
 
 pub func push<T>(vec: inout Vec<T>, value: move T) -> Bool
@@ -202,7 +184,7 @@ pub func heap_len<T>(heap: borrow BinaryHeap<T>) -> Int:
 
 func heap_copy<T>(heap: borrow BinaryHeap<T>, size: Int) -> BinaryHeap<T>
 uses alloc, mem:
-    let items = copy_items<T>(heap.items, heap.len, size)
+    let items = storage.copy_packed<T>(heap.items, heap.len, size)
     return BinaryHeap<T>(items: items, len: heap.len, less: heap.less)
 
 func heap_grow<T>(heap: inout BinaryHeap<T>, size: Int) -> Bool
@@ -217,22 +199,10 @@ uses alloc, mem:
     if heap.len == heap.items.len:
         let size = storage.capacity_for(heap.items.len, heap.len + 1, MAX_CAPACITY)
         heap_grow<T>(heap, size)
-    sift_up<T>(heap.items, heap.len, value, heap.less)
+    heap.items[heap.len] = value
+    order.sift_up<T>(heap.items, heap.len, heap.less)
     heap.len += 1
     return true
-
-func sift_up<T>(items: inout []T, last: Int, value: T, less: fn(borrow T, borrow T) -> Bool) -> Int
-uses mem:
-    var index = last
-    while index > 0:
-        let parent = (index - 1) / 2
-        let previous: T = items[parent]
-        if !less(previous, value):
-            break
-        items[index] = previous
-        index = parent
-    items[index] = value
-    return index
 
 pub func heap_peek<T>(heap: borrow BinaryHeap<T>) -> T?
 uses mem:
@@ -244,9 +214,8 @@ pub func heap_pop<T>(heap: inout BinaryHeap<T>) -> T?
 uses mem:
     if heap.len == 0:
         return none
-    let result: T = heap.items[0]
-    heap.len -= 1
-    if heap.len != 0:
-        heap.items[0] = heap.items[heap.len]
-        order.sift_down<T>(heap.items, heap.len, 0, heap.less)
+    let last = heap.len - 1
+    order.move_max_to_tail_by<T>(heap.items, last, heap.less)
+    let result: T = heap.items[last]
+    heap.len = last
     return result

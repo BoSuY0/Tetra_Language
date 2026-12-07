@@ -26,7 +26,7 @@ func functionCanUseReleaseDataflowV1(
 		if _, _, put := managedBackingPutProof(fn, sig, funcs, types, module, imports); put {
 			return true
 		}
-		if _, take := ProveManagedBackingTake(fn, sig, types); take {
+		if _, take := ProveManagedBackingTake(fn, sig, funcs, types, module, imports); take {
 			return true
 		}
 		if managedBackingReplacementProof(fn, sig, funcs, types, module, imports) {
@@ -200,7 +200,7 @@ func functionNeedsAggregateDataflowQuarantineV1(
 		if _, _, put := managedBackingPutProof(fn, sig, funcs, types, module, imports); put {
 			return false
 		}
-		if _, take := ProveManagedBackingTake(fn, sig, types); take {
+		if _, take := ProveManagedBackingTake(fn, sig, funcs, types, module, imports); take {
 			return false
 		}
 		if managedBackingReplacementProof(fn, sig, funcs, types, module, imports) {

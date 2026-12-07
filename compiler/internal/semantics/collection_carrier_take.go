@@ -45,9 +45,10 @@ func ManagedBackingTakeResult(sig FuncSig, types map[string]*TypeInfo) (int, Fie
 
 // ProveManagedBackingTake admits one final take from a prefix or circular
 // range, followed by publishing its new length. Before the take the frame
-// may return none. A prefix may rotate a live element to its tail.
+// may return none. A prefix may move a live element to its tail.
 func ProveManagedBackingTake(
-	fn *frontend.FuncDecl, sig FuncSig, types map[string]*TypeInfo,
+	fn *frontend.FuncDecl, sig FuncSig, funcs map[string]FuncSig, types map[string]*TypeInfo,
+	module string, imports map[string]string,
 ) (ManagedBackingTake, bool) {
 	refused := ManagedBackingTake{}
 	if sig.ReleaseLifecycleUnsupported == ReleaseLifecycleUnsupportedAggregateTransferV1 {
@@ -111,7 +112,10 @@ func ProveManagedBackingTake(
 	}
 	beforeTake := fn.Body[lastAt+1 : takeAt]
 	if head == nil && collectionFieldIdentV1(index.Index, last.Name) {
-		if !managedBackingRotateTail(beforeTake, backing, last.Name) {
+		identity := len(beforeTake) == 1 && managedBackingIdentityStep(
+			beforeTake[0], backing, field.TypeName, funcs, types, module, imports,
+		)
+		if !identity && !managedBackingRotateTail(beforeTake, backing, last.Name) {
 			return refused, false
 		}
 	} else if len(beforeTake) != 1 ||

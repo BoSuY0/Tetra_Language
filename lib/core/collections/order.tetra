@@ -22,6 +22,18 @@ pub extension Bool:
     func less(self: borrow Bool, other: borrow Bool) -> Bool:
         return !self && other
 
+pub extension String:
+    // Compare UTF-8 bytes in order. A prefix comes before the longer string.
+    func less(self: borrow String, other: borrow String) -> Bool:
+        var i = 0
+        for byte in self:
+            if i == other.len:
+                return false
+            if byte != other[i]:
+                return byte < other[i]
+            i += 1
+        return i < other.len
+
 impl Int: Ord
 
 impl UInt8: Ord
@@ -29,6 +41,22 @@ impl UInt8: Ord
 impl UInt16: Ord
 
 impl Bool: Ord
+
+impl String: Ord
+
+// Repair a max heap after appending an initialized element.
+pub func sift_up<T>(items: inout []T, start: Int, less: fn(borrow T, borrow T) -> Bool) -> Int
+uses mem:
+    if start < 0 || start >= items.len:
+        return -1
+    var index = start
+    while index > 0:
+        let parent = (index - 1) / 2
+        if !less(items[parent], items[index]):
+            break
+        core.collection_swap(items, parent, index)
+        index = parent
+    return index
 
 pub func sift_down<T>(
     items: inout []T,
@@ -47,6 +75,30 @@ pub func sort<T: Ord>(items: inout []T) -> Int
 uses mem:
     let before: fn(borrow T, borrow T) -> Bool = ordered_less
     return sort_by<T>(items, before)
+
+pub func sift_up_ordered<T: Ord>(items: inout []T, start: Int) -> Int
+uses mem:
+    let before: fn(borrow T, borrow T) -> Bool = ordered_less
+    return sift_up<T>(items, start, before)
+
+// Put the largest element at `last` and restore the heap in the remaining prefix.
+pub func move_max_to_tail<T: Ord>(items: inout []T, last: Int) -> Int
+uses mem:
+    let before: fn(borrow T, borrow T) -> Bool = ordered_less
+    return move_max_to_tail_by<T>(items, last, before)
+
+pub func move_max_to_tail_by<T>(
+    items: inout []T,
+    last: Int,
+    less: fn(borrow T, borrow T) -> Bool
+) -> Int
+uses mem:
+    if last < 0 || last >= items.len:
+        return -1
+    if last == 0:
+        return 0
+    core.collection_swap(items, 0, last)
+    return sift_down<T>(items, last, 0, less)
 
 func ordered_less<T: Ord>(left: borrow T, right: borrow T) -> Bool:
     return T.less(left, right)

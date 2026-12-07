@@ -44,21 +44,12 @@ uses alloc, mem:
 // Reserve room for this many additional elements. On false, keep the deque unchanged.
 pub func reserve<T>(deque: inout VecDeque<T>, additional: Int) -> Bool
 uses alloc, mem:
-    let used = deque.len
     let current = deque.items.len
-    if used < 0:
+    let capacity = storage.reserve_capacity<T>(current, deque.len, additional, vector.MAX_CAPACITY)
+    if capacity < 0:
         return false
-    if used > current:
-        return false
-    if additional < 0:
-        return false
-    let limit = storage.capacity_limit<T>(vector.MAX_CAPACITY)
-    if additional > limit - used:
-        return false
-    let required = used + additional
-    if required <= current:
+    if capacity == current:
         return true
-    let capacity = storage.capacity_for(current, required, limit)
     return core.collection_dispatch<T>(grow_packed, grow_owned, deque, capacity)
 
 pub func push_back<T>(deque: inout VecDeque<T>, value: move T) -> Bool

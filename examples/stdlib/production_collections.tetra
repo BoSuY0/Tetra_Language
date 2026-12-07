@@ -3,6 +3,7 @@ module examples.stdlib.production_collections
 import lib.core.collections.btree as btree
 import lib.core.collections.deque as deque
 import lib.core.collections.hash as hash
+import lib.core.collections.heap as heaps
 import lib.core.collections.order as order
 import lib.core.collections.vector as vector
 
@@ -182,6 +183,19 @@ uses alloc, mem:
                 return 28
         else:
             return 28
+    var ordered = heaps.new<u16>()
+    for number in 0..<19:
+        if !heaps.push<u16>(ordered, (number * 11 % 19) as u16):
+            return 36
+    for rank in 0..<19:
+        let selected = heaps.pop<u16>(ordered)
+        if let entry = selected:
+            if entry as Int != 18 - rank:
+                return 37
+        else:
+            return 37
+    if ordered.len != 0:
+        return 38
     var items = core.make_i32(256)
     for fill in 0..<256:
         items[fill] = 255 - fill

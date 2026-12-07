@@ -78,7 +78,7 @@ func forwardManagedBackingInout(
 		state.managedBackingInoutPath = owner
 		return index, true
 	}
-	if take, ok := ProveManagedBackingTake(fn, sig, types); ok {
+	if take, ok := ProveManagedBackingTake(fn, sig, funcs, types, module, imports); ok {
 		state.managedBackingTake = take.Index
 		state.managedBackingInoutPath = joinResourcePath(
 			fn.Params[take.Parameter].Name, take.Backing.Name,

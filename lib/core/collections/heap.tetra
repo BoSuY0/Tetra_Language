@@ -1,0 +1,80 @@
+// A max heap that owns its elements. T.less must define a strict weak order.
+module lib.core.collections.heap
+
+import lib.core.collections.order as order
+import lib.core.collections.storage as storage
+import lib.core.collections.vector as vector
+
+pub struct BinaryHeap<T>:
+    items: []T
+    pub len: Int
+
+pub func new<T: order.Ord>() -> BinaryHeap<T>
+uses alloc, mem:
+    let result = BinaryHeap<T>(items: core.collection_new<T>(0), len: 0)
+    return result
+
+pub func len<T>(heap: borrow BinaryHeap<T>) -> Int:
+    return heap.len
+
+func copy_to<T>(heap: borrow BinaryHeap<T>, size: Int) -> BinaryHeap<T>
+uses alloc, mem:
+    let items = storage.copy_packed<T>(heap.items, heap.len, size)
+    return BinaryHeap<T>(items: items, len: heap.len)
+
+func grow_packed<T>(heap: inout BinaryHeap<T>, size: Int) -> Bool
+uses alloc, mem:
+    heap = copy_to<T>(heap, size)
+    return true
+
+func grow_owned<T>(heap: inout BinaryHeap<T>, size: Int) -> Bool
+uses alloc, mem:
+    let changed = storage.resize<T>(heap.items, heap.len, size)
+    return changed == size
+
+pub func reserve<T>(heap: inout BinaryHeap<T>, additional: Int) -> Bool
+uses alloc, mem:
+    let current = heap.items.len
+    let size = storage.reserve_capacity<T>(current, heap.len, additional, vector.MAX_CAPACITY)
+    if size < 0:
+        return false
+    if size == current:
+        return true
+    return core.collection_dispatch<T>(grow_packed, grow_owned, heap, size)
+
+// Insert by moving an owned element. On false, drop it and keep the heap unchanged.
+pub func push<T: order.Ord>(heap: inout BinaryHeap<T>, value: move T) -> Bool
+uses alloc, mem:
+    if !reserve<T>(heap, 1):
+        return false
+    heap.items[heap.len] = value
+    heap.len += 1
+    order.sift_up_ordered<T>(heap.items, heap.len - 1)
+    return true
+
+// Borrow the largest element until the next operation that can change the heap.
+pub func peek<T>(heap: borrow BinaryHeap<T>) -> borrow T?
+uses mem:
+    if heap.len <= 0 || heap.len > heap.items.len:
+        return none
+    return heap.items[0]
+
+// Move the largest element out of the heap.
+pub func pop<T: order.Ord>(heap: inout BinaryHeap<T>) -> T?
+uses mem:
+    if heap.len <= 0:
+        return none
+    if heap.len > heap.items.len:
+        return none
+    let last = heap.len - 1
+    order.move_max_to_tail<T>(heap.items, last)
+    let removed: T = heap.items[last]
+    heap.len = last
+    return removed
+
+// Drop the live elements and keep the capacity.
+pub func clear<T>(heap: inout BinaryHeap<T>) -> Int
+uses mem:
+    core.__collection_drop_prefix_internal(heap.items, heap.len)
+    heap.len = 0
+    return 0

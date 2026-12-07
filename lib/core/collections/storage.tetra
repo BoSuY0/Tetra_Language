@@ -19,6 +19,28 @@ pub func capacity_for(current: Int, required: Int, limit: Int) -> Int:
         return limit
     return size
 
+// Return the current or next capacity, or -1 if the requested growth does not fit.
+pub func reserve_capacity<T>(current: Int, used: Int, additional: Int, maximum: Int) -> Int:
+    if used < 0 || used > current || additional < 0:
+        return -1
+    let limit = capacity_limit<T>(maximum)
+    if additional > limit - used:
+        return -1
+    let required = used + additional
+    if required <= current:
+        return current
+    return capacity_for(current, required, limit)
+
+// Copy a prefix of packed elements. The prefix must fit both backings.
+pub func copy_packed<T>(source: borrow []T, used: Int, capacity: Int) -> []T
+uses alloc, mem:
+    var items = core.slice_new<T>(capacity)
+    var i = 0
+    while i < used:
+        items[i] = source[i]
+        i += 1
+    return items
+
 // Allocate a backing of the requested capacity and move the initialized prefix.
 // The caller keeps the old backing and can release it independently.
 pub func reallocate<T>(source: inout []T, used: Int, capacity: Int) -> []T

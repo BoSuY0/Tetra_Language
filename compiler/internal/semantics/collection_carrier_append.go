@@ -36,7 +36,10 @@ func managedBackingPutProof(
 			types[carrierType], funcs, types, module, imports,
 		)
 	}
-	call, direct := managedBackingPutCall(fn.Body, root, types[carrierType], canPut)
+	canReorder := func(stmt frontend.Stmt) bool {
+		return managedBackingIdentityStep(stmt, owner, field.TypeName, funcs, types, module, imports)
+	}
+	call, direct := managedBackingPutCall(fn.Body, root, types[carrierType], canPut, canReorder)
 	if !direct || !managedBackingForwardTarget(
 		call, carrierType, field, root, funcs, types, module, imports,
 	) {
@@ -46,15 +49,24 @@ func managedBackingPutProof(
 }
 
 // A failed check leaves the incoming element to normal cleanup. The success
-// path stores it in the same backing and increments the length.
+// path stores it, increments the length, and may reorder the same backing.
 func managedBackingPutCall(
 	body []frontend.Stmt, root string, carrier *TypeInfo,
 	canPut func(frontend.Stmt, *frontend.AssignStmt, string) bool,
+	canReorder func(frontend.Stmt) bool,
 ) (*frontend.CallExpr, bool) {
 	if len(body) < 4 {
 		return nil, false
 	}
-	guardAt := len(body) - 4
+	end := len(body) - 1
+	complete, returned := body[end].(*frontend.ReturnStmt)
+	if !returned || !returnBoolean(complete, true) {
+		return nil, false
+	}
+	if end > 3 && canReorder(body[end-1]) {
+		end--
+	}
+	guardAt := end - 3
 	var head *frontend.AssignStmt
 	if update, assigned := body[guardAt].(*frontend.AssignStmt); assigned && guardAt > 0 {
 		// The front insertion form updates the head immediately after reserve.
@@ -67,11 +79,9 @@ func managedBackingPutCall(
 		}
 	}
 	guard, guarded := body[guardAt].(*frontend.IfStmt)
-	storeAt := len(body) - 3
+	storeAt := end - 2
 	advance, advanced := body[storeAt+1].(*frontend.AssignStmt)
-	complete, returned := body[storeAt+2].(*frontend.ReturnStmt)
-	if !guarded || !advanced || !returned || !managedBackingFalseExit(guard) ||
-		!returnBoolean(complete, true) {
+	if !guarded || !advanced || !managedBackingFalseExit(guard) {
 		return nil, false
 	}
 	condition, negated := guard.Cond.(*frontend.UnaryExpr)
@@ -113,32 +123,55 @@ func managedBackingPutStatement(
 		return first != length && managedRingScalarField(first, root, carrier) &&
 			managedRingHeadStep(head, backing, first, first, true)
 	case *frontend.ExprStmt:
-		call, direct := put.Expr.(*frontend.CallExpr)
-		if head != nil || !direct || !OwnedSliceBranchArmArgsPlainV2(call) {
+		if head != nil {
 			return false
 		}
-		name, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
-		sig := funcs[name]
-		if err != nil || !managedBackingScalarFrame(sig) || len(call.Args) != len(sig.ParamTypes) ||
-			len(sig.Effects) != 1 || sig.Effects[0] != "mem" {
-			return false
-		}
-		inout, element, single := managedBackingParameters(sig, types)
-		if !single || element < 0 || sig.ParamTypes[inout] != backingType ||
-			!collectionFieldIdentV1(call.Args[element], source) {
-			return false
-		}
-		// The helper may consume the element, but must return the same slice.
-		leaves := sig.InoutSliceOwnerSummary[inout]
-		if len(leaves) != 1 || len(leaves[""]) != 1 ||
-			leaves[""][0] != (ResourceProvenance{ParamIndex: inout}) {
-			return false
-		}
-		path, _ := aggregateCollectionBirthPathV1(call.Args[inout])
-		return path == backing
+		return managedBackingSliceStep(put, backing, backingType, source, funcs, types, module,
+			imports)
 	default:
 		return false
 	}
+}
+
+// Reordering can change slots, but cannot transfer another owner into or out of the frame.
+func managedBackingIdentityStep(
+	stmt frontend.Stmt, backing, backingType string,
+	funcs map[string]FuncSig, types map[string]*TypeInfo, module string, imports map[string]string,
+) bool {
+	expr, direct := stmt.(*frontend.ExprStmt)
+	return direct && managedBackingSliceStep(expr, backing, backingType, "", funcs, types, module,
+		imports)
+}
+
+func managedBackingSliceStep(
+	stmt *frontend.ExprStmt, backing, backingType, source string,
+	funcs map[string]FuncSig, types map[string]*TypeInfo, module string, imports map[string]string,
+) bool {
+	call, direct := stmt.Expr.(*frontend.CallExpr)
+	if !direct || !OwnedSliceBranchArmArgsPlainV2(call) {
+		return false
+	}
+	name, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
+	sig := funcs[name]
+	if err != nil || !managedBackingScalarFrame(sig) || len(call.Args) != len(sig.ParamTypes) ||
+		len(sig.Effects) != 1 || sig.Effects[0] != "mem" {
+		return false
+	}
+	inout, element, single := managedBackingParameters(sig, types)
+	if !single || sig.ParamTypes[inout] != backingType ||
+		!managedRingPathIs(call.Args[inout], backing) {
+		return false
+	}
+	if source == "" {
+		if element >= 0 {
+			return false
+		}
+	} else if element < 0 || !collectionFieldIdentV1(call.Args[element], source) {
+		return false
+	}
+	leaves := sig.InoutSliceOwnerSummary[inout]
+	return len(leaves) == 1 && len(leaves[""]) == 1 &&
+		leaves[""][0] == (ResourceProvenance{ParamIndex: inout})
 }
 
 func managedBackingFalseExit(guard *frontend.IfStmt) bool {

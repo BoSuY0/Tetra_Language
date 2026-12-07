@@ -20,8 +20,10 @@ func (l *lowerer) managedBackingTakeResultToken(
 	if !found || !checked.ExplicitMemoryRuntimeV2 {
 		return 0, false
 	}
-	sig := f.sourceCheckedProgramV1.FuncSigs[checked.Name]
-	take, proved := semantics.ProveManagedBackingTake(checked.Decl, sig, l.types)
+	funcs := f.sourceCheckedProgramV1.FuncSigs
+	take, proved := semantics.ProveManagedBackingTake(
+		checked.Decl, funcs[checked.Name], funcs, l.types, checked.Module, checked.Imports,
+	)
 	value, direct := expr.(*frontend.IdentExpr)
 	leaf, mapped := optionalPayloadSourceLeafPathV12(path)
 	if !proved || !checked.InoutOwnedSlicesV2[take.Parameter] || !direct || !mapped ||
@@ -90,8 +92,11 @@ func (f *canonicalReleaseFunction) managedBackingTakeReturnMatches(
 	if !found || !checked.ExplicitMemoryRuntimeV2 {
 		return false, false
 	}
-	sig := f.sourceCheckedProgramV1.FuncSigs[checked.Name]
-	take, proved := semantics.ProveManagedBackingTake(checked.Decl, sig, f.types)
+	funcs := f.sourceCheckedProgramV1.FuncSigs
+	sig := funcs[checked.Name]
+	take, proved := semantics.ProveManagedBackingTake(
+		checked.Decl, sig, funcs, f.types, checked.Module, checked.Imports,
+	)
 	if !proved || !checked.InoutOwnedSlicesV2[take.Parameter] {
 		return false, false
 	}

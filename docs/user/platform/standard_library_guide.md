@@ -725,8 +725,9 @@ See `examples/stdlib/collection_growth.tetra`.
 `core.collection_transfer` checks both ranges and rejects overlap, an empty source record, or
 a live destination record before it changes either backing.
 
-Use `lib.core.collections.vector`, `.deque`, `.hash`, and `.btree` for growing containers. Their
-storage supports `i32`, `u8`, `u16`, and `bool`. The memory runtime releases their backing slices.
+Use `lib.core.collections.vector`, `.deque`, `.heap`, `.hash`, and `.btree` for growing
+containers. Their storage supports `i32`, `u8`, `u16`, and `bool`. The memory runtime releases
+their backing slices.
 On Linux x86-64 with Memory Runtime V2, `vector.new` and `vector.with_capacity`
 also construct a vector for `String` or for a flat record with heap-owned fields. Bind the
 result to a local. `vector.capacity` reads its capacity, and `vector.as_slice` borrows the
@@ -744,9 +745,16 @@ On the same target, `deque.new` also supports owned elements, including `String`
 flat records with heap-owned fields. `deque.push_front` and `deque.push_back` consume an owned
 element. `deque.reserve` preserves element order when the backing grows, even if the live range
 wraps. Both pop functions transfer ownership. `deque.get` borrows an element by logical index.
-`deque.clear` drops all live elements and keeps the allocated backing. End a borrowed view
-before changing its container. `vector.set`, the binary heap, the hash table, and the B-tree
-still support scalar elements only.
+`deque.clear` drops all live elements and keeps the allocated backing.
+
+Use `lib.core.collections.heap.BinaryHeap<T>` for a max heap ordered by `T.less` from `Ord`.
+On Linux x86-64 with Memory Runtime V2, it can hold `String` and flat records with owned
+fields. `heap.push` consumes its element. `heap.peek` borrows the largest element, and
+`heap.pop` transfers it to the caller. `heap.clear` drops all remaining elements and retains
+capacity. See `examples/stdlib/owned_heap.tetra`.
+
+End a borrowed view before changing its container. `vector.set`, the comparator heap in
+`lib.core.collections.vector`, the hash table, and the B-tree support scalar elements only.
 See `examples/stdlib/production_collections.tetra` and
 `examples/stdlib/collection_growth.tetra`.
 

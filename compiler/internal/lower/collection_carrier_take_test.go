@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -59,7 +60,9 @@ func TestManagedBackingTakeKeepsResultAndBackingTokensSeparate(t *testing.T) {
 	for _, fn := range checked.Funcs {
 		if fn.Name == "take" {
 			var proved bool
-			take, proved = semantics.ProveManagedBackingTake(fn.Decl, sig, checked.Types)
+			take, proved = semantics.ProveManagedBackingTake(
+				fn.Decl, sig, checked.FuncSigs, checked.Types, fn.Module, fn.Imports,
+			)
 			if !proved {
 				t.Fatal("missing checked take")
 			}
@@ -106,5 +109,55 @@ func TestManagedBackingTakeKeepsResultAndBackingTokensSeparate(t *testing.T) {
 	}
 	if changed != 3 {
 		t.Fatalf("tested %d token changes, want 3", changed)
+	}
+}
+
+func TestManagedBackingTakeRequiresIdentityReorder(t *testing.T) {
+	const reorder = `func reorder(items: inout []String, last: Int) -> Int uses mem:
+    core.collection_swap(items, 0, last)
+    return 0
+
+`
+	source := strings.Replace(collectionCarrierTakeSource, "func take", reorder+"func take", 1)
+	source = strings.Replace(
+		source, "    let removed", "    reorder(values.items, last)\n    let removed", 1,
+	)
+	checked, _, _ := lowerGenericOwnedProgramV12(t, source, "collection-reorder.tetra")
+	var take semantics.CheckedFunc
+	for _, fn := range checked.Funcs {
+		if fn.Name == "take" {
+			take = fn
+			break
+		}
+	}
+	proves := func(funcs map[string]semantics.FuncSig) bool {
+		_, ok := semantics.ProveManagedBackingTake(
+			take.Decl, funcs["take"], funcs, checked.Types, take.Module, take.Imports,
+		)
+		return ok
+	}
+	if !proves(checked.FuncSigs) {
+		t.Fatal("certified reordering call lost its take proof")
+	}
+	for _, change := range []struct {
+		name  string
+		apply func(*semantics.FuncSig)
+	}{
+		{"allocation", func(sig *semantics.FuncSig) { sig.Effects = []string{"alloc", "mem"} }},
+		{"replacement", func(sig *semantics.FuncSig) {
+			sig.InoutSliceOwnerSummary = map[int]semantics.ReturnResourceSummary{
+				0: {"": {{ParamIndex: semantics.SummaryParamNone}}},
+			}
+		}},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			funcs := maps.Clone(checked.FuncSigs)
+			sig := funcs["reorder"]
+			change.apply(&sig)
+			funcs["reorder"] = sig
+			if proves(funcs) {
+				t.Fatal("accepted a reordering call without the identity contract")
+			}
+		})
 	}
 }
