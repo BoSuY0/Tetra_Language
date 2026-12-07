@@ -109,6 +109,8 @@ const (
 	ActorFutureCompleteSymbol = "__tetra_actor_future_complete"
 	ActorFutureWaitSymbol     = "__tetra_actor_future_wait"
 	ActorFutureSelectSymbol   = "__tetra_actor_future_select"
+	ActorThreadStartSymbol    = "__tetra_actor_thread_start"
+	ActorThreadJoinSymbol     = "__tetra_actor_thread_join"
 	MaxFutureSlots            = 1024
 )
 
@@ -120,7 +122,7 @@ func IsActorFutureSymbol(name string) bool {
 	switch name {
 	case ActorScopeOpenSymbol, ActorScopeCancelSymbol, ActorScopeCloseSymbol,
 		ActorFutureStartSymbol, ActorFutureArgumentSymbol, ActorFutureCompleteSymbol,
-		ActorFutureWaitSymbol, ActorFutureSelectSymbol:
+		ActorFutureWaitSymbol, ActorFutureSelectSymbol, ActorThreadStartSymbol, ActorThreadJoinSymbol:
 		return true
 	default:
 		return false
@@ -423,8 +425,10 @@ func SignatureForSymbol(name string) (Signature, bool) {
 		return Signature{ParamSlots: 1, ReturnSlots: 1}, true
 	case ActorFutureCompleteSymbol:
 		return Signature{ParamSlots: 2, ReturnSlots: 0}, true
-	case ActorFutureWaitSymbol:
+	case ActorFutureWaitSymbol, ActorThreadStartSymbol:
 		return Signature{ParamSlots: 3, ReturnSlots: 1}, true
+	case ActorThreadJoinSymbol:
+		return Signature{ParamSlots: 3, ReturnSlots: 2}, true
 	case "__tetra_actor_status":
 		return Signature{ParamSlots: actorRefSlots, ReturnSlots: 1}, true
 	case ActorExportNodeEntry:

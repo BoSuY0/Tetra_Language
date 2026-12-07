@@ -64,6 +64,15 @@ func checkCallExprWithEffects(
 	if e.Name == "core.start_async" {
 		return checkFutureStart(e, funcs, types, state, effects, scalarCheck)
 	}
+	if e.Name == ScopedThreadStart {
+		return checkScopedThreadStart(e, funcs, state, effects, scalarCheck)
+	}
+	if e.Name == ScopedThreadJoin && (state == nil || state.async || !state.explicitMemoryRuntimeV2) {
+		return "", regionNone, fmt.Errorf(
+			"%s: join_thread requires a synchronous function and explicit Memory runtime v2",
+			frontend.FormatPos(e.At),
+		)
+	}
 	if IsFutureCombinator(e.Name) {
 		result, err := checkFutureComposition(e, types, state, effects, scalarCheck)
 		if err == nil {

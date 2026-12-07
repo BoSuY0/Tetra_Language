@@ -583,6 +583,16 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	runtimeInputs := append(append([]*Object(nil), objects...), linkedObjectObjects(linkedObjects)...)
 	stackfulAwait := objectsReferenceRuntimeSymbol(runtimeInputs, runtimeabi.ActorAwaitTurnSymbol)
 	waitIO := objectsReferenceRuntimeSymbol(runtimeInputs, runtimeabi.ActorWaitFDSymbol)
+	builtinScheduler := opt.Runtime == RuntimeAuto || opt.Runtime == RuntimeBuiltin
+	scopedThreads := objectsReferenceRuntimeSymbol(objects, runtimeabi.ActorThreadStartSymbol) ||
+		objectsReferenceRuntimeSymbol(objects, runtimeabi.ActorThreadJoinSymbol)
+	if scopedThreads && (native.triple != "linux-x64" || !opt.MemoryRuntimeV2 ||
+		opt.RuntimeObjectPath != "" || opt.SurfaceHostRequired || closedOrigin != nil ||
+		!builtinScheduler ||
+		len(linkedObjects) != 0 || len(actorEntries) != 1 || stackfulAwait || waitIO ||
+		objectsReferenceRuntimeSymbol(runtimeInputs, runtimeabi.ActorFutureStartSymbol)) {
+		return fmt.Errorf("start_thread requires standalone Linux x64 Memory and dedicated workers")
+	}
 	scopedFutures := false
 	for _, object := range runtimeInputs {
 		for _, reloc := range object.Relocs {
@@ -653,6 +663,10 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 				surfacePersistentKernelUsed,
 		},
 	)
+	if scopedThreads && (runtimeObjectPlan.ExecutionKernel || distributedActorsUsed ||
+		objectsReferenceIslandRuntimeV2(objects)) {
+		return fmt.Errorf("start_thread has no admission for Kernel, Island, or distributed products")
+	}
 	timeOnlyRuntime := runtimeObjectPlan.TimeOnlyRuntime
 	linuxMinimalRuntime := runtimeObjectPlan.LinuxMinimalRuntime
 	var privacyProvider *Object
@@ -922,7 +936,6 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	ordinaryDynamicProduct := native.triple == "linux-x64" && !opt.MemoryRuntimeV2 &&
 		(objectsHaveLinuxDynamicImportsV1(objects) ||
 			objectsHaveLinuxDynamicImportsV1(linkedObjectObjects(linkedObjects)))
-	builtinScheduler := opt.Runtime == RuntimeAuto || opt.Runtime == RuntimeBuiltin
 	nativeAsync := stackfulAwait || scopedFutures || waitIO
 	darwinLegacyTasks := tasksUsed || taskGroupsUsed || typedTasksUsed || timeRuntimeUsed
 	darwinScheduler := native.triple == "macos-x64" && coreRuntimeUsed &&
@@ -1078,6 +1091,8 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 						return fmt.Errorf("actors runtime is not supported on target %s", native.triple)
 					}
 					if native.triple == "linux-x64" {
+						workerMemory := opt.MemoryRuntimeV2 &&
+							(scopedThreads || objectsReferenceMemoryRuntimeV2(objects))
 						scheduler := actorsrt.LinuxSchedulerOptions{
 							Integrated:    !ordinaryDynamicProduct,
 							Monotonic:     (timeRuntimeUsed || distributedActorsUsed) && !opt.DeterministicClock,
@@ -1087,10 +1102,11 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 							MailboxDepth:  opt.ActorMailboxDepth,
 							ActorLimit:    opt.ActorLimit,
 							Workers:       opt.ActorWorkers,
-							WorkerMemory:  opt.MemoryRuntimeV2 && objectsReferenceMemoryRuntimeV2(objects),
+							WorkerMemory:  workerMemory,
 							WaitIO:        waitIO,
 							StackfulAwait: stackfulAwait,
 							ScopedFutures: scopedFutures,
+							ScopedThreads: scopedThreads,
 							FaultTrace:    opt.NativeFaultDiagnostics,
 						}
 						if opt.SurfaceHostRequired {

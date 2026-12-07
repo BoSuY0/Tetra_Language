@@ -11,7 +11,10 @@ import (
 	"tetra_language/compiler/internal/semantics"
 )
 
-const futureEntryPrefix = "__tetra_future_entry."
+const (
+	futureEntryPrefix = "__tetra_future_entry."
+	threadEntryPrefix = "__tetra_thread_entry."
+)
 
 func (l *lowerer) futureTarget(pos frontend.Position) error {
 	if !runtimeabi.HasNativeActorAsync(l.target) {
@@ -51,18 +54,26 @@ func (l *lowerer) lowerScopeCall(
 	return results, nil
 }
 
-func (l *lowerer) lowerFutureStart(e *frontend.CallExpr) (int, error) {
+func (l *lowerer) lowerFutureStart(e *frontend.CallExpr, thread bool) (int, error) {
 	if err := l.futureTarget(e.At); err != nil {
 		return 0, err
 	}
 	if len(e.Args) != 2 {
-		return 0, fmt.Errorf("lower: start_async requires a scope and a call")
+		return 0, fmt.Errorf("lower: %s requires a scope and a call", e.Name)
 	}
 	call, ok := e.Args[1].(*frontend.CallExpr)
-	if !ok || !l.funcs[call.Name].Async {
-		return 0, fmt.Errorf("lower: start_async requires a checked async target")
+	if !ok || l.funcs[call.Name].Async == thread {
+		return 0, fmt.Errorf("lower: %s requires a checked target", e.Name)
 	}
 	sig := l.funcs[call.Name]
+	prefix := futureEntryPrefix
+	if thread {
+		if l.target != "linux-x64" || !l.explicitMemoryRuntimeV2 || l.memoryDomainLocal < 0 ||
+			l.allocatorAuthorityLocal < 0 || !functionRequiresMemoryDomain(sig) {
+			return 0, fmt.Errorf("lower: start_thread requires the Linux x64 Memory binding")
+		}
+		prefix = threadEntryPrefix
+	}
 	const header = 5
 	base := l.futureScratch(header + sig.ParamSlots)
 	staged, err := l.lowerExpr(e.Args[0])
@@ -74,7 +85,7 @@ func (l *lowerer) lowerFutureStart(e *frontend.CallExpr) (int, error) {
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + 1, Pos: e.At})
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base, Pos: e.At})
-	l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: futureEntryPrefix + call.Name, Pos: e.At})
+	l.emit(ir.IRInstr{Kind: ir.IRSymAddr, Name: prefix + call.Name, Pos: e.At})
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + 2, Pos: e.At})
 	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(sig.ParamSlots), Pos: e.At})
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + 3, Pos: e.At})
@@ -95,10 +106,39 @@ func (l *lowerer) lowerFutureStart(e *frontend.CallExpr) (int, error) {
 		return 0, fmt.Errorf("lower: invalid argument layout for future of %q", call.Name)
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLocalAddr, Local: base, Pos: e.At})
-	l.emit(ir.IRInstr{
+	start := ir.IRInstr{
 		Kind: ir.IRCall, Name: runtimeabi.ActorFutureStartSymbol, ArgSlots: 1, RetSlots: 1, Pos: e.At,
-	})
+	}
+	if thread {
+		// Send these as private dispatcher arguments, outside the capture record.
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: l.memoryDomainLocal, Pos: e.At})
+		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: l.allocatorAuthorityLocal, Pos: e.At})
+		start.Name = runtimeabi.ActorThreadStartSymbol
+		start.ArgSlots = 3
+		start.RequirementUses = ir.IRRequirementUsesMemoryV1
+	}
+	l.emit(start)
 	return 1, nil
+}
+
+func (l *lowerer) lowerScopedThreadJoin(e *frontend.CallExpr) (int, error) {
+	if l.target != "linux-x64" || !l.explicitMemoryRuntimeV2 || len(e.Args) != 2 {
+		return 0, fmt.Errorf("lower: join_thread requires a Linux x64 Memory scope and handle")
+	}
+	for index, arg := range e.Args {
+		slots, err := l.lowerExpr(arg)
+		if err != nil {
+			return 0, err
+		}
+		if slots != 2-index {
+			return 0, fmt.Errorf("lower: invalid argument layout for join_thread")
+		}
+	}
+	l.emit(ir.IRInstr{
+		Kind: ir.IRCall, Name: runtimeabi.ActorThreadJoinSymbol,
+		ArgSlots: 3, RetSlots: 2, Pos: e.At,
+	})
+	return 2, nil
 }
 
 func (l *lowerer) lowerFutureWait(e *frontend.AwaitExpr, name string) (int, error) {
@@ -198,11 +238,17 @@ func lowerFutureEntries(
 	funcs []ir.IRFunc, checked *semantics.CheckedProgram, record func(string, ir.IRFunc),
 ) error {
 	targets := map[string]ir.IRFunc{}
+	threads := map[string]bool{}
 	for _, fn := range funcs {
 		for _, instr := range fn.Instrs {
-			if target, future := strings.CutPrefix(instr.Name, futureEntryPrefix); future &&
-				instr.Kind == ir.IRSymAddr {
+			if instr.Kind != ir.IRSymAddr {
+				continue
+			}
+			if target, future := strings.CutPrefix(instr.Name, futureEntryPrefix); future {
 				targets[target] = ir.IRFunc{}
+			} else if target, thread := strings.CutPrefix(instr.Name, threadEntryPrefix); thread {
+				targets[target] = ir.IRFunc{}
+				threads[target] = true
 			}
 		}
 	}
@@ -222,9 +268,15 @@ func lowerFutureEntries(
 	sort.Strings(names)
 	for _, name := range names {
 		target, sig := targets[name], checked.FuncSigs[name]
-		if target.RequiresMemDomain || target.RequiresPrivacyContext ||
-			target.ParamSlots != sig.ParamSlots || target.ReturnSlots != sig.ReturnSlots {
-			return fmt.Errorf("lower: unsupported async task ABI for %q", name)
+		thread := threads[name]
+		params := sig.ParamSlots
+		if thread {
+			params += 2
+		}
+		if target.RequiresMemDomain != thread || target.RequiresPrivacyContext ||
+			target.ParamSlots != params || target.ReturnSlots != sig.ReturnSlots ||
+			thread && (sig.Async || target.SourceValueBaseLocal != 2) {
+			return fmt.Errorf("lower: unsupported scoped entry ABI for %q", name)
 		}
 		module := ""
 		for _, fn := range checked.Funcs {
@@ -233,7 +285,21 @@ func lowerFutureEntries(
 				break
 			}
 		}
-		fn := lowerFutureEntry(target)
+		var binding *linuxX64OwnerTokenLoweringABI
+		if thread {
+			entry := semantics.FuncSig{
+				Effects: []string{"mem"}, ReturnType: "i32", ReturnSlots: 1,
+				ReturnRegionParam: -1, ReturnResourceParam: -1,
+			}
+			var err error
+			binding, err = deriveLinuxX64OwnerTokenLoweringABI(
+				threadEntryPrefix+name, entry, checked.Types, nil, "linux-x64", true,
+			)
+			if err != nil {
+				return err
+			}
+		}
+		fn := lowerFutureEntry(target, binding)
 		if err := VerifyFunc(fn); err != nil {
 			return err
 		}
@@ -242,29 +308,56 @@ func lowerFutureEntries(
 	return nil
 }
 
-func lowerFutureEntry(target ir.IRFunc) ir.IRFunc {
+func lowerFutureEntry(target ir.IRFunc, binding *linuxX64OwnerTokenLoweringABI) ir.IRFunc {
+	params := physicalParamSlots(0, binding)
 	fn := ir.IRFunc{
-		Name: futureEntryPrefix + target.Name, ReturnSlots: 1, LocalSlots: target.ReturnSlots,
-		LocalScalarKinds: make([]ir.IRScalarKindV1, target.ReturnSlots),
+		Name: futureEntryPrefix + target.Name, ReturnSlots: 1, ParamSlots: params,
+		LocalSlots:       params + target.ReturnSlots,
+		LocalScalarKinds: make([]ir.IRScalarKindV1, params+target.ReturnSlots),
 	}
 	for i := range fn.LocalScalarKinds {
 		fn.LocalScalarKinds[i] = ir.IRScalarI64V1
 	}
-	for i := range target.ParamSlots {
+	if binding != nil {
+		fn.Name = threadEntryPrefix + target.Name
+		fn.RequiresMemDomain = true
+		fn.RequiresCallABIDigest = true
+		fn.ExplicitMemoryRuntimeV2 = true
+		fn.SourceValueBaseLocal = physicalSourceValueBaseSlot(binding)
+		fn.CallABIDigest = physicalCallABIDigest(binding)
+		fn.LogicalCallABIDigest = logicalCallABIDigest(binding)
+		fn.MemoryDomainLocal = physicalMetadataLocalSlot(binding, binding.contract.MemoryDomainSlot)
+		fn.AllocatorAuthorityLocal = physicalMetadataLocalSlot(
+			binding, binding.contract.AllocatorAuthoritySlot,
+		)
+		markLinuxX64CallABIMetadataScalarKindsV3(fn.LocalScalarKinds, binding)
+		fn.ParamScalarKinds = fn.LocalScalarKinds[:params]
+		fn.Instrs = append(fn.Instrs,
+			ir.IRInstr{Kind: ir.IRLoadLocal, Local: fn.MemoryDomainLocal},
+			ir.IRInstr{Kind: ir.IRLoadLocal, Local: fn.AllocatorAuthorityLocal},
+		)
+	}
+	for i := range target.ParamSlots - params {
 		fn.Instrs = append(fn.Instrs,
 			ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(i)},
 			ir.IRInstr{Kind: ir.IRCall, Name: runtimeabi.ActorFutureArgumentSymbol,
 				ArgSlots: 1, RetSlots: 1})
 	}
-	fn.Instrs = append(fn.Instrs, ir.IRInstr{
+	call := ir.IRInstr{
 		Kind: ir.IRCall, Name: target.Name, ArgSlots: target.ParamSlots, RetSlots: target.ReturnSlots,
 		CallABIDigest: target.CallABIDigest, LogicalCallABIDigest: target.LogicalCallABIDigest,
-	})
+	}
+	if binding != nil {
+		call.RequiresMemDomain = true
+		call.MemoryDomainLocal = fn.MemoryDomainLocal
+		call.AllocatorAuthorityLocal = fn.AllocatorAuthorityLocal
+	}
+	fn.Instrs = append(fn.Instrs, call)
 	for i := target.ReturnSlots - 1; i >= 0; i-- {
-		fn.Instrs = append(fn.Instrs, ir.IRInstr{Kind: ir.IRStoreLocal, Local: i})
+		fn.Instrs = append(fn.Instrs, ir.IRInstr{Kind: ir.IRStoreLocal, Local: params + i})
 	}
 	fn.Instrs = append(fn.Instrs,
-		ir.IRInstr{Kind: ir.IRLocalAddr},
+		ir.IRInstr{Kind: ir.IRLocalAddr, Local: params},
 		ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(target.ReturnSlots)},
 		ir.IRInstr{Kind: ir.IRCall, Name: runtimeabi.ActorFutureCompleteSymbol, ArgSlots: 2},
 		ir.IRInstr{Kind: ir.IRConstI32},

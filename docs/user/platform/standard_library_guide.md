@@ -1052,6 +1052,17 @@ synchronized with changes. See `examples/stdlib/environment_resolver.tetra`.
 
 ## Native Threads and Channels
 
+In a standalone Linux x86-64 build with `--memory-runtime-v2`, open a scope with
+`core.task_scope_open(-1)`. Start a worker with `core.start_thread(scope, work(args))`.
+Pass a direct, synchronous function with scalar arguments and an `Int` result. The worker
+can allocate and drop its own values. The call does not pass owned values or borrows.
+
+Pass the returned `NativeThread` to `core.join_thread(scope, thread)`. Check `.error` before
+reading `.value`. If no worker is available, or if the handle is stale, join returns an error.
+Close the scope with `core.task_scope_close(scope)`. Close waits for any unjoined threads.
+The threads run to completion. See `examples/stdlib/scoped_threads.tetra` for a build that
+runs on two workers.
+
 On Linux x86-64, use `lib.core.sync.thread` with the system C linker and `pthread`. Link
 `lib.core.sync.locks`, `.primitives`, and `.mpsc` with `atomic`. Keep shared storage live until all
 threads join. Close each handle after its callers finish.

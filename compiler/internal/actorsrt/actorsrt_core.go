@@ -436,6 +436,19 @@ func buildSysVUnixX64WithOptions(
 		if err := emitLinuxActorFutures(e, emitFunc, workers.scopedFutures, &callPatches); err != nil {
 			return nil, err
 		}
+		if workers.scopedThreads {
+			if err := emitFunc(runtimeabi.ActorThreadStartSymbol, func() error {
+				return emitScopedThreadStart(e, &callPatches)
+			}); err != nil {
+				return nil, err
+			}
+			if err := emitFunc(runtimeabi.ActorThreadJoinSymbol, func() error {
+				emitScopedThreadJoin(e, &callPatches)
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err := emitFunc(
 		"__tetra_actor_yield",
@@ -472,7 +485,7 @@ func buildSysVUnixX64WithOptions(
 	}
 	if err := emitFunc(
 		"__tetra_actor_trampoline",
-		func() error { return emitActorTrampoline(e, turnLock, workers.scopedFutures, &callPatches) },
+		func() error { return emitActorTrampoline(e, turnLock, workers, &callPatches) },
 	); err != nil {
 		return nil, err
 	}
@@ -4228,8 +4241,9 @@ func emitLoadNodeDownStatusFromRspFrameDispToEax(e *x64.Emitter, statusDisp int3
 }
 
 func emitActorTrampoline(
-	e *x64.Emitter, turnLock, scopedFutures bool, callPatches *[]callPatch,
+	e *x64.Emitter, turnLock bool, workers linuxActorWorkers, callPatches *[]callPatch,
 ) error {
+	scopedFutures := workers.scopedFutures
 	// entryID := currentActor.entryID
 	actorPtrInRax(e)
 	e.MovRdiRax()
@@ -4254,8 +4268,21 @@ func emitActorTrampoline(
 		e.TestRdxRdx()
 		plain := e.JzRel32()
 		e.MovRdiRdx()
+		var threadDone int
+		if workers.scopedThreads {
+			var err error
+			threadDone, err = emitScopedThreadDispatch(e)
+			if err != nil {
+				return err
+			}
+		}
 		e.MovRaxFromRdiDisp(actorFutureEntryOff)
 		e.Emit(0xff, 0xd0) // call rax
+		if workers.scopedThreads {
+			if err := x64.PatchRel32(e.Buf, threadDone, len(e.Buf)); err != nil {
+				return err
+			}
+		}
 		skipDispatch = e.JmpRel32()
 		if err := x64.PatchRel32(e.Buf, plain, len(e.Buf)); err != nil {
 			return err

@@ -12045,6 +12045,14 @@ func VerifyFunc(fn ir.IRFunc) error {
 				return verifyError(fn, i, "global slot %d out of bounds", instr.Local)
 			}
 		case ir.IRCall:
+			if instr.Name == runtimeabi.ActorThreadStartSymbol &&
+				(!fn.ExplicitMemoryRuntimeV2 || !fn.RequiresMemDomain || i < 2 ||
+					fn.Instrs[i-2].Kind != ir.IRLoadLocal ||
+					fn.Instrs[i-2].Local != fn.MemoryDomainLocal ||
+					fn.Instrs[i-1].Kind != ir.IRLoadLocal ||
+					fn.Instrs[i-1].Local != fn.AllocatorAuthorityLocal) {
+				return verifyError(fn, i, "thread start requires the caller's exact Memory binding")
+			}
 			if instr.CABI != nil {
 				if err := instr.CABI.CheckSlots(instr.ArgSlots, instr.RetSlots); err != nil {
 					return verifyError(fn, i, "%s", err)

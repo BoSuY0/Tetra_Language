@@ -1243,14 +1243,18 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 			b.bindAsyncSuspendPointV1(start)
 			break
 		}
-		if e.Name == "core.start_async" && len(e.Args) == 2 {
+		if (e.Name == "core.start_async" || e.Name == semantics.ScopedThreadStart) && len(e.Args) == 2 {
 			if call, ok := e.Args[1].(*frontend.CallExpr); ok {
 				b.walkExpr(e.Args[0], "")
 				for _, arg := range call.Args {
 					b.walkExpr(arg, "")
 				}
+				target := runtimeabi.ActorFutureStartSymbol
+				if e.Name == semantics.ScopedThreadStart {
+					target = runtimeabi.ActorThreadStartSymbol
+				}
 				op := Operation{
-					Kind: OpCall, Source: sourceString(e.At), CallTarget: runtimeabi.ActorFutureStartSymbol,
+					Kind: OpCall, Source: sourceString(e.At), CallTarget: target,
 					CallDispatch: CallDispatchExternal,
 				}
 				if targetName != "" {

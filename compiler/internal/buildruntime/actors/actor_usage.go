@@ -52,9 +52,11 @@ func CollectActorEntries(
 				}
 			case "core.actor_node_connect", "core.actor_node_status":
 				used = true
-			case "core.start_async":
+			case "core.start_async", semantics.ScopedThreadStart:
 				used = true
 				spawnCount++
+			case semantics.ScopedThreadJoin:
+				used = true
 			case "core.task_spawn_i32":
 				used = true
 				spawnCount++

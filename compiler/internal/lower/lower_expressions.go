@@ -96,7 +96,8 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	case *frontend.StructLitExpr:
 		return e.Type.Name, nil
 	case *frontend.CallExpr:
-		if e.Name == "core.start_async" || semantics.IsFutureCombinator(e.Name) {
+		if e.Name == "core.start_async" || e.Name == semantics.ScopedThreadStart ||
+			semantics.IsFutureCombinator(e.Name) {
 			return e.ResolvedType, nil
 		}
 		if operation, ok := l.cOperations[e]; ok {
@@ -2172,7 +2173,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.__collection_drop_prefix_internal", "core.__collection_drop_span_internal":
 		return l.lowerCollectionDrop(e, e.Name == "core.__collection_drop_span_internal")
 	case "core.start_async":
-		return l.lowerFutureStart(e)
+		return l.lowerFutureStart(e, false)
+	case semantics.ScopedThreadStart:
+		return l.lowerFutureStart(e, true)
+	case semantics.ScopedThreadJoin:
+		return l.lowerScopedThreadJoin(e)
 	case "core.select", "core.join_all":
 		return l.lowerFutureComposition(e)
 	case "core.task_scope_open":

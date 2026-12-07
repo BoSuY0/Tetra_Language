@@ -1,0 +1,66 @@
+module examples.stdlib.scoped_threads
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+func report(output: Int, length: Int) -> Int
+uses io:
+    var message = wire.allocate(8)
+    defer:
+        wire.close(message)
+    if message.status != 0:
+        return 1
+    wire.put_u32be(message, 0, linux.syscall0(186u64) as u32)
+    wire.put_u32be(message, 4, length as u32)
+    unsafe:
+        let address = wire.read_ptr(message, 0, 8)
+        return 8 - linux.syscall3(1u64, output as u64, address as u64, 8u64) as Int
+
+func worker(output: Int, extra: u64) -> Int
+uses alloc, io, mem:
+    let text = __method.copy("worker")
+    return report(output, text.len + (extra >> 32) as Int) - text.len
+
+func check_thread() -> Int
+uses alloc, io, mem, tasks:
+    var scratch = wire.allocate(8)
+    defer:
+        wire.close(scratch)
+    if scratch.status != 0:
+        return 2
+    unsafe:
+        let descriptors = wire.write_ptr(scratch, 0, 8) as *mut Int
+        if linux.syscall2(293u64, descriptors as u64, linux.O_CLOEXEC as u64) != 0i64:
+            return 3
+        let input = descriptors.read()
+        let output = __method.read(descriptors.offset(1isize))
+        defer:
+            linux.syscall1(3u64, input as u64)
+            linux.syscall1(3u64, output as u64)
+        let parent = linux.syscall0(186u64)
+        let scope = core.task_scope_open(-1)
+        let first = core.start_thread(scope, worker(output, 30064771072u64))
+        // This read blocks the current kernel thread until the worker writes.
+        if linux.syscall3(0u64, input as u64, descriptors as u64, 8u64) != 8i64:
+            return 4
+        let child = wire.u32be_at(scratch, 0)
+        if child <= 0i64 || child == parent || wire.u32be_at(scratch, 4) != 13i64:
+            return 5
+        let result = core.join_thread(scope, first)
+        if result.error != 0 || result.value != -6:
+            return 6
+        let second = core.start_thread(scope, worker(output, 0u64))
+        // There is just one child slot. The old handle cannot join its next occupant.
+        if core.join_thread(scope, first).error == 0:
+            return 7
+        let again = core.join_thread(scope, second)
+        if again.error != 0 || again.value != -6:
+            return 8
+        if core.task_scope_close(scope) != 0:
+            return 9
+    return 0
+
+func main() -> Int
+uses alloc, io, mem, tasks:
+    let parent_text = __method.copy("root")
+    return check_thread() + parent_text.len - 4

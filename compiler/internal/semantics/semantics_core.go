@@ -1383,6 +1383,18 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ReturnType:        "void",
 			ReturnRegionParam: regionNone,
 		},
+		ScopedThreadStart: {
+			ReturnType:        ScopedThreadType,
+			ReturnSlots:       1,
+			ReturnRegionParam: regionNone,
+		},
+		ScopedThreadJoin: {
+			ParamTypes:        []string{"TaskScope", ScopedThreadType},
+			ParamSlots:        3,
+			ReturnType:        "task.result_i32",
+			ReturnSlots:       2,
+			ReturnRegionParam: regionNone,
+		},
 		"core.select": {
 			ReturnType:        "i32",
 			ReturnSlots:       1,
@@ -3792,8 +3804,10 @@ func builtinEffects(name string) []string {
 	case "core.yield":
 		effects = []string{"actors", "runtime"}
 	case "core.task_scope_open", "core.task_scope_cancel", "core.task_scope_close",
-		"core.start_async", "core.select", "core.join_all":
+		"core.start_async", "core.select", "core.join_all", ScopedThreadJoin:
 		effects = []string{"tasks"}
+	case ScopedThreadStart:
+		effects = []string{"mem", "tasks"}
 	case "core.task_group_open",
 		"core.task_group_close",
 		"core.task_group_cancel",
@@ -4176,7 +4190,7 @@ func canonicalBuiltinType(name string) (string, bool) {
 	case "ActorSpawnFailure", "ReceiveResult", "SendFailure",
 		"TaskScopeOpenFailure", "TaskCancelCause", "TaskCancelRequestResult",
 		"TaskCheckpoint", "TaskScopeExit", "TaskSpawnFailure",
-		"TaskTransferFailure", "TaskScope", "Instant":
+		"TaskTransferFailure", "TaskScope", "Instant", ScopedThreadType:
 		return name, true
 	default:
 		return "", false
@@ -5996,6 +6010,7 @@ func baseTypes() map[string]*TypeInfo {
 		panic(err)
 	}
 	types["TaskScope"] = opaqueActorTaskTypeInfoV1("TaskScope", "TaskScope", nil)
+	types[ScopedThreadType] = opaqueActorTaskTypeInfoV1(ScopedThreadType, ScopedThreadType, nil)
 	types["Instant"] = opaqueActorTaskTypeInfoV1("Instant", "Instant", nil)
 	types["task.i32"] = makeStructTypeInfo("task.i32", []FieldInfo{
 		{Name: "value", TypeName: "i32"},

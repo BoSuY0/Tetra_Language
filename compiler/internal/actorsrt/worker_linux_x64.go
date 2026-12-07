@@ -38,6 +38,7 @@ type linuxActorWorkers struct {
 	waitIO        bool
 	stackfulAwait bool
 	scopedFutures bool
+	scopedThreads bool
 	faultTrace    bool
 }
 

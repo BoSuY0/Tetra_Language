@@ -50,7 +50,7 @@ func resolveActorTaskBuiltinTypeRefV1(
 	}
 	arity, ok := actorTaskBuiltinGenericArityV1[base]
 	if !ok {
-		if base == "TaskScope" || base == "Instant" {
+		if base == "TaskScope" || base == "Instant" || base == ScopedThreadType {
 			if len(ref.TypeArgs) != 0 {
 				return "", true, fmt.Errorf(
 					"%s: opaque type '%s' accepts no source type arguments",

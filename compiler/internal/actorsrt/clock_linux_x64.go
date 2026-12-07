@@ -70,6 +70,7 @@ type LinuxSchedulerOptions struct {
 	WaitIO        bool
 	StackfulAwait bool
 	ScopedFutures bool
+	ScopedThreads bool
 	FaultTrace    bool
 }
 
@@ -256,6 +257,10 @@ func BuildLinuxX64Scheduler(entries []string, opt LinuxSchedulerOptions) (*tobj.
 	if (opt.StackfulAwait || opt.ScopedFutures) && (!opt.Integrated || opt.Owned) {
 		return nil, fmt.Errorf("stackful await requires the standalone Linux actor runtime")
 	}
+	if opt.ScopedThreads && (!opt.Integrated || !opt.Monotonic || !opt.ScopedFutures ||
+		!opt.WorkerMemory || opt.Workers == 1 || opt.Owned || opt.SurfaceHost.enabled()) {
+		return nil, fmt.Errorf("scoped threads require standalone parallel Memory workers")
+	}
 	workers := linuxActorWorkers{limit: opt.Workers, memory: opt.WorkerMemory, waitIO: opt.WaitIO}
 	if !opt.Integrated || opt.Deterministic || opt.Owned || opt.SurfaceHost.enabled() {
 		if opt.Workers > 1 {
@@ -268,6 +273,7 @@ func BuildLinuxX64Scheduler(entries []string, opt LinuxSchedulerOptions) (*tobj.
 	}
 	workers.stackfulAwait = opt.StackfulAwait
 	workers.scopedFutures = opt.ScopedFutures
+	workers.scopedThreads = opt.ScopedThreads
 	workers.faultTrace = opt.FaultTrace
 	clock := actorClockDisabled
 	if opt.Monotonic && opt.Deterministic {
