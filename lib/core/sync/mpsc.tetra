@@ -26,17 +26,26 @@ struct Word:
     bits: u64
     status: Int
 
+struct Signal:
+    sequence: *mut i32
+    waiters: *mut i32
+
 pub const END: Int = 1
-const SEQUENCE: Int = 8
-const FIRST: Int = 12
-const NEXT: Int = 16
-const COUNT: Int = 20
-const CLOSED: Int = 24
+const READABLE: Int = 8
+const WRITABLE: Int = 16
+const FIRST: Int = 24
+const NEXT: Int = 28
+const COUNT: Int = 32
+const CLOSED: Int = 36
+const STATE_BYTES: Int = 40
 const WAKE_ALL: Int = 2147483647
 
 func word(state: borrow wire.Buffer, offset: Int) -> *mut i32:
     unsafe:
         return wire.read_ptr(state, offset, 4) as *mut i32
+
+func signal(state: borrow wire.Buffer, offset: Int) -> Signal:
+    return Signal(sequence: word(state, offset), waiters: word(state, offset + 4))
 
 func slot<T>(channel: borrow Channel<T>, index: Int) -> *mut u64:
     unsafe:
@@ -46,7 +55,7 @@ pub func channel<T>(capacity: Int) -> Channel<T>
 uses io:
     if capacity <= 0 || capacity > 268435455:
         return Channel<T>(state: wire.empty(), ring: wire.empty(), capacity: 0, status: -22)
-    var state = wire.allocate(28)
+    var state = wire.allocate(STATE_BYTES)
     var ring = wire.allocate(capacity * 8)
     if state.status != 0 || ring.status != 0:
         wire.close(state)
@@ -54,30 +63,53 @@ uses io:
         return Channel<T>(state: wire.empty(), ring: wire.empty(), capacity: 0, status: -12)
     return Channel<T>(state: state, ring: ring, capacity: capacity, status: 0)
 
-func changed(gate: *mut i32, sequence: *mut i32) -> Int
+// Count sleepers under the gate, including threads still preparing to park.
+func wait(gate: *mut i32, condition: Signal) -> Int
 uses io, link:
-    futex.add(sequence, 1)
-    let released = futex.unlock(gate)
-    let woken = futex.wake(sequence, WAKE_ALL)
-    if released != 0:
-        return released
-    if woken < 0:
-        return woken
+    futex.add(condition.waiters, 1)
+    let status = futex.wait_under_gate(gate, condition.sequence)
+    futex.add(condition.waiters, -1)
+    return status
+
+// Advance the sequence with the gate held. Wake after releasing it.
+func publish(condition: Signal) -> Bool
+uses link:
+    if futex.load(condition.waiters) == 0:
+        return false
+    futex.add(condition.sequence, 1)
+    return true
+
+func wake(condition: Signal, pending: Bool, count: Int) -> Int
+uses io:
+    if pending:
+        let result = futex.wake(condition.sequence, count)
+        if result < 0:
+            return result
     return 0
+
+func release_and_signal(gate: *mut i32, condition: Signal) -> void
+uses io, link:
+    let pending = publish(condition)
+    futex.unlock(gate)
+    wake(condition, pending, 1)
+
+func advance(index: Int, capacity: Int) -> Int:
+    if index + 1 == capacity:
+        return 0
+    return index + 1
 
 func push<T>(channel: borrow Channel<T>, bits: u64) -> Int
 uses io, link:
     if channel.status != 0:
         return channel.status
     let gate = word(channel.state, 0)
-    let sequence = word(channel.state, SEQUENCE)
     let count = word(channel.state, COUNT)
     let closed = word(channel.state, CLOSED)
     let acquired = futex.lock(gate)
     if acquired != 0:
         return acquired
     while futex.load(count) == channel.capacity && futex.load(closed) == 0:
-        let status = futex.wait_under_gate(gate, sequence)
+        let status = wait(gate, signal(channel.state, WRITABLE))
         if status != 0:
             futex.unlock(gate)
             return status
@@ -89,9 +121,9 @@ uses io, link:
     unsafe:
         let target = slot<T>(channel, index)
         target.write(bits)
-    futex.store(next, (index + 1) % channel.capacity)
+    futex.store(next, advance(index, channel.capacity))
     futex.add(count, 1)
-    changed(gate, sequence)
+    release_and_signal(gate, signal(channel.state, READABLE))
     return 0
 
 func pop<T>(channel: borrow Channel<T>) -> Word
@@ -99,14 +131,13 @@ uses io, link:
     if channel.status != 0:
         return Word(bits: 0u64, status: channel.status)
     let gate = word(channel.state, 0)
-    let sequence = word(channel.state, SEQUENCE)
     let count = word(channel.state, COUNT)
     let closed = word(channel.state, CLOSED)
     let acquired = futex.lock(gate)
     if acquired != 0:
         return Word(bits: 0u64, status: acquired)
     while futex.load(count) == 0 && futex.load(closed) == 0:
-        let status = futex.wait_under_gate(gate, sequence)
+        let status = wait(gate, signal(channel.state, READABLE))
         if status != 0:
             futex.unlock(gate)
             return Word(bits: 0u64, status: status)
@@ -119,9 +150,9 @@ uses io, link:
         let source = slot<T>(channel, index)
         let bits = source.read()
         source.write(0u64)
-        futex.store(first, (index + 1) % channel.capacity)
+        futex.store(first, advance(index, channel.capacity))
         futex.add(count, -1)
-        changed(gate, sequence)
+        release_and_signal(gate, signal(channel.state, WRITABLE))
         return Word(bits: bits, status: 0)
 
 // Keep the message live until the receiver finishes using it.
@@ -150,7 +181,18 @@ uses io, link:
     if acquired != 0:
         return acquired
     futex.store(word(channel.state, CLOSED), 1)
-    return changed(gate, word(channel.state, SEQUENCE))
+    let readable = signal(channel.state, READABLE)
+    let writable = signal(channel.state, WRITABLE)
+    let wake_readers = publish(readable)
+    let wake_writers = publish(writable)
+    let released = futex.unlock(gate)
+    let readers = wake(readable, wake_readers, WAKE_ALL)
+    let writers = wake(writable, wake_writers, WAKE_ALL)
+    if released != 0:
+        return released
+    if readers != 0:
+        return readers
+    return writers
 
 // After all participants finish, release an empty channel.
 pub func close<T>(channel: inout Channel<T>) -> Int

@@ -4,7 +4,12 @@ module lib.core.sync.futex
 import lib.core.sync.futex_sys as syscall
 import lib.sys.linux as linux
 
+struct Released:
+    status: Int
+    unlocked: Bool
+
 const ORDER: Int = 5
+const SYS_SCHED_YIELD: Int = 24
 
 extern "C":
     func atomic_load(word: ptr, order: c_int) -> c_int as __atomic_load_4
@@ -68,26 +73,41 @@ uses io, link:
     add(queued, -1)
     return 0
 
-pub func unlock(word: *mut i32) -> Int
+func release(word: *mut i32) -> Released
 uses io, link:
     let old = exchange(word, 0)
     if old == 0:
-        return -linux.EINVAL
+        return Released(status: -linux.EINVAL, unlocked: false)
     if load(waiters(word)) > 0:
         let status = wake(word, 1)
         if status < 0:
-            return status
-    return 0
+            return Released(status: status, unlocked: true)
+    return Released(status: 0, unlocked: true)
 
-// Wait for a generation change and reacquire the gate before returning.
+pub func unlock(word: *mut i32) -> Int
+uses io, link:
+    return release(word).status
+
+func reacquire(gate: *mut i32) -> Int
+uses io, link:
+    let status = lock(gate)
+    if status != 0:
+        // Even if Linux refuses to park this thread, return with the gate held.
+        while exchange(gate, 1) != 0:
+            linux.syscall0(SYS_SCHED_YIELD as u64)
+    return status
+
+// The caller holds the gate. Return with the gate held, including on a wait error.
 pub func wait_under_gate(gate: *mut i32, sequence: *mut i32) -> Int
 uses io, link:
     let expected = load(sequence)
-    let released = unlock(gate)
-    if released != 0:
-        return released
-    let result = wait(sequence, expected)
-    let acquired = lock(gate)
-    if acquired != 0:
-        return acquired
-    return result
+    let released = release(gate)
+    if !released.unlocked:
+        return released.status
+    var result = released.status
+    if result == 0:
+        result = wait(sequence, expected)
+    let acquired = reacquire(gate)
+    if result != 0:
+        return result
+    return acquired

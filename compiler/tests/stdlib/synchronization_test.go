@@ -15,10 +15,19 @@ import (
 )
 
 func TestNativeSynchronization(t *testing.T) {
+	runSynchronizationFixture(t, "synchronization.tetra")
+}
+
+func TestNativeChannelContention(t *testing.T) {
+	runSynchronizationFixture(t, "channel_contention.tetra")
+}
+
+func runSynchronizationFixture(t *testing.T, name string) {
+	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the synchronization fixture uses the Linux x86-64 ABI")
 	}
-	entry := testkit.RepoPath(t, "examples", "stdlib", "synchronization.tetra")
+	entry := testkit.RepoPath(t, "examples", "stdlib", name)
 	program := filepath.Join(t.TempDir(), "fixture")
 	opt := compiler.BuildOptions{
 		Jobs: 1, ReleaseOptimize: true, Linker: "cc", Libraries: []string{"pthread", "atomic"},
@@ -29,7 +38,7 @@ func TestNativeSynchronization(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	if log, err := exec.CommandContext(ctx, program).CombinedOutput(); err != nil || len(log) != 0 {
-		t.Fatalf("native synchronization fixture: %v\n%s", err, log)
+		t.Fatalf("native synchronization fixture %s: %v\n%s", name, err, log)
 	}
 }
 
