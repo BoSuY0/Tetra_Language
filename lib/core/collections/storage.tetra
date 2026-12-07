@@ -8,3 +8,10 @@ uses alloc, mem:
     var destination: []T = core.collection_new<T>(capacity)
     core.collection_transfer(destination, 0, source, 0, used)
     return destination
+
+// Replace a named backing and keep its initialized prefix. Drop the remaining old records.
+// The result is the new capacity. Both backings must fit the used count.
+pub func resize<T>(items: inout []T, used: Int, capacity: Int) -> Int
+uses alloc, mem:
+    items = reallocate<T>(items, used, capacity)
+    return items.len

@@ -2,6 +2,13 @@ package semantics
 
 import "tetra_language/compiler/internal/frontend"
 
+// BareInoutOwnerType admits raw byte storage and flat heap-owned records.
+// Layouts with guarded, nested or Island release state need a different proof.
+func BareInoutOwnerType(name string, types map[string]*TypeInfo) bool {
+	_, managed := CollectionRecordWidth(name, types)
+	return name == "[]u8" || managed
+}
+
 // Admit a straight-line bare-slice replacement only when every RHS is a
 // checked fresh non-throwing producer. Throwing writeback needs a transaction.
 func checkInoutOwnedSliceReassignV2(fn *frontend.FuncDecl, sig FuncSig,
@@ -13,8 +20,12 @@ func checkInoutOwnedSliceReassignV2(fn *frontend.FuncDecl, sig FuncSig,
 	}
 	var facts map[int]bool
 	for index, param := range fn.Params {
-		if param.Ownership != "inout" || index >= len(sig.ParamTypes) ||
-			!ownedAllocationSliceType(sig.ParamTypes[index]) ||
+		if param.Ownership != "inout" || index >= len(sig.ParamTypes) {
+			continue
+		}
+		typeName := sig.ParamTypes[index]
+		_, managed := CollectionRecordWidth(typeName, types)
+		if (!ownedAllocationSliceType(typeName) && !managed) ||
 			!inoutSliceWrittenV2(fn.Body, param.Name) {
 			continue
 		}
@@ -26,11 +37,14 @@ func checkInoutOwnedSliceReassignV2(fn *frontend.FuncDecl, sig FuncSig,
 			return refuse("requires success-only value/token writeback; " +
 				"throwing transaction proof is unavailable")
 		}
-		if sig.ParamTypes[index] != "[]u8" || sig.Async || sig.Generic ||
+		if !BareInoutOwnerType(typeName, types) || sig.Async || sig.Generic ||
 			!sig.ReleaseContractLocal || sig.ReturnOwnership == "borrow" ||
 			semanticTypeNeedsReleaseLifecycleV1(sig.ReturnType, types) ||
 			typeMayContainRegion(sig.ReturnType, types) || typeMayContainPtr(sig.ReturnType, types) {
-			return refuse("requires a synchronous local []u8 scalar-result frame")
+			if !managed {
+				return refuse("requires a synchronous local []u8 scalar-result frame")
+			}
+			return refuse("requires a synchronous local managed backing with a scalar result")
 		}
 		for other, ownership := range sig.ParamOwnership {
 			if ownership == "consume" || other != index && ownership == "inout" {
@@ -58,8 +72,17 @@ func checkInoutOwnedSliceReassignV2(fn *frontend.FuncDecl, sig FuncSig,
 				return refuse("requires a straight-line fresh replacement followed by return")
 			}
 			target, direct := assign.Target.(*frontend.IdentExpr)
-			if !direct || target.Name != param.Name || assign.CompoundValue != nil ||
-				!borrowArgProducerV2(assign.Value, "[]u8", funcs, types, module, imports) {
+			if !direct || target.Name != param.Name || assign.CompoundValue != nil {
+				return refuse("requires a checked direct fresh slice producer for every replacement")
+			}
+			fresh := false
+			if managed {
+				fresh = managedInoutProducer(assign.Value, param.Name, typeName, funcs,
+					types, module, imports)
+			} else {
+				fresh = borrowArgProducerV2(assign.Value, typeName, funcs, types, module, imports)
+			}
+			if !fresh {
 				return refuse("requires a checked direct fresh slice producer for every replacement")
 			}
 		}
@@ -69,6 +92,64 @@ func checkInoutOwnedSliceReassignV2(fn *frontend.FuncDecl, sig FuncSig,
 		facts[index] = true
 	}
 	return facts, nil
+}
+
+// The producer may move records from the incoming backing. It cannot replace
+// that backing or leak it as the result. The assignment retires it after the call.
+func managedInoutProducer(expr frontend.Expr, owner, typeName string,
+	funcs map[string]FuncSig, types map[string]*TypeInfo, module string,
+	imports map[string]string,
+) bool {
+	call, direct := expr.(*frontend.CallExpr)
+	if !direct || !OwnedSliceBranchArmArgsPlainV2(call) {
+		return false
+	}
+	name, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
+	sig, found := funcs[name]
+	if err != nil || !found || !sig.ReleaseContractLocal || sig.Extern != "" ||
+		sig.Async || sig.Generic || sig.ThrowsType != "" || sig.TouchesMutableGlobals ||
+		sig.ReleaseLifecycleUnsupported != "" || sig.ReturnType != typeName ||
+		sig.ReturnOwnership == "borrow" || sig.ReturnReleaseDescriptor == nil ||
+		sig.ReturnRegionParam != SummaryParamNone || sig.ReturnResourceParam != SummaryParamNone ||
+		len(call.Args) != len(sig.ParamTypes) {
+		return false
+	}
+	for _, index := range sig.ReturnRegionSummary {
+		if index != SummaryParamNone {
+			return false
+		}
+	}
+	summaries := []ReturnResourceSummary{sig.ReturnOwnerSummary, sig.ReturnResourceSummary}
+	for _, summary := range summaries {
+		for _, sources := range summary {
+			for _, source := range sources {
+				if source.ParamIndex != SummaryParamNone {
+					return false
+				}
+			}
+		}
+	}
+	seenOwner := false
+	for index, typ := range sig.ParamTypes {
+		switch semanticStringAt(sig.ParamOwnership, index) {
+		case "consume":
+			return false
+		case "inout":
+			arg, direct := call.Args[index].(*frontend.IdentExpr)
+			leaves := sig.InoutSliceOwnerSummary[index]
+			if !direct || arg.Name != owner || seenOwner || typ != typeName || len(leaves) != 1 ||
+				len(leaves[""]) != 1 || leaves[""][0] != (ResourceProvenance{ParamIndex: index}) {
+				return false
+			}
+			seenOwner = true
+		default:
+			if typeMayContainRegion(typ, types) || typeMayContainPtr(typ, types) ||
+				semanticTypeNeedsReleaseLifecycleV1(typ, types) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func inoutSliceWrittenV2(body []frontend.Stmt, name string) bool {
@@ -124,8 +205,9 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 	locals map[string]LocalInfo, funcs map[string]FuncSig, types map[string]*TypeInfo, module string,
 	imports map[string]string, state *regionState,
 ) error {
+	typeName := semanticStringAt(sig.ParamTypes, index)
 	if state == nil || !state.explicitMemoryRuntimeV2 ||
-		semanticStringAt(sig.ParamTypes, index) != "[]u8" ||
+		!BareInoutOwnerType(typeName, types) ||
 		!InoutOwnedReleaseWritebackV1(sig, index) {
 		return nil
 	}
@@ -137,11 +219,23 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 			"owned slice inout writeback requires a named local owner; "+
 				"borrowed and global storage remain unsupported")
 	}
+	_, managed := CollectionRecordWidth(typeName, types)
+	owner := canonicalOwnedAllocationSliceOwnerV1(ident.Name, state)
 	for name, info := range locals {
 		if name == ident.Name {
 			continue
 		}
-		if ownedAllocationSliceType(info.TypeName) && state.ownedAllocationSlices[name] {
+		if managed {
+			// A consumed name cannot keep a readable view. A live owned sibling
+			// must have its own checked claim and a different canonical owner.
+			_, consumed := state.consumedVars[name]
+			if consumed || state.ownedAllocationSlices[name] &&
+				canonicalOwnedAllocationSliceOwnerV1(name, state) != owner &&
+				(ownedAllocationSliceType(info.TypeName) || BareInoutOwnerType(info.TypeName, types) ||
+					info.TypeName == "str") {
+				continue
+			}
+		} else if ownedAllocationSliceType(info.TypeName) && state.ownedAllocationSlices[name] {
 			continue
 		}
 		if typeMayContainRegion(info.TypeName, types) || typeMayContainPtr(info.TypeName, types) ||

@@ -39,12 +39,17 @@ uses alloc, mem:
     bytes[0] = key as u8
     return bytes
 
-func move_rows() -> Int
+func new_rows() -> []Row
 uses alloc, mem:
     var rows: []Row = core.collection_new<Row>(3)
     for i in 0..<3:
         let row: Row = Row(key: i, text: core.string_copy("row"), payload: make_payload(i))
         rows[i] = row
+    return rows
+
+func move_rows() -> Int
+uses alloc, mem:
+    var rows = new_rows()
     var bigger: []Row = core.collection_new<Row>(5)
     core.collection_transfer(bigger, 1, rows, 0, 3)
     // An empty range can begin one past the end of either backing.
@@ -57,9 +62,54 @@ uses alloc, mem:
             return 4
     return 0
 
+func put(items: inout []String, index: Int, text: borrow String) -> Int
+uses alloc, mem:
+    let value: String = core.string_copy(text)
+    items[index] = value
+    return 0
+
+func empty_strings() -> []String
+uses alloc, mem:
+    var items: []String = core.collection_new<String>(0)
+    storage.resize<String>(items, 0, 3)
+    return items
+
+func resize_strings() -> Int
+uses alloc, mem:
+    var items = empty_strings()
+    if items.len != 3:
+        return 5
+    let first: String = core.string_copy("keep")
+    items[0] = first
+    put(items, 2, "drop this tail")
+    if storage.resize<String>(items, 1, 5) != 5:
+        return 5
+    put(items, 1, "new")
+    if storage.resize<String>(items, 2, 8) != 8:
+        return 5
+    if items.len != 8 || items[0].len != 4 || items[1].len != 3:
+        return 6
+    return 0
+
+func resize_rows() -> Int
+uses alloc, mem:
+    var rows = new_rows()
+    if storage.resize<Row>(rows, 2, 6) != 6:
+        return 7
+    for i in 0..<2:
+        if rows[i].key != i || rows[i].text.len != 3 || rows[i].payload[0] != i:
+            return 7
+    return 0
+
 func main() -> Int
 uses alloc, mem:
     let result = grow_strings()
     if result != 0:
         return result
-    return move_rows()
+    let moved = move_rows()
+    if moved != 0:
+        return moved
+    let resized = resize_strings()
+    if resized != 0:
+        return resized
+    return resize_rows()

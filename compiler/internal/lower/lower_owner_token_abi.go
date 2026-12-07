@@ -645,6 +645,18 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 				call.Name,
 			)
 		}
+		sig := l.funcs[call.Name]
+		if token.Lane.Site == callabi.OwnerTokenLaneSiteInoutV1 && index < len(sig.ParamTypes) &&
+			semantics.InoutOwnedReleaseWritebackV1(sig, index) {
+			if _, managed := semantics.CollectionRecordWidth(sig.ParamTypes[index], l.types); managed {
+				local, err := l.managedInoutCallToken(call, sig, index, token.Lane.LeafPath)
+				if err != nil {
+					return err
+				}
+				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local, Pos: call.At})
+				continue
+			}
+		}
 		local, ok := l.aggregateLeafOwnerTokenV1(call.Args[index], token.Lane.LeafPath)
 		if sig := l.funcs[call.Name]; !ok && index < len(sig.ParamTypes) {
 			var zero bool
@@ -687,6 +699,38 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local, Pos: call.At})
 	}
 	return nil
+}
+
+// An identity-only inout call can leave a legacy view token under this name.
+// A managed writeback must pass the current checked release binding instead.
+func (l *lowerer) managedInoutCallToken(
+	call *frontend.CallExpr, sig semantics.FuncSig, index int, path string,
+) (int, error) {
+	f := l.canonicalRelease
+	root, direct := call.Args[index].(*frontend.IdentExpr)
+	if f != nil && direct && path == "" && index < len(sig.ParamReleaseDescriptors) {
+		ref := sig.ParamReleaseDescriptors[index]
+		local := -1
+		for _, plan := range f.consumeBySource[releaseSource(call.At)] {
+			binding, token, found := f.bindingForRef(releasePlanIRRef(plan))
+			if !found || binding.localName != root.Name || binding.local < 0 ||
+				binding.slots != 2 || binding.storage != canonicalReleaseStorageAllocation ||
+				binding.binding.TypeName != sig.ParamTypes[index] || ref == nil ||
+				binding.binding.DescriptorID != ref.DescriptorID ||
+				f.operations[plan.ActionID].Kind != plir.OpCall {
+				continue
+			}
+			if local >= 0 {
+				return 0, canonicalReleaseUnsupported(f.name, "ambiguous managed inout call token")
+			}
+			local = token
+		}
+		if local >= 0 {
+			l.islandSliceOwnerTokens[root.Name] = local
+			return local, nil
+		}
+	}
+	return 0, lowerUnsupportedError(call.At, "managed inout call has no exact owner token")
 }
 
 // consumedAggregateFieldOwnerTokenV1 finds the owner token a consumed

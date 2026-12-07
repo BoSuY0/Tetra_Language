@@ -110,7 +110,7 @@ func (b *builder) checkInoutReleaseBirthV1(stmt frontend.Stmt, binding ReleaseBi
 			unguarded && !plirOwnedAllocationSliceType(sig.ParamTypes[index]) &&
 			b.fn.ThrowsType == ""
 		if b.fn.ExplicitMemoryRuntimeV2 && b.fn.InoutOwnedSlicesV2[index] &&
-			sig.ParamTypes[index] == "[]u8" && b.fn.ThrowsType == "" &&
+			semantics.BareInoutOwnerType(sig.ParamTypes[index], b.types) && b.fn.ThrowsType == "" &&
 			index < len(sig.ParamReleaseDescriptors) && sig.ParamReleaseDescriptors[index] != nil {
 			supported = true
 		}
@@ -242,17 +242,19 @@ func (b *builder) attachOwnedInoutReleaseV1(
 		return
 	}
 	ref := sig.ParamReleaseDescriptors[index]
-	leaves, supported := b.aggregateReleaseLeavesV1(sig.ParamTypes[index], ref.DescriptorID)
+	typeName := sig.ParamTypes[index]
+	leaves, supported := b.aggregateReleaseLeavesV1(typeName, ref.DescriptorID)
 	if !supported {
 		leaves, supported = b.globalOwnedCallerInoutLeavesV10(root, sig, index)
 	}
-	if b.fn.ExplicitMemoryRuntimeV2 && sig.ParamTypes[index] == "[]u8" && sig.ThrowsType == "" &&
+	if b.fn.ExplicitMemoryRuntimeV2 && semantics.BareInoutOwnerType(typeName, b.types) &&
+		sig.ThrowsType == "" &&
 		sig.ReleaseContractLocal && semantics.InoutOwnedReleaseWritebackV1(sig, index) {
 		descriptor := releaseDescriptorsInPool(b.releasePool)[ref.DescriptorID]
 		if descriptor.Action.Kind == releasecontract.ReleaseActionAllocation &&
 			descriptor.EarlyReleaseSafe &&
 			len(descriptor.Children) == 0 && len(descriptor.Guards) == 0 {
-			leaves = []aggregateReleaseLeafV1{{"", "[]u8", ref.DescriptorID}}
+			leaves = []aggregateReleaseLeafV1{{"", typeName, ref.DescriptorID}}
 			supported = true
 		}
 	}

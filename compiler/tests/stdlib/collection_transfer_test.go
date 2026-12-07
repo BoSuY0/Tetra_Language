@@ -25,8 +25,83 @@ func TestNativeGrowthOfOwnedCollectionBacking(t *testing.T) {
 			if _, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", opt); err != nil {
 				t.Fatal(err)
 			}
-			// Four backings, four strings, and three rows with two owned fields each.
-			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 4+4+3*2)
+			// Nine backings, seven strings, and six rows with two owned fields each.
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 9+7+6*2)
+		})
+	}
+}
+
+func TestManagedCollectionResizeRejectsUnprovenOwners(t *testing.T) {
+	const fresh = `func fresh(items: inout []String, size: Int) -> []String
+uses alloc, mem:
+    var result: []String = core.collection_new<String>(size)
+    core.collection_transfer(result, 0, items, 0, 1)
+    return result
+`
+	const source = `PRODUCER
+func resize(items: inout []String, size: Int) -> IntTHROWS
+uses alloc, mem:
+    items = fresh(items, size)
+    return items.len
+
+EXTRA
+func main() -> Int
+uses alloc, mem:
+    var items: []String = core.collection_new<String>(1)
+    let value: String = core.string_copy("held")
+    items[0] = value
+CALLER
+`
+	for _, row := range []struct {
+		name, producer, throws, extra, caller, refusal string
+	}{
+		{
+			name: "aliased producer result",
+			producer: `func fresh(items: inout []String, size: Int) -> []String:
+    return items
+`,
+			caller:  "    return resize(items, 2)",
+			refusal: "requires a checked direct fresh slice producer",
+		},
+		{
+			name:    "throwing writeback",
+			throws:  " throws Int",
+			caller:  "    return resize(items, 2)",
+			refusal: "throwing transaction proof is unavailable",
+		},
+		{
+			name: "borrowed element view",
+			caller: `    let view = core.string_borrow(items[0])
+    return resize(items, 2) + view.len`,
+			refusal: "local 'view' has no disjoint-owner proof",
+		},
+		{
+			name: "inout view without a release claim",
+			extra: `func forward(items: inout []String) -> Int
+uses alloc, mem:
+    return resize(items, 2)
+`,
+			caller:  "    return forward(items)",
+			refusal: "requires a named local owner",
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			producer := row.producer
+			if producer == "" {
+				producer = fresh
+			}
+			replace := strings.NewReplacer("PRODUCER", producer, "THROWS", row.throws,
+				"EXTRA", row.extra, "CALLER", row.caller)
+			dir := t.TempDir()
+			input, output := filepath.Join(dir, "resize.tetra"), filepath.Join(dir, "resize")
+			if err := os.WriteFile(input, []byte(replace.Replace(source)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opt := compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: true}
+			_, err := compiler.BuildFileWithStatsOpt(input, output, "linux-x64", opt)
+			if err == nil || !strings.Contains(err.Error(), row.refusal) {
+				t.Fatalf("expected %q, got %v", row.refusal, err)
+			}
 		})
 	}
 }

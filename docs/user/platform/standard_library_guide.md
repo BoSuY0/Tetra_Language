@@ -716,7 +716,9 @@ element is empty. See `examples/stdlib/owned_sort.tetra`.
 
 `lib.core.collections.storage.reallocate` allocates a new backing and moves the initialized
 prefix of a collection with flat heap-owned records. The caller can release the old backing
-separately.
+separately. Use `storage.resize(items, used, capacity)` to replace a named local backing and
+drop the records left in the old backing. The caller must have no live views of the backing.
+See `examples/stdlib/collection_growth.tetra`.
 `core.collection_transfer` checks both ranges and rejects overlap, an empty source record, or
 a live destination record before it changes either backing.
 
