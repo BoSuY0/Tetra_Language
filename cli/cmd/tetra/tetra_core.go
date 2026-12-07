@@ -1451,10 +1451,12 @@ func (cli cliInvocation) discoverWebRuntimeRunner(repoRoot string) (webRuntimeRu
 }
 
 func probeWebRunner(runner string) error {
-	return probeWebRunnerWithTimeout(runner, 10*time.Second)
+	return probeWebRunnerWithTimeout(runner, 10*time.Second, time.NewTimer)
 }
 
-func probeWebRunnerWithTimeout(runner string, timeout time.Duration) error {
+func probeWebRunnerWithTimeout(
+	runner string, timeout time.Duration, startTimer func(time.Duration) *time.Timer,
+) error {
 	profileDir, err := os.MkdirTemp("", "tetra-chromium-probe-")
 	if err != nil {
 		return fmt.Errorf("create isolated browser probe profile: %w", err)
@@ -1483,7 +1485,7 @@ func probeWebRunnerWithTimeout(runner string, timeout time.Duration) error {
 	go func() {
 		done <- cmd.Wait()
 	}()
-	timer := time.NewTimer(timeout)
+	timer := startTimer(timeout)
 	defer timer.Stop()
 	select {
 	case err := <-done:
