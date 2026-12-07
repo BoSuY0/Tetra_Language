@@ -309,7 +309,9 @@ func requireDisjointSliceOwnerV2(arg frontend.Expr, root, owner string, proved, 
 				continue
 			}
 			if !info.ActorField {
-				if disjointManagedRecord(name, info.TypeName, owner, types, state) ||
+				if disjointIncomingBacking(name, info.TypeName, owner, types, state) ||
+					disjointTakeParameter(name, info.TypeName, owner, types, state) ||
+					disjointManagedRecord(name, info.TypeName, owner, types, state) ||
 					disjointManagedOptional(name, info.TypeName, owner, types, state) {
 					continue
 				}
@@ -334,6 +336,47 @@ func requireDisjointSliceOwnerV2(arg frontend.Expr, root, owner string, proved, 
 		}
 	}
 	return nil
+}
+
+// A checked take lends the backing exclusively at its call boundary. Its
+// other borrowed parameters can remain in scope while its editor runs.
+func disjointTakeParameter(
+	name, typeName, owner string, types map[string]*TypeInfo, state *regionState,
+) bool {
+	if state.managedBackingTake == nil || state.managedBackingInoutPath != owner ||
+		typeMayContainPtr(typeName, types) || typeContainsResourceHandle(typeName, types) {
+		return false
+	}
+	leaves := ownedRegionSliceLeafPaths(typeName, types, "", map[string]bool{})
+	for _, leaf := range leaves {
+		path := joinResourcePath(name, leaf)
+		source, found := state.ownedRegionSliceOwner(path)
+		index, member, incoming := state.ownedRegionSliceOwnerParamSource(source)
+		if !found || !incoming || member != leaf || index >= len(state.paramNames) ||
+			state.paramNames[index] != name || state.paramOwnership[index] != "borrow" ||
+			state.resourcePathsAlias(path, owner) {
+			return false
+		}
+	}
+	return len(leaves) != 0
+}
+
+// Moving records between backings leaves each backing's claim where it was.
+// A named owned backing can be edited while an unchanged incoming slice is
+// still in scope. This does not exempt a view of either backing.
+func disjointIncomingBacking(
+	name, typeName, owner string, types map[string]*TypeInfo, state *regionState,
+) bool {
+	if !state.ownedAllocationSlices[owner] || state.resourcePathsAlias(name, owner) {
+		return false
+	}
+	if _, managed := CollectionRecordWidth(typeName, types); !managed {
+		return false
+	}
+	source, found := state.ownedRegionSliceOwner(name)
+	index, path, incoming := state.ownedRegionSliceOwnerParamSource(source)
+	return found && incoming && path == "" && index < len(state.paramNames) &&
+		state.paramNames[index] == name && state.paramOwnership[index] == "inout"
 }
 
 // An owned optional of a flat heap record contains no borrowed leaf. Its

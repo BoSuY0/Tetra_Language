@@ -127,7 +127,7 @@ func (f *canonicalReleaseFunction) managedBackingTakeReturnMatches(
 		depth := fn.ReturnSlots - 1 - slot.Slot
 		switch slot.Kind {
 		case callabi.LinuxX64SlotInoutTokenV2:
-			if binding.entry && binding.localName == owner &&
+			if f.managedBackingTakeOwner(binding, take, owner) &&
 				slot.Token.ParamIndex == take.Parameter && slot.Token.LeafPath == take.Backing.Name &&
 				canonicalIslandInputSlotLocalV2(fn, index, token, depth) {
 				matches++
@@ -148,6 +148,37 @@ func (f *canonicalReleaseFunction) managedBackingTakeReturnMatches(
 		}
 	}
 	return true, matches == 1
+}
+
+func (f *canonicalReleaseFunction) managedBackingTakeOwner(
+	binding canonicalReleaseBinding, take semantics.ManagedBackingTake, owner string,
+) bool {
+	if binding.localName != owner {
+		return false
+	}
+	if binding.entry {
+		return true
+	}
+	if take.Edit == nil {
+		return false
+	}
+	birth, _, output := strings.Cut(binding.binding.BirthID, ":output:")
+	op, known := f.operations[birth]
+	if !output || !known || op.Kind != plir.OpCall || op.CallTarget != take.Edit.Name ||
+		op.Source != releaseSource(take.Edit.At) {
+		return false
+	}
+	// The sparse editor must return the same claim it took at entry. PLIR
+	// checks which of the entry and edited tokens is live on each return.
+	for _, use := range op.ReleaseUses {
+		if use.Role != plir.ReleaseUseConsume {
+			continue
+		}
+		input := f.bindings[use.BindingID]
+		return input.entry && input.localName == owner &&
+			input.binding.DescriptorID == binding.binding.DescriptorID
+	}
+	return false
 }
 
 // Check the physical result capture from the two distinct output lanes.

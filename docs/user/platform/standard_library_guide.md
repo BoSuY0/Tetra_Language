@@ -753,8 +753,16 @@ fields. `heap.push` consumes its element. `heap.peek` borrows the largest elemen
 `heap.pop` transfers it to the caller. `heap.clear` drops all remaining elements and retains
 capacity. See `examples/stdlib/owned_heap.tetra`.
 
+Use `lib.core.collections.owned_hash` for a hash map with a flat heap-owned key or value.
+Construct an entry with `owned_hash.entry(key, value)` and move it into the map with
+`owned_hash.insert`. Inserting an equal key drops the old entry. The map moves entries
+when it grows or fills gaps left by a removal. `get` and `next` borrow an entry, and
+`remove` transfers the whole entry to the caller. Use `owned_hash.key` to read its key.
+`capacity` gives the number of entries the current table can hold before it grows.
+See `examples/stdlib/owned_hash.tetra`. This map uses Memory Runtime V2 on Linux x86-64.
+
 End a borrowed view before changing its container. `vector.set`, the comparator heap in
-`lib.core.collections.vector`, the hash table, and the B-tree support scalar elements only.
+`lib.core.collections.vector`, `lib.core.collections.hash`, and the B-tree support scalars only.
 See `examples/stdlib/production_collections.tetra` and
 `examples/stdlib/collection_growth.tetra`.
 

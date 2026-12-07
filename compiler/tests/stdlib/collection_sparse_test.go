@@ -103,3 +103,96 @@ func main() -> Int uses alloc, mem:
 		t.Fatalf("want a live borrow refusal, got %v", err)
 	}
 }
+
+const sparseCollectionTakeSource = `module app
+
+struct Entry:
+    key: Int
+    label: String
+    data: []u8
+
+struct Table:
+    slots: []Entry
+    len: Int
+
+func new_table() -> Table uses alloc, mem:
+    let table = Table(slots: core.collection_new<Entry>(8), len: 0)
+    return table
+
+func entry() -> Entry uses alloc, mem:
+    var bytes = core.make_u8(1)
+    bytes[0] = 91u8
+    let label = "first".copy()
+    let row = Entry(key: 13, label: label, data: bytes)
+    return row
+
+func fits(table: inout Table, count: Int) -> Bool:
+    return table.len + count <= table.slots.len
+
+func push(table: inout Table, row: consume Entry) -> Bool uses mem:
+    if !fits(table, 1):
+        return false
+    table.slots[table.len] = row
+    table.len += 1
+    return true
+
+func take(table: inout Table, index: Int, other: Int) -> Entry? uses mem:
+    if table.len <= 0:
+        return none
+    if index < 0:
+        return none
+    if index >= table.slots.len:
+        return none
+    if !core.__collection_slot_live_internal(table.slots, index):
+        return none
+    let count = table.len - 1
+    let removed: Entry = table.slots[index]
+    table.len = count
+    return removed
+
+func main() -> Int uses alloc, mem:
+    var table = new_table()
+    let row = entry()
+    if !push(table, row):
+        return 2
+    core.__collection_relocate_internal(table.slots, 6, 0)
+    let absent = take(table, 3, 6)
+    if let unexpected = absent:
+        return 3
+    if table.len != 1:
+        return 4
+    let occupied = take(table, 6, 3)
+    if let bucket = occupied:
+        if bucket.key != 13 || bucket.label.len != 5 || bucket.data[0] != 91u8:
+            return 5
+    else:
+        return 6
+    if table.len != 0 || core.__collection_slot_live_internal(table.slots, 6):
+        return 7
+    return 0
+`
+
+func TestNativeSparseCollectionTake(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native release evidence requires Linux x86-64")
+	}
+	for _, lane := range []string{"normal", "optimized"} {
+		t.Run(lane, func(t *testing.T) {
+			path, err := buildVectorFixture(t, sparseCollectionTakeSource, lane)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, path, 0, 3)
+		})
+	}
+}
+
+func TestSparseCollectionTakeRejectsDifferentGuardIndex(t *testing.T) {
+	source := strings.Replace(sparseCollectionTakeSource,
+		"core.__collection_slot_live_internal(table.slots, index)",
+		"core.__collection_slot_live_internal(table.slots, other)", 1)
+	_, err := buildVectorFixture(t, source, "normal")
+	if err == nil || !strings.Contains(err.Error(), "must be restored on every exit") {
+		t.Fatalf("want take refusal for a different slot, got %v", err)
+	}
+}

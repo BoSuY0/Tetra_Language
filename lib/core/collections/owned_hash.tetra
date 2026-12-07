@@ -1,0 +1,187 @@
+// Robin Hood hashing for flat entries with a heap-owned key or value.
+module lib.core.collections.owned_hash
+
+import lib.core.collections.hash as hash
+import lib.core.collections.storage as storage
+
+pub struct Entry<K, V>:
+    key: K
+    pub value: V
+    digest: Int
+
+pub struct HashMap<K, V>:
+    slots: []Entry<K, V>
+    len: Int
+
+pub struct Iter:
+    index: Int
+
+const MAX_BUCKETS: Int = 134217728
+
+pub func new<K: hash.HashKey, V>() -> HashMap<K, V>
+uses alloc, mem:
+    let table = HashMap<K, V>(slots: core.collection_new<Entry<K, V>>(9), len: 0)
+    return table
+
+pub func len<K, V>(table: borrow HashMap<K, V>) -> Int:
+    return table.len
+
+// Number of entries that fit before the table needs to grow.
+pub func capacity<K, V>(table: borrow HashMap<K, V>) -> Int:
+    return (table.slots.len - 1) / 4 * 3
+
+func digest<K: hash.HashKey>(key: borrow K) -> Int:
+    return (hash.mix(K.hash_value(key)) & 0x7fffffffu64) as Int
+
+pub func entry<K: hash.HashKey, V>(key: move K, value: move V) -> Entry<K, V>
+uses mem:
+    return Entry<K, V>(digest: digest<K>(key), key: key, value: value)
+
+pub func key<K, V>(row: borrow Entry<K, V>) -> borrow K:
+    return row.key
+
+func locate<K: hash.HashKey, V>(table: borrow HashMap<K, V>, key: borrow K, code: Int) -> Int
+uses mem:
+    let mask = table.slots.len - 2
+    var index = code & mask
+    var distance = 0
+    while core.__collection_slot_live_internal(table.slots, index):
+        let probe = index - (table.slots[index].digest & mask) & mask
+        if probe < distance:
+            return -1
+        if table.slots[index].digest == code && K.key_equals(table.slots[index].key, key):
+            return index
+        index = index + 1 & mask
+        distance += 1
+    return -1
+
+// The last slot holds the incoming record. At least one bucket is vacant.
+func place<K, V>(slots: inout []Entry<K, V>, held: Int, found: Int) -> Int
+uses mem:
+    if found >= 0:
+        core.__collection_drop_span_internal(slots, found, 1)
+        core.__collection_relocate_internal(slots, found, held)
+        return 0
+    let mask = held - 1
+    var index = slots[held].digest & mask
+    var distance = 0
+    while core.__collection_slot_live_internal(slots, index):
+        let probe = index - (slots[index].digest & mask) & mask
+        if probe < distance:
+            core.collection_swap(slots, index, held)
+            distance = probe
+        index = index + 1 & mask
+        distance += 1
+    core.__collection_relocate_internal(slots, index, held)
+    return 1
+
+func rehash<K, V>(source: inout []Entry<K, V>, size: Int) -> []Entry<K, V>
+uses alloc, mem:
+    var destination = core.collection_new<Entry<K, V>>(size + 1)
+    for index in 0..<source.len - 1:
+        if core.__collection_slot_live_internal(source, index):
+            core.collection_transfer(destination, size, source, index, 1)
+            place<K, V>(destination, size, -1)
+    return destination
+
+func resize<K, V>(slots: inout []Entry<K, V>, size: Int) -> Bool
+uses alloc, mem:
+    slots = rehash<K, V>(slots, size)
+    return slots.len == size + 1
+
+func required_buckets<K, V>(current: Int, used: Int, additional: Int) -> Int:
+    let limit = storage.capacity_limit<Entry<K, V>>(MAX_BUCKETS + 1) - 1
+    if additional < 0:
+        return -1
+    if additional > limit / 4 * 3 - used:
+        return -1
+    let required = used + additional
+    var size = current
+    while required > size / 4 * 3:
+        if size > limit / 2:
+            return -1
+        size *= 2
+    return size
+
+pub func reserve<K, V>(table: inout HashMap<K, V>, additional: Int) -> Bool
+uses alloc, mem:
+    let current = table.slots.len - 1
+    let size = required_buckets<K, V>(current, table.len, additional)
+    if size < 0:
+        return false
+    if size == current:
+        return true
+    return resize<K, V>(table.slots, size)
+
+func insertion_cost(found: Int) -> Int:
+    return core.bool_to_i32(found < 0)
+
+// Move the entry into the table. An equal key replaces and drops the old entry.
+pub func insert<K: hash.HashKey, V>(table: inout HashMap<K, V>, row: consume Entry<K, V>) -> Bool
+uses alloc, mem:
+    let found = locate<K, V>(table, row.key, row.digest)
+    let additional = insertion_cost(found)
+    if !reserve<K, V>(table, additional):
+        return false
+    table.slots[table.slots.len - 1] = row
+    let added = place<K, V>(table.slots, table.slots.len - 1, found)
+    table.len += added
+    return true
+
+pub func get<K: hash.HashKey, V>(table: borrow HashMap<K, V>, key: borrow K) -> borrow Entry<K, V>?
+uses mem:
+    let found = locate<K, V>(table, key, digest<K>(key))
+    if found < 0:
+        return none
+    return table.slots[found]
+
+pub func contains<K: hash.HashKey, V>(table: borrow HashMap<K, V>, key: borrow K) -> Bool
+uses mem:
+    return locate<K, V>(table, key, digest<K>(key)) >= 0
+
+// Move the removed record to the last slot. Keep the probe chain continuous.
+func close_gap<K, V>(slots: inout []Entry<K, V>, found: Int, held: Int) -> Int
+uses mem:
+    core.__collection_relocate_internal(slots, held, found)
+    let mask = held - 1
+    var gap = found
+    var index = gap + 1 & mask
+    while core.__collection_slot_live_internal(slots, index):
+        if index == slots[index].digest & mask:
+            break
+        core.__collection_relocate_internal(slots, gap, index)
+        gap = index
+        index = index + 1 & mask
+    return 0
+
+// Move the key and value out together. Leave all other entries in the table.
+pub func remove<K: hash.HashKey, V>(table: inout HashMap<K, V>, key: borrow K) -> Entry<K, V>?
+uses mem:
+    if table.len <= 0:
+        return none
+    let code = digest<K>(key)
+    let found = locate<K, V>(table, key, code)
+    if found < 0:
+        return none
+    let held = table.slots.len - 1
+    close_gap<K, V>(table.slots, found, held)
+    if !core.__collection_slot_live_internal(table.slots, held):
+        return none
+    let count = table.len - 1
+    let removed: Entry<K, V> = table.slots[held]
+    table.len = count
+    return removed
+
+pub func iter() -> Iter:
+    return Iter(index: 0)
+
+// An insertion, removal, or reserve ends an iteration. Start a new cursor after a change.
+pub func next<K, V>(table: borrow HashMap<K, V>, iterator: inout Iter) -> borrow Entry<K, V>?
+uses mem:
+    let limit = table.slots.len - 1
+    while iterator.index < limit:
+        let at = iterator.index
+        iterator.index += 1
+        if core.__collection_slot_live_internal(table.slots, at):
+            return table.slots[at]
+    return none

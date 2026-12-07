@@ -1,0 +1,63 @@
+package stdlib_test
+
+import (
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"tetra_language/compiler"
+	"tetra_language/compiler/internal/testkit"
+)
+
+func TestNativeOwnedHashMap(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native release evidence requires Linux x86-64")
+	}
+	fixture := testkit.RepoPath(t, "examples", "stdlib", "owned_hash.tetra")
+	for _, lane := range []string{"normal", "optimized", "auto"} {
+		t.Run(lane, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "owned-hash")
+			opt := compiler.BuildOptions{
+				Jobs: 1, ReleaseOptimize: lane == "optimized", MemoryRuntimeV2: lane != "auto",
+			}
+			if _, err := compiler.BuildFileWithStatsOpt(fixture, path, "linux-x64", opt); err != nil {
+				t.Fatal(err)
+			}
+			// Four backings, 21 values, two String keys, and two byte buffers.
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, path, 0, 4+21+2+2)
+		})
+	}
+}
+
+func TestOwnedHashMapRejectsMutationWithLiveEntry(t *testing.T) {
+	const prefix = `module app
+import lib.core.collections.owned_hash as hash
+
+func main() -> Int uses alloc, mem:
+    var table = hash.new<Int, String>()
+    let payload = "first".copy()
+    let first = hash.entry<Int, String>(3, payload)
+    hash.insert<Int, String>(table, first)
+    let other = "second".copy()
+    let staged = hash.entry<Int, String>(3, other)
+    let view = hash.get<Int, String>(table, 3)
+`
+	const end = `    if let item = view:
+        return item.value.len - 5
+    return 1
+`
+	for _, row := range []struct{ name, action string }{
+		{"reserve", "    hash.reserve<Int, String>(table, 20)\n"},
+		{"insert", "    hash.insert<Int, String>(table, staged)\n"},
+		{"remove", "    let removed = hash.remove<Int, String>(table, 3)\n"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			_, err := buildVectorFixture(t, prefix+row.action+end, "normal")
+			want := "local 'view' has no disjoint-owner proof"
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("want %q, got %v", want, err)
+			}
+		})
+	}
+}

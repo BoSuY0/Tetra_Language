@@ -141,10 +141,17 @@ func InoutOwnedReleaseWritebackV1(sig FuncSig, index int) bool {
 	if fresh {
 		return true
 	}
-	path := managedBackingIdentityPath(sig, index)
-	if !managedBackingLocalFrame(sig) || path == "" ||
+	if !managedBackingLocalFrame(sig) ||
 		index >= len(sig.ParamReleaseDescriptors) || sig.ParamReleaseDescriptors[index] == nil ||
 		sig.ParamReleaseDescriptors[index].Kind != releasecontract.DescriptorRefConcrete {
+		return false
+	}
+	name := semanticStringAt(sig.ParamTypes, index)
+	if strings.HasPrefix(name, "[]") && bareManagedBackingIdentity(sig, index) {
+		return managedBackingScalar(sig.ReturnType)
+	}
+	path := managedBackingIdentityPath(sig, index)
+	if path == "" {
 		return false
 	}
 	if managedBackingScalar(sig.ReturnType) {
@@ -156,7 +163,6 @@ func InoutOwnedReleaseWritebackV1(sig FuncSig, index int) bool {
 	}
 	// Only a certified backing of this exact element type can share a
 	// writeback with an optional owned result.
-	name := semanticStringAt(sig.ParamTypes, index)
 	field := FieldInfo{Name: path, TypeName: "[]" + payload}
 	backing, err := deriveBackingCarrierRelease(name, field)
 	return err == nil && backing.Root != nil &&

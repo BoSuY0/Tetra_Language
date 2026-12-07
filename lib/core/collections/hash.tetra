@@ -46,6 +46,22 @@ pub extension Bool:
     func key_equals(self: borrow Bool, other: borrow Bool) -> Bool:
         return self == other
 
+pub extension String:
+    func hash_value(self: borrow String) -> u64:
+        var hash = 0xcbf29ce484222325u64
+        for byte in self:
+            hash = (hash ^ byte as u64) * 0x100000001b3u64
+        return hash
+    func key_equals(self: borrow String, other: borrow String) -> Bool:
+        if self.len != other.len:
+            return false
+        var index = 0
+        for byte in self:
+            if byte != other[index]:
+                return false
+            index += 1
+        return true
+
 impl Int: HashKey
 
 impl UInt8: HashKey
@@ -53,6 +69,8 @@ impl UInt8: HashKey
 impl UInt16: HashKey
 
 impl Bool: HashKey
+
+impl String: HashKey
 
 const MAX_BUCKETS: Int = 134217728
 const STRIDE: Int = 3
@@ -80,11 +98,13 @@ uses alloc, mem:
     let map: HashMap<K, V> = new<K, V>(digest, equal)
     return map
 
-func bucket<K, V>(map: borrow HashMap<K, V>, key: K, mask: Int) -> Int:
-    let hash: u64 = map.hash(key)
+pub func mix(hash: u64) -> u64:
     let first = (hash ^ hash >> 30) * 0xbf58476d1ce4e5b9u64
     let second = (first ^ first >> 27) * 0x94d049bb133111ebu64
-    return ((second ^ second >> 31) & mask as u64) as Int
+    return second ^ second >> 31
+
+func bucket<K, V>(map: borrow HashMap<K, V>, key: K, mask: Int) -> Int:
+    return (mix(map.hash(key)) & mask as u64) as Int
 
 func find<K, V>(map: borrow HashMap<K, V>, key: K) -> Int
 uses mem:

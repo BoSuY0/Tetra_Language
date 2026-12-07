@@ -30,6 +30,13 @@ func managedBackingPutProof(
 	}
 	root := fn.Params[index].Name
 	owner := joinResourcePath(root, field.Name)
+	if reserve, staged := managedBackingStagePut(
+		fn.Body, root, field, fn.Params[element].Name, types[carrierType],
+		funcs, types, module, imports,
+	); staged && managedBackingForwardTarget(reserve, carrierType, field, root, funcs, types,
+		module, imports) {
+		return index, owner, true
+	}
 	canPut := func(stmt frontend.Stmt, head *frontend.AssignStmt, length string) bool {
 		return managedBackingPutStatement(
 			stmt, head, owner, root, length, fn.Params[element].Name, field.TypeName,
@@ -78,19 +85,14 @@ func managedBackingPutCall(
 			return nil, false
 		}
 	}
-	guard, guarded := body[guardAt].(*frontend.IfStmt)
 	storeAt := end - 2
 	advance, advanced := body[storeAt+1].(*frontend.AssignStmt)
-	if !guarded || !advanced || !managedBackingFalseExit(guard) {
+	call, guarded := managedBackingReserveGuard(body[guardAt])
+	if !guarded || !advanced {
 		return nil, false
 	}
-	condition, negated := guard.Cond.(*frontend.UnaryExpr)
-	if !negated || condition.Op != frontend.TokenBang {
-		return nil, false
-	}
-	call, called := condition.X.(*frontend.CallExpr)
 	delta, literal := advance.CompoundValue.(*frontend.NumberExpr)
-	if !called || advance.Op != frontend.TokenPlus || !literal || !delta.IsUnsuffixedMagnitude(1) {
+	if advance.Op != frontend.TokenPlus || !literal || !delta.IsUnsuffixedMagnitude(1) {
 		return nil, false
 	}
 	length, _ := aggregateCollectionBirthPathV1(advance.Target)
@@ -99,6 +101,19 @@ func managedBackingPutCall(
 		return nil, false
 	}
 	return call, true
+}
+
+func managedBackingReserveGuard(stmt frontend.Stmt) (*frontend.CallExpr, bool) {
+	guard, guarded := stmt.(*frontend.IfStmt)
+	if !guarded || !managedBackingFalseExit(guard) {
+		return nil, false
+	}
+	condition, negated := guard.Cond.(*frontend.UnaryExpr)
+	if !negated || condition.Op != frontend.TokenBang {
+		return nil, false
+	}
+	call, called := condition.X.(*frontend.CallExpr)
+	return call, called
 }
 
 func managedBackingPutStatement(
@@ -148,7 +163,16 @@ func managedBackingSliceStep(
 	funcs map[string]FuncSig, types map[string]*TypeInfo, module string, imports map[string]string,
 ) bool {
 	call, direct := stmt.Expr.(*frontend.CallExpr)
-	if !direct || !OwnedSliceBranchArmArgsPlainV2(call) {
+	return direct && managedBackingSliceCall(
+		call, backing, backingType, source, funcs, types, module, imports,
+	)
+}
+
+func managedBackingSliceCall(
+	call *frontend.CallExpr, backing, backingType, source string,
+	funcs map[string]FuncSig, types map[string]*TypeInfo, module string, imports map[string]string,
+) bool {
+	if !OwnedSliceBranchArmArgsPlainV2(call) {
 		return false
 	}
 	name, err := resolveCheckedCallName(call.Name, funcs, module, imports, call.At)
@@ -169,9 +193,7 @@ func managedBackingSliceStep(
 	} else if element < 0 || !collectionFieldIdentV1(call.Args[element], source) {
 		return false
 	}
-	leaves := sig.InoutSliceOwnerSummary[inout]
-	return len(leaves) == 1 && len(leaves[""]) == 1 &&
-		leaves[""][0] == (ResourceProvenance{ParamIndex: inout})
+	return bareManagedBackingIdentity(sig, inout)
 }
 
 func managedBackingFalseExit(guard *frontend.IfStmt) bool {

@@ -35,8 +35,7 @@ func ManagedBackingField(name string, types map[string]*TypeInfo) (FieldInfo, bo
 func ManagedBackingInoutField(
 	sig FuncSig, index int, types map[string]*TypeInfo,
 ) (FieldInfo, bool) {
-	parameter, _, single := managedBackingParameters(sig, types)
-	if !single || parameter != index || !InoutOwnedReleaseWritebackV1(sig, index) {
+	if !InoutOwnedReleaseWritebackV1(sig, index) {
 		return FieldInfo{}, false
 	}
 	name := semanticStringAt(sig.ParamTypes, index)
@@ -44,8 +43,14 @@ func ManagedBackingInoutField(
 	if !found {
 		return FieldInfo{}, false
 	}
-	if !managedBackingScalarFrame(sig) {
-		if _, _, optional := ManagedBackingTakeResult(sig, types); !optional {
+	if managedBackingScalarFrame(sig) {
+		parameter, _, single := managedBackingParameters(sig, types)
+		if !single || parameter != index {
+			return FieldInfo{}, false
+		}
+	} else {
+		if parameter, _, optional := ManagedBackingTakeResult(sig, types); !optional ||
+			parameter != index {
 			return FieldInfo{}, false
 		}
 	}
@@ -73,6 +78,10 @@ func forwardManagedBackingInout(
 ) (int, bool) {
 	if !state.explicitMemoryRuntimeV2 || fn.Closure {
 		return 0, false
+	}
+	if index, ok := managedSparseEditFrame(fn, sig, types, locals); ok {
+		state.managedBackingInoutPath = fn.Params[index].Name
+		return index, true
 	}
 	if index, owner, ok := managedBackingPutProof(fn, sig, funcs, types, module, imports); ok {
 		state.managedBackingInoutPath = owner
@@ -178,11 +187,18 @@ func bindManagedBackingIdentity(
 			continue
 		}
 		name := semanticStringAt(sig.ParamTypes, index)
-		field, found := ManagedBackingField(name, checked.Types)
-		if !found || managedBackingIdentityPath(*sig, index) != field.Name {
-			continue
+		var derived releasederive.ResultV1
+		var err error
+		if _, managed := CollectionRecordWidth(name, checked.Types); managed &&
+			bareManagedBackingIdentity(*sig, index) {
+			derived, err = deriveSemanticOwnedAllocationSliceDescriptor(name)
+		} else {
+			field, found := ManagedBackingField(name, checked.Types)
+			if !found || managedBackingIdentityPath(*sig, index) != field.Name {
+				continue
+			}
+			derived, err = deriveBackingCarrierRelease(name, field)
 		}
-		derived, err := deriveBackingCarrierRelease(name, field)
 		if err != nil {
 			return err
 		}
@@ -417,5 +433,5 @@ func managedBackingArgumentPath(
 		}
 		return "", "", false
 	}
-	return root, root, state.ownedAllocationSlices[root]
+	return root, root, state.managedBackingInoutPath == root || state.ownedAllocationSlices[root]
 }

@@ -12,6 +12,7 @@ type ManagedBackingTake struct {
 	Parameter int
 	Backing   FieldInfo
 	Index     *frontend.IndexExpr
+	Edit      *frontend.CallExpr
 	Result    string
 	ReturnAt  frontend.Position
 }
@@ -22,8 +23,24 @@ func managedBackingOptionalFrame(
 	if !managedBackingLocalFrame(sig) {
 		return 0, FieldInfo{}, false
 	}
-	index, moved, single := managedBackingParameters(sig, types)
-	if !single || moved >= 0 {
+	index := -1
+	for i, name := range sig.ParamTypes {
+		switch semanticStringAt(sig.ParamOwnership, i) {
+		case "inout":
+			if index >= 0 {
+				return 0, FieldInfo{}, false
+			}
+			index = i
+		case "borrow":
+		case "", "owned":
+			if !managedBackingScalar(name) {
+				return 0, FieldInfo{}, false
+			}
+		default:
+			return 0, FieldInfo{}, false
+		}
+	}
+	if index < 0 {
 		return 0, FieldInfo{}, false
 	}
 	field, found := ManagedBackingField(sig.ParamTypes[index], types)
@@ -43,9 +60,8 @@ func ManagedBackingTakeResult(sig FuncSig, types map[string]*TypeInfo) (int, Fie
 		managedBackingIdentityPath(sig, index) == field.Name
 }
 
-// ProveManagedBackingTake admits one final take from a prefix or circular
-// range, followed by publishing its new length. Before the take the frame
-// may return none. A prefix may move a live element to its tail.
+// ProveManagedBackingTake admits one final take followed by publishing the
+// new length. A sparse take tests the exact slot before moving its record.
 func ProveManagedBackingTake(
 	fn *frontend.FuncDecl, sig FuncSig, funcs map[string]FuncSig, types map[string]*TypeInfo,
 	module string, imports map[string]string,
@@ -60,27 +76,34 @@ func ProveManagedBackingTake(
 		return refused, false
 	}
 	root := fn.Params[param].Name
+	owner := joinResourcePath(root, field.Name)
 	takeAt := len(fn.Body) - 3
 	var head *frontend.AssignStmt
 	if step, assigned := fn.Body[takeAt].(*frontend.AssignStmt); assigned {
 		head, takeAt = step, takeAt-1
 	}
+	var sparseIndex string
+	var edit *frontend.CallExpr
+	if head == nil {
+		sparseIndex, edit = managedSparseTakePrelude(
+			fn.Body[:takeAt-1], owner, field.TypeName, funcs, types, module, imports,
+		)
+	}
 	lastAt := 0
-	for ; lastAt < takeAt; lastAt++ {
-		guard, guarded := fn.Body[lastAt].(*frontend.IfStmt)
-		if !guarded {
-			break
-		}
-		if len(guard.Then) != 1 || len(guard.Else) != 0 ||
-			!OwnedSliceBranchPlainReadV2(guard.Cond) {
+	if sparseIndex != "" {
+		lastAt = takeAt - 1
+	} else {
+		if _, moved, single := managedBackingParameters(sig, types); !single || moved >= 0 {
 			return refused, false
 		}
-		ret, returned := guard.Then[0].(*frontend.ReturnStmt)
-		if !returned {
-			return refused, false
-		}
-		if _, none := ret.Value.(*frontend.NoneLitExpr); !none {
-			return refused, false
+		for ; lastAt < takeAt; lastAt++ {
+			guard, guarded := fn.Body[lastAt].(*frontend.IfStmt)
+			if !guarded {
+				break
+			}
+			if !managedBackingNoneExit(guard) || !OwnedSliceBranchPlainReadV2(guard.Cond) {
+				return refused, false
+			}
 		}
 	}
 	if lastAt == 0 || lastAt == takeAt {
@@ -107,11 +130,15 @@ func ProveManagedBackingTake(
 	member, direct := strings.CutPrefix(length, root+".")
 	carrier := types[sig.ParamTypes[param]]
 	if !literal || !one.IsUnsuffixedMagnitude(1) || length != target || !direct ||
-		carrier.FieldMap[member].TypeName != "i32" || backing != joinResourcePath(root, field.Name) {
+		carrier.FieldMap[member].TypeName != "i32" || backing != owner {
 		return refused, false
 	}
 	beforeTake := fn.Body[lastAt+1 : takeAt]
-	if head == nil && collectionFieldIdentV1(index.Index, last.Name) {
+	if sparseIndex != "" {
+		if !collectionFieldIdentV1(index.Index, sparseIndex) {
+			return refused, false
+		}
+	} else if head == nil && collectionFieldIdentV1(index.Index, last.Name) {
 		identity := len(beforeTake) == 1 && managedBackingIdentityStep(
 			beforeTake[0], backing, field.TypeName, funcs, types, module, imports,
 		)
@@ -123,8 +150,83 @@ func ProveManagedBackingTake(
 		return refused, false
 	}
 	return ManagedBackingTake{
-		Parameter: param, Backing: field, Index: index, Result: value.Name, ReturnAt: ret.At,
+		Parameter: param, Backing: field, Index: index, Edit: edit, Result: value.Name, ReturnAt: ret.At,
 	}, true
+}
+
+func managedBackingNoneExit(guard *frontend.IfStmt) bool {
+	if len(guard.Then) != 1 || len(guard.Else) != 0 {
+		return false
+	}
+	ret, returned := guard.Then[0].(*frontend.ReturnStmt)
+	if !returned {
+		return false
+	}
+	_, none := ret.Value.(*frontend.NoneLitExpr)
+	return none
+}
+
+// Scalar locals and a checked edit may precede the final liveness test.
+// Nothing can edit the backing between that test and the take.
+func managedSparseTakePrelude(
+	body []frontend.Stmt, backing, backingType string,
+	funcs map[string]FuncSig, types map[string]*TypeInfo, module string, imports map[string]string,
+) (string, *frontend.CallExpr) {
+	if len(body) == 0 {
+		return "", nil
+	}
+	last := len(body) - 1
+	guard, guarded := body[last].(*frontend.IfStmt)
+	if !guarded || !managedBackingNoneExit(guard) {
+		return "", nil
+	}
+	index := managedSparseGuardIndex(guard.Cond, backing)
+	if index == "" {
+		return "", nil
+	}
+	var edit *frontend.CallExpr
+	for _, stmt := range body[:last] {
+		switch val := stmt.(type) {
+		case *frontend.IfStmt:
+			if !managedBackingNoneExit(val) || !OwnedSliceBranchPlainReadV2(val.Cond) {
+				return "", nil
+			}
+		case *frontend.LetStmt:
+			if val.Mutable || !(managedSparseStagingSlot(val.Value, backing) ||
+				managedSparseLookupBinding(val, funcs, module, imports)) {
+				return "", nil
+			}
+		case *frontend.ExprStmt:
+			call, direct := val.Expr.(*frontend.CallExpr)
+			if edit != nil || !direct || !managedBackingSliceCall(
+				call, backing, backingType, "", funcs, types, module, imports,
+			) {
+				return "", nil
+			}
+			edit = call
+		default:
+			return "", nil
+		}
+	}
+	return index, edit
+}
+
+func managedSparseGuardIndex(condition frontend.Expr, backing string) string {
+	not, negated := condition.(*frontend.UnaryExpr)
+	if !negated || not.Op != frontend.TokenBang {
+		return ""
+	}
+	call, called := not.X.(*frontend.CallExpr)
+	if !called || call.Name != collectionSlotLiveBuiltin || len(call.Args) != 2 ||
+		len(call.ArgLabels) != 0 || len(call.TypeArgs) != 0 ||
+		!managedRingPathIs(call.Args[0], backing) {
+		return ""
+	}
+	index, local := call.Args[1].(*frontend.IdentExpr)
+	if !local {
+		return ""
+	}
+	return index.Name
 }
 
 // The optional loop moves the selected record to the last live slot by
