@@ -190,14 +190,7 @@ func DeriveCollectionFieldResultContractV1(
 	if err != nil {
 		return CollectionFieldResultContractV1{}, err
 	}
-	result, err := releasederive.DeriveReleaseDescriptorV1(releasederive.OwnershipTree{
-		Kind:             releasederive.NodeStruct,
-		ShapeKey:         semanticOwnedAggregateReleaseShapeV1(name),
-		EarlyReleaseSafe: true,
-		Children: []releasederive.OwnershipChild{{
-			Path: field.Name, Tree: semanticOwnedAllocationReleaseTreeV1(field.TypeName),
-		}},
-	})
+	result, err := deriveBackingCarrierRelease(name, field)
 	if err != nil {
 		return CollectionFieldResultContractV1{}, err
 	}

@@ -11,9 +11,8 @@ import (
 // into one of its fields with core.collection_new. No local supplies that
 // collection, so the lowering anchors its release binding on the field path
 // itself and releases the collection once, at the end of the struct local's
-// scope. The field is then the collection's only owner, and a copy of the
-// struct only aliases it. These rules keep that ownership fixed for the whole
-// scope:
+// scope. A copy of the struct only aliases the backing. Only a verified
+// inout call can replace it. These rules keep the claim at the same field:
 //   - the collection is created only in a direct field of the literal that
 //     declares the local, the one place the lowering anchors it on;
 //   - neither the field nor any path above it is assigned again, which would

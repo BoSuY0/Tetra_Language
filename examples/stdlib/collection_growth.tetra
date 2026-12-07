@@ -7,6 +7,10 @@ struct Row:
     text: String
     payload: []u8
 
+struct VectorStorage<T>:
+    used: Int
+    items: []T
+
 func grow_strings() -> Int
 uses alloc, mem:
     var values: []String = core.collection_new<String>(0)
@@ -101,6 +105,41 @@ uses alloc, mem:
             return 7
     return 0
 
+func grow_vector<T>(vector: inout VectorStorage<T>, capacity: Int) -> Int
+uses alloc, mem:
+    return storage.resize<T>(vector.items, vector.used, capacity)
+
+func reserve_vector<T>(vector: inout VectorStorage<T>, additional: Int) -> Bool
+uses alloc, mem:
+    if additional < 0:
+        return false
+    if additional > 2147483647 - vector.used:
+        return false
+    let required = vector.used + additional
+    if required <= vector.items.len:
+        return true
+    let capacity = grow_vector<T>(vector, required)
+    return capacity == required
+
+func resize_vector_field() -> Int
+uses alloc, mem:
+    var vector = VectorStorage<String>(used: 1, items: core.collection_new<String>(2))
+    put(vector.items, 0, "kept")
+    put(vector.items, 1, "tail")
+    if !reserve_vector<String>(vector, 0) || reserve_vector<String>(vector, -1):
+        return 8
+    if vector.items.len != 2 || !reserve_vector<String>(vector, 3):
+        return 9
+    if vector.items.len != 4 || vector.items[0].len != 4:
+        return 10
+    put(vector.items, 1, "new")
+    vector.used = 2
+    if !reserve_vector<String>(vector, 4):
+        return 11
+    if vector.items.len != 6 || vector.items[0].len != 4 || vector.items[1].len != 3:
+        return 12
+    return 0
+
 func main() -> Int
 uses alloc, mem:
     let result = grow_strings()
@@ -112,4 +151,7 @@ uses alloc, mem:
     let resized = resize_strings()
     if resized != 0:
         return resized
-    return resize_rows()
+    let rows = resize_rows()
+    if rows != 0:
+        return rows
+    return resize_vector_field()

@@ -648,8 +648,16 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 		sig := l.funcs[call.Name]
 		if token.Lane.Site == callabi.OwnerTokenLaneSiteInoutV1 && index < len(sig.ParamTypes) &&
 			semantics.InoutOwnedReleaseWritebackV1(sig, index) {
-			if _, managed := semantics.CollectionRecordWidth(sig.ParamTypes[index], l.types); managed {
-				local, err := l.managedInoutCallToken(call, sig, index, token.Lane.LeafPath)
+			typeName := sig.ParamTypes[index]
+			path := ""
+			if field, carrier := semantics.ManagedBackingInoutField(sig, index, l.types); carrier {
+				typeName, path = field.TypeName, field.Name
+			}
+			if _, managed := semantics.CollectionRecordWidth(typeName, l.types); managed {
+				if token.Lane.LeafPath != path {
+					return lowerUnsupportedError(call.At, "managed inout token has the wrong field")
+				}
+				local, err := l.managedInoutCallToken(call, index, path, typeName)
 				if err != nil {
 					return err
 				}
@@ -658,7 +666,7 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 			}
 		}
 		local, ok := l.aggregateLeafOwnerTokenV1(call.Args[index], token.Lane.LeafPath)
-		if sig := l.funcs[call.Name]; !ok && index < len(sig.ParamTypes) {
+		if !ok && index < len(sig.ParamTypes) {
 			var zero bool
 			local, ok, zero = l.erasedClosureCallTokenV8(
 				call.Args[index], sig.ParamTypes[index], token.Lane.LeafPath)
@@ -704,19 +712,22 @@ func (l *lowerer) emitLinuxX64CallOwnerTokens(
 // An identity-only inout call can leave a legacy view token under this name.
 // A managed writeback must pass the current checked release binding instead.
 func (l *lowerer) managedInoutCallToken(
-	call *frontend.CallExpr, sig semantics.FuncSig, index int, path string,
+	call *frontend.CallExpr, index int, field string, typeName string,
 ) (int, error) {
 	f := l.canonicalRelease
-	root, direct := call.Args[index].(*frontend.IdentExpr)
-	if f != nil && direct && path == "" && index < len(sig.ParamReleaseDescriptors) {
-		ref := sig.ParamReleaseDescriptors[index]
+	root, direct := islandLocalPath(call.Args[index])
+	if f != nil && direct {
+		path := joinIslandSlicePath(root, field)
+		descriptor, err := semantics.OwnedAllocationDescriptorIDV1(typeName)
+		if err != nil {
+			return 0, err
+		}
 		local := -1
 		for _, plan := range f.consumeBySource[releaseSource(call.At)] {
 			binding, token, found := f.bindingForRef(releasePlanIRRef(plan))
-			if !found || binding.localName != root.Name || binding.local < 0 ||
+			if !found || binding.localName != path || binding.local < 0 ||
 				binding.slots != 2 || binding.storage != canonicalReleaseStorageAllocation ||
-				binding.binding.TypeName != sig.ParamTypes[index] || ref == nil ||
-				binding.binding.DescriptorID != ref.DescriptorID ||
+				binding.binding.TypeName != typeName || binding.binding.DescriptorID != descriptor ||
 				f.operations[plan.ActionID].Kind != plir.OpCall {
 				continue
 			}
@@ -726,7 +737,7 @@ func (l *lowerer) managedInoutCallToken(
 			local = token
 		}
 		if local >= 0 {
-			l.islandSliceOwnerTokens[root.Name] = local
+			l.islandSliceOwnerTokens[path] = local
 			return local, nil
 		}
 	}

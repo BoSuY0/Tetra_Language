@@ -194,8 +194,10 @@ func InoutBareOwnedSliceReleaseV2(program *CheckedProgram, name string, index in
 	for i := range program.Funcs {
 		fn := &program.Funcs[i]
 		if fn.Name == name {
+			sig := program.FuncSigs[name]
 			return fn.ExplicitMemoryRuntimeV2 && fn.InoutOwnedSlicesV2[index] &&
-				InoutOwnedReleaseWritebackV1(program.FuncSigs[name], index)
+				BareInoutOwnerType(semanticStringAt(sig.ParamTypes, index), program.Types) &&
+				InoutOwnedReleaseWritebackV1(sig, index)
 		}
 	}
 	return false
@@ -205,27 +207,39 @@ func rejectBareOwnedSliceInoutArgumentV2(arg frontend.Expr, index int, sig FuncS
 	locals map[string]LocalInfo, funcs map[string]FuncSig, types map[string]*TypeInfo, module string,
 	imports map[string]string, state *regionState,
 ) error {
-	typeName := semanticStringAt(sig.ParamTypes, index)
 	if state == nil || !state.explicitMemoryRuntimeV2 ||
-		!BareInoutOwnerType(typeName, types) ||
 		!InoutOwnedReleaseWritebackV1(sig, index) {
 		return nil
 	}
-	ident, direct := arg.(*frontend.IdentExpr)
-	local, found := locals[exprNameForInoutV2(arg)]
-	if !direct || !found || local.ActorField ||
-		!ownedAllocationSliceExprHasAuthority(ident, funcs, module, imports, state) {
+	typeName := semanticStringAt(sig.ParamTypes, index)
+	field, carrier := ManagedBackingInoutField(sig, index, types)
+	_, managed := CollectionRecordWidth(typeName, types)
+	var root, owner string
+	var proved bool
+	if managed || carrier {
+		root, owner, proved = managedBackingArgumentPath(
+			arg, typeName, field, carrier, locals, types, state,
+		)
+	} else if typeName == "[]u8" {
+		root = exprNameForInoutV2(arg)
+		local, found := locals[root]
+		proved = root != "" && found && !local.ActorField &&
+			ownedAllocationSliceExprHasAuthority(arg, funcs, module, imports, state)
+		owner = root
+	} else {
+		return nil
+	}
+	if !proved {
 		return ownershipDiagnosticf(arg.Pos(),
 			"owned slice inout writeback requires a named local owner; "+
 				"borrowed and global storage remain unsupported")
 	}
-	_, managed := CollectionRecordWidth(typeName, types)
-	owner := canonicalOwnedAllocationSliceOwnerV1(ident.Name, state)
+	owner = canonicalOwnedAllocationSliceOwnerV1(owner, state)
 	for name, info := range locals {
-		if name == ident.Name {
+		if name == root {
 			continue
 		}
-		if managed {
+		if managed || carrier {
 			// A consumed name cannot keep a readable view. A live owned sibling
 			// must have its own checked claim and a different canonical owner.
 			_, consumed := state.consumedVars[name]

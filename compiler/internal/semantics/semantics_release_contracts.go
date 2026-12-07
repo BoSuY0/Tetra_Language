@@ -94,8 +94,12 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 		}
 	}
 	canonicalAggregates := map[string]bool{}
+	checkedWritebacks := map[string]map[int]bool{}
 	for _, fn := range checked.Funcs {
 		canonicalAggregates[fn.Name] = fn.CanonicalAggregateReleaseV1
+		if len(fn.InoutOwnedSlicesV2) != 0 {
+			checkedWritebacks[fn.Name] = fn.InoutOwnedSlicesV2
+		}
 	}
 	for name, sig := range checked.FuncSigs {
 		paramRoots := cloneSemanticReleaseRefs(sig.ParamReleaseDescriptors, len(sig.ParamTypes))
@@ -109,11 +113,22 @@ func populateSemanticReleaseContracts(checked *CheckedProgram) error {
 			// Default Island parameters retain their caller's ownership. Only
 			// an explicit consume may acquire a struct's Island leaves.
 			unguarded = unguarded && !typeContainsIslandReleaseV2(typeName, checked.Types, nil)
+			field, managedCarrier := FieldInfo{}, false
+			if checkedWritebacks[name][index] {
+				field, managedCarrier = ManagedBackingInoutField(sig, index, checked.Types)
+			}
 			switch {
 			case GlobalOwnedInoutReleaseV10(checked, name, index) && sliceRoots[typeName] != nil:
 				paramRoots[index] = cloneSemanticReleaseRef(sliceRoots[typeName])
 			case InoutBareOwnedSliceReleaseV2(checked, name, index) && sliceRoots[typeName] != nil:
 				paramRoots[index] = cloneSemanticReleaseRef(sliceRoots[typeName])
+			case managedCarrier:
+				derived, err := deriveBackingCarrierRelease(typeName, field)
+				if err != nil {
+					return fmt.Errorf("semantics: derive %s carrier writeback: %w", typeName, err)
+				}
+				paramRoots[index] = cloneSemanticReleaseRef(derived.Root)
+				derivedDescriptors = append(derivedDescriptors, derived.Pool.Descriptors...)
 			case canonicalAggregates[name] && unguarded && aggregateRoots[typeName] != nil &&
 				InoutOwnedReleaseWritebackV1(sig, index):
 				paramRoots[index] = cloneSemanticReleaseRef(aggregateRoots[typeName])

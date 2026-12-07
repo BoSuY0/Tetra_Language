@@ -1689,6 +1689,9 @@ type regionState struct {
 	// collections ("bag.items"). See aggregate_collection_birth_v1.go.
 	aggregateCollectionBirthCallsV1 map[*frontend.CallExpr]bool
 	aggregateCollectionBirthPathsV1 map[string]bool
+
+	// The field lent to the last call of a proved carrier writeback frame.
+	managedBackingInoutPath string
 	// explicitMemoryRuntimeV2 is CheckOptions.ExplicitMemoryRuntimeV2 on the
 	// canonical lane. The aggregate collection rules (source retirement, the
 	// frame boundary, the borrowed return source and the defer replay) apply

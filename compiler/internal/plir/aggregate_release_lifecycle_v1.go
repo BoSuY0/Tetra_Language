@@ -109,10 +109,15 @@ func (b *builder) checkInoutReleaseBirthV1(stmt frontend.Stmt, binding ReleaseBi
 			index < len(sig.ParamReleaseDescriptors) && sig.ParamReleaseDescriptors[index] != nil &&
 			unguarded && !plirOwnedAllocationSliceType(sig.ParamTypes[index]) &&
 			b.fn.ThrowsType == ""
-		if b.fn.ExplicitMemoryRuntimeV2 && b.fn.InoutOwnedSlicesV2[index] &&
-			semantics.BareInoutOwnerType(sig.ParamTypes[index], b.types) && b.fn.ThrowsType == "" &&
+		if b.fn.ExplicitMemoryRuntimeV2 && b.fn.InoutOwnedSlicesV2[index] && b.fn.ThrowsType == "" &&
 			index < len(sig.ParamReleaseDescriptors) && sig.ParamReleaseDescriptors[index] != nil {
-			supported = true
+			if semantics.BareInoutOwnerType(sig.ParamTypes[index], b.types) && path == root {
+				supported = true
+			}
+			if field, carrier := semantics.ManagedBackingInoutField(sig, index, b.types); carrier &&
+				path == root+"."+field.Name && binding.TypeName == field.TypeName {
+				supported = true
+			}
 		}
 		if !supported {
 			supported = b.globalOwnedBareInoutV10(index)
@@ -410,6 +415,29 @@ func (b *builder) aggregateParamReleaseClaimsV1(
 func (b *builder) aggregateReleaseLeavesV1(
 	typeName, descriptorID string,
 ) ([]aggregateReleaseLeafV1, bool) {
+	if b.fn.ExplicitMemoryRuntimeV2 {
+		field, derived, carrier, err := semantics.ManagedBackingCarrierDescriptor(typeName, b.types)
+		if err != nil {
+			b.setReleaseError("plir: derive %s backing carrier: %v", typeName, err)
+			return nil, false
+		}
+		if carrier && derived.Root != nil && derived.Root.DescriptorID == descriptorID {
+			leaf, err := semantics.OwnedAllocationDescriptorIDV1(field.TypeName)
+			if err != nil {
+				b.setReleaseError("plir: derive %s backing claim: %v", typeName, err)
+				return nil, false
+			}
+			root := releaseDescriptorsInPool(b.releasePool)[descriptorID]
+			if root.Action.Kind != releasecontract.ReleaseActionChildren ||
+				len(root.Guards) != 0 || len(root.Children) != 1 ||
+				root.Children[0].Path != field.Name || root.Children[0].DescriptorID != leaf ||
+				len(root.Children[0].Guards) != 0 {
+				b.setReleaseError("plir: %s backing carrier descriptor disagrees with layout", typeName)
+				return nil, false
+			}
+			return []aggregateReleaseLeafV1{{field.Name, field.TypeName, leaf}}, true
+		}
+	}
 	leaves, supported := semantics.OwnedAllocationLeavesV1(typeName, b.types)
 	if b.fn.CanonicalAggregateReleaseV1 {
 		leaves, supported = semantics.OwnedReleaseLeavesV2(typeName, b.types)

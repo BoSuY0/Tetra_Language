@@ -25,8 +25,8 @@ func TestNativeGrowthOfOwnedCollectionBacking(t *testing.T) {
 			if _, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", opt); err != nil {
 				t.Fatal(err)
 			}
-			// Nine backings, seven strings, and six rows with two owned fields each.
-			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 9+7+6*2)
+			// Twelve backings, ten strings, and six rows with two owned fields each.
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 12+10+6*2)
 		})
 	}
 }
@@ -38,13 +38,20 @@ uses alloc, mem:
     core.collection_transfer(result, 0, items, 0, 1)
     return result
 `
-	const source = `PRODUCER
+	const carrier = `struct Carrier<T>:
+    used: Int
+    items: []T
+func grow<T>(value: inout Carrier<T>, size: Int) -> Int
+uses alloc, mem:
+    return resize(value.items, size)
+`
+	const source = `EXTRA
+PRODUCER
 func resize(items: inout []String, size: Int) -> IntTHROWS
 uses alloc, mem:
     items = fresh(items, size)
     return items.len
 
-EXTRA
 func main() -> Int
 uses alloc, mem:
     var items: []String = core.collection_new<String>(1)
@@ -82,6 +89,21 @@ uses alloc, mem:
     return resize(items, 2)
 `,
 			caller:  "    return forward(items)",
+			refusal: "requires a named local owner",
+		},
+		{
+			name:  "carrier alias survives writeback",
+			extra: carrier,
+			caller: `    var owner = Carrier<String>(used: 1, items: core.collection_new<String>(1))
+    let view = owner
+    return grow<String>(owner, 2) + view.items.len`,
+			refusal: "local 'view' has no disjoint-owner proof",
+		},
+		{
+			name:  "carrier backing belongs to another binding",
+			extra: carrier,
+			caller: `    var owner = Carrier<String>(used: 1, items: items)
+    return grow<String>(owner, 2)`,
 			refusal: "requires a named local owner",
 		},
 	} {

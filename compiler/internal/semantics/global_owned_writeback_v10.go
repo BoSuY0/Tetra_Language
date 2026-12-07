@@ -94,8 +94,19 @@ func checkProcessRootInoutReassignV10(fn *frontend.FuncDecl, sig FuncSig,
 			copy.Params[index].Ownership = "borrow"
 		}
 	}
-	return checkInoutOwnedSliceReassignV2(&copy, sig, funcs, types, module,
+	facts, err := checkInoutOwnedSliceReassignV2(&copy, sig, funcs, types, module,
 		imports, state.explicitMemoryRuntimeV2)
+	if err != nil {
+		return nil, err
+	}
+	if index, proved := forwardManagedBackingInout(&copy, sig, funcs, types, module,
+		imports, state, locals); proved {
+		if facts == nil {
+			facts = map[int]bool{}
+		}
+		facts[index] = true
+	}
+	return facts, nil
 }
 
 func checkGlobalReplacementSourcesV10(body []frontend.Stmt, root, typeName string,
