@@ -719,7 +719,8 @@ prefix of a collection with flat heap-owned records. The caller can release the 
 separately. Use `storage.resize(items, used, capacity)` to replace a named local backing and
 drop the records left in the old backing. A checked `inout` function can forward the backing
 of a struct that has one managed backing and only scalar fields. Initialize the backing directly
-in the local struct. A caller with an unproven alias cannot call the function.
+in the local struct. A wrapper can call several checked functions on this backing in order,
+such as `reserve` followed by `clear`. A caller with an unproven alias cannot call the wrapper.
 See `examples/stdlib/collection_growth.tetra`.
 `core.collection_transfer` checks both ranges and rejects overlap, an empty source record, or
 a live destination record before it changes either backing.

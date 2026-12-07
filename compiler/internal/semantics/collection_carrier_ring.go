@@ -92,7 +92,7 @@ func managedBackingDropRingFrame(
 	locals map[string]LocalInfo, scalarRead func(frontend.Expr) bool,
 ) bool {
 	start := len(body) - 5
-	if start < 0 || !managedBackingScalarPrelude(body[:start], locals, scalarRead) {
+	if start < 0 || !managedBackingScalarPrelude(body[:start], locals, scalarRead, nil) {
 		return false
 	}
 	steps := body[start:]

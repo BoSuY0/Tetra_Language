@@ -138,10 +138,58 @@ func main() -> Int uses alloc, mem:
 	}
 }
 
-func TestOwnedDequeRejectsChangesWithLiveElement(t *testing.T) {
-	const prefix = `module app
+const dequePrepareSource = `module app
 import lib.core.collections.deque as deque
 
+func prepare(queue: inout deque.VecDeque<String>, spare: Int) -> Int
+uses alloc, mem:
+    if !deque.reserve<String>(queue, spare):
+        return -1
+    let cleared = deque.clear<String>(queue)
+    return cleared
+`
+
+func TestNativeChainedDequeWriteback(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native release evidence requires Linux x86-64")
+	}
+	const source = dequePrepareSource + `
+func main() -> Int uses alloc, mem:
+    var queue = deque.new<String>()
+    let initial = core.string_copy("start")
+    if !deque.push_back<String>(queue, initial):
+        return 1
+    if prepare(queue, -1) != -1 || queue.len != 1:
+        return 2
+    if prepare(queue, 12) != 0 || queue.len != 0:
+        return 3
+    let next = core.string_copy("next")
+    if !deque.push_back<String>(queue, next):
+        return 4
+    if prepare(queue, 0) != 0 || queue.len != 0:
+        return 5
+    let later = core.string_copy("end")
+    if !deque.push_back<String>(queue, later):
+        return 6
+    let popped = deque.pop_back<String>(queue)
+    if let item = popped:
+        if item.len == 3:
+            return 0
+    return 7
+`
+	for _, lane := range []string{"normal", "optimized"} {
+		t.Run(lane, func(t *testing.T) {
+			path, err := buildVectorFixture(t, source, lane)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, path, 0, 2+3)
+		})
+	}
+}
+
+func TestOwnedDequeRejectsChangesWithLiveElement(t *testing.T) {
+	const prefix = dequePrepareSource + `
 func main() -> Int uses alloc, mem:
     var queue = deque.new<String>()
     let first: String = "owned".copy()
@@ -156,6 +204,7 @@ func main() -> Int uses alloc, mem:
 		{"reserve", "    deque.reserve<String>(queue, 4)\n"},
 		{"pop", "    let taken = deque.pop_front<String>(queue)\n"},
 		{"clear", "    deque.clear<String>(queue)\n"},
+		{"chained writeback", "    prepare(queue, 4)\n"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			_, err := buildVectorFixture(t, prefix+row.mutation+suffix, "normal")

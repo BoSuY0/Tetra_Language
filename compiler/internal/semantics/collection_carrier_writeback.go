@@ -64,7 +64,7 @@ func ManagedBackingInoutField(
 	return field, len(leaves[field.Name]) != 0
 }
 
-// The whole carrier frame forwards one backing to the checked slice writeback.
+// The whole carrier frame forwards one backing to checked writebacks.
 // It cannot inspect a borrowed alias or publish the field while its claim is lent.
 func forwardManagedBackingInout(
 	fn *frontend.FuncDecl, sig FuncSig, funcs map[string]FuncSig,
@@ -107,10 +107,12 @@ func forwardManagedBackingInout(
 		state.managedBackingInoutPath = joinResourcePath(root, field.Name)
 		return index, true
 	}
-	call, direct := managedBackingForwardCall(fn.Body, locals, scalarRead)
-	if !direct || !managedBackingForwardTarget(
-		call, carrierType, field, root, funcs, types, module, imports,
-	) {
+	checkedCall := func(call *frontend.CallExpr) bool {
+		return managedBackingForwardTarget(
+			call, carrierType, field, root, funcs, types, module, imports,
+		)
+	}
+	if !managedBackingForwardFrame(fn.Body, locals, scalarRead, checkedCall) {
 		return 0, false
 	}
 	state.managedBackingInoutPath = joinResourcePath(root, field.Name)
@@ -224,57 +226,58 @@ func managedBackingForwardTarget(
 	return simple && path == expected
 }
 
-// Early returns leave the entry claim alone. The remaining path performs
-// exactly one writeback and may read its scalar result without another call.
-func managedBackingForwardCall(
+// Each call returns the claim before the next statement can lend it again.
+// Early returns may observe only scalar results and keep the current claim.
+func managedBackingForwardFrame(
 	body []frontend.Stmt, locals map[string]LocalInfo,
-	scalarRead func(frontend.Expr) bool,
-) (*frontend.CallExpr, bool) {
+	scalarRead func(frontend.Expr) bool, checkedCall func(*frontend.CallExpr) bool,
+) bool {
 	last := len(body) - 1
 	if last < 0 {
-		return nil, false
+		return false
 	}
 	ret, returned := body[last].(*frontend.ReturnStmt)
 	if !returned {
-		return nil, false
+		return false
 	}
-	call, direct := ret.Value.(*frontend.CallExpr)
-	if !direct {
-		if last == 0 || !OwnedSliceBranchPlainReadV2(ret.Value) {
-			return nil, false
+	forwarded := false
+	loan := func(expr frontend.Expr) bool {
+		call, direct := expr.(*frontend.CallExpr)
+		if !direct || !checkedCall(call) {
+			return false
 		}
-		last--
-		switch val := body[last].(type) {
-		case *frontend.LetStmt:
-			if managedBackingScalar(locals[val.Name].TypeName) {
-				call, direct = val.Value.(*frontend.CallExpr)
-			}
-		case *frontend.ExprStmt:
-			call, direct = val.Expr.(*frontend.CallExpr)
-		}
+		forwarded = true
+		return true
 	}
-	if !direct {
-		return nil, false
-	}
-	return call, managedBackingScalarPrelude(body[:last], locals, scalarRead)
+	return managedBackingScalarPrelude(body[:last], locals, scalarRead, loan) &&
+		(OwnedSliceBranchPlainReadV2(ret.Value) || loan(ret.Value)) && forwarded
 }
 
 func managedBackingScalarPrelude(
-	stmts []frontend.Stmt, locals map[string]LocalInfo, scalarRead func(frontend.Expr) bool,
+	stmts []frontend.Stmt, locals map[string]LocalInfo,
+	scalarRead, loan func(frontend.Expr) bool,
 ) bool {
+	forward := func(expr frontend.Expr) bool { return loan != nil && loan(expr) }
 	for _, stmt := range stmts {
 		switch val := stmt.(type) {
 		case *frontend.LetStmt:
-			if !managedBackingScalar(locals[val.Name].TypeName) || !scalarRead(val.Value) {
+			if !managedBackingScalar(locals[val.Name].TypeName) ||
+				(!scalarRead(val.Value) && !forward(val.Value)) {
+				return false
+			}
+		case *frontend.ExprStmt:
+			if !forward(val.Expr) {
 				return false
 			}
 		case *frontend.IfStmt:
-			if len(val.Then) != 1 || len(val.Else) != 0 ||
-				!OwnedSliceBranchPlainReadV2(val.Cond) {
+			if !managedBackingScalarExit(val) {
 				return false
 			}
-			early, returned := val.Then[0].(*frontend.ReturnStmt)
-			if !returned || !OwnedSliceBranchPlainReadV2(early.Value) {
+			cond := val.Cond
+			if negated, unary := cond.(*frontend.UnaryExpr); unary && negated.Op == frontend.TokenBang {
+				cond = negated.X
+			}
+			if !OwnedSliceBranchPlainReadV2(cond) && !forward(cond) {
 				return false
 			}
 		default:
@@ -282,6 +285,14 @@ func managedBackingScalarPrelude(
 		}
 	}
 	return true
+}
+
+func managedBackingScalarExit(guard *frontend.IfStmt) bool {
+	if len(guard.Then) != 1 || len(guard.Else) != 0 {
+		return false
+	}
+	ret, returned := guard.Then[0].(*frontend.ReturnStmt)
+	return returned && OwnedSliceBranchPlainReadV2(ret.Value)
 }
 
 // A pure scalar helper cannot keep an alias of the backing across writeback.

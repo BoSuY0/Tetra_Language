@@ -15,6 +15,7 @@ import (
 	corerangeproof "tetra_language/compiler/internal/rangeproof"
 	"tetra_language/compiler/internal/releasecontract"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/scalar"
 	"tetra_language/compiler/internal/semantics"
 	semanticsflow "tetra_language/compiler/internal/semantics/flow"
 )
@@ -5281,7 +5282,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 	case *frontend.ReturnStmt:
 		transferOwner := ""
-		if ident, ok := s.Value.(*frontend.IdentExpr); ok {
+		if ident, ok := s.Value.(*frontend.IdentExpr); ok && !l.scalarReturnWithInoutTokens() {
 			transferOwner = ident.Name
 		}
 		transferRef, err := l.canonicalRelease.takeTransfer(transferOwner, s.At)
@@ -10781,6 +10782,24 @@ func (l *lowerer) emitZeroSlotsRaw(count int, pos frontend.Position) {
 			ir.IRInstr{Kind: ir.IRConstI32, Imm: policyFailureDefaultSlot, Pos: pos},
 		)
 	}
+}
+
+// Returning a scalar local does not name the owner transferred by an inout lane.
+func (l *lowerer) scalarReturnWithInoutTokens() bool {
+	if l.physicalOwnerTokenABI == nil || l.throwsType != "" ||
+		(l.returnType != "bool" && semantics.ScalarKind(l.returnType, l.types) == scalar.Invalid) {
+		return false
+	}
+	inout := false
+	for _, slot := range l.physicalOwnerTokenABI.contract.ResultSlots {
+		switch slot.Kind {
+		case callabi.LinuxX64SlotResultTokenV2:
+			return false
+		case callabi.LinuxX64SlotInoutTokenV2:
+			inout = true
+		}
+	}
+	return inout
 }
 
 func (l *lowerer) emitInoutReturnSlots(pos frontend.Position) {
