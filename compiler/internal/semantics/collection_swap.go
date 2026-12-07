@@ -106,30 +106,31 @@ func collectionMoveSignature(
 	imports map[string]string,
 	state *regionState,
 ) (FuncSig, error) {
+	var empty FuncSig
 	name, err := inferExprTypeForDecl(call.Args[0], locals, globals, funcs, types, module, imports)
 	if err != nil {
-		return FuncSig{}, err
+		return empty, err
 	}
 	width, managed := CollectionRecordWidth(name, types)
 	if width == 0 {
-		return FuncSig{}, fmt.Errorf(
+		return empty, fmt.Errorf(
 			"%s: %s has no supported element layout for '%s'",
 			frontend.FormatPos(call.At), builtin, name,
 		)
 	}
 	if builtin == collectionTransferBuiltin && !managed {
-		return FuncSig{}, ownershipDiagnosticf(
+		return empty, ownershipDiagnosticf(
 			call.At, "collection_transfer requires heap-owned collection elements",
 		)
 	}
 	if managed && !stateCanonicalReleaseV1(state) {
-		return FuncSig{}, ownershipDiagnosticf(
+		return empty, ownershipDiagnosticf(
 			call.At, "owned %s requires memory runtime v2", builtin,
 		)
 	}
 	if managed && builtin == collectionDropPrefixBuiltin {
 		if !state.explicitMemoryRuntimeV2 || !OwnedSliceBranchArmArgsPlainV2(call) {
-			return FuncSig{}, ownershipDiagnosticf(
+			return empty, ownershipDiagnosticf(
 				call.At, "dropping a collection prefix requires memory runtime v2 and plain operands",
 			)
 		}
@@ -139,7 +140,7 @@ func collectionMoveSignature(
 		)
 		if err := requireDisjointSliceOwnerV2(arg, root, owner, proved, true,
 			locals, types, state); err != nil {
-			return FuncSig{}, err
+			return empty, err
 		}
 	}
 	sig.ParamTypes = append([]string(nil), sig.ParamTypes...)

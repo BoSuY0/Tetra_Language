@@ -177,9 +177,13 @@ uses mem:
     vec.len = 0
     return 0
 
-pub func get<T>(vec: borrow Vec<T>, index: Int) -> T?
+func valid_index<T>(vec: borrow Vec<T>, index: Int) -> Bool:
+    return index >= 0 && index < vec.len && index < vec.items.len
+
+// Bind the result before reading an owned element. The vector keeps ownership.
+pub func get<T>(vec: borrow Vec<T>, index: Int) -> borrow T?
 uses mem:
-    if index < 0 || index >= vec.len:
+    if !valid_index<T>(vec, index):
         return none
     return vec.items[index]
 
@@ -198,10 +202,10 @@ uses mem:
 pub func iter() -> Iter:
     return Iter(index: 0)
 
-pub func next<T>(vec: borrow Vec<T>, iterator: inout Iter) -> T?
+pub func next<T>(vec: borrow Vec<T>, iterator: inout Iter) -> borrow T?
 uses mem:
     let index = iterator.index
-    if index >= vec.len:
+    if !valid_index<T>(vec, index):
         return none
     iterator.index += 1
     return vec.items[index]

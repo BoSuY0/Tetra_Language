@@ -104,6 +104,10 @@ func (b *builder) walkCollectionTakeV1(
 		b.releaseLifecycleQuarantinedV1() {
 		return false
 	}
+	if targetName == "$return" &&
+		semantics.CheckedManagedBackingRead(b.fn, b.funcs[b.fn.Name], index, b.types) {
+		return false
+	}
 	_, layout, ok := b.collectionIndexLayoutV1(index)
 	if !ok || len(layout.OwnedLeaves) == 0 {
 		return false

@@ -7825,6 +7825,10 @@ func (l *lowerer) bindIslandSliceTreeFromCallSummary(
 	if sig.ReturnType != typeName || sig.ReturnOwnership != "borrow" {
 		return false, nil
 	}
+	if l.explicitMemoryRuntimeV2 && semantics.ManagedBackingBorrowedElement(sig, l.types) {
+		l.clearIslandSliceLocalTree(dst, call.At)
+		return true, nil
+	}
 	if len(sig.ReturnOwnerSummary) > 0 {
 		l.clearIslandSliceLocalTree(dst, call.At)
 		leaves := make([]string, 0, len(sig.ReturnOwnerSummary))

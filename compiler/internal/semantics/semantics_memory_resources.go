@@ -1606,6 +1606,8 @@ type regionState struct {
 	resourceParamIndex          map[int]int
 	resourceParamPath           map[int]string
 	borrowedParamRegion         map[int]string
+	managedElementLoanRegions   map[int]bool
+	managedElementBinding       frontend.Expr
 	awaitInvalidatedBorrow      map[int]frontend.Position
 	awaitInvalidatedPath        map[string]frontend.Position
 	nextExplicitBorrow          int
@@ -3543,6 +3545,13 @@ func checkRegionTreeWithinScope(
 		return nil
 	}
 	for _, regionID := range tree {
+		if state.managedElementLoanRegions[regionID] {
+			owner, _, _ := strings.Cut(state.borrowedParamRegion[regionID], ".")
+			if !state.isScopeWithin(targetScopeID, localScopeID(owner, state)) {
+				return lifetimeDiagnosticf(pos,
+					"collection element borrow cannot leave the scope of '%s'", owner)
+			}
+		}
 		if regionID < 0 {
 			continue
 		}
@@ -3573,6 +3582,12 @@ func checkRegionUsable(
 			frontend.FormatPos(pos),
 			name,
 		)
+	}
+	if state.managedElementLoanRegions[regionID] {
+		owner, _, _ := strings.Cut(state.borrowedParamRegion[regionID], ".")
+		if !state.localNameActive(owner) {
+			return lifetimeDiagnosticf(pos, "collection element borrow from '%s' is out of scope", owner)
+		}
 	}
 	if err := state.checkBorrowedRegionAfterAwait(regionID, name, pos); err != nil {
 		return err

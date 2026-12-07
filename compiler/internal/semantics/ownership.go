@@ -1207,6 +1207,16 @@ func bindOwnedRegionSliceOwnerFromExpr(
 	if state == nil || name == "" {
 		return nil
 	}
+	if index, ok := expr.(*frontend.IndexExpr); ok {
+		if owner, _, elem, proved := borrowedManagedElement(index, locals, types, state); proved &&
+			(typeName == elem || typeName == elem+"?") {
+			state.clearOwnedRegionSliceOwnerTree(name)
+			for _, leaf := range ownedRegionSliceLeafPaths(typeName, types, "", map[string]bool{}) {
+				state.bindOwnedRegionSliceOwner(joinResourcePath(name, leaf), owner)
+			}
+			return nil
+		}
+	}
 	switch e := expr.(type) {
 	case *frontend.MatchExpr:
 		if e.ResultLocal != "" {
@@ -1448,7 +1458,14 @@ func bindOwnedRegionSliceOwnerFromExpr(
 		state.clearOwnedRegionSliceOwnerTree(name)
 		if sourcePrefix, ok := resourcePathForExpr(expr); ok {
 			sourceElem := resourceElementPath(sourcePrefix)
-			if _, nested := state.ownedRegionSliceOwners[sourceElem]; nested {
+			_, nested := state.ownedRegionSliceOwners[sourceElem]
+			for _, leaf := range regionLeafPaths(typeName, types, "") {
+				if _, found := state.ownedRegionSliceOwners[joinResourcePath(sourcePrefix, leaf)]; found {
+					nested = true
+					break
+				}
+			}
+			if nested {
 				copyOwnedRegionSliceOwnerTreeFromPath(
 					name,
 					sourcePrefix,
@@ -1458,18 +1475,6 @@ func bindOwnedRegionSliceOwnerFromExpr(
 				)
 				return nil
 			}
-			return bindOwnedRegionSliceOwnerFromExpr(
-				resourceElementPath(name),
-				info.ElemType,
-				expr,
-				locals,
-				globals,
-				funcs,
-				types,
-				module,
-				imports,
-				state,
-			)
 		}
 		return bindOwnedRegionSliceOwnerFromExpr(
 			resourceElementPath(name),

@@ -94,13 +94,14 @@ func managedSlicePrefixSignature(
 	call *frontend.CallExpr, sig FuncSig, types map[string]*TypeInfo, module string,
 	imports map[string]string, state *regionState,
 ) (FuncSig, error) {
+	var empty FuncSig
 	name, err := managedSlicePrefixType(call, module, imports)
 	if err != nil {
-		return FuncSig{}, err
+		return empty, err
 	}
 	_, managed := CollectionRecordWidth(name, types)
 	if !managed || state == nil || !state.explicitMemoryRuntimeV2 {
-		return FuncSig{}, ownershipDiagnosticf(call.At,
+		return empty, ownershipDiagnosticf(call.At,
 			"slice_prefix requires a flat managed collection under the explicit memory runtime v2")
 	}
 	sig.ParamTypes = []string{name, "i32"}

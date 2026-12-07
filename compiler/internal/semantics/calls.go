@@ -223,6 +223,11 @@ func checkCallExprWithEffects(
 		if err := state.checkAwaitInvalidatedPath(e.Name, e.Name, e.At, true); err != nil {
 			return "", regionNone, err
 		}
+		if err := rejectIndirectManagedElementBorrow(e, fieldInfo.FunctionReturnType,
+			fieldInfo.FunctionReturnOwnership, fieldInfo.FunctionParamTypes,
+			fieldInfo.FunctionParamOwnership, types, state); err != nil {
+			return "", regionNone, err
+		}
 		if analysis != nil && fieldInfo.FunctionTouchesMutableGlobals {
 			analysis.touchesMutableGlobals = true
 		}
@@ -315,6 +320,11 @@ func checkCallExprWithEffects(
 					"arg %d"), frontend.FormatPos(arg.Pos()), e.Name, i+1)
 			}
 			paramOwnership := ownershipAt(fieldInfo.FunctionParamOwnership, i)
+			if err := checkManagedElementLoanArgument(
+				arg, paramOwnership, argType, types, state,
+			); err != nil {
+				return "", regionNone, err
+			}
 			if paramOwnership == "consume" {
 				if err := rejectAggregateCollectionConsumerV1(
 					arg, argType, "consume function field argument", types, module, state,
@@ -669,6 +679,11 @@ func checkCallExprWithEffects(
 			if err := validateFunctionTypedValueCallLabels(e, valueCallKind, e.Name); err != nil {
 				return "", regionNone, err
 			}
+			if err := rejectIndirectManagedElementBorrow(e, local.FunctionReturnType,
+				local.FunctionReturnOwnership, local.FunctionParamTypes,
+				local.FunctionParamOwnership, types, state); err != nil {
+				return "", regionNone, err
+			}
 			consumeArgs := make([]string, len(e.Args))
 			consumeArgTypes := make([]string, len(e.Args))
 			consumeArgRefs := make([]ownershipArgRef, 0, len(e.Args))
@@ -701,6 +716,11 @@ func checkCallExprWithEffects(
 					)
 				}
 				paramOwnership := ownershipAt(local.FunctionParamOwnership, i)
+				if err := checkManagedElementLoanArgument(
+					arg, paramOwnership, argType, types, state,
+				); err != nil {
+					return "", regionNone, err
+				}
 				if paramOwnership == "consume" {
 					if err := rejectAggregateCollectionConsumerV1(
 						arg, argType, "consume function value argument", types, module, state,
@@ -1318,6 +1338,12 @@ func checkCallExprWithEffects(
 	if err := ensureFuncVisible(resolved, sig, module, e.At); err != nil {
 		return "", regionNone, err
 	}
+	if preserveDynamicCallName || !sig.ReleaseContractLocal {
+		if err := rejectIndirectManagedElementBorrow(e, sig.ReturnType, sig.ReturnOwnership,
+			sig.ParamTypes, sig.ParamOwnership, types, state); err != nil {
+			return "", regionNone, err
+		}
+	}
 	if state != nil && state.explicitMemoryRuntimeV2 && sig.ReturnOwnership != "borrow" {
 		if _, managed := ManagedBackingField(sig.ReturnType, types); managed {
 			if _, proved := ManagedBackingConstructorField(sig, types); !proved ||
@@ -1705,6 +1731,11 @@ func checkCallExprWithEffects(
 		}
 		if err := checkProcessRootInoutArgumentV10(arg, i, sig,
 			locals, funcs, types, module, imports, state); err != nil {
+			return "", regionNone, err
+		}
+		if err := checkManagedElementLoanArgument(
+			arg, paramOwnership, argType, types, state,
+		); err != nil {
 			return "", regionNone, err
 		}
 		if paramOwnership == "consume" {
@@ -2572,6 +2603,17 @@ func checkCallExprWithEffects(
 	}
 	if resolved == "core.ptr_add" && len(argRegions) == 3 {
 		return sig.ReturnType, argRegions[0], nil
+	}
+	if region, handled, err := managedElementLoanRegion(e, sig, argRegions, types, state); handled {
+		if err != nil {
+			return "", regionNone, err
+		}
+		tree := make(map[string]int, len(sig.ReturnRegionSummary))
+		for leaf := range sig.ReturnRegionSummary {
+			tree[leaf] = region
+		}
+		state.setExprRegionTree(e, tree)
+		return sig.ReturnType, region, nil
 	}
 	if len(sig.ReturnRegionSummary) > 0 {
 		tree := make(map[string]int, len(sig.ReturnRegionSummary))

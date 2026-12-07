@@ -512,6 +512,14 @@ func checkExprWithEffects(
 		case TypeStr:
 			return "u8", regionNone, nil
 		case TypeSlice:
+			if state != nil && state.collectionTakeExprs[e] {
+				if err := checkManagedElementLoanMutation(e, state); err != nil {
+					return "", regionNone, err
+				}
+			}
+			if _, region, _, ok := borrowedManagedElement(e, locals, types, state); ok {
+				return info.ElemType, region, nil
+			}
 			return info.ElemType, regionNone, nil
 		case TypeArray:
 			return info.ElemType, regionNone, nil

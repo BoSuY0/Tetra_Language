@@ -765,6 +765,10 @@ func (s *releaseDataflowBoundaryV1) sumValueStaticallyKnownV1(
 		if sig.ReturnType == info.ElemType {
 			return true
 		}
+		if s.explicitDeferredReleaseV2 && sig.ReturnType == typeName &&
+			ManagedBackingBorrowedElement(sig, s.types) {
+			return true
+		}
 		return sig.ReturnType == typeName && sig.ReturnReleaseDescriptor != nil &&
 			semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow"
 	}

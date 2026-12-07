@@ -31,6 +31,8 @@ func checkStmts(
 		state.pushDeferCaptureFrame()
 		defer state.popDeferCaptureFrame()
 		if state.explicitMemoryRuntimeV2 {
+			outerBinding := state.managedElementBinding
+			defer func() { state.managedElementBinding = outerBinding }()
 			if pending := collectFutureBackingLocals(stmts, locals, types); len(pending) != 0 {
 				outer := state.futureBackingLocals
 				for name, bind := range outer {
@@ -44,6 +46,9 @@ func checkStmts(
 		}
 	}
 	for _, stmt := range stmts {
+		if state != nil && state.explicitMemoryRuntimeV2 {
+			state.managedElementBinding = managedElementBindingExpr(stmt)
+		}
 		switch s := stmt.(type) {
 		case *frontend.PrintStmt:
 			if err := effects.require(s.At, "io"); err != nil {
@@ -135,6 +140,9 @@ func checkStmts(
 				"free(island) is no longer accepted; use drop(island)",
 			)
 		case *frontend.DropStmt:
+			if err := checkManagedElementLoanMutation(s.Value, state); err != nil {
+				return err
+			}
 			tname, _, err := checkExprWithEffects(
 				s.Value,
 				locals,
@@ -672,6 +680,9 @@ func checkStmts(
 			if _, err := ensureTypeInfo(resolved, types); err != nil {
 				return fmt.Errorf("%s: %v", frontend.FormatPos(s.At), err)
 			}
+			if err := checkManagedElementLoanMove(s.Value, resolved, types, state); err != nil {
+				return err
+			}
 			valType := ""
 			valRegion := regionNone
 			handledFunctionSymbol := false
@@ -967,6 +978,9 @@ func checkStmts(
 				analysis.touchesMutableGlobals = true
 			}
 		case *frontend.AssignStmt:
+			if err := checkManagedElementLoanMutation(s.Target, state); err != nil {
+				return err
+			}
 			if _, foreign := cStaticAccess(s.Target, locals, globals); foreign {
 				if err := requireCOperation(s.At, state, effects); err != nil {
 					return err
@@ -1513,6 +1527,9 @@ func checkStmts(
 			if err := consumeOptionalCollectionLocalSourceV1(
 				s.Value, targetType, locals, types, state,
 			); err != nil {
+				return err
+			}
+			if err := checkManagedElementLoanMove(s.Value, targetType, types, state); err != nil {
 				return err
 			}
 			invalidateReassignedHeapRootViewsV2(
