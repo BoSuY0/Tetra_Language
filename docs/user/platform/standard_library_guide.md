@@ -726,8 +726,12 @@ a live destination record before it changes either backing.
 
 Use `lib.core.collections.vector`, `.deque`, `.hash`, and `.btree` for growing containers. Their
 storage supports `i32`, `u8`, `u16`, and `bool`. The memory runtime releases their backing slices.
-The growing containers do not accept elements with owned storage such as `String`. See
-`examples/stdlib/production_collections.tetra`.
+On Linux x86-64 with Memory Runtime V2, `vector.new` and `vector.with_capacity`
+also construct a vector for `String` or for a flat record with heap-owned fields. Bind the
+result to a local. `vector.capacity` reads its capacity, and `vector.as_slice` borrows the
+initialized prefix. Vector mutation and the other growing containers still support scalar
+elements only. See `examples/stdlib/production_collections.tetra` and
+`examples/stdlib/collection_growth.tetra`.
 
 P7 adds an internal runtime/storage-planning model for region-aware `Vec`, `StringBuilder`,
 `HashMap`, `ByteBuffer`, and `ArenaBuffer` evidence, but that model lives under

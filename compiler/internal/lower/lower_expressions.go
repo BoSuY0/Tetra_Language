@@ -136,6 +136,9 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 			return global.FunctionReturnType, nil
 		}
 		e = lowerCallExprWithBuiltinAlias(e)
+		if e.Name == "core.slice_prefix" && e.ResolvedType != "" {
+			return e.ResolvedType, nil
+		}
 		if e.Name == "core.collection_new" {
 			if e.ResolvedType != "" {
 				return e.ResolvedType, nil
@@ -2147,6 +2150,8 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return slots, err
 	}
 	switch e.Name {
+	case "core.slice_prefix":
+		return l.lowerManagedSlicePrefix(e)
 	case "core.collection_swap":
 		return l.lowerCollectionMove(e, ir.IRCollectionSwap)
 	case "core.collection_transfer":
@@ -5263,6 +5268,32 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		}
 		return sig.ReturnSlots, nil
 	}
+}
+
+func (l *lowerer) lowerManagedSlicePrefix(call *frontend.CallExpr) (int, error) {
+	if len(call.Args) != 2 {
+		return 0, lowerUnsupportedError(call.At, "managed slice prefix expects a slice and count")
+	}
+	name := call.ResolvedType
+	if _, managed := semantics.CollectionRecordWidth(name, l.types); !managed {
+		return 0, lowerUnsupportedError(call.At, "unsupported slice prefix type '%s'", name)
+	}
+	args := []struct {
+		name  string
+		slots int
+	}{{name, 2}, {"i32", 1}}
+	for i, arg := range call.Args {
+		slots, err := l.lowerExprAs(arg, args[i].name)
+		if err != nil {
+			return 0, err
+		}
+		if slots != args[i].slots {
+			return 0, lowerUnsupportedError(arg.Pos(), "managed slice prefix operand size mismatch")
+		}
+	}
+	// Prefix views keep the original address, so no record-size shift is needed.
+	l.emit(ir.IRInstr{Kind: ir.IRSlicePrefix, Pos: call.At})
+	return 2, nil
 }
 
 // The wire has 32-bit value slots. A type with references or with an

@@ -1884,7 +1884,7 @@ func ownedRegionSliceOwnerForExprWithCalls(
 	if target, ok := ResolveBuiltinAlias(name); ok {
 		name = target
 	}
-	if strings.HasPrefix(name, "core.slice_window_") ||
+	if name == managedSlicePrefixBuiltin || strings.HasPrefix(name, "core.slice_window_") ||
 		strings.HasPrefix(name, "core.slice_prefix_") ||
 		strings.HasPrefix(name, "core.slice_suffix_") ||
 		strings.HasPrefix(name, "core.slice_borrow_") {

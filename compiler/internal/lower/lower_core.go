@@ -8639,7 +8639,7 @@ func (l *lowerer) aggregateIslandSliceOwnerForExpr(
 }
 
 func sliceViewBuiltinPreservesIslandOwner(name string) bool {
-	return strings.HasPrefix(name, "core.slice_window_") ||
+	return name == "core.slice_prefix" || strings.HasPrefix(name, "core.slice_window_") ||
 		strings.HasPrefix(name, "core.slice_prefix_") ||
 		strings.HasPrefix(name, "core.slice_suffix_") ||
 		strings.HasPrefix(name, "core.slice_borrow_")

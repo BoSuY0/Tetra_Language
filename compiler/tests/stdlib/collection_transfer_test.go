@@ -15,18 +15,18 @@ func TestNativeGrowthOfOwnedCollectionBacking(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires Linux x86-64")
 	}
-	for _, lane := range []string{"normal", "optimized"} {
+	for _, lane := range []string{"normal", "optimized", "auto"} {
 		t.Run(lane, func(t *testing.T) {
 			entry := testkit.RepoPath(t, "examples", "stdlib", "collection_growth.tetra")
 			output := filepath.Join(t.TempDir(), "collection-growth")
 			opt := compiler.BuildOptions{
-				Jobs: 1, ReleaseOptimize: lane == "optimized", MemoryRuntimeV2: true,
+				Jobs: 1, ReleaseOptimize: lane == "optimized", MemoryRuntimeV2: lane != "auto",
 			}
 			if _, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", opt); err != nil {
 				t.Fatal(err)
 			}
-			// Twelve backings, ten strings, and six rows with two owned fields each.
-			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 12+10+6*2)
+			// Fourteen backings, ten strings, and six rows with two owned fields each.
+			testkit.RequireGlobalOwnedNativeReleaseV7(t, output, 0, 14+10+6*2)
 		})
 	}
 }
@@ -83,6 +83,12 @@ CALLER
 			refusal: "local 'view' has no disjoint-owner proof",
 		},
 		{
+			name: "borrowed prefix survives writeback",
+			caller: `    let view = core.slice_prefix<String>(items, 1)
+    return resize(items, 2) + view[0].len`,
+			refusal: "local 'view' has no disjoint-owner proof",
+		},
+		{
 			name: "inout view without a release claim",
 			extra: `func forward(items: inout []String) -> Int
 uses alloc, mem:
@@ -121,6 +127,92 @@ uses alloc, mem:
 			}
 			opt := compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: true}
 			_, err := compiler.BuildFileWithStatsOpt(input, output, "linux-x64", opt)
+			if err == nil || !strings.Contains(err.Error(), row.refusal) {
+				t.Fatalf("expected %q, got %v", row.refusal, err)
+			}
+		})
+	}
+}
+
+func TestManagedBackingConstructorRequiresFreshBoundOwner(t *testing.T) {
+	const header = `struct Carrier<T>:
+    items: []T
+    used: Int
+`
+	const fresh = `func make<T>(size: Int) -> Carrier<T>
+uses alloc, mem:
+    let result = Carrier<T>(items: core.collection_new<T>(size), used: 0)
+    return result
+`
+	const boundary = "aggregate with a collection field cannot be returned"
+	const binding = "owned backing result requires a checked constructor that initializes a local"
+	for _, row := range []struct {
+		name, producer, main, refusal string
+		legacy                        bool
+	}{
+		{
+			name: "discarded result",
+			main: `    make<String>(1)
+    return 0`,
+			refusal: binding,
+		},
+		{
+			name:    "unnamed result",
+			main:    "    return make<String>(1).items.len",
+			refusal: binding,
+		},
+		{
+			name: "backing aliases a parameter",
+			producer: `func alias(items: borrow []String) -> Carrier<String>:
+    let result = Carrier<String>(items: items, used: 0)
+    return result
+`,
+			main:    "    return 0",
+			refusal: boundary,
+		},
+		{
+			name: "backing was lent before return",
+			producer: `func make(size: Int) -> Carrier<String>
+uses alloc, mem:
+    let result = Carrier<String>(items: core.collection_new<String>(size), used: 0)
+    let view = core.slice_prefix<String>(result.items, 0)
+    return result
+`,
+			main:    "    return 0",
+			refusal: boundary,
+		},
+		{
+			name: "local prefix cannot escape",
+			producer: fresh + `func escape() -> borrow []String
+uses alloc, mem:
+    let result = make<String>(1)
+    return core.slice_prefix<String>(result.items, 0)
+`,
+			main:    "    return 0",
+			refusal: "borrowed slice return derives from local owner 'result.items'",
+		},
+		{
+			name: "legacy runtime cannot build a managed constructor",
+			main: `    let value = make<String>(1)
+    return value.items.len`,
+			refusal: "slice element type 'str' is not supported",
+			legacy:  true,
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			producer := row.producer
+			if producer == "" {
+				producer = fresh
+			}
+			dir := t.TempDir()
+			source := header + producer + "func main() -> Int uses alloc, mem:\n" + row.main + "\n"
+			testkit.WriteFiles(t, dir, map[string]string{"main.tetra": source})
+			opt := compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: !row.legacy}
+			if row.legacy {
+				opt.MemoryRuntimePolicy = compiler.MemoryRuntimeLegacy
+			}
+			_, err := compiler.BuildFileWithStatsOpt(filepath.Join(dir, "main.tetra"),
+				filepath.Join(dir, "carrier"), "linux-x64", opt)
 			if err == nil || !strings.Contains(err.Error(), row.refusal) {
 				t.Fatalf("expected %q, got %v", row.refusal, err)
 			}

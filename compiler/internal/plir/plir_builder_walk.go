@@ -286,6 +286,7 @@ func (b *builder) walkStmtInLoop(stmt frontend.Stmt, loop *loopTargets) bool {
 		op.Inputs = append(op.Inputs, inlinePaths...)
 		op.ReleaseUses = append(op.ReleaseUses, inlineUses...)
 		b.attachInoutReturnReleaseV1(&op)
+		b.checkManagedBackingReturn(&op, input)
 		b.replayDeferredReleaseExitV2(&op)
 		b.addOperation(op)
 		b.rememberReleaseCleanupPointV1(stmt)
@@ -2759,6 +2760,10 @@ func (b *builder) recordBuiltinCall(
 	}
 	if sliceCopyIntoBuiltin(name) || stringCopyIntoBuiltin(name) {
 		b.recordCopyIntoCall(name, call)
+		return true
+	}
+	if name == "core.slice_prefix" {
+		b.recordSliceViewCall(name, call.ResolvedType, "prefix", call, targetName)
 		return true
 	}
 	elem, method, ok := sliceViewElem(name)

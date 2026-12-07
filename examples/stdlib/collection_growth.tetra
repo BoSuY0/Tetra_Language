@@ -1,6 +1,7 @@
 module examples.stdlib.collection_growth
 
 import lib.core.collections.storage as storage
+import lib.core.collections.vector as vectors
 
 struct Row:
     key: Int
@@ -121,9 +122,19 @@ uses alloc, mem:
     let capacity = grow_vector<T>(vector, required)
     return capacity == required
 
+func new_storage<T>(capacity: Int) -> VectorStorage<T>
+uses alloc, mem:
+    let result = VectorStorage<T>(used: 1, items: core.collection_new<T>(capacity))
+    return result
+
+func check_prefix(vector: borrow VectorStorage<String>) -> Bool
+uses mem:
+    let view = core.slice_prefix<String>(vector.items, vector.used)
+    return view.len == 2 && view[0].len == 4 && view[1].len == 3
+
 func resize_vector_field() -> Int
 uses alloc, mem:
-    var vector = VectorStorage<String>(used: 1, items: core.collection_new<String>(2))
+    var vector = new_storage<String>(2)
     put(vector.items, 0, "kept")
     put(vector.items, 1, "tail")
     if !reserve_vector<String>(vector, 0) || reserve_vector<String>(vector, -1):
@@ -138,6 +149,26 @@ uses alloc, mem:
         return 11
     if vector.items.len != 6 || vector.items[0].len != 4 || vector.items[1].len != 3:
         return 12
+    if !check_prefix(vector):
+        return 12
+    return 0
+
+func vector_constructors() -> Int
+uses alloc, mem:
+    let empty = vectors.new<String>()
+    let invalid = vectors.with_capacity<String>(-1)
+    let labels = vectors.with_capacity<String>(4)
+    let rows = vectors.with_capacity<Row>(3)
+    if empty.len != 0 || vectors.capacity<String>(empty) != 0:
+        return 13
+    if invalid.len != 0 || vectors.capacity<String>(invalid) != 0:
+        return 14
+    if labels.len != 0 || vectors.capacity<String>(labels) != 4:
+        return 15
+    if rows.len != 0 || vectors.capacity<Row>(rows) != 3:
+        return 16
+    if vectors.as_slice<String>(labels).len != 0 || vectors.as_slice<Row>(rows).len != 0:
+        return 17
     return 0
 
 func main() -> Int
@@ -154,4 +185,7 @@ uses alloc, mem:
     let rows = resize_rows()
     if rows != 0:
         return rows
-    return resize_vector_field()
+    let field = resize_vector_field()
+    if field != 0:
+        return field
+    return vector_constructors()

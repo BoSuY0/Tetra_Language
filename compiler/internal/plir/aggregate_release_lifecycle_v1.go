@@ -150,6 +150,31 @@ func (b *builder) attachInoutReturnReleaseV1(op *Operation) {
 	}
 }
 
+func (b *builder) checkManagedBackingReturn(op *Operation, root string) {
+	if !b.fn.ExplicitMemoryRuntimeV2 {
+		return
+	}
+	sig := b.funcs[b.fn.Name]
+	field, proved := semantics.ManagedBackingConstructorField(sig, b.types)
+	if !proved {
+		return
+	}
+	local, found := b.fn.Locals[root]
+	if found && !local.ActorField && local.TypeName == sig.ReturnType &&
+		len(op.ReleaseUses) == 1 {
+		use := op.ReleaseUses[0]
+		binding, bound := b.releaseBindingByID[use.BindingID]
+		path := root + "." + field.Name
+		backing, err := semantics.OwnedAllocationDescriptorIDV1(field.TypeName)
+		if bound && err == nil && use.Role == ReleaseUseTransfer &&
+			binding.TypeName == field.TypeName && binding.DescriptorID == backing &&
+			releaseOperationValueMatches(binding.ValueID, path) {
+			return
+		}
+	}
+	b.setReleaseError("plir: %s must return its exact backing owner", b.fn.Name)
+}
+
 func (p *cleanupPlanBuilder) markReleaseUsesAtSourceV1(
 	source string, role ReleaseUseRole, state *cleanupPlanState,
 ) {

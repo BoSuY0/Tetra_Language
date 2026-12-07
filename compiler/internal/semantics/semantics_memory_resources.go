@@ -1692,6 +1692,8 @@ type regionState struct {
 
 	// The field lent to the last call of a proved carrier writeback frame.
 	managedBackingInoutPath string
+	// The exact call that initializes the struct local currently being checked.
+	managedBackingResultCall *frontend.CallExpr
 	// explicitMemoryRuntimeV2 is CheckOptions.ExplicitMemoryRuntimeV2 on the
 	// canonical lane. The aggregate collection rules (source retirement, the
 	// frame boundary, the borrowed return source and the defer replay) apply

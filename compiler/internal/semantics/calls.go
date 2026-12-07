@@ -1303,8 +1303,24 @@ func checkCallExprWithEffects(
 			return "", regionNone, err
 		}
 	}
+	if resolved == managedSlicePrefixBuiltin {
+		var err error
+		sig, err = managedSlicePrefixSignature(e, sig, types, module, imports, state)
+		if err != nil {
+			return "", regionNone, err
+		}
+	}
 	if err := ensureFuncVisible(resolved, sig, module, e.At); err != nil {
 		return "", regionNone, err
+	}
+	if state != nil && state.explicitMemoryRuntimeV2 && sig.ReturnOwnership != "borrow" {
+		if _, managed := ManagedBackingField(sig.ReturnType, types); managed {
+			if _, proved := ManagedBackingConstructorField(sig, types); !proved ||
+				state.managedBackingResultCall != e {
+				return "", regionNone, ownershipDiagnosticf(e.At,
+					"owned backing result requires a checked constructor that initializes a local")
+			}
+		}
 	}
 	if sig.Extern != "" {
 		if err := validateCForeignCallContext(e.At, effects, funcs); err != nil {
@@ -1341,7 +1357,7 @@ func checkCallExprWithEffects(
 			e.Name,
 		)
 	}
-	if len(e.TypeArgs) > 0 {
+	if len(e.TypeArgs) > 0 && resolved != managedSlicePrefixBuiltin {
 		if functionTypedGlobalCallName != "" {
 			return "", regionNone, unsupportedFunctionTypedExplicitTypeArgsError(
 				e.At,
@@ -2596,7 +2612,13 @@ func checkCallExprWithEffects(
 			)
 		}
 		if regionID == regionNone && sig.ReturnRegionParam < len(e.Args) {
-			regionID = canonicalOwnedViewRegionV1(sig, e.Args[sig.ReturnRegionParam], state)
+			source := e.Args[sig.ReturnRegionParam]
+			if resolved == managedSlicePrefixBuiltin {
+				regionID = managedPrefixFieldRegion(source, state)
+			}
+			if regionID == regionNone {
+				regionID = canonicalOwnedViewRegionV1(sig, source, state)
+			}
 		}
 	}
 	return sig.ReturnType, regionID, nil

@@ -3175,6 +3175,9 @@ func inferExprTypeForDecl(
 		if err := rewriteGenericScalarSlice(e, module, imports); err != nil {
 			return "", err
 		}
+		if e.Name == managedSlicePrefixBuiltin {
+			return managedSlicePrefixType(e, module, imports)
+		}
 		if builtin, ok := ResolveBuiltinAlias(e.Name); ok &&
 			builtin == "core.collection_new" {
 			if len(e.TypeArgs) != 1 {

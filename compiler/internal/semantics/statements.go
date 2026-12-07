@@ -698,6 +698,14 @@ func checkStmts(
 			}
 			markAggregateCollectionBirthsV1(s.Name, resolved, s.Value, types, state)
 			if !handledFunctionSymbol {
+				var constructorCall *frontend.CallExpr
+				if state.explicitMemoryRuntimeV2 {
+					if _, managed := ManagedBackingField(resolved, types); managed {
+						constructorCall, _ = s.Value.(*frontend.CallExpr)
+					}
+				}
+				previousCall := state.managedBackingResultCall
+				state.managedBackingResultCall = constructorCall
 				applyTypeExpectation(s.Value, resolved)
 				var checkErr error
 				valType, valRegion, checkErr = checkExprWithEffects(
@@ -712,9 +720,13 @@ func checkStmts(
 					effects,
 					analysis,
 				)
+				state.managedBackingResultCall = previousCall
 				if checkErr != nil {
 					return checkErr
 				}
+				markManagedBackingResultLocal(
+					s.Name, constructorCall, funcs, types, module, imports, state,
+				)
 			}
 			if !typesCompatibleWithNullPtr(resolved, valType, s.Value) {
 				if reason := scalarTypeMismatchReasonV1(resolved, valType); reason != "" {

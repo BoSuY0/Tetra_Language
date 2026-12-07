@@ -805,6 +805,10 @@ func (b *builder) recordSliceViewCall(
 	}
 	windowRange := b.sliceViewRange(method, source, call)
 	width, shift := sliceViewElementLayout(valueType)
+	if name == "core.slice_prefix" {
+		stride, _ := semantics.CollectionRecordWidth(valueType, b.types)
+		width = int(stride)
+	}
 	b.addOperation(
 		Operation{
 			Kind:    OpSliceWindow,
@@ -1154,7 +1158,8 @@ func directViewLengthConst(expr frontend.Expr) (int64, bool) {
 			return 0, false
 		}
 		return evalConstInt64(call.Args[2])
-	case strings.HasPrefix(name, "core.slice_prefix_") || name == "core.string_prefix":
+	case strings.HasPrefix(name, "core.slice_prefix_") || name == "core.string_prefix" ||
+		name == "core.slice_prefix":
 		if len(call.Args) != 2 {
 			return 0, false
 		}

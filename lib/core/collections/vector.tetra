@@ -1,4 +1,4 @@
-// A growing vector backed by an owned scalar slice.
+// A vector backed by an owned slice.
 module lib.core.collections.vector
 
 import lib.core.collections.order as order
@@ -20,15 +20,18 @@ pub const MAX_CAPACITY: Int = 536870911
 
 pub func new<T>() -> Vec<T>
 uses alloc, mem:
-    return with_capacity<T>(0)
+    let result = with_capacity<T>(0)
+    return result
 
 pub func with_capacity<T>(capacity: Int) -> Vec<T>
 uses alloc, mem:
     var size = capacity
-    if size < 0 || size > MAX_CAPACITY:
+    if size < 0:
         size = 0
-    let items = core.slice_new<T>(size)
-    return Vec<T>(items: items, len: 0)
+    if size > MAX_CAPACITY:
+        size = 0
+    let result = Vec<T>(items: core.collection_new<T>(size), len: 0)
+    return result
 
 pub func capacity<T>(vec: borrow Vec<T>) -> Int:
     return vec.items.len

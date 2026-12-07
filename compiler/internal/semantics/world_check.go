@@ -2231,13 +2231,17 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					); err != nil {
 						return nil, err
 					}
+					managedResult, managedResultPath := managedBackingConstructorCandidate(
+						fn, sig, checked.FuncSigs, types, locals, module, imports,
+						state.explicitMemoryRuntimeV2,
+					)
 					if err := validateAggregateCollectionBoundaryV1(
 						fn,
 						sig,
 						types,
 						module,
 						state,
-						fullName == collectionFieldCandidate,
+						fullName == collectionFieldCandidate || managedResultPath != "",
 					); err != nil {
 						return nil, err
 					}
@@ -2407,6 +2411,24 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 						sig.ReleaseLifecycleUnsupported =
 							analysis.releaseLifecycleUnsupported
 						checked.FuncSigs[fullName] = sig
+					}
+					if managedResultPath != "" {
+						if !state.aggregateCollectionBirthPathsV1[managedResultPath] ||
+							sig.ReleaseLifecycleUnsupported != "" {
+							return nil, ownershipDiagnosticf(fn.ReturnType.At,
+								"constructor has no checked backing result at '%s'", managedResultPath)
+						}
+						release, err := deriveBackingCarrierRelease(sig.ReturnType, managedResult)
+						if err != nil {
+							return nil, err
+						}
+						sig.ReturnReleaseDescriptor = release.Root
+						checked.FuncSigs[fullName] = sig
+						if err := mergeSemanticReleaseDescriptors(
+							&checked, release.Pool.Descriptors,
+						); err != nil {
+							return nil, err
+						}
 					}
 					if ownedAllocationValueTypeV1(
 						sig.ReturnType, opt.CanonicalAggregateReleaseV1,
