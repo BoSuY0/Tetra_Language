@@ -153,6 +153,7 @@ func loadWorldForBuild(inputPath string, opt BuildOptions) (*World, error) {
 		Root:            opt.ProjectRoot,
 		SourceRoots:     opt.SourceRoots,
 		DependencyRoots: opt.DependencyRoots,
+		PrimaryWins:     opt.PrimaryModuleOverrides,
 	})
 }
 

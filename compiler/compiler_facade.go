@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -3409,6 +3410,7 @@ func writeFileAPIDocs(b *bytes.Buffer, file *frontend.FileAST, title apiDocTitle
 		b.WriteString("### Structs\n\n")
 		for _, st := range file.Structs {
 			fmt.Fprintf(b, "- `%s`\n", st.Name)
+			writeAPIDocComment(b, file, st.At.Line, 2)
 			for _, field := range st.Fields {
 				fmt.Fprintf(
 					b,
@@ -3511,6 +3513,7 @@ func writeFileAPIDocs(b *bytes.Buffer, file *frontend.FileAST, title apiDocTitle
 		b.WriteString("### Globals\n\n")
 		for _, glob := range file.Globals {
 			fmt.Fprintf(b, "- `%s`\n", formatLSPGlobalDetail(glob))
+			writeAPIDocComment(b, file, glob.At.Line, 2)
 		}
 		b.WriteByte('\n')
 	}
@@ -3528,6 +3531,7 @@ func writeFileAPIDocs(b *bytes.Buffer, file *frontend.FileAST, title apiDocTitle
 				continue
 			}
 			fmt.Fprintf(b, "- `%s`\n", formatLSPFuncDetail(fn))
+			writeAPIDocComment(b, file, fn.Pos.Line, 2)
 		}
 		b.WriteByte('\n')
 	}
@@ -3537,6 +3541,7 @@ func writeFileAPIDocs(b *bytes.Buffer, file *frontend.FileAST, title apiDocTitle
 			fmt.Fprintf(b, "- `%s`\n", formatLSPTypeRef(ext.Target))
 			for _, fn := range ext.Methods {
 				fmt.Fprintf(b, "  - `%s`\n", formatLSPFuncDetail(fn))
+				writeAPIDocComment(b, file, fn.Pos.Line, 4)
 			}
 		}
 		b.WriteByte('\n')
@@ -3555,6 +3560,14 @@ func writeFileAPIDocs(b *bytes.Buffer, file *frontend.FileAST, title apiDocTitle
 			fmt.Fprintf(b, "- doctest %d\n", i)
 		}
 		b.WriteByte('\n')
+	}
+}
+
+func writeAPIDocComment(b *bytes.Buffer, file *frontend.FileAST, line, indent int) {
+	if text := SourceDocAt(file.Src, line); text != "" {
+		for _, line := range strings.Split(text, "\n") {
+			fmt.Fprintf(b, "%s%s\n", strings.Repeat(" ", indent), line)
+		}
 	}
 }
 
@@ -7022,6 +7035,7 @@ func leadingWhitespace(line string) string {
 
 type sourcePrinter struct {
 	preserveNestedElse bool
+	testFunction       string
 	b                  bytes.Buffer
 	closures           map[string]*frontend.FuncDecl
 	emitSynthetic      map[string]struct{}
@@ -7541,7 +7555,11 @@ func (p *sourcePrinter) protocolRequirementDecl(
 
 func (p *sourcePrinter) testDecl(test *frontend.TestDecl) {
 	p.targetGuard(test.At)
-	p.line(0, "test "+strconv.Quote(test.Name)+":")
+	kind := "test"
+	if test.Benchmark {
+		kind = "bench"
+	}
+	p.line(0, kind+" "+strconv.Quote(test.Name)+":")
 	p.stmts(test.Body, 1)
 }
 
@@ -7682,6 +7700,15 @@ func (p *sourcePrinter) stmt(stmt frontend.Stmt, indent int) {
 	case *frontend.PrintStmt:
 		p.emitExprStatement(indent, "print(", s.Value, ")")
 	case *frontend.ExpectStmt:
+		if p.testFunction != "" {
+			p.line(indent, "if !("+p.formatExpr(s.Cond)+"):")
+			location := frontend.FormatPos(s.Pos())
+			failure := "expect failed: " + p.formatExpr(s.Cond) + "\nstacktrace:\n  " +
+				p.testFunction + " (" + location + ")\n"
+			p.line(indent+1, "print("+strconv.Quote(failure)+")")
+			p.line(indent+1, "return 1")
+			return
+		}
 		p.emitExprStatement(indent, "expect ", s.Cond, "")
 	case *frontend.ReturnStmt:
 		if _, unit := s.Value.(*frontend.UnitExpr); unit {
@@ -11238,11 +11265,20 @@ type LSPHover struct {
 }
 
 type LSPAnalysis struct {
-	URI         string       `json:"uri"`
-	Diagnostics []Diagnostic `json:"diagnostics"`
-	Symbols     []LSPSymbol  `json:"symbols"`
-	Hovers      []LSPHover   `json:"hovers"`
+	URI           string        `json:"uri"`
+	Diagnostics   []Diagnostic  `json:"diagnostics"`
+	Symbols       []LSPSymbol   `json:"symbols"`
+	Hovers        []LSPHover    `json:"hovers"`
+	LocalTypes    LSPLocalTypes `json:"-"`
+	ImportedFiles []string      `json:"-"`
 }
+
+type LSPLocalScope struct {
+	File string
+	Line int
+}
+
+type LSPLocalTypes map[LSPLocalScope]map[string]string
 
 func AnalyzeLSPFile(path string) (result LSPAnalysis, err error) {
 	op, err := beginCompilerOperation("compiler.lsp.file")
@@ -11255,29 +11291,7 @@ func AnalyzeLSPFile(path string) (result LSPAnalysis, err error) {
 	if err != nil {
 		return LSPAnalysis{}, err
 	}
-	out := op.analyzeLSPSource(raw, path)
-	if len(out.Diagnostics) > 0 {
-		return out, nil
-	}
-	file, err := frontend.ParseFile(raw, path)
-	if err != nil {
-		return out, nil
-	}
-	if len(file.Imports) == 0 {
-		return out, nil
-	}
-	world, err := module.LoadWorld(path)
-	if err != nil {
-		out.Diagnostics = append(out.Diagnostics, DiagnosticFromError(err))
-		return out, nil
-	}
-	if _, err := semantics.CheckWorldOpt(
-		world,
-		semantics.CheckOptions{RequireMain: false},
-	); err != nil {
-		out.Diagnostics = append(out.Diagnostics, DiagnosticFromError(err))
-	}
-	return out, nil
+	return op.analyzeLSPSource(raw, path, WorldOptions{}, false), nil
 }
 
 func AnalyzeLSPSource(src []byte, filename string) LSPAnalysis {
@@ -11292,15 +11306,33 @@ func AnalyzeLSPSource(src []byte, filename string) LSPAnalysis {
 }
 
 func AnalyzeLSPDocument(src []byte, filename string) (result LSPAnalysis, err error) {
-	op, err := beginCompilerOperation("compiler.lsp.document")
+	return analyzeLSPDocument(src, filename, WorldOptions{}, true)
+}
+
+func AnalyzeLSPOverlay(
+	src []byte, filename string, opt WorldOptions,
+) (LSPAnalysis, error) {
+	return analyzeLSPDocument(src, filename, opt, false)
+}
+
+func analyzeLSPDocument(
+	src []byte, filename string, opt WorldOptions, detached bool,
+) (result LSPAnalysis, err error) {
+	ctx := opt.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	op, err := beginCompilerOperationContext(ctx, "compiler.lsp.document")
 	if err != nil {
 		return LSPAnalysis{}, err
 	}
 	defer op.Finish(&err)
-	return op.analyzeLSPSource(src, filename), nil
+	return op.analyzeLSPSource(src, filename, opt, detached), nil
 }
 
-func (compilerOperation) analyzeLSPSource(src []byte, filename string) LSPAnalysis {
+func (compilerOperation) analyzeLSPSource(
+	src []byte, filename string, opt WorldOptions, detached bool,
+) LSPAnalysis {
 	entryledger.Unrecordable("AnalyzeLSPSource", "entry replay is not implemented")
 	out := LSPAnalysis{
 		URI:         filename,
@@ -11315,19 +11347,58 @@ func (compilerOperation) analyzeLSPSource(src []byte, filename string) LSPAnalys
 	}
 	out.Symbols = collectLSPSymbols(file)
 	out.Hovers = collectLSPHovers(file)
-	if len(file.Imports) > 0 {
-		return out
-	}
 	world := &module.World{
-		EntryModule: "",
+		EntryModule: file.Module,
 		Files:       []*frontend.FileAST{file},
-		ByModule:    map[string]*frontend.FileAST{"": file},
+		ByModule:    map[string]*frontend.FileAST{file.Module: file},
 	}
-	if _, err := semantics.CheckWorldOpt(
-		world,
-		semantics.CheckOptions{RequireMain: false},
-	); err != nil {
+	if len(file.Imports) != 0 {
+		path, err := filepath.Abs(filename)
+		if err == nil {
+			overlay := make(map[string][]byte, len(opt.Overlay)+1)
+			for key, value := range opt.Overlay {
+				overlay[key] = value
+			}
+			overlay[path] = src
+			opt.Overlay = overlay
+			world, err = module.LoadWorldOpt(path, opt)
+		}
+		if err != nil {
+			// A stand-alone buffer with no disk file has no declared workspace. Keep its
+			// symbols without judging whether the missing module belongs to that workspace.
+			if _, diskErr := os.Stat(filename); detached && os.IsNotExist(diskErr) {
+				return out
+			}
+			out.Diagnostics = append(out.Diagnostics, DiagnosticFromError(err))
+			return out
+		}
+		for _, dep := range world.Files[1:] {
+			if dep.Path != "" {
+				out.ImportedFiles = append(out.ImportedFiles, dep.Path)
+			}
+		}
+	}
+	checked, err := semantics.CheckWorldOpt(world, semantics.CheckOptions{Context: opt.Context})
+	if err != nil {
 		out.Diagnostics = append(out.Diagnostics, DiagnosticFromError(err))
+	} else {
+		out.LocalTypes = lspCheckedLocalTypes(checked)
+	}
+	return out
+}
+
+func lspCheckedLocalTypes(checked *CheckedProgram) LSPLocalTypes {
+	out := LSPLocalTypes{}
+	for _, fn := range checked.Funcs {
+		if fn.Decl == nil || fn.Decl.Synthetic || fn.Decl.Pos.Line < 1 {
+			continue
+		}
+		scope := LSPLocalScope{File: fn.Decl.Pos.File, Line: fn.Decl.Pos.Line}
+		locals := make(map[string]string, len(fn.Locals))
+		for name, info := range fn.Locals {
+			locals[name] = info.TypeName
+		}
+		out[scope] = locals
 	}
 	return out
 }
@@ -11942,6 +12013,7 @@ type TestRunnerSource struct {
 	Filename     string
 	Index        int
 	FunctionName string
+	Line         int
 	Source       []byte
 }
 
@@ -11982,6 +12054,9 @@ func TestRunnerSources(src []byte, filename string) ([]TestRunnerSource, error) 
 	}
 	out := make([]TestRunnerSource, 0, len(file.Tests))
 	for i, test := range file.Tests {
+		if test.Benchmark {
+			continue
+		}
 		var b strings.Builder
 		baseSrc := testRunnerBaseSource(file, test)
 		if baseSrc != "" {
@@ -12033,7 +12108,7 @@ type testRunnerFunctionReachability struct {
 
 func testRunnerReachableFunctions(
 	file *frontend.FileAST,
-	test *frontend.TestDecl,
+	tests ...*frontend.TestDecl,
 ) []*frontend.FuncDecl {
 	collector := testRunnerFunctionReachability{
 		module:  file.Module,
@@ -12047,8 +12122,10 @@ func testRunnerReachableFunctions(
 		collector.byName[fn.Name] = append(collector.byName[fn.Name], fn)
 	}
 	collector.collectRetainedDeclarationReferences(file)
-	if test != nil {
-		collector.collectStmts(test.Body)
+	for _, test := range tests {
+		if test != nil {
+			collector.collectStmts(test.Body)
+		}
 	}
 	for index := 0; index < len(collector.queue); index++ {
 		fn := collector.queue[index]

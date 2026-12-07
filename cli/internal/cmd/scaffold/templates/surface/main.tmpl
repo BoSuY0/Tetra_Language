@@ -1,0 +1,71 @@
+// Surface 2 %s template: static reducer and canonical Morph scene.
+module main
+
+import lib.core.scene as scene
+import lib.core.morph as morph
+%s
+
+%s
+
+func draft_positioned_layout(arena: inout scene.SceneArena, values: inout []i32, mode: Int, x: Int, y: Int, width: Int, height: Int, z_index: Int, overflow_x: Int, overflow_y: Int) -> scene.LayoutRef
+uses mem:
+    let constraints: scene.LayoutConstraints = scene.layout_constraints(values, mode, x, y, scene.layout_size_fixed(), scene.layout_size_fixed(), width, height, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, scene.layout_align_start(), scene.layout_align_start(), scene.layout_justify_start(), scene.layout_wrap_none(), overflow_x, overflow_y, 0, 0, z_index, 1, 1, 0, 0, 1, 1, scene.layout_dock_none(), 0, 0, 0)
+    return scene.draft_layout_constraints(arena, constraints)
+
+func draft_positioned_layout_inset(arena: inout scene.SceneArena, values: inout []i32, mode: Int, x: Int, y: Int, width: Int, height: Int, z_index: Int, overflow_x: Int, overflow_y: Int, padding_x: Int, padding_y: Int) -> scene.LayoutRef
+uses mem:
+    let constraints: scene.LayoutConstraints = scene.layout_constraints(values, mode, x, y, scene.layout_size_fixed(), scene.layout_size_fixed(), width, height, 0, 0, 0, 0, 0, 0, padding_x, padding_y, padding_x, padding_y, 0, 0, 0, 0, 0, 1, 0, scene.layout_align_start(), scene.layout_align_start(), scene.layout_justify_start(), scene.layout_wrap_none(), overflow_x, overflow_y, 0, 0, z_index, 1, 1, 0, 0, 1, 1, scene.layout_dock_none(), 0, 0, 0)
+    return scene.draft_layout_constraints(arena, constraints)
+
+func view_with_inspector(state: borrow State, inspector_open: Bool, focused: scene.Key, window: inout scene.WindowRuntime%s, inspector_content: borrow []u8, tokens: borrow morph.TokenTable, layout_words: inout []i32) -> Int
+uses alloc, mem:
+    if scene.window_begin_scene(window) != scene.error_ok():
+        return 0
+    if layout_words.len < scene.layout_constraints_word_count():
+        let abort_capacity: Int = scene.window_rollback_scene(window)
+        return 0
+    let text_scale_16_16: Int = scene.window_text_scale_16_16(window)
+    let scaled_line_height: Int = 20 * 64 * text_scale_16_16 / 65536
+    var scaled_control_height: Int = scaled_line_height + 8 * 64
+%s
+    let viewport_width: Int = scene.window_width_26_6(window)
+    let viewport_height: Int = scene.window_height_26_6(window)
+    let profile: scene.ResponsiveProfile = scene.window_responsive_profile(window)
+    let title: scene.TextRef = scene.window_draft_text(window, %q)
+    let child_text: scene.TextRef = scene.window_draft_text(window, %q)
+    let root_layout: scene.LayoutRef = draft_positioned_layout(window.scene, layout_words, scene.layout_mode_overlay(), 0, 0, viewport_width, viewport_height, 0, scene.layout_overflow_clip(), scene.layout_overflow_clip())
+    let root_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(1, 1), parent: scene.ref_none(), content: title, layout: root_layout, kind: morph.recipe_kind_shell(), action: 0, state: morph.state_default_id(), width: viewport_width, height: viewport_height, flags: 0)
+    let root: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, root_spec)
+    var child_width: Int = 320 * 64
+    var child_height: Int = 40 * 64
+    if viewport_width < child_width + 8 * 64:
+        child_width = viewport_width - 8 * 64
+    if scaled_control_height > child_height:
+        child_height = scaled_control_height
+    let child_layout: scene.LayoutRef = draft_positioned_layout(window.scene, layout_words, scene.layout_mode_overlay(), 4 * 64, 4 * 64, child_width, child_height, 0, scene.layout_overflow_clip(), scene.layout_overflow_clip())
+    let child_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(2, 1), parent: root, content: child_text, layout: child_layout, kind: morph.%s(), action: %d, state: morph.state_default_id(), width: child_width, height: child_height, flags: 0)
+    let child: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, child_spec)
+%s
+    if scene.node_ref_is_none(root) || scene.node_ref_is_none(child) || scene.window_commit_scene(window) != scene.error_ok():
+        return 0
+    return scene.window_node_count(window)
+
+func view(state: borrow State, window: inout scene.WindowRuntime) -> Int
+uses alloc, mem:
+    let empty_inspector: []u8 = core.make_u8(0)
+    var token_words: []i32 = core.make_i32(morph.precision_token_word_count())
+    let tokens: morph.TokenTable = morph.precision_token_table(token_words)
+    var layout_words: []i32 = core.make_i32(scene.layout_constraints_word_count())
+%s    return view_with_inspector(state, false, scene.key_none(), window%s, empty_inspector.borrow(), tokens, layout_words)
+
+func main() -> Int
+uses alloc, capability, mem, surface:
+    var words: []i32 = core.make_i32(4096)
+    var bytes: []u8 = core.make_u8(512)
+    var window: scene.WindowRuntime = scene.window_init(words, bytes, 1)
+    var state: State = init()
+%s
+%s
+    if result.revision_lo == %d && %s && node_count == %d && %s && %s:
+        return 0
+    return 1

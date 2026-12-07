@@ -1,0 +1,171 @@
+    var toolbar_height: Int = 48 * 64
+    var status_height: Int = 32 * 64
+    var tabs_height: Int = 40 * 64
+    var command_height: Int = 32 * 64
+    if scaled_control_height > toolbar_height:
+        toolbar_height = scaled_control_height
+    if scaled_control_height > status_height:
+        status_height = scaled_control_height
+    if scaled_control_height > tabs_height:
+        tabs_height = scaled_control_height
+    if scaled_control_height > command_height:
+        command_height = scaled_control_height
+    var rail_width: Int = 56 * 64
+    var tree_x: Int = rail_width
+    var tree_y: Int = toolbar_height
+    var tree_width: Int = state.workspace_width
+    var tree_height: Int = viewport_height - toolbar_height - status_height
+    var content_x: Int = tree_x + tree_width
+    var content_width: Int = viewport_width - content_x
+    var tabs_y: Int = toolbar_height
+    var diagnostics_height: Int = 120 * 64
+    if profile.short_height:
+        diagnostics_height = 80 * 64
+    var editor_y: Int = tabs_y + tabs_height
+    var editor_height: Int = viewport_height - status_height - editor_y - diagnostics_height
+    var command_width: Int = 240 * 64
+    var command_margin: Int = 32 * 64
+    if profile.kind == scene.layout_profile_medium():
+        tree_width = 180 * 64
+        content_x = tree_x + tree_width
+        content_width = viewport_width - content_x
+    if profile.kind == scene.layout_profile_compact():
+        rail_width = 48 * 64
+        tree_x = rail_width
+        tree_width = viewport_width - rail_width
+        tree_height = 120 * 64
+        content_x = rail_width
+        content_width = viewport_width - content_x
+        tabs_y = toolbar_height + tree_height
+        editor_y = tabs_y + tabs_height
+        editor_height = viewport_height - status_height - editor_y - diagnostics_height
+        command_width = 72 * 64
+        command_margin = 8 * 64
+    let diagnostics_y: Int = editor_y + editor_height
+    let status_y: Int = viewport_height - status_height
+    let rail_height: Int = status_y - toolbar_height
+    let toolbar_x: Int = 0
+    let toolbar_width: Int = viewport_width
+    let command_x: Int = toolbar_width - command_width - command_margin
+    let command_y: Int = (toolbar_height - command_height) / 2
+    let toast_width: Int = 216 * 64
+    let toast_x: Int = viewport_width - toast_width - 32 * 64
+    let toast_y: Int = status_y - 72 * 64
+    var toolbar_text: scene.TextRef = scene.window_draft_text(window, "TETRA  /  STUDIO")
+    if state.locale == 1:
+        toolbar_text = scene.window_draft_text(window, "TETRA  /  СТУДІЯ")
+    else if state.locale == 2:
+        toolbar_text = draft_studio_catalog_text(window.scene, catalogs.ar_catalog, i18n.catalog_key_app_title())
+    if profile.kind == scene.layout_profile_compact():
+        toolbar_text = scene.window_draft_text(window, "TETRA")
+        if state.locale == 2:
+            toolbar_text = draft_studio_catalog_text(window.scene, catalogs.ar_catalog, i18n.catalog_key_app_title())
+    let toolbar_layout: scene.LayoutRef = draft_positioned_layout_inset(window.scene, layout_words, scene.layout_mode_overlay(), toolbar_x, 0, toolbar_width, toolbar_height, 0, scene.layout_overflow_clip(), scene.layout_overflow_clip(), 16 * 64, 14 * 64)
+    let toolbar_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(3, 1), parent: root, content: toolbar_text, layout: toolbar_layout, kind: morph.recipe_kind_toolbar(), action: 0, state: morph.state_default_id(), width: toolbar_width, height: toolbar_height, flags: 0)
+    let toolbar: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, toolbar_spec)
+    var rail_text: scene.TextRef = scene.window_draft_text(window, "FS\n\nPR\n\nST")
+    if state.workspace_view == 1:
+        rail_text = scene.window_draft_text(window, "ED\n\n[DB]\n\nST")
+    else if state.workspace_view == 2:
+        rail_text = scene.window_draft_text(window, "ED\n\nDB\n\n[ST]")
+    let rail_layout: scene.LayoutRef = draft_positioned_layout_inset(window.scene, layout_words, scene.layout_mode_column(), 0, toolbar_height, rail_width, rail_height, 0, scene.layout_overflow_clip(), scene.layout_overflow_clip(), 18 * 64, 14 * 64)
+    let rail_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(4, 1), parent: root, content: rail_text, layout: rail_layout, kind: morph.recipe_kind_rail(), action: 0, state: morph.state_selected_id(), width: rail_width, height: rail_height, flags: 0)
+    let rail: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, rail_spec)
+    let tree_text: scene.TextRef = scene.window_draft_text(window, "PROJECT\n\nv tetra-surface\n  > main.tetra\n    design\n    tests")
+    let tree_layout: scene.LayoutRef = draft_positioned_layout_inset(window.scene, layout_words, scene.layout_mode_scroll(), tree_x, tree_y, tree_width, tree_height, 0, scene.layout_overflow_clip(), scene.layout_overflow_scroll(), 16 * 64, 14 * 64)
+    var tree_state: Int = morph.state_default_id()
+    if focused.hi == 5 && focused.lo == 1:
+        tree_state = morph.state_focus_id()
+    let tree_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(5, 1), parent: root, content: tree_text, layout: tree_layout, kind: morph.recipe_kind_tree(), action: 4, state: tree_state, width: tree_width, height: tree_height, flags: 0)
+    let tree: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, tree_spec)
+    var tabs_text: scene.TextRef = scene.window_draft_text(window, "main.tetra")
+    if state.workspace_view == 1:
+        tabs_text = scene.window_draft_text(window, "Dashboard     Ctrl+1 Editor     Ctrl+3 Settings")
+    else if state.workspace_view == 2:
+        tabs_text = scene.window_draft_text(window, "Settings     Ctrl+1 Editor     Ctrl+2 Dashboard")
+    let tabs_width: Int = 152 * 64
+    let tabs_layout: scene.LayoutRef = draft_positioned_layout_inset(window.scene, layout_words, scene.layout_mode_row(), content_x, tabs_y, tabs_width, tabs_height, 0, scene.layout_overflow_clip(), scene.layout_overflow_clip(), 14 * 64, 10 * 64)
+    let tabs_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(6, 1), parent: root, content: tabs_text, layout: tabs_layout, kind: morph.recipe_kind_tabs(), action: 0, state: morph.state_selected_id(), width: tabs_width, height: tabs_height, flags: 0)
+    let tabs: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, tabs_spec)
+    var editor_text: scene.TextRef = scene.text_none()
+    if text.model_len(state.editor) > 0:
+        editor_text = scene.draft_text_bytes(window.scene, state.editor.bytes.prefix(text.model_len(state.editor)).borrow())
+    var editor_kind: Int = morph.recipe_kind_textbox()
+    if state.workspace_view == 1:
+        editor_kind = morph.recipe_kind_table()
+        editor_text = scene.window_draft_text(window, "DASHBOARD\n\nBuild                    Passing\nTests                    428\nCoverage                 94%\nLast deploy              2 min ago")
+    else if state.workspace_view == 2:
+        editor_kind = morph.recipe_kind_panel()
+        editor_text = scene.window_draft_text(window, "SETTINGS\n\nCtrl+Shift+Y    Cycle theme\nCtrl+Shift+G    Cycle density\nCtrl+Shift+L    Cycle locale\nCtrl+Shift+T    Text 100% / 200%")
+    let editor_layout: scene.LayoutRef = draft_positioned_layout_inset(window.scene, layout_words, scene.layout_mode_overlay(), content_x, editor_y, content_width, editor_height, 0, scene.layout_overflow_clip(), scene.layout_overflow_clip(), 16 * 64, 14 * 64)
+    var editor_flags: Int = 0
+    if core.surface_inspector_enabled() && inspector_open:
+        editor_flags = morph.recipe_flag_inspector_metadata()
+    var editor_state: Int = morph.state_default_id()
+    if focused.hi == 7 && focused.lo == 1:
+        editor_state = morph.state_focus_id()
+    let editor_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(7, 1), parent: root, content: editor_text, layout: editor_layout, kind: editor_kind, action: 2, state: editor_state, width: content_width, height: editor_height, flags: editor_flags)
+    let editor: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, editor_spec)
+    if core.surface_inspector_enabled():
+        if inspector_open:
+            let editor_source_status: Int = draft_studio_inspector_source(window)
+    var diagnostics_text: scene.TextRef = scene.window_draft_text(window, "PROBLEMS  0     OUTPUT     TERMINAL\n\nNo problems detected")
+    if state.diagnostic_offset == 1:
+        diagnostics_text = scene.window_draft_text(window, "DIAGNOSTICS 5-8 / 16     Ctrl+PageDown\n\n05 assets ready\n06 a11y ready\n07 i18n ready\n08 motion ready")
+    else if state.diagnostic_offset == 2:
+        diagnostics_text = scene.window_draft_text(window, "DIAGNOSTICS 9-12 / 16     Ctrl+PageDown\n\n09 Vulkan idle\n10 WebGPU idle\n11 cache bounded\n12 damage exact")
+    else if state.diagnostic_offset == 3:
+        diagnostics_text = scene.window_draft_text(window, "DIAGNOSTICS 13-16 / 16     Ctrl+PageUp\n\n13 persistence ready\n14 clipboard ready\n15 Inspector stripped\n16 no problems")
+    if state.locale == 1 && state.diagnostic_offset == 0:
+        diagnostics_text = scene.window_draft_text(window, "ПРОБЛЕМИ  0     ВИВІД     ТЕРМІНАЛ\n\nПроблем не виявлено")
+    else if state.locale == 2 && state.diagnostic_offset == 0:
+        diagnostics_text = scene.window_draft_text(window, "المشكلات  0     الإخراج     الطرفية")
+    let diagnostics_layout: scene.LayoutRef = draft_positioned_layout_inset(window.scene, layout_words, scene.layout_mode_scroll(), content_x, diagnostics_y, content_width, diagnostics_height, 0, scene.layout_overflow_clip(), scene.layout_overflow_scroll(), 16 * 64, 12 * 64)
+    let diagnostics_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(8, 1), parent: root, content: diagnostics_text, layout: diagnostics_layout, kind: morph.recipe_kind_list(), action: 0, state: morph.state_default_id(), width: content_width, height: diagnostics_height, flags: 0)
+    let diagnostics: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, diagnostics_spec)
+    var status_text: scene.TextRef = draft_studio_catalog_text(window.scene, catalogs.en_catalog, i18n.catalog_key_status_ready())
+    if state.locale == 1:
+        status_text = draft_studio_catalog_text(window.scene, catalogs.uk_catalog, i18n.catalog_key_status_ready())
+    else if state.locale == 2:
+        status_text = draft_studio_catalog_text(window.scene, catalogs.ar_catalog, i18n.catalog_key_status_ready())
+    let status_layout: scene.LayoutRef = draft_positioned_layout_inset(window.scene, layout_words, scene.layout_mode_row(), 0, status_y, viewport_width, status_height, 0, scene.layout_overflow_clip(), scene.layout_overflow_clip(), 12 * 64, 6 * 64)
+    let status_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(9, 1), parent: root, content: status_text, layout: status_layout, kind: morph.recipe_kind_status(), action: 0, state: morph.state_default_id(), width: viewport_width, height: status_height, flags: 0)
+    let status: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, status_spec)
+    var command_text: scene.TextRef = scene.window_draft_text(window, "Command palette        Ctrl+P")
+    if profile.kind == scene.layout_profile_compact():
+        command_text = scene.window_draft_text(window, "Ctrl+P")
+    let command_layout: scene.LayoutRef = draft_positioned_layout_inset(window.scene, layout_words, scene.layout_mode_overlay(), command_x, command_y, command_width, command_height, 30, scene.layout_overflow_clip(), scene.layout_overflow_clip(), 12 * 64, 6 * 64)
+    var command_state: Int = morph.state_default_id()
+    if state.palette_open:
+        command_state = morph.state_selected_id()
+    if focused.hi == 10 && focused.lo == 1:
+        command_state = morph.state_focus_id()
+    let command_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(10, 1), parent: toolbar, content: command_text, layout: command_layout, kind: morph.recipe_kind_button(), action: 1, state: command_state, width: command_width, height: command_height, flags: 0)
+    let command: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, command_spec)
+    var palette_panel: scene.NodeRef = scene.ref_none()
+    if state.palette_open:
+        var palette_width: Int = 480 * 64
+        if viewport_width < palette_width + 32 * 64:
+            palette_width = viewport_width - 32 * 64
+        let palette_x: Int = (viewport_width - palette_width) / 2
+        let palette_y: Int = toolbar_height + 16 * 64
+        var palette_height: Int = 232 * 64
+        if palette_y + palette_height + 16 * 64 > status_y:
+            palette_height = status_y - palette_y - 16 * 64
+        let palette_text: scene.TextRef = scene.window_draft_text(window, "COMMAND PALETTE\n\n> Search commands\n\nBuild project\nGo to file\nToggle terminal")
+        let palette_layout: scene.LayoutRef = draft_positioned_layout_inset(window.scene, layout_words, scene.layout_mode_column(), palette_x, palette_y, palette_width, palette_height, 45, scene.layout_overflow_clip(), scene.layout_overflow_scroll(), 16 * 64, 12 * 64)
+        let palette_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(14, 1), parent: root, content: palette_text, layout: palette_layout, kind: morph.recipe_kind_menu(), action: 0, state: morph.state_default_id(), width: palette_width, height: palette_height, flags: 0)
+        palette_panel = morph.recipe_draft(window.scene, tokens, context, palette_spec)
+    let toast_text: scene.TextRef = scene.window_draft_text(window, "OK  Build succeeded")
+    let toast_layout: scene.LayoutRef = draft_positioned_layout_inset(window.scene, layout_words, scene.layout_mode_row(), toast_x, toast_y, toast_width, 48 * 64, 40, scene.layout_overflow_clip(), scene.layout_overflow_clip(), 16 * 64, 12 * 64)
+    let toast_spec: morph.MorphRecipeSpec = morph.MorphRecipeSpec(key: scene.key(11, 1), parent: root, content: toast_text, layout: toast_layout, kind: morph.recipe_kind_toast(), action: 0, state: morph.state_default_id(), width: toast_width, height: 48 * 64, flags: 0)
+    let toast: scene.NodeRef = morph.recipe_draft(window.scene, tokens, context, toast_spec)
+    var inspector_button: scene.NodeRef = scene.ref_none()
+    var inspector_panel: scene.NodeRef = scene.ref_none()
+    if core.surface_inspector_enabled():
+        let view_inspector_controller: StudioInspectorController = StudioInspectorController(open: inspector_open, key_hi: 0, key_lo: 0)
+        let inspector_nodes: StudioInspectorNodes = draft_studio_inspector_nodes(view_inspector_controller, window, layout_words, tokens, context, root, toolbar, command_x, command_y, command_height, status_y, toolbar_height, viewport_width, inspector_content)
+        inspector_button = inspector_nodes.button
+        inspector_panel = inspector_nodes.panel
+    if scene.node_ref_is_none(toolbar) || scene.node_ref_is_none(rail) || scene.node_ref_is_none(tree) || scene.node_ref_is_none(tabs) || scene.node_ref_is_none(editor) || scene.node_ref_is_none(diagnostics) || scene.node_ref_is_none(status) || scene.node_ref_is_none(command) || state.palette_open && scene.node_ref_is_none(palette_panel) || scene.node_ref_is_none(toast) || core.surface_inspector_enabled() && scene.node_ref_is_none(inspector_button) || core.surface_inspector_enabled() && inspector_open && scene.node_ref_is_none(inspector_panel):
+        return 0

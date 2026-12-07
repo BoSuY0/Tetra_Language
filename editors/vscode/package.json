@@ -1,0 +1,43 @@
+{
+  "name": "tetra-language",
+  "displayName": "Tetra Language",
+  "description": "Language support for Tetra projects",
+  "version": "0.1.0",
+  "publisher": "tetra-language",
+  "engines": {"vscode": "^1.85.0"},
+  "categories": ["Programming Languages", "Debuggers", "Formatters"],
+  "main": "./extension.js",
+  "scripts": {"test": "node --test"},
+  "activationEvents": ["onDebugResolve:lldb", "onDebugResolve:cppdbg"],
+  "capabilities": {"untrustedWorkspaces": {"supported": false}},
+  "dependencies": {"vscode-languageclient": "^9.0.1"},
+  "contributes": {
+    "languages": [{
+      "id": "tetra",
+      "aliases": ["Tetra", "tetra"],
+      "extensions": [".t4", ".tetra", ".t4i"],
+      "filenames": ["Capsule.t4", "Tetra.capsule", "Tetra.workspace"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "tetra",
+      "scopeName": "source.tetra",
+      "path": "./syntaxes/tetra.tmLanguage.json"
+    }],
+    "configuration": {
+      "title": "Tetra",
+      "properties": {
+        "tetra.executable": {
+          "type": "string",
+          "default": "tetra",
+          "description": "Path to the Tetra CLI. Defaults to tetra on PATH.",
+          "scope": "machine"
+        }
+      }
+    },
+    "commands": [
+      {"command": "tetra.debugLLDB", "title": "Tetra: Debug Project with CodeLLDB"},
+      {"command": "tetra.debugCpp", "title": "Tetra: Debug Project with C/C++"}
+    ]
+  }
+}

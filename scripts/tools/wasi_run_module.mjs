@@ -6,7 +6,7 @@ import { WASI } from 'node:wasi';
 
 const wasmPath = process.argv[2];
 if (!wasmPath) {
-  console.error('usage: node scripts/tools/wasi_run_module.mjs <module.wasm>');
+  console.error('usage: node scripts/tools/wasi_run_module.mjs <module.wasm> [args...]');
   process.exit(2);
 }
 
@@ -14,7 +14,7 @@ try {
   const bytes = fs.readFileSync(wasmPath);
   const wasi = new WASI({
     version: 'preview1',
-    args: [wasmPath],
+    args: process.argv.slice(2),
     env: process.env,
     preopens: {},
   });

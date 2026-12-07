@@ -40,3 +40,13 @@ func (flags buildOptimizationFlags) level() (compiler.OptimizationLevel, error) 
 	}
 	return level, nil
 }
+
+func (flags buildOptimizationFlags) args() []string {
+	var args []string
+	for _, option := range flags {
+		if *option.enabled {
+			args = append(args, "-"+option.name)
+		}
+	}
+	return args
+}

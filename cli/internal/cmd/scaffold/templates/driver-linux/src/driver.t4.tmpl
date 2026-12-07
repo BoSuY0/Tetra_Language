@@ -1,0 +1,11 @@
+module driver
+import lib.sys.linux as linux
+
+func main() -> Int
+uses io, link:
+    let fd = linux.eventfd(0u32, linux.EFD_CLOEXEC as u32)
+    if fd < 0i64:
+        return 1
+    if linux.close(fd) != 0i64:
+        return 2
+    return 0

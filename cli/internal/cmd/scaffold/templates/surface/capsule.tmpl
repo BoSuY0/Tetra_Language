@@ -1,0 +1,10 @@
+manifest "tetra.capsule.v1"
+capsule %s:
+    id "tetra://surface-apps/%s"
+    version "0.1.0"
+    entry "src/main.tetra"
+    source "src"
+    source "design"
+    target "%s"
+    target "wasm32-web"
+    permission "io"

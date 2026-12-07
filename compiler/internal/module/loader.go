@@ -1,6 +1,7 @@
 package module
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,12 +24,20 @@ type World struct {
 	InterfaceHashes  map[string]string
 	Files            []*frontend.FileAST
 	ByModule         map[string]*frontend.FileAST
+	primaryWins      bool
+	overlay          map[string][]byte
+	ctx              context.Context
 }
 
 type LoadOptions struct {
 	Root            string
 	SourceRoots     []string
 	DependencyRoots []ModuleRoot
+	// PrimaryWins lets generated modules replace matching on-disk dependency modules.
+	PrimaryWins bool
+	// Overlay contains unsaved source buffers keyed by absolute path. Builds use disk.
+	Overlay map[string][]byte
+	Context context.Context
 }
 
 type ModuleRoot struct {
@@ -49,12 +58,15 @@ func LoadWorld(entryPath string) (*World, error) {
 }
 
 func LoadWorldOpt(entryPath string, opt LoadOptions) (*World, error) {
+	if opt.Context != nil && opt.Context.Err() != nil {
+		return nil, opt.Context.Err()
+	}
 	absEntry, err := filepath.Abs(entryPath)
 	if err != nil {
 		return nil, fmt.Errorf("resolve entry path: %w", err)
 	}
 
-	entryFile, err := parseModuleFileSetFromPath(absEntry)
+	entryFile, err := parseModuleFileSetFromPath(absEntry, opt.Overlay)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +125,9 @@ func LoadWorldOpt(entryPath string, opt LoadOptions) (*World, error) {
 		InterfaceHashes:  map[string]string{},
 		Files:            []*frontend.FileAST{entryFile},
 		ByModule:         map[string]*frontend.FileAST{},
+		primaryWins:      opt.PrimaryWins,
+		overlay:          opt.Overlay,
+		ctx:              opt.Context,
 	}
 	world.ByModule[entryFile.Module] = entryFile
 
@@ -142,6 +157,9 @@ func (w *World) loadModule(
 	sourceRoots []string,
 	dependencyRoots []ModuleRoot,
 ) error {
+	if w.ctx != nil && w.ctx.Err() != nil {
+		return w.ctx.Err()
+	}
 	switch state[module] {
 	case loadStateVisiting:
 		return fmt.Errorf("import cycle detected at '%s'", module)
@@ -150,16 +168,11 @@ func (w *World) loadModule(
 	}
 	state[module] = loadStateVisiting
 
-	path, isInterface, err := resolveModulePath(
-		root,
-		module,
-		sourceRoots,
-		dependencyRoots,
-	)
+	path, isInterface, err := w.resolveSource(root, module, sourceRoots, dependencyRoots)
 	if err != nil {
 		return fmt.Errorf("load module '%s': %w", module, err)
 	}
-	file, err := parseModuleFileSetFromPath(path)
+	file, err := parseModuleFileSetFromPath(path, w.overlay)
 	if err != nil {
 		return fmt.Errorf("load module '%s': %w", module, err)
 	}
@@ -207,6 +220,18 @@ func (w *World) loadModule(
 	return nil
 }
 
+func (w *World) resolveSource(
+	root, name string, sourceRoots []string, dependencies []ModuleRoot,
+) (string, bool, error) {
+	if w.primaryWins {
+		path, iface, found, err := resolveModulePathInRoot(root, name, sourceRoots)
+		if err != nil || found {
+			return path, iface, err
+		}
+	}
+	return resolveModulePath(root, name, sourceRoots, dependencies, w.overlay)
+}
+
 func parseFileFromPath(path string) (*frontend.FileAST, error) {
 	src, err := os.ReadFile(path)
 	capture.Read(path, src, err)
@@ -242,8 +267,14 @@ func parseModuleSource(path string, src []byte) (*frontend.FileAST, error) {
 	return file, nil
 }
 
-func parseModuleFileSetFromPath(path string) (*frontend.FileAST, error) {
-	file, err := parseFileFromPath(path)
+func parseModuleFileSetFromPath(path string, overlay map[string][]byte) (*frontend.FileAST, error) {
+	parse := func(path string) (*frontend.FileAST, error) {
+		if buffer, ok := overlay[path]; ok {
+			return parseModuleSource(path, buffer)
+		}
+		return parseFileFromPath(path)
+	}
+	file, err := parse(path)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +290,7 @@ func parseModuleFileSetFromPath(path string) (*frontend.FileAST, error) {
 	}
 	fragments := make([]*frontend.FileAST, 0, len(fragmentPaths))
 	for _, fragmentPath := range fragmentPaths {
-		fragment, err := parseFileFromPath(fragmentPath)
+		fragment, err := parse(fragmentPath)
 		if err != nil {
 			return nil, fmt.Errorf("load module fragment '%s': %w", fragmentPath, err)
 		}
@@ -418,8 +449,9 @@ func resolveModulePath(
 	root, module string,
 	sourceRoots []string,
 	dependencyRoots []ModuleRoot,
+	overlay map[string][]byte,
 ) (string, bool, error) {
-	matches, err := resolveModuleMatchesInRoot(root, module, sourceRoots)
+	matches, err := resolveModuleMatchesInRoot(root, module, sourceRoots, overlay)
 	if err != nil {
 		return "", false, err
 	}
@@ -431,6 +463,7 @@ func resolveModulePath(
 			depRoot.Root,
 			module,
 			depRoot.SourceRoots,
+			overlay,
 		)
 		if err != nil {
 			return "", false, err
@@ -443,7 +476,9 @@ func resolveModulePath(
 			if !depRoot.StdlibFallback {
 				continue
 			}
-			matches, err = resolveModuleMatchesInRoot(depRoot.Root, module, depRoot.SourceRoots)
+			matches, err = resolveModuleMatchesInRoot(
+				depRoot.Root, module, depRoot.SourceRoots, overlay,
+			)
 			if err != nil {
 				return "", false, err
 			}
@@ -485,6 +520,7 @@ type modulePathMatch struct {
 func resolveModuleMatchesInRoot(
 	root, module string,
 	sourceRoots []string,
+	overlay map[string][]byte,
 ) ([]modulePathMatch, error) {
 	moduleCandidates := moduleLoadCandidateRelPaths(module)
 	sourceCandidates := cleanSourceRoots(sourceRoots)
@@ -495,8 +531,11 @@ func resolveModuleMatchesInRoot(
 	for _, sourceRoot := range sourceCandidates {
 		for _, rel := range moduleCandidates {
 			path := filepath.Join(root, sourceRoot, rel)
-			_, err := os.Stat(path)
-			capture.Lookup(path, err)
+			var err error
+			if _, open := overlay[path]; !open {
+				_, err = os.Stat(path)
+				capture.Lookup(path, err)
+			}
 			if err == nil {
 				matches = append(matches, modulePathMatch{
 					Path:        path,

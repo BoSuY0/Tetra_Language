@@ -1,0 +1,15 @@
+    var theme_id: Int = morph.theme_graphite_id()
+    var contrast_id: Int = morph.contrast_standard_id()
+    if state.theme == 1:
+        theme_id = morph.theme_light_id()
+    else if state.theme == 2:
+        contrast_id = morph.contrast_high_id()
+    var density_id: Int = morph.density_normal_id()
+    if state.density == 0:
+        density_id = morph.density_compact_id()
+    else if state.density == 2:
+        density_id = morph.density_comfortable_id()
+        scaled_control_height = scaled_control_height + 8 * 64
+    if state.density == 0:
+        scaled_control_height = scaled_control_height - 4 * 64
+    let context: morph.TokenContext = morph.token_context_scaled(theme_id, contrast_id, density_id, 0, morph.state_default_id(), text_scale_16_16)

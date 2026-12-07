@@ -162,7 +162,7 @@ uses io:
 | Compiler profile | `v0.4.0` local compiler/tooling profile |
 | Release truth | `docs/spec/core/current_supported_surface.md` |
 | Core CLI workflow | `check`, `build` |
-| Tooling commands | `run`, `fmt`, `test`, `doc`, `doctor`, `targets`, `features`, `formats`, `lsp`, `workspace`, `smoke`, `eco` |
+| [Developer tools](docs/tooling/developer_workflows.md) | CLI, editors, and package management |
 | Memory/Islands evidence | `MemoryFactGraph`, `tetra.memory-report.v1`, `validate-island-proof`, `--islands-debug`, proof-fuzz, leak/resource, and integrated `memory-islands-surface-production-gate.sh` evidence; no broad "Memory 100%" claim |
 | Async/tasks/actors | current local async/task/actor behavior with explicit support boundaries |
 | Targets | `linux-x64` is the production Linux baseline; macOS/Windows are build-only unless target evidence says otherwise |

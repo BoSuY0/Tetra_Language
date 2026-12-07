@@ -1,0 +1,58 @@
+{
+  "name": "Tetra",
+  "scopeName": "source.tetra",
+  "patterns": [
+    {"include": "#comment"}, {"include": "#string"}, {"include": "#definition"},
+    {"include": "#literal"}, {"include": "#keyword"}, {"include": "#types"},
+    {"include": "#operator"}
+  ],
+  "repository": {
+    "comment": {"patterns": [
+      {"name": "comment.line.documentation.tetra", "match": "///.*$"},
+      {"name": "comment.line.double-slash.tetra", "match": "//.*$"},
+      {"name": "comment.line.number-sign.tetra", "match": "^\\s*#.*$"},
+      {"name": "comment.block.tetra", "begin": "/\\*", "end": "\\*/"}
+    ]},
+    "string": {"patterns": [
+      {"name": "string.quoted.double.tetra", "begin": "\"", "end": "\"", "patterns": [
+        {"name": "constant.character.escape.tetra", "match": "\\\\."}
+      ]},
+      {"name": "string.quoted.single.tetra", "match": "'(?:\\\\.|[^'\\\\])'"}
+    ]},
+    "definition": {"patterns": [
+      {"match": "\\b(func)\\s+([A-Za-z_][A-Za-z_0-9]*)", "captures": {
+        "1": {"name": "storage.type.function.tetra"},
+        "2": {"name": "entity.name.function.tetra"}
+      }},
+      {"match": "\\b(struct|state|enum|type|actor|protocol)\\s+([A-Za-z_][A-Za-z_0-9]*)",
+        "captures": {"1": {"name": "storage.type.tetra"},
+          "2": {"name": "entity.name.type.tetra"}}},
+      {"name": "meta.annotation.tetra", "match": "@[A-Za-z_][A-Za-z_0-9]*"}
+    ]},
+    "literal": {"patterns": [
+      {"name": "constant.language.tetra", "match": "\\b(true|false|none)\\b"},
+      {"name": "constant.numeric.tetra",
+        "match": "\\b(?:0x[0-9A-Fa-f_]+|0b[01_]+|[0-9][0-9_]*(?:\\.[0-9_]+)?)",
+        "patterns": []}
+    ]},
+    "keyword": {"patterns": [
+      {"name": "keyword.control.tetra",
+        "match": "\\b(if|else|elif|match|case|for|in|while|loop|return|break|continue)\\b"},
+      {"name": "keyword.control.exception.tetra",
+        "match": "\\b(try|catch|throw|throws|defer)\\b"},
+      {"name": "storage.modifier.tetra",
+        "match": "\\b(pub|private|unsafe|extern|uses|mut|ref|move|export)\\b"},
+      {"name": "keyword.other.tetra",
+        "match": "\\b(let|var|const|impl|extend|test|expect|module|import|as|fn|asm)\\b"},
+      {"name": "keyword.other.manifest.tetra",
+        "match": "\\b(capsule|manifest|source|workspace|member|permission|dependency|target)\\b"}
+    ]},
+    "types": {"patterns": [
+      {"name": "support.type.primitive.tetra",
+        "match": "\\b(Int|Bool|String|str|bool|usize|isize|[iuf](?:8|16|32|64|128))\\b"}
+    ]},
+    "operator": {"patterns": [
+      {"name": "keyword.operator.tetra", "match": "->|=>|==|!=|<=|>=|&&|\\|\\||[-+*/=%!&|<>?]"}
+    ]}
+  }
+}

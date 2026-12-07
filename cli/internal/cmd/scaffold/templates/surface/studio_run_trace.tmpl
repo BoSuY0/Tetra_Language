@@ -1,0 +1,4 @@
+    let app_status: Int = run_studio_application(-1)
+    if app_status != scene.error_ok():
+        return app_status
+    let result: scene.UpdateResult = scene.update_unchanged()

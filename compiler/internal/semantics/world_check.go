@@ -1,6 +1,7 @@
 package semantics
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"slices"
@@ -44,6 +45,7 @@ func Check(prog *frontend.Program) (*CheckedProgram, error) {
 }
 
 type CheckOptions struct {
+	Context                     context.Context `json:"-"`
 	RequireMain                 bool
 	EnableILP32NativeScalars    bool
 	TargetTriple                string
@@ -86,6 +88,9 @@ func CheckWorld(world *module.World) (*CheckedProgram, error) {
 }
 
 func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, error) {
+	if err := opt.cancellation(); err != nil {
+		return nil, err
+	}
 	if world == nil || len(world.Files) == 0 {
 		return nil, fmt.Errorf("no functions found")
 	}
@@ -97,6 +102,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	freestanding := opt.TargetTriple == "x86_64-freestanding" ||
 		opt.TargetTriple == "i386-freestanding"
 	for _, file := range world.Files {
+		if err := opt.cancellation(); err != nil {
+			return nil, err
+		}
 		if len(file.GlobalAssembly) != 0 && !freestanding {
 			return nil, fmt.Errorf("%s: global_asm requires a freestanding x86 target", file.Path)
 		}
@@ -1927,6 +1935,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			functionParamSecretTaint,
 		)
 		for _, scc := range interproceduralPlan.SCCs {
+			if err := opt.cancellation(); err != nil {
+				return nil, err
+			}
 			for iter := 0; iter < semanticsflow.MaxInterproceduralSCCIterations; iter++ {
 				beforeDigests, err := semanticInterproceduralDigestVector(
 					scc,
@@ -3074,4 +3085,11 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		}
 	}
 	return &checked, nil
+}
+
+func (opt CheckOptions) cancellation() error {
+	if opt.Context != nil {
+		return opt.Context.Err()
+	}
+	return nil
 }

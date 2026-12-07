@@ -1,4 +1,4 @@
-package main
+package lsp
 
 import (
 	"strings"
@@ -8,9 +8,9 @@ import (
 // The minimal LSP server uses the mandatory, default position encoding.
 const lspPositionEncodingUTF16 = "utf-16"
 
-// lspTextLines keeps byte columns relative to the compiler's LF-delimited lines.
+// TextLines keeps byte columns relative to the compiler's LF-delimited lines.
 // A CR in a CRLF terminator is not part of an LSP line's character offsets.
-func lspTextLines(text string) []string {
+func TextLines(text string) []string {
 	lines := strings.Split(text, "\n")
 	for i := 0; i+1 < len(lines); i++ {
 		lines[i] = strings.TrimSuffix(lines[i], "\r")
@@ -18,10 +18,10 @@ func lspTextLines(text string) []string {
 	return lines
 }
 
-// lspUTF16CharacterToByteOffset converts a wire character offset to a byte
+// UTF16CharacterToByteOffset converts a wire character offset to a byte
 // offset in one line. Offsets past the line clamp to its end. An offset inside
 // a surrogate pair has no corresponding UTF-8 boundary and returns false.
-func lspUTF16CharacterToByteOffset(line string, character int) (int, bool) {
+func UTF16CharacterToByteOffset(line string, character int) (int, bool) {
 	if character < 0 {
 		return 0, false
 	}
@@ -41,10 +41,10 @@ func lspUTF16CharacterToByteOffset(line string, character int) (int, bool) {
 	return len(line), true
 }
 
-// lspByteOffsetToUTF16Character converts a compiler or textual byte column to
+// ByteOffsetToUTF16Character converts a compiler or textual byte column to
 // a wire character offset. It clamps to the line and rounds down at a partial
 // UTF-8 code point. Invalid UTF-8 bytes count as replacement characters.
-func lspByteOffsetToUTF16Character(line string, byteOffset int) int {
+func ByteOffsetToUTF16Character(line string, byteOffset int) int {
 	return lspUTF16CharacterAtByteOffset(line, byteOffset, false)
 }
 
@@ -78,11 +78,11 @@ func lspUTF16RuneWidth(r rune) int {
 	return 1
 }
 
-// lspByteRangeToUTF16Range converts a same-line byte range to its wire form.
+// ByteRangeToUTF16Range converts a same-line byte range to its wire form.
 // Non-empty ranges cover whole code points, including a one-byte compiler
 // diagnostic at an emoji. Empty edit ranges stay empty. Out-of-document
 // compiler positions clamp to the document end.
-func lspByteRangeToUTF16Range(
+func ByteRangeToUTF16Range(
 	lines []string,
 	line int,
 	startByte int,
@@ -112,7 +112,7 @@ func lspByteRangeToUTF16Range(
 	if endByte > len(lineText) {
 		endByte = len(lineText)
 	}
-	start := lspByteOffsetToUTF16Character(lineText, startByte)
+	start := ByteOffsetToUTF16Character(lineText, startByte)
 	end := lspUTF16CharacterAtByteOffset(lineText, endByte, endByte > startByte)
 	return map[string]any{
 		"start": map[string]int{"line": line, "character": start},
@@ -120,16 +120,16 @@ func lspByteRangeToUTF16Range(
 	}
 }
 
-func lspUTF16DocumentEnd(text string) (int, int) {
-	lines := lspTextLines(text)
+func UTF16DocumentEnd(text string) (int, int) {
+	lines := TextLines(text)
 	last := len(lines) - 1
-	return last, lspByteOffsetToUTF16Character(lines[last], len(lines[last]))
+	return last, ByteOffsetToUTF16Character(lines[last], len(lines[last]))
 }
 
-// lspTextualDocumentCodeMasks excludes strings and comments without changing
+// DocumentCodeMasks excludes strings and comments without changing
 // byte offsets. State crosses line boundaries for strings and non-nesting block
 // comments. The mask stays conservative for an unterminated string or comment.
-func lspTextualDocumentCodeMasks(text string) [][]bool {
+func DocumentCodeMasks(text string) [][]bool {
 	mask := make([]bool, len(text))
 	inString := false
 	escaped := false
@@ -178,7 +178,7 @@ func lspTextualDocumentCodeMasks(text string) [][]bool {
 		mask[i] = true
 	}
 
-	lines := lspTextLines(text)
+	lines := TextLines(text)
 	lineMasks := make([][]bool, len(lines))
 	offset := 0
 	for i, line := range lines {
@@ -194,12 +194,12 @@ func lspTextualDocumentCodeMasks(text string) [][]bool {
 	return lineMasks
 }
 
-// lspDocumentCodeLines preserves each line's byte columns while blanking
+// DocumentCodeLines preserves each line's byte columns while blanking
 // strings and comments. Textual declaration checks and code-action insertion
 // searches can use these lines without reading comment or string contents.
-func lspDocumentCodeLines(text string) []string {
-	lines := lspTextLines(text)
-	masks := lspTextualDocumentCodeMasks(text)
+func DocumentCodeLines(text string) []string {
+	lines := TextLines(text)
+	masks := DocumentCodeMasks(text)
 	for i, line := range lines {
 		code := []byte(line)
 		for column, isCode := range masks[i] {

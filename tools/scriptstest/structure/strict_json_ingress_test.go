@@ -17,8 +17,6 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 		"external commands preflight reports before entering this core"
 	schemaSniffReason := "bounded truncated-prefix schema sniffing is not a " +
 		"full-document ingress decoder"
-	lspReason := "LSP JSON-RPC wire semantics are intentionally governed by encoding/json " +
-		"and are outside report-validator strictness"
 	v1KernelReason := "the V1 execution kernel applies its frozen closed RFC 8785 " +
 		"canonical decoder before typed projection"
 	sharedCanonicalReason := "the shared RFC 8785 decoder owns duplicate-key " +
@@ -80,7 +78,6 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 		"tools/internal/roadmapschemastore/current_v2.go":         roadmapCurrentV2Reason,
 	}
 	permissiveUnmarshalAllowlist := map[string]string{
-		"cli/cmd/tetra/tetra_lsp_smoke.go":                          lspReason,
 		"tools/internal/v1roadmapexec/capture/main.go":              v1KernelReason,
 		"tools/internal/v1roadmapexec/controller/capture.go":        v1KernelReason,
 		"tools/internal/v1roadmapexec/freeze/coordinator.go":        v1KernelReason,

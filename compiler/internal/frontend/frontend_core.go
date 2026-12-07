@@ -126,9 +126,10 @@ type FuncDecl struct {
 }
 
 type TestDecl struct {
-	At   Position
-	Name string
-	Body []Stmt
+	At        Position
+	Name      string
+	Body      []Stmt
+	Benchmark bool
 }
 
 func (d *TestDecl) Pos() Position {
@@ -2813,6 +2814,18 @@ func (p *parser) parseFile() (*FileAST, error) {
 					return nil, err
 				}
 				file.Funcs = append(file.Funcs, fn)
+				continue
+			case "bench":
+				if public {
+					return nil, diagnosticErrorf(p.cur.pos, "pub cannot apply to benchmarks")
+				}
+				seenFunc = true
+				bench, err := p.parseTestDecl()
+				if err != nil {
+					return nil, err
+				}
+				bench.Benchmark = true
+				file.Tests = append(file.Tests, bench)
 				continue
 			case "property":
 				if seenFunc || seenActor {

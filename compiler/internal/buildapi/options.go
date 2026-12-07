@@ -85,6 +85,7 @@ type BuildOptions struct {
 	ProjectRoot                                      string
 	SourceRoots                                      []string
 	DependencyRoots                                  []module.ModuleRoot
+	PrimaryModuleOverrides                           bool
 	InterfaceOnly                                    bool
 }
 

@@ -12,7 +12,11 @@ type compilerOperation struct {
 }
 
 func beginCompilerOperation(hook string) (compilerOperation, error) {
-	lease, err := compilergate.Enter(context.Background(), hook)
+	return beginCompilerOperationContext(context.Background(), hook)
+}
+
+func beginCompilerOperationContext(ctx context.Context, hook string) (compilerOperation, error) {
+	lease, err := compilergate.Enter(ctx, hook)
 	return compilerOperation{lease}, err
 }
 

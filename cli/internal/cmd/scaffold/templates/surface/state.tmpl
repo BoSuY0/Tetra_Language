@@ -1,0 +1,12 @@
+struct State:
+    revision: Int
+
+enum Action:
+    case activate
+
+func init() -> State:
+    return State(revision: 0)
+
+func update(state: inout State, action: Action) -> scene.UpdateResult:
+    state.revision = state.revision + 1
+    return scene.update_result(1, 0, 0, 0, false, 0, 0, state.revision)
