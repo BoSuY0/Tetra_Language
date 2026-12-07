@@ -190,6 +190,9 @@ func (r *packageResolution) list(id string) ([]ecopm.Candidate, error) {
 	if origin == "" && pin.Release != nil {
 		origin = pin.Origin
 	}
+	if origin == "" {
+		return nil, fmt.Errorf("missing dependency %s: set TETRA_REGISTRY or restore its lock", id)
+	}
 	registry, err := ecopm.OpenRegistry(origin)
 	if err != nil {
 		return nil, err

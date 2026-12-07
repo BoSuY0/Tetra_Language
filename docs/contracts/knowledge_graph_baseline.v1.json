@@ -31,7 +31,7 @@
       "tool": "codegraph",
       "category": "go_call_impact",
       "argv": ["callers", "BuildFileWithStatsOpt", "--limit", "2000", "--json"],
-      "expected_anchors": ["cli/cmd/tetra/tetra_eco.go"]
+      "expected_anchors": ["cli/cmd/tetra/eco_artifacts.go"]
     },
     {
       "id": "go-tests-compiler-facade",
