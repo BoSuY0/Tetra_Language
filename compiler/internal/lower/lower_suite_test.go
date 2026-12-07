@@ -18722,6 +18722,7 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 		ir.IRCollectionSwap:           1,
 		ir.IRCollectionTransfer:       1,
 		ir.IRCollectionDropPrefix:     1,
+		ir.IRCollectionSlotLive:       1,
 		ir.IRIslandNew:                1,
 		ir.IRIslandMakeSliceU8:        1,
 		ir.IRIslandMakeSliceU16:       1,
@@ -18951,6 +18952,25 @@ func TestVerifyCollectionInstructionV1(t *testing.T) {
 				return instr
 			}(),
 			want: "collection put lacks Memory authority",
+		},
+		{
+			name: "slot_live_layout",
+			instr: func() ir.IRInstr {
+				instr := ownedLayout
+				instr.Kind = ir.IRCollectionSlotLive
+				instr.CollectionLiveOffsets = nil
+				return instr
+			}(),
+			want: "slot live check requires a flat heap-owned record",
+		},
+		{
+			name: "slot_live_authority",
+			instr: func() ir.IRInstr {
+				instr := ownedLayout
+				instr.Kind = ir.IRCollectionSlotLive
+				return instr
+			}(),
+			want: "slot live check lacks Memory authority",
 		},
 	}
 	for _, test := range tests {

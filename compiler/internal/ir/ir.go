@@ -400,6 +400,8 @@ const (
 	IRCollectionTransfer
 	// IRCollectionDropPrefix retires a bounds-checked prefix without freeing its backing.
 	IRCollectionDropPrefix
+	// IRCollectionSlotLive tests whether all owner records in a checked slot are live.
+	IRCollectionSlotLive
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )

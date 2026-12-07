@@ -91,17 +91,5 @@ func emitCollectionTransfer(
 	e.ImulRcxImm32(stride / 8)
 	e.XorEaxEax()
 	e.RepStosq()
-	done := e.JmpRel32()
-	for _, branch := range fail {
-		if err := x64.PatchRel32(e.Buf, branch, len(e.Buf)); err != nil {
-			return err
-		}
-	}
-	if err := abi.EmitExit(e, 1, depth, imports); err != nil {
-		return err
-	}
-	if err := x64.PatchRel32(e.Buf, empty, len(e.Buf)); err != nil {
-		return err
-	}
-	return x64.PatchRel32(e.Buf, done, len(e.Buf))
+	return finishCollectionOperation(e, fail, []int{e.JmpRel32(), empty}, depth, abi, imports)
 }

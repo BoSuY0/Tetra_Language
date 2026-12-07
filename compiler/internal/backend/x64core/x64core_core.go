@@ -2274,23 +2274,27 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				if err := x64.PatchRel32(e.Buf, doneAt, doneOff); err != nil {
 					return err
 				}
-			case ir.IRCollectionSwap, ir.IRCollectionTransfer:
+			case ir.IRCollectionSwap, ir.IRCollectionTransfer, ir.IRCollectionSlotLive:
 				if !instr.RequiresMemDomain || !fn.RequiresMemDomain ||
 					instr.MemoryDomainLocal != fn.MemoryDomainLocal ||
 					instr.AllocatorAuthorityLocal != fn.AllocatorAuthorityLocal {
-					return fmt.Errorf("x64 backend: collection movement lacks its memory binding")
+					return fmt.Errorf("x64 backend: collection access lacks its memory binding")
 				}
-				popped, _, _ := ir.StackEffect(&instr)
+				popped, pushed, _ := ir.StackEffect(&instr)
 				if err := pop(popped); err != nil {
 					return err
 				}
 				emit := emitCollectionSwap
-				if instr.Kind == ir.IRCollectionTransfer {
+				switch instr.Kind {
+				case ir.IRCollectionTransfer:
 					emit = emitCollectionTransfer
+				case ir.IRCollectionSlotLive:
+					emit = emitCollectionSlotLive
 				}
 				if err := emit(e, instr, stackDepth, abi, importPatches); err != nil {
 					return err
 				}
+				push(pushed)
 			case ir.IRCollectionDropPrefix:
 				if !instr.RequiresMemDomain || !fn.RequiresMemDomain ||
 					instr.MemoryDomainLocal != fn.MemoryDomainLocal ||

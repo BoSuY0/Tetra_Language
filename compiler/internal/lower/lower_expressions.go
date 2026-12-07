@@ -2164,9 +2164,11 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.slice_prefix":
 		return l.lowerManagedSlicePrefix(e)
 	case "core.collection_swap":
-		return l.lowerCollectionMove(e, ir.IRCollectionSwap)
-	case "core.collection_transfer":
-		return l.lowerCollectionMove(e, ir.IRCollectionTransfer)
+		return l.lowerCollectionOperation(e, ir.IRCollectionSwap)
+	case "core.collection_transfer", "core.__collection_relocate_internal":
+		return l.lowerCollectionOperation(e, ir.IRCollectionTransfer)
+	case "core.__collection_slot_live_internal":
+		return l.lowerCollectionOperation(e, ir.IRCollectionSlotLive)
 	case "core.__collection_drop_prefix_internal", "core.__collection_drop_span_internal":
 		return l.lowerCollectionDrop(e, e.Name == "core.__collection_drop_span_internal")
 	case "core.start_async":

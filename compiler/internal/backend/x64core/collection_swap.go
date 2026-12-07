@@ -86,7 +86,50 @@ func emitCollectionSwap(
 	if err := x64.PatchRel32(e.Buf, e.JnzRel32(), loop); err != nil {
 		return err
 	}
-	done := e.JmpRel32()
+	return finishCollectionOperation(e, fail, []int{e.JmpRel32()}, depth, abi, imports)
+}
+
+func emitCollectionSlotLive(
+	e *x64.Emitter,
+	instr ir.IRInstr,
+	depth int,
+	abi x64abi.ABI,
+	imports *[]x64obj.ImportPatch,
+) error {
+	if err := validateFlatHeapCollectionLayout(instr); err != nil {
+		return err
+	}
+	if len(instr.CollectionLiveOffsets) == 0 {
+		return fmt.Errorf("x64 backend: slot live check requires owner records")
+	}
+	e.PopRdx() // Slot index.
+	e.PopRcx() // Backing length.
+	e.PopRax() // Backing data.
+	e.TestEcxEcx()
+	fail := []int{e.JlRel32()}
+	e.CmpEdxEcx()
+	fail = append(fail, e.JaeRel32())
+	e.ImulRdxImm32(instr.CollectionStride)
+	e.AddRaxRdx()
+	e.MovRsiRax()
+	// A flat record is fully live or vacant. Refuse inconsistent flags.
+	e.MovRaxFromRsiDisp(int32(instr.CollectionLiveOffsets[0]))
+	e.MovEcxImm32(1)
+	e.CmpRaxRcx()
+	fail = append(fail, e.JaRel32())
+	e.MovR8Rax()
+	for _, offset := range instr.CollectionLiveOffsets[1:] {
+		e.MovRaxFromRsiDisp(int32(offset))
+		e.CmpRaxR8()
+		fail = append(fail, e.JnzRel32())
+	}
+	e.PushRax()
+	return finishCollectionOperation(e, fail, []int{e.JmpRel32()}, depth, abi, imports)
+}
+
+func finishCollectionOperation(
+	e *x64.Emitter, fail, done []int, depth int, abi x64abi.ABI, imports *[]x64obj.ImportPatch,
+) error {
 	for _, branch := range fail {
 		if err := x64.PatchRel32(e.Buf, branch, len(e.Buf)); err != nil {
 			return err
@@ -95,5 +138,10 @@ func emitCollectionSwap(
 	if err := abi.EmitExit(e, 1, depth, imports); err != nil {
 		return err
 	}
-	return x64.PatchRel32(e.Buf, done, len(e.Buf))
+	for _, branch := range done {
+		if err := x64.PatchRel32(e.Buf, branch, len(e.Buf)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

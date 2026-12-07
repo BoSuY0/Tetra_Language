@@ -176,6 +176,7 @@ var budgetChargeTable = []budgetCharge{
 	{kind: ir.IRCollectionSwap, cost: 1},
 	{kind: ir.IRCollectionTransfer, cost: 1},
 	{kind: ir.IRCollectionDropPrefix, cost: 1},
+	{kind: ir.IRCollectionSlotLive, cost: 1},
 	{kind: ir.IRIslandNew, cost: 1},
 	{kind: ir.IRIslandMakeSliceU8, cost: 1},
 	{kind: ir.IRIslandMakeSliceU16, cost: 1},
@@ -12321,6 +12322,7 @@ func VerifyFunc(fn ir.IRFunc) error {
 func verifyCollectionInstructionV1(fn ir.IRFunc, index int, instr *ir.IRInstr) error {
 	if instr.Kind != ir.IRCollectionMakeV1 && instr.Kind != ir.IRCollectionLoadV1 &&
 		instr.Kind != ir.IRCollectionTakeV1 && instr.Kind != ir.IRCollectionPutV1 &&
+		instr.Kind != ir.IRCollectionSlotLive &&
 		(instr.Kind != ir.IRDropOwned || instr.CollectionStride == 0) {
 		return nil
 	}
@@ -12357,6 +12359,11 @@ func verifyCollectionInstructionV1(fn ir.IRFunc, index int, instr *ir.IRInstr) e
 		return nil
 	}
 	leaves := len(instr.CollectionLiveOffsets)
+	if instr.Kind == ir.IRCollectionSlotLive && (leaves == 0 ||
+		instr.CollectionOptionalV4 != nil || instr.CollectionEnumV7 != nil ||
+		instr.CollectionNestedV7 != nil || len(instr.CollectionIslandLeavesV12) != 0) {
+		return verifyError(fn, index, "slot live check requires a flat heap-owned record")
+	}
 	if leaves == 0 && !collectionLeaflessEnumInstrV15(*instr) {
 		return verifyError(fn, index, "owned collection element has no live-state table")
 	}
@@ -12391,6 +12398,15 @@ func verifyCollectionInstructionV1(fn ir.IRFunc, index int, instr *ir.IRInstr) e
 	}
 	validLocal := func(local int) bool {
 		return local >= 0 && local < fn.LocalSlots
+	}
+	if instr.Kind == ir.IRCollectionSlotLive {
+		if !instr.RequiresMemDomain || !fn.RequiresMemDomain ||
+			!validLocal(instr.MemoryDomainLocal) || !validLocal(instr.AllocatorAuthorityLocal) ||
+			instr.MemoryDomainLocal != fn.MemoryDomainLocal ||
+			instr.AllocatorAuthorityLocal != fn.AllocatorAuthorityLocal {
+			return verifyError(fn, index, "slot live check lacks Memory authority")
+		}
+		return nil
 	}
 	if instr.Kind == ir.IRCollectionTakeV1 {
 		if len(instr.CollectionTokenLocals) != leaves {

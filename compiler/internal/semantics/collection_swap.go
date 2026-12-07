@@ -10,6 +10,8 @@ import (
 const (
 	collectionSwapBuiltin          = "core.collection_swap"
 	collectionTransferBuiltin      = "core.collection_transfer"
+	collectionRelocateBuiltin      = "core.__collection_relocate_internal"
+	collectionSlotLiveBuiltin      = "core.__collection_slot_live_internal"
 	collectionDropPrefixBuiltin    = "core.__collection_drop_prefix_internal"
 	collectionDropSpanBuiltin      = "core.__collection_drop_span_internal"
 	CollectionCapacityLimitBuiltin = "core.collection_capacity_limit"
@@ -124,12 +126,19 @@ func collectionMoveSignature(
 			call.At, "collection_transfer requires heap-owned collection elements",
 		)
 	}
+	sparse := builtin == collectionRelocateBuiltin || builtin == collectionSlotLiveBuiltin
+	if sparse && (!managed || !stateCanonicalReleaseV1(state) || !state.explicitMemoryRuntimeV2 ||
+		!OwnedSliceBranchArmArgsPlainV2(call)) {
+		return empty, ownershipDiagnosticf(call.At,
+			"%s requires a flat owned backing and plain operands under memory runtime v2", builtin)
+	}
 	if managed && !stateCanonicalReleaseV1(state) {
 		return empty, ownershipDiagnosticf(
 			call.At, "owned %s requires memory runtime v2", builtin,
 		)
 	}
-	if managed && (builtin == collectionDropPrefixBuiltin || builtin == collectionDropSpanBuiltin) {
+	drop := builtin == collectionDropPrefixBuiltin || builtin == collectionDropSpanBuiltin
+	if managed && drop {
 		if !state.explicitMemoryRuntimeV2 || !OwnedSliceBranchArmArgsPlainV2(call) {
 			part := "prefix"
 			if builtin == collectionDropSpanBuiltin {
@@ -139,6 +148,8 @@ func collectionMoveSignature(
 				call.At, "dropping a collection %s requires memory runtime v2 and plain operands", part,
 			)
 		}
+	}
+	if managed && (drop || builtin == collectionRelocateBuiltin) {
 		arg := call.Args[0]
 		root, owner, proved := managedBackingArgumentPath(
 			arg, name, FieldInfo{}, false, locals, types, state,

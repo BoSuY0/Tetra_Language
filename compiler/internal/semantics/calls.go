@@ -1318,7 +1318,8 @@ func checkCallExprWithEffects(
 	}
 	switch resolved {
 	case collectionSwapBuiltin, collectionTransferBuiltin,
-		collectionDropPrefixBuiltin, collectionDropSpanBuiltin:
+		collectionDropPrefixBuiltin, collectionDropSpanBuiltin,
+		collectionRelocateBuiltin, collectionSlotLiveBuiltin:
 		if len(e.Args) == len(sig.ParamTypes) {
 			var err error
 			sig, err = collectionMoveSignature(
