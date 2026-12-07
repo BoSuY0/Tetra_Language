@@ -10541,7 +10541,7 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 					("runtimeabi allocation contracts use trap_or_stable_status " +
 						"for allocation failure behavior and reject invalid sizes " +
 						"before allocator access."),
-					("wasm32-wasi and wasm32-web backends contain emitWasmTrapIf " +
+					("wasm32-wasi and wasm32-web both use the shared emitWasmTrapIf " +
 						"deterministic trap emitters, and the web panic import " +
 						"formats tetra panic diagnostics deterministically."),
 				},
@@ -10876,20 +10876,25 @@ func ValidateP24RuntimeHardeningV1Report(report RuntimeHardeningV1Report) error 
 }
 
 func buildP24RuntimeHardeningTrapWitness() RuntimeHardeningV1Witness {
+	const emitter = "compiler/internal/backend/wasmcore/function.go"
+	targets := []string{
+		"compiler/internal/backend/wasm32_wasi/codegen.go",
+		"compiler/internal/backend/wasm32_web/codegen.go",
+	}
 	paths := []string{
 		"compiler/internal/backend/wasm32_wasi/codegen.go",
 		"compiler/internal/backend/wasm32_wasi/codegen_helpers.go",
 		"compiler/internal/backend/wasm32_web/codegen.go",
-		"compiler/internal/backend/wasm32_web/codegen_helpers.go",
+		emitter,
 		"docs/spec/core/current_supported_surface.md",
 	}
 	wasmTrapEmitters := 0
-	for _, path := range []string{
-		"compiler/internal/backend/wasm32_wasi/codegen_helpers.go",
-		"compiler/internal/backend/wasm32_web/codegen_helpers.go",
-	} {
-		if p24RuntimeHardeningFileContains(path, "emitWasmTrapIf") {
-			wasmTrapEmitters++
+	if p24RuntimeHardeningFileContains(emitter, "func emitWasmTrapIf(") &&
+		p24RuntimeHardeningFileContains(emitter, "emitWasmTrapIf(body)") {
+		for _, path := range targets {
+			if p24RuntimeHardeningFileContains(path, "wasmcore.CompileFunction(") {
+				wasmTrapEmitters++
+			}
 		}
 	}
 	panicImport := p24RuntimeHardeningFileContains(
@@ -10939,8 +10944,8 @@ func buildP24RuntimeHardeningAllocationWitness() (RuntimeHardeningV1Witness, err
 
 func buildP24RuntimeHardeningStackWitness() RuntimeHardeningV1Witness {
 	paths := []string{
-		"compiler/internal/backend/wasm32_wasi/codegen.go",
-		"compiler/internal/backend/wasm32_web/codegen.go",
+		"compiler/internal/backend/wasmcore/function.go",
+		"compiler/internal/backend/wasmcore/control_flow.go",
 		"compiler/internal/backend/x64abi/abi_test.go",
 		"compiler/tests/lowering/x64_abi_test.go",
 	}

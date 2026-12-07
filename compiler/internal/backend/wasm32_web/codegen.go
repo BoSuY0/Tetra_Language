@@ -7,43 +7,26 @@ import (
 	"sort"
 	"strings"
 
-	"tetra_language/compiler/internal/backend/islandv2"
-	"tetra_language/compiler/internal/backend/wasmrdata"
+	"tetra_language/compiler/internal/backend/wasmcore"
 	"tetra_language/compiler/internal/backend/wasmscalar"
 	"tetra_language/compiler/internal/ir"
 	"tetra_language/compiler/internal/runtimeabi"
 )
 
 const (
-	wasmPageSize    = 65536
-	wasmHeapAlign   = 16
-	dataBase        = uint32(0x1000)
+	wasmPageSize    = wasmcore.PageSize
+	dataBase        = wasmcore.DataBase
 	webImportModule = "tetra_web_v0.4.0"
 )
 
-type Function struct {
-	Name              string
-	ExportName        string
-	ParamSlots        int
-	LocalSlots        int
-	ReturnSlots       int
-	ParamScalarKinds  []ir.IRScalarKindV1
-	LocalScalarKinds  []ir.IRScalarKindV1
-	ReturnScalarKinds []ir.IRScalarKindV1
-	Instrs            []ir.IRInstr
-}
+type Function = wasmcore.Function
+type Object = wasmcore.Object
+type devCodePatch = wasmcore.ConstantPatch
+type wasmFunctionSignature = wasmcore.Signature
 
-type Object struct {
-	Functions              []Function
-	MainName               string
-	GlobalSlots            int
-	GlobalInits            []int32
-	ReserveDevStringGrowth bool
-}
+var wasmSymbolTokenHash = wasmcore.SymbolToken
 
-// FunctionIndexNames reports the exact function indices of the final WebAssembly
-// object. It is build-time diagnostic data; names are not embedded in the
-// release module and therefore do not affect runtime RSS or package size.
+// FunctionIndexNames reports the defined indices in the module's name section.
 func FunctionIndexNames(obj *Object) map[int]string {
 	if obj == nil {
 		return nil
@@ -56,20 +39,10 @@ func FunctionIndexNames(obj *Object) map[int]string {
 	return names
 }
 
-type devCodePatch struct {
-	Offset uint32
-	Value  int32
-}
-
 type devFunctionPatches struct {
 	Name    string
 	Ordinal uint32
 	Patches []devCodePatch
-}
-
-type wasmFunctionSignature struct {
-	ParamSlots  int
-	ReturnSlots int
 }
 
 type wasmImportSpec struct {
@@ -205,124 +178,32 @@ func CodegenObjectWithDataPrefixDevSlots(
 	return codegenObjectWithDataPrefix(funcs, mainName, dataPrefix, true)
 }
 
-func codegenObjectWithDataPrefix(
-	funcs []ir.IRFunc,
-	mainName string,
-	dataPrefix [][]byte,
-	reserveDevStringGrowth bool,
-) (*Object, error) {
-	if err := islandv2.ValidateCodegenTarget("wasm32-web", funcs); err != nil {
-		return nil, err
-	}
-	if len(funcs) == 0 {
-		return nil, fmt.Errorf("wasm backend: no functions to compile")
-	}
-	for _, fn := range funcs {
-		if err := ir.RejectSynchronousAsyncFallbackV1("wasm32-web", fn); err != nil {
-			return nil, err
-		}
-		if ir.UsesCABI(fn) {
-			return nil, fmt.Errorf("extern C requires a native x64 C ABI target")
-		}
-	}
-	out := make([]Function, 0, len(funcs))
-	globalSlots := 0
-	symbolTokens := make(map[uint32]string)
-	functionNames := make(map[string]struct{}, len(funcs))
-	functionSigs := make(map[string]wasmFunctionSignature, len(funcs))
-	for _, fn := range funcs {
-		if err := validateWasmFunctionMetadata(
-			functionNames,
-			fn.Name,
-			fn.ParamSlots,
-			fn.LocalSlots,
-			fn.ReturnSlots,
-		); err != nil {
-			return nil, err
-		}
-		if err := validateWasmLabelMetadata(fn.Name, fn.Instrs); err != nil {
-			return nil, err
-		}
-		out = append(out, Function{
-			Name:              fn.Name,
-			ExportName:        fn.ExportName,
-			ParamSlots:        fn.ParamSlots,
-			LocalSlots:        fn.LocalSlots,
-			ReturnSlots:       fn.ReturnSlots,
-			ParamScalarKinds:  append([]ir.IRScalarKindV1(nil), fn.ParamScalarKinds...),
-			LocalScalarKinds:  append([]ir.IRScalarKindV1(nil), fn.LocalScalarKinds...),
-			ReturnScalarKinds: append([]ir.IRScalarKindV1(nil), fn.ReturnScalarKinds...),
-			Instrs:            fn.Instrs,
-		})
-		functionSigs[fn.Name] = wasmFunctionSignature{
-			ParamSlots:  fn.ParamSlots,
-			ReturnSlots: fn.ReturnSlots,
-		}
-	}
-	for _, fn := range funcs {
-		for _, instr := range fn.Instrs {
-			if instr.Kind == ir.IRLoadGlobal || instr.Kind == ir.IRStoreGlobal {
-				if instr.Local < 0 {
-					return nil, wasmNegativeGlobalSlotError(fn.Name, instr.Local)
-				}
-				if instr.Local+1 > globalSlots {
-					globalSlots = instr.Local + 1
-				}
-			} else if instr.Kind == ir.IRSymAddr {
-				if err := validateWasmSymbolToken(symbolTokens, instr.Name); err != nil {
-					return nil, err
-				}
-			} else if instr.Kind == ir.IRCall {
-				if err := validateWasmCallMetadata(fn.Name, instr, functionSigs); err != nil {
-					return nil, err
-				}
-			} else if instr.Kind == ir.IRLoadLocal || instr.Kind == ir.IRStoreLocal {
-				if err := validateWasmLocalSlot(fn.Name, fn.LocalSlots, instr.Local); err != nil {
-					return nil, err
-				}
+func objectConfig(reserveDevStringGrowth bool) wasmcore.ObjectConfig {
+	return wasmcore.ObjectConfig{
+		Target: "wasm32-web",
+		ImportSignature: func(name string) (wasmcore.Signature, bool) {
+			if sig, ok := wasmSurfaceImportSignature(name); ok {
+				return sig, true
 			}
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	globalInits, err := wasmGlobalInitializers(globalSlots, dataPrefix)
-	if err != nil {
-		return nil, err
-	}
-	return &Object{
-		Functions:              out,
-		MainName:               mainName,
-		GlobalSlots:            globalSlots,
-		GlobalInits:            globalInits,
+			return wasmSurfaceV2ImportSignature(name)
+		},
+		SymbolToken:            wasmSymbolTokenHash,
 		ReserveDevStringGrowth: reserveDevStringGrowth,
-	}, nil
+	}
+}
+
+func codegenObjectWithDataPrefix(
+	funcs []ir.IRFunc, mainName string, dataPrefix [][]byte, reserveDevStringGrowth bool,
+) (*Object, error) {
+	return wasmcore.CodegenObject(funcs, mainName, dataPrefix, objectConfig(reserveDevStringGrowth))
 }
 
 func LinkObject(obj *Object) ([]byte, error) {
-	if obj == nil {
-		return nil, fmt.Errorf("wasm backend: missing object")
-	}
-	if len(obj.Functions) == 0 {
-		return nil, fmt.Errorf("wasm backend: missing functions")
-	}
-	if err := validateWasmObjectFunctions(obj.Functions); err != nil {
+
+	if err := wasmcore.ValidateObject(obj, objectConfig(false)); err != nil {
 		return nil, err
 	}
 	if err := validateWasmObjectExports(obj.Functions); err != nil {
-		return nil, err
-	}
-	if err := validateWasmObjectGlobalSlots(obj); err != nil {
-		return nil, err
-	}
-	if err := validateWasmObjectLabels(obj.Functions); err != nil {
-		return nil, err
-	}
-	if err := validateWasmObjectLocalSlots(obj.Functions); err != nil {
-		return nil, err
-	}
-	if err := validateWasmObjectCalls(obj.Functions); err != nil {
-		return nil, err
-	}
-	if err := validateWasmObjectSymbolTokens(obj.Functions); err != nil {
 		return nil, err
 	}
 	mainName := obj.MainName
@@ -403,7 +284,7 @@ func LinkObject(obj *Object) ([]byte, error) {
 		return explicitExports[i].ExportName < explicitExports[j].ExportName
 	})
 
-	data, err := newDataBuilder(obj.Functions, obj.ReserveDevStringGrowth)
+	data, err := wasmcore.LayoutData(obj.Functions, obj.ReserveDevStringGrowth)
 	if err != nil {
 		return nil, err
 	}
@@ -412,15 +293,22 @@ func LinkObject(obj *Object) ([]byte, error) {
 	const heapGlobalIndex = uint32(0)
 	for ordinal, fn := range obj.Functions {
 		var patches []devCodePatch
-		body, err := compileFunction(
+		body, err := wasmcore.CompileFunction(
 			fn,
 			data,
 			funcIndexByName,
-			int(consoleLogImport),
-			scalarTrapImport,
+			wasmcore.FunctionOptions{
+				Write: func(body *bytes.Buffer, _, _ uint32) {
+					body.WriteByte(0x10) // call console_log
+					wasmcore.WriteULEB(body, consoleLogImport)
+				},
+				ScalarTrapImport: scalarTrapImport,
+				PresenterMemory:  true,
+				DevConstants:     obj.ReserveDevStringGrowth,
+				Patches:          &patches,
+				SymbolToken:      wasmSymbolTokenHash,
+			},
 			heapGlobalIndex,
-			obj.ReserveDevStringGrowth,
-			&patches,
 		)
 		if err != nil {
 			return nil, err
@@ -434,56 +322,55 @@ func LinkObject(obj *Object) ([]byte, error) {
 		}
 	}
 
-	maxUsed := data.maxUsed()
-	heapBase, err := alignedWASMHeapBase(maxUsed)
+	heapBase, err := wasmcore.AlignHeapBase(data.End())
 	if err != nil {
 		return nil, err
 	}
-	memoryMinPages := wasmMemoryMinPagesForBytes(heapBase)
+	memoryMinPages := wasmcore.MemoryPages(heapBase)
 
 	var module bytes.Buffer
 	module.Write([]byte{0x00, 0x61, 0x73, 0x6d}) // \0asm
 	module.Write([]byte{0x01, 0x00, 0x00, 0x00}) // version 1
 
-	writeSection(&module, 1, func(sec *bytes.Buffer) {
-		writeULEB(sec, uint32(len(typeEntries)))
+	wasmcore.WriteSection(&module, 1, func(sec *bytes.Buffer) {
+		wasmcore.WriteULEB(sec, uint32(len(typeEntries)))
 		for _, t := range typeEntries {
 			sec.WriteByte(0x60)
-			writeULEB(sec, uint32(len(t.paramTypes)))
+			wasmcore.WriteULEB(sec, uint32(len(t.paramTypes)))
 			sec.Write(t.paramTypes)
-			writeULEB(sec, uint32(len(t.returnTypes)))
+			wasmcore.WriteULEB(sec, uint32(len(t.returnTypes)))
 			sec.Write(t.returnTypes)
 		}
 	})
 
-	writeSection(&module, 2, func(sec *bytes.Buffer) {
-		writeULEB(sec, uint32(len(imports)))
+	wasmcore.WriteSection(&module, 2, func(sec *bytes.Buffer) {
+		wasmcore.WriteULEB(sec, uint32(len(imports)))
 		for i, imp := range imports {
-			writeName(sec, imp.Module)
-			writeName(sec, imp.Name)
+			wasmcore.WriteName(sec, imp.Module)
+			wasmcore.WriteName(sec, imp.Name)
 			sec.WriteByte(0x00) // import kind: func
-			writeULEB(sec, importTypeIdx[i])
+			wasmcore.WriteULEB(sec, importTypeIdx[i])
 		}
 	})
 
-	writeSection(&module, 3, func(sec *bytes.Buffer) {
-		writeULEB(sec, uint32(len(funcTypeIdx)))
+	wasmcore.WriteSection(&module, 3, func(sec *bytes.Buffer) {
+		wasmcore.WriteULEB(sec, uint32(len(funcTypeIdx)))
 		for _, idx := range funcTypeIdx {
-			writeULEB(sec, idx)
+			wasmcore.WriteULEB(sec, idx)
 		}
 	})
 
-	writeSection(&module, 5, func(sec *bytes.Buffer) {
-		writeULEB(sec, 1)   // one memory
-		sec.WriteByte(0x00) // limits: min only
-		writeULEB(sec, memoryMinPages)
+	wasmcore.WriteSection(&module, 5, func(sec *bytes.Buffer) {
+		wasmcore.WriteULEB(sec, 1) // one memory
+		sec.WriteByte(0x00)        // limits: min only
+		wasmcore.WriteULEB(sec, memoryMinPages)
 	})
 
-	writeSection(&module, 6, func(sec *bytes.Buffer) {
-		writeULEB(sec, uint32(1+obj.GlobalSlots)) // heap plus lowered global slots
+	wasmcore.WriteSection(&module, 6, func(sec *bytes.Buffer) {
+		wasmcore.WriteULEB(sec, uint32(1+obj.GlobalSlots)) // heap plus lowered global slots
 		sec.WriteByte(0x7f)
 		sec.WriteByte(0x01) // mutable
-		writeI32Const(sec, int32(heapBase))
+		wasmcore.WriteI32Const(sec, int32(heapBase))
 		sec.WriteByte(0x0b) // end init expr
 		for i := 0; i < obj.GlobalSlots; i++ {
 			sec.WriteByte(0x7f)
@@ -492,71 +379,53 @@ func LinkObject(obj *Object) ([]byte, error) {
 			if i < len(obj.GlobalInits) {
 				init = obj.GlobalInits[i]
 			}
-			writeI32Const(sec, init)
+			wasmcore.WriteI32Const(sec, init)
 			sec.WriteByte(0x0b) // end init expr
 		}
 	})
 
-	writeSection(&module, 7, func(sec *bytes.Buffer) {
-		writeULEB(sec, uint32(3+len(explicitExports)))
+	wasmcore.WriteSection(&module, 7, func(sec *bytes.Buffer) {
+		wasmcore.WriteULEB(sec, uint32(3+len(explicitExports)))
 
-		writeName(sec, "memory")
+		wasmcore.WriteName(sec, "memory")
 		sec.WriteByte(0x02) // export kind: memory
-		writeULEB(sec, 0)
+		wasmcore.WriteULEB(sec, 0)
 
-		writeName(sec, "tetra_main")
+		wasmcore.WriteName(sec, "tetra_main")
 		sec.WriteByte(0x00) // export kind: func
-		writeULEB(sec, mainFuncIdx)
+		wasmcore.WriteULEB(sec, mainFuncIdx)
 
-		writeName(sec, "__tetra_heap_cursor")
+		wasmcore.WriteName(sec, "__tetra_heap_cursor")
 		sec.WriteByte(0x03) // export kind: global
-		writeULEB(sec, heapGlobalIndex)
+		wasmcore.WriteULEB(sec, heapGlobalIndex)
 
 		for _, fn := range explicitExports {
-			writeName(sec, fn.ExportName)
+			wasmcore.WriteName(sec, fn.ExportName)
 			sec.WriteByte(0x00) // export kind: func
-			writeULEB(sec, funcIndexByName[fn.Name])
+			wasmcore.WriteULEB(sec, funcIndexByName[fn.Name])
 		}
 	})
 
-	writeSection(&module, 10, func(sec *bytes.Buffer) {
-		writeULEB(sec, uint32(len(codeBodies)))
+	wasmcore.WriteSection(&module, 10, func(sec *bytes.Buffer) {
+		wasmcore.WriteULEB(sec, uint32(len(codeBodies)))
 		for _, body := range codeBodies {
-			writeULEB(sec, uint32(len(body)))
+			wasmcore.WriteULEB(sec, uint32(len(body)))
 			sec.Write(body)
 		}
 	})
 
-	if data.segmentCount() > 0 {
-		writeSection(&module, 11, func(sec *bytes.Buffer) {
-			writeULEB(sec, data.segmentCount())
-			if len(data.rdata) > 0 {
-				writeWasmActiveDataSegmentV1(
-					sec,
-					dataBase,
-					wasmrdata.PublishBeforeInstance(data.rdata),
-				)
-			}
-			if len(data.mutable) > 0 {
-				writeWasmActiveDataSegmentV1(
-					sec,
-					data.mutableBase(),
-					append([]byte(nil), data.mutable...),
-				)
-			}
-		})
-	}
-
+	data.WriteSection(&module)
+	wasmcore.WriteFunctionNames(&module, len(imports), obj.Functions, "")
 	if len(devPatches) > 0 {
-		writeSection(&module, 0, func(sec *bytes.Buffer) {
-			writeName(sec, "tetra.dev.const.v1")
-			writeULEB(sec, uint32(len(devPatches)))
+		wasmcore.WriteSection(&module, 0, func(sec *bytes.Buffer) {
+			wasmcore.WriteName(sec, "tetra.dev.const.v1")
+			wasmcore.WriteULEB(sec, uint32(len(devPatches)))
 			for _, function := range devPatches {
-				writeName(sec, function.Name)
-				writeULEB(sec, function.Ordinal)
-				writeULEB(sec, uint32(len(function.Patches)))
+				wasmcore.WriteName(sec, function.Name)
+				wasmcore.WriteULEB(sec, function.Ordinal)
+				wasmcore.WriteULEB(sec, uint32(len(function.Patches)))
 				for _, patch := range function.Patches {
-					writeULEB(sec, patch.Offset)
+					wasmcore.WriteULEB(sec, patch.Offset)
 					var raw [4]byte
 					binary.LittleEndian.PutUint32(raw[:], uint32(patch.Value))
 					sec.Write(raw[:])
@@ -1417,778 +1286,4 @@ func repeatWasmValueType(valueType byte, count int) []byte {
 		out[i] = valueType
 	}
 	return out
-}
-
-func writeWasmFunctionLocalsV1(body *bytes.Buffer, fn Function, baseLocals int, extraI32 int) {
-	types := make([]byte, 0, baseLocals+extraI32+2)
-	for slot := fn.ParamSlots; slot < fn.LocalSlots; slot++ {
-		kind := ir.IRScalarI32V1
-		if slot < len(fn.LocalScalarKinds) {
-			kind = fn.LocalScalarKinds[slot]
-		}
-		types = append(types, wasmscalar.ValueType(kind))
-	}
-	types = append(types, repeatWasmValueType(wasmscalar.I32ValueType, extraI32)...)
-	if wasmscalar.NeedsI64Temps(fn.Instrs) {
-		types = append(types, wasmscalar.I64ValueType, wasmscalar.I64ValueType)
-	}
-	type localGroup struct {
-		count     uint32
-		valueType byte
-	}
-	groups := make([]localGroup, 0, len(types))
-	for _, valueType := range types {
-		if len(groups) > 0 && groups[len(groups)-1].valueType == valueType {
-			groups[len(groups)-1].count++
-			continue
-		}
-		groups = append(groups, localGroup{count: 1, valueType: valueType})
-	}
-	writeULEB(body, uint32(len(groups)))
-	for _, group := range groups {
-		writeULEB(body, group.count)
-		body.WriteByte(group.valueType)
-	}
-}
-
-func wasmScalarTempsV1(fn Function, tempIdx int, tempVal int, tempByteLen int) wasmscalar.Temps {
-	return wasmscalar.Temps{
-		I32A:  uint32(tempIdx),
-		I32B:  uint32(tempVal),
-		I32OK: uint32(tempByteLen),
-		I64A:  uint32(fn.LocalSlots + 6),
-		I64B:  uint32(fn.LocalSlots + 7),
-	}
-}
-
-type dataBuilder struct {
-	rdata         []byte
-	mutable       []byte
-	rdataSeen     map[string]uint32
-	mutableSeen   map[string]uint32
-	reserveGrowth bool
-}
-
-func newDataBuilder(functions []Function, reserveGrowth bool) (*dataBuilder, error) {
-	d := &dataBuilder{
-		rdataSeen:     make(map[string]uint32),
-		mutableSeen:   make(map[string]uint32),
-		reserveGrowth: reserveGrowth,
-	}
-	for _, fn := range functions {
-		for _, instr := range fn.Instrs {
-			if instr.Kind != ir.IRStrLit {
-				continue
-			}
-			if err := d.addString(instr.Str, instr.BlobStorage); err != nil {
-				return nil, fmt.Errorf(
-					"wasm backend: function '%s' string/blob: %w",
-					fn.Name,
-					err,
-				)
-			}
-		}
-	}
-	if uint64(dataBase)+uint64(len(d.rdata))+uint64(len(d.mutable)) > uint64(^uint32(0)) {
-		return nil, fmt.Errorf("wasm backend: static data exceeds addressable heap layout")
-	}
-	return d, nil
-}
-
-func (d *dataBuilder) addString(raw []byte, storage ir.IRBlobStorageV1) error {
-	key := string(raw)
-	var payload *[]byte
-	var seen map[string]uint32
-	switch storage {
-	case ir.IRBlobStorageImmutableV1:
-		payload = &d.rdata
-		seen = d.rdataSeen
-	case ir.IRBlobStorageMutableV1:
-		payload = &d.mutable
-		seen = d.mutableSeen
-	default:
-		return fmt.Errorf("invalid blob storage class %d", storage)
-	}
-	if _, ok := seen[key]; ok {
-		return nil
-	}
-	off := uint32(len(*payload))
-	*payload = append(*payload, raw...)
-	if d.reserveGrowth {
-		for len(*payload) < int(off)+dataStringSlotCapacity(len(raw)) {
-			*payload = append(*payload, 0)
-		}
-	}
-	seen[key] = off
-	return nil
-}
-
-func (d *dataBuilder) address(raw []byte, storage ir.IRBlobStorageV1) (uint32, error) {
-	key := string(raw)
-	switch storage {
-	case ir.IRBlobStorageImmutableV1:
-		off, ok := d.rdataSeen[key]
-		if !ok {
-			return 0, fmt.Errorf("wasm backend: immutable blob was not collected")
-		}
-		return dataBase + off, nil
-	case ir.IRBlobStorageMutableV1:
-		off, ok := d.mutableSeen[key]
-		if !ok {
-			return 0, fmt.Errorf("wasm backend: mutable blob was not collected")
-		}
-		return d.mutableBase() + off, nil
-	default:
-		return 0, fmt.Errorf("wasm backend: invalid blob storage class %d", storage)
-	}
-}
-
-func (d *dataBuilder) mutableBase() uint32 {
-	return dataBase + uint32(len(d.rdata))
-}
-
-func (d *dataBuilder) rdataInterval() wasmrdata.IntervalV1 {
-	return wasmrdata.IntervalV1{Offset: dataBase, Bytes: uint32(len(d.rdata))}
-}
-
-func (d *dataBuilder) segmentCount() uint32 {
-	var count uint32
-	if len(d.rdata) > 0 {
-		count++
-	}
-	if len(d.mutable) > 0 {
-		count++
-	}
-	return count
-}
-
-func dataStringSlotCapacity(length int) int {
-	const growthSlack = 8
-	const alignment = 8
-	return (length + growthSlack + alignment - 1) &^ (alignment - 1)
-}
-
-func (d *dataBuilder) maxUsed() uint32 {
-	return dataBase + uint32(len(d.rdata)) + uint32(len(d.mutable))
-}
-
-func writeWasmActiveDataSegmentV1(sec *bytes.Buffer, offset uint32, payload []byte) {
-	sec.WriteByte(0x00) // active segment for memidx 0
-	sec.WriteByte(0x41) // i32.const
-	writeSLEB32(sec, int32(offset))
-	sec.WriteByte(0x0b) // end expr
-	writeULEB(sec, uint32(len(payload)))
-	sec.Write(payload)
-}
-
-func emitImmutableRDataStoreGuardV1(
-	body *bytes.Buffer,
-	data *dataBuilder,
-	addressLocal int,
-	storeBytes uint32,
-) error {
-	lower, end, active, err := wasmrdata.GuardBoundsV1(
-		data.rdataInterval(),
-		storeBytes,
-	)
-	if err != nil {
-		return err
-	}
-	if !active {
-		return nil
-	}
-	body.WriteByte(0x20) // local.get effective address
-	writeULEB(body, uint32(addressLocal))
-	writeI32Const(body, int32(lower))
-	body.WriteByte(0x4f) // i32.ge_u
-	body.WriteByte(0x20) // local.get effective address
-	writeULEB(body, uint32(addressLocal))
-	writeI32Const(body, int32(end))
-	body.WriteByte(0x49) // i32.lt_u
-	body.WriteByte(0x71) // i32.and
-	body.WriteByte(0x04) // if
-	body.WriteByte(0x40) // blocktype empty
-	body.WriteByte(0x00) // unreachable
-	body.WriteByte(0x0b) // end
-	return nil
-}
-
-func wasmIndexStoreBytesV1(kind ir.IRInstrKind) uint32 {
-	switch kind {
-	case ir.IRIndexStoreI32:
-		return 4
-	case ir.IRIndexStoreU16:
-		return 2
-	default:
-		return 1
-	}
-}
-
-func alignedWASMHeapBase(maxUsed uint32) (uint32, error) {
-	const mask = wasmHeapAlign - 1
-	if maxUsed > ^uint32(0)-mask {
-		return 0, fmt.Errorf("wasm backend: static data exceeds addressable heap layout")
-	}
-	return (maxUsed + mask) &^ mask, nil
-}
-
-func wasmMemoryMinPagesForBytes(used uint32) uint32 {
-	pages := (uint64(used) + uint64(wasmPageSize) - 1) / uint64(wasmPageSize)
-	if pages == 0 {
-		return 1
-	}
-	return uint32(pages)
-}
-
-func emitHeapBumpAndGrow(
-	body *bytes.Buffer,
-	heapGlobalIndex uint32,
-	tempPtr int,
-	tempByteLen int,
-	tempVal int,
-) {
-	body.WriteByte(0x23) // global.get heap
-	writeULEB(body, heapGlobalIndex)
-	writeI32Const(body, int32(wasmHeapAlign-1))
-	body.WriteByte(0x6a) // i32.add
-	writeI32Const(body, -int32(wasmHeapAlign))
-	body.WriteByte(0x71) // i32.and
-	body.WriteByte(0x21) // local.set tempPtr
-	writeULEB(body, uint32(tempPtr))
-
-	body.WriteByte(0x20) // local.get aligned pointer
-	writeULEB(body, uint32(tempPtr))
-	body.WriteByte(0x20) // local.get tempByteLen
-	writeULEB(body, uint32(tempByteLen))
-	body.WriteByte(0x6a) // i32.add
-	body.WriteByte(0x21) // local.set tempVal (new heap end)
-	writeULEB(body, uint32(tempVal))
-
-	body.WriteByte(0x20) // local.get tempVal
-	writeULEB(body, uint32(tempVal))
-	body.WriteByte(0x24) // global.set heap
-	writeULEB(body, heapGlobalIndex)
-
-	body.WriteByte(0x20) // local.get tempVal
-	writeULEB(body, uint32(tempVal))
-	body.WriteByte(0x3f) // memory.size
-	body.WriteByte(0x00)
-	writeI32Const(body, 16)
-	body.WriteByte(0x74) // i32.shl: current pages to bytes
-	body.WriteByte(0x4b) // i32.gt_u
-	body.WriteByte(0x04) // if
-	body.WriteByte(0x40)
-	body.WriteByte(0x20) // local.get tempVal
-	writeULEB(body, uint32(tempVal))
-	writeI32Const(body, int32(wasmPageSize-1))
-	body.WriteByte(0x6a) // i32.add
-	writeI32Const(body, 16)
-	body.WriteByte(0x76) // i32.shr_u: required pages
-	body.WriteByte(0x3f) // memory.size
-	body.WriteByte(0x00)
-	body.WriteByte(0x6b) // i32.sub: delta pages
-	body.WriteByte(0x40) // memory.grow
-	body.WriteByte(0x00)
-	body.WriteByte(0x1a) // drop previous page count
-	body.WriteByte(0x0b) // end if
-}
-
-func compileFunction(
-	fn Function,
-	data *dataBuilder,
-	funcIndexByName map[string]uint32,
-	consoleLogImport int,
-	scalarTrapImport uint32,
-	heapGlobalIndex uint32,
-	devConstants bool,
-	devPatches *[]devCodePatch,
-) ([]byte, error) {
-	if fn.LocalSlots < fn.ParamSlots {
-		return nil, fmt.Errorf("wasm backend: function '%s' has invalid local slots", fn.Name)
-	}
-
-	baseLocals := fn.LocalSlots - fn.ParamSlots
-	tempPtr := fn.LocalSlots
-	tempLen := fn.LocalSlots + 1
-	tempIdx := fn.LocalSlots + 2
-	tempVal := fn.LocalSlots + 3
-	tempByteLen := fn.LocalSlots + 4
-	pcLocal := fn.LocalSlots + 5
-	var body bytes.Buffer
-	writeWasmFunctionLocalsV1(&body, fn, baseLocals, 6)
-
-	hasControlFlow := false
-	for _, instr := range fn.Instrs {
-		if instr.Kind == ir.IRLabel || instr.Kind == ir.IRJmp || instr.Kind == ir.IRJmpIfZero {
-			hasControlFlow = true
-			break
-		}
-	}
-
-	if hasControlFlow {
-		return compileFunctionWithControlFlow(
-			fn,
-			data,
-			funcIndexByName,
-			consoleLogImport,
-			scalarTrapImport,
-			heapGlobalIndex,
-			tempPtr,
-			tempLen,
-			tempIdx,
-			tempVal,
-			tempByteLen,
-			pcLocal,
-			&body,
-			devConstants,
-			devPatches,
-		)
-	}
-
-	stackDepth := 0
-	terminated := false
-	pop := func(n int, opname string) error {
-		if stackDepth < n {
-			return fmt.Errorf("wasm backend: stack underflow in '%s' (%s)", fn.Name, opname)
-		}
-		stackDepth -= n
-		return nil
-	}
-	push := func(n int) { stackDepth += n }
-
-	for _, instr := range fn.Instrs {
-		handled, err := wasmscalar.Emit(
-			&body,
-			instr,
-			scalarTrapImport,
-			wasmScalarTempsV1(fn, tempIdx, tempVal, tempByteLen),
-			pop,
-			push,
-		)
-		if err != nil {
-			return nil, err
-		}
-		if handled {
-			continue
-		}
-		switch instr.Kind {
-		case ir.IRStrLit:
-			dataAddr, err := data.address(instr.Str, instr.BlobStorage)
-			if err != nil {
-				return nil, err
-			}
-			writeI32Const(&body, int32(dataAddr))
-			writeI32Const(&body, int32(len(instr.Str)))
-			push(2)
-		case ir.IRConstI32:
-			writeDevI32Const(&body, instr.Imm, devConstants, devPatches)
-			push(1)
-		case ir.IRLoadLocal:
-			body.WriteByte(0x20) // local.get
-			writeULEB(&body, uint32(instr.Local))
-			push(1)
-		case ir.IRStoreLocal:
-			if err := pop(1, "store_local"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x21) // local.set
-			writeULEB(&body, uint32(instr.Local))
-		case ir.IRLoadGlobal:
-			globalIndex, err := wasmDataGlobalIndex(fn.Name, heapGlobalIndex, instr.Local)
-			if err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x23) // global.get
-			writeULEB(&body, globalIndex)
-			push(1)
-		case ir.IRStoreGlobal:
-			if err := pop(1, "store_global"); err != nil {
-				return nil, err
-			}
-			globalIndex, err := wasmDataGlobalIndex(fn.Name, heapGlobalIndex, instr.Local)
-			if err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x24) // global.set
-			writeULEB(&body, globalIndex)
-		case ir.IRAddI32:
-			if err := pop(2, "add_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x6a) // i32.add
-			push(1)
-		case ir.IRSubI32:
-			if err := pop(2, "sub_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x6b) // i32.sub
-			push(1)
-		case ir.IRNegI32:
-			if err := pop(1, "neg_i32"); err != nil {
-				return nil, err
-			}
-			writeI32Const(&body, -1)
-			body.WriteByte(0x6c) // i32.mul
-			push(1)
-		case ir.IRMulI32:
-			if err := pop(2, "mul_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x6c) // i32.mul
-			push(1)
-		case ir.IRDivI32:
-			if err := pop(2, "div_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x6d) // i32.div_s
-			push(1)
-		case ir.IRModI32:
-			if err := pop(2, "mod_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x6f) // i32.rem_s
-			push(1)
-		case ir.IRCmpEqI32:
-			if err := pop(2, "cmp_eq_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x46) // i32.eq
-			push(1)
-		case ir.IRCmpLtI32:
-			if err := pop(2, "cmp_lt_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x48) // i32.lt_s
-			push(1)
-		case ir.IRCmpGtI32:
-			if err := pop(2, "cmp_gt_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x4a) // i32.gt_s
-			push(1)
-		case ir.IRCmpGeI32:
-			if err := pop(2, "cmp_ge_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x4e) // i32.ge_s
-			push(1)
-		case ir.IRCmpLeI32:
-			if err := pop(2, "cmp_le_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x4c) // i32.le_s
-			push(1)
-		case ir.IRCmpNeI32:
-			if err := pop(2, "cmp_ne_i32"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x47) // i32.ne
-			push(1)
-		case ir.IRCall:
-			if err := pop(instr.ArgSlots, "call"); err != nil {
-				return nil, err
-			}
-			target, ok := funcIndexByName[instr.Name]
-			if !ok {
-				return nil, fmt.Errorf(
-					"wasm backend: function '%s' calls unsupported symbol '%s'",
-					fn.Name,
-					instr.Name,
-				)
-			}
-			body.WriteByte(0x10) // call
-			writeULEB(&body, target)
-			push(instr.RetSlots)
-		case ir.IRSymAddr:
-			writeI32Const(&body, int32(wasmSymbolToken(instr.Name)))
-			push(1)
-		case ir.IRCapMem:
-			writeI32Const(&body, 0)
-			push(1)
-		case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
-			if err := pop(1, "make_slice"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x21) // local.set tempLen
-			writeULEB(&body, uint32(tempLen))
-			emitWasmMakeSliceContract(
-				&body,
-				instr.Kind,
-				heapGlobalIndex,
-				tempPtr,
-				tempLen,
-				tempByteLen,
-				tempVal,
-			)
-			body.WriteByte(0x20) // local.get tempPtr
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20) // local.get tempLen
-			writeULEB(&body, uint32(tempLen))
-			push(2)
-		case ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
-			if !wasmZeroStackSliceSentinel(instr) {
-				return nil, wasmUnsupportedInstrError(fn.Name, instr.Kind)
-			}
-			if err := pop(1, "zero_stack_slice"); err != nil {
-				return nil, err
-			}
-			emitWasmZeroSliceSentinel(&body)
-			push(2)
-		case ir.IRRawSliceFromParts:
-			if err := pop(instr.RawSliceInputSlots(), "raw_slice_from_parts"); err != nil {
-				return nil, err
-			}
-			if instr.RawSliceInputSlots() == 3 {
-				body.WriteByte(0x21) // local.set tempByteLen, discard cap.mem token
-				writeULEB(&body, uint32(tempByteLen))
-			}
-			body.WriteByte(0x21) // local.set tempLen
-			writeULEB(&body, uint32(tempLen))
-			body.WriteByte(0x21) // local.set tempPtr
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20) // local.get tempPtr
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20) // local.get tempLen
-			writeULEB(&body, uint32(tempLen))
-			push(2)
-		case ir.IRMemReadPtrOffset:
-			if err := pop(3, "trusted_pointer_offset_load"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x21) // discard cap.mem token
-			writeULEB(&body, uint32(tempByteLen))
-			body.WriteByte(0x21) // local.set byte offset
-			writeULEB(&body, uint32(tempIdx))
-			body.WriteByte(0x21) // local.set base pointer
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20)
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20)
-			writeULEB(&body, uint32(tempIdx))
-			body.WriteByte(0x6a) // i32.add
-			body.WriteByte(0x28) // i32.load (wasm32 pointer)
-			writeULEB(&body, 2)
-			writeULEB(&body, 0)
-			push(1)
-		case ir.IRSliceWindow, ir.IRSlicePrefix, ir.IRSliceSuffix:
-			popSlots := 3
-			if instr.Kind == ir.IRSliceWindow {
-				popSlots = 4
-			}
-			if err := pop(popSlots, "slice_view"); err != nil {
-				return nil, err
-			}
-			emitWasmSliceView(
-				&body,
-				instr.Kind,
-				byte(instr.Imm),
-				tempPtr,
-				tempLen,
-				tempIdx,
-				tempVal,
-			)
-			push(2)
-		case ir.IRIslandNew:
-			if err := pop(1, "island_new"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x21) // local.set tempByteLen
-			writeULEB(&body, uint32(tempByteLen))
-			emitHeapBumpAndGrow(&body, heapGlobalIndex, tempPtr, tempByteLen, tempVal)
-			body.WriteByte(0x20) // local.get tempPtr
-			writeULEB(&body, uint32(tempPtr))
-			push(1)
-		case ir.IRIslandMakeSliceU8, ir.IRIslandMakeSliceU16, ir.IRIslandMakeSliceI32:
-			if err := pop(2, "island_make_slice"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x21) // local.set tempLen
-			writeULEB(&body, uint32(tempLen))
-			body.WriteByte(0x21) // local.set tempPtr (discard island handle)
-			writeULEB(&body, uint32(tempPtr))
-			emitWasmMakeSliceContract(
-				&body,
-				instr.Kind,
-				heapGlobalIndex,
-				tempPtr,
-				tempLen,
-				tempByteLen,
-				tempVal,
-			)
-			body.WriteByte(0x20) // local.get tempPtr
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20) // local.get tempLen
-			writeULEB(&body, uint32(tempLen))
-			push(2)
-		case ir.IRIslandFree:
-			if err := pop(1, "island_free"); err != nil {
-				return nil, err
-			}
-		case ir.IRIslandReset:
-			if err := pop(1, "island_reset"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x21) // local.set tempPtr
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20) // local.get tempPtr
-			writeULEB(&body, uint32(tempPtr))
-			push(1)
-		case ir.IRIndexLoadI32, ir.IRIndexLoadU8, ir.IRIndexLoadU16,
-			ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked:
-			if err := pop(3, "index_load"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x21)
-			writeULEB(&body, uint32(tempIdx))
-			body.WriteByte(0x21)
-			writeULEB(&body, uint32(tempLen))
-			body.WriteByte(0x21)
-			writeULEB(&body, uint32(tempPtr))
-			checked := instr.Kind == ir.IRIndexLoadI32 || instr.Kind == ir.IRIndexLoadU8 ||
-				instr.Kind == ir.IRIndexLoadU16
-			if checked {
-				body.WriteByte(0x20)
-				writeULEB(&body, uint32(tempIdx))
-				body.WriteByte(0x20)
-				writeULEB(&body, uint32(tempLen))
-				body.WriteByte(0x4f) // i32.ge_u
-				body.WriteByte(0x04)
-				body.WriteByte(0x40)
-				body.WriteByte(0x00) // unreachable
-				body.WriteByte(0x0b)
-			}
-			body.WriteByte(0x20)
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20)
-			writeULEB(&body, uint32(tempIdx))
-			switch instr.Kind {
-			case ir.IRIndexLoadI32, ir.IRIndexLoadI32Unchecked:
-				writeI32Const(&body, 2)
-				body.WriteByte(0x74)
-			case ir.IRIndexLoadU16, ir.IRIndexLoadU16Unchecked:
-				writeI32Const(&body, 1)
-				body.WriteByte(0x74)
-			}
-			body.WriteByte(0x6a)
-			switch instr.Kind {
-			case ir.IRIndexLoadI32, ir.IRIndexLoadI32Unchecked:
-				body.WriteByte(0x28)
-				writeULEB(&body, 2)
-				writeULEB(&body, 0)
-			case ir.IRIndexLoadU16, ir.IRIndexLoadU16Unchecked:
-				body.WriteByte(0x2f)
-				writeULEB(&body, 1)
-				writeULEB(&body, 0)
-			default:
-				body.WriteByte(0x2d)
-				writeULEB(&body, 0)
-				writeULEB(&body, 0)
-			}
-			push(1)
-		case ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16:
-			if err := pop(4, "index_store"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x21)
-			writeULEB(&body, uint32(tempVal))
-			body.WriteByte(0x21)
-			writeULEB(&body, uint32(tempIdx))
-			body.WriteByte(0x21)
-			writeULEB(&body, uint32(tempLen))
-			body.WriteByte(0x21)
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20)
-			writeULEB(&body, uint32(tempIdx))
-			body.WriteByte(0x20)
-			writeULEB(&body, uint32(tempLen))
-			body.WriteByte(0x4f)
-			body.WriteByte(0x04)
-			body.WriteByte(0x40)
-			body.WriteByte(0x00)
-			body.WriteByte(0x0b)
-			body.WriteByte(0x20)
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20)
-			writeULEB(&body, uint32(tempIdx))
-			switch instr.Kind {
-			case ir.IRIndexStoreI32:
-				writeI32Const(&body, 2)
-				body.WriteByte(0x74)
-			case ir.IRIndexStoreU16:
-				writeI32Const(&body, 1)
-				body.WriteByte(0x74)
-			}
-			body.WriteByte(0x6a)
-			body.WriteByte(0x21)
-			writeULEB(&body, uint32(tempPtr))
-			if err := emitImmutableRDataStoreGuardV1(
-				&body,
-				data,
-				tempPtr,
-				wasmIndexStoreBytesV1(instr.Kind),
-			); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x20)
-			writeULEB(&body, uint32(tempPtr))
-			body.WriteByte(0x20)
-			writeULEB(&body, uint32(tempVal))
-			switch instr.Kind {
-			case ir.IRIndexStoreI32:
-				body.WriteByte(0x36)
-				writeULEB(&body, 2)
-				writeULEB(&body, 0)
-			case ir.IRIndexStoreU16:
-				body.WriteByte(0x3b)
-				writeULEB(&body, 1)
-				writeULEB(&body, 0)
-			default:
-				body.WriteByte(0x3a)
-				writeULEB(&body, 0)
-				writeULEB(&body, 0)
-			}
-		case ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero:
-			return nil, fmt.Errorf(
-				"wasm backend: control-flow IR in linear mode for function '%s'",
-				fn.Name,
-			)
-		case ir.IRWrite:
-			if err := pop(2, "write"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x10) // call console_log
-			writeULEB(&body, uint32(consoleLogImport))
-		case ir.IRTrap:
-			body.WriteByte(0x00) // unreachable
-			stackDepth = 0
-			terminated = true
-		case ir.IRReturn:
-			if err := pop(fn.ReturnSlots, "return"); err != nil {
-				return nil, err
-			}
-			body.WriteByte(0x0f) // return
-			stackDepth = 0
-			terminated = true
-		default:
-			return nil, wasmUnsupportedInstrError(fn.Name, instr.Kind)
-		}
-	}
-
-	if !terminated {
-		if fn.ReturnSlots == 0 {
-			body.WriteByte(0x0f) // return
-		} else if stackDepth == fn.ReturnSlots {
-			body.WriteByte(0x0f) // return with stack value(s)
-		} else {
-			return nil, fmt.Errorf(
-				"wasm backend: function '%s' ended with stack depth %d (want %d)",
-				fn.Name,
-				stackDepth,
-				fn.ReturnSlots,
-			)
-		}
-	}
-	body.WriteByte(0x0b) // end
-
-	return body.Bytes(), nil
 }

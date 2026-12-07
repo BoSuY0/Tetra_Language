@@ -2,8 +2,10 @@ package wasm32_web
 
 import (
 	"bytes"
+
 	"encoding/binary"
 	"fmt"
+	"tetra_language/compiler/internal/backend/wasmcore"
 )
 
 const devConstSectionName = "tetra.dev.const.v1"
@@ -243,7 +245,7 @@ func PatchSingleDataLiteral(module, oldLiteral, newLiteral []byte) ([]byte, erro
 		return nil, fmt.Errorf("wasm data patch: literal occurrence is not unique")
 	}
 	index := bytes.Index(payload, oldLiteral)
-	capacity := dataStringSlotCapacity(len(oldLiteral))
+	capacity := wasmcore.StringSlotCapacity(len(oldLiteral))
 	if index > len(payload)-capacity || len(newLiteral) > capacity {
 		return nil, fmt.Errorf("wasm data patch: replacement exceeds canonical literal slot")
 	}
@@ -275,8 +277,8 @@ func PatchSingleDataLiteral(module, oldLiteral, newLiteral []byte) ([]byte, erro
 
 func encodedPatchStringPair(pointer, length int32) []byte {
 	var encoded bytes.Buffer
-	writeI32Const(&encoded, pointer)
-	writeI32Const(&encoded, length)
+	wasmcore.WriteI32Const(&encoded, pointer)
+	wasmcore.WriteI32Const(&encoded, length)
 	return encoded.Bytes()
 }
 
