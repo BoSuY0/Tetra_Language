@@ -30,6 +30,18 @@ func checkStmts(
 	if state != nil {
 		state.pushDeferCaptureFrame()
 		defer state.popDeferCaptureFrame()
+		if state.explicitMemoryRuntimeV2 {
+			if pending := collectFutureBackingLocals(stmts, locals, types); len(pending) != 0 {
+				outer := state.futureBackingLocals
+				for name, bind := range outer {
+					if pending[name] == nil {
+						pending[name] = bind
+					}
+				}
+				state.futureBackingLocals = pending
+				defer func() { state.futureBackingLocals = outer }()
+			}
+		}
 	}
 	for _, stmt := range stmts {
 		switch s := stmt.(type) {
@@ -651,9 +663,6 @@ func checkStmts(
 			}
 			state.exitIsland()
 		case *frontend.LetStmt:
-			if state.futureBackingLocals[s.Name] == s {
-				delete(state.futureBackingLocals, s.Name)
-			}
 			state.clearConsumed(s.Name)
 			resolved, err := resolveTypeName(&s.Type, module, imports)
 			if err != nil {
@@ -730,6 +739,9 @@ func checkStmts(
 				markManagedBackingResultLocal(
 					s.Name, constructorCall, funcs, types, module, imports, state,
 				)
+			}
+			if state.futureBackingLocals[s.Name] == s {
+				delete(state.futureBackingLocals, s.Name)
 			}
 			if !typesCompatibleWithNullPtr(resolved, valType, s.Value) {
 				if reason := scalarTypeMismatchReasonV1(resolved, valType); reason != "" {

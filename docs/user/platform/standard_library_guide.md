@@ -735,8 +735,10 @@ It returns false if the requested capacity exceeds the limit for the record layo
 existing records to make room and keeps their order. If either call returns false, it drops the
 unused owned element and leaves the vector unchanged. See `examples/stdlib/owned_vector.tetra`.
 `vector.clear` drops initialized owned elements before it returns and keeps the allocated
-capacity. End any borrowed view before clearing owned elements. Other vector mutations and the
-other growing containers still support scalar elements only.
+capacity. `vector.pop` and `vector.remove` transfer an element to the caller as an optional
+value. They keep capacity, and `remove` preserves the order of the remaining elements.
+End any borrowed view before removing or clearing owned elements. Other vector mutations and
+the other growing containers still support scalar elements only.
 See `examples/stdlib/production_collections.tetra` and
 `examples/stdlib/collection_growth.tetra`.
 

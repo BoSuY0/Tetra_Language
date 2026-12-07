@@ -153,7 +153,14 @@ func (l *lowerer) conditionalHeapLeafInactiveV2(expr frontend.Expr, name, path s
 		return false
 	}
 	for _, leaf := range leaves {
-		if leaf.Path != path || !canonicalOwnedSliceType(leaf.TypeName) {
+		if leaf.Path != path {
+			continue
+		}
+		// None has no active heap leaves, including owned String leaves.
+		if _, none := expr.(*frontend.NoneLitExpr); none && info.Kind == semantics.TypeOptional {
+			return canonicalOwnedAllocationStorageType(leaf.TypeName)
+		}
+		if !canonicalOwnedSliceType(leaf.TypeName) {
 			continue
 		}
 		if info.Kind == semantics.TypeOptional {
@@ -197,8 +204,6 @@ func (l *lowerer) conditionalHeapLeafInactiveV2(expr frontend.Expr, name, path s
 			}
 		}
 		switch value := expr.(type) {
-		case *frontend.NoneLitExpr:
-			return info.Kind == semantics.TypeOptional
 		case *frontend.FieldAccessExpr:
 			variant, found := info.CaseMap[value.Field]
 			return info.Kind == semantics.TypeEnum && value.EnumType == name && found &&

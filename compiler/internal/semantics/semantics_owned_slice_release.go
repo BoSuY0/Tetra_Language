@@ -174,6 +174,29 @@ func bindOwnedAllocationSliceFromExpr(
 	defer state.finishHeapEnumFrameBirthV12(
 		target, typeName, expr, funcs, types, module, imports,
 	)
+	if index, taken := expr.(*frontend.IndexExpr); taken && index == state.managedBackingTake &&
+		typeName == valueType {
+		if info := types[typeName]; info != nil && info.Kind == TypeStruct {
+			backing := "[]" + typeName
+			if _, managed := CollectionRecordWidth(backing, types); managed {
+				clearOwnedAllocationSliceFieldsV1(target, state)
+				for _, leaf := range types[backing].CollectionElement.OwnedLeaves {
+					state.ownedAllocationSlices[joinResourcePath(target, leaf.Path)] = true
+				}
+				return
+			}
+		}
+	}
+	if call, direct := expr.(*frontend.CallExpr); direct && state.explicitMemoryRuntimeV2 &&
+		typeName == valueType {
+		if sig, known := ownedAllocationSliceCallSig(call, funcs); known && sig.ReturnType == typeName {
+			if _, _, taken := ManagedBackingTakeResult(sig, types); taken {
+				clearOwnedAllocationSliceFieldsV1(target, state)
+				state.ownedAllocationSlices[target] = true
+				return
+			}
+		}
+	}
 	if bindClosureAggregateV10(
 		target, typeName, valueType, expr, funcs, types, module, imports, state,
 	) {

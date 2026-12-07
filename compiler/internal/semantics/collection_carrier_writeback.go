@@ -36,14 +36,18 @@ func ManagedBackingInoutField(
 	sig FuncSig, index int, types map[string]*TypeInfo,
 ) (FieldInfo, bool) {
 	parameter, _, single := managedBackingParameters(sig, types)
-	if !managedBackingScalarFrame(sig) || !single || parameter != index ||
-		!InoutOwnedReleaseWritebackV1(sig, index) {
+	if !single || parameter != index || !InoutOwnedReleaseWritebackV1(sig, index) {
 		return FieldInfo{}, false
 	}
 	name := semanticStringAt(sig.ParamTypes, index)
 	field, found := ManagedBackingField(name, types)
 	if !found {
 		return FieldInfo{}, false
+	}
+	if !managedBackingScalarFrame(sig) {
+		if _, _, optional := ManagedBackingTakeResult(sig, types); !optional {
+			return FieldInfo{}, false
+		}
 	}
 	leaves := sig.InoutSliceOwnerSummary[index]
 	if len(leaves) != 1 {
@@ -73,6 +77,13 @@ func forwardManagedBackingInout(
 	if index, owner, ok := managedBackingPutProof(fn, sig, funcs, types, module, imports); ok {
 		state.managedBackingInoutPath = owner
 		return index, true
+	}
+	if take, ok := ProveManagedBackingTake(fn, sig, types); ok {
+		state.managedBackingTake = take.Index
+		state.managedBackingInoutPath = joinResourcePath(
+			fn.Params[take.Parameter].Name, take.Backing.Name,
+		)
+		return take.Parameter, true
 	}
 	if !managedBackingScalarFrame(sig) {
 		return 0, false
@@ -154,8 +165,13 @@ func bindManagedBackingIdentity(
 	checked *CheckedProgram, sig *FuncSig, facts map[int]bool,
 ) error {
 	for index := range facts {
-		if !managedBackingScalarFrame(*sig) ||
-			index < len(sig.ParamReleaseDescriptors) && sig.ParamReleaseDescriptors[index] != nil {
+		if !managedBackingScalarFrame(*sig) {
+			if parameter, _, optional := managedBackingOptionalFrame(*sig, checked.Types); !optional ||
+				parameter != index {
+				continue
+			}
+		}
+		if index < len(sig.ParamReleaseDescriptors) && sig.ParamReleaseDescriptors[index] != nil {
 			continue
 		}
 		name := semanticStringAt(sig.ParamTypes, index)
@@ -282,10 +298,13 @@ func managedBackingScalarInitializer(
 }
 
 func managedBackingScalarFrame(sig FuncSig) bool {
+	return managedBackingLocalFrame(sig) && managedBackingScalar(sig.ReturnType)
+}
+
+func managedBackingLocalFrame(sig FuncSig) bool {
 	return sig.ReleaseContractLocal && sig.Extern == "" && sig.ExportSymbol == "" &&
 		!sig.Async && !sig.Generic && sig.ThrowsType == "" && sig.ReturnOwnership != "borrow" &&
-		!sig.TouchesMutableGlobals && sig.ReleaseLifecycleUnsupported == "" &&
-		managedBackingScalar(sig.ReturnType)
+		!sig.TouchesMutableGlobals && sig.ReleaseLifecycleUnsupported == ""
 }
 
 func managedBackingScalar(name string) bool {

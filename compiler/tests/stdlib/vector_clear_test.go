@@ -47,7 +47,7 @@ func main() -> Int uses alloc, mem:
 `
 	for _, lane := range []string{"normal", "optimized", "auto"} {
 		t.Run(lane, func(t *testing.T) {
-			path, err := buildVectorClearFixture(t, source, lane)
+			path, err := buildVectorFixture(t, source, lane)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -85,7 +85,7 @@ func main() -> Int uses alloc, mem:
 			code := strings.NewReplacer(
 				"ALIAS", row.alias, "CALL", row.call, "RESULT", row.result,
 			).Replace(source)
-			_, err := buildVectorClearFixture(t, code, "normal")
+			_, err := buildVectorFixture(t, code, "normal")
 			if err == nil || !strings.Contains(err.Error(), "has no disjoint-owner proof") ||
 				!strings.Contains(err.Error(), "local '"+row.want+"'") {
 				t.Fatalf("want refusal for live alias %q, got %v", row.want, err)
@@ -120,7 +120,7 @@ func TestNativeCollectionDropPrefixChecksBounds(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			code := strings.NewReplacer("COUNT", row.count, "INDEX", row.index).Replace(source)
-			path, err := buildVectorClearFixture(t, code, "optimized")
+			path, err := buildVectorFixture(t, code, "optimized")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -133,14 +133,14 @@ func TestNativeCollectionDropPrefixChecksBounds(t *testing.T) {
 	}
 }
 
-func buildVectorClearFixture(t *testing.T, source, lane string) (string, error) {
+func buildVectorFixture(t *testing.T, source, lane string) (string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	input := filepath.Join(dir, "app.tetra")
 	if err := os.WriteFile(input, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	output := filepath.Join(dir, "vector-clear")
+	output := filepath.Join(dir, "vector")
 	opt := compiler.BuildOptions{
 		Jobs: 1, ReleaseOptimize: lane == "optimized", MemoryRuntimeV2: lane != "auto",
 		DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},

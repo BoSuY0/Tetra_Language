@@ -91,7 +91,7 @@ func rejectDroppedOwnedStringAggregateResultV7(
 }
 
 func recordOwnedStringReturnV7(
-	stmt *frontend.ReturnStmt, name string, funcs map[string]FuncSig,
+	stmt *frontend.ReturnStmt, name, actual string, funcs map[string]FuncSig,
 	types map[string]*TypeInfo, module string, imports map[string]string,
 	state *regionState, analysis *functionAnalysisState,
 ) error {
@@ -101,6 +101,10 @@ func recordOwnedStringReturnV7(
 	if payloadlessEnumCaseReturnV7(stmt.Value, name, types) {
 		recordOwnedStringReturnClassV7(stmt, ownedReturnNoLeafV7, analysis)
 		return nil
+	}
+	if result := types[name]; state.managedBackingTake != nil && result.Kind == TypeOptional &&
+		result.ElemType == actual {
+		name = actual
 	}
 	any, all := ownedStringValueAuthorityV7(stmt.Value, name, funcs, types, module, imports, state)
 	if any && !all {

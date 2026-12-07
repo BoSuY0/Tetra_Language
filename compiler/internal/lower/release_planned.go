@@ -2648,10 +2648,13 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 				if handled, proved := f.throwingHeapStructCatchStoredV4(fn, index, binding); handled {
 					validProduce = validProduce && proved
 				}
+				if handled, proved := f.managedBackingTakeCallStored(fn, index, binding, extra.ref); handled {
+					validProduce = proved
+				}
 				if !validProduce {
 					return fmt.Errorf(
-						"lower: canonical release lowering %s call produce token mismatch",
-						fn.Name,
+						"lower: canonical release lowering %s call produce token mismatch for %s",
+						fn.Name, binding.localName,
 					)
 				}
 				if instr.Kind == ir.IRStoreLocal &&
@@ -2806,10 +2809,15 @@ func (f *canonicalReleaseFunction) validateIR(fn ir.IRFunc) error {
 							fn, index, binding, extra.ref,
 						)
 					}
+					if handled, proved := f.managedBackingTakeReturnMatches(
+						fn, index, binding, extra.ref,
+					); handled {
+						validToken = proved
+					}
 					if !validToken {
 						return fmt.Errorf(
-							"lower: canonical release lowering %s return transfer token mismatch",
-							fn.Name,
+							"lower: canonical release lowering %s return transfer token mismatch for %s",
+							fn.Name, binding.localName,
 						)
 					}
 				}

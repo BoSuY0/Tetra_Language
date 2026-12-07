@@ -138,9 +138,29 @@ func InoutOwnedReleaseWritebackV1(sig FuncSig, index int) bool {
 			}
 		}
 	}
-	return fresh || managedBackingScalarFrame(sig) && managedBackingIdentityPath(sig, index) != "" &&
-		index < len(sig.ParamReleaseDescriptors) && sig.ParamReleaseDescriptors[index] != nil &&
-		sig.ParamReleaseDescriptors[index].Kind == releasecontract.DescriptorRefConcrete
+	if fresh {
+		return true
+	}
+	path := managedBackingIdentityPath(sig, index)
+	if !managedBackingLocalFrame(sig) || path == "" ||
+		index >= len(sig.ParamReleaseDescriptors) || sig.ParamReleaseDescriptors[index] == nil ||
+		sig.ParamReleaseDescriptors[index].Kind != releasecontract.DescriptorRefConcrete {
+		return false
+	}
+	if managedBackingScalar(sig.ReturnType) {
+		return true
+	}
+	payload, optional := optionalElemName(sig.ReturnType)
+	if !optional {
+		return false
+	}
+	// Only a certified backing of this exact element type can share a
+	// writeback with an optional owned result.
+	name := semanticStringAt(sig.ParamTypes, index)
+	field := FieldInfo{Name: path, TypeName: "[]" + payload}
+	backing, err := deriveBackingCarrierRelease(name, field)
+	return err == nil && backing.Root != nil &&
+		backing.Root.DescriptorID == sig.ParamReleaseDescriptors[index].DescriptorID
 }
 
 // OwnedAllocationLeafV1 names storage relative to a checked aggregate root.

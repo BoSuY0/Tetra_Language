@@ -144,21 +144,30 @@ uses mem:
 
 pub func pop<T>(vec: inout Vec<T>) -> T?
 uses mem:
-    if vec.len == 0:
+    if vec.len <= 0:
         return none
-    vec.len -= 1
-    return vec.items[vec.len]
+    if vec.len > vec.items.len:
+        return none
+    let last: Int = vec.len - 1
+    let removed: T = vec.items[last]
+    vec.len = last
+    return removed
 
 pub func remove<T>(vec: inout Vec<T>, index: Int) -> T?
 uses mem:
-    if index < 0 || index >= vec.len:
+    if index < 0:
         return none
-    let removed: T = vec.items[index]
-    vec.len -= 1
+    if index >= vec.len:
+        return none
+    if vec.len > vec.items.len:
+        return none
+    let last: Int = vec.len - 1
     var i = index
-    while i < vec.len:
-        vec.items[i] = vec.items[i + 1]
+    while i < last:
+        core.collection_swap(vec.items, i, i + 1)
         i += 1
+    let removed: T = vec.items[last]
+    vec.len = last
     return removed
 
 // Drop each element and keep the allocated capacity.

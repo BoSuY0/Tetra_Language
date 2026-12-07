@@ -203,8 +203,8 @@ func InoutBareOwnedSliceReleaseV2(program *CheckedProgram, name string, index in
 	return false
 }
 
-// Locals are predeclared for type checking. An immutable binding in the
-// function body cannot hold an alias before its initializer runs.
+// Locals are predeclared for type checking. An immutable binding in this
+// block cannot hold an alias before its initializer runs.
 func collectFutureBackingLocals(
 	body []frontend.Stmt, locals map[string]LocalInfo, types map[string]*TypeInfo,
 ) map[string]*frontend.LetStmt {
@@ -283,7 +283,8 @@ func requireDisjointSliceOwnerV2(arg frontend.Expr, root, owner string, proved, 
 				continue
 			}
 			if !info.ActorField {
-				if disjointManagedRecord(name, info.TypeName, owner, types, state) {
+				if disjointManagedRecord(name, info.TypeName, owner, types, state) ||
+					disjointManagedOptional(name, info.TypeName, owner, types, state) {
 					continue
 				}
 				field, found := ManagedBackingField(info.TypeName, types)
@@ -307,6 +308,31 @@ func requireDisjointSliceOwnerV2(arg frontend.Expr, root, owner string, proved, 
 		}
 	}
 	return nil
+}
+
+// An owned optional of a flat heap record contains no borrowed leaf. Its
+// present arm must be independent of the backing before we can lend it again.
+func disjointManagedOptional(
+	root, typeName, owner string, types map[string]*TypeInfo, state *regionState,
+) bool {
+	info := types[typeName]
+	if info == nil || info.Kind != TypeOptional || !state.ownedAllocationSlices[root] ||
+		state.resourcePathsAlias(root, owner) ||
+		canonicalOwnedAllocationSliceOwnerV1(root, state) == owner {
+		return false
+	}
+	backing := "[]" + info.ElemType
+	if _, managed := CollectionRecordWidth(backing, types); !managed {
+		return false
+	}
+	for _, leaf := range types[backing].CollectionElement.OwnedLeaves {
+		path := joinResourcePath(joinResourcePath(root, "value"), leaf.Path)
+		if state.resourcePathsAlias(path, owner) ||
+			canonicalOwnedAllocationSliceOwnerV1(path, state) == owner {
+			return false
+		}
+	}
+	return true
 }
 
 func disjointManagedRecord(

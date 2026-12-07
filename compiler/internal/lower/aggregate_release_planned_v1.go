@@ -987,6 +987,17 @@ func (l *lowerer) captureAggregateCallTokensV1(
 					root, _ := islandLocalPath(call.Args[index])
 					path := joinIslandSlicePath(root,
 						strings.ReplaceAll(slot.Token.LeafPath, "/", "."))
+					if _, _, take := semantics.ManagedBackingTakeResult(l.funcs[call.Name], l.types); take {
+						token, err := l.managedBackingTakeWritebackToken(call, path)
+						if err != nil {
+							return true, err
+						}
+						if token != local {
+							l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: local, Pos: call.At})
+							l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: token, Pos: call.At})
+						}
+						continue
+					}
 					for _, binding := range l.canonicalRelease.bindings {
 						if binding.localName != path {
 							continue
@@ -1056,6 +1067,9 @@ func (l *lowerer) emitAggregateExitTokensV1(
 			continue
 		}
 		local, found := l.aggregateLeafOwnerTokenV1(expr, path)
+		if !found && kind == callabi.LinuxX64SlotResultTokenV2 {
+			local, found = l.managedBackingTakeResultToken(expr, path, pos)
+		}
 		if !found && l.canonicalRelease != nil {
 			for _, binding := range l.canonicalRelease.bindings {
 				if binding.localName == root+"."+path {

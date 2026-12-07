@@ -2231,11 +2231,6 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					); err != nil {
 						return nil, err
 					}
-					if state.explicitMemoryRuntimeV2 {
-						state.futureBackingLocals = collectFutureBackingLocals(
-							fn.Body, locals, types,
-						)
-					}
 					managedResult, managedResultPath := managedBackingConstructorCandidate(
 						fn, sig, checked.FuncSigs, types, locals, module, imports,
 						state.explicitMemoryRuntimeV2,

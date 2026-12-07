@@ -555,7 +555,7 @@ func checkReturnStmt(
 		return err
 	}
 	if err := recordOwnedStringReturnV7(
-		s, returnType, funcs, types, module, imports, state, analysis,
+		s, returnType, tname, funcs, types, module, imports, state, analysis,
 	); err != nil {
 		return err
 	}

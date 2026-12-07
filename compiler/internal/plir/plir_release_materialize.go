@@ -579,7 +579,12 @@ func (b *builder) attachCallReleaseLifecycle(
 		}
 	}
 	b.ops[opIndex].ReleaseUses = append(b.ops[opIndex].ReleaseUses, uses...)
-	b.attachInoutAggregateReleaseV1(opIndex, call, sig)
+	if _, _, take := semantics.ManagedBackingTakeResult(sig, b.types); take {
+		// Keep the logical result first. The backing is a separate writeback.
+		defer b.attachInoutAggregateReleaseV1(opIndex, call, sig)
+	} else {
+		b.attachInoutAggregateReleaseV1(opIndex, call, sig)
+	}
 	if b.bindIslandAliasCallResultV10(call, targetName, sig) {
 		return
 	}

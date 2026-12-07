@@ -502,7 +502,7 @@ func (f *collectionOwnershipFlowV1) recordTakeV1(
 	holes = cloneCollectionHolesV1(holes)
 	holes[key] = collectionHoleV1{
 		at:             index.At,
-		mustRestore:    owner == "inout",
+		mustRestore:    owner == "inout" && f.state.managedBackingTake != index,
 		root:           rootVar,
 		path:           root,
 		collectionType: collectionType,

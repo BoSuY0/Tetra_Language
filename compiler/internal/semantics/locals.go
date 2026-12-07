@@ -585,6 +585,10 @@ func collectLocals(
 				}
 				resolved = inferred
 				s.Type = frontend.TypeRef{At: s.At, Kind: frontend.TypeRefNamed, Name: inferred}
+				if _, optional := optionalElemName(inferred); optional {
+					s.Type = typeRefFromGenericTypeName(s.At, inferred)
+					s.Type.Name = inferred
+				}
 			} else {
 				var err error
 				resolved, err = resolveTypeName(&s.Type, module, imports)
@@ -1333,6 +1337,12 @@ func collectLocals(
 			}
 			if scopes != nil {
 				scopes.ifLetScopes[s] = branchScopeInfo{thenID: thenScopeID, elseID: elseScopeID}
+				// The scrutinee storage holds no view until the condition runs.
+				active := map[int]struct{}{thenScopeID: {}}
+				if elseScopeID != regionNone {
+					active[elseScopeID] = struct{}{}
+				}
+				scopes.localScopeSets[s.ValueLocal] = active
 			}
 		case *frontend.WhileStmt:
 			if err := collectExprLocals(
