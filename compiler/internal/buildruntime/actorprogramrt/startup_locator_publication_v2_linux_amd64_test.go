@@ -170,6 +170,16 @@ func TestStartupLocatorPublicationV2RejectsDescriptorAndPayload(t *testing.T) {
 	}
 }
 
+// An expected protection fault must not wait on the host's core dump handler.
+func emitStartupProbeNoCoreDump(e *nativeEmitterV2) {
+	e.imm32(regAX, syscall.SYS_PRCTL)
+	e.imm32(regDI, 4) // PR_SET_DUMPABLE
+	e.imm32(regSI, 0)
+	e.emit(0x0f, 0x05)
+	e.register(0x85, true, regAX, regAX)
+	e.branch("probe_failure", 0x0f, 0x85)
+}
+
 func runStartupPublicationNativeV2(t *testing.T, helper []byte,
 	fixture startupPublicationFixtureV2, valid bool, mode string) []byte {
 	t.Helper()
@@ -245,6 +255,7 @@ func runStartupPublicationNativeV2(t *testing.T, helper []byte,
 			e.imm32(regCX, 1)
 			e.cmp(regAX, regCX)
 			e.branch("probe_failure", 0x0f, 0x85)
+			emitStartupProbeNoCoreDump(e)
 			if mode == "write_fault" {
 				e.imm64(regR8, fixture.authority.locatorAddress)
 				e.imm32(regAX, 1)
@@ -321,7 +332,7 @@ func runStartupPublicationNativeV2(t *testing.T, helper []byte,
 			t.Fatalf("protection child did not fault: %v", err)
 		}
 		status, ok := exit.Sys().(syscall.WaitStatus)
-		if !ok || !status.Signaled() || status.Signal() != syscall.SIGSEGV ||
+		if !ok || !status.Signaled() || status.Signal() != syscall.SIGSEGV || status.CoreDump() ||
 			!bytes.Equal(output, []byte{2}) {
 			t.Fatalf("protection result %v, output %x", status, output)
 		}

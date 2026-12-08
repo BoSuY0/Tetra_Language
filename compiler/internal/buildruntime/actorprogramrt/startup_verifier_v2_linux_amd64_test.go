@@ -225,6 +225,7 @@ func runStartupVerifierNativeV2(
 		e.imm64(regSI, locatorAddress)
 		e.imm32(regDX, 1)
 		e.emit(0x0f, 0x05)
+		emitStartupProbeNoCoreDump(e)
 		e.imm64(regR8, locatorAddress)
 		e.imm32(regAX, 1)
 		e.store(regR8, 0, regAX) // store into the sealed page faults
@@ -350,7 +351,7 @@ func runStartupVerifierNativeV2(
 			t.Fatalf("sealed page did not fault: %v", err)
 		}
 		status, ok := exit.Sys().(syscall.WaitStatus)
-		if !ok || !status.Signaled() || status.Signal() != syscall.SIGSEGV ||
+		if !ok || !status.Signaled() || status.Signal() != syscall.SIGSEGV || status.CoreDump() ||
 			!bytes.Equal(output, []byte{2}) {
 			t.Fatalf("seal-write result %v, output %x", status, output)
 		}

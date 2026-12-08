@@ -83,6 +83,7 @@ func nativeRSSFilterLauncherWithProgramV7(
 	binary.LittleEndian.PutUint16(program[:], uint16(len(filter)/8))
 	binary.LittleEndian.PutUint64(program[8:], filterAddress)
 	programAddress := put(program[:])
+	retryDelay := put(append(word(0), word(2_000_000)...)) // timespec, 2 ms
 	unavailable := put([]byte(nativeRSSFilterUnavailableV10c))
 	execFailure := put([]byte("native_rss_filter_exec_failed\n"))
 	var code []byte
@@ -100,9 +101,17 @@ func nativeRSSFilterLauncherWithProgramV7(
 		imm32(0xb8, number)
 		code = append(code, 0x0f, 0x05)
 	}
-	failed := func() int {
-		code = append(code, 0x48, 0x85, 0xc0, 0x0f, 0x88, 0, 0, 0, 0)
+	jump := func(op ...byte) int {
+		code = append(code, op...)
+		code = append(code, 0, 0, 0, 0)
 		return len(code) - 4
+	}
+	patch := func(at, dest int) {
+		binary.LittleEndian.PutUint32(code[at:], uint32(dest-at-4))
+	}
+	failed := func() int {
+		code = append(code, 0x48, 0x85, 0xc0)
+		return jump(0x0f, 0x88)
 	}
 	imm32(0xbf, 38) // PR_SET_NO_NEW_PRIVS, local to this child
 	imm32(0xbe, 1)
@@ -114,10 +123,24 @@ func nativeRSSFilterLauncherWithProgramV7(
 	imm64(0xba, programAddress)
 	call(syscall.SYS_PRCTL)
 	secondFailure := failed()
+	// The launcher itself started, but a concurrent fork can still hold a
+	// writer for the subject. Match RetryLaunch and retry only ETXTBSY.
+	imm32(0xbb, 100) // mov ebx, retries; syscalls preserve rbx
+	execAt := len(code)
 	imm64(0xbf, path)
 	imm64(0xbe, argv)
 	imm64(0xba, envp)
 	call(syscall.SYS_EXECVE)
+	code = append(code, 0x48, 0x83, 0xf8, byte(256-syscall.ETXTBSY)) // cmp rax, -ETXTBSY
+	notBusy := jump(0x0f, 0x85)
+	code = append(code, 0xff, 0xcb) // dec ebx
+	exhausted := jump(0x0f, 0x88)
+	imm64(0xbf, retryDelay)
+	code = append(code, 0x31, 0xf6) // xor esi, esi
+	call(syscall.SYS_NANOSLEEP)
+	patch(jump(0xe9), execAt)
+	patch(notBusy, len(code))
+	patch(exhausted, len(code))
 	finish := func(address uint64, length, exit uint32) {
 		imm32(0xbf, 2)
 		imm64(0xbe, address)
@@ -129,7 +152,7 @@ func nativeRSSFilterLauncherWithProgramV7(
 	}
 	finish(execFailure, uint32(len("native_rss_filter_exec_failed\n")), 126)
 	for _, at := range []int{firstFailure, secondFailure} {
-		binary.LittleEndian.PutUint32(code[at:], uint32(len(code)-at-4))
+		patch(at, len(code))
 	}
 	finish(unavailable, uint32(len(nativeRSSFilterUnavailableV10c)), 125)
 	image := make([]byte, 8192+len(data))
