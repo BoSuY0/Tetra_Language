@@ -24,7 +24,7 @@ const (
 	tsadRacePeerLostV1  = 0x148
 	tsadRaceHeldV1      = 0x200
 
-	// Three admissions of headroom, so most rounds also reach EXHAUSTED.
+	// Three admissions of headroom. The first round fills them before any close.
 	tsadRaceStartV1 = TaskScopeMaxAdmissionCountV1 - 3
 	tsadRaceCauseV1 = 3
 )
@@ -261,11 +261,22 @@ func tsadBuildRaceV1(t *testing.T, f *tsadFixtureV1, threads, rounds int) []byte
 	raceBarrier(a, threads, "b1")
 	r.acquire()
 	r.acquire()
+	// Cover exhaustion without relying on a close losing the race to acquisition.
+	a.ri(7, rR13, 0)
+	a.jcc(ccJNE, "close_race")
+	raceBarrier(a, threads, "capacity_filled")
+	a.label("close_race")
 	r.closeBegin()
 	r.release()
 	raceBarrier(a, threads, "b2")
 	a.ri(7, rR12, 0)
 	a.jcc(ccJNE, "after_verify")
+	a.ri(7, rR13, 0)
+	a.jcc(ccJNE, "after_capacity")
+	raceLdCtrl(a, rRAX, tsadRaceExhaustV1)
+	a.ri(7, rRAX, int32(threads*2-3))
+	r.failIf(ccJNE)
+	a.label("after_capacity")
 	// One close per round, every acquire released, and the final row.
 	raceLdCtrl(a, rRAX, tsadRaceClosesV1)
 	a.rr(0x89, rRCX, rR13)
@@ -324,11 +335,11 @@ func tsadBuildRaceV1(t *testing.T, f *tsadFixtureV1, threads, rounds int) []byte
 	return acndELFV1(linked, regions)
 }
 
-// TestTaskScopeAdmissionNativeV1Race runs clone threads that acquire twice,
-// close once and release what they hold, every round on one OPEN row with
-// three admissions of headroom.
+// TestTaskScopeAdmissionNativeV1Race uses one capacity round before the races.
+// Every round runs on one OPEN row with three admissions of headroom.
 func TestTaskScopeAdmissionNativeV1Race(t *testing.T) {
-	const rounds = 10000
+	const raceRounds = 10000
+	const rounds = 1 + raceRounds
 	f := tsadNewFixtureV1(t)
 	for _, threads := range []int{4, 8} {
 		elf := tsadBuildRaceV1(t, f, threads, rounds)
@@ -347,20 +358,21 @@ func TestTaskScopeAdmissionNativeV1Race(t *testing.T) {
 		}
 		acquired, released := get(tsadRaceAcquiredV1), get(tsadRaceReleasedV1)
 		closes := get(tsadRaceClosesV1)
+		exhausted := get(tsadRaceExhaustV1)
+		peerCloses := get(tsadRacePeerLostV1) + get(tsadRaceCloseLateV1)
 		if acquired != released || closes != rounds || acquired == 0 ||
-			get(tsadRaceExhaustV1) == 0 || get(tsadRacePeerLostV1)+get(tsadRaceCloseLateV1) !=
-			uint64((threads-1)*rounds) {
-			t.Fatalf("race t%d: acquired %d released %d closes %d", threads, acquired,
-				released, closes)
+			exhausted == 0 || peerCloses != uint64((threads-1)*rounds) {
+			t.Fatalf("race t%d: acquired %d released %d closes %d exhausted %d peer/late closes %d",
+				threads, acquired, released, closes, exhausted, peerCloses)
 		}
 		for offset := 0; offset < threads; offset++ {
 			if held := get(tsadRaceHeldV1 + offset*8); held != 0 {
 				t.Fatalf("race t%d: thread %d still holds %d", threads, offset, held)
 			}
 		}
-		t.Logf("race t%d rounds %d: acquired %d released %d closes %d exhausted %d "+
-			"closed %d stale %d lost %d peer-close %d late-close %d", threads, rounds,
-			acquired, released, closes, get(tsadRaceExhaustV1), get(tsadRaceClosedRefV1),
+		t.Logf("race t%d: one capacity round, %d races; acquired %d released %d closes %d "+
+			"exhausted %d closed %d stale %d lost %d peer-close %d late-close %d",
+			threads, raceRounds, acquired, released, closes, exhausted, get(tsadRaceClosedRefV1),
 			get(tsadRaceStaleRefV1), get(tsadRaceLostV1), get(tsadRacePeerLostV1),
 			get(tsadRaceCloseLateV1))
 	}
