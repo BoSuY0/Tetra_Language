@@ -490,6 +490,7 @@ uses alloc, capability, mem, runtime, surface:
 			}); err != nil {
 				t.Fatalf("build persistent Surface presenter integration: %v", err)
 			}
+			assertSurfaceV2StaticExecutable(t, out)
 			binary, err := os.ReadFile(out)
 			if err != nil {
 				t.Fatal(err)

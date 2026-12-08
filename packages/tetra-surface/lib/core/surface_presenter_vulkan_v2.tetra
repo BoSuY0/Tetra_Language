@@ -572,7 +572,11 @@ uses capability, mem, surface:
             if direct_write_status != scene.error_ok():
                 return direct_write_status
             let commands = gpu_command_scratch.prefix(packed_words)
-            let direct_status = host.present_scene(handle, frame_packet.borrow(), commands.borrow())
+            let direct_status = core.surface_host_v2_present_scene(
+                handle,
+                frame_packet.borrow(),
+                commands.borrow()
+            )
             if direct_status == scene.error_ok():
                 out_backend[0] = backend_vulkan()
                 let finished: Int = surface_core.now_ms()

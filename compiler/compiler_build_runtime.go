@@ -926,7 +926,9 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	}
 	if runtimeObjectPlan.SurfaceHostV2Runtime {
 		loadHost := buildnative.BuildCompilerOwnedSurfaceHostV2LinuxObject
-		if !opt.MemoryRuntimeV2 && buildruntime.ObjectsReferenceSurfaceWayland(objects) {
+		// The execution kernel needs the static runtime's TLS and startup state.
+		if !opt.MemoryRuntimeV2 && !runtimeObjectPlan.ExecutionKernel &&
+			buildruntime.ObjectsReferenceSurfaceWayland(objects) {
 			loadHost = buildnative.BuildCompilerOwnedSurfaceWaylandObject
 		}
 		hostRuntime, err := loadHost()

@@ -1067,7 +1067,7 @@ uses mem, surface:
         if destroy_status != gpu.status_ok():
             return scene.error_state()
     if !app.headless && app.gpu_policy.backend == gpu.backend_vulkan():
-        if host_runtime.release_swapchain(app.handle) != scene.error_ok():
+        if core.surface_host_v2_release_swapchain(app.handle) != scene.error_ok():
             return scene.error_state()
     if app.gpu_policy.state == gpu.state_gpu_ready() ||
        app.gpu_policy.state == gpu.state_probe_pending():

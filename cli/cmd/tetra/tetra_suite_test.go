@@ -16887,8 +16887,12 @@ func testNewSurfaceAppSurface2Template(t *testing.T, kind string) {
 			"gpu_resource_packet: []i32",
 			"gpu_backend: []i32",
 			"gpu_probe_metrics: []i32",
-			"presenter.render_and_present_auto(gpu.gpu_active(policy) || probe_ready, " +
-				"probe_ready, handle, width_26_6, height_26_6, scale_26_6",
+			"presenter.render_and_present_auto(\n" +
+				"        gpu.gpu_active(policy) || probe_ready, probe_ready, handle,\n" +
+				"        width_26_6, height_26_6, scale_26_6, accessibility_generation, " +
+				"list, resources, plan,\n" +
+				"        hashes, runtime_metrics, allocation_before, allocation_after, " +
+				"gpu_command_scratch,",
 			"gpu.observe_frame(runtime.gpu_policy",
 			"core.surface_v2_vulkan_device_create(runtime.gpu_device)",
 			"if runtime.scheduler.animations == 0 && runtime.gpu_policy.state != " +
