@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	compiler "tetra_language/compiler"
@@ -476,6 +477,7 @@ func TestThrowingMemoryFormsNativeV12(t *testing.T) {
 		},
 	}
 	scratch := throwingMemoryScratchV12(t)
+	var resultMu sync.Mutex
 	rows := 0
 	var totalBirths uint64
 	var maxPeak, maxGrowth int64
@@ -527,6 +529,8 @@ func TestThrowingMemoryFormsNativeV12(t *testing.T) {
 								t, binary, mode.births(iterations),
 							)
 						})
+						resultMu.Lock()
+						defer resultMu.Unlock()
 						rows++
 						totalBirths += mode.births(iterations)
 						if peak > maxPeak {

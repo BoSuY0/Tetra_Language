@@ -3970,7 +3970,7 @@ uses actors, runtime:
         return 60 + late.error
     return late.value
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{})
+	stdout, exitCode := buildAndRunWithOptions(t, src, BuildOptions{DeterministicClock: true})
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}
@@ -19634,6 +19634,21 @@ uses alloc, capability, io, mem:
 	}
 }
 
+func startTCPTestServer(t *testing.T, ctx context.Context, path string,
+	stdout, stderr *bytes.Buffer,
+) *exec.Cmd {
+	t.Helper()
+	cmd, err := evidencestop.RetryLaunch(func() (*exec.Cmd, error) {
+		cmd := exec.CommandContext(ctx, path)
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+		return cmd, cmd.Start()
+	})
+	if err != nil {
+		t.Fatalf("start server: %v", err)
+	}
+	return cmd
+}
+
 func TestNetRuntimeTCPServerRecvSendBuildAndRunLinuxX64(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -19706,13 +19721,8 @@ uses alloc, capability, io, mem:
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, outPath)
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start server: %v", err)
-	}
+	cmd := startTCPTestServer(t, ctx, outPath, &stdout, &stderr)
 	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
 	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
@@ -19823,13 +19833,8 @@ uses alloc, capability, io, mem:
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, outPath)
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start server: %v", err)
-	}
+	cmd := startTCPTestServer(t, ctx, outPath, &stdout, &stderr)
 	stopEvidenceResume := testkit.ContinueEvidenceStops(cmd)
 	defer stopEvidenceResume()
 	conn, err := dialTCP4Localhost(ctx, port)
