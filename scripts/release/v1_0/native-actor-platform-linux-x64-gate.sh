@@ -117,7 +117,10 @@ phase9() {
 restart_tree() {
     local source=examples/actors/supervision/restart_tree.tetra
     "$work/tetra" build --target linux-x64 --runtime builtin -o "$work/restart" "$source" || return
-    timeout --kill-after=2s 20s "$work/restart"
+    cc -O2 -Wall -Wextra -Werror scripts/tests/fixtures/resume-evidence.c \
+        -o "$work/resume-evidence" || return
+    timeout --kill-after=2s 20s "$work/resume-evidence" "$work/restart" || return
+    echo 'The compiled restart tree checked restart order, nested failure, and restart windows.'
 }
 
 fixture_parity() {
@@ -225,7 +228,9 @@ jq -n --arg head "$head" --arg tree "$tree" --argjson eligible "$eligible" \
     {schema:"tetra.actor.local-production-audit.v1", target:"linux-x64",
      source_commit:$head, source_tree_git_oid:$tree, promotion_eligible:$eligible,
      decision:(if $eligible then "PASS" else "BLOCKED" end),
-     claim_state:(try ($guard|fromjson) catch null), capabilities:$rows, checks:$checks}' \
+     claim_state:(try ($guard|fromjson) catch null), checks:$checks,
+     capabilities:($rows | map(. + {
+       production_status:(if $eligible then "PASS" else "BLOCKED" end)}))}' \
     >"$report/actor-local-audit.json"
 (cd -- "$report" && find . -type f ! -name audit-hashes.txt -print0 |
     sort -z | xargs -0 sha256sum -- >audit-hashes.txt)
