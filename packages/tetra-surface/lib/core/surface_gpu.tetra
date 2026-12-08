@@ -239,7 +239,8 @@ func fixed_ceil_26_6(value: Int) -> Int:
     return (value + 63) / 64
 
 func mixed_command_paints_pixels(opcode: Int) -> Bool:
-    return opcode == scene.display_op_fill_rrect() ||
+    return opcode == scene.display_op_fill_rect() ||
+        opcode == scene.display_op_fill_rrect() ||
         opcode == scene.display_op_gradient_rrect() ||
         opcode == scene.display_op_border_rrect() ||
         opcode == scene.display_op_shadow_rrect() ||
@@ -672,6 +673,39 @@ uses mem, surface:
         display_command = display_command + 1
     return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)
 
+func validate_mixed_fill_vulkan(
+    list: borrow scene.DisplayList,
+    command: Int,
+    rounded: Bool
+) -> Int
+uses mem, surface:
+    var payload_words = 8
+    var alpha_index = 7
+    if rounded:
+        payload_words = 13
+        alpha_index = 8
+    let start = scene.display_list_command_start(list, command)
+    if start < 0 ||
+       list.words[scene.display_active_words_base(list) + start + 1] !=
+       scene.display_command_header_stride() + payload_words:
+        return status_invalid()
+    let x = scene.display_list_command_payload_at(list, command, 0)
+    let y = scene.display_list_command_payload_at(list, command, 1)
+    let width = scene.display_list_command_payload_at(list, command, 2)
+    let height = scene.display_list_command_payload_at(list, command, 3)
+    let alpha = scene.display_list_command_payload_at(list, command, alpha_index)
+    if x % 64 != 0 || y % 64 != 0 || width % 64 != 0 || height % 64 != 0 ||
+       width <= 0 || height <= 0 || alpha != 255:
+        return status_unsupported()
+    if rounded:
+        if scene.display_list_command_payload_at(list, command, 4) != 1:
+            return status_unsupported()
+        for corner in 9..<13:
+            let radius = scene.display_list_command_payload_at(list, command, corner)
+            if radius < 0 || radius > 262144 || radius % 64 != 0:
+                return status_unsupported()
+    return status_ok()
+
 func pack_mixed_image_glyph_resources_vulkan(
     list: borrow scene.DisplayList,
     resources: borrow cpu.FrameResources,
@@ -740,42 +774,11 @@ uses mem, surface:
             if expanded_count >= mixed_command_limit():
                 return status_budget()
             expanded_count = expanded_count + 1
-        else if opcode == scene.display_op_fill_rrect():
-            let rounded_start: Int = scene.display_list_command_start(list, command)
-            if rounded_start < 0 ||
-               list.words[scene.display_active_words_base(list) + rounded_start + 1] !=
-               scene.display_command_header_stride() + 13:
-                return status_invalid()
-            let rounded_x: Int = scene.display_list_command_payload_at(list, command, 0)
-            let rounded_y: Int = scene.display_list_command_payload_at(list, command, 1)
-            let rounded_width: Int = scene.display_list_command_payload_at(list, command, 2)
-            let rounded_height: Int = scene.display_list_command_payload_at(list, command, 3)
-            if rounded_x % 64 != 0 ||
-               rounded_y % 64 != 0 ||
-               rounded_width <= 0 ||
-               rounded_height <= 0 ||
-               rounded_width % 64 != 0 ||
-               rounded_height % 64 != 0 ||
-               scene.display_list_command_payload_at(list, command, 4) != 1 ||
-               scene.display_list_command_payload_at(list, command, 8) != 255:
-                return status_unsupported()
-            let rounded_radius_tl: Int = scene.display_list_command_payload_at(list, command, 9)
-            let rounded_radius_tr: Int = scene.display_list_command_payload_at(list, command, 10)
-            let rounded_radius_br: Int = scene.display_list_command_payload_at(list, command, 11)
-            let rounded_radius_bl: Int = scene.display_list_command_payload_at(list, command, 12)
-            if rounded_radius_tl < 0 ||
-               rounded_radius_tl > 262144 ||
-               rounded_radius_tl % 64 != 0 ||
-               rounded_radius_tr < 0 ||
-               rounded_radius_tr > 262144 ||
-               rounded_radius_tr % 64 != 0 ||
-               rounded_radius_br < 0 ||
-               rounded_radius_br > 262144 ||
-               rounded_radius_br % 64 != 0 ||
-               rounded_radius_bl < 0 ||
-               rounded_radius_bl > 262144 ||
-               rounded_radius_bl % 64 != 0:
-                return status_unsupported()
+        else if opcode == scene.display_op_fill_rect() || opcode == scene.display_op_fill_rrect():
+            let rounded = opcode == scene.display_op_fill_rrect()
+            let valid = validate_mixed_fill_vulkan(list, command, rounded)
+            if valid != status_ok():
+                return valid
             if expanded_count >= mixed_command_limit():
                 return status_budget()
             expanded_count = expanded_count + 1
@@ -1120,6 +1123,7 @@ uses mem, surface:
            pack_opcode == scene.display_op_transform() ||
            pack_opcode == scene.display_op_push_opacity() ||
            pack_opcode == scene.display_op_pop_layer() ||
+           pack_opcode == scene.display_op_fill_rect() ||
            pack_opcode == scene.display_op_fill_rrect() ||
            pack_opcode == scene.display_op_gradient_rrect() ||
            pack_opcode == scene.display_op_border_rrect() ||
@@ -1216,23 +1220,18 @@ uses mem, surface:
         command = command + 1
     return status_ok()
 
-func render_mixed_image_glyph_display_list_vulkan(
-    device: inout []i32,
+func pack_display_list_vulkan(
     list: borrow scene.DisplayList,
     resources: borrow cpu.FrameResources,
-    pixels: inout []i32,
     command_scratch: inout []i32,
     resource_packet: inout []i32,
     width: Int,
-    height: Int
+    height: Int,
+    packed_words: inout Int
 ) -> Int
 uses mem, surface:
-    if width <= 0 ||
-       height <= 0 ||
-       width > 4096 ||
-       height > 4096 ||
-       height > 2147483647 / width ||
-       pixels.len < width * height:
+    packed_words = 0
+    if width <= 0 || height <= 0 || width > 4096 || height > 4096:
         return status_invalid()
     let packet_status: Int = pack_mixed_image_glyph_resources_vulkan(
         list,
@@ -1275,57 +1274,9 @@ uses mem, surface:
                     return status_invalid()
                 verified_opacity_depth = verified_opacity_depth - 1
             verified_expanded = verified_expanded + 1
-        else if opcode == scene.display_op_fill_rrect():
-            let rounded_x: Int = scene.display_list_command_payload_at(list, display_command, 0)
-            let rounded_y: Int = scene.display_list_command_payload_at(list, display_command, 1)
-            let rounded_width: Int = scene.display_list_command_payload_at(list, display_command, 2)
-            let rounded_height: Int = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                3
-            )
-            if rounded_x % 64 != 0 ||
-               rounded_y % 64 != 0 ||
-               rounded_width <= 0 ||
-               rounded_height <= 0 ||
-               rounded_width % 64 != 0 ||
-               rounded_height % 64 != 0 ||
-               scene.display_list_command_payload_at(list, display_command, 4) != 1 ||
-               scene.display_list_command_payload_at(list, display_command, 8) != 255:
-                return status_unsupported()
-            let rounded_radius_tl: Int = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                9
-            )
-            let rounded_radius_tr: Int = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                10
-            )
-            let rounded_radius_br: Int = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                11
-            )
-            let rounded_radius_bl: Int = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                12
-            )
-            if rounded_radius_tl < 0 ||
-               rounded_radius_tl > 262144 ||
-               rounded_radius_tl % 64 != 0 ||
-               rounded_radius_tr < 0 ||
-               rounded_radius_tr > 262144 ||
-               rounded_radius_tr % 64 != 0 ||
-               rounded_radius_br < 0 ||
-               rounded_radius_br > 262144 ||
-               rounded_radius_br % 64 != 0 ||
-               rounded_radius_bl < 0 ||
-               rounded_radius_bl > 262144 ||
-               rounded_radius_bl % 64 != 0:
-                return status_unsupported()
+        else if opcode == scene.display_op_fill_rect() ||
+           opcode == scene.display_op_fill_rrect():
+            // The resource pass already validated the immutable fill command.
             verified_expanded = verified_expanded + 1
         else if opcode == scene.display_op_gradient_rrect() ||
            opcode == scene.display_op_border_rrect():
@@ -1680,84 +1631,43 @@ uses mem, surface:
                 command_scratch[pack_layer_base + pack_layer_field] = 0
                 pack_layer_field = pack_layer_field + 1
             expanded_command = expanded_command + 1
-        else if pack_opcode == scene.display_op_fill_rrect():
-            let pack_rounded_base: Int = 3 + expanded_command * 11
-            if pack_affine_scope_depth != 0:
-                command_scratch[pack_rounded_base] = 10
-            else:
-                command_scratch[pack_rounded_base] = 6
-            command_scratch[pack_rounded_base + 1] = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                0
-            ) /
-                64
-            command_scratch[pack_rounded_base + 2] = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                1
-            ) /
-                64
-            command_scratch[pack_rounded_base + 3] = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                2
-            ) /
-                64
-            command_scratch[pack_rounded_base + 4] = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                3
-            ) /
-                64
-            command_scratch[pack_rounded_base + 5] = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                7
-            ) +
-                scene.display_list_command_payload_at(list, display_command, 6) * 256 +
-                scene.display_list_command_payload_at(list, display_command, 5) * 65536 -
-                16777216
-            command_scratch[pack_rounded_base + 6] = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                9
-            ) /
-                64
-            command_scratch[pack_rounded_base + 7] = scene.display_list_command_payload_at(
-                list,
-                display_command,
-                10
-            ) /
-                64
-            if pack_affine_scope_depth != 0:
-                command_scratch[pack_rounded_base + 8] = 0
-                command_scratch[pack_rounded_base + 9] = scene.display_list_command_payload_at(
+        else if pack_opcode == scene.display_op_fill_rect() ||
+           pack_opcode == scene.display_op_fill_rrect():
+            let base = 3 + expanded_command * 11
+            let rounded = pack_opcode == scene.display_op_fill_rrect()
+            let affine = pack_affine_scope_depth != 0
+            var color = 4
+            command_scratch[base] = 1
+            if rounded:
+                color = 5
+                command_scratch[base] = 6
+            if affine:
+                // An affine fill uses the inline path form with no resource block.
+                command_scratch[base] = 10
+            for geometry_index in 0..<4:
+                let fill_coordinate = scene.display_list_command_payload_at(
                     list,
                     display_command,
-                    11
-                ) /
-                    64
-                command_scratch[pack_rounded_base + 10] = scene.display_list_command_payload_at(
-                    list,
-                    display_command,
-                    12
-                ) /
-                    64
-            else:
-                command_scratch[pack_rounded_base + 8] = scene.display_list_command_payload_at(
-                    list,
-                    display_command,
-                    11
-                ) /
-                    64
-                command_scratch[pack_rounded_base + 9] = scene.display_list_command_payload_at(
-                    list,
-                    display_command,
-                    12
-                ) /
-                    64
-                command_scratch[pack_rounded_base + 10] = 0
+                    geometry_index
+                )
+                command_scratch[base + 1 + geometry_index] = fill_coordinate / 64
+            let red = scene.display_list_command_payload_at(list, display_command, color)
+            let green = scene.display_list_command_payload_at(list, display_command, color + 1)
+            let blue = scene.display_list_command_payload_at(list, display_command, color + 2)
+            command_scratch[base + 5] = cpu.packed_opaque_bgra(red, green, blue)
+            for fill_padding in 6..<11:
+                command_scratch[base + fill_padding] = 0
+            if rounded:
+                for corner in 0..<4:
+                    var radius_slot = 6 + corner
+                    if affine && corner >= 2:
+                        radius_slot = radius_slot + 1
+                    let radius = scene.display_list_command_payload_at(
+                        list,
+                        display_command,
+                        9 + corner
+                    )
+                    command_scratch[base + radius_slot] = radius / 64
             expanded_command = expanded_command + 1
         else if pack_opcode == scene.display_op_gradient_rrect():
             let pack_gradient_base: Int = 3 + expanded_command * 11
@@ -2333,6 +2243,34 @@ uses mem, surface:
                 command_scratch[pack_chunk_base + 9] = expanded_command - 1
                 command_scratch[pack_chunk_base + 10] = 1
         display_command = display_command + 1
+    packed_words = 3 + command_words + resource_cursor
+    return status_ok()
+
+func render_mixed_image_glyph_display_list_vulkan(
+    device: inout []i32,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    pixels: inout []i32,
+    command_scratch: inout []i32,
+    resource_packet: inout []i32,
+    width: Int,
+    height: Int
+) -> Int
+uses mem, surface:
+    if width <= 0 || height <= 0 || width > 4096 || height > 4096 || pixels.len < width * height:
+        return status_invalid()
+    var packed_words: Int = 0
+    let status = pack_display_list_vulkan(
+        list,
+        resources,
+        command_scratch,
+        resource_packet,
+        width,
+        height,
+        packed_words
+    )
+    if status != status_ok():
+        return status
     return core.surface_v2_vulkan_fill_bgra_batch(device, command_scratch, pixels)
 
 func render_resource_display_list_vulkan(

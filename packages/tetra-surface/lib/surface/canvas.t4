@@ -13,6 +13,9 @@ pub struct Rectangle:
 
 pub struct Canvas:
     output: i64
+    width: i32
+    height: i32
+    scenes: Bool
 
 pub struct DrawList:
     words: vector.Vec<i32>
@@ -24,26 +27,48 @@ uses mem:
     data[at + 2] = (word >> 16u32) as u8
     data[at + 3] = (word >> 24u32) as u8
 
-// The caller owns the pipe. Give its read end to the native presenter.
-pub func open(output: i64, title: borrow text.StringBuf, width: i32, height: i32) -> Canvas
+func closed_canvas() -> Canvas:
+    return Canvas(output: -1i64, width: 0, height: 0, scenes: false)
+
+func open_stream(
+    output: i64,
+    title: borrow text.StringBuf,
+    width: i32,
+    height: i32,
+    scenes: Bool
+) -> Canvas
 uses alloc, io, mem:
-    if output < 0i64 || width < 1 || width > 65535 || height < 1 || height > 65535:
-        return Canvas(output: -1i64)
+    var max_axis = 65535
+    var magic = 0x31534354u32
+    if scenes:
+        max_axis = 4096
+        magic = 0x32534354u32
+    if output < 0i64 || width < 1 || width > max_axis || height < 1 || height > max_axis:
+        return closed_canvas()
     if title.len < 0 || title.len > 65535:
-        return Canvas(output: -1i64)
+        return closed_canvas()
     let label = text.to_string(title)
     if label.status != 0:
-        return Canvas(output: -1i64)
+        return closed_canvas()
     var header = core.make_u8(16)
-    put_word(header, 0, 0x31534354u32)
+    put_word(header, 0, magic)
     put_word(header, 4, width as u32)
     put_word(header, 8, height as u32)
     put_word(header, 12, label.value.len as u32)
     if io.write_all(output, header, 0, 16) != 16i64:
-        return Canvas(output: -1i64)
+        return closed_canvas()
     if io.write_text(output, label.value) != label.value.len as i64:
-        return Canvas(output: -1i64)
-    return Canvas(output: output)
+        return closed_canvas()
+    return Canvas(output: output, width: width, height: height, scenes: scenes)
+
+// The caller owns the pipe. Give its read end to the native presenter.
+pub func open(output: i64, title: borrow text.StringBuf, width: i32, height: i32) -> Canvas
+uses alloc, io, mem:
+    return open_stream(output, title, width, height, false)
+
+pub func open_scene(output: i64, title: borrow text.StringBuf, width: i32, height: i32) -> Canvas
+uses alloc, io, mem:
+    return open_stream(output, title, width, height, true)
 
 pub func is_open(canvas: borrow Canvas) -> Bool:
     return canvas.output >= 0i64
@@ -66,7 +91,7 @@ uses alloc, mem:
 // Return 0 when the frame has been sent, or -1 on failure.
 pub func present(canvas: borrow Canvas, background: u32, list: borrow DrawList) -> i32
 uses alloc, io, mem:
-    if canvas.output < 0i64:
+    if canvas.output < 0i64 || canvas.scenes:
         return -1
     let view = vector.as_slice<i32>(list.words)
     var packet = core.make_u8(8 + 4 * view.len)
@@ -79,3 +104,26 @@ uses alloc, io, mem:
     if io.write_all(canvas.output, packet, 0, packet.len) != packet.len as i64:
         return -1
     return 0
+
+// Send count words from reusable scene scratch space.
+pub func present_scene_words(canvas: borrow Canvas, words: borrow []i32, count: i32) -> i32
+uses alloc, io, mem:
+    if !canvas.scenes || canvas.output < 0i64 || count < 3 || count > 76803 || count > words.len:
+        return -1
+    if words[0] != canvas.width || words[1] != canvas.height:
+        return -1
+    var packet = core.make_u8(4 + 4 * count)
+    put_word(packet, 0, count as u32)
+    var index = 0
+    while index < count:
+        put_word(packet, 4 + 4 * index, words[index] as u32)
+        index += 1
+    if io.write_all(canvas.output, packet, 0, packet.len) != packet.len as i64:
+        return -1
+    return 0
+
+// Send an already packed, full Surface scene. The native presenter checks the packet again.
+pub func present_scene(canvas: borrow Canvas, words: borrow vector.Vec<i32>) -> i32
+uses alloc, io, mem:
+    let view = vector.as_slice<i32>(words)
+    return present_scene_words(canvas, view, view.len)

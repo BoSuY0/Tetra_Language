@@ -7,12 +7,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "surface_vulkan_renderer.h"
+
 typedef struct {
     int32_t x, y, width, height;
     uint32_t rgba;
 } Rectangle;
 
 typedef struct {
+    VkImage native;
     VkImageView view;
     VkFramebuffer framebuffer;
     VkSemaphore drawn;
@@ -37,9 +40,18 @@ typedef struct {
     PresentImage *images;
     uint32_t image_count;
     uint32_t width, height;
+    bool scenes;
     bool dirty;
     bool failed;
+    SurfaceScenePipeline pipeline;
+    SurfaceSceneBuffer target;
 } Canvas;
+
+typedef struct {
+    const int32_t *words;
+    uint32_t background, count;
+    SurfaceScene *scene;
+} CanvasFrame;
 
 static void discard_images(Canvas *c) {
     for (uint32_t i = 0; i < c->image_count; ++i) {
@@ -62,6 +74,8 @@ static void close_canvas(Canvas *c) {
     if (c->device != VK_NULL_HANDLE) {
         (void)vkDeviceWaitIdle(c->device);
         discard_images(c);
+        destroy_scene_buffer(c->device, &c->target);
+        destroy_scene_pipeline(c->device, &c->pipeline);
         vkDestroyFence(c->device, c->submitted, NULL);
         vkDestroySemaphore(c->device, c->acquired, NULL);
         vkDestroyCommandPool(c->device, c->pool, NULL);
@@ -108,9 +122,11 @@ static bool select_queue(Canvas *c, VkPhysicalDevice device) {
     VkQueueFamilyProperties *families = calloc(count, sizeof(*families));
     if (families == NULL) return false;
     vkGetPhysicalDeviceQueueFamilyProperties(device, &count, families);
+    VkQueueFlags required = VK_QUEUE_GRAPHICS_BIT;
+    if (c->scenes) required |= VK_QUEUE_COMPUTE_BIT;
     for (uint32_t i = 0; i < count; ++i) {
         VkBool32 present = VK_FALSE;
-        if (families[i].queueCount == 0 || !(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) {
+        if (families[i].queueCount == 0 || (families[i].queueFlags & required) != required) {
             continue;
         }
         if (vkGetPhysicalDeviceSurfaceSupportKHR(device, i, c->surface, &present) == VK_SUCCESS &&
@@ -174,7 +190,8 @@ static bool open_device(Canvas *c) {
     };
     VkSemaphoreCreateInfo semaphore = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     return vkCreateFence(c->device, &fence, NULL, &c->submitted) == VK_SUCCESS &&
-        vkCreateSemaphore(c->device, &semaphore, NULL, &c->acquired) == VK_SUCCESS;
+        vkCreateSemaphore(c->device, &semaphore, NULL, &c->acquired) == VK_SUCCESS &&
+        (!c->scenes || create_scene_pipeline(c->device, &c->pipeline));
 }
 
 static uint32_t clamp(uint32_t value, uint32_t low, uint32_t high) {
@@ -188,7 +205,22 @@ static bool select_format(Canvas *c, VkSurfaceFormatKHR *selected) {
     VkSurfaceFormatKHR *formats = calloc(count, sizeof(*formats));
     if (formats == NULL) return false;
     VkResult result = vkGetPhysicalDeviceSurfaceFormatsKHR(c->adapter, c->surface, &count, formats);
-    if (result == VK_SUCCESS) {
+    bool found = false;
+    if (result == VK_SUCCESS && c->scenes) {
+        // The shared scene shader emits four bytes per pixel in BGRA order.
+        for (uint32_t i = 0; i < count; ++i) {
+            if (formats[i].format == VK_FORMAT_B8G8R8A8_UNORM ||
+                    formats[i].format == VK_FORMAT_B8G8R8A8_SRGB ||
+                    formats[i].format == VK_FORMAT_UNDEFINED) {
+                *selected = formats[i];
+                if (selected->format == VK_FORMAT_UNDEFINED) {
+                    selected->format = VK_FORMAT_B8G8R8A8_UNORM;
+                }
+                found = true;
+                if (selected->format == VK_FORMAT_B8G8R8A8_UNORM) break;
+            }
+        }
+    } else if (result == VK_SUCCESS && count != 0) {
         *selected = formats[0];
         for (uint32_t i = 0; i < count; ++i) {
             if (formats[i].format == VK_FORMAT_B8G8R8A8_UNORM ||
@@ -198,9 +230,10 @@ static bool select_format(Canvas *c, VkSurfaceFormatKHR *selected) {
             }
         }
         if (selected->format == VK_FORMAT_UNDEFINED) selected->format = VK_FORMAT_B8G8R8A8_UNORM;
+        found = true;
     }
     free(formats);
-    return result == VK_SUCCESS;
+    return found;
 }
 
 static bool create_pass(Canvas *c, VkFormat format) {
@@ -232,6 +265,10 @@ static bool create_pass(Canvas *c, VkFormat format) {
 }
 
 static bool set_image(Canvas *c, PresentImage *image, VkImage native, VkFormat format) {
+    image->native = native;
+    VkSemaphoreCreateInfo drawn = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    if (vkCreateSemaphore(c->device, &drawn, NULL, &image->drawn) != VK_SUCCESS) return false;
+    if (c->scenes) return true;
     VkImageViewCreateInfo view = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = native,
         .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
@@ -243,15 +280,15 @@ static bool set_image(Canvas *c, PresentImage *image, VkImage native, VkFormat f
         .renderPass = c->pass, .attachmentCount = 1, .pAttachments = &image->view,
         .width = c->extent.width, .height = c->extent.height, .layers = 1,
     };
-    VkSemaphoreCreateInfo drawn = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    return vkCreateFramebuffer(c->device, &framebuffer, NULL, &image->framebuffer) == VK_SUCCESS &&
-        vkCreateSemaphore(c->device, &drawn, NULL, &image->drawn) == VK_SUCCESS;
+    return vkCreateFramebuffer(c->device, &framebuffer, NULL, &image->framebuffer) == VK_SUCCESS;
 }
 
 static bool create_chain(Canvas *c) {
     VkSurfaceCapabilitiesKHR caps;
+    VkImageUsageFlags usage = c->scenes ? VK_IMAGE_USAGE_TRANSFER_DST_BIT :
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(c->adapter, c->surface, &caps) != VK_SUCCESS ||
-            !(caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) return false;
+            !(caps.supportedUsageFlags & usage)) return false;
     VkSurfaceFormatKHR format;
     if (!select_format(c, &format)) return false;
     c->extent = caps.currentExtent;
@@ -271,12 +308,12 @@ static bool create_chain(Canvas *c) {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = c->surface,
         .minImageCount = count, .imageFormat = format.format, .imageColorSpace = format.colorSpace,
         .imageExtent = c->extent, .imageArrayLayers = 1,
-        .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+        .imageUsage = usage,
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE, .preTransform = caps.currentTransform,
         .compositeAlpha = alpha, .presentMode = VK_PRESENT_MODE_FIFO_KHR, .clipped = VK_TRUE,
     };
     if (vkCreateSwapchainKHR(c->device, &create, NULL, &c->chain) != VK_SUCCESS ||
-            !create_pass(c, format.format)) return false;
+            (!c->scenes && !create_pass(c, format.format))) return false;
     if (vkGetSwapchainImagesKHR(c->device, c->chain, &count, NULL) != VK_SUCCESS ||
             count == 0) return false;
     VkImage *native = calloc(count, sizeof(*native));
@@ -294,11 +331,12 @@ static bool create_chain(Canvas *c) {
 }
 
 static Canvas *open_canvas(uint32_t width, uint32_t height,
-        const char *title, uint32_t title_bytes) {
+        const char *title, uint32_t title_bytes, bool scenes) {
     Canvas *c = calloc(1, sizeof(*c));
     if (c == NULL) return NULL;
     c->width = width;
     c->height = height;
+    c->scenes = scenes;
     if (!open_window(c, title, title_bytes) || !open_device(c) || !create_chain(c)) {
         close_canvas(c);
         return NULL;
@@ -313,23 +351,16 @@ static VkClearColorValue rgba(uint32_t color) {
     }};
 }
 
-static bool record(Canvas *c, PresentImage *image, uint32_t background,
-        const int32_t *rects, uint32_t count) {
-    if (vkResetCommandBuffer(c->command, 0) != VK_SUCCESS) return false;
-    VkCommandBufferBeginInfo begin = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-    };
-    if (vkBeginCommandBuffer(c->command, &begin) != VK_SUCCESS) return false;
-    VkClearValue clear = {.color = rgba(background)};
+static void record_rectangles(Canvas *c, PresentImage *image, const CanvasFrame *frame) {
+    VkClearValue clear = {.color = rgba(frame->background)};
     VkRenderPassBeginInfo pass = {
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
         .renderPass = c->pass, .framebuffer = image->framebuffer,
         .renderArea = {{0, 0}, c->extent}, .clearValueCount = 1, .pClearValues = &clear,
     };
     vkCmdBeginRenderPass(c->command, &pass, VK_SUBPASS_CONTENTS_INLINE);
-    for (uint32_t i = 0; i < count; ++i) {
-        const int32_t *words = rects + 5 * i;
+    for (uint32_t i = 0; i < frame->count; ++i) {
+        const int32_t *words = frame->words + 5 * i;
         const Rectangle r = {words[0], words[1], words[2], words[3], (uint32_t)words[4]};
         int64_t left = r.x < 0 ? 0 : r.x, top = r.y < 0 ? 0 : r.y;
         int64_t right = (int64_t)r.x + r.width, bottom = (int64_t)r.y + r.height;
@@ -342,6 +373,81 @@ static bool record(Canvas *c, PresentImage *image, uint32_t background,
         vkCmdClearAttachments(c->command, 1, &fill, 1, &clip);
     }
     vkCmdEndRenderPass(c->command);
+}
+
+static bool record_scene_frame(Canvas *c, VkImage image, const CanvasFrame *frame) {
+    SurfaceScene *scene = frame->scene;
+    if (c->target.capacity < scene->byte_count) {
+        destroy_scene_buffer(c->device, &c->target);
+        VkBufferUsageFlags usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        if (!create_scene_buffer(c->device, c->adapter, scene->byte_count, usage,
+                &c->pipeline, &c->target)) return false;
+    }
+    upload_scene(c->target.mapped, frame->words, scene);
+
+    VkDeviceSize pixel_offset = (VkDeviceSize)scene->header_words * sizeof(uint32_t);
+    VkDeviceSize pixel_bytes = (VkDeviceSize)scene->pixel_count * sizeof(uint32_t);
+    vkCmdFillBuffer(c->command, c->target.buffer, pixel_offset, pixel_bytes, 0);
+    VkBufferMemoryBarrier pixels = {
+        .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .buffer = c->target.buffer, .offset = pixel_offset, .size = pixel_bytes,
+    };
+    vkCmdPipelineBarrier(c->command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL, 1, &pixels, 0, NULL);
+    record_scene(c->command, &c->pipeline, &c->target, scene);
+
+    VkImageMemoryBarrier swap = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = image, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+    };
+    pixels.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+    pixels.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(c->command, VK_PIPELINE_STAGE_TRANSFER_BIT |
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 0, NULL, 1, &pixels, 1, &swap);
+    const uint32_t width = c->extent.width < scene->width ? c->extent.width : scene->width;
+    const uint32_t height = c->extent.height < scene->height ? c->extent.height : scene->height;
+    if (width < c->extent.width || height < c->extent.height) {
+        VkClearColorValue black = rgba(0x000000ff);
+        vkCmdClearColorImage(c->command, image, swap.newLayout, &black, 1, &swap.subresourceRange);
+        swap.oldLayout = swap.newLayout;
+        swap.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(c->command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &swap);
+    }
+    VkBufferImageCopy copies = {
+        .bufferOffset = pixel_offset, .bufferRowLength = scene->width,
+        .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .imageExtent = {width, height, 1},
+    };
+    vkCmdCopyBufferToImage(c->command, c->target.buffer, image, swap.newLayout, 1, &copies);
+    swap.oldLayout = swap.newLayout;
+    swap.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    swap.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    swap.dstAccessMask = 0;
+    vkCmdPipelineBarrier(c->command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &swap);
+    return true;
+}
+
+static bool record(Canvas *c, PresentImage *image, const CanvasFrame *frame) {
+    if (vkResetCommandBuffer(c->command, 0) != VK_SUCCESS) return false;
+    VkCommandBufferBeginInfo begin = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    };
+    if (vkBeginCommandBuffer(c->command, &begin) != VK_SUCCESS) return false;
+    if (frame->scene == NULL) record_rectangles(c, image, frame);
+    else if (!record_scene_frame(c, image->native, frame)) return false;
     return vkEndCommandBuffer(c->command) == VK_SUCCESS;
 }
 
@@ -363,9 +469,8 @@ static void check_window(Canvas *c) {
     }
 }
 
-static int32_t present_canvas(Canvas *c, uint32_t background,
-        const int32_t *rects, uint32_t count) {
-    if (c == NULL || c->failed || count > 65536 || (rects == NULL && count != 0)) return -1;
+static int32_t present_canvas(Canvas *c, const CanvasFrame *frame) {
+    if (c->failed) return -1;
     check_window(c);
     if (c->failed) return -1;
     if (c->dirty) {
@@ -387,9 +492,10 @@ static int32_t present_canvas(Canvas *c, uint32_t background,
     if (result == VK_SUBOPTIMAL_KHR) c->dirty = true;
     else if (result != VK_SUCCESS) goto failed;
     PresentImage *image = &c->images[index];
-    if (!record(c, image, background, rects, count) ||
+    if (!record(c, image, frame) ||
             vkResetFences(c->device, 1, &c->submitted) != VK_SUCCESS) goto failed;
-    VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkPipelineStageFlags stage = c->scenes ? VK_PIPELINE_STAGE_TRANSFER_BIT :
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo submit = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .waitSemaphoreCount = 1, .pWaitSemaphores = &c->acquired, .pWaitDstStageMask = &stage,
@@ -418,9 +524,11 @@ failed:
 // authenticated memory runtime. Transfer only draw commands, never pixels.
 int32_t tetra_canvas_serve(void) {
     uint32_t header[4];
-    if (fread(header, sizeof(header), 1, stdin) != 1 || header[0] != 0x31534354 ||
-            header[1] == 0 || header[1] > UINT16_MAX || header[2] == 0 ||
-            header[2] > UINT16_MAX || header[3] > UINT16_MAX) return 1;
+    if (fread(header, sizeof(header), 1, stdin) != 1) return 1;
+    const bool scenes = header[0] == 0x32534354;
+    const uint32_t max_axis = scenes ? SURFACE_SCENE_MAX_AXIS : UINT16_MAX;
+    if ((!scenes && header[0] != 0x31534354) || header[1] == 0 || header[1] > max_axis ||
+            header[2] == 0 || header[2] > max_axis || header[3] > UINT16_MAX) return 1;
     char *title = malloc((size_t)header[3] + 1);
     if (title == NULL) return 2;
     if (fread(title, 1, header[3], stdin) != header[3]) {
@@ -429,33 +537,54 @@ int32_t tetra_canvas_serve(void) {
     }
     const char *mode = getenv("TETRA_SURFACE_HEADLESS");
     const bool headless = mode != NULL && strcmp(mode, "1") == 0;
-    Canvas *canvas = headless ? NULL : open_canvas(header[1], header[2], title, header[3]);
+    Canvas *canvas = headless ? NULL : open_canvas(header[1], header[2], title, header[3], scenes);
     free(title);
     if (canvas == NULL && !headless) return 2;
-    int32_t *rects = malloc(5u * 65536u * sizeof(*rects));
-    uint32_t frame[2];
-    uint64_t frames = 0;
-    int32_t status = rects == NULL ? 2 : 0;
+    const size_t max_words = scenes ? SURFACE_SCENE_MAX_WORDS : 5u * 65536u;
+    int32_t *words = malloc(max_words * sizeof(*words));
+    bool presented = false;
+    int32_t status = words == NULL ? 2 : 0;
     while (status == 0) {
-        size_t size = fread(frame, 1, sizeof(frame), stdin);
+        SurfaceScene scene;
+        CanvasFrame frame = {.words = words};
+        uint32_t prefix[2];
+        size_t prefix_size = scenes ? sizeof(uint32_t) : sizeof(prefix);
+        size_t size = fread(prefix, 1, prefix_size, stdin);
         if (size == 0 && feof(stdin)) break;
-        if (size != sizeof(frame) || frame[1] > 65536 ||
-                fread(rects, sizeof(*rects), 5u * frame[1], stdin) != 5u * frame[1]) {
+        if (size != prefix_size || (scenes && (prefix[0] < 3 || prefix[0] > max_words)) ||
+                (!scenes && prefix[1] > 65536)) {
             status = 1;
             break;
+        }
+        uint32_t count = scenes ? prefix[0] : 5u * prefix[1];
+        if (fread(words, sizeof(*words), count, stdin) != count) {
+            status = 1;
+            break;
+        }
+        if (scenes) {
+            if (prepare_scene(words, (int32_t)count, 2u, NULL, 0, &scene) != TETRA_OK ||
+                    scene.width != header[1] || scene.height != header[2] ||
+                    scene.header_words != count + 1) {
+                status = 1;
+                break;
+            }
+            frame.scene = &scene;
+        } else {
+            frame.background = prefix[0];
+            frame.count = prefix[1];
         }
         if (!headless) {
             int32_t result = 1;
             for (int attempt = 0; attempt < 8 && result == 1; ++attempt) {
-                result = present_canvas(canvas, frame[0], rects, frame[1]);
+                result = present_canvas(canvas, &frame);
             }
             if (result != 0) status = 3;
         }
-        ++frames;
+        presented = true;
     }
-    free(rects);
+    free(words);
     close_canvas(canvas);
-    if (status == 0 && frames > 0) {
+    if (status == 0 && presented) {
         puts(headless ? "Tetra Surface headless commands OK" :
             "Tetra Surface Vulkan presentation OK");
     }

@@ -51,7 +51,10 @@ func buildSurfaceV2VulkanObject() (*tobj.Object, error) {
 	for _, input := range []struct{ name, digest string }{
 		{"native/surface_v2_vulkan_linux_x64.c", compilerOwnedSurfaceV2VulkanSourceSHA256},
 		{"native/surface_v2_vulkan_probe.comp", compilerOwnedSurfaceV2VulkanShaderSourceSHA256},
+		{"native/surface_v2_vulkan_probe_spv.h", compilerOwnedSurfaceV2VulkanShaderHeaderSHA256},
 		{"native/surface_v2_vulkan_minimal.h", compilerOwnedSurfaceV2VulkanHeaderSHA256},
+		{"native/surface_vulkan_scene.h", compilerOwnedSurfaceV2VulkanSceneSHA256},
+		{"native/surface_vulkan_renderer.h", compilerOwnedSurfaceV2VulkanRendererSHA256},
 	} {
 		if _, err := surfacebundle.Read(input.name, input.digest); err != nil {
 			return nil, err

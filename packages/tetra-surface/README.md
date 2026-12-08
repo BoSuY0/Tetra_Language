@@ -15,11 +15,13 @@ root=$PWD
 mkdir -p "$root/.cache"
 out=$(mktemp -d "$root/.cache/surface-smoke-XXXXXXXX")
 (cd packages/tetra-surface && "$root/tetra" build -o "$out/presenter")
-./tetra build --target linux-x64 --allocator=arena -o "$out/client" \
+./tetra build --target linux-x64 --allocator=arena -o "$out/rectangles" \
   examples/platforms/surface_commands.t4
+./tetra build --target linux-x64 --allocator=arena -o "$out/scene" \
+  examples/platforms/surface_scene.t4
 set -o pipefail
-"$out/client" | "$out/presenter"
-"$out/client" | TETRA_SURFACE_HEADLESS=1 "$out/presenter"
+"$out/scene" | "$out/presenter"
+"$out/scene" | TETRA_SURFACE_HEADLESS=1 "$out/presenter"
 ```
 
 `lib.surface.canvas` accepts a `StringBuf` title. `DrawList` stores rectangle
@@ -28,10 +30,30 @@ presenter. Close the pipe to end the session. The process boundary keeps the
 system linker separate from Tetra's authenticated memory runtime. This short
 client keeps draw data for the life of the process in an arena.
 
-The presenter draws directly into an acquired swapchain image and presents it
-with `vkQueuePresentKHR`. It sends no pixels back to the client. Headless mode
-checks the same command stream without opening a window. The legacy Surface 2
-frame-mapping API remains separate and retains its offscreen renderer.
+For a Surface 2 display list, call `open_scene` and pack the list and its
+resources with `lib.core.surface_gpu.pack_display_list_vulkan`. Send the used
+words with `present_scene_words`, or pass a `Vec<i32>` to `present_scene`. Reuse
+the command and resource scratch space between frames. This API accepts full
+scenes up to 4096 pixels per axis. The scene size stays fixed; the presenter
+crops it or pads it with black when the window changes size.
+
+The capsule computes the Surface scene with the same shader as the offscreen
+renderer. It copies the result on the GPU to an acquired BGRA swapchain image
+and calls `vkQueuePresentKHR`. Headless mode validates the same commands and
+resources without opening a display or loading a GPU device. The older Wayland
+frame-mapping API still uses CPU-accessible buffers and retains readback for
+compatibility.
+
+Run the headless checks with:
+
+```bash
+python3 packages/tetra-surface/tests/check_canvas.py \
+  "$out/presenter" "$out/rectangles" "$out/scene"
+```
+
+To check the displayed colors, run the same command under `xvfb-run -a` and add
+`--window`. This check also needs the ImageMagick `import` command and an
+XCB-capable Vulkan driver, such as Lavapipe.
 
 Build the compact Linux x64 compiler with `bash scripts/dev/bootstrap.sh --compact`.
 Put `strip` and [UPX][upx] on `PATH`. The script rejects a result of 25 MB or more.
