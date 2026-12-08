@@ -28,6 +28,20 @@ func ObjectsReferenceExecutionKernelV1(objects []*tobj.Object) bool {
 	return false
 }
 
+func ObjectsReferenceSurfaceWayland(objects []*tobj.Object) bool {
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, relocation := range object.Relocs {
+			if relocation.Name == "__tetra_surface_host_v2_present_scene" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func CollectDistributedActorRuntimeUsagePosition(
 	checked *semantics.CheckedProgram,
 ) (bool, frontend.Position) {
@@ -970,6 +984,8 @@ func isSurfaceHostV2RuntimeBuiltin(name string) bool {
 		"core.surface_host_v2_window_destroy", "core.surface_host_v2_wait_events",
 		"core.surface_host_v2_acquire_frame", "core.surface_host_v2_resource_upload",
 		"core.surface_host_v2_resource_release", "core.surface_host_v2_present_damage",
+		"core.surface_host_v2_present_scene",
+		"core.surface_host_v2_release_swapchain",
 		"core.surface_host_v2_set_cursor", "core.surface_host_v2_clipboard", "core.surface_host_v2_settings",
 		"core.surface_host_v2_ime", "core.surface_host_v2_accessibility",
 		"core.surface_host_v2_metrics":

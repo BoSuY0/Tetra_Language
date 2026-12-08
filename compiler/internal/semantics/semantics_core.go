@@ -1165,6 +1165,16 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 			ParamTypes: []string{"i32", sliceU8.Name}, ParamSlots: 1 + sliceU8.SlotCount,
 			ParamOwnership: []string{"", "borrow"}, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
 		},
+		"core.surface_host_v2_present_scene": {
+			ParamTypes:     []string{"i32", sliceU8.Name, sliceI32.Name},
+			ParamSlots:     1 + sliceU8.SlotCount + sliceI32.SlotCount,
+			ParamOwnership: []string{"", "borrow", "borrow"}, ReturnType: "i32", ReturnSlots: 1,
+			ReturnRegionParam: regionNone,
+		},
+		"core.surface_host_v2_release_swapchain": {
+			ParamTypes: []string{"i32"}, ParamSlots: 1, ReturnType: "i32", ReturnSlots: 1,
+			ReturnRegionParam: regionNone,
+		},
 		"core.surface_host_v2_set_cursor": {
 			ParamTypes: []string{"i32", "i32"}, ParamSlots: 2, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
 		},
@@ -2275,6 +2285,7 @@ func ResolveBuiltinAlias(name string) (string, bool) {
 	case "surface_host_v2_abi_version", "surface_host_v2_window_create", "surface_host_v2_window_destroy",
 		"surface_host_v2_wait_events", "surface_host_v2_acquire_frame", "surface_host_v2_frame_mapping", "surface_host_v2_cancel_frame", "surface_host_v2_resource_upload",
 		"surface_host_v2_resource_release", "surface_host_v2_present_damage", "surface_host_v2_set_cursor",
+		"surface_host_v2_present_scene", "surface_host_v2_release_swapchain",
 		"surface_host_v2_clipboard", "surface_host_v2_settings", "surface_host_v2_ime", "surface_host_v2_accessibility", "surface_host_v2_metrics":
 		return "core." + name, true
 	case "surface_v2_text_capabilities":
@@ -3538,6 +3549,8 @@ func DescribeBuiltins() ([]BuiltinManifest, error) {
 		"surface_host_v2_resource_upload",
 		"surface_host_v2_resource_release",
 		"surface_host_v2_present_damage",
+		"surface_host_v2_present_scene",
+		"surface_host_v2_release_swapchain",
 		"surface_host_v2_set_cursor",
 		"surface_host_v2_clipboard",
 		"surface_host_v2_settings",
@@ -3804,10 +3817,11 @@ func builtinEffects(name string) []string {
 	case "core.surface_v2_abi_version", "core.surface_v2_text_capabilities", "core.surface_v2_asset_capabilities", "core.surface_v2_vulkan_abi_version":
 		effects = []string{"surface"}
 	case "core.surface_host_v2_abi_version", "core.surface_host_v2_window_destroy", "core.surface_host_v2_frame_mapping", "core.surface_host_v2_cancel_frame", "core.surface_host_v2_resource_release",
-		"core.surface_host_v2_set_cursor":
+		"core.surface_host_v2_set_cursor", "core.surface_host_v2_release_swapchain":
 		effects = []string{"surface"}
 	case "core.surface_host_v2_window_create", "core.surface_host_v2_wait_events", "core.surface_host_v2_acquire_frame",
 		"core.surface_host_v2_resource_upload", "core.surface_host_v2_present_damage", "core.surface_host_v2_clipboard", "core.surface_host_v2_settings",
+		"core.surface_host_v2_present_scene",
 		"core.surface_host_v2_ime", "core.surface_host_v2_accessibility", "core.surface_host_v2_metrics":
 		effects = []string{"mem", "surface"}
 	case "core.exec_v1_domain_open", "core.exec_v1_prepare_batch", "core.exec_v1_submit",

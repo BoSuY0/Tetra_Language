@@ -63,10 +63,18 @@ int main(void) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	present := strings.Index(string(source), "int32_t __tetra_surface_host_v2_present_damage")
-	commit := strings.Index(string(source[present:]), "window->present_count++;")
-	ack := strings.Index(string(source[present:]), "host_write_action_ready_ack()")
-	if present < 0 || commit < 0 || ack < 0 || ack < commit {
+	_, present, found := strings.Cut(string(source), "int32_t __tetra_surface_host_v2_present_damage")
+	present, _, _ = strings.Cut(present, "\n}\n")
+	commit := strings.Index(present, "host_send(window, window->surface, 6, NULL, 0)")
+	finish := strings.Index(present, "host_after_present(window)")
+	if !found || commit < 0 || finish < commit {
+		t.Fatal("Host v2 presentation receipt is not ordered after the Wayland surface commit")
+	}
+	_, completed, found := strings.Cut(string(source), "static int32_t host_after_present(")
+	completed, _, _ = strings.Cut(completed, "\n}\n")
+	count := strings.Index(completed, "++window->present_count;")
+	ack := strings.Index(completed, "host_write_action_ready_ack()")
+	if !found || count < 0 || ack < count {
 		t.Fatal("target acknowledgement is not ordered after canonical present commit")
 	}
 }

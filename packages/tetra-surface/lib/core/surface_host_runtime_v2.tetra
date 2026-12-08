@@ -138,6 +138,14 @@ func present_damage(handle: Int, packet: borrow []u8) -> Int
 uses mem, surface:
     return core.surface_host_v2_present_damage(handle, packet)
 
+func present_scene(handle: Int, packet: borrow []u8, commands: borrow []i32) -> Int
+uses mem, surface:
+    return core.surface_host_v2_present_scene(handle, packet, commands)
+
+func release_swapchain(handle: Int) -> Int
+uses surface:
+    return core.surface_host_v2_release_swapchain(handle)
+
 func set_cursor(handle: Int, cursor: Int) -> Int
 uses surface:
     return core.surface_host_v2_set_cursor(handle, cursor)

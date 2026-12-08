@@ -925,7 +925,11 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		}
 	}
 	if runtimeObjectPlan.SurfaceHostV2Runtime {
-		hostRuntime, err := buildnative.BuildCompilerOwnedSurfaceHostV2LinuxObject()
+		loadHost := buildnative.BuildCompilerOwnedSurfaceHostV2LinuxObject
+		if !opt.MemoryRuntimeV2 && buildruntime.ObjectsReferenceSurfaceWayland(objects) {
+			loadHost = buildnative.BuildCompilerOwnedSurfaceWaylandObject
+		}
+		hostRuntime, err := loadHost()
 		if err != nil {
 			return err
 		}

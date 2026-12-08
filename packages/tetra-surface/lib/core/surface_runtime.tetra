@@ -917,26 +917,14 @@ uses alloc, capability, mem, surface:
     if app.headless:
         return present_headless_frame(app, resources)
     let probe_ready: Bool = app.gpu_policy.state == gpu.state_probe_pending() &&
-        app.gpu_device.len > 0 &&
-        app.gpu_device[0] > 0
-    let present_status: Int = present_native_frame(
+        app.gpu_policy.backend == gpu.backend_vulkan()
+    return present_native_frame(
         app,
         generation,
         resources,
         gpu.gpu_active(app.gpu_policy) || probe_ready,
         probe_ready
     )
-    if present_status != scene.error_state() ||
-       app.gpu_mode != gpu_mode_prefer() ||
-       !app.gpu_device_created:
-        return present_status
-    // A preferred device that fails mid-frame falls back to the CPU renderer
-    // once instead of failing the build. The failed lease was cancelled.
-    let dropped: Int = drop_gpu_device(app, gpu.status_state())
-    if dropped != scene.error_ok():
-        return dropped
-    app.gpu_probe_status = gpu.status_state()
-    return present_native_frame(app, generation, resources, false, false)
 
 func present_native_frame(
     app: inout App,
@@ -961,7 +949,6 @@ uses capability, mem, surface:
         app.runtime_metrics,
         app.allocation_before.borrow(),
         app.allocation_after,
-        app.gpu_device,
         app.gpu_command_scratch,
         app.gpu_resource_packet,
         app.gpu_backend,
@@ -1071,13 +1058,16 @@ uses mem:
         index = index + 1
     return scene.error_ok()
 
-// Destroys a created device and returns the policy to the CPU renderer.
+// Releases the native swapchain or offscreen device and returns to CPU rendering.
 func drop_gpu_device(app: inout App, diagnostic: Int) -> Int
 uses mem, surface:
     if app.gpu_device_created:
         let destroy_status: Int = core.surface_v2_vulkan_device_destroy(app.gpu_device)
         app.gpu_device_created = false
         if destroy_status != gpu.status_ok():
+            return scene.error_state()
+    if !app.headless && app.gpu_policy.backend == gpu.backend_vulkan():
+        if host_runtime.release_swapchain(app.handle) != scene.error_ok():
             return scene.error_state()
     if app.gpu_policy.state == gpu.state_gpu_ready() ||
        app.gpu_policy.state == gpu.state_probe_pending():
@@ -1094,7 +1084,7 @@ uses alloc, mem, surface:
         return scene.error_ok()
     if app.gpu_mode == gpu_mode_cpu():
         return drop_gpu_device(app, 0)
-    // A probe needs pixels to verify, so it waits for a frame with damage.
+    // A probe waits for a frame with damage.
     if prefer &&
        app.gpu_policy.state == gpu.state_cpu() &&
        !app.gpu_device_created &&
@@ -1116,6 +1106,9 @@ uses alloc, mem, surface:
     if gpu.begin_backend(app.gpu_policy, gpu.backend_vulkan()) != gpu.status_ok():
         app.gpu_probe_status = gpu.status_state()
         return scene.error_state()
+    if !app.headless:
+        // The native host creates a presentation device for this window on demand.
+        return scene.error_ok()
     if core.surface_v2_vulkan_abi_version() != 1:
         app.gpu_probe_status = gpu.status_unsupported()
         return drop_gpu_device(app, gpu.status_unsupported())
@@ -1140,7 +1133,6 @@ uses mem, surface:
         (app.headless || app.gpu_probe_metrics[0] == 1)
     if vulkan_frame && !app.headless:
         app.gpu_probe_gpu_us = app.gpu_probe_metrics[1]
-        app.gpu_probe_equivalent = true
     if vulkan_frame && prefer:
         return gpu.commit_backend_ready(app.gpu_policy, gpu.backend_vulkan(), generation)
     if vulkan_frame &&
@@ -1183,7 +1175,9 @@ uses mem, surface:
     let prefer: Bool = app.gpu_mode == gpu_mode_prefer()
     if app.headless && !prefer:
         return scene.error_ok()
-    if app.gpu_policy.state != gpu.state_probe_pending() || app.gpu_device_created:
+    let probe_started: Bool = app.gpu_device_created ||
+        !app.headless && app.gpu_policy.backend == gpu.backend_vulkan()
+    if app.gpu_policy.state != gpu.state_probe_pending() || probe_started:
         let finish_status: Int = finish_gpu_probe(app, generation)
         if finish_status != scene.error_ok():
             return finish_status

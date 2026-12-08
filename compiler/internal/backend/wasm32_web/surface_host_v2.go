@@ -2493,6 +2493,8 @@ export function createSurfaceHostV2BrowserBridge(instanceRef, options) {
       resourceBytes -= value.bytes.byteLength + value.metadata.byteLength;
       resources.delete(resource | 0); return STATUS_OK;
     },
+    __tetra_surface_host_v2_present_scene() { return STATUS_UNSUPPORTED; },
+    __tetra_surface_host_v2_release_swapchain() { return STATUS_OK; },
     __tetra_surface_host_v2_present_damage(handle, packetPtr, packetLen) {
       const window = windows.get(handle | 0);
       const diagnostic = (reason) => {

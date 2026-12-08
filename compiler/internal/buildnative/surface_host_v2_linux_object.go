@@ -27,6 +27,12 @@ var compilerOwnedSurfaceHostV2Signatures = map[string]TrustedNativeSymbol{
 	"__tetra_surface_host_v2_present_damage": {
 		Name: "__tetra_surface_host_v2_present_damage", ParamSlots: 3, ReturnSlots: 1,
 	},
+	"__tetra_surface_host_v2_present_scene": {
+		Name: "__tetra_surface_host_v2_present_scene", ParamSlots: 5, ReturnSlots: 1,
+	},
+	"__tetra_surface_host_v2_release_swapchain": {
+		Name: "__tetra_surface_host_v2_release_swapchain", ParamSlots: 1, ReturnSlots: 1,
+	},
 	"__tetra_surface_host_v2_wait_events": {
 		Name: "__tetra_surface_host_v2_wait_events", ParamSlots: 4, ReturnSlots: 1,
 	},
@@ -72,6 +78,12 @@ func buildSurfaceHostV2LinuxObject() (*tobj.Object, error) {
 	if err != nil {
 		return nil, err
 	}
+	return readSurfaceHostObject(raw, "wayland-core", nil)
+}
+
+func readSurfaceHostObject(
+	raw []byte, member string, imports map[string]string,
+) (*tobj.Object, error) {
 	allowed := make(map[string]struct{}, len(compilerOwnedSurfaceHostV2Signatures))
 	for name := range compilerOwnedSurfaceHostV2Signatures {
 		allowed[name] = struct{}{}
@@ -79,10 +91,10 @@ func buildSurfaceHostV2LinuxObject() (*tobj.Object, error) {
 	object, err := readTrustedELFObject(
 		raw,
 		"surface-host-v2-linux-x64",
-		"wayland-core",
+		member,
 		compilerOwnedSurfaceHostV2Signatures,
 		allowed,
-		nil,
+		imports,
 	)
 	if err != nil {
 		return nil, err

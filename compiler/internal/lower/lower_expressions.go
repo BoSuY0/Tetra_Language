@@ -2275,6 +2275,10 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_resource_release", 2)
 	case "core.surface_host_v2_present_damage":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_present_damage", 3)
+	case "core.surface_host_v2_present_scene":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_present_scene", 5)
+	case "core.surface_host_v2_release_swapchain":
+		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_release_swapchain", 1)
 	case "core.surface_host_v2_set_cursor":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_host_v2_set_cursor", 2)
 	case "core.surface_host_v2_clipboard":

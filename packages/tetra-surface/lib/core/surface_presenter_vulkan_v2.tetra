@@ -1,7 +1,5 @@
-// Linux-only trusted renderer dispatch for a persistent Host frame mapping.
-// The caller owns the mapping and all Vulkan scratch. A failed Vulkan attempt
-// is accepted for fallback only when the backend contract guarantees that the
-// destination was not mutated.
+// Present a Surface scene through the native swapchain or the CPU host mapping.
+// Offscreen callers can still render and verify a Vulkan scene in a buffer.
 // Effects: capability, mem, surface
 // ```tetra doctest
 // func surface_presenter_vulkan_v2_doctest() -> Int:
@@ -385,9 +383,76 @@ func scaled_pixels(logical_26_6: Int, scale_26_6: Int) -> Int:
         return -1
     return (logical_26_6 * scale_26_6 + 4095) / 4096
 
+func write_present_packet(
+    handle: Int,
+    generation: Int,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    accessibility_generation: Int,
+    hashes: borrow []i32,
+    runtime_metrics: inout []i32,
+    allocation_before: borrow []i32,
+    allocation_after: inout []i32,
+    display: borrow []u8,
+    resources: borrow []u8,
+    damage: borrow []u8,
+    metrics: inout []u8,
+    empty: borrow []u8,
+    frame_packet: inout []u8
+) -> Int
+uses mem, surface:
+    if runtime_metrics[0] % 2 == 0:
+        runtime_metrics[0] = runtime_metrics[0] + 1
+    if runtime_metrics[0] / 2 % 2 == 1:
+        runtime_metrics[0] = runtime_metrics[0] - 2
+    runtime_metrics[3] = 0
+    runtime_metrics[4] = 0
+    let allocation_status: Int = surface_core.allocation_snapshot(allocation_after)
+    if allocation_status == surface_core.text_status_ok() &&
+       allocation_before[0] >= 0 &&
+       allocation_before[1] >= 0 &&
+       allocation_after[0] >= allocation_before[0] &&
+       allocation_after[1] >= allocation_before[1]:
+        runtime_metrics[3] = allocation_after[0] - allocation_before[0]
+        runtime_metrics[4] = allocation_after[1] - allocation_before[1]
+        runtime_metrics[0] = runtime_metrics[0] + 2
+    if packet.write_metrics_section(
+       metrics,
+       generation,
+       runtime_metrics[0],
+       runtime_metrics[1],
+       runtime_metrics[2],
+       runtime_metrics[3],
+       runtime_metrics[4],
+       runtime_metrics[5],
+       runtime_metrics[6],
+       runtime_metrics[7]
+       ) !=
+       metrics.len:
+        return scene.error_invalid()
+    if packet.write_packet(
+       frame_packet,
+       handle,
+       generation,
+       width_26_6,
+       height_26_6,
+       scale_26_6,
+       accessibility_generation,
+       display,
+       resources,
+       damage,
+       metrics.borrow(),
+       empty,
+       hashes
+       ) !=
+       frame_packet.len:
+        return scene.error_invalid()
+    return packet.validate_canonical_packet(frame_packet.borrow())
+
 func render_and_present_auto(
     enable_vulkan: Bool,
-    verify_vulkan_probe: Bool,
+    probe_swapchain: Bool,
     handle: Int,
     width_26_6: Int,
     height_26_6: Int,
@@ -400,7 +465,6 @@ func render_and_present_auto(
     runtime_metrics: inout []i32,
     allocation_before: borrow []i32,
     allocation_after: inout []i32,
-    device: inout []i32,
     gpu_command_scratch: inout []i32,
     gpu_resource_packet: inout []i32,
     out_backend: inout []i32,
@@ -427,9 +491,9 @@ uses capability, mem, surface:
        allocation_after.len < 4 ||
        lease_words.len < 6 ||
        out_backend.len != 1 ||
-       verify_vulkan_probe && probe_metrics.len < 12:
+       probe_swapchain && probe_metrics.len < 12:
         return scene.error_invalid()
-    if verify_vulkan_probe:
+    if probe_swapchain:
         var clear_probe_metric: Int = 0
         while clear_probe_metric < probe_metrics.len:
             probe_metrics[clear_probe_metric] = 0
@@ -473,6 +537,57 @@ uses capability, mem, surface:
     if packet_required < 0 || packet_required > packet_storage.len:
         return scene.error_capacity()
     var frame_packet: []u8 = packet_storage.prefix(packet_required)
+    if enable_vulkan && scale_26_6 == 64 && frame.has_damage(plan):
+        let started: Int = surface_core.now_ms()
+        var packed_words: Int = 0
+        let pack_status: Int = gpu.pack_display_list_vulkan(
+            list,
+            resources,
+            gpu_command_scratch,
+            gpu_resource_packet,
+            physical_width,
+            physical_height,
+            packed_words
+        )
+        if pack_status == gpu.status_ok():
+            runtime_metrics[2] = 0
+            let direct_write_status: Int = write_present_packet(
+                handle,
+                generation,
+                width_26_6,
+                height_26_6,
+                scale_26_6,
+                accessibility_generation,
+                hashes,
+                runtime_metrics,
+                allocation_before,
+                allocation_after,
+                display.borrow(),
+                resource_section.borrow(),
+                damage.borrow(),
+                metrics,
+                empty.borrow(),
+                frame_packet
+            )
+            if direct_write_status != scene.error_ok():
+                return direct_write_status
+            let commands = gpu_command_scratch.prefix(packed_words)
+            let direct_status = host.present_scene(handle, frame_packet.borrow(), commands.borrow())
+            if direct_status == scene.error_ok():
+                out_backend[0] = backend_vulkan()
+                let finished: Int = surface_core.now_ms()
+                if started >= 0 && finished >= started && finished - started <= 2147483:
+                    runtime_metrics[2] = (finished - started) * 1000
+                if probe_swapchain:
+                    probe_metrics[0] = 1
+                    probe_metrics[1] = runtime_metrics[2]
+                return scene.error_ok()
+            if direct_status != gpu.status_unsupported():
+                return direct_status
+            if probe_swapchain:
+                probe_metrics[0] = 0 - direct_status
+        else if probe_swapchain:
+            probe_metrics[0] = 0 - pack_status
     let minimum_bytes: Int = physical_width * physical_height * 4
     let acquire_status: Int = host.acquire_frame(handle, minimum_bytes, lease_words)
     if acquire_status != scene.error_ok():
@@ -485,7 +600,7 @@ uses capability, mem, surface:
         let cancelled_invalid: Int = host.cancel_frame(handle, lease)
         return scene.error_state()
     var render_status: Int = scene.error_state()
-    var verified_probe: Bool = false
+    let full_cpu_frame = out_backend[0] == backend_vulkan()
     let raster_start_ms: Int = surface_core.now_ms()
     unsafe:
         let memory: cap.mem = core.cap_mem()
@@ -506,50 +621,12 @@ uses capability, mem, surface:
             physical_height,
             lease_words[5]
         )
-        if verify_vulkan_probe:
-            let verified_gpu_us: Int = render_verified_probe_mapping(
-                device,
-                target,
-                list,
-                resources,
-                plan,
-                scale_26_6,
-                gpu_command_scratch,
-                gpu_resource_packet
-            )
-            if verified_gpu_us >= 0:
-                var native_stats: []i32 = probe_metrics.window(2, 10)
-                let native_stats_status: Int = core.surface_v2_vulkan_stats(device, native_stats)
-                if native_stats_status == gpu.status_ok():
-                    verified_probe = true
-                    render_status = scene.error_ok()
-                    out_backend[0] = backend_vulkan()
-                    probe_metrics[0] = 1
-                    probe_metrics[1] = verified_gpu_us
-                else:
-                    probe_metrics[0] = 0 - scene.error_state()
-                    render_status = scene.error_state()
-            else:
-                probe_metrics[0] = verified_gpu_us
-                let cleared_fallback: Int = clear_probe_mapping(target)
-                if cleared_fallback == scene.error_ok():
-                    render_status = cpu.render_at_scale(target, list, resources, scale_26_6)
-                    out_backend[0] = backend_cpu()
-                else:
-                    render_status = cleared_fallback
+        if full_cpu_frame:
+            // A GPU frame did not update the shared-memory buffers.
+            render_status = cpu.render_at_scale(target, list, resources, scale_26_6)
         else:
-            render_status = render_mapping_vulkan_or_cpu(
-                enable_vulkan,
-                device,
-                target,
-                list,
-                resources,
-                plan,
-                scale_26_6,
-                gpu_command_scratch,
-                gpu_resource_packet,
-                out_backend
-            )
+            render_status = cpu.render_damage_at_scale(target, list, resources, plan, scale_26_6)
+        out_backend[0] = backend_cpu()
     let raster_done_ms: Int = surface_core.now_ms()
     if render_status != scene.error_ok():
         let cancelled_render: Int = host.cancel_frame(handle, lease)
@@ -560,57 +637,27 @@ uses capability, mem, surface:
         let cancelled_timing: Int = host.cancel_frame(handle, lease)
         return scene.error_state()
     runtime_metrics[2] = (raster_done_ms - raster_start_ms) * 1000
-    if verified_probe:
-        runtime_metrics[2] = probe_metrics[1]
-    if runtime_metrics[0] % 2 == 0:
-        runtime_metrics[0] = runtime_metrics[0] + 1
-    if runtime_metrics[0] / 2 % 2 == 1:
-        runtime_metrics[0] = runtime_metrics[0] - 2
-    runtime_metrics[3] = 0
-    runtime_metrics[4] = 0
-    let allocation_status: Int = surface_core.allocation_snapshot(allocation_after)
-    if allocation_status == surface_core.text_status_ok() &&
-       allocation_before[0] >= 0 &&
-       allocation_before[1] >= 0 &&
-       allocation_after[0] >= allocation_before[0] &&
-       allocation_after[1] >= allocation_before[1]:
-        runtime_metrics[3] = allocation_after[0] - allocation_before[0]
-        runtime_metrics[4] = allocation_after[1] - allocation_before[1]
-        runtime_metrics[0] = runtime_metrics[0] + 2
-    if packet.write_metrics_section(
-       metrics,
-       generation,
-       runtime_metrics[0],
-       runtime_metrics[1],
-       runtime_metrics[2],
-       runtime_metrics[3],
-       runtime_metrics[4],
-       runtime_metrics[5],
-       runtime_metrics[6],
-       runtime_metrics[7]
-       ) !=
-       metrics_required:
-        let cancelled_metrics: Int = host.cancel_frame(handle, lease)
-        return scene.error_invalid()
-    if packet.write_packet(
-       frame_packet,
-       handle,
-       generation,
-       width_26_6,
-       height_26_6,
-       scale_26_6,
-       accessibility_generation,
-       display.borrow(),
-       resource_section.borrow(),
-       damage.borrow(),
-       metrics.borrow(),
-       empty.borrow(),
-       hashes
-       ) !=
-       packet_required ||
-       packet.validate_canonical_packet(frame_packet.borrow()) != scene.error_ok():
+    let write_status = write_present_packet(
+        handle,
+        generation,
+        width_26_6,
+        height_26_6,
+        scale_26_6,
+        accessibility_generation,
+        hashes,
+        runtime_metrics,
+        allocation_before,
+        allocation_after,
+        display.borrow(),
+        resource_section.borrow(),
+        damage.borrow(),
+        metrics,
+        empty.borrow(),
+        frame_packet
+    )
+    if write_status != scene.error_ok():
         let cancelled_packet: Int = host.cancel_frame(handle, lease)
-        return scene.error_invalid()
+        return write_status
     let present_status: Int = host.present_damage(handle, frame_packet.borrow())
     if present_status != scene.error_ok():
         let cancelled_present: Int = host.cancel_frame(handle, lease)
@@ -666,7 +713,6 @@ uses capability, mem, surface:
         runtime_metrics,
         allocation_before,
         allocation_after,
-        device,
         gpu_command_scratch,
         gpu_resource_packet,
         out_backend,

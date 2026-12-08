@@ -152,6 +152,7 @@ func TestNativeForeignTLSBoundaryV9(t *testing.T) {
 		"core.surface_v2_vulkan_submit_empty", "core.surface_v2_vulkan_shader_probe",
 		"core.surface_v2_vulkan_compute_probe", "core.surface_v2_vulkan_fill_bgra",
 		"core.surface_v2_vulkan_fill_bgra_batch", "core.surface_v2_vulkan_stats",
+		"core.surface_host_v2_present_scene",
 	} {
 		t.Run(name, func(t *testing.T) {
 			selected := &regionState{

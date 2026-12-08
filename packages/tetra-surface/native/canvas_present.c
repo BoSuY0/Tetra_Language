@@ -1,9 +1,15 @@
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+#define VK_USE_PLATFORM_WAYLAND_KHR
+#include "surface_vulkan_wayland.h"
+#else
 #define VK_USE_PLATFORM_XCB_KHR
-#include <vulkan/vulkan.h>
 #include <xcb/xcb.h>
+#include <stdio.h>
+#endif
+
+#include <vulkan/vulkan.h>
 #include <stdbool.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,14 +22,21 @@ typedef struct {
 
 typedef struct {
     VkImage native;
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
     VkImageView view;
     VkFramebuffer framebuffer;
+#endif
     VkSemaphore drawn;
 } PresentImage;
 
-typedef struct {
+typedef struct SurfaceCanvas {
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    struct wl_display *display;
+    struct wl_surface *window;
+#else
     xcb_connection_t *connection;
     xcb_window_t window;
+#endif
     VkSurfaceKHR surface;
     VkInstance instance;
     VkPhysicalDevice adapter;
@@ -35,7 +48,9 @@ typedef struct {
     VkFence submitted;
     VkSemaphore acquired;
     VkSwapchainKHR chain;
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
     VkRenderPass pass;
+#endif
     VkExtent2D extent;
     PresentImage *images;
     uint32_t image_count;
@@ -57,15 +72,19 @@ static void discard_images(Canvas *c) {
     for (uint32_t i = 0; i < c->image_count; ++i) {
         PresentImage image = c->images[i];
         vkDestroySemaphore(c->device, image.drawn, NULL);
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
         vkDestroyFramebuffer(c->device, image.framebuffer, NULL);
         vkDestroyImageView(c->device, image.view, NULL);
+#endif
     }
     free(c->images);
     c->images = NULL;
     c->image_count = 0;
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
     vkDestroyRenderPass(c->device, c->pass, NULL);
-    vkDestroySwapchainKHR(c->device, c->chain, NULL);
     c->pass = VK_NULL_HANDLE;
+#endif
+    vkDestroySwapchainKHR(c->device, c->chain, NULL);
     c->chain = VK_NULL_HANDLE;
 }
 
@@ -85,13 +104,16 @@ static void close_canvas(Canvas *c) {
         vkDestroySurfaceKHR(c->instance, c->surface, NULL);
         vkDestroyInstance(c->instance, NULL);
     }
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
     if (c->connection != NULL) {
         if (c->window != XCB_WINDOW_NONE) xcb_destroy_window(c->connection, c->window);
         xcb_disconnect(c->connection);
     }
+#endif
     free(c);
 }
 
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
 static bool open_window(Canvas *c, const char *title, uint32_t title_bytes) {
     int monitor = 0;
     c->connection = xcb_connect(NULL, &monitor);
@@ -115,6 +137,7 @@ static bool open_window(Canvas *c, const char *title, uint32_t title_bytes) {
     xcb_map_window(c->connection, c->window);
     return xcb_flush(c->connection) > 0;
 }
+#endif
 
 static bool select_queue(Canvas *c, VkPhysicalDevice device) {
     uint32_t count = 0;
@@ -141,17 +164,34 @@ static bool select_queue(Canvas *c, VkPhysicalDevice device) {
 }
 
 static bool open_device(Canvas *c) {
-    const char *extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_XCB_SURFACE_EXTENSION_NAME};
+    const char *extensions[] = {
+        VK_KHR_SURFACE_EXTENSION_NAME,
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+        VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,
+#else
+        VK_KHR_XCB_SURFACE_EXTENSION_NAME,
+#endif
+    };
     VkInstanceCreateInfo instance = {
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
         .enabledExtensionCount = 2, .ppEnabledExtensionNames = extensions,
     };
     if (vkCreateInstance(&instance, NULL, &c->instance) != VK_SUCCESS) return false;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    VkWaylandSurfaceCreateInfoKHR surface = {
+        .sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
+        .display = c->display, .surface = c->window,
+    };
+    if (vkCreateWaylandSurfaceKHR(c->instance, &surface, NULL, &c->surface) != VK_SUCCESS) {
+        return false;
+    }
+#else
     VkXcbSurfaceCreateInfoKHR surface = {
         .sType = VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR,
         .connection = c->connection, .window = c->window,
     };
     if (vkCreateXcbSurfaceKHR(c->instance, &surface, NULL, &c->surface) != VK_SUCCESS) return false;
+#endif
     uint32_t count = 0;
     if (vkEnumeratePhysicalDevices(c->instance, &count, NULL) != VK_SUCCESS) return false;
     VkPhysicalDevice *devices = calloc(count, sizeof(*devices));
@@ -236,6 +276,7 @@ static bool select_format(Canvas *c, VkSurfaceFormatKHR *selected) {
     return found;
 }
 
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
 static bool create_pass(Canvas *c, VkFormat format) {
     VkAttachmentDescription attachment = {
         .format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
@@ -263,11 +304,16 @@ static bool create_pass(Canvas *c, VkFormat format) {
     };
     return vkCreateRenderPass(c->device, &pass, NULL, &c->pass) == VK_SUCCESS;
 }
+#endif
 
 static bool set_image(Canvas *c, PresentImage *image, VkImage native, VkFormat format) {
     image->native = native;
     VkSemaphoreCreateInfo drawn = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     if (vkCreateSemaphore(c->device, &drawn, NULL, &image->drawn) != VK_SUCCESS) return false;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    (void)format;
+    return true;
+#else
     if (c->scenes) return true;
     VkImageViewCreateInfo view = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = native,
@@ -281,6 +327,7 @@ static bool set_image(Canvas *c, PresentImage *image, VkImage native, VkFormat f
         .width = c->extent.width, .height = c->extent.height, .layers = 1,
     };
     return vkCreateFramebuffer(c->device, &framebuffer, NULL, &image->framebuffer) == VK_SUCCESS;
+#endif
 }
 
 static bool create_chain(Canvas *c) {
@@ -312,8 +359,10 @@ static bool create_chain(Canvas *c) {
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE, .preTransform = caps.currentTransform,
         .compositeAlpha = alpha, .presentMode = VK_PRESENT_MODE_FIFO_KHR, .clipped = VK_TRUE,
     };
-    if (vkCreateSwapchainKHR(c->device, &create, NULL, &c->chain) != VK_SUCCESS ||
-            (!c->scenes && !create_pass(c, format.format))) return false;
+    if (vkCreateSwapchainKHR(c->device, &create, NULL, &c->chain) != VK_SUCCESS) return false;
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
+    if (!c->scenes && !create_pass(c, format.format)) return false;
+#endif
     if (vkGetSwapchainImagesKHR(c->device, c->chain, &count, NULL) != VK_SUCCESS ||
             count == 0) return false;
     VkImage *native = calloc(count, sizeof(*native));
@@ -330,6 +379,7 @@ static bool create_chain(Canvas *c) {
     return ok;
 }
 
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
 static Canvas *open_canvas(uint32_t width, uint32_t height,
         const char *title, uint32_t title_bytes, bool scenes) {
     Canvas *c = calloc(1, sizeof(*c));
@@ -343,6 +393,7 @@ static Canvas *open_canvas(uint32_t width, uint32_t height,
     }
     return c;
 }
+#endif
 
 static VkClearColorValue rgba(uint32_t color) {
     return (VkClearColorValue){.float32 = {
@@ -351,6 +402,7 @@ static VkClearColorValue rgba(uint32_t color) {
     }};
 }
 
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
 static void record_rectangles(Canvas *c, PresentImage *image, const CanvasFrame *frame) {
     VkClearValue clear = {.color = rgba(frame->background)};
     VkRenderPassBeginInfo pass = {
@@ -374,6 +426,7 @@ static void record_rectangles(Canvas *c, PresentImage *image, const CanvasFrame 
     }
     vkCmdEndRenderPass(c->command);
 }
+#endif
 
 static bool record_scene_frame(Canvas *c, VkImage image, const CanvasFrame *frame) {
     SurfaceScene *scene = frame->scene;
@@ -446,11 +499,15 @@ static bool record(Canvas *c, PresentImage *image, const CanvasFrame *frame) {
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
     if (vkBeginCommandBuffer(c->command, &begin) != VK_SUCCESS) return false;
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
     if (frame->scene == NULL) record_rectangles(c, image, frame);
-    else if (!record_scene_frame(c, image->native, frame)) return false;
+    else
+#endif
+    if (!record_scene_frame(c, image->native, frame)) return false;
     return vkEndCommandBuffer(c->command) == VK_SUCCESS;
 }
 
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
 static void check_window(Canvas *c) {
     xcb_generic_event_t *event;
     while ((event = xcb_poll_for_event(c->connection)) != NULL) {
@@ -468,11 +525,15 @@ static void check_window(Canvas *c) {
         free(event);
     }
 }
+#endif
 
-static int32_t present_canvas(Canvas *c, const CanvasFrame *frame) {
+static int32_t present_canvas(Canvas *c, const CanvasFrame *frame,
+        bool (*before_present)(void *), void *context) {
     if (c->failed) return -1;
+#ifndef TETRA_SURFACE_MANAGED_WAYLAND
     check_window(c);
     if (c->failed) return -1;
+#endif
     if (c->dirty) {
         if (vkDeviceWaitIdle(c->device) != VK_SUCCESS) goto failed;
         discard_images(c);
@@ -509,6 +570,7 @@ static int32_t present_canvas(Canvas *c, const CanvasFrame *frame) {
         .waitSemaphoreCount = 1, .pWaitSemaphores = &image->drawn,
         .swapchainCount = 1, .pSwapchains = &c->chain, .pImageIndices = &index,
     };
+    if (before_present != NULL && !before_present(context)) goto failed;
     result = vkQueuePresentKHR(c->queue, &present);
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
         c->dirty = true;
@@ -520,6 +582,50 @@ failed:
     return -1;
 }
 
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+enum { WAYLAND_PRESENT_BUSY = 9 };
+
+SurfaceCanvas *surface_vulkan_wayland_open(struct wl_display *display,
+        struct wl_surface *surface, uint32_t width, uint32_t height) {
+    if (display == NULL || surface == NULL || width == 0 || height == 0) return NULL;
+    Canvas *canvas = calloc(1, sizeof(*canvas));
+    if (canvas == NULL) return NULL;
+    canvas->display = display;
+    canvas->window = surface;
+    canvas->width = width;
+    canvas->height = height;
+    canvas->scenes = true;
+    if (!open_device(canvas) || !create_chain(canvas)) {
+        close_canvas(canvas);
+        return NULL;
+    }
+    return canvas;
+}
+
+void surface_vulkan_wayland_close(SurfaceCanvas *canvas) {
+    close_canvas(canvas);
+}
+
+int32_t surface_vulkan_wayland_present(SurfaceCanvas *canvas, uint32_t width, uint32_t height,
+        const int32_t *spec, int32_t words, bool (*before_present)(void *), void *context) {
+    SurfaceScene scene;
+    int32_t status = prepare_scene(spec, words, 2u, NULL, 0, &scene);
+    if (status != TETRA_OK) return status;
+    if (scene.width != width || scene.height != height ||
+        scene.header_words != (uint32_t)words + 1) {
+        return TETRA_INVALID;
+    }
+    if (canvas->width != width || canvas->height != height) {
+        canvas->width = width;
+        canvas->height = height;
+        canvas->dirty = true;
+    }
+    CanvasFrame frame = {.words = spec, .scene = &scene};
+    int32_t presented = present_canvas(canvas, &frame, before_present, context);
+    if (presented == 0) return TETRA_OK;
+    return presented > 0 ? WAYLAND_PRESENT_BUSY : TETRA_STATE;
+}
+#else
 // The Capsule uses this C boundary to keep the OS linker away from the
 // authenticated memory runtime. Transfer only draw commands, never pixels.
 int32_t tetra_canvas_serve(void) {
@@ -576,7 +682,7 @@ int32_t tetra_canvas_serve(void) {
         if (!headless) {
             int32_t result = 1;
             for (int attempt = 0; attempt < 8 && result == 1; ++attempt) {
-                result = present_canvas(canvas, &frame);
+                result = present_canvas(canvas, &frame, NULL, NULL);
             }
             if (result != 0) status = 3;
         }
@@ -590,3 +696,4 @@ int32_t tetra_canvas_serve(void) {
     }
     return status;
 }
+#endif

@@ -1,9 +1,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Freestanding in-process Wayland Host ABI v2. No libc or system Wayland
-// client library is linked; the trusted runtime speaks the bounded wire
-// protocol directly. This file is not promoted until all Host v2 exports pass.
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+#include "surface_vulkan_wayland.h"
+#include "surface_wayland_transport.h"
+#endif
+
+// The freestanding Host ABI v2 uses bounded wire messages. When Vulkan needs
+// a real wl_surface, the managed transport preserves the same host messages.
 
 #define TETRA_OK 0
 #define TETRA_CAPACITY 1
@@ -135,6 +139,10 @@ typedef struct {
 
 typedef struct {
     int32_t fd;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    SurfaceWayland *wayland;
+    SurfaceCanvas *swapchain;
+#endif
     int32_t active;
     int32_t disconnected;
     uint32_t epoch;
@@ -184,6 +192,10 @@ typedef struct {
     uint32_t data_device;
     uint32_t data_source;
     uint32_t selection_offer;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    uint32_t pending_offer;
+    int32_t pending_offer_has_text;
+#endif
     uint32_t surface;
     uint32_t xdg_surface;
     uint32_t toplevel;
@@ -1889,6 +1901,12 @@ static int32_t host_send(host_window *window, uint32_t object, uint16_t opcode, 
     int32_t size = 8 + payload_len;
     int32_t index;
     if (!window || window->fd < 0 || payload_len < 0 || size > HOST_WIRE_BYTES || (size & 3) != 0) return TETRA_INVALID;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    if (window->wayland != NULL) {
+        return surface_wayland_send(window->wayland, object, opcode, payload, payload_len, -1)
+            ? TETRA_OK : TETRA_STATE;
+    }
+#endif
     host_put_u32(host_wire, object);
     host_put_u32(host_wire + 4, ((uint32_t)size << 16) | opcode);
     for (index = 0; index < payload_len; index++) host_wire[8 + index] = payload[index];
@@ -1904,6 +1922,12 @@ static int32_t host_send_fd(host_window *window, uint32_t object, uint16_t opcod
     int32_t index;
     long sent;
     if (!window || window->fd < 0 || fd < 0 || payload_len < 0 || size > HOST_WIRE_BYTES || (size & 3) != 0) return TETRA_INVALID;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    if (window->wayland != NULL) {
+        return surface_wayland_send(window->wayland, object, opcode, payload, payload_len, fd)
+            ? TETRA_OK : TETRA_STATE;
+    }
+#endif
     host_put_u32(host_wire, object);
     host_put_u32(host_wire + 4, ((uint32_t)size << 16) | opcode);
     for (index = 0; index < payload_len; index++) host_wire[8 + index] = payload[index];
@@ -1928,6 +1952,18 @@ static int32_t host_send_fd(host_window *window, uint32_t object, uint16_t opcod
 static int32_t host_read_message(host_window *window, uint32_t *object, uint16_t *opcode, uint8_t **payload, int32_t *payload_len) {
     uint32_t header;
     int32_t size;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    if (window->wayland != NULL) {
+        size_t length;
+        host_received_fd = -1;
+        int received = surface_wayland_receive(window->wayland, !window->active,
+            object, opcode, host_wire + 8, HOST_WIRE_BYTES - 8, &length, &host_received_fd);
+        if (received <= 0) return received == 0 ? TETRA_BUSY : TETRA_STATE;
+        *payload = host_wire + 8;
+        *payload_len = (int32_t)length;
+        return TETRA_OK;
+    }
+#endif
     if (host_receive_header(window->fd, host_wire) != TETRA_OK) return TETRA_STATE;
     *object = host_u32(host_wire);
     header = host_u32(host_wire + 4);
@@ -1939,6 +1975,28 @@ static int32_t host_read_message(host_window *window, uint32_t *object, uint16_t
     *payload_len = size - 8;
     return TETRA_OK;
 }
+
+static void host_close_wayland(host_window *window) {
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    if (window->wayland != NULL) {
+        surface_wayland_close(window->wayland);
+        window->wayland = NULL;
+        window->fd = -1;
+        return;
+    }
+#endif
+    host_syscall3(SYS_CLOSE, window->fd, 0, 0);
+    window->fd = -1;
+}
+
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+static void host_close_swapchain(host_window *window) {
+    if (window->swapchain != NULL) {
+        surface_vulkan_wayland_close(window->swapchain);
+        window->swapchain = NULL;
+    }
+}
+#endif
 
 static uint32_t host_new_id(host_window *window) {
     uint32_t id = window->next_id;
@@ -2288,6 +2346,10 @@ int32_t __tetra_surface_host_v2_window_create(const int32_t *spec, int32_t spec_
     if (window->epoch == 0) window->epoch = 1;
     fd = host_connect_wayland();
     if (fd < 0) return -fd;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    window->wayland = surface_wayland_connect(fd);
+    if (window->wayland == NULL) return TETRA_STATE;
+#endif
     window->fd = fd;
     window->disconnected = 0;
     window->next_id = 2;
@@ -2324,6 +2386,10 @@ int32_t __tetra_surface_host_v2_window_create(const int32_t *spec, int32_t spec_
     window->data_device = 0;
     window->data_source = 0;
     window->selection_offer = 0;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    window->pending_offer = 0;
+    window->pending_offer_has_text = 0;
+#endif
     window->surface = 0;
     window->xdg_surface = 0;
     window->toplevel = 0;
@@ -2442,8 +2508,7 @@ int32_t __tetra_surface_host_v2_window_create(const int32_t *spec, int32_t spec_
     *out_handle = (int32_t)(window->epoch * 64u + (uint32_t)slot + 1u);
     return TETRA_OK;
 fail:
-    host_syscall3(SYS_CLOSE, window->fd, 0, 0);
-    window->fd = -1;
+    host_close_wayland(window);
     return TETRA_STATE;
 }
 
@@ -2453,6 +2518,9 @@ int32_t __tetra_surface_host_v2_window_destroy(int32_t handle) {
     if (slot < 0) return TETRA_STATE;
     window = &host_windows[slot];
     if (host_action_channel_complete_close(window) != TETRA_OK) return TETRA_STATE;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    host_close_swapchain(window);
+#endif
     host_release_window_resources(handle);
     host_clear_clipboard(window);
     host_clear_accessibility(window);
@@ -2476,8 +2544,7 @@ int32_t __tetra_surface_host_v2_window_destroy(int32_t handle) {
         host_send(window, window->surface, 0, NULL, 0);
     }
     host_release_frames(window);
-    host_syscall3(SYS_CLOSE, window->fd, 0, 0);
-    window->fd = -1;
+    host_close_wayland(window);
     window->active = 0;
     window->disconnected = 0;
     window->epoch++;
@@ -2648,6 +2715,110 @@ static int32_t host_validate_frame_packet_metrics(host_window *window, int32_t h
     return TETRA_OK;
 }
 
+static int32_t host_before_present(host_window *window, host_runtime_metrics metrics) {
+    if (window->frame_callback == 0) {
+        uint32_t callback = host_new_id(window);
+        if (host_send_new_id(window, window->surface, 3, callback) != TETRA_OK) return TETRA_STATE;
+        window->frame_callback = callback;
+    }
+    if (host_request_presentation_feedback(window) != TETRA_OK) return TETRA_STATE;
+    host_bind_presentation_metrics(window, metrics);
+    return TETRA_OK;
+}
+
+static int32_t host_after_present(host_window *window) {
+    ++window->present_count;
+    int32_t status = host_write_action_ready_ack();
+    if (status != TETRA_OK) return status;
+    status = host_action_channel_initialize(window);
+    if (status != TETRA_OK) return status;
+    return host_action_channel_complete_present(window);
+}
+
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+typedef struct {
+    host_window *window;
+    host_runtime_metrics metrics;
+    uint64_t started;
+    int32_t status;
+    bool registered;
+} host_swapchain_frame;
+
+static bool host_register_swapchain_frame(void *context) {
+    host_swapchain_frame *frame = context;
+    if (!frame->registered) {
+        frame->registered = true;
+        uint64_t now = host_monotonic_microseconds();
+        if ((frame->metrics.flags & 1u) != 0 && frame->started != 0 &&
+            now >= frame->started && now - frame->started <= INT32_MAX) {
+            frame->metrics.raster_micros = (int32_t)(now - frame->started);
+        }
+        frame->status = host_before_present(frame->window, frame->metrics);
+    }
+    return frame->status == TETRA_OK;
+}
+
+int32_t __tetra_surface_host_v2_present_scene(int32_t handle, const uint8_t *packet,
+        int32_t packet_length, const int32_t *spec, int32_t spec_words) {
+    int32_t slot = host_slot_from_handle(handle);
+    if (slot < 0) return TETRA_STATE;
+    host_window *window = &host_windows[slot];
+    if (window->wayland == NULL || window->disconnected) return TETRA_UNSUPPORTED;
+    if (window->acquired_frame >= 0) return TETRA_STATE;
+
+    host_swapchain_frame frame = {.window = window};
+    const uint8_t *damage;
+    int32_t damage_count, tile_size;
+    int32_t status = host_validate_frame_packet_metrics(window, handle, packet, packet_length,
+        &damage, &damage_count, &tile_size, &frame.metrics);
+    if (status != TETRA_OK || damage_count == 0) return status;
+    const uint32_t width = (uint32_t)window->physical_width;
+    const uint32_t height = (uint32_t)window->physical_height;
+    if (width == 0 || height == 0 || spec == NULL || spec_words < 3 ||
+        spec[0] != (int32_t)width || spec[1] != (int32_t)height) return TETRA_INVALID;
+    for (int32_t i = 0; i < damage_count; ++i) {
+        const uint32_t x = host_u32(damage + 24 + i * 8);
+        const uint32_t y = host_u32(damage + 28 + i * 8);
+        if (x > (width - 1u) / (uint32_t)tile_size || y > (height - 1u) / (uint32_t)tile_size) {
+            return TETRA_INVALID;
+        }
+    }
+    if (window->swapchain == NULL) {
+        window->swapchain = surface_vulkan_wayland_open(surface_wayland_display(window->wayland),
+            surface_wayland_surface(window->wayland, window->surface), width, height);
+        if (window->swapchain == NULL) return TETRA_UNSUPPORTED;
+    }
+    frame.started = host_monotonic_microseconds();
+    status = surface_vulkan_wayland_present(window->swapchain, width, height, spec, spec_words,
+        host_register_swapchain_frame, &frame);
+    if (status == TETRA_OK) return host_after_present(window);
+    if (status == TETRA_STATE) {
+        host_close_swapchain(window);
+        return frame.status == TETRA_OK ? TETRA_UNSUPPORTED : frame.status;
+    }
+    return status;
+}
+#else
+int32_t __tetra_surface_host_v2_present_scene(int32_t handle, const uint8_t *packet,
+        int32_t packet_length, const int32_t *spec, int32_t spec_words) {
+    (void)handle;
+    (void)packet;
+    (void)packet_length;
+    (void)spec;
+    (void)spec_words;
+    return TETRA_UNSUPPORTED;
+}
+#endif
+
+int32_t __tetra_surface_host_v2_release_swapchain(int32_t handle) {
+    int32_t slot = host_slot_from_handle(handle);
+    if (slot < 0) return TETRA_STATE;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    host_close_swapchain(&host_windows[slot]);
+#endif
+    return TETRA_OK;
+}
+
 int32_t __tetra_surface_host_v2_present_damage(int32_t handle, const uint8_t *packet_bytes, int32_t packet_length) {
     int32_t slot = host_slot_from_handle(handle);
     host_window *window;
@@ -2669,6 +2840,10 @@ int32_t __tetra_surface_host_v2_present_damage(int32_t handle, const uint8_t *pa
         window->acquired_frame = -1;
         return TETRA_OK;
     }
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    // Do not attach a shared-memory buffer while a Vulkan swapchain owns this surface.
+    host_close_swapchain(window);
+#endif
     host_put_u32(payload, frame->buffer_id);
     host_put_u32(payload + 4, 0);
     host_put_u32(payload + 8, 0);
@@ -2692,24 +2867,12 @@ int32_t __tetra_surface_host_v2_present_damage(int32_t handle, const uint8_t *pa
         host_put_u32(payload + 12, (uint32_t)height);
         if (host_send(window, window->surface, 9, payload, 16) != TETRA_OK) return TETRA_STATE;
     }
-    if (!window->frame_callback) {
-        uint32_t callback = host_new_id(window);
-        if (host_send_new_id(window, window->surface, 3, callback) != TETRA_OK) return TETRA_STATE;
-        window->frame_callback = callback;
-    }
-    if (host_request_presentation_feedback(window) != TETRA_OK) return TETRA_STATE;
-    host_bind_presentation_metrics(window, runtime_metrics);
+    status = host_before_present(window, runtime_metrics);
+    if (status != TETRA_OK) return status;
     if (host_send(window, window->surface, 6, NULL, 0) != TETRA_OK) return TETRA_STATE;
     frame->busy = 1;
     window->acquired_frame = -1;
-    window->present_count++;
-    status = host_write_action_ready_ack();
-    if (status != TETRA_OK) return status;
-    status = host_action_channel_initialize(window);
-    if (status != TETRA_OK) return status;
-    status = host_action_channel_complete_present(window);
-    if (status != TETRA_OK) return status;
-    return TETRA_OK;
+    return host_after_present(window);
 }
 
 struct host_event {
@@ -3099,6 +3262,9 @@ static int32_t host_handle_message(host_window *window, int32_t slot, host_event
     int32_t received_fd = host_received_fd;
     int32_t index;
     host_received_fd = -1;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+    if (status == TETRA_BUSY) return 0;
+#endif
     if (status != TETRA_OK) return -status;
     if (received_fd >= 0 && !(object == window->keyboard && opcode == 0) && !(object == window->data_source && opcode == 1)) {
         host_syscall3(SYS_CLOSE, received_fd, 0, 0);
@@ -3301,6 +3467,28 @@ static int32_t host_handle_message(host_window *window, int32_t slot, host_event
             event->kind = opcode == 2 ? 10 : 11;
         }
     } else if (object == window->data_device) {
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+        if (opcode == 0 && length >= 4) {
+            if (window->pending_offer != 0) host_send(window, window->pending_offer, 2, NULL, 0);
+            window->pending_offer = host_u32(payload);
+            window->pending_offer_has_text = 0;
+        } else if (opcode == 1 && length >= 20 && window->pending_offer == host_u32(payload + 16)) {
+            // This host does not use drag offers.
+            if (window->pending_offer != 0) host_send(window, window->pending_offer, 2, NULL, 0);
+            window->pending_offer = 0;
+        } else if (opcode == 5 && length >= 4) {
+            uint32_t offer = host_u32(payload);
+            if (offer != window->selection_offer) {
+                if (window->selection_offer != 0) {
+                    host_send(window, window->selection_offer, 2, NULL, 0);
+                }
+                window->selection_offer = offer;
+                window->selection_has_text = offer != 0 && offer == window->pending_offer &&
+                    window->pending_offer_has_text;
+            }
+            if (offer == window->pending_offer) window->pending_offer = 0;
+        }
+#else
         if (opcode == 0 && length >= 4) {
             window->selection_offer = host_u32(payload);
             window->selection_has_text = 0;
@@ -3314,13 +3502,22 @@ static int32_t host_handle_message(host_window *window, int32_t slot, host_event
                 window->selection_has_text = 0;
             }
         }
-    } else if (object == window->selection_offer && opcode == 0 && length >= 4) {
+#endif
+    } else if (opcode == 0 && length >= 4 && (object == window->selection_offer
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+            || object == window->pending_offer
+#endif
+            )) {
         static const char plain[] = "text/plain";
         static const char utf8_plain[] = "text/plain;charset=utf-8";
         uint32_t string_bytes = host_u32(payload);
         if ((string_bytes == 11 && length >= 15 && host_bytes_equal((const char *)payload + 4, plain, 10)) ||
             (string_bytes == 25 && length >= 29 && host_bytes_equal((const char *)payload + 4, utf8_plain, 24))) {
-            window->selection_has_text = 1;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+            if (object == window->pending_offer) window->pending_offer_has_text = 1;
+            else
+#endif
+                window->selection_has_text = 1;
         }
     } else if (object == window->data_source) {
         if (opcode == 1 && received_fd >= 0) {
@@ -3328,6 +3525,9 @@ static int32_t host_handle_message(host_window *window, int32_t slot, host_event
             host_syscall3(SYS_CLOSE, received_fd, 0, 0);
             received_fd = -1;
         } else if (opcode == 2) {
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+            if (object != 0) host_send(window, object, 1, NULL, 0);
+#endif
             window->data_source = 0;
         }
     }
@@ -3498,7 +3698,21 @@ int32_t __tetra_surface_host_v2_wait_events(int32_t *out_words, int32_t out_capa
         }
         do {
             int32_t poll_index;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+            int32_t pending[HOST_MAX_WINDOWS + 2] = {0};
+            int32_t pending_count = 0;
+            for (poll_index = 0; poll_index < poll_count; ++poll_index) {
+                if (slots[poll_index] < 0 || polls[poll_index].fd < 0) continue;
+                SurfaceWayland *wayland = host_windows[slots[poll_index]].wayland;
+                if (wayland != NULL) {
+                    pending[poll_index] = surface_wayland_pending(wayland);
+                    if (pending[poll_index] != 0) ++pending_count;
+                }
+            }
+            ready = host_syscall3(SYS_POLL, (long)polls, poll_count, pending_count > 0 ? 0 : wait);
+#else
             ready = host_syscall3(SYS_POLL, (long)polls, poll_count, wait);
+#endif
             if (ready == -HOST_ERRNO_EINTR) {
                 if (deadline_ms >= 0) {
                     long current_ms = host_monotonic_milliseconds();
@@ -3511,6 +3725,15 @@ int32_t __tetra_surface_host_v2_wait_events(int32_t *out_words, int32_t out_capa
                 continue;
             }
             if (ready < 0) return TETRA_STATE;
+#ifdef TETRA_SURFACE_MANAGED_WAYLAND
+            for (poll_index = 0; poll_index < poll_count; ++poll_index) {
+                if (pending[poll_index] != 0) {
+                    polls[poll_index].revents |= pending[poll_index] > 0
+                        ? HOST_POLL_IN : HOST_POLL_ERROR;
+                }
+            }
+            ready += pending_count;
+#endif
             if (ready == 0) break;
             for (poll_index = 0; poll_index < poll_count && host_pending_event_count < HOST_MAX_PENDING_EVENTS; poll_index++) {
                 if (polls[poll_index].revents & (HOST_POLL_ERROR | HOST_POLL_HANGUP | HOST_POLL_INVALID)) {

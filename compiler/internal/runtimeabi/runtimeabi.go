@@ -298,6 +298,8 @@ func SurfaceHostV2Symbols() []string {
 		"__tetra_surface_host_v2_resource_upload",
 		"__tetra_surface_host_v2_resource_release",
 		"__tetra_surface_host_v2_present_damage",
+		"__tetra_surface_host_v2_present_scene",
+		"__tetra_surface_host_v2_release_swapchain",
 		"__tetra_surface_host_v2_set_cursor",
 		"__tetra_surface_host_v2_clipboard",
 		"__tetra_surface_host_v2_settings",
@@ -615,7 +617,9 @@ func SignatureForSymbol(name string) (Signature, bool) {
 		return Signature{ParamSlots: 2, ReturnSlots: 1}, true
 	case "__tetra_surface_host_v2_present_damage":
 		return Signature{ParamSlots: 3, ReturnSlots: 1}, true
-	case "__tetra_surface_host_v2_clipboard":
+	case "__tetra_surface_host_v2_release_swapchain":
+		return Signature{ParamSlots: 1, ReturnSlots: 1}, true
+	case "__tetra_surface_host_v2_present_scene", "__tetra_surface_host_v2_clipboard":
 		return Signature{ParamSlots: 5, ReturnSlots: 1}, true
 	case "__tetra_surface_host_v2_settings":
 		return Signature{ParamSlots: 7, ReturnSlots: 1}, true
