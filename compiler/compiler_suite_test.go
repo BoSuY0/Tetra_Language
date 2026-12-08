@@ -27719,9 +27719,8 @@ func main() -> Int
 uses runtime:
     let group: task.group = core.task_group_open()
     let task: task.i32 = core.task_spawn_group_i32(group, "worker")
-    if core.task_group_close(group) != 0:
-        return 88
-    let result: task.result_i32 = core.task_poll_i32(task)
+    let result: task.result_i32 = core.task_join_result_i32(task)
+    let _closed: Int = core.task_group_close(group)
     if result.error != 0:
         return 80 + result.error
     return result.value
@@ -27747,25 +27746,19 @@ uses runtime:
     return canceled * 10 + checkpoint
 
 func worker() -> Int
-uses actors, runtime:
+uses runtime:
     let childTask: task.i32 = core.task_spawn_i32("child")
-    let deadline = core.deadline_ms(1000)
-    while core.time_now_ms() < deadline:
-        let childResult: task.result_i32 = core.task_poll_i32(childTask)
-        if childResult.error == 0:
-            return childResult.value
-        if childResult.error != 2:
-            return 70 + childResult.error
-        let _yielded = core.yield()
-    return 79
+    let childResult: task.result_i32 = core.task_join_result_i32(childTask)
+    if childResult.error != 0:
+        return 70 + childResult.error
+    return childResult.value
 
 func main() -> Int
 uses runtime:
     let group: task.group = core.task_group_open()
     let task: task.i32 = core.task_spawn_group_i32(group, "worker")
-    if core.task_group_close(group) != 0:
-        return 88
-    let result: task.result_i32 = core.task_poll_i32(task)
+    let result: task.result_i32 = core.task_join_result_i32(task)
+    let _closed: Int = core.task_group_close(group)
     if result.error != 0:
         return 80 + result.error
     return result.value

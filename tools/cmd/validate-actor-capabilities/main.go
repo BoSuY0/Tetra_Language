@@ -1356,7 +1356,12 @@ func validateCapabilityRefs(root string, cap actorCapability) []string {
 			)
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(ref))); err != nil {
+		path := ref
+		// The frozen capability manifest predates the move to the Flow spec directory.
+		if path == "docs/spec/v1_scope.md" {
+			path = "docs/spec/flow/v1_scope.md"
+		}
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(path))); err != nil {
 			issues = append(
 				issues,
 				fmt.Sprintf("capability %s ref %s: %v", cap.ID, ref, err),
