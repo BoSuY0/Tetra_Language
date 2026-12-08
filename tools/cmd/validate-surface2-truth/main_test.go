@@ -85,7 +85,8 @@ func TestRunAuditRejectsApprovedBundleBeforeOutputOnDirtyWorktree(t *testing.T) 
 	for _, args := range [][]string{
 		{"clone", "-q", "--shared", "--no-checkout", "--no-tags", "--single-branch",
 			"--", currentRepositoryRoot(t), root},
-		{"-C", root, "sparse-checkout", "set", "lib/core/morph", "scripts/release/surface",
+		{"-C", root, "sparse-checkout", "set",
+			"packages/tetra-surface/lib/core/morph", "scripts/release/surface",
 			"tools/cmd/surface-perf-smoke", "tools/cmd/surface-runtime-smoke",
 			"tools/internal/surfacerender", "tools/validators/surfaceinspector"},
 		{"-C", root, "checkout", "-q", "--detach", "HEAD"},

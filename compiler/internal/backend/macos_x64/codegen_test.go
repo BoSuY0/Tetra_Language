@@ -29,6 +29,15 @@ func TestCodegenObjectMacOSX64SetsTargetAndUsesSysVRelocs(t *testing.T) {
 			obj.Relocs,
 		)
 	}
+	var writeCalls int
+	for _, reloc := range obj.Relocs {
+		if reloc.Kind == tobj.RelocDarwinGOTCallDisp32 && reloc.Name == "_write" {
+			writeCalls++
+		}
+	}
+	if writeCalls != 1 || bytes.Contains(obj.Code, []byte{0x0f, 0x05}) {
+		t.Fatalf("expected one libSystem _write call without a raw syscall: %#v", obj.Relocs)
+	}
 	if !hasSymbol(obj.Symbols, "main", 0, 1) {
 		t.Fatalf("missing main symbol with expected ABI: %#v", obj.Symbols)
 	}

@@ -56,9 +56,7 @@ func buildSysVX64Object(target string, sysWrite uint32, sysExit uint32) (*tobj.O
 		target == "macos-x64",
 	)...)
 	for _, patch := range e.ImportPatches {
-		relocs = append(relocs, tobj.Reloc{
-			Kind: tobj.RelocIATDisp32, At: uint32(patch.At), Name: patch.Name,
-		})
+		relocs = append(relocs, patch.ObjectReloc())
 	}
 	data := make([]byte, 0, len(contract.UnknownCodeDiagnostic)+
 		len(contract.IntegerDivideByZeroDiagnostic)+len(contract.ReturnedDiagnostic))

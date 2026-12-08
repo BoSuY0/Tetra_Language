@@ -1226,9 +1226,7 @@ func buildSysVUnixX64WithOptions(
 	var relocs []tobj.Reloc
 	var data []byte
 	for _, patch := range e.ImportPatches {
-		relocs = append(relocs, tobj.Reloc{
-			Kind: tobj.RelocIATDisp32, At: uint32(patch.At), Name: patch.Name,
-		})
+		relocs = append(relocs, patch.ObjectReloc())
 	}
 	if stackFault != nil && len(stackFault.relocs) != 0 {
 		data = make([]byte, 8)

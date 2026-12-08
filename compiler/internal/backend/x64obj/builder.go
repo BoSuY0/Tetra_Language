@@ -293,15 +293,7 @@ func buildObjectWithDataPrefixV3(
 		if patch.Name == "" {
 			return nil, fmt.Errorf("import patch name is empty")
 		}
-		relocs = append(
-			relocs,
-			tobj.Reloc{
-				Kind:   tobj.RelocIATDisp32,
-				At:     uint32(patch.At),
-				Name:   patch.Name,
-				Addend: 0,
-			},
-		)
+		relocs = append(relocs, patch.ObjectReloc())
 	}
 
 	dataPrefixCount := len(dataPrefix)

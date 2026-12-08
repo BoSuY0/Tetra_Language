@@ -249,7 +249,7 @@ func TestScalarTrapV1AllTargetCodegenCarriesTrapAndPostCallGuard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WASI link: %v", err)
 	}
-	assertWasmScalarTrapV1(t, wasi)
+	assertWASIScalarTrapV1(t, wasi, uint32(2+len(funcs)))
 
 	webObj, err := wasm32web.CodegenObject(funcs, "main")
 	if err != nil {
@@ -285,6 +285,27 @@ func scalarTrapIRProgramV1() []ir.IRFunc {
 			{Kind: ir.IRReturn},
 		},
 	}}
+}
+
+func assertWASIScalarTrapV1(t *testing.T, module []byte, index uint32) {
+	t.Helper()
+	if index >= 128 {
+		t.Fatal("fixture no longer has a one-byte scalar trap index")
+	}
+	if bytes.Contains(module, []byte("tetra.runtime")) {
+		t.Fatal("WASI must not require a private host import")
+	}
+	contract := runtimeabi.ScalarTrapContractV1()
+	for _, want := range [][]byte{
+		[]byte(contract.Symbol),
+		contract.IntegerDivideByZeroDiagnostic,
+		contract.UnknownCodeDiagnostic,
+		{0x10, byte(index), 0x00}, // call the in-module trap, then unreachable
+	} {
+		if !bytes.Contains(module, want) {
+			t.Fatalf("WASI scalar trap contract missing bytes %x", want)
+		}
+	}
 }
 
 func assertWasmScalarTrapV1(t *testing.T, module []byte) {

@@ -47,6 +47,7 @@ const (
 	loadGOT
 	address32
 	address64
+	callGOT
 )
 
 type fixup struct {
@@ -294,6 +295,12 @@ func (o *object) collectFixup(target string, r tobj.Reloc) error {
 			return fmt.Errorf("unsupported IAT symbol %q", r.Name)
 		}
 		f.target = "__imp_" + entry
+	case tobj.RelocDarwinGOTCallDisp32:
+		entry, ok := strings.CutPrefix(r.Name, "_")
+		if target != "macos-x64" || !ok || !tobj.ValidCLinkName(entry) || r.Addend != 0 {
+			return fmt.Errorf("unsupported Darwin GOT symbol %q", r.Name)
+		}
+		f.target, f.kind = entry, callGOT
 	case tobj.RelocImportCallRel32:
 		return fmt.Errorf("authenticated runtime imports cannot enter a user native object")
 	default:
@@ -326,6 +333,10 @@ func (o *object) collectFixup(target string, r tobj.Reloc) error {
 	if f.kind == loadGOT && (f.at < 3 ||
 		!bytes.Equal(s.bytes[f.at-3:f.at], []byte{0x48, 0x8b, 0x05})) {
 		return fmt.Errorf("C address relocation for %q does not name a GOT load", r.Name)
+	}
+	if f.kind == callGOT && (f.at < 2 ||
+		!bytes.Equal(s.bytes[f.at-2:f.at], []byte{0xff, 0x15})) {
+		return fmt.Errorf("Darwin GOT relocation for %q does not name a call", r.Name)
 	}
 	o.addSymbol(symbol{name: f.target, hidden: strings.HasPrefix(f.target, "__tetra_private.")})
 	o.fixups = append(o.fixups, f)

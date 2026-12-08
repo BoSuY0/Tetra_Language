@@ -165,6 +165,8 @@ const (
 	RelocRDataAbs64    RelocKind = 19
 	RelocDataAbs64     RelocKind = 20
 	RelocCJumpRel32    RelocKind = 21
+	// RelocDarwinGOTCallDisp32 names the libSystem slot at a RIP-relative call.
+	RelocDarwinGOTCallDisp32 RelocKind = 22
 )
 
 type Reloc struct {
@@ -1093,6 +1095,11 @@ func validateRelocRecord(reloc Reloc, codeLen, rdataLen, dataLen, bssLen int) er
 		}
 		if reloc.Addend != 0 {
 			return fmt.Errorf("IAT relocation addend must be zero")
+		}
+	case RelocDarwinGOTCallDisp32:
+		entry, ok := strings.CutPrefix(reloc.Name, "_")
+		if !ok || !ValidCLinkName(entry) || reloc.Addend != 0 {
+			return fmt.Errorf("invalid Darwin GOT call symbol or addend")
 		}
 	case RelocRDataDisp32:
 		if reloc.Name == ObjectContractUnionSymbolV1 && reloc.Addend != 0 {

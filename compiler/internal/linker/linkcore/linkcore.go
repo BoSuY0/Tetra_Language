@@ -1076,6 +1076,20 @@ func applyObjectRelocations(
 				return err
 			}
 			result.IATRelocs = append(result.IATRelocs, IATDisp32Reloc{At: at, Name: reloc.Name})
+		case tobj.RelocDarwinGOTCallDisp32:
+			entry, named := strings.CutPrefix(reloc.Name, "_")
+			if obj.Target != "macos-x64" || !named || !tobj.ValidCLinkName(entry) ||
+				reloc.Addend != 0 {
+				return fmt.Errorf("invalid Darwin GOT call relocation in module %q", obj.Module)
+			}
+			at, err := checkedPatchOffset(textBase, reloc.At, 4, len(result.Text), "GOT call")
+			if err != nil {
+				return err
+			}
+			if reloc.At < 2 || result.Text[at-2] != 0xff || result.Text[at-1] != 0x15 {
+				return fmt.Errorf("Darwin GOT relocation for %q does not name a call", reloc.Name)
+			}
+			result.IATRelocs = append(result.IATRelocs, IATDisp32Reloc{At: at, Name: reloc.Name})
 		case tobj.RelocImportCallRel32:
 			if reloc.Name == "" || reloc.Addend != 0 {
 				return fmt.Errorf(

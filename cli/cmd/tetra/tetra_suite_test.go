@@ -9781,7 +9781,7 @@ func TestDoctorCommandJSON(t *testing.T) {
 			sawRuntimeExports = true
 		}
 		if check.Name == "target metadata" && check.Status == "pass" &&
-			check.Detail == "9 targets, 4 build-only" {
+			check.Detail == "12 targets, 5 build-only" {
 			sawTargetMetadata = true
 		}
 		if check.Name == "tooling commands" && check.Status == "pass" &&
@@ -15845,14 +15845,17 @@ func TestTargetsCommandTOON(t *testing.T) {
 	if !strings.Contains(raw, "targets[") || !strings.Contains(raw, "supported[") {
 		t.Fatalf("targets TOON output missing structured fields:\n%s", raw)
 	}
-	if len(report.Targets) != 9 {
-		t.Fatalf("targets metadata count = %d, want 9", len(report.Targets))
+	if len(report.Targets) != 12 {
+		t.Fatalf("targets metadata count = %d, want 12", len(report.Targets))
 	}
 	if targetMetaForTest(t, report, "linux-x64").RunMode == "" {
 		t.Fatalf("linux-x64 TOON target metadata incomplete: %#v", report)
 	}
 	if targetMetaForTest(t, report, "x86_64-freestanding").RunSupported {
 		t.Fatal("freestanding target must require a boot environment")
+	}
+	if targetMetaForTest(t, report, "aarch64-freestanding").RunSupported {
+		t.Fatal("freestanding AArch64 must require a boot environment")
 	}
 }
 

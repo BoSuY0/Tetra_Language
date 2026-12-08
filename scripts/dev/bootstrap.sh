@@ -64,7 +64,11 @@ if (( compact )); then
   fi
   mkdir -p -- .cache
   work="$(mktemp -d "$repo_root/.cache/compact-bootstrap-XXXXXXXX")"
-  trap 'rm -f -- "$work/raw" "$work/packed"; rmdir -- "$work"' EXIT
+  cleanup_compact() {
+    rm -f -- "$work/raw" "$work/packed"
+    rmdir -- "$work"
+  }
+  trap cleanup_compact EXIT
   # Strip after linking to keep the compiler's verified Go build settings intact.
   go build -buildvcs=false -o "$work/raw" ./cli/cmd/tetra
   strip --strip-debug -- "$work/raw"

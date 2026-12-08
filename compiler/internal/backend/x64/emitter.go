@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"tetra_language/compiler/internal/debuginfo"
+	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/optlevel"
 )
 
@@ -93,8 +94,17 @@ type FaultCall struct {
 }
 
 type ImportPatch struct {
-	At   int
-	Name string
+	At     int
+	Name   string
+	Darwin bool
+}
+
+func (p ImportPatch) ObjectReloc() tobj.Reloc {
+	kind := tobj.RelocIATDisp32
+	if p.Darwin {
+		kind = tobj.RelocDarwinGOTCallDisp32
+	}
+	return tobj.Reloc{Kind: kind, At: uint32(p.At), Name: p.Name}
 }
 
 // CallSysVImport keeps the current evaluation stack intact and aligns the
@@ -103,7 +113,9 @@ func (e *Emitter) CallSysVImport(symbol string) {
 	e.Emit(0x41, 0x54)             // push r12
 	e.Emit(0x49, 0x89, 0xe4)       // mov r12, rsp
 	e.Emit(0x48, 0x83, 0xe4, 0xf0) // and rsp, -16
-	e.ImportPatches = append(e.ImportPatches, ImportPatch{At: e.CallRipDisp32(), Name: symbol})
+	e.ImportPatches = append(e.ImportPatches, ImportPatch{
+		At: e.CallRipDisp32(), Name: symbol, Darwin: true,
+	})
 	e.Emit(0x4c, 0x89, 0xe4) // mov rsp, r12
 	e.Emit(0x41, 0x5c)       // pop r12
 }

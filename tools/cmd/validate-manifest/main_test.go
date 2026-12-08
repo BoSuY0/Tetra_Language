@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"tetra_language/compiler"
 	"tetra_language/internal/toon"
 )
 
@@ -1342,13 +1343,7 @@ func TestValidateManifestRejectsUnknownFields(t *testing.T) {
 func TestValidateManifestRejectsDuplicateBuiltin(t *testing.T) {
 	manifest := `{
   "compiler_version": "v0.6.0",
-  "targets": [
-    {"triple":"linux-x64","os":"linux","arch":"x64","abi":"sysv","format":"elf"},
-    {"triple":"windows-x64","os":"windows","arch":"x64","abi":"win64","format":"pe"},
-    {"triple":"macos-x64","os":"macos","arch":"x64","abi":"sysv","format":"macho"},
-    {"triple":"wasm32-wasi","os":"wasi","arch":"wasm32","abi":"wasi","format":"wasm"},
-    {"triple":"wasm32-web","os":"web","arch":"wasm32","abi":"web","format":"wasm"}
-  ],
+  "targets": ` + manifestTargetsJSON(t, false) + `,
   "builtins": [
     {"name":"core.print","return_type":"i32","unsafe_policy":"never"},
     {"name":"core.print","return_type":"i32","unsafe_policy":"never"}
@@ -1374,13 +1369,7 @@ func TestValidateManifestRejectsDuplicateBuiltin(t *testing.T) {
 func TestValidateManifestRejectsMissingRuntimeSymbols(t *testing.T) {
 	manifest := `{
   "compiler_version": "v0.6.0",
-  "targets": [
-    {"triple":"linux-x64","os":"linux","arch":"x64","abi":"sysv","format":"elf"},
-    {"triple":"windows-x64","os":"windows","arch":"x64","abi":"win64","format":"pe"},
-    {"triple":"macos-x64","os":"macos","arch":"x64","abi":"sysv","format":"macho"},
-    {"triple":"wasm32-wasi","os":"wasi","arch":"wasm32","abi":"wasi","format":"wasm"},
-    {"triple":"wasm32-web","os":"web","arch":"wasm32","abi":"web","format":"wasm"}
-  ],
+  "targets": ` + manifestTargetsJSON(t, false) + `,
   "builtins": [{"name":"core.print","return_type":"i32","unsafe_policy":"never"}],
   "runtime_abi": {
     "reserved_prefix": "__tetra_",
@@ -1401,13 +1390,7 @@ func TestValidateManifestRejectsMissingRuntimeSymbols(t *testing.T) {
 func TestValidateManifestRejectsMissingTimeRuntimeSymbols(t *testing.T) {
 	manifest := `{
   "compiler_version": "v0.6.0",
-  "targets": [
-    {"triple":"linux-x64","os":"linux","arch":"x64","abi":"sysv","format":"elf"},
-    {"triple":"windows-x64","os":"windows","arch":"x64","abi":"win64","format":"pe"},
-    {"triple":"macos-x64","os":"macos","arch":"x64","abi":"sysv","format":"macho"},
-    {"triple":"wasm32-wasi","os":"wasi","arch":"wasm32","abi":"wasi","format":"wasm"},
-    {"triple":"wasm32-web","os":"web","arch":"wasm32","abi":"web","format":"wasm"}
-  ],
+  "targets": ` + manifestTargetsJSON(t, false) + `,
   "builtins": [{"name":"core.print","return_type":"i32","unsafe_policy":"never"}],
   "runtime_abi": {
     "reserved_prefix": "__tetra_",
@@ -1454,13 +1437,7 @@ func TestValidateRuntimeABIRejectsWrongSurfaceRuntimeSymbols(t *testing.T) {
 func TestValidateManifestRejectsInvalidUnsafePolicy(t *testing.T) {
 	manifest := `{
   "compiler_version": "v0.6.0",
-  "targets": [
-    {"triple":"linux-x64","os":"linux","arch":"x64","abi":"sysv","format":"elf"},
-    {"triple":"windows-x64","os":"windows","arch":"x64","abi":"win64","format":"pe"},
-    {"triple":"macos-x64","os":"macos","arch":"x64","abi":"sysv","format":"macho"},
-    {"triple":"wasm32-wasi","os":"wasi","arch":"wasm32","abi":"wasi","format":"wasm"},
-    {"triple":"wasm32-web","os":"web","arch":"wasm32","abi":"web","format":"wasm"}
-  ],
+  "targets": ` + manifestTargetsJSON(t, false) + `,
   "builtins": [{"name":"core.print","return_type":"i32","unsafe_policy":"sometimes"}],
   "runtime_abi": {
     "reserved_prefix": "__tetra_",
@@ -1509,13 +1486,7 @@ func TestValidateManifestRejectsPartialTargetSurface(t *testing.T) {
 func TestValidateManifestRejectsPartialRuntimeABI(t *testing.T) {
 	manifest := `{
   "compiler_version": "v0.6.0",
-  "targets": [
-    {"triple":"linux-x64","os":"linux","arch":"x64","abi":"sysv","format":"elf"},
-    {"triple":"windows-x64","os":"windows","arch":"x64","abi":"win64","format":"pe"},
-    {"triple":"macos-x64","os":"macos","arch":"x64","abi":"sysv","format":"macho"},
-    {"triple":"wasm32-wasi","os":"wasi","arch":"wasm32","abi":"wasi","format":"wasm"},
-    {"triple":"wasm32-web","os":"web","arch":"wasm32","abi":"web","format":"wasm"}
-  ],
+  "targets": ` + manifestTargetsJSON(t, false) + `,
   "builtins": [{"name":"core.print","return_type":"i32","unsafe_policy":"never"}],
   "runtime_abi": {
     "reserved_prefix": "__tetra_",
@@ -1538,13 +1509,7 @@ func TestValidateManifestRejectsPartialRuntimeABI(t *testing.T) {
 func TestValidateManifestRejectsUnsortedTargets(t *testing.T) {
 	manifest := `{
   "compiler_version": "v0.6.0",
-  "targets": [
-    {"triple":"windows-x64","os":"windows","arch":"x64","abi":"win64","format":"pe"},
-    {"triple":"linux-x64","os":"linux","arch":"x64","abi":"sysv","format":"elf"},
-    {"triple":"macos-x64","os":"macos","arch":"x64","abi":"sysv","format":"macho"},
-    {"triple":"wasm32-wasi","os":"wasi","arch":"wasm32","abi":"wasi","format":"wasm"},
-    {"triple":"wasm32-web","os":"web","arch":"wasm32","abi":"web","format":"wasm"}
-  ],
+  "targets": ` + manifestTargetsJSON(t, true) + `,
   "builtins": [{"name":"core.print","return_type":"i32","unsafe_policy":"never"}],
   "runtime_abi": {
     "reserved_prefix": "__tetra_",
@@ -1629,6 +1594,22 @@ func TestValidateManifestRejectsUnsortedBuiltins(t *testing.T) {
 	if !strings.Contains(string(out), "builtins must be sorted") {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
+}
+
+func manifestTargetsJSON(t *testing.T, swapFirstPair bool) string {
+	t.Helper()
+	manifest, err := compiler.GetManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if swapFirstPair {
+		manifest.Targets[0], manifest.Targets[1] = manifest.Targets[1], manifest.Targets[0]
+	}
+	data, err := json.Marshal(manifest.Targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func manifestJSONStringArray(values ...string) string {

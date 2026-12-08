@@ -130,6 +130,8 @@ func machoRelocation(
 		typ = uint32(macho.X86_64_RELOC_BRANCH)
 	case loadGOT:
 		typ = uint32(macho.X86_64_RELOC_GOT_LOAD)
+	case callGOT:
+		typ = uint32(macho.X86_64_RELOC_GOT)
 	case address32, address64:
 		typ, pcrel = uint32(macho.X86_64_RELOC_UNSIGNED), 0
 		if f.kind == address64 {
