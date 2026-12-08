@@ -9,8 +9,8 @@ bash scripts/release/v1_0/gate.sh --phase9 --candidate --report-dir .cache/phase
 ```
 
 The working tree must be clean. Remove `--candidate` after version promotion. The final local
-lane then requires `v1.0.0`. It has a 15-minute time limit, builds and checks the five CLI
-archives, and installs the Linux x64 archive outside the checkout. It also checks WASI, both
+lane then requires `v1.0.0`. It has a 15-minute time limit, compares archive hashes across
+two builds, and installs the Linux x64 archive outside the checkout. It also checks WASI, both
 QEMU architectures, the Linux driver guest, the LSP transcript, and the SEC-001 to SEC-004
 regressions. The report records REST service RSS and the fuzz runs.
 
@@ -19,8 +19,8 @@ Set `TETRA_DRIVER_KDIR` and `TETRA_DRIVER_KERNEL` as needed. Install the QEMU, E
 and initramfs tools listed in the [driver guide][phase9-drivers].
 Set `TETRA_QEMU_AARCH64` if the ARM64 userspace runner is not named `qemu-aarch64-static`.
 The other legs need GDB, PostgreSQL, OpenSSL, Node, Vulkan/XCB development files, and Xvfb.
-The studio check uses an installed Vulkan driver. The broker test uses the existing
-`tetra actor-net` transport and disposable mTLS credentials.
+The studio check uses an installed Vulkan driver. The cluster check uses the Tetra portfolio
+broker and disposable mTLS credentials. The security lane also runs the existing broker tests.
 
 The local gate checks macOS and Windows archives without running their executables. Native
 execution on those systems belongs to external CI. The default gate still controls release

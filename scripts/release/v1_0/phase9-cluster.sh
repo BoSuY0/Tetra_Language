@@ -23,12 +23,14 @@ cleanup() {
             wait "$process" 2>/dev/null || true
         fi
     done
-    rm -f -- ca.key broker.key node-1.key node-2.key node-3.key
+    rm -f -- ca.key broker.key node-1.key node-2.key node-3.key unknown.key revoked.key
 }
 trap cleanup EXIT
 
 "$compiler" build --target linux-x64 --memory-runtime-v2 --runtime builtin \
     --actor-workers 3 --actor-limit 32 -O2 -o "$work/cluster" "$entry"
+"$compiler" build --target linux-x64 --linker cc -l ssl -l crypto -O2 \
+    -o "$work/transport" "${entry%/*}/transport.t4"
 
 mkdir -- certdb
 : > index.txt
@@ -71,22 +73,35 @@ issue() {
 
 issue broker localhost serverAuth
 for id in 1 2 3; do issue "node-$id" "tetra-node-$id" clientAuth; done
+issue unknown unknown-node clientAuth
+issue revoked revoked-node clientAuth
+openssl ca -config ca.conf -revoke revoked.pem >>pki.log 2>&1
 openssl ca -gencrl -config ca.conf -out crl.pem >>pki.log 2>&1
 
 mkfifo broker.out 1.out 2.out 3.out
-"$compiler" actor-net --addr 127.0.0.1:0 --tls-cert broker.pem --tls-key broker.key \
-    --client-ca ca.pem --client-crl crl.pem --report transport.json >broker.out 2>broker.err &
+"$work/transport" >broker.out 2>broker.err &
 broker=$!
 exec {broker_stdout}<broker.out
-read -r -t 8 line <&"$broker_stdout"
-[[ $line =~ ^Actor\ network\ broker\ listening\ on\ (127\.0\.0\.1:[0-9]+)$ ]]
-address=${BASH_REMATCH[1]}
+read -r -t 8 port <&"$broker_stdout"
+[[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]]
+
+reject_peer() {
+    local name=$1 reason=$2 result=0
+    shift 2
+    timeout 3s openssl s_client -quiet -tls1_3 -connect "127.0.0.1:$port" \
+        -CAfile ca.pem -verify_hostname localhost -verify_return_error "$@" \
+        </dev/null >"reject-$name.out" 2>"reject-$name.log" || result=$?
+    [[ $result == 1 && ! -s reject-$name.out ]]
+    grep -Fq -- "$reason" "reject-$name.log"
+}
+reject_peer absent 'alert certificate required'
+reject_peer revoked 'alert certificate revoked' -cert revoked.pem -key revoked.key
+reject_peer unknown 'unexpected eof' -cert unknown.pem -key unknown.key
+printf '%s\n' 'Rejected missing, revoked, and unknown node identities.'
 
 start_node() {
     local id=$1
-    "$compiler" actor-net node --addr "$address" --server-name localhost \
-        --tls-cert "node-$id.pem" --tls-key "node-$id.key" --broker-ca ca.pem \
-        --broker-crl crl.pem -- "$work/cluster" "$id" >"$id.out" 2>"$id.err" &
+    "$work/transport" "$id" "$port" >"$id.out" 2>"$id.err" &
     node=$!
 }
 
@@ -108,8 +123,12 @@ read -r -t 8 line <&"$first"
 printf '%s\n' "$line"
 read -r -t 8 line <&"$first"
 [[ $line == 'ready for node failure' ]]
-kill -TERM "$node2"
-wait "$node2" || true
+read -r -d '' actor_pid <"/proc/$node2/task/$node2/children" || true
+[[ $actor_pid =~ ^[1-9][0-9]*$ ]]
+kill -KILL "$actor_pid"
+node2_status=0
+wait "$node2" || node2_status=$?
+[[ $node2_status == 25 ]]
 node2=
 read -r -t 8 line <&"$first"
 [[ $line == 'node 2 lost; work completed on node 3' ]]

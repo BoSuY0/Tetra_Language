@@ -1868,6 +1868,12 @@ rejects duplicate keys.
 
 On Linux x86-64, `lib.core.http.session` provides HTTP/1.1 client and origin
 server connections over TCP or TLS 1.3. Build with `--linker=cc -l ssl -l crypto`.
+
+For mutual TLS, `lib.core.tls.mutual_context` takes NUL-terminated PEM paths for
+the local certificate chain, its private key, a trust root, and a revocation list.
+It disables session tickets and requires a verified peer certificate. Use
+`peer_dns_is` for an exact DNS identity from a verified certificate. If a TLS
+stream has buffered plaintext, `pending_bytes` reports it before a socket wait.
 For HTTPS, supply an endpoint and a DNS name for TLS host verification. Set
 `Limits` to bound the head, decoded body, and time for each message. Read and
 write fixed or chunked bodies in parts, or use the fixed-body convenience

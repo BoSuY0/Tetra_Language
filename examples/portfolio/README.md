@@ -1,7 +1,7 @@
 # Tetra portfolio projects
 
-These examples use Tetra application code. The gate uses host tools to build test fixtures
-and check the resulting programs. It needs neither a Python API backend nor a Go HTTP server.
+These examples use Tetra application code without a Go or Python runtime service. The gate
+uses host tools to build fixtures and check the programs.
 
 | Project | Local check |
 | --- | --- |
@@ -16,10 +16,12 @@ See [the local gate](../../scripts/release/v1_0/README.md) for prerequisites. Ru
 checks from [the command-line and server guide](../../docs/guides/cli-and-servers.md)
 and [the driver guide](../../docs/guides/baremetal-and-linux-drivers.md).
 
-The cluster uses the compiler's existing `actor-net` broker and node launcher. Each
-remote exit message comes from a local actor monitor on the node that owns the worker.
-If that node goes down, the client handles a separate runtime `NODE_DOWN` event.
-The test disconnects node 2 and sends new work to node 3.
+The cluster runs a Tetra TLS broker and three Tetra actor processes. Each actor process gets
+a private packet socket from its Tetra launcher. The broker binds each loopback TLS session
+to an exact certificate DNS name. This example limits membership to three provisioned nodes.
+Each remote exit message comes from a local monitor on the node that owns the worker. If
+that node exits, the client handles a separate runtime `NODE_DOWN` event. The test terminates
+node 2 and sends new work to node 3.
 
 Build the studio from its Eco capsule. Build the renderer from the
 [`tetra-surface` capsule](../../packages/tetra-surface/README.md). Pipe stdout from the studio

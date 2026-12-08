@@ -45,6 +45,10 @@ build() {
         printf 'Invalid Windows architecture: %s\n' "$description" >&2
         return 1
     fi
+    if [[ $os == linux && $description != 'ELF 64-bit LSB '* ]]; then
+        printf 'Invalid Linux binary format: %s\n' "$description" >&2
+        return 1
+    fi
     # Archive modes and times must not depend on the caller's umask or clock.
     chmod 0755 "$dir" "$dir/bin"
     chmod 0644 "$dir/MANIFEST.txt"

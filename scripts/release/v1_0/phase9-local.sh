@@ -66,6 +66,12 @@ run() {
 run clean-preflight bash scripts/ci/preflight-fast.sh --require-clean
 run bundles bash "$here/phase9-bundles.sh" "$report/bundles"
 bundles="$report/bundles"
+reproduce() {
+    bash "$here/phase9-bundles.sh" "$stage/rebuilt-bundles" || return "$?"
+    cmp -- "$bundles/checksums.txt" "$stage/rebuilt-bundles/checksums.txt" || return "$?"
+    printf '%s\n' 'Archive SHA-256 checksums match a second build.'
+}
+run reproducibility reproduce
 encoded=${bundles//%/%25}
 encoded=${encoded// /%20}
 encoded=${encoded//#/%23}

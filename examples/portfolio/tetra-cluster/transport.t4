@@ -1,0 +1,452 @@
+module transport
+
+import lib.core.http.encode as encode
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+struct Peer:
+    session: tls.Stream
+    descriptor: Int
+    epoch: Int
+
+struct Members:
+    one: Peer
+    two: Peer
+    three: Peer
+
+// Version 1 of compiler/actorwire: little-endian fields and at most eight payload slots.
+const FRAME: Int = 60
+const ACK: Int = 2
+const NODE_DOWN: Int = 8
+const MEMBER_UP: Int = 10
+const MEMBER_DOWN: Int = 11
+
+extern "C":
+    func signal(number: c_int, handler: ptr) -> ptr
+
+extern "C":
+    func fork() -> c_int
+
+extern "C":
+    func execv(path: *const u8, argv: *const u64) -> c_int
+
+extern "C":
+    func waitpid(pid: c_int, status: *mut i32, options: c_int) -> c_int
+
+func credential(id: Int, key: Bool) -> String:
+    if id == 1:
+        if key:
+            return "node-1.key\x00"
+        return "node-1.pem\x00"
+    if id == 2:
+        if key:
+            return "node-2.key\x00"
+        return "node-2.pem\x00"
+    if id == 3:
+        if key:
+            return "node-3.key\x00"
+        return "node-3.pem\x00"
+    if key:
+        return "broker.key\x00"
+    return "broker.pem\x00"
+
+func context(id: Int) -> tls.Context
+uses io, link:
+    let certificate = credential(id, false)
+    let key = credential(id, true)
+    return tls.mutual_context(id == 0, certificate, key, "ca.pem\x00", "crl.pem\x00")
+
+func identity(session: borrow tls.Stream) -> Int
+uses link:
+    let one = tls.peer_dns_is(session, "tetra-node-1")
+    let two = tls.peer_dns_is(session, "tetra-node-2")
+    let three = tls.peer_dns_is(session, "tetra-node-3")
+    if one && !two && !three:
+        return 1
+    if two && !one && !three:
+        return 2
+    if three && !one && !two:
+        return 3
+    return 0
+
+func read_tls(session: borrow tls.Stream, buffer: inout wire.Buffer) -> Bool
+uses io, link:
+    var offset: Int = 0
+    while offset < FRAME:
+        unsafe:
+            let data = wire.write_ptr(buffer, offset, FRAME - offset)
+            let count = tls.read_raw(session, data, FRAME - offset)
+            if count <= 0:
+                return false
+            offset += count
+    return true
+
+func send_tls(session: borrow tls.Stream, buffer: borrow wire.Buffer) -> Bool
+uses io, link:
+    return tls.write_raw(session, wire.read_ptr(buffer, 0, FRAME), FRAME) == FRAME
+
+func get16(frame: borrow wire.Buffer, offset: Int) -> Int:
+    return wire.byte_at(frame, offset) | wire.byte_at(frame, offset + 1) << 8
+
+func put16(frame: inout wire.Buffer, offset: Int, n: Int) -> void:
+    wire.put_byte(frame, offset, n as u8)
+    wire.put_byte(frame, offset + 1, (n >> 8) as u8)
+
+func valid(frame: borrow wire.Buffer, kind: Int) -> Bool:
+    return get16(frame, 0) == 0x4154 &&
+        get16(frame, 2) == 0x5244 &&
+        get16(frame, 4) == 1 &&
+        kind >= ACK &&
+        kind <= MEMBER_DOWN &&
+        get16(frame, 18) <= 8
+
+func header(frame: inout wire.Buffer, kind: Int, source: Int, dest: Int, epoch: Int) -> void:
+    wire.clear(frame, 0, FRAME)
+    put16(frame, 0, 0x4154)
+    put16(frame, 2, 0x5244)
+    put16(frame, 4, 1)
+    put16(frame, 6, kind)
+    put16(frame, 8, source)
+    put16(frame, 10, dest)
+    if kind == ACK:
+        put16(frame, 12, 1)
+    if epoch > 0:
+        put16(frame, 18, 1)
+        put16(frame, 28, epoch)
+
+func peer(members: Members, index: Int) -> Peer:
+    if index == 1:
+        return members.one
+    if index == 2:
+        return members.two
+    return members.three
+
+func update(members: inout Members, index: Int, value: Peer) -> void:
+    if index == 1:
+        members.one = value
+    else if index == 2:
+        members.two = value
+    else:
+        members.three = value
+
+func remove_peer(members: inout Members, id: Int, frame: inout wire.Buffer) -> void
+uses io, link:
+    var gone = peer(members, id)
+    tls.close(gone.session)
+    linux.close(gone.descriptor as i64)
+    let empty = tls.closed_stream()
+    update(members, id, Peer(session: empty, descriptor: -1, epoch: gone.epoch))
+    for index in 1..<4:
+        let other = peer(members, index)
+        if other.descriptor >= 0:
+            header(frame, MEMBER_DOWN, id, index, gone.epoch)
+            if !send_tls(other.session, frame):
+                linux.syscall2(48u64, other.descriptor as u64, 2u64)
+
+func route(members: inout Members, id: Int, frame: inout wire.Buffer) -> void
+uses io, link:
+    let sender = peer(members, id)
+    if !read_tls(sender.session, frame):
+        remove_peer(members, id, frame)
+        return
+    let kind = get16(frame, 6)
+    let dest = get16(frame, 10)
+    if !valid(frame, kind) ||
+       kind < 3 ||
+       kind > 7 ||
+       get16(frame, 8) != id ||
+       dest < 1 ||
+       dest > 3 ||
+       dest == id:
+        remove_peer(members, id, frame)
+        return
+    let receiver = peer(members, dest)
+    if receiver.descriptor >= 0 && (kind < 5 || get16(frame, 26) == receiver.epoch):
+        if kind >= 5:
+            put16(frame, 26, sender.epoch)
+        if kind == 4 && get16(frame, 18) == 2:
+            put16(frame, 32, sender.epoch)
+        if send_tls(receiver.session, frame):
+            return
+        linux.syscall2(48u64, receiver.descriptor as u64, 2u64)
+    // Preserve the sequence and actor so the requesting runtime can finish the call.
+    put16(frame, 6, NODE_DOWN)
+    put16(frame, 8, dest)
+    put16(frame, 10, id)
+    put16(frame, 18, 0)
+    put16(frame, 20, kind)
+    put16(frame, 22, 0)
+    put16(frame, 24, 1)
+    put16(frame, 26, 0)
+    if !send_tls(sender.session, frame):
+        remove_peer(members, id, frame)
+
+func register(
+    listener: borrow net.TcpListener,
+    ctx: borrow tls.Context,
+    members: inout Members,
+    frame: inout wire.Buffer
+) -> void
+uses io, link:
+    var socket = net.accept(listener)
+    let fd = net.descriptor(socket)
+    if fd < 0:
+        return
+    if !set_timeout(fd, frame):
+        net.close(socket)
+        return
+    var session = tls.accept(ctx, fd)
+    if session.status == 0:
+        let id = identity(session)
+        if id > 0:
+            let prior = peer(members, id)
+            if prior.descriptor < 0 && prior.epoch < 65535:
+                let epoch = prior.epoch + 1
+                header(frame, ACK, id, id, epoch)
+                if send_tls(session, frame):
+                    update(members, id, Peer(session: session, descriptor: fd, epoch: epoch))
+                    for index in 1..<4:
+                        let other = peer(members, index)
+                        if index != id && other.descriptor >= 0:
+                            header(frame, MEMBER_UP, index, id, other.epoch)
+                            if !send_tls(session, frame):
+                                linux.syscall2(48u64, fd as u64, 2u64)
+                                return
+                            header(frame, MEMBER_UP, id, index, epoch)
+                            if !send_tls(other.session, frame):
+                                linux.syscall2(48u64, other.descriptor as u64, 2u64)
+                    return
+    tls.close(session)
+    net.close(socket)
+
+func set_timeout(fd: Int, frame: inout wire.Buffer) -> Bool
+uses io:
+    unsafe:
+        let time = wire.write_ptr(frame, 0, 16) as *mut i64
+        time.write(1i64)
+        let micros = time.offset(1isize)
+        micros.write(0i64)
+        return linux.syscall5(54u64, fd as u64, 1u64, 20u64, time as u64, 16u64) == 0i64 &&
+            linux.syscall5(54u64, fd as u64, 1u64, 21u64, time as u64, 16u64) == 0i64
+
+func poll_setup(scratch: inout wire.Buffer, index: Int, fd: Int) -> void:
+    unsafe:
+        let item = wire.write_ptr(scratch, index * 8, 8) as *mut i32
+        let events = item.offset(1isize)
+        item.write(fd)
+        events.write(1)
+
+func poll_ready(scratch: borrow wire.Buffer, index: Int) -> Bool:
+    return get16(scratch, index * 8 + 6) != 0
+
+func announce_port(port: Int, frame: inout wire.Buffer) -> Bool
+uses io:
+    let end = encode.unsigned(frame, 0, port, 10)
+    if port < 1 || end < 0 || !wire.put_text(frame, end, "\n"):
+        return false
+    return linux.write(1i64, wire.read_ptr(frame, 0, end + 1), (end + 1) as usize) ==
+        (end + 1) as i64
+
+func broker(frame: inout wire.Buffer, scratch: inout wire.Buffer) -> Int
+uses io, link:
+    var ctx = context(0)
+    if ctx.status != 0:
+        return 10
+    var listener = net.tcp_listen(net.loopback4(0), 8, 1000)
+    defer:
+        tls.close_context(ctx)
+        net.close_listener(listener)
+    if !announce_port(net.local_port(listener), frame):
+        return 11
+    let empty = Peer(session: tls.closed_stream(), descriptor: -1, epoch: 0)
+    var members = Members(one: empty, two: empty, three: empty)
+    while true:
+        var pending: Bool = false
+        for id in 1..<4:
+            let member = peer(members, id)
+            poll_setup(scratch, id, member.descriptor)
+            if member.descriptor >= 0 && tls.pending_bytes(member.session) > 0:
+                pending = true
+                route(members, id, frame)
+        if !pending:
+            poll_setup(scratch, 0, net.listener_descriptor(listener))
+            unsafe:
+                let slots = wire.write_ptr(scratch, 0, 32) as *mut linux.PollFD
+                let ready = linux.poll(slots, 4u32, -1)
+                if ready < 0i64 && ready != -linux.EINTR as i64:
+                    return 12
+            for ready_id in 1..<4:
+                if poll_ready(scratch, ready_id) && peer(members, ready_id).descriptor >= 0:
+                    route(members, ready_id, frame)
+            if poll_ready(scratch, 0):
+                register(listener, ctx, members, frame)
+    return 0
+
+func node_label(id: Int) -> String:
+    if id == 1:
+        return "1\x00"
+    if id == 2:
+        return "2\x00"
+    return "3\x00"
+
+func spawn_actor(fd: Int, close_fd: Int, id: Int, scratch: inout wire.Buffer) -> Int
+uses io, link:
+    let executable = "./cluster\x00"
+    let argument = node_label(id)
+    let parent = linux.syscall0(39u64)
+    unsafe:
+        let argv = wire.write_ptr(scratch, 0, 24) as *mut u64
+        argv.write(executable.ptr as u64)
+        let second = argv.offset(1isize)
+        let end = argv.offset(2isize)
+        second.write(argument.ptr as u64)
+        end.write(0u64)
+        let pid = fork()
+        if pid != 0:
+            return pid
+        linux.close(close_fd as i64)
+        // The relay is the only parent of the actor image. Do not orphan it.
+        if linux.syscall2(157u64, 1u64, 9u64) == 0i64 && linux.syscall0(110u64) == parent:
+            var duplicate: i64 = 0i64
+            if fd == 3:
+                duplicate = linux.syscall3(72u64, 3u64, 2u64, 0u64)
+            else:
+                duplicate = linux.syscall3(292u64, fd as u64, 3u64, 0u64)
+            if duplicate >= 0i64:
+                execv(executable.ptr as *const u8, argv as *const u64)
+        linux.syscall1(231u64, 127u64)
+        return -1
+
+func local_send(fd: Int, frame: borrow wire.Buffer) -> Bool
+uses io:
+    return linux.write(fd as i64, wire.read_ptr(frame, 0, FRAME), FRAME as usize) == FRAME as i64
+
+func relay(
+    session: borrow tls.Stream,
+    tcp: Int,
+    local: Int,
+    pid: Int,
+    frame: inout wire.Buffer,
+    scratch: inout wire.Buffer
+) -> Int
+uses io, link:
+    var resumed: Bool = false
+    while true:
+        unsafe:
+            let child_result = wire.write_ptr(scratch, 16, 4) as *mut i32
+            let observed = waitpid(pid, child_result, 3)
+            if observed < 0:
+                return 24
+            if observed == pid:
+                let code = child_result.read()
+                if code & 127 == 0:
+                    return code >> 8 & 255
+                if !resumed && code == 0x137f:
+                    resumed = true
+                    linux.syscall2(62u64, pid as u64, 18u64)
+                else:
+                    return 25
+        poll_setup(scratch, 0, tcp)
+        poll_setup(scratch, 1, local)
+        var timeout_ms: i32 = 20
+        if tls.pending_bytes(session) > 0:
+            timeout_ms = 0
+        unsafe:
+            let slots = wire.write_ptr(scratch, 0, 16) as *mut linux.PollFD
+            if linux.poll(slots, 2u32, timeout_ms) < 0i64:
+                return 26
+        if poll_ready(scratch, 0) || tls.pending_bytes(session) > 0:
+            if !read_tls(session, frame) || !local_send(local, frame):
+                return 27
+        if poll_ready(scratch, 1):
+            let data = wire.write_ptr(frame, 0, FRAME + 1)
+            let size = linux.read(local as i64, data, (FRAME + 1) as usize)
+            if size != 0i64 && (size != FRAME as i64 || !send_tls(session, frame)):
+                return 28
+    return 0
+
+func node(id: Int, port: Int, frame: inout wire.Buffer, scratch: inout wire.Buffer) -> Int
+uses io, link:
+    var ctx = context(id)
+    if ctx.status != 0:
+        return 20
+    var socket = net.tcp_connect(net.loopback4(port), 1000)
+    let tcp = net.descriptor(socket)
+    var session = tls.connect(ctx, tcp, "localhost\x00")
+    defer:
+        net.close(socket)
+        tls.close(session)
+        tls.close_context(ctx)
+    if session.status != 0 ||
+       !tls.peer_dns_is(session, "localhost") ||
+       !read_tls(session, frame) ||
+       !valid(frame, ACK) ||
+       get16(frame, 6) != ACK ||
+       get16(frame, 10) != id:
+        return 21
+    var local: Int = -1
+    var child: Int = -1
+    unsafe:
+        let pair = wire.write_ptr(scratch, 0, 8) as *mut i32
+        if linux.syscall4(53u64, 1u64, 0x80005u64, 0u64, pair as u64) != 0i64:
+            return 22
+        local = pair.read()
+        let other = pair.offset(1isize)
+        child = other.read()
+    // The frame already contains the welcome. Use the separate poll buffer for socket options.
+    if !set_timeout(local, scratch) || !local_send(local, frame):
+        linux.close(child as i64)
+        linux.close(local as i64)
+        return 22
+    let pid = spawn_actor(child, local, id, scratch)
+    linux.close(child as i64)
+    if pid < 0:
+        linux.close(local as i64)
+        return 23
+    let result = relay(session, tcp, local, pid, frame, scratch)
+    linux.close(local as i64)
+    return result
+
+func main() -> Int
+uses io, link:
+    var args = wire.allocate(4096)
+    if args.status != 0:
+        return 1
+    var size: Int = 0
+    unsafe:
+        let ignore = 1u64 as ptr
+        signal(13, ignore)
+        let path = "/proc/self/cmdline\x00"
+        let fd = linux.openat(linux.AT_FDCWD as i64, path.ptr as *const u8, 0u64, 0u32)
+        if fd < 0i64:
+            return 1
+        size = linux.read(fd, wire.write_ptr(args, 0, 4096), 4096usize) as Int
+        linux.close(fd)
+    if size <= 0 || size == 4096 || wire.byte_at(args, size - 1) != 0:
+        return 1
+    var cursor: Int = 0
+    while cursor < size && wire.byte_at(args, cursor) != 0:
+        cursor += 1
+    cursor += 1
+    var frame = wire.allocate(FRAME + 1)
+    var scratch = wire.allocate(32)
+    if frame.status != 0 || scratch.status != 0:
+        return 1
+    if cursor == size:
+        return broker(frame, scratch)
+    if size - cursor < 4 || size - cursor > 8 || wire.byte_at(args, cursor + 1) != 0:
+        return 2
+    let id = wire.byte_at(args, cursor) - 48
+    cursor += 2
+    var port: Int = 0
+    while cursor < size - 1:
+        let digit = wire.byte_at(args, cursor) - 48
+        if digit < 0 || digit > 9:
+            return 2
+        port = 10 * port + digit
+        cursor += 1
+    if id < 1 || id > 3 || port < 1 || port > 65535:
+        return 2
+    return node(id, port, frame, scratch)

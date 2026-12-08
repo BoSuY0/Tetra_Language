@@ -57,6 +57,15 @@ extern "C":
     func SSL_CTX_check_private_key(ctx: ptr) -> c_int
 
 extern "C":
+    func SSL_CTX_get_cert_store(ctx: ptr) -> ptr
+
+extern "C":
+    func SSL_CTX_set_num_tickets(ctx: ptr, count: usize) -> c_int
+
+extern "C":
+    func BIO_new_file(path: *const u8, mode: *const u8) -> ptr
+
+extern "C":
     func BIO_new_socket(fd: c_int, close_flag: c_int) -> ptr
 
 extern "C":
@@ -64,6 +73,18 @@ extern "C":
 
 extern "C":
     func BIO_free(bio: ptr) -> c_int
+
+extern "C":
+    func PEM_read_bio_X509_CRL(bio: ptr, output: ptr, callback: ptr, argument: ptr) -> ptr
+
+extern "C":
+    func X509_STORE_add_crl(store: ptr, crl: ptr) -> c_int
+
+extern "C":
+    func X509_STORE_set_flags(store: ptr, flags: u64) -> c_int
+
+extern "C":
+    func X509_CRL_free(crl: ptr) -> void
 
 extern "C":
     func SSL_new(ctx: ptr) -> ptr
@@ -100,6 +121,18 @@ extern "C":
 
 extern "C":
     func SSL_get_verify_result(ssl: ptr) -> isize
+
+extern "C":
+    func SSL_get_verify_mode(ssl: ptr) -> c_int
+
+extern "C":
+    func SSL_get0_peer_certificate(ssl: ptr) -> ptr
+
+extern "C":
+    func X509_check_host(cert: ptr, name: *const u8, length: usize, flags: u32, peer: ptr) -> c_int
+
+extern "C":
+    func SSL_pending(ssl: ptr) -> c_int
 
 extern "C":
     func SSL_get_error(ssl: ptr, result: c_int) -> c_int
@@ -203,18 +236,65 @@ uses io, link:
     let ctx = new_context(true)
     if ctx.status != 0:
         return ctx
+    if !install_identity(ctx, certificate, private_key):
+        unsafe:
+            SSL_CTX_free(ctx.handle)
+        return Context(handle: nil, server: true, status: CONFIGURATION)
+    return ctx
+
+func install_identity(ctx: borrow Context, certificate: borrow String, key: borrow String) -> Bool
+uses link:
     unsafe:
-        let chain = SSL_CTX_use_certificate_chain_file(ctx.handle, certificate.ptr as *const u8)
-        if chain != 1:
+        return SSL_CTX_use_certificate_chain_file(ctx.handle, certificate.ptr as *const u8) == 1 &&
+            SSL_CTX_use_PrivateKey_file(ctx.handle, key.ptr as *const u8, 1) == 1 &&
+            SSL_CTX_check_private_key(ctx.handle) == 1
+
+func install_crl(ctx: borrow Context, revocations: borrow String) -> Bool
+uses io, link:
+    let nil: ptr = 0
+    let mode = "rb\x00"
+    unsafe:
+        let store = SSL_CTX_get_cert_store(ctx.handle)
+        if store == nil:
+            return false
+        let bio = BIO_new_file(revocations.ptr as *const u8, mode.ptr as *const u8)
+        if bio == nil:
+            return false
+        let crl = PEM_read_bio_X509_CRL(bio, nil, nil, nil)
+        BIO_free(bio)
+        if crl == nil:
+            return false
+        // Require CRL checks for the full verified chain.
+        let loaded = X509_STORE_add_crl(store, crl) == 1 && X509_STORE_set_flags(store, 12u64) == 1
+        X509_CRL_free(crl)
+        return loaded
+
+// Use explicit NUL-terminated PEM paths for the local identity, trust root, and CRL.
+pub func mutual_context(
+    server: Bool,
+    certificate: borrow String,
+    private_key: borrow String,
+    ca: borrow String,
+    revocations: borrow String
+) -> Context
+uses io, link:
+    let nil: ptr = 0
+    if !wire.c_string(wire.text_view(certificate)) ||
+       !wire.c_string(wire.text_view(private_key)) ||
+       !wire.c_string(wire.text_view(ca)) ||
+       !wire.c_string(wire.text_view(revocations)):
+        return Context(handle: nil, server: server, status: INVALID)
+    let ctx = new_context(server)
+    if ctx.status != 0:
+        return ctx
+    unsafe:
+        if !install_identity(ctx, certificate, private_key) ||
+           SSL_CTX_load_verify_locations(ctx.handle, ca.ptr as *const u8, nil) != 1 ||
+           !install_crl(ctx, revocations) ||
+           SSL_CTX_set_num_tickets(ctx.handle, 0usize) != 1:
             SSL_CTX_free(ctx.handle)
-            return Context(handle: nil, server: true, status: CONFIGURATION)
-        let key = SSL_CTX_use_PrivateKey_file(ctx.handle, private_key.ptr as *const u8, 1)
-        if key != 1:
-            SSL_CTX_free(ctx.handle)
-            return Context(handle: nil, server: true, status: CONFIGURATION)
-        if SSL_CTX_check_private_key(ctx.handle) != 1:
-            SSL_CTX_free(ctx.handle)
-            return Context(handle: nil, server: true, status: CONFIGURATION)
+            return Context(handle: nil, server: server, status: CONFIGURATION)
+        SSL_CTX_set_verify(ctx.handle, 3, nil) // Require a verified peer certificate.
     return ctx
 
 // Close a context once. Existing streams keep their own OpenSSL reference.
@@ -341,6 +421,33 @@ uses io, link:
     var stream = begin_accept(ctx, fd)
     blocking_handshake(stream)
     return stream
+
+// Match an exact DNS SAN on a verified peer. Reject wildcards and common names.
+pub func peer_dns_is(stream: borrow Stream, name: borrow String) -> Bool
+uses link:
+    let nil: ptr = 0
+    if stream.status != 0 ||
+       stream.pending != 0 ||
+       stream.handle == nil ||
+       name.len < 1 ||
+       name.len > 253:
+        return false
+    unsafe:
+        let mode: Int = SSL_get_verify_mode(stream.handle)
+        if mode & 1 == 0 || SSL_get_verify_result(stream.handle) != 0isize:
+            return false
+        let certificate = SSL_get0_peer_certificate(stream.handle)
+        return certificate != nil &&
+            X509_check_host(certificate, name.ptr as *const u8, name.len as usize, 34u32, nil) == 1
+
+// Check for decrypted bytes before waiting on the descriptor again.
+pub func pending_bytes(stream: borrow Stream) -> Int
+uses link:
+    let nil: ptr = 0
+    if stream.status != 0 || stream.pending != 0 || stream.handle == nil:
+        return 0
+    unsafe:
+        return SSL_pending(stream.handle)
 
 // The caller must provide count bytes of writable storage. Zero is a verified TLS EOF.
 pub func read_raw(stream: borrow Stream, output: *mut u8, count: Int) -> Int
