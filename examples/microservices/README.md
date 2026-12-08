@@ -705,7 +705,7 @@ Examples:
   a nested block and verifies the cell after the block exits.
 - `parallel_defer_group_cancel_checkpoint_service.tetra`: cancels a grouped
   worker's current group and runs a checkpoint from a defer cleanup before the
-  parent join path observes the worker result.
+  parent reads the completed worker result.
 - `memory_defer_task_result_offset_service.tetra`: joins a task, aliases the
   result value into a local offset, and performs a deferred checked raw-memory
   write through the derived cell.
