@@ -1,5 +1,9 @@
 # Tetra Control Center
 
+Use [Tetra Studio Native](../../portfolio/tetra-studio-native) for live memory and CPU charts.
+It reads `/proc` and `/sys` in Tetra and sends frames to the Surface renderer.
+The browser prototype below remains an independent compatibility fixture.
+
 Tetra-first laptop control center for the Dream Machines
 `V3xxSNP_SNN_SNM` laptop. The app keeps the UI state and screen/profile
 contract in Tetra, uses a small web host for the current rich layout gap, and

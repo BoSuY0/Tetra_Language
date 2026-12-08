@@ -39,7 +39,7 @@ strict validator evidence.
 ## Claim Tier Boundary
 
 Surface docs use the same claim-tier vocabulary as
-`docs/spec/current_supported_surface.md`:
+`docs/spec/core/current_supported_surface.md`:
 
 - **Tier:** `PROD_STABLE_SCOPED`
   - **Surface meaning:** guarded production vocabulary only for the named `surface-v1-linux-web`

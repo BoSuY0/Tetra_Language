@@ -137,7 +137,7 @@ func checkDarwinStackArguments(t *testing.T, f *macho.File) {
 }
 
 func TestFreestandingARM64PL011AndGIC(t *testing.T) {
-	src := testkit.RepoPath(t, "examples", "drivers", "aarch64_uart_gic", "kernel.t4")
+	src := testkit.RepoPath(t, "examples", "portfolio", "tetra-os-mini", "aarch64", "kernel.t4")
 	path := filepath.Join(t.TempDir(), "kernel.elf")
 	if err := compiler.BuildFile(src, path, "aarch64-freestanding"); err != nil {
 		t.Fatal(err)

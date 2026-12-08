@@ -6,7 +6,7 @@ and v1.0.x patch releases. This guide is not executable for the current
 the repository version is intentionally promoted to `v1.0.x` and the v1 gate
 passes version preflight.
 
-Canonical scope: `docs/spec/v1_scope.md`.
+Canonical scope: `docs/spec/flow/v1_scope.md`.
 Release gate: `scripts/release/v1_0/gate.sh`.
 Artifact policy: `docs/release/artifact_policy.md`.
 

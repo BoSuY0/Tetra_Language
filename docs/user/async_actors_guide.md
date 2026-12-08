@@ -1,7 +1,7 @@
 # Async And Actors Guide
 
 Status: user guide for current local async/task/actor behavior. The current
-support boundary is `docs/spec/current_supported_surface.md`; distributed actor
+support boundary is `docs/spec/core/current_supported_surface.md`; distributed actor
 support, full cancellation, and structured concurrency remain outside the
 current profile unless a future gate promotes them.
 

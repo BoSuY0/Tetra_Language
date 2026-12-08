@@ -2,8 +2,8 @@
 
 Status: user guide for the conservative safety MVP in the current profile.
 
-The current support boundary is `docs/spec/current_supported_surface.md`.
-`docs/spec/v1_scope.md` remains the future major-release contract and does not
+The current support boundary is `docs/spec/core/current_supported_surface.md`.
+`docs/spec/flow/v1_scope.md` remains the future major-release contract and does not
 turn planned safety work into a user guarantee.
 
 ## Ownership

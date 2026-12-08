@@ -2,7 +2,7 @@
 
 Status: selected scoped production contract, not a cross-platform or v1.0 claim.
 
-The current release truth remains `docs/spec/current_supported_surface.md` until
+The current release truth remains `docs/spec/core/current_supported_surface.md` until
 the `v0.4.0` implementation and release gate are complete. This document records
 the production scope selected for the requested `v0.4.0` line after the release
 objective was narrowed to Linux x64 first, with EcoNet explicitly excluded.

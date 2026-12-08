@@ -1,0 +1,66 @@
+// Fixed-page allocator for small freestanding systems. The caller owns the page.
+module lib.sys.minislab
+
+const SLOT_BYTES: Int = 64
+const SLOTS: Int = 32
+
+// This slab has one owner. The interrupt handler does not use it.
+pub func take(base: usize, used: *mut u32) -> usize
+noalloc
+noblock:
+    unsafe:
+        let current = used.read()
+        var slot: Int = 0
+        while slot < SLOTS:
+            let bit = 1u32 << slot as u32
+            if current & bit == 0u32:
+                used.write(current | bit)
+                return base + slot as usize * SLOT_BYTES as usize
+            slot += 1
+    return 0usize
+
+pub func release(base: usize, used: *mut u32, address: usize) -> Bool
+noalloc
+noblock:
+    if address < base || address - base >= SLOTS as usize * SLOT_BYTES as usize:
+        return false
+    let offset = address - base
+    if offset & SLOT_BYTES as usize - 1usize != 0usize:
+        return false
+    let bit = 1u32 << (offset / SLOT_BYTES as usize) as u32
+    unsafe:
+        let current = used.read()
+        if current & bit == 0u32:
+            return false
+        used.write(current ^ bit)
+    return true
+
+pub func exercise(base: usize) -> Bool
+noalloc
+noblock:
+    unsafe:
+        // The second half of the page is scratch; it is outside every slot.
+        let used = (base + 2048usize) as *mut u32
+        used.write(0u32)
+        var slot: Int = 0
+        while slot < SLOTS:
+            let address = take(base, used)
+            if address != base + slot as usize * SLOT_BYTES as usize:
+                return false
+            let block = address as *mut u64
+            block.write(slot as u64)
+            slot += 1
+        if take(base, used) != 0usize || release(base, used, base + 1usize):
+            return false
+        let reuse = base + SLOT_BYTES as usize
+        if !release(base, used, reuse) || release(base, used, reuse):
+            return false
+        if take(base, used) != reuse:
+            return false
+        let reused = reuse as *const u64
+        if reused.read() != 1u64:
+            return false
+        let first = base as *const u64
+        if first.read() != 0u64:
+            return false
+    return true

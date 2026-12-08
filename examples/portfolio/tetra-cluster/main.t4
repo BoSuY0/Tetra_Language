@@ -1,0 +1,130 @@
+module main
+
+import lib.core.os as os
+
+enum ClusterEvent:
+    case stopped(Int, Int)
+    case restarted(Int)
+
+const ACTOR_DOWN: Int = 2
+const NODE_DOWN: Int = 3
+
+func leaf() -> Int
+uses actors:
+    return core.recv()
+
+func monitor_local(code: Int) -> Int
+uses actors, runtime:
+    let child = core.spawn("leaf")
+    let reference = core.actor_monitor(child)
+    if core.send(child, code) != code:
+        return -1
+    let event = core.actor_recv_system_until(core.deadline_ms(2000))
+    if event.status != 0 ||
+       event.kind != ACTOR_DOWN ||
+       event.subject != child ||
+       event.monitor != reference:
+        return -1
+    return event.reason_code
+
+// Forward an observed local DOWN to the remote client. Keep that event distinct
+// from NODE_DOWN, which the runtime delivers when the node loses its connection.
+func observer() -> Int
+uses actors, runtime:
+    let request = core.recv_msg()
+    let client = core.sender()
+    let reason = monitor_local(request.value)
+    if reason != request.value:
+        return 1
+    if core.send_typed(client, ClusterEvent.stopped(request.tag, reason)) != 0:
+        return 2
+    if reason != 0:
+        if monitor_local(0) != 0:
+            return 3
+        if core.send_typed(client, ClusterEvent.restarted(request.tag)) != 0:
+            return 4
+    return 0
+
+func sentinel() -> Int
+uses actors:
+    let ping = core.recv()
+    if core.send(core.sender(), ping) != ping:
+        return 1
+    return core.recv()
+
+func serve(id: Int) -> Int
+uses actors, io, runtime:
+    if core.actor_node_connect(id, 0) != 0 ||
+       core.actor_export("observer") != 0 ||
+       core.actor_export("sentinel") != 0:
+        return 2
+    print("ready\n")
+    let stop = core.recv()
+    return stop
+
+func live(node: Int) -> Bool
+uses actors, io, runtime:
+    let deadline = core.deadline_ms(4000)
+    while core.actor_node_status(node) != 0:
+        if core.time_now_ms() > deadline:
+            return false
+        let _ = core.sleep_ms(10)
+    return true
+
+func exercise(node: Int, tag: Int, code: Int) -> Bool
+uses actors, runtime:
+    let peer = core.spawn_remote(node, "observer")
+    if core.send_msg(peer, code, tag) != code:
+        return false
+    match core.recv_typed<ClusterEvent>():
+    case ClusterEvent.stopped(event_tag, reason):
+        if core.sender() != peer || event_tag != tag || reason != code:
+            return false
+    case ClusterEvent.restarted(_tag):
+        return false
+    if code == 0:
+        return true
+    match core.recv_typed<ClusterEvent>():
+    case ClusterEvent.stopped(_duplicate_tag, _duplicate_reason):
+        return false
+    case ClusterEvent.restarted(restarted_tag):
+        return core.sender() == peer && restarted_tag == tag
+
+func check() -> Int
+uses actors, io, runtime:
+    if core.actor_node_connect(1, 0) != 0 || !live(2) || !live(3):
+        return 2
+    if !exercise(2, 123, 9) || !exercise(2, 124, 0) || core.actor_node_status(2) != 0:
+        return 3
+    print("single actor exit and restart on reachable node 2\n")
+    let peer = core.spawn_remote(2, "sentinel")
+    let monitor = core.actor_monitor(peer)
+    if core.send(peer, 901) != 901:
+        return 4
+    let ready = core.recv_until(core.deadline_ms(2000))
+    if ready.error != 0 || ready.value != 901 || core.sender() != peer:
+        return 5
+    print("ready for node failure\n")
+    let down = core.actor_recv_system_until(core.deadline_ms(5000))
+    if down.status != 0 ||
+       down.kind != NODE_DOWN ||
+       down.monitor != monitor ||
+       down.subject != peer ||
+       core.actor_node_status(2) != 1:
+        return 6
+    if !exercise(3, 125, 0):
+        return 7
+    print("node 2 lost; work completed on node 3\n")
+    return 0
+
+func main() -> Int
+uses actors, alloc, io, mem, runtime:
+    let args = os.args()
+    if args.len != 2 || args[1].len != 1:
+        return 1
+    let id = args[1][0]
+    if id == 49:
+        return check()
+    if id == 50 || id == 51:
+        return serve(id as Int - 48)
+    return 1

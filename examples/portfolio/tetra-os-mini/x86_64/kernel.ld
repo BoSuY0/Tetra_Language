@@ -13,4 +13,5 @@ SECTIONS {
     .bss : { *(.bss .bss.*) } :data
     ASSERT(. < 0x180000, "boot image overlaps the interrupt flag")
     .flag 0x180000 (NOLOAD) : { . += 1; } :data
+    .slab 0x181000 (NOLOAD) : { . += 4K; } :data
 }

@@ -6,8 +6,8 @@ evidence from the exact release branch state. The current public release line
 remains `v0.4.0`; `scripts/release/v1_0/gate.sh` must block at version
 preflight until freshly bootstrapped `./tetra version` reports `v1.0.0`.
 
-Scope contract: `docs/spec/v1_scope.md`.
-Current supported surface: `docs/spec/current_supported_surface.md`.
+Scope contract: `docs/spec/flow/v1_scope.md`.
+Current supported surface: `docs/spec/core/current_supported_surface.md`.
 Artifact policy: `docs/release/artifact_policy.md`.
 Cut guide: `docs/release/v1_0_release_cut_guide.md`.
 Final handoff template: `docs/release/v1_0_final_handoff.md`.
@@ -28,7 +28,7 @@ Final handoff template: `docs/release/v1_0_final_handoff.md`.
       satisfied by the actor foundation gate, the parallel scheduler model, the
       loopback `actornet` smoke, old `linux-x64-real-window` probe evidence,
       local Tier 0/Tier 1 benchmark rows, or hand-written Markdown status.
-- [ ] Scope closure: every mandatory row in `docs/spec/v1_scope.md` has same
+- [ ] Scope closure: every mandatory row in `docs/spec/flow/v1_scope.md` has same
       branch evidence for implementation, tests, docs, and artifacts.
 - [ ] Safety evidence closure: ownership, lifetime, resource, actor/task,
       unsafe, capability, effect, privacy, consent, budget, MMIO, and memory
@@ -177,7 +177,8 @@ bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir \
         docs/release/v1_0_final_handoff.md \
         <report-dir>/artifacts/security-review.md
       ```
-- [ ] Cross-reference audit: `docs/spec/v1_scope.md`, `docs/checklists/v1_0_release_gate.md`, and
+- [ ] Cross-reference audit: `docs/spec/flow/v1_scope.md`, `docs/checklists/v1_0_release_gate.md`,
+      and
       `docs/release/v1_0_final_handoff.md` all cite each other and the same final `<report-dir>`.
 - [ ] `git diff --check`
 

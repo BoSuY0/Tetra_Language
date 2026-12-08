@@ -1,0 +1,203 @@
+module main
+
+import lib.core.string as text
+import lib.surface.canvas as canvas
+import lib.sys.linux as linux
+
+const WIDTH: Int = 640
+const HEIGHT: Int = 300
+const POINTS: Int = 40
+
+func report(message: String) -> Int
+uses io:
+    unsafe:
+        linux.write(2i64, message.ptr as *const u8, message.len as usize)
+    return 1
+
+func read_sample(file: String, output: inout []u8) -> Int
+uses io, mem:
+    unsafe:
+        let fd = linux.openat(linux.AT_FDCWD as i64, file.ptr as *const u8, 0u64, 0u32)
+        if fd < 0i64:
+            return -1
+        let bytes = linux.read(fd, output.ptr as *mut u8, output.len as usize)
+        if linux.close(fd) != 0i64 || bytes >= output.len as i64:
+            return -1
+        return bytes as Int
+
+func matches(data: borrow []u8, bytes: Int, start: Int, label: String) -> Bool
+uses mem:
+    if label.len > bytes - start:
+        return false
+    var at: Int = 0
+    for byte in label:
+        if data[start + at] != byte:
+            return false
+        at += 1
+    return true
+
+func memory_field(data: borrow []u8, bytes: Int, label: String) -> i64
+uses mem:
+    var at: Int = 0
+    while at < bytes:
+        if matches(data, bytes, at, label):
+            at += label.len
+            while at < bytes && data[at] == 32:
+                at += 1
+            let start = at
+            var value: i64 = 0i64
+            while at < bytes && data[at] >= 48 && data[at] <= 57:
+                if value > 1000000000000i64:
+                    return -1i64
+                value = 10i64 * value + data[at] as i64 - 48i64
+                at += 1
+            if at == start:
+                return -1i64
+            return value
+        while at < bytes && data[at] != 10:
+            at += 1
+        at += 1
+    return -1i64
+
+func used_memory(work: inout []u8) -> Int
+uses io, mem:
+    let bytes = read_sample("/proc/meminfo\x00", work)
+    let total = memory_field(work, bytes, "MemTotal:")
+    let available = memory_field(work, bytes, "MemAvailable:")
+    if total <= 0i64 || available < 0i64 || available > total:
+        return -1
+    return ((total - available) * 100i64 / total) as Int
+
+// Read the kernel's CPU list, such as 0-3,8,12-15.
+func count_cpus(work: inout []u8, path: String) -> Int
+uses io, mem:
+    let bytes = read_sample(path, work)
+    var first: Int = -1
+    var number: Int = -1
+    var count: Int = 0
+    var at: Int = 0
+    while at < bytes:
+        let byte = work[at] as Int
+        at += 1
+        if byte >= 48 && byte <= 57:
+            if number < 0:
+                number = 0
+            if number > 100000:
+                return -1
+            number = number * 10 + byte - 48
+        else:
+            if number < 0:
+                return -1
+            if byte == 45 && first < 0:
+                first = number
+                number = -1
+            else:
+                if byte != 44 && byte != 10:
+                    return -1
+                if first < 0:
+                    first = number
+                if first > number:
+                    return -1
+                count += number - first + 1
+                first = -1
+                number = -1
+                if byte == 10:
+                    return count
+    return -1
+
+func rect(list: inout canvas.DrawList, x: Int, y: Int, w: Int, h: Int, color: u32) -> Bool
+uses alloc, mem:
+    return canvas.fill(list, canvas.Rectangle(x: x, y: y, width: w, height: h, rgba: color))
+
+func chart(
+    list: inout canvas.DrawList,
+    values: borrow []i32,
+    samples: Int,
+    next: Int,
+    top: Int,
+    color: u32
+) -> Bool
+uses alloc, mem:
+    if !rect(list, 32, top, 576, 104, 0xffffffffu32):
+        return false
+    for line in 0..<5:
+        if !rect(list, 32, top + 8 + 22 * line, 576, 1, 0xd8dee4ffu32):
+            return false
+    var i: Int = 0
+    while i < POINTS:
+        if i >= POINTS - samples:
+            let percent = values[(next + i) % POINTS]
+            let bar = percent * 88 / 100
+            if bar > 0 && !rect(list, 40 + i * 14, top + 96 - bar, 12, bar, color):
+                return false
+        i += 1
+    return true
+
+func sample_pause(work: inout []u8) -> void
+uses io, mem:
+    unsafe:
+        let seconds = work.ptr as *mut i64
+        seconds.write(1i64)
+        let nanos = seconds.offset(1isize)
+        nanos.write(0i64)
+        linux.syscall2(35u64, seconds as u64, 0u64)
+
+func display(
+    screen: canvas.Canvas,
+    once: Bool,
+    metrics: inout []u8,
+    packet: inout []u8,
+    memory: inout []i32,
+    online: inout []i32
+) -> Int
+uses alloc, io, mem:
+    var list = canvas.new_draw_list()
+    var next: Int = 0
+    var samples: Int = 0
+    while true:
+        let used = used_memory(metrics)
+        let enabled = count_cpus(metrics, "/sys/devices/system/cpu/online\x00")
+        let present = count_cpus(metrics, "/sys/devices/system/cpu/present\x00")
+        if used < 0 || enabled < 1 || present < enabled:
+            return 2
+        memory[next] = used
+        online[next] = enabled * 100 / present
+        next = (next + 1) % POINTS
+        if samples < POINTS:
+            samples += 1
+        canvas.clear(list)
+        if !chart(list, memory, samples, next, 32, 0x2c68a2ffu32):
+            return 3
+        if !chart(list, online, samples, next, 156, 0x1d7f55ffu32):
+            return 3
+        if canvas.present_into(screen, 0xf5f7f8ffu32, list, packet) != 0:
+            return 4
+        if once:
+            return 0
+        sample_pause(metrics)
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    var cli_bytes = core.make_u8(4096)
+    let bytes = read_sample("/proc/self/cmdline\x00", cli_bytes)
+    if bytes <= 0:
+        return report("studio: cannot read command line\n")
+    var start: Int = 0
+    while start < bytes && cli_bytes[start] != 0:
+        start += 1
+    start += 1
+    let once = bytes - start == 7 && matches(cli_bytes, bytes, start, "--once\x00")
+    if start != bytes && !once:
+        return report("usage: tetra-studio-native [--once]\n")
+    var title = text.with_capacity(80)
+    if !text.push_str(title, "Tetra Control Center - Memory used / CPUs online (%)"):
+        return report("studio: cannot create window title\n")
+    let screen = canvas.open(1i64, title, WIDTH, HEIGHT)
+    if !canvas.is_open(screen):
+        return report("studio: cannot open frame stream\n")
+    var work = core.make_u8(8192)
+    var packet = core.make_u8(8 + 20 * (2 * POINTS + 12))
+    var memory = core.make_i32(POINTS)
+    var online = core.make_i32(POINTS)
+    return display(screen, once, work, packet, memory, online)

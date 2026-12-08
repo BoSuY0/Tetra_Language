@@ -1,7 +1,7 @@
 # v0.3 Historical Boundary Guide
 
 Status: historical user-facing map for the `v0.3.0` promotion boundary. The
-current public profile is `v0.4.0`; use `docs/spec/current_supported_surface.md`
+current public profile is `v0.4.0`; use `docs/spec/core/current_supported_surface.md`
 for current release truth.
 
 ## Promoted In v0.3.0
@@ -17,7 +17,7 @@ for current release truth.
 
 - Callable Level 1 remains experimental. The current support boundary is the
   Level 0 callable MVP and narrow symbol-backed non-capturing paths documented in
-  `docs/spec/current_supported_surface.md`.
+  `docs/spec/core/current_supported_surface.md`.
 - Ownership/resource safety remains a conservative MVP. Full lifetime SSA is
   still planned.
 - Capsule/Eco behavior remains local artifact and lock usability. Distributed
@@ -37,4 +37,4 @@ function values, distributed actors, native UI runtime widgets, or full v1.0
 language guarantees.
 
 Use `compiler/features.go`, `docs/generated/manifest.json`, and
-`docs/spec/current_supported_surface.md` as the release-truth alignment points.
+`docs/spec/core/current_supported_surface.md` as the release-truth alignment points.

@@ -133,9 +133,9 @@ GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false ./tools/cmd/ve
 - `docs/audits/memory-production-core-v1-artifact-map.md`
 - `docs/generated/manifest.json`
 - `docs/release/memory_islands_surface_scope.md`
-- `docs/spec/current_supported_surface.md`
+- `docs/spec/core/current_supported_surface.md`
 - `docs/spec/islands.md`
-- `docs/spec/stdlib.md`
+- `docs/spec/standard_library/stdlib.md`
 - `docs/user/standard_library_guide.md`
 - `scripts/release/post_v0_4/memory-islands-surface-production-gate.sh`
 - `scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh`

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
+cd -- "$repo"
+if [[ $# != 1 ]]; then
+    echo 'Usage: bash scripts/release/v1_0/phase9-security.sh FRESH_REPORT_DIRECTORY' >&2
+    exit 2
+fi
+mkdir -- "$1"
+report=$(realpath -- "$1")
+mkdir -p -- "$repo/.cache"
+work=$(mktemp -d "$repo/.cache/phase9-security.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+export GOTOOLCHAIN=go1.26.5 GOTELEMETRY=off GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
+export GOCACHE="${GOCACHE:-"$repo/.cache/ci-go-build"}" GOTMPDIR="$work/go"
+export TMPDIR="$work"
+mkdir -p -- "$GOCACHE" "$GOTMPDIR"
+
+check() {
+    local id=$1 package=$2 name pattern= separator=
+    shift 2
+    for name; do
+        pattern+="$separator$name"
+        separator='|'
+    done
+    go test -p=2 -count=1 -json "$package" -run "^($pattern)$" >"$report/$id.jsonl" 2>&1
+    for name; do
+        jq -se --arg test "$name" \
+            'any(.[]; .Action == "pass" and .Test == $test)' "$report/$id.jsonl" >/dev/null
+    done
+    printf '%s passed: %s\n' "$id" "$*"
+}
+
+fuzz() {
+    local label=$1 package=$2 target=$3
+    go test -p=2 "$package" -run '^$' -fuzz "^$target$" -fuzztime=5s -parallel=2 \
+        >"$report/fuzz-$label.log" 2>&1
+    grep -Eq 'execs: [1-9][0-9]*' "$report/fuzz-$label.log"
+    printf 'Fuzz %s passed: %s\n' "$label" "$target"
+}
+
+check SEC-001 ./cli/internal/actornet \
+    TestBrokerRequiresMutualTLS TestBrokerBindsRegistrationToCertificate
+check SEC-002 ./tools/internal/surfacehost TestProtocolRejectsPayloadLengthAboveLimit
+check SEC-003 ./compiler/tests/safety TestLinuxX64PrivacyRuntimeConsumesBrokerGrantOnce
+check SEC-004-surface ./tools/internal/surfacehost \
+    TestSurfaceHostSocketRequiresPacketRecordsAndMatchingPeer
+check SEC-004-actor ./cli/internal/actornet TestBrokerLauncherSeqpacketRequiresKernelCredentials
+fuzz parser ./compiler/internal/frontend FuzzParser
+fuzz semantics ./compiler/tests/fuzz FuzzLoweringPipelineVerifiesIR
+fuzz http ./compiler/internal/httprt FuzzHTTPParseRequest
+fuzz json ./compiler/internal/jsonrt FuzzParseValueView
+fuzz broker ./cli/internal/actornet FuzzBrokerCertificateNodeID
+fuzz allocator ./compiler/internal/runtimeabi FuzzMemoryAllocationLifecycle
+go run -p=2 ./tools/cmd/memory-fuzz-short --tier 1 --report-dir "$report/allocator" \
+    --git-head "$(git rev-parse HEAD)" >"$report/allocator-oracle.log" 2>&1
+go run -p=2 ./tools/cmd/validate-memory-fuzz-oracle \
+    --report "$report/allocator/memory-fuzz-oracle.json" --artifact-dir "$report/allocator" \
+    --current-git-head "$(git rev-parse HEAD)" >>"$report/allocator-oracle.log" 2>&1
+printf '%s\n' 'Allocator oracle validated.'

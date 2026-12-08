@@ -73,7 +73,7 @@ planned feature
 ```
 
 Fix: confirm the feature status in `compiler/features.go` and
-`docs/spec/current_supported_surface.md`. Features listed as `experimental`,
+`docs/spec/core/current_supported_surface.md`. Features listed as `experimental`,
 `planned`, or `post-v1` need a promotion checklist before being treated as
 current support.
 

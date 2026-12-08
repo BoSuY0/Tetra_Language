@@ -1,5 +1,7 @@
 # Linux ring buffer module
 
+The sources now live in [tetra-linux-drv](../../portfolio/tetra-linux-drv/module).
+
 The Tetra code owns the ring indices, byte transfers, and device command
 checks. The C shim registers the character device, serializes access, and
 copies data across the Linux userspace boundary.

@@ -404,4 +404,4 @@ Gate workflow command:
 That gate invokes the stabilization wrapper around `scripts/ci/test-all.sh` and
 must pass before claiming current Eco/Todex release health. For user-facing
 command coverage, keep this spec aligned with `docs/user/eco_package_guide.md`
-and the current release-truth layer in `docs/spec/current_supported_surface.md`.
+and the current release-truth layer in `docs/spec/core/current_supported_surface.md`.

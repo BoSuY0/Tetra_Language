@@ -19,48 +19,43 @@ struct RingBuffer<T>:
     count: Int
     drop_id: Int
 
-extension<T> RingBuffer<T>:
-    func new(drop_id: Int) -> RingBuffer<T>:
-        let empty = Option<T>.None
-        return RingBuffer<T>{first: empty, second: empty, read_index: 0, count: 0, drop_id: drop_id}
-
-    func push(self: inout RingBuffer<T>, value: T) -> Result<Int, BufferError>:
-        if self.count == 2:
-            return Result<Int, BufferError>.Err(BufferError.full)
-        if (self.read_index + self.count) & 1 == 0:
-            self.first = Option<T>.Some(value)
-        else:
-            self.second = Option<T>.Some(value)
-        self.count += 1
-        return Result<Int, BufferError>.Ok(self.count)
-
-    func pop(self: inout RingBuffer<T>) -> Option<T>:
-        if self.count == 0:
-            return Option<T>.None
-        var item = self.first
-        if self.read_index == 0:
-            self.first = Option<T>.None
-        else:
-            item = self.second
-            self.second = Option<T>.None
-        self.read_index ^= 1
-        self.count -= 1
-        return item
-
-    func drop(self: inout RingBuffer<T>):
-        if self.drop_id != 0:
-            record(self.drop_id)
-
-impl<T> RingBuffer<T>: Drop
-
-protocol Writer:
-    func write(self: inout Self, value: Int) -> Int
-
 struct Counter:
     total: Int
 
 struct WeightedCounter:
     total: Int
+
+protocol Writer:
+    func write(self: inout Self, value: Int) -> Int
+
+extension<T> RingBuffer<T>:
+    func new(drop_id: Int) -> RingBuffer<T>:
+        let empty = Option<T>.None()
+        return RingBuffer<T>(first: empty, second: empty, read_index: 0, count: 0, drop_id: drop_id)
+    func push(self: inout RingBuffer<T>, value: T) -> Result<Int, BufferError>:
+        if self.count == 2:
+            return Result<Int, BufferError>.Err(BufferError.full)
+        if self.read_index + self.count & 1 == 0:
+            self.first = Option<T>.Some(value)
+        else:
+            self.second = Option<T>.Some(value)
+        self.count += 1
+        return Result<Int, BufferError>.Ok(self.count)
+    func pop(self: inout RingBuffer<T>) -> Option<T>:
+        if self.count == 0:
+            return Option<T>.None()
+        var item = self.first
+        if self.read_index == 0:
+            self.first = Option<T>.None()
+        else:
+            item = self.second
+            self.second = Option<T>.None()
+        self.read_index ^= 1
+        self.count -= 1
+        return item
+    func drop(self: inout RingBuffer<T>) -> void:
+        if self.drop_id != 0:
+            record(self.drop_id)
 
 extension Counter:
     func write(self: inout Counter, value: Int) -> Int:
@@ -72,28 +67,31 @@ extension WeightedCounter:
         self.total += 2 * value
         return self.total
 
+impl<T> RingBuffer<T>: Drop
+
 impl Counter: Writer
+
 impl WeightedCounter: Writer
 
 var writer_storage: [2]i32
 var trace: Int
 
-func record(digit: Int):
+func record(digit: Int) -> void:
     trace = trace * 10 + digit
 
 func flush(item: Option<Int>, writer: dyn Writer) -> Int:
     match item:
-        case Option<Int>.Some(value):
-            return writer.write(value)
-        case Option<Int>.None:
-            return -1
+    case Option<Int>.Some(value):
+        return writer.write(value)
+    case Option<Int>.None:
+        return -1
 
 func is_full(result: Result<Int, BufferError>) -> Bool:
     match result:
-        case Result<Int, BufferError>.Ok(count):
-            return false
-        case Result<Int, BufferError>.Err(error):
-            return error == BufferError.full
+    case Result<Int,BufferError>.Ok(count):
+        return false
+    case Result<Int,BufferError>.Err(error):
+        return error == BufferError.full
 
 func try_buffer() -> Int:
     var buffer = RingBuffer<Int>.new(0)
@@ -146,7 +144,7 @@ func forward_throw() -> Int throws BufferError:
         record(1)
     return try throw_from_scope()
 
-func take_buffer(buffer: RingBuffer<Int>):
+func take_buffer(buffer: RingBuffer<Int>) -> void:
     return
 
 func main() -> Int:
@@ -157,10 +155,10 @@ func main() -> Int:
         return 5
     trace = 0
     let caught = catch forward_throw():
-        case BufferError.closed:
-            10
-        case BufferError.full:
-            11
+    case BufferError.closed:
+        10
+    case BufferError.full:
+        11
     if caught != 10 || trace != 87619:
         return 6
     trace = 0

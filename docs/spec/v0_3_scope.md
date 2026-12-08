@@ -2,7 +2,7 @@
 
 Status: historical scope contract for the `v0.3.0` minor line.
 
-The current release truth stays in `docs/spec/current_supported_surface.md`.
+The current release truth stays in `docs/spec/core/current_supported_surface.md`.
 This document records the promoted v0.3 slices and the candidates that remain
 experimental, planned, or reporting-only.
 

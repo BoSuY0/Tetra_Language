@@ -77,6 +77,10 @@ pub func new_draw_list() -> DrawList
 uses alloc, mem:
     return DrawList(words: vector.new<i32>())
 
+pub func clear(list: inout DrawList) -> void
+uses mem:
+    vector.clear<i32>(list.words)
+
 pub func fill(list: inout DrawList, rectangle: Rectangle) -> Bool
 uses alloc, mem:
     if list.words.len >= 327680 || !vector.reserve<i32>(list.words, 5):
@@ -91,17 +95,31 @@ uses alloc, mem:
 // Return 0 when the frame has been sent, or -1 on failure.
 pub func present(canvas: borrow Canvas, background: u32, list: borrow DrawList) -> i32
 uses alloc, io, mem:
+    let view = vector.as_slice<i32>(list.words)
+    var packet = core.make_u8(8 + 4 * view.len)
+    return present_into(canvas, background, list, packet)
+
+// Reuse a caller-owned packet. Allow eight bytes plus twenty bytes per rectangle.
+pub func present_into(
+    canvas: borrow Canvas,
+    background: u32,
+    list: borrow DrawList,
+    packet: inout []u8
+) -> i32
+uses io, mem:
     if canvas.output < 0i64 || canvas.scenes:
         return -1
     let view = vector.as_slice<i32>(list.words)
-    var packet = core.make_u8(8 + 4 * view.len)
+    let bytes = 8 + 4 * view.len
+    if packet.len < bytes:
+        return -1
     put_word(packet, 0, background)
     put_word(packet, 4, (view.len / 5) as u32)
     var index = 0
     while index < view.len:
         put_word(packet, 8 + 4 * index, view[index] as u32)
         index += 1
-    if io.write_all(canvas.output, packet, 0, packet.len) != packet.len as i64:
+    if io.write_all(canvas.output, packet, 0, bytes) != bytes as i64:
         return -1
     return 0
 

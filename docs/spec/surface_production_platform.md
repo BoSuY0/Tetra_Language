@@ -74,7 +74,7 @@ coverage, Node/Electron APIs, or all desktop targets.
 ## Current / Experimental / Unsupported / Future
 
 Current release-scoped Surface v1 support remains the truth boundary recorded
-in `docs/spec/surface_v1.md` and `docs/spec/current_supported_surface.md`.
+in `docs/spec/surface_v1.md` and `docs/spec/core/current_supported_surface.md`.
 The current release scope is `surface-v1-linux-web`, covering headless release
 evidence, linux-x64 real-window evidence, and wasm32-web browser-canvas
 evidence.

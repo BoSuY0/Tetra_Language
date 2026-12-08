@@ -1,7 +1,7 @@
 # WASM And UI Guide
 
 Status: user guide for WASM/UI boundaries. The current support boundary is
-`docs/spec/current_supported_surface.md`; WASM release evidence is split into
+`docs/spec/core/current_supported_surface.md`; WASM release evidence is split into
 artifact/import preflight and runner-backed runtime proof. `wasm32-wasi`
 runtime support is conditional on a discoverable WASI runner, `wasm32-web`
 runtime proof comes from the browser runner smoke trace, and Linux-x64 native

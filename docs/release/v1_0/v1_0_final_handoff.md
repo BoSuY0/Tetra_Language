@@ -6,7 +6,7 @@ release branch state and `docs/checklists/v1_0_release_gate.md` has no
 unchecked mandatory rows.
 
 Checklist source of truth: `docs/checklists/v1_0_release_gate.md`.
-Scope contract: `docs/spec/v1_scope.md`.
+Scope contract: `docs/spec/flow/v1_scope.md`.
 Cut guide: `docs/release/v1_0_release_cut_guide.md`.
 Gate command: `bash scripts/release/v1_0/gate.sh --report-dir REPORT_DIR`.
 Expected artifact id: `tetra.release.v1_0.gate-report.v1`.
@@ -89,7 +89,7 @@ go test ./compiler/... ./cli/... ./tools/... -count=1
 ### v1 language scope
 
 - Command source:
-  commands from `docs/spec/v1_scope.md` mandatory language table.
+  commands from `docs/spec/flow/v1_scope.md` mandatory language table.
 - Evidence path: `REPORT_DIR/logs/scope-language.log`.
 - Required result: pass or explicit blocker list.
 
@@ -342,7 +342,7 @@ git rev-parse HEAD
 - Known issues artifact: `REPORT_DIR/artifacts/known_issues.md`.
 - Accepted non-blockers: explicit list, or `None`.
 - Release blockers: explicit list, or `None` before final approval.
-- Post-v1 deferred features checked against `docs/spec/v1_scope.md`: `yes` or
+- Post-v1 deferred features checked against `docs/spec/flow/v1_scope.md`: `yes` or
   `no` with blocker explanation.
 
 ## Release Decision

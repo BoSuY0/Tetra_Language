@@ -4,7 +4,7 @@ Status: Linux-x64 production gate selected; tag-ready status requires a passing
 gate and clean worktree.
 
 Canonical scope: `docs/spec/v0_4_scope.md`.
-Current truth before promotion: `docs/spec/current_supported_surface.md`.
+Current truth before promotion: `docs/spec/core/current_supported_surface.md`.
 Completion audit: `docs/release/v0_4_0_completion_audit.md`.
 Gap matrix: `docs/release/v0_4_0_prod_gap_matrix.json`.
 Scope decisions: `docs/release/v0_4_0_scope_decisions.json`.

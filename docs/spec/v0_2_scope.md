@@ -3,7 +3,7 @@
 Status: archived minor scope. This document defines what had to stay true for
 the repository to claim the historical `v0.2.0` profile.
 
-The current public release truth is `docs/spec/current_supported_surface.md`.
+The current public release truth is `docs/spec/core/current_supported_surface.md`.
 
 The archived `v0.2.0` release truth was valid only when:
 

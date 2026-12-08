@@ -2,7 +2,7 @@
 
 > Historical checkpoint. This gate documented the v0.5 release branch only.
 > The current public baseline is `v0.2.0`; future release scope lives in
-> `docs/spec/v1_scope.md` and `docs/checklists/v1_0_release_gate.md`.
+> `docs/spec/flow/v1_scope.md` and `docs/checklists/v1_0_release_gate.md`.
 
 Use this checklist before labeling a build or branch as v0.5 Integrated Alpha.
 

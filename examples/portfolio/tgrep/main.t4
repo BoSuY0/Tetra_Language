@@ -1,0 +1,266 @@
+module examples.portfolio.tgrep.main
+
+import lib.core.collections.hash as hash
+import lib.core.collections.vector as vector
+import lib.core.fs as fs
+import lib.core.io as io
+import lib.core.os as os
+import lib.core.string as string
+import lib.sys.linux as linux
+
+const WORKERS: Int = 2
+const BLOCK_BYTES: Int = 65536
+const REGULAR: Int = 0x8000
+const TYPE_MASK: Int = 0xf000
+const NONBLOCK: Int = 0x800
+
+func pattern_table(pattern: borrow []u8) -> vector.Vec<Int>
+uses alloc, mem:
+    var table = vector.with_capacity<Int>(pattern.len)
+    if !vector.push(table, 0):
+        return table
+    var length: Int = 0
+    var index: Int = 1
+    while index < pattern.len:
+        while length != 0 && pattern[index] != pattern[length]:
+            length = vector.as_slice(table)[length - 1]
+        if pattern[index] == pattern[length]:
+            length += 1
+        if !vector.push(table, length):
+            return table
+        index += 1
+    return table
+
+// Carry the partial match between reads so a match can span two blocks.
+func search_blocks(
+    file: fs.File,
+    pattern: borrow []u8,
+    table: borrow []Int,
+    block: inout []u8
+) -> Int
+uses io, mem:
+    var matched: Int = 0
+    while true:
+        let count = fs.read(file, block, 0, block.len)
+        if count < 0i64:
+            return -1
+        if count == 0i64:
+            return 0
+        var index: Int = 0
+        while index < count as Int:
+            let byte = block[index]
+            while matched != 0 && byte != pattern[matched]:
+                matched = table[matched - 1]
+            if byte == pattern[matched]:
+                matched += 1
+                if matched == pattern.len:
+                    return 1
+            index += 1
+    return -1
+
+func print_path(path: inout []u8, length: Int) -> Bool
+uses io, mem:
+    path[length] = 10
+    return io.write_all(io.stdout(), path, 0, length + 1) == (length + 1) as i64
+
+func shard(names: borrow []u8, start: Int, count: Int, parent: u64) -> u64
+uses mem:
+    var value = parent
+    var i: Int = 0
+    while i < count:
+        value = hash.mix(value ^ names[start + i] as u64)
+        i += 1
+    return value
+
+// Linux d_off is an opaque cookie for the next directory entry.
+func next_cookie(names: borrow []u8, start: Int) -> i64
+uses mem:
+    var value: u64 = 0u64
+    for i in 0..<8:
+        value = value | names[start - 11 + i] as u64 << (8 * i) as u64
+    return value as i64
+
+func append_name(path: inout []u8, prefix: Int, names: borrow []u8, start: Int, length: Int) -> Int
+uses mem:
+    var base = prefix
+    if path[prefix - 1] != 47:
+        path[prefix] = 47
+        base += 1
+    if length >= path.len - base:
+        return -1
+    var i: Int = 0
+    while i < length:
+        path[base + i] = names[start + i]
+        i += 1
+    return base + length
+
+func scan_directory(
+    directory: fs.File,
+    path: inout []u8,
+    length: Int,
+    key: u64,
+    worker: Int,
+    depth: Int,
+    pattern: borrow []u8,
+    table: borrow []Int,
+    block: inout []u8,
+    names: inout []u8
+) -> Int
+uses alloc, io, mem:
+    if depth >= 128:
+        return 2
+    var cursor = fs.read_dir(directory)
+    var result: Int = 1
+    while true:
+        let entry = fs.next_entry(cursor, names)
+        if entry.status < 0:
+            return 2
+        if entry.status == 0:
+            return result
+        if entry.kind != 0 && entry.kind != 4 && entry.kind != 8:
+            continue
+        let child_key = shard(names, entry.start, entry.length, key)
+        let selected = (child_key % WORKERS as u64) as Int == worker
+        if entry.kind == 8 && !selected:
+            continue
+        let cookie = next_cookie(names, entry.start)
+        let name = core.slice_window_u8(names, entry.start, entry.length + 1)
+        var file = fs.open_at(directory.descriptor, name, linux.O_NOFOLLOW | NONBLOCK, 0u32)
+        // A symlink or a file removed during the walk is outside this scan.
+        if file.descriptor == -40i64 || file.descriptor == -2i64:
+            continue
+        if file.descriptor < 0i64:
+            return 2
+        let info = fs.metadata(file)
+        let child_length = append_name(path, length, names, entry.start, entry.length)
+        var status: Int = 1
+        if info.status < 0i64 || child_length < 0:
+            status = 2
+        else:
+            let kind = info.mode & TYPE_MASK
+            if kind == 0x4000:
+                status = scan_directory(
+                    file,
+                    path,
+                    child_length,
+                    child_key,
+                    worker,
+                    depth + 1,
+                    pattern,
+                    table,
+                    block,
+                    names
+                )
+                // The child used the same getdents buffer. Resume at the saved cookie.
+                if fs.seek(directory, cookie, 0) < 0i64:
+                    status = 2
+                cursor = fs.read_dir(directory)
+            if kind == REGULAR && selected:
+                let found = search_blocks(file, pattern, table, block)
+                if found < 0:
+                    status = 2
+                if found > 0:
+                    status = 0
+                    if !print_path(path, child_length):
+                        status = 2
+        let closed = fs.close(file)
+        if status == 2 || closed < 0i64:
+            return 2
+        if status == 0:
+            result = 0
+    return 2
+
+func search_shard(worker: Int) -> Int
+uses alloc, io, mem:
+    let args = os.args()
+    return search_args(worker, args)
+
+func search_args(worker: Int, args: borrow []String) -> Int
+uses alloc, io, mem:
+    if args.len != 3 ||
+       args[1].len == 0 ||
+       args[1].len > 4096 ||
+       args[2].len == 0 ||
+       args[2].len > 4095:
+        return 3
+    return build_pattern(worker, args[1], args[2])
+
+func build_pattern(worker: Int, needle: borrow String, pathname: borrow String) -> Int
+uses alloc, io, mem:
+    var text = string.with_capacity(needle.len)
+    if !string.push_str(text, needle):
+        return 2
+    let pattern = string.to_bytes(text)
+    return prepare_table(worker, pattern, pathname)
+
+func prepare_table(worker: Int, pattern: borrow []u8, pathname: borrow String) -> Int
+uses alloc, io, mem:
+    let table = pattern_table(pattern)
+    if table.len != pattern.len:
+        return 2
+    return allocate_scan(worker, pattern, vector.as_slice(table), pathname)
+
+func allocate_scan(
+    worker: Int,
+    pattern: borrow []u8,
+    table: borrow []Int,
+    pathname: borrow String
+) -> Int
+uses alloc, io, mem:
+    var path = core.make_u8(4096)
+    var block = core.make_u8(BLOCK_BYTES)
+    var names = core.make_u8(4096)
+    return open_root(worker, pattern, table, pathname, path, block, names)
+
+func open_root(
+    worker: Int,
+    pattern: borrow []u8,
+    table: borrow []Int,
+    pathname: borrow String,
+    path: inout []u8,
+    block: inout []u8,
+    names: inout []u8
+) -> Int
+uses alloc, io, mem:
+    var at: Int = 0
+    for byte in pathname:
+        path[at] = byte
+        at += 1
+    while at > 1 && path[at - 1] == 47:
+        at -= 1
+        path[at] = 0
+    let root = core.slice_prefix_u8(path, at + 1)
+    var file = fs.open_options(root, linux.O_DIRECTORY | linux.O_NOFOLLOW, 0u32)
+    if file.descriptor < 0i64:
+        return 2
+    defer:
+        fs.close(file)
+    return scan_directory(file, path, at, 1u64, worker, 0, pattern, table, block, names)
+
+func result_code(a: Int, b: Int) -> Int
+uses alloc, io, mem:
+    var statuses = hash.new_keyed<Int, Bool>()
+    if !hash.insert(statuses, a, true) || !hash.insert(statuses, b, true):
+        return 2
+    if hash.contains(statuses, 3):
+        io.write_text(io.stderr(), "usage: tgrep PATTERN DIRECTORY\n")
+        return 2
+    if hash.contains(statuses, 2):
+        io.write_text(io.stderr(), "tgrep: cannot search directory\n")
+        return 2
+    if hash.contains(statuses, 0):
+        return 0
+    return 1
+
+func main() -> Int
+uses alloc, io, mem, tasks:
+    let scope = core.task_scope_open(-1)
+    let first = core.start_thread(scope, search_shard(0))
+    let second = core.start_thread(scope, search_shard(1))
+    let a = core.join_thread(scope, first)
+    let b = core.join_thread(scope, second)
+    let closed = core.task_scope_close(scope)
+    if closed != 0 || a.error != 0 || b.error != 0:
+        io.write_text(io.stderr(), "tgrep: cannot run workers\n")
+        return 2
+    return result_code(a.value, b.value)

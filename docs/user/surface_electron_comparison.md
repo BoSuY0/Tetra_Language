@@ -35,7 +35,7 @@ Primary product-slice evidence:
 
 Release-level Surface evidence and nonclaims remain governed by
 `docs/release/surface_product_readiness_audit.md`,
-`docs/spec/surface_v1.md`, and `docs/spec/current_supported_surface.md`.
+`docs/spec/surface_v1.md`, and `docs/spec/core/current_supported_surface.md`.
 
 ## Matrix
 

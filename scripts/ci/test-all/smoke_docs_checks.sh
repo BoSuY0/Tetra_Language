@@ -62,6 +62,8 @@ compact_json() {
 }
 
 check_lsp_stdio() {
+  local compiler=${1:-./tetra}
+  local transcript=${2:-"$tmp_dir/lsp-stdio.out"}
   local lsp_init
   local lsp_open
   local lsp_symbols
@@ -165,11 +167,11 @@ JSON
       "$lsp_exit"; do
       printf 'Content-Length: %s\r\n\r\n%s' "$(printf '%s' "$body" | wc -c)" "$body"
     done
-  } | ./tetra lsp --stdio >"$tmp_dir/lsp-stdio.out"
+  } | "$compiler" lsp --stdio >"$transcript" || return "$?"
 
-  go run ./tools/cmd/validate-lsp-stdio --transcript "$tmp_dir/lsp-stdio.out"
-  grep -q '"capabilities"' "$tmp_dir/lsp-stdio.out"
-  grep -q '"textDocument/publishDiagnostics"' "$tmp_dir/lsp-stdio.out"
+  go run ./tools/cmd/validate-lsp-stdio --transcript "$transcript" || return "$?"
+  grep -q '"capabilities"' "$transcript" || return "$?"
+  grep -q '"textDocument/publishDiagnostics"' "$transcript"
 }
 
 check_lsp_smoke() {

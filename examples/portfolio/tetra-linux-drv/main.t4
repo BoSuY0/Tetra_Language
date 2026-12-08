@@ -1,4 +1,4 @@
-module driver
+module main
 
 import lib.sys.linux as linux
 

@@ -14,7 +14,7 @@ repository goal.
 
 | Item | Result | Evidence |
 | --- | --- | --- |
-| DOD-01 supported surface is explicit | pass | `docs/spec/current_supported_surface.md`, `docs/audits/memory-islands-production-claim-tiers.md` |
+| DOD-01 supported surface is explicit | pass | [Supported surface], [Memory claim tiers] |
 | DOD-02 supported safe surface rejects scoped memory leaks, use-after-free, and double-free before lowering | pass | `compiler/internal/validation`, `compiler/internal/plir`, `compiler/internal/memoryfacts` focused gate |
 | DOD-03 scoped islands have deterministic cleanup semantics | pass | `core.island_free`, `core.island_reset`, PLIR lifetime checks, sanitizer report |
 | DOD-04 `IslandID`, `Epoch`, and provenance exist where memory identity matters | pass | `compiler/internal/memoryfacts`, `compiler/internal/plir`, release `memory-report.json` |
@@ -37,6 +37,9 @@ repository goal.
 | DOD-21 non-goals are explicit | pass | Nonclaims section below and claim-tier audit |
 | DOD-22 final audit contains exact command evidence from this live repo with `.git` | pass | This file plus command table below |
 | DOD-23 final release evidence is target-scoped to Linux-x64 | pass | `targets.json`, release scope doc, final-linux-x64 report directory |
+
+[Supported surface]: ../spec/core/current_supported_surface.md
+[Memory claim tiers]: memory-islands-production-claim-tiers.md
 
 ## Final Artifacts
 

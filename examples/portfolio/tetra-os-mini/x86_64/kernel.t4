@@ -1,5 +1,7 @@
 module kernel
 
+import lib.sys.minislab as slab
+
 repr(C) struct InterruptStackFrame:
     instruction_pointer: u64
     code_segment: u64
@@ -14,6 +16,7 @@ repr(C) struct InterruptStackFrame:
 var driver_page_marker: i32
 
 @section(".text.irq")
+@no_mangle
 @interrupt
 func pit_irq(frame: *const InterruptStackFrame) -> void
 uses mmio
@@ -66,6 +69,12 @@ func kernel_main() -> void
 uses mmio:
     uart_init()
     uart("Tetra UART ready\r\n")
+    if !slab.exercise(0x181000u64 as usize):
+        uart("Tetra slab failed\r\n")
+        unsafe:
+            core.port_out_u32(0xf4u16, 1u32)
+        return
+    uart("Tetra slab passed\r\n")
     unsafe:
         let tick = 0x180000u64 as usize
         core.mmio_write_u8(tick, 0u8)

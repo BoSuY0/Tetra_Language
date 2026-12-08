@@ -1,3 +1,7 @@
+module kernel
+
+import lib.sys.minislab as slab
+
 func uart(message: String) -> void
 uses mmio:
     for byte in message:
@@ -32,6 +36,12 @@ uses mmio:
 
 func main() -> i32
 uses mmio:
+    // The QEMU virt board maps guest RAM from 0x40000000. Reserve this page
+    // for the slab, separate from the image and the startup stack.
+    if !slab.exercise(0x41000000u64 as usize):
+        uart("Tetra slab failed\r\n")
+    else:
+        uart("Tetra slab passed\r\n")
     if check_gic():
         uart("Tetra ARM64 PL011 and GIC OK\r\n")
     else:

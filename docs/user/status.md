@@ -3,7 +3,7 @@
 Status: user-facing release status summary for the current branch.
 
 The current public profile is `v0.4.0`. Treat this page as a navigation layer;
-the release-truth documents remain `docs/spec/current_supported_surface.md` and
+the release-truth documents remain `docs/spec/core/current_supported_surface.md` and
 `docs/spec/v0_4_scope.md`.
 
 ## Candidate Status
@@ -17,7 +17,7 @@ The current branch carries `v0.4.0` release evidence:
 
 The selected production objective is Linux x64. macOS, Windows, and WASM
 runtime claims remain bounded by the target evidence in
-`docs/spec/current_supported_surface.md`.
+`docs/spec/core/current_supported_surface.md`.
 
 ## Supported Today
 
@@ -43,14 +43,14 @@ scope and the areas that remain excluded from current claims.
 
 ## Future Work
 
-`docs/spec/v1_scope.md` is the future major-release contract. It must not be
+`docs/spec/flow/v1_scope.md` is the future major-release contract. It must not be
 read as current `v1.0.0` readiness while the branch remains on `v0.4.0`.
 
 ## Where To Go Next
 
 - Start here: `docs/user/getting_started.md`
 - Commands: `docs/user/cli_cheatsheet.md`
-- Current truth: `docs/spec/current_supported_surface.md`
+- Current truth: `docs/spec/core/current_supported_surface.md`
 - v0.4 release notes: `docs/release-notes/v0_4_0.md`
 - Examples: `docs/user/examples_index.md`
 - Troubleshooting: `docs/user/troubleshooting.md`

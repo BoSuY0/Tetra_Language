@@ -69,6 +69,29 @@ static int verify_ring(void)
 	return 0;
 }
 
+static int load_dependencies(void)
+{
+	FILE *list = fopen("/modules.list", "r");
+	char path[128];
+	if (!list)
+		return 1;
+	while (fgets(path, sizeof(path), list)) {
+		char *end = strchr(path, '\n');
+		if (!end) {
+			fclose(list);
+			return 1;
+		}
+		*end = '\0';
+		if (command("/bin/kmod", "insmod", path) != 0) {
+			fclose(list);
+			return 1;
+		}
+	}
+	int failed = ferror(list);
+	fclose(list);
+	return failed;
+}
+
 int main(void)
 {
 	int out, failed = 1;
@@ -95,13 +118,17 @@ int main(void)
 		goto done;
 	}
 	setenv("LD_LIBRARY_PATH", "/lib:/lib64:/usr/lib:/usr/lib64", 1);
+	if (load_dependencies() != 0)
+		goto done;
 	if (command("/bin/kmod", "insmod", "/tetra_chrdev.ko") != 0)
 		goto done;
 	puts("Tetra module insmod passed");
 	if (verify_ring() != 0)
 		goto done;
+	if (command("/linux-devices", "linux-devices", NULL) != 0)
+		goto done;
 	if (command("/bin/kmod", "rmmod", "tetra_chrdev") != 0 ||
-	    access("/dev/tetra_ring", F_OK) == 0)
+	    access("/dev/tetra_ring", F_OK) == 0 || access("/dev/uio0", F_OK) == 0)
 		goto done;
 	puts("Tetra module rmmod passed");
 	if (command("/linux-userspace-driver", "linux-userspace-driver", NULL) != 0)

@@ -21,8 +21,8 @@ Check the active version:
 ./t version
 ```
 
-The current public release scope is `docs/spec/current_supported_surface.md`.
-Use `docs/spec/v1_scope.md` only as the future major-release contract. Old
+The current public release scope is `docs/spec/core/current_supported_surface.md`.
+Use `docs/spec/flow/v1_scope.md` only as the future major-release contract. Old
 v0.5/v0.6 documents are historical unless they explicitly say otherwise.
 
 ## Run A First Program

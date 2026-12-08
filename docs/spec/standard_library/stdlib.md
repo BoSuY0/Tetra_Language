@@ -1640,6 +1640,100 @@ Function behavior:
   returns `0`. The caller remains responsible for choosing valid readable and writable regions and
   for any overlap assumptions.
 
+## Native files and buffered I/O
+
+`lib.core.io.buffered` wraps a `Reader` or `Writer` with owned byte storage.
+Pass zero for the default capacity. A buffered read can return fewer bytes than
+requested. Call `flush` before closing a buffered writer's inner handle. If
+a flush fails, it retains the unwritten bytes for retry.
+
+`lib.core.fs.copy` copies regular files. It refuses a symlink destination and
+copies onto the same file. If I/O fails after truncation, the destination may
+be partial. `read_to_string` takes a byte limit and rejects invalid UTF-8.
+`map_read_only` maps a byte window that remains readable after the file is
+closed. Do not truncate the file while the window is in use. Call `unmap` when
+finished.
+Use `open_dir` with `close_dir` for a cursor that owns its descriptor.
+`lib.core.fs.path` converts path text to a NUL-terminated byte slice and
+returns lexical directory, name, and suffix ranges.
+
+## Growing collections with scalar elements
+
+`lib.core.collections.vector` provides an owned vector and binary heap.
+`lib.core.collections.deque` provides a circular buffer. `lib.core.collections.hash`
+provides a Robin Hood table and set with automatic growth. Use `new_keyed` or
+`new_key_set` with `HashKey`, which requires hashing and equality, or supply callbacks.
+`lib.core.collections.btree` provides an ordered map with node splits, merges and reuse.
+`lib.core.collections.order` provides in-place heap sort using `Ord` or a comparator.
+
+Vectors, deques, heaps, maps and sets in these modules store `i32`, `u8`, `u16` or `bool`.
+The memory runtime releases their backing slices. These constructors do not admit
+elements with managed ownership or `Drop`. The stable caller-owned views remain available.
+
+`lib.core.collections.owned_btree` stores flat entries with an owned key or value in a growing
+B-tree. Its keys implement `Ord`. Use `entry` and `insert` to move both fields into the map.
+`get` borrows an entry. An equal key replaces and drops the old entry. `remove` drops the key
+and value and reports whether the key existed. `each` visits borrowed entries in key order.
+End all entry borrows before changing the map.
+
+## Transcendental math and decimal conversion
+
+`lib.core.math.real` implements `exp`, `log`, `pow`, `sin`, `cos`, and `tan` for `f32`
+and `f64` without a system math library. It reduces large trigonometric arguments
+with a fixed-point approximation of `2/pi`. `lib.core.math` provides integer square
+roots rounded down and integer powers that report overflow.
+
+`lib.core.string.parse_f64` accepts a decimal significand, an optional sign, and an
+optional decimal exponent. It rounds to the nearest binary64 value with ties to even.
+It rejects malformed text, non-finite literals, and overflow. It preserves the sign
+when a value rounds to zero.
+
+## Owned text and command-line arguments
+
+`lib.core.string` validates UTF-8 before returning owned `String` data. Check `status`
+on the result of `from_utf8`, `to_string`, `concat`, or `replace`. `next_split` returns
+byte ranges into the input. `StringBuf` writes fail if the buffer is full; use
+`copy_with_capacity` to grow it.
+
+With Memory Runtime V2, `lib.core.os.args()` returns owned UTF-8 strings, including the program
+name and empty arguments. On malformed UTF-8 or an I/O error it returns an empty list. Use
+`lib.core.os.args_into` to read the original bytes. `lib.core.cli` parses long flags, short flag
+groups, attached values, and `--`. Call `take_value` only for a flag that expects a value.
+
+## Native processes
+
+`lib.core.process` runs an executable path with explicit arguments. It uses the
+system link lane on Linux x86-64 with process descriptor support. Set child
+variables with `env`, or disable inheritance with `inherit_environment`.
+Synchronize inheritance with other environment access. A child handle owns its
+requested pipe descriptors. Close each pipe after use and call `wait` to reap
+the child. `kill` uses the process descriptor, so it cannot signal a later
+process that has reused the same PID.
+
+`lib.core.process.capture.output` closes stdin and reads stdout and stderr into
+separate caller buffers. If the capture times out or fills either buffer, it
+stops and reaps the child. Discard partial output when the result reports an
+error.
+
+## Native synchronization
+
+Linux x86-64 applications can link `lib.core.sync.thread` with `cc` and `pthread`. The
+entry point follows the C ABI. Keep its input and any shared state live until `join` returns.
+
+`lib.core.sync.locks` provides a mutex, reader/writer lock, and condition variable.
+`lib.core.sync.primitives` provides a reusable barrier and once-only initialization.
+`lib.core.sync.mpsc` provides a bounded channel. These modules use Linux private futexes
+and 32-bit atomics from the system's `libatomic`; link with `-l atomic`.
+
+`lib.core.sync.native_futex` uses built-in 32-bit atomics in authenticated Linux x86-64
+programs. Give it aligned, zeroed byte storage of at least `SIZE` bytes. The atomic
+operations check the alignment and extent of the borrowed storage before access.
+
+Locks protect caller-owned cells. The channel transfers pointers to caller-owned
+messages. A sender must not change a queued message, and the last user must release it.
+After all users stop, close each handle once. `close_send` wakes waiting senders and lets
+the receiver drain the queue before it returns `END`.
+
 ## `lib.core.net`
 
 `lib.core.net` is a stable capability-bound Linux TCP socket client/server I/O slice covered by
@@ -1692,6 +1786,31 @@ byte-buffer serialization helpers live in `lib.core.json`.
 For verifier stability: `lib.core.networking` remains endpoint policy only and is not an alias for
 sockets.
 
+## Native digests and key derivation
+
+`lib.core.crypto.random` fills a byte range from Linux `getrandom`.
+`lib.core.crypto.sha256` and `lib.core.crypto.sha512` provide native digests and
+HMAC. Allocate each module's `WORK_BYTES` for its scratch buffer, separate from
+the input and output. The helpers zero that buffer after a successful call.
+
+`lib.core.crypto.hkdf` provides HKDF-SHA-256 extract, expand, and derive
+operations. Use an empty salt when no salt is available. Expand accepts the
+32-byte key from extract and derives up to 8160 bytes. Use distinct info values
+when you derive keys for different uses.
+
+`lib.core.crypto.chacha20_poly1305` and `lib.core.crypto.aes256_gcm` seal and open
+messages with a 32-byte key and a 12-byte nonce. Never reuse a nonce with the
+same key. Seal appends a 16-byte tag. Open checks the tag and all associated
+data before writing any plaintext. Exact in-place input and output are
+permitted. Keep the key, nonce, associated data, and scratch buffer outside the
+output.
+
+`lib.core.crypto.ed25519` derives public keys, signs messages, and verifies
+signatures. Generate a 32-byte seed with `generate_seed` and keep it private.
+Use a separate workspace for each concurrent operation. Close the workspace
+when finished. Verification requires a canonical signature and a non-identity
+public key of prime order.
+
 ## `lib.core.json`
 
 `lib.core.json` is a stable executable JSON helper module covered by
@@ -1706,6 +1825,18 @@ is not part of the stable `lib.core.json` Tetra-source surface.
 
 For verifier stability: callers own destination buffer capacity. Writer helpers return the next byte
 index after the encoded JSON payload.
+
+`lib.core.json.stream` reads whitespace-separated values from a `Reader`. It
+retains bytes it reads ahead and uses caller-provided document and token
+buffers. It waits for a separator or EOF before returning a value. An invalid
+value, an input error, or insufficient capacity stops the stream.
+
+`lib.core.json.value` parses one document into `JsonValue` tokens backed by the
+input bytes and a caller-owned table. `lib.core.json.codec` provides the same
+parser for bounded wire buffers, including programs linked with system TLS.
+Keep the document and token buffers unchanged while using the token offsets.
+The codec can serialize a validated subtree, decode string escapes, and escape
+UTF-8 text to write a JSON string. The caller sets input and token limits.
 
 ## `lib.core.http`
 
@@ -1727,6 +1858,27 @@ without allocating on the hot path. That internal API is not a new stable `lib.c
 
 For verifier stability: callers own destination buffer capacity. Writer helpers return the next byte
 index after the encoded HTTP payload.
+
+`lib.core.http.message` and `lib.core.http.encode` parse and write bounded
+HTTP heads in caller-owned wire buffers. The parser rejects conflicting
+framing fields, unsupported transfer codings, invalid header fields, and
+obsolete line folding. Request paths use origin form or the `OPTIONS *` form.
+Header names are case-insensitive. Query lookup percent-decodes one value and
+rejects duplicate keys.
+
+On Linux x86-64, `lib.core.http.session` provides HTTP/1.1 client and origin
+server connections over TCP or TLS 1.3. Build with `--linker=cc -l ssl -l crypto`.
+For HTTPS, supply an endpoint and a DNS name for TLS host verification. Set
+`Limits` to bound the head, decoded body, and time for each message. Read and
+write fixed or chunked bodies in parts, or use the fixed-body convenience
+functions. Finish the body before reusing a session. Call `disconnect` after
+a complete exchange or `close` to abort. The application owns SIGPIPE handling
+when it uses OpenSSL. The session API does not follow redirects or resolve DNS.
+
+`examples/stdlib/https_json_client.tetra` and
+`examples/stdlib/https_json_server.tetra` exercise a JSON API backed by TLS and
+SCRAM PostgreSQL queries. The integration test also checks the server with an
+independent HTTP client and can run against a local PostgreSQL wire peer.
 
 ## `lib.core.postgres`
 
@@ -1766,6 +1918,25 @@ DB endpoint rows and honest local runtime/PostgreSQL measurement evidence only; 
 external TechEmpower leaderboard result, no external production database claim, no production
 database benchmark
 claim, no measured speed comparison claim, and no source-level full driver API promotion.
+
+On Linux x86-64, `lib.core.postgres.client` provides a separate Tetra driver for
+a single connection. It verifies the TLS host and trust chain, requires TLS 1.3
+and SCRAM-SHA-256, and uses PostgreSQL extended queries for text and null
+parameters. Supply prepared password bytes and a TLS context from `lib.core.tls`.
+Use `next_row` to read results or drain to the next ready state. Call `close` on
+the connection and `close_parameters` on each parameter buffer. This module
+does not pool connections. The system link lane requires OpenSSL (`ssl` and
+`crypto`). `examples/stdlib/postgres_tls.tetra` shows the connection and query
+flow, tested against a disposable PostgreSQL cluster.
+
+`lib.core.postgres.pool` opens a bounded set of sessions for one worker or
+serialized callers. `open` takes ownership of the TLS context. The pool retains
+no password. `checkout` returns a lease without waiting. After the caller reads
+the query results, `release` rolls back any open transaction and resets session
+state before sharing the connection. It discards connections with unfinished
+results or failed resets. `replenish` replaces vacant connections for the same
+endpoint, host, role, and database. `close` closes every session and invalidates
+all leases. Do not copy an open pool.
 
 ## Generated Docs Rendering Policy
 

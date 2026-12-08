@@ -105,10 +105,21 @@ func buildPrivacyFixture(t *testing.T, dir, module, source string) *compiler.Obj
 	if err := os.WriteFile(src, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := compiler.BuildFileWithStatsOpt(src, objPath, "linux-x64", compiler.BuildOptions{
-		Jobs: 1, Emit: compiler.EmitObject, ProjectRoot: dir,
-	}); err != nil {
-		t.Fatal(err)
+	if installed := os.Getenv("TETRA_PHASE9_COMPILER"); installed != "" {
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+		command := exec.CommandContext(ctx, installed,
+			"build", "--target", "linux-x64", "--emit", "tobj", "-o", objPath, src)
+		command.Dir = dir
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("installed compiler: %v: %s", err, output)
+		}
+	} else {
+		if _, err := compiler.BuildFileWithStatsOpt(src, objPath, "linux-x64", compiler.BuildOptions{
+			Jobs: 1, Emit: compiler.EmitObject, ProjectRoot: dir,
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	obj, err := compiler.ReadObject(objPath)
 	if err != nil {

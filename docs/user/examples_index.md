@@ -1,7 +1,7 @@
 # Examples Index
 
 Status: release-covered examples index. The current support boundary is
-`docs/spec/current_supported_surface.md`. Validate with:
+`docs/spec/core/current_supported_surface.md`. Validate with:
 
 ```sh
 ./tetra smoke --list --format=json > reports/smoke-list-linux-x64.json
@@ -25,7 +25,7 @@ before treating the rendering difference as drift.
 ## Surface Claim Tier Notes
 
 Surface examples use the claim tiers from
-`docs/spec/current_supported_surface.md`: `PROD_STABLE_SCOPED`,
+`docs/spec/core/current_supported_surface.md`: `PROD_STABLE_SCOPED`,
 `BETA_TARGET_HOST`, `EXPERIMENTAL`, `UNSUPPORTED`, and `NONCLAIM`. In this
 index, release-supported examples are current only inside the bounded
 `surface-v1-linux-web` evidence scope, experimental Block/Morph entries remain
@@ -1151,7 +1151,7 @@ Use these notes to separate unsupported profile boundaries from real regressions
   registry promotes generic structs to `current`.
 - Enum payload constructor/match examples are current only for the narrow
   positional match/catch/if-let slice recorded in
-  `docs/spec/current_supported_surface.md`.
+  `docs/spec/core/current_supported_surface.md`.
 
 ### Safety/runtime examples (`V020-0731..0735`)
 

@@ -89,7 +89,7 @@ sources.
 ```
 
 The current target truth is documented in
-`docs/spec/current_supported_surface.md`.
+`docs/spec/core/current_supported_surface.md`.
 In JSON target reports, `run_supported` means `tetra run --target <triple>` is
 runnable in the current environment. Native targets require a matching host.
 `wasm32-wasi` becomes `run_supported: true` when a supported WASI runner is

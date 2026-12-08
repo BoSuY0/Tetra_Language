@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0
 #include <linux/fs.h>
 #include <linux/miscdevice.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/uaccess.h>
+#include <linux/uio_driver.h>
 
 enum { RING_CAPACITY = 256 };
 static DEFINE_MUTEX(ring_lock);
@@ -98,13 +100,41 @@ static struct miscdevice driver = {
 	.mode = 0600,
 };
 
+/* Export a separate zeroed page through UIO. It never aliases the ring. */
+static struct uio_info ring_uio = {
+	.name = "tetra-ring",
+	.version = "1",
+	.irq = UIO_IRQ_NONE,
+};
+
 static int __init tetra_init(void)
 {
-	return misc_register(&driver);
+	int status = misc_register(&driver);
+	unsigned long shared;
+
+	if (status)
+		return status;
+	shared = get_zeroed_page(GFP_KERNEL);
+	if (!shared) {
+		misc_deregister(&driver);
+		return -ENOMEM;
+	}
+	*(u32 *)shared = 0x54455452;
+	ring_uio.mem[0].addr = shared;
+	ring_uio.mem[0].size = PAGE_SIZE;
+	ring_uio.mem[0].memtype = UIO_MEM_LOGICAL;
+	status = uio_register_device(driver.this_device, &ring_uio);
+	if (status) {
+		free_page(shared);
+		misc_deregister(&driver);
+	}
+	return status;
 }
 
 static void __exit tetra_exit(void)
 {
+	uio_unregister_device(&ring_uio);
+	free_page(ring_uio.mem[0].addr);
 	misc_deregister(&driver);
 }
 

@@ -5,6 +5,13 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../../.." && pwd)"
 cd "$repo_root"
 
+# Preserve the full release and signoff workflow. This lane is the bounded
+# local portfolio check that precedes it.
+if [[ ${1:-} == --phase9 ]]; then
+  shift
+  exec timeout --kill-after=5s 895s bash "$script_dir/phase9-local.sh" "$@"
+fi
+
 report_dir=""
 release_version="v1.0.0"
 release_artifact="tetra.release.v1_0.gate-report.v1"
@@ -14,6 +21,7 @@ actor_diagnostic_contains="actor declarations currently support state fields and
 usage() {
   cat <<'USAGE'
 Usage: bash scripts/release/v1_0/gate.sh [--report-dir DIR]
+       bash scripts/release/v1_0/gate.sh --phase9 [--candidate] [--report-dir DIR]
 
 Notes:
 - This gate is for the future v1.0.0 release line.

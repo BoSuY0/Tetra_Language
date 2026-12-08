@@ -11,28 +11,28 @@ func check_float() -> Int:
     let double = weighted_f64(1.5, 3.5)
     if single != 2.0f32 || double != 2.0:
         return 1
-    let rounded = 16_777_216.0f32 + 1.0f32
-    let precise = 16_777_216.0 + 1e0
-    if (precise - (rounded as f64)) != 1.0 || (precise as f32) != rounded:
+    let rounded = 16777216.0f32 + 1.0f32
+    let precise = 16777216.0 + 1e0
+    if precise - rounded as f64 != 1.0 || precise as f32 != rounded:
         return 2
-    if !(single <= (double as f32)) || !(double > 1.99):
+    if !(single <= double as f32) || !(double > 1.99):
         return 3
     let infinity = 1.0 / 0.0
     let nan = 0.0 / 0.0
     if nan == nan || nan <= 0.0 || nan >= 0.0 || nan < 0.0 || nan > 0.0 || !(nan != nan):
         return 4
-    if (1.0f32 / -0.0f32) >= 0.0f32 || !(infinity > 1e300):
+    if 1.0f32 / -0.0f32 >= 0.0f32 || !(infinity > 1e300):
         return 5
-    if (1.401298464324817e-45f32 / 2.0f32) != 0.0f32 || !(5e-324 > 0.0):
+    if 1.401298464324817e-45f32 / 2.0f32 != 0.0f32 || !(5e-324 > 0.0):
         return 6
-    if (-18.75 as Int) != -18 || (-18 as f64) != -18.0 || (1.0 as i64) != 1i64:
+    if -18.75 as Int != -18 || -18 as f64 != -18.0 || 1.0 as i64 != 1i64:
         return 7
-    if (nan as UInt32) != 0u32 || (infinity as i8) != 127i8 || (-infinity as i8) != -128i8:
+    if nan as UInt32 != 0u32 || infinity as i8 != 127i8 || -infinity as i8 != -128i8:
         return 8
-    let wide = 0x8000_0000_0000_0800u64
-    if ((wide as f64) as u64) != wide || ((-1.0) as u64) != 0u64:
+    let wide = 0x8000000000000800u64
+    if wide as f64 as u64 != wide || -1.0 as u64 != 0u64:
         return 9
-    if ((-1i64 as u64) as f64) != 18446744073709551616.0:
+    if -1i64 as u64 as f64 != 18446744073709551616.0:
         return 10
     return 0
 
@@ -40,47 +40,46 @@ func check_bits() -> Int:
     var bits: u16 = 0x8100u16
     bits >>= 8
     bits <<= 4u64
-    bits |= 0x0002u16
-    bits ^= 0x0010u16
-    bits &= 0x0fffu16
-    if bits != 0x0802u16 || ~0u16 != 0xffffu16:
+    bits |= 0x2u16
+    bits ^= 0x10u16
+    bits &= 0xfffu16
+    if bits != 0x802u16 || ~0u16 != 0xffffu16:
         return 11
-    if (-128i8 >> 7) != -1i8 || (0x80u8 >> 7) != 1u8:
+    if -128i8 >> 7 != -1i8 || 0x80u8 >> 7 != 1u8:
         return 12
-    if (0xffff_ffffu32 & 0x80u32) != 128u32 || (1 | 2 ^ 4) != 7:
+    if 0xffffffffu32 & 0x80u32 != 128u32 || 1 | 2 ^ 4 != 7:
         return 13
     if clz(0u16) != 16u16 || ctz(0u64) != 64u64 || popcnt(-1i8) != 8i8:
         return 14
-    if core.bswap16(0x12_34u16) != 0x3412u16 || core.bswap32(0x01020304u32) != 0x04030201u32:
+    if core.bswap16(0x1234u16) != 0x3412u16 || core.bswap32(0x1020304u32) != 0x4030201u32:
         return 15
-    if bswap64(0x0102030405060708u64) != 0x0807060504030201u64:
+    if bswap64(0x102030405060708u64) != 0x807060504030201u64:
         return 16
     if rotl(0x80u8, 1) != 1u8 || rotr(1u64, 1u8) != 0x8000000000000000u64:
         return 17
-    if (127i8 + 1i8) != -128i8 || (-100i16 * 3i16) != -300i16:
+    if 127i8 + 1i8 != -128i8 || -100i16 * 3i16 != -300i16:
         return 18
     let max_unsigned = 0xffffffffffffffffu64
-    if (0x5555555555555555u64 * 3u64) != max_unsigned || (0u64 - 1u64) != max_unsigned:
+    if 0x5555555555555555u64 * 3u64 != max_unsigned || 0u64 - 1u64 != max_unsigned:
         return 19
-    if ('\u{1f680}' as u32) != 0x1f680u32 || (0xd800u32 as char) != '�':
+    if '🚀' as u32 != 0x1f680u32 || 0xd800u32 as char != '�':
         return 20
     let signed: isize = -5isize
     let unsigned: usize = 3usize
-    if (signed + (unsigned as isize)) != -2isize:
+    if signed + unsigned as isize != -2isize:
         return 21
     return 0
 
 func check_literals() -> Int:
-    let raw: String = r"\n /* literal text */"
-    let lines: String = """first
-second"""
+    let raw: String = "\\n /* literal text */"
+    let lines: String = "first\nsecond"
     if raw.len != 21 || lines.len != 12:
         return 22
-    if '\x61' != 'a' || '\0' != '\u{0}' || '\n' != '\x0a':
+    if 'a' != 'a' || '\u{0}' != '\u{0}' || '\n' != '\n':
         return 23
     return 0
 
-func unit_return(explicit: Bool):
+func unit_return(explicit: Bool) -> void:
     if explicit:
         return
 

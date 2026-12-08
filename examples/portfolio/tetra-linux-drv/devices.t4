@@ -1,0 +1,81 @@
+module devices
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+repr(C, packed) struct QueueLength:
+    bytes: u32
+
+func open_device(path: String, flags: Int) -> i64
+uses io:
+    unsafe:
+        return linux.openat(linux.AT_FDCWD as i64, path.ptr as *const u8, flags as u64, 0u32)
+
+func query_ring() -> Bool
+uses io:
+    let fd = open_device("/dev/tetra_ring\x00", linux.O_RDWR | linux.O_CLOEXEC)
+    if fd < 0i64:
+        return false
+    defer:
+        linux.close(fd)
+    var scratch = wire.allocate(32)
+    defer:
+        wire.close(scratch)
+    if scratch.status != 0:
+        return false
+    let data = "driver"
+    unsafe:
+        if linux.write(fd, data.ptr as *const u8, data.len as usize) != data.len as i64:
+            return false
+        let length = wire.write_ptr(scratch, 0, 4) as *mut QueueLength
+        if linux.ioctl(fd, 0x80045401u64, length as usize) != 0i64:
+            return false
+        if length.read().bytes != data.len as u32:
+            return false
+        if linux.read(fd, wire.write_ptr(scratch, 0, 32), 32usize) != data.len as i64:
+            return false
+    return wire.equals_text(scratch, 0, data)
+
+func query_uio() -> Bool
+uses io, mmio:
+    let fd = open_device("/dev/uio0\x00", linux.O_CLOEXEC)
+    if fd < 0i64:
+        return false
+    defer:
+        linux.close(fd)
+    let page = linux.mmap(
+        0usize,
+        4096usize,
+        linux.PROT_READ as u64,
+        linux.MAP_SHARED as u64,
+        fd,
+        0u64
+    )
+    if page < 0i64:
+        return false
+    defer:
+        linux.munmap(page as usize, 4096usize)
+    unsafe:
+        let value = core.volatile_read<u32>(page as usize as *const u32)
+        return value == 0x54455452u32
+
+func query_vfio() -> Bool
+uses io:
+    let fd = open_device("/dev/vfio/vfio\x00", linux.O_CLOEXEC)
+    if fd < 0i64:
+        return false
+    defer:
+        linux.close(fd)
+    // VFIO_GET_API_VERSION reads the ABI version. No device is attached.
+    return linux.ioctl(fd, 0x3b64u64, 0usize) == 0i64
+
+func main() -> Int
+uses io, mmio:
+    if !query_ring():
+        return 1
+    if !query_uio():
+        return 2
+    if !query_vfio():
+        return 3
+    print("Tetra ring I/O, UIO mmap, and VFIO ABI passed\n")
+    return 0

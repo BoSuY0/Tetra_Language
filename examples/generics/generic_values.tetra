@@ -1,15 +1,5 @@
 module examples.generics.generic_values
 
-struct Box<T>:
-    value: T
-
-struct Outer<T>:
-    inner: Box<T>
-
-struct Node<T>:
-    value: T
-    next: *const Node<T>
-
 enum Option<T>:
     case Some(T)
     case None
@@ -20,6 +10,16 @@ enum Result<T, E>:
 
 enum Failure:
     case empty
+
+struct Box<T>:
+    value: T
+
+struct Outer<T>:
+    inner: Box<T>
+
+struct Node<T>:
+    value: T
+    next: *const Node<T>
 
 struct Writer:
     value: Int
@@ -37,15 +37,14 @@ extension Writer:
     func read(self: Writer) -> Int:
         return self.value
 
-impl Writer: Readable:
-    type Item = Int
-
 extension<T> Box<T>:
     func new(value: T) -> Box<T>:
-        return Box<T>{value: value}
-
+        return Box<T>(value: value)
     func marker(self: Box<T>) -> Int:
         return 42
+
+impl Writer: Readable:
+    type Item = Int
 
 impl<T: Readable> Box<T>: Marked
 
@@ -63,24 +62,24 @@ func seven<T>() -> T:
 
 func wide_result(value: Result<f64, Int>) -> Int:
     match value:
-        case Result<f64, Int>.Ok(n):
-            return n as Int
-        case Result<f64, Int>.Err(error):
-            return error
+    case Result<f64,Int>.Ok(n):
+        return n as Int
+    case Result<f64,Int>.Err(error):
+        return error
 
 func unpack(r: Result<Option<Int>, Failure>) -> Int:
     match r:
-        case Result<Option<Int>, Failure>.Ok(option):
-            match option:
-                case Option<Int>.Some(value):
-                    return value
-                case Option<Int>.None:
-                    return -2
-        case Result<Option<Int>, Failure>.Err(failure):
-            return -1
+    case Result<Option<Int>,Failure>.Ok(option):
+        match option:
+        case Option<Int>.Some(value):
+            return value
+        case Option<Int>.None:
+            return -2
+    case Result<Option<Int>,Failure>.Err(failure):
+        return -1
 
 func main() -> Int:
-    let first = Outer<Int>{inner: Box<Int>.new(42)}
+    let first = Outer<Int>(inner: Box<Int>.new(42))
     let item = Writer(value: first.inner.value)
     let value = same<Int>(read_value(item))
     if sizeof(Node<Int>) < sizeof(Int) + sizeof(ptr):
@@ -88,7 +87,7 @@ func main() -> Int:
     let result = Result<Option<Int>, Failure>.Ok(Option<Int>.Some(value))
     if unpack(result) != 42:
         return 2
-    if unpack(Result<Option<Int>, Failure>.Ok(Option<Int>.None)) != -2:
+    if unpack(Result<Option<Int>, Failure>.Ok(Option<Int>.None())) != -2:
         return 3
     let boxed = Box<Writer>.new(item)
     if get_marker(boxed) != 42:

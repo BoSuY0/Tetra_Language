@@ -56,7 +56,8 @@ not close the row.
     reviewer/date
 
 - **Item:** Privacy/consent/resource-budget release decision is reviewed
-  - **Evidence source:** `docs/spec/effects_capabilities_privacy_v1.md`; `docs/spec/v1_scope.md`
+  - **Evidence source:** `docs/spec/effects_capabilities_privacy_v1.md`;
+    `docs/spec/flow/v1_scope.md`
   - **Command:** `go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`; `go run
     ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
   - **Required evidence fields:** commit, both exit codes, resource-budget decision, reviewer/date

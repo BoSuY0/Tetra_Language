@@ -4,7 +4,7 @@ Status: recommended reading order for new users of the current `v0.4.0` profile.
 
 This path uses existing release-covered examples and avoids claiming future
 `v1.0.0` features as current support. The current support boundary is
-`docs/spec/current_supported_surface.md`.
+`docs/spec/core/current_supported_surface.md`.
 
 ## Path
 

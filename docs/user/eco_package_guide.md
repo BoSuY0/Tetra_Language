@@ -5,7 +5,7 @@ Status: user guide for `v0.4.0` Eco/Todex workflows.
 This guide describes what is release-covered today for local capsule/package
 work plus the constrained HTTP TetraHub fetch contract. It does not claim a
 distributed mesh, a hosted production TetraHub service, or global trust
-federation. The current support boundary is `docs/spec/current_supported_surface.md`.
+federation. The current support boundary is `docs/spec/core/current_supported_surface.md`.
 
 Terminology note:
 - `Capsule.t4` / `Tetra.capsule` in this guide are Eco project/package manifest
@@ -209,4 +209,4 @@ env TETRA_TEST_ALL_RELEASE_VERSION="$release_version" bash scripts/ci/test-all.s
 ```
 
 That command is invoked by the active release gate named in
-`docs/spec/current_supported_surface.md`.
+`docs/spec/core/current_supported_surface.md`.

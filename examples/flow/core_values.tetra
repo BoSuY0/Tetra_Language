@@ -28,34 +28,34 @@ func target_check() -> Int:
     return 32
 
 func apply_scale(p: Pair) -> Count:
-    return p.0 + (p.1 as Count)
+    return p.0 + p.1 as Count
 
 func describe(text: String) -> Int:
     return match text:
-        case "alpha" | "β":
-            1
-        case "gamma":
-            2
-        case _:
-            0
+    case "alpha" | "β":
+        1
+    case "gamma":
+        2
+    case _:
+        0
 
 func sample(packet: Packet) -> Int:
     match packet:
-        case Packet.measured(Measurement.reading((4..=8, ratio))) if ratio > 1.0:
-            return 1
-        case Packet.measured(Measurement.absent):
-            return 2
-        case Packet.measured(Measurement.reading(_)):
-            return 3
-        case _:
-            return 0
+    case Packet.measured(Measurement.reading((4..=8, ratio))) if ratio > 1.0:
+        return 1
+    case Packet.measured(Measurement.absent):
+        return 2
+    case Packet.measured(Measurement.reading(_)):
+        return 3
+    case _:
+        return 0
 
 func count_class(n: Count) -> Int:
     return match n:
-        case -1 | 2..<5:
-            1
-        case _:
-            0
+    case -1 | 2..<5:
+        1
+    case _:
+        0
 
 func local_capture() -> Int:
     var total: Count = 1
@@ -91,7 +91,7 @@ func main() -> Int:
         return 6
     if count_class(-1) != 1 || count_class(4) != 1 || count_class(5) != 0:
         return 7
-    if target_check() != (sizeof(usize) as Int) * 8:
+    if target_check() != sizeof(usize) as Int * 8:
         return 8
     let byte_value: u8 = 255
     if byte_value * 256 != 65280 || byte_value > 256:

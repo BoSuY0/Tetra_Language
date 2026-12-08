@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule TetraStudioNative:
+    id "tetra://examples/tetra-studio-native"
+    version "0.1.0"
+    entry "main.t4"
+    target "linux-x64"
+    permission "io"

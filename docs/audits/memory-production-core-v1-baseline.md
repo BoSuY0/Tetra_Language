@@ -211,7 +211,7 @@ pointer safety, full target parity, or fastest-language performance.
 - Claim: linux-x64 has runtime-backed memory evidence.
 - Boundary: other targets are build/lower/artifact scoped unless separately
   validated.
-- Evidence: `docs/spec/current_supported_surface.md` and
+- Evidence: `docs/spec/core/current_supported_surface.md` and
   `docs/spec/runtime_abi.md`.
 
 ### Fuzz/Stress Coverage

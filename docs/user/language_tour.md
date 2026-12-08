@@ -33,7 +33,7 @@ selected public names through the current module.
 ## Types
 
 The current profile supports the subset described in
-`docs/spec/current_supported_surface.md`. It includes static monomorphized
+`docs/spec/core/current_supported_surface.md`. It includes static monomorphized
 generic functions, static protocol conformance, static protocol-bound generic
 validation, and positional enum payload match/catch/if-let support. Full generic
 struct support, dynamic protocol dispatch, full first-class callable semantics,
@@ -50,11 +50,11 @@ the release gate has evidence for it.
 
 Function types, callable Level 1/Level 2, and selected safe first-class
 callable behavior are current only within the bounded scope described by
-`docs/spec/current_supported_surface.md`, `docs/generated/manifest.json`, and
+`docs/spec/core/current_supported_surface.md`, `docs/generated/manifest.json`, and
 `compiler/features.go`. Anything outside that bounded scope remains future.
 
 For a compact map of current and excluded `v0.4.0` behavior, see
-`docs/spec/current_supported_surface.md` and `docs/release-notes/v0_4_0.md`.
+`docs/spec/core/current_supported_surface.md` and `docs/release-notes/v0_4_0.md`.
 
 ## Diagnostics
 
