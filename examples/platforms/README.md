@@ -32,8 +32,10 @@ llvm-readobj --file-headers --sections --coff-basereloc --coff-imports --unwind 
   "$out/windows-x64.exe"
 ```
 
-The Windows service fixture starts an OS thread, allocates memory with the OS
-heap, gets random bytes from BCrypt, and posts and retrieves a Winsock IOCP event.
+The Windows service fixture shares an OS heap buffer with a native thread and
+gets random bytes from BCrypt. It receives a UDP datagram on an ephemeral
+loopback port. It checks both a user-posted packet and the completion packet
+from the pending Winsock receive, including the byte count, key, and request.
 
 ```bash
 ./tetra build --target windows-x64 -o "$out/windows-native.exe" \

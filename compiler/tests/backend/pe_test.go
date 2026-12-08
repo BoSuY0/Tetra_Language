@@ -86,9 +86,14 @@ func TestWindowsNativeIOAndThreadImports(t *testing.T) {
 	info := parsePEInfo(t, raw)
 	imports := readPEImports(t, raw, info)
 	for dll, names := range map[string][]string{
-		"KERNEL32.dll": {"CreateThread", "GetExitCodeThread", "HeapAlloc", "HeapFree",
-			"CreateIoCompletionPort", "GetQueuedCompletionStatus"},
-		"WS2_32.dll": {"WSAStartup", "WSASocketW", "closesocket"},
+		"KERNEL32.dll": {
+			"CreateThread", "GetExitCodeThread", "WaitForSingleObject", "HeapAlloc", "HeapFree",
+			"CreateIoCompletionPort", "GetQueuedCompletionStatus", "PostQueuedCompletionStatus",
+		},
+		"WS2_32.dll": {
+			"WSAStartup", "WSASocketW", "WSARecv", "WSASend", "WSAGetLastError",
+			"bind", "connect", "getsockname", "closesocket",
+		},
 		"BCRYPT.dll": {"BCryptGenRandom"},
 	} {
 		for _, name := range names {

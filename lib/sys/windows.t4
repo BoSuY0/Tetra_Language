@@ -1,6 +1,23 @@
 // Native Windows x64 bindings. Callers own handles and the buffers passed to the OS.
 module lib.sys.windows
 
+pub repr(C) struct SocketBuffer:
+    length: u32
+    data: *mut u8
+
+// For overlapped socket I/O, keep the request and data live until completion.
+pub repr(C) struct Overlapped:
+    internal: usize
+    internal_high: usize
+    position: u64
+    event: usize
+
+pub const AF_INET: i32 = 2
+pub const SOCK_DGRAM: i32 = 2
+pub const IPPROTO_UDP: i32 = 17
+pub const WSA_FLAG_OVERLAPPED: i32 = 1
+pub const WSA_IO_PENDING: i32 = 997
+
 pub extern "C":
     func close_handle(handle: usize) -> i32 as CloseHandle uses io, link
 
@@ -60,6 +77,44 @@ pub extern "C":
     func close_socket(handle: usize) -> i32 as closesocket uses io, link
 
 pub extern "C":
+    func socket_error() -> i32 as WSAGetLastError uses io, link
+
+pub extern "C":
+    func bind_socket(socket: usize, address: ptr, bytes: i32) -> i32 as bind uses io, link
+
+pub extern "C":
+    func socket_address(
+        socket: usize,
+        address: ptr,
+        bytes: *mut i32
+    ) -> i32 as getsockname uses io, link
+
+pub extern "C":
+    func connect_socket(socket: usize, address: ptr, bytes: i32) -> i32 as connect uses io, link
+
+pub extern "C":
+    func recv_socket(
+        socket: usize,
+        buffers: *mut SocketBuffer,
+        count: u32,
+        received: *mut u32,
+        flags: *mut u32,
+        request: *mut Overlapped,
+        completion: ptr
+    ) -> i32 as WSARecv uses io, link
+
+pub extern "C":
+    func send_socket(
+        socket: usize,
+        buffers: *mut SocketBuffer,
+        count: u32,
+        sent: *mut u32,
+        flags: u32,
+        request: *mut Overlapped,
+        completion: ptr
+    ) -> i32 as WSASend uses io, link
+
+pub extern "C":
     func completion_port(
         handle: usize,
         port: usize,
@@ -83,3 +138,6 @@ pub extern "C":
         overlapped: *mut ptr,
         timeout_ms: u32
     ) -> i32 as GetQueuedCompletionStatus uses io, link
+
+pub func is_valid_socket(handle: usize) -> Bool:
+    return handle != 0xffffffffffffffffusize
