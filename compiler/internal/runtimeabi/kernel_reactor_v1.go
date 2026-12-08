@@ -2628,7 +2628,7 @@ func (model *KernelBlockingDescriptorModelV1) CompleteV1(
 				result.OpenedRawFD,
 				model.Descriptor.FDCapabilityHandle,
 			); err != nil {
-				_ = closeRuntimeFD(int(result.OpenedRawFD))
+				_ = syscall.Close(int(result.OpenedRawFD))
 				return fmt.Errorf("KBLOCK1149 OPENAT2 registration bind failed: %w", err)
 			}
 			if err := model.file.InstallReservedV1(result.OpenedRawFD, 0); err != nil {
@@ -2636,7 +2636,7 @@ func (model *KernelBlockingDescriptorModelV1) CompleteV1(
 					model.Descriptor.FDCapabilityHandle,
 					result.OpenedRawFD,
 				)
-				_ = closeRuntimeFD(int(result.OpenedRawFD))
+				_ = syscall.Close(int(result.OpenedRawFD))
 				return fmt.Errorf("KBLOCK1160 OPENAT2 output install failed: %w", err)
 			}
 			model.outputInstalled = true
@@ -4729,7 +4729,7 @@ func closeObservedAncillaryRightsV1(records []IPCAncillaryRecordV1) {
 	for _, record := range records {
 		if record.Level == IPCSocketLevelV1 && record.Type == IPCSCMRightsTypeV1 && record.FD >= 0 {
 			// One close syscall per observed right. Never retry, including EINTR.
-			_ = closeRuntimeFD(int(record.FD))
+			_ = syscall.Close(int(record.FD))
 		}
 	}
 }

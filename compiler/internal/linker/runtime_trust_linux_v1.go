@@ -59,20 +59,6 @@ func LinkLinuxX64RuntimeTrustV1(
 	return linkLinuxX64RuntimeTrustWithSourceV1(objects, mainName, profile, nil)
 }
 
-// LinkLinuxX64RuntimeTrustDebug keeps debug metadata separate from the image
-// that was checked for runtime trust. Its addresses refer to the final link.
-func LinkLinuxX64RuntimeTrustDebug(
-	objects []*tobj.Object,
-	mainName string,
-	profile runtimeobjecttrust.ProfileV1,
-) (*elf.Image, *elf.DebugInfo, error) {
-	var debug *elf.DebugInfo
-	image, err := linkLinuxX64RuntimeTrustWithNOBITSChoiceV3(
-		objects, mainName, profile, nil, nil, runtimeTrustRootV1, nil, &debug,
-	)
-	return image, debug, err
-}
-
 func linkLinuxX64RuntimeTrustWithSourceV1(
 	objects []*tobj.Object,
 	mainName string,
@@ -117,7 +103,6 @@ func linkLinuxX64RuntimeTrustWithNOBITSChoiceV3(
 	frozenOut **elf.FrozenLinuxX64V3,
 	rootChoice runtimeTrustRootChoiceV2,
 	nobitsSelection *runtimeTrustNOBITSSelectionV3,
-	debugOut ...**elf.DebugInfo,
 ) (*elf.Image, error) {
 	if nobitsSelection != nil &&
 		(closedSource != nil || frozenOut != nil || rootChoice != runtimeTrustRootV1) {
@@ -369,16 +354,6 @@ func linkLinuxX64RuntimeTrustWithNOBITSChoiceV3(
 	}
 	if err := placeRuntimeTrustNOBITSSelectionV3(result, &linked, image, nobitsSelection); err != nil {
 		return nil, err
-	}
-	if len(debugOut) != 0 {
-		debug, err := linkLinuxDebug(objects, result, mainName)
-		if err != nil {
-			return nil, err
-		}
-		if debug == nil {
-			return nil, fmt.Errorf("runtime-trust debug build has no source locations")
-		}
-		*debugOut[0] = debug
 	}
 	if finalRX != nil {
 		frozen, err := elf.FreezeLinuxX64V3(image)

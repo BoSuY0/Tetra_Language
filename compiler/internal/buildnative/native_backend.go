@@ -479,16 +479,14 @@ func LinkLinuxX64RuntimeTrustV1(
 		withProvider = append(withProvider, objects...)
 		objects = append(withProvider, provider)
 	}
-	if debug {
-		image, symbols, err := linker.LinkLinuxX64RuntimeTrustDebug(objects, mainName, profile)
-		if err != nil {
-			return err
-		}
-		return elf.WriteLinuxX64LifecycleWithDebug(outputPath, image, symbols)
-	}
 	image, err := linker.LinkLinuxX64RuntimeTrustV1(objects, mainName, profile)
 	if err != nil {
 		return err
+	}
+	if debug {
+		if err := writeLifecycleDebug(outputPath+".debug", image, objects, mainName); err != nil {
+			return err
+		}
 	}
 	return elf.WriteELF64LinuxX64(outputPath, image)
 }

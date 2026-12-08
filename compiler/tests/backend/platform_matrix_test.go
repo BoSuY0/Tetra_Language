@@ -139,7 +139,10 @@ func checkDarwinStackArguments(t *testing.T, f *macho.File) {
 func TestFreestandingARM64PL011AndGIC(t *testing.T) {
 	src := testkit.RepoPath(t, "examples", "portfolio", "tetra-os-mini", "aarch64", "kernel.t4")
 	path := filepath.Join(t.TempDir(), "kernel.elf")
-	if err := compiler.BuildFile(src, path, "aarch64-freestanding"); err != nil {
+	opts := compiler.BuildOptions{
+		DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(src, path, "aarch64-freestanding", opts); err != nil {
 		t.Fatal(err)
 	}
 	assertELFMachine(t, path, elf.EM_AARCH64)
@@ -148,7 +151,7 @@ func TestFreestandingARM64PL011AndGIC(t *testing.T) {
 		if err != nil {
 			t.Skip("qemu-system-aarch64 not installed; ELF image checked")
 		}
-		assertOutput(t, "Tetra ARM64 PL011 and GIC OK", qemu,
+		assertOutput(t, "Tetra ARM64 PL011 and GIC IRQ returned", qemu,
 			"-M", "virt,gic-version=2", "-cpu", "cortex-a57", "-nographic",
 			"-monitor", "none", "-serial", "stdio", "-kernel", path,
 		)

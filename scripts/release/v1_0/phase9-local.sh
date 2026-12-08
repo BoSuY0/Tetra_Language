@@ -35,7 +35,8 @@ case "$install_parent/" in
     "$repo/"*) echo 'Isolated install must be outside the checkout.' >&2; exit 2 ;;
 esac
 stage=$(mktemp -d "$install_parent/tetra-phase9.XXXXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
+cleanup() { rm -rf -- "$stage"; }
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 

@@ -12,7 +12,8 @@ mkdir -- "$1"
 report=$(realpath -- "$1")
 mkdir -p -- "$repo/.cache"
 work=$(mktemp -d "$repo/.cache/phase9-security.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+cleanup() { rm -rf -- "$work"; }
+trap cleanup EXIT
 export GOTOOLCHAIN=go1.26.5 GOTELEMETRY=off GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
 export GOCACHE="${GOCACHE:-"$repo/.cache/ci-go-build"}" GOTMPDIR="$work/go"
 export TMPDIR="$work"
