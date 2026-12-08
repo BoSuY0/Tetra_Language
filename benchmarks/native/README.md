@@ -34,16 +34,24 @@ the benchmark, and no request goes to an external host.
 
 ## Actor scheduler soak
 
-Build the Linux x64 workload after bootstrapping the CLI:
+Run the Linux x64 workload with the candidate compiler:
 
 ```sh
-./tetra build -O2 --target=linux-x64 --allocator=global --actor-mailbox-depth=12288 \
-  -o .cache/actor-soak benchmarks/native/actor_soak.tetra
+python3 benchmarks/native/run_actor_soak.py ./tetra .cache/actor-soak-report
 ```
 
-The workload keeps 10,240 child actors live for about five and a half minutes.
-The child actors compute and yield. The main actor allocates and releases memory
-and checks that all child actors send a computed result. Start measuring CPU
-time and RSS after `ready` and a 15-second warm-up. Measure for five minutes.
-Divide the CPU time by elapsed seconds and the physical core count available
-to the process. Check for `done` and a successful exit.
+The report directory must be new. The runner builds with Memory Runtime v2 and
+four Actor workers. The workload keeps 10,240 child actors live for about five
+and a half minutes. The main actor allocates and frees memory while the children
+compute and yield. It requires one reply from each child and an empty mailbox
+before exit.
+
+After `ready` and a 15-second warm-up, the runner samples the workload's RSS,
+kernel RSS high-water mark, thread count, and CPU time for five minutes. It fails
+if the sampled RSS peak or kernel high-water mark grows by more than 1 MiB during
+that window, or if the workload cannot finish cleanly. `rss.tsv` contains the
+samples. `native-actor-soak.json` records exact start, sampled peak, and end RSS
+in KiB. It also binds the compiler, source, and executable hashes.
+
+The local Actor audit runs this workload with the bundled compiler. These
+measurements do not replace the full P21 production stress campaign.

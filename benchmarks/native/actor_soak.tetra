@@ -1,10 +1,12 @@
 const ACTORS: Int = 10240
 const DURATION_MS: Int = 335000
 const TURN_ITERATIONS: Int = 160000
+const MAILBOX_EMPTY: Int = 2
 
 func worker() -> Int
 uses actors, runtime:
-    let deadline = core.recv()
+    let request = core.recv_msg()
+    let deadline = request.value
     let parent = core.sender()
     var digest: u64 = 1u64
     while core.time_now_ms() < deadline:
@@ -16,7 +18,7 @@ uses actors, runtime:
             i = i + 1
         let _yielded = core.yield()
     let result = (digest & 65535u64) as Int
-    if core.send(parent, result) != result:
+    if core.send_msg(parent, result, request.tag) != result:
         return 1
     return 0
 
@@ -26,7 +28,7 @@ uses actors, alloc, io, mem, runtime:
     var count: Int = 0
     while count < ACTORS:
         let child = core.spawn("worker")
-        if core.send(child, deadline) != deadline:
+        if core.send_msg(child, deadline, count) != deadline:
             return 1
         count = count + 1
     print("ready\n")
@@ -47,11 +49,18 @@ uses actors, alloc, io, mem, runtime:
     if rounds < 20:
         return 3
     let finish = core.deadline_ms(30000)
+    var seen: []u8 = core.make_u8(ACTORS)
     var replies: Int = 0
     while replies < ACTORS:
-        let message = core.recv_until(finish)
+        let message = core.recv_msg_until(finish)
         if message.error != 0:
             return 4
+        let index = message.tag
+        if index < 0 || index >= ACTORS || seen[index] != 0u8:
+            return 5
+        seen[index] = 1u8
         replies = replies + 1
+    if core.recv_poll().error != MAILBOX_EMPTY:
+        return 6
     print("done\n")
     return 0

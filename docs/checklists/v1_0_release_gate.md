@@ -74,7 +74,8 @@ The three-node test verifies builtin monitor delivery for a reachable worker's e
 registration, cancellation, and failover after node loss. The relay test verifies that healthy
 peers can exchange messages while another authenticated peer has an incomplete frame. The
 production contract still requires integrated runtime evidence. The C, Rust, and Tetra fixtures
-check equal model output. Tier 2 also needs live benchmarks from independent hosts.
+check equal model output. Tier 2 also needs live benchmarks from independent hosts. The native
+soak checks RSS while 10,240 Actors run. It does not replace the full P21 campaign.
 
 Leave the Actor release row open until [V1-086][actor-closure] accepts the required production
 reports and seals the verdict. Preserve the byte-locked Actor manifest until that transition.

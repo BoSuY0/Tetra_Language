@@ -149,6 +149,7 @@ fixture_parity() {
 
 check portfolio phase9
 check restart-tree restart_tree
+check native-soak python3 benchmarks/native/run_actor_soak.py "$work/tetra" "$report/native-soak"
 check parity-fixtures fixture_parity
 check native-workers go_tests ./cli/cmd/tetra 1 \
     TestBuildCommandActorWorkersExecuteConcurrently TestBuildCommandActorStealsWhilePrimaryIsBusy

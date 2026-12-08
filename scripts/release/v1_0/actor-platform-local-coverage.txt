@@ -47,8 +47,8 @@ parity-fixtures
 The fixtures model Actor and TLS. Tier 2 needs live benchmarks on distinct hosts.
 
 runtime_stress_invariants
-race-and-stress fuzz-frame fuzz-reference broker-unit-tests
-The full campaign needs long soak and runtime invariant reports.
+native-soak race-and-stress fuzz-frame fuzz-reference broker-unit-tests
+The native soak covers allocator and mailbox load. The full P21 campaign still needs acceptance.
 
 strict_aggregate_release_gate
 manifest claims portfolio
