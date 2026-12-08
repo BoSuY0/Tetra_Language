@@ -18,6 +18,25 @@ export GOTOOLCHAIN=go1.26.5 GOTELEMETRY=off GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 
 export GOCACHE="${GOCACHE:-"$repo/.cache/ci-go-build"}" GOTMPDIR="$work/go"
 export TMPDIR="$work"
 mkdir -p -- "$GOCACHE" "$GOTMPDIR"
+if [[ -n ${TETRA_PHASE9_COMPILER:-} ]]; then
+    compiler=$(realpath -- "$TETRA_PHASE9_COMPILER")
+    fixture_root=$(realpath -- "${TETRA_PHASE9_WORK_DIR:?Missing installed fixture directory}")
+    if [[ $compiler == "$repo/"* || $fixture_root == "$repo" || $fixture_root == "$repo/"* ||
+          ! -x $compiler || ! -d $fixture_root ]]; then
+        echo 'The installed compiler and native fixtures must be outside the checkout.' >&2
+        exit 2
+    fi
+    export TETRA_PHASE9_COMPILER="$compiler" TMPDIR="$fixture_root"
+fi
+
+require_passes() {
+    local log=$1 name
+    shift
+    for name; do
+        jq -se --arg test "$name" \
+            'any(.[]; .Action == "pass" and .Test == $test)' "$log" >/dev/null
+    done
+}
 
 check() {
     local id=$1 package=$2 name pattern= separator=
@@ -26,11 +45,9 @@ check() {
         pattern+="$separator$name"
         separator='|'
     done
-    go test -p=2 -count=1 -json "$package" -run "^($pattern)$" >"$report/$id.jsonl" 2>&1
-    for name; do
-        jq -se --arg test "$name" \
-            'any(.[]; .Action == "pass" and .Test == $test)' "$report/$id.jsonl" >/dev/null
-    done
+    env -u TETRA_TEST_ACTOR_INHERITED_SOCKET_PROBE go test -p=2 -count=1 -json "$package" \
+        -run "^($pattern)$" >"$report/$id.jsonl" 2>&1
+    require_passes "$report/$id.jsonl" "$@"
     printf '%s passed: %s\n' "$id" "$*"
 }
 
@@ -49,6 +66,11 @@ check SEC-003 ./compiler/tests/safety TestLinuxX64PrivacyRuntimeConsumesBrokerGr
 check SEC-004-surface ./tools/internal/surfacehost \
     TestSurfaceHostSocketRequiresPacketRecordsAndMatchingPeer
 check SEC-004-actor ./cli/internal/actornet TestBrokerLauncherSeqpacketRequiresKernelCredentials
+native_actor=TestNativeActorNodeAttachesThroughVerifiedPacketSocket
+check SEC-004-native ./cli/internal/actornet "$native_actor"
+require_passes "$report/SEC-004-native.jsonl" \
+    "$native_actor/missing_descriptor" "$native_actor/stream_descriptor" \
+    "$native_actor/oversized_record" "$native_actor/peer_is_not_runtime_parent"
 fuzz parser ./compiler/internal/frontend FuzzParser
 fuzz semantics ./compiler/tests/fuzz FuzzLoweringPipelineVerifiesIR
 fuzz http ./compiler/internal/httprt FuzzHTTPParseRequest

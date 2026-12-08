@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"errors"
 	"io"
 	"net"
 	"os"
@@ -15,39 +14,19 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"syscall"
 	"testing"
 	"time"
 
 	"tetra_language/compiler"
 	"tetra_language/compiler/actorwire"
+	"tetra_language/internal/evidencestop"
 )
 
 func combinedOutputContinuingEvidenceStops(command *exec.Cmd) ([]byte, error) {
 	var output bytes.Buffer
 	command.Stdout = &output
 	command.Stderr = &output
-	if err := command.Start(); err != nil {
-		return nil, err
-	}
-	stop := make(chan struct{})
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ticker := time.NewTicker(5 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				_ = command.Process.Signal(syscall.SIGCONT)
-			case <-stop:
-				return
-			}
-		}
-	}()
-	err := command.Wait()
-	close(stop)
-	<-done
+	err := evidencestop.Run(command)
 	return output.Bytes(), err
 }
 
@@ -96,6 +75,10 @@ func TestNativeActorNodeAttachesThroughVerifiedPacketSocket(t *testing.T) {
 	if runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 executable smoke only")
 	}
+	if program := os.Getenv(actorInheritedSocketProbe); program != "" {
+		checkIntermediateActorLauncher(t, program)
+		return
+	}
 	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
 	defer stop()
 	pki := mustActorTestPKI(t)
@@ -117,16 +100,10 @@ uses actors, io, runtime:
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := compiler.BuildFile(input, output, "linux-x64"); err != nil {
-		t.Fatal(err)
-	}
+	buildActorSocketProbe(t, input, output)
+	checkActorDescriptorRejections(t, output)
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
-	result, err := combinedOutputContinuingEvidenceStops(exec.CommandContext(ctx, output))
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 17 {
-		t.Fatalf("expected rejection without the inherited socket: %v (%q)", err, result)
-	}
 	finished, diagnostics := startSecureNativeNode(t, ctx, output, node, broker)
 	peer, err := newNodeTLS(pki.clients[2], pki.roots, pki.crl, "127.0.0.1")
 	if err != nil {

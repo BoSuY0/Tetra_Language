@@ -21,6 +21,10 @@ Set `TETRA_QEMU_AARCH64` if the ARM64 userspace runner is not named `qemu-aarch6
 The other legs need GDB, PostgreSQL, OpenSSL, Node, socat, Vulkan/XCB development files, and Xvfb.
 The studio check uses an installed Vulkan driver. The cluster check uses the Tetra portfolio
 broker and disposable mTLS credentials. The security lane also runs the existing broker tests.
+The security lane builds the native actor and consent probes with the installed compiler in the
+isolated directory. The studio check verifies that the native presenter rejects over-limit
+frames before it reads their bodies, and that the installed CLI refuses the retired IPC sidecar.
+The older IPC tests remain as source regressions. Python runs the test harness only.
 
 The local gate checks macOS and Windows archives without running their executables. Native
 execution on those systems belongs to external CI. The default gate still controls release

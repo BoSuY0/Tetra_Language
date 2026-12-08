@@ -21,7 +21,14 @@ work=$(realpath -- "$4")
     "$compiler" build -o "$work/presenter"
 )
 "$work/studio" --once >"$work/frame.bin"
-TETRA_SURFACE_HEADLESS=1 "$work/presenter" <"$work/frame.bin" >"$work/headless.log"
-grep -Fx 'Tetra Surface headless commands OK' "$work/headless.log"
+python3 "$surface/tests/check_canvas.py" "$work/presenter" --bounds "$work/frame.bin" \
+    | tee "$work/headless.log"
+status=0
+(
+    cd -- "$app"
+    "$compiler" run --target linux-x64 --surface-host wayland main.t4
+) >"$work/retired-sidecar.log" 2>&1 || status=$?
+[[ $status == 2 ]]
+grep -F 'Surface 2 applications link Host ABI v2 in-process' "$work/retired-sidecar.log"
 TETRA_SURFACE_HEADLESS=0 xvfb-run -a "$work/presenter" <"$work/frame.bin" >"$work/vulkan.log"
 grep -Fx 'Tetra Surface Vulkan presentation OK' "$work/vulkan.log"

@@ -139,7 +139,7 @@ run linux-arm64 arm64 || true
 
 source "$repo/scripts/ci/test-all/smoke_docs_checks.sh"
 run lsp check_lsp_stdio "$compiler" "$report/lsp-stdio.out" || true
-run security env TETRA_PHASE9_COMPILER="$compiler" \
+run security env TETRA_PHASE9_COMPILER="$compiler" TETRA_PHASE9_WORK_DIR="$stage/work" \
     bash "$here/phase9-security.sh" "$report/security" || true
 printf '%s\n' 'macOS and Windows native execution: external CI.' >>"$report/result.txt"
 printf 'Elapsed: %s seconds\n' "$SECONDS" | tee -a "$report/result.txt"

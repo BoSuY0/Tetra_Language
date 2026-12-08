@@ -5,6 +5,11 @@ import os
 import struct
 import subprocess
 import time
+from pathlib import Path
+
+
+RECTANGLE_LIMIT = 65536
+SCENE_WORD_LIMIT = 3 + 1024 * 11 + 65536
 
 
 def run_headless(presenter, stream, expected):
@@ -35,6 +40,48 @@ def validate_streams(presenter, rectangles, scene):
     run_headless(presenter, scene[: start + 4] + invalid_width, 1)
     extra_word = struct.pack("<I", count + 1) + frame + b"\x00" * 4
     run_headless(presenter, scene[:start] + extra_word, 1)
+    validate_length_caps(presenter, rectangles)
+    validate_length_caps(presenter, scene)
+
+
+def rejects_before_body(presenter, prefix, label):
+    with subprocess.Popen(
+        [presenter],
+        env=dict(os.environ, TETRA_SURFACE_HEADLESS="1"),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as process:
+        try:
+            process.stdin.write(prefix)
+            process.stdin.flush()
+            # Keep the input open so EOF cannot make a late rejection pass.
+            status = process.wait(timeout=5)
+        except subprocess.TimeoutExpired as error:
+            raise AssertionError(f"{label}: presenter waited for an over-limit body") from error
+        finally:
+            if process.poll() is None:
+                process.kill()
+        stdout = process.stdout.read()
+        stderr = process.stderr.read()
+        if status != 1 or stdout or stderr:
+            raise AssertionError(
+                f"{label}: expected rejection, got {status}, {stdout!r}, {stderr!r}"
+            )
+
+
+def validate_length_caps(presenter, stream):
+    kind, width, height, title_bytes = struct.unpack_from("<4I", stream)
+    rejects_before_body(presenter, struct.pack("<4I", kind, width, height, 65536), "title")
+    title_end = 16 + title_bytes
+    if stream[:4] == b"TCS1":
+        background = stream[title_end : title_end + 4]
+        frame_header = background + struct.pack("<I", RECTANGLE_LIMIT + 1)
+    elif stream[:4] == b"TCS2":
+        frame_header = struct.pack("<I", SCENE_WORD_LIMIT + 1)
+    else:
+        raise AssertionError("unrecognized presenter frame format")
+    rejects_before_body(presenter, stream[:title_end] + frame_header, "frame")
 
 
 def check_window(presenter, stream):
@@ -89,10 +136,21 @@ def check_rectangle_window(presenter, stream):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("presenter")
-    parser.add_argument("rectangle_client")
-    parser.add_argument("scene_client")
+    parser.add_argument("rectangle_client", nargs="?")
+    parser.add_argument("scene_client", nargs="?")
+    parser.add_argument("--bounds", type=Path, help="check length caps with this scene file")
     parser.add_argument("--window", action="store_true", help="verify pixels on an Xvfb display")
     args = parser.parse_args()
+    if args.bounds:
+        if args.rectangle_client or args.scene_client or args.window:
+            parser.error("--bounds requires a presenter and an existing scene file only")
+        scene = args.bounds.read_bytes()
+        run_headless(args.presenter, scene, 0)
+        validate_length_caps(args.presenter, scene)
+        print("Surface presenter rejected over-limit title and frame lengths before reading bodies")
+        return
+    if not args.rectangle_client or not args.scene_client:
+        parser.error("provide both rectangle_client and scene_client")
     rectangles = subprocess.check_output([args.rectangle_client], timeout=15)
     scene = subprocess.check_output([args.scene_client], timeout=15)
     validate_streams(args.presenter, rectangles, scene)
