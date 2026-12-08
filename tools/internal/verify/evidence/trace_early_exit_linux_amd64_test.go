@@ -16,6 +16,13 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
+)
+
+const (
+	earlyTraceStart = 1
+	earlyTraceExit  = 2
+	earlyTraceArm   = 3
 )
 
 func TestTraceEarlyExitOrdering(t *testing.T) {
@@ -58,48 +65,26 @@ func traceEarlyThreadExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	type connection struct {
-		conn net.Conn
-		err  error
-	}
-	accepted := make(chan connection, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	armed := make(chan struct{})
+	exit := make(chan struct{})
+	control := make(chan error, 1)
 	go func() {
-		conn, err := listener.Accept()
-		accepted <- connection{conn, err}
+		control <- controlEarlyThreadExit(ctx, listener, armed, exit)
 	}()
-	ready := make(chan error, 1)
-	var conn net.Conn
 	var hookErr error
 	withheld, observedExit := 0, false
-	armed := false
 	hook := func(next traceWaitResult) bool {
-		if conn == nil && hookErr == nil {
-			select {
-			case result := <-accepted:
-				conn, hookErr = result.conn, result.err
-				if hookErr == nil {
-					_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-					_, hookErr = conn.Write([]byte{1})
-					go func() {
-						var marker [1]byte
-						_, err := io.ReadFull(conn, marker[:])
-						ready <- err
-					}()
-				}
-			default:
-			}
-		}
-		if !armed && conn != nil {
-			select {
-			case err := <-ready:
-				hookErr, armed = err, err == nil
-			default:
-			}
-		}
 		if next.pid == withheld && (next.status.Exited() || next.status.Signaled()) {
 			observedExit = true
 		}
-		if !armed || withheld != 0 || next.status.TrapCause() != syscall.PTRACE_EVENT_CLONE {
+		if withheld != 0 || next.status.TrapCause() != syscall.PTRACE_EVENT_CLONE {
+			return false
+		}
+		select {
+		case <-armed:
+		default:
 			return false
 		}
 		thread, err := cloneIsThread(next.pid)
@@ -113,21 +98,79 @@ func traceEarlyThreadExit(t *testing.T) {
 			return false
 		}
 		withheld = int(id)
-		_, hookErr = conn.Write([]byte{2})
-		return hookErr == nil
+		close(exit)
+		return true
 	}
 	var output bytes.Buffer
 	report, err := traceWithOptions([]string{binary, "-test.run=^TestTraceEarlyExitTarget$"},
 		&output, &output, TraceOptions{Plain: true}, hook)
-	if conn != nil {
-		_ = conn.Close()
-	}
-	if hookErr != nil || withheld == 0 || !observedExit {
-		t.Fatalf("did not force the early thread exit: id %d, observed %t, hook %v; trace %v; %s",
-			withheld, observedExit, hookErr, err, output.String())
+	cancel()
+	_ = listener.Close()
+	controlErr := <-control
+	if hookErr != nil || controlErr != nil || withheld == 0 || !observedExit {
+		t.Fatalf("early thread exit: id %d, observed %t, hook %v, handshake %v; trace %v; %s",
+			withheld, observedExit, hookErr, controlErr, err, output.String())
 	}
 	if err != nil || !report.Complete || report.ExitCode != 0 || len(report.Executions) != 1 {
 		t.Fatalf("early thread trace = %+v, error %v, output %s", report, err, output.String())
+	}
+}
+
+func readEarlyTraceMarker(conn net.Conn, expected byte) error {
+	var marker [1]byte
+	if _, err := io.ReadFull(conn, marker[:]); err != nil {
+		return err
+	}
+	if marker[0] != expected {
+		return fmt.Errorf("trace marker %d, want %d", marker[0], expected)
+	}
+	return nil
+}
+
+func acceptEarlyTraceConn(ctx context.Context, listener net.Listener) (net.Conn, func(), error) {
+	conn, err := listener.Accept()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		_ = conn.Close()
+		return nil, nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	return conn, func() { stop(); _ = conn.Close() }, nil
+}
+
+func controlEarlyThreadExit(
+	ctx context.Context, listener net.Listener, armed chan<- struct{}, exit <-chan struct{},
+) error {
+	control, closeControl, err := acceptEarlyTraceConn(ctx, listener)
+	if err != nil {
+		return err
+	}
+	defer closeControl()
+	if _, err := control.Write([]byte{earlyTraceStart}); err != nil {
+		return err
+	}
+	barrier, closeBarrier, err := acceptEarlyTraceConn(ctx, listener)
+	if err != nil {
+		return err
+	}
+	defer closeBarrier()
+	if err := readEarlyTraceMarker(barrier, earlyTraceArm); err != nil {
+		return err
+	}
+	// Arm before the target can request the final thread batch. Use a separate
+	// socket so the exit reader can run even if the target's main thread stops.
+	close(armed)
+	if _, err := barrier.Write([]byte{earlyTraceArm}); err != nil {
+		return err
+	}
+	select {
+	case <-exit:
+		_, err := control.Write([]byte{earlyTraceExit})
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -206,6 +249,10 @@ func TestTraceEarlyExitTarget(t *testing.T) {
 	if path == "" {
 		return
 	}
+	// Reserve one Go processor for the exit thread's blocking native read.
+	if runtime.GOMAXPROCS(0) < 2 {
+		runtime.GOMAXPROCS(2)
+	}
 	block := make(chan struct{})
 	startThreads := func(count int) {
 		var ready sync.WaitGroup
@@ -220,29 +267,73 @@ func TestTraceEarlyExitTarget(t *testing.T) {
 		ready.Wait()
 	}
 	startThreads(24)
-	conn, err := net.Dial("unix", path)
+	control, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	defer syscall.Close(control)
+	timeout := syscall.Timeval{Sec: 30}
+	if err := syscall.SetsockoptTimeval(control, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO,
+		&timeout); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Connect(control, &syscall.SockaddrUnix{Name: path}); err != nil {
+		t.Fatal(err)
+	}
 	begin := make(chan struct{})
 	go func() {
 		runtime.LockOSThread()
 		var marker [1]byte
-		if _, err := io.ReadFull(conn, marker[:]); err != nil {
-			os.Exit(2)
+		for {
+			size, err := syscall.Read(control, marker[:])
+			if err == syscall.EINTR {
+				continue
+			}
+			if err != nil || size != 1 || marker[0] != earlyTraceStart {
+				os.Exit(2)
+			}
+			break
 		}
-		close(begin)
-		if _, err := io.ReadFull(conn, marker[:]); err != nil {
-			os.Exit(3)
-		}
-		_, _, _ = syscall.RawSyscall(syscall.SYS_EXIT_GROUP, 0, 0, 0)
+		awaitEarlyTraceExit(control, begin)
 	}()
 	<-begin
 	startThreads(24)
-	if _, err := conn.Write([]byte{1}); err != nil {
+	barrier, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer barrier.Close()
+	if err := barrier.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := barrier.Write([]byte{earlyTraceArm}); err != nil {
+		t.Fatal(err)
+	}
+	if err := readEarlyTraceMarker(barrier, earlyTraceArm); err != nil {
 		t.Fatal(err)
 	}
 	startThreads(64)
 	<-block
+}
+
+// The stopped creator thread can hold a Go runtime lock. This reader must call
+// exit_group without waking through Go's network poller or scheduler first.
+//
+//go:nosplit
+func awaitEarlyTraceExit(socket int, begin chan<- struct{}) {
+	close(begin)
+	var marker byte
+	for {
+		size, _, errno := syscall.RawSyscall(syscall.SYS_READ,
+			uintptr(socket), uintptr(unsafe.Pointer(&marker)), 1)
+		if errno == syscall.EINTR {
+			continue
+		}
+		status := uintptr(3)
+		if errno == 0 && size == 1 && marker == earlyTraceExit {
+			status = 0
+		}
+		_, _, _ = syscall.RawSyscall(syscall.SYS_EXIT_GROUP, status, 0, 0)
+		os.Exit(3)
+	}
 }
