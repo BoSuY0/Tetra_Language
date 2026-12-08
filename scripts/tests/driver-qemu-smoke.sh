@@ -129,7 +129,7 @@ baremetal_arm64() {
         -display none -monitor none -serial stdio -nic none -no-reboot \
         -kernel "$work/kernel-arm64.elf" >"$log" 2>&1 || status=$?
     if [[ $status != 0 ]] || ! grep -Fq 'Tetra slab passed' "$log" ||
-        ! grep -Fq 'Tetra ARM64 PL011 and GIC OK' "$log"; then
+        ! grep -Fq 'Tetra ARM64 PL011 and GIC IRQ returned' "$log"; then
         log_failure "ARM64 guest (QEMU status $status)" "$log"
     fi
     printf '%s\n' 'Passed: ARM64 PL011 UART and GIC interrupt in QEMU.'

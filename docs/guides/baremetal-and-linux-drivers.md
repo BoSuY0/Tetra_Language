@@ -9,8 +9,8 @@ bash scripts/tests/driver-qemu-smoke.sh
 The bare-metal test boots x86-64 and AArch64 guests. It checks serial output and requires
 both guests to finish the slab allocation check. On x86-64 the boot object installs the
 interrupt table before the kernel enables IRQs. The handler acknowledges the PIC and writes
-one byte to the interrupt flag. On AArch64 the kernel sends and acknowledges a software
-interrupt through the GIC. That path tests the controller through MMIO.
+one byte to the interrupt flag. On AArch64 an EL1 vector acknowledges a software interrupt
+through the GIC, records its number, and returns with `eret`.
 
 Use `--freestanding --no-red-zone --no-sse` for x86-64. Pass the boot object with
 `--link-obj` and the linker script with `--linker-script`. Use `@interrupt` with

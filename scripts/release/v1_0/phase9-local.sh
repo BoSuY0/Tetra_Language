@@ -76,9 +76,8 @@ run install env -u GH_TOKEN -u GITHUB_TOKEN TETRA_INSTALL_DIR="$bin" TETRA_VERSI
     TETRA_CHECKSUM_URL="file://$encoded/checksums.txt" bash "$bundles/install.sh"
 compiler="$bin/tetra"
 [[ $("$compiler" version) == "$version" && $("$bin/t" version) == "$version" ]]
-share="$stage/install/share/tetra"
-mkdir -p -- "$share" "$stage/work/examples"
-tar -xzf "$bundles/tetra-surface-$version.tar.gz" -C "$share"
+mkdir -p -- "$stage/work/examples"
+tar -xzf "$bundles/tetra-surface-$version.tar.gz" -C "$stage/work"
 cp -a -- examples/portfolio "$stage/work/examples/"
 mkdir -- "$stage/work/examples/platforms"
 install -m 0644 -- examples/platforms/{shared_cli,wasi_commands}.t4 \
@@ -92,7 +91,7 @@ run cluster timeout -k 3s 60s bash "$here/phase9-cluster.sh" "$compiler" \
 run drivers env TETRA_DRIVER_COMPILER="$compiler" TETRA_DRIVER_PORTFOLIO="$portfolio" \
     TETRA_DRIVER_WORK_BASE="$stage/work" bash scripts/tests/driver-qemu-smoke.sh || true
 run studio bash "$here/phase9-studio.sh" "$compiler" "$portfolio/tetra-studio-native" \
-    "$share/packages/tetra-surface" "$report/studio" || true
+    "$stage/work/packages/tetra-surface" "$report/studio" || true
 
 run_api() (
     cd -- "$stage/work"

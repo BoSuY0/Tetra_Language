@@ -2,6 +2,9 @@ module kernel
 
 import lib.sys.minislab as slab
 
+const VECTORS: Int = 0x41008000
+const IRQ_RESULT: Int = 0x41010000
+
 func uart(message: String) -> void
 uses mmio:
     for byte in message:
@@ -10,27 +13,55 @@ uses mmio:
                 core.cpu_relax()
             core.mmio_write_u32(0x9000000u64 as usize, byte as u32)
 
+// The ARM64 backend has no @interrupt function ABI. Install a leaf vector
+// that saves the two registers it uses and acknowledges the GIC before ERET.
+func put_irq_vector(address: usize) -> void
+uses mmio
+noalloc:
+    unsafe:
+        core.mmio_write_u32(address, 0xa9bf07e0u32) // stp x0, x1, [sp, #-16]!
+        core.mmio_write_u32(address + 4, 0xd2a10020u32) // mov x0, #0x8010000 (GICC)
+        core.mmio_write_u32(address + 8, 0xb9400c01u32) // ldr w1, [x0, #12] (IAR)
+        core.mmio_write_u32(address + 12, 0xb9001001u32) // str w1, [x0, #16] (EOIR)
+        core.mmio_write_u32(address + 16, 0xd2a82020u32) // mov x0, #0x41010000
+        core.mmio_write_u32(address + 20, 0xb9000001u32) // str w1, [x0] (IRQ_RESULT)
+        core.mmio_write_u32(address + 24, 0xa8c107e0u32) // ldp x0, x1, [sp], #16
+        core.mmio_write_u32(address + 28, 0xd69f03e0u32) // eret
+
 func check_gic() -> Bool
 uses mmio:
+    let vectors = VECTORS as usize
+    let observed = IRQ_RESULT as usize
     var level: u64 = 0u64
+    var control: u64 = 0u64
     unsafe:
         asm("mrs x0, CurrentEL", out("x0", level), options(nostack, volatile))
         asm("msr daifset, #15; isb", options(nostack, volatile))
         if level != 4u64:
             return false
+        asm("mrs x0, SCTLR_EL1", out("x0", control), options(nostack, volatile))
+        if control & 0x1005u64 != 0u64:
+            // This QEMU boot path expects the MMU and caches to be off.
+            return false
+        var slot: usize = 0
+        while slot < 0x800:
+            core.mmio_write_u32(vectors + slot, 0x14000000u32) // b .
+            slot += 0x80
+        put_irq_vector(vectors + 0x80)
+        put_irq_vector(vectors + 0x280)
+        core.mmio_write_u32(observed, 0xffffffffu32)
+        asm("dsb sy; msr VBAR_EL1, x0; isb", in("x0", vectors), options(nostack, volatile))
         core.mmio_write_u32(0x8000000u64 as usize, 1u32)
         core.mmio_write_u32(0x8010004u64 as usize, 255u32)
         core.mmio_write_u32(0x8010000u64 as usize, 1u32)
-        asm("dsb sy; isb", options(nostack, volatile))
-        // Send software interrupt 1 back to this CPU and acknowledge it.
+        asm("dsb sy; msr daifclr, #2; isb", options(nostack, volatile))
+        // Only the handler can change IRQ_RESULT.
         core.mmio_write_u32(0x8000f00u64 as usize, 0x2000001u32)
-        asm("dmb sy; dsb sy", options(nostack, volatile))
         var attempt: Int = 0
         while attempt < 100000:
-            let pending = core.mmio_read_u32(0x801000cu64 as usize)
-            if pending & 1023u32 == 1u32:
-                core.mmio_write_u32(0x8010010u64 as usize, pending)
-                return true
+            let result = core.mmio_read_u32(observed)
+            if result != 0xffffffffu32:
+                return result & 1023u32 == 1u32
             attempt += 1
     return false
 
@@ -43,7 +74,7 @@ uses mmio:
     else:
         uart("Tetra slab passed\r\n")
     if check_gic():
-        uart("Tetra ARM64 PL011 and GIC OK\r\n")
+        uart("Tetra ARM64 PL011 and GIC IRQ returned\r\n")
     else:
         uart("Tetra ARM64 GIC failed\r\n")
     unsafe:
