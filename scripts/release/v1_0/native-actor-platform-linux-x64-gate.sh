@@ -30,7 +30,8 @@ fi
 source scripts/release/surface/report-dir-guard.sh
 report=$(surface_release_require_fresh_report_dir "$2" "$repo" 'actor platform:')
 work=$(mktemp -d "$repo/.cache/actor-platform.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+cleanup() { rm -rf -- "$work"; }
+trap cleanup EXIT
 export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 GOTELEMETRY=off
 export GOCACHE="${GOCACHE:-"$repo/.cache/ci-go-build"}" GOTMPDIR="$work/go"
 export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$work/cargo"
