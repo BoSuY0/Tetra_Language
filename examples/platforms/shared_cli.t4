@@ -1,3 +1,7 @@
+module examples.platforms.shared_cli
+
+import lib.core.http.request_line as http
+
 func total(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, i: i32) -> i32:
     return a + b + c + d + e + f + g + h + i
 
@@ -10,5 +14,10 @@ uses io:
         return 1
     if ratio(1.5f32, 2.0f64, 3) != 9.0f64:
         return 2
+    let request = "GET /plaintext HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    if !http.has_http11_request_line(request):
+        return 3
+    if http.has_http11_request_line("GET /plaintext HTTP/1.0\r\n"):
+        return 4
     print("Tetra cross-platform CLI OK\n")
     return 0

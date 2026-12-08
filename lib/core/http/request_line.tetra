@@ -1,0 +1,53 @@
+// Read an HTTP/1.1 request line without allocating or checking any headers.
+module lib.core.http.request_line
+
+pub const START: Int = 0
+pub const INVALID: Int = -1
+pub const COMPLETE: Int = 14
+
+pub func is_token_byte(ch: Int) -> Bool:
+    if ch >= 48 && ch <= 57 || ch >= 65 && ch <= 90 || ch >= 97 && ch <= 122:
+        return true
+    if ch >= 35 && ch <= 39 || ch >= 94 && ch <= 96:
+        return true
+    return ch == 33 || ch == 42 || ch == 43 || ch == 45 || ch == 46 || ch == 124 || ch == 126
+
+pub func is_target_byte(ch: Int) -> Bool:
+    return ch >= 33 && ch <= 126
+
+// Accept a method token, a target that starts with '/', and the HTTP/1.1 suffix.
+pub func next(state: Int, ch: Int) -> Int:
+    if state == START || state == 1:
+        if ch == 32 && state == 1:
+            return 2
+        if is_token_byte(ch):
+            return 1
+        return INVALID
+    if state == 2:
+        if ch == 47:
+            return 3
+        return INVALID
+    if state == 3:
+        if ch == 32:
+            return 4
+        if is_target_byte(ch):
+            return 3
+        return INVALID
+    var index = 4
+    for expected in "HTTP/1.1\r\n":
+        if index == state:
+            if expected == ch:
+                return state + 1
+            return INVALID
+        index += 1
+    return INVALID
+
+pub func has_http11_request_line(request: borrow String) -> Bool:
+    var state = START
+    for ch in request:
+        state = next(state, ch)
+        if state == COMPLETE:
+            return true
+        if state == INVALID:
+            return false
+    return false

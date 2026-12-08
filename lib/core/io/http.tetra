@@ -15,6 +15,7 @@
 // ```
 module lib.core.http
 
+import lib.core.http.request_line as request_line
 import lib.core.json as json
 import lib.core.strings as strings
 
@@ -605,84 +606,7 @@ func fortunes_path_char(pos: Int) -> Int:
     return -1
 
 func contains_http11_marker(request: String) -> Bool:
-    var state: Int = 0
-    var method_len: Int = 0
-    var target_len: Int = 0
-    for ch in request:
-        if state == 0:
-            if ch == 13 || ch == 10:
-                return false
-            if ch == 32:
-                if method_len == 0:
-                    return false
-                state = 1
-            else:
-                if !http_token_char(ch):
-                    return false
-                method_len = method_len + 1
-        else if state == 1:
-            if ch == 13 || ch == 10:
-                return false
-            if ch == 32:
-                if target_len == 0:
-                    return false
-                state = 2
-            else:
-                if target_len == 0 && ch != 47:
-                    return false
-                if !http_request_target_char(ch):
-                    return false
-                target_len = target_len + 1
-        else if state == 2:
-            if ch == 72:
-                state = 3
-            else:
-                return false
-        else if state == 3:
-            if ch == 84:
-                state = 4
-            else:
-                return false
-        else if state == 4:
-            if ch == 84:
-                state = 5
-            else:
-                return false
-        else if state == 5:
-            if ch == 80:
-                state = 6
-            else:
-                return false
-        else if state == 6:
-            if ch == 47:
-                state = 7
-            else:
-                return false
-        else if state == 7:
-            if ch == 49:
-                state = 8
-            else:
-                return false
-        else if state == 8:
-            if ch == 46:
-                state = 9
-            else:
-                return false
-        else if state == 9:
-            if ch == 49:
-                state = 10
-            else:
-                return false
-        else if state == 10:
-            if ch == 13:
-                state = 11
-            else:
-                return false
-        else if state == 11:
-            if ch == 10:
-                return true
-            return false
-    return false
+    return request_line.has_http11_request_line(request)
 
 func contains_http11_marker_bytes(request: []u8, request_len: Int) -> Bool
 uses mem:
@@ -692,85 +616,13 @@ func contains_http11_marker_bytes_at(request: []u8, start: Int, request_len: Int
 uses mem:
     if !has_u8_window(request, start, request_len):
         return false
-    var state: Int = 0
-    var method_len: Int = 0
-    var target_len: Int = 0
+    var state = request_line.START
     var pos: Int = 0
     while pos < request_len:
-        let absolute: Int = start + pos
-        let ch: Int = request[absolute]
-        if state == 0:
-            if ch == 13 || ch == 10:
-                return false
-            if ch == 32:
-                if method_len == 0:
-                    return false
-                state = 1
-            else:
-                if !http_token_char(ch):
-                    return false
-                method_len = method_len + 1
-        else if state == 1:
-            if ch == 13 || ch == 10:
-                return false
-            if ch == 32:
-                if target_len == 0:
-                    return false
-                state = 2
-            else:
-                if target_len == 0 && ch != 47:
-                    return false
-                if !http_request_target_char(ch):
-                    return false
-                target_len = target_len + 1
-        else if state == 2:
-            if ch == 72:
-                state = 3
-            else:
-                return false
-        else if state == 3:
-            if ch == 84:
-                state = 4
-            else:
-                return false
-        else if state == 4:
-            if ch == 84:
-                state = 5
-            else:
-                return false
-        else if state == 5:
-            if ch == 80:
-                state = 6
-            else:
-                return false
-        else if state == 6:
-            if ch == 47:
-                state = 7
-            else:
-                return false
-        else if state == 7:
-            if ch == 49:
-                state = 8
-            else:
-                return false
-        else if state == 8:
-            if ch == 46:
-                state = 9
-            else:
-                return false
-        else if state == 9:
-            if ch == 49:
-                state = 10
-            else:
-                return false
-        else if state == 10:
-            if ch == 13:
-                state = 11
-            else:
-                return false
-        else if state == 11:
-            if ch == 10:
-                return true
+        state = request_line.next(state, request[start + pos])
+        if state == request_line.COMPLETE:
+            return true
+        if state == request_line.INVALID:
             return false
         pos = pos + 1
     return false
@@ -838,22 +690,10 @@ func header_end_next_state(state: Int, ch: Int) -> Int:
     return state
 
 func http_token_char(ch: Int) -> Bool:
-    if ch >= 48 && ch <= 57:
-        return true
-    if ch >= 65 && ch <= 90:
-        return true
-    if ch >= 97 && ch <= 122:
-        return true
-    if ch == 33 || ch == 35 || ch == 36 || ch == 37 || ch == 38:
-        return true
-    if ch == 39 || ch == 42 || ch == 43 || ch == 45 || ch == 46:
-        return true
-    if ch == 94 || ch == 95 || ch == 96 || ch == 124 || ch == 126:
-        return true
-    return false
+    return request_line.is_token_byte(ch)
 
 func http_request_target_char(ch: Int) -> Bool:
-    return ch >= 33 && ch <= 126
+    return request_line.is_target_byte(ch)
 
 func http_header_name_valid(name: String) -> Bool:
     var count: Int = 0

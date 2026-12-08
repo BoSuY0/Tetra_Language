@@ -1,7 +1,8 @@
 # Cross-platform smoke tests
 
 Run the commands from the repository root. The same `shared_cli.t4` checks
-integer arguments passed on the stack, floating-point arguments and console I/O.
+integer arguments passed on the stack, floating-point arguments, HTTP/1.1
+request lines, and console I/O. It does not open a network connection.
 
 ```bash
 mkdir -p .cache
