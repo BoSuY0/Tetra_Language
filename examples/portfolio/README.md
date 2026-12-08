@@ -28,6 +28,9 @@ stale actor reference and starts fresh work. The relay bounds retry to a five-se
 It fails queued work during the outage and does not replay a write whose result is unknown.
 The test then terminates node 2 and sends new work to node 3.
 The test also verifies that a replacement broker with an older epoch cannot resume the node.
+The broker reads at most one fragment per peer in each turn. If a peer does not complete a
+frame within one second of the first byte, the broker closes that connection. The test verifies
+that healthy peers can exchange messages during fragmentation and after that connection closes.
 This example uses the builtin relay protocol. The production Actor distribution contract
 requires a separate integrated runtime and its accepted reports.
 

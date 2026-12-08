@@ -11,6 +11,9 @@ struct Peer:
     session: tls.Stream
     descriptor: Int
     epoch: Int
+    received: Int
+    deadline: i64
+    interest: Int
 
 struct Members:
     one: Peer
@@ -29,6 +32,7 @@ struct ActorProcess:
 
 // Version 1 of compiler/actorwire: little-endian fields and at most eight payload slots.
 const FRAME: Int = 60
+const FRAME_TIMEOUT_MS: Int = 1000
 const ACK: Int = 2
 const NODE_DOWN: Int = 8
 const MEMBER_UP: Int = 10
@@ -187,13 +191,22 @@ func update(members: inout Members, index: Int, value: Peer) -> void:
     else:
         members.three = value
 
+func peer_state(session: tls.Stream, fd: Int, epoch: Int) -> Peer:
+    return Peer(
+        session: session,
+        descriptor: fd,
+        epoch: epoch,
+        received: 0,
+        deadline: 0i64,
+        interest: clock.READ,
+    )
+
 func remove_peer(members: inout Members, id: Int, frame: inout wire.Buffer) -> void
 uses io, link:
     var gone = peer(members, id)
     tls.close(gone.session)
     linux.close(gone.descriptor as i64)
-    let empty = tls.closed_stream()
-    update(members, id, Peer(session: empty, descriptor: -1, epoch: gone.epoch))
+    update(members, id, peer_state(tls.closed_stream(), -1, gone.epoch))
     for index in 1..<4:
         let other = peer(members, index)
         if other.descriptor >= 0:
@@ -204,9 +217,6 @@ uses io, link:
 func route(members: inout Members, id: Int, frame: inout wire.Buffer) -> void
 uses io, link:
     let sender = peer(members, id)
-    if !read_tls(sender.session, frame):
-        remove_peer(members, id, frame)
-        return
     if !routable(frame, id):
         remove_peer(members, id, frame)
         return
@@ -224,6 +234,46 @@ uses io, link:
     delivery_failed(frame, id)
     if !send_tls(sender.session, frame):
         remove_peer(members, id, frame)
+
+func receive_peer(
+    members: inout Members,
+    id: Int,
+    now: i64,
+    input: inout wire.Buffer,
+    frame: inout wire.Buffer
+) -> void
+uses io, link:
+    var member = peer(members, id)
+    if member.deadline != 0i64 && now >= member.deadline:
+        remove_peer(members, id, frame)
+        return
+    let start = (id - 1) * FRAME
+    let left = FRAME - member.received
+    let output = wire.write_ptr(input, start + member.received, left)
+    let count = tls.read_raw(member.session, output, left)
+    if count == tls.WANT_READ || count == tls.WANT_WRITE:
+        member.interest = clock.READ
+        if count == tls.WANT_WRITE:
+            member.interest = clock.WRITE
+        update(members, id, member)
+        return
+    if count <= 0 || count > left:
+        remove_peer(members, id, frame)
+        return
+    if member.received == 0:
+        member.deadline = now + FRAME_TIMEOUT_MS as i64
+    member.received += count
+    member.interest = clock.READ
+    if member.received < FRAME:
+        update(members, id, member)
+        return
+    member.received = 0
+    member.deadline = 0i64
+    update(members, id, member)
+    if !wire.copy(frame, 0, input, start, FRAME):
+        remove_peer(members, id, frame)
+        return
+    route(members, id, frame)
 
 func register(
     listener: borrow net.TcpListener,
@@ -244,11 +294,11 @@ uses io, link:
         let id = identity(session)
         if id > 0:
             let prior = peer(members, id)
-            if prior.descriptor < 0 && prior.epoch < 65535:
+            if prior.descriptor < 0 && prior.epoch < 65535 && net.nonblocking(socket) == 0:
                 let epoch = prior.epoch + 1
                 header(frame, ACK, id, id, epoch)
                 if send_tls(session, frame):
-                    update(members, id, Peer(session: session, descriptor: fd, epoch: epoch))
+                    update(members, id, peer_state(session, fd, epoch))
                     for index in 1..<4:
                         let other = peer(members, index)
                         if index != id && other.descriptor >= 0:
@@ -273,12 +323,12 @@ uses io:
         return linux.syscall5(54u64, fd as u64, 1u64, 20u64, time as u64, 16u64) == 0i64 &&
             linux.syscall5(54u64, fd as u64, 1u64, 21u64, time as u64, 16u64) == 0i64
 
-func poll_setup(scratch: inout wire.Buffer, index: Int, fd: Int) -> void:
+func poll_setup(scratch: inout wire.Buffer, index: Int, fd: Int, interest: Int) -> void:
     unsafe:
         let item = wire.write_ptr(scratch, index * 8, 8) as *mut i32
         let events = item.offset(1isize)
         item.write(fd)
-        events.write(1)
+        events.write(interest)
 
 func poll_ready(scratch: borrow wire.Buffer, index: Int) -> Bool:
     return get16(scratch, index * 8 + 6) != 0
@@ -297,33 +347,58 @@ uses io, link:
     if ctx.status != 0:
         return 10
     var listener = net.tcp_listen(net.loopback4(0), 8, 1000)
+    var input = wire.allocate(3 * FRAME)
+    var clock_work = wire.allocate(16)
     defer:
+        wire.close(clock_work)
+        wire.close(input)
         tls.close_context(ctx)
         net.close_listener(listener)
-    if !announce_port(net.local_port(listener), frame):
+    if input.status != 0 ||
+       clock_work.status != 0 ||
+       !announce_port(net.local_port(listener), frame):
         return 11
-    let empty = Peer(session: tls.closed_stream(), descriptor: -1, epoch: 0)
+    let empty = peer_state(tls.closed_stream(), -1, 0)
     var members = Members(one: empty, two: empty, three: empty)
     while true:
-        var pending: Bool = false
+        var now = clock.now_ms(clock_work)
+        if now < 0i64:
+            return 12
+        var wait_ms = -1
         for id in 1..<4:
             let member = peer(members, id)
-            poll_setup(scratch, id, member.descriptor)
-            if member.descriptor >= 0 && tls.pending_bytes(member.session) > 0:
-                pending = true
-                route(members, id, frame)
-        if !pending:
-            poll_setup(scratch, 0, net.listener_descriptor(listener))
-            unsafe:
-                let slots = wire.write_ptr(scratch, 0, 32) as *mut linux.PollFD
-                let ready = linux.poll(slots, 4u32, -1)
-                if ready < 0i64 && ready != -linux.EINTR as i64:
-                    return 12
-            for ready_id in 1..<4:
-                if poll_ready(scratch, ready_id) && peer(members, ready_id).descriptor >= 0:
-                    route(members, ready_id, frame)
-            if poll_ready(scratch, 0):
-                register(listener, ctx, members, frame)
+            poll_setup(scratch, id, member.descriptor, member.interest)
+            if member.interest == clock.READ && tls.pending_bytes(member.session) > 0:
+                wait_ms = 0
+            if member.deadline != 0i64:
+                let left = member.deadline - now
+                if left <= 0i64:
+                    wait_ms = 0
+                else if wait_ms < 0 || left < wait_ms as i64:
+                    wait_ms = left as Int
+        poll_setup(scratch, 0, net.listener_descriptor(listener), clock.READ)
+        unsafe:
+            let slots = wire.write_ptr(scratch, 0, 32) as *mut linux.PollFD
+            let ready = linux.poll(slots, 4u32, wait_ms)
+            if ready == -linux.EINTR as i64:
+                continue
+            if ready < 0i64:
+                return 12
+        now = clock.now_ms(clock_work)
+        if now < 0i64:
+            return 12
+        // Read at most one fragment per peer per turn, even if TLS has buffered more.
+        for ready_id in 1..<4:
+            let ready_peer = peer(members, ready_id)
+            if ready_peer.descriptor < 0:
+                continue
+            let expired = ready_peer.deadline != 0i64 && now >= ready_peer.deadline
+            let buffered = ready_peer.interest == clock.READ &&
+                tls.pending_bytes(ready_peer.session) > 0
+            if expired || buffered || poll_ready(scratch, ready_id):
+                receive_peer(members, ready_id, now, input, frame)
+        if poll_ready(scratch, 0):
+            register(listener, ctx, members, frame)
     return 0
 
 func node_label(id: Int) -> String:
@@ -415,8 +490,8 @@ uses io, link:
         let result = observe_child(actor, scratch)
         if result != ACTIVE:
             return result
-        poll_setup(scratch, 0, tcp)
-        poll_setup(scratch, 1, actor.fd)
+        poll_setup(scratch, 0, tcp, clock.READ)
+        poll_setup(scratch, 1, actor.fd, clock.READ)
         var timeout_ms: i32 = 20
         if tls.pending_bytes(connection.session) > 0:
             timeout_ms = 0
@@ -558,7 +633,7 @@ uses io, link:
             budget = 20
             if deadline - now < 20i64:
                 budget = (deadline - now) as i32
-        poll_setup(scratch, 0, actor.fd)
+        poll_setup(scratch, 0, actor.fd, clock.READ)
         var ready = 0i64
         unsafe:
             let slot = wire.write_ptr(scratch, 0, 8) as *mut linux.PollFD

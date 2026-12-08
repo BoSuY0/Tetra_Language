@@ -8,8 +8,8 @@ preflight until freshly bootstrapped `./tetra version` reports `v1.0.0`.
 
 Scope contract: `docs/spec/flow/v1_scope.md`.
 Current supported surface: `docs/spec/core/current_supported_surface.md`.
-Artifact policy: `docs/release/artifact_policy.md`.
-Cut guide: `docs/release/v1_0_release_cut_guide.md`.
+Artifact policy: `docs/release/policy/artifact_policy.md`.
+Cut guide: `docs/release/v1_0/v1_0_release_cut_guide.md`.
 Final handoff template: `docs/release/v1_0/v1_0_final_handoff.md`.
 
 ## Hard Blockers
@@ -20,10 +20,9 @@ Final handoff template: `docs/release/v1_0/v1_0_final_handoff.md`.
 - [ ] Final v1 gate: `bash scripts/release/v1_0/gate.sh --report-dir <report-dir>`
       completes with `status: pass`, `failed_count: 0`, and artifact id
       `tetra.release.v1_0.gate-report.v1`.
-- [ ] Native actor platform final gate:
-      `bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-`<!--
--->`dir <report-dir>/native-actor-platform`
-      completes from a clean same-head checkout and returns
+- [ ] Native Actor platform final gate: the accepted V1-086 artifact
+      `reports/v1_0/actors/final-readiness.json` binds the clean source commit
+      and tree and records
       `TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE`. This row cannot be
       satisfied by the actor foundation gate, the parallel scheduler model, the
       loopback `actornet` smoke, old `linux-x64-real-window` probe evidence,
@@ -67,17 +66,21 @@ bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh \
 
 Read `actor-local-audit.json` in the report directory. It binds each of the 14 required
 capabilities to current local checks and records the remaining evidence. The archive includes
-check output and SHA-256 hashes. A passing check covers the behavior that it ran.
+check output and SHA-256 hashes. A passing check covers the behavior that it ran. The
+`claim_state` field shows the baseline guard's view; it does not read the controller's
+acceptance records.
 
-Leave the Actor release row open until the claim validator accepts the required report set. The
-three-node test verifies builtin monitor delivery for a reachable worker's exit, late
-registration, cancellation, and failover after node loss. It uses the authenticated relay
-protocol. The production distribution contract still requires an integrated runtime report
-and partition handling evidence. The C, Rust, and Tetra fixtures
+The three-node test verifies builtin monitor delivery for a reachable worker's exit, late
+registration, cancellation, and failover after node loss. The relay test verifies that healthy
+peers can exchange messages while another authenticated peer has an incomplete frame. The
+production contract still requires integrated runtime evidence. The C, Rust, and Tetra fixtures
 check equal model output. Tier 2 also needs live benchmarks from independent hosts.
 
-Preserve the byte-locked Actor manifest until the V1-086 transition. Local reports do not
-replace its required release reports, remote CI, or reviewed security signoff.
+Leave the Actor release row open until [V1-086][actor-closure] accepts the required production
+reports and seals the verdict. Preserve the byte-locked Actor manifest until that transition.
+Local reports do not replace production reports, remote CI, or reviewed security signoff.
+
+[actor-closure]: ../plans/2026-07-13-tetra-v1-release-state-master-roadmap.md
 
 ## Required Commands
 
@@ -85,11 +88,11 @@ Each command must be run against the final `v1.0.0` candidate unless the final
 v1 gate summary cites the same command as a passing gate step.
 
 - [ ] `bash scripts/release/v1_0/gate.sh --report-dir <report-dir>`
-- [ ]:
+- [ ] Local Actor evidence in a new directory:
 
 ```sh
 bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir \
-  <report-dir>/native-actor-platform
+  .cache/native-actor-platform
 ```
 - [ ] `bash scripts/dev/bootstrap.sh`
 - [ ] `./tetra version`
@@ -240,22 +243,10 @@ The final handoff must cite concrete paths under one fresh `<report-dir>`.
 - [ ] `<report-dir>/artifacts/tetra-docs.md`
 - [ ] `<report-dir>/artifacts/test-all/summary.json`
 - [ ] `<report-dir>/artifacts/test-all/summary.md`
-- [ ] `<report-dir>/native-actor-platform/actor-runtime-v2.json`
-- [ ] `<report-dir>/native-actor-platform/actor-scheduler-linux-x64.json`
-- [ ] `<report-dir>/native-actor-platform/actor-mailbox-memory.json`
-- [ ] `<report-dir>/native-actor-platform/actor-structured-concurrency.json`
-- [ ] `<report-dir>/native-actor-platform/actor-supervision.json`
-- [ ] `<report-dir>/native-actor-platform/actor-cluster-membership.json`
-- [ ] `<report-dir>/native-actor-platform/actor-distributed-runtime-v2.json`
-- [ ] `<report-dir>/native-actor-platform/actor-transport-security.json`
-- [ ] `<report-dir>/native-actor-platform/actor-broker-deployment.json`
-- [ ] `<report-dir>/native-actor-platform/surface-native-host.json`
-- [ ] `<report-dir>/native-actor-platform/surface-text-filesystem-app.json`
-- [ ] `<report-dir>/native-actor-platform/flagship-native-app.json`
-- [ ] `<report-dir>/native-actor-platform/benchmark-rust-c-parity.json`
-- [ ] `<report-dir>/native-actor-platform/runtime-stress-invariants.json`
-- [ ] `<report-dir>/native-actor-platform/artifact-hashes.json`
-- [ ] `<report-dir>/native-actor-platform/final-readiness.json`
+- [ ] Exact Actor producer report set required by [V1-086][actor-closure]. Verify each report
+      against the accepted V1-085 aggregate for the same source.
+- [ ] `reports/v1_0/actors/final-readiness.json`
+- [ ] `reports/v1_0/actors/artifact-hashes.json`
 
 ## Scope Evidence Matrix
 

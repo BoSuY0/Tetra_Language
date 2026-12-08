@@ -8,6 +8,7 @@ if [[ $# != 3 ]]; then
 fi
 compiler=$(realpath -- "$1")
 entry=$(realpath -- "$2")
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 mkdir -- "$3"
 work=$(realpath -- "$3")
 cd -- "$work"
@@ -84,6 +85,8 @@ issue unknown unknown-node clientAuth
 issue revoked revoked-node clientAuth
 openssl ca -config ca.conf -revoke revoked.pem >>pki.log 2>&1
 openssl ca -gencrl -config ca.conf -out crl.pem >>pki.log 2>&1
+
+python3 "$here/phase9_cluster_fragment.py" "$work/transport" | tee fragment.log
 
 mkfifo broker.out 1.out 2.out 3.out proxy.out replacement.out
 "$work/transport" >broker.out 2>broker.err &
