@@ -11,10 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
-	"syscall"
 )
 
 const (
@@ -1103,34 +1100,15 @@ func OpenBrokerExecutableV1(
 	if path == "" || expectedSHA256 == [32]byte{} {
 		return nil, ErrBrokerControlInvalidV1
 	}
-	absolute, err := filepath.Abs(path)
+	file, length, err := openBrokerExecutableFile(path)
 	if err != nil {
 		return nil, err
-	}
-	fd, err := syscall.Open(
-		absolute,
-		syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW,
-		0,
-	)
-	if err != nil {
-		return nil, err
-	}
-	file := os.NewFile(uintptr(fd), "tetra-actor-broker")
-	if file == nil {
-		_ = syscall.Close(fd)
-		return nil, ErrBrokerControlInvalidV1
 	}
 	fail := func(failure error) (*BrokerExecutableV1, error) {
 		_ = file.Close()
 		return nil, failure
 	}
-	var stat syscall.Stat_t
-	if err := syscall.Fstat(fd, &stat); err != nil ||
-		stat.Mode&syscall.S_IFMT != syscall.S_IFREG || stat.Size <= 0 ||
-		stat.Mode&0o022 != 0 || stat.Mode&0o111 == 0 {
-		return fail(ErrBrokerControlInvalidV1)
-	}
-	observed, err := digestBrokerFileV1(file, uint64(stat.Size))
+	observed, err := digestBrokerFileV1(file, length)
 	if err != nil || observed != expectedSHA256 {
 		return fail(ErrBrokerControlInvalidV1)
 	}
@@ -1140,7 +1118,7 @@ func OpenBrokerExecutableV1(
 	return &BrokerExecutableV1{
 		file:   file,
 		sha256: expectedSHA256,
-		bytes:  uint64(stat.Size),
+		bytes:  length,
 	}, nil
 }
 
@@ -1344,36 +1322,6 @@ func (o *BrokerControlObjectV1) closeOnceV1() error {
 		return ErrBrokerControlInvalidV1
 	}
 	return closer.Close()
-}
-
-func verifyBrokerMemfdV1(file *os.File, expectedBytes uint64) error {
-	if file == nil || expectedBytes == 0 {
-		return ErrBrokerControlInvalidV1
-	}
-	var stat syscall.Stat_t
-	if err := syscall.Fstat(int(file.Fd()), &stat); err != nil ||
-		stat.Mode&syscall.S_IFMT != syscall.S_IFREG || uint64(stat.Size) != expectedBytes {
-		return ErrBrokerControlInvalidV1
-	}
-	offset, err := file.Seek(0, io.SeekCurrent)
-	if err != nil || offset != 0 {
-		return ErrBrokerControlInvalidV1
-	}
-	seals, _, errno := syscall.Syscall(
-		syscall.SYS_FCNTL,
-		file.Fd(),
-		brokerFGetSealsV1,
-		0,
-	)
-	if errno != 0 || seals&brokerRequiredMemfdSealsV1 != brokerRequiredMemfdSealsV1 {
-		return ErrBrokerControlInvalidV1
-	}
-	target, err := os.Readlink("/proc/self/fd/" + fmt.Sprint(file.Fd()))
-	if err != nil || (!strings.Contains(target, "/memfd:") &&
-		!strings.HasPrefix(target, "memfd:")) {
-		return ErrBrokerControlInvalidV1
-	}
-	return nil
 }
 
 func digestBrokerFileV1(file *os.File, objectBytes uint64) ([32]byte, error) {

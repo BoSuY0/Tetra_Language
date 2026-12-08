@@ -72,17 +72,22 @@ func appendELFDebug(
 	if d == nil {
 		return image, nil
 	}
-	if d.framesAt < 0 || d.framesSize <= 0 || d.framesAt > len(img.RData)-d.framesSize {
+	if !img.LifecycleV1 &&
+		(d.framesAt < 0 || d.framesSize <= 0 || d.framesAt > len(img.RData)-d.framesSize) {
 		return nil, fmt.Errorf("ELF debug frame section outside read-only data")
 	}
 	s := newDebugSections(image, base)
 	const alloc, exec, write = standard.SHF_ALLOC, standard.SHF_EXECINSTR, standard.SHF_WRITE
 	// The first static instruction follows the header without further padding.
 	text := s.add(".text", standard.SHT_PROGBITS, alloc|exec, code, len(img.Code), 1)
-	if d.framesAt > 0 {
-		s.add(".rodata", standard.SHT_PROGBITS, alloc, rdata, d.framesAt, 8)
+	if img.LifecycleV1 {
+		s.add(".rodata", standard.SHT_PROGBITS, alloc, rdata, len(img.RData), 8)
+	} else {
+		if d.framesAt > 0 {
+			s.add(".rodata", standard.SHT_PROGBITS, alloc, rdata, d.framesAt, 8)
+		}
+		s.add(".eh_frame", standard.SHT_PROGBITS, alloc, rdata+d.framesAt, d.framesSize, 8)
 	}
-	s.add(".eh_frame", standard.SHT_PROGBITS, alloc, rdata+d.framesAt, d.framesSize, 8)
 	if len(img.Data) > 0 {
 		s.add(".data", standard.SHT_PROGBITS, alloc|write, data, len(img.Data), 8)
 	}

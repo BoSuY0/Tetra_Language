@@ -456,6 +456,7 @@ func LinkLinuxX64RuntimeTrustV1(
 	objects []*tobj.Object,
 	mainName string,
 	profile runtimeobjecttrust.ProfileV1,
+	debug bool,
 ) error {
 	hasProvider := false
 	for _, object := range objects {
@@ -477,6 +478,13 @@ func LinkLinuxX64RuntimeTrustV1(
 		withProvider := make([]*tobj.Object, 0, len(objects)+1)
 		withProvider = append(withProvider, objects...)
 		objects = append(withProvider, provider)
+	}
+	if debug {
+		image, symbols, err := linker.LinkLinuxX64RuntimeTrustDebug(objects, mainName, profile)
+		if err != nil {
+			return err
+		}
+		return elf.WriteLinuxX64LifecycleWithDebug(outputPath, image, symbols)
 	}
 	image, err := linker.LinkLinuxX64RuntimeTrustV1(objects, mainName, profile)
 	if err != nil {

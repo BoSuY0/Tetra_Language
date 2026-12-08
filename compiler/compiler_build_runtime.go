@@ -1639,14 +1639,12 @@ func linkNativeProductV1(
 			return err
 		}
 	}
-	if native.selection.Options().DebugInfo {
-		return fmt.Errorf("debug info is unavailable for the frozen memory runtime ELF layout")
-	}
 	return buildnative.LinkLinuxX64RuntimeTrustV1(
 		outputPath,
 		objects,
 		mainName,
 		profile,
+		native.selection.Options().DebugInfo,
 	)
 }
 

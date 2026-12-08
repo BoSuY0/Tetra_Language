@@ -1,12 +1,9 @@
 package runtimeabi
 
 import (
-	"crypto/sha256"
 	"fmt"
-	"io"
 	"sync"
 	"sync/atomic"
-	"syscall"
 )
 
 const (
@@ -159,7 +156,7 @@ func (model *TransientDataFdLeaseModelV1) PublishSealedV1(rawFD int) error {
 	defer model.mu.Unlock()
 	handle := model.HandleV1()
 	fail := func(cause error) error {
-		_ = syscall.Close(rawFD)
+		_ = closeRuntimeFD(rawFD)
 		model.localClosed.Store(true)
 		closed, _ := PackTransientDataFdControlV1(TransientDataFdClosedV1, model.generation)
 		building, _ := PackTransientDataFdControlV1(TransientDataFdBuildingV1, model.generation)
@@ -170,38 +167,8 @@ func (model *TransientDataFdLeaseModelV1) PublishSealedV1(rawFD int) error {
 	if model.Lease.Control.Load() != building {
 		return fail(fmt.Errorf("TFD1013 transient lease is not BUILDING"))
 	}
-	var stat syscall.Stat_t
-	if err := syscall.Fstat(rawFD, &stat); err != nil || stat.Size != int64(model.Lease.MappedBytes) ||
-		stat.Mode&syscall.S_IFMT != syscall.S_IFREG ||
-		stat.Nlink != 0 {
-		return fail(fmt.Errorf("TFD1014 memfd identity or exact extent mismatch"))
-	}
-	fdFlags, _, errno := syscall.Syscall(
-		syscall.SYS_FCNTL,
-		uintptr(rawFD),
-		uintptr(syscall.F_GETFD),
-		0,
-	)
-	if errno != 0 || fdFlags&syscall.FD_CLOEXEC == 0 {
-		return fail(fmt.Errorf("TFD1015 memfd lacks FD_CLOEXEC"))
-	}
-	openFlags, _, errno := syscall.Syscall(
-		syscall.SYS_FCNTL,
-		uintptr(rawFD),
-		uintptr(syscall.F_GETFL),
-		0,
-	)
-	if errno != 0 || int(openFlags)&syscall.O_ACCMODE != syscall.O_RDWR ||
-		int(openFlags)&syscall.O_APPEND != 0 {
-		return fail(fmt.Errorf("TFD1016 memfd access flags mismatch"))
-	}
-	seals, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(rawFD), linuxFGetSealsV1, 0)
-	if errno != 0 || seals != linuxRequiredMemfdSealsV1 {
-		return fail(fmt.Errorf("TFD1017 exact write/grow/shrink/seal proof missing"))
-	}
-	digest, err := digestTransientFDV1(rawFD, model.Lease.LogicalBytes)
-	if err != nil || digest != model.Lease.ContentDigest {
-		return fail(fmt.Errorf("TFD1018 sealed content digest mismatch"))
+	if err := verifyTransientMemfd(rawFD, &model.Lease); err != nil {
+		return fail(err)
 	}
 	model.Lease.RawFD = int32(rawFD)
 	if err := model.transitionV1(handle, TransientDataFdBuildingV1, TransientDataFdSealedV1); err != nil {
@@ -209,30 +176,6 @@ func (model *TransientDataFdLeaseModelV1) PublishSealedV1(rawFD int) error {
 		return fail(err)
 	}
 	return nil
-}
-
-func digestTransientFDV1(rawFD int, logicalBytes uint64) ([32]byte, error) {
-	hasher := sha256.New()
-	buffer := make([]byte, 64*1024)
-	var offset uint64
-	for offset < logicalBytes {
-		want := uint64(len(buffer))
-		if remaining := logicalBytes - offset; remaining < want {
-			want = remaining
-		}
-		read, err := syscall.Pread(rawFD, buffer[:int(want)], int64(offset))
-		if err != nil {
-			return [32]byte{}, err
-		}
-		if read == 0 {
-			return [32]byte{}, io.ErrUnexpectedEOF
-		}
-		_, _ = hasher.Write(buffer[:read])
-		offset += uint64(read)
-	}
-	var digest [32]byte
-	copy(digest[:], hasher.Sum(nil))
-	return digest, nil
 }
 
 func (model *TransientDataFdLeaseModelV1) HandleV1() uint64 {
@@ -331,7 +274,7 @@ func (model *TransientDataFdLeaseModelV1) closeLocalFDV1() {
 		model.Lease.RawFD = -1
 		if rawFD >= 0 {
 			// Never retry close, including EINTR; the number may already be reused.
-			_ = syscall.Close(rawFD)
+			_ = closeRuntimeFD(rawFD)
 		}
 	}
 }
@@ -358,7 +301,7 @@ type ReceivedFdGuardV1 struct {
 }
 
 func NewReceivedFdGuardV1(fd int) (*ReceivedFdGuardV1, error) {
-	if fd < 0 {
+	if fd < 0 || !runtimeHasUnixFDs {
 		return nil, fmt.Errorf("SCMFD1001 invalid received fd")
 	}
 	return &ReceivedFdGuardV1{fd: fd}, nil
@@ -377,7 +320,7 @@ func (guard *ReceivedFdGuardV1) CloseOnceV1() error {
 	}
 	// Linux close(2) is never retried after any return, including EINTR: the
 	// numeric descriptor may already have been reused by another thread.
-	return syscall.Close(guard.fd)
+	return closeRuntimeFD(guard.fd)
 }
 
 func isZeroDigestV1(value [32]byte) bool {
