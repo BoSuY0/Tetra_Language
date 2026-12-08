@@ -228,6 +228,7 @@ func TestRuntimeObjectManifestV1ExplicitLinuxBackendEmitsLifecycleImage(t *testi
 		[]*tobj.Object{object},
 		"main",
 		runtimeobjecttrust.ProfileStandalone,
+		false,
 	); err != nil {
 		t.Fatalf("explicit lifecycle linux-x64 link: %v", err)
 	}

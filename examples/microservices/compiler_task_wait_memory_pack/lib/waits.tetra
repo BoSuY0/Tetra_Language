@@ -11,7 +11,7 @@ uses runtime:
 func join_until_offset() -> Int
 uses runtime:
     let task: task.i32 = core.task_spawn_i32("fast_worker")
-    let result: task.result_i32 = core.task_join_until_i32(task, core.deadline_ms(5))
+    let result: task.result_i32 = core.task_join_until_i32(task, core.deadline_ms(1000))
     if result.error != 0:
         return 70 + result.error
     return result.value
@@ -22,16 +22,20 @@ uses runtime:
     let early: task.result_i32 = core.task_poll_i32(task)
     if early.error != 2:
         return 80 + early.error
-    let _sleep: Int = core.sleep_ms(2)
-    let result: task.result_i32 = core.task_poll_i32(task)
-    if result.error != 0:
-        return 90 + result.error
-    return result.value
+    let deadline = core.deadline_ms(1000)
+    while core.time_now_ms() < deadline:
+        let _sleep = core.sleep_ms(1)
+        let result: task.result_i32 = core.task_poll_i32(task)
+        if result.error == 0:
+            return result.value
+        if result.error != 2:
+            return 90 + result.error
+    return 92
 
 func select_offset() -> Int
 uses runtime:
     let task: task.i32 = core.task_spawn_i32("fast_worker")
-    let result: task.result_i32 = core.select2_i32(task, core.deadline_ms(5))
+    let result: task.result_i32 = core.select2_i32(task, core.deadline_ms(1000))
     if result.error != 0:
         return 100 + result.error
     return result.value

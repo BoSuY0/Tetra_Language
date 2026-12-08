@@ -7,6 +7,8 @@ uses alloc, capability, mem, runtime:
     let first: Int = waits.join_until_offset()
     let second: Int = waits.poll_offset()
     let third: Int = waits.select_offset()
+    if first != 4 || second != 4 || third != 4:
+        return 98
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)

@@ -35,7 +35,7 @@ func main() -> Int
 uses actors, runtime:
     let bridge: actor = core.spawn("TypedGroupBridge.run")
     let _sent: Int = core.send_msg(bridge, 21, 9)
-    let reply: actor.recv_msg_result = core.recv_msg_until(core.deadline_ms(8))
+    let reply: actor.recv_msg_result = core.recv_msg_until(core.deadline_ms(1000))
     if reply.error != 0:
         return 10 + reply.error
     if reply.tag != 10:

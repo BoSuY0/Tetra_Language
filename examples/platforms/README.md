@@ -58,12 +58,12 @@ For a separate Wine prefix on a headless Linux host, run
 
 ```bash
 ./tetra build --target aarch64-freestanding -o "$out/arm-kernel.elf" \
-  examples/drivers/aarch64_uart_gic/kernel.t4
+  examples/portfolio/tetra-os-mini/aarch64/kernel.t4
 timeout 12s qemu-system-aarch64 -M virt,gic-version=2 -cpu cortex-a57 \
   -nographic -monitor none -serial stdio -kernel "$out/arm-kernel.elf"
 ```
 
-Expect `Tetra ARM64 PL011 and GIC OK` and a clean PSCI shutdown.
+Expect `Tetra ARM64 PL011 and GIC IRQ returned` and a clean PSCI shutdown.
 
 ## WASI process and file services
 

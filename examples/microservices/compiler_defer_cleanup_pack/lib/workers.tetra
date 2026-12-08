@@ -9,7 +9,11 @@ func offset_worker() -> Int:
 func cancel_worker() -> Int
 uses runtime:
     let group: task.group = core.task_group_current()
-    defer:
-        let _checkpoint: task.error = core.task_checkpoint()
-    let _canceled: task.group = core.task_group_cancel(group)
-    return 99
+    var checkpoint: Int = 0
+    if true:
+        defer:
+            checkpoint = core.task_checkpoint()
+        let _canceled: task.group = core.task_group_cancel(group)
+    if checkpoint == 1:
+        return 99
+    return 98

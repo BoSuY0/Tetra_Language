@@ -2,7 +2,20 @@
 
 Use [Tetra Studio Native](../../portfolio/tetra-studio-native) for live memory and CPU charts.
 It reads `/proc` and `/sys` in Tetra and sends frames to the Surface renderer.
-The browser prototype below remains an independent compatibility fixture.
+To build and start the native app from the repository root:
+
+```sh
+root=$PWD
+mkdir -p .cache/control-center
+(cd examples/portfolio/tetra-studio-native && \
+  "$root/tetra" build --target linux-x64 --allocator=arena -o "$root/.cache/control-center/app")
+(cd packages/tetra-surface && "$root/tetra" build -o "$root/.cache/control-center/presenter")
+.cache/control-center/app | .cache/control-center/presenter
+```
+
+See the [Surface package](../../../packages/tetra-surface/README.md) for native dependencies.
+The browser prototype below remains an independent compatibility fixture. Its hardware
+diagnostics and profile controls are outside the native chart demo.
 
 Tetra-first laptop control center for the Dream Machines
 `V3xxSNP_SNN_SNM` laptop. The app keeps the UI state and screen/profile
@@ -27,7 +40,7 @@ operations.
 - [ ] Fan/RGB control. This is intentionally not claimed: this laptop exposes
   read-only fan RPM sensors but no validated fan control backend.
 
-## Run
+## Run the browser fixture
 
 From the Tetra repository root:
 

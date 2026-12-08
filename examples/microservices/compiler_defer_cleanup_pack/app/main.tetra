@@ -17,13 +17,17 @@ func run_cancel_checkpoint() -> Int
 uses runtime:
     let group: task.group = core.task_group_open()
     let task: task.i32 = core.task_spawn_group_i32(group, "workers.cancel_worker")
-    let result: task.result_i32 = core.task_join_result_i32(task)
     let close_error: Int = core.task_group_close(group)
     if close_error != 0:
         return 20 + close_error
-    if result.error != 0:
-        return 30 + result.error
-    return result.value
+    let completed: task.result_i32 = core.task_poll_i32(task)
+    if completed.error != 0:
+        return 35
+    // Poll reads the completed value. A later join can report group cancellation.
+    let joined: task.result_i32 = core.task_join_result_i32(task)
+    if joined.error != 1 && (joined.error != 0 || joined.value != completed.value):
+        return 30 + joined.error
+    return completed.value
 
 func run_with_raw_memory() -> Int throws raw.AllocateError
 uses alloc, capability, mem, runtime:
@@ -34,6 +38,8 @@ uses alloc, capability, mem, runtime:
     if result.error != 0:
         return 40 + result.error
     let offset: Int = result.value
+    if grouped != 42 || canceled != 99 || offset != 4:
+        return 98
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)

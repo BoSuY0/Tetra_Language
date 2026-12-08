@@ -236,9 +236,13 @@ func TestTestAllValidatesLSPStdioTranscript(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := `go run ./tools/cmd/validate-lsp-stdio --transcript "$tmp_dir/lsp-stdio.out"`
-	if !strings.Contains(string(raw), want) {
-		t.Fatalf("test_all missing LSP stdio validation %q", want)
+	for _, want := range []string{
+		`local transcript=${2:-"$tmp_dir/lsp-stdio.out"}`,
+		`go run ./tools/cmd/validate-lsp-stdio --transcript "$transcript"`,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("test_all missing LSP stdio validation %q", want)
+		}
 	}
 }
 
