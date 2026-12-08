@@ -7,10 +7,13 @@ import json
 import os
 import platform
 import select
+import signal
 import subprocess
 import tempfile
 import time
 from pathlib import Path
+
+from run import wait_child
 
 
 SOURCE = Path(__file__).resolve().with_name("actor_soak.tetra")
@@ -99,6 +102,20 @@ def summarize(samples):
     }
 
 
+def shutdown_timeout(_signum, _frame):
+    raise TimeoutError("workload shutdown exceeded 45 seconds after measurement")
+
+
+def finish_workload(proc):
+    previous = signal.signal(signal.SIGALRM, shutdown_timeout)
+    signal.setitimer(signal.ITIMER_REAL, 45)
+    try:
+        wait_child(proc, "tetra", require_evidence_stop=True)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def run_workload(executable, report, record, samples):
     with (report / "workload.stdout").open("xb") as output, \
          (report / "workload.stderr").open("xb") as errors, \
@@ -108,7 +125,8 @@ def run_workload(executable, report, record, samples):
             try:
                 wait_ready(proc, output)
                 measure(proc, rss, samples)
-                proc.wait(timeout=45)
+                finish_workload(proc)
+                record["runtime_evidence_stop_resumed"] = True
             finally:
                 if proc.poll() is None:
                     proc.kill()

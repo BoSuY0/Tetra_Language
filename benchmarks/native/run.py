@@ -89,12 +89,14 @@ def child(path, stdin, stdout):
             proc.wait()
 
 
-def wait_child(proc, language):
+def wait_child(proc, language, require_evidence_stop=False):
     resumed = False
     while True:
         _, status, usage = os.wait4(proc.pid, os.WUNTRACED)
         if not os.WIFSTOPPED(status):
             proc.returncode = os.waitstatus_to_exitcode(status)
+            if require_evidence_stop and not resumed:
+                raise RuntimeError(f"{language} exited without its runtime evidence stop")
             return proc.returncode, usage.ru_utime + usage.ru_stime
         if language != "tetra" or resumed or os.WSTOPSIG(status) != signal.SIGSTOP:
             raise RuntimeError(f"{language} stopped with signal {os.WSTOPSIG(status)}")

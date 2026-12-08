@@ -49,9 +49,11 @@ before exit.
 After `ready` and a 15-second warm-up, the runner samples the workload's RSS,
 kernel RSS high-water mark, thread count, and CPU time for five minutes. It fails
 if the sampled RSS peak or kernel high-water mark grows by more than 1 MiB during
-that window, or if the workload cannot finish cleanly. `rss.tsv` contains the
-samples. `native-actor-soak.json` records exact start, sampled peak, and end RSS
-in KiB. It also binds the compiler, source, and executable hashes.
+that window, or if the workload cannot finish cleanly. The runner requires and
+resumes one Memory Runtime v2 evidence stop before it checks the exit status.
+`rss.tsv` contains the samples. `native-actor-soak.json` records exact start,
+sampled peak, and end RSS in KiB. It binds the compiler, source, and executable
+hashes.
 
 The local Actor audit runs this workload with the bundled compiler. These
 measurements do not replace the full P21 production stress campaign.
