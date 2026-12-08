@@ -16,7 +16,7 @@ Fixed membership and node loss do not prove production partition handling.
 
 reconnect_retry_tls_auth
 native-membership broker-unit-tests portfolio
-The portfolio stops on disconnect. The production transport report must prove bounded retry.
+The portfolio retries with mTLS. The production transport and revocation reports need acceptance.
 
 distributed_region_serialization
 receiver-wire native-owned-send portfolio

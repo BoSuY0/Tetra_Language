@@ -7,7 +7,7 @@ uses host tools to build fixtures and check the programs.
 | --- | --- |
 | `tgrep` | Two native workers, literal matches across read blocks, and GDB source lines |
 | `tetra-api` | Async listener, private Unix socket, TLS/SCRAM PostgreSQL, JSON, and RSS |
-| `tetra-cluster` | Three actor nodes, typed messages, restart, and node failover |
+| `tetra-cluster` | Three actor nodes, typed messages, restart, reconnection, and failover |
 | `tetra-os-mini` | x86-64 and ARM64 serial output, interrupts, and a fixed-page allocator |
 | `tetra-linux-drv` | kbuild, module lifecycle, ring I/O, UIO mmap, and VFIO version ioctl |
 | `tetra-studio-native` | Eco package, kernel telemetry, headless frames, and Vulkan swapchain |
@@ -21,7 +21,11 @@ a private packet socket from its Tetra launcher. The broker binds each loopback 
 to an exact certificate DNS name. This example limits membership to three provisioned nodes.
 Each remote exit message comes from a local monitor on the node that owns the worker. If
 that node exits, the client handles a separate runtime `NODE_DOWN` event. The test terminates
-node 2 and sends new work to node 3.
+node 2 and sends new work to node 3. It first cuts node 2's TLS link and makes the first
+reconnect fail. The same actor process rejoins on a newer broker epoch. The client rejects its
+stale actor reference and starts fresh work. The relay bounds retry to a five-second window.
+It fails queued work during the outage and does not replay a write whose result is unknown.
+The test also verifies that a replacement broker with an older epoch cannot resume the node.
 
 Build the studio from its Eco capsule. Build the renderer from the
 [`tetra-surface` capsule](../../packages/tetra-surface/README.md). Pipe stdout from the studio

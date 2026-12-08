@@ -98,6 +98,15 @@ uses actors, runtime:
     let ready = core.recv_until(core.deadline_ms(2000))
     return ready.error == 0 && ready.value == value && core.sender() == peer
 
+func expect_node_down(peer: actor, monitor: actor.monitor) -> Bool
+uses actors, runtime:
+    let event = core.actor_recv_system_until(core.deadline_ms(5000))
+    return event.status == 0 &&
+        event.kind == NODE_DOWN &&
+        event.monitor == monitor &&
+        event.subject == peer &&
+        core.actor_node_status(2) == 1
+
 func check() -> Int
 uses actors, io, runtime:
     if core.actor_node_connect(1, 0) != 0 || !live(2) || !live(3):
@@ -111,13 +120,19 @@ uses actors, io, runtime:
     if !ping(peer, 901):
         return 5
     print("single actor exit and restart on reachable node 2\n")
+    print("ready for link interruption\n")
+    if !expect_node_down(peer, monitor):
+        return 8
+    print("node 2 link interrupted\n")
+    if !live(2):
+        return 9
+    let recovered = core.spawn_remote(2, "sentinel")
+    if recovered == peer || core.send(peer, 902) == 902 || !ping(recovered, 903):
+        return 10
+    let recovered_monitor = core.actor_monitor(recovered)
+    print("node 2 reconnected and rejected its stale reference\n")
     print("ready for node failure\n")
-    let down = core.actor_recv_system_until(core.deadline_ms(5000))
-    if down.status != 0 ||
-       down.kind != NODE_DOWN ||
-       down.monitor != monitor ||
-       down.subject != peer ||
-       core.actor_node_status(2) != 1:
+    if !expect_node_down(recovered, recovered_monitor):
         return 6
     if !exercise(3, 125, 0):
         return 7

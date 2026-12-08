@@ -18,7 +18,7 @@ Use a prepared Linux guest kernel that matches the module tree and enables UIO a
 Set `TETRA_DRIVER_KDIR` and `TETRA_DRIVER_KERNEL` as needed. Install the QEMU, EFI, GRUB,
 and initramfs tools listed in the [driver guide][phase9-drivers].
 Set `TETRA_QEMU_AARCH64` if the ARM64 userspace runner is not named `qemu-aarch64-static`.
-The other legs need GDB, PostgreSQL, OpenSSL, Node, Vulkan/XCB development files, and Xvfb.
+The other legs need GDB, PostgreSQL, OpenSSL, Node, socat, Vulkan/XCB development files, and Xvfb.
 The studio check uses an installed Vulkan driver. The cluster check uses the Tetra portfolio
 broker and disposable mTLS credentials. The security lane also runs the existing broker tests.
 
