@@ -99,28 +99,60 @@ uses alloc, capability, mem, surface:
         let _destroy_present_device: Int = core.surface_v2_vulkan_device_destroy(device)
         let _destroy_present_window: Int = host.window_destroy(handle)
         return 6
+    var present_metrics: []i32 = core.make_i32(host.window_metrics_word_count())
+    if host.metrics(handle, host.metrics_window(), present_metrics) != scene.error_ok() ||
+       present_metrics[8] != 1:
+        return 19
+
+    // The window uses the Host's Vulkan device. Check the exact packet size
+    // and dispatch count on the test device with a separate offscreen call.
+    var packed_words: Int = 0
+    let packed: Int = gpu.pack_display_list_vulkan(
+        list, resources, gpu_command_scratch, gpu_resource_packet, 32, 32, packed_words
+    )
+    if packed != gpu.status_ok():
+        return 19
+    var pixels: []i32 = core.make_i32(32 * 32)
+    let commands = gpu_command_scratch.prefix(packed_words)
+    if core.surface_v2_vulkan_fill_bgra_batch(device, commands, pixels) != gpu.status_ok():
+        return 19
     var stats: []i32 = core.make_i32(5)
     if core.surface_v2_vulkan_stats(device, stats) != gpu.status_ok() || stats[1] != 1 || stats[4] != (15 + 32 * 32 * 2) * 4:
         let _destroy_stats_device: Int = core.surface_v2_vulkan_device_destroy(device)
         let _destroy_stats_window: Int = host.window_destroy(handle)
         return 7
 
-    // Invalid canonical input is not a fallback. With the first presented
-    // buffer still compositor-owned, this acquires the second lease and must
-    // cancel it so the following valid CPU frame can reuse that mapping.
-    if scene.display_list_begin(list, 302) != scene.error_ok() || scene.display_list_commit(list) != scene.error_ok() || frame.begin(plan, 302, 32, 32, 64) != scene.error_ok() || frame.mark_rect(plan, 0, 0, 32 * 64, 32 * 64, 32, 32, 64) != scene.error_ok() || frame.commit(plan, 302, 32, 32, 64) != scene.error_ok():
+    // An undamaged frame uses the CPU lease path. Invalid timing data must
+    // cancel the acquired lease and keep the previous frame visible.
+    if scene.display_list_begin(list, 302) != scene.error_ok() ||
+       scene.display_list_commit(list) != scene.error_ok() ||
+       frame.begin(plan, 302, 32, 32, 64) != scene.error_ok() ||
+       frame.commit(plan, 302, 32, 32, 64) != scene.error_ok():
         let _destroy_invalid_authoring_device: Int = core.surface_v2_vulkan_device_destroy(device)
         let _destroy_invalid_authoring_window: Int = host.window_destroy(handle)
         return 13
-    let invalid_status: Int = presenter.render_and_present_vulkan(handle, 32 * 64, 32 * 64, 64, 302, list, resources, plan, hashes, runtime_metrics, allocation_before, allocation_after, device, gpu_command_scratch, gpu_resource_packet, backend, scratch, clips, display_storage, resource_storage, damage_storage, metrics_storage, packet_storage, lease_words)
+    runtime_metrics[1] = -1
+    lease_words[0] = 0
+    var invalid_backend: []i32 = core.make_i32(1)
+    let invalid_status: Int = presenter.render_and_present_vulkan(
+        handle, 32 * 64, 32 * 64, 64, 302, list, resources, plan, hashes, runtime_metrics,
+        allocation_before, allocation_after, device, gpu_command_scratch, gpu_resource_packet,
+        invalid_backend, scratch, clips, display_storage, resource_storage, damage_storage,
+        metrics_storage, packet_storage, lease_words
+    )
     if invalid_status != scene.error_invalid():
         let _destroy_invalid_device: Int = core.surface_v2_vulkan_device_destroy(device)
         let _destroy_invalid_window: Int = host.window_destroy(handle)
         return 20 + invalid_status
-    if backend[0] != presenter.backend_none():
+    runtime_metrics[1] = 0
+    if invalid_backend[0] != presenter.backend_none() || lease_words[0] <= 0 ||
+       host.cancel_frame(handle, lease_words[0]) != scene.error_state():
         let _destroy_invalid_backend_device: Int = core.surface_v2_vulkan_device_destroy(device)
         let _destroy_invalid_backend_window: Int = host.window_destroy(handle)
-        return 30 + backend[0]
+        return 30 + invalid_backend[0]
+    if host.metrics(handle, host.metrics_window(), present_metrics) != scene.error_ok() ||
+       present_metrics[8] != 1:
+        return 39
 
     // Five radius-sixty-four shadows are valid CPU effects but exceed the
     // bounded Vulkan mask contract. They must present through a fresh
@@ -143,6 +175,9 @@ uses alloc, capability, mem, surface:
         let _destroy_fallback_backend_device: Int = core.surface_v2_vulkan_device_destroy(device)
         let _destroy_fallback_backend_window: Int = host.window_destroy(handle)
         return 50 + backend[0]
+    if host.metrics(handle, host.metrics_window(), present_metrics) != scene.error_ok() ||
+       present_metrics[8] != 2:
+        return 59
     let fallback_stats_status: Int = core.surface_v2_vulkan_stats(device, stats)
     if fallback_stats_status != gpu.status_ok() || stats[1] != 1:
         let _destroy_fallback_stats_device: Int = core.surface_v2_vulkan_device_destroy(device)

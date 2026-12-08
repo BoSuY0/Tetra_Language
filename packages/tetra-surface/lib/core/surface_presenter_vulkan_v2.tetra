@@ -630,7 +630,6 @@ uses capability, mem, surface:
             render_status = cpu.render_at_scale(target, list, resources, scale_26_6)
         else:
             render_status = cpu.render_damage_at_scale(target, list, resources, plan, scale_26_6)
-        out_backend[0] = backend_cpu()
     let raster_done_ms: Int = surface_core.now_ms()
     if render_status != scene.error_ok():
         let cancelled_render: Int = host.cancel_frame(handle, lease)
@@ -666,6 +665,7 @@ uses capability, mem, surface:
     if present_status != scene.error_ok():
         let cancelled_present: Int = host.cancel_frame(handle, lease)
         return present_status
+    out_backend[0] = backend_cpu()
     return scene.error_ok()
 
 // Compatibility entry for the focused Linux Vulkan E2E. Production portable
