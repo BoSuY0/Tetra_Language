@@ -32,7 +32,7 @@ func (f *frame) emit() error {
 			if len(op.Uses) != target.fn.ParamSlots || len(op.Defs) != target.fn.ReturnSlots {
 				return fmt.Errorf("argument or result count mismatch for %q", op.Encoding.Name)
 			}
-			_, bytes := arguments(target.sig, len(op.Uses))
+			_, bytes := f.p.arguments(target.sig, len(op.Uses))
 			f.local = max(f.local, bytes)
 		}
 	}
@@ -112,15 +112,18 @@ func (f *frame) prologue() {
 		}
 		f.p.loadStore(false, 8, reg, sp, f.save+i*8)
 	}
-	params, _ := arguments(f.sig, f.body.Body.ParamSlots)
+	params, _ := f.p.arguments(f.sig, f.body.Body.ParamSlots)
 	for i, arg := range params {
 		reg := uint32(arg.reg)
 		switch {
 		case arg.reg < 0:
-			f.p.loadStore(true, 8, t0, 29, arg.stack+16)
+			f.p.loadStore(true, arg.bytes, t0, 29, arg.stack+16)
+			if arg.bytes < 4 && arg.kind.Signed() {
+				f.p.narrow(t0, arg.kind.Bits(), true)
+			}
 			reg = t0
-		case arg.floating:
-			f.p.fmovFromFP(t0, reg, arg.wide)
+		case arg.kind.Float():
+			f.p.fmovFromFP(t0, reg, arg.kind.Bits() == 64)
 			reg = t0
 		}
 		f.p.loadStore(false, 8, reg, sp, f.local+i*8)
@@ -202,18 +205,21 @@ func (f *frame) edge(edge ssair.NativeEdge) {
 
 func (f *frame) call(op *machine.NativeInstruction) {
 	target := f.p.functions[op.Encoding.Name]
-	params, _ := arguments(target.sig, len(op.Uses))
+	params, _ := f.p.arguments(target.sig, len(op.Uses))
 	for i, arg := range params {
 		reg := uint32(arg.reg)
 		switch {
 		case arg.reg < 0:
 			f.read(op.Uses[i], t0)
-			f.p.loadStore(false, 8, t0, sp, arg.stack)
-		case arg.floating:
+			f.p.loadStore(false, arg.bytes, t0, sp, arg.stack)
+		case arg.kind.Float():
 			f.read(op.Uses[i], t0)
-			f.p.fmovToFP(reg, t0, arg.wide)
+			f.p.fmovToFP(reg, t0, arg.kind.Bits() == 64)
 		default:
 			f.read(op.Uses[i], reg)
+			if f.p.config.Target == "macos-arm64" && arg.kind.Integer() {
+				f.p.narrow(reg, arg.kind.Bits(), arg.kind.Signed())
+			}
 		}
 	}
 	f.p.calls = append(f.p.calls, callSite{f.p.call(), op.Encoding.Name})

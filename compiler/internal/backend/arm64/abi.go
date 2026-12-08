@@ -15,18 +15,20 @@ type Signature struct {
 }
 
 type location struct {
-	reg, stack int
-	floating   bool
-	wide       bool
+	reg, stack, bytes int
+	kind              scalar.Kind
 }
 
-func arguments(sig Signature, count int) ([]location, int) {
+func (p *program) arguments(sig Signature, count int) ([]location, int) {
 	locs := make([]location, count)
 	gpr, fp, stack := 0, 0, 0
+	packed := p.config.Target == "macos-arm64"
 	for i := range locs {
 		a := location{reg: -1, stack: -1}
-		if i < len(sig.Params) && sig.Params[i].Float() {
-			a.floating, a.wide = true, sig.Params[i] == scalar.F64
+		if i < len(sig.Params) {
+			a.kind = sig.Params[i]
+		}
+		if a.kind.Float() {
 			if fp < 8 {
 				a.reg = fp
 				fp++
@@ -36,12 +38,19 @@ func arguments(sig Signature, count int) ([]location, int) {
 			gpr++
 		}
 		if a.reg < 0 {
+			a.bytes = 8
+			if width := a.kind.Bits(); packed && width != 0 {
+				a.bytes = width / 8
+			}
+			stack = (stack + a.bytes - 1) &^ (a.bytes - 1)
 			a.stack = stack
-			stack += 8
+			stack += a.bytes
 		}
 		locs[i] = a
 	}
-	return locs, stack
+	// Darwin packs individual arguments. The next frame slot still needs to
+	// start at an eight-byte boundary. emit rounds the complete frame to 16 bytes.
+	return locs, (stack + 7) &^ 7
 }
 
 func validateABI(fn ir.IRFunc) error {

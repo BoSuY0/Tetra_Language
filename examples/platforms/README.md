@@ -1,8 +1,9 @@
 # Cross-platform smoke tests
 
-Run the commands from the repository root. The same `shared_cli.t4` checks
-integer arguments passed on the stack, floating-point arguments, HTTP/1.1
-request lines, and console I/O. It does not open a network connection.
+Run the commands from the repository root. The same `shared_cli.t4` fills the
+integer and floating-point argument registers, then passes mixed-width values
+on the stack. It also checks HTTP/1.1 request lines and console I/O. It does not
+open a network connection.
 
 ```bash
 mkdir -p .cache
@@ -31,6 +32,12 @@ done
 llvm-readobj --file-headers --sections --coff-basereloc --coff-imports --unwind \
   "$out/windows-x64.exe"
 ```
+
+The ARM64 Mach-O test checks the packed stack argument offsets defined by
+[Apple's ARM64 calling convention][arm64]. Linux ARM64 uses eight-byte
+argument slots. Both keep the stack aligned to 16 bytes at a call.
+
+[arm64]: https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms
 
 The Windows service fixture shares an OS heap buffer with a native thread and
 gets random bytes from BCrypt. It receives a UDP datagram on an ephemeral

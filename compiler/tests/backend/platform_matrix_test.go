@@ -6,6 +6,8 @@ import (
 	"debug/elf"
 	"debug/macho"
 	"debug/pe"
+	"encoding/binary"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,9 +91,49 @@ func checkPlatformMachO(t *testing.T, target, path, success string) {
 		f.Segment("__PAGEZERO") == nil || f.Symtab == nil || len(f.Symtab.Syms) == 0 {
 		t.Fatalf("Mach-O ABI mismatch: CPU %v, imports %v, error %v", f.Cpu, libs, err)
 	}
+	if cpu == macho.CpuArm64 {
+		checkDarwinStackArguments(t, f)
+	}
 	if runtime.GOOS == "darwin" && runtime.GOARCH == arch {
 		assertOutput(t, success, path)
 	}
+}
+
+func checkDarwinStackArguments(t *testing.T, f *macho.File) {
+	t.Helper()
+	text := f.Section("__text")
+	if text == nil {
+		t.Fatal("missing ARM64 text")
+	}
+	code, err := text.Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// debug/macho removes the leading underscore from names that contain a dot.
+	const name = "examples.platforms.shared_cli.check_stack_arguments"
+	for _, symbol := range f.Symtab.Syms {
+		if symbol.Name != name || symbol.Value < text.Addr || symbol.Value-text.Addr >= text.Size {
+			continue
+		}
+		loads := make(map[int]int)
+		for at := int(symbol.Value - text.Addr); at+4 <= len(code); at += 4 {
+			word := binary.LittleEndian.Uint32(code[at:])
+			if word == 0xd65f03c0 { // ret
+				break
+			}
+			if word&0x3fc003e0 == 0x394003a0 { // ldr[b|h|w|x] from x29
+				width := 1 << (word >> 30)
+				offset := int(word>>10&0xfff)*width - 16 // Saved x29 and x30.
+				loads[offset] = width
+			}
+		}
+		want := map[int]int{0: 1, 4: 4, 8: 2, 16: 8, 24: 4, 28: 1}
+		if !maps.Equal(loads, want) {
+			t.Fatalf("Darwin stack loads (offset:width): got %v, want %v", loads, want)
+		}
+		return
+	}
+	t.Fatalf("missing ARM64 symbol %q", name)
 }
 
 func TestFreestandingARM64PL011AndGIC(t *testing.T) {
