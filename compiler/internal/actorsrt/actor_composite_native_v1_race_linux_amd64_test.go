@@ -4,6 +4,7 @@ package actorsrt
 
 import (
 	"fmt"
+	"syscall"
 	"testing"
 	"time"
 
@@ -110,9 +111,10 @@ func raceSetFail(a *acndAsmV1) {
 	a.store(rR11, offFail, rR9)
 }
 
-// raceBarrier is a sense-reversing barrier across all threads, using CTRL
-// count/sense and the per-thread sense in R14.
+// raceBarrier uses CTRL count/sense and the per-thread sense in R14. Keep a
+// short spin for simultaneous arrivals, then park so a delayed thread can run.
 func raceBarrier(a *acndAsmV1, threads int, tag string) {
+	const futexWaitPrivate, futexWakePrivate = 128, 129
 	a.ri(6, rR14, 1) // xor r14, 1
 	a.movabs(rR11, acndControlV1)
 	a.movabs(rRAX, 1)
@@ -123,13 +125,31 @@ func raceBarrier(a *acndAsmV1, threads int, tag string) {
 	a.movabs(rR9, 0)
 	a.store(rR11, offCount, rR9)  // reset count
 	a.store(rR11, offSense, rR14) // publish sense
+	a.movabs(rRDI, acndControlV1+offSense)
+	a.movabs(rRSI, futexWakePrivate)
+	a.movabs(rRDX, uint64(threads-1))
+	a.movabs(rRAX, syscall.SYS_FUTEX)
+	a.syscall()
 	a.jmp(tag + "_done")
 	a.label(tag + "_wait")
+	a.movabs(rR8, 64)
 	a.label(tag + "_spin")
 	a.pause()
 	a.load(rRAX, rR11, offSense)
 	a.rr(0x39, rRAX, rR14) // cmp sense, local
+	a.jcc(ccJE, tag+"_done")
+	a.ri(5, rR8, 1)
 	a.jcc(ccJNE, tag+"_spin")
+	a.movabs(rRDI, acndControlV1+offSense)
+	a.movabs(rRSI, futexWaitPrivate)
+	a.movabs(rR10, 0) // no per-park timeout; the fixture has its own deadline
+	a.label(tag + "_park")
+	a.load(rRDX, rRDI, 0)
+	a.rr(0x39, rRDX, rR14)
+	a.jcc(ccJE, tag+"_done")
+	a.movabs(rRAX, syscall.SYS_FUTEX)
+	a.syscall() // wait only if the sense is still the value we read
+	a.jmp(tag + "_park")
 	a.label(tag + "_done")
 }
 

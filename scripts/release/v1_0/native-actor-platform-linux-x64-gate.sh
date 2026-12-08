@@ -96,6 +96,7 @@ broker_units() {
 
 race_and_stress() {
     ACTOR_AUDIT_RACE=1 CGO_ENABLED=1 go_tests ./compiler/internal/actorsrt 3 \
+        TestActorCompositeNativeV1RaceHasOneWinner \
         TestSchedulerStressV2MigrationTicketConservation \
         TestMailboxV2StressConservesCreditsAndOwners \
         TestWireIngressConcurrentCommitConservesCanonicalCredits
