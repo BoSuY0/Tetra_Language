@@ -1,0 +1,55 @@
+production_multithreaded_scheduler
+native-workers race-and-stress
+The integrated scheduler and memory reports need acceptance.
+
+actor_lifecycle_supervision
+native-lifecycle portfolio remote-lifecycle
+The portfolio forwards peer exit. The builtin remote monitor only handles node loss.
+
+supervision_restart_tree
+restart-tree model-supervision native-lifecycle
+The public restart tree and sealed supervisor tests do not produce the final supervision report.
+
+cluster_membership
+native-membership broker-unit-tests portfolio
+Fixed membership and node loss do not prove production partition handling.
+
+reconnect_retry_tls_auth
+native-membership broker-unit-tests portfolio
+The portfolio stops on disconnect. The production transport report must prove bounded retry.
+
+distributed_region_serialization
+receiver-wire native-owned-send portfolio
+Typed sends and local owned-region moves do not prove cross-node owned-region reconstruction.
+
+full_structured_concurrency
+native-structured race-and-stress
+The integrated actor/task scope report must prove the full cancellation and cleanup contract.
+
+production_broker_deployment
+launcher broker-unit-tests
+Run a broker rollout, upgrade, and drain in the production service configuration.
+
+native_surface_host
+native-host-and-text native-wayland portfolio
+The app-produced frame and real input path on headless Weston need accepted evidence.
+
+app_grade_text_filesystem_package
+native-host-and-text filesystem portfolio
+A packaged editor must prove UTF-8 editing, filesystem capability use, and redacted failures.
+
+flagship_native_reference_app
+portfolio restart-tree
+A packaged Wayland editor must prove save, watch, supervision, and cluster UI together.
+
+benchmark_rust_c_parity
+parity-fixtures
+The fixtures model Actor and TLS. Tier 2 needs live benchmarks on distinct hosts.
+
+runtime_stress_invariants
+race-and-stress fuzz-frame fuzz-reference broker-unit-tests
+The full campaign needs long soak and runtime invariant reports.
+
+strict_aggregate_release_gate
+manifest claims portfolio
+The final verdict needs all accepted production reports and remote CI evidence.

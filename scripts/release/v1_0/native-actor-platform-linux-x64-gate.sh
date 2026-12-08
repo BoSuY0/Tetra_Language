@@ -1,0 +1,233 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd -- "$here/../../.." && pwd)
+cd -- "$repo"
+
+if [[ $# == 1 && $1 == --help ]]; then
+    echo 'Usage: native-actor-platform-linux-x64-gate.sh --report-dir .cache/FRESH_DIR'
+    echo 'Runs local Actor checks. The release verdict requires accepted production reports.'
+    exit 0
+fi
+if [[ $# != 2 || $1 != --report-dir || $2 != .cache/* || $(uname -sm) != 'Linux x86_64' ]]; then
+    echo 'Expected a fresh --report-dir under .cache/ and a Linux x86-64 host.' >&2
+    exit 2
+fi
+
+head=$(git rev-parse --verify HEAD)
+tree=$(git rev-parse --verify 'HEAD^{tree}')
+check_source() {
+    [[ $(git rev-parse --verify HEAD) == "$head" &&
+       -z $(git status --porcelain --untracked-files=all) ]]
+}
+if ! check_source; then
+    echo 'The source checkout must be clean.' >&2
+    exit 2
+fi
+
+source scripts/release/surface/report-dir-guard.sh
+report=$(surface_release_require_fresh_report_dir "$2" "$repo" 'actor platform:')
+work=$(mktemp -d "$repo/.cache/actor-platform.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 GOTELEMETRY=off
+export GOCACHE="${GOCACHE:-"$repo/.cache/ci-go-build"}" GOTMPDIR="$work/go"
+export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$work/cargo"
+mkdir -p -- "$GOCACHE" "$GOTMPDIR" "$report/logs"
+
+checks="$report/checks.jsonl"
+: >"$checks"
+check() {
+    local name=$1 rc=0
+    shift
+    (umask 022; "$@") >"$report/logs/$name.out" 2>"$report/logs/$name.err" || rc=$?
+    jq -cn --arg id "$name" --argjson rc "$rc" \
+        '{id:$id, exit_code:$rc, stdout:("logs/"+$id+".out"), stderr:("logs/"+$id+".err")}' \
+        >>"$checks"
+    printf '%s: exit %s\n' "$name" "$rc"
+}
+
+go_tests() {
+    local package=$1 count=$2 tests= rc=0
+    shift 2
+    local options=()
+    if [[ ${ACTOR_AUDIT_RACE:-0} == 1 ]]; then options+=(-race); fi
+    local test
+    for test; do tests+=${tests:+|}$test; done
+    local result
+    result=$(mktemp "$work/test.XXXXXXXX") || return
+    go test -p=2 -json "${options[@]}" -count="$count" "$package" \
+        -run "^($tests)$" >"$result" || rc=$?
+    cat -- "$result" || return
+    (( rc == 0 )) || return "$rc"
+    for test; do
+        jq -es --arg test "$test" --argjson count "$count" \
+            '[.[] | select(.Test == $test and .Action == "pass")] | length == $count' \
+            "$result" >/dev/null || {
+            printf 'Expected %s passing runs of %s.\n' "$count" "$test" >&2
+            return 1
+        }
+    done
+}
+
+run_fuzz() {
+    local target=$1 rc=0
+    go test -p=2 ./compiler/actorwire -run '^$' -fuzz "^$target$" -fuzztime=5s -parallel=2 \
+        >"$work/$target.log" 2>&1 || rc=$?
+    cat -- "$work/$target.log" || return
+    (( rc == 0 )) || return "$rc"
+    grep -Eq 'execs: [1-9][0-9]*' "$work/$target.log"
+}
+
+broker_units() {
+    local target rc
+    for target in membership transport_security local_ipc; do
+        rc=0
+        cargo test --locked --offline --manifest-path compiler/internal/actorbroker/Cargo.toml \
+            --test "$target" >"$work/$target.log" 2>&1 || rc=$?
+        cat -- "$work/$target.log" || return
+        (( rc == 0 )) || return "$rc"
+        grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' \
+            "$work/$target.log" || return
+    done
+}
+
+race_and_stress() {
+    ACTOR_AUDIT_RACE=1 CGO_ENABLED=1 go_tests ./compiler/internal/actorsrt 3 \
+        TestSchedulerStressV2MigrationTicketConservation \
+        TestMailboxV2StressConservesCreditsAndOwners \
+        TestWireIngressConcurrentCommitConservesCanonicalCredits
+}
+
+phase9() {
+    local version
+    version=$(sed -n 's/^const CompilerVersion = "\(v[0-9.]*\)"$/\1/p' \
+        compiler/internal/version/version.go) || return
+    local args=()
+    if [[ $version != v1.0.0 ]]; then args+=(--candidate); fi
+    bash "$here/gate.sh" --phase9 "${args[@]}" --report-dir "$report/portfolio" || return
+    grep -Fx "Source: $head" "$report/portfolio/result.txt" || return
+    grep -Fx 'cluster: exit 0' "$report/portfolio/result.txt" || return
+    grep -Fx 'studio: exit 0' "$report/portfolio/result.txt" || return
+    tar -xzf "$report/portfolio/bundles/tetra-$version-linux-x64.tar.gz" -C "$work" || return
+    ln -s -- "$work/tetra-$version-linux-x64/bin/tetra" "$work/tetra"
+}
+
+restart_tree() {
+    local source=examples/actors/supervision/restart_tree.tetra
+    "$work/tetra" build --target linux-x64 --runtime builtin -o "$work/restart" "$source" || return
+    timeout --kill-after=2s 20s "$work/restart"
+}
+
+fixture_parity() {
+    local dir=benchmarks/actor_parity
+    local profile=docs/contracts/benchmarks/actor-parity.v1.json
+    go run -p=2 ./tools/cmd/measure-actor-parity --profile "$profile" --verify-only || return
+    cc --version || return
+    rustc --version || return
+    "$work/tetra" version || return
+    cc -std=c11 -O2 "$dir/c/actor_parity.c" -o "$work/parity-c" || return
+    rustc --edition=2021 -C opt-level=2 "$dir/rust/src/main.rs" -o "$work/parity-rust" || return
+    "$work/tetra" build --target linux-x64 --runtime builtin -O2 \
+        -o "$work/parity-tetra" "$dir/tetra/main.tetra" || return
+    jq -r '.output_protocol.prefix as $p | .workloads[] |
+       "\($p) workload=\(.id) checksum_sha256=\(.output.checksum_sha256) " +
+       "transcript_sha256=\(.output.transcript_sha256) events=\(.output.event_count)"' \
+        "$profile" >"$work/parity.expected" || return
+    local language
+    for language in c rust tetra; do
+        timeout --kill-after=2s 20s "$work/parity-$language" \
+            >"$report/logs/parity-$language.out" || return
+        cmp -- "$work/parity.expected" "$report/logs/parity-$language.out" || return
+    done
+}
+
+check portfolio phase9
+check restart-tree restart_tree
+check parity-fixtures fixture_parity
+check native-workers go_tests ./cli/cmd/tetra 1 \
+    TestBuildCommandActorWorkersExecuteConcurrently TestBuildCommandActorStealsWhilePrimaryIsBusy
+check native-lifecycle go_tests ./compiler 1 \
+    TestActorStatusEnumReadyAndExitedBuildAndRun TestActorWaitBlocksUntilTargetDoneBuildAndRun \
+    TestActorMonitorDeliversExactIdentityAfterExitAndStop \
+    TestActorLifecycleDoneActorDrainsPendingMailboxIntoMessagePoolBuildAndRun
+check native-structured go_tests ./compiler 1 \
+    TestTaskCancellationCheckpointInheritedByNestedChildBuildAndRun \
+    TestTaskGroupCancelWakesActorRecvUntilBeforeDeadlineBuildAndRun \
+    TestTaskGroupCancelWakesJoinUntilBeforeDeadlineBuildAndRun
+check native-host-and-text go_tests ./compiler 1 \
+    TestSurfaceHostV2CompilerOwnedRuntimeBuildsAndRunsLinuxX64 \
+    TestSurfaceV2HarfBuzzShapesAndFreeTypeRastersPinnedFontLinuxX64
+check native-wayland go_tests ./compiler/internal/buildnative 1 \
+    TestSurfaceHostV2LinuxRealWaylandWindowLifecycle
+check native-owned-send go_tests ./compiler 1 TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun
+check model-supervision go_tests ./compiler/internal/actorsrt 1 \
+    TestSupervisorOneForOneAndRestForOneRestartOrderV1 \
+    TestSupervisorRejectsStaleDownAndRetiresNoRestartPolicyV1
+check receiver-wire go_tests ./compiler/internal/actorsrt 1 \
+    TestActorWireMessageMailboxCommitCopiesInputOwnership \
+    TestWireIngressRejectsAuthenticatedBindingMismatch \
+    TestWireIngressCommitFailureRollsBackCanonicalMailboxCredits
+check filesystem go_tests ./compiler/internal/actorsrt 1 \
+    TestFilesystemV1OpenPreadAndCloseLifecycle \
+    TestFilesystemV1RejectsPathAndCapabilitySubstitutionBeforeScopeMutation \
+    TestFilesystemV1CancellationCloseRaceAndSingleCompletion
+check native-membership go_tests ./cli/internal/actornet 1 \
+    TestNativeActorNodesSpawnExchangeAndObserveMembership \
+    TestNativeActorNodeObservesBrokerReconnect \
+    TestBrokerRequiresMutualTLS TestBrokerBindsRegistrationToCertificate
+check launcher go_tests ./cli/internal/actornet 1 \
+    TestBrokerDeployPreflightFailurePreservesCurrent TestBrokerDrainWaitsForZeroResources \
+    TestBrokerLauncherSeqpacketRequiresKernelCredentials
+check broker-unit-tests broker_units
+check remote-lifecycle timeout --kill-after=5s 120s \
+    bash "$here/actor-remote-lifecycle-linux-x64-smoke.sh" \
+    --report-dir "${report#"$repo/"}/remote-lifecycle"
+check race-and-stress race_and_stress
+check fuzz-frame run_fuzz FuzzActorFrameRoundTrip
+check fuzz-reference run_fuzz FuzzActorRefIdentityRoundTrip
+check claims go run -p=2 ./tools/cmd/validate-actor-claim-state --negative-fixtures
+check manifest go run -p=2 ./tools/cmd/validate-actor-capabilities \
+    --manifest docs/contracts/actors/actor-capability-manifest.v1.json
+
+if ! check_source; then
+    echo 'The source tree changed during the audit. Results cannot bind to one commit.' >&2
+    exit 2
+fi
+
+coverage="$report/capabilities.jsonl"
+while IFS= read -r id; do
+    if [[ -z $id ]]; then continue; fi
+    IFS= read -r local_checks
+    IFS= read -r remaining
+    jq -cn --arg id "$id" --arg checks "$local_checks" --arg remaining "$remaining" \
+        --slurpfile results "$checks" '
+        ($checks | split(" ")) as $ids |
+        {id:$id, checks:$ids, remaining:$remaining,
+         local_status:(if all($ids[]; . as $id |
+            any($results[]; .id == $id and .exit_code == 0)) then "PASS" else "FAIL" end)}' \
+        >>"$coverage"
+done <"$here/actor-platform-local-coverage.txt"
+
+manifest=docs/contracts/actors/actor-capability-manifest.v1.json
+jq -e --slurpfile rows "$coverage" '
+    (.required_v1_capabilities | sort) == ($rows | map(.id) | sort)' "$manifest" >/dev/null
+claim_report="$report/logs/claims.out"
+eligible=false
+if jq -e '.promotion_eligible == true and .claim_state == "READY" and
+    .observed_final_verdict == .required_final_verdict' "$claim_report" >/dev/null &&
+    jq -se 'all(.[]; .exit_code == 0)' "$checks" >/dev/null; then
+    eligible=true
+fi
+jq -n --arg head "$head" --arg tree "$tree" --argjson eligible "$eligible" \
+    --slurpfile rows "$coverage" --slurpfile checks "$checks" --rawfile guard "$claim_report" '
+    {schema:"tetra.actor.local-production-audit.v1", target:"linux-x64",
+     source_commit:$head, source_tree_git_oid:$tree, promotion_eligible:$eligible,
+     decision:(if $eligible then "PASS" else "BLOCKED" end),
+     claim_state:(try ($guard|fromjson) catch null), capabilities:$rows, checks:$checks}' \
+    >"$report/actor-local-audit.json"
+(cd -- "$report" && find . -type f ! -name audit-hashes.txt -print0 |
+    sort -z | xargs -0 sha256sum -- >audit-hashes.txt)
+printf 'Actor verdict and check results: %s/actor-local-audit.json\n' "$report"
+"$eligible"

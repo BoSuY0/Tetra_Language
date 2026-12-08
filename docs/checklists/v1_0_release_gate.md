@@ -10,7 +10,7 @@ Scope contract: `docs/spec/flow/v1_scope.md`.
 Current supported surface: `docs/spec/core/current_supported_surface.md`.
 Artifact policy: `docs/release/artifact_policy.md`.
 Cut guide: `docs/release/v1_0_release_cut_guide.md`.
-Final handoff template: `docs/release/v1_0_final_handoff.md`.
+Final handoff template: `docs/release/v1_0/v1_0_final_handoff.md`.
 
 ## Hard Blockers
 
@@ -42,18 +42,41 @@ Explicitly Post-v1 Unless Promoted By Review
 ```
 
 remain blocked, deferred, or have approved promotion
-      evidence in `docs/release/post_v1_promotion_checklist.md`.
+      evidence in `docs/release/policy/post_v1_promotion_checklist.md`.
 - [ ] Security signoff: reviewer identity, reviewed commit, report directory,
       evidence commands, artifact hashes, release decision, and residual risks
       are complete for the exact candidate.
 - [ ] Release notes and handoff: `docs/release-notes/v1_0.md` and
-      `docs/release/v1_0_final_handoff.md` cite the final report directory and
+      `docs/release/v1_0/v1_0_final_handoff.md` cite the final report directory and
       do not reuse stale evidence from another commit, branch, or version.
 - [ ] Evidence freshness: every checked row cites command output from the same
       commit, branch, version, and report directory as the final gate.
-- [ ] Handoff/signoff lint: `docs/release/v1_0_final_handoff.md` and the final
+- [ ] Handoff/signoff lint: `docs/release/v1_0/v1_0_final_handoff.md` and the final
       security signoff have no unresolved `TODO`, `TBD`, or template placeholder
       text.
+
+### Local Actor evidence
+
+Run the Actor platform gate on a clean Linux x86-64 checkout with the
+[Phase 9 prerequisites](../../scripts/release/v1_0/README.md) and an isolated Wayland display.
+
+```bash
+bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh \
+  --report-dir .cache/actor-platform-audit
+```
+
+Read `actor-local-audit.json` in the report directory. It binds each of the 14 required
+capabilities to current local checks and records the remaining evidence. The archive includes
+check output and SHA-256 hashes. A passing check covers the behavior that it ran.
+
+Leave the Actor release row open until the claim validator accepts the required report set. The
+three-node test proves that the application forwards one worker's exit while a second worker
+on that node can still reply. It also proves failover after node loss. It does not prove
+general remote monitoring or production partition handling. The C, Rust, and Tetra fixtures
+check equal model output. Tier 2 also needs live benchmarks from independent hosts.
+
+Preserve the byte-locked Actor manifest until the V1-086 transition. Local reports do not
+replace its required release reports, remote CI, or reviewed security signoff.
 
 ## Required Commands
 
@@ -174,12 +197,11 @@ bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir \
 
       ```sh
       ! rg -n 'TODO|TBD|<[A-Za-z0-9_ ./:-]+>' \
-        docs/release/v1_0_final_handoff.md \
+        docs/release/v1_0/v1_0_final_handoff.md \
         <report-dir>/artifacts/security-review.md
       ```
 - [ ] Cross-reference audit: `docs/spec/flow/v1_scope.md`, `docs/checklists/v1_0_release_gate.md`,
-      and
-      `docs/release/v1_0_final_handoff.md` all cite each other and the same final `<report-dir>`.
+      and `docs/release/v1_0/v1_0_final_handoff.md` cite each other and the same `<report-dir>`.
 - [ ] `git diff --check`
 
 ## Required Artifacts

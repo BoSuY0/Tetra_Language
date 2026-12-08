@@ -47,10 +47,11 @@ uses actors, runtime:
 
 func sentinel() -> Int
 uses actors:
-    let ping = core.recv()
-    if core.send(core.sender(), ping) != ping:
-        return 1
-    return core.recv()
+    while true:
+        let ping = core.recv()
+        if core.send(core.sender(), ping) != ping:
+            return 1
+    return 0
 
 func serve(id: Int) -> Int
 uses actors, io, runtime:
@@ -90,20 +91,26 @@ uses actors, runtime:
     case ClusterEvent.restarted(restarted_tag):
         return core.sender() == peer && restarted_tag == tag
 
+func ping(peer: actor, value: Int) -> Bool
+uses actors, runtime:
+    if core.send(peer, value) != value:
+        return false
+    let ready = core.recv_until(core.deadline_ms(2000))
+    return ready.error == 0 && ready.value == value && core.sender() == peer
+
 func check() -> Int
 uses actors, io, runtime:
     if core.actor_node_connect(1, 0) != 0 || !live(2) || !live(3):
         return 2
-    if !exercise(2, 123, 9) || !exercise(2, 124, 0) || core.actor_node_status(2) != 0:
-        return 3
-    print("single actor exit and restart on reachable node 2\n")
     let peer = core.spawn_remote(2, "sentinel")
     let monitor = core.actor_monitor(peer)
-    if core.send(peer, 901) != 901:
+    if !ping(peer, 900):
         return 4
-    let ready = core.recv_until(core.deadline_ms(2000))
-    if ready.error != 0 || ready.value != 901 || core.sender() != peer:
+    if !exercise(2, 123, 9) || !exercise(2, 124, 0) || core.actor_node_status(2) != 0:
+        return 3
+    if !ping(peer, 901):
         return 5
+    print("single actor exit and restart on reachable node 2\n")
     print("ready for node failure\n")
     let down = core.actor_recv_system_until(core.deadline_ms(5000))
     if down.status != 0 ||

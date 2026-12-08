@@ -24,6 +24,7 @@ cleanup() {
         fi
     done
     rm -f -- ca.key broker.key node-1.key node-2.key node-3.key unknown.key revoked.key
+    rm -f -- broker.out 1.out 2.out 3.out
 }
 trap cleanup EXIT
 
