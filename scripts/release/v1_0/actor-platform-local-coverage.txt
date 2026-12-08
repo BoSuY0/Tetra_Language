@@ -3,12 +3,12 @@ native-workers race-and-stress
 The integrated scheduler and memory reports need acceptance.
 
 actor_lifecycle_supervision
-native-lifecycle native-membership portfolio remote-lifecycle
+native-lifecycle native-sender-generation native-membership portfolio remote-lifecycle
 The builtin relay delivers peer exits. The integrated distribution report still needs acceptance.
 
 supervision_restart_tree
-restart-tree model-supervision native-lifecycle
-The public restart tree and sealed supervisor tests do not produce the final supervision report.
+portfolio restart-tree model-supervision native-lifecycle
+The cluster runs nested local supervision on two peers. The final report needs acceptance.
 
 cluster_membership
 native-membership broker-unit-tests portfolio

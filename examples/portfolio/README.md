@@ -21,12 +21,14 @@ a private packet socket from its Tetra launcher. The broker binds each loopback 
 to an exact certificate DNS name. This example limits membership to three provisioned nodes.
 The client registers a runtime monitor for each remote worker. It checks the worker's exact
 identity and exit code in a system `DOWN` event while a second worker still replies. It also
-checks late registration, cancellation, and the receiver's watch limit. If the node exits,
+checks late registration, cancellation, and the receiver's watch limit. A leaf failure reaches
+its branch supervisor. The outer supervisor starts a new branch with a distinct Actor identity
+and checks that the new branch completes successfully. If the node exits,
 its monitors receive `NODE_DOWN`. The test cuts node 2's TLS link and makes the first
 reconnect fail. The same actor process rejoins on a newer broker epoch. The client rejects its
 stale actor reference and starts fresh work. The relay bounds retry to a five-second window.
 It fails queued work during the outage and does not replay a write whose result is unknown.
-The test then terminates node 2 and sends new work to node 3.
+The test then terminates node 2 and verifies work and the same restart on node 3.
 The test also verifies that a replacement broker with an older epoch cannot resume the node.
 The broker reads at most one fragment per peer in each turn. If a peer does not complete a
 frame within one second of the first byte, the broker closes that connection. The test verifies

@@ -174,7 +174,7 @@ start_node 1 "$port"
 client=$node
 exec {first}<1.out
 read -r -t 8 line <&"$first"
-[[ $line == 'native monitor received actor exits and restart on reachable node 2' ]]
+[[ $line == 'node 2: remote exits and supervised restart verified' ]]
 printf '%s\n' "$line"
 read -r -t 8 line <&"$first"
 [[ $line == 'ready for link interruption' ]]
@@ -200,7 +200,7 @@ wait "$node2" || node2_status=$?
 [[ $node2_status == 25 ]]
 node2=
 read -r -t 8 line <&"$first"
-[[ $line == 'node 2 lost; work completed on node 3' ]]
+[[ $line == 'node 2 lost; node 3 completed work and a supervised restart' ]]
 printf '%s\n' "$line"
 wait "$client"
 client=

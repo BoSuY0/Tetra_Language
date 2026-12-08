@@ -1312,7 +1312,7 @@ const (
 	msgTagOff        = 16 // u32
 	msgCountOff      = 20 // u32
 	msgSystemKindOff = 24 // u32, runtime-only lane; ordinary send paths write actorSystemKindUser
-	msgSenderHighOff = 28 // u32, zero for a legacy local sender index
+	msgSenderHighOff = 28 // u32, zero for a legacy sender index
 	msgPayload0      = 32 // u64[8]
 	msgSize          = 96
 	msgSlotSize      = 8
@@ -4479,10 +4479,14 @@ func remoteNodeEpochPtrFromEaxToRdi(e *x64.Emitter) {
 	e.MovRdiRax()
 }
 
-func emitLocalActorRefReturnFromSlotInEaxActorPtrInRdi(e *x64.Emitter) {
+func emitLocalActorRefLowFromSlotInEaxActorPtrInRdi(e *x64.Emitter) {
 	e.MovEcxFromRdiDisp(actorGenerationOff)
 	e.Emit(0xC1, 0xE0, 0x10) // shl eax, 16
 	emitOrEaxEcx(e)
+}
+
+func emitLocalActorRefReturnFromSlotInEaxActorPtrInRdi(e *x64.Emitter) {
+	emitLocalActorRefLowFromSlotInEaxActorPtrInRdi(e)
 	e.MovEdxImm32(actorRefLocalHighSlot)
 }
 
@@ -6562,6 +6566,22 @@ func emitSpawnSlotInit(
 	return nil
 }
 
+// Record the generation before the slot can be reused. Keep the receiver in
+// ECX and the message pointer in RDX for mailbox publication.
+func emitStoreLocalMessageSenderInRdx(e *x64.Emitter) {
+	e.PushRcx()
+	e.MovRdiR15()
+	e.MovEaxFromRdiDisp(schedCurrentIdxOff)
+	e.PushRax()
+	actorPtrFromEaxToRdi(e)
+	e.PopRax()
+	emitLocalActorRefLowFromSlotInEaxActorPtrInRdi(e)
+	e.PopRcx()
+	e.MovRdiRdx()
+	e.MovMem32RdiDispEax(msgSenderOff)
+	e.MovMem32RdiDispImm32(msgSenderHighOff, actorRefLocalHighSlot)
+}
+
 func emitSend(e *x64.Emitter, mailboxDepth uint32) error {
 	// Args: rdi=to.low, rsi=to.high, rdx=value (i32)
 	// Returns: eax=value.
@@ -6601,12 +6621,7 @@ func emitSend(e *x64.Emitter, mailboxDepth uint32) error {
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(msgNextOff)
 
-	// msg.sender = sched.currentIdx
-	e.MovRdiR15()
-	e.MovEaxFromRdiDisp(schedCurrentIdxOff)
-	e.MovRdiRdx()
-	e.MovMem32RdiDispEax(msgSenderOff)
-	e.MovMem32RdiDispImm32(msgSenderHighOff, 0)
+	emitStoreLocalMessageSenderInRdx(e)
 
 	// msg.value = esi
 	e.MovMem32RdiDispEsi(msgValueOff)
@@ -6805,12 +6820,7 @@ func emitSendMsg(e *x64.Emitter, mailboxDepth uint32) error {
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(msgNextOff)
 
-	// msg.sender = sched.currentIdx
-	e.MovRdiR15()
-	e.MovEaxFromRdiDisp(schedCurrentIdxOff)
-	e.MovRdiRdx()
-	e.MovMem32RdiDispEax(msgSenderOff)
-	e.MovMem32RdiDispImm32(msgSenderHighOff, 0)
+	emitStoreLocalMessageSenderInRdx(e)
 
 	// msg.value = esi; msg.tag = preserved stack value
 	e.MovMem32RdiDispEsi(msgValueOff)
@@ -7012,12 +7022,7 @@ func emitSendBegin(e *x64.Emitter, mailboxDepth uint32) error {
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(msgNextOff)
 
-	// msg.sender = sched.currentIdx
-	e.MovRdiR15()
-	e.MovEaxFromRdiDisp(schedCurrentIdxOff)
-	e.MovRdiRdx()
-	e.MovMem32RdiDispEax(msgSenderOff)
-	e.MovMem32RdiDispImm32(msgSenderHighOff, 0)
+	emitStoreLocalMessageSenderInRdx(e)
 
 	// msg.tag and msg.count
 	e.PopRax()
@@ -7199,9 +7204,16 @@ func emitSendCommit(e *x64.Emitter) error {
 
 	e.MovRdxRax()
 	e.MovRdiRdx()
+	// The full local reference can have bit 31 set in its slot and generation word.
+	e.MovEaxFromRdiDisp(msgSenderHighOff)
+	e.CmpEaxImm32(actorRefLocalHighSlot)
+	localAt := e.JzRel32()
 	e.MovEaxFromRdiDisp(msgSenderOff)
 	e.Emit(0xA9, 0x00, 0x00, 0x00, 0x80) // test eax, remote-handle high bit
 	remoteAt := e.JnzRel32()
+	if err := x64.PatchRel32(e.Buf, localAt, len(e.Buf)); err != nil {
+		return err
+	}
 	emitClearPendingMsg(e)
 	e.Ret()
 	remoteTo := len(e.Buf)

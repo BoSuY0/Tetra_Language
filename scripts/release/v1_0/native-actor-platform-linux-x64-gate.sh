@@ -157,6 +157,8 @@ check native-lifecycle go_tests ./compiler 1 \
     TestActorStatusEnumReadyAndExitedBuildAndRun TestActorWaitBlocksUntilTargetDoneBuildAndRun \
     TestActorMonitorDeliversExactIdentityAfterExitAndStop \
     TestActorLifecycleDoneActorDrainsPendingMailboxIntoMessagePoolBuildAndRun
+check native-sender-generation go_tests ./compiler/tests/runtime 1 \
+    TestActorMailboxPreservesSenderAcrossSlotReuse
 check native-structured go_tests ./compiler 1 \
     TestTaskCancellationCheckpointInheritedByNestedChildBuildAndRun \
     TestTaskGroupCancelWakesActorRecvUntilBeforeDeadlineBuildAndRun \

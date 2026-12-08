@@ -134,6 +134,8 @@ Once an actor reaches `done`, later local legacy, tagged, or typed sends to
 that actor return checked failure `-4` before allocating a message node. A
 message already queued in another actor's mailbox remains receivable after the
 sender is done, and `core.sender()` for that receive may name a done actor.
+On the Linux x64 builtin runtime, a queued local message keeps the sender's
+generation from the send. Reusing the slot does not change that reference.
 Pending mailbox entries are drained into the runtime message-pool free list
 when the actor reaches `done`; they are not delivered after completion. This is
 a bounded local completion state, not a shutdown API. Other blocked, sleeping,

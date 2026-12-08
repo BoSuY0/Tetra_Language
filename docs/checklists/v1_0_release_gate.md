@@ -71,7 +71,8 @@ check output and SHA-256 hashes. A passing check covers the behavior that it ran
 acceptance records.
 
 The three-node test verifies builtin monitor delivery for a reachable worker's exit, late
-registration, cancellation, and failover after node loss. The relay test verifies that healthy
+registration, cancellation, and failover after node loss. It also verifies a nested supervision
+restart on node 2 and repeats it on node 3 after failover. The relay test verifies that healthy
 peers can exchange messages while another authenticated peer has an incomplete frame. The
 production contract still requires integrated runtime evidence. The C, Rust, and Tetra fixtures
 check equal model output. Tier 2 also needs live benchmarks from independent hosts. The native

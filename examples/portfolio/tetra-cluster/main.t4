@@ -1,5 +1,6 @@
 module main
 
+import lib.core.actors.supervisor as supervisor
 import lib.core.os as os
 
 enum ClusterEvent:
@@ -8,42 +9,136 @@ enum ClusterEvent:
 
 const ACTOR_DOWN: Int = 2
 const NODE_DOWN: Int = 3
+const MAILBOX_EMPTY: Int = 2
+const WORKER_FAILURE: Int = 9
+const RESTART_LIMIT: Int = 65
+const TREE_ERROR: Int = 70
+const CONTROL_TIMEOUT_MS: Int = 2000
 
-func leaf() -> Int
-uses actors:
-    return core.recv()
+func worker() -> Int
+uses actors, runtime:
+    let request = core.recv_until(core.deadline_ms(CONTROL_TIMEOUT_MS))
+    if request.error != 0:
+        return TREE_ERROR
+    return request.value
 
 func monitor_local(code: Int) -> Int
 uses actors, runtime:
-    let child = core.spawn("leaf")
+    let child = core.spawn("worker")
     let reference = core.actor_monitor(child)
     if core.send(child, code) != code:
         return -1
-    let event = core.actor_recv_system_until(core.deadline_ms(2000))
+    let event = core.actor_recv_system_until(core.deadline_ms(CONTROL_TIMEOUT_MS))
     if event.status != 0 ||
        event.kind != ACTOR_DOWN ||
        event.subject != child ||
-       event.monitor != reference:
+       event.monitor != reference ||
+       event.reason_kind != 0:
+        return -1
+    if core.actor_reap(child) != 0:
         return -1
     return event.reason_code
 
-// Exercise local monitoring and restart before this observer exits. The client
-// receives a separate system DOWN for the observer through its own monitor.
-func observer() -> Int
+func leaf() -> Int
 uses actors, runtime:
-    let request = core.recv_msg()
+    let request = core.recv_until(core.deadline_ms(CONTROL_TIMEOUT_MS))
+    if request.error != 0 || monitor_local(request.value) != request.value:
+        return TREE_ERROR
+    return request.value
+
+func configure_child(child: actor, code: Int) -> actor
+uses actors:
+    if core.send(child, code) != code:
+        let _stop = core.actor_stop(child, 0)
+        return core.self()
+    return child
+
+// A factory accepts one command from its own actor. It never waits for a client.
+func start_configured(nested: Bool) -> actor
+uses actors:
+    let self = core.self()
+    let command = core.recv_poll()
+    if command.error != 0 || core.sender() != self:
+        return self
+    if nested:
+        return configure_child(core.spawn("branch"), command.value)
+    return configure_child(core.spawn("leaf"), command.value)
+
+func start_branch(_ordinal: Int) -> actor
+uses actors:
+    return start_configured(true)
+
+func start_leaf(_ordinal: Int) -> actor
+uses actors:
+    return start_configured(false)
+
+func transient(_ordinal: Int) -> supervisor.RestartPolicy:
+    return supervisor.RestartPolicy.transient
+
+func tree_settings(parent: actor, max_restarts: Int) -> supervisor.Settings:
+    return supervisor.Settings(
+        strategy: supervisor.SupervisorStrategy.one_for_one,
+        parent: parent,
+        child_count: 1,
+        max_restarts: max_restarts,
+        window_ms: 4000,
+        shutdown_ms: 500,
+    )
+
+func branch_status(code: Int) -> Int:
+    if code != 0:
+        return RESTART_LIMIT
+    return 0
+
+func branch() -> Int
+uses actors, io, runtime:
+    let request = core.recv_until(core.deadline_ms(CONTROL_TIMEOUT_MS))
+    if request.error != 0:
+        return TREE_ERROR
+    let parent = core.sender()
+    if core.send(core.self(), request.value) != request.value:
+        return TREE_ERROR
+    // Escalate the leaf failure to the outer supervisor rather than restarting here.
+    let status = supervisor.run(tree_settings(parent, 0), start_leaf, transient)
+    if status != branch_status(request.value):
+        return TREE_ERROR
+    if core.send_msg(parent, request.value, status) != request.value:
+        return TREE_ERROR
+    return request.value
+
+func check_tree(code: Int) -> Bool
+uses actors, io, runtime:
+    let self = core.self()
+    if core.send(self, code) != code:
+        return false
+    if code != 0 && core.send(self, 0) != 0:
+        return false
+    if supervisor.run(tree_settings(self, 1), start_branch, transient) != 0:
+        return false
+    let first = core.recv_msg_until(core.deadline_ms(CONTROL_TIMEOUT_MS))
+    if first.error != 0 || first.value != code || first.tag != branch_status(code):
+        return false
+    let original = core.sender()
+    if code != 0:
+        let second = core.recv_msg_until(core.deadline_ms(CONTROL_TIMEOUT_MS))
+        if second.error != 0 || second.value != 0 || second.tag != 0 || core.sender() == original:
+            return false
+    return core.recv_poll().error == MAILBOX_EMPTY
+
+// Report the local tree result before the client receives this actor's separate DOWN.
+func observer() -> Int
+uses actors, io, runtime:
+    let request = core.recv_msg_until(core.deadline_ms(CONTROL_TIMEOUT_MS))
+    if request.error != 0 || request.value != 0 && request.value != WORKER_FAILURE:
+        return TREE_ERROR
     let client = core.sender()
-    let reason = monitor_local(request.value)
-    if reason != request.value:
-        return 1
-    if core.send_typed(client, ClusterEvent.stopped(request.tag, reason)) != 0:
-        return 2
-    if reason != 0:
-        if monitor_local(0) != 0:
-            return 3
-        if core.send_typed(client, ClusterEvent.restarted(request.tag)) != 0:
-            return 4
-    return reason
+    if !check_tree(request.value):
+        return TREE_ERROR
+    if core.send_typed(client, ClusterEvent.stopped(request.tag, request.value)) != 0:
+        return TREE_ERROR
+    if request.value != 0 && core.send_typed(client, ClusterEvent.restarted(request.tag)) != 0:
+        return TREE_ERROR
+    return request.value
 
 func sentinel() -> Int
 uses actors:
@@ -163,11 +258,11 @@ uses actors, io, runtime:
     let monitor = core.actor_monitor(peer)
     if !ping(peer, 900):
         return 4
-    if !exercise(2, 123, 9) || !exercise(2, 124, 0) || core.actor_node_status(2) != 0:
+    if !exercise(2, 123, WORKER_FAILURE) || !exercise(2, 124, 0) || core.actor_node_status(2) != 0:
         return 3
     if !ping(peer, 901):
         return 5
-    print("native monitor received actor exits and restart on reachable node 2\n")
+    print("node 2: remote exits and supervised restart verified\n")
     print("ready for link interruption\n")
     if !expect_node_down(peer, monitor):
         return 8
@@ -182,9 +277,9 @@ uses actors, io, runtime:
     print("ready for node failure\n")
     if !expect_node_down(recovered, recovered_monitor):
         return 6
-    if !exercise(3, 125, 0):
+    if !exercise(3, 125, 0) || !exercise(3, 126, WORKER_FAILURE):
         return 7
-    print("node 2 lost; work completed on node 3\n")
+    print("node 2 lost; node 3 completed work and a supervised restart\n")
     return 0
 
 func main() -> Int
