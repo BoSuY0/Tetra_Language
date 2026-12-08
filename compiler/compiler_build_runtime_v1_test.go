@@ -5,7 +5,6 @@ import (
 	debugelf "debug/elf"
 	"encoding/binary"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	"tetra_language/compiler/internal/buildruntime"
 	"tetra_language/compiler/internal/format/tobj"
 	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/internal/testkit"
 )
 
 func TestIslandNativeProductCannotDowngradeRuntimeTrustV2(t *testing.T) {
@@ -231,7 +231,7 @@ func TestKernelMemrtNativeProductPublishesMainWorkerBindingV1(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	combined, err := exec.CommandContext(ctx, output).CombinedOutput()
+	combined, err := testkit.NativeCombinedOutputContext(ctx, output)
 	if ctx.Err() != nil {
 		t.Fatalf("Kernel/memrt main worker timed out: %v", ctx.Err())
 	}
