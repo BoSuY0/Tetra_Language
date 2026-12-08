@@ -29,7 +29,13 @@ uses actors, runtime:
     let deadline = core.deadline_ms(2000)
     let down = core.actor_recv_system_until(deadline)
     let exit = core.actor_recv_system_until(deadline)
-    if down.status != 0 || down.kind != 3 || down.monitor != monitor || down.subject != sender:
+    // The sender reports its own exit before its transport closes.
+    if down.status != 0 ||
+       down.kind != 2 ||
+       down.monitor != monitor ||
+       down.subject != sender ||
+       down.reason_kind != 0 ||
+       down.reason_code != 0:
         return finish(14)
     if exit.status != 0 || exit.kind != 1 || exit.subject != sender || exit.reason_kind != 5:
         return finish(15)

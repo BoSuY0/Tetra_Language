@@ -27,8 +27,8 @@ uses actors, runtime:
         return -1
     return event.reason_code
 
-// Forward an observed local DOWN to the remote client. Keep that event distinct
-// from NODE_DOWN, which the runtime delivers when the node loses its connection.
+// Exercise local monitoring and restart before this observer exits. The client
+// receives a separate system DOWN for the observer through its own monitor.
 func observer() -> Int
 uses actors, runtime:
     let request = core.recv_msg()
@@ -43,7 +43,7 @@ uses actors, runtime:
             return 3
         if core.send_typed(client, ClusterEvent.restarted(request.tag)) != 0:
             return 4
-    return 0
+    return reason
 
 func sentinel() -> Int
 uses actors:
@@ -72,9 +72,26 @@ uses actors, io, runtime:
         let _ = core.sleep_ms(10)
     return true
 
+func expect_actor_exit(peer: actor, monitor: actor.monitor, code: Int) -> Bool
+uses actors, runtime:
+    let event = core.actor_recv_system_until(core.deadline_ms(2000))
+    if event.status != 0 ||
+       event.kind != ACTOR_DOWN ||
+       event.subject != peer ||
+       event.monitor != monitor ||
+       event.reason_kind != 0 ||
+       event.reason_code != code:
+        return false
+    let extra = core.actor_recv_system_poll()
+    return extra.status == 1
+
 func exercise(node: Int, tag: Int, code: Int) -> Bool
 uses actors, runtime:
     let peer = core.spawn_remote(node, "observer")
+    let canceled = core.actor_monitor(peer)
+    if core.actor_demonitor(canceled) != 0:
+        return false
+    let monitor = core.actor_monitor(peer)
     if core.send_msg(peer, code, tag) != code:
         return false
     match core.recv_typed<ClusterEvent>():
@@ -83,13 +100,42 @@ uses actors, runtime:
             return false
     case ClusterEvent.restarted(_tag):
         return false
-    if code == 0:
-        return true
-    match core.recv_typed<ClusterEvent>():
-    case ClusterEvent.stopped(_duplicate_tag, _duplicate_reason):
+    if code != 0:
+        match core.recv_typed<ClusterEvent>():
+        case ClusterEvent.stopped(_duplicate_tag, _duplicate_reason):
+            return false
+        case ClusterEvent.restarted(restarted_tag):
+            if core.sender() != peer || restarted_tag != tag:
+                return false
+    if !expect_actor_exit(peer, monitor, code):
         return false
-    case ClusterEvent.restarted(restarted_tag):
-        return core.sender() == peer && restarted_tag == tag
+    // No new actor has reused this generation. A late monitor gets the terminal record.
+    let late = core.actor_monitor(peer)
+    return expect_actor_exit(peer, late, code)
+
+func check_canceled_watches(peer: actor) -> Bool
+uses actors:
+    // This exceeds the receiver's per-node watch limit if CANCEL does not free its row.
+    for _attempt in 0..<20:
+        let reference = core.actor_monitor(peer)
+        if core.actor_demonitor(reference) != 0:
+            return false
+    return true
+
+func check_watch_limit(peer: actor, remaining: Int) -> Bool
+uses actors, runtime:
+    let reference = core.actor_monitor(peer)
+    if remaining == 0:
+        let event = core.actor_recv_system_until(core.deadline_ms(2000))
+        return event.status == 0 &&
+            event.kind == ACTOR_DOWN &&
+            event.subject == peer &&
+            event.monitor == reference &&
+            event.reason_kind == 7 &&
+            event.reason_code == 2
+    let rejected = check_watch_limit(peer, remaining - 1)
+    let removed = core.actor_demonitor(reference)
+    return rejected && removed == 0
 
 func ping(peer: actor, value: Int) -> Bool
 uses actors, runtime:
@@ -112,6 +158,8 @@ uses actors, io, runtime:
     if core.actor_node_connect(1, 0) != 0 || !live(2) || !live(3):
         return 2
     let peer = core.spawn_remote(2, "sentinel")
+    if !check_canceled_watches(peer) || !check_watch_limit(peer, 16):
+        return 11
     let monitor = core.actor_monitor(peer)
     if !ping(peer, 900):
         return 4
@@ -119,7 +167,7 @@ uses actors, io, runtime:
         return 3
     if !ping(peer, 901):
         return 5
-    print("single actor exit and restart on reachable node 2\n")
+    print("native monitor received actor exits and restart on reachable node 2\n")
     print("ready for link interruption\n")
     if !expect_node_down(peer, monitor):
         return 8

@@ -70,9 +70,10 @@ capabilities to current local checks and records the remaining evidence. The arc
 check output and SHA-256 hashes. A passing check covers the behavior that it ran.
 
 Leave the Actor release row open until the claim validator accepts the required report set. The
-three-node test proves that the application forwards one worker's exit while a second worker
-on that node can still reply. It also proves failover after node loss. It does not prove
-general remote monitoring or production partition handling. The C, Rust, and Tetra fixtures
+three-node test verifies builtin monitor delivery for a reachable worker's exit, late
+registration, cancellation, and failover after node loss. It uses the authenticated relay
+protocol. The production distribution contract still requires an integrated runtime report
+and partition handling evidence. The C, Rust, and Tetra fixtures
 check equal model output. Tier 2 also needs live benchmarks from independent hosts.
 
 Preserve the byte-locked Actor manifest until the V1-086 transition. Local reports do not

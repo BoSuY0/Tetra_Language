@@ -3,8 +3,8 @@ native-workers race-and-stress
 The integrated scheduler and memory reports need acceptance.
 
 actor_lifecycle_supervision
-native-lifecycle portfolio remote-lifecycle
-The portfolio forwards peer exit. The builtin remote monitor only handles node loss.
+native-lifecycle native-membership portfolio remote-lifecycle
+The builtin relay delivers peer exits. The integrated distribution report still needs acceptance.
 
 supervision_restart_tree
 restart-tree model-supervision native-lifecycle

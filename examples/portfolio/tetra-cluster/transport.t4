@@ -33,6 +33,9 @@ const ACK: Int = 2
 const NODE_DOWN: Int = 8
 const MEMBER_UP: Int = 10
 const MEMBER_DOWN: Int = 11
+const MONITOR_CREATE: Int = 12
+const MONITOR_CANCEL: Int = 13
+const MONITOR_DOWN: Int = 14
 const ACTIVE: Int = -1
 const LINK_LOST: Int = -2
 const RETRY_EXPIRED: Int = 29
@@ -111,7 +114,7 @@ func valid(frame: borrow wire.Buffer, kind: Int) -> Bool:
         get16(frame, 2) == 0x5244 &&
         get16(frame, 4) == 1 &&
         kind >= ACK &&
-        kind <= MEMBER_DOWN &&
+        kind <= MONITOR_DOWN &&
         get16(frame, 18) <= 8
 
 func header(frame: inout wire.Buffer, kind: Int, source: Int, dest: Int, epoch: Int) -> void:
@@ -128,16 +131,33 @@ func header(frame: inout wire.Buffer, kind: Int, source: Int, dest: Int, epoch: 
         put16(frame, 18, 1)
         put16(frame, 28, epoch)
 
+func monitor_record(frame: borrow wire.Buffer, kind: Int) -> Bool:
+    let high = get16(frame, 14)
+    if get16(frame, 16) >= 128 ||
+       high >= 32768 ||
+       high == 0 && get16(frame, 12) == 0 ||
+       get16(frame, 24) == 0 ||
+       get16(frame, 26) == 0 ||
+       get16(frame, 22) != 0:
+        return false
+    let slots = get16(frame, 18)
+    let reason = get16(frame, 20)
+    if kind == MONITOR_DOWN:
+        let code = get16(frame, 28)
+        return slots == 1 &&
+            (reason == 0 || reason == 7 && get16(frame, 30) == 0 && (code == 1 || code == 2))
+    return slots == 0 && reason == 0
+
 func routable(frame: borrow wire.Buffer, source: Int) -> Bool:
     let kind = get16(frame, 6)
     let dest = get16(frame, 10)
     return valid(frame, kind) &&
-        kind >= 3 &&
-        kind <= 7 &&
         get16(frame, 8) == source &&
         dest >= 1 &&
         dest <= 3 &&
-        dest != source
+        dest != source &&
+        (kind >= 3 && kind <= 7 ||
+            kind >= MONITOR_CREATE && kind <= MONITOR_DOWN && monitor_record(frame, kind))
 
 // Keep the original sequence so an actor waiting on a remote spawn can finish.
 func delivery_failed(frame: inout wire.Buffer, id: Int) -> void:

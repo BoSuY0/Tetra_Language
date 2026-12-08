@@ -51,6 +51,7 @@ var (
 	ErrInvalidFrameType     = errors.New("actor wire: invalid frame type")
 	ErrInvalidNodeID        = errors.New("actor wire: invalid node id")
 	ErrInvalidSlotCount     = errors.New("actor wire: invalid slot count")
+	ErrInvalidMonitorFrame  = errors.New("actor wire: invalid monitor frame")
 	ErrShortFrame           = errors.New("actor wire: short frame")
 	ErrLocalActorHandle     = errors.New("actor wire: local actor handle")
 	ErrActorWireABIMismatch = errors.New(
@@ -81,6 +82,16 @@ const (
 	FrameError
 	FrameMemberUp
 	FrameMemberDown
+	FrameMonitorCreate
+	FrameMonitorCancel
+	FrameMonitorDown
+)
+
+const (
+	MonitorReasonExit     = 0
+	MonitorReasonRejected = 7
+	MonitorTargetStale    = 1
+	MonitorTableFull      = 2
 )
 
 const (
@@ -372,6 +383,30 @@ func validateFrame(frame Frame) error {
 	if len(frame.Payload) > MaxPayloadSlots {
 		return fmt.Errorf("%w: %d", ErrInvalidSlotCount, len(frame.Payload))
 	}
+	if IsMonitor(frame.Type) {
+		return validateMonitorFrame(frame)
+	}
+	return nil
+}
+
+func validateMonitorFrame(frame Frame) error {
+	status := uint32(frame.Status)
+	if frame.SourceNodeID == frame.DestNodeID || frame.ActorID >= 128 ||
+		frame.SequenceID == 0 || frame.SequenceID > 0x7fffffff ||
+		status>>16 == 0 || status&0xffff == 0 {
+		return ErrInvalidMonitorFrame
+	}
+	if frame.Type != FrameMonitorDown {
+		if frame.Tag != 0 || len(frame.Payload) != 0 {
+			return ErrInvalidMonitorFrame
+		}
+		return nil
+	}
+	if len(frame.Payload) != 1 || (frame.Tag != MonitorReasonExit &&
+		(frame.Tag != MonitorReasonRejected ||
+			(frame.Payload[0] != MonitorTargetStale && frame.Payload[0] != MonitorTableFull))) {
+		return ErrInvalidMonitorFrame
+	}
 	return nil
 }
 
@@ -387,7 +422,10 @@ func isKnownFrameType(frameType FrameType) bool {
 		FrameNodeDown,
 		FrameError,
 		FrameMemberUp,
-		FrameMemberDown:
+		FrameMemberDown,
+		FrameMonitorCreate,
+		FrameMonitorCancel,
+		FrameMonitorDown:
 		return true
 	default:
 		return false
@@ -398,9 +436,19 @@ func IsSend(frameType FrameType) bool {
 	return frameType == FrameSendI32 || frameType == FrameSendMsg || frameType == FrameSendTyped
 }
 
+func IsMonitor(frameType FrameType) bool {
+	return frameType == FrameMonitorCreate || frameType == FrameMonitorCancel ||
+		frameType == FrameMonitorDown
+}
+
+// BindsPeerEpoch marks frames whose status carries an exact peer epoch.
+func BindsPeerEpoch(frameType FrameType) bool {
+	return IsSend(frameType) || IsMonitor(frameType)
+}
+
 // IsPeerFrame excludes control frames issued by the broker or the local relay.
 func IsPeerFrame(frameType FrameType) bool {
-	return IsSend(frameType) || frameType == FrameSpawnReq || frameType == FrameSpawnAck
+	return BindsPeerEpoch(frameType) || frameType == FrameSpawnReq || frameType == FrameSpawnAck
 }
 
 func validateNodeID(nodeID uint16) error {

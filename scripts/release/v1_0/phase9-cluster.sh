@@ -171,7 +171,7 @@ start_node 1 "$port"
 client=$node
 exec {first}<1.out
 read -r -t 8 line <&"$first"
-[[ $line == 'single actor exit and restart on reachable node 2' ]]
+[[ $line == 'native monitor received actor exits and restart on reachable node 2' ]]
 printf '%s\n' "$line"
 read -r -t 8 line <&"$first"
 [[ $line == 'ready for link interruption' ]]

@@ -167,6 +167,71 @@ func TestNodeTLSRegistersNewMembershipEpoch(t *testing.T) {
 	}
 }
 
+func TestBrokerMonitorRouteRequiresLivePeerEpoch(t *testing.T) {
+	pki := mustActorTestPKI(t)
+	broker, stop := startTestBroker(t, Config{Addr: "127.0.0.1:0"})
+	defer stop()
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	dial := func(id uint16) *nodeSession {
+		t.Helper()
+		node, err := newNodeTLS(pki.clients[id], pki.roots, pki.crl, "127.0.0.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, _, err := node.dial(ctx, broker.Addr())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = session.Close() })
+		return session
+	}
+	source, subject := dial(1), dial(2)
+	if up := readTestFrame(t, source); up.Type != actorwire.FrameMemberUp ||
+		up.SourceNodeID != 2 || len(up.Payload) != 1 || up.Payload[0] != subject.epoch {
+		t.Fatalf("subject membership = %+v", up)
+	}
+	if up := readTestFrame(t, subject); up.Type != actorwire.FrameMemberUp || up.SourceNodeID != 1 {
+		t.Fatalf("owner membership = %+v", up)
+	}
+	watch := actorwire.Frame{
+		Type: actorwire.FrameMonitorCreate, SourceNodeID: 1, DestNodeID: 2,
+		SequenceID: 19, ActorID: 3, Status: subject.epoch<<16 | 9,
+	}
+	writeTestFrame(t, source, watch)
+	routed := watch
+	routed.Status = source.epoch<<16 | 9
+	assertFrame(t, readTestFrame(t, subject), routed)
+	down := actorwire.Frame{
+		Type: actorwire.FrameMonitorDown, SourceNodeID: 2, DestNodeID: 1,
+		SequenceID: 19, ActorID: 3, Status: source.epoch<<16 | 9, Payload: []int32{-123456},
+	}
+	writeTestFrame(t, subject, down)
+	down.Status = subject.epoch<<16 | 9
+	assertFrame(t, readTestFrame(t, source), down)
+
+	_ = subject.Close()
+	if left := readTestFrame(t, source); left.Type != actorwire.FrameMemberDown ||
+		left.SourceNodeID != 2 {
+		t.Fatalf("subject departure = %+v", left)
+	}
+	replacement := dial(2)
+	if up := readTestFrame(t, source); up.Type != actorwire.FrameMemberUp ||
+		replacement.epoch <= subject.epoch {
+		t.Fatalf("replacement membership = %+v, epoch %d", up, replacement.epoch)
+	}
+	writeTestFrame(t, source, watch)
+	assertFrame(t, readTestFrame(t, source), actorwire.Frame{
+		Type: actorwire.FrameNodeDown, SourceNodeID: 2, DestNodeID: 1,
+		SequenceID: 19, ActorID: 3, Tag: int32(actorwire.FrameMonitorCreate),
+		Status: actorwire.StatusNodeUnavailable,
+	})
+	if report := broker.Report(); report.RoutedFrames != 2 || report.DroppedFrames != 1 {
+		t.Fatalf("monitor route totals = routed %d, dropped %d",
+			report.RoutedFrames, report.DroppedFrames)
+	}
+}
+
 func TestBrokerRequiresMutualTLS(t *testing.T) {
 	if broker, err := NewBroker(Config{}); err == nil {
 		_ = broker.Close()

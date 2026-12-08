@@ -13,7 +13,7 @@ import (
 
 const (
 	actorClockStateOff   = schedSize
-	actorClockStateBytes = 344
+	actorClockStateBytes = 344 + 64 + 64*12 // clock, monitor packet, inbound watches
 	actorLastDeadlineMS  = 0x7ffffffe
 	actorClockInit       = "__tetra_actor_clock_init"
 	actorClockRead       = "__tetra_actor_clock_read"
@@ -23,6 +23,10 @@ const (
 	actorDecodeSender    = "__tetra_actor_decode_node_sender"
 	actorNodeMembership  = "__tetra_actor_node_membership"
 	actorNodeDelivery    = "__tetra_actor_node_delivery_failed"
+	actorMonitorRegister = "__tetra_actor_register_remote_monitor"
+	actorMonitorCancel   = "__tetra_actor_cancel_remote_monitor"
+	actorMonitorReceive  = "__tetra_actor_receive_monitor"
+	actorQueueMonitor    = "tetra_actor_queue_monitor_down_abi"
 	actorExportNode      = "__tetra_actor_export_node_entry"
 	actorNodeRequest     = "__tetra_actor_spawn_node_request"
 	actorNodeReply       = "__tetra_actor_spawn_node_reply"
@@ -95,6 +99,7 @@ func BindActorScheduler(scheduler *tobj.Object, input []*tobj.Object, target str
 		remaining[actorReactorStart] = 1
 		remaining[actorPumpNetworkABI] = 2
 		remaining[actorSpawnNodeEntry] = 1
+		remaining[actorQueueMonitor] = 1
 		remaining[actorSuspendIOABI] = 3
 		remaining[actorWorkerPrepare] = 1
 		remaining[actorWorkerLaunch] = 1
@@ -119,7 +124,8 @@ func BindActorScheduler(scheduler *tobj.Object, input []*tobj.Object, target str
 		case actorReactorEntry, actorReactorBoot, actorMainStack,
 			actorClockInit, actorClockRead, actorClockStop, actorAdoptNode, actorResumeNode,
 			actorDecodeSender, actorExportNode, actorNodeRequest, actorNodeReply, actorNodeSpawnAsync,
-			actorNodeMembership, actorNodeDelivery,
+			actorNodeMembership, actorNodeDelivery, actorMonitorRegister, actorMonitorCancel,
+			actorMonitorReceive, actorQueueMonitor,
 			actorSchedulerLoop, actorFinishLinks, actorLinkLocal,
 			actorSupervisorLocal, actorSupervisorStore,
 			actorSaveTurn, actorEnterRuntime, actorLeaveRuntime,

@@ -8,6 +8,7 @@ import (
 )
 
 //go:embed actor_scheduler.tetra actor_scheduler_linux_x64.tetra actor_scheduler_macos_x64.tetra
+//go:embed actor_monitor_linux_x64.tetra
 //go:embed actors_sysv.tetra actors_i386.tetra actors_win64.tetra time_ilp32.tetra
 //go:embed fault_linux_x64.tetra
 var sources embed.FS
@@ -35,7 +36,22 @@ func Scheduler(target string) ([]byte, string, error) {
 	if !ok || !hasModule {
 		return nil, "", fmt.Errorf("invalid embedded actor scheduler source for %s", target)
 	}
-	return bytes.Join([][]byte{module, declarations, body, functions}, []byte("\n")), filename, nil
+	parts := [][]byte{module, declarations}
+	var monitorFunctions []byte
+	if target == "linux-x64" {
+		monitor, _, err := read("actor_monitor_linux_x64.tetra")
+		if err != nil {
+			return nil, "", err
+		}
+		monitorDeclarations, monitorCode, found := bytes.Cut(monitor, []byte("// Monitor functions\n"))
+		if !found {
+			return nil, "", fmt.Errorf("invalid embedded actor monitor source")
+		}
+		parts = append(parts, monitorDeclarations)
+		monitorFunctions = monitorCode
+	}
+	parts = append(parts, body, functions, monitorFunctions)
+	return bytes.Join(parts, []byte("\n")), filename, nil
 }
 
 func CompatibilityActors(target string) ([]byte, string, error) {

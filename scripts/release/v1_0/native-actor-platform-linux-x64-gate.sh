@@ -180,6 +180,7 @@ check filesystem go_tests ./compiler/internal/actorsrt 1 \
 check native-membership go_tests ./cli/internal/actornet 1 \
     TestNativeActorNodesSpawnExchangeAndObserveMembership \
     TestNativeActorNodeObservesBrokerReconnect \
+    TestBrokerMonitorRouteRequiresLivePeerEpoch \
     TestBrokerRequiresMutualTLS TestBrokerBindsRegistrationToCertificate
 check launcher go_tests ./cli/internal/actornet 1 \
     TestBrokerDeployPreflightFailurePreservesCurrent TestBrokerDrainWaitsForZeroResources \

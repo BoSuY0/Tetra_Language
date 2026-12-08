@@ -418,8 +418,14 @@ func (b *Broker) routeFrame(frame actorwire.Frame, session net.Conn) error {
 		b.mu.Unlock()
 		return errors.New("actor frame arrived after its session closed")
 	}
+	if actorwire.IsMonitor(frame.Type) && !source.relay {
+		b.report.DroppedFrames++
+		b.mu.Unlock()
+		return errors.New("actor monitor requires a verified relay")
+	}
+	checkEpoch := source.relay && actorwire.BindsPeerEpoch(frame.Type)
 	if dest == nil || !dest.ready || dest.relay != source.relay ||
-		(source.relay && actorwire.IsSend(frame.Type) && uint16(uint32(frame.Status)>>16) != dest.epoch) {
+		(checkEpoch && uint16(uint32(frame.Status)>>16) != dest.epoch) {
 		b.report.DroppedFrames++
 		b.mu.Unlock()
 		if source != nil {
@@ -445,7 +451,7 @@ func (b *Broker) routeFrame(frame actorwire.Frame, session net.Conn) error {
 	}
 	b.report.RoutedFrames++
 	b.mu.Unlock()
-	if dest.relay && actorwire.IsSend(frame.Type) {
+	if checkEpoch {
 		// Replace the checked target epoch with the authenticated sender
 		// epoch. The target actor's generation stays in the low half.
 		frame.Status = int32(uint32(source.epoch)<<16 | uint32(frame.Status)&0xffff)

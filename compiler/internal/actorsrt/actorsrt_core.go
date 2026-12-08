@@ -690,19 +690,22 @@ func buildSysVUnixX64WithOptions(
 		nil {
 		return nil, err
 	}
-	if err := emitFunc(
-		"__tetra_actor_monitor",
-		func() error {
-			return emitActorMonitor(
-				e,
-			)
-		},
-	); err !=
-		nil {
+	remoteMonitoring := nativePolicy && distributedActorNet
+	if remoteMonitoring {
+		if err := emitFunc(actorQueueMonitor, func() error {
+			return emitQueueMonitorDown(e)
+		}); err != nil {
+			return nil, err
+		}
+	}
+	if err := emitFunc("__tetra_actor_monitor", func() error {
+		return emitActorMonitor(e, remoteMonitoring, &callPatches)
+	}); err != nil {
 		return nil, err
 	}
-	if err := emitFunc(("__tetra_actor_demonito" +
-		"r"), func() error { return emitActorDemonitor(e) }); err != nil {
+	if err := emitFunc("__tetra_actor_demonitor", func() error {
+		return emitActorDemonitor(e, remoteMonitoring, &callPatches)
+	}); err != nil {
 		return nil, err
 	}
 	if err := emitFunc(("__tetra_actor_set_trap" +
@@ -1387,6 +1390,9 @@ const (
 	actorWireFrameError      = 9
 	actorWireFrameMemberUp   = 10
 	actorWireFrameMemberDown = 11
+	actorWireMonitorCreate   = int32(actorwire.FrameMonitorCreate)
+	actorWireMonitorCancel   = int32(actorwire.FrameMonitorCancel)
+	actorWireMonitorDown     = int32(actorwire.FrameMonitorDown)
 	actorWireStatusDown      = 1
 	actorWireOffsetMagic     = 0
 	actorWireOffsetVer       = 4
@@ -7380,6 +7386,9 @@ func emitActorNetPump(
 			{actorWireFrameSpawn, actorNodeRequest},
 			{actorWireFrameSpawnAck, actorNodeReply},
 			{actorWireFrameMemberUp, actorNodeMembership},
+			{actorWireMonitorCreate, actorMonitorReceive},
+			{actorWireMonitorCancel, actorMonitorReceive},
+			{actorWireMonitorDown, actorMonitorReceive},
 		} {
 			e.CmpEaxImm32(control.tag)
 			skip := e.JnzRel32()
@@ -10466,7 +10475,7 @@ func emitCmpEaxR9d(e *x64.Emitter) {
 	e.Emit(0x44, 0x39, 0xC8)
 }
 
-func emitActorMonitor(e *x64.Emitter) error {
+func emitActorMonitor(e *x64.Emitter, remoteMonitoring bool, patches *[]callPatch) error {
 	var invalidAts []int
 
 	e.MovEaxEsi()
@@ -10584,8 +10593,40 @@ func emitActorMonitor(e *x64.Emitter) error {
 		return err
 	}
 	e.AddRspImm32(8)
+	e.PopRax()
+	e.Ret()
 	if err := x64.PatchRel32(e.Buf, remoteAt, len(e.Buf)); err != nil {
 		return err
+	}
+	if remoteMonitoring {
+		e.MovRdiR15()
+		e.MovEaxFromRdiDisp(schedNetRelayOff)
+		e.TestEaxEax()
+		legacy := e.JzRel32()
+		e.Emit(0x44, 0x89, 0xd0) // mov eax, r10d: target high word
+		e.MovEdxEax()
+		e.MovRaxR8()
+		e.Emit(0x89, 0xc6) // mov esi, eax: target low word
+		e.MovEcxFromRspDisp(0)
+		*patches = append(*patches, callPatch{at: e.CallRel32(), name: actorMonitorRegister})
+		e.TestEaxEax()
+		registered := e.JnzRel32()
+		// Failed to enqueue CREATE. Roll back the just-appended row and credit.
+		e.MovRdiR15()
+		e.MovEaxFromRdiDisp(schedMonitorCountOff)
+		e.AddEaxImm32(-1)
+		e.MovMem32RdiDispEax(schedMonitorCountOff)
+		e.MovEaxFromRdiDisp(schedCurrentIdxOff)
+		actorPtrFromEaxToRdi(e)
+		emitReleaseSystemEventCreditForActorPtrInRdi(e)
+		e.AddRspImm32(8)
+		e.MovEaxImm32(0xFFFFFFFE)
+		e.Ret()
+		for _, at := range []int{legacy, registered} {
+			if err := x64.PatchRel32(e.Buf, at, len(e.Buf)); err != nil {
+				return err
+			}
+		}
 	}
 	e.PopRax()
 	e.Ret()
@@ -10610,7 +10651,7 @@ func emitActorMonitor(e *x64.Emitter) error {
 	return patchInvalidActorHandleReturns(e, invalidAts)
 }
 
-func emitActorDemonitor(e *x64.Emitter) error {
+func emitActorDemonitor(e *x64.Emitter, remoteMonitoring bool, patches *[]callPatch) error {
 	var invalidAts []int
 
 	e.CmpEdiImm32(1)
@@ -10654,6 +10695,18 @@ func emitActorDemonitor(e *x64.Emitter) error {
 	foundTo := len(e.Buf)
 	if err := x64.PatchRel32(e.Buf, foundAt, foundTo); err != nil {
 		return err
+	}
+	if remoteMonitoring {
+		e.MovRdiR15()
+		e.MovEaxFromRdiDisp(schedNetRelayOff)
+		e.TestEaxEax()
+		local := e.JzRel32()
+		e.MovEaxFromRspDisp(8)
+		e.Emit(0x89, 0xc6) // mov esi, eax: table index
+		*patches = append(*patches, callPatch{at: e.CallRel32(), name: actorMonitorCancel})
+		if err := x64.PatchRel32(e.Buf, local, len(e.Buf)); err != nil {
+			return err
+		}
 	}
 	e.PopR8()
 	e.PopRcx()

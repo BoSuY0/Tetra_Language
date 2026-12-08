@@ -166,8 +166,8 @@ extern "C":
 extern "C":
     func abort_worker(worker: *mut u8) -> i32 as tetra_actor_abort_worker_abi uses io, link
 
-// The caller supplies 344 aligned bytes. The reactor and scheduler use
-// separate syscall storage and share one outstanding timer request.
+// The reactor and scheduler use separate syscall storage and share one timer request.
+// The monitor table follows the first 344 bytes of clock state.
 func scratch(state: *mut u8) -> *mut u8
 uses link:
     unsafe:
@@ -705,6 +705,8 @@ uses link:
         return 0
     let departed = read_field(packet, 4) == 0xb0001
     if accept_node_epoch(scheduler, source, epoch, departed):
+        if departed:
+            drop_remote_watches(scheduler, source)
         return 1
     return 0
 
@@ -714,9 +716,13 @@ uses io, link:
     let source = read_field(packet, 8) & 0xffff
     if source == read_field(scheduler, ACTOR_NODE_ID_OFFSET):
         write_field(scheduler, ACTOR_NET_STATUS_OFFSET, 1)
+        lose_remote_monitors(scheduler)
         return 1
-    if read_field(packet, 20) == 3:
+    let kind = read_field(packet, 20)
+    if kind == 3:
         return receive_node_spawn_reply(scheduler, packet)
+    if kind == MONITOR_CREATE:
+        return reject_monitor_route(scheduler, packet, source)
     return 1
 
 @export("__tetra_actor_decode_node_sender")
@@ -995,6 +1001,7 @@ uses io, link:
             // EPOLLERR or EPOLLHUP ends the local relay connection.
             if events & 24 != 0 || arm_node_watch(clock, EPOLL_MODIFY) < 0:
                 let _closed = call_linux(SYS_CLOSE, ACTOR_NODE_FD as usize, 0usize, 0usize, 0usize)
+                lose_remote_monitors(scheduler)
                 write_field(scheduler, ACTOR_NET_RELAY_OFFSET, 0)
                 write_field(scheduler, ACTOR_NET_FD_OFFSET, 0)
                 write_field(scheduler, ACTOR_NET_STATUS_OFFSET, 1)

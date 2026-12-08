@@ -115,7 +115,7 @@ const IO_TIMED_OUT: i32 = -110
 const IO_CANCELED: i32 = -125
 const WORKER_NEW_LIST: i32 = 192
 const WORKER_RESUME_LIST: i32 = 200
-const WORKER_TABLE_OFFSET: i32 = 5312
+const WORKER_TABLE_OFFSET: i32 = 6144
 const WORKER_BYTES: i32 = 256
 const MAX_WORKERS: i32 = 64
 const TURN_BYTES: i32 = 128
@@ -443,6 +443,8 @@ uses link:
 @export("__tetra_actor_finish_links")
 func finish_links(scheduler: *mut u8, index: i32) -> void
 uses io, link:
+    if read_field(scheduler, ACTOR_NET_RELAY_OFFSET) != 0:
+        finish_node_monitors(scheduler, index)
     let table = read_address(scheduler, 0)
     let source = actor_row(table, index)
     let links = read_field(source, LINK_COUNT_OFFSET)
