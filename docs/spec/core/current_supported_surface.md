@@ -1,12 +1,9 @@
 # Tetra Current Supported Surface
 
-Status: current for `v0.4.0`.
+Status: current for `v1.0.0`.
 
-This document is the short release-truth layer for the current public Tetra profile. It records what
-the repository may describe as supported now, and what must still be described as future or planned.
-
-`v1.0.0` is a future label. The future scope contract remains `docs/spec/flow/v1_scope.md`, but the
-current user-facing and release-facing truth is the `v0.4.0` local compiler/tooling profile.
+This document records support in the local Tetra source profile. A local release does not
+publish a new public release. Feature entries below retain their original support limits.
 
 The typed release-truth path registry is
 `docs/contracts/release/canonical-paths.v1.json`, with closed schema
@@ -14,33 +11,25 @@ The typed release-truth path registry is
 current release concepts; root-level historical duplicates and stale generated snapshots cannot
 satisfy current support or release claims.
 
-The approved future-v1 A0 scope and target-tier decisions live in
-`docs/release/v1_0/v1_0_scope_decisions.md`. They do not promote the current
-`v0.4.0` profile or authorize an RC/final publish.
+The full production scope and target tiers remain in `docs/release/v1_0/v1_0_scope_decisions.md`.
+Phase 9 local promotion uses the portfolio and same-commit Actor audit. It leaves the full
+production claims open and does not authorize publication.
 
-## Current Minor Scope
+## Current Major Scope
 
-The current minor line is `v0.4.0`. Its release identity and verification surface are tracked here:
+The current major line is `v1.0.0`. The local gate runs on Linux x86-64.
 
-- Scope contract: `docs/spec/flow/v0_4_scope.md`
-- Release checklist: `docs/checklists/v0_4_0_release_gate.md`
-- Release gate script: `scripts/release/v0_4_0/gate.sh`
-- Release notes: `docs/release-notes/v0_4_0.md`
-- Final handoff: `docs/release/v0_4/v0_4_0_final_handoff.md`
-
-The version metadata is promoted to `v0.4.0`. Tagging still requires a fresh green
-`scripts/release/v0_4_0/gate.sh` report and matching handoff evidence.
+- Scope contract: `docs/spec/flow/v1_scope.md`
+- Local promotion checklist: `docs/checklists/v1_0_release_gate.md`
+- Release gate script: `scripts/release/v1_0/gate.sh`
+- Wider signoff handoff: `docs/release/v1_0/v1_0_final_handoff.md`
 
 ## Current Release Gate
 
-- Current gate: `scripts/release/v0_4_0/gate.sh`.
-- Current checklist: `docs/checklists/v0_4_0_release_gate.md`.
-- Future gate: `scripts/release/v1_0/gate.sh` is blocked by a `v1.0.0` version preflight before
-  mandatory release checks run and must not be treated as proof of `v1.0.0` readiness while the
-  repository remains on `v0.4.0`.
-- Future v1 safety evidence closure is documented in `docs/spec/flow/v1_scope.md` and
-  `docs/checklists/v1_0_release_gate.md`. It requires the same-branch aggregate compiler command
-  below:
+- The local gate verifies the Linux release, cross-built archives, and the scoped Actor audit.
+- Independent multi-host benchmarks, external security signoff, and native macOS and Windows
+  runs remain separate.
+- The full v1 safety scope requires a fresh aggregate compiler check:
 
   ```sh
   safety_re='Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island'
@@ -51,8 +40,8 @@ The version metadata is promoted to `v0.4.0`. Tagging still requires a fresh gre
     -count=1
   ```
 
-  plus `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json` before any `v1.0.0`
-  safety claim can close; this is not additional current `v0.4.0` support.
+  It also requires `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
+- Historical gate: `scripts/release/v0_4_0/gate.sh` remains for the `v0.4.0` profile.
 - Previous gate: `scripts/release/v0_2_0/gate.sh` remains for the immutable `v0.2.0` tag.
 - Historical gate: `scripts/release/v0_1_3/gate.sh` remains for the immutable `v0.1.3` tag.
 - Historical gate: `scripts/release/v0_1_1/gate.sh` remains for the immutable `v0.1.1` tag.

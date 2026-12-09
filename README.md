@@ -2,10 +2,11 @@
   <img src="docs/assets/readme/tetra-language-hero.svg" alt="Tetra Language minimal static banner" width="100%">
 </p>
 
-# Tetra Language (v0.4.0)
+# Tetra Language (v1.0.0)
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/current-v0.4.0-10b981?style=for-the-badge&label=TETRA&labelColor=0f172a">
+  <img alt="version"
+       src="https://img.shields.io/badge/TETRA-v1.0.0-10b981?style=for-the-badge&labelColor=0f172a">
   <img alt="syntax" src="https://img.shields.io/badge/T4_primary-38bdf8?style=for-the-badge&label=SYNTAX&labelColor=0f172a">
   <img alt="memory" src="https://img.shields.io/badge/ownership_%2B_effects-facc15?style=for-the-badge&label=SAFETY&labelColor=0f172a">
   <img alt="actors" src="https://img.shields.io/badge/async_task_actor-a78bfa?style=for-the-badge&label=RUNTIME&labelColor=0f172a">
@@ -13,8 +14,7 @@
 
 > <span style="color:#059669"><strong>A green-path systems language</strong></span>
 > for explicit effects, ownership-aware memory, actor/task concurrency, and
-> native execution. Current line: <span style="color:#10b981"><strong>v0.4.0</strong></span>.
-> Future line: <span style="color:#f59e0b"><strong>v1.0.0</strong></span>.
+> native execution. The local source profile is **v1.0.0** on Linux x86-64.
 
 Tetra is being built around a small rule: **make the compiler-visible truth
 reviewable**. Effects are written down, memory evidence is projected from
@@ -47,7 +47,7 @@ uses io:
 | Memory | ownership, borrow, consume, `inout`, conservative unsafe edges |
 | Concurrency | async, task, and actor model |
 | Source | `.t4` first; legacy `.tetra` examples still run |
-| Current profile | `v0.4.0`; `v1.0.0` is future |
+| Current profile | `v1.0.0` local compiler and tools |
 | Main target line | `linux-x64` production baseline; other targets are gated by evidence |
 | Proof style | validators, reports, smoke artifacts, and explicit nonclaims |
 
@@ -109,6 +109,8 @@ all storage can be released together. See
 
 ## Install
 
+The hosted installer and container below still use `v0.4.0`.
+
 Linux x64 release installer:
 
 ```sh
@@ -159,7 +161,7 @@ uses io:
 
 | Area | Current truth |
 | --- | --- |
-| Compiler profile | `v0.4.0` local compiler/tooling profile |
+| Compiler profile | `v1.0.0` local compiler and tools |
 | Release truth | `docs/spec/core/current_supported_surface.md` |
 | Core CLI workflow | `check`, `build` |
 | [Developer tools](docs/tooling/developer_workflows.md) | CLI, editors, and package management |
@@ -183,7 +185,7 @@ uses io:
 | Examples | `docs/user/reference/examples_index.md` |
 | Current surface | `docs/spec/core/current_supported_surface.md` |
 | Memory/Islands/Surface release scope | `docs/release/surface/memory_islands_surface_scope.md` |
-| Release gate | `scripts/release/v0_4_0/gate.sh` |
+| Release gate | `scripts/release/v1_0/gate.sh` |
 | v1.0 scope | `docs/spec/flow/v1_scope.md` |
 
 ---
@@ -270,7 +272,7 @@ uses io:
     <li>no C++/Rust performance or parity claim;</li>
     <li>no full async lifetime or structured concurrency proof;</li>
     <li>no cross-target runtime claim without target-specific evidence;</li>
-    <li>no <code>v1.0.0</code> claim while the repo remains on <code>v0.4.0</code>.</li>
+    <li>no full native Actor production claim without the separate production verdict.</li>
   </ul>
 </div>
 
@@ -279,8 +281,7 @@ uses io:
 ## Current line
 
 <p>
-  <span style="color:#10b981"><strong>Tetra is currently v0.4.0.</strong></span>
-  <span style="color:#64748b">The public truth lives in checked docs, validators, and release artifacts.</span>
+  <span style="color:#10b981"><strong>Tetra source is at v1.0.0.</strong></span>
 </p>
 
-`v1.0.0` is future.
+See the [local promotion checklist](docs/checklists/v1_0_release_gate.md).

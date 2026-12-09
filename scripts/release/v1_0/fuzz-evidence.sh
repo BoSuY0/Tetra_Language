@@ -1,4 +1,5 @@
-# shellcheck shell=bash
+#!/usr/bin/env bash
+set -euo pipefail
 
 require_fuzz_mutations() {
     local target=$1 log=$2
