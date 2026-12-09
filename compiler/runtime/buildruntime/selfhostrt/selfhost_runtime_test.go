@@ -1,22 +1,22 @@
 package selfhostrt
 
 import (
+	"bytes"
 	"crypto/sha256"
-	"os"
-	"path/filepath"
 	"testing"
 
+	"tetra_language/compiler/codegen/backend/linux_x86"
 	"tetra_language/compiler/ir/format/tobj"
 	"tetra_language/compiler/ir/model"
+	selfhostsource "tetra_language/runtime/selfhost"
 )
 
 func TestPreparedRuntimeCacheReusesImmutableLowering(t *testing.T) {
-	src, err := os.ReadFile(filepath.FromSlash("../../../selfhostrt/time_ilp32.tetra"))
+	const target = "linux-x86"
+	src, filename, err := selfhostsource.CompatibilityTime(target)
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
-	const target = "linux-x86"
-	const filename = "<test cached selfhost time_ilp32>"
 	key := preparedRuntimeKey{
 		target:       target,
 		filename:     filename,
@@ -32,9 +32,13 @@ func TestPreparedRuntimeCacheReusesImmutableLowering(t *testing.T) {
 		target,
 		src,
 		filename,
-		func(funcs []ir.IRFunc, _ [][]byte) (*tobj.Object, error) {
+		func(funcs []ir.IRFunc, dataPrefix [][]byte) (*tobj.Object, error) {
 			if len(funcs) == 0 {
 				t.Fatal("first codegen received no functions")
+			}
+			obj, err := linux_x86.CodegenObjectLinuxX86WithDataPrefix(funcs, dataPrefix)
+			if err != nil {
+				return nil, err
 			}
 			firstName = funcs[0].Name
 			funcs[0].Name = "mutated_by_codegen"
@@ -50,7 +54,7 @@ func TestPreparedRuntimeCacheReusesImmutableLowering(t *testing.T) {
 			if mutatedFuncIndex < 0 {
 				t.Fatal("first codegen received no instructions")
 			}
-			return &tobj.Object{Code: []byte{0x01}}, nil
+			return obj, nil
 		},
 	)
 	if err != nil {
@@ -65,17 +69,18 @@ func TestPreparedRuntimeCacheReusesImmutableLowering(t *testing.T) {
 		target,
 		src,
 		filename,
-		func(funcs []ir.IRFunc, _ [][]byte) (*tobj.Object, error) {
+		func(funcs []ir.IRFunc, dataPrefix [][]byte) (*tobj.Object, error) {
 			if len(funcs) == 0 {
 				t.Fatal("second codegen received no functions")
 			}
 			if funcs[0].Name != firstName {
 				t.Fatalf("cached function name = %q, want %q", funcs[0].Name, firstName)
 			}
-			if funcs[mutatedFuncIndex].Instrs[0].Kind != firstInstrKind {
+			instrs := funcs[mutatedFuncIndex].Instrs
+			if len(instrs) == 0 || instrs[0].Kind != firstInstrKind {
 				t.Fatal("cached instructions retained a prior codegen mutation")
 			}
-			return &tobj.Object{Code: []byte{0x02}}, nil
+			return linux_x86.CodegenObjectLinuxX86WithDataPrefix(funcs, dataPrefix)
 		},
 	)
 	if err != nil {
@@ -85,7 +90,7 @@ func TestPreparedRuntimeCacheReusesImmutableLowering(t *testing.T) {
 	if !ok || entryAfter != entryBefore {
 		t.Fatal("second build did not reuse the prepared runtime cache entry")
 	}
-	if first == second || first.Code[0] != 0x01 || second.Code[0] != 0x02 {
-		t.Fatal("codegen results were shared or replaced across cached builds")
+	if first == second || len(first.Code) == 0 || !bytes.Equal(first.Code, second.Code) {
+		t.Fatal("cached and uncached lowering did not produce separate, equivalent objects")
 	}
 }

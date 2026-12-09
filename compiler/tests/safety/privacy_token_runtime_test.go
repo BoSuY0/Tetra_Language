@@ -14,6 +14,7 @@ import (
 	"tetra_language/compiler/ir/format/tobj"
 	"tetra_language/compiler/runtime/buildruntime"
 	"tetra_language/compiler/runtime/runtimeabi"
+	selfhostrt "tetra_language/runtime/selfhost"
 )
 
 func TestLinuxX64PrivacyRuntimeConsumesBrokerGrantOnce(t *testing.T) {
@@ -41,11 +42,9 @@ uses io, link:
     return 0
 `
 	broker := buildPrivacyBrokerTestFixture(t, dir)
-	source, err := os.ReadFile("../../selfhostrt/privacy_token_linux_x64.tetra")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gate := buildPrivacyFixture(t, dir, "privacy_token", string(source)+probe)
+	gate := buildPrivacyFixture(
+		t, dir, "privacy_token", string(selfhostrt.PrivacyTokenLinuxX64())+probe,
+	)
 	if err := buildruntime.BindLinuxX64PrivacyTokenGate(broker, gate); err != nil {
 		t.Fatal(err)
 	}

@@ -1,30 +1,22 @@
 package buildruntime_test
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
-	"tetra_language/compiler/ir/format/tobj"
-	"tetra_language/compiler/ir/model"
+	"tetra_language/compiler/codegen/backend/linux_x86"
 	"tetra_language/compiler/runtime/buildruntime"
+	selfhostrt "tetra_language/runtime/selfhost"
 )
 
 func TestBuildEmbeddedSelfHostRuntimeObject(t *testing.T) {
-	src, err := os.ReadFile(filepath.FromSlash("../../../selfhostrt/time_ilp32.tetra"))
+	const target = "linux-x86"
+	src, filename, err := selfhostrt.CompatibilityTime(target)
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
 
-	var gotFuncs []ir.IRFunc
 	obj, err := buildruntime.BuildEmbeddedSelfHostRuntimeObject(
-		"linux-x86",
-		src,
-		"<test selfhost time_ilp32>",
-		func(funcs []ir.IRFunc, dataPrefix [][]byte) (*tobj.Object, error) {
-			gotFuncs = append(gotFuncs, funcs...)
-			return &tobj.Object{Code: []byte{0x01}}, nil
-		},
+		target, src, filename, linux_x86.CodegenObjectLinuxX86WithDataPrefix,
 	)
 	if err != nil {
 		t.Fatalf("BuildEmbeddedSelfHostRuntimeObject error = %v", err)
@@ -36,7 +28,7 @@ func TestBuildEmbeddedSelfHostRuntimeObject(t *testing.T) {
 			obj.Module,
 		)
 	}
-	if len(gotFuncs) == 0 {
-		t.Fatalf("BuildEmbeddedSelfHostRuntimeObject did not lower any funcs")
+	if len(obj.Code) == 0 {
+		t.Fatal("the clock runtime object has no native code")
 	}
 }
