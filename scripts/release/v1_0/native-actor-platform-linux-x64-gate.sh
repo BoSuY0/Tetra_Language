@@ -81,17 +81,22 @@ run_fuzz() {
     grep -Eq 'execs: [1-9][0-9]*' "$work/$target.log"
 }
 
+broker_tests() {
+    local name=$1 rc=0
+    shift
+    cargo test --locked --offline --manifest-path compiler/internal/actorbroker/Cargo.toml \
+        "$@" >"$work/$name.log" 2>&1 || rc=$?
+    cat -- "$work/$name.log" || return
+    (( rc == 0 )) || return "$rc"
+    grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$work/$name.log"
+}
+
 broker_units() {
-    local target rc
-    for target in membership transport_security local_ipc; do
-        rc=0
-        cargo test --locked --offline --manifest-path compiler/internal/actorbroker/Cargo.toml \
-            --test "$target" >"$work/$target.log" 2>&1 || rc=$?
-        cat -- "$work/$target.log" || return
-        (( rc == 0 )) || return "$rc"
-        grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' \
-            "$work/$target.log" || return
+    local target
+    for target in image_closure membership transport_security local_ipc; do
+        broker_tests "$target" --test "$target" || return
     done
+    broker_tests ring-boundaries --lib rings::tests
 }
 
 race_and_stress() {

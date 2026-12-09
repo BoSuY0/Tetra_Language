@@ -28,7 +28,7 @@ The integrated actor/task scope report must prove the full cancellation and clea
 
 production_broker_deployment
 launcher broker-unit-tests
-Run a broker rollout, upgrade, and drain in the production service configuration.
+The ring tests do not exercise startup, rollout, upgrade, or drain of the pinned broker image.
 
 native_surface_host
 native-host-and-text native-wayland portfolio
