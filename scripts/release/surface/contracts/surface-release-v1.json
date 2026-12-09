@@ -602,7 +602,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-runtime",
+        "./tools/cmd/repo", "validate-surface-runtime",
         "--report",
         "\"$REPORT_DIR/surface-release-summary.json\"",
         "--release",
@@ -625,7 +625,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-security-report",
+        "./tools/cmd/repo", "validate-surface-security-report",
         "--report",
         "\"$REPORT_DIR/surface-linux-x64-release-app-shell.json\""
       ]
@@ -646,7 +646,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-performance-budget",
+        "./tools/cmd/repo", "validate-surface-performance-budget",
         "--report",
         "\"$REPORT_DIR/surface-linux-x64-release-app-shell.json\""
       ]
@@ -667,7 +667,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-dev-workflow",
+        "./tools/cmd/repo", "validate-surface-dev-workflow",
         "--report",
         "\"$REPORT_DIR/surface-dev-workflow.json\""
       ]
@@ -688,7 +688,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-inspector",
+        "./tools/cmd/repo", "validate-surface-inspector",
         "--report",
         "\"$REPORT_DIR/surface-inspector.json\""
       ]
@@ -709,7 +709,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-template-smoke",
+        "./tools/cmd/repo", "validate-surface-template-smoke",
         "--report",
         "\"$REPORT_DIR/surface-template-smoke.json\""
       ]
@@ -730,7 +730,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-reference-apps",
+        "./tools/cmd/repo", "validate-surface-reference-apps",
         "--report",
         "\"$REPORT_DIR/surface-reference-apps.json\""
       ]
@@ -751,7 +751,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-package",
+        "./tools/cmd/repo", "validate-surface-package",
         "--report",
         "\"$REPORT_DIR/surface-package.json\""
       ]
@@ -772,7 +772,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-crash-report",
+        "./tools/cmd/repo", "validate-surface-crash-report",
         "--report",
         "\"$REPORT_DIR/surface-crash-report.json\""
       ]
@@ -793,7 +793,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-i18n",
+        "./tools/cmd/repo", "validate-surface-i18n",
         "--report",
         "\"$REPORT_DIR/surface-i18n.json\""
       ]
@@ -814,7 +814,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-widget-migration",
+        "./tools/cmd/repo", "validate-surface-widget-migration",
         "--report",
         "\"$REPORT_DIR/surface-widget-migration.json\""
       ]
@@ -837,7 +837,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--write",
         "--root",
         "\"$REPORT_DIR\"",
@@ -861,7 +861,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--manifest",
         "\"$REPORT_DIR/artifact-hashes.json\""
       ]
@@ -882,7 +882,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-release-state",
+        "./tools/cmd/repo", "validate-surface-release-state",
         "--report-dir",
         "\"$REPORT_DIR\"",
         "--expected-status",
@@ -909,7 +909,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-claims",
+        "./tools/cmd/repo", "validate-surface-claims",
         "--root",
         "\"$REPO_ROOT\"",
         "--report-dir",
@@ -1260,7 +1260,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-runtime",
+        "./tools/cmd/repo", "validate-surface-runtime",
         "--report",
         "\"$REPORT_DIR/surface-release-summary.json\"",
         "--release",
@@ -1273,7 +1273,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-security-report",
+        "./tools/cmd/repo", "validate-surface-security-report",
         "--report",
         "\"$REPORT_DIR/surface-linux-x64-release-app-shell.json\""
       ]
@@ -1284,7 +1284,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-performance-budget",
+        "./tools/cmd/repo", "validate-surface-performance-budget",
         "--report",
         "\"$REPORT_DIR/surface-linux-x64-release-app-shell.json\""
       ]
@@ -1295,7 +1295,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-dev-workflow",
+        "./tools/cmd/repo", "validate-surface-dev-workflow",
         "--report",
         "\"$REPORT_DIR/surface-dev-workflow.json\""
       ]
@@ -1306,7 +1306,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-inspector",
+        "./tools/cmd/repo", "validate-surface-inspector",
         "--report",
         "\"$REPORT_DIR/surface-inspector.json\""
       ]
@@ -1317,7 +1317,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-template-smoke",
+        "./tools/cmd/repo", "validate-surface-template-smoke",
         "--report",
         "\"$REPORT_DIR/surface-template-smoke.json\""
       ]
@@ -1328,7 +1328,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-reference-apps",
+        "./tools/cmd/repo", "validate-surface-reference-apps",
         "--report",
         "\"$REPORT_DIR/surface-reference-apps.json\""
       ]
@@ -1339,7 +1339,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-package",
+        "./tools/cmd/repo", "validate-surface-package",
         "--report",
         "\"$REPORT_DIR/surface-package.json\""
       ]
@@ -1350,7 +1350,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-crash-report",
+        "./tools/cmd/repo", "validate-surface-crash-report",
         "--report",
         "\"$REPORT_DIR/surface-crash-report.json\""
       ]
@@ -1361,7 +1361,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-i18n",
+        "./tools/cmd/repo", "validate-surface-i18n",
         "--report",
         "\"$REPORT_DIR/surface-i18n.json\""
       ]
@@ -1372,7 +1372,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-widget-migration",
+        "./tools/cmd/repo", "validate-surface-widget-migration",
         "--report",
         "\"$REPORT_DIR/surface-widget-migration.json\""
       ]
@@ -1383,7 +1383,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--manifest",
         "\"$REPORT_DIR/artifact-hashes.json\""
       ]
@@ -1394,7 +1394,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-release-state",
+        "./tools/cmd/repo", "validate-surface-release-state",
         "--report-dir",
         "\"$REPORT_DIR\"",
         "--expected-status",
@@ -1411,7 +1411,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-claims",
+        "./tools/cmd/repo", "validate-surface-claims",
         "--root",
         "\"$REPO_ROOT\"",
         "--report-dir",

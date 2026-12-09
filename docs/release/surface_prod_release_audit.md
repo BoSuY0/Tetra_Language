@@ -122,19 +122,19 @@ go run -buildvcs=false ./tools/cmd/validate-surface-prod-audit --audit \
     },
     {
       "name": "generate-manifest",
-      "command": "go run -buildvcs=false ./tools/cmd/gen-manifest -o docs/generated/manifest.json",
+      "command": "go run -buildvcs=false ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json",
       "status": "pass"
     },
     {
       "name": "validate-manifest",
       "command":
-"go run -buildvcs=false ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json",
+"go run -buildvcs=false ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json",
       "status": "pass"
     },
     {
       "name": "verify-docs",
       "command":
-"go run -buildvcs=false ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
+"go run -buildvcs=false ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
       "status": "pass"
     },
     {
@@ -336,7 +336,7 @@ go run -buildvcs=false ./tools/cmd/validate-surface-prod-audit --audit \
   ],
   "claim_governance": {
     "public_claim_source": "docs/release/surface_prod_release_audit.md",
-    "prod_claim_validator": "tools/cmd/validate-surface-prod-claim",
+    "prod_claim_validator": "tools/internal/repocmd/validate-surface-prod-claim",
     "final_audit_validator": "tools/cmd/validate-surface-prod-audit",
     "fake_claim_rejections": [
       "fake electron/react/css replacement rejected",

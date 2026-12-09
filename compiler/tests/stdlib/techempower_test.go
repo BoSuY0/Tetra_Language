@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 type world struct {

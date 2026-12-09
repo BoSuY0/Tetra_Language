@@ -29,22 +29,22 @@ read-only inputs and are not release evidence.
 
 Provenance:
 
-- `compiler/internal/semantics/semantics_core.go`, especially lines
+- `compiler/sema/semantics/semantics_core.go`, especially lines
   3302..3307, 4954..4963 and 5308..5315:
   `0591cf443b16ab12dc72d23e7073b53b4f6c8e445046bd6cce26f03fc75a55fc`;
-- `compiler/internal/frontend/frontend_core.go`, especially lines
+- `compiler/frontend/syntax/frontend_core.go`, especially lines
   5426..5438:
   `e60dc33703882579bd01db22144b9e1bf5ef84bec56fda857f33080c6c6464ea`;
-- `compiler/internal/semantics/semantics_expressions.go`, especially lines
+- `compiler/sema/semantics/semantics_expressions.go`, especially lines
   830..909:
   `f190a1b157dd56f50ea60eb6337c30fc0e146d6853fd2794ac2c7f2d5d3e7339`;
-- `compiler/internal/semantics/model/types.go`:
+- `compiler/sema/semantics/model/types.go`:
   `388860c855fe2fcebb32da9c7baa73c78e47523d194e4dc7600bdb8eeb125bfd`;
-- `compiler/internal/lower/lower_expressions.go`:
+- `compiler/ir/lower/lower_expressions.go`:
   `80ac443ff9300a8c2709d0f1b633a276146696170d9ba1e6ff1a36126c1f371a`;
 - `compiler/target/target.go`:
   `6d23346da0a10730cfe03f3a3472a1542af843e6f2df68b79e892f3b984a8878`;
-- `docs/spec/flow_syntax_v1.md`, especially lines 77..82:
+- `docs/spec/flow/flow_syntax_v1.md`, especially lines 77..82:
   `df1eb24cbee8519a0b5835cbea2d12612d593d5635e9b00435e7b3f2b25e7c37`.
 
 These digests prove the observed baseline only. They do not claim that the

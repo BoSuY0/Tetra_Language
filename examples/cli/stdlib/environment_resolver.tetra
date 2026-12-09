@@ -1,0 +1,103 @@
+// Check bounded environment access and Linux IPv6 resolution in the system link lane.
+module examples.cli.stdlib.environment_resolver
+
+import lib.core.net.resolver as resolver
+import lib.core.net.socket as net
+import lib.core.os.environment as os
+import lib.core.wire as wire
+
+func check_environment(data: inout wire.Buffer) -> Int
+uses io, link:
+    let label = "TETRA_ENV_RESOLVER_FIXTURE\x00"
+    if os.read(label, data, 0, 15) != 5 || !wire.equals_text(data, 0, "first\x00"):
+        return 1
+    if os.set(label, "change\x00") != 0:
+        return 2
+    if os.read(label, data, 0, 6) != os.TOO_LONG || !wire.equals_text(data, 0, "first\x00"):
+        return 3
+    if os.set(label, "\x00") != 0:
+        return 4
+    if os.read(label, data, 8, 1) != 0 || wire.byte_at(data, 8) != 0:
+        return 5
+    if os.unset(label) != 0 || os.read(label, data, 0, 15) != os.MISSING:
+        return 6
+    if os.set("bad=key\x00", "no\x00") != os.INVALID:
+        return 7
+    return 0
+
+func check_text(data: inout wire.Buffer) -> Int
+uses io, link:
+    let name = "TETRA_ENV_RESOLVER_FIXTURE"
+    if os.env(name, data, 0, 64) != os.MISSING:
+        return 14
+    let original = "café 🌻, with more than sixteen bytes"
+    if os.set_env(name, original) != 0:
+        return 15
+    if os.env(name, data, 0, 64) != original.len || !wire.equals_text(data, 0, original):
+        return 16
+    if wire.byte_at(data, original.len) != 0 || os.set_env(name, "") != 0:
+        return 17
+    if os.env(name, data, 64, 1) != 0 || wire.byte_at(data, 64) != 0:
+        return 18
+    if os.set_env("bad=key", "value") != os.INVALID:
+        return 19
+    if os.set_env(name, "bad\x00value") != os.INVALID:
+        return 20
+    if os.env("bad\x00name", data, 0, 64) != os.INVALID:
+        return 21
+    if os.set_env(name, "\xff") != os.INVALID_UTF8:
+        return 22
+    if os.set("TETRA_ENV_RESOLVER_FIXTURE\x00", "\xff\x00") != 0:
+        return 23
+    if os.env(name, data, 0, 64) != os.INVALID_UTF8 || !wire.equals_text(data, 0, original):
+        return 24
+    if os.set_env(name, "a different and longer value") != 0:
+        return 25
+    if os.env(name, data, 0, 16) != os.TOO_LONG || !wire.equals_text(data, 0, original):
+        return 26
+    return 0
+
+func check_address() -> Int
+uses io, link:
+    var bind = resolver.resolve("::1\x00", 0, true)
+    defer:
+        resolver.close(bind)
+    if bind.status != 0 || bind.len != 1:
+        return 8
+    var listener = net.tcp_listen(resolver.at(bind, 0), 4, 1000)
+    defer:
+        net.close_listener(listener)
+    if listener.status != 0:
+        return 9
+    let port = net.local_port(listener)
+    var destination = resolver.resolve("::1\x00", port, true)
+    defer:
+        resolver.close(destination)
+    if port <= 0 || destination.status != 0 || destination.len != 1:
+        return 10
+    var client = net.tcp_connect(resolver.at(destination, 0), 1000)
+    defer:
+        net.close(client)
+    if client.status != 0:
+        return 11
+    var peer = net.accept(listener)
+    defer:
+        net.close(peer)
+    if peer.status != 0:
+        return 12
+    return 0
+
+func main() -> Int
+uses io, link:
+    var data = wire.allocate(128)
+    defer:
+        wire.close(data)
+    if data.status != 0:
+        return 13
+    let status = check_environment(data)
+    if status != 0:
+        return status
+    let checked = check_text(data)
+    if checked != 0:
+        return checked
+    return check_address()

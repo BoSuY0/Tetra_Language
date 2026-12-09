@@ -107,7 +107,7 @@ func TestValidateReportRejectsBlockedOrBuildOnlyEvidence(t *testing.T) {
 func TestValidateReportRejectsFakeOrRuntimeLessEvidence(t *testing.T) {
 	raw := strings.Replace(
 		validPlatformReport("macos-x64", "macos", "platform-ui-macos-x64"),
-		`"source": "examples/ui/ui_desktop_runtime_smoke.tetra"`,
+		`"source": "examples/apps/ui/ui_desktop_runtime_smoke.tetra"`,
 		`"source": "docs-only fake runtime-less placeholder"`,
 		1,
 	)
@@ -127,7 +127,7 @@ func TestValidateReportRejectsFakeOrRuntimeLessEvidence(t *testing.T) {
 func TestValidateReportRejectsFakeRuntimePathPrefix(t *testing.T) {
 	raw := strings.Replace(
 		validPlatformReport("windows-x64", "windows", "platform-ui-windows-x64"),
-		`"source": "examples/ui/ui_desktop_runtime_smoke.tetra"`,
+		`"source": "examples/apps/ui/ui_desktop_runtime_smoke.tetra"`,
 		`"source": "fake-runtime.exe"`,
 		1,
 	)
@@ -164,7 +164,7 @@ func validPlatformReport(target string, platform string, runtime string) string 
 		Runtime:      runtime,
 		UISchema:     "tetra.ui.v1",
 		EvidenceKind: "target-host-runtime",
-		Source:       "examples/ui/ui_desktop_runtime_smoke.tetra",
+		Source:       "examples/apps/ui/ui_desktop_runtime_smoke.tetra",
 		Processes: []ProcessReport{
 			process("tetra build", "build", "./tetra", &exitCode),
 			process("platform UI app", "app", "./ui-app", &exitCode),

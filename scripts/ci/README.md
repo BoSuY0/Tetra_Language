@@ -133,7 +133,7 @@ the current CLI feature report. It does not repeat the safety Go tests.
 To reconcile one attempt locally without changing how it runs:
 
 ```sh
-go run ./tools/cmd/validate-test-all-summary --summary REPORT/summary.json \
+go run ./tools/cmd/repo validate-test-all-summary --summary REPORT/summary.json \
   --shadow-plan EXPECTED.json --shadow-observation OBSERVED.json
 ```
 
@@ -488,7 +488,7 @@ Do not change required checks or publish release status from this command.
 To see which tests exercised a compiler Go function, name the file and function:
 
 ```sh
-scripts/ci/verify explain compiler/internal/format/tobj/object_clone.go:CloneObject
+scripts/ci/verify explain compiler/ir/format/tobj/object_clone.go:CloneObject
 ```
 
 `mapped: true` means a recorded run executed a coverage block for that
@@ -501,7 +501,7 @@ file or named function. An ordinal function ID cannot match across edits.
 To collect an observation, run one exact top-level compiler test explicitly:
 
 ```sh
-scripts/ci/verify coverage ./compiler/internal/format/tobj/TestCloneObjectKeepsNilAndEmptyApart
+scripts/ci/verify coverage ./compiler/ir/format/tobj/TestCloneObjectKeepsNilAndEmptyApart
 ```
 
 This command needs a sealed Btrfs slot and process accounting. Its time budget

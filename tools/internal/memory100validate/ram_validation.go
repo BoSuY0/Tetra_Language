@@ -700,7 +700,7 @@ func validateMemory100RawMemoryContract(path string, gitHead string) []string {
 					name,
 					"source_artifacts",
 					operation.SourceArtifacts,
-					"compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
+					"compiler/runtime/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
 				)...)
 			issues = append(
 				issues,
@@ -717,7 +717,7 @@ func validateMemory100RawMemoryContract(path string, gitHead string) []string {
 					name,
 					"source_artifacts",
 					operation.SourceArtifacts,
-					"compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
+					"compiler/runtime/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
 				)...)
 			issues = append(
 				issues,
@@ -736,7 +736,7 @@ func validateMemory100RawMemoryContract(path string, gitHead string) []string {
 					name,
 					"source_artifacts",
 					operation.SourceArtifacts,
-					"compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
+					"compiler/runtime/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
 					"compiler/tests/semantics/semantics_memory_surface_test.go",
 				)...)
 			issues = append(
@@ -756,9 +756,9 @@ func validateMemory100RawMemoryContract(path string, gitHead string) []string {
 					name,
 					"source_artifacts",
 					operation.SourceArtifacts,
-					"compiler/internal/plir/plir_test/plir_test.go",
-					"compiler/internal/lower/lower_suite_test.go",
-					"compiler/internal/memoryfacts_test/from_plir_test.go",
+					"compiler/ir/plir/plir_test/plir_test.go",
+					"compiler/ir/lower/lower_suite_test.go",
+					"compiler/ir/memoryfacts_test/from_plir_test.go",
 				)...)
 			issues = append(
 				issues,

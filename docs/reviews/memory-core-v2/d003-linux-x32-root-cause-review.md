@@ -21,9 +21,9 @@ excerpts `/tmp/mcv2-push-fanin-failed.log` and
 ## failing_test
 
 - `tetra_language/cli/cmd/tetra.TestTargetMetadataCheck/wasi_runner_available`
-  at `cli/cmd/tetra/tetra_suite_test.go:9367`.
+  at `cli/internal/cmd/tetra_suite_test.go:9367`.
 - `tetra_language/cli/cmd/tetra.TestTargetsCommandJSON` at
-  `cli/cmd/tetra/tetra_suite_test.go:15126`.
+  `cli/internal/cmd/tetra_suite_test.go:15126`.
 
 `TestWorkspaceModules/cli` repeats the same package failures through nested
 module test execution; it is not a distinct linux-x32 contract failure.
@@ -65,7 +65,7 @@ because actual begins `host linux/amd64 does not...`.
   register width, memory metadata, probe command, and the long
   `UnsupportedReason`.
 - Production source of actual `run_unsupported_reason`:
-  `cli/cmd/tetra/tetra_core.go:972` `buildOnlyNativeRunUnsupportedReason`,
+  `cli/internal/cmd/tetra_core.go:972` `buildOnlyNativeRunUnsupportedReason`,
   which uses `runtime.GOOS + "/" + runtime.GOARCH` and formats
 Command:
 
@@ -75,12 +75,12 @@ Command:
   ```
 
   .
-- Metadata call path: `cli/cmd/tetra/tetra_commands.go:1091` routes
+- Metadata call path: `cli/internal/cmd/tetra_commands.go:1091` routes
   host-probed build-only targets through `canRunBuildOnlyNativeTargetOnHost`;
   when the probe fails, it returns `buildOnlyNativeRunUnsupportedReason(tgt)`.
 - Contract validators treat this as human-readable diagnostic detail with
   required contract fragments, not an exact stable literal. In particular,
-  `tools/cmd/validate-targets/main.go:928` requires `no host fallback`,
+  `tools/internal/repocmd/validate-targets/main.go:928` requires `no host fallback`,
   `host `, and `probe command:`.
 
 ## duplicate_sources
@@ -88,15 +88,15 @@ Command:
 - One production formatter generates the host-probed run reason:
   `buildOnlyNativeRunUnsupportedReason`.
 - The stale expected substring appears twice in CLI metadata tests:
-  `cli/cmd/tetra/tetra_suite_test.go:9362` and
-  `cli/cmd/tetra/tetra_suite_test.go:15121`.
+  `cli/internal/cmd/tetra_suite_test.go:9362` and
+  `cli/internal/cmd/tetra_suite_test.go:15121`.
 - The same test file also contains newer host-qualified expectations for
-  run/test diagnostics at `cli/cmd/tetra/tetra_suite_test.go:17051` and
-  `cli/cmd/tetra/tetra_suite_test.go:19546`.
+  run/test diagnostics at `cli/internal/cmd/tetra_suite_test.go:17051` and
+  `cli/internal/cmd/tetra_suite_test.go:19546`.
 - Validators and fixtures already accept or encode host-qualified metadata:
-  `tools/cmd/validate-targets/main_test.go:98`,
-  `tools/cmd/validate-linux-native-targets/main.go:1060`, and
-  `tools/cmd/validate-linux-native-targets/main_test.go:1380`.
+  `tools/internal/repocmd/validate-targets/main_test.go:98`,
+  `tools/internal/repocmd/validate-linux-native-targets/main.go:1060`, and
+  `tools/internal/repocmd/validate-linux-native-targets/main_test.go:1380`.
 - `docs/generated/manifest.json` duplicates the target registry
   `unsupported_reason`, not the host-probed `run_unsupported_reason`.
 
@@ -104,7 +104,7 @@ Command:
 
 The failing branch depends on the executing machine.
 
-- `canRunLinuxX32OnHost` in `cli/cmd/tetra/tetra_core.go:918` returns false
+- `canRunLinuxX32OnHost` in `cli/internal/cmd/tetra_core.go:918` returns false
   unless `runtime.GOOS == "linux"` and `runtime.GOARCH == "amd64"`, then runs a
   real x32 execution probe.
 - `GOHOSTOS` and `GOHOSTARCH` are not read by the production code. Runtime
@@ -149,12 +149,12 @@ Evidence commands run in the reviewed worktree:
   ```
   passed, confirming existing diagnostics tests expect host-qualified x32
   unsupported text.
-- `go test ./tools/cmd/validate-targets -run TestValidateRunContract -count=1 -v`
+- `go test ./tools/internal/repocmd/validate-targets -run TestValidateRunContract -count=1 -v`
   and
 Command:
 
   ```sh
-  go test ./tools/cmd/validate-linux-native-targets -run 'TestValidateLinuxNativeTargets(AcceptsB'\
+  go test ./tools/internal/repocmd/validate-linux-native-targets -run 'TestValidateLinuxNativeTargets(AcceptsB'\
   'uildOnlyNoHostFallbackRunnerDiagnostic|'\
   'RejectsNoHostRunnerDiagnosticWhenMetada'\
   'taRunSupported)$' -count=1 -v
@@ -194,11 +194,11 @@ then assert exact equality with the canonical production reason constructor.
 Relevant focused verification after a fix:
 
 - `go test ./cli/cmd/tetra -run 'Test(TargetMetadataCheck|TargetsCommandJSON)$' -count=1 -v`
-- `go test ./tools/cmd/validate-targets -run TestValidateRunContract -count=1 -v`
+- `go test ./tools/internal/repocmd/validate-targets -run TestValidateRunContract -count=1 -v`
 -Command:
 
   ```sh
-  go test ./tools/cmd/validate-linux-native-targets -run 'TestValidateLinuxNativeTargets(AcceptsB'\
+  go test ./tools/internal/repocmd/validate-linux-native-targets -run 'TestValidateLinuxNativeTargets(AcceptsB'\
   'uildOnlyNoHostFallbackRunnerDiagnostic|'\
   'RejectsNoHostRunnerDiagnosticWhenMetada'\
   'taRunSupported)$' -count=1 -v

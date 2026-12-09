@@ -15,7 +15,7 @@ func TestScanCountsActiveFilesAndIgnoresGenerated(t *testing.T) {
 		writeFile(
 			t,
 			dir,
-			filepath.Join("compiler", "internal", "semantics", fileName(i, ".go")),
+			filepath.Join("compiler", "sema", "semantics", fileName(i, ".go")),
 			"package semantics\n",
 		)
 		writeFile(
@@ -34,7 +34,7 @@ func TestScanCountsActiveFilesAndIgnoresGenerated(t *testing.T) {
 	writeFile(
 		t,
 		dir,
-		filepath.Join("compiler", "internal", "semantics", "README.md"),
+		filepath.Join("compiler", "sema", "semantics", "README.md"),
 		"# nav\n",
 	)
 	writeFile(
@@ -53,8 +53,8 @@ func TestScanCountsActiveFilesAndIgnoresGenerated(t *testing.T) {
 	}
 
 	byDir := mapCounts(counts)
-	if got := byDir["compiler/internal/semantics"].Count; got != 7 {
-		t.Fatalf("compiler/internal/semantics count = %d, want 7", got)
+	if got := byDir["compiler/sema/semantics"].Count; got != 7 {
+		t.Fatalf("compiler/sema/semantics count = %d, want 7", got)
 	}
 	if got := byDir["docs/audits"].Count; got != 7 {
 		t.Fatalf("docs/audits count = %d, want 7", got)

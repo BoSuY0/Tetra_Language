@@ -55,13 +55,13 @@ func TestLiveTrustBoundMutant(t *testing.T) {
 	if err != nil {
 		t.Fatalf("capture live tree: %v; image remains at %s", err, imagePath)
 	}
-	link := Test{Package: "./compiler/internal/buildnative",
+	link := Test{Package: "./compiler/driver/buildnative",
 		Name: "TestRuntimeObjectManifestV1ExplicitLinuxBackendEmitsLifecycleImage"}
-	feature := Test{Package: "./compiler/internal/backend/x64",
+	feature := Test{Package: "./compiler/codegen/backend/x64",
 		Name: "TestTargetFeatureCacheDiscriminatorIntelClaimDetectionIsSchemaBound"}
 	opts := Options{Source: Source{Root: imagePath, Image: image}, LiveRoot: root, WorkDir: work,
 		SlotDir: slotDir, PreSeal: deriver, Services: verify.Services{Executor: executor},
-		Changes: []Change{{Path: "compiler/internal/backend/x64/target_features.go", Lines: []int{77}}},
+		Changes: []Change{{Path: "compiler/codegen/backend/x64/target_features.go", Lines: []int{77}}},
 		Tests:   []Test{link, feature}, Passed: map[string]bool{}, Env: os.Environ(),
 		Preempt: make(chan struct{}), RunKey: "matrix-live-trust", TimeLimit: 15 * time.Minute}
 	for _, test := range opts.Tests {

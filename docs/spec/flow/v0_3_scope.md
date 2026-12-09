@@ -85,7 +85,7 @@ Before any `v0.3.0` support claim, collect fresh evidence for:
 go test ./compiler/... ./cli/... ./tools/... -count=1
 bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir <report-dir>
 bash scripts/dev/fuzz-nightly.sh --short --out-dir <report-dir>/fuzz-short
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 git diff --check
 ```
 

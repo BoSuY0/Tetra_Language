@@ -2727,11 +2727,11 @@ evidence_rule|all_TE_V1_gates_plus_V1_076_focused_and_integration_commands_clean
 evidence_schema|tetra.surface.text-evidence.v1;required_id_status_producer_binary_argv_input_digests_profile_digest_raw_root_digest_output_digest_started_finished_exit_code_validator_verdict_invalidation_keys;unknown_extra_or_duplicate_field_reject
 evidence_assignment|V1-076A=TE-V1-001..006|V1-076B=TE-V1-013,018|V1-076C=TE-V1-007..009,014|V1-076D=TE-V1-010..012,017|V1-076E=TE-V1-015,016,019..024
 implementation_dag|V1-076A_to_V1-076B_to_parallel_V1-076C_and_V1-076D_to_V1-076E|only_after_clean_sealed_predecessors
-implementation_owner_A|compiler/internal/runtimeabi/surface_text_v1.go;compiler/internal/surfaceassets/text/dejavu_sans_v1.ttf,text-profile.v1.json,unicode17_v1.bin;compiler/internal/surfacetextabi/generate.go,generate_test.go;compiler/tests/surface/testdata/text_v1/manifest.v1.json,oracle.v1.bin;docs/contracts/surface/a11-text-ime-environment-profile.v1.json,text-editing-physical-abi.v1.json,web-semantic-mirror-physical-abi.v1.json;reports/v1_0/surface/text-inputs.json;tools/cmd/generate-surface-text-v1/main.go,main_test.go;tools/cmd/validate-surface-text-inputs/main.go
-implementation_owner_B|compiler/internal/surfacetext/document_v1.go,document_v1_test.go;lib/core/surface/text.tetra,text_document_v1.tetra,text_history_v1.tetra,text_snapshot_v1.tetra;lib/core/widgets/text_editor.tetra,widgets.tetra;reports/v1_0/surface/text-core.json;tools/cmd/validate-surface-text-core/main.go|sole_mutable_document_history_transaction_public_editor
+implementation_owner_A|compiler/runtime/runtimeabi/surface_text.go;compiler/frontend/surfaceassets/text/dejavu_sans_v1.ttf,text-profile.v1.json,unicode17_v1.bin;compiler/runtime/surfacetextabi/generate.go,generate_test.go;compiler/tests/surface/testdata/text_v1/manifest.v1.json,oracle.v1.bin;docs/contracts/surface/a11-text-ime-environment-profile.v1.json,text-editing-physical-abi.v1.json,web-semantic-mirror-physical-abi.v1.json;reports/v1_0/surface/text-inputs.json;tools/cmd/generate-surface-text-v1/main.go,main_test.go;tools/cmd/validate-surface-text-inputs/main.go
+implementation_owner_B|compiler/runtime/surfacetext/document.go,document_v1_test.go;lib/core/surface/text.tetra,text_document_v1.tetra,text_history_v1.tetra,text_snapshot_v1.tetra;lib/core/widgets/text_editor.tetra,widgets.tetra;reports/v1_0/surface/text-core.json;tools/cmd/validate-surface-text-core/main.go|sole_mutable_document_history_transaction_public_editor
 implementation_owner_C|compiler/tests/surface/text_layout_v1_test.go;lib/core/surface/text_unicode_v1.tetra,text_shaper_v1.tetra,text_layout_v1.tetra,text_raster_v1.tetra;reports/v1_0/surface/text-rendering.json;tools/cmd/validate-surface-text-rendering/main.go|immutable_input_only_no_B_mutation_no_second_cache
-implementation_owner_D|compiler/internal/actorsrt/surface_text_input_bridge_v1.go,surface_text_input_bridge_v1_test.go;compiler/internal/backend/wasm32_web/surface_text_editcontext_v1.go,surface_semantic_mirror_v1.go;compiler/internal/buildnative/native/surface_text_input_v1_linux_x64.c;compiler/internal/buildnative/surface_text_v1.go;lib/core/surface/text_input_v1.tetra,text_clipboard_v1.tetra;reports/v1_0/surface/text-input.json;tools/cmd/validate-surface-text-input/main.go|copied_adapters_call_B_only
-implementation_owner_E|compiler/internal/backend/wasm32_web/surface_text_a11y_v1.go;compiler/internal/buildnative/native/surface_text_a11y_v1_linux_x64.c;compiler/tests/surface/text_editor_v1_test.go;lib/core/surface/text_accessibility_v1.tetra;reports/v1_0/surface/text-editing.json;scripts/release/surface/surface-text-v1-e2e.sh;tools/cmd/validate-surface-text-v1/main.go,main_test.go|aggregate_only_no_repair
+implementation_owner_D|compiler/runtime/actorsrt/surface_text_input_bridge_v1.go,surface_text_input_bridge_v1_test.go;compiler/codegen/backend/wasm32_web/surface_text_editcontext_v1.go,surface_semantic_mirror_v1.go;compiler/driver/buildnative/native/surface_text_input_v1_linux_x64.c;compiler/driver/buildnative/surface_text_v1.go;lib/core/surface/text_input_v1.tetra,text_clipboard_v1.tetra;reports/v1_0/surface/text-input.json;tools/cmd/validate-surface-text-input/main.go|copied_adapters_call_B_only
+implementation_owner_E|compiler/codegen/backend/wasm32_web/surface_text_a11y_v1.go;compiler/driver/buildnative/native/surface_text_a11y_v1_linux_x64.c;compiler/tests/surface/text_editor_v1_test.go;lib/core/surface/text_accessibility_v1.tetra;reports/v1_0/surface/text-editing.json;scripts/release/surface/surface-text-v1-e2e.sh;tools/cmd/validate-surface-text-v1/main.go,main_test.go|aggregate_only_no_repair
 dispatch_source_authorities|www.unicode.org:443;archive.ubuntu.com:443;learn.microsoft.com:443;github.com:443;codeload.github.com:443;gitlab.freedesktop.org:443;raw.githubusercontent.com:443;chromium.googlesource.com:443|exact_lock_listed_resources_only
 dispatch_preflight_rule|reject_stale_17_page_OpenType_release_assets_HarfBuzz_or_Savannah_FreeType_task_IO;require_14_page_Learn_codeload_redirect_HarfBuzz_GitLab_commit_FreeType_and_current_TextProfile_source_API_source_ABI;B_C_no_network;D_E_profile_bound_unix_or_loopback_only
 evidence_invalidation|producer_binary_schema_ABI_TextProfile_Unicode_font_OpenType_protocol_browser_compositor_runtime_privacy_validator_command_source_or_profile_change_invalidates_exact_row_and_transitive_consumers;historical_report_never_promotes
@@ -3849,12 +3849,12 @@ authority over the following exact paths (listed directories remain read-only
 unless an exact file is named):
 
 - V1-076A owns generated ABI/data/oracle authority:
-  `compiler/internal/runtimeabi/surface_text_v1.go`,
-  `compiler/internal/surfaceassets/text/dejavu_sans_v1.ttf`,
-  `compiler/internal/surfaceassets/text/text-profile.v1.json`,
-  `compiler/internal/surfaceassets/text/unicode17_v1.bin`,
-  `compiler/internal/surfacetextabi/generate.go`,
-  `compiler/internal/surfacetextabi/generate_test.go`,
+  `compiler/runtime/runtimeabi/surface_text.go`,
+  `compiler/frontend/surfaceassets/text/dejavu_sans_v1.ttf`,
+  `compiler/frontend/surfaceassets/text/text-profile.v1.json`,
+  `compiler/frontend/surfaceassets/text/unicode17_v1.bin`,
+  `compiler/runtime/surfacetextabi/generate.go`,
+  `compiler/runtime/surfacetextabi/generate_test.go`,
   `compiler/tests/surface/testdata/text_v1/manifest.v1.json`,
   `compiler/tests/surface/testdata/text_v1/oracle.v1.bin`,
   `docs/contracts/surface/a11-text-ime-environment-profile.v1.json`,
@@ -3865,8 +3865,8 @@ unless an exact file is named):
   `tools/cmd/generate-surface-text-v1/main_test.go`, and
   `tools/cmd/validate-surface-text-inputs/main.go`.
 - V1-076B is the sole mutable document/history/public-editor owner:
-  `compiler/internal/surfacetext/document_v1.go`,
-  `compiler/internal/surfacetext/document_v1_test.go`,
+  `compiler/runtime/surfacetext/document.go`,
+  `compiler/runtime/surfacetext/document_test.go`,
   `lib/core/surface/text.tetra`,
   `lib/core/surface/text_document_v1.tetra`,
   `lib/core/surface/text_history_v1.tetra`,
@@ -3885,12 +3885,12 @@ unless an exact file is named):
   immutable inputs and may not mutate B's rope, history, transaction or
   publication authority or create another cache.
 - V1-076D owns copied platform-input and clipboard adapters only:
-  `compiler/internal/actorsrt/surface_text_input_bridge_v1.go`,
-  `compiler/internal/actorsrt/surface_text_input_bridge_v1_test.go`,
-  `compiler/internal/backend/wasm32_web/surface_text_editcontext_v1.go`,
-  `compiler/internal/backend/wasm32_web/surface_semantic_mirror_v1.go`,
-  `compiler/internal/buildnative/native/surface_text_input_v1_linux_x64.c`,
-  `compiler/internal/buildnative/surface_text_v1.go`,
+  `compiler/runtime/actorsrt/surface_text_input_bridge_v1.go`,
+  `compiler/runtime/actorsrt/surface_text_input_bridge_v1_test.go`,
+  `compiler/codegen/backend/wasm32_web/surface_text_editcontext_v1.go`,
+  `compiler/codegen/backend/wasm32_web/surface_semantic_mirror_v1.go`,
+  `compiler/driver/buildnative/native/surface_text_input_v1_linux_x64.c`,
+  `compiler/driver/buildnative/surface_text_v1.go`,
   `lib/core/surface/text_input_v1.tetra`,
   `lib/core/surface/text_clipboard_v1.tetra`,
   `reports/v1_0/surface/text-input.json`, and
@@ -3898,8 +3898,8 @@ unless an exact file is named):
   B's authenticated transaction boundary; they own no document or preedit
   authority.
 - V1-076E owns accessibility and aggregate closure only:
-  `compiler/internal/backend/wasm32_web/surface_text_a11y_v1.go`,
-  `compiler/internal/buildnative/native/surface_text_a11y_v1_linux_x64.c`,
+  `compiler/codegen/backend/wasm32_web/surface_text_a11y_v1.go`,
+  `compiler/driver/buildnative/native/surface_text_a11y_v1_linux_x64.c`,
   `compiler/tests/surface/text_editor_v1_test.go`,
   `lib/core/surface/text_accessibility_v1.tetra`,
   `reports/v1_0/surface/text-editing.json`,

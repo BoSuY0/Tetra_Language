@@ -20,7 +20,7 @@ resource and its owner. Neither substitutes for V171.
   vNext](../../spec/memory/memory_domains_vnext.md) makes a domain an accounting scope, not proof of
   allocation (lines 9–16). The current ledger has a process root and parent rules, checks
   `current <= committed <= reserved`, and requires those three values to be zero at close
-  (`compiler/internal/runtimeabi/memory_domain_ledger.go:42–59,100–161,288–317`;
+  (`compiler/runtime/runtimeabi/memory_domain_ledger.go:42–59,100–161,288–317`;
   `memory_domain.go:239–249,282–297`). Its existing kind list does not include a private Web
   provider root (`memory_domain.go:8–17`). A slot cannot fit this contract by naming its logical
   bytes committed and then claiming they were released.
@@ -29,9 +29,9 @@ resource and its owner. Neither substitutes for V171.
   `tetra_main`. Its bump helper advances that cursor and grows the exported memory; neither it nor
   the generated zero-argument loader call establishes a provider domain, allocator record or
   shutdown
-  (`compiler/internal/backend/wasm32_web/codegen.go:473–516,1178–1190,1232–1240,1640–1691`). A Go
+  (`compiler/codegen/backend/wasm32_web/codegen.go:473–516,1178–1190,1232–1240,1640–1691`). A Go
   backend ledger/event hook does not supply Web storage or authority
-  (`compiler/internal/runtimeabi/memory_backend.go:875–895,995–1039`). The current Web
+  (`compiler/runtime/runtimeabi/memory_backend.go:875–895,995–1039`). The current Web
   reserve/commit evidence is only combined linear growth. Decommit, release, trim and footprint
   remain unsupported ([Memory Core v2](../../spec/memory/memory_core_v2.md), lines 90–118;
   `memory_backend.go:572–591`).

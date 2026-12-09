@@ -9,7 +9,7 @@ Scope: MEM-3 of
 MEM-3 is implemented for the approved simple Tier 1 rows.
 
 The current zero-heap-required categories are defined in
-`docs/spec/zero_heap_benchmark_policy.md`:
+`docs/spec/telemetry/zero_heap_benchmark_policy.md`:
 
 ```text
 integer loops
@@ -134,14 +134,14 @@ GOCACHE=$(pwd)/.cache/go-build-zero-heap-suite go run ./tools/cmd/local-benchmar
 GOCACHE=$(pwd)/.cache/go-build-zero-heap-suite go run ./tools/cmd/validate-local-benchmark-tier1 \
   --report reports/benchmark-vnext-memory-baseline/tier1-after-zero-heap-gates/report.json
 git diff --check -- tools/cmd/validate-local-benchmark-tier1/main.go \
-  tools/cmd/validate-local-benchmark-tier1/main_test.go docs/spec/zero_heap_benchmark_policy.md
+  tools/cmd/validate-local-benchmark-tier1/main_test.go docs/spec/telemetry/zero_heap_benchmark_policy.md
 graphify update .
 ```
 
 Failed outside MEM-3 scope:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-docs go run ./tools/cmd/verify-docs --manifest \
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-docs go run ./tools/cmd/repo verify-docs --manifest \
   docs/generated/manifest.json
 ```
 

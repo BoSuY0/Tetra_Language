@@ -117,13 +117,13 @@ Supported WASM paths remain compile-compatible safe paths, not raw host memory a
 
 ### Allocation Contracts
 
-- File: `compiler/internal/runtimeabi/allocation_contract.go`.
+- File: `compiler/runtime/runtimeabi/allocation_contract.go`.
 - Security relevance: alignment, invalid-size guards, overflow guards, failure
   behavior, debug hooks, and report hooks.
 
 ### Raw-Pointer Bounds ABI
 
-- File: `compiler/internal/runtimeabi/raw_pointer_bounds.go`.
+- File: `compiler/runtime/runtimeabi/raw_pointer_bounds.go`.
 - Security relevance: allocation roots, derived offsets, unknown external
   pointers, raw slice metadata, and rejected impossible `ptr_add`.
 
@@ -151,10 +151,10 @@ GOCACHE="$CACHE" \
     -run 'Unsafe|Capability|Effect|MMIO|Mem' \
     -count=1
 GOCACHE="$CACHE" \
-  go test ./compiler/internal/runtimeabi \
+  go test ./compiler/runtime/runtimeabi \
     -run 'Allocation|Region|SmallHeap|RawPointer' \
     -count=1
 GOCACHE="$CACHE" \
-  go run ./tools/cmd/verify-docs \
+  go run ./tools/cmd/repo verify-docs \
     --manifest docs/generated/manifest.json
 ```

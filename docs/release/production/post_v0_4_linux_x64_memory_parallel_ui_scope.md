@@ -42,19 +42,19 @@ The current Memory Production Core release-gate entrypoint is
 `bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir <dir>`.
 It writes `memory-production-linux-x64.json` and `ram-measurement.json`, then
 runs
-`go run ./tools/cmd/memory-production-smoke --report <path> --ram-measurement-report
+`go run ./tools/cmd/repo memory-production-smoke --report <path> --ram-measurement-report
 <dir>/ram-measurement.json`,
 followed by
-`go run ./tools/cmd/validate-memory-production --report <path>`,
+`go run ./tools/cmd/repo validate-memory-production --report <path>`,
 `go run ./cli/cmd/tetra targets --format=json > <dir>/targets.json`,
-`go run ./tools/cmd/validate-targets --report <dir>/targets.json`,
-`go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir <dir>/memory-fuzz-tier1`,
-`go run ./tools/cmd/validate-memory-fuzz-oracle --report
+`go run ./tools/cmd/repo validate-targets --report <dir>/targets.json`,
+`go run ./tools/cmd/repo memory-fuzz-short --tier 1 --report-dir <dir>/memory-fuzz-tier1`,
+`go run ./tools/cmd/repo validate-memory-fuzz-oracle --report
 <dir>/memory-fuzz-tier1/memory-fuzz-oracle.json --artifact-dir <dir>/memory-fuzz-tier1`,
 and
-`go run ./tools/cmd/validate-artifact-hashes --manifest <dir>/artifact-hashes.json`,
+`go run ./tools/cmd/repo validate-artifact-hashes --manifest <dir>/artifact-hashes.json`,
 then
-`go run ./tools/cmd/validate-memory-production --report <dir>/memory-production-linux-x64.json
+`go run ./tools/cmd/repo validate-memory-production --report <dir>/memory-production-linux-x64.json
 --manifest <dir>/memory-release-manifest.json --report-dir <dir> --current-git-head <head>`.
 The `<dir>` value must be a fresh --report-dir: the gate refuses symlink,
 non-directory, and non-empty report directories before it writes memory
@@ -89,9 +89,9 @@ the validator.
 The current Parallelism Production Core release-gate entrypoint is
 `bash scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh --report-dir <dir>`.
 It writes `parallel-production-linux-x64.json` and runs
-`go run ./tools/cmd/parallel-production-smoke --report <path>`, followed by
-`go run ./tools/cmd/validate-parallel-production --report <path>` and
-`go run ./tools/cmd/validate-artifact-hashes --manifest <dir>/artifact-hashes.json`.
+`go run ./tools/cmd/repo parallel-production-smoke --report <path>`, followed by
+`go run ./tools/cmd/repo validate-parallel-production --report <path>` and
+`go run ./tools/cmd/repo validate-artifact-hashes --manifest <dir>/artifact-hashes.json`.
 The report must contain scheduler lifecycle, actor mailbox/backpressure,
 transfer/race-safety, stable diagnostics for negative parallel cases, stress,
 and completion-audit evidence. The required lifecycle and diagnostics evidence
@@ -105,9 +105,9 @@ targets.
 The current Compiler Production Core release-gate entrypoint is
 `bash scripts/release/post_v0_4/compiler-production-linux-x64-smoke.sh --report-dir <dir>`.
 It writes `compiler-production-linux-x64.json` and runs
-`go run ./tools/cmd/compiler-production-smoke --report <path>`, followed by
-`go run ./tools/cmd/validate-compiler-production --report <path>` and
-`go run ./tools/cmd/validate-artifact-hashes --manifest <dir>/artifact-hashes.json`.
+`go run ./tools/cmd/repo compiler-production-smoke --report <path>`, followed by
+`go run ./tools/cmd/repo validate-compiler-production --report <path>` and
+`go run ./tools/cmd/repo validate-artifact-hashes --manifest <dir>/artifact-hashes.json`.
 The `tetra.compiler.production.v1` evidence must prove a fresh CLI compiler
 build, `v0.4.0` version identity, Linux-x64 native compile/run behavior,
 Linux-x64 TOBJ object emission, interface-only compilation, `wasm32-wasi` and
@@ -120,11 +120,11 @@ metadata-only, and sidecar-only compiler production claims.
 The current UI Production Runtime release-gate entrypoint is
 `bash scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir <dir>`.
 It writes `ui-production-runtime-linux-x64.json` and runs
-`go run ./tools/cmd/ui-production-runtime-smoke --report <path>`, which also
+`go run ./tools/cmd/repo ui-production-runtime-smoke --report <path>`, which also
 writes `native-ui-runtime-linux-x64.integration.json` by running
-`go run ./tools/cmd/native-ui-runtime-smoke --report <native-path>`, followed
-by `go run ./tools/cmd/validate-ui-production-runtime --report <path>` and
-`go run ./tools/cmd/validate-artifact-hashes --manifest <dir>/artifact-hashes.json`.
+`go run ./tools/cmd/repo native-ui-runtime-smoke --report <native-path>`, followed
+by `go run ./tools/cmd/repo validate-ui-production-runtime --report <path>` and
+`go run ./tools/cmd/repo validate-artifact-hashes --manifest <dir>/artifact-hashes.json`.
 The `tetra.ui.desktop-runtime.v1` validator requires Linux-x64 desktop runtime
 process evidence, window lifecycle, layout, button/text/input/list/panel
 widgets, input focus/input/change transitions, state binding, event loop

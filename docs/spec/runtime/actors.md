@@ -167,11 +167,11 @@ defined by the separate sealed supervisor contract.
 ### TD-005-RS relation ABI
 
 The generated Linux-x64 relation ABI is
-`compiler/internal/runtimeabi/actor_relations_v1.go`. It binds physical digest
+`compiler/runtime/runtimeabi/actor_relations.go`. It binds physical digest
 `2f6799bd477f351a531f97122f9869141313a87db690dd0ed9e73e201cf7aee4`.
 The generated schema is
 `docs/contracts/actors/system-message-schema.v1.json`.
-`compiler/internal/actorsrt/relations_v1.go` implements the bounded relation
+`compiler/runtime/actorsrt/relations.go` implements the bounded relation
 control model. It uses full-word CAS transitions, symmetric link claims,
 ordered admission, prepublication credits, exact-handle index removal, and a
 private sequence ring. The completion-owner model also binds exact node-watch
@@ -187,7 +187,7 @@ production.
 ### TD-005-RS local supervisor runtime
 
 The generated supervisor factory ABI is
-`compiler/internal/runtimeabi/supervisor_factory_registry_v1.go`; its generated
+`compiler/runtime/runtimeabi/supervisor_factory_registry.go`; its generated
 schema is `docs/contracts/actors/supervisor-factory-registry.v1.json`.
 Factories use dense IDs `0x1000..0x1fff` after unsigned key-digest sorting.
 Generated init and drop switches use direct rel32 calls only. Immutable config
@@ -438,7 +438,7 @@ or resource isolation.
   built-in runtime returns checked failure `-1` and does not enqueue an overflow message.
   Drained message nodes are reclaimed after receive or actor completion, and scrub their runtime
   system kind and payload slots before entering the free list.
-- Actor memory-domain accounting is evidence-only in `compiler/internal/parallelrt`:
+- Actor memory-domain accounting is evidence-only in `compiler/runtime/parallelrt`:
   `tetra.actors.memory-domain.v1` records per-actor mailbox byte capacity, queued bytes, peak queued
   bytes, reclaimed bytes, message-pool/slab bytes, byte-aware backpressure status, and local
   owned-region domain moves. This model explains byte budgets for actor memory; it does not turn the
@@ -471,7 +471,7 @@ Frozen Island images retain their separate entry and link contract.
 
 ### Native scheduler and platform adapters
 
-`compiler/selfhostrt/actor_scheduler.tetra` defines the Linux x64 scheduler and the macOS x64
+`runtime/selfhost/actor_scheduler.tetra` defines the Linux x64 scheduler and the macOS x64
 local actor and async scheduler. The compiler embeds it with the matching adapter. The ABI supplies
 context switches, stack mappings, mailbox primitives, and worker entry points. On Linux,
 workers attach to the selected `memrt` allocator through that ABI. Each worker uses the allocator
@@ -595,7 +595,7 @@ Promotion evidence is executable, not report-only:
 `scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh` builds a fresh CLI, starts
 `tetra actor-net`, compiles Linux-x64 actor nodes, runs cross-node send/receive and failure cases
 over TCP, writes `tetra.actors.distributed-runtime.v1`, and validates it through
-`tools/cmd/validate-distributed-actor-runtime`. The report records `git_head`, `artifact_hashes`,
+`tools/internal/repocmd/validate-distributed-actor-runtime`. The report records `git_head`, `artifact_hashes`,
 and `frame_order`, and the release script writes and validates `artifact-hashes.json` for the same
 report directory. Negative evidence rejects transport-only, fake, stale-metadata, bad-frame-order,
 incomplete, and docs-only reports.
@@ -611,7 +611,7 @@ Actor runtime foundation scoped release truth is `tetra.actor.production_foundat
 `scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh`. The gate composes the
 Linux-x64 distributed actor runtime smoke, the Linux-x64 parallel production smoke, focused
 actor/task tests, a race-enabled actor slice, docs verification, artifact hash validation, and the
-`tools/cmd/validate-actor-runtime-foundation` validator.
+`tools/internal/repocmd/validate-actor-runtime-foundation` validator.
 
 CI and package publishing must keep that gate in front of actor foundation claims.
 `.github/workflows/ci.yml` runs `actor-runtime-foundation-linux` and uploads

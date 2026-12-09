@@ -11,7 +11,7 @@ Usage: bash scripts/release/surface/surface-linux-x64-real-window-toolkit-reuse-
   [--report-dir DIR]
 
 Runs the linux-x64-real-window Tetra Surface toolkit reuse smoke.
-The gate builds examples/surface/toolkit/surface_toolkit_settings.tetra, opens a real Linux window
+The gate builds examples/apps/surface/toolkit/surface_toolkit_settings.tetra, opens a real Linux window
 with native input evidence, and validates toolkit-reuse-v1 reusable
 tetra.surface.toolkit.v1 lib.core.widgets routing instead of platform widgets
 or manual tree bookkeeping.
@@ -48,14 +48,14 @@ report_path="$report_dir/surface-linux-x64-real-window-toolkit-reuse.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode linux-x64-real-window-toolkit-reuse \
-  --source examples/surface/toolkit/surface_toolkit_settings.tetra \
+  --source examples/apps/surface/toolkit/surface_toolkit_settings.tetra \
   --report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface linux-x64 real-window toolkit reuse runtime smoke report: $report_path"
 echo "Surface linux-x64 real-window toolkit reuse artifact hashes: $report_dir/artifact-hashes.json"

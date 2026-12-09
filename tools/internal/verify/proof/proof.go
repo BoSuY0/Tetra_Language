@@ -341,7 +341,7 @@ func (e *Engine) candidate(id string, rule Rule) (bool, string) {
 		if old.NonCompiler == "" || old.NonCompiler != now.NonCompiler {
 			return false, "test or verifier source context changed or is unknown"
 		}
-		if strings.HasPrefix(id, "./compiler/internal/entryledger/") {
+		if strings.HasPrefix(id, "./compiler/driver/entryledger/") {
 			return false, "entry ledger tests manipulate recorder-only environment variables"
 		}
 		if x.RecorderEnvironmentObserved {

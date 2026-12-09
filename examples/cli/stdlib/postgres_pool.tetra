@@ -1,0 +1,241 @@
+// Check PostgreSQL session reuse and lease isolation against a private test database.
+module examples.cli.stdlib.postgres_pool
+
+import examples.cli.stdlib.fixture_io as fixture
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.postgres.pool as pgpool
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+func pid(
+    pool: inout pgpool.Pool,
+    lease: pgpool.Lease,
+    empty: borrow pg.Parameters,
+    output: inout wire.Buffer
+) -> Int
+uses io, link:
+    if pgpool.query(pool, lease, "SELECT pg_backend_pid()::text", empty) != 0:
+        return -1
+    if pgpool.next_row(pool, lease) != 1 || pgpool.column_count(pool, lease) != 1:
+        return -1
+    let row = pgpool.copy_column(pool, lease, 0, output, 0)
+    if row.status != 0 || row.is_null || pgpool.next_row(pool, lease) != 0:
+        return -1
+    return row.length
+
+func command(
+    pool: inout pgpool.Pool,
+    lease: pgpool.Lease,
+    empty: borrow pg.Parameters,
+    sql: borrow String
+) -> Bool
+uses io, link:
+    return pgpool.query(pool, lease, sql, empty) == 0 && pgpool.next_row(pool, lease) == 0
+
+func dirty(pool: inout pgpool.Pool, lease: pgpool.Lease, values: borrow pg.Parameters) -> Int
+uses io, link:
+    if !command(pool, lease, values, "SET application_name='leased name'"):
+        return 20
+    if !command(pool, lease, values, "CREATE TEMP TABLE pool_probe (id int)"):
+        return 21
+    if !command(pool, lease, values, "BEGIN"):
+        return 22
+    if !command(pool, lease, values, "INSERT INTO pg_temp.pool_probe VALUES (1)"):
+        return 23
+    if pgpool.query(pool, lease, "SELECT 1 / 0", values) != 0:
+        return 24
+    if pgpool.next_row(pool, lease) != pg.SERVER_ERROR:
+        return 25
+    if pgpool.transaction_status(pool, lease) != pg.TRANSACTION_FAILED:
+        return 26
+    return 0
+
+func all_true(
+    pool: inout pgpool.Pool,
+    lease: pgpool.Lease,
+    values: borrow pg.Parameters,
+    output: inout wire.Buffer,
+    sql: borrow String,
+    columns: Int
+) -> Bool
+uses io, link:
+    if pgpool.query(pool, lease, sql, values) != 0 || pgpool.next_row(pool, lease) != 1:
+        return false
+    if pgpool.column_count(pool, lease) != columns:
+        return false
+    var i: Int = 0
+    while i < columns:
+        let value = pgpool.copy_column(pool, lease, i, output, 0)
+        if value.status != 0 || value.is_null || value.length != 1:
+            return false
+        if !wire.equals_text(output, 0, "t"):
+            return false
+        i = i + 1
+    return pgpool.next_row(pool, lease) == 0
+
+func recycle(
+    pool: inout pgpool.Pool,
+    first: pgpool.Lease,
+    second: pgpool.Lease,
+    previous: borrow wire.Buffer,
+    pid_bytes: Int,
+    scratch: inout wire.Buffer
+) -> Int
+uses io, link:
+    var values = pg.parameters(64)
+    defer:
+        pg.close_parameters(values)
+    if pg.add_text_bytes(values, previous, 0, pid_bytes) != 0:
+        return 27
+    let different = "SELECT pg_backend_pid() <> $1::int"
+    if !all_true(pool, second, values, scratch, different, 1):
+        return 28
+    if pgpool.release(pool, first) != 0:
+        return 29
+    let again = pgpool.checkout(pool)
+    if again.status != 0 || pgpool.query(pool, first, different, values) != pgpool.STALE:
+        return 30
+    if pgpool.release(pool, first) != pgpool.STALE:
+        return 31
+    let query = "SELECT pg_backend_pid()=$1::int,current_setting('application_name')=''"
+    if !all_true(pool, again, values, scratch, query, 2):
+        return 32
+    pg.clear_parameters(values)
+    let no_temp = "SELECT to_regclass('pg_temp.pool_probe') IS NULL"
+    if !all_true(pool, again, values, scratch, no_temp, 1):
+        return 33
+    let two = "SELECT x FROM generate_series(1, 2) AS x ORDER BY x"
+    if pgpool.query(pool, again, two, values) != 0 || pgpool.next_row(pool, again) != 1:
+        return 34
+    if pgpool.release(pool, again) != pgpool.DISCARDED:
+        return 35
+    let vacant = pgpool.counts(pool)
+    if vacant.vacant != 1 || vacant.leased != 1 || vacant.idle != 0:
+        return 36
+    if pgpool.checkout(pool).status != pgpool.BUSY:
+        return 37
+    return 0
+
+func check(
+    pool: inout pgpool.Pool,
+    password: *const u8,
+    password_len: Int,
+    previous: inout wire.Buffer,
+    scratch: inout wire.Buffer
+) -> Int
+uses io, link:
+    let first = pgpool.checkout(pool)
+    let second = pgpool.checkout(pool)
+    if first.status != 0 || second.status != 0 || pgpool.checkout(pool).status != pgpool.BUSY:
+        return 10
+    var values = pg.parameters(64)
+    defer:
+        pg.close_parameters(values)
+    let pid_bytes = pid(pool, first, values, previous)
+    if pid_bytes <= 0:
+        return 11
+    let visits = dirty(pool, first, values)
+    if visits != 0:
+        return visits
+    let status = recycle(pool, first, second, previous, pid_bytes, scratch)
+    if status != 0:
+        return status
+    let host = "localhost\x00"
+    let user = "tetra_db_probe"
+    let wrong = pgpool.replenish(pool, host, user, "other", password, password_len)
+    if wrong != pgpool.DIFFERENT_IDENTITY:
+        return 12
+    let filled = pgpool.replenish(pool, host, user, "postgres", password, password_len)
+    if filled != 1:
+        return 13
+    let replacement = pgpool.checkout(pool)
+    if replacement.status != 0 || pgpool.release(pool, first) != pgpool.STALE:
+        return 14
+    if pg.add_text_bytes(values, previous, 0, pid_bytes) != 0:
+        return 15
+    let different = "SELECT pg_backend_pid() <> $1::int"
+    if !all_true(pool, replacement, values, scratch, different, 1):
+        return 16
+    pgpool.close(pool)
+    if pgpool.release(pool, replacement) != pgpool.STALE:
+        return 17
+    if pgpool.counts(pool).capacity != 0:
+        return 18
+    return 0
+
+func check_foreign(
+    pool: inout pgpool.Pool,
+    options: pg.Options,
+    password: *const u8,
+    size: Int
+) -> Bool
+uses io, link:
+    let context = tls.client_context("ca.pem\x00")
+    var other = pgpool.open(
+        2,
+        options,
+        context,
+        "localhost\x00",
+        "tetra_db_probe",
+        "postgres",
+        password,
+        size
+    )
+    defer:
+        pgpool.close(other)
+    if other.status != 0:
+        return false
+    let first = pgpool.checkout(pool)
+    let own = pgpool.checkout(other)
+    if first.status != 0 || own.status != 0:
+        return false
+    if pgpool.release(other, first) != pgpool.STALE:
+        return false
+    return pgpool.release(other, own) == 0 && pgpool.release(pool, first) == 0
+
+func main() -> Int
+uses io, link:
+    let port = fixture.number("TETRA_TEST_DB_PORT\x00")
+    if port <= 0:
+        return 1
+    var secret = wire.allocate(512)
+    defer:
+        wire.clear(secret, 0, wire.capacity(secret))
+        wire.close(secret)
+    var previous = wire.allocate(64)
+    defer:
+        wire.close(previous)
+    var scratch = wire.allocate(64)
+    defer:
+        wire.close(scratch)
+    if previous.status != 0 || scratch.status != 0 || !fixture.ignore_sigpipe(scratch):
+        return 2
+    let bytes = fixture.read_password(secret)
+    if bytes <= 0:
+        return 3
+    let password = wire.read_ptr(secret, 0, bytes)
+    var context = tls.client_context("ca.pem\x00")
+    if context.status != 0:
+        return 4
+    let options = pg.Options(endpoint: net.loopback4(port), timeout_ms: 3000, frame_bytes: 65536)
+    var pool = pgpool.open(
+        2,
+        options,
+        context,
+        "localhost\x00",
+        "tetra_db_probe",
+        "postgres",
+        password,
+        bytes
+    )
+    defer:
+        pgpool.close(pool)
+    if pool.status != 0:
+        return 100 - pool.status % 100
+    let initial = pgpool.counts(pool)
+    if initial.idle != 2 || initial.leased != 0 || initial.vacant != 0:
+        return 5
+    if !check_foreign(pool, options, password, bytes):
+        return 6
+    return check(pool, password, bytes, previous, scratch)

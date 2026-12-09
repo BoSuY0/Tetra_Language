@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestSystemTLS13Interoperability(t *testing.T) {
@@ -113,7 +113,7 @@ func requireSystemTLS(t *testing.T) {
 
 func buildTLSFixture(t *testing.T, dir, file string, optimize bool) string {
 	t.Helper()
-	entry := testkit.RepoPath(t, "examples", "stdlib", file)
+	entry := testkit.RepoPath(t, "examples", "cli", "stdlib", file)
 	return buildSystemTLSProgram(t, entry, filepath.Join(dir, "fixture"), optimize)
 }
 

@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/format/tobj"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/ir/format/tobj"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestPlan250RuntimeRejectsReservedExportOutsideRuntimeModule(t *testing.T) {
@@ -1075,7 +1075,7 @@ func TestPlan250LinkObjectRejectsWrongCompilerVersionMetadata(t *testing.T) {
 	}
 	outPath := filepath.Join(tmp, "hello")
 	_, err = compiler.BuildFileWithStatsOpt(
-		testkit.RepoPath(t, "examples", "smoke", "basic", "hello.tetra"),
+		testkit.RepoPath(t, "examples", "cli", "smoke", "basic", "hello.tetra"),
 		outPath,
 		"linux-x64",
 		compiler.BuildOptions{LinkObjectPaths: []string{objPath}},

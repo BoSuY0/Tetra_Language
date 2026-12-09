@@ -117,9 +117,9 @@ Relevant broader gates:
 
 ```sh
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness \
-  ./compiler/tests/semantics ./tools/cmd/verify-docs ./tools/cmd/validate-manifest -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest \
+  ./compiler/tests/semantics ./tools/internal/repocmd/verify-docs ./tools/internal/repocmd/validate-manifest -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo verify-docs --manifest \
   docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-manifest --manifest \
   docs/generated/manifest.json
 ```

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeMath(t *testing.T) {
@@ -72,7 +72,7 @@ func TestNativeMath(t *testing.T) {
 		z := rng.Float64()*2 + 0.125
 		add(5, z, y, math.Pow(z, y))
 	}
-	program := build(t, "examples/stdlib/math_values.tetra")
+	program := build(t, "examples/cli/stdlib/math_values.tetra")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program)
@@ -167,7 +167,7 @@ func floatClose(got, want float64, power bool) bool {
 func TestCoreMathCrossTargetObjects(t *testing.T) {
 	for _, target := range []string{"macos-x64", "windows-x64"} {
 		t.Run(target, func(t *testing.T) {
-			fixture := testkit.RepoPath(t, "examples", "stdlib", "math_real.tetra")
+			fixture := testkit.RepoPath(t, "examples", "cli", "stdlib", "math_real.tetra")
 			path := filepath.Join(t.TempDir(), "math.o")
 			opt := compiler.BuildOptions{Jobs: 1, Emit: compiler.EmitNativeObject}
 			if _, err := compiler.BuildFileWithStatsOpt(fixture, path, target, opt); err != nil {

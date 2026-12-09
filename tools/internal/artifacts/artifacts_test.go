@@ -112,7 +112,7 @@ func TestHashCommandPlanUsesStableManifestContract(t *testing.T) {
 	wantWrite := CommandPlan{
 		Name: "artifact-hashes-write",
 		Args: []string{
-			"go", "run", "./tools/cmd/validate-artifact-hashes",
+			"go", "run", "./tools/cmd/repo", "validate-artifact-hashes",
 			"--write", "--root", reportRoot,
 			"--out", manifestPath,
 		},
@@ -120,7 +120,7 @@ func TestHashCommandPlanUsesStableManifestContract(t *testing.T) {
 	wantValidate := CommandPlan{
 		Name: "artifact-hashes-validate",
 		Args: []string{
-			"go", "run", "./tools/cmd/validate-artifact-hashes",
+			"go", "run", "./tools/cmd/repo", "validate-artifact-hashes",
 			"--manifest", manifestPath,
 		},
 	}

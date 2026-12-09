@@ -262,7 +262,7 @@ cat >"$report_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-surface-ipc-report --report "$report_path"
+go run -buildvcs=false ./tools/cmd/repo validate-surface-ipc-report --report "$report_path"
 
 summary_path="$report_dir/surface-ipc-lifecycle-gate-summary.json"
 cat >"$summary_path" <<JSON
@@ -293,9 +293,10 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" \
+  --out \
   "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$report_dir/artifact-hashes.json"
 
 echo "Surface IPC/lifecycle gate reports: $report_dir"

@@ -20,13 +20,13 @@ Version: `v0.1.1`
 
 ## Fresh Verification
 
-- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-manifest --manifest
+- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/repo validate-manifest --manifest
   docs/generated/manifest.json`:
   pass.
-- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/verify-docs --manifest
+- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/repo verify-docs --manifest
   docs/generated/manifest.json`:
   pass.
-- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-artifact-hashes --manifest
+- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/repo validate-artifact-hashes --manifest
   docs/generated/v1_0/artifact-hashes.json`:
   pass.
 - `GOCACHE=/tmp/tetra-go-build go test ./compiler/... ./cli/... ./tools/... -count=1`:
@@ -37,7 +37,7 @@ Version: `v0.1.1`
 - `GOCACHE=/tmp/tetra-go-build TETRA_SECURITY_REVIEW_SIGNOFF=<external-security-review.md> bash
   scripts/release/v0_1_1/gate.sh --report-dir /tmp/tetra-v0_1_1-final-release-gate-20260427`:
   pass, 33 release-gate checks.
-- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/validate-release-state --format=text --report-dir
+- `GOCACHE=/tmp/tetra-go-build go run ./tools/cmd/repo validate-release-state --format=text --report-dir
   /tmp/tetra-v0_1_1-final-release-gate-20260427`:
   pass, `36` required artifacts, `0` missing artifacts, artifact hash manifest
   valid.
@@ -48,7 +48,7 @@ Version: `v0.1.1`
 - `scripts/release/v0_1_1/gate.sh` now archives the external
   `security-review.md` signoff into the release evidence artifacts before
   hashing the archive.
-- `tools/cmd/validate-release-state` now rejects stale release summaries with
+- `tools/internal/repocmd/validate-release-state` now rejects stale release summaries with
   fewer than `33` steps and validates the tracked artifact hash manifest.
 - `docs/generated/v1_0` now mirrors the release evidence artifact set, not only
   a small subset of summary files.

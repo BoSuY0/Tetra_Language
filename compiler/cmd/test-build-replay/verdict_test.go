@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 )
 
 func TestPerTestVerdictsFailClosed(t *testing.T) {

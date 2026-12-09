@@ -39,25 +39,26 @@ fi
 echo "$version"
 
 echo "== Formatter/test/smoke =="
-./tetra fmt --check examples/flow/flow_hello.tetra
+./tetra fmt --check examples/cli/flow/flow_hello.tetra
 ./tetra test examples
 ./tetra test --report=json examples >"$tmp_dir/tetra-test-report.json"
-go run ./tools/cmd/validate-test-report --report "$tmp_dir/tetra-test-report.json"
+go run ./tools/cmd/repo validate-test-report --report "$tmp_dir/tetra-test-report.json"
 ./tetra smoke --target linux-x64 --run=true --report "$tmp_dir/host-smoke.json"
-go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$tmp_dir/host-smoke.json"
+go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report \
+  "$tmp_dir/host-smoke.json"
 
 echo "== Docs manifest =="
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-go run ./tools/cmd/gen-manifest -o "$tmp_dir/manifest.json"
-go run ./tools/cmd/validate-manifest --manifest "$tmp_dir/manifest.json"
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo gen-manifest -o "$tmp_dir/manifest.json"
+go run ./tools/cmd/repo validate-manifest --manifest "$tmp_dir/manifest.json"
 diff -u docs/generated/manifest.json "$tmp_dir/manifest.json"
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 
 echo "== LSP and generated API docs =="
-./tetra lsp --stdio-smoke examples/flow/flow_hello.tetra >"$tmp_dir/lsp.json"
-go run ./tools/cmd/validate-lsp-smoke --report "$tmp_dir/lsp.json"
-go run ./tools/cmd/gen-docs examples >"$tmp_dir/api-docs.md"
-go run ./tools/cmd/validate-api-docs --docs "$tmp_dir/api-docs.md"
+./tetra lsp --stdio-smoke examples/cli/flow/flow_hello.tetra >"$tmp_dir/lsp.json"
+go run ./tools/cmd/repo validate-lsp-smoke --report "$tmp_dir/lsp.json"
+go run ./tools/cmd/repo gen-docs examples >"$tmp_dir/api-docs.md"
+go run ./tools/cmd/repo validate-api-docs --docs "$tmp_dir/api-docs.md"
 
 echo "== Eco dependency lock and local Todex vault =="
 cat >"$tmp_dir/Core.capsule" <<'CAPSULE'
@@ -75,18 +76,21 @@ capsule App:
 CAPSULE
 ./tetra eco verify --target linux-x64 --lock "$tmp_dir/tetra.lock.json" "$tmp_dir/App.capsule" \
   "$tmp_dir/Core.capsule"
-go run ./tools/cmd/validate-eco-lock --lock "$tmp_dir/tetra.lock.json"
-./tetra eco vault add --store "$tmp_dir/vault" --kind source examples/flow/flow_hello.tetra
+go run ./tools/cmd/repo validate-eco-lock --lock "$tmp_dir/tetra.lock.json"
+./tetra eco vault add --store "$tmp_dir/vault" --kind source examples/cli/flow/flow_hello.tetra
 ./tetra eco vault list --store "$tmp_dir/vault"
 ./tetra eco vault verify --store "$tmp_dir/vault"
-go run ./tools/cmd/validate-eco-vault --store "$tmp_dir/vault"
+go run ./tools/cmd/repo validate-eco-vault --store "$tmp_dir/vault"
 
 echo "== Cross-target build-only smoke =="
 ./tetra smoke --target linux-x64 --run=false --report "$tmp_dir/linux-smoke.json"
-go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$tmp_dir/linux-smoke.json"
+go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report \
+  "$tmp_dir/linux-smoke.json"
 ./tetra smoke --target macos-x64 --run=false --report "$tmp_dir/macos-smoke.json"
-go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$tmp_dir/macos-smoke.json"
+go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report \
+  "$tmp_dir/macos-smoke.json"
 ./tetra smoke --target windows-x64 --run=false --report "$tmp_dir/windows-smoke.json"
-go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$tmp_dir/windows-smoke.json"
+go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report \
+  "$tmp_dir/windows-smoke.json"
 
 echo "v0.5.0 release gate passed"

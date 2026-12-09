@@ -9,7 +9,7 @@ Install OpenSSL development files and PostgreSQL tools to check the service.
 mkdir -p .cache/portfolio
 ./tetra build --target linux-x64 --memory-runtime-v2 --runtime builtin \
   --actor-workers 3 --actor-limit 3 -O2 -g -o .cache/portfolio/tgrep \
-  examples/portfolio/tgrep/main.t4
+  examples/cli/tgrep/main.t4
 gdb -q -batch -se .cache/portfolio/tgrep -s .cache/portfolio/tgrep.debug \
   -ex 'info functions search_blocks'
 ```
@@ -25,10 +25,10 @@ with SIGCONT, as the portfolio smoke test does.
 ```bash
 mkdir -p .cache/portfolio
 ./tetra build --target linux-x64 --linker cc -l ssl -l crypto -O2 \
-  -o .cache/portfolio/tetra-api examples/portfolio/tetra-api/main.t4
+  -o .cache/portfolio/tetra-api examples/services/tetra-api/main.t4
 ./tetra build --target linux-x64 --runtime builtin -O2 \
-  -o .cache/portfolio/tetra-api-front examples/portfolio/tetra-api/front.t4
-bash scripts/release/v1_0/phase9-api.sh .cache/portfolio/tetra-api \
+  -o .cache/portfolio/tetra-api-front examples/services/tetra-api/front.t4
+bash scripts/release/portfolio/phase9-api.sh .cache/portfolio/tetra-api \
   .cache/portfolio/tetra-api-front .cache/portfolio/api-check
 ```
 

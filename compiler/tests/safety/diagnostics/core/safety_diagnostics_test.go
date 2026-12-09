@@ -7,7 +7,7 @@ import (
 
 	compiler "tetra_language/compiler"
 
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestSafetyDiagnosticCodesForKeyFamilies(t *testing.T) {

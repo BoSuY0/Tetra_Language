@@ -2,7 +2,7 @@
 
 This fixture is unapproved and intentionally absent from release routing.
 Its reference is the `linux-x64-real-window` leaf bound to
-`examples/surface/release/surface_release_counter.tetra`, not the README's
+`examples/apps/surface/release/surface_release_counter.tetra`, not the README's
 older window counter or the production release form.
 
 The fixture submits five frames: initial 320×200, pointer release, key down,

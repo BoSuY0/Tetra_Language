@@ -105,7 +105,7 @@ func TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence(
 		`export GOCACHE="$repo_root/.cache/go-build-actor-runtime-foundation-gate"`,
 		`export GOTMPDIR="$repo_root/.cache/go-tmp-actor-runtime-foundation-gate"`,
 		`mkdir -p "$GOCACHE" "$GOTMPDIR"`,
-		`go run ./tools/cmd/run-gate`,
+		`go run ./tools/cmd/repo run-gate`,
 		`--contract "$gate_contract"`,
 		`--report-dir "$report_dir_arg"`,
 		`--dry-run`,
@@ -131,18 +131,18 @@ func TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence(
 		`go test -race -buildvcs=false`,
 		`./compiler ./cli/internal/actornet`,
 		`-run 'Actor|Broker'`,
-		`go run ./tools/cmd/validate-manifest`,
+		`go run ./tools/cmd/repo validate-manifest`,
 		`--manifest docs/generated/manifest.json`,
-		`go run ./tools/cmd/verify-docs`,
+		`go run ./tools/cmd/repo verify-docs`,
 		`tetra.actor.production_foundation.v1`,
 		`parallel-production-linux-x64/parallel-production-linux-x64.json`,
 		`distributed-actors-linux-x64/distributed-actors-linux-x64.json`,
-		`go run ./tools/cmd/validate-artifact-hashes`,
+		`go run ./tools/cmd/repo validate-artifact-hashes`,
 		`--write`,
 		`--root "$report_dir"`,
 		`--out "$report_dir/artifact-hashes.json"`,
 		`--manifest "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-actor-runtime-foundation`,
+		`go run ./tools/cmd/repo validate-actor-runtime-foundation`,
 		`--report-dir "$report_dir"`,
 		`--current-git-head "$git_head"`,
 	} {
@@ -155,7 +155,7 @@ func TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence(
 		t,
 		text,
 		`gate_contract="scripts/release/post_v0_4/contracts/actor-runtime-foundation-linux-x64.json"`,
-		`go run ./tools/cmd/run-gate`,
+		`go run ./tools/cmd/repo run-gate`,
 		`--dry-run`,
 		`surface_release_require_fresh_report_dir`,
 		`"$report_dir_arg"`,
@@ -167,13 +167,13 @@ func TestReleasePostV04ActorRuntimeFoundationGateRunsStrictOrderedEvidence(
 		`./compiler/tests/ownership/actor_task`,
 		`go test -race -buildvcs=false`,
 		`./compiler ./cli/internal/actornet`,
-		`go run ./tools/cmd/validate-manifest`,
-		`go run ./tools/cmd/verify-docs`,
+		`go run ./tools/cmd/repo validate-manifest`,
+		`go run ./tools/cmd/repo verify-docs`,
 		`cat > "$manifest_path" << MANIFEST`,
-		`go run ./tools/cmd/validate-artifact-hashes`,
+		`go run ./tools/cmd/repo validate-artifact-hashes`,
 		`--write`,
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-actor-runtime-foundation`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-actor-runtime-foundation`,
 	)
 	for _, forbidden := range []string{"continue-on-error", "|| true", "set +e"} {
 		if strings.Contains(text, forbidden) {
@@ -521,7 +521,7 @@ func writeActorRuntimeFoundationGateStubGo(t *testing.T, root string) {
 	t.Helper()
 	stub := `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/run-gate" && "$*" == *"--dry-run"* ]]; then
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/internal/repocmd/run-gate" && "$*" == *"--dry-run"* ]]; then
   exit 0
 fi
 echo "unexpected go invocation in actor foundation fake root: $*" >&2

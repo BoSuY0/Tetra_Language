@@ -102,7 +102,7 @@ func validToolkitCoreReport(t *testing.T) []byte {
 		"go",
 		"run",
 		"-buildvcs=false",
-		"./tools/cmd/ui-toolkit-core-smoke",
+		"./tools/cmd/repo", "ui-toolkit-core-smoke",
 		"--report",
 		reportPath,
 	)

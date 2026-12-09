@@ -219,13 +219,12 @@ run_step "host leak blocker suite" check_host_leak_blockers
 run_step "bootstrap" check_bootstrap
 run_step "version preflight" check_release_version
 run_step "short alias version" check_short_alias_version
-run_step "formatter check examples lib runtime" ./tetra fmt --check examples lib __rt \
-  compiler/selfhostrt
-run_step "flow-only source scan" go run ./tools/cmd/validate-flow-only examples lib __rt \
-  compiler/selfhostrt
+run_step "formatter check examples lib runtime" ./tetra fmt --check examples lib runtime/selfhost
+run_step "flow-only source scan" go run ./tools/cmd/repo validate-flow-only examples lib \
+  runtime/selfhost
 run_step "targets json report" check_targets_report
 run_step "doctor json report" check_doctor_report
-run_step "tetra check flow hello" ./tetra check examples/flow/flow_hello.tetra
+run_step "tetra check flow hello" ./tetra check examples/cli/flow/flow_hello.tetra
 run_step "json diagnostic shape" check_json_diagnostic
 run_step "smoke list json report" check_smoke_list
 run_step "tetra test examples" run_examples_json
@@ -239,12 +238,12 @@ run_step "host smoke linux-x64" check_host_smoke
 if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then
   run_step "docs manifest diff" check_docs_manifest
   run_step "docs verification" \
-    go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+    go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
   run_step "safety readiness evidence" check_safety_readiness
   if [[ -n "$shadow_capture_audit" ]]; then
     run_step "ownership production audit" run_captured_audit
   else
-    run_step "ownership production audit" go run ./tools/cmd/validate-ownership-audit --audit \
+    run_step "ownership production audit" go run ./tools/cmd/repo validate-ownership-audit --audit \
       docs/release/production/ownership_production_audit.md --expected-status achieved
   fi
   run_step "performance report schema" check_performance_report
@@ -284,7 +283,7 @@ if [[ "$mode" == "stabilization" ]]; then
   lowering_ir_pattern='Lower|IR|Verify|Unsupported|Loop|Task|Actor|UI'
   lowering_ir_pattern+='|Unsafe|Runtime|Island|Budget'
   run_step "lowering ir focused gate" \
-    require_go_results require-scope "$lowering_ir_pattern" ./compiler/internal/lower ./compiler
+    require_go_results require-scope "$lowering_ir_pattern" ./compiler/ir/lower ./compiler
 
   run_step "wasm ui focused gate" \
     require_go_results require-scope \
@@ -297,22 +296,22 @@ if [[ "$mode" == "stabilization" ]]; then
 
   run_step "lsp docs validators focused gate" \
     require_go_results require-scope '.*' \
-    ./tools/cmd/validate-lsp-stdio/... \
-    ./tools/cmd/validate-lsp-smoke/... \
-    ./tools/cmd/validate-diagnostic/... \
-    ./tools/cmd/validate-api-docs/... \
-    ./tools/cmd/validate-wasi-smoke-report/... \
-    ./tools/cmd/verify-docs/...
+    ./tools/internal/repocmd/validate-lsp-stdio/... \
+    ./tools/internal/repocmd/validate-lsp-smoke/... \
+    ./tools/internal/repocmd/validate-diagnostic/... \
+    ./tools/internal/repocmd/validate-api-docs/... \
+    ./tools/internal/repocmd/validate-wasi-smoke-report/... \
+    ./tools/internal/repocmd/verify-docs/...
   run_step "wasi runner smoke" \
-    bash scripts/release/v1_0/wasi-smoke.sh \
+    bash scripts/release/wasi-smoke.sh \
     --report "$report_dir/wasi-smoke.json"
   run_step "web runtime browser smoke" \
-    bash scripts/release/v1_0/web-smoke.sh \
+    bash scripts/release/web-smoke.sh \
     --report "$report_dir/web-ui-smoke.json"
   # Stabilization produces the review artifact but cannot approve a compatibility
   # baseline update. The future v1 release gate keeps --enforce no-change.
   run_step "api diff review artifact" \
-    bash scripts/release/v1_0/api-diff.sh \
+    bash scripts/release/api-diff.sh \
     --report-dir "$report_dir/api-diff" \
     --baseline docs/baselines/api-diff-baseline.v1alpha1.json \
     --enforce none

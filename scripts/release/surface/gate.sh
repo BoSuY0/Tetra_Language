@@ -87,53 +87,53 @@ bash scripts/release/surface/surface-linux-x64-real-window-accessibility-metadat
 bash scripts/release/surface/surface-wasm32-web-browser-canvas-accessibility-metadata-smoke.sh \
   --report-dir "$report_dir"
 
-go run ./tools/cmd/validate-surface-runtime --report "$report_dir/surface-headless.json"
-go run ./tools/cmd/validate-surface-runtime --report "$report_dir/surface-linux-x64.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_dir/surface-headless.json"
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_dir/surface-linux-x64.json"
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-linux-x64-real-window.json"
-go run ./tools/cmd/validate-surface-runtime --report "$report_dir/surface-wasm32-web.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_dir/surface-wasm32-web.json"
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-wasm32-web-browser-canvas.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-headless-text-focus-input.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-linux-x64-real-window-text-focus-input.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-wasm32-web-browser-canvas-text-focus-input.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-headless-component-tree.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-linux-x64-real-window-component-tree.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-wasm32-web-browser-canvas-component-tree.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-headless-component-tree-api.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-linux-x64-real-window-component-tree-api.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-wasm32-web-browser-canvas-component-tree-api.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-headless-minimal-toolkit.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-linux-x64-real-window-minimal-toolkit.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-wasm32-web-browser-canvas-minimal-toolkit.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-headless-toolkit-reuse.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-linux-x64-real-window-toolkit-reuse.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-wasm32-web-browser-canvas-toolkit-reuse.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-headless-accessibility-metadata.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-linux-x64-real-window-accessibility-metadata.json"
-go run ./tools/cmd/validate-surface-runtime --report \
+go run ./tools/cmd/repo validate-surface-runtime --report \
   "$report_dir/surface-wasm32-web-browser-canvas-accessibility-metadata.json"
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface release gate reports: $report_dir"
 echo "Surface release gate artifact hashes: $report_dir/artifact-hashes.json"

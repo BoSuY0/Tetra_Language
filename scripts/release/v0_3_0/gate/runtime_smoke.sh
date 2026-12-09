@@ -20,7 +20,7 @@ validate_runtime_smoke_report_source() {
     return 1
   fi
 
-  go run ./tools/cmd/smoke-report-to-checklist \
+  go run ./tools/cmd/repo smoke-report-to-checklist \
     --validate-only \
     --report "$source_path" || return
   validate_runtime_smoke_report "$source_path" "$target" "$release_version" "$expected_git_head"

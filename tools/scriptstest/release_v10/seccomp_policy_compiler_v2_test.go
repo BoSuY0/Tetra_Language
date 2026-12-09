@@ -893,7 +893,7 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 		}
 	}
 	command := exec.Command(
-		"python3", "scripts/release/v1_0/verify-seccomp-program-v2.py",
+		"python3", "scripts/release/verify-seccomp-program-v2.py",
 		"--object-dir", objectDirectory,
 		"--resolved", resolvedDirectory,
 		"--template", templatePath,
@@ -956,7 +956,7 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 	}
 	finalReceipt := filepath.Join(temporary, "forbidden-final.json")
 	command = exec.Command(
-		"python3", "scripts/release/v1_0/verify-seccomp-program-v2.py",
+		"python3", "scripts/release/verify-seccomp-program-v2.py",
 		"--compiler-receipt", cliReceipt,
 		"--candidate", filepath.Join(resolvedDirectory, "variant-5.json"),
 		"--worker", filepath.Join(resolvedDirectory, "variant-6.json"),
@@ -977,7 +977,7 @@ func TestSeccompPolicyCompilerV2(t *testing.T) {
 	if _, err := os.Lstat(finalReceipt); !os.IsNotExist(err) {
 		t.Fatalf("rejected symbolic final left output: %v", err)
 	}
-	oracle := "scripts/release/v1_0/verify-seccomp-program-v2.py"
+	oracle := "scripts/release/verify-seccomp-program-v2.py"
 	t.Run("sample-cannot-authorize-verified-receipt", func(t *testing.T) {
 		// Replay the real sampled result to test the CLI's campaign-size check.
 		// A successful sample must not produce an authoritative receipt.
@@ -1105,7 +1105,7 @@ m["validate_production_receipt"](json.load(open(sys.argv[2],encoding="utf-8")))
 try: m["validate_production_receipt"](json.load(open(sys.argv[3],encoding="utf-8")))
 except m["ContractError"]: pass
 else: raise SystemExit("relocation overflow passed")`,
-		"scripts/release/v1_0/verify-seccomp-program-v2.py", validPath, mutatedPath,
+		"scripts/release/verify-seccomp-program-v2.py", validPath, mutatedPath,
 	)
 	command.Dir = root
 	command.Env = []string{
@@ -1164,7 +1164,7 @@ m=runpy.run_path(sys.argv[1]); raw=pathlib.Path(sys.argv[3]).read_bytes()
 try: m["parse_object"](sys.argv[2],raw)
 except m["ContractError"]: pass
 else: raise SystemExit("superseded cap passed")`,
-			"scripts/release/v1_0/verify-seccomp-program-v2.py", test.name, path,
+			"scripts/release/verify-seccomp-program-v2.py", test.name, path,
 		)
 		command.Dir = root
 		command.Env = []string{
@@ -1334,7 +1334,7 @@ for node in ast.walk(tree):
 if imports-allowed: raise SystemExit("non-stdlib import: "+repr(sorted(imports-allowed)))
 for marker in (".go","tools/internal/seccompc","go run"):
  if marker in source: raise SystemExit("Go-derived oracle marker: "+marker)`,
-		"scripts/release/v1_0/verify-seccomp-program-v2.py",
+		"scripts/release/verify-seccomp-program-v2.py",
 	)
 	command.Dir = root
 	command.Env = []string{
@@ -1517,7 +1517,7 @@ func runSeccompOracleTemplateLoad(root, templatePath string) ([]byte, error) {
 		"python3",
 		"-c",
 		"import runpy,sys; m=runpy.run_path(sys.argv[1]); m['load_template'](m['Path'](sys.argv[2]))",
-		"scripts/release/v1_0/verify-seccomp-program-v2.py",
+		"scripts/release/verify-seccomp-program-v2.py",
 		templatePath,
 	)
 	command.Dir = root

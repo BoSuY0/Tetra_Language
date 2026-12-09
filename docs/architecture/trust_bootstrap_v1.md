@@ -100,7 +100,7 @@ would otherwise have to invent TOFU, a path convention or a private-key API.
   memory, deterministic offline verification, bounded Linux-x64 implementation
   and no hardware-token prerequisite.
 - Affected modules/contracts: `internal/trustbootstrap`,
-  `compiler/internal/actorbroker`, the public-only Go oracle/launcher, Actor
+  `compiler/runtime/actorbroker`, the public-only Go oracle/launcher, Actor
   authority/membership/revocation views, privacy-root publication, TLS session
   construction, provision/validation tools and the schemas in sections 4, 5
   and 8.

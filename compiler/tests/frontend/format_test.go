@@ -1526,7 +1526,7 @@ func TestPlan250FormatRepresentativeCorpusIsIdempotent(t *testing.T) {
 		filepath.Join(root, "examples"),
 		filepath.Join(root, "lib"),
 		filepath.Join(root, "__rt"),
-		filepath.Join(root, "compiler", "selfhostrt"),
+		filepath.Join(root, "runtime", "selfhost"),
 	}
 	for _, root := range roots {
 		err := filepath.WalkDir(
@@ -1688,7 +1688,7 @@ func TestFlowGrammarSurfaceExampleCoversCanonicalForms(t *testing.T) {
 	}
 	src := string(raw)
 	for _, want := range []string{
-		"module examples.flow.flow_grammar_surface_smoke",
+		"module examples.cli.flow.flow_grammar_surface_smoke",
 		"state CounterState:",
 		"view CounterView(state: CounterState):",
 		"func id<T>(x: T) -> T:",

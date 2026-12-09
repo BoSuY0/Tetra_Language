@@ -33,22 +33,22 @@ check_go_test_packages() {
     go test ./compiler/... ./cli/... ./tools/... -count=1
 }
 check_release_state() {
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --expected-version "$release_version" \
     --format=json \
     --report-dir "$report_dir" > "$artifacts_dir/release-state.json"
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --expected-version "$release_version" \
     --format=text \
     --report-dir "$report_dir" > "$artifacts_dir/release-state.txt"
 }
 check_artifact_hash_manifest() {
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --write \
     --root "$report_dir" \
     --out "$report_dir/artifact-hashes.json"
   canonicalize_artifact_hash_manifest "$report_dir/artifact-hashes.json"
-  go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+  go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 }
 resolve_python() {
   if command -v python3 > /dev/null 2>&1; then
@@ -99,7 +99,7 @@ os.replace(tmp_path, manifest_path)
 PY
 }
 check_short_fuzz_summary() {
-  go run ./tools/cmd/validate-fuzz-summary --report-dir "$artifacts_dir/fuzz-short"
+  go run ./tools/cmd/repo validate-fuzz-summary --report-dir "$artifacts_dir/fuzz-short"
 }
 check_unstable_seed_triage() {
   local seed_log="$artifacts_dir/fuzz-short/unstable-seeds.md"

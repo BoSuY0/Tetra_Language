@@ -71,7 +71,7 @@ write_blocked_report() {
   "target": "linux-x64",
   "host": "linux-x64",
   "runtime": "surface-linux-x64",
-  "source": "examples/surface/toolkit/surface_linux_app_shell_notes.tetra",
+  "source": "examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra",
   "production_claim": false,
   "blocked_reason": "$escaped_reason",
   "host_evidence": {
@@ -98,15 +98,15 @@ if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" ]]; then
 fi
 
 bash "$script_dir/runtime-evidence-unavailable.sh" --mode linux-x64-release-app-shell --source \
-  examples/surface/toolkit/surface_linux_app_shell_notes.tetra --report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path" --release linux-app-shell
-go run ./tools/cmd/validate-surface-security-report --report "$report_path"
-go run ./tools/cmd/validate-surface-performance-budget --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+  examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra --report "$report_path"
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path" --release linux-app-shell
+go run ./tools/cmd/repo validate-surface-security-report --report "$report_path"
+go run ./tools/cmd/repo validate-surface-performance-budget --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface linux-x64 app-shell runtime smoke report: $report_path"
 echo "Surface linux-x64 app-shell artifact hashes: $report_dir/artifact-hashes.json"

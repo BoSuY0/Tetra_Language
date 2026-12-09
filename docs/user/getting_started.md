@@ -44,7 +44,7 @@ plus host execution in one step.
 For a compact command reference, see `docs/user/cli_cheatsheet.md`.
 
 ```sh
-./tetra fmt --check examples lib __rt compiler/selfhostrt
+./tetra fmt --check examples lib __rt runtime/selfhost
 ./tetra test examples
 ./tetra targets
 ./tetra doctor
@@ -54,7 +54,7 @@ For repository-level confidence, use:
 
 ```sh
 bash scripts/ci/test-all.sh --full --keep-going
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 ## Multi-Module Layout

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeSynchronization(t *testing.T) {
@@ -27,7 +27,7 @@ func runSynchronizationFixture(t *testing.T, name string) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the synchronization fixture uses the Linux x86-64 ABI")
 	}
-	entry := testkit.RepoPath(t, "examples", "stdlib", name)
+	entry := testkit.RepoPath(t, "examples", "cli", "stdlib", name)
 	program := filepath.Join(t.TempDir(), "fixture")
 	opt := compiler.BuildOptions{
 		Jobs: 1, ReleaseOptimize: true, Linker: "cc", Libraries: []string{"pthread", "atomic"},

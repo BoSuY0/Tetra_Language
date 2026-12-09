@@ -25,7 +25,7 @@ Path-based report commands keep JSON by default and can add TOON mirrors:
 ```sh
 tetra smoke --target linux-x64 --run=false --report reports/smoke.json --report-format=both
 bash scripts/ci/test-all.sh --quick --report-dir reports/test-all --report-format=both
-go run ./tools/cmd/gen-manifest -o reports/manifest.json --format=both
+go run ./tools/cmd/repo gen-manifest -o reports/manifest.json --format=both
 ```
 
 Selected Eco report artifacts also support TOON or JSON+TOON mirrors:
@@ -44,16 +44,16 @@ tetra eco tetrahub mirror --from store-a --to store-b --id tetra://app --version
 The matching validators accept JSON and TOON for these reports:
 
 ```sh
-go run ./tools/cmd/validate-targets --report targets.toon
-go run ./tools/cmd/validate-features --report features.toon
-go run ./tools/cmd/validate-formats --report formats.toon
-go run ./tools/cmd/validate-doctor --report doctor.toon
-go run ./tools/cmd/validate-diagnostic --diagnostic diagnostic.toon
-go run ./tools/cmd/validate-test-report --report test-report.toon
-go run ./tools/cmd/validate-smoke-list --report smoke-list.toon --format=toon
-go run ./tools/cmd/smoke-report-to-checklist --validate-only --report smoke.toon --format=toon
-go run ./tools/cmd/validate-lsp-smoke --report lsp-smoke.toon --format=toon
-go run ./tools/cmd/validate-manifest --manifest manifest.toon --format=toon
+go run ./tools/cmd/repo validate-targets --report targets.toon
+go run ./tools/cmd/repo validate-features --report features.toon
+go run ./tools/cmd/repo validate-formats --report formats.toon
+go run ./tools/cmd/repo validate-doctor --report doctor.toon
+go run ./tools/cmd/repo validate-diagnostic --diagnostic diagnostic.toon
+go run ./tools/cmd/repo validate-test-report --report test-report.toon
+go run ./tools/cmd/repo validate-smoke-list --report smoke-list.toon --format=toon
+go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report smoke.toon --format=toon
+go run ./tools/cmd/repo validate-lsp-smoke --report lsp-smoke.toon --format=toon
+go run ./tools/cmd/repo validate-manifest --manifest manifest.toon --format=toon
 ```
 
 TOON input is decoded into the same typed report model used by the JSON

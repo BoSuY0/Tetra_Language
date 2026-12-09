@@ -24,14 +24,14 @@ stable stdlib, UI model, local verifiable Eco/Todex, and beta network publishing
 - Keep the current-version stabilization gate green while new 1.0 work lands behind focused tests.
 - Maintain `docs/spec/flow/v1_scope.md`, `docs/checklists/v1_0_release_gate.md`, and the draft
   release notes as the source of truth for 1.0 readiness.
-- Keep `scripts/release/v1_0/gate.sh` intentionally failing until the release version and all
+- Keep `scripts/release/gate.sh` intentionally failing until the release version and all
   mandatory capability checks are implemented.
 
 ## Wave 1: Flow-Only Frontend
 
 - Make Flow syntax the canonical parser/frontend path.
 - Add migration diagnostics and tooling for legacy brace syntax.
-- Use `go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt` as the
+- Use `go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost` as the
   release-profile scanner while migrating sources.
 - Remove legacy examples from release coverage before 1.0.
 - Finish argument labels, expression-bodied functions, `elif`, closures, payload enum syntax,
@@ -110,7 +110,7 @@ Tetra 1.0 cannot be labeled until:
 
 ```sh
 bash scripts/ci/test-all.sh --full
-bash scripts/release/v1_0/gate.sh
+bash scripts/release/gate.sh
 ```
 
 both pass on the release branch, and the generated docs manifest, release notes, checklist,

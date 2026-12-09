@@ -3,7 +3,7 @@
 Status: current-branch P24.0 audit artifact for schema
 `tetra.security.review_gate.v1` and scope `p24.0_security_review_gate`.
 
-Source of truth: `docs/spec/unsafe.md`.
+Source of truth: `docs/spec/runtime/unsafe.md`.
 
 ## Entry Rules
 
@@ -93,7 +93,7 @@ alias exclusivity, or actor sendability.
 
 ### Atomics
 
-- Builtins: `core.atomic_*` builtins listed in `docs/spec/unsafe.md`.
+- Builtins: `core.atomic_*` builtins listed in `docs/spec/runtime/unsafe.md`.
 - Required effects: memory/control policy per builtin family.
 - Capability: architecture-specific.
 - Review notes: architecture-pointer and atomic operations are unsafe-only and
@@ -118,13 +118,13 @@ paths, not raw host memory access.
 
 ### Allocation Contracts
 
-- File: `compiler/internal/runtimeabi/allocation_contract.go`.
+- File: `compiler/runtime/runtimeabi/allocation_contract.go`.
 - Security relevance: alignment, invalid-size guards, overflow guards, failure
   behavior, debug hooks, and report hooks.
 
 ### Raw-Pointer Bounds ABI
 
-- File: `compiler/internal/runtimeabi/raw_pointer_bounds.go`.
+- File: `compiler/runtime/runtimeabi/raw_pointer_bounds.go`.
 - Security relevance: allocation roots, derived offsets, unknown external
   pointers, raw slice metadata, and rejected impossible `ptr_add`.
 
@@ -153,10 +153,10 @@ GOCACHE="$CACHE" \
     -run 'Unsafe|Capability|Effect|MMIO|Mem' \
     -count=1
 GOCACHE="$CACHE" \
-  go test ./compiler/internal/runtimeabi \
+  go test ./compiler/runtime/runtimeabi \
     -run 'Allocation|Region|SmallHeap|RawPointer' \
     -count=1
 GOCACHE="$CACHE" \
-  go run ./tools/cmd/verify-docs \
+  go run ./tools/cmd/repo verify-docs \
     --manifest docs/generated/manifest.json
 ```

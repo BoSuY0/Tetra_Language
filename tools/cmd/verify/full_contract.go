@@ -251,14 +251,14 @@ func checkFullStepDeclarations(wrapper []byte) error {
 		`if [[ "$mode" == "full" || "$mode" == "stabilization" ]]; then`,
 		`run_step "docs manifest diff" check_docs_manifest`,
 		`run_step "docs verification" \`,
-		`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`,
+		`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`,
 		`run_step "safety readiness evidence" check_safety_readiness`,
 	}
 	dispatch := []string{
 		`if [[ -n "$shadow_capture_audit" ]]; then`,
 		auditStep + "run_captured_audit",
 		"else",
-		auditStep + `go run ./tools/cmd/validate-ownership-audit --audit \`,
+		auditStep + `go run ./tools/cmd/repo validate-ownership-audit --audit \`,
 		answer.TestAllAuditPath + " --expected-status achieved",
 		"fi",
 	}
@@ -442,10 +442,10 @@ func fullGoPackage(ctx context.Context, root, name, oid string) (string, error) 
 
 var fullRequiredInputs = []string{
 	fullTierSource, fullWrapper, fullRepoGate, "scripts/dev/bootstrap.sh",
-	"cli/cmd/tetra/tetra_lsp_smoke.go", "compiler/compiler_evidence_gates.go",
-	"examples/smoke/basic/hello.tetra", "go.work", "go.mod", "compiler/go.mod", "cli/go.mod",
-	"tools/go.mod", "tools/cmd/validate-test-all-summary/main.go",
-	"tools/cmd/validate-linux-native-targets/main.go",
+	"cli/internal/cmd/tetra_lsp_smoke.go", "compiler/driver/compiler_evidence_gates.go",
+	"examples/cli/smoke/basic/hello.tetra", "go.work", "go.mod", "compiler/go.mod", "cli/go.mod",
+	"tools/go.mod", "tools/internal/repocmd/validate-test-all-summary/main.go",
+	"tools/internal/repocmd/validate-linux-native-targets/main.go",
 }
 
 func fullContractInventory(manifest verifyfull.TreeManifest) ([]fullRevision, []string) {
@@ -477,20 +477,20 @@ func fullInputRole(name string) string {
 	case "tools/internal/verify/testallplan/model.go":
 		return "adapter"
 	case fullWrapper, fullRepoGate, "scripts/dev/bootstrap.sh", "scripts/ci/authority_lock_seed.py",
-		"scripts/tools/test_todium_scope.sh", "cli/cmd/tetra/tetra_lsp_smoke.go":
+		"scripts/tools/test_todium_scope.sh", "cli/internal/cmd/tetra_lsp_smoke.go":
 		return "adapter"
 	case "docs/spec/core/current_supported_surface.md", "docs/spec/runtime/ownership_v1.md",
 		"docs/spec/runtime/effects_capabilities_privacy_v1.md", "docs/generated/manifest.json",
 		"docs/release/production/ownership_production_audit.md":
 		return "fixture"
-	case "compiler/compiler_evidence_gates.go", "scripts/tools/test_knowledge_graph.py":
+	case "compiler/driver/compiler_evidence_gates.go", "scripts/tools/test_knowledge_graph.py":
 		return "oracle"
 	}
 	switch {
 	case strings.HasPrefix(name, "scripts/ci/test-all/"),
-		strings.HasPrefix(name, "tools/cmd/validate-test-all-summary/"),
-		strings.HasPrefix(name, "tools/cmd/smoke-report-to-checklist/"),
-		strings.HasPrefix(name, "tools/cmd/validate-wasi-smoke-report/"),
+		strings.HasPrefix(name, "tools/internal/repocmd/validate-test-all-summary/"),
+		strings.HasPrefix(name, "tools/internal/repocmd/smoke-report-to-checklist/"),
+		strings.HasPrefix(name, "tools/internal/repocmd/validate-wasi-smoke-report/"),
 		strings.HasPrefix(name, "tools/internal/reportdecode/"),
 		strings.HasPrefix(name, "internal/strictjson/"):
 		return "adapter"
@@ -499,11 +499,11 @@ func fullInputRole(name string) string {
 	case slices.Contains([]string{"go.work", "go.work.sum", "go.mod", "go.sum"}, path.Base(name)):
 		return "discovery"
 	case strings.HasPrefix(name, "tools/cmd/validate-"),
-		strings.HasPrefix(name, "tools/cmd/verify-docs/"),
+		strings.HasPrefix(name, "tools/internal/repocmd/verify-docs/"),
 		strings.HasPrefix(name, "tools/validators/"),
 		strings.HasPrefix(name, "tools/knowledge_graph/"),
-		strings.HasPrefix(name, "compiler/internal/abisuite/"),
-		strings.HasPrefix(name, "compiler/internal/testkit/"),
+		strings.HasPrefix(name, "compiler/driver/abisuite/"),
+		strings.HasPrefix(name, "compiler/tests/testkit/"),
 		strings.HasSuffix(name, "_test.go"):
 		return "oracle"
 	case strings.Contains("/"+name, "/testdata/"),

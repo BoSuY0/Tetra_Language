@@ -10,7 +10,7 @@ The registry predecessor digest is
 The schema predecessor digest is
 `d8a9287876e05bca0501cc821350bcd96d5379aafd0326ef5e29593ed46acf17`.
 
-The V2 registry binds the current bytes of `compiler/compiler_suite_test.go`.
+The V2 registry binds the current bytes of `compiler/driver/compiler_suite_test.go`.
 Its authorized line, reason, consumer, line digest, and visible length do not
 change. The whole-file digest changes because a later test adds memory-runtime
 policy coverage after the authorized line.

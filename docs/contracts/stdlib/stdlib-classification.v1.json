@@ -10,7 +10,7 @@
     {"path":"lib/core","namespace":"lib.core","public_import":true},
     {"path":"lib/experimental","namespace":"lib.experimental","public_import":true},
     {"path":"__rt","namespace":"__rt","public_import":false},
-    {"path":"compiler/selfhostrt","namespace":"__rt","public_import":false}
+    {"path":"runtime/selfhost","namespace":"__rt","public_import":false}
   ],
   "target_order": [
     "linux-x64",
@@ -46,12 +46,12 @@
     }
   ],
   "identities": [
-    {"identity":"__rt.actors_i386","classification":"internal","canonical_source":"__rt/actors_i386.tetra","source_files":["__rt/actors_i386.tetra","compiler/selfhostrt/actors_i386.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_actor_i386"},
-    {"identity":"__rt.actors_poc_sysv","classification":"internal","canonical_source":"__rt/actors_poc_sysv.tetra","source_files":["__rt/actors_poc_sysv.tetra","compiler/selfhostrt/actors_poc_sysv.tetra"],"public_import":false,"replacement":null,"target_profile":"historical_actor_poc_sysv"},
-    {"identity":"__rt.actors_poc_win64","classification":"internal","canonical_source":"__rt/actors_poc_win64.tetra","source_files":["__rt/actors_poc_win64.tetra","compiler/selfhostrt/actors_poc_win64.tetra"],"public_import":false,"replacement":null,"target_profile":"historical_actor_poc_win64"},
-    {"identity":"__rt.actors_sysv","classification":"internal","canonical_source":"__rt/actors_sysv.tetra","source_files":["__rt/actors_sysv.tetra","compiler/selfhostrt/actors_sysv.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_actor_sysv"},
-    {"identity":"__rt.actors_win64","classification":"internal","canonical_source":"__rt/actors_win64.tetra","source_files":["__rt/actors_win64.tetra","compiler/selfhostrt/actors_win64.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_actor_win64"},
-    {"identity":"__rt.time_ilp32","classification":"internal","canonical_source":"compiler/selfhostrt/time_ilp32.tetra","source_files":["compiler/selfhostrt/time_ilp32.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_time_ilp32"},
+    {"identity":"__rt.actors_i386","classification":"internal","canonical_source":"__rt/actors_i386.tetra","source_files":["__rt/actors_i386.tetra","runtime/selfhost/actors_i386.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_actor_i386"},
+    {"identity":"__rt.actors_poc_sysv","classification":"internal","canonical_source":"__rt/actors_poc_sysv.tetra","source_files":["__rt/actors_poc_sysv.tetra","runtime/selfhost/actors_poc_sysv.tetra"],"public_import":false,"replacement":null,"target_profile":"historical_actor_poc_sysv"},
+    {"identity":"__rt.actors_poc_win64","classification":"internal","canonical_source":"__rt/actors_poc_win64.tetra","source_files":["__rt/actors_poc_win64.tetra","runtime/selfhost/actors_poc_win64.tetra"],"public_import":false,"replacement":null,"target_profile":"historical_actor_poc_win64"},
+    {"identity":"__rt.actors_sysv","classification":"internal","canonical_source":"__rt/actors_sysv.tetra","source_files":["__rt/actors_sysv.tetra","runtime/selfhost/actors_sysv.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_actor_sysv"},
+    {"identity":"__rt.actors_win64","classification":"internal","canonical_source":"__rt/actors_win64.tetra","source_files":["__rt/actors_win64.tetra","runtime/selfhost/actors_win64.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_actor_win64"},
+    {"identity":"__rt.time_ilp32","classification":"internal","canonical_source":"runtime/selfhost/time_ilp32.tetra","source_files":["runtime/selfhost/time_ilp32.tetra"],"public_import":false,"replacement":null,"target_profile":"internal_time_ilp32"},
     {"identity":"lib.core.accessibility","classification":"stable_v1","canonical_source":"lib/core/surface/accessibility.tetra","source_files":["lib/core/surface/accessibility.tetra"],"public_import":true,"replacement":null,"target_profile":"surface_linux_web"},
     {"identity":"lib.core.actors","classification":"stable_v1","canonical_source":"lib/core/actors/actors.tetra","source_files":["lib/core/actors/actors.tetra"],"public_import":true,"replacement":null,"target_profile":"actor_linux_x64"},
     {"identity":"lib.core.async","classification":"stable_v1","canonical_source":"lib/core/async/async.tetra","source_files":["lib/core/async/async.tetra"],"public_import":true,"replacement":null,"target_profile":"portable_runner"},

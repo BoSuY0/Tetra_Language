@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
 	"tetra_language/compiler/tests/ownership/testhelpers"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestOwnershipRejectsCrossModuleBorrowedOptionalPtrPassedToGenericOwnedParameter(

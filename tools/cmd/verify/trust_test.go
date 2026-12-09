@@ -15,7 +15,7 @@ import (
 
 func TestQuickTrustChecksTestDependenciesWithoutChangingWorkspace(t *testing.T) {
 	root := t.TempDir()
-	packagePath := "compiler/internal/frontend"
+	packagePath := "compiler/frontend/syntax"
 	work := "go 1.26.0\nuse .\n"
 	write := func(path, value string) {
 		t.Helper()
@@ -30,7 +30,7 @@ func TestQuickTrustChecksTestDependenciesWithoutChangingWorkspace(t *testing.T) 
 	write("go.work", work)
 	write("go.mod", "module tetra_language\ngo 1.26.0\n")
 	write(packagePath+"/frontend.go", "package frontend\n")
-	write("compiler/internal/runtimeobjecttrust/trust.go", "package runtimeobjecttrust\n")
+	write("compiler/runtime/runtimeobjecttrust/trust.go", "package runtimeobjecttrust\n")
 	hook := slotTrust{
 		goBinary:   filepath.Join(runtime.GOROOT(), "bin/go"),
 		quickTests: []selector.Test{{Package: "./" + packagePath, Name: "TestSelected"}},
@@ -39,7 +39,7 @@ func TestQuickTrustChecksTestDependenciesWithoutChangingWorkspace(t *testing.T) 
 	if !hook.unrelatedQuickTrust(t.Context(), root, cache, tmp) {
 		t.Fatal("the selected package has no trust or subprocess dependency")
 	}
-	for _, dep := range []string{"tetra_language/compiler/internal/runtimeobjecttrust", "os/exec"} {
+	for _, dep := range []string{"tetra_language/compiler/runtime/runtimeobjecttrust", "os/exec"} {
 		write(packagePath+"/frontend_test.go", "package frontend\nimport _ \""+dep+"\"\n")
 		if hook.unrelatedQuickTrust(t.Context(), root, cache, tmp) {
 			t.Fatalf("derived trust was skipped with test dependency %s", dep)

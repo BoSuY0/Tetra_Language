@@ -71,18 +71,20 @@ gate and its supporting validators.
 
 Plain P16 selector command:
 `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p16-red
-GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false ./tools/cmd/verify-docs -run
+GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false
+./tools/internal/repocmd/verify-docs -run
 'Final|Production|Audit|Overclaim' -count=1`
 
 - **Command:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p16-red
-  GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false ./tools/cmd/verify-docs -run
+  GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false
+  ./tools/internal/repocmd/verify-docs -run
   'Final\|Production\|Audit\|Overclaim' -count=1`
   - **Status:** PASS after RED
   - **Notes:** RED first failed because the final audit validator was undefined; GREEN passed after
     adding the validator.
 
 - **Command:** `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mis-p15-red
-  GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p15-red go run -buildvcs=false ./tools/cmd/verify-docs
+  GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p15-red go run -buildvcs=false ./tools/cmd/repo verify-docs
   --manifest docs/generated/manifest.json`
   - **Status:** PASS
   - **Notes:** P15 live docs/manifest verification passed before this audit was added.
@@ -109,7 +111,7 @@ GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false ./tools/cmd/ve
   GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p17-broad go test -buildvcs=false ./compiler/... ./cli/...
   ./tools/... -count=1`
   - **Status:** FAIL classified
-  - **Notes:** Compiler and CLI packages passed. The remaining failures are `tools/cmd/dump-project`
+  - **Notes:** Compiler and CLI packages passed. The remaining failures are `tools/internal/repocmd/dump-project`
     `TestCollectRelPathsFailsWhenGitFilteringCannotRun` and stale `tools/validators/postv04prod`
     fixtures missing P10 leak/resource evidence; `tools/scriptstest` reports those same tool-module
     failures through `TestWorkspaceModules`.
@@ -125,36 +127,36 @@ GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false ./tools/cmd/ve
 - `PLAN.md`
 - `README.md`
 - `compiler/features.go`
-- `compiler/internal/islandkernel/kernel.go`
-- `compiler/internal/islandkernel/kernel_test.go`
-- `compiler/internal/validation/validation.go`
-- `compiler/internal/validation/validation_test.go`
+- `compiler/runtime/islandkernel/kernel.go`
+- `compiler/runtime/islandkernel/kernel_test.go`
+- `compiler/ir/validation/validation.go`
+- `compiler/ir/validation/validation_test.go`
 - `docs/audits/memory-islands-surface-final-production-readiness.md`
 - `docs/audits/memory-production-core-v1-artifact-map.md`
 - `docs/generated/manifest.json`
 - `docs/release/memory_islands_surface_scope.md`
 - `docs/spec/core/current_supported_surface.md`
-- `docs/spec/islands.md`
+- `docs/spec/memory/islands.md`
 - `docs/spec/standard_library/stdlib.md`
 - `docs/user/standard_library_guide.md`
 - `scripts/release/post_v0_4/memory-islands-surface-production-gate.sh`
 - `scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh`
-- `tools/cmd/memory-fuzz-short/main.go`
-- `tools/cmd/memory-fuzz-short/main_test.go`
-- `tools/cmd/memory-production-smoke/main.go`
-- `tools/cmd/memory-production-smoke/main_test.go`
-- `tools/cmd/smoke-report-to-checklist/main.go`
-- `tools/cmd/smoke-report-to-checklist/main_test.go`
-- `tools/cmd/validate-island-proof`
-- `tools/cmd/validate-manifest/main.go`
-- `tools/cmd/validate-manifest/main_test.go`
-- `tools/cmd/validate-memory-fuzz-oracle/main.go`
-- `tools/cmd/validate-memory-fuzz-oracle/main_test.go`
-- `tools/cmd/validate-memory-islands-surface-production`
-- `tools/cmd/validate-memory-production/main.go`
-- `tools/cmd/validate-memory-production/main_test.go`
-- `tools/cmd/verify-docs/main.go`
-- `tools/cmd/verify-docs/main_test.go`
+- `tools/internal/repocmd/memory-fuzz-short/main.go`
+- `tools/internal/repocmd/memory-fuzz-short/main_test.go`
+- `tools/internal/repocmd/memory-production-smoke/main.go`
+- `tools/internal/repocmd/memory-production-smoke/main_test.go`
+- `tools/internal/repocmd/smoke-report-to-checklist/main.go`
+- `tools/internal/repocmd/smoke-report-to-checklist/main_test.go`
+- `tools/internal/repocmd/validate-island-proof`
+- `tools/internal/repocmd/validate-manifest/main.go`
+- `tools/internal/repocmd/validate-manifest/main_test.go`
+- `tools/internal/repocmd/validate-memory-fuzz-oracle/main.go`
+- `tools/internal/repocmd/validate-memory-fuzz-oracle/main_test.go`
+- `tools/internal/repocmd/validate-memory-islands-surface-production`
+- `tools/internal/repocmd/validate-memory-production/main.go`
+- `tools/internal/repocmd/validate-memory-production/main_test.go`
+- `tools/internal/repocmd/verify-docs/main.go`
+- `tools/internal/repocmd/verify-docs/main_test.go`
 - `tools/scriptstest/ci_workflow_test.go`
 - `tools/scriptstest/release_packages_workflow_test.go`
 - `tools/scriptstest/release_post_v04_memory_islands_surface_gate_test.go`
@@ -165,12 +167,12 @@ GOTMPDIR=$(pwd)/.cache/go-tmp-mis-p16-red go test -buildvcs=false ./tools/cmd/ve
 ## Residual Risks
 
 - remote GitHub Actions run was not executed; P14 is static workflow evidence.
-- `tools/cmd/dump-project` optional broad scriptstest fixture still fails
+- `tools/internal/repocmd/dump-project` optional broad scriptstest fixture still fails
   outside P14.
 - `tools/validators/postv04prod` optional broad scriptstest fixture still fails
   outside P14.
 - The final broad `go test ./compiler/... ./cli/... ./tools/... -count=1`
-  attempt still fails only on the classified `tools/cmd/dump-project` and
+  attempt still fails only on the classified `tools/internal/repocmd/dump-project` and
   `tools/validators/postv04prod` fixture issues above.
 - P07 runtime misuse smoke is scoped to the `islands_overflow` trap row;
   double-free, use-after-free, stale epoch, and wrong-island evidence is

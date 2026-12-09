@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/buildnative"
-	"tetra_language/compiler/internal/buildruntime"
-	"tetra_language/compiler/internal/format/tobj"
-	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/driver/buildnative"
+	"tetra_language/compiler/ir/format/tobj"
+	"tetra_language/compiler/runtime/buildruntime"
+	"tetra_language/compiler/runtime/runtimeabi"
 )
 
 func TestLinuxX64PrivacyRuntimeConsumesBrokerGrantOnce(t *testing.T) {

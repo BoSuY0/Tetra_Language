@@ -28,11 +28,11 @@ Decision: approved for v0.3.0 release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
 - ` + ("`bash scripts/release/v1_0/web-smoke.s" +
 		"h --report <path>`: pass") + (("\n\n## Artifact Hashes\n\n- summary.js" +
 		"on: sha256:0000000000000") +
@@ -174,7 +174,7 @@ Decision: approved for v0.3.0 release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 
 ## Artifact Hashes
 
@@ -227,11 +227,11 @@ Decision: approved for v0.3.0 release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
 - ` + ("`bash scripts/release/v1_0/web-smoke.s" +
 		"h --report <path>`: pass") + (("\n\n## Artifact Hashes\n\n- summary.js" +
 		"on: sha256:0000000000000") +

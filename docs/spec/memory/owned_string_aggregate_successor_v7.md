@@ -2,7 +2,7 @@
 
 ## Predecessors and scope
 
-This successor extends `docs/spec/ownership_v1.md`,
+This successor extends `docs/spec/runtime/ownership_v1.md`,
 `docs/spec/memory/memory_core_v2.md`, and the release authority contract in
 `docs/contracts/memory/memrt-lifecycle-binding.v1.json`. It preserves their
 fail-closed authority and provenance rules. The D2 payload view rule recorded

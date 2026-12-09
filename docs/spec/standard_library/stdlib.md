@@ -35,11 +35,11 @@ The current `v0.4.0` stable stdlib modules under `lib/core` are:
 Every stable `lib.core.*` module has a checked stable-core smoke example under
 `examples/core_*_smoke.tetra`. In this spec, "checked" means the example exists, imports the stable
 `lib.core.*` module directly, is covered by the stdlib documentation/completeness workflow, and is
-accepted by `tools/cmd/verify-docs`. It does not mean that every stable-core smoke is an active case
+accepted by `tools/internal/repocmd/verify-docs`. It does not mean that every stable-core smoke is an active case
 in the default `./tetra smoke --list --format=json` linux-x64 profile.
 
 The default linux-x64 smoke profile is a narrower runtime smoke list. It currently includes
-`examples/core/data/core_math_smoke.tetra` and `examples/core/memory/core_memory_smoke.tetra` as
+`examples/cli/core/data/core_math_smoke.tetra` and `examples/cli/core/memory/core_memory_smoke.tetra` as
 active stdlib smoke cases. Other stable-core smoke examples may appear in the smoke-list report's
 `excluded_examples` array with the reason `not part of linux-x64 smoke profile`. That exclusion is
 profile scope, not a withdrawal of stable stdlib evidence.
@@ -47,7 +47,7 @@ profile scope, not a withdrawal of stable stdlib evidence.
 Stable stdlib release evidence therefore comes from the separate stdlib completeness workflow
 documented in `docs/user/platform/standard_library_guide.md#verification`: generated API docs for
 `lib/core`, `lib/experimental`, and all `examples/core_*_smoke.tetra` files, followed by
-`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`. The smoke-list contract is
+`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`. The smoke-list contract is
 validated separately with `validate-smoke-list`, which requires examples to be either active smoke
 cases or explicit `excluded_examples`.
 
@@ -102,7 +102,7 @@ proof/allocation/bounds and `tetra.stdlib.postgresql.production_driver.v1` cover
 covers startup/SCRAM, prepared statements, binary int4 helpers, pooling/backpressure, borrowed
 DataRow decode, and local `/db`, `/queries`, `/updates`, and `/fortunes` correctness evidence. The
 closure also links checked local SCRAM/PostgreSQL reports for all six endpoints, the `/db` matrix,
-and the `/queries`/`/updates`/`/fortunes` matrix through `tools/cmd/validate-techempower-report`. It
+and the `/queries`/`/updates`/`/fortunes` matrix through `tools/internal/repocmd/validate-techempower-report`. It
 does not promote a full source-level PostgreSQL driver API or external production database
 deployment. It makes no official benchmark result claim for TechEmpower, no production database
 benchmark claim,
@@ -1600,7 +1600,7 @@ slice, alongside wait-one-into readiness flag helpers and
 ## `lib.core.math`
 
 `lib.core.math` is a stable, side-effect-free integer helper module covered by
-`examples/core/data/core_math_smoke.tetra`. The smoke imports `lib.core.math` directly and exercises
+`examples/cli/core/data/core_math_smoke.tetra`. The smoke imports `lib.core.math` directly and exercises
 `add_i32`, `min_i32`, `max_i32`, and `clamp_i32` while preserving the stable exit value `42`.
 
 Function behavior:
@@ -1614,7 +1614,7 @@ Function behavior:
 ## `lib.core.memory`
 
 `lib.core.memory` is a stable capability-bound byte helper module covered by
-`examples/core/memory/core_memory_smoke.tetra`. The smoke imports `lib.core.memory` directly and
+`examples/cli/core/memory/core_memory_smoke.tetra`. The smoke imports `lib.core.memory` directly and
 exercises both `memset_u8` and `memcpy_u8` through an explicit `cap.mem` token while preserving the
 stable exit value `42`.
 
@@ -1737,7 +1737,7 @@ the receiver drain the queue before it returns `END`.
 ## `lib.core.net`
 
 `lib.core.net` is a stable capability-bound Linux TCP socket client/server I/O slice covered by
-`examples/core/platform/core_net_smoke.tetra`. The smoke imports `lib.core.net` directly, opens a
+`examples/cli/core/platform/core_net_smoke.tetra`. The smoke imports `lib.core.net` directly, opens a
 real IPv4 TCP stream socket through the linux-x64 runtime, sets `O_NONBLOCK`, enables `SO_REUSEPORT`
 and `TCP_NODELAY`, binds the socket to loopback with an ephemeral port, listens, registers the
 listener for `EPOLLIN`, modifies read/write readiness interest, deletes the epoll registration,
@@ -1765,7 +1765,7 @@ implied by this slice.
 ## `lib.core.networking`
 
 `lib.core.networking` is a stable endpoint policy-helper module covered by
-`examples/core/platform/core_networking_smoke.tetra`. The smoke imports `lib.core.networking`
+`examples/cli/core/platform/core_networking_smoke.tetra`. The smoke imports `lib.core.networking`
 directly and exercises deterministic port and retry helpers while preserving the stable exit value
 `42`.
 
@@ -1814,11 +1814,11 @@ public key of prime order.
 ## `lib.core.json`
 
 `lib.core.json` is a stable executable JSON helper module covered by
-`examples/core/data/core_json_smoke.tetra`. It provides compact byte-buffer writers and exact length
+`examples/cli/core/data/core_json_smoke.tetra`. It provides compact byte-buffer writers and exact length
 helpers for the JSON response shapes needed by the local TechEmpower-compatible stack. It does not
 open sockets, parse HTTP, allocate buffers for callers, or talk to PostgreSQL.
 
-The compiler/runtime also has an internal `compiler/internal/jsonrt` `ParseValueView` path for P7
+The compiler/runtime also has an internal `compiler/runtime/jsonrt` `ParseValueView` path for P7
 web-stack evidence: unescaped JSON strings borrow from the caller-owned input bytes, escaped strings
 copy into a provided request region, and malformed input produces no unsafe facts. That internal API
 is not part of the stable `lib.core.json` Tetra-source surface.
@@ -1841,7 +1841,7 @@ UTF-8 text to write a JSON string. The caller sets input and token limits.
 ## `lib.core.http`
 
 `lib.core.http` is a stable executable HTTP/1.1 helper module covered by
-`examples/core/platform/core_http_smoke.tetra`. It classifies TechEmpower GET request-line paths
+`examples/cli/core/platform/core_http_smoke.tetra`. It classifies TechEmpower GET request-line paths
 from either `String` request text or caller-owned `[]u8` buffers read from sockets, locates
 `\r\n\r\n` request-head boundaries for pipelined byte buffers, applies small HTTP/1.1 keep-alive
 policy helpers, and writes compact response heads plus full TechEmpower-style `/plaintext` and
@@ -1851,7 +1851,7 @@ negative Content-Length values, CR/LF header injection, and non-HTAB control-byt
 instead of serializing malformed headers. It does not open sockets, accept clients, parse full HTTP
 header maps or request bodies, schedule event loops, or talk to PostgreSQL.
 
-The compiler/runtime also has an internal `compiler/internal/httprt` `ParseRequestView` path for P7
+The compiler/runtime also has an internal `compiler/runtime/httprt` `ParseRequestView` path for P7
 web-stack evidence. It parses a complete request head from a caller-owned byte buffer with
 caller-provided header scratch storage, returns borrowed header views, and reports request storage
 without allocating on the hot path. That internal API is not a new stable `lib.core.http` function.
@@ -1881,17 +1881,17 @@ functions. Finish the body before reusing a session. Call `disconnect` after
 a complete exchange or `close` to abort. The application owns SIGPIPE handling
 when it uses OpenSSL. The session API does not follow redirects or resolve DNS.
 
-`examples/stdlib/https_json_client.tetra` and
-`examples/stdlib/https_json_server.tetra` exercise a JSON API backed by TLS and
+`examples/cli/stdlib/https_json_client.tetra` and
+`examples/cli/stdlib/https_json_server.tetra` exercise a JSON API backed by TLS and
 SCRAM PostgreSQL queries. The integration test also checks the server with an
 independent HTTP client and can run against a local PostgreSQL wire peer.
 
 ## `lib.core.postgres`
 
 `lib.core.postgres` is a stable executable PostgreSQL wire-frame helper module covered by
-`examples/core/runtime/core_postgres_smoke.tetra`,
-`examples/core/runtime/core_postgres_prepared_smoke.tetra`, and
-`examples/core/runtime/core_postgres_result_smoke.tetra`. It provides caller-owned byte-buffer
+`examples/cli/core/runtime/core_postgres_smoke.tetra`,
+`examples/cli/core/runtime/core_postgres_prepared_smoke.tetra`, and
+`examples/cli/core/runtime/core_postgres_result_smoke.tetra`. It provides caller-owned byte-buffer
 sizing, writers, and readers for protocol 3.0 startup messages, Simple Query frontend frames,
 extended-query Parse/Bind/Describe/Execute/Sync frontend frames,
 RowDescription/DataRow/CommandComplete/ReadyForQuery backend payloads, Terminate frontend frames,
@@ -1932,7 +1932,7 @@ parameters. Supply prepared password bytes and a TLS context from `lib.core.tls`
 Use `next_row` to read results or drain to the next ready state. Call `close` on
 the connection and `close_parameters` on each parameter buffer. This module
 does not pool connections. The system link lane requires OpenSSL (`ssl` and
-`crypto`). `examples/stdlib/postgres_tls.tetra` shows the connection and query
+`crypto`). `examples/cli/stdlib/postgres_tls.tetra` shows the connection and query
 flow, tested against a disposable PostgreSQL cluster.
 
 `lib.core.postgres.pool` opens a bounded set of sessions for one worker or
@@ -1948,11 +1948,11 @@ all leases. Do not copy an open pool.
 
 Generated docs render a source unit by declared module path when the file has a `module ...`
 declaration. For example, `lib/core/base/math.tetra` renders as `lib.core.math`, and
-`examples/core/data/core_math_smoke.tetra` renders as `examples.core.data.core_math_smoke` because
+`examples/cli/core/data/core_math_smoke.tetra` renders as `examples.cli.core.data.core_math_smoke` because
 that smoke declares that module name.
 
 Generated docs render a portable repository file path when a source file has no module declaration.
-Example-only programs such as `examples/flow/flow_hello.tetra` therefore keep the `examples/...`
+Example-only programs such as `examples/cli/flow/flow_hello.tetra` therefore keep the `examples/...`
 spelling in generated docs. This mixed rendering is intentional: dotted names are module identities,
 while slash paths are file identities.
 
@@ -2099,7 +2099,7 @@ Stable `lib.core.*` modules are required to include:
 - an `// Effects: ...` metadata line (`none` or a comma-separated list)
 - a checked stable-core smoke example under `examples/core_*_smoke.tetra`
 
-`tools/cmd/verify-docs` enforces these requirements. Default smoke-list membership is tracked
+`tools/internal/repocmd/verify-docs` enforces these requirements. Default smoke-list membership is tracked
 separately by `./tetra smoke --list --format=json`; stable core smoke examples that are not active
 linux-x64 smoke cases must remain listed as `excluded_examples` there.
 

@@ -84,7 +84,7 @@ func validReport() Report {
 		Target:  "linux-x64",
 		Host:    "linux-x64",
 		Runtime: "compiler-linux-x64",
-		Source:  "tools/cmd/compiler-production-smoke",
+		Source:  "tools/internal/repocmd/compiler-production-smoke",
 		Processes: []ProcessReport{
 			{
 				Name:     "tetra compiler build",
@@ -233,50 +233,50 @@ func validReport() Report {
 		Audit: []AuditReport{
 			{
 				Requirement: "frontend parser and diagnostics",
-				Artifact:    "compiler/internal/frontend; compiler/tests/frontend",
+				Artifact:    "compiler/frontend/syntax; compiler/tests/frontend",
 				Evidence:    "parser fixtures and positioned diagnostics are verified",
 				Result:      "pass",
 			},
 			{
 				Requirement: "semantic safety and type checking",
-				Artifact:    "compiler/internal/semantics; compiler/tests/semantics; compiler/tests/safety",
+				Artifact:    "compiler/sema/semantics; compiler/tests/semantics; compiler/tests/safety",
 				Evidence:    "semantic and safety diagnostics are verified",
 				Result:      "pass",
 			},
 			{
 				Requirement: "IR lowering and verifier",
-				Artifact:    "compiler/internal/lower",
+				Artifact:    "compiler/ir/lower",
 				Evidence:    "lowering verifier accepts valid IR and rejects invalid IR",
 				Result:      "pass",
 			},
 			{
 				Requirement: "linux-x64 native backend and linker",
-				Artifact:    "compiler/internal/backend/linux_x64; compiler/internal/format/elf",
+				Artifact:    "compiler/codegen/backend/linux_x64; compiler/link/format/elf",
 				Evidence:    "native linux-x64 compile and run evidence exists",
 				Result:      "pass",
 			},
 			{
 				Requirement: "wasm target emission",
-				Artifact:    "compiler/internal/backend/wasm32_wasi; compiler/internal/backend/wasm32_web",
+				Artifact:    "compiler/codegen/backend/wasm32_wasi; compiler/codegen/backend/wasm32_web",
 				Evidence:    "wasm32-wasi and wasm32-web module emission evidence exists",
 				Result:      "pass",
 			},
 			{
 				Requirement: "object interface artifact pipeline",
-				Artifact:    "compiler/internal/format/tobj; cli/cmd/tetra/tetra_commands.go",
+				Artifact:    "compiler/ir/format/tobj; cli/internal/cmd/tetra_commands.go",
 				Evidence:    "object emission and interface-only compile are verified",
 				Result:      "pass",
 			},
 			{
 				Requirement: "CLI build check run contract",
-				Artifact: ("cli/cmd/tetra/tetra_suite_test.go; cli/cmd/tetra/tetra_suite_" +
+				Artifact: ("cli/internal/cmd/tetra_suite_test.go; cli/cmd/tetra/tetra_suite_" +
 					"test.go; docs/spec/policy/cli_contracts.md"),
 				Evidence: "CLI build diagnostics and version are verified",
 				Result:   "pass",
 			},
 			{
 				Requirement: "compiler cache and deterministic output",
-				Artifact:    "compiler/internal/cache; compiler/compiler_suite_test.go",
+				Artifact:    "compiler/driver/cache; compiler/driver/compiler_suite_test.go",
 				Evidence:    "cache mode separation and deterministic backend tests are verified",
 				Result:      "pass",
 			},

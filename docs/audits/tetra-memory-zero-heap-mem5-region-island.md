@@ -105,10 +105,10 @@ GOCACHE=$(pwd)/.cache/go-build-region-island-repro go test ./tools/cmd/local-ben
   'Region|Island|BuildSpecs' -count=1
 GOCACHE=$(pwd)/.cache/go-build-region-island-repro go run ./tools/cmd/local-benchmark-tier1 \
   --out-dir reports/benchmark-vnext-memory-baseline/tier1-region-island-repro --iterations 1
-GOCACHE=$(pwd)/.cache/go-build-region-island-red go test ./compiler/internal/validation -run \
+GOCACHE=$(pwd)/.cache/go-build-region-island-red go test ./compiler/ir/validation -run \
   TestValidateAllocationLoweringAcceptsExplicitIslandRecreatedAtLoopSite -count=1
-GOCACHE=$(pwd)/.cache/go-build-region-island go test ./compiler/internal/allocplan/... \
-  ./compiler/internal/lower ./compiler/internal/validation/... ./compiler/internal/runtimeabi \
+GOCACHE=$(pwd)/.cache/go-build-region-island go test ./compiler/ir/allocplan/... \
+  ./compiler/ir/lower ./compiler/ir/validation/... ./compiler/runtime/runtimeabi \
   ./compiler -run 'Island|Region|Allocation|Domain|Lower|Translation' -count=1
 GOCACHE=$(pwd)/.cache/go-build-region-island go run ./tools/cmd/local-benchmark-tier1 --out-dir \
   reports/benchmark-vnext-memory-baseline/tier1-after-region-island-track --iterations 3

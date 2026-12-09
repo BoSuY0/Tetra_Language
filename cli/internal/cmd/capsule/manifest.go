@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"tetra_language/cli/internal/cmd/ecopm"
+	"tetra_language/cli/internal/cmd/eco"
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/internal/strictjson"

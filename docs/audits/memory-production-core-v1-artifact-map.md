@@ -31,7 +31,7 @@ compiler-owned facts.
 
 ### Report Schema
 
-- Artifact: `docs/spec/memory_report_schema_v1.md`.
+- Artifact: `docs/spec/memory/memory_report_schema_v1.md`.
 - Purpose: schema and validation rules for memory report projections.
 
 ### Cost Model
@@ -53,7 +53,7 @@ compiler-owned facts.
 
 ### Memory Facts
 
-- Artifact: `compiler/internal/memoryfacts`.
+- Artifact: `compiler/ir/memoryfacts`.
 - Purpose: `MemoryFactGraph`, fact validation, report projection, and
   unsafe/cost/storage guards.
 
@@ -64,32 +64,32 @@ compiler-owned facts.
 
 ### PLIR
 
-- Artifact: `compiler/internal/plir`.
+- Artifact: `compiler/ir/plir`.
 - Purpose: PLIR raw/memory/storage evidence vocabulary.
 
 ### Allocation Planner
 
-- Artifact: `compiler/internal/allocplan`.
+- Artifact: `compiler/ir/allocplan`.
 - Purpose: planned storage and allocation intent evidence.
 
 ### Lowering
 
-- Artifact: `compiler/internal/lower`.
+- Artifact: `compiler/ir/lower`.
 - Purpose: actual lowering storage evidence.
 
 ### Validation
 
-- Artifact: `compiler/internal/validation`.
+- Artifact: `compiler/ir/validation`.
 - Purpose: IR and explicit-island/function-temp validation.
 
 ### Runtime ABI
 
-- Artifact: `compiler/internal/runtimeabi`.
+- Artifact: `compiler/runtime/runtimeabi`.
 - Purpose: runtime ABI memory bounds and allocation contracts.
 
 ### Target Capability
 
-- Artifact: `compiler/target` and `tools/cmd/validate-targets`.
+- Artifact: `compiler/target` and `tools/internal/repocmd/validate-targets`.
 - Purpose: target memory capability matrix and claim inflation guards.
 
 ### Fuzz Oracle Builder
@@ -100,12 +100,12 @@ compiler-owned facts.
 
 ### Short Fuzz Smoke
 
-- Artifact: `tools/cmd/memory-fuzz-short`.
+- Artifact: `tools/internal/repocmd/memory-fuzz-short`.
 - Purpose: Tier 1 deterministic memory fuzz oracle smoke.
 
 ### Oracle Validator
 
-- Artifact: `tools/cmd/validate-memory-fuzz-oracle`.
+- Artifact: `tools/internal/repocmd/validate-memory-fuzz-oracle`.
 - Purpose: standalone oracle report validator.
 
 ## Report Artifacts
@@ -165,7 +165,7 @@ Observed quick output:
 - validated by:
 
 ```bash
-go run ./tools/cmd/validate-test-all-summary \
+go run ./tools/cmd/repo validate-test-all-summary \
   --summary reports/memory-production-core-v1/test-all-quick/summary.json \
   --report-dir reports/memory-production-core-v1/test-all-quick
 ```
@@ -182,7 +182,7 @@ before the command is rerun.
 
 ### Memory Facts Unit Check
 
-- Command: `go test ./compiler/internal/memoryfacts -count=1`.
+- Command: `go test ./compiler/ir/memoryfacts -count=1`.
 - Evidence classification: memory fact graph and report validator unit evidence.
 
 ### IR/Planner/Lowering Check
@@ -190,10 +190,10 @@ before the command is rerun.
 - Command:
 
 ```bash
-go test ./compiler/internal/plir \
-  ./compiler/internal/validation \
-  ./compiler/internal/allocplan \
-  ./compiler/internal/lower \
+go test ./compiler/ir/plir \
+  ./compiler/ir/validation \
+  ./compiler/ir/allocplan \
+  ./compiler/ir/lower \
   -count=1
 ```
 
@@ -237,12 +237,12 @@ bash scripts/ci/test-all.sh \
 
 ### Manifest Gate
 
-- Command: `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`.
+- Command: `go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json`.
 - Evidence classification: manifest feature/docs gate.
 
 ### Docs Gate
 
-- Command: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
+- Command: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
 - Evidence classification: docs gate including final audit docs.
 
 ### Diff Hygiene

@@ -72,15 +72,15 @@ fi
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-browser-canvas-block-system \
-  --source examples/surface/block_core/surface_block_system.tetra \
+  --source examples/apps/surface/block_core/surface_block_system.tetra \
   --report "$report_path"
-go run ./tools/cmd/validate-wasm-imports --target wasm32-web "$wasm_path"
-go run ./tools/cmd/validate-surface-block-report --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-wasm-imports --target wasm32-web "$wasm_path"
+go run ./tools/cmd/repo validate-surface-block-report --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface wasm32-web browser-canvas Block-system runtime smoke report: $report_path"
 echo \

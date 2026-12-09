@@ -20,7 +20,7 @@ USAGE
 
 current_release_version() {
   local version=""
-  local version_file="compiler/internal/version/version.go"
+  local version_file="compiler/driver/version/version.go"
   if [[ -f "$version_file" ]]; then
     version="$(sed -nE 's/^const CompilerVersion = "([^"]+)"/\1/p' "$version_file" | head -n 1)"
   fi
@@ -77,12 +77,12 @@ Decision: <approved for v0.4.0 release | blocked>
 
 ## Evidence Commands
 
-- `go run ./tools/cmd/validate-v0-4-readiness --features <features.json>
+- `go run ./tools/cmd/repo validate-v0-4-readiness --features <features.json>
   --targets <targets.json> --manifest docs/generated/manifest.json
   --scope-decisions docs/release/v0_4/data/v0_4_0_scope_decisions.json`:
   <pass/fail, date, log path>
 - `go test ./compiler/... ./cli/... ./tools/... -count=1`: <pass/fail, date, log path>
-- `go run ./tools/cmd/verify-docs
+- `go run ./tools/cmd/repo verify-docs
   --manifest docs/generated/manifest.json`: <pass/fail, date, log path>
 - `go run ./cli/cmd/tetra smoke --target linux-x64 --run=true
   --report reports/v0.4.0/linux-host-smoke.json`: <pass/fail, date, log path>
@@ -167,7 +167,7 @@ require_line '^## Security Areas$' 'Security Areas section'
 require_line '^## Artifact Hashes$' 'Artifact Hashes section'
 require_line '^## Residual Risks$' 'Residual Risks section'
 
-readiness_command='go run ./tools/cmd/validate-v0-4-readiness --features <features.json> '
+readiness_command='go run ./tools/cmd/repo validate-v0-4-readiness --features <features.json> '
 readiness_command+='--targets <targets.json> --manifest docs/generated/manifest.json '
 readiness_command+='--scope-decisions docs/release/v0_4/data/v0_4_0_scope_decisions.json'
 host_smoke_command='go run ./cli/cmd/tetra smoke --target linux-x64 --run=true '
@@ -176,7 +176,7 @@ host_smoke_command+='--report reports/v0.4.0/linux-host-smoke.json'
 for command in \
   "$readiness_command" \
   'go test ./compiler/... ./cli/... ./tools/... -count=1' \
-  'go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json' \
+  'go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json' \
   "$host_smoke_command" \
   'bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir reports/v0.4.0' \
   'bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0' \

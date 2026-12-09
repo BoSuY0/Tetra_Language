@@ -368,10 +368,10 @@ func TestRemoteClosureCausalSetAndSchemaEngineArePinned(t *testing.T) {
 		"docs/architecture/actor_task_program_registry_v1.md",
 		"docs/architecture/actor_distribution_v1.md",
 		"docs/architecture/native_toolchain_capsule_v3.md",
-		"compiler/internal/frontend/frontend_core.go",
-		"compiler/internal/semantics/model/function_contract.go",
-		"compiler/internal/releasecontract/types.go",
-		"compiler/internal/releasecontract/descriptor.go",
+		"compiler/frontend/syntax/frontend_core.go",
+		"compiler/sema/semantics/model/function_contract.go",
+		"compiler/ir/releasecontract/types.go",
+		"compiler/ir/releasecontract/descriptor.go",
 	} {
 		if !seen[required] {
 			t.Errorf("causal contract omits %s", required)
@@ -1896,7 +1896,7 @@ func validateRemoteFrontendProjection(
 ) {
 	t.Helper()
 	source, err := os.ReadFile(filepath.Join(
-		repoRoot(t), "compiler/internal/frontend/frontend_core.go"))
+		repoRoot(t), "compiler/frontend/syntax/frontend_core.go"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,9 +16,9 @@ mkdir -p "$root/.cache"
 out=$(mktemp -d "$root/.cache/surface-smoke-XXXXXXXX")
 (cd packages/tetra-surface && "$root/tetra" build -o "$out/presenter")
 ./tetra build --target linux-x64 --allocator=arena -o "$out/rectangles" \
-  examples/platforms/surface_commands.t4
+  examples/cli/platforms/surface_commands.t4
 ./tetra build --target linux-x64 --allocator=arena -o "$out/scene" \
-  examples/platforms/surface_scene.t4
+  examples/cli/platforms/surface_scene.t4
 set -o pipefail
 "$out/scene" | "$out/presenter"
 "$out/scene" | TETRA_SURFACE_HEADLESS=1 "$out/presenter"

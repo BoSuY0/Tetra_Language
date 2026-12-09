@@ -11,7 +11,7 @@ Usage: bash scripts/release/surface/surface-wasm32-web-release-text-input-smoke.
   DIR]
 
 Runs the wasm32-web browser-canvas Tetra Surface release text-input smoke.
-The gate builds examples/surface/release/surface_release_text_input.tetra, runs it in a real
+The gate builds examples/apps/surface/release/surface_release_text_input.tetra, runs it in a real
 Chromium-compatible browser canvas, validates wasm imports, and writes a strict
 tetra.surface.text-input.v1 production baseline report for browser input.
 USAGE
@@ -49,15 +49,15 @@ input.wasm"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-release-text-input \
-  --source examples/surface/release/surface_release_text_input.tetra \
+  --source examples/apps/surface/release/surface_release_text_input.tetra \
   --report "$report_path"
-go run ./tools/cmd/validate-wasm-imports --target wasm32-web "$wasm_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path" --release surface-v1
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-wasm-imports --target wasm32-web "$wasm_path"
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path" --release surface-v1
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface wasm32-web release text-input runtime smoke report: $report_path"
 echo "Surface wasm32-web release text-input artifact hashes: $report_dir/artifact-hashes.json"

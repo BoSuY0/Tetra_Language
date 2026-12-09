@@ -8,9 +8,9 @@ This stack has two layers:
 - Tetra-source low-level modules: `lib.core.net`, `lib.core.http`,
   `lib.core.json`, and `lib.core.postgres` expose executable byte-buffer,
   socket, epoll, HTTP response, JSON, and PostgreSQL wire-frame helpers.
-- Runtime/server packages: `compiler/internal/netrt`, `compiler/internal/httprt`,
-  `compiler/internal/webrt`, `compiler/internal/jsonrt`, and
-  `compiler/internal/pgrt` provide the production HTTP server, routing,
+- Runtime/server packages: `compiler/runtime/netrt`, `compiler/runtime/httprt`,
+  `compiler/runtime/webrt`, `compiler/runtime/jsonrt`, and
+  `compiler/runtime/pgrt` provide the production HTTP server, routing,
   JSON value handling, PostgreSQL driver, and pool used by the benchmark app.
 
 The runnable benchmark server is `compiler/cmd/tetra-techempower`. It exercises
@@ -19,7 +19,7 @@ PostgreSQL SCRAM-SHA-256, pooling, and Fortunes HTML rendering.
 
 ## HTTP Runtime Surface
 
-`compiler/internal/httprt` supports:
+`compiler/runtime/httprt` supports:
 
 - method, path, query, header, content-length, and body parsing;
 - header count and header byte limits;
@@ -57,7 +57,7 @@ predictable even when a broader `/:param` route exists.
 
 ## JSON Runtime Surface
 
-`compiler/internal/jsonrt` keeps the benchmark fast paths and also exposes a
+`compiler/runtime/jsonrt` keeps the benchmark fast paths and also exposes a
 generic JSON value representation:
 
 - `ParseValue([]byte)` decodes objects, arrays, strings, numbers, booleans, and
@@ -73,7 +73,7 @@ builders and smoke tests.
 
 ## PostgreSQL And Pooling
 
-`compiler/internal/pgrt` supports:
+`compiler/runtime/pgrt` supports:
 
 - PostgreSQL startup with cleartext password or SCRAM-SHA-256;
 - malformed SCRAM/SASL rejection, nonce mismatch rejection, and server

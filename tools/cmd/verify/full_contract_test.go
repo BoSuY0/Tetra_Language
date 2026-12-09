@@ -15,7 +15,7 @@ import (
 	"tetra_language/tools/internal/verify/testallplan"
 )
 
-const fullFixtureSource = "examples/smoke/basic/hello.tetra"
+const fullFixtureSource = "examples/cli/smoke/basic/hello.tetra"
 
 func fullContractRepo(t *testing.T) (string, string) {
 	t.Helper()
@@ -113,7 +113,7 @@ func TestFullContractPlanRejectsCandidateDrift(t *testing.T) {
 			writeAcceptFile(t, root, fullFixtureSource, "return 55 without exercising the fixture")
 		}},
 		{"added fixture", "unknown fixture input", func(t *testing.T, root string) {
-			writeAcceptFile(t, root, "examples/smoke/basic/unknown.tetra", "extra case")
+			writeAcceptFile(t, root, "examples/cli/smoke/basic/unknown.tetra", "extra case")
 		}},
 		{"removed oracle", "missing approved oracle input", func(t *testing.T, root string) {
 			if err := os.Remove(filepath.Join(root, "lib/arithmetic_test.go")); err != nil {

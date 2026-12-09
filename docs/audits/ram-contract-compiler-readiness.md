@@ -34,25 +34,25 @@ quick CI coverage:
 -Command:
 
   ```sh
-  go test -buildvcs=false ./tools/cmd/validate-ram-contract-release -run 'CrossFile|Heap|Copy|'\
+  go test -buildvcs=false ./tools/internal/repocmd/validate-ram-contract-release -run 'CrossFile|Heap|Copy|'\
   'Grade|Row' -count=1
   ```
 -Command:
 
   ```sh
-  go test -buildvcs=false ./compiler/internal/ramcontract \
-    ./tools/cmd/validate-ram-contract-report -run 'RAMContract|Blocker|'\
+  go test -buildvcs=false ./compiler/driver/ramcontract \
+    ./tools/internal/repocmd/validate-ram-contract-report -run 'RAMContract|Blocker|'\
   'Enforce|Report' -count=1
   ```
-- `go test -buildvcs=false ./compiler/internal/proof ./compiler/internal/ramcontract -count=1`
+- `go test -buildvcs=false ./compiler/ir/proof ./compiler/driver/ramcontract -count=1`
 -Command:
 
   ```sh
-  go test -buildvcs=false ./tools/cmd/validate-ram-contract-report \
-  ./tools/cmd/validate-memory-grade-report ./tools/cmd/validate-proof-store-summary \
-  ./tools/cmd/validate-validation-pipeline-coverage ./tools/cmd/validate-heap-blockers \
-  ./tools/cmd/validate-copy-blockers ./tools/cmd/validate-ram-contract-release \
-  ./tools/cmd/ram-contract-fuzz-short ./tools/cmd/validate-ram-contract-fuzz-oracle -count=1
+  go test -buildvcs=false ./tools/internal/repocmd/validate-ram-contract-report \
+  ./tools/internal/repocmd/validate-memory-grade-report ./tools/internal/repocmd/validate-proof-store-summary \
+  ./tools/internal/repocmd/validate-validation-pipeline-coverage ./tools/internal/repocmd/validate-heap-blockers \
+  ./tools/internal/repocmd/validate-copy-blockers ./tools/internal/repocmd/validate-ram-contract-release \
+  ./tools/internal/repocmd/ram-contract-fuzz-short ./tools/internal/repocmd/validate-ram-contract-fuzz-oracle -count=1
   ```
 -Command:
 
@@ -85,7 +85,7 @@ directory to avoid stale artifact reuse:
 
   ```sh
   GOCACHE="$PWD/.cache/go-build-p08-doc-refresh" GOTMPDIR="$PWD/.cache/go-tmp-p08-doc-refresh" \
-  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
   ```
 - `git diff --check`
 

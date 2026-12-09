@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeGrowthOfOwnedCollectionBacking(t *testing.T) {
@@ -17,7 +17,7 @@ func TestNativeGrowthOfOwnedCollectionBacking(t *testing.T) {
 	}
 	for _, lane := range []string{"normal", "optimized", "auto"} {
 		t.Run(lane, func(t *testing.T) {
-			entry := testkit.RepoPath(t, "examples", "stdlib", "collection_growth.tetra")
+			entry := testkit.RepoPath(t, "examples", "cli", "stdlib", "collection_growth.tetra")
 			output := filepath.Join(t.TempDir(), "collection-growth")
 			opt := compiler.BuildOptions{
 				Jobs: 1, ReleaseOptimize: lane == "optimized", MemoryRuntimeV2: lane != "auto",

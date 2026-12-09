@@ -68,24 +68,24 @@ prepare_report_dir() {
 prepare_report_dir
 
 ./tetra smoke --target wasm32-wasi --run=false --report "$report_dir/wasi-artifact.json"
-go run ./tools/cmd/validate-wasm-imports --target wasm32-wasi --report \
+go run ./tools/cmd/repo validate-wasm-imports --target wasm32-wasi --report \
   "$report_dir/wasi-artifact.json"
 ./tetra smoke --target wasm32-wasi --run=true --report "$report_dir/wasi-runtime.json"
 
 ./tetra smoke --target wasm32-web --run=false --report "$report_dir/web-artifact.json"
-go run ./tools/cmd/validate-wasm-imports --target wasm32-web --report \
+go run ./tools/cmd/repo validate-wasm-imports --target wasm32-web --report \
   "$report_dir/web-artifact.json"
 ./tetra smoke --target wasm32-web --run=true --report "$report_dir/web-runtime.json"
 
-bash scripts/release/v1_0/wasi-smoke.sh --report "$report_dir/wasi-smoke.json"
-bash scripts/release/v1_0/web-smoke.sh --report "$report_dir/web-smoke.json"
-go run ./tools/cmd/validate-web-ui-smoke --report "$report_dir/web-smoke.json"
+bash scripts/release/wasi-smoke.sh --report "$report_dir/wasi-smoke.json"
+bash scripts/release/web-smoke.sh --report "$report_dir/web-smoke.json"
+go run ./tools/cmd/repo validate-web-ui-smoke --report "$report_dir/web-smoke.json"
 
 bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir "$report_dir"
-go run ./tools/cmd/validate-native-ui-runtime --report "$report_dir/native-ui-linux-x64.json"
+go run ./tools/cmd/repo validate-native-ui-runtime --report "$report_dir/native-ui-linux-x64.json"
 
 bash scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir "$report_dir"
-go run ./tools/cmd/validate-ui-production-runtime --report \
+go run ./tools/cmd/repo validate-ui-production-runtime --report \
   "$report_dir/ui-production-runtime-linux-x64.json"
 
 summary_path="$report_dir/wasm-ui-gui-production-gate.json"
@@ -110,9 +110,9 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "post-v0.4 WASM/UI/GUI production gate report dir: $report_dir"
 echo "required artifact: $artifact_id"

@@ -47,9 +47,9 @@ backend classification, not native eligibility:
   `backend_path="stack"`, `category="unsupported_effect_runtime_call"`,
   and `detail="ir_kind=49"`.
 
-The IR enum evidence in `compiler/internal/ir/ir.go` identifies this first
+The IR enum evidence in `compiler/ir/model/ir.go` identifies this first
 reported blocker as `IRIslandNew` in the island IR block. The current
-classifier in `compiler/internal/buildreports/backend.go` treats
+classifier in `compiler/driver/buildreports/backend.go` treats
 `IRIslandNew`, `IRIslandMakeSliceU8`, `IRIslandMakeSliceU16`,
 `IRIslandMakeSliceI32`, and `IRIslandFree` as generic effect-runtime IR kinds.
 The same file separately maps island IR kinds to the `island_allocator`

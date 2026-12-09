@@ -1,0 +1,126 @@
+module examples.cli.stdlib.owned_text
+
+import lib.core.cli as cli
+import lib.core.os as os
+import lib.core.string as text
+
+func same(actual: borrow String, expected: borrow String) -> Bool:
+    if actual.len != expected.len:
+        return false
+    unsafe:
+        let bytes = actual.ptr as *const u8
+        var i: Int = 0
+        for byte in expected:
+            if __method.read(bytes.offset(i as isize)) != byte:
+                return false
+            i += 1
+    return true
+
+func string_checks() -> Int
+uses alloc, mem:
+    let source = "é:é::🦊:"
+    var bytes = core.make_u8(source.len)
+    core.string_copy_into(source, bytes)
+    let copy = text.from_utf8(bytes)
+    bytes[0] = 97
+    if copy.status != 0 || !same(copy.value, source):
+        return 1
+    core.string_copy_into(source, bytes)
+    let joined = text.concat("x", "🦊")
+    if joined.status != 0 || !same(joined.value, "x🦊"):
+        return 2
+    var marker = core.make_u8(1)
+    marker[0] = 58
+    var replacement = core.make_u8(2)
+    core.string_copy_into("é", replacement)
+    let result = text.replace(bytes, marker, replacement)
+    if result.status != 0 || !same(result.value, "ééééé🦊é"):
+        return 3
+    let nothing = core.make_u8(0)
+    let cleared = text.replace(marker, marker, nothing)
+    if cleared.status != 0 || cleared.value.len != 0:
+        return 4
+    let gap = text.replace(replacement, nothing, marker)
+    if gap.status != 0 || !same(gap.value, ":é:"):
+        return 5
+    let a = text.next_split(bytes, marker, 0)
+    let b = text.next_split(bytes, marker, a.next)
+    let c = text.next_split(bytes, marker, b.next)
+    let d = text.next_split(bytes, marker, c.next)
+    let e = text.next_split(bytes, marker, d.next)
+    if a.text.end != 2 || b.text.end != 5 || c.text.start != c.text.end || d.text.end != 11:
+        return 6
+    if e.next != -1 || e.text.start != e.text.end:
+        return 7
+    let unicode = text.next_split(replacement, nothing, 0)
+    if unicode.next != -1 || unicode.text.end != 2:
+        return 8
+    var buffer = text.new()
+    if !text.push_str(buffer, source):
+        return 9
+    let owned_buffer = text.to_string(buffer)
+    if owned_buffer.status != 0 || !same(owned_buffer.value, source):
+        return 10
+    return 0
+
+func invalid_string() -> Int
+uses alloc, mem:
+    var bytes = core.make_u8(2)
+    bytes[0] = 0xc0
+    bytes[1] = 0x80
+    return text.from_utf8(bytes).status
+
+func flags() -> Int
+uses alloc, io, mem:
+    var bytes = core.make_u8(16384)
+    let size = os.args_into(bytes)
+    if size < 0i64:
+        return 21
+    let length = size as Int
+    var parsed = cli.parse(bytes, length)
+    let mode = cli.next_token(parsed, bytes, length)
+    if mode.kind != cli.LONG_FLAG || !cli.equals(bytes, mode.name, "mode"):
+        return 22
+    let empty = cli.take_value(parsed, mode, bytes, length)
+    if empty.kind != cli.ARGUMENT || empty.length != 0:
+        return 23
+    let short_a = cli.next_token(parsed, bytes, length)
+    let short_b = cli.next_token(parsed, bytes, length)
+    if short_a.kind != cli.SHORT_FLAG || !cli.equals(bytes, short_a.name, "a"):
+        return 24
+    if short_b.kind != cli.SHORT_FLAG || !cli.equals(bytes, short_b.name, "b"):
+        return 25
+    let value = cli.take_value(parsed, short_b, bytes, length)
+    if !cli.equals(bytes, value, "value"):
+        return 26
+    let limit = cli.next_token(parsed, bytes, length)
+    if limit.kind != cli.LONG_FLAG || !cli.equals(bytes, limit.name, "limit"):
+        return 27
+    let number = cli.take_value(parsed, limit, bytes, length)
+    if !cli.equals(bytes, number, "-11"):
+        return 28
+    let missing = cli.next_token(parsed, bytes, length)
+    if cli.take_value(parsed, missing, bytes, length).kind != cli.MISSING_VALUE:
+        return 29
+    let literal = cli.next_token(parsed, bytes, length)
+    if literal.kind != cli.ARGUMENT || !cli.equals(bytes, literal.name, "--literal"):
+        return 30
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    let args = os.args()
+    if args.len == 0:
+        return 77
+    if args.len != 11 || args[0].len == 0 || !same(args[7], "--literal"):
+        return 31
+    if !same(args[8], "🦊") || args[9].len != 0 || args[10].len != 8192:
+        return 32
+    if core.f64_bits(core.f64_from_bits(0x8000000000000000u64)) != 0x8000000000000000u64:
+        return 33
+    if invalid_string() != text.INVALID_UTF8:
+        return 35
+    let status = string_checks()
+    if status != 0:
+        return status
+    return flags()

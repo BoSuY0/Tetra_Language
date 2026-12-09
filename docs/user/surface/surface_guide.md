@@ -81,15 +81,15 @@ The current polished Block-only example set is release-gated by
 `scripts/release/surface/surface-headless-block-system-smoke.sh`, which now also writes
 `surface-block-examples.json`. These examples show visual grammar, not a new widget layer:
 
-- `examples/surface/block_apps/surface_block_command_palette.tetra`: command-center overlay,
+- `examples/apps/surface/block_apps/surface_block_command_palette.tetra`: command-center overlay,
   editable query field, and command rows as configured Blocks.
-- `examples/surface/block_apps/surface_block_project_dashboard.tetra`: sidebar-like navigation,
+- `examples/apps/surface/block_apps/surface_block_project_dashboard.tetra`: sidebar-like navigation,
   metric panels, and action affordances as Block layout/paint/state recipes.
-- `examples/surface/block_apps/surface_block_settings.tetra`: label relationships, editable fields,
+- `examples/apps/surface/block_apps/surface_block_settings.tetra`: label relationships, editable fields,
   and action controls as Block input/accessibility metadata.
-- `examples/surface/block_apps/surface_block_editor_shell.tetra`: editor shell, tabs, scrollable
+- `examples/apps/surface/block_apps/surface_block_editor_shell.tetra`: editor shell, tabs, scrollable
   code area, and selected line treatment as Block composition.
-- `examples/surface/block_apps/surface_block_glass_panel.tetra`: glass overlay/control-center
+- `examples/apps/surface/block_apps/surface_block_glass_panel.tetra`: glass overlay/control-center
   treatment through layered paint, assets, state, and motion.
 
 Each scene uses `lib.core.block` directly, includes dark/light theme tokens,
@@ -119,11 +119,11 @@ those recipes into `Block` values. It does not add new core widget primitives or
 
 The current Morph examples are:
 
-- `examples/surface/morph_core/surface_morph_command_palette.tetra`
-- `examples/surface/morph_core/surface_morph_project_dashboard.tetra`
-- `examples/surface/morph_core/surface_morph_settings.tetra`
-- `examples/surface/morph_core/surface_morph_editor_shell.tetra`
-- `examples/surface/morph_core/surface_morph_glass_panel.tetra`
+- `examples/apps/surface/morph_core/surface_morph_command_palette.tetra`
+- `examples/apps/surface/morph_core/surface_morph_project_dashboard.tetra`
+- `examples/apps/surface/morph_core/surface_morph_settings.tetra`
+- `examples/apps/surface/morph_core/surface_morph_editor_shell.tetra`
+- `examples/apps/surface/morph_core/surface_morph_glass_panel.tetra`
 
 They build command palette, dashboard, settings, editor shell, and glass-panel scenes through Morph
 recipes before the recipes become `Block` graph evidence.
@@ -164,23 +164,23 @@ owns the component tree, hit testing, state updates, drawing rules, and layout. 
 component-model evidence covers text input dispatch through `event_text_input`, `text_len`, and host
 bytes copied into a caller-owned `[]u8`. The Linux-x64 event queue is deterministic for smoke
 evidence: pointer, key, resize, text, then close.
-`examples/surface/runtime/surface_textbox_app.tetra` proves the first pure-Tetra TextBox layer:
+`examples/apps/surface/runtime/surface_textbox_app.tetra` proves the first pure-Tetra TextBox layer:
 click focus, Tab focus changes, focused keyboard routing, byte-buffer insertion, caret movement,
 backspace/delete, resize focus preservation, and visible framebuffer updates.
-`examples/surface/release/surface_release_text_input.tetra` is the separate
+`examples/apps/surface/release/surface_release_text_input.tetra` is the separate
 `production-text-input-v1` baseline for invalid UTF-8 rejection, multiline byte storage, selection
 copy/paste, host clipboard read/write, and IME/composition lifecycle traces. Full String-level IME
 editing, rich text, bidi shaping, and grapheme-cluster caret movement remain nonclaims.
-`examples/surface/toolkit/surface_tree_app.tetra` layers the next experimental milestone on top: a
+`examples/apps/surface/toolkit/surface_tree_app.tetra` layers the next experimental milestone on top: a
 Tetra-owned `ComponentTree`/`TreeNode` model built through `lib.core.component` helpers, with stable
 IDs, helper-owned parent/child links, tree hit testing, root-to-leaf dispatch paths, focus order,
 TextBox text routing, Button action routing, resize relayout, and changed RGBA frame evidence.
-`examples/surface/toolkit/surface_toolkit_form.tetra` adds the first reusable toolkit layer on top
+`examples/apps/surface/toolkit/surface_toolkit_form.tetra` adds the first reusable toolkit layer on top
 of that helper API. It imports `lib.core.widgets`, builds a
 Panel/Column/Text/TextBox/Row/Button/StatusText form with ordinary Tetra structs, and proves click
 focus, text editing, Submit/Reset actions, status updates, resize relayout, and changed frames.
 It makes no DOM UI, no user JS, no platform-widget layer, and no production-toolkit claim.
-`examples/surface/toolkit/surface_accessibility_settings.tetra` adds the first accessibility
+`examples/apps/surface/toolkit/surface_accessibility_settings.tetra` adds the first accessibility
 metadata tree over the same toolkit. It imports `lib.core.accessibility` and `lib.core.widgets`,
 builds a Panel/Column settings form with labels, TextBoxes, Save/Reset Buttons, and StatusText, and
 proves roles, label relationships, values, states, bounds, focus order, reading order, actions,
@@ -311,7 +311,7 @@ For the product-slice flagship app, run the same verified script with an explici
 ```text
 bash scripts/release/surface/surface-package-smoke.sh \
   --report-dir reports/surface-product-slice/package \
-  --source examples/surface/migration/surface_migration_tetra_control_center.tetra \
+  --source examples/apps/surface/migration/surface_migration_tetra_control_center.tetra \
   --app-id studio-shell \
   --app-title "Tetra Studio Shell" \
   --expected-exit-code 5
@@ -409,11 +409,11 @@ shell open-url, remote asset fetching, signing, notarization, automatic runtime 
 update fetching, and unsupported Electron speed comparisons remain nonclaims until target evidence
 exists.
 
-Use `examples/surface/release/surface_release_counter.tetra`,
-`examples/surface/release/surface_release_form.tetra`,
-`examples/surface/release/surface_release_text_input.tetra`, and
-`examples/surface/release/surface_release_accessibility.tetra` as the release-supported examples.
-Use `examples/surface/toolkit/surface_linux_app_shell_notes.tetra` only for the scoped Linux
+Use `examples/apps/surface/release/surface_release_counter.tetra`,
+`examples/apps/surface/release/surface_release_form.tetra`,
+`examples/apps/surface/release/surface_release_text_input.tetra`, and
+`examples/apps/surface/release/surface_release_accessibility.tetra` as the release-supported examples.
+Use `examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra` only for the scoped Linux
 app-shell subset. Older `surface_toolkit_*` and `surface_accessibility_settings` examples remain
 experimental regression evidence.
 
@@ -435,7 +435,7 @@ gates, and three component-tree API hardening gates, plus minimal toolkit, toolk
 accessibility metadata gates into one report directory, revalidates every report, and writes plus
 validates the final artifact hash manifest.
 
-It writes a `tetra.surface.runtime.v1` report for `examples/surface/runtime/surface_counter.tetra`
+It writes a `tetra.surface.runtime.v1` report for `examples/apps/surface/runtime/surface_counter.tetra`
 and validates that the report has executable process evidence, deterministic host-provided pointer
 event handling, a `count` state transition, distinct pre-event and post-event RGBA frame checksums,
 and positive `host-provided pointer event dispatch`, `pre/post event frame sequence`,
@@ -487,7 +487,7 @@ The Linux-x64 real-window evidence entrypoint is:
 bash scripts/release/surface/surface-linux-x64-real-window-smoke.sh
 ```
 
-That gate builds and runs `examples/surface/runtime/surface_window_counter.tetra`, a pure-Tetra
+That gate builds and runs `examples/apps/surface/runtime/surface_window_counter.tetra`, a pure-Tetra
 counter/button app that opens a Surface, draws into a framebuffer, consumes click and key events,
 handles resize without breaking layout, consumes a small host text payload, presents an updated
 frame, and exits through close. The gate also opens a real Wayland shm Linux window through the
@@ -501,7 +501,7 @@ The Linux-x64 app-shell subset entrypoint is:
 bash scripts/release/surface/surface-linux-x64-release-app-shell-smoke.sh
 ```
 
-That gate builds `examples/surface/toolkit/surface_linux_app_shell_notes.tetra`, opens the target
+That gate builds `examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra`, opens the target
 Linux Surface path, writes `surface-linux-x64-release-app-shell.json`, and validates
 `tetra.surface.linux-app-shell.v1` evidence. The accepted subset is lifecycle open/close/reopen, two
 presented notes windows, resize/DPI/cursor traces, clipboard read/write, IME composition
@@ -528,7 +528,7 @@ The wasm32-web starter evidence entrypoint is:
 bash scripts/release/surface/surface-wasm32-web-smoke.sh
 ```
 
-That gate builds `examples/surface/runtime/surface_counter.tetra` as pure Tetra for `wasm32-web`,
+That gate builds `examples/apps/surface/runtime/surface_counter.tetra` as pure Tetra for `wasm32-web`,
 validates the exact `tetra_surface_host_v1.__tetra_surface_*` import allowlist, checks the
 compiler-owned `.mjs` loader, runs the module through `scripts/tools/web_run_module.mjs`, emits a
 `surface-wasm32-web` `tetra.surface.runtime.v1` report, and accepts the compiler-owned loader while
@@ -546,7 +546,7 @@ The wasm32-web browser canvas/input evidence entrypoint is:
 bash scripts/release/surface/surface-wasm32-web-browser-canvas-smoke.sh
 ```
 
-That gate builds `examples/surface/runtime/surface_browser_counter.tetra` as pure Tetra for
+That gate builds `examples/apps/surface/runtime/surface_browser_counter.tetra` as pure Tetra for
 `wasm32-web`, validates the `tetra_surface_host_v1.__tetra_surface_*` import allowlist, launches a
 real Chromium-compatible browser, opens an `HTMLCanvasElement`, presents Tetra-owned RGBA
 framebuffer bytes, reads the canvas pixels back, and dispatches pointer, key, resize, and text
@@ -565,7 +565,7 @@ bash scripts/release/surface/surface-linux-x64-real-window-text-focus-input-smok
 bash scripts/release/surface/surface-wasm32-web-browser-canvas-text-focus-input-smoke.sh
 ```
 
-Those gates build `examples/surface/runtime/surface_textbox_app.tetra`. The browser-canvas gate
+Those gates build `examples/apps/surface/runtime/surface_textbox_app.tetra`. The browser-canvas gate
 dispatches real browser pointer, `beforeinput`, ArrowLeft, Backspace, Delete, Tab, Space, and resize
 events through the compiler-owned Surface host; the headless and linux real-window reports carry the
 same strict TextBox focus/text/caret/edit evidence.
@@ -581,7 +581,7 @@ bash scripts/release/surface/surface-linux-x64-real-window-component-tree-api-sm
 bash scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-api-smoke.sh
 ```
 
-Those gates build `examples/surface/toolkit/surface_tree_app.tetra`. The app is intentionally small:
+Those gates build `examples/apps/surface/toolkit/surface_tree_app.tetra`. The app is intentionally small:
 `TreeApp -> Column -> TextLabel/TextBox/Row -> SubmitButton/ResetButton`. The Tetra app owns the
 component tree and ordinary component structs; the host only delivers pointer/key/text/resize events
 and presents RGBA bytes. The component-tree reports record tree node IDs, parent IDs, child
@@ -605,7 +605,7 @@ bash scripts/release/surface/surface-linux-x64-real-window-minimal-toolkit-smoke
 bash scripts/release/surface/surface-wasm32-web-browser-canvas-minimal-toolkit-smoke.sh
 ```
 
-Those gates build `examples/surface/toolkit/surface_toolkit_form.tetra`. The app imports
+Those gates build `examples/apps/surface/toolkit/surface_toolkit_form.tetra`. The app imports
 `lib.core.widgets` and uses reusable helpers for Panel, Column, Text, TextBox, Row, and Button
 construction instead of defining demo-local widgets or manually writing tree structural fields.
 Reports include `tetra.surface.toolkit.v1`, `toolkit_level = minimal-widgets-v1`,
@@ -623,7 +623,7 @@ bash scripts/release/surface/surface-linux-x64-real-window-toolkit-reuse-smoke.s
 bash scripts/release/surface/surface-wasm32-web-browser-canvas-toolkit-reuse-smoke.sh
 ```
 
-Those gates build `examples/surface/toolkit/surface_toolkit_settings.tetra`. The app uses the same
+Those gates build `examples/apps/surface/toolkit/surface_toolkit_settings.tetra`. The app uses the same
 `lib.core.widgets` helpers across a second shape with `NameTextBox`, `EmailTextBox`, `SaveButton`,
 `ResetButton`, and `StatusText`. Reports use `toolkit_level = toolkit-reuse-v1` and prove
 multi-TextBox focus traversal, focused-only byte-buffer text routing, Save/Reset keyboard actions,
@@ -639,7 +639,7 @@ bash scripts/release/surface/surface-linux-x64-real-window-accessibility-metadat
 bash scripts/release/surface/surface-wasm32-web-browser-canvas-accessibility-metadata-smoke.sh
 ```
 
-Those gates build `examples/surface/toolkit/surface_accessibility_settings.tetra`. The app uses
+Those gates build `examples/apps/surface/toolkit/surface_accessibility_settings.tetra`. The app uses
 `lib.core.widgets` for the ComponentTree shape and `lib.core.accessibility` for stable metadata
 helpers. Reports add `accessibility_tree.schema = tetra.surface.accessibility-tree.v1` with
 `accessibility_level = metadata-tree-v1`, `module = lib.core.accessibility`,
@@ -784,10 +784,10 @@ experimental reusable `lib.core.widgets` layer, but it still does not provide pr
 `production-text-input-v1` gate and makes no rich text, no bidi shaping, and no platform
 accessibility integration claim.
 
-The static component fixture is `examples/surface/runtime/surface_component_counter.tetra`. It
+The static component fixture is `examples/apps/surface/runtime/surface_component_counter.tetra`. It
 composes `CounterApp` and `CounterButton` as ordinary structs with `measure`, `layout`, `draw`,
 `event`, `focus`, `text_input`, and `accessibility_role` methods, then uses `lib.core.component`
-helpers for rectangle layout. The main `examples/surface/runtime/surface_counter.tetra` runtime
+helpers for rectangle layout. The main `examples/apps/surface/runtime/surface_counter.tetra` runtime
 smoke now uses the same static ability shape for `CounterApp` and its `CounterButton` child, and
 `tetra.surface.runtime.v1` reports record `measure`, `layout`, `draw`, `event`, `focus`, `text`,
 `accessibility`, parent/child hierarchy, measured component bounds, root-to-child `dispatch_path`
@@ -795,17 +795,17 @@ entries, child-target event evidence, scalar text-input state evidence, and host
 The validator now rejects child dispatch evidence where the reported pointer event does not hit the
 target component bounds.
 
-`examples/surface/runtime/surface_text_input.tetra` adds a smaller TextBox fixture. It is still pure
+`examples/apps/surface/runtime/surface_text_input.tetra` adds a smaller TextBox fixture. It is still pure
 Tetra: the host copies deterministic text payload bytes into the component-owned `[]u8` buffer, and
 the user-defined `TextBox` accepts those bytes through its `text_input` method before drawing a
 Surface frame. This is byte-buffer text input evidence; the stricter release text-input example
 covers the scoped clipboard/composition baseline, while full String-level IME editing, rich text,
 bidi shaping, and grapheme-cluster caret movement remain nonclaims.
-`examples/surface/runtime/surface_textbox_app.tetra` is the editable milestone fixture: a Tetra
+`examples/apps/surface/runtime/surface_textbox_app.tetra` is the editable milestone fixture: a Tetra
 `FocusManager` routes click/Tab focus between `TextBox` and `SubmitButton`, keyboard input goes only
 to the focused component, text bytes insert into component-owned storage, caret/backspace/delete
 mutate the buffer, and resize preserves the focused component before the app redraws.
-`examples/surface/toolkit/surface_tree_app.tetra` is the component-tree milestone fixture. It uses
+`examples/apps/surface/toolkit/surface_tree_app.tetra` is the component-tree milestone fixture. It uses
 `ComponentTree` helper calls for root/child construction, focus state, Column/Row layout, hit
 testing, root-to-leaf pointer dispatch paths, exact
 `TextBox -> SubmitButton -> ResetButton -> TextBox` focus cycling, focused TextBox text insertion,
@@ -815,12 +815,12 @@ experimental component-tree helper evidence, not a full dynamic trait-object lis
 String/IME editor evidence. It makes no rich text, no bidi shaping, no platform accessibility
 integration, and no production browser evidence claim.
 Linux-x64 real-window counter evidence is covered separately by
-`examples/surface/runtime/surface_window_counter.tetra`; wasm32-web browser canvas/input counter
-evidence is covered separately by `examples/surface/runtime/surface_browser_counter.tetra`.
-`examples/surface/toolkit/surface_toolkit_form.tetra` is the minimal toolkit milestone fixture: it
+`examples/apps/surface/runtime/surface_window_counter.tetra`; wasm32-web browser canvas/input counter
+evidence is covered separately by `examples/apps/surface/runtime/surface_browser_counter.tetra`.
+`examples/apps/surface/toolkit/surface_toolkit_form.tetra` is the minimal toolkit milestone fixture: it
 uses `lib.core.widgets` helpers over `ComponentTree` for a form tree, records
 `tetra.surface.toolkit.v1` evidence, and remains experimental minimal-widget evidence rather than a
-production toolkit claim. `examples/surface/toolkit/surface_accessibility_settings.tetra` is the
+production toolkit claim. `examples/apps/surface/toolkit/surface_accessibility_settings.tetra` is the
 accessibility metadata tree milestone fixture: it uses `lib.core.widgets` and
 `lib.core.accessibility` helpers for the settings form metadata tree, records
 `tetra.surface.accessibility-tree.v1` evidence, and remains experimental metadata-only accessibility
@@ -834,16 +834,16 @@ shape in parallel.
 
 Current migration examples:
 
-- `examples/surface/migration/surface_migration_ui_web_smoke.tetra`
-- `examples/surface/migration/surface_migration_ui_native_shell_smoke.tetra`
-- `examples/surface/migration/surface_migration_dogfood_web_ui.tetra`
-- `examples/surface/migration/surface_migration_tetra_control_center.tetra`
+- `examples/apps/surface/migration/surface_migration_ui_web_smoke.tetra`
+- `examples/apps/surface/migration/surface_migration_ui_native_shell_smoke.tetra`
+- `examples/apps/surface/migration/surface_migration_dogfood_web_ui.tetra`
+- `examples/apps/surface/migration/surface_migration_tetra_control_center.tetra`
 
 These examples replace `state`/`view` metadata with ordinary Tetra structs, `draw` methods, `event`
 methods, local `surface.Event` values, and `draw.DrawContext` frame rendering. They are part of the
 native smoke matrix and currently exit `2`, `11`, `3`, and `5` respectively through the Linux-x64
 Surface Host ABI; they are not yet Linux-x64 real-window or wasm Surface promotion evidence. New
 experimental examples should prefer Surface now that
-`examples/surface/runtime/surface_counter.tetra`, the headless smoke path, the Linux-x64 starter
+`examples/apps/surface/runtime/surface_counter.tetra`, the headless smoke path, the Linux-x64 starter
 smoke path, the Linux-x64 real-window smoke path, and the wasm32-web starter plus browser
 canvas/input smoke paths are available, with TextBox focus/text input gates layered on top.

@@ -1,0 +1,20 @@
+module examples.cli.stdlib.math_real
+
+import lib.core.math.real as math
+
+func main() -> Int:
+    if math.floor_f64(-1.25) != -2.0 || math.ceil_f32(1.25f32) != 2.0f32:
+        return 1
+    if math.round_f64(-0.5) != -1.0 || 1.0 / math.round_f64(-0.25) > 0.0:
+        return 2
+    if math.sqrt_f64(144.0) != 12.0 || math.sqrt_f32(0.25f32) != 0.5f32:
+        return 3
+    let root = math.sqrt_f64(2.0)
+    if math.abs_f64(root * root - 2.0) > 0.000000000000001:
+        return 4
+    let invalid = math.sqrt_f64(-1.0)
+    if invalid == invalid:
+        return 5
+    if math.exp_f64(0.0) != 1.0 || math.log_f64(1.0) != 0.0 || math.tan_f64(0.0) != 0.0:
+        return 6
+    return 0

@@ -4,7 +4,7 @@ Status: P17.4 progress audit for the Ideal Master Plan.
 
 ## Summary
 
-`compiler/internal/opt.PGOLTOTargetCPUCoverage()` emits schema
+`compiler/opt/passes.PGOLTOTargetCPUCoverage()` emits schema
 `tetra.optimizer.pgo_lto_target_cpu.v1` for the P17.4 target list. The current
 bounded slice adds `tetra.optimizer.profile.v1`, a canonical JSON profile
 collection format with schema validation, deterministic function/counter
@@ -366,7 +366,7 @@ decoding reject negative unsigned counts.
 
 ## Optimizer Input
 
-`Options.ProfileInput` is internal to `compiler/internal/opt`. `RunWithOptions`
+`Options.ProfileInput` is internal to `compiler/opt/passes`. `RunWithOptions`
 validates the profile with the same v1 schema, records a stable profile digest,
 and attaches the evidence to each pass report. Passes must declare
 `profile_input_policy`; the registered optimizer passes currently use `unused`.
@@ -379,7 +379,7 @@ validation hook and negative tests before promotion.
 
 ## Target Feature Model
 
-`compiler/internal/backend/x64.CodegenOptions` now has an internal
+`compiler/codegen/backend/x64.CodegenOptions` now has an internal
 `TargetFeatures` field and evidence helpers. The zero value resolves to a
 portable baseline. For 64-bit register x64/x32 targets, that baseline includes
 `sse2`; for 32-bit register targets it records no SIMD feature. Explicit
@@ -531,7 +531,7 @@ safe-semantics change.
 
 ## Incremental Module Summary
 
-`compiler/internal/cache.IncrementalModuleSummary` records
+`compiler/driver/cache.IncrementalModuleSummary` records
 `tetra.incremental.module_summary.v1` JSON evidence for a module's source hash,
 dependency hash, public API hash, external callee/type dependency names, and
 validation rows. The dependency hash contract uses the same
@@ -544,7 +544,7 @@ set to `true`.
 
 ## Safe-Semantics Closure
 
-`compiler/internal/opt.PGOLTOTargetCPUSafeSemanticsClosure()` records the final
+`compiler/opt/passes.PGOLTOTargetCPUSafeSemanticsClosure()` records the final
 P17.4 safe-semantics evidence. It accepts the P17.4 coverage matrix only when
 all rows are `implemented_narrow`, all rows report
 `changes_safe_semantics=false`, no row has missing facts, and each row preserves

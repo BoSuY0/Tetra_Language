@@ -15,14 +15,14 @@ is fast rebuild evidence with no hot reload claim.
 tetra new surface-app --template dashboard <dir>
 tetra check <dir>
 tetra surface dev \
-  --source examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra \
+  --source examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra \
   --target linux-x64 \
   --out-dir <report-dir>/dev-artifacts \
   --report <report-dir>/surface-dev-workflow.json \
   --change-file token:packages/tetra-surface/lib/core/morph/morph.tetra \
   --change-file recipe:packages/tetra-surface/lib/core/morph/morph.tetra \
-  --change-file source:examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra
-go run -buildvcs=false ./tools/cmd/validate-surface-dev-workflow \
+  --change-file source:examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra
+go run -buildvcs=false ./tools/cmd/repo validate-surface-dev-workflow \
   --report <report-dir>/surface-dev-workflow.json
 tetra surface package <dir> -o <report-dir>/surface-desk.tdx
 ```

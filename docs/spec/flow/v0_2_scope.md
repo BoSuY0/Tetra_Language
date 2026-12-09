@@ -47,10 +47,10 @@ The archived `v0.2.0` release truth was valid only when:
 
 - `go test ./compiler/... ./cli/... ./tools/... -count=1`
 - `bash scripts/ci/test-all.sh --quick`
-- `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+- `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
 - `git diff --check`
 - Epic 08 focused gate:
-  `go test ./compiler/internal/lower ./compiler -run
+  `go test ./compiler/ir/lower ./compiler -run
   "Lower|IR|Verify|Unsupported|Loop|Task|Actor|UI|Unsafe" -count=1`
 - final gate:
   `TETRA_SECURITY_REVIEW_SIGNOFF=<path> bash scripts/release/v0_2_0/gate.sh --report-dir <dir>`

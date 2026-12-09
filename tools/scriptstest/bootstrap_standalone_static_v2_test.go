@@ -225,7 +225,7 @@ func TestStandaloneStaticHostV2SelectedPackageOutputMatchesParser(t *testing.T) 
 			root,
 			task,
 			inventory,
-			"compiler/internal/runtimeobjecttrust/generated_linux_x64_standalone_static_v2.go",
+			"compiler/runtime/runtimeobjecttrust/generated_linux_x64_standalone_static.go",
 			runtime.GOROOT(),
 		)
 		_, err := command.CombinedOutput()

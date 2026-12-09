@@ -51,7 +51,7 @@ reports/ui-toolkit-core`
 
 The required smoke report is `reports/ui-toolkit-core/ui-toolkit-core.json` and is validated by:
 
-`go run ./tools/cmd/validate-ui-toolkit-core --report reports/ui-toolkit-core/ui-toolkit-core.json`
+`go run ./tools/cmd/repo validate-ui-toolkit-core --report reports/ui-toolkit-core/ui-toolkit-core.json`
 
 The validator rejects docs-only, metadata-only, preview-only, runtime-less, native-shell
 sidecar-only, web-only, build-only, fake, mock, placeholder, missing widget execution, missing event

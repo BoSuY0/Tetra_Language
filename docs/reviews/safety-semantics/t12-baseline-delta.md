@@ -41,7 +41,7 @@ go test -buildvcs=false ./compiler/tests/semantics -run 'CallableContractConsoli
 - **Command:**:
 
 ```sh
-go test -buildvcs=false ./compiler/internal/semantics/... -run 'CallableContract\|'\
+go test -buildvcs=false ./compiler/sema/semantics/... -run 'CallableContract\|'\
 'CaptureClassifier\|Callable\|'\
 'Closure' -count=10
 ```
@@ -50,7 +50,7 @@ go test -buildvcs=false ./compiler/internal/semantics/... -run 'CallableContract
 - **Command:**:
 
 ```sh
-go test -buildvcs=false ./compiler/internal/lower/callables/... -run 'CallableContract\|FnPtr\|'\
+go test -buildvcs=false ./compiler/ir/lower/callables/... -run 'CallableContract\|FnPtr\|'\
 'Handle\|ABI\|Capture' -count=10
 ```
   - **Result:** PASS
@@ -58,7 +58,7 @@ go test -buildvcs=false ./compiler/internal/lower/callables/... -run 'CallableCo
 - **Command:**:
 
 ```sh
-go test -buildvcs=false ./compiler/internal/memoryfacts/... -run 'Callable\|Capture\|Contract\|'\
+go test -buildvcs=false ./compiler/ir/memoryfacts/... -run 'Callable\|Capture\|Contract\|'\
 'MemoryFact\|EscapeKind' -count=10
 ```
   - **Result:** PASS
@@ -66,7 +66,7 @@ go test -buildvcs=false ./compiler/internal/memoryfacts/... -run 'Callable\|Capt
 - **Command:**:
 
 ```sh
-go test -buildvcs=false ./compiler/internal/allocplan -run 'CallableContractConsolidation\|'\
+go test -buildvcs=false ./compiler/ir/allocplan -run 'CallableContractConsolidation\|'\
 'Callable\|Capture\|Contract\|'\
 'MemoryFact\|EscapeKind' -count=10
 ```
@@ -75,21 +75,21 @@ go test -buildvcs=false ./compiler/internal/allocplan -run 'CallableContractCons
 - **Command:**:
 
 ```sh
-go test -buildvcs=false ./compiler/internal/t4iface -run 'Callable\|Contract\|T4I\|Interface\|'\
+go test -buildvcs=false ./compiler/sema/t4iface -run 'Callable\|Contract\|T4I\|Interface\|'\
 'Digest' -count=10
 ```
   - **Result:** PASS
 
-- **Command:** `go test -buildvcs=false ./compiler/internal/t4iface -count=5`
+- **Command:** `go test -buildvcs=false ./compiler/sema/t4iface -count=5`
   - **Result:** PASS
 
-- **Command:** `go test -buildvcs=false ./compiler/internal/format/tobj -count=5`
+- **Command:** `go test -buildvcs=false ./compiler/ir/format/tobj -count=5`
   - **Result:** PASS
 
 - **Command:**:
 
 ```sh
-go test -buildvcs=false ./compiler/internal/buildlink/... -run 'TOBJ\|Object\|Contract\|Digest\|'\
+go test -buildvcs=false ./compiler/driver/buildlink/... -run 'TOBJ\|Object\|Contract\|Digest\|'\
 'Link\|Symbol\|Interface' -count=5
 ```
   - **Result:** PASS
@@ -97,7 +97,7 @@ go test -buildvcs=false ./compiler/internal/buildlink/... -run 'TOBJ\|Object\|Co
 - **Command:**:
 
 ```sh
-go test -buildvcs=false ./compiler/internal/semantics/flow -run 'Await\|FlowState\|FixedPoint\|'\
+go test -buildvcs=false ./compiler/sema/semantics/flow -run 'Await\|FlowState\|FixedPoint\|'\
 'Join\|Digest' -count=5
 ```
   - **Result:** PASS
@@ -112,7 +112,7 @@ go test -buildvcs=false ./compiler/tests/semantics -run 'AsyncAwaitBoundary\|'\
 ```
   - **Result:** PASS
 
-- **Command:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+- **Command:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
   - **Result:** PASS
 
 - **Command:** `git diff --check`
@@ -183,7 +183,7 @@ They reproduced on `base_head` with the same failure classes.
   - **Reason and follow-up phase:** Same T09/T10 inherited flow fixed-point class. Follow-up: flow
     fixed point phase.
 
-- **Package/test class:** `compiler/internal/lower` / `TestVerifyProgramAcceptsLoweredControlFlow`
+- **Package/test class:** `compiler/ir/lower` / `TestVerifyProgramAcceptsLoweredControlFlow`
   - **Base result:** documented inherited flow fixed-point failure
   - **T12 result:** `line 10:5: flow fixed point did not converge`
   - **Classification:** inherited_baseline_failure

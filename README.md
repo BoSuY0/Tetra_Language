@@ -62,8 +62,8 @@ uses io:
 
 ```sh
 bash scripts/dev/bootstrap.sh
-./tetra check examples/flow/flow_hello.tetra
-./tetra build --target linux-x64 -o app examples/flow/flow_hello.tetra
+./tetra check examples/cli/flow/flow_hello.tetra
+./tetra build --target linux-x64 -o app examples/cli/flow/flow_hello.tetra
 ```
 
 `check` and `build` are the core user workflow: `check` gives the same
@@ -86,7 +86,7 @@ Hello from Flow!
 For a Linux x64 build with debug information, pass `-g` (or `--debug`):
 
 ```sh
-./tetra build -g --target linux-x64 -o app examples/flow/flow_hello.tetra
+./tetra build -g --target linux-x64 -o app examples/cli/flow/flow_hello.tetra
 gdb -ex 'break main' -ex run ./app
 ```
 
@@ -103,7 +103,7 @@ For scoped allocation, import `lib.core.allocator`. Implement `Allocator`
 to supply a block for a callback. `GlobalAllocator` uses the global heap,
 and `Slab` uses a fixed block size and alignment. Use an `island` block when
 all storage can be released together. See
-[the allocator example](examples/core/memory/allocator.t4).
+[the allocator example](examples/cli/core/memory/allocator.t4).
 
 ---
 
@@ -174,6 +174,9 @@ uses io:
 
 ## Docs
 
+See the [documentation index](docs/README.md) and
+[repository architecture](docs/architecture/ARCHITECTURE.md).
+
 | Topic | File |
 | --- | --- |
 | Language tour | `docs/user/start/language_tour.md` |
@@ -185,7 +188,7 @@ uses io:
 | Examples | `docs/user/reference/examples_index.md` |
 | Current surface | `docs/spec/core/current_supported_surface.md` |
 | Memory/Islands/Surface release scope | `docs/release/surface/memory_islands_surface_scope.md` |
-| Release gate | `scripts/release/v1_0/gate.sh` |
+| Release gate | `scripts/release/gate.sh` |
 | v1.0 scope | `docs/spec/flow/v1_scope.md` |
 
 ---
@@ -255,7 +258,7 @@ uses io:
     <tr>
       <td><span style="color:#e11d48"><strong>v1.0</strong></span></td>
       <td>Treat <code>v1.0.0</code> as future until version preflight, safety closure, runtime/backend/target gates, docs, and handoff evidence are fresh.</td>
-      <td><code>scripts/release/v1_0/gate.sh</code> after version promotion.</td>
+      <td><code>scripts/release/gate.sh</code> after version promotion.</td>
     </tr>
   </tbody>
 </table>

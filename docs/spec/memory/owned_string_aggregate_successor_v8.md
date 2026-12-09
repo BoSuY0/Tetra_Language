@@ -3,7 +3,7 @@
 ## Predecessors and scope
 
 This version extends `docs/spec/memory/owned_string_aggregate_successor_v7.md`,
-`docs/spec/ownership_v1.md`, `docs/spec/memory/memory_core_v2.md`, and
+`docs/spec/runtime/ownership_v1.md`, `docs/spec/memory/memory_core_v2.md`, and
 `docs/contracts/memory/memrt-lifecycle-binding.v1.json`. It retains the D2 view
 rule recorded in `docs/plans/2026-09-26-linux-x64-memory-completion.md`.
 

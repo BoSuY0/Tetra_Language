@@ -48,10 +48,10 @@ Inspected exact sources:
 - External source root:
   `/home/tetra/.codex/worktrees/Tetra_Language/codex-surface-2`
 - External relative path:
-  `compiler/internal/backend/wasm32_web/surface_host_v2.go`;
+  `compiler/codegen/backend/wasm32_web/surface_host.go`;
   SHA-256: 46315cc63f0a69ed21c537df010582f17ab14d6d4754a65063a5df1e879d3297
 - External relative path:
-  `compiler/internal/backend/wasm32_web/surface_host_v2_test.go`;
+  `compiler/codegen/backend/wasm32_web/surface_host_test.go`;
   SHA-256: 7a4d44e9a0c0565d5f0293c4b83f077d93b760b28308e15e5d69350e6eed9e25
 
 The normative Web protocol remains W3C EditContext revision

@@ -24,7 +24,7 @@ repo_root=${PWD}
 
 mode=
 lock_path=docs/release/v1_0/toolchain-lock.v2.json
-schema_path=docs/contracts/release/toolchain-lock.v2.schema.json
+schema_path=docs/schemas/release/toolchain-lock.v2.schema.json
 expected_lanes=5
 lane_kind=GO_RELEASE_TOOLS
 command_argv=()

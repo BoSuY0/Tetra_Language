@@ -43,8 +43,8 @@ Guardrails preserved:
 Validated locally:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-const-length-final go test ./compiler/internal/plir \
-  ./compiler/internal/allocplan ./compiler/internal/lower ./compiler/internal/validation \
+GOCACHE=$(pwd)/.cache/go-build-const-length-final go test ./compiler/ir/plir \
+  ./compiler/ir/allocplan ./compiler/ir/lower ./compiler/ir/validation \
   ./compiler ./tools/cmd/local-benchmark-tier1 -run \
   'AllocationLength|ImmutableLength|MutableLocal|ReadOnly|Call|Stack|Hash|AllocReport|'\
 'ExplainReports|AllocationLowering|RuntimeHeapTelemetry|ResolvedLocalCallHeapFallback' -count=1

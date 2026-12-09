@@ -252,7 +252,7 @@ func TestWASMUIExamplesBuildWithDeterministicMetadataSidecars(t *testing.T) {
 
 func TestWASMUISidecarsAreDeterministicAcrossBuilds(t *testing.T) {
 	tmp := t.TempDir()
-	srcPath := filepath.Join("..", "..", "..", "examples", "ui", "ui_web_smoke.tetra")
+	srcPath := filepath.Join("..", "..", "..", "examples", "apps", "ui", "ui_web_smoke.tetra")
 	firstBase := buildWASMUIFixture(t, srcPath, filepath.Join(tmp, "first", "app.wasm"))
 	secondBase := buildWASMUIFixture(
 		t,

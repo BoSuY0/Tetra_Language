@@ -10,7 +10,7 @@ import (
 
 	compiler "tetra_language/compiler"
 
-	"tetra_language/compiler/internal/format/elf"
+	"tetra_language/compiler/link/format/elf"
 )
 
 type elfProgramHeader struct {

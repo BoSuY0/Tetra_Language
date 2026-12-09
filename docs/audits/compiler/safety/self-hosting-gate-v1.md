@@ -100,15 +100,15 @@ The report is valid only while `SelfHostingClaimed=false` and `GateDecision.Allo
 Focused evidence:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler ./compiler/internal/selfhostgate -run
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler ./compiler/driver/selfhostgate -run
 'P23SelfHostingGate|SelfHostGate|SelfHosting' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/selfhostgate
-./compiler/internal/differential ./compiler/internal/runtimeabi ./compiler/internal/stdlibrt
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/driver/selfhostgate
+./compiler/driver/differential ./compiler/runtime/runtimeabi ./compiler/runtime/stdlibrt
 -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run 'FeatureRegistry'
 -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo verify-docs --manifest
 docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-manifest --manifest
 docs/generated/manifest.json
 ```

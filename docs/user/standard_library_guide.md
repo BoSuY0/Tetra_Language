@@ -4,7 +4,7 @@ Status: user guide for release-covered stdlib expectations.
 
 The stable module list and examples are documented in `docs/spec/standard_library/stdlib.md`.
 Module naming and versioning rules are documented in
-`docs/spec/stdlib_naming_versioning.md`. The current support boundary is
+`docs/spec/standard_library/stdlib_naming_versioning.md`. The current support boundary is
 `docs/spec/core/current_supported_surface.md`.
 The production backend web stack and its runtime/server API are summarized in
 `docs/user/backend_web_platform.md`.
@@ -81,7 +81,7 @@ Entries:
 - Need: Bounded Surface string tables, locale fallback, formatting hooks, and RTL placeholder
   nonclaims
   - Import: `import lib.core.i18n as i18n`
-  - Example: `examples/core_i18n_smoke.tetra`, `examples/surface_reference_localized_form.tetra`
+  - Example: `examples/apps/core_i18n_smoke.tetra`, `examples/surface_reference_localized_form.tetra`
   - Effects: none
 
 - Need: Caller-owned Surface app command/reducer helpers
@@ -185,9 +185,9 @@ Entries:
 
 - Need: Experimental Surface Morph Capsule recipe layer
   - Import: `import lib.core.morph as morph`
-  - Example: `examples/core_morph_smoke.tetra`, `examples/surface_morph_command_palette.tetra`,
-    `examples/surface_morph_project_dashboard.tetra`, `examples/surface_morph_settings.tetra`,
-    `examples/surface_morph_editor_shell.tetra`, `examples/surface_morph_glass_panel.tetra`
+  - Example: `examples/apps/core_morph_smoke.tetra`, `examples/surface_morph_command_palette.tetra`,
+    `examples/apps/surface_morph_project_dashboard.tetra`, `examples/apps/surface_morph_settings.tetra`,
+    `examples/apps/surface_morph_editor_shell.tetra`, `examples/surface_morph_glass_panel.tetra`
   - Effects: none
 
 - Need: Experimental Tetra Surface accessibility metadata helpers
@@ -429,7 +429,7 @@ and equality protocols.
 
 P7 adds an internal runtime/storage-planning model for region-aware `Vec`,
 `StringBuilder`, `HashMap`, `ByteBuffer`, and `ArenaBuffer` evidence, but that
-model lives under `compiler/internal/stdlibrt`. It is used to verify storage
+model lives under `compiler/runtime/stdlibrt`. It is used to verify storage
 reports and safe-view provenance for the web/runtime stack; it is not the
 allocator-backed runtime for the source-level `lib.core.collections` generic
 views.
@@ -784,8 +784,8 @@ integer milliseconds or seconds and has no effects.
 On Linux x86-64, build the file tools with:
 
 ```sh
-./tetra build -o .cache/tfind examples/stdlib/tfind.tetra
-./tetra build -o .cache/tgrep examples/stdlib/tgrep.tetra
+./tetra build -o .cache/tfind examples/cli/stdlib/tfind.tetra
+./tetra build -o .cache/tgrep examples/cli/stdlib/tgrep.tetra
 ```
 
 `tfind [--] ROOT [NAME]` walks directories without following symbolic links.
@@ -909,7 +909,7 @@ Run a focused native example:
 Check all stable module docs and doctests:
 
 ```sh
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 ## Using A Module
@@ -955,8 +955,8 @@ mkdir -p reports
   examples/core_testing_smoke.tetra \
   examples/core_time_smoke.tetra \
   > reports/stdlib-api-docs.md
-go run ./tools/cmd/validate-api-docs --docs reports/stdlib-api-docs.md
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-api-docs --docs reports/stdlib-api-docs.md
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 This workflow catches missing stable module docs, doctests, effects metadata,
@@ -973,9 +973,9 @@ profile:
 ```sh
 mkdir -p reports
 ./tetra doc examples > reports/examples-docs.md
-go run ./tools/cmd/validate-api-docs --docs reports/examples-docs.md
+go run ./tools/cmd/repo validate-api-docs --docs reports/examples-docs.md
 ./tetra smoke --list --format=json > reports/smoke-list-linux-x64.json
-go run ./tools/cmd/validate-smoke-list \
+go run ./tools/cmd/repo validate-smoke-list \
   --report reports/smoke-list-linux-x64.json \
   --examples-root examples
 go run ./tools/cmd/validate-example-index \

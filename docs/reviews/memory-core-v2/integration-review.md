@@ -7,7 +7,7 @@ reviewer_agent: SUBAGENT-D / gpt-5.5 xhigh / worker
 reviewed_paths:
 - scripts/release/memory/memory-core-v2-gate.sh
 - scripts/release/memory/README.md
-- tools/cmd/validate-memory-core-v2/main.go
+- tools/internal/repocmd/validate-memory-core-v2/main.go
 - tools/validators/memorycorev2/report.go
 - tools/validators/memorycorev2/report_test.go
 - tools/validators/memorycorev2/testdata/*
@@ -15,13 +15,13 @@ reviewed_paths:
 - docs/release/memory/memory-core-v2-release-boundary.md
 - docs/audits/memory/README.md
 - docs/audits/memory/production/memory-production-core-v1-supported-surface.md
-- compiler/internal/memoryfacts
-- compiler/internal/memorypipeline
-- compiler/internal/runtimeabi
-- compiler/internal/islandkernel
-- compiler/internal/opt
-- compiler/compiler_suite_test.go
-- compiler/compiler_external_test.go
+- compiler/ir/memoryfacts
+- compiler/ir/memorypipeline
+- compiler/runtime/runtimeabi
+- compiler/runtime/islandkernel
+- compiler/opt/passes
+- compiler/driver/compiler_suite_test.go
+- compiler/driver/compiler_external_test.go
 - .workflow/memory-core-v2-stabilization/orchestration.md
 
 commands_executed:
@@ -50,7 +50,7 @@ commands_executed:
 -Command:
 
   ```sh
-  go test -race -buildvcs=false ./compiler/internal/memoryfacts/... -run 'Snapshot|Delta|Proof|'\
+  go test -race -buildvcs=false ./compiler/ir/memoryfacts/... -run 'Snapshot|Delta|Proof|'\
   'Digest' -count=1
   ```
 
@@ -58,7 +58,7 @@ commands_executed:
 -Command:
 
   ```sh
-  go test -race -buildvcs=false ./compiler/internal/runtimeabi/... -run 'MemoryDomain|Ledger' \
+  go test -race -buildvcs=false ./compiler/runtime/runtimeabi/... -run 'MemoryDomain|Ledger' \
   -count=1
   ```
 
@@ -66,21 +66,21 @@ commands_executed:
 -Command:
 
   ```sh
-  go run ./tools/cmd/validate-memory-core-v2 --report \
+  go run ./tools/cmd/repo validate-memory-core-v2 --report \
   tools/validators/memorycorev2/testdata/positive.json --current-git-head \
   0123456789abcdef0123456789abcdef01234567
   ```
 
   : pass.
-- `go run ./tools/cmd/validate-memory-core-v2` negative assertions via process substitution:
+- `go run ./tools/cmd/repo validate-memory-core-v2` negative assertions via process substitution:
   `negative_broad_claim`, `claims_negative`, `malformed_trailing`, `dirty_worktree_true`,
   `report_only_state`, and `proof_mutation` all failed as expected with exit code 1 and targeted
   validator messages.
 -Command:
 
   ```sh
-  go test -buildvcs=false ./compiler ./compiler/internal/memorypipeline \
-    ./compiler/internal/memoryfacts ./tools/validators/memorycorev2 -run 'ReportFlagsDoNotChangeBo'\
+  go test -buildvcs=false ./compiler ./compiler/ir/memorypipeline \
+    ./compiler/ir/memoryfacts ./tools/validators/memorycorev2 -run 'ReportFlagsDoNotChangeBo'\
   'rrowedReturnFailure|'\
   'BuildReportsMemoryFactID'\
   'sAndSiteIDsStableAcrossR'\
@@ -100,7 +100,7 @@ commands_executed:
 -Command:
 
   ```sh
-  go run ./tools/cmd/validate-memory-core-v2 --claim-path docs/spec/memory/memory_core_v2.md \
+  go run ./tools/cmd/repo validate-memory-core-v2 --claim-path docs/spec/memory/memory_core_v2.md \
   --claim-path docs/audits/memory/README.md --claim-path \
   docs/audits/memory/production/memory-production-core-v1-supported-surface.md --claim-path \
   docs/release/memory/memory-core-v2-release-boundary.md

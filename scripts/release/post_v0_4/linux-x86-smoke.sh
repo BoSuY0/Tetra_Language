@@ -50,7 +50,7 @@ fi
 
 targets_json="$report_dir/targets.json"
 "${tetra_cmd[@]}" targets --format=json >"$targets_json"
-go run ./tools/cmd/validate-targets --report "$targets_json"
+go run ./tools/cmd/repo validate-targets --report "$targets_json"
 
 "${tetra_cmd[@]}" test --target x86 --abi --report=json >"$report_dir/linux-x86-abi.json"
 "${tetra_cmd[@]}" test --target x86 --atomic-stress --report=json \
@@ -130,11 +130,11 @@ else
   fi
 fi
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
-go run ./tools/cmd/validate-linux-native-targets \
+go run ./tools/cmd/repo validate-linux-native-targets \
   --targets "$targets_json" \
   --artifact-hashes "$report_dir/artifact-hashes.json" \
   --target \

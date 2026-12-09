@@ -107,7 +107,7 @@ fi
 
 bash scripts/release/surface/block-system-gate.sh --report-dir "$block_system_report_dir"
 
-go run ./tools/cmd/surface-visual-diff \
+go run ./tools/cmd/repo surface-visual-diff \
   --runtime-report "$report_dir/block-system/headless/surface-headless-block-system.json" \
   --runtime-report \
     "$report_dir/block-system/linux-x64-real-window/surface-block-system-linux-x64.json" \
@@ -120,7 +120,7 @@ go run ./tools/cmd/surface-visual-diff \
   --git-head "$git_head" \
   --out "$visual_report_path"
 
-go run ./tools/cmd/validate-surface-visual-report --report "$visual_report_path"
+go run ./tools/cmd/repo validate-surface-visual-report --report "$visual_report_path"
 
 cat >"$summary_path" <<JSON
 {
@@ -167,9 +167,9 @@ for report in "${required_reports[@]}"; do
   fi
 done
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface visual gate reports: $report_dir"
 echo "Surface visual regression report: $visual_report_path"

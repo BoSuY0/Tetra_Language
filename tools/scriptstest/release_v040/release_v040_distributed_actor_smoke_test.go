@@ -24,8 +24,8 @@ func TestReleaseV040DistributedActorSmokeScriptRunsExecutableValidator(t *testin
 	for _, want := range []string{
 		"Usage: bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh [--report-dir DIR]",
 		`distributed-actors-linux-x64.json`,
-		`go run ./tools/cmd/distributed-actor-runtime-smoke`,
-		`go run ./tools/cmd/validate-distributed-actor-runtime`,
+		`go run ./tools/cmd/repo distributed-actor-runtime-smoke`,
+		`go run ./tools/cmd/repo validate-distributed-actor-runtime`,
 		`tetra.actors.distributed-runtime.v1`,
 	} {
 		if !strings.Contains(text, want) {

@@ -49,15 +49,15 @@ and were neither restored nor promoted as evidence.
 Graphify was used for navigation, then every critical claim was checked against
 the following exact source bytes:
 
-- `compiler/internal/backend/x64abi/sysv_unix.go`:
+- `compiler/codegen/backend/x64abi/sysv_unix.go`:
   `84f03454a9bbc05f36e0cd6a222483396b4218eefe2d1831594812e20bfb4d9d`;
-- `compiler/internal/islandkernel/kernel.go`:
+- `compiler/runtime/islandkernel/kernel.go`:
   `ddf724d09e1d7664038862826c824fc967e3b6f4f97e406e5ab79aec1a238094`;
-- `compiler/internal/runtimeabi/region_allocator.go`:
+- `compiler/runtime/runtimeabi/region_allocator.go`:
   `b7e596cef988882464c34b8a4357f282d790e466cfd7854634f6452d01868719`;
-- `compiler/internal/validation/validation_allocation_lifetimes.go`:
+- `compiler/ir/validation/validation_allocation_lifetimes.go`:
   `0f54a66bb6b7e2f95b8c4395997602e2b03013f052ab869b27cf8cf84f262f0a`;
-- `compiler/internal/plir/plir_builder_walk.go`:
+- `compiler/ir/plir/plir_builder_walk.go`:
   `62bc24a74b87c88ed2abb37ae12c0c94382ba9430b233a90930efa808f8d4306`;
 - `docs/spec/memory/islands.md`:
   `054e81de9fde89173e391901f4b2c760cc038127025cdd4b74efcb659b21b870`;

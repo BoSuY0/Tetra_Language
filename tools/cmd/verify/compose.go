@@ -97,9 +97,9 @@ func buildOwnedImage(ctx context.Context, req spec, green imageRecord, ownPath, 
 		candidates := append([]string{}, (*greenReceipt.QuickCandidates)...)
 		candidates = append(candidates, req.Options.OwnPaths...)
 		candidates = append(candidates,
-			"compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go",
-			"compiler/internal/runtimeobjecttrust/generated_denials_v1.go",
-			"compiler/internal/runtimeobjecttrust/generated_linux_x64_standalone_static_v2.go",
+			"compiler/runtime/runtimeobjecttrust/generated_linux_x64.go",
+			"compiler/runtime/runtimeobjecttrust/generated_denials.go",
+			"compiler/runtime/runtimeobjecttrust/generated_linux_x64_standalone_static.go",
 			"docs/contracts/runtime/runtime-object-trust-manifest.v1.json",
 			"docs/contracts/runtime/runtime-object-trust-manifest.standalone-static.v2.json")
 		capture = compose.SnapshotCaptureWithCandidates(manifest, candidates)

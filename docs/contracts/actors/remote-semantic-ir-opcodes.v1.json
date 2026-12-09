@@ -5239,7 +5239,7 @@
   ],
   "closed_world_rule": "Invalid, unknown, duplicate, trailing or reserved data rejects.",
   "frontend_ast_projection": {
-    "source_path": "compiler/internal/frontend/frontend_core.go",
+    "source_path": "compiler/frontend/syntax/frontend_core.go",
     "source_sha256": "e60dc33703882579bd01db22144b9e1bf5ef84bec56fda857f33080c6c6464ea",
     "concrete_stmt_types": 19,
     "concrete_expr_types": 18,

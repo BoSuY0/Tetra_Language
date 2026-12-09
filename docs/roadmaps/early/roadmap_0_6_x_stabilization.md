@@ -61,7 +61,7 @@ The full wrapper currently covers:
 - Repository test script and bootstrap.
 - Version-prefix validation for the `v0.6.x` line.
 - Formatter coverage for `examples` and `lib`.
-- `tetra test` text reports and JSON reports validated through `tools/cmd/validate-test-report`.
+- `tetra test` text reports and JSON reports validated through `tools/internal/repocmd/validate-test-report`.
 - Native Linux smoke execution.
 - Docs manifest schema validation, diff, and docs verification.
 - LSP `--stdio-smoke` JSON validation and framed stdio JSON-RPC transcript validation.
@@ -70,7 +70,7 @@ The full wrapper currently covers:
   validation.
 - Native host smoke plus build-only smoke for `linux-x64`, `macos-x64`, and `windows-x64`.
 - Native and cross-target smoke JSON report validation for aggregate counts and per-case metadata
-  through `tools/cmd/smoke-report-to-checklist --validate-only`.
+  through `tools/internal/repocmd/smoke-report-to-checklist --validate-only`.
 
 ## 0.6.1 Target: Test Envelope Hardening
 

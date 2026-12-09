@@ -105,7 +105,7 @@ docs/contracts/release/control-seal-seccomp-callsite-manifest.v1.schema.json
 docs/contracts/release/control-seal-seccomp-final.v1.schema.json
 tools/internal/seccompc/
 tools/cmd/compile-seccomp-policy/
-scripts/release/v1_0/verify-seccomp-program-v2.py
+scripts/release/verify-seccomp-program-v2.py
 tools/scriptstest/release_v10/seccomp_policy_compiler_v2_test.go
 reports/v1_0/security/seccomp-compiler-contract.v2.json
 ```
@@ -186,7 +186,7 @@ go run ./tools/cmd/compile-seccomp-policy resolve \
     docs/contracts/release/control-seal-seccomp-callsite-manifest.v1.json \
   --object-dir reports/v1_0/security/seccomp-objects-v2 \
   --output-dir reports/v1_0/kernel
-python3 scripts/release/v1_0/verify-seccomp-program-v2.py \
+python3 scripts/release/verify-seccomp-program-v2.py \
   --compiler-receipt reports/v1_0/security/seccomp-compiler-contract.v2.json \
   --candidate \
     reports/v1_0/kernel/control-seal-seccomp-candidate-resolved-policy.v3.json \

@@ -86,7 +86,7 @@ should be reviewed for inclusion:
 - `scripts/release/v0_3_0/gate.sh`
 - `scripts/release/v0_3_0/security-review.sh`
 - `docs/checklists/v0_3_0_release_gate.md`
-- `docs/spec/v0_3_scope.md`
+- `docs/spec/flow/v0_3_scope.md`
 - `docs/release-notes/v0_3_0.md`
 - `docs/release/v0_3_0_final_handoff.md`
 - `docs/release/v0_3_0_completion_audit.md`
@@ -145,11 +145,11 @@ go test ./compiler/... -run \
   'Enum|Match|TypedError|Generic|Protocol|Conformance|Extension|Closure|Callable|FunctionType|'\
 'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Task' -count=1
 go test ./cli/... ./tools/... -run 'Eco|Project|Workspace|Artifact|Capsule|Lock' -count=1
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 git diff --check
 GOCACHE=/tmp/tetra-v0.3-go-cache GOENV=off bash scripts/dev/fuzz-nightly.sh --short --out-dir \
   /tmp/tetra-v0.3-fuzz-short-audit-writable-cache
-bash scripts/release/v1_0/web-smoke.sh --report /tmp/tetra-v0.3-web-ui-smoke-rerun.json
+bash scripts/release/web-smoke.sh --report /tmp/tetra-v0.3-web-ui-smoke-rerun.json
 bash scripts/ci/test-all.sh --stabilization --keep-going --report-dir \
   /tmp/tetra-v0.3-stabilization-audit-rerun
 env TETRA_RELEASE_GATE_CI_ALLOW_MISSING_SECURITY_SIGNOFF=1 \

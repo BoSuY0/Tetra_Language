@@ -11,7 +11,7 @@ Usage: bash scripts/release/surface/surface-wasm32-web-browser-canvas-toolkit-re
   [--report-dir DIR]
 
 Runs the wasm32-web browser canvas Tetra Surface toolkit reuse smoke.
-The gate builds examples/surface/toolkit/surface_toolkit_settings.tetra, runs it in a browser
+The gate builds examples/apps/surface/toolkit/surface_toolkit_settings.tetra, runs it in a browser
 canvas, validates wasm imports, records native pointer/key/resize/beforeinput
 evidence, rejects Node-only promotion, DOM UI, user JavaScript app logic, and
 legacy sidecars, then validates tetra.surface.toolkit.v1 toolkit-reuse-v1.
@@ -50,15 +50,15 @@ settings.wasm"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-browser-canvas-toolkit-reuse \
-  --source examples/surface/toolkit/surface_toolkit_settings.tetra \
+  --source examples/apps/surface/toolkit/surface_toolkit_settings.tetra \
   --report "$report_path"
-go run ./tools/cmd/validate-wasm-imports --target wasm32-web "$wasm_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-wasm-imports --target wasm32-web "$wasm_path"
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface wasm32-web browser-canvas toolkit reuse runtime smoke report: $report_path"
 echo \

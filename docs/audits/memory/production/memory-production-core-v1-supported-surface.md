@@ -147,9 +147,9 @@ The report is not a source of truth and does not change safe-program behavior.
 ## Validation Commands
 
 ```bash
-go test ./compiler/internal/memoryfacts -count=1
+go test ./compiler/ir/memoryfacts -count=1
 go test ./tools/cmd/validate-memory-report -count=1
 go test ./compiler -run 'Memory|Raw|Unsafe|Bounds|Report' -count=1
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
 ```

@@ -18,7 +18,7 @@ import (
 
 func TestJobEnvironmentPolicyMatchesRecorder(t *testing.T) {
 	paths := []string{filepath.Join("..", "..", "internal", "verify", "envpolicy", "policy.go"),
-		filepath.Join("..", "..", "..", "compiler", "internal", "entryledger", "environment.go")}
+		filepath.Join("..", "..", "..", "compiler", "driver", "entryledger", "environment.go")}
 	var sets []map[string]bool
 	var functions []map[string]string
 	for _, path := range paths {

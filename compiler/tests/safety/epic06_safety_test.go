@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestEpic06EffectsCapabilitiesUnsafeOwnershipIslandPrivacyBudgetMatrix(
@@ -570,12 +570,12 @@ uses runtime:
 
 func TestEpic06CapabilityAndIslandExamplesUseAuditedEffects(t *testing.T) {
 	for _, path := range []string{
-		"examples/memory/raw/cap_mem_smoke.tetra",
-		"examples/memory/raw/cap_mem_ptr_smoke.tetra",
-		"examples/memory/raw/mmio_smoke.tetra",
-		"examples/memory/islands/islands_hello.tetra",
-		"examples/memory/islands/islands_i32.tetra",
-		"examples/memory/islands/islands_overflow.tetra",
+		"examples/cli/memory/raw/cap_mem_smoke.tetra",
+		"examples/cli/memory/raw/cap_mem_ptr_smoke.tetra",
+		"examples/cli/memory/raw/mmio_smoke.tetra",
+		"examples/cli/memory/islands/islands_hello.tetra",
+		"examples/cli/memory/islands/islands_i32.tetra",
+		"examples/cli/memory/islands/islands_overflow.tetra",
 	} {
 		path := path
 		t.Run(filepath.Base(path), func(t *testing.T) {
@@ -600,13 +600,13 @@ func TestEpic06CapabilityAndIslandExamplesUseAuditedEffects(t *testing.T) {
 	t.Run("islands_double_free.tetra", func(t *testing.T) {
 		src := readRepoFileForEpic06(
 			t,
-			"examples/memory/islands/islands_double_free.tetra",
+			"examples/cli/memory/islands/islands_double_free.tetra",
 		)
 		testkit.RequireCheckErrorContains(t, src, "cannot use dropped resource 'other'")
 		for _, want := range []string{"uses", "islands", "mem"} {
 			if !strings.Contains(src, want) {
 				t.Fatalf(
-					"examples/memory/islands/islands_double_free.tetra missing audited island marker %q",
+					"examples/cli/memory/islands/islands_double_free.tetra missing audited island marker %q",
 					want,
 				)
 			}

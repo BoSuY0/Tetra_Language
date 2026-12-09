@@ -23,7 +23,7 @@ compiler/
       throwing/
 ```
 
-`compiler/internal/testkit` is the bridge that lets domain tests move out of the
+`compiler/tests/testkit` is the bridge that lets domain tests move out of the
 flat `compiler/` package without duplicating build/run helpers. Move helpers
 first, then move test groups.
 

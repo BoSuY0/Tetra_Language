@@ -25,13 +25,13 @@ Stability labels used below:
 Generated docs use a dotted module path for files that declare `module ...`. For example, stable
 stdlib modules render as `lib.core.<name>`, experimental stdlib modules render as
 `lib.experimental.<name>`, and smoke files that declare modules render as names like
-`examples.core.data.core_math_smoke`.
+`examples.cli.core.data.core_math_smoke`.
 
 - stable stdlib modules render as `lib.core.<name>`
 - experimental stdlib modules render as `lib.experimental.<name>`
 
 Generated docs use a portable file path for source files without a module declaration. Those entries
-remain spelled with slashes, such as `examples/flow/flow_hello.tetra`. Treat dotted `examples.*`
+remain spelled with slashes, such as `examples/cli/flow/flow_hello.tetra`. Treat dotted `examples.*`
 headings as module names and `examples/...` headings as file paths; both forms can appear in one
 generated docs run.
 
@@ -39,479 +39,479 @@ generated docs run.
 
 - **Need:** Actor status/result helpers
   - **Import:** `import lib.core.actors as actors`
-  - **Example:** `examples/core_actors_smoke.tetra`
+  - **Example:** `examples/actors/core_actors_smoke.tetra`
   - **Effects:** `actors, runtime`
 
 - **Need:** Actor link, monitor, and node-watch status projections
   - **Import:** `import lib.core.actors.relations as relations`
-  - **Example:** `examples/core_actor_contracts_smoke.tetra`
+  - **Example:** `examples/actors/core_actor_contracts_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Actor supervision strategy and restart-policy projections
   - **Import:** `import lib.core.actors.supervisor as supervisor`
-  - **Example:** `examples/core_actor_contracts_smoke.tetra`
+  - **Example:** `examples/actors/core_actor_contracts_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Structured task payload failure projections
   - **Import:** `import lib.core.actors.task_payload_v1 as task_payload`
-  - **Example:** `examples/core_actor_contracts_smoke.tetra`
+  - **Example:** `examples/actors/core_actor_contracts_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Structured task-scope cancellation projections
   - **Import:** `import lib.core.actors.task_scope as task_scope`
-  - **Example:** `examples/core_actor_contracts_smoke.tetra`
+  - **Example:** `examples/actors/core_actor_contracts_smoke.tetra`
   - **Effects:** tasks
 
 - **Need:** Typed actor spawn-failure projections
   - **Import:** `import lib.core.actors.typed_actor_v1 as typed_actor`
-  - **Example:** `examples/core_actor_contracts_smoke.tetra`
+  - **Example:** `examples/actors/core_actor_contracts_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Typed actor send-failure projections
   - **Import:** `import lib.core.actors.typed_send_v1 as typed_send`
-  - **Example:** `examples/core_actor_contracts_smoke.tetra`
+  - **Example:** `examples/actors/core_actor_contracts_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Async helper functions
   - **Import:** `import lib.core.async as async`
-  - **Example:** `examples/async/core_async_smoke.tetra`
+  - **Example:** `examples/actors/async/core_async_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Capability tokens for host-like surfaces
   - **Import:** `import lib.core.capability as cap`
-  - **Example:** `examples/core/memory/core_memory_smoke.tetra`
+  - **Example:** `examples/cli/core/memory/core_memory_smoke.tetra`
   - **Effects:** `capability, io, mem`
 
 - **Need:** Integer helpers and small arithmetic choices
   - **Import:** `import lib.core.math as math`
-  - **Example:** `examples/core/data/core_math_smoke.tetra`
+  - **Example:** `examples/cli/core/data/core_math_smoke.tetra`
   - **Effects:** none
 
 - **Need:** ASCII length, ASCII sum, and empty checks (`ascii_len`, `ascii_sum`, `is_empty`)
   - **Import:** `import lib.core.strings as strings`
-  - **Example:** `examples/core/data/core_strings_smoke.tetra`
+  - **Example:** `examples/cli/core/data/core_strings_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Synchronization status helpers
   - **Import:** `import lib.core.sync as sync`
-  - **Example:** `examples/core/runtime/core_sync_smoke.tetra`
+  - **Example:** `examples/cli/core/runtime/core_sync_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Test status helpers
   - **Import:** `import lib.core.testing as testing`
-  - **Example:** `examples/core/runtime/core_testing_smoke.tetra`
+  - **Example:** `examples/cli/core/runtime/core_testing_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Time duration/status helpers
   - **Import:** `import lib.core.time as time`
-  - **Example:** `examples/core/platform/core_time_smoke.tetra`
+  - **Example:** `examples/cli/core/platform/core_time_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Experimental Surface Block System data model
   - **Import:** `import lib.core.block as block`
-  - **Example:** `examples/core/surface/core_block_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_block_smoke.tetra`
   - **Effects:** `alloc, mem`
 
 - **Need:** Generic collection views and `[]i32` scans
   - **Import:** `import lib.core.collections as collections`
-  - **Example:** `examples/core/data/core_collections_smoke.tetra`
+  - **Example:** `examples/cli/core/data/core_collections_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Crypto interface helpers
   - **Import:** `import lib.core.crypto as crypto`
-  - **Example:** `examples/core/memory/core_crypto_smoke.tetra`
+  - **Example:** `examples/cli/core/memory/core_crypto_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** JSON byte-buffer response helpers
   - **Import:** `import lib.core.json as json`
-  - **Example:** `examples/core/data/core_json_smoke.tetra`
+  - **Example:** `examples/cli/core/data/core_json_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Tiny serialization combinators
   - **Import:** `import lib.core.serialization as serialization`
-  - **Example:** `examples/core/data/core_serialization_smoke.tetra`
+  - **Example:** `examples/cli/core/data/core_serialization_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Slice summation helpers (`sum_i32`, `weighted_sum_i32`, `sum_u8`)
   - **Import:** `import lib.core.slices as slices`
-  - **Example:** `examples/core/data/core_slices_smoke.tetra`
+  - **Example:** `examples/cli/core/data/core_slices_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Surface 2 content-addressed asset state and cache control
   - **Import:** `import lib.core.assets as assets`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `mem, surface`
 
 - **Need:** Surface 2 transactional scene arena
   - **Import:** `import lib.core.scene as scene`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Surface 2 damage-tile frame planning
   - **Import:** `import lib.core.surface_frame as frame`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Surface 2 lazy GPU promotion policy
   - **Import:** `import lib.core.surface_gpu as gpu`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `mem, surface`
 
 - **Need:** Frozen Surface 2 in-process headless Host ABI target
   - **Import:** `import lib.core.surface_headless_host_v2 as headless_host`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Frozen Surface 2 caller-owned headless backend
   - **Import:** `import lib.core.surface_headless_v2 as headless`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Frozen Surface 2 in-process Host ABI calls
   - **Import:** `import lib.core.surface_host_runtime_v2 as host_runtime`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `mem, surface`
 
 - **Need:** Frozen Surface 2 Host ABI packet helpers
   - **Import:** `import lib.core.surface_host_v2 as host_packet`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Frozen Surface 2 live inspector state
   - **Import:** `import lib.core.surface_inspector_v2 as inspector`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Surface 2 dirty-only frame scheduling
   - **Import:** `import lib.core.surface_loop as surface_loop`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Surface 2 deterministic animation scheduling
   - **Import:** `import lib.core.surface_motion as motion`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Frozen Surface 2 scoped CPU presentation
   - **Import:** `import lib.core.surface_presenter_v2 as presenter`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `capability, mem, surface`
 
 - **Need:** Frozen Surface 2 Vulkan presentation with CPU fallback
   - **Import:** `import lib.core.surface_presenter_vulkan_v2 as vulkan_presenter`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `capability, mem, surface`
 
 - **Need:** Surface 2 application runtime (window, turns, events, headless)
   - **Import:** `import lib.core.surface_runtime as runtime`
-  - **Example:** `examples/core/surface_app/core_surface_runtime_smoke.tetra`
+  - **Example:** `examples/cli/core/surface_app/core_surface_runtime_smoke.tetra`
   - **Effects:** `alloc, capability, mem, surface`
 
 - **Need:** Surface 2 transactional hot-reload state migration
   - **Import:** `import lib.core.surface_reload as reload`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Surface 2 canonical CPU rendering
   - **Import:** `import lib.core.surface_renderer as renderer`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `capability, mem`
 
 - **Need:** Surface 2 immutable prepared raster-plan contract helpers
   - **Import:** `import lib.core.surface_prepared_raster_plan as raster_plan`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Surface Memory-owner and render-domain lifecycle helpers
   - **Import:** `import lib.core.surface_render_domain as render_domain`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Frozen Surface Text v1 document bounds and identity helpers
   - **Import:** `import lib.core.surface.text_document_v1 as text_document`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Frozen Surface Text v1 undo and redo retention helpers
   - **Import:** `import lib.core.surface.text_history_v1 as text_history`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Frozen Surface Text v1 snapshot-reader helpers
   - **Import:** `import lib.core.surface.text_snapshot_v1 as text_snapshot`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Stable Surface Text editor API
   - **Import:** `import lib.core.widgets.text_editor as text_editor`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `alloc, capability, io, islands, mem, privacy`
 
 - **Need:** Surface 2 generation-bound text-frame building
   - **Import:** `import lib.core.surface_text_frame as text_frame`
-  - **Example:** `examples/core/surface/core_surface2_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_surface2_smoke.tetra`
   - **Effects:** `mem, surface`
 
 - **Need:** Bounded Surface string tables, locale fallback, formatting hooks, and RTL placeholder
   nonclaims
   - **Import:** `import lib.core.i18n as i18n`
-  - **Example:** `examples/core/surface_app/core_i18n_smoke.tetra`
+  - **Example:** `examples/cli/core/surface_app/core_i18n_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Filesystem path helpers and host-backed `exists`
   - **Import:** `import lib.core.filesystem as filesystem`
-  - **Example:** `examples/core/platform/core_filesystem_smoke.tetra`
+  - **Example:** `examples/cli/core/platform/core_filesystem_smoke.tetra`
   - **Effects:** `io`
 
 - **Need:** HTTP/1.1 String/byte-buffer request routing, request-head framing, and response
   byte-buffer helpers
   - **Import:** `import lib.core.http as http`
-  - **Example:** `examples/core/platform/core_http_smoke.tetra`
+  - **Example:** `examples/cli/core/platform/core_http_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Capability-gated IO helpers
   - **Import:** `import lib.core.io as io`
-  - **Example:** `examples/core/platform/core_io_smoke.tetra`
+  - **Example:** `examples/cli/core/platform/core_io_smoke.tetra`
   - **Effects:** `capability, io, mmio`
 
 - **Need:** Linux TCP socket client/server I/O helpers
   - **Import:** `import lib.core.net as net`
-  - **Example:** `examples/core/platform/core_net_smoke.tetra`
+  - **Example:** `examples/cli/core/platform/core_net_smoke.tetra`
   - **Effects:** `io, mem`
 
 - **Need:** Networking endpoint policy helpers
   - **Import:** `import lib.core.networking as networking`
-  - **Example:** `examples/core/platform/core_networking_smoke.tetra`
+  - **Example:** `examples/cli/core/platform/core_networking_smoke.tetra`
   - **Effects:** none
 
 - **Need:** PostgreSQL wire-frame byte-buffer helpers
   - **Import:** `import lib.core.postgres as pg`
-  - **Example:** `examples/core/runtime/core_postgres_smoke.tetra`
+  - **Example:** `examples/cli/core/runtime/core_postgres_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Explicit memory capability wrappers
   - **Import:** `import lib.core.memory as memory`
-  - **Example:** `examples/core/memory/core_memory_smoke.tetra`
+  - **Example:** `examples/cli/core/memory/core_memory_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Experimental Surface Morph Capsule recipe layer
   - **Import:** `import lib.core.morph as morph`
-  - **Example:** `examples/core/surface/core_morph_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_morph_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Experimental Tetra Surface accessibility metadata helpers
   - **Import:** `import lib.core.accessibility as accessibility`
-  - **Example:** `examples/core/surface/core_accessibility_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_accessibility_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Planned Tetra Surface static component helpers
   - **Import:** `import lib.core.component as component`
-  - **Example:** `examples/core/surface/core_component_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_component_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Planned Tetra Surface software draw helpers
   - **Import:** `import lib.core.draw as draw`
-  - **Example:** `examples/core/surface/core_draw_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_draw_smoke.tetra`
   - **Effects:** `mem`
 
 - **Need:** Planned Tetra Surface host/frame/event wrappers
   - **Import:** `import lib.core.surface as surface`
-  - **Example:** `examples/core/surface_app/core_surface_smoke.tetra`
+  - **Example:** `examples/cli/core/surface_app/core_surface_smoke.tetra`
   - **Effects:** `alloc, mem, surface`
 
 - **Need:** Caller-owned UTF-8 text buffer helpers
   - **Import:** `import lib.core.text as text`
-  - **Example:** `examples/core/surface_app/core_text_smoke.tetra`
+  - **Example:** `examples/cli/core/surface_app/core_text_smoke.tetra`
   - **Effects:** `mem, surface`
 
 - **Need:** Stable Surface v1 widget style and theme helpers
   - **Import:** `import lib.core.style as style`
-  - **Example:** `examples/core/surface/core_style_smoke.tetra`
+  - **Example:** `examples/cli/core/surface/core_style_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Caller-owned Surface app command/reducer helpers
   - **Import:** `import lib.core.surface_app as appmodel`
-  - **Example:** `examples/core/surface_app/core_surface_app_smoke.tetra`
+  - **Example:** `examples/cli/core/surface_app/core_surface_app_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Scoped Linux Surface app-shell state helpers
   - **Import:** `import lib.core.surface_app_shell as shell`
-  - **Example:** `examples/core/surface_app/core_surface_app_shell_smoke.tetra`
+  - **Example:** `examples/cli/core/surface_app/core_surface_app_shell_smoke.tetra`
   - **Effects:** none
 
 - **Need:** Experimental Tetra Surface minimal widget helpers
   - **Import:** `import lib.core.widgets as widgets`
-  - **Example:** `examples/core/surface_app/core_widgets_smoke.tetra`
+  - **Example:** `examples/cli/core/surface_app/core_widgets_smoke.tetra`
   - **Effects:** none
 
 Entries:
 
 - Need: Integer helpers and small arithmetic choices
   - Import: `import lib.core.math as math`
-  - Example: `examples/core/data/core_math_smoke.tetra`
+  - Example: `examples/cli/core/data/core_math_smoke.tetra`
   - Effects: none
 
 - Need: Explicit memory capability wrappers
   - Import: `import lib.core.memory as memory`
-  - Example: `examples/core/memory/core_memory_smoke.tetra`
+  - Example: `examples/cli/core/memory/core_memory_smoke.tetra`
   - Effects: `mem`
 
 - Need: Capability tokens for host-like surfaces
   - Import: `import lib.core.capability as cap`
-  - Example: `examples/core/memory/core_memory_smoke.tetra`
+  - Example: `examples/cli/core/memory/core_memory_smoke.tetra`
   - Effects: `capability`, `io`, `mem`
 
 - Need: Capability-gated IO helpers
   - Import: `import lib.core.io as io`
-  - Example: `examples/core/platform/core_io_smoke.tetra`
+  - Example: `examples/cli/core/platform/core_io_smoke.tetra`
   - Effects: `capability`, `io`, `mmio`
 
 - Need: Test status helpers
   - Import: `import lib.core.testing as testing`
-  - Example: `examples/core/runtime/core_testing_smoke.tetra`
+  - Example: `examples/cli/core/runtime/core_testing_smoke.tetra`
   - Effects: none
 
 - Need: Slice summation helpers (`sum_i32`, `weighted_sum_i32`, `sum_u8`)
   - Import: `import lib.core.slices as slices`
-  - Example: `examples/core/data/core_slices_smoke.tetra`
+  - Example: `examples/cli/core/data/core_slices_smoke.tetra`
   - Effects: `mem`
 
 - Need: ASCII length, ASCII sum, and empty checks (`ascii_len`, `ascii_sum`, `is_empty`)
   - Import: `import lib.core.strings as strings`
-  - Example: `examples/core/data/core_strings_smoke.tetra`
+  - Example: `examples/cli/core/data/core_strings_smoke.tetra`
   - Effects: none
 
 - Need: Caller-owned UTF-8 text buffer helpers
   - Import: `import lib.core.text as text`
-  - Example: `examples/core/surface_app/core_text_smoke.tetra`
+  - Example: `examples/cli/core/surface_app/core_text_smoke.tetra`
   - Effects: `mem, surface`
 
 - Need: Bounded Surface string tables, locale fallback, formatting hooks, and RTL placeholder
   nonclaims
   - Import: `import lib.core.i18n as i18n`
-  - Example: `examples/core/surface_app/core_i18n_smoke.tetra`,
-    `examples/surface/reference_forms/surface_reference_localized_form.tetra`
+  - Example: `examples/cli/core/surface_app/core_i18n_smoke.tetra`,
+    `examples/apps/surface/reference_forms/surface_reference_localized_form.tetra`
   - Effects: `mem`
 
 - Need: Caller-owned Surface app command/reducer helpers
   - Import: `import lib.core.surface_app as appmodel`
-  - Example: `examples/core/surface_app/core_surface_app_smoke.tetra`,
-    `examples/surface/toolkit/surface_app_model.tetra`
+  - Example: `examples/cli/core/surface_app/core_surface_app_smoke.tetra`,
+    `examples/apps/surface/toolkit/surface_app_model.tetra`
   - Effects: none
 
 - Need: Scoped Linux Surface app-shell state helpers with `electron-feature-ledger-v1`,
   `surface-security-permission-v1`, and `surface-performance-budget-v1` release evidence
   - Import: `import lib.core.surface_app_shell as shell`
-  - Example: `examples/core/surface_app/core_surface_app_shell_smoke.tetra`,
-    `examples/surface/toolkit/surface_linux_app_shell_notes.tetra`
+  - Example: `examples/cli/core/surface_app/core_surface_app_shell_smoke.tetra`,
+    `examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra`
   - Effects: none
 
 - Need: Generic collection views and `[]i32` scans
   - Import: `import lib.core.collections as collections`
-  - Example: `examples/core/data/core_collections_smoke.tetra`
+  - Example: `examples/cli/core/data/core_collections_smoke.tetra`
   - Effects: `mem`
 
 - Need: Tiny serialization combinators
   - Import: `import lib.core.serialization as serialization`
-  - Example: `examples/core/data/core_serialization_smoke.tetra`
+  - Example: `examples/cli/core/data/core_serialization_smoke.tetra`
   - Effects: `mem`
 
 - Need: Filesystem path helpers and host-backed `exists`
   - Import: `import lib.core.filesystem as filesystem`
-  - Example: `examples/core/platform/core_filesystem_smoke.tetra`
+  - Example: `examples/cli/core/platform/core_filesystem_smoke.tetra`
   - Effects: `io`
 
 - Need: Linux TCP socket client/server I/O helpers
   - Import: `import lib.core.net as net`
-  - Example: `examples/core/platform/core_net_smoke.tetra`
+  - Example: `examples/cli/core/platform/core_net_smoke.tetra`
   - Effects: `io, mem`
 
 - Need: Networking endpoint policy helpers
   - Import: `import lib.core.networking as networking`
-  - Example: `examples/core/platform/core_networking_smoke.tetra`
+  - Example: `examples/cli/core/platform/core_networking_smoke.tetra`
   - Effects: none
 
 - Need: HTTP/1.1 String/byte-buffer request routing, request-head framing, and response byte-buffer
   helpers
   - Import: `import lib.core.http as http`
-  - Example: `examples/core/platform/core_http_smoke.tetra`
+  - Example: `examples/cli/core/platform/core_http_smoke.tetra`
   - Effects: `mem`
 
 - Need: JSON byte-buffer response helpers
   - Import: `import lib.core.json as json`
-  - Example: `examples/core/data/core_json_smoke.tetra`
+  - Example: `examples/cli/core/data/core_json_smoke.tetra`
   - Effects: `mem`
 
 - Need: PostgreSQL wire-frame byte-buffer helpers
   - Import: `import lib.core.postgres as pg`
-  - Example: `examples/core/runtime/core_postgres_smoke.tetra`,
-    `examples/core/runtime/core_postgres_prepared_smoke.tetra`,
-    `examples/core/runtime/core_postgres_result_smoke.tetra`
+  - Example: `examples/cli/core/runtime/core_postgres_smoke.tetra`,
+    `examples/cli/core/runtime/core_postgres_prepared_smoke.tetra`,
+    `examples/cli/core/runtime/core_postgres_result_smoke.tetra`
   - Effects: `mem`
 
 - Need: Async helper functions
   - Import: `import lib.core.async as async`
-  - Example: `examples/async/core_async_smoke.tetra`
+  - Example: `examples/actors/async/core_async_smoke.tetra`
   - Effects: none
 
 - Need: Synchronization status helpers
   - Import: `import lib.core.sync as sync`
-  - Example: `examples/core/runtime/core_sync_smoke.tetra`
+  - Example: `examples/cli/core/runtime/core_sync_smoke.tetra`
   - Effects: none
 
 - Need: Time duration/status helpers
   - Import: `import lib.core.time as time`
-  - Example: `examples/core/platform/core_time_smoke.tetra`
+  - Example: `examples/cli/core/platform/core_time_smoke.tetra`
   - Effects: none
 
 - Need: Crypto interface helpers
   - Import: `import lib.core.crypto as crypto`
-  - Example: `examples/core/memory/core_crypto_smoke.tetra`
+  - Example: `examples/cli/core/memory/core_crypto_smoke.tetra`
   - Effects: `mem`
 
 - Need: Planned Tetra Surface host/frame/event wrappers
   - Import: `import lib.core.surface as surface`
-  - Example: `examples/core/surface_app/core_surface_smoke.tetra`
+  - Example: `examples/cli/core/surface_app/core_surface_smoke.tetra`
   - Effects: `surface`, `alloc`, `mem`
 
 - Need: Planned Tetra Surface software draw helpers
   - Import: `import lib.core.draw as draw`
-  - Example: `examples/core/surface/core_draw_smoke.tetra`
+  - Example: `examples/cli/core/surface/core_draw_smoke.tetra`
   - Effects: `mem`
 
 - Need: Stable Surface v1 widget style and theme helpers
   - Import: `import lib.core.style as style`
-  - Example: `examples/core/surface/core_style_smoke.tetra`
+  - Example: `examples/cli/core/surface/core_style_smoke.tetra`
   - Effects: none
 
 - Need: Planned Tetra Surface static component helpers
   - Import: `import lib.core.component as component`
-  - Example: `examples/core/surface/core_component_smoke.tetra`
+  - Example: `examples/cli/core/surface/core_component_smoke.tetra`
   - Effects: none
 
 - Need: Experimental Surface Block System data model
   - Import: `import lib.core.block as block`
-  - Example: `examples/core/surface/core_block_smoke.tetra`
+  - Example: `examples/cli/core/surface/core_block_smoke.tetra`
   - Effects: alloc, mem
 
 - Need: Experimental Surface Morph Capsule recipe layer
   - Import: `import lib.core.morph as morph`
-  - Example: `examples/core/surface/core_morph_smoke.tetra`,
-    `examples/surface/morph_core/surface_morph_command_palette.tetra`,
-    `examples/surface/morph_core/surface_morph_project_dashboard.tetra`,
-    `examples/surface/morph_core/surface_morph_settings.tetra`,
-    `examples/surface/morph_core/surface_morph_editor_shell.tetra`,
-    `examples/surface/morph_core/surface_morph_glass_panel.tetra`
+  - Example: `examples/cli/core/surface/core_morph_smoke.tetra`,
+    `examples/apps/surface/morph_core/surface_morph_command_palette.tetra`,
+    `examples/apps/surface/morph_core/surface_morph_project_dashboard.tetra`,
+    `examples/apps/surface/morph_core/surface_morph_settings.tetra`,
+    `examples/apps/surface/morph_core/surface_morph_editor_shell.tetra`,
+    `examples/apps/surface/morph_core/surface_morph_glass_panel.tetra`
   - Effects: mem
 
 - Need: Experimental Tetra Surface accessibility metadata helpers
   - Import: `import lib.core.accessibility as accessibility`
-  - Example: `examples/core/surface/core_accessibility_smoke.tetra`
+  - Example: `examples/cli/core/surface/core_accessibility_smoke.tetra`
   - Effects: none
 
 - Need: Experimental Tetra Surface minimal widget helpers
   - Import: `import lib.core.widgets as widgets`
-  - Example: `examples/core/surface_app/core_widgets_smoke.tetra`
+  - Example: `examples/cli/core/surface_app/core_widgets_smoke.tetra`
   - Effects: none
 
 Call-shape reminders used by generated docs and smoke examples: `slices.sum_i32(values)`,
@@ -557,8 +557,8 @@ stable endpoint policy-helper surface. `lib.core.surface`, `lib.core.draw`, `lib
 `lib.core.surface_app_shell`, and `lib.core.widgets` are Tetra Surface modules for the pure-Tetra UI
 direction. The current evidence covers headless frame/event/checksum reports, Linux-x64 starter Host
 ABI open/present/close probe reports, Linux-x64 real-window Wayland shm evidence for
-`examples/surface/runtime/surface_window_counter.tetra`, and the scoped Linux app-shell subset in
-`examples/surface/toolkit/surface_linux_app_shell_notes.tetra`; browser runtime and the scoped
+`examples/apps/surface/runtime/surface_window_counter.tetra`, and the scoped Linux app-shell subset in
+`examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra`; browser runtime and the scoped
 `production-text-input-v1` baseline are release-covered separately, while full String-level IME
 editing, rich text, bidi shaping, grapheme-cluster caret movement, and broader all-platform Surface
 support remain unpromoted. The app-shell import does not grant ambient host permissions; release
@@ -712,7 +712,7 @@ storage internally, resize, mutate the underlying slices, or provide iterator ob
 On Linux x86-64 with Memory Runtime V2, the sort can move initialized `String` values and flat
 records with heap-owned fields. `core.collection_swap` moves their release records with them.
 It requires an `inout` slice and stops the program if an index is invalid or either owned
-element is empty. See `examples/stdlib/owned_sort.tetra`.
+element is empty. See `examples/cli/stdlib/owned_sort.tetra`.
 
 `lib.core.collections.storage.reallocate` allocates a new backing and moves the initialized
 prefix of a collection with flat heap-owned records. The caller can release the old backing
@@ -721,7 +721,7 @@ drop the records left in the old backing. A checked `inout` function can forward
 of a struct that has one managed backing and only scalar fields. Initialize the backing directly
 in the local struct. A wrapper can call several checked functions on this backing in order,
 such as `reserve` followed by `clear`. A caller with an unproven alias cannot call the wrapper.
-See `examples/stdlib/collection_growth.tetra`.
+See `examples/cli/stdlib/collection_growth.tetra`.
 `core.collection_transfer` checks both ranges and rejects overlap, an empty source record, or
 a live destination record before it changes either backing.
 
@@ -735,7 +735,7 @@ initialized prefix. `vector.reserve` moves that prefix to a larger backing when 
 It returns false if the requested capacity exceeds the limit for the record layout.
 `vector.push` and `vector.insert` copy scalars and consume owned elements. Insertion moves
 existing records to make room and keeps their order. If either call returns false, it drops the
-unused owned element and leaves the vector unchanged. See `examples/stdlib/owned_vector.tetra`.
+unused owned element and leaves the vector unchanged. See `examples/cli/stdlib/owned_vector.tetra`.
 `vector.clear` drops initialized owned elements before it returns and keeps the allocated
 capacity. `vector.pop` and `vector.remove` transfer an element to the caller as an optional
 value. They keep capacity, and `remove` preserves the order of the remaining elements.
@@ -751,7 +751,7 @@ Use `lib.core.collections.heap.BinaryHeap<T>` for a max heap ordered by `T.less`
 On Linux x86-64 with Memory Runtime V2, it can hold `String` and flat records with owned
 fields. `heap.push` consumes its element. `heap.peek` borrows the largest element, and
 `heap.pop` transfers it to the caller. `heap.clear` drops all remaining elements and retains
-capacity. See `examples/stdlib/owned_heap.tetra`.
+capacity. See `examples/cli/stdlib/owned_heap.tetra`.
 
 Use `lib.core.collections.owned_hash` for a hash map with a flat heap-owned key or value.
 Construct an entry with `owned_hash.entry(key, value)` and move it into the map with
@@ -761,19 +761,19 @@ when it grows or fills gaps left by a removal. `get` and `next` borrow an entry,
 `get_mut` runs a `ValueEditor` for an existing key. The editor borrows the old value and
 returns a replacement. The map drops the old value and leaves the key in place.
 `capacity` gives the number of entries the current table can hold before it grows.
-See `examples/stdlib/owned_hash.tetra`. This map uses Memory Runtime V2 on Linux x86-64.
+See `examples/cli/stdlib/owned_hash.tetra`. This map uses Memory Runtime V2 on Linux x86-64.
 Use `owned_hash.new_set<K>()` for a set of heap-owned keys. `set_insert` consumes the
 key. An equal key replaces the stored one without changing the count. `set_remove`
 drops the key if present. Use `iter`, `set_next`, and `owned_hash.key` to borrow keys.
 
 End a borrowed view before changing its container. `vector.set`, the comparator heap in
 `lib.core.collections.vector`, `lib.core.collections.hash`, and the B-tree support scalars only.
-See `examples/stdlib/production_collections.tetra` and
-`examples/stdlib/collection_growth.tetra`.
+See `examples/cli/stdlib/production_collections.tetra` and
+`examples/cli/stdlib/collection_growth.tetra`.
 
 P7 adds an internal runtime/storage-planning model for region-aware `Vec`, `StringBuilder`,
 `HashMap`, `ByteBuffer`, and `ArenaBuffer` evidence, but that model lives under
-`compiler/internal/stdlibrt`. It is used to verify storage reports and safe-view provenance for the
+`compiler/runtime/stdlibrt`. It is used to verify storage reports and safe-view provenance for the
 web/runtime stack; it is not the allocator-backed runtime for the source-level
 `lib.core.collections` generic views.
 
@@ -1009,8 +1009,8 @@ Use `lib.core.http.session` to send and receive HTTP/1.1 messages over TCP or TL
 `lib.core.json.codec` for JSON and `lib.core.json.stream` to read it from a `Reader`.
 `lib.core.postgres.client` opens TLS 1.3 sessions, authenticates with SCRAM-SHA-256, and executes
 parameterized queries. `lib.core.postgres.pool` reuses and resets sessions. Build the TLS examples
-with a system C linker and OpenSSL. See `examples/stdlib/https_json_client.tetra` and
-`examples/stdlib/https_json_server.tetra` for the client and server.
+with a system C linker and OpenSSL. See `examples/cli/stdlib/https_json_client.tetra` and
+`examples/cli/stdlib/https_json_server.tetra` for the client and server.
 
 For `lib.core.net`, loopback bind/connect ports must be in `0..65535`; `0` remains the
 ephemeral-port sentinel, while negative and above-range ports return `-1` before the runtime
@@ -1048,7 +1048,7 @@ invalid text, or a short buffer returns a negative status and leaves the buffer 
 
 `set_env` accepts a UTF-8 name and value without C terminators. It changes only the current
 process environment. Keep all environment access, including calls from linked libraries,
-synchronized with changes. See `examples/stdlib/environment_resolver.tetra`.
+synchronized with changes. See `examples/cli/stdlib/environment_resolver.tetra`.
 
 ## Native Threads and Channels
 
@@ -1060,11 +1060,11 @@ can allocate and drop its own values. The call does not pass owned values or bor
 Pass the returned `NativeThread` to `core.join_thread(scope, thread)`. Check `.error` before
 reading `.value`. If no worker is available, or if the handle is stale, join returns an error.
 Close the scope with `core.task_scope_close(scope)`. Close waits for any unjoined threads.
-The threads run to completion. See `examples/stdlib/scoped_threads.tetra` for a build that
+The threads run to completion. See `examples/cli/stdlib/scoped_threads.tetra` for a build that
 runs on two workers.
 
 Use `lib.core.sync.mpsc.scoped` to move owned messages between these workers. Build
-`examples/stdlib/scoped_channels.tetra` with `--memory-runtime-v2 --actor-workers 3`.
+`examples/cli/stdlib/scoped_channels.tetra` with `--memory-runtime-v2 --actor-workers 3`.
 Pass a `Runner` to `with_channel<T, R>`. Its `run` method receives the scope and the
 channel. Its associated `Channel` type is `mpsc.Channel<T>`. A worker can take a
 `Sender<T>` as an argument. The root keeps the receiver.
@@ -1087,7 +1087,7 @@ threads join. Close each handle after its callers finish.
 Use `mpsc.value_channel` to send `i32`, `u8`, `u16`, or `bool` by value. Use `mpsc.channel` to send
 references to caller-owned data. Keep each referenced message live until the receiver finishes
 using it. The channel does not transfer ownership of that data. See
-`examples/stdlib/synchronization.tetra`.
+`examples/cli/stdlib/synchronization.tetra`.
 
 ## Formatting
 
@@ -1099,7 +1099,7 @@ the number of bytes written. Discard the partial output if the result is negativ
 Use `fmt.display<T>` or `fmt.debug<T>` for one value. `String`, `Bool`, `Int`, `i64`, and
 `u64` implement both protocols. String debug output adds quotes and escapes quotes,
 backslashes, and ASCII control bytes. A custom type supplies a `display` or `debug` method
-with the same buffer contract. See `examples/stdlib/format.tetra`.
+with the same buffer contract. See `examples/cli/stdlib/format.tetra`.
 
 ## Testing Status Helpers
 
@@ -1222,13 +1222,13 @@ with `not part of linux-x64 smoke profile`.
 Run a focused native example:
 
 ```sh
-./tetra run --target linux-x64 examples/core/data/core_math_smoke.tetra
+./tetra run --target linux-x64 examples/cli/core/data/core_math_smoke.tetra
 ```
 
 Check all stable module docs and doctests:
 
 ```sh
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 ## Using A Module
@@ -1251,30 +1251,30 @@ mkdir -p reports
 ./tetra doc \
   lib/core \
   lib/experimental \
-  examples/core/surface/core_accessibility_smoke.tetra \
-  examples/async/core_async_smoke.tetra \
-  examples/core/memory/core_capability_smoke.tetra \
-  examples/core/data/core_collections_smoke.tetra \
-  examples/core/surface/core_component_smoke.tetra \
-  examples/core/surface_app/core_widgets_smoke.tetra \
-  examples/core/memory/core_crypto_smoke.tetra \
-  examples/core/platform/core_filesystem_smoke.tetra \
-  examples/core/platform/core_http_smoke.tetra \
-  examples/core/platform/core_io_smoke.tetra \
-  examples/core/data/core_json_smoke.tetra \
-  examples/core/data/core_math_smoke.tetra \
-  examples/core/memory/core_memory_smoke.tetra \
-  examples/core/platform/core_net_smoke.tetra \
-  examples/core/platform/core_networking_smoke.tetra \
-  examples/core/data/core_serialization_smoke.tetra \
-  examples/core/data/core_slices_smoke.tetra \
-  examples/core/data/core_strings_smoke.tetra \
-  examples/core/runtime/core_sync_smoke.tetra \
-  examples/core/runtime/core_testing_smoke.tetra \
-  examples/core/platform/core_time_smoke.tetra \
+  examples/cli/core/surface/core_accessibility_smoke.tetra \
+  examples/actors/async/core_async_smoke.tetra \
+  examples/cli/core/memory/core_capability_smoke.tetra \
+  examples/cli/core/data/core_collections_smoke.tetra \
+  examples/cli/core/surface/core_component_smoke.tetra \
+  examples/cli/core/surface_app/core_widgets_smoke.tetra \
+  examples/cli/core/memory/core_crypto_smoke.tetra \
+  examples/cli/core/platform/core_filesystem_smoke.tetra \
+  examples/cli/core/platform/core_http_smoke.tetra \
+  examples/cli/core/platform/core_io_smoke.tetra \
+  examples/cli/core/data/core_json_smoke.tetra \
+  examples/cli/core/data/core_math_smoke.tetra \
+  examples/cli/core/memory/core_memory_smoke.tetra \
+  examples/cli/core/platform/core_net_smoke.tetra \
+  examples/cli/core/platform/core_networking_smoke.tetra \
+  examples/cli/core/data/core_serialization_smoke.tetra \
+  examples/cli/core/data/core_slices_smoke.tetra \
+  examples/cli/core/data/core_strings_smoke.tetra \
+  examples/cli/core/runtime/core_sync_smoke.tetra \
+  examples/cli/core/runtime/core_testing_smoke.tetra \
+  examples/cli/core/platform/core_time_smoke.tetra \
   > reports/stdlib-api-docs.md
-go run ./tools/cmd/validate-api-docs --docs reports/stdlib-api-docs.md
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-api-docs --docs reports/stdlib-api-docs.md
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 This workflow catches missing stable module docs, doctests, effects metadata, and generated API
@@ -1289,9 +1289,9 @@ Use this separate examples workflow before changing the example index or smoke p
 ```sh
 mkdir -p reports
 ./tetra doc examples > reports/examples-docs.md
-go run ./tools/cmd/validate-api-docs --docs reports/examples-docs.md
+go run ./tools/cmd/repo validate-api-docs --docs reports/examples-docs.md
 ./tetra smoke --list --format=json > reports/smoke-list-linux-x64.json
-go run ./tools/cmd/validate-smoke-list \
+go run ./tools/cmd/repo validate-smoke-list \
   --report reports/smoke-list-linux-x64.json \
   --examples-root examples
 go run ./tools/cmd/validate-example-index \

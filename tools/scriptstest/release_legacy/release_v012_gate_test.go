@@ -23,7 +23,7 @@ func TestReleaseV012GateArchivesReleaseStateWithExpectedVersion(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		`check_release_state()`,
-		`go run ./tools/cmd/validate-release-state`,
+		`go run ./tools/cmd/repo validate-release-state`,
 		`--expected-version "$release_version"`,
 		`--format=json`,
 		`> "$artifacts_dir/release-state.json"`,

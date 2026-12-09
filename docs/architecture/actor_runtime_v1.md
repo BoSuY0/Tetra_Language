@@ -26,7 +26,7 @@ The decision was produced against branch `main` at source commit
 user-owned changes, including six deleted `dumps/*` paths, were treated as
 inputs and were neither restored nor promoted as release evidence.
 
-- Current runtime: `compiler/internal/actorsrt/actorsrt_core.go`.
+- Current runtime: `compiler/runtime/actorsrt/actorsrt_core.go`.
   SHA-256: `09e155e55a1e3b1a0f1ac2f533538f7e1191138194faaf756addbb083338bf40`.
 - Current wire identity: `compiler/actorwire/frame.go`.
   SHA-256: `1b543c2610ca83fcc3911ae44517b52b2d7ac166ea12f9672c7d851c0bf1123e`.
@@ -136,7 +136,7 @@ correct but violates the Actor throughput/fairness target under many producers.
 ## 5. ActorRef and route identity
 
 The source-visible `ActorRef` has the exact two-slot Linux-x64 physical layout
-already required by `compiler/internal/runtimeabi/runtimeabi.go`:
+already required by `compiler/runtime/runtimeabi/runtimeabi.go`:
 
 | Slot | Field | Contract |
 | ---: | --- | --- |

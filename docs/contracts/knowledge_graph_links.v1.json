@@ -6,7 +6,7 @@
         "path": "docs/spec/core/current_supported_surface.md"
       },
       "target": {
-        "path": "compiler/internal/frontend/frontend_core.go",
+        "path": "compiler/frontend/syntax/parser.go",
         "symbol": "ParseFile()"
       },
       "relation": "implemented_by",
@@ -17,7 +17,7 @@
         "path": "docs/spec/policy/cli_contracts.md"
       },
       "target": {
-        "path": "cli/cmd/tetra/cli_invocation.go",
+        "path": "cli/internal/cmd/cli_invocation.go",
         "symbol": "runCLI()"
       },
       "relation": "implemented_by",
@@ -25,11 +25,11 @@
     },
     {
       "source": {
-        "path": "compiler/compiler_facade.go",
+        "path": "compiler/driver/compiler_facade.go",
         "symbol": "Lower()"
       },
       "target": {
-        "path": "compiler/compiler_suite_test.go"
+        "path": "compiler/driver/compiler_suite_test.go"
       },
       "relation": "validated_by",
       "rationale": "The compiler suite covers the public facade and lowering pipeline."
@@ -39,17 +39,17 @@
         "path": "docs/release/v1_0/v1_0_integration_audit.md"
       },
       "target": {
-        "path": "compiler/compiler_suite_test.go"
+        "path": "compiler/driver/compiler_suite_test.go"
       },
       "relation": "validated_by",
       "rationale": "Compiler integration tests provide executable evidence for the v1 integration audit."
     },
     {
       "source": {
-        "path": "examples/flow/flow_grammar_surface_smoke.tetra"
+        "path": "examples/cli/flow/flow_grammar_surface_smoke.tetra"
       },
       "target": {
-        "path": "compiler/internal/frontend/frontend_core.go"
+        "path": "compiler/frontend/syntax/frontend_core.go"
       },
       "relation": "implemented_by",
       "rationale": "The Flow grammar smoke is parsed by the canonical frontend implementation."

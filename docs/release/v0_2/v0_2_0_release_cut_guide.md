@@ -55,9 +55,9 @@ bash scripts/ci/test-all.sh --quick --report-dir "$report_dir/test-all-quick"
 ## Validate Archive
 
 ```bash
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-artifact-hashes \
   --manifest "$report_dir/artifacts/artifact-hashes.json"
-go run ./tools/cmd/validate-release-state \
+go run ./tools/cmd/repo validate-release-state \
   --format=text \
   --report-dir "$report_dir"
 git diff --check

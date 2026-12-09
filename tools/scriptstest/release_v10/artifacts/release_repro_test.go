@@ -21,7 +21,7 @@ func TestReleaseV10ReproWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v1_0_repro.sh",
-		"scripts/release/v1_0/reproducible-build.sh directly",
+		"scripts/release/reproducible-build.sh directly",
 	)
 	versionedRaw, err := os.ReadFile(versionedPath)
 	if err != nil {
@@ -29,20 +29,20 @@ func TestReleaseV10ReproWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	}
 	versionedText := string(versionedRaw)
 	for _, want := range []string{
-		"Usage: bash scripts/release/v1_0/reproducible-build.sh",
+		"Usage: bash scripts/release/reproducible-build.sh",
 		`"schema": "tetra.reproducible-build-proof.v1alpha1"`,
 		"./tetra build --target",
 		"record_artifact_pair()",
 	} {
 		if !strings.Contains(versionedText, want) {
-			t.Fatalf("scripts/release/v1_0/reproducible-build.sh missing %q", want)
+			t.Fatalf("scripts/release/reproducible-build.sh missing %q", want)
 		}
 	}
 	assertNoLegacyMention(
 		t,
 		versionedText,
 		"scripts/release_v1_0_repro.sh",
-		"scripts/release/v1_0/reproducible-build.sh",
+		"scripts/release/reproducible-build.sh",
 	)
 }
 
@@ -123,11 +123,11 @@ func TestReleaseV10ReproAllowsExistingRegularReportOverwrite(t *testing.T) {
 func TestReleaseV10ReproProofDoesNotChurnWallClockTimestamp(t *testing.T) {
 	root := t.TempDir()
 	copyReleaseV10ReproScripts(t, root)
-	if err := os.MkdirAll(filepath.Join(root, "examples", "ui"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "examples", "apps", "ui"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "ui", "ui_web_smoke.tetra"),
+		filepath.Join(root, "examples", "apps", "ui", "ui_web_smoke.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -189,7 +189,7 @@ esac
 	for _, report := range []string{first, second} {
 		cmd := exec.Command(
 			"bash",
-			"scripts/release/v1_0/reproducible-build.sh",
+			"scripts/release/reproducible-build.sh",
 			"--report",
 			report,
 		)
@@ -249,7 +249,7 @@ esac
 	if proof.CompilerVersion != "v0.2.0" {
 		t.Fatalf("compiler_version = %q", proof.CompilerVersion)
 	}
-	if proof.Source != "examples/ui/ui_web_smoke.tetra" {
+	if proof.Source != "examples/apps/ui/ui_web_smoke.tetra" {
 		t.Fatalf("source = %q", proof.Source)
 	}
 	if !strings.HasPrefix(proof.SourceSHA256, "sha256:") {
@@ -327,11 +327,11 @@ esac
 func TestReleaseV10ReproProofFailsForNonDeterministicBuildOutput(t *testing.T) {
 	root := t.TempDir()
 	copyReleaseV10ReproScripts(t, root)
-	if err := os.MkdirAll(filepath.Join(root, "examples", "ui"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "examples", "apps", "ui"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "ui", "ui_web_smoke.tetra"),
+		filepath.Join(root, "examples", "apps", "ui", "ui_web_smoke.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -386,7 +386,7 @@ esac
 	counterPath := filepath.Join(root, "counter.txt")
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/reproducible-build.sh",
+		"scripts/release/reproducible-build.sh",
 		"--report",
 		report,
 	)
@@ -419,11 +419,11 @@ esac
 func TestReleaseV10ReproProofFailsForNonDeterministicSidecar(t *testing.T) {
 	root := t.TempDir()
 	copyReleaseV10ReproScripts(t, root)
-	if err := os.MkdirAll(filepath.Join(root, "examples", "ui"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "examples", "apps", "ui"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "ui", "ui_web_smoke.tetra"),
+		filepath.Join(root, "examples", "apps", "ui", "ui_web_smoke.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -482,7 +482,7 @@ esac
 	counterPath := filepath.Join(root, "counter.txt")
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/reproducible-build.sh",
+		"scripts/release/reproducible-build.sh",
 		"--report",
 		report,
 	)
@@ -529,11 +529,11 @@ esac
 func TestReleaseV10ReproProofFailsWhenExpectedUISidecarsAreMissing(t *testing.T) {
 	root := t.TempDir()
 	copyReleaseV10ReproScripts(t, root)
-	if err := os.MkdirAll(filepath.Join(root, "examples", "ui"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "examples", "apps", "ui"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "ui", "ui_web_smoke.tetra"),
+		filepath.Join(root, "examples", "apps", "ui", "ui_web_smoke.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -580,7 +580,7 @@ esac
 	report := filepath.Join(root, "repro.json")
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/reproducible-build.sh",
+		"scripts/release/reproducible-build.sh",
 		"--report",
 		report,
 	)
@@ -622,8 +622,8 @@ func copyReleaseV10ReproScripts(t *testing.T, root string) {
 		}
 	}
 	if err := copyFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "reproducible-build.sh"),
-		filepath.Join(root, "scripts", "release", "v1_0", "reproducible-build.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "reproducible-build.sh"),
+		filepath.Join(root, "scripts", "release", "reproducible-build.sh"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
@@ -634,11 +634,11 @@ func releaseV10ReproOutputPathFakeRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	copyReleaseV10ReproScripts(t, root)
-	if err := os.MkdirAll(filepath.Join(root, "examples", "ui"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "examples", "apps", "ui"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "ui", "ui_web_smoke.tetra"),
+		filepath.Join(root, "examples", "apps", "ui", "ui_web_smoke.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -702,7 +702,7 @@ func runReleaseV10Repro(t *testing.T, root string, args ...string) ([]byte, erro
 	t.Helper()
 	cmd := exec.Command(
 		"bash",
-		append([]string{"scripts/release/v1_0/reproducible-build.sh"}, args...)...)
+		append([]string{"scripts/release/reproducible-build.sh"}, args...)...)
 	cmd.Dir = root
 	return cmd.CombinedOutput()
 }

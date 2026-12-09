@@ -34,7 +34,7 @@ commit. The profiles differ in protocol and environment:
 
 `short` is 200,000 rounds with the exact observer; it is neither profile.
 The Memory pins cover the tier and CI README, `compiler/tests/memory`,
-`compiler/internal/testkit`, and `tools/internal/goshard/memory_exact.go`.
+`compiler/tests/testkit`, and `tools/internal/goshard/memory_exact.go`.
 They don't close over all compiler, binary and runner inputs.
 
 `unicode17-release-conformance` uses `unicode-17.0.0-full-corpus.v1`
@@ -71,9 +71,9 @@ evidence that those versions ran.
 ## What the current runners retain
 
 **Historical exact Memory.**
-[`runTieredSoakRSSV19`](../../compiler/tests/memory/soak_parameters_v19_test.go)
+[`runTieredSoakRSSV19`](../../compiler/tests/memory/soak_parameters_test.go)
 logs the selected tier, rounds and observer. The
-[exact native observer](../../compiler/internal/testkit/native_exact_rss_v10c_linux_amd64.go)
+[exact native observer](../../compiler/tests/testkit/native_exact_rss_v10c_linux_amd64.go)
 checks native exit zero, at least two samples and positive RSS. It logs
 smaps Rss, Pss, AnonHugePages and sample count, not a separately bound
 native terminal.
@@ -98,7 +98,7 @@ OS exit in the sharder result. The older local exact-full assembly at
 `bf6f01e5f8f196de4400c356bd611cd0e8d764e5` is not in this source ancestry.
 
 **Light Memory.** The
-[light observer](../../compiler/internal/testkit/native_light_soak_v19_linux_amd64.go)
+[light observer](../../compiler/tests/testkit/native_light_soak_linux_amd64.go)
 checks the marked loop boundary, zero live allocations/bytes, a positive
 `VmHWM` within the cap, and a genuine native exit zero with the required
 output. Its Go log records counters, `VmHWM` and native exit; it is not
@@ -159,7 +159,7 @@ image and environment digest aren't a deep plan/family pin or a
 per-invocation binary/input closure. An ordinary sealed quick capture
 doesn't record a Git tree. Neither `--fresh` nor a named selector
 makes it a deep-profile receipt.
-[The canonical Go wrapper capture](../../tools/cmd/validate-test-all-summary/capture_go.go)
+[The canonical Go wrapper capture](../../tools/internal/repocmd/validate-test-all-summary/capture_go.go)
 requires ordinary unsharded argv and the default Unicode and Memory
 switches (including an empty Memory tier). It handles its own
 top-level Go roster, leaves sharding unresolved, and doesn't qualify

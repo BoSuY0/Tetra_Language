@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 	"tetra_language/internal/compilergate"
 	"tetra_language/internal/strictjson"
 )
@@ -277,7 +277,7 @@ func checkLookupSource(imageRoot, baselineDigest string) error {
 }
 
 func lookupSourceIdentity(imageRoot string) (string, error) {
-	path := filepath.Join(imageRoot, "compiler/internal/module/loader.go")
+	path := filepath.Join(imageRoot, "compiler/frontend/module/loader.go")
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil || resolved != path {
 		return "", fmt.Errorf("lookup source is unavailable or symbolic")

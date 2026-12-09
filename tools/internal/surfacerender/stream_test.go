@@ -7,7 +7,7 @@ import (
 )
 
 func TestBuildRenderCommandStreamIncludesGlyphIconRasterEvidence(t *testing.T) {
-	source := "examples/surface/morph_core/surface_morph_command_palette.tetra"
+	source := "examples/apps/surface/morph_core/surface_morph_command_palette.tetra"
 	snapshot := &surface.BlockSceneSnapshotReport{
 		BlockSceneHash: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
 		Nodes: []surface.BlockSceneNodeReport{
@@ -98,7 +98,7 @@ func TestBuildRenderCommandStreamIncludesGlyphIconRasterEvidence(t *testing.T) {
 }
 
 func TestRenderCommandStreamRGBAProducesRendererOwnedFrameChecksum(t *testing.T) {
-	source := "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
+	source := "examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
 	snapshot := &surface.BlockSceneSnapshotReport{
 		BlockSceneHash: "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
 		Nodes: []surface.BlockSceneNodeReport{

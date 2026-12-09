@@ -72,7 +72,7 @@ production byte-budget/backpressure evidence.
 
 ### Backend Runtime-Call Blocker
 
-`compiler/internal/buildreports/backend.go` currently classifies calls whose
+`compiler/driver/buildreports/backend.go` currently classifies calls whose
 names look like runtime effects as `unsupported_effect_runtime_call`. The fresh
 actor row reports the first observed blockers as `__tetra_actor_recv` in `pong`
 and `__tetra_actor_spawn` in `main`.
@@ -105,7 +105,7 @@ facts are explicit in tests and sidecars:
   ping-pong row this must at least cover the calls that lowering emits for
   `core.spawn`, `core.send`, `core.recv`, and `core.sender`; the observed first
   blockers are `__tetra_actor_spawn` and `__tetra_actor_recv`.
-- `compiler/internal/runtimeabi/runtimeabi.go` provides the slot signature for
+- `compiler/runtime/runtimeabi/runtimeabi.go` provides the slot signature for
   the symbol, and the backend plan consumes that signature instead of relying on
   name-only allow-listing.
 - Machine IR or the direct emitter represents the call boundary with callee,

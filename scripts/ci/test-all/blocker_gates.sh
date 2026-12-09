@@ -52,7 +52,7 @@ require_host_leak_go_test_names() {
 }
 
 check_unsafe_promotion_blockers() {
-  require_go_test_names ./compiler/internal/memoryfacts_test \
+  require_go_test_names ./compiler/ir/memoryfacts_test \
     'UnsafeUnknown|UnsafeVerified|Promotion' \
     TestMemoryFactsRejectsUnsafeUnknownToSafeKnown \
     TestMemoryFactsRejectsDirectSafeBorrowedFromUnsafeUnknown \
@@ -81,7 +81,7 @@ check_unsafe_promotion_blockers() {
     TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift || return 1
   memory_fuzz_report_pattern='MemoryFuzzOracle|Unsafe|Promotion|Blocking'
   require_go_test_names \
-    ./tools/cmd/validate-memory-fuzz-oracle \
+    ./tools/internal/repocmd/validate-memory-fuzz-oracle \
     "$memory_fuzz_report_pattern" \
     TestValidateMemoryFuzzOracleReportFileAcceptsCompilerReport \
     TestValidateMemoryFuzzOracleReportFileRejectsInvalidReport \
@@ -89,18 +89,18 @@ check_unsafe_promotion_blockers() {
 }
 
 check_bounds_proof_blockers() {
-  require_bounds_go_test_names ./compiler/internal/validation 'Bounds|Proof|Unchecked' \
+  require_bounds_go_test_names ./compiler/ir/validation 'Bounds|Proof|Unchecked' \
     TestCheckBoundsProofsRejectsRemovedCheckWithoutProofID \
     TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof \
     TestValidateTranslationRejectsMissingProofIDAfterTransform || return 1
-  require_bounds_go_test_names ./compiler/internal/plir/plir_test 'Bounds|Proof|Unchecked' \
+  require_bounds_go_test_names ./compiler/ir/plir/plir_test 'Bounds|Proof|Unchecked' \
     TestVerifierRejectsUnknownProofUse \
     TestVerifierRejectsNonDominatingProofUse || return 1
-  require_bounds_go_test_names ./compiler/internal/lower 'Bounds|Proof|Unchecked' \
+  require_bounds_go_test_names ./compiler/ir/lower 'Bounds|Proof|Unchecked' \
     TestForSliceLoopUsesProofTaggedUncheckedIndexLoad \
     TestWhileLessThanLenUsesProofTaggedUncheckedIndexLoad \
     TestCopyLoopSourceLoadUsesProofTaggedUncheckedIndexLoad || return 1
-  require_bounds_go_test_names ./compiler/internal/memoryfacts_test 'Bounds|Proof' \
+  require_bounds_go_test_names ./compiler/ir/memoryfacts_test 'Bounds|Proof' \
     TestMemoryIdealV6ProjectsBoundsProofFacts \
     TestMemoryIdealV6ProjectsMissingProofRejection \
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
@@ -118,12 +118,13 @@ check_bounds_proof_blockers() {
 check_memory_fuzz_oracle_gate() {
   local fuzz_dir="$report_dir/memory-fuzz-tier1"
 
-  require_memory_fuzz_go_test_names ./tools/cmd/memory-fuzz-short 'MemoryFuzzShort|Tier|ReportDir' \
+  require_memory_fuzz_go_test_names ./tools/internal/repocmd/memory-fuzz-short \
+    'MemoryFuzzShort|Tier|ReportDir' \
     TestRunMemoryFuzzShortWritesValidatedArtifacts \
     TestRunMemoryFuzzShortRejectsUnsupportedTier \
     TestRunMemoryFuzzShortRejectsStaleReportDir || return 1
   require_memory_fuzz_go_test_names \
-    ./tools/cmd/validate-memory-fuzz-oracle \
+    ./tools/internal/repocmd/validate-memory-fuzz-oracle \
     'MemoryFuzzOracle|Artifact|Provenance' \
     TestValidateMemoryFuzzOracleReportFileAcceptsCompilerReport \
     TestValidateMemoryFuzzOracleReportFileAcceptsTier1ArtifactBundle \
@@ -138,8 +139,8 @@ check_memory_fuzz_oracle_gate() {
     TestMemoryFuzzOracleReportCoversV12ReleaseEvidence \
     TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift || return 1
 
-  go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir "$fuzz_dir" || return 1
-  go run ./tools/cmd/validate-memory-fuzz-oracle --report "$fuzz_dir/memory-fuzz-oracle.json" \
+  go run ./tools/cmd/repo memory-fuzz-short --tier 1 --report-dir "$fuzz_dir" || return 1
+  go run ./tools/cmd/repo validate-memory-fuzz-oracle --report "$fuzz_dir/memory-fuzz-oracle.json" \
     --artifact-dir "$fuzz_dir" || return 1
   test -s "$fuzz_dir/memory-fuzz-oracle.json" || return 1
   test -s "$fuzz_dir/summary.md" || return 1
@@ -150,38 +151,39 @@ check_ram_contract_fuzz_oracle_gate() {
   local fuzz_dir="$report_dir/ram-contract-fuzz"
 
   require_ram_contract_go_test_names \
-    ./tools/cmd/ram-contract-fuzz-short \
+    ./tools/internal/repocmd/ram-contract-fuzz-short \
     'RAMContract|Fuzz|ReportDir' \
     TestRunRAMContractFuzzShortWritesValidatedArtifacts \
     TestRunRAMContractFuzzShortRejectsStaleReportDir || return 1
   require_ram_contract_go_test_names \
-    ./tools/cmd/validate-ram-contract-fuzz-oracle \
+    ./tools/internal/repocmd/validate-ram-contract-fuzz-oracle \
     'RAMContract|Fuzz|Oracle' \
     TestValidateRAMContractFuzzOracleAcceptsArtifactBundle \
     TestValidateRAMContractFuzzOracleRejectsMissingReport || return 1
   require_ram_contract_go_test_names \
-    ./tools/cmd/validate-ram-contract-report \
+    ./tools/internal/repocmd/validate-ram-contract-report \
     'RAMContract|Blocker|Missing' \
     TestValidateRAMContractReportFileAcceptsCompilerReport \
     TestValidateRAMContractReportRejectsMissingBlocker || return 1
-  require_ram_contract_go_test_names ./compiler/internal/ramcontract 'RAMContract|Enforce|Report' \
+  require_ram_contract_go_test_names ./compiler/driver/ramcontract 'RAMContract|Enforce|Report' \
     TestRAMContractFromAllocPlanTracksRowsAndBlockers \
     TestRAMContractRejectsMissingBlockerExplanation \
     TestRAMContractEnforcementFailsForHeap || return 1
 
-  go run ./tools/cmd/ram-contract-fuzz-short --report-dir "$fuzz_dir" || return 1
-  go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report \
+  go run ./tools/cmd/repo ram-contract-fuzz-short --report-dir "$fuzz_dir" || return 1
+  go run ./tools/cmd/repo validate-ram-contract-fuzz-oracle --report \
     "$fuzz_dir/ram-contract-fuzz-oracle.json" --artifact-dir "$fuzz_dir" || return 1
-  go run ./tools/cmd/validate-ram-contract-report --report "$fuzz_dir/ram-contract-report.json" \
+  go run ./tools/cmd/repo validate-ram-contract-report --report \
+    "$fuzz_dir/ram-contract-report.json" \
     || return 1
-  go run ./tools/cmd/validate-memory-grade-report \
+  go run ./tools/cmd/repo validate-memory-grade-report \
     --report "$fuzz_dir/memory-grade-report.json" || return 1
-  go run ./tools/cmd/validate-proof-store-summary \
+  go run ./tools/cmd/repo validate-proof-store-summary \
     --report "$fuzz_dir/proof-store-summary.json" || return 1
-  go run ./tools/cmd/validate-validation-pipeline-coverage \
+  go run ./tools/cmd/repo validate-validation-pipeline-coverage \
     --report "$fuzz_dir/validation-pipeline-coverage.json" || return 1
-  go run ./tools/cmd/validate-heap-blockers --report "$fuzz_dir/heap-blockers.json" || return 1
-  go run ./tools/cmd/validate-copy-blockers --report "$fuzz_dir/copy-blockers.json" || return 1
+  go run ./tools/cmd/repo validate-heap-blockers --report "$fuzz_dir/heap-blockers.json" || return 1
+  go run ./tools/cmd/repo validate-copy-blockers --report "$fuzz_dir/copy-blockers.json" || return 1
   test -s "$fuzz_dir/ram-contract-fuzz-oracle.json" || return 1
   test -s "$fuzz_dir/ram-contract-report.json"
 }

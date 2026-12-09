@@ -22,7 +22,7 @@ The contract covers:
   `core.island_make_*`;
 - reserved compiler-owned temporary regions such as `region.temp`.
 
-`docs/spec/memory_backend_vnext.md` extends this contract with a target-neutral
+`docs/spec/memory/memory_backend_vnext.md` extends this contract with a target-neutral
 MemoryBackend vocabulary for `reserve`, `commit`, `decommit`, `release`,
 `trim`, and `footprint`. That vocabulary describes backend and report evidence;
 it does not replace the allocation paths below and does not turn
@@ -38,7 +38,7 @@ metadata.
 ## Shared Rules
 
 All runtime allocation APIs have a contract entry in
-`compiler/internal/runtimeabi.RuntimeAllocationContracts`.
+`compiler/runtime/runtimeabi.RuntimeAllocationContracts`.
 
 Every contract defines:
 
@@ -218,7 +218,7 @@ actor-move storage remains conservative in allocation reports until runtime
 ownership transfer evidence exists.
 
 P5 allocator benchmark evidence classification is owned by
-`tools/cmd/memory-production-smoke` and `tools/validators/memoryprod`. The
+`tools/internal/repocmd/memory-production-smoke` and `tools/validators/memoryprod`. The
 smoke tool builds a generated Linux-x64 small-allocation benchmark with
 `--emit-alloc-report`, reads the schema-v2 allocation summary, and records the
 small heap benchmark as `evidence_class: allocation_report_estimate` with

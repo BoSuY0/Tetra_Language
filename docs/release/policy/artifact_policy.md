@@ -11,7 +11,7 @@ report directory.
 - Artifact: `docs/generated/manifest.json`.
 - Tracked: yes.
 - Regenerate command:
-  `go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json`.
+  `go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json`.
 - Notes: must match the current compiler metadata.
 
 ### v1.0 Generated Snapshots
@@ -27,14 +27,14 @@ report directory.
 
 - Artifact: `docs/baselines/api-diff-baseline.v1alpha1.json`.
 - Tracked: yes.
-- Regenerate command: `bash scripts/release/v1_0/api-diff.sh --write-baseline`.
+- Regenerate command: `bash scripts/release/api-diff.sh --write-baseline`.
 - Notes: baseline updates require review.
 
 ### API Diff Reports
 
 - Artifact: API diff reports.
 - Tracked: report artifact by default.
-- Regenerate command: `bash scripts/release/v1_0/api-diff.sh --report-dir <dir>`.
+- Regenerate command: `bash scripts/release/api-diff.sh --report-dir <dir>`.
 - Notes: track only release-prep snapshots.
 
 ### Smoke Reports
@@ -48,9 +48,9 @@ report directory.
 
 - Artifact: web UI smoke report.
 - Tracked: report artifact by default.
-- Regenerate command: `bash scripts/release/v1_0/web-smoke.sh --report <path>`.
+- Regenerate command: `bash scripts/release/web-smoke.sh --report <path>`.
 - Validation command:
-  `go run ./tools/cmd/validate-web-ui-smoke --report <path>`.
+  `go run ./tools/cmd/repo validate-web-ui-smoke --report <path>`.
 - Notes: a `pass` report requires a UI-specific source, `ok:*` browser result,
   UI sidecars/DOM evidence, and `ui-event-dispatch:web-command-dispatch` in
   `runtime_trace`.
@@ -80,7 +80,7 @@ report directory.
 - Artifact: reproducible build proof.
 - Tracked: report artifact by default.
 - Regenerate command:
-  `bash scripts/release/v1_0/reproducible-build.sh --report <path>`.
+  `bash scripts/release/reproducible-build.sh --report <path>`.
 - Notes: required for release candidate archive.
 
 ### Security Review Signoff
@@ -88,9 +88,9 @@ report directory.
 - Artifact: security review signoff.
 - Tracked: report artifact by default.
 - Regenerate command:
-  `bash scripts/release/v1_0/security-review.sh --write-template <path>`.
+  `bash scripts/release/security-review.sh --write-template <path>`.
 - Signoff command:
-  `bash scripts/release/v1_0/security-review.sh --signoff <path>`.
+  `bash scripts/release/security-review.sh --signoff <path>`.
 - Notes: must name the reviewer, reviewed commit, report directory, evidence
   command results, decision for the current repository version, and residual
   risks.
@@ -100,7 +100,7 @@ report directory.
 - Artifact: release-state audit.
 - Tracked: report artifact by default.
 - Regenerate command:
-  `go run ./tools/cmd/validate-release-state --format=json --report-dir <dir>`.
+  `go run ./tools/cmd/repo validate-release-state --format=json --report-dir <dir>`.
 - Notes: archives branch, version, git status, required artifact presence,
   manifest freshness, and last gate evidence.
 
@@ -109,7 +109,7 @@ report directory.
 - Artifact: `v0.4.0` completion audit.
 - Tracked: yes for the scoped v0.4.0 objective.
 - Regenerate command:
-  `go run ./tools/cmd/validate-v0-4-completion-audit`.
+  `go run ./tools/cmd/repo validate-v0-4-completion-audit`.
 - Required flags:
   `--audit docs/release/v0_4_0_completion_audit.md --expected-status achieved`.
 - Notes: validates prompt-to-artifact checklist and achieved result
@@ -135,13 +135,13 @@ report directory.
 - Tracked: report artifact by default, tracked only for reviewed release
   snapshots.
 - Regenerate command:
-  `go run ./tools/cmd/validate-artifact-hashes --write`.
+  `go run ./tools/cmd/repo validate-artifact-hashes --write`.
 - Required flags:
   `--root <dir>/artifacts --out <dir>/artifacts/artifact-hashes.json`.
 - Notes: hash manifest records path, sha256, size, and JSON schema where
   present.
 - Validation command:
-  `go run ./tools/cmd/validate-artifact-hashes --manifest <path>`.
+  `go run ./tools/cmd/repo validate-artifact-hashes --manifest <path>`.
 
 ### v0.2.0 Release Gate Artifacts
 

@@ -15,16 +15,16 @@ write_example_target_report() {
   "target": $(json_string "$target"),
   "example_count": 10,
   "examples": [
-    "examples/surface_prod_command_palette.tetra",
-    "examples/surface_prod_settings_app.tetra",
-    "examples/surface_prod_project_dashboard.tetra",
-    "examples/surface_prod_editor_shell.tetra",
-    "examples/surface_prod_file_manager_shell.tetra",
-    "examples/surface_prod_multi_window_notes.tetra",
-    "examples/surface_prod_system_tray_status.tetra",
-    "examples/surface_prod_notification_dialog.tetra",
-    "examples/surface_prod_localized_form.tetra",
-    "examples/surface_prod_accessibility_heavy_form.tetra"
+    "examples/apps/surface_prod_command_palette.tetra",
+    "examples/apps/surface_prod_settings_app.tetra",
+    "examples/apps/surface_prod_project_dashboard.tetra",
+    "examples/apps/surface_prod_editor_shell.tetra",
+    "examples/apps/surface_prod_file_manager_shell.tetra",
+    "examples/apps/surface_prod_multi_window_notes.tetra",
+    "examples/apps/surface_prod_system_tray_status.tetra",
+    "examples/apps/surface_prod_notification_dialog.tetra",
+    "examples/apps/surface_prod_localized_form.tetra",
+    "examples/apps/surface_prod_accessibility_heavy_form.tetra"
   ],
   "ran": true,
   "pass": true,
@@ -162,35 +162,35 @@ JSON
 
 write_example_rows() {
   write_example_row "," \
-    "examples/surface_prod_command_palette.tetra" \
+    "examples/apps/surface_prod_command_palette.tetra" \
     "command_palette"
   write_example_row "," \
-    "examples/surface_prod_settings_app.tetra" \
+    "examples/apps/surface_prod_settings_app.tetra" \
     "settings"
   write_example_row "," \
-    "examples/surface_prod_project_dashboard.tetra" \
+    "examples/apps/surface_prod_project_dashboard.tetra" \
     "project_dashboard"
   write_example_row "," \
-    "examples/surface_prod_editor_shell.tetra" \
+    "examples/apps/surface_prod_editor_shell.tetra" \
     "editor_shell"
   write_example_row "," \
-    "examples/surface_prod_file_manager_shell.tetra" \
+    "examples/apps/surface_prod_file_manager_shell.tetra" \
     "file_manager_shell"
   write_example_row "," \
-    "examples/surface_prod_multi_window_notes.tetra" \
+    "examples/apps/surface_prod_multi_window_notes.tetra" \
     "multi_window_notes"
   write_example_row "," \
-    "examples/surface_prod_system_tray_status.tetra" \
+    "examples/apps/surface_prod_system_tray_status.tetra" \
     "system_tray_status"
   write_example_row "," \
-    "examples/surface_prod_notification_dialog.tetra" \
+    "examples/apps/surface_prod_notification_dialog.tetra" \
     "notification_dialog"
   write_example_row "," \
-    "examples/surface_prod_localized_form.tetra" \
+    "examples/apps/surface_prod_localized_form.tetra" \
     "localized_form" \
     "localization"
   write_example_row "" \
-    "examples/surface_prod_accessibility_heavy_form.tetra" \
+    "examples/apps/surface_prod_accessibility_heavy_form.tetra" \
     "accessibility_heavy_form" \
     "accessibility_stress"
 }

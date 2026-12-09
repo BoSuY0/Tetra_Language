@@ -46,7 +46,7 @@ standard-library examples, start with `docs/user/standard_library_guide.md`.
 Command:
 
 ```sh
-./tetra fmt --check examples lib __rt compiler/selfhostrt
+./tetra fmt --check examples lib __rt runtime/selfhost
 ```
 
 Typical diagnostic:
@@ -82,7 +82,7 @@ current support.
 Command:
 
 ```sh
-bash scripts/release/v1_0/web-smoke.sh --report reports/web-ui-smoke.json
+bash scripts/release/web-smoke.sh --report reports/web-ui-smoke.json
 ```
 
 Typical diagnostic:
@@ -101,7 +101,7 @@ they are not current runtime support by themselves.
 Command:
 
 ```sh
-bash scripts/release/v1_0/wasi-smoke.sh --report reports/wasi-smoke.json
+bash scripts/release/wasi-smoke.sh --report reports/wasi-smoke.json
 ```
 
 Typical diagnostic:
@@ -122,7 +122,7 @@ Command:
 ```sh
 ./tetra project sync --check .
 ./tetra project sync .
-go run ./tools/cmd/validate-eco-lock --lock Tetra.lock
+go run ./tools/cmd/repo validate-eco-lock --lock Tetra.lock
 ```
 
 Typical diagnostic:
@@ -162,7 +162,7 @@ exclusion.
 Command:
 
 ```sh
-go run ./tools/cmd/validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root \
+go run ./tools/cmd/repo validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root \
   examples
 ```
 
@@ -181,7 +181,7 @@ forward slashes, no absolute paths).
 Command:
 
 ```sh
-go run ./tools/cmd/validate-test-report --report reports/examples-test-report.json
+go run ./tools/cmd/repo validate-test-report --report reports/examples-test-report.json
 ```
 
 Typical diagnostic:
@@ -199,7 +199,7 @@ failure fields (`exit_code` or `error`) are consistent.
 Command:
 
 ```sh
-./tetra run --target linux-x64 examples/projects/eco_dogfood/src/main.tetra
+./tetra run --target linux-x64 examples/cli/projects/eco_dogfood/src/main.tetra
 ```
 
 Typical diagnostic:

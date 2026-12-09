@@ -9,7 +9,7 @@ The current profile uses Flow indentation syntax for release-covered sources. Th
 contract remains future scope. Release sources are checked with:
 
 ```sh
-go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt
+go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
 ```
 
 ## Modules And Functions
@@ -45,7 +45,7 @@ the final v1.0 support claim until the release gate has evidence for it.
 
 Function types, callable Level 1/Level 2, and selected safe first-class callable behavior are
 current only within the bounded scope described by `docs/spec/core/current_supported_surface.md`,
-`docs/generated/manifest.json`, and `compiler/compiler_facade.go`. Anything outside that bounded
+`docs/generated/manifest.json`, and `compiler/driver/compiler_facade.go`. Anything outside that bounded
 scope remains future.
 
 For a compact map of current and excluded `v0.4.0` behavior, see

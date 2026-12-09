@@ -10,7 +10,7 @@ Scope: `p23.2_formal_core_v1`
 
 Formal Core v1 records the current small machine-checkable semantic core. It is
 not a full formalization of Tetra. The report connects the internal
-`compiler/internal/formalcore` rule inventory to live witnesses for values,
+`compiler/ir/formalcore` rule inventory to live witnesses for values,
 borrows and owned/copy, provenance and regions, bounds proof id semantics,
 allocation length contracts, allocation intent lowering, raw pointer bounds
 metadata, and check-elimination validity.
@@ -94,14 +94,14 @@ metadata, and check-elimination validity.
 Focused evidence:
 
 ```text
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler ./compiler/internal/formalcore -run
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler ./compiler/ir/formalcore -run
 'P23FormalCore|FormalCore' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/validation
-./compiler/internal/plir ./compiler/internal/allocplan ./compiler/internal/runtimeabi -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/ir/validation
+./compiler/ir/plir ./compiler/ir/allocplan ./compiler/runtime/runtimeabi -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run 'FeatureRegistry'
 -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo verify-docs --manifest
 docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-manifest --manifest
 docs/generated/manifest.json
 ```

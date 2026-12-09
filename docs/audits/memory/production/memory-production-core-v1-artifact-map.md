@@ -26,27 +26,27 @@ not convert artifacts into truth: reports are projections of compiler-owned fact
 
 ## Compiler and Validator Sources
 
-- Artifact: `compiler/internal/memoryfacts`
+- Artifact: `compiler/ir/memoryfacts`
   Purpose: `MemoryFactGraph`, fact validation, report projection, and guards.
 - Artifact: `tools/cmd/validate-memory-report`
   Purpose: CLI validation for `tetra.memory-report.v1`.
-- Artifact: `compiler/internal/plir`
+- Artifact: `compiler/ir/plir`
   Purpose: PLIR raw/memory/storage evidence vocabulary.
-- Artifact: `compiler/internal/allocplan`
+- Artifact: `compiler/ir/allocplan`
   Purpose: Planned storage and allocation intent evidence.
-- Artifact: `compiler/internal/lower`
+- Artifact: `compiler/ir/lower`
   Purpose: Actual lowering storage evidence.
-- Artifact: `compiler/internal/validation`
+- Artifact: `compiler/ir/validation`
   Purpose: IR and explicit-island/function-temp validation.
-- Artifact: `compiler/internal/runtimeabi`
+- Artifact: `compiler/runtime/runtimeabi`
   Purpose: Runtime ABI memory bounds and allocation contracts.
-- Artifact: `compiler/target` and `tools/cmd/validate-targets`
+- Artifact: `compiler/target` and `tools/internal/repocmd/validate-targets`
   Purpose: Target memory capability matrix and claim inflation guards.
-- Artifact: `compiler/compiler_evidence_gates.go`
+- Artifact: `compiler/driver/compiler_evidence_gates.go`
   Purpose: Compiler-owned oracle report builder and validator.
-- Artifact: `tools/cmd/memory-fuzz-short`
+- Artifact: `tools/internal/repocmd/memory-fuzz-short`
   Purpose: Tier 1 deterministic memory fuzz oracle smoke.
-- Artifact: `tools/cmd/validate-memory-fuzz-oracle`
+- Artifact: `tools/internal/repocmd/validate-memory-fuzz-oracle`
   Purpose: Standalone oracle report validator.
 
 ## Report Artifacts
@@ -91,7 +91,7 @@ Observed quick output:
 - validated by:
 
 ```bash
-go run ./tools/cmd/validate-test-all-summary \
+go run ./tools/cmd/repo validate-test-all-summary \
   --summary reports/memory-production-core-v1/test-all-quick/summary.json \
   --report-dir reports/memory-production-core-v1/test-all-quick
 ```
@@ -109,7 +109,7 @@ is rerun.
 - Command:
 
 ```bash
-go test ./compiler/internal/memoryfacts -count=1
+go test ./compiler/ir/memoryfacts -count=1
 ```
 
   Evidence classification: Memory fact graph and report validator unit evidence.
@@ -117,8 +117,8 @@ go test ./compiler/internal/memoryfacts -count=1
 - Command:
 
 ```bash
-go test ./compiler/internal/plir ./compiler/internal/validation \
-  ./compiler/internal/allocplan ./compiler/internal/lower \
+go test ./compiler/ir/plir ./compiler/ir/validation \
+  ./compiler/ir/allocplan ./compiler/ir/lower \
   -count=1
 ```
 
@@ -164,7 +164,7 @@ bash scripts/ci/test-all.sh \
 - Command:
 
 ```bash
-go run ./tools/cmd/validate-manifest \
+go run ./tools/cmd/repo validate-manifest \
   --manifest docs/generated/manifest.json
 ```
 
@@ -173,7 +173,7 @@ go run ./tools/cmd/validate-manifest \
 - Command:
 
 ```bash
-go run ./tools/cmd/verify-docs \
+go run ./tools/cmd/repo verify-docs \
   --manifest docs/generated/manifest.json
 ```
 

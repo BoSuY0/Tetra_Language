@@ -24,7 +24,7 @@ func TestSurfaceVisualGateRunsBlockSystemVisualEvidence(t *testing.T) {
 		`block_system_report_dir="$report_dir_arg/block-system"`,
 		`visual_report_path="$report_dir/surface-visual-regression.json"`,
 		`bash scripts/release/surface/block-system-gate.sh --report-dir "$block_system_report_dir"`,
-		`go run ./tools/cmd/surface-visual-diff`,
+		`go run ./tools/cmd/repo surface-visual-diff`,
 		`--block-examples-report "$report_dir/block-system/headless/surface-block-examples.json"`,
 		`--runtime-report "$report_dir/block-system/headless/surface-headless-block-system.json"`,
 		("--runtime-report \"$report_dir/block-system/linux-x64-real-win" +
@@ -34,10 +34,10 @@ func TestSurfaceVisualGateRunsBlockSystemVisualEvidence(t *testing.T) {
 		`--required-target headless`,
 		`--required-target linux-x64-real-window`,
 		`--required-target wasm32-web-browser-canvas`,
-		`go run ./tools/cmd/validate-surface-visual-report --report "$visual_report_path"`,
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+		`go run ./tools/cmd/repo validate-surface-visual-report --report "$visual_report_path"`,
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 		`"self_golden_rejected": true`,
 		`"metadata_checksum_rejected": true`,
 		`"fixture_frame_only_rejected": true`,
@@ -82,7 +82,7 @@ func TestSurfaceVisualGateRejectsWriteGoldenMode(t *testing.T) {
 	}
 	for _, forbidden := range []string{
 		"block-system-gate.sh",
-		"go run ./tools/cmd/surface-visual-diff",
+		"go run ./tools/cmd/repo surface-visual-diff",
 		"go run",
 	} {
 		if strings.Contains(string(out), forbidden) {

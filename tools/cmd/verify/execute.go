@@ -130,7 +130,7 @@ func planJobs(tests []selector.Test, manifest slot.Manifest, groupPackages bool)
 		// These packages do not launch nested compiler builds. Reserve one
 		// compiler slot for each build process Go is allowed to start.
 		parallelGo := groupPackages &&
-			(pkg == "./compiler/internal/frontend" || pkg == "./compiler/internal/buildruntime/memrt")
+			(pkg == "./compiler/frontend/syntax" || pkg == "./compiler/runtime/buildruntime/memrt")
 		result = append(result, job{packagePath: pkg, tests: list, pattern: pattern,
 			parallelGo: parallelGo})
 	}

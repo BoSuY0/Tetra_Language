@@ -29,9 +29,9 @@ func TestEmitGoRosterEnumeration(t *testing.T) {
 		t.Skip("set TETRA_GO_ENUMERATION_TOOLCHAIN_CACHE for the pinned Go archive and installation")
 	}
 	root, prev, _, draft, _ := enumerationFixture(t)
-	for _, name := range []string{"cli/cmd/tetra/tetra_lsp_smoke.go",
-		"compiler/compiler_evidence_gates.go", "tools/cmd/validate-test-all-summary/main.go",
-		"tools/cmd/validate-linux-native-targets/main.go"} {
+	for _, name := range []string{"cli/internal/cmd/tetra_lsp_smoke.go",
+		"compiler/driver/compiler_evidence_gates.go", "tools/internal/repocmd/validate-test-all-summary/main.go",
+		"tools/internal/repocmd/validate-linux-native-targets/main.go"} {
 		writeAcceptFile(t, root, name, "//go:build windows\n\npackage unused\n")
 	}
 	const external = "lib/external_test.go"

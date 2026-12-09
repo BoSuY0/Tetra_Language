@@ -6,7 +6,7 @@ Plan.
 ## Summary
 
 P17.2 has a machine-readable inlining/specialization coverage matrix:
-`compiler/internal/opt.InliningSpecializationCoverage()` emits schema
+`compiler/opt/passes.InliningSpecializationCoverage()` emits schema
 `tetra.optimizer.inlining_specialization.v1` and lists every P17.2 target.
 
 The implemented slice is intentionally narrow:
@@ -48,7 +48,7 @@ The implemented slice is intentionally narrow:
 - **Target:** Small pure functions
   - **Status:** implemented narrow
   - **Evidence:**
-    `compiler/internal/opt/inlining_test.go::TestInlineSmallPurePassInlinesCallAndReportsDecision`
+    `compiler/opt/passes/inlining_test.go::TestInlineSmallPurePassInlinesCallAndReportsDecision`
 
 - **Target:** Static protocol/conformance calls
   - **Status:** implemented narrow

@@ -60,7 +60,7 @@ report_dir="$(surface_release_require_fresh_report_dir "$report_dir" "$repo_root
 "surface_release_gate:")"
 
 if [[ "${TETRA_RUN_GATE_CONTRACT_EXEC:-}" != "1" ]]; then
-  go run ./tools/cmd/run-gate --contract "$gate_contract" --report-dir "$report_dir_arg"
+  go run ./tools/cmd/repo run-gate --contract "$gate_contract" --report-dir "$report_dir_arg"
   exit $?
 fi
 
@@ -76,7 +76,8 @@ if [[ -n "${TETRA_RUN_GATE_REPORT_DIR:-}" &&
   exit 2
 fi
 
-go run ./tools/cmd/run-gate --contract "$gate_contract" --report-dir "$report_dir_arg" --dry-run \
+go run ./tools/cmd/repo run-gate --contract "$gate_contract" --report-dir "$report_dir_arg" \
+  --dry-run \
   >/dev/null
 block_system_report_dir="$report_dir_arg/block-system"
 morph_report_dir="$report_dir_arg/morph"
@@ -272,29 +273,33 @@ for report in "${required_reports[@]}"; do
   fi
 done
 
-go run ./tools/cmd/validate-surface-runtime --report "$report_dir/surface-release-summary.json" \
+go run ./tools/cmd/repo validate-surface-runtime --report \
+  "$report_dir/surface-release-summary.json" \
   --release surface-v1
-go run ./tools/cmd/validate-surface-security-report --report \
+go run ./tools/cmd/repo validate-surface-security-report --report \
   "$report_dir/surface-linux-x64-release-app-shell.json"
-go run ./tools/cmd/validate-surface-performance-budget --report \
+go run ./tools/cmd/repo validate-surface-performance-budget --report \
   "$report_dir/surface-linux-x64-release-app-shell.json"
-go run ./tools/cmd/validate-surface-dev-workflow --report "$report_dir/surface-dev-workflow.json"
-go run ./tools/cmd/validate-surface-inspector --report "$report_dir/surface-inspector.json"
-go run ./tools/cmd/validate-surface-template-smoke --report \
+go run ./tools/cmd/repo validate-surface-dev-workflow --report \
+  "$report_dir/surface-dev-workflow.json"
+go run ./tools/cmd/repo validate-surface-inspector --report "$report_dir/surface-inspector.json"
+go run ./tools/cmd/repo validate-surface-template-smoke --report \
   "$report_dir/surface-template-smoke.json"
-go run ./tools/cmd/validate-surface-reference-apps --report \
+go run ./tools/cmd/repo validate-surface-reference-apps --report \
   "$report_dir/surface-reference-apps.json"
-go run ./tools/cmd/validate-surface-package --report "$report_dir/surface-package.json"
-go run ./tools/cmd/validate-surface-crash-report --report "$report_dir/surface-crash-report.json"
-go run ./tools/cmd/validate-surface-i18n --report "$report_dir/surface-i18n.json"
-go run ./tools/cmd/validate-surface-widget-migration --report \
+go run ./tools/cmd/repo validate-surface-package --report "$report_dir/surface-package.json"
+go run ./tools/cmd/repo validate-surface-crash-report --report \
+  "$report_dir/surface-crash-report.json"
+go run ./tools/cmd/repo validate-surface-i18n --report "$report_dir/surface-i18n.json"
+go run ./tools/cmd/repo validate-surface-widget-migration --report \
   "$report_dir/surface-widget-migration.json"
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-surface-release-state --report-dir "$report_dir" --expected-status \
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-surface-release-state --report-dir "$report_dir" \
+  --expected-status \
   current --scope surface-v1-linux-web --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-surface-claims --root "$repo_root" --report-dir "$report_dir"
+go run ./tools/cmd/repo validate-surface-claims --root "$repo_root" --report-dir "$report_dir"
 
 echo "Surface v1 release gate reports: $report_dir"
 echo "Surface v1 release gate summary: $report_dir/surface-release-summary.json"

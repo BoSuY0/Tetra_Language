@@ -11,11 +11,11 @@ import (
 
 func TestReleaseV10BinarySizeWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	root := repoRoot(t)
-	versionedPath := filepath.Join(root, "scripts", "release", "v1_0", "binary-size.sh")
+	versionedPath := filepath.Join(root, "scripts", "release", "binary-size.sh")
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v1_0_binary_size.sh",
-		"scripts/release/v1_0/binary-size.sh directly",
+		"scripts/release/binary-size.sh directly",
 	)
 	versionedRaw, err := os.ReadFile(versionedPath)
 	if err != nil {
@@ -23,21 +23,21 @@ func TestReleaseV10BinarySizeWorkflowLivesInVersionedReleaseScript(t *testing.T)
 	}
 	versionedText := string(versionedRaw)
 	for _, want := range []string{
-		"Usage: bash scripts/release/v1_0/binary-size.sh",
+		"Usage: bash scripts/release/binary-size.sh",
 		`"schema": "tetra.binary-size-thresholds.v1alpha1"`,
 		"./tetra build --target",
 		"soft_limit()",
 		"hard_limit()",
 	} {
 		if !strings.Contains(versionedText, want) {
-			t.Fatalf("scripts/release/v1_0/binary-size.sh missing %q", want)
+			t.Fatalf("scripts/release/binary-size.sh missing %q", want)
 		}
 	}
 	assertNoLegacyMention(
 		t,
 		versionedText,
 		"scripts/release_v1_0_binary_size.sh",
-		"scripts/release/v1_0/binary-size.sh",
+		"scripts/release/binary-size.sh",
 	)
 }
 
@@ -118,11 +118,11 @@ func TestReleaseV10BinarySizeAllowsExistingRegularReportOverwrite(t *testing.T) 
 func TestReleaseV10BinarySizeReportIsDeterministicForIdenticalBuilds(t *testing.T) {
 	root := t.TempDir()
 	copyReleaseV10BinarySizeScripts(t, root)
-	if err := os.MkdirAll(filepath.Join(root, "examples", "flow"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "examples", "cli", "flow"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "flow", "flow_struct_smoke.tetra"),
+		filepath.Join(root, "examples", "cli", "flow", "flow_struct_smoke.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -179,7 +179,7 @@ esac
 	for _, report := range []string{first, second} {
 		cmd := exec.Command(
 			"bash",
-			"scripts/release/v1_0/binary-size.sh",
+			"scripts/release/binary-size.sh",
 			"--report",
 			report,
 		)
@@ -236,11 +236,11 @@ esac
 func TestReleaseV10BinarySizeReportFailsOnHardLimitBreach(t *testing.T) {
 	root := t.TempDir()
 	copyReleaseV10BinarySizeScripts(t, root)
-	if err := os.MkdirAll(filepath.Join(root, "examples", "flow"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "examples", "cli", "flow"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "flow", "flow_struct_smoke.tetra"),
+		filepath.Join(root, "examples", "cli", "flow", "flow_struct_smoke.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -291,7 +291,7 @@ esac
 	reportPath := filepath.Join(root, "size.json")
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/binary-size.sh",
+		"scripts/release/binary-size.sh",
 		"--report",
 		reportPath,
 	)
@@ -327,8 +327,8 @@ func copyReleaseV10BinarySizeScripts(t *testing.T, root string) {
 		}
 	}
 	if err := copyFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "binary-size.sh"),
-		filepath.Join(root, "scripts", "release", "v1_0", "binary-size.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "binary-size.sh"),
+		filepath.Join(root, "scripts", "release", "binary-size.sh"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
@@ -339,11 +339,11 @@ func releaseV10BinarySizeOutputPathFakeRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	copyReleaseV10BinarySizeScripts(t, root)
-	if err := os.MkdirAll(filepath.Join(root, "examples", "flow"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "examples", "cli", "flow"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "flow", "flow_struct_smoke.tetra"),
+		filepath.Join(root, "examples", "cli", "flow", "flow_struct_smoke.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -398,7 +398,7 @@ func runReleaseV10BinarySize(
 	t.Helper()
 	cmd := exec.Command(
 		"bash",
-		append([]string{"scripts/release/v1_0/binary-size.sh"}, args...)...)
+		append([]string{"scripts/release/binary-size.sh"}, args...)...)
 	cmd.Dir = root
 	return cmd.CombinedOutput()
 }

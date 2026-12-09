@@ -482,7 +482,7 @@
 - `func bump(x: inout i32) -> i32`
 - `func main() -> i32`
 
-## examples/projects/dogfood_actor_task/src/main.tetra
+## examples/cli/projects/dogfood_actor_task/src/main.tetra
 
 ### Functions
 
@@ -490,7 +490,7 @@
 - `func echo() -> i32 uses actors`
 - `func main() -> i32 uses actors, runtime`
 
-## examples.projects.dogfood_cli.src.main
+## examples.cli.projects.dogfood_cli.src.main
 
 ### Functions
 
@@ -501,13 +501,13 @@
 
 - `cli status code`
 
-## examples/projects/dogfood_wasi/src/main.tetra
+## examples/cli/projects/dogfood_wasi/src/main.tetra
 
 ### Functions
 
 - `func main() -> i32 uses io`
 
-## examples/projects/dogfood_web_ui/src/main.tetra
+## examples/cli/projects/dogfood_web_ui/src/main.tetra
 
 ### States
 
@@ -531,7 +531,7 @@
 
 - `func main() -> i32`
 
-## examples/projects/eco_dogfood/src/main.tetra
+## examples/cli/projects/eco_dogfood/src/main.tetra
 
 ### Functions
 

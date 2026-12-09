@@ -127,7 +127,7 @@ func validMigrationReport() Report {
 				UsesMorph:   false,
 			},
 			{
-				Path:        "examples/surface_migration_widgets_to_block.tetra",
+				Path:        "examples/apps/surface_migration_widgets_to_block.tetra",
 				Kind:        "migration",
 				Ran:         true,
 				Pass:        true,

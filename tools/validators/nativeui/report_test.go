@@ -9,7 +9,7 @@ func TestValidateReportAcceptsExecutableLinuxX64NativeRuntimeEvidence(t *testing
 	raw := []byte(("{\n  \"schema\": \"tetra.ui.native-runtime.v1\",\n  \"status\"" +
 		": \"pass\",\n  \"target\": \"linux-x64\",\n  \"host\": \"linux" +
 		"-x64\",\n  \"runtime\": \"native-ui-linux-x64\",\n  \"ui_schem" +
-		"a\": \"tetra.ui.v0.4.0\",\n  \"source\": \"examples/ui/ui_nati" +
+		"a\": \"tetra.ui.v0.4.0\",\n  \"source\": \"examples/apps/ui/ui_nati" +
 		"ve_shell_smoke.tetra\",\n  \"processes\": [\n    {\"name\":\"t" +
 		"etra build\",\"kind\":\"build\",\"path\":\"/tmp/tetra\",\"ran" +
 		"\":true,\"pass\":true,\"exit_code\":0},\n    {\"name\":\"nativ" +

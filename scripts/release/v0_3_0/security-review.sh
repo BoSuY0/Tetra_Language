@@ -212,7 +212,7 @@ while [[ "$arg_index" -lt "${#args[@]}" ]]; do
   esac
 done
 
-if [[ ! -f "$repo_root/scripts/release/v1_0/security-review.sh" ]]; then
+if [[ ! -f "$repo_root/scripts/release/security-review.sh" ]]; then
   echo \
     "release_v0_3_0_security_review: missing validator implementation: $repo_root/scripts/\
 release/v1_0/security-review.sh" >&2
@@ -221,4 +221,4 @@ fi
 
 validate_canonical_gate_artifacts
 
-exec bash "$repo_root/scripts/release/v1_0/security-review.sh" "$@"
+exec bash "$repo_root/scripts/release/security-review.sh" "$@"

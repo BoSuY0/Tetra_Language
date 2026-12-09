@@ -132,7 +132,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-manifest",
+        "./tools/cmd/repo", "validate-manifest",
         "--manifest",
         "docs/generated/manifest.json"
       ]
@@ -154,7 +154,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/verify-docs",
+        "./tools/cmd/repo", "verify-docs",
         "--manifest",
         "docs/generated/manifest.json"
       ]
@@ -200,7 +200,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--write",
         "--root",
         "\"$REPORT_DIR\"",
@@ -225,7 +225,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--manifest",
         "\"$REPORT_DIR/artifact-hashes.json\""
       ]
@@ -247,7 +247,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-actor-runtime-foundation",
+        "./tools/cmd/repo", "validate-actor-runtime-foundation",
         "--report-dir",
         "\"$REPORT_DIR\"",
         "--current-git-head",
@@ -330,7 +330,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-distributed-actor-runtime",
+        "./tools/cmd/repo", "validate-distributed-actor-runtime",
         "--report",
         "\"$REPORT_DIR/distributed-actors-linux-x64/distributed-actors-linux-x64.json\"",
         "--current-git-head",
@@ -343,7 +343,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-parallel-production",
+        "./tools/cmd/repo", "validate-parallel-production",
         "--report",
         "\"$REPORT_DIR/parallel-production-linux-x64/parallel-production-linux-x64.json\""
       ]
@@ -385,7 +385,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-manifest",
+        "./tools/cmd/repo", "validate-manifest",
         "--manifest",
         "docs/generated/manifest.json"
       ]
@@ -396,7 +396,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/verify-docs",
+        "./tools/cmd/repo", "verify-docs",
         "--manifest",
         "docs/generated/manifest.json"
       ]
@@ -407,7 +407,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--manifest",
         "\"$REPORT_DIR/artifact-hashes.json\""
       ]
@@ -418,7 +418,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-actor-runtime-foundation",
+        "./tools/cmd/repo", "validate-actor-runtime-foundation",
         "--report-dir",
         "\"$REPORT_DIR\"",
         "--current-git-head",

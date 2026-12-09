@@ -58,7 +58,7 @@ The repository baseline for this decision is HEAD
 was dirty. The six user-owned deleted `dumps/*` files and all other user-owned
 changes were left untouched.
 
-Repository source digest: `compiler/internal/actorsrt/actorsrt_core.go` =
+Repository source digest: `compiler/runtime/actorsrt/actorsrt_core.go` =
 `09e155e55a1e3b1a0f1ac2f533538f7e1191138194faaf756addbb083338bf40`.
 
 The source snapshot used to construct this decision was:

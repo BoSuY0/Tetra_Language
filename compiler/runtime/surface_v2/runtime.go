@@ -1,7 +1,18 @@
 // Package surfacev2runtime verifies the optional Surface 2 Web runtime.
 package surfacev2runtime
 
-import "tetra_language/compiler/internal/surfacebundle"
+import (
+	"bytes"
+	_ "embed"
+
+	"tetra_language/compiler/frontend/surfacebundle"
+)
+
+//go:embed trusted-native-inputs.json
+var nativeInputs []byte
+
+// TrustedNativeInputs returns the manifest for the embedded native runtime.
+func TrustedNativeInputs() []byte { return bytes.Clone(nativeInputs) }
 
 //go:generate go run ./cmd/genfonthdr
 //go:generate go run ./cmd/gentextweb

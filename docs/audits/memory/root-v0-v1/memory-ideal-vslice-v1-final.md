@@ -13,7 +13,7 @@ remain projections.
   - **classification:** validated_narrow
   - **evidence:** `compiler/tests/semantics/borrow_copy_test.go` covers enum payload owned-return
     rejection, global-storage rejection, local use, and `.copy()` escape;
-    `compiler/internal/memoryfacts/from_plir_test.go` proves `enum_payload_contains_borrow` derived
+    `compiler/ir/memoryfacts/from_plir_test.go` proves `enum_payload_contains_borrow` derived
     rows with parent facts; `compiler/internal/memorymodel/mini_test.go` covers enum payload local,
     return, copy, mixed-owner, and unsafe-unknown cases.
   - **boundary:** Only direct enum payload carriers whose payload expression and owner are
@@ -23,7 +23,7 @@ remain projections.
   - **classification:** validated_narrow
   - **evidence:** `compiler/tests/semantics/borrow_copy_test.go` covers monomorphized generic
     wrapper owned-return rejection, global-storage rejection, local use, and `.copy()` escape;
-    `compiler/internal/memoryfacts/from_plir_test.go` proves `generic_wrapper_contains_borrow`
+    `compiler/ir/memoryfacts/from_plir_test.go` proves `generic_wrapper_contains_borrow`
     derived rows with parent facts; `compiler/internal/memorymodel/mini_test.go` covers generic
     wrapper store, copy, and unsafe-unknown cases.
   - **boundary:** Only monomorphized generic struct wrappers with direct payload fields are in

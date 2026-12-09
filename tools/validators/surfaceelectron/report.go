@@ -581,7 +581,7 @@ func ValidFixtureReport() Report {
 		Level:        LevelElectronComparisonV1,
 		Scope:        "surface-vs-electron-scoped-linux-web",
 		ReleaseScope: "PROD_STABLE_SCOPED_LINUX_WEB_APP_UI",
-		Producer:     "tools/cmd/surface-electron-comparison",
+		Producer:     "tools/internal/repocmd/surface-electron-comparison",
 		GitHead:      "0123456789abcdef0123456789abcdef01234567",
 		SameCommit:   true,
 		Method: Methodology{
@@ -611,7 +611,7 @@ func ValidFixtureReport() Report {
 		AppPairs: []AppPair{
 			{
 				Shape:           "command_palette",
-				SurfaceApp:      "examples/surface_prod_command_palette.tetra",
+				SurfaceApp:      "examples/apps/surface_prod_command_palette.tetra",
 				ElectronApp:     "benchmarks/electron/command_palette",
 				SameFeatureSet:  true,
 				SameAssets:      true,
@@ -619,7 +619,7 @@ func ValidFixtureReport() Report {
 			},
 			{
 				Shape:           "settings",
-				SurfaceApp:      "examples/surface_prod_settings_app.tetra",
+				SurfaceApp:      "examples/apps/surface_prod_settings_app.tetra",
 				ElectronApp:     "benchmarks/electron/settings",
 				SameFeatureSet:  true,
 				SameAssets:      true,
@@ -627,7 +627,7 @@ func ValidFixtureReport() Report {
 			},
 			{
 				Shape:           "project_dashboard",
-				SurfaceApp:      "examples/surface_prod_project_dashboard.tetra",
+				SurfaceApp:      "examples/apps/surface_prod_project_dashboard.tetra",
 				ElectronApp:     "benchmarks/electron/project_dashboard",
 				SameFeatureSet:  true,
 				SameAssets:      true,

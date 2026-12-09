@@ -12,7 +12,7 @@
       "TestValidateCheckedInSCRAMMatrixReports": 0,
       "TestValidateMatrixReportRequiresSCRAMEvidenceAndPassingRuns": 0
     },
-    "tetra_language/cli/cmd/tetra": {
+    "tetra_language/cli/internal/cmd": {
       "FuzzParseCapsuleDoesNotPanic": 0,
       "TestActorNetCommandHelp": 0,
       "TestActorNetCommandRejectsInvalidArgs": 0,
@@ -544,7 +544,7 @@
       "TestBuildKeepsDiagnosticsAndDoesNotInventAmbiguousCalls": 0,
       "TestMarshalIsStableAndValidJSON": 0
     },
-    "tetra_language/compiler": {
+    "tetra_language/compiler/driver": {
       "TestActorDeclarationAllowsExtendedScalarStateFieldTypes": 0.03,
       "TestActorDeclarationAllowsImmutableStateFields": 0.02,
       "TestActorDeclarationAllowsMutableStateField": 0.04,
@@ -1651,7 +1651,7 @@
       "TestSourceProjectionV3RepositoryVerifierUsesClosedProjection": 0.09,
       "TestSourceProjectionV3RetainsRegularFileAndByteCountGuards": 0
     },
-    "tetra_language/compiler/internal/abisuite": {
+    "tetra_language/compiler/driver/abisuite": {
       "TestBuildP21VerificationReportCoversTargetsTasksAndNonClaims": 0,
       "TestCtxSwitchObjectSmokesUseBackendCallbacks": 0,
       "TestFFIChecksUseBuildAndObjectCallbacks": 0,
@@ -1677,12 +1677,12 @@
       "TestX64RuntimeExecutionSmokesUseCallbacks": 0,
       "TestX86TargetModelRejectsWrongTarget": 0
     },
-    "tetra_language/compiler/internal/actorabi": {
+    "tetra_language/compiler/runtime/actorabi": {
       "TestActorSlotGeneratedArtifactsV1": 0.01,
       "TestActorSlotGeneratedRepositoryArtifactsCurrentV1": 0.02,
       "TestActorSlotGeneratorRejectsStaleAuthorityV1": 0
     },
-    "tetra_language/compiler/internal/actorprogram": {
+    "tetra_language/compiler/runtime/actorprogram": {
       "TestActorProgramTargetNoteV3JoinsSuccessorPayloads": 0.34,
       "TestActorProgramTargetNoteV3RejectsSchemaAndBindingErrors": 0.01,
       "TestActorTaskProgramCallShapeAcceptsExactBoundariesV1": 0,
@@ -1722,19 +1722,19 @@
       "TestSourceEntryDeclarationV3RefusesSubstitutedLogicalIdentity": 0,
       "TestSourceEntryDeclarationsV3BindActorAndTaskToDispatchAndNote": 0.01
     },
-    "tetra_language/compiler/internal/actorrelationsabi": {
+    "tetra_language/compiler/runtime/actorrelationsabi": {
       "TestActorRelationGeneratedArtifactsV1": 0,
       "TestActorRelationGeneratedRepositoryArtifactsCurrentV1": 0,
       "TestActorRelationGeneratorRejectsStaleAuthorityV1": 0
     },
-    "tetra_language/compiler/internal/actorremoteabi": {
+    "tetra_language/compiler/runtime/actorremoteabi": {
       "TestExecutableClosureBindingRootBindsEveryParent": 0,
       "TestExecutableClosureCurrentManifest": 0,
       "TestExecutableClosureGenerationReceiptIsOrderBound": 0,
       "TestExecutableClosureRejectsContentAndFramingMutations": 0,
       "TestExecutableClosureRejectsGraphMutations": 0.02
     },
-    "tetra_language/compiler/internal/actorsafety": {
+    "tetra_language/compiler/runtime/actorsafety": {
       "TestActorCoreHandleDigestDeterministic": 0,
       "TestActorCoreHandleGenerationPreserved": 0,
       "TestActorCoreHandleRejectsRawForgedRef": 0,
@@ -1769,7 +1769,7 @@
       "TestTypedMailboxRequiresCapacityAndBackpressure": 0,
       "TestUnsafePointerRequiresExplicitUnsafeSendContract": 0
     },
-    "tetra_language/compiler/internal/actorsendable": {
+    "tetra_language/compiler/runtime/actorsendable": {
       "TestActorSendableBoundaryV1CanonicalPath": 0,
       "TestActorSendableBoundaryV1Cycles": 0,
       "TestActorSendableBoundaryV1DepthCap": 0,
@@ -1778,7 +1778,7 @@
       "TestActorSendableBoundaryV1ItemCap": 0.04,
       "TestActorSendableBoundaryV1MissingNestedDescriptor": 0
     },
-    "tetra_language/compiler/internal/actorsrt": {
+    "tetra_language/compiler/runtime/actorsrt": {
       "TestActorCompilerSafepointPlanV2": 0.02,
       "TestActorComponentLayoutContractsCanonicalV1": 0,
       "TestActorCompositeNativeV1CleanupLeaseIsExclusive": 0,
@@ -2195,19 +2195,19 @@
       "TestWireIngressRejectsPrivacyBeforeMailboxReservation": 0,
       "TestWireIngressReturnsReceiverPurposeIntersection": 0
     },
-    "tetra_language/compiler/internal/actorsrt/model": {
+    "tetra_language/compiler/runtime/actorsrt/model": {
       "TestTaskScopeV1Exhaustive": 0,
       "TestTaskScopeV1RejectsBrokenConservation": 0
     },
-    "tetra_language/compiler/internal/actorterminalabi": {
+    "tetra_language/compiler/runtime/actorterminalabi": {
       "TestActorTerminalArtifactsMatchRepositoryV1": 0,
       "TestActorTerminalContractArithmeticAndRowsV1": 0,
       "TestActorTerminalContractParserIsStrictAndIndependentV1": 0,
       "TestActorTerminalContractRejectsSemanticDriftV1": 0,
       "TestActorTerminalGeneratorWritesOnlyDeclaredContractsV1": 0
     },
-    "tetra_language/compiler/internal/actorwire": {},
-    "tetra_language/compiler/internal/actorwiregen": {
+    "tetra_language/compiler/runtime/actorwire": {},
+    "tetra_language/compiler/runtime/actorwiregen": {
       "TestActorWireHeaderV1UsesExactBigEndianLayoutAndFullIdentity": 0,
       "TestAllFrameTypesAndSystemSchemasAreClosedV1": 0,
       "TestDecodeFrameV1RejectsBeforePayloadReservation": 0,
@@ -2218,7 +2218,7 @@
       "TestRemoteControlFramePayloadShapesV1": 0,
       "TestRemotePrivacyEnvelopeV1ExactLayoutAndNegativeFields": 0
     },
-    "tetra_language/compiler/internal/allocplan": {
+    "tetra_language/compiler/ir/allocplan": {
       "TestBuildKeepsUnsafeUnknownConservative": 0,
       "TestBuildPlanDigestDeterministicAndOptionSensitive": 0,
       "TestBuildProjectsEvidenceBackedReleasePlansWithExactTokenLinks": 0,
@@ -2313,10 +2313,10 @@
       "TestVerifyReleasePlanForProgramRejectsDuplicateFunctionPlan": 0,
       "TestVerifyReleasePlanForProgramRejectsForeignSelfValidProgram": 0
     },
-    "tetra_language/compiler/internal/asyncauthorityabi": {
+    "tetra_language/compiler/runtime/asyncauthorityabi": {
       "TestTaskTerminalJoinV3LeafKeepsReceiptBytes": 0
     },
-    "tetra_language/compiler/internal/backend/islandv2": {
+    "tetra_language/compiler/codegen/backend/islandv2": {
       "TestIslandDiagnosticDistinguishesTheLinuxTargets": 0,
       "TestIslandDiagnosticKeepsTheDiagnosticCode": 0,
       "TestIslandDiagnosticKeepsTheIslandsDebugContractPrefix": 0,
@@ -2329,13 +2329,13 @@
       "TestValidateCodegenTargetAcceptsNonIslandInstructions": 0,
       "TestValidateCodegenTargetRejectsEveryIslandInstruction": 0
     },
-    "tetra_language/compiler/internal/backend/linux_x32": {
+    "tetra_language/compiler/codegen/backend/linux_x32": {
       "TestCodegenObjectLinuxX32DefaultsToILP32PointerOps": 0,
       "TestCodegenObjectLinuxX32EmitsPortableCtxSwitchSysVStub": 0,
       "TestCodegenObjectLinuxX32RawSliceFromPartsBuildsScopedView": 0,
       "TestCodegenObjectLinuxX32SetsTargetAndUsesX32Syscalls": 0
     },
-    "tetra_language/compiler/internal/backend/linux_x64": {
+    "tetra_language/compiler/codegen/backend/linux_x64": {
       "TestCodegenObjectLinuxX64AllocationLoopNativePathMatchesStackFallback": 0.02,
       "TestCodegenObjectLinuxX64BoundsCheckLoopsNativePathMatchesStackFallback": 0.01,
       "TestCodegenObjectLinuxX64BoundsCheckLoopsUsesNativePath": 0,
@@ -2380,7 +2380,7 @@
       "TestCodegenObjectLinuxX64VectorSliceSumMatchesStackFallbackWithTail": 0,
       "TestPostgreSQLFrameTypeAtLinuxX64NativeHelperMatchesStackFallback": 0.02
     },
-    "tetra_language/compiler/internal/backend/linux_x86": {
+    "tetra_language/compiler/codegen/backend/linux_x86": {
       "TestCodegenObjectLinuxX86AllocBytesUsesMmap2FailureGuard": 0,
       "TestCodegenObjectLinuxX86DebugIslandsRejectSupersededGuardAndProtect": 0,
       "TestCodegenObjectLinuxX86EmitsAbsoluteFunctionAddressReloc": 0,
@@ -2408,12 +2408,12 @@
       "TestCodegenObjectLinuxX86RejectsInvalidBranchLabels": 0,
       "TestCodegenObjectLinuxX86RejectsIslandAllocationAndDrop": 0
     },
-    "tetra_language/compiler/internal/backend/macos_x64": {
+    "tetra_language/compiler/codegen/backend/macos_x64": {
       "TestCodegenObjectMacOSX64SetsTargetAndUsesSysVRelocs": 0,
       "TestCodegenObjectMacOSX64UsesValidatedIntelAVX2Policy": 0,
       "TestCodegenObjectMacOSX64UsesValidatedIntelAVX512FPolicy": 0
     },
-    "tetra_language/compiler/internal/backend/native_shell": {
+    "tetra_language/compiler/codegen/backend/native_shell": {
       "TestRenderDispatchesCommandOperationsInOrder": 0,
       "TestRenderDispatchesStateSetFromSameStateField": 0,
       "TestRenderDispatchesStateSubtractOperations": 0,
@@ -2424,7 +2424,7 @@
       "TestRenderNilBundleIncludesNoMetadataMarker": 0,
       "TestRenderRejectsUnsupportedSchema": 0
     },
-    "tetra_language/compiler/internal/backend/wasm32_wasi": {
+    "tetra_language/compiler/codegen/backend/wasm32_wasi": {
       "TestCodegenObjectAllowsRepeatedSymAddrSymbolAcrossFunctions": 0,
       "TestCodegenObjectRejectsCallSignatureMismatch": 0,
       "TestCodegenObjectRejectsInvalidCallMetadata": 0,
@@ -2460,7 +2460,7 @@
       "TestLinkObjectWASIRejectsControlFlowNonZeroStack": 0,
       "TestLinkObjectWritesWASMHeaderAndStartExport": 0
     },
-    "tetra_language/compiler/internal/backend/wasm32_web": {
+    "tetra_language/compiler/codegen/backend/wasm32_web": {
       "TestBrowserSurfaceHostV2BuildsSemanticMirrorFromCanonicalAccessibilityPayload": 0.03,
       "TestBrowserSurfaceHostV2ConsumesCanonicalDisplayListAfterControlledWebGPUPromotion": 0.4,
       "TestBrowserSurfaceHostV2LazilyInitializesWebGPUAndFallsBackOnLoss": 0.03,
@@ -2535,14 +2535,14 @@
       "TestUIHTMLPageMountsUIShellBeforeRunningWASM": 0,
       "TestUIModuleIncludesSchemaGuardAndRuntimeDispatch": 0
     },
-    "tetra_language/compiler/internal/backend/wasmrdata": {},
-    "tetra_language/compiler/internal/backend/wasmscalar": {},
-    "tetra_language/compiler/internal/backend/windows_x64": {
+    "tetra_language/compiler/codegen/backend/wasmrdata": {},
+    "tetra_language/compiler/codegen/backend/wasmscalar": {},
+    "tetra_language/compiler/codegen/backend/windows_x64": {
       "TestCodegenObjectWindowsX64SetsTargetAndCollectsIATRelocs": 0,
       "TestCodegenObjectWindowsX64UsesValidatedIntelAVX2Policy": 0,
       "TestCodegenObjectWindowsX64UsesValidatedIntelAVX512FPolicy": 0
     },
-    "tetra_language/compiler/internal/backend/x64": {
+    "tetra_language/compiler/codegen/backend/x64": {
       "TestABIAlignStackSize": 0,
       "TestCaptureHostIntelCPUIDSnapshotIsUsableEvidence": 0,
       "TestCaptureHostIntelCPUIDSnapshotReturnsDurableValidatedEvidence": 0,
@@ -2589,7 +2589,7 @@
       "TestTargetFeatureModelUsesPortableBaselineAndRejectsUnsafeDrift": 0,
       "TestZeroCapturedIntelHostEvidenceFailsClosed": 0
     },
-    "tetra_language/compiler/internal/backend/x64abi": {
+    "tetra_language/compiler/codegen/backend/x64abi": {
       "TestABIDiagnosticMethodsRejectMissingPointers": 0,
       "TestABIEdgeCallStackArgCases": 0,
       "TestEmitCallLargeReturnUsesCallerOwnedBuffer": 0,
@@ -2621,7 +2621,7 @@
       "TestX32SysVClassifierUsesMemoryForLargeAggregates": 0,
       "TestX32SysVClassifierUsesX32AggregateLayout": 0
     },
-    "tetra_language/compiler/internal/backend/x64core": {
+    "tetra_language/compiler/codegen/backend/x64core": {
       "TestABIBuildOnlyEmitSharedAcrossABIs": 0,
       "TestABIDiagnosticEmitSharedRejectsDuplicateLabels": 0,
       "TestABIDiagnosticEmitSharedRejectsInvalidFrameSlots": 0,
@@ -2711,21 +2711,21 @@
       "TestSurfaceTextCallV1UsesOnlyClosedNativeAdapter": 0,
       "TestTerminalLabelTrapPreservesExplicitReturnBytesV1": 0
     },
-    "tetra_language/compiler/internal/backend/x64core/bounds": {},
-    "tetra_language/compiler/internal/backend/x64decode": {
+    "tetra_language/compiler/codegen/backend/x64core/bounds": {},
+    "tetra_language/compiler/codegen/backend/x64decode": {
       "TestArgFactsMatchTheirKindV1": 0,
       "TestDecodeWithoutRegisteredDecoderFailsClosedV1": 0,
       "TestInstructionVerifiersRefuseWithoutRegisteredDecoderV1": 0.13,
       "TestOpIdentitiesAreDistinctV1": 0,
       "TestRegisterAcceptsExactlyOneDecoderV1": 0
     },
-    "tetra_language/compiler/internal/backend/x64decode/xarchdecoder": {
+    "tetra_language/compiler/codegen/backend/x64decode/xarchdecoder": {
       "TestDecodeProjectsX86asmFactsV1": 0.39,
       "TestImportRegistersTheX86asmDecoderV1": 0,
       "TestNamedOpsMatchX86asmNamesV1": 0,
       "TestOpProjectionIsInjectiveV1": 0.06
     },
-    "tetra_language/compiler/internal/backend/x64obj": {
+    "tetra_language/compiler/codegen/backend/x64obj": {
       "TestBuildObjectRejectsEmittedISARequirementAboveOptions": 0,
       "TestObjectBuildCollectsRelocsAndSymbols": 0,
       "TestObjectBuildDoesNotInventDigestForImportedDeclaration": 0,
@@ -2746,7 +2746,7 @@
       "TestP68CodeWitnessRejectsPostCaptureMutationV3": 0,
       "TestP68CodeWitnessRetainsFunctionAndLocalCallV3": 0
     },
-    "tetra_language/compiler/internal/backend/x86abi": {
+    "tetra_language/compiler/codegen/backend/x86abi": {
       "TestI386SysVClassifierRejectsNonX86Targets": 0,
       "TestI386SysVClassifierScalarReturns": 0,
       "TestI386SysVClassifierStructReturnUsesHiddenSRet": 0,
@@ -2754,8 +2754,8 @@
       "TestI386SysVVarargsRemainCallerCleanedStackArguments": 0,
       "TestI386VariadicSignatureRejectsInvalidFixedPrefix": 0
     },
-    "tetra_language/compiler/internal/buildapi": {},
-    "tetra_language/compiler/internal/buildlink": {
+    "tetra_language/compiler/driver/buildapi": {},
+    "tetra_language/compiler/driver/buildlink": {
       "TestInterfaceContractTreatsReturnOwnerSummaryAsNontrivial": 0,
       "TestReadLinkObjectsRejectsDynamicImportsOutsideTrustedRuntimePath": 0,
       "TestReadLinkObjectsRejectsPrivateMemrtRootOutsideCompilerRuntime": 0,
@@ -2763,7 +2763,7 @@
       "TestValidateInterfaceSymbolCallABIDigest": 0,
       "TestValidateLinkedObjectSymbolsRejectsDigestAmbiguity": 0
     },
-    "tetra_language/compiler/internal/buildnative": {
+    "tetra_language/compiler/driver/buildnative": {
       "TestAppendLinkedObjectsPreservesOrder": 0,
       "TestClosedIslandSelectedFullProviderBindsConstructorAndSelectionV1": 0,
       "TestCodegenOptionsForTarget": 0,
@@ -2852,12 +2852,12 @@
       "TestWriteIntelArtifactCompatibilityReceiptUsesExactResolvedFiles": 0,
       "TestWriteNativeArtifactCodegenManifestForFileIsAtomicAndReadable": 0
     },
-    "tetra_language/compiler/internal/buildnative/cmd/genexecsurface1": {
+    "tetra_language/compiler/driver/buildnative/cmd/genexecsurface1": {
       "TestRenderDigestConstV1KeepsGeneratedLinesWithinLimit": 0,
       "TestValidateExecutionKernelSurfaceAssemblyReservesR15": 0
     },
-    "tetra_language/compiler/internal/buildnative/cmd/gensurface2host": {},
-    "tetra_language/compiler/internal/buildnative/cmd/gensurface2text": {
+    "tetra_language/compiler/driver/buildnative/cmd/gensurface2host": {},
+    "tetra_language/compiler/driver/buildnative/cmd/gensurface2text": {
       "TestCanonicalizeELFRelocatableRejectsReferencedAnonymousSymbol": 0,
       "TestCanonicalizeELFRelocatableRelaxesLocalizedGOTLoad": 0,
       "TestCanonicalizeELFRelocatableRemovesAnonymousSymbolNondeterminism": 0,
@@ -2866,8 +2866,8 @@
       "TestPinnedStaticTextGeneratorRejectsTamperedSourceArchive": 0,
       "TestPinnedStaticTextGeneratorRejectsToolVersionMismatch": 0.01
     },
-    "tetra_language/compiler/internal/buildnative/cmd/gensurface2vulkan": {},
-    "tetra_language/compiler/internal/buildplan": {
+    "tetra_language/compiler/driver/buildnative/cmd/gensurface2vulkan": {},
+    "tetra_language/compiler/driver/buildplan": {
       "TestApplyModuleObjectMetadata": 0,
       "TestApplyModuleObjectMetadataRejectsMissingOrTamperedRequirements": 0,
       "TestEffectiveWorkerCount": 0,
@@ -2883,12 +2883,12 @@
       "TestObjectsFromModulePlanRejectsZeroCodegenVariant": 0,
       "TestObjectsFromModulePlanRequiresExactCodegenVariant": 0
     },
-    "tetra_language/compiler/internal/buildreports": {
+    "tetra_language/compiler/driver/buildreports": {
       "TestBuildAllocationCallGraphReportClassifiesAndSortsExactEdges": 0,
       "TestDropStmtTraversesActorTransferCall": 0,
       "TestDropStmtTraversesBoundsIndex": 0
     },
-    "tetra_language/compiler/internal/buildruntime": {
+    "tetra_language/compiler/runtime/buildruntime": {
       "TestActorChildProviderCandidateSourceWireInventoryV3": 0,
       "TestActorChildProviderCandidateV3IsDeterministicAndCurrentSelectorRejectsIt": 0.01,
       "TestActorLifecycleRuntimeSymbolsExposeV2Signatures": 0,
@@ -2936,7 +2936,7 @@
       "TestValidateSurfaceHostV2RuntimeObjectRequiresEveryExactSymbol": 0,
       "TestValidateSurfaceV2RuntimeObjectFailsClosed": 0
     },
-    "tetra_language/compiler/internal/buildruntime/actorprogramrt": {
+    "tetra_language/compiler/runtime/buildruntime/actorprogramrt": {
       "TestActivationPostValidatorV4NativeDispatchAndProof": 0.01,
       "TestActivationPostValidatorV4ReplayIdentity": 0,
       "TestActivationSnapshotV2ComposesWithWorkerAndLocator": 0.02,
@@ -3022,7 +3022,7 @@
       "TestWorkerIdentityV2NativeChecksActualFSAndRowGeometry": 0,
       "TestWorkerIdentityV2NativeRejectsSubstitutions": 0.06
     },
-    "tetra_language/compiler/internal/buildruntime/actors": {
+    "tetra_language/compiler/runtime/buildruntime/actors": {
       "TestActorSwitchExecV2BalancedPivotRoundTrips": 0.01,
       "TestActorSwitchExecV2MismatchedRestoreTokenFaultsCPERR": 0.11,
       "TestActorSwitchExecV2R15MismatchTraps": 0.06,
@@ -3042,7 +3042,7 @@
       "TestTaskOwnedSourceLeafV4RejectsReplaySubstitution": 0.3,
       "TestTaskOwnedSourceLeafV4ReplaysPostValidatorSuccessor": 0.06
     },
-    "tetra_language/compiler/internal/buildruntime/execkernel": {
+    "tetra_language/compiler/runtime/buildruntime/execkernel": {
       "TestActorDeadlineInternalOwnerNativeV2ClosedSourceAndExactOrigins": 0.04,
       "TestActorDeadlineInternalOwnerNativeV2PostGetterSnapshots": 0.06,
       "TestActorDeadlineInternalOwnerNativeV2RefusalRestoresNormalStack": 0.04,
@@ -3160,8 +3160,8 @@
       "TestTaskTerminalJoinV3NativeLeaseAndFailureBoundaries": 0.02,
       "TestTaskTerminalJoinV3ReplayRejectsSubstitution": 0
     },
-    "tetra_language/compiler/internal/buildruntime/linuxrt": {},
-    "tetra_language/compiler/internal/buildruntime/memrt": {
+    "tetra_language/compiler/runtime/buildruntime/linuxrt": {},
+    "tetra_language/compiler/runtime/buildruntime/memrt": {
       "TestActorBindingQueryObjectRejectsV1": 0.01,
       "TestActorBindingQueryObjectV1": 0.01,
       "TestActorChildExternalCandidateV1StaysUnselected": 0,
@@ -3503,11 +3503,11 @@
       "TestValidateSuccessorProviderObjectAcceptsLiveFullProvider": 0,
       "TestValidateSuccessorProviderObjectRejectsShapeDrift": 0
     },
-    "tetra_language/compiler/internal/buildruntime/scalarrt": {},
-    "tetra_language/compiler/internal/buildruntime/selfhostrt": {
+    "tetra_language/compiler/runtime/buildruntime/scalarrt": {},
+    "tetra_language/compiler/runtime/buildruntime/selfhostrt": {
       "TestPreparedRuntimeCacheReusesImmutableLowering": 0.03
     },
-    "tetra_language/compiler/internal/buildruntime/tests": {
+    "tetra_language/compiler/runtime/buildruntime/tests": {
       "TestActorSystemReceiveSelectsBuiltinRuntime": 0,
       "TestBuildActorGlueObjectGeneratesMissingGlue": 0,
       "TestBuildActorGlueObjectSkipsExistingGlue": 0,
@@ -3519,7 +3519,7 @@
       "TestRuntimeObjectSignatureAndAnnotation": 0,
       "TestValidateRuntimeObjectSymbols": 0
     },
-    "tetra_language/compiler/internal/buildruntime/trustedunits": {
+    "tetra_language/compiler/runtime/buildruntime/trustedunits": {
       "TestActorAttachedMainSourceGuardNativeCandidateV3FixedFrames": 0,
       "TestActorAttachedMainSourceGuardNativeCandidateV3NoAuthorityInput": 0,
       "TestActorChildProviderCandidateV3PreservesExactInputsAndPredecessor": 0.01,
@@ -3607,7 +3607,7 @@
       "TestW3S24TerminalCoordinatorCensusContract": 0.13,
       "TestW3S24TerminalOwnerContract": 0.33
     },
-    "tetra_language/compiler/internal/buildwasm": {
+    "tetra_language/compiler/driver/buildwasm": {
       "TestImmutableRDataV1CopiesBeforePublication": 0,
       "TestImmutableRDataV1RejectsGeneratedStore": 0,
       "TestImmutableRDataV1RejectsUnknownBlobStorageClass": 0,
@@ -3615,7 +3615,7 @@
       "TestImmutableSegmentWasmRDataRejectsGeneratedStoreInRealEngine": 0.24,
       "TestTrustedSurfacePresenterAloneMayUseBoundedHostMappingIR": 0
     },
-    "tetra_language/compiler/internal/cache": {
+    "tetra_language/compiler/driver/cache": {
       "TestBuildTypeSigMapIncludesI64Scalar": 0,
       "TestCacheKeyIncludesCompilerCacheABI": 0,
       "TestCacheKeyIncludesCompilerVersion": 0.01,
@@ -3644,7 +3644,7 @@
       "TestWorldSigHashIncludesInoutSliceOwnerContract": 0,
       "TestWorldSigHashSeparatesTypedActorStateDescriptorIdentity": 0
     },
-    "tetra_language/compiler/internal/callabi": {
+    "tetra_language/compiler/ir/callabi": {
       "TestCallableTypeContractV3IsCanonicalAndIdentitySensitive": 0,
       "TestIRMemoryCallABIV3BindingRejectsIdentityAndSlotSubstitution": 0,
       "TestLinuxX64CallABIV2DerivesRegisterBundleAndParamTokens": 0,
@@ -3677,10 +3677,10 @@
       "TestPrivacyCallContextV1AuthenticatesAllEightSlots": 0,
       "TestStaleMemrtSixSlotDomainMoveRejectsBeforeSelection": 0
     },
-    "tetra_language/compiler/internal/codegenvariant": {
+    "tetra_language/compiler/codegen/codegenvariant": {
       "TestValidateIntelTargetBindingIsStrictAndX32Aware": 0
     },
-    "tetra_language/compiler/internal/deps": {
+    "tetra_language/compiler/driver/deps": {
       "TestDropStmtCollectsExternalCalleeDependency": 0,
       "TestDropStmtCollectsExternalTypeDependency": 0,
       "TestModuleDependencyBoundaryNilCheckedProgram": 0,
@@ -3695,7 +3695,7 @@
       "TestModuleDependencySkipsTargetSetFunctionTypedStructFieldCall": 0,
       "TestTypeDependencyCollectExternalTypesByModule": 0
     },
-    "tetra_language/compiler/internal/differential": {
+    "tetra_language/compiler/driver/differential": {
       "TestCheckBackendMatrixCoversCallLoopSliceAndNativeLanes": 0.01,
       "TestCheckBackendMatrixRecordsRandomizedSamplesAndMismatchReducer": 0,
       "TestCheckScalarI32ComparesSourceStackRegisterAndOptimizedResults": 0,
@@ -3703,7 +3703,7 @@
       "TestCheckScalarI32SupportsCanonicalLoopSubset": 0,
       "TestMainCallingSliceSumWrapperHasEnoughLocals": 0
     },
-    "tetra_language/compiler/internal/entryledger": {
+    "tetra_language/compiler/driver/entryledger": {
       "TestAttributionGoroutine": 0,
       "TestAttributionParallel": 0,
       "TestBackendEditCannotReuseCachedObject": 4.39,
@@ -3743,17 +3743,17 @@
       "TestReplayImageRootOverride": 0,
       "TestWarmBuildCapturesCacheObject": 0.02
     },
-    "tetra_language/compiler/internal/entryledger/capture": {
+    "tetra_language/compiler/driver/entryledger/capture": {
       "TestReplayMarkerLeavesOrdinaryEnvironmentUnchanged": 0.01
     },
-    "tetra_language/compiler/internal/formalcore": {
+    "tetra_language/compiler/ir/formalcore": {
       "TestMinimumSpecCoversP11FormalCoreConcepts": 0,
       "TestValidateSpecRejectsMissingCheckEliminationValidity": 0,
       "TestValidateSpecRejectsMissingRawPointerBoundsMetadata": 0,
       "TestValidateSpecRejectsMissingRegions": 0,
       "TestValidateSpecRejectsRuleWithoutMachineCheck": 0
     },
-    "tetra_language/compiler/internal/format/elf": {
+    "tetra_language/compiler/link/format/elf": {
       "TestActorRetainedNativeCandidateELFV3PreservesProtectedPagesAndZeroOwnedTail": 0,
       "TestActorRetainedNativeCandidateELFV3RejectsBadBoundsAndAlignment": 0,
       "TestActorRetainedNativeCandidateELFV3RejectsSegmentAndWireMutation": 0,
@@ -3777,14 +3777,14 @@
       "TestWriteELF64LinuxX64RejectsMissingImage": 0,
       "TestWriteELF64LinuxX64ReplacesRunningExecutable": 0.01
     },
-    "tetra_language/compiler/internal/format/macho": {
+    "tetra_language/compiler/link/format/macho": {
       "TestImmutableSectionV1MapsConstAndMutableData": 0,
       "TestWriteMachO64MacOSX64RejectsDataRelocTargetOutOfRange": 0,
       "TestWriteMachO64MacOSX64RejectsEntryOffsetOutOfRange": 0,
       "TestWriteMachO64MacOSX64RejectsMissingImage": 0,
       "TestWriteMachO64MacOSX64RejectsOverflowSizedDataRelocOffset": 0
     },
-    "tetra_language/compiler/internal/format/pe": {
+    "tetra_language/compiler/link/format/pe": {
       "TestImmutableSectionV1MapsRDataAndMutableData": 0,
       "TestWritePE64WindowsX64RejectsEntryOffsetOutOfRange": 0,
       "TestWritePE64WindowsX64RejectsMissingImage": 0,
@@ -3792,7 +3792,7 @@
       "TestWritePE64WindowsX64RejectsOverflowSizedRelocOffsets": 0,
       "TestWritePE64WindowsX64RejectsRDataRelocTargetOutOfRange": 0
     },
-    "tetra_language/compiler/internal/format/tobj": {
+    "tetra_language/compiler/ir/format/tobj": {
       "TestActorTaskMemoryIdentityCandidateV2CurrentParent": 0.39,
       "TestActorTaskMemoryIdentityCandidateV2InputRefusals": 0.23,
       "TestActorTaskMemoryIdentityCandidateV2RetainedRefusals": 0.6,
@@ -3838,10 +3838,10 @@
       "TestWriteObjectRejectsZeroCallABIDigest": 0,
       "TestWriteObjectRejectsZeroContractDigest": 0
     },
-    "tetra_language/compiler/internal/formats": {
+    "tetra_language/compiler/frontend/formats": {
       "TestModuleCandidateRelPathsIncludesActorsStdlibBucket": 0
     },
-    "tetra_language/compiler/internal/frontend": {
+    "tetra_language/compiler/frontend/syntax": {
       "FuzzFlowFileDiagnostics": 0,
       "FuzzFlowIndependentErrors": 0,
       "FuzzFlowValidPrograms": 0,
@@ -4010,15 +4010,15 @@
       "TestSurfaceTextIntrinsicRejectsDuplicateRegistryNameV1": 0,
       "TestSurfaceTextIntrinsicRejectsSignatureMutationV1": 0
     },
-    "tetra_language/compiler/internal/frontend/cmd/genastclone": {
+    "tetra_language/compiler/frontend/syntax/cmd/genastclone": {
       "TestGeneratedASTCloneMatchesParserTypes": 0.01
     },
-    "tetra_language/compiler/internal/htmlrt": {
+    "tetra_language/compiler/runtime/htmlrt": {
       "FuzzAppendEscapedRemovesRawHTMLSpecials": 0,
       "TestAppendEscapedEscapesHTMLSpecialsAndPreservesUTF8": 0,
       "TestRenderFortunesSortsByMessageAndEscapesMessages": 0
     },
-    "tetra_language/compiler/internal/httprt": {
+    "tetra_language/compiler/runtime/httprt": {
       "FuzzHTTPParseRequest": 0,
       "TestAppendResponseWithReportRecordsBufferStorage": 0,
       "TestAppendResponseWritesDeterministicHeaders": 0,
@@ -4038,7 +4038,7 @@
       "TestRouterMatchesMethodAndPath": 0,
       "TestRouterMatchesPathParamsAndMiddleware": 0
     },
-    "tetra_language/compiler/internal/ir": {
+    "tetra_language/compiler/ir/model": {
       "TestAppendInstrJSONV1EscapesStringsLikeJSONMarshal": 0.5,
       "TestAppendInstrJSONV1NeedsNoMemoryForAPlainInstruction": 0,
       "TestAppendInstrJSONV1OnMixedInstructions": 0.2,
@@ -4059,7 +4059,7 @@
       "TestSurfaceTextInoutAliasesAndUnavailableProviderV1": 0,
       "TestSurfaceTextSealedCallPlanV1": 0
     },
-    "tetra_language/compiler/internal/islandkernel": {
+    "tetra_language/compiler/runtime/islandkernel": {
       "TestCanPlanExplicitIslandRejectsMissingIdentityOwnerAndUnsafe": 0,
       "TestIslandCapabilityV2RejectsZeroAndNeverWrapsEpoch": 0,
       "TestIslandDebugRetentionSequenceExhaustionPrecedesProviderClose": 0.01,
@@ -4082,7 +4082,7 @@
       "TestTransferRegionsV2MatchesNativeArgumentStatuses": 0,
       "TestValidateDangerousDecisionRoutesRejectsNonDirectOrMissingProductionCall": 0
     },
-    "tetra_language/compiler/internal/jsonexact": {
+    "tetra_language/compiler/runtime/jsonexact": {
       "TestAppendStringWritesEveryByteLikeJSON": 0.15,
       "TestAppendStringWritesEveryPairOfBytesLikeJSON": 0.35,
       "TestAppendStringWritesLongCharactersLikeJSON": 0.78,
@@ -4122,7 +4122,7 @@
       "TestValuesThatHoldThemselvesAreRefusedLikeJSON": 0.01,
       "TestWritingAllocatesNothing": 0.01
     },
-    "tetra_language/compiler/internal/jsonrt": {
+    "tetra_language/compiler/runtime/jsonrt": {
       "FuzzAppendStringProducesValidJSON": 0,
       "FuzzParseValueView": 0,
       "TestAppendMessageObjectWritesTechEmpowerPayload": 0,
@@ -4141,7 +4141,7 @@
       "TestParseValueViewRegionPathEnforcesDecodedStringLimit": 0,
       "TestParseValueViewRejectsInvalidInputWithoutUnsafeFacts": 0
     },
-    "tetra_language/compiler/internal/layoutopt": {
+    "tetra_language/compiler/opt/layoutopt": {
       "TestEffectOptimizationFactsComeOnlyFromCheckerEnforcedEffects": 0,
       "TestLayoutPolicyDefaultStructAllowsOptimizerFreedom": 0,
       "TestLayoutPolicyReprCNeverAllowsLayoutFreedom": 0,
@@ -4149,7 +4149,7 @@
       "TestSpecializationDevirtualizesProtocolOnlyWhenTargetKnown": 0,
       "TestSpecializationFallsBackBeforeErasingProofProvenanceOrABIFacts": 0
     },
-    "tetra_language/compiler/internal/linker": {
+    "tetra_language/compiler/link/linker": {
       "TestActorProgramNoR15V1EntryPathsDoNotSaveR15": 0,
       "TestActorProgramNoR15V1RejectsR15Mutations": 0,
       "TestActorProgramRegistryObjectRequirementRootIsExact": 0,
@@ -4227,7 +4227,7 @@
       "TestStandaloneStaticV2LinkerRequiresClosedFrozenRoute": 0,
       "TestStructuredScopeLinkerRejectsMissingKind26BeforeCodeSelection": 0
     },
-    "tetra_language/compiler/internal/linker/linkcore": {
+    "tetra_language/compiler/link/linker/linkcore": {
       "FuzzLinkX64ObjectsDoesNotPanic": 0,
       "TestActorRetainedNativeUnboundPlacementV3IsInertAndBreaksAllViews": 0.04,
       "TestActorRetainedNativeUnboundPlacementV3RefusesReservedDuplicateUnresolvedAndPrivateRoot": 0.02,
@@ -4413,7 +4413,7 @@
       "TestTaskSourceLeafOriginV4DeniesForeignPredecessor": 0.06,
       "TestTaskSourceLeafOriginV4DerivationDeniesForeignPredecessorCode": 0.06
     },
-    "tetra_language/compiler/internal/lower": {
+    "tetra_language/compiler/ir/lower": {
       "TestAggregateCallLeafBindingHandlesNonThrowingReleaseShapesV1": 0,
       "TestAggregateCallLeafBindingUsesCurrentProduceActionV1": 0,
       "TestAliasedAggregateReturnLowerV12AdmitsEmptyPrefixView": 0.15,
@@ -5131,7 +5131,7 @@
       "TestWriteIRInstrDigestArrayRefusesAnUnfinishedValue": 0,
       "TestWriteIRInstrDigestArrayWritesWhatTheEncoderWrites": 0.06
     },
-    "tetra_language/compiler/internal/lower/callables": {
+    "tetra_language/compiler/ir/lower/callables": {
       "TestCallableClosureTargetNameQualifiesModule": 0,
       "TestCallableContractConsolidationABIConstantsUnchanged": 0,
       "TestEnumCaseConstructorInfoUsesResolvedAndShortTypeNames": 0,
@@ -5139,23 +5139,23 @@
       "TestFunctionFieldAndImportTargets": 0,
       "TestTrimAndResolveFunctionFields": 0
     },
-    "tetra_language/compiler/internal/lower/constructors": {
+    "tetra_language/compiler/ir/lower/constructors": {
       "TestIndexStoreKindSupportsScalarsAndSingleSlotStructs": 0
     },
-    "tetra_language/compiler/internal/lower/expressions": {
+    "tetra_language/compiler/ir/lower/expressions": {
       "TestIndexLoadKindAndUncheckedKind": 0,
       "TestInt32LikeAndSlotCountHelpers": 0
     },
-    "tetra_language/compiler/internal/lower/lets": {
+    "tetra_language/compiler/ir/lower/lets": {
       "TestAllocationElementSizeByBuiltin": 0,
       "TestStackRegionAndIslandKindMappings": 0
     },
-    "tetra_language/compiler/internal/lower/model": {
+    "tetra_language/compiler/ir/lower/model": {
       "TestOptionsExposeLoweringFlags": 0,
       "TestUILoweredJSONContract": 0,
       "TestUIToolkitJSONContract": 0
     },
-    "tetra_language/compiler/internal/lower/rangeproof": {
+    "tetra_language/compiler/ir/lower/rangeproof": {
       "TestBranchRangeConditionAcceptsNonNegativeGuardInEitherOrder": 0,
       "TestBuiltinClassifiers": 0,
       "TestModuloDivisorNameAndProofID": 0,
@@ -5163,7 +5163,7 @@
       "TestStaticRangeFromConditionLessEqualLenMinusOne": 0,
       "TestStaticRangeFromConditionLessThanLen": 0
     },
-    "tetra_language/compiler/internal/lower/tasks": {
+    "tetra_language/compiler/ir/lower/tasks": {
       "TestCallExprCloneAndThrowingLayout": 0,
       "TestCollectStagedTypedTaskTargets": 0,
       "TestCollectWrappersTraversesDropStmt": 0,
@@ -5174,8 +5174,8 @@
       "TestStructuredScopeLoweringUsesExplicitParentNotTLS": 0,
       "TestWrapperNameIsStableAndDistinct": 0
     },
-    "tetra_language/compiler/internal/loweringevidence": {},
-    "tetra_language/compiler/internal/machine": {
+    "tetra_language/compiler/ir/loweringevidence": {},
+    "tetra_language/compiler/codegen/machine": {
       "TestActorPingPongRuntimeCallPlanFromStackIRAcceptsExactScalarShapes": 0,
       "TestActorPingPongRuntimeCallPlanFromStackIRRejectsNearMisses": 0,
       "TestAllocationLoopFunctionFromStackIRLowersP25AllocationMain": 0,
@@ -5249,11 +5249,11 @@
       "TestVerifierRejectsUnknownBranchTarget": 0,
       "TestVerifyAllocationRejectsInvalidPhysRegAndSpillSlot": 0
     },
-    "tetra_language/compiler/internal/machine/bounds": {
+    "tetra_language/compiler/codegen/machine/bounds": {
       "TestBoundsCheckLoopsFunctionFromStackIRLowersExactBenchmarkMain": 0,
       "TestBoundsCheckLoopsFunctionFromStackIRRejectsAlteredShapes": 0
     },
-    "tetra_language/compiler/internal/memoryfacts": {
+    "tetra_language/compiler/ir/memoryfacts": {
       "TestBuildReportFromGraphDeterministicProjection": 0,
       "TestCallableContractConsolidationMemoryFactCaptureCount": 0,
       "TestCallableContractConsolidationMemoryFactDigest": 0,
@@ -5292,17 +5292,17 @@
       "TestSortFactsByDeterministicKeyOrdersLikeComparingBuiltKeys": 0.22,
       "TestValidateReleaseGuardIDsKeepsItsRulingsAndMessages": 0
     },
-    "tetra_language/compiler/internal/memoryfacts/fromallocplan": {
+    "tetra_language/compiler/ir/memoryfacts/fromallocplan": {
       "TestDeltaProjectsOnlyAuthenticatedDomainBudgets": 0
     },
-    "tetra_language/compiler/internal/memoryfacts/fromlowering": {
+    "tetra_language/compiler/ir/memoryfacts/fromlowering": {
       "TestDeltaAddsEvidenceOnlyLoweringFact": 0,
       "TestDeltaRejectsLoweringFactWithoutParent": 0
     },
-    "tetra_language/compiler/internal/memoryfacts/fromoptimizer": {
+    "tetra_language/compiler/ir/memoryfacts/fromoptimizer": {
       "TestT13DeltaConvertsOptimizerReportToCanonicalFacts": 0
     },
-    "tetra_language/compiler/internal/memoryfacts/fromplir": {
+    "tetra_language/compiler/ir/memoryfacts/fromplir": {
       "TestAllocationInputUsesMatchesTheBuiltPrefixes": 0,
       "TestBuildCopiesFunctionSummaryContractDigestToSummaryFacts": 0,
       "TestBuildDoesNotInferIslandDomainFromBareReleaseOperation": 0,
@@ -5320,8 +5320,8 @@
       "TestSurfaceTextNoEscapeSummariesRequireAuthenticatedContractV1": 0.09,
       "TestValueIDForPathMatchesTheCandidateList": 0.08
     },
-    "tetra_language/compiler/internal/memoryfacts/fromvalidation": {},
-    "tetra_language/compiler/internal/memoryfacts_test": {
+    "tetra_language/compiler/ir/memoryfacts/fromvalidation": {},
+    "tetra_language/compiler/ir/memoryfacts_test": {
       "TestBuildGraphFromPLIRAndPlanDoesNotValidateFunctionTempRegionHeapFallback": 0,
       "TestBuildGraphFromPLIRAndPlanDoesNotValidateStackHeapFallback": 0,
       "TestBuildGraphFromPLIRAndPlanEmitsBorrowCopyVocabulary": 0,
@@ -5452,7 +5452,7 @@
       "TestValidateReportProjectionRejectsValidatedStaleIslandEpoch": 0,
       "TestValidateReportRejectsIslandBackedRowMissingEpoch": 0
     },
-    "tetra_language/compiler/internal/memorypipeline": {
+    "tetra_language/compiler/ir/memorypipeline": {
       "TestBuildCreatesPlannedStateWithoutReportOptions": 0.01,
       "TestCloneSummaryDeepClonesInoutSliceOwnerSummary": 0,
       "TestDigestFunctionGivesTheReferenceForm": 0.16,
@@ -5512,7 +5512,7 @@
       "TestSourceFactIDsReadWhatSnapshotLists": 0,
       "TestStraightLineOwnedIslandLifecycleTraversesCanonicalMemoryPipeline": 0.01
     },
-    "tetra_language/compiler/internal/module": {
+    "tetra_language/compiler/frontend/module": {
       "TestCoreParseCacheKeepsWorldsIndependent": 0,
       "TestModuleLoadWorldDiagnosticForDuplicateImportPath": 0,
       "TestModuleLoadWorldDiagnosticForImportCycle": 0,
@@ -5529,7 +5529,7 @@
       "TestModuleLoadWorldWithSourceRootsResolvesImportsAcrossProjectRoots": 0,
       "TestModuleRootFromEntryBoundaryPathMustMatchModule": 0
     },
-    "tetra_language/compiler/internal/netrt": {
+    "tetra_language/compiler/runtime/netrt": {
       "TestIOReactorCoverageCoversP18PlanList": 0,
       "TestIOReactorCoverageRejectsFakeClaims": 0,
       "TestListenTCP4AcceptsNonblockingConnections": 0,
@@ -5539,7 +5539,7 @@
       "TestSendfileCopiesFileBytesToConnectedTCPAndAdvancesOffset": 0,
       "TestWritevWritesMultipleBuffersOnConnectedTCP": 0
     },
-    "tetra_language/compiler/internal/opt": {
+    "tetra_language/compiler/opt/passes": {
       "TestBasicScalarPassDifferentialExecution": 0.02,
       "TestBasicScalarPassDoesNotCSEUnsafeConstDenominatorDivModExpression": 0,
       "TestBasicScalarPassDoesNotEliminateDeadUnsafeConstDenominatorDivModStore": 0,
@@ -5733,7 +5733,7 @@
       "TestT13ProofSensitiveRewriteSkipsInvalidatedAndUnsafeProofs": 0,
       "TestVectorizationCoverageAuditsP17PlanList": 0
     },
-    "tetra_language/compiler/internal/parallelrt": {
+    "tetra_language/compiler/runtime/parallelrt": {
       "TestActorCoreMailboxAccountingDeterministic": 0,
       "TestActorCoreMailboxBackpressureCounter": 0,
       "TestActorCoreMailboxCapacityDeterministic": 0,
@@ -5765,7 +5765,7 @@
       "TestTypedMailboxReceivePreservesFIFOAndBackpressureCapacity": 0,
       "TestValidateActorMemoryDomainReportRejectsLocalModelWithoutRuntimeBlockedReason": 0
     },
-    "tetra_language/compiler/internal/pgrt": {
+    "tetra_language/compiler/runtime/pgrt": {
       "FuzzReadFrameDoesNotPanic": 0,
       "TestAppendBindBinaryFormatsAndDecodeInt4": 0,
       "TestAppendSimpleAndExtendedQueryMessages": 0,
@@ -5791,11 +5791,11 @@
       "TestSCRAMSHA256RFC7677Vector": 0,
       "TestSCRAMSHA256RejectsBadNonceAndSignature": 0
     },
-    "tetra_language/compiler/internal/pgrt_test": {
+    "tetra_language/compiler/runtime/pgrt_test": {
       "TestProductionPostgresCoverageDefinesP19DriverPoolSlice": 0,
       "TestProductionPostgresCoverageRejectsFakeClaims": 0
     },
-    "tetra_language/compiler/internal/physicalabi": {
+    "tetra_language/compiler/ir/physicalabi": {
       "TestConsumedAllocationV3CarriesMemoryWithoutSourceEffect": 0,
       "TestDeriveLinuxX64FunctionBorrowedSliceNeedsNoPhysicalTokenABI": 0,
       "TestDeriveLinuxX64FunctionCompositeLeafTokensAndDropState": 0,
@@ -5808,7 +5808,7 @@
       "TestStructuredScopeP24RejectsReplacementAndResourceExhausted": 0,
       "TestStructuredScopeP24ReturnsExactTaskOnRecoverableOutcomes": 0
     },
-    "tetra_language/compiler/internal/plir": {
+    "tetra_language/compiler/ir/plir": {
       "TestAggregateOverwriteV15ReturnFieldCopyPerExit": 0.05,
       "TestAggregateOverwriteV15SingleExitCopyKeepsFieldPath": 0.03,
       "TestAggregateOverwriteV16CallRootDroppedByEmptyWrite": 0.02,
@@ -6170,7 +6170,7 @@
       "TestWhileBreakEdgesToLoopExit": 0.01,
       "TestWhileContinueEdgesToLoopHeader": 0.01
     },
-    "tetra_language/compiler/internal/plir/plir_test": {
+    "tetra_language/compiler/ir/plir/plir_test": {
       "TestAllocatedSliceLiteralZeroProofSurvivesInoutNativeContentCall": 0.02,
       "TestAllocationLengthAliasRejectsMutableMakeLengthBuiltins": 0.12,
       "TestAsyncOwnedCleanupFramesBindEveryAuthorityTransitionV1": 0.03,
@@ -6276,14 +6276,14 @@
       "TestVerifyFunctionRejectsModuleBoundaryBorrowedReturnWithoutRegionSummary": 0,
       "TestVerifyProgramRejectsFakeActorMovedFactClaims": 0
     },
-    "tetra_language/compiler/internal/proof": {
+    "tetra_language/compiler/ir/proof": {
       "TestProofStoreRejectsMissingProofID": 0,
       "TestProofStoreRejectsStaleStableHash": 0,
       "TestProofStoreRejectsStaleStableHashForSemanticFields": 0,
       "TestProofStoreRejectsUnsafeUnknownPromotion": 0,
       "TestProofStoreRejectsWrongSubject": 0
     },
-    "tetra_language/compiler/internal/ramcontract": {
+    "tetra_language/compiler/driver/ramcontract": {
       "TestBuildProofStoreSummaryFromProofStore": 0,
       "TestExplainCopyShowsReason": 0,
       "TestExplainHeapShowsBlockerAndProofIDs": 0,
@@ -6327,8 +6327,8 @@
       "TestValidateRAMContractReportRejectsMissingSiteID": 0,
       "TestValidateRAMContractReportRejectsUnknownGrade": 0
     },
-    "tetra_language/compiler/internal/ramcontract/bench": {},
-    "tetra_language/compiler/internal/rangeproof": {
+    "tetra_language/compiler/driver/ramcontract/bench": {},
+    "tetra_language/compiler/ir/rangeproof": {
       "TestAddSubByConstantOverflowBecomesUnknown": 0,
       "TestAddSubByConstantPreserveDerivation": 0,
       "TestClampFactsAreRepresentable": 0,
@@ -6337,7 +6337,7 @@
       "TestLessEqualLenMinusOneRangeDerivation": 0,
       "TestLessThanLenRangeDerivation": 0
     },
-    "tetra_language/compiler/internal/releasecontract": {
+    "tetra_language/compiler/ir/releasecontract": {
       "TestAcceptedReleaseDescriptorPoolIsNotTheCallersMemory": 0,
       "TestAcceptedReleaseDescriptorPoolRulesOnEveryChangeLikeTheFullCheck": 0.13,
       "TestAcceptedReleaseDescriptorPoolsDropTheOldestFirst": 0,
@@ -6372,7 +6372,7 @@
       "TestValidateReleaseBindingRejectsDigestTampering": 0,
       "TestValidateReleaseDescriptorPoolV1RulesOnAnAcceptedPoolWithoutAllocating": 0
     },
-    "tetra_language/compiler/internal/releasederive": {
+    "tetra_language/compiler/ir/releasederive": {
       "TestDeriveArrayUsesReverseRepeat": 0,
       "TestDeriveEnforcesEarlyReleaseSafetyClosure": 0,
       "TestDeriveEnumAndOptionalPreserveSuppliedGuards": 0,
@@ -6389,7 +6389,7 @@
       "TestStructuredScopeCleanupCoversEveryRequiredExit": 0,
       "TestStructuredScopeCleanupRejectsMissingDrainAndEarlyInvalidation": 0
     },
-    "tetra_language/compiler/internal/runtimeabi": {
+    "tetra_language/compiler/runtime/runtimeabi": {
       "TestActorBindingQueryV1Contracts": 0,
       "TestActorChildSourceRecordV2ExactWire": 0,
       "TestActorTaskMemoryIdentityCatalogV2CurrentSource": 0.42,
@@ -6599,7 +6599,7 @@
       "TestWorkerSpanHeapV2AllClassTransitionsAreExact": 0,
       "TestWorkerSpanHeapV2ClassesAndBoundariesAreExact": 0
     },
-    "tetra_language/compiler/internal/runtimeabi/runtimeabi_test": {
+    "tetra_language/compiler/runtime/runtimeabi/runtimeabi_test": {
       "TestActorHandleABIContractV2": 0,
       "TestActorLifecycleRuntimeSignaturesUseOpaqueActorRefs": 0,
       "TestActorLifecycleStatusNamesCoverV1Contract": 0,
@@ -6642,8 +6642,8 @@
       "TestTypedTaskJoinRuntimeSignaturesCoverSlotsTwoThroughEight": 0,
       "TestUnknownRawPointerBoundsStayCheckedAndRawSliceExternal": 0
     },
-    "tetra_language/compiler/internal/runtimeabi/smallheap": {},
-    "tetra_language/compiler/internal/runtimeobjecttrust": {
+    "tetra_language/compiler/runtime/runtimeabi/smallheap": {},
+    "tetra_language/compiler/runtime/runtimeobjecttrust": {
       "TestManifestV1DenialRoundTripExact": 0,
       "TestManifestV1LinuxPositiveRequiresExactCartesianAndSites": 0,
       "TestManifestV1RejectsTrailingReservedAndPositiveNonLinux": 0,
@@ -6656,7 +6656,7 @@
       "TestStandaloneStaticV2BuildInfoRequiresExactCompiledSettings": 0,
       "TestStandaloneStaticV2PrivateCompiledRootChecksVersionAndFrozenRows": 0
     },
-    "tetra_language/compiler/internal/runtimeobjecttrustvalidate": {
+    "tetra_language/compiler/runtime/runtimeobjecttrustvalidate": {
       "TestRuntimeObjectManifestV1DetachedValidatorClosesExactSuppliedBytes": 0.65,
       "TestRuntimeObjectManifestV1DetachedValidatorRejectsSubstitution": 0.64,
       "TestRuntimeObjectManifestV1ValidatorRecomputesStandaloneELFFacts": 0.7,
@@ -6664,11 +6664,11 @@
       "TestRuntimeObjectManifestV1ValidatorRejectsSelectedTrustedDataMutation": 0.58,
       "TestRuntimeObjectManifestV1WritesDisposableCLIProbeBinaries": 0
     },
-    "tetra_language/compiler/internal/selfhostgate": {
+    "tetra_language/compiler/driver/selfhostgate": {
       "TestEvaluateAllowsSelfHostingOnlyWhenAllCoreEvidenceIsReady": 0,
       "TestEvaluateBlocksSelfHostingUntilVerifiedCoreIsReady": 0
     },
-    "tetra_language/compiler/internal/semantics": {
+    "tetra_language/compiler/sema/semantics": {
       "TestACleanupOnlyFunctionIsStillControlFlowAtTheGate": 0.01,
       "TestALoopOverTheOwnerStaysControlFlowAtTheQuarantineGate": 0,
       "TestActorLifecycleBuiltinAliasesResolveToCoreNames": 0,
@@ -7222,15 +7222,15 @@
       "TestValidateGenericTypeRefUnsupportedKindIsActionable": 0,
       "TestWhileLoopConsumeRequiresFixedPointHeader": 0.01
     },
-    "tetra_language/compiler/internal/semantics/declarations": {
+    "tetra_language/compiler/sema/semantics/declarations": {
       "TestValidateCapsuleDeclsAcceptsLiteralMetadata": 0,
       "TestValidateCapsuleDeclsRejectsDuplicateAndInvalidMetadata": 0
     },
-    "tetra_language/compiler/internal/semantics/expressions": {
+    "tetra_language/compiler/sema/semantics/expressions": {
       "TestCallbackArgumentNameFormatsIdentifiersFieldsAndCalls": 0,
       "TestSplitFieldPathReturnsBaseFieldsAndLastPosition": 0
     },
-    "tetra_language/compiler/internal/semantics/flow": {
+    "tetra_language/compiler/sema/semantics/flow": {
       "TestCloneReturnRegionSummaryCopiesMap": 0,
       "TestCloneReturnResourceSummaryCopiesProvenanceSlices": 0,
       "TestFlowFixedPointActorTaskDigestStableForLogicallyEqualState": 0,
@@ -7267,12 +7267,12 @@
       "TestInterproceduralTypedErrorRethrowChain": 0,
       "TestReturnSummaryEqualityChecksKeysAndValues": 0
     },
-    "tetra_language/compiler/internal/semantics/functiontypes": {
+    "tetra_language/compiler/sema/semantics/functiontypes": {
       "TestFunctionTypeRefEffectsNormalizeUses": 0,
       "TestFunctionTypeRefOwnershipCopiesParamOwnership": 0,
       "TestNonFunctionTypeRefReturnsEmptyMetadata": 0
     },
-    "tetra_language/compiler/internal/semantics/generics": {
+    "tetra_language/compiler/sema/semantics/generics": {
       "TestCloneFunctionTypeMapCopiesEntries": 0,
       "TestCloneStringMapCopiesEntries": 0,
       "TestClosureBindingKeyUsesPrivatePrefix": 0,
@@ -7281,7 +7281,7 @@
       "TestSanitizeAndUnsanitizeGenericTypeRoundTrip": 0,
       "TestTypeNameFormatsFunctionTypeRefs": 0
     },
-    "tetra_language/compiler/internal/semantics/model": {
+    "tetra_language/compiler/sema/semantics/model": {
       "TestActorSendableBoundaryV1CanonicalPath": 0,
       "TestActorSendableBoundaryV1Cycles": 0,
       "TestActorSendableBoundaryV1DepthCap": 0.01,
@@ -7354,7 +7354,7 @@
       "TestValidateFuncSigContractRejectsInvalidInvariants": 0,
       "TestValidatePrivacyPurposeMaskV1KeepsTheThreeMessages": 0
     },
-    "tetra_language/compiler/internal/semantics/policy": {
+    "tetra_language/compiler/sema/semantics/policy": {
       "TestConsentTokenAndRecordV1ExactABI": 0,
       "TestFirstForbiddenEffectUsesForbiddenOrder": 0,
       "TestFuncSigPolicyHelpers": 0,
@@ -7378,12 +7378,12 @@
       "TestValidateSemanticClausesUsesBudgetDiagnosticForMissingBudgetValue": 0,
       "TestValidateSemanticClausesUsesPrivacyDiagnosticForDuplicateConsent": 0
     },
-    "tetra_language/compiler/internal/semantics/regions": {
+    "tetra_language/compiler/sema/semantics/regions": {
       "TestCopyRegionVarsCopiesMap": 0,
       "TestJoinAndCommonRegionFromTree": 0,
       "TestMergeRegionVarsMarksConflictsUnknown": 0
     },
-    "tetra_language/compiler/internal/semantics/remoteclosure": {
+    "tetra_language/compiler/sema/semantics/remoteclosure": {
       "TestCaptureRejectsSymlinkAndHardlink": 0,
       "TestCheckedArithmeticRejectsOverflow": 0,
       "TestClassifyFaultDoesNotTrustExpectedClass": 0,
@@ -7398,9 +7398,9 @@
       "TestSealedDescriptorSetRoundTrip": 0,
       "TestStrictJSONRejectsDuplicateTrailingAndRemoteReference": 0
     },
-    "tetra_language/compiler/internal/semantics/remoteclosure/cmd/p74-authority": {},
-    "tetra_language/compiler/internal/semantics/remoteclosure/cmd/p74-go-interpreter": {},
-    "tetra_language/compiler/internal/semantics/resources": {
+    "tetra_language/compiler/sema/semantics/remoteclosure/cmd/p74-authority": {},
+    "tetra_language/compiler/sema/semantics/remoteclosure/cmd/p74-go-interpreter": {},
+    "tetra_language/compiler/sema/semantics/resources": {
       "TestAncestryIsRuledOutFromTheFirstBytes": 0,
       "TestAppendPathComponentsSplitsAndNamesEveryRefusal": 0,
       "TestIsAncestorOfAnswersLikeTheComponentLists": 3.28,
@@ -7417,17 +7417,17 @@
       "TestTypedPathParseStringRoundTripAndMalformedSyntheticSegments": 0,
       "TestTypedPathWireCompatibility": 0
     },
-    "tetra_language/compiler/internal/semantics/statements": {
+    "tetra_language/compiler/sema/semantics/statements": {
       "TestEndsWithReturnRecognizesCompleteOptionalMatch": 0,
       "TestEndsWithReturnRequiresBothIfBranches": 0,
       "TestListEndsWithReturnRecognizesReturnAndThrow": 0
     },
-    "tetra_language/compiler/internal/semantics/world": {
+    "tetra_language/compiler/sema/semantics/world": {
       "TestCollectImportAliasesRejectsDeclarationShadow": 0,
       "TestResolveCallNameAnswersLikeSplittingTheName": 0,
       "TestResolveKnownCallNamePreservesImportPrecedence": 0
     },
-    "tetra_language/compiler/internal/ssair": {
+    "tetra_language/compiler/ir/ssair": {
       "TestFromPLIRProgramChainsCallEffects": 0,
       "TestFromPLIRProgramLowersSliceIndexLoadWithMemoryEffect": 0,
       "TestFromStackIRScalarAffineLoopRejectsInvalidConstants": 0,
@@ -7447,7 +7447,7 @@
       "TestVerifyFunctionRejectsMalformedSSA": 0,
       "TestVerifyFunctionRequiresCallEffectTokens": 0
     },
-    "tetra_language/compiler/internal/stdlibrt": {
+    "tetra_language/compiler/runtime/stdlibrt": {
       "TestByteBufferViewsPreserveRegionProvenance": 0,
       "TestRegionAwareCollectionPlansAvoidHiddenHeapWhenRegionKnown": 0,
       "TestRegionAwareCollectionPlansReportHeapFallbackWhenRegionUnknown": 0,
@@ -7458,19 +7458,19 @@
       "TestStableGenericCollectionsCoverageCoversP19PlanList": 0,
       "TestStableGenericCollectionsCoverageRejectsFakeClaims": 0
     },
-    "tetra_language/compiler/internal/supervisorabi": {
+    "tetra_language/compiler/runtime/supervisorabi": {
       "TestSupervisorABIGeneratedArtifactsV1": 0,
       "TestSupervisorABIGeneratedRepositoryArtifactsCurrentV1": 0.02,
       "TestSupervisorABIGeneratorRejectsStaleAuthorityV1": 0
     },
-    "tetra_language/compiler/internal/surfaceassets": {
+    "tetra_language/compiler/frontend/surfaceassets": {
       "TestCompileSVGPathBlobCanonicalizesCurvesAndArcs": 0,
       "TestCompileSVGPathBlobCanonicalizesGeometryToFixedPoint": 0,
       "TestCompileSVGPathBlobNormalizesNonZeroViewBoxOrigin": 0,
       "TestCompileSVGPathBlobRejectsRuntimeAndUnboundedFeatures": 0,
       "TestDecodePathBlobRejectsNonCanonicalWords": 0
     },
-    "tetra_language/compiler/internal/surfaceplan": {
+    "tetra_language/compiler/sema/surfaceplan": {
       "TestFusedPreparedRasterPlanV1RejectsPartitionsAndFirstEdge": 0,
       "TestFusedPreparedRasterPlanV1RequiresSameTileAndLaneClosure": 0,
       "TestKernelDomainCancelMakesEveryLaneTerminalBeforeJoinV1": 0,
@@ -7516,7 +7516,7 @@
       "TestSurfaceTextMemoryPairRevalidatesExactActiveOwnerForEveryCallV1": 0,
       "TestSurfaceTextPrivacyResolverAuthenticatesBindingAndLeavesFailuresZeroV1": 0
     },
-    "tetra_language/compiler/internal/surfacetext": {
+    "tetra_language/compiler/runtime/surfacetext": {
       "TestAffectedParagraphSpanUsesLFRightBias": 0,
       "TestAuthenticatedHistoryReplayCorruptionFailsStop": 0,
       "TestCorruptPublishedAggregateRejectsBeforePublication": 0,
@@ -7587,7 +7587,7 @@
       "TestTransactionScratchExactWorstCase": 0,
       "TestTransactionScratchUsesExactBoundedRecordWidths": 0
     },
-    "tetra_language/compiler/internal/surfacetextabi": {
+    "tetra_language/compiler/runtime/surfacetextabi": {
       "TestCheckedInRuntimeABIMatchesGeneratedSource": 0,
       "TestExtractCanonicalPreimageRejectsAmbiguity": 0,
       "TestFontProfileAuthorityClosure": 0,
@@ -7597,7 +7597,7 @@
       "TestSharedDigestSuccessorProjectsActiveTextProfile": 0,
       "TestUnicodeConformanceAuthorityClosure": 0
     },
-    "tetra_language/compiler/internal/t4iface": {
+    "tetra_language/compiler/sema/t4iface": {
       "TestActorRelationMetadataRejectsMissingAndStaleSerializedAuthorityV1": 0,
       "TestActorRelationMetadataRoundTripUsesGeneratedAuthorityV1": 0,
       "TestCallableContractConsolidationT4IRoundTripPreservesCallableContract": 0,
@@ -7627,7 +7627,7 @@
       "TestSupervisorFactoryMetadataRoundTripsV1": 0,
       "TestT4V6BindsEachTaskOwnerReturnSumToSourceAndCallABIV3Identity": 0
     },
-    "tetra_language/compiler/internal/taskscopeabi": {
+    "tetra_language/compiler/runtime/taskscopeabi": {
       "TestCompletionBitmapLayoutV1": 0.04,
       "TestDescriptorIndexV1": 0.17,
       "TestIOBindingLayoutV1": 0.06,
@@ -7645,13 +7645,13 @@
       "TestStructuredContractsV1RejectsRejectedAlternatives": 0.13,
       "TestStructuredContractsV1ReportBindsGeneratedArtifacts": 0.09
     },
-    "tetra_language/compiler/internal/taskscopeabi/structured_contracts_v1": {
+    "tetra_language/compiler/runtime/taskscopeabi/structured_contracts_v1": {
       "TestStructuredContractsV1GoArtifactsBindDerivedRows": 0.01,
       "TestStructuredContractsV1RegeneratesRepositoryJSONExactly": 0.02,
       "TestStructuredContractsV1ReportRefusesMutatedGoArtifact": 0.01
     },
-    "tetra_language/compiler/internal/tasksourceabi": {},
-    "tetra_language/compiler/internal/testkit": {
+    "tetra_language/compiler/runtime/tasksourceabi": {},
+    "tetra_language/compiler/tests/testkit": {
       "TestGlobalNativeWatchFilterAllowsNoMeasuredCallV7": 0,
       "TestGlobalNativeWatchFilterV7": 0,
       "TestGlobalNativeWatchedTraceAgreesWithSyscallTraceV7": 1.36,
@@ -7690,13 +7690,13 @@
       "TestWriteBranchArmMemoryReceiptV1": 0,
       "TestWriteFilesSharedDirectories": 0
     },
-    "tetra_language/compiler/internal/testkit/clonecheck": {
+    "tetra_language/compiler/tests/testkit/clonecheck": {
       "TestEachChangeMakesOneDifferenceAtATimeAndPutsItBack": 0,
       "TestFillLeavesNoZeroValueAndIsRepeatable": 0,
       "TestFillToStopsATypeThatHoldsItself": 0,
       "TestScribbleReachesSharedMemoryOnly": 0
     },
-    "tetra_language/compiler/internal/validation": {
+    "tetra_language/compiler/ir/validation": {
       "TestAllocationSummaryCachePropagatesChangedCalleeToUnchangedCaller": 0,
       "TestBuildOptimizationValidationMetadataRecordsMachineCheckableEvidence": 0,
       "TestBuildOptimizationValidationMetadataRejectsSemanticMismatch": 0,
@@ -7901,8 +7901,8 @@
       "TestValidateTranslationRequiresSameVerifiedFunctionSet": 0,
       "TestVerifierMapNamesRequiredStages": 0
     },
-    "tetra_language/compiler/internal/version": {},
-    "tetra_language/compiler/internal/webrt": {
+    "tetra_language/compiler/driver/version": {},
+    "tetra_language/compiler/runtime/webrt": {
       "TestAcceptExplicitTOON": 0,
       "TestHTTPDateCacheFormatsUTC": 0,
       "TestHTTPDateCacheRefreshesOncePerSecond": 0,
@@ -11384,7 +11384,7 @@
       "TestTerminalControlSealFinalizeCLIRequiresEveryExplicitInput": 0,
       "TestTerminalControlSealKernelInstallerUsesFreshFailClosedChildren": 0.23
     },
-    "tetra_language/tools/cmd/compiler-production-smoke": {
+    "tetra_language/tools/internal/repocmd/compiler-production-smoke": {
       "TestBuildReportProducesValidCompilerProductionEvidence": 0,
       "TestRequiredPassingCasesIncludeCompilerProductionEdgeCases": 0
     },
@@ -11415,8 +11415,8 @@
       "TestVendoredClosureRejectsMutatedAndUnlistedFiles": 0,
       "TestVendoredClosureRejectsNoncanonicalChecksumAndSymlink": 0
     },
-    "tetra_language/tools/cmd/distributed-actor-runtime-smoke": {},
-    "tetra_language/tools/cmd/dump-project": {
+    "tetra_language/tools/internal/repocmd/distributed-actor-runtime-smoke": {},
+    "tetra_language/tools/internal/repocmd/dump-project": {
       "TestBuildDumpRedactsKnownSecretsAndWarnsUntrustedContent": 0.01,
       "TestCollectRelPathsExcludesDotenvUnlessExplicitFlag": 0.01,
       "TestCollectRelPathsFailsWhenGitFilteringCannotRun": 0,
@@ -11431,8 +11431,8 @@
       "TestGenerateSmokeSourceParsesWithCompilerFrontend": 0,
       "TestGenerateSmokeSourceSpanCRLFTabAndUnicode": 0
     },
-    "tetra_language/tools/cmd/gen-docs": {},
-    "tetra_language/tools/cmd/gen-manifest": {},
+    "tetra_language/tools/internal/repocmd/gen-docs": {},
+    "tetra_language/tools/internal/repocmd/gen-manifest": {},
     "tetra_language/tools/cmd/gen-memory-contract-projections": {
       "TestRunCheckDirRejectsMissingOutput": 0.05,
       "TestRunDefaultsToReadOnly": 0.03,
@@ -11466,7 +11466,7 @@
       "TestManifestMatchesCanonicalV14PatchSet": 0.01,
       "TestManifestRejectsExtraPatchWithoutPublishing": 0.01
     },
-    "tetra_language/tools/cmd/measure-actor-parity": {
+    "tetra_language/tools/internal/repocmd/measure-actor-parity": {
       "TestFixtureParityAcceptsFrozenProfile": 0,
       "TestFixtureParityRejectsLocalBenchmarkTier1Loop": 0,
       "TestFixtureParityRejectsParameterDigestDrift": 0,
@@ -11487,7 +11487,7 @@
       "TestRawProducerTypesContainNoVerdictOrWaiver": 0
     },
     "tetra_language/tools/cmd/memory-closure-runtime-baseline": {},
-    "tetra_language/tools/cmd/memory-fuzz-short": {
+    "tetra_language/tools/internal/repocmd/memory-fuzz-short": {
       "TestMemoryFuzzShortArtifactHashingKeepsEarlySchemaForLargeJSON": 0,
       "TestMemoryFuzzShortArtifactHashingSchemaSniffIsBounded": 0,
       "TestRunMemoryFuzzShortRejectsStaleReportDir": 0,
@@ -11509,7 +11509,7 @@
       "TestScanWithFakeCLI": 0.2,
       "TestSummarize": 0
     },
-    "tetra_language/tools/cmd/memory-production-smoke": {
+    "tetra_language/tools/internal/repocmd/memory-production-smoke": {
       "TestBuildReportProducesValidMemoryProductionEvidence": 0,
       "TestEmbeddedSourcesUseFrozenRawOwnerAPI": 0,
       "TestMemoryProductionSmokeHelperProcess": 0,
@@ -11537,19 +11537,19 @@
       "TestWriteMemoryProductionJSONFileKeepsIndentedJSONFormat": 0,
       "TestWriteRAMMeasurementReportCapturesMemStatsSnapshots": 0
     },
-    "tetra_language/tools/cmd/native-ui-runtime-smoke": {
+    "tetra_language/tools/internal/repocmd/native-ui-runtime-smoke": {
       "TestNativeRuntimeRejectsInvalidDispatchPaths": 0,
       "TestRunRuntimeScenarioProducesValidNativeRuntimeEvidence": 0
     },
     "tetra_language/tools/cmd/p74-authority": {},
-    "tetra_language/tools/cmd/p74-dual-conformance": {
+    "tetra_language/tools/internal/repocmd/p74-dual-conformance": {
       "TestCompareResultsRejectsUnequalBytesBeforeSummaries": 0,
       "TestEqualDigestMapsIsSetExact": 0,
       "TestValidateStreamExactOutcome": 0,
       "TestValidateStreamRejectsEveryFramingBoundary": 0
     },
     "tetra_language/tools/cmd/p74-go-interpreter": {},
-    "tetra_language/tools/cmd/parallel-production-smoke": {
+    "tetra_language/tools/internal/repocmd/parallel-production-smoke": {
       "TestActorBenchmarkClaimGuardsRejectMissingRawArtifactsAndOverclaims": 0.01,
       "TestActorBenchmarkPrepRowsAreTierZeroWithRawArtifactsAndNonClaims": 0,
       "TestBuildReportCarriesActorMemoryDomainEvidence": 0,
@@ -11567,7 +11567,7 @@
       "TestPerformanceCPUIsolationRequiresTheFullSelectedSet": 0
     },
     "tetra_language/tools/cmd/perf-env-capture": {},
-    "tetra_language/tools/cmd/platform-ui-runtime-smoke": {
+    "tetra_language/tools/internal/repocmd/platform-ui-runtime-smoke": {
       "TestBuildPlatformUIRuntimeReportBlocksOnWrongHost": 0,
       "TestBuildPlatformUIRuntimeReportFailsWhenOSBackedWindowProbeFails": 0.64,
       "TestBuildPlatformUIRuntimeReportPassesOnMatchingTargetHost": 0,
@@ -11596,7 +11596,7 @@
       "TestParseOptionsRequiresExactProfile": 0,
       "TestRequireCellSetRejectsDuplicate": 0
     },
-    "tetra_language/tools/cmd/ram-contract-fuzz-short": {
+    "tetra_language/tools/internal/repocmd/ram-contract-fuzz-short": {
       "TestRunRAMContractFuzzShortMutatesArtifactHashAndCapturesFailure": 0.33,
       "TestRunRAMContractFuzzShortMutatesBudgetDriftAndCapturesFailure": 0.45,
       "TestRunRAMContractFuzzShortMutatesForbiddenClaimAndCapturesFailure": 0.34,
@@ -11614,7 +11614,7 @@
       "TestReproducibleComparisonCommand": 0
     },
     "tetra_language/tools/cmd/replay-roadmap-schema-closure-v2": {},
-    "tetra_language/tools/cmd/run-gate": {
+    "tetra_language/tools/internal/repocmd/run-gate": {
       "TestDryRunJSONOutputIncludesOrderedPlan": 0,
       "TestInvalidContractFailsBeforePlanOutput": 0,
       "TestMissingRequiredFlagsFail": 0,
@@ -11650,7 +11650,7 @@
       "TestSelectorRequiresExactlyTwoObservationFlags": 0,
       "TestSelectorWritesAValidatedNoReplaceSelection": 0.04
     },
-    "tetra_language/tools/cmd/smoke-report-to-checklist": {
+    "tetra_language/tools/internal/repocmd/smoke-report-to-checklist": {
       "TestParseSmokeReportAcceptsTOONFormat": 0,
       "TestSmokeReportToChecklistUpdatesTargetSection": 0,
       "TestSmokeReportToChecklistValidateOnly": 0.05,
@@ -11684,7 +11684,7 @@
       "TestProducerRejectsOutputInsideHashedAppRoot": 0,
       "TestProducerWritesCanonicalElectronManifestForRealFiles": 0.1
     },
-    "tetra_language/tools/cmd/surface-electron-comparison": {
+    "tetra_language/tools/internal/repocmd/surface-electron-comparison": {
       "TestSurfaceElectronComparisonCommandRejectsOfficialBenchmarkFlag": 0,
       "TestSurfaceElectronComparisonCommandWritesValidReport": 0
     },
@@ -11700,16 +11700,16 @@
       "TestRunRejectsHiddenStateInInputReports": 0,
       "TestRunWritesInspectorReportFromRuntimeReports": 0.01
     },
-    "tetra_language/tools/cmd/surface-native-host-report": {
+    "tetra_language/tools/internal/repocmd/surface-native-host-report": {
       "TestBuildNativeSurfaceHostRuntimeReportFromHostReport": 0.01
     },
-    "tetra_language/tools/cmd/surface-package-report": {},
-    "tetra_language/tools/cmd/surface-perf-smoke": {},
+    "tetra_language/tools/internal/repocmd/surface-package-report": {},
+    "tetra_language/tools/internal/repocmd/surface-perf-smoke": {},
     "tetra_language/tools/cmd/surface-runtime-smoke": {
       "TestLegacySurfaceRuntimeSmokeCannotProduceSurface2Evidence": 0,
       "TestLegacySurfaceRuntimeSmokeHelpDoesNotAdvertiseEvidenceFlags": 0
     },
-    "tetra_language/tools/cmd/surface-visual-diff": {
+    "tetra_language/tools/internal/repocmd/surface-visual-diff": {
       "TestRunGeneratesPolishedReferenceAppVisualEvidence": 0.03,
       "TestRunGeneratesValidSurfaceVisualReport": 0.01,
       "TestRunRejectsMajorGoldenDrift": 0,
@@ -11723,7 +11723,7 @@
     "tetra_language/tools/cmd/tetra-surface-host": {
       "TestSurfaceHostRejectsPositionalUIFileInput": 0
     },
-    "tetra_language/tools/cmd/tetra-trust-provision-v1": {
+    "tetra_language/tools/internal/repocmd/tetra-trust-provision-v1": {
       "TestProvisionInstallRecover": 0
     },
     "tetra_language/tools/cmd/toon-migrate": {
@@ -11748,11 +11748,11 @@
       "TestValidateP20ClaimTierReportRejectsOverstatedWording": 0,
       "TestValidateReportRejectsBroadClaims": 0
     },
-    "tetra_language/tools/cmd/ui-production-runtime-smoke": {
+    "tetra_language/tools/internal/repocmd/ui-production-runtime-smoke": {
       "TestBuildReportProducesValidUIProductionRuntimeEvidence": 0,
       "TestDesktopRuntimeScenarioRejectsInvalidAndCrashPaths": 0
     },
-    "tetra_language/tools/cmd/ui-toolkit-core-smoke": {
+    "tetra_language/tools/internal/repocmd/ui-toolkit-core-smoke": {
       "TestInternalChecksPass": 0,
       "TestRunSmokeWritesValidToolkitCoreReport": 0.01
     },
@@ -11770,13 +11770,13 @@
     "tetra_language/tools/cmd/validate-a8-product-binding": {
       "TestParseOptionsRequiresProductUnionArm": 0
     },
-    "tetra_language/tools/cmd/validate-actions-availability": {
+    "tetra_language/tools/internal/repocmd/validate-actions-availability": {
       "TestValidateActionsAvailabilityAcceptsJobBackedSuccess": 0,
       "TestValidateActionsAvailabilityRejectsProductionEvidenceClaim": 0,
       "TestValidateActionsAvailabilityRejectsStaleWorkflowRun": 0,
       "TestValidateActionsAvailabilityRejectsZeroJobStartupFailure": 0
     },
-    "tetra_language/tools/cmd/validate-actions-startup-blocker": {
+    "tetra_language/tools/internal/repocmd/validate-actions-startup-blocker": {
       "TestValidateStartupBlockerAcceptsZeroJobStartupFailure": 0,
       "TestValidateStartupBlockerRejectsPassingOrJobBackedEvidence": 0,
       "TestValidateStartupBlockerRequiresRepositoryDiagnostics": 0
@@ -11789,7 +11789,7 @@
       "TestSelectedELFRelinkRejectsExecutableChange": 0,
       "TestSelectedELFRelinkRejectsPropertyNoteRepair": 0
     },
-    "tetra_language/tools/cmd/validate-actor-capabilities": {
+    "tetra_language/tools/internal/repocmd/validate-actor-capabilities": {
       "TestReconcileAcceptsRepository": 0.14,
       "TestReconcileDefaultsFindNewestGraph": 0.15,
       "TestReconcileDerivesFullMaskTasksFromGraphText": 0.14,
@@ -11837,7 +11837,7 @@
       "TestValidateActorCapabilityRejectsSupervisionClaimWithoutLifecycleReports": 0.01,
       "TestValidateActorCapabilityRequiresSystemMessageLaneScopedClaim": 0
     },
-    "tetra_language/tools/cmd/validate-actor-claim-state": {
+    "tetra_language/tools/internal/repocmd/validate-actor-claim-state": {
       "TestActorClaimGuardAcceptsOnlyCompleteCurrentAcceptedState": 0.01,
       "TestActorClaimGuardIgnoresManifestStatusAsPromotionEvidence": 0,
       "TestActorClaimGuardNegativeCorpusIsClosed": 0.05,
@@ -11850,7 +11850,7 @@
       "TestActorClaimGuardRejectsWrongOrManifestForgedVerdict": 0.01,
       "TestCanonicalActorClaimGuardIsExactAndCurrentlyBlocked": 0.16
     },
-    "tetra_language/tools/cmd/validate-actor-runtime-foundation": {
+    "tetra_language/tools/internal/repocmd/validate-actor-runtime-foundation": {
       "TestValidateActorRuntimeFoundationRequiresManifestInReportDir": 0
     },
     "tetra_language/tools/cmd/validate-actor-runtime-integrated": {
@@ -11863,7 +11863,7 @@
       "TestValidateRuntimeIntegrationRejectsParentByteDrift": 0,
       "TestValidateRuntimeIntegrationRejectsPrematureTargetNote": 0
     },
-    "tetra_language/tools/cmd/validate-actor-system-messages": {
+    "tetra_language/tools/internal/repocmd/validate-actor-system-messages": {
       "TestValidateActorSystemMessagesAcceptsRepositoryState": 0.3,
       "TestValidateActorSystemMessagesRejectsOldSharedSystemKindStore": 0,
       "TestValidateActorSystemMessagesReportDirRejectsMissingReport": 0,
@@ -11876,7 +11876,7 @@
       "TestValidateActorTransportRejectsHashMismatch": 0,
       "TestValidateActorTransportRejectsMissingReceive": 0
     },
-    "tetra_language/tools/cmd/validate-api-docs": {
+    "tetra_language/tools/internal/repocmd/validate-api-docs": {
       "TestValidateAPIDocsAcceptsGeneratedShape": 0.05,
       "TestValidateAPIDocsRejectsAPIMetadataHashMismatch": 0.04,
       "TestValidateAPIDocsRejectsBrokenInternalLink": 0.05,
@@ -11889,7 +11889,7 @@
       "TestValidateAPIDocsRejectsUnknownMetadataFields": 0.04,
       "TestValidateAPIDocsRejectsUnknownSection": 0.05
     },
-    "tetra_language/tools/cmd/validate-artifact-hashes": {
+    "tetra_language/tools/internal/repocmd/validate-artifact-hashes": {
       "TestArtifactHashManifestIgnoresValidationSidecar": 0,
       "TestArtifactHashManifestRecordsSchemaVersionReports": 0,
       "TestArtifactHashManifestRejectsInvalidHashFormat": 0,
@@ -11921,19 +11921,19 @@
       "TestCanonicalPathsRegistry": 0.01,
       "TestCanonicalPathsSupersededManifestReferenceRejected": 0
     },
-    "tetra_language/tools/cmd/validate-compiler-production": {
+    "tetra_language/tools/internal/repocmd/validate-compiler-production": {
       "TestValidateCompilerProductionReportAcceptsValidReport": 0,
       "TestValidateCompilerProductionReportRejectsInvalidReport": 0
     },
-    "tetra_language/tools/cmd/validate-copy-blockers": {
+    "tetra_language/tools/internal/repocmd/validate-copy-blockers": {
       "TestValidateCopyBlockersRejectsMissingCopyReason": 0
     },
-    "tetra_language/tools/cmd/validate-cross-platform-ui-runtime": {
+    "tetra_language/tools/internal/repocmd/validate-cross-platform-ui-runtime": {
       "TestValidateCrossPlatformUIRuntimeAcceptsAllPlatforms": 0,
       "TestValidateCrossPlatformUIRuntimeRejectsBlockedTargetReport": 0,
       "TestValidateCrossPlatformUIRuntimeRejectsStaleTargetHostReport": 0
     },
-    "tetra_language/tools/cmd/validate-diagnostic": {
+    "tetra_language/tools/internal/repocmd/validate-diagnostic": {
       "TestValidateDiagnosticAcceptsStableShape": 0,
       "TestValidateDiagnosticAcceptsTOONStableShape": 0,
       "TestValidateDiagnosticRejectsInvalidSeverity": 0,
@@ -11944,13 +11944,13 @@
       "TestValidateDiagnosticRejectsWhitespaceDrift": 0,
       "TestValidateDiagnosticRejectsWrongCodeSeverityAndMessage": 0
     },
-    "tetra_language/tools/cmd/validate-distributed-actor-runtime": {
+    "tetra_language/tools/internal/repocmd/validate-distributed-actor-runtime": {
       "TestValidateDistributedActorRuntimeReportAcceptsExecutableEvidence": 0,
       "TestValidateDistributedActorRuntimeReportRejectsStaleCurrentGitHead": 0,
       "TestValidateDistributedActorRuntimeReportRejectsThinPaperEvidence": 0,
       "TestValidateDistributedActorRuntimeReportRequiresCurrentGitHeadMatch": 0
     },
-    "tetra_language/tools/cmd/validate-doctor": {
+    "tetra_language/tools/internal/repocmd/validate-doctor": {
       "TestValidateDoctorReportAcceptsExpectedShape": 0,
       "TestValidateDoctorReportAcceptsTOON": 0,
       "TestValidateDoctorReportRejectsFailingRequiredCheck": 0,
@@ -11958,7 +11958,7 @@
       "TestValidateDoctorReportRejectsMissingRequiredCheck": 0,
       "TestValidateDoctorReportRejectsUnknownFields": 0
     },
-    "tetra_language/tools/cmd/validate-eco-lock": {
+    "tetra_language/tools/internal/repocmd/validate-eco-lock": {
       "TestValidateEcoLockAcceptsArtifacts": 0.04,
       "TestValidateEcoLockAcceptsCapsulePolicy": 0.04,
       "TestValidateEcoLockAcceptsDependencyGraph": 0.04,
@@ -11976,7 +11976,7 @@
       "TestValidateEcoLockRejectsUnsupportedPermissionsModel": 0.04,
       "TestValidateEcoLockRejectsUnsupportedTarget": 0.04
     },
-    "tetra_language/tools/cmd/validate-eco-materialization": {
+    "tetra_language/tools/internal/repocmd/validate-eco-materialization": {
       "TestValidateEcoMaterializationAcceptsEmptyTarget": 0.06,
       "TestValidateEcoMaterializationAcceptsTOON": 0,
       "TestValidateEcoMaterializationAcceptsValidReport": 0.13,
@@ -11999,7 +11999,7 @@
       "TestValidateEcoMirrorRejectsPathMismatch": 0.04,
       "TestValidateEcoMirrorRejectsUnknownField": 0.04
     },
-    "tetra_language/tools/cmd/validate-eco-needmap": {
+    "tetra_language/tools/internal/repocmd/validate-eco-needmap": {
       "TestValidateEcoNeedMapAcceptsTOON": 0,
       "TestValidateEcoNeedMapAcceptsValidReport": 0.08,
       "TestValidateEcoNeedMapRejectsBadLockHash": 0.06,
@@ -12012,7 +12012,7 @@
       "TestValidateEcoNeedMapRejectsUnknownEdgeField": 0.08,
       "TestValidateEcoNeedMapRejectsUnknownTopLevelField": 0.09
     },
-    "tetra_language/tools/cmd/validate-eco-publish": {
+    "tetra_language/tools/internal/repocmd/validate-eco-publish": {
       "TestValidateEcoPublishAcceptsStableMetadata": 0.05,
       "TestValidateEcoPublishAcceptsValidMetadata": 0.05,
       "TestValidateEcoPublishRejectsDownloadPathMismatch": 0.04,
@@ -12022,7 +12022,7 @@
       "TestValidateEcoPublishRejectsUnsafePackagePath": 0.04,
       "TestValidateEcoPublishRejectsUnsafeTrustSnapshotPath": 0.04
     },
-    "tetra_language/tools/cmd/validate-eco-seed": {
+    "tetra_language/tools/internal/repocmd/validate-eco-seed": {
       "TestValidateEcoSeedAcceptsPortableDependencyPath": 0.08,
       "TestValidateEcoSeedAcceptsTOON": 0,
       "TestValidateEcoSeedAcceptsValidReport": 0.05,
@@ -12037,7 +12037,7 @@
       "TestValidateEcoSeedRejectsUnknownCapsuleField": 0.05,
       "TestValidateEcoSeedRejectsUnknownField": 0.04
     },
-    "tetra_language/tools/cmd/validate-eco-trust": {
+    "tetra_language/tools/internal/repocmd/validate-eco-trust": {
       "TestValidateEcoTrustAcceptsTOON": 0,
       "TestValidateEcoTrustAcceptsValidSnapshot": 0.05,
       "TestValidateEcoTrustRejectsBadHash": 0.05,
@@ -12051,7 +12051,7 @@
       "TestValidateEcoTrustRejectsUnknownCapsuleField": 0.04,
       "TestValidateEcoTrustRejectsUnknownTopLevelField": 0.04
     },
-    "tetra_language/tools/cmd/validate-eco-unpack": {
+    "tetra_language/tools/internal/repocmd/validate-eco-unpack": {
       "TestValidateEcoUnpackAcceptsFormatterStyleIndentedManifest": 0.09,
       "TestValidateEcoUnpackAcceptsManifestV1SourcesTargetsProjectBundle": 0.09,
       "TestValidateEcoUnpackAcceptsProjectBundle": 0.08,
@@ -12065,7 +12065,7 @@
       "TestValidateEcoUnpackRejectsMissingSources": 0.09,
       "TestValidateEcoUnpackRejectsSymlinkSourceFile": 0.13
     },
-    "tetra_language/tools/cmd/validate-eco-vault": {
+    "tetra_language/tools/internal/repocmd/validate-eco-vault": {
       "TestValidateEcoVaultAcceptsValidStore": 0.09,
       "TestValidateEcoVaultAllowsSameObjectForDifferentKinds": 0.05,
       "TestValidateEcoVaultRejectsDuplicateRecordIdentity": 0.05,
@@ -12097,7 +12097,7 @@
       "TestValidateExampleIndexRejectsUnknownSmokeFields": 0,
       "TestValidateExampleIndexRejectsWindowsStylePath": 0
     },
-    "tetra_language/tools/cmd/validate-features": {
+    "tetra_language/tools/internal/repocmd/validate-features": {
       "TestValidateFeaturesReportAcceptsExpectedShape": 0,
       "TestValidateFeaturesReportAcceptsRegistryWithoutExperimentalStatus": 0,
       "TestValidateFeaturesReportAcceptsSurfaceReleaseStatusVocabulary": 0,
@@ -12115,7 +12115,7 @@
       "TestValidateFeaturesReportRequiresSurfaceBlockSystemWhenSurfaceCorePresent": 0,
       "TestValidateFeaturesReportRequiresSurfaceMorphCapsuleWhenSurfaceCorePresent": 0
     },
-    "tetra_language/tools/cmd/validate-flow-only": {
+    "tetra_language/tools/internal/repocmd/validate-flow-only": {
       "TestFlowOnlyResultChannel": 0,
       "TestValidateFlowOnlyAcceptsFlowSource": 0.07,
       "TestValidateFlowOnlyAcceptsFlowTestBlock": 0.05,
@@ -12129,7 +12129,7 @@
       "TestValidateFlowOnlySkipsCapsuleManifest": 0.05,
       "TestValidateFlowOnlySpanColumnsForTabsAndLegacyTest": 0
     },
-    "tetra_language/tools/cmd/validate-formats": {
+    "tetra_language/tools/internal/repocmd/validate-formats": {
       "TestValidateFormatsReportAcceptsExpectedShape": 0,
       "TestValidateFormatsReportAcceptsTOON": 0,
       "TestValidateFormatsReportRejectsDuplicateKeys": 0,
@@ -12144,7 +12144,7 @@
       "TestPreActorCharacterizationCannotPromoteFinalAggregate": 0.47,
       "TestPreActorCharacterizationRejectsSemanticMutations": 0.5
     },
-    "tetra_language/tools/cmd/validate-fuzz-summary": {
+    "tetra_language/tools/internal/repocmd/validate-fuzz-summary": {
       "TestValidateFuzzSummaryAcceptsShortReport": 0.08,
       "TestValidateFuzzSummaryRejectsFailingStep": 0.08,
       "TestValidateFuzzSummaryRejectsMalformedMetadata": 0.07,
@@ -12155,16 +12155,16 @@
       "TestValidateFuzzSummaryRejectsMissingUnstableSeedArtifact": 0.08,
       "TestValidateFuzzSummaryRejectsUnknownStep": 0.08
     },
-    "tetra_language/tools/cmd/validate-heap-blockers": {
+    "tetra_language/tools/internal/repocmd/validate-heap-blockers": {
       "TestValidateHeapBlockersRejectsMissingBlocker": 0
     },
-    "tetra_language/tools/cmd/validate-island-proof": {
+    "tetra_language/tools/internal/repocmd/validate-island-proof": {
       "TestRunRejectsManifestMissingVerifierCommand": 0,
       "TestRunRejectsMismatchedProofFiles": 0,
       "TestRunRequiresProofAndMemoryReport": 0,
       "TestRunValidatesProofFiles": 0
     },
-    "tetra_language/tools/cmd/validate-linux-native-targets": {
+    "tetra_language/tools/internal/repocmd/validate-linux-native-targets": {
       "TestReadTargetsReportAcceptsMemoryCapabilityFields": 0,
       "TestValidateLinuxNativeMemoryCapabilityMetadataRejectsBuildOnlyRuntimeClaim": 0,
       "TestValidateLinuxNativeTargetsAcceptsBuildOnlyNoHostFallbackRunnerDiagnostic": 0,
@@ -12243,7 +12243,7 @@
       "TestValidateReportRejectsNonTetraZeroHeapRow": 0,
       "TestValidateReportRejectsZeroHeapSuiteRuntimeHeapRegression": 0
     },
-    "tetra_language/tools/cmd/validate-lsp-smoke": {
+    "tetra_language/tools/internal/repocmd/validate-lsp-smoke": {
       "TestValidateLSPSmokeAcceptsTOONAnalysis": 0.07,
       "TestValidateLSPSmokeAcceptsValidAnalysis": 0.07,
       "TestValidateLSPSmokeRejectsDuplicateHover": 0.06,
@@ -12257,7 +12257,7 @@
       "TestValidateLSPSmokeRejectsUnknownEnvelopeField": 0.08,
       "TestValidateLSPSmokeRejectsUnknownItemFields": 0.19
     },
-    "tetra_language/tools/cmd/validate-lsp-stdio": {
+    "tetra_language/tools/internal/repocmd/validate-lsp-stdio": {
       "TestParseLSPTranscriptAcceptsNormalContentLength": 0,
       "TestParseLSPTranscriptRejectsTooLargeContentLength": 0,
       "TestValidateLSPStdioAcceptsExpectedTranscript": 0.05,
@@ -12279,8 +12279,8 @@
       "TestValidateLSPStdioRejectsMissingRenameCapability": 0.06,
       "TestValidateLSPStdioRejectsSwappedRequestMethods": 0.04
     },
-    "tetra_language/tools/cmd/validate-macos-ui-runtime": {},
-    "tetra_language/tools/cmd/validate-manifest": {
+    "tetra_language/tools/internal/repocmd/validate-macos-ui-runtime": {},
+    "tetra_language/tools/internal/repocmd/validate-manifest": {
       "FuzzValidateManifestDoesNotPanic": 0,
       "TestGeneratedManifestReferencesV10ScopeDecisions": 0,
       "TestManifestNegativePropertySuite": 0,
@@ -12311,7 +12311,7 @@
       "TestValidateRuntimeABIRejectsMissingSurfaceRuntimeSymbols": 0,
       "TestValidateRuntimeABIRejectsWrongSurfaceRuntimeSymbols": 0
     },
-    "tetra_language/tools/cmd/validate-memory-100-prod-stable": {
+    "tetra_language/tools/internal/repocmd/validate-memory-100-prod-stable": {
       "TestValidateMemory100ReportDirAcceptsCompleteScopedFixture": 0.04,
       "TestValidateMemory100ReportDirAcceptsRelativeReportDirWithAbsoluteMemoryFuzzProvenance": 0.03,
       "TestValidateMemory100ReportDirRejectsAggregateManifestOlderThanChildEvidence": 0.04,
@@ -12404,13 +12404,13 @@
       "TestValidateLedgerRejectsDenseIDPromotionAndSuccessorDrift": 0.06,
       "TestValidateLedgerRejectsDuplicateNoncanonicalAndUnknown": 0.01
     },
-    "tetra_language/tools/cmd/validate-memory-closure-v2": {},
+    "tetra_language/tools/internal/repocmd/validate-memory-closure-v2": {},
     "tetra_language/tools/cmd/validate-memory-contract-preimages": {
       "TestRunRejectsNonRegularDocument": 0,
       "TestRunRejectsOversizedDocumentBeforeVerification": 0,
       "TestRunValidatesCanonicalDocuments": 0
     },
-    "tetra_language/tools/cmd/validate-memory-core-v2": {},
+    "tetra_language/tools/internal/repocmd/validate-memory-core-v2": {},
     "tetra_language/tools/cmd/validate-memory-correlation": {
       "TestValidateMemoryCorrelationAcceptsRequiredRows": 0,
       "TestValidateMemoryCorrelationAcceptsV10AsyncCancelRows": 0,
@@ -12453,7 +12453,7 @@
       "TestValidateMemoryCorrelationRejectsV9WidenedBoundaryStatus": 0,
       "TestValidateMemoryCorrelationRejectsV9WrongNegativeTestEvidence": 0
     },
-    "tetra_language/tools/cmd/validate-memory-fuzz-oracle": {
+    "tetra_language/tools/internal/repocmd/validate-memory-fuzz-oracle": {
       "TestMemoryFuzzArtifactHashingDoesNotFallbackWhenSchemaMayBeLater": 0,
       "TestMemoryFuzzArtifactHashingKeepsEarlySchemaForLargeJSON": 0,
       "TestMemoryFuzzArtifactHashingRejectsMalformedJSONTail": 0,
@@ -12479,15 +12479,15 @@
       "TestValidateMemoryFuzzOracleReportFileRejectsUnclassifiedFailures": 0,
       "TestValidateMemoryFuzzOracleReportFileRejectsUnknownSummaryField": 0
     },
-    "tetra_language/tools/cmd/validate-memory-gates": {
+    "tetra_language/tools/internal/repocmd/validate-memory-gates": {
       "TestValidateMemoryGateReportsAcceptValidLeakAndLatencyReports": 0,
       "TestValidateMemoryLeakGateRejectsLatencyOnlyReport": 0,
       "TestValidateMemoryLeakGateRejectsMissingPprofArtifact": 0
     },
-    "tetra_language/tools/cmd/validate-memory-grade-report": {
+    "tetra_language/tools/internal/repocmd/validate-memory-grade-report": {
       "TestValidateMemoryGradeReportRejectsContradictorySummary": 0
     },
-    "tetra_language/tools/cmd/validate-memory-islands-surface-production": {
+    "tetra_language/tools/internal/repocmd/validate-memory-islands-surface-production": {
       "TestValidateIntegratedReportDirAcceptsCompleteFixture": 0.01,
       "TestValidateIntegratedReportDirRejectsMismatchedGitHead": 0,
       "TestValidateIntegratedReportDirRejectsMissingHashEntry": 0.01,
@@ -12495,7 +12495,7 @@
       "TestValidateIntegratedReportDirRejectsMissingSafeViewLifetime": 0,
       "TestValidateIntegratedReportDirRejectsMissingSanitizerEvidence": 0
     },
-    "tetra_language/tools/cmd/validate-memory-production": {
+    "tetra_language/tools/internal/repocmd/validate-memory-production": {
       "TestMemoryReleaseHashingDoesNotFallbackWhenSchemaMayBeLater": 0,
       "TestMemoryReleaseHashingFallsBackFromNullSchema": 0,
       "TestMemoryReleaseHashingKeepsEarlySchemaForLargeJSON": 0,
@@ -12533,7 +12533,7 @@
     "tetra_language/tools/cmd/validate-native-bootstrap-capsule": {
       "TestParseOptionsRequiresExactRegistryProfile": 0
     },
-    "tetra_language/tools/cmd/validate-native-ui-runtime": {
+    "tetra_language/tools/internal/repocmd/validate-native-ui-runtime": {
       "TestValidateNativeUIRuntimeReportAcceptsExecutableEvidence": 0,
       "TestValidateNativeUIRuntimeReportRejectsSidecarOnlyEvidence": 0
     },
@@ -12542,7 +12542,7 @@
       "TestValidateNativeUISmokeRejectsMissingActionWidget": 0,
       "TestValidateNativeUISmokeRejectsMissingDispatchTrace": 0
     },
-    "tetra_language/tools/cmd/validate-ownership-audit": {
+    "tetra_language/tools/internal/repocmd/validate-ownership-audit": {
       "TestOwnershipAuditDocumentSourceAvoidsGiantRows": 0,
       "TestOwnershipAuditFixtureHelpersLiveInFocusedFile": 0,
       "TestOwnershipAuditFixtureSourceAvoidsGiantRows": 0,
@@ -12689,7 +12689,7 @@
       "TestValidateOwnershipAuditRejectsMockClaim": 0,
       "TestValidateOwnershipAuditRejectsReleaseGatePhraseOnlyEvidence": 0.01
     },
-    "tetra_language/tools/cmd/validate-parallel-production": {
+    "tetra_language/tools/internal/repocmd/validate-parallel-production": {
       "TestValidateParallelProductionReportAcceptsValidReport": 0,
       "TestValidateParallelProductionReportRejectsInvalidReport": 0,
       "TestValidateParallelProductionReportRejectsMissingParallelEdgeCases": 0,
@@ -12715,14 +12715,14 @@
       "TestActorCampaignRejectsProducerVerdictField": 0.03
     },
     "tetra_language/tools/cmd/validate-performance-campaign/campaignv1": {},
-    "tetra_language/tools/cmd/validate-performance-report": {
+    "tetra_language/tools/internal/repocmd/validate-performance-report": {
       "TestValidatePerformanceReportAcceptsEvidence": 0,
       "TestValidatePerformanceReportRejectsFastestOrOfficialClaims": 0,
       "TestValidatePerformanceReportRejectsMissingMetrics": 0,
       "TestValidatePerformanceReportRejectsSummaryHashMismatch": 0,
       "TestValidatePerformanceReportRejectsUnsortedMetrics": 0
     },
-    "tetra_language/tools/cmd/validate-post-v04-production-audit": {
+    "tetra_language/tools/internal/repocmd/validate-post-v04-production-audit": {
       "TestValidatePostV04ProductionAuditRejectsMissingAudit": 0,
       "TestWritePostV04ProductionAuditRejectsMissingLayerReports": 0
     },
@@ -12744,7 +12744,7 @@
       "TestValidateProjectInfoReportRejectsNotFoundWithProjectFields": 0,
       "TestValidateProjectInfoReportRejectsUnknownFields": 0
     },
-    "tetra_language/tools/cmd/validate-proof-store-summary": {
+    "tetra_language/tools/internal/repocmd/validate-proof-store-summary": {
       "TestValidateProofStoreSummaryRejectsCountDrift": 0,
       "TestValidateProofStoreSummaryRejectsDuplicateProofID": 0,
       "TestValidateProofStoreSummaryRejectsMissingKindSubjectHash": 0,
@@ -12755,7 +12755,7 @@
       "TestValidateProvenanceReportRejectsCountDrift": 0,
       "TestValidateProvenanceReportRequiresUnknownReasonBuckets": 0
     },
-    "tetra_language/tools/cmd/validate-ram-contract-fuzz-oracle": {
+    "tetra_language/tools/internal/repocmd/validate-ram-contract-fuzz-oracle": {
       "TestValidateRAMContractFuzzOracleAcceptsArtifactBundle": 0,
       "TestValidateRAMContractFuzzOracleAcceptsCurrentGitHead": 0,
       "TestValidateRAMContractFuzzOracleRejectsForbiddenClaimText": 0,
@@ -12765,7 +12765,7 @@
       "TestValidateRAMContractFuzzOracleRejectsMissingReport": 0,
       "TestValidateRAMContractFuzzOracleRejectsObservationWithoutExitEvidence": 0
     },
-    "tetra_language/tools/cmd/validate-ram-contract-release": {
+    "tetra_language/tools/internal/repocmd/validate-ram-contract-release": {
       "TestReleaseHashingDoesNotFallbackWhenSchemaMayBeLater": 0,
       "TestReleaseHashingFallsBackFromNullSchema": 0,
       "TestReleaseHashingKeepsEarlySchemaForLargeJSON": 0,
@@ -12798,7 +12798,7 @@
       "TestValidateRAMContractReleaseRejectsUnlistedArtifact": 0,
       "TestValidateReleaseHashManifestRejectsMissingRAMArtifact": 0
     },
-    "tetra_language/tools/cmd/validate-ram-contract-report": {
+    "tetra_language/tools/internal/repocmd/validate-ram-contract-report": {
       "TestValidateRAMContractReportAllowsNegatedNonclaimText": 0,
       "TestValidateRAMContractReportFileAcceptsCompilerReport": 0,
       "TestValidateRAMContractReportRejectsForbiddenNonclaimText": 0,
@@ -12806,7 +12806,7 @@
       "TestValidateRAMContractReportRejectsRegionPlacementWithoutScopedProof": 0,
       "TestValidateRAMContractReportRejectsTrustedPlacementWithoutNoEscapeValidation": 0
     },
-    "tetra_language/tools/cmd/validate-release-gate-summary": {
+    "tetra_language/tools/internal/repocmd/validate-release-gate-summary": {
       "TestValidateReleaseGateSummaryAcceptsPassingV030Report": 0,
       "TestValidateReleaseGateSummaryAcceptsPassingV040ReportWithCompilerProductionArtifact": 0,
       "TestValidateReleaseGateSummaryAcceptsV040ReportWithExpectedIdentity": 0,
@@ -12836,7 +12836,7 @@
       "TestValidateReleaseGateSummaryRejectsStaleReleaseIdentity": 0,
       "TestValidateReleaseGateSummaryRejectsUnknownFields": 0
     },
-    "tetra_language/tools/cmd/validate-release-state": {
+    "tetra_language/tools/internal/repocmd/validate-release-state": {
       "TestAuditRequiredArtifactsFailsWhenReleaseEvidenceMissing": 0,
       "TestParseGitStatusClassifiesDirtyTrackedAndUntrackedReleaseArtifacts": 0,
       "TestReleaseStateAcceptsFreshV1GeneratedEvidenceMetadata": 0,
@@ -12870,7 +12870,7 @@
       "TestValidationCommandFreshnessPassesWhenValidatorsPass": 0,
       "TestValidationCommandFreshnessRejectsFailedSmokeEvidence": 0
     },
-    "tetra_language/tools/cmd/validate-residual-risks": {
+    "tetra_language/tools/internal/repocmd/validate-residual-risks": {
       "TestValidateResidualRisksAcceptsOwnedBlockedRisk": 0,
       "TestValidateResidualRisksRejectsNullRisks": 0,
       "TestValidateResidualRisksRejectsUnknownFields": 0,
@@ -12878,7 +12878,7 @@
       "TestValidateResidualRisksRejectsWrongVersion": 0
     },
     "tetra_language/tools/cmd/validate-runtime-object-trust-manifest": {},
-    "tetra_language/tools/cmd/validate-safety-readiness": {
+    "tetra_language/tools/internal/repocmd/validate-safety-readiness": {
       "TestValidateSafetyReadinessAcceptsProductionEvidence": 0,
       "TestValidateSafetyReadinessAllowsValidatorRejectionLanguage": 0,
       "TestValidateSafetyReadinessRejectsMissingProductionCore": 0,
@@ -12893,7 +12893,7 @@
       "TestRecvmsgRightsLeakMatrix": 0.05,
       "TestSecurityPrivacyContractsMatchTD008SP1": 0.01
     },
-    "tetra_language/tools/cmd/validate-smoke-list": {
+    "tetra_language/tools/internal/repocmd/validate-smoke-list": {
       "TestValidateSmokeListAcceptsDocumentedExampleExclusion": 0,
       "TestValidateSmokeListAcceptsExpectedShape": 0,
       "TestValidateSmokeListAcceptsTOONFormat": 0,
@@ -12920,26 +12920,26 @@
       "TestNegativeFixtureDirectoryCannotContainUnknownCase": 0,
       "TestStaticA11InputsAndSchemas": 0
     },
-    "tetra_language/tools/cmd/validate-surface-block-contract": {
+    "tetra_language/tools/internal/repocmd/validate-surface-block-contract": {
       "TestValidateSurfaceBlockContractAcceptsContract": 0,
       "TestValidateSurfaceBlockContractAcceptsIndependentReportShape": 0,
       "TestValidateSurfaceBlockContractRejectsCorePrimitiveButton": 0,
       "TestValidateSurfaceBlockContractRejectsGraphWithoutRendererEvidence": 0,
       "TestValidateSurfaceBlockContractRejectsMissingBlockPrimitive": 0
     },
-    "tetra_language/tools/cmd/validate-surface-block-examples": {
+    "tetra_language/tools/internal/repocmd/validate-surface-block-examples": {
       "TestValidateExampleSourceAcceptsBlockOnlyBeautyEvidence": 0,
       "TestValidateExampleSourceRejectsCoreWidgetButtonUsage": 0,
       "TestValidateExampleSourceRejectsMissingAccessibilityRoles": 0,
       "TestValidateExampleSourceRejectsMissingHoverFocusPressedEvidence": 0
     },
-    "tetra_language/tools/cmd/validate-surface-block-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-block-report": {
       "TestBlockReportCLIRejectsArtifactOutsideReportDir": 0,
       "TestBlockReportCLIRejectsSameCommitMismatch": 0,
       "TestBlockReportCLIRejectsStaleArtifactHash": 0,
       "TestBlockReportCLIRejectsSymlinkedReportDir": 0
     },
-    "tetra_language/tools/cmd/validate-surface-claims": {
+    "tetra_language/tools/internal/repocmd/validate-surface-claims": {
       "TestValidateSurfaceClaimsAllowsBeautyClaimWithSameCommitMRBEvidence": 0,
       "TestValidateSurfaceClaimsAllowsNativeSurfaceHostBoundaryNonclaim": 0,
       "TestValidateSurfaceClaimsAllowsNativeSurfaceHostPromotionWithStrictEvidence": 0,
@@ -12962,51 +12962,51 @@
       "TestValidateSurfaceClaimsRejectsUnsupportedGPUProductionClaim": 0,
       "TestValidateSurfaceClaimsRejectsWindowsMacOSProductionWithoutTargetHostEvidence": 0
     },
-    "tetra_language/tools/cmd/validate-surface-crash-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-crash-report": {
       "TestValidateSurfaceCrashReportCommandAcceptsValidReport": 0,
       "TestValidateSurfaceCrashReportCommandRejectsSecretLeak": 0
     },
-    "tetra_language/tools/cmd/validate-surface-dev-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-dev-report": {
       "TestValidateSurfaceDevReportCommand": 0
     },
-    "tetra_language/tools/cmd/validate-surface-dev-workflow": {
+    "tetra_language/tools/internal/repocmd/validate-surface-dev-workflow": {
       "TestRunRejectsHotReloadClaim": 0,
       "TestRunValidatesSurfaceDevWorkflowReport": 0
     },
-    "tetra_language/tools/cmd/validate-surface-electron-comparison-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-electron-comparison-report": {
       "TestValidateSurfaceElectronComparisonCommandAcceptsValidReport": 0,
       "TestValidateSurfaceElectronComparisonCommandRejectsOfficialBenchmarkClaim": 0
     },
-    "tetra_language/tools/cmd/validate-surface-example-suite": {
+    "tetra_language/tools/internal/repocmd/validate-surface-example-suite": {
       "TestValidateSurfaceExampleSuiteCommandAcceptsValidReport": 0,
       "TestValidateSurfaceExampleSuiteCommandRejectsScreenshotOnlyReport": 0
     },
-    "tetra_language/tools/cmd/validate-surface-final-readiness": {
+    "tetra_language/tools/internal/repocmd/validate-surface-final-readiness": {
       "TestValidateSurfaceFinalReadinessAcceptsBlockedPartialWithoutRequireCI": 0,
       "TestValidateSurfaceFinalReadinessRejectsProductionClaimWithoutFinalSignoff": 0,
       "TestValidateSurfaceFinalReadinessRejectsRequireCIWhenActionsDisabled": 0,
       "TestWriteSurfaceFinalReadinessUsesCleanProductAndActionsDisabled": 0
     },
-    "tetra_language/tools/cmd/validate-surface-i18n": {},
-    "tetra_language/tools/cmd/validate-surface-i18n-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-i18n": {},
+    "tetra_language/tools/internal/repocmd/validate-surface-i18n-report": {
       "TestValidateSurfaceI18nReportCommandAcceptsValidReport": 0,
       "TestValidateSurfaceI18nReportCommandRejectsSilentFallback": 0
     },
-    "tetra_language/tools/cmd/validate-surface-inspector": {
+    "tetra_language/tools/internal/repocmd/validate-surface-inspector": {
       "TestRunRejectsDOMRuntimeDependency": 0,
       "TestRunValidatesSurfaceInspectorReport": 0
     },
     "tetra_language/tools/cmd/validate-surface-inspector-snapshot": {},
-    "tetra_language/tools/cmd/validate-surface-ipc-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-ipc-report": {
       "TestValidateSurfaceIPCReportCommandAcceptsValidReport": 0,
       "TestValidateSurfaceIPCReportCommandRejectsSurfaceFrameTransfer": 0
     },
     "tetra_language/tools/cmd/validate-surface-macos-target": {},
-    "tetra_language/tools/cmd/validate-surface-migration-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-migration-report": {
       "TestSurfaceMigrationReportCommandAcceptsValidReport": 0,
       "TestSurfaceMigrationReportCommandRejectsBrokenV1Example": 0
     },
-    "tetra_language/tools/cmd/validate-surface-morph-gate-summary": {
+    "tetra_language/tools/internal/repocmd/validate-surface-morph-gate-summary": {
       "TestValidateSurfaceMorphGateSummaryAcceptsCurrentFixture": 0,
       "TestValidateSurfaceMorphGateSummaryRejectsMissingReferenceApps": 0,
       "TestValidateSurfaceMorphGateSummaryRejectsSameCommitGitHeadMismatch": 0,
@@ -13034,7 +13034,7 @@
       "TestValidateMorphRenderedBeautyReportRejectsUnlinkedRenderCommandStream": 0,
       "TestWriteMorphToPixelsChainFile": 0
     },
-    "tetra_language/tools/cmd/validate-surface-morph-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-morph-report": {
       "TestMorphReportCLIFakeCSSClaimRejected": 0,
       "TestMorphReportCLIRecipeAuthoringRejectsIncompleteProductionFamilyLibrary": 0,
       "TestMorphReportCLIRecipeAuthoringRejectsRawBlockClaim": 0,
@@ -13052,16 +13052,16 @@
       "TestValidateSurfaceMorphStableCandidateRejectsProductionWithoutTargetEvidence": 0,
       "TestValidateSurfaceMorphStableCandidateRejectsRecipeOutputButton": 0
     },
-    "tetra_language/tools/cmd/validate-surface-package": {},
-    "tetra_language/tools/cmd/validate-surface-package-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-package": {},
+    "tetra_language/tools/internal/repocmd/validate-surface-package-report": {
       "TestValidateSurfacePackageReportCommandAcceptsValidReport": 0,
       "TestValidateSurfacePackageReportCommandRejectsTamperedPackage": 0
     },
-    "tetra_language/tools/cmd/validate-surface-perf-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-perf-report": {
       "TestValidateSurfacePerfReportCommandAcceptsValidReport": 0,
       "TestValidateSurfacePerfReportCommandRejectsFastestClaim": 0
     },
-    "tetra_language/tools/cmd/validate-surface-performance-budget": {
+    "tetra_language/tools/internal/repocmd/validate-surface-performance-budget": {
       "TestRunRejectsFasterThanElectronClaim": 0,
       "TestRunValidatesSurfacePerformanceBudgetReport": 0
     },
@@ -13076,11 +13076,11 @@
       "TestValidateSurfaceProdAuditRejectsMissingUnsupportedTargetNonclaims": 0,
       "TestValidateSurfaceProdAuditRejectsReportFromDifferentGitHead": 0
     },
-    "tetra_language/tools/cmd/validate-surface-prod-claim": {
+    "tetra_language/tools/internal/repocmd/validate-surface-prod-claim": {
       "TestValidateSurfaceProdClaimAcceptsValidReportFile": 0,
       "TestValidateSurfaceProdClaimRejectsBroadElectronOverclaim": 0
     },
-    "tetra_language/tools/cmd/validate-surface-product-slice": {
+    "tetra_language/tools/internal/repocmd/validate-surface-product-slice": {
       "TestValidateProductSliceAcceptsCompleteSummary": 0,
       "TestValidateProductSliceAcceptsPromotedCleanFinalSignoff": 0,
       "TestValidateProductSliceRejectsMismatchedMRBGateGitCommit": 0,
@@ -13090,7 +13090,7 @@
       "TestValidateProductSliceRejectsMissingNonclaim": 0,
       "TestValidateProductSliceRejectsMorphRenderedBeautyProductSignoff": 0
     },
-    "tetra_language/tools/cmd/validate-surface-product-summary": {
+    "tetra_language/tools/internal/repocmd/validate-surface-product-summary": {
       "TestValidateSurfaceProductSummaryAcceptsP29Contract": 0,
       "TestValidateSurfaceProductSummaryRejectsDuplicateTargetMatrixEntry": 0,
       "TestValidateSurfaceProductSummaryRejectsInnerReleaseSummaryAsFinalSignoff": 0,
@@ -13100,12 +13100,12 @@
       "TestValidateSurfaceProductSummaryRejectsUnexpectedTargetMatrixEntry": 0,
       "TestValidateSurfaceProductSummaryRejectsUnhashedCategorySourceReport": 0
     },
-    "tetra_language/tools/cmd/validate-surface-reference-apps": {
+    "tetra_language/tools/internal/repocmd/validate-surface-reference-apps": {
       "TestRunRejectsSurfaceReferenceAppsMissingMorphToPixels": 0,
       "TestRunRejectsSurfaceReferenceAppsScreenshotOnlyEvidence": 0,
       "TestRunValidatesSurfaceReferenceAppsReport": 0
     },
-    "tetra_language/tools/cmd/validate-surface-release-state": {
+    "tetra_language/tools/internal/repocmd/validate-surface-release-state": {
       "TestValidateSurfaceReleaseStateAcceptsCurrentLinuxWebScope": 0.02,
       "TestValidateSurfaceReleaseStateRejectsMacOSBuildOnlyPromotion": 0.01,
       "TestValidateSurfaceReleaseStateRejectsManifestMissingP24CrashReportingFeature": 0,
@@ -13131,11 +13131,11 @@
       "TestValidateSurfaceReleaseStateRejectsMorphManifestPromotion": 0.01,
       "TestValidateSurfaceReleaseStateRejectsWindowsBuildOnlyPromotion": 0.01
     },
-    "tetra_language/tools/cmd/validate-surface-renderer-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-renderer-report": {
       "TestValidateSurfaceRendererReportAcceptsValidReportFile": 0,
       "TestValidateSurfaceRendererReportRejectsGPUProductionWithoutBackendReports": 0
     },
-    "tetra_language/tools/cmd/validate-surface-runtime": {
+    "tetra_language/tools/internal/repocmd/validate-surface-runtime": {
       "TestAppModelReleaseValidatorAcceptsHeadlessCommandReducerReport": 0,
       "TestAppModelReleaseValidatorRejectsHiddenStateRuntimeSubstitute": 0,
       "TestBrowserReleaseRequiresChromium": 0,
@@ -13176,11 +13176,11 @@
       "TestValidateSurfaceRuntimeReportReleaseModeRejectsOldBrowserCanvasEvidence": 0,
       "TestValidateSurfaceRuntimeReportReleaseModeRejectsUnknownRelease": 0
     },
-    "tetra_language/tools/cmd/validate-surface-security-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-security-report": {
       "TestRunRejectsNetworkAllowedByDefault": 0,
       "TestRunValidatesSurfaceSecurityPermissionReport": 0.01
     },
-    "tetra_language/tools/cmd/validate-surface-template-smoke": {
+    "tetra_language/tools/internal/repocmd/validate-surface-template-smoke": {
       "TestRunRejectsSurfaceTemplateForbiddenRuntime": 0,
       "TestRunValidatesSurfaceTemplateSmokeReport": 0
     },
@@ -13193,17 +13193,17 @@
     "tetra_language/tools/cmd/validate-surface-text-inputs": {
       "TestValidatorPinsActiveTextProfileDigest": 0
     },
-    "tetra_language/tools/cmd/validate-surface-token-graph": {
+    "tetra_language/tools/internal/repocmd/validate-surface-token-graph": {
       "TestValidateSurfaceTokenGraphAcceptsContractAndReport": 0.01,
       "TestValidateSurfaceTokenGraphRejectsMissingInputs": 0
     },
-    "tetra_language/tools/cmd/validate-surface-visual-report": {
+    "tetra_language/tools/internal/repocmd/validate-surface-visual-report": {
       "TestRunRejectsScreenshotOnlySurfaceVisualReport": 0,
       "TestRunValidatesSurfaceVisualReport": 0
     },
-    "tetra_language/tools/cmd/validate-surface-widget-migration": {},
+    "tetra_language/tools/internal/repocmd/validate-surface-widget-migration": {},
     "tetra_language/tools/cmd/validate-surface-windows-target": {},
-    "tetra_language/tools/cmd/validate-surface2-truth": {
+    "tetra_language/tools/internal/repocmd/validate-surface2-truth": {
       "TestRunAuditOutputIsByteDeterministic": 0.22,
       "TestRunAuditPrintsJSONWithoutOut": 0.1,
       "TestRunAuditRejectsApprovedBundleBeforeOutputOnDirtyWorktree": 0.16,
@@ -13211,11 +13211,11 @@
       "TestRunRequirePromotableFailsBeforeWritingOutput": 0.14,
       "TestRunRequirePromotableFailsCurrentRepository": 0.14
     },
-    "tetra_language/tools/cmd/validate-target-host-evidence-request": {
+    "tetra_language/tools/internal/repocmd/validate-target-host-evidence-request": {
       "TestValidateTargetHostEvidenceRequestAcceptsExactHandoff": 0,
       "TestValidateTargetHostEvidenceRequestRejectsRuntimeEvidenceClaims": 0
     },
-    "tetra_language/tools/cmd/validate-targets": {
+    "tetra_language/tools/internal/repocmd/validate-targets": {
       "TestReadTargetsReportDefaultsToTargetsCommand": 1.23,
       "TestReadTargetsReportReportsTargetsCommandFailure": 0,
       "TestValidateLinuxNativePromotionMetadataRejectsMissingEvidenceArtifact": 0,
@@ -13247,7 +13247,7 @@
       "TestValidateTaskDomainRejectsRepositoryOwnedVerdictOutput": 0,
       "TestValidateTaskDomainRejectsValidationOnlyReceiptRootMutation": 0.01
     },
-    "tetra_language/tools/cmd/validate-techempower-report": {
+    "tetra_language/tools/internal/repocmd/validate-techempower-report": {
       "TestRunRejectsMissingFile": 0,
       "TestRunRejectsSkipDBReportWithoutAllowance": 0,
       "TestRunRequiresReportPath": 0,
@@ -13258,7 +13258,7 @@
       "TestCSE3009ValidateTerminalSealCLIExactDescriptorContract": 0,
       "TestCSE3009ValidateTerminalSealCLIIsFDOnly": 0
     },
-    "tetra_language/tools/cmd/validate-test-all-summary": {
+    "tetra_language/tools/internal/repocmd/validate-test-all-summary": {
       "TestCanonicalGoComparisonRefusesForeignReportRoot": 0,
       "TestCanonicalGoComparisonRequiresExactReceipt": 0.11,
       "TestCanonicalGoComparisonRetainsOnlyBoundFailures": 0.03,
@@ -13333,7 +13333,7 @@
       "TestValidateTestAllSummaryRejectsUnsafeLogPath": 0.07,
       "TestValidateTestAllSummaryReusesOnlyMatchingLinuxHostReport": 0
     },
-    "tetra_language/tools/cmd/validate-test-report": {
+    "tetra_language/tools/internal/repocmd/validate-test-report": {
       "TestSourceTestInventoryRefusesSymlinksAndMalformedSources": 0,
       "TestSourceTestInventoryUsesCompilerDeclarations": 0,
       "TestSourceTestReportMatchesEveryDeclaration": 0,
@@ -13359,7 +13359,7 @@
       "TestValidateTextSemanticInputLockRejectsSemanticIdentityMutations": 0.04,
       "TestValidateTextSemanticInputLockRejectsShortDigestWithoutRehash": 0
     },
-    "tetra_language/tools/cmd/validate-toolchain-lock": {
+    "tetra_language/tools/internal/repocmd/validate-toolchain-lock": {
       "TestLoadDependencyGraphMatchesActiveLaneEdges": 0.04,
       "TestValidateToolchainDocumentAcceptsStrictFiveLaneLock": 0,
       "TestValidateToolchainDocumentRejectsAmbientPathAndExternalTetraLinker": 0.03,
@@ -13373,25 +13373,25 @@
       "TestValidateToolingStdlibReadinessRejectsPlaceholderStdlibClaims": 0,
       "TestValidateToolingStdlibReadinessRejectsTextualLSPMVPClaims": 0
     },
-    "tetra_language/tools/cmd/validate-toon-v33-conformance": {
+    "tetra_language/tools/internal/repocmd/validate-toon-v33-conformance": {
       "TestLiveEvidenceRejectsSymlinkArtifacts": 0,
       "TestLiveEvidenceRequiresExactHeadUniquePassingResultsAndStableLogs": 0.01,
       "TestLiveResultSetRejectsMissingDuplicateAndFailedTargets": 0,
       "TestValidateHistoricalEvidenceAndRejectMissingPassingGate": 0
     },
-    "tetra_language/tools/cmd/validate-trust-bootstrap-v1": {
+    "tetra_language/tools/internal/repocmd/validate-trust-bootstrap-v1": {
       "TestNoGoPrivateKeyRejectsForbiddenIdentifier": 0,
       "TestPublicVectorAndContracts": 0.02
     },
-    "tetra_language/tools/cmd/validate-ui-production-runtime": {
+    "tetra_language/tools/internal/repocmd/validate-ui-production-runtime": {
       "TestValidateUIProductionRuntimeReportAcceptsValidReport": 0,
       "TestValidateUIProductionRuntimeReportRejectsInvalidReport": 0
     },
-    "tetra_language/tools/cmd/validate-ui-toolkit-core": {
+    "tetra_language/tools/internal/repocmd/validate-ui-toolkit-core": {
       "TestValidateUIToolkitCoreReportAcceptsValidReport": 0,
       "TestValidateUIToolkitCoreReportRejectsInvalidReport": 0
     },
-    "tetra_language/tools/cmd/validate-v0-4-completion-audit": {
+    "tetra_language/tools/internal/repocmd/validate-v0-4-completion-audit": {
       "TestValidateCompletionAuditAcceptsCurrentBlockedAudit": 0,
       "TestValidateCompletionAuditAcceptsWrappedTableContinuationRows": 0,
       "TestValidateCompletionAuditRejectsAchievedStatusWithFailingRows": 0,
@@ -13402,7 +13402,7 @@
       "TestValidateCompletionAuditRequiresMemoryParallelCompilerProductionRows": 0,
       "TestValidateCompletionAuditRequiresReleaseEvidenceMatrix": 0
     },
-    "tetra_language/tools/cmd/validate-v0-4-readiness": {
+    "tetra_language/tools/internal/repocmd/validate-v0-4-readiness": {
       "TestValidateReadinessAcceptsActorDistributedRuntimeEvidenceShape": 0,
       "TestValidateReadinessAcceptsCrossHostRuntimeEvidenceReport": 0,
       "TestValidateReadinessAcceptsCurrentFeaturesAndRuntimeTargets": 0,
@@ -13423,19 +13423,19 @@
       "TestValidateReadinessRejectsRuntimeEvidenceReportFromWrongHost": 0,
       "TestValidateReadinessRejectsRuntimeTargetWithNonSupportedStatus": 0
     },
-    "tetra_language/tools/cmd/validate-v0-4-readiness-blockers": {
+    "tetra_language/tools/internal/repocmd/validate-v0-4-readiness-blockers": {
       "TestValidateReadinessBlockersAcceptsBlockedV040Artifact": 0,
       "TestValidateReadinessBlockersRejectsEmptyBlockers": 0,
       "TestValidateReadinessBlockersRejectsUnknownFields": 0,
       "TestValidateReadinessBlockersRejectsUnsafeSourceLog": 0,
       "TestValidateReadinessBlockersRejectsWrongVersion": 0
     },
-    "tetra_language/tools/cmd/validate-v0-4-release-state": {
+    "tetra_language/tools/internal/repocmd/validate-v0-4-release-state": {
       "TestBuildReleaseStateFailsForDirtyWorktree": 0.01,
       "TestBuildReleaseStatePassesForCleanScopedArtifacts": 0.02,
       "TestRequiredReportArtifactsIncludeMemoryParallelCompilerProductionEvidence": 0
     },
-    "tetra_language/tools/cmd/validate-v1-profiles": {
+    "tetra_language/tools/internal/repocmd/validate-v1-profiles": {
       "TestActorCapabilityProfileBindings": 0,
       "TestActorRuntimeProfileRejectsResourceAndDeliveryConflicts": 0,
       "TestActorRuntimeProfileRepository": 0.01,
@@ -13450,13 +13450,13 @@
       "TestV1ScopeMissingMandatoryRowRejected": 0,
       "TestV1ScopeNarrowedMandatoryRowRejected": 0
     },
-    "tetra_language/tools/cmd/validate-validation-pipeline-coverage": {
+    "tetra_language/tools/internal/repocmd/validate-validation-pipeline-coverage": {
       "TestValidateValidationPipelineCoverageRejectsArtifactWithoutValidators": 0,
       "TestValidateValidationPipelineCoverageRejectsInvalidExemption": 0,
       "TestValidateValidationPipelineCoverageRejectsMissingBuildFileEntrypoint": 0,
       "TestValidateValidationPipelineCoverageRejectsMissingObjectEntrypointWhenObjectArtifactPresent": 0
     },
-    "tetra_language/tools/cmd/validate-wasi-smoke-report": {
+    "tetra_language/tools/internal/repocmd/validate-wasi-smoke-report": {
       "TestValidateWASISmokeReportAcceptsArtifactPreflightReport": 0,
       "TestValidateWASISmokeReportAcceptsRuntimeRunnerReport": 0,
       "TestValidateWASISmokeReportRejectsArtifactReportThatRanCases": 0,
@@ -13467,7 +13467,7 @@
       "TestValidateWASISmokeReportRejectsUnknownFields": 0,
       "TestValidateWASISmokeReportRejectsUnsupportedDiagnosticDrift": 0
     },
-    "tetra_language/tools/cmd/validate-wasm-imports": {
+    "tetra_language/tools/internal/repocmd/validate-wasm-imports": {
       "TestImportPolicyRejectsUnknownTarget": 0,
       "TestValidateWASMImportReportRejectsCaseExtraImport": 0,
       "TestValidateWASMImportReportSkipsExpectedUnsupportedCases": 0,
@@ -13478,7 +13478,7 @@
       "TestValidateWASMImportsRejectsNonFunctionImports": 0,
       "TestWasmImportsValidateBrowserReleaseSurfaceHostABI": 0
     },
-    "tetra_language/tools/cmd/validate-web-ui-smoke": {
+    "tetra_language/tools/internal/repocmd/validate-web-ui-smoke": {
       "TestValidateUIBundleArtifactRejectsMissingRequiredNestedField": 0,
       "TestValidateUIBundleArtifactRejectsTrailingJSONPayload": 0,
       "TestValidateUIBundleArtifactRejectsUnsupportedCommandOperation": 0,
@@ -13508,7 +13508,7 @@
       "TestValidateWebUISmokeReportRejectsTrailingJSONPayload": 0,
       "TestValidateWebUISmokeReportRejectsUnknownFields": 0
     },
-    "tetra_language/tools/cmd/validate-windows-ui-runtime": {},
+    "tetra_language/tools/internal/repocmd/validate-windows-ui-runtime": {},
     "tetra_language/tools/cmd/validate-workspace-exec": {
       "TestValidateWorkspaceExecAcceptsBuildPassReport": 0,
       "TestValidateWorkspaceExecAcceptsTestFailureAndSkipReport": 0,
@@ -13890,7 +13890,7 @@
       "TestWatchRequiresSelectors": 0,
       "TestWorkspaceMetadataFailureExplainsGoWorkSum": 0
     },
-    "tetra_language/tools/cmd/verify-docs": {
+    "tetra_language/tools/internal/repocmd/verify-docs": {
       "TestAuthorityReplayAcceptsCleanDetachedAuditParent": 0.09,
       "TestAuthorityReplayRejectsUnsafeTransactionBoundaries": 0.51,
       "TestCanonicalRegistriesValidateProduction": 0,
@@ -14028,7 +14028,7 @@
       "TestDescriptorAccessModesFailClosed": 0,
       "TestParseOptionsRequiresExactV11FDProfile": 0
     },
-    "tetra_language/tools/cmd/verify-trace-isolation-build": {
+    "tetra_language/tools/internal/repocmd/verify-trace-isolation-build": {
       "TestTraceIsolationBuildConfigAndPatchMutationsReject": 0.01,
       "TestTraceIsolationBuildELFPropertyParser": 0.01,
       "TestTraceIsolationBuildELFPropertyRejectsEveryByteMutation": 0,
@@ -14039,7 +14039,7 @@
       "TestTraceIsolationBuildSchemasUseExactP74Profile": 0.03,
       "TestTraceIsolationBuildScriptRejectsNonDeniedNetwork": 0
     },
-    "tetra_language/tools/cmd/verify-trace-isolation-runtime": {
+    "tetra_language/tools/internal/repocmd/verify-trace-isolation-runtime": {
       "TestTraceIsolationRuntimeActiveAuthority": 0,
       "TestTraceIsolationRuntimeAtomicPublication": 0,
       "TestTraceIsolationRuntimeCapabilityAndQEMUClosure": 0,

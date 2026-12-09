@@ -61,15 +61,16 @@ memory_latency_dir="$report_dir/memory-runtime-latency"
 memory_release_manifest_path="$report_dir/memory-release-manifest.json"
 git_head="$(git rev-parse --verify HEAD)"
 
-go run ./tools/cmd/memory-production-smoke \
+go run ./tools/cmd/repo memory-production-smoke \
   --report "$report_path" \
   --ram-measurement-report "$ram_measurement_path" \
   --git-head "$git_head"
-go run ./tools/cmd/validate-memory-production --report "$report_path"
+go run ./tools/cmd/repo validate-memory-production --report "$report_path"
 go run ./cli/cmd/tetra targets --format=json > "$targets_path"
-go run ./tools/cmd/validate-targets --report "$targets_path"
-go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir "$memory_fuzz_dir" --git-head "$git_head"
-go run ./tools/cmd/validate-memory-fuzz-oracle \
+go run ./tools/cmd/repo validate-targets --report "$targets_path"
+go run ./tools/cmd/repo memory-fuzz-short --tier 1 --report-dir "$memory_fuzz_dir" --git-head \
+  "$git_head"
+go run ./tools/cmd/repo validate-memory-fuzz-oracle \
   --report "$memory_fuzz_dir/memory-fuzz-oracle.json" \
   --artifact-dir "$memory_fuzz_dir" \
   --current-git-head "$git_head"
@@ -80,25 +81,25 @@ memory_production_write_island_proof_fixtures \
   "$island_proof_path" \
   "$git_head" \
   "$generated_at"
-go run ./tools/cmd/validate-island-proof \
+go run ./tools/cmd/repo validate-island-proof \
   --proof "$island_proof_path" \
   --memory-report "$island_proof_memory_report_path" \
   --current-git-head "$git_head" \
   --require-same-commit
 bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir "$memory_leak_dir"
-go run ./tools/cmd/validate-memory-gates \
+go run ./tools/cmd/repo validate-memory-gates \
   --kind leak \
   --report "$memory_leak_dir/memory-leak-soak.json" \
   --report-dir "$memory_leak_dir"
 bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh --report-dir "$memory_latency_dir"
-go run ./tools/cmd/validate-memory-gates \
+go run ./tools/cmd/repo validate-memory-gates \
   --kind bench \
   --report "$memory_latency_dir/memory-runtime-latency.json" \
   --report-dir "$memory_latency_dir"
 
 memory_production_command="$(
   memory_production_join_command \
-    go run ./tools/cmd/memory-production-smoke \
+    go run ./tools/cmd/repo memory-production-smoke \
     --report "$report_path" \
     --ram-measurement-report "$ram_measurement_path" \
     --git-head "$git_head"
@@ -111,19 +112,19 @@ target_report_command="$(
 )"
 validate_targets_command="$(
   memory_production_join_command \
-    go run ./tools/cmd/validate-targets \
+    go run ./tools/cmd/repo validate-targets \
     --report "$targets_path"
 )"
 memory_fuzz_command="$(
   memory_production_join_command \
-    go run ./tools/cmd/memory-fuzz-short \
+    go run ./tools/cmd/repo memory-fuzz-short \
     --tier 1 \
     --report-dir "$memory_fuzz_dir" \
     --git-head "$git_head"
 )"
 validate_memory_fuzz_command="$(
   memory_production_join_command \
-    go run ./tools/cmd/validate-memory-fuzz-oracle \
+    go run ./tools/cmd/repo validate-memory-fuzz-oracle \
     --report "$memory_fuzz_dir/memory-fuzz-oracle.json" \
     --artifact-dir "$memory_fuzz_dir" \
     --current-git-head "$git_head"
@@ -135,7 +136,7 @@ ram_contract_command="$(
 )"
 island_proof_command="$(
   memory_production_join_command \
-    go run ./tools/cmd/validate-island-proof \
+    go run ./tools/cmd/repo validate-island-proof \
     --proof "$island_proof_path" \
     --memory-report "$island_proof_memory_report_path" \
     --current-git-head "$git_head" \
@@ -148,7 +149,7 @@ memory_leak_command="$(
 )"
 validate_memory_leak_command="$(
   memory_production_join_command \
-    go run ./tools/cmd/validate-memory-gates \
+    go run ./tools/cmd/repo validate-memory-gates \
     --kind leak \
     --report "$memory_leak_dir/memory-leak-soak.json" \
     --report-dir "$memory_leak_dir"
@@ -160,26 +161,26 @@ memory_latency_command="$(
 )"
 validate_memory_latency_command="$(
   memory_production_join_command \
-    go run ./tools/cmd/validate-memory-gates \
+    go run ./tools/cmd/repo validate-memory-gates \
     --kind bench \
     --report "$memory_latency_dir/memory-runtime-latency.json" \
     --report-dir "$memory_latency_dir"
 )"
 artifact_hashes_write_command="$(
   memory_production_join_command \
-    go run ./tools/cmd/validate-artifact-hashes \
+    go run ./tools/cmd/repo validate-artifact-hashes \
     --write \
     --root "$report_dir" \
     --out "$report_dir/artifact-hashes.json"
 )"
 artifact_hashes_validate_command="$(
   memory_production_join_command \
-    go run ./tools/cmd/validate-artifact-hashes \
+    go run ./tools/cmd/repo validate-artifact-hashes \
     --manifest "$report_dir/artifact-hashes.json"
 )"
 validate_memory_release_command="$(
   memory_production_join_command \
-    go run ./tools/cmd/validate-memory-production \
+    go run ./tools/cmd/repo validate-memory-production \
     --report "$report_path" \
     --manifest "$memory_release_manifest_path" \
     --report-dir "$report_dir" \
@@ -415,12 +416,12 @@ cat > "$memory_release_manifest_path" << MANIFEST
   ]
 }
 MANIFEST
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-memory-production \
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-memory-production \
   --report "$report_path" \
   --manifest "$memory_release_manifest_path" \
   --report-dir "$report_dir" \

@@ -20,7 +20,7 @@
   "review": {
     "status": "clean",
     "release_checklist": "docs/checklists/v0_1_2_release_gate.md",
-    "baseline_policy": "docs/spec/api_diff_policy.md",
+    "baseline_policy": "docs/spec/policy/api_diff_policy.md",
     "checklist": [
       "Classify added entries as intentional v1 scope or remove them before baseline update.",
       "Classify changed entries as deliberate compatibility decisions or restore the previous signature.",

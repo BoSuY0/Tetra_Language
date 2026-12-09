@@ -103,26 +103,26 @@ fi
 
 bash scripts/release/surface/surface-headless-block-system-smoke.sh --report-dir \
   "$headless_report_dir"
-go run ./tools/cmd/validate-surface-block-report --report \
+go run ./tools/cmd/repo validate-surface-block-report --report \
   "$report_dir/headless/surface-headless-block-system.json" --same-commit "$git_head"
-go run ./tools/cmd/validate-surface-block-contract \
+go run ./tools/cmd/repo validate-surface-block-contract \
   --contract docs/spec/surface/surface_block_contract.json \
   --report "$report_dir/headless/surface-headless-block-system.json"
 
 bash scripts/release/surface/surface-linux-x64-real-window-block-system-smoke.sh --report-dir \
   "$linux_report_dir"
-go run ./tools/cmd/validate-surface-block-report --report \
+go run ./tools/cmd/repo validate-surface-block-report --report \
   "$report_dir/linux-x64-real-window/surface-block-system-linux-x64.json" --same-commit "$git_head"
-go run ./tools/cmd/validate-surface-block-contract \
+go run ./tools/cmd/repo validate-surface-block-contract \
   --contract docs/spec/surface/surface_block_contract.json \
   --report "$report_dir/linux-x64-real-window/surface-block-system-linux-x64.json"
 
 bash scripts/release/surface/surface-wasm32-web-browser-canvas-block-system-smoke.sh --report-dir \
   "$wasm_report_dir"
-go run ./tools/cmd/validate-surface-block-report --report \
+go run ./tools/cmd/repo validate-surface-block-report --report \
   "$report_dir/wasm32-web-browser-canvas/surface-block-system-wasm32-web.json" --same-commit \
   "$git_head"
-go run ./tools/cmd/validate-surface-block-contract \
+go run ./tools/cmd/repo validate-surface-block-contract \
   --contract docs/spec/surface/surface_block_contract.json \
   --report "$report_dir/wasm32-web-browser-canvas/surface-block-system-wasm32-web.json"
 
@@ -184,9 +184,9 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface Block System gate reports: $report_dir"
 echo "Surface Block System gate summary: $summary_path"

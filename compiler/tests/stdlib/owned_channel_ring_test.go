@@ -4,7 +4,7 @@ import (
 	"runtime"
 	"testing"
 
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 const ownedChannelRingSource = `module app

@@ -1,0 +1,19 @@
+module examples.cli.core.surface.core_accessibility_smoke
+
+import lib.core.accessibility as accessibility
+
+func main() -> Int:
+    let _0 = accessibility.value_name()
+    let meta: accessibility.NodeMetadata = accessibility.textbox_metadata(4, _0, 3, 0, 5)
+    let counts: Int = accessibility.validate_settings_counts(12, 4, 2, 2, 2, 1)
+    let seed: Int = accessibility.metadata_seed(meta)
+    var _1 = meta.role == accessibility.role_textbox()
+    if _1:
+        _1 = meta.actions == accessibility.action_focus() + accessibility.action_edit()
+    if _1:
+        _1 = counts == 0
+    if _1:
+        _1 = seed > 0
+    if _1:
+        return 42
+    return 1

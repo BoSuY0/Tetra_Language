@@ -28,7 +28,7 @@
       "id": "parallel.production-core",
       "order": 2,
       "artifact": "tetra.parallel.production.v1",
-      "validator": "go run ./tools/cmd/validate-parallel-production --report <path>",
+      "validator": "go run ./tools/cmd/repo validate-parallel-production --report <path>",
       "release_gate_entrypoint": "bash scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh --report-dir <dir>",
       "required": [
         "production task scheduler",
@@ -47,7 +47,7 @@
       "id": "compiler.production-core",
       "order": 3,
       "artifact": "tetra.compiler.production.v1",
-      "validator": "go run ./tools/cmd/validate-compiler-production --report <path>",
+      "validator": "go run ./tools/cmd/repo validate-compiler-production --report <path>",
       "release_gate_entrypoint": "bash scripts/release/post_v0_4/compiler-production-linux-x64-smoke.sh --report-dir <dir>",
       "required": [
         "fresh CLI compiler build",
@@ -71,7 +71,7 @@
       "id": "ui.production-runtime",
       "order": 4,
       "artifact": "tetra.ui.desktop-runtime.v1",
-      "validator": "go run ./tools/cmd/validate-ui-production-runtime --report <path>",
+      "validator": "go run ./tools/cmd/repo validate-ui-production-runtime --report <path>",
       "release_gate_entrypoint": "bash scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir <dir>",
       "required": [
         "Linux-x64 desktop UI runtime",

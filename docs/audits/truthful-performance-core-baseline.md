@@ -130,10 +130,10 @@ worktree:
   TestVerifiedTrackCitesMasterPlanAuditDocs -count=1`
   - **Required result:** pass
 
-- **Check:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+- **Check:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
   - **Required result:** pass
 
-- **Check:** `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`
+- **Check:** `go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json`
   - **Required result:** pass
 
 - **Check:** `git diff --check`

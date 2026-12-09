@@ -3,7 +3,7 @@
 Function-typed callable behavior tests are split into domain subpackages so no
 directory carries more than six active Go test files. Shared build/run helpers
 live in `compiler/tests/callables/testkit`; generic fixture helpers remain in
-`compiler/internal/testkit`.
+`compiler/tests/testkit`.
 
 Current groups:
 

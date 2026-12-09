@@ -11,7 +11,7 @@ LSP basics, and local Eco packaging.
 ## Highlights
 
 - `tetra version` reports `v0.6.0`; generated manifest metadata matches.
-- `tetra fmt --check examples lib __rt compiler/selfhostrt` and
+- `tetra fmt --check examples lib __rt runtime/selfhost` and
   `validate-flow-only` are part of the release gate.
 - `tetra lsp --stdio` supports a minimal JSON-RPC stdio loop:
   initialize/shutdown, didOpen diagnostics, document symbols, and hover.
@@ -26,7 +26,7 @@ LSP basics, and local Eco packaging.
   stabilization reports and machine-readable CI/editor integration; each JSON
   step includes its command line and exit code, and the summary includes
   top-level step and failure counts.
-- `tools/cmd/validate-test-all-summary` validates `summary.json` counts,
+- `tools/internal/repocmd/validate-test-all-summary` validates `summary.json` counts,
   per-step command/exit/status consistency, unique step names/logs, and
   referenced log files.
 - Report validators now reject duplicate smoke source paths, invalid smoke
@@ -40,26 +40,26 @@ LSP basics, and local Eco packaging.
 - Release gates now validate a small JSON diagnostic matrix covering semantic
   unknown calls, missing `uses io`, Flow tab indentation, planned actor syntax,
   and planned WASM targets.
-- `tools/cmd/validate-diagnostic` now rejects unknown severity values and can
+- `tools/internal/repocmd/validate-diagnostic` now rejects unknown severity values and can
   require file/line/column positions for source diagnostics.
-- `tools/cmd/validate-eco-lock` now rejects unsupported targets, duplicate
+- `tools/internal/repocmd/validate-eco-lock` now rejects unsupported targets, duplicate
   target entries, duplicate dependencies, invalid capsule ids, and
   self-dependencies in local capsule graphs.
-- `tools/cmd/validate-eco-unpack` now parses every unpacked `.tetra` source so
+- `tools/internal/repocmd/validate-eco-unpack` now parses every unpacked `.tetra` source so
   malformed bundle contents fail local Eco verification.
-- `tools/cmd/validate-eco-vault` now validates the allowed vault kind set and
+- `tools/internal/repocmd/validate-eco-vault` now validates the allowed vault kind set and
   duplicate record identity while allowing the same object hash to back
   different record kinds.
-- `tools/cmd/smoke-report-to-checklist --validate-only` now enforces supported
+- `tools/internal/repocmd/smoke-report-to-checklist --validate-only` now enforces supported
   targets, version shape, unique `.tetra` smoke sources, exit-code ranges, and
   ran/pass exit-code consistency.
-- `tools/cmd/validate-flow-only` now rejects tabs and standalone legacy brace
+- `tools/internal/repocmd/validate-flow-only` now rejects tabs and standalone legacy brace
   tokens while ignoring those characters inside line comments and string
   literals.
 - `scripts/ci/test-all.sh` keeps summary validation strict on passing runs, while
   preserving the original failure summary if the validator itself is
   unavailable on a failing run.
-- `tools/cmd/validate-manifest` validates generated docs manifest structure,
+- `tools/internal/repocmd/validate-manifest` validates generated docs manifest structure,
   exact supported target coverage, builtin metadata, and actor runtime ABI
   symbol coverage in release gates.
 - JSON diagnostics distinguish parser/frontend errors (`TETRA0001`) from
@@ -74,29 +74,29 @@ LSP basics, and local Eco packaging.
   honor `--diagnostics=json`.
 - `tetra test --report=json` now emits `files: []` and `results: []` for empty
   test suites instead of `null`.
-- `tools/cmd/validate-test-report` validates `tetra test --report=json` shape
+- `tools/internal/repocmd/validate-test-report` validates `tetra test --report=json` shape
   aggregate counts, non-negative durations, and duplicate test names per file;
   `test_all --full` and `release/v0_6/gate.sh` use it.
-- `tools/cmd/validate-diagnostic` validates the machine-readable JSON
+- `tools/internal/repocmd/validate-diagnostic` validates the machine-readable JSON
   diagnostic object shape used by CLI/LSP tooling gates.
-- `tools/cmd/validate-flow-only` now scans examples, libraries, and runtime
+- `tools/internal/repocmd/validate-flow-only` now scans examples, libraries, and runtime
   sources in the v0.6 stabilization/release gates to catch legacy syntax drift.
 - `wasm32-wasi` and `wasm32-web` now report a clear planned-target diagnostic
   instead of looking like arbitrary unknown triples while the real WASM backend
   remains on the v1.0 track.
 - `tetra targets` reports supported and planned targets in text or JSON, and
-  release gates validate the JSON shape through `tools/cmd/validate-targets`.
+  release gates validate the JSON shape through `tools/internal/repocmd/validate-targets`.
 - `scripts/ci/test-all.sh` and `scripts/release/v0_6/gate.sh` verify that the
   short `./t` alias built by bootstrap reports the same version as `./tetra`.
 - `tetra doctor` provides a local toolchain health check in text or JSON,
   including generated manifest target/runtime ABI surface validation; release
-  gates validate the JSON report through `tools/cmd/validate-doctor`.
+  gates validate the JSON report through `tools/internal/repocmd/validate-doctor`.
   It also verifies that `docs/generated/manifest.json` matches the compiler
   version and that every smoke case source exists without duplicate smoke names
   or source paths. It also checks the required self-host actor runtime
   `@export("__tetra_*")` surface in canonical and embedded runtime sources.
 - `tetra smoke --list --format=json` exposes the canonical smoke matrix without
-  building binaries; gates validate it through `tools/cmd/validate-smoke-list`.
+  building binaries; gates validate it through `tools/internal/repocmd/validate-smoke-list`.
 - `tetra fmt --check --diagnostics=json` reports unformatted files as
   `TETRA_FMT002` diagnostics instead of plain text.
 - LSP diagnostics now include single-file semantic checks, so editor clients see
@@ -105,17 +105,17 @@ LSP basics, and local Eco packaging.
   graph analysis exists, preventing false unresolved-import diagnostics.
 - On-disk `tetra lsp --stdio-smoke <file>` now loads imported module graphs for
   semantic diagnostics while stdio unsaved documents stay conservative.
-- `tools/cmd/validate-lsp-smoke` validates `--stdio-smoke` JSON shape for
+- `tools/internal/repocmd/validate-lsp-smoke` validates `--stdio-smoke` JSON shape for
   diagnostics, symbols, and hovers in the full/release gates.
-- `tools/cmd/validate-lsp-stdio` validates the framed JSON-RPC transcript from
+- `tools/internal/repocmd/validate-lsp-stdio` validates the framed JSON-RPC transcript from
   `tetra lsp --stdio`, replacing grep-only gate coverage with protocol checks.
-- `tools/cmd/validate-api-docs` validates generated Markdown API docs so gates
+- `tools/internal/repocmd/validate-api-docs` validates generated Markdown API docs so gates
   reject empty or malformed `gen-docs` output.
-- `tools/cmd/validate-eco-lock` validates local Eco lock JSON for capsule
+- `tools/internal/repocmd/validate-eco-lock` validates local Eco lock JSON for capsule
   shape, duplicate IDs, and dependency resolution in full/release gates.
-- `tools/cmd/validate-eco-unpack` validates project bundle unpack output for a
+- `tools/internal/repocmd/validate-eco-unpack` validates project bundle unpack output for a
   capsule manifest and `.tetra` sources under `src`.
-- `tools/cmd/validate-eco-vault` validates local Todex vault records against
+- `tools/internal/repocmd/validate-eco-vault` validates local Todex vault records against
   stored object paths, SHA-256 hashes, and byte sizes.
 - LSP document symbols now preserve symbol `detail` text and map global
   constants to the LSP `Constant` kind instead of the generic variable kind.
@@ -125,7 +125,7 @@ LSP basics, and local Eco packaging.
   diagnostics list so editor clients can drop stale errors.
 - Smoke JSON reports now include top-level `total`, `passed`, and `failed`
   counts in addition to per-case results.
-- `tools/cmd/smoke-report-to-checklist --validate-only` validates smoke report
+- `tools/internal/repocmd/smoke-report-to-checklist --validate-only` validates smoke report
   aggregate counts, target metadata, and per-case shape without mutating
   checklist files; `test_all --full` uses it for native host and cross-target
   smoke reports.

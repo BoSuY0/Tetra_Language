@@ -214,17 +214,17 @@ jobs:
           report_dir="${{ steps.meta.outputs.out_dir }}/surface-ui-production-final"
           product_report_dir="${{ steps.meta.outputs.out_dir }}/surface-product-v1"
           mkdir -p "$report_dir"
-          go run ./tools/cmd/validate-surface-final-readiness \
+          go run ./tools/cmd/repo validate-surface-final-readiness \
             --write \
             --report-dir "$report_dir" \
             --product-report-dir "$product_report_dir" \
             --expected-scope surface-v1-linux-web \
             --current-git-head "${GITHUB_SHA}"
-          go run ./tools/cmd/validate-artifact-hashes \
+          go run ./tools/cmd/repo validate-artifact-hashes \
             --write --root "$report_dir" \
             --out "$report_dir/artifact-hashes.json"
-          go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-          go run ./tools/cmd/validate-surface-final-readiness \
+          go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+          go run ./tools/cmd/repo validate-surface-final-readiness \
             --report-dir "$report_dir" \
             --expected-scope surface-v1-linux-web \
             --require-clean --require-package
@@ -396,7 +396,7 @@ jobs:
           target-parity, or broad zero-cost performance claim.
           """), encoding="utf-8")
           PY
-          go run ./tools/cmd/validate-actor-capabilities \
+          go run ./tools/cmd/repo validate-actor-capabilities \
             --manifest docs/contracts/actors/actor-capability-manifest.v1.json \
             --release-notes "$notes"
           if gh release view "$version" >/dev/null 2>&1; then

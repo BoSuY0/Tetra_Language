@@ -11,7 +11,7 @@ Immutable predecessor:
 
 V65 makes `V1-042` implement and pin the trusted memrt provider and
 Kernel-combined coordinator bytes. Its implementation output includes
-`compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go` through the
+`compiler/runtime/runtimeobjecttrust/generated_linux_x64.go` through the
 owned recursive `compiler` tree. The active runtime-object-trust contract
 requires every producer change to regenerate that embedded Go file and
 `docs/contracts/runtime/runtime-object-trust-manifest.v1.json` atomically.
@@ -46,7 +46,7 @@ in one invocation:
 ```bash
 go run -buildvcs=false ./tools/cmd/generate-runtime-object-trust-manifest \
   --target linux-x64 \
-  --out-go compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go \
+  --out-go compiler/runtime/runtimeobjecttrust/generated_linux_x64.go \
   --inventory docs/contracts/runtime/runtime-object-trust-manifest.v1.json
 ```
 

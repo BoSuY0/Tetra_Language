@@ -37,7 +37,7 @@ func TestHostV2PinsInventoryAndRepositoryInputs(t *testing.T) {
 		t.Fatal("non-hash reviewed pin accepted")
 	}
 	root := t.TempDir()
-	cli := "repo/cli/cmd/tetra/tetra_core.go"
+	cli := "repo/cli/internal/cmd/tetra_core.go"
 	validator := "repo/compiler/cmd/validate-standalone-static-host-v2/main.go"
 	view := "source-view/repo/" + generatedGoV2
 	for _, path := range []string{cli, validator} {
@@ -69,16 +69,16 @@ func TestHostV2PinsInventoryAndRepositoryInputs(t *testing.T) {
 	if err := verifyRepositoryInputsV2(root, records); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFileV2(t, filepath.Join(root, "cli/cmd/tetra/tetra_core.go"), []byte("changed"))
+	writeTestFileV2(t, filepath.Join(root, "cli/internal/cmd/tetra_core.go"), []byte("changed"))
 	if err := verifyRepositoryInputsV2(root, records); err == nil {
 		t.Fatal("mutated CLI source accepted")
 	}
-	if err := os.Remove(filepath.Join(root, "cli/cmd/tetra/tetra_core.go")); err != nil {
+	if err := os.Remove(filepath.Join(root, "cli/internal/cmd/tetra_core.go")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(
 		filepath.Join(root, "compiler/cmd/validate-standalone-static-host-v2/main.go"),
-		filepath.Join(root, "cli/cmd/tetra/tetra_core.go"),
+		filepath.Join(root, "cli/internal/cmd/tetra_core.go"),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestHostV2GraphAndModuleIdentity(t *testing.T) {
 
 func TestHostV2SnapshotRejectsStaleSourceAndPair(t *testing.T) {
 	root, task := t.TempDir(), t.TempDir()
-	path := "repo/cli/cmd/tetra/tetra_core.go"
+	path := "repo/cli/internal/cmd/tetra_core.go"
 	bytes := []byte("original CLI source")
 	writeTestFileV2(t, filepath.Join(root, strings.TrimPrefix(path, "repo/")), bytes)
 	records := []sourceInputV2{sourceRecordV2(path, "Repository", 1, bytes)}

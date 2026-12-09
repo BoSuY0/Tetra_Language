@@ -41,8 +41,8 @@ func TestReleaseV030GateUsesDedicatedV030Boundary(t *testing.T) {
 		`TETRA_TEST_ALL_RELEASE_VERSION="$release_version"`,
 		`bash scripts/ci/test-all.sh --stabilization --keep-going`,
 		`bash scripts/dev/fuzz-nightly.sh --short`,
-		`go run ./tools/cmd/validate-fuzz-summary --report-dir "$artifacts_dir/fuzz-short"`,
-		`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`,
+		`go run ./tools/cmd/repo validate-fuzz-summary --report-dir "$artifacts_dir/fuzz-short"`,
+		`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`,
 		`TETRA_MACOS_RUNTIME_SMOKE_REPORT`,
 		`TETRA_WINDOWS_RUNTIME_SMOKE_REPORT`,
 		`run_step "macOS and Windows runtime execution evidence" check_runtime_execution_evidence`,
@@ -150,7 +150,7 @@ func TestReleaseV030ChecklistAndGateRequireSecuritySignoff(t *testing.T) {
 			t.Fatalf("v0.3.0 release gate missing security review wiring %q", want)
 		}
 	}
-	if strings.Contains(gate, `bash scripts/release/v1_0/security-review.sh`) {
+	if strings.Contains(gate, `bash scripts/release/security-review.sh`) {
 		t.Fatalf(
 			"v0.3.0 release gate should use the v0.3.0-named security review entrypoint",
 		)
@@ -199,7 +199,7 @@ func TestReleaseV030SecurityReviewWrapperUsesV030Name(t *testing.T) {
 	for _, want := range []string{
 		`Usage: bash scripts/release/v0_3_0/security-review.sh`,
 		`release_v0_3_0_security_review`,
-		`exec bash "$repo_root/scripts/release/v1_0/security-review.sh" "$@"`,
+		`exec bash "$repo_root/scripts/release/security-review.sh" "$@"`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("v0.3.0 security review script missing %q", want)

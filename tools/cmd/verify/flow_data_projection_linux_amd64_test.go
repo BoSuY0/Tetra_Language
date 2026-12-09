@@ -35,7 +35,7 @@ func TestFlowDataMaterializesExactGitBlobs(t *testing.T) {
 	git("", "init", "-q", "--bare", "--template=", "--object-format=sha1")
 	fixture := []struct{ name, file, mode, text string }{
 		{"__rt", "rt.t4", "100644", ""},
-		{"compiler/selfhostrt", "host.tetra", "100644", "host fixture\n"},
+		{"runtime/selfhost", "host.tetra", "100644", "host fixture\n"},
 		{"examples", "example.T4", "100755", "example fixture\n"},
 		{"lib", "lib.t4", "100644", "library fixture\n"},
 	}
@@ -46,7 +46,7 @@ func TestFlowDataMaterializesExactGitBlobs(t *testing.T) {
 		oid := git(item.text, "hash-object", "-w", "--stdin")
 		directory := git(item.mode+" blob "+oid+"\t"+item.file+"\n", "mktree")
 		name := item.name
-		if name == "compiler/selfhostrt" {
+		if name == "runtime/selfhost" {
 			directory = git("040000 tree "+directory+"\tselfhostrt\n", "mktree")
 			name = "compiler"
 		}
@@ -88,8 +88,8 @@ func TestFlowDataMaterializesExactGitBlobs(t *testing.T) {
 		names = append(names, name)
 		return err
 	})
-	want := []string{".", "__rt", "__rt/rt.t4", "compiler", "compiler/selfhostrt",
-		"compiler/selfhostrt/host.tetra",
+	want := []string{".", "__rt", "__rt/rt.t4", "compiler", "runtime/selfhost",
+		"runtime/selfhost/host.tetra",
 		"examples", "examples/example.T4", "lib", "lib/lib.t4"}
 	if err != nil || !slices.Equal(names, want) {
 		t.Fatalf("unexpected projection inventory: %v, %v", names, err)

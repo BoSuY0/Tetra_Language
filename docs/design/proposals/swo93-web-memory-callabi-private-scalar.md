@@ -167,7 +167,7 @@ or a manifest hash. No owner-transfer, public ABI, Surface or SWO-48 acceptance 
 
 **Frozen source anchors:** `docs/spec/memory/memory_core_v2.md:5–118`;
 `docs/architecture/memory_callabi_raw_bounds_successor_v1.md:25–78`; V171 authority manifest and
-task graph V1-032/V1-042; `compiler/internal/callabi/linux_x64_v3.go:22–55,136–158`;
-`compiler/internal/lower/lower_owner_token_abi.go:66–117,129–179`;
-`compiler/compiler_build_runtime.go:2630–2683,2709–2799,2929–2976`;
-`compiler/internal/backend/wasm32_web/codegen.go:330–380,473–516,1170–1190,1232–1240`.
+task graph V1-032/V1-042; `compiler/ir/callabi/linux_x64.go:22–55,136–158`;
+`compiler/ir/lower/lower_owner_token_abi.go:66–117,129–179`;
+`compiler/driver/compiler_build_runtime.go:2630–2683,2709–2799,2929–2976`;
+`compiler/codegen/backend/wasm32_web/codegen.go:330–380,473–516,1170–1190,1232–1240`.

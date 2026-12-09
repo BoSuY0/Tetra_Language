@@ -15,12 +15,12 @@ Source -> AST -> Typed AST -> PLIR -> stack IR / future SSA -> backend -> report
 Current implementation anchors:
 
 - Safe `[]T` and `String` metadata assignment is rejected centrally in
-  `compiler/internal/semantics/resolution.go`.
-- PLIR v0 lives in `compiler/internal/plir` and records provenance, lifetime,
+  `compiler/sema/semantics/resolution.go`.
+- PLIR v0 lives in `compiler/ir/plir` and records provenance, lifetime,
   region, borrow, range, CFG/dominance, proof guard/use, and allocation-intent
   facts for the supported slice loop, while-loop, branch-guard, view-chain, and
   copy-loop bounds proofs.
-- Allocation planning v0 lives in `compiler/internal/allocplan`; it classifies
+- Allocation planning v0 lives in `compiler/ir/allocplan`; it classifies
   no-escape, returned, unknown-call, unsafe, and explicit-island allocation
   intents before storage-aware lowering exists. P2.0 reports stable site ids,
   planned storage, actual lowering storage, validation status, and lowering
@@ -44,7 +44,7 @@ Current implementation anchors:
   back to checked stack or heap storage. Copy-source initialization still uses
   normal checked loads, so this storage optimization does not invent a bounds
   proof. P5.0 freezes the runtime allocation contract in
-  `compiler/internal/runtimeabi` and
+  `compiler/runtime/runtimeabi` and
   `docs/design/runtime_allocation_contract.md`: allocator API names, alignment,
   zero-size behavior, invalid-size guards, failure behavior, debug
   instrumentation, and report hooks are now explicit. P5.1 implements the
@@ -73,7 +73,7 @@ Current implementation anchors:
   keeping arbitrary raw pointers checked external/unknown.
   Cross-stage validation checks that report `actual_lowering_storage` matches
   lowered IR.
-- Machine IR v0 lives in `compiler/internal/machine`; it defines virtual
+- Machine IR v0 lives in `compiler/codegen/machine`; it defines virtual
   registers, blocks, branches, calls, liveness, live intervals, and linear scan
   allocation for the future register backend. P3.0 freezes the readiness
   contract in `docs/design/machine_ir_register_backend.md`, including verifier
@@ -94,7 +94,7 @@ Current implementation anchors:
   fallback per function. Those rows are emitted only by explain reports. The
   backend has an internal test-only switch to compare register paths against
   stack fallback; it is not a user semantic mode.
-- Cross-stage validation v0 lives in `compiler/internal/validation`; it names
+- Cross-stage validation v0 lives in `compiler/ir/validation`; it names
   the verifier map, checks proof-tagged removed bounds checks against live PLIR
   proof guards, validates allocation plans, verifies stack-lowered allocation
   headers do not escape through lowered IR, and provides a conservative
@@ -104,7 +104,7 @@ Current implementation anchors:
   equivalence; and supported small stack-IR functions run through deterministic
   differential samples. Allocation report generation checks the emitted report
   against the exact plan before writing diagnostics.
-- Optimization pass management v0 lives in `compiler/internal/opt`. Each pass
+- Optimization pass management v0 lives in `compiler/opt/passes`. Each pass
   declares its input/output IR kind, required/preserved/invalidated facts,
   validation strategy, and report output. The manager records before/after
   stack-IR dumps, runs the IR verifier before and after every pass, checks
@@ -130,7 +130,7 @@ Current implementation anchors:
   index stores, memory writes, allocation/view construction, or other unknown
   mutation surfaces, preserving proof dominance by leaving proof-tagged loads in
   the dominated loop body.
-- `compiler/internal/lower` runs PLIR verification before stack IR lowering.
+- `compiler/ir/lower` runs PLIR verification before stack IR lowering.
 - `for x in xs`, supported `while i < xs.len` / `while i <= xs.len - 1`
   patterns, dominating `if` guards with a known non-negative index, safe
   prefix/suffix/window view chains, and `copy()` / `copy_into(dst)` source
@@ -152,7 +152,7 @@ Current implementation anchors:
   aggregate-return stack fallback, and borrowed data crossing actor boundaries.
 - P9 layout/specialization freedom is explicit metadata, not a hidden ABI
   promise. Plain structs keep the default Tetra representation and may receive
-  future layout transforms only through `compiler/internal/layoutopt` policy;
+  future layout transforms only through `compiler/opt/layoutopt` policy;
   `repr(C)` structs are ABI-locked and deny field reordering, packing,
   hot/cold splitting, scalar replacement, and AoS-to-SoA transforms. P21.0
   promotes that boundary into `.layout.json` schema version 2 with
@@ -215,13 +215,13 @@ Current implementation anchors:
   same-branch ABI/lifetime design promotes them. PLIR effect facts
   are emitted only from checked declared effects and mutable-global analysis.
 - P11 verified-track evidence makes the long-term proof path concrete without
-  changing user semantics. `compiler/internal/differential` compares source
+  changing user semantics. `compiler/driver/differential` compares source
   interpreter, stack backend, register backend, and optimized backend results
-  for the stable scalar-i32 subset. `compiler/internal/validation` emits
+  for the stable scalar-i32 subset. `compiler/ir/validation` emits
   machine-checkable translation-validation metadata with sha256 before/after IR
-  hashes. `compiler/internal/selfhostgate` blocks self-hosting claims until the
+  hashes. `compiler/driver/selfhostgate` blocks self-hosting claims until the
   register backend, optimizer, allocator, and stdlib evidence are present.
-  `compiler/internal/formalcore` keeps the formal core intentionally small:
+  `compiler/ir/formalcore` keeps the formal core intentionally small:
   values, provenance, regions, borrow/copy, bounds proofs, allocation length
   contracts, allocation intent, raw pointer bounds metadata, and
   check-elimination validity. None of these paths introduce a public semantic
@@ -302,13 +302,13 @@ Current implementation anchors:
   `p24.2_compatibility_stability` rows for stable diagnostic codes,
   versioned report schemas, manifest compatibility checks, breaking-change
   migration guide, and deprecation policy. It reuses
-  `DiagnosticCodeRegistry`, `tools/cmd/validate-diagnostic`, P21-P24 schema
-  constants, `tools/cmd/validate-manifest`, `docs/generated/manifest.json`,
-  `docs/spec/api_diff_policy.md`,
+  `DiagnosticCodeRegistry`, `tools/internal/repocmd/validate-diagnostic`, P21-P24 schema
+  constants, `tools/internal/repocmd/validate-manifest`, `docs/generated/manifest.json`,
+  `docs/spec/policy/api_diff_policy.md`,
   `docs/release/breaking-change-migration-guide.md`,
   `docs/release/deprecation_policy.md`,
   `docs/release/v1_0_x_maintenance_policy.md`, and
-  `docs/spec/stdlib_naming_versioning.md`. This is current-branch
+  `docs/spec/standard_library/stdlib_naming_versioning.md`. This is current-branch
   compatibility evidence, not a full backward compatibility guarantee,
   diagnostic-message freeze, automatic migration promise, manifest/runtime ABI
   stability promise, runtime behavior change, safe-semantics change, or

@@ -20,7 +20,7 @@ Status (as of 2025-12-30):
 
 ### B) Automate checklist updates from smoke reports
 
-- Files: `tools/cmd/smoke-report-to-checklist/main.go`, `docs/checklists/*`
+- Files: `tools/internal/repocmd/smoke-report-to-checklist/main.go`, `docs/checklists/*`
 - Acceptance:
   - A JSON report produced by `tetra smoke --report ...` updates the platform checklists
     deterministically.
@@ -30,7 +30,7 @@ Status (as of 2025-12-30):
 
 ### C) Extract shared x64 link core
 
-- Files: `compiler/internal/linker/*`
+- Files: `compiler/link/linker/*`
 - Deliverable:
   - A shared linker “plan/core” that:
     - loads TOBJ objects
@@ -48,7 +48,7 @@ Status (as of 2025-12-30):
 
 ### D) Expand interprocedural region inference (conservative)
 
-- Files: `compiler/internal/semantics/semantics_checker.go`, `compiler/*_test.go`
+- Files: `compiler/sema/semantics/semantics_checker.go`, `compiler/*_test.go`
 - Acceptance:
   - New tests cover:
     - slice returned through helper chains
@@ -59,9 +59,9 @@ Status (as of 2025-12-30):
 
 ### E) Extend cap.mem primitives beyond i32
 
-- Files: `compiler/internal/semantics/semantics_checker.go`,
-  `compiler/internal/lower/lower_core.go`, `compiler/internal/ir/ir.go`,
-  `compiler/internal/backend/x64core/x64core_core.go`, `examples/*`
+- Files: `compiler/sema/semantics/semantics_checker.go`,
+  `compiler/ir/lower/lower_core.go`, `compiler/ir/model/ir.go`,
+  `compiler/codegen/backend/x64core/x64core_core.go`, `examples/*`
 - Acceptance:
   - Minimal set of additional primitives (e.g. `load_u8` / `store_u8`) with `unsafe` + `cap.mem`
     gating.
@@ -87,8 +87,8 @@ Next focus (v0.14+):
 
 ### G) Stabilize Flow indentation syntax
 
-- Files: `compiler/internal/frontend/frontend_core.go`,
-  `compiler/internal/frontend/frontend_suite_test.go`, `compiler/compiler_suite_test.go`,
+- Files: `compiler/frontend/syntax/frontend_core.go`,
+  `compiler/frontend/syntax/frontend_suite_test.go`, `compiler/driver/compiler_suite_test.go`,
   `examples/flow_*.tetra`
 - Acceptance:
   - Flow `func`, `struct`, `if`/`else`, `while`, `unsafe`, and scoped `island` blocks parse through

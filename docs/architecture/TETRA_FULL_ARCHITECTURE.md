@@ -96,18 +96,18 @@ flowchart TD
 
 Основні implementation roots:
 
-- frontend і semantics: `compiler/internal/frontend`,
-  `compiler/internal/semantics`;
-- IR, Memory і lowering: `compiler/internal/plir`,
-  `compiler/internal/memorypipeline`, `compiler/internal/lower`,
-  `compiler/internal/buildruntime/memrt`;
-- ABI, object і linker: `compiler/internal/callabi`,
-  `compiler/internal/format/tobj`, `compiler/internal/linker`,
-  `compiler/internal/backend`;
-- Actors: `compiler/internal/actorsrt`, Actor lowering, native runtime objects
+- frontend і semantics: `compiler/frontend/syntax`,
+  `compiler/sema/semantics`;
+- IR, Memory і lowering: `compiler/ir/plir`,
+  `compiler/ir/memorypipeline`, `compiler/ir/lower`,
+  `compiler/runtime/buildruntime/memrt`;
+- ABI, object і linker: `compiler/ir/callabi`,
+  `compiler/ir/format/tobj`, `compiler/link/linker`,
+  `compiler/codegen/backend`;
+- Actors: `compiler/runtime/actorsrt`, Actor lowering, native runtime objects
   та майбутній broker substrate;
-- Surface: `lib/core`, `compiler/internal/buildnative`,
-  `compiler/internal/backend/wasm32_web`, `internal/surface2*`, Surface tools;
+- Surface: `lib/core`, `compiler/driver/buildnative`,
+  `compiler/codegen/backend/wasm32_web`, `internal/surface2*`, Surface tools;
 - CLI і tooling: `cli/cmd/tetra`, `cli/internal`, `tools/cmd`;
 - roadmap, evidence і release: `scripts/release/v1_0`,
   `tools/internal/v1roadmapexec`, `docs/contracts/release`.

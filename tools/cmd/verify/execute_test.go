@@ -38,7 +38,7 @@ func TestMakeJobsKeepsPinGroupTogether(t *testing.T) {
 }
 
 func TestNamedCompilerParallelismReservesSlotsAndKeepsRecordIsolated(t *testing.T) {
-	tests := []selector.Test{{Package: "./compiler/internal/buildruntime/memrt", Name: "TestA"}}
+	tests := []selector.Test{{Package: "./compiler/runtime/buildruntime/memrt", Name: "TestA"}}
 	for _, tc := range []struct {
 		options options
 		weight  int

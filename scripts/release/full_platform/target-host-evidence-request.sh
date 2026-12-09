@@ -180,7 +180,7 @@ evidence. Build-only, metadata-only, runtime-less, fake, placeholder, or stale
 reports remain blockers.
 EOF
 
-go run ./tools/cmd/validate-target-host-evidence-request \
+go run ./tools/cmd/repo validate-target-host-evidence-request \
   --report "$request_json" \
   --expected-repo "$repo" \
   --expected-branch "$branch" \

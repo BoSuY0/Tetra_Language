@@ -54,9 +54,9 @@ makes no target parity claim and does not promote broader Surface support.
 
 - Command:
   ```text
-  go test -race -buildvcs=false ./compiler/internal/islandkernel ./compiler/internal/memoryfacts
-  ./compiler/internal/memoryfacts_test ./compiler/internal/semantics ./compiler/internal/plir
-  ./compiler/internal/validation ./cli/internal/actornet -count=1
+  go test -race -buildvcs=false ./compiler/runtime/islandkernel ./compiler/ir/memoryfacts
+  ./compiler/ir/memoryfacts_test ./compiler/sema/semantics ./compiler/ir/plir
+  ./compiler/ir/validation ./cli/internal/actornet -count=1
   ```
   Status: PASS
   Log: `reports/memory-islands-ideal/P19/race-critical-packages.log`
@@ -79,7 +79,7 @@ makes no target parity claim and does not promote broader Surface support.
 
 - Command:
   ```text
-  go test -buildvcs=false ./tools/cmd/verify-docs
+  go test -buildvcs=false ./tools/internal/repocmd/verify-docs
   -run 'MemoryIslandsFinalProductionReadinessAudit\|FinalMemoryIslandsSurfaceProductionAudit'
   -count=1
   ```
@@ -88,14 +88,14 @@ makes no target parity claim and does not promote broader Surface support.
 
 - Command:
   ```text
-  go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
   ```
   Status: PASS
   Log: `reports/memory-islands-ideal/P19/validate-manifest.log`
 
 - Command:
   ```text
-  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
   ```
   Status: PASS
   Log: `reports/memory-islands-ideal/P19/verify-docs.log`

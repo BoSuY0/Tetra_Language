@@ -22,7 +22,7 @@ Use this checklist before labeling a build or branch as v0.5 Integrated Alpha.
 - [x] `go test ./compiler/...`
 - [x] `go test ./cli/...`
 - [x] `go test ./tools/...`
-- [x] `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+- [x] `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
 - [x] `./tetra smoke --target linux-x64 --run=true` on Linux.
 - [x] Canonical gate: `bash scripts/release/v0_5/gate.sh`
 
@@ -36,7 +36,7 @@ Use this checklist before labeling a build or branch as v0.5 Integrated Alpha.
       and JSON diagnostics are exercised.
 - [x] `tetra lsp --stdio-smoke` reports validated diagnostics, symbols, and
       hover data.
-- [x] `go run ./tools/cmd/gen-docs` emits stable Markdown API docs.
+- [x] `go run ./tools/cmd/repo gen-docs` emits stable Markdown API docs.
 - [x] `tetra eco verify --target ... --lock ...` validates a local multi-capsule
       dependency graph and writes provenance JSON.
 - [x] `tetra eco vault add/list/verify` stores and verifies local Todex records.

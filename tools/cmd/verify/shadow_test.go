@@ -925,7 +925,7 @@ func TestReplayLookupSourceRejectsMissingAndSymbolicPaths(t *testing.T) {
 	if got := replayLookupSource(root); got != "" {
 		t.Fatalf("missing lookup source has digest %q", got)
 	}
-	dir := filepath.Join(root, "compiler", "internal", "module")
+	dir := filepath.Join(root, "compiler", "frontend", "module")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

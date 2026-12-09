@@ -1,25 +1,12 @@
-# scripts/release
+# Release checks
 
-Release scripts are versioned by directory.
+On Linux x86-64, run `bash scripts/release/gate.sh --phase9` to build the release
+bundles, install the Linux bundle outside the checkout, and run the six reference
+projects. See the [portfolio prerequisites](portfolio/README.md).
 
-Examples:
+Run `bash scripts/release/gate.sh` to include the local Actor audit. The external
+evidence workflow uses `--external-evidence` and requires reviewed reports.
 
-- `v1_0/gate.sh`
-- `v1_0/api-diff.sh`
-- `v1_0/binary-size.sh`
-- `v1_0/reproducible-build.sh`
-- `v1_0/security-review.sh`
-- `v1_0/wasi-smoke.sh`
-- `v1_0/web-smoke.sh`
-
-Release entrypoints must live under a versioned release directory or a focused
-shared directory such as `shared/` or `smoke/`. Do not add root-level release
-compatibility wrappers.
-
-`scripts/release/v1_0/api-diff.sh` is the canonical API diff workflow.
-
-`scripts/release/v1_0/binary-size.sh` is the canonical binary-size evidence
-workflow.
-
-`scripts/release/v1_0/reproducible-build.sh` is the canonical reproducible
-build proof workflow.
+The release tools also check API changes, binary size, reproducible builds,
+security, WASI, and the web runtime. Retired roadmap tools and reports are
+available at the `v1.0.0` Git tag.

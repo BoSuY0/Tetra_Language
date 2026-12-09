@@ -136,7 +136,7 @@ write_category_summary() {
 JSON
 }
 
-flagship_source="examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
+flagship_source="examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
 flagship_dir="$report_dir/flagship"
 dev_dir="$report_dir/dev-workflow"
 package_dir="$report_dir/package"
@@ -176,7 +176,7 @@ go run ./cli/cmd/tetra surface dev \
   --change-file "token:packages/tetra-surface/lib/core/morph/morph.tetra" \
   --change-file "recipe:packages/tetra-surface/lib/core/morph/morph.tetra" \
   --change-file "source:$flagship_source"
-go run ./tools/cmd/validate-surface-dev-workflow --report "$dev_report"
+go run ./tools/cmd/repo validate-surface-dev-workflow --report "$dev_report"
 
 bash scripts/release/surface/surface-package-smoke.sh \
   --report-dir "$package_dir" \
@@ -184,14 +184,14 @@ bash scripts/release/surface/surface-package-smoke.sh \
   --app-id studio-shell \
   --app-title "Tetra Studio Shell" \
   --expected-exit-code 0
-go run ./tools/cmd/validate-surface-package --report "$package_dir/surface-package.json"
+go run ./tools/cmd/repo validate-surface-package --report "$package_dir/surface-package.json"
 
 bash scripts/release/surface/morph-rendered-beauty-gate.sh --report-dir "$mrb_gate_dir" \
   "${mrb_gate_args[@]}"
 
-go run ./tools/cmd/validate-surface-claims --root "$repo_root" --report-dir "$report_dir"
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-surface-claims --root "$repo_root" --report-dir "$report_dir"
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 
 cat >"$flagship_dir/flagship-runtime-summary.json" <<JSON
 {
@@ -365,11 +365,11 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-surface-product-slice --report-dir "$report_dir"
-go run ./tools/cmd/validate-surface-claims --root "$repo_root" --report-dir "$report_dir"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-surface-product-slice --report-dir "$report_dir"
+go run ./tools/cmd/repo validate-surface-claims --root "$repo_root" --report-dir "$report_dir"
 
 echo "Surface product-slice gate reports: $report_dir"
 echo "Surface product-slice summary: $summary_path"

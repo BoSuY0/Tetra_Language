@@ -19,12 +19,12 @@ func TestSmokeSourceSetsUseUnifiedRegistry(t *testing.T) {
 			`run_tetra_smoke_target "wasm32-wasi" "false" "$report_dir/wasm32-wasi-artifact-smoke.json"`,
 			`run_tetra_smoke_target "wasm32-web" "false" "$report_dir/wasm32-web-artifact-smoke.json"`,
 		},
-		"scripts/release/v1_0/wasi-smoke.sh": {
+		"scripts/release/wasi-smoke.sh": {
 			`./tetra smoke --list --target wasm32-wasi --format=json >"$smoke_list"`,
 			`smoke_source_for_case "$smoke_list" "dogfood_wasi"`,
 			`smoke_source_for_case "$smoke_list" "ui_web_smoke"`,
 		},
-		"scripts/release/v1_0/web-smoke.sh": {
+		"scripts/release/web-smoke.sh": {
 			`./tetra smoke --list --target wasm32-web --format=json >"$smoke_list"`,
 			`smoke_source_for_case "$smoke_list" "dogfood_web_ui"`,
 			`smoke_source_for_case "$smoke_list" "ui_web_smoke"`,
@@ -43,10 +43,10 @@ func TestSmokeSourceSetsUseUnifiedRegistry(t *testing.T) {
 		}
 		for _, forbidden := range []string{
 			`release_smoke_cases=`,
-			`examples/projects/dogfood_wasi/src/main.tetra`,
-			`examples/projects/dogfood_web_ui/src/main.tetra`,
-			`examples/ui/ui_web_smoke.tetra`,
-			`examples/flow/flow_struct_smoke.tetra`,
+			`examples/cli/projects/dogfood_wasi/src/main.tetra`,
+			`examples/cli/projects/dogfood_web_ui/src/main.tetra`,
+			`examples/apps/ui/ui_web_smoke.tetra`,
+			`examples/cli/flow/flow_struct_smoke.tetra`,
 		} {
 			if strings.Contains(text, forbidden) {
 				t.Fatalf("%s still hard-codes smoke source %q", rel, forbidden)
@@ -63,7 +63,7 @@ func TestTestAllWASMSchemaChecksUseArtifactSmokeReports(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		`local report="$report_dir/$target-artifact-smoke.json"`,
-		`go run ./tools/cmd/validate-wasi-smoke-report --mode artifact --report "$report"`,
+		`go run ./tools/cmd/repo validate-wasi-smoke-report --mode artifact --report "$report"`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("test-all WASM schema check missing %q", want)
@@ -78,8 +78,8 @@ func TestTestAllValidatesDocsManifests(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
-		`run_ci_tool ./tools/cmd/validate-manifest --manifest "$tmp_dir/manifest.json"`,
-		`run_ci_tool ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`,
+		`run_ci_tool ./tools/internal/repocmd/validate-manifest --manifest "$tmp_dir/manifest.json"`,
+		`run_ci_tool ./tools/internal/repocmd/validate-manifest --manifest docs/generated/manifest.json`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("test_all missing manifest validation %q", want)
@@ -95,7 +95,7 @@ func TestTestAllFullValidatesPerformanceReportWhenPresent(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		`check_performance_report()`,
-		`go run ./tools/cmd/validate-performance-report --report "$report"`,
+		`go run ./tools/cmd/repo validate-performance-report --report "$report"`,
 		`run_step "performance report schema" check_performance_report`,
 	} {
 		if !strings.Contains(text, want) {
@@ -116,8 +116,8 @@ func TestTestAllFullValidatesTechEmpowerReportsWhenPresent(t *testing.T) {
 		`docs/benchmarks/techempower_scram_single_query_local_report.json`,
 		`docs/benchmarks/techempower_scram_single_query_matrix_local_report.json`,
 		`docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json`,
-		`run_ci_tool ./tools/cmd/validate-techempower-report --report "$report"`,
-		`run_ci_tool ./tools/cmd/validate-techempower-report --report "$report" --allow-skip-db`,
+		`run_ci_tool ./tools/internal/repocmd/validate-techempower-report --report "$report"`,
+		`run_ci_tool ./tools/internal/repocmd/validate-techempower-report --report "$report" --allow-skip-db`,
 		`run_step "techempower report schemas" check_techempower_reports`,
 	} {
 		if !strings.Contains(text, want) {
@@ -169,14 +169,14 @@ func TestTestAllFullRunsTechEmpowerReportValidationForPresentReports(t *testing.
 	}
 	log := string(rawLog)
 	for _, want := range []string{
-		("run ./tools/cmd/validate-techempower-report --report docs/benc" +
+		("run ./tools/internal/repocmd/validate-techempower-report --report docs/benc" +
 			"hmarks/techempower_local_smoke_skip_db_report.json --allow-ski" +
 			"p-db"),
-		("run ./tools/cmd/validate-techempower-report --report docs/benc" +
+		("run ./tools/internal/repocmd/validate-techempower-report --report docs/benc" +
 			"hmarks/techempower_scram_single_query_local_report.json"),
-		("run ./tools/cmd/validate-techempower-report --report docs/benc" +
+		("run ./tools/internal/repocmd/validate-techempower-report --report docs/benc" +
 			"hmarks/techempower_scram_single_query_matrix_local_report.json"),
-		("run ./tools/cmd/validate-techempower-report --report docs/benc" +
+		("run ./tools/internal/repocmd/validate-techempower-report --report docs/benc" +
 			"hmarks/techempower_scram_endpoint_matrix_local_report.json"),
 	} {
 		if !strings.Contains(log, want) {
@@ -221,11 +221,11 @@ func TestTestAllValidatesLSPSmokeJSONReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := `./tetra lsp --stdio-smoke examples/flow/flow_hello.tetra >"$report_dir/lsp-smoke.json"`
+	want := `./tetra lsp --stdio-smoke examples/cli/flow/flow_hello.tetra >"$report_dir/lsp-smoke.json"`
 	if !strings.Contains(string(raw), want) {
 		t.Fatalf("test_all missing persisted LSP smoke report %q", want)
 	}
-	validator := `go run ./tools/cmd/validate-lsp-smoke --report "$report_dir/lsp-smoke.json"`
+	validator := `go run ./tools/cmd/repo validate-lsp-smoke --report "$report_dir/lsp-smoke.json"`
 	if !strings.Contains(string(raw), validator) {
 		t.Fatalf("test_all missing LSP smoke validation %q", validator)
 	}
@@ -238,7 +238,7 @@ func TestTestAllValidatesLSPStdioTranscript(t *testing.T) {
 	}
 	for _, want := range []string{
 		`local transcript=${2:-"$tmp_dir/lsp-stdio.out"}`,
-		`go run ./tools/cmd/validate-lsp-stdio --transcript "$transcript"`,
+		`go run ./tools/cmd/repo validate-lsp-stdio --transcript "$transcript"`,
 	} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("test_all missing LSP stdio validation %q", want)
@@ -251,11 +251,11 @@ func TestTestAllValidatesGeneratedAPIDocs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	gen := `go run ./tools/cmd/gen-docs examples >"$report_dir/api-docs.md"`
+	gen := `go run ./tools/cmd/repo gen-docs examples >"$report_dir/api-docs.md"`
 	if !strings.Contains(string(raw), gen) {
 		t.Fatalf("test_all missing persisted generated API docs %q", gen)
 	}
-	validate := `go run ./tools/cmd/validate-api-docs --docs "$report_dir/api-docs.md"`
+	validate := `go run ./tools/cmd/repo validate-api-docs --docs "$report_dir/api-docs.md"`
 	if !strings.Contains(string(raw), validate) {
 		t.Fatalf("test_all missing API docs validation %q", validate)
 	}
@@ -268,7 +268,7 @@ func TestReleaseV012GateFormatterCoversRuntimeSources(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read v0.1.2 release gate: %v", err)
 	}
-	want := `./tetra fmt --check examples lib __rt compiler/selfhostrt`
+	want := `./tetra fmt --check examples lib __rt runtime/selfhost`
 	if !strings.Contains(string(raw), want) {
 		t.Fatalf("v0.1.2 release gate missing runtime formatter coverage %q", want)
 	}
@@ -279,7 +279,7 @@ func TestTestAllValidatesEcoLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := `go run ./tools/cmd/validate-eco-lock --lock "$tmp_dir/tetra.lock.json"`
+	want := `go run ./tools/cmd/repo validate-eco-lock --lock "$tmp_dir/tetra.lock.json"`
 	if !strings.Contains(string(raw), want) {
 		t.Fatalf("test_all missing Eco lock validation %q", want)
 	}
@@ -290,7 +290,7 @@ func TestTestAllValidatesEcoUnpack(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := `go run ./tools/cmd/validate-eco-unpack --dir "$tmp_dir/unpacked"`
+	want := `go run ./tools/cmd/repo validate-eco-unpack --dir "$tmp_dir/unpacked"`
 	if !strings.Contains(string(raw), want) {
 		t.Fatalf("test_all missing Eco unpack validation %q", want)
 	}
@@ -301,7 +301,7 @@ func TestTestAllValidatesEcoVault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read test_all: %v", err)
 	}
-	want := `go run ./tools/cmd/validate-eco-vault --store "$tmp_dir/vault"`
+	want := `go run ./tools/cmd/repo validate-eco-vault --store "$tmp_dir/vault"`
 	if !strings.Contains(string(raw), want) {
 		t.Fatalf("test_all missing Eco vault validation %q", want)
 	}
@@ -314,10 +314,10 @@ func Test_test_all_validates_tool011_eco_reports(t *testing.T) {
 	}
 	text := normalizedStaticText(raw)
 	for _, want := range []string{
-		`go run ./tools/cmd/validate-eco-seed --seed "$tmp_dir/tetra.seed.json"`,
-		`go run ./tools/cmd/validate-eco-needmap --needmap "$tmp_dir/tetra.needmap.json"`,
-		`go run ./tools/cmd/validate-eco-trust --trust "$tmp_dir/tetra.trust-snapshot.json"`,
-		("go run ./tools/cmd/validate-eco-materialization --materializat" +
+		`go run ./tools/cmd/repo validate-eco-seed --seed "$tmp_dir/tetra.seed.json"`,
+		`go run ./tools/cmd/repo validate-eco-needmap --needmap "$tmp_dir/tetra.needmap.json"`,
+		`go run ./tools/cmd/repo validate-eco-trust --trust "$tmp_dir/tetra.trust-snapshot.json"`,
+		("go run ./tools/cmd/repo validate-eco-materialization --materializat" +
 			"ion \"$tmp_dir/materialized/tetra.materialization.json\""),
 	} {
 		if !strings.Contains(text, want) {
@@ -354,7 +354,7 @@ func TestTestAllFullValidatesCrossTargetSmokeReports(t *testing.T) {
 		"wasm32-wasi-artifact-smoke.json",
 		"wasm32-web-artifact-smoke.json",
 	} {
-		want := "run ./tools/cmd/smoke-report-to-checklist --validate-only --report "
+		want := "run ./tools/internal/repocmd/smoke-report-to-checklist --validate-only --report "
 		if !strings.Contains(log, want) || !strings.Contains(log, report) {
 			t.Fatalf(
 				"full gate missing validate-only call for %s in log:\n%s",
@@ -365,7 +365,7 @@ func TestTestAllFullValidatesCrossTargetSmokeReports(t *testing.T) {
 	}
 	if !strings.Contains(
 		log,
-		"run ./tools/cmd/validate-wasi-smoke-report --mode artifact --report ",
+		"run ./tools/internal/repocmd/validate-wasi-smoke-report --mode artifact --report ",
 	) ||
 		!strings.Contains(log, "wasm32-wasi-artifact-smoke.json") {
 		t.Fatalf(
@@ -427,7 +427,7 @@ func TestTestAllFullCrossTargetSmokeRetainsMacFailure(t *testing.T) {
 
 func validateFixtureSmokeSummary(t *testing.T, reportDir string) {
 	t.Helper()
-	cmd := exec.Command("go", "run", "./tools/cmd/validate-test-all-summary",
+	cmd := exec.Command("go", "run", "./tools/cmd/repo", "validate-test-all-summary",
 		"--report-dir", reportDir, "--summary", filepath.Join(reportDir, "summary.json"))
 	cmd.Dir = repoRoot(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -444,9 +444,9 @@ func TestTestAllWasmSchemaValidationUsesPersistedArtifactReports(t *testing.T) {
 	for _, want := range []string{
 		`local report="$report_dir/$target-artifact-smoke.json"`,
 		`test -s "$report" || return 1`,
-		`run_ci_tool ./tools/cmd/smoke-report-to-checklist ` +
+		`run_ci_tool ./tools/internal/repocmd/smoke-report-to-checklist ` +
 			`--validate-only --report "$report" || return 1`,
-		`go run ./tools/cmd/validate-wasi-smoke-report --mode artifact --report "$report" || return 1`,
+		`go run ./tools/cmd/repo validate-wasi-smoke-report --mode artifact --report "$report" || return 1`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("test_all wasm schema validation missing %q", want)

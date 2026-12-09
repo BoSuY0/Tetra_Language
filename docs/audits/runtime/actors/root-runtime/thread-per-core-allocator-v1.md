@@ -18,13 +18,13 @@ policy, and records an estimated syscall reduction from mmap-per-allocation to
 
 ## Changed Areas
 
-- `compiler/internal/runtimeabi/small_heap.go`
-- `compiler/internal/runtimeabi/small_heap_test.go`
-- `compiler/internal/runtimeabi/allocation_contract.go`
-- `compiler/internal/allocplan/plan.go`
-- `compiler/internal/allocplan/plan_test.go`
-- `tools/cmd/memory-production-smoke/main.go`
-- `tools/cmd/memory-production-smoke/main_test.go`
+- `compiler/runtime/runtimeabi/small_heap.go`
+- `compiler/runtime/runtimeabi/small_heap_test.go`
+- `compiler/runtime/runtimeabi/allocation_contract.go`
+- `compiler/ir/allocplan/plan.go`
+- `compiler/ir/allocplan/plan_test.go`
+- `tools/internal/repocmd/memory-production-smoke/main.go`
+- `tools/internal/repocmd/memory-production-smoke/main_test.go`
 - `tools/validators/memoryprod/report.go`
 - `tools/validators/memoryprod/report_test.go`
 - `tools/validators/postv04prod/report_test.go`

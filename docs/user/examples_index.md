@@ -98,9 +98,9 @@ capsule recipes, records recipe expansions, and then validates the resulting
 `BlockTree`:
 
 - `examples/surface_morph_command_palette.tetra`
-- `examples/surface_morph_project_dashboard.tetra`
-- `examples/surface_morph_settings.tetra`
-- `examples/surface_morph_editor_shell.tetra`
+- `examples/apps/surface_morph_project_dashboard.tetra`
+- `examples/apps/surface_morph_settings.tetra`
+- `examples/apps/surface_morph_editor_shell.tetra`
 - `examples/surface_morph_glass_panel.tetra`
 
 The gate is
@@ -520,7 +520,7 @@ Entries:
                        benchmark results, unsupported Electron speed comparisons, or all-platform
                        app-shell support
 
-- Example: `examples/core_morph_smoke.tetra`
+- Example: `examples/apps/core_morph_smoke.tetra`
   - Purpose: Experimental Morph Capsule helper smoke for `lib.core.morph` recipes and Block
              expansion checks.
   - Target group: native
@@ -558,19 +558,19 @@ Entries:
                        comes from `surface-headless-morph-smoke.sh` validating recipe expansions,
                        BlockTree evidence, accessibility projection, and memory-budget checks
 
-- Example: `examples/surface_morph_project_dashboard.tetra`
+- Example: `examples/apps/surface_morph_project_dashboard.tetra`
   - Purpose: Experimental Morph Capsule dashboard reference app using region, metric, list row, and
              toast recipes over Block.
   - Target group: native
   - Expected behavior: exits 0 through recipe expansion and BlockTree validation
 
-- Example: `examples/surface_morph_settings.tetra`
+- Example: `examples/apps/surface_morph_settings.tetra`
   - Purpose: Experimental Morph Capsule settings reference app using form field, field text, tab,
              and action recipes over Block.
   - Target group: native
   - Expected behavior: exits 0 through recipe expansion and BlockTree validation
 
-- Example: `examples/surface_morph_editor_shell.tetra`
+- Example: `examples/apps/surface_morph_editor_shell.tetra`
   - Purpose: Experimental Morph Capsule editor shell reference app using navigation, tab, command
              item, and region recipes over Block.
   - Target group: native
@@ -723,7 +723,7 @@ Entries:
                        rich text, bidi shaping, grapheme-cluster caret movement, or platform
                        text-input host evidence
 
-- Example: `examples/core_i18n_smoke.tetra`
+- Example: `examples/apps/core_i18n_smoke.tetra`
   - Purpose: Surface v1 bounded i18n helper smoke for locale selection, string-table fallback,
              missing-key diagnostics, deterministic formatting hooks, and RTL placeholder nonclaims
              through `lib.core.i18n`.
@@ -731,7 +731,7 @@ Entries:
   - Expected behavior: exits 42; does not claim full ICU, full bidi shaping, RTL production text
                        layout, or platform locale dependency
 
-- Example: `examples/core/surface/core_surface2_smoke.tetra`
+- Example: `examples/cli/core/surface/core_surface2_smoke.tetra`
   - Purpose: Surface 2 stable-module import and API smoke across the canonical scene, host,
              renderer, presenter, scheduling, reload, inspector, asset, and text-frame modules.
   - Target group: native
@@ -996,33 +996,33 @@ Entries:
   - Target group: native test-only
   - Expected behavior: `tetra test` passes; no `main`, so excluded from run smoke
 
-- Example: `examples/projects/hello_t4/src/main.t4`
+- Example: `examples/cli/projects/hello_t4/src/main.t4`
   - Purpose: Minimal project-first `.t4` app with `Capsule.t4`.
   - Target group: native
   - Expected behavior: exits 0
 
-- Example: `examples/projects/hello_t4/Capsule.t4`
+- Example: `examples/cli/projects/hello_t4/Capsule.t4`
   - Purpose: Project-first capsule manifest for the hello `.t4` app.
   - Target group: native project metadata
   - Expected behavior: declares `src/main.t4`, `src`, `tests`, `linux-x64`, and `io`; not a runnable
                        entry itself
 
-- Example: `examples/projects/hello_t4/tests/main_test.t4`
+- Example: `examples/cli/projects/hello_t4/tests/main_test.t4`
   - Purpose: Project-first `.t4` test block for `hello_t4`.
   - Target group: native test-only
   - Expected behavior: `tetra test .` passes; no `main`, so excluded from run smoke
 
-- Example: `examples/projects/dogfood_cli/src/main.tetra`
+- Example: `examples/cli/projects/dogfood_cli/src/main.tetra`
   - Purpose: Dogfood CLI project build smoke.
   - Target group: native
   - Expected behavior: exits 0
 
-- Example: `examples/projects/dogfood_actor_task/src/main.tetra`
+- Example: `examples/cli/projects/dogfood_actor_task/src/main.tetra`
   - Purpose: Dogfood actor/task project smoke.
   - Target group: native
   - Expected behavior: exits 0
 
-- Example: `examples/projects/eco_dogfood/src/main.tetra`
+- Example: `examples/cli/projects/eco_dogfood/src/main.tetra`
   - Purpose: Eco dogfood project baseline smoke.
   - Target group: native
   - Expected behavior: exits 0 (excluded from linux-x64 smoke profile)
@@ -1033,13 +1033,13 @@ Entries:
   - Expected behavior: artifact/import preflight by default; runtime exit 0 only with explicit
                        browser gate evidence
 
-- Example: `examples/projects/dogfood_wasi/src/main.tetra`
+- Example: `examples/cli/projects/dogfood_wasi/src/main.tetra`
   - Purpose: Dogfood WASI project smoke.
   - Target group: wasm
   - Expected behavior: artifact/import preflight by default; runtime exit 0 only with explicit
                        runner evidence
 
-- Example: `examples/projects/dogfood_web_ui/src/main.tetra`
+- Example: `examples/cli/projects/dogfood_web_ui/src/main.tetra`
   - Purpose: Dogfood web UI project smoke.
   - Target group: wasm
   - Expected behavior: artifact/import preflight by default; runtime exit 0 only with explicit
@@ -1067,12 +1067,12 @@ remain visible here with the exact exclusion reason reported by the smoke list.
 | `examples/globals_smoke.tetra` | not part of linux-x64 smoke profile |
 | `examples/hello.tetra` | not part of linux-x64 smoke profile |
 | `examples/islands_double_free.tetra` | not part of linux-x64 smoke profile |
-| `examples/projects/dogfood_wasi/src/main.tetra` | not part of linux-x64 smoke profile |
-| `examples/projects/dogfood_web_ui/src/main.tetra` | not part of linux-x64 smoke profile |
-| `examples/projects/eco_dogfood/src/main.tetra` | not part of linux-x64 smoke profile |
-| `examples/projects/hello_t4/Capsule.t4` | not part of linux-x64 smoke profile |
-| `examples/projects/hello_t4/src/main.t4` | not part of linux-x64 smoke profile |
-| `examples/projects/hello_t4/tests/main_test.t4` | not part of linux-x64 smoke profile |
+| `examples/cli/projects/dogfood_wasi/src/main.tetra` | not part of linux-x64 smoke profile |
+| `examples/cli/projects/dogfood_web_ui/src/main.tetra` | not part of linux-x64 smoke profile |
+| `examples/cli/projects/eco_dogfood/src/main.tetra` | not part of linux-x64 smoke profile |
+| `examples/cli/projects/hello_t4/Capsule.t4` | not part of linux-x64 smoke profile |
+| `examples/cli/projects/hello_t4/src/main.t4` | not part of linux-x64 smoke profile |
+| `examples/cli/projects/hello_t4/tests/main_test.t4` | not part of linux-x64 smoke profile |
 | `examples/struct_ctor_smoke.tetra` | not part of linux-x64 smoke profile |
 | `examples/task_bounded_stress.tetra` | not part of linux-x64 smoke profile |
 | `examples/tooling_tests.tetra` | not part of linux-x64 smoke profile |
@@ -1083,17 +1083,17 @@ remain visible here with the exact exclusion reason reported by the smoke list.
 ```sh
 ./tetra fmt --check examples
 ./tetra smoke --list --format=json > reports/smoke-list-linux-x64.json
-go run ./tools/cmd/validate-smoke-list \
+go run ./tools/cmd/repo validate-smoke-list \
   --report reports/smoke-list-linux-x64.json \
   --examples-root examples
 ./tetra test --report=json examples > reports/examples-test-report.json
-go run ./tools/cmd/validate-test-report --report reports/examples-test-report.json
+go run ./tools/cmd/repo validate-test-report --report reports/examples-test-report.json
 go run ./tools/cmd/validate-example-index \
   --smoke-list reports/smoke-list-linux-x64.json \
   --index docs/user/examples_index.md
-./tetra run --target linux-x64 examples/projects/dogfood_cli/src/main.tetra
-./tetra run --target linux-x64 examples/projects/dogfood_actor_task/src/main.tetra
-./tetra run --target linux-x64 examples/projects/eco_dogfood/src/main.tetra
+./tetra run --target linux-x64 examples/cli/projects/dogfood_cli/src/main.tetra
+./tetra run --target linux-x64 examples/cli/projects/dogfood_actor_task/src/main.tetra
+./tetra run --target linux-x64 examples/cli/projects/eco_dogfood/src/main.tetra
 ```
 
 ## Validator Notes
@@ -1181,5 +1181,5 @@ Use these notes to separate unsupported profile boundaries from real regressions
 - `dogfood_cli` and `dogfood_actor_task` are required native smoke entries with
   exit `0`; failures are regressions.
 - `eco_dogfood` is intentionally excluded from linux-x64 smoke profile; local
-  `./tetra run --target linux-x64 examples/projects/eco_dogfood/src/main.tetra`
+  `./tetra run --target linux-x64 examples/cli/projects/eco_dogfood/src/main.tetra`
   is the fallback check.

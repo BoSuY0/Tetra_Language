@@ -29,7 +29,7 @@ shutdown evidence when a soak is present.
 Use the CLI release gate from the repository root:
 
 ```sh
-go run ./tools/cmd/validate-techempower-report \
+go run ./tools/cmd/repo validate-techempower-report \
   --report reports/techempower/tetra-local-benchmark.json
 ```
 
@@ -37,7 +37,7 @@ Reports generated with `--skip-db` are smoke evidence only and must opt in
 explicitly:
 
 ```sh
-go run ./tools/cmd/validate-techempower-report \
+go run ./tools/cmd/repo validate-techempower-report \
   --report docs/benchmarks/techempower_local_smoke_skip_db_report.json \
   --allow-skip-db
 ```
@@ -47,9 +47,9 @@ report plus separate matrix reports:
 
 ```sh
 benchmarks/techempower/tetra/run-scram-local-bench.sh
-go run ./tools/cmd/validate-techempower-report \
+go run ./tools/cmd/repo validate-techempower-report \
   --report docs/benchmarks/techempower_scram_single_query_local_report.json
-go run ./tools/cmd/validate-techempower-report \
+go run ./tools/cmd/repo validate-techempower-report \
   --report docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
 ```
 

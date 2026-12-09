@@ -14,7 +14,7 @@ truth source; reports remain projections.
   - **classification:** conservative
   - **evidence:** `compiler/tests/semantics/semantics_memory_surface_test.go` covers borrowed async
     result rejection and local borrowed use before `await`;
-    `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+    `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `async_boundary_borrow_conservative`; `compiler/internal/memorymodel/mini_test.go` covers
     pre-suspension local use and across-await conservatism.
   - **boundary:** Borrowed views may be used locally before suspension. Crossing an async suspension
@@ -22,7 +22,7 @@ truth source; reports remain projections.
 
 - **requirement_id:** MEM-BORROW-009
   - **classification:** validated_narrow
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `task_boundary_borrow_rejected` with `task_boundary_borrow_validator`;
     `compiler/internal/memorymodel/mini_test.go` rejects borrowed task boundary crossing and accepts
     copied task crossing in the model; `compiler/tests/semantics/semantics_memory_surface_test.go`
@@ -36,7 +36,7 @@ truth source; reports remain projections.
   - **classification:** validated_narrow
   - **evidence:** `compiler/tests/semantics/semantics_memory_surface_test.go` covers actor `.copy()`
     acceptance, borrowed actor send rejection, and struct/optional/generic wrapper rejection;
-    `compiler/internal/memoryfacts_test/from_plir_test.go` proves `actor_boundary_borrow_rejected`;
+    `compiler/ir/memoryfacts_test/from_plir_test.go` proves `actor_boundary_borrow_rejected`;
     `compiler/internal/memorymodel/mini_test.go` rejects borrowed actor boundary crossing and
     accepts copied/owned actor crossing.
   - **boundary:** Typed actor sends reject borrowed slice/String views and wrappers unless the
@@ -44,7 +44,7 @@ truth source; reports remain projections.
 
 - **requirement_id:** MEM-ALIAS-004
   - **classification:** conservative
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `boundary_noalias_conservative` with `alias_state: invalidated_by_call`;
     `compiler/internal/memorymodel/mini_test.go` covers task and actor boundary noalias rejection;
     report validators continue rejecting broad noalias claims.

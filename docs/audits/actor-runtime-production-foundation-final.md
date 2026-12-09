@@ -90,7 +90,7 @@ bash scripts/release/post_v0_4/actor-runtime-foundation-linux-x64-gate.sh --repo
 - **Command:**:
 
 ```sh
-go run -buildvcs=false ./tools/cmd/validate-actor-runtime-foundation --report-dir \
+go run -buildvcs=false ./tools/cmd/repo validate-actor-runtime-foundation --report-dir \
   reports/actor-final-production/foundation-gate --current-git-head $(git rev-parse --verify HEAD)
 ```
   - **Status:** PASS
@@ -104,8 +104,8 @@ go run -buildvcs=false ./tools/cmd/validate-actor-runtime-foundation --report-di
 - **Command:**:
 
 ```sh
-go test -race -buildvcs=false ./cli/internal/actornet ./compiler/internal/actorsrt \
-  ./compiler/internal/parallelrt ./compiler/internal/actorsafety -count=1
+go test -race -buildvcs=false ./cli/internal/actornet ./compiler/runtime/actorsrt \
+  ./compiler/runtime/parallelrt ./compiler/runtime/actorsafety -count=1
 ```
   - **Status:** PASS
   - **Evidence:** `reports/actor-final-production/P08/race-actor-slice.log`
@@ -132,14 +132,14 @@ go test -buildvcs=false ./tools/scriptstest -run 'CIWorkflow\|ReleasePackages\|'
   - **Status:** PASS
   - **Evidence:** `reports/actor-final-production/P09/workflow-proof-focused.log`
 
-- **Command:** `go run -buildvcs=false ./tools/cmd/gen-manifest -o docs/generated/manifest.json`
+- **Command:** `go run -buildvcs=false ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json`
   - **Status:** PASS
   - **Evidence:** `reports/actor-final-production/P10/gen-manifest.log`
 
 - **Command:**:
 
 ```sh
-go run -buildvcs=false ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+go run -buildvcs=false ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
 ```
   - **Status:** PASS
   - **Evidence:** `reports/actor-final-production/P10/validate-manifest.log`
@@ -147,7 +147,7 @@ go run -buildvcs=false ./tools/cmd/validate-manifest --manifest docs/generated/m
 - **Command:**:
 
 ```sh
-go run -buildvcs=false ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run -buildvcs=false ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
   - **Status:** PASS
   - **Evidence:** `reports/actor-final-production/P10/verify-docs-final.log`

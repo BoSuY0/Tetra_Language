@@ -352,7 +352,7 @@ func functionalCommandSpecs() []functionalCommandSpec {
 			ID: "functional-mc40-wire",
 			Argv: []string{
 				"go", "test", "-json", "-buildvcs=false",
-				"./compiler/internal/runtimeabi", "-run", "^TestMemoryTelemetryV4",
+				"./compiler/runtime/runtimeabi", "-run", "^TestMemoryTelemetryV4",
 				"-count=1",
 			},
 			RequiredTests: []string{
@@ -367,7 +367,7 @@ func functionalCommandSpecs() []functionalCommandSpec {
 			ID: "functional-mc41-runtime-observation",
 			Argv: []string{
 				"go", "test", "-json", "-buildvcs=false",
-				"./compiler/internal/buildruntime/memrt",
+				"./compiler/runtime/buildruntime/memrt",
 				"-run", "^TestLinuxX64TelemetryFunctionalClosureObservation$",
 				"-count=1",
 			},
@@ -395,7 +395,7 @@ func functionalCommandSpecs() []functionalCommandSpec {
 			ID: "functional-mc43-report-v2-core",
 			Argv: []string{
 				"go", "test", "-json", "-buildvcs=false",
-				"./compiler/internal/memoryfacts",
+				"./compiler/ir/memoryfacts",
 				"-run", "^TestMemoryReportV2",
 				"-count=1",
 			},
@@ -699,7 +699,7 @@ func validateFunctionalTaskIO(root string) error {
 			"go", "test", "-buildvcs=false", "./compiler/cmd/validate-memory-report",
 			"./tools/internal/memory100validate", "-count=1",
 		}) || !equalFunctionalStrings(commands["V1-025.tdd.1"], []string{
-			"go", "run", "-buildvcs=false", "./tools/cmd/validate-memory-closure-v2",
+			"go", "run", "-buildvcs=false", "./tools/cmd/repo", "validate-memory-closure-v2",
 			"--phase", "functional",
 		}) {
 			return fmt.Errorf("V1-025 focused command contract mismatch")
@@ -708,7 +708,7 @@ func validateFunctionalTaskIO(root string) error {
 		for _, path := range task.Paths {
 			paths[path.Locator] = path.Role
 		}
-		if paths["tools/cmd/validate-memory-closure-v2/main.go"] != "new" ||
+		if paths["tools/internal/repocmd/validate-memory-closure-v2/main.go"] != "new" ||
 			paths["reports/v1_0/memory/functional-closure.json"] != "generated" ||
 			paths["compiler/cmd/validate-memory-report"] != "existing_modify" ||
 			paths["tools/internal/memory100validate"] != "existing_modify" {

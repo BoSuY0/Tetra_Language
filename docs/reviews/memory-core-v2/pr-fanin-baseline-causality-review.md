@@ -58,7 +58,7 @@ nested_commands
 - Baseline command: `go test ./compiler/... ./cli/... ./tools/... -count=1`
 - Failing helper command: `bash scripts/ci/test-all.sh --quick --keep-going --json-only --report-dir
   <tmp>/report`
-- Nested RAM command: `go test ./tools/cmd/ram-contract-fuzz-short -list
+- Nested RAM command: `go test ./tools/internal/repocmd/ram-contract-fuzz-short -list
   'RAMContract|Fuzz|ReportDir'`
 
 buildvcs_dependency

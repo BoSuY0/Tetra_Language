@@ -34,6 +34,6 @@
     "actor-system-layout-linux-x64.json"
   ],
   "gate_refs": [
-    "scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh"
+    "scripts/release/actor-system-messages-linux-x64-smoke.sh"
   ]
 }

@@ -47,26 +47,26 @@ The decision was derived from repository HEAD
 
 | Source | Observed role |
 | --- | --- |
-| `compiler/internal/runtimeabi/memory_runtime_v2.go` | v2 ABI |
-| `compiler/internal/runtimeabi/memory_backend.go` | v1 prefix |
-| `compiler/internal/buildruntime/memrt/linux_x64.go` | TLS layout |
-| `compiler/internal/buildruntime/memrt/linux_x64_v2_worker.go` | workers |
-| `compiler/internal/buildruntime/memory_entry.go` | current main wrapper |
-| `compiler/internal/buildruntime/memrt/selection.go` | provider selection |
+| `compiler/runtime/runtimeabi/memory_runtime.go` | v2 ABI |
+| `compiler/runtime/runtimeabi/memory_backend.go` | v1 prefix |
+| `compiler/runtime/buildruntime/memrt/linux_x64.go` | TLS layout |
+| `compiler/runtime/buildruntime/memrt/linux_x64_worker.go` | workers |
+| `compiler/runtime/buildruntime/memory_entry.go` | current main wrapper |
+| `compiler/runtime/buildruntime/memrt/selection.go` | provider selection |
 
 The full source digests are:
 
-- `compiler/internal/runtimeabi/memory_runtime_v2.go`:
+- `compiler/runtime/runtimeabi/memory_runtime.go`:
   `4d2633308b2c9e5b6e3b2019f7a5951750e7eb74a48b309a9b1a3286a63e9006`;
-- `compiler/internal/runtimeabi/memory_backend.go`:
+- `compiler/runtime/runtimeabi/memory_backend.go`:
   `ea9033730a3f5a51df781083540993490fe9b6da90b5203cc3b5133a5ff5d4e8`;
-- `compiler/internal/buildruntime/memrt/linux_x64.go`:
+- `compiler/runtime/buildruntime/memrt/linux_x64.go`:
   `468d0e5dd38e28ec826303edae35ad19b55467a466e5121eb64a4f7719a432fd`;
-- `compiler/internal/buildruntime/memrt/linux_x64_v2_worker.go`:
+- `compiler/runtime/buildruntime/memrt/linux_x64_worker.go`:
   `b3d512aab4bca1d24ad99395a9904912c9c4d22450673c0973e95a20bbe064a3`;
-- `compiler/internal/buildruntime/memory_entry.go`:
+- `compiler/runtime/buildruntime/memory_entry.go`:
   `ffbd383ad2dadaad922ebf2cb4c12c40672a9c706758db077ff4ed6b2c1f18f0`;
-- `compiler/internal/buildruntime/memrt/selection.go`:
+- `compiler/runtime/buildruntime/memrt/selection.go`:
   `449230c93cf88c8f551b939f519469b77647a1b0f863684d6ad63b807dd8626b`.
 
 Line-bound facts are in:
@@ -75,9 +75,9 @@ Line-bound facts are in:
 - v2 extension symbols: `memory_runtime_v2.go:19-32`;
 - full union and digest: `memory_runtime_v2.go:152-186`;
 - TLS offsets and arena: `linux_x64.go:70-88`;
-- main attach validation: `linux_x64_v2_worker.go:142-179`;
-- prepare/activate: `linux_x64_v2_worker.go:182-240`;
-- current detach: `linux_x64_v2_worker.go:315-361`;
+- main attach validation: `linux_x64_worker.go:142-179`;
+- prepare/activate: `linux_x64_worker.go:182-240`;
+- current detach: `linux_x64_worker.go:315-361`;
 - current literal-zero main argument: `memory_entry.go:50-55`;
 - reserved-prefix rejection: `selection.go:90-100`.
 
@@ -795,7 +795,7 @@ non-JCS byte sequence or missing final LF rejects.
 `TD-004-TLS` is forbidden in generated headers and evidence.
 
 The pure generated projection is
-`compiler/internal/runtimeabi/memrt_worker_tls_control_v1.go`, with exact tests
+`compiler/runtime/runtimeabi/memrt_worker_tls_control.go`, with exact tests
 in the adjacent `_test.go` file. It exports only the four named scalar types,
 `MemrtTLSControlTransitionV1`, the layout/mask/digest constants and these pure
 functions:

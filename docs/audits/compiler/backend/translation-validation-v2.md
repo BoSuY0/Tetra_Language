@@ -81,13 +81,13 @@ Focused evidence:
 ```text
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run
 'P23TranslationValidationV2|ValidateP23TranslationValidationV2' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/validation -run
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/ir/validation -run
 'ValidateTranslation|OptimizationValidationMetadata|ValidateAllocationLowering' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt -run
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/opt/passes -run
 'Manager|BasicScalar|SCCP|Mem2Reg|Inline|Loop|LICM' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/differential -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/driver/differential -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo verify-docs --manifest
 docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-manifest --manifest
 docs/generated/manifest.json
 ```

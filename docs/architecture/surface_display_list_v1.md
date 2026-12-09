@@ -32,13 +32,13 @@ External source root:
 - External relative path: `lib/core/surface_host_v2.tetra`;
   SHA-256: 5bd49d598d911162de0da6b6894c783df17213625f1589b8509aa6effb966cce
 - External relative path:
-  `compiler/internal/buildnative/native/surface_host_v2_linux_x64.c`;
+  `compiler/driver/buildnative/native/surface_host_v2_linux_x64.c`;
   SHA-256: 145c439a20376932f430c9951aac3f62087e8a8403c04bc994952f7f8a80d44d
 - External relative path:
-  `compiler/internal/backend/wasm32_web/surface_host_v2.go`;
+  `compiler/codegen/backend/wasm32_web/surface_host.go`;
   SHA-256: 46315cc63f0a69ed21c537df010582f17ab14d6d4754a65063a5df1e879d3297
 - External relative path:
-  `compiler/internal/surfaceassets/path_blob.go`;
+  `compiler/frontend/surfaceassets/path_blob.go`;
   SHA-256: b60f4e006130b8fdeba3bf6cfee67f306959ef791f94d27859b491e5239519f7
 
 `DisplayListLegacyI32V0` remains an internal migration input. A two-pass

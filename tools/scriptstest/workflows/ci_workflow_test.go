@@ -66,7 +66,7 @@ func TestWorkflowToolchainPinsAreExact(t *testing.T) {
 	}
 	if !strings.Contains(
 		string(ciRaw),
-		"go run -buildvcs=false ./tools/cmd/validate-toolchain-lock --workflow-only",
+		"go run -buildvcs=false ./tools/cmd/repo validate-toolchain-lock --workflow-only",
 	) {
 		t.Fatal("ci workflow does not run the repository-owned workflow pin validator")
 	}
@@ -228,22 +228,22 @@ func TestCIWorkflowIncludesSurfaceReleaseReadinessJob(t *testing.T) {
 		"name: Full tests",
 		"bash scripts/ci/test.sh",
 		"name: Docs and manifest",
-		"go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json",
-		"go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json",
-		"go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
+		"go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json",
+		"go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json",
+		"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 		"git diff --exit-code -- docs/generated/manifest.json",
 		"name: Surface final readiness",
 		"mkdir -p reports/surface-ui-production-final",
-		"go run ./tools/cmd/validate-surface-final-readiness --write",
+		"go run ./tools/cmd/repo validate-surface-final-readiness --write",
 		"--report-dir reports/surface-ui-production-final",
 		"--product-report-dir reports/surface-product-v1",
 		"--current-git-head \"${GITHUB_SHA}\"",
-		("go run ./tools/cmd/validate-artifact-hashes --write --root " +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root " +
 			"reports/surface-ui-production-final --out reports/surface-ui-production-" +
 			"final/artifact-hashes.json"),
-		("go run ./tools/cmd/validate-artifact-hashes --manifest reports/" +
+		("go run ./tools/cmd/repo validate-artifact-hashes --manifest reports/" +
 			"surface-ui-production-final/artifact-hashes.json"),
-		("go run ./tools/cmd/validate-surface-final-readiness --report-" +
+		("go run ./tools/cmd/repo validate-surface-final-readiness --report-" +
 			"dir reports/surface-ui-production-final --expected-scope surface-v1-" +
 			"linux-web --require-clean --require-package"),
 		"name: Upload release reports",
@@ -540,8 +540,8 @@ func TestSurfaceReleaseReadinessWorkflowRunsNonOptionalSurfaceGates(t *testing.T
 		"bash scripts/release/safe-view-lifetime/gate.sh --report-dir reports/safe-view-lifetime",
 		("bash scripts/release/surface/api-stability-gate.sh --report-dir " +
 			"reports/surface-api-stability-v1"),
-		"go run ./tools/cmd/validate-surface-final-readiness --write",
-		("go run ./tools/cmd/validate-surface-final-readiness --report-" +
+		"go run ./tools/cmd/repo validate-surface-final-readiness --write",
+		("go run ./tools/cmd/repo validate-surface-final-readiness --report-" +
 			"dir reports/surface-ui-production-final --expected-scope surface-v1-" +
 			"linux-web --require-clean --require-package"),
 		"reports/surface-product-v1",
@@ -700,14 +700,14 @@ func TestCIWorkflowIncludesCurrentV040ReleaseReadinessJob(t *testing.T) {
 		"bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0",
 		"cp reports/v0.4.0/features.json reports/ci-release-v0.4.0-readiness/features.json",
 		"cp reports/v0.4.0/targets.json reports/ci-release-v0.4.0-readiness/targets.json",
-		"go run ./tools/cmd/validate-v0-4-readiness \\",
+		"go run ./tools/cmd/repo validate-v0-4-readiness \\",
 		"--expected-version v0.4.0 \\",
 		"--features reports/v0.4.0/features.json \\",
 		"--targets reports/v0.4.0/targets.json \\",
 		"--manifest docs/generated/manifest.json \\",
 		"--scope-decisions docs/release/v0_4/data/v0_4_0_scope_decisions.json",
-		"go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
-		("go run ./tools/cmd/validate-v0-4-completion-audit --audit docs/" +
+		"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
+		("go run ./tools/cmd/repo validate-v0-4-completion-audit --audit docs/" +
 			"release/v0_4/v0_4_0_completion_audit.md --expected-status achieved"),
 		"name: tetra-v0.4.0-${{ github.sha }}-release-readiness-linux",
 		"path: |",
@@ -739,13 +739,13 @@ func TestCIWorkflowValidatesTechEmpowerReportSchemas(t *testing.T) {
 		"techempower-report-schemas-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"timeout-minutes: 20",
 		"name: Validate TechEmpower report schemas",
-		("go run ./tools/cmd/validate-techempower-report --report docs/" +
+		("go run ./tools/cmd/repo validate-techempower-report --report docs/" +
 			"benchmarks/techempower_local_smoke_skip_db_report.json --allow-skip-db"),
-		("go run ./tools/cmd/validate-techempower-report --report docs/" +
+		("go run ./tools/cmd/repo validate-techempower-report --report docs/" +
 			"benchmarks/techempower_scram_single_query_local_report.json"),
-		("go run ./tools/cmd/validate-techempower-report --report docs/" +
+		("go run ./tools/cmd/repo validate-techempower-report --report docs/" +
 			"benchmarks/techempower_scram_single_query_matrix_local_report.json"),
-		("go run ./tools/cmd/validate-techempower-report --report docs/" +
+		("go run ./tools/cmd/repo validate-techempower-report --report docs/" +
 			"benchmarks/techempower_scram_endpoint_matrix_local_report.json"),
 	} {
 		if !containsWorkflowFragment(text, want) {
@@ -826,7 +826,7 @@ func TestCIWorkflowIncludesMinimalActionAndShellLinting(t *testing.T) {
 	for _, want := range []string{
 		"lint-workflows-and-shell-linux:",
 		"bash -n",
-		"go run -buildvcs=false ./tools/cmd/validate-toolchain-lock --workflow-only",
+		"go run -buildvcs=false ./tools/cmd/repo validate-toolchain-lock --workflow-only",
 	} {
 		if !containsWorkflowFragment(text, want) {
 			t.Fatalf("ci workflow missing linting detail %q", want)
@@ -851,7 +851,7 @@ func TestCIWorkflowValidatesSmokeJSONReportsBeforeUpload(t *testing.T) {
 		`smoke_${target}_islands_debug.json`,
 	} {
 		run := `--report "` + report + `"`
-		validate := ("go run ./tools/cmd/smoke-report-to-checklist --validate-only -" +
+		validate := ("go run ./tools/cmd/repo smoke-report-to-checklist --validate-only -" +
 			"-report \"") + report + `"`
 		runIndex := strings.Index(compactText, compactWorkflowText(run))
 		if runIndex < 0 {
@@ -874,7 +874,7 @@ func TestCIWorkflowValidatesSmokeJSONReportsBeforeUpload(t *testing.T) {
 	}
 	validateIndex := strings.LastIndex(
 		compactText,
-		compactWorkflowText("go run ./tools/cmd/smoke-report-to-checklist --validate-only --report"),
+		compactWorkflowText("go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report"),
 	)
 	if validateIndex < 0 || uploadIndex < validateIndex {
 		t.Fatalf("ci workflow must validate smoke JSON reports before upload")

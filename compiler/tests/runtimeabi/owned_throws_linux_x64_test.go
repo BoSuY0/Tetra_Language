@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"tetra_language/compiler/internal/callabi"
-	"tetra_language/compiler/internal/physicalabi"
-	"tetra_language/compiler/internal/releasecontract"
-	"tetra_language/compiler/internal/semantics"
+	"tetra_language/compiler/ir/callabi"
+	"tetra_language/compiler/ir/physicalabi"
+	"tetra_language/compiler/ir/releasecontract"
+	"tetra_language/compiler/sema/semantics"
 )
 
 func TestOwnedThrowsResultAndErrorUseStatusLastLinuxX64CallABIV3(t *testing.T) {

@@ -24,9 +24,9 @@ func TestReleasePostV04CompilerProductionSmokeScriptRunsExecutableValidator(
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"go run ./tools/cmd/compiler-production-smoke --report \"$report_path\"",
-		"go run ./tools/cmd/validate-compiler-production --report \"$report_path\"",
-		("go run ./tools/cmd/validate-artifact-hashes --write --root " +
+		"go run ./tools/cmd/repo compiler-production-smoke --report \"$report_path\"",
+		"go run ./tools/cmd/repo validate-compiler-production --report \"$report_path\"",
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root " +
 			"\"$report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		"compiler-production-linux-x64.json",
 	} {
@@ -54,11 +54,11 @@ func TestReleasePostV04MemoryParallelCompilerGateRunsOrderedLayerGates(t *testin
 		`bash "$script_dir/memory-production-linux-x64-smoke.sh" --report-dir "$report_dir"`,
 		`bash "$script_dir/parallel-production-linux-x64-smoke.sh" --report-dir "$report_dir"`,
 		`bash "$script_dir/compiler-production-linux-x64-smoke.sh" --report-dir "$report_dir"`,
-		("go run ./tools/cmd/validate-memory-production --report \"$repo" +
+		("go run ./tools/cmd/repo validate-memory-production --report \"$repo" +
 			"rt_dir/memory-production-linux-x64.json\""),
-		("go run ./tools/cmd/validate-parallel-production --report \"$re" +
+		("go run ./tools/cmd/repo validate-parallel-production --report \"$re" +
 			"port_dir/parallel-production-linux-x64.json\""),
-		("go run ./tools/cmd/validate-compiler-production --report \"$re" +
+		("go run ./tools/cmd/repo validate-compiler-production --report \"$re" +
 			"port_dir/compiler-production-linux-x64.json\""),
 		`tetra.memory.production.v1`,
 		`tetra.parallel.production.v1`,

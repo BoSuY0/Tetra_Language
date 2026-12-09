@@ -13,7 +13,7 @@ import (
 func TestFlowResultChecksScopedV1Findings(t *testing.T) {
 	candidate, tree := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	blob := strings.Repeat("c", 40)
-	names := []string{"__rt/runtime.t4", "compiler/selfhostrt/host.t4", "examples/main.t4",
+	names := []string{"__rt/runtime.t4", "runtime/selfhost/host.t4", "examples/main.t4",
 		"lib/library.tetra"}
 	entries := make([]verifyfull.TreeEntry, 0, len(names))
 	for _, name := range names {

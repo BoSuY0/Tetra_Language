@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeTextArgumentsAndFlags(t *testing.T) {
@@ -58,7 +58,7 @@ func main() -> Int uses alloc, io, mem:
 		})
 	}
 	t.Run("legacy_bytes", func(t *testing.T) {
-		input := testkit.RepoPath(t, "examples", "stdlib", "tgrep.tetra")
+		input := testkit.RepoPath(t, "examples", "cli", "stdlib", "tgrep.tetra")
 		output := filepath.Join(t.TempDir(), "legacy-tgrep")
 		opt := compiler.BuildOptions{Jobs: 1, MemoryRuntimePolicy: compiler.MemoryRuntimeLegacy}
 		if _, err := compiler.BuildFileWithStatsOpt(input, output, "linux-x64", opt); err != nil {

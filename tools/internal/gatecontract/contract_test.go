@@ -43,7 +43,7 @@ func TestDecodeNormalizesCommandAndStatementParts(t *testing.T) {
 		validator["command_parts"] = []any{
 			"go",
 			"run",
-			"./tools/cmd/validate-surface-crash-report",
+			"./tools/cmd/repo", "validate-surface-crash-report",
 			"--report",
 			"reports/surface/crash-report.json",
 		}
@@ -90,7 +90,8 @@ func TestDecodeNormalizesCommandAndStatementParts(t *testing.T) {
 		)
 	}
 	if got.Validators[0].Command !=
-		"go run ./tools/cmd/validate-surface-crash-report --report reports/surface/crash-report.json" {
+		("go run ./tools/cmd/repo validate-surface-crash-report " +
+			"--report reports/surface/crash-report.json") {
 		t.Fatalf("validator command = %q", got.Validators[0].Command)
 	}
 	if got.Claims[0].Statement != "Surface crash reporting evidence is present." {
@@ -284,7 +285,7 @@ func contractJSON(t *testing.T, mutate func(map[string]any)) []byte {
 			map[string]any{
 				"id":   "surface-crash-report",
 				"kind": "go-command",
-				"command": ("go run ./tools/cmd/validate-surface-crash-report --report " +
+				"command": ("go run ./tools/cmd/repo validate-surface-crash-report --report " +
 					"reports/surface/crash-report.json"),
 			},
 		},

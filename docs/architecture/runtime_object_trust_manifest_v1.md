@@ -73,19 +73,19 @@ The repository state used for this decision is HEAD
 
 Observed facts:
 
-- `compiler/internal/format/tobj/object.go:13-16` implements TOBJ v7.
+- `compiler/ir/format/tobj/object.go:13-16` implements TOBJ v7.
 - `object.go:25-41` has `Code` and `Data`, but no `RData` or trusted origin.
 - `object.go:55-71` has six ordinary relocation kinds with serialized names.
 - `object.go:127-133` reads arbitrary files; `object.go:249-475` accepts v2-v7.
-- `compiler/internal/linker/linkcore/linkcore.go:63-86` trusts parsed objects and
+- `compiler/link/linker/linkcore/linkcore.go:63-86` trusts parsed objects and
   orders them by the serialized `Module` string.
 - `linkcore.go:88-133` merges code and data before applying ordinary relocs.
 - `linkcore.go:157-240` resolves relocs by serialized kind/name/addend.
-- `compiler/internal/cache/cache.go:28-43` does not bind an RTM digest.
+- `compiler/driver/cache/cache.go:28-43` does not bind an RTM digest.
 - `cache.go:61-95` returns a parsed cached TOBJ after metadata checks.
-- `compiler/internal/cache/lto_summary.go:62-64` makes the current summary an
+- `compiler/driver/cache/lto_summary.go:62-64` makes the current summary an
   evidence-only non-consumer for code generation and linking.
-- `compiler/internal/buildruntime/runtime_object_plan.go:25-77` selects runtime
+- `compiler/runtime/buildruntime/runtime_object_plan.go:25-77` selects runtime
   use but has no origin capability or exact runtime-object trust manifest.
 - `docs/architecture/object_contract_digest_table_v1.md:80-127` plans TOBJ v8,
   `RData`, per-object tables, lifecycle symbols, and native segment rules.
@@ -142,16 +142,16 @@ The selected design satisfies these non-negotiable constraints:
 | Path | Class | Role |
 | --- | --- | --- |
 | `docs/architecture/runtime_object_trust_manifest_v1.md` | New | This contract |
-| `compiler/internal/format/tobj/object.go` | Existing | TOBJ parser/writer |
-| `compiler/internal/linker/linkcore/linkcore.go` | Existing | Link/injection boundary |
-| `compiler/internal/cache/cache.go` | Existing | Ordinary-object cache |
-| `compiler/internal/cache/lto_summary.go` | Existing | LTO non-consumer boundary |
-| `compiler/internal/buildruntime/runtime_object_plan.go` | Existing | Runtime selection |
-| `compiler/internal/runtimeobjecttrust/manifest.go` | New | Strict binary verifier |
-| `compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go` | Generated | Pinned RTM |
-| `compiler/internal/runtimeobjecttrust/generated_denials_v1.go` | Generated | Denial RTMs |
-| `compiler/internal/linker/linkcore/runtime_trust.go` | New | Post-LTO injection |
-| `compiler/internal/buildruntime/runtime_trusted_units.go` | New | Internal producers |
+| `compiler/ir/format/tobj/object.go` | Existing | TOBJ parser/writer |
+| `compiler/link/linker/linkcore/linkcore.go` | Existing | Link/injection boundary |
+| `compiler/driver/cache/cache.go` | Existing | Ordinary-object cache |
+| `compiler/driver/cache/lto_summary.go` | Existing | LTO non-consumer boundary |
+| `compiler/runtime/buildruntime/runtime_object_plan.go` | Existing | Runtime selection |
+| `compiler/runtime/runtimeobjecttrust/manifest.go` | New | Strict binary verifier |
+| `compiler/runtime/runtimeobjecttrust/generated_linux_x64.go` | Generated | Pinned RTM |
+| `compiler/runtime/runtimeobjecttrust/generated_denials.go` | Generated | Denial RTMs |
+| `compiler/link/linker/linkcore/runtime_trust.go` | New | Post-LTO injection |
+| `compiler/runtime/buildruntime/runtime_trusted_units.go` | New | Internal producers |
 | `tools/cmd/generate-runtime-object-trust-manifest/` | New | Reproducible generator |
 | `tools/cmd/validate-runtime-object-trust-manifest/` | New | Output validator |
 | `docs/schemas/tetra.runtime-object-trust-manifest.v1.schema.json` | New | Inventory schema |
@@ -1930,12 +1930,12 @@ The implementation task creates these commands:
 ```bash
 go run ./tools/cmd/generate-runtime-object-trust-manifest \
   --target linux-x64 \
-  --out-go compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go \
+  --out-go compiler/runtime/runtimeobjecttrust/generated_linux_x64.go \
   --inventory docs/contracts/runtime/runtime-object-trust-manifest.v1.json
 
 go run ./tools/cmd/generate-runtime-object-trust-manifest \
   --denial-targets macos-x64,windows-x64,wasm32-wasi,wasm32-web \
-  --out-go compiler/internal/runtimeobjecttrust/generated_denials_v1.go
+  --out-go compiler/runtime/runtimeobjecttrust/generated_denials.go
 
 go run ./tools/cmd/validate-runtime-object-trust-manifest \
   --inventory docs/contracts/runtime/runtime-object-trust-manifest.v1.json \
@@ -2308,7 +2308,7 @@ The decision is implemented only when all gates pass:
 - all adversarial cases in section 20 pass;
 - inventory and both profile evidence files canonicalize and match output;
 - release evidence is from the same clean commit and same manifest digest;
-- `go test ./compiler/internal/runtimeobjecttrust/...` passes;
+- `go test ./compiler/runtime/runtimeobjecttrust/...` passes;
 - focused linker, cache, TOBJ, native-output, and Wasm tests pass;
 - repository `verify-docs`, `validate-manifest`, line-length, and diff checks pass.
 
@@ -2452,15 +2452,15 @@ ordering.
 
 These digests identify the exact source bytes inspected for this decision:
 
-- `compiler/internal/format/tobj/object.go`:
+- `compiler/ir/format/tobj/object.go`:
   `b159050fc5955ef638a0e7aeae7bef71f621468d802503fa0dcf41fc5b432317`;
-- `compiler/internal/linker/linkcore/linkcore.go`:
+- `compiler/link/linker/linkcore/linkcore.go`:
   `7a7079a477f2c6452b7ba8f3dd88e33eeae4bd3225bb6ad1d7c420d42b370693`;
-- `compiler/internal/cache/cache.go`:
+- `compiler/driver/cache/cache.go`:
   `f891986f65ac5f85de72ec59411d85de8e5650db0d4274b07f9da17aa71b57eb`;
-- `compiler/internal/cache/lto_summary.go`:
+- `compiler/driver/cache/lto_summary.go`:
   `764923b349ed3806f9519e1a7126b362fc9dbff48090f723b4a2748700e11af3`;
-- `compiler/internal/buildruntime/runtime_object_plan.go`:
+- `compiler/runtime/buildruntime/runtime_object_plan.go`:
   `51858f880fe4c44004cacb995941107658a29c553eed2a91bc968eae974c870e`;
 - `docs/architecture/object_contract_digest_table_v1.md`:
   `46fcb7f01b9344943f25b7a506ea86cc941cadc0ce4891780db8720fc144ee31`;

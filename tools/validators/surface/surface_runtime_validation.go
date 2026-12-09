@@ -208,63 +208,63 @@ func isSurfaceReferenceAppSource(source string) bool {
 	source = normalizeEvidencePath(source)
 	if strings.HasPrefix(
 		source,
-		"examples/surface/reference_core/surface_reference_",
+		"examples/apps/surface/reference_core/surface_reference_",
 	) &&
 		strings.HasSuffix(source, ".tetra") {
 		return true
 	}
 	if strings.HasPrefix(
 		source,
-		"examples/surface/reference_forms/surface_reference_",
+		"examples/apps/surface/reference_forms/surface_reference_",
 	) &&
 		strings.HasSuffix(source, ".tetra") {
 		return true
 	}
-	return (strings.Contains(source, "/examples/surface/reference_core/surface_reference_") ||
-		strings.Contains(source, "/examples/surface/reference_forms/surface_reference_")) &&
+	return (strings.Contains(source, "/examples/apps/surface/reference_core/surface_reference_") ||
+		strings.Contains(source, "/examples/apps/surface/reference_forms/surface_reference_")) &&
 		strings.HasSuffix(source, ".tetra")
 }
 
 func isBlockPaintValidationComponentApp(source string, process ProcessReport) bool {
 	return normalizeEvidencePath(
 		source,
-	) == "examples/surface/block_render/surface_block_paint_layers.tetra" &&
+	) == "examples/apps/surface/block_render/surface_block_paint_layers.tetra" &&
 		strings.Contains(normalizeEvidencePath(process.Path), "surface-block-paint")
 }
 
 func isSurfaceFlagshipControlCenterSource(source string) bool {
 	source = normalizeEvidencePath(source)
-	return source == "examples/surface/migration/surface_migration_tetra_control_center.tetra" ||
+	return source == "examples/apps/surface/migration/surface_migration_tetra_control_center.tetra" ||
 		strings.HasSuffix(
 			source,
-			"/examples/surface/migration/surface_migration_tetra_control_center.tetra",
+			"/examples/apps/surface/migration/surface_migration_tetra_control_center.tetra",
 		)
 }
 
 func isSurfaceMorphRenderedFlagshipSource(source string) bool {
 	source = normalizeEvidencePath(source)
-	return source == "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra" ||
+	return source == "examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra" ||
 		strings.HasSuffix(
 			source,
-			"/examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
+			"/examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
 		)
 }
 
 func isSurfaceMorphGuestDashboardSource(source string) bool {
 	source = normalizeEvidencePath(source)
-	return source == "examples/surface/morph_flagship/surface_morph_guest_dashboard.tetra" ||
+	return source == "examples/apps/surface/morph_flagship/surface_morph_guest_dashboard.tetra" ||
 		strings.HasSuffix(
 			source,
-			"/examples/surface/morph_flagship/surface_morph_guest_dashboard.tetra",
+			"/examples/apps/surface/morph_flagship/surface_morph_guest_dashboard.tetra",
 		)
 }
 
 func isSurfaceRuntimeWindowCounterSource(source string) bool {
 	source = normalizeEvidencePath(source)
-	return source == "examples/surface/runtime/surface_window_counter.tetra" ||
+	return source == "examples/apps/surface/runtime/surface_window_counter.tetra" ||
 		strings.HasSuffix(
 			source,
-			"/examples/surface/runtime/surface_window_counter.tetra",
+			"/examples/apps/surface/runtime/surface_window_counter.tetra",
 		)
 }
 
@@ -616,7 +616,7 @@ func validateBrowserReleaseEvidence(report Report) []string {
 			issues,
 			fmt.Sprintf(
 				("browser release source path must match "+
-					"examples/surface/release/surface_release_form.tetra, got %q"),
+					"examples/apps/surface/release/surface_release_form.tetra, got %q"),
 				report.Source,
 			),
 		)
@@ -765,7 +765,7 @@ func validateBrowserSurfaceEvidence(report Report) []string {
 			issues,
 			fmt.Sprintf(
 				("browser_surface source path must match "+
-					"examples/surface/release/surface_release_form.tetra, got %q"),
+					"examples/apps/surface/release/surface_release_form.tetra, got %q"),
 				browser.Source,
 			),
 		)

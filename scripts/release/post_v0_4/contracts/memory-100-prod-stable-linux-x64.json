@@ -211,7 +211,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/memory-fuzz-short",
+        "./tools/cmd/repo", "memory-fuzz-short",
         "--tier",
         "1",
         "--report-dir",
@@ -241,7 +241,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-memory-fuzz-oracle",
+        "./tools/cmd/repo", "validate-memory-fuzz-oracle",
         "--report",
         "\"$REPORT_DIR/memory-fuzz/memory-fuzz-oracle.json\"",
         "--artifact-dir",
@@ -355,7 +355,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--write",
         "--root",
         "\"$REPORT_DIR\"",
@@ -382,7 +382,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--manifest",
         "\"$REPORT_DIR/artifact-hashes.json\""
       ],
@@ -404,7 +404,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-memory-100-prod-stable",
+        "./tools/cmd/repo", "validate-memory-100-prod-stable",
         "--report-dir",
         "\"$REPORT_DIR\"",
         "--current-git-head",
@@ -706,7 +706,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-memory-production",
+        "./tools/cmd/repo", "validate-memory-production",
         "--report",
         "\"$REPORT_DIR/memory-production/memory-production-linux-x64.json\"",
         "--manifest",
@@ -723,7 +723,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-ram-contract-release",
+        "./tools/cmd/repo", "validate-ram-contract-release",
         "--report-dir",
         "\"$REPORT_DIR/ram-contract\"",
         "--current-git-head",
@@ -736,7 +736,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-memory-islands-surface-production",
+        "./tools/cmd/repo", "validate-memory-islands-surface-production",
         "--report-dir",
         "\"$REPORT_DIR/integrated\"",
         "--current-git-head",
@@ -749,7 +749,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-memory-fuzz-oracle",
+        "./tools/cmd/repo", "validate-memory-fuzz-oracle",
         "--report",
         "\"$REPORT_DIR/memory-fuzz/memory-fuzz-oracle.json\"",
         "--artifact-dir",
@@ -764,7 +764,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--manifest",
         "\"$REPORT_DIR/artifact-hashes.json\""
       ]
@@ -775,7 +775,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-memory-100-prod-stable",
+        "./tools/cmd/repo", "validate-memory-100-prod-stable",
         "--report-dir",
         "\"$REPORT_DIR\"",
         "--current-git-head",

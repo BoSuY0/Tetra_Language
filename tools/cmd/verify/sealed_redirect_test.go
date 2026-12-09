@@ -22,7 +22,7 @@ func TestVerifyRedirectDoesNotUnsealSource(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(out)) != "ro=true" {
 		t.Fatal("verify image is not read-only")
 	}
-	path := filepath.Join(root, "compiler", "internal", "cache", ".verify-write-probe")
+	path := filepath.Join(root, "compiler", "driver", "cache", ".verify-write-probe")
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if file != nil {
 		_ = file.Close()

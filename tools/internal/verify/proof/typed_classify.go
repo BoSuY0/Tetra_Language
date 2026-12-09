@@ -37,7 +37,7 @@ func processField(name string) bool {
 }
 
 func observerClass(dir, name string) string {
-	if dir == "compiler/internal/testkit" {
+	if dir == "compiler/tests/testkit" {
 		switch name {
 		case "RequireNativeLightSoakV19":
 			return "soak"
@@ -597,7 +597,7 @@ func reflectedFunctionPointer(
 func launcherEnvironmentExempt(pkg *typedPackage, node ast.Node) bool {
 	fn, ok := node.(*ast.FuncDecl)
 	if !ok || fn.Recv != nil || fn.Name.Name != "nativeRSSFilterLauncherWithProgramV7" ||
-		plainImport(pkg.meta.ImportPath) != "tetra_language/compiler/internal/testkit" ||
+		plainImport(pkg.meta.ImportPath) != "tetra_language/compiler/tests/testkit" ||
 		pkg.fset == nil {
 		return false
 	}
@@ -850,7 +850,7 @@ func walkReflectionType(t types.Type, seen map[types.Type]bool,
 	if named, ok := t.(*types.Named); ok {
 		if named.Obj().Pkg() != nil {
 			pkg, name := named.Obj().Pkg().Path(), named.Obj().Name()
-			if pkg == "tetra_language/compiler/internal/buildapi" &&
+			if pkg == "tetra_language/compiler/driver/buildapi" &&
 				(name == "BuildStats" || name == "BuildOptions") {
 				return true, true
 			}

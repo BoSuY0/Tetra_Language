@@ -78,7 +78,7 @@ JSON
 }
 
 validate_blocked_summary() {
-  go run ./tools/cmd/validate-release-gate-summary \
+  go run ./tools/cmd/repo validate-release-gate-summary \
     --summary "$report_dir/summary.json" \
     --report-dir "$report_dir" \
     --expected-version "$release_version" \
@@ -87,11 +87,11 @@ validate_blocked_summary() {
 }
 
 write_blocked_release_state() {
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --expected-version "$release_version" \
     --format=json \
     --report-dir "$report_dir" > "$report_dir/artifacts/release-state.json" || true
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --expected-version "$release_version" \
     --format=text \
     --report-dir "$report_dir" > "$report_dir/artifacts/release-state.txt" || true
@@ -117,7 +117,7 @@ write_blocked_readiness_blockers() {
   ]
 }
 JSON
-  go run ./tools/cmd/validate-v0-4-readiness-blockers \
+  go run ./tools/cmd/repo validate-v0-4-readiness-blockers \
     --artifact "$report_dir/artifacts/readiness-blockers.json" \
     --report-dir "$report_dir" \
     --expected-version "$release_version"
@@ -146,17 +146,17 @@ write_blocked_residual_risks() {
   ]
 }
 JSON
-  go run ./tools/cmd/validate-residual-risks \
+  go run ./tools/cmd/repo validate-residual-risks \
     --artifact "$report_dir/artifacts/residual-risks.json" \
     --expected-version "$release_version"
 }
 
 write_blocked_artifact_hashes() {
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --write \
     --root "$report_dir" \
     --out "$report_dir/artifact-hashes.json"
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --manifest "$report_dir/artifact-hashes.json"
 }
 
@@ -289,7 +289,7 @@ write_final_summary() {
 }
 
 validate_final_summary() {
-  go run ./tools/cmd/validate-release-gate-summary \
+  go run ./tools/cmd/repo validate-release-gate-summary \
     --summary "$report_dir/summary.json" \
     --report-dir "$report_dir" \
     --expected-version "$release_version" \
@@ -316,10 +316,10 @@ write_security_review_hash() {
 }
 
 write_artifact_hashes() {
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --write \
     --root "$report_dir" \
     --out "$report_dir/artifact-hashes.json"
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --manifest "$report_dir/artifact-hashes.json"
 }

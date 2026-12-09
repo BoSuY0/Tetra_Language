@@ -367,13 +367,13 @@
     },
     {
       "name": "dogfood_cli",
-      "src_path": "examples/projects/dogfood_cli/src/main.tetra",
+      "src_path": "examples/cli/projects/dogfood_cli/src/main.tetra",
       "target_group": "native",
       "expected_exit": 0
     },
     {
       "name": "dogfood_actor_task",
-      "src_path": "examples/projects/dogfood_actor_task/src/main.tetra",
+      "src_path": "examples/cli/projects/dogfood_actor_task/src/main.tetra",
       "target_group": "native",
       "expected_exit": 0
     }
@@ -432,27 +432,27 @@
       "reason": "not part of linux-x64 smoke profile"
     },
     {
-      "src_path": "examples/projects/dogfood_wasi/src/main.tetra",
+      "src_path": "examples/cli/projects/dogfood_wasi/src/main.tetra",
       "reason": "not part of linux-x64 smoke profile"
     },
     {
-      "src_path": "examples/projects/dogfood_web_ui/src/main.tetra",
+      "src_path": "examples/cli/projects/dogfood_web_ui/src/main.tetra",
       "reason": "not part of linux-x64 smoke profile"
     },
     {
-      "src_path": "examples/projects/eco_dogfood/src/main.tetra",
+      "src_path": "examples/cli/projects/eco_dogfood/src/main.tetra",
       "reason": "not part of linux-x64 smoke profile"
     },
     {
-      "src_path": "examples/projects/hello_t4/Capsule.t4",
+      "src_path": "examples/cli/projects/hello_t4/Capsule.t4",
       "reason": "not part of linux-x64 smoke profile"
     },
     {
-      "src_path": "examples/projects/hello_t4/src/main.t4",
+      "src_path": "examples/cli/projects/hello_t4/src/main.t4",
       "reason": "not part of linux-x64 smoke profile"
     },
     {
-      "src_path": "examples/projects/hello_t4/tests/main_test.t4",
+      "src_path": "examples/cli/projects/hello_t4/tests/main_test.t4",
       "reason": "not part of linux-x64 smoke profile"
     },
     {

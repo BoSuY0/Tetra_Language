@@ -5,9 +5,9 @@ Status: current-branch P24.0 audit artifact for schema
 
 Primary sources:
 
-- `docs/spec/capabilities.md`
-- `docs/spec/effects_capabilities_privacy_v1.md`
-- `docs/spec/eco_publishing_v1.md`
+- `docs/spec/runtime/capabilities.md`
+- `docs/spec/runtime/effects_capabilities_privacy_v1.md`
+- `docs/spec/policy/eco_publishing_v1.md`
 
 ## Capability Types
 
@@ -52,42 +52,42 @@ Primary sources:
 - Rule: canonical names include `actors`, `alloc`, `budget`, `capability`,
   `control`, `io`, `islands`, `link`, `mem`, `mmio`, `privacy`, `runtime`,
   `capsule.io`, and `capsule.mem`.
-- Evidence: `docs/spec/effects_capabilities_privacy_v1.md`.
+- Evidence: `docs/spec/runtime/effects_capabilities_privacy_v1.md`.
 
 ### Capability Alias Spelling
 
 - Rule: `cap.io` aliases `io`, and `cap.mem` aliases `mem`, only as accepted
   `uses` spelling.
-- Evidence: `docs/spec/effects_capabilities_privacy_v1.md`.
+- Evidence: `docs/spec/runtime/effects_capabilities_privacy_v1.md`.
 
 ### Capsule Permission Keys
 
 - Rule: `capsule.io` and `capsule.mem` are permission keys, not effect aliases.
-- Evidence: `docs/spec/effects_capabilities_privacy_v1.md`.
+- Evidence: `docs/spec/runtime/effects_capabilities_privacy_v1.md`.
 
 ### Uses Does Not Create Tokens
 
 - Rule: declaring `uses mem` or `uses io` does not create `cap.mem` or
   `cap.io`.
-- Evidence: `docs/spec/capabilities.md`.
+- Evidence: `docs/spec/runtime/capabilities.md`.
 
 ### Attenuation Groups
 
 - Rule: capability attenuation checks apply when a function declares groups
   such as `effects.cap.mem`, `effects.cap.io`, or `effects.all`.
-- Evidence: `docs/spec/effects_capabilities_privacy_v1.md`.
+- Evidence: `docs/spec/runtime/effects_capabilities_privacy_v1.md`.
 
 ### Public Metadata Drift
 
 - Rule: stable `lib/core` modules carry `// Effects:` metadata, and docs
   verification fails if public `uses` declarations drift.
-- Evidence: `docs/spec/effects_capabilities_privacy_v1.md`.
+- Evidence: `docs/spec/runtime/effects_capabilities_privacy_v1.md`.
 
 ## Eco Permission Surface
 
 ### Capsule Manifest
 
-- Evidence: `tetra.capsule.v1` fields in `docs/spec/eco_publishing_v1.md`.
+- Evidence: `tetra.capsule.v1` fields in `docs/spec/policy/eco_publishing_v1.md`.
 - Boundary: local manifest parsing and compatibility; not remote registry
   identity.
 
@@ -168,7 +168,7 @@ go test ./cli/... ./tools/... \
   -count=1
 
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-go run ./tools/cmd/verify-docs \
+go run ./tools/cmd/repo verify-docs \
   --manifest docs/generated/manifest.json
 ```
 

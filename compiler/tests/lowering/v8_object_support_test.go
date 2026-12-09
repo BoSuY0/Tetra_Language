@@ -2,7 +2,7 @@ package compiler_test
 
 import (
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/format/tobj"
+	"tetra_language/compiler/ir/format/tobj"
 )
 
 func writeLoweringObjectV8ForTest(path string, object *compiler.Object) error {

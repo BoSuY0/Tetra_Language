@@ -905,9 +905,9 @@ func writeOptimizerArtifact(outDir string) (string, error) {
 		"schema": "tetra.local_benchmark.optimizer_validation_metadata.v1",
 		"status": "current_supported_subset",
 		"artifacts": []string{
-			"compiler/compiler_evidence_gates.go",
-			"compiler/internal/opt/opt_core.go",
-			"compiler/internal/validation/validation.go",
+			"compiler/driver/compiler_evidence_gates.go",
+			"compiler/opt/passes/opt_core.go",
+			"compiler/ir/validation/validation.go",
 		},
 		"non_claim": ("optimizer validation metadata is current supported-subset " +
 			"evidence, not exhaustive optimizer completeness"),

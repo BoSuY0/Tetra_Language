@@ -32,7 +32,7 @@ Concrete completion for this Linux-only profile means:
   - **Status:** pass
 
 - **Requirement:** Linux smoke report validation
-  - **Evidence:** `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report
+  - **Evidence:** `go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report
     /tmp/tetra-v0.3-linux-runtime-smoke.json` exited 0.
   - **Status:** pass
 
@@ -52,7 +52,7 @@ Concrete completion for this Linux-only profile means:
   - **Status:** pass
 
 - **Requirement:** Docs verification
-  - **Evidence:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json` exited 0
+  - **Evidence:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json` exited 0
     after Linux-only status updates.
   - **Status:** pass
 

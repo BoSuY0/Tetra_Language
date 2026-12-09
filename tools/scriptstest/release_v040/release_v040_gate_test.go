@@ -41,32 +41,32 @@ func TestReleaseV040GateUsesDedicatedReadinessPreflight(t *testing.T) {
 		`parallel-production-linux-x64-smoke.sh`,
 		`compiler-production-linux-x64-smoke.sh`,
 		`TETRA_SECURITY_REVIEW_SIGNOFF`,
-		`go run ./tools/cmd/validate-v0-4-readiness`,
+		`go run ./tools/cmd/repo validate-v0-4-readiness`,
 		`run_step "validate memory production"`,
-		`go run ./tools/cmd/validate-memory-production`,
+		`go run ./tools/cmd/repo validate-memory-production`,
 		`--report "$report_dir/artifacts/memory-production-linux-x64.json"`,
 		`run_step "validate parallel production"`,
-		`go run ./tools/cmd/validate-parallel-production`,
+		`go run ./tools/cmd/repo validate-parallel-production`,
 		`--report "$report_dir/artifacts/parallel-production-linux-x64.json"`,
 		`run_step "validate compiler production"`,
-		`go run ./tools/cmd/validate-compiler-production`,
+		`go run ./tools/cmd/repo validate-compiler-production`,
 		`--report "$report_dir/artifacts/compiler-production-linux-x64.json"`,
 		`check_techempower_reports`,
 		`docs/benchmarks/techempower_local_smoke_skip_db_report.json`,
 		`docs/benchmarks/techempower_scram_single_query_local_report.json`,
 		`docs/benchmarks/techempower_scram_single_query_matrix_local_report.json`,
 		`docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json`,
-		`go run ./tools/cmd/validate-techempower-report --report "$report" --allow-skip-db`,
-		`go run ./tools/cmd/validate-techempower-report --report "$report"`,
+		`go run ./tools/cmd/repo validate-techempower-report --report "$report" --allow-skip-db`,
+		`go run ./tools/cmd/repo validate-techempower-report --report "$report"`,
 		`run_step "techempower report schemas" check_techempower_reports`,
 		`run_step "completion audit validation"`,
-		`go run ./tools/cmd/validate-v0-4-completion-audit`,
+		`go run ./tools/cmd/repo validate-v0-4-completion-audit`,
 		`--audit docs/release/v0_4/v0_4_0_completion_audit.md`,
 		`--expected-status achieved`,
-		`go run ./tools/cmd/validate-release-gate-summary`,
-		`go run ./tools/cmd/validate-v0-4-readiness-blockers`,
-		`go run ./tools/cmd/validate-residual-risks`,
-		`go run ./tools/cmd/validate-artifact-hashes`,
+		`go run ./tools/cmd/repo validate-release-gate-summary`,
+		`go run ./tools/cmd/repo validate-v0-4-readiness-blockers`,
+		`go run ./tools/cmd/repo validate-residual-risks`,
+		`go run ./tools/cmd/repo validate-artifact-hashes`,
 		`--expected-artifact "$release_artifact"`,
 		`--expected-command "$release_gate_command"`,
 		`--expected-version "$release_version"`,
@@ -127,7 +127,7 @@ esac
 	}
 	goTool := `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$*" == run\ ./tools/cmd/validate-v0-4-readiness-blockers* ]]; then
+if [[ "$*" == run\ ./tools/internal/repocmd/validate-v0-4-readiness-blockers* ]]; then
   exit 0
 fi
 if [[ "$*" == run\ ./cli/cmd/tetra\ features* ]]; then
@@ -138,25 +138,25 @@ if [[ "$*" == run\ ./cli/cmd/tetra\ targets* ]]; then
   printf '{"targets":[]}\n'
   exit 0
 fi
-if [[ "$*" == run\ ./tools/cmd/validate-residual-risks* ]]; then
+if [[ "$*" == run\ ./tools/internal/repocmd/validate-residual-risks* ]]; then
   exit 0
 fi
-if [[ "$*" == run\ ./tools/cmd/validate-v0-4-readiness* ]]; then
+if [[ "$*" == run\ ./tools/internal/repocmd/validate-v0-4-readiness* ]]; then
   echo "fake readiness failure" >&2
   exit 1
 fi
-if [[ "$*" == run\ ./tools/cmd/validate-release-gate-summary* ]]; then
+if [[ "$*" == run\ ./tools/internal/repocmd/validate-release-gate-summary* ]]; then
   exit 0
 fi
-if [[ "$*" == run\ ./tools/cmd/validate-release-state*--format=json* ]]; then
+if [[ "$*" == run\ ./tools/internal/repocmd/validate-release-state*--format=json* ]]; then
   printf '{"schema":"tetra.release-state.v1alpha1","status":"fail","expected_version":"v0.4.0"}\n'
   exit 0
 fi
-if [[ "$*" == run\ ./tools/cmd/validate-release-state*--format=text* ]]; then
+if [[ "$*" == run\ ./tools/internal/repocmd/validate-release-state*--format=text* ]]; then
   printf 'status: fail\nexpected version: v0.4.0\n'
   exit 0
 fi
-if [[ "$*" == run\ ./tools/cmd/validate-artifact-hashes*--write* ]]; then
+if [[ "$*" == run\ ./tools/internal/repocmd/validate-artifact-hashes*--write* ]]; then
   out=""
   prev=""
   for arg in "$@"; do
@@ -185,7 +185,7 @@ if [[ "$*" == run\ ./tools/cmd/validate-artifact-hashes*--write* ]]; then
 JSON
   exit 0
 fi
-if [[ "$*" == run\ ./tools/cmd/validate-artifact-hashes*--manifest* ]]; then
+if [[ "$*" == run\ ./tools/internal/repocmd/validate-artifact-hashes*--manifest* ]]; then
   exit 0
 fi
 echo "unexpected go command: $*" >&2

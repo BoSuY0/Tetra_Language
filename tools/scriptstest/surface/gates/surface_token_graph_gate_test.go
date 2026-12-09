@@ -53,7 +53,7 @@ func TestSurfaceMorphGateRunsTokenGraphContractValidator(t *testing.T) {
 
 	for _, want := range []string{
 		`gate_contract="scripts/release/surface/contracts/morph-gate.json"`,
-		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+		("go run ./tools/cmd/repo run-gate --contract \"$gate_contract\" --re" +
 			"port-dir \"$report_dir_arg\" --dry-run >/dev/null"),
 		`"token_graph_contract": "docs/spec/surface/surface_token_graph_contract.json"`,
 		`"token_graph_validator": "validate-surface-token-graph"`,
@@ -71,7 +71,7 @@ func TestSurfaceMorphGateRunsTokenGraphContractValidator(t *testing.T) {
 	assertOrderedFragments(
 		t,
 		text,
-		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+		("go run ./tools/cmd/repo run-gate --contract \"$gate_contract\" --re" +
 			"port-dir \"$report_dir_arg\" --dry-run >/dev/null"),
 		`surface_release_require_fresh_report_dir "$report_dir_arg"`,
 		("bash scripts/release/surface/surface-headless-morph-smoke.sh -" +
@@ -109,12 +109,12 @@ func TestSurfaceMorphGatePublishesRecipeAuthoringEvidence(t *testing.T) {
 		`"recipe_authoring_validator": "validate-surface-morph-report"`,
 		`"recipe_expansion_report": "headless/surface-headless-morph.json#morph.recipe_expansions"`,
 		`"recipe_count": 19`,
-		`"examples/surface/morph_core/surface_morph_command_palette.tetra"`,
-		`"examples/surface/morph_core/surface_morph_project_dashboard.tetra"`,
-		`"examples/surface/morph_core/surface_morph_settings.tetra"`,
-		`"examples/surface/morph_core/surface_morph_editor_shell.tetra"`,
-		`"examples/surface/morph_core/surface_morph_glass_panel.tetra"`,
-		`"examples/surface/morph_core/surface_morph_studio_shell.tetra"`,
+		`"examples/apps/surface/morph_core/surface_morph_command_palette.tetra"`,
+		`"examples/apps/surface/morph_core/surface_morph_project_dashboard.tetra"`,
+		`"examples/apps/surface/morph_core/surface_morph_settings.tetra"`,
+		`"examples/apps/surface/morph_core/surface_morph_editor_shell.tetra"`,
+		`"examples/apps/surface/morph_core/surface_morph_glass_panel.tetra"`,
+		`"examples/apps/surface/morph_core/surface_morph_studio_shell.tetra"`,
 	} {
 		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface Morph gate missing recipe authoring detail %q", want)

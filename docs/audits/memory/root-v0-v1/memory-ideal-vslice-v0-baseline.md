@@ -39,7 +39,7 @@ All required baseline documents exist in the live checkout:
 
 ### Report Schema
 
-- Document: `docs/spec/memory_report_schema_v1.md`.
+- Document: `docs/spec/memory/memory_report_schema_v1.md`.
 - A0-lite role: memory report projection schema and validator invariants.
 
 ### Design Law
@@ -56,7 +56,7 @@ ls \
   docs/audits/memory-production-core-v1-nonclaims.md \
   docs/audits/memory-production-core-v1-supported-surface.md \
   docs/audits/memory-production-core-v1-gap-map.md \
-  docs/spec/memory_report_schema_v1.md \
+  docs/spec/memory/memory_report_schema_v1.md \
   docs/design/memory_production_core_v1.md
 ```
 
@@ -77,7 +77,7 @@ Result: all seven paths were present.
 - Status: validated.
 - Evidence: `docs/design/memory_production_core_v1.md:12` says reports must not
   reconstruct facts the compiler did not own.
-- Evidence: `docs/spec/memory_report_schema_v1.md:5` says the report is a
+- Evidence: `docs/spec/memory/memory_report_schema_v1.md:5` says the report is a
   projection and not a source of truth.
 
 ### Unsafe Unknown Boundary
@@ -85,7 +85,7 @@ Result: all seven paths were present.
 - Status: validated.
 - Evidence: `docs/design/memory_production_core_v1.md:27` rejects
   unsafe-to-safe promotion.
-- Evidence: `docs/spec/memory_report_schema_v1.md:171` rejects safe provenance
+- Evidence: `docs/spec/memory/memory_report_schema_v1.md:171` rejects safe provenance
   paired with `unsafe_unknown`.
 
 ### Safe Metadata Assignment

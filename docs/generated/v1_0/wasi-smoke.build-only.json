@@ -36,7 +36,7 @@
     },
     {
       "name": "dogfood_wasi",
-      "src_path": "examples/projects/dogfood_wasi/src/main.tetra",
+      "src_path": "examples/cli/projects/dogfood_wasi/src/main.tetra",
       "out_path": "/tmp/tmp.808HAvKJZ7/wasm32-wasi-build-only-artifacts/dogfood_wasi.wasm",
       "expected_exit": 0,
       "ran": false,
@@ -44,7 +44,7 @@
     },
     {
       "name": "dogfood_web_ui",
-      "src_path": "examples/projects/dogfood_web_ui/src/main.tetra",
+      "src_path": "examples/cli/projects/dogfood_web_ui/src/main.tetra",
       "out_path": "/tmp/tmp.808HAvKJZ7/wasm32-wasi-build-only-artifacts/dogfood_web_ui.wasm",
       "expected_exit": 0,
       "ran": false,

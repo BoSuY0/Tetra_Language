@@ -43,11 +43,11 @@ must reject unsupported schemas instead of accepting unknown shape drift.
 ## Manifest
 
 Generated manifest changes must be regenerated from the same branch state and
-validated with `tools/cmd/validate-manifest`. Breaking manifest changes require
+validated with `tools/internal/repocmd/validate-manifest`. Breaking manifest changes require
 release notes and migration instructions for downstream tooling.
 
 ## API Diff
 
-`docs/spec/api_diff_policy.md` remains the API review source of truth. Removed
+`docs/spec/policy/api_diff_policy.md` remains the API review source of truth. Removed
 or changed API entries are `breaking_requires_review`, and release gates stay in
 `--enforce no-change` mode until versioned API compatibility rules exist.

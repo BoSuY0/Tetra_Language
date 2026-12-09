@@ -4,14 +4,14 @@ import (
 	"runtime"
 	"testing"
 
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestFlowFixedPointActorTaskBoundedStressConverges(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	path := testkit.RepoPath(t, "examples", "tasks", "task_bounded_stress.tetra")
+	path := testkit.RepoPath(t, "examples", "actors", "tasks", "task_bounded_stress.tetra")
 	stdout, exitCode := buildActorTaskStressFile(t, path)
 	if stdout != "" {
 		t.Fatalf("stdout mismatch: %q", stdout)
@@ -25,7 +25,7 @@ func TestFlowFixedPointActorTaskBoundedStressDeterministic(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	path := testkit.RepoPath(t, "examples", "tasks", "task_bounded_stress.tetra")
+	path := testkit.RepoPath(t, "examples", "actors", "tasks", "task_bounded_stress.tetra")
 	for i := 0; i < 3; i++ {
 		stdout, exitCode := buildActorTaskStressFile(t, path)
 		if stdout != "" {

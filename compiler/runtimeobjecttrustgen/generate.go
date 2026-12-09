@@ -4,11 +4,11 @@ import (
 	"crypto/sha256"
 	"fmt"
 
-	"tetra_language/compiler/internal/buildruntime/memrt"
-	buildruntime "tetra_language/compiler/internal/buildruntime/trustedunits"
-	"tetra_language/compiler/internal/format/tobj"
-	"tetra_language/compiler/internal/runtimeobjecttrust"
-	"tetra_language/compiler/internal/version"
+	"tetra_language/compiler/driver/version"
+	"tetra_language/compiler/ir/format/tobj"
+	"tetra_language/compiler/runtime/buildruntime/memrt"
+	buildruntime "tetra_language/compiler/runtime/buildruntime/trustedunits"
+	"tetra_language/compiler/runtime/runtimeobjecttrust"
 )
 
 type BundleV1 struct {
@@ -38,7 +38,6 @@ func BuildBundleV1(root string) (BundleV1, error) {
 			"compiler/cmd/generate-runtime-object-trust-manifest-internal/main.go",
 			"docs/architecture/object_contract_digest_table_v1.md",
 			"docs/architecture/runtime_object_trust_manifest_v1.md",
-			"tools/cmd/generate-runtime-object-trust-manifest/main.go",
 		},
 	)
 	if err != nil {
@@ -153,7 +152,7 @@ func BuildBundleV1(root string) (BundleV1, error) {
 }
 
 func linkerSourceRecordsV1(root string) ([]SourceRecordV1, error) {
-	return collectSourceRecordsV1(root, "./compiler/internal/linker", nil)
+	return collectSourceRecordsV1(root, "./compiler/link/linker", nil)
 }
 
 func buildLinuxManifestV1(

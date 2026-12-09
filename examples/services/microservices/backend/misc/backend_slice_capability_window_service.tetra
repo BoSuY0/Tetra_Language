@@ -1,0 +1,100 @@
+// Backend slice/capability window microservice smoke.
+module examples.services.microservices.backend.misc.backend_slice_capability_window_service
+
+import lib.core.capability as capability
+import lib.core.slices as slices
+
+func slice_values_status(
+    weights_sum: Int,
+    weighted_sum: Int,
+    empty_ints_sum: Int,
+    empty_ints_weighted_sum: Int,
+    bytes_sum: Int,
+    empty_bytes_sum: Int
+) -> Int:
+    if weights_sum != 20:
+        return 1
+    if weighted_sum != 72:
+        return 2
+    if empty_ints_sum != 0 || empty_ints_weighted_sum != 0:
+        return 3
+    if bytes_sum != 256:
+        return 4
+    if empty_bytes_sum != 0:
+        return 5
+    return 0
+
+func slice_capability_window_status() -> Int
+uses alloc, islands, mem:
+    island(160) as isl:
+        var weights: []i32 = core.island_make_i32(isl, 4)
+        weights[0] = -2
+        weights[1] = 4
+        weights[2] = 6
+        weights[3] = 12
+        var empty_ints: []i32 = core.island_make_i32(isl, 0)
+        var bytes: []u8 = core.island_make_u8(isl, 4)
+        bytes[0] = 1
+        bytes[1] = 2
+        bytes[2] = 3
+        bytes[3] = 250
+        var empty_bytes: []u8 = core.island_make_u8(isl, 0)
+        return slice_values_status(
+            slices.sum_i32(weights),
+            slices.weighted_sum_i32(weights),
+            slices.sum_i32(empty_ints),
+            slices.weighted_sum_i32(empty_ints),
+            slices.sum_u8(bytes),
+            slices.sum_u8(empty_bytes)
+        )
+    return 99
+
+func backend_capability_window_status(
+    slice_status: Int,
+    stored: Int,
+    loaded: Int,
+    written: Int,
+    observed: Int
+) -> Int:
+    if slice_status != 0:
+        return slice_status
+    if stored != 4096 || loaded != 4096 || written != 17 || observed != 17:
+        return 6
+    return 0
+
+func run_with_raw_memory() -> Int throws raw.AllocateError
+uses alloc, capability, io, islands, mem, mmio:
+    let slice_status: Int = slice_capability_window_status()
+    unsafe:
+        let mem_cap: cap.mem = capability.mem()
+        let io_cap: cap.io = capability.io()
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(mem_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 16),
+            raw_allocator_1,
+            mem_cap
+        )
+        let mem_ptr: ptr = core.borrow_raw(raw_allocation_1)
+        let raw_allocator_2: raw.Allocator = core.memrt_allocator(mem_cap)
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 16),
+            raw_allocator_2,
+            mem_cap
+        )
+        let io_ptr: ptr = core.borrow_raw(raw_allocation_2)
+        let stored: Int = core.store_i32(mem_ptr, 4096, mem_cap)
+        let loaded: Int = core.load_i32(mem_ptr, mem_cap)
+        let written: Int = core.mmio_write_i32(io_ptr, 17, io_cap)
+        let observed: Int = core.mmio_read_i32(io_ptr, io_cap)
+        return backend_capability_window_status(slice_status, stored, loaded, written, observed)
+    return 99
+
+func main() -> Int
+uses alloc, capability, io, islands, mem, mmio:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

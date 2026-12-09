@@ -12,9 +12,9 @@ import (
 	"strings"
 	"tetra_language/internal/strictjson"
 
-	memoryfacts "tetra_language/compiler/internal/memoryfacts"
-	runtimeabi "tetra_language/compiler/internal/runtimeabi"
-	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
+	memoryfacts "tetra_language/compiler/ir/memoryfacts"
+	runtimeabi "tetra_language/compiler/runtime/runtimeabi"
+	"tetra_language/tools/evidenceenvelope"
 )
 
 const reportSchemaV2 = "tetra.memory-report.v2"

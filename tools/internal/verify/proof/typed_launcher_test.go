@@ -23,7 +23,7 @@ func TestTypedLauncherSourceDigest(t *testing.T) {
 	}
 	function := strings.TrimSpace(string(original[start:]))
 	root := t.TempDir()
-	dir := filepath.Join(root, "compiler", "internal", "testkit")
+	dir := filepath.Join(root, "compiler", "tests", "testkit")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestTypedLauncherSourceDigest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := scan.Classify("./compiler/internal/testkit/TestLauncher")
+			got := scan.Classify("./compiler/tests/testkit/TestLauncher")
 			if got.Complete != tc.complete || !tc.complete && !strings.Contains(got.Reason, "Environ") {
 				t.Fatalf("classification = %+v", got)
 			}

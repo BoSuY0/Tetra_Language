@@ -29,7 +29,7 @@ remains unchanged. There is no privacy exception or supplemental Symbol field.
 The compiler must derive the contract from the actual checked, monomorphized
 named source function. It must use the unchanged `ProjectFunctionContractV1`
 and `ValidateFunctionContractV1` implementations in
-`compiler/internal/semantics/model/function_contract.go`. Schema must equal
+`compiler/sema/semantics/model/function_contract.go`. Schema must equal
 `tetra.semantic.function-contract.v4`. A supplied FuncSig, checked annotation,
 digest, object, source-origin list or cached function alone cannot prove source
 origin.

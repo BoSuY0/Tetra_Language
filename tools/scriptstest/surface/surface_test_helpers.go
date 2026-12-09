@@ -28,7 +28,7 @@ func currentReleaseVersion(t *testing.T) string {
 	t.Helper()
 
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "compiler", "internal", "version", "version.go"),
+		filepath.Join(repoRoot(t), "compiler", "driver", "version", "version.go"),
 	)
 	if err != nil {
 		t.Fatalf("read version.go: %v", err)

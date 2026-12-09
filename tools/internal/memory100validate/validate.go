@@ -427,23 +427,23 @@ var requiredMemory100Commands = map[string]string{
 	"memory-production-gate": "memory-production-linux-x64-smoke.sh",
 	"ram-contract-gate":      "ram-contract-linux-x64-smoke.sh",
 	"integrated-gate":        "memory-islands-surface-production-gate.sh",
-	"memory-fuzz-short":      "go run ./tools/cmd/memory-fuzz-short",
-	"memory-fuzz-validator":  "go run ./tools/cmd/validate-memory-fuzz-oracle",
+	"memory-fuzz-short":      "go run ./tools/cmd/repo memory-fuzz-short",
+	"memory-fuzz-validator":  "go run ./tools/cmd/repo validate-memory-fuzz-oracle",
 	"docs-claim-policy":      "verify-docs",
 	"artifact-hashes-write":  "validate-artifact-hashes --write",
 	"memory-100-validator":   "validate-memory-100-prod-stable",
 }
 
 var requiredMemory100MemoryReleaseCommands = map[string]string{
-	"memory-production-smoke":     "go run ./tools/cmd/memory-production-smoke",
+	"memory-production-smoke":     "go run ./tools/cmd/repo memory-production-smoke",
 	"target-report":               "go run ./cli/cmd/tetra targets",
-	"validate-targets":            "go run ./tools/cmd/validate-targets",
-	"memory-fuzz-short":           "go run ./tools/cmd/memory-fuzz-short",
-	"validate-memory-fuzz-oracle": "go run ./tools/cmd/validate-memory-fuzz-oracle",
+	"validate-targets":            "go run ./tools/cmd/repo validate-targets",
+	"memory-fuzz-short":           "go run ./tools/cmd/repo memory-fuzz-short",
+	"validate-memory-fuzz-oracle": "go run ./tools/cmd/repo validate-memory-fuzz-oracle",
 	"ram-contract-gate":           "ram-contract-linux-x64-smoke.sh",
-	"island-proof-verifier":       "go run ./tools/cmd/validate-island-proof",
-	"artifact-hashes-write":       "go run ./tools/cmd/validate-artifact-hashes --write",
-	"artifact-hashes-validate":    "go run ./tools/cmd/validate-artifact-hashes --manifest",
+	"island-proof-verifier":       "go run ./tools/cmd/repo validate-island-proof",
+	"artifact-hashes-write":       "go run ./tools/cmd/repo validate-artifact-hashes --write",
+	"artifact-hashes-validate":    "go run ./tools/cmd/repo validate-artifact-hashes --manifest",
 }
 
 var requiredMemory100MemoryReleaseArtifacts = []memory100RequiredMemoryReleaseArtifactRef{
@@ -451,7 +451,7 @@ var requiredMemory100MemoryReleaseArtifacts = []memory100RequiredMemoryReleaseAr
 		Path:            "memory-production-linux-x64.json",
 		Kind:            "memory_production_report",
 		Schema:          "tetra.memory.production.v1",
-		CommandFragment: "go run ./tools/cmd/memory-production-smoke",
+		CommandFragment: "go run ./tools/cmd/repo memory-production-smoke",
 	},
 	{
 		Path:            "targets.json",
@@ -462,19 +462,19 @@ var requiredMemory100MemoryReleaseArtifacts = []memory100RequiredMemoryReleaseAr
 		Path:            "memory-fuzz-tier1/memory-fuzz-oracle.json",
 		Kind:            "memory_fuzz_oracle_report",
 		Schema:          "tetra.memory-fuzz.oracle.v1",
-		CommandFragment: "go run ./tools/cmd/memory-fuzz-short",
+		CommandFragment: "go run ./tools/cmd/repo memory-fuzz-short",
 	},
 	{
 		Path:            "memory-fuzz-tier1/summary.json",
 		Kind:            "memory_fuzz_summary",
 		Schema:          "tetra.memory-fuzz-short.summary.v1",
-		CommandFragment: "go run ./tools/cmd/memory-fuzz-short",
+		CommandFragment: "go run ./tools/cmd/repo memory-fuzz-short",
 	},
 	{
 		Path:            "memory-fuzz-tier1/island-proof-fuzz-summary.json",
 		Kind:            "memory_fuzz_island_proof_summary",
 		Schema:          "tetra.island-proof-fuzz-summary.v1",
-		CommandFragment: "go run ./tools/cmd/memory-fuzz-short",
+		CommandFragment: "go run ./tools/cmd/repo memory-fuzz-short",
 	},
 	{
 		Path:            "ram-contract/ram-contract-release-manifest.json",
@@ -534,36 +534,36 @@ var requiredMemory100MemoryReleaseArtifacts = []memory100RequiredMemoryReleaseAr
 		Path:            "island-proof-verifier.json",
 		Kind:            "island_proof_verifier_report",
 		Schema:          "tetra.island.proof.v1",
-		CommandFragment: "go run ./tools/cmd/validate-island-proof",
+		CommandFragment: "go run ./tools/cmd/repo validate-island-proof",
 	},
 	{
 		Path:            "island-proof-memory-report.json",
 		Kind:            "island_proof_memory_report",
 		Schema:          "tetra.memory-report.v2",
-		CommandFragment: "go run ./tools/cmd/validate-island-proof",
+		CommandFragment: "go run ./tools/cmd/repo validate-island-proof",
 	},
 	{
 		Path:            "artifact-hashes.json",
 		Kind:            "artifact_hash_manifest",
 		Schema:          memory100HashSchema,
-		CommandFragment: "go run ./tools/cmd/validate-artifact-hashes --write",
+		CommandFragment: "go run ./tools/cmd/repo validate-artifact-hashes --write",
 	},
 }
 
 var requiredMemory100RAMContractReleaseCommands = map[string]string{
 	"ram-contract-build":           "go run ./cli/cmd/tetra build",
-	"validate-ram-contract-report": "go run ./tools/cmd/validate-ram-contract-report",
-	"validate-memory-grade-report": "go run ./tools/cmd/validate-memory-grade-report",
-	"validate-proof-store-summary": "go run ./tools/cmd/validate-proof-store-summary",
+	"validate-ram-contract-report": "go run ./tools/cmd/repo validate-ram-contract-report",
+	"validate-memory-grade-report": "go run ./tools/cmd/repo validate-memory-grade-report",
+	"validate-proof-store-summary": "go run ./tools/cmd/repo validate-proof-store-summary",
 	"validate-validation-pipeline-coverage": ("go run ./tools/cmd/validate-validation-" +
 		"pipeline-coverage"),
-	"validate-heap-blockers":            "go run ./tools/cmd/validate-heap-blockers",
-	"validate-copy-blockers":            "go run ./tools/cmd/validate-copy-blockers",
-	"ram-contract-fuzz-short":           "go run ./tools/cmd/ram-contract-fuzz-short",
-	"validate-ram-contract-fuzz-oracle": "go run ./tools/cmd/validate-ram-contract-fuzz-oracle",
-	"artifact-hashes-write":             "go run ./tools/cmd/validate-artifact-hashes --write",
-	"artifact-hashes-validate":          "go run ./tools/cmd/validate-artifact-hashes --manifest",
-	"ram-contract-release-validator":    "go run ./tools/cmd/validate-ram-contract-release",
+	"validate-heap-blockers":            "go run ./tools/cmd/repo validate-heap-blockers",
+	"validate-copy-blockers":            "go run ./tools/cmd/repo validate-copy-blockers",
+	"ram-contract-fuzz-short":           "go run ./tools/cmd/repo ram-contract-fuzz-short",
+	"validate-ram-contract-fuzz-oracle": "go run ./tools/cmd/repo validate-ram-contract-fuzz-oracle",
+	"artifact-hashes-write":             "go run ./tools/cmd/repo validate-artifact-hashes --write",
+	"artifact-hashes-validate":          "go run ./tools/cmd/repo validate-artifact-hashes --manifest",
+	"ram-contract-release-validator":    "go run ./tools/cmd/repo validate-ram-contract-release",
 }
 
 var requiredMemory100RAMContractReleaseArtifacts = []memory100RequiredRAMContractReleaseArtifactRef{
@@ -613,18 +613,18 @@ var requiredMemory100IntegratedCommands = map[string]string{
 	"memory-production-gate": "memory-production-linux-x64-smoke.sh",
 	"islands-debug-smoke": ("go run ./cli/cmd/tetra smoke --target linux-" +
 		"x64 --run=true --islands-debug"),
-	"validate-islands-debug-smoke": ("go run ./tools/cmd/smoke-report-to-checklist --" +
+	"validate-islands-debug-smoke": ("go run ./tools/cmd/repo smoke-report-to-checklist --" +
 		"validate-only"),
 	"surface-release-gate":                 "scripts/release/surface/release-gate.sh",
 	"surface-experimental-regression-gate": "scripts/release/surface/gate.sh",
 	"safe-view-lifetime-gate":              "scripts/release/safe-view-lifetime/gate.sh",
 	"surface-api-stability-gate":           "scripts/release/surface/api-stability-gate.sh",
-	"validate-manifest": ("go run ./tools/cmd/validate-manifest --" +
+	"validate-manifest": ("go run ./tools/cmd/repo validate-manifest --" +
 		"manifest docs/generated/manifest.json"),
-	"verify-docs": ("go run ./tools/cmd/verify-docs --manifest docs/" +
+	"verify-docs": ("go run ./tools/cmd/repo verify-docs --manifest docs/" +
 		"generated/manifest.json"),
-	"artifact-hashes-write":    "go run ./tools/cmd/validate-artifact-hashes --write",
-	"artifact-hashes-validate": "go run ./tools/cmd/validate-artifact-hashes --manifest",
+	"artifact-hashes-write":    "go run ./tools/cmd/repo validate-artifact-hashes --write",
+	"artifact-hashes-validate": "go run ./tools/cmd/repo validate-artifact-hashes --manifest",
 	"integrated-release-validator": ("go run ./tools/cmd/validate-memory-islands-" +
 		"surface-production --report-dir"),
 }

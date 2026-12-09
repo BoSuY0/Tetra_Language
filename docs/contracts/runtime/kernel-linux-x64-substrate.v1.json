@@ -246,9 +246,9 @@
   "toolchain": {
     "lane": "TETRA_NATIVE",
     "product_byte_producers": [
-      "compiler/internal/backend/linux_x64",
-      "compiler/internal/linker",
-      "compiler/internal/format/elf"
+      "compiler/codegen/backend/linux_x64",
+      "compiler/link/linker",
+      "compiler/link/format/elf"
     ],
     "linux_6_18_38_uapi_role": "SEMANTIC_INPUT_ONLY",
     "binutils_role": "INDEPENDENT_VERIFIER_ONLY",

@@ -7,7 +7,7 @@ state. The local Phase 9 verdict has a separate report.
 Checklist source of truth: `docs/checklists/v1_0_release_gate.md`.
 Scope contract: `docs/spec/flow/v1_scope.md`.
 Cut guide: `docs/release/v1_0_release_cut_guide.md`.
-Gate command: `bash scripts/release/v1_0/gate.sh --external-evidence --report-dir REPORT_DIR`.
+Gate command: `bash scripts/release/gate.sh --external-evidence --report-dir REPORT_DIR`.
 Expected artifact id: `tetra.release.v1_0.gate-report.v1`.
 
 ## Release State
@@ -65,7 +65,7 @@ bash scripts/dev/bootstrap.sh
 - Command:
 
 ```sh
-bash scripts/release/v1_0/gate.sh --external-evidence \
+bash scripts/release/gate.sh --external-evidence \
   --report-dir REPORT_DIR
 ```
 
@@ -97,12 +97,12 @@ go test ./compiler/... ./cli/... ./tools/... -count=1
 - Commands:
 
 ```sh
-./tetra fmt --check examples lib __rt compiler/selfhostrt
-go run ./tools/cmd/validate-flow-only \
+./tetra fmt --check examples lib __rt runtime/selfhost
+go run ./tools/cmd/repo validate-flow-only \
   examples \
   lib \
   __rt \
-  compiler/selfhostrt
+  runtime/selfhost
 ```
 
 - Evidence paths:
@@ -160,7 +160,7 @@ go test ./tools/... -count=1
 - Command:
 
 ```sh
-bash scripts/release/v1_0/security-review.sh \
+bash scripts/release/security-review.sh \
   --signoff REPORT_DIR/artifacts/security-review.md
 ```
 
@@ -175,7 +175,7 @@ bash scripts/release/v1_0/security-review.sh \
 - Command:
 
 ```sh
-go run ./tools/cmd/validate-performance-report \
+go run ./tools/cmd/repo validate-performance-report \
   --report REPORT_DIR/artifacts/performance-regression.json
 ```
 
@@ -187,7 +187,7 @@ go run ./tools/cmd/validate-performance-report \
 - Command:
 
 ```sh
-bash scripts/release/v1_0/binary-size.sh \
+bash scripts/release/binary-size.sh \
   --report REPORT_DIR/artifacts/binary-size-thresholds.json
 ```
 
@@ -199,7 +199,7 @@ bash scripts/release/v1_0/binary-size.sh \
 - Command:
 
 ```sh
-bash scripts/release/v1_0/reproducible-build.sh \
+bash scripts/release/reproducible-build.sh \
   --report REPORT_DIR/artifacts/reproducible-build.json
 ```
 

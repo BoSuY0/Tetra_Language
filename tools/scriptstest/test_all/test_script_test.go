@@ -129,9 +129,9 @@ exit 0
 	}
 	log := string(rawLog)
 	for _, want := range []string{
-		("test ./compiler/internal/frontend ./compiler -run " +
+		("test ./compiler/frontend/syntax ./compiler -run " +
 			"Lex|Parser|Flow|Diagnostic|Stabilization -count=1"),
-		"test ./compiler/internal/backend/wasm32_web -count=1",
+		"test ./compiler/codegen/backend/wasm32_web -count=1",
 	} {
 		if !strings.Contains(log, want) {
 			t.Fatalf("frontend-focused target missing %q in go calls:\n%s", want, log)
@@ -280,7 +280,7 @@ func TestTOONFormatCheckCoversExpandedStructuredSurfaces(t *testing.T) {
 		"eco verify",
 		"eco seed export",
 		"eco needmap",
-		"compiler/internal/webrt",
+		"compiler/runtime/webrt",
 		"OK toon-format-check",
 	} {
 		if !strings.Contains(text, want) {
@@ -492,8 +492,8 @@ func TestCanonicalTestScriptUsageDocumentsFocusedTargets(t *testing.T) {
 		"--knowledge-graph-focused",
 		"TETRA_GO_SHARDS=0 selects the unsharded Go tests",
 		"--fresh runs the tests without the Go result cache",
-		"go test ./compiler/internal/frontend ./compiler -run",
-		"go test ./compiler/internal/backend/wasm32_web -count=1 -timeout=45m",
+		"go test ./compiler/frontend/syntax ./compiler -run",
+		"go test ./compiler/codegen/backend/wasm32_web -count=1 -timeout=45m",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("scripts/ci/test.sh missing usage/contract text %q", want)
@@ -634,7 +634,7 @@ exit 0
 		"build -p=4 -buildvcs=false -o ",
 		"go-shard --out ",
 		"build -buildvcs=false -o ",
-		"run -buildvcs=false ./tools/cmd/validate-linux-native-targets",
+		"run -buildvcs=false ./tools/internal/repocmd/validate-linux-native-targets",
 	} {
 		found := false
 		for _, call := range calls {
@@ -823,9 +823,9 @@ func Test_cheatsheet_docs_example_eco_pack_unpack(t *testing.T) {
 	snippet := cheatsheetEcoPackUnpackSnippet(t, commands)
 	want := []string{
 		`tmp_dir="$(mktemp -d)"`,
-		`./tetra eco pack --project examples/projects/hello_t4/Capsule.t4 -o "$tmp_dir/package.tdx"`,
+		`./tetra eco pack --project examples/cli/projects/hello_t4/Capsule.t4 -o "$tmp_dir/package.tdx"`,
 		`./tetra eco unpack "$tmp_dir/package.tdx" -C "$tmp_dir/unpacked"`,
-		`go run ./tools/cmd/validate-eco-unpack --dir "$tmp_dir/unpacked"`,
+		`go run ./tools/cmd/repo validate-eco-unpack --dir "$tmp_dir/unpacked"`,
 	}
 	if strings.Join(snippet, "\n") != strings.Join(want, "\n") {
 		t.Fatalf(
@@ -896,17 +896,17 @@ func Test_stdlib_standard_library_guide_tetra_doc_examples_invariant(t *testing.
 	for _, want := range []string{
 		"stable stdlib modules render as `lib.core.<name>`",
 		"experimental stdlib modules render as `lib.experimental.<name>`",
-		"`examples/flow/flow_hello.tetra`",
+		"`examples/cli/flow/flow_hello.tetra`",
 		"- **Need:** Slice summation helpers (`sum_i32`, `weighted_sum_i32`, `sum_u8`)",
 		"- **Import:** `import lib.core.slices as slices`",
-		"- **Example:** `examples/core/data/core_slices_smoke.tetra`",
+		"- **Example:** `examples/cli/core/data/core_slices_smoke.tetra`",
 		"- **Effects:** `mem`",
 		"`slices.sum_i32(values)`",
 		"`slices.weighted_sum_i32(values)`",
 		"`slices.sum_u8(values)`",
 		"- **Need:** ASCII length, ASCII sum, and empty checks",
 		"- **Import:** `import lib.core.strings as strings`",
-		"- **Example:** `examples/core/data/core_strings_smoke.tetra`",
+		"- **Example:** `examples/cli/core/data/core_strings_smoke.tetra`",
 		"`strings.ascii_len(value)`",
 		"`strings.ascii_sum(value)`",
 		"`strings.is_empty(value)`",
@@ -937,11 +937,11 @@ func Test_stdlib_standard_library_guide_tetra_doc_examples_invariant(t *testing.
 		`./tetra doc \`,
 		`lib/core \`,
 		`lib/experimental \`,
-		`examples/core/memory/core_capability_smoke.tetra \`,
-		`examples/core/data/core_math_smoke.tetra \`,
+		`examples/cli/core/memory/core_capability_smoke.tetra \`,
+		`examples/cli/core/data/core_math_smoke.tetra \`,
 		`> reports/stdlib-api-docs.md`,
-		`go run ./tools/cmd/validate-api-docs --docs reports/stdlib-api-docs.md`,
-		`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`,
+		`go run ./tools/cmd/repo validate-api-docs --docs reports/stdlib-api-docs.md`,
+		`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`,
 		`./tetra doc examples > reports/examples-docs.md`,
 	} {
 		if !strings.Contains(workflow, want) {
@@ -954,7 +954,7 @@ func Test_stdlib_standard_library_guide_tetra_doc_examples_invariant(t *testing.
 	}
 	stdlibDocs := workflow[:strings.Index(
 		workflow,
-		`go run ./tools/cmd/validate-api-docs --docs reports/stdlib-api-docs.md`,
+		`go run ./tools/cmd/repo validate-api-docs --docs reports/stdlib-api-docs.md`,
 	)]
 	if strings.Contains(stdlibDocs, "./tetra doc examples") ||
 		!strings.Contains(stdlibDocs, "lib/core") ||
@@ -982,7 +982,7 @@ func Test_core_capability_smoke_examples_index_invariant(t *testing.T) {
 	}
 	example := string(rawExample)
 	for _, want := range []string{
-		"module examples.core.memory.core_capability_smoke",
+		"module examples.cli.core.memory.core_capability_smoke",
 		"import lib.core.capability as capability",
 		"uses alloc, capability, io, mem, mmio:",
 		"unsafe:",
@@ -1005,7 +1005,7 @@ func Test_core_capability_smoke_examples_index_invariant(t *testing.T) {
 	}
 	index := normalizedStaticText(rawIndex)
 	for _, want := range []string{
-		"- **Example:** `examples/core/memory/core_capability_smoke.tetra`",
+		"- **Example:** `examples/cli/core/memory/core_capability_smoke.tetra`",
 		"- **Purpose:** Current core capability token acquisition smoke for `cap.mem` and `cap.io`.",
 		"- **Target group:** native",
 		"- **Expected behavior:** exits 42 using only caller-owned heap memory",
@@ -1019,7 +1019,7 @@ func Test_core_capability_smoke_examples_index_invariant(t *testing.T) {
 func Test_examples_index_has_rows_for_every_core_smoke(t *testing.T) {
 	root := repoRoot(t)
 	coreSmokes, err := filepath.Glob(
-		filepath.Join(root, "examples", "core", "*", "core_*_smoke.tetra"),
+		filepath.Join(root, "examples", "cli", "core", "*", "core_*_smoke.tetra"),
 	)
 	if err != nil {
 		t.Fatalf("glob core smoke examples: %v", err)

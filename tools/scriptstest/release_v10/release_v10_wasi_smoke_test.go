@@ -10,11 +10,11 @@ import (
 
 func TestReleaseV10WASISmokeWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	root := repoRoot(t)
-	versionedPath := filepath.Join(root, "scripts", "release", "v1_0", "wasi-smoke.sh")
+	versionedPath := filepath.Join(root, "scripts", "release", "wasi-smoke.sh")
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v1_0_wasi_smoke.sh",
-		"scripts/release/v1_0/wasi-smoke.sh directly",
+		"scripts/release/wasi-smoke.sh directly",
 	)
 	raw, err := os.ReadFile(versionedPath)
 	if err != nil {
@@ -22,21 +22,21 @@ func TestReleaseV10WASISmokeWorkflowLivesInVersionedReleaseScript(t *testing.T) 
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"Usage: bash scripts/release/v1_0/wasi-smoke.sh",
+		"Usage: bash scripts/release/wasi-smoke.sh",
 		`command -v node`,
 		`runtime prerequisite unavailable: node`,
 		`./tetra smoke --target wasm32-wasi --run=true --report "$report_path"`,
-		`go run ./tools/cmd/validate-wasi-smoke-report --mode runtime --report "$report_path"`,
+		`go run ./tools/cmd/repo validate-wasi-smoke-report --mode runtime --report "$report_path"`,
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("scripts/release/v1_0/wasi-smoke.sh missing %q", want)
+			t.Fatalf("scripts/release/wasi-smoke.sh missing %q", want)
 		}
 	}
 	assertNoLegacyMention(
 		t,
 		text,
 		"scripts/release_v1_0_wasi_smoke.sh",
-		"scripts/release/v1_0/wasi-smoke.sh",
+		"scripts/release/wasi-smoke.sh",
 	)
 }
 
@@ -44,7 +44,7 @@ func TestReleaseV10WASISmokeScriptChecksNodePrerequisiteBeforeParsingSmokeList(
 	t *testing.T,
 ) {
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "wasi-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "wasi-smoke.sh"),
 	)
 	if err != nil {
 		t.Fatalf("read wasi smoke script: %v", err)
@@ -62,7 +62,7 @@ func TestReleaseV10WASISmokeScriptChecksNodePrerequisiteBeforeParsingSmokeList(
 
 func TestReleaseV10WASISmokeScriptRejectsUISidecarsForDogfood(t *testing.T) {
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "wasi-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "wasi-smoke.sh"),
 	)
 	if err != nil {
 		t.Fatalf("read wasi smoke script: %v", err)
@@ -84,7 +84,7 @@ func TestReleaseV10WASISmokeScriptRejectsUISidecarsForDogfood(t *testing.T) {
 
 func TestReleaseV10WASISmokeUsesUnifiedCLIRuntimePath(t *testing.T) {
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "wasi-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "wasi-smoke.sh"),
 	)
 	if err != nil {
 		t.Fatalf("read wasi smoke script: %v", err)
@@ -92,8 +92,8 @@ func TestReleaseV10WASISmokeUsesUnifiedCLIRuntimePath(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		`./tetra smoke --target wasm32-wasi --run=true --report "$report_path"`,
-		`go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$report_path"`,
-		`go run ./tools/cmd/validate-wasi-smoke-report --mode runtime --report "$report_path"`,
+		`go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report "$report_path"`,
+		`go run ./tools/cmd/repo validate-wasi-smoke-report --mode runtime --report "$report_path"`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("wasi smoke script missing unified CLI runtime contract %q", want)
@@ -116,7 +116,7 @@ func TestReleaseV10WASISmokeUsesUnifiedCLIRuntimePath(t *testing.T) {
 func TestReleaseV10WASISmokeRejectsMissingReportArgument(t *testing.T) {
 	root := releaseV10WASISmokeFakeRepo(t)
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/wasi-smoke.sh", "--report")
+	cmd := exec.Command("bash", "scripts/release/wasi-smoke.sh", "--report")
 	cmd.Dir = root
 	cmd.Env = append(
 		os.Environ(),
@@ -151,7 +151,7 @@ func TestReleaseV10WASISmokeRejectsDirectoryReportBeforeSmokeSideEffects(t *test
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/wasi-smoke.sh",
+		"scripts/release/wasi-smoke.sh",
 		"--report",
 		reportPath,
 	)
@@ -196,7 +196,7 @@ func TestReleaseV10WASISmokeRejectsSymlinkReportBeforeSmokeSideEffects(t *testin
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/wasi-smoke.sh",
+		"scripts/release/wasi-smoke.sh",
 		"--report",
 		reportPath,
 	)
@@ -236,7 +236,7 @@ func TestReleaseV10WASISmokeAcceptsDashPrefixedReportPathAndArtifactSidecar(
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/wasi-smoke.sh",
+		"scripts/release/wasi-smoke.sh",
 		"--report",
 		reportArg,
 	)
@@ -270,7 +270,7 @@ func TestReleaseV10WASISmokeRunsUnifiedCLIAndValidatesReport(t *testing.T) {
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/wasi-smoke.sh",
+		"scripts/release/wasi-smoke.sh",
 		"--report",
 		reportPath,
 	)

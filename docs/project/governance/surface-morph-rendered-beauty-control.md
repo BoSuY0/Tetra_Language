@@ -37,14 +37,14 @@ allowed_files:
 - `docs/generated/manifest.json`
 - `lib/core/**`
 - `tools/cmd/surface-runtime-smoke/**`
-- `tools/cmd/surface-visual-diff/**`
+- `tools/internal/repocmd/surface-visual-diff/**`
 - `tools/cmd/validate-surface-*`
 - `tools/validators/surface/**`
 - `tools/internal/surfacerender/**`
 - `cli/cmd/tetra/**`
 - `scripts/release/surface/**`
 - `examples/surface_*`
-- `examples/projects/tetra_control_center/**`
+- `examples/cli/projects/tetra_control_center/**`
 - `reports/**`
 - `reports/stabilization/**`
 - `graphify-out/**`

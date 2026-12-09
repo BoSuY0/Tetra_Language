@@ -28,7 +28,7 @@ func TestTestAllCanonicalGoPlannerCaptureConsumer(t *testing.T) {
 		return path
 	}
 	verify := build("verify", "./tools/cmd/verify")
-	consumer := build("consumer", "./tools/cmd/validate-test-all-summary")
+	consumer := build("consumer", "./tools/internal/repocmd/validate-test-all-summary")
 	for _, tc := range []struct {
 		name, shards, terminal string
 		invocation, wrapper    int

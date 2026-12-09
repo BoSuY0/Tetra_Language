@@ -12,7 +12,7 @@ machines, targets, kernels, loaders, libc versions, or benchmark environments.
 
 ## Implemented Evidence
 
-- `docs/spec/local_rss_budget_policy.md`
+- `docs/spec/telemetry/local_rss_budget_policy.md`
   - defines `tetra.local_benchmark.rss_budget_policy.v1`;
   - requires pinned `target` and `host_profile`;
   - requires explicit nonclaims:
@@ -91,9 +91,9 @@ Result: passed.
 Docs and workspace checks:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-budget-docs go run ./tools/cmd/verify-docs --manifest \
+GOCACHE=$(pwd)/.cache/go-build-rss-budget-docs go run ./tools/cmd/repo verify-docs --manifest \
   docs/generated/manifest.json
-git diff --check -- docs/spec/local_rss_budget_policy.md \
+git diff --check -- docs/spec/telemetry/local_rss_budget_policy.md \
   tools/cmd/validate-local-benchmark-tier1/main.go \
   tools/cmd/validate-local-benchmark-tier1/main_test.go
 graphify update .

@@ -104,7 +104,7 @@ sha256_file() {
   sha256sum "$1" | awk '{print "sha256:" $1}'
 }
 
-source_path="examples/surface/reference_forms/surface_reference_localized_form.tetra"
+source_path="examples/apps/surface/reference_forms/surface_reference_localized_form.tetra"
 reference_app="localized-form"
 linux_binary="$work_dir/build/surface-localized-form-linux-x64"
 
@@ -286,11 +286,11 @@ cat >"$report_path" <<JSON
 }
 JSON
 
-go run ./tools/cmd/validate-surface-i18n --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-i18n --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface i18n report: $report_path"

@@ -19,7 +19,7 @@ Primary product-slice evidence:
 - Flagship source:
   `examples/surface_migration_tetra_control_center.tetra`
 - Flagship contract:
-  `examples/projects/tetra_control_center/docs/surface-flagship-contract.md`
+  `examples/cli/projects/tetra_control_center/docs/surface-flagship-contract.md`
 - Headless runtime:
   `reports/surface-product-slice/flagship/headless-block-system.json`
 - Linux real-window runtime:
@@ -35,7 +35,7 @@ Primary product-slice evidence:
 
 Release-level Surface evidence and nonclaims remain governed by
 `docs/release/surface_product_readiness_audit.md`,
-`docs/spec/surface_v1.md`, and `docs/spec/core/current_supported_surface.md`.
+`docs/spec/surface/surface_v1.md`, and `docs/spec/core/current_supported_surface.md`.
 
 ## Matrix
 

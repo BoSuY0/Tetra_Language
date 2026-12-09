@@ -64,7 +64,7 @@ downstream_witnesses:
 - `TestWorkspaceModules` is a downstream duplicate surface. It reruns the same
   module package trees that already failed in `baseline-tests`, so it repeats:
   `cli/cmd/tetra` D-003 failures under `TestWorkspaceModules/cli`, and
-  `tools/cmd/validate-v0-4-readiness` D-004 failures under
+  `tools/internal/repocmd/validate-v0-4-readiness` D-004 failures under
   `TestWorkspaceModules/tools`.
 - `TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact` is not the
   first CI failure. In the push log it fails inside `TestWorkspaceModules/tools`
@@ -129,7 +129,7 @@ reproduction:
     returned `ok tetra_language/cli/cmd/tetra 0.401s`; the CI-only D-003 value
     was not reproduced on this host.
   - D-004 local diagnostic:
-    `go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -`<!--
+    `go test -buildvcs=false ./tools/internal/repocmd/validate-v0-4-readiness -`<!--
 -->`run TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape -count=1`
     failed with `decision ui.native-runtime evidence.docs path docs/user/surface/wasm_ui_`<!--
 -->`guide.md is not readable`.

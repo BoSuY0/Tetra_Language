@@ -178,17 +178,17 @@ require_not_contains() {
 
 echo "== Surface lifetime/resource cleanup tests =="
 run_go_test "surface-close-frame-event-resize-resource-cleanup" -buildvcs=false \
-  ./compiler/tests/semantics ./compiler/internal/semantics ./tools/scriptstest -run \
+  ./compiler/tests/semantics ./compiler/sema/semantics ./tools/scriptstest -run \
   'SurfaceClose|FrameAfterClose|DoubleClose|BeginPresent|ResizeAfterClose|ResourceCleanup|'\
 'BrowserProcessCleanup|SafeViewLifetime' -count=1
 
 echo "== Safe view proof/allocation report artifacts =="
 run_go "safe-view-borrow-return-build" ./cli/cmd/tetra build --target linux-x64 --emit-proof \
   --emit-alloc-report -o "$report_dir/safe-view-borrow-return" \
-  examples/memory/safe_view/safe_view_borrow_return.tetra
+  examples/cli/memory/safe_view/safe_view_borrow_return.tetra
 run_go "safe-view-copy-escape-build" ./cli/cmd/tetra build --target linux-x64 --emit-proof \
   --emit-alloc-report -o "$report_dir/safe-view-copy-escape" \
-  examples/memory/safe_view/safe_view_copy_escape.tetra
+  examples/cli/memory/safe_view/safe_view_copy_escape.tetra
 
 for artifact in \
   "$report_dir/safe-view-borrow-return.proof.json" \

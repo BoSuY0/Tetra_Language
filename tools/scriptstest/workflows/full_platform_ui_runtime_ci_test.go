@@ -37,14 +37,14 @@ func TestFullPlatformUIRuntimeWorkflowProducesTargetHostReports(t *testing.T) {
 		"os: macos-15-intel",
 		"target: macos-x64",
 		"report: macos-ui-runtime.json",
-		("go run ./tools/cmd/platform-ui-runtime-smoke --target \"${{ " +
+		("go run ./tools/cmd/repo platform-ui-runtime-smoke --target \"${{ " +
 			"matrix.target }}\" --report \"${{ matrix.report }}\""),
 		"expected_version=\"$(go run ./cli/cmd/tetra version)\"",
 		"expected_git_head=\"$(git rev-parse HEAD)\"",
-		("go run ./tools/cmd/validate-windows-ui-runtime --report windows-" +
+		("go run ./tools/cmd/repo validate-windows-ui-runtime --report windows-" +
 			"ui-runtime.json --expected-version \"$expected_version\" --expected-git-" +
 			"head \"$expected_git_head\""),
-		("go run ./tools/cmd/validate-macos-ui-runtime --report macos-ui-" +
+		("go run ./tools/cmd/repo validate-macos-ui-runtime --report macos-ui-" +
 			"runtime.json --expected-version \"$expected_version\" --expected-git-head " +
 			"\"$expected_git_head\""),
 		"uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
@@ -203,7 +203,7 @@ func TestFullPlatformUIRuntimeWorkflowRunsWindowsThreadAffinityRegression(
 		"Windows UI OS-thread affinity regression",
 		"if: runner.os == 'Windows'",
 		"go test -buildvcs=false \\",
-		"./tools/cmd/platform-ui-runtime-smoke \\",
+		"./tools/internal/repocmd/platform-ui-runtime-smoke \\",
 		"-run '^TestWindowsPlatformProbeCompletesUnderSchedulerPressure$' \\",
 		"-count=20 \\",
 		"-timeout=10m",
@@ -278,14 +278,14 @@ func TestMainCIWorkflowDelegatesFullPlatformUIRuntimeFanIn(t *testing.T) {
 		"target: windows-x64",
 		"os: macos-15-intel",
 		"target: macos-x64",
-		("go run ./tools/cmd/platform-ui-runtime-smoke --target \"${{ " +
+		("go run ./tools/cmd/repo platform-ui-runtime-smoke --target \"${{ " +
 			"matrix.target }}\" --report \"${{ matrix.report }}\""),
 		"expected_version=\"$(go run ./cli/cmd/tetra version)\"",
 		"expected_git_head=\"$(git rev-parse HEAD)\"",
-		("go run ./tools/cmd/validate-windows-ui-runtime --report windows-" +
+		("go run ./tools/cmd/repo validate-windows-ui-runtime --report windows-" +
 			"ui-runtime.json --expected-version \"$expected_version\" --expected-git-" +
 			"head \"$expected_git_head\""),
-		("go run ./tools/cmd/validate-macos-ui-runtime --report macos-ui-" +
+		("go run ./tools/cmd/repo validate-macos-ui-runtime --report macos-ui-" +
 			"runtime.json --expected-version \"$expected_version\" --expected-git-head " +
 			"\"$expected_git_head\""),
 		("TETRA_WINDOWS_UI_RUNTIME_REPORT: >- ${{ format(" +

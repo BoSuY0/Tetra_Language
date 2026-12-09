@@ -16,7 +16,7 @@ import hashlib
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools/bootstrap/v1-toolchain.sh"
-SCHEMA = ROOT / "docs/contracts/release/toolchain-lock.v2.schema.json"
+SCHEMA = ROOT / "docs/schemas/release/toolchain-lock.v2.schema.json"
 SCHEMA_PREFIX = "https://tetra-lang.org/schemas/release/"
 IDENTITY_COMMENT = re.compile(
     r"Identity domain (?P<domain>[^;]+); outer ID key (?P<key>[a-z0-9_]+);"

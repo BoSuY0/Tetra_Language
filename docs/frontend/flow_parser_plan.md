@@ -38,7 +38,7 @@ Done when:
 Verification:
 
 ```sh
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 ### Phase 1: Dual-Path Migration (Native Primary, Normalization Compatibility)
@@ -59,8 +59,8 @@ Done when:
 Verification:
 
 ```sh
-go test ./compiler/internal/frontend ./compiler/... -run 'Flow|Parser|Lexer|Format'
-go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt
+go test ./compiler/frontend/syntax ./compiler/... -run 'Flow|Parser|Lexer|Format'
+go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
 ```
 
 ### Phase 2: Release-Profile Cutover
@@ -77,8 +77,8 @@ Done when:
 Verification:
 
 ```sh
-go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt
-bash scripts/release/v1_0/gate.sh
+go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
+bash scripts/release/gate.sh
 ```
 
 ### Phase 3: Compatibility Tooling Sunset
@@ -94,8 +94,8 @@ Done when:
 Verification:
 
 ```sh
-go test ./compiler/internal/frontend ./compiler/... -run 'Flow|Parser|Lexer|Format'
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go test ./compiler/frontend/syntax ./compiler/... -run 'Flow|Parser|Lexer|Format'
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 ## Gate Commands Summary
@@ -104,8 +104,8 @@ Use these commands as the decision gates during migration and release
 readiness:
 
 ```sh
-go test ./compiler/internal/frontend ./compiler/... -run 'Flow|Parser|Lexer|Format'
-go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-bash scripts/release/v1_0/gate.sh
+go test ./compiler/frontend/syntax ./compiler/... -run 'Flow|Parser|Lexer|Format'
+go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/release/gate.sh
 ```

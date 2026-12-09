@@ -196,9 +196,9 @@ func TestReleaseV030GateHashesEntireReportDirectory(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 	} {
 		if !containsNormalizedRepresentation(text, want) {
 			t.Fatalf(
@@ -208,9 +208,9 @@ func TestReleaseV030GateHashesEntireReportDirectory(t *testing.T) {
 		}
 	}
 	for _, stale := range []string{
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 			"artifacts_dir\" --out \"$artifacts_dir/artifact-hashes.json\""),
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$artifacts_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$artifacts_dir/artifact-hashes.json"`,
 	} {
 		if containsNormalizedRepresentation(text, stale) {
 			t.Fatalf("v0.3.0 release gate still hashes only artifacts/: %q", stale)

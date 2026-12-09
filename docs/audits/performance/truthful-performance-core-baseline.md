@@ -133,7 +133,7 @@ GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
 - Command:
 
 ```bash
-go run ./tools/cmd/verify-docs \
+go run ./tools/cmd/repo verify-docs \
   --manifest docs/generated/manifest.json
 ```
 
@@ -144,7 +144,7 @@ go run ./tools/cmd/verify-docs \
 - Command:
 
 ```bash
-go run ./tools/cmd/validate-manifest \
+go run ./tools/cmd/repo validate-manifest \
   --manifest docs/generated/manifest.json
 ```
 

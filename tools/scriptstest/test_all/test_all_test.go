@@ -88,7 +88,7 @@ func TestTestAllRunsUnsafePromotionBlockerSuite(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		`run_step "unsafe promotion blocker suite" check_unsafe_promotion_blockers`,
-		`require_go_test_names ./compiler/internal/memoryfacts_test \` + "\n" +
+		`require_go_test_names ./compiler/ir/memoryfacts_test \` + "\n" +
 			`    'UnsafeUnknown|UnsafeVerified|Promotion'`,
 		`TestMemoryFactsRejectsUnsafeUnknownToSafeKnown`,
 		`TestValidateMemoryReportRejectsUnsafeUnknownOptimizationClaim`,
@@ -198,7 +198,7 @@ func installLargeMemoryFactsListWrapper(t *testing.T, root string) {
 	script.WriteString("set -euo pipefail\n")
 	script.WriteString(
 		"if [[ \"${1:-}\" == \"test\" && \"${2:-}\" == " +
-			"\"./compiler/internal/memoryfacts_test\" ]]; then\n",
+			"\"./compiler/ir/memoryfacts_test\" ]]; then\n",
 	)
 	script.WriteString("  list_mode=0\n")
 	script.WriteString("  for arg in \"$@\"; do\n")
@@ -318,7 +318,7 @@ func TestTestAllRunsBoundsProofBlockerSuite(t *testing.T) {
 	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "bounds proof blocker suite" check_bounds_proof_blockers`,
-		`require_bounds_go_test_names ./compiler/internal/validation 'Bounds|Proof|Unchecked'`,
+		`require_bounds_go_test_names ./compiler/ir/validation 'Bounds|Proof|Unchecked'`,
 		`TestCheckBoundsProofsRejectsRemovedCheckWithoutProofID`,
 		`TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof`,
 		`TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID`,
@@ -421,8 +421,8 @@ func TestTestAllRunsMemoryFuzzOracleGate(t *testing.T) {
 	for _, want := range []string{
 		`run_step "memory fuzz oracle artifact gate" check_memory_fuzz_oracle_gate`,
 		`local fuzz_dir="$report_dir/memory-fuzz-tier1"`,
-		`go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir "$fuzz_dir"`,
-		("go run ./tools/cmd/validate-memory-fuzz-oracle --report \"$fuz" +
+		`go run ./tools/cmd/repo memory-fuzz-short --tier 1 --report-dir "$fuzz_dir"`,
+		("go run ./tools/cmd/repo validate-memory-fuzz-oracle --report \"$fuz" +
 			"z_dir/memory-fuzz-oracle.json\" --artifact-dir \"$fuzz_dir\""),
 		("require_memory_fuzz_go_test_names ./tools/cmd/memory-fuzz-shor" +
 			"t 'MemoryFuzzShort|Tier|ReportDir'"),
@@ -473,11 +473,11 @@ func TestTestAllRunsRAMContractFuzzOracleGate(t *testing.T) {
 	for _, want := range []string{
 		`run_step "RAM contract fuzz oracle artifact gate" check_ram_contract_fuzz_oracle_gate`,
 		`local fuzz_dir="$report_dir/ram-contract-fuzz"`,
-		`go run ./tools/cmd/ram-contract-fuzz-short --report-dir "$fuzz_dir"`,
-		("go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report " +
+		`go run ./tools/cmd/repo ram-contract-fuzz-short --report-dir "$fuzz_dir"`,
+		("go run ./tools/cmd/repo validate-ram-contract-fuzz-oracle --report " +
 			"\"$fuzz_dir/ram-contract-fuzz-oracle.json\" --artifact-dir \"$" +
 			"fuzz_dir\""),
-		`go run ./tools/cmd/validate-ram-contract-report --report "$fuzz_dir/ram-contract-report.json"`,
+		`go run ./tools/cmd/repo validate-ram-contract-report --report "$fuzz_dir/ram-contract-report.json"`,
 		`TestRunRAMContractFuzzShortWritesValidatedArtifacts`,
 		`TestValidateRAMContractFuzzOracleAcceptsArtifactBundle`,
 		`TestRAMContractEnforcementFailsForHeap`,
@@ -658,11 +658,11 @@ func TestTestAllRunsCurrentMemorySurface2StabilityGate(t *testing.T) {
 		(`run_step "Memory functional and Surface 2 truth gate" ` +
 			`check_memory_surface2_stability_gate`),
 		`local gate_dir="$report_dir/memory-surface2-stability"`,
-		("go run ./tools/cmd/validate-memory-closure-v2 " +
+		("go run ./tools/cmd/repo validate-memory-closure-v2 " +
 			"--phase functional >\"$gate_dir/memory-functional-closure.json\""),
-		("go run ./tools/cmd/validate-surface2-truth " +
+		("go run ./tools/cmd/repo validate-surface2-truth " +
 			"--root \"$repo_root\" --out \"$gate_dir/surface2-truth.json\""),
-		("go run ./tools/cmd/validate-artifact-hashes " +
+		("go run ./tools/cmd/repo validate-artifact-hashes " +
 			"--write --root \"$gate_dir\" --out \"$gate_dir/artifact-hashes.json\""),
 		`test -s "$gate_dir/memory-functional-closure.json"`,
 		`test -s "$gate_dir/surface2-truth.json"`,
@@ -804,7 +804,7 @@ func TestTestAllStabilizationProducesAPIReviewWithoutApprovingBaseline(t *testin
 	}
 	text := normalizedStaticText(raw)
 	for _, want := range []string{
-		`run_step "api diff review artifact" bash scripts/release/v1_0/api-diff.sh`,
+		`run_step "api diff review artifact" bash scripts/release/api-diff.sh`,
 		`--baseline docs/baselines/api-diff-baseline.v1alpha1.json --enforce none`,
 		`The future v1 release gate keeps --enforce no-change.`,
 	} {

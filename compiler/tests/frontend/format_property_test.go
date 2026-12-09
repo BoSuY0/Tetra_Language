@@ -130,7 +130,7 @@ func TestFormatSourceRepositoryParseFormatParseProperty(t *testing.T) {
 	roots := []string{
 		filepath.Join(repoRoot, "examples"),
 		filepath.Join(repoRoot, "lib"),
-		filepath.Join(repoRoot, "compiler", "selfhostrt"),
+		filepath.Join(repoRoot, "runtime", "selfhost"),
 	}
 	for _, root := range roots {
 		root := root
@@ -211,7 +211,7 @@ func formatSemanticValue(value reflect.Value) any {
 	switch value.Kind() {
 	case reflect.Struct:
 		if value.Type().Name() == "Position" &&
-			strings.HasSuffix(value.Type().PkgPath(), "/compiler/internal/frontend") {
+			strings.HasSuffix(value.Type().PkgPath(), "/compiler/frontend/syntax") {
 			return nil
 		}
 		out := map[string]any{"$type": value.Type().PkgPath() + "." + value.Type().Name()}

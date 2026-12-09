@@ -19,7 +19,7 @@ tied to a borrowed parameter now emits an interface lifetime fact, and that fact
 - Rule: generated interfaces preserve public borrowed-return contracts.
   - Contract form: explicit lifetime/provenance metadata.
   - Evidence:
-    - `compiler/compiler_facade.go`
+    - `compiler/driver/compiler_facade.go`
     - `TestGenerateInterfaceFromSourcePreservesBorrowedReturnContract`
 - Rule: metadata records the borrowed return source and call lifetime.
   - Metadata:
@@ -36,15 +36,15 @@ tied to a borrowed parameter now emits an interface lifetime fact, and that fact
 
 ## Code Changes
 
-- `compiler/compiler_facade.go` now detects borrowed-return source parameters from direct
+- `compiler/driver/compiler_facade.go` now detects borrowed-return source parameters from direct
   identifiers, field paths, semantic method calls, core slice/String view calls, and raw dotted
   method calls such as `a.borrow()`.
-- `compiler/compiler_facade.go` now emits a `tetra-interface-lifetime` comment in generated function
+- `compiler/driver/compiler_facade.go` now emits a `tetra-interface-lifetime` comment in generated function
   stubs for supported borrowed returns.
-- `compiler/compiler_facade.go` now adds matching lifetime/provenance facts to the hash-only public
+- `compiler/driver/compiler_facade.go` now adds matching lifetime/provenance facts to the hash-only public
   surface, so the `.t4i` hash changes when the return source changes even if future stubs normalize
   bodies.
-- `compiler/tests/semantics/semantics_types_protocols_test.go` and `compiler/compiler_suite_test.go`
+- `compiler/tests/semantics/semantics_types_protocols_test.go` and `compiler/driver/compiler_suite_test.go`
   add focused cross-module and stale metadata coverage.
 
 ## Graphify Navigation Evidence
@@ -63,7 +63,7 @@ shortest_path:
 get_neighbors: InterfaceFingerprintFromT4I()
 ```
 
-The graph identified `compiler/compiler_facade.go`, generated-interface tests,
+The graph identified `compiler/driver/compiler_facade.go`, generated-interface tests,
 `InterfaceFingerprintFromT4I()`, `ValidateHash()`, and interface-only compiler tests as the relevant
 boundary.
 
@@ -121,9 +121,9 @@ GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
   go test ./compiler \
   -run "$COMPILER_RUN" -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/t4iface -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/sema/t4iface -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go test ./compiler/internal/module \
+  go test ./compiler/frontend/module \
   -run 'T4Interface|Tampered|Hash' -count=1
 ```
 
@@ -134,13 +134,13 @@ Final hygiene evidence:
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test \
   ./compiler/tests/semantics \
-  ./compiler/internal/module \
+  ./compiler/frontend/module \
   ./compiler \
   -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
 git diff --check
 graphify update .
 ```
@@ -154,9 +154,9 @@ rg -n '[[:blank:]]$' \
   GOAL.md PLAN.md ATTEMPTS.md NOTES.md CONTROL.md \
   reports/lifetime-module-boundaries-v1/closure.md \
   docs/audits/compiler/safety/lifetime-module-boundaries-v1.md \
-  compiler/compiler_facade.go \
+  compiler/driver/compiler_facade.go \
   compiler/tests/semantics/semantics_types_protocols_test.go \
-  compiler/compiler_suite_test.go \
+  compiler/driver/compiler_suite_test.go \
   docs/generated/manifest.json
 rg -n \
   -e 'tetra_surface_release_promotion_v1_full_plan' \

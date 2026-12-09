@@ -8,7 +8,7 @@ Fresh release-gate evidence for that cut is archived under
 `failed_count: 0`, and `step_count: 35`.
 
 Checklist source of truth: `docs/checklists/v0_2_0_release_gate.md`.
-Scope contract: `docs/spec/v0_2_scope.md`.
+Scope contract: `docs/spec/flow/v0_2_scope.md`.
 Cut guide: `docs/release/v0_2_0_release_cut_guide.md`.
 
 ## Release State
@@ -96,8 +96,8 @@ All completed rows below cite the current release archive
 - Command or gate step:
 
   ```sh
-  ./tetra fmt --check examples lib __rt compiler/selfhostrt
-  go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt
+  ./tetra fmt --check examples lib __rt runtime/selfhost
+  go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
   ```
 
 - Evidence:
@@ -134,7 +134,7 @@ All completed rows below cite the current release archive
 - Command or gate step:
 
   ```sh
-  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
   ```
 
 - Command or gate step: docs manifest validation.

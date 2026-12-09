@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	memoryfacts "tetra_language/compiler/internal/memoryfacts"
+	memoryfacts "tetra_language/compiler/ir/memoryfacts"
 )
 
 func TestValidateMemoryReportVocabularyMatchesRegistry(t *testing.T) {

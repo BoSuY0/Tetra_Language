@@ -24,11 +24,11 @@ Required release checks:
 ```sh
 ./tetra smoke --target wasm32-wasi --run=false --report /tmp/tetra-wasi-artifact.json
 ./tetra smoke --target wasm32-web --run=false --report /tmp/tetra-web-artifact.json
-bash scripts/release/v1_0/wasi-smoke.sh --report /tmp/tetra-wasi-smoke.json
-bash scripts/release/v1_0/web-smoke.sh --report /tmp/tetra-web-smoke.json
-go run ./tools/cmd/validate-web-ui-smoke --report /tmp/tetra-web-smoke.json
+bash scripts/release/wasi-smoke.sh --report /tmp/tetra-wasi-smoke.json
+bash scripts/release/web-smoke.sh --report /tmp/tetra-web-smoke.json
+go run ./tools/cmd/repo validate-web-ui-smoke --report /tmp/tetra-web-smoke.json
 bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json
+go run ./tools/cmd/repo validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json
 ```
 
 ## UI
@@ -69,7 +69,7 @@ Current support boundary:
 - The production browser smoke exercises focus, input, change, select, click,
   timer, async, redraw/update, and error-recovery paths and records those
   markers in `runtime_trace`.
-- WASI dogfood (`examples/projects/dogfood_wasi/src/main.tetra`) remains non-UI
+- WASI dogfood (`examples/cli/projects/dogfood_wasi/src/main.tetra`) remains non-UI
   and should not emit UI runtime sidecars.
 
 Linux-x64 native UI runtime support is separate from both web UI and native
@@ -107,7 +107,7 @@ still needs fresh reports from its own report directory.
   - **Evidence:** `reports/plan250/backend/web-ui-smoke.json`
 
 - **Field:** Web UI source
-  - **Evidence:** `examples/projects/dogfood_web_ui/src/main.tetra`
+  - **Evidence:** `examples/cli/projects/dogfood_web_ui/src/main.tetra`
 
 - **Field:** Web UI automation
   - **Evidence:** `chromium --headless --dump-dom`

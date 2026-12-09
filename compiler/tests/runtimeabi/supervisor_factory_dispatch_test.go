@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"testing"
 
-	buildactors "tetra_language/compiler/internal/buildruntime/actors"
+	buildactors "tetra_language/compiler/runtime/buildruntime/actors"
 )
 
 func TestSupervisorFactoryDispatchV1GoldenShapes(t *testing.T) {

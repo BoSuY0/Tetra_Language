@@ -1,0 +1,215 @@
+// Serve an HTTPS API using an isolated TLS/SCRAM PostgreSQL connection.
+module examples.cli.stdlib.https_json_server
+
+import examples.cli.stdlib.fixture_io as fixture
+import examples.cli.stdlib.listener_fixture as endpoint
+import lib.core.http.message as msg
+import lib.core.http.session as http
+import lib.core.json.codec as json
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.postgres.pool as pgpool
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+struct Workspace:
+    data: wire.Buffer
+    tokens: wire.Buffer
+    decoded: wire.Buffer
+    reply: wire.Buffer
+    bind: pg.Parameters
+
+func plain_error(session: inout http.Session, code: Int) -> Int
+uses io, link:
+    let empty = wire.empty()
+    return http.respond(session, code, "", empty, 0, false)
+
+func repeat_result(pool: inout pgpool.Pool, work: inout Workspace, count: Int) -> Int
+uses io, link:
+    pg.clear_parameters(work.bind)
+    if pg.add_text_bytes(work.bind, work.decoded, 0, count) != 0:
+        return -400
+    if pg.add_text_bytes(work.bind, work.decoded, 256, 1) != 0:
+        return -400
+    let lease = pgpool.checkout(pool)
+    if lease.status != 0:
+        return -503
+    defer:
+        pgpool.release(pool, lease)
+    let sql = "SELECT repeat($1::text, $2::integer)"
+    if pgpool.query(pool, lease, sql, work.bind) != 0 || pgpool.next_row(pool, lease) != 1:
+        return -503
+    let cell = pgpool.copy_column(pool, lease, 0, work.data, 0)
+    if cell.status != 0 || cell.is_null || pgpool.next_row(pool, lease) != 0:
+        return -503
+    return cell.length
+
+func parameter(session: borrow http.Session, work: inout Workspace, size: Int) -> Int:
+    let document = json.parse(work.data, 0, size, work.tokens)
+    if document.status != 0 || document.count != 3:
+        return -1
+    let root = json.value_at(work.tokens, 0, document.count)
+    let name = json.value_at(work.tokens, 1, document.count)
+    let value = json.value_at(work.tokens, 2, document.count)
+    if root.kind != json.OBJECT || value.kind != json.STRING:
+        return -1
+    let key = json.read_string(work.data, 0, size, name, work.decoded, 0)
+    if key != 4 || !wire.equals_text(work.decoded, 0, "name"):
+        return -1
+    let length = json.read_string(work.data, 0, size, value, work.decoded, 0)
+    if length <= 0 || length > 128:
+        return -1
+    let copies = http.query_parameter(session, "copies", false, work.decoded, 256)
+    if copies != 1:
+        return -1
+    let digit = wire.byte_at(work.decoded, 256)
+    if digit < 49 || digit > 52:
+        return -1
+    return length
+
+func post_item(session: inout http.Session, db: inout pgpool.Pool, work: inout Workspace) -> Int
+uses io, link:
+    if !http.method_is(session, "POST"):
+        return plain_error(session, 405)
+    if !http.header_is(session, "Content-Type", "application/json"):
+        return plain_error(session, 415)
+    let size = http.read_all(session, work.data, 0, wire.capacity(work.data))
+    if size < 0:
+        var code: Int = 400
+        if size == msg.LIMIT:
+            code = 413
+        return http.reject(session, code)
+    let length = parameter(session, work, size)
+    if length <= 0:
+        return plain_error(session, 400)
+    let result = repeat_result(db, work, length)
+    if result < 0:
+        return plain_error(session, -result)
+    let prefix = "{\"item\":"
+    wire.put_text(work.reply, 0, prefix)
+    let written = json.write_string(work.data, 0, result, work.reply, prefix.len)
+    if written < 0 || !wire.put_text(work.reply, prefix.len + written, "}"):
+        return plain_error(session, 500)
+    if http.begin_response(session, 200, -1, true) != 0:
+        return -1
+    if http.add_header(session, "Content-Type", "application/json") != 0:
+        return -1
+    if http.send_head(session) != 0 || http.send_body(session, work.reply, 0, prefix.len) != 0:
+        return -1
+    if http.send_body(session, work.reply, prefix.len, written + 1) != 0:
+        return -1
+    return http.finish_body(session)
+
+func route(session: inout http.Session, db: inout pgpool.Pool, work: inout Workspace) -> Int
+uses io, link:
+    if http.path_is(session, "/items"):
+        return post_item(session, db, work)
+    if http.path_is(session, "/health") && http.method_is(session, "GET"):
+        let response = "{\"ok\":true}"
+        wire.put_text(work.reply, 0, response)
+        return http.respond(session, 200, "application/json", work.reply, response.len, true)
+    return plain_error(session, 404)
+
+func serve(
+    listener: borrow net.TcpListener,
+    context: borrow tls.Context,
+    db: inout pgpool.Pool,
+    work: inout Workspace
+) -> Int
+uses io, link:
+    let limits = http.Limits(head_bytes: 8192, body_bytes: 4096, timeout_ms: 4000)
+    var session = http.accept_tls(listener, context, limits)
+    defer:
+        http.close(session)
+    if session.status != 0:
+        return 20
+    var requests: Int = 0
+    while requests < 16 && http.reusable(session):
+        let status = http.receive_request(session)
+        if status == http.END:
+            let closed = http.disconnect(session)
+            if closed != 0:
+                return 21
+            return 0
+        if status != 0:
+            var code: Int = 400
+            if status == msg.LIMIT:
+                code = 431
+                if session.head.status == 0:
+                    code = 413
+            if http.reject(session, code) != 0:
+                return 22
+            return 0
+        if route(session, db, work) != 0:
+            return 23
+        requests = requests + 1
+    if http.disconnect(session) != 0:
+        return 24
+    return 0
+
+func main() -> Int
+uses io, link:
+    let pg_port = fixture.number("TETRA_TEST_DB_PORT\x00")
+    let clients = fixture.number("TETRA_TEST_HTTP_CONNECTIONS\x00")
+    if pg_port <= 0 || clients < 1 || clients > 8:
+        return 1
+    var password = wire.allocate(512)
+    defer:
+        wire.clear(password, 0, wire.capacity(password))
+        wire.close(password)
+    let bytes = fixture.read_password(password)
+    if bytes <= 0:
+        return 2
+    let db_tls = tls.client_context("ca.pem\x00")
+    let storage = pg.Options(endpoint: net.loopback4(pg_port), timeout_ms: 3000, frame_bytes: 65536)
+    let secret = wire.read_ptr(password, 0, bytes)
+    var db = pgpool.open(
+        1,
+        storage,
+        db_tls,
+        "localhost\x00",
+        "tetra_db_probe",
+        "postgres",
+        secret,
+        bytes
+    )
+    defer:
+        pgpool.close(db)
+    wire.clear(password, 0, wire.capacity(password))
+    if db.status != 0:
+        return 3
+    var api = tls.server_context("certificate.pem\x00", "key.pem\x00")
+    defer:
+        tls.close_context(api)
+    if api.status != 0:
+        return 4
+    var work = Workspace(
+        data: wire.allocate(4096),
+        tokens: wire.allocate(4096),
+        decoded: wire.allocate(512),
+        reply: wire.allocate(4096),
+        bind: pg.parameters(512),
+    )
+    defer:
+        pg.close_parameters(work.bind)
+        wire.close(work.reply)
+        wire.close(work.decoded)
+        wire.close(work.tokens)
+        wire.close(work.data)
+    if work.data.status != 0 || work.tokens.status != 0 || work.bind.status != 0:
+        return 5
+    if work.reply.status != 0 || !fixture.ignore_sigpipe(work.decoded):
+        return 6
+    var listener = net.tcp_listen(net.loopback4(0), 8, 8000)
+    defer:
+        net.close_listener(listener)
+    let api_port = net.local_port(listener)
+    if api_port <= 0 || !endpoint.print_port(work.decoded, api_port):
+        return 7
+    var served: Int = 0
+    while served < clients:
+        let status = serve(listener, api, db, work)
+        if status != 0:
+            return status
+        served = served + 1
+    return 0

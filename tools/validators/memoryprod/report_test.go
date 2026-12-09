@@ -26,7 +26,7 @@ const (
 		"without checked transfer"
 
 	memoryArtifactList = "lib/core/memory/memory.tetra; " +
-		"compiler/internal/actorsrt/actorsrt_core.go; tools/cmd/memory-production-smoke"
+		"compiler/runtime/actorsrt/actorsrt_core.go; tools/internal/repocmd/memory-production-smoke"
 	allocatorLifecycleEvidence = "allocator alloc/free lifecycle, allocator invalid size " +
 		"precondition, allocator failure semantics, and stress allocator reuse cases ran " +
 		"on linux-x64"
@@ -43,12 +43,12 @@ const (
 	unsafeEvidence = "cap.mem unsafe boundary plus memcpy/memset capability path and " +
 		"negative helper length cases require unsafe and explicit cap.mem"
 	runtimeBoundsArtifactList = "docs/spec/runtime/runtime_abi.md; " +
-		"compiler/compiler_suite_test.go; tools/cmd/memory-production-smoke"
+		"compiler/driver/compiler_suite_test.go; tools/internal/repocmd/memory-production-smoke"
 	runtimeBoundsEvidence = "slice bounds, ptr_add negative offset, allocation upper bound, " +
 		"i32 width, ptr width, and negative helper length diagnostics are required cases"
-	rawPointerArtifactList = "compiler/internal/runtimeabi/raw_pointer_bounds.go; " +
-		"compiler/internal/plir/plir.go; compiler/internal/allocplan/plan.go; " +
-		"tools/cmd/memory-production-smoke"
+	rawPointerArtifactList = "compiler/runtime/runtimeabi/raw_pointer_bounds.go; " +
+		"compiler/ir/plir/plir.go; compiler/ir/allocplan/plan.go; " +
+		"tools/internal/repocmd/memory-production-smoke"
 	rawPointerEvidence = "core.alloc_bytes allocation reports include allocation_base_metadata " +
 		"and external_unknown raw-slice policy; PLIR records derived_allocation_offset and " +
 		"checked_external_unknown raw pointer paths"
@@ -62,14 +62,15 @@ const (
 	actorTaskSafetyEvidence = "TestReleaseTraceabilityLifetimeAndRaceSafety" +
 		"NegativeActorTaskOwnership rejects unsafe actor/task transfer boundaries"
 	leakResourceArtifactList = "cli/internal/actornet/broker_test.go; " +
-		"compiler/tests/runtime/resource_finalization_test.go; tools/cmd/memory-production-smoke"
+		("compiler/tests/runtime/resource_finalization_test.go; " +
+			"tools/internal/repocmd/memory-production-smoke")
 	leakResourceEvidence = "release smoke runs actornet close-without-cancel watcher leak " +
 		"coverage and compiler TaskHandle/TaskGroup/Island resource finalization " +
 		"diagnostics for optional, enum, function-typed, branch, loop, match, join, " +
 		"close, and free paths"
-	realMemoryArtifactList = "examples/core/memory/core_memory_smoke.tetra; " +
-		"examples/memory/ownership/ownership_smoke.tetra; " +
-		"examples/flow/flow_unsafe_cap_mem_smoke.tetra"
+	realMemoryArtifactList = "examples/cli/core/memory/core_memory_smoke.tetra; " +
+		"examples/cli/memory/ownership/ownership_smoke.tetra; " +
+		"examples/cli/flow/flow_unsafe_cap_mem_smoke.tetra"
 	realMemoryEvidence = "checked-in memory, ownership, and unsafe cap.mem examples build " +
 		"and run under the memory production release gate"
 	safeMemoryDocsArtifactList = "docs/spec/runtime/runtime_abi.md; " +
@@ -88,7 +89,7 @@ func TestValidateReportAcceptsLinuxX64MemoryProductionEvidence(t *testing.T) {
   "target": "linux-x64",
   "host": "linux-x64",
   "runtime": "memory-linux-x64",
-  "source": "examples/core/memory/core_memory_smoke.tetra",
+  "source": "examples/cli/core/memory/core_memory_smoke.tetra",
   "processes": [
     {"name":"tetra build","kind":"build","path":"/tmp/tetra","ran":true,"pass":true,"exit_code":0},
     {
@@ -102,7 +103,7 @@ func TestValidateReportAcceptsLinuxX64MemoryProductionEvidence(t *testing.T) {
     {
       "name": "memory stress",
       "kind": "stress",
-      "path": "tools/cmd/memory-production-smoke",
+      "path": "tools/internal/repocmd/memory-production-smoke",
       "ran": true,
       "pass": true,
       "exit_code": 0
@@ -376,13 +377,13 @@ func TestValidateReportAcceptsLinuxX64MemoryProductionEvidence(t *testing.T) {
     },
     {
       "requirement": "stress/fuzz evidence",
-      "artifact": "tools/cmd/memory-production-smoke",
+      "artifact": "tools/internal/repocmd/memory-production-smoke",
       "evidence": "` + stressFuzzEvidence + `",
       "result": "pass"
     },
     {
       "requirement": "allocator benchmark evidence classification",
-      "artifact": "tools/cmd/memory-production-smoke; compiler allocation report schema v2",
+      "artifact": "tools/internal/repocmd/memory-production-smoke; compiler allocation report schema v2",
       "evidence": "` + benchmarkClassEvidence + `",
       "result": "pass"
     },
@@ -568,7 +569,7 @@ func validMemoryProdReportObject() Report {
 		{
 			Name:     "memory stress",
 			Kind:     "stress",
-			Path:     "tools/cmd/memory-production-smoke",
+			Path:     "tools/internal/repocmd/memory-production-smoke",
 			Ran:      true,
 			Pass:     true,
 			ExitCode: &exit0,
@@ -830,7 +831,7 @@ func validMemoryProdReportObject() Report {
 	audit := []AuditReport{
 		{
 			Requirement: "stable allocator/runtime memory model",
-			Artifact:    "tools/cmd/memory-production-smoke",
+			Artifact:    "tools/internal/repocmd/memory-production-smoke",
 			Evidence:    "allocator lifecycle and stress allocator reuse cases ran",
 			Result:      "pass",
 		},
@@ -861,19 +862,19 @@ func validMemoryProdReportObject() Report {
 		},
 		{
 			Requirement: "raw pointer bounds metadata",
-			Artifact:    "compiler/internal/runtimeabi/raw_pointer_bounds.go",
+			Artifact:    "compiler/runtime/runtimeabi/raw_pointer_bounds.go",
 			Evidence:    "allocation_base_metadata and checked_external_unknown rows",
 			Result:      "pass",
 		},
 		{
 			Requirement: "stress/fuzz evidence",
-			Artifact:    "tools/cmd/memory-production-smoke",
+			Artifact:    "tools/internal/repocmd/memory-production-smoke",
 			Evidence:    "stress allocator reuse and deterministic memcpy/memset fuzz",
 			Result:      "pass",
 		},
 		{
 			Requirement: "allocator benchmark evidence classification",
-			Artifact:    "tools/cmd/memory-production-smoke",
+			Artifact:    "tools/internal/repocmd/memory-production-smoke",
 			Evidence: ("small heap allocation syscall estimate from allocation " +
 				"report schema v2 is classified as allocation_report_estimate"),
 			Result: "pass",
@@ -898,7 +899,7 @@ func validMemoryProdReportObject() Report {
 		},
 		{
 			Requirement: "real memory examples",
-			Artifact:    "examples/core/memory/core_memory_smoke.tetra",
+			Artifact:    "examples/cli/core/memory/core_memory_smoke.tetra",
 			Evidence:    "checked-in examples build and run",
 			Result:      "pass",
 		},
@@ -921,7 +922,7 @@ func validMemoryProdReportObject() Report {
 		Target:     "linux-x64",
 		Host:       "linux-x64",
 		Runtime:    "memory-linux-x64",
-		Source:     "tools/cmd/memory-production-smoke",
+		Source:     "tools/internal/repocmd/memory-production-smoke",
 		Processes:  processes,
 		Benchmarks: benchmarks,
 		Contracts:  contracts,
@@ -1532,7 +1533,7 @@ func TestValidateReportRejectsMissingLeakResourceProcessEvidence(t *testing.T) {
 		{
 			Name:     "memory stress",
 			Kind:     "stress",
-			Path:     "tools/cmd/memory-production-smoke",
+			Path:     "tools/internal/repocmd/memory-production-smoke",
 			Ran:      true,
 			Pass:     true,
 			ExitCode: &exit0,
@@ -1556,7 +1557,7 @@ func TestValidateReportRejectsMissingCompletionAudit(t *testing.T) {
   "target": "linux-x64",
   "host": "linux-x64",
   "runtime": "memory-linux-x64",
-  "source": "examples/core/memory/core_memory_smoke.tetra",
+  "source": "examples/cli/core/memory/core_memory_smoke.tetra",
   "processes": [
     {"name":"tetra build","kind":"build","path":"/tmp/tetra","ran":true,"pass":true,"exit_code":0},
     {
@@ -1570,7 +1571,7 @@ func TestValidateReportRejectsMissingCompletionAudit(t *testing.T) {
     {
       "name": "memory stress",
       "kind": "stress",
-      "path": "tools/cmd/memory-production-smoke",
+      "path": "tools/internal/repocmd/memory-production-smoke",
       "ran": true,
       "pass": true,
       "exit_code": 0
@@ -1722,7 +1723,7 @@ func TestValidateReportRejectsMissingRequiredSafetyCases(t *testing.T) {
   "target": "linux-x64",
   "host": "linux-x64",
   "runtime": "memory-linux-x64",
-  "source": "examples/core/memory/core_memory_smoke.tetra",
+  "source": "examples/cli/core/memory/core_memory_smoke.tetra",
   "processes": [
     {"name":"tetra build","kind":"build","path":"/tmp/tetra","ran":true,"pass":true,"exit_code":0},
     {
@@ -1782,7 +1783,7 @@ func TestValidateReportRejectsMissingAllocatorFailureSemantics(t *testing.T) {
   "target": "linux-x64",
   "host": "linux-x64",
   "runtime": "memory-linux-x64",
-  "source": "examples/core/memory/core_memory_smoke.tetra",
+  "source": "examples/cli/core/memory/core_memory_smoke.tetra",
   "processes": [
     {"name":"tetra build","kind":"build","path":"/tmp/tetra","ran":true,"pass":true,"exit_code":0},
     {
@@ -1796,7 +1797,7 @@ func TestValidateReportRejectsMissingAllocatorFailureSemantics(t *testing.T) {
     {
       "name": "memory stress",
       "kind": "stress",
-      "path": "tools/cmd/memory-production-smoke",
+      "path": "tools/internal/repocmd/memory-production-smoke",
       "ran": true,
       "pass": true,
       "exit_code": 0
@@ -1893,7 +1894,7 @@ func TestValidateReportRejectsMissingRawPtrAddNegativeOffsetBounds(t *testing.T)
   "target": "linux-x64",
   "host": "linux-x64",
   "runtime": "memory-linux-x64",
-  "source": "examples/core/memory/core_memory_smoke.tetra",
+  "source": "examples/cli/core/memory/core_memory_smoke.tetra",
   "processes": [
     {"name":"tetra build","kind":"build","path":"/tmp/tetra","ran":true,"pass":true,"exit_code":0},
     {
@@ -1907,7 +1908,7 @@ func TestValidateReportRejectsMissingRawPtrAddNegativeOffsetBounds(t *testing.T)
     {
       "name": "memory stress",
       "kind": "stress",
-      "path": "tools/cmd/memory-production-smoke",
+      "path": "tools/internal/repocmd/memory-production-smoke",
       "ran": true,
       "pass": true,
       "exit_code": 0
@@ -2019,7 +2020,7 @@ func TestValidateReportRejectsMissingRawPtrAddAllocationUpperBound(t *testing.T)
   "target": "linux-x64",
   "host": "linux-x64",
   "runtime": "memory-linux-x64",
-  "source": "examples/core/memory/core_memory_smoke.tetra",
+  "source": "examples/cli/core/memory/core_memory_smoke.tetra",
   "processes": [
     {"name":"tetra build","kind":"build","path":"/tmp/tetra","ran":true,"pass":true,"exit_code":0},
     {
@@ -2033,7 +2034,7 @@ func TestValidateReportRejectsMissingRawPtrAddAllocationUpperBound(t *testing.T)
     {
       "name": "memory stress",
       "kind": "stress",
-      "path": "tools/cmd/memory-production-smoke",
+      "path": "tools/internal/repocmd/memory-production-smoke",
       "ran": true,
       "pass": true,
       "exit_code": 0
@@ -2152,7 +2153,7 @@ func TestValidateReportRejectsMissingAllocatorInvalidSizePrecondition(t *testing
   "target": "linux-x64",
   "host": "linux-x64",
   "runtime": "memory-linux-x64",
-  "source": "examples/core/memory/core_memory_smoke.tetra",
+  "source": "examples/cli/core/memory/core_memory_smoke.tetra",
   "processes": [
     {"name":"tetra build","kind":"build","path":"/tmp/tetra","ran":true,"pass":true,"exit_code":0},
     {
@@ -2166,7 +2167,7 @@ func TestValidateReportRejectsMissingAllocatorInvalidSizePrecondition(t *testing
     {
       "name": "memory stress",
       "kind": "stress",
-      "path": "tools/cmd/memory-production-smoke",
+      "path": "tools/internal/repocmd/memory-production-smoke",
       "ran": true,
       "pass": true,
       "exit_code": 0

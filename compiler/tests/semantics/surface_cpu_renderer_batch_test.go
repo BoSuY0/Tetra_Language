@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 // Fixtures share a link within their family. Each test runs its own program in

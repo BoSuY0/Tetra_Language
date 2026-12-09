@@ -8,7 +8,7 @@ verification work or self-hosting claims can build on them.
 
 ## Concepts
 
-The current `compiler/internal/formalcore` minimum spec covers:
+The current `compiler/ir/formalcore` minimum spec covers:
 
 - `values`: stable observable scalar results for the current differential subset;
 - `provenance`: whether a memory value is owned, borrowed, derived, island-backed, external, or
@@ -29,14 +29,14 @@ The current `compiler/internal/formalcore` minimum spec covers:
 Each rule must name a machine-checkable path. The current minimum spec maps the core rules to
 existing or new internal evidence:
 
-- `compiler/internal/differential.CheckScalarI32` for stable scalar value equivalence across source
+- `compiler/driver/differential.CheckScalarI32` for stable scalar value equivalence across source
   interpreter, stack backend, register backend, and optimized backend lanes;
-- `compiler/internal/validation.CheckBoundsProofsWithPLIR` for proof-before-check elimination;
-- `compiler/internal/validation.ValidateAllocationLowering` for allocation intent and
+- `compiler/ir/validation.CheckBoundsProofsWithPLIR` for proof-before-check elimination;
+- `compiler/ir/validation.ValidateAllocationLowering` for allocation intent and
   lowered-storage consistency;
-- `compiler/internal/allocplan.VerifyPlan` for allocation length contracts;
-- `compiler/internal/runtimeabi.RawPointerBoundsMetadata` for raw pointer bounds metadata;
-- `compiler/internal/plir.VerifyProgram` for provenance and borrow/copy fact consistency.
+- `compiler/ir/allocplan.VerifyPlan` for allocation length contracts;
+- `compiler/runtime/runtimeabi.RawPointerBoundsMetadata` for raw pointer bounds metadata;
+- `compiler/ir/plir.VerifyProgram` for provenance and borrow/copy fact consistency.
 
 ## P23.2 Report
 
@@ -48,7 +48,7 @@ runtime-behavior-change, safe-semantics-change, and performance claims.
 
 ## Translation Metadata
 
-`compiler/internal/validation.BuildOptimizationValidationMetadata` produces
+`compiler/ir/validation.BuildOptimizationValidationMetadata` produces
 `tetra.translation.validation.metadata.v1` records. A record includes the pass name, input/output IR
 kinds, declared fact contract, sha256 hashes of the before/after IR, the compared function set, and
 translation-validation counters. The opt manager stores that metadata for translation-validation
@@ -56,7 +56,7 @@ passes.
 
 ## Self-hosting Gate
 
-`compiler/internal/selfhostgate.Evaluate` keeps the self-hosting path gated. A self-hosting claim is
+`compiler/driver/selfhostgate.Evaluate` keeps the self-hosting path gated. A self-hosting claim is
 blocked until the compiler subset, register backend, optimizer, allocator/runtime, stdlib, small
 compiler component compile, Go-vs-Tetra output comparison, deterministic bootstrap chain, and
 cross-platform bootstrap evidence are present.

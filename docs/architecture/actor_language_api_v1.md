@@ -29,13 +29,13 @@ one-slot task groups and integer runtime statuses. Those inputs cannot express:
 
 The following inspected source bytes are provenance, not release evidence:
 
-- `compiler/internal/semantics/semantics_core.go` =
+- `compiler/sema/semantics/semantics_core.go` =
   `0591cf443b16ab12dc72d23e7073b53b4f6c8e445046bd6cce26f03fc75a55fc`.
-- `compiler/internal/semantics/semantics_expressions.go` =
+- `compiler/sema/semantics/semantics_expressions.go` =
   `f190a1b157dd56f50ea60eb6337c30fc0e146d6853fd2794ac2c7f2d5d3e7339`.
-- `compiler/internal/lower/lower_expressions.go` =
+- `compiler/ir/lower/lower_expressions.go` =
   `80ac443ff9300a8c2709d0f1b633a276146696170d9ba1e6ff1a36126c1f371a`.
-- `compiler/internal/actorsrt/actorsrt_core.go` =
+- `compiler/runtime/actorsrt/actorsrt_core.go` =
   `09e155e55a1e3b1a0f1ac2f533538f7e1191138194faaf756addbb083338bf40`.
 - `docs/spec/runtime/actors.md` =
   `c20ef687c2b6078b7d84e8f3e7510f19197f5bb5de3418a357c3dc641b2ace45`.

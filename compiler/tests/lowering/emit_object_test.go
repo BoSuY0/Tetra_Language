@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/lower"
-	"tetra_language/compiler/internal/memorypipeline"
+	"tetra_language/compiler/ir/lower"
+	"tetra_language/compiler/ir/memorypipeline"
 )
 
 func TestEmitLibraryAllowsNoMainAndWritesTOBJ(t *testing.T) {

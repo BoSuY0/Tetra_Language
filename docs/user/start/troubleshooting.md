@@ -11,7 +11,7 @@ diagnostic you see.
 Command:
 
 ```sh
-./tetra build --target plan9-x64 examples/flow/flow_hello.tetra
+./tetra build --target plan9-x64 examples/cli/flow/flow_hello.tetra
 ```
 
 Typical diagnostic:
@@ -29,7 +29,7 @@ Fix: choose one of the release targets from `./tetra targets`. Native build targ
 Command:
 
 ```sh
-./tetra check examples/flow/flow_hello.tetra
+./tetra check examples/cli/flow/flow_hello.tetra
 ```
 
 Typical diagnostic:
@@ -46,7 +46,7 @@ examples, start with `docs/user/platform/standard_library_guide.md`.
 Command:
 
 ```sh
-./tetra fmt --check examples lib __rt compiler/selfhostrt
+./tetra fmt --check examples lib __rt runtime/selfhost
 ```
 
 Typical diagnostic:
@@ -72,7 +72,7 @@ Typical diagnostic:
 planned feature
 ```
 
-Fix: confirm the feature status in `compiler/compiler_facade.go` and
+Fix: confirm the feature status in `compiler/driver/compiler_facade.go` and
 `docs/spec/core/current_supported_surface.md`. Features listed as `experimental`, `planned`, or
 `post-v1` need a promotion checklist before being treated as current support.
 
@@ -81,7 +81,7 @@ Fix: confirm the feature status in `compiler/compiler_facade.go` and
 Command:
 
 ```sh
-bash scripts/release/v1_0/web-smoke.sh --report reports/web-ui-smoke.json
+bash scripts/release/web-smoke.sh --report reports/web-ui-smoke.json
 ```
 
 Typical diagnostic:
@@ -99,7 +99,7 @@ are future-release maintainer tooling; they are not current runtime support by t
 Command:
 
 ```sh
-bash scripts/release/v1_0/wasi-smoke.sh --report reports/wasi-smoke.json
+bash scripts/release/wasi-smoke.sh --report reports/wasi-smoke.json
 ```
 
 Typical diagnostic:
@@ -119,7 +119,7 @@ Command:
 ```sh
 ./tetra project sync --check .
 ./tetra project sync .
-go run ./tools/cmd/validate-eco-lock --lock Tetra.lock
+go run ./tools/cmd/repo validate-eco-lock --lock Tetra.lock
 ```
 
 Typical diagnostic:
@@ -157,7 +157,7 @@ group, and expected behavior match the smoke-list case or documented exclusion.
 Command:
 
 ```sh
-go run ./tools/cmd/validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root \
+go run ./tools/cmd/repo validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root \
   examples
 ```
 
@@ -175,7 +175,7 @@ reason. Keep paths portable (`examples/...`, forward slashes, no absolute paths)
 Command:
 
 ```sh
-go run ./tools/cmd/validate-test-report --report reports/examples-test-report.json
+go run ./tools/cmd/repo validate-test-report --report reports/examples-test-report.json
 ```
 
 Typical diagnostic:
@@ -193,7 +193,7 @@ consistent.
 Command:
 
 ```sh
-./tetra run --target linux-x64 examples/projects/eco_dogfood/src/main.tetra
+./tetra run --target linux-x64 examples/cli/projects/eco_dogfood/src/main.tetra
 ```
 
 Typical diagnostic:

@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"tetra_language/internal/strictjson"
-	"tetra_language/tools/cmd/validate-evidence-envelope/envelope"
+	"tetra_language/tools/evidenceenvelope"
 	"tetra_language/tools/internal/v1roadmapexec/canonical"
 )
 

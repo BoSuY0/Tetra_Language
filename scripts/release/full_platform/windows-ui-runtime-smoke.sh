@@ -52,13 +52,13 @@ if [[ -n "$external_report" ]]; then
     exit 2
   fi
   cp -- "$external_report" "$report_path"
-  go run ./tools/cmd/validate-windows-ui-runtime --report "$report_path" --expected-version \
+  go run ./tools/cmd/repo validate-windows-ui-runtime --report "$report_path" --expected-version \
     "$expected_version" --expected-git-head "$expected_git_head"
   echo \
     "Windows platform UI runtime report imported from TETRA_WINDOWS_UI_RUNTIME_REPORT: $report_path"
   exit 0
 fi
 
-go run ./tools/cmd/platform-ui-runtime-smoke \
+go run ./tools/cmd/repo platform-ui-runtime-smoke \
   --target windows-x64 \
   --report "$report_path"

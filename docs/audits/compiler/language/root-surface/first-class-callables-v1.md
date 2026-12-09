@@ -27,7 +27,7 @@ changes becomes visible.
     return-slot model is claimed.
 
 - **Row:** `capture_safety_classifier`
-  - **Current evidence:** `compiler/internal/semantics/callable_escape.go` and `closure_captures.go`
+  - **Current evidence:** `compiler/sema/semantics/callable_escape.go` and `closure_captures.go`
     classify local, return, global, callback, and thread boundaries.
   - **Boundary:** Only safe immutable by-value captures are promoted.
 
@@ -97,14 +97,14 @@ Focused evidence:
 ```text
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run
 'P22FirstClassCallable|ValidateP22FirstClassCallable' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/semantics -run
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/sema/semantics -run
 'Callable|Closure|FunctionType' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/lower -run
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/ir/lower -run
 'Callable|FunctionType' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run
 'Callable|Closure|FunctionType|Interface|FeatureRegistry' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo verify-docs --manifest
 docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-manifest --manifest
 docs/generated/manifest.json
 ```

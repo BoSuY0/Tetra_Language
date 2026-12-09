@@ -39,7 +39,10 @@ start_shadow_capture() {
     TETRA_TEST_ALL_CAPTURE_AUDIT_SHA256
   shadow_capture_audit="$audit"
   shadow_capture_tool="$tmp_dir/observe-test-all"
-  if ! go build -o "$shadow_capture_tool" ./tools/cmd/validate-test-all-summary ||
+  if ! go build -o "$tmp_dir/repo" ./tools/cmd/repo ||
+    ! printf '#!/usr/bin/env bash\nexec %q validate-test-all-summary "$@"\n' \
+      "$tmp_dir/repo" > "$shadow_capture_tool" ||
+    ! chmod 0700 "$shadow_capture_tool" ||
     ! "$shadow_capture_tool" capture-test-all start "$report_dir" "$mode" \
       "$plan" "$plan_pin" "$contract_pin" "$audit" "$audit_pin"; then
     echo "cannot start opted-in test-all capture" >&2
@@ -199,10 +202,10 @@ write_summary() {
 
 validate_summary() {
   local failures=0
-  go run ./tools/cmd/validate-test-all-summary --summary "$summary_json" --report-dir \
+  go run ./tools/cmd/repo validate-test-all-summary --summary "$summary_json" --report-dir \
     "$report_dir" --format=json || failures=1
   if wants_toon_summary; then
-    go run ./tools/cmd/validate-test-all-summary --summary "$summary_toon" --report-dir \
+    go run ./tools/cmd/repo validate-test-all-summary --summary "$summary_toon" --report-dir \
       "$report_dir" --format=toon || failures=1
   fi
   return "$failures"

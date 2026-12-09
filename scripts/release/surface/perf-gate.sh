@@ -151,10 +151,11 @@ cat >"$comparison_dir/electron-fairness-nonclaim.json" <<JSON
 }
 JSON
 
-go test -buildvcs=false ./tools/validators/surfaceperf ./tools/cmd/validate-surface-perf-report \
-  ./tools/cmd/surface-perf-smoke -run 'Surface.*Perf|Memory|Budget|RSS|Frame' -count=1
-go run -buildvcs=false ./tools/cmd/surface-perf-smoke --out "$report_path"
-go run -buildvcs=false ./tools/cmd/validate-surface-perf-report --report "$report_path"
+go test -buildvcs=false ./tools/validators/surfaceperf \
+  ./tools/internal/repocmd/validate-surface-perf-report \
+  ./tools/internal/repocmd/surface-perf-smoke -run 'Surface.*Perf|Memory|Budget|RSS|Frame' -count=1
+go run -buildvcs=false ./tools/cmd/repo surface-perf-smoke --out "$report_path"
+go run -buildvcs=false ./tools/cmd/repo validate-surface-perf-report --report "$report_path"
 
 summary_path="$report_dir/surface-perf-gate-summary.json"
 cat >"$summary_path" <<JSON
@@ -190,9 +191,10 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" \
+  --out \
   "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$report_dir/artifact-hashes.json"
 
 echo "Surface performance gate reports: $report_dir"

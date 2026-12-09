@@ -13,7 +13,7 @@ memory100_write_raw_memory_contract() {
     {
       "name": "core.allocate_raw",
       "source_artifacts": [
-        "compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
+        "compiler/runtime/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
         "memory-production/memory-production-linux-x64.json"
       ],
       "positive_tests": [
@@ -24,7 +24,7 @@ memory100_write_raw_memory_contract() {
     {
       "name": "core.ptr_add",
       "source_artifacts": [
-        "compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
+        "compiler/runtime/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
         "memory-production/memory-production-linux-x64.json"
       ],
       "negative_tests": [
@@ -36,7 +36,7 @@ memory100_write_raw_memory_contract() {
     {
       "name": "raw_slice_from_parts",
       "source_artifacts": [
-        "compiler/internal/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
+        "compiler/runtime/runtimeabi/runtimeabi_test/raw_pointer_bounds_test.go",
         "compiler/tests/semantics/semantics_memory_surface_test.go",
         "memory-production/memory-production-linux-x64.json"
       ],
@@ -45,9 +45,9 @@ memory100_write_raw_memory_contract() {
     {
       "name": "raw_load_store_metadata",
       "source_artifacts": [
-        "compiler/internal/plir/plir_test/plir_test.go",
-        "compiler/internal/lower/lower_suite_test.go",
-        "compiler/internal/memoryfacts_test/from_plir_test.go",
+        "compiler/ir/plir/plir_test/plir_test.go",
+        "compiler/ir/lower/lower_suite_test.go",
+        "compiler/ir/memoryfacts_test/from_plir_test.go",
         "memory-production/memory-production-linux-x64.json"
       ],
       "positive_tests": [
@@ -65,7 +65,7 @@ memory100_write_raw_memory_contract() {
       "name": "memcpy_u8",
       "source_artifacts": [
         "lib/core/memory/memory.tetra",
-        "compiler/internal/lower/lower_suite_test.go",
+        "compiler/ir/lower/lower_suite_test.go",
         "memory-production/memory-production-linux-x64.json"
       ],
       "positive_tests": ["memcpy/memset capability path"],
@@ -76,7 +76,7 @@ memory100_write_raw_memory_contract() {
       "name": "memset_u8",
       "source_artifacts": [
         "lib/core/memory/memory.tetra",
-        "compiler/internal/lower/lower_suite_test.go",
+        "compiler/ir/lower/lower_suite_test.go",
         "memory-production/memory-production-linux-x64.json"
       ],
       "positive_tests": ["memcpy/memset capability path"],
@@ -86,7 +86,7 @@ memory100_write_raw_memory_contract() {
       "name": "cap.mem",
       "source_artifacts": [
         "lib/core/base/capability.tetra",
-        "compiler/internal/ramcontract/validate_test.go",
+        "compiler/driver/ramcontract/validate_test.go",
         "memory-production/memory-production-linux-x64.json"
       ],
       "negative_tests": [

@@ -12,7 +12,7 @@ proof. `MemoryFactGraph` remains the truth source; reports remain projections.
 
 - **requirement_id:** MEM-FFI-001
   - **classification:** conservative
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `ffi_pointer_external_unknown`; `tools/cmd/validate-memory-report/main_test.go` keeps
     unsafe/external provenance from becoming `provenance_known`; existing report validators reject
     unsafe/external safe/noalias and bounds-elimination claims.
@@ -21,7 +21,7 @@ proof. `MemoryFactGraph` remains the truth source; reports remain projections.
 
 - **requirement_id:** MEM-FFI-002
   - **classification:** conservative
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `ffi_call_may_retain_borrow`; `compiler/internal/memorymodel/mini_test.go` covers FFI calls that
     may retain borrowed pointers.
   - **boundary:** External calls may retain borrowed pointers unless a compiler-owned contract
@@ -29,7 +29,7 @@ proof. `MemoryFactGraph` remains the truth source; reports remain projections.
 
 - **requirement_id:** MEM-FFI-003
   - **classification:** rejected
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `safe_wrapper_promotion_rejected_without_contract`; `compiler/internal/memorymodel/mini_test.go`
     rejects safe-wrapper promotion from external pointers; report validators reject unsafe_unknown
     safe promotion.
@@ -38,7 +38,7 @@ proof. `MemoryFactGraph` remains the truth source; reports remain projections.
 
 - **requirement_id:** MEM-FFI-004
   - **classification:** conservative
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `ffi_noalias_invalidated_by_external_call`; `compiler/internal/memorymodel/mini_test.go` covers
     external-call noalias invalidation; report validators reject broad noalias claims.
   - **boundary:** External calls invalidate broad noalias unless a later narrow validator proves a

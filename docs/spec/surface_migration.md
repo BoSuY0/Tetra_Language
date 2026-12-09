@@ -25,7 +25,7 @@ Required mapping evidence:
 Existing Surface v1 examples must still pass. Migration examples must show both
 the compatibility helper and the Block/Morph replacement path in the same
 checked source. The canonical source-level smoke is
-`examples/surface_migration_widgets_to_block.tetra`.
+`examples/apps/surface_migration_widgets_to_block.tetra`.
 
 Fake-claim rejection is part of the contract. The validator rejects:
 

@@ -41,11 +41,11 @@ cd "$repo_root"
 mkdir -p "$report_dir"
 report_path="$report_dir/ui-production-runtime-linux-x64.json"
 
-go run ./tools/cmd/ui-production-runtime-smoke --report "$report_path"
-go run ./tools/cmd/validate-ui-production-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo ui-production-runtime-smoke --report "$report_path"
+go run ./tools/cmd/repo validate-ui-production-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "UI production runtime linux-x64 smoke report: $report_path"
 echo \

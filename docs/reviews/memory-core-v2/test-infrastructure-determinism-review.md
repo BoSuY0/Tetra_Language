@@ -23,7 +23,7 @@ failing_package
   `baseline-tests`.
 - Primary packages failing inside that step:
   `tetra_language/cli/cmd/tetra` and
-  `tetra_language/tools/cmd/validate-v0-4-readiness`.
+  `tetra_language/tools/internal/repocmd/validate-v0-4-readiness`.
 - Secondary fan-in package:
   `tetra_language/tools/scriptstest/workspace`, because
   `TestWorkspaceModules` reruns `go test ./... -count=1` in `cli` and `tools`.
@@ -42,7 +42,7 @@ failing_test
   `TestTargetsCommandJSON` in `tetra_language/cli/cmd/tetra`.
 - D-004 candidate:
   `TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape` in
-  `tetra_language/tools/cmd/validate-v0-4-readiness`.
+  `tetra_language/tools/internal/repocmd/validate-v0-4-readiness`.
 - Push-only `test_all` surface:
   `TestTestAllFullToolingSummaryFailsOnZeroByteRequiredArtifact`.
 - PR-only `test_all` surface:
@@ -69,7 +69,7 @@ Command:
   ```
 
   .
-- Both logs show `tools/cmd/validate-v0-4-readiness` failing with:
+- Both logs show `tools/internal/repocmd/validate-v0-4-readiness` failing with:
 Command:
 
   ```sh
@@ -143,7 +143,7 @@ Command:
 
   ```sh
   GOCACHE=${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-mcv2-subagent-e-readiness go \
-  test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run \
+  test -buildvcs=false ./tools/internal/repocmd/validate-v0-4-readiness -run \
   TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape -count=1
   ```
   reproduced the readiness error exactly.

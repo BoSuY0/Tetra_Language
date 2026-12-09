@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 )
 
 func readRequestedTests(path string) ([]string, error) {

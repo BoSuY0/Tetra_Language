@@ -1,0 +1,128 @@
+// Run isolated helper processes to exercise argument, pipe, and wait behavior.
+module examples.cli.stdlib.process
+
+import lib.core.process as process
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+func shell(script: borrow String) -> process.Command
+uses io:
+    var command = process.command("/bin/sh")
+    command.arg("-c")
+    command.arg(script)
+    command.arg("child")
+    return command
+
+func check_arguments(output: inout wire.Buffer, error: inout wire.Buffer) -> Int
+uses io, link:
+    let script = "printf '%s|%s|%s' \"$1\" \"$2\" \"$T6_P\";printf %s \"$T6_K\" >&2;exit 7"
+    var command = shell(script)
+    defer:
+        process.close_command(command)
+    if command.status != 0 || command.arg("two words; $literal") != 0:
+        return 1
+    if command.arg("") != 0 || command.arg("bad\x00arg") != -22:
+        return 2
+    if command.env("T6_P", "first") != 0:
+        return 3
+    if command.env("T6_P", "last") != 0:
+        return 4
+    if command.env("bad=key", "rejected") != -22:
+        return 5
+    let result = capture.output(command, output, error, 3000)
+    let expected = "two words; $literal||last"
+    if result.status != 0 || result.exit.code != 7 || result.exit.signal != 0:
+        return 6
+    if result.stdout_len != expected.len || !wire.equals_text(output, 0, expected):
+        return 7
+    if result.stderr_len != 9 || !wire.equals_text(error, 0, "inherited"):
+        return 8
+    process.inherit_environment(command, false)
+    let cleared = capture.output(command, output, error, 3000)
+    if cleared.status != 0 || cleared.stderr_len != 0 || cleared.stdout_len != expected.len:
+        return 9
+    return 0
+
+func check_pipe(buffer: inout wire.Buffer) -> Int
+uses io, link:
+    var command = shell("IFS= read -r line; printf '%s' \"$line\"")
+    defer:
+        process.close_command(command)
+    var child = command.spawn(process.PIPE_STDIN | process.PIPE_STDOUT)
+    if child.status != 0 || process.pid(child) <= 0:
+        return 10
+    wire.put_text(buffer, 0, "hello\n")
+    let wrote = linux.write(process.stdin(child) as i64, wire.read_ptr(buffer, 0, 6), 6usize)
+    process.close_stdin(child)
+    let bytes = wire.write_ptr(buffer, 0, 8)
+    let got = linux.read(process.stdout(child) as i64, bytes, 8usize)
+    process.close_stdout(child)
+    let result = process.wait(child)
+    if wrote != 6i64 || got != 5i64 || !wire.equals_text(buffer, 0, "hello"):
+        return 11
+    if result.status != 0 || result.code != 0 || process.wait(child).code != 0:
+        return 12
+    if process.kill(child, 9) != -22:
+        return 13
+    return 0
+
+func check_missing() -> Int
+uses io, link:
+    var command = process.command("./missing-child")
+    defer:
+        process.close_command(command)
+    let child = command.spawn(process.PIPE_STDOUT)
+    if child.status != -2 || process.pid(child) > 0:
+        return 14
+    return 0
+
+func check_capture_limits(output: inout wire.Buffer, error: inout wire.Buffer) -> Int
+uses io, link:
+    let loop = "i=0;while [ $i -lt 4096 ];do printf %s \"$1\";printf %s \"$2\" >&2;i=$((i+1));done"
+    var large = shell(loop)
+    defer:
+        process.close_command(large)
+    large.arg("0123456789abcdef")
+    large.arg("fedcba9876543210")
+    let result = capture.output(large, output, error, 5000)
+    if result.status != 0 || result.stdout_len != 65536 || result.stderr_len != 65536:
+        return 15
+    if !wire.equals_text(output, 65520, "0123456789abcdef"):
+        return 16
+    if !wire.equals_text(error, 65520, "fedcba9876543210"):
+        return 17
+    var tiny = wire.allocate(4)
+    defer:
+        wire.close(tiny)
+    let oversized = capture.output(large, tiny, error, 5000)
+    if oversized.status != -27 || oversized.stdout_len != 4:
+        return 18
+    var blocked = process.command("/bin/sleep")
+    defer:
+        process.close_command(blocked)
+    blocked.arg("30")
+    let timeout = capture.output(blocked, output, error, 50)
+    if timeout.status != -110 || timeout.exit.signal != 9:
+        return 19
+    return 0
+
+func main() -> Int
+uses io, link:
+    var output = wire.allocate(65536)
+    var error = wire.allocate(65536)
+    defer:
+        wire.close(output)
+        wire.close(error)
+    if output.status != 0 || error.status != 0:
+        return 20
+    let args = check_arguments(output, error)
+    if args != 0:
+        return args
+    let pipes = check_pipe(output)
+    if pipes != 0:
+        return pipes
+    let missing = check_missing()
+    if missing != 0:
+        return missing
+    return check_capture_limits(output, error)

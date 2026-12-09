@@ -15,10 +15,10 @@ repository goal.
 | Item | Result | Evidence |
 | --- | --- | --- |
 | DOD-01 supported surface is explicit | pass | [Supported surface], [Memory claim tiers] |
-| DOD-02 supported safe surface rejects scoped memory leaks, use-after-free, and double-free before lowering | pass | `compiler/internal/validation`, `compiler/internal/plir`, `compiler/internal/memoryfacts` focused gate |
+| DOD-02 supported safe surface rejects scoped memory leaks, use-after-free, and double-free before lowering | pass | `compiler/ir/validation`, `compiler/ir/plir`, `compiler/ir/memoryfacts` focused gate |
 | DOD-03 scoped islands have deterministic cleanup semantics | pass | `core.island_free`, `core.island_reset`, PLIR lifetime checks, sanitizer report |
-| DOD-04 `IslandID`, `Epoch`, and provenance exist where memory identity matters | pass | `compiler/internal/memoryfacts`, `compiler/internal/plir`, release `memory-report.json` |
-| DOD-05 `free` and `reset` invalidate epoch; stale access is rejected or trapped in sanitizer | pass | `compiler/internal/validation`, `compiler/internal/runtimeabi`, `island-proof/island-sanitizer.json` |
+| DOD-04 `IslandID`, `Epoch`, and provenance exist where memory identity matters | pass | `compiler/ir/memoryfacts`, `compiler/ir/plir`, release `memory-report.json` |
+| DOD-05 `free` and `reset` invalidate epoch; stale access is rejected or trapped in sanitizer | pass | `compiler/ir/validation`, `compiler/runtime/runtimeabi`, `island-proof/island-sanitizer.json` |
 | DOD-06 borrow cannot escape island lifetime | pass | PLIR summary validation and memory fact graph checks |
 | DOD-07 actor/task/request boundaries reject borrowed views | pass | IslandKernel decisions, PLIR return/storage checks, actornet regression gates |
 | DOD-08 unsafe/external memory remains `ExternalUnsafeIsland` or `unsafe_unknown` without proof | pass | memory fact graph vocabulary and report validator checks |
@@ -60,14 +60,14 @@ repository goal.
 
 | Command | Result |
 | --- | --- |
-| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go test ./compiler/internal/islandkernel ./compiler/internal/memoryfacts ./compiler/internal/plir ./compiler/internal/validation ./compiler/internal/allocplan ./compiler/internal/lower -count=1` | pass |
-| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go test ./tools/cmd/validate-memory-report ./tools/cmd/validate-memory-correlation ./tools/cmd/validate-memory-production ./tools/cmd/validate-island-proof -count=1` | pass |
+| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go test ./compiler/runtime/islandkernel ./compiler/ir/memoryfacts ./compiler/ir/plir ./compiler/ir/validation ./compiler/ir/allocplan ./compiler/ir/lower -count=1` | pass |
+| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go test ./tools/cmd/validate-memory-report ./tools/cmd/validate-memory-correlation ./tools/internal/repocmd/validate-memory-production ./tools/internal/repocmd/validate-island-proof -count=1` | pass |
 | `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go test ./compiler/... ./cli/... ./tools/... -count=1` | pass |
 | `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final bash scripts/ci/test.sh` | pass; ended with `OK` and `Artifact: tetra.release.v0_4_0.go-test-suite.v1` |
 | `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir reports/memory-islands-production/final-linux-x64` | pass |
 | `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final bash scripts/dev/fuzz-nightly.sh --short --out-dir reports/memory-islands-production/fuzz-short` | pass; `summary.json` recorded `fuzztime` `5s` and `failed_count` `0` |
-| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json` | pass in final closeout validation |
-| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json` | pass in final closeout validation |
+| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json` | pass in final closeout validation |
+| `GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-islands-final go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json` | pass in final closeout validation |
 | `git diff --check` | pass in final closeout validation |
 | `graphify update .` | pass in final closeout validation |
 

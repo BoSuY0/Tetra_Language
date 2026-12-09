@@ -25,7 +25,7 @@ func TestValidateReportRejectsBlockedRuntimeLessEvidence(t *testing.T) {
 	raw = strings.Replace(raw, `"host":"windows-x64"`, `"host":"linux-x64"`, 1)
 	raw = strings.Replace(
 		raw,
-		`"source":"tools/cmd/platform-ui-runtime-smoke"`,
+		`"source":"tools/internal/repocmd/platform-ui-runtime-smoke"`,
 		`"source":"docs-only-runtime-less-placeholder.md"`,
 		1,
 	)
@@ -156,7 +156,7 @@ func validPlatformUIReport(target string) string {
 		"ui_schema\":\"tetra.ui.v0.4.0\",\"source\":\"tools/cmd/platfor" +
 		"m-ui-runtime-smoke\",\"runner\":\"target-host-runtime-child\"," +
 		"\"processes\":[{\"name\":\"build\",\"kind\":\"build\",\"path\"" +
-		":\"go build ./tools/cmd/platform-ui-runtime-smoke\",\"ran\":tr" +
+		":\"go build ./tools/internal/repocmd/platform-ui-runtime-smoke\",\"ran\":tr" +
 		"ue,\"pass\":true,\"exit_code\":0},{\"name\":\"app\",\"kind\":" +
 		"\"app\",\"path\":\"platform-ui-runtime-smoke --child-runtime -" +
 		"-target ") + target + ("\",\"ran\":true,\"pass\":true,\"exit_code\":0},{\"name\":\"run" +

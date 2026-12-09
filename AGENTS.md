@@ -32,7 +32,7 @@
 - For named Go tests, `scripts/ci/verify run <targets>...` runs in a sealed copy with a shared
   cache (`--fresh` bypasses proof skips; `verify show <run> --failures` prints failures).
 - Five packages are heavy to run whole: `compiler/tests/memory`, `compiler/tests/semantics`,
-  `compiler`, `cli/cmd/tetra`, and `tools/scriptstest/release_v10`. Target them with focused
+  `compiler/driver`, `cli/internal/cmd`, and `tools/scriptstest/release_v10`. Target them with focused
   `-run '<regex>'` calls during iteration and leave full runs to the canonical gate.
 - Run repeat or stress checks as one `-count=N` call (`N <= 20`), never in a shell loop; report
   failing output instead of chasing flakes.

@@ -348,7 +348,7 @@ func validCrashReportJSON() string {
 		"\"surface-v1-linux-web\",\"producer\":" +
 		"\"scripts/release/surface/surface-crash-report-smoke.sh\"," +
 		"\"source\":" +
-		"\"examples/surface/reference_core/surface_reference_command_p" +
+		"\"examples/apps/surface/reference_core/surface_reference_command_p" +
 		"alette.tetra\",\"reference_app\":\"command-palette\",\"target\":" +
 		"\"linux-x64\",\"diagnostic_schema\":" +
 		"\"tetra.surface.diagnostic.v1\",\"scenarios\":[") + crashScenarioJSON(
@@ -406,7 +406,7 @@ func crashScenarioJSON(kind string) string {
 		return "" +
 			"{\"name\":\"command failure boundary\",\"kind\":\"command_failure\"," +
 			"\"target\":\"linux-x64\",\"source\":" +
-			"\"examples/surface/reference_core/surface_reference_command_p" +
+			"\"examples/apps/surface/reference_core/surface_reference_command_p" +
 			"alette.tetra\",\"trigger\":\"command.palette.missing\"," +
 			"\"diagnostic_path\":\"surface-crash/command-failure.json\"," +
 			"\"diagnostic_sha256\":\"sha256:" +
@@ -418,7 +418,7 @@ func crashScenarioJSON(kind string) string {
 		return "" +
 			"{\"name\":\"host crash capture\",\"kind\":\"host_crash\",\"target\":" +
 			"\"linux-x64\",\"source\":" +
-			"\"examples/surface/reference_core/surface_reference_command_p" +
+			"\"examples/apps/surface/reference_core/surface_reference_command_p" +
 			"alette.tetra\",\"trigger\":\"surface-host panic harness\"," +
 			"\"diagnostic_path\":\"surface-crash/host-crash.json\"," +
 			"\"diagnostic_sha256\":\"sha256:" +
@@ -430,7 +430,7 @@ func crashScenarioJSON(kind string) string {
 		return "" +
 			"{\"name\":\"restart after diagnostic\",\"kind\":" +
 			"\"restart_recovery\",\"target\":\"linux-x64\",\"source\":" +
-			"\"examples/surface/reference_core/surface_reference_command_p" +
+			"\"examples/apps/surface/reference_core/surface_reference_command_p" +
 			"alette.tetra\",\"trigger\":\"restart after command failure " +
 			"report\",\"diagnostic_path\":" +
 			"\"surface-crash/restart-recovery.json\",\"diagnostic_sha256\":" +
@@ -859,7 +859,7 @@ func productVisualRenderCommandForTest(order int, command string) RenderCommandR
 	item := RenderCommandReport{
 		Order:        order,
 		Command:      command,
-		Source:       "examples/surface/block_core/surface_block_system.tetra",
+		Source:       "examples/apps/surface/block_core/surface_block_system.tetra",
 		SourceNodeID: "block:2",
 		Recipe:       "morph.product_visual@1",
 		LayerID:      command + "-layer",
@@ -982,7 +982,7 @@ func validI18nReportJSON() string {
 		"  \"model\": \"surface-i18n-v1\",",
 		"  \"release_scope\": \"surface-v1-linux-web\",",
 		"  \"producer\": \"scripts/release/surface/surface-i18n-smoke.sh\",",
-		("  \"source\": \"examples/surface/reference_forms/surface_reference_loca" +
+		("  \"source\": \"examples/apps/surface/reference_forms/surface_reference_loca" +
 			"lized_form.tetra\","),
 		"  \"reference_app\": \"localized-form\",",
 		"  \"target\": \"linux-x64\",",
@@ -1072,7 +1072,7 @@ func TestValidateSurfaceInspectorReportRejectsIncompleteMorphToPixelsSections(
 func TestValidateSurfaceInspectorReportRejectsInvalidSourceLocations(t *testing.T) {
 	raw := strings.Replace(
 		validSurfaceInspectorReportJSON(),
-		`"path":"examples/surface/block_core/surface_block_system.tetra","line":1,"column":1`,
+		`"path":"examples/apps/surface/block_core/surface_block_system.tetra","line":1,"column":1`,
 		`"path":"../outside.tetra","line":0,"column":1`,
 		1,
 	)
@@ -1091,7 +1091,7 @@ func TestValidateSurfaceInspectorReportRejectsHiddenStateFindings(t *testing.T) 
 		validSurfaceInspectorReportJSON(),
 		`"findings":[]`,
 		("\"findings\":[{\"path\":" +
-			"\"examples/surface/block_core/surface_block_system.tetra\"," +
+			"\"examples/apps/surface/block_core/surface_block_system.tetra\"," +
 			"\"kind\":\"hidden-state\",\"message\":\"secret state escaped " +
 			"inspector\"}]"),
 		1,
@@ -1126,36 +1126,36 @@ func validSurfaceInspectorReportJSON() string {
 		"\"surface-inspector-v1\",\"release_scope\":" +
 		"\"surface-v1-linux-web\",\"producer\":" +
 		"\"tools/cmd/surface-inspector\",\"source\":" +
-		"\"examples/surface/block_core/surface_block_system.tetra\"," +
+		"\"examples/apps/surface/block_core/surface_block_system.tetra\"," +
 		"\"target\":\"headless\",\"mode\":\"static-tool-report\"," +
 		"\"input_reports\":[{\"kind\":\"block\",\"path\":" +
 		"\"reports/surface-inspector/inputs/surface-headless-block-sys" +
 		"tem.json\",\"schema\":\"tetra.surface.runtime.v1\",\"source\":" +
-		"\"examples/surface/block_core/surface_block_system.tetra\"," +
+		"\"examples/apps/surface/block_core/surface_block_system.tetra\"," +
 		"\"target\":\"headless\",\"pass\":true},{\"kind\":\"morph\",\"path\":" +
 		"\"reports/surface-inspector/inputs/surface-headless-morph.jso" +
 		"n\",\"schema\":\"tetra.surface.runtime.v1\",\"source\":" +
-		"\"examples/surface/morph_core/surface_morph_command_palette.t" +
+		"\"examples/apps/surface/morph_core/surface_morph_command_palette.t" +
 		"etra\",\"target\":\"headless\",\"pass\":true},{\"kind\":" +
 		"\"accessibility\",\"path\":" +
 		"\"reports/surface-inspector/inputs/surface-headless-release-a" +
 		"ccessibility.json\",\"schema\":\"tetra.surface.runtime.v1\"," +
 		"\"source\":" +
-		"\"examples/surface/release/surface_release_accessibility.tetr" +
+		"\"examples/apps/surface/release/surface_release_accessibility.tetr" +
 		"a\",\"target\":\"headless\",\"pass\":true},{\"kind\":\"app-model\"," +
 		"\"path\":" +
 		"\"reports/surface-inspector/inputs/surface-headless-app-model" +
 		".json\",\"schema\":\"tetra.surface.runtime.v1\",\"source\":" +
-		"\"examples/surface/toolkit/surface_app_model.tetra\",\"target\":" +
+		"\"examples/apps/surface/toolkit/surface_app_model.tetra\",\"target\":" +
 		"\"headless\",\"pass\":true}],\"source_locations\":[{\"kind\":" +
 		"\"block\",\"path\":" +
-		"\"examples/surface/block_core/surface_block_system.tetra\"," +
+		"\"examples/apps/surface/block_core/surface_block_system.tetra\"," +
 		"\"line\":1,\"column\":1},{\"kind\":\"morph\",\"path\":" +
-		"\"examples/surface/morph_core/surface_morph_command_palette.t" +
+		"\"examples/apps/surface/morph_core/surface_morph_command_palette.t" +
 		"etra\",\"line\":1,\"column\":1},{\"kind\":\"accessibility\",\"path\":" +
-		"\"examples/surface/release/surface_release_accessibility.tetr" +
+		"\"examples/apps/surface/release/surface_release_accessibility.tetr" +
 		"a\",\"line\":1,\"column\":1},{\"kind\":\"app-model\",\"path\":" +
-		"\"examples/surface/toolkit/surface_app_model.tetra\",\"line\":1," +
+		"\"examples/apps/surface/toolkit/surface_app_model.tetra\",\"line\":1," +
 		"\"column\":1}],\"sections\":{\"block_tree\":{\"present\":true," +
 		"\"count\":6,\"source\":\"block_graph.nodes\"},\"morph_tokens\":" +
 		"{\"present\":true,\"count\":22,\"source\":" +
@@ -1180,7 +1180,7 @@ func validSurfaceInspectorReportJSON() string {
 }
 
 func validSurfaceInspectorReportWithMorphToPixelsJSON() string {
-	source := "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
+	source := "examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
 	raw := strings.TrimSuffix(validSurfaceInspectorReportJSON(), "\n")
 	raw = strings.Replace(
 		raw,
@@ -1305,7 +1305,7 @@ func TestValidateMorphRenderedBeautyReportRejectsProductClaimWithoutRendererOwne
 }
 
 func validMorphRenderedBeautySurfaceReportFixture() MorphRenderedBeautyReport {
-	source := "examples/surface/morph_core/surface_morph_command_palette.tetra"
+	source := "examples/apps/surface/morph_core/surface_morph_command_palette.tetra"
 	blockHash := "sha256:" + strings.Repeat("5", 64)
 	streamHash := "sha256:" + strings.Repeat("6", 64)
 	frameChecksum := "sha256:" + strings.Repeat("8", 64)
@@ -1522,8 +1522,8 @@ func TestValidatePackageReportAcceptsFlagshipPackageStory(t *testing.T) {
 	raw := validSurfacePackageReportJSON()
 	raw = strings.Replace(
 		raw,
-		`"source":"examples/surface/reference_core/surface_reference_command_palette.tetra"`,
-		`"source":"examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
+		`"source":"examples/apps/surface/reference_core/surface_reference_command_palette.tetra"`,
+		`"source":"examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
 		1,
 	)
 	raw = strings.Replace(
@@ -1545,8 +1545,8 @@ func TestValidatePackageReportRejectsUnexpectedFlagshipInstallExitCode(t *testin
 	raw := validSurfacePackageReportJSON()
 	raw = strings.Replace(
 		raw,
-		`"source":"examples/surface/reference_core/surface_reference_command_palette.tetra"`,
-		`"source":"examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
+		`"source":"examples/apps/surface/reference_core/surface_reference_command_palette.tetra"`,
+		`"source":"examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
 		1,
 	)
 	raw = strings.Replace(
@@ -1661,7 +1661,7 @@ func validSurfacePackageReportJSON() string {
 		"\"surface-package-v1\",\"release_scope\":\"surface-v1-linux-web\"," +
 		"\"producer\":" +
 		"\"scripts/release/surface/surface-package-smoke.sh\",\"source\":" +
-		"\"examples/surface/reference_core/surface_reference_command_p" +
+		"\"examples/apps/surface/reference_core/surface_reference_command_p" +
 		"alette.tetra\",\"reference_app\":\"command-palette\"," +
 		"\"package_format\":\"surface-app-package-v1\",\"format_version\":" +
 		"1,\"artifact_root\":\"surface-package-work\",\"packages\":" +
@@ -1768,7 +1768,7 @@ func TestValidateReferenceAppsReportRejectsMissingRequiredShape(t *testing.T) {
 		validReferenceAppsSuiteReportJSON(),
 		`,`+referenceAppJSON(
 			"migration",
-			"examples/surface/reference_forms/surface_reference_migration.tetra",
+			"examples/apps/surface/reference_forms/surface_reference_migration.tetra",
 			true,
 		),
 		"",
@@ -1805,7 +1805,7 @@ func TestValidateReferenceAppsReportRejectsProductAppWithoutMorphToPixels(
 	raw := strings.Replace(
 		validReferenceAppsSuiteReportJSON(),
 		`,"morph_to_pixels":`+validMorphToPixelsChainJSON(
-			"examples/surface/reference_core/surface_reference_command_palette.tetra",
+			"examples/apps/surface/reference_core/surface_reference_command_palette.tetra",
 		),
 		"",
 		1,
@@ -1825,52 +1825,52 @@ func validReferenceAppsSuiteReportJSON() string {
 	apps := []string{
 		referenceAppJSON(
 			"command-palette",
-			"examples/surface/reference_core/surface_reference_command_palette.tetra",
+			"examples/apps/surface/reference_core/surface_reference_command_palette.tetra",
 			false,
 		),
 		referenceAppJSON(
 			"settings",
-			"examples/surface/reference_core/surface_reference_settings.tetra",
+			"examples/apps/surface/reference_core/surface_reference_settings.tetra",
 			false,
 		),
 		referenceAppJSON(
 			"dashboard",
-			"examples/surface/reference_core/surface_reference_dashboard.tetra",
+			"examples/apps/surface/reference_core/surface_reference_dashboard.tetra",
 			false,
 		),
 		referenceAppJSON(
 			"editor-shell",
-			"examples/surface/reference_core/surface_reference_editor_shell.tetra",
+			"examples/apps/surface/reference_core/surface_reference_editor_shell.tetra",
 			false,
 		),
 		referenceAppJSON(
 			"file-manager",
-			"examples/surface/reference_core/surface_reference_file_manager.tetra",
+			"examples/apps/surface/reference_core/surface_reference_file_manager.tetra",
 			false,
 		),
 		referenceAppJSON(
 			"dialog-notification",
-			"examples/surface/reference_core/surface_reference_dialog_notification.tetra",
+			"examples/apps/surface/reference_core/surface_reference_dialog_notification.tetra",
 			false,
 		),
 		referenceAppJSON(
 			"localized-form",
-			"examples/surface/reference_forms/surface_reference_localized_form.tetra",
+			"examples/apps/surface/reference_forms/surface_reference_localized_form.tetra",
 			false,
 		),
 		referenceAppJSON(
 			"accessibility-form",
-			"examples/surface/reference_forms/surface_reference_accessibility_form.tetra",
+			"examples/apps/surface/reference_forms/surface_reference_accessibility_form.tetra",
 			false,
 		),
 		referenceAppJSON(
 			"multi-window-notes",
-			"examples/surface/reference_forms/surface_reference_multi_window_notes.tetra",
+			"examples/apps/surface/reference_forms/surface_reference_multi_window_notes.tetra",
 			false,
 		),
 		referenceAppJSON(
 			"migration",
-			"examples/surface/reference_forms/surface_reference_migration.tetra",
+			"examples/apps/surface/reference_forms/surface_reference_migration.tetra",
 			true,
 		),
 	}
@@ -2339,7 +2339,7 @@ func mutateToolkitFixture(t *testing.T, report map[string]any, mutation string) 
 	case "single_example_claims_production":
 		toolkit["example_count"] = float64(0)
 		toolkit["sources"] = []any{
-			"examples/surface/toolkit/surface_toolkit_form.tetra",
+			"examples/apps/surface/toolkit/surface_toolkit_form.tetra",
 		}
 	case "missing_scroll":
 		toolkit["widget_set"] = removeStringAny(toolkit["widget_set"].([]any), "Scroll")
@@ -3081,13 +3081,13 @@ func validHeadlessAccessibilityMetadataSurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessToolkitReuseSurfaceReportJSON(t, nil), &report); err != nil {
 		t.Fatalf("decode base accessibility report: %v", err)
 	}
-	report["source"] = "examples/surface/toolkit/surface_accessibility_settings.tetra"
+	report["source"] = "examples/apps/surface/toolkit/surface_accessibility_settings.tetra"
 	report["processes"] = []any{
 		map[string]any{
 			"name": "tetra build",
 			"kind": "build",
 			"path": ("tetra build --target linux-x64 " +
-				"examples/surface/toolkit/surface_accessibility_settings.tetr" +
+				"examples/apps/surface/toolkit/surface_accessibility_settings.tetr" +
 				"a -o /tmp/surface-artifacts/surface-accessibility-settings"),
 			"ran":       true,
 			"pass":      true,
@@ -3128,7 +3128,7 @@ func validHeadlessAccessibilityMetadataSurfaceReportJSON(
 	report["components"] = []any{
 		componentMap(
 			"AccessibilitySettingsApp",
-			"examples.surface.toolkit.surface_accessibility_settings.AccessibilitySettingsApp",
+			"examples.apps.surface.toolkit.surface_accessibility_settings.AccessibilitySettingsApp",
 			"",
 			RectReport{X: 0, Y: 0, W: 480, H: 320},
 			map[string]string{
@@ -3660,13 +3660,13 @@ func validLinuxReleaseAccessibilitySurfaceReportJSON(
 	}
 	report["target"] = "linux-x64"
 	report["runtime"] = "surface-linux-x64"
-	report["source"] = "examples/surface/release/surface_release_accessibility.tetra"
+	report["source"] = "examples/apps/surface/release/surface_release_accessibility.tetra"
 	report["processes"] = []any{
 		map[string]any{
 			"name": "tetra build",
 			"kind": "build",
 			"path": ("tetra build --target linux-x64 " +
-				"examples/surface/release/surface_release_accessibility.tetra" +
+				"examples/apps/surface/release/surface_release_accessibility.tetra" +
 				" -o /tmp/surface-artifacts/surface-release-accessibility"),
 			"ran":       true,
 			"pass":      true,
@@ -3741,13 +3741,13 @@ func validLinuxReleaseAccessibilitySurfaceReportJSON(
 	report["host_evidence"].(map[string]any)["real_window"] = true
 	report["host_evidence"].(map[string]any)["native_input"] = true
 	report["host_evidence"].(map[string]any)["accessibility_bridge"] = true
-	report["components"].([]any)[0].(map[string]any)["type"] = (("examples.surface.release.su" +
+	report["components"].([]any)[0].(map[string]any)["type"] = (("examples.apps.surface.release.su" +
 		"rface_release_accessibility.Acces") +
 		"sibilitySettingsApp")
 	tree := report["accessibility_tree"].(map[string]any)
 	tree["accessibility_level"] = "platform-bridge-v1"
 	tree["release_scope"] = "surface-v1-linux-web"
-	tree["source"] = "examples/surface/release/surface_release_accessibility.tetra"
+	tree["source"] = "examples/apps/surface/release/surface_release_accessibility.tetra"
 	tree["experimental"] = false
 	tree["production_claim"] = true
 	tree["platform_host_integration"] = true
@@ -3760,13 +3760,13 @@ func validLinuxReleaseAccessibilitySurfaceReportJSON(
 	tree["browser_accessibility_mirror"] = false
 	tree["screen_reader_evidence"] = "linux_accessibility_host_bridge_v1"
 	report["component_tree"].(map[string]any)["dynamic_level"] = "platform-bridge-v1"
-	report["component_tree_api"].(map[string]any)["source"] = ("examples/surface/release/" +
+	report["component_tree_api"].(map[string]any)["source"] = ("examples/apps/surface/release/" +
 		"surface_release_accessibility.tetra")
 	toolkit := report["toolkit"].(map[string]any)
-	toolkit["source"] = "examples/surface/release/surface_release_accessibility.tetra"
+	toolkit["source"] = "examples/apps/surface/release/surface_release_accessibility.tetra"
 	toolkit["sources"] = append(
 		toolkit["sources"].([]any),
-		"examples/surface/release/surface_release_accessibility.tetra",
+		"examples/apps/surface/release/surface_release_accessibility.tetra",
 	)
 	cases := []any{}
 	for _, item := range report["cases"].([]any) {
@@ -3846,7 +3846,7 @@ func releaseWindowAccessibilityTreeMap() map[string]any {
 		"schema":                      "tetra.surface.accessibility-tree.v1",
 		"accessibility_level":         "platform-bridge-v1",
 		"release_scope":               "surface-v1-linux-web",
-		"source":                      "examples/surface/release/surface_release_form.tetra",
+		"source":                      "examples/apps/surface/release/surface_release_form.tetra",
 		"module":                      "lib.core.accessibility",
 		"widget_module":               "lib.core.widgets",
 		"experimental":                false,
@@ -4139,7 +4139,7 @@ func accessibilityComponentTreeAPIMap() map[string]any {
 	return map[string]any{
 		"schema":             "tetra.surface.component-tree-api.v1",
 		"api_level":          "builder-layout-dispatch-v1",
-		"source":             "examples/surface/toolkit/surface_accessibility_settings.tetra",
+		"source":             "examples/apps/surface/toolkit/surface_accessibility_settings.tetra",
 		"manual_bookkeeping": false,
 		"builder": map[string]any{
 			"root_created_by":     "tree_add_root",
@@ -4256,11 +4256,11 @@ func accessibilityToolkitMap() map[string]any {
 		"schema":        "tetra.surface.toolkit.v1",
 		"toolkit_level": "toolkit-reuse-v1",
 		"reuse_level":   "multi-form-widget-reuse-v1",
-		"source":        "examples/surface/toolkit/surface_accessibility_settings.tetra",
+		"source":        "examples/apps/surface/toolkit/surface_accessibility_settings.tetra",
 		"sources": []any{
-			"examples/surface/toolkit/surface_toolkit_form.tetra",
-			"examples/surface/toolkit/surface_toolkit_settings.tetra",
-			"examples/surface/toolkit/surface_accessibility_settings.tetra",
+			"examples/apps/surface/toolkit/surface_toolkit_form.tetra",
+			"examples/apps/surface/toolkit/surface_toolkit_settings.tetra",
+			"examples/apps/surface/toolkit/surface_accessibility_settings.tetra",
 		},
 		"module":                       "lib.core.widgets",
 		"experimental":                 true,
@@ -4307,7 +4307,7 @@ func accessibilityTreeMap() map[string]any {
 	return map[string]any{
 		"schema":                      "tetra.surface.accessibility-tree.v1",
 		"accessibility_level":         "metadata-tree-v1",
-		"source":                      "examples/surface/toolkit/surface_accessibility_settings.tetra",
+		"source":                      "examples/apps/surface/toolkit/surface_accessibility_settings.tetra",
 		"module":                      "lib.core.accessibility",
 		"widget_module":               "lib.core.widgets",
 		"experimental":                true,
@@ -4936,13 +4936,13 @@ func validHeadlessAppModelSurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
 		t.Fatalf("decode base headless report: %v", err)
 	}
-	report["source"] = "examples/surface/toolkit/surface_app_model.tetra"
+	report["source"] = "examples/apps/surface/toolkit/surface_app_model.tetra"
 	report["processes"] = []any{
 		map[string]any{
 			"name": "tetra build",
 			"kind": "build",
 			"path": ("tetra build --target linux-x64 " +
-				"examples/surface/toolkit/surface_app_model.tetra -o " +
+				"examples/apps/surface/toolkit/surface_app_model.tetra -o " +
 				"/tmp/surface-artifacts/surface-app-model"),
 			"ran":       true,
 			"pass":      true,
@@ -4983,7 +4983,7 @@ func validHeadlessAppModelSurfaceReportJSON(
 	report["components"] = []any{
 		componentMap(
 			"AppModelApp",
-			"examples.surface.toolkit.surface_app_model.AppModelApp",
+			"examples.apps.surface.toolkit.surface_app_model.AppModelApp",
 			"",
 			RectReport{X: 0, Y: 0, W: 480, H: 320},
 			map[string]string{
@@ -4998,7 +4998,7 @@ func validHeadlessAppModelSurfaceReportJSON(
 		),
 		componentMap(
 			"NameField",
-			"examples.surface.toolkit.surface_app_model.NameField",
+			"examples.apps.surface.toolkit.surface_app_model.NameField",
 			"AppModelApp",
 			RectReport{X: 32, Y: 80, W: 240, H: 44},
 			map[string]string{
@@ -5010,7 +5010,7 @@ func validHeadlessAppModelSurfaceReportJSON(
 		),
 		componentMap(
 			"SaveButton",
-			"examples.surface.toolkit.surface_app_model.SaveButton",
+			"examples.apps.surface.toolkit.surface_app_model.SaveButton",
 			"AppModelApp",
 			RectReport{X: 32, Y: 144, W: 132, H: 44},
 			map[string]string{
@@ -5111,7 +5111,7 @@ func validHeadlessAppModelSurfaceReportJSON(
 		"schema":                  "tetra.surface.app-model.v1",
 		"app_model_level":         "explicit-command-reducer-v1",
 		"release_scope":           "surface-v1-linux-web",
-		"source":                  "examples/surface/toolkit/surface_app_model.tetra",
+		"source":                  "examples/apps/surface/toolkit/surface_app_model.tetra",
 		"module":                  "lib.core.surface_app",
 		"uses_component_tree_api": true,
 		"caller_owned_state":      true,
@@ -5569,13 +5569,13 @@ func validHeadlessBlockAssetSurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
 		t.Fatalf("decode headless report: %v", err)
 	}
-	report.Source = "examples/surface/block_render/surface_block_assets.tetra"
+	report.Source = "examples/apps/surface/block_render/surface_block_assets.tetra"
 	report.Processes = []ProcessReport{
 		{
 			Name: "tetra build",
 			Kind: "build",
 			Path: ("tetra build --target linux-x64 " +
-				"examples/surface/block_render/surface_block_assets.tetra -o " +
+				"examples/apps/surface/block_render/surface_block_assets.tetra -o " +
 				"/tmp/surface-artifacts/surface-block-assets"),
 			Ran:      true,
 			Pass:     true,
@@ -5737,13 +5737,13 @@ func validHeadlessBlockAccessibilitySurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
 		t.Fatalf("decode headless report: %v", err)
 	}
-	report.Source = "examples/surface/block_render/surface_block_accessibility.tetra"
+	report.Source = "examples/apps/surface/block_render/surface_block_accessibility.tetra"
 	report.Processes = []ProcessReport{
 		{
 			Name: "tetra build",
 			Kind: "build",
 			Path: ("tetra build --target linux-x64 " +
-				"examples/surface/block_render/surface_block_accessibility.te" +
+				"examples/apps/surface/block_render/surface_block_accessibility.te" +
 				"tra -o /tmp/surface-artifacts/surface-block-accessibility"),
 			Ran:      true,
 			Pass:     true,
@@ -5945,7 +5945,7 @@ func blockAccessibilityComponentsForTest() []ComponentReport {
 	return []ComponentReport{
 		{
 			ID:        "BlockAccessibilityApp",
-			Type:      "examples.surface.block_render.surface_block_accessibility.BlockAccessibilityApp",
+			Type:      "examples.apps.surface.block_render.surface_block_accessibility.BlockAccessibilityApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
 			State: map[string]string{
@@ -5955,7 +5955,7 @@ func blockAccessibilityComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "LabelBlock",
-			Type:      "examples.surface.block_render.surface_block_accessibility.LabelBlock",
+			Type:      "examples.apps.surface.block_render.surface_block_accessibility.LabelBlock",
 			Parent:    "BlockAccessibilityApp",
 			Bounds:    RectReport{X: 24, Y: 24, W: 200, H: 24},
 			Abilities: abilities,
@@ -5963,7 +5963,7 @@ func blockAccessibilityComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "SubmitBlock",
-			Type:      "examples.surface.block_render.surface_block_accessibility.ActionBlock",
+			Type:      "examples.apps.surface.block_render.surface_block_accessibility.ActionBlock",
 			Parent:    "BlockAccessibilityApp",
 			Bounds:    RectReport{X: 24, Y: 64, W: 120, H: 44},
 			Abilities: abilities,
@@ -5971,7 +5971,7 @@ func blockAccessibilityComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "ResetBlock",
-			Type:      "examples.surface.block_render.surface_block_accessibility.ActionBlock",
+			Type:      "examples.apps.surface.block_render.surface_block_accessibility.ActionBlock",
 			Parent:    "BlockAccessibilityApp",
 			Bounds:    RectReport{X: 152, Y: 64, W: 120, H: 44},
 			Abilities: abilities,
@@ -6130,7 +6130,7 @@ func blockAssetComponentsForTest() []ComponentReport {
 	return []ComponentReport{
 		{
 			ID:        "BlockAssetApp",
-			Type:      "examples.surface.block_render.surface_block_assets.BlockAssetApp",
+			Type:      "examples.apps.surface.block_render.surface_block_assets.BlockAssetApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
 			State: map[string]string{
@@ -6139,7 +6139,7 @@ func blockAssetComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "IconBlock",
-			Type:      "examples.surface.block_render.surface_block_assets.IconBlock",
+			Type:      "examples.apps.surface.block_render.surface_block_assets.IconBlock",
 			Parent:    "BlockAssetApp",
 			Bounds:    RectReport{X: 24, Y: 36, W: 32, H: 32},
 			Abilities: abilities,
@@ -6150,7 +6150,7 @@ func blockAssetComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "ImageBlock",
-			Type:      "examples.surface.block_render.surface_block_assets.ImageBlock",
+			Type:      "examples.apps.surface.block_render.surface_block_assets.ImageBlock",
 			Parent:    "BlockAssetApp",
 			Bounds:    RectReport{X: 72, Y: 32, W: 96, H: 64},
 			Abilities: abilities,
@@ -6158,7 +6158,7 @@ func blockAssetComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "MissingAssetBlock",
-			Type:      "examples.surface.block_render.surface_block_assets.MissingAssetBlock",
+			Type:      "examples.apps.surface.block_render.surface_block_assets.MissingAssetBlock",
 			Parent:    "BlockAssetApp",
 			Bounds:    RectReport{X: 24, Y: 112, W: 96, H: 32},
 			Abilities: abilities,
@@ -7152,13 +7152,13 @@ func validHeadlessBlockTextSurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
 		t.Fatalf("decode headless report: %v", err)
 	}
-	report.Source = "examples/surface/block_render/surface_block_text.tetra"
+	report.Source = "examples/apps/surface/block_render/surface_block_text.tetra"
 	report.Processes = []ProcessReport{
 		{
 			Name: "tetra build",
 			Kind: "build",
 			Path: ("tetra build --target linux-x64 " +
-				"examples/surface/block_render/surface_block_text.tetra -o " +
+				"examples/apps/surface/block_render/surface_block_text.tetra -o " +
 				"/tmp/surface-artifacts/surface-block-text"),
 			Ran:      true,
 			Pass:     true,
@@ -7312,13 +7312,13 @@ func validHeadlessBlockLayoutSurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
 		t.Fatalf("decode headless report: %v", err)
 	}
-	report.Source = "examples/surface/block_core/surface_block_layout.tetra"
+	report.Source = "examples/apps/surface/block_core/surface_block_layout.tetra"
 	report.Processes = []ProcessReport{
 		{
 			Name: "tetra build",
 			Kind: "build",
 			Path: ("tetra build --target linux-x64 " +
-				"examples/surface/block_core/surface_block_layout.tetra -o " +
+				"examples/apps/surface/block_core/surface_block_layout.tetra -o " +
 				"/tmp/surface-artifacts/surface-block-layout"),
 			Ran:      true,
 			Pass:     true,
@@ -7580,13 +7580,13 @@ func validHeadlessBlockEventSurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
 		t.Fatalf("decode headless report: %v", err)
 	}
-	report.Source = "examples/surface/block_core/surface_block_events.tetra"
+	report.Source = "examples/apps/surface/block_core/surface_block_events.tetra"
 	report.Processes = []ProcessReport{
 		{
 			Name: "tetra build",
 			Kind: "build",
 			Path: ("tetra build --target linux-x64 " +
-				"examples/surface/block_core/surface_block_events.tetra -o " +
+				"examples/apps/surface/block_core/surface_block_events.tetra -o " +
 				"/tmp/surface-artifacts/surface-block-events"),
 			Ran:      true,
 			Pass:     true,
@@ -7812,13 +7812,13 @@ func validHeadlessBlockStateSurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
 		t.Fatalf("decode headless report: %v", err)
 	}
-	report.Source = "examples/surface/block_core/surface_block_states.tetra"
+	report.Source = "examples/apps/surface/block_core/surface_block_states.tetra"
 	report.Processes = []ProcessReport{
 		{
 			Name: "tetra build",
 			Kind: "build",
 			Path: ("tetra build --target linux-x64 " +
-				"examples/surface/block_core/surface_block_states.tetra -o " +
+				"examples/apps/surface/block_core/surface_block_states.tetra -o " +
 				"/tmp/surface-artifacts/surface-block-states"),
 			Ran:      true,
 			Pass:     true,
@@ -8013,13 +8013,13 @@ func validHeadlessBlockMotionSurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
 		t.Fatalf("decode headless report: %v", err)
 	}
-	report.Source = "examples/surface/block_core/surface_block_motion.tetra"
+	report.Source = "examples/apps/surface/block_core/surface_block_motion.tetra"
 	report.Processes = []ProcessReport{
 		{
 			Name: "tetra build",
 			Kind: "build",
 			Path: ("tetra build --target linux-x64 " +
-				"examples/surface/block_core/surface_block_motion.tetra -o " +
+				"examples/apps/surface/block_core/surface_block_motion.tetra -o " +
 				"/tmp/surface-artifacts/surface-block-motion"),
 			Ran:      true,
 			Pass:     true,
@@ -8208,7 +8208,7 @@ func blockTextComponentsForTest() []ComponentReport {
 	return []ComponentReport{
 		{
 			ID:        "BlockTextApp",
-			Type:      "examples.surface.block_render.surface_block_text.BlockTextApp",
+			Type:      "examples.apps.surface.block_render.surface_block_text.BlockTextApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
 			State: map[string]string{
@@ -8218,7 +8218,7 @@ func blockTextComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "TextBlock",
-			Type:      "examples.surface.block_render.surface_block_text.TextSurfaceBlock",
+			Type:      "examples.apps.surface.block_render.surface_block_text.TextSurfaceBlock",
 			Parent:    "BlockTextApp",
 			Bounds:    RectReport{X: 12, Y: 10, W: 96, H: 40},
 			Abilities: abilities,
@@ -8230,7 +8230,7 @@ func blockTextComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "InputBlock",
-			Type:      "examples.surface.block_render.surface_block_text.EditableTextBlock",
+			Type:      "examples.apps.surface.block_render.surface_block_text.EditableTextBlock",
 			Parent:    "BlockTextApp",
 			Bounds:    RectReport{X: 12, Y: 58, W: 144, H: 36},
 			Abilities: abilities,
@@ -8255,7 +8255,7 @@ func blockEventComponentsForTest() []ComponentReport {
 	return []ComponentReport{
 		{
 			ID:        "BlockEventApp",
-			Type:      "examples.surface.block_core.surface_block_events.BlockEventApp",
+			Type:      "examples.apps.surface.block_core.surface_block_events.BlockEventApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
 			State: map[string]string{
@@ -8265,7 +8265,7 @@ func blockEventComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "PanelBlock",
-			Type:      "examples.surface.block_core.surface_block_events.PanelBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_events.PanelBlock",
 			Parent:    "BlockEventApp",
 			Bounds:    RectReport{X: 16, Y: 16, W: 288, H: 168},
 			Abilities: abilities,
@@ -8273,7 +8273,7 @@ func blockEventComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "LabelBlock",
-			Type:      "examples.surface.block_core.surface_block_events.LabelBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_events.LabelBlock",
 			Parent:    "PanelBlock",
 			Bounds:    RectReport{X: 24, Y: 24, W: 200, H: 24},
 			Abilities: abilities,
@@ -8281,7 +8281,7 @@ func blockEventComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "InputBlock",
-			Type:      "examples.surface.block_core.surface_block_events.InputBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_events.InputBlock",
 			Parent:    "PanelBlock",
 			Bounds:    RectReport{X: 24, Y: 64, W: 120, H: 44},
 			Abilities: abilities,
@@ -8293,7 +8293,7 @@ func blockEventComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "DisabledBlock",
-			Type:      "examples.surface.block_core.surface_block_events.DisabledBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_events.DisabledBlock",
 			Parent:    "PanelBlock",
 			Bounds:    RectReport{X: 152, Y: 64, W: 120, H: 44},
 			Abilities: abilities,
@@ -8301,7 +8301,7 @@ func blockEventComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "ActionBlock",
-			Type:      "examples.surface.block_core.surface_block_events.ActionBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_events.ActionBlock",
 			Parent:    "PanelBlock",
 			Bounds:    RectReport{X: 24, Y: 120, W: 120, H: 44},
 			Abilities: abilities,
@@ -8323,7 +8323,7 @@ func blockStateComponentsForTest() []ComponentReport {
 	return []ComponentReport{
 		{
 			ID:        "BlockStateApp",
-			Type:      "examples.surface.block_core.surface_block_states.BlockStateApp",
+			Type:      "examples.apps.surface.block_core.surface_block_states.BlockStateApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
 			State: map[string]string{
@@ -8332,7 +8332,7 @@ func blockStateComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "StateBlock",
-			Type:      "examples.surface.block_core.surface_block_states.StateBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_states.StateBlock",
 			Parent:    "BlockStateApp",
 			Bounds:    RectReport{X: 24, Y: 40, W: 168, H: 56},
 			Abilities: abilities,
@@ -8346,7 +8346,7 @@ func blockStateComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "StatusBlock",
-			Type:      "examples.surface.block_core.surface_block_states.StatusBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_states.StatusBlock",
 			Parent:    "BlockStateApp",
 			Bounds:    RectReport{X: 24, Y: 112, W: 168, H: 32},
 			Abilities: abilities,
@@ -8369,7 +8369,7 @@ func blockMotionComponentsForTest() []ComponentReport {
 	return []ComponentReport{
 		{
 			ID:        "BlockMotionApp",
-			Type:      "examples.surface.block_core.surface_block_motion.BlockMotionApp",
+			Type:      "examples.apps.surface.block_core.surface_block_motion.BlockMotionApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
 			State: map[string]string{
@@ -8378,7 +8378,7 @@ func blockMotionComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "MotionBlock",
-			Type:      "examples.surface.block_core.surface_block_motion.MotionBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_motion.MotionBlock",
 			Parent:    "BlockMotionApp",
 			Bounds:    RectReport{X: 24, Y: 44, W: 176, H: 64},
 			Abilities: abilities,
@@ -8404,7 +8404,7 @@ func blockLayoutComponentsForTest() []ComponentReport {
 	return []ComponentReport{
 		{
 			ID:        "BlockLayoutApp",
-			Type:      "examples.surface.block_core.surface_block_layout.BlockLayoutApp",
+			Type:      "examples.apps.surface.block_core.surface_block_layout.BlockLayoutApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
 			State: map[string]string{
@@ -8413,7 +8413,7 @@ func blockLayoutComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "ColumnBlock",
-			Type:      "examples.surface.block_core.surface_block_layout.ColumnBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_layout.ColumnBlock",
 			Parent:    "BlockLayoutApp",
 			Bounds:    RectReport{X: 12, Y: 12, W: 296, H: 176},
 			Abilities: abilities,
@@ -8421,7 +8421,7 @@ func blockLayoutComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "RowBlock",
-			Type:      "examples.surface.block_core.surface_block_layout.RowBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_layout.RowBlock",
 			Parent:    "ColumnBlock",
 			Bounds:    RectReport{X: 24, Y: 24, W: 272, H: 48},
 			Abilities: abilities,
@@ -8429,7 +8429,7 @@ func blockLayoutComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "GridBlock",
-			Type:      "examples.surface.block_core.surface_block_layout.GridBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_layout.GridBlock",
 			Parent:    "ColumnBlock",
 			Bounds:    RectReport{X: 24, Y: 80, W: 132, H: 72},
 			Abilities: abilities,
@@ -8437,7 +8437,7 @@ func blockLayoutComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "DockBlock",
-			Type:      "examples.surface.block_core.surface_block_layout.DockBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_layout.DockBlock",
 			Parent:    "ColumnBlock",
 			Bounds:    RectReport{X: 164, Y: 80, W: 132, H: 72},
 			Abilities: abilities,
@@ -8445,7 +8445,7 @@ func blockLayoutComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "OverlayBlock",
-			Type:      "examples.surface.block_core.surface_block_layout.OverlayBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_layout.OverlayBlock",
 			Parent:    "BlockLayoutApp",
 			Bounds:    RectReport{X: 220, Y: 20, W: 72, H: 40},
 			Abilities: abilities,
@@ -8453,7 +8453,7 @@ func blockLayoutComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "ScrollBlock",
-			Type:      "examples.surface.block_core.surface_block_layout.ScrollBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_layout.ScrollBlock",
 			Parent:    "BlockLayoutApp",
 			Bounds:    RectReport{X: 236, Y: 72, W: 72, H: 80},
 			Abilities: abilities,
@@ -10509,7 +10509,7 @@ func TestValidateReportRejectsFakeBlockCorePrimitiveClaims(t *testing.T) {
 		{
 			name: "Button component type",
 			mutate: func(report *Report) {
-				report.Components[3].Type = "examples.surface.block_core.surface_block_system.Button"
+				report.Components[3].Type = "examples.apps.surface.block_core.surface_block_system.Button"
 			},
 			want: "Button",
 		},
@@ -10550,13 +10550,13 @@ func validHeadlessBlockSystemSurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessSurfaceReportJSON(), &report); err != nil {
 		t.Fatalf("decode headless report: %v", err)
 	}
-	report.Source = "examples/surface/block_core/surface_block_system.tetra"
+	report.Source = "examples/apps/surface/block_core/surface_block_system.tetra"
 	report.Processes = []ProcessReport{
 		{
 			Name: "tetra build",
 			Kind: "build",
 			Path: ("tetra build --target linux-x64 " +
-				"examples/surface/block_core/surface_block_system.tetra -o " +
+				"examples/apps/surface/block_core/surface_block_system.tetra -o " +
 				"/tmp/surface-artifacts/surface-block-system"),
 			Ran:      true,
 			Pass:     true,
@@ -10868,7 +10868,7 @@ func validMorphEvidenceMap() map[string]any {
 	return map[string]any{
 		"schema":           "tetra.surface.morph.v1",
 		"quality_level":    "deterministic-headless-morph-capsule-v1",
-		"source":           "examples/surface/morph_core/surface_morph_command_palette.tetra",
+		"source":           "examples/apps/surface/morph_core/surface_morph_command_palette.tetra",
 		"module":           "lib.core.morph",
 		"surface_scope":    "surface-morph-experimental-linux-web",
 		"experimental":     true,
@@ -11528,8 +11528,8 @@ func validMorphRecipeExpansions() []any {
 func validMorphRecipeApps() []any {
 	return []any{
 		map[string]any{
-			"source": "examples/surface/morph_core/surface_morph_command_palette.tetra",
-			"module": "examples.surface.morph_core.surface_morph_command_palette",
+			"source": "examples/apps/surface/morph_core/surface_morph_command_palette.tetra",
+			"module": "examples.apps.surface.morph_core.surface_morph_command_palette",
 			"recipes": []any{
 				"control.action@1",
 				"field.text@1",
@@ -11547,8 +11547,8 @@ func validMorphRecipeApps() []any {
 			"output_primitives":        []any{"Block"},
 		},
 		map[string]any{
-			"source": "examples/surface/morph_core/surface_morph_project_dashboard.tetra",
-			"module": "examples.surface.morph_core.surface_morph_project_dashboard",
+			"source": "examples/apps/surface/morph_core/surface_morph_project_dashboard.tetra",
+			"module": "examples.apps.surface.morph_core.surface_morph_project_dashboard",
 			"recipes": []any{
 				"region.panel@1",
 				"metric.tile@1",
@@ -11566,8 +11566,8 @@ func validMorphRecipeApps() []any {
 			"output_primitives":        []any{"Block"},
 		},
 		map[string]any{
-			"source": "examples/surface/morph_core/surface_morph_settings.tetra",
-			"module": "examples.surface.morph_core.surface_morph_settings",
+			"source": "examples/apps/surface/morph_core/surface_morph_settings.tetra",
+			"module": "examples.apps.surface.morph_core.surface_morph_settings",
 			"recipes": []any{
 				"form.field@1",
 				"field.text@1",
@@ -11585,8 +11585,8 @@ func validMorphRecipeApps() []any {
 			"output_primitives":        []any{"Block"},
 		},
 		map[string]any{
-			"source": "examples/surface/morph_core/surface_morph_editor_shell.tetra",
-			"module": "examples.surface.morph_core.surface_morph_editor_shell",
+			"source": "examples/apps/surface/morph_core/surface_morph_editor_shell.tetra",
+			"module": "examples.apps.surface.morph_core.surface_morph_editor_shell",
 			"recipes": []any{
 				"nav.item@1",
 				"tab.item@1",
@@ -11604,8 +11604,8 @@ func validMorphRecipeApps() []any {
 			"output_primitives":        []any{"Block"},
 		},
 		map[string]any{
-			"source": "examples/surface/morph_core/surface_morph_glass_panel.tetra",
-			"module": "examples.surface.morph_core.surface_morph_glass_panel",
+			"source": "examples/apps/surface/morph_core/surface_morph_glass_panel.tetra",
+			"module": "examples.apps.surface.morph_core.surface_morph_glass_panel",
 			"recipes": []any{
 				"dialog.panel@1",
 				"toast.notification@1",
@@ -11623,8 +11623,8 @@ func validMorphRecipeApps() []any {
 			"output_primitives":        []any{"Block"},
 		},
 		map[string]any{
-			"source": "examples/surface/morph_core/surface_morph_studio_shell.tetra",
-			"module": "examples.surface.morph_core.surface_morph_studio_shell",
+			"source": "examples/apps/surface/morph_core/surface_morph_studio_shell.tetra",
+			"module": "examples.apps.surface.morph_core.surface_morph_studio_shell",
 			"recipes": []any{
 				"app.shell@1",
 				"toolbar@1",
@@ -11646,8 +11646,8 @@ func validMorphRecipeApps() []any {
 			"output_primitives":        []any{"Block"},
 		},
 		map[string]any{
-			"source": "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
-			"module": "examples.surface.morph_flagship.surface_morph_rendered_studio_shell",
+			"source": "examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
+			"module": "examples.apps.surface.morph_flagship.surface_morph_rendered_studio_shell",
 			"recipes": []any{
 				"app.shell@1",
 				"nav.item@1",
@@ -11790,7 +11790,7 @@ func validLinuxX64RealWindowBlockSystemSurfaceReportJSON(
 			Name: "tetra build",
 			Kind: "build",
 			Path: ("tetra build --target linux-x64 " +
-				"examples/surface/block_core/surface_block_system.tetra -o " +
+				"examples/apps/surface/block_core/surface_block_system.tetra -o " +
 				"/tmp/surface-artifacts/surface-block-system"),
 			Ran:      true,
 			Pass:     true,
@@ -12022,7 +12022,7 @@ func validWASM32WebBrowserCanvasBlockSystemSurfaceReportJSON(
 			Name: "tetra build",
 			Kind: "build",
 			Path: ("tetra build --target wasm32-web " +
-				"examples/surface/block_core/surface_block_system.tetra -o " +
+				"examples/apps/surface/block_core/surface_block_system.tetra -o " +
 				"/tmp/surface-artifacts/surface-block-system.wasm"),
 			Ran:      true,
 			Pass:     true,
@@ -12042,7 +12042,7 @@ func validWASM32WebBrowserCanvasBlockSystemSurfaceReportJSON(
 		{
 			Name: "surface wasm32-web import validator",
 			Kind: "runtime",
-			Path: ("go run ./tools/cmd/validate-wasm-imports --target " +
+			Path: ("go run ./tools/cmd/repo validate-wasm-imports --target " +
 				"wasm32-web /tmp/surface-artifacts/surface-block-system.wasm"),
 			Ran:      true,
 			Pass:     true,
@@ -12224,7 +12224,7 @@ func blockSystemComponentsForTest() []ComponentReport {
 	return []ComponentReport{
 		{
 			ID:        "BlockSystemApp",
-			Type:      "examples.surface.block_core.surface_block_system.BlockSystemApp",
+			Type:      "examples.apps.surface.block_core.surface_block_system.BlockSystemApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
 			State: map[string]string{
@@ -12234,7 +12234,7 @@ func blockSystemComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "PanelBlock",
-			Type:      "examples.surface.block_core.surface_block_system.PanelBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_system.PanelBlock",
 			Parent:    "BlockSystemApp",
 			Bounds:    RectReport{X: 16, Y: 16, W: 288, H: 168},
 			Abilities: abilities,
@@ -12242,7 +12242,7 @@ func blockSystemComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "LabelBlock",
-			Type:      "examples.surface.block_core.surface_block_system.LabelBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_system.LabelBlock",
 			Parent:    "PanelBlock",
 			Bounds:    RectReport{X: 24, Y: 24, W: 200, H: 24},
 			Abilities: abilities,
@@ -12250,7 +12250,7 @@ func blockSystemComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "SubmitBlock",
-			Type:      "examples.surface.block_core.surface_block_system.ActionBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_system.ActionBlock",
 			Parent:    "PanelBlock",
 			Bounds:    RectReport{X: 24, Y: 64, W: 120, H: 44},
 			Abilities: abilities,
@@ -12258,7 +12258,7 @@ func blockSystemComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "ResetBlock",
-			Type:      "examples.surface.block_core.surface_block_system.ActionBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_system.ActionBlock",
 			Parent:    "PanelBlock",
 			Bounds:    RectReport{X: 152, Y: 64, W: 120, H: 44},
 			Abilities: abilities,
@@ -12266,7 +12266,7 @@ func blockSystemComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "BlockLayoutApp",
-			Type:      "examples.surface.block_core.surface_block_system.BlockLayoutApp",
+			Type:      "examples.apps.surface.block_core.surface_block_system.BlockLayoutApp",
 			Bounds:    RectReport{X: 0, Y: 0, W: 320, H: 200},
 			Abilities: abilities,
 			State: map[string]string{
@@ -12276,7 +12276,7 @@ func blockSystemComponentsForTest() []ComponentReport {
 		},
 		{
 			ID:        "ScrollBlock",
-			Type:      "examples.surface.block_core.surface_block_system.ScrollBlock",
+			Type:      "examples.apps.surface.block_core.surface_block_system.ScrollBlock",
 			Parent:    "BlockLayoutApp",
 			Bounds:    RectReport{X: 236, Y: 72, W: 72, H: 80},
 			Abilities: abilities,
@@ -12354,7 +12354,7 @@ func retargetBlockSystemComponentsForTest(
 ) []ComponentReport {
 	retargeted := make([]ComponentReport, len(components))
 	for i, component := range components {
-		component.Type = "examples.surface.block_core.surface_block_system." + typeBaseName(
+		component.Type = "examples.apps.surface.block_core.surface_block_system." + typeBaseName(
 			component.Type,
 		)
 		retargeted[i] = component
@@ -13383,7 +13383,7 @@ func TestValidateReportRejectsComponentTreeAPIHitTestPathSkippingRow(t *testing.
 }
 func TestValidateReportRejectsComponentTreeAPISourceMismatch(t *testing.T) {
 	raw := validHeadlessComponentTreeSurfaceReportJSON(t, func(report *Report) {
-		report.ComponentTreeAPI.Source = "examples/surface/runtime/surface_counter.tetra"
+		report.ComponentTreeAPI.Source = "examples/apps/surface/runtime/surface_counter.tetra"
 	})
 	err := ValidateReport(raw)
 	if err == nil {
@@ -13636,13 +13636,13 @@ func validHeadlessComponentTreeSurfaceReportJSON(
 			Backend:     "software-rgba",
 			Framebuffer: true,
 		},
-		Source: "examples/surface/toolkit/surface_tree_app.tetra",
+		Source: "examples/apps/surface/toolkit/surface_tree_app.tetra",
 		Processes: []ProcessReport{
 			{
 				Name: "tetra build",
 				Kind: "build",
 				Path: ("tetra build --target linux-x64 " +
-					"examples/surface/toolkit/surface_tree_app.tetra -o " +
+					"examples/apps/surface/toolkit/surface_tree_app.tetra -o " +
 					"/tmp/surface-artifacts/surface-tree-app"),
 				Ran:      true,
 				Pass:     true,
@@ -13689,7 +13689,7 @@ func validHeadlessComponentTreeSurfaceReportJSON(
 		Components: []ComponentReport{
 			treeComponent(
 				"TreeApp",
-				"examples.surface.toolkit.surface_tree_app.TreeApp",
+				"examples.apps.surface.toolkit.surface_tree_app.TreeApp",
 				"",
 				RectReport{X: 0, Y: 0, W: 400, H: 240},
 				map[string]string{
@@ -13703,21 +13703,21 @@ func validHeadlessComponentTreeSurfaceReportJSON(
 			),
 			treeComponent(
 				"Column",
-				"examples.surface.toolkit.surface_tree_app.Column",
+				"examples.apps.surface.toolkit.surface_tree_app.Column",
 				"TreeApp",
 				RectReport{X: 0, Y: 0, W: 400, H: 240},
 				map[string]string{"child_count": "3", "accessibility_role": "none"},
 			),
 			treeComponent(
 				"NameLabel",
-				"examples.surface.toolkit.surface_tree_app.TextLabel",
+				"examples.apps.surface.toolkit.surface_tree_app.TextLabel",
 				"Column",
 				RectReport{X: 16, Y: 16, W: 288, H: 24},
 				map[string]string{"text": "Name", "accessibility_role": "label"},
 			),
 			treeComponent(
 				"TextBox",
-				"examples.surface.toolkit.surface_tree_app.TextBox",
+				"examples.apps.surface.toolkit.surface_tree_app.TextBox",
 				"Column",
 				RectReport{X: 16, Y: 48, W: 368, H: 44},
 				map[string]string{
@@ -13730,14 +13730,14 @@ func validHeadlessComponentTreeSurfaceReportJSON(
 			),
 			treeComponent(
 				"ButtonRow",
-				"examples.surface.toolkit.surface_tree_app.Row",
+				"examples.apps.surface.toolkit.surface_tree_app.Row",
 				"Column",
 				RectReport{X: 16, Y: 104, W: 368, H: 44},
 				map[string]string{"child_count": "2", "accessibility_role": "none"},
 			),
 			treeComponent(
 				"SubmitButton",
-				"examples.surface.toolkit.surface_tree_app.Button",
+				"examples.apps.surface.toolkit.surface_tree_app.Button",
 				"ButtonRow",
 				RectReport{X: 16, Y: 104, W: 132, H: 44},
 				map[string]string{
@@ -13748,7 +13748,7 @@ func validHeadlessComponentTreeSurfaceReportJSON(
 			),
 			treeComponent(
 				"ResetButton",
-				"examples.surface.toolkit.surface_tree_app.Button",
+				"examples.apps.surface.toolkit.surface_tree_app.Button",
 				"ButtonRow",
 				RectReport{X: 160, Y: 104, W: 132, H: 44},
 				map[string]string{
@@ -14379,7 +14379,7 @@ func componentTreeAPIReportForTest() *ComponentTreeAPIReport {
 	return &ComponentTreeAPIReport{
 		Schema:            "tetra.surface.component-tree-api.v1",
 		APILevel:          "builder-layout-dispatch-v1",
-		Source:            "examples/surface/toolkit/surface_tree_app.tetra",
+		Source:            "examples/apps/surface/toolkit/surface_tree_app.tetra",
 		ManualBookkeeping: false,
 		Builder: ComponentTreeAPIBuilderReport{
 			RootCreatedBy:     "tree_add_root",
@@ -15025,7 +15025,7 @@ func validWASM32WebReleaseBrowserSurfaceReportJSON(
 	}
 	report["target"] = "wasm32-web"
 	report["runtime"] = "surface-wasm32-web"
-	report["source"] = "examples/surface/release/surface_release_form.tetra"
+	report["source"] = "examples/apps/surface/release/surface_release_form.tetra"
 	report["host_evidence"] = map[string]any{
 		"level":                          "wasm32-web-browser-canvas-release-v1",
 		"backend":                        "browser-canvas-rgba-accessible",
@@ -15046,7 +15046,7 @@ func validWASM32WebReleaseBrowserSurfaceReportJSON(
 			"name": "tetra build",
 			"kind": "build",
 			"path": ("tetra build --target wasm32-web " +
-				"examples/surface/release/surface_release_form.tetra -o " +
+				"examples/apps/surface/release/surface_release_form.tetra -o " +
 				"/tmp/surface-artifacts/surface-release-form.wasm"),
 			"ran":       true,
 			"pass":      true,
@@ -15066,7 +15066,7 @@ func validWASM32WebReleaseBrowserSurfaceReportJSON(
 		map[string]any{
 			"name": "surface wasm32-web import validator",
 			"kind": "runtime",
-			"path": ("go run ./tools/cmd/validate-wasm-imports --target " +
+			"path": ("go run ./tools/cmd/repo validate-wasm-imports --target " +
 				"wasm32-web /tmp/surface-artifacts/surface-release-form.wasm"),
 			"ran":       true,
 			"pass":      true,
@@ -15239,7 +15239,7 @@ func validBrowserSurfaceEvidenceMap() map[string]any {
 		"schema":                "tetra.surface.browser-surface.v1",
 		"browser_surface_level": "browser-canvas-release-v1",
 		"release_scope":         "surface-v1-linux-web",
-		"source":                "examples/surface/release/surface_release_form.tetra",
+		"source":                "examples/apps/surface/release/surface_release_form.tetra",
 		"host_adapter":          "compiler-owned-browser-canvas-host",
 		"production_claim":      true,
 		"experimental":          false,
@@ -15322,7 +15322,7 @@ func validLinuxReleaseWindowSurfaceReportJSON(
 	}
 	report["target"] = "linux-x64"
 	report["runtime"] = "surface-linux-x64"
-	report["source"] = "examples/surface/release/surface_release_form.tetra"
+	report["source"] = "examples/apps/surface/release/surface_release_form.tetra"
 	report["host_evidence"] = map[string]any{
 		"level":                        "linux-x64-release-window-v1",
 		"backend":                      "wayland-shm-rgba-release-v1",
@@ -15340,7 +15340,7 @@ func validLinuxReleaseWindowSurfaceReportJSON(
 			"name": "tetra build",
 			"kind": "build",
 			"path": ("tetra build --target linux-x64 " +
-				"examples/surface/release/surface_release_form.tetra -o " +
+				"examples/apps/surface/release/surface_release_form.tetra -o " +
 				"/tmp/surface-artifacts/surface-release-form"),
 			"ran":       true,
 			"pass":      true,
@@ -15558,7 +15558,7 @@ func validLinuxAppShellSurfaceReportJSON(
 	}
 	report["target"] = "linux-x64"
 	report["runtime"] = "surface-linux-x64"
-	report["source"] = "examples/surface/toolkit/surface_linux_app_shell_notes.tetra"
+	report["source"] = "examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra"
 	report["host_evidence"] = map[string]any{
 		"level":                        "linux-x64-release-window-v1",
 		"backend":                      "wayland-shm-rgba-release-v1",
@@ -15576,7 +15576,7 @@ func validLinuxAppShellSurfaceReportJSON(
 			"name": "tetra build",
 			"kind": "build",
 			"path": ("tetra build --target linux-x64 " +
-				"examples/surface/toolkit/surface_linux_app_shell_notes.tetra" +
+				"examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra" +
 				" -o /tmp/surface-artifacts/surface-linux-app-shell-notes"),
 			"ran":       true,
 			"pass":      true,
@@ -15684,7 +15684,7 @@ func validLinuxAppShellSurfaceReportJSON(
 	report["components"] = []any{
 		componentMap(
 			"NotesShellApp",
-			"examples.surface.toolkit.surface_linux_app_shell_notes.NotesShellApp",
+			"examples.apps.surface.toolkit.surface_linux_app_shell_notes.NotesShellApp",
 			"",
 			RectReport{X: 0, Y: 0, W: 720, H: 540},
 			map[string]string{
@@ -15695,7 +15695,7 @@ func validLinuxAppShellSurfaceReportJSON(
 		),
 		componentMap(
 			"NotesMainWindow",
-			"examples.surface.toolkit.surface_linux_app_shell_notes.NotesMainWindow",
+			"examples.apps.surface.toolkit.surface_linux_app_shell_notes.NotesMainWindow",
 			"NotesShellApp",
 			RectReport{X: 0, Y: 0, W: 560, H: 420},
 			map[string]string{
@@ -15708,7 +15708,7 @@ func validLinuxAppShellSurfaceReportJSON(
 		),
 		componentMap(
 			"NotesInspectorWindow",
-			"examples.surface.toolkit.surface_linux_app_shell_notes.NotesInspectorWindow",
+			"examples.apps.surface.toolkit.surface_linux_app_shell_notes.NotesInspectorWindow",
 			"NotesShellApp",
 			RectReport{X: 24, Y: 24, W: 320, H: 240},
 			map[string]string{
@@ -16049,7 +16049,7 @@ func validLinuxAppShellSurfaceReportJSON(
 	report["surface_performance_budget"] = validSurfacePerformanceBudgetMap(
 		"linux-x64",
 		"surface-linux-x64",
-		"examples/surface/toolkit/surface_linux_app_shell_notes.tetra",
+		"examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra",
 	)
 	if mutate != nil {
 		mutate(report)
@@ -16170,7 +16170,7 @@ func validLinuxAppShellEvidenceMap() map[string]any {
 		"schema":           "tetra.surface.linux-app-shell.v1",
 		"app_shell_level":  "linux-app-shell-subset-v1",
 		"release_scope":    "surface-v1-linux-web",
-		"source":           "examples/surface/toolkit/surface_linux_app_shell_notes.tetra",
+		"source":           "examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra",
 		"module":           "lib.core.surface_app_shell",
 		"host_adapter":     "wayland-shm-rgba-release-v1",
 		"production_claim": true,
@@ -16492,7 +16492,7 @@ func validSurfaceSecurityPermissionsMap(features []any) map[string]any {
 		"schema":                        "tetra.surface.security-permission.v1",
 		"model":                         "surface-security-permission-v1",
 		"release_scope":                 "surface-v1-linux-web",
-		"source":                        "examples/surface/toolkit/surface_linux_app_shell_notes.tetra",
+		"source":                        "examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra",
 		"app_shell_features":            "electron-feature-ledger-v1",
 		"production_claim":              true,
 		"experimental":                  false,
@@ -17513,7 +17513,7 @@ func TestHeadlessReleaseRequiresBuiltBinary(t *testing.T) {
 		string(validHeadlessSurfaceReportJSON()),
 		("    {\"name\":\"tetra build\",\"kind\":\"build\",\"path\":\"tetra " +
 			"build --target linux-x64 " +
-			"examples/surface/runtime/surface_counter.tetra -o " +
+			"examples/apps/surface/runtime/surface_counter.tetra -o " +
 			"/tmp/surface-artifacts/surface-counter\",\"ran\":true,\"pass\":" +
 			"true,\"exit_code\":0},\n"),
 		``,
@@ -17595,7 +17595,7 @@ func validLinuxX64NativeSurfaceHostReportJSON(
 	if err := json.Unmarshal(validLinuxX64RealWindowSurfaceReportJSON(), &report); err != nil {
 		t.Fatalf("decode linux-x64 real-window report: %v", err)
 	}
-	source := "examples/surface/runtime/surface_window_counter.tetra"
+	source := "examples/apps/surface/runtime/surface_window_counter.tetra"
 	report["host_evidence"] = map[string]any{
 		"level":                        "linux-x64-native-surface-host-v1",
 		"backend":                      "wayland-surface-host-v1",
@@ -17925,7 +17925,7 @@ func TestValidateReportRejectsWASM32WebReportMissingImportValidatorProcess(
 		compactJSONArrayLine(t, `{
 			"name": "surface wasm32-web import validator",
 			"kind": "runtime",
-			"path": "`+("go run ./tools/cmd/validate-wasm-imports --target "+
+			"path": "`+("go run ./tools/cmd/repo validate-wasm-imports --target "+
 			"wasm32-web /tmp/surface-artifacts/surface-counter.wasm")+`",
 			"ran": true,
 			"pass": true,
@@ -18239,7 +18239,7 @@ func TestValidateReportRejectsLegacyMetadataEvidence(t *testing.T) {
 			"{",
 			"  \"schema\": \"tetra.ui.v1\",",
 			"  \"status\": \"pass\",",
-			"  \"source\": \"examples/ui/ui_web_smoke.tetra\"",
+			"  \"source\": \"examples/apps/ui/ui_web_smoke.tetra\"",
 			"}",
 		}, "\n"),
 	)
@@ -18254,7 +18254,7 @@ func TestValidateReportRejectsLegacyMetadataEvidence(t *testing.T) {
 func TestValidateReportRejectsDocsOnlyMarkers(t *testing.T) {
 	raw := strings.Replace(
 		string(validHeadlessSurfaceReportJSON()),
-		`"source": "examples/surface/runtime/surface_counter.tetra"`,
+		`"source": "examples/apps/surface/runtime/surface_counter.tetra"`,
 		`"source": "docs-only surface note"`,
 		1,
 	)
@@ -18284,7 +18284,7 @@ func TestValidateReportRejectsForbiddenEvidenceMarkers(t *testing.T) {
 		t.Run(tc.source, func(t *testing.T) {
 			raw := strings.Replace(
 				string(validHeadlessSurfaceReportJSON()),
-				`"source": "examples/surface/runtime/surface_counter.tetra"`,
+				`"source": "examples/apps/surface/runtime/surface_counter.tetra"`,
 				`"source": "`+tc.source+`"`,
 				1,
 			)
@@ -18652,7 +18652,7 @@ func TestValidateReportRejectsMissingComponentHierarchyEvidence(t *testing.T) {
 		string(validHeadlessSurfaceReportJSON()),
 		compactJSONArrayLine(t, `{
 			"id": "CounterButton",
-			"type": "examples.surface.runtime.surface_counter.CounterButton",
+			"type": "examples.apps.surface.runtime.surface_counter.CounterButton",
 			"parent": "CounterApp",
 			"bounds": {"x":32,"y":80,"w":160,"h":48},
 			"abilities": ["measure","layout","draw","event","focus","text","accessibility"],
@@ -18760,7 +18760,7 @@ func TestValidateReportRejectsSourcePathAsExecutableAppProcess(t *testing.T) {
 	raw := strings.Replace(
 		string(validHeadlessSurfaceReportJSON()),
 		`"kind":"app","path":"/tmp/surface-artifacts/surface-counter"`,
-		`"kind":"app","path":"examples/surface/runtime/surface_counter.tetra"`,
+		`"kind":"app","path":"examples/apps/surface/runtime/surface_counter.tetra"`,
 		1,
 	)
 	err := ValidateReport([]byte(raw))
@@ -18775,7 +18775,7 @@ func TestValidateReportRejectsBuildProcessMissingReportedSource(t *testing.T) {
 	raw := strings.Replace(
 		string(validHeadlessSurfaceReportJSON()),
 		("\"path\":\"tetra build --target linux-x64 " +
-			"examples/surface/runtime/surface_counter.tetra -o " +
+			"examples/apps/surface/runtime/surface_counter.tetra -o " +
 			"/tmp/surface-artifacts/surface-counter\""),
 		("\"path\":\"tetra build --target linux-x64 " +
 			"examples/other_surface.tetra -o " +
@@ -18922,7 +18922,7 @@ func TestValidateReportRejectsPlatformWidgetArtifactEvidence(t *testing.T) {
 func TestValidateReportRejectsSourceComponentModuleMismatch(t *testing.T) {
 	raw := strings.Replace(
 		string(validHeadlessSurfaceReportJSON()),
-		`"source": "examples/surface/runtime/surface_counter.tetra"`,
+		`"source": "examples/apps/surface/runtime/surface_counter.tetra"`,
 		`"source": "examples/other_surface.tetra"`,
 		1,
 	)
@@ -19007,8 +19007,8 @@ func TestSurfaceReferenceAppSourceAcceptsExitZeroMorphEvidence(t *testing.T) {
 		ExpectedExitCode: &expected,
 	}
 	for _, source := range []string{
-		"examples/surface/reference_core/surface_reference_command_palette.tetra",
-		"/repo/examples/surface/reference_core/surface_reference_settings.tetra",
+		"examples/apps/surface/reference_core/surface_reference_command_palette.tetra",
+		"/repo/examples/apps/surface/reference_core/surface_reference_settings.tetra",
 	} {
 		t.Run(source, func(t *testing.T) {
 			if !isSurfaceReferenceAppSource(source) {
@@ -19044,8 +19044,8 @@ func TestSurfaceFlagshipControlCenterSourceAcceptsAppStateExitFive(t *testing.T)
 		ExpectedExitCode: &expected,
 	}
 	for _, source := range []string{
-		"examples/surface/migration/surface_migration_tetra_control_center.tetra",
-		"/repo/examples/surface/migration/surface_migration_tetra_control_center.tetra",
+		"examples/apps/surface/migration/surface_migration_tetra_control_center.tetra",
+		"/repo/examples/apps/surface/migration/surface_migration_tetra_control_center.tetra",
 	} {
 		if !isSurfaceComponentAppProcess(source, process) {
 			t.Fatalf(
@@ -19069,10 +19069,10 @@ func TestValidateReportRejectsMissingFrameChecksumAndStateTransition(t *testing.
 		("  \"host_evidence\": {\"level\":\"deterministic-headless\",\"backend\":\"s" +
 			"oftware-rgba\",\"framebuffer\":true,\"real_window\":false,\"native_input\"" +
 			":false,\"user_facing_platform_widgets\":false},"),
-		"  \"source\": \"examples/surface/runtime/surface_counter.tetra\",",
+		"  \"source\": \"examples/apps/surface/runtime/surface_counter.tetra\",",
 		"  \"processes\": [",
 		("    {\"name\":\"tetra build\",\"kind\":\"build\",\"path\":\"tetra build --" +
-			"target linux-x64 examples/surface/runtime/surface_counter.tetra -o /" +
+			"target linux-x64 examples/apps/surface/runtime/surface_counter.tetra -o /" +
 			"tmp/surface-artifacts/surface-counter\",\"ran\":true,\"pass\":true,\"exit_" +
 			"code\":0},"),
 		("    {\"name\":\"surface component app\",\"kind\":\"app\",\"path\":\"/tmp/s" +
@@ -19093,12 +19093,12 @@ func TestValidateReportRejectsMissingFrameChecksumAndStateTransition(t *testing.
 		("  \"artifact_scan\": {\"root\":\"/tmp/surface-artifacts\",\"files_checked" +
 			"\":2,\"forbidden_paths\":[],\"pass\":true},"),
 		"  \"components\": [",
-		("    {\"id\":\"CounterApp\",\"type\":\"examples.surface.runtime.surface_cou" +
+		("    {\"id\":\"CounterApp\",\"type\":\"examples.apps.surface.runtime.surface_cou" +
 			"nter.CounterApp\",\"bounds\":{\"x\":0,\"y\":0,\"w\":320,\"h\":200},\"abili" +
 			"ties\":[\"measure\",\"layout\",\"draw\",\"event\",\"focus\",\"text\",\"acc" +
 			"essibility\"],\"state\":{\"count\":\"1\",\"text_count\":\"1\",\"accessibil" +
 			"ity_role\":\"button\"}},"),
-		("    {\"id\":\"CounterButton\",\"type\":\"examples.surface.runtime.surface_" +
+		("    {\"id\":\"CounterButton\",\"type\":\"examples.apps.surface.runtime.surface_" +
 			"counter.CounterButton\",\"parent\":\"CounterApp\",\"bounds\":{\"x\":32,\"y" +
 			"\":80,\"w\":160,\"h\":48},\"abilities\":[\"measure\",\"layout\",\"draw\"," +
 			"\"event\",\"focus\",\"text\",\"accessibility\"],\"state\":{\"pressed\":\"f" +
@@ -19166,10 +19166,10 @@ func validHeadlessSurfaceReportJSON() []byte {
 		("  \"host_evidence\": {\"level\":\"deterministic-headless\",\"backend\":\"s" +
 			"oftware-rgba\",\"framebuffer\":true,\"real_window\":false,\"native_input\"" +
 			":false,\"user_facing_platform_widgets\":false},"),
-		"  \"source\": \"examples/surface/runtime/surface_counter.tetra\",",
+		"  \"source\": \"examples/apps/surface/runtime/surface_counter.tetra\",",
 		"  \"processes\": [",
 		("    {\"name\":\"tetra build\",\"kind\":\"build\",\"path\":\"tetra build --" +
-			"target linux-x64 examples/surface/runtime/surface_counter.tetra -o /" +
+			"target linux-x64 examples/apps/surface/runtime/surface_counter.tetra -o /" +
 			"tmp/surface-artifacts/surface-counter\",\"ran\":true,\"pass\":true,\"exit_" +
 			"code\":0},"),
 		("    {\"name\":\"surface component app\",\"kind\":\"app\",\"path\":\"/tmp/s" +
@@ -19190,12 +19190,12 @@ func validHeadlessSurfaceReportJSON() []byte {
 		("  \"artifact_scan\": {\"root\":\"/tmp/surface-artifacts\",\"files_checked" +
 			"\":2,\"forbidden_paths\":[],\"pass\":true},"),
 		"  \"components\": [",
-		("    {\"id\":\"CounterApp\",\"type\":\"examples.surface.runtime.surface_cou" +
+		("    {\"id\":\"CounterApp\",\"type\":\"examples.apps.surface.runtime.surface_cou" +
 			"nter.CounterApp\",\"bounds\":{\"x\":0,\"y\":0,\"w\":320,\"h\":200},\"abili" +
 			"ties\":[\"measure\",\"layout\",\"draw\",\"event\",\"focus\",\"text\",\"acc" +
 			"essibility\"],\"state\":{\"count\":\"1\",\"text_count\":\"1\",\"accessibil" +
 			"ity_role\":\"button\"}},"),
-		("    {\"id\":\"CounterButton\",\"type\":\"examples.surface.runtime.surface_" +
+		("    {\"id\":\"CounterButton\",\"type\":\"examples.apps.surface.runtime.surface_" +
 			"counter.CounterButton\",\"parent\":\"CounterApp\",\"bounds\":{\"x\":32,\"y" +
 			"\":80,\"w\":160,\"h\":48},\"abilities\":[\"measure\",\"layout\",\"draw\"," +
 			"\"event\",\"focus\",\"text\",\"accessibility\"],\"state\":{\"pressed\":\"f" +
@@ -19399,8 +19399,8 @@ func validLinuxX64RealWindowSurfaceReportJSON() []byte {
 		new string
 	}{
 		{
-			old: `"source": "examples/surface/runtime/surface_counter.tetra"`,
-			new: `"source": "examples/surface/runtime/surface_window_counter.tetra"`,
+			old: `"source": "examples/apps/surface/runtime/surface_counter.tetra"`,
+			new: `"source": "examples/apps/surface/runtime/surface_window_counter.tetra"`,
 		},
 		{
 			old: ("\"host_evidence\": {\"level\":\"linux-x64-memfd-starter\"," +
@@ -19412,20 +19412,20 @@ func validLinuxX64RealWindowSurfaceReportJSON() []byte {
 				"\"native_input\":true,\"user_facing_platform_widgets\":false}"),
 		},
 		{
-			old: `examples/surface/runtime/surface_counter.tetra`,
-			new: `examples/surface/runtime/surface_window_counter.tetra`,
+			old: `examples/apps/surface/runtime/surface_counter.tetra`,
+			new: `examples/apps/surface/runtime/surface_window_counter.tetra`,
 		},
 		{
 			old: `/tmp/surface-artifacts/surface-counter`,
 			new: `/tmp/surface-artifacts/surface-window-counter`,
 		},
 		{
-			old: `examples.surface.runtime.surface_counter.CounterApp`,
-			new: `examples.surface.runtime.surface_window_counter.CounterApp`,
+			old: `examples.apps.surface.runtime.surface_counter.CounterApp`,
+			new: `examples.apps.surface.runtime.surface_window_counter.CounterApp`,
 		},
 		{
-			old: `examples.surface.runtime.surface_counter.CounterButton`,
-			new: `examples.surface.runtime.surface_window_counter.CounterButton`,
+			old: `examples.apps.surface.runtime.surface_counter.CounterButton`,
+			new: `examples.apps.surface.runtime.surface_window_counter.CounterButton`,
 		},
 	}
 	for _, repl := range replacements {
@@ -19577,7 +19577,7 @@ func validWASM32WebSurfaceReportJSON() []byte {
 				"/tmp/surface-artifacts/surface-counter.wasm\",\"ran\":true," +
 				"\"pass\":true,\"exit_code\":1,\"expected_exit_code\":1},\n    " +
 				"{\"name\":\"surface wasm32-web import validator\",\"kind\":" +
-				"\"runtime\",\"path\":\"go run ./tools/cmd/validate-wasm-imports " +
+				"\"runtime\",\"path\":\"go run ./tools/cmd/repo validate-wasm-imports " +
 				"--target wasm32-web " +
 				"/tmp/surface-artifacts/surface-counter.wasm\",\"ran\":true," +
 				"\"pass\":true,\"exit_code\":0}"),
@@ -19693,11 +19693,11 @@ func validWASM32WebBrowserCanvasSurfaceReportJSON() []byte {
 		("  \"host_evidence\": {\"level\":\"wasm32-web-browser-canvas-input\",\"back" +
 			"end\":\"browser-canvas-rgba\",\"framebuffer\":true,\"real_window\":false," +
 			"\"native_input\":true,\"user_facing_platform_widgets\":false},"),
-		("  \"source\": \"examples/surface/runtime/surface_browser_counter.tetra\"" +
+		("  \"source\": \"examples/apps/surface/runtime/surface_browser_counter.tetra\"" +
 			","),
 		"  \"processes\": [",
 		("    {\"name\":\"tetra build\",\"kind\":\"build\",\"path\":\"tetra build --" +
-			"target wasm32-web examples/surface/runtime/surface_browser_counter.t" +
+			"target wasm32-web examples/apps/surface/runtime/surface_browser_counter.t" +
 			"etra -o /tmp/surface-artifacts/surface-browser-counter.wasm\",\"ran\":t" +
 			"rue,\"pass\":true,\"exit_code\":0},"),
 		("    {\"name\":\"surface wasm32-web browser canvas component app\",\"kind\"" +
@@ -19705,7 +19705,7 @@ func validWASM32WebBrowserCanvasSurfaceReportJSON() []byte {
 			"runner> wasm=/tmp/surface-artifacts/surface-browser-counter.wasm\",\"r" +
 			"an\":true,\"pass\":true,\"exit_code\":0,\"expected_exit_code\":0},"),
 		("    {\"name\":\"surface wasm32-web import validator\",\"kind\":\"runtime\"" +
-			",\"path\":\"go run ./tools/cmd/validate-wasm-imports --target wasm32-we" +
+			",\"path\":\"go run ./tools/cmd/repo validate-wasm-imports --target wasm32-we" +
 			"b /tmp/surface-artifacts/surface-browser-counter.wasm\",\"ran\":true,\"p" +
 			"ass\":true,\"exit_code\":0},"),
 		("    {\"name\":\"surface wasm32-web browser canvas runtime\",\"kind\":\"run" +
@@ -19726,12 +19726,12 @@ func validWASM32WebBrowserCanvasSurfaceReportJSON() []byte {
 		("  \"artifact_scan\": {\"root\":\"/tmp/surface-artifacts\",\"files_checked" +
 			"\":3,\"forbidden_paths\":[],\"pass\":true},"),
 		"  \"components\": [",
-		("    {\"id\":\"CounterApp\",\"type\":\"examples.surface.runtime.surface_bro" +
+		("    {\"id\":\"CounterApp\",\"type\":\"examples.apps.surface.runtime.surface_bro" +
 			"wser_counter.CounterApp\",\"bounds\":{\"x\":0,\"y\":0,\"w\":400,\"h\":240}" +
 			",\"abilities\":[\"measure\",\"layout\",\"draw\",\"event\",\"focus\",\"text" +
 			"\",\"accessibility\"],\"state\":{\"count\":\"2\",\"key_count\":\"1\",\"wid" +
 			"th\":\"400\",\"accessibility_role\":\"button\"}},"),
-		("    {\"id\":\"CounterButton\",\"type\":\"examples.surface.runtime.surface_" +
+		("    {\"id\":\"CounterButton\",\"type\":\"examples.apps.surface.runtime.surface_" +
 			"browser_counter.CounterButton\",\"parent\":\"CounterApp\",\"bounds\":{\"x" +
 			"\":32,\"y\":88,\"w\":160,\"h\":48},\"abilities\":[\"measure\",\"layout\"," +
 			"\"draw\",\"event\",\"focus\",\"text\",\"accessibility\"],\"state\":{\"focu" +
@@ -19990,12 +19990,12 @@ func TestValidateSurfaceTextInputReportRejectsFakeProductionClaims(t *testing.T)
 			name: "missing settings reference trace",
 			mutate: func(raw string) string {
 				return strings.Replace(raw, ("    {\"source\":" +
-					"\"examples/surface/morph_core/surface_morph_settings.tetra\"," +
+					"\"examples/apps/surface/morph_core/surface_morph_settings.tetra\"," +
 					"\"trace\":\"settings text field trace\",\"focus\":true," +
 					"\"selection\":true,\"clipboard\":true,\"composition\":true," +
 					"\"multiline\":true,\"pass\":true},\n"), "", 1)
 			},
-			want: "examples/surface/morph_core/surface_morph_settings.tetra",
+			want: "examples/apps/surface/morph_core/surface_morph_settings.tetra",
 		},
 		{
 			name: "shaping plan claims bidi",
@@ -20023,7 +20023,7 @@ func TestValidateSurfaceTextInputReportRejectsFakeProductionClaims(t *testing.T)
 					"name": "tetra build",
 					"kind": "build",
 					"path": "`+("tetra build --target linux-x64 "+
-					"examples/surface/release/surface_release_text_input.tetra "+
+					"examples/apps/surface/release/surface_release_text_input.tetra "+
 					"-o /tmp/surface-artifacts/surface-release-text-input")+`",
 					"ran": true,
 					"pass": true,
@@ -20125,7 +20125,7 @@ func validSurfaceTextInputReportJSON() []byte {
 		"{",
 		"  \"schema\": \"tetra.surface.text-input.v1\",",
 		"  \"target\": \"headless\",",
-		("  \"source\": \"examples/surface/release/surface_release_text_input.tet" +
+		("  \"source\": \"examples/apps/surface/release/surface_release_text_input.tet" +
 			"ra\","),
 		"  \"level\": \"production-text-input-v1\",",
 		"  \"experimental\": false,",
@@ -20156,11 +20156,11 @@ func validSurfaceTextInputReportJSON() []byte {
 			"-v1\",\"line_breaking\":\"newline-storage-plus-wrap-plan-v1\",\"bidi\":\"n" +
 			"onclaim-full-bidi-v1\",\"rich_text\":\"nonclaim-rich-text-editor-v1\"},"),
 		"  \"reference_traces\": [",
-		("    {\"source\":\"examples/surface/morph_core/surface_morph_settings.te" +
+		("    {\"source\":\"examples/apps/surface/morph_core/surface_morph_settings.te" +
 			"tra\",\"trace\":\"settings text field trace\",\"focus\":true,\"selection\"" +
 			":true,\"clipboard\":true,\"composition\":true,\"multiline\":true,\"pass\":" +
 			"true},"),
-		("    {\"source\":\"examples/surface/morph_core/surface_morph_editor_shel" +
+		("    {\"source\":\"examples/apps/surface/morph_core/surface_morph_editor_shel" +
 			"l.tetra\",\"trace\":\"editor shell text area trace\",\"focus\":true,\"sele" +
 			"ction\":true,\"clipboard\":true,\"composition\":true,\"multiline\":true,\"" +
 			"pass\":true}"),
@@ -20174,7 +20174,7 @@ func validSurfaceTextInputReportJSON() []byte {
 		"  \"safe_view_lifetime_checked\": true,",
 		"  \"processes\": [",
 		("    {\"name\":\"tetra build\",\"kind\":\"build\",\"path\":\"tetra build --" +
-			"target linux-x64 examples/surface/release/surface_release_text_input" +
+			"target linux-x64 examples/apps/surface/release/surface_release_text_input" +
 			".tetra -o /tmp/surface-artifacts/surface-release-text-input\",\"ran\":t" +
 			"rue,\"pass\":true,\"exit_code\":0},"),
 		("    {\"name\":\"surface component app\",\"kind\":\"app\",\"path\":\"/tmp/s" +
@@ -20267,10 +20267,10 @@ func validHeadlessTextFocusInputSurfaceReportJSON() []byte {
 		("  \"host_evidence\": {\"level\":\"deterministic-headless\",\"backend\":\"s" +
 			"oftware-rgba\",\"framebuffer\":true,\"real_window\":false,\"native_input\"" +
 			":false,\"user_facing_platform_widgets\":false},"),
-		"  \"source\": \"examples/surface/runtime/surface_textbox_app.tetra\",",
+		"  \"source\": \"examples/apps/surface/runtime/surface_textbox_app.tetra\",",
 		"  \"processes\": [",
 		("    {\"name\":\"tetra build\",\"kind\":\"build\",\"path\":\"tetra build --" +
-			"target linux-x64 examples/surface/runtime/surface_textbox_app.tetra " +
+			"target linux-x64 examples/apps/surface/runtime/surface_textbox_app.tetra " +
 			"-o /tmp/surface-artifacts/surface-textbox-app\",\"ran\":true,\"pass\":tru" +
 			"e,\"exit_code\":0},"),
 		("    {\"name\":\"surface component app\",\"kind\":\"app\",\"path\":\"/tmp/s" +
@@ -20291,19 +20291,19 @@ func validHeadlessTextFocusInputSurfaceReportJSON() []byte {
 		("  \"artifact_scan\": {\"root\":\"/tmp/surface-artifacts\",\"files_checked" +
 			"\":2,\"forbidden_paths\":[],\"pass\":true},"),
 		"  \"components\": [",
-		("    {\"id\":\"TextInputApp\",\"type\":\"examples.surface.runtime.surface_t" +
+		("    {\"id\":\"TextInputApp\",\"type\":\"examples.apps.surface.runtime.surface_t" +
 			"extbox_app.TextInputApp\",\"bounds\":{\"x\":0,\"y\":0,\"w\":400,\"h\":240}" +
 			",\"abilities\":[\"measure\",\"layout\",\"draw\",\"event\",\"focus\",\"text" +
 			"\",\"accessibility\"],\"state\":{\"focused_component\":\"SubmitButton\",\"" +
 			"width\":\"400\",\"height\":\"240\",\"resize_count\":\"1\",\"accessibility_" +
 			"role\":\"none\"}},"),
-		("    {\"id\":\"TextBox\",\"type\":\"examples.surface.runtime.surface_textbo" +
+		("    {\"id\":\"TextBox\",\"type\":\"examples.apps.surface.runtime.surface_textbo" +
 			"x_app.TextBox\",\"parent\":\"TextInputApp\",\"bounds\":{\"x\":32,\"y\":64," +
 			"\"w\":224,\"h\":44},\"abilities\":[\"measure\",\"layout\",\"draw\",\"event" +
 			"\",\"focus\",\"text\",\"accessibility\"],\"state\":{\"focused\":\"false\"," +
 			"\"buffer\":\"Z\",\"caret\":\"1\",\"text_len\":\"1\",\"backspace_count\":\"" +
 			"1\",\"delete_count\":\"1\",\"accessibility_role\":\"label\"}},"),
-		("    {\"id\":\"SubmitButton\",\"type\":\"examples.surface.runtime.surface_t" +
+		("    {\"id\":\"SubmitButton\",\"type\":\"examples.apps.surface.runtime.surface_t" +
 			"extbox_app.ActionButton\",\"parent\":\"TextInputApp\",\"bounds\":{\"x\":32" +
 			",\"y\":128,\"w\":128,\"h\":44},\"abilities\":[\"measure\",\"layout\",\"dra" +
 			"w\",\"event\",\"focus\",\"text\",\"accessibility\"],\"state\":{\"focused\"" +
@@ -20518,7 +20518,7 @@ func TestValidateSurfaceProductionToolkitRejectsSingleExampleClaim(t *testing.T)
 			toolkit := report["toolkit"].(map[string]any)
 			toolkit["example_count"] = 1
 			toolkit["sources"] = []any{
-				"examples/surface/release/surface_release_form.tetra",
+				"examples/apps/surface/release/surface_release_form.tetra",
 			}
 		},
 	)
@@ -20537,7 +20537,7 @@ func TestValidateSurfaceToolkitRejectsSingleExampleReuseClaim(t *testing.T) {
 		toolkit := report["toolkit"].(map[string]any)
 		toolkit["example_count"] = 1
 		toolkit["sources"] = []any{
-			"examples/surface/toolkit/surface_toolkit_settings.tetra",
+			"examples/apps/surface/toolkit/surface_toolkit_settings.tetra",
 		}
 	})
 	err := ValidateReport(raw)
@@ -20869,13 +20869,13 @@ func validHeadlessMinimalToolkitSurfaceReportJSON(
 	); err != nil {
 		t.Fatalf("decode base component tree report: %v", err)
 	}
-	report["source"] = "examples/surface/toolkit/surface_toolkit_form.tetra"
+	report["source"] = "examples/apps/surface/toolkit/surface_toolkit_form.tetra"
 	report["processes"] = []any{
 		map[string]any{
 			"name": "tetra build",
 			"kind": "build",
 			"path": ("tetra build --target linux-x64 " +
-				"examples/surface/toolkit/surface_toolkit_form.tetra -o " +
+				"examples/apps/surface/toolkit/surface_toolkit_form.tetra -o " +
 				"/tmp/surface-artifacts/surface-toolkit-form"),
 			"ran":       true,
 			"pass":      true,
@@ -20916,7 +20916,7 @@ func validHeadlessMinimalToolkitSurfaceReportJSON(
 	report["components"] = []any{
 		componentMap(
 			"ToolkitFormApp",
-			"examples.surface.toolkit.surface_toolkit_form.ToolkitFormApp",
+			"examples.apps.surface.toolkit.surface_toolkit_form.ToolkitFormApp",
 			"",
 			RectReport{X: 0, Y: 0, W: 400, H: 240},
 			map[string]string{
@@ -21168,7 +21168,7 @@ func validHeadlessMinimalToolkitSurfaceReportJSON(
 	report["component_tree_api"] = map[string]any{
 		"schema":             "tetra.surface.component-tree-api.v1",
 		"api_level":          "builder-layout-dispatch-v1",
-		"source":             "examples/surface/toolkit/surface_toolkit_form.tetra",
+		"source":             "examples/apps/surface/toolkit/surface_toolkit_form.tetra",
 		"manual_bookkeeping": false,
 		"builder": map[string]any{
 			"root_created_by":     "tree_add_root",
@@ -21265,7 +21265,7 @@ func validHeadlessMinimalToolkitSurfaceReportJSON(
 	report["toolkit"] = map[string]any{
 		"schema":                       "tetra.surface.toolkit.v1",
 		"toolkit_level":                "minimal-widgets-v1",
-		"source":                       "examples/surface/toolkit/surface_toolkit_form.tetra",
+		"source":                       "examples/apps/surface/toolkit/surface_toolkit_form.tetra",
 		"module":                       "lib.core.widgets",
 		"experimental":                 true,
 		"production_claim":             false,
@@ -21735,13 +21735,13 @@ func validHeadlessToolkitReuseSurfaceReportJSON(
 	); err != nil {
 		t.Fatalf("decode base toolkit report: %v", err)
 	}
-	report["source"] = "examples/surface/toolkit/surface_toolkit_settings.tetra"
+	report["source"] = "examples/apps/surface/toolkit/surface_toolkit_settings.tetra"
 	report["processes"] = []any{
 		map[string]any{
 			"name": "tetra build",
 			"kind": "build",
 			"path": ("tetra build --target linux-x64 " +
-				"examples/surface/toolkit/surface_toolkit_settings.tetra -o " +
+				"examples/apps/surface/toolkit/surface_toolkit_settings.tetra -o " +
 				"/tmp/surface-artifacts/surface-toolkit-settings"),
 			"ran":       true,
 			"pass":      true,
@@ -21782,7 +21782,7 @@ func validHeadlessToolkitReuseSurfaceReportJSON(
 	report["components"] = []any{
 		componentMap(
 			"ToolkitSettingsApp",
-			"examples.surface.toolkit.surface_toolkit_settings.ToolkitSettingsApp",
+			"examples.apps.surface.toolkit.surface_toolkit_settings.ToolkitSettingsApp",
 			"",
 			RectReport{X: 0, Y: 0, W: 480, H: 320},
 			map[string]string{
@@ -22097,7 +22097,7 @@ func validHeadlessToolkitReuseSurfaceReportJSON(
 	report["component_tree_api"] = map[string]any{
 		"schema":             "tetra.surface.component-tree-api.v1",
 		"api_level":          "builder-layout-dispatch-v1",
-		"source":             "examples/surface/toolkit/surface_toolkit_settings.tetra",
+		"source":             "examples/apps/surface/toolkit/surface_toolkit_settings.tetra",
 		"manual_bookkeeping": false,
 		"builder": map[string]any{
 			"root_created_by":     "tree_add_root",
@@ -22212,10 +22212,10 @@ func validHeadlessToolkitReuseSurfaceReportJSON(
 		"schema":        "tetra.surface.toolkit.v1",
 		"toolkit_level": "toolkit-reuse-v1",
 		"reuse_level":   "multi-form-widget-reuse-v1",
-		"source":        "examples/surface/toolkit/surface_toolkit_settings.tetra",
+		"source":        "examples/apps/surface/toolkit/surface_toolkit_settings.tetra",
 		"sources": []any{
-			"examples/surface/toolkit/surface_toolkit_form.tetra",
-			"examples/surface/toolkit/surface_toolkit_settings.tetra",
+			"examples/apps/surface/toolkit/surface_toolkit_form.tetra",
+			"examples/apps/surface/toolkit/surface_toolkit_settings.tetra",
 		},
 		"module":                       "lib.core.widgets",
 		"experimental":                 true,
@@ -22653,13 +22653,13 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 	if err := json.Unmarshal(validHeadlessToolkitReuseSurfaceReportJSON(t, nil), &report); err != nil {
 		t.Fatalf("decode base toolkit reuse report: %v", err)
 	}
-	report["source"] = "examples/surface/release/surface_release_form.tetra"
+	report["source"] = "examples/apps/surface/release/surface_release_form.tetra"
 	report["processes"] = []any{
 		map[string]any{
 			"name": "tetra build",
 			"kind": "build",
 			"path": ("tetra build --target linux-x64 " +
-				"examples/surface/release/surface_release_form.tetra -o " +
+				"examples/apps/surface/release/surface_release_form.tetra -o " +
 				"/tmp/surface-artifacts/surface-release-form"),
 			"ran":       true,
 			"pass":      true,
@@ -22700,7 +22700,7 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 	report["components"] = []any{
 		componentMap(
 			"SurfaceReleaseFormApp",
-			"examples.surface.release.surface_release_form.SurfaceReleaseFormApp",
+			"examples.apps.surface.release.surface_release_form.SurfaceReleaseFormApp",
 			"",
 			RectReport{X: 0, Y: 0, W: 560, H: 420},
 			map[string]string{
@@ -23201,7 +23201,7 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 	report["component_tree_api"] = map[string]any{
 		"schema":             "tetra.surface.component-tree-api.v1",
 		"api_level":          "builder-layout-dispatch-v1",
-		"source":             "examples/surface/release/surface_release_form.tetra",
+		"source":             "examples/apps/surface/release/surface_release_form.tetra",
 		"manual_bookkeeping": false,
 		"builder": map[string]any{
 			"root_created_by":     "tree_add_root",
@@ -23357,11 +23357,11 @@ func validHeadlessProductionToolkitSurfaceReportJSON(
 		"schema":        "tetra.surface.toolkit.v1",
 		"toolkit_level": "production-widgets-v1",
 		"release_scope": "surface-v1-linux-web",
-		"source":        "examples/surface/release/surface_release_form.tetra",
+		"source":        "examples/apps/surface/release/surface_release_form.tetra",
 		"sources": []any{
-			"examples/surface/release/surface_release_form.tetra",
-			"examples/surface/toolkit/surface_toolkit_form.tetra",
-			"examples/surface/toolkit/surface_toolkit_settings.tetra",
+			"examples/apps/surface/release/surface_release_form.tetra",
+			"examples/apps/surface/toolkit/surface_toolkit_form.tetra",
+			"examples/apps/surface/toolkit/surface_toolkit_settings.tetra",
 		},
 		"module":                       "lib.core.widgets",
 		"style_module":                 "lib.core.style",
@@ -24289,14 +24289,14 @@ func tokenGraphContractMap(t *testing.T) map[string]any {
 			"evation.2\",\"elevation.3\",\"opacity.disabled\",\"type.label\",\"motion.f" +
 			"ast\",\"motion.soft\",\"z.base\",\"assets.gradient.vertical\",\"assets.ico" +
 			"n.fallback\",\"density.1x\"],"),
-		("  \"reference_sources\": [\"examples/surface/morph_core/surface_morph_c" +
+		("  \"reference_sources\": [\"examples/apps/surface/morph_core/surface_morph_c" +
 			"ommand_palette.tetra\"],"),
 		"  \"allowed_raw_literal_scopes\": [",
 		("    {\"path\":\"packages/tetra-surface/lib/core/morph/morph.tetra\"," +
 			"\"reason\":\"canonical token graph source\"},"),
 		("    {\"path\":\"packages/tetra-surface/lib/core/widgets/style.tetra\"," +
 			"\"reason\":\"legacy Surface v1 style compatibility\"},"),
-		("    {\"path\":\"examples/surface/block_*/surface_block_*.tetra\",\"reason" +
+		("    {\"path\":\"examples/apps/surface/block_*/surface_block_*.tetra\",\"reason" +
 			"\":\"experimental raw Block fixture until recipe migration\"}"),
 		"  ],",
 		("  \"forbidden_runtime_models\": [\"CSS cascade runtime\",\"DOM style runt" +
@@ -24802,7 +24802,7 @@ func TestValidateVisualReportRejectsIncompleteEvidence(t *testing.T) {
 			mutate: func(report *VisualRegressionReport) {
 				report.RequiredSources = append(
 					report.RequiredSources,
-					"examples/surface/block_apps/surface_block_settings.tetra",
+					"examples/apps/surface/block_apps/surface_block_settings.tetra",
 				)
 			},
 			want: "required source",
@@ -24895,12 +24895,12 @@ func validSurfaceVisualReportJSON(
 		GoldenHash:      "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		RequiredTargets: []string{"headless"},
 		RequiredSources: []string{
-			"examples/surface/block_core/surface_block_system.tetra",
+			"examples/apps/surface/block_core/surface_block_system.tetra",
 		},
 		Apps: []VisualRegressionAppReport{
 			{
 				Name:         "surface-block-system",
-				Source:       "examples/surface/block_core/surface_block_system.tetra",
+				Source:       "examples/apps/surface/block_core/surface_block_system.tetra",
 				ReferenceApp: true,
 				Targets: []VisualRegressionTargetReport{
 					{
@@ -25080,7 +25080,7 @@ func validWidgetMigrationReportJSON() string {
 		"  \"release_scope\": \"surface-v1-linux-web\",",
 		("  \"producer\": \"scripts/release/surface/surface-widget-migration-smok" +
 			"e.sh\","),
-		("  \"source\": \"examples/surface/reference_forms/surface_reference_migr" +
+		("  \"source\": \"examples/apps/surface/reference_forms/surface_reference_migr" +
 			"ation.tetra\","),
 		"  \"reference_app\": \"migration\",",
 		"  \"target\": \"linux-x64\",",

@@ -37,7 +37,7 @@ method, native-proof flag, provider selector or V1 serialization adapter.
 
 ## Closed identity catalog
 
-`compiler/internal/runtimeabi/actor_task_memory_identity_successor_v2.go`
+`compiler/runtime/runtimeabi/actor_task_memory_identity_successor.go`
 defines `ActorTaskMemoryIdentityCatalogV2`. Its input is exactly thirteen
 `ActorTaskMemoryIdentitySourceV2` records in the following order. The suffix
 changes from `.v1` to `.v2`; the table gives the complete predecessor schema.
@@ -111,7 +111,7 @@ version. It cannot be accepted by updating a caller-supplied expected hash.
 
 ## Six child descriptor bindings
 
-`compiler/internal/runtimeabi/memory_actor_child_binding_successor_v2.go`
+`compiler/runtime/runtimeabi/memory_actor_child_binding_successor.go`
 defines `MemoryActorChildBindingCatalogV2`. It consumes a verified identity
 catalog and two ordered parent-only authored witnesses:
 
@@ -170,7 +170,7 @@ verify the complete binding while retaining all native checks.
 
 ## Detached TOBJ comparison
 
-`compiler/internal/format/tobj/actor_task_memory_identity_candidate_v2.go`
+`compiler/ir/format/tobj/actor_task_memory_identity_candidate.go`
 defines `ActorTaskMemoryIdentityCandidateV2`. It requires a valid full current
 Linux-x64 Actor requirement profile and a verified identity catalog. The full
 parent is validated by `ValidateObjectRequirementProfileV1`. Kind 31 must be

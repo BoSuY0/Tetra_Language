@@ -3,7 +3,7 @@
 Status: Linux-x64 production gate selected; tag-ready status requires a passing
 gate and clean worktree.
 
-Canonical scope: `docs/spec/v0_4_scope.md`.
+Canonical scope: `docs/spec/flow/v0_4_scope.md`.
 Current truth before promotion: `docs/spec/core/current_supported_surface.md`.
 Completion audit: `docs/release/v0_4_0_completion_audit.md`.
 Gap matrix: `docs/release/v0_4_0_prod_gap_matrix.json`.
@@ -38,7 +38,7 @@ The gate must fail before expensive evidence collection if any of these remain
 true:
 
 - `--report-dir` points at an existing non-empty directory.
-- `go run ./tools/cmd/validate-v0-4-readiness --features <features.json>
+- `go run ./tools/cmd/repo validate-v0-4-readiness --features <features.json>
   --targets <targets.json> --manifest docs/generated/manifest.json
   --scope-decisions docs/release/v0_4_0_scope_decisions.json` exits non-zero.
 - `docs/release/v0_4_0_scope_decisions.json` contains an implemented-scope gap
@@ -56,30 +56,30 @@ The final gate must collect or validate these checks in the same branch state:
 
 ```sh
 go test ./compiler/... ./cli/... ./tools/... -count=1
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-techempower-report --report \
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_local_smoke_skip_db_report.json --allow-skip-db
-go run ./tools/cmd/validate-techempower-report --report \
+go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_scram_single_query_local_report.json
-go run ./tools/cmd/validate-techempower-report --report \
+go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
-go run ./tools/cmd/validate-techempower-report --report \
+go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
 go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --report \
   reports/v0.4.0/linux-host-smoke.json
 bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-memory-production --report \
+go run ./tools/cmd/repo validate-memory-production --report \
   reports/v0.4.0/memory-production-linux-x64.json
 bash scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-parallel-production --report \
+go run ./tools/cmd/repo validate-parallel-production --report \
   reports/v0.4.0/parallel-production-linux-x64.json
 bash scripts/release/post_v0_4/compiler-production-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-compiler-production --report \
+go run ./tools/cmd/repo validate-compiler-production --report \
   reports/v0.4.0/compiler-production-linux-x64.json
 bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir reports/v0.4.0
 bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json
-go run ./tools/cmd/validate-distributed-actor-runtime --report \
+go run ./tools/cmd/repo validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json
+go run ./tools/cmd/repo validate-distributed-actor-runtime --report \
   reports/v0.4.0/distributed-actors-linux-x64.json
 git diff --check
 git status --porcelain --untracked-files=all
@@ -135,7 +135,7 @@ The report directory must contain at least:
 The summary must validate with:
 
 ```sh
-go run ./tools/cmd/validate-release-gate-summary \
+go run ./tools/cmd/repo validate-release-gate-summary \
   --summary <report-dir>/summary.json \
   --report-dir <report-dir> \
   --expected-version v0.4.0 \
@@ -155,7 +155,7 @@ surface, including report-directory-scoped artifact paths for validation steps.
 The hash manifest must be a single strict JSON document and must validate with:
 
 ```sh
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-artifact-hashes \
   --manifest <report-dir>/artifact-hashes.json
 ```
 
@@ -221,7 +221,7 @@ the scoped `v0.4.0` production claim.
 
 The release is tag-ready only after:
 
-- the Linux-x64 production scope in `docs/spec/v0_4_scope.md` is implemented
+- the Linux-x64 production scope in `docs/spec/flow/v0_4_scope.md` is implemented
 - `bash scripts/release/v0_4_0/gate.sh --report-dir <report-dir> --require-clean`
   passes
 - the report directory contains the required artifacts

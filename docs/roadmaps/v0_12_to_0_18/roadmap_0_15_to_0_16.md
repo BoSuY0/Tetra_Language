@@ -15,7 +15,7 @@ without adding new language syntax.
 ## P1 — Canonical self-host runtime sources
 
 - Production runtime sources are `__rt/actors_sysv.tetra` and `__rt/actors_win64.tetra`.
-- Embedded compiler copies live under `compiler/selfhostrt/` with matching module names.
+- Embedded compiler copies live under `runtime/selfhost/` with matching module names.
 - `actors_poc_*` files remain historical references only.
 
 ## P2 — Object linking ergonomics

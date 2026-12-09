@@ -16,8 +16,8 @@ import (
 	"time"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/entryledger"
-	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/driver/entryledger"
+	"tetra_language/compiler/frontend/syntax"
 	"tetra_language/internal/compilergate"
 	"tetra_language/internal/strictjson"
 )

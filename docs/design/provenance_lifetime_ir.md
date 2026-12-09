@@ -2,7 +2,7 @@
 
 Status: PLIR v0.
 
-`compiler/internal/plir` records a small fact-bearing IR before ordinary stack
+`compiler/ir/plir` records a small fact-bearing IR before ordinary stack
 IR lowering. The first supported vertical slice is slice-loop proof:
 
 - function-local values
@@ -58,7 +58,7 @@ The v0 dump is available through `compiler.FormatPLIR` and build reports.
 Allocation intent values now carry element type, element size, length
 expression, optional constant length, source, builtin metadata, and the
 zero/negative/overflow guard status required by the allocation-length contract.
-`compiler/internal/allocplan` consumes those values to classify escape, storage,
+`compiler/ir/allocplan` consumes those values to classify escape, storage,
 and length status without changing safe semantics. Its report distinguishes
 valid empty allocations, normal allocations, rejected negative lengths, rejected
 byte-size overflows, and runtime-guarded dynamic lengths. P2.1 lowers the
@@ -161,7 +161,7 @@ names/ownership, return ownership/type, throws type, declared effects,
 mutable-global access, supported return-region/resource summaries, and thrown
 resource summaries.
 
-`compiler/internal/memoryfacts` projects those summaries plus PLIR operation
+`compiler/ir/memoryfacts` projects those summaries plus PLIR operation
 evidence into memory report rows such as `returns_borrow_from_param`,
 `returns_owned_new_allocation`, `may_store_global`, `may_escape_to_actor`,
 `may_escape_to_task`, `may_capture_in_closure`, `may_retain_pointer`,

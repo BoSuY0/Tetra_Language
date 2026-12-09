@@ -117,17 +117,17 @@ Summary:
 - PASS: `git diff --check`
 - PASS: `bash -n scripts/release/surface/*.sh`
 - PASS: `bash scripts/release/surface/product-gate.sh --report-dir reports/surface-product-v1`
-- PASS: `go run ./tools/cmd/validate-artifact-hashes --manifest
+- PASS: `go run ./tools/cmd/repo validate-artifact-hashes --manifest
   reports/surface-product-v1/artifact-hashes.json`
 - PASS:
-  `go run ./tools/cmd/validate-surface-product-summary --report-dir reports/surface-product-v1`
+  `go run ./tools/cmd/repo validate-surface-product-summary --report-dir reports/surface-product-v1`
   including canonical final-readiness fields, exact target matrix, category
   `source_report` existence, and category source hash coverage.
 - PASS:
-  `go run ./tools/cmd/validate-surface-claims --root . --report-dir reports/surface-product-v1`
-- PASS: `go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json`
-- PASS: `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`
-- PASS: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+  `go run ./tools/cmd/repo validate-surface-claims --root . --report-dir reports/surface-product-v1`
+- PASS: `go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json`
+- PASS: `go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json`
+- PASS: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
 - FAIL: `git diff --exit-code -- docs/generated/manifest.json`
 - PASS: `bash scripts/ci/test.sh` after formatting the two preflight files.
 - PASS: focused P29 script, validator, Surface command, compiler Surface, and workflow wiring tests
@@ -161,7 +161,7 @@ Primary blocker:
 
 Secondary blockers:
 
-- `MANIFEST_REGEN_DIFF`: `go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json`
+- `MANIFEST_REGEN_DIFF`: `go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json`
   succeeded, but `git diff --exit-code -- docs/generated/manifest.json` failed.
 
 Residual risk:

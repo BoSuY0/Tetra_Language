@@ -88,7 +88,7 @@ func quickTrustPackages(tests []selector.Test) []string {
 	seen := map[string]bool{}
 	for _, test := range tests {
 		pkg := test.Package
-		if pkg != "./compiler/internal/frontend" && !strings.HasPrefix(pkg, "./tools/validators/") {
+		if pkg != "./compiler/frontend/syntax" && !strings.HasPrefix(pkg, "./tools/validators/") {
 			return nil
 		}
 		if !seen[pkg] {
@@ -157,7 +157,7 @@ func (h slotTrust) unrelatedQuickTrust(ctx context.Context, root, cache, tmp str
 	seen := map[string]bool{}
 	for _, id := range strings.Fields(string(listed)) {
 		if id == "os/exec" ||
-			strings.HasPrefix(id, "tetra_language/compiler/internal/runtimeobjecttrust") {
+			strings.HasPrefix(id, "tetra_language/compiler/runtime/runtimeobjecttrust") {
 			return false
 		}
 		seen[id] = true

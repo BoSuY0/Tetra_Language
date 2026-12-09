@@ -50,9 +50,9 @@
   ],
   "reference_sources": [
     "examples/surface_morph_command_palette.tetra",
-    "examples/surface_morph_project_dashboard.tetra",
-    "examples/surface_morph_settings.tetra",
-    "examples/surface_morph_editor_shell.tetra",
+    "examples/apps/surface_morph_project_dashboard.tetra",
+    "examples/apps/surface_morph_settings.tetra",
+    "examples/apps/surface_morph_editor_shell.tetra",
     "examples/surface_morph_glass_panel.tetra"
   ],
   "allowed_raw_literal_scopes": [

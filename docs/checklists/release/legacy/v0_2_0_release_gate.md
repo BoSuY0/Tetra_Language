@@ -10,7 +10,7 @@ Gate summary: `reports/v0_2_0_candidate_20260428-rerun-210701/summary.json`
 records `status: pass`, `failed_count: 0`, and `step_count: 35`.
 Gate log: `reports/v0_2_0_candidate_20260428-rerun-210701/gate.log`.
 
-Scope contract: `docs/spec/v0_2_scope.md`.
+Scope contract: `docs/spec/flow/v0_2_scope.md`.
 Current release truth: `docs/spec/current_supported_surface.md`.
 Artifact policy: `docs/release/artifact_policy.md`.
 Cut guide: `docs/release/v0_2_0_release_cut_guide.md`.
@@ -48,7 +48,7 @@ Final handoff: `docs/release/v0_2_0_final_handoff.md`.
 - [x] Formatter closure gate:
 
   ```sh
-  ./tetra fmt --check examples lib __rt compiler/selfhostrt && \
+  ./tetra fmt --check examples lib __rt runtime/selfhost && \
     go test ./compiler/... ./cli/... -run "Format|Formatter|Comment" -count=1
   ```
 
@@ -63,52 +63,52 @@ Final handoff: `docs/release/v0_2_0_final_handoff.md`.
 - [x] `bash scripts/ci/test-all.sh --full --keep-going --report-dir <dir>/test-all`
       (`logs/05-full-stabilization-wrapper.log`,
       `artifacts/test-all/summary.json`)
-- [x] `./tetra fmt --check examples lib __rt compiler/selfhostrt`
+- [x] `./tetra fmt --check examples lib __rt runtime/selfhost`
       (`logs/10-formatter-check.log`)
-- [x] `go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt`
+- [x] `go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost`
       (`logs/06-flow-only-source-scan.log`)
 - [x] `./tetra targets --format=json > <dir>/artifacts/targets.json`
       (`logs/07-targets-report-validation.log`, `artifacts/targets.json`)
-- [x] `go run ./tools/cmd/validate-targets --report <dir>/artifacts/targets.json`
+- [x] `go run ./tools/cmd/repo validate-targets --report <dir>/artifacts/targets.json`
       (`logs/07-targets-report-validation.log`)
 - [x] `./tetra doctor --format=json > <dir>/artifacts/doctor.json`
       (`logs/08-doctor-report-validation.log`, `artifacts/doctor.json`)
-- [x] `go run ./tools/cmd/validate-doctor --report <dir>/artifacts/doctor.json`
+- [x] `go run ./tools/cmd/repo validate-doctor --report <dir>/artifacts/doctor.json`
       (`logs/08-doctor-report-validation.log`)
 - [x] `./tetra test --report=json examples > <dir>/artifacts/tetra-test-report.json`
       (`logs/11-tetra-test-examples-json.log`, `artifacts/tetra-test-report.json`)
-- [x] `go run ./tools/cmd/validate-test-report --report <dir>/artifacts/tetra-test-report.json`
+- [x] `go run ./tools/cmd/repo validate-test-report --report <dir>/artifacts/tetra-test-report.json`
       (`logs/11-tetra-test-examples-json.log`)
 - [x] `./tetra smoke --list --format=json > <dir>/artifacts/smoke-list.json`
       (`logs/16-smoke-list-validation.log`, `artifacts/smoke-list.json`)
 - [x] Smoke list report validation:
 
   ```sh
-  go run ./tools/cmd/validate-smoke-list \
+  go run ./tools/cmd/repo validate-smoke-list \
     --report <dir>/artifacts/smoke-list.json \
     --examples-root examples
   ```
 
       (`logs/16-smoke-list-validation.log`)
-- [x] `go run ./tools/cmd/gen-docs examples > <dir>/artifacts/api-docs.md`
-- [x] `go run ./tools/cmd/validate-api-docs --docs <dir>/artifacts/api-docs.md`
-- [x] `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+- [x] `go run ./tools/cmd/repo gen-docs examples > <dir>/artifacts/api-docs.md`
+- [x] `go run ./tools/cmd/repo validate-api-docs --docs <dir>/artifacts/api-docs.md`
+- [x] `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
       (`logs/13-docs-verification-and-doctests.log`)
-- [x] `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`
+- [x] `go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json`
       (`logs/12-docs-manifest-regenerate-validate.log`)
-- [x] `go run ./tools/cmd/validate-release-state --format=text --report-dir <dir>`
+- [x] `go run ./tools/cmd/repo validate-release-state --format=text --report-dir <dir>`
       (`logs/34-release-state-audit.log`, `artifacts/release-state.txt`)
-- [x] `go run ./tools/cmd/validate-artifact-hashes --manifest <dir>/artifacts/artifact-hashes.json`
+- [x] `go run ./tools/cmd/repo validate-artifact-hashes --manifest <dir>/artifacts/artifact-hashes.json`
       (`logs/32-artifact-hash-manifest.log`,
       `logs/35-artifact-hash-manifest-refresh.log`,
       `artifacts/artifact-hashes.json`)
-- [x] `bash scripts/release/v1_0/security-review.sh --signoff <dir>/artifacts/security-review.md`
+- [x] `bash scripts/release/security-review.sh --signoff <dir>/artifacts/security-review.md`
       (covered by gate step `security review signoff`,
       `logs/25-security-review-signoff.log`)
 - [x] Reproducible build proof:
 
   ```sh
-  bash scripts/release/v1_0/reproducible-build.sh \
+  bash scripts/release/reproducible-build.sh \
     --report <dir>/artifacts/reproducible-build.json
   ```
 
@@ -117,7 +117,7 @@ Final handoff: `docs/release/v0_2_0_final_handoff.md`.
 - [x] Binary size thresholds:
 
   ```sh
-  bash scripts/release/v1_0/binary-size.sh \
+  bash scripts/release/binary-size.sh \
     --report <dir>/artifacts/binary-size-thresholds.json
   ```
 
@@ -126,7 +126,7 @@ Final handoff: `docs/release/v0_2_0_final_handoff.md`.
 - [x] Performance regression validation:
 
   ```sh
-  go run ./tools/cmd/validate-performance-report \
+  go run ./tools/cmd/repo validate-performance-report \
     --report <dir>/artifacts/performance-regression.json
   ```
 
@@ -232,8 +232,8 @@ Current evidence archive for checked rows:
 - Required command or gate step:
 
   ```sh
-  ./tetra fmt --check examples lib __rt compiler/selfhostrt
-  go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt
+  ./tetra fmt --check examples lib __rt runtime/selfhost
+  go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
   ```
 
 - Evidence:
@@ -251,11 +251,11 @@ Current evidence archive for checked rows:
 
   ```sh
   ./tetra targets --format=json
-  go run ./tools/cmd/validate-targets
+  go run ./tools/cmd/repo validate-targets
   ./tetra doctor --format=json
-  go run ./tools/cmd/validate-doctor
+  go run ./tools/cmd/repo validate-doctor
   ./tetra test --report=json examples
-  go run ./tools/cmd/validate-test-report
+  go run ./tools/cmd/repo validate-test-report
   ```
 
 - Evidence:
@@ -274,7 +274,7 @@ Current evidence archive for checked rows:
 
   ```sh
   ./tetra smoke --list --format=json
-  go run ./tools/cmd/validate-smoke-list
+  go run ./tools/cmd/repo validate-smoke-list
   ```
 
 - Required gate step: target smoke steps from the release gate.
@@ -293,7 +293,7 @@ Current evidence archive for checked rows:
 - Required command or gate step:
 
   ```sh
-  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
   ```
 
 - Required gate steps: docs manifest validation, tetra-doc output validation,
@@ -315,10 +315,10 @@ Current evidence archive for checked rows:
 - Required command or gate step:
 
   ```sh
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --format=text \
     --report-dir <report-dir>
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --manifest <report-dir>/artifacts/artifact-hashes.json
   ```
 
@@ -339,13 +339,13 @@ Current evidence archive for checked rows:
 - Required command or gate step:
 
   ```sh
-  bash scripts/release/v1_0/security-review.sh \
+  bash scripts/release/security-review.sh \
     --signoff <report-dir>/artifacts/security-review.md
-  bash scripts/release/v1_0/reproducible-build.sh \
+  bash scripts/release/reproducible-build.sh \
     --report <report-dir>/artifacts/reproducible-build.json
-  bash scripts/release/v1_0/binary-size.sh \
+  bash scripts/release/binary-size.sh \
     --report <report-dir>/artifacts/binary-size-thresholds.json
-  go run ./tools/cmd/validate-performance-report \
+  go run ./tools/cmd/repo validate-performance-report \
     --report <report-dir>/artifacts/performance-regression.json
   ```
 

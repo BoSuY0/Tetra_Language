@@ -804,7 +804,7 @@ func validateVerifierCommand(
 		return []string{label + " command is required"}
 	}
 	for _, fragment := range []string{
-		"go run ./tools/cmd/validate-island-proof",
+		"go run ./tools/cmd/repo validate-island-proof",
 		"--proof",
 		"--memory-report",
 	} {

@@ -97,13 +97,13 @@ go run ./cli/cmd/tetra smoke \
   --run=true \
   --islands-debug \
   --report "$islands_debug_report"
-go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$islands_debug_report"
+go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report "$islands_debug_report"
 bash scripts/release/surface/release-gate.sh --report-dir "$surface_release_dir"
 bash scripts/release/surface/gate.sh --report-dir "$surface_experimental_dir"
 bash scripts/release/safe-view-lifetime/gate.sh --report-dir "$safe_view_dir"
 bash scripts/release/surface/api-stability-gate.sh --report-dir "$surface_api_dir"
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 
 git_head="$(git rev-parse --verify HEAD)"
 generated_at="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
@@ -125,7 +125,7 @@ islands_debug_command="$(
 )"
 validate_islands_debug_command="$(
   join_command \
-    go run ./tools/cmd/smoke-report-to-checklist \
+    go run ./tools/cmd/repo smoke-report-to-checklist \
     --validate-only \
     --report "$islands_debug_report_arg"
 )"
@@ -151,29 +151,29 @@ surface_api_command="$(
 )"
 validate_manifest_command="$(
   join_command \
-    go run ./tools/cmd/validate-manifest \
+    go run ./tools/cmd/repo validate-manifest \
     --manifest docs/generated/manifest.json
 )"
 verify_docs_command="$(
   join_command \
-    go run ./tools/cmd/verify-docs \
+    go run ./tools/cmd/repo verify-docs \
     --manifest docs/generated/manifest.json
 )"
 artifact_hashes_write_command="$(
   join_command \
-    go run ./tools/cmd/validate-artifact-hashes \
+    go run ./tools/cmd/repo validate-artifact-hashes \
     --write \
     --root "$report_dir_arg" \
     --out "$report_dir_arg/artifact-hashes.json"
 )"
 artifact_hashes_validate_command="$(
   join_command \
-    go run ./tools/cmd/validate-artifact-hashes \
+    go run ./tools/cmd/repo validate-artifact-hashes \
     --manifest "$report_dir_arg/artifact-hashes.json"
 )"
 integrated_release_validator_command="$(
   join_command \
-    go run ./tools/cmd/validate-memory-islands-surface-production \
+    go run ./tools/cmd/repo validate-memory-islands-surface-production \
     --report-dir "$report_dir_arg" \
     --current-git-head "$git_head"
 )"
@@ -363,12 +363,12 @@ cat > "$integrated_manifest_path" << MANIFEST
 }
 MANIFEST
 
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-memory-islands-surface-production \
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-memory-islands-surface-production \
   --report-dir "$report_dir" \
   --current-git-head "$git_head"
 

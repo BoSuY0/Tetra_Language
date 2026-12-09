@@ -59,7 +59,7 @@ C/Rust parity.
 
 `reports/ci-test-all-quick-p10/summary.json` records the `RAM contract fuzz oracle artifact gate` as
 `pass`. The same quick wrapper exited 1 only because `formatter check examples lib runtime` failed
-for `examples/surface/block_*/surface_block_*` and `lib/core/*`, which are outside this raw/RAM
+for `examples/apps/surface/block_*/surface_block_*` and `lib/core/*`, which are outside this raw/RAM
 packet. This report does not claim a clean global quick CI pass.
 
 ## Nonclaims

@@ -6,7 +6,7 @@ Status: handoff template for the `v0.3.0` release line.
 
 - Current profile: `v0.3.0`
 - Current supported surface: `docs/spec/current_supported_surface.md`
-- Scope contract: `docs/spec/v0_3_scope.md`
+- Scope contract: `docs/spec/flow/v0_3_scope.md`
 - Checklist: `docs/checklists/v0_3_0_release_gate.md`
 - Gate: `scripts/release/v0_3_0/gate.sh`
 - Release notes: `docs/release-notes/v0_3_0.md`
@@ -37,8 +37,8 @@ bash scripts/dev/fuzz-nightly.sh --short --out-dir reports/v0.3-stabilization/fu
   or CI macOS runner
 ./tetra smoke --target windows-x64 --run=true --report <windows-smoke-run-true.json> # on Windows \
   host or CI Windows runner
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
 git diff --check
 TETRA_MACOS_RUNTIME_SMOKE_REPORT=<macos-smoke-run-true.json> \
 TETRA_WINDOWS_RUNTIME_SMOKE_REPORT=<windows-smoke-run-true.json> \
@@ -104,7 +104,7 @@ Local-only candidate evidence:
   local-candidate status; `tag_ready: false`.
 - `./tetra smoke --target linux-x64 --run=true --report /tmp/tetra-v0.3-linux-runtime-smoke.json`:
   `pass`; 62 runtime cases passed on `host: linux-x64`.
-- `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report
+- `go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report
   /tmp/tetra-v0.3-linux-runtime-smoke.json`:
   `pass`.
 
@@ -165,16 +165,16 @@ Current branch evidence was collected from commit
   - **Result:** `pass`; 10 checks, 0 failed.
   - **Report:** `reports/plan250/waveC-v0_3_gate-rerun/summary.md`
 
-- **Evidence:** `bash scripts/release/v1_0/security-review.sh --signoff
+- **Evidence:** `bash scripts/release/security-review.sh --signoff
   reports/plan250/waveC-security/security-review-dry-run.md`
   - **Result:** `pass`; validator dry-run only.
   - **Report:** `reports/plan250/waveC-security/security-review-dry-run.md`
 
-- **Evidence:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+- **Evidence:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
   - **Result:** `pass`.
   - **Report:** Direct command exit 0.
 
-- **Evidence:** `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`
+- **Evidence:** `go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json`
   - **Result:** `pass`.
   - **Report:** Direct command exit 0.
 
@@ -189,7 +189,7 @@ artifacts are `v1.0.0` release evidence. They are acceptable for `v0.3.0`
 because each command validates a version-neutral release invariant and writes
 fresh reports under the selected `v0.3.0` report directory.
 
-- **Reused command:** `bash scripts/release/v1_0/wasi-smoke.sh --report
+- **Reused command:** `bash scripts/release/wasi-smoke.sh --report
   reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/wasi-smoke.json`
   - **v0.3 artifact location:**
     `reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/wasi-smoke.json`;
@@ -197,7 +197,7 @@ fresh reports under the selected `v0.3.0` report directory.
   - **Rationale:** Reuses the shared WASI smoke harness to validate runtime/build evidence for the
     current branch state; the output path is inside the `v0.3.0` stabilization archive.
 
-- **Reused command:** `bash scripts/release/v1_0/web-smoke.sh --report
+- **Reused command:** `bash scripts/release/web-smoke.sh --report
   reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/web-ui-smoke.json`
   - **v0.3 artifact location:**
     `reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/web-ui-smoke.json`;
@@ -205,7 +205,7 @@ fresh reports under the selected `v0.3.0` report directory.
   - **Rationale:** Reuses the shared web UI smoke harness to validate the browser/UI report schema
     and behavior; the report is regenerated for the `v0.3.0` gate run.
 
-- **Reused command:** `bash scripts/release/v1_0/api-diff.sh --report-dir
+- **Reused command:** `bash scripts/release/api-diff.sh --report-dir
   reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/api-diff --baseline
   docs/baselines/api-diff-baseline.v1alpha1.json --enforce no-change`
   - **v0.3 artifact location:** `reports/plan250/waveC-v0_3_gate-rerun/artifacts/test-all/api-diff`;
@@ -213,7 +213,7 @@ fresh reports under the selected `v0.3.0` report directory.
   - **Rationale:** Reuses the shared API diff checker against the checked-in v1 alpha baseline
     because `v0.3.0` must not introduce an undocumented public surface drift.
 
-- **Reused command:** `bash scripts/release/v1_0/security-review.sh --signoff
+- **Reused command:** `bash scripts/release/security-review.sh --signoff
   reports/plan250/waveC-security/security-review-dry-run.md`
   - **v0.3 artifact location:** `reports/plan250/waveC-security/security-review-dry-run.md`
   - **Rationale:** Reuses the shared security signoff schema validator only; the recorded result is

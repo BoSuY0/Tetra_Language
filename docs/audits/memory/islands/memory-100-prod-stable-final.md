@@ -110,13 +110,13 @@ directory above, so the evidence history stays append-only.
 ## Quick Wrapper Refresh
 
 The original ladder quick wrapper exited `1` at the formatter step. The formatter reported
-Surface/Core files under `examples/surface/block_*/surface_block_*.tetra`,
-`examples/surface/morph_core/surface_morph_command_palette.tetra`, `lib/core/block/block.tetra`,
+Surface/Core files under `examples/apps/surface/block_*/surface_block_*.tetra`,
+`examples/apps/surface/morph_core/surface_morph_command_palette.tetra`, `lib/core/block/block.tetra`,
 `lib/core/morph/morph.tetra`, and `lib/core/surface/text.tetra`.
 
 Those exact reported files were formatted, and the formatter gate then passed:
 
-`./tetra fmt --check examples lib __rt compiler/selfhostrt`
+`./tetra fmt --check examples lib __rt runtime/selfhost`
 
 The refreshed quick wrapper then passed all 19 quick checks at:
 

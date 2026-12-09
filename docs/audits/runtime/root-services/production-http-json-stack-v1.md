@@ -12,20 +12,20 @@ parity claim.
 
 The machine-readable coverage API is:
 
-- `compiler/internal/httprt/production_http_json_coverage.go`
+- `compiler/runtime/httprt/production_http_json_coverage.go`
 - schema `tetra.stdlib.http_json.production_stack.v1`
 - validator `ValidateProductionHTTPJSONCoverage`
 
 Rows covered by the validator:
 
 - HTTP/1.1 request-head parsing through `lib/core/http.tetra` and
-  `compiler/internal/httprt/request_view.go`
+  `compiler/runtime/httprt/request_view.go`
 - pipelined request-head slicing through source smoke and consumed-byte parser
   evidence
 - headers, body, and keep-alive metadata
 - zero-heap request-view/request-region evidence
 - JSON parse/stringify evidence through `lib/core/json.tetra` and
-  `compiler/internal/jsonrt`
+  `compiler/runtime/jsonrt`
 - response builder evidence through source response writers and
   `AppendResponseWithReport`
 - internal per-server UTC-second Date/cache helper
@@ -50,14 +50,14 @@ Tetra proof/allocation/bounds/P19.2 coverage artifacts. The generated report has
 ## Boundaries
 
 - Date header injection/formatting is covered through `DateFunc` and server
-  tests. `compiler/internal/webrt.HTTPDateCache` now caches formatted Date
+  tests. `compiler/runtime/webrt.HTTPDateCache` now caches formatted Date
   values per UTC second when `DateFunc` is not supplied, with
   `FormatWithReport` evidence for refresh/reuse tests.
 - A source-level `lib.core.http` cached-date API, cross-worker/global Date
   cache, and Date performance claim remain out of scope for this slice.
-- `compiler/internal/netrt.Writev` is implemented on Linux through
+- `compiler/runtime/netrt.Writev` is implemented on Linux through
   `SYS_WRITEV`, with a connected-TCP test proving multi-buffer writes.
-- `compiler/internal/netrt.Sendfile` is implemented on Linux through
+- `compiler/runtime/netrt.Sendfile` is implemented on Linux through
   `syscall.Sendfile`, with a file-to-TCP test proving byte transfer and offset
   advancement.
 - `webrt.flush` scatter/gather integration, an HTTP static-file sendfile path,
@@ -73,7 +73,7 @@ Tetra proof/allocation/bounds/P19.2 coverage artifacts. The generated report has
 Focused evidence commands:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/httprt -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/httprt -run \
   'TestProductionHTTPJSONCoverage' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run \
   'TestP19HTTPJSONSourceFirst' -count=1

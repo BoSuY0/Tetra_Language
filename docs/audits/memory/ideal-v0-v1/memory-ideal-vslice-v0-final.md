@@ -9,9 +9,9 @@ This audit closes the immediate v0 slice from the Memory Ideal Track v2 plan. It
 
 - **requirement_id:** MEM-REP-001
   - **classification:** validated
-  - **evidence:** `compiler/internal/semantics/semantics_core.go` reserves `ptr`, `len`, `owner_id`,
+  - **evidence:** `compiler/sema/semantics/semantics_core.go` reserves `ptr`, `len`, `owner_id`,
     `region_id`, `provenance_id`, `borrow_source`, `storage_class`, and `unsafe_class`;
-    `compiler/internal/memoryfacts/fromplir/from_plir.go` emits
+    `compiler/ir/memoryfacts/fromplir/from_plir.go` emits
     `semantics:representation-metadata:not-user-assignable`; focused semantics and memoryfacts tests
     cover rejection/projection.
   - **boundary:** Safe metadata is compiler-owned and not user-assignable before lowering.
@@ -20,7 +20,7 @@ This audit closes the immediate v0 slice from the Memory Ideal Track v2 plan. It
   - **classification:** validated_narrow
   - **evidence:** `compiler/tests/semantics/semantics_async_ownership_test.go` covers local
     struct/optional use, copied struct return, copied optional store, escape rejection, branch-owner
-    rejection, and unsafe-unknown rejection; `compiler/internal/memoryfacts_test/from_plir_test.go`
+    rejection, and unsafe-unknown rejection; `compiler/ir/memoryfacts_test/from_plir_test.go`
     proves `aggregate_contains_borrow` and `optional_contains_borrow` derived rows with parent
     facts.
   - **boundary:** Only simple struct fields and optional payloads with one visible owner are in
@@ -29,9 +29,9 @@ This audit closes the immediate v0 slice from the Memory Ideal Track v2 plan. It
 - **requirement_id:** MEM-ALIAS-001
   - **classification:** validated_narrow
   - **evidence:** `compiler/tests/ownership/ownership_test.go` covers local and sequential inout
-    plus alias rejection; `compiler/internal/plir/plir_test/plir_test.go` keeps
+    plus alias rejection; `compiler/ir/plir/plir_test/plir_test.go` keeps
     raw/callback/branch-joined cases conservative;
-    `compiler/internal/memoryfacts_test/from_plir_test.go` proves narrow noalias report rows with
+    `compiler/ir/memoryfacts_test/from_plir_test.go` proves narrow noalias report rows with
     `alias_interval_validator`.
   - **boundary:** Only unique local and sequential inout intervals are validated.
 

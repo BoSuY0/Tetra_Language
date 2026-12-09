@@ -99,16 +99,16 @@ func TestClassifyPathCoversRepositorySourceFormats(t *testing.T) {
 		path string
 		want FileClass
 	}{
-		{"compiler/compiler_facade.go", ClassProduction},
-		{"compiler/compiler_suite_test.go", ClassTest},
-		{"examples/projects/hello_t4/src/main.t4", ClassProduction},
-		{"examples/projects/hello_t4/Tetra.capsule", ClassProduction},
-		{"examples/toon/release-summary.toon", ClassProduction},
-		{"examples/projects/tetra_control_center/tests/test_backend.py", ClassTest},
-		{"examples/projects/tetra_control_center/web/styles.css", ClassProduction},
+		{"compiler/driver/compiler_facade.go", ClassProduction},
+		{"compiler/driver/compiler_suite_test.go", ClassTest},
+		{"examples/cli/projects/hello_t4/src/main.t4", ClassProduction},
+		{"examples/cli/projects/hello_t4/Tetra.capsule", ClassProduction},
+		{"examples/cli/toon/release-summary.toon", ClassProduction},
+		{"examples/cli/projects/tetra_control_center/tests/test_backend.py", ClassTest},
+		{"examples/cli/projects/tetra_control_center/web/styles.css", ClassProduction},
 		{"benchmarks/generic_collections/hash_table.rs", ClassProduction},
 		{"benchmarks/techempower/tetra/setup-postgres.sql", ClassScript},
-		{"compiler/internal/buildnative/native/surface_host.c", ClassProduction},
+		{"compiler/driver/buildnative/native/surface_host.c", ClassProduction},
 		{"tools/native-bootstrap/patches/rust/bootstrap.patch", ClassScript},
 		{"go.work.sum", ClassWorkflowOrConfig},
 		{".github/workflows/ci.yml", ClassWorkflowOrConfig},
@@ -135,14 +135,14 @@ func TestClassifyPathCoversNonBlockingClasses(t *testing.T) {
 		{"reports/repo-health/current.json", ClassEvidence},
 		{".tmp/reports/full/summary.md", ClassEvidence},
 		{"docs/generated/v1_0/web-ui-smoke.json", ClassGenerated},
-		{"compiler/internal/frontend/testdata/parser/positive/core/function.tetra", ClassFixture},
+		{"compiler/frontend/syntax/testdata/parser/positive/core/function.tetra", ClassFixture},
 		{"docs/project/archive/old.md", ClassArchive},
 		{"vendor/example/module.go", ClassVendorOrExternal},
 		{"tools/roadmapexec/capsule/bin/git", ClassVendorOrExternal},
 		{"assets/surface/fonts/NotoSans-Regular.ttf", ClassVendorOrExternal},
 		{"compiler/runtime/surface_v2/licenses/STB-LICENSE", ClassVendorOrExternal},
-		{"examples/projects/control/build/app.wasm", ClassGenerated},
-		{"examples/projects/control/tests/__pycache__/test.cpython-314.pyc", ClassGenerated},
+		{"examples/cli/projects/control/build/app.wasm", ClassGenerated},
+		{"examples/cli/projects/control/tests/__pycache__/test.cpython-314.pyc", ClassGenerated},
 		{"coverage.out", ClassEvidence},
 		{"tetra", ClassGenerated},
 	}
@@ -234,7 +234,7 @@ func TestParseChangedLines(t *testing.T) {
 }
 
 func TestIsTextLikePath(t *testing.T) {
-	if !IsTextLikePath("examples/projects/hello_t4/Tetra.capsule") {
+	if !IsTextLikePath("examples/cli/projects/hello_t4/Tetra.capsule") {
 		t.Fatal("expected capsule file to be text-like")
 	}
 	if !IsTextLikePath(".gitignore") {

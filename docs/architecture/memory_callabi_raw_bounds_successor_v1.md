@@ -137,19 +137,19 @@ recomputes the fixed point. No predecessor source block is text-restamped.
 The successor binds the following implementation bytes. V103 also binds the
 complete changed-source and generated-output set in its source rows.
 
-- `compiler/internal/callabi/linux_x64_v3.go`:
+- `compiler/ir/callabi/linux_x64.go`:
   `7cfd45cd7d0b4ff195d16ff5bf70417970853620a7f174d4f2bf47ea0e796b30`
-- `compiler/internal/physicalabi/linux_x64.go`:
+- `compiler/ir/physicalabi/linux_x64.go`:
   `b3e5e294ebe63fed19a4fe3c7c6083497a48ec4ad37ac2356e8ffd5b92251a82`
-- `compiler/internal/lower/lower_callables.go`:
+- `compiler/ir/lower/lower_callables.go`:
   `cca31261bbb57f7640427efb105292c37e29dfd39ffbdd1fa57d9016245c2601`
-- `compiler/internal/lower/lower_core.go`:
+- `compiler/ir/lower/lower_core.go`:
   `403e5a3acbf5541ae6600d39a843a0a26e9a1bb4a3fb33a25728d795a0be0cf5`
-- `compiler/internal/lower/lower_expressions.go`:
+- `compiler/ir/lower/lower_expressions.go`:
   `c50e0a4e1156c2dd3425320a97d4583e3df0990a587b1269b9d3b9614560678d`
-- `compiler/internal/lower/lower_owner_token_abi.go`:
+- `compiler/ir/lower/lower_owner_token_abi.go`:
   `eae1cdaefe7b599dccc392897b92c5066e7b1a331c0b07340017509bc99c6059`
-- `compiler/internal/buildruntime/actors/actor_dispatch.go`:
+- `compiler/runtime/buildruntime/actors/actor_dispatch.go`:
   `71b8750b910fb679353d7aa971f0927639d191ed3337db32eddf19d20f945707`
 
 The two same-commit reviews are independent:
@@ -161,11 +161,11 @@ The two same-commit reviews are independent:
 
 The review sources are bound as follows:
 
-- `compiler/internal/callabi/callabi_v3_test.go`:
+- `compiler/ir/callabi/callabi_test.go`:
   `bc9daf8b32006a2a069b4c5e7730ef0e560e546ea62014bf2820d2eb63996e19`
-- `compiler/internal/physicalabi/linux_x64_test.go`:
+- `compiler/ir/physicalabi/linux_x64_test.go`:
   `c56f324727d4eae0165de174739b2dcf5b6de9fa6f941f0029d9ac98c53ed657`
-- `compiler/internal/lower/callabi_v3_test.go`:
+- `compiler/ir/lower/callabi_test.go`:
   `397c1ee5e0e82a2e743a2ae62dbf3505ded65bf4e86a4d5410f09a9ea9aa300f`
 
 ## Compatibility, invalidation and publication

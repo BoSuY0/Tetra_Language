@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeOwnedVectorReserveRetainsPrefix(t *testing.T) {
@@ -126,7 +126,7 @@ func TestNativeOwnedVectorGrowth(t *testing.T) {
 	}
 	for _, lane := range []string{"normal", "optimized", "auto"} {
 		t.Run(lane, func(t *testing.T) {
-			entry := testkit.RepoPath(t, "examples", "stdlib", "owned_vector.tetra")
+			entry := testkit.RepoPath(t, "examples", "cli", "stdlib", "owned_vector.tetra")
 			output := filepath.Join(t.TempDir(), "vector-growth")
 			opt := compiler.BuildOptions{
 				Jobs: 1, ReleaseOptimize: lane == "optimized", MemoryRuntimeV2: lane != "auto",

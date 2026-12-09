@@ -17,7 +17,7 @@ import (
 	"strings"
 	"syscall"
 
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 	"tetra_language/internal/compilergate"
 )
 
@@ -782,7 +782,7 @@ func (p *tracePolicy) checkOpen(pid, dir int, address uintptr, flags, pc, frame 
 	if p.recorderThreads[pid] && p.globDirs[path] == "directory" &&
 		flags&(syscall.O_WRONLY|syscall.O_RDWR|syscall.O_CREAT|syscall.O_TRUNC) == 0 &&
 		p.inFunction(pid, frame,
-			"tetra_language/compiler/internal/entryledger.(*Build).recordGlobDirectory") {
+			"tetra_language/compiler/driver/entryledger.(*Build).recordGlobDirectory") {
 		return nil
 	}
 	if p.globDirs[path] == "directory" &&
@@ -856,8 +856,8 @@ func (p *tracePolicy) checkPath(pid, dir int, address uintptr, kind string, fram
 		return nil
 	}
 	if kind == "metadata" && p.present[path] &&
-		(p.inFunction(pid, frame, "tetra_language/compiler/internal/module.resolveModuleMatchesInRoot") ||
-			p.inFunction(pid, frame, "tetra_language/compiler/internal/module.resolveModulePathInRoot")) {
+		(p.inFunction(pid, frame, "tetra_language/compiler/frontend/module.resolveModuleMatchesInRoot") ||
+			p.inFunction(pid, frame, "tetra_language/compiler/frontend/module.resolveModulePathInRoot")) {
 		return nil
 	}
 	if p.absent[path] || p.generated[path] {
@@ -879,11 +879,11 @@ func (p *tracePolicy) checkPath(pid, dir int, address uintptr, kind string, fram
 		return nil
 	}
 	if kind == "metadata" && p.cacheDirWalks[path] &&
-		p.inFunction(pid, frame, "tetra_language/compiler/internal/cache.cacheDir") {
+		p.inFunction(pid, frame, "tetra_language/compiler/driver/cache.cacheDir") {
 		return nil
 	}
 	if kind == "metadata" && p.outputs[path] && p.inFunction(pid, frame,
-		"tetra_language/compiler/internal/format/elf.writeExecutableFile") {
+		"tetra_language/compiler/link/format/elf.writeExecutableFile") {
 		return nil
 	}
 	if kind == "metadata" && p.outputs[path] && p.reportWriter(pid, frame) {
@@ -930,7 +930,7 @@ func (p *tracePolicy) checkDescriptor(pid, fd int, kind string, frame uint64) er
 	}
 	if p.recorderThreads[pid] && p.globDirs[path] == "directory" &&
 		p.inFunction(pid, frame,
-			"tetra_language/compiler/internal/entryledger.(*Build).recordGlobDirectory") {
+			"tetra_language/compiler/driver/entryledger.(*Build).recordGlobDirectory") {
 		return nil
 	}
 	if p.globDirs[path] == "directory" &&
@@ -980,7 +980,7 @@ func (p *tracePolicy) recorderFile(path string) bool {
 
 func (p *tracePolicy) recordedGlobCall(pid int, frame uint64) bool {
 	return p.inFunction(pid, frame, "path/filepath.glob") &&
-		p.inFunction(pid, frame, "tetra_language/compiler/internal/entryledger/capture.Glob")
+		p.inFunction(pid, frame, "tetra_language/compiler/driver/entryledger/capture.Glob")
 }
 
 // Go's os.ReadFile calls f.Stat only to size its read buffer. It does not
@@ -1025,7 +1025,7 @@ func (p *tracePolicy) inFunctionMatching(pid int, frame uint64, match func(strin
 func (p *tracePolicy) cacheWriteAllowed(pid int, frame uint64, path string) bool {
 	for root := range p.cacheRoots {
 		if _, ok := relativeWithin(root, path); ok && p.inFunction(pid, frame,
-			"tetra_language/compiler/internal/cache.storeCachedObjectAtPath") {
+			"tetra_language/compiler/driver/cache.storeCachedObjectAtPath") {
 			return true
 		}
 	}
@@ -1039,7 +1039,7 @@ func (p *tracePolicy) cacheMissAllowed(pid int, frame uint64, path string) bool 
 	}
 	for root := range p.cacheRoots {
 		if _, ok := relativeWithin(root, path); ok && p.inFunction(pid, frame,
-			"tetra_language/compiler/internal/cache.loadCachedObjectAtPath") {
+			"tetra_language/compiler/driver/cache.loadCachedObjectAtPath") {
 			return true
 		}
 	}
@@ -1052,7 +1052,7 @@ func (p *tracePolicy) cacheMetadataAllowed(pid int, frame uint64, path string) b
 	}
 	for root := range p.cacheRoots {
 		if path == filepath.Dir(root) && p.inFunction(pid, frame,
-			"tetra_language/compiler/internal/cache.storeCachedObjectAtPath") {
+			"tetra_language/compiler/driver/cache.storeCachedObjectAtPath") {
 			return true
 		}
 	}
@@ -1067,7 +1067,7 @@ func (p *tracePolicy) cacheScratchParent(pid int, frame uint64, path string) boo
 	}
 	for root := range p.cacheRoots {
 		if _, ok := relativeWithin(path, root); ok && p.inFunction(pid, frame,
-			"tetra_language/compiler/internal/cache.storeCachedObjectAtPath") {
+			"tetra_language/compiler/driver/cache.storeCachedObjectAtPath") {
 			return true
 		}
 	}
@@ -1076,7 +1076,7 @@ func (p *tracePolicy) cacheScratchParent(pid int, frame uint64, path string) boo
 
 func (p *tracePolicy) elfTemporaryAllowed(pid int, frame uint64, path string) bool {
 	if !strings.HasPrefix(filepath.Base(path), ".tetra-elf-") ||
-		!p.inFunction(pid, frame, "tetra_language/compiler/internal/format/elf.writeExecutableFile") {
+		!p.inFunction(pid, frame, "tetra_language/compiler/link/format/elf.writeExecutableFile") {
 		return false
 	}
 	if p.stagePath(path) && p.stageFunction(pid, frame) {
@@ -1093,7 +1093,7 @@ func (p *tracePolicy) elfTemporaryAllowed(pid int, frame uint64, path string) bo
 func (p *tracePolicy) reportWriter(pid int, frame uint64) bool {
 	for _, name := range []string{"tetra_language/compiler.writeReport",
 		"tetra_language/compiler.writeReportBytes",
-		"tetra_language/compiler/internal/buildnative.writeAtomicNativeSidecarMode"} {
+		"tetra_language/compiler/driver/buildnative.writeAtomicNativeSidecarMode"} {
 		if p.inFunction(pid, frame, name) {
 			return true
 		}

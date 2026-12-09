@@ -60,7 +60,7 @@ supersedes: NOTES.md
   accessibility. `surface-runtime-smoke` now emits it for Morph/Block-system
   scenarios and MRB rendered-beauty reports now require typed snapshot evidence
   in addition to `block_scene_snapshot_hash`.
-- 2026-06-16: `./tetra check examples/surface/morph_core/surface_morph_studio_shell.tetra`
+- 2026-06-16: `./tetra check examples/apps/surface/morph_core/surface_morph_studio_shell.tetra`
   initially failed because `lib.core.block` did not export existing
   `block.parts` tree/text/state/a11y helpers. `lib/core/block/block.tetra` now folds
   those helper groups into the public `lib.core.block` module; this keeps
@@ -142,9 +142,9 @@ supersedes: NOTES.md
   runtime-emitted, but product-slice signoff must not claim Morph rendered
   beauty from it automatically.
 - 2026-06-16: MRB-08 resolved the flagship path by adding a clean Morph-first
-  source, `examples/surface/morph_flagship/`
+  source, `examples/apps/surface/morph_flagship/`
   `surface_morph_rendered_studio_shell.tetra`, instead of
-  rewriting the older manual `examples/surface/migration/`
+  rewriting the older manual `examples/apps/surface/migration/`
   `surface_migration_tetra_control_center.tetra`.
   The old file remains useful historical/manual migration evidence; the new
   file is the flagship evidence source for Morph-authored beauty.
@@ -157,7 +157,7 @@ supersedes: NOTES.md
   The focused check now passes:
   ```sh
   go run -buildvcs=false ./cli/cmd/tetra check \
-    examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra
+    examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra
   ```
   after the source stopped importing `lib.core.draw` and calls
   Morph-owned `morph.render_studio_shell_frame` before presenting real
@@ -217,7 +217,7 @@ supersedes: NOTES.md
 - 2026-06-16: MRB-12 product-slice evidence exists under
   `reports/surface/mrb12-product-slice-gate-verify-20260616195413/`.
   `surface-product-slice-summary.json` consumes the MRB gate, uses
-  `examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra` as flagship source,
+  `examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra` as flagship source,
   marks `morph_rendered_beauty=validated`, and keeps `product_claim=false` /
   `final_signoff=false` for MRB-13 discipline.
 - 2026-06-16: Moving runtime frame rendering into `lib.core.morph` means the
@@ -254,7 +254,7 @@ supersedes: NOTES.md
   frames, `browser-canvas-rgba` render command streams, product visual frame
   provenance, visual-diff evidence without synthetic `block_system` fallback,
   and MRB Morph-to-pixels reports for
-  `examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`. Fresh evidence lives
+  `examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`. Fresh evidence lives
   under
   `reports/surface/mrb-wasm-browser-canvas-morph-gate-final-20260616-verify/`
   and
@@ -268,7 +268,7 @@ supersedes: NOTES.md
   `product_visual` RGBA frames, `wayland-shm-rgba` render command streams,
   real-window/native-input host evidence, visual-diff evidence with separate
   goldens, and MRB Morph-to-pixels reports for
-  `examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`. Fresh evidence lives
+  `examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`. Fresh evidence lives
   under
   `reports/surface/mrb-linux-real-window-morph-gate-final-20260616-verify/`
   and

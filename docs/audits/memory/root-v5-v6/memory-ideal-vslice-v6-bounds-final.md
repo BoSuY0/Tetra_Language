@@ -13,7 +13,7 @@ the truth source; reports remain projections.
 
 - **requirement_id:** MEM-BOUNDS-001
   - **classification:** validated_narrow
-  - **evidence:** `compiler/internal/memoryfacts/from_validation_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts/from_validation_test.go` proves
     `bounds_check_retained_dynamic`; `compiler/internal/memorymodel/mini_test.go` covers retained
     dynamic normal-build checks; report validators reject dynamic rows without `normal_build_check`.
   - **boundary:** Missing proof keeps a bounds check in the normal build rather than authorizing
@@ -21,16 +21,16 @@ the truth source; reports remain projections.
 
 - **requirement_id:** MEM-BOUNDS-002
   - **classification:** validated_narrow
-  - **evidence:** `compiler/internal/validation/validation_test.go` proves missing/unknown proof-id
-    rejection and live proof acceptance; `compiler/internal/memoryfacts/from_validation_test.go`
-    proves `bounds_check_removed_with_proof_id`; `compiler/internal/lower/proof_bce_test.go` covers
+  - **evidence:** `compiler/ir/validation/validation_test.go` proves missing/unknown proof-id
+    rejection and live proof acceptance; `compiler/ir/memoryfacts/from_validation_test.go`
+    proves `bounds_check_removed_with_proof_id`; `compiler/ir/lower/proof_bce_test.go` covers
     proof-tagged unchecked lowering cases.
   - **boundary:** Removed checks are valid only when tied to compiler-owned proof ids and parent
     proof evidence.
 
 - **requirement_id:** MEM-BOUNDS-003
   - **classification:** rejected
-  - **evidence:** `compiler/internal/memoryfacts/report_test.go` and
+  - **evidence:** `compiler/ir/memoryfacts/report_test.go` and
     `tools/cmd/validate-memory-report/main_test.go` keep unsafe_unknown optimization claims
     rejected; `compiler/internal/memorymodel/mini_test.go` covers unsafe_unknown bounds elimination
     rejection.
@@ -39,9 +39,9 @@ the truth source; reports remain projections.
 
 - **requirement_id:** MEM-BOUNDS-004
   - **classification:** conservative
-  - **evidence:** `compiler/internal/memoryfacts/from_plir_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts/from_plir_test.go` proves
     `raw_bounds_runtime_check_normal_build`;
-    `compiler/internal/runtimeabi/raw_pointer_bounds_test.go` covers raw bounds overflow/rejection
+    `compiler/runtime/runtimeabi/raw_pointer_bounds_test.go` covers raw bounds overflow/rejection
     paths; `compiler/internal/memorymodel/mini_test.go` covers raw overflow check/trap conservatism.
   - **boundary:** Raw target-width and overflow uncertainty remains a normal-build check/trap or
     rejected/conservative row.

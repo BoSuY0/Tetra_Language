@@ -115,7 +115,7 @@ A version 3 receiver cannot silently consume this version 4 policy.
 ## Fixed native receiver and source split
 
 Shared constants and exact preimages live in
-`compiler/internal/runtimeabi/runtime_process_image_lifetime_report_successor_v2.go`.
+`compiler/runtime/runtimeabi/runtime_process_image_lifetime_report_successor.go`.
 The report module and shape validator do not depend on linker. Memory and the
 resource source depend on runtimeabi; no higher-package import is required.
 

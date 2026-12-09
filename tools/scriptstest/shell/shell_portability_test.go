@@ -210,7 +210,7 @@ func TestDumpProjectWorkflowLivesInDevScript(t *testing.T) {
 	for _, want := range []string{
 		`release_artifact="tetra.release.v0_3_0.project-dump.v1"`,
 		`repo_root="$(cd "$script_dir/../.." && pwd)"`,
-		`go run ./tools/cmd/dump-project "$@"`,
+		`go run ./tools/cmd/repo dump-project "$@"`,
 	} {
 		if !strings.Contains(devText, want) {
 			t.Fatalf("scripts/dev/dump-project.sh missing %q", want)
@@ -231,7 +231,7 @@ func TestDumpProjectWorkflowLivesInDevScript(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Usage: bash scripts/dev/dump-project.sh [dump-project flags...]",
-		"go run ./tools/cmd/dump-project",
+		"go run ./tools/cmd/repo dump-project",
 	} {
 		if !strings.Contains(string(out), want) {
 			t.Fatalf("dump help missing %q:\n%s", want, out)

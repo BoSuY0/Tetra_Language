@@ -204,7 +204,7 @@ out_path, git_head, generated_at = sys.argv[1:]
 report = {
     "schema": "tetra.island.proof.v1",
     "producer": "scripts/release/post_v0_4/memory-island-proof-gate.sh",
-    "producer_command": "go run ./tools/cmd/validate-island-proof",
+    "producer_command": "go run ./tools/cmd/repo validate-island-proof",
     "git_head": git_head,
     "generated_at": generated_at,
     "proofs": [
@@ -233,7 +233,7 @@ with open(out_path, "w", encoding="utf-8", newline="\n") as handle:
     handle.write("\n")
 PY
 
-go run ./tools/cmd/validate-island-proof \
+go run ./tools/cmd/repo validate-island-proof \
     --proof "$island_proof_path" \
     --memory-report "$memory_report_path" \
     --current-git-head "$git_head" \

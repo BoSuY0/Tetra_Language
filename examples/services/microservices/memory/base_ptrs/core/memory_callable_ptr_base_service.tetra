@@ -1,0 +1,45 @@
+// Callable pointer-base microservice smoke.
+//
+// The service routes scalar offsets through function-typed callable values,
+// then derives raw-memory pointers from a local borrowed base.
+module examples.services.microservices.memory.base_ptrs.core.memory_callable_ptr_base_service
+
+func keep_ptr(value: Int) -> Int:
+    return value
+
+func apply_ptr(cb: fn(Int) -> Int, value: Int) -> Int:
+    return cb(value)
+
+func run_with_raw_memory() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap: cap.mem = core.cap_mem()
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let payload: ptr = core.borrow_raw(raw_allocation_1)
+        let cell: ptr = core.ptr_add(payload, 4, memory_cap)
+        let _write: Int = core.store_i32(cell, 42, memory_cap)
+        let local_keep: fn(Int) -> Int = fn(value: Int) -> Int:
+            return value
+        let via_local: Int = local_keep(4)
+        let via_named: Int = apply_ptr(keep_ptr, via_local)
+        let loaded_cell: ptr = core.ptr_add(payload, via_named, memory_cap)
+        let value: Int = core.load_i32(loaded_cell, memory_cap)
+        if value == 42:
+            return 0
+        return value
+    return 99
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

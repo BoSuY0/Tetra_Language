@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "scripts/release/v1_0/gen_memory_contract_projections_v1.py"
+SCRIPT = ROOT / "scripts/release/gen_memory_contract_projections_v1.py"
 MEMORY_DOC = ROOT / "docs/architecture/memory_language_api_v1.md"
 EXECUTION_DOC = ROOT / "docs/architecture/execution_kernel_memrt_binding_v1.md"
 SCHEMA_PATH = ROOT / "docs/contracts/memory/memory-contract-projection.v1.schema.json"
@@ -540,7 +540,7 @@ class RuntimeABIGoTest(unittest.TestCase):
     def test_check_runtime_abi_go_rejects_drift(self):
         raw = GEN.generate_runtime_abi_go(self.memory, self.execution)
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "memory_runtime_v2_contract_gen.go"
+            path = Path(tmp) / "memory_runtime_contract_gen.go"
             GEN.stage_runtime_abi_go(path, raw)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             GEN.check_runtime_abi_go(path, raw)
@@ -560,7 +560,7 @@ class RuntimeABIGoTest(unittest.TestCase):
 class RuntimeABIGoCommandLineTest(CommandLineTest):
     def test_go_output_then_check_go(self):
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "gen" / "memory_runtime_v2_contract_gen.go"
+            out = Path(tmp) / "gen" / "memory_runtime_contract_gen.go"
             staged = self.run_script("--go-output", str(out))
             self.assertEqual(staged.returncode, 0, staged.stderr)
             self.assertIn("staged generated runtimeabi contract table", staged.stdout)

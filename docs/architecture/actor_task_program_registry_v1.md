@@ -888,13 +888,13 @@ Exact source digests at adjudication capture are:
   `d2def68190a17e881c9fe7b021795df99dc3ce13f38c94e48cfa337d519bce80`.
 - `execution_kernel_v1.md`:
   `6460f65c73309eb78c115164e20529e616d8a102b5b8f6bbd288f221d3726522`.
-- `compiler/internal/format/tobj/object.go`:
+- `compiler/ir/format/tobj/object.go`:
   `b159050fc5955ef638a0e7aeae7bef71f621468d802503fa0dcf41fc5b432317`.
-- `compiler/internal/linker/linkcore/linkcore.go`:
+- `compiler/link/linker/linkcore/linkcore.go`:
   `7a7079a477f2c6452b7ba8f3dd88e33eeae4bd3225bb6ad1d7c420d42b370693`.
-- `compiler/internal/runtimeabi/runtimeabi.go`:
+- `compiler/runtime/runtimeabi/runtimeabi.go`:
   `8a5f98ad19d73c58195a08fbfe9492da98a4c88cb8eb0451e67724c271b3eb61`.
-- `compiler/internal/buildruntime/actors/actor_dispatch.go`:
+- `compiler/runtime/buildruntime/actors/actor_dispatch.go`:
   `0397d1d1a8166a5d105f73fa3d1ea03f8c59cef43fb3cd8fbd9283618cd5bdd1`.
 
 Other authorized packets edited Actor and Kernel product files after the first

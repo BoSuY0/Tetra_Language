@@ -20,7 +20,7 @@ performance.
   model is claimed.
 - Evidence: `docs/spec/runtime/ownership_v1.md`,
   `docs/design/truthful_safe_values.md`,
-  `compiler/internal/semantics/semantics_suite_test.go`, and
+  `compiler/sema/semantics/semantics_suite_test.go`, and
   `compiler/tests/semantics/semantics_memory_surface_test.go`.
 
 ### Safe Slice/String Views
@@ -217,7 +217,7 @@ performance.
 
 ## Slice Added By This Goal
 
-This slice introduced `compiler/internal/memoryfacts`, the `tetra.memory-report.v1` schema,
+This slice introduced `compiler/ir/memoryfacts`, the `tetra.memory-report.v1` schema,
 `tools/cmd/validate-memory-report`, and `--emit-memory-report`. MPC-3 then added the validated
 `safe_representation_metadata: not_user_assignable` report row. MPC-4 then added bounded
 borrow/copy/copy_into report rows, and MPC-5 added bounded alias/inout report rows. MPC-6 added

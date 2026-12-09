@@ -52,7 +52,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-morph-report",
+        "./tools/cmd/repo", "validate-surface-morph-report",
         "--report",
         "\"$REPORT_DIR/headless/surface-headless-morph.json\"",
         "--same-commit",
@@ -75,7 +75,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-token-graph",
+        "./tools/cmd/repo", "validate-surface-token-graph",
         "--contract",
         "docs/spec/surface/surface_token_graph_contract.json",
         "--report",
@@ -123,7 +123,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--write",
         "--root",
         "\"$REPORT_DIR\"",
@@ -147,7 +147,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--manifest",
         "\"$REPORT_DIR/artifact-hashes.json\""
       ]
@@ -206,7 +206,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-morph-report",
+        "./tools/cmd/repo", "validate-surface-morph-report",
         "--report",
         "\"$REPORT_DIR/headless/surface-headless-morph.json\"",
         "--same-commit",
@@ -219,7 +219,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-token-graph",
+        "./tools/cmd/repo", "validate-surface-token-graph",
         "--contract",
         "docs/spec/surface/surface_token_graph_contract.json",
         "--report",
@@ -234,7 +234,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-surface-morph-gate-summary",
+        "./tools/cmd/repo", "validate-surface-morph-gate-summary",
         "--summary",
         "\"$REPORT_DIR/surface-morph-gate-summary.json\"",
         "--same-commit",
@@ -247,7 +247,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--manifest",
         "\"$REPORT_DIR/artifact-hashes.json\""
       ]

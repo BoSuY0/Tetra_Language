@@ -114,7 +114,7 @@ cat >"$report_path" <<REPORT
   "blocks_release": true,
   "commands": [
     "$leak_command",
-    "go run ./tools/cmd/validate-memory-gates --kind leak --report $(json_escape "$report_path") --report-dir $(json_escape "$report_dir")"
+    "go run ./tools/cmd/repo validate-memory-gates --kind leak --report $(json_escape "$report_path") --report-dir $(json_escape "$report_dir")"
   ],
   "artifacts": {
     "pprof_report": "pprof/goroutine-pprof.txt",
@@ -128,5 +128,6 @@ cat >"$report_path" <<REPORT
 }
 REPORT
 
-go run ./tools/cmd/validate-memory-gates --kind leak --report "$report_path" --report-dir "$report_dir"
+go run ./tools/cmd/repo validate-memory-gates --kind leak --report "$report_path" --report-dir \
+  "$report_dir"
 echo "memory leak-soak gate report: $report_path"

@@ -100,7 +100,7 @@ binding/action widgets.
 
 Linux-x64 native UI runtime evidence is a separate production gate from the native shell sidecar.
 `scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh` builds the current CLI, builds
-`examples/ui/ui_native_shell_smoke.tetra` for `linux-x64`, runs the native executable, loads the
+`examples/apps/ui/ui_native_shell_smoke.tetra` for `linux-x64`, runs the native executable, loads the
 generated `tetra.ui.native-shell.v1` sidecar into the native runtime smoke process, and emits
 `reports/v0.4.0/native-ui-linux-x64.json` with schema `tetra.ui.native-runtime.v1`. That report
 records:
@@ -115,7 +115,7 @@ records:
 Validate the production native runtime report with:
 
 ```sh
-go run ./tools/cmd/validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json
+go run ./tools/cmd/repo validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json
 ```
 
 The native runtime validator rejects metadata-only, web-only, native-shell sidecar-only,
@@ -129,10 +129,10 @@ dispatch behavior.
 
 Current smoke/dogfood expectation:
 
-- `examples/projects/dogfood_web_ui/src/main.tetra` exercises browser-backed web runtime UI.
-- `examples/ui/ui_web_smoke.tetra` and `examples/ui/ui_native_shell_smoke.tetra` stay as
+- `examples/cli/projects/dogfood_web_ui/src/main.tetra` exercises browser-backed web runtime UI.
+- `examples/apps/ui/ui_web_smoke.tetra` and `examples/apps/ui/ui_native_shell_smoke.tetra` stay as
   metadata-oriented UI source fixtures.
-- `examples/projects/dogfood_wasi/src/main.tetra` stays intentionally non-UI for WASI runner and
+- `examples/cli/projects/dogfood_wasi/src/main.tetra` stays intentionally non-UI for WASI runner and
   artifact/import preflight evidence.
 
 ## v0.4.0 Evidence Snapshot
@@ -148,7 +148,7 @@ evidence paths only as provenance.
 
 ### Web UI Source
 
-- Value: `examples/projects/dogfood_web_ui/src/main.tetra`.
+- Value: `examples/cli/projects/dogfood_web_ui/src/main.tetra`.
 
 ### Web UI Status/Result
 
@@ -173,7 +173,7 @@ evidence paths only as provenance.
 
 ### Native Linux-x64 Runtime Validator
 
-- Value: `go run ./tools/cmd/validate-native-ui-runtime`.
+- Value: `go run ./tools/cmd/repo validate-native-ui-runtime`.
 - Required flag: `--report reports/v0.4.0/native-ui-linux-x64.json`.
 
 ### Native Linux-x64 Runtime Schema

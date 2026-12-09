@@ -16,17 +16,17 @@ func TestReleaseV10GateUsesRealV1Boundary(t *testing.T) {
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v1_0_gate.sh",
-		"scripts/release/v1_0/gate.sh directly",
+		"scripts/release/gate.sh directly",
 	)
 	raw, err := os.ReadFile(
-		filepath.Join(root, "scripts", "release", "v1_0", "gate.sh"),
+		filepath.Join(root, "scripts", "release", "gate.sh"),
 	)
 	if err != nil {
 		t.Fatalf("read v1.0 release gate: %v", err)
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"Usage: bash scripts/release/v1_0/gate.sh [--report-dir .cache/DIR]",
+		"Usage: bash scripts/release/gate.sh [--report-dir .cache/DIR]",
 		`release_version="v1.0.0"`,
 		`release_artifact="tetra.release.v1_0.gate-report.v1"`,
 		`bash scripts/dev/bootstrap.sh`,
@@ -43,14 +43,14 @@ func TestReleaseV10GateUsesRealV1Boundary(t *testing.T) {
 		`--report-dir "$artifacts_dir/test-all"`,
 		`if [[ "$version" != "$release_version" ]]`,
 		`expected ./tetra version to be $release_version`,
-		`release_gate_command="bash scripts/release/v1_0/gate.sh --external-evidence"`,
+		`release_gate_command="bash scripts/release/gate.sh --external-evidence"`,
 		`TETRA_TEST_ALL_RELEASE_ARTIFACT="tetra.release.v1_0_0.test-all-summary.v1"`,
 		`run_step "WASI runner smoke" check_wasi_runner_smoke`,
 		`run_step "Web runtime browser smoke" check_web_runtime_smoke`,
 		`run_step "security review detached hash" write_security_review_detached_hash`,
 		`run_step "handoff signoff lint" check_handoff_signoff_lint`,
 		`run_step "WASI artifact/import smoke"`,
-		`go run ./tools/cmd/validate-wasi-smoke-report \`,
+		`go run ./tools/cmd/repo validate-wasi-smoke-report \`,
 		`--mode artifact`,
 		`--report "$report"`,
 		`run_step "Web artifact/import smoke"`,
@@ -59,7 +59,7 @@ func TestReleaseV10GateUsesRealV1Boundary(t *testing.T) {
 		`run_step "build-only smoke windows-x64"`,
 		`run_step "backend summary artifact" check_backend_summary`,
 		`run_step "API diff gate" check_api_diff`,
-		`go run ./tools/cmd/validate-performance-report --report "$dst" --stamp-git-head "$current_head"`,
+		`go run ./tools/cmd/repo validate-performance-report --report "$dst" --stamp-git-head "$current_head"`,
 		`run_step "reproducible build proof" check_repro_build`,
 		`run_step "release state audit" check_release_state`,
 	} {
@@ -87,7 +87,7 @@ func TestReleaseV10GateUsesRealV1Boundary(t *testing.T) {
   else
     write_summary "pass"
   fi
-  go run ./tools/cmd/validate-release-state`
+  go run ./tools/cmd/repo validate-release-state`
 	if !strings.Contains(text, summaryBeforeReleaseState) {
 		t.Fatalf(
 			"v1.0 release-state audit must refresh summary before validate-release-state",
@@ -123,7 +123,7 @@ func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
 	reportDir := filepath.Join(root, "report")
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/gate.sh",
+		"scripts/release/gate.sh",
 		"--external-evidence",
 		"--report-dir",
 		reportDir,
@@ -173,7 +173,7 @@ func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
 	if summary.ReleaseArtifact != "tetra.release.v1_0.gate-report.v1" {
 		t.Fatalf("release_artifact = %q", summary.ReleaseArtifact)
 	}
-	if summary.ReleaseGateCommand != "bash scripts/release/v1_0/gate.sh --external-evidence" {
+	if summary.ReleaseGateCommand != "bash scripts/release/gate.sh --external-evidence" {
 		t.Fatalf("release_gate_command = %q", summary.ReleaseGateCommand)
 	}
 
@@ -292,7 +292,7 @@ func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
 func TestReleaseV10GateRejectsMissingReportDirArgument(t *testing.T) {
 	root := releaseV10MinimalGateRoot(t)
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--external-evidence", "--report-dir")
+	cmd := exec.Command("bash", "scripts/release/gate.sh", "--external-evidence", "--report-dir")
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -357,7 +357,7 @@ func TestReleaseV10GateRejectsNonEmptyReportDirBeforeSideEffects(t *testing.T) {
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/gate.sh",
+		"scripts/release/gate.sh",
 		"--external-evidence",
 		"--report-dir",
 		reportDir,
@@ -397,7 +397,7 @@ func TestReleaseV10GateAcceptsDashPrefixedFreshReportDirBeforeBootstrapSentinel(
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/gate.sh",
+		"scripts/release/gate.sh",
 		"--external-evidence",
 		"--report-dir",
 		reportDirArg,
@@ -446,7 +446,7 @@ func TestReleaseV10GateRejectsSymlinkReportDirBeforeSideEffects(t *testing.T) {
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/gate.sh",
+		"scripts/release/gate.sh",
 		"--external-evidence",
 		"--report-dir",
 		reportDir,
@@ -500,7 +500,7 @@ func TestReleaseV10GateAcceptsDashPrefixedSecuritySignoff(t *testing.T) {
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/gate.sh",
+		"scripts/release/gate.sh",
 		"--external-evidence",
 		"--report-dir",
 		reportDir,
@@ -564,7 +564,7 @@ func TestReleaseV10GateWritesBlockedSecurityArtifactWhenSignoffMissing(t *testin
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/gate.sh",
+		"scripts/release/gate.sh",
 		"--external-evidence",
 		"--report-dir",
 		reportDir,
@@ -599,7 +599,7 @@ func TestReleaseV10GateWritesBlockedSecurityArtifactWhenSignoffMissing(t *testin
 	for _, want := range []string{
 		"Decision: blocked",
 		"Reason: missing TETRA_SECURITY_REVIEW_SIGNOFF for the exact v1.0.0 candidate.",
-		"bash scripts/release/v1_0/security-review.sh --write-template <security-review.md>",
+		"bash scripts/release/security-review.sh --write-template <security-review.md>",
 	} {
 		if !strings.Contains(string(reviewRaw), want) {
 			t.Fatalf(
@@ -646,7 +646,7 @@ func TestReleaseV10GateRejectsSecuritySignoffPlaceholders(t *testing.T) {
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/gate.sh",
+		"scripts/release/gate.sh",
 		"--external-evidence",
 		"--report-dir",
 		reportDir,
@@ -690,8 +690,8 @@ func releaseV10MinimalGateRoot(t *testing.T) string {
 		}
 	}
 	if err := copyFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "gate.sh"),
-		filepath.Join(root, "scripts", "release", "v1_0", "gate.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "gate.sh"),
+		filepath.Join(root, "scripts", "release", "gate.sh"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
@@ -735,7 +735,7 @@ func assertReleaseV10RejectsNonDirectoryReportPath(
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/gate.sh",
+		"scripts/release/gate.sh",
 		"--external-evidence",
 		"--report-dir",
 		reportDir,

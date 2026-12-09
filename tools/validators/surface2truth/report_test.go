@@ -271,7 +271,7 @@ func TestValidateRejectsBlockerOutsideValidatorOwnedRules(t *testing.T) {
 func TestRequirePromotableRejectsLegacySurfaceV1Candidate(t *testing.T) {
 	report := promotableReport(
 		"tetra.surface.visual-regression.v1",
-		"tools/cmd/surface-visual-diff",
+		"tools/internal/repocmd/surface-visual-diff",
 	)
 	err := RequirePromotable("", report)
 	if err == nil || !strings.Contains(err.Error(), "legacy Surface v1") {
@@ -574,7 +574,7 @@ func newFixtureRepository(t *testing.T) string {
 			content: "write_rgba_artifact() {",
 		},
 		{
-			path: "tools/cmd/surface-perf-smoke/main.go",
+			path: "tools/internal/repocmd/surface-perf-smoke/main.go",
 			content: `{Name: "startup_time", Unit: "ms", ` +
 				`Budget: 250, Observed: 120, Pass: true}`,
 		},

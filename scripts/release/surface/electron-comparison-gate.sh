@@ -114,7 +114,7 @@ official benchmark and not proof that arbitrary Electron apps migrate to
 Surface.
 MD
 
-cp examples/surface_prod_command_palette.tetra "$apps_dir/surface-command-palette.tetra"
+cp examples/apps/surface_prod_command_palette.tetra "$apps_dir/surface-command-palette.tetra"
 cat >"$electron_app_dir/package.json" <<'JSON'
 {
   "name": "surface-electron-comparison-command-palette",
@@ -130,10 +130,11 @@ JSON
 report_path="$report_dir/surface-electron-comparison-report.json"
 
 go test -buildvcs=false ./tools/validators/surfaceelectron \
-  ./tools/cmd/validate-surface-electron-comparison-report ./tools/cmd/surface-electron-comparison \
+  ./tools/internal/repocmd/validate-surface-electron-comparison-report \
+    ./tools/internal/repocmd/surface-electron-comparison \
   -run 'ElectronComparison|Surface.*Benchmark' -count=1
-go run -buildvcs=false ./tools/cmd/surface-electron-comparison --out "$report_path"
-go run -buildvcs=false ./tools/cmd/validate-surface-electron-comparison-report --report \
+go run -buildvcs=false ./tools/cmd/repo surface-electron-comparison --out "$report_path"
+go run -buildvcs=false ./tools/cmd/repo validate-surface-electron-comparison-report --report \
   "$report_path"
 
 summary_path="$report_dir/surface-electron-comparison-gate-summary.json"
@@ -167,9 +168,10 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" \
+  --out \
   "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$report_dir/artifact-hashes.json"
 
 echo "Surface Electron comparison gate reports: $report_dir"

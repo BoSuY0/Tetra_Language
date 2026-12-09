@@ -10,7 +10,7 @@ supports `wasm32-wasi` through `wasmtime` or the Node WASI fallback and supports
 targets still keep explicit missing-runner diagnostics. Browser UI event
 dispatch is production evidence only when the dedicated Web UI smoke report
 loads real WASM, mounts DOM from `tetra.ui.v0.4.0`, dispatches events, and passes
-`go run ./tools/cmd/validate-web-ui-smoke`.
+`go run ./tools/cmd/repo validate-web-ui-smoke`.
 
 v0.4.0 checkpoint (current behavior in this repository):
 
@@ -72,12 +72,12 @@ Required work:
   artifact extension, and import policy.
 - Keep unsupported-feature diagnostics precise while each WASM slice is incomplete.
 - Add target-list tests that distinguish supported WASM from unknown targets.
-- Keep `tetra targets --format=json` and `go run ./tools/cmd/validate-targets` in the verification
+- Keep `tetra targets --format=json` and `go run ./tools/cmd/repo validate-targets` in the verification
   path.
 
 Done when:
 
-- `go run ./tools/cmd/validate-targets` accepts the updated target JSON.
+- `go run ./tools/cmd/repo validate-targets` accepts the updated target JSON.
 - Unknown targets still fail as unsupported, not planned.
 - WASM targets no longer become supported by metadata alone; the backend smoke must be real.
 
@@ -125,7 +125,7 @@ Done when:
 
 - `./tetra smoke --target wasm32-wasi --run=true` executes smoke programs through `wasmtime`.
 - Smoke JSON distinguishes artifact build failure, runner failure, and missing runner.
-- `bash scripts/release/v1_0/gate.sh` runs the WASI smoke path as a mandatory v1.0 check.
+- `bash scripts/release/gate.sh` runs the WASI smoke path as a mandatory v1.0 check.
 
 ## Phase 3: Web runtime
 
@@ -170,9 +170,9 @@ Required work:
 - Keep docs and target metadata validation in the same gate:
 
 ```sh
-go run ./tools/cmd/validate-targets
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-bash scripts/release/v1_0/gate.sh
+go run ./tools/cmd/repo validate-targets
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+bash scripts/release/gate.sh
 ```
 
 For the bounded post-v0.4 promotion wave, run the dedicated gate without

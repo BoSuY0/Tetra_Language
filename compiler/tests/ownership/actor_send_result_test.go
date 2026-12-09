@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/actorsrt"
-	"tetra_language/compiler/internal/physicalabi"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/ir/physicalabi"
+	"tetra_language/compiler/runtime/actorsrt"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestActorSendResultOwnsExactlyOneMessageOnEveryOutcome(t *testing.T) {

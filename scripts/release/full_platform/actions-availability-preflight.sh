@@ -362,5 +362,5 @@ jq -n \
     )
   }' >"$report_path"
 
-go run ./tools/cmd/validate-actions-availability --report "$report_path"
+go run ./tools/cmd/repo validate-actions-availability --report "$report_path"
 echo "GitHub Actions availability preflight report: $report_path"

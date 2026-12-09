@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 )
 
 type changedInputError struct{ reason string }

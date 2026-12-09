@@ -1,0 +1,113 @@
+module examples.cli.stdlib.tgrep
+
+import lib.core.cli as cli
+import lib.core.fs as fs
+import lib.core.io as io
+import lib.core.os as os
+
+func report(message: String) -> Int
+uses io:
+    io.write_text(io.stderr(), message)
+    return 2
+
+func fold(byte: Int, ignore_case: Bool) -> Int:
+    if ignore_case && byte >= 65 && byte <= 90:
+        return byte + 32
+    return byte
+
+func prefix_table(arguments: borrow []u8, needle: cli.Arg, ignore_case: Bool) -> []i32
+uses alloc, mem:
+    var table = core.make_i32(needle.length + 1)
+    var length: Int = 0
+    var i: Int = 1
+    while i < needle.length:
+        let byte = fold(arguments[needle.start + i], ignore_case)
+        while length > 0 && byte != fold(arguments[needle.start + length], ignore_case):
+            length = table[length - 1]
+        if byte == fold(arguments[needle.start + length], ignore_case):
+            length = length + 1
+        table[i] = length
+        i = i + 1
+    return table
+
+func scan(fd: i64, arguments: borrow []u8, needle: cli.Arg, ignore_case: Bool) -> Int
+uses alloc, io, mem:
+    let table = prefix_table(arguments, needle, ignore_case)
+    // One extra byte permits a newline after the maximum line length.
+    var buffer = core.make_u8(1048577)
+    var start: Int = 0
+    var end: Int = 0
+    var next: Int = 0
+    var found: Bool = false
+    var matched: Int = 0
+    while true:
+        if next == end:
+            if start > 0:
+                var moved: Int = 0
+                while start + moved < end:
+                    buffer[moved] = buffer[start + moved]
+                    moved = moved + 1
+                end = moved
+                next = moved
+                start = 0
+            if end == buffer.len:
+                return report("tgrep: line exceeds 1 MiB\n")
+            let count = io.read(fd, buffer, end, buffer.len - end)
+            if count < 0i64:
+                return report("tgrep: cannot read input\n")
+            if count == 0i64:
+                if end > start && matched == needle.length:
+                    if io.write_all(io.stdout(), buffer, start, end - start) < 0i64:
+                        return report("tgrep: cannot write line\n")
+                    found = true
+                if found:
+                    return 0
+                return 1
+            end = end + count as Int
+        let byte = fold(buffer[next], ignore_case)
+        next = next + 1
+        if byte == 10:
+            if matched == needle.length:
+                if io.write_all(io.stdout(), buffer, start, next - start) < 0i64:
+                    return report("tgrep: cannot write line\n")
+                found = true
+            matched = 0
+            start = next
+        else if matched < needle.length:
+            while matched > 0 && byte != fold(arguments[needle.start + matched], ignore_case):
+                matched = table[matched - 1]
+            if byte == fold(arguments[needle.start + matched], ignore_case):
+                matched = matched + 1
+    return 1
+
+func main() -> Int
+uses alloc, io, mem:
+    var arguments = core.make_u8(6291457)
+    let size = os.args_into(arguments)
+    if size < 0i64:
+        return report("tgrep: cannot read arguments\n")
+    let length = size as Int
+    var cursor = cli.after_program(arguments, length)
+    var needle = cli.next(cursor, arguments, length)
+    var ignore_case: Bool = false
+    while needle.kind == cli.flag():
+        if !cli.equals(arguments, needle, "-i") && !cli.equals(arguments, needle, "--ignore-case"):
+            return report("tgrep: unknown flag\n")
+        ignore_case = true
+        needle = cli.next(cursor, arguments, length)
+    let input = cli.next(cursor, arguments, length)
+    let extra = cli.next(cursor, arguments, length)
+    let bad_input = input.kind != 0 && input.kind != cli.positional()
+    if needle.kind != cli.positional() || bad_input || extra.kind != 0:
+        return report("usage: tgrep [-i] [--] NEEDLE [FILE]\n")
+    if input.kind == 0 || cli.equals(arguments, input, "-"):
+        return scan(io.stdin(), arguments, needle, ignore_case)
+    let path = fs.c_path(arguments, input.start, input.length)
+    var file = fs.open(path)
+    if file.descriptor < 0i64:
+        return report("tgrep: cannot open input\n")
+    let status = scan(file.descriptor, arguments, needle, ignore_case)
+    let closed = fs.close(file)
+    if status < 2 && closed < 0i64:
+        return report("tgrep: cannot close input\n")
+    return status

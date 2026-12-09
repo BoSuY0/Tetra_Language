@@ -21,9 +21,9 @@ func TestNamedSlotManifestAddsGraphsOnlyForGraphJobs(t *testing.T) {
 		explicit  bool
 		include   bool
 	}{
-		{"ordinary", "./compiler/internal/buildruntime/memrt", false, false},
+		{"ordinary", "./compiler/runtime/buildruntime/memrt", false, false},
 		{"graph package", "./tools/knowledge_graph", false, true},
-		{"requested", "./compiler/internal/buildruntime/memrt", true, true},
+		{"requested", "./compiler/runtime/buildruntime/memrt", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			test := selector.Test{Package: tc.pkg, Name: "TestInputs"}

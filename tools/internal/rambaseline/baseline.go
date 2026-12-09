@@ -237,7 +237,7 @@ func Run(opts Options) (Result, error) {
 			{
 				Name: "artifact-hashes-write",
 				Command: []string{
-					"go", "run", "./tools/cmd/validate-artifact-hashes",
+					"go", "run", "./tools/cmd/repo", "validate-artifact-hashes",
 					"--write",
 					"--root", opts.OutDir,
 					"--out", filepath.Join(opts.OutDir, "artifact-hashes.json"),
@@ -246,7 +246,7 @@ func Run(opts Options) (Result, error) {
 			{
 				Name: "artifact-hashes-validate",
 				Command: []string{
-					"go", "run", "./tools/cmd/validate-artifact-hashes",
+					"go", "run", "./tools/cmd/repo", "validate-artifact-hashes",
 					"--manifest", filepath.Join(opts.OutDir, "artifact-hashes.json"),
 				},
 			},

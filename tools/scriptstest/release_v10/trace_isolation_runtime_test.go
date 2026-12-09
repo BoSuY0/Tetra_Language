@@ -26,14 +26,14 @@ const traceIsolationRuntimeRoot = "tools/scriptstest/release_v10/testdata/trace_
 func TestTraceIsolationRuntimeOwnedClosureAndMutationCorpus(t *testing.T) {
 	repository := repoRoot(t)
 	owned := []string{
-		"scripts/release/v1_0/boot-trace-isolation-kernel.sh",
-		"tools/cmd/verify-trace-isolation-runtime/main.go",
-		"tools/cmd/verify-trace-isolation-runtime/authority.go",
-		"tools/cmd/verify-trace-isolation-runtime/cpio.go",
-		"tools/cmd/verify-trace-isolation-runtime/io.go",
-		"tools/cmd/verify-trace-isolation-runtime/receipt.go",
-		"tools/cmd/verify-trace-isolation-runtime/types.go",
-		"tools/cmd/verify-trace-isolation-runtime/verify.go",
+		"scripts/release/boot-trace-isolation-kernel.sh",
+		"tools/internal/repocmd/verify-trace-isolation-runtime/main.go",
+		"tools/internal/repocmd/verify-trace-isolation-runtime/authority.go",
+		"tools/internal/repocmd/verify-trace-isolation-runtime/cpio.go",
+		"tools/internal/repocmd/verify-trace-isolation-runtime/io.go",
+		"tools/internal/repocmd/verify-trace-isolation-runtime/receipt.go",
+		"tools/internal/repocmd/verify-trace-isolation-runtime/types.go",
+		"tools/internal/repocmd/verify-trace-isolation-runtime/verify.go",
 		traceIsolationRuntimeRoot + "/trace_isolation_guest.go",
 		traceIsolationRuntimeRoot + "/trace_isolation_role.c",
 		traceIsolationRuntimeRoot + "/mutations.json",
@@ -104,7 +104,7 @@ func TestTraceIsolationRuntimeOwnedClosureAndMutationCorpus(t *testing.T) {
 }
 
 func TestTraceIsolationRuntimeBootScriptIsFailClosed(t *testing.T) {
-	path := filepath.Join(repoRoot(t), "scripts/release/v1_0/boot-trace-isolation-kernel.sh")
+	path := filepath.Join(repoRoot(t), "scripts/release/boot-trace-isolation-kernel.sh")
 	command := exec.Command("bash", "-n", path)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("bash -n: %v\n%s", err, output)

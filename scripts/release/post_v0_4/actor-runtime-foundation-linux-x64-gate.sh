@@ -50,7 +50,7 @@ if [[ -z "${GOTMPDIR:-}" ]]; then
 fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
-go run ./tools/cmd/run-gate \
+go run ./tools/cmd/repo run-gate \
   --contract "$gate_contract" \
   --report-dir "$report_dir_arg" \
   --dry-run \
@@ -152,9 +152,10 @@ actor_gate_run race-actor-slice \
   -run 'Actor|Broker' \
   -count=1
 actor_gate_run validate-manifest \
-  go run ./tools/cmd/validate-manifest \
+  go run ./tools/cmd/repo validate-manifest \
   --manifest docs/generated/manifest.json
-actor_gate_run verify-docs go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+actor_gate_run verify-docs go run ./tools/cmd/repo verify-docs --manifest \
+  docs/generated/manifest.json
 
 git_head="$(git rev-parse --verify HEAD)"
 
@@ -203,25 +204,25 @@ $(manifest_command_row "," "race-actor-slice" \
   -count=1)
 $(manifest_command_row "," "validate-manifest" \
   "logs/validate-manifest.log" \
-  go run ./tools/cmd/validate-manifest \
+  go run ./tools/cmd/repo validate-manifest \
   --manifest docs/generated/manifest.json)
 $(manifest_command_row "," "verify-docs" \
   "logs/verify-docs.log" \
-  go run ./tools/cmd/verify-docs \
+  go run ./tools/cmd/repo verify-docs \
   --manifest docs/generated/manifest.json)
 $(manifest_command_row "," "artifact-hashes-write" \
   "logs/artifact-hashes-write.log" \
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir_arg" \
   --out "$report_dir_arg/artifact-hashes.json")
 $(manifest_command_row "," "artifact-hashes-validate" \
   "stdout" \
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
   --manifest "$report_dir_arg/artifact-hashes.json")
 $(manifest_command_row "" "actor-foundation-validator" \
   "stdout" \
-  go run ./tools/cmd/validate-actor-runtime-foundation \
+  go run ./tools/cmd/repo validate-actor-runtime-foundation \
   --report-dir "$report_dir_arg" \
   --current-git-head "$git_head")
   ],
@@ -253,12 +254,12 @@ $(manifest_artifact_row "" "artifact-hashes.json" \
 MANIFEST
 
 actor_gate_run artifact-hashes-write \
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-actor-runtime-foundation \
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-actor-runtime-foundation \
   --report-dir "$report_dir" \
   --current-git-head "$git_head"
 

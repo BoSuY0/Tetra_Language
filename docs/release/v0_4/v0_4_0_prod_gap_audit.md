@@ -83,7 +83,7 @@ Concrete completion means:
   - **Status:** pass
 
 - **Requirement:** Readiness preflight
-  - **Current evidence:** `go run ./tools/cmd/validate-v0-4-readiness --expected-version v0.4.0
+  - **Current evidence:** `go run ./tools/cmd/repo validate-v0-4-readiness --expected-version v0.4.0
     --features reports/v0.4.0/features.json --targets reports/v0.4.0/targets.json --manifest
     docs/generated/manifest.json --scope-decisions docs/release/v0_4_0_scope_decisions.json` exits
     0.

@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestSystemLinkerCallsCAndReadsExternalData(t *testing.T) {
@@ -88,7 +88,7 @@ func TestSystemLinkerCallsCAndReadsExternalData(t *testing.T) {
 }
 
 func TestSystemLinkRejectsTrustedRuntimeOptions(t *testing.T) {
-	input := testkit.RepoPath(t, "examples", "ffi", "c_boundary.tetra")
+	input := testkit.RepoPath(t, "examples", "cli", "ffi", "c_boundary.tetra")
 	output := filepath.Join(t.TempDir(), "must-not-write")
 	tests := []struct {
 		opt  compiler.BuildOptions

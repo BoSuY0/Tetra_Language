@@ -10,7 +10,7 @@ usage() {
 Usage: bash scripts/release/surface/surface-wasm32-web-release-browser-smoke.sh [--report-dir DIR]
 
 Runs the wasm32-web browser canvas Tetra Surface release browser smoke.
-The gate builds examples/surface/release/surface_release_form.tetra, runs it in a real
+The gate builds examples/apps/surface/release/surface_release_form.tetra, runs it in a real
 Chromium-compatible browser canvas, validates wasm imports, records
 wasm32-web-browser-canvas-release-v1 evidence with deterministic browser
 clipboard/composition traces and browser accessibility snapshot/mirror, rejects
@@ -97,7 +97,7 @@ surface_wasm32_web_browser_blocked_report() {
     "browser_accessibility_mirror": false,
     "user_facing_platform_widgets": false
   },
-  "source": "examples/surface/release/surface_release_form.tetra",
+  "source": "examples/apps/surface/release/surface_release_form.tetra",
   "production_claim": false,
   "blocked_reason": "$escaped_reason"
 }
@@ -188,17 +188,20 @@ surface_wasm32_web_browser_run_unlogged() {
 
 surface_wasm32_web_browser_run runtime-evidence yes \
   bash "$script_dir/runtime-evidence-unavailable.sh" \
-  --mode wasm32-web-release-browser --source examples/surface/release/surface_release_form.tetra \
+  --mode wasm32-web-release-browser --source \
+    examples/apps/surface/release/surface_release_form.tetra \
   --report "$report_path"
-surface_wasm32_web_browser_run validate-wasm-imports no go run ./tools/cmd/validate-wasm-imports \
+surface_wasm32_web_browser_run validate-wasm-imports no go run ./tools/cmd/repo \
+  validate-wasm-imports \
   --target wasm32-web "$wasm_path"
 surface_wasm32_web_browser_run validate-surface-runtime no go run \
-  ./tools/cmd/validate-surface-runtime --report "$report_path" --release wasm32-web-browser
+  ./tools/internal/repocmd/validate-surface-runtime --report "$report_path" --release \
+    wasm32-web-browser
 surface_wasm32_web_browser_run write-artifact-hashes no go run \
-  ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  ./tools/internal/repocmd/validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
 surface_wasm32_web_browser_run_unlogged validate-artifact-hashes go run \
-  ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+  ./tools/internal/repocmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface wasm32-web browser-canvas release browser runtime smoke report: $report_path"
 echo \

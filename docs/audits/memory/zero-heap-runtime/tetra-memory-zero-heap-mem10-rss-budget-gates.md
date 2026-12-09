@@ -86,7 +86,7 @@ Result: passed.
 Docs and workspace checks:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-rss-budget-docs go run ./tools/cmd/verify-docs --manifest \
+GOCACHE=$(pwd)/.cache/go-build-rss-budget-docs go run ./tools/cmd/repo verify-docs --manifest \
   docs/generated/manifest.json
 git diff --check -- docs/spec/telemetry/local_rss_budget_policy.md \
   tools/cmd/validate-local-benchmark-tier1/main.go \

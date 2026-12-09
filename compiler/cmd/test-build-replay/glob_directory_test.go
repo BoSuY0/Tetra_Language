@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 )
 
 func TestReplayGlobDirectoryStates(t *testing.T) {
@@ -98,7 +98,7 @@ func TestReplayRejectsUnrecordedGlobInput(t *testing.T) {
 
 func TestReplayBindsLookupSource(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, "compiler/internal/module/loader.go")
+	path := filepath.Join(root, "compiler/frontend/module/loader.go")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}

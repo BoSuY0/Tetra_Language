@@ -17,18 +17,18 @@ to leave vectorization blocked by `vector.alias_unknown` until a validator-backe
 
 - Rule: `inout []T` is represented as a mutable borrow in PLIR.
   - Evidence:
-    - `compiler/internal/plir/plir.go`
+    - `compiler/ir/plir/plir.go`
     - `TestFromCheckedProgramRecordsNoAliasForExclusiveInoutSliceParam`
 - Rule: `no_alias` is emitted only for memory-backed `inout` params.
   - Constraints: parameter provenance, bounded function lifetime, `borrowed_mut`.
   - Extra constraint: `region_alive`.
   - Evidence:
-    - `compiler/internal/plir/plir.go`
-    - `compiler/internal/plir/verify.go`
+    - `compiler/ir/plir/plir.go`
+    - `compiler/ir/plir/verify.go`
 - Rule: overlapping mutable borrows are rejected.
   - Evidence:
     - `TestOwnershipRejectsOverlappingMutableInoutSliceBorrow`
-    - `compiler/internal/semantics/semantics_expressions.go`
+    - `compiler/sema/semantics/semantics_expressions.go`
 - Rule: immutable borrow plus mutable borrow aliases are rejected.
   - Evidence:
     - `TestOwnershipRejectsBorrowInoutAlias`
@@ -43,20 +43,20 @@ to leave vectorization blocked by `vector.alias_unknown` until a validator-backe
   - Evidence: `TestBuildReportsShowInoutNoAliasProofFact`
 - Rule: optimizer use remains validation-gated.
   - Evidence:
-    - `compiler/internal/opt`
-    - `compiler/internal/validation` package gates passed
+    - `compiler/opt/passes`
+    - `compiler/ir/validation` package gates passed
     - no optimizer pass consumes PLIR `no_alias` in this slice
 
 ## Code Changes
 
-- `compiler/internal/plir/plir.go` now records raw pointer exposure roots from
+- `compiler/ir/plir/plir.go` now records raw pointer exposure roots from
   `core.raw_slice_*_from_parts(xs.ptr, ...)` and emits `FactNoAlias` only after the function body
   has been scanned.
-- `compiler/internal/plir/verify.go` now rejects `no_alias` unless the value is a mutable borrowed
+- `compiler/ir/plir/verify.go` now rejects `no_alias` unless the value is a mutable borrowed
   parameter with parameter provenance, bounded lifetime, `borrowed_mut`, `region_alive`, and
   `provenance_known` evidence.
-- `compiler/internal/plir/plir_test/plir_test.go`, `compiler/tests/ownership/ownership_test.go`, and
-  `compiler/compiler_external_test.go` add focused P14.2 coverage.
+- `compiler/ir/plir/plir_test/plir_test.go`, `compiler/tests/ownership/ownership_test.go`, and
+  `compiler/driver/compiler_external_test.go` add focused P14.2 coverage.
 
 ## Verification Evidence
 
@@ -64,7 +64,7 @@ RED evidence:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go test ./compiler/internal/plir \
+  go test ./compiler/ir/plir \
   -run 'NoAlias|RawInout' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
   go test ./compiler \
@@ -78,7 +78,7 @@ Focused GREEN evidence:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go test ./compiler/internal/plir \
+  go test ./compiler/ir/plir \
   -run 'NoAlias|RawInout' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
   go test ./compiler/tests/ownership \
@@ -103,7 +103,7 @@ COMPILER_RUN="$COMPILER_RUN|ReportFlagsDoNotChangeBorrowedReturnFailure"
 COMPILER_RUN="$COMPILER_RUN|BuildReportsShowBorrowCopyProvenanceAndAllocationIntent"
 
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go test ./compiler/internal/plir \
+  go test ./compiler/ir/plir \
   -run "$PLIR_RUN" -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
   go test ./compiler/tests/ownership \
@@ -115,7 +115,7 @@ GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
   go test ./compiler \
   -run "$COMPILER_RUN" -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go test ./compiler/internal/opt ./compiler/internal/validation -count=1
+  go test ./compiler/opt/passes ./compiler/ir/validation -count=1
 ```
 
 Result: pass.
@@ -124,17 +124,17 @@ Final hygiene evidence:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test \
-  ./compiler/internal/plir \
+  ./compiler/ir/plir \
   ./compiler/tests/ownership \
   ./compiler/tests/semantics \
-  ./compiler/internal/opt \
-  ./compiler/internal/validation \
+  ./compiler/opt/passes \
+  ./compiler/ir/validation \
   ./compiler \
   -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
 git diff --check
 graphify update .
 ```

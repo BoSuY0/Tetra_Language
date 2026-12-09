@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	linuxOutputV1     = "compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go"
-	denialOutputV1    = "compiler/internal/runtimeobjecttrust/generated_denials_v1.go"
+	linuxOutputV1     = "compiler/runtime/runtimeobjecttrust/generated_linux_x64.go"
+	denialOutputV1    = "compiler/runtime/runtimeobjecttrust/generated_denials.go"
 	inventoryOutputV1 = "docs/contracts/runtime/runtime-object-trust-manifest.v1.json"
 )
 

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeVectorBorrowedIteration(t *testing.T) {

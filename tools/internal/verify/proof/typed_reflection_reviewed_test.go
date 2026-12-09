@@ -16,12 +16,12 @@ func TestReviewedReflectionWalkerSources(t *testing.T) {
 	root := filepath.Join("..", "..", "..", "..", "compiler")
 	for _, tc := range []struct{ file, key, name string }{
 		{"internal/semantics/closure_environment_ast_v7.go",
-			"tetra_language/compiler/internal/semantics.cloneClosureWorldV7", "cloneClosureWorldV7"},
+			"tetra_language/compiler/sema/semantics.cloneClosureWorldV7", "cloneClosureWorldV7"},
 		{"internal/lower/closure_aggregate_v10.go",
-			"tetra_language/compiler/internal/lower.visitErasedCallExpressionsV10",
+			"tetra_language/compiler/ir/lower.visitErasedCallExpressionsV10",
 			"visitErasedCallExpressionsV10"},
 		{"internal/semantics/owned_string_fixed_array_v10.go",
-			"tetra_language/compiler/internal/semantics.cloneStringArrayNodesV10",
+			"tetra_language/compiler/sema/semantics.cloneStringArrayNodesV10",
 			"cloneStringArrayNodesV10"},
 		{"compiler_surface_web_dev_session.go", "tetra_language/compiler.countASTStringLiteral",
 			"countASTStringLiteral"},
@@ -76,7 +76,7 @@ func fixture(param func(int)) {
 		t.Fatal(err)
 	}
 	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
-	if _, err := new(types.Config).Check("tetra_language/compiler/internal/lower", fset,
+	if _, err := new(types.Config).Check("tetra_language/compiler/ir/lower", fset,
 		[]*ast.File{file}, info); err != nil {
 		t.Fatal(err)
 	}

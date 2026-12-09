@@ -15,11 +15,11 @@ and it keeps unsafe or unknown provenance conservative.
 ## Implemented Rules
 
 - **Rule:** Borrowed return signatures parse and preserve `ReturnOwnership`.
-  - **Evidence:** `compiler/internal/frontend/frontend_core.go`,
-    `compiler/internal/frontend/frontend_suite_test.go`
+  - **Evidence:** `compiler/frontend/syntax/frontend_core.go`,
+    `compiler/frontend/syntax/frontend_suite_test.go`
 
 - **Rule:** Borrowed returns must originate from caller-visible sources.
-  - **Evidence:** `compiler/internal/semantics/semantics_checker.go`,
+  - **Evidence:** `compiler/sema/semantics/semantics_checker.go`,
     `compiler/tests/semantics/semantics_async_ownership_test.go`
 
 - **Rule:** Local owned allocation cannot be returned as borrow.
@@ -38,20 +38,20 @@ and it keeps unsafe or unknown provenance conservative.
 
 - **Rule:** Module/interface boundaries preserve borrowed return contracts.
   - **Evidence:** `TestGenerateInterfaceFromSourcePreservesBorrowedReturnContract`,
-    `compiler/compiler_facade.go`
+    `compiler/driver/compiler_facade.go`
 
 - **Rule:** PLIR preserves borrow/provenance/no-escape facts for safe borrowed views.
-  - **Evidence:** `compiler/internal/plir/plir.go`, `compiler/internal/plir/plir_test/plir_test.go`
+  - **Evidence:** `compiler/ir/plir/plir.go`, `compiler/ir/plir/plir_test/plir_test.go`
 
 - **Rule:** Reports expose borrowed-return no-allocation/proof facts and report flags do not change
   semantics.
-  - **Evidence:** `compiler/compiler_external_test.go`
+  - **Evidence:** `compiler/driver/compiler_external_test.go`
 
 ## Code Changes
 
 - `compiler/tests/semantics/semantics_async_ownership_test.go` adds
   `TestBorrowedReturnRejectsUnsafeUnknownProvenance`.
-- `compiler/internal/semantics/semantics_checker.go` now rejects explicit borrowed returns whose
+- `compiler/sema/semantics/semantics_checker.go` now rejects explicit borrowed returns whose
   source collapses to the synthetic `"<borrow>"` marker, with diagnostic text:
 
 ```text
@@ -78,11 +78,11 @@ GREEN/focused evidence:
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run \
   TestBorrowedReturnRejectsUnsafeUnknownProvenance -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/frontend -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/frontend/syntax -run \
   'Borrow|ReturnOwnership' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run \
   'Borrowed|GenerateInterfaceFromSourcePreservesBorrowedReturnContract|RawSliceFromParts' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/plir -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/ir/plir -run \
   'Borrow|RawSliceExternal|RawDerived|VerifierRejects.*Provenance' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run \
   'BuildReportsShowBorrowedReturnNoAllocationAndCopyOwnership|'\
@@ -93,8 +93,8 @@ GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run \
 Relevant package evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/frontend \
-  ./compiler/internal/semantics ./compiler/tests/semantics ./compiler/internal/plir ./compiler \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/frontend/syntax \
+  ./compiler/sema/semantics ./compiler/tests/semantics ./compiler/ir/plir ./compiler \
   -count=1
 ```
 
@@ -103,9 +103,9 @@ Result: pass.
 Final hygiene evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo verify-docs --manifest \
   docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-manifest --manifest \
   docs/generated/manifest.json
 graphify update .
 ```

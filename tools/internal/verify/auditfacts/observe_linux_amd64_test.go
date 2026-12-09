@@ -251,7 +251,7 @@ func auditFixture(t *testing.T, raw []byte) Request {
 		t.Fatal(err)
 	}
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", executable,
-		"./tools/cmd/validate-ownership-audit")
+		"./tools/internal/repocmd/validate-ownership-audit")
 	build.Dir = checkout
 	build.Env = append(os.Environ(), "GOTOOLCHAIN=go1.26.5", "GOEXPERIMENT=nodwarf5",
 		"GOPROXY=off", "GOSUMDB=off", "GOFLAGS=", "CGO_ENABLED=0", "GOAMD64=v1")

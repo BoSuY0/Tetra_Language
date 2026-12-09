@@ -127,7 +127,7 @@ GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
   -count=1
 
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go run ./tools/cmd/verify-docs \
+  go run ./tools/cmd/repo verify-docs \
   --manifest docs/generated/manifest.json
 ```
 

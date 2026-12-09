@@ -40,7 +40,7 @@ Independent reviewers are `/root/actor_contract_consistency_review` and
 `/root/actor_contract_consistency_review/composite_union_redteam`. Their agent
 IDs are internal technical evidence, not human signatures.
 
-Source digest: `compiler/internal/actorsrt/actorsrt_core.go` =
+Source digest: `compiler/runtime/actorsrt/actorsrt_core.go` =
 `09e155e55a1e3b1a0f1ac2f533538f7e1191138194faaf756addbb083338bf40`.
 
 ## 2. Alternatives and weighted decision

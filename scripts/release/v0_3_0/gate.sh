@@ -257,7 +257,7 @@ write_summary() {
 }
 
 validate_summary() {
-  go run ./tools/cmd/validate-release-gate-summary --summary "$summary_json" --report-dir \
+  go run ./tools/cmd/repo validate-release-gate-summary --summary "$summary_json" --report-dir \
     "$report_dir"
 }
 
@@ -294,21 +294,21 @@ check_go_test_packages() {
 }
 
 check_release_state() {
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --expected-version "$release_version" \
     --format=json \
     --report-dir "$report_dir" >"$artifacts_dir/release-state.json"
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --expected-version "$release_version" \
     --format=text \
     --report-dir "$report_dir" >"$artifacts_dir/release-state.txt"
 }
 
 check_artifact_hash_manifest() {
-  go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
     "$report_dir/artifact-hashes.json"
   canonicalize_artifact_hash_manifest "$report_dir/artifact-hashes.json"
-  go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+  go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 }
 
 resolve_python() {
@@ -362,7 +362,7 @@ PY
 }
 
 check_short_fuzz_summary() {
-  go run ./tools/cmd/validate-fuzz-summary --report-dir "$artifacts_dir/fuzz-short"
+  go run ./tools/cmd/repo validate-fuzz-summary --report-dir "$artifacts_dir/fuzz-short"
 }
 
 check_unstable_seed_triage() {
@@ -724,7 +724,7 @@ validate_runtime_smoke_report_source() {
     return 1
   fi
 
-  go run ./tools/cmd/smoke-report-to-checklist \
+  go run ./tools/cmd/repo smoke-report-to-checklist \
     --validate-only \
     --report "$source_path" || return
   validate_runtime_smoke_report "$source_path" "$target" "$release_version" "$expected_git_head"
@@ -1077,9 +1077,10 @@ run_step "short fuzz smoke" bash scripts/dev/fuzz-nightly.sh --short --out-dir \
   "$artifacts_dir/fuzz-short"
 run_step "fuzz artifact validation" check_short_fuzz_summary
 run_step "unstable seed triage" check_unstable_seed_triage
-run_step "docs verification" go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+run_step "docs verification" go run ./tools/cmd/repo verify-docs --manifest \
+  docs/generated/manifest.json
 run_step "manifest validation" \
-  go run ./tools/cmd/validate-manifest \
+  go run ./tools/cmd/repo validate-manifest \
   --manifest docs/generated/manifest.json
 run_step "security review signoff" check_security_review_signoff
 run_step "residual risk validation" check_residual_risks

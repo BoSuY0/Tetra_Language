@@ -24,10 +24,10 @@ func TestReleasePostV04LinuxNativeTargetScriptsPassArtifactHashesToValidator(
 			}
 			text := string(raw)
 			for _, want := range []string{
-				("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+				("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 					"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
-				`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
-				`go run ./tools/cmd/validate-linux-native-targets`,
+				`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+				`go run ./tools/cmd/repo validate-linux-native-targets`,
 				`--artifact-hashes "$report_dir/artifact-hashes.json"`,
 			} {
 				if !containsNormalizedRepresentation(text, want) {
@@ -36,11 +36,11 @@ func TestReleasePostV04LinuxNativeTargetScriptsPassArtifactHashesToValidator(
 			}
 			hashIdx := strings.Index(
 				text,
-				`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+				`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 			)
 			validatorIdx := strings.Index(
 				text,
-				`go run ./tools/cmd/validate-linux-native-targets`,
+				`go run ./tools/cmd/repo validate-linux-native-targets`,
 			)
 			if hashIdx < 0 || validatorIdx < 0 || hashIdx > validatorIdx {
 				t.Fatalf(

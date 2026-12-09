@@ -49,7 +49,8 @@ fi
 mkdir -p "$GOCACHE"
 
 report_dir_arg="${report_dir%/}"
-go run ./tools/cmd/run-gate --contract "$gate_contract" --report-dir "$report_dir_arg" --dry-run \
+go run ./tools/cmd/repo run-gate --contract "$gate_contract" --report-dir "$report_dir_arg" \
+  --dry-run \
   >/dev/null
 report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" \
 "surface_morph_gate:")"
@@ -98,9 +99,9 @@ if [[ -n "$formatted_args" ]]; then
 fi
 
 bash scripts/release/surface/surface-headless-morph-smoke.sh --report-dir "$headless_report_dir"
-go run ./tools/cmd/validate-surface-morph-report --report \
+go run ./tools/cmd/repo validate-surface-morph-report --report \
   "$report_dir/headless/surface-headless-morph.json" --same-commit "$git_head"
-go run ./tools/cmd/validate-surface-token-graph --contract \
+go run ./tools/cmd/repo validate-surface-token-graph --contract \
   docs/spec/surface/surface_token_graph_contract.json --report \
   "$report_dir/headless/surface-headless-morph.json" --root "$repo_root"
 
@@ -129,7 +130,7 @@ cat >"$summary_path" <<JSON
   "host_arch": $(json_string "$host_arch"),
   "generated_at_utc": $(json_string "$generated_at_utc"),
   "command_line": $(json_string "$command_line"),
-  "source": "examples/surface/morph_core/surface_morph_command_palette.tetra",
+  "source": "examples/apps/surface/morph_core/surface_morph_command_palette.tetra",
   "module": "lib.core.morph",
   "schema_under_test": "tetra.surface.morph.v1",
   "token_graph_contract": "docs/spec/surface/surface_token_graph_contract.json",
@@ -138,12 +139,12 @@ cat >"$summary_path" <<JSON
   "recipe_expansion_report": "headless/surface-headless-morph.json#morph.recipe_expansions",
   "recipe_count": 19,
   "reference_recipe_apps": [
-    "examples/surface/morph_core/surface_morph_command_palette.tetra",
-    "examples/surface/morph_core/surface_morph_project_dashboard.tetra",
-    "examples/surface/morph_core/surface_morph_settings.tetra",
-    "examples/surface/morph_core/surface_morph_editor_shell.tetra",
-    "examples/surface/morph_core/surface_morph_glass_panel.tetra",
-    "examples/surface/morph_core/surface_morph_studio_shell.tetra"
+    "examples/apps/surface/morph_core/surface_morph_command_palette.tetra",
+    "examples/apps/surface/morph_core/surface_morph_project_dashboard.tetra",
+    "examples/apps/surface/morph_core/surface_morph_settings.tetra",
+    "examples/apps/surface/morph_core/surface_morph_editor_shell.tetra",
+    "examples/apps/surface/morph_core/surface_morph_glass_panel.tetra",
+    "examples/apps/surface/morph_core/surface_morph_studio_shell.tetra"
   ],
   "dependency_gate": "tetra.surface.block-system.gate.v1",
   "same_commit_validated": true,
@@ -166,11 +167,11 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run ./tools/cmd/validate-surface-morph-gate-summary --summary \
+go run ./tools/cmd/repo validate-surface-morph-gate-summary --summary \
   "$report_dir/surface-morph-gate-summary.json" --same-commit "$git_head"
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 final_required_reports=(
   "surface-morph-gate-summary.json"

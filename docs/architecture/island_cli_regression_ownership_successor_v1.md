@@ -8,7 +8,7 @@ Source phase: `V1-024#implementation`
 
 V60 makes legacy `free(island)` a migration diagnostic and removes every
 superseded physical Island lowering. The full repository smoke check then
-reaches stale CLI regression fixtures in `cli/cmd/tetra/tetra_suite_test.go`.
+reaches stale CLI regression fixtures in `cli/internal/cmd/tetra_suite_test.go`.
 Those fixtures still use `free` to test later ownership failures, so the new
 migration diagnostic correctly stops them first. V60 does not grant V1-024
 write authority for that file.

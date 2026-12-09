@@ -40,7 +40,7 @@ cd "$repo_root"
 mkdir -p "$report_dir"
 report_path="$report_dir/native-ui-linux-x64.json"
 
-go run ./tools/cmd/native-ui-runtime-smoke --report "$report_path"
-go run ./tools/cmd/validate-native-ui-runtime --report "$report_path"
+go run ./tools/cmd/repo native-ui-runtime-smoke --report "$report_path"
+go run ./tools/cmd/repo validate-native-ui-runtime --report "$report_path"
 
 echo "native UI linux-x64 runtime smoke report: $report_path"

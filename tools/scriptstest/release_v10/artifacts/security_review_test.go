@@ -23,7 +23,7 @@ func TestReleaseV10SecurityReviewWorkflowLivesInVersionedReleaseScript(t *testin
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v1_0_security_review.sh",
-		"scripts/release/v1_0/security-review.sh directly",
+		"scripts/release/security-review.sh directly",
 	)
 	versionedRaw, err := os.ReadFile(versionedPath)
 	if err != nil {
@@ -32,21 +32,21 @@ func TestReleaseV10SecurityReviewWorkflowLivesInVersionedReleaseScript(t *testin
 	versionedText := string(versionedRaw)
 	for _, want := range []string{
 		"Usage:",
-		"bash scripts/release/v1_0/security-review.sh --signoff PATH",
+		"bash scripts/release/security-review.sh --signoff PATH",
 		"current_release_version()",
 		"Decision:",
 		"Evidence Commands",
 		"Residual Risks",
 	} {
 		if !strings.Contains(versionedText, want) {
-			t.Fatalf("scripts/release/v1_0/security-review.sh missing %q", want)
+			t.Fatalf("scripts/release/security-review.sh missing %q", want)
 		}
 	}
 	assertNoLegacyMention(
 		t,
 		versionedText,
 		"scripts/release_v1_0_security_review.sh",
-		"scripts/release/v1_0/security-review.sh",
+		"scripts/release/security-review.sh",
 	)
 }
 
@@ -143,12 +143,12 @@ Decision: approved for ` + version + ` release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/web-smoke.sh --report <path>`: pass" + `
 
 ## Artifact Hashes
 
@@ -165,7 +165,7 @@ Decision: approved for ` + version + ` release
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/security-review.sh",
+		"scripts/release/security-review.sh",
 		"--signoff",
 		signoff,
 	)
@@ -190,12 +190,12 @@ Decision: approved for ` + version + ` release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report reports/v1_0/wasi-smoke.json`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report reports/v1_0/web-ui-smoke.json`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report reports/v1_0/wasi-smoke.json`: pass" + `
+- ` + "`bash scripts/release/web-smoke.sh --report reports/v1_0/web-ui-smoke.json`: pass" + `
 
 ## Artifact Hashes
 
@@ -212,7 +212,7 @@ Decision: approved for ` + version + ` release
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/security-review.sh",
+		"scripts/release/security-review.sh",
 		"--signoff",
 		signoff,
 	)
@@ -233,7 +233,7 @@ func TestSecurityReviewSignoffValidatorRejectsTemplatePlaceholders(t *testing.T)
 	version := currentReleaseVersion(t)
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/security-review.sh",
+		"scripts/release/security-review.sh",
 		"--write-template",
 		signoff,
 	)
@@ -261,7 +261,7 @@ func TestSecurityReviewSignoffValidatorRejectsTemplatePlaceholders(t *testing.T)
 
 	cmd = exec.Command(
 		"bash",
-		"scripts/release/v1_0/security-review.sh",
+		"scripts/release/security-review.sh",
 		"--signoff",
 		signoff,
 	)
@@ -297,7 +297,7 @@ func TestReleaseV040SecurityReviewWritesV040Template(t *testing.T) {
 	for _, want := range []string{
 		"# v0.4.0 Security Review Signoff",
 		"Decision: <approved for v0.4.0 release | blocked>",
-		"`go run ./tools/cmd/validate-v0-4-readiness",
+		"`go run ./tools/cmd/repo validate-v0-4-readiness",
 		("`go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --" +
 			"report reports/v0.4.0/linux-host-smoke.json`"),
 		"`bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir reports/v0.4.0`",
@@ -318,7 +318,7 @@ func TestReleaseV040SecurityReviewValidatesScopedSignoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	versionFile := filepath.Join(dir, "compiler", "internal", "version", "version.go")
+	versionFile := filepath.Join(dir, "compiler", "driver", "version", "version.go")
 	if err := os.MkdirAll(filepath.Dir(versionFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -340,12 +340,12 @@ Decision: approved for v0.4.0 release
 
 ## Evidence Commands
 
-- ` + ("`go run ./tools/cmd/validate-v0-4-readiness --features " +
+- ` + ("`go run ./tools/cmd/repo validate-v0-4-readiness --features " +
 		"<features.json> --targets <targets.json> --manifest docs/generated/" +
 		"manifest.json --scope-decisions docs/release/v0_4/data/v0_4_0_scope_" +
 		"decisions.json`: pass") + `
 - ` + "`go test ./compiler/... ./cli/... ./tools/... -count=1`: pass" + `
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + ("`go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --" +
 		"report reports/v0.4.0/linux-host-smoke.json`: pass") + `
 - ` + ("`bash scripts/release/v0_4_0/distributed-actors-linux-x64-" +
@@ -437,7 +437,7 @@ Decision: approved for ` + version + ` release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
 
@@ -455,7 +455,7 @@ Decision: approved for ` + version + ` release
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/security-review.sh",
+		"scripts/release/security-review.sh",
 		"--signoff",
 		signoff,
 	)
@@ -487,12 +487,12 @@ Decision: approved for ` + version + ` release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/web-smoke.sh --report <path>`: pass" + `
 
 ## Artifact Hashes
 
@@ -508,7 +508,7 @@ Decision: approved for ` + version + ` release
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/security-review.sh",
+		"scripts/release/security-review.sh",
 		"--signoff",
 		signoff,
 	)
@@ -536,12 +536,12 @@ Decision: approved for v0.1.2 release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/web-smoke.sh --report <path>`: pass" + `
 
 ## Artifact Hashes
 
@@ -557,7 +557,7 @@ Decision: approved for v0.1.2 release
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/security-review.sh",
+		"scripts/release/security-review.sh",
 		"--signoff",
 		signoff,
 	)
@@ -584,12 +584,12 @@ Decision: approved for ` + version + ` release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/web-smoke.sh --report <path>`: pass" + `
 
 ## Artifact Hashes
 
@@ -605,7 +605,7 @@ Decision: approved for ` + version + ` release
 
 	cmd := exec.Command(
 		"bash",
-		"scripts/release/v1_0/security-review.sh",
+		"scripts/release/security-review.sh",
 		"--signoff",
 		signoff,
 	)
@@ -662,12 +662,12 @@ Decision: approved for ` + version + ` release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/web-smoke.sh --report <path>`: pass" + `
 
 ## Artifact Hashes
 
@@ -752,12 +752,12 @@ Decision: approved for ` + version + ` release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/web-smoke.sh --report <path>`: pass" + `
 
 ## Artifact Hashes
 
@@ -841,12 +841,12 @@ Decision: approved for ` + version + ` release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/web-smoke.sh --report <path>`: pass" + `
 
 ## Artifact Hashes
 
@@ -935,12 +935,12 @@ Decision: approved for ` + version + ` release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/web-smoke.sh --report <path>`: pass" + `
 
 ## Artifact Hashes
 
@@ -996,7 +996,7 @@ func currentGitHead(t *testing.T) string {
 func currentReleaseVersion(t *testing.T) string {
 	t.Helper()
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "compiler", "internal", "version", "version.go"),
+		filepath.Join(repoRoot(t), "compiler", "driver", "version", "version.go"),
 	)
 	if err != nil {
 		t.Fatalf("read version.go: %v", err)
@@ -1022,7 +1022,7 @@ func releaseV10SecurityReviewPathFakeRepo(t *testing.T) string {
 	root := t.TempDir()
 	for _, dir := range []string{
 		"bin",
-		"compiler/internal/version",
+		"compiler/driver/version",
 		"scripts/release/v1_0",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
@@ -1030,14 +1030,14 @@ func releaseV10SecurityReviewPathFakeRepo(t *testing.T) string {
 		}
 	}
 	if err := copyFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "security-review.sh"),
-		filepath.Join(root, "scripts", "release", "v1_0", "security-review.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "security-review.sh"),
+		filepath.Join(root, "scripts", "release", "security-review.sh"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "compiler", "internal", "version", "version.go"),
+		filepath.Join(root, "compiler", "driver", "version", "version.go"),
 		[]byte("package version\n\nconst CompilerVersion = \"v1.0.0\"\n"),
 		0o644,
 	); err != nil {
@@ -1064,7 +1064,7 @@ func runReleaseV10SecurityReview(
 	t.Helper()
 	cmd := exec.Command(
 		"bash",
-		append([]string{"scripts/release/v1_0/security-review.sh"}, args...)...)
+		append([]string{"scripts/release/security-review.sh"}, args...)...)
 	cmd.Dir = root
 	cmd.Env = append(
 		os.Environ(),
@@ -1090,12 +1090,12 @@ Decision: approved for ` + version + ` release
 
 ## Evidence Commands
 
-- ` + "`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`: pass" + `
+- ` + "`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`: pass" + `
 - ` + "`go test ./compiler/... -run 'Unsafe|Capability|Effect|MMIO|Mem' -count=1`: pass" + `
 - ` + "`go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`: pass" + `
 - ` + "`go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1`: pass" + `
-- ` + "`bash scripts/release/v1_0/wasi-smoke.sh --report <path>`: pass" + `
-- ` + "`bash scripts/release/v1_0/web-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/wasi-smoke.sh --report <path>`: pass" + `
+- ` + "`bash scripts/release/web-smoke.sh --report <path>`: pass" + `
 
 ## Artifact Hashes
 

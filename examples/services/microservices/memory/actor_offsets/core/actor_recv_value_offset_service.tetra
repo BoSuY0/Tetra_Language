@@ -1,0 +1,44 @@
+// Actor receive value memory-offset microservice smoke.
+//
+// The service receives an actor value through a deadline-aware receive and
+// aliases the result value into a local offset before raw pointer arithmetic.
+module examples.services.microservices.memory.actor_offsets.core.actor_recv_value_offset_service
+
+func sender() -> Int
+uses actors:
+    let _sent: Int = core.send(core.sender(), 4)
+    return 0
+
+func run_with_raw_memory() -> Int throws raw.AllocateError
+uses actors, alloc, capability, mem, runtime:
+    let _actor: actor = core.spawn("sender")
+    let reply: actor.recv_result_i32 = core.recv_until(core.deadline_ms(5))
+    if reply.error != 0:
+        return 10 + reply.error
+    let offset: Int = reply.value
+    unsafe:
+        let memory_cap: cap.mem = core.cap_mem()
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let base: ptr = core.borrow_raw(raw_allocation_1)
+        let cell: ptr = core.ptr_add(base, offset, memory_cap)
+        let _write: Int = core.store_i32(cell, 42, memory_cap)
+        let value: Int = core.load_i32(cell, memory_cap)
+        if value == 42:
+            return 0
+        return value
+    return 99
+
+func main() -> Int
+uses actors, alloc, capability, mem, runtime:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

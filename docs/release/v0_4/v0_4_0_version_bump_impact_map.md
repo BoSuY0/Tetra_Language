@@ -8,7 +8,7 @@ release candidate.
 
 ## Current Version Source
 
-- `compiler/internal/version/version.go`
+- `compiler/driver/version/version.go`
   - Current constant: `CompilerVersion = "v0.4.0"`.
 - `./tetra version` and `./t version` report `v0.4.0`.
 
@@ -18,12 +18,12 @@ The `v0.4.0` release line has dedicated scoped infrastructure:
 
 - `scripts/release/v0_4_0/gate.sh`
 - `scripts/release/v0_4_0/security-review.sh`
-- `tools/cmd/validate-v0-4-readiness`
-- `tools/cmd/validate-v0-4-completion-audit`
-- `tools/cmd/validate-v0-4-release-state`
-- `tools/cmd/validate-memory-production`
-- `tools/cmd/validate-parallel-production`
-- `tools/cmd/validate-compiler-production`
+- `tools/internal/repocmd/validate-v0-4-readiness`
+- `tools/internal/repocmd/validate-v0-4-completion-audit`
+- `tools/internal/repocmd/validate-v0-4-release-state`
+- `tools/internal/repocmd/validate-memory-production`
+- `tools/internal/repocmd/validate-parallel-production`
+- `tools/internal/repocmd/validate-compiler-production`
 - `docs/checklists/v0_4_0_release_gate.md`
 - `docs/release/v0_4_0_final_handoff.md`
 
@@ -55,7 +55,7 @@ Machine-readable scope:
 
 Human-readable scope:
 
-- `docs/spec/v0_4_scope.md`
+- `docs/spec/flow/v0_4_scope.md`
 - `docs/release/v0_4_0_scope_decisions.md`
 
 ## Generated Evidence Impact

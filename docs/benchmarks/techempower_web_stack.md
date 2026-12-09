@@ -33,20 +33,20 @@ remain owned by P20.
 
 ## Runtime Pieces
 
-- `compiler/internal/netrt`: Linux TCP sockets and epoll-backed event polling.
-- `compiler/internal/httprt`: HTTP/1.1 parser, allocation-free request-head
+- `compiler/runtime/netrt`: Linux TCP sockets and epoll-backed event polling.
+- `compiler/runtime/httprt`: HTTP/1.1 parser, allocation-free request-head
   view parser for caller-owned buffers, borrowed header views, static and
   parameterized router, middleware wrappers, request body limits, and response
   writer.
-- `compiler/internal/jsonrt`: byte-buffer JSON serializers and generic
+- `compiler/runtime/jsonrt`: byte-buffer JSON serializers and generic
   deterministic JSON value parse/write helpers, plus a borrowed JSON view
   parser that keeps unescaped strings as input slices and copies escaped
   strings into request-region storage when provided.
-- `compiler/internal/htmlrt`: Fortunes HTML escaping and rendering.
-- `compiler/internal/pgrt`: PostgreSQL wire protocol client, prepared statement
+- `compiler/runtime/htmlrt`: Fortunes HTML escaping and rendering.
+- `compiler/runtime/pgrt`: PostgreSQL wire protocol client, prepared statement
   execution, binary int4 Bind helpers, borrowed DataRow cell decode, TCP dial
   path, connection pool, and pool stats.
-- `compiler/internal/stdlibrt`: checked region-aware storage/provenance model
+- `compiler/runtime/stdlibrt`: checked region-aware storage/provenance model
   for Vec, StringBuilder, HashMap, ByteBuffer, and ArenaBuffer planning used by
   P7 runtime evidence. This is not a promoted generic Tetra-source collection
   API.
@@ -54,7 +54,7 @@ remain owned by P20.
   Simple Query, Parse/Bind/Describe/Execute/Sync,
   RowDescription/DataRow/CommandComplete/ReadyForQuery, Terminate, and endian
   byte-buffer helpers used to grow the stdlib-facing DB surface.
-- `compiler/internal/webrt`: HTTP server and TechEmpower endpoint handlers.
+- `compiler/runtime/webrt`: HTTP server and TechEmpower endpoint handlers.
 - `benchmarks/techempower/tetra/native`: Tetra executable used by the local launcher and image.
 - `compiler/cmd/tetra-techempower`: deprecated Go server for historical comparisons.
 
@@ -184,14 +184,14 @@ resource window.
 Validate a checked report before treating it as release evidence:
 
 ```sh
-go run ./tools/cmd/validate-techempower-report \
+go run ./tools/cmd/repo validate-techempower-report \
   --report reports/techempower/tetra-local-benchmark.json
 ```
 
 Only local no-database smoke reports may use the explicit allowance:
 
 ```sh
-go run ./tools/cmd/validate-techempower-report \
+go run ./tools/cmd/repo validate-techempower-report \
   --report docs/benchmarks/techempower_local_smoke_skip_db_report.json \
   --allow-skip-db
 ```
@@ -280,27 +280,27 @@ because `docker info` could not connect to `/var/run/docker.sock`.
 Relevant checks:
 
 ```sh
-go test ./compiler/internal/netrt ./compiler/internal/httprt ./compiler/internal/jsonrt \
-  ./compiler/internal/htmlrt ./compiler/internal/webrt ./compiler/internal/pgrt -count=1
+go test ./compiler/runtime/netrt ./compiler/runtime/httprt ./compiler/runtime/jsonrt \
+  ./compiler/runtime/htmlrt ./compiler/runtime/webrt ./compiler/runtime/pgrt -count=1
 go test ./compiler/cmd/tetra-techempower -count=1
 go test ./compiler/cmd/tetra-techempower-bench -count=1
-go test ./tools/validators/techempower ./tools/cmd/validate-techempower-report -count=1
-go run ./tools/cmd/validate-techempower-report --report \
+go test ./tools/validators/techempower ./tools/internal/repocmd/validate-techempower-report -count=1
+go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_local_smoke_skip_db_report.json --allow-skip-db
-go run ./tools/cmd/validate-techempower-report --report \
+go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_scram_single_query_local_report.json
-go run ./tools/cmd/validate-techempower-report --report \
+go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
-go run ./tools/cmd/validate-techempower-report --report \
+go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
-go run ./tools/cmd/validate-techempower-report --report \
+go run ./tools/cmd/repo validate-techempower-report --report \
   reports/techempower/tetra-scram-endpoints-semantic-benchmark.json
 GOWORK=off go test ./benchmarks/techempower/tetra/cmd/scram-local-bench -count=1
 docker compose -f benchmarks/techempower/tetra/docker-compose.yml config
 docker compose -f benchmarks/techempower/tetra/docker-compose.yml --profile benchmark config
-go test ./compiler/internal/pgrt ./compiler/internal/webrt -run \
+go test ./compiler/runtime/pgrt ./compiler/runtime/webrt -run \
   'Prepared|DBEndpoint|QueriesEndpoint|UpdatesEndpoint|FortunesEndpoint' -count=1
-go test ./compiler/internal/webrt -run 'Stress|SlowHeader' -count=1
+go test ./compiler/runtime/webrt -run 'Stress|SlowHeader' -count=1
 go build -o /tmp/tetra-techempower ./compiler/cmd/tetra-techempower
 go build -o /tmp/tetra-techempower-bench ./compiler/cmd/tetra-techempower-bench
 ```
@@ -308,11 +308,11 @@ go build -o /tmp/tetra-techempower-bench ./compiler/cmd/tetra-techempower-bench
 Short fuzz smoke checks:
 
 ```sh
-go test ./compiler/internal/httprt -run '^$' -fuzz=FuzzHTTPParseRequest -fuzztime=1s
-go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON -fuzztime=1s
-go test ./compiler/internal/htmlrt -run '^$' -fuzz=FuzzAppendEscapedRemovesRawHTMLSpecials \
+go test ./compiler/runtime/httprt -run '^$' -fuzz=FuzzHTTPParseRequest -fuzztime=1s
+go test ./compiler/runtime/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON -fuzztime=1s
+go test ./compiler/runtime/htmlrt -run '^$' -fuzz=FuzzAppendEscapedRemovesRawHTMLSpecials \
   -fuzztime=1s
-go test ./compiler/internal/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic -fuzztime=1s
+go test ./compiler/runtime/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic -fuzztime=1s
 ```
 
 ## PostgreSQL Authentication

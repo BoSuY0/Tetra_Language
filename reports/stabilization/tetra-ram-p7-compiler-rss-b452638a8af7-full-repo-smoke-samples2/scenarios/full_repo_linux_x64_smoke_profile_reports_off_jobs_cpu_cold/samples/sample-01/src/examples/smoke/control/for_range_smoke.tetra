@@ -1,5 +1,0 @@
-func main() -> Int:
-    var total: Int = 0
-    for i in 0..<11:
-        total = total + i
-    return total

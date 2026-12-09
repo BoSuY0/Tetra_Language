@@ -52,7 +52,7 @@ performance change, a runtime behavior change, or a user-visible layout optimiza
 Focused evidence command:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/semantics ./compiler -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/sema/semantics ./compiler -run \
   'TestExportedDefaultStructRequiresExplicitRepr|TestExportedReprCStructPassesExplicitReprGate|'\
 'TestBuildLayoutReportRecordsP21|TestValidateLayoutReportRejectsFakeP21|'\
 'TestNativeTargetsRejectExportedAggregateFFI|'\

@@ -27,15 +27,15 @@ jobs:
           set -euo pipefail
           go test -race -buildvcs=false ./internal/trustbootstrap -count=1
           go test -buildvcs=false \
-            ./tools/cmd/tetra-trust-provision-v1 \
-            ./tools/cmd/validate-trust-bootstrap-v1 \
+            ./tools/internal/repocmd/tetra-trust-provision-v1 \
+            ./tools/internal/repocmd/validate-trust-bootstrap-v1 \
             -count=1
 
       - name: Contracts and public fixtures
         shell: bash
         run: |
           set -euo pipefail
-          go run -buildvcs=false ./tools/cmd/validate-trust-bootstrap-v1 \
+          go run -buildvcs=false ./tools/cmd/repo validate-trust-bootstrap-v1 \
             --contracts docs/contracts/security \
             --fixtures internal/trustbootstrap/testdata/v1
 
@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go run -buildvcs=false ./tools/cmd/validate-trust-bootstrap-v1 \
+          go run -buildvcs=false ./tools/cmd/repo validate-trust-bootstrap-v1 \
             --source-scan internal/trustbootstrap \
             --forbid-go-private-key-identifiers-v1
 
@@ -53,5 +53,5 @@ jobs:
           set -euo pipefail
           go vet \
             ./internal/trustbootstrap \
-            ./tools/cmd/tetra-trust-provision-v1 \
-            ./tools/cmd/validate-trust-bootstrap-v1
+            ./tools/internal/repocmd/tetra-trust-provision-v1 \
+            ./tools/internal/repocmd/validate-trust-bootstrap-v1

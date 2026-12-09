@@ -25,7 +25,7 @@ func TestSelfHostActorsRuntimePoC(t *testing.T) {
 	if tgt.Triple == "windows-x64" {
 		rtName = "actors_poc_win64.tetra"
 	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "compiler", "selfhostrt", rtName))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "runtime", "selfhost", rtName))
 	if err != nil {
 		t.Fatalf("missing runtime source: %v", err)
 	}

@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	internaltestkit "tetra_language/compiler/internal/testkit"
+	internaltestkit "tetra_language/compiler/tests/testkit"
 )
 
 func BuildAndRun(t testing.TB, src string) (string, int) {

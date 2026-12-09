@@ -72,12 +72,12 @@ the Memory/Islands verdict does not promote broader Surface or target parity.
 
   ```sh
   go test -race -buildvcs=false \
-    ./compiler/internal/islandkernel \
-    ./compiler/internal/memoryfacts \
+    ./compiler/runtime/islandkernel \
+    ./compiler/ir/memoryfacts \
     ./compiler/internal/memorymodel \
-    ./compiler/internal/semantics \
-    ./compiler/internal/plir \
-    ./compiler/internal/validation \
+    ./compiler/sema/semantics \
+    ./compiler/ir/plir \
+    ./compiler/ir/validation \
     ./cli/internal/actornet \
     -count=1
   ```
@@ -116,7 +116,7 @@ the Memory/Islands verdict does not promote broader Surface or target parity.
   ```sh
   pattern='MemoryIslandsFinalProductionReadinessAudit\|'
   pattern="${pattern}FinalMemoryIslandsSurfaceProductionAudit"
-  go test -buildvcs=false ./tools/cmd/verify-docs \
+  go test -buildvcs=false ./tools/internal/repocmd/verify-docs \
     -run "$pattern" \
     -count=1
   ```
@@ -129,7 +129,7 @@ the Memory/Islands verdict does not promote broader Surface or target parity.
 - Command:
 
   ```sh
-  go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
   ```
 
 - Status: PASS.
@@ -140,7 +140,7 @@ the Memory/Islands verdict does not promote broader Surface or target parity.
 - Command:
 
   ```sh
-  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
   ```
 
 - Status: PASS.

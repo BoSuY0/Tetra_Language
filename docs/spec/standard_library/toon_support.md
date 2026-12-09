@@ -76,7 +76,7 @@ Supported structured CLI/report/validator paths are JSON-compatible and testable
 - `tetra eco trust snapshot --format=toon|both`
 - `tetra eco materialize --metadata-format toon|both`
 - `tetra eco tetrahub mirror|fetch --format=toon|both`
-- `tools/cmd/gen-manifest --format=toon|both`
+- `tools/internal/repocmd/gen-manifest --format=toon|both`
 - `scripts/ci/test-all.sh --report-format toon|both`
 - selected validators that accept TOON by decoding into existing validation models
 

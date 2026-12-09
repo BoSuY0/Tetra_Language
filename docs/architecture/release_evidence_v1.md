@@ -22,14 +22,14 @@ Adjudication used branch `main`, source HEAD
 `72d0c0f6646b8c0e08b45cac2852f735ffd28a09` and preserved the user-owned dirty
 overlay. Directly audited current paths include:
 
-- `scripts/release/v1_0/gate.sh`;
-- `tools/cmd/validate-release-state/main.go`;
-- `tools/cmd/run-gate/main.go`;
+- `scripts/release/gate.sh`;
+- `tools/internal/repocmd/validate-release-state/main.go`;
+- `tools/internal/repocmd/run-gate/main.go`;
 - `tools/internal/gatecontract/`;
 - `tools/internal/reportdir/`;
 - `.github/workflows/ci.yml`;
 - `.github/workflows/release-packages.yml`;
-- `scripts/release/v1_0/security-review.sh`;
+- `scripts/release/security-review.sh`;
 - `docs/generated/v1_0/`.
 
 Current gates accept short SHAs, tolerate dirty tracked state, copy historical
@@ -39,17 +39,17 @@ only. Green validation of their present schema does not prove v1 promotion.
 
 Audited SHA-256 source seals are:
 
-- `scripts/release/v1_0/gate.sh`:
+- `scripts/release/gate.sh`:
   `3e66733c0bb4dd8d1736c2ff63d8cdb2223add828b2a9616f6e6b44d47d5059a`;
-- `tools/cmd/validate-release-state/main.go`:
+- `tools/internal/repocmd/validate-release-state/main.go`:
   `7894dadf1d77d1de1ed40dd393e4b8d94393f364ff9d7f6d76876183769f9547`;
-- `tools/cmd/run-gate/main.go`:
+- `tools/internal/repocmd/run-gate/main.go`:
   `c4e0b9615b95100628842d14a009d43bfe49c9bfaed9aecd5493a5a5e83e6baa`;
 - `.github/workflows/ci.yml`:
   `c3800c76d59be85695fc99ffbf90ab40ff1043679e594fd33cecfeeca71486c2`;
 - `.github/workflows/release-packages.yml`:
   `4f3a338c7987f24250be42b0afecc06e5db1701b252e2c448490bc20cf2a94f3`;
-- `scripts/release/v1_0/security-review.sh`:
+- `scripts/release/security-review.sh`:
   `f7ac5066ca7d5891290d9bb0d0a96e5bd7ad6d5daed0e1f0f5c45c62c4611528`.
 
 Directory seals hash the sorted `sha256sum` rows, including relative paths:

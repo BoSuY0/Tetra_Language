@@ -56,7 +56,7 @@ report_dir="$(surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_
 scaffold_dir="$report_dir/scaffold/SurfaceDesk"
 report_path="$report_dir/surface-dev-workflow.json"
 artifact_dir="$report_dir/dev-artifacts"
-source_path="examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
+source_path="examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
 tokens_path="packages/tetra-surface/lib/core/morph/morph.tetra"
 recipes_path="packages/tetra-surface/lib/core/morph/morph.tetra"
 package_path="$report_dir/surface-desk.tdx"
@@ -109,7 +109,7 @@ go run -buildvcs=false ./cli/cmd/tetra surface dev --project "$scaffold_dir" --o
 printf '\n// reload-change: dev-loop-gate\n' >>"$scaffold_dir/src/main.t4"
 go run -buildvcs=false ./cli/cmd/tetra surface dev --project "$scaffold_dir" --once --state \
   "$state_path" --report "$reload_report"
-go run -buildvcs=false ./tools/cmd/validate-surface-dev-report --report "$reload_report"
+go run -buildvcs=false ./tools/cmd/repo validate-surface-dev-report --report "$reload_report"
 go run -buildvcs=false ./cli/cmd/tetra surface package "$scaffold_dir" -o "$package_path"
 
 summary_path="$report_dir/surface-dev-loop-gate-summary.json"
@@ -148,9 +148,10 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" \
+  --out \
   "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$report_dir/artifact-hashes.json"
 
 echo "Surface dev-loop gate reports: $report_dir"

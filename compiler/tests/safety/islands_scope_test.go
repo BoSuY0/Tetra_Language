@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestScopedIslandOk(t *testing.T) {

@@ -25,37 +25,37 @@
       "target": "linux-x64",
       "operation": "reserve",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "linux-x64",
       "operation": "commit",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "linux-x64",
       "operation": "decommit",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "linux-x64",
       "operation": "release",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "wasm32-wasi",
       "operation": "reserve",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "wasm32-wasi",
       "operation": "commit",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "wasm32-wasi",

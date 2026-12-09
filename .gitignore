@@ -28,6 +28,7 @@ examples/.tetra_cache/
 
 # Local release/security evidence
 /security-review.md
+/docs/contracts/release/
 
 # Graphify generated artifacts.
 graphify-out/
@@ -37,15 +38,10 @@ dumps/
 bin/
 dist/
 out/
-reports/*
-!reports/toon-v33-conformance/
-!reports/toon-v33-conformance/**
-!reports/stabilization/
-reports/stabilization/*
-!reports/stabilization/tetra-ram-p0-baseline-*/
-!reports/stabilization/tetra-ram-p0-baseline-*/**
-!reports/stabilization/tetra-ram-p7-compiler-rss-*/
-!reports/stabilization/tetra-ram-p7-compiler-rss-*/**
+reports/
+/AGENTS.md.bak
+/create_dumps*.go
+/todium-project.toml
 /app
 /app.exe
 /app.wasm

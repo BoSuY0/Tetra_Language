@@ -8,8 +8,8 @@ This stack has two layers:
 - Tetra-source low-level modules: `lib.core.net`, `lib.core.http`, `lib.core.json`, and
   `lib.core.postgres` expose executable byte-buffer, socket, epoll, HTTP response, JSON, and
   PostgreSQL wire-frame helpers.
-- Runtime/server packages: `compiler/internal/netrt`, `compiler/internal/httprt`,
-  `compiler/internal/webrt`, `compiler/internal/jsonrt`, and `compiler/internal/pgrt` provide the
+- Runtime/server packages: `compiler/runtime/netrt`, `compiler/runtime/httprt`,
+  `compiler/runtime/webrt`, `compiler/runtime/jsonrt`, and `compiler/runtime/pgrt` provide the
   production HTTP server, routing, JSON value handling, PostgreSQL driver, and pool used by the
   benchmark app.
 
@@ -19,7 +19,7 @@ Fortunes HTML rendering.
 
 ## HTTP Runtime Surface
 
-`compiler/internal/httprt` supports:
+`compiler/runtime/httprt` supports:
 
 - method, path, query, header, content-length, and body parsing;
 - header count and header byte limits;
@@ -57,7 +57,7 @@ broader `/:param` route exists.
 
 ## JSON Runtime Surface
 
-`compiler/internal/jsonrt` keeps the benchmark fast paths and also exposes a generic JSON value
+`compiler/runtime/jsonrt` keeps the benchmark fast paths and also exposes a generic JSON value
 representation:
 
 - `ParseValue([]byte)` decodes objects, arrays, strings, numbers, booleans, and null.
@@ -71,7 +71,7 @@ caller-owned buffers. It is appropriate for low-level response builders and smok
 
 ## PostgreSQL And Pooling
 
-`compiler/internal/pgrt` supports:
+`compiler/runtime/pgrt` supports:
 
 - PostgreSQL startup with cleartext password or SCRAM-SHA-256;
 - malformed SCRAM/SASL rejection, nonce mismatch rejection, and server signature verification;
@@ -108,9 +108,9 @@ uses alloc, capability, io, mem:
         return 0
 ```
 
-See `examples/core/platform/core_net_smoke.tetra`, `examples/core/platform/core_http_smoke.tetra`,
-`examples/core/data/core_json_smoke.tetra`, and the Linux HTTP integration tests in
-`compiler/compiler_suite_test.go` for executable Tetra-source server patterns.
+See `examples/cli/core/platform/core_net_smoke.tetra`, `examples/cli/core/platform/core_http_smoke.tetra`,
+`examples/cli/core/data/core_json_smoke.tetra`, and the Linux HTTP integration tests in
+`compiler/driver/compiler_suite_test.go` for executable Tetra-source server patterns.
 
 ## Benchmark App
 

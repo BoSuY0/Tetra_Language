@@ -33,7 +33,7 @@ func TestSurfaceTreeAppUsesHardenedComponentTreeAPI(t *testing.T) {
 	}
 
 	appRaw, err := os.ReadFile(
-		filepath.Join(root, "examples", "surface", "toolkit", "surface_tree_app.tetra"),
+		filepath.Join(root, "examples", "apps", "surface", "toolkit", "surface_tree_app.tetra"),
 	)
 	if err != nil {
 		t.Fatalf("read Surface tree example: %v", err)

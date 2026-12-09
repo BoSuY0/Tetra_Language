@@ -41,11 +41,11 @@ cd "$repo_root"
 mkdir -p "$report_dir"
 report_path="$report_dir/compiler-production-linux-x64.json"
 
-go run ./tools/cmd/compiler-production-smoke --report "$report_path"
-go run ./tools/cmd/validate-compiler-production --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo compiler-production-smoke --report "$report_path"
+go run ./tools/cmd/repo validate-compiler-production --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "compiler production linux-x64 smoke report: $report_path"
 echo "compiler production linux-x64 artifact hashes: $report_dir/artifact-hashes.json"

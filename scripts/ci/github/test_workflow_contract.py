@@ -29,13 +29,13 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(
             set(events["push"]["paths"]),
             {
-                "compiler/internal/buildruntime/memrt/**",
-                "compiler/internal/lower/**",
-                "compiler/internal/allocplan/**",
-                "compiler/internal/plir/**",
-                "compiler/internal/backend/**",
-                "compiler/internal/linker/**",
-                "compiler/internal/testkit/**",
+                "compiler/runtime/buildruntime/memrt/**",
+                "compiler/ir/lower/**",
+                "compiler/ir/allocplan/**",
+                "compiler/ir/plir/**",
+                "compiler/codegen/backend/**",
+                "compiler/link/linker/**",
+                "compiler/tests/testkit/**",
                 "compiler/tests/memory/**",
             },
         )

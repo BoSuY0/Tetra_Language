@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"tetra_language/internal/strictjson"
@@ -356,7 +357,7 @@ func verifyCanonicalAuthority(root string, authority canonicalPathAuthority) err
 func canonicalValidatorProductionPaths(root string) ([]string, error) {
 	var paths []string
 	for _, directory := range []string{
-		"tools/cmd/verify-docs",
+		"tools/internal/repocmd/verify-docs",
 		"tools/internal/verifydocs",
 	} {
 		err := filepath.WalkDir(
@@ -397,13 +398,13 @@ func run(manifestPath string) error {
 	var errs []string
 	if err := ValidateV1ScopeRegistry(
 		".",
-		filepath.FromSlash("docs/contracts/release/v1-scope.v1.json"),
+		filepath.FromSlash("docs/schemas/release/v1-scope.v1.json"),
 	); err != nil {
 		errs = append(errs, err.Error())
 	}
 	if err := ValidateCanonicalPathsRegistry(
 		".",
-		filepath.FromSlash("docs/contracts/release/canonical-paths.v1.json"),
+		filepath.FromSlash("docs/schemas/release/canonical-paths.v1.json"),
 		manifestPath,
 	); err != nil {
 		errs = append(errs, err.Error())
@@ -439,14 +440,14 @@ func run(manifestPath string) error {
 	}
 	checkContains("docs/spec/runtime/unsafe.md", unsafeBuiltins)
 
-	// CLI should advertise the same target triples (minimum parity).
-	var triples []string
+	// Compare the documentation manifest with the CLI's target registry.
+	triples := append(ctarget.SupportedTriples(), ctarget.BuildOnlyTriples()...)
+	triples = append(triples, ctarget.PlannedTriples()...)
 	for _, t := range m.Targets {
-		if t.Triple != "" {
-			triples = append(triples, t.Triple)
+		if t.Triple != "" && !slices.Contains(triples, t.Triple) {
+			errs = append(errs, fmt.Sprintf("CLI target registry does not advertise %q", t.Triple))
 		}
 	}
-	checkContains(filepath.FromSlash("cli/cmd/tetra/tetra_core.go"), triples)
 
 	stableModulePaths := currentStableModulePaths()
 	experimentalModulePaths := currentExperimentalModulePaths()
@@ -1558,11 +1559,11 @@ func verifyFinalMemoryIslandsSurfaceProductionAudit(paths []string) error {
 		"islands verdict: `prod_stable_scoped`",
 		"surface verdict: `prod_stable_scoped`",
 		"integrated verdict: `prod_stable_scoped`",
-		("go test -buildvcs=false ./tools/cmd/verify-docs -run " +
+		("go test -buildvcs=false ./tools/internal/repocmd/verify-docs -run " +
 			"'final|production|audit|overclaim' -count=1"),
 		"git diff --check",
 		"git status --short",
-		"go run -buildvcs=false ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
+		"go run -buildvcs=false ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 		"reports/mis-ideal/p13/integrated",
 		"reports/mis-ideal/p15/docs-manifest-overclaim.md",
 		"changed files",
@@ -1570,11 +1571,11 @@ func verifyFinalMemoryIslandsSurfaceProductionAudit(paths []string) error {
 		"docs/generated/manifest.json",
 		"docs/release/surface/memory_islands_surface_scope.md",
 		"scripts/release/post_v0_4/memory-islands-surface-production-gate.sh",
-		"tools/cmd/validate-island-proof",
-		"tools/cmd/validate-memory-islands-surface-production",
+		"tools/internal/repocmd/validate-island-proof",
+		"tools/internal/repocmd/validate-memory-islands-surface-production",
 		"residual risks",
 		"remote github actions",
-		"tools/cmd/dump-project",
+		"tools/internal/repocmd/dump-project",
 		"tools/validators/postv04prod",
 		"no memory 100% claim",
 		"no arbitrary unsafe external pointer safety",
@@ -1655,16 +1656,16 @@ func verifyMemoryIslandsFinalProductionReadinessAudit(paths []string) error {
 		"git status --short",
 		"git rev-parse head",
 		"go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1",
-		("go test -race -buildvcs=false ./compiler/internal/islandkernel " +
-			"./compiler/internal/memoryfacts ./compiler/internal/memoryfacts_test ./" +
-			"compiler/internal/semantics ./compiler/internal/plir ./compiler/" +
-			"internal/validation ./cli/internal/actornet -count=1"),
+		("go test -race -buildvcs=false ./compiler/runtime/islandkernel " +
+			"./compiler/ir/memoryfacts ./compiler/ir/memoryfacts_test ./" +
+			"compiler/sema/semantics ./compiler/ir/plir ./compiler/" +
+			"ir/validation ./cli/internal/actornet -count=1"),
 		("memory-production-linux-x64-smoke.sh --report-dir reports/" +
 			"memory-islands-ideal/final/memory-production"),
 		("memory-islands-surface-production-gate.sh --report-dir reports/" +
 			"memory-islands-ideal/final/integrated"),
-		"go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json",
-		"go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
+		"go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json",
+		"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 		"git diff --check",
 		"## artifact log",
 		"reports/memory-islands-ideal/final/memory-production",

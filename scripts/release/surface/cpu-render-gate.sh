@@ -9,7 +9,7 @@ report_dir=""
 usage() {
   cat <<'USAGE'
 Usage: bash scripts/release/surface/cpu-render-gate.sh \
-  --fixture examples/surface_prod_project_dashboard.tetra \
+  --fixture examples/apps/surface_prod_project_dashboard.tetra \
   --report-dir DIR
 
 Runs the V1-044 persistent CPU Surface worker gate. The report directory must
@@ -57,14 +57,14 @@ if [[ -z "$fixture" || -z "$report_dir" ]]; then
 fi
 
 cd "$repo_root"
-canonical_fixture="$repo_root/examples/surface_prod_project_dashboard.tetra"
+canonical_fixture="$repo_root/examples/apps/surface_prod_project_dashboard.tetra"
 if [[ -L "$fixture" || ! -f "$fixture" ]]; then
   echo "error: fixture must be a regular non-symlink file" >&2
   exit 2
 fi
 fixture="$(realpath "$fixture")"
 if [[ "$fixture" != "$canonical_fixture" ]]; then
-  echo "error: fixture must be examples/surface_prod_project_dashboard.tetra" >&2
+  echo "error: fixture must be examples/apps/surface_prod_project_dashboard.tetra" >&2
   exit 2
 fi
 
@@ -146,12 +146,12 @@ if ! run_command go-compiler-persistent go test -buildvcs=false \
   status="fail"
   failed_command="go-compiler-persistent"
 elif ! run_command go-native-persistent go test -buildvcs=false \
-  ./compiler/internal/buildruntime/execkernel \
+  ./compiler/runtime/buildruntime/execkernel \
   -run 'SurfacePersistent|SurfaceDispatch' -count=1; then
   status="fail"
   failed_command="go-native-persistent"
 elif ! run_command go-persistent-focused go test -buildvcs=false \
-  ./compiler/internal/surfaceplan -run 'Persistent|Scratch' -count=1; then
+  ./compiler/sema/surfaceplan -run 'Persistent|Scratch' -count=1; then
   status="fail"
   failed_command="go-persistent-focused"
 elif ! run_command fixture-syntax-check ./tetra fmt --check "$fixture"; then

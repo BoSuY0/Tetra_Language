@@ -11,7 +11,7 @@ Usage: bash scripts/release/surface/surface-headless-morph-smoke.sh [--report-di
 
 Runs deterministic headless Tetra Surface Morph Capsule smoke.
 The report validates tetra.surface.morph.v1 evidence for
-examples/surface/morph_core/surface_morph_command_palette.tetra and proves Morph recipes expand
+examples/apps/surface/morph_core/surface_morph_command_palette.tetra and proves Morph recipes expand
 only into Block evidence.
 USAGE
 }
@@ -46,15 +46,15 @@ report_path="$report_dir/surface-headless-morph.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-morph \
-	--source examples/surface/morph_core/surface_morph_command_palette.tetra \
+	--source examples/apps/surface/morph_core/surface_morph_command_palette.tetra \
 	--report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-surface-morph-report --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-surface-morph-report --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface headless Morph Capsule runtime smoke report: $report_path"
 echo "Surface headless Morph Capsule artifact hashes: $report_dir/artifact-hashes.json"

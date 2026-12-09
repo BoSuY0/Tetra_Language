@@ -28,12 +28,12 @@ This path uses existing release-covered examples and avoids claiming future
 After the single-file hello flow, use the T4 project example:
 
 ```sh
-./tetra check examples/projects/hello_t4
-./tetra build examples/projects/hello_t4
+./tetra check examples/cli/projects/hello_t4
+./tetra build examples/cli/projects/hello_t4
 ```
 
 Then use `./tetra run`, `./tetra test`, or `./tetra doc` for execution,
 test discovery, or generated API docs.
 
-The project root is `examples/projects/hello_t4/Capsule.t4`, and the entry source
-is `examples/projects/hello_t4/src/main.t4`.
+The project root is `examples/cli/projects/hello_t4/Capsule.t4`, and the entry source
+is `examples/cli/projects/hello_t4/src/main.t4`.

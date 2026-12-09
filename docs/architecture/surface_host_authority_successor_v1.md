@@ -66,9 +66,9 @@ external_publication_authorized=false
 <!-- BEGIN SURFACE_HOST_AUTHORITY_REPAIR_ROWS_V1 -->
 ```text
 AUTHORITY	predecessor_replay	recursive_current_root	immutable_v109_content_rows
-V1-050	output:compiler/internal/buildruntime/execkernel/surface_host_launcher.go	absent	V1-050
+V1-050	output:compiler/runtime/buildruntime/execkernel/surface_host_launcher.go	absent	V1-050
 V1-075	input:docs/architecture/surface_host_capability_bootstrap_v1.md	absent	read
-V1-075	input:compiler/internal/buildruntime/execkernel/surface_host_launcher.go	producer:V1-041	producer:V1-050
+V1-075	input:compiler/runtime/buildruntime/execkernel/surface_host_launcher.go	producer:V1-041	producer:V1-050
 V1-075	command:integration	positional_report	--report-dir
 V1-075	detail:native_topology	fd3_fd4_ticket_fd5_elf	TD-010C_capability_adoption
 ```

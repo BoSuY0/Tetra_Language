@@ -1,0 +1,50 @@
+module examples.cli.platforms.wasi_commands
+
+import lib.sys.wasi as wasi
+
+func contains(length: i32, marker: borrow String) -> Bool
+uses io:
+    var offset = 0
+    while offset + marker.len <= length:
+        var match_count = 0
+        for byte in marker:
+            if wasi.byte_at((offset + match_count) as u32) != byte as i32:
+                break
+            match_count += 1
+        if match_count == marker.len:
+            return true
+        offset += 1
+    return false
+
+func main() -> i32
+uses io:
+    if !contains(wasi.load_args(), "known-argument"):
+        return 1
+    if !contains(wasi.load_env(), "TETRA_WASI_SMOKE=known"):
+        return 2
+    if wasi.load_clock(0u32) != 8 || wasi.byte_at(8u32) >= 0:
+        return 3
+    var index = 0u32
+    var clock_value = 0
+    while index < 8u32:
+        clock_value = clock_value | wasi.byte_at(index)
+        index += 1u32
+    if clock_value == 0:
+        return 4
+    let file = wasi.open_read(3u32, "input.txt")
+    if file < 0:
+        return 5
+    let file_bytes = wasi.read(file as u32, 128u32)
+    if file_bytes != 10 || !contains(file_bytes, "phase8-io"):
+        return 6
+    if wasi.close(file as u32) != 0:
+        return 7
+    let output = wasi.open_write(3u32, "output.txt")
+    if output < 0:
+        return 8
+    if wasi.write_text(output as u32, "phase8-ok\n") != 10:
+        return 9
+    if wasi.close(output as u32) != 0:
+        return 10
+    print("Tetra WASI files, args, env and clock OK\n")
+    return 0

@@ -39,7 +39,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../../.." && pwd)"
 cd "$repo_root"
 
-cmd=(go run ./tools/cmd/validate-surface-claims --root "$repo_root")
+cmd=(go run ./tools/cmd/repo validate-surface-claims --root "$repo_root")
 if [[ -n "$report_dir" ]]; then
 	cmd+=(--report-dir "$report_dir")
 fi

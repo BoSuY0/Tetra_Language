@@ -34,9 +34,9 @@ bytes. It keeps the plan member as Markdown. The V1-002 implementation
 canonicalizes these five source outputs:
 
 - `docs/contracts/release/canonical-paths.schema.json`
-- `docs/contracts/release/canonical-paths.v1.json`
+- `docs/schemas/release/canonical-paths.v1.json`
 - `docs/contracts/release/v1-scope.schema.json`
-- `docs/contracts/release/v1-scope.v1.json`
+- `docs/schemas/release/v1-scope.v1.json`
 - `docs/generated/manifest.json`
 
 V102 adds one exact V1-002 negative contract for JSON representation drift. It

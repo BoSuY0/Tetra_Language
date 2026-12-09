@@ -48,7 +48,7 @@ func TestNoWrapperCompilerTestDirectoriesHaveReadmes(t *testing.T) {
 
 func TestNoWrapperToolAndExampleDirectoriesHaveReadmes(t *testing.T) {
 	assertChildDirectoriesHaveReadmes(t, "tools/validators")
-	assertChildDirectoriesHaveReadmes(t, "examples/smoke")
+	assertChildDirectoriesHaveReadmes(t, "examples/cli/smoke")
 }
 
 func assertChildDirectoriesHaveReadmes(t *testing.T, parentRel string) {
@@ -173,7 +173,7 @@ func TestNoWrapperCompilerRootTestsAreDocumentedExceptions(t *testing.T) {
 		"compiler_release_tree_shake_test.go":        true,
 		"compiler_runtime_object_security_test.go":   true,
 		"compiler_surface_inspector_release_test.go": true,
-		"compiler_surface_v2_runtime_test.go":        true,
+		"compiler_surface_runtime_test.go":           true,
 		"compiler_surface_web_dev_session_test.go":   true,
 		"compiler_examples_microservices_test.go":    true,
 		"compiler_external_test.go":                  true,
@@ -198,7 +198,7 @@ func TestNoWrapperCompilerRootTestsAreDocumentedExceptions(t *testing.T) {
 		"filesystem_runtime_test.go":                 true,
 		"first_class_callables_coverage_test.go":     true,
 		"formal_core_v1_test.go":                     true,
-		"full_v1_feature_ledger_test.go":             true,
+		"full_feature_ledger_test.go":                true,
 		"fuzz_property_differential_v1_test.go":      true,
 		"fuzz_suite_test.go":                         true,
 		"link_object_contract_test.go":               true,
@@ -288,7 +288,7 @@ func TestNoWrapperCompilerRootTestsAreDocumentedExceptions(t *testing.T) {
 		"compiler_p68_source_witness_v3_test.go": true,
 
 		// This test needs package-private compiler APIs: authenticated link fixtures.
-		"compiler_standalone_static_v2_e2e_test.go": true,
+		"compiler_standalone_static_e2e_test.go": true,
 
 		// This test needs package-private compiler APIs: Auto route and object closure.
 		"memory_runtime_auto_test.go": true,

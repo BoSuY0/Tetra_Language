@@ -489,7 +489,7 @@
       }
     },
     {
-      "package": "./compiler/internal/actorsrt",
+      "package": "./compiler/runtime/actorsrt",
       "test": "TestRemoteMonitorTwoProcessRuntimeV1",
       "reason": "two-process smoke owns the FIFO environment",
       "when": {
@@ -500,7 +500,7 @@
       }
     },
     {
-      "package": "./compiler/internal/backend/wasm32_web",
+      "package": "./compiler/codegen/backend/wasm32_web",
       "test": "TestBrowserSurfaceHostV2RendersCanonicalPixelsOnRealWebGPUAdapter",
       "reason": "set TETRA_REAL_WEBGPU_E2E=1 to require a usable real Chromium WebGPU adapter",
       "when": {
@@ -512,7 +512,7 @@
       }
     },
     {
-      "package": "./compiler/internal/backend/wasm32_web",
+      "package": "./compiler/codegen/backend/wasm32_web",
       "test": "TestBrowserSurfaceHostV2RendersMixedResourceLayerPixelsOnRealWebGPUAdapter",
       "reason": "set TETRA_REAL_WEBGPU_E2E=1 to require a usable real Chromium WebGPU adapter",
       "when": {
@@ -524,7 +524,7 @@
       }
     },
     {
-      "package": "./compiler/internal/buildnative",
+      "package": "./compiler/driver/buildnative",
       "test": "TestSurfaceHostV2LinuxDiscoversAndGreetsRealATSPIBus",
       "reason": "session D-Bus is unavailable",
       "when": {
@@ -532,7 +532,7 @@
       }
     },
     {
-      "package": "./compiler/internal/buildnative",
+      "package": "./compiler/driver/buildnative",
       "test": "TestSurfaceHostV2LinuxRealWaylandWindowLifecycle",
       "reason": "real Wayland compositor is unavailable",
       "when": {
@@ -540,7 +540,7 @@
       }
     },
     {
-      "package": "./compiler/internal/buildnative",
+      "package": "./compiler/driver/buildnative",
       "test": "TestSurfaceHostV2LinuxRealWaylandWindowLifecycle",
       "reason": "real Wayland compositor is unavailable",
       "when": {
@@ -551,7 +551,7 @@
       }
     },
     {
-      "package": "./compiler/internal/buildnative",
+      "package": "./compiler/driver/buildnative",
       "test": "TestSurfaceHostV2LinuxRealWaylandWindowLifecycle",
       "reason": "real Wayland compositor is unavailable",
       "when": {
@@ -562,7 +562,7 @@
       }
     },
     {
-      "package": "./compiler/internal/buildnative",
+      "package": "./compiler/driver/buildnative",
       "test": "TestSurfaceHostV2LinuxServesCanonicalATSPIChildTopology",
       "reason": "session D-Bus is unavailable",
       "when": {
@@ -570,7 +570,7 @@
       }
     },
     {
-      "package": "./compiler/internal/buildnative",
+      "package": "./compiler/driver/buildnative",
       "test": "TestSurfaceHostV2LinuxServesRealATSPIAccessibleRoot",
       "reason": "session D-Bus is unavailable",
       "when": {
@@ -578,7 +578,7 @@
       }
     },
     {
-      "package": "./compiler/internal/runtimeobjecttrustvalidate",
+      "package": "./compiler/runtime/runtimeobjecttrustvalidate",
       "test": "TestRuntimeObjectManifestV1WritesDisposableCLIProbeBinaries",
       "reason": "set TETRA_RTM_DISPOSABLE_PROBE_DIR for an isolated CLI probe",
       "when": {
@@ -3014,7 +3014,7 @@
       "validator": "none",
       "owner": "scripts/ci/test.sh",
       "command_lines": [
-        "CGO_ENABLED=1 go test -json ./compiler ./compiler/tests/memory \\",
+        "CGO_ENABLED=1 go test -json ./compiler/driver ./compiler/tests/memory \\",
         "  -run <cgo-pattern> -count=1 -timeout=10m"
       ],
       "cases": [
@@ -3114,7 +3114,7 @@
         "  reports=\"$reports:$report/$triple-fuzz.json\"",
         "  targets+=(--target \"linux-$triple:$reports\")",
         "done",
-        "go run -buildvcs=false ./tools/cmd/validate-linux-native-targets \\",
+        "go run -buildvcs=false ./tools/cmd/repo validate-linux-native-targets \\",
         "  --suites-only --targets \"$report/targets.json\" \"${targets[@]}\" \\",
         "  --pending 'x86 island free executable smoke' \\",
         "  --pending 'x86 actor-state self-host runtime smoke' \\",

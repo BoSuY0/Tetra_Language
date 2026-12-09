@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 )
 
 const validationSchema = "tetra.test.build-validation.v1"

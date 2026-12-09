@@ -248,7 +248,7 @@ report-off/report-on comparisons. All 24 report comparisons pass in that same-ho
 
 Passing `--matrix representative` selects the current real-source representative Linux x64-first
 matrix. It builds
-`examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra` as a report-off/on
+`examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra` as a report-off/on
 pair with five samples when requested. Each sample copies the entry source into the bundle-local
 `src/` project root and uses the repository root only as a dependency root, so measured compiler
 cache state is sample-local and removed before the bundle is finalized. Scenario summaries and

@@ -81,9 +81,9 @@ Observed repository state:
   `9459b7170654c7a8b332e2cdb2a9aa4f14b8c2b15f142c3366a020b233e14121`;
 - external contextual worktree HEAD:
   `383384adc0589d7535fc1e236620b72fdf87bc1b`;
-- `compiler/internal/islandkernel/kernel.go` SHA-256:
+- `compiler/runtime/islandkernel/kernel.go` SHA-256:
   `ddf724d09e1d7664038862826c824fc967e3b6f4f97e406e5ab79aec1a238094`;
-- `compiler/internal/actorsrt/actorsrt_core.go` SHA-256:
+- `compiler/runtime/actorsrt/actorsrt_core.go` SHA-256:
   `09e155e55a1e3b1a0f1ac2f533538f7e1191138194faaf756addbb083338bf40`.
 
 Ancillary-receive semantics were checked against Linux commit
@@ -122,8 +122,8 @@ evidence.
 
 ## 3. Current observed state
 
-- No `compiler/internal/buildruntime/execkernel/` implementation exists.
-- `compiler/internal/islandkernel/` is a semantic Memory Islands policy engine,
+- No `compiler/runtime/buildruntime/execkernel/` implementation exists.
+- `compiler/runtime/islandkernel/` is a semantic Memory Islands policy engine,
   not a physical executor.
 - Current Surface worker paths do not provide immutable plans with proven
   disjoint writes.

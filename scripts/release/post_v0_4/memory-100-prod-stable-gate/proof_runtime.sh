@@ -11,24 +11,24 @@ memory100_copy_proof_store_summary() {
 memory100_write_proof_transition_report() {
   proof_stable_hash_evidence="StableHash includes semantic dominance/lifetime/epoch/"
   proof_stable_hash_evidence+="invalidation/consumer fields and stale semantic mutation is blocked."
-  proof_stable_hash_test="go test ./compiler/internal/proof"
+  proof_stable_hash_test="go test ./compiler/ir/proof"
   proof_stable_hash_test+=" -run TestProofStoreRejectsStaleStableHashForSemanticFields -count=1"
-  proof_translation_test="go test ./compiler"
+  proof_translation_test="go test ./compiler/driver"
   proof_translation_test+=" -run TestP23TranslationValidationV2CoversSupported"
   proof_translation_test+="OptimizerSubset -count=1"
   proof_translation_evidence="translation validation compares proof facts and preserves"
   proof_translation_evidence+=" supported bounds proof evidence."
-  proof_missing_id_test="go test ./compiler/internal/validation"
+  proof_missing_id_test="go test ./compiler/ir/validation"
   proof_missing_id_test+=" -run TestValidateTranslationRejectsMissingProofIDAfterTransform -count=1"
   proof_missing_id_evidence="missing proof id after transform is rejected"
   proof_missing_id_evidence+=" and requires recheck before unchecked use."
   proof_invalidates_evidence="optimizer proof rules require invalidated bounds facts to be declared,"
   proof_invalidates_evidence+=" and consumers must recheck before reuse."
-  proof_lowering_test="go test ./compiler/internal/plir ./compiler/internal/lower"
+  proof_lowering_test="go test ./compiler/ir/plir ./compiler/ir/lower"
   proof_lowering_test+=" -run 'Proof|Invalidates|Unchecked' -count=1"
   proof_lowering_evidence="lowering refines live bounds proof use into"
   proof_lowering_evidence+=" proof-tagged unchecked load metadata."
-  proof_store_ref_test="go test ./compiler/internal/validation ./compiler/internal/proof"
+  proof_store_ref_test="go test ./compiler/ir/validation ./compiler/ir/proof"
   proof_store_ref_test+=" -run 'UnknownLiveProof|MissingProofID|ProofStoreRejectsMissingProofID'"
   proof_store_ref_test+=" -count=1"
   proof_store_ref_evidence="new proof use requires a proof store reference"
@@ -46,8 +46,8 @@ memory100_write_proof_transition_report() {
       "evidence": "$(json_escape "$proof_stable_hash_evidence")",
       "consumer_action": "blocked_by_proof_store_validate_recheck_required",
       "source_artifacts": [
-        "compiler/internal/proof/term.go",
-        "compiler/internal/proof/validate_test.go"
+        "compiler/ir/proof/term.go",
+        "compiler/ir/proof/validate_test.go"
       ],
       "tests": ["$(json_escape "$proof_stable_hash_test")"]
     },
@@ -55,11 +55,11 @@ memory100_write_proof_transition_report() {
       "name": "bounds_proof_preserved_through_translation",
       "transition": "preserved",
       "evidence": "$(json_escape "$proof_translation_evidence")",
-      "before_artifact": "compiler/compiler_evidence_gates.go",
-      "after_artifact": "compiler/compiler_suite_test.go",
+      "before_artifact": "compiler/driver/compiler_evidence_gates.go",
+      "after_artifact": "compiler/driver/compiler_suite_test.go",
       "source_artifacts": [
-        "compiler/compiler_evidence_gates.go",
-        "compiler/compiler_suite_test.go"
+        "compiler/driver/compiler_evidence_gates.go",
+        "compiler/driver/compiler_suite_test.go"
       ],
       "tests": ["$(json_escape "$proof_translation_test")"]
     },
@@ -68,7 +68,7 @@ memory100_write_proof_transition_report() {
       "transition": "requires_recheck",
       "evidence": "$(json_escape "$proof_missing_id_evidence")",
       "consumer_action": "recheck_or_block_unchecked_bounds_use",
-      "source_artifacts": ["compiler/internal/validation/validation_test.go"],
+      "source_artifacts": ["compiler/ir/validation/validation_test.go"],
       "tests": ["$(json_escape "$proof_missing_id_test")"]
     },
     {
@@ -77,20 +77,20 @@ memory100_write_proof_transition_report() {
       "evidence": "$(json_escape "$proof_invalidates_evidence")",
       "consumer_action": "recheck_required_before_consuming_invalidated_bounds_proof",
       "source_artifacts": [
-        "compiler/internal/opt/opt_core.go",
-        "compiler/internal/opt/opt_suite_test.go"
+        "compiler/opt/passes/opt_core.go",
+        "compiler/opt/passes/opt_suite_test.go"
       ],
-      "tests": ["go test ./compiler/internal/opt -run 'Manager|Optimization' -count=1"]
+      "tests": ["go test ./compiler/opt/passes -run 'Manager|Optimization' -count=1"]
     },
     {
       "name": "lowering_refines_bounds_proof_use",
       "transition": "refined",
       "evidence": "$(json_escape "$proof_lowering_evidence")",
-      "before_artifact": "compiler/internal/plir/plir_test/plir_test.go",
-      "after_artifact": "compiler/internal/lower/lower_suite_test.go",
+      "before_artifact": "compiler/ir/plir/plir_test/plir_test.go",
+      "after_artifact": "compiler/ir/lower/lower_suite_test.go",
       "source_artifacts": [
-        "compiler/internal/plir/plir_test/plir_test.go",
-        "compiler/internal/lower/lower_suite_test.go"
+        "compiler/ir/plir/plir_test/plir_test.go",
+        "compiler/ir/lower/lower_suite_test.go"
       ],
       "tests": ["$(json_escape "$proof_lowering_test")"]
     },
@@ -98,10 +98,10 @@ memory100_write_proof_transition_report() {
       "name": "new_proof_requires_store_reference",
       "transition": "new",
       "evidence": "$(json_escape "$proof_store_ref_evidence")",
-      "after_artifact": "compiler/internal/validation/validation_test.go",
+      "after_artifact": "compiler/ir/validation/validation_test.go",
       "source_artifacts": [
-        "compiler/internal/validation/validation_test.go",
-        "compiler/internal/proof/validate_test.go"
+        "compiler/ir/validation/validation_test.go",
+        "compiler/ir/proof/validate_test.go"
       ],
       "tests": ["$(json_escape "$proof_store_ref_test")"]
     }
@@ -117,11 +117,11 @@ PROOFTRANSITION
 memory100_write_runtime_memory_contract() {
   runtime_linux_evidence="linux-x64 runtime hardening and runtimeabi memory evidence"
   runtime_linux_evidence+=" is covered by Memory100 gate."
-  runtime_linux_test="go test ./compiler"
+  runtime_linux_test="go test ./compiler/driver"
   runtime_linux_test+=" -run 'RuntimeHardening|RuntimeAllocation|RawPointerBoundsABI"
   runtime_linux_test+="|ActorRuntimeProductionBoundary|OOM|Stack|Allocator|Region'"
   runtime_linux_test+=" -count=1"
-  runtime_validator_test="go test ./tools/cmd/validate-memory-100-prod-stable"
+  runtime_validator_test="go test ./tools/internal/repocmd/validate-memory-100-prod-stable"
   runtime_validator_test+=" -run RuntimeMemory -count=1"
   runtime_wasi_evidence="wasm32-wasi remains artifact/runtime tiered and is not"
   runtime_wasi_evidence+=" Memory100 production-host-runtime evidence."
@@ -149,8 +149,8 @@ memory100_write_runtime_memory_contract() {
       "evidence": "$(json_escape "$runtime_linux_evidence")",
       "source_artifacts": [
         "memory-production/targets.json",
-        "compiler/compiler_evidence_gates.go",
-        "compiler/internal/runtimeabi/runtimeabi_test/runtimeabi_test.go"
+        "compiler/driver/compiler_evidence_gates.go",
+        "compiler/runtime/runtimeabi/runtimeabi_test/runtimeabi_test.go"
       ],
       "tests": ["$(json_escape "$runtime_linux_test")"],
       "non_claims": [

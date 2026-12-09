@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/frontend/syntax"
 )
 
 func TestFormatSourceInlineCommentsPreserveSemanticsAndPlacement(t *testing.T) {

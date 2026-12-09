@@ -123,16 +123,16 @@ shapes=(
 )
 
 declare -A sources
-sources["command-palette"]="examples/surface/reference_core/surface_reference_command_palette.tetra"
-sources["settings"]="examples/surface/reference_core/surface_reference_settings.tetra"
-sources["dashboard"]="examples/surface/reference_core/surface_reference_dashboard.tetra"
-sources["editor-shell"]="examples/surface/reference_core/surface_reference_editor_shell.tetra"
-sources["file-manager"]="examples/surface/reference_core/surface_reference_file_manager.tetra"
-sources["dialog-notification"]="examples/surface/reference_core/surface_reference_dialog_notification.tetra"
-sources["localized-form"]="examples/surface/reference_forms/surface_reference_localized_form.tetra"
-sources["accessibility-form"]="examples/surface/reference_forms/surface_reference_accessibility_form.tetra"
-sources["multi-window-notes"]="examples/surface/reference_forms/surface_reference_multi_window_notes.tetra"
-sources["migration"]="examples/surface/reference_forms/surface_reference_migration.tetra"
+sources["command-palette"]="examples/apps/surface/reference_core/surface_reference_command_palette.tetra"
+sources["settings"]="examples/apps/surface/reference_core/surface_reference_settings.tetra"
+sources["dashboard"]="examples/apps/surface/reference_core/surface_reference_dashboard.tetra"
+sources["editor-shell"]="examples/apps/surface/reference_core/surface_reference_editor_shell.tetra"
+sources["file-manager"]="examples/apps/surface/reference_core/surface_reference_file_manager.tetra"
+sources["dialog-notification"]="examples/apps/surface/reference_core/surface_reference_dialog_notification.tetra"
+sources["localized-form"]="examples/apps/surface/reference_forms/surface_reference_localized_form.tetra"
+sources["accessibility-form"]="examples/apps/surface/reference_forms/surface_reference_accessibility_form.tetra"
+sources["multi-window-notes"]="examples/apps/surface/reference_forms/surface_reference_multi_window_notes.tetra"
+sources["migration"]="examples/apps/surface/reference_forms/surface_reference_migration.tetra"
 
 declare -A recipe_json
 recipe_json["command-palette"]='"region.panel","field.text","command.item","control.action"'

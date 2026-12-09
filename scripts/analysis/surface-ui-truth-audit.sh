@@ -196,22 +196,22 @@ run_check() {
 run_check "focused" "surface validators package" "$focused_log" \
   go test -buildvcs=false ./tools/validators/surface -count=1
 run_check "focused" "surface runtime validator package" "$focused_log" \
-  go test -buildvcs=false ./tools/cmd/validate-surface-runtime -count=1
+  go test -buildvcs=false ./tools/internal/repocmd/validate-surface-runtime -count=1
 run_check "focused" "surface release state validator package" "$focused_log" \
-  go test -buildvcs=false ./tools/cmd/validate-surface-release-state -count=1
+  go test -buildvcs=false ./tools/internal/repocmd/validate-surface-release-state -count=1
 run_check "focused" "surface release script tests" "$focused_log" \
   go test -buildvcs=false ./tools/scriptstest -run \
     'TestReleaseSurface|TestCurrentSupportedSurface|TestCIWorkflowIncludesSurface|'\
 'TestSurface(Tree|Toolkit|Accessibility)' -count=1
 
 run_check "validators" "wasm imports validator package" "$validators_log" \
-  go test -buildvcs=false ./tools/cmd/validate-wasm-imports -count=1
+  go test -buildvcs=false ./tools/internal/repocmd/validate-wasm-imports -count=1
 run_check "validators" "artifact hashes validator package" "$validators_log" \
-  go test -buildvcs=false ./tools/cmd/validate-artifact-hashes -count=1
+  go test -buildvcs=false ./tools/internal/repocmd/validate-artifact-hashes -count=1
 run_check "validators" "manifest validation" "$validators_log" \
-  go run -buildvcs=false ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+  go run -buildvcs=false ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
 run_check "validators" "docs verification" "$validators_log" \
-  go run -buildvcs=false ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run -buildvcs=false ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 
 run_check "surface-gate" "api stability gate" "$gates_log" \
   bash scripts/release/surface/api-stability-gate.sh --report-dir \

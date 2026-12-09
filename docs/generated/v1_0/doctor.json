@@ -36,12 +36,12 @@
       "detail": "found"
     },
     {
-      "name": "compiler/selfhostrt/actors_sysv.tetra",
+      "name": "runtime/selfhost/actors_sysv.tetra",
       "status": "pass",
       "detail": "found"
     },
     {
-      "name": "compiler/selfhostrt/actors_win64.tetra",
+      "name": "runtime/selfhost/actors_win64.tetra",
       "status": "pass",
       "detail": "found"
     },

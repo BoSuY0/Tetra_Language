@@ -104,8 +104,8 @@ sha256_file() {
   sha256sum "$1" | awk '{print "sha256:" $1}'
 }
 
-source_path="examples/surface/reference_forms/surface_reference_migration.tetra"
-widgets_smoke_path="examples/core/surface_app/core_widgets_smoke.tetra"
+source_path="examples/apps/surface/reference_forms/surface_reference_migration.tetra"
+widgets_smoke_path="examples/cli/core/surface_app/core_widgets_smoke.tetra"
 reference_app="migration"
 linux_binary="$work_dir/build/surface-reference-migration-linux-x64"
 widgets_binary="$work_dir/build/core-widgets-smoke-linux-x64"
@@ -283,11 +283,11 @@ cat >"$report_path" <<JSON
 }
 JSON
 
-go run ./tools/cmd/validate-surface-widget-migration --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-widget-migration --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface widget migration report: $report_path"

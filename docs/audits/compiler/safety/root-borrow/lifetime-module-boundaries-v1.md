@@ -110,8 +110,8 @@ GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run \
   'InterfaceOnlyMode.*(Borrowed|Resource|Region|Tampered)|BuildRejectsInterface|'\
 'BuildInterfaceOnlyModeAllowsT4I|'\
 'BuildInterfaceOnlyModeRejectsTamperedBorrowedReturnLifetimeMetadata' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/t4iface -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/module -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/sema/t4iface -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/frontend/module -run \
   'T4Interface|Tampered|Hash' -count=1
 ```
 
@@ -121,10 +121,10 @@ Final hygiene evidence:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics \
-  ./compiler/internal/module ./compiler -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest \
+  ./compiler/frontend/module ./compiler -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo verify-docs --manifest \
   docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-manifest --manifest \
   docs/generated/manifest.json
 git diff --check
 graphify update .

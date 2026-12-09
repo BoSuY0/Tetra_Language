@@ -4,7 +4,7 @@ Status: full production scope contract. Phase 9 uses a separate Linux x86-64
 [local promotion checklist](../../checklists/v1_0_release_gate.md). A local `v1.0.0` pass
 does not close the production claims in this contract.
 
-The executable A0 row set is `docs/contracts/release/v1-scope.v1.json`; its closed schema is
+The executable A0 row set is `docs/schemas/release/v1-scope.v1.json`; its closed schema is
 `docs/contracts/release/v1-scope.schema.json`. The registry binds every row below to one typed
 requirement, owner, source anchor, gate, artifact, target tier, and residual nonclaim. Its authority
 status is `DECIDED`: a person name, reviewer field, or prose value such as `approved` cannot replace
@@ -15,7 +15,7 @@ recorded in `docs/release/v1_0/v1_0_scope_decisions.md`. This specification
 defines the detailed feature contract; the decision record controls disputed
 scope and target-tier vocabulary.
 
-The local release command is `bash scripts/release/v1_0/gate.sh`. The
+The local release command is `bash scripts/release/gate.sh`. The
 `--external-evidence` lane retains the wider signoff checks. The release checklist is
 `docs/checklists/v1_0_release_gate.md`. The handoff for wider signoff is
 `docs/release/v1_0/v1_0_final_handoff.md`.
@@ -34,13 +34,13 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   - Decision: Required.
   - Evidence: Flow-only scan and formatter check over release source roots.
   - Gates:
-    - `go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt`
-    - `./tetra fmt --check examples lib __rt compiler/selfhostrt`
+    - `go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost`
+    - `./tetra fmt --check examples lib __rt runtime/selfhost`
   - Owner: frontend agent.
 - Parser and diagnostics for supported Flow forms:
   - Decision: Required.
   - Evidence: frontend parser/diagnostic tests and docs verification.
-  - Gate: `go test ./compiler/internal/frontend/... -count=1`.
+  - Gate: `go test ./compiler/frontend/syntax/... -count=1`.
   - Owner: frontend agent.
 - Function-type/callable Level 0 MVP boundary:
   - Decision: required as constrained MVP.
@@ -52,7 +52,7 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   - Decision: experimental until promoted.
   - Evidence: symbol-backed non-capturing callable expansion stays labeled.
   - Gate terms: `Closure`, `FunctionType`, `Callable`.
-  - Docs gate: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
+  - Docs gate: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
   - Owner: frontend/semantics/docs agents.
 - Callable Level 2 captured closure and escape model:
   - Decision: planned/experimental.
@@ -115,7 +115,7 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   - Decision: Required.
   - Evidence: specs, module effect metadata audit, and diagnostic shape tests.
   - Gate terms: `Unsafe`, `Capability`, `Effect`, `Privacy`, `Consent`, `Mem`.
-  - Extra gate: `go test ./tools/cmd/validate-diagnostic/... -count=1`.
+  - Extra gate: `go test ./tools/internal/repocmd/validate-diagnostic/... -count=1`.
   - Owner: safety/tooling agent.
 - Privacy, consent, and budget contract:
   - Decision: required as static v1 MVP.
@@ -150,7 +150,7 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
     `benchmark-rust-c-parity.json`, `runtime-stress-invariants.json`, `artifact-hashes.json`, and
     `final-readiness.json` report from one fresh same-head run.
   - Gate:
-    `bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir <report-dir>`.
+    `bash scripts/release/native-actor-platform-linux-x64-gate.sh --report-dir <report-dir>`.
   - Final verdict: `TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE`.
   - Non-goals: full Erlang/OTP replacement, exactly-once messaging, distributed pointer zero-copy,
     highly available consensus control plane, formal race/liveness proof, and non-Linux distributed
@@ -165,7 +165,7 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   - Decision: required as metadata UI surface.
   - Evidence: UI specs/tests plus native shell sidecar and web smoke evidence.
   - Gate terms: `UI`, `View`, `State`, `Style`, `Accessibility`, `NativeShell`.
-  - Extra gates: `bash scripts/release/v1_0/web-smoke.sh`.
+  - Extra gates: `bash scripts/release/web-smoke.sh`.
   - Extra gate: `./tetra smoke --target linux-x64 --run=false`.
   - Owner: UI agent.
 
@@ -182,13 +182,13 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   - Decision: Required.
   - Evidence: idempotence and comment-preservation coverage.
   - Gate terms: `Format`, `Formatter`, `Comment`.
-  - Extra gate: `./tetra fmt --check examples lib __rt compiler/selfhostrt`.
+  - Extra gate: `./tetra fmt --check examples lib __rt runtime/selfhost`.
   - Owner: tooling agent.
 - Docs manifest, doctests, and generated API docs:
   - Decision: Required.
   - Evidence: manifest validation, docs verification, and API docs validation.
-  - Gate: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
-  - Extra gate: `go run ./tools/cmd/validate-api-docs --docs <generated-docs>`.
+  - Gate: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
+  - Extra gate: `go run ./tools/cmd/repo validate-api-docs --docs <generated-docs>`.
   - Owner: docs agent.
 - JSON diagnostics, test reports, target reports, doctor reports, and smoke reports:
   - Decision: Required.
@@ -198,8 +198,8 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
 - LSP stdio baseline:
   - Decision: Required.
   - Evidence: LSP validator and transcript coverage.
-  - Gate: `go test ./tools/cmd/validate-lsp-stdio/...`.
-  - Extra gate: `go test ./tools/cmd/validate-lsp-smoke/... -count=1`.
+  - Gate: `go test ./tools/internal/repocmd/validate-lsp-stdio/...`.
+  - Extra gate: `go test ./tools/internal/repocmd/validate-lsp-smoke/... -count=1`.
   - Owner: LSP agent.
 - Local Eco package lifecycle:
   - Decision: Required.
@@ -213,7 +213,7 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
 
 Every mandatory v1 feature row must map to a fresh command result and a concrete artifact path
 before the release checklist can close. Paths below are the expected archive locations under the
-same `<report-dir>` used by `bash scripts/release/v1_0/gate.sh --external-evidence`.
+same `<report-dir>` used by `bash scripts/release/gate.sh --external-evidence`.
 
 - Frontend:
   - Feature rows: Flow syntax, parser diagnostics, formatter, callable/capsule.
@@ -253,9 +253,9 @@ same `<report-dir>` used by `bash scripts/release/v1_0/gate.sh --external-eviden
 - `windows-x64`: build-only cross-target smoke.
   - Evidence: `./tetra smoke --target windows-x64 --run=false --report <path>`.
 - `wasm32-wasi`: artifact/import preflight plus WASI runner smoke.
-  - Evidence: `bash scripts/release/v1_0/wasi-smoke.sh --report <path>`.
+  - Evidence: `bash scripts/release/wasi-smoke.sh --report <path>`.
 - `wasm32-web`: artifact/import preflight plus browser runtime smoke.
-  - Evidence: `bash scripts/release/v1_0/web-smoke.sh --report <path>`.
+  - Evidence: `bash scripts/release/web-smoke.sh --report <path>`.
 
 ## Explicitly Post-v1 Unless Promoted By Review
 

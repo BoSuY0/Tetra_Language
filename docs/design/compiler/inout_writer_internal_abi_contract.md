@@ -243,7 +243,7 @@ Rules:
 
 ## 7. Backend And Report Integration Plan
 
-Machine recognition should live in `compiler/internal/machine`.
+Machine recognition should live in `compiler/codegen/machine`.
 
 Implementation direction:
 
@@ -259,12 +259,12 @@ Implementation direction:
   reject unaccepted multi-slot calls instead of asking the generic call ABI to
   handle them.
 
-x64 emission should live in `compiler/internal/backend/x64core`.
+x64 emission should live in `compiler/codegen/backend/x64core`.
 
 Implementation direction:
 
-- Do not change `compiler/internal/backend/x64abi/sysv_unix.go` or
-  `compiler/internal/backend/x64abi/win64.go` to accept public multi-slot
+- Do not change `compiler/codegen/backend/x64abi/sysv_unix.go` or
+  `compiler/codegen/backend/x64abi/win64.go` to accept public multi-slot
   returns.
 - Add direct x64core emission for accepted writer plans only.
 - Use existing target ABI parameter spilling (`abi.SpillParams`) and normal
@@ -272,7 +272,7 @@ Implementation direction:
 - Emit stores from the proven plan and return the scalar result in `RAX/EAX`.
 - Keep generic scalar call emission rejecting `RetSlots > 1`.
 
-Report integration should live in `compiler/internal/buildreports/backend.go`.
+Report integration should live in `compiler/driver/buildreports/backend.go`.
 
 Implementation direction:
 
@@ -368,7 +368,7 @@ Fresh Tier 1 and validator expectations:
 Use narrow packets. Do not land a broad generic ABI patch.
 
 1. P80 should add target-neutral RED tests for the reusable internal writer
-   contract in `compiler/internal/machine`. Safest first packet:
+   contract in `compiler/codegen/machine`. Safest first packet:
    `P80-inout-writer-helper-summary-recognizer-red-tests`.
 2. Implement the target-neutral helper plan for `helper-summary` only after the
    RED tests exist. This packet should not route x64 emission or buildreport

@@ -265,15 +265,15 @@ record_step_json() {
 
 fuzz_inventory_roots=(
   "cli/cmd/tetra/testdata/fuzz"
-  "compiler/internal/frontend/testdata/fuzz"
-  "compiler/internal/httprt/testdata/fuzz"
-  "compiler/internal/jsonrt/testdata/fuzz"
-  "compiler/internal/linker/linkcore/testdata/fuzz"
-  "compiler/internal/pgrt/testdata/fuzz"
+  "compiler/frontend/syntax/testdata/fuzz"
+  "compiler/runtime/httprt/testdata/fuzz"
+  "compiler/runtime/jsonrt/testdata/fuzz"
+  "compiler/link/linker/linkcore/testdata/fuzz"
+  "compiler/runtime/pgrt/testdata/fuzz"
   "compiler/tests/fuzz/testdata/fuzz"
   "internal/strictjson/testdata/fuzz"
   "internal/toon/testdata/fuzz"
-  "tools/cmd/validate-manifest/testdata/fuzz"
+  "tools/internal/repocmd/validate-manifest/testdata/fuzz"
 )
 
 count_fuzz_file() {
@@ -466,36 +466,36 @@ run_step() {
   fi
 }
 
-run_step "compiler-frontend-lexer" go test ./compiler/internal/frontend -run '^$' -fuzz=FuzzLexer \
+run_step "compiler-frontend-lexer" go test ./compiler/frontend/syntax -run '^$' -fuzz=FuzzLexer \
   "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "compiler-frontend-parser" go test ./compiler/internal/frontend -run '^$' \
+run_step "compiler-frontend-parser" go test ./compiler/frontend/syntax -run '^$' \
   -fuzz=FuzzParser "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "compiler-format" go test ./compiler/tests/fuzz -run '^$' \
   -fuzz=FuzzFormatSourceIdempotent "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "compiler-lowering" go test ./compiler/tests/fuzz -run '^$' \
   -fuzz=FuzzLoweringPipelineVerifiesIR "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "compiler-linker-linkcore" go test ./compiler/internal/linker/linkcore -run '^$' \
+run_step "compiler-linker-linkcore" go test ./compiler/link/linker/linkcore -run '^$' \
   -fuzz=FuzzLinkX64ObjectsDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "http-runtime" go test ./compiler/internal/httprt -run '^$' -fuzz=FuzzHTTPParseRequest \
+run_step "http-runtime" go test ./compiler/runtime/httprt -run '^$' -fuzz=FuzzHTTPParseRequest \
   "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "strict-json" go test ./internal/strictjson -run '^$' \
   -fuzz=FuzzStrictJSONValidate "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "json-runtime-string" go test ./compiler/internal/jsonrt -run '^$' \
+run_step "json-runtime-string" go test ./compiler/runtime/jsonrt -run '^$' \
   -fuzz=FuzzAppendStringProducesValidJSON "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "json-runtime-view" go test ./compiler/internal/jsonrt -run '^$' \
+run_step "json-runtime-view" go test ./compiler/runtime/jsonrt -run '^$' \
   -fuzz=FuzzParseValueView "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "toon-decoder" go test ./internal/toon -run '^$' \
   -fuzz=FuzzConvertTOONToJSON "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "toon-ordered-json" go test ./internal/toon -run '^$' \
   -fuzz=FuzzOrderedJSONParser "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "postgres-wire" go test ./compiler/internal/pgrt -run '^$' \
+run_step "postgres-wire" go test ./compiler/runtime/pgrt -run '^$' \
   -fuzz=FuzzReadFrameDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "validate-manifest" go test ./tools/cmd/validate-manifest -run '^$' -fuzz=. \
+run_step "validate-manifest" go test ./tools/internal/repocmd/validate-manifest -run '^$' -fuzz=. \
   "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "eco-capsule" go test ./cli/cmd/tetra -run '^$' -fuzz=FuzzParseCapsuleDoesNotPanic \
   "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "property-stress-regressions" go test ./internal/... ./compiler/... ./cli/... \
-  ./tools/cmd/validate-manifest -run 'Fuzz|Property|Stress' -count=1
+  ./tools/internal/repocmd/validate-manifest -run 'Fuzz|Property|Stress' -count=1
 
 if [[ "$failed" -ne 0 ]]; then
   write_crasher_inventory_json

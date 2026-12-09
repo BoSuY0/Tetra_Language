@@ -1,6 +1,0 @@
-const enabled = true
-
-func main() -> Int:
-    if enabled:
-        return 42
-    return 1

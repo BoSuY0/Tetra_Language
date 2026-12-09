@@ -497,7 +497,7 @@ func UIRuntimeEvidence(triple string) string {
 		return ("scripts/release/full_platform/macos-ui-runtime-smoke.sh --" +
 			"evidence <macos-target-host-report>")
 	case "wasm32-web":
-		return "scripts/release/v1_0/web-smoke.sh"
+		return "scripts/release/web-smoke.sh"
 	case "wasm32-wasi":
 		return "wasm32-wasi does not provide UI event dispatch runtime"
 	default:

@@ -16,7 +16,7 @@ claims without a target-specific row in
 
 ## Fact Ownership
 
-`compiler/internal/memoryfacts` owns the v0 fact vocabulary:
+`compiler/ir/memoryfacts` owns the v0 fact vocabulary:
 
 - source ids: value, function, site, source span, parent fact, lowered artifact;
 - classes: provenance, unsafe origin, borrow, escape, alias, storage;
@@ -61,7 +61,7 @@ does not claim universal generic wrapper tracking or a full Rust-like mutable al
 MPC-6 projects bounded function provenance/resource summaries. PLIR carries a checker-derived
 `FunctionSummary` with return ownership, supported region and resource return summaries,
 throws-resource summaries, declared effects, and the mutable-global touch bit.
-`compiler/internal/memoryfacts` also derives summary facts from PLIR operations such as return,
+`compiler/ir/memoryfacts` also derives summary facts from PLIR operations such as return,
 global store, actor send, task spawn, closure capture, unknown external call, moved parameter, and
 inout mutation. Safe summary rows remain `evidence_only`; unknown external calls, retained pointers,
 unknown unsafe returns, and unknown resource returns remain `conservative`. Allocation planning and

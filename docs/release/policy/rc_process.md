@@ -83,19 +83,19 @@ same-commit checks:
   - **Required evidence:** `./tetra version` and `./t version` output recorded before the gate runs.
 
 - **Check:** Deterministic generated docs
-  - **Required evidence:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+  - **Required evidence:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
     exit code and log.
 
 - **Check:** Diagnostic contract
-  - **Required evidence:** `go test ./tools/cmd/validate-diagnostic/... -count=1` exit code and
+  - **Required evidence:** `go test ./tools/internal/repocmd/validate-diagnostic/... -count=1` exit code and
     package summary.
 
 - **Check:** Reproducible builds
-  - **Required evidence:** `bash scripts/release/v1_0/reproducible-build.sh --report
+  - **Required evidence:** `bash scripts/release/reproducible-build.sh --report
     REPORT_DIR/artifacts/reproducible-build.json` plus validator result when available.
 
 - **Check:** Artifact hashes
-  - **Required evidence:** `go run ./tools/cmd/validate-artifact-hashes --manifest
+  - **Required evidence:** `go run ./tools/cmd/repo validate-artifact-hashes --manifest
     REPORT_DIR/artifacts/artifact-hashes.json` exit code and missing-artifact count.
 
 - **Check:** Flake reruns
@@ -113,7 +113,7 @@ version, report directory, target, or generated artifact state. Anti-patterns:
 
 - Copying a passing older release-gate row into a future `v1.0.0` handoff.
 - Citing `docs/generated/manifest.json` after changing compiler metadata but
-  before rerunning `go run ./tools/cmd/gen-manifest`.
+  before rerunning `go run ./tools/cmd/repo gen-manifest`.
 - Treating a build-only WASM smoke report as browser or WASI runner execution.
 - Marking a checklist row complete because a matching command passed in an older
   report archive.

@@ -27,13 +27,13 @@ func TestReleasePostV04CombinedProductionGateRunsOrderedLayerGates(t *testing.T)
 		`bash "$script_dir/memory-production-linux-x64-smoke.sh" --report-dir "$report_dir"`,
 		`bash "$script_dir/parallel-production-linux-x64-smoke.sh" --report-dir "$report_dir"`,
 		`bash "$script_dir/ui-production-runtime-linux-x64-smoke.sh" --report-dir "$report_dir"`,
-		("go run ./tools/cmd/validate-memory-production --report \"$repo" +
+		("go run ./tools/cmd/repo validate-memory-production --report \"$repo" +
 			"rt_dir/memory-production-linux-x64.json\""),
-		("go run ./tools/cmd/validate-parallel-production --report \"$re" +
+		("go run ./tools/cmd/repo validate-parallel-production --report \"$re" +
 			"port_dir/parallel-production-linux-x64.json\""),
-		("go run ./tools/cmd/validate-ui-production-runtime --report \"$" +
+		("go run ./tools/cmd/repo validate-ui-production-runtime --report \"$" +
 			"report_dir/ui-production-runtime-linux-x64.json\""),
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		`tetra.memory.production.v1`,
 		`tetra.parallel.production.v1`,

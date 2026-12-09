@@ -20,7 +20,7 @@ roadmap workflow.
 
 - `compiler/target/target.go`:
   `6d23346da0a10730cfe03f3a3472a1542af843e6f2df68b79e892f3b984a8878`.
-- `tools/cmd/validate-targets/main.go`:
+- `tools/internal/repocmd/validate-targets/main.go`:
   `4905ca0d87ec812917cafebd376044c47b6a741698f26b02dd5053e66e3d1efd`.
 - `docs/generated/manifest.json`:
   `dbe949c17a45fa7617c90376178d93dfa6a4dcb7ae63331cfe10a7e7d173942a`.
@@ -28,13 +28,13 @@ roadmap workflow.
   `641d8d5a46e4abe2344a68b9c34979894c4049b696e9ca989e8d0e6d61090d25`.
 - `docs/generated/v1_0/manifest.json`:
   `0a2f24e0741aee2b9db5f1a4e57be0fbf81a6495191908f78d4348f6cbe56954`.
-- `cli/cmd/tetra/tetra_lsp_smoke.go`:
+- `cli/internal/cmd/tetra_lsp_smoke.go`:
   `ebe4f763e2994898f65c3c37bc73849e9e6683c3cab95e13e840a32665254040`.
-- `cli/cmd/tetra/tetra_eco.go`:
+- `cli/internal/cmd/tetra_eco.go`:
   `1f7ca7b480d078b017910baf17e96100e8ed5e9c63a4e67cdf49682853ebffe5`.
 - `tools/internal/verifydocs/stdlib_docs.go`:
   `504a67e6142e29f37170b2578d76cbed5eaac2a4510c003251fa9fcf1b52a577`.
-- `compiler/internal/selfhostgate/selfhostgate.go`:
+- `compiler/driver/selfhostgate/selfhostgate.go`:
   `6fcfba5fe8afdbd25616946f74399555f2659c300802a2cd6ebea38cde777820`.
 - `docs/architecture/scalar_abi_v1.md` canonical source semantics:
   `c2b351cfd1e87f5bea6dfa312671d0a5b6fc09e0ac438df5d51d204ba5cde87e`;

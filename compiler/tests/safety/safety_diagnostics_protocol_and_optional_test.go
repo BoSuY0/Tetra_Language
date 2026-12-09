@@ -8,7 +8,7 @@ import (
 
 	compiler "tetra_language/compiler"
 
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestSafetyDiagnosticCodesForGenericProtocolRequirementOwnershipMismatch(

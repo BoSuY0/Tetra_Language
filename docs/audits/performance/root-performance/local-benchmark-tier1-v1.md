@@ -125,9 +125,9 @@ report_root="reports/benchmark-vnext-memory-baseline"
 report_dir="$report_root/tier1-native-memory-final"
 go run ./tools/cmd/validate-local-benchmark-tier1 \
   --report "$report_dir/report.json"
-go run ./tools/cmd/verify-docs \
+go run ./tools/cmd/repo verify-docs \
   --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-manifest \
+go run ./tools/cmd/repo validate-manifest \
   --manifest docs/generated/manifest.json
 git diff --check
 graphify update .

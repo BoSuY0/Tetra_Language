@@ -19,7 +19,7 @@ explicitly blocked until the production runtime exposes that sampler.
 
 ## Implemented Evidence
 
-- `compiler/internal/parallelrt/scheduler_model.go`
+- `compiler/runtime/parallelrt/scheduler_model.go`
   - `TypedMailbox` tracks queued, peak, reclaimed, requested, copied, and moved bytes.
   - `ActorMemoryDomainReport` includes evidence class/method, mailbox, message-pool, owned-region,
     backpressure, and nonclaim fields.
@@ -29,7 +29,7 @@ explicitly blocked until the production runtime exposes that sampler.
 - `compiler/cmd/parallelrt-evidence/main.go`
   - emits `tetra.parallelrt.prototype-evidence.v1` with benchmark prep rows and actor memory-domain
     reports.
-- `tools/cmd/parallel-production-smoke/main.go`
+- `tools/internal/repocmd/parallel-production-smoke/main.go`
   - parses the new evidence object, writes the raw artifact, and carries `actor_memory_domains` into
     the validated parallel production report.
 - `tools/validators/parallelprod/report.go`
@@ -60,9 +60,9 @@ actor-frame:
 ## Verification
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-actor-domain go test ./compiler/internal/parallelrt/... \
-  ./compiler/internal/actorsrt/... ./compiler/internal/actorsafety/... \
-  ./tools/validators/parallelprod/... ./tools/cmd/parallel-production-smoke -run \
+GOCACHE=$(pwd)/.cache/go-build-actor-domain go test ./compiler/runtime/parallelrt/... \
+  ./compiler/runtime/actorsrt/... ./compiler/runtime/actorsafety/... \
+  ./tools/validators/parallelprod/... ./tools/internal/repocmd/parallel-production-smoke -run \
   'Actor|MemoryDomain|Mailbox|Budget|Bytes|Backpressure|ZeroCopy|Claim' -count=1
 ```
 
@@ -71,9 +71,9 @@ Result: passed.
 Additional checks:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-actor-domain-tests go test ./compiler/internal/parallelrt/... \
-  ./tools/validators/parallelprod/... ./tools/cmd/parallel-production-smoke \
-  ./tools/cmd/validate-parallel-production -run \
+GOCACHE=$(pwd)/.cache/go-build-actor-domain-tests go test ./compiler/runtime/parallelrt/... \
+  ./tools/validators/parallelprod/... ./tools/internal/repocmd/parallel-production-smoke \
+  ./tools/internal/repocmd/validate-parallel-production -run \
   'Actor|MemoryDomain|Mailbox|Budget|Bytes|Backpressure|ZeroCopy|Claim|ValidateParallelProduction|'\
 'BuildReport|ParseParallelSchedulerEvidence' -count=1
 GOCACHE=$(pwd)/.cache/go-build-actor-domain-tests go run ./compiler/cmd/parallelrt-evidence

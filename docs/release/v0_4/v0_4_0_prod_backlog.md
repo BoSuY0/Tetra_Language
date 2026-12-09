@@ -36,7 +36,7 @@ Inputs:
 - `docs/release/v0_4_0_prod_gap_matrix.json`
 - `docs/release/v0_4_0_scope_decisions.md`
 - `docs/release/v0_4_0_scope_decisions.json`
-- `docs/spec/v0_4_scope.md`
+- `docs/spec/flow/v0_4_scope.md`
 
 Done when:
 
@@ -51,7 +51,7 @@ Verification:
 ```sh
 jq empty docs/release/v0_4_0_prod_gap_matrix.json
 jq empty docs/release/v0_4_0_scope_decisions.json
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 git diff --check
 ```
 
@@ -64,8 +64,8 @@ Primary impact areas:
 
 - `scripts/release/v0_4_0/gate.sh`
 - `tools/scriptstest/release_v040_gate_test.go`
-- `tools/cmd/validate-release-gate-summary`
-- `tools/cmd/validate-artifact-hashes`
+- `tools/internal/repocmd/validate-release-gate-summary`
+- `tools/internal/repocmd/validate-artifact-hashes`
 
 Done when:
 
@@ -84,10 +84,10 @@ Verification:
 
 ```sh
 bash scripts/release/v0_4_0/gate.sh --report-dir <report-dir>
-go run ./tools/cmd/validate-release-gate-summary --summary <report-dir>/summary.json --report-dir \
+go run ./tools/cmd/repo validate-release-gate-summary --summary <report-dir>/summary.json --report-dir \
   <report-dir> --expected-version v0.4.0 --expected-artifact tetra.release.v0_4_0.gate-report.v1 \
   --expected-command 'bash scripts/release/v0_4_0/gate.sh'
-go run ./tools/cmd/validate-artifact-hashes --manifest <report-dir>/artifact-hashes.json
+go run ./tools/cmd/repo validate-artifact-hashes --manifest <report-dir>/artifact-hashes.json
 ```
 
 ## Epic 3: Final Verification Pass
@@ -98,24 +98,24 @@ scope/doc/code change.
 Required commands:
 
 ```sh
-go test ./tools/cmd/validate-v0-4-readiness -count=1
+go test ./tools/internal/repocmd/validate-v0-4-readiness -count=1
 go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --report \
   reports/v0.4.0/linux-host-smoke.json
 bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-memory-production --report \
+go run ./tools/cmd/repo validate-memory-production --report \
   reports/v0.4.0/memory-production-linux-x64.json
 bash scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-parallel-production --report \
+go run ./tools/cmd/repo validate-parallel-production --report \
   reports/v0.4.0/parallel-production-linux-x64.json
 bash scripts/release/post_v0_4/compiler-production-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-compiler-production --report \
+go run ./tools/cmd/repo validate-compiler-production --report \
   reports/v0.4.0/compiler-production-linux-x64.json
 bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir reports/v0.4.0
 bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-v0-4-readiness --expected-version v0.4.0 --features \
+go run ./tools/cmd/repo validate-v0-4-readiness --expected-version v0.4.0 --features \
   reports/v0.4.0/features.json --targets reports/v0.4.0/targets.json --manifest \
   docs/generated/manifest.json --scope-decisions docs/release/v0_4_0_scope_decisions.json
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 git diff --check
 ```
 

@@ -10,23 +10,23 @@ reviewed_paths:
 - docs/spec/memory/islands.md
 - docs/release/memory/memory-core-v2-release-boundary.md
 - scripts/release/memory/memory-core-v2-gate.sh
-- compiler/internal/runtimeabi/memory_domain.go
-- compiler/internal/runtimeabi/memory_domain_ledger.go
-- compiler/internal/runtimeabi/memory_domain_ledger_test.go
-- compiler/internal/runtimeabi/memory_domain_ledger_t12_test.go
-- compiler/internal/runtimeabi/memory_backend.go
-- compiler/internal/runtimeabi/memory_backend_test.go
-- compiler/internal/runtimeabi/runtimeabi_test/memory_backend_test.go
-- compiler/internal/runtimeabi/region_allocator.go
-- compiler/internal/runtimeabi/runtimeabi_test/region_allocator_test.go
-- compiler/internal/islandkernel/kernel.go
-- compiler/internal/islandkernel/kernel_test.go
-- compiler/internal/islandkernel/coverage.go
-- compiler/internal/backend/linux_x64/codegen.go
-- compiler/internal/backend/linux_x64/codegen_test.go
-- compiler/internal/backend/x64abi/sysv_unix.go
-- compiler/internal/backend/x64abi/abi_test.go
-- compiler/internal/backend/wasm32_wasi/codegen_helpers.go
+- compiler/runtime/runtimeabi/memory_domain.go
+- compiler/runtime/runtimeabi/memory_domain_ledger.go
+- compiler/runtime/runtimeabi/memory_domain_ledger_test.go
+- compiler/runtime/runtimeabi/memory_domain_ledger_t12_test.go
+- compiler/runtime/runtimeabi/memory_backend.go
+- compiler/runtime/runtimeabi/memory_backend_test.go
+- compiler/runtime/runtimeabi/runtimeabi_test/memory_backend_test.go
+- compiler/runtime/runtimeabi/region_allocator.go
+- compiler/runtime/runtimeabi/runtimeabi_test/region_allocator_test.go
+- compiler/runtime/islandkernel/kernel.go
+- compiler/runtime/islandkernel/kernel_test.go
+- compiler/runtime/islandkernel/coverage.go
+- compiler/codegen/backend/linux_x64/codegen.go
+- compiler/codegen/backend/linux_x64/codegen_test.go
+- compiler/codegen/backend/x64abi/sysv_unix.go
+- compiler/codegen/backend/x64abi/abi_test.go
+- compiler/codegen/backend/wasm32_wasi/codegen_helpers.go
 - tools/validators/memorycorev2/report.go
 - tools/validators/memorycorev2/report_test.go
 - tools/validators/memorycorev2/testdata/positive.json
@@ -62,8 +62,8 @@ commands_executed:
   ```sh
   rg -n "type .*Domain|Domain|domain|epoch|stale|release|requested|reserved|"\
   "committed|current|peak|budget|ownership|Transfer|Close|Allocate|Backend|"\
-  "linux_x64|unsupported" compiler/internal/runtimeabi compiler/internal/islandkernel \
-    compiler/internal/backend/linux_x64 docs/spec/memory scripts/release/memory
+  "linux_x64|unsupported" compiler/runtime/runtimeabi compiler/runtime/islandkernel \
+    compiler/codegen/backend/linux_x64 docs/spec/memory scripts/release/memory
   ```
   - result: focused runtime/domain/island/backend hit list.
 - `nl -ba` inspections of the reviewed paths listed above
@@ -74,19 +74,19 @@ commands_executed:
 
   ```sh
   env GOCACHE="$PWD/.cache/go-build-review-b" GOTMPDIR="$PWD/.cache/go-tmp-review-b" \
-    GOTELEMETRY=off go test -buildvcs=false ./compiler/internal/runtimeabi/... \
-    ./compiler/internal/islandkernel ./compiler/internal/backend/linux_x64 -run \
+    GOTELEMETRY=off go test -buildvcs=false ./compiler/runtime/runtimeabi/... \
+    ./compiler/runtime/islandkernel ./compiler/codegen/backend/linux_x64 -run \
     'Memory|Backend|Domain|'\
   'Ledger|Island|Route' -count=1
   ```
-  - result: PASS for `compiler/internal/runtimeabi`, `runtimeabi/runtimeabi_test`, `islandkernel`,
+  - result: PASS for `compiler/runtime/runtimeabi`, `runtimeabi/runtimeabi_test`, `islandkernel`,
     and `backend/linux_x64`; `runtimeabi/smallheap` had no test files.
 -Command:
 
   ```sh
   env GOCACHE="$PWD/.cache/go-build-review-b" GOTMPDIR="$PWD/.cache/go-tmp-review-b" \
   GOTELEMETRY=off go test -buildvcs=false ./tools/validators/memorycorev2 \
-  ./tools/cmd/validate-memory-core-v2 -run 'Memory|Claim|Validate' -count=1
+  ./tools/internal/repocmd/validate-memory-core-v2 -run 'Memory|Claim|Validate' -count=1
   ```
   - result: PASS for `tools/validators/memorycorev2`; command package had no test files.
 - Initial parallel exact `-v` batch for backend/runtimeabi/islandkernel/validator
@@ -101,7 +101,7 @@ commands_executed:
 
   ```sh
   env GOCACHE="$PWD/.cache/go-build-review-b" GOTMPDIR="$PWD/.cache/go-tmp-review-b" \
-  GOTELEMETRY=off go test -buildvcs=false -v ./compiler/internal/backend/linux_x64 -run \
+  GOTELEMETRY=off go test -buildvcs=false -v ./compiler/codegen/backend/linux_x64 -run \
   TestCodegenObjectLinuxX64MemoryBackendRuntimeSmoke -count=1
   ```
   - result: PASS; `TestCodegenObjectLinuxX64MemoryBackendRuntimeSmoke` ran, not skipped.
@@ -109,7 +109,7 @@ commands_executed:
 
   ```sh
   env GOCACHE="$PWD/.cache/go-build-review-b" GOTMPDIR="$PWD/.cache/go-tmp-review-b" \
-    GOTELEMETRY=off go test -buildvcs=false -v ./compiler/internal/runtimeabi -run \
+    GOTELEMETRY=off go test -buildvcs=false -v ./compiler/runtime/runtimeabi -run \
     'TestMemoryDomainLedger|'\
   'TestT12|TestRuntimeMemor'\
   'yBackend|TestMemoryBacke'\
@@ -123,7 +123,7 @@ commands_executed:
 
   ```sh
   env GOCACHE="$PWD/.cache/go-build-review-b" GOTMPDIR="$PWD/.cache/go-tmp-review-b" \
-    GOTELEMETRY=off go test -buildvcs=false -v ./compiler/internal/islandkernel -run \
+    GOTELEMETRY=off go test -buildvcs=false -v ./compiler/runtime/islandkernel -run \
     'TestIslandKernelRequired'\
   'DecisionQuestions|'\
   'TestIslandKernelDecision'\
@@ -153,7 +153,7 @@ commands_executed:
 
   ```sh
   env GOCACHE="$PWD/.cache/go-build-review-b" GOTMPDIR="$PWD/.cache/go-tmp-review-b" \
-    GOTELEMETRY=off go test -buildvcs=false -v ./compiler/internal/backend/x64abi -run \
+    GOTELEMETRY=off go test -buildvcs=false -v ./compiler/codegen/backend/x64abi -run \
     'TestSysVReleaseAllocatio'\
   'nMunmapsAllocBytesHeader'\
   'Mapping|TestEmitIslandFr'\
@@ -209,11 +209,11 @@ reserve/commit as supported.
 severity: medium
 
 reproduction:
-- Inspect `compiler/internal/runtimeabi/memory_backend.go:508-517`:
+- Inspect `compiler/runtime/runtimeabi/memory_backend.go:508-517`:
   `MemoryBackendSupportMatrix("wasm32-wasi")` marks `reserve` and `commit` supported via
   `wasm_memory_grow_combined_reserve_commit`, while `decommit`, `release`, `trim`, and `footprint`
   are unsupported.
-- Inspect `compiler/internal/runtimeabi/memory_backend_test.go:49-55`: tests assert WASM `reserve`
+- Inspect `compiler/runtime/runtimeabi/memory_backend_test.go:49-55`: tests assert WASM `reserve`
   and `commit` support rows are supported and mention `memory_grow`.
 - Inspect `scripts/release/memory/memory-core-v2-gate.sh:176-180` and
   `tools/validators/memorycorev2/testdata/positive.json:49-52`: Memory Core v2 release evidence

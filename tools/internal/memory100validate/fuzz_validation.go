@@ -215,7 +215,7 @@ func validateMemory100MemoryFuzzSummary(
 		case "memory-fuzz-short":
 			if strings.Contains(
 				command.Command,
-				"go run ./tools/cmd/memory-fuzz-short",
+				"go run ./tools/cmd/repo memory-fuzz-short",
 			) &&
 				memory100CommandContainsAnyPath(command.Command, "--report-dir", artifactDirs) &&
 				strings.Contains(command.Command, "--git-head "+gitHead) {
@@ -224,7 +224,7 @@ func validateMemory100MemoryFuzzSummary(
 		case "validate-memory-fuzz-oracle":
 			if strings.Contains(
 				command.Command,
-				"go run ./tools/cmd/validate-memory-fuzz-oracle",
+				"go run ./tools/cmd/repo validate-memory-fuzz-oracle",
 			) &&
 				memory100CommandContainsAnyPath(
 					command.Command,

@@ -240,7 +240,7 @@ func (d *Deriver) observeAndStore(ctx context.Context, root, tmp, result, cache 
 	report *Derivation,
 ) (bool, error) {
 	view := filepath.Join(tmp, "view")
-	dirs := []string{"compiler/internal/runtimeobjecttrust", "docs/contracts/runtime"}
+	dirs := []string{"compiler/runtime/runtimeobjecttrust", "docs/contracts/runtime"}
 	for _, dir := range dirs {
 		source, target := filepath.Join(root, dir), filepath.Join(view, dir)
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {

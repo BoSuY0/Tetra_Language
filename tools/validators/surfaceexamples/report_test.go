@@ -85,29 +85,29 @@ func validExampleSuiteReport() Report {
 		SameCommit:   true,
 		Examples: []ExampleEvidence{
 			validExample(
-				"examples/surface_prod_command_palette.tetra",
+				"examples/apps/surface_prod_command_palette.tetra",
 				"command_palette",
 			),
-			validExample("examples/surface_prod_settings_app.tetra", "settings"),
+			validExample("examples/apps/surface_prod_settings_app.tetra", "settings"),
 			validExample(
-				"examples/surface_prod_project_dashboard.tetra",
+				"examples/apps/surface_prod_project_dashboard.tetra",
 				"project_dashboard",
 			),
-			validExample("examples/surface_prod_editor_shell.tetra", "editor_shell"),
+			validExample("examples/apps/surface_prod_editor_shell.tetra", "editor_shell"),
 			validExample(
-				"examples/surface_prod_file_manager_shell.tetra",
+				"examples/apps/surface_prod_file_manager_shell.tetra",
 				"file_manager_shell",
 			),
 			validExample(
-				"examples/surface_prod_multi_window_notes.tetra",
+				"examples/apps/surface_prod_multi_window_notes.tetra",
 				"multi_window_notes",
 			),
 			validExample(
-				"examples/surface_prod_system_tray_status.tetra",
+				"examples/apps/surface_prod_system_tray_status.tetra",
 				"system_tray_status",
 			),
 			validExample(
-				"examples/surface_prod_notification_dialog.tetra",
+				"examples/apps/surface_prod_notification_dialog.tetra",
 				"notification_dialog",
 			),
 			validLocalizedExample(),
@@ -206,7 +206,7 @@ func validExample(path string, shape string) ExampleEvidence {
 
 func validLocalizedExample() ExampleEvidence {
 	example := validExample(
-		"examples/surface_prod_localized_form.tetra",
+		"examples/apps/surface_prod_localized_form.tetra",
 		"localized_form",
 	)
 	example.HasLocalization = true
@@ -215,7 +215,7 @@ func validLocalizedExample() ExampleEvidence {
 
 func validAccessibilityExample() ExampleEvidence {
 	example := validExample(
-		"examples/surface_prod_accessibility_heavy_form.tetra",
+		"examples/apps/surface_prod_accessibility_heavy_form.tetra",
 		"accessibility_heavy_form",
 	)
 	example.HasAccessibilityStress = true

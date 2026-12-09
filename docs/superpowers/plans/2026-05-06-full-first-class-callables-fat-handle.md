@@ -24,31 +24,31 @@ existing release validators, Graphify code graph.
 - `docs/release/v0_4_0_completion_audit.md` records the callable model as partial.
 - `docs/release/v0_4_0_callable_evidence_map.md` records Callable Level 1 and constrained Level 2 as
   current, with full first-class callables still blocked.
-- `compiler/internal/semantics/types.go` caps `FnPtrEnvSlotCount` at `8`.
-- `compiler/internal/backend/x64core/emit.go` supports native returns through 10 slots and reports
+- `compiler/sema/semantics/types.go` caps `FnPtrEnvSlotCount` at `8`.
+- `compiler/codegen/backend/x64core/emit.go` supports native returns through 10 slots and reports
   `unsupported return slots` beyond that.
 - A previous direct raise to 9 env slots made `fnptr` 10 slots and broke aggregate return paths, so
   the production path must avoid unbounded slot growth.
 
 ## File Structure
 
-- Modify `compiler/internal/semantics/types.go`: add fixed fat-handle slot count and escape
+- Modify `compiler/sema/semantics/types.go`: add fixed fat-handle slot count and escape
   classification metadata.
-- Create `compiler/internal/semantics/callable_escape.go`: central escape classifier and capture
+- Create `compiler/sema/semantics/callable_escape.go`: central escape classifier and capture
   policy.
-- Modify `compiler/internal/semantics/checker.go`: call classifier at function-typed assignment,
+- Modify `compiler/sema/semantics/checker.go`: call classifier at function-typed assignment,
   return, global, struct-field, enum-payload, and callback boundaries.
-- Modify `compiler/internal/semantics/diagnostics.go`: add stable diagnostics for heap/global/thread
+- Modify `compiler/sema/semantics/diagnostics.go`: add stable diagnostics for heap/global/thread
   escape and unsupported capture kinds.
-- Modify `compiler/internal/lower/callables.go`: lower escaping callables as fixed-width handles;
+- Modify `compiler/ir/lower/callables.go`: lower escaping callables as fixed-width handles;
   keep `fnptr` fast path for local snapshots.
-- Modify `compiler/internal/ir/ir.go`: add callable-handle IR instructions only if existing `IRCall`
+- Modify `compiler/ir/model/ir.go`: add callable-handle IR instructions only if existing `IRCall`
   plus runtime helpers cannot express the handle cleanly.
-- Modify `compiler/internal/backend/x64core/emit.go` and `compiler/internal/backend/x64abi/*.go`
+- Modify `compiler/codegen/backend/x64core/emit.go` and `compiler/codegen/backend/x64abi/*.go`
   only for tests proving no new return-slot width is needed.
 - Modify `compiler/tests/callables/function_typed_callable_test.go`,
   `compiler/tests/semantics/closures_semantic_clauses_test.go`, and
-  `compiler/internal/lower/callable_test.go`: add red/green coverage for escaping handles and
+  `compiler/ir/lower/callable_test.go`: add red/green coverage for escaping handles and
   diagnostics.
 - Modify `compiler/features.go`, `compiler/tests/semantics/features_test.go`,
   `docs/release/v0_4_0_callable_evidence_map.md`, `docs/release/v0_4_0_completion_audit.md`, and
@@ -77,7 +77,7 @@ Expected: both commands exit 0.
 Run:
 
 ```bash
-go run ./tools/cmd/validate-v0-4-readiness \
+go run ./tools/cmd/repo validate-v0-4-readiness \
   --features /tmp/tetra-v04-features.json \
   --targets /tmp/tetra-v04-targets.json \
   --manifest docs/generated/manifest.json \
@@ -94,8 +94,8 @@ Run:
 
 ```bash
 go test ./compiler/... -run 'Closure|Callable|FunctionType|Lifetime|Ownership|Generic' -count=1
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-features --report /tmp/tetra-v04-features.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-features --report /tmp/tetra-v04-features.json
 ```
 
 Expected: all three commands exit 0.
@@ -232,13 +232,13 @@ diagnostic or lowering failure; the diagnostic test fails until the new diagnost
 ## Task 3: Add Callable ABI Metadata and Escape Classification
 
 **Files:**
-- Modify: `compiler/internal/semantics/types.go`
-- Create: `compiler/internal/semantics/callable_escape.go`
-- Modify: `compiler/internal/semantics/diagnostics.go`
+- Modify: `compiler/sema/semantics/types.go`
+- Create: `compiler/sema/semantics/callable_escape.go`
+- Modify: `compiler/sema/semantics/diagnostics.go`
 
 - [x] **Step 1: Add fixed handle constants and escape-kind metadata**
 
-Add to `compiler/internal/semantics/types.go` near the `FnPtrSlotCount` constants:
+Add to `compiler/sema/semantics/types.go` near the `FnPtrSlotCount` constants:
 
 ```go
 const (
@@ -264,7 +264,7 @@ Extend `LocalInfo`, `GlobalInfo`, and `FunctionFieldInfo` with:
 
 - [x] **Step 2: Create the classifier**
 
-Create `compiler/internal/semantics/callable_escape.go` with:
+Create `compiler/sema/semantics/callable_escape.go` with:
 
 ```go
 package semantics
@@ -272,7 +272,7 @@ package semantics
 import (
 	"fmt"
 
-	"tetra_language/compiler/internal/frontend"
+	"tetra_language/compiler/frontend/syntax"
 )
 
 type callableEscapeBoundary string
@@ -327,7 +327,7 @@ func classifyCallableEscape(
 
 - [x] **Step 3: Add stable diagnostics**
 
-Add to `compiler/internal/semantics/diagnostics.go`:
+Add to `compiler/sema/semantics/diagnostics.go`:
 
 ```go
 func unsupportedCallableMutableCaptureEscapeError(kind CallableEscapeKind, name string) error {
@@ -354,7 +354,7 @@ func unsupportedCallableResourceCaptureEscapeError(name, typeName string) error 
 Run:
 
 ```bash
-go test ./compiler/internal/semantics ./compiler -run 'Callable|Closure|FunctionType' -count=1
+go test ./compiler/sema/semantics ./compiler -run 'Callable|Closure|FunctionType' -count=1
 ```
 
 Expected after this task: the command exits 0; the classifier is compiled but behavior is unchanged
@@ -363,9 +363,9 @@ until Task 4 wires call sites.
 ## Task 4: Wire Escape Classification Through Semantics
 
 **Files:**
-- Modify: `compiler/internal/semantics/checker.go`
-- Modify: `compiler/internal/semantics/function_types.go`
-- Modify: `compiler/internal/semantics/exprs.go`
+- Modify: `compiler/sema/semantics/checker.go`
+- Modify: `compiler/sema/semantics/function_types.go`
+- Modify: `compiler/sema/semantics/exprs.go`
 
 Progress note:
 
@@ -387,7 +387,7 @@ Progress note:
 - [ ] **Step 1: Replace oversized-capture rejection at function-typed return boundaries**
 
 Find `captureSlots > FnPtrEnvSlotCount` branches in return analysis in
-`compiler/internal/semantics/checker.go`. For function-typed returns, replace direct rejection with
+`compiler/sema/semantics/checker.go`. For function-typed returns, replace direct rejection with
 `classifyCallableEscape(callableBoundaryReturn, captures, types)`. Store `FunctionEscapeKind` and
 `FunctionHandleValue` in the returned `FunctionFieldInfo` or return metadata that already carries
 `FunctionCaptures`.
@@ -433,14 +433,14 @@ until handle lowering exists.
 ## Task 5: Lower Fat Callable Handles Without Increasing Return Slots
 
 **Files:**
-- Modify: `compiler/internal/lower/callables.go`
-- Modify: `compiler/internal/lower/lower.go`
-- Modify: `compiler/internal/ir/ir.go` only when existing instructions cannot express the runtime
+- Modify: `compiler/ir/lower/callables.go`
+- Modify: `compiler/ir/lower/lower.go`
+- Modify: `compiler/ir/model/ir.go` only when existing instructions cannot express the runtime
   helper calls.
 
 - [ ] **Step 1: Add runtime helper names in lowering**
 
-Add constants in `compiler/internal/lower/callables.go`:
+Add constants in `compiler/ir/lower/callables.go`:
 
 ```go
 const (
@@ -471,7 +471,7 @@ expects the declared return slot count.
 
 - [ ] **Step 4: Add lowerer IR assertions**
 
-Add tests to `compiler/internal/lower/callable_test.go` proving:
+Add tests to `compiler/ir/lower/callable_test.go` proving:
 
 ```go
 if apply.ReturnSlots > 10 {
@@ -487,7 +487,7 @@ count.
 Run:
 
 ```bash
-go test ./compiler/internal/lower -run 'Callable|FunctionType' -count=1
+go test ./compiler/ir/lower -run 'Callable|FunctionType' -count=1
 go test ./compiler -run \
   'TestBuildFullCallableEscapedNineCaptureReturnSmoke|'\
 'TestBuildFullCallableEscapedGlobalNineCaptureSmoke' -count=1
@@ -499,8 +499,8 @@ implementation.
 ## Task 6: Implement Native Runtime Helpers for Handles
 
 **Files:**
-- Modify: `compiler/internal/backend/x64core/emit.go`
-- Modify: `compiler/internal/backend/x64obj/builder.go` only if symbol patching needs helper
+- Modify: `compiler/codegen/backend/x64core/emit.go`
+- Modify: `compiler/codegen/backend/x64obj/builder.go` only if symbol patching needs helper
   registration.
 - Modify: runtime support files that already define `__tetra_*` helper symbols.
 
@@ -531,7 +531,7 @@ references across thread boundaries.
 Run:
 
 ```bash
-go test ./compiler/internal/backend/... ./compiler -run 'Callable|Closure|FunctionType|ABI' -count=1
+go test ./compiler/codegen/backend/... ./compiler -run 'Callable|Closure|FunctionType|ABI' -count=1
 ```
 
 Expected after this task: runtime handle smokes pass on linux/amd64; ABI tests still pass without
@@ -541,7 +541,7 @@ raising return-slot limits.
 
 **Files:**
 - Modify: `compiler/tests/callables/function_typed_callable_test.go`
-- Modify: `compiler/internal/lower/callable_test.go`
+- Modify: `compiler/ir/lower/callable_test.go`
 - Modify: `compiler/interface_test.go`
 - Modify:
 
@@ -582,7 +582,7 @@ Run:
 
 ```bash
 go test ./compiler -run 'FullCallable|Callable|Closure|FunctionType|Interface' -count=1
-go test ./compiler/internal/lower -run 'Callable|FunctionType' -count=1
+go test ./compiler/ir/lower -run 'Callable|FunctionType' -count=1
 ```
 
 Expected: all new matrix tests pass.
@@ -595,7 +595,7 @@ Expected: all new matrix tests pass.
 - Modify: `docs/release/v0_4_0_callable_evidence_map.md`
 - Modify: `docs/release/v0_4_0_completion_audit.md`
 - Modify: `docs/spec/current_supported_surface.md`
-- Modify: `docs/spec/v1_feature_status.md`
+- Modify: `docs/spec/policy/v1_feature_status.md`
 
 - [x] **Step 1: Run full callable gate before docs promotion**
 
@@ -603,9 +603,9 @@ Run:
 
 ```bash
 go test ./compiler/... -run 'Closure|Callable|FunctionType|Lifetime|Ownership|Generic' -count=1
-go test ./compiler/internal/backend/... -run 'Callable|Closure|FunctionType|ABI' -count=1
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-features --report /tmp/tetra-v04-features.json
+go test ./compiler/codegen/backend/... -run 'Callable|Closure|FunctionType|ABI' -count=1
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-features --report /tmp/tetra-v04-features.json
 ```
 
 Expected: all commands exit 0.
@@ -633,7 +633,7 @@ Run:
 ```bash
 go run ./cli/cmd/tetra features --format=json > /tmp/tetra-v04-features.json
 go run ./cli/cmd/tetra targets --format=json > /tmp/tetra-v04-targets.json
-go run ./tools/cmd/validate-v0-4-readiness \
+go run ./tools/cmd/repo validate-v0-4-readiness \
   --features /tmp/tetra-v04-features.json \
   --targets /tmp/tetra-v04-targets.json \
   --manifest docs/generated/manifest.json \
@@ -655,18 +655,18 @@ Run:
 
 ```bash
 go test ./compiler/... -run 'Closure|Callable|FunctionType|Lifetime|Ownership|Generic' -count=1
-go test ./compiler/internal/backend/... -run 'Callable|Closure|FunctionType|ABI' -count=1
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-features --report /tmp/tetra-v04-features.json
-git diff --check -- compiler/internal/semantics/types.go \
-  compiler/internal/semantics/callable_escape.go compiler/internal/semantics/checker.go \
-  compiler/internal/semantics/diagnostics.go compiler/internal/lower/callables.go \
+go test ./compiler/codegen/backend/... -run 'Callable|Closure|FunctionType|ABI' -count=1
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-features --report /tmp/tetra-v04-features.json
+git diff --check -- compiler/sema/semantics/types.go \
+  compiler/sema/semantics/callable_escape.go compiler/sema/semantics/checker.go \
+  compiler/sema/semantics/diagnostics.go compiler/ir/lower/callables.go \
   compiler/tests/callables/function_typed_callable_test.go \
   compiler/tests/semantics/closures_semantic_clauses_test.go \
-  compiler/internal/lower/callable_test.go compiler/features.go \
+  compiler/ir/lower/callable_test.go compiler/features.go \
   compiler/tests/semantics/features_test.go docs/release/v0_4_0_callable_evidence_map.md \
   docs/release/v0_4_0_completion_audit.md docs/spec/current_supported_surface.md \
-  docs/spec/v1_feature_status.md
+  docs/spec/policy/v1_feature_status.md
 ```
 
 Expected: all commands exit 0.
@@ -687,7 +687,7 @@ Expected: graph rebuild exits 0 and updates `graphify-out/graph.json` plus
 Run:
 
 ```bash
-go run ./tools/cmd/validate-v0-4-readiness \
+go run ./tools/cmd/repo validate-v0-4-readiness \
   --features /tmp/tetra-v04-features.json \
   --targets /tmp/tetra-v04-targets.json \
   --manifest docs/generated/manifest.json \

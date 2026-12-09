@@ -23,15 +23,15 @@ func TestFlowDataManifestConsistency(t *testing.T) {
 			entry("Capsule.t4", "100644"),
 			entry("visible.TETRA", "100755"),
 		},
-		"lib":                 {entry("library.tetra", "100644"), entry("README.md", "100644")},
-		"__rt":                {entry(".prelude.t4", "100644")},
-		"compiler/selfhostrt": {entry("Tetra.capsule", "100644"), entry("host.t4", "100644")},
+		"lib":              {entry("library.tetra", "100644"), entry("README.md", "100644")},
+		"__rt":             {entry(".prelude.t4", "100644")},
+		"runtime/selfhost": {entry("Tetra.capsule", "100644"), entry("host.t4", "100644")},
 	}
 	raw, err := json.Marshal(flowDataManifest{
 		Schema: flowDataManifestSchema, Candidate: candidate, Tree: tree,
 		Entries: []verifyfull.TreeEntry{
 			entry("__rt/.prelude.t4", "100644"),
-			entry("compiler/selfhostrt/host.t4", "100644"),
+			entry("runtime/selfhost/host.t4", "100644"),
 			entry("examples/archive.t4/nested.t4", "100644"),
 			entry("examples/visible.TETRA", "100755"),
 			entry("lib/library.tetra", "100644"),

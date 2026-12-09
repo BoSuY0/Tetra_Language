@@ -199,12 +199,12 @@ var repositoryScanRules = []scanRule{
 	},
 	{
 		class:  BlockerHardcodedPerformanceObservations,
-		path:   "tools/cmd/surface-perf-smoke/main.go",
+		path:   "tools/internal/repocmd/surface-perf-smoke/main.go",
 		marker: `{Name: "startup_time", Unit: "ms", Budget: 250, Observed: 120, Pass: true}`,
 	},
 	{
 		class:  BlockerHardcodedPerformanceObservations,
-		path:   "tools/cmd/surface-perf-smoke/main.go",
+		path:   "tools/internal/repocmd/surface-perf-smoke/main.go",
 		marker: `MeasurementTool: "surface-perf-smoke deterministic harness"`,
 	},
 	{

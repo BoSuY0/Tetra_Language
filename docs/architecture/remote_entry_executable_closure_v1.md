@@ -284,7 +284,7 @@ leaves do not. Return, throw, try propagation, break, continue and island exit
 bind exact cleanup targets and release each eligible leaf once.
 
 The canonical structural replay is
-`scripts/release/v1_0/validate-remote-semantic-contracts.py`. It independently
+`scripts/release/validate-remote-semantic-contracts.py`. It independently
 applies the exact closed Draft 2020-12 schema through the source-digest-pinned
 offline engine, consumes all fourteen opcode fields, checks static types, query
 keys, AST fields, selector closure, full template equality and artifact framing,
@@ -677,7 +677,7 @@ An ownership-plan digest is SHA-256 of domain
 sites, release refs, actions, drop flags and transfer edges. A release digest
 is the raw32 suffix returned by `ReleaseDescriptorDigestV1` over its canonical
 ID-excluded JSON payload. Its authority is
-`compiler/internal/releasecontract/descriptor.go`; full canonical descriptor
+`compiler/ir/releasecontract/descriptor.go`; full canonical descriptor
 bytes are retained. Equal digest with unequal retained bytes rejects.
 
 Type semantic descriptor bytes are `BE16 kind` (`RECORD=1`, `ENUM=2`),
@@ -823,7 +823,7 @@ projected runtime row.
 | wire | `docs/architecture/actor_wire_v1.md` | `## 4.` to `## 6.` |
 | distribution | `docs/architecture/actor_distribution_v1.md` | `## 8B.` to `## 18.` |
 | island | `docs/architecture/island_runtime_v1.md` | `## 5.` to `## 11.` |
-| release | `compiler/internal/releasecontract/descriptor.go` | whole LF file |
+| release | `compiler/ir/releasecontract/descriptor.go` | whole LF file |
 
 For a range, concatenate each selected complete section in file order with no
 separator beyond its retained LF bytes. Stdlib I/O/network and serializer

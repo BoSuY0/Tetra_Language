@@ -16,7 +16,7 @@ artifacts as part of the final release contract.
   `--require-clean` gate
 - Final candidate branch: `codex/v0.4.0-final-production`
 - Current supported surface: `docs/spec/current_supported_surface.md`
-- Selected `v0.4.0` scope: `docs/spec/v0_4_scope.md`
+- Selected `v0.4.0` scope: `docs/spec/flow/v0_4_scope.md`
 - Completion audit: `docs/release/v0_4_0_completion_audit.md`
 - Gap matrix: `docs/release/v0_4_0_prod_gap_matrix.json`
 - Scope decisions: `docs/release/v0_4_0_scope_decisions.json`
@@ -28,7 +28,7 @@ artifacts as part of the final release contract.
 The scoped readiness preflight passes with the repository evidence:
 
 ```sh
-go run ./tools/cmd/validate-v0-4-readiness \
+go run ./tools/cmd/repo validate-v0-4-readiness \
   --expected-version v0.4.0 \
   --features reports/v0.4.0/features.json \
   --targets reports/v0.4.0/targets.json \
@@ -62,21 +62,21 @@ The clean final candidate is proven by this canonical gate command:
 ./tetra features --format=json
 ./tetra targets --format=json
 go test ./compiler/... ./cli/... ./tools/... -count=1
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --report \
   reports/v0.4.0/linux-host-smoke.json
 bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-memory-production --report \
+go run ./tools/cmd/repo validate-memory-production --report \
   reports/v0.4.0/memory-production-linux-x64.json
 bash scripts/release/post_v0_4/parallel-production-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-parallel-production --report \
+go run ./tools/cmd/repo validate-parallel-production --report \
   reports/v0.4.0/parallel-production-linux-x64.json
 bash scripts/release/post_v0_4/compiler-production-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-compiler-production --report \
+go run ./tools/cmd/repo validate-compiler-production --report \
   reports/v0.4.0/compiler-production-linux-x64.json
 bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir reports/v0.4.0
 bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0
-go run ./tools/cmd/validate-v0-4-readiness --features reports/v0.4.0/features.json --targets \
+go run ./tools/cmd/repo validate-v0-4-readiness --features reports/v0.4.0/features.json --targets \
   reports/v0.4.0/targets.json --manifest docs/generated/manifest.json --scope-decisions \
   docs/release/v0_4_0_scope_decisions.json
 bash scripts/release/v0_4_0/security-review.sh --signoff <security-review.md>
@@ -84,7 +84,7 @@ git diff --check
 git status --porcelain --untracked-files=all
 bash scripts/release/v0_4_0/gate.sh --report-dir /tmp/tetra-v0.4.0-final-production-gate \
   --require-clean
-go run ./tools/cmd/validate-artifact-hashes --manifest \
+go run ./tools/cmd/repo validate-artifact-hashes --manifest \
   /tmp/tetra-v0.4.0-final-production-gate/artifact-hashes.json
 ```
 

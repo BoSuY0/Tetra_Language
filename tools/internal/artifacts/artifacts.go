@@ -85,7 +85,7 @@ func NewHashCommandPlan(reportRoot string) (HashCommandPlan, error) {
 		Write: CommandPlan{
 			Name: "artifact-hashes-write",
 			Args: []string{
-				"go", "run", "./tools/cmd/validate-artifact-hashes",
+				"go", "run", "./tools/cmd/repo", "validate-artifact-hashes",
 				"--write", "--root", root,
 				"--out", manifestPath,
 			},
@@ -93,7 +93,7 @@ func NewHashCommandPlan(reportRoot string) (HashCommandPlan, error) {
 		Validate: CommandPlan{
 			Name: "artifact-hashes-validate",
 			Args: []string{
-				"go", "run", "./tools/cmd/validate-artifact-hashes",
+				"go", "run", "./tools/cmd/repo", "validate-artifact-hashes",
 				"--manifest", manifestPath,
 			},
 		},

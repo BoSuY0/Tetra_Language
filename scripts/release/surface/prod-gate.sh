@@ -195,7 +195,7 @@ write_prod_claim_report() {
       "evidence":"scripts/release/surface/release-gate.sh"},
     {"name":"renderer backend decision gate",
       "status":"pass",
-      "evidence":"tools/cmd/validate-surface-renderer-report"},
+      "evidence":"tools/internal/repocmd/validate-surface-renderer-report"},
     {"name":"claim taxonomy negative fixtures",
       "status":"pass",
       "evidence":"tools/validators/surfaceprod/report_test.go"},
@@ -252,9 +252,11 @@ prod_claim_dir="$report_dir/surface-prod-claim"
 
 require_release_workflow_wiring
 
-go test -buildvcs=false ./tools/cmd/validate-surface-release-state -run 'Prod|Gate|ReleaseState' \
+go test -buildvcs=false ./tools/internal/repocmd/validate-surface-release-state -run \
+  'Prod|Gate|ReleaseState' \
   -count=1
-go test -buildvcs=false ./tools/validators/surfaceprod ./tools/cmd/validate-surface-prod-claim \
+go test -buildvcs=false ./tools/validators/surfaceprod \
+  ./tools/internal/repocmd/validate-surface-prod-claim \
   -run 'Prod|Claim|Fake|Missing' -count=1
 
 bash scripts/release/surface/release-gate.sh --report-dir "$release_rel"
@@ -270,15 +272,15 @@ bash scripts/release/surface/example-suite-gate.sh --report-dir "$examples_rel"
 bash scripts/release/surface/api-stability-gate.sh --report-dir "$api_rel"
 bash scripts/release/surface/electron-comparison-gate.sh --report-dir "$electron_rel"
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$api_dir" --out \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$api_dir" --out \
   "$api_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$api_dir/artifact-hashes.json"
 
 mkdir -p "$prod_claim_dir"
 git_head="$(git rev-parse HEAD 2>/dev/null || echo 0123456789abcdef0123456789abcdef01234567)"
 write_prod_claim_report "$prod_claim_dir/surface-prod-claim.json" "$git_head"
-go run -buildvcs=false ./tools/cmd/validate-surface-prod-claim --report \
+go run -buildvcs=false ./tools/cmd/repo validate-surface-prod-claim --report \
   "$prod_claim_dir/surface-prod-claim.json"
 cat >"$prod_claim_dir/surface-prod-claim-gate-summary.json" <<JSON
 {
@@ -288,15 +290,15 @@ cat >"$prod_claim_dir/surface-prod-claim-gate-summary.json" <<JSON
   "scope": "surface-prod-scoped-linux-web",
   "producer": "scripts/release/surface/prod-gate.sh",
   "claim_report": "surface-prod-claim.json",
-  "validator": "tools/cmd/validate-surface-prod-claim",
+  "validator": "tools/internal/repocmd/validate-surface-prod-claim",
   "negative_fixtures": "tools/validators/surfaceprod/report_test.go",
   "release_clean_required": true,
   "git_head": $(json_string "$git_head")
 }
 JSON
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$prod_claim_dir" \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$prod_claim_dir" \
   --out "$prod_claim_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$prod_claim_dir/artifact-hashes.json"
 
 for manifest in \
@@ -313,7 +315,7 @@ for manifest in \
   "$api_dir/artifact-hashes.json" \
   "$electron_dir/artifact-hashes.json" \
   "$prod_claim_dir/artifact-hashes.json"; do
-  go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest "$manifest"
+  go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest "$manifest"
 done
 
 generated_at_utc="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -465,11 +467,12 @@ cat >"$prod_report_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$release_dir" --out \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$release_dir" \
+  --out \
   "$release_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$release_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-surface-release-state \
+go run -buildvcs=false ./tools/cmd/repo validate-surface-release-state \
   --report-dir "$release_dir" \
   --expected-status current \
   --scope PROD_STABLE_SCOPED_LINUX_WEB_APP_UI \
@@ -495,9 +498,10 @@ cat >"$report_dir/surface-prod-gate-summary.json" <<JSON
 JSON
 cp "$report_dir/surface-prod-gate-summary.json" "$report_dir/surface-prod-summary.json"
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" \
+  --out \
   "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$report_dir/artifact-hashes.json"
 
 echo "Surface production gate reports: $report_dir"

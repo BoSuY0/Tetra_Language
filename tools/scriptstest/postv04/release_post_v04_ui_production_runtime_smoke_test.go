@@ -27,11 +27,11 @@ func TestReleasePostV04UIProductionRuntimeSmokeScriptRunsExecutableValidator(
 		("Usage: bash scripts/release/post_v0_4/ui-production-runtime-" +
 			"linux-x64-smoke.sh [--report-dir DIR]"),
 		`ui-production-runtime-linux-x64.json`,
-		`go run ./tools/cmd/ui-production-runtime-smoke`,
-		`go run ./tools/cmd/validate-ui-production-runtime`,
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+		`go run ./tools/cmd/repo ui-production-runtime-smoke`,
+		`go run ./tools/cmd/repo validate-ui-production-runtime`,
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 		`tetra.ui.desktop-runtime.v1`,
 	} {
 		if !containsNormalizedRepresentation(text, want) {
@@ -56,9 +56,9 @@ func TestReleasePostV04ScopeDocsAdvertiseUIProductionRuntimeSmokeScript(t *testi
 	text := string(raw)
 	for _, want := range []string{
 		`bash scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir <dir>`,
-		`go run ./tools/cmd/ui-production-runtime-smoke --report <path>`,
-		`go run ./tools/cmd/validate-ui-production-runtime --report <path>`,
-		`go run ./tools/cmd/validate-artifact-hashes --manifest <dir>/artifact-hashes.json`,
+		`go run ./tools/cmd/repo ui-production-runtime-smoke --report <path>`,
+		`go run ./tools/cmd/repo validate-ui-production-runtime --report <path>`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest <dir>/artifact-hashes.json`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("post-v0.4 scope docs missing %q", want)

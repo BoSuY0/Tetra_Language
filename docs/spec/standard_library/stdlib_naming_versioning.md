@@ -87,5 +87,5 @@ evidence:
 
 ```sh
 ./tetra doc examples > REPORT_DIR/artifacts/tetra-docs.md
-go run ./tools/cmd/validate-api-docs --docs REPORT_DIR/artifacts/tetra-docs.md
+go run ./tools/cmd/repo validate-api-docs --docs REPORT_DIR/artifacts/tetra-docs.md
 ```

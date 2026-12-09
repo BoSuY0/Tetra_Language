@@ -40,7 +40,7 @@ Nightly or maintenance-branch automation should run:
 ```sh
 go test ./compiler/... ./cli/... ./tools/... -count=1
 bash scripts/ci/test-all.sh --full --keep-going
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 Patch release candidates will run the future v1.0 gate after

@@ -14,16 +14,16 @@ Status: current scoped schema contract.
 
 ## Validators
 
-- `go run ./tools/cmd/validate-ram-contract-report --report ram-contract-report.json`
-- `go run ./tools/cmd/validate-memory-grade-report --report memory-grade-report.json`
-- `go run ./tools/cmd/validate-proof-store-summary --report proof-store-summary.json`
-- `go run ./tools/cmd/validate-validation-pipeline-coverage --report
+- `go run ./tools/cmd/repo validate-ram-contract-report --report ram-contract-report.json`
+- `go run ./tools/cmd/repo validate-memory-grade-report --report memory-grade-report.json`
+- `go run ./tools/cmd/repo validate-proof-store-summary --report proof-store-summary.json`
+- `go run ./tools/cmd/repo validate-validation-pipeline-coverage --report
   validation-pipeline-coverage.json`
-- `go run ./tools/cmd/validate-heap-blockers --report heap-blockers.json`
-- `go run ./tools/cmd/validate-copy-blockers --report copy-blockers.json`
-- `go run ./tools/cmd/validate-ram-contract-fuzz-oracle --report fuzz/ram-contract-fuzz-oracle.json
+- `go run ./tools/cmd/repo validate-heap-blockers --report heap-blockers.json`
+- `go run ./tools/cmd/repo validate-copy-blockers --report copy-blockers.json`
+- `go run ./tools/cmd/repo validate-ram-contract-fuzz-oracle --report fuzz/ram-contract-fuzz-oracle.json
   --artifact-dir .`
-- `go run ./tools/cmd/validate-ram-contract-release --report-dir reports/ram-contract-release
+- `go run ./tools/cmd/repo validate-ram-contract-release --report-dir reports/ram-contract-release
   --current-git-head "$(git rev-parse HEAD)"`
 
 ## Required Fields

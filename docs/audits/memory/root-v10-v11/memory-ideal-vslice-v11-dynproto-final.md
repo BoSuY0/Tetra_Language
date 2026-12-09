@@ -82,11 +82,11 @@ GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-tools go test
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-mini go test \
   ./compiler/internal/memorymodel -run 'V11|DynamicProtocolWitness' -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-memoryfacts go test \
-  ./compiler/internal/memoryfacts -run 'V11|DynamicProtocolWitness' -count=1
+  ./compiler/ir/memoryfacts -run 'V11|DynamicProtocolWitness' -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-report go test \
-  ./compiler/internal/memoryfacts -run 'V11.*Report|V11Derived|ProtocolDispatchIntegrity' -count=1
+  ./compiler/ir/memoryfacts -run 'V11.*Report|V11Derived|ProtocolDispatchIntegrity' -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v11-dynproto-memoryfacts go test \
-  ./compiler/internal/memoryfacts -count=1
+  ./compiler/ir/memoryfacts -count=1
 ```
 
 Final gates passed and are recorded in

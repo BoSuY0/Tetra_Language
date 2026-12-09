@@ -1,0 +1,132 @@
+module examples.cli.stdlib.http_message
+
+import lib.core.http.date as date
+import lib.core.http.encode as enc
+import lib.core.http.message as msg
+import lib.core.wire as wire
+
+func request(input: inout wire.Buffer, output: inout wire.Buffer) -> Int:
+    let target = "/items?name=A%26B+test&other=%3D"
+    var builder = enc.request(input, "POST", target, "[::1]:8443", 17, true)
+    if enc.add(input, builder, "AcCePt", "application/json") != 0:
+        return 1
+    if enc.add(input, builder, "Example", "bad\r\nvalue") != msg.INVALID:
+        return 2
+    if enc.add(input, builder, "content-Length", "0") != msg.INVALID:
+        return 3
+    let end = enc.seal(input, builder)
+    if end < 0 || !wire.put_text(input, end, "body"):
+        return 4
+    if msg.head_end(input, 0, end - 1) != 0 || msg.head_end(input, end - 4, end + 4) != end:
+        return 5
+    let head = msg.parse_request(input, end)
+    if head.status != 0 || head.framing != msg.FIXED || head.length != 17 || !head.keep_alive:
+        return 6
+    let accept = msg.header(input, head, "accept")
+    if !msg.equals(input, head.path, "/items") || !msg.equals(input, accept, "application/json"):
+        return 7
+    let length = msg.query_parameter(input, head, "name", true, output, 0)
+    if length != 8 || !wire.equals_text(output, 0, "A&B test"):
+        return 8
+    let raw_length = msg.query_parameter(input, head, "name", false, output, 0)
+    if raw_length != 8 || !wire.equals_text(output, 0, "A&B+test"):
+        return 9
+    return 0
+
+func response(input: inout wire.Buffer) -> Int:
+    var builder = enc.response(input, 200, 2147483647, false)
+    if enc.add(input, builder, "content-type", "application/json") != 0:
+        return 10
+    let end = enc.seal(input, builder)
+    let head = msg.parse_response(input, end, false)
+    if head.status != 0 || head.code != 200 || head.length != 2147483647 || head.keep_alive:
+        return 11
+    let no_body = msg.parse_response(input, end, true)
+    if no_body.status != 0 || no_body.framing != msg.NONE:
+        return 12
+    return 0
+
+func generated_header(input: inout wire.Buffer, output: inout wire.Buffer) -> Int:
+    let value = "Sun, 06 Nov 1994 08:49:37 GMT"
+    if date.format(output, 0, 784111777i64) != value.len:
+        return 27
+    var builder = enc.response(input, 200, 0, true)
+    if enc.add_bytes(input, builder, "Date", output, 0, value.len) != 0:
+        return 28
+    wire.put_text(output, 32, "invalid\nvalue")
+    if enc.add_bytes(input, builder, "Example", output, 32, 13) != msg.INVALID:
+        return 29
+    let end = enc.seal(input, builder)
+    let head = msg.parse_response(input, end, false)
+    let span = msg.header(input, head, "date")
+    if head.status != 0 || !msg.equals(input, span, value):
+        return 30
+    return 0
+
+func request_status(input: inout wire.Buffer, text: borrow String) -> Int:
+    if !wire.put_text(input, 0, text):
+        return -99
+    return msg.parse_request(input, text.len).status
+
+func invalid(input: inout wire.Buffer, output: inout wire.Buffer) -> Int:
+    if request_status(input, "GET / HTTP/1.1\r\n\r\n") != msg.INVALID:
+        return 13
+    let duplicate =
+        "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n"
+    if request_status(input, duplicate) != msg.INVALID:
+        return 14
+    let oversized = "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2147483648\r\n\r\n"
+    if request_status(input, oversized) != msg.LIMIT:
+        return 15
+    let folded = "GET / HTTP/1.1\r\nHost: localhost\r\nExample: test\r\n value\r\n\r\n"
+    if request_status(input, folded) != msg.INVALID:
+        return 16
+    let invalid_path = "GET /path%Q0 HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    if request_status(input, invalid_path) != msg.INVALID:
+        return 17
+    let repeated = "GET /?name=A&n%61me=B HTTP/1.1\r\nHost: localhost\r\n\r\n"
+    if !wire.put_text(input, 0, repeated):
+        return 18
+    let head = msg.parse_request(input, repeated.len)
+    if msg.query_parameter(input, head, "name", false, output, 0) != msg.INVALID:
+        return 19
+    let extensions = "a;flag; quoted = \"yes;ok\""
+    if !wire.put_text(input, 0, extensions):
+        return 20
+    if msg.chunk_size(input, 0, extensions.len, 12) != 10:
+        return 21
+    if msg.chunk_size(input, 0, extensions.len, 9) != msg.LIMIT:
+        return 22
+    if request_status(input, "GET / HTTP/1.1\r\nHost: [::1::2]\r\n\r\n") != msg.INVALID:
+        return 23
+    if request_status(input, "GET / HTTP/1.1\r\nHost: [::ffff:127.0.0.1]:80\r\n\r\n") != 0:
+        return 24
+    let framed = "GET / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n"
+    let extra = "Content-Length: 0\r\n\r\n"
+    wire.put_text(input, 0, framed)
+    wire.put_text(input, framed.len, extra)
+    let ambiguous = msg.parse_request(input, framed.len + extra.len)
+    if ambiguous.status != msg.INVALID:
+        return 25
+    return 0
+
+func main() -> Int
+uses io:
+    var input = wire.allocate(2048)
+    defer:
+        wire.close(input)
+    var output = wire.allocate(64)
+    defer:
+        wire.close(output)
+    if input.status != 0 || output.status != 0:
+        return 26
+    let a = request(input, output)
+    if a != 0:
+        return a
+    let b = response(input)
+    if b != 0:
+        return b
+    let c = generated_header(input, output)
+    if c != 0:
+        return c
+    return invalid(input, output)

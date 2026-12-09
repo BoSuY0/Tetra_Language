@@ -14,7 +14,7 @@ import (
 )
 
 func TestReflectionIdentifiesBuildResults(t *testing.T) {
-	pkg := types.NewPackage("tetra_language/compiler/internal/buildapi", "buildapi")
+	pkg := types.NewPackage("tetra_language/compiler/driver/buildapi", "buildapi")
 	stats := types.NewNamed(types.NewTypeName(token.NoPos, pkg, "BuildStats", nil),
 		types.NewStruct(nil, nil), nil)
 	interfaceType := types.NewInterfaceType(nil, nil).Complete()
@@ -205,7 +205,7 @@ func TestTypedProcessClassificationRealPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := "./compiler/internal/entryledger/TestProcessBehaviorInventoryIncludesCacheReaders"
+	id := "./compiler/driver/entryledger/TestProcessBehaviorInventoryIncludesCacheReaders"
 	got := scan.Classify(id)
 	t.Logf("classification = %+v", got)
 	if !got.Complete || got.Class != "ordinary" || got.ProcessBehavior {

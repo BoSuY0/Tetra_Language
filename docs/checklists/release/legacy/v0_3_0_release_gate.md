@@ -43,7 +43,7 @@ bash scripts/dev/fuzz-nightly.sh --short --out-dir <report-dir>/artifacts/fuzz-s
   or CI macOS runner
 ./tetra smoke --target windows-x64 --run=true --report <windows-smoke-run-true.json> # on Windows \
   host or CI Windows runner
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 bash scripts/release/v0_3_0/security-review.sh --signoff <security-review.md>
 git diff --check
 ```

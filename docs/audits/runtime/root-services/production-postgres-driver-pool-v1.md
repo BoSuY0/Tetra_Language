@@ -13,7 +13,7 @@ source-level full PostgreSQL driver API promotion.
 
 The machine-readable coverage API is:
 
-- `compiler/internal/pgrt/production_postgres_coverage.go`
+- `compiler/runtime/pgrt/production_postgres_coverage.go`
 - schema `tetra.stdlib.postgresql.production_driver.v1`
 - validator `ValidateProductionPostgresCoverage`
 
@@ -55,7 +55,7 @@ The checked local SCRAM/PostgreSQL evidence is:
 - `/queries`, `/updates`, and `/fortunes` matrix report:
   `docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json`
 
-All three are accepted by `tools/cmd/validate-techempower-report` without
+All three are accepted by `tools/internal/repocmd/validate-techempower-report` without
 `--allow-skip-db`. The semantic report covers all six local endpoints. The
 matrix reports record SCRAM-SHA-256 PostgreSQL metadata, command provenance
 through the SCRAM local benchmark harness, resource snapshots, zero-failure
@@ -69,7 +69,7 @@ summary mismatches, weak placeholder evidence, and endpoint identity drift.
 
 ## Boundaries
 
-- `compiler/internal/pgrt` supports local startup, cleartext password, and
+- `compiler/runtime/pgrt` supports local startup, cleartext password, and
   SCRAM-SHA-256 authentication evidence through fake wire-server tests.
 - `PreparedQueryFormat` and `AppendBindFormat` prove extended-protocol
   prepared statements and binary int4 parameter helpers for the current
@@ -78,7 +78,7 @@ summary mismatches, weak placeholder evidence, and endpoint identity drift.
   backpressure. It does not claim adaptive production queueing.
 - `DecodeDataRowBorrowed` returns borrowed cell views tied to the frame payload
   lifetime. It does not claim external region allocator integration.
-- `compiler/internal/webrt` covers local `/db`, `/queries`, `/updates`, and
+- `compiler/runtime/webrt` covers local `/db`, `/queries`, `/updates`, and
   `/fortunes` correctness with fake PostgreSQL wire servers and existing local
   SCRAM benchmark artifacts.
 - DB-backed SCRAM local benchmark reports are closure evidence for honest local
@@ -92,17 +92,17 @@ summary mismatches, weak placeholder evidence, and endpoint identity drift.
 Focused evidence commands:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/pgrt -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/pgrt -run \
   'TestProductionPostgresCoverage' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness -run \
   'TestP19PostgresSourceFirst' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/truth-bench-harness --manifest \
   reports/production-postgres-v1/benchmarks/postgres-source-first-manifest.json --out \
   reports/production-postgres-v1/benchmarks/postgres-source-first-report.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-techempower-report --report \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_scram_single_query_local_report.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-techempower-report --report \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-techempower-report --report \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-techempower-report --report \
   docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
 ```

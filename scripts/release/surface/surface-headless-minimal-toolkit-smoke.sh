@@ -46,14 +46,14 @@ report_path="$report_dir/surface-headless-minimal-toolkit.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-minimal-toolkit \
-	--source examples/surface/toolkit/surface_toolkit_form.tetra \
+	--source examples/apps/surface/toolkit/surface_toolkit_form.tetra \
 	--report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface headless minimal toolkit runtime smoke report: $report_path"
 echo "Surface headless minimal toolkit artifact hashes: $report_dir/artifact-hashes.json"

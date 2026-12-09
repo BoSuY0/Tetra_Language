@@ -7,14 +7,14 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeOwnedBinaryHeap(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("native release evidence requires Linux x86-64")
 	}
-	fixture := testkit.RepoPath(t, "examples", "stdlib", "owned_heap.tetra")
+	fixture := testkit.RepoPath(t, "examples", "cli", "stdlib", "owned_heap.tetra")
 	for _, lane := range []string{"normal", "optimized", "auto"} {
 		t.Run(lane, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "owned-heap")

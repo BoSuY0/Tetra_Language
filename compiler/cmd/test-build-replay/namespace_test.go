@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 	"tetra_language/internal/compilergate"
 )
 

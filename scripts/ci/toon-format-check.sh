@@ -62,10 +62,10 @@ check_pair() {
   go run "$validator" --report "$toon_path"
 }
 
-check_pair targets ./tools/cmd/validate-targets targets
-check_pair features ./tools/cmd/validate-features features
-check_pair formats ./tools/cmd/validate-formats formats
-check_pair doctor ./tools/cmd/validate-doctor doctor
+check_pair targets ./tools/internal/repocmd/validate-targets targets
+check_pair features ./tools/internal/repocmd/validate-features features
+check_pair formats ./tools/internal/repocmd/validate-formats formats
+check_pair doctor ./tools/internal/repocmd/validate-doctor doctor
 
 diagnostic_json="$tmp_dir/diagnostic.json"
 diagnostic_toon="$tmp_dir/diagnostic.toon"
@@ -85,10 +85,10 @@ if run_tetra run \
   echo "expected TOON diagnostic command to fail" >&2
   exit 1
 fi
-go run ./tools/cmd/validate-diagnostic \
+go run ./tools/cmd/repo validate-diagnostic \
   --diagnostic "$diagnostic_json" \
   --contains "unsupported target"
-go run ./tools/cmd/validate-diagnostic \
+go run ./tools/cmd/repo validate-diagnostic \
   --diagnostic "$diagnostic_toon" \
   --contains "unsupported target"
 
@@ -99,13 +99,15 @@ test "toon report":
 TETRA
 run_tetra test --report=json "$test_src" >"$tmp_dir/test-report.json"
 run_tetra test --report=toon "$test_src" >"$tmp_dir/test-report.toon"
-go run ./tools/cmd/validate-test-report --report "$tmp_dir/test-report.json"
-go run ./tools/cmd/validate-test-report --report "$tmp_dir/test-report.toon"
+go run ./tools/cmd/repo validate-test-report --report "$tmp_dir/test-report.json"
+go run ./tools/cmd/repo validate-test-report --report "$tmp_dir/test-report.toon"
 
-run_tetra lsp --stdio-smoke examples/flow/flow_hello.tetra --format=json >"$tmp_dir/lsp-smoke.json"
-run_tetra lsp --stdio-smoke examples/flow/flow_hello.tetra --format=toon >"$tmp_dir/lsp-smoke.toon"
-go run ./tools/cmd/validate-lsp-smoke --report "$tmp_dir/lsp-smoke.json" --format=json
-go run ./tools/cmd/validate-lsp-smoke --report "$tmp_dir/lsp-smoke.toon" --format=toon
+run_tetra lsp --stdio-smoke examples/cli/flow/flow_hello.tetra --format=json \
+  >"$tmp_dir/lsp-smoke.json"
+run_tetra lsp --stdio-smoke examples/cli/flow/flow_hello.tetra --format=toon \
+  >"$tmp_dir/lsp-smoke.toon"
+go run ./tools/cmd/repo validate-lsp-smoke --report "$tmp_dir/lsp-smoke.json" --format=json
+go run ./tools/cmd/repo validate-lsp-smoke --report "$tmp_dir/lsp-smoke.toon" --format=toon
 if run_tetra lsp \
   --stdio \
   --format=toon \
@@ -118,29 +120,29 @@ grep -q "JSON-RPC" "$tmp_dir/lsp-stdio-format.stderr"
 
 run_tetra smoke --list --target linux-x64 --format=json >"$tmp_dir/smoke-list.json"
 run_tetra smoke --list --target linux-x64 --format=toon >"$tmp_dir/smoke-list.toon"
-go run ./tools/cmd/validate-smoke-list \
+go run ./tools/cmd/repo validate-smoke-list \
   --report "$tmp_dir/smoke-list.json" \
   --examples-root examples \
   --format=json
-go run ./tools/cmd/validate-smoke-list \
+go run ./tools/cmd/repo validate-smoke-list \
   --report "$tmp_dir/smoke-list.toon" \
   --examples-root examples \
   --format=toon
 
 run_tetra smoke --target linux-x64 --run=false --report "$tmp_dir/host-smoke.json" \
   --report-format=both
-go run ./tools/cmd/smoke-report-to-checklist \
+go run ./tools/cmd/repo smoke-report-to-checklist \
   --validate-only \
   --report "$tmp_dir/host-smoke.json" \
   --format=json
-go run ./tools/cmd/smoke-report-to-checklist \
+go run ./tools/cmd/repo smoke-report-to-checklist \
   --validate-only \
   --report "$tmp_dir/host-smoke.toon" \
   --format=toon
 
-go run ./tools/cmd/gen-manifest -o "$tmp_dir/manifest.json" --format=both
-go run ./tools/cmd/validate-manifest --manifest "$tmp_dir/manifest.json" --format=json
-go run ./tools/cmd/validate-manifest --manifest "$tmp_dir/manifest.toon" --format=toon
+go run ./tools/cmd/repo gen-manifest -o "$tmp_dir/manifest.json" --format=both
+go run ./tools/cmd/repo validate-manifest --manifest "$tmp_dir/manifest.json" --format=json
+go run ./tools/cmd/repo validate-manifest --manifest "$tmp_dir/manifest.toon" --format=toon
 diff -u docs/generated/manifest.json "$tmp_dir/manifest.json"
 
 summary_dir="$tmp_dir/test-all-summary"
@@ -189,11 +191,11 @@ JSON
 go run ./tools/cmd/json-to-toon \
   --in "$summary_dir/summary.json" \
   --out "$summary_dir/summary.toon"
-go run ./tools/cmd/validate-test-all-summary \
+go run ./tools/cmd/repo validate-test-all-summary \
   --summary "$summary_dir/summary.json" \
   --report-dir "$summary_dir" \
   --format=json
-go run ./tools/cmd/validate-test-all-summary \
+go run ./tools/cmd/repo validate-test-all-summary \
   --summary "$summary_dir/summary.toon" \
   --report-dir "$summary_dir" \
   --format=toon
@@ -213,31 +215,31 @@ run_tetra eco verify \
   --lock "$tmp_dir/eco.lock.json" \
   --lock-format=both \
   "$eco_capsule_arg"
-go run ./tools/cmd/validate-eco-lock --lock "$tmp_dir/eco.lock.json" --format=json
-go run ./tools/cmd/validate-eco-lock --lock "$tmp_dir/eco.lock.toon" --format=toon
+go run ./tools/cmd/repo validate-eco-lock --lock "$tmp_dir/eco.lock.json" --format=json
+go run ./tools/cmd/repo validate-eco-lock --lock "$tmp_dir/eco.lock.toon" --format=toon
 run_tetra eco seed export --out "$tmp_dir/eco.seed.json" --format=both "$eco_capsule_arg"
-go run ./tools/cmd/validate-eco-seed --seed "$tmp_dir/eco.seed.json" --format=json
-go run ./tools/cmd/validate-eco-seed --seed "$tmp_dir/eco.seed.toon" --format=toon
+go run ./tools/cmd/repo validate-eco-seed --seed "$tmp_dir/eco.seed.json" --format=json
+go run ./tools/cmd/repo validate-eco-seed --seed "$tmp_dir/eco.seed.toon" --format=toon
 run_tetra eco seed import \
   --seed "$tmp_dir/eco.seed.toon" \
   --seed-format=toon \
   --lock "$tmp_dir/eco.seed.lock.json" \
   --lock-format=both \
   --capsules-dir "$tmp_dir/seed-capsules"
-go run ./tools/cmd/validate-eco-lock --lock "$tmp_dir/eco.seed.lock.json" --format=json
-go run ./tools/cmd/validate-eco-lock --lock "$tmp_dir/eco.seed.lock.toon" --format=toon
+go run ./tools/cmd/repo validate-eco-lock --lock "$tmp_dir/eco.seed.lock.json" --format=json
+go run ./tools/cmd/repo validate-eco-lock --lock "$tmp_dir/eco.seed.lock.toon" --format=toon
 run_tetra eco needmap --lock "$tmp_dir/eco.lock.json" -o "$tmp_dir/eco.needmap.json" --format=both
-go run ./tools/cmd/validate-eco-needmap \
+go run ./tools/cmd/repo validate-eco-needmap \
   --needmap "$tmp_dir/eco.needmap.json" \
   --format=json
-go run ./tools/cmd/validate-eco-needmap \
+go run ./tools/cmd/repo validate-eco-needmap \
   --needmap "$tmp_dir/eco.needmap.toon" \
   --format=toon
 
 webrt_pattern='TestAcceptExplicitTOON'
 webrt_pattern+='|TestServer(JSON|DB)EndpointSupportsExplicitTOONAccept'
 webrt_pattern+='|TestServerDBEndpointsSupportExplicitTOONAccept'
-go_test ./compiler/internal/webrt -run "$webrt_pattern" -count=1
+go_test ./compiler/runtime/webrt -run "$webrt_pattern" -count=1
 
 cli_pattern='TestLSPCommandSmokeTOONFormat'
 cli_pattern+='|TestLSPStdioRejectsTOONFormat'
@@ -247,14 +249,14 @@ go_test ./cli/cmd/tetra -run "$cli_pattern" -count=1
 
 toon_tool_packages=(
   ./tools/cmd/json-to-toon
-  ./tools/cmd/validate-test-all-summary
-  ./tools/cmd/validate-smoke-list
-  ./tools/cmd/smoke-report-to-checklist
-  ./tools/cmd/validate-lsp-smoke
-  ./tools/cmd/validate-manifest
-  ./tools/cmd/validate-eco-lock
-  ./tools/cmd/validate-eco-seed
-  ./tools/cmd/validate-eco-needmap
+  ./tools/internal/repocmd/validate-test-all-summary
+  ./tools/internal/repocmd/validate-smoke-list
+  ./tools/internal/repocmd/smoke-report-to-checklist
+  ./tools/internal/repocmd/validate-lsp-smoke
+  ./tools/internal/repocmd/validate-manifest
+  ./tools/internal/repocmd/validate-eco-lock
+  ./tools/internal/repocmd/validate-eco-seed
+  ./tools/internal/repocmd/validate-eco-needmap
 )
 go_test "${toon_tool_packages[@]}" \
   -run 'TOON|JSONToTOON|Smoke|Summary|Manifest|Eco' \

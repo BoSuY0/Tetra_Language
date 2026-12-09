@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/frontend"
-	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/frontend/syntax"
+	"tetra_language/compiler/ir/model"
 )
 
 func TestLowerPublicAPIVerifiesRepresentativeIR(t *testing.T) {

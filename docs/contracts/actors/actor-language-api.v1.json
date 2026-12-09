@@ -88,9 +88,9 @@
     }
   },
   "runtime": {
-    "implementation": "compiler/internal/actorsrt/mailbox_v2.go",
+    "implementation": "compiler/runtime/actorsrt/mailbox.go",
     "ownership_test": "compiler/tests/ownership/actor_send_result_test.go",
-    "runtime_test": "compiler/internal/actorsrt/mailbox_v2_test.go",
+    "runtime_test": "compiler/runtime/actorsrt/mailbox_test.go",
     "typed_actor_module": "lib/core/actors/typed_actor_v1.tetra",
     "typed_send_module": "lib/core/actors/typed_send_v1.tetra"
   },

@@ -12,11 +12,11 @@ import (
 
 	compiler "tetra_language/compiler"
 
-	"tetra_language/compiler/internal/backend/macos_x64"
-	"tetra_language/compiler/internal/format/macho"
-	"tetra_language/compiler/internal/format/tobj"
-	"tetra_language/compiler/internal/runtimeabi"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/codegen/backend/macos_x64"
+	"tetra_language/compiler/ir/format/tobj"
+	"tetra_language/compiler/link/format/macho"
+	"tetra_language/compiler/runtime/runtimeabi"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestBuildMachOHeaders(t *testing.T) {
@@ -201,7 +201,7 @@ func TestMachOCStringRelocPointsToCstring(t *testing.T) {
 
 func TestBuildMachOMmioRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
-	srcPath := testkit.RepoPath(t, "examples", "memory", "raw", "mmio_smoke.tetra")
+	srcPath := testkit.RepoPath(t, "examples", "cli", "memory", "raw", "mmio_smoke.tetra")
 	if _, err := os.Stat(srcPath); err != nil {
 		t.Fatalf("missing example: %v", err)
 	}

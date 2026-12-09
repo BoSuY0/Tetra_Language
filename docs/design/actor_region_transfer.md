@@ -100,7 +100,7 @@ Compiler facts required for broader forms:
 - no sender use after send
 - the receiver boundary is local or has an audited serialization contract
 
-The v0 checker model lives in `compiler/internal/actorsafety`. It is not a
+The v0 checker model lives in `compiler/runtime/actorsafety`. It is not a
 runtime rewrite. It encodes the first sendability rules: small scalars copy,
 owned buffers and owned `String` values can copy or move, borrowed slices and
 borrowed `String` views require explicit copy, owned regions must move, sender
@@ -118,7 +118,7 @@ validated boundary copy path, and request/task region data may not escape its
 explicit entry scope unless a later lifetime model proves that transfer.
 
 P6.3 adds a checked scheduler prototype model in
-`compiler/internal/parallelrt`. It is design and release evidence, not a
+`compiler/runtime/parallelrt`. It is design and release evidence, not a
 promotion of the production Linux-x64 actor runtime to multi-threaded
 scheduling. The model covers:
 
@@ -137,7 +137,7 @@ scheduling. The model covers:
   `bytes_copied: 0`, while borrowed views still require an explicit copy.
 
 P6.4 Linux IO reactor evidence starts from the existing Linux epoll path:
-`compiler/internal/netrt` owns host-side epoll polling, and the Linux-x64 actor
+`compiler/runtime/netrt` owns host-side epoll polling, and the Linux-x64 actor
 runtime emits `__tetra_net_epoll_*` helper symbols. This slice intentionally
 does not claim io_uring, kqueue, IOCP, or a cross-platform event-loop
 abstraction.

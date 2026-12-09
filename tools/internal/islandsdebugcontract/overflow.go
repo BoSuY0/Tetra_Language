@@ -7,7 +7,7 @@ import (
 
 const (
 	OverflowCaseName = "islands_overflow"
-	OverflowSource   = "examples/memory/islands/islands_overflow.tetra"
+	OverflowSource   = "examples/cli/memory/islands/islands_overflow.tetra"
 
 	ModeLiveTrap         = "live_trap"
 	ModeGatedUnavailable = "gated_unavailable"

@@ -6,7 +6,7 @@ repo_root="$(cd "$script_dir/../.." && pwd)"
 cd "$repo_root"
 
 # Runtime object trust accepts only compilers built by one Go distribution with
-# fixed settings (compiler/internal/runtimeobjecttrust/embedded_standalone_static_v2.go):
+# fixed settings (compiler/runtime/runtimeobjecttrust/embedded_standalone_static.go):
 # go1.26.5 with nodwarf5, without cgo, for amd64 v1. Any other toolchain fails
 # with RTM1011. GOTOOLCHAIN runs go1.26.5 even when the go on PATH is another
 # version, and downloads it once when the module cache lacks it. The formatting
@@ -55,9 +55,9 @@ Focused targets:
   - focused test-script contract test
   - no broad compiler, CLI, or tools Go test suite
 - --frontend-focused:
-  - go test ./compiler/internal/frontend ./compiler -run 'Lex|Parser|Flow|Diagnostic|Stabilization'
+  - go test ./compiler/frontend/syntax ./compiler/driver -run 'Lex|Parser|Flow|Diagnostic|Stabilization'
     -count=1 -timeout=45m
-  - go test ./compiler/internal/backend/wasm32_web -count=1 -timeout=45m
+  - go test ./compiler/codegen/backend/wasm32_web -count=1 -timeout=45m
 USAGE
 }
 
@@ -149,10 +149,10 @@ format_inputs() {
   while IFS= read -r -d '' path; do
     # The object generators format these declarations before writing them.
     case "${path#./}" in
-      compiler/internal/buildnative/surface_host_v2_linux_object_generated.go | \
-      compiler/internal/buildnative/surface_v2_text_object_generated.go | \
-      compiler/internal/buildnative/surface_v2_assets_object_generated.go | \
-      compiler/internal/buildnative/surface_v2_vulkan_object_generated.go) continue ;;
+      compiler/driver/buildnative/surface_host_v2_linux_object_generated.go | \
+      compiler/driver/buildnative/surface_v2_text_object_generated.go | \
+      compiler/driver/buildnative/surface_v2_assets_object_generated.go | \
+      compiler/driver/buildnative/surface_v2_vulkan_object_generated.go) continue ;;
     esac
     if [[ -f "$path" ]]; then
       printf '%s\0' "$path"
@@ -244,7 +244,7 @@ check_linux_native_evidence() {
       "$nested_tool" capture-test-all nested-native-validate "$nested_report"
     return
   fi
-  go run -buildvcs=false ./tools/cmd/validate-linux-native-targets \
+  go run -buildvcs=false ./tools/cmd/repo validate-linux-native-targets \
     --suites-only \
     --targets "$report_dir/targets.json" \
     "${target_args[@]}" \
@@ -303,7 +303,7 @@ check_cgo_refusal() {
   if [[ -n "$nested_tool" ]]; then
     local output="$nested_scratch/cgo-results.jsonl"
     local platform fd code=0
-    local argv=(go test -json ./compiler ./compiler/tests/memory
+    local argv=(go test -json ./compiler/driver ./compiler/tests/memory
       -run "^(TestAutoIslandStandaloneRunsNatively|$tests)$" -count=1 -timeout=10m)
     platform="$(CGO_ENABLED=1 go env GOOS GOARCH CGO_ENABLED)" || platform=""
     if ! exec {fd}>"$output"; then
@@ -393,11 +393,11 @@ case "$mode" in
     check_linux_native_evidence
     ;;
   frontend-focused)
-    go test ./compiler/internal/frontend ./compiler \
+    go test ./compiler/frontend/syntax ./compiler/driver \
       -run 'Lex|Parser|Flow|Diagnostic|Stabilization' \
       -count=1 \
       -timeout=45m
-    go test ./compiler/internal/backend/wasm32_web -count=1 -timeout=45m
+    go test ./compiler/codegen/backend/wasm32_web -count=1 -timeout=45m
     ;;
   knowledge-graph-focused)
     go test ./tools/scriptstest/test_all \

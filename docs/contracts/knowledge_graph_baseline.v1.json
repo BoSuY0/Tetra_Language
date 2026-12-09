@@ -10,41 +10,41 @@
       "tool": "codegraph",
       "category": "go_call_impact",
       "argv": ["callers", "ParseFile", "--limit", "2000", "--json"],
-      "expected_anchors": ["compiler/internal/frontend/frontend_core.go"]
+      "expected_anchors": ["compiler/frontend/syntax/frontend_core.go"]
     },
     {
       "id": "go-callees-lower",
       "tool": "codegraph",
       "category": "go_call_impact",
       "argv": ["callees", "Lower", "--json"],
-      "expected_anchors": ["compiler/internal/lower/lower_core.go"]
+      "expected_anchors": ["compiler/ir/lower/lower_core.go"]
     },
     {
       "id": "go-impact-lower",
       "tool": "codegraph",
       "category": "go_call_impact",
       "argv": ["impact", "Lower", "--depth", "2", "--json"],
-      "expected_anchors": ["compiler/compiler_facade.go", "compiler/internal/lower/lower_core.go"]
+      "expected_anchors": ["compiler/driver/compiler_facade.go", "compiler/ir/lower/lower_core.go"]
     },
     {
       "id": "go-callers-build-file-with-stats",
       "tool": "codegraph",
       "category": "go_call_impact",
       "argv": ["callers", "BuildFileWithStatsOpt", "--limit", "2000", "--json"],
-      "expected_anchors": ["cli/cmd/tetra/eco_artifacts.go"]
+      "expected_anchors": ["cli/internal/cmd/eco_artifacts.go"]
     },
     {
       "id": "go-tests-compiler-facade",
       "tool": "codegraph",
       "category": "affected_tests",
-      "argv": ["affected", "compiler/compiler_facade.go", "--json"],
+      "argv": ["affected", "compiler/driver/compiler_facade.go", "--json"],
       "expected_anchors": ["compiler/tests/lowering/lowering_public_api_test.go"]
     },
     {
       "id": "go-tests-frontend",
       "tool": "codegraph",
       "category": "affected_tests",
-      "argv": ["affected", "compiler/internal/frontend/frontend_core.go", "--json"],
+      "argv": ["affected", "compiler/frontend/syntax/frontend_core.go", "--json"],
       "expected_anchors": ["compiler/tests/frontend/diagnostics_test.go"]
     },
     {
@@ -52,7 +52,7 @@
       "tool": "codegraph",
       "category": "affected_tests",
       "argv": ["callers", "runCLI", "--limit", "2000", "--json"],
-      "expected_anchors": ["cli/cmd/tetra/tetra_suite_test.go"]
+      "expected_anchors": ["cli/internal/cmd/tetra_suite_test.go"]
     },
     {
       "id": "contract-cli-to-dispatch",

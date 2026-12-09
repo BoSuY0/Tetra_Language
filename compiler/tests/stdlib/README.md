@@ -1,6 +1,6 @@
 # Native standard library tests
 
-These tests build the Tetra programs in `examples/stdlib` with the public
+These tests build the Tetra programs in `examples/cli/stdlib` with the public
 compiler API. The Linux x86-64 runtime tests cover file tools, file descriptors,
 clock and data helpers, environment access, IPv6 resolution, the JSON codec,
 SHA digests, HMAC, HKDF, authenticated encryption, Unix sockets, and TCP, UDP, and TLS.

@@ -33,7 +33,7 @@ Production safety for the current profile requires:
   - **Result:** pass
 
 - **Requirement:** Ownership markers are current
-  - **Evidence:** `language.ownership-markers-mvp`; `docs/spec/ownership_v1.md`;
+  - **Evidence:** `language.ownership-markers-mvp`; `docs/spec/runtime/ownership_v1.md`;
     `compiler/tests/ownership/ownership_test.go`
   - **Result:** pass
 
@@ -53,11 +53,11 @@ Production safety for the current profile requires:
 
 - **Requirement:** Effects propagate and missing uses are diagnostics
   - **Evidence:** `safety.effects-mvp`; `compiler/tests/safety/effects_test.go`;
-    `docs/spec/effects_capabilities_privacy_v1.md`
+    `docs/spec/runtime/effects_capabilities_privacy_v1.md`
   - **Result:** pass
 
 - **Requirement:** Capability and unsafe boundaries are explicit
-  - **Evidence:** `safety.capabilities-mvp`; `docs/spec/unsafe.md`; `docs/spec/capabilities.md`;
+  - **Evidence:** `safety.capabilities-mvp`; `docs/spec/runtime/unsafe.md`; `docs/spec/runtime/capabilities.md`;
     manifest builtin `unsafe_policy` fields
   - **Result:** pass
 
@@ -75,15 +75,15 @@ Production safety for the current profile requires:
   - **Result:** pass
 
 - **Requirement:** Pointer/MMIO/memory gates are checked
-  - **Evidence:** `docs/spec/effects_capabilities_privacy_v1.md`; unsafe/capability/MMIO/mem tests
+  - **Evidence:** `docs/spec/runtime/effects_capabilities_privacy_v1.md`; unsafe/capability/MMIO/mem tests
   - **Result:** pass
 
 - **Requirement:** Stable diagnostics are part of the evidence
-  - **Evidence:** `tools/cmd/validate-diagnostic`; JSON diagnostic shape gate; safety negative tests
+  - **Evidence:** `tools/internal/repocmd/validate-diagnostic`; JSON diagnostic shape gate; safety negative tests
   - **Result:** pass
 
 - **Requirement:** Dedicated safety validator exists
-  - **Evidence:** `tools/cmd/validate-safety-readiness`
+  - **Evidence:** `tools/internal/repocmd/validate-safety-readiness`
   - **Result:** pass
 
 - **Requirement:** Release gate includes safety evidence
@@ -102,11 +102,11 @@ Focused validator and safety compiler gate:
 
 ```sh
 ./tetra features --format=json > /tmp/tetra-safety-features.json
-go run ./tools/cmd/validate-safety-readiness \
+go run ./tools/cmd/repo validate-safety-readiness \
   --features /tmp/tetra-safety-features.json \
   --current-surface docs/spec/current_supported_surface.md \
-  --ownership-spec docs/spec/ownership_v1.md \
-  --effects-spec docs/spec/effects_capabilities_privacy_v1.md \
+  --ownership-spec docs/spec/runtime/ownership_v1.md \
+  --effects-spec docs/spec/runtime/effects_capabilities_privacy_v1.md \
   --out reports/safety-readiness.json
 go test ./compiler/... -run \
   'Ownership|Borrow|Consume|Inout|Lifetime|Resource|Island|Actor|Task|Unsafe|Capability|Effect|'\
@@ -116,8 +116,8 @@ go test ./compiler/... -run \
 Docs and manifest gates:
 
 ```sh
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 Release-style gate:

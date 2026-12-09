@@ -13,7 +13,7 @@ This contract was adjudicated on branch `main` at repository commit
 `72d0c0f6646b8c0e08b45cac2852f735ffd28a09`. The worktree was dirty; its
 pre-existing user-owned changes and six deleted `dumps/*` paths were treated as
 inputs and were not restored. The current TOBJ source authority is
-`compiler/internal/format/tobj/object.go`; it emits version 7 and has no closed
+`compiler/ir/format/tobj/object.go`; it emits version 7 and has no closed
 object-wide table for Scalar, Memory, owner-layout or process-root digests.
 
 Current observed state: TOBJ v7 has only Code/Data, code-relative symbols and
@@ -31,9 +31,9 @@ Affected modules/contracts: TOBJ reader/writer, object cache and LTO, linkcore,
 ELF/PE/Mach-O/Wasm output, Scalar/Memory/Actor/Surface runtime objects, typed
 owner binding and release evidence.
 
-Source digests: `compiler/internal/format/tobj/object.go` =
+Source digests: `compiler/ir/format/tobj/object.go` =
 `b159050fc5955ef638a0e7aeae7bef71f621468d802503fa0dcf41fc5b432317`;
-`compiler/internal/linker/linkcore/linkcore.go` =
+`compiler/link/linker/linkcore/linkcore.go` =
 `7a7079a477f2c6452b7ba8f3dd88e33eeae4bd3225bb6ad1d7c420d42b370693`.
 
 The lifecycle rows consume the autonomously adjudicated contracts

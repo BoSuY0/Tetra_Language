@@ -4858,16 +4858,16 @@ func validActorP05CohortPlan() map[string]any {
 func actorP05WritePaths(memberID string) []any {
 	return map[string][]any{
 		"V1-066B": {
-			"compiler/internal/actorsrt/compiler_contract.go",
-			"compiler/internal/actorsrt/compiler_contract_test.go",
+			"compiler/runtime/actorsrt/compiler_contract.go",
+			"compiler/runtime/actorsrt/compiler_contract_test.go",
 		},
 		"V1-066C": {
-			"compiler/internal/actorsrt/runtime_contract.go",
-			"compiler/internal/actorsrt/runtime_contract_test.go",
+			"compiler/runtime/actorsrt/runtime_contract.go",
+			"compiler/runtime/actorsrt/runtime_contract_test.go",
 		},
 		"V1-066D": {
-			"compiler/internal/actorsrt/kernel_contract.go",
-			"compiler/internal/actorsrt/kernel_contract_test.go",
+			"compiler/runtime/actorsrt/kernel_contract.go",
+			"compiler/runtime/actorsrt/kernel_contract_test.go",
 		},
 	}[memberID]
 }

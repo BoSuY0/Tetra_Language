@@ -9,7 +9,13 @@ fixtures=$here/fixtures
 compiler=${TETRA_DRIVER_COMPILER:-"$repo/tetra"}
 qemu=${TETRA_DRIVER_QEMU:-qemu-system-x86_64}
 qemu_arm64=${TETRA_DRIVER_QEMU_ARM64:-qemu-system-aarch64}
-portfolio=${TETRA_DRIVER_PORTFOLIO:-"$repo/examples/portfolio"}
+examples=${TETRA_DRIVER_EXAMPLES:-"$repo/examples"}
+os_project=$examples/os/tetra-os-mini
+driver_project=$examples/drivers/tetra-linux-drv
+if [[ -n ${TETRA_DRIVER_PORTFOLIO:-} ]]; then
+    os_project=$TETRA_DRIVER_PORTFOLIO/tetra-os-mini
+    driver_project=$TETRA_DRIVER_PORTFOLIO/tetra-linux-drv
+fi
 work_base=${TETRA_DRIVER_WORK_BASE:-"$repo/.cache"}
 mode=all
 case "${1:-}" in
@@ -91,7 +97,7 @@ baremetal() {
     need mmd
     need mcopy
     select_firmware
-    local example=$portfolio/tetra-os-mini/x86_64
+    local example=$os_project/x86_64
     local status=0 log=$work/baremetal.log
     as --64 -o "$work/boot.o" "$example/boot.S"
     "$compiler" build --target x86_64-freestanding --link-obj "$work/boot.o" \
@@ -124,7 +130,7 @@ baremetal_arm64() {
     need "$qemu_arm64"
     local log=$work/baremetal-arm64.log status=0
     "$compiler" build --target aarch64-freestanding --freestanding \
-        -o "$work/kernel-arm64.elf" "$portfolio/tetra-os-mini/aarch64/kernel.t4"
+        -o "$work/kernel-arm64.elf" "$os_project/aarch64/kernel.t4"
     timeout 30s "$qemu_arm64" -M virt,gic-version=2 -cpu cortex-a57 \
         -display none -monitor none -serial stdio -nic none -no-reboot \
         -kernel "$work/kernel-arm64.elf" >"$log" 2>&1 || status=$?
@@ -194,13 +200,13 @@ linux_drivers() {
     fi
     kdir=$(realpath -- "$kdir")
     image=$(realpath -- "$image")
-    local root=$work/root build=$work/module example=$portfolio/tetra-linux-drv/module
+    local root=$work/root build=$work/module example=$driver_project/module
     local status=0 log=$work/linux.log
     mkdir -p -- "$root/dev" "$build"
     "$compiler" build --target linux-x64 -o "$root/linux-userspace-driver" \
-        "$portfolio/tetra-linux-drv/main.t4"
+        "$driver_project/main.t4"
     "$compiler" build --target linux-x64 -o "$root/linux-devices" \
-        "$portfolio/tetra-linux-drv/devices.t4"
+        "$driver_project/devices.t4"
     readelf -W -l "$root/linux-userspace-driver" >"$work/userspace-elf.txt"
     if grep -Fq 'INTERP' "$work/userspace-elf.txt"; then
         log_failure 'userspace driver has a dynamic interpreter' "$work/userspace-elf.txt"

@@ -1111,7 +1111,7 @@
       "stability": "supported in the current v0.4.0 local profile",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/cli_contracts.md",
+        "docs/spec/policy/cli_contracts.md",
         "docs/user/cli_cheatsheet.md"
       ]
     },
@@ -1124,7 +1124,7 @@
       "stability": "supported target metadata is validated by release checks",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/cli_contracts.md"
+        "docs/spec/policy/cli_contracts.md"
       ]
     },
     {
@@ -1148,7 +1148,7 @@
       "stability": "supported source syntax for the current release gate",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/flow_syntax_v1.md"
+        "docs/spec/flow/flow_syntax_v1.md"
       ]
     },
     {
@@ -1160,7 +1160,7 @@
       "stability": "supported static MVP; explicit type arguments, generic structs, higher-ranked generics, full protocol-bound generic dispatch, and specialization optimization remain future/post-v1",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/flow_syntax_v1.md",
+        "docs/spec/flow/flow_syntax_v1.md",
         "docs/spec/v1_scope.md"
       ]
     },
@@ -1173,7 +1173,7 @@
       "stability": "supported static conformance MVP; runtime polymorphism and dynamic dispatch remain post-v1 unless separately gated",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/flow_syntax_v1.md",
+        "docs/spec/flow/flow_syntax_v1.md",
         "docs/spec/v1_scope.md"
       ]
     },
@@ -1186,8 +1186,8 @@
       "stability": "current constrained MVP; captured closure escape, storage, and full first-class function values remain out of scope",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/flow_syntax_v1.md",
-        "docs/spec/v1_feature_status.md"
+        "docs/spec/flow/flow_syntax_v1.md",
+        "docs/spec/policy/v1_feature_status.md"
       ]
     },
     {
@@ -1199,8 +1199,8 @@
       "stability": "current constrained Level 1; generic callable movement is limited to declared local initializers, symbol-backed function-typed global initializers, same-module mutable global reassignment/returns and local or nested local struct-field/enum-payload storage/reassignment/returned-aggregate propagation, direct callback arguments, function-typed returns, mutable local or nested struct field reassignment, struct field initializers, and enum payload initializers; captured closure escape beyond the fnptr Level 2 slice, captured/global-escaping callable storage beyond the same-module symbol-backed mutable global snapshot/reassignment/return slice, and full first-class function values remain out of scope",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/flow_syntax_v1.md",
-        "docs/spec/v1_feature_status.md"
+        "docs/spec/flow/flow_syntax_v1.md",
+        "docs/spec/policy/v1_feature_status.md"
       ]
     },
     {
@@ -1212,8 +1212,8 @@
       "stability": "current constrained Level 2 fast path; larger immutable environments are promoted under language.full-first-class-callables, while by-reference mutable capture, pointer/resource capture, thread escape, unsupported assignment sources, and generic/runtime callable polymorphism beyond statically inferred function-type surfaces report stable diagnostics or remain governed by explicit future features",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/flow_syntax_v1.md",
-        "docs/spec/v1_feature_status.md"
+        "docs/spec/flow/flow_syntax_v1.md",
+        "docs/spec/policy/v1_feature_status.md"
       ]
     },
     {
@@ -1225,7 +1225,7 @@
       "stability": "static checker MVP; proof-level guarantees remain future work",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/v1_feature_status.md"
+        "docs/spec/policy/v1_feature_status.md"
       ]
     },
     {
@@ -1237,8 +1237,8 @@
       "stability": "supported static MVP; no effect inference or proof-level effect system guarantee is claimed",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/effects_capabilities_privacy_v1.md",
-        "docs/spec/capabilities.md"
+        "docs/spec/runtime/effects_capabilities_privacy_v1.md",
+        "docs/spec/runtime/capabilities.md"
       ]
     },
     {
@@ -1250,9 +1250,9 @@
       "stability": "supported compile-time gating MVP; not a broad safe-code capability construction model and current MMIO/raw-memory lowering remains minimal",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/capabilities.md",
-        "docs/spec/unsafe.md",
-        "docs/spec/effects_capabilities_privacy_v1.md"
+        "docs/spec/runtime/capabilities.md",
+        "docs/spec/runtime/unsafe.md",
+        "docs/spec/runtime/effects_capabilities_privacy_v1.md"
       ]
     },
     {
@@ -1264,7 +1264,7 @@
       "stability": "supported static auditing and call-shape MVP; not cryptographic isolation, and distributed consent enforcement remains post-v1",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/effects_capabilities_privacy_v1.md",
+        "docs/spec/runtime/effects_capabilities_privacy_v1.md",
         "docs/spec/stdlib.md"
       ]
     },
@@ -1277,7 +1277,7 @@
       "stability": "supported local lowering plus static edge guardrail MVP; not cross-function runtime-wide aggregate accounting, and distributed budget enforcement remains post-v1",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/effects_capabilities_privacy_v1.md"
+        "docs/spec/runtime/effects_capabilities_privacy_v1.md"
       ]
     },
     {
@@ -1289,8 +1289,8 @@
       "stability": "release-gated current profile with explicit diagnostics for unsupported distributed, cryptographic, formal-proof, and runtime-wide guarantees",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/ownership_v1.md",
-        "docs/spec/effects_capabilities_privacy_v1.md"
+        "docs/spec/runtime/ownership_v1.md",
+        "docs/spec/runtime/effects_capabilities_privacy_v1.md"
       ]
     },
     {
@@ -1302,7 +1302,7 @@
       "stability": "supported MVP with explicit initializer/runtime limitations",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/flow_syntax_v1.md"
+        "docs/spec/flow/flow_syntax_v1.md"
       ]
     },
     {
@@ -1326,7 +1326,7 @@
       "stability": "supported conservative MVP; this is not a full SSA lifetime solver and ambiguous lifetime merges remain diagnostics",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/ownership_v1.md",
+        "docs/spec/runtime/ownership_v1.md",
         "docs/spec/v1_scope.md"
       ]
     },
@@ -1339,7 +1339,7 @@
       "stability": "supported conservative MVP; tracks common local scope and control-flow merge cases, but is not a full SSA lifetime solver",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/ownership_v1.md",
+        "docs/spec/runtime/ownership_v1.md",
         "docs/spec/v1_scope.md"
       ]
     },
@@ -1352,7 +1352,7 @@
       "stability": "supported conservative local MVP; distributed actors, full race-safety proofs, full cancellation semantics, and structured concurrency remain outside the current support claim",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/ownership_v1.md",
+        "docs/spec/runtime/ownership_v1.md",
         "docs/spec/v1_scope.md",
         "docs/user/async_actors_guide.md"
       ]
@@ -1366,7 +1366,7 @@
       "stability": "current local/control-flow solver; richer interprocedural lifetime proofs, broad alias modeling, race proofs, and full formal lifetime guarantees remain under full-v1 scope",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/ownership_v1.md",
+        "docs/spec/runtime/ownership_v1.md",
         "docs/spec/v1_scope.md"
       ]
     },
@@ -1392,7 +1392,7 @@
       "docs": [
         "docs/spec/current_supported_surface.md",
         "docs/user/eco_package_guide.md",
-        "docs/spec/eco_publishing_v1.md"
+        "docs/spec/policy/eco_publishing_v1.md"
       ]
     },
     {
@@ -1417,7 +1417,7 @@
       "stability": "current compatibility bridge; stable callers should import lib.core.* directly, and no broader host API guarantee is implied beyond the mirrored lib.core surface",
       "docs": [
         "docs/spec/stdlib.md",
-        "docs/spec/stdlib_naming_versioning.md",
+        "docs/spec/standard_library/stdlib_naming_versioning.md",
         "docs/user/standard_library_guide.md"
       ]
     },
@@ -1430,8 +1430,8 @@
       "stability": "supported v0.3.0 static/runtime slice; cross-module enum constructor/match paths are checked and lowered, while advanced ADT constructors, nested destructuring patterns, richer payload algebra, and guard expansion remain future/post-v1",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/flow_syntax_v1.md",
-        "docs/spec/v0_3_scope.md"
+        "docs/spec/flow/flow_syntax_v1.md",
+        "docs/spec/flow/v0_3_scope.md"
       ]
     },
     {
@@ -1443,8 +1443,8 @@
       "stability": "supported v0.3.0 static conformance slice; calling protocol requirements through generic bounds, witness tables, trait objects, runtime protocol values, and dynamic dispatch remain unsupported",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/v0_3_scope.md",
-        "docs/spec/flow_syntax_v1.md"
+        "docs/spec/flow/v0_3_scope.md",
+        "docs/spec/flow/flow_syntax_v1.md"
       ]
     },
     {
@@ -1456,8 +1456,8 @@
       "stability": "current metadata plus wasm32-web command dispatch and native shell command dispatch/widget-tree traces for lowered scalar state operations; style and accessibility metadata are preview attributes only, while executable Linux-x64 native runtime evidence is tracked by ui.native-runtime",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/ui_v1.md",
-        "docs/spec/v1_feature_status.md",
+        "docs/spec/ui/ui_v1.md",
+        "docs/spec/policy/v1_feature_status.md",
         "docs/user/wasm_ui_guide.md"
       ]
     },
@@ -1494,7 +1494,7 @@
       "stability": "current v0.4.0 safe-capture model with explicit escape classification and stable JSON diagnostics for mutable by-reference captures including callable mutable-capture global-escape and callable mutable-capture heap-escape, callable pointer/resource capture escape, function-typed storage/return unsupported capture rejection, captured callable/function-typed parameter global-storage escape, unsupported function-value escape outside the fnptr ABI, unsupported function-value call, capturing closure raw-ptr escape, captured closure explicit type-arg rejection, function-typed explicit type-arg rejection, generic closure capture and generic callback-closure capture rejection, generic closure pointer/direct-call rejection, thread-boundary callable escape, imported mutable function-typed global boundary, imported mutable global-data ABI gaps, and unsupported dynamic/generic callable movement",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/v1_feature_status.md",
+        "docs/spec/policy/v1_feature_status.md",
         "docs/release/v0_4_0_callable_evidence_map.md"
       ]
     },
@@ -1518,7 +1518,7 @@
       "stability": "current Linux-x64 runtime/lowering slice with executable tetra.actors.distributed-runtime.v1 smoke evidence and strict validator rejection for transport-only or fake reports; non-Linux-x64 targets, multi-threaded scheduling, and broader structured-concurrency guarantees remain outside this claim",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/actors.md",
+        "docs/spec/runtime/actors.md",
         "docs/user/async_actors_guide.md"
       ]
     },
@@ -1531,7 +1531,7 @@
       "stability": "current Linux-x64 deterministic native runtime slice with executable tetra.ui.native-runtime.v1 smoke evidence and strict validator rejection for metadata-only, web-only, native-shell sidecar-only, fake, mock, or placeholder evidence; macOS/Windows, GTK/Qt/OS widget backend claims, platform accessibility integration, and broad input/change/focus behavior remain outside this claim until host-native reports exist",
       "docs": [
         "docs/spec/current_supported_surface.md",
-        "docs/spec/ui_v1.md",
+        "docs/spec/ui/ui_v1.md",
         "docs/user/wasm_ui_guide.md"
       ]
     }

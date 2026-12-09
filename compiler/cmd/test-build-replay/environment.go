@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 )
 
 // replayEnvironment reconstructs the process snapshot, not the replay tool's environment.

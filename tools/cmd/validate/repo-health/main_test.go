@@ -104,7 +104,7 @@ func TestRunRepoHealthWritesScriptIndex(t *testing.T) {
 		"set -euo pipefail",
 		"validate_canonical_gate_artifacts() { echo validate; }",
 		"validate_canonical_gate_artifacts",
-		"exec bash \"$repo_root/scripts/release/v1_0/security-review.sh\" \"$@\"",
+		"exec bash \"$repo_root/scripts/release/security-review.sh\" \"$@\"",
 		"",
 	}, "\n"))
 

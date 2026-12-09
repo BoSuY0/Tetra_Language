@@ -12,8 +12,8 @@ truth source; reports remain projections.
 
 - **requirement_id:** MEM-UNSAFE-001
   - **classification:** rejected
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
-    `unsafe_unknown_rejected_safe_facts`; `compiler/internal/memoryfacts_test/report_test.go` and
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
+    `unsafe_unknown_rejected_safe_facts`; `compiler/ir/memoryfacts_test/report_test.go` and
     `tools/cmd/validate-memory-report/main_test.go` reject unsafe_unknown safe/noalias promotion;
     `compiler/internal/memorymodel/mini_test.go` covers unknown pointer safe/noalias rejection.
   - **boundary:** Unknown external raw pointers may remain checked or conservative, but never become
@@ -21,7 +21,7 @@ truth source; reports remain projections.
 
 - **requirement_id:** MEM-UNSAFE-002
   - **classification:** validated_narrow
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `unsafe_verified_root_allocation_base` with `unsafe_verified_root_bounds_validator`;
     `compiler/tests/semantics/semantics_memory_surface_test.go` covers current `core.alloc_bytes` +
     in-bounds `core.ptr_add` surface; `compiler/internal/memorymodel/mini_test.go` covers
@@ -31,8 +31,8 @@ truth source; reports remain projections.
 
 - **requirement_id:** MEM-UNSAFE-003
   - **classification:** validated_narrow
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
-    `unsafe_contract_runtime_checkable`; `compiler/internal/memoryfacts_test/report_test.go` and
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
+    `unsafe_contract_runtime_checkable`; `compiler/ir/memoryfacts_test/report_test.go` and
     `tools/cmd/validate-memory-report/main_test.go` accept only runtime-checkable contract
     projection with `normal_build_check`; `compiler/internal/memorymodel/mini_test.go` covers
     nonnull/alignment/length runtime contract validation.
@@ -41,7 +41,7 @@ truth source; reports remain projections.
 
 - **requirement_id:** MEM-UNSAFE-004
   - **classification:** conservative
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `unsafe_contract_static_untrusted` with `alias_state: invalidated_by_call`;
     `compiler/internal/memorymodel/mini_test.go` covers unsafe noalias and lifetime/region
     static-untrusted cases; report validators continue rejecting validated noalias with unknown

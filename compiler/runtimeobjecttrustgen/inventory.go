@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"sort"
 
-	"tetra_language/compiler/internal/runtimeobjecttrust"
+	"tetra_language/compiler/runtime/runtimeobjecttrust"
 	"tetra_language/internal/strictjson"
 )
 
@@ -40,7 +40,7 @@ func RenderInventoryV1(bundle BundleV1) ([]byte, error) {
 		"denial_manifests": denials,
 		"entries":          entries,
 		"generator": map[string]any{
-			"command":             "go run ./tools/cmd/generate-runtime-object-trust-manifest --target linux-x64 --out-go compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go --inventory docs/contracts/runtime/runtime-object-trust-manifest.v1.json",
+			"command":             runtimeobjecttrust.InventoryGeneratorCommandV1,
 			"name":                "generate-runtime-object-trust-manifest",
 			"producer_set_sha256": prefixedDigestV1(bundle.LinuxManifest.ProducerSetDigest),
 			"semantic_version":    "1.0.0",

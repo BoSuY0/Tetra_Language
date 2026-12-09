@@ -110,7 +110,7 @@ file_size() {
   wc -c <"$1" | tr -d ' '
 }
 
-source_path="examples/surface/reference_core/surface_reference_command_palette.tetra"
+source_path="examples/apps/surface/reference_core/surface_reference_command_palette.tetra"
 reference_app="command-palette"
 linux_binary="$work_dir/build/surface-command-palette-linux-x64"
 
@@ -390,11 +390,11 @@ if [[ -n "${HOME:-}" ]] && rg -n -F "$HOME" "$report_path" "$crash_dir" >/dev/nu
   exit 1
 fi
 
-go run ./tools/cmd/validate-surface-crash-report --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-crash-report --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface crash report smoke report: $report_path"

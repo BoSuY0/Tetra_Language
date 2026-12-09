@@ -20,7 +20,7 @@ tools/cmd/validate-local-benchmark-zero-heap
 Policy placement:
 
 ```text
-docs/spec/zero_heap_benchmark_policy.md
+docs/spec/telemetry/zero_heap_benchmark_policy.md
 ```
 
 ## Why Outside Tier 1

@@ -17,7 +17,7 @@ import (
 	"time"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 //go:embed testdata/surface_text_unicode_runner.t4

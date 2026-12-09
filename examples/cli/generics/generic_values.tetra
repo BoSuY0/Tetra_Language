@@ -1,0 +1,99 @@
+module examples.cli.generics.generic_values
+
+enum Option<T>:
+    case Some(T)
+    case None
+
+enum Result<T, E>:
+    case Ok(T)
+    case Err(E)
+
+enum Failure:
+    case empty
+
+struct Box<T>:
+    value: T
+
+struct Outer<T>:
+    inner: Box<T>
+
+struct Node<T>:
+    value: T
+    next: *const Node<T>
+
+struct Writer:
+    value: Int
+
+protocol Readable:
+    type Item
+    func read(self: Self) -> Self.Item
+    func mirrored(self: Self) -> Self.Item:
+        return self.read()
+
+protocol Marked:
+    func marker(self: Self) -> Int
+
+extension Writer:
+    func read(self: Writer) -> Int:
+        return self.value
+
+extension<T> Box<T>:
+    func new(value: T) -> Box<T>:
+        return Box<T>(value: value)
+    func marker(self: Box<T>) -> Int:
+        return 42
+
+impl Writer: Readable:
+    type Item = Int
+
+impl<T: Readable> Box<T>: Marked
+
+func read_value<T: Readable>(item: T) -> T.Item:
+    return item.mirrored()
+
+func get_marker<T: Marked>(item: T) -> Int:
+    return T.marker(item)
+
+func same<T>(value: T) -> T:
+    return value
+
+func seven<T>() -> T:
+    return 7 as T
+
+func wide_result(value: Result<f64, Int>) -> Int:
+    match value:
+    case Result<f64,Int>.Ok(n):
+        return n as Int
+    case Result<f64,Int>.Err(error):
+        return error
+
+func unpack(r: Result<Option<Int>, Failure>) -> Int:
+    match r:
+    case Result<Option<Int>,Failure>.Ok(option):
+        match option:
+        case Option<Int>.Some(value):
+            return value
+        case Option<Int>.None:
+            return -2
+    case Result<Option<Int>,Failure>.Err(failure):
+        return -1
+
+func main() -> Int:
+    let first = Outer<Int>(inner: Box<Int>.new(42))
+    let item = Writer(value: first.inner.value)
+    let value = same<Int>(read_value(item))
+    if sizeof(Node<Int>) < sizeof(Int) + sizeof(ptr):
+        return 1
+    let result = Result<Option<Int>, Failure>.Ok(Option<Int>.Some(value))
+    if unpack(result) != 42:
+        return 2
+    if unpack(Result<Option<Int>, Failure>.Ok(Option<Int>.None())) != -2:
+        return 3
+    let boxed = Box<Writer>.new(item)
+    if get_marker(boxed) != 42:
+        return 4
+    if seven<i64>() != 7i64:
+        return 5
+    if wide_result(Result<f64, Int>.Ok(5.5)) != 5 || wide_result(Result<f64, Int>.Err(7)) != 7:
+        return 6
+    return 0

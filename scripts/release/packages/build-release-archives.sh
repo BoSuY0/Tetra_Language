@@ -52,7 +52,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$version" ]]; then
-  version="$(sed -n 's/^const CompilerVersion = "\(.*\)"$/\1/p' compiler/internal/version/\
+  version="$(sed -n 's/^const CompilerVersion = "\(.*\)"$/\1/p' compiler/driver/version/\
 version.go)"
 fi
 if [[ -z "$version" ]]; then

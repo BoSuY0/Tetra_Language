@@ -13,7 +13,7 @@ source; reports remain projections.
   - **classification:** validated_narrow
   - **evidence:** `compiler/tests/semantics/semantics_async_ownership_test.go` covers known/static
     concrete protocol target local borrowed use and owned-return/global-storage rejection;
-    `compiler/internal/memoryfacts_test/from_plir_test.go` proves `interface_value_contains_borrow`
+    `compiler/ir/memoryfacts_test/from_plir_test.go` proves `interface_value_contains_borrow`
     with parent facts; `compiler/internal/memorymodel/mini_test.go` covers interface/protocol local
     use and escape rejection.
   - **boundary:** Only checker/PLIR-visible interface/protocol-like values with statically known
@@ -23,7 +23,7 @@ source; reports remain projections.
   - **classification:** conservative
   - **evidence:** `compiler/tests/semantics/semantics_async_ownership_test.go` keeps generic-bound
     protocol requirement calls and runtime protocol values rejected;
-    `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+    `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `protocol_dispatch_borrow_conservative` and verifies unknown dynamic dispatch does not emit
     `interface_value_contains_borrow`; `compiler/internal/memorymodel/mini_test.go` covers unknown
     protocol dispatch conservatism.
@@ -32,9 +32,9 @@ source; reports remain projections.
 
 - **requirement_id:** MEM-ALIAS-003
   - **classification:** conservative
-  - **evidence:** `compiler/internal/memoryfacts_test/from_plir_test.go` proves
+  - **evidence:** `compiler/ir/memoryfacts_test/from_plir_test.go` proves
     `protocol_dispatch_noalias_conservative` with conservative fallback;
-    `compiler/internal/memoryfacts_test/report_test.go` rejects broad protocol/interface noalias
+    `compiler/ir/memoryfacts_test/report_test.go` rejects broad protocol/interface noalias
     wording; `tools/cmd/validate-memory-correlation/main_test.go` rejects missing and mixed v3 row
     sets; `compiler/internal/memorymodel/mini_test.go` covers protocol dispatch noalias rejection.
   - **boundary:** Interface/protocol dispatch never grants broad noalias in this slice. Only future

@@ -38,15 +38,15 @@ Decision source is branch `main`, commit
 `72d0c0f6646b8c0e08b45cac2852f735ffd28a09`. Dirty worktree content was an
 audit input, not release evidence. Source digests:
 
-- `compiler/internal/semantics/semantics_core.go`:
+- `compiler/sema/semantics/semantics_core.go`:
   `0591cf443b16ab12dc72d23e7073b53b4f6c8e445046bd6cce26f03fc75a55fc`;
-- `compiler/internal/lower/lower_expressions.go`:
+- `compiler/ir/lower/lower_expressions.go`:
   `80ac443ff9300a8c2709d0f1b633a276146696170d9ba1e6ff1a36126c1f371a`;
-- `compiler/internal/plir/plir_memory.go`:
+- `compiler/ir/plir/plir_memory.go`:
   `379e422772c2937081d306f6804e033a8624744d57b486e83fa3d6d8efdd8ee5`;
-- `compiler/internal/runtimeabi/memory_runtime_v2.go`:
+- `compiler/runtime/runtimeabi/memory_runtime.go`:
   `4d2633308b2c9e5b6e3b2019f7a5951750e7eb74a48b309a9b1a3286a63e9006`;
-- `docs/spec/islands.md`:
+- `docs/spec/memory/islands.md`:
   `e7f790f2e764cd37cdea389ea8600b2259fc56a5fee399ba1f006dc862716f67`;
 - `docs/spec/memory/islands.md`:
   `054e81de9fde89173e391901f4b2c760cc038127025cdd4b74efcb659b21b870`;
@@ -579,7 +579,7 @@ cap. Failure occurs before the first externally visible mutation.
    owner identity and the 128-byte domain row as one intentional contract
    revision; no adapter may combine old provider and new objects.
 7. Consume the exact pure TLS-control outputs
-   `compiler/internal/runtimeabi/memrt_worker_tls_control_v1.go`, its adjacent
+   `compiler/runtime/runtimeabi/memrt_worker_tls_control.go`, its adjacent
    test and
    `docs/contracts/memory/memrt-worker-tls-control.v1.json`. The JSON is the
    closed 3,988-byte RFC 8785 JCS+LF instance with SHA-256

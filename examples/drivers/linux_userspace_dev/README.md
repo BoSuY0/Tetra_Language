@@ -4,7 +4,7 @@ Build on x86-64 Linux with the local compiler:
 
 ```sh
 ./tetra build --target linux-x64 -o .cache/linux-userspace-driver \
-  examples/portfolio/tetra-linux-drv/main.t4
+  examples/drivers/tetra-linux-drv/main.t4
 .cache/linux-userspace-driver
 ```
 

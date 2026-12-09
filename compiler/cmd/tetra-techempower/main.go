@@ -20,8 +20,8 @@ import (
 	"syscall"
 	"time"
 
-	"tetra_language/compiler/internal/pgrt"
-	"tetra_language/compiler/internal/webrt"
+	"tetra_language/compiler/runtime/pgrt"
+	"tetra_language/compiler/runtime/webrt"
 )
 
 type appConfig struct {

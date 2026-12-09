@@ -11,7 +11,7 @@ The full v1.0 language contract remains future scope. Release sources are
 checked with:
 
 ```sh
-go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt
+go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost
 ```
 
 ## Modules And Functions

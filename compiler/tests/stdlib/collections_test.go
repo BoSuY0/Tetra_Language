@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeScalarCollections(t *testing.T) {
@@ -17,7 +17,7 @@ func TestNativeScalarCollections(t *testing.T) {
 	}
 	for _, lane := range []string{"auto", "memory-v2", "legacy"} {
 		t.Run(lane, func(t *testing.T) {
-			file := testkit.RepoPath(t, "examples", "stdlib", "production_collections.tetra")
+			file := testkit.RepoPath(t, "examples", "cli", "stdlib", "production_collections.tetra")
 			program := filepath.Join(t.TempDir(), "collections")
 			opt := compiler.BuildOptions{
 				Jobs: 1, ReleaseOptimize: true, MemoryRuntimeV2: lane == "memory-v2",
@@ -39,7 +39,7 @@ func TestNativeSortOwnedCollections(t *testing.T) {
 	}
 	for _, lane := range []string{"normal", "optimized"} {
 		t.Run(lane, func(t *testing.T) {
-			file := testkit.RepoPath(t, "examples", "stdlib", "owned_sort.tetra")
+			file := testkit.RepoPath(t, "examples", "cli", "stdlib", "owned_sort.tetra")
 			program := filepath.Join(t.TempDir(), "owned-sort")
 			opt := compiler.BuildOptions{Jobs: 1, ReleaseOptimize: lane == "optimized",
 				MemoryRuntimeV2: true}

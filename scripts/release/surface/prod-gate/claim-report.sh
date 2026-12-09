@@ -90,7 +90,7 @@ write_prod_claim_report() {
     {
       "name":"renderer backend decision gate",
       "status":"pass",
-      "evidence":"tools/cmd/validate-surface-renderer-report"
+      "evidence":"tools/internal/repocmd/validate-surface-renderer-report"
     },
     {
       "name":"claim taxonomy negative fixtures",

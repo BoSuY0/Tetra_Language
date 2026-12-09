@@ -85,15 +85,15 @@ shared release tooling, not as reused `v1.0.0` artifacts. The relevant
 commands are explicitly mapped in
 `docs/release/v0_3_0_final_handoff.md#rel-029-shared-script-reuse-closure`.
 
-- **Command:** `bash scripts/release/v1_0/wasi-smoke.sh --report .../wasi-smoke.json`
+- **Command:** `bash scripts/release/wasi-smoke.sh --report .../wasi-smoke.json`
   - **Release impact:** Produces fresh WASI smoke evidence under the `v0.3.0` report directory.
   - **Issue status:** Not a known issue.
 
-- **Command:** `bash scripts/release/v1_0/web-smoke.sh --report .../web-ui-smoke.json`
+- **Command:** `bash scripts/release/web-smoke.sh --report .../web-ui-smoke.json`
   - **Release impact:** Produces fresh web UI smoke evidence under the `v0.3.0` report directory.
   - **Issue status:** Not a known issue.
 
-- **Command:** `bash scripts/release/v1_0/api-diff.sh --report-dir .../api-diff --baseline
+- **Command:** `bash scripts/release/api-diff.sh --report-dir .../api-diff --baseline
   docs/baselines/api-diff-baseline.v1alpha1.json --enforce no-change`
   - **Release impact:** Enforces no undocumented public API drift for the current `v0.3.0` branch
     state.

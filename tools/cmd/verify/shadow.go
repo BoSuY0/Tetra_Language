@@ -867,7 +867,7 @@ type replayContext struct {
 }
 
 func replayLookupSource(image string) string {
-	path := filepath.Join(image, "compiler/internal/module/loader.go")
+	path := filepath.Join(image, "compiler/frontend/module/loader.go")
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil || resolved != path {
 		return ""

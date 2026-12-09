@@ -18,8 +18,13 @@ func TestCIWorkflowIncludesMemoryLeakAndLatencyGates(t *testing.T) {
 		"memory-runtime-latency-linux: if: github.event_name == 'workflow_dispatch'",
 		"bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir reports/memory-leak-soak",
 		"bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh --report-dir reports/memory-runtime-latency",
-		"go run ./tools/cmd/validate-memory-gates --kind leak --report reports/memory-leak-soak/memory-leak-soak.json --report-dir reports/memory-leak-soak",
-		"go run ./tools/cmd/validate-memory-gates --kind bench --report reports/memory-runtime-latency/memory-runtime-latency.json --report-dir reports/memory-runtime-latency",
+		("go run ./tools/cmd/repo validate-memory-gates --kind " +
+			"leak --report " +
+			"reports/memory-leak-soak/memory-leak-soak.json " +
+			"--report-dir reports/memory-leak-soak"),
+		("go run ./tools/cmd/repo validate-memory-gates --kind " +
+			"bench --report " +
+			"reports/memory-runtime-latency/memory-runtime-latency.json --report-dir reports/memory-runtime-latency"),
 		"tetra-v0.4.0-${{ github.sha }}-memory-leak-soak-linux",
 		"tetra-v0.4.0-${{ github.sha }}-memory-runtime-latency-linux",
 	} {
@@ -48,7 +53,7 @@ func TestMemoryGateScriptsNameSchemasValidatorsAndNonClaims(t *testing.T) {
 				"fd-summary.json",
 				"rss-summary.json",
 				"go test ./cli/internal/actornet -run 'Leak|CloseWithoutCancel|Broker' -count=1",
-				"go run ./tools/cmd/validate-memory-gates --kind leak",
+				"go run ./tools/cmd/repo validate-memory-gates --kind leak",
 				"not proof of global host leak impossibility",
 			},
 		},
@@ -58,8 +63,9 @@ func TestMemoryGateScriptsNameSchemasValidatorsAndNonClaims(t *testing.T) {
 				"tetra.memory.runtime-latency.v1",
 				"latency_cost_canary",
 				"bench-summary.json",
-				"go test ./tools/cmd/memory-production-smoke -run 'Benchmark|RequiredPassingBenchmarks' -count=1",
-				"go run ./tools/cmd/validate-memory-gates --kind bench",
+				("go test ./tools/internal/repocmd/memory-production-smoke " +
+					"-run 'Benchmark|RequiredPassingBenchmarks' -count=1"),
+				"go run ./tools/cmd/repo validate-memory-gates --kind bench",
 				"latency-only report is not leak proof",
 				"not an official performance claim",
 			},
@@ -92,8 +98,8 @@ func TestReleasePostV04MemoryProductionSmokeRunsSeparateLeakAndBenchGates(t *tes
 		`memory_latency_dir="$report_dir/memory-runtime-latency"`,
 		`bash scripts/release/post_v0_4/memory-leak-soak-gate.sh --report-dir "$memory_leak_dir"`,
 		`bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh --report-dir "$memory_latency_dir"`,
-		`go run ./tools/cmd/validate-memory-gates --kind leak --report "$memory_leak_dir/memory-leak-soak.json" --report-dir "$memory_leak_dir"`,
-		`go run ./tools/cmd/validate-memory-gates --kind bench --report "$memory_latency_dir/memory-runtime-latency.json" --report-dir "$memory_latency_dir"`,
+		`go run ./tools/cmd/repo validate-memory-gates --kind leak --report "$memory_leak_dir/memory-leak-soak.json" --report-dir "$memory_leak_dir"`,
+		`go run ./tools/cmd/repo validate-memory-gates --kind bench --report "$memory_latency_dir/memory-runtime-latency.json" --report-dir "$memory_latency_dir"`,
 		`memory-leak-soak/memory-leak-soak.json`,
 		`memory-runtime-latency/memory-runtime-latency.json`,
 	} {

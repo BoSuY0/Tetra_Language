@@ -17,7 +17,7 @@ func TestValidateAcceptsValidProof(t *testing.T) {
 func TestValidateRejectsMissingProducerCommandMetadata(t *testing.T) {
 	proof := strings.Replace(
 		validProofReport(),
-		`  "producer_command": "go run ./tools/cmd/validate-island-proof",`+"\n",
+		`  "producer_command": "go run ./tools/cmd/repo validate-island-proof",`+"\n",
 		"",
 		1,
 	)
@@ -385,7 +385,7 @@ func validProofReport() string {
 	return `{
   "schema": "tetra.island.proof.v1",
   "producer": "compiler/memoryfacts",
-  "producer_command": "go run ./tools/cmd/validate-island-proof",
+  "producer_command": "go run ./tools/cmd/repo validate-island-proof",
   "git_head": "0123456789abcdef0123456789abcdef01234567",
   "generated_at": "2026-06-08T21:30:00Z",
   "proofs": [

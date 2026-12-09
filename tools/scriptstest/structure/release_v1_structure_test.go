@@ -398,7 +398,7 @@ func TestTestAllBehaviorFixtureIsCanonicalInScriptstest(t *testing.T) {
 	text := string(raw)
 	for _, forbidden := range []string{
 		"func TestTestAllScriptKeepGoingJSONOnly(",
-		"./tools/cmd/ram-contract-fuzz-short",
+		"./tools/internal/repocmd/ram-contract-fuzz-short",
 		"scripts/ci/test-all.sh\", scriptRaw",
 	} {
 		if strings.Contains(text, forbidden) {

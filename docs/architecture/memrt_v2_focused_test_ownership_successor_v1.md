@@ -22,8 +22,8 @@ stale memrt object rejection.
 
 V53 assigns exactly two new test files to V1-023A:
 
-- `compiler/internal/format/tobj/memory_runtime_v2_contract_test.go`;
-- `compiler/internal/callabi/memory_runtime_v2_contract_test.go`.
+- `compiler/ir/format/tobj/memory_runtime_contract_test.go`;
+- `compiler/ir/callabi/memory_runtime_contract_test.go`.
 
 The paths are implementation outputs of the existing V1-023A implementation
 producer. No production file ownership changes. The focused command remains

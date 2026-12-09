@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 )
 
 // replayPaths maps all writes to a fresh directory, including compiler caches.

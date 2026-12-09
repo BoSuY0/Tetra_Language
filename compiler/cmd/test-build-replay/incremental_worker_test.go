@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 )
 
 func TestIncrementalWorkerDispatch(t *testing.T) {

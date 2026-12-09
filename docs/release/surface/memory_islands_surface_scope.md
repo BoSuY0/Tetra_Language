@@ -19,7 +19,7 @@ bash scripts/release/post_v0_4/memory-islands-surface-production-gate.sh --repor
 The gate writes and validates the integrated manifest with:
 
 ```bash
-go run ./tools/cmd/validate-memory-islands-surface-production --report-dir \
+go run ./tools/cmd/repo validate-memory-islands-surface-production --report-dir \
   reports/memory-islands-surface-production
 ```
 
@@ -35,7 +35,7 @@ Required evidence includes:
 
 - Memory evidence is grounded in `MemoryFactGraph`, memory production reports,
   leak/resource finalization evidence, and artifact hashes.
-- Island evidence requires `tools/cmd/validate-island-proof`, the
+- Island evidence requires `tools/internal/repocmd/validate-island-proof`, the
   `--islands-debug` sanitizer smoke path, and deterministic
   `island-proof-fuzz-summary` mutation rejection.
 - Surface evidence is scoped to `surface-v1-linux-web`: headless, linux-x64

@@ -66,30 +66,32 @@ func verifyStableModuleExamples(paths []string) error {
 
 func stableModuleExamplePath(moduleName string) string {
 	switch moduleName {
+	case "actors":
+		return filepath.FromSlash("examples/actors/core_actors_smoke.tetra")
 	case "accessibility", "block", "component", "draw", "morph", "style":
 		return filepath.FromSlash(
-			fmt.Sprintf("examples/core/surface/core_%s_smoke.tetra", moduleName),
+			fmt.Sprintf("examples/cli/core/surface/core_%s_smoke.tetra", moduleName),
 		)
 	case "async":
-		return filepath.FromSlash("examples/async/core_async_smoke.tetra")
+		return filepath.FromSlash("examples/actors/async/core_async_smoke.tetra")
 	case "capability":
-		return filepath.FromSlash("examples/core/memory/core_memory_smoke.tetra")
+		return filepath.FromSlash("examples/cli/core/memory/core_memory_smoke.tetra")
 	case "collections", "json", "math", "serialization", "slices", "strings":
 		return filepath.FromSlash(
-			fmt.Sprintf("examples/core/data/core_%s_smoke.tetra", moduleName),
+			fmt.Sprintf("examples/cli/core/data/core_%s_smoke.tetra", moduleName),
 		)
 	case "crypto", "memory":
 		return filepath.FromSlash(
-			fmt.Sprintf("examples/core/memory/core_%s_smoke.tetra", moduleName),
+			fmt.Sprintf("examples/cli/core/memory/core_%s_smoke.tetra", moduleName),
 		)
 	case "filesystem", "http", "io", "net", "networking", "time":
 		return filepath.FromSlash(
-			fmt.Sprintf("examples/core/platform/core_%s_smoke.tetra", moduleName),
+			fmt.Sprintf("examples/cli/core/platform/core_%s_smoke.tetra", moduleName),
 		)
 	case "i18n", "surface", "surface_app", "surface_app_shell", "surface_runtime", "text",
 		"widgets":
 		return filepath.FromSlash(
-			fmt.Sprintf("examples/core/surface_app/core_%s_smoke.tetra", moduleName),
+			fmt.Sprintf("examples/cli/core/surface_app/core_%s_smoke.tetra", moduleName),
 		)
 	case "assets", "scene", "surface_frame", "surface_gpu",
 		"surface_headless_host_v2", "surface_headless_v2",
@@ -98,14 +100,14 @@ func stableModuleExamplePath(moduleName string) string {
 		"surface_presenter_v2", "surface_presenter_vulkan_v2", "surface_reload",
 		"surface_render_domain", "surface_renderer", "surface_text_frame",
 		"text_document_v1", "text_editor", "text_history_v1", "text_snapshot_v1":
-		return filepath.FromSlash("examples/core/surface/core_surface2_smoke.tetra")
+		return filepath.FromSlash("examples/cli/core/surface/core_surface2_smoke.tetra")
 	case "postgres", "sync", "testing":
 		return filepath.FromSlash(
-			fmt.Sprintf("examples/core/runtime/core_%s_smoke.tetra", moduleName),
+			fmt.Sprintf("examples/cli/core/runtime/core_%s_smoke.tetra", moduleName),
 		)
 	case "relations", "supervisor", "task_payload_v1", "task_scope",
 		"typed_actor_v1", "typed_send_v1":
-		return filepath.FromSlash("examples/core_actor_contracts_smoke.tetra")
+		return filepath.FromSlash("examples/actors/core_actor_contracts_smoke.tetra")
 	default:
 		return filepath.FromSlash(
 			fmt.Sprintf("examples/core_%s_smoke.tetra", moduleName),
@@ -911,43 +913,43 @@ func verifyEpic14ExampleIndex(path string) error {
 	text := string(raw)
 
 	requiredExamples := []string{
-		"examples/smoke/basic/hello.tetra",
-		"examples/flow/flow_hello.tetra",
-		"examples/smoke/scalars/bool_smoke.tetra",
-		"examples/smoke/control/for_range_smoke.tetra",
-		"examples/smoke/control/for_collection_smoke.tetra",
-		"examples/smoke/control/loop_control_smoke.tetra",
-		"examples/smoke/scalars/const_smoke.tetra",
-		"examples/smoke/scalars/const_bool_smoke.tetra",
-		"examples/smoke/scalars/local_const_smoke.tetra",
-		"examples/smoke/scalars/compound_assignment_smoke.tetra",
-		"examples/smoke/types/enum_match_smoke.tetra",
-		"examples/smoke/types/enum_exhaustive_match_smoke.tetra",
-		"examples/smoke/types/optional_smoke.tetra",
-		"examples/smoke/types/optional_match_smoke.tetra",
-		"examples/smoke/errors/typed_errors_smoke.tetra",
-		"examples/smoke/language/generic_smoke.tetra",
-		"examples/smoke/language/generic_struct_smoke.tetra",
-		"examples/smoke/language/protocol_impl_smoke.tetra",
-		"examples/smoke/language/extension_smoke.tetra",
-		"examples/memory/ownership/ownership_smoke.tetra",
-		"examples/async/async_smoke.tetra",
-		"examples/tasks/task_smoke.tetra",
+		"examples/cli/smoke/basic/hello.tetra",
+		"examples/cli/flow/flow_hello.tetra",
+		"examples/cli/smoke/scalars/bool_smoke.tetra",
+		"examples/cli/smoke/control/for_range_smoke.tetra",
+		"examples/cli/smoke/control/for_collection_smoke.tetra",
+		"examples/cli/smoke/control/loop_control_smoke.tetra",
+		"examples/cli/smoke/scalars/const_smoke.tetra",
+		"examples/cli/smoke/scalars/const_bool_smoke.tetra",
+		"examples/cli/smoke/scalars/local_const_smoke.tetra",
+		"examples/cli/smoke/scalars/compound_assignment_smoke.tetra",
+		"examples/cli/smoke/types/enum_match_smoke.tetra",
+		"examples/cli/smoke/types/enum_exhaustive_match_smoke.tetra",
+		"examples/cli/smoke/types/optional_smoke.tetra",
+		"examples/cli/smoke/types/optional_match_smoke.tetra",
+		"examples/cli/smoke/errors/typed_errors_smoke.tetra",
+		"examples/cli/smoke/language/generic_smoke.tetra",
+		"examples/cli/smoke/language/generic_struct_smoke.tetra",
+		"examples/cli/smoke/language/protocol_impl_smoke.tetra",
+		"examples/cli/smoke/language/extension_smoke.tetra",
+		"examples/cli/memory/ownership/ownership_smoke.tetra",
+		"examples/actors/async/async_smoke.tetra",
+		"examples/actors/tasks/task_smoke.tetra",
 		"examples/actors/actors_pingpong.tetra",
-		"examples/memory/islands/islands_hello.tetra",
-		"examples/memory/islands/islands_i32.tetra",
-		"examples/memory/islands/islands_overflow.tetra",
-		"examples/memory/raw/cap_mem_smoke.tetra",
-		"examples/memory/raw/mmio_smoke.tetra",
-		"examples/memory/raw/memset_smoke.tetra",
-		"examples/ui/ui_web_smoke.tetra",
-		"examples/ui/ui_native_shell_smoke.tetra",
-		"examples/projects/hello_t4/src/main.t4",
-		"examples/projects/dogfood_wasi/src/main.tetra",
-		"examples/projects/dogfood_web_ui/src/main.tetra",
-		"examples/projects/dogfood_cli/src/main.tetra",
-		"examples/projects/dogfood_actor_task/src/main.tetra",
-		"examples/projects/eco_dogfood/src/main.tetra",
+		"examples/cli/memory/islands/islands_hello.tetra",
+		"examples/cli/memory/islands/islands_i32.tetra",
+		"examples/cli/memory/islands/islands_overflow.tetra",
+		"examples/cli/memory/raw/cap_mem_smoke.tetra",
+		"examples/cli/memory/raw/mmio_smoke.tetra",
+		"examples/cli/memory/raw/memset_smoke.tetra",
+		"examples/apps/ui/ui_web_smoke.tetra",
+		"examples/apps/ui/ui_native_shell_smoke.tetra",
+		"examples/cli/projects/hello_t4/src/main.t4",
+		"examples/cli/projects/dogfood_wasi/src/main.tetra",
+		"examples/cli/projects/dogfood_web_ui/src/main.tetra",
+		"examples/cli/projects/dogfood_cli/src/main.tetra",
+		"examples/cli/projects/dogfood_actor_task/src/main.tetra",
+		"examples/cli/projects/eco_dogfood/src/main.tetra",
 	}
 
 	requiredHeadings := []string{

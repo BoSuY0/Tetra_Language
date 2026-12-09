@@ -4,7 +4,7 @@ Status: user-facing release status summary for the current branch.
 
 The current public profile is `v0.4.0`. Treat this page as a navigation layer;
 the release-truth documents remain `docs/spec/core/current_supported_surface.md` and
-`docs/spec/v0_4_scope.md`.
+`docs/spec/flow/v0_4_scope.md`.
 
 ## Candidate Status
 

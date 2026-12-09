@@ -19,7 +19,7 @@ func TestTestAllCaptureFeedsProtectedWrapperConsumer(t *testing.T) {
 	control := t.TempDir()
 	binary := filepath.Join(control, "consumer.test")
 	cmd := exec.Command("go", "test", "-p=2", "-c", "-o", binary,
-		"./tools/cmd/validate-test-all-summary")
+		"./tools/internal/repocmd/validate-test-all-summary")
 	cmd.Dir = repoRoot(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build capture and consumer fixture: %v\n%s", err, out)

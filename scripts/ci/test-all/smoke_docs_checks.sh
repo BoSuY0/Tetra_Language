@@ -8,13 +8,13 @@ check_memory_surface2_stability_gate() {
   mkdir -p "$gate_dir" || return 1
   (
     export GOTELEMETRY=off
-    go run ./tools/cmd/validate-memory-closure-v2 \
+    go run ./tools/cmd/repo validate-memory-closure-v2 \
       --phase functional >"$gate_dir/memory-functional-closure.json" || exit 1
-    go run ./tools/cmd/validate-surface2-truth \
+    go run ./tools/cmd/repo validate-surface2-truth \
       --root "$repo_root" --out "$gate_dir/surface2-truth.json" || exit 1
-    go run ./tools/cmd/validate-artifact-hashes \
+    go run ./tools/cmd/repo validate-artifact-hashes \
       --write --root "$gate_dir" --out "$gate_dir/artifact-hashes.json" || exit 1
-    go run ./tools/cmd/validate-artifact-hashes \
+    go run ./tools/cmd/repo validate-artifact-hashes \
       --manifest "$gate_dir/artifact-hashes.json" || exit 1
   ) || return 1
   test -s "$gate_dir/memory-functional-closure.json" || return 1
@@ -28,7 +28,7 @@ check_performance_report() {
     echo "performance report not found at $report; skipping in compatibility mode"
     return 0
   fi
-  go run ./tools/cmd/validate-performance-report --report "$report"
+  go run ./tools/cmd/repo validate-performance-report --report "$report"
 }
 
 check_techempower_reports() {
@@ -46,10 +46,10 @@ check_techempower_reports() {
     fi
     found=true
     if [[ "$report" == "docs/benchmarks/techempower_local_smoke_skip_db_report.json" ]]; then
-      run_ci_tool ./tools/cmd/validate-techempower-report --report "$report" --allow-skip-db \
+      run_ci_tool ./tools/cmd/repo validate-techempower-report --report "$report" --allow-skip-db \
         || return 1
     else
-      run_ci_tool ./tools/cmd/validate-techempower-report --report "$report" || return 1
+      run_ci_tool ./tools/cmd/repo validate-techempower-report --report "$report" || return 1
     fi
   done
   if [[ "$found" != true ]]; then
@@ -169,14 +169,14 @@ JSON
     done
   } | "$compiler" lsp --stdio >"$transcript" || return "$?"
 
-  go run ./tools/cmd/validate-lsp-stdio --transcript "$transcript" || return "$?"
+  go run ./tools/cmd/repo validate-lsp-stdio --transcript "$transcript" || return "$?"
   grep -q '"capabilities"' "$transcript" || return "$?"
   grep -q '"textDocument/publishDiagnostics"' "$transcript"
 }
 
 check_lsp_smoke() {
-  ./tetra lsp --stdio-smoke examples/flow/flow_hello.tetra >"$report_dir/lsp-smoke.json"
-  go run ./tools/cmd/validate-lsp-smoke --report "$report_dir/lsp-smoke.json"
+  ./tetra lsp --stdio-smoke examples/cli/flow/flow_hello.tetra >"$report_dir/lsp-smoke.json"
+  go run ./tools/cmd/repo validate-lsp-smoke --report "$report_dir/lsp-smoke.json"
 }
 
 run_tetra_smoke_target() {
@@ -194,13 +194,13 @@ run_tetra_smoke_target() {
     --report-format "$smoke_report_format"; then
     return 1
   fi
-  if ! run_ci_tool ./tools/cmd/smoke-report-to-checklist --validate-only \
+  if ! run_ci_tool ./tools/cmd/repo smoke-report-to-checklist --validate-only \
     --report "$report_path" --format=json; then
     return 1
   fi
   if wants_toon_summary; then
     local toon_report_path="${report_path%.*}.toon"
-    if ! run_ci_tool ./tools/cmd/smoke-report-to-checklist --validate-only \
+    if ! run_ci_tool ./tools/cmd/repo smoke-report-to-checklist --validate-only \
       --report "$toon_report_path" --format=toon; then
       return 1
     fi
@@ -217,7 +217,7 @@ check_smoke_list() {
   if ! ./tetra smoke --list --target linux-x64 --format=json >"$report_dir/smoke-list.json"; then
     return 1
   fi
-  if ! go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.json" \
+  if ! go run ./tools/cmd/repo validate-smoke-list --report "$report_dir/smoke-list.json" \
     --examples-root examples --format=json; then
     return 1
   fi
@@ -225,7 +225,7 @@ check_smoke_list() {
     if ! ./tetra smoke --list --target linux-x64 --format=toon >"$report_dir/smoke-list.toon"; then
       return 1
     fi
-    if ! go run ./tools/cmd/validate-smoke-list --report "$report_dir/smoke-list.toon" \
+    if ! go run ./tools/cmd/repo validate-smoke-list --report "$report_dir/smoke-list.toon" \
       --examples-root examples --format=toon; then
       return 1
     fi
@@ -234,8 +234,8 @@ check_smoke_list() {
 }
 
 check_generated_api_docs() {
-  go run ./tools/cmd/gen-docs examples >"$report_dir/api-docs.md"
-  go run ./tools/cmd/validate-api-docs --docs "$report_dir/api-docs.md"
+  go run ./tools/cmd/repo gen-docs examples >"$report_dir/api-docs.md"
+  go run ./tools/cmd/repo validate-api-docs --docs "$report_dir/api-docs.md"
 }
 
 check_linux_x64_cross_target_smoke() {
@@ -253,11 +253,11 @@ copy_validated_host_smoke() {
     return 1
   fi
   cp -- "$report_dir/host-smoke.json" "$report_dir/linux-smoke.json" || return 1
-  run_ci_tool ./tools/cmd/smoke-report-to-checklist --validate-only \
+  run_ci_tool ./tools/cmd/repo smoke-report-to-checklist --validate-only \
     --report "$report_dir/linux-smoke.json" --format=json || return 1
   if wants_toon_summary; then
     cp -- "$report_dir/host-smoke.toon" "$report_dir/linux-smoke.toon" || return 1
-    run_ci_tool ./tools/cmd/smoke-report-to-checklist --validate-only \
+    run_ci_tool ./tools/cmd/repo smoke-report-to-checklist --validate-only \
       --report "$report_dir/linux-smoke.toon" --format=toon || return 1
   fi
   echo "The host smoke check built and ran the Linux x64 cases."

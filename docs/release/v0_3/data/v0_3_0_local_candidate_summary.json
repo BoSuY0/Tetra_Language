@@ -21,7 +21,7 @@
       "passed": 62,
       "failed": 0,
       "all_runtime_cases_ran": true,
-      "validation_command": "go run ./tools/cmd/smoke-report-to-checklist --validate-only --report /tmp/tetra-v0.3-linux-runtime-smoke.json"
+      "validation_command": "go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report /tmp/tetra-v0.3-linux-runtime-smoke.json"
     },
     "stabilization": {
       "status": "pass",

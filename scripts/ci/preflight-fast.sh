@@ -19,7 +19,7 @@ Fast (~10-15s) pre-gate to run before heavy canonical suites (scripts/ci/test.sh
 - gofmt check on tracked/untracked Go files
 - line-length validator (--max 100)
 - ./tetra fmt --check on changed .t4/.tetra files under lib/ and examples/
-- fast repository contract and structure Go tests
+- dependency rules, runtime trust tests, and a compiled CLI run check
 - optional clean working-tree check (--require-clean)
 USAGE
       exit 0
@@ -58,7 +58,7 @@ unformatted="$(
   git ls-files -z --cached --others --exclude-standard '*.go' |
     while IFS= read -r -d '' path; do
       case "${path#./}" in
-        compiler/internal/buildnative/surface_*_object_generated.go) continue ;;
+        compiler/driver/buildnative/surface_*_object_generated.go) continue ;;
       esac
       [[ -f "$path" ]] && printf '%s\0' "$path"
     done |
@@ -93,11 +93,14 @@ if [[ -x "$repo_root/tetra" ]]; then
   fi
 fi
 
-# 4. Fast repository-wide contract & structure checks
-go test -buildvcs=false \
-  ./tools/cmd/validate-targets \
-  ./tools/scriptstest/structure \
-  ./compiler/internal/runtimeobjecttrust
+# 4. Architecture, runtime trust, and one native CLI execution
+go run -p=4 -buildvcs=false ./tools/cmd/dep-lint
+go test -p=4 -buildvcs=false \
+  ./tools/cmd/dep-lint \
+  ./tools/internal/repocmd/validate-targets \
+  ./compiler/runtime/runtimeobjecttrust
+go test -p=4 -buildvcs=false ./cli/internal/cmd \
+  -run '^TestRunFlagsForwardLiteralProgramArguments$' -count=1
 
 # 5. Clean worktree reminder / enforcement
 dirty="$(git status --porcelain)"

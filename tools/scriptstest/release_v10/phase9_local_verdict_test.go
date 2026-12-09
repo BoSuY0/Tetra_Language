@@ -90,7 +90,7 @@ func TestPhase9LocalVerdictRequiresCompleteAudit(t *testing.T) {
 				t.Fatal(err)
 			}
 			guard := write("claim.json", []byte(`{"promotion_eligible":false}`))
-			script := filepath.Join(root, "scripts/release/v1_0/actor-platform-local-verdict.jq")
+			script := filepath.Join(root, "scripts/release/actor-platform-local-verdict.jq")
 			cmd := exec.Command("jq", "-n", "-f", script,
 				"--arg", "head", "test-commit", "--arg", "tree", "test-tree",
 				"--arg", "version", version, "--argjson", "elapsed", "400",

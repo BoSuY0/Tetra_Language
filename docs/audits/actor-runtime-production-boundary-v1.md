@@ -4,7 +4,7 @@ Status: P18.0 audit for the Ideal Master Plan.
 
 ## Summary
 
-`compiler/internal/actorsrt.ActorRuntimeProductionBoundaryAudit()` emits schema
+`compiler/runtime/actorsrt.ActorRuntimeProductionBoundaryAudit()` emits schema
 `tetra.runtime.actor.production_boundary.v1`. The report separates four things:
 current actor runtime limits, scheduler prototype features, production runtime
 acceptance, and the facts that keep a no full production actor runtime claim
@@ -18,7 +18,7 @@ evidence from being promoted into a broader runtime claim.
 
 - **Row:** current actor runtime limits
   - **Status:** `documented_limit`
-  - **Evidence:** `compiler/internal/actorsrt/linux_x64.go`, `emitMailboxFullCheckForReceiverInEcx`,
+  - **Evidence:** `compiler/runtime/actorsrt/linux_x64.go`, `emitMailboxFullCheckForReceiverInEcx`,
     `emitCheckedMessagePoolAlloc`, `emitRecycleMessageNodeInRax`, `emitInvalidActorHandleReturn`,
     `emitActorDoneReturn`, `emitBlockedDeadlineWakeCheck`, `emitWaitingTaskWakeCheck`,
     `emitCurrentTaskGroupCanceledCheck`, `TestActorMailboxFullReturnsCheckedBackpressure`,
@@ -40,7 +40,7 @@ evidence from being promoted into a broader runtime claim.
     `TestTaskGroupCancelWakesJoinUntilBeforeDeadlineBuildAndRun`,
     `TestTaskGroupCancelWakesSelect2BeforeDeadlineBuildAndRun`,
     `TestActorNetPumpIsExportedButOnlyLinuxHasRuntimePump`,
-    `TestNonLinuxRuntimesDoNotExportDistributedActorSymbols`, `docs/spec/actors.md`
+    `TestNonLinuxRuntimesDoNotExportDistributedActorSymbols`, `docs/spec/runtime/actors.md`
   - **Boundary:** Fixed-capacity x64 actor runtime evidence includes `maxActors=128`,
     `maxActorMailboxMsgs=256`, cooperative round-robin bounded progress for yielding runnable
     actors, deterministic deadline-order wake for sleeping actors, recoverable checked `-2`
@@ -57,9 +57,9 @@ evidence from being promoted into a broader runtime claim.
 
 - **Row:** scheduler prototype features
   - **Status:** `prototype_evidence`
-  - **Evidence:** `compiler/internal/parallelrt`, `TestSchedulerModelRunsSingleCoreFIFO`,
+  - **Evidence:** `compiler/runtime/parallelrt`, `TestSchedulerModelRunsSingleCoreFIFO`,
     `TestSchedulerModelStealsWorkAcrossTwoCores`,
-    `TestPrototypeBenchmarksReportFanoutAndZeroCopyRows`, `tools/cmd/parallel-production-smoke`
+    `TestPrototypeBenchmarksReportFanoutAndZeroCopyRows`, `tools/internal/repocmd/parallel-production-smoke`
   - **Boundary:** The per-core scheduler work is a checked model and benchmark row. It covers
     single-core FIFO compatibility, two-core work stealing, bounded typed mailboxes, and
     `zero_copy_move` transfer rows, but it is not the production actor scheduler.
@@ -67,7 +67,7 @@ evidence from being promoted into a broader runtime claim.
 - **Row:** production runtime acceptance
   - **Status:** `acceptance_required`
   - **Evidence:** `tools/validators/parallelprod`, `tools/validators/actordist`,
-    `docs/spec/actors.md`, `docs/user/async_actors_guide.md`
+    `docs/spec/runtime/actors.md`, `docs/user/async_actors_guide.md`
   - **Boundary:** Future production claims must prove scheduler fairness, wake, deadline,
     starvation/progress-bound, and stress gates; mailbox backpressure; message
     exhaustion/reclamation; race-safety; actor/island boundary proof rows; cross-target distributed
@@ -76,7 +76,7 @@ evidence from being promoted into a broader runtime claim.
 
 - **Row:** full claim blockers
   - **Status:** `blocked`
-  - **Evidence:** `docs/spec/actors.md`, `docs/user/async_actors_guide.md`,
+  - **Evidence:** `docs/spec/runtime/actors.md`, `docs/user/async_actors_guide.md`,
     `docs/design/actor_region_transfer.md`
   - **Boundary:** Missing facts still block a full production actor-runtime claim: integrated
     production multi-threaded actor scheduling, non-Linux-x64 distributed actor runtime gates, full
@@ -97,7 +97,7 @@ evidence from being promoted into a broader runtime claim.
 ## Memory Boundary Handoff
 
 `MEMISL-P10` adds a separate
-`compiler/internal/semantics.MemoryBoundaryHandoffAudit()` with schema
+`compiler/sema/semantics.MemoryBoundaryHandoffAudit()` with schema
 `tetra.memory.boundary_handoff.v1`. That audit is the Memory/Islands handoff
 row for actor/task/request work: actor borrowed payloads require explicit
 `.copy()`, typed task reference-shaped error payloads reject, request/task

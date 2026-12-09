@@ -3,8 +3,8 @@
 import hashlib
 import re
 
-LINUX = "repo/compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go"
-DENIALS = "repo/compiler/internal/runtimeobjecttrust/generated_denials_v1.go"
+LINUX = "repo/compiler/runtime/runtimeobjecttrust/generated_linux_x64.go"
+DENIALS = "repo/compiler/runtime/runtimeobjecttrust/generated_denials.go"
 TARGETS = ("TargetMacOSX64", "TargetWindowsX64", "TargetWasm32WASI", "TargetWasm32Web")
 
 

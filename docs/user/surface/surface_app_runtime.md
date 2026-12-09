@@ -9,7 +9,7 @@ platform widget toolkit.
 application: it owns the window, the scene arena, the layout cache, the text frame, the display
 list, the damage plan and the event routing. `lib.core.morph` adds the declarative `ui_*` builder
 that drafts a Morph recipe tree from plain function calls. The showcase in
-`examples/surface/app/showcase.tetra` and the `tetra new surface-app` templates use both.
+`examples/apps/surface/app/showcase.tetra` and the `tetra new surface-app` templates use both.
 
 ## Application Shape
 
@@ -164,7 +164,7 @@ arena and `end_build` fails with the layout or text status, so a view never rend
   CPU frames pixel for pixel; a host with a Vulkan device must report `backend_vulkan()` for
   both frames, hold the device and keep a clean diagnostic. Both paths assert pixel parity
   against the CPU frames.
-- `cli/cmd/tetra/tetra_suite_test.go` generates every `tetra new surface-app` template, checks,
+- `cli/internal/cmd/tetra_suite_test.go` generates every `tetra new surface-app` template, checks,
   builds and runs it without a display.
-- `examples/surface/app/showcase.tetra` is the full desktop showcase with themes, density, a
+- `examples/apps/surface/app/showcase.tetra` is the full desktop showcase with themes, density, a
   navigation rail, metric panels, an editable notes model and a status bar.

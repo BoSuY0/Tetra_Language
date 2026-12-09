@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeObjectFormats(t *testing.T) {
@@ -124,7 +124,7 @@ func TestLinuxExecutableDefaultsToPIE(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("Linux AMD64 execution required")
 	}
-	input := testkit.RepoPath(t, "examples", "ffi", "c_boundary.tetra")
+	input := testkit.RepoPath(t, "examples", "cli", "ffi", "c_boundary.tetra")
 	for _, c := range []struct {
 		noPIE bool
 		want  elf.Type
@@ -152,7 +152,7 @@ func TestLinuxExecutableDefaultsToPIE(t *testing.T) {
 
 func buildNativeFixture(t *testing.T, out, target string, mode compiler.EmitMode) {
 	t.Helper()
-	input := testkit.RepoPath(t, "examples", "ffi", "c_boundary.tetra")
+	input := testkit.RepoPath(t, "examples", "cli", "ffi", "c_boundary.tetra")
 	if _, err := compiler.BuildFileWithStatsOpt(input, out, target, compiler.BuildOptions{
 		Jobs: 1, Emit: mode,
 	}); err != nil {

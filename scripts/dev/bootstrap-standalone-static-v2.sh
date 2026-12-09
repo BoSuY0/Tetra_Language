@@ -30,7 +30,7 @@ if [[ ! -d .cache || -L .cache || ! -f go.work || ! -f go.work.sum ]]; then
   echo 'standalone static host V2: repository cache or workspace metadata is invalid' >&2
   exit 1
 fi
-generated_go='compiler/internal/runtimeobjecttrust/generated_linux_x64_standalone_static_v2.go'
+generated_go='compiler/runtime/runtimeobjecttrust/generated_linux_x64_standalone_static.go'
 inventory='docs/contracts/runtime/runtime-object-trust-manifest.standalone-static.v2.json'
 if [[ ! -f "$generated_go" || -L "$generated_go" || ! -f "$inventory" || -L "$inventory" ||
       "$(realpath -e -- "$generated_go")" != "$repo_root/$generated_go" ||
@@ -145,10 +145,10 @@ if ((helper_before.st_dev, helper_before.st_ino, helper_before.st_size, helper_b
 projection = {}
 exec(compile(helper_bytes, str(helper_path), 'exec'), projection)
 seen, required = set(), {
-    'repo/cli/cmd/tetra/tetra_core.go',
+    'repo/cli/internal/cmd/tetra_core.go',
     'repo/compiler/cmd/validate-standalone-static-host-v2/main.go',
-    ('source-view/repo/compiler/internal/runtimeobjecttrust/'
-     'generated_linux_x64_standalone_static_v2.go'),
+    ('source-view/repo/compiler/runtime/runtimeobjecttrust/'
+     'generated_linux_x64_standalone_static.go'),
 }
 for item in records:
     identity, role = item['path'], item['class']
@@ -167,8 +167,8 @@ for item in records:
             if path.is_symlink():
                 raise SystemExit('standalone static host V2: source symlink')
     elif role == 'SourceView':
-        if identity != ('source-view/repo/compiler/internal/runtimeobjecttrust/'
-                        'generated_linux_x64_standalone_static_v2.go'):
+        if identity != ('source-view/repo/compiler/runtime/runtimeobjecttrust/'
+                        'generated_linux_x64_standalone_static.go'):
             raise SystemExit('standalone static host V2: extra source view')
         path = pathlib.Path(stub)
     elif role in ('Module', 'BuildSettings'):

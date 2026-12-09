@@ -340,7 +340,7 @@
     {
       "entry_id": "D_CONFORMANCE",
       "generator": "V1-073D",
-      "location": "tools/cmd/p74-dual-conformance/main.go",
+      "location": "tools/internal/repocmd/p74-dual-conformance/main.go",
       "location_kind": "REPOSITORY",
       "raw_bytes": 20006,
       "raw_sha256": "6e01137ff19ba6a5309fe28754c7cecfd4ed4ff72b7fbebadac34aa144d853db",
@@ -370,7 +370,7 @@
     {
       "entry_id": "E_ABI_PRODUCER",
       "generator": "V1-073E",
-      "location": "compiler/internal/actorremoteabi/executable_closure_v1.go",
+      "location": "compiler/runtime/actorremoteabi/executable_closure.go",
       "location_kind": "REPOSITORY",
       "raw_bytes": 15161,
       "raw_sha256": "aae24554027e7445c40e0e1c3433a81514e3273f40e96610bbf860defa9c9591",
@@ -385,7 +385,7 @@
     {
       "entry_id": "E_ABI_VALIDATOR",
       "generator": "V1-073E",
-      "location": "compiler/internal/actorremoteabi/executable_closure_v1_test.go",
+      "location": "compiler/runtime/actorremoteabi/executable_closure_test.go",
       "location_kind": "REPOSITORY",
       "raw_bytes": 4887,
       "raw_sha256": "58a6cf213623cabc4028083b31ea9840a6e42018079c85bfe8f2822af7e34cc2",
@@ -460,7 +460,7 @@
     {
       "entry_id": "GO_INTERPRETER",
       "generator": "V1-073B",
-      "location": "compiler/internal/semantics/remoteclosure/vm_v1.go",
+      "location": "compiler/sema/semantics/remoteclosure/vm.go",
       "location_kind": "REPOSITORY",
       "raw_bytes": 30337,
       "raw_sha256": "abcaecb3d37156317dc68023d1f37e06b22e24b5e3e6209924905cf1c0dd0b03",
@@ -550,7 +550,7 @@
     {
       "entry_id": "P74_AUTHORITY",
       "generator": "V1-073B",
-      "location": "compiler/internal/semantics/remoteclosure/cmd/p74-authority/main.go",
+      "location": "compiler/sema/semantics/remoteclosure/cmd/p74-authority/main.go",
       "location_kind": "REPOSITORY",
       "raw_bytes": 1549,
       "raw_sha256": "28dfc89a2c7613d79a11ee9118d7714fa5dbcb8c14d16d932ec28714a8809a2c",
@@ -610,7 +610,7 @@
     {
       "entry_id": "REPLAY_HARNESS",
       "generator": "V1-073D",
-      "location": "scripts/release/v1_0/replay-remote-semantic-contracts.sh",
+      "location": "scripts/release/replay-remote-semantic-contracts.sh",
       "location_kind": "REPOSITORY",
       "raw_bytes": 525,
       "raw_sha256": "b6afd2cf6f36427aa2bcc41868153b80fb5c77b9059e306c76e7a32300e9cbe6",
@@ -640,7 +640,7 @@
     {
       "entry_id": "VALIDATOR_PY",
       "generator": "AUTHORITY_BASELINE",
-      "location": "scripts/release/v1_0/validate-remote-semantic-contracts.py",
+      "location": "scripts/release/validate-remote-semantic-contracts.py",
       "location_kind": "REPOSITORY",
       "raw_bytes": 197485,
       "raw_sha256": "6524c2bf9ed0eea831b08f7789f773d501d707bfaafc3dd4f1903aa5046c4a21",

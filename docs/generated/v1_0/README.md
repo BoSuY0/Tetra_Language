@@ -7,7 +7,7 @@ that older validators and planning documents still locate under the future
 Release truth comes from each artifact's embedded schema, version, and status:
 `manifest.json` currently records the `v0.4.0` profile, while the checked-in
 `release-state.*` files remain historical failing `v0.3.0` evidence until a
-real `scripts/release/v1_0/gate.sh` run refreshes them on a promoted `v1.0.x`
+real `scripts/release/gate.sh` run refreshes them on a promoted `v1.0.x`
 branch. Treat this tree as a mixed generated workspace, not as a substitute for
 rerunning the release gate on the commit being tagged.
 

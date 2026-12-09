@@ -111,7 +111,7 @@ trees. The clean matrix above is the authoritative evidence.
 
 ## Command matrix
 
-- **Command:** `go test -buildvcs=false ./compiler/internal/t4iface -count=20`
+- **Command:** `go test -buildvcs=false ./compiler/sema/t4iface -count=20`
   - **Base result:** PASS
   - **T09 result:** PASS
   - **Classification:** T09 acceptance evidence
@@ -236,7 +236,7 @@ package/test classes, excluding repeated subtests and excluding
   - **Reason and follow-up phase:** Same broad compiler suite red on base and T09; not a
     contract-block path. Follow-up: flow fixed point phase.
 
-- **Package/test class:** `compiler/internal/lower` / `TestVerifyProgramAcceptsLoweredControlFlow`
+- **Package/test class:** `compiler/ir/lower` / `TestVerifyProgramAcceptsLoweredControlFlow`
   - **Base result:** `line 10:5: flow fixed point did not converge`
   - **T09 result:** same
   - **Classification:** inherited_baseline_failure
@@ -397,7 +397,7 @@ package/test classes, excluding repeated subtests and excluding
 
 The T09-focused contract surface passed on `t09_commit`:
 
-- `go test -buildvcs=false ./compiler/internal/t4iface -count=20`: PASS
+- `go test -buildvcs=false ./compiler/sema/t4iface -count=20`: PASS
 -Command:
 
   ```sh

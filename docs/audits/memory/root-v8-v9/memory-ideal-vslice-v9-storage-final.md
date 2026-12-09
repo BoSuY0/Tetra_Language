@@ -41,20 +41,20 @@ full async lifetime system, and not arbitrary FFI or external pointer safety.
 ## Validator Map
 
 - **validator:** `storage_escape_validator`
-  - **implementation:** `compiler/internal/allocplan.VerifyPlan` checks planned, reported, and
+  - **implementation:** `compiler/ir/allocplan.VerifyPlan` checks planned, reported, and
     actual lowering storage against escape class.
 
 - **validator:** `storage_no_escape_proof_validator`
-  - **implementation:** `compiler/internal/allocplan.storageHasCompilerOwnedNoEscapeProof` admits
+  - **implementation:** `compiler/ir/allocplan.storageHasCompilerOwnedNoEscapeProof` admits
     only matching compiler-owned proof statuses for trusted storage.
 
 - **validator:** `heap_fallback_reason_validator`
-  - **implementation:** `compiler/internal/memoryfacts.addAllocPlanFacts` and
-    `compiler/internal/memoryfacts.ValidateReport` reject trusted-storage heap fallbacks without
+  - **implementation:** `compiler/ir/memoryfacts.addAllocPlanFacts` and
+    `compiler/ir/memoryfacts.ValidateReport` reject trusted-storage heap fallbacks without
     `reason`.
 
 - **validator:** `boundary_storage_conservative_validator`
-  - **implementation:** `compiler/internal/allocplan.chooseStorage`, `VerifyPlan`, and
+  - **implementation:** `compiler/ir/allocplan.chooseStorage`, `VerifyPlan`, and
     `compiler/internal/memorymodel.evaluateStorage` keep async/task/actor/FFI/unknown-call boundary
     storage conservative.
 
@@ -68,9 +68,9 @@ Focused RED was observed before implementation:
 
 ```bash
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v9-storage-allocplan-red go test \
-  ./compiler/internal/allocplan -run 'Storage|Escape|Region|Heap|Lower' -count=1
+  ./compiler/ir/allocplan -run 'Storage|Escape|Region|Heap|Lower' -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v9-storage-memoryfacts-red go test \
-  ./compiler/internal/memoryfacts -count=1
+  ./compiler/ir/memoryfacts -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v9-storage-mini-red go test \
   ./compiler/internal/memorymodel -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v9-storage-tools-red go test \
@@ -101,9 +101,9 @@ Focused GREEN has passed:
 
 ```bash
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v9-storage-allocplan go test \
-  ./compiler/internal/allocplan -run 'Storage|Escape|Region|Heap|Lower' -count=1
+  ./compiler/ir/allocplan -run 'Storage|Escape|Region|Heap|Lower' -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v9-storage-memoryfacts go test \
-  ./compiler/internal/memoryfacts -count=1
+  ./compiler/ir/memoryfacts -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v9-storage-mini go test \
   ./compiler/internal/memorymodel -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v9-storage-tools go test \

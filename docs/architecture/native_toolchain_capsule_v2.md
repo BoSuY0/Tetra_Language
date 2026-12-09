@@ -2117,7 +2117,7 @@ role, runtime, or verifier change invalidates the complete Surface lane.
 ## 12. Actor relink liveness and independent verification
 
 V1-069C owns patch
-`compiler/internal/actorbroker/native/patches/glibc/`
+`compiler/runtime/actorbroker/native/patches/glibc/`
 `0005-relink-liveness-note.patch`. It adds source
 `csu/tetra-relink-liveness.c`, forces symbol `tetra_relink_liveness_v1` through
 the linker response file, and emits a nonexecuting allocatable

@@ -4,7 +4,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../../.." && pwd)"
 report_dir="reports/surface/package"
-source_path="examples/surface/reference_core/surface_reference_command_palette.tetra"
+source_path="examples/apps/surface/reference_core/surface_reference_command_palette.tetra"
 reference_app="command-palette"
 app_title="Surface command palette"
 expected_exit_code="0"
@@ -17,7 +17,7 @@ Usage: bash scripts/release/surface/surface-package-smoke.sh [--report-dir DIR] 
 Builds deterministic Surface app package evidence for surface-v1-linux-web.
 By default it packages the command-palette reference app. It can also package a
 named Surface app source such as the Morph-rendered Tetra Studio Shell flagship
-with --source examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra
+with --source examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra
 --app-id studio-shell --app-title "Tetra Studio Shell" --expected-exit-code 0.
 The smoke writes linux-x64 and wasm32-web tar.gz artifacts, records local asset
 hashes, unpacks and runs the linux-x64 package, writes a hash-pinned update
@@ -620,12 +620,12 @@ cat >"$report_path" <<JSON
 }
 JSON
 
-go run ./tools/cmd/validate-surface-package --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-package --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface package report: $report_path"
 echo "Surface linux package: $linux_package"

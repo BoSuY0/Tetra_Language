@@ -37,7 +37,7 @@ The slice/heap/actor/exception/generic/control-flow surfaces remain outside this
 functions are reported as ineligible and continue on the ordinary stack backend path.
 
 On x64 targets, eligible functions are emitted by a direct scalar register path in
-`compiler/internal/backend/x64core`. It uses ABI parameter spilling and a small frame-backed scratch
+`compiler/codegen/backend/x64core`. It uses ABI parameter spilling and a small frame-backed scratch
 area, but avoids the stack-machine eval `PushRax`/`PopRax`/`PopRcx` instruction pattern for scalar
 expressions. Native runtime behavior remains the contract: the scalar path must return the same
 result as the stack path, and fallback is an internal implementation strategy, not a user semantic

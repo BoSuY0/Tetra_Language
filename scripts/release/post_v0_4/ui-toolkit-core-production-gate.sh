@@ -68,16 +68,16 @@ prepare_report_dir() {
 prepare_report_dir
 
 TETRA_MEMORY_SOAK_TIER=full go test ./compiler/... ./cli/... ./tools/... -count=1
-go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-targets
+go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-targets
 
 ./tetra features --format=json >"$report_dir/features.json"
 ./tetra targets --format=json >"$report_dir/targets.json"
 
-go run ./tools/cmd/ui-toolkit-core-smoke --report "$report_dir/ui-toolkit-core.json"
-go run ./tools/cmd/validate-ui-toolkit-core --report "$report_dir/ui-toolkit-core.json"
+go run ./tools/cmd/repo ui-toolkit-core-smoke --report "$report_dir/ui-toolkit-core.json"
+go run ./tools/cmd/repo validate-ui-toolkit-core --report "$report_dir/ui-toolkit-core.json"
 
 summary_path="$report_dir/ui-toolkit-core-production-gate.json"
 generated_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -98,9 +98,9 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
 
 echo "post-v0.4 UI Toolkit Core production gate report dir: $report_dir"

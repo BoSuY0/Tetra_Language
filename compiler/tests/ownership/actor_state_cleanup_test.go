@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/format/tobj"
-	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/ir/format/tobj"
+	"tetra_language/compiler/ir/model"
 )
 
 func TestActorStateCleanupLoweringUsesTypedAggregateSlotsAndExactObjectClosure(t *testing.T) {

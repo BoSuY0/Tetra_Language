@@ -4,11 +4,11 @@ set -euo pipefail
 # Usage: source scripts/release/post_v0_4/memory-100-prod-stable-gate/semantic_claims.sh
 
 memory100_run_fuzz_reports() {
-  go run ./tools/cmd/memory-fuzz-short \
+  go run ./tools/cmd/repo memory-fuzz-short \
     --tier 1 \
     --report-dir "$memory_fuzz_dir" \
     --git-head "$git_head"
-  go run ./tools/cmd/validate-memory-fuzz-oracle \
+  go run ./tools/cmd/repo validate-memory-fuzz-oracle \
     --report "$memory_fuzz_dir/memory-fuzz-oracle.json" \
     --artifact-dir "$memory_fuzz_dir" \
     --current-git-head "$git_head"
@@ -25,23 +25,23 @@ memory100_prepare_commands() {
     'bash scripts/release/post_v0_4/memory-islands-surface-production-gate.sh' \
     "$integrated_dir"
   printf -v memory_fuzz_command '%s --tier 1 --report-dir %s --git-head %s' \
-    'go run ./tools/cmd/memory-fuzz-short' \
+    'go run ./tools/cmd/repo memory-fuzz-short' \
     "$memory_fuzz_dir" \
     "$git_head"
   printf -v memory_fuzz_validator_command '%s --report %s --artifact-dir %s %s %s' \
-    'go run ./tools/cmd/validate-memory-fuzz-oracle' \
+    'go run ./tools/cmd/repo validate-memory-fuzz-oracle' \
     "$memory_fuzz_dir/memory-fuzz-oracle.json" \
     "$memory_fuzz_dir" \
     '--current-git-head' \
     "$git_head"
   printf -v docs_claim_policy_command '%s --manifest docs/generated/manifest.json' \
-    'go run ./tools/cmd/verify-docs'
+    'go run ./tools/cmd/repo verify-docs'
   printf -v artifact_hashes_write_command '%s --write --root %s --out %s' \
-    'go run ./tools/cmd/validate-artifact-hashes' \
+    'go run ./tools/cmd/repo validate-artifact-hashes' \
     "$report_dir_arg" \
     "$report_dir_arg/artifact-hashes.json"
   printf -v memory_100_validator_command '%s --report-dir %s --current-git-head %s' \
-    'go run ./tools/cmd/validate-memory-100-prod-stable' \
+    'go run ./tools/cmd/repo validate-memory-100-prod-stable' \
     "$report_dir_arg" \
     "$git_head"
 }
@@ -56,7 +56,7 @@ memory100_write_semantic_safety_matrix() {
   semantic_aggregate_test+="|BorrowedPtr.*Struct' -count=1"
   semantic_text_evidence="borrowed text/view host and actor/task boundaries require"
   semantic_text_evidence+=" explicit copy or are rejected"
-  semantic_text_test="go test ./compiler/tests/semantics ./compiler/internal/actorsafety"
+  semantic_text_test="go test ./compiler/tests/semantics ./compiler/runtime/actorsafety"
   semantic_text_test+=" -run 'Borrowed|StringView|copy|ActorBoundary' -count=1"
   semantic_inout_test="go test ./compiler/tests/ownership"
   semantic_inout_test+=" -run 'Inout|Alias|BorrowedProjection' -count=1"
@@ -71,7 +71,7 @@ memory100_write_semantic_safety_matrix() {
   semantic_actor_evidence="actor/task message transfer rejects borrowed or non-sendable"
   semantic_actor_evidence+=" memory/resources unless explicitly copied/moved"
   semantic_actor_test="go test ./compiler/tests/ownership"
-  semantic_actor_test+=" ./compiler/tests/ownership/actor_task ./compiler/internal/actorsafety"
+  semantic_actor_test+=" ./compiler/tests/ownership/actor_task ./compiler/runtime/actorsafety"
   semantic_actor_test+=" -run 'Actor|Task|Send|Transfer|Borrowed|NonSendable' -count=1"
 
   cat > "$semantic_safety_dir/memory-semantic-safety-matrix.json" << SEMANTIC
@@ -103,7 +103,7 @@ memory100_write_semantic_safety_matrix() {
       "evidence": "$(json_escape "$semantic_text_evidence")",
       "source_artifacts": [
         "compiler/tests/semantics/semantics_memory_surface_test.go",
-        "compiler/internal/actorsafety/sendability_test.go"
+        "compiler/runtime/actorsafety/sendability_test.go"
       ],
       "tests": ["$(json_escape "$semantic_text_test")"]
     },
@@ -150,8 +150,8 @@ memory100_write_semantic_safety_matrix() {
       "evidence": "$(json_escape "$semantic_actor_evidence")",
       "source_artifacts": [
         "compiler/tests/ownership/actor_task/actor_task_ownership_test.go",
-        "compiler/internal/actorsafety/sendability_test.go",
-        "compiler/internal/actorsafety/ownership_transfer_test.go"
+        "compiler/runtime/actorsafety/sendability_test.go",
+        "compiler/runtime/actorsafety/ownership_transfer_test.go"
       ],
       "tests": ["$(json_escape "$semantic_actor_test")"]
     }

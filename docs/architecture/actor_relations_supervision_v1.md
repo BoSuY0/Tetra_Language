@@ -40,9 +40,9 @@ The decision was produced on branch `main` at source commit
 `72d0c0f6646b8c0e08b45cac2852f735ffd28a09`. The worktree was dirty; the six
 deleted `dumps/*` files and all other user-owned changes were left untouched.
 
-- `compiler/internal/actorsrt/supervision_model.go`:
+- `compiler/runtime/actorsrt/supervision_model.go`:
   `3b5c80732b60d8285e5ff0de22cbd4a1a8e580b3f0bd065fc698b4ad2f8939cc`.
-- `compiler/internal/actorsrt/actorsrt_core.go`:
+- `compiler/runtime/actorsrt/actorsrt_core.go`:
   `09e155e55a1e3b1a0f1ac2f533538f7e1191138194faaf756addbb083338bf40`.
 - `docs/spec/runtime/actors.md`:
   `c20ef687c2b6078b7d84e8f3e7510f19197f5bb5de3418a357c3dc641b2ace45`.
@@ -120,8 +120,8 @@ validators. The normative consumers are:
 
 - `docs/architecture/actor_runtime_v1.md`;
 - `docs/architecture/actor_language_api_v1.md`;
-- `compiler/internal/actorsrt/`;
-- `compiler/internal/runtimeabi/`;
+- `compiler/runtime/actorsrt/`;
+- `compiler/runtime/runtimeabi/`;
 - `lib/core/actors/`;
 - `docs/architecture/supervisor_factory_registry_v1.md`;
 - V1-067 relation/system-event work and V1-068 supervision/registry work.

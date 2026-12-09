@@ -45,7 +45,7 @@ properties, native-backend host boundaries, and actor-transfer stress diagnostic
   - **Boundary:** No distributed pointer/region zero-copy promotion.
 
 - **Row:** `fuzz_nightly_summary_gate`
-  - **Evidence:** `scripts/dev/fuzz-nightly.sh` and `tools/cmd/validate-fuzz-summary` define
+  - **Evidence:** `scripts/dev/fuzz-nightly.sh` and `tools/internal/repocmd/validate-fuzz-summary` define
     required summary/log/unstable-seed artifacts.
   - **Boundary:** Nightly long fuzz remains a separate bounded gate.
 
@@ -94,11 +94,11 @@ Focused evidence:
 ```text
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run
 'P23FuzzPropertyDifferential|ValidateP23FuzzPropertyDifferential' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/differential -run
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/driver/differential -run
 'CheckBackendMatrix|Reducer' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/runtimeabi -run
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/runtimeabi -run
 'RegionAllocator|AlignRegionBytes' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/actorsafety -run
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/actorsafety -run
 'TypedActorOwnershipTransfer' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/validate-fuzz-summary -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/internal/repocmd/validate-fuzz-summary -count=1
 ```

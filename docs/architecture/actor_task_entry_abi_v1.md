@@ -115,13 +115,13 @@ It also requires Actor and Task entry trampolines to load the authenticated pair
 from their authoritative execution context and forbids WorkerLocal, TLS byte
 substitution, closure data and user integers as replacements.
 
-compiler/internal/callabi/linux_x64.go:12-27 implements only v2. It currently
+compiler/ir/callabi/linux_x64.go:12-27 implements only v2. It currently
 allows up to 65,536 direct physical 8-byte slots. That 524,288-byte bound applies
 to a direct compiler CallABI frame, not to an indirect Actor value/result span
 addressed by the fixed invocation frame. Its register/sret rules were exercised
 by the focused tests, but no v3 two-slot injection exists yet.
 
-compiler/internal/callabi/owner_token.go:17 and 130-135 independently bound a
+compiler/ir/callabi/owner_token.go:17 and 130-135 independently bound a
 canonical owner-token contract to 16,384 lanes. linux_x64.go:180-247 and
 488-535 append those 8-byte token slots after value slots. Therefore an Actor
 indirect span must represent value bytes and token count separately; treating
@@ -130,7 +130,7 @@ programs and silently narrow the frozen source semantics.
 
 ### 2.4 Runtime symbol enforcement is still legacy
 
-compiler/internal/runtimeabi/runtimeabi.go:40-60 and 254 onward require and
+compiler/runtime/runtimeabi/runtimeabi.go:40-60 and 254 onward require and
 describe the current MVP Actor runtime entries, not the typed v1 entry set. Its
 tests prove the legacy table only. The typed v1 symbols are therefore a planned
 contract, not an implemented compatibility surface.
@@ -985,7 +985,7 @@ The following downstream contracts change:
 - Actor wire and distribution envelopes that embed Actor language identity;
 - compiler logical ABI, .t4i, T4, TOBJ, PLIR, cache and LTO keys;
 - linker contract merge and target-note identity;
-- compiler/internal/runtimeabi required symbol/signature tables;
+- compiler/runtime/runtimeabi required symbol/signature tables;
 - program-registry validation;
 - release decision/evidence ledgers; and
 - every report whose producer, schema, ABI or runtime input includes one of
@@ -1182,7 +1182,7 @@ replay command or digest mismatch is a hard failure.
 Focused baseline evidence collected by this packet:
 
     GOCACHE=$HOME/.cache/tetra-language/go-build-actor-entry-abi \
-      go test ./compiler/internal/callabi ./compiler/internal/runtimeabi/...
+      go test ./compiler/ir/callabi ./compiler/runtime/runtimeabi/...
 
 Result: PASS. The persistent cache was then cleaned with go clean -cache.
 This proves only the inspected legacy baseline, not implementation of this
@@ -1275,13 +1275,13 @@ Directly inspected file digests at adjudication:
   - a05f575d397a7136bfc3b6d0ed8d400dd64eafc47e964f215e01c4e8c3b749e3
 - docs/architecture/object_contract_digest_table_v1.md
   - eeee91d45bf1db3cf6700a86280c22d98ef80ee37e68354b9dbc8f5e20116801
-- compiler/internal/callabi/linux_x64.go
+- compiler/ir/callabi/linux_x64.go
   - b0838c051f6842c7c4d9899898abd631e40b797018dd3fa7768f01aadfd7ea3b
-- compiler/internal/callabi/owner_token.go
+- compiler/ir/callabi/owner_token.go
   - 843f8b604b064045e2ae255e538a4e90ddc801562ad47b6a14d09ea7adfa361e
-- compiler/internal/callabi/callabi_test.go
+- compiler/ir/callabi/callabi_test.go
   - 32e74a41fac54b5cc8e13c72daa65d13617eef2755d2328115221c22c3a652a4
-- compiler/internal/runtimeabi/runtimeabi.go
+- compiler/runtime/runtimeabi/runtimeabi.go
   - 8a5f98ad19d73c58195a08fbfe9492da98a4c88cb8eb0451e67724c271b3eb61
 - results/P24-actor-join-api-adjudication.md
   - 7d417824976e61aaf6465628ba2530a0db360c23f408b68c4d21d9f0e3288f7c

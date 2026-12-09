@@ -170,7 +170,7 @@ write_summary() {
   } > "$summary_json"
 }
 validate_summary() {
-  go run ./tools/cmd/validate-release-gate-summary \
+  go run ./tools/cmd/repo validate-release-gate-summary \
     --summary "$summary_json" \
     --report-dir "$report_dir"
 }

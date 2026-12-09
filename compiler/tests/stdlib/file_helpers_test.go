@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeBufferedIO(t *testing.T) {
@@ -58,7 +58,7 @@ func TestNativeFileHelpers(t *testing.T) {
 
 func buildOwnedIOFixture(t *testing.T, name string) string {
 	t.Helper()
-	entry := testkit.RepoPath(t, "examples", "stdlib", name)
+	entry := testkit.RepoPath(t, "examples", "cli", "stdlib", name)
 	out := filepath.Join(t.TempDir(), "fixture")
 	options := compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: true}
 	if _, err := compiler.BuildFileWithStatsOpt(entry, out, "linux-x64", options); err != nil {

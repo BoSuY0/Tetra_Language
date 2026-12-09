@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"testing"
 
-	"tetra_language/compiler/internal/format/tobj"
-	"tetra_language/compiler/internal/runtimeobjecttrust"
+	"tetra_language/compiler/ir/format/tobj"
+	"tetra_language/compiler/runtime/runtimeobjecttrust"
 	"tetra_language/internal/strictjson"
 )
 

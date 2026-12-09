@@ -3,7 +3,7 @@
   "default_rss_mib": 512,
   "slot_lane_cpus": 0,
   "packages": {
-    "tetra_language/compiler": {
+    "tetra_language/compiler/driver": {
       "shards": 4,
       "rss_mib": 2304,
       "parallel_rss_mib": 4096,
@@ -36,7 +36,7 @@
         "TestYieldAllowsReadyTaskToRunBuildAndRun"
       ]
     },
-    "tetra_language/compiler/internal/frontend": {
+    "tetra_language/compiler/frontend/syntax": {
       "rss_mib": 256
     },
     "tetra_language/tools/cmd/capture-task-evidence": {
@@ -93,7 +93,7 @@
       "rss_mib": 2253,
       "parallel_rss_mib": 4096
     },
-    "tetra_language/cli/cmd/tetra": {
+    "tetra_language/cli/internal/cmd": {
       "shards": 4,
       "rss_mib": 5120,
       "env": {
@@ -113,14 +113,14 @@
     "tetra_language/tools/internal/localbenchmarktier1": {
       "rss_mib": 2048
     },
-    "tetra_language/compiler/internal/entryledger": {
+    "tetra_language/compiler/driver/entryledger": {
       "rss_mib": 1792
     },
     "tetra_language/tools/scriptstest/test_all": {
       "shards": 3,
       "rss_mib": 1536
     },
-    "tetra_language/compiler/internal/linker/linkcore": {
+    "tetra_language/compiler/link/linker/linkcore": {
       "shards": 4,
       "rss_mib": 1024
     },

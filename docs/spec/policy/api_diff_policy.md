@@ -68,7 +68,7 @@ Change object fields:
 
 ## Gate Command Contract
 
-Command remains `go run ./tools/cmd/validate-api-docs`.
+Command remains `go run ./tools/cmd/repo validate-api-docs`.
 
 Contract:
 
@@ -94,7 +94,7 @@ Release gate mode is `--enforce no-change` until versioned API compatibility rul
 Initial release-gate call shape:
 
 ```sh
-go run ./tools/cmd/validate-api-docs \
+go run ./tools/cmd/repo validate-api-docs \
   --docs reports/api-docs.md \
   --baseline docs/baselines/api-diff-baseline.v1alpha1.json \
   --diff-out reports/api-diff.json \

@@ -215,7 +215,7 @@ func validActorSystemMessagesReportFrom(t *testing.T, mutate func(*Report)) []by
 			},
 			{
 				Name:    "actor-system-message-validator",
-				Command: "go run -buildvcs=false ./tools/cmd/validate-actor-system-messages --root .",
+				Command: "go run -buildvcs=false ./tools/cmd/repo validate-actor-system-messages --root .",
 				Status:  "pass",
 				Log:     "logs/actor-system-message-validator.log",
 			},
@@ -250,7 +250,7 @@ func validActorSystemMessagesReportFrom(t *testing.T, mutate func(*Report)) []by
 			},
 			{
 				Name: "artifact-hashes-write",
-				Command: ("go run ./tools/cmd/validate-artifact-hashes --write --root rep" +
+				Command: ("go run ./tools/cmd/repo validate-artifact-hashes --write --root rep" +
 					"orts/v1-actor-system-messages/test --out reports/v1-actor-syst" +
 					"em-messages/test/artifact-hashes.json"),
 				Status: "pass",
@@ -258,7 +258,7 @@ func validActorSystemMessagesReportFrom(t *testing.T, mutate func(*Report)) []by
 			},
 			{
 				Name: "artifact-hashes-validate",
-				Command: ("go run ./tools/cmd/validate-artifact-hashes --manifest reports" +
+				Command: ("go run ./tools/cmd/repo validate-artifact-hashes --manifest reports" +
 					"/v1-actor-system-messages/test/artifact-hashes.json"),
 				Status: "pass",
 				Log:    "stdout",

@@ -77,7 +77,13 @@ func TestTestAllQuickShadowBindsRunnerReports(t *testing.T) {
 		t.Fatalf("convert runner summary with real TOON encoder: %v\n%s", err, out)
 	}
 	validator := filepath.Join(controlDir, "validator")
-	cmd = exec.Command("go", "build", "-o", validator, "./tools/cmd/validate-test-all-summary")
+	cmd = exec.Command(
+		"go",
+		"build",
+		"-o",
+		validator,
+		"./tools/internal/repocmd/validate-test-all-summary",
+	)
 	cmd.Dir = repo
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build validator: %v\n%s", err, out)

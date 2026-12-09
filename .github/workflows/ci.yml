@@ -53,6 +53,7 @@ jobs:
         run: |
           mkdir -p "$GOCACHE" "$GOTMPDIR"
           bash scripts/dev/bootstrap.sh
+          bash scripts/ci/preflight-fast.sh --require-clean
           ./tetra smoke --target linux-x64 --run=true
           bash scripts/ci/standalone-cli.sh ./tetra
   fast-go-linux:
@@ -83,7 +84,7 @@ jobs:
           mkdir -p "$GOCACHE" "$GOTMPDIR"
           # The full nightly suite also tests the complete Studio runtime.
           slow='TestNewSurfaceAppGeneratesSurface2Studio'
-          go test ./lib ./compiler/internal/frontend/... ./cli/... -p=4 -count=1 \
+          go test ./lib ./compiler/frontend/syntax/... ./cli/... -p=4 -count=1 \
             -timeout=4m -skip "^($slow)$"
   nightly-full-linux:
     if: github.event_name == 'schedule'
@@ -95,7 +96,7 @@ jobs:
         package:
           - ./compiler/tests/memory
           - ./compiler/tests/semantics
-          - ./compiler
+          - ./compiler/driver
           - ./cli/...
           - ./tools/scriptstest/release_v10
     env:
@@ -135,7 +136,7 @@ jobs:
           set -euo pipefail
           docker run --rm --network none tetra-ci tetra version
           docker run --rm --network none \
-            --volume "$PWD/examples/flow/flow_hello.tetra:/work/hello.tetra:ro" \
+            --volume "$PWD/examples/cli/flow/flow_hello.tetra:/work/hello.tetra:ro" \
             tetra-ci sh -ec 'tetra check hello.tetra; \
               tetra build --target linux-x64 -o /work/hello hello.tetra; /work/hello'
   canary:
@@ -162,7 +163,7 @@ jobs:
         run: find scripts -name '*.sh' -print0 | xargs -0 -n1 bash -n
       - name: Workflow toolchain pin validation
         shell: bash
-        run: go run -buildvcs=false ./tools/cmd/validate-toolchain-lock --workflow-only
+        run: go run -buildvcs=false ./tools/cmd/repo validate-toolchain-lock --workflow-only
   repo-health-ratchet-linux:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -270,7 +271,7 @@ jobs:
           TETRA_CI_DOCS_MANIFEST: ${{ steps.toon_gate.outputs.docs_manifest }}
         run: |
           cp -- "$TETRA_CI_DOCS_MANIFEST" docs/generated/manifest.json
-          go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+          go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
           git diff --exit-code -- docs/generated/manifest.json
       - name: Smoke
         shell: bash
@@ -285,9 +286,9 @@ jobs:
             --run=true \
             --islands-debug \
             --report "smoke_${target}_islands_debug.json"
-          go run ./tools/cmd/smoke-report-to-checklist \
+          go run ./tools/cmd/repo smoke-report-to-checklist \
             --validate-only --report "smoke_${target}.json"
-          go run ./tools/cmd/smoke-report-to-checklist \
+          go run ./tools/cmd/repo smoke-report-to-checklist \
             --validate-only --report "smoke_${target}_islands_debug.json"
 
       - name: Smoke summary
@@ -400,7 +401,7 @@ jobs:
         run: |
           bash scripts/release/post_v0_4/memory-leak-soak-gate.sh \
             --report-dir reports/memory-leak-soak
-          go run ./tools/cmd/validate-memory-gates \
+          go run ./tools/cmd/repo validate-memory-gates \
             --kind leak \
             --report reports/memory-leak-soak/memory-leak-soak.json \
             --report-dir reports/memory-leak-soak
@@ -429,7 +430,7 @@ jobs:
         run: |
           bash scripts/release/post_v0_4/memory-runtime-latency-gate.sh \
             --report-dir reports/memory-runtime-latency
-          go run ./tools/cmd/validate-memory-gates \
+          go run ./tools/cmd/repo validate-memory-gates \
             --kind bench \
             --report reports/memory-runtime-latency/memory-runtime-latency.json \
             --report-dir reports/memory-runtime-latency
@@ -496,14 +497,14 @@ jobs:
           bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0
           cp reports/v0.4.0/features.json reports/ci-release-v0.4.0-readiness/features.json
           cp reports/v0.4.0/targets.json reports/ci-release-v0.4.0-readiness/targets.json
-          go run ./tools/cmd/validate-v0-4-readiness \
+          go run ./tools/cmd/repo validate-v0-4-readiness \
             --expected-version v0.4.0 \
             --features reports/v0.4.0/features.json \
             --targets reports/v0.4.0/targets.json \
             --manifest docs/generated/manifest.json \
             --scope-decisions docs/release/v0_4/data/v0_4_0_scope_decisions.json
-          go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-          go run ./tools/cmd/validate-v0-4-completion-audit \
+          go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+          go run ./tools/cmd/repo validate-v0-4-completion-audit \
             --audit docs/release/v0_4/v0_4_0_completion_audit.md \
             --expected-status achieved
       - name: Upload v0.4.0 release readiness report
@@ -628,9 +629,9 @@ jobs:
       - name: Docs and manifest
         shell: bash
         run: |
-          go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json
-          go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-          go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+          go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json
+          go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+          go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
           git diff --exit-code -- docs/generated/manifest.json
       - name: Surface final readiness
         shell: bash
@@ -641,19 +642,19 @@ jobs:
           export GOTMPDIR="${PWD}/.cache/go-tmp-surface-final-readiness-ci"
           mkdir -p "$GOCACHE" "$GOTMPDIR"
           mkdir -p reports/surface-ui-production-final
-          go run ./tools/cmd/validate-surface-final-readiness \
+          go run ./tools/cmd/repo validate-surface-final-readiness \
             --write \
             --report-dir reports/surface-ui-production-final \
             --product-report-dir reports/surface-product-v1 \
             --expected-scope surface-v1-linux-web \
             --current-git-head "${GITHUB_SHA}"
-          go run ./tools/cmd/validate-artifact-hashes \
+          go run ./tools/cmd/repo validate-artifact-hashes \
             --write \
             --root reports/surface-ui-production-final \
             --out reports/surface-ui-production-final/artifact-hashes.json
-          go run ./tools/cmd/validate-artifact-hashes \
+          go run ./tools/cmd/repo validate-artifact-hashes \
             --manifest reports/surface-ui-production-final/artifact-hashes.json
-          go run ./tools/cmd/validate-surface-final-readiness \
+          go run ./tools/cmd/repo validate-surface-final-readiness \
             --report-dir reports/surface-ui-production-final \
             --expected-scope surface-v1-linux-web \
             --require-clean \
@@ -808,14 +809,14 @@ jobs:
       - name: Validate TechEmpower report schemas
         shell: bash
         run: |
-          go run ./tools/cmd/validate-techempower-report \
+          go run ./tools/cmd/repo validate-techempower-report \
             --report docs/benchmarks/techempower_local_smoke_skip_db_report.json \
             --allow-skip-db
-          go run ./tools/cmd/validate-techempower-report \
+          go run ./tools/cmd/repo validate-techempower-report \
             --report docs/benchmarks/techempower_scram_single_query_local_report.json
-          go run ./tools/cmd/validate-techempower-report \
+          go run ./tools/cmd/repo validate-techempower-report \
             --report docs/benchmarks/techempower_scram_single_query_matrix_local_report.json
-          go run ./tools/cmd/validate-techempower-report \
+          go run ./tools/cmd/repo validate-techempower-report \
             --report docs/benchmarks/techempower_scram_endpoint_matrix_local_report.json
   coverage-linux:
     if: github.event_name == 'workflow_dispatch'

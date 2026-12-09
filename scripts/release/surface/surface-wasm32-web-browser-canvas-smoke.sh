@@ -48,15 +48,15 @@ wasm_path="$report_dir/surface-wasm32-web-browser-canvas-artifacts/surface-brows
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode wasm32-web-browser-canvas \
-	--source examples/surface/release/surface_release_counter.tetra \
+	--source examples/apps/surface/release/surface_release_counter.tetra \
 	--report "$report_path"
-go run ./tools/cmd/validate-wasm-imports --target wasm32-web "$wasm_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-wasm-imports --target wasm32-web "$wasm_path"
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface wasm32-web browser-canvas runtime smoke report: $report_path"
 echo "Surface wasm32-web browser-canvas artifact hashes: $report_dir/artifact-hashes.json"

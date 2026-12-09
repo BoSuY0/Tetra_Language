@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-const entryLedgerImport = "tetra_language/compiler/internal/entryledger"
+const entryLedgerImport = "tetra_language/compiler/driver/entryledger"
 
 var entryLedgerExports = map[string]bool{
 	"AcquireIncrementalSession":  true,

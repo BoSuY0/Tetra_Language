@@ -1,0 +1,88 @@
+// Verify regular-file copies, UTF-8 reads, and lexical path ranges.
+module examples.cli.stdlib.file_helpers
+
+import lib.core.fs as fs
+import lib.core.fs.path as path
+import lib.core.string as string
+import lib.core.wire as wire
+
+func check_copy() -> Int
+uses alloc, io, mem:
+    let from = path.from_text("src")
+    let to = path.from_text("dst")
+    let hard = path.from_text("hard")
+    let link = path.from_text("link")
+    if fs.copy(from, to) != 131077i64:
+        return 1
+    if fs.copy(from, from) != -22i64 || fs.copy(from, hard) != -22i64:
+        return 2
+    if fs.copy(from, link) != -40i64:
+        return 3
+    return 0
+
+func check_text() -> Int
+uses alloc, io, mem:
+    let valid = path.from_text("text")
+    let invalid = path.from_text("bad")
+    let small = fs.read_to_string(valid, 3)
+    if small.status != -27i64 || small.text.len != 0:
+        return 4
+    let malformed = fs.read_to_string(invalid, 8)
+    if malformed.status != -84i64 || malformed.text.len != 0:
+        return 5
+    let found = fs.read_to_string(valid, 4)
+    if found.status != 4i64 || found.text.len != 4:
+        return 6
+    let bytes = string.to_bytes(found.text)
+    if bytes[0] != 0xe2u8 || bytes[1] != 0x98u8 || bytes[2] != 0x80u8 || bytes[3] != 10u8:
+        return 7
+    return 0
+
+func check_map() -> Int
+uses alloc, io, mem:
+    let name = path.from_text("src")
+    var file = fs.open(name)
+    var mapped = fs.map_read_only(file, 17i64, 2)
+    let closed = fs.close(file)
+    if closed != 0i64 || mapped.status != 0 || mapped.len != 2:
+        fs.unmap(mapped)
+        return 12
+    let bytes = fs.mapped_view(mapped, 0, 2)
+    let ok = wire.view_byte(bytes, 0) == 0xed && wire.view_byte(bytes, 1) == 0xa
+    if wire.valid_view(fs.mapped_view(mapped, 1, 2)):
+        fs.unmap(mapped)
+        return 13
+    let status = fs.unmap(mapped)
+    if !ok || status != 0 || wire.valid_view(fs.mapped_view(mapped, 0, 1)):
+        return 14
+    return 0
+
+func check_path() -> Int
+uses alloc, mem:
+    let root = path.from_text("///")
+    let nested = path.from_text("/a/b.c/")
+    let hidden = path.from_text(".a")
+    if !path.is_absolute(root) || path.is_absolute(hidden):
+        return 8
+    let pieces = path.split(nested)
+    if pieces.status != 0 || pieces.directory.len != 2 || pieces.name.len != 3:
+        return 9
+    if pieces.name.start != 3 || path.split(root).name.len != 0:
+        return 10
+    let suffix = path.suffix(nested)
+    if suffix.start != 5 || suffix.len != 1 || path.suffix(hidden).len != 0:
+        return 11
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    let copied = check_copy()
+    if copied != 0:
+        return copied
+    let text = check_text()
+    if text != 0:
+        return text
+    let mapping = check_map()
+    if mapping != 0:
+        return mapping
+    return check_path()

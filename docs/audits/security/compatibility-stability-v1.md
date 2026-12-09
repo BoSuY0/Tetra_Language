@@ -7,7 +7,7 @@ report for scope `p24.2_compatibility_stability`.
 
 - **Row:** `stable_diagnostic_codes`
   - **Current evidence:** `DiagnosticCodeRegistry()` records public codes;
-    `tools/cmd/validate-diagnostic` validates `tetra.release.v0_2_0.diagnostic-json.v1`; release
+    `tools/internal/repocmd/validate-diagnostic` validates `tetra.release.v0_2_0.diagnostic-json.v1`; release
     docs preserve `TETRA0001` and `TETRA2001` compatibility.
   - **Boundary:** Diagnostic messages are not frozen.
 
@@ -18,7 +18,7 @@ report for scope `p24.2_compatibility_stability`.
   - **Boundary:** Versioned schemas do not imply automatic migration for every historical report.
 
 - **Row:** `manifest_compatibility_checks`
-  - **Current evidence:** `tools/cmd/validate-manifest` validates
+  - **Current evidence:** `tools/internal/repocmd/validate-manifest` validates
     `tetra.release.v0_4_0.manifest-json.v1`, target order/coverage, builtins, runtime ABI, and
     `FeatureRegistry()` data.
   - **Boundary:** This is current manifest validator evidence, not a future runtime ABI stability
@@ -62,6 +62,6 @@ Relevant package gates:
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/frontend -run \
   'DiagnosticCodeRegistry|Diagnostic' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/validate-diagnostic \
-  ./tools/cmd/validate-manifest -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/internal/repocmd/validate-diagnostic \
+  ./tools/internal/repocmd/validate-manifest -count=1
 ```

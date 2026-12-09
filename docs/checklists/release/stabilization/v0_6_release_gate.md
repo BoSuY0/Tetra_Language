@@ -22,17 +22,17 @@ Use this checklist before labeling a build or branch as v0.6 Usable Alpha.
 - [x] `bash scripts/dev/bootstrap.sh`
 - [x] `./tetra version` prints `v0.6.0`
 - [x] `./t version` matches `./tetra version`
-- [x] `./tetra fmt --check examples lib __rt compiler/selfhostrt`
-- [x] `go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt`
-- [x] `./tetra targets --format=json` with `tools/cmd/validate-targets`
-- [x] `./tetra doctor --format=json` with `tools/cmd/validate-doctor`
+- [x] `./tetra fmt --check examples lib __rt runtime/selfhost`
+- [x] `go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost`
+- [x] `./tetra targets --format=json` with `tools/internal/repocmd/validate-targets`
+- [x] `./tetra doctor --format=json` with `tools/internal/repocmd/validate-doctor`
 - [x] `./tetra check examples/flow_hello.tetra`
-- [x] JSON diagnostic shape validation through `tools/cmd/validate-diagnostic`
-- [x] `./tetra smoke --list --format=json` with `tools/cmd/validate-smoke-list`
+- [x] JSON diagnostic shape validation through `tools/internal/repocmd/validate-diagnostic`
+- [x] `./tetra smoke --list --format=json` with `tools/internal/repocmd/validate-smoke-list`
 - [x] `./tetra test examples`
 - [x] `./tetra smoke --target linux-x64 --run=true --report ...` with validated
       JSON counts and case metadata
-- [x] `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+- [x] `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
 - [x] Canonical gate: `bash scripts/release/v0_6/gate.sh`
 - [x] v0.6.x wrapper: `bash scripts/ci/test-all.sh --full`
 - [x] v0.6.x machine-output wrapper: `bash scripts/ci/test-all.sh --quick --json-only`

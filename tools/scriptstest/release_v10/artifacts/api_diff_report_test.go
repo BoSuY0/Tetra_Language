@@ -11,11 +11,11 @@ import (
 
 func TestReleaseV10APIDiffWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	root := repoRoot(t)
-	versionedPath := filepath.Join(root, "scripts", "release", "v1_0", "api-diff.sh")
+	versionedPath := filepath.Join(root, "scripts", "release", "api-diff.sh")
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v1_0_api_diff.sh",
-		"scripts/release/v1_0/api-diff.sh directly",
+		"scripts/release/api-diff.sh directly",
 	)
 	versionedRaw, err := os.ReadFile(versionedPath)
 	if err != nil {
@@ -23,21 +23,21 @@ func TestReleaseV10APIDiffWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	}
 	versionedText := string(versionedRaw)
 	for _, want := range []string{
-		"Usage: bash scripts/release/v1_0/api-diff.sh",
+		"Usage: bash scripts/release/api-diff.sh",
 		`release_artifact="tetra.release.v1_0.api-diff-report.v1alpha1"`,
 		"git ls-files 'examples/*.tetra'",
-		"go run ./tools/cmd/gen-docs",
+		"go run ./tools/cmd/repo gen-docs",
 		"node scripts/tools/api_diff_report.mjs",
 	} {
 		if !strings.Contains(versionedText, want) {
-			t.Fatalf("scripts/release/v1_0/api-diff.sh missing %q", want)
+			t.Fatalf("scripts/release/api-diff.sh missing %q", want)
 		}
 	}
 	assertNoLegacyMention(
 		t,
 		versionedText,
 		"scripts/release_v1_0_api_diff.sh",
-		"scripts/release/v1_0/api-diff.sh",
+		"scripts/release/api-diff.sh",
 	)
 }
 
@@ -261,8 +261,8 @@ func TestAPIDiffReportClassifiesSignatureDriftAsChanged(t *testing.T) {
   },
   "symbols": [
     {
-      "id": "examples/flow/flow_hello.tetra::Functions::func main() -> Int uses io",
-      "module": "examples/flow/flow_hello.tetra",
+      "id": "examples/cli/flow/flow_hello.tetra::Functions::func main() -> Int uses io",
+      "module": "examples/cli/flow/flow_hello.tetra",
       "section": "Functions",
       "entry": "func main() -> Int uses io",
       "symbol_hash": "sha256:old"
@@ -272,7 +272,7 @@ func TestAPIDiffReportClassifiesSignatureDriftAsChanged(t *testing.T) {
 	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
 		"ra.api.v1alpha1\",\"api_hash\":\"sha256:87fd6e31a578f76509e722" +
 		"0bcdb43eea2a11dd71a62bc573f7951fea8a563425\",\"module_count\":" +
-		"1,\"entry_count\":1} -->\n\n## examples/flow/flow_hello.tetra" +
+		"1,\"entry_count\":1} -->\n\n## examples/cli/flow/flow_hello.tetra" +
 		"\n\n### Functions\n\n- ") + "`func main() -> i32 uses io`" + `
 `
 	if err := os.WriteFile(baselinePath, []byte(baseline), 0o644); err != nil {
@@ -378,8 +378,8 @@ func TestAPIDiffReportClassifiesAdditionsAndRemovalsForReview(t *testing.T) {
   },
   "symbols": [
     {
-      "id": "examples/flow/flow_hello.tetra::Functions::func old_api",
-      "module": "examples/flow/flow_hello.tetra",
+      "id": "examples/cli/flow/flow_hello.tetra::Functions::func old_api",
+      "module": "examples/cli/flow/flow_hello.tetra",
       "section": "Functions",
       "entry": "func old_api() -> i32",
       "symbol_hash": "sha256:old"
@@ -389,7 +389,7 @@ func TestAPIDiffReportClassifiesAdditionsAndRemovalsForReview(t *testing.T) {
 	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
 		"ra.api.v1alpha1\",\"api_hash\":\"sha256:12b9ce8e557cff37a20f03" +
 		"62022116f5a9e7df1103d41b5960b14be8710606f9\",\"module_count\":" +
-		"1,\"entry_count\":1} -->\n\n## examples/flow/flow_hello.tetra" +
+		"1,\"entry_count\":1} -->\n\n## examples/cli/flow/flow_hello.tetra" +
 		"\n\n### Functions\n\n- ") + "`func new_api() -> i32`" + `
 `
 	if err := os.WriteFile(baselinePath, []byte(baseline), 0o644); err != nil {
@@ -449,7 +449,7 @@ func TestAPIDiffBaselineWriteIsDeterministicWithoutWallClockTimestamp(t *testing
 	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
 		"ra.api.v1alpha1\",\"api_hash\":\"sha256:87fd6e31a578f76509e722" +
 		"0bcdb43eea2a11dd71a62bc573f7951fea8a563425\",\"module_count\":" +
-		"1,\"entry_count\":1} -->\n\n## examples/flow/flow_hello.tetra" +
+		"1,\"entry_count\":1} -->\n\n## examples/cli/flow/flow_hello.tetra" +
 		"\n\n### Functions\n\n- ") + "`func main() -> i32 uses io`" + `
 `
 	if err := os.WriteFile(docsPath, []byte(docs), 0o644); err != nil {
@@ -500,8 +500,8 @@ func releaseV10APIDiffFakeRepo(t *testing.T) string {
 		t.Fatal(err)
 	}
 	if err := copyFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "api-diff.sh"),
-		filepath.Join(root, "scripts", "release", "v1_0", "api-diff.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "api-diff.sh"),
+		filepath.Join(root, "scripts", "release", "api-diff.sh"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
@@ -513,7 +513,7 @@ func runReleaseV10APIDiff(t *testing.T, root string, args ...string) ([]byte, er
 	t.Helper()
 	cmd := exec.Command(
 		"bash",
-		append([]string{"scripts/release/v1_0/api-diff.sh"}, args...)...)
+		append([]string{"scripts/release/api-diff.sh"}, args...)...)
 	cmd.Dir = root
 	cmd.Env = append(
 		os.Environ(),
@@ -535,14 +535,14 @@ func releaseV10APIDiffToolFakeRepo(t *testing.T) string {
 	for _, dir := range []string{
 		"bin",
 		"docs/baselines",
-		"examples/flow",
+		"examples/cli/flow",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "flow", "flow_hello.tetra"),
+		filepath.Join(root, "examples", "cli", "flow", "flow_hello.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -551,7 +551,7 @@ func releaseV10APIDiffToolFakeRepo(t *testing.T) string {
 	if err := os.WriteFile(filepath.Join(root, "bin", "git"), []byte(`#!/usr/bin/env bash
 set -euo pipefail
 if [[ "${1:-}" == "ls-files" ]]; then
-  printf 'examples/flow/flow_hello.tetra\n'
+  printf 'examples/cli/flow/flow_hello.tetra\n'
 fi
 `), 0o755); err != nil {
 		t.Fatal(err)
@@ -564,11 +564,11 @@ fi
 shift
 tool="${1:-}"
 case "$tool" in
-  ./tools/cmd/gen-docs)
+  ./tools/internal/repocmd/gen-docs)
     printf 'gen-docs\n' >>gen-docs.log
     printf '# API Docs\n'
     ;;
-  ./tools/cmd/validate-api-docs)
+  ./tools/internal/repocmd/validate-api-docs)
     printf 'validate-api-docs\n' >>validate-api-docs.log
     ;;
 esac

@@ -136,7 +136,7 @@ formatter reported Surface/Core files under `examples/surface_block_*.tetra`,
 
 Those exact reported files were formatted, and the formatter gate then passed:
 
-`./tetra fmt --check examples lib __rt compiler/selfhostrt`
+`./tetra fmt --check examples lib __rt runtime/selfhost`
 
 The refreshed quick wrapper then passed all 19 quick checks at:
 

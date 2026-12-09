@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestCInteropSystemLibrariesExample(t *testing.T) {
@@ -18,7 +18,7 @@ func TestCInteropSystemLibrariesExample(t *testing.T) {
 		}
 	}
 	root := testkit.RepoRoot(t)
-	program := filepath.Join(root, "examples", "ffi", "system_libraries.tetra")
+	program := filepath.Join(root, "examples", "cli", "ffi", "system_libraries.tetra")
 	out := filepath.Join(t.TempDir(), "libraries")
 	if _, err := compiler.BuildFileWithStatsOpt(program, out, "linux-x64", compiler.BuildOptions{
 		Jobs: 1, Linker: "cc", Libraries: []string{"sqlite3", "m", "c"},
@@ -34,7 +34,7 @@ func TestCInteropSystemLibrariesExample(t *testing.T) {
 
 func TestCInteropLibraryCallbacksBothWays(t *testing.T) {
 	cc := cCompilerForABI(t)
-	fixtures := testkit.RepoPath(t, "examples", "ffi")
+	fixtures := testkit.RepoPath(t, "examples", "cli", "ffi")
 	source := filepath.Join(fixtures, "callback_library.tetra")
 	client := filepath.Join(fixtures, "callback_client.c")
 	for _, f := range []struct {
@@ -56,7 +56,7 @@ func TestCInteropLibraryCallbacksBothWays(t *testing.T) {
 }
 
 func TestFormatCInteropKeywordSymbol(t *testing.T) {
-	path := testkit.RepoPath(t, "examples", "ffi", "system_libraries.tetra")
+	path := testkit.RepoPath(t, "examples", "cli", "ffi", "system_libraries.tetra")
 	src, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

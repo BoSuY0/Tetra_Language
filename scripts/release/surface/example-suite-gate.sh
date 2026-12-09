@@ -106,7 +106,7 @@ if [[ -n "$formatted_args" ]]; then
 fi
 
 go test -buildvcs=false ./compiler/tests/semantics ./tools/validators/surfaceexamples \
-  ./tools/cmd/validate-surface-example-suite -run \
+  ./tools/internal/repocmd/validate-surface-example-suite -run \
   'Surface.*Prod|Surface.*Example|SurfaceBlockExamples' -count=1
 
 for target in headless linux-x64 wasm32-web; do
@@ -117,16 +117,16 @@ for target in headless linux-x64 wasm32-web; do
   "target": $(json_string "$target"),
   "example_count": 10,
   "examples": [
-    "examples/surface_prod_command_palette.tetra",
-    "examples/surface_prod_settings_app.tetra",
-    "examples/surface_prod_project_dashboard.tetra",
-    "examples/surface_prod_editor_shell.tetra",
-    "examples/surface_prod_file_manager_shell.tetra",
-    "examples/surface_prod_multi_window_notes.tetra",
-    "examples/surface_prod_system_tray_status.tetra",
-    "examples/surface_prod_notification_dialog.tetra",
-    "examples/surface_prod_localized_form.tetra",
-    "examples/surface_prod_accessibility_heavy_form.tetra"
+    "examples/apps/surface_prod_command_palette.tetra",
+    "examples/apps/surface_prod_settings_app.tetra",
+    "examples/apps/surface_prod_project_dashboard.tetra",
+    "examples/apps/surface_prod_editor_shell.tetra",
+    "examples/apps/surface_prod_file_manager_shell.tetra",
+    "examples/apps/surface_prod_multi_window_notes.tetra",
+    "examples/apps/surface_prod_system_tray_status.tetra",
+    "examples/apps/surface_prod_notification_dialog.tetra",
+    "examples/apps/surface_prod_localized_form.tetra",
+    "examples/apps/surface_prod_accessibility_heavy_form.tetra"
   ],
   "ran": true,
   "pass": true,
@@ -182,7 +182,7 @@ cat >"$report_path" <<JSON
   "same_commit": true,
   "version": $(json_string "$version"),
   "examples": [
-    {"path":"examples/surface_prod_command_palette.tetra",
+    {"path":"examples/apps/surface_prod_command_palette.tetra",
       "shape":"command_palette",
       "ran":true,
       "pass":true,
@@ -198,7 +198,7 @@ cat >"$report_path" <<JSON
       "has_state":true,
       "has_accessibility":true,
       "has_performance_budget":true},
-    {"path":"examples/surface_prod_settings_app.tetra",
+    {"path":"examples/apps/surface_prod_settings_app.tetra",
       "shape":"settings",
       "ran":true,
       "pass":true,
@@ -214,7 +214,7 @@ cat >"$report_path" <<JSON
       "has_state":true,
       "has_accessibility":true,
       "has_performance_budget":true},
-    {"path":"examples/surface_prod_project_dashboard.tetra",
+    {"path":"examples/apps/surface_prod_project_dashboard.tetra",
       "shape":"project_dashboard",
       "ran":true,
       "pass":true,
@@ -230,7 +230,7 @@ cat >"$report_path" <<JSON
       "has_state":true,
       "has_accessibility":true,
       "has_performance_budget":true},
-    {"path":"examples/surface_prod_editor_shell.tetra",
+    {"path":"examples/apps/surface_prod_editor_shell.tetra",
       "shape":"editor_shell",
       "ran":true,
       "pass":true,
@@ -246,7 +246,7 @@ cat >"$report_path" <<JSON
       "has_state":true,
       "has_accessibility":true,
       "has_performance_budget":true},
-    {"path":"examples/surface_prod_file_manager_shell.tetra",
+    {"path":"examples/apps/surface_prod_file_manager_shell.tetra",
       "shape":"file_manager_shell",
       "ran":true,
       "pass":true,
@@ -262,7 +262,7 @@ cat >"$report_path" <<JSON
       "has_state":true,
       "has_accessibility":true,
       "has_performance_budget":true},
-    {"path":"examples/surface_prod_multi_window_notes.tetra",
+    {"path":"examples/apps/surface_prod_multi_window_notes.tetra",
       "shape":"multi_window_notes",
       "ran":true,
       "pass":true,
@@ -278,7 +278,7 @@ cat >"$report_path" <<JSON
       "has_state":true,
       "has_accessibility":true,
       "has_performance_budget":true},
-    {"path":"examples/surface_prod_system_tray_status.tetra",
+    {"path":"examples/apps/surface_prod_system_tray_status.tetra",
       "shape":"system_tray_status",
       "ran":true,
       "pass":true,
@@ -294,7 +294,7 @@ cat >"$report_path" <<JSON
       "has_state":true,
       "has_accessibility":true,
       "has_performance_budget":true},
-    {"path":"examples/surface_prod_notification_dialog.tetra",
+    {"path":"examples/apps/surface_prod_notification_dialog.tetra",
       "shape":"notification_dialog",
       "ran":true,
       "pass":true,
@@ -310,7 +310,7 @@ cat >"$report_path" <<JSON
       "has_state":true,
       "has_accessibility":true,
       "has_performance_budget":true},
-    {"path":"examples/surface_prod_localized_form.tetra",
+    {"path":"examples/apps/surface_prod_localized_form.tetra",
       "shape":"localized_form",
       "ran":true,
       "pass":true,
@@ -327,7 +327,7 @@ cat >"$report_path" <<JSON
       "has_accessibility":true,
       "has_performance_budget":true,
       "has_localization":true},
-    {"path":"examples/surface_prod_accessibility_heavy_form.tetra",
+    {"path":"examples/apps/surface_prod_accessibility_heavy_form.tetra",
       "shape":"accessibility_heavy_form",
       "ran":true,
       "pass":true,
@@ -398,7 +398,7 @@ cat >"$report_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-surface-example-suite --report "$report_path"
+go run -buildvcs=false ./tools/cmd/repo validate-surface-example-suite --report "$report_path"
 
 summary_path="$report_dir/surface-example-suite-gate-summary.json"
 cat >"$summary_path" <<JSON
@@ -431,9 +431,10 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" \
+  --out \
   "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$report_dir/artifact-hashes.json"
 
 echo "Surface production example-suite reports: $report_dir"

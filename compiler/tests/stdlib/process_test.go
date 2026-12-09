@@ -10,14 +10,14 @@ import (
 	"time"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeProcess(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the process fixture uses the Linux x86-64 ABI")
 	}
-	entry := testkit.RepoPath(t, "examples", "stdlib", "process.tetra")
+	entry := testkit.RepoPath(t, "examples", "cli", "stdlib", "process.tetra")
 	dir := t.TempDir()
 	program := filepath.Join(dir, "fixture")
 	opt := compiler.BuildOptions{Jobs: 1, ReleaseOptimize: true, Linker: "cc"}

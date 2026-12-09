@@ -10,7 +10,7 @@ usage() {
 Usage: bash scripts/release/surface/surface-linux-x64-release-window-smoke.sh [--report-dir DIR]
 
 Runs the linux-x64 Tetra Surface release-window smoke.
-The gate builds examples/surface/release/surface_release_form.tetra, opens a real Linux window
+The gate builds examples/apps/surface/release/surface_release_form.tetra, opens a real Linux window
 through the wayland-shm-rgba-release-v1 backend, records
 linux-x64-release-window-v1 evidence for pointer/key/text/resize/close input,
 clipboard, composition, and accessibility bridge probes, rejects memfd starter
@@ -79,7 +79,7 @@ write_blocked_report() {
   "target": "linux-x64",
   "host": "linux-x64",
   "runtime": "surface-linux-x64",
-  "source": "examples/surface/release/surface_release_form.tetra",
+  "source": "examples/apps/surface/release/surface_release_form.tetra",
   "production_claim": false,
   "blocked_reason": "$escaped_reason",
   "host_evidence": {
@@ -191,14 +191,14 @@ fi
 
 surface_linux_x64_release_window_run "runtime-smoke" "yes" bash \
   "$script_dir/runtime-evidence-unavailable.sh" --mode linux-x64-release-window --source \
-  examples/surface/release/surface_release_form.tetra --report "$report_path"
+  examples/apps/surface/release/surface_release_form.tetra --report "$report_path"
 surface_linux_x64_release_window_run "validate-runtime" "no" go run \
-  ./tools/cmd/validate-surface-runtime --report "$report_path" --release surface-v1
+  ./tools/internal/repocmd/validate-surface-runtime --report "$report_path" --release surface-v1
 surface_linux_x64_release_window_run "write-artifact-hashes" "no" go run \
-  ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  ./tools/internal/repocmd/validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
 surface_linux_x64_release_window_run_unlogged "validate-artifact-hashes" go run \
-  ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+  ./tools/internal/repocmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface linux-x64 release-window runtime smoke report: $report_path"
 echo "Surface linux-x64 release-window artifact hashes: $report_dir/artifact-hashes.json"

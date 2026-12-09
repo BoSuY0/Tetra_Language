@@ -15,7 +15,7 @@ import (
 
 const flowDataManifestSchema = flowresult.ManifestSchema
 
-var flowDataRoots = [...]string{"examples", "lib", "__rt", "compiler/selfhostrt"}
+var flowDataRoots = [...]string{"examples", "lib", "__rt", "runtime/selfhost"}
 
 type flowDataManifest flowresult.Manifest
 

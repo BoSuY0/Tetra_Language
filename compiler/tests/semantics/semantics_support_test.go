@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/ir"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/ir/model"
+	"tetra_language/compiler/tests/testkit"
 )
 
 // ---- build_options_helpers_test.go ----

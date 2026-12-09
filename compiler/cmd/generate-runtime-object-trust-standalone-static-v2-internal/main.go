@@ -10,13 +10,13 @@ import (
 	"strings"
 
 	// The standalone-static provider replay decodes x86-64 instructions.
-	_ "tetra_language/compiler/internal/backend/x64decode/xarchdecoder"
+	_ "tetra_language/compiler/codegen/backend/x64decode/xarchdecoder"
 	"tetra_language/compiler/runtimeobjecttrustgen"
 )
 
 const (
-	standaloneStaticGoOutputV2 = "compiler/internal/runtimeobjecttrust/generated_linux_x64_" +
-		"standalone_static_v2.go"
+	standaloneStaticGoOutputV2 = "compiler/runtime/runtimeobjecttrust/generated_linux_x64_" +
+		"standalone_static.go"
 	standaloneStaticInventoryOutputV2 = "docs/contracts/runtime/runtime-object-trust-manifest." +
 		"standalone-static.v2.json"
 )

@@ -22,8 +22,8 @@ general masking interface. Other kinds and paths retain their existing checks.
 
 Exactly these two identities must use kind 14:
 
-- `repo/compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go`
-- `repo/compiler/internal/runtimeobjecttrust/generated_denials_v1.go`
+- `repo/compiler/runtime/runtimeobjecttrust/generated_linux_x64.go`
+- `repo/compiler/runtime/runtimeobjecttrust/generated_denials.go`
 
 A missing, duplicate, relabeled, wrong-kind or extra projection row refuses.
 

@@ -30,30 +30,30 @@ var nativeSourceDigests = struct {
 
 // The root describes the value, before reflect.ValueOf, at each entry call.
 var reviewedReflectionWalkers = map[string]reviewedReflectionWalker{
-	"tetra_language/compiler/internal/semantics.cloneClosureWorldV7": {
+	"tetra_language/compiler/sema/semantics.cloneClosureWorldV7": {
 		digest:       "01e969715ef6f641d703efba212bc66afbb1addb854444daee2464637ca960fb",
-		roots:        []string{"*tetra_language/compiler/internal/module.World"},
+		roots:        []string{"*tetra_language/compiler/frontend/module.World"},
 		helper:       "cloneClosureASTValueV7",
 		helperDigest: "b6734bdfbef3eec2e575d71ea763cf93b0d59c2257b22b98b92004768a05fdf1",
 	},
-	"tetra_language/compiler/internal/lower.visitErasedCallExpressionsV10": {
+	"tetra_language/compiler/ir/lower.visitErasedCallExpressionsV10": {
 		digest: "f7aa25b5ea8ecf0e03b33565aeedf0a4f4af94c4d638ec7b01099384f5243e96",
-		roots: []string{"tetra_language/compiler/internal/frontend.Expr",
-			"[]tetra_language/compiler/internal/frontend.Stmt"},
+		roots: []string{"tetra_language/compiler/frontend/syntax.Expr",
+			"[]tetra_language/compiler/frontend/syntax.Stmt"},
 		reflected: true, callback: true,
 	},
-	"tetra_language/compiler/internal/semantics.cloneStringArrayNodesV10": {
+	"tetra_language/compiler/sema/semantics.cloneStringArrayNodesV10": {
 		digest:   "48fa12fb16d474e7c2b0fb3fdcf4e197f18dbf1d5ede66906c6d70404746f823",
-		roots:    []string{"*tetra_language/compiler/internal/frontend.FileAST"},
+		roots:    []string{"*tetra_language/compiler/frontend/syntax.FileAST"},
 		callback: true,
 	},
 	"tetra_language/compiler.countASTStringLiteral": {
 		digest: "534c1eb01b799163a79e49a858bf9ede967ad1f597e72bd3a09055f6f3b87ce6",
-		roots:  []string{"*tetra_language/compiler/internal/frontend.FileAST"},
+		roots:  []string{"*tetra_language/compiler/frontend/syntax.FileAST"},
 	},
 	"tetra_language/compiler.countASTNumberLiteral": {
 		digest: "82d6a2b6571a083ffef9c4ad067561fea7152c7000c5e7bc6134315ce86cb913",
-		roots:  []string{"[]tetra_language/compiler/internal/frontend.Stmt"},
+		roots:  []string{"[]tetra_language/compiler/frontend/syntax.Stmt"},
 	},
 }
 
@@ -188,7 +188,7 @@ func reviewedWalkerCallback(
 				called, ok := parent.Fun.(*ast.Ident)
 				fn, fnOK := info.Uses[called].(*types.Func)
 				if !ok || !fnOK || fn.Pkg() == nil || fn.Pkg().Path() !=
-					"tetra_language/compiler/internal/lower" ||
+					"tetra_language/compiler/ir/lower" ||
 					fn.Name() != "visitErasedCallExpressionsV10" {
 					safe = false
 				}

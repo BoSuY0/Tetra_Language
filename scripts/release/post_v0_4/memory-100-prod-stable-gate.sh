@@ -53,7 +53,7 @@ if [[ -z "${GOTMPDIR:-}" ]]; then
 fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
-go run ./tools/cmd/run-gate \
+go run ./tools/cmd/repo run-gate \
   --contract "$gate_contract" \
   --report-dir "$report_dir_arg" \
   --dry-run > /dev/null
@@ -122,12 +122,12 @@ memory100_write_leak_resource_report
 memory100_write_claim_policy
 memory100_write_manifest
 
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-memory-100-prod-stable \
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-memory-100-prod-stable \
   --report-dir "$report_dir" \
   --current-git-head "$git_head"
 

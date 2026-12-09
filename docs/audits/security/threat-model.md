@@ -164,7 +164,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | Actor broker prototype | TCP connection and `FrameHello` | Remote/local peer → broker | Current HELLO trusts `SourceNodeID`; production use is forbidden. | `cli/internal/actornet/broker.go:58`, `cli/internal/actornet/broker.go:178` |
 | Surface protocol decoder | Local stream request/response | Surface Host → runtime | Current decoder allocates from `payloadLen` before a v1 fixed cap. | `tools/internal/surfacehost/protocol.go:90`, `tools/internal/surfacehost/protocol.go:137` |
-| Compiler consent lowering | `core.consent_token()` and secret operations | Source → generated runtime behavior | Current lowering emits a sentinel; V1 requires broker consume. | `compiler/internal/lower/lower_expressions.go:3355` |
+| Compiler consent lowering | `core.consent_token()` and secret operations | Source → generated runtime behavior | Current lowering emits a sentinel; V1 requires broker consume. | `compiler/ir/lower/lower_expressions.go:3355` |
 | Safety checker | Source privacy/effect clauses | Source → compiler semantics | Existing tests cover explicit and implicit sink restrictions. | `compiler/tests/safety/effects/effects_test.go` |
 | Local IPC receiver | Unix seqpacket record and ancillary data | Local peer → Kernel | V1 fixes receive flags, capacities, ordering, and close-once ownership. | `docs/contracts/security/local-ipc-physical-abi.v1.json` |
 | Privacy token broker | Gesture or signed policy issuance and sink consume | Authorization → sink | Opaque, move-only, one-shot, process- and policy-bound. | `docs/contracts/security/privacy-token-abi.v1.json` |
@@ -234,8 +234,8 @@ flowchart LR
 | `compiler/actorwire/frame.go` | Defines remote frame parsing and digest boundary. | TM-005, TM-006 |
 | `tools/internal/surfacehost/protocol.go` | Current payload allocation occurs before the v1 cap. | TM-001, TM-002 |
 | `tools/internal/surfacehost/listener.go` | Owns local pathname and peer boundary. | TM-001, TM-002 |
-| `compiler/internal/semantics/semantics_checker.go` | Propagates explicit and implicit privacy restrictions. | TM-003, TM-004 |
-| `compiler/internal/lower/lower_expressions.go` | Current consent sentinel is an incompatible production path. | TM-004 |
+| `compiler/sema/semantics/semantics_checker.go` | Propagates explicit and implicit privacy restrictions. | TM-003, TM-004 |
+| `compiler/ir/lower/lower_expressions.go` | Current consent sentinel is an incompatible production path. | TM-004 |
 | `compiler/tests/safety` | Holds source-level privacy and implicit-flow negatives. | TM-003 |
 | `docs/contracts/security/local-ipc-physical-abi.v1.json` | Freezes receive, ancillary, guard, and operation semantics. | TM-001, TM-002 |
 | `docs/contracts/security/privacy-token-abi.v1.json` | Freezes one-shot consume and revocation order. | TM-004 |

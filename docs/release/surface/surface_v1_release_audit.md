@@ -245,16 +245,16 @@ surface_release_tests="$surface_release_tests|FeatureRegistryCoversReleaseStatus
 surface_release_tests="$surface_release_tests|ManifestBuiltins"
 
 GOCACHE=$(pwd)/.cache/go-build-surface-release \
-  go test ./tools/cmd/validate-manifest ./tools/cmd/verify-docs \
-  ./tools/cmd/validate-surface-release-state ./compiler/tests/semantics \
+  go test ./tools/internal/repocmd/validate-manifest ./tools/internal/repocmd/verify-docs \
+  ./tools/internal/repocmd/validate-surface-release-state ./compiler/tests/semantics \
   -run "$surface_release_tests" \
   -count=1
 
 GOCACHE=$(pwd)/.cache/go-build-surface-release \
-  go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
 
 GOCACHE=$(pwd)/.cache/go-build-surface-release \
-  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 
 GOCACHE=$(pwd)/.cache/go-build-surface-release \
   bash scripts/release/surface/block-system-gate.sh \
@@ -265,7 +265,7 @@ GOCACHE=$(pwd)/.cache/go-build-surface-release \
   --report-dir reports/surface-ui-production-final/surface-release-v1
 
 GOCACHE=$(pwd)/.cache/go-build-surface-release \
-  go run ./tools/cmd/validate-surface-release-state \
+  go run ./tools/cmd/repo validate-surface-release-state \
   --report-dir reports/surface-ui-production-final/surface-release-v1 \
   --expected-status current \
   --scope surface-v1-linux-web \

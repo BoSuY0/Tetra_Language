@@ -1,0 +1,74 @@
+// Compare native Ed25519 signatures and verification with an external test oracle.
+module examples.cli.stdlib.ed25519
+
+import lib.core.crypto.ed25519 as ed
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const LIMIT: Int = 4096
+
+func read_frame(input: inout wire.Buffer) -> Int
+uses io:
+    var offset: Int = 0
+    while offset < LIMIT:
+        let space = LIMIT - offset
+        let address = wire.write_ptr(input, offset, space)
+        let length = linux.read(0i64, address, space as usize)
+        if length == -linux.EINTR as i64:
+            continue
+        if length < 0i64:
+            return -1
+        if length == 0i64:
+            return offset
+        offset = offset + length as Int
+    return offset
+
+func sign(input: borrow wire.Buffer, length: Int, work: inout ed.Workspace) -> Int
+uses io:
+    if length < 33:
+        return 1
+    var out = wire.allocate(96)
+    defer:
+        wire.close(out)
+    if out.status != 0:
+        return 2
+    let seed = wire.view(input, 1, 32)
+    let message = wire.view(input, 33, length - 33)
+    if !ed.public_key(seed, out, 0, work) || !ed.sign(seed, message, out, 32, work):
+        return 3
+    let key = wire.view(out, 0, 32)
+    let signature = wire.view(out, 32, 64)
+    if !ed.verify(key, message, signature, work):
+        return 4
+    if linux.write(1i64, wire.read_ptr(out, 0, 96), 96usize) != 96i64:
+        return 5
+    return 0
+
+func verify(input: borrow wire.Buffer, length: Int, work: inout ed.Workspace) -> Int:
+    if length < 97:
+        return 6
+    let key = wire.view(input, 1, 32)
+    let signature = wire.view(input, 33, 64)
+    let message = wire.view(input, 97, length - 97)
+    if !ed.verify(key, message, signature, work):
+        return 10
+    return 0
+
+func main() -> Int
+uses io:
+    var data = wire.allocate(LIMIT)
+    var work = ed.workspace()
+    defer:
+        wire.close(data)
+        ed.close(work)
+    if data.status != 0 || work.status != 0:
+        return 7
+    let length = read_frame(data)
+    if length <= 0:
+        return 8
+    let mode = wire.byte_at(data, 0)
+    if mode == 115:
+        return sign(data, length, work)
+    if mode == 118:
+        return verify(data, length, work)
+    return 9

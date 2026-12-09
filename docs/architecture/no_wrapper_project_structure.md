@@ -201,10 +201,10 @@ Tetra_Language/
   - `scripts/ci/test-all.sh`
   - `scripts/dev/bootstrap.sh`
   - `scripts/dev/format.sh`
-  - `scripts/release/v1_0/gate.sh`
-  - `scripts/release/v1_0/api-diff.sh`
-  - `scripts/release/v1_0/binary-size.sh`
-  - `scripts/release/v1_0/reproducible-build.sh`
+  - `scripts/release/gate.sh`
+  - `scripts/release/api-diff.sh`
+  - `scripts/release/binary-size.sh`
+  - `scripts/release/reproducible-build.sh`
 - A legacy path may remain only if it is explicitly documented as an intentional
   exception with a reason, owner, and verification command.
 

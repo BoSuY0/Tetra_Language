@@ -47,9 +47,9 @@ P19.1 promotes a narrow Tetra-source generic collection surface:
 ## Code Changes
 
 - `lib/core/data/collections.tetra` adds generic source views and helpers.
-- `compiler/internal/semantics/semantics_expressions.go` infers generic function type arguments from
+- `compiler/sema/semantics/semantics_expressions.go` infers generic function type arguments from
   monomorphized generic struct parameter names.
-- `compiler/internal/stdlibrt/stable_generic_collections.go` adds
+- `compiler/runtime/stdlibrt/stable_generic_collections.go` adds
   `tetra.stdlib.generic_collections.v1` evidence rows and validator.
 - Focused tests cover the source API, generic struct parameter inference, and fake-claim rejection.
 - `tools/cmd/truth-bench-harness` accepts the narrow `p19.1_generic_collections` scope and rejects
@@ -65,7 +65,7 @@ P19.1 promotes a narrow Tetra-source generic collection surface:
 RED evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/stdlibrt \
   ./compiler/tests/semantics -run \
   'TestStableGenericCollectionsCoverageCoversP19PlanList|'\
 'TestStableGenericCollectionsCoverageRejectsFakeClaims|'\
@@ -80,7 +80,7 @@ exist.
 Focused GREEN evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/stdlibrt \
   ./compiler/tests/semantics -run \
   'TestStableGenericCollectionsCoverageCoversP19PlanList|'\
 'TestStableGenericCollectionsCoverageRejectsFakeClaims|'\
@@ -94,7 +94,7 @@ Benchmark gate GREEN evidence:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness \
-  ./compiler/internal/stdlibrt -run \
+  ./compiler/runtime/stdlibrt -run \
   'TestP19GenericCollectionsScopeRequiresTetraCppRustHashTableEquivalents|'\
 'TestP19GenericCollectionsScopeRejectsMissingEquivalenceAndParityClaim|'\
 'TestStableGenericCollectionsCoverageCoversP19PlanList|'\

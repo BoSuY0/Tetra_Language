@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 
-	"tetra_language/compiler/internal/backend/x64"
-	"tetra_language/compiler/internal/backend/x64abi"
-	"tetra_language/compiler/internal/backend/x64obj"
-	"tetra_language/compiler/internal/ir"
+	"tetra_language/compiler/codegen/backend/x64"
+	"tetra_language/compiler/codegen/backend/x64abi"
+	"tetra_language/compiler/codegen/backend/x64obj"
+	"tetra_language/compiler/ir/model"
 )
 
 func TestX64ABICallsZeroThroughTenArgs(t *testing.T) {
@@ -228,7 +228,7 @@ func TestX64CodegenObjectRelocKindsByPlatformABI(t *testing.T) {
 
 func TestX64BuildOnlySmokeAcrossNativeTargets(t *testing.T) {
 	tmp := t.TempDir()
-	srcPath := testkit.RepoPath(t, "examples", "smoke", "basic", "hello.tetra")
+	srcPath := testkit.RepoPath(t, "examples", "cli", "smoke", "basic", "hello.tetra")
 	targets := []struct {
 		target string
 		suffix string

@@ -12,7 +12,7 @@ Usage: bash scripts/release/surface/surface-headless-release-accessibility-smoke
 
 Runs deterministic headless Tetra Surface release accessibility smoke.
 The report validates tetra.surface.accessibility-tree.v1 platform-bridge-v1
-for examples/surface/release/surface_release_accessibility.tetra with metadata export,
+for examples/apps/surface/release/surface_release_accessibility.tetra with metadata export,
 headless platform bridge shape, honest screen_reader_evidence naming, and no
 metadata-only production claim.
 USAGE
@@ -48,14 +48,14 @@ report_path="$report_dir/surface-headless-release-accessibility.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode headless-release-accessibility \
-  --source examples/surface/release/surface_release_accessibility.tetra \
+  --source examples/apps/surface/release/surface_release_accessibility.tetra \
   --report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path" --release surface-v1
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path" --release surface-v1
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface headless release accessibility runtime smoke report: $report_path"
 echo "Surface headless release accessibility artifact hashes: $report_dir/artifact-hashes.json"

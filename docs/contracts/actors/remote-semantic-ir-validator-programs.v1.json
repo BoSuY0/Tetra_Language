@@ -4,7 +4,7 @@
   "target_id": 1,
   "provenance": {
     "source_contract_path": "docs/contracts/actors/remote-semantic-ir-opcodes.v1.json",
-    "frontend_source_path": "compiler/internal/frontend/frontend_core.go",
+    "frontend_source_path": "compiler/frontend/syntax/frontend_core.go",
     "frontend_source_sha256": "e60dc33703882579bd01db22144b9e1bf5ef84bec56fda857f33080c6c6464ea",
     "schema_path": "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.schema.json",
     "schema_sha256": "ccdcec5c14bd0c3b3b0d1e35cd852cac13361f09eaccb628351950b59cd9fb14",

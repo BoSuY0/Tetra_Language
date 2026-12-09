@@ -8,7 +8,7 @@ Safe code cannot mutate slice or string representation metadata.
 
 ## Central Gate
 
-`compiler/internal/semantics/semantics_core.go` rejects assignment to `ptr` and `len` when any field
+`compiler/sema/semantics/semantics_core.go` rejects assignment to `ptr` and `len` when any field
 projection step reaches a fixed array, slice, or string representation.
 
 ## Covered Regression Tests

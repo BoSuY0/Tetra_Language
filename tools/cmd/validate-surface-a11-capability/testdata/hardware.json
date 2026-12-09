@@ -1,6 +1,0 @@
-{
-  "schema": "tetra.surface.a11-negative-fixture.v1",
-  "category": "hardware",
-  "mutation": "cpu_substitute",
-  "expected_diagnostic": "A11_HARDWARE_PROFILE"
-}

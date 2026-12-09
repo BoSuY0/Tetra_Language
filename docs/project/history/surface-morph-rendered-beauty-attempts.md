@@ -270,7 +270,7 @@ evidence path.
 Evidence:
 Added `TestMorphFlagshipScenarioProducesRenderedBeautyReport`; first RED failed on
 missing `runMorphScenarioForSource`. Implemented
-`examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`,
+`examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`,
 `scenarios_morph_flagship.go`, source-aware Morph scenario selection, process artifact
 naming, source-specific exit policy, validator allowlists, and required Morph recipe app
 evidence.
@@ -292,7 +292,7 @@ one-byte drift, visual diff passed, then
 
 Result:
 END_TO_END headless MRB report path passed for
-`headless-morph:examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`
+`headless-morph:examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`
 with `diff_pixels=1`, `diff_ratio_milli=0`, `max_channel_delta=1`.
 
 Next adjustment:
@@ -368,7 +368,7 @@ before any final product claim.
 Evidence:
 Added `morph-rendered-beauty-gate.sh`, wired product-slice gate and validator to require
 MRB evidence, updated package smoke to use
-`examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra` with
+`examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra` with
 expected exit `0`; first product-slice run exposed browser-canvas readback/flagship
 source gaps.
 
@@ -398,7 +398,7 @@ review.
 Evidence:
 Moved frame pixel filling into Morph-owned `morph.render_studio_shell_frame`, removed
 `lib.core.draw` from
-`examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`, updated
+`examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`, updated
 static source guard. Commands passed:
 
 - `go test -buildvcs=false ./tools/cmd/surface-runtime-smoke -run`
@@ -406,7 +406,7 @@ static source guard. Commands passed:
   `TestMorphFlagshipScenarioProducesRenderedBeautyReport`
   `-count=1`
 - `go run -buildvcs=false ./cli/cmd/tetra check`
-  `examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`
+  `examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`
 
 Result:
 LOCAL fix passed and the flagship source is Morph-authored again.
@@ -421,7 +421,7 @@ Product-slice gate reached MRB/product summaries but `verify-docs` rejected
 `lib/core/morph/morph.tetra` because Morph now writes frames and metadata still said
 `Effects: none`. Updated `lib/core/morph/morph.tetra` and
 `docs/user/platform/standard_library_guide.md` to `mem`; `go run -buildvcs=false
-./tools/cmd/verify-docs --manifest docs/generated/manifest.json` passed.
+./tools/internal/repocmd/verify-docs --manifest docs/generated/manifest.json` passed.
 
 Result:
 Docs gate correctly caught the effects contract drift.
@@ -437,7 +437,8 @@ Evidence:
 `wasm32-web-browser-canvas-block-system.json`;
 broad `go test -buildvcs=false ./tools/cmd/surface-runtime-smoke
 ./tools/validators/surface ./tools/scriptstest
-./tools/cmd/validate-surface-product-slice ./tools/cmd/validate-surface-claims
+./tools/internal/repocmd/validate-surface-product-slice
+./tools/internal/repocmd/validate-surface-claims
 -count=1`;
 `reports/surface/mrb12-morph-rendered-beauty-gate-verify-20260616195220/`
 `morph-rendered-beauty-gate-summary.json`;

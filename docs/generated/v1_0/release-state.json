@@ -104,122 +104,122 @@
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/backend/wasm32_wasi/codegen.go"
+        "path": "compiler/codegen/backend/wasm32_wasi/codegen.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/backend/wasm32_wasi/codegen_test.go"
+        "path": "compiler/codegen/backend/wasm32_wasi/codegen_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/backend/wasm32_web/codegen.go"
+        "path": "compiler/codegen/backend/wasm32_web/codegen.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/backend/wasm32_web/codegen_test.go"
+        "path": "compiler/codegen/backend/wasm32_web/codegen_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/backend/wasm32_web/ui_test.go"
+        "path": "compiler/codegen/backend/wasm32_web/ui_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/backend/x64abi/abi_test.go"
+        "path": "compiler/codegen/backend/x64abi/abi_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/backend/x64obj/builder.go"
+        "path": "compiler/codegen/backend/x64obj/builder.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/format/tobj/object.go"
+        "path": "compiler/ir/format/tobj/object.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/frontend/ast.go"
+        "path": "compiler/frontend/syntax/ast.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/frontend/lexer_test.go"
+        "path": "compiler/frontend/syntax/lexer_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/frontend/parser.go"
+        "path": "compiler/frontend/syntax/parser.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/frontend/parser_test.go"
+        "path": "compiler/frontend/syntax/parser_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/ir/ir.go"
+        "path": "compiler/ir/model/ir.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/lower/lower.go"
+        "path": "compiler/ir/lower/lower.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/lower/verify.go"
+        "path": "compiler/ir/lower/verify.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/lower/verify_test.go"
+        "path": "compiler/ir/lower/verify_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/semantics/checker.go"
+        "path": "compiler/sema/semantics/checker.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/semantics/effects.go"
+        "path": "compiler/sema/semantics/effects.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/semantics/exprs.go"
+        "path": "compiler/sema/semantics/exprs.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/semantics/generics.go"
+        "path": "compiler/sema/semantics/generics.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/semantics/manifest_test.go"
+        "path": "compiler/sema/semantics/manifest_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/semantics/region.go"
+        "path": "compiler/sema/semantics/region.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/semantics/types.go"
+        "path": "compiler/sema/semantics/types.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "compiler/internal/version/version.go"
+        "path": "compiler/driver/version/version.go"
       },
       {
         "index": " ",
@@ -534,12 +534,12 @@
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/actors.md"
+        "path": "docs/spec/runtime/actors.md"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/cli_contracts.md"
+        "path": "docs/spec/policy/cli_contracts.md"
       },
       {
         "index": " ",
@@ -549,27 +549,27 @@
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/eco_publishing_v1.md"
+        "path": "docs/spec/policy/eco_publishing_v1.md"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/effects_capabilities_privacy_v1.md"
+        "path": "docs/spec/runtime/effects_capabilities_privacy_v1.md"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/flow_syntax_v1.md"
+        "path": "docs/spec/flow/flow_syntax_v1.md"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/ownership_v1.md"
+        "path": "docs/spec/runtime/ownership_v1.md"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/runtime_abi.md"
+        "path": "docs/spec/runtime/runtime_abi.md"
       },
       {
         "index": " ",
@@ -579,27 +579,27 @@
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/stdlib_naming_versioning.md"
+        "path": "docs/spec/standard_library/stdlib_naming_versioning.md"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/ui_v1.md"
+        "path": "docs/spec/ui/ui_v1.md"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/unsafe.md"
+        "path": "docs/spec/runtime/unsafe.md"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/v0_2_scope.md"
+        "path": "docs/spec/flow/v0_2_scope.md"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "docs/spec/v1_feature_status.md"
+        "path": "docs/spec/policy/v1_feature_status.md"
       },
       {
         "index": " ",
@@ -749,47 +749,47 @@
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/dump-project/main.go"
+        "path": "tools/internal/repocmd/dump-project/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/smoke-report-to-checklist/main.go"
+        "path": "tools/internal/repocmd/smoke-report-to-checklist/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/smoke-report-to-checklist/main_test.go"
+        "path": "tools/internal/repocmd/smoke-report-to-checklist/main_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-artifact-hashes/main.go"
+        "path": "tools/internal/repocmd/validate-artifact-hashes/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-artifact-hashes/main_test.go"
+        "path": "tools/internal/repocmd/validate-artifact-hashes/main_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-eco-unpack/main.go"
+        "path": "tools/internal/repocmd/validate-eco-unpack/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-eco-unpack/main_test.go"
+        "path": "tools/internal/repocmd/validate-eco-unpack/main_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-eco-vault/main.go"
+        "path": "tools/internal/repocmd/validate-eco-vault/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-eco-vault/main_test.go"
+        "path": "tools/internal/repocmd/validate-eco-vault/main_test.go"
       },
       {
         "index": " ",
@@ -804,87 +804,87 @@
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-lsp-smoke/main.go"
+        "path": "tools/internal/repocmd/validate-lsp-smoke/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-lsp-smoke/main_test.go"
+        "path": "tools/internal/repocmd/validate-lsp-smoke/main_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-lsp-stdio/main.go"
+        "path": "tools/internal/repocmd/validate-lsp-stdio/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-lsp-stdio/main_test.go"
+        "path": "tools/internal/repocmd/validate-lsp-stdio/main_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-manifest/main.go"
+        "path": "tools/internal/repocmd/validate-manifest/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-manifest/main_test.go"
+        "path": "tools/internal/repocmd/validate-manifest/main_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-release-state/main.go"
+        "path": "tools/internal/repocmd/validate-release-state/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-release-state/main_test.go"
+        "path": "tools/internal/repocmd/validate-release-state/main_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-smoke-list/main.go"
+        "path": "tools/internal/repocmd/validate-smoke-list/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-smoke-list/main_test.go"
+        "path": "tools/internal/repocmd/validate-smoke-list/main_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-targets/main.go"
+        "path": "tools/internal/repocmd/validate-targets/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-targets/main_test.go"
+        "path": "tools/internal/repocmd/validate-targets/main_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-test-all-summary/main.go"
+        "path": "tools/internal/repocmd/validate-test-all-summary/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-web-ui-smoke/main.go"
+        "path": "tools/internal/repocmd/validate-web-ui-smoke/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/validate-web-ui-smoke/main_test.go"
+        "path": "tools/internal/repocmd/validate-web-ui-smoke/main_test.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/verify-docs/main.go"
+        "path": "tools/internal/repocmd/verify-docs/main.go"
       },
       {
         "index": " ",
         "worktree": "M",
-        "path": "tools/cmd/verify-docs/main_test.go"
+        "path": "tools/internal/repocmd/verify-docs/main_test.go"
       },
       {
         "index": " ",
@@ -949,32 +949,32 @@
       {
         "index": "?",
         "worktree": "?",
-        "path": "compiler/internal/frontend/parser_recovery_test.go"
+        "path": "compiler/frontend/syntax/parser_recovery_test.go"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "compiler/internal/frontend/testdata/parser/negative/declarations.diag"
+        "path": "compiler/frontend/syntax/testdata/parser/negative/declarations.diag"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "compiler/internal/frontend/testdata/parser/negative/declarations.tetra"
+        "path": "compiler/frontend/syntax/testdata/parser/negative/declarations.tetra"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "compiler/internal/frontend/testdata/parser/positive/declarations.tetra"
+        "path": "compiler/frontend/syntax/testdata/parser/positive/declarations.tetra"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "compiler/internal/lower/privacy_lowering_test.go"
+        "path": "compiler/ir/lower/privacy_lowering_test.go"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "compiler/internal/semantics/diagnostics.go"
+        "path": "compiler/sema/semantics/diagnostics.go"
       },
       {
         "index": "?",
@@ -1064,7 +1064,7 @@
       {
         "index": "?",
         "worktree": "?",
-        "path": "docs/spec/v0_3_scope.md"
+        "path": "docs/spec/flow/v0_3_scope.md"
       },
       {
         "index": "?",
@@ -1124,37 +1124,37 @@
       {
         "index": "?",
         "worktree": "?",
-        "path": "tools/cmd/validate-eco-materialization/"
+        "path": "tools/internal/repocmd/validate-eco-materialization/"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "tools/cmd/validate-eco-needmap/"
+        "path": "tools/internal/repocmd/validate-eco-needmap/"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "tools/cmd/validate-eco-seed/"
+        "path": "tools/internal/repocmd/validate-eco-seed/"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "tools/cmd/validate-eco-trust/"
+        "path": "tools/internal/repocmd/validate-eco-trust/"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "tools/cmd/validate-features/"
+        "path": "tools/internal/repocmd/validate-features/"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "tools/cmd/validate-formats/"
+        "path": "tools/internal/repocmd/validate-formats/"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "tools/cmd/validate-fuzz-summary/"
+        "path": "tools/internal/repocmd/validate-fuzz-summary/"
       },
       {
         "index": "?",
@@ -1169,17 +1169,17 @@
       {
         "index": "?",
         "worktree": "?",
-        "path": "tools/cmd/validate-release-gate-summary/"
+        "path": "tools/internal/repocmd/validate-release-gate-summary/"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "tools/cmd/validate-wasi-smoke-report/"
+        "path": "tools/internal/repocmd/validate-wasi-smoke-report/"
       },
       {
         "index": "?",
         "worktree": "?",
-        "path": "tools/cmd/validate-wasm-imports/"
+        "path": "tools/internal/repocmd/validate-wasm-imports/"
       },
       {
         "index": "?",
@@ -1222,30 +1222,30 @@
       "compiler/features_test.go",
       "compiler/format.go",
       "compiler/format_test.go",
-      "compiler/internal/backend/wasm32_wasi/codegen.go",
-      "compiler/internal/backend/wasm32_wasi/codegen_test.go",
-      "compiler/internal/backend/wasm32_web/codegen.go",
-      "compiler/internal/backend/wasm32_web/codegen_test.go",
-      "compiler/internal/backend/wasm32_web/ui_test.go",
-      "compiler/internal/backend/x64abi/abi_test.go",
-      "compiler/internal/backend/x64obj/builder.go",
-      "compiler/internal/format/tobj/object.go",
-      "compiler/internal/frontend/ast.go",
-      "compiler/internal/frontend/lexer_test.go",
-      "compiler/internal/frontend/parser.go",
-      "compiler/internal/frontend/parser_test.go",
-      "compiler/internal/ir/ir.go",
-      "compiler/internal/lower/lower.go",
-      "compiler/internal/lower/verify.go",
-      "compiler/internal/lower/verify_test.go",
-      "compiler/internal/semantics/checker.go",
-      "compiler/internal/semantics/effects.go",
-      "compiler/internal/semantics/exprs.go",
-      "compiler/internal/semantics/generics.go",
-      "compiler/internal/semantics/manifest_test.go",
-      "compiler/internal/semantics/region.go",
-      "compiler/internal/semantics/types.go",
-      "compiler/internal/version/version.go",
+      "compiler/codegen/backend/wasm32_wasi/codegen.go",
+      "compiler/codegen/backend/wasm32_wasi/codegen_test.go",
+      "compiler/codegen/backend/wasm32_web/codegen.go",
+      "compiler/codegen/backend/wasm32_web/codegen_test.go",
+      "compiler/codegen/backend/wasm32_web/ui_test.go",
+      "compiler/codegen/backend/x64abi/abi_test.go",
+      "compiler/codegen/backend/x64obj/builder.go",
+      "compiler/ir/format/tobj/object.go",
+      "compiler/frontend/syntax/ast.go",
+      "compiler/frontend/syntax/lexer_test.go",
+      "compiler/frontend/syntax/parser.go",
+      "compiler/frontend/syntax/parser_test.go",
+      "compiler/ir/model/ir.go",
+      "compiler/ir/lower/lower.go",
+      "compiler/ir/lower/verify.go",
+      "compiler/ir/lower/verify_test.go",
+      "compiler/sema/semantics/checker.go",
+      "compiler/sema/semantics/effects.go",
+      "compiler/sema/semantics/exprs.go",
+      "compiler/sema/semantics/generics.go",
+      "compiler/sema/semantics/manifest_test.go",
+      "compiler/sema/semantics/region.go",
+      "compiler/sema/semantics/types.go",
+      "compiler/driver/version/version.go",
       "compiler/lsp_test.go",
       "compiler/manifest.go",
       "compiler/ownership_test.go",
@@ -1308,20 +1308,20 @@
       "docs/roadmap_0_18_to_0_5.md",
       "docs/roadmap_0_6_to_1_0.md",
       "docs/roadmap_0_6_x_stabilization.md",
-      "docs/spec/actors.md",
-      "docs/spec/cli_contracts.md",
+      "docs/spec/runtime/actors.md",
+      "docs/spec/policy/cli_contracts.md",
       "docs/spec/current_supported_surface.md",
-      "docs/spec/eco_publishing_v1.md",
-      "docs/spec/effects_capabilities_privacy_v1.md",
-      "docs/spec/flow_syntax_v1.md",
-      "docs/spec/ownership_v1.md",
-      "docs/spec/runtime_abi.md",
+      "docs/spec/policy/eco_publishing_v1.md",
+      "docs/spec/runtime/effects_capabilities_privacy_v1.md",
+      "docs/spec/flow/flow_syntax_v1.md",
+      "docs/spec/runtime/ownership_v1.md",
+      "docs/spec/runtime/runtime_abi.md",
       "docs/spec/stdlib.md",
-      "docs/spec/stdlib_naming_versioning.md",
-      "docs/spec/ui_v1.md",
-      "docs/spec/unsafe.md",
-      "docs/spec/v0_2_scope.md",
-      "docs/spec/v1_feature_status.md",
+      "docs/spec/standard_library/stdlib_naming_versioning.md",
+      "docs/spec/ui/ui_v1.md",
+      "docs/spec/runtime/unsafe.md",
+      "docs/spec/flow/v0_2_scope.md",
+      "docs/spec/policy/v1_feature_status.md",
       "docs/spec/v1_scope.md",
       "docs/testing/fuzz_property_stress.md",
       "docs/user/async_actors_guide.md",
@@ -1351,34 +1351,34 @@
       "scripts/release_v1_0_web_smoke.sh",
       "scripts/test.sh",
       "scripts/test_all.sh",
-      "tools/cmd/dump-project/main.go",
-      "tools/cmd/smoke-report-to-checklist/main.go",
-      "tools/cmd/smoke-report-to-checklist/main_test.go",
-      "tools/cmd/validate-artifact-hashes/main.go",
-      "tools/cmd/validate-artifact-hashes/main_test.go",
-      "tools/cmd/validate-eco-unpack/main.go",
-      "tools/cmd/validate-eco-unpack/main_test.go",
-      "tools/cmd/validate-eco-vault/main.go",
-      "tools/cmd/validate-eco-vault/main_test.go",
+      "tools/internal/repocmd/dump-project/main.go",
+      "tools/internal/repocmd/smoke-report-to-checklist/main.go",
+      "tools/internal/repocmd/smoke-report-to-checklist/main_test.go",
+      "tools/internal/repocmd/validate-artifact-hashes/main.go",
+      "tools/internal/repocmd/validate-artifact-hashes/main_test.go",
+      "tools/internal/repocmd/validate-eco-unpack/main.go",
+      "tools/internal/repocmd/validate-eco-unpack/main_test.go",
+      "tools/internal/repocmd/validate-eco-vault/main.go",
+      "tools/internal/repocmd/validate-eco-vault/main_test.go",
       "tools/cmd/validate-example-index/main.go",
       "tools/cmd/validate-example-index/main_test.go",
-      "tools/cmd/validate-lsp-smoke/main.go",
-      "tools/cmd/validate-lsp-smoke/main_test.go",
-      "tools/cmd/validate-lsp-stdio/main.go",
-      "tools/cmd/validate-lsp-stdio/main_test.go",
-      "tools/cmd/validate-manifest/main.go",
-      "tools/cmd/validate-manifest/main_test.go",
-      "tools/cmd/validate-release-state/main.go",
-      "tools/cmd/validate-release-state/main_test.go",
-      "tools/cmd/validate-smoke-list/main.go",
-      "tools/cmd/validate-smoke-list/main_test.go",
-      "tools/cmd/validate-targets/main.go",
-      "tools/cmd/validate-targets/main_test.go",
-      "tools/cmd/validate-test-all-summary/main.go",
-      "tools/cmd/validate-web-ui-smoke/main.go",
-      "tools/cmd/validate-web-ui-smoke/main_test.go",
-      "tools/cmd/verify-docs/main.go",
-      "tools/cmd/verify-docs/main_test.go",
+      "tools/internal/repocmd/validate-lsp-smoke/main.go",
+      "tools/internal/repocmd/validate-lsp-smoke/main_test.go",
+      "tools/internal/repocmd/validate-lsp-stdio/main.go",
+      "tools/internal/repocmd/validate-lsp-stdio/main_test.go",
+      "tools/internal/repocmd/validate-manifest/main.go",
+      "tools/internal/repocmd/validate-manifest/main_test.go",
+      "tools/internal/repocmd/validate-release-state/main.go",
+      "tools/internal/repocmd/validate-release-state/main_test.go",
+      "tools/internal/repocmd/validate-smoke-list/main.go",
+      "tools/internal/repocmd/validate-smoke-list/main_test.go",
+      "tools/internal/repocmd/validate-targets/main.go",
+      "tools/internal/repocmd/validate-targets/main_test.go",
+      "tools/internal/repocmd/validate-test-all-summary/main.go",
+      "tools/internal/repocmd/validate-web-ui-smoke/main.go",
+      "tools/internal/repocmd/validate-web-ui-smoke/main_test.go",
+      "tools/internal/repocmd/verify-docs/main.go",
+      "tools/internal/repocmd/verify-docs/main_test.go",
       "tools/scriptstest/fuzz_nightly_test.go",
       "tools/scriptstest/release_repro_test.go",
       "tools/scriptstest/release_v1_test.go",
@@ -1401,12 +1401,12 @@
       "cli/cmd/tetra/lsp_wire.go",
       "cli/cmd/tetra/lsp_wire_test.go",
       "cli/cmd/tetra/smoke_registry.go",
-      "compiler/internal/frontend/parser_recovery_test.go",
-      "compiler/internal/frontend/testdata/parser/negative/declarations.diag",
-      "compiler/internal/frontend/testdata/parser/negative/declarations.tetra",
-      "compiler/internal/frontend/testdata/parser/positive/declarations.tetra",
-      "compiler/internal/lower/privacy_lowering_test.go",
-      "compiler/internal/semantics/diagnostics.go",
+      "compiler/frontend/syntax/parser_recovery_test.go",
+      "compiler/frontend/syntax/testdata/parser/negative/declarations.diag",
+      "compiler/frontend/syntax/testdata/parser/negative/declarations.tetra",
+      "compiler/frontend/syntax/testdata/parser/positive/declarations.tetra",
+      "compiler/ir/lower/privacy_lowering_test.go",
+      "compiler/sema/semantics/diagnostics.go",
       "compiler/manifest_test.go",
       "compiler/plan250_semantics_test.go",
       "compiler/safety_diagnostics_test.go",
@@ -1418,7 +1418,7 @@
       "docs/plans/2026-04-29-v1_0-250-task-master-plan.md",
       "docs/release-notes/v0_3_0.md",
       "docs/schemas/",
-      "docs/spec/v0_3_scope.md",
+      "docs/spec/flow/v0_3_scope.md",
       "docs/user/cli_cheatsheet.md",
       "docs/user/status.md",
       "docs/user/tutorial_path.md",
@@ -1430,18 +1430,18 @@
       "examples/wasm_multi_return_4_smoke.tetra",
       "scripts/format.sh",
       "scripts/release_v0_3_0_security_review.sh",
-      "tools/cmd/validate-eco-materialization/",
-      "tools/cmd/validate-eco-needmap/",
-      "tools/cmd/validate-eco-seed/",
-      "tools/cmd/validate-eco-trust/",
-      "tools/cmd/validate-features/",
-      "tools/cmd/validate-formats/",
-      "tools/cmd/validate-fuzz-summary/",
+      "tools/internal/repocmd/validate-eco-materialization/",
+      "tools/internal/repocmd/validate-eco-needmap/",
+      "tools/internal/repocmd/validate-eco-seed/",
+      "tools/internal/repocmd/validate-eco-trust/",
+      "tools/internal/repocmd/validate-features/",
+      "tools/internal/repocmd/validate-formats/",
+      "tools/internal/repocmd/validate-fuzz-summary/",
       "tools/cmd/validate-project-deps/",
       "tools/cmd/validate-project-info/",
-      "tools/cmd/validate-release-gate-summary/",
-      "tools/cmd/validate-wasi-smoke-report/",
-      "tools/cmd/validate-wasm-imports/",
+      "tools/internal/repocmd/validate-release-gate-summary/",
+      "tools/internal/repocmd/validate-wasi-smoke-report/",
+      "tools/internal/repocmd/validate-wasm-imports/",
       "tools/cmd/validate-workspace-exec/",
       "tools/cmd/validate-workspace-report/",
       "tools/scriptstest/ci_workflow_test.go",

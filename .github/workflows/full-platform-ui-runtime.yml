@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: |
           go test -buildvcs=false \
-            ./tools/cmd/platform-ui-runtime-smoke \
+            ./tools/internal/repocmd/platform-ui-runtime-smoke \
             -run '^TestWindowsPlatformProbeCompletesUnderSchedulerPressure$' \
             -count=20 \
             -timeout=10m
@@ -61,7 +61,7 @@ jobs:
       - name: Target-host UI runtime smoke
         shell: bash
         run: |
-          go run ./tools/cmd/platform-ui-runtime-smoke \
+          go run ./tools/cmd/repo platform-ui-runtime-smoke \
             --target "${{ matrix.target }}" \
             --report "${{ matrix.report }}"
 
@@ -72,13 +72,13 @@ jobs:
           expected_git_head="$(git rev-parse HEAD)"
           case "${{ matrix.target }}" in
             windows-x64)
-              go run ./tools/cmd/validate-windows-ui-runtime \
+              go run ./tools/cmd/repo validate-windows-ui-runtime \
                 --report windows-ui-runtime.json \
                 --expected-version "$expected_version" \
                 --expected-git-head "$expected_git_head"
               ;;
             macos-x64)
-              go run ./tools/cmd/validate-macos-ui-runtime \
+              go run ./tools/cmd/repo validate-macos-ui-runtime \
                 --report macos-ui-runtime.json \
                 --expected-version "$expected_version" \
                 --expected-git-head "$expected_git_head"

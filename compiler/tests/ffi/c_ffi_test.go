@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
 	ctarget "tetra_language/compiler/target"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestFormatCInterop(t *testing.T) {
-	path := testkit.RepoPath(t, "examples", "ffi", "c_boundary.tetra")
+	path := testkit.RepoPath(t, "examples", "cli", "ffi", "c_boundary.tetra")
 	source, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestFormatCInterop(t *testing.T) {
 }
 
 func TestBuildCInteropBoundaries(t *testing.T) {
-	input := testkit.RepoPath(t, "examples", "ffi", "c_boundary.tetra")
+	input := testkit.RepoPath(t, "examples", "cli", "ffi", "c_boundary.tetra")
 	host, runnable := ctarget.Host()
 	for _, target := range []string{"linux-x64", "windows-x64", "macos-x64"} {
 		t.Run(target, func(t *testing.T) {

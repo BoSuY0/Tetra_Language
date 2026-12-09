@@ -14,7 +14,7 @@ failing_step: `Target-host UI runtime smoke`
 
 last_confirmed_stage:
 `Build CLI` completed and printed `v0.4.0`. The failing step started
-`go run ./tools/cmd/platform-ui-runtime-smoke --target "windows-x64" --report
+`go run ./tools/cmd/repo platform-ui-runtime-smoke --target "windows-x64" --report
 "windows-ui-runtime.json"` and was later cancelled by the GitHub runner with
 `exit status 0xc000013a` and `The operation was canceled`.
 
@@ -25,7 +25,7 @@ window to the thread that created it, and that owner thread is responsible for
 retrieving and dispatching messages for the window.
 
 go_thread_pinning:
-At the failing commit, `tools/cmd/platform-ui-runtime-smoke/platform_probe_windows.go`
+At the failing commit, `tools/internal/repocmd/platform-ui-runtime-smoke/platform_probe_windows.go`
 did not call `runtime.LockOSThread` before registering the class, creating the
 window, creating controls, sending messages, dispatching messages, redrawing,
 destroying the window, or unregistering the class.

@@ -94,7 +94,7 @@ func TestRealPackageThroughColdMutationPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer request.Close()
-	const pkg = "./compiler/internal/backend/x64"
+	const pkg = "./compiler/codegen/backend/x64"
 	const name = "TestTargetFeatureCacheDiscriminatorIntelClaimDetectionIsSchemaBound"
 	var stdout, stderr bytes.Buffer
 	outcome, err := executor.Run(ctx, verifyexec.Job{RunKey: requestID, Name: "real package baseline",
@@ -126,7 +126,7 @@ func TestRealPackageThroughColdMutationPath(t *testing.T) {
 		budget: time.Minute}
 	var output bytes.Buffer
 	runner := coldMutationExperimentWithin(root, requestID, executor, settings, &output,
-		"compiler/internal/backend/x64")
+		"compiler/codegen/backend/x64")
 	report, keep, err := runner(ctx, verifyfull.ExperimentInput{Lease: realMutationLease{
 		path: imagePath, image: image}, Receipt: receipt, Env: env})
 	if err != nil || keep || report.Abandoned || report.TimedOut || len(report.Trials) != 1 {
@@ -136,7 +136,7 @@ func TestRealPackageThroughColdMutationPath(t *testing.T) {
 	if trial.Status != "caught" && trial.Status != "survived" {
 		t.Fatalf("real package trial did not finish: %+v", trial)
 	}
-	if !strings.HasPrefix(trial.Mutant.Path, "compiler/internal/backend/x64/") {
+	if !strings.HasPrefix(trial.Mutant.Path, "compiler/codegen/backend/x64/") {
 		t.Fatalf("mutant is outside the measured package: %+v", trial)
 	}
 	if strings.Contains(trial.Detail, "RTM1011") || strings.Contains(trial.Detail, "RTM2008") {

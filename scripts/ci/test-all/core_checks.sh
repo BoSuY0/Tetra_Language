@@ -49,12 +49,12 @@ run_examples_json() {
 
 check_test_json() {
   test -s "$report_dir/tetra-test-report.json" || return 1
-  go run ./tools/cmd/validate-test-report --report "$report_dir/tetra-test-report.json"
+  go run ./tools/cmd/repo validate-test-report --report "$report_dir/tetra-test-report.json"
 }
 
 check_tetra_doc() {
   ./tetra doc examples >"$report_dir/tetra-docs.md"
-  go run ./tools/cmd/validate-api-docs --docs "$report_dir/tetra-docs.md"
+  go run ./tools/cmd/repo validate-api-docs --docs "$report_dir/tetra-docs.md"
 }
 
 check_json_diagnostic_case() {
@@ -70,7 +70,7 @@ check_json_diagnostic_case() {
     return 1
   fi
   test ! -s "$stdout" || return 1
-  run_ci_tool ./tools/cmd/validate-diagnostic \
+  run_ci_tool ./tools/cmd/repo validate-diagnostic \
     --diagnostic "$diagnostic" \
     --severity error \
     --contains "$contains" \
@@ -98,7 +98,7 @@ actor Worker:
 TETRA
 
   local wasm_out="$tmp_dir/hello.wasm"
-  ./tetra build --target wasm32-wasi -o "$wasm_out" examples/smoke/basic/hello.tetra \
+  ./tetra build --target wasm32-wasi -o "$wasm_out" examples/cli/smoke/basic/hello.tetra \
     >"$tmp_dir/wasm-target-build.out" 2>"$report_dir/wasm-target-build.err"
   test -s "$wasm_out"
   test "$(od -An -tx1 -N4 "$wasm_out" | tr -d ' \n')" = "0061736d"
@@ -106,18 +106,18 @@ TETRA
 
 check_targets_report() {
   ./tetra targets --format=json >"$report_dir/targets.json"
-  go run ./tools/cmd/validate-targets --report "$report_dir/targets.json"
+  go run ./tools/cmd/repo validate-targets --report "$report_dir/targets.json"
 }
 
 check_doctor_report() {
   ./tetra doctor --format=json >"$report_dir/doctor.json"
-  go run ./tools/cmd/validate-doctor --report "$report_dir/doctor.json"
+  go run ./tools/cmd/repo validate-doctor --report "$report_dir/doctor.json"
 }
 
 check_docs_manifest() {
-  run_ci_tool ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json || return 1
-  go run ./tools/cmd/gen-manifest -o "$tmp_dir/manifest.json" || return 1
-  run_ci_tool ./tools/cmd/validate-manifest --manifest "$tmp_dir/manifest.json" || return 1
+  run_ci_tool ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json || return 1
+  go run ./tools/cmd/repo gen-manifest -o "$tmp_dir/manifest.json" || return 1
+  run_ci_tool ./tools/cmd/repo validate-manifest --manifest "$tmp_dir/manifest.json" || return 1
   diff -u docs/generated/manifest.json "$tmp_dir/manifest.json"
 }
 
@@ -127,7 +127,7 @@ check_safety_readiness() {
     return 1
   fi
   ./tetra features --format=json >"$report_dir/safety-features.json"
-  go run ./tools/cmd/validate-safety-readiness \
+  go run ./tools/cmd/repo validate-safety-readiness \
     --features "$report_dir/safety-features.json" \
     --current-surface docs/spec/core/current_supported_surface.md \
     --ownership-spec docs/spec/runtime/ownership_v1.md \

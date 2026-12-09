@@ -54,7 +54,7 @@ func TestCurrentSupportedSurfaceDocumentIsReleaseAligned(t *testing.T) {
 }
 
 func TestCurrentReleaseGatePathMapsV100ToV10Directory(t *testing.T) {
-	if got, want := currentReleaseGatePath("v1.0.0"), "scripts/release/v1_0/gate.sh"; got != want {
+	if got, want := currentReleaseGatePath("v1.0.0"), "scripts/release/gate.sh"; got != want {
 		t.Fatalf("currentReleaseGatePath(v1.0.0) = %q, want %q", got, want)
 	}
 	if got, want := currentReleaseGatePath("v0.4.0"), "scripts/release/v0_4_0/gate.sh"; got != want {
@@ -64,7 +64,7 @@ func TestCurrentReleaseGatePathMapsV100ToV10Directory(t *testing.T) {
 
 func currentReleaseGatePath(version string) string {
 	if version == "v1.0.0" {
-		return "scripts/release/v1_0/gate.sh"
+		return "scripts/release/gate.sh"
 	}
 	versionSlug := strings.ReplaceAll(strings.TrimPrefix(version, "v"), ".", "_")
 	return "scripts/release/v" + versionSlug + "/gate.sh"

@@ -27,38 +27,38 @@ func TestReleaseFullPlatformUIRuntimeGateRunsMandatoryEvidence(t *testing.T) {
 		"prepare_report_dir",
 		"go build -o ./tetra ./cli/cmd/tetra",
 		"go test ./compiler/... ./cli/... ./tools/... -count=1",
-		"go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json",
-		"go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
-		"go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json",
-		"go run ./tools/cmd/validate-targets",
+		"go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json",
+		"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
+		"go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json",
+		"go run ./tools/cmd/repo validate-targets",
 		`bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir "$report_dir"`,
-		`go run ./tools/cmd/validate-native-ui-runtime --report "$report_dir/native-ui-linux-x64.json"`,
+		`go run ./tools/cmd/repo validate-native-ui-runtime --report "$report_dir/native-ui-linux-x64.json"`,
 		("bash scripts/release/post_v0_4/ui-production-runtime-linux-x64" +
 			"-smoke.sh --report-dir \"$report_dir\""),
-		("go run ./tools/cmd/validate-ui-production-runtime --report \"$" +
+		("go run ./tools/cmd/repo validate-ui-production-runtime --report \"$" +
 			"report_dir/ui-production-runtime-linux-x64.json\""),
 		`rm -rf "$report_dir/target-host-request"`,
 		("bash scripts/release/full_platform/target-host-evidence-reques" +
 			"t.sh --out-dir \"$report_dir/target-host-request\""),
 		"target-host-evidence-request-generate",
-		("go run ./tools/cmd/validate-target-host-evidence-request --rep" +
+		("go run ./tools/cmd/repo validate-target-host-evidence-request --rep" +
 			"ort \"$report_dir/target-host-request/target-host-evidence-req" +
 			"uest.json\""),
 		"target-host-evidence-request-validate",
 		`bash scripts/release/full_platform/windows-ui-runtime-smoke.sh --report-dir "$report_dir"`,
-		`go run ./tools/cmd/validate-windows-ui-runtime --report "$report_dir/windows-ui-runtime.json"`,
+		`go run ./tools/cmd/repo validate-windows-ui-runtime --report "$report_dir/windows-ui-runtime.json"`,
 		`bash scripts/release/full_platform/macos-ui-runtime-smoke.sh --report-dir "$report_dir"`,
-		`go run ./tools/cmd/validate-macos-ui-runtime --report "$report_dir/macos-ui-runtime.json"`,
-		`bash scripts/release/v1_0/web-smoke.sh --report "$report_dir/web-smoke.json"`,
-		`go run ./tools/cmd/validate-web-ui-smoke --report "$report_dir/web-smoke.json"`,
-		"go run ./tools/cmd/validate-cross-platform-ui-runtime",
+		`go run ./tools/cmd/repo validate-macos-ui-runtime --report "$report_dir/macos-ui-runtime.json"`,
+		`bash scripts/release/web-smoke.sh --report "$report_dir/web-smoke.json"`,
+		`go run ./tools/cmd/repo validate-web-ui-smoke --report "$report_dir/web-smoke.json"`,
+		"go run ./tools/cmd/repo validate-cross-platform-ui-runtime",
 		"TETRA_ACTIONS_STARTUP_BLOCKER_REPORT",
 		"actions_startup_blocker_report_snapshot",
 		"mktemp -d",
 		"actions-startup-blocker-validate",
-		("go run ./tools/cmd/validate-actions-startup-blocker --report " +
+		("go run ./tools/cmd/repo validate-actions-startup-blocker --report " +
 			"\"$report_dir/github-actions-startup-blocker.json\""),
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 		"tetra.release.full_platform.ui_runtime.production-gate.v1",
 		"TETRA_WINDOWS_UI_RUNTIME_REPORT",
@@ -124,7 +124,7 @@ func TestReleaseFullPlatformActionsAvailabilityPreflightIsNotRuntimeEvidence(
 		"gh api \"repos/$repo/check-suites/$run_check_suite_id\"",
 		"gh api \"repos/$repo/actions/workflows\"",
 		"production_evidence: false",
-		"go run ./tools/cmd/validate-actions-availability --report \"$report_path\"",
+		"go run ./tools/cmd/repo validate-actions-availability --report \"$report_path\"",
 	} {
 		if !containsWorkflowFragment(script, want) {
 			t.Fatalf("Actions availability preflight missing %q", want)
@@ -190,7 +190,7 @@ func TestReleaseFullPlatformGitHubActionsStartupDiagnosticIsBlockedOnly(t *testi
 		"startup_failure",
 		"tetra.actions.startup-blocker.v1",
 		"remote_url=\"\"",
-		"go run ./tools/cmd/validate-actions-startup-blocker --report \"$report_path\"",
+		"go run ./tools/cmd/repo validate-actions-startup-blocker --report \"$report_path\"",
 		"manual or self-hosted target-host Windows/macOS reports",
 	} {
 		if !containsWorkflowFragment(script, want) {
@@ -241,9 +241,9 @@ func TestReleaseFullPlatformTargetHostHelperDocumentsManualEvidence(t *testing.T
 			"runtime-smoke.sh [--target TARGET] [--report FILE]"),
 		"windows-x64",
 		"macos-x64",
-		"go run ./tools/cmd/platform-ui-runtime-smoke",
-		"go run ./tools/cmd/validate-windows-ui-runtime --report \"$report_path\"",
-		"go run ./tools/cmd/validate-macos-ui-runtime --report \"$report_path\"",
+		"go run ./tools/cmd/repo platform-ui-runtime-smoke",
+		"go run ./tools/cmd/repo validate-windows-ui-runtime --report \"$report_path\"",
+		"go run ./tools/cmd/repo validate-macos-ui-runtime --report \"$report_path\"",
 		"requires a real Windows or macOS target host",
 	} {
 		if !containsWorkflowFragment(script, want) {
@@ -310,7 +310,7 @@ func TestReleaseFullPlatformTargetHostEvidenceRequestBundle(t *testing.T) {
 		"target-host-ui-runtime-smoke.sh --target macos-x64",
 		"TETRA_WINDOWS_UI_RUNTIME_REPORT",
 		"TETRA_MACOS_UI_RUNTIME_REPORT",
-		"go run ./tools/cmd/validate-target-host-evidence-request",
+		"go run ./tools/cmd/repo validate-target-host-evidence-request",
 		"--expected-repo \"$repo\"",
 		"--expected-branch \"$branch\"",
 		"--expected-version \"$version\"",
@@ -491,8 +491,8 @@ func TestReleaseFullPlatformWindowsPowerShellTargetHostHelper(t *testing.T) {
 		"windows-x64 UI runtime production evidence requires a real Windows x64 host",
 		"ExpectedVersion",
 		"ExpectedGitHead",
-		"go run ./tools/cmd/platform-ui-runtime-smoke --target windows-x64 --report",
-		("go run ./tools/cmd/validate-windows-ui-runtime --report $Report " +
+		"go run ./tools/cmd/repo platform-ui-runtime-smoke --target windows-x64 --report",
+		("go run ./tools/cmd/repo validate-windows-ui-runtime --report $Report " +
 			"--expected-version $ExpectedVersion --expected-git-head $ExpectedGitHead"),
 		"target-host UI runtime report",
 	} {
@@ -511,14 +511,14 @@ func TestReleaseFullPlatformSmokeScriptsAcceptValidatedExternalEvidence(t *testi
 		{
 			path: "scripts/release/full_platform/windows-ui-runtime-smoke.sh",
 			env:  "TETRA_WINDOWS_UI_RUNTIME_REPORT",
-			validator: ("go run ./tools/cmd/validate-windows-ui-runtime --report \"$rep" +
+			validator: ("go run ./tools/cmd/repo validate-windows-ui-runtime --report \"$rep" +
 				"ort_path\" --expected-version \"$expected_version\" --expected" +
 				"-git-head \"$expected_git_head\""),
 		},
 		{
 			path: "scripts/release/full_platform/macos-ui-runtime-smoke.sh",
 			env:  "TETRA_MACOS_UI_RUNTIME_REPORT",
-			validator: ("go run ./tools/cmd/validate-macos-ui-runtime --report \"$repor" +
+			validator: ("go run ./tools/cmd/repo validate-macos-ui-runtime --report \"$repor" +
 				"t_path\" --expected-version \"$expected_version\" --expected-g" +
 				"it-head \"$expected_git_head\""),
 		},

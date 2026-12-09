@@ -196,7 +196,7 @@ remote CI execution or macOS/Windows runtime support. Run it against an empty
 report directory:
 
 ```sh
-go run ./tools/cmd/run-gate --contract scripts/release/surface/contracts/surface-release-v1.json \
+go run ./tools/cmd/repo run-gate --contract scripts/release/surface/contracts/surface-release-v1.json \
   --report-dir reports/surface-product-v1 --dry-run --json
 ```
 

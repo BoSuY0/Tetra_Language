@@ -8,7 +8,7 @@ Safe code cannot mutate slice or string representation metadata.
 
 ## Central Gate
 
-`compiler/internal/semantics/resolution.go` rejects assignment to `ptr` and
+`compiler/sema/semantics/resolution.go` rejects assignment to `ptr` and
 `len` when any field projection step reaches a fixed array, slice, or string
 representation.
 

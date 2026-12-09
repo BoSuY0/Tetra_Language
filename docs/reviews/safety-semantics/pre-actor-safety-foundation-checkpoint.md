@@ -108,13 +108,13 @@ actors, or SSC-T14+ hardening work.
 Checkpoint validation should be run at the checkpoint commit:
 
 ```sh
-go test -buildvcs=false ./compiler/internal/t4iface -count=3
-go test -buildvcs=false ./compiler/internal/format/tobj -count=3
+go test -buildvcs=false ./compiler/sema/t4iface -count=3
+go test -buildvcs=false ./compiler/ir/format/tobj -count=3
 go test -buildvcs=false ./compiler/tests/callables/... -run \
   'CallableContractConsolidation|Callable|Closure|Capture' -count=3
 go test -buildvcs=false ./compiler/tests/semantics -run \
   'AsyncAwaitBoundary|DeterministicCleanupPlan|Cleanup|Await|Callable' -count=3
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 git diff --check
 git status --porcelain=v1 --untracked-files=all
 ```

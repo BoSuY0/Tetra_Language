@@ -49,15 +49,15 @@ tree-app.wasm"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode wasm32-web-browser-canvas-component-tree-api \
-  --source examples/surface/toolkit/surface_tree_app.tetra \
+  --source examples/apps/surface/toolkit/surface_tree_app.tetra \
   --report "$report_path"
-go run ./tools/cmd/validate-wasm-imports --target wasm32-web "$wasm_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-wasm-imports --target wasm32-web "$wasm_path"
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface wasm32-web browser-canvas component-tree API runtime smoke report: $report_path"
 echo \

@@ -81,20 +81,20 @@ flowchart LR
     Alloc --> Reports
 ```
 
-Публічні API це підтверджують: `compiler/compiler_facade.go:48-120` дає `Parse`, `ParseFile`,
+Публічні API це підтверджують: `compiler/driver/compiler_facade.go:48-120` дає `Parse`, `ParseFile`,
 `Check`, `CheckWorldOpt`, `Lower`, `BuildPLIR`, `LowerModule`, `VerifyIRProgram`, `VerifyIRFunc`.
 Уже на API-рівні видно, що verification є не одним етапом, а набором окремих entrypoints.
 
-`BuildFileWithStatsOpt` у `compiler/compiler_facade.go:138-184` завантажує checked world, перевіряє
+`BuildFileWithStatsOpt` у `compiler/driver/compiler_facade.go:138-184` завантажує checked world, перевіряє
 exported FFI ABI, runtime до codegen, будує native module plan, компілює, лінкує і емітить explain
 reports. Важливо: це production compile entrypoint, тому саме тут має бути найсильніший validation
 contract.
 
-`compileNativeModulePlan` у `compiler/compiler_facade.go:490-610` для target-supported stack
+`compileNativeModulePlan` у `compiler/driver/compiler_facade.go:490-610` для target-supported stack
 allocation будує PLIR, allocation plan, lowering, перевіряє target atomics, викликає
 `validation.ValidateAllocationLowering` і лише тоді йде в backend codegen. Це хороший gate.
 
-Проблема: інший object path у `compiler/compiler_facade.go:1355-1435` робить `CheckWorldOpt`, FFI
+Проблема: інший object path у `compiler/driver/compiler_facade.go:1355-1435` робить `CheckWorldOpt`, FFI
 ABI validation, `LowerModule`, target atomic IR validation і object codegen, але в оглянутому
 фрагменті не видно симетричного `ValidateAllocationLowering`. Для ідеальної архітектури всі
 compile/output entrypoints мають проходити однаковий proof/validation contract або явно декларувати,
@@ -103,17 +103,17 @@ compile/output entrypoints мають проходити однаковий proo
 ## 4. Semantic layer: що вже добре
 
 Semantic layer створює foundation для proof. `CheckedProgram`, `CheckedFunc`, `LocalInfo` і callable
-escape metadata визначені у `compiler/internal/semantics/types.go:11-117`. `CheckWorldOpt` у
-`compiler/internal/semantics/checker.go:771-823` збирає world, нормалізує generics, перевіряє base
+escape metadata визначені у `compiler/sema/semantics/types.go:11-117`. `CheckWorldOpt` у
+`compiler/sema/semantics/checker.go:771-823` збирає world, нормалізує generics, перевіряє base
 types і module graph.
 
-Стан ownership/region/resource зібраний у `compiler/internal/semantics/region.go:95-154`; це
+Стан ownership/region/resource зібраний у `compiler/sema/semantics/region.go:95-154`; це
 правильний напрям, бо proof про bounds і allocation без region/escape моделі швидко стає фальшивим.
-`checkStmts` у `compiler/internal/semantics/checker.go:10472-10640` тримає важливі safety-контракти:
+`checkStmts` у `compiler/sema/semantics/checker.go:10472-10640` тримає важливі safety-контракти:
 effects, privacy on print, `free` тільки в unsafe context, resource finalization/provenance, return
 closure validation.
 
-Escape для callable values класифікується в `compiler/internal/semantics/callable_escape.go:17-51`:
+Escape для callable values класифікується в `compiler/sema/semantics/callable_escape.go:17-51`:
 ephemeral surface captures, mutable/resource captures і escaping function values отримують окрему
 політику. Це важливо для downstream allocation proof.
 
@@ -126,25 +126,25 @@ assumptions для proof kernel.
 
 PLIR вже має правильні абстракції:
 
-- `ProofGuard`, `ProofUse`, `RangeFact`, `Fact` у `compiler/internal/plir/plir.go:160-188` і
-  `compiler/internal/plir/plir.go:301-311`.
-- `FromCheckedProgram` у `compiler/internal/plir/plir.go:313-344`.
-- `attachProofUses` у `compiler/internal/plir/plir.go:1794-1805`, який зв'язує uses з guards за
+- `ProofGuard`, `ProofUse`, `RangeFact`, `Fact` у `compiler/ir/plir/plir.go:160-188` і
+  `compiler/ir/plir/plir.go:301-311`.
+- `FromCheckedProgram` у `compiler/ir/plir/plir.go:313-344`.
+- `attachProofUses` у `compiler/ir/plir/plir.go:1794-1805`, який зв'язує uses з guards за
   `ProofID`.
 - range proof state, invalidation і active proof lookup у
-  `compiler/internal/plir/plir.go:1807-1990`.
-- `addRangeProof` у `compiler/internal/plir/plir.go:1991-2021`, який одночасно додає
+  `compiler/ir/plir/plir.go:1807-1990`.
+- `addRangeProof` у `compiler/ir/plir/plir.go:1991-2021`, який одночасно додає
   `FactIndexInRange`, `ProofGuard` і `RangeFact`.
 
 PLIR verifier також не декоративний:
 
-- `VerifyProgram` у `compiler/internal/plir/verify.go:8-26` ловить duplicate funcs.
-- `VerifyFunction` у `compiler/internal/plir/verify.go:28-173` перевіряє value metadata, alloc
+- `VerifyProgram` у `compiler/ir/plir/verify.go:8-26` ловить duplicate funcs.
+- `VerifyFunction` у `compiler/ir/plir/verify.go:28-173` перевіряє value metadata, alloc
   intent guards, CFG, proof wiring, range facts, consistency.
-- `verifyProofWiring` у `compiler/internal/plir/verify.go:225-268` вимагає, щоб proof guards мали
+- `verifyProofWiring` у `compiler/ir/plir/verify.go:225-268` вимагає, щоб proof guards мали
   відомі blocks/ops, proof uses посилалися на відомі blocks/ops, а guard block домінував use block.
-- `compiler/internal/plir/verify.go:736` визначає `Dominates`, а
-  `compiler/internal/plir/verify.go:744` рахує dominators.
+- `compiler/ir/plir/verify.go:736` визначає `Dominates`, а
+  `compiler/ir/plir/verify.go:744` рахує dominators.
 
 Це сильний дизайн: proof не просто string tag, він має CFG-домінування. Але proof still shallow щодо
 семантичного змісту guard-а. Dominance каже "guard стоїть раніше на всіх шляхах", а не "guard
@@ -153,19 +153,19 @@ PLIR verifier також не декоративний:
 ## 6. Range proof: де сильна сторона і де межа
 
 У lower layer proof generation повторює PLIR-подібну логіку. `whileRangeProof` у
-`compiler/internal/lower/lower.go:5720-5740` приймає тільки вузький патерн: condition, zero local,
+`compiler/ir/lower/lower.go:5720-5740` приймає тільки вузький патерн: condition, zero local,
 unit increment, no external/invalid slice. `ifRangeProof` у
-`compiler/internal/lower/lower.go:5742-5759` робить branch proof. Invalidation через mutation/inout
-є в `compiler/internal/lower/lower.go:5769-5793`; активний proof для index lookup -
-`compiler/internal/lower/lower.go:5803-5816`.
+`compiler/ir/lower/lower.go:5742-5759` робить branch proof. Invalidation через mutation/inout
+є в `compiler/ir/lower/lower.go:5769-5793`; активний proof для index lookup -
+`compiler/ir/lower/lower.go:5803-5816`.
 
-PLIR має аналогічний контур: `whileRangeProof` у `compiler/internal/plir/plir.go:2226-2243`,
-`ifRangeProof` у `compiler/internal/plir/plir.go:2245-2259`, `rangeProofFromCondition` у
-`compiler/internal/plir/plir.go:2261-2289`, `branchRangeProofFromCondition` у
-`compiler/internal/plir/plir.go:2291-2313`, upper-bound extraction у
-`compiler/internal/plir/plir.go:2344-2380`.
+PLIR має аналогічний контур: `whileRangeProof` у `compiler/ir/plir/plir.go:2226-2243`,
+`ifRangeProof` у `compiler/ir/plir/plir.go:2245-2259`, `rangeProofFromCondition` у
+`compiler/ir/plir/plir.go:2261-2289`, `branchRangeProofFromCondition` у
+`compiler/ir/plir/plir.go:2291-2313`, upper-bound extraction у
+`compiler/ir/plir/plir.go:2344-2380`.
 
-Арифметична основа винесена в `compiler/internal/rangeproof/rangeproof.go:8-231`: `Range`, `Bound`,
+Арифметична основа винесена в `compiler/ir/rangeproof/rangeproof.go:8-231`: `Range`, `Bound`,
 `LessThanLen`, `LessEqualLenMinusOne`, `AddConst`, `SubConst`, `MinClamp`, `MaxClamp`, `Join`,
 `Widen`. Це добре, але це маленька range algebra, не theorem prover.
 
@@ -176,14 +176,14 @@ PLIR має аналогічний контур: `whileRangeProof` у `compiler/
 
 ## 7. Bounds validation: що саме доведено
 
-`lower.VerifyFunc` у `compiler/internal/lower/verify.go:62-215` має критичний guard: unchecked index
-load без proof id відхиляється у `compiler/internal/lower/verify.go:139-142`. Це важливо: downstream
+`lower.VerifyFunc` у `compiler/ir/lower/verify.go:62-215` має критичний guard: unchecked index
+load без proof id відхиляється у `compiler/ir/lower/verify.go:139-142`. Це важливо: downstream
 IR не може тихо отримати unchecked bounds access без proof tag.
 
-`validation.CheckBoundsProofs` у `compiler/internal/validation/validation.go:112-138` проходить IR і
+`validation.CheckBoundsProofs` у `compiler/ir/validation/validation.go:112-138` проходить IR і
 рахує removed checks: unchecked index load/store з `ProofID` стає `RemovedCheck`, checked load/store
 стає `ChecksLeft`. `CheckBoundsProofsWithPLIR` у
-`compiler/internal/validation/validation.go:140-169` додатково вимагає PLIR, проганяє
+`compiler/ir/validation/validation.go:140-169` додатково вимагає PLIR, проганяє
 `plir.VerifyProgram`, збирає proof guards і відхиляє removed check, якщо його proof id не має PLIR
 guard.
 
@@ -223,10 +223,10 @@ Verifier має заново перевіряти цей term проти PLIR fa
 
 ## 8. Lower IR verifier: сильний structural gate
 
-`compiler/internal/lower/verify.go:8-25` прямо документує invariant scope: main/function metadata,
+`compiler/ir/lower/verify.go:8-25` прямо документує invariant scope: main/function metadata,
 slot metadata, branch labels, stack height, local/global slots, return slots, calls/runtime, policy
-guards. `VerifyProgram` у `compiler/internal/lower/verify.go:26-60` перевіряє main, duplicate funcs,
-кожну func і known call signatures. `VerifyFunc` у `compiler/internal/lower/verify.go:62-215`
+guards. `VerifyProgram` у `compiler/ir/lower/verify.go:26-60` перевіряє main, duplicate funcs,
+кожну func і known call signatures. `VerifyFunc` у `compiler/ir/lower/verify.go:62-215`
 перевіряє instruction kinds, branch labels, stack metadata, runtime ABI, policy guards, CFG stack
 height і linear stack.
 
@@ -238,20 +238,20 @@ structural verifier не заміняє semantic proof. Він може сказ
 
 Allocation pipeline має хорошу форму:
 
-- `allocplan.FromPLIRWithOptions` у `compiler/internal/allocplan/plan.go:161-186`.
-- `planAllocation` у `compiler/internal/allocplan/plan.go:188-265`.
-- `allocplan.VerifyPlan` у `compiler/internal/allocplan/plan.go:760-817`.
-- `validation.ValidateAllocationLowering` у `compiler/internal/validation/validation.go:178-325`.
+- `allocplan.FromPLIRWithOptions` у `compiler/ir/allocplan/plan.go:161-186`.
+- `planAllocation` у `compiler/ir/allocplan/plan.go:188-265`.
+- `allocplan.VerifyPlan` у `compiler/ir/allocplan/plan.go:760-817`.
+- `validation.ValidateAllocationLowering` у `compiler/ir/validation/validation.go:178-325`.
 
 `VerifyPlan` не просто дивиться на nil: він вимагає function name, allocation id, stable site id,
 builtin, storage, planned storage, actual lowering storage, validation/lowering/length status, і
 відхиляє escaping allocation для stack/register/region storage у
-`compiler/internal/allocplan/plan.go:808-813`.
+`compiler/ir/allocplan/plan.go:808-813`.
 
 `ValidateAllocationLowering` перевіряє plan, потім `lower.VerifyProgram`, потім будує expected
 stack/region/island lowering sets, сканує actual IR на `IRStackSlice*`, `IRRegionMakeSlice*`,
 `IRIslandMakeSlice*`, перевіряє escapes і function-temp region resets. Escape checks у
-`compiler/internal/validation/validation.go:333-507` відхиляють return escape, call escape, global
+`compiler/ir/validation/validation.go:333-507` відхиляють return escape, call escape, global
 store, index store, memory store і propagations через views/pointers.
 
 Це дуже практична compiler validation: plan і actual IR must match.
@@ -270,39 +270,39 @@ store, index store, memory store і propagations через views/pointers.
 
 Optimization manager має сильну contract discipline:
 
-- `RegisteredPasses` у `compiler/internal/opt/manager.go:128-137` включає `BasicScalar`, `SCCP`,
+- `RegisteredPasses` у `compiler/opt/passes/manager.go:128-137` включає `BasicScalar`, `SCCP`,
   `Mem2Reg`, `InlineSmallPure`, `LoopCanonicalization`, `LICM`.
-- `runSelected` у `compiler/internal/opt/manager.go:159-230` перевіряє pass metadata, input IR,
+- `runSelected` у `compiler/opt/passes/manager.go:159-230` перевіряє pass metadata, input IR,
   output IR, викликає `validation.ValidateTranslation`, будує optimization validation metadata,
   перевіряє profile evidence і завжди запускає `CheckBoundsProofs`.
-- `ValidatePassContract` у `compiler/internal/opt/manager.go:264-337` вимагає verifier names, proof
+- `ValidatePassContract` у `compiler/opt/passes/manager.go:264-337` вимагає verifier names, proof
   rule, `translation_validation`, exact hook `validation.ValidateTranslation`, report output,
   negative marker, profile policy.
 
 Це сильна анти-регресійна архітектура для оптимізацій. Вона не дає pass-ам бути просто "довіреним
 Go-кодом без контракту".
 
-`ValidateTranslation` у `compiler/internal/validation/validation.go:703-754` перевіряє before/after
+`ValidateTranslation` у `compiler/ir/validation/validation.go:703-754` перевіряє before/after
 через `lower.VerifyProgram`, function count/order/shape, proof fact multiset, local semantic
 equivalence і differential samples. `BuildOptimizationValidationMetadata` у
-`compiler/internal/validation/validation.go:756-788` додає schema/version/pass metadata і
+`compiler/ir/validation/validation.go:756-788` додає schema/version/pass metadata і
 before/after hashes. `ValidateOptimizationValidationMetadata` у
-`compiler/internal/validation/validation.go:790-838` перевіряє schema, pass, IR kind, verifiers,
+`compiler/ir/validation/validation.go:790-838` перевіряє schema, pass, IR kind, verifiers,
 proof rule, hook, rows, negative marker, profile policy/hash.
 
 Але `ValidateTranslation` має чітку вузькість:
 
-- `validateSemanticLocalEquivalence` у `compiler/internal/validation/validation.go:967-981` працює
+- `validateSemanticLocalEquivalence` у `compiler/ir/validation/validation.go:967-981` працює
   тільки там, де `symbolicReturnExpr` підтримує вираз;
-- `symbolicReturnExpr` у `compiler/internal/validation/validation.go:983-1035` покриває обмежений
+- `symbolicReturnExpr` у `compiler/ir/validation/validation.go:983-1035` покриває обмежений
   straight-line subset;
-- `validateDifferentialSamples` у `compiler/internal/validation/validation.go:1185-1205` працює для
+- `validateDifferentialSamples` у `compiler/ir/validation/validation.go:1185-1205` працює для
   одного return slot і максимум двох params;
-- sample args у `compiler/internal/validation/validation.go:1208-1229` - це маленький deterministic
+- sample args у `compiler/ir/validation/validation.go:1208-1229` - це маленький deterministic
   набір `-2,-1,0,1,2,7`.
 
 Тобто translation validation тут чесно bounded. Це добре, якщо система це не перебільшує. І проект
-частково це робить правильно: `compiler/compiler_evidence_gates.go:330-339` прямо декларує
+частково це робить правильно: `compiler/driver/compiler_evidence_gates.go:330-339` прямо декларує
 non-claims: немає broad memory model, broad loop theorem prover і performance proof.
 
 Ідеально треба рухатись до layered translation validation:
@@ -316,22 +316,22 @@ non-claims: немає broad memory model, broad loop theorem prover і performa
 
 ## 11. Formal core reports: корисна чесність, але ще не kernel
 
-`compiler/compiler_evidence_gates.go` і `compiler/compiler_evidence_gates.go` - важливі, бо вони не
+`compiler/driver/compiler_evidence_gates.go` і `compiler/driver/compiler_evidence_gates.go` - важливі, бо вони не
 тільки створюють claims, а й мають validation/non-claim boundaries.
 
-`compiler/compiler_evidence_gates.go:300-355` відхиляє claims про full formal proof, broad theorem
+`compiler/driver/compiler_evidence_gates.go:300-355` відхиляє claims про full formal proof, broad theorem
 prover, unsafe/runtime semantics, safe semantics і performance. Це правильна культура: система знає,
 чого вона не доводить.
 
-`compiler/compiler_evidence_gates.go:401-457` будує PLIR witness і дивиться на facts;
-`compiler/compiler_evidence_gates.go:460-470` переходить до proof witness.
-`compiler/compiler_evidence_gates.go:343-371` перевіряє registered passes witness,
-`compiler/compiler_evidence_gates.go:374-399` scalar witness,
-`compiler/compiler_evidence_gates.go:402-416` memory witness,
-`compiler/compiler_evidence_gates.go:419-445` loop witness,
-`compiler/compiler_evidence_gates.go:480-495` proof witness,
-`compiler/compiler_evidence_gates.go:498-511` allocation witness,
-`compiler/compiler_evidence_gates.go:514-550` hash witness.
+`compiler/driver/compiler_evidence_gates.go:401-457` будує PLIR witness і дивиться на facts;
+`compiler/driver/compiler_evidence_gates.go:460-470` переходить до proof witness.
+`compiler/driver/compiler_evidence_gates.go:343-371` перевіряє registered passes witness,
+`compiler/driver/compiler_evidence_gates.go:374-399` scalar witness,
+`compiler/driver/compiler_evidence_gates.go:402-416` memory witness,
+`compiler/driver/compiler_evidence_gates.go:419-445` loop witness,
+`compiler/driver/compiler_evidence_gates.go:480-495` proof witness,
+`compiler/driver/compiler_evidence_gates.go:498-511` allocation witness,
+`compiler/driver/compiler_evidence_gates.go:514-550` hash witness.
 
 Критика: ці reports важливі як evidence docs, але вони не мають стати заміною runtime-enforced
 compiler contract. Ідеально reports мають бути output-ом одного validation kernel, а не паралельною
@@ -339,13 +339,13 @@ compiler contract. Ідеально reports мають бути output-ом од
 
 ## 12. Machine IR і backend differential
 
-Machine verifier у `compiler/internal/machine/ir.go:107-180` перевіряє non-empty function/blocks,
+Machine verifier у `compiler/codegen/machine/ir.go:107-180` перевіряє non-empty function/blocks,
 params, unique blocks, defs-first, terminators, instruction shape, use-def, branch
-targets/successors. `verifyInstrShape` у `compiler/internal/machine/ir.go:198-397` задає precise
-opcode contracts. `VerifyAllocation` у `compiler/internal/machine/ir.go:403-430` починає з
+targets/successors. `verifyInstrShape` у `compiler/codegen/machine/ir.go:198-397` задає precise
+opcode contracts. `VerifyAllocation` у `compiler/codegen/machine/ir.go:403-430` починає з
 `VerifyFunction`, потім перевіряє spill slots, allowed physregs і assignment/spill consistency.
 
-Backend differential у `compiler/internal/differential/differential.go:230-355` порівнює lanes:
+Backend differential у `compiler/driver/differential/differential.go:230-355` порівнює lanes:
 source, stack IR, optimized stack IR, SSA, machine IR, optional native. Це сильний pragmatic safety
 net.
 
@@ -360,7 +360,7 @@ structural, не semantic. Ідеально backend має мати:
 
 ## 13. Reports path: корисний, але умовний
 
-`emitExplainReports` у `compiler/compiler_reports.go:302-380` при відповідних flags будує PLIR,
+`emitExplainReports` у `compiler/driver/compiler_reports.go:302-380` при відповідних flags будує PLIR,
 перевіряє його, створює allocation plan, lower IR, запускає `ValidateAllocationLowering`,
 `CheckBoundsProofsWithPLIR`, і пише `.plir`, `.proof`, `.bounds`, `.alloc`, `.backend`, `.layout`,
 `.perf`, `.explain`.
@@ -378,7 +378,7 @@ Release/test gates виглядають серйозно:
   compiler/cli/tools.
 - `scripts/ci/test-all.sh:1-260` має modes, report-dir freshness checks, JSON/MD summary,
   status/exit code logging.
-- `scripts/release/v1_0/gate.sh:1-444` збирає великий release gate: tests, docs, diagnostics, smoke,
+- `scripts/release/gate.sh:1-444` збирає великий release gate: tests, docs, diagnostics, smoke,
   web/wasi, security, API diff, performance, binary size, reproducibility, artifact hashes, release
   state.
 - `scripts/release/surface/gate.sh:1-104` і `scripts/release/surface/release-gate.sh:1-139` окремо
@@ -387,10 +387,10 @@ Release/test gates виглядають серйозно:
 
 Tools validators теж мають правильну культуру:
 
-- `tools/cmd/validate-artifact-hashes/main.go:1-220` робить strict JSON, schema, root safety, sorted
+- `tools/internal/repocmd/validate-artifact-hashes/main.go:1-220` робить strict JSON, schema, root safety, sorted
   unique artifact paths, sha256/size/schema recomputation, rejects unlisted artifacts, no unknown
   fields.
-- `tools/cmd/validate-release-state/main.go:1-120` перевіряє schema і required release artifacts.
+- `tools/internal/repocmd/validate-release-state/main.go:1-120` перевіряє schema і required release artifacts.
 - `tools/validators/surface/README.md:1-37` прямо забороняє fake/mock/placeholder/build-only surface
   evidence.
 
@@ -407,14 +407,14 @@ provenance chain: хто створив artifact, якою версією valida
 
 Sub-agent Euclid підтвердив, що coverage навколо proof/validation не поверхнева:
 
-- `compiler/internal/validation/validation_test.go`: missing proof id, live dominating proof,
+- `compiler/ir/validation/validation_test.go`: missing proof id, live dominating proof,
   unknown proof, expanded BCE ids, allocation lowering drift, translation
   algebra/proof/differential.
-- `compiler/internal/validation/metadata_test.go`: metadata evidence і semantic mismatch.
-- `compiler/internal/lower/proof_bce_test.go`: proof-tagged unchecked loads і negative cases:
+- `compiler/ir/validation/metadata_test.go`: metadata evidence і semantic mismatch.
+- `compiler/ir/lower/proof_bce_test.go`: proof-tagged unchecked loads і negative cases:
   non-unit increment, alias/base mutation, inout, non-dominating guard, raw slice invalid.
-- `compiler/internal/lower/verify_test.go`: stack/labels/locals/calls/policy guards.
-- `compiler/internal/differential/*`: backend matrix, randomized samples, reducer.
+- `compiler/ir/lower/verify_test.go`: stack/labels/locals/calls/policy guards.
+- `compiler/driver/differential/*`: backend matrix, randomized samples, reducer.
 - `compiler/tests/safety`, `compiler/tests/ownership`: broader safety/ownership semantics.
 
 Це добре: негативні тести є там, де proof може зламатися.
@@ -514,7 +514,7 @@ flowchart TD
 
 ### 17.1 Proof Kernel
 
-Має існувати `compiler/internal/proof` або `compiler/internal/validation/kernel` з typed proof
+Має існувати `compiler/ir/proof` або `compiler/ir/validation/kernel` з typed proof
 terms:
 
 - `RangeProof`
@@ -611,7 +611,7 @@ Release artifacts мають мати:
 
 ### P0: зробити гарантію однаковою для всіх entrypoints
 
-Створити `compiler/internal/validation/pipeline` і підключити його до `BuildFileWithStatsOpt`,
+Створити `compiler/ir/validation/pipeline` і підключити його до `BuildFileWithStatsOpt`,
 object build path, report path і optimization manager. Спершу pipeline може тільки оркеструвати вже
 існуючі verifiers.
 
@@ -683,17 +683,17 @@ artifact/toolchain/compiler hashes.
 
 Kuhn правильно підсвітив головний compiler-internal ризик: proof/validation distributed across
 compile/reports/optimizer; потрібен centralized `ValidationPipeline`. Це підтверджено
-`compiler/compiler_facade.go:138-184`, `compiler/compiler_facade.go:490-610`,
-`compiler/compiler_reports.go:302-380`, `compiler/internal/opt/manager.go:159-230`.
+`compiler/driver/compiler_facade.go:138-184`, `compiler/driver/compiler_facade.go:490-610`,
+`compiler/driver/compiler_reports.go:302-380`, `compiler/opt/passes/manager.go:159-230`.
 
 Pascal правильно підсвітив release-validator ризик: artifacts добре перевіряються локально, але
-provenance/attestation неповні. Це підтверджено `tools/cmd/validate-artifact-hashes/main.go:1-220`,
-`scripts/release/v1_0/gate.sh:1-444`, `scripts/release/surface/release-gate.sh:1-139`.
+provenance/attestation неповні. Це підтверджено `tools/internal/repocmd/validate-artifact-hashes/main.go:1-220`,
+`scripts/release/gate.sh:1-444`, `scripts/release/surface/release-gate.sh:1-139`.
 
 Euclid правильно підсвітив test gap: негативних unit tests багато, але бракує
 proof-DAG/property/mutation coverage. Це узгоджується з поточною bounded nature
-`ValidateTranslation` у `compiler/internal/validation/validation.go:967-1229` і range proof wiring у
-`compiler/internal/plir/verify.go:225-268`.
+`ValidateTranslation` у `compiler/ir/validation/validation.go:967-1229` і range proof wiring у
+`compiler/ir/plir/verify.go:225-268`.
 
 ## 20. Остаточний критичний висновок
 

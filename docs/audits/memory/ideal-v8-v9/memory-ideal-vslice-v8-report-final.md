@@ -42,19 +42,19 @@ correctness, not target parity, not performance evidence, and not arbitrary unsa
 ## Validator Map
 
 - **validator:** `report_graph_projection_validator`
-  - **implementation:** `compiler/internal/memoryfacts.ValidateReportProjection` unknown-source
+  - **implementation:** `compiler/ir/memoryfacts.ValidateReportProjection` unknown-source
     check.
 
 - **validator:** `report_projection_completeness_validator`
-  - **implementation:** `compiler/internal/memoryfacts.ValidateReportProjection` graph fact
+  - **implementation:** `compiler/ir/memoryfacts.ValidateReportProjection` graph fact
     completeness check.
 
 - **validator:** `cost_class_preservation_validator`
-  - **implementation:** `compiler/internal/memoryfacts.ValidateReportProjection` canonical
+  - **implementation:** `compiler/ir/memoryfacts.ValidateReportProjection` canonical
     `rowFromFact` comparison.
 
 - **validator:** `normal_build_check_preservation_validator`
-  - **implementation:** `compiler/internal/memoryfacts.ValidateReportProjection` canonical
+  - **implementation:** `compiler/ir/memoryfacts.ValidateReportProjection` canonical
     `rowFromFact` comparison.
 
 - **validator:** `correlation_exact_row_validator`
@@ -82,7 +82,7 @@ Focused RED was observed before implementation:
 
 ```bash
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-memoryfacts-red go test \
-  ./compiler/internal/memoryfacts -count=1
+  ./compiler/ir/memoryfacts -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-tools-red go test \
   ./tools/cmd/validate-memory-report ./tools/cmd/validate-memory-correlation -count=1
 ```
@@ -91,10 +91,10 @@ Focused GREEN has passed:
 
 ```bash
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-memoryfacts go test \
-  ./compiler/internal/memoryfacts -count=1
+  ./compiler/ir/memoryfacts -count=1
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v8-report-tools go test \
   ./tools/cmd/validate-memory-report ./tools/cmd/validate-memory-correlation \
-  ./tools/cmd/validate-memory-fuzz-oracle -count=1
+  ./tools/internal/repocmd/validate-memory-fuzz-oracle -count=1
 ```
 
 Final broad, docs, manifest, CI, hygiene, and Graphify evidence is recorded in

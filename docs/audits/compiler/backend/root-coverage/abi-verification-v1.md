@@ -47,8 +47,8 @@ claims, and fake wasm native C aggregate ABI claims.
   struct/slice/String/enum return layout sizes and alignments, and backend
   `IRCall` arg/return slot matching.
 - WASM call boundary validation uses existing backend metadata validation in
-  `compiler/internal/backend/wasm32_wasi/codegen.go` and
-  `compiler/internal/backend/wasm32_web/codegen.go`.
+  `compiler/codegen/backend/wasm32_wasi/codegen.go` and
+  `compiler/codegen/backend/wasm32_web/codegen.go`.
 
 ## Non-Claims
 

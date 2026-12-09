@@ -16,8 +16,8 @@ var traceIsolationImplementationFiles = []string{
 	"runtime/kernel/linux_x64/configs/linux-6.18.38-tetra-v1.fragment",
 	"runtime/kernel/linux_x64/include/tetra_trace_isolation_v1.h",
 	"runtime/kernel/linux_x64/patches/linux-6.18.38-tetra-trace-isolation.patch",
-	"scripts/release/v1_0/build-trace-isolation-kernel.sh",
-	"tools/cmd/verify-trace-isolation-build/main.go",
+	"scripts/release/build-trace-isolation-kernel.sh",
+	"tools/internal/repocmd/verify-trace-isolation-build/main.go",
 	"tools/scriptstest/release_v10/testdata/trace_isolation/mutations.json",
 }
 
@@ -63,7 +63,7 @@ func TestTraceIsolationBuildNormativeBindings(t *testing.T) {
 			"tetra_trace_exec_generation",
 			"TETRA_TRACE_HOOK_H26",
 		},
-		"scripts/release/v1_0/build-trace-isolation-kernel.sh": {
+		"scripts/release/build-trace-isolation-kernel.sh": {
 			"--network",
 			"--double-clean",
 			"ac26e508abd56e9f8b89872b6e10c49fc823bcc70d8068a5d8504c1a7c4ff045",

@@ -10,9 +10,9 @@ reports remain projections.
 
 - **requirement_id:** MEM-REP-001
   - **classification:** validated
-  - **evidence:** `compiler/internal/semantics/representation_metadata.go` reserves `ptr`, `len`,
+  - **evidence:** `compiler/sema/semantics/representation_metadata.go` reserves `ptr`, `len`,
     `owner_id`, `region_id`, `provenance_id`, `borrow_source`, `storage_class`, and `unsafe_class`;
-    `compiler/internal/memoryfacts/from_plir.go` emits
+    `compiler/ir/memoryfacts/from_plir.go` emits
     `semantics:representation-metadata:not-user-assignable`; focused semantics and memoryfacts tests
     cover rejection/projection.
   - **boundary:** Safe metadata is compiler-owned and not user-assignable before lowering.
@@ -21,7 +21,7 @@ reports remain projections.
   - **classification:** validated_narrow
   - **evidence:** `compiler/tests/semantics/borrow_copy_test.go` covers local struct/optional use,
     copied struct return, copied optional store, escape rejection, branch-owner rejection, and
-    unsafe-unknown rejection; `compiler/internal/memoryfacts/from_plir_test.go` proves
+    unsafe-unknown rejection; `compiler/ir/memoryfacts/from_plir_test.go` proves
     `aggregate_contains_borrow` and `optional_contains_borrow` derived rows with parent facts.
   - **boundary:** Only simple struct fields and optional payloads with one visible owner are in
     scope.
@@ -29,8 +29,8 @@ reports remain projections.
 - **requirement_id:** MEM-ALIAS-001
   - **classification:** validated_narrow
   - **evidence:** `compiler/tests/ownership/ownership_test.go` covers local and sequential inout
-    plus alias rejection; `compiler/internal/plir/plir_test.go` keeps raw/callback/branch-joined
-    cases conservative; `compiler/internal/memoryfacts/from_plir_test.go` proves narrow noalias
+    plus alias rejection; `compiler/ir/plir/plir_test.go` keeps raw/callback/branch-joined
+    cases conservative; `compiler/ir/memoryfacts/from_plir_test.go` proves narrow noalias
     report rows with `alias_interval_validator`.
   - **boundary:** Only unique local and sequential inout intervals are validated.
 

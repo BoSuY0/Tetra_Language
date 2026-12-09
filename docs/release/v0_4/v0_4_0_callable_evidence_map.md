@@ -5,7 +5,7 @@ Callable Level 2, and safe full first-class callables are promoted in the
 v0.4.0 feature registry.
 
 This file records the inspected evidence for the selected callable scope in
-`docs/spec/v0_4_scope.md`. It records the evidence that allows
+`docs/spec/flow/v0_4_scope.md`. It records the evidence that allows
 `language.callable-level1`, `language.callable-level2`, and
 `language.full-first-class-callables` to move to `current` under the v0.4.0
 release boundary while keeping unsafe mutable/resource/thread escapes explicit.
@@ -32,7 +32,7 @@ constrained callable MVP and several non-capturing symbol-backed paths:
 
 - `compiler/tests/callables/function_typed_callable_test.go`
 - `compiler/tests/semantics/closures_semantic_clauses_test.go`
-- `compiler/internal/lower/callable_test.go`
+- `compiler/ir/lower/callable_test.go`
 - `compiler/tests/lowering/lowering_public_api_test.go`
 - `compiler/tests/lowering/wasm_backend_mvp_test.go`
 - `compiler/tests/safety/effects_test.go`

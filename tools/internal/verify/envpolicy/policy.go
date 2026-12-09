@@ -3,7 +3,7 @@ package envpolicy
 
 import "strings"
 
-// This copy is checked against compiler/internal/entryledger/environment.go.
+// This copy is checked against compiler/driver/entryledger/environment.go.
 var environmentNames = makeNameSet(`
 PATH HOME LANG TZ TMPDIR PWD _
 GOCACHE GOTMPDIR GOTOOLCHAIN GOEXPERIMENT CGO_ENABLED GOAMD64 GOPROXY

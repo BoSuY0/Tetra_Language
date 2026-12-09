@@ -31,7 +31,7 @@ production, Windows/macOS GUI, or full cross-platform UI.
 
 The Linux native target-family scripts write ABI, atomic, fuzz, runner, brutal,
 and artifact-hash reports as applicable. They validate `artifact-hashes.json`
-before passing it to `tools/cmd/validate-linux-native-targets`, so the Linux
+before passing it to `tools/internal/repocmd/validate-linux-native-targets`, so the Linux
 native gate covers both suite contents and same-run artifact integrity. Runner
 evidence must be either a real passing runtime runner test report for that
 target or an explicit no-host-fallback JSON diagnostic for linux-x86/linux-x32
@@ -56,12 +56,12 @@ symlink, non-directory, or non-empty `--report-dir` values before running
 smokes, so stale JSON or hash manifests cannot be reused as same-run evidence.
 The Linux-x64 memory production gate also writes `targets.json` with
 `go run ./cli/cmd/tetra targets --format=json`, validates it with
-`go run ./tools/cmd/validate-targets --report`, and includes that target
+`go run ./tools/cmd/repo validate-targets --report`, and includes that target
 capability report in the same `artifact-hashes.json` manifest. It also writes
 a Tier 1 deterministic memory fuzz oracle bundle under `memory-fuzz-tier1/`
-with `go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir`, validates
+with `go run ./tools/cmd/repo memory-fuzz-short --tier 1 --report-dir`, validates
 `memory-fuzz-oracle.json`, `summary.md`, `summary.json`, and command
-provenance with `go run ./tools/cmd/validate-memory-fuzz-oracle --artifact-dir`,
+provenance with `go run ./tools/cmd/repo validate-memory-fuzz-oracle --artifact-dir`,
 and includes those fuzz artifacts in the same hash manifest. Tier 2 nightly
 seed triage and Tier 3 release-blocking focused fuzz remain scheduled/release
 policy boundaries, not exhaustive fuzz proof.

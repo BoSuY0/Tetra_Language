@@ -10,14 +10,14 @@ The machine-readable contract lives in `docs/spec/surface/surface_block_contract
 validated by:
 
 ```sh
-go run ./tools/cmd/validate-surface-block-contract \
+go run ./tools/cmd/repo validate-surface-block-contract \
   --contract docs/spec/surface/surface_block_contract.json
 ```
 
 Individual reports can be checked for the independent Block evidence shape with:
 
 ```sh
-go run ./tools/cmd/validate-surface-block-contract \
+go run ./tools/cmd/repo validate-surface-block-contract \
   --report reports/surface-block/p18-budget/headless/surface-headless-block-system.json
 ```
 

@@ -12,7 +12,7 @@ the v0/v1 memory correlation pattern without claiming full first-class callable 
   - **classification:** validated_narrow
   - **evidence:** `compiler/tests/semantics/semantics_async_ownership_test.go` covers function-typed
     field local borrowed use and owned-return escape rejection;
-    `compiler/internal/memoryfacts_test/from_plir_test.go` proves `function_value_contains_borrow`
+    `compiler/ir/memoryfacts_test/from_plir_test.go` proves `function_value_contains_borrow`
     rows with parent facts; `compiler/internal/memorymodel/mini_test.go` covers function value local
     use and borrowed escape rejection.
   - **boundary:** Only checker/PLIR-visible function-typed local values, struct fields, and
@@ -24,7 +24,7 @@ the v0/v1 memory correlation pattern without claiming full first-class callable 
     callback borrowed use, `.copy()` before callback escape, non-borrow callback parameter
     rejection, callback returned-owned rejection, global-storage rejection, consumed argument
     rejection, unknown target conservatism, and captured callback conservatism;
-    `compiler/internal/memoryfacts_test/from_plir_test.go` proves `callback_arg_contains_borrow`
+    `compiler/ir/memoryfacts_test/from_plir_test.go` proves `callback_arg_contains_borrow`
     rows with parent facts and no trusted facts for unknown callback targets;
     `compiler/internal/memorymodel/mini_test.go` covers known callback local use, copied payload
     escape, and unknown callback conservative handling.
@@ -35,7 +35,7 @@ the v0/v1 memory correlation pattern without claiming full first-class callable 
   - **classification:** conservative
   - **evidence:** `compiler/tests/semantics/semantics_async_ownership_test.go` covers callback
     `inout` rejection and callback aliasing of `inout` rejection;
-    `compiler/internal/memoryfacts_test/from_plir_test.go` proves `callback_inout_conservative` with
+    `compiler/ir/memoryfacts_test/from_plir_test.go` proves `callback_inout_conservative` with
     `alias_state: invalidated_by_call`; `compiler/internal/memorymodel/mini_test.go` covers callback
     reentrant `inout` conservative/reject behavior;
     `tools/cmd/validate-memory-correlation/main_test.go` rejects broad/mixed row sets.

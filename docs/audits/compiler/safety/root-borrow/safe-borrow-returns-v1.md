@@ -16,11 +16,11 @@ unknown provenance conservative.
 ## Implemented Rules
 
 - **Rule:** Borrowed return signatures parse and preserve `ReturnOwnership`.
-  - **Evidence:** `compiler/internal/frontend/parser.go`,
-    `compiler/internal/frontend/parser_test.go`
+  - **Evidence:** `compiler/frontend/syntax/parser.go`,
+    `compiler/frontend/syntax/parser_test.go`
 
 - **Rule:** Borrowed returns must originate from caller-visible sources.
-  - **Evidence:** `compiler/internal/semantics/checker.go`,
+  - **Evidence:** `compiler/sema/semantics/checker.go`,
     `compiler/tests/semantics/borrow_copy_test.go`
 
 - **Rule:** Local owned allocation cannot be returned as borrow.
@@ -42,7 +42,7 @@ unknown provenance conservative.
     `compiler/interface.go`
 
 - **Rule:** PLIR preserves borrow/provenance/no-escape facts for safe borrowed views.
-  - **Evidence:** `compiler/internal/plir/plir.go`, `compiler/internal/plir/plir_test.go`
+  - **Evidence:** `compiler/ir/plir/plir.go`, `compiler/ir/plir/plir_test.go`
 
 - **Rule:** Reports expose borrowed-return no-allocation/proof facts and report flags do not change
   semantics.
@@ -52,7 +52,7 @@ unknown provenance conservative.
 
 - `compiler/tests/semantics/borrow_copy_test.go` adds
   `TestBorrowedReturnRejectsUnsafeUnknownProvenance`.
-- `compiler/internal/semantics/checker.go` now rejects explicit borrowed
+- `compiler/sema/semantics/checker.go` now rejects explicit borrowed
   returns whose source collapses to the synthetic `"<borrow>"` marker, with
   diagnostic text:
 
@@ -81,11 +81,11 @@ GREEN/focused evidence:
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run \
   TestBorrowedReturnRejectsUnsafeUnknownProvenance -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/frontend -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/frontend/syntax -run \
   'Borrow|ReturnOwnership' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run \
   'Borrowed|GenerateInterfaceFromSourcePreservesBorrowedReturnContract|RawSliceFromParts' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/plir -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/ir/plir -run \
   'Borrow|RawSliceExternal|RawDerived|VerifierRejects.*Provenance' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run \
   'BuildReportsShowBorrowedReturnNoAllocationAndCopyOwnership|'\
@@ -96,8 +96,8 @@ GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run \
 Relevant package evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/frontend \
-  ./compiler/internal/semantics ./compiler/tests/semantics ./compiler/internal/plir ./compiler \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/frontend/syntax \
+  ./compiler/sema/semantics ./compiler/tests/semantics ./compiler/ir/plir ./compiler \
   -count=1
 ```
 
@@ -106,9 +106,9 @@ Result: pass.
 Final hygiene evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo verify-docs --manifest \
   docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-manifest --manifest \
   docs/generated/manifest.json
 graphify update .
 ```

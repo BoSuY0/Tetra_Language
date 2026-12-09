@@ -104,7 +104,7 @@ diagnostic_widgets_final="widgets remain compatibility helpers and are not the "
 diagnostic_widgets_final+="core final architecture"
 
 go test -buildvcs=false ./compiler/tests/semantics ./tools/validators/surfacemigration \
-  ./tools/cmd/validate-surface-migration-report -run \
+  ./tools/internal/repocmd/validate-surface-migration-report -run \
   'Surface.*Widget|Surface.*Migration|Surface.*Toolkit' -count=1
 
 cat >"$report_path" <<JSON
@@ -175,7 +175,7 @@ cat >"$report_path" <<JSON
       "uses_widgets":true,
       "uses_block":false,
       "uses_morph":false},
-    {"path":"examples/surface_migration_widgets_to_block.tetra",
+    {"path":"examples/apps/surface_migration_widgets_to_block.tetra",
       "kind":"migration",
       "ran":true,
       "pass":true,
@@ -223,7 +223,7 @@ cat >"$report_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-surface-migration-report --report "$report_path"
+go run -buildvcs=false ./tools/cmd/repo validate-surface-migration-report --report "$report_path"
 
 summary_path="$report_dir/surface-migration-gate-summary.json"
 cat >"$summary_path" <<JSON
@@ -253,9 +253,10 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" \
+  --out \
   "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$report_dir/artifact-hashes.json"
 
 echo "Surface migration gate reports: $report_dir"

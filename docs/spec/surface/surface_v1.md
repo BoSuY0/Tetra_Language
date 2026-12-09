@@ -72,7 +72,7 @@ signoff.
 The Surface v1 docs/gate contract is mirrored by
 `scripts/release/surface/contracts/surface-release-v1.json`; for an empty report directory, the
 dry-run plan is
-`go run ./tools/cmd/run-gate --contract scripts/release/surface/contracts/surface-release-v1.json
+`go run ./tools/cmd/repo run-gate --contract scripts/release/surface/contracts/surface-release-v1.json
 --report-dir reports/surface-product-v1 --dry-run --json`.
 The shell gates still produce evidence, and the dry-run path does not execute the gate, prove remote
 CI execution, or promote macOS/Windows runtime support.
@@ -147,12 +147,12 @@ bash scripts/release/surface/visual-gate.sh \
 ```
 
 It runs the Block-system gate and writes `tetra.surface.visual-regression.v1` evidence through
-`tools/cmd/surface-visual-diff` plus `tools/cmd/validate-surface-visual-report`. The report requires
+`tools/internal/repocmd/surface-visual-diff` plus `tools/internal/repocmd/validate-surface-visual-report`. The report requires
 deterministic frame/golden/diff rows, token/theme conformance evidence, layout evidence,
 accessibility evidence, performance evidence, same-commit golden heads, and negative guards for
 screenshot-only, stale-golden, major-drift, missing Block graph, missing layout, missing
 accessibility, and missing performance evidence. The current visual gate covers
-`examples/surface/block_core/surface_block_system.tetra` and the five polished Block-only examples
+`examples/apps/surface/block_core/surface_block_system.tetra` and the five polished Block-only examples
 from `surface-block-examples.json` across headless, linux-x64 real-window, and wasm32-web
 browser-canvas targets. It is visual infrastructure evidence, not a production beauty claim, not a
 GPU renderer claim, and not broad Electron renderer parity.
@@ -164,7 +164,7 @@ Morph capsule/token/recipe evidence, a resolved Morph scene, a Block scene snaps
 stream evidence, real frame artifacts, separate pixel goldens, and product-claim guards before Morph
 can be described as the rendered beauty layer.
 
-The Morph token graph contract is validated by `tools/cmd/validate-surface-token-graph` against
+The Morph token graph contract is validated by `tools/internal/repocmd/validate-surface-token-graph` against
 `docs/spec/surface/surface_token_graph_contract.json`. It requires a single capsule source of truth,
 typed color/space/radius/border/elevation/opacity/typography/ motion/z/assets/density categories,
 explicit namespaces/imports, no global cascade, fixed
@@ -289,8 +289,8 @@ public `Event` value. Text payload bytes are copied by the host into caller-owne
 through `poll_event_text_into`; no borrowed host text lifetime is exposed to user code. The first
 editable TextBox milestone is pure Tetra: focus routing, focused keyboard routing, component-owned
 byte-buffer insertion, caret movement, backspace/delete, and redraw evidence are implemented in
-`examples/surface/runtime/surface_textbox_app.tetra`. The release text-input baseline in
-`examples/surface/release/surface_release_text_input.tetra` adds owned UTF-8 byte-buffer editing,
+`examples/apps/surface/runtime/surface_textbox_app.tetra`. The release text-input baseline in
+`examples/apps/surface/release/surface_release_text_input.tetra` adds owned UTF-8 byte-buffer editing,
 invalid UTF-8 rejection, multiline byte storage, selection copy/paste, host clipboard read/write,
 and IME/composition lifecycle traces. Full String-level IME editing, rich text, bidi shaping,
 grapheme-cluster caret movement, and a String-level `Event.text_input(str)` model remain future
@@ -362,16 +362,16 @@ promoted by later evidence.
 The starter helper module is `lib/core/surface/component.tetra`. It contains plain
 layout/measurement structs and helpers such as `clamp_size`, `inset_rect`, and `center_rect`; it
 does not register magic widget kinds with the compiler. The semantic fixture
-`examples/surface/runtime/surface_component_counter.tetra` demonstrates nested ordinary structs
+`examples/apps/surface/runtime/surface_component_counter.tetra` demonstrates nested ordinary structs
 implementing `measure`, `layout`, `draw`, `event`, `focus`, `text_input`, and `accessibility_role`
 as extension methods. The runtime Surface counter report also records `CounterApp` with `measure`,
 `layout`, `draw`, `event`, `focus`, `text`, and `accessibility` abilities, plus a `CounterButton`
 child component with layout bounds and root-to-child dispatch paths, so the starter runtime evidence
 is tied to the same ordinary-struct component model. The
-`examples/surface/runtime/surface_text_input.tetra` fixture adds a user-defined `TextBox` that owns
+`examples/apps/surface/runtime/surface_text_input.tetra` fixture adds a user-defined `TextBox` that owns
 a `[]u8` text buffer, receives deterministic host text payload bytes through
 `surface_poll_event_text_into`, accepts them in its `text_input` method, and presents a frame
-without any built-in text widget. The `examples/surface/runtime/surface_textbox_app.tetra` runtime
+without any built-in text widget. The `examples/apps/surface/runtime/surface_textbox_app.tetra` runtime
 fixture is the first editable pure-Tetra TextBox layer. It keeps focus in a Tetra `FocusManager`,
 routes clicks to `TextBox`, routes Tab to `SubmitButton`, sends key events only to the focused
 component, inserts host text bytes into component-owned storage, tracks the caret, handles
@@ -385,7 +385,7 @@ caret movement, or a platform accessibility API claim.
 
 ## Component Tree Evidence
 
-`examples/surface/toolkit/surface_tree_app.tetra` adds the experimental component tree milestone.
+`examples/apps/surface/toolkit/surface_tree_app.tetra` adds the experimental component tree milestone.
 The current implementation remains intentionally small, but the app now builds its tree through the
 reusable `lib.core.component` helper API instead of manually assigning structural fields. Tetra code
 owns a `ComponentTree` plus stable `TreeNode` identities; reports still expose stable node IDs, kind
@@ -423,7 +423,7 @@ for this milestone's tree shape.
 
 The app code should not manually write structural fields such as `id`, `parent_id`, `first_child`,
 `child_count`, or future child-index storage. Source-level tests enforce that
-`examples/surface/toolkit/surface_tree_app.tetra` uses `component.tree_add_root`,
+`examples/apps/surface/toolkit/surface_tree_app.tetra` uses `component.tree_add_root`,
 `component.tree_add_child`, `component.tree_layout_column`, `component.tree_layout_row`,
 `component.tree_hit_test`, and `component.tree_build_dispatch_path` while rejecting manual writes to
 those structural fields outside `lib/core/surface/component.tetra`.
@@ -434,7 +434,7 @@ API milestone reports keep the existing `component_tree` block and add a `compon
 {
   "schema": "tetra.surface.component-tree-api.v1",
   "api_level": "builder-layout-dispatch-v1",
-  "source": "examples/surface/toolkit/surface_tree_app.tetra",
+  "source": "examples/apps/surface/toolkit/surface_tree_app.tetra",
   "manual_bookkeeping": false
 }
 ```
@@ -470,7 +470,7 @@ hardened `lib.core.component` tree API. It defines ordinary Tetra structs for `T
 `textbox_text_input`, and `button_key_event`. These helpers are library code, not compiler-known
 widgets. They make no platform-widget, DOM-widget, user-JavaScript, or production-toolkit claim.
 
-`examples/surface/toolkit/surface_toolkit_form.tetra` proves reuse of that module with this shape:
+`examples/apps/surface/toolkit/surface_toolkit_form.tetra` proves reuse of that module with this shape:
 
 ```text
 ToolkitFormApp
@@ -507,7 +507,7 @@ support are claimed.
 
 ## Toolkit Hardening + Reuse v1
 
-`examples/surface/toolkit/surface_toolkit_settings.tetra` extends the experimental toolkit slice
+`examples/apps/surface/toolkit/surface_toolkit_settings.tetra` extends the experimental toolkit slice
 from a single form into a second app shape using the same `lib.core.widgets` module. The toolkit
 remains pure Tetra library code over `lib.core.component`; it is not compiler-known widgets, DOM UI,
 user JavaScript app logic, platform widgets, a reactive framework, a final trait-object component
@@ -533,8 +533,8 @@ ToolkitSettingsApp
 Reports keep `tetra.surface.runtime.v1`, `tetra.surface.component-tree.v1`, and
 `tetra.surface.component-tree-api.v1`, and extend `tetra.surface.toolkit.v1` with
 `toolkit_level = toolkit-reuse-v1`, `reuse_level = multi-form-widget-reuse-v1`, `example_count = 2`,
-sources for both `examples/surface/toolkit/surface_toolkit_form.tetra` and
-`examples/surface/toolkit/surface_toolkit_settings.tetra`, `text_box_count = 2`, `button_count = 2`,
+sources for both `examples/apps/surface/toolkit/surface_toolkit_form.tetra` and
+`examples/apps/surface/toolkit/surface_toolkit_settings.tetra`, `text_box_count = 2`, `button_count = 2`,
 `multi_textbox_evidence:true`, and `multi_form_evidence:true`. The validator requires
 `module = lib.core.widgets`, `experimental:true`, `production_claim:false`,
 `uses_component_tree_api:true`, `manual_bookkeeping:false`, `demo_specific_widget_structs:false`,
@@ -567,7 +567,7 @@ relationships, focus order, reading order, actions, status updates, and snapshot
 only. It does not export to Linux AT-SPI, macOS AX, Windows UI Automation, browser DOM/ARIA
 accessibility, screen readers, or platform widget accessibility hosts.
 
-`examples/surface/toolkit/surface_accessibility_settings.tetra` isolates the milestone with this
+`examples/apps/surface/toolkit/surface_accessibility_settings.tetra` isolates the milestone with this
 shape:
 
 ```text
@@ -642,29 +642,29 @@ rejection for:
 - component type evidence that does not match the reported Tetra source module path;
 - missing `host_evidence` or starter evidence that claims real-window/native input promotion;
 - missing positive `no legacy UI sidecar artifacts` evidence;
-- for `examples/surface/runtime/surface_textbox_app.tetra`, missing click focus, Tab focus routing,
+- for `examples/apps/surface/runtime/surface_textbox_app.tetra`, missing click focus, Tab focus routing,
   keyboard routing to the focused component, text insertion into component-owned storage, caret
   movement, backspace/delete, resize preserving focus, or visible framebuffer update evidence.
-- for `examples/surface/toolkit/surface_tree_app.tetra`, missing `component_tree` evidence, node
+- for `examples/apps/surface/toolkit/surface_tree_app.tetra`, missing `component_tree` evidence, node
   count, parent/child links, layout bounds, draw traversal, root-to-leaf dispatch paths, focus
   traversal, focused TextBox text routing, Button action routing, resize relayout, or visible
   framebuffer update evidence; for API hardening reports, missing `component_tree_api` schema
   `tetra.surface.component-tree-api.v1`, `api_level = builder-layout-dispatch-v1`,
   `manual_bookkeeping:false`, builder, invariant, layout, focus, hit-test, dispatch-path helper
   evidence, or matching source evidence.
-- for `examples/surface/toolkit/surface_toolkit_form.tetra`, missing `toolkit` schema
+- for `examples/apps/surface/toolkit/surface_toolkit_form.tetra`, missing `toolkit` schema
   `tetra.surface.toolkit.v1`, `toolkit_level = minimal-widgets-v1`, `production_claim:false`,
   reusable widget evidence for Panel, Column, Text, TextBox, Row, Button, and StatusText,
   `uses_component_tree_api:true`, `manual_bookkeeping:false`, root-to-leaf Button dispatch paths,
   TextBox edit routing, StatusText transitions, resize relayout, changed frame checksums, or
   rejection of DOM/user-JS/platform-widget/magic-widget claims.
-- for `examples/surface/toolkit/surface_toolkit_settings.tetra`, missing
+- for `examples/apps/surface/toolkit/surface_toolkit_settings.tetra`, missing
   `toolkit_level = toolkit-reuse-v1`, missing `reuse_level = multi-form-widget-reuse-v1`, sources
   for both toolkit examples, two TextBox widgets, two Button widgets, focused-only text routing,
   Save/Reset action evidence, StatusText transitions, resize relayout for both TextBoxes, changed
   frame checksums, or rejection of single-example, demo-local-widget, manual-bookkeeping, Node-only
   browser, DOM/user-JS, or missing-artifact-scan evidence.
-- for `examples/surface/toolkit/surface_accessibility_settings.tetra`, missing `accessibility_tree`
+- for `examples/apps/surface/toolkit/surface_accessibility_settings.tetra`, missing `accessibility_tree`
   schema `tetra.surface.accessibility-tree.v1`, `accessibility_level = metadata-tree-v1`,
   `module = lib.core.accessibility`, `widget_module = lib.core.widgets`, the exact 12-node settings
   tree, label and labelled-by relationships, NameTextBox/EmailTextBox/SaveButton/ ResetButton focus
@@ -733,7 +733,7 @@ presented 400x240 frame checksum.
 The scoped Linux app-shell release report is `surface-linux-x64-release-app-shell.json` with
 `linux_app_shell.schema:"tetra.surface.linux-app-shell.v1"` and
 `app_shell_level:"linux-app-shell-subset-v1"`. It must use
-`examples/surface/toolkit/surface_linux_app_shell_notes.tetra`, real Linux host evidence, two
+`examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra`, real Linux host evidence, two
 presented windows (`notes-main` and `notes-inspector`), lifecycle open/close/ reopen rows, resize
 and DPI rows, pointer/text/resize cursor transitions, clipboard read/write, IME composition
 start/update/commit/cancel, accessibility platform bridge evidence, and host trace artifacts for the
@@ -870,11 +870,11 @@ The headless entrypoint is:
 ```text
 go run ./tools/cmd/surface-runtime-smoke --mode headless --report
 reports/surface/surface-headless.json
-go run ./tools/cmd/validate-surface-runtime --report reports/surface/surface-headless.json
+go run ./tools/cmd/repo validate-surface-runtime --report reports/surface/surface-headless.json
 ```
 
 It emits `tetra.surface.runtime.v1` evidence for the pure-Tetra
-`examples/surface/runtime/surface_counter.tetra` component app, including executable process
+`examples/apps/surface/runtime/surface_counter.tetra` component app, including executable process
 evidence, deterministic host-provided pointer event dispatch, a state transition, component layout
 bounds, root-to-child dispatch paths, and distinct pre-event and post-event RGBA frame checksums.
 Those checksums are SHA-256 over deterministic headless framebuffer bytes before and after the
@@ -928,7 +928,7 @@ records that checksum as frame order 4, and requires a positive
 Surface or native event pump, and its report is marked
 `host_evidence.level:"linux-x64-memfd-starter"` rather than real-window evidence.
 
-The Linux-x64 real-window gate builds `examples/surface/runtime/surface_window_counter.tetra` and
+The Linux-x64 real-window gate builds `examples/apps/surface/runtime/surface_window_counter.tetra` and
 emits `surface-linux-x64-real-window.json`. The pure-Tetra app opens a Surface, presents a
 counter/button frame, consumes click and key events to update state, handles resize by updating
 layout width, consumes a host text payload, presents an updated frame, then consumes close and exits
@@ -939,7 +939,7 @@ click/key/resize/text/close events, records the real-window frame as order 5, an
 evidence is headless, memfd-only, docs-only, build-only, metadata-only, legacy `.ui.*`,
 DOM/web-only, fake, or stale. The companion
 `surface-linux-x64-real-window-text-focus-input-smoke.sh` builds
-`examples/surface/runtime/surface_textbox_app.tetra` and emits
+`examples/apps/surface/runtime/surface_textbox_app.tetra` and emits
 `surface-linux-x64-real-window-text-focus-input.json` with the same real-window promotion level plus
 TextBox focus/text/caret/backspace/delete evidence.
 
@@ -951,7 +951,7 @@ Wayland Surface host process, compiled app-to-host IPC, real pointer/key/close
 events, app-produced frames, and no pre-rendered delivery path.
 
 The Linux-x64 app-shell release gate builds
-`examples/surface/toolkit/surface_linux_app_shell_notes.tetra` and emits
+`examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra` and emits
 `surface-linux-x64-release-app-shell.json`. The report proves scoped multi-window notes app-shell
 behavior on the target host: open/close/reopen lifecycle, two presented windows, resize/DPI/cursor
 traces, clipboard and IME/composition bridge traces, accessibility platform bridge evidence,
@@ -967,7 +967,7 @@ widget UI, Electron/React runtimes, DOM UI, user JavaScript app logic, platform 
 unrestricted filesystem/network access, remote asset fetching, unsupported Electron speed
 comparisons, headless-only evidence, build-only evidence, and docs-only evidence for this subset.
 
-The starter `wasm32-web` Surface slice now builds `examples/surface/runtime/surface_counter.tetra`
+The starter `wasm32-web` Surface slice now builds `examples/apps/surface/runtime/surface_counter.tetra`
 as pure Tetra into `.wasm` plus a compiler-owned `.mjs` bootloader. The wasm module imports only the
 ordinary `tetra_web_v1` console/panic helpers and the strict
 `tetra_surface_host_v1.__tetra_surface_*` Host ABI allowlist; the legacy `.ui.json`, `.ui.web.mjs`,
@@ -978,7 +978,7 @@ minimal text payload copy into caller-owned memory, and an optional compiler-own
 dimensions, stride, pixel length, and SHA-256 checksum from wasm memory without printing to stdout.
 The runtime validator requires that web trace schema for wasm32-web reports, requires the trace
 `wasm_path` to match the reported `.wasm` component artifact, and maps its runner frame orders back
-to the reported Surface frames. The `tools/cmd/validate-wasm-imports` rejects imports outside that
+to the reported Surface frames. The `tools/internal/repocmd/validate-wasm-imports` rejects imports outside that
 allowlist. The `surface-wasm32-web-smoke.sh` gate emits a strict `tetra.surface.runtime.v1` report
 with process, pre/post frame, host-provided event, state-transition, compiler-owned loader,
 import-allowlist, actual presented frame trace, and no-legacy-sidecar evidence. This is still not
@@ -988,7 +988,7 @@ compiler-owned JavaScript boot is not user application logic. The report artifac
 `validate-surface-runtime` can recompute their local SHA-256 and size before accepting the evidence.
 
 The wasm32-web browser canvas/input gate builds
-`examples/surface/runtime/surface_browser_counter.tetra` and runs it in a real Chromium- compatible
+`examples/apps/surface/runtime/surface_browser_counter.tetra` and runs it in a real Chromium- compatible
 browser canvas through `scripts/tools/surface_browser_canvas_host.mjs`, a compiler/smoke-owned host
 runner rather than user JavaScript application logic. The pure-Tetra app opens a Surface, presents
 Tetra-owned RGBA framebuffer bytes to a real `HTMLCanvasElement`, reads the canvas pixels back,
@@ -1003,17 +1003,17 @@ the exact Host ABI import allowlist, hashed `.wasm`, compiler-owned loader, and 
 artifacts, plus the same no-legacy-sidecar scan. Starter Node evidence, DOM-only/user-JS evidence,
 metadata-only evidence, build-only evidence, fake, stale, and legacy `.ui.*` sidecars do not satisfy
 this evidence level. The companion `surface-wasm32-web-browser-canvas-text-focus-input-smoke.sh`
-builds `examples/surface/runtime/surface_textbox_app.tetra`, dispatches real browser pointer,
+builds `examples/apps/surface/runtime/surface_textbox_app.tetra`, dispatches real browser pointer,
 `beforeinput`, ArrowLeft, Backspace, Delete, Tab, Space, and resize events through the
 compiler-owned browser canvas host, and emits
 `surface-wasm32-web-browser-canvas-text-focus-input.json`.
 
 Surface migration fixtures now exist for the legacy metadata examples:
 
-- `examples/surface/migration/surface_migration_ui_web_smoke.tetra`
-- `examples/surface/migration/surface_migration_ui_native_shell_smoke.tetra`
-- `examples/surface/migration/surface_migration_dogfood_web_ui.tetra`
-- `examples/surface/migration/surface_migration_tetra_control_center.tetra`
+- `examples/apps/surface/migration/surface_migration_ui_web_smoke.tetra`
+- `examples/apps/surface/migration/surface_migration_ui_native_shell_smoke.tetra`
+- `examples/apps/surface/migration/surface_migration_dogfood_web_ui.tetra`
+- `examples/apps/surface/migration/surface_migration_tetra_control_center.tetra`
 
 These are migration fixtures for the pure-Tetra object model. They show ordinary struct state,
 `draw`/`event` abilities, synthetic scalar events, and local frame presentation without metadata

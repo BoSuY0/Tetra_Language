@@ -16,7 +16,7 @@ func TestValidateReportAcceptsExecutableLinuxX64Evidence(t *testing.T) {
 func TestValidateReportRejectsThinPaperEvidence(t *testing.T) {
 	raw := []byte(
 		("{\"schema\":\"tetra.actors.distributed-runtime.v1\",\"status\"" +
-			":\"pass\",\"runtime\":\"compiler/internal/actorsrt/distributed" +
+			":\"pass\",\"runtime\":\"compiler/runtime/actorsrt/distributed" +
 			"_runtime.go\",\"cases\":[{\"name\":\"cross-node send/receive\"" +
 			",\"pass\":true},{\"name\":\"failure/cancel/join diagnostics\"," +
 			"\"pass\":true}]}"),

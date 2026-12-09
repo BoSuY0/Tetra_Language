@@ -272,8 +272,8 @@ func TestExactRepeatRequiresEachFact(t *testing.T) {
 
 func TestExactRepeatRefusesEntryLedgerTests(t *testing.T) {
 	for _, id := range []string{
-		"./compiler/internal/entryledger/TestRecord",
-		"./compiler/internal/entryledger/capture/TestCapture",
+		"./compiler/driver/entryledger/TestRecord",
+		"./compiler/driver/entryledger/capture/TestCapture",
 	} {
 		t.Run(id, func(t *testing.T) {
 			x := fixture(t)
@@ -309,7 +309,7 @@ func TestAnchorRules(t *testing.T) {
 			c.LastCold.Tests = map[string]AnchorTest{testID: {Status: "passed", Proof: "N1"}}
 		}, false},
 		{"testkit edit", func(c *Config, e *TestEvidence) {
-			c.ChangedPaths = []string{"compiler/internal/testkit/native.go"}
+			c.ChangedPaths = []string{"compiler/tests/testkit/native.go"}
 			e.Native = true
 		}, false},
 		{"unknown changed files", func(c *Config, e *TestEvidence) {

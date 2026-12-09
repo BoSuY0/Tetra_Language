@@ -47,14 +47,14 @@ report_path="$report_dir/surface-headless-release-text-input.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-release-text-input \
-	--source examples/surface/release/surface_release_text_input.tetra \
+	--source examples/apps/surface/release/surface_release_text_input.tetra \
 	--report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path" --release text-input
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path" --release text-input
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface headless release text-input runtime smoke report: $report_path"
 echo "Surface headless release text-input artifact hashes: $report_dir/artifact-hashes.json"

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeCryptoDigests(t *testing.T) {
@@ -34,7 +34,7 @@ func buildCryptoFixture(t *testing.T, file string) string {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the native crypto fixture uses the Linux x86-64 ABI")
 	}
-	entry := testkit.RepoPath(t, "examples", "stdlib", file)
+	entry := testkit.RepoPath(t, "examples", "cli", "stdlib", file)
 	path := filepath.Join(t.TempDir(), "crypto")
 	opt := compiler.BuildOptions{Jobs: 1, ReleaseOptimize: true}
 	if _, err := compiler.BuildFileWithStatsOpt(entry, path, "linux-x64", opt); err != nil {

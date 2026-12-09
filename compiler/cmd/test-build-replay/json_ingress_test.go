@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"tetra_language/compiler/internal/entryledger"
+	"tetra_language/compiler/driver/entryledger"
 )
 
 func TestReplayWorkerJSONIngress(t *testing.T) {

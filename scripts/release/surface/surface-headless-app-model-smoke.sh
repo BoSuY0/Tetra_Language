@@ -11,7 +11,7 @@ Usage: bash scripts/release/surface/surface-headless-app-model-smoke.sh [--repor
 
 Runs deterministic headless Tetra Surface app-model release smoke.
 The report validates tetra.surface.app-model.v1 explicit command/reducer
-evidence for examples/surface/toolkit/surface_app_model.tetra with navigation, focus scopes,
+evidence for examples/apps/surface/toolkit/surface_app_model.tetra with navigation, focus scopes,
 async cancellation, undo/redo, and no React hooks or DOM event model.
 USAGE
 }
@@ -45,13 +45,13 @@ report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-headless-app-model.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" --mode headless-app-model --source \
-  examples/surface/toolkit/surface_app_model.tetra --report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path" --release app-model
-go run ./tools/cmd/validate-artifact-hashes \
+  examples/apps/surface/toolkit/surface_app_model.tetra --report "$report_path"
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path" --release app-model
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface headless app-model runtime smoke report: $report_path"
 echo "Surface headless app-model artifact hashes: $report_dir/artifact-hashes.json"

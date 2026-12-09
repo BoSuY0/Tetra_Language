@@ -79,12 +79,12 @@ docs/contracts/actors/remote-semantic-outcome.v1.schema.json
 The implementation paths are:
 
 ```text
-compiler/internal/semantics/remoteclosure/**
-compiler/internal/frontend/remote_entry_projection_test.go
+compiler/sema/semantics/remoteclosure/**
+compiler/frontend/syntax/remote_entry_projection_test.go
 tools/cmd/p74-authority/**
 tools/cmd/p74-go-interpreter/**
 scripts/release/v1_0/p74_reference_interpreter.py
-scripts/release/v1_0/replay-remote-semantic-contracts.sh
+scripts/release/replay-remote-semantic-contracts.sh
 ```
 
 Current planning validation additionally consumes:
@@ -93,7 +93,7 @@ Current planning validation additionally consumes:
 docs/contracts/actors/remote-semantic-ir-causal-sources.v2.json
 docs/contracts/actors/remote-semantic-ir-schema-engine.v1.json
 scripts/release/v1_0/p74_exact_draft202012_v1.py
-scripts/release/v1_0/validate-remote-semantic-contracts.py
+scripts/release/validate-remote-semantic-contracts.py
 ```
 
 Those four paths prove only `STRUCTURAL_BASELINE_NONPROMOTABLE`. They apply the

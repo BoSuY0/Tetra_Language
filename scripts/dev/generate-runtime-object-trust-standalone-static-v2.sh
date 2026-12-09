@@ -117,7 +117,7 @@ printf 'var embeddedLinuxX64StandaloneStaticProducerSetDigestV2 [32]byte\n' >> "
 printf 'var embeddedLinuxX64StandaloneStaticDeclarationsV2 %s\n' \
   '[]embeddedDeclarationRecordV1' >> "$source_stub"
 printf '{"Replace":{"%s":"%s"}}\n' \
-  "$repo_root/compiler/internal/runtimeobjecttrust/generated_linux_x64_standalone_static_v2.go" \
+  "$repo_root/compiler/runtime/runtimeobjecttrust/generated_linux_x64_standalone_static.go" \
   "$source_stub" > "$source_view"
 source_view_before="$(sha256sum -- "$source_view" "$source_stub")"
 
@@ -205,11 +205,11 @@ fi
 run_go run -mod=readonly -overlay="$source_view" \
   ./compiler/cmd/generate-runtime-object-trust-standalone-static-v2-internal \
   --target=linux-x64 \
-  --out-go=compiler/internal/runtimeobjecttrust/generated_linux_x64_standalone_static_v2.go \
+  --out-go=compiler/runtime/runtimeobjecttrust/generated_linux_x64_standalone_static.go \
   --inventory=docs/contracts/runtime/runtime-object-trust-manifest.standalone-static.v2.json
 
 sha256sum -- \
-  compiler/internal/runtimeobjecttrust/generated_linux_x64_standalone_static_v2.go \
+  compiler/runtime/runtimeobjecttrust/generated_linux_x64_standalone_static.go \
   docs/contracts/runtime/runtime-object-trust-manifest.standalone-static.v2.json \
   > "$task_dir/generated-outputs.sha256"
 cat "$task_dir/generated-outputs.sha256"

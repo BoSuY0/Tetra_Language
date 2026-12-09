@@ -28,7 +28,7 @@ inspection is the authority for the classifications below.
 
 - **Area:** Effects and policy
   - **Classification:** `implemented`
-  - **Current evidence:** `docs/spec/effects_capabilities_privacy_v1.md` defines canonical effects,
+  - **Current evidence:** `docs/spec/runtime/effects_capabilities_privacy_v1.md` defines canonical effects,
     memory/policy/runtime groups, capability checks, unsafe policy, privacy, and local budget
     semantics.
   - **Boundary:** Budget is deterministic local IR/cross-edge guardrail, not runtime-wide or
@@ -36,21 +36,21 @@ inspection is the authority for the classifications below.
 
 - **Area:** Ownership and lifetimes
   - **Classification:** `implemented`
-  - **Current evidence:** `docs/spec/ownership_v1.md` documents `borrow`, `inout`, `consume`,
+  - **Current evidence:** `docs/spec/runtime/ownership_v1.md` documents `borrow`, `inout`, `consume`,
     resource lifetime tracking, actor/task transfer diagnostics, and conservative branch/loop joins.
   - **Boundary:** It remains a local production slice; formal alias/race proofs and distributed
     actor safety are outside the current guarantee.
 
 - **Area:** Islands
   - **Classification:** `implemented`
-  - **Current evidence:** `docs/spec/islands.md` defines island handles, scoped islands, region
+  - **Current evidence:** `docs/spec/memory/islands.md` defines island handles, scoped islands, region
     typing, bump allocation, bulk free, native runtime paths, and WASM compile-compatible fallback.
   - **Boundary:** Native island paths are in scope; WASM fallback maps to linear heap/no-op free
     behavior and is not equivalent native memory reclamation.
 
 - **Area:** Allocation planner
   - **Classification:** `implemented`
-  - **Current evidence:** `compiler/internal/allocplan` records allocation intent, escape class,
+  - **Current evidence:** `compiler/ir/allocplan` records allocation intent, escape class,
     planned storage, actual lowering storage, runtime path, bytes requested/reserved, allocator
     metadata, and region summaries.
   - **Boundary:** `planned_storage` is not a claim of backend lowering; `actual_lowering_storage` is
@@ -58,7 +58,7 @@ inspection is the authority for the classifications below.
 
 - **Area:** Runtime allocation contracts
   - **Classification:** `implemented`
-  - **Current evidence:** `compiler/internal/runtimeabi/allocation_contract.go`, `small_heap.go`,
+  - **Current evidence:** `compiler/runtime/runtimeabi/allocation_contract.go`, `small_heap.go`,
     and `region_allocator.go` define allocation paths, 16-byte alignment, small-heap size classes,
     64 KiB chunks, per-core small-heap ABI, and region alignment.
   - **Boundary:** The current ABI model does not yet expose a target-neutral `MemoryBackend`
@@ -67,14 +67,14 @@ inspection is the authority for the classifications below.
 - **Area:** Small safe-slice allocator evidence
   - **Classification:** `implemented` plus `report-only`
   - **Current evidence:** `per_core_small_heap` metadata exists in runtime ABI and allocation
-    reports. `tools/cmd/memory-production-smoke` classifies syscall reduction as
+    reports. `tools/internal/repocmd/memory-production-smoke` classifies syscall reduction as
     `allocation_report_estimate`.
   - **Boundary:** The small-heap benchmark is an allocation-report estimate, not RSS, pprof,
     MemStats, `time_v`, or `strace` runtime measurement.
 
 - **Area:** Function temp regions
   - **Classification:** `implemented` when enabled
-  - **Current evidence:** `compiler/internal/allocplan` can report `FunctionTempRegion`, and x64
+  - **Current evidence:** `compiler/ir/allocplan` can report `FunctionTempRegion`, and x64
     core has function-temp region lowering helpers. Tests cover actual lowering when
     `EnableRegionLowering` is enabled and heap fallback when disabled.
   - **Boundary:** The planner must still preserve planned-vs-actual truth; not every temporary or
@@ -89,7 +89,7 @@ inspection is the authority for the classifications below.
 
 - **Area:** RAM contract compiler
   - **Classification:** `implemented` report/gate layer
-  - **Current evidence:** `compiler/internal/ramcontract` defines RAM contract reports, memory
+  - **Current evidence:** `compiler/driver/ramcontract` defines RAM contract reports, memory
     grades, proof summaries, validation pipeline coverage, blockers, placements, intents, escape
     statuses, and validation statuses.
   - **Boundary:** The RAM contract projects compiler-owned facts; it does not reconstruct truth from
@@ -97,8 +97,8 @@ inspection is the authority for the classifications below.
 
 - **Area:** Memory production smoke
   - **Classification:** `implemented` scoped gate
-  - **Current evidence:** `tools/cmd/memory-production-smoke`,
-    `tools/cmd/validate-memory-production`, and `tools/validators/memoryprod` validate
+  - **Current evidence:** `tools/internal/repocmd/memory-production-smoke`,
+    `tools/internal/repocmd/validate-memory-production`, and `tools/validators/memoryprod` validate
     `tetra.memory.production.v1`, classified benchmark evidence, checked examples, fuzz-like memory
     cases, and `ram-measurement.json`.
   - **Boundary:** `ram-measurement.json` currently validates MemStats snapshots or blocked status;
@@ -106,7 +106,7 @@ inspection is the authority for the classifications below.
 
 - **Area:** Current actor runtime
   - **Classification:** `implemented` bounded local runtime
-  - **Current evidence:** `docs/spec/actors.md` and `compiler/internal/actorsrt` document fixed
+  - **Current evidence:** `docs/spec/runtime/actors.md` and `compiler/runtime/actorsrt` document fixed
     actor table, mailbox depth, message pool, checked backpressure, message reclamation, done actor
     behavior, and single-thread cooperative scheduling.
   - **Boundary:** It is not a full production multi-threaded actor runtime, supervision system,
@@ -114,14 +114,14 @@ inspection is the authority for the classifications below.
 
 - **Area:** Actor/task memory boundary checks
   - **Classification:** `implemented` narrow safety slice
-  - **Current evidence:** `compiler/internal/semantics/memory_boundary_handoff.go`, ownership tests,
+  - **Current evidence:** `compiler/sema/semantics/memory_boundary_handoff.go`, ownership tests,
     and actor safety checks reject borrowed/unsafe payloads, stale islands, and use after transfer.
   - **Boundary:** This is checker/runtime-boundary evidence, not a general distributed ownership
     protocol.
 
 - **Area:** Local owned-region typed actor move
   - **Classification:** `implemented` narrow local path
-  - **Current evidence:** `docs/spec/actors.md`, `docs/design/actor_region_transfer.md`, and actor
+  - **Current evidence:** `docs/spec/runtime/actors.md`, `docs/design/actor_region_transfer.md`, and actor
     transfer tests record local `zero_copy_move` rows with `bytes_copied: 0` for owned island-backed
     slice moves.
   - **Boundary:** The zero-copy guarantee is local typed mailbox owned-region evidence only; it is
@@ -134,7 +134,7 @@ inspection is the authority for the classifications below.
   - **Current evidence:** `ram-contract-report.json`, `memory-grade-report.json`,
     `proof-store-summary.json`, `validation-pipeline-coverage.json`, `heap-blockers.json`, and
     `copy-blockers.json` are defined by `docs/design/ram_contract_compiler.md` and
-    `compiler/internal/ramcontract`.
+    `compiler/driver/ramcontract`.
   - **Boundary:** These artifacts explain and gate facts; they are not themselves proof of zero heap
     or performance.
 
@@ -160,7 +160,7 @@ inspection is the authority for the classifications below.
 
 - **Area:** Actor runtime boundary audit
   - **Classification:** `report-only`
-  - **Current evidence:** `compiler/internal/actorsrt/production_boundary.go` validates current
+  - **Current evidence:** `compiler/runtime/actorsrt/production_boundary.go` validates current
     limits, prototype features, acceptance requirements, and full-claim blockers.
   - **Boundary:** The audit enforces nonclaims; it does not promote blocked future requirements.
 
@@ -174,7 +174,7 @@ inspection is the authority for the classifications below.
 
 - **Area:** Scheduler model
   - **Classification:** `prototype-evidence`
-  - **Current evidence:** `compiler/internal/parallelrt/scheduler_model.go` models per-core queues,
+  - **Current evidence:** `compiler/runtime/parallelrt/scheduler_model.go` models per-core queues,
     two-core work stealing, bounded typed mailbox metadata, and zero-copy move stats.
   - **Boundary:** It is design/release evidence, not production multi-threaded actor scheduling
     behavior.
@@ -197,7 +197,7 @@ inspection is the authority for the classifications below.
 
 - **Area:** `ActorMoveRegion`
   - **Classification:** `planned-vocabulary`
-  - **Current evidence:** `compiler/internal/allocplan` and `compiler/internal/ramcontract` know the
+  - **Current evidence:** `compiler/ir/allocplan` and `compiler/driver/ramcontract` know the
     storage class and validation strings.
   - **What vNext must prove:** A real actor-domain runtime transfer must prove ownership movement
     and domain accounting before treating it as implemented.

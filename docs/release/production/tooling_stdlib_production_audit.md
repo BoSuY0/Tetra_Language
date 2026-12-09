@@ -36,7 +36,7 @@ Production-ready daily development for the current profile requires:
 
 ### CLI Contract
 
-- Required artifact or command: `docs/spec/cli_contracts.md`.
+- Required artifact or command: `docs/spec/policy/cli_contracts.md`.
 - Current evidence: contract names the current `v0.4.0` tooling profile.
 - Current evidence: it documents command surface, JSON reports, diagnostics,
   project/workspace commands, Eco workflows, and LSP stdio baseline.
@@ -45,7 +45,7 @@ Production-ready daily development for the current profile requires:
 ### Formatter Gate
 
 - Required artifact or command:
-  `./tetra fmt --check examples lib __rt compiler/selfhostrt`.
+  `./tetra fmt --check examples lib __rt runtime/selfhost`.
 - Current evidence: fresh full gate
   `reports/test-all-20260506-192335/summary.md` step 06 passed.
 - Result: pass.
@@ -54,7 +54,7 @@ Production-ready daily development for the current profile requires:
 
 - Required artifact or command: JSON diagnostic gate and validator tests.
 - Current evidence: fresh full gate step 11 passed.
-- Current evidence: `docs/spec/cli_contracts.md` documents stable diagnostic
+- Current evidence: `docs/spec/policy/cli_contracts.md` documents stable diagnostic
   fields and code families.
 - Result: pass.
 
@@ -82,7 +82,7 @@ Production-ready daily development for the current profile requires:
 ### Project And Workspace
 
 - Required artifact or command: CLI contract plus Go/tool validators.
-- Current evidence: `docs/spec/cli_contracts.md` documents project and workspace
+- Current evidence: `docs/spec/policy/cli_contracts.md` documents project and workspace
   commands.
 - Current evidence: full gate step 01 runs all CLI/tool Go tests.
 - Result: pass.
@@ -160,7 +160,7 @@ Production-ready daily development for the current profile requires:
 ### Compatibility Policy
 
 - Required artifact or command:
-  `docs/spec/stdlib_naming_versioning.md`; experimental mirrors.
+  `docs/spec/standard_library/stdlib_naming_versioning.md`; experimental mirrors.
 - Current evidence: stable names and compatibility mirror expectations are
   documented.
 - Current evidence: `lib.experimental.*` mirrors forward stable callers to
@@ -201,7 +201,7 @@ Focused readiness gate:
 go run ./tools/cmd/validate-tooling-stdlib-readiness \
   --features /tmp/tetra-tooling-stdlib-features.json \
   --stdlib-docs docs/spec/stdlib.md \
-  --cli-contracts docs/spec/cli_contracts.md
+  --cli-contracts docs/spec/policy/cli_contracts.md
 ```
 
 Result: pass.
@@ -209,8 +209,8 @@ Result: pass.
 Docs and manifest gates:
 
 ```sh
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 Result: pass.

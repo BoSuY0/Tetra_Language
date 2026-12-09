@@ -18,7 +18,7 @@ compatibility or approve that profile.
 code and canonical executable owner, budget and lifecycle accounting (lines 27–84). The current
 ledger constructor requires the `domain:process` process root without a parent. Its topology
 validator requires other non-process rows to have a parent; the available kinds do not include a Web
-instance or provider session (`compiler/internal/runtimeabi/memory_domain_ledger.go:42–59,288–317`;
+instance or provider session (`compiler/runtime/runtimeabi/memory_domain_ledger.go:42–59,288–317`;
 `memory_domain.go:8–17,239–249,307–318`). [Memory Domains
 vNext](../../spec/memory/memory_domains_vnext.md), lines 9–45, treats these as target-neutral
 accounting terms, not authority to turn a browser, native Root, or a report label into a Web
@@ -29,7 +29,7 @@ Ordinary `Allocate` increases current and peak, and `Free` decreases current. Th
 an already closed row (`memory_domain.go:282–297`; `memory_domain_ledger.go:100–161,364–376`). Web
 reserve/commit are backed only by combined linear growth today. Decommit, release, trim and
 footprint are unsupported ([Memory Core v2](../../spec/memory/memory_core_v2.md), lines 104–118;
-`compiler/internal/runtimeabi/memory_backend.go:572–591`). A fixed defined initial page is real
+`compiler/runtime/runtimeabi/memory_backend.go:572–591`). A fixed defined initial page is real
 storage but does not execute growth. Charging live bytes to a generic child with zero committed
 bytes fails; assigning it 65,536 committed bytes to satisfy the check invents an event and would
 still prevent its `Close` after retirement.

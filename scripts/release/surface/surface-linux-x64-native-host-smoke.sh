@@ -2,7 +2,7 @@
 set -euo pipefail
 
 report_dir=""
-source_path="examples/surface/runtime/surface_window_counter.tetra"
+source_path="examples/apps/surface/runtime/surface_window_counter.tetra"
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -65,7 +65,7 @@ TETRA_SURFACE_HOST_BIN="$host_bin" \
 app_exit=$?
 set -e
 
-go run -buildvcs=false ./tools/cmd/surface-native-host-report \
+go run -buildvcs=false ./tools/cmd/repo surface-native-host-report \
 	--report "$runtime_report" \
 	--source "$source_path" \
 	--artifact-dir "$artifact_dir" \
@@ -78,16 +78,16 @@ go run -buildvcs=false ./tools/cmd/surface-native-host-report \
 	--app-command "$app_bin --surface-host wayland" \
 	--host-command "$host_bin --backend wayland --socket <private> --report $host_report"
 
-go run -buildvcs=false ./tools/cmd/validate-surface-runtime \
+go run -buildvcs=false ./tools/cmd/repo validate-surface-runtime \
 	--release linux-x64-native-host \
 	--report "$runtime_report"
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$artifact_hashes"
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes \
 	--manifest "$artifact_hashes"
 
 echo "Surface linux-x64 native host runtime report: $runtime_report"

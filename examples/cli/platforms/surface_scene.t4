@@ -1,0 +1,72 @@
+module examples.cli.platforms.surface_scene
+
+import lib.core.scene as scene
+import lib.core.string as text
+import lib.core.surface_gpu as gpu
+import lib.core.surface_renderer as cpu
+import lib.surface.canvas as canvas
+
+func main() -> i32
+uses alloc, io, mem, surface:
+    var title = text.new()
+    if !text.push_str(title, "Tetra Surface scene"):
+        return 1
+    let window = canvas.open_scene(1i64, title, 160, 96)
+    if !canvas.is_open(window):
+        return 2
+    var words = core.make_i32(128)
+    var spans = core.make_i32(8)
+    var list = scene.display_list_init(words, spans)
+    if scene.display_list_begin(list, 1) != scene.error_ok():
+        return 3
+    let bg = scene.display_list_append(
+        list,
+        scene.display_op_fill_rect(),
+        scene.ref_none(),
+        0,
+        0,
+        160 * 64,
+        96 * 64,
+        18,
+        25,
+        39,
+        255
+    )
+    let rounded = scene.display_list_append_payload(
+        list,
+        scene.display_op_fill_rrect(),
+        scene.ref_none(),
+        13,
+        16 * 64,
+        16 * 64,
+        128 * 64,
+        64 * 64,
+        1,
+        48,
+        166,
+        205,
+        255,
+        12 * 64,
+        12 * 64,
+        12 * 64,
+        12 * 64,
+        0
+    )
+    if bg != scene.error_ok() || rounded != scene.error_ok():
+        return 4
+    if scene.display_list_commit(list) != scene.error_ok():
+        return 5
+    var empty_entries = core.make_i32(0)
+    var empty_pixels = core.make_u8(0)
+    let resources = cpu.glyph_mask_table(empty_entries, empty_pixels, 0)
+    let command_capacity = 3 + gpu.mixed_command_limit() * 11 + gpu.mixed_resource_word_limit()
+    var commands = core.make_i32(command_capacity)
+    var resource_packet = core.make_i32(gpu.mixed_resource_word_limit())
+    var count: Int = 0
+    if gpu.pack_display_list_vulkan(list, resources, commands, resource_packet, 160, 96, count) !=
+       0:
+        return 6
+    for _ in 0..<4:
+        if canvas.present_scene_words(window, commands, count) != 0:
+            return 7
+    return 0

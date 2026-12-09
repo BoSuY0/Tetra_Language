@@ -1,0 +1,44 @@
+module examples.cli.core.memory.core_memory_negative_length_smoke
+
+import lib.core.memory as memory
+
+func run_with_raw_memory() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let mem: cap.mem = core.cap_mem()
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(mem)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 16),
+            raw_allocator_1,
+            mem
+        )
+        let src: ptr = core.borrow_raw(raw_allocation_1)
+        let raw_allocator_2: raw.Allocator = core.memrt_allocator(mem)
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 4, alignment: 16),
+            raw_allocator_2,
+            mem
+        )
+        let dst: ptr = core.borrow_raw(raw_allocation_2)
+        let memset_status: Int = memory.memset_raw_u8(raw_allocation_2, 0, 0 - 1, mem)
+        let memcpy_status: Int = memory.memcpy_raw_u8(
+            raw_allocation_2,
+            raw_allocation_1,
+            0 - 1,
+            mem
+        )
+        if memset_status == 2:
+            if memcpy_status == 2:
+                return 2
+        return 1
+    return 1
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

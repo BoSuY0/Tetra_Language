@@ -72,7 +72,7 @@ GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run 'P24RuntimeHar
 Relevant package gates:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/runtimeabi \
-  ./compiler/internal/parallelrt ./compiler/internal/actorsrt ./compiler/internal/httprt \
-  ./compiler/internal/pgrt -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/runtimeabi \
+  ./compiler/runtime/parallelrt ./compiler/runtime/actorsrt ./compiler/runtime/httprt \
+  ./compiler/runtime/pgrt -count=1
 ```

@@ -80,8 +80,8 @@ added_input=docs/architecture/surface_execution_and_evidence_v1.md
 added_input=docs/architecture/surface_persistent_worker_production_integration_successor_v1.md
 added_output=compiler
 focused_command_1=go test -buildvcs=false ./compiler -run SurfacePersistentKernel -count=1
-focused_command_2=go test -buildvcs=false ./compiler/internal/buildruntime/execkernel -run SurfacePersistent|SurfaceDispatch -count=1
-focused_command_3=go test -buildvcs=false ./compiler/internal/surfaceplan -run Persistent|Scratch -count=1
+focused_command_2=go test -buildvcs=false ./compiler/runtime/buildruntime/execkernel -run SurfacePersistent|SurfaceDispatch -count=1
+focused_command_3=go test -buildvcs=false ./compiler/sema/surfaceplan -run Persistent|Scratch -count=1
 invalidation_source=V1-044#implementation
 prior_bootstrap_trust_reusable=true
 prior_product_implementation_reusable_outside_invalidation=true

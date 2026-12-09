@@ -3,8 +3,8 @@ package compiler_test
 import (
 	"testing"
 
-	"tetra_language/compiler/internal/testkit"
 	"tetra_language/compiler/tests/ownership/testhelpers"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestOwnershipRejectsBorrowEscapeViaInoutAssignment(t *testing.T) {

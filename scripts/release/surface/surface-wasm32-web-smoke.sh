@@ -46,14 +46,14 @@ report_path="$report_dir/surface-wasm32-web.json"
 wasm_path="$report_dir/surface-wasm32-web-artifacts/surface-counter.wasm"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" --mode wasm32-web \
-  --source examples/surface/runtime/surface_counter.tetra --report "$report_path"
-go run ./tools/cmd/validate-wasm-imports --target wasm32-web "$wasm_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+  --source examples/apps/surface/runtime/surface_counter.tetra --report "$report_path"
+go run ./tools/cmd/repo validate-wasm-imports --target wasm32-web "$wasm_path"
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface wasm32-web runtime smoke report: $report_path"
 echo "Surface wasm32-web artifact hashes: $report_dir/artifact-hashes.json"

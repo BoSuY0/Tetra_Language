@@ -22,13 +22,13 @@ template text, stale report directories, or command names without outcomes do
 not close the row.
 
 - **Item:** Unsafe builtins inventory is current
-  - **Evidence source:** `docs/spec/unsafe.md`
-  - **Command:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+  - **Evidence source:** `docs/spec/runtime/unsafe.md`
+  - **Command:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
   - **Required evidence fields:** commit, command exit code, docs verifier output, reviewer/date
 
 - **Item:** Capability boundary map is current
-  - **Evidence source:** `docs/spec/capabilities.md`; `docs/spec/effects_capabilities_privacy_v1.md`
-  - **Command:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+  - **Evidence source:** `docs/spec/runtime/capabilities.md`; `docs/spec/runtime/effects_capabilities_privacy_v1.md`
+  - **Command:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
   - **Required evidence fields:** commit, command exit code, cited docs paths, reviewer/date
 
 - **Item:** Safe/unsafe boundary tests pass
@@ -44,34 +44,34 @@ not close the row.
     any
 
 - **Item:** Eco package trust threat model is reviewed
-  - **Evidence source:** `docs/spec/eco_publishing_v1.md`
-  - **Command:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+  - **Evidence source:** `docs/spec/policy/eco_publishing_v1.md`
+  - **Command:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
   - **Required evidence fields:** commit, command exit code, accepted trust boundary decision,
     reviewer/date
 
 - **Item:** WASM/WASI/web host threat model is reviewed
   - **Evidence source:** `docs/backend/wasm_backend_plan.md`; `docs/user/wasm_ui_guide.md`
-  - **Command:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+  - **Command:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
   - **Required evidence fields:** commit, command exit code, WASI report path, web UI report path,
     reviewer/date
 
 - **Item:** Privacy/consent/resource-budget release decision is reviewed
-  - **Evidence source:** `docs/spec/effects_capabilities_privacy_v1.md`;
+  - **Evidence source:** `docs/spec/runtime/effects_capabilities_privacy_v1.md`;
     `docs/spec/flow/v1_scope.md`
   - **Command:** `go test ./compiler/... -run 'Privacy|Consent|Budget|Effect' -count=1`; `go run
-    ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+    ./tools/internal/repocmd/verify-docs --manifest docs/generated/manifest.json`
   - **Required evidence fields:** commit, both exit codes, resource-budget decision, reviewer/date
 
 - **Item:** Named reviewer signoff validates
   - **Evidence source:** release report directory
-  - **Command:** `bash scripts/release/v1_0/security-review.sh --signoff
+  - **Command:** `bash scripts/release/security-review.sh --signoff
     REPORT_DIR/artifacts/security-review.md`
   - **Required evidence fields:** reviewer identity, report directory, commit, command exit code,
     accepted residual risks
 
 - **Item:** Signoff lists release artifact hashes
   - **Evidence source:** `REPORT_DIR/artifacts/security-review.md`
-  - **Command:** `bash scripts/release/v1_0/security-review.sh --signoff
+  - **Command:** `bash scripts/release/security-review.sh --signoff
     REPORT_DIR/artifacts/security-review.md`
   - **Required evidence fields:** artifact file name, `sha256:<64 lowercase hex chars>`, command
     exit code

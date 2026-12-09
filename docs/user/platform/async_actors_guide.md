@@ -13,11 +13,11 @@ The current async function baseline is checked synchronous lowering, not an inde
 scheduler guarantee. Compiler coverage verifies async parsing, `await` checking/lowering, rejection
 of `await` outside async functions, and linux/amd64 build/run coverage for the tracked examples.
 
-`examples/async/async_smoke.tetra` is in the native linux-x64 smoke profile and exits 42. That smoke
+`examples/actors/async/async_smoke.tetra` is in the native linux-x64 smoke profile and exits 42. That smoke
 proves the file is accepted, lowered, linked, and runnable; its `main` currently returns 42
 directly, so it does not execute the example `caller()`/`await answer()` path at runtime.
 
-`examples/async/core_async_smoke.tetra` is aligned with the current stable stdlib example for
+`examples/actors/async/core_async_smoke.tetra` is aligned with the current stable stdlib example for
 `lib.core.async`: it imports the stable module, defines `core_async_probe()` with
 `await async_lib.pair_sum(20, 22)`, and `pair_sum` itself awaits `ready(lhs)` and `ready(rhs)`. The
 current linux-x64 smoke list marks this example as excluded from the default profile. Its present
@@ -26,7 +26,7 @@ entrypoint returns through `select_or(42, 0)`, so this is still not proof of run
 `pair_sum`/`ready`.
 
 Target reports must keep this boundary explicit. Native linux-x64 smoke can be treated as runtime
-evidence for `examples/async/async_smoke.tetra` as described above. macos-x64, windows-x64,
+evidence for `examples/actors/async/async_smoke.tetra` as described above. macos-x64, windows-x64,
 wasm32-wasi, and wasm32-web smoke reports are build-only unless a target-specific runner/browser
 gate records real execution.
 
@@ -36,19 +36,19 @@ The v1.0 scope requires the release task ABI to be documented and tested before 
 label. If a task feature is still described as an MVP or planned feature in the specs, treat it as a
 limited baseline until release gate evidence says otherwise.
 
-The release-covered task smokes are `examples/tasks/task_smoke.tetra`,
-`examples/tasks/task_sleep_deadline_smoke.tetra`, `examples/tasks/task_join_wait_smoke.tetra`, and
-`examples/tasks/task_group_cancel_smoke.tetra`, plus
-`examples/tasks/task_group_lifecycle_smoke.tetra` for task group status/close lifecycle coverage.
-`examples/tasks/task_group_cancel_smoke.tetra` proves the narrow cooperative
+The release-covered task smokes are `examples/actors/tasks/task_smoke.tetra`,
+`examples/actors/tasks/task_sleep_deadline_smoke.tetra`, `examples/actors/tasks/task_join_wait_smoke.tetra`, and
+`examples/actors/tasks/task_group_cancel_smoke.tetra`, plus
+`examples/actors/tasks/task_group_lifecycle_smoke.tetra` for task group status/close lifecycle coverage.
+`examples/actors/tasks/task_group_cancel_smoke.tetra` proves the narrow cooperative
 `core.task_group_cancel` behavior where cancel wakes a sleeping child before its timer and
 `core.task_join_result_i32` reports cancellation error `1`.
-`examples/tasks/task_group_lifecycle_smoke.tetra` covers the release-visible open -> spawn/join ->
+`examples/actors/tasks/task_group_lifecycle_smoke.tetra` covers the release-visible open -> spawn/join ->
 close/status path plus canceled-group close behavior.
-`examples/async/deadline_aware_waits_smoke.tetra` covers absolute sleeps, bounded joins, and timed
-actor receive in one native smoke. `examples/async/wait_composition_smoke.tetra` covers nonblocking
+`examples/actors/async/deadline_aware_waits_smoke.tetra` covers absolute sleeps, bounded joins, and timed
+actor receive in one native smoke. `examples/actors/async/wait_composition_smoke.tetra` covers nonblocking
 task poll, explicit yield, timer readiness, tagged receive deadlines, and the first task/timer
-select surface. Bounded stress evidence is `examples/tasks/task_bounded_stress.tetra`. These use the
+select surface. Bounded stress evidence is `examples/actors/tasks/task_bounded_stress.tetra`. These use the
 cooperative `task.i32` runtime path and require `uses runtime`.
 
 The current cancellation matrix is scoped. Task-group cancellation wakes `core.recv_until`,
@@ -131,7 +131,7 @@ actors. That evidence is a scoped fairness/starvation boundary for the current r
 preemptive or production multi-threaded scheduler guarantee.
 
 The P6.3 per-core scheduler work is currently a checked prototype model in
-`compiler/internal/parallelrt`, validated by the parallel production smoke report. It covers
+`compiler/runtime/parallelrt`, validated by the parallel production smoke report. It covers
 single-core compatibility, two-core work stealing, bounded typed mailboxes, and actor transfer
 benchmark rows, but it does not claim a general production actor runtime or production
 multi-threaded scheduler.
@@ -155,7 +155,7 @@ evidence is required.
 `tools/cmd/validate-actor-transport` exists for release evidence around the transport shape. It
 validates a `tetra.actors.transport.v1` JSON envelope/trace/hash report, but distributed actor
 runtime support is proven by `scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh` plus
-`tools/cmd/validate-distributed-actor-runtime`. The distributed runtime report must carry
+`tools/internal/repocmd/validate-distributed-actor-runtime`. The distributed runtime report must carry
 same-commit `git_head`, `artifact_hashes`, ordered frame evidence, and explicit nonclaims for
 cluster membership, reconnect/retry production, and non-Linux distributed actor runtime support.
 
@@ -195,7 +195,7 @@ linking.
 go test ./compiler/... ./cli/... -run \
   "Async|Await|Task|Actor|Actors|Runtime|Selfhost|ABI|Ownership|Stress" -count=1
 go test ./compiler -run "Plan250Safety|Plan250Runtime|Plan250Link" -count=1
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ./tetra smoke --target linux-x64 --run=true --report /tmp/tetra-actors-smoke.json
 bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir \
   /tmp/tetra-distributed-actors

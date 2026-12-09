@@ -24,7 +24,7 @@ and are not release evidence.
 
 Exact repository-code input bytes at adjudication were:
 
-- `compiler/internal/actorsrt/actorsrt_core.go`:
+- `compiler/runtime/actorsrt/actorsrt_core.go`:
   `09e155e55a1e3b1a0f1ac2f533538f7e1191138194faaf756addbb083338bf40`;
 - `compiler/actorwire/frame.go`:
   `1b543c2610ca83fcc3911ae44517b52b2d7ac166ea12f9672c7d851c0bf1123e`;
@@ -156,7 +156,7 @@ Affected modules and contracts are:
   broker;
 - `cli/internal/actornet` non-shipped Go oracle, control launcher and shared
   golden-corpus consumer only;
-- `compiler/internal/actorsrt` route resolution and remote-send completion;
+- `compiler/runtime/actorsrt` route resolution and remote-send completion;
 - `compiler/actorwire` generated v1 codec;
 - TD-002 Kernel reactor and fd-capability contracts;
 - TD-005 Actor ownership, mailbox, system-lane and resource contracts;

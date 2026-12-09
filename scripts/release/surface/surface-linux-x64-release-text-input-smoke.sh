@@ -10,7 +10,7 @@ usage() {
 Usage: bash scripts/release/surface/surface-linux-x64-release-text-input-smoke.sh [--report-dir DIR]
 
 Runs the linux-x64 Tetra Surface release text-input smoke.
-The gate builds examples/surface/release/surface_release_text_input.tetra, records real-window
+The gate builds examples/apps/surface/release/surface_release_text_input.tetra, records real-window
 RGBA/native-input evidence for the text-input path, and writes a strict
 tetra.surface.text-input.v1 production baseline report without claiming full
 platform clipboard or platform IME completion.
@@ -47,14 +47,14 @@ report_path="$report_dir/surface-linux-x64-release-text-input.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode linux-x64-release-text-input \
-	--source examples/surface/release/surface_release_text_input.tetra \
+	--source examples/apps/surface/release/surface_release_text_input.tetra \
 	--report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path" --release surface-v1
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path" --release surface-v1
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface linux-x64 release text-input runtime smoke report: $report_path"
 echo "Surface linux-x64 release text-input artifact hashes: $report_dir/artifact-hashes.json"

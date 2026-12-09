@@ -47,7 +47,7 @@ func TestSealedSample(t *testing.T) {
 	old, body, outer := readSource("sample-old"), readSource("sample-body"), readSource("sample-outer")
 	changed, err := maps.ChangedFunctions(old, body)
 	if err != nil || len(changed) != 1 ||
-		!strings.HasPrefix(changed[0], "compiler/internal/cache/cache.go:") {
+		!strings.HasPrefix(changed[0], "compiler/driver/cache/cache.go:") {
 		t.Fatalf("body edit: %v, %v", changed, err)
 	}
 	if _, err := maps.ChangedFunctions(old, outer); err == nil {
@@ -57,7 +57,7 @@ func TestSealedSample(t *testing.T) {
 		"TestCompilerCacheABIVersionDocumentsActorRefAndMemoryCallABIV3",
 		"TestCacheKeyIncludesCompilerVersion",
 	} {
-		id := "./compiler/internal/cache/" + name
+		id := "./compiler/driver/cache/" + name
 		profilePath := filepath.Join(root, "log", "sample", fmt.Sprintf("old-cover-%d.cover", index))
 		profile, err := os.Open(profilePath)
 		if err != nil {

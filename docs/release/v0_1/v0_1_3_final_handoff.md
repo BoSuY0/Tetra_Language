@@ -21,11 +21,11 @@ Version: `v0.1.3`
 
 ## Fresh Verification
 
-- `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`:
+- `go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json`:
   pass.
-- `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`:
+- `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`:
   pass.
-- `go run ./tools/cmd/validate-artifact-hashes --manifest docs/generated/v1_0/artifact-hashes.json`:
+- `go run ./tools/cmd/repo validate-artifact-hashes --manifest docs/generated/v1_0/artifact-hashes.json`:
   pass.
 - `go test ./compiler/... ./cli/... ./tools/... -count=1`:
   pass.
@@ -34,7 +34,7 @@ Version: `v0.1.3`
 - `TETRA_SECURITY_REVIEW_SIGNOFF=reports/codex-current-security-review.md bash
   scripts/release/v0_1_3/gate.sh --report-dir reports/codex-v0_1_3-post-bump-release-gate-2`:
   pass, 33 release-gate checks.
-- `go run ./tools/cmd/validate-release-state --format=text --report-dir
+- `go run ./tools/cmd/repo validate-release-state --format=text --report-dir
   reports/codex-v0_1_3-post-bump-release-gate-2`:
   pass, `36` required artifacts, `0` missing artifacts, artifact hash manifest
   valid.
@@ -44,9 +44,9 @@ Version: `v0.1.3`
 
 - `scripts/release/v0_1_3/gate.sh` archives the external `security-review.md`
   signoff into the release evidence artifacts before hashing the archive.
-- `scripts/release/v1_0/security-review.sh` validates the signoff against the
+- `scripts/release/security-review.sh` validates the signoff against the
   current repository version and exact commit under review.
-- `tools/cmd/validate-release-state` now rejects stale release summaries with
+- `tools/internal/repocmd/validate-release-state` now rejects stale release summaries with
   fewer than `33` steps and validates the tracked artifact hash manifest.
 - `docs/generated/v1_0` is a tracked compatibility snapshot of reviewed
   release evidence. The exact final signoff and release-state audit must be

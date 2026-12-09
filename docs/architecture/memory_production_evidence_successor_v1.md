@@ -42,17 +42,17 @@ not convert the legacy Surface release scripts into Surface 2 evidence.
 
 The reviewed decisive sources have these exact SHA-256 values:
 
-- `cli/cmd/tetra/tetra_lsp_smoke.go`:
+- `cli/internal/cmd/tetra_lsp_smoke.go`:
   `20159b6f8757b8b94764de70f17940c85f8d5adc044fe242ae469bf2a284a967`
-- `compiler/internal/memoryfacts/fromplir/from_plir_unsafe.go`:
+- `compiler/ir/memoryfacts/fromplir/from_plir_unsafe.go`:
   `df2206a1d26f57bdc313e25d7275609bcc2b6b98131e3230fa0eab5978897fc0`
-- `compiler/internal/plir/plir_memory.go`:
+- `compiler/ir/plir/plir_memory.go`:
   `5b15d3d388f8aeff3b77a104874a87002d6ca676a9963af53364d14be63f3ac1`
 - `scripts/release/post_v0_4/memory-island-proof-gate.sh`:
   `c6441b48ba8c6a04bc68be6fb987c7243b39ec1a90c479198f11e78af38d8af4`
 - `scripts/release/post_v0_4/memory-production-linux-x64-smoke/helpers.sh`:
   `578244b968f8311c02a6450384fd04364d3f18346ee5ff7df2dbbae101d906e9`
-- `tools/cmd/memory-production-smoke/sources.go`:
+- `tools/internal/repocmd/memory-production-smoke/sources.go`:
   `f049e800bc66eaeb291429327d2c04849d888a8a1528f4610cb3bb98994da749`
 - `tools/internal/islandsdebugcontract/overflow.go`:
   `f5a6ea99ad89f7518246279f40dc54835189246cb3c82623024fea98a1e5126f`

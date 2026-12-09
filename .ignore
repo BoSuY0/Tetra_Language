@@ -1,5 +1,2 @@
-# Read by ripgrep (and tools built on it), not by git. Versioned generated snapshots:
-# about 170 copies per family, ~12 GB tracked. Search one by explicit path,
-# or pass --no-ignore-dot to include them.
-/docs/contracts/release/*.v[0-9]*.json
-!/docs/contracts/release/*.schema.json
+# Keep local copies of archived release output out of searches.
+/docs/contracts/release/

@@ -10,23 +10,26 @@ import (
 )
 
 func TestScalarArithmeticExample(t *testing.T) {
-	runCoreLanguageExample(t, filepath.Join("examples", "numerics", "scalar_arithmetic.tetra"))
+	runCoreLanguageExample(t, filepath.Join("examples", "cli", "numerics", "scalar_arithmetic.tetra"))
 }
 
 func TestPackedHeaderExample(t *testing.T) {
-	runCoreLanguageExample(t, filepath.Join("examples", "network", "ipv4_tcp_header.tetra"))
+	runCoreLanguageExample(
+		t,
+		filepath.Join("examples", "services", "network", "ipv4_tcp_header.tetra"),
+	)
 }
 
 func TestGenericValuesExample(t *testing.T) {
-	runCoreLanguageExample(t, filepath.Join("examples", "generics", "generic_values.tetra"))
+	runCoreLanguageExample(t, filepath.Join("examples", "cli", "generics", "generic_values.tetra"))
 }
 
 func TestRingBufferExample(t *testing.T) {
-	runCoreLanguageExample(t, "examples/generics/ring_buffer.tetra")
+	runCoreLanguageExample(t, "examples/cli/generics/ring_buffer.tetra")
 }
 
 func TestCoreValuesExample(t *testing.T) {
-	runCoreLanguageExample(t, "examples/flow/core_values.tetra")
+	runCoreLanguageExample(t, "examples/cli/flow/core_values.tetra")
 }
 
 func runCoreLanguageExample(t *testing.T, example string) {

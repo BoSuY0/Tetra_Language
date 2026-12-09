@@ -119,11 +119,11 @@ func validateIdentity(report Report) []string {
 			),
 		)
 	}
-	if report.Producer != "tools/cmd/validate-surface-renderer-report" {
+	if report.Producer != "tools/internal/repocmd/validate-surface-renderer-report" {
 		issues = append(
 			issues,
 			fmt.Sprintf(
-				"producer is %q, want tools/cmd/validate-surface-renderer-report",
+				"producer is %q, want tools/internal/repocmd/validate-surface-renderer-report",
 				report.Producer,
 			),
 		)

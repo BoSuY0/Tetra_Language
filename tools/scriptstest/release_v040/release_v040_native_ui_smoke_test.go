@@ -24,8 +24,8 @@ func TestReleaseV040NativeUISmokeScriptRunsExecutableValidator(t *testing.T) {
 	for _, want := range []string{
 		"Usage: bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh [--report-dir DIR]",
 		`native-ui-linux-x64.json`,
-		`go run ./tools/cmd/native-ui-runtime-smoke`,
-		`go run ./tools/cmd/validate-native-ui-runtime`,
+		`go run ./tools/cmd/repo native-ui-runtime-smoke`,
+		`go run ./tools/cmd/repo validate-native-ui-runtime`,
 		`tetra.ui.native-runtime.v1`,
 	} {
 		if !strings.Contains(text, want) {

@@ -31,13 +31,13 @@ Morph v1 is validated by `tetra.surface.morph.v1` reports inside the normal
 
 - library: `lib/core/morph/morph.tetra`
 - examples:
-  - `examples/surface/morph_core/surface_morph_command_palette.tetra`
-  - `examples/surface/morph_core/surface_morph_project_dashboard.tetra`
-  - `examples/surface/morph_core/surface_morph_settings.tetra`
-  - `examples/surface/morph_core/surface_morph_editor_shell.tetra`
-  - `examples/surface/morph_core/surface_morph_glass_panel.tetra`
-  - `examples/surface/morph_core/surface_morph_studio_shell.tetra`
-- report validator: `tools/cmd/validate-surface-morph-report`
+  - `examples/apps/surface/morph_core/surface_morph_command_palette.tetra`
+  - `examples/apps/surface/morph_core/surface_morph_project_dashboard.tetra`
+  - `examples/apps/surface/morph_core/surface_morph_settings.tetra`
+  - `examples/apps/surface/morph_core/surface_morph_editor_shell.tetra`
+  - `examples/apps/surface/morph_core/surface_morph_glass_panel.tetra`
+  - `examples/apps/surface/morph_core/surface_morph_studio_shell.tetra`
+- report validator: `tools/internal/repocmd/validate-surface-morph-report`
 - gate: `scripts/release/surface/morph-gate.sh`
 
 The gate requires deterministic headless evidence, same-commit validation, a Block System evidence
@@ -114,10 +114,10 @@ bash scripts/release/surface/morph-gate.sh \
 For one report:
 
 ```sh
-go run ./tools/cmd/validate-surface-morph-report \
+go run ./tools/cmd/repo validate-surface-morph-report \
   --report reports/surface-morph/headless/surface-headless-morph.json
 
-go run ./tools/cmd/validate-surface-token-graph \
+go run ./tools/cmd/repo validate-surface-token-graph \
   --contract docs/spec/surface/surface_token_graph_contract.json \
   --report reports/surface-morph/headless/surface-headless-morph.json \
   --root .

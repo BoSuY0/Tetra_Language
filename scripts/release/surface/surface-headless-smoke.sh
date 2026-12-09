@@ -42,13 +42,13 @@ report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-headless.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" --mode headless \
-  --source examples/surface/runtime/surface_counter.tetra --report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+  --source examples/apps/surface/runtime/surface_counter.tetra --report "$report_path"
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface headless runtime smoke report: $report_path"
 echo "Surface headless artifact hashes: $report_dir/artifact-hashes.json"

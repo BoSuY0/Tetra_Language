@@ -12,7 +12,7 @@ Usage: bash scripts/release/surface/surface-headless-component-tree-api-smoke.sh
 Runs deterministic headless Tetra Surface component-tree API smoke.
 The report proves component_tree_api helper evidence, manual_bookkeeping=false,
 builder/layout/focus/hit-test/dispatch-path helper routing, resize relayout,
-and visible RGBA framebuffer updates for examples/surface/toolkit/surface_tree_app.tetra.
+and visible RGBA framebuffer updates for examples/apps/surface/toolkit/surface_tree_app.tetra.
 USAGE
 }
 
@@ -46,14 +46,14 @@ report_path="$report_dir/surface-headless-component-tree-api.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-component-tree-api \
-	--source examples/surface/toolkit/surface_tree_app.tetra \
+	--source examples/apps/surface/toolkit/surface_tree_app.tetra \
 	--report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface headless component-tree API runtime smoke report: $report_path"
 echo "Surface headless component-tree API artifact hashes: $report_dir/artifact-hashes.json"

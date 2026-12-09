@@ -136,9 +136,9 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 			issues,
 			fmt.Sprintf(
 				("accessibility_tree source path must match "+
-					"examples/surface/toolkit/surface_accessibility_settings.tetr"+
+					"examples/apps/surface/toolkit/surface_accessibility_settings.tetr"+
 					"a or "+
-					"examples/surface/release/surface_release_accessibility.tetra"+
+					"examples/apps/surface/release/surface_release_accessibility.tetra"+
 					", got %q"),
 				report.Source,
 			),
@@ -156,7 +156,7 @@ func validateAccessibilityTreeEvidence(report Report) []string {
 		return append(
 			issues,
 			("accessibility_tree evidence is required for " +
-				"examples/surface/toolkit/surface_accessibility_settings.tetr" +
+				"examples/apps/surface/toolkit/surface_accessibility_settings.tetr" +
 				"a"),
 		)
 	}
@@ -1248,7 +1248,7 @@ func validateAccessibilityToolkitEvidence(report Report) []string {
 	if toolkit.ExampleCount < 3 ||
 		!contains(
 			toolkit.Sources,
-			"examples/surface/toolkit/surface_accessibility_settings.tetra",
+			"examples/apps/surface/toolkit/surface_accessibility_settings.tetra",
 		) {
 		issues = append(
 			issues,
@@ -1711,14 +1711,14 @@ func isAccessibilityMetadataReport(report Report) bool {
 func isSurfaceAccessibilitySettingsSource(source string) bool {
 	return strings.HasSuffix(
 		normalizeEvidencePath(source),
-		"examples/surface/toolkit/surface_accessibility_settings.tetra",
+		"examples/apps/surface/toolkit/surface_accessibility_settings.tetra",
 	)
 }
 
 func isSurfaceReleaseAccessibilitySource(source string) bool {
 	return strings.HasSuffix(
 		normalizeEvidencePath(source),
-		"examples/surface/release/surface_release_accessibility.tetra",
+		"examples/apps/surface/release/surface_release_accessibility.tetra",
 	)
 }
 
@@ -1871,7 +1871,9 @@ func validateAppModelEvidence(report Report) []string {
 		issues = append(
 			issues,
 			fmt.Sprintf(
-				"app_model source path must match examples/surface/toolkit/surface_app_model.tetra, got %q",
+				("app_model source path must match "+
+					"examples/apps/surface/toolkit/surface_app_model.tetra, "+
+					"got %q"),
 				report.Source,
 			),
 		)
@@ -1879,7 +1881,7 @@ func validateAppModelEvidence(report Report) []string {
 	if report.AppModel == nil {
 		return append(
 			issues,
-			"app_model evidence is required for examples/surface/toolkit/surface_app_model.tetra",
+			"app_model evidence is required for examples/apps/surface/toolkit/surface_app_model.tetra",
 		)
 	}
 	app := report.AppModel
@@ -2653,7 +2655,7 @@ func isAppModelReport(report Report) bool {
 func isSurfaceAppModelSource(source string) bool {
 	return strings.HasSuffix(
 		normalizeEvidencePath(source),
-		"examples/surface/toolkit/surface_app_model.tetra",
+		"examples/apps/surface/toolkit/surface_app_model.tetra",
 	)
 }
 
@@ -3298,28 +3300,28 @@ func isSurfaceBlockAccessibilitySource(source string) bool {
 	source = normalizeEvidencePath(source)
 	return strings.HasSuffix(
 		source,
-		"examples/surface/block_render/surface_block_accessibility.tetra",
+		"examples/apps/surface/block_render/surface_block_accessibility.tetra",
 	) ||
 		strings.HasSuffix(
 			source,
-			"examples/surface/block_core/surface_block_system.tetra",
+			"examples/apps/surface/block_core/surface_block_system.tetra",
 		) ||
 		strings.HasSuffix(
 			source,
-			"examples/surface/morph_core/surface_morph_command_palette.tetra",
+			"examples/apps/surface/morph_core/surface_morph_command_palette.tetra",
 		) ||
 		strings.HasSuffix(
 			source,
-			"examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
+			"examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
 		) ||
 		strings.HasSuffix(
 			source,
-			"examples/surface/morph_flagship/surface_morph_guest_dashboard.tetra",
+			"examples/apps/surface/morph_flagship/surface_morph_guest_dashboard.tetra",
 		) ||
 		isSurfaceReferenceAppSource(source) ||
 		strings.HasSuffix(
 			source,
-			"examples/surface/migration/surface_migration_tetra_control_center.tetra",
+			"examples/apps/surface/migration/surface_migration_tetra_control_center.tetra",
 		) ||
 		isSurfaceProjectTemplateSource(source)
 }
@@ -9149,9 +9151,9 @@ func validateComponentTreeEvidence(report Report) []string {
 				issues,
 				fmt.Sprintf(
 					("component_tree accessibility source path must match "+
-						"examples/surface/toolkit/surface_accessibility_settings.tetr"+
+						"examples/apps/surface/toolkit/surface_accessibility_settings.tetr"+
 						"a or "+
-						"examples/surface/release/surface_release_accessibility.tetra"+
+						"examples/apps/surface/release/surface_release_accessibility.tetra"+
 						", got %q"),
 					report.Source,
 				),
@@ -9160,47 +9162,49 @@ func validateComponentTreeEvidence(report Report) []string {
 	} else if productionToolkit {
 		if !isSurfaceReleaseFormSource(report.Source) {
 			issues = append(issues, fmt.Sprintf(("component_tree production toolkit source path must match "+
-				"examples/surface/release/surface_release_form.tetra, got %q"), report.Source))
+				"examples/apps/surface/release/surface_release_form.tetra, got %q"), report.Source))
 		}
 	} else if toolkitReuse {
 		if !isSurfaceToolkitSettingsSource(report.Source) {
 			issues = append(issues, fmt.Sprintf(("component_tree toolkit reuse source path must match "+
-				"examples/surface/toolkit/surface_toolkit_settings.tetra, "+
+				"examples/apps/surface/toolkit/surface_toolkit_settings.tetra, "+
 				"got %q"), report.Source))
 		}
 	} else if minimalToolkit {
 		if !isSurfaceToolkitFormSource(report.Source) {
 			issues = append(issues, fmt.Sprintf(("component_tree toolkit source path must match "+
-				"examples/surface/toolkit/surface_toolkit_form.tetra, got %q"), report.Source))
+				"examples/apps/surface/toolkit/surface_toolkit_form.tetra, got %q"), report.Source))
 		}
 	} else if !isSurfaceTreeAppSource(report.Source) {
 		issues = append(issues, fmt.Sprintf(("component_tree source path must match "+
-			"examples/surface/toolkit/surface_tree_app.tetra, got %q"), report.Source))
+			"examples/apps/surface/toolkit/surface_tree_app.tetra, got %q"), report.Source))
 	}
 	if report.ComponentTree == nil {
 		if accessibility {
 			return append(
 				issues,
 				("component_tree evidence is required for " +
-					"examples/surface/toolkit/surface_accessibility_settings.tetr" +
+					"examples/apps/surface/toolkit/surface_accessibility_settings.tetr" +
 					"a"),
 			)
 		}
 		if productionToolkit {
 			return append(
 				issues,
-				"component_tree evidence is required for examples/surface/release/surface_release_form.tetra",
+				("component_tree evidence is required for " +
+					"examples/apps/surface/release/surface_release_form.tetra"),
 			)
 		}
 		if minimalToolkit {
 			return append(
 				issues,
-				"component_tree evidence is required for examples/surface/toolkit/surface_toolkit_form.tetra",
+				("component_tree evidence is required for " +
+					"examples/apps/surface/toolkit/surface_toolkit_form.tetra"),
 			)
 		}
 		return append(
 			issues,
-			"component_tree evidence is required for examples/surface/toolkit/surface_tree_app.tetra",
+			"component_tree evidence is required for examples/apps/surface/toolkit/surface_tree_app.tetra",
 		)
 	}
 
@@ -10168,7 +10172,7 @@ func isComponentTreeReport(report Report) bool {
 func isSurfaceTreeAppSource(source string) bool {
 	return strings.HasSuffix(
 		normalizeEvidencePath(source),
-		"examples/surface/toolkit/surface_tree_app.tetra",
+		"examples/apps/surface/toolkit/surface_tree_app.tetra",
 	)
 }
 
@@ -10666,7 +10670,7 @@ func validateLinuxReleaseWindowEvidence(report Report) []string {
 			issues,
 			fmt.Sprintf(
 				("linux release source path must match "+
-					"examples/surface/release/surface_release_form.tetra, got %q"),
+					"examples/apps/surface/release/surface_release_form.tetra, got %q"),
 				report.Source,
 			),
 		)
@@ -10799,7 +10803,7 @@ func validateLinuxAppShellEvidence(report Report) []string {
 			issues,
 			fmt.Sprintf(
 				("linux app-shell source path must match "+
-					"examples/surface/toolkit/surface_linux_app_shell_notes.tetra"+
+					"examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra"+
 					", got %q"),
 				report.Source,
 			),
@@ -10915,7 +10919,7 @@ func validateLinuxAppShellEvidence(report Report) []string {
 		return append(
 			issues,
 			("linux_app_shell evidence is required for " +
-				"examples/surface/toolkit/surface_linux_app_shell_notes.tetra"),
+				"examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra"),
 		)
 	}
 	app := report.LinuxAppShell
@@ -11413,7 +11417,7 @@ func isLinuxAppShellReport(report Report) bool {
 func isSurfaceLinuxAppShellNotesSource(source string) bool {
 	return strings.HasSuffix(
 		normalizeEvidencePath(source),
-		"examples/surface/toolkit/surface_linux_app_shell_notes.tetra",
+		"examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra",
 	)
 }
 
@@ -11521,11 +11525,11 @@ func ValidateTextInputReport(raw []byte) error {
 	}
 	if normalizeEvidencePath(
 		report.Source,
-	) != "examples/surface/release/surface_release_text_input.tetra" {
+	) != "examples/apps/surface/release/surface_release_text_input.tetra" {
 		issues = append(
 			issues,
 			fmt.Sprintf(
-				"source is %q, want examples/surface/release/surface_release_text_input.tetra",
+				"source is %q, want examples/apps/surface/release/surface_release_text_input.tetra",
 				report.Source,
 			),
 		)
@@ -11717,8 +11721,8 @@ func validateTextShapingPlan(plan TextShapingPlanReport) []string {
 
 func validateTextInputReferenceTraces(traces []TextInputReferenceTraceReport) []string {
 	required := []string{
-		"examples/surface/morph_core/surface_morph_settings.tetra",
-		"examples/surface/morph_core/surface_morph_editor_shell.tetra",
+		"examples/apps/surface/morph_core/surface_morph_settings.tetra",
+		"examples/apps/surface/morph_core/surface_morph_editor_shell.tetra",
 	}
 	bySource := make(map[string]TextInputReferenceTraceReport, len(traces))
 	for _, trace := range traces {
@@ -11810,7 +11814,7 @@ func validateMinimalToolkitEvidence(report Report) []string {
 			issues,
 			fmt.Sprintf(
 				("minimal toolkit source path must match "+
-					"examples/surface/toolkit/surface_toolkit_form.tetra, got %q"),
+					"examples/apps/surface/toolkit/surface_toolkit_form.tetra, got %q"),
 				report.Source,
 			),
 		)
@@ -11818,7 +11822,7 @@ func validateMinimalToolkitEvidence(report Report) []string {
 	if report.Toolkit == nil {
 		return append(
 			issues,
-			"toolkit evidence is required for examples/surface/toolkit/surface_toolkit_form.tetra",
+			"toolkit evidence is required for examples/apps/surface/toolkit/surface_toolkit_form.tetra",
 		)
 	}
 	toolkit := report.Toolkit
@@ -12124,7 +12128,7 @@ func validateToolkitReuseEvidence(report Report) []string {
 			issues,
 			fmt.Sprintf(
 				("toolkit reuse source path must match "+
-					"examples/surface/toolkit/surface_toolkit_settings.tetra, "+
+					"examples/apps/surface/toolkit/surface_toolkit_settings.tetra, "+
 					"got %q"),
 				report.Source,
 			),
@@ -12133,7 +12137,7 @@ func validateToolkitReuseEvidence(report Report) []string {
 	if report.Toolkit == nil {
 		return append(
 			issues,
-			"toolkit evidence is required for examples/surface/toolkit/surface_toolkit_settings.tetra",
+			"toolkit evidence is required for examples/apps/surface/toolkit/surface_toolkit_settings.tetra",
 		)
 	}
 	toolkit := report.Toolkit
@@ -12208,11 +12212,11 @@ func validateToolkitReuseEvidence(report Report) []string {
 	if toolkit.ExampleCount < 2 ||
 		!contains(
 			toolkit.Sources,
-			"examples/surface/toolkit/surface_toolkit_form.tetra",
+			"examples/apps/surface/toolkit/surface_toolkit_form.tetra",
 		) ||
 		!contains(
 			toolkit.Sources,
-			"examples/surface/toolkit/surface_toolkit_settings.tetra",
+			"examples/apps/surface/toolkit/surface_toolkit_settings.tetra",
 		) {
 		issues = append(
 			issues,
@@ -12517,7 +12521,7 @@ func validateProductionToolkitEvidence(report Report) []string {
 			issues,
 			fmt.Sprintf(
 				("production toolkit source path must match "+
-					"examples/surface/release/surface_release_form.tetra, got %q"),
+					"examples/apps/surface/release/surface_release_form.tetra, got %q"),
 				report.Source,
 			),
 		)
@@ -12525,7 +12529,7 @@ func validateProductionToolkitEvidence(report Report) []string {
 	if report.Toolkit == nil {
 		return append(
 			issues,
-			"toolkit evidence is required for examples/surface/release/surface_release_form.tetra",
+			"toolkit evidence is required for examples/apps/surface/release/surface_release_form.tetra",
 		)
 	}
 	toolkit := report.Toolkit
@@ -12610,9 +12614,9 @@ func validateProductionToolkitEvidence(report Report) []string {
 		)
 	}
 	requiredSources := []string{
-		"examples/surface/release/surface_release_form.tetra",
-		"examples/surface/toolkit/surface_toolkit_form.tetra",
-		"examples/surface/toolkit/surface_toolkit_settings.tetra",
+		"examples/apps/surface/release/surface_release_form.tetra",
+		"examples/apps/surface/toolkit/surface_toolkit_form.tetra",
+		"examples/apps/surface/toolkit/surface_toolkit_settings.tetra",
 	}
 	if toolkit.ExampleCount < len(requiredSources) {
 		issues = append(
@@ -13100,21 +13104,21 @@ func isProductionToolkitReport(report Report) bool {
 func isSurfaceToolkitFormSource(source string) bool {
 	return strings.HasSuffix(
 		normalizeEvidencePath(source),
-		"examples/surface/toolkit/surface_toolkit_form.tetra",
+		"examples/apps/surface/toolkit/surface_toolkit_form.tetra",
 	)
 }
 
 func isSurfaceToolkitSettingsSource(source string) bool {
 	return strings.HasSuffix(
 		normalizeEvidencePath(source),
-		"examples/surface/toolkit/surface_toolkit_settings.tetra",
+		"examples/apps/surface/toolkit/surface_toolkit_settings.tetra",
 	)
 }
 
 func isSurfaceReleaseFormSource(source string) bool {
 	return strings.HasSuffix(
 		normalizeEvidencePath(source),
-		"examples/surface/release/surface_release_form.tetra",
+		"examples/apps/surface/release/surface_release_form.tetra",
 	)
 }
 

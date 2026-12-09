@@ -16,8 +16,8 @@ func releaseV10GateFakeRepo(t *testing.T) string {
 		"docs/baselines",
 		"docs/generated/v1_0",
 		"docs/release/v1_0",
-		"examples/flow",
-		"examples/ui",
+		"examples/cli/flow",
+		"examples/apps/ui",
 		"scripts",
 		"scripts/ci",
 		"scripts/dev",
@@ -29,8 +29,8 @@ func releaseV10GateFakeRepo(t *testing.T) string {
 		}
 	}
 	if err := copyFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "gate.sh"),
-		filepath.Join(root, "scripts", "release", "v1_0", "gate.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "gate.sh"),
+		filepath.Join(root, "scripts", "release", "gate.sh"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
@@ -45,14 +45,14 @@ func releaseV10GateFakeRepo(t *testing.T) string {
 		}
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "flow", "flow_hello.tetra"),
+		filepath.Join(root, "examples", "cli", "flow", "flow_hello.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "ui", "ui_web_smoke.tetra"),
+		filepath.Join(root, "examples", "apps", "ui", "ui_web_smoke.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -129,7 +129,7 @@ if [[ -n "$report_dir" ]]; then
 fi
 exit 0
 `)
-	writeScript("scripts/release/v1_0/wasi-smoke.sh", `#!/usr/bin/env bash
+	writeScript("scripts/release/wasi-smoke.sh", `#!/usr/bin/env bash
 set -euo pipefail
 report=""
 while [[ $# -gt 0 ]]; do
@@ -146,7 +146,7 @@ done
 mkdir -p "$(dirname "$report")"
 printf '{"status":"pass","runner":"fake","cases":[]}\n' >"$report"
 `)
-	writeScript("scripts/release/v1_0/web-smoke.sh", `#!/usr/bin/env bash
+	writeScript("scripts/release/web-smoke.sh", `#!/usr/bin/env bash
 set -euo pipefail
 report=""
 while [[ $# -gt 0 ]]; do
@@ -163,7 +163,7 @@ done
 mkdir -p "$(dirname "$report")"
 printf '{"status":"pass","ui_schema":"tetra.ui.v0.4.0","cases":[]}\n' >"$report"
 `)
-	writeScript("scripts/release/v1_0/api-diff.sh", (("#!/usr/bin/env bash\nset -euo pipefail" +
+	writeScript("scripts/release/api-diff.sh", (("#!/usr/bin/env bash\nset -euo pipefail" +
 		"\nreport_dir=\"\"\nwhile") +
 		" [[ $# -gt 0 ]]; do\n  case \"$1\" in\n    --report-dir)\n    " +
 		"  report_dir=\"$2\"\n      shift 2\n      ;;\n    *)\n      sh" +
@@ -194,7 +194,7 @@ printf '{"status":"pass"}\n' >"$report"
 `)
 	}
 	writeScript(
-		"scripts/release/v1_0/security-review.sh",
+		"scripts/release/security-review.sh",
 		"#!/usr/bin/env bash\nset -euo pipefail\nexit 0\n",
 	)
 
@@ -226,7 +226,7 @@ printf '{"status":"pass"}\n' >"$report"
 set -euo pipefail
 case "${1:-}" in
   ls-files)
-    printf 'examples/flow/flow_hello.tetra\nexamples/ui/ui_web_smoke.tetra\n'
+    printf 'examples/cli/flow/flow_hello.tetra\nexamples/apps/ui/ui_web_smoke.tetra\n'
     ;;
   status|diff)
     exit 0
@@ -241,7 +241,7 @@ esac
 `)
 	writeScript("bin/go", ("#!/usr/bin/env bash\nset -euo pipefail\nif [[ \"${1:-}\" == \"" +
 		"run\" ]]; then\n  shift\n  tool=\"${1:-}\"\n  shift || true\n " +
-		" case \"$tool\" in\n    ./tools/cmd/gen-manifest)\n      out=" +
+		" case \"$tool\" in\n    ./tools/internal/repocmd/gen-manifest)\n      out=" +
 		"\"\"\n      while [[ $# -gt 0 ]]; do\n        case \"$1\" in\n" +
 		"          -o)\n            out=\"$2\"\n            shift 2\n  " +
 		"          ;;\n          *)\n            shift\n            ;;" +
@@ -302,8 +302,8 @@ func releaseV10WASISmokeFakeRepo(t *testing.T) string {
 	root := t.TempDir()
 	for _, dir := range []string{
 		"bin",
-		"examples/ui",
-		"examples/projects/dogfood_wasi/src",
+		"examples/apps/ui",
+		"examples/cli/projects/dogfood_wasi/src",
 		"scripts",
 		"scripts/release/v1_0",
 	} {
@@ -312,21 +312,21 @@ func releaseV10WASISmokeFakeRepo(t *testing.T) string {
 		}
 	}
 	if err := copyFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "wasi-smoke.sh"),
-		filepath.Join(root, "scripts", "release", "v1_0", "wasi-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "wasi-smoke.sh"),
+		filepath.Join(root, "scripts", "release", "wasi-smoke.sh"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "ui", "ui_web_smoke.tetra"),
+		filepath.Join(root, "examples", "apps", "ui", "ui_web_smoke.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "projects", "dogfood_wasi", "src", "main.tetra"),
+		filepath.Join(root, "examples", "cli", "projects", "dogfood_wasi", "src", "main.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -349,8 +349,8 @@ func releaseV10WASISmokeFakeRepo(t *testing.T) string {
 		" >>tetra-smoke.log\n    for arg in \"$@\"; do\n      if [[ \"$" +
 		"arg\" == \"--list\" ]]; then\n        printf '{\"target\":\"wa" +
 		"sm32-wasi\",\"cases\":[{\"name\":\"dogfood_wasi\",\"src_path\"" +
-		":\"examples/projects/dogfood_wasi/src/main.tetra\"},{\"name\":" +
-		"\"ui_web_smoke\",\"src_path\":\"examples/ui/ui_web_smoke.tetra" +
+		":\"examples/cli/projects/dogfood_wasi/src/main.tetra\"},{\"name\":" +
+		"\"ui_web_smoke\",\"src_path\":\"examples/apps/ui/ui_web_smoke.tetra" +
 		"\"}]}\\n'\n        exit 0\n      fi\n    done\n    report=\"\"" +
 		"\n    run=\"\"\n    list_mode=\"false\"\n    while [[ $# -gt 0" +
 		" ]]; do\n      case \"$1\" in\n        --list)\n          list" +
@@ -366,11 +366,11 @@ func releaseV10WASISmokeFakeRepo(t *testing.T) string {
 		"ted_exit\":0},{\"name\":\"effects_io_smoke\",\"src_path\":\"ex" +
 		"amples/effects/effects_io_smoke.tetra\",\"target_group\":\"was" +
 		"m\",\"expected_exit\":0},{\"name\":\"ui_web_smoke\",\"src_path" +
-		"\":\"examples/ui/ui_web_smoke.tetra\",\"target_group\":\"wasm" +
+		"\":\"examples/apps/ui/ui_web_smoke.tetra\",\"target_group\":\"wasm" +
 		"\",\"expected_exit\":0},{\"name\":\"dogfood_wasi\",\"src_path" +
-		"\":\"examples/projects/dogfood_wasi/src/main.tetra\",\"target_" +
+		"\":\"examples/cli/projects/dogfood_wasi/src/main.tetra\",\"target_" +
 		"group\":\"wasm\",\"expected_exit\":0},{\"name\":\"dogfood_web_" +
-		"ui\",\"src_path\":\"examples/projects/dogfood_web_ui/src/main." +
+		"ui\",\"src_path\":\"examples/cli/projects/dogfood_web_ui/src/main." +
 		"tetra\",\"target_group\":\"wasm\",\"expected_exit\":0}]}\\n'\n" +
 		"      exit 0\n    fi\n    if [[ -z \"$report\" ]]; then\n     " +
 		" echo \"missing --report\" >&2\n      exit 2\n    fi\n    mkdi" +
@@ -386,7 +386,7 @@ func releaseV10WASISmokeFakeRepo(t *testing.T) string {
 		"=\"$1\"\n          shift\n          ;;\n      esac\n    done\n" +
 		"    if [[ -z \"$out\" ]]; then\n      echo \"missing -o\" >&2" +
 		"\n      exit 2\n    fi\n    printf 'wasm:%s\\n' \"$src\" >\"$o" +
-		"ut\"\n    if [[ \"$src\" == \"examples/ui/ui_web_smoke.tetra\"" +
+		"ut\"\n    if [[ \"$src\" == \"examples/apps/ui/ui_web_smoke.tetra\"" +
 		" ]]; then\n      printf '{\"schema\":\"tetra.ui.v0.4.0\"}\\n' " +
 		">\"$out.ui.json\"\n    fi\n    ;;\n  *)\n    echo \"unexpected" +
 		" tetra command: $cmd $*\" >&2\n    exit 2\n    ;;\nesac\n"))
@@ -400,7 +400,7 @@ tool="${1:-}"
 shift || true
 printf '%s %s\n' "$(basename "$tool")" "$*" >>validator.log
 case "$tool" in
-  ./tools/cmd/smoke-report-to-checklist)
+  ./tools/internal/repocmd/smoke-report-to-checklist)
     report=""
     while [[ $# -gt 0 ]]; do
       case "$1" in
@@ -435,7 +435,7 @@ func releaseV10WebSmokeFakeRepo(t *testing.T) string {
 	root := t.TempDir()
 	for _, dir := range []string{
 		"bin",
-		"examples/flow",
+		"examples/cli/flow",
 		"scripts/release/v1_0",
 		"scripts/release/v1_0/web-smoke",
 	} {
@@ -444,8 +444,8 @@ func releaseV10WebSmokeFakeRepo(t *testing.T) string {
 		}
 	}
 	if err := copyFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
-		filepath.Join(root, "scripts", "release", "v1_0", "web-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "web-smoke.sh"),
+		filepath.Join(root, "scripts", "release", "web-smoke.sh"),
 		0o755,
 	); err != nil {
 		t.Fatal(err)
@@ -460,7 +460,7 @@ func releaseV10WebSmokeFakeRepo(t *testing.T) string {
 		}
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "examples", "flow", "flow_hello.tetra"),
+		filepath.Join(root, "examples", "cli", "flow", "flow_hello.tetra"),
 		[]byte("func main() -> Int:\n    return 0\n"),
 		0o644,
 	); err != nil {
@@ -508,7 +508,7 @@ sleep 60
 		"  done\n  if [ \"$list_mode\" = \"true\" ]; then\n    printf '" +
 		"%s\\n' '{\"target\":\"wasm32-web\",\"build_only\":true,\"run_s" +
 		"upported\":false,\"total\":5,\"islands_debug\":false,\"cases\"" +
-		":[{\"name\":\"legacy_hello\",\"src_path\":\"examples/smoke/bas" +
+		":[{\"name\":\"legacy_hello\",\"src_path\":\"examples/cli/smoke/bas" +
 		"ic/hello.tetra\",\"target_group\":\"wasm\",\"expected_exit\":0" +
 		"},{\"name\":\"effects_io_smoke\",\"src_path\":\"examples/effec" +
 		"ts/effects_io_smoke.tetra\",\"target_group\":\"wasm\",\"expect" +
@@ -517,7 +517,7 @@ sleep 60
 		"_exit\":0},{\"name\":\"dogfood_wasi\",\"src_path\":\"examples/" +
 		"projects/dogfood_wasi/src/main.tetra\",\"target_group\":\"wasm" +
 		"\",\"expected_exit\":0},{\"name\":\"dogfood_web_ui\",\"src_pat" +
-		"h\":\"examples/projects/dogfood_web_ui/src/main.tetra\",\"targ" +
+		"h\":\"examples/cli/projects/dogfood_web_ui/src/main.tetra\",\"targ" +
 		"et_group\":\"wasm\",\"expected_exit\":0}]}'\n    exit 0\n  fi" +
 		"\nfi\nif [ \"${1:-}\" = \"build\" ]; then\n  out=\"\"\n  while" +
 		" [ \"$#\" -gt 0 ]; do\n    if [ \"$1\" = \"-o\" ]; then\n     " +
@@ -563,7 +563,7 @@ func runReleaseV10WebSmoke(t *testing.T, root string, args ...string) ([]byte, e
 	}
 	cmd := exec.Command(
 		bashPath,
-		append([]string{"scripts/release/v1_0/web-smoke.sh"}, args...)...)
+		append([]string{"scripts/release/web-smoke.sh"}, args...)...)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),
 		"PATH="+filepath.Join(root, "bin"),

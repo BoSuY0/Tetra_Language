@@ -418,9 +418,9 @@ func exactFixtureValidateReasonMetadata(
 			return fmt.Errorf("Tetra module fixture metadata is invalid")
 		}
 	case "LEXER_LONG_TOKEN_FIXTURE":
-		if path != "compiler/internal/frontend/testdata/lexer/crashers/long_line.tetra" ||
+		if path != "compiler/frontend/syntax/testdata/lexer/crashers/long_line.tetra" ||
 			current.LineNumber != 2 || current.VisibleCodePoints != 256 ||
-			consumer.Kind != "GO_PACKAGE_TEST" || packagePath != "compiler/internal/frontend" {
+			consumer.Kind != "GO_PACKAGE_TEST" || packagePath != "compiler/frontend/syntax" {
 			return fmt.Errorf("lexer long-token fixture metadata is invalid")
 		}
 	default:

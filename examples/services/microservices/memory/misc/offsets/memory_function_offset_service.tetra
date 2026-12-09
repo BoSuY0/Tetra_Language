@@ -1,0 +1,55 @@
+// Memory function-offset microservice smoke.
+//
+// The service routes pointer offsets through function and generic helpers, then
+// aliases those returned offsets into locals before raw pointer arithmetic.
+module examples.services.microservices.memory.misc.offsets.memory_function_offset_service
+
+import lib.core.capability as cap
+
+func offset(value: Int) -> Int:
+    return value
+
+func id<T>(value: T) -> T:
+    return value
+
+func run_with_raw_memory() -> Int throws raw.AllocateError
+uses alloc, capability, mem:
+    unsafe:
+        let memory_cap: cap.mem = core.cap_mem()
+        let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_1: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_1,
+            memory_cap
+        )
+        let left_base: ptr = core.borrow_raw(raw_allocation_1)
+        let raw_allocator_2: raw.Allocator = core.memrt_allocator(memory_cap)
+        let raw_allocation_2: raw.Allocation = try core.allocate_raw(
+            raw.Layout(bytes: 8, alignment: 16),
+            raw_allocator_2,
+            memory_cap
+        )
+        let right_base: ptr = core.borrow_raw(raw_allocation_2)
+        let left_offset: Int = offset(4)
+        let right_offset: Int = id(4)
+        let left_cell: ptr = core.ptr_add(left_base, left_offset, memory_cap)
+        let right_cell: ptr = core.ptr_add(right_base, right_offset, memory_cap)
+        let _left_write: Int = core.store_i32(left_cell, 20, memory_cap)
+        let _right_write: Int = core.store_i32(right_cell, 22, memory_cap)
+        var _0 = core.load_i32(left_cell, memory_cap)
+        _0 = _0 + core.load_i32(right_cell, memory_cap)
+        let total: Int = _0
+        if total == 42:
+            return 0
+        return total
+    return 99
+
+func main() -> Int
+uses alloc, capability, mem:
+    return catch run_with_raw_memory():
+    case raw.AllocateError.invalid_layout:
+        80
+    case raw.AllocateError.resource_exhausted:
+        81
+    case raw.AllocateError.os_error(detail):
+        detail

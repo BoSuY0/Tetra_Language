@@ -15,7 +15,7 @@ output catalog rows make them available only in the evidence phase. The live
 product controller accepts an implementation output only when its task-owned
 writable path is available in the implementation phase. It rejects V1-063A
 before staging and reports that
-`compiler/internal/actorsrt/actor_shadow_context_v1.go` lacks a task-owned
+`compiler/runtime/actorsrt/actor_shadow_context.go` lacks a task-owned
 writable path.
 
 The actual evidence envelope remains
@@ -50,9 +50,9 @@ next_ready_phase=V1-063A#implementation
 implementation_producer=V1-063A.implementation_producer.0
 implementation_output_count=19
 repaired_output_count=8
-repaired_output_1=compiler/internal/actorsrt/actor_shadow_context_v1.go
-repaired_output_2=compiler/internal/actorsrt/actor_shadow_context_v1_test.go
-repaired_output_3=compiler/internal/actorsrt/actor_slot_v1.go
+repaired_output_1=compiler/runtime/actorsrt/actor_shadow_context.go
+repaired_output_2=compiler/runtime/actorsrt/actor_shadow_context_test.go
+repaired_output_3=compiler/runtime/actorsrt/actor_slot.go
 repaired_output_4=docs/contracts/actors/actor-shadow-context-layout.v1.json
 repaired_output_5=docs/contracts/actors/actor-slot-layout.v1.json
 repaired_output_6=docs/contracts/actors/actor-task-owned-region-layout.v1.json

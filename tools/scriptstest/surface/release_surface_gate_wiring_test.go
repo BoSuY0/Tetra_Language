@@ -43,52 +43,55 @@ func TestReleaseSurfaceGateRunsAllSurfaceEvidenceSlices(t *testing.T) {
 		"surface-headless-accessibility-metadata-smoke.sh --report-dir \"$report_dir\"",
 		"surface-linux-x64-real-window-accessibility-metadata-smoke.sh --report-dir \"$report_dir\"",
 		"surface-wasm32-web-browser-canvas-accessibility-metadata-smoke.sh --report-dir \"$report_dir\"",
-		"go run ./tools/cmd/validate-surface-runtime --report \"$report_dir/surface-headless.json\"",
-		"go run ./tools/cmd/validate-surface-runtime --report \"$report_dir/surface-linux-x64.json\"",
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		"go run ./tools/cmd/repo validate-surface-runtime --report \"$report_dir/surface-headless.json\"",
+		("go run ./tools/cmd/repo validate-surface-runtime " +
+			"--report \"$report_dir/surface-linux-x64.json\""),
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-linux-x64-real-window.json\""),
-		"go run ./tools/cmd/validate-surface-runtime --report \"$report_dir/surface-wasm32-web.json\"",
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime " +
+			"--report \"$report_dir/surface-wasm32-web.json\""),
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-wasm32-web-browser-canvas.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-headless-text-focus-input.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-linux-x64-real-window-text-focus-input.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-wasm32-web-browser-canvas-text-focus-input.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-headless-component-tree.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-linux-x64-real-window-component-tree.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-wasm32-web-browser-canvas-component-tree.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-headless-component-tree-api.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-linux-x64-real-window-component-tree-api.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-wasm32-web-browser-canvas-component-tree-api.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-headless-minimal-toolkit.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-linux-x64-real-window-minimal-toolkit.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-wasm32-web-browser-canvas-minimal-toolkit.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-headless-toolkit-reuse.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-linux-x64-real-window-toolkit-reuse.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-wasm32-web-browser-canvas-toolkit-reuse.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-headless-accessibility-metadata.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-linux-x64-real-window-accessibility-metadata.json\""),
-		("go run ./tools/cmd/validate-surface-runtime --report \"$report_" +
+		("go run ./tools/cmd/repo validate-surface-runtime --report \"$report_" +
 			"dir/surface-wasm32-web-browser-canvas-accessibility-metadata.json\""),
-		("go run ./tools/cmd/validate-artifact-hashes --write --root " +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root " +
 			"\"$report_dir\" --out \"$report_dir/artifact-hashes.json\""),
-		"go run ./tools/cmd/validate-artifact-hashes --manifest \"$report_dir/artifact-hashes.json\"",
+		("go run ./tools/cmd/repo validate-artifact-hashes " +
+			"--manifest \"$report_dir/artifact-hashes.json\""),
 		"tetra.surface.runtime.v1",
 		"no legacy UI sidecar artifacts",
 	} {
@@ -147,10 +150,10 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 		`gate_contract="scripts/release/surface/contracts/surface-release-v1.json"`,
 		`gate_contract_id="surface-release-v1"`,
 		`if [[ "${TETRA_RUN_GATE_CONTRACT_EXEC:-}" != "1" ]]; then`,
-		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+		("go run ./tools/cmd/repo run-gate --contract \"$gate_contract\" --re" +
 			"port-dir \"$report_dir_arg\"\n  exit $?"),
 		`if [[ "${TETRA_RUN_GATE_CONTRACT_ID:-}" != "$gate_contract_id" ]]; then`,
-		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+		("go run ./tools/cmd/repo run-gate --contract \"$gate_contract\" --re" +
 			"port-dir \"$report_dir_arg\" --dry-run >/dev/null"),
 		"source \"$script_dir/report-dir-guard.sh\"",
 		("surface_release_require_fresh_report_dir \"$report_dir\" \"$repo_" +
@@ -167,12 +170,12 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 
 	hashWrite := scriptTextIndex(
 		gate,
-		("go run ./tools/cmd/validate-artifact-hashes --write --root " +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root " +
 			"\"$report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 	)
 	stateValidate := scriptTextIndex(
 		gate,
-		("go run ./tools/cmd/validate-surface-release-state --report-dir " +
+		("go run ./tools/cmd/repo validate-surface-release-state --report-dir " +
 			"\"$report_dir\" --expected-status current --scope surface-v1-linux-web --" +
 			"manifest docs/generated/manifest.json"),
 	)
@@ -189,7 +192,7 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 	}
 	delegationBlock := scriptTextIndex(
 		gate,
-		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+		("go run ./tools/cmd/repo run-gate --contract \"$gate_contract\" --re" +
 			"port-dir \"$report_dir_arg\"\n  exit $?\nfi"),
 	)
 	guardedContractIDCheck := scriptTextIndex(
@@ -198,7 +201,7 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 	)
 	contractPreflight := scriptTextIndex(
 		gate,
-		("go run ./tools/cmd/run-gate --contract \"$gate_contract\" --re" +
+		("go run ./tools/cmd/repo run-gate --contract \"$gate_contract\" --re" +
 			"port-dir \"$report_dir_arg\" --dry-run >/dev/null"),
 	)
 	freshReportGuard := scriptTextIndex(
@@ -219,7 +222,7 @@ func TestReleaseSurfaceFinalReleaseGateRunsCurrentSurfaceV1Evidence(t *testing.T
 	}
 	if scriptTextCount(
 		gate,
-		`go run ./tools/cmd/run-gate --contract "$gate_contract" --report-dir "$report_dir_arg"`,
+		`go run ./tools/cmd/repo run-gate --contract "$gate_contract" --report-dir "$report_dir_arg"`,
 	) != 2 {
 		t.Fatalf(
 			("Surface final release gate must call run-gate once for non-dry-" +
@@ -275,7 +278,7 @@ func TestReleaseSurfaceDocsClaimsGateRunsClaimScanner(t *testing.T) {
 	gate := string(raw)
 	for _, want := range []string{
 		"Usage: bash scripts/release/surface/surface-docs-claims-gate.sh [--report-dir DIR]",
-		`cmd=(go run ./tools/cmd/validate-surface-claims --root "$repo_root")`,
+		`cmd=(go run ./tools/cmd/repo validate-surface-claims --root "$repo_root")`,
 		`cmd+=(--report-dir "$report_dir")`,
 		`"${cmd[@]}"`,
 	} {
@@ -552,7 +555,7 @@ func TestReleaseSurfacePackageSmokeAndGateWiring(t *testing.T) {
 		"no_unsigned_signing_claim",
 		"--expected-exit-code must be 0 for Surface package evidence",
 		"preinstall_expected_exit_code=\"$expected_exit_code\"",
-		"go run ./tools/cmd/validate-surface-package --report \"$report_path\"",
+		"go run ./tools/cmd/repo validate-surface-package --report \"$report_path\"",
 	} {
 		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface package smoke script missing %q", want)
@@ -570,7 +573,7 @@ func TestReleaseSurfacePackageSmokeAndGateWiring(t *testing.T) {
 		"surface-package-smoke.sh --report-dir \"$report_dir_arg\"",
 		"surface-package.json",
 		"\"surface_package\": \"surface-package-v1\"",
-		"go run ./tools/cmd/validate-surface-package --report \"$report_dir/surface-package.json\"",
+		"go run ./tools/cmd/repo validate-surface-package --report \"$report_dir/surface-package.json\"",
 	} {
 		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing package wiring %q", want)
@@ -663,7 +666,7 @@ func TestReleaseSurfaceI18nSmokeAndGateWiring(t *testing.T) {
 		"format_hooks",
 		"rtl-placeholder-without-full-bidi-shaping-v1",
 		"no_full_bidi_claim",
-		"go run ./tools/cmd/validate-surface-i18n --report \"$report_path\"",
+		"go run ./tools/cmd/repo validate-surface-i18n --report \"$report_path\"",
 	} {
 		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface i18n smoke script missing %q", want)
@@ -681,7 +684,7 @@ func TestReleaseSurfaceI18nSmokeAndGateWiring(t *testing.T) {
 		"surface-i18n-smoke.sh --report-dir \"$report_dir_arg\"",
 		"surface-i18n.json",
 		"\"i18n_localization\": \"surface-i18n-v1\"",
-		"go run ./tools/cmd/validate-surface-i18n --report \"$report_dir/surface-i18n.json\"",
+		"go run ./tools/cmd/repo validate-surface-i18n --report \"$report_dir/surface-i18n.json\"",
 	} {
 		if !scriptTextContains(gate, want) {
 			t.Fatalf("Surface release gate missing i18n wiring %q", want)
@@ -733,7 +736,7 @@ func TestReleaseSurfaceWidgetMigrationSmokeAndGateWiring(t *testing.T) {
 		"recipe_field_text",
 		"block_only_core_primitive",
 		"no_future_core_primitive_promotion",
-		"go run ./tools/cmd/validate-surface-widget-migration --report \"$report_path\"",
+		"go run ./tools/cmd/repo validate-surface-widget-migration --report \"$report_path\"",
 	} {
 		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface widget migration smoke script missing %q", want)
@@ -751,7 +754,7 @@ func TestReleaseSurfaceWidgetMigrationSmokeAndGateWiring(t *testing.T) {
 		"surface-widget-migration-smoke.sh --report-dir \"$report_dir_arg\"",
 		"surface-widget-migration.json",
 		"\"widget_migration\": \"surface-widget-migration-v1\"",
-		("go run ./tools/cmd/validate-surface-widget-migration --report " +
+		("go run ./tools/cmd/repo validate-surface-widget-migration --report " +
 			"\"$report_dir/surface-widget-migration.json\""),
 	} {
 		if !scriptTextContains(gate, want) {
@@ -798,7 +801,7 @@ func TestReleaseSurfaceCrashReportSmokeAndGateWiring(t *testing.T) {
 		"scoped-linux-x64-process-restart-v1",
 		"no_restart_claim_without_evidence",
 		"no_electron_crash_reporter_dependency",
-		"go run ./tools/cmd/validate-surface-crash-report --report \"$report_path\"",
+		"go run ./tools/cmd/repo validate-surface-crash-report --report \"$report_path\"",
 	} {
 		if !scriptTextContains(script, want) {
 			t.Fatalf("Surface crash report smoke script missing %q", want)
@@ -816,7 +819,7 @@ func TestReleaseSurfaceCrashReportSmokeAndGateWiring(t *testing.T) {
 		"surface-crash-report-smoke.sh --report-dir \"$report_dir_arg\"",
 		"surface-crash-report.json",
 		"\"crash_reporting\": \"surface-crash-report-v1\"",
-		("go run ./tools/cmd/validate-surface-crash-report --report " +
+		("go run ./tools/cmd/repo validate-surface-crash-report --report " +
 			"\"$report_dir/surface-crash-report.json\""),
 	} {
 		if !scriptTextContains(gate, want) {
@@ -887,8 +890,8 @@ func TestReleaseSurfaceAppModelSmokeAndGateWiring(t *testing.T) {
 		"Usage: bash scripts/release/surface/surface-headless-app-model-smoke.sh [--report-dir DIR]",
 		"surface-headless-app-model.json",
 		`bash "$script_dir/runtime-evidence-unavailable.sh" --mode headless-app-model`,
-		"--source examples/surface/toolkit/surface_app_model.tetra",
-		"go run ./tools/cmd/validate-surface-runtime --report \"$report_path\" --release app-model",
+		"--source examples/apps/surface/toolkit/surface_app_model.tetra",
+		"go run ./tools/cmd/repo validate-surface-runtime --report \"$report_path\" --release app-model",
 		"tetra.surface.app-model.v1",
 		"explicit command/reducer",
 		"React hooks",
@@ -945,10 +948,11 @@ func TestReleaseSurfaceLinuxAppShellSmokeAndGateWiring(t *testing.T) {
 			"app-shell-smoke.sh [--report-dir DIR]"),
 		"surface-linux-x64-release-app-shell.json",
 		`bash "$script_dir/runtime-evidence-unavailable.sh" --mode linux-x64-release-app-shell`,
-		"--source examples/surface/toolkit/surface_linux_app_shell_notes.tetra",
-		"go run ./tools/cmd/validate-surface-runtime --report \"$report_path\" --release linux-app-shell",
-		"go run ./tools/cmd/validate-surface-security-report --report \"$report_path\"",
-		"go run ./tools/cmd/validate-surface-performance-budget --report \"$report_path\"",
+		"--source examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra",
+		("go run ./tools/cmd/repo validate-surface-runtime " +
+			"--report \"$report_path\" --release linux-app-shell"),
+		"go run ./tools/cmd/repo validate-surface-security-report --report \"$report_path\"",
+		"go run ./tools/cmd/repo validate-surface-performance-budget --report \"$report_path\"",
 		"tetra.surface.linux-app-shell.v1",
 		"linux-app-shell-subset-v1",
 		"electron feature ledger",
@@ -988,9 +992,9 @@ func TestReleaseSurfaceLinuxAppShellSmokeAndGateWiring(t *testing.T) {
 		"\"app_shell_features\": \"electron-feature-ledger-v1\"",
 		"\"security_permissions\": \"surface-security-permission-v1\"",
 		"\"performance_budget\": \"surface-performance-budget-v1\"",
-		("go run ./tools/cmd/validate-surface-security-report --report " +
+		("go run ./tools/cmd/repo validate-surface-security-report --report " +
 			"\"$report_dir/surface-linux-x64-release-app-shell.json\""),
-		("go run ./tools/cmd/validate-surface-performance-budget --report " +
+		("go run ./tools/cmd/repo validate-surface-performance-budget --report " +
 			"\"$report_dir/surface-linux-x64-release-app-shell.json\""),
 	} {
 		if !scriptTextContains(gate, want) {

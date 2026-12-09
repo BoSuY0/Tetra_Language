@@ -50,9 +50,9 @@ The Tier 1 v12 command writes:
 
 ```sh
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-oracle go run \
-  ./tools/cmd/memory-fuzz-short --tier=1 --report-dir reports/memory-fuzz-short/v12
+  ./tools/internal/repocmd/memory-fuzz-short --tier=1 --report-dir reports/memory-fuzz-short/v12
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-validate go run \
-  ./tools/cmd/validate-memory-fuzz-oracle --report \
+  ./tools/internal/repocmd/validate-memory-fuzz-oracle --report \
   reports/memory-fuzz-short/v12/memory-fuzz-oracle.json
 ```
 

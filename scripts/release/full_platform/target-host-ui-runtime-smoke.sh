@@ -128,17 +128,17 @@ if [[ -z "$expected_git_head" ]]; then
   expected_git_head="$(git rev-parse HEAD)"
 fi
 
-go run ./tools/cmd/platform-ui-runtime-smoke \
+go run ./tools/cmd/repo platform-ui-runtime-smoke \
   --target "$target" \
   --report "$report_path"
 
 case "$target" in
   windows-x64)
-    go run ./tools/cmd/validate-windows-ui-runtime --report "$report_path" --expected-version \
+    go run ./tools/cmd/repo validate-windows-ui-runtime --report "$report_path" --expected-version \
       "$expected_version" --expected-git-head "$expected_git_head"
     ;;
   macos-x64)
-    go run ./tools/cmd/validate-macos-ui-runtime --report "$report_path" --expected-version \
+    go run ./tools/cmd/repo validate-macos-ui-runtime --report "$report_path" --expected-version \
       "$expected_version" --expected-git-head "$expected_git_head"
     ;;
 esac

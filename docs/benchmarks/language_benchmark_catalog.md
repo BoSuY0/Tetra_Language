@@ -5,7 +5,7 @@ Status: research catalog and local implementation map.
 The internet benchmark landscape is too large to vendor wholesale into this
 repository. This catalog records the major public benchmark families found for
 programming languages and maps each one to a runnable Tetra kernel under
-`examples/benchmarks/` when the current language surface can represent the core
+`examples/cli/benchmarks/` when the current language surface can represent the core
 shape.
 
 - Computer Language Benchmarks Game

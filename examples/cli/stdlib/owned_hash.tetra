@@ -1,0 +1,117 @@
+module examples.cli.stdlib.owned_hash
+
+import lib.core.collections.hash as hashing
+import lib.core.collections.owned_hash as hash
+
+// The first key starts at zero. The other keys start at the last bucket,
+// so their probe chain crosses the start of the table.
+func collision(rank: Int) -> Int:
+    var home = 31u64
+    if rank == 0:
+        home = 0u64
+    var count = 0
+    for candidate in 1..<4096:
+        if hashing.mix(hashing.hash_i32(candidate)) & 31u64 == home:
+            if count == rank:
+                return candidate
+            count += 1
+    return -1
+
+func label_at(table: borrow hash.HashMap<Int, String>, key: Int) -> Int
+uses mem:
+    let result = hash.get<Int, String>(table, key)
+    if let row = result:
+        return row.value.len
+    return -1
+
+func check_int_keys() -> Int
+uses alloc, mem:
+    var table = hash.new<Int, String>()
+    var total = 0
+    for i in 0..<20:
+        if i == 6:
+            let before = hash.capacity<Int, String>(table)
+            let replacement = __method.copy("updated")
+            let duplicate = hash.entry<Int, String>(collision(0), replacement)
+            if !hash.insert<Int, String>(table, duplicate):
+                return 1
+            if hash.len<Int, String>(table) != 6 || hash.capacity<Int, String>(table) != before:
+                return 2
+        let key = collision(i)
+        if key < 0:
+            return 3
+        total += key
+        let label = __method.copy("item")
+        let pending = hash.entry<Int, String>(key, label)
+        if !hash.insert<Int, String>(table, pending):
+            return 4
+    if hash.len<Int, String>(table) != 20 || hash.capacity<Int, String>(table) != 24:
+        return 5
+    if hash.reserve<Int, String>(table, -1):
+        return 6
+    if label_at(table, collision(0)) != 7:
+        return 7
+    let removed_key = collision(1)
+    let removed = hash.remove<Int, String>(table, removed_key)
+    if let row = removed:
+        if hash.key<Int, String>(row) != removed_key || row.value.len != 4:
+            return 8
+    else:
+        return 9
+    if hash.contains<Int, String>(table, removed_key) || hash.len<Int, String>(table) != 19:
+        return 10
+    for j in 2..<20:
+        if label_at(table, collision(j)) != 4:
+            return 11
+    let absent = hash.remove<Int, String>(table, removed_key)
+    if let unexpected = absent:
+        return 12
+    var cursor = hash.iter()
+    var seen = 0
+    var sum = 0
+    while true:
+        let item = hash.next<Int, String>(table, cursor)
+        if let row_at = item:
+            seen += 1
+            sum += hash.key<Int, String>(row_at)
+        else:
+            break
+    if seen != 19 || sum != total - removed_key:
+        return 13
+    return 0
+
+func payload(byte: u8) -> []u8
+uses alloc, mem:
+    var data = core.make_u8(1)
+    data[0] = byte
+    return data
+
+func check_string_keys() -> Int
+uses alloc, mem:
+    var table = hash.new<String, []u8>()
+    let first_key = __method.copy("é")
+    let first_data = payload(25u8)
+    let first = hash.entry<String, []u8>(first_key, first_data)
+    if !hash.insert<String, []u8>(table, first):
+        return 14
+    let second_key = __method.copy("e")
+    let second_data = payload(31u8)
+    let second = hash.entry<String, []u8>(second_key, second_data)
+    if !hash.insert<String, []u8>(table, second):
+        return 15
+    let removed = hash.remove<String, []u8>(table, "é")
+    if let row = removed:
+        if hash.key<String, []u8>(row).len != 2 || row.value[0] != 25u8:
+            return 16
+    else:
+        return 17
+    if hash.contains<String, []u8>(table, "é") || !hash.contains<String, []u8>(table, "e"):
+        return 18
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    let checked = check_int_keys()
+    if checked != 0:
+        return checked
+    return check_string_keys()

@@ -51,11 +51,11 @@ sets `output` to `Block`, sets `expands_to_block_graph` to true, and keeps
 The P08 reference set is:
 
 - `examples/surface_morph_command_palette.tetra`
-- `examples/surface_morph_project_dashboard.tetra`
-- `examples/surface_morph_settings.tetra`
-- `examples/surface_morph_editor_shell.tetra`
+- `examples/apps/surface_morph_project_dashboard.tetra`
+- `examples/apps/surface_morph_settings.tetra`
+- `examples/apps/surface_morph_editor_shell.tetra`
 - `examples/surface_morph_glass_panel.tetra`
-- `examples/surface_morph_studio_shell.tetra`
+- `examples/apps/surface_morph_studio_shell.tetra`
 
 Each app imports `lib.core.morph`, constructs recipes, records
 `RecipeExpansion` values, builds a `BlockTree`, and validates the resulting

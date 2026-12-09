@@ -28,16 +28,16 @@ func TestReleasePostV04MemoryProductionSmokeScriptRunsExecutableValidator(
 	for _, want := range []string{
 		"Usage: bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh [--report-dir DIR]",
 		`memory-production-linux-x64.json`,
-		`go run ./tools/cmd/memory-production-smoke`,
+		`go run ./tools/cmd/repo memory-production-smoke`,
 		`ram_measurement_path="$report_dir/ram-measurement.json"`,
 		`--ram-measurement-report "$ram_measurement_path"`,
-		`go run ./tools/cmd/validate-memory-production`,
+		`go run ./tools/cmd/repo validate-memory-production`,
 		`targets_path="$report_dir/targets.json"`,
 		`go run ./cli/cmd/tetra targets --format=json > "$targets_path"`,
-		`go run ./tools/cmd/validate-targets --report "$targets_path"`,
+		`go run ./tools/cmd/repo validate-targets --report "$targets_path"`,
 		`memory_fuzz_dir="$report_dir/memory-fuzz-tier1"`,
-		`go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir "$memory_fuzz_dir"`,
-		`go run ./tools/cmd/validate-memory-fuzz-oracle \`,
+		`go run ./tools/cmd/repo memory-fuzz-short --tier 1 --report-dir "$memory_fuzz_dir"`,
+		`go run ./tools/cmd/repo validate-memory-fuzz-oracle \`,
 		`--report "$memory_fuzz_dir/memory-fuzz-oracle.json"`,
 		`--artifact-dir "$memory_fuzz_dir"`,
 		`ram_contract_dir="$report_dir/ram-contract"`,
@@ -50,12 +50,12 @@ func TestReleasePostV04MemoryProductionSmokeScriptRunsExecutableValidator(
 		`generated_at="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"`,
 		`memory-release-manifest.json`,
 		`ram-measurement.json`,
-		`go run ./tools/cmd/validate-artifact-hashes \`,
+		`go run ./tools/cmd/repo validate-artifact-hashes \`,
 		`--write`,
 		`--root "$report_dir"`,
 		`--out "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-memory-production \`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-memory-production \`,
 		`--manifest "$memory_release_manifest_path"`,
 		`--current-git-head "$git_head"`,
 		`targets.json`,
@@ -73,11 +73,11 @@ func TestReleasePostV04MemoryProductionSmokeScriptRunsExecutableValidator(
 	}
 	targetsIdx := strings.Index(
 		text,
-		`go run ./tools/cmd/validate-targets --report "$targets_path"`,
+		`go run ./tools/cmd/repo validate-targets --report "$targets_path"`,
 	)
 	fuzzIdx := strings.Index(
 		text,
-		`go run ./tools/cmd/validate-memory-fuzz-oracle \`,
+		`go run ./tools/cmd/repo validate-memory-fuzz-oracle \`,
 	)
 	hashIdx := strings.LastIndex(
 		text,
@@ -114,11 +114,11 @@ func TestReleasePostV04MemoryProductionSmokeScriptRunsExecutableValidator(
 	}
 	hashValidateIdx := strings.Index(
 		text,
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 	)
 	manifestValidateIdx := strings.LastIndex(
 		text,
-		`go run ./tools/cmd/validate-memory-production \`,
+		`go run ./tools/cmd/repo validate-memory-production \`,
 	)
 	if hashValidateIdx < 0 || manifestValidateIdx < 0 ||
 		hashValidateIdx > manifestValidateIdx {
@@ -425,18 +425,18 @@ func TestReleasePostV04ScopeDocsAdvertiseMemoryProductionSmokeScript(t *testing.
 	text := string(raw)
 	for _, want := range []string{
 		`bash scripts/release/post_v0_4/memory-production-linux-x64-smoke.sh --report-dir <dir>`,
-		`go run ./tools/cmd/memory-production-smoke --report <path>`,
-		("go run ./tools/cmd/memory-production-smoke --report <path> " +
+		`go run ./tools/cmd/repo memory-production-smoke --report <path>`,
+		("go run ./tools/cmd/repo memory-production-smoke --report <path> " +
 			"--ram-measurement-report <dir>/ram-measurement.json"),
-		`go run ./tools/cmd/validate-memory-production --report <path>`,
+		`go run ./tools/cmd/repo validate-memory-production --report <path>`,
 		`go run ./cli/cmd/tetra targets --format=json > <dir>/targets.json`,
-		`go run ./tools/cmd/validate-targets --report <dir>/targets.json`,
-		`go run ./tools/cmd/memory-fuzz-short --tier 1 --report-dir <dir>/memory-fuzz-tier1`,
-		("go run ./tools/cmd/validate-memory-fuzz-oracle --report " +
+		`go run ./tools/cmd/repo validate-targets --report <dir>/targets.json`,
+		`go run ./tools/cmd/repo memory-fuzz-short --tier 1 --report-dir <dir>/memory-fuzz-tier1`,
+		("go run ./tools/cmd/repo validate-memory-fuzz-oracle --report " +
 			"<dir>/memory-fuzz-tier1/memory-fuzz-oracle.json --artifact-dir " +
 			"<dir>/memory-fuzz-tier1"),
-		`go run ./tools/cmd/validate-artifact-hashes --manifest <dir>/artifact-hashes.json`,
-		("go run ./tools/cmd/validate-memory-production --report " +
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest <dir>/artifact-hashes.json`,
+		("go run ./tools/cmd/repo validate-memory-production --report " +
 			"<dir>/memory-production-linux-x64.json --manifest " +
 			"<dir>/memory-release-manifest.json --report-dir <dir> " +
 			"--current-git-head <head>"),

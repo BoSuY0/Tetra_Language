@@ -70,14 +70,14 @@ reports, and public positioning must keep GPU as experimental/nonclaim.
 The validator command is:
 
 ```sh
-go run -buildvcs=false ./tools/cmd/validate-surface-renderer-report \
+go run -buildvcs=false ./tools/cmd/repo validate-surface-renderer-report \
   --report <report>
 ```
 
 The test command for this gate is:
 
 ```sh
-go test -buildvcs=false ./tools/cmd/validate-surface-renderer-report -count=1
+go test -buildvcs=false ./tools/internal/repocmd/validate-surface-renderer-report -count=1
 ```
 
 The validator rejects:
@@ -96,7 +96,7 @@ The validator rejects:
   "status": "pass",
   "decision": "software-only-prod-go-gpu-experimental",
   "scope": "surface-prod-scoped-linux-web",
-  "producer": "tools/cmd/validate-surface-renderer-report",
+  "producer": "tools/internal/repocmd/validate-surface-renderer-report",
   "software_baseline": {
     "backend": "software-rgba",
     "production_path": true,

@@ -32,5 +32,5 @@ higher-ranked generics, runtime generic values, dynamic protocol dispatch, witne
 objects, captured closures, full first-class function values, distributed actors, native UI runtime
 widgets, or full v1.0 language guarantees.
 
-Use `compiler/compiler_facade.go`, `docs/generated/manifest.json`, and
+Use `compiler/driver/compiler_facade.go`, `docs/generated/manifest.json`, and
 `docs/spec/core/current_supported_surface.md` as the release-truth alignment points.

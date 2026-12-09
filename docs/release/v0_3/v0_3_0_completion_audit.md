@@ -36,7 +36,7 @@ Concrete completion means:
 ### Current Truth Documents
 
 - Required evidence:
-  `README.md`; `docs/spec/current_supported_surface.md`; `docs/spec/v0_3_scope.md`.
+  `README.md`; `docs/spec/current_supported_surface.md`; `docs/spec/flow/v0_3_scope.md`.
 - Current evidence: documents exist and describe `v0.3.0` as the current public
   profile.
 - Status: pass.
@@ -81,7 +81,7 @@ Concrete completion means:
 ### Docs And Manifest Verification
 
 - Required evidence:
-  `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
+  `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
 - Current evidence: command exited 0 during audit.
 - Status: pass.
 
@@ -115,7 +115,7 @@ Concrete completion means:
 
 ### Web UI Browser Smoke
 
-- Required evidence: `bash scripts/release/v1_0/web-smoke.sh --report <report>`.
+- Required evidence: `bash scripts/release/web-smoke.sh --report <report>`.
 - Current evidence: historical rerun exited 0 outside the sandbox restriction.
 - Current evidence: report has `status: pass` and `result: ok:0:ui=1:runtime=ok`.
 - Current evidence: trace covers boundary metadata, main exit, stdout, nonzero
@@ -173,7 +173,7 @@ Concrete completion means:
 ### Release-State Validator
 
 - Required evidence:
-  `go run ./tools/cmd/validate-release-state --expected-version v0.3.0`.
+  `go run ./tools/cmd/repo validate-release-state --expected-version v0.3.0`.
 - Required evidence: `--format=text --report-dir <dir>`.
 - Current evidence: running against the blocked cross-build report exits 1.
 - Current evidence: gate identity is correct, artifacts are present, and

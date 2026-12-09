@@ -40,9 +40,9 @@ Final row records:
 - Row: MPC-1.
   Area: Memory Fact Graph v0.
   Final status: `validated`.
-  Evidence refs: `compiler/internal/memoryfacts`,
+  Evidence refs: `compiler/ir/memoryfacts`,
   `docs/spec/memory/memory_report_schema_v1.md`, final command
-  `go test ./compiler/internal/memoryfacts -count=1`.
+  `go test ./compiler/ir/memoryfacts -count=1`.
   Scope notes: compiler-owned fact graph is the truth source for report
   projection.
   Overclaim risk: medium.
@@ -50,7 +50,7 @@ Final row records:
   Area: Memory Report Schema v1 and validator.
   Final status: `validated`.
   Evidence refs: `tools/cmd/validate-memory-report`,
-  `compiler/internal/memoryfacts/report.go`,
+  `compiler/ir/memoryfacts/report.go`,
   `docs/spec/memory/memory_report_schema_v1.md`.
   Scope notes: schema validation rejects invalid projections; it does not
   infer facts the compiler did not own.
@@ -59,8 +59,8 @@ Final row records:
   Area: verified `core.alloc_bytes` roots and conservative unknown raw
   pointers.
   Final status: `validated`.
-  Evidence refs: `compiler/internal/runtimeabi/raw_pointer_bounds.go`,
-  `compiler/internal/plir`,
+  Evidence refs: `compiler/runtime/runtimeabi/raw_pointer_bounds.go`,
+  `compiler/ir/plir`,
   `reports/memory-production-core-v1/mpc8/memory-production-linux-x64.json`.
   Scope notes: runtime evidence is linux-x64 scoped unless a target-specific
   row says otherwise.
@@ -68,7 +68,7 @@ Final row records:
 - Row: MPC-3.
   Area: safe representation invariant hardening.
   Final status: `validated`.
-  Evidence refs: `compiler/internal/semantics`, `compiler/tests/semantics`,
+  Evidence refs: `compiler/sema/semantics`, `compiler/tests/semantics`,
   `docs/audits/memory/production/memory-production-core-v1-supported-surface.md`.
   Scope notes: safe metadata assignment is rejected before lowering.
   Overclaim risk: medium.
@@ -76,14 +76,14 @@ Final row records:
   Area: borrow/lifetime supported surface hardening.
   Final status: `implemented_narrow`.
   Evidence refs: `compiler/tests/safety`, `compiler/tests/semantics`,
-  `compiler/internal/memoryfacts`.
+  `compiler/ir/memoryfacts`.
   Scope notes: covers documented slice/String and local supported cases, not
   full Rust-like lifetime parity.
   Overclaim risk: high.
 - Row: MPC-5.
   Area: mutable alias / inout conservative subset.
   Final status: `conservative`.
-  Evidence refs: `compiler/internal/memoryfacts`,
+  Evidence refs: `compiler/ir/memoryfacts`,
   `tools/cmd/validate-memory-report`,
   `docs/audits/memory/production/memory-production-core-v1-supported-surface.md`.
   Scope notes: unknown/maybe/call-invalidated alias state blocks noalias
@@ -92,7 +92,7 @@ Final row records:
 - Row: MPC-6.
   Area: provenance/resource summaries v2.
   Final status: `implemented_narrow`.
-  Evidence refs: `compiler/internal/memoryfacts/fromplir/from_plir.go`,
+  Evidence refs: `compiler/ir/memoryfacts/fromplir/from_plir.go`,
   `tools/cmd/validate-memory-report`, summary tests.
   Scope notes: summary vocabulary covers PLIR-visible supported cases;
   unknown external/resource returns remain conservative.
@@ -100,7 +100,7 @@ Final row records:
 - Row: MPC-7.
   Area: unsafe fact classes.
   Final status: `validated`.
-  Evidence refs: `compiler/internal/memoryfacts`, `compiler/internal/plir`,
+  Evidence refs: `compiler/ir/memoryfacts`, `compiler/ir/plir`,
   `docs/spec/runtime/unsafe.md`.
   Scope notes: `unsafe_unknown` cannot become safe provenance, noalias,
   trusted storage, or removed-check evidence.
@@ -108,7 +108,7 @@ Final row records:
 - Row: MPC-8.
   Area: raw pointer verified-root bounds.
   Final status: `validated`.
-  Evidence refs: `compiler/internal/runtimeabi`, `compiler/internal/plir`,
+  Evidence refs: `compiler/runtime/runtimeabi`, `compiler/ir/plir`,
   `reports/memory-production-core-v1/mpc8/memory-production-linux-x64.json`.
   Scope notes: verified roots are allocation-base scoped; arbitrary external
   raw pointers remain conservative.
@@ -116,7 +116,7 @@ Final row records:
 - Row: MPC-9.
   Area: raw slice gateway hardening.
   Final status: `validated`.
-  Evidence refs: `compiler/internal/runtimeabi`, `compiler/internal/lower`,
+  Evidence refs: `compiler/runtime/runtimeabi`, `compiler/ir/lower`,
   `reports/memory-production-core-v1/mpc9/memory-production-linux-x64.json`.
   Scope notes: raw slice runtime trap evidence is linux-x64 scoped; non-x64
   rows remain target-tiered.
@@ -124,16 +124,16 @@ Final row records:
 - Row: MPC-10.
   Area: storage truth: stack/heap/explicit island.
   Final status: `validated`.
-  Evidence refs: `compiler/internal/allocplan`, `compiler/internal/lower`,
-  `compiler/internal/validation`, `compiler/internal/memoryfacts`.
+  Evidence refs: `compiler/ir/allocplan`, `compiler/ir/lower`,
+  `compiler/ir/validation`, `compiler/ir/memoryfacts`.
   Scope notes: planned storage and actual lowering storage remain separate;
   heap fallback is not a validated stack/region claim.
   Overclaim risk: high.
 - Row: MPC-11.
   Area: function-temp implicit region narrow slice.
   Final status: `implemented_narrow`.
-  Evidence refs: `compiler/internal/allocplan`, `compiler/internal/lower`,
-  `compiler/internal/validation`, `compiler/internal/backend/x64core`.
+  Evidence refs: `compiler/ir/allocplan`, `compiler/ir/lower`,
+  `compiler/ir/validation`, `compiler/codegen/backend/x64core`.
   Scope notes: one narrow linux-x64 function-temp region path; broad region
   reuse/control-flow cleanup remains future.
   Overclaim risk: medium.
@@ -141,8 +141,8 @@ Final row records:
   Area: actor/task/request conservative memory rules.
   Final status: `conservative`.
   Evidence refs: `compiler/tests/safety`, `compiler/tests/semantics`,
-  `compiler/internal/actorsafety`, `compiler/internal/parallelrt`,
-  `compiler/internal/httprt`.
+  `compiler/runtime/actorsafety`, `compiler/runtime/parallelrt`,
+  `compiler/runtime/httprt`.
   Scope notes: actor zero-copy move rows are evidence-only; full production
   actor runtime is not claimed.
   Overclaim risk: high.
@@ -150,14 +150,14 @@ Final row records:
   Area: target capability matrix.
   Final status: `validated`.
   Evidence refs: `docs/audits/memory/islands/memory-target-capability-matrix.md`,
-  `compiler/target`, `tools/cmd/validate-targets`.
+  `compiler/target`, `tools/internal/repocmd/validate-targets`.
   Scope notes: no cross-target memory production claim without target evidence.
   Overclaim risk: high.
 - Row: MPC-14.
   Area: memory cost model.
   Final status: `validated`.
   Evidence refs: `docs/design/memory/memory_cost_model.md`,
-  `compiler/internal/memoryfacts`, `compiler/compiler_reports.go`,
+  `compiler/ir/memoryfacts`, `compiler/driver/compiler_reports.go`,
   `tools/cmd/validate-memory-report`.
   Scope notes: cost classes classify evidence; fake zero-cost or trusted
   unsafe optimization wording is rejected.
@@ -166,7 +166,7 @@ Final row records:
   Area: memory fuzz/property/stress with oracle.
   Final status: `validated`.
   Evidence refs: `docs/audits/memory/islands/memory-fuzz-oracle-v1.md`,
-  `compiler/compiler_evidence_gates.go`, `tools/cmd/memory-fuzz-short`,
+  `compiler/driver/compiler_evidence_gates.go`, `tools/internal/repocmd/memory-fuzz-short`,
   `reports/memory-fuzz-short/mpc15/memory-fuzz-oracle.json`.
   Scope notes: Tier 1 is deterministic oracle smoke; random generation is not
   proof by itself.
@@ -203,11 +203,11 @@ passed:
   ```sh
   GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mpc16-core \
     go test -p=1 \
-    ./compiler/internal/memoryfacts \
-    ./compiler/internal/plir \
-    ./compiler/internal/validation \
-    ./compiler/internal/allocplan \
-    ./compiler/internal/lower \
+    ./compiler/ir/memoryfacts \
+    ./compiler/ir/plir \
+    ./compiler/ir/validation \
+    ./compiler/ir/allocplan \
+    ./compiler/ir/lower \
     -count=1
   ```
 
@@ -248,7 +248,7 @@ passed:
 
   ```sh
   GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mpc16-test-all \
-    go run ./tools/cmd/validate-test-all-summary \
+    go run ./tools/cmd/repo validate-test-all-summary \
     --summary reports/memory-production-core-v1/test-all-quick/summary.json \
     --report-dir reports/memory-production-core-v1/test-all-quick
   ```
@@ -257,7 +257,7 @@ passed:
 
   ```sh
   GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mpc16-docs \
-    go run ./tools/cmd/validate-manifest \
+    go run ./tools/cmd/repo validate-manifest \
     --manifest docs/generated/manifest.json
   ```
 
@@ -265,7 +265,7 @@ passed:
 
   ```sh
   GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mpc16-docs \
-    go run ./tools/cmd/verify-docs \
+    go run ./tools/cmd/repo verify-docs \
     --manifest docs/generated/manifest.json
   ```
 

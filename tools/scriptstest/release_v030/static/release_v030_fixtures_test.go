@@ -336,24 +336,24 @@ func writeReleaseV030RuntimeSmokeReports(t *testing.T, root string) (string, str
 			"\"examples/actors/actor_sleep_pingpong.tetra\",\"out_path\":\"" +
 			"/tmp/actor_sleep_pingpong\",\"expected_exit\":0,\"actual_exit" +
 			"\":0,\"ran\":true,\"pass\":true},\n    {\"name\":\"task_smoke" +
-			"\",\"src_path\":\"examples/tasks/task_smoke.tetra\",\"out_path" +
+			"\",\"src_path\":\"examples/actors/tasks/task_smoke.tetra\",\"out_path" +
 			"\":\"/tmp/task_smoke\",\"expected_exit\":42,\"actual_exit\":42" +
 			",\"ran\":true,\"pass\":true},\n    {\"name\":\"time_sleep_smok" +
-			"e\",\"src_path\":\"examples/async/time_sleep_smoke.tetra\",\"o" +
+			"e\",\"src_path\":\"examples/actors/async/time_sleep_smoke.tetra\",\"o" +
 			"ut_path\":\"/tmp/time_sleep_smoke\",\"expected_exit\":0,\"actu" +
 			"al_exit\":0,\"ran\":true,\"pass\":true},\n    {\"name\":\"task" +
-			"_sleep_deadline_smoke\",\"src_path\":\"examples/tasks/task_sle" +
+			"_sleep_deadline_smoke\",\"src_path\":\"examples/actors/tasks/task_sle" +
 			"ep_deadline_smoke.tetra\",\"out_path\":\"/tmp/task_sleep_deadl" +
 			"ine_smoke\",\"expected_exit\":0,\"actual_exit\":0,\"ran\":true" +
 			",\"pass\":true},\n    {\"name\":\"task_join_wait_smoke\",\"src" +
-			"_path\":\"examples/tasks/task_join_wait_smoke.tetra\",\"out_pa" +
+			"_path\":\"examples/actors/tasks/task_join_wait_smoke.tetra\",\"out_pa" +
 			"th\":\"/tmp/task_join_wait_smoke\",\"expected_exit\":5,\"actua" +
 			"l_exit\":5,\"ran\":true,\"pass\":true},\n    {\"name\":\"deadl" +
-			"ine_aware_waits_smoke\",\"src_path\":\"examples/async/deadline" +
+			"ine_aware_waits_smoke\",\"src_path\":\"examples/actors/async/deadline" +
 			"_aware_waits_smoke.tetra\",\"out_path\":\"/tmp/deadline_aware_" +
 			"waits_smoke\",\"expected_exit\":0,\"actual_exit\":0,\"ran\":tr" +
 			"ue,\"pass\":true},\n    {\"name\":\"wait_composition_smoke\"," +
-			"\"src_path\":\"examples/async/wait_composition_smoke.tetra\"," +
+			"\"src_path\":\"examples/actors/async/wait_composition_smoke.tetra\"," +
 			"\"out_path\":\"/tmp/wait_composition_smoke\",\"expected_exit\"" +
 			":0,\"actual_exit\":0,\"ran\":true,\"pass\":true}\n  ]\n}\n")
 		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -367,7 +367,7 @@ func writeReleaseV030RuntimeSmokeReports(t *testing.T, root string) (string, str
 func installReleaseV030SummaryEchoingGo(t *testing.T, root string) {
 	t.Helper()
 	goScript := ("#!/usr/bin/env bash\nset -euo pipefail\n\nif [[ \"${1:-}\" != " +
-		"\"run\" || \"${2:-}\" != \"./tools/cmd/validate-release-state" +
+		"\"run\" || \"${2:-}\" != \"./tools/internal/repocmd/validate-release-state" +
 		"\" ]]; then\n  exit 0\nfi\n\nformat=\"text\"\nreport_dir=\"\"" +
 		"\nshift 2\nwhile [[ $# -gt 0 ]]; do\n  case \"$1\" in\n    --f" +
 		"ormat=*)\n      format=\"${1#--format=}\"\n      shift\n      " +
@@ -396,7 +396,7 @@ func installReleaseV030CanonicalArtifactGo(t *testing.T, root string) {
 	t.Helper()
 	goScript := ("#!/usr/bin/env bash\nset -euo pipefail\n\nif [[ \"${1:-}\" != " +
 		"\"run\" ]]; then\n  exit 0\nfi\n\ntool=\"${2:-}\"\nshift 2\nca" +
-		"se \"$tool\" in\n  \"./tools/cmd/validate-release-state\")\n  " +
+		"se \"$tool\" in\n  \"./tools/internal/repocmd/validate-release-state\")\n  " +
 		"  format=\"text\"\n    report_dir=\"\"\n    while [[ $# -gt 0 " +
 		"]]; do\n      case \"$1\" in\n        --format=*)\n          f" +
 		"ormat=\"${1#--format=}\"\n          shift\n          ;;\n     " +
@@ -410,7 +410,7 @@ func installReleaseV030CanonicalArtifactGo(t *testing.T, root string) {
 		"\n    else\n      printf 'status: pass\\nreport_dir: %s\\n' \"" +
 		"$report_dir\"\n      printf 'security review evidence: deferre" +
 		"d (%s/artifacts/security-review.md)\\n' \"$report_dir\"\n    f" +
-		"i\n    ;;\n  \"./tools/cmd/validate-artifact-hashes\")\n    ro" +
+		"i\n    ;;\n  \"./tools/internal/repocmd/validate-artifact-hashes\")\n    ro" +
 		"ot=\"\"\n    out=\"\"\n    while [[ $# -gt 0 ]]; do\n      cas" +
 		"e \"$1\" in\n        --root)\n          root=\"$2\"\n         " +
 		" shift 2\n          ;;\n        --out)\n          out=\"$2\"\n" +

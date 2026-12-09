@@ -50,9 +50,9 @@ P19.1 promotes a narrow Tetra-source generic collection surface:
 ## Code Changes
 
 - `lib/core/collections.tetra` adds generic source views and helpers.
-- `compiler/internal/semantics/generics.go` infers generic function type
+- `compiler/sema/semantics/generics.go` infers generic function type
   arguments from monomorphized generic struct parameter names.
-- `compiler/internal/stdlibrt/stable_generic_collections.go` adds
+- `compiler/runtime/stdlibrt/stable_generic_collections.go` adds
   `tetra.stdlib.generic_collections.v1` evidence rows and validator.
 - Focused tests cover the source API, generic struct parameter inference, and
   fake-claim rejection.
@@ -71,7 +71,7 @@ P19.1 promotes a narrow Tetra-source generic collection surface:
 RED evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/stdlibrt \
   ./compiler/tests/semantics -run \
   'TestStableGenericCollectionsCoverageCoversP19PlanList|'\
 'TestStableGenericCollectionsCoverageRejectsFakeClaims|'\
@@ -86,7 +86,7 @@ and the `lib.core.collections.Vec` source API did not exist.
 Focused GREEN evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/stdlibrt \
   ./compiler/tests/semantics -run \
   'TestStableGenericCollectionsCoverageCoversP19PlanList|'\
 'TestStableGenericCollectionsCoverageRejectsFakeClaims|'\
@@ -100,7 +100,7 @@ Benchmark gate GREEN evidence:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./tools/cmd/truth-bench-harness \
-  ./compiler/internal/stdlibrt -run \
+  ./compiler/runtime/stdlibrt -run \
   'TestP19GenericCollectionsScopeRequiresTetraCppRustHashTableEquivalents|'\
 'TestP19GenericCollectionsScopeRejectsMissingEquivalenceAndParityClaim|'\
 'TestStableGenericCollectionsCoverageCoversP19PlanList|'\

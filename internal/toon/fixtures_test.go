@@ -10,7 +10,7 @@ import (
 func TestExampleFixturesMatchCanonicalJSON(t *testing.T) {
 	for _, name := range []string{"diagnostic", "test-report", "release-summary"} {
 		t.Run(name, func(t *testing.T) {
-			root := filepath.Join("..", "..", "examples", "toon")
+			root := filepath.Join("..", "..", "examples", "cli", "toon")
 			jsonData, err := os.ReadFile(filepath.Join(root, name+".json"))
 			if err != nil {
 				t.Fatal(err)

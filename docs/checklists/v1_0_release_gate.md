@@ -16,7 +16,7 @@ Run these commands on the same clean Linux x86-64 commit:
 
 ```sh
 bash scripts/ci/preflight-fast.sh --require-clean
-bash scripts/release/v1_0/gate.sh
+bash scripts/release/gate.sh
 bash scripts/ci/test.sh
 ```
 
@@ -38,7 +38,7 @@ commit. The baseline does not certify a later commit.
 
 ### Local Actor evidence
 
-Use the [Phase 9 prerequisites](../../scripts/release/v1_0/README.md) with an isolated Wayland
+Use the [Phase 9 prerequisites](../../scripts/release/README.md) with an isolated Wayland
 display. The [Actor manifest](../contracts/actors/actor-capability-manifest.v1.json) records
 the required local checks and the scope of each capability. In `actor-local-audit.json`,
 `local_release` is the local release verdict. The top-level `decision` and `claim_state`
@@ -79,17 +79,17 @@ as `TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE`.
 Run each command against the candidate for wider signoff unless its external gate summary
 already cites the command as a passing step.
 
-- [ ] `bash scripts/release/v1_0/gate.sh --external-evidence --report-dir <report-dir>`
+- [ ] `bash scripts/release/gate.sh --external-evidence --report-dir <report-dir>`
 - [ ] Local Actor evidence in a new directory:
 
 ```sh
-bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir \
+bash scripts/release/native-actor-platform-linux-x64-gate.sh --report-dir \
   .cache/native-actor-platform
 ```
 - [ ] `bash scripts/dev/bootstrap.sh`
 - [ ] `./tetra version`
 - [ ] `./t version`
-- [ ] `go test ./compiler/internal/frontend/... -count=1`
+- [ ] `go test ./compiler/frontend/syntax/... -count=1`
 - [ ] `go test ./compiler/... -run 'Closure|FunctionType|Callable|Capsule|Property' -count=1`
 - [ ] Compiler type/module sweep:
 
@@ -116,12 +116,12 @@ bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir \
 - [ ] `go test ./cli/... -count=1`
 - [ ] `go test ./tools/... -count=1`
 - [ ] `bash scripts/ci/test-all.sh --full --keep-going --report-dir <report-dir>/artifacts/test-all`
-- [ ] `go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt`
-- [ ] `./tetra fmt --check examples lib __rt compiler/selfhostrt`
-- [ ] `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
-- [ ] `go run ./tools/cmd/validate-api-docs --docs <generated-docs>`
-- [ ] `go test ./tools/cmd/validate-diagnostic/... -count=1`
-- [ ] `go test ./tools/cmd/validate-lsp-stdio/... ./tools/cmd/validate-lsp-smoke/... -count=1`
+- [ ] `go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost`
+- [ ] `./tetra fmt --check examples lib __rt runtime/selfhost`
+- [ ] `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
+- [ ] `go run ./tools/cmd/repo validate-api-docs --docs <generated-docs>`
+- [ ] `go test ./tools/internal/repocmd/validate-diagnostic/... -count=1`
+- [ ] `go test ./tools/internal/repocmd/validate-lsp-stdio/... ./tools/internal/repocmd/validate-lsp-smoke/... -count=1`
 - [ ] `./tetra smoke --target linux-x64 --run=true --report <report-dir>/artifacts/host-smoke.json`
 - [ ] macOS build-only smoke:
 
@@ -155,30 +155,30 @@ bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir \
         --run=false \
         --report <report-dir>/artifacts/wasm32-web-artifact-smoke.json
       ```
-- [ ] `bash scripts/release/v1_0/wasi-smoke.sh --report <report-dir>/artifacts/wasi-smoke.json`
-- [ ] `bash scripts/release/v1_0/web-smoke.sh --report <report-dir>/artifacts/web-ui-smoke.json`
+- [ ] `bash scripts/release/wasi-smoke.sh --report <report-dir>/artifacts/wasi-smoke.json`
+- [ ] `bash scripts/release/web-smoke.sh --report <report-dir>/artifacts/web-ui-smoke.json`
 - [ ] Security review signoff:
 
       ```sh
-      bash scripts/release/v1_0/security-review.sh \
+      bash scripts/release/security-review.sh \
         --signoff <report-dir>/artifacts/security-review.md
       ```
 - [ ] Binary-size thresholds:
 
       ```sh
-      bash scripts/release/v1_0/binary-size.sh \
+      bash scripts/release/binary-size.sh \
         --report <report-dir>/artifacts/binary-size-thresholds.json
       ```
 - [ ] Reproducible build report:
 
       ```sh
-      bash scripts/release/v1_0/reproducible-build.sh \
+      bash scripts/release/reproducible-build.sh \
         --report <report-dir>/artifacts/reproducible-build.json
       ```
 - [ ] Release-state validation:
 
       ```sh
-      go run ./tools/cmd/validate-release-state \
+      go run ./tools/cmd/repo validate-release-state \
         --expected-version v1.0.0 \
         --format=text \
         --report-dir <report-dir>
@@ -186,7 +186,7 @@ bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir \
 - [ ] Artifact-hash validation:
 
       ```sh
-      go run ./tools/cmd/validate-artifact-hashes \
+      go run ./tools/cmd/repo validate-artifact-hashes \
         --manifest <report-dir>/artifacts/artifact-hashes.json
       ```
 - [ ] Handoff/signoff placeholder scan:
@@ -245,7 +245,7 @@ The final handoff must cite concrete paths under one fresh `<report-dir>`.
 ### Flow syntax and formatter
 
 - Required evidence: Flow-only scan plus formatter check over `examples`,
-  `lib`, `__rt`, and `compiler/selfhostrt`.
+  `lib`, `__rt`, and `runtime/selfhost`.
 - Artifact or log to cite: `<report-dir>/logs/*flow-only*` and
   `<report-dir>/logs/*formatter*`.
 - Status: blocked until fresh v1 evidence.
@@ -302,7 +302,7 @@ The final handoff must cite concrete paths under one fresh `<report-dir>`.
 
 ### UI metadata surface
 
-- Required evidence: UI compiler tests, `docs/spec/ui_v1.md`, native shell
+- Required evidence: UI compiler tests, `docs/spec/ui/ui_v1.md`, native shell
   smoke, and web smoke.
 - Artifact or log to cite: UI test log, web smoke artifact, and target smoke
   artifact.

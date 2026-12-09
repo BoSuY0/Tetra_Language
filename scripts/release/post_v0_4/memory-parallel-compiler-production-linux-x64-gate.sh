@@ -47,15 +47,15 @@ bash "$script_dir/memory-production-linux-x64-smoke.sh" --report-dir "$report_di
 bash "$script_dir/parallel-production-linux-x64-smoke.sh" --report-dir "$report_dir"
 bash "$script_dir/compiler-production-linux-x64-smoke.sh" --report-dir "$report_dir"
 
-go run ./tools/cmd/validate-memory-production --report \
+go run ./tools/cmd/repo validate-memory-production --report \
   "$report_dir/memory-production-linux-x64.json"
-go run ./tools/cmd/validate-parallel-production --report \
+go run ./tools/cmd/repo validate-parallel-production --report \
   "$report_dir/parallel-production-linux-x64.json"
-go run ./tools/cmd/validate-compiler-production --report \
+go run ./tools/cmd/repo validate-compiler-production --report \
   "$report_dir/compiler-production-linux-x64.json"
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "post-v0.4 Memory/Parallelism/Compiler production gate report dir: $report_dir"
 echo \

@@ -317,19 +317,19 @@ func validActorFoundationReportFrom(t *testing.T, mutate func(*Report)) []byte {
 			},
 			{
 				Name:    "validate-manifest",
-				Command: "go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json",
+				Command: "go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json",
 				Status:  "pass",
 				Log:     "logs/validate-manifest.log",
 			},
 			{
 				Name:    "verify-docs",
-				Command: "go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json",
+				Command: "go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 				Status:  "pass",
 				Log:     "logs/verify-docs.log",
 			},
 			{
 				Name: "artifact-hashes-write",
-				Command: ("go run ./tools/cmd/validate-artifact-hashes --write --root " +
+				Command: ("go run ./tools/cmd/repo validate-artifact-hashes --write --root " +
 					"reports/actor-runtime-foundation/final --out " +
 					"reports/actor-runtime-foundation/final/artifact-hashes.json"),
 				Status: "pass",
@@ -337,14 +337,14 @@ func validActorFoundationReportFrom(t *testing.T, mutate func(*Report)) []byte {
 			},
 			{
 				Name: "artifact-hashes-validate",
-				Command: ("go run ./tools/cmd/validate-artifact-hashes --manifest " +
+				Command: ("go run ./tools/cmd/repo validate-artifact-hashes --manifest " +
 					"reports/actor-runtime-foundation/final/artifact-hashes.json"),
 				Status: "pass",
 				Log:    "logs/artifact-hashes-validate.log",
 			},
 			{
 				Name: "actor-foundation-validator",
-				Command: ("go run ./tools/cmd/validate-actor-runtime-foundation " +
+				Command: ("go run ./tools/cmd/repo validate-actor-runtime-foundation " +
 					"--report-dir reports/actor-runtime-foundation/final " +
 					"--current-git-head ") + testGitHead,
 				Status: "pass",
@@ -566,7 +566,7 @@ var validParallelProductionSubreport = mustMarshalJSON(map[string]any{
 	"target":               "linux-x64",
 	"host":                 "linux-x64",
 	"runtime":              "parallel-linux-x64",
-	"source":               "tools/cmd/parallel-production-smoke",
+	"source":               "tools/internal/repocmd/parallel-production-smoke",
 	"processes":            parallelProductionProcesses(),
 	"benchmarks":           parallelProductionBenchmarks(),
 	"actor_memory_domains": json.RawMessage(validParallelProductionActorMemoryDomains),
@@ -592,7 +592,7 @@ func parallelProductionProcesses() []map[string]any {
 		processRow(
 			"parallel scheduler prototype",
 			"benchmark",
-			"compiler/internal/parallelrt",
+			"compiler/runtime/parallelrt",
 		),
 	}
 }
@@ -614,7 +614,7 @@ func parallelProductionBenchmarks() []map[string]any {
 			"actor ping-pong benchmark prep",
 			"actor_benchmark_prep",
 			"messages_round_trip",
-			"compiler/compiler_suite_test.go::TestActorsPingPongBuildAndRun and "+
+			"compiler/driver/compiler_suite_test.go::TestActorsPingPongBuildAndRun and "+
 				"examples/actors/actors_pingpong.tetra define the local Linux-x64 "+
 				"actor ping-pong workload candidate",
 			"Actor ping-pong benchmark prep row exists as Tier 0 local smoke only; "+
@@ -624,7 +624,7 @@ func parallelProductionBenchmarks() []map[string]any {
 			"actor fanout/fanin benchmark prep",
 			"actor_benchmark_prep",
 			"fanout_fanin_messages",
-			"compiler/internal/parallelrt two-core work stealing model checks "+
+			"compiler/runtime/parallelrt two-core work stealing model checks "+
 				"actor fanout/fanin scheduling shape without publishing throughput",
 			"Actor fanout/fanin benchmark prep row exists as Tier 0 local smoke only; "+
 				"it records local workload shape and leaves public benchmark publication "+
@@ -634,7 +634,7 @@ func parallelProductionBenchmarks() []map[string]any {
 			"actor mailbox throughput benchmark prep",
 			"actor_benchmark_prep",
 			"mailbox_messages",
-			"compiler/internal/parallelrt TypedMailbox and parallel production "+
+			"compiler/runtime/parallelrt TypedMailbox and parallel production "+
 				"actor mailbox cases define the local mailbox throughput workload candidate",
 			"Actor mailbox throughput benchmark prep row exists as Tier 0 local smoke only; "+
 				"it publishes no measured result and no throughput guarantee.",
@@ -643,7 +643,7 @@ func parallelProductionBenchmarks() []map[string]any {
 			"actor backpressure latency benchmark prep",
 			"actor_benchmark_prep",
 			"backpressure_wait",
-			"compiler/internal/parallelrt ErrMailboxFull and blocking_recv_yield "+
+			"compiler/runtime/parallelrt ErrMailboxFull and blocking_recv_yield "+
 				"metadata define the local backpressure latency diagnostic candidate",
 			"Actor backpressure latency benchmark prep row exists as Tier 0 local smoke only; "+
 				"no real-world SLA is claimed.",
@@ -652,7 +652,7 @@ func parallelProductionBenchmarks() []map[string]any {
 			"zero_copy_move local typed mailbox benchmark prep",
 			"actor_transfer_prep",
 			"owned_region_transfer",
-			"compiler/internal/parallelrt owned-region transfer report emits "+
+			"compiler/runtime/parallelrt owned-region transfer report emits "+
 				"zero_copy_move for local typed mailbox metadata only",
 			"zero_copy_move local typed mailbox benchmark prep row exists as Tier 0 "+
 				"local smoke only; it records local owned-region metadata and leaves "+
@@ -913,27 +913,27 @@ func parallelProductionAudit() []map[string]any {
 	return []map[string]any{
 		auditRow(
 			"production task scheduler",
-			"compiler/compiler_suite_test.go; compiler/internal/actorsrt/actorsrt_core.go",
+			"compiler/driver/compiler_suite_test.go; compiler/runtime/actorsrt/actorsrt_core.go",
 			"scheduler fairness, many tasks stress, join, cancel, deadline, select, "+
 				"and task group lifecycle cases ran",
 		),
 		auditRow(
 			"join/cancel/deadline/select/group lifecycle",
-			"compiler/compiler_suite_test.go; examples/tasks/task_bounded_stress.tetra",
+			"compiler/driver/compiler_suite_test.go; examples/actors/tasks/task_bounded_stress.tetra",
 			"required lifecycle cases cover join, cancellation, deadline timeout, "+
 				"cancel-wakes-deadline-join, actor recv cancel wake, select readiness, "+
 				"task group lifecycle, and nested cancellation propagation",
 		),
 		auditRow(
 			"actor mailbox backpressure and failure handling",
-			"compiler/compiler_suite_test.go; compiler/compiler_suite_test.go",
+			"compiler/driver/compiler_suite_test.go; compiler/driver/compiler_suite_test.go",
 			"actor mailbox backpressure, checked message pool exhaustion, invalid actor "+
 				"handle send, done actor send, task actor mailbox handoff, and actor "+
 				"failure handling cases are required",
 		),
 		auditRow(
 			"task/actor/thread-boundary transfer rules",
-			"compiler/tests/ownership; cli/cmd/tetra/tetra_suite_test.go",
+			"compiler/tests/ownership; cli/internal/cmd/tetra_suite_test.go",
 			"task and actor ownership transfer, actor/island boundary proof, resource "+
 				"double join, and task group use-after-close diagnostics are required cases",
 		),
@@ -945,7 +945,7 @@ func parallelProductionAudit() []map[string]any {
 		),
 		auditRow(
 			"stress evidence for tasks, actor messages, cancellation storms, and timeouts",
-			"tools/cmd/parallel-production-smoke",
+			"tools/internal/repocmd/parallel-production-smoke",
 			"many tasks stress, many actor messages stress, actor fanout mailbox drain "+
 				"soak, cancellation storm, timeouts stress, and actor broker leak cleanup "+
 				"cases are required with bounded metadata",
@@ -963,16 +963,16 @@ func parallelProductionAudit() []map[string]any {
 		),
 		auditRow(
 			"stable parallel diagnostics",
-			"compiler/compiler_suite_test.go; compiler/compiler_suite_test.go; "+
+			"compiler/driver/compiler_suite_test.go; compiler/driver/compiler_suite_test.go; "+
 				"compiler/tests/ownership/actor_task/actor_task_ownership_test.go; "+
-				"cli/cmd/tetra/tetra_suite_test.go",
+				"cli/internal/cmd/tetra_suite_test.go",
 			"negative parallel cases require stable expected_error evidence for "+
 				"cancellation, deadline, backpressure, invalid handle, double join, "+
 				"use-after-close, transfer, and shared mutable rejection diagnostics",
 		),
 		auditRow(
 			"actor benchmark Tier 0/Tier 1 preparation",
-			"compiler/internal/parallelrt; tools/cmd/parallel-production-smoke",
+			"compiler/runtime/parallelrt; tools/internal/repocmd/parallel-production-smoke",
 			"parallelrt evidence emits Tier 0 actor ping-pong, fanout/fanin, mailbox "+
 				"throughput, backpressure latency, and zero_copy_move local typed mailbox "+
 				"prep rows with raw artifact references; Tier 1 remains preparation-only "+

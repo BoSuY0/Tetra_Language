@@ -3,7 +3,7 @@ package compiler_test
 import (
 	"testing"
 
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestIslandFinalizationRejectsWholeOptionalUseAfterPayloadFree(t *testing.T) {

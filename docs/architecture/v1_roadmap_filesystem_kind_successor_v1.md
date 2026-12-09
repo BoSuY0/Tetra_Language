@@ -33,27 +33,27 @@ linked-worktree `.git` control file uses `file`, `exact` and
 
 The following rows change from the file tuple to the directory tuple:
 
-- V1-002: `tools/cmd/validate-manifest`
-- V1-030: `tools/cmd/validate-manifest`
-- V1-031: `compiler/selfhostrt`
+- V1-002: `tools/internal/repocmd/validate-manifest`
+- V1-030: `tools/internal/repocmd/validate-manifest`
+- V1-031: `runtime/selfhost`
 - V1-031: `compiler/tests/frontend`
-- V1-031: `tools/cmd/validate-flow-only`
+- V1-031: `tools/internal/repocmd/validate-flow-only`
 - V1-043: `tools/validators/surface`
 - V1-050: `tools/validators/surface`
 - V1-051: `tools/validators/surface`
 - V1-052: `tools/validators/surface`
-- V1-060: `tools/cmd/validate-actor-capabilities`
+- V1-060: `tools/internal/repocmd/validate-actor-capabilities`
 - V1-063A: `compiler/cmd/actor-system-layout-report`
 - V1-066A: `compiler/cmd/actor-system-layout-report`
-- V1-067: `tools/cmd/validate-actor-system-messages`
+- V1-067: `tools/internal/repocmd/validate-actor-system-messages`
 - V1-069A: `compiler/actorwire`
-- V1-073A: `tools/cmd/validate-manifest`
+- V1-073A: `tools/internal/repocmd/validate-manifest`
 - V1-076C: `tools/validators/surface`
 - V1-078: `tools/validators/surface`
-- V1-086: `tools/cmd/validate-artifact-hashes`
+- V1-086: `tools/internal/repocmd/validate-artifact-hashes`
 - V1-091: `compiler/tests/frontend`
-- V1-094: `tools/cmd/gen-docs`
-- V1-094: `tools/cmd/validate-api-docs`
+- V1-094: `tools/internal/repocmd/gen-docs`
+- V1-094: `tools/internal/repocmd/validate-api-docs`
 
 The V1-010 `.git` row changes from the directory tuple to the file tuple.
 

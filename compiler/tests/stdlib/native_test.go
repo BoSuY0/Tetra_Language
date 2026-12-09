@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestNativeCommandLineTools(t *testing.T) {
@@ -41,8 +41,8 @@ func TestNativeCommandLineTools(t *testing.T) {
 	if err := os.Symlink(root, filepath.Join(child, "loop")); err != nil {
 		t.Fatal(err)
 	}
-	find := build(t, "examples/stdlib/tfind.tetra")
-	grep := build(t, "examples/stdlib/tgrep.tetra")
+	find := build(t, "examples/cli/stdlib/tfind.tetra")
+	grep := build(t, "examples/cli/stdlib/tgrep.tetra")
 
 	stdout, stderr := run(t, find, 0, "", "--", root, "keep.txt")
 	got := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
@@ -83,12 +83,12 @@ func TestNativeStandardLibraryData(t *testing.T) {
 		t.Skip("native data fixtures require Linux x86-64")
 	}
 	for _, path := range []string{
-		"examples/stdlib/data.tetra",
-		"examples/stdlib/math_real.tetra",
-		"examples/stdlib/collections.tetra",
-		"examples/stdlib/json_wire.tetra",
-		"examples/stdlib/http_message.tetra",
-		"examples/stdlib/sha256.tetra",
+		"examples/cli/stdlib/data.tetra",
+		"examples/cli/stdlib/math_real.tetra",
+		"examples/cli/stdlib/collections.tetra",
+		"examples/cli/stdlib/json_wire.tetra",
+		"examples/cli/stdlib/http_message.tetra",
+		"examples/cli/stdlib/sha256.tetra",
 	} {
 		program := build(t, path)
 		run(t, program, 0, "")
@@ -99,7 +99,7 @@ func TestNativeTCPSockets(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("socket fixture uses Linux x86-64 syscalls")
 	}
-	program := build(t, "examples/stdlib/tcp.tetra")
+	program := build(t, "examples/cli/stdlib/tcp.tetra")
 	t.Run("IPv4", func(t *testing.T) { run(t, program, 0, "4") })
 	t.Run("IPv6", func(t *testing.T) {
 		probe, err := net.Listen("tcp6", "[::1]:0")
@@ -120,7 +120,7 @@ func TestNativeDatagramAndUnixSockets(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("socket fixture uses Linux x86-64 syscalls")
 	}
-	program := build(t, "examples/stdlib/datagram_unix.tetra")
+	program := build(t, "examples/cli/stdlib/datagram_unix.tetra")
 	t.Run("UDP4", func(t *testing.T) { run(t, program, 0, "4") })
 	t.Run("UDP6", func(t *testing.T) {
 		probe, err := net.ListenPacket("udp6", "[::1]:0")
@@ -157,7 +157,7 @@ func TestNativeFiles(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("filesystem fixture uses Linux x86-64 syscalls")
 	}
-	program := build(t, "examples/stdlib/files.tetra")
+	program := build(t, "examples/cli/stdlib/files.tetra")
 	runFrom(t, t.TempDir(), program, 0, "")
 }
 
@@ -165,7 +165,7 @@ func TestNativeFormatting(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("format fixture uses native owned-string collection storage")
 	}
-	entry := testkit.RepoPath(t, "examples", "stdlib", "format.tetra")
+	entry := testkit.RepoPath(t, "examples", "cli", "stdlib", "format.tetra")
 	output := filepath.Join(t.TempDir(), "format")
 	options := compiler.BuildOptions{Jobs: 1, MemoryRuntimeV2: true}
 	if _, err := compiler.BuildFileWithStatsOpt(entry, output, "linux-x64", options); err != nil {
@@ -175,7 +175,7 @@ func TestNativeFormatting(t *testing.T) {
 }
 
 func TestCoreTimeCrossTargetObjects(t *testing.T) {
-	fixture := testkit.RepoPath(t, "examples", "core", "platform", "core_time_smoke.tetra")
+	fixture := testkit.RepoPath(t, "examples", "cli", "core", "platform", "core_time_smoke.tetra")
 	for _, target := range []string{"macos-x64", "windows-x64"} {
 		t.Run(target, func(t *testing.T) {
 			output := filepath.Join(t.TempDir(), "time.o")

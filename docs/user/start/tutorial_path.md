@@ -9,8 +9,8 @@ current support. The current support boundary is `docs/spec/core/current_support
 
 1. Read `docs/user/reference/status.md` to understand what is current, next-cycle, and future.
 2. Build the CLI with `bash scripts/dev/bootstrap.sh` from `docs/user/start/getting_started.md`.
-3. Run `./tetra check examples/flow/flow_hello.tetra` and
-   `./tetra build --target linux-x64 -o app examples/flow/flow_hello.tetra`.
+3. Run `./tetra check examples/cli/flow/flow_hello.tetra` and
+   `./tetra build --target linux-x64 -o app examples/cli/flow/flow_hello.tetra`.
 4. Use `docs/user/start/cli_cheatsheet.md` for the common command surface.
 5. Run the short project path: `check` and `build`; use `run`, `test`, and `doc` as tooling when you
    need execution, test discovery, or API docs.
@@ -25,12 +25,12 @@ current support. The current support boundary is `docs/spec/core/current_support
 After the single-file hello flow, use the T4 project example:
 
 ```sh
-./tetra check examples/projects/hello_t4
-./tetra build examples/projects/hello_t4
+./tetra check examples/cli/projects/hello_t4
+./tetra build examples/cli/projects/hello_t4
 ```
 
 Then use `./tetra run`, `./tetra test`, or `./tetra doc` for execution, test discovery, or generated
 API docs.
 
-The project root is `examples/projects/hello_t4/Capsule.t4`, and the entry source is
-`examples/projects/hello_t4/src/main.t4`.
+The project root is `examples/cli/projects/hello_t4/Capsule.t4`, and the entry source is
+`examples/cli/projects/hello_t4/src/main.t4`.

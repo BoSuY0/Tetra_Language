@@ -1,3 +1,0 @@
-func main() -> Int:
-    const answer: Int = 42
-    return answer

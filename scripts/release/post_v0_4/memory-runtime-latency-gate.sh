@@ -74,9 +74,10 @@ json_escape() {
 check_report_dir_fresh
 mkdir -p -- "$report_dir/logs"
 
-bench_command="go test ./tools/cmd/memory-production-smoke -run 'Benchmark|RequiredPassingBenchmarks' -count=1"
+bench_command="go test ./tools/internal/repocmd/memory-production-smoke -run 'Benchmark|RequiredPassingBenchmarks' -count=1"
 bench_log="$report_dir/logs/memory-runtime-latency.log"
-go test ./tools/cmd/memory-production-smoke -run 'Benchmark|RequiredPassingBenchmarks' -count=1 >"$bench_log" 2>&1
+go test ./tools/internal/repocmd/memory-production-smoke -run \
+  'Benchmark|RequiredPassingBenchmarks' -count=1 >"$bench_log" 2>&1
 
 cat >"$report_dir/bench-summary.json" <<SUMMARY
 {"latency_canary":"pass","schema":"tetra.memory.runtime-latency-summary.v1","command":"$bench_command","non_claims":["latency-only report is not leak proof","not an official performance claim"]}
@@ -92,7 +93,7 @@ cat >"$report_path" <<REPORT
   "blocks_release": false,
   "commands": [
     "$bench_command",
-    "go run ./tools/cmd/validate-memory-gates --kind bench --report $(json_escape "$report_path") --report-dir $(json_escape "$report_dir")"
+    "go run ./tools/cmd/repo validate-memory-gates --kind bench --report $(json_escape "$report_path") --report-dir $(json_escape "$report_dir")"
   ],
   "artifacts": {
     "bench_summary": "bench-summary.json"
@@ -104,5 +105,6 @@ cat >"$report_path" <<REPORT
 }
 REPORT
 
-go run ./tools/cmd/validate-memory-gates --kind bench --report "$report_path" --report-dir "$report_dir"
+go run ./tools/cmd/repo validate-memory-gates --kind bench --report "$report_path" --report-dir \
+  "$report_dir"
 echo "memory runtime latency canary report: $report_path"

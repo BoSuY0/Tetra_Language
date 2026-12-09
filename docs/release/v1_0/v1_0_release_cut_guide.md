@@ -5,7 +5,7 @@ uses the [Phase 9 checklist](../../checklists/v1_0_release_gate.md). A local
 pass does not trigger the publication steps in this guide.
 
 Canonical scope: `docs/spec/flow/v1_scope.md`.
-Release gate: `scripts/release/v1_0/gate.sh`.
+Release gate: `scripts/release/gate.sh`.
 Artifact policy: `docs/release/artifact_policy.md`.
 
 ## Prepare Branch
@@ -33,7 +33,7 @@ report_dir=/tmp/tetra-v1.0.0-rc1-gate
 rm -rf "$report_dir"
 GOCACHE=/tmp/tetra-go-build \
   TETRA_SECURITY_REVIEW_SIGNOFF=/path/to/reviewed/security-review.md \
-  bash scripts/release/v1_0/gate.sh --external-evidence --report-dir "$report_dir"
+  bash scripts/release/gate.sh --external-evidence --report-dir "$report_dir"
 ```
 
 If `TETRA_SECURITY_REVIEW_SIGNOFF` is omitted, the gate writes a blocked
@@ -58,10 +58,10 @@ Validate integrity before tagging:
 
 ```bash
 GOCACHE=/tmp/tetra-go-build \
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
   --manifest "$report_dir/artifacts/artifact-hashes.json"
 GOCACHE=/tmp/tetra-go-build \
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
   --format=text \
   --report-dir "$report_dir"
 git diff --check

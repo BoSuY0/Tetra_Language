@@ -17,11 +17,11 @@ go run ./tools/cmd/validate-surface-morph-stable-candidate \
 
 - `lib/core/morph/morph.tetra` defines capsule tokens, materials, affordances, state lenses, motion
   presets, and recipes over `lib.core.block`.
-- `examples/surface/morph_core/surface_morph_command_palette.tetra` is the current Morph evidence
+- `examples/apps/surface/morph_core/surface_morph_command_palette.tetra` is the current Morph evidence
   source.
 - `scripts/release/surface/morph-gate.sh` writes deterministic headless `tetra.surface.morph.v1`
   evidence plus `tetra.surface.morph.gate.v1`.
-- `tools/cmd/validate-surface-morph-report` and `tools/validators/surface` validate the experimental
+- `tools/internal/repocmd/validate-surface-morph-report` and `tools/validators/surface` validate the experimental
   Morph report envelope.
 - Current target evidence is deterministic headless Morph evidence. Stable promotion needs target
   evidence for the scoped production Surface targets.

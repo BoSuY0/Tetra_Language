@@ -226,7 +226,7 @@ func validUIProductionReport() Report {
 		Host:      "linux-x64",
 		Runtime:   "desktop-ui-linux-x64",
 		UISchema:  UIBundleSchema,
-		Source:    "tools/cmd/ui-production-runtime-smoke",
+		Source:    "tools/internal/repocmd/ui-production-runtime-smoke",
 		Processes: uiProductionProcesses(),
 		Contracts: uiProductionContracts(),
 		Widgets:   uiProductionWidgets(),
@@ -243,17 +243,17 @@ func uiProductionProcesses() []ProcessReport {
 		uiProcess(
 			"desktop UI runtime",
 			"runtime",
-			"tools/cmd/ui-production-runtime-smoke",
+			"tools/internal/repocmd/ui-production-runtime-smoke",
 		),
 		uiProcess(
 			"native shell runtime integration",
 			"runtime",
-			"go run ./tools/cmd/native-ui-runtime-smoke",
+			"go run ./tools/cmd/repo native-ui-runtime-smoke",
 		),
 		uiProcess(
 			"native runtime evidence validator",
 			"runtime",
-			"go run ./tools/cmd/validate-native-ui-runtime",
+			"go run ./tools/cmd/repo validate-native-ui-runtime",
 		),
 		uiProcess("desktop UI widget stress", "stress", "/tmp/ui-widget-stress"),
 	}
@@ -599,23 +599,23 @@ func uiProductionAudit() []AuditReport {
 	return []AuditReport{
 		uiAudit(
 			"Linux-x64 desktop UI runtime",
-			"tools/cmd/ui-production-runtime-smoke; compiler/internal/backend/native_shell",
+			"tools/internal/repocmd/ui-production-runtime-smoke; compiler/codegen/backend/native_shell",
 			"build, app, desktop runtime, native runtime, stress, and compiler-emitted "+
 				"UI bundle load evidence ran on linux-x64",
 		),
 		uiAudit(
 			"window lifecycle",
-			"examples/ui/ui_desktop_runtime_smoke.tetra",
+			"examples/apps/ui/ui_desktop_runtime_smoke.tetra",
 			"window create, show, close, and teardown cases are required",
 		),
 		uiAudit(
 			"layout system",
-			"compiler/internal/lower/lower_runtime_ui.go; docs/spec/ui/ui_v0.4.0.md",
+			"compiler/ir/lower/lower_runtime_ui.go; docs/spec/ui/ui_v0.4.0.md",
 			"layout measure/place and panel nesting cases are required",
 		),
 		uiAudit(
 			"buttons/text/input/lists/panels widgets",
-			"examples/ui/ui_desktop_runtime_smoke.tetra",
+			"examples/apps/ui/ui_desktop_runtime_smoke.tetra",
 			"widget tree must include button, text, input, list, and panel widgets",
 		),
 		uiAudit(
@@ -625,13 +625,13 @@ func uiProductionAudit() []AuditReport {
 		),
 		uiAudit(
 			"event loop and redraw/update model",
-			"tools/cmd/ui-production-runtime-smoke",
+			"tools/internal/repocmd/ui-production-runtime-smoke",
 			"focus, input, change, select, click, timer, and redraw/update lifecycle "+
 				"cases are required",
 		),
 		uiAudit(
 			"async commands and timers",
-			"tools/cmd/ui-production-runtime-smoke",
+			"tools/internal/repocmd/ui-production-runtime-smoke",
 			"async UI command completion, timer tick event evidence, and timer "+
 				"scheduled redraw cases are required",
 		),
@@ -643,28 +643,29 @@ func uiProductionAudit() []AuditReport {
 		),
 		uiAudit(
 			"real examples and dogfood applications",
-			"examples/ui/ui_desktop_runtime_smoke.tetra; "+
-				"examples/ui/ui_native_shell_smoke.tetra",
+			"examples/apps/ui/ui_desktop_runtime_smoke.tetra; "+
+				"examples/apps/ui/ui_native_shell_smoke.tetra",
 			"dogfood application smoke, compiler-emitted UI bundle/runtime trace load, "+
 				"and native runtime integration cases are required",
 		),
 		uiAudit(
 			"compiler-emitted UI bundle/native-shell trace load evidence",
-			"examples/ui/ui_desktop_runtime_smoke.tetra; <output>.ui.json; "+
+			"examples/apps/ui/ui_desktop_runtime_smoke.tetra; <output>.ui.json; "+
 				"<output>.ui.shell.json",
 			"UI production smoke loads compiler-emitted tetra.ui.v0.4.0 and "+
 				"tetra.ui.native-shell.v1 artifacts before accepting runtime evidence",
 		),
 		uiAudit(
 			"sidecar-driven native UI runtime integration",
-			"tools/cmd/native-ui-runtime-smoke; tools/cmd/validate-native-ui-runtime; "+
+			("tools/internal/repocmd/native-ui-runtime-smoke; "+
+				"tools/internal/repocmd/validate-native-ui-runtime; ")+
 				"native-ui-runtime-linux-x64.integration.json",
 			"UI production smoke runs the sidecar-driven native UI runtime and validates "+
 				"tetra.ui.native-runtime.v1 consistency before accepting the release gate",
 		),
 		uiAudit(
 			"stable UI diagnostics",
-			"tools/cmd/ui-production-runtime-smoke; tools/validators/uiprod",
+			"tools/internal/repocmd/ui-production-runtime-smoke; tools/validators/uiprod",
 			"negative UI cases require stable expected_error evidence for invalid widget "+
 				"diagnostics, command failure recovery, and crash error handling",
 		),

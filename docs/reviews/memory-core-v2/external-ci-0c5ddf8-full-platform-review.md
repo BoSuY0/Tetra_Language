@@ -38,7 +38,7 @@ D-005 can move to `closed_external_ci_target_host_green`.
 Validation command:
 
 ```sh
-go run ./tools/cmd/validate-windows-ui-runtime \
+go run ./tools/cmd/repo validate-windows-ui-runtime \
   --report \
     reports/stabilization/memory-core-v2-rc/external-ci/28681838158/windows-x64/\
 windows-ui-runtime.json \
@@ -78,7 +78,7 @@ First visible failure:
     flow fixed point did not converge
 --- FAIL: TestMicroserviceExamplesAndBugLedger (0.47s)
     compiler_suite_test.go:6877: build:
-    /home/runner/work/Tetra_Language/Tetra_Language/examples/microservices/parallel/task_core/
+    /home/runner/work/Tetra_Language/Tetra_Language/examples/services/microservices/parallel/task_core/
     parallel_task_pool_service.tetra:17:5:
     flow fixed point did not converge
 ```
@@ -105,9 +105,9 @@ Create D-007 candidate:
 - First failing test:
   `TestTaskLifetimeSpawnsExceedTenThousandUnderConcurrentCapBuildAndRun`
 - Source fixture:
-  generated inline Tetra source in `compiler/compiler_suite_test.go:2704`
+  generated inline Tetra source in `compiler/driver/compiler_suite_test.go:2704`
 - Secondary fixture:
-  `examples/microservices/parallel/task_core/parallel_task_pool_service.tetra:17`
+  `examples/services/microservices/parallel/task_core/parallel_task_pool_service.tetra:17`
 - Classification:
   `pre_existing_on_base`
 - Owner:

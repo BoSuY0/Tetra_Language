@@ -7,8 +7,8 @@ import (
 
 	compiler "tetra_language/compiler"
 
-	"tetra_language/compiler/internal/ir"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/ir/model"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func requireCheckFileErrorContainsAll(t *testing.T, src string, wants ...string) {

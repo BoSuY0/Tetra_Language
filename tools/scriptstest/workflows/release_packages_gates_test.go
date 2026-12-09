@@ -100,14 +100,14 @@ func TestReleasePackagesRunsSurfaceGateBeforePublishing(t *testing.T) {
 		"name: Surface final readiness",
 		`report_dir="${{ steps.meta.outputs.out_dir }}/surface-ui-production-final"`,
 		`product_report_dir="${{ steps.meta.outputs.out_dir }}/surface-product-v1"`,
-		`go run ./tools/cmd/validate-surface-final-readiness --write`,
+		`go run ./tools/cmd/repo validate-surface-final-readiness --write`,
 		`--report-dir "$report_dir"`,
 		`--product-report-dir "$product_report_dir"`,
 		`--current-git-head "${GITHUB_SHA}"`,
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
-		("go run ./tools/cmd/validate-surface-final-readiness --report-d" +
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		("go run ./tools/cmd/repo validate-surface-final-readiness --report-d" +
 			"ir \"$report_dir\" --expected-scope surface-v1-linux-web --req" +
 			"uire-clean --require-package"),
 		`${{ steps.meta.outputs.out_dir }}/surface-experimental-regression/**`,
@@ -356,7 +356,7 @@ func TestReleasePackagesRunsActorRuntimeFoundationGateBeforePublishing(t *testin
 		("Actor runtime foundation evidence remains Linux-x64 scoped. It does " +
 			"not claim Erlang/OTP, cluster membership, reconnect/retry production, " +
 			"non-Linux distributed runtime, zero-copy transfer, or formal proof."),
-		("go run ./tools/cmd/validate-actor-capabilities --manifest docs" +
+		("go run ./tools/cmd/repo validate-actor-capabilities --manifest docs" +
 			"/contracts/actors/actor-capability-manifest.v1.json --release-" +
 			"notes \"$notes\""),
 	} {
@@ -408,7 +408,7 @@ func TestReleasePackagesRunsActorRuntimeFoundationGateBeforePublishing(t *testin
 		text,
 		`notes="$out_dir/release-notes.md"`,
 		"notes.write_text(textwrap.dedent",
-		("go run ./tools/cmd/validate-actor-capabilities --manifest docs" +
+		("go run ./tools/cmd/repo validate-actor-capabilities --manifest docs" +
 			"/contracts/actors/actor-capability-manifest.v1.json --release-" +
 			"notes \"$notes\""),
 		`gh release upload "$version"`,

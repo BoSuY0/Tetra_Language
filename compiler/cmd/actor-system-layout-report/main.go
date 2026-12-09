@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"unsafe"
 
-	"tetra_language/compiler/internal/actorsrt"
-	structuredcontractsv1 "tetra_language/compiler/internal/taskscopeabi/structured_contracts_v1"
+	"tetra_language/compiler/runtime/actorsrt"
+	structuredcontractsv1 "tetra_language/compiler/runtime/taskscopeabi/structured_contracts_v1"
 )
 
 func main() {

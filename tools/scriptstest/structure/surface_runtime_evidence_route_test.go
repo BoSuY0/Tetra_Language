@@ -10,9 +10,9 @@ import (
 )
 
 func TestSurfaceRuntimeEvidenceRoutesRefuseWithoutPass(t *testing.T) {
-	const sliceSource = "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
-	const counterSource = "examples/surface/runtime/surface_counter.tetra"
-	const releaseSource = "examples/surface/release/surface_release_form.tetra"
+	const sliceSource = "examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
+	const counterSource = "examples/apps/surface/runtime/surface_counter.tetra"
+	const releaseSource = "examples/apps/surface/release/surface_release_form.tetra"
 	for _, test := range []struct {
 		wrapper       string
 		modes         []string
@@ -43,7 +43,7 @@ func TestSurfaceRuntimeEvidenceRoutesRefuseWithoutPass(t *testing.T) {
 		{
 			wrapper: "surface-wasm32-web-browser-canvas-smoke.sh",
 			modes:   []string{"wasm32-web-browser-canvas"},
-			source:  "examples/surface/release/surface_release_counter.tetra",
+			source:  "examples/apps/surface/release/surface_release_counter.tetra",
 			report:  "surface-wasm32-web-browser-canvas.json",
 		},
 		{
@@ -70,7 +70,7 @@ func TestSurfaceRuntimeEvidenceRoutesRefuseWithoutPass(t *testing.T) {
 		{
 			wrapper: "surface-linux-x64-real-window-smoke.sh",
 			modes:   []string{"linux-x64-real-window"},
-			source:  "examples/surface/release/surface_release_counter.tetra",
+			source:  "examples/apps/surface/release/surface_release_counter.tetra",
 			report:  "surface-linux-x64-real-window.json",
 		},
 		{

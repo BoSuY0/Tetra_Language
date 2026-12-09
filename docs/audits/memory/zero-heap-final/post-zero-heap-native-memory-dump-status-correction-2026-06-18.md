@@ -21,7 +21,7 @@ The final gate evidence was produced locally under ignored paths:
 - `reports/benchmark-vnext-memory-baseline/tier1-native-memory-final/**`
 
 Those paths are excluded by `.gitignore` and by the dump policy now owned by
-`tools/cmd/dump-project`. A dump reader therefore cannot independently verify the
+`tools/internal/repocmd/dump-project`. A dump reader therefore cannot independently verify the
 final report, RSS policy, sidecars, workflow state, or command logs from the
 dump alone.
 

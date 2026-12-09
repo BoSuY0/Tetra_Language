@@ -409,7 +409,7 @@ The supported block headers are:
 Legacy brace/semicolon syntax still parses as compatibility input, but it is a migration surface.
 Canonical formatting prints Flow indentation.
 
-`tools/cmd/validate-flow-only` enforces this boundary for release scans. In addition to
+`tools/internal/repocmd/validate-flow-only` enforces this boundary for release scans. In addition to
 braces/semicolons/tabs in general, it explicitly reports legacy braced test syntax (`test "name" {`)
 and records exact source positions.
 

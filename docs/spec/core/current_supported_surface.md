@@ -6,7 +6,7 @@ This document records support in the local Tetra source profile. A local release
 publish a new public release. Feature entries below retain their original support limits.
 
 The typed release-truth path registry is
-`docs/contracts/release/canonical-paths.v1.json`, with closed schema
+`docs/schemas/release/canonical-paths.v1.json`, with closed schema
 `docs/contracts/release/canonical-paths.schema.json`. It is the executable uniqueness boundary for
 current release concepts; root-level historical duplicates and stale generated snapshots cannot
 satisfy current support or release claims.
@@ -21,7 +21,7 @@ The current major line is `v1.0.0`. The local gate runs on Linux x86-64.
 
 - Scope contract: `docs/spec/flow/v1_scope.md`
 - Local promotion checklist: `docs/checklists/v1_0_release_gate.md`
-- Release gate script: `scripts/release/v1_0/gate.sh`
+- Release gate script: `scripts/release/gate.sh`
 - Wider signoff handoff: `docs/release/v1_0/v1_0_final_handoff.md`
 
 ## Current Release Gate
@@ -40,7 +40,7 @@ The current major line is `v1.0.0`. The local gate runs on Linux x86-64.
     -count=1
   ```
 
-  It also requires `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
+  It also requires `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
 - Historical gate: `scripts/release/v0_4_0/gate.sh` remains for the `v0.4.0` profile.
 - Previous gate: `scripts/release/v0_2_0/gate.sh` remains for the immutable `v0.2.0` tag.
 - Historical gate: `scripts/release/v0_1_3/gate.sh` remains for the immutable `v0.1.3` tag.
@@ -125,7 +125,7 @@ final release audit proves that separate checkout state.
   memory bounds, raw pointer-slot base/offset, and island/free smokes are target-specific build
   evidence, not a production memory-runtime claim. `linux-x86` and `linux-x32` must not be described
   as production targets until runtime, stdlib, FFI, ABI, linker, atomic, smoke, fuzz, brutal,
-  runner, and artifact-hash gates pass through `tools/cmd/validate-linux-native-targets` and the
+  runner, and artifact-hash gates pass through `tools/internal/repocmd/validate-linux-native-targets` and the
   target metadata is updated in the same evidence-backed change.
 - WASM artifact/import preflight for `wasm32-wasi` and `wasm32-web` through `smoke --run=false`,
   with runtime proof coming from the dedicated WASI and web runner smoke reports validated by the
@@ -584,13 +584,13 @@ final release audit proves that separate checkout state.
   `scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh` builds a fresh CLI, starts
   `tetra actor-net`, compiles and runs Linux-x64 actor nodes, writes a
   `tetra.actors.distributed-runtime.v1` report, and validates it with
-  `go run ./tools/cmd/validate-distributed-actor-runtime`. A `tetra.actors.transport.v1` report or
+  `go run ./tools/cmd/repo validate-distributed-actor-runtime`. A `tetra.actors.transport.v1` report or
   `validate-actor-transport` run remains transport-only evidence and is insufficient by itself.
 - Non-Linux-x64 distributed actor targets, multi-threaded scheduling, and broader
   structured-concurrency guarantees beyond the documented cooperative task group handles remain
   outside this claim unless separately promoted.
 - P6.3 per-core actor scheduling is represented by a checked prototype model in
-  `compiler/internal/parallelrt` and by required `tetra.parallel.production.v1` benchmark rows. That
+  `compiler/runtime/parallelrt` and by required `tetra.parallel.production.v1` benchmark rows. That
   evidence covers single-core compatibility, two-core work stealing, bounded typed mailboxes, actor
   ping-pong/fanout comparison, and zero-copy owned-region message transfer; it does not promote the
   production runtime to a full per-core worker scheduler.
@@ -612,7 +612,7 @@ final release audit proves that separate checkout state.
   transport and full database APIs remain separate from `lib.core.networking` policy helpers and
   still require broader `lib.core.net` event-loop/socket-option expansion and `lib.core.postgres`
   driver/pool layers.
-- The internal P7 runtime evidence includes `compiler/internal/stdlibrt` region-aware
+- The internal P7 runtime evidence includes `compiler/runtime/stdlibrt` region-aware
   collection/buffer storage planning, `jsonrt.ParseValueView` borrowed JSON string/byte views with
   region copies for escaped strings, `httprt.ParseRequestView` allocation-free request-head parsing
   with borrowed header views, and `pgrt` borrowed DataRow/binary int4 helpers. These are runtime
@@ -657,13 +657,13 @@ final release audit proves that separate checkout state.
   C++/Rust parity claim, no production-web-stack claim, and no external benchmark claim for
   TechEmpower may be made without matching official evidence.
 - P11 verified-track evidence is intentionally internal. The stable scalar-i32 subset lives in
-  `compiler/internal/differential`; it interprets stack IR and Machine IR for small scalar/loop
+  `compiler/driver/differential`; it interprets stack IR and Machine IR for small scalar/loop
   cases, compares them with a source interpreter and optimized stack IR, and rejects lane
-  mismatches. The translation-validation metadata builder in `compiler/internal/validation` records
+  mismatches. The translation-validation metadata builder in `compiler/ir/validation` records
   machine-checkable hashes and validation counters for optimization passes, while
-  `compiler/internal/selfhostgate` keeps self-hosting blocked until compiler subset, backend,
+  `compiler/driver/selfhostgate` keeps self-hosting blocked until compiler subset, backend,
   optimizer, allocator/runtime, stdlib, compiler component, output comparison, deterministic
-  bootstrap, and cross-platform bootstrap evidence are present. `compiler/internal/formalcore`
+  bootstrap, and cross-platform bootstrap evidence are present. `compiler/ir/formalcore`
   validates the small formal-core concept/rule inventory for values, provenance, regions,
   borrow/copy, bounds proofs, allocation length contracts, allocation intent, raw pointer bounds
   metadata, and check-elimination validity; it is not a full language formalization.
@@ -736,8 +736,8 @@ final release audit proves that separate checkout state.
 - P24.2 compatibility/stability v1 is current as internal audit evidence:
   `tetra.compatibility.stability.v1` records stable diagnostic codes, versioned report schemas,
   manifest compatibility checks, a breaking-change migration guide, and a deprecation policy. It
-  reuses `DiagnosticCodeRegistry`, `tools/cmd/validate-diagnostic`, P21-P24 schema constants,
-  `tools/cmd/validate-manifest`, `docs/generated/manifest.json`,
+  reuses `DiagnosticCodeRegistry`, `tools/internal/repocmd/validate-diagnostic`, P21-P24 schema constants,
+  `tools/internal/repocmd/validate-manifest`, `docs/generated/manifest.json`,
   `docs/spec/policy/api_diff_policy.md`, `docs/release/policy/breaking-change-migration-guide.md`,
   `docs/release/policy/deprecation_policy.md`, `docs/release/v1_0/v1_0_x_maintenance_policy.md`, and
   `docs/spec/standard_library/stdlib_naming_versioning.md`. It is not a full backward compatibility
@@ -997,7 +997,7 @@ final release audit proves that separate checkout state.
     - Scope:
       `lib.core.morph` capsule/token/material/affordance/recipe layer over
       Block. Eleven recipes expand to Block evidence for five
-      `examples/surface/morph_core/surface_morph_*.tetra` reference apps.
+      `examples/apps/surface/morph_core/surface_morph_*.tetra` reference apps.
       `tetra.surface.morph.gate.v1` is deterministic headless evidence only
       and includes token graph plus recipe expansion validation. This is not
       production support.
@@ -1133,8 +1133,8 @@ final release audit proves that separate checkout state.
 
   P28 docs governance requires this vocabulary to stay present in the Surface release docs,
   generated manifest references, examples index, and user guide. The docs gate is:
-  `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`; the claim scanner is
-  `go run ./tools/cmd/validate-surface-claims --root .`; and the scoped product evidence gate is
+  `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`; the claim scanner is
+  `go run ./tools/cmd/repo validate-surface-claims --root .`; and the scoped product evidence gate is
   `bash scripts/release/surface/product-gate.sh --report-dir reports/surface-product-v1`. That
   product gate is mandatory product evidence, but it is not the final `PROD_STABLE_SCOPED` verdict;
   P29 owns the final same-commit audit. The same claim-tier boundary is mirrored by
@@ -1143,7 +1143,7 @@ final release audit proves that separate checkout state.
   report directory is empty:
 
   ```sh
-  go run ./tools/cmd/run-gate \
+  go run ./tools/cmd/repo run-gate \
     --contract scripts/release/surface/contracts/surface-release-v1.json \
     --report-dir reports/surface-product-v1 \
     --dry-run \
@@ -1208,7 +1208,7 @@ final release audit proves that separate checkout state.
   Electron renderer parity claim. The experimental visual regression gate is
   `scripts/release/surface/visual-gate.sh --report-dir reports/surface-visual/gate`. It writes
   `tetra.surface.visual-regression.v1` evidence for
-  `examples/surface/block_core/surface_block_system.tetra` plus the five polished Block-only
+  `examples/apps/surface/block_core/surface_block_system.tetra` plus the five polished Block-only
   examples from `surface-block-examples.json` across headless, linux-x64 real-window, and wasm32-web
   browser-canvas reports, with deterministic frame/golden/diff rows, token/theme evidence, layout
   evidence, accessibility evidence, performance evidence, same-commit golden heads, and negative
@@ -1218,11 +1218,11 @@ final release audit proves that separate checkout state.
   experimental `ui.surface-morph-capsule` row sits one layer above Block: `lib.core.morph` records
   scoped capsule tokens, materials, seven affordances, state lenses, motion presets, and eleven
   recipes that expand into Block graph evidence for
-  `examples/surface/morph_core/surface_morph_command_palette.tetra`,
-  `examples/surface/morph_core/surface_morph_project_dashboard.tetra`,
-  `examples/surface/morph_core/surface_morph_settings.tetra`,
-  `examples/surface/morph_core/surface_morph_editor_shell.tetra`, and
-  `examples/surface/morph_core/surface_morph_glass_panel.tetra`. Its gate is
+  `examples/apps/surface/morph_core/surface_morph_command_palette.tetra`,
+  `examples/apps/surface/morph_core/surface_morph_project_dashboard.tetra`,
+  `examples/apps/surface/morph_core/surface_morph_settings.tetra`,
+  `examples/apps/surface/morph_core/surface_morph_editor_shell.tetra`, and
+  `examples/apps/surface/morph_core/surface_morph_glass_panel.tetra`. Its gate is
   `scripts/release/surface/morph-gate.sh --report-dir reports/surface-morph/gate` and writes
   `tetra.surface.morph.gate.v1` plus artifact hashes. The same gate validates
   `docs/spec/surface/surface_token_graph_contract.json` through `validate-surface-token-graph`,
@@ -1237,14 +1237,14 @@ final release audit proves that separate checkout state.
   abilities plus a `CounterApp`/`CounterButton` parent-child hierarchy and child-target event
   dispatch. Reports include component layout bounds and root-to-child `dispatch_path` entries, and
   the strict validator rejects pointer dispatch evidence that misses the reported target component
-  bounds. `examples/surface/runtime/surface_text_input.tetra` adds a pure-Tetra `TextBox` fixture
+  bounds. `examples/apps/surface/runtime/surface_text_input.tetra` adds a pure-Tetra `TextBox` fixture
   that stores deterministic host text payload bytes in component-owned `[]u8` storage and builds for
   both Linux-x64 and wasm32-web Surface host paths, but
-  `examples/surface/runtime/surface_textbox_app.tetra` now adds the first editable pure-Tetra
+  `examples/apps/surface/runtime/surface_textbox_app.tetra` now adds the first editable pure-Tetra
   TextBox layer: click focuses the TextBox, Tab moves focus to a button, keyboard events route only
   to the focused component, text bytes insert into component-owned storage, caret/backspace/delete
   mutate the buffer, resize preserves focused state, and redraw changes the RGBA frame.
-  `examples/surface/toolkit/surface_tree_app.tetra` adds a `ComponentTree`/`TreeNode` milestone with
+  `examples/apps/surface/toolkit/surface_tree_app.tetra` adds a `ComponentTree`/`TreeNode` milestone with
   stable node IDs, parent IDs, child positions, layout bounds, draw order, focus order, root-to-leaf
   click paths for TextBox/Submit/Reset, exact TextBox -> SubmitButton -> ResetButton -> TextBox Tab
   cycling, TextBox text routing only while focused, keyboard-routed Button actions through focused
@@ -1254,7 +1254,7 @@ final release audit proves that separate checkout state.
   `api_level = builder-layout-dispatch-v1`, `manual_bookkeeping:false`,
   `tree_add_root`/`tree_add_child` builder evidence, `tree_validate` invariant evidence, Column/Row
   layout helper evidence, helper-routed hit tests, focus helper wrap evidence, and
-  `tree_build_dispatch_path` output. `examples/surface/toolkit/surface_toolkit_form.tetra` adds the
+  `tree_build_dispatch_path` output. `examples/apps/surface/toolkit/surface_toolkit_form.tetra` adds the
   first reusable toolkit layer: ordinary `lib.core.widgets` Text/Button/TextBox/Row/Column/Panel
   structs and helper functions build a Panel -> Column form with TextBox, Submit/Reset buttons, and
   StatusText over the same ComponentTree API. Reports add `tetra.surface.toolkit.v1` with
@@ -1262,16 +1262,16 @@ final release audit proves that separate checkout state.
   `production_claim:false`, `uses_component_tree_api:true`, and `manual_bookkeeping:false`, plus
   widget evidence and headless/linux-real-window/browser-canvas runtime evidence for focus, text
   editing, button routing, status updates, resize, and changed frame checksums.
-  `examples/surface/toolkit/surface_toolkit_settings.tetra` proves toolkit reuse across a second app
+  `examples/apps/surface/toolkit/surface_toolkit_settings.tetra` proves toolkit reuse across a second app
   shape using the same `lib.core.widgets` module. Toolkit reuse reports use
   `toolkit_level = toolkit-reuse-v1` and `reuse_level = multi-form-widget-reuse-v1`, cover both
-  `examples/surface/toolkit/surface_toolkit_form.tetra` and
-  `examples/surface/toolkit/surface_toolkit_settings.tetra`, require two independently routed
+  `examples/apps/surface/toolkit/surface_toolkit_form.tetra` and
+  `examples/apps/surface/toolkit/surface_toolkit_settings.tetra`, require two independently routed
   TextBoxes, Save/Reset buttons, StatusText updates, resize relayout from 320x240 to 480x320,
   changed frame checksums, `production_claim:false`, `manual_bookkeeping:false`,
   `demo_specific_widget_structs:false`, no DOM UI, no user JavaScript app logic, no platform
   widgets, and no magic compiler widgets across headless, linux real-window, and wasm32-web
-  browser-canvas evidence levels. `examples/surface/toolkit/surface_accessibility_settings.tetra`
+  browser-canvas evidence levels. `examples/apps/surface/toolkit/surface_accessibility_settings.tetra`
   adds a metadata-only accessibility tree over `lib.core.accessibility`, `lib.core.widgets`, and the
   same ComponentTree API. Reports add `tetra.surface.accessibility-tree.v1` with
   `accessibility_level = metadata-tree-v1`, exact 12-node settings-tree alignment,
@@ -1293,7 +1293,7 @@ final release audit proves that separate checkout state.
   positive `component text input scalar dispatch` case, a positive `host text payload buffer` case,
   a positive `component focus dispatch` case, a positive `component accessibility metadata` case,
   and a positive `no legacy UI sidecar artifacts` case for
-  `examples/surface/runtime/surface_counter.tetra`; the Linux-x64 starter gate
+  `examples/apps/surface/runtime/surface_counter.tetra`; the Linux-x64 starter gate
   `scripts/release/surface/surface-linux-x64-smoke.sh` now builds and runs the counter plus a
   pure-Tetra host probe requiring kernel-backed open/present/close behavior and a pure-Tetra
   event-sequence probe requiring pointer, key, then resize records from `surface_poll_event_into`
@@ -1302,7 +1302,7 @@ final release audit proves that separate checkout state.
   The counter app consumes the starter host-provided pointer event through the Surface Host ABI
   rather than constructing its own click. The Linux-x64 real-window gate
   `scripts/release/surface/surface-linux-x64-real-window-smoke.sh` builds and runs
-  `examples/surface/runtime/surface_window_counter.tetra`, opens a real Wayland shm Linux window
+  `examples/apps/surface/runtime/surface_window_counter.tetra`, opens a real Wayland shm Linux window
   through the smoke probe, presents a 400x240 RGBA frame, records click/key/resize/text/close event
   evidence, validates `host_evidence.level:"linux-x64-real-window"`, and rejects headless,
   memfd-only, docs-only, metadata-only, legacy `.ui.*`, DOM/web-only, fake, or stale evidence for
@@ -1324,7 +1324,7 @@ final release audit proves that separate checkout state.
   `scripts/release/surface/surface-headless-component-tree-smoke.sh`,
   `scripts/release/surface/surface-linux-x64-real-window-component-tree-smoke.sh`, and
   `scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-smoke.sh` emit strict
-  reports for `examples/surface/toolkit/surface_tree_app.tetra`; the component-tree API gates
+  reports for `examples/apps/surface/toolkit/surface_tree_app.tetra`; the component-tree API gates
   `scripts/release/surface/surface-headless-component-tree-api-smoke.sh`,
   `scripts/release/surface/surface-linux-x64-real-window-component-tree-api-smoke.sh`, and
   `scripts/release/surface/surface-wasm32-web-browser-canvas-component-tree-api-smoke.sh` add helper
@@ -1332,15 +1332,15 @@ final release audit proves that separate checkout state.
   `scripts/release/surface/surface-headless-minimal-toolkit-smoke.sh`,
   `scripts/release/surface/surface-linux-x64-real-window-minimal-toolkit-smoke.sh`, and
   `scripts/release/surface/surface-wasm32-web-browser-canvas-minimal-toolkit-smoke.sh` emit strict
-  reports for `examples/surface/toolkit/surface_toolkit_form.tetra`. The toolkit reuse gates
+  reports for `examples/apps/surface/toolkit/surface_toolkit_form.tetra`. The toolkit reuse gates
   `scripts/release/surface/surface-headless-toolkit-reuse-smoke.sh`,
   `scripts/release/surface/surface-linux-x64-real-window-toolkit-reuse-smoke.sh`, and
   `scripts/release/surface/surface-wasm32-web-browser-canvas-toolkit-reuse-smoke.sh` emit strict
-  reports for `examples/surface/toolkit/surface_toolkit_settings.tetra`. The accessibility metadata
+  reports for `examples/apps/surface/toolkit/surface_toolkit_settings.tetra`. The accessibility metadata
   gates `scripts/release/surface/surface-headless-accessibility-metadata-smoke.sh`,
   `scripts/release/surface/surface-linux-x64-real-window-accessibility-metadata-smoke.sh`, and
   `scripts/release/surface/surface-wasm32-web-browser-canvas-accessibility-metadata-smoke.sh` emit
-  strict reports for `examples/surface/toolkit/surface_accessibility_settings.tetra`. The validator
+  strict reports for `examples/apps/surface/toolkit/surface_accessibility_settings.tetra`. The validator
   rejects missing/fake tree evidence, missing/fake API evidence, manual bookkeeping, paths that skip
   parent containers, TextBox mutation while a Button is focused, missing/fake toolkit evidence,
   production toolkit claims, resize claims without changed bounds, unchanged frame checksums,
@@ -1350,7 +1350,7 @@ final release audit proves that separate checkout state.
   Qt, GTK, WinUI, Cocoa, or platform widget code as the user-facing model. The only platform
   boundary is the tiny Surface Host ABI described in `docs/spec/surface/surface_v1.md`. The scoped
   Linux app-shell gate `scripts/release/surface/surface-linux-x64-release-app-shell-smoke.sh` builds
-  `examples/surface/toolkit/surface_linux_app_shell_notes.tetra` and emits
+  `examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra` and emits
   `surface-linux-x64-release-app-shell.json` with `tetra.surface.linux-app-shell.v1` evidence. That
   report is current only for `linux-app-shell-subset-v1`: lifecycle open/close/reopen, two presented
   windows, resize/DPI/cursor traces, clipboard and IME/composition bridge traces, accessibility
@@ -1366,7 +1366,7 @@ final release audit proves that separate checkout state.
 
 - UI native runtime (`ui.native-runtime`) is promoted only for the Linux-x64 production slice. The
   release gate runs `bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh`, which builds the
-  current `tetra` CLI, builds `examples/ui/ui_native_shell_smoke.tetra` for `linux-x64`, runs the
+  current `tetra` CLI, builds `examples/apps/ui/ui_native_shell_smoke.tetra` for `linux-x64`, runs the
   resulting native executable, loads the checked `tetra.ui.native-shell.v1` sidecar as runtime
   input, creates native runtime widget instances with stable IDs, hierarchy, bounds, text/value,
   enabled, and visible state, dispatches click events through lowered command operations, records

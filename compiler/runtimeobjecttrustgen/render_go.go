@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"go/format"
 
-	"tetra_language/compiler/internal/runtimeobjecttrust"
+	"tetra_language/compiler/runtime/runtimeobjecttrust"
 )
 
 func RenderLinuxGoV1(bundle BundleV1) ([]byte, error) {

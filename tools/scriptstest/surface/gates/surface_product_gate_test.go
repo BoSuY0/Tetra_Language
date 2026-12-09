@@ -22,11 +22,11 @@ func TestSurfaceProductGateRunsScopedProductEvidence(t *testing.T) {
 		`source "$script_dir/report-dir-guard.sh"`,
 		`surface_release_require_fresh_report_dir "$report_dir_arg" "$repo_root" "surface_product_gate:"`,
 		`bash scripts/release/surface/release-gate.sh --report-dir "$report_dir_arg"`,
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-surface-product-summary --report-dir "$report_dir"`,
-		`go run ./tools/cmd/validate-surface-claims --root "$repo_root" --report-dir "$report_dir"`,
-		`go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`,
-		`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-surface-product-summary --report-dir "$report_dir"`,
+		`go run ./tools/cmd/repo validate-surface-claims --root "$repo_root" --report-dir "$report_dir"`,
+		`go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json`,
+		`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`,
 		`summary_path="$report_dir/surface-product-gate-summary.json"`,
 		`product_summary_path="$report_dir/product-summary.json"`,
 		`"schema": "tetra.surface.product-gate.v1"`,
@@ -45,7 +45,7 @@ func TestSurfaceProductGateRunsScopedProductEvidence(t *testing.T) {
 		`"package": "package/package-summary.json"`,
 		`"reference_apps": "reference-apps/reference-apps-summary.json"`,
 		`"claim_governance": "claim-governance/claims-summary.json"`,
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
 	} {
 		if !scriptTextContains(text, want) {
@@ -136,7 +136,7 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 		"Usage: bash scripts/release/surface/surface-product-slice-gate.sh [--report-dir DIR]",
 		("surface_release_require_fresh_report_dir \"$report_dir_arg\" " +
 			"\"$repo_root\" \"surface_product_slice_gate:\""),
-		`flagship_source="examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
+		`flagship_source="examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"`,
 		`bash "$script_dir/runtime-evidence-unavailable.sh"`,
 		`--mode headless-block-system --source "$flagship_source" --report "$headless_report"`,
 		(`--mode linux-x64-real-window-block-system --source "$flagship_source" ` +
@@ -150,9 +150,9 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 		`--app-id studio-shell`,
 		`--expected-exit-code 0`,
 		`bash scripts/release/surface/morph-rendered-beauty-gate.sh --report-dir "$mrb_gate_dir"`,
-		`go run ./tools/cmd/validate-surface-claims --root "$repo_root" --report-dir "$report_dir"`,
-		`go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`,
-		`go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`,
+		`go run ./tools/cmd/repo validate-surface-claims --root "$repo_root" --report-dir "$report_dir"`,
+		`go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json`,
+		`go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`,
 		`"schema": "tetra.surface.product-slice-summary.v1"`,
 		`"flagship_source": $(json_string "$flagship_source")`,
 		`"morph_rendered_beauty": "validated"`,
@@ -160,9 +160,9 @@ func TestSurfaceProductSliceGateRunsFlagshipEvidence(t *testing.T) {
 		`"category_flagship_runtime": "categories/flagship-runtime.json"`,
 		`"category_morph_beauty": "categories/morph-rendered-beauty.json"`,
 		`"no-electron-api-compatibility"`,
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
-		`go run ./tools/cmd/validate-surface-product-slice --report-dir "$report_dir"`,
+		`go run ./tools/cmd/repo validate-surface-product-slice --report-dir "$report_dir"`,
 	} {
 		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface product-slice gate missing %q", want)

@@ -50,8 +50,8 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 		return path
 	}
 	verify := build("verify", "./tools/cmd/verify")
-	consumer := build("consumer", "./tools/cmd/validate-test-all-summary")
-	audit := build(answer.TestAllAuditExecutable, "./tools/cmd/validate-ownership-audit")
+	consumer := build("consumer", "./tools/internal/repocmd/validate-test-all-summary")
+	audit := build(answer.TestAllAuditExecutable, "./tools/internal/repocmd/validate-ownership-audit")
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)
@@ -284,7 +284,7 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 
 func testPinnedAuditAlternatives(t *testing.T, verify, consumer, audit string) {
 	t.Helper()
-	const fallback = `if [[ "${1-} ${2-}" == "run ./tools/cmd/validate-ownership-audit" ]]; then
+	const fallback = `if [[ "${1-} ${2-}" == "run ./tools/internal/repocmd/validate-ownership-audit" ]]; then
   test "$#" -eq 6
   test "$3" = --audit
   test "$4" = docs/release/production/ownership_production_audit.md
@@ -410,15 +410,15 @@ fi
 
 func nestedBridgeApproval(t *testing.T, root string) (string, string, testallplan.GoRoster) {
 	t.Helper()
-	const assertion = "compiler/memory_runtime_auto_test.go"
+	const assertion = "compiler/driver/memory_runtime_auto_test.go"
 	for _, path := range []string{
-		"cli/cmd/tetra/tetra_commands.go", "cli/cmd/tetra/tetra_lsp_smoke.go",
-		"compiler/compiler_evidence_gates.go", "compiler/internal/abisuite/fixture.go",
-		"compiler/tests/memory/island_auto_route_v2_test.go",
-		"compiler/tests/memory/compiler_standalone_static_v2_cgo_refusal_test.go",
-		"compiler/tests/memory/compiler_explicit_island_static_route_v2_cgo_test.go",
-		"tools/cmd/validate-linux-native-targets/main.go",
-		"tools/cmd/validate-test-all-summary/main.go",
+		"cli/internal/cmd/tetra_commands.go", "cli/internal/cmd/tetra_lsp_smoke.go",
+		"compiler/driver/compiler_evidence_gates.go", "compiler/driver/abisuite/fixture.go",
+		"compiler/tests/memory/island_auto_route_test.go",
+		"compiler/tests/memory/compiler_standalone_static_cgo_refusal_test.go",
+		"compiler/tests/memory/compiler_explicit_island_static_route_cgo_test.go",
+		"tools/internal/repocmd/validate-linux-native-targets/main.go",
+		"tools/internal/repocmd/validate-test-all-summary/main.go",
 	} {
 		captureFixtureWrite(t, filepath.Join(root, path), []byte("package fixture\n"), 0o644)
 	}
@@ -426,7 +426,7 @@ func nestedBridgeApproval(t *testing.T, root string) (string, string, testallpla
 		"package compiler\nimport \"testing\"\n"+
 			"func TestAutoIslandStandaloneRunsNatively(t *testing.T) {}\n",
 	), 0o644)
-	captureFixtureWrite(t, filepath.Join(root, "examples/smoke/basic/hello.tetra"),
+	captureFixtureWrite(t, filepath.Join(root, "examples/cli/smoke/basic/hello.tetra"),
 		[]byte("# fixture only\n"), 0o644)
 	captureFixtureWrite(t, filepath.Join(root, "go.work"),
 		[]byte("go 1.26.5\nuse (\n.\n./compiler\n./cli\n./tools\n)\n"), 0o644)

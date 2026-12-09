@@ -2,7 +2,7 @@
 
 Black-box and domain-oriented compiler tests belong under this tree.
 
-These tests should import `compiler/internal/testkit` instead of reaching into
+These tests should import `compiler/tests/testkit` instead of reaching into
 large package-local test files. New directories should be named by compiler
 domain, not by implementation accident.
 
@@ -61,7 +61,7 @@ Verification: `cd compiler && go test ./... -count=1`.
   exercises package-private trusted-bundle loading and build diagnostics.
 - `compiler_surface_inspector_release_test.go`: Surface 2 inspector release
   coverage uses package-private build metadata and artifact helpers.
-- `compiler_surface_v2_runtime_test.go`: Surface 2 runtime integration checks
+- `compiler_surface_runtime_test.go`: Surface 2 runtime integration checks
   package-private compiler-owned runtime selection and artifact wiring.
 - `compiler_surface_web_dev_session_test.go`: web development-session coverage
   exercises package-private compiler session and manifest helpers.
@@ -115,7 +115,7 @@ Verification: `cd compiler && go test ./... -count=1`.
   parser round trips. Moving it would require new public formatter APIs.
 - `compiler_p68_source_witness_v3_test.go`: needs private checked P68 witnesses,
   module plans and retained source/object identity.
-- `compiler_standalone_static_v2_e2e_test.go`: needs private source snapshots,
+- `compiler_standalone_static_e2e_test.go`: needs private source snapshots,
   build plans, object attestation and authenticated link fixtures.
 - `memory_runtime_auto_test.go`: needs private Auto route selection, cache
   identity and final object-closure validators.
@@ -166,7 +166,7 @@ Verification: `cd compiler && go test ./... -count=1`.
 - `formal_core_v1_test.go`: P23.2 formal-core report validation reuses
   package-private parse/check/lowering witnesses before a public report command
   exists.
-- `full_v1_feature_ledger_test.go`: the full-v1 feature ledger validates
+- `full_feature_ledger_test.go`: the full-v1 feature ledger validates
   package-private compiler feature and source identities.
 - `fuzz_property_differential_v1_test.go`: P23.1 fuzz/property/differential
   report validation checks package-private compiler witnesses and reducer

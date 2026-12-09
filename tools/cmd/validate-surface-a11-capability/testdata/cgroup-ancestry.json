@@ -1,6 +1,0 @@
-{
-  "schema": "tetra.surface.a11-negative-fixture.v1",
-  "category": "cgroup-ancestry",
-  "mutation": "unverified_cgroup_ancestry",
-  "expected_diagnostic": "A11_CGROUP_ANCESTRY"
-}

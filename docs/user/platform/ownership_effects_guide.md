@@ -57,8 +57,8 @@ unsafe capability use. Capability and unsafe boundaries are specified in:
 ## Verification
 
 ```sh
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go test ./tools/cmd/validate-diagnostic/... -count=1
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+go test ./tools/internal/repocmd/validate-diagnostic/... -count=1
 go test ./compiler/... -run \
   "Effect|Uses|Capability|Unsafe|Ownership|Borrow|Consume|Inout|Island|Region|Privacy|Budget" \
   -count=1

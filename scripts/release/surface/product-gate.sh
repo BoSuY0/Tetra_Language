@@ -89,10 +89,10 @@ json_string() {
 
 bash scripts/release/surface/release-gate.sh --report-dir "$report_dir_arg"
 
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-surface-claims --root "$repo_root" --report-dir "$report_dir"
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-surface-claims --root "$repo_root" --report-dir "$report_dir"
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 
 summary_path="$report_dir/surface-product-gate-summary.json"
 product_summary_path="$report_dir/product-summary.json"
@@ -317,11 +317,11 @@ write_product_category_summary \
   "validated-evidence-summary" \
   "claim scanner, manifest validator, and docs verifier passed for this product gate run"
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-surface-product-summary --report-dir "$report_dir"
-go run ./tools/cmd/validate-surface-claims --root "$repo_root" --report-dir "$report_dir"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-surface-product-summary --report-dir "$report_dir"
+go run ./tools/cmd/repo validate-surface-claims --root "$repo_root" --report-dir "$report_dir"
 
 echo "Surface product gate reports: $report_dir"
 echo "Surface product gate summary: $summary_path"

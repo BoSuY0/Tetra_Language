@@ -62,7 +62,7 @@ classifications below.
 
 - Classification: `implemented`.
 - Evidence:
-  `compiler/internal/allocplan` records allocation intent, escape class, planned
+  `compiler/ir/allocplan` records allocation intent, escape class, planned
   storage, actual lowering storage, runtime path, requested/reserved bytes, allocator
   metadata, and region summaries.
 - Boundary:
@@ -73,7 +73,7 @@ classifications below.
 
 - Classification: `implemented`.
 - Evidence:
-  `compiler/internal/runtimeabi/allocation_contract.go`, `small_heap.go`, and
+  `compiler/runtime/runtimeabi/allocation_contract.go`, `small_heap.go`, and
   `region_allocator.go` define allocation paths, 16-byte alignment, small-heap size
   classes, 64 KiB chunks, per-core small-heap ABI, and region alignment.
 - Boundary:
@@ -85,7 +85,7 @@ classifications below.
 - Classification: `implemented` plus `report-only`.
 - Evidence:
   `per_core_small_heap` metadata exists in runtime ABI and allocation reports.
-  `tools/cmd/memory-production-smoke` classifies syscall reduction as
+  `tools/internal/repocmd/memory-production-smoke` classifies syscall reduction as
   `allocation_report_estimate`.
 - Boundary:
   the small-heap benchmark is an allocation-report estimate, not RSS, pprof, MemStats,
@@ -95,7 +95,7 @@ classifications below.
 
 - Classification: `implemented` when enabled.
 - Evidence:
-  `compiler/internal/allocplan` can report `FunctionTempRegion`, and x64 core has
+  `compiler/ir/allocplan` can report `FunctionTempRegion`, and x64 core has
   function-temp region lowering helpers. Tests cover actual lowering when
   `EnableRegionLowering` is enabled and heap fallback when disabled.
 - Boundary:
@@ -116,7 +116,7 @@ classifications below.
 
 - Classification: `implemented` report/gate layer.
 - Evidence:
-  `compiler/internal/ramcontract` defines RAM contract reports, memory grades, proof
+  `compiler/driver/ramcontract` defines RAM contract reports, memory grades, proof
   summaries, validation pipeline coverage, blockers, placements, intents, escape
   statuses, and validation statuses.
 - Boundary:
@@ -127,7 +127,7 @@ classifications below.
 
 - Classification: `implemented` scoped gate.
 - Evidence:
-  `tools/cmd/memory-production-smoke`, `tools/cmd/validate-memory-production`, and
+  `tools/internal/repocmd/memory-production-smoke`, `tools/internal/repocmd/validate-memory-production`, and
   `tools/validators/memoryprod` validate `tetra.memory.production.v1`, classified
   benchmark evidence, checked examples, fuzz-like memory cases, and
   `ram-measurement.json`.
@@ -139,7 +139,7 @@ classifications below.
 
 - Classification: `implemented` bounded local runtime.
 - Evidence:
-  `docs/spec/runtime/actors.md` and `compiler/internal/actorsrt` document fixed actor
+  `docs/spec/runtime/actors.md` and `compiler/runtime/actorsrt` document fixed actor
   table, mailbox depth, message pool, checked backpressure, message reclamation, done
   actor behavior, and single-thread cooperative scheduling.
 - Boundary:
@@ -150,7 +150,7 @@ classifications below.
 
 - Classification: `implemented` narrow safety slice.
 - Evidence:
-  `compiler/internal/semantics/semantics_memory_resources.go`, ownership tests, and
+  `compiler/sema/semantics/semantics_memory_resources.go`, ownership tests, and
   actor safety checks reject borrowed/unsafe payloads, stale islands, and use after
   transfer.
 - Boundary:
@@ -177,7 +177,7 @@ classifications below.
   `ram-contract-report.json`, `memory-grade-report.json`, `proof-store-summary.json`,
   `validation-pipeline-coverage.json`, `heap-blockers.json`, and `copy-blockers.json`
   are defined by `docs/design/ram_contract_compiler.md` and
-  `compiler/internal/ramcontract`.
+  `compiler/driver/ramcontract`.
 - Boundary:
   these artifacts explain and gate facts; they are not themselves proof of zero heap or
   performance.
@@ -215,7 +215,7 @@ classifications below.
 
 - Classification: `report-only`.
 - Evidence:
-  `compiler/internal/actorsrt/actorsrt_core.go` validates current limits, prototype
+  `compiler/runtime/actorsrt/actorsrt_core.go` validates current limits, prototype
   features, acceptance requirements, and full-claim blockers.
 - Boundary:
   the audit enforces nonclaims; it does not promote blocked future requirements.
@@ -235,7 +235,7 @@ classifications below.
 
 - Classification: `prototype-evidence`.
 - Evidence:
-  `compiler/internal/parallelrt/scheduler_model.go` models per-core queues, two-core
+  `compiler/runtime/parallelrt/scheduler_model.go` models per-core queues, two-core
   work stealing, bounded typed mailbox metadata, and zero-copy move stats.
 - Boundary:
   it is design/release evidence, not production multi-threaded actor scheduling
@@ -267,7 +267,7 @@ classifications below.
 
 - Classification: `planned-vocabulary`.
 - Evidence:
-  `compiler/internal/allocplan` and `compiler/internal/ramcontract` know the storage
+  `compiler/ir/allocplan` and `compiler/driver/ramcontract` know the storage
   class and validation strings.
 - What vNext must prove:
   a real actor-domain runtime transfer must prove ownership movement and domain

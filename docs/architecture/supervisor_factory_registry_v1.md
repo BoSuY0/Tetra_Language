@@ -53,13 +53,13 @@ Inspected exact source bytes:
   `4c21c4eca584caa3eea47e0884526148a5cbdde02db295c164d4577c9390f64e`;
 - `docs/architecture/actor_language_api_v1.md`:
   `e1b3b0eb60490371499889dbdc4ae5bd03b2b60f6d823a70c1b041dd5fb499cb`;
-- `compiler/internal/format/tobj/object.go`:
+- `compiler/ir/format/tobj/object.go`:
   `b159050fc5955ef638a0e7aeae7bef71f621468d802503fa0dcf41fc5b432317`;
-- `compiler/internal/format/elf/elf.go`:
+- `compiler/link/format/elf/elf.go`:
   `3f0fe228a55177449c80624add7534d76961890a1f8aed424862ce4521b9a8a6`;
-- `compiler/internal/linker/linkcore/linkcore.go`:
+- `compiler/link/linker/linkcore/linkcore.go`:
   `7a7079a477f2c6452b7ba8f3dd88e33eeae4bd3225bb6ad1d7c420d42b370693`;
-- `compiler/internal/buildruntime/memrt/linux_x64_v2.go`:
+- `compiler/runtime/buildruntime/memrt/linux_x64.go`:
   `51af0a3bb51edcd418d04732f4e8adaebea4187079d8c96a99456061c4e85ddc`.
 
 Independent exact-design reviewer agent ID is

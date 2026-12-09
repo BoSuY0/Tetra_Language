@@ -1,0 +1,101 @@
+// Connect to a loopback PostgreSQL test instance. Read the password from stdin.
+module examples.cli.stdlib.postgres_tls
+
+import examples.cli.stdlib.fixture_io as fixture
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+func exercise(connection: inout pg.Connection) -> Int
+uses io, link:
+    var params = pg.parameters(512)
+    defer:
+        pg.close_parameters(params)
+    let name = "O'Reilly; book"
+    if params.status != 0 || pg.add_text(params, name) != 0:
+        return 10
+    if pg.add_text(params, "40") != 0 || pg.add_null(params) != 0:
+        return 11
+    let sql = "SELECT $1::text, $2::integer + 2, $3::text, ''::text"
+    if pg.query(connection, sql, params) != 0:
+        return 12
+    if pg.next_row(connection) != 1 || pg.column_count(connection) != 4:
+        return 13
+    var output = wire.allocate(512)
+    defer:
+        wire.close(output)
+    let first = pg.copy_column(connection, 0, output, 0)
+    if first.status != 0 || first.is_null || first.length != name.len:
+        return 14
+    if !wire.equals_text(output, 0, name):
+        return 15
+    let second = pg.copy_column(connection, 1, output, 0)
+    if second.status != 0 || second.is_null || second.length != 2:
+        return 16
+    if !wire.equals_text(output, 0, "42"):
+        return 17
+    let third = pg.copy_column(connection, 2, output, 0)
+    let fourth = pg.copy_column(connection, 3, output, 0)
+    if third.status != 0 || !third.is_null || fourth.status != 0 || fourth.is_null:
+        return 18
+    if fourth.length != 0 || pg.next_row(connection) != 0:
+        return 19
+    pg.clear_parameters(params)
+    if pg.query(connection, "SELECT 1 / 0", params) != 0:
+        return 20
+    if pg.next_row(connection) != pg.SERVER_ERROR || pg.transaction_status(connection) != 73:
+        return 21
+    if pg.query(connection, "SELECT current_user", params) != 0:
+        return 22
+    if pg.next_row(connection) != 1 || pg.column_count(connection) != 1:
+        return 23
+    let user = pg.copy_column(connection, 0, output, 0)
+    if user.status != 0 || user.is_null || user.length != 14:
+        return 24
+    if !wire.equals_text(output, 0, "tetra_db_probe") || pg.next_row(connection) != 0:
+        return 25
+    return 0
+
+func main() -> Int
+uses io, link:
+    let port = fixture.number("TETRA_TEST_DB_PORT\x00")
+    if port <= 0:
+        return 1
+    var password = wire.allocate(512)
+    defer:
+        wire.clear(password, 0, wire.capacity(password))
+        wire.close(password)
+    let length = fixture.read_password(password)
+    if length <= 0:
+        return 2
+    var context = tls.client_context("ca.pem\x00")
+    defer:
+        tls.close_context(context)
+    if context.status != 0:
+        return 3
+    let options = pg.Options(endpoint: net.loopback4(port), timeout_ms: 3000, frame_bytes: 65536)
+    let secret = wire.read_ptr(password, 0, length)
+    var connection = pg.open(
+        options,
+        context,
+        "localhost\x00",
+        "tetra_db_probe",
+        "postgres",
+        secret,
+        length
+    )
+    defer:
+        pg.close(connection)
+    let mode = fixture.first_byte("TETRA_TEST_DB_MODE\x00")
+    if mode == 98:
+        if connection.status == pg.AUTHENTICATION:
+            return 0
+        return 4
+    if mode == 116:
+        if connection.status == pg.TLS:
+            return 0
+        return 5
+    if connection.status != 0:
+        return 100 - connection.status % 100
+    return exercise(connection)

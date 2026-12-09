@@ -85,7 +85,7 @@ blockers, not accepted v1 fallbacks.
 
 - Severity: High.
 - Owner: compiler lowering and `PrivacyPolicyDomainV1`.
-- Location: `compiler/internal/lower/lower_expressions.go:3355-3368`.
+- Location: `compiler/ir/lower/lower_expressions.go:3355-3368`.
 - Evidence: `core.consent_token` emits `consentTokenRuntimeSentinel` without
   obtaining a token from a privacy broker or binding it to data, purpose,
   sink, actor, policy epoch, expiry, limits, or nonce.

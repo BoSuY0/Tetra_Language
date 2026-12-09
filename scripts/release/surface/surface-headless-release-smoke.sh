@@ -10,7 +10,7 @@ usage() {
 Usage: bash scripts/release/surface/surface-headless-release-smoke.sh [--report-dir DIR]
 
 Runs deterministic headless Tetra Surface v1 release smoke.
-The report uses examples/surface/release/surface_release_form.tetra through the production
+The report uses examples/apps/surface/release/surface_release_form.tetra through the production
 widget toolkit path as the headless release evidence target, validates strict
 surface-v1 runtime evidence, and records artifact hashes for the report tree.
 USAGE
@@ -46,14 +46,14 @@ report_path="$report_dir/surface-headless-release.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode headless-release-toolkit \
-	--source examples/surface/release/surface_release_form.tetra \
+	--source examples/apps/surface/release/surface_release_form.tetra \
 	--report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path" --release surface-v1
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path" --release surface-v1
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface headless release runtime smoke report: $report_path"
 echo "Surface headless release artifact hashes: $report_dir/artifact-hashes.json"

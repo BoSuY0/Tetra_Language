@@ -45,7 +45,7 @@ The release workflow publishes a GHCR image:
 ```sh
 docker run --rm ghcr.io/bosuy0/tetra-language:0.4.0 tetra version
 docker run --rm -v "$PWD:/work" ghcr.io/bosuy0/tetra-language:0.4.0 \
-  tetra check /work/examples/flow/flow_hello.tetra
+  tetra check /work/examples/cli/flow/flow_hello.tetra
 ```
 
 If the repository or package is private, authenticate to GHCR before pulling.

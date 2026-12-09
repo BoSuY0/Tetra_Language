@@ -107,7 +107,7 @@ widgets.
 
 Linux-x64 native UI runtime evidence is a separate production gate from the native shell sidecar.
 `scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh` builds the current CLI, builds
-`examples/ui/ui_native_shell_smoke.tetra` for `linux-x64`, runs the native executable, loads the
+`examples/apps/ui/ui_native_shell_smoke.tetra` for `linux-x64`, runs the native executable, loads the
 generated `tetra.ui.native-shell.v1` sidecar into the native runtime smoke process, and emits
 `reports/v0.4.0/native-ui-linux-x64.json` with schema `tetra.ui.native-runtime.v1`. That report
 records:
@@ -122,7 +122,7 @@ records:
 Validate the production native runtime report with:
 
 ```sh
-go run ./tools/cmd/validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json
+go run ./tools/cmd/repo validate-native-ui-runtime --report reports/v0.4.0/native-ui-linux-x64.json
 ```
 
 The native runtime validator rejects metadata-only, web-only, native-shell sidecar-only,
@@ -161,10 +161,10 @@ dispatch behavior.
 
 Current smoke/dogfood expectation:
 
-- `examples/projects/dogfood_web_ui/src/main.tetra` exercises web metadata UI.
-- `examples/ui/ui_web_smoke.tetra` and `examples/ui/ui_native_shell_smoke.tetra` stay as
+- `examples/cli/projects/dogfood_web_ui/src/main.tetra` exercises web metadata UI.
+- `examples/apps/ui/ui_web_smoke.tetra` and `examples/apps/ui/ui_native_shell_smoke.tetra` stay as
   metadata-oriented UI source fixtures.
-- `examples/projects/dogfood_wasi/src/main.tetra` stays intentionally non-UI for WASI runner and
+- `examples/cli/projects/dogfood_wasi/src/main.tetra` stays intentionally non-UI for WASI runner and
   artifact/import preflight evidence.
 
 ## v0.4.0 Evidence Snapshot
@@ -178,7 +178,7 @@ fresh test commands that must back the promotion.
   - **Value:** `reports/plan250/backend/web-ui-smoke.json`
 
 - **Evidence field:** Web UI source
-  - **Value:** `examples/projects/dogfood_web_ui/src/main.tetra`
+  - **Value:** `examples/cli/projects/dogfood_web_ui/src/main.tetra`
 
 - **Evidence field:** Web UI status/result
   - **Value:** `pass`; `ok:0:ui=1`
@@ -196,7 +196,7 @@ fresh test commands that must back the promotion.
   - **Value:** `reports/v0.4.0/native-ui-linux-x64.json`
 
 - **Evidence field:** Native Linux-x64 runtime validator
-  - **Value:** `go run ./tools/cmd/validate-native-ui-runtime --report
+  - **Value:** `go run ./tools/cmd/repo validate-native-ui-runtime --report
     reports/v0.4.0/native-ui-linux-x64.json`
 
 - **Evidence field:** Native Linux-x64 runtime schema

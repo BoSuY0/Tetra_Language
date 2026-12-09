@@ -44,12 +44,12 @@ Canonical source artifacts:
   - Summary: `status=pass`, `step_count=13`, `failed_count=0`.
 
 - Requirement: docs verification
-  - Command: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+  - Command: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
   - Status: pass
   - Evidence: `reports/master-plan-final-20260602/verify-docs.log`
 
 - Requirement: manifest validation
-  - Command: `go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json`
+  - Command: `go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json`
   - Status: pass
   - Evidence: `reports/master-plan-final-20260602/validate-manifest.log`
 
@@ -183,7 +183,7 @@ The final gates above were rerun after the formatter fix.
     formal-core seed.
 
 - Claim: self-hosting
-  - Current audit position: not claimed; `compiler/internal/selfhostgate`
+  - Current audit position: not claimed; `compiler/driver/selfhostgate`
     remains the blocker unless required evidence is present.
 
 - Claim: full production actor runtime

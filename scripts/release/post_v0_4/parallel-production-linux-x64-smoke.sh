@@ -41,11 +41,11 @@ cd "$repo_root"
 mkdir -p "$report_dir"
 report_path="$report_dir/parallel-production-linux-x64.json"
 
-go run ./tools/cmd/parallel-production-smoke --report "$report_path"
-go run ./tools/cmd/validate-parallel-production --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo parallel-production-smoke --report "$report_path"
+go run ./tools/cmd/repo validate-parallel-production --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "parallel production linux-x64 smoke report: $report_path"
 echo "parallel production linux-x64 artifact hashes: $report_dir/artifact-hashes.json"

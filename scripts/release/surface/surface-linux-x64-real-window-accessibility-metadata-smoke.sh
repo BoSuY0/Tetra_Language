@@ -47,14 +47,14 @@ report_path="$report_dir/surface-linux-x64-real-window-accessibility-metadata.js
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode linux-x64-real-window-accessibility-metadata \
-  --source examples/surface/toolkit/surface_accessibility_settings.tetra \
+  --source examples/apps/surface/toolkit/surface_accessibility_settings.tetra \
   --report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface linux-x64 real-window accessibility metadata runtime smoke report: $report_path"
 echo \

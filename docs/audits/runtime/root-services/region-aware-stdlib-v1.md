@@ -71,11 +71,11 @@ boundaries without promoting broad public generic collection APIs.
 
 ## Code Changes
 
-- `compiler/internal/stdlibrt/collections.go` adds byte-oriented
+- `compiler/runtime/stdlibrt/collections.go` adds byte-oriented
   `StringBuilder`, `VecBytes`, `HashMapBytes`, and `RingBuffer` helpers.
 - `StorageReport` now records `CopyOperations`, `BytesCopied`, and
   `BorrowedViews`.
-- `compiler/internal/stdlibrt/region_aware_coverage.go` adds
+- `compiler/runtime/stdlibrt/region_aware_coverage.go` adds
   `RegionAwareStdlibCoverage()` and `ValidateRegionAwareStdlibCoverage()`.
 - Focused tests cover real helper behavior, target-row coverage, and negative
   fake-claim validation.
@@ -99,17 +99,17 @@ shortest_path: collections.go -> ParseRequestView
 shortest_path: collections.go -> AppendBindFormat
 ```
 
-The graph identified `compiler/internal/stdlibrt/collections.go`,
-`compiler/internal/jsonrt/view.go`, `compiler/internal/httprt/request_view.go`,
-`compiler/internal/httprt/request_region.go`, and
-`compiler/internal/pgrt/wire.go` as the concrete P19.0 surface.
+The graph identified `compiler/runtime/stdlibrt/collections.go`,
+`compiler/runtime/jsonrt/view.go`, `compiler/runtime/httprt/request_view.go`,
+`compiler/runtime/httprt/request_region.go`, and
+`compiler/runtime/pgrt/wire.go` as the concrete P19.0 surface.
 
 ## Verification Evidence
 
 RED evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/stdlibrt -run \
   'TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews|'\
 'TestRegionAwareStdlibCoverageCoversP19PlanList|'\
 'TestRegionAwareStdlibCoverageRejectsFakeClaims' -count=1
@@ -123,7 +123,7 @@ Initial result: failed at compile time for the intended reason:
 Focused GREEN evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/stdlibrt -run \
   'TestRegionAwareStdlibHelpersUseRegionReportsAndBorrowedViews|'\
 'TestRegionAwareStdlibCoverageCoversP19PlanList|'\
 'TestRegionAwareStdlibCoverageRejectsFakeClaims' -count=1
@@ -134,8 +134,8 @@ Result: pass.
 Relevant runtime package evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/stdlibrt \
-  ./compiler/internal/jsonrt ./compiler/internal/httprt ./compiler/internal/pgrt -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/runtime/stdlibrt \
+  ./compiler/runtime/jsonrt ./compiler/runtime/httprt ./compiler/runtime/pgrt -count=1
 ```
 
 Result: pass.

@@ -85,7 +85,7 @@ fi
 
 docs_path="$artifacts_dir/tetra-docs.md"
 ./tetra doc lib/core examples >"$docs_path"
-go run ./tools/cmd/validate-api-docs --docs "$docs_path"
+go run ./tools/cmd/repo validate-api-docs --docs "$docs_path"
 
 for module in "${stable_modules[@]}"; do
   if ! rg -n "^## ${module}$" "$docs_path" >/dev/null; then
@@ -119,8 +119,8 @@ public_api_summary="$report_dir/public-surface-api-summary.txt"
   echo "- full AT-SPI/screen-reader support"
 } >"$public_api_summary"
 
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 
 cat >"$report_dir/surface-api-stability-summary.json" <<JSON
 {
@@ -147,9 +147,10 @@ JSON
 parent_dir="$(dirname "$report_dir")"
 if [[ "$(basename "$parent_dir")" == "final" && "$(basename "$report_dir")" == "api-stability" \
   ]]; then
-  go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$parent_dir" --out \
+  go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$parent_dir" \
+    --out \
     "$parent_dir/artifact-hashes.json"
-  go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+  go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
     "$parent_dir/artifact-hashes.json"
   echo "Surface production final artifact hashes: $parent_dir/artifact-hashes.json"
 fi

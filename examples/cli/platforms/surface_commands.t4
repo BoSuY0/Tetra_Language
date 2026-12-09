@@ -1,0 +1,23 @@
+module examples.cli.platforms.surface_commands
+
+import lib.core.string as text
+import lib.surface.canvas as canvas
+
+func main() -> i32
+uses alloc, io, mem:
+    var title = text.new()
+    if !text.push_str(title, "Tetra Surface"):
+        return 1
+    var rectangles = canvas.new_draw_list()
+    if !canvas.fill(
+       rectangles,
+       canvas.Rectangle(x: 4, y: 8, width: 64, height: 20, rgba: 0xd0ffffffu32)
+       ):
+        return 2
+    let window = canvas.open(1i64, title, 160, 96)
+    if !canvas.is_open(window):
+        return 3
+    for i in 0..<8:
+        if canvas.present(window, 0x121927ffu32 + i as u32 * 0x4000000u32, rectangles) != 0:
+            return 4
+    return 0

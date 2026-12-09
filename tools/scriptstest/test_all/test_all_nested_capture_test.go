@@ -37,7 +37,7 @@ type nestedFixtureRow struct {
 func TestTestAllNestedCaptureUsesChildSinks(t *testing.T) {
 	producer := filepath.Join(t.TempDir(), "observe-test-all")
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", producer,
-		"./tools/cmd/validate-test-all-summary")
+		"./tools/internal/repocmd/validate-test-all-summary")
 	build.Dir = repoRoot(t)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build nested producer: %v\n%s", err, out)
@@ -157,7 +157,7 @@ func prepareNestedFixture(t *testing.T, root string) {
 
 const nestedGoFixture = `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$#" == 4 && "$1 $2 $4" == "build -o ./tools/cmd/validate-test-all-summary" ]]; then
+if [[ "$#" == 4 && "$1 $2 $4" == "build -o ./tools/internal/repocmd/validate-test-all-summary" ]]; then
   cp -- "$TETRA_TEST_CAPTURE_FIXTURE_HELPER" "$3"
   exit 0
 fi
@@ -177,7 +177,7 @@ if [[ "${1-} ${2-}" == "test -json" ]]; then
   exit 0
 fi
 if [[ "${1-} ${2-}" == "run -buildvcs=false" &&
-      "${3-}" == ./tools/cmd/validate-linux-native-targets ]]; then
+      "${3-}" == ./tools/internal/repocmd/validate-linux-native-targets ]]; then
   if [[ -n "${TETRA_FIXTURE_NATIVE_GO:-}" ]]; then
     printf '%s\n' go "$@" >>"$TETRA_FIXTURE_NATIVE_VALIDATION_LOG"
     [[ "$4 $5" == "--suites-only --targets" && "$6" == /proc/*/fd/* ]]

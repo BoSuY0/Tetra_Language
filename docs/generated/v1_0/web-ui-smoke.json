@@ -3,7 +3,7 @@
   "generated_at": "2026-05-05T13:07:34.104Z",
   "target": "wasm32-web",
   "ui_scope_active": true,
-  "source": "examples/projects/dogfood_web_ui/src/main.tetra",
+  "source": "examples/cli/projects/dogfood_web_ui/src/main.tetra",
   "used_fallback_source": false,
   "automation": "chromium --headless --dump-dom",
   "status": "pass",

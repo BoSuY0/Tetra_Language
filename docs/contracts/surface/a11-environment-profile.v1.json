@@ -128,7 +128,7 @@
       "sha256": "a0273d92b343d3f6681d074e768feb48d0fb388bb082afab4f2cb23c0d370cc8"
     },
     {
-      "path": "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
+      "path": "examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
       "sha256": "bd28f148476b12b6daadb3e8956417f42d45396f9dd685b78d0ce8fd5ad0b976"
     }
   ],

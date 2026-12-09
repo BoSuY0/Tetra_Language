@@ -74,7 +74,7 @@ coverage, Node/Electron APIs, or all desktop targets.
 ## Current / Experimental / Unsupported / Future
 
 Current release-scoped Surface v1 support remains the truth boundary recorded
-in `docs/spec/surface_v1.md` and `docs/spec/core/current_supported_surface.md`.
+in `docs/spec/surface/surface_v1.md` and `docs/spec/core/current_supported_surface.md`.
 The current release scope is `surface-v1-linux-web`, covering headless release
 evidence, linux-x64 real-window evidence, and wasm32-web browser-canvas
 evidence.
@@ -158,7 +158,7 @@ The first claim gate is `tetra.surface.prod-claim.v1`, validated by
 
 The command is:
 
-`go run -buildvcs=false ./tools/cmd/validate-surface-prod-claim --report <report>`
+`go run -buildvcs=false ./tools/cmd/repo validate-surface-prod-claim --report <report>`
 
 The release-script wrapper is:
 

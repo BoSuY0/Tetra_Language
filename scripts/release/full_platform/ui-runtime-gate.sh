@@ -21,7 +21,7 @@ Windows and macOS runners.
 
 For diagnostic-only GitHub Actions startup blockers, set
 TETRA_ACTIONS_STARTUP_BLOCKER_REPORT to a report validated by
-tools/cmd/validate-actions-startup-blocker. This never replaces Windows/macOS
+tools/internal/repocmd/validate-actions-startup-blocker. This never replaces Windows/macOS
 runtime evidence.
 
 The gate also writes a diagnostic-only target-host request bundle under the
@@ -135,42 +135,43 @@ prepare_report_dir
 run_step build-cli go build -o ./tetra ./cli/cmd/tetra
 run_step baseline-tests env TETRA_MEMORY_SOAK_TIER=full \
   go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=30m
-run_step manifest-gen go run ./tools/cmd/gen-manifest -o docs/generated/manifest.json
-run_step docs-verify go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-run_step manifest-validate go run ./tools/cmd/validate-manifest --manifest \
+run_step manifest-gen go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json
+run_step docs-verify go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+run_step manifest-validate go run ./tools/cmd/repo validate-manifest --manifest \
   docs/generated/manifest.json
-run_step targets-validate go run ./tools/cmd/validate-targets
+run_step targets-validate go run ./tools/cmd/repo validate-targets
 
 run_step linux-native-ui-smoke bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh \
   --report-dir "$report_dir"
-run_step linux-native-ui-validate go run ./tools/cmd/validate-native-ui-runtime --report \
+run_step linux-native-ui-validate go run ./tools/cmd/repo validate-native-ui-runtime --report \
   "$report_dir/native-ui-linux-x64.json"
 run_step linux-ui-production-smoke bash \
   scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh --report-dir "$report_dir"
-run_step linux-ui-production-validate go run ./tools/cmd/validate-ui-production-runtime --report \
+run_step linux-ui-production-validate go run ./tools/cmd/repo validate-ui-production-runtime \
+  --report \
   "$report_dir/ui-production-runtime-linux-x64.json"
 
 run_step target-host-evidence-request-generate bash \
   scripts/release/full_platform/target-host-evidence-request.sh --out-dir \
   "$report_dir/target-host-request"
 run_step target-host-evidence-request-validate go run \
-  ./tools/cmd/validate-target-host-evidence-request --report \
+  ./tools/internal/repocmd/validate-target-host-evidence-request --report \
   "$report_dir/target-host-request/target-host-evidence-request.json"
 
 run_step windows-ui-runtime-smoke bash scripts/release/full_platform/windows-ui-runtime-smoke.sh \
   --report-dir "$report_dir"
-run_step windows-ui-runtime-validate go run ./tools/cmd/validate-windows-ui-runtime --report \
+run_step windows-ui-runtime-validate go run ./tools/cmd/repo validate-windows-ui-runtime --report \
   "$report_dir/windows-ui-runtime.json"
 run_step macos-ui-runtime-smoke bash scripts/release/full_platform/macos-ui-runtime-smoke.sh \
   --report-dir "$report_dir"
-run_step macos-ui-runtime-validate go run ./tools/cmd/validate-macos-ui-runtime --report \
+run_step macos-ui-runtime-validate go run ./tools/cmd/repo validate-macos-ui-runtime --report \
   "$report_dir/macos-ui-runtime.json"
 
-run_step web-ui-smoke bash scripts/release/v1_0/web-smoke.sh --report "$report_dir/web-smoke.json"
-run_step web-ui-validate go run ./tools/cmd/validate-web-ui-smoke --report \
+run_step web-ui-smoke bash scripts/release/web-smoke.sh --report "$report_dir/web-smoke.json"
+run_step web-ui-validate go run ./tools/cmd/repo validate-web-ui-smoke --report \
   "$report_dir/web-smoke.json"
 
-run_step cross-platform-ui-validate go run ./tools/cmd/validate-cross-platform-ui-runtime \
+run_step cross-platform-ui-validate go run ./tools/cmd/repo validate-cross-platform-ui-runtime \
   --linux "$report_dir/ui-production-runtime-linux-x64.json" \
   --windows "$report_dir/windows-ui-runtime.json" \
   --macos "$report_dir/macos-ui-runtime.json" \
@@ -183,14 +184,15 @@ if [[ -n "$actions_startup_blocker_report" ]]; then
   fi
   run_step actions-startup-blocker-import cp -- "$actions_startup_blocker_import_source" \
     "$report_dir/github-actions-startup-blocker.json"
-  run_step actions-startup-blocker-validate go run ./tools/cmd/validate-actions-startup-blocker \
+  run_step actions-startup-blocker-validate go run ./tools/cmd/repo \
+    validate-actions-startup-blocker \
     --report "$report_dir/github-actions-startup-blocker.json"
 fi
 
 write_gate_report
 
 echo "==> artifact-hashes-write"
-if go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+if go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"; then
   echo "ok: artifact-hashes-write"
 else
@@ -199,12 +201,13 @@ else
   failures=$((failures + 1))
   failed_steps+=("artifact-hashes-write:${code}")
   write_gate_report
-  go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
     "$report_dir/artifact-hashes.json"
 fi
 
 echo "==> artifact-hashes-validate"
-if go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"; then
+if go run ./tools/cmd/repo validate-artifact-hashes --manifest \
+  "$report_dir/artifact-hashes.json"; then
   echo "ok: artifact-hashes-validate"
 else
   code=$?
@@ -212,9 +215,9 @@ else
   failures=$((failures + 1))
   failed_steps+=("artifact-hashes-validate:${code}")
   write_gate_report
-  go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+  go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
     "$report_dir/artifact-hashes.json"
-  go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+  go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 fi
 
 if [[ "$failures" -ne 0 ]]; then

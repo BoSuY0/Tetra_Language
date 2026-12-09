@@ -46,14 +46,14 @@ report_path="$report_dir/surface-linux-x64-real-window.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
 	--mode linux-x64-real-window \
-	--source examples/surface/release/surface_release_counter.tetra \
+	--source examples/apps/surface/release/surface_release_counter.tetra \
 	--report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface linux-x64-real-window runtime smoke report: $report_path"
 echo "Surface linux-x64-real-window artifact hashes: $report_dir/artifact-hashes.json"

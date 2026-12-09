@@ -1,0 +1,152 @@
+module examples.cli.stdlib.channel_contention
+
+import lib.core.sync.futex as futex
+import lib.core.sync.mpsc as mpsc
+import lib.core.sync.thread as thread
+import lib.core.wire as wire
+
+struct Participant:
+    queue: mpsc.ValueChannel<Int>
+    ready: *mut i32
+    producer: Int
+    send_status: Int
+
+const PRODUCERS: Int = 8
+const MESSAGES: Int = 32
+const SENTINEL: Int = -1
+const BROKEN_PIPE: Int = -32
+
+@export("channel_contention_participant")
+func participate(argument: ptr) -> ptr
+uses io, link:
+    let nil: ptr = 0
+    unsafe:
+        let state = __method.read(argument as *const Participant)
+        futex.add(state.ready, 1)
+        futex.wake(state.ready, 1)
+        if state.producer < 0:
+            if mpsc.receive_value<Int>(state.queue).status != mpsc.END:
+                return nil
+            return argument
+        var count = MESSAGES
+        if state.send_status != 0:
+            count = 1
+        var index: Int = 0
+        while index < count:
+            let value = state.producer * MESSAGES + index
+            if mpsc.send_value<Int>(state.queue, value) != state.send_status:
+                return nil
+            index += 1
+        return argument
+
+func drain(queue: borrow mpsc.ValueChannel<Int>, seen: *mut i32, count: Int) -> Int
+uses io, link:
+    let first = mpsc.receive_value<Int>(queue)
+    if first.status != 0 || first.value != SENTINEL:
+        return 1
+    var index: Int = 0
+    while index < count:
+        let result = mpsc.receive_value<Int>(queue)
+        if result.status != 0 || result.value < 0 || result.value >= PRODUCERS * MESSAGES:
+            return 2
+        unsafe:
+            let next = seen.offset((result.value / MESSAGES) as isize)
+            if next.read() != result.value % MESSAGES:
+                return 3
+            next.write(next.read() + 1)
+        index += 1
+    return 0
+
+func exercise(close_full: Bool, close_empty: Bool) -> Int
+uses io, link:
+    var queue = mpsc.value_channel<Int>(1)
+    if mpsc.value_status<Int>(queue) != 0:
+        return 4
+    var workers = PRODUCERS
+    var send_status: Int = 0
+    if close_empty:
+        workers = 1
+    if close_full:
+        send_status = BROKEN_PIPE
+    let argument_bytes = sizeof(Participant) as Int
+    let thread_bytes = sizeof(thread.Thread) as Int
+    let ready_offset = workers * (argument_bytes + thread_bytes)
+    var scratch = wire.allocate(ready_offset + 4 + PRODUCERS * 4)
+    if scratch.status != 0:
+        return 5
+    if !close_empty && mpsc.send_value<Int>(queue, SENTINEL) != 0:
+        return 6
+    unsafe:
+        let start = participate as extern "C" fn(ptr) -> ptr
+        let ready = wire.write_ptr(scratch, ready_offset, 4) as *mut i32
+        var worker: Int = 0
+        while worker < workers:
+            let args = wire.write_ptr(scratch, worker * argument_bytes, argument_bytes)
+            let context = args as *mut Participant
+            var producer = worker
+            if close_empty:
+                producer = -1
+            context.write(
+                Participant(
+                    queue: queue,
+                    ready: ready,
+                    producer: producer,
+                    send_status: send_status,
+                )
+            )
+            let handle = thread.spawn(start, context as ptr)
+            if handle.status != 0:
+                return 7
+            let at = workers * argument_bytes + worker * thread_bytes
+            let saved = wire.write_ptr(scratch, at, thread_bytes) as *mut thread.Thread
+            saved.write(handle)
+            worker += 1
+        var arrived = futex.load(ready)
+        while arrived < workers:
+            if futex.wait(ready, arrived) != 0:
+                return 8
+            arrived = futex.load(ready)
+        if close_empty || close_full:
+            if mpsc.close_value_send<Int>(queue) != 0:
+                return 9
+        else:
+            let seen = wire.write_ptr(scratch, ready_offset + 4, PRODUCERS * 4) as *mut i32
+            let status = drain(queue, seen, PRODUCERS * MESSAGES)
+            if status != 0:
+                return status
+            if mpsc.close_value_send<Int>(queue) != 0:
+                return 10
+        let nil: ptr = 0
+        worker = 0
+        while worker < workers:
+            let handle_offset = workers * argument_bytes + worker * thread_bytes
+            let address = wire.read_ptr(scratch, handle_offset, thread_bytes)
+            var live = __method.read(address as *const thread.Thread)
+            let joined = thread.join(live)
+            if joined.status != 0 || joined.value == nil:
+                return 11
+            worker += 1
+        if close_full:
+            let value = mpsc.receive_value<Int>(queue)
+            if value.status != 0 || value.value != SENTINEL:
+                return 12
+        if mpsc.receive_value<Int>(queue).status != mpsc.END:
+            return 13
+    let closed = mpsc.close_values<Int>(queue)
+    let unmapped = wire.close(scratch)
+    if closed != 0 || unmapped != 0:
+        return 14
+    return 0
+
+func main() -> Int
+uses io, link:
+    let drained = exercise(false, false)
+    if drained != 0:
+        return drained
+    let closed_full = exercise(true, false)
+    if closed_full != 0:
+        return closed_full + 16
+    let closed_empty = exercise(false, true)
+    if closed_empty != 0:
+        return closed_empty + 32
+    return 0

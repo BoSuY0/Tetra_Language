@@ -69,9 +69,9 @@ func TestRuntimeObjectManifestV1LinkerClosureIncludesFinalOrchestrator(t *testin
 		t.Fatalf("linker source records: %v", err)
 	}
 	want := map[string]bool{
-		"compiler/internal/linker/runtime_trust_linux_v1.go": false,
-		"compiler/internal/linker/linkcore/runtime_trust.go": false,
-		"compiler/internal/format/elf/elf.go":                false,
+		"compiler/link/linker/runtime_trust_linux_impl.go": false,
+		"compiler/link/linker/linkcore/runtime_trust.go":   false,
+		"compiler/link/format/elf/elf.go":                  false,
 	}
 	for _, record := range records {
 		if _, exists := want[record.Path]; exists {

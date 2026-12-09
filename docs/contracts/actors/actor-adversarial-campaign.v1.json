@@ -24,7 +24,7 @@
     "test",
     "-race",
     "-buildvcs=false",
-    "./compiler/internal/actorsrt",
+    "./compiler/runtime/actorsrt",
     "./cli/internal/actornet",
     "-count=20"
   ],
@@ -32,7 +32,7 @@
     "count": 20,
     "network_destination_set": "none",
     "packages": [
-      "./compiler/internal/actorsrt",
+      "./compiler/runtime/actorsrt",
       "./cli/internal/actornet"
     ],
     "seed": "V1-083-P21-SCHEDULER-0001"

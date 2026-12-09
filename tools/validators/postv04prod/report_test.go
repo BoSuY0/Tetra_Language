@@ -221,7 +221,7 @@ func validMemoryReport() memoryprod.Report {
 		Target:  "linux-x64",
 		Host:    "linux-x64",
 		Runtime: "memory-linux-x64",
-		Source:  "tools/cmd/memory-production-smoke",
+		Source:  "tools/internal/repocmd/memory-production-smoke",
 		Processes: []memoryprod.ProcessReport{
 			{
 				Name:     "tetra build",
@@ -242,7 +242,7 @@ func validMemoryReport() memoryprod.Report {
 			{
 				Name:     "memory stress",
 				Kind:     "stress",
-				Path:     "tools/cmd/memory-production-smoke",
+				Path:     "tools/internal/repocmd/memory-production-smoke",
 				Ran:      true,
 				Pass:     true,
 				ExitCode: &exitZero,
@@ -513,7 +513,7 @@ func validMemoryReport() memoryprod.Report {
 		Audit: []memoryprod.AuditReport{
 			{
 				Requirement: "stable allocator/runtime memory model",
-				Artifact:    "lib/core/memory/memory.tetra; tools/cmd/memory-production-smoke",
+				Artifact:    "lib/core/memory/memory.tetra; tools/internal/repocmd/memory-production-smoke",
 				Evidence:    "allocator lifecycle, invalid size, failure, and stress cases ran",
 				Result:      "pass",
 			},
@@ -548,8 +548,8 @@ func validMemoryReport() memoryprod.Report {
 			},
 			{
 				Requirement: "raw pointer bounds metadata",
-				Artifact: ("compiler/internal/runtimeabi/raw_pointer_bounds.go; compiler/" +
-					"internal/plir/plir.go; compiler/internal/allocplan/plan.go; tools/cmd/" +
+				Artifact: ("compiler/runtime/runtimeabi/raw_pointer_bounds.go; compiler/" +
+					"internal/plir/plir.go; compiler/ir/allocplan/plan.go; tools/cmd/" +
 					"memory-production-smoke"),
 				Evidence: ("core.alloc_bytes allocation reports include allocation_base_" +
 					"metadata and external_unknown raw-slice policy; PLIR records derived_" +
@@ -558,20 +558,22 @@ func validMemoryReport() memoryprod.Report {
 			},
 			{
 				Requirement: "stress/fuzz evidence",
-				Artifact:    "tools/cmd/memory-production-smoke",
+				Artifact:    "tools/internal/repocmd/memory-production-smoke",
 				Evidence:    "allocator stress and deterministic memcpy/memset fuzz cases ran",
 				Result:      "pass",
 			},
 			{
 				Requirement: "measured memory benchmark improvement",
-				Artifact:    "tools/cmd/memory-production-smoke; compiler allocation report schema v2",
+				Artifact: ("tools/internal/repocmd/memory-production-smoke; compiler " +
+					"allocation report schema v2"),
 				Evidence: ("small heap allocation syscall reduction benchmark compares " +
 					"estimated mmap-per-allocation baseline against 64KiB chunk refill calls"),
 				Result: "pass",
 			},
 			{
 				Requirement: "allocator benchmark evidence classification",
-				Artifact:    "tools/cmd/memory-production-smoke; compiler allocation report schema v2",
+				Artifact: ("tools/internal/repocmd/memory-production-smoke; compiler " +
+					"allocation report schema v2"),
 				Evidence: ("small heap allocation syscall reduction benchmark is classified " +
 					"as allocation_report_estimate from the emitted allocation report and " +
 					"does not claim runtime RSS, pprof, MemStats, time_v, or strace " +
@@ -593,15 +595,15 @@ func validMemoryReport() memoryprod.Report {
 			{
 				Requirement: "leak/resource finalization evidence",
 				Artifact: ("cli/internal/actornet/broker_test.go; compiler/tests/runtime/" +
-					"resource_finalization_test.go; tools/cmd/memory-production-smoke"),
+					"resource_finalization_test.go; tools/internal/repocmd/memory-production-smoke"),
 				Evidence: ("release smoke runs actornet close-without-cancel watcher leak " +
 					"coverage and compiler resource finalization diagnostics"),
 				Result: "pass",
 			},
 			{
 				Requirement: "real memory examples",
-				Artifact: ("examples/core/memory/core_memory_smoke.tetra; examples/memory/" +
-					"ownership/ownership_smoke.tetra; examples/flow/flow_unsafe_cap_mem_" +
+				Artifact: ("examples/cli/core/memory/core_memory_smoke.tetra; examples/cli/memory/" +
+					"ownership/ownership_smoke.tetra; examples/cli/flow/flow_unsafe_cap_mem_" +
 					"smoke.tetra"),
 				Evidence: "checked-in memory examples build and run",
 				Result:   "pass",
@@ -631,7 +633,7 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 		Target:  "linux-x64",
 		Host:    "linux-x64",
 		Runtime: "parallel-linux-x64",
-		Source:  "tools/cmd/parallel-production-smoke",
+		Source:  "tools/internal/repocmd/parallel-production-smoke",
 		Processes: []parallelprod.ProcessReport{
 			{
 				Name:     "tetra build",
@@ -660,7 +662,7 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 			{
 				Name:     "parallel scheduler prototype tests",
 				Kind:     "benchmark",
-				Path:     "go test ./compiler/internal/parallelrt",
+				Path:     "go test ./compiler/runtime/parallelrt",
 				Ran:      true,
 				Pass:     true,
 				ExitCode: &exitZero,
@@ -680,7 +682,7 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 				Kind:   "actor_benchmark_prep",
 				Metric: "messages_round_trip",
 				Unit:   "prep_only",
-				Evidence: ("compiler/compiler_suite_test.go::TestActorsPingPongBuildAndRun " +
+				Evidence: ("compiler/driver/compiler_suite_test.go::TestActorsPingPongBuildAndRun " +
 					"and examples/actors/actors_pingpong.tetra define the local Linux-x64 " +
 					"actor ping-pong workload candidate"),
 				ClaimTier: "tier0_local_smoke_only",
@@ -698,7 +700,7 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 				Kind:   "actor_benchmark_prep",
 				Metric: "fanout_fanin_messages",
 				Unit:   "prep_only",
-				Evidence: ("compiler/internal/parallelrt two-core work stealing model " +
+				Evidence: ("compiler/runtime/parallelrt two-core work stealing model " +
 					"checks actor fanout/fanin scheduling shape without publishing throughput"),
 				ClaimTier: "tier0_local_smoke_only",
 				Claim: ("Actor fanout/fanin benchmark prep row exists as Tier 0 local " +
@@ -715,7 +717,7 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 				Kind:   "actor_benchmark_prep",
 				Metric: "mailbox_messages",
 				Unit:   "prep_only",
-				Evidence: ("compiler/internal/parallelrt TypedMailbox and parallel " +
+				Evidence: ("compiler/runtime/parallelrt TypedMailbox and parallel " +
 					"production actor mailbox cases define the local mailbox throughput " +
 					"workload candidate"),
 				ClaimTier: "tier0_local_smoke_only",
@@ -733,7 +735,7 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 				Kind:   "actor_benchmark_prep",
 				Metric: "backpressure_wait",
 				Unit:   "prep_only",
-				Evidence: ("compiler/internal/parallelrt ErrMailboxFull and blocking_recv_" +
+				Evidence: ("compiler/runtime/parallelrt ErrMailboxFull and blocking_recv_" +
 					"yield metadata define the local backpressure latency diagnostic " +
 					"candidate"),
 				ClaimTier: "tier0_local_smoke_only",
@@ -751,7 +753,7 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 				Kind:   "actor_transfer_prep",
 				Metric: "owned_region_transfer",
 				Unit:   "prep_only",
-				Evidence: ("compiler/internal/parallelrt owned-region transfer report emits " +
+				Evidence: ("compiler/runtime/parallelrt owned-region transfer report emits " +
 					"zero_copy_move for local typed mailbox metadata only"),
 				ClaimTier: "tier0_local_smoke_only",
 				Claim: ("zero_copy_move local typed mailbox benchmark prep row exists as " +
@@ -1114,26 +1116,26 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 		Audit: []parallelprod.AuditReport{
 			{
 				Requirement: "production task scheduler",
-				Artifact:    "compiler/compiler_suite_test.go",
+				Artifact:    "compiler/driver/compiler_suite_test.go",
 				Evidence:    "scheduler fairness and many tasks stress cases ran",
 				Result:      "pass",
 			},
 			{
 				Requirement: "join/cancel/deadline/select/group lifecycle",
-				Artifact:    "compiler/compiler_suite_test.go",
+				Artifact:    "compiler/driver/compiler_suite_test.go",
 				Evidence: ("join cancellation deadline select task group cancel-wakes-" +
 					"deadline-join and nested cancellation cases are required"),
 				Result: "pass",
 			},
 			{
 				Requirement: "actor mailbox backpressure and failure handling",
-				Artifact:    "compiler/compiler_suite_test.go",
+				Artifact:    "compiler/driver/compiler_suite_test.go",
 				Evidence:    "mailbox backpressure task actor mailbox handoff and failure cases are required",
 				Result:      "pass",
 			},
 			{
 				Requirement: "task/actor/thread-boundary transfer rules",
-				Artifact:    "compiler/tests/ownership; cli/cmd/tetra/tetra_suite_test.go",
+				Artifact:    "compiler/tests/ownership; cli/internal/cmd/tetra_suite_test.go",
 				Evidence:    "task and actor transfer double join and closed group diagnostics are required",
 				Result:      "pass",
 			},
@@ -1145,7 +1147,7 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 			},
 			{
 				Requirement: "stress evidence for tasks, actor messages, cancellation storms, and timeouts",
-				Artifact:    "tools/cmd/parallel-production-smoke",
+				Artifact:    "tools/internal/repocmd/parallel-production-smoke",
 				Evidence: ("many tasks stress, many actor messages stress, actor fanout " +
 					"mailbox drain soak, cancellation storm, timeouts stress, and actor " +
 					"broker leak cleanup cases are required with bounded metadata"),
@@ -1163,9 +1165,9 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 			},
 			{
 				Requirement: "stable parallel diagnostics",
-				Artifact: ("compiler/compiler_suite_test.go; compiler/compiler_suite_" +
+				Artifact: ("compiler/driver/compiler_suite_test.go; compiler/compiler_suite_" +
 					"test.go; compiler/tests/ownership/actor_task/actor_task_ownership_" +
-					"test.go; cli/cmd/tetra/tetra_suite_test.go"),
+					"test.go; cli/internal/cmd/tetra_suite_test.go"),
 				Evidence: ("negative parallel cases require stable expected_error evidence " +
 					"for cancellation deadline backpressure invalid handle double join use-" +
 					"after-close transfer and shared mutable rejection"),
@@ -1173,7 +1175,7 @@ func validParallelReport(t *testing.T) parallelprod.Report {
 			},
 			{
 				Requirement: "actor benchmark Tier 0/Tier 1 preparation",
-				Artifact:    "compiler/internal/parallelrt; tools/cmd/parallel-production-smoke",
+				Artifact:    "compiler/runtime/parallelrt; tools/internal/repocmd/parallel-production-smoke",
 				Evidence: ("parallelrt evidence emits Tier 0 actor ping-pong, fanout/fanin, " +
 					"mailbox throughput, backpressure latency, and zero_copy_move local " +
 					"typed mailbox prep rows with raw artifact references; Tier 1 remains " +
@@ -1261,7 +1263,7 @@ func validUIReport() uiprod.Report {
 		Host:     "linux-x64",
 		Runtime:  "desktop-ui-linux-x64",
 		UISchema: "tetra.ui.v0.4.0",
-		Source:   "tools/cmd/ui-production-runtime-smoke",
+		Source:   "tools/internal/repocmd/ui-production-runtime-smoke",
 		Processes: []uiprod.ProcessReport{
 			{
 				Name:     "tetra build",
@@ -1282,7 +1284,7 @@ func validUIReport() uiprod.Report {
 			{
 				Name:     "desktop UI runtime",
 				Kind:     "runtime",
-				Path:     "tools/cmd/ui-production-runtime-smoke",
+				Path:     "tools/internal/repocmd/ui-production-runtime-smoke",
 				Ran:      true,
 				Pass:     true,
 				ExitCode: &exitZero,
@@ -1290,7 +1292,7 @@ func validUIReport() uiprod.Report {
 			{
 				Name:     "native shell runtime integration",
 				Kind:     "runtime",
-				Path:     "go run ./tools/cmd/native-ui-runtime-smoke",
+				Path:     "go run ./tools/cmd/repo native-ui-runtime-smoke",
 				Ran:      true,
 				Pass:     true,
 				ExitCode: &exitZero,
@@ -1298,7 +1300,7 @@ func validUIReport() uiprod.Report {
 			{
 				Name:     "native runtime evidence validator",
 				Kind:     "runtime",
-				Path:     "go run ./tools/cmd/validate-native-ui-runtime",
+				Path:     "go run ./tools/cmd/repo validate-native-ui-runtime",
 				Ran:      true,
 				Pass:     true,
 				ExitCode: &exitZero,
@@ -1651,25 +1653,25 @@ func validUIReport() uiprod.Report {
 		Audit: []uiprod.AuditReport{
 			{
 				Requirement: "Linux-x64 desktop UI runtime",
-				Artifact:    "tools/cmd/ui-production-runtime-smoke",
+				Artifact:    "tools/internal/repocmd/ui-production-runtime-smoke",
 				Evidence:    "build app desktop runtime native runtime and stress processes ran",
 				Result:      "pass",
 			},
 			{
 				Requirement: "window lifecycle",
-				Artifact:    "examples/ui/ui_desktop_runtime_smoke.tetra",
+				Artifact:    "examples/apps/ui/ui_desktop_runtime_smoke.tetra",
 				Evidence:    "window lifecycle case is required",
 				Result:      "pass",
 			},
 			{
 				Requirement: "layout system",
-				Artifact:    "compiler/internal/lower/lower_runtime_ui.go; docs/spec/ui/ui_v0.4.0.md",
+				Artifact:    "compiler/ir/lower/lower_runtime_ui.go; docs/spec/ui/ui_v0.4.0.md",
 				Evidence:    "layout measure/place and panel nesting are required",
 				Result:      "pass",
 			},
 			{
 				Requirement: "buttons/text/input/lists/panels widgets",
-				Artifact:    "examples/ui/ui_desktop_runtime_smoke.tetra",
+				Artifact:    "examples/apps/ui/ui_desktop_runtime_smoke.tetra",
 				Evidence:    "widget tree includes required widgets",
 				Result:      "pass",
 			},
@@ -1681,13 +1683,13 @@ func validUIReport() uiprod.Report {
 			},
 			{
 				Requirement: "event loop and redraw/update model",
-				Artifact:    "tools/cmd/ui-production-runtime-smoke",
+				Artifact:    "tools/internal/repocmd/ui-production-runtime-smoke",
 				Evidence:    "focus input change select click timer and redraw lifecycle cases are required",
 				Result:      "pass",
 			},
 			{
 				Requirement: "async commands and timers",
-				Artifact:    "tools/cmd/ui-production-runtime-smoke",
+				Artifact:    "tools/internal/repocmd/ui-production-runtime-smoke",
 				Evidence: ("async command, timer tick event evidence, and timer scheduled " +
 					"redraw cases are required"),
 				Result: "pass",
@@ -1700,13 +1702,13 @@ func validUIReport() uiprod.Report {
 			},
 			{
 				Requirement: "real examples and dogfood applications",
-				Artifact:    "examples/ui/ui_desktop_runtime_smoke.tetra",
+				Artifact:    "examples/apps/ui/ui_desktop_runtime_smoke.tetra",
 				Evidence:    "dogfood smoke and native runtime integration cases are required",
 				Result:      "pass",
 			},
 			{
 				Requirement: "compiler-emitted UI bundle/native-shell trace load evidence",
-				Artifact: ("examples/ui/ui_desktop_runtime_smoke.tetra; <output>.ui.json; " +
+				Artifact: ("examples/apps/ui/ui_desktop_runtime_smoke.tetra; <output>.ui.json; " +
 					"<output>.ui.shell.json"),
 				Evidence: ("UI production smoke loads compiler-emitted UI bundle and native-" +
 					"shell trace before accepting runtime evidence"),
@@ -1714,7 +1716,7 @@ func validUIReport() uiprod.Report {
 			},
 			{
 				Requirement: "sidecar-driven native UI runtime integration",
-				Artifact: ("tools/cmd/native-ui-runtime-smoke; tools/cmd/validate-native-ui-" +
+				Artifact: ("tools/internal/repocmd/native-ui-runtime-smoke; tools/cmd/validate-native-ui-" +
 					"runtime; native-ui-runtime-linux-x64.integration.json"),
 				Evidence: ("UI production smoke runs and validates tetra.ui.native-" +
 					"runtime.v1 consistency evidence"),
@@ -1722,7 +1724,7 @@ func validUIReport() uiprod.Report {
 			},
 			{
 				Requirement: "stable UI diagnostics",
-				Artifact:    "tools/cmd/ui-production-runtime-smoke; tools/validators/uiprod",
+				Artifact:    "tools/internal/repocmd/ui-production-runtime-smoke; tools/validators/uiprod",
 				Evidence:    "negative UI cases require stable expected_error evidence",
 				Result:      "pass",
 			},
@@ -1745,7 +1747,7 @@ func validNativeUIReport() nativeui.Report {
 		Host:     "linux-x64",
 		Runtime:  "native-ui-linux-x64",
 		UISchema: "tetra.ui.v0.4.0",
-		Source:   "examples/ui/ui_native_shell_smoke.tetra",
+		Source:   "examples/apps/ui/ui_native_shell_smoke.tetra",
 		Processes: []nativeui.ProcessReport{
 			{
 				Name:     "tetra build native UI",
@@ -1766,7 +1768,7 @@ func validNativeUIReport() nativeui.Report {
 			{
 				Name:     "native ui runtime",
 				Kind:     "runtime",
-				Path:     "tools/cmd/native-ui-runtime-smoke",
+				Path:     "tools/internal/repocmd/native-ui-runtime-smoke",
 				Ran:      true,
 				Pass:     true,
 				ExitCode: &exitZero,

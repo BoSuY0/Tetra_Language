@@ -130,9 +130,9 @@ as `A7RecordV1` must bind exactly RC or FINAL in their channel field.
   bounded queues, no user callback pointers and deterministic shutdown.
 - Affected modules: compiler runtime ABI, native startup, memrt, Surface,
   Actor, filesystem/networking and release evidence.
-- Source digests: `compiler/internal/islandkernel/kernel.go` =
+- Source digests: `compiler/runtime/islandkernel/kernel.go` =
   `ddf724d09e1d7664038862826c824fc967e3b6f4f97e406e5ab79aec1a238094`;
-  `compiler/internal/actorsrt/actorsrt_core.go` =
+  `compiler/runtime/actorsrt/actorsrt_core.go` =
   `09e155e55a1e3b1a0f1ac2f533538f7e1191138194faaf756addbb083338bf40`;
   external architecture-map =
   `7126732c4b4b6ba0103095c9c9a38a52e4943bb6c50dccc36deef33022cc8577`;
@@ -243,7 +243,7 @@ to 42.
   stdlib memory API and Memory evidence.
 - Source digests: `docs/plans/2026-07-09-memory-closure-v2-design.md` =
   `acca06feae7c19f7db3cd0807cd06c6058e9e90cc0871456a7c8384b7c7bb3bf`;
-  `compiler/internal/runtimeabi/runtimeabi.go` =
+  `compiler/runtime/runtimeabi/runtimeabi.go` =
   `8a5f98ad19d73c58195a08fbfe9492da98a4c88cb8eb0451e67724c271b3eb61`;
   `docs/architecture/memory_language_api_v1.md` =
   `e55bef51a2dca982698cf45b44af969565c5e4983dc31b11af73cfdf67801b50`.
@@ -327,9 +327,9 @@ structured-scope consumers use kind 26 and requirement bit 14 directly.
   stable `WorkerLocal`, helper self-attach/detach and deterministic rollback.
 - Affected modules: Kernel startup, memrt TLS, Actor context, linker provider
   selection, scheduler maintenance and shutdown.
-- Source digests: `compiler/internal/runtimeabi/memory_runtime_v2.go` =
+- Source digests: `compiler/runtime/runtimeabi/memory_runtime.go` =
   `4d2633308b2c9e5b6e3b2019f7a5951750e7eb74a48b309a9b1a3286a63e9006`;
-  `compiler/internal/buildruntime/memrt/linux_x64.go` =
+  `compiler/runtime/buildruntime/memrt/linux_x64.go` =
   `468d0e5dd38e28ec826303edae35ad19b55467a466e5121eb64a4f7719a432fd`;
   `docs/architecture/execution_kernel_memrt_binding_v1.md` =
   `4c21c4eca584caa3eea47e0884526148a5cbdde02db295c164d4577c9390f64e`.
@@ -636,7 +636,7 @@ Selected design and exact invariants:
   authenticated remote identity, no exactly-once claim and owner-safe send.
 - Affected modules: compiler Actor ABI, scheduler, mailbox, serialization,
   node agent, TLS, filesystem, Surface Host and release reports.
-- Source digests: `compiler/internal/runtimeabi/runtimeabi.go` =
+- Source digests: `compiler/runtime/runtimeabi/runtimeabi.go` =
   `8a5f98ad19d73c58195a08fbfe9492da98a4c88cb8eb0451e67724c271b3eb61`;
   `docs/architecture/actor_runtime_v1.md` =
   `9299d077346270407d0666e9bc153680460cf1c586de4f3ba200fe2e1e6b29da`;
@@ -1177,7 +1177,7 @@ cost 1.
   generator, manifests, validators and packaging.
 - Source digests: `compiler/target/target.go` =
   `6d23346da0a10730cfe03f3a3472a1542af843e6f2df68b79e892f3b984a8878`;
-  `tools/cmd/validate-targets/main.go` =
+  `tools/internal/repocmd/validate-targets/main.go` =
   `4905ca0d87ec812917cafebd376044c47b6a741698f26b02dd5053e66e3d1efd`;
   `docs/generated/v1_0/targets.json` =
   `641d8d5a46e4abe2344a68b9c34979894c4049b696e9ca989e8d0e6d61090d25`.
@@ -1628,7 +1628,7 @@ epoch with at most five-minute TTL; denial is typed before side effects.
   allocator memory; exact Linux-x64 custody; bounded offline replay; no
   mandatory hardware-token prerequisite.
 - Affected modules/contracts: `internal/trustbootstrap`, the privileged
-  provisioner, `compiler/internal/actorbroker`, V1-101T, V1-073, V1-074,
+  provisioner, `compiler/runtime/actorbroker`, V1-101T, V1-073, V1-074,
   V1-102, Actor membership/revocation, privacy-root publication and release
   evidence.
 - Physical contract: `docs/architecture/trust_bootstrap_v1.md`.
@@ -1883,9 +1883,9 @@ release descendants.
   retention, transitive invalidation, unprivileged proof and sealed subjects.
 - Affected modules: every producer/validator/aggregate, CI, package workflows,
   RC/final collection, archive and external publication.
-- Source digests: `scripts/release/v1_0/gate.sh` =
+- Source digests: `scripts/release/gate.sh` =
   `3e66733c0bb4dd8d1736c2ff63d8cdb2223add828b2a9616f6e6b44d47d5059a`;
-  `tools/cmd/validate-release-state/main.go` =
+  `tools/internal/repocmd/validate-release-state/main.go` =
   `7894dadf1d77d1de1ed40dd393e4b8d94393f364ff9d7f6d76876183769f9547`;
   `.workflow/tetra-v1-roadmap-ultra-rearchitecture/results/` +
   `P11-ci-release-evidence.md` =
@@ -1993,13 +1993,13 @@ mutation invalidates the bundle and requires a new run ID.
   `7deb3436d6155f9208b3a55e4b666436e85074121c32696209e8b32f939cd613`;
   `docs/architecture/linux_x64_control_flow_security_profile_v1.md` =
   `156b948a4e8562efcbba94ff6ff86999209b9aae69caf89b705a3e4c18f41e1f`;
-  `compiler/internal/buildnative/native_backend.go` =
+  `compiler/driver/buildnative/native_backend.go` =
   `839a05d1452b78ace19705061875c53027a57252923895185b3ad7d6f1386cb8`;
-  `compiler/internal/backend/linux_x64/codegen.go` =
+  `compiler/codegen/backend/linux_x64/codegen.go` =
   `aea55322c3f2eb0dcffc4833aa66f50e2e9c086ff7eee965d704327e2058f3f5`;
-  `compiler/internal/linker/linux.go` =
+  `compiler/link/linker/linux.go` =
   `a8c047000f413201a068615b899999c69d0c91f09b8b47be73cf32005efd1f93`;
-  `compiler/internal/format/elf/elf.go` =
+  `compiler/link/format/elf/elf.go` =
   `3f0fe228a55177449c80624add7534d76961890a1f8aed424862ce4521b9a8a6`;
   `.github/workflows/ci.yml` =
   `33aab8c57e49117ffb7d72002e60653416812f0b64fa9ba110bf6241082abaa8`.
@@ -2168,9 +2168,9 @@ OCI and installer tools; it never builds or proves the production broker.
 
 `TETRA_NATIVE` preserves producer diversity: the sole product-byte producers
 are the repository-native Tetra Linux-x64 code emitter, linker and ELF writer
-at `compiler/internal/backend/linux_x64`, `compiler/internal/linker` and
-`compiler/internal/format/elf`, invoked through
-`compiler/internal/buildnative/native_backend.go`. Neither GCC nor GNU
+at `compiler/codegen/backend/linux_x64`, `compiler/link/linker` and
+`compiler/link/format/elf`, invoked through
+`compiler/driver/buildnative/native_backend.go`. Neither GCC nor GNU
 `as`/`ld` may form a Tetra Code, relocation, segment or ELF header byte.
 Linux 6.18.38 UAPI values are semantic inputs. The pinned binutils
 `readelf`/`objdump` binaries are independent parsers only; an exec trace must
@@ -2531,7 +2531,7 @@ an upstream source-lock fact.
   final on a distinct descendant commit and full evidence recollection.
 - Affected modules: version sources, CLI aliases, notes, package names, OCI,
   archive locator, RC/final workflows and maintenance handoff.
-- Source digests: `compiler/internal/version/version.go` =
+- Source digests: `compiler/driver/version/version.go` =
   `8e44e7e50e70d6cbfa3b8fc193db5ed6f46d3ee1f2906d4b1693412cac1a2af7`;
   `README.md` =
   `e58d5ae5f27f60cdd6349693dbbf6e9419e772ede8ed458109ca4c017cff8a02`.
@@ -2600,7 +2600,7 @@ of the accepted RC and contains only adjudicated final changes.
   `.workflow/tetra-v1-roadmap-ultra-rearchitecture/results/` +
   `P10-performance-evidence.md` =
   `9b50d509e06ef94ca43a826b9488eb19d94b10f50a5b8189526bdf0549a5b15a`;
-  `tools/cmd/validate-performance-report/main.go` =
+  `tools/internal/repocmd/validate-performance-report/main.go` =
   `b8c7c2e152f66753c60d892e6eb27c9743ff5fa03b19d5ad44f7dca6fdea49fe`;
   final producer paths are explicitly marked `New` in task IO.
 - Reviewers: `/root/p10_performance_ram`, `/root/p04_memory_tls_abi`,
@@ -2872,14 +2872,14 @@ The dependent-digest ownership alternatives are independently adjudicated:
 
 ### Selected design and invariants
 
-`docs/contracts/release/v1-scope.v1.json` is authoritative future v1 product
+`docs/schemas/release/v1-scope.v1.json` is authoritative future v1 product
 scope across all domains. Code registries are current implementation facts.
 The decision ledger owns architecture. `docs/generated/manifest.json` is the
 generated current-state projection. Candidate manifest is report-local,
 fresh, content-addressed and same-source. Historical manifests are explicitly
 non-promotable.
 
-`docs/contracts/release/canonical-paths.v1.json` assigns every alias exactly one
+`docs/schemas/release/canonical-paths.v1.json` assigns every alias exactly one
 disposition: canonical, historical, generated or external. A live caller may
 reference only canonical/generated paths; deletion requires zero-live-caller
 proof. Parser caps are 8 MiB input, 4,096 rows, 256 references/row, path length

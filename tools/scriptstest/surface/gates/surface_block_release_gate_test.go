@@ -31,21 +31,21 @@ func TestSurfaceBlockSystemGateRunsStrictOrderedEvidence(t *testing.T) {
 			"ck-system-smoke.sh --report-dir \"$linux_report_dir\""),
 		("bash scripts/release/surface/surface-wasm32-web-browser-canvas" +
 			"-block-system-smoke.sh --report-dir \"$wasm_report_dir\""),
-		("go run ./tools/cmd/validate-surface-block-report --report \"$r" +
+		("go run ./tools/cmd/repo validate-surface-block-report --report \"$r" +
 			"eport_dir/headless/surface-headless-block-system.json\" --same" +
 			"-commit \"$git_head\""),
-		("go run ./tools/cmd/validate-surface-block-report --report \"$r" +
+		("go run ./tools/cmd/repo validate-surface-block-report --report \"$r" +
 			"eport_dir/linux-x64-real-window/surface-block-system-linux-x64" +
 			".json\" --same-commit \"$git_head\""),
-		("go run ./tools/cmd/validate-surface-block-report --report \"$r" +
+		("go run ./tools/cmd/repo validate-surface-block-report --report \"$r" +
 			"eport_dir/wasm32-web-browser-canvas/surface-block-system-wasm3" +
 			"2-web.json\" --same-commit \"$git_head\""),
 		`surface-block-system-gate-summary.json`,
 		`tetra.surface.block-system.gate.v1`,
 		`surface-block-examples.json`,
-		("go run ./tools/cmd/validate-artifact-hashes --write --root \"$" +
+		("go run ./tools/cmd/repo validate-artifact-hashes --write --root \"$" +
 			"report_dir\" --out \"$report_dir/artifact-hashes.json\""),
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
 	} {
 		if !scriptTextContains(text, want) {
 			t.Fatalf("Surface Block-system gate missing %q", want)

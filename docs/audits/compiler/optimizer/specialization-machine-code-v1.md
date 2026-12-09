@@ -87,7 +87,7 @@ every source-level abstraction in the language is erased in all machine backends
 RED evidence:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/opt/passes -run \
   'TestP21SpecializationMachineCode' -count=1
 ```
 
@@ -98,7 +98,7 @@ and `SpecializationMachineCodeCoverageReport` did not exist.
 Focused GREEN:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt -run \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/opt/passes -run \
   'TestP21SpecializationMachineCode' -count=1
 ```
 
@@ -107,16 +107,16 @@ Feature/docs/manifest linkage:
 ```sh
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run \
   'TestFeatureRegistryCoversReleaseStatusesAndKeyBoundaries' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-manifest --manifest \
   docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo verify-docs --manifest \
   docs/generated/manifest.json
 ```
 
 Relevant package gate:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt \
-  ./compiler/internal/machine ./compiler/internal/stdlibrt ./compiler/tests/semantics ./compiler \
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/opt/passes \
+  ./compiler/codegen/machine ./compiler/runtime/stdlibrt ./compiler/tests/semantics ./compiler \
   -count=1
 ```

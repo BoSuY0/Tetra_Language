@@ -32,46 +32,46 @@ TETRA
     --lock "$tmp_dir/tetra.lock.json" \
     "$tmp_dir/project/Tetra.capsule" \
     "$tmp_dir/Core.capsule"
-  go run ./tools/cmd/validate-eco-lock --lock "$tmp_dir/tetra.lock.json"
+  go run ./tools/cmd/repo validate-eco-lock --lock "$tmp_dir/tetra.lock.json"
   ./tetra eco seed export \
     --out "$tmp_dir/tetra.seed.json" \
     "$tmp_dir/project/Tetra.capsule" \
     "$tmp_dir/Core.capsule"
-  go run ./tools/cmd/validate-eco-seed --seed "$tmp_dir/tetra.seed.json"
+  go run ./tools/cmd/repo validate-eco-seed --seed "$tmp_dir/tetra.seed.json"
   ./tetra eco seed import \
     --seed "$tmp_dir/tetra.seed.json" \
     --lock "$tmp_dir/tetra.seed.lock.json" \
     --capsules-dir "$tmp_dir/seed-capsules"
-  go run ./tools/cmd/validate-eco-lock --lock "$tmp_dir/tetra.seed.lock.json"
+  go run ./tools/cmd/repo validate-eco-lock --lock "$tmp_dir/tetra.seed.lock.json"
   ./tetra eco needmap --lock "$tmp_dir/tetra.lock.json" -o "$tmp_dir/tetra.needmap.json"
-  go run ./tools/cmd/validate-eco-needmap --needmap "$tmp_dir/tetra.needmap.json"
+  go run ./tools/cmd/repo validate-eco-needmap --needmap "$tmp_dir/tetra.needmap.json"
   ./tetra eco pack "$tmp_dir/project/Tetra.capsule" -o "$tmp_dir/single.todex"
   ./tetra eco pack --project "$tmp_dir/project/Tetra.capsule" -o "$tmp_dir/project.todex"
   ./tetra eco unpack "$tmp_dir/project.todex" -C "$tmp_dir/unpacked"
-  go run ./tools/cmd/validate-eco-unpack --dir "$tmp_dir/unpacked"
+  go run ./tools/cmd/repo validate-eco-unpack --dir "$tmp_dir/unpacked"
   test -f "$tmp_dir/unpacked/src/main.tetra"
-  ./tetra eco vault add --store "$tmp_dir/vault" --kind source examples/flow/flow_hello.tetra
+  ./tetra eco vault add --store "$tmp_dir/vault" --kind source examples/cli/flow/flow_hello.tetra
   ./tetra eco vault list --store "$tmp_dir/vault"
   ./tetra eco vault verify --store "$tmp_dir/vault"
-  go run ./tools/cmd/validate-eco-vault --store "$tmp_dir/vault"
+  go run ./tools/cmd/repo validate-eco-vault --store "$tmp_dir/vault"
   ./tetra eco trust snapshot \
     --lock "$tmp_dir/tetra.lock.json" \
     --store "$tmp_dir/vault" \
     -o "$tmp_dir/tetra.trust-snapshot.json"
-  go run ./tools/cmd/validate-eco-trust --trust "$tmp_dir/tetra.trust-snapshot.json"
+  go run ./tools/cmd/repo validate-eco-trust --trust "$tmp_dir/tetra.trust-snapshot.json"
   ./tetra eco materialize "$tmp_dir/project.todex" \
     --target linux-x64 \
     --trust "$tmp_dir/tetra.trust-snapshot.json" \
     -C "$tmp_dir/materialized"
   test -f "$tmp_dir/materialized/tetra.materialization.json"
-  go run ./tools/cmd/validate-eco-materialization --materialization \
+  go run ./tools/cmd/repo validate-eco-materialization --materialization \
     "$tmp_dir/materialized/tetra.materialization.json"
   ./tetra eco publish \
     --package "$tmp_dir/project.todex" \
     --registry "$tmp_dir/registry" \
     --target linux-x64 \
     --trust "$tmp_dir/tetra.trust-snapshot.json"
-  go run ./tools/cmd/validate-eco-publish \
+  go run ./tools/cmd/repo validate-eco-publish \
     --registry "$tmp_dir/registry" \
     --id tetra://app \
     --version 0.1.0 \
@@ -101,9 +101,11 @@ check_wasm_smoke_schema() {
   local target="$1"
   local report="$report_dir/$target-artifact-smoke.json"
   test -s "$report" || return 1
-  run_ci_tool ./tools/cmd/smoke-report-to-checklist --validate-only --report "$report" || return 1
+  run_ci_tool ./tools/cmd/repo smoke-report-to-checklist --validate-only --report "$report" || \
+    return 1
   if [[ "$target" == "wasm32-wasi" ]]; then
-    go run ./tools/cmd/validate-wasi-smoke-report --mode artifact --report "$report" || return 1
+    go run ./tools/cmd/repo validate-wasi-smoke-report --mode artifact --report "$report" || \
+      return 1
   fi
 }
 

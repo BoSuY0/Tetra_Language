@@ -25,13 +25,13 @@ import (
 	"syscall"
 
 	// The standalone-static provider replay decodes x86-64 instructions.
-	_ "tetra_language/compiler/internal/backend/x64decode/xarchdecoder"
+	_ "tetra_language/compiler/codegen/backend/x64decode/xarchdecoder"
 	"tetra_language/compiler/runtimeobjecttrustgen"
 	"tetra_language/internal/strictjson"
 )
 
 const (
-	generatedGoV2 = "compiler/internal/runtimeobjecttrust/generated_linux_x64_standalone_static_v2.go"
+	generatedGoV2 = "compiler/runtime/runtimeobjecttrust/generated_linux_x64_standalone_static.go"
 	inventoryV2   = "docs/contracts/runtime/runtime-object-trust-manifest.standalone-static.v2.json"
 	toolchainRel  = "toolchain/golang.org/toolchain@v0.0.1-go1.26.5.linux-amd64/bin/go"
 	toolchainSHA  = "8da5fd321795754b994c64e3eb8a5a14ff47bd285559a7e876f3c79abafc67f9"
@@ -291,7 +291,7 @@ func decodeInventoryV2(raw []byte) (inventoryRootV2, error) {
 		if _, err := parseRecordSHA256V2(record); err != nil {
 			return inventory, err
 		}
-		hasCLI = hasCLI || record.Path == "repo/cli/cmd/tetra/tetra_core.go"
+		hasCLI = hasCLI || record.Path == "repo/cli/internal/cmd/tetra_core.go"
 		hasValidator = hasValidator ||
 			record.Path == "repo/compiler/cmd/validate-standalone-static-host-v2/main.go"
 		hasGeneratedView = hasGeneratedView || record.Path == "source-view/repo/"+generatedGoV2

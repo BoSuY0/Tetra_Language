@@ -112,7 +112,7 @@ Packaging constraints:
 
 This section is the production host boundary policy for WASM targets. Release
 checks must validate compiled `.wasm` artifacts against these allowlists with
-`go run ./tools/cmd/validate-wasm-imports`; runner/browser smoke is not a
+`go run ./tools/cmd/repo validate-wasm-imports`; runner/browser smoke is not a
 substitute for import validation.
 
 Global rules:
@@ -170,16 +170,16 @@ Policy:
 These commands define the architecture gate for enabling real WASM targets:
 
 ```sh
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-targets
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-targets
 ./tetra smoke --target wasm32-wasi --run=false --report /tmp/tetra-wasi-artifact.json
-go run ./tools/cmd/validate-wasm-imports --target wasm32-wasi --report /tmp/tetra-wasi-artifact.json
+go run ./tools/cmd/repo validate-wasm-imports --target wasm32-wasi --report /tmp/tetra-wasi-artifact.json
 ./tetra smoke --target wasm32-web --run=false --report /tmp/tetra-web-artifact.json
-go run ./tools/cmd/validate-wasm-imports --target wasm32-web --report /tmp/tetra-web-artifact.json
-bash scripts/release/v1_0/wasi-smoke.sh --report /tmp/tetra-wasi-smoke.json
-bash scripts/release/v1_0/web-smoke.sh --report /tmp/tetra-web-smoke.json
+go run ./tools/cmd/repo validate-wasm-imports --target wasm32-web --report /tmp/tetra-web-artifact.json
+bash scripts/release/wasi-smoke.sh --report /tmp/tetra-wasi-smoke.json
+bash scripts/release/web-smoke.sh --report /tmp/tetra-web-smoke.json
 bash scripts/release/post_v0_4/wasm-ui-gui-production-gate.sh --report-dir /tmp/tetra-wasm-ui-gui
-bash scripts/release/v1_0/gate.sh
+bash scripts/release/gate.sh
 ```
 
 TODO 660 is considered resolved when this architecture remains the referenced contract and

@@ -32,19 +32,19 @@ ABI claims.
 
 ## Evidence
 
-- Native targets reuse `RunTargetABIChecks` corpus rows in `compiler/compiler_evidence_gates.go`:
+- Native targets reuse `RunTargetABIChecks` corpus rows in `compiler/driver/compiler_evidence_gates.go`:
   target models, x86 i386 SysV classifier checks, x64 SysV/Win64/x32 classifier checks, varargs and
   aggregate checks, call-boundary metadata, object ABI smokes, and target-specific FFI object
   smokes.
-- Native exported aggregate FFI boundaries remain guarded by `compiler/compiler_build_runtime.go`
-  and diagnostics in `compiler/compiler_suite_test.go`; public aggregate FFI requires explicit
+- Native exported aggregate FFI boundaries remain guarded by `compiler/driver/compiler_build_runtime.go`
+  and diagnostics in `compiler/driver/compiler_suite_test.go`; public aggregate FFI requires explicit
   `repr(C)`.
 - `wasm32-wasi` and `wasm32-web` now participate in `RunTargetABIChecks`. Their ABI checks verify
   ILP32 target metadata, i32 slot ABI metadata, struct/slice/String/enum return layout sizes and
   alignments, and backend `IRCall` arg/return slot matching.
 - WASM call boundary validation uses existing backend metadata validation in
-  `compiler/internal/backend/wasm32_wasi/codegen.go` and
-  `compiler/internal/backend/wasm32_web/codegen.go`.
+  `compiler/codegen/backend/wasm32_wasi/codegen.go` and
+  `compiler/codegen/backend/wasm32_web/codegen.go`.
 
 ## Non-Claims
 

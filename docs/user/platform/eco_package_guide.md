@@ -86,12 +86,12 @@ Publishing boundary:
 
 Release checks use machine-validated artifacts:
 
-- `go run ./tools/cmd/validate-eco-lock --lock Tetra.lock`
-- `go run ./tools/cmd/validate-eco-unpack --dir out`
-- `go run ./tools/cmd/validate-eco-vault --store .tetra/todex-vault`
-- `go run ./tools/cmd/validate-eco-publish --registry .tetra/registry-beta --id <id> --version
+- `go run ./tools/cmd/repo validate-eco-lock --lock Tetra.lock`
+- `go run ./tools/cmd/repo validate-eco-unpack --dir out`
+- `go run ./tools/cmd/repo validate-eco-vault --store .tetra/todex-vault`
+- `go run ./tools/cmd/repo validate-eco-publish --registry .tetra/registry-beta --id <id> --version
   <x.y.z> --target <triple>`
-- `go run ./tools/cmd/validate-eco-publish --registry .tetra/registry-stable --id <id> --version
+- `go run ./tools/cmd/repo validate-eco-publish --registry .tetra/registry-stable --id <id> --version
   <x.y.z> --target <triple> --channel stable`
 - `go run ./tools/cmd/validate-eco-mirror --mirror tetra.eco.mirror.json`
 
@@ -113,7 +113,7 @@ remain canonical JSON compatibility files.
 
 `tetra eco pack Capsule.t4 -o manifest-only.tdx` writes a manifest-only Todex archive. Use it when
 you only need to move or inspect the package manifest. It does not include source roots such as
-`src/`, so unpacking it is not expected to pass `go run ./tools/cmd/validate-eco-unpack --dir out`.
+`src/`, so unpacking it is not expected to pass `go run ./tools/cmd/repo validate-eco-unpack --dir out`.
 
 `tetra eco pack --project Capsule.t4 -o app.tdx` writes a project bundle. It includes the manifest,
 project sources, and package metadata. Use this mode for the pack/unpack workflow that is validated
@@ -122,7 +122,7 @@ by:
 ```sh
 ./tetra eco pack --project Capsule.t4 -o app.tdx
 ./tetra eco unpack app.tdx -C out
-go run ./tools/cmd/validate-eco-unpack --dir out
+go run ./tools/cmd/repo validate-eco-unpack --dir out
 ```
 
 `tetra eco publish --target <triple>` is optional. When omitted, publish uses the first `target`

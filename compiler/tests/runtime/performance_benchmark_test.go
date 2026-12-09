@@ -90,8 +90,8 @@ func BenchmarkFormatRepresentativeSources(b *testing.B) {
 
 func BenchmarkGenerateAPIDocsDogfoodProjects(b *testing.B) {
 	paths := []string{
-		filepath.Join("..", "..", "..", "examples", "projects", "dogfood_cli"),
-		filepath.Join("..", "..", "..", "examples", "projects", "dogfood_web_ui"),
+		filepath.Join("..", "..", "..", "examples", "cli", "projects", "dogfood_cli"),
+		filepath.Join("..", "..", "..", "examples", "cli", "projects", "dogfood_web_ui"),
 	}
 	for i := 0; i < b.N; i++ {
 		if _, err := compiler.GenerateAPIDocs(paths); err != nil {

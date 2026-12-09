@@ -4,7 +4,7 @@ Status: P18.0 audit for the Ideal Master Plan.
 
 ## Summary
 
-`compiler/internal/actorsrt.ActorRuntimeProductionBoundaryAudit()` emits schema
+`compiler/runtime/actorsrt.ActorRuntimeProductionBoundaryAudit()` emits schema
 `tetra.runtime.actor.production_boundary.v1`. The report separates four things: current actor
 runtime limits, scheduler prototype features, production runtime acceptance, and the facts that keep
 a no full production actor runtime claim boundary explicit.
@@ -17,7 +17,7 @@ broader runtime claim.
 
 - **Row:** current actor runtime limits
   - **Status:** `documented_limit`
-  - **Evidence:** `compiler/internal/actorsrt/actorsrt_core.go`,
+  - **Evidence:** `compiler/runtime/actorsrt/actorsrt_core.go`,
     `emitMailboxFullCheckForReceiverInEcx`, `emitCheckedMessagePoolAlloc`,
     `emitRecycleMessageNodeInRax`, `emitInvalidActorHandleReturn`, `emitActorDoneReturn`,
     `emitBlockedDeadlineWakeCheck`, `emitWaitingTaskWakeCheck`, `emitCurrentTaskGroupCanceledCheck`,
@@ -57,9 +57,9 @@ broader runtime claim.
 
 - **Row:** scheduler prototype features
   - **Status:** `prototype_evidence`
-  - **Evidence:** `compiler/internal/parallelrt`, `TestSchedulerModelRunsSingleCoreFIFO`,
+  - **Evidence:** `compiler/runtime/parallelrt`, `TestSchedulerModelRunsSingleCoreFIFO`,
     `TestSchedulerModelStealsWorkAcrossTwoCores`,
-    `TestPrototypeBenchmarksReportFanoutAndZeroCopyRows`, `tools/cmd/parallel-production-smoke`
+    `TestPrototypeBenchmarksReportFanoutAndZeroCopyRows`, `tools/internal/repocmd/parallel-production-smoke`
   - **Boundary:** The per-core scheduler work is a checked model and benchmark row. It covers
     single-core FIFO compatibility, two-core work stealing, bounded typed mailboxes, and
     `zero_copy_move` transfer rows, but it is not the production actor scheduler.
@@ -96,7 +96,7 @@ broader runtime claim.
 
 ## Memory Boundary Handoff
 
-`MEMISL-P10` adds a separate `compiler/internal/semantics.MemoryBoundaryHandoffAudit()` with schema
+`MEMISL-P10` adds a separate `compiler/sema/semantics.MemoryBoundaryHandoffAudit()` with schema
 `tetra.memory.boundary_handoff.v1`. That audit is the Memory/Islands handoff row for
 actor/task/request work: actor borrowed payloads require explicit `.copy()`, typed task
 reference-shaped error payloads reject, request/task regions are scoped and reset, raw unsafe

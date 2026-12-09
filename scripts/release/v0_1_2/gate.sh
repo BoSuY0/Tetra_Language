@@ -107,30 +107,30 @@ check_short_alias_version() {
 }
 
 check_docs_manifest() {
-  go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-  go run ./tools/cmd/gen-manifest -o "$artifacts_dir/manifest.json"
-  go run ./tools/cmd/validate-manifest --manifest "$artifacts_dir/manifest.json"
+  go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo gen-manifest -o "$artifacts_dir/manifest.json"
+  go run ./tools/cmd/repo validate-manifest --manifest "$artifacts_dir/manifest.json"
   diff -u docs/generated/manifest.json "$artifacts_dir/manifest.json"
 }
 
 check_api_diff() {
-  bash scripts/release/v1_0/api-diff.sh \
+  bash scripts/release/api-diff.sh \
     --report-dir "$artifacts_dir/api-diff" \
     --baseline docs/baselines/api-diff-baseline.v1alpha1.json \
     --enforce no-change
 }
 
 check_repro_build() {
-  bash scripts/release/v1_0/reproducible-build.sh --report "$artifacts_dir/reproducible-build.json"
+  bash scripts/release/reproducible-build.sh --report "$artifacts_dir/reproducible-build.json"
 }
 
 check_binary_size_thresholds() {
-  bash scripts/release/v1_0/binary-size.sh --report "$artifacts_dir/binary-size-thresholds.json"
+  bash scripts/release/binary-size.sh --report "$artifacts_dir/binary-size-thresholds.json"
 }
 
 check_security_review_signoff() {
   local signoff_path="${TETRA_SECURITY_REVIEW_SIGNOFF:-$artifacts_dir/security-review.md}"
-  bash scripts/release/v1_0/security-review.sh --signoff "$signoff_path"
+  bash scripts/release/security-review.sh --signoff "$signoff_path"
   cp "$signoff_path" "$artifacts_dir/security-review.md"
 }
 
@@ -151,12 +151,12 @@ check_generated_artifact_churn() {
 }
 
 check_release_state() {
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --expected-version "$release_version" \
     --format=json \
     --report-dir "$report_dir" \
     > "$artifacts_dir/release-state.json"
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --expected-version "$release_version" \
     --format=text \
     --report-dir "$report_dir" \
@@ -196,11 +196,11 @@ KNOWN_ISSUES
 }
 
 check_artifact_hash_manifest() {
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --write \
     --root "$artifacts_dir" \
     --out "$artifacts_dir/artifact-hashes.json"
-  go run ./tools/cmd/validate-artifact-hashes --manifest "$artifacts_dir/artifact-hashes.json"
+  go run ./tools/cmd/repo validate-artifact-hashes --manifest "$artifacts_dir/artifact-hashes.json"
 }
 
 check_tetra_doc_output() {
@@ -211,7 +211,7 @@ check_tetra_doc_output() {
     return 1
   fi
   ./tetra doc "${tracked_examples[@]}" > "$artifacts_dir/tetra-docs.md"
-  go run ./tools/cmd/validate-api-docs --docs "$artifacts_dir/tetra-docs.md"
+  go run ./tools/cmd/repo validate-api-docs --docs "$artifacts_dir/tetra-docs.md"
 }
 
 check_json_diagnostic_case() {
@@ -227,7 +227,7 @@ check_json_diagnostic_case() {
     return 1
   fi
   test ! -s "$stdout"
-  go run ./tools/cmd/validate-diagnostic \
+  go run ./tools/cmd/repo validate-diagnostic \
     --diagnostic "$diagnostic" \
     --severity error \
     --contains "$contains" \
@@ -255,12 +255,12 @@ TETRA
 }
 
 check_wasi_runner_smoke() {
-  bash scripts/release/v1_0/wasi-smoke.sh --report "$artifacts_dir/wasi-smoke.json"
+  bash scripts/release/wasi-smoke.sh --report "$artifacts_dir/wasi-smoke.json"
 }
 
 check_web_ui_smoke() {
-  bash scripts/release/v1_0/web-smoke.sh --report "$artifacts_dir/web-ui-smoke.json"
-  go run ./tools/cmd/validate-web-ui-smoke --report "$artifacts_dir/web-ui-smoke.json"
+  bash scripts/release/web-smoke.sh --report "$artifacts_dir/web-ui-smoke.json"
+  go run ./tools/cmd/repo validate-web-ui-smoke --report "$artifacts_dir/web-ui-smoke.json"
 }
 
 echo "== v0.1.2 preflight =="
@@ -287,56 +287,56 @@ run_step "full stabilization wrapper" env TETRA_MEMORY_SOAK_TIER=full \
   --keep-going \
   --report-dir "$artifacts_dir/test-all"
 run_step "flow-only source scan" \
-  go run ./tools/cmd/validate-flow-only \
-  examples lib __rt compiler/selfhostrt
+  go run ./tools/cmd/repo validate-flow-only \
+  examples lib runtime/selfhost
 run_step "targets report validation" sh -c '
   ./tetra targets --format=json > "$1"
-  go run ./tools/cmd/validate-targets --report "$1"
+  go run ./tools/cmd/repo validate-targets --report "$1"
 ' sh "$artifacts_dir/targets.json"
 run_step "doctor report validation" sh -c '
   ./tetra doctor --format=json > "$1"
-  go run ./tools/cmd/validate-doctor --report "$1"
+  go run ./tools/cmd/repo validate-doctor --report "$1"
 ' sh "$artifacts_dir/doctor.json"
-run_step "tetra check flow hello" ./tetra check examples/flow/flow_hello.tetra
-run_step "formatter check" ./tetra fmt --check examples lib __rt compiler/selfhostrt
+run_step "tetra check flow hello" ./tetra check examples/cli/flow/flow_hello.tetra
+run_step "formatter check" ./tetra fmt --check examples lib runtime/selfhost
 run_step "tetra test examples json" sh -c '
   ./tetra test --report=json examples > "$1"
-  go run ./tools/cmd/validate-test-report --report "$1"
+  go run ./tools/cmd/repo validate-test-report --report "$1"
 ' sh "$artifacts_dir/tetra-test-report.json"
 run_step "docs manifest regenerate+validate" check_docs_manifest
 run_step "docs verification and doctests" \
-  go run ./tools/cmd/verify-docs \
+  go run ./tools/cmd/repo verify-docs \
   --manifest docs/generated/manifest.json
 run_step "tetra doc output validation" check_tetra_doc_output
 run_step "json diagnostic shape" check_json_diagnostic
 run_step "smoke list validation" sh -c '
   ./tetra smoke --list --format=json > "$1"
-  go run ./tools/cmd/validate-smoke-list --report "$1" --examples-root examples
+  go run ./tools/cmd/repo validate-smoke-list --report "$1" --examples-root examples
 ' sh "$artifacts_dir/smoke-list.json"
 run_step "native host smoke linux-x64" sh -c '
   ./tetra smoke --target linux-x64 --run=true --report "$1"
-  go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$1"
+  go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report "$1"
 ' sh "$artifacts_dir/host-smoke.json"
 
 run_step "build-only smoke linux-x64" sh -c '
   ./tetra smoke --target linux-x64 --run=false --report "$1"
-  go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$1"
+  go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report "$1"
 ' sh "$artifacts_dir/linux-smoke.json"
 run_step "build-only smoke macos-x64" sh -c '
   ./tetra smoke --target macos-x64 --run=false --report "$1"
-  go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$1"
+  go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report "$1"
 ' sh "$artifacts_dir/macos-smoke.json"
 run_step "build-only smoke windows-x64" sh -c '
   ./tetra smoke --target windows-x64 --run=false --report "$1"
-  go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$1"
+  go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report "$1"
 ' sh "$artifacts_dir/windows-smoke.json"
 run_step "build-only smoke wasm32-wasi" sh -c '
   ./tetra smoke --target wasm32-wasi --run=false --report "$1"
-  go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$1"
+  go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report "$1"
 ' sh "$artifacts_dir/wasm32-wasi-smoke.json"
 run_step "build-only smoke wasm32-web" sh -c '
   ./tetra smoke --target wasm32-web --run=false --report "$1"
-  go run ./tools/cmd/smoke-report-to-checklist --validate-only --report "$1"
+  go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report "$1"
 ' sh "$artifacts_dir/wasm32-web-smoke.json"
 
 run_step "WASI runner smoke" check_wasi_runner_smoke

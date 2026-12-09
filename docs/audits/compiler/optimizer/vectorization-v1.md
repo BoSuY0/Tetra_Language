@@ -4,7 +4,7 @@ Status: P17.3 progress audit for the Ideal Master Plan.
 
 ## Summary
 
-`compiler/internal/opt.VectorizationCoverage()` emits schema `tetra.optimizer.vectorization.v1` for
+`compiler/opt/passes.VectorizationCoverage()` emits schema `tetra.optimizer.vectorization.v1` for
 the P17.3 initial target list. The current bounded slice recognizes proof-tagged `sum []i32` as a
 range-proof-backed candidate, proves noalias is not required for this read-only reduction, lowers it
 to an abstract safe-unaligned `i32x4` Machine IR plan with a structural `vector_can_load_i32x4` lane

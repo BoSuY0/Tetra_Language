@@ -716,7 +716,7 @@ func TestRepresentativeScenariosUseRepoSourceReportPair(t *testing.T) {
 	}
 
 	off, on := scenarios[0], scenarios[1]
-	const source = "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
+	const source = "examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra"
 	if off.SourcePath != source || on.SourcePath != source {
 		t.Fatalf(
 			"representative source paths = %q/%q, want %q",
@@ -1003,10 +1003,10 @@ func TestFullRepositoryScenariosUseLinuxX64SmokeProfileReportPair(t *testing.T) 
 		)
 	}
 	for _, want := range []string{
-		"examples/memory/islands/islands_hello.tetra",
-		"examples/flow/flow_hello.tetra",
-		"examples/core/data/core_math_smoke.tetra",
-		"examples/projects/dogfood_cli/src/main.tetra",
+		"examples/cli/memory/islands/islands_hello.tetra",
+		"examples/cli/flow/flow_hello.tetra",
+		"examples/cli/core/data/core_math_smoke.tetra",
+		"examples/cli/projects/dogfood_cli/src/main.tetra",
 	} {
 		if !containsString(off.SourcePaths, want) ||
 			!containsString(on.SourcePaths, want) {

@@ -31,9 +31,9 @@ approvals. Same-commit code and contracts remain the source of truth.
 
 Relevant source authorities and snapshot digests:
 
-- `compiler/internal/actorsrt/actorsrt_core.go`:
+- `compiler/runtime/actorsrt/actorsrt_core.go`:
   `09e155e55a1e3b1a0f1ac2f533538f7e1191138194faaf756addbb083338bf40`;
-- `compiler/internal/buildruntime/memrt/linux_x64_v2_domain_move.go`:
+- `compiler/runtime/buildruntime/memrt/linux_x64_domain_move.go`:
   `d3fc1cf29f4f97027c16073696c13ceb49a47c7415255694aaf568aa514032ca`;
 - Actor language source API:
   `0fd516062ea487887cfbf2e5482d90b27158c43478272b373cc4b391edb09bb9`;

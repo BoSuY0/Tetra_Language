@@ -1,0 +1,89 @@
+// Known-answer checks for SHA-256, HMAC (RFC 4231), and PBKDF2-HMAC-SHA-256.
+module examples.cli.stdlib.sha256
+
+import lib.core.crypto.sha256 as sha
+import lib.core.wire as wire
+
+func hex_digit(n: Int) -> Int:
+    if n < 10:
+        return 48 + n
+    return 87 + n
+
+func equals_hex(data: borrow wire.Buffer, offset: Int, hex: borrow String) -> Bool:
+    if hex.len != sha.DIGEST_BYTES * 2:
+        return false
+    var i: Int = 0
+    for expected in hex:
+        let byte = wire.byte_at(data, offset + i / 2)
+        var nibble = byte & 15
+        if i % 2 == 0:
+            nibble = byte >> 4
+        if hex_digit(nibble) != expected as Int:
+            return false
+        i = i + 1
+    return true
+
+func sha_case(
+    data: inout wire.Buffer,
+    work: inout wire.Buffer,
+    message: borrow String,
+    hex: borrow String
+) -> Bool:
+    unsafe:
+        let output = wire.write_ptr(data, 0, sha.DIGEST_BYTES)
+        let input = message.ptr as *const u8
+        return sha.digest(input, message.len, output, work) && equals_hex(data, 0, hex)
+
+func main() -> Int
+uses io:
+    var data = wire.allocate(256)
+    defer:
+        wire.close(data)
+    var work = wire.allocate(sha.WORK_BYTES)
+    defer:
+        wire.close(work)
+    if data.status != 0 || work.status != 0:
+        return 1
+    let empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    if !sha_case(data, work, "", empty):
+        return 2
+    let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    if !sha_case(data, work, "abc", abc):
+        return 3
+    let long = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+    let long_sum = "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    if !sha_case(data, work, long, long_sum):
+        return 4
+    unsafe:
+        let output = wire.write_ptr(data, 0, sha.DIGEST_BYTES)
+        let key = "Jefe"
+        let msg = "what do ya want for nothing?"
+        let expected = "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        if !sha.hmac(key.ptr as *const u8, key.len, msg.ptr as *const u8, msg.len, output, work):
+            return 5
+        if !equals_hex(data, 0, expected):
+            return 6
+        var i: Int = 0
+        while i < 131:
+            wire.put_byte(data, 32 + i, 0xaau8)
+            i = i + 1
+        let long_key = wire.read_ptr(data, 32, 131)
+        let text = "Test Using Larger Than Block-Size Key - Hash Key First"
+        let key_sum = "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        if !sha.hmac(long_key, 131, text.ptr as *const u8, text.len, output, work):
+            return 7
+        if !equals_hex(data, 0, key_sum):
+            return 8
+        let password = "password"
+        let salt = "salt"
+        let kdf = "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+        let pass_bytes = password.ptr as *const u8
+        let salt_bytes = salt.ptr as *const u8
+        if !sha.pbkdf2(pass_bytes, password.len, salt_bytes, salt.len, 2, output, work):
+            return 9
+        if !equals_hex(data, 0, kdf):
+            return 10
+        let invalid = wire.write_ptr(work, 1, sha.DIGEST_BYTES)
+        if sha.digest(salt_bytes, salt.len, invalid, work):
+            return 11
+    return 0

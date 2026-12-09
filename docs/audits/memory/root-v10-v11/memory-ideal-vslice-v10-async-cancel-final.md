@@ -54,23 +54,23 @@ broad noalias, and not arbitrary FFI/runtime or external pointer safety.
 
 - `pre_await_local_borrow_validator`:
   - Implementation: `compiler/internal/memorymodel.evaluateAsyncV10`.
-  - Implementation: `compiler/internal/memoryfacts.addBorrowAggregateV0Facts`.
+  - Implementation: `compiler/ir/memoryfacts.addBorrowAggregateV0Facts`.
   - Scope: validate only pre-suspension local no-escape borrow evidence.
 - `post_await_borrow_conservative_validator`:
   - Implementation: `compiler/internal/memorymodel.evaluateAsyncV10`.
-  - Implementation: `compiler/internal/memoryfacts.addBorrowAggregateV0Facts`.
+  - Implementation: `compiler/ir/memoryfacts.addBorrowAggregateV0Facts`.
   - Scope: keep post-await borrow evidence conservative.
 - `cancellation_lifetime_invalidation_validator`:
   - Implementation: `compiler/internal/memorymodel.evaluateAsyncV10`.
-  - Implementation: `compiler/internal/memoryfacts.addBorrowAggregateV0Facts`.
+  - Implementation: `compiler/ir/memoryfacts.addBorrowAggregateV0Facts`.
   - Scope: reject cancellation-invalidated task-owned borrow lifetimes.
 - `task_group_boundary_conservative_validator`:
   - Implementation: `compiler/internal/memorymodel.evaluateInout`.
-  - Implementation: `compiler/internal/memoryfacts.addNoAliasMetadataFacts`.
+  - Implementation: `compiler/ir/memoryfacts.addNoAliasMetadataFacts`.
   - Scope: keep task-group noalias evidence conservative.
 - `actor_reentrant_callback_boundary_validator`:
   - Implementation: `compiler/internal/memorymodel.evaluateAsyncV10`.
-  - Implementation: `compiler/internal/memoryfacts.addBorrowAggregateV0Facts`.
+  - Implementation: `compiler/ir/memoryfacts.addBorrowAggregateV0Facts`.
   - Scope: keep actor reentrant callback borrow/storage evidence conservative.
 - `correlation_exact_row_validator`:
   - Implementation: `tools/cmd/validate-memory-correlation`.
@@ -93,7 +93,7 @@ GOTELEMETRY=off GOCACHE="$MINI_CACHE" \
   -run 'V10|AsyncCancellation' \
   -count=1
 GOTELEMETRY=off GOCACHE="$FACTS_CACHE" \
-  go test ./compiler/internal/memoryfacts \
+  go test ./compiler/ir/memoryfacts \
   -run 'V10|AsyncCancellation' \
   -count=1
 ```
@@ -117,7 +117,7 @@ GOTELEMETRY=off GOCACHE="$MINI_CACHE" \
   -run 'V10|AsyncCancellation' \
   -count=1
 GOTELEMETRY=off GOCACHE="$FACTS_CACHE" \
-  go test ./compiler/internal/memoryfacts \
+  go test ./compiler/ir/memoryfacts \
   -run 'V10|AsyncCancellation' \
   -count=1
 ```
@@ -138,15 +138,15 @@ SEM_CACHE="$(pwd)/.cache/go-build-memory-v10-async-semantics"
 TOOLS_CACHE="$(pwd)/.cache/go-build-memory-v10-async-tools"
 ASYNC_RE='Async|Task|Actor|Cancel|Storage|Escape'
 GOTELEMETRY=off GOCACHE="$FACTS_CACHE" \
-  go test ./compiler/internal/memoryfacts -count=1
+  go test ./compiler/ir/memoryfacts -count=1
 GOTELEMETRY=off GOCACHE="$MINI_CACHE" \
   go test ./compiler/internal/memorymodel -count=1
 GOTELEMETRY=off GOCACHE="$ALLOC_CACHE" \
-  go test ./compiler/internal/allocplan -run "$ASYNC_RE" -count=1
+  go test ./compiler/ir/allocplan -run "$ASYNC_RE" -count=1
 GOTELEMETRY=off GOCACHE="$VALID_CACHE" \
-  go test ./compiler/internal/validation -run "$ASYNC_RE" -count=1
+  go test ./compiler/ir/validation -run "$ASYNC_RE" -count=1
 GOTELEMETRY=off GOCACHE="$LOWER_CACHE" \
-  go test ./compiler/internal/lower -run "$ASYNC_RE" -count=1
+  go test ./compiler/ir/lower -run "$ASYNC_RE" -count=1
 GOTELEMETRY=off GOCACHE="$SEM_CACHE" \
   go test \
   ./compiler/tests/semantics \
@@ -157,7 +157,7 @@ GOTELEMETRY=off GOCACHE="$TOOLS_CACHE" \
   go test \
   ./tools/cmd/validate-memory-report \
   ./tools/cmd/validate-memory-correlation \
-  ./tools/cmd/validate-memory-fuzz-oracle \
+  ./tools/internal/repocmd/validate-memory-fuzz-oracle \
   -count=1
 ```
 
@@ -179,9 +179,9 @@ GOTELEMETRY=off GOCACHE="$REG_CACHE" \
     done
   '
 GOTELEMETRY=off GOCACHE="$MANIFEST_CACHE" \
-  go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
 GOTELEMETRY=off GOCACHE="$DOCS_CACHE" \
-  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 ```
 
 Full gates passed:

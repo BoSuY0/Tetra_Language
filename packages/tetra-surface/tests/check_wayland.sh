@@ -19,7 +19,7 @@ read -r -a libs <<<"$link_flags"
 
 cd "$root"
 ./tetra build --target linux-x64 --allocator=arena -o "$work/tetra-app" \
-    examples/platforms/surface_wayland.t4
+    examples/cli/platforms/surface_wayland.t4
 
 export XDG_RUNTIME_DIR="$work/run" XDG_SESSION_TYPE=x11 TMPDIR="$work"
 export LIBGL_ALWAYS_SOFTWARE=1

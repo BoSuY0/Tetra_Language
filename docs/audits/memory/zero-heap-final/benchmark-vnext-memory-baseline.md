@@ -223,8 +223,8 @@ Rows:
   - Evidence: worker functions are register path, `main` falls back on `__tetra_task_spawn_i32`
     multi-slot return ABI.
 
-Current actor benchmark prep rows in `compiler/internal/parallelrt` and
-`tools/cmd/parallel-production-smoke` are Tier 0/Tier 1 preparation-only rows. They do not publish
+Current actor benchmark prep rows in `compiler/runtime/parallelrt` and
+`tools/internal/repocmd/parallel-production-smoke` are Tier 0/Tier 1 preparation-only rows. They do not publish
 measured throughput, parity, production scheduler, or distributed zero-copy claims.
 
 Recommended follow-up:
@@ -235,7 +235,7 @@ Recommended follow-up:
 - `region/island allocation` is a missing-feature/build-failure row, not a benchmark optimization
   row. The build fails before artifacts are produced, so memory evidence is explicitly `blocked`.
 - TechEmpower-compatible reports remain outside Tier 1 language benchmark claims. They must be
-  validated separately with `tools/cmd/validate-techempower-report`.
+  validated separately with `tools/internal/repocmd/validate-techempower-report`.
 
 ## Verification Requirements
 
@@ -261,7 +261,7 @@ GOCACHE=$(pwd)/.cache/go-build-rss-sampling \
   --report "$REPORT_DIR/report.json"
 
 GOCACHE=$(pwd)/.cache/go-build-rss-sampling-docs \
-  go run ./tools/cmd/verify-docs \
+  go run ./tools/cmd/repo verify-docs \
   --manifest docs/generated/manifest.json
 
 git diff --check

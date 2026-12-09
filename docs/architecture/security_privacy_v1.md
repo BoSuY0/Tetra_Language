@@ -36,9 +36,9 @@ Direct source anchors and SHA-256 digests are:
 
 - `docs/spec/runtime/effects_capabilities_privacy_v1.md`:
   `dbaa98d3c91a78ac682df3c61339a19004310909cd7320e126c6f820ece959de`;
-- `compiler/internal/lower/lower_expressions.go`:
+- `compiler/ir/lower/lower_expressions.go`:
   `80ac443ff9300a8c2709d0f1b633a276146696170d9ba1e6ff1a36126c1f371a`;
-- `compiler/internal/semantics/semantics_checker.go`:
+- `compiler/sema/semantics/semantics_checker.go`:
   `f6dbc4920cdafc748cbd330e90c507e7f472c4f010b49a9e403be4674476427e`;
 - `tools/internal/surfacehost/protocol.go`:
   `6145fa813d64e06ffd6abb522dc4b76759a248be31517da39338e8ce20c1a04e`;

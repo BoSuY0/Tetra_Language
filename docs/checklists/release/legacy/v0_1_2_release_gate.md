@@ -36,7 +36,7 @@ Gate evidence archive layout:
   - Evidence command:
 
   ```sh
-  bash scripts/release/v1_0/api-diff.sh --report-dir <dir>/api-diff --baseline \
+  bash scripts/release/api-diff.sh --report-dir <dir>/api-diff --baseline \
   docs/baselines/api-diff-baseline.v1alpha1.json --enforce no-change
   ```
 
@@ -55,11 +55,11 @@ Gate evidence archive layout:
 
 - [x] Flow syntax is the only official release syntax in examples, docs,
       formatter output, and release smoke coverage.
-  - Evidence command: `go run ./tools/cmd/validate-flow-only examples lib __rt compiler/selfhostrt`.
+  - Evidence command: `go run ./tools/cmd/repo validate-flow-only examples lib __rt runtime/selfhost`.
   - Evidence artifact: `<report-dir>/logs/*-flow-only-source-scan.log`.
 - [x] Parser, formatter, and diagnostics cover the supported Flow syntax
       families.
-  - Evidence command: `go test ./compiler/internal/frontend/... -count=1`.
+  - Evidence command: `go test ./compiler/frontend/syntax/... -count=1`.
   - Evidence artifacts: `<report-dir>/logs/*-go-test-packages.log`,
     `<report-dir>/logs/*-formatter-check.log`,
     `<report-dir>/artifacts/invalid-diagnostic.json`,
@@ -68,7 +68,7 @@ Gate evidence archive layout:
     `<report-dir>/artifacts/planned-actor-diagnostic.json`.
   - Blocking gate: `scripts/release/v0_1_2/gate.sh` runs `tetra fmt --check`
     and `tetra check --diagnostics=json` cases through
-    `tools/cmd/validate-diagnostic`.
+    `tools/internal/repocmd/validate-diagnostic`.
 - [x] Stable type system covers the mandatory v1 language scope in
       `docs/spec/v1_scope.md`.
   - Evidence command:
@@ -98,7 +98,7 @@ Gate evidence archive layout:
   ```
 
   .
-  - Evidence command: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
+  - Evidence command: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
   - Evidence artifacts: `<report-dir>/logs/*-go-test-packages.log` and
     `<report-dir>/logs/*-docs-verification-and-doctests.log`.
   - Evidence note: docs verification audits stable `lib/core` effect metadata
@@ -107,8 +107,8 @@ Gate evidence archive layout:
       and reviewer signoff.
   - Evidence checklist: `docs/checklists/security_review_gate.md`.
   - Evidence workflow:
-    `bash scripts/release/v1_0/security-review.sh --write-template <report-dir>/security-review.md`,
-    then `bash scripts/release/v1_0/security-review.sh --signoff <report-dir>/security-review.md`.
+    `bash scripts/release/security-review.sh --write-template <report-dir>/security-review.md`,
+    then `bash scripts/release/security-review.sh --signoff <report-dir>/security-review.md`.
   - Evidence artifact: `<report-dir>/artifacts/security-review.md`.
   - Blocking gate: release reviewer signoff.
 
@@ -135,10 +135,10 @@ Gate evidence archive layout:
   - Evidence artifacts: `<report-dir>/artifacts/wasm32-wasi-smoke.json` and
     `<report-dir>/artifacts/wasm32-web-smoke.json`.
 - [x] WASI runner smoke produces a validated report.
-  - Evidence command: `bash scripts/release/v1_0/wasi-smoke.sh --report <path>`.
+  - Evidence command: `bash scripts/release/wasi-smoke.sh --report <path>`.
   - Evidence artifact: `<report-dir>/artifacts/wasi-smoke.json`.
 - [x] Web UI/browser smoke produces a validated UI-specific report.
-  - Evidence command: `bash scripts/release/v1_0/web-smoke.sh --report <path>`.
+  - Evidence command: `bash scripts/release/web-smoke.sh --report <path>`.
   - Evidence artifact: `<report-dir>/artifacts/web-ui-smoke.json`.
   - Host policy: missing or crashing headless Chromium records a `blocked`
     report, fails the gate, and does not satisfy this checkbox.
@@ -149,10 +149,10 @@ Gate evidence archive layout:
   - Scope note: native shell UI is a v1 metadata preview sidecar, not a full
     native widget toolkit.
   - Evidence validation:
-    `go run ./tools/cmd/smoke-report-to-checklist --validate-only --report <path>`.
+    `go run ./tools/cmd/repo smoke-report-to-checklist --validate-only --report <path>`.
 - [x] Reproducible build proof exists for at least one native target and one
       WASM target.
-  - Evidence command: `bash scripts/release/v1_0/reproducible-build.sh --report <path>`.
+  - Evidence command: `bash scripts/release/reproducible-build.sh --report <path>`.
   - Evidence artifact: `<report-dir>/artifacts/reproducible-build.json`.
   - Timestamp policy: the proof JSON omits wall-clock timestamps; release gate
     summaries provide run timestamps so tracked proof snapshots do not churn.
@@ -161,7 +161,7 @@ Gate evidence archive layout:
 
 - [x] Stable stdlib modules have API docs and example doctests where required,
       effects metadata, formatter coverage, and API diff metadata.
-  - Evidence command: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
+  - Evidence command: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
   - Evidence artifacts: `<report-dir>/artifacts/tetra-docs.md`,
     `<report-dir>/artifacts/api-diff/api-docs.md`, and
     `<report-dir>/artifacts/api-diff/api-diff.json`.
@@ -217,7 +217,7 @@ Gate evidence archive layout:
 - [x] Release documentation set is complete: user docs, contributor docs,
       artifact policy, RC process, maintenance policy, release notes, and known
       issues template.
-  - Evidence command: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`.
+  - Evidence command: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`.
   - Evidence artifacts: `<report-dir>/logs/*-docs-verification-and-doctests.log`,
     `<report-dir>/artifacts/known_issues.md`,
     `<report-dir>/artifacts/release-state.json`, and

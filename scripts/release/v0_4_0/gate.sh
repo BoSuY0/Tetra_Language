@@ -158,7 +158,7 @@ JSON
 }
 
 validate_blocked_summary() {
-  go run ./tools/cmd/validate-release-gate-summary \
+  go run ./tools/cmd/repo validate-release-gate-summary \
     --summary "$report_dir/summary.json" \
     --report-dir "$report_dir" \
     --expected-version "$release_version" \
@@ -167,11 +167,11 @@ validate_blocked_summary() {
 }
 
 write_blocked_release_state() {
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --expected-version "$release_version" \
     --format=json \
     --report-dir "$report_dir" >"$report_dir/artifacts/release-state.json" || true
-  go run ./tools/cmd/validate-release-state \
+  go run ./tools/cmd/repo validate-release-state \
     --expected-version "$release_version" \
     --format=text \
     --report-dir "$report_dir" >"$report_dir/artifacts/release-state.txt" || true
@@ -197,7 +197,7 @@ write_blocked_readiness_blockers() {
   ]
 }
 JSON
-  go run ./tools/cmd/validate-v0-4-readiness-blockers \
+  go run ./tools/cmd/repo validate-v0-4-readiness-blockers \
     --artifact "$report_dir/artifacts/readiness-blockers.json" \
     --report-dir "$report_dir" \
     --expected-version "$release_version"
@@ -226,17 +226,17 @@ write_blocked_residual_risks() {
   ]
 }
 JSON
-  go run ./tools/cmd/validate-residual-risks \
+  go run ./tools/cmd/repo validate-residual-risks \
     --artifact "$report_dir/artifacts/residual-risks.json" \
     --expected-version "$release_version"
 }
 
 write_blocked_artifact_hashes() {
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --write \
     --root "$report_dir" \
     --out "$report_dir/artifact-hashes.json"
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --manifest "$report_dir/artifact-hashes.json"
 }
 
@@ -394,7 +394,7 @@ write_final_summary() {
 }
 
 validate_final_summary() {
-  go run ./tools/cmd/validate-release-gate-summary \
+  go run ./tools/cmd/repo validate-release-gate-summary \
     --summary "$report_dir/summary.json" \
     --report-dir "$report_dir" \
     --expected-version "$release_version" \
@@ -437,9 +437,9 @@ check_techempower_reports() {
   )
   for report in "${reports[@]}"; do
     if [[ "$report" == "docs/benchmarks/techempower_local_smoke_skip_db_report.json" ]]; then
-      go run ./tools/cmd/validate-techempower-report --report "$report" --allow-skip-db
+      go run ./tools/cmd/repo validate-techempower-report --report "$report" --allow-skip-db
     else
-      go run ./tools/cmd/validate-techempower-report --report "$report"
+      go run ./tools/cmd/repo validate-techempower-report --report "$report"
     fi
   done
 }
@@ -503,7 +503,7 @@ run_compiler_production_smoke() {
 }
 
 check_readiness_final() {
-  go run ./tools/cmd/validate-v0-4-readiness \
+  go run ./tools/cmd/repo validate-v0-4-readiness \
     --expected-version "$release_version" \
     --features "$report_dir/artifacts/features.json" \
     --targets "$report_dir/artifacts/targets.json" \
@@ -512,11 +512,11 @@ check_readiness_final() {
 }
 
 check_release_state() {
-  go run ./tools/cmd/validate-v0-4-release-state \
+  go run ./tools/cmd/repo validate-v0-4-release-state \
     --expected-version "$release_version" \
     --format=json \
     --report-dir "$report_dir" >"$report_dir/artifacts/release-state.json"
-  go run ./tools/cmd/validate-v0-4-release-state \
+  go run ./tools/cmd/repo validate-v0-4-release-state \
     --expected-version "$release_version" \
     --format=text \
     --report-dir "$report_dir" >"$report_dir/artifacts/release-state.txt"
@@ -568,11 +568,11 @@ write_security_review_hash() {
 }
 
 write_artifact_hashes() {
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --write \
     --root "$report_dir" \
     --out "$report_dir/artifact-hashes.json"
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
     --manifest "$report_dir/artifact-hashes.json"
 }
 
@@ -604,7 +604,7 @@ if [[ -n "${TETRA_WINDOWS_RUNTIME_SMOKE_REPORT:-}" ]]; then
   )
 fi
 
-readiness_command="go run ./tools/cmd/validate-v0-4-readiness"
+readiness_command="go run ./tools/cmd/repo validate-v0-4-readiness"
 readiness_command+=" --expected-version $release_version"
 readiness_command+=" --features $features_json"
 readiness_command+=" --targets $targets_json"
@@ -621,7 +621,7 @@ readiness_log_rel="logs/01-readiness-preflight.log"
 readiness_log_path="$report_dir/$readiness_log_rel"
 readiness_start_s="$(date +%s)"
 
-if go run ./tools/cmd/validate-v0-4-readiness \
+if go run ./tools/cmd/repo validate-v0-4-readiness \
   --expected-version "$release_version" \
   --features "$features_json" \
   --targets "$targets_json" \
@@ -670,37 +670,38 @@ bash scripts/dev/bootstrap.sh >&2
 run_step "version parity" check_versions
 run_step "readiness validator tests" \
   go test \
-  ./tools/cmd/validate-v0-4-readiness \
-  ./tools/cmd/validate-v0-4-completion-audit \
+  ./tools/internal/repocmd/validate-v0-4-readiness \
+  ./tools/internal/repocmd/validate-v0-4-completion-audit \
   -count=1
-run_step "docs verification" go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+run_step "docs verification" go run ./tools/cmd/repo verify-docs --manifest \
+  docs/generated/manifest.json
 run_step "techempower report schemas" check_techempower_reports
 run_step "compiler cli tools baseline" check_go_test_packages
 run_step "memory core v2 gate" run_memory_core_v2_gate
 run_step "memory production linux x64 smoke" run_memory_production_smoke
 run_step "validate memory production" \
-  go run ./tools/cmd/validate-memory-production \
+  go run ./tools/cmd/repo validate-memory-production \
   --report "$report_dir/artifacts/memory-production-linux-x64.json"
 run_step "parallel production linux x64 smoke" run_parallel_production_smoke
 run_step "validate parallel production" \
-  go run ./tools/cmd/validate-parallel-production \
+  go run ./tools/cmd/repo validate-parallel-production \
   --report "$report_dir/artifacts/parallel-production-linux-x64.json"
 run_step "compiler production linux x64 smoke" run_compiler_production_smoke
 run_step "validate compiler production" \
-  go run ./tools/cmd/validate-compiler-production \
+  go run ./tools/cmd/repo validate-compiler-production \
   --report "$report_dir/artifacts/compiler-production-linux-x64.json"
 run_step "linux host smoke" run_linux_host_smoke
 run_step "distributed actors linux x64 smoke" run_distributed_actor_smoke
 run_step "validate distributed actor runtime" \
-  go run ./tools/cmd/validate-distributed-actor-runtime \
+  go run ./tools/cmd/repo validate-distributed-actor-runtime \
   --report "$report_dir/artifacts/distributed-actors-linux-x64.json"
 run_step "native ui linux x64 smoke" run_native_ui_smoke
 run_step "validate native ui runtime" \
-  go run ./tools/cmd/validate-native-ui-runtime \
+  go run ./tools/cmd/repo validate-native-ui-runtime \
   --report "$report_dir/artifacts/native-ui-linux-x64.json"
 run_step "readiness final" check_readiness_final
 run_step "completion audit validation" \
-  go run ./tools/cmd/validate-v0-4-completion-audit \
+  go run ./tools/cmd/repo validate-v0-4-completion-audit \
   --audit docs/release/v0_4/v0_4_0_completion_audit.md \
   --expected-status achieved
 run_step "release state" check_release_state

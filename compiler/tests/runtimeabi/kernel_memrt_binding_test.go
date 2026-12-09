@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"tetra_language/compiler/internal/buildruntime"
-	"tetra_language/compiler/internal/format/tobj"
-	"tetra_language/compiler/internal/linker/linkcore"
-	"tetra_language/compiler/internal/runtimeabi"
-	"tetra_language/compiler/internal/runtimeobjecttrust"
+	"tetra_language/compiler/ir/format/tobj"
+	"tetra_language/compiler/link/linker/linkcore"
+	"tetra_language/compiler/runtime/buildruntime"
+	"tetra_language/compiler/runtime/runtimeabi"
+	"tetra_language/compiler/runtime/runtimeobjecttrust"
 )
 
 const privateMemrtProcessRootRelocationV1 = "__tetra_memrt_private_process_root_v2"

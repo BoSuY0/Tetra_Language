@@ -85,7 +85,7 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "scripts", "release", "v1_0", "wasi-smoke.sh"),
+		filepath.Join(root, "scripts", "release", "wasi-smoke.sh"),
 		shellScript(
 			"#!/usr/bin/env bash",
 			"set -euo pipefail",
@@ -104,7 +104,7 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "scripts", "release", "v1_0", "web-smoke.sh"),
+		filepath.Join(root, "scripts", "release", "web-smoke.sh"),
 		shellScript(
 			"#!/usr/bin/env bash",
 			"set -euo pipefail",
@@ -126,7 +126,7 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(root, "scripts", "release", "v1_0", "api-diff.sh"),
+		filepath.Join(root, "scripts", "release", "api-diff.sh"),
 		shellScript(
 			"#!/usr/bin/env bash",
 			"set -euo pipefail",
@@ -271,16 +271,16 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"\n        ;;\n    esac\n  done\n  if [[ -n \"$out\" ]]; then\n    m" +
 		"kdir -p \"$(dirname \"$out\")\"\n    printf 'status: pass\\n' >\"$o" +
 		"ut\"\n  fi\n  exit 0\nfi\nif [[ \"${1:-}\" == \"run\" && \"${2:-}\" == " +
-		"\"./tools/cmd/gen-manifest\" ]]; then\n  out=\"\"\n  shift 2\n  whi" +
+		"\"./tools/internal/repocmd/gen-manifest\" ]]; then\n  out=\"\"\n  shift 2\n  whi" +
 		"le [[ $# -gt 0 ]]; do\n    case \"$1\" in\n      -o)\n        out" +
 		"=\"$2\"\n        shift 2\n        ;;\n      *)\n        shift\n    " +
 		"    ;;\n    esac\n  done\n  if [[ -n \"$out\" ]]; then\n    printf" +
 		" '{}\\n' >\"$out\"\n  fi\nfi\nif [[ \"${1:-}\" == \"run\" && \"${2:-}\" " +
-		"== \"./tools/cmd/gen-docs\" ]]; then\n  printf '%s\\n' '# Genera" +
+		"== \"./tools/internal/repocmd/gen-docs\" ]]; then\n  printf '%s\\n' '# Genera" +
 		"ted Tetra API Docs' ''\n  emit_tetra_api_metadata\n  printf '%" +
 		"s\\n' '## examples' '' '### Functions' ''\n  printf '%b\\n' '- " +
 		"\\x60func main() -> Int\\x60'\n  exit 0\nfi\nif [[ \"${1:-}\" == \"r" +
-		"un\" && \"${2:-}\" == \"./tools/cmd/validate-safety-readiness\" ]" +
+		"un\" && \"${2:-}\" == \"./tools/internal/repocmd/validate-safety-readiness\" ]" +
 		"]; then\n  if [[ \"${TETRA_FAIL_SAFETY_READINESS:-}\" == \"1\" ]]" +
 		"; then\n    echo \"safety readiness failed\" >&2\n    exit 19\n  " +
 		"fi\n  out=\"\"\n  shift 2\n  while [[ $# -gt 0 ]]; do\n    case \"$" +
@@ -300,7 +300,7 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"on_core_v1_mpc15\"}\nJSON\n    cat >\"$report_dir/summary.md\" <<" +
 		"'MD'\n# Memory Fuzz Short Summary\n\n- tier: Tier 1 short CI sm" +
 		"oke\n- report: memory-fuzz-oracle.json\nMD\n    memory_fuzz_cmd" +
-		"=\"go run ./tools/cmd/memory-fuzz-short\"\n    memory_fuzz_cmd=" +
+		"=\"go run ./tools/cmd/repo memory-fuzz-short\"\n    memory_fuzz_cmd=" +
 		"\"$memory_fuzz_cmd --tier 1 --report-dir <artifact-dir>\"\n    " +
 		"validate_fuzz_cmd=\"go run ./tools/cmd/validate-memory-fuzz-o" +
 		"racle\"\n    validate_fuzz_cmd=\"$validate_fuzz_cmd --report <a" +
@@ -360,11 +360,11 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"\" >\"$4\"\n  chmod +x \"$4\"\nfi\nexit 0\n")
 	marker := `if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/json-to-toon" ]]; then`
 	currentStabilityHandlers := `if [[ "${1:-}" == "run" ]] &&
-  [[ "${2:-}" == "./tools/cmd/validate-memory-closure-v2" ]]; then
+  [[ "${2:-}" == "./tools/internal/repocmd/validate-memory-closure-v2" ]]; then
   printf '%s\n' '{"schema":"tetra.memory.functional-closure.v2","status":"pass"}'
   exit 0
 fi
-if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/validate-surface2-truth" ]]; then
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/internal/repocmd/validate-surface2-truth" ]]; then
   out=""
   shift 2
   while [[ $# -gt 0 ]]; do
@@ -380,7 +380,7 @@ if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/validate-surface2-truth" ]];
   fi
   exit 0
 fi
-if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/validate-artifact-hashes" ]]; then
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/internal/repocmd/validate-artifact-hashes" ]]; then
   out=""
   write=false
   shift 2
@@ -517,9 +517,9 @@ JSON
     {"name":"repo root","status":"pass"},
     {"name":"__rt/actors_sysv.tetra","status":"pass"},
     {"name":"__rt/actors_win64.tetra","status":"pass"},
-    {"name":"compiler/selfhostrt/actors_sysv.tetra","status":"pass"},
-    {"name":"compiler/selfhostrt/actors_win64.tetra","status":"pass"},
-    {"name":"examples/flow/flow_hello.tetra","status":"pass"},
+    {"name":"runtime/selfhost/actors_sysv.tetra","status":"pass"},
+    {"name":"runtime/selfhost/actors_win64.tetra","status":"pass"},
+    {"name":"examples/cli/flow/flow_hello.tetra","status":"pass"},
     {"name":"docs/generated/manifest.json","status":"pass"},
     {"name":"docs manifest version","status":"pass"},
     {"name":"docs manifest surface","status":"pass"},

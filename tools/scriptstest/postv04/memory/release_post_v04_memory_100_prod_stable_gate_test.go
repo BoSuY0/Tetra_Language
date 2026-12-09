@@ -92,7 +92,7 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 		"Usage: bash scripts/release/post_v0_4/memory-100-prod-stable-gate.sh [--report-dir DIR]",
 		`gate_contract="scripts/release/post_v0_4/contracts/memory-100-prod-stable-linux-x64.json"`,
 		`source "$repo_root/scripts/release/surface/report-dir-guard.sh"`,
-		`go run ./tools/cmd/run-gate \`,
+		`go run ./tools/cmd/repo run-gate \`,
 		`--contract "$gate_contract" \`,
 		`--report-dir "$report_dir_arg" \`,
 		`--dry-run > /dev/null`,
@@ -122,12 +122,12 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 		`leak-resource/leak-resource-report.json`,
 		`integrated/memory-islands-surface-production-manifest.json`,
 		`docs-manifest/claim-policy.json`,
-		`go run ./tools/cmd/validate-artifact-hashes \`,
+		`go run ./tools/cmd/repo validate-artifact-hashes \`,
 		`--write \`,
 		`--root "$report_dir" \`,
 		`--out "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-memory-100-prod-stable \`,
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-memory-100-prod-stable \`,
 		`--report-dir "$report_dir" \`,
 		`--current-git-head "$git_head"`,
 	} {
@@ -140,7 +140,7 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 		t,
 		entryText,
 		`gate_contract="scripts/release/post_v0_4/contracts/memory-100-prod-stable-linux-x64.json"`,
-		`go run ./tools/cmd/run-gate \
+		`go run ./tools/cmd/repo run-gate \
   --contract "$gate_contract" \
   --report-dir "$report_dir_arg" \
   --dry-run > /dev/null`,
@@ -152,12 +152,12 @@ func TestReleasePostV04Memory100ProdStableGateRunsStrictOrderedEvidence(t *testi
 		`ram-contract-linux-x64-smoke.sh`,
 		`memory-islands-surface-production-gate.sh`,
 		`memory100_write_manifest`,
-		`go run ./tools/cmd/validate-artifact-hashes \
+		`go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
-		`go run ./tools/cmd/validate-memory-100-prod-stable \
+		`go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"`,
+		`go run ./tools/cmd/repo validate-memory-100-prod-stable \
   --report-dir "$report_dir" \
   --current-git-head "$git_head"`,
 	)
@@ -583,7 +583,7 @@ func writeMemory100GateStubGo(t *testing.T, root string) {
 	t.Helper()
 	stub := `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/run-gate" && "$*" == *"--dry-run"* ]]; then
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/internal/repocmd/run-gate" && "$*" == *"--dry-run"* ]]; then
   exit 0
 fi
 echo "unexpected go invocation in Memory100 stale-dir fake root: $*" >&2

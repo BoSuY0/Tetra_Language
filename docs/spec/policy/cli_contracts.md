@@ -97,7 +97,7 @@ Command records:
 The `lsp --stdio` contract is intentionally an editor-tooling baseline, not a complete language
 server. Release transcripts must cover initialize, didOpen/didChange diagnostics, document symbols,
 hover, completion, definition, references, rename, formatting, code actions, shutdown, and exit;
-`tools/cmd/validate-lsp-stdio` validates that captured transcript shape. Requests must use JSON-RPC
+`tools/internal/repocmd/validate-lsp-stdio` validates that captured transcript shape. Requests must use JSON-RPC
 `"2.0"`. Request ids may be JSON numbers or strings; responses and JSON-RPC error objects must echo
 the request id value and type. Notifications omit `id` and do not receive responses. Invalid
 requests, unknown request methods, and malformed params return JSON-RPC error objects when the
@@ -113,7 +113,7 @@ parameter that would make the edit ambiguous, rename returns `null` instead of p
 edit. This contract intentionally does not claim project-wide or cross-module rename; public API
 renames should still be reviewed through the resulting diff.
 `lsp --stdio-smoke <path> --format=json|toon` is a separate one-shot smoke report and is not a
-JSON-RPC transport. Validate it with `tools/cmd/validate-lsp-smoke --format=auto|json|toon`.
+JSON-RPC transport. Validate it with `tools/internal/repocmd/validate-lsp-smoke --format=auto|json|toon`.
 
 Exit codes:
 
@@ -131,8 +131,8 @@ default. The stable code families are `TETRA0001` for parser/frontend diagnostic
 positioned semantic/compiler diagnostics, `TETRA3001` for target-neutral IR verifier failures,
 `TETRA3002` for unsupported lowering paths, and `TETRA_FMT*` for formatter diagnostics.
 
-Diagnostic shape is validated by `go test ./tools/cmd/validate-diagnostic/... -count=1` and by
-`tools/cmd/validate-diagnostic`, which accepts JSON or TOON. The validator rejects unknown fields,
+Diagnostic shape is validated by `go test ./tools/internal/repocmd/validate-diagnostic/... -count=1` and by
+`tools/internal/repocmd/validate-diagnostic`, which accepts JSON or TOON. The validator rejects unknown fields,
 missing `code`/`message`/`severity`, leading or trailing whitespace in stable string fields, invalid
 severity values, and partial source positions.
 
@@ -183,7 +183,7 @@ manifests remain JSON unless a command explicitly documents a TOON mirror or inp
   validator. Missing or unusable runners set `run_supported: false` with a
   `run_unsupported_reason`. `run_runner` records the selected runner only when `run_supported`
   is true. Linux native target promotion is additionally guarded by
-  `tools/cmd/validate-linux-native-targets`: `linux-x64` must remain the runnable LP64 baseline,
+  `tools/internal/repocmd/validate-linux-native-targets`: `linux-x64` must remain the runnable LP64 baseline,
   `linux-x86` must remain i386 SysV build-only until full runtime/stdlib/FFI evidence passes, and
   `linux-x32` must remain x32 SysV build-only with x86_64 registers plus 32-bit pointer/native-int
   facts until its own evidence passes. The validator rejects premature `supported` status,
@@ -205,7 +205,7 @@ manifests remain JSON unless a command explicitly documents a TOON mirror or inp
 - `formats --format=json` and `formats --format=toon` emit a top-level `formats` array. Each entry
   has `name`, `role`, `description`, either `extension` or `file_name`, and optional
   `primary`/`legacy` booleans. The entries match the manifest `formats` schema validated by
-  `tools/cmd/validate-manifest`. The primary Todex package/fragment extension is `.tdx`; `.todex` is
+  `tools/internal/repocmd/validate-manifest`. The primary Todex package/fragment extension is `.tdx`; `.todex` is
   accepted only as a compatibility alias by Eco package commands and is not a separate manifest
   format entry.
 - `doctor --format=json` and `doctor --format=toon` emit top-level `status` plus named checks.
@@ -213,22 +213,22 @@ manifests remain JSON unless a command explicitly documents a TOON mirror or inp
   runtime identity, listen address, connection counts, routed and dropped frame counts,
   decode-error counts, and optional last error. It is broker evidence only; production distributed
   actor promotion still requires the executable `tetra.actors.distributed-runtime.v1` report
-  accepted by `tools/cmd/validate-distributed-actor-runtime`.
+  accepted by `tools/internal/repocmd/validate-distributed-actor-runtime`.
 - `test --report=json` and `test --report=toon` emit `total`, `passed`, `failed`, `duration_ms`,
   `files`, and `results`; single-target reports also include canonical `target` identity such as
   `linux-x64`, `linux-x86`, or `linux-x32`. Validate JSON or TOON with
-  `tools/cmd/validate-test-report`. `test --format=json` and `test --format=toon` are aliases for
+  `tools/internal/repocmd/validate-test-report`. `test --format=json` and `test --format=toon` are aliases for
   the same report output, including target-suite commands such as
   `test --all-targets --brutal --format=json`; multi-target reports omit a single `target` value. If
   both `--report` and `--format` are provided, they must match.
 - `smoke --list --format=json` and `smoke --list --format=toon` emit the smoke matrix; validate them
-  with `tools/cmd/validate-smoke-list --format=json|toon`. Its top-level `run_supported` is
+  with `tools/internal/repocmd/validate-smoke-list --format=json|toon`. Its top-level `run_supported` is
   smoke-list metadata and is not a substitute for `targets --format=json`: WASI/Web runtime evidence
   is recorded by `smoke --report <path>` and the dedicated WASI/Web smoke workflows.
 - `smoke --report <path>` emits build/run evidence; validate it with
-  `tools/cmd/smoke-report-to-checklist --validate-only --format=json`. `--report-format=both` writes
+  `tools/internal/repocmd/smoke-report-to-checklist --validate-only --format=json`. `--report-format=both` writes
   the canonical JSON report plus a `.toon` mirror; validate the mirror with
-  `tools/cmd/smoke-report-to-checklist --validate-only --format=toon`.
+  `tools/internal/repocmd/smoke-report-to-checklist --validate-only --format=toon`.
 - `scripts/ci/test-all.sh --report-dir <dir>` writes canonical `summary.json`.
   `--report-format=toon|both` also writes `summary.toon` and TOON mirrors for selected path reports
   while `--json-only` stdout remains JSON.
@@ -243,30 +243,30 @@ manifests remain JSON unless a command explicitly documents a TOON mirror or inp
   template set. Supported kinds are `command-palette`, `settings`, `dashboard`, `editor-shell`,
   `multi-window-notes`, and `studio-shell`, and `web-canvas`. The release smoke writes
   `tetra.surface.template-smoke.v1` evidence and validates it with
-  `tools/cmd/validate-surface-template-smoke`.
+  `tools/internal/repocmd/validate-surface-template-smoke`.
 - `scripts/release/surface/surface-reference-apps-smoke.sh --report-dir <dir>` checks, builds, runs,
   visually validates, and writes `tetra.surface.reference-app-suite.v1` evidence for the ten current
   Block/Morph reference app shapes. Validate the report with
-  `tools/cmd/validate-surface-reference-apps --report <path>`.
+  `tools/internal/repocmd/validate-surface-reference-apps --report <path>`.
 - `scripts/release/surface/surface-package-smoke.sh --report-dir <dir>` builds linux-x64 and
   wasm32-web Surface app packages for the default command-palette reference app. The same script
   accepts `--source <path> --app-id <id> --app-title <title> --expected-exit-code <n>` for validated
   product-slice package evidence such as
-  `--source examples/surface/migration/surface_migration_tetra_control_center.tetra`
+  `--source examples/apps/surface/migration/surface_migration_tetra_control_center.tetra`
   with `--app-id studio-shell`.
   It verifies local asset hashes, unpacks and runs the linux-x64 package, records web bundle
   HTML/wasm/compiler-owned loader output, writes `tetra.surface.package.v1` evidence, and validates
-  it with `tools/cmd/validate-surface-package --report <path>`.
+  it with `tools/internal/repocmd/validate-surface-package --report <path>`.
 - `scripts/release/surface/surface-crash-report-smoke.sh --report-dir <dir>` builds the
   command-palette reference app for linux-x64, records bounded command failure, host crash
   diagnostic capture, local trace/log collection, redacted `tetra.surface.diagnostic.v1` artifacts,
   and scoped restart evidence in `tetra.surface.crash-report.v1`. Validate the report with
-  `tools/cmd/validate-surface-crash-report --report <path>`.
+  `tools/internal/repocmd/validate-surface-crash-report --report <path>`.
 - `scripts/release/surface/surface-i18n-smoke.sh --report-dir <dir>` builds the localized-form
   reference app for linux-x64, records bounded string tables, locale selection, fallback lookup,
   missing-key diagnostics, deterministic formatting hooks, and RTL placeholder nonclaim evidence in
   `tetra.surface.i18n.v1`. Validate the report with
-  `tools/cmd/validate-surface-i18n --report <path>`.
+  `tools/internal/repocmd/validate-surface-i18n --report <path>`.
 - `tools/cmd/surface-inspector --out <path>` emits `tetra.surface.inspector.v1` static tool evidence
   for Surface apps. It aggregates validated runtime reports into Block tree, Morph token, layout,
   paint, accessibility, event route, focus, perf-counter, source-location, and hidden-state scan
@@ -275,18 +275,18 @@ manifests remain JSON unless a command explicitly documents a TOON mirror or inp
   the source-linked hash chain. Optional HTML output is a static tool report, not browser devtools,
   React devtools, DOM runtime UI, or target-host accessibility proof by itself.
 - `eco seed export --out <path> [--format=json|toon|both]` emits `tetra.eco.seed.v1`; validate it
-  with `tools/cmd/validate-eco-seed --seed <path> --format=auto|json|toon`.
+  with `tools/internal/repocmd/validate-eco-seed --seed <path> --format=auto|json|toon`.
 - `eco needmap --lock <lock> -o <path> [--format=json|toon|both]` emits `tetra.eco.needmap.v1`;
-  validate it with `tools/cmd/validate-eco-needmap --needmap <path> --format=auto|json|toon`.
+  validate it with `tools/internal/repocmd/validate-eco-needmap --needmap <path> --format=auto|json|toon`.
 - `eco trust snapshot --lock <lock> --store <vault> -o <path> [--format=json|toon|both]` emits
   `tetra.eco.trust-snapshot.v1`; validate it with
-  `tools/cmd/validate-eco-trust --trust <path> --format=auto|json|toon`.
+  `tools/internal/repocmd/validate-eco-trust --trust <path> --format=auto|json|toon`.
 - `eco materialize <package.tdx> -C <out> [--metadata-format json|toon|both]` emits
   `<out>/tetra.materialization.json` and optionally `<out>/tetra.materialization.toon` using
   `tetra.eco.materialization.v1`; validate it with
-  `tools/cmd/validate-eco-materialization --materialization <path> --format=auto|json|toon`.
+  `tools/internal/repocmd/validate-eco-materialization --materialization <path> --format=auto|json|toon`.
 - `eco publish --channel stable` emits `tetra.eco.publish.v1`; validate it with
-  `tools/cmd/validate-eco-publish --channel stable`.
+  `tools/internal/repocmd/validate-eco-publish --channel stable`.
 - `eco tetrahub publish --channel stable` emits the same metadata schema under the configured
   TetraHub store path.
 - `eco tetrahub mirror` copies a validated local TetraHub package entry and
@@ -346,7 +346,7 @@ Plan250 CLI/tooling evidence from commit `b884653`:
 - Test report: `reports/plan250/cli-tools/tetra-test-report.json`.
 - Test report shape: `total: 0`, `passed: 0`, `failed: 0`, `files: []`,
   `results: []`.
-- Diagnostic validator: `go test ./tools/cmd/validate-diagnostic/... -count=1`.
+- Diagnostic validator: `go test ./tools/internal/repocmd/validate-diagnostic/... -count=1`.
 
 Project scaffolding:
 

@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	mcpPythonGenerator = "scripts/release/v1_0/gen_memory_contract_projections_v1.py"
+	mcpPythonGenerator = "scripts/release/gen_memory_contract_projections_v1.py"
 	mcpPythonTest      = "tools/scriptstest/release_v10/" +
 		"memory_contract_projections_v1_test.py"
 	mcpProductDir = "docs/contracts/memory"
@@ -217,7 +217,7 @@ func TestMemoryContractProjectionsGoTableTwoGeneratorsAgree(t *testing.T) {
 	if !bytes.Equal(product, goRaw) {
 		t.Fatalf("placed %s differs from the Go generator", productPath)
 	}
-	pyPath := filepath.Join(t.TempDir(), "python", "memory_runtime_v2_contract_gen.go")
+	pyPath := filepath.Join(t.TempDir(), "python", "memory_runtime_contract_gen.go")
 	if out, err := mcpRunPython(t, "--go-output", pyPath); err != nil {
 		t.Fatalf("python --go-output failed: %v\n%s", err, out)
 	}
@@ -231,7 +231,7 @@ func TestMemoryContractProjectionsGoTableTwoGeneratorsAgree(t *testing.T) {
 	if err := memorycontractprojection.ValidateRuntimeABIGoFile(pyPath, goRaw); err != nil {
 		t.Fatalf("Go validator rejected the Python table: %v", err)
 	}
-	goPath := filepath.Join(t.TempDir(), "go", "memory_runtime_v2_contract_gen.go")
+	goPath := filepath.Join(t.TempDir(), "go", "memory_runtime_contract_gen.go")
 	if err := memorycontractprojection.StageRuntimeABIGo(goPath, goRaw); err != nil {
 		t.Fatalf("StageRuntimeABIGo() error = %v", err)
 	}
@@ -246,7 +246,7 @@ func TestMemoryContractProjectionsGoTableTwoGeneratorsAgree(t *testing.T) {
 	if bytes.Equal(drifted, goRaw) {
 		t.Fatal("drift fixture did not change the table")
 	}
-	driftPath := filepath.Join(t.TempDir(), "drift", "memory_runtime_v2_contract_gen.go")
+	driftPath := filepath.Join(t.TempDir(), "drift", "memory_runtime_contract_gen.go")
 	if err := memorycontractprojection.StageRuntimeABIGo(driftPath, drifted); err != nil {
 		t.Fatalf("stage drifted table: %v", err)
 	}

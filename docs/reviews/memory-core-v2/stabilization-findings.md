@@ -88,7 +88,7 @@ None.
 ### D-005: Windows platform UI probe violates Win32 OS-thread affinity
 
 source_review: `docs/reviews/memory-core-v2/d005-windows-ui-thread-affinity-review.md`
-package: `tools/cmd/platform-ui-runtime-smoke`
+package: `tools/internal/repocmd/platform-ui-runtime-smoke`
 status: closed_external_ci_target_host_green
 severity: high
 merge_blocking: false
@@ -111,7 +111,7 @@ job-level `45m` boundary while running one production platform UI smoke command:
 Command:
 
 ```sh
-go run ./tools/cmd/platform-ui-runtime-smoke --target "windows-x64" --report \
+go run ./tools/cmd/repo platform-ui-runtime-smoke --target "windows-x64" --report \
   "windows-ui-runtime.json"
 ```
 
@@ -149,38 +149,38 @@ resolution_evidence:
 
   ```sh
   git diff --name-status 3b8c02b0579cbd778a628f7f3245d7badef956e5 \
-  refs/remotes/origin/pr-6-merge -- tools/cmd/platform-ui-runtime-smoke \
+  refs/remotes/origin/pr-6-merge -- tools/internal/repocmd/platform-ui-runtime-smoke \
   .github/workflows/full-platform-ui-runtime.yml .github/workflows/ci.yml
   ```
 -Command:
 
   ```sh
-  git rev-parse 3b8c02b0579cbd778a628f7f3245d7badef956e5:tools/cmd/platform-ui-runtime-smoke/\
+  git rev-parse 3b8c02b0579cbd778a628f7f3245d7badef956e5:tools/internal/repocmd/platform-ui-runtime-smoke/\
   platform_probe_windows.go
   ```
 -Command:
 
   ```sh
-  git rev-parse refs/remotes/origin/pr-6-merge:tools/cmd/platform-ui-runtime-smoke/platform_\
+  git rev-parse refs/remotes/origin/pr-6-merge:tools/internal/repocmd/platform-ui-runtime-smoke/platform_\
   probe_windows.go
   ```
 - GREEN:
 
 ```sh
-go test -buildvcs=false ./tools/cmd/platform-ui-runtime-smoke ./tools/validators/platformui \
+go test -buildvcs=false ./tools/internal/repocmd/platform-ui-runtime-smoke ./tools/validators/platformui \
   -count=20
 ```
 - GREEN:
 
 ```sh
 GOOS=windows GOARCH=amd64 go test -buildvcs=false -c -o /tmp/platform-ui-runtime-smoke.test.exe \
-  ./tools/cmd/platform-ui-runtime-smoke
+  ./tools/internal/repocmd/platform-ui-runtime-smoke
 ```
 - GREEN:
 
 ```sh
 GOOS=windows GOARCH=amd64 go build -o /tmp/platform-ui-runtime-smoke.exe \
-  ./tools/cmd/platform-ui-runtime-smoke
+  ./tools/internal/repocmd/platform-ui-runtime-smoke
 ```
 - GREEN:
 
@@ -191,7 +191,7 @@ go test -buildvcs=false ./tools/scriptstest/workflows -run 'FullPlatformUIRuntim
 - GREEN: `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7`
 - GREEN: `go test -buildvcs=false ./compiler/... ./cli/... ./tools/... -count=1`
 - GREEN: `go test -buildvcs=false ./... -count=1`
-- GREEN: `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+- GREEN: `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
 - GREEN: external `full-platform-ui-runtime` target-host Windows job
   `85066731927` in run `28681838158` succeeded on exact SHA
   `0c5ddf8d1c3f8a8a9b7eca30178e0743d9fff9f6`.
@@ -201,7 +201,7 @@ go test -buildvcs=false ./tools/scriptstest/workflows -run 'FullPlatformUIRuntim
   `sha256:95576e9ff36479625c1802b255db5ce9ca2e31dc22c25d5c3d013305356c7ec8`.
 - GREEN: local validation of the downloaded report passed:
   ```sh
-  go run ./tools/cmd/validate-windows-ui-runtime \
+  go run ./tools/cmd/repo validate-windows-ui-runtime \
     --report \
       reports/stabilization/memory-core-v2-rc/external-ci/28681838158/windows-x64/\
 windows-ui-runtime.json \
@@ -390,7 +390,7 @@ go test -buildvcs=false ./tools/scriptstest/test_all -run '^TestTestAllRequiredN
   failed with:
 
   ```sh
-  missing required unsafe promotion blocker test: ./compiler/internal/memoryfacts \
+  missing required unsafe promotion blocker test: ./compiler/ir/memoryfacts \
   TestMemoryFactsRejectsUnsafeUnknownToSafeKnown
   ```
 
@@ -434,7 +434,7 @@ failing test was
 `flow fixed point did not converge` at the generated Tetra fixture
 `main.tetra:11:5`. The next failing compiler test was
 `TestMicroserviceExamplesAndBugLedger` at
-`examples/microservices/parallel/task_core/parallel_task_pool_service.tetra:17:5`,
+`examples/services/microservices/parallel/task_core/parallel_task_pool_service.tetra:17:5`,
 also with `flow fixed point did not converge`.
 
 signature:
@@ -565,7 +565,7 @@ go test -buildvcs=false ./cli/cmd/tetra -run '^(TestTargetMetadataCheck|TestTarg
 ### D-004: v0.4 readiness WASM UI guide path resolution failure
 
 source_review: `docs/reviews/memory-core-v2/test-infrastructure-determinism-review.md`
-package: `tools/cmd/validate-v0-4-readiness`
+package: `tools/internal/repocmd/validate-v0-4-readiness`
 status: resolved
 severity: high
 merge_blocking: false
@@ -581,11 +581,11 @@ The required `full-platform-ui-runtime` fan-in failed in both push and
 pull_request workflows during `baseline-tests`. The first failing command is
 `go test ./compiler/... ./cli/... ./tools/... -count=1` from
 `scripts/release/full_platform/ui-runtime-gate.sh`. Both logs show
-`tools/cmd/validate-v0-4-readiness/TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape`
+`tools/internal/repocmd/validate-v0-4-readiness/TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape`
 failing because the required guide path is reported as not readable.
 
 observed_failure:
-- package: `tetra_language/tools/cmd/validate-v0-4-readiness`
+- package: `tetra_language/tools/internal/repocmd/validate-v0-4-readiness`
 - test: `TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape`
 - observed error:
 Command:
@@ -633,18 +633,18 @@ resolution_evidence:
 - RED:
 
 ```sh
-go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run '^TestValidateReadinessAccepts'\
+go test -buildvcs=false ./tools/internal/repocmd/validate-v0-4-readiness -run '^TestValidateReadinessAccepts'\
 'NativeUIRuntimeEvidenceShape$' -count=100 -v
 ```
   failed when `TMPDIR` was outside the repository fixture tree.
 - GREEN:
 
 ```sh
-go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run '^TestValidateReadinessAccepts'\
+go test -buildvcs=false ./tools/internal/repocmd/validate-v0-4-readiness -run '^TestValidateReadinessAccepts'\
 'NativeUIRuntimeEvidenceShape$' -count=100 -v
 ```
   passed with an outside-repository `TMPDIR`.
-- GREEN: `go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -count=50 -v`
+- GREEN: `go test -buildvcs=false ./tools/internal/repocmd/validate-v0-4-readiness -count=50 -v`
   passed with an outside-repository `TMPDIR`.
 
 ### D-002: Windows full-platform UI runtime CI checkout failure
@@ -681,7 +681,7 @@ status: resolved
 fix_commit: `33f8609665df2997e228eb8218ba95fe1637e260`
 
 finding:
-`compiler/compiler_facade.go` exposes `LowerModules(checked []*CheckedProgram)`
+`compiler/driver/compiler_facade.go` exposes `LowerModules(checked []*CheckedProgram)`
 as a direct call to `lower.LowerModules(checked)`, while neighboring `Lower`
 and `LowerModule` build a `memorypipeline.State`, lower via
 `LowerPlannedProgram`, and apply lowering evidence. The internal
@@ -698,11 +698,11 @@ reproduction:
 -Command:
 
   ```sh
-  rg -n "func LowerModules|LowerModules\\(" compiler/compiler_facade.go \
-  compiler/internal/lower/lower_core.go compiler/tests/runtime/linker_test.go
+  rg -n "func LowerModules|LowerModules\\(" compiler/driver/compiler_facade.go \
+  compiler/ir/lower/lower_core.go compiler/tests/runtime/linker_test.go
   ```
-- Inspect `compiler/compiler_facade.go` around the public `LowerModules` API
-  and `compiler/internal/lower/lower_core.go` around the internal
+- Inspect `compiler/driver/compiler_facade.go` around the public `LowerModules` API
+  and `compiler/ir/lower/lower_core.go` around the internal
   `LowerModules` helper.
 
 required_fix:
@@ -728,9 +728,9 @@ release validator also expects flipping that row to `supported: true` to fail,
 which contradicts the runtime ABI contract.
 
 reproduction:
-- Inspect `compiler/internal/runtimeabi/memory_backend.go` for
+- Inspect `compiler/runtime/runtimeabi/memory_backend.go` for
   `MemoryBackendSupportMatrix("wasm32-wasi")`.
-- Inspect `compiler/internal/runtimeabi/memory_backend_test.go` for the WASM
+- Inspect `compiler/runtime/runtimeabi/memory_backend_test.go` for the WASM
   reserve/commit support assertions.
 - Inspect `scripts/release/memory/memory-core-v2-gate.sh`,
   `tools/validators/memorycorev2/testdata/positive.json`, and
@@ -759,7 +759,7 @@ current `memoryfacts.Snapshot`. Current proof-consuming pass bodies call
 canonical proof resolution for every memory rewrite decision.
 
 reproduction:
-- Inspect `compiler/internal/opt/opt_core.go` around
+- Inspect `compiler/opt/passes/opt_core.go` around
   `validateMemoryDecisionEvidence`.
 - Inspect `PassContext.requireMemoryProofs` and the current
   `loop-canonicalization` / `licm-pure-invariant` pass bodies.
@@ -794,9 +794,9 @@ so this is a contract/API hardening risk rather than a known production-route
 failure.
 
 reproduction:
-- Inspect `compiler/internal/opt/opt_core.go` around `Manager.Run`,
+- Inspect `compiler/opt/passes/opt_core.go` around `Manager.Run`,
   memory context construction, and `requireMemoryProofs`.
-- Inspect `compiler/compiler_facade.go` release optimization wiring, which
+- Inspect `compiler/driver/compiler_facade.go` release optimization wiring, which
   supplies `Options{MemoryFacts: snapshot}`.
 
 required_fix:

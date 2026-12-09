@@ -24,7 +24,7 @@ const canonicalGoFixtureCase = "./compiler/" + canonicalGoFixtureName
 func TestTestAllCanonicalGoCapture(t *testing.T) {
 	producer := filepath.Join(t.TempDir(), "observe-test-all")
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", producer,
-		"./tools/cmd/validate-test-all-summary")
+		"./tools/internal/repocmd/validate-test-all-summary")
 	build.Dir = repoRoot(t)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build canonical Go collector: %v\n%s", err, out)

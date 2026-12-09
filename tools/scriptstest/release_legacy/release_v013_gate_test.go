@@ -56,7 +56,7 @@ func TestReleaseV013GateValidatesPerformanceEvidenceArtifact(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		`check_performance_regression_artifact()`,
-		`go run ./tools/cmd/validate-performance-report --report "$dst"`,
+		`go run ./tools/cmd/repo validate-performance-report --report "$dst"`,
 		`run_step "performance regression evidence" check_performance_regression_artifact`,
 	} {
 		if !strings.Contains(text, want) {

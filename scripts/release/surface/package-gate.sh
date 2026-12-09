@@ -188,14 +188,15 @@ tar -xzf "$package_root/$archive_name" -C "$install_dir"
 go run -buildvcs=false ./cli/cmd/tetra surface check "$install_dir/app/SurfaceDesk"
 bash "$install_dir/bin/surface-run.sh"
 
-go run -buildvcs=false ./tools/cmd/surface-package-report \
+go run -buildvcs=false ./tools/cmd/repo surface-package-report \
   --root "$package_root" \
   --archive "$archive_name" \
   --out "$report_path" \
   --producer "scripts/release/surface/package-gate.sh" \
   --git-head "$git_head" \
   --version "$version"
-go run -buildvcs=false ./tools/cmd/validate-surface-package-report --report "$report_path" --root \
+go run -buildvcs=false ./tools/cmd/repo validate-surface-package-report --report "$report_path" \
+  --root \
   "$package_root"
 
 summary_path="$report_dir/surface-package-gate-summary.json"
@@ -234,9 +235,10 @@ cat >"$summary_path" <<JSON
 }
 JSON
 
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" \
+  --out \
   "$report_dir/artifact-hashes.json"
-go run -buildvcs=false ./tools/cmd/validate-artifact-hashes --manifest \
+go run -buildvcs=false ./tools/cmd/repo validate-artifact-hashes --manifest \
   "$report_dir/artifact-hashes.json"
 
 echo "Surface package gate reports: $report_dir"

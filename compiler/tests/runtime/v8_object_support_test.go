@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/format/tobj"
-	"tetra_language/compiler/internal/runtimeabi"
+	"tetra_language/compiler/ir/format/tobj"
+	"tetra_language/compiler/runtime/runtimeabi"
 )
 
 func writeRuntimeObjectV8ForTest(path string, object *compiler.Object) error {

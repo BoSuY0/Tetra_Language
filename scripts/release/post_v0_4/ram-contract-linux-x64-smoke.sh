@@ -49,7 +49,7 @@ if [[ -z "${GOTMPDIR:-}" ]]; then
 fi
 mkdir -p "$GOCACHE" "$GOTMPDIR"
 
-go run ./tools/cmd/run-gate \
+go run ./tools/cmd/repo run-gate \
   --contract "$gate_contract" \
   --report-dir "$report_dir_arg" \
   --dry-run \
@@ -136,16 +136,17 @@ mv "$fixture_out.heap-blockers.json" "$report_dir/heap-blockers.json"
 mv "$fixture_out.copy-blockers.json" "$report_dir/copy-blockers.json"
 mv "$fixture_out.ram-contract.txt" "$report_dir/ram-contract-summary.md"
 
-go run ./tools/cmd/validate-ram-contract-report --report "$report_dir/ram-contract-report.json"
-go run ./tools/cmd/validate-memory-grade-report --report "$report_dir/memory-grade-report.json"
-go run ./tools/cmd/validate-proof-store-summary --report "$report_dir/proof-store-summary.json"
-go run ./tools/cmd/validate-validation-pipeline-coverage \
+go run ./tools/cmd/repo validate-ram-contract-report --report "$report_dir/ram-contract-report.json"
+go run ./tools/cmd/repo validate-memory-grade-report --report "$report_dir/memory-grade-report.json"
+go run ./tools/cmd/repo validate-proof-store-summary --report "$report_dir/proof-store-summary.json"
+go run ./tools/cmd/repo validate-validation-pipeline-coverage \
   --report "$report_dir/validation-pipeline-coverage.json"
-go run ./tools/cmd/validate-heap-blockers --report "$report_dir/heap-blockers.json"
-go run ./tools/cmd/validate-copy-blockers --report "$report_dir/copy-blockers.json"
+go run ./tools/cmd/repo validate-heap-blockers --report "$report_dir/heap-blockers.json"
+go run ./tools/cmd/repo validate-copy-blockers --report "$report_dir/copy-blockers.json"
 
-go run ./tools/cmd/ram-contract-fuzz-short --report-dir "$report_dir/fuzz" --git-head "$git_head"
-go run ./tools/cmd/validate-ram-contract-fuzz-oracle \
+go run ./tools/cmd/repo ram-contract-fuzz-short --report-dir "$report_dir/fuzz" --git-head \
+  "$git_head"
+go run ./tools/cmd/repo validate-ram-contract-fuzz-oracle \
   --report "$report_dir/fuzz/ram-contract-fuzz-oracle.json" \
   --current-git-head "$git_head"
 
@@ -168,41 +169,41 @@ $(manifest_command_row "," "ram-contract-build" \
   -o "$fixture_out" \
   "$fixture_src")
 $(manifest_command_row "," "validate-ram-contract-report" \
-  go run ./tools/cmd/validate-ram-contract-report \
+  go run ./tools/cmd/repo validate-ram-contract-report \
   --report "$report_dir/ram-contract-report.json")
 $(manifest_command_row "," "validate-memory-grade-report" \
-  go run ./tools/cmd/validate-memory-grade-report \
+  go run ./tools/cmd/repo validate-memory-grade-report \
   --report "$report_dir/memory-grade-report.json")
 $(manifest_command_row "," "validate-proof-store-summary" \
-  go run ./tools/cmd/validate-proof-store-summary \
+  go run ./tools/cmd/repo validate-proof-store-summary \
   --report "$report_dir/proof-store-summary.json")
 $(manifest_command_row "," "validate-validation-pipeline-coverage" \
-  go run ./tools/cmd/validate-validation-pipeline-coverage \
+  go run ./tools/cmd/repo validate-validation-pipeline-coverage \
   --report "$report_dir/validation-pipeline-coverage.json")
 $(manifest_command_row "," "validate-heap-blockers" \
-  go run ./tools/cmd/validate-heap-blockers \
+  go run ./tools/cmd/repo validate-heap-blockers \
   --report "$report_dir/heap-blockers.json")
 $(manifest_command_row "," "validate-copy-blockers" \
-  go run ./tools/cmd/validate-copy-blockers \
+  go run ./tools/cmd/repo validate-copy-blockers \
   --report "$report_dir/copy-blockers.json")
 $(manifest_command_row "," "ram-contract-fuzz-short" \
-  go run ./tools/cmd/ram-contract-fuzz-short \
+  go run ./tools/cmd/repo ram-contract-fuzz-short \
   --report-dir "$report_dir/fuzz" \
   --git-head "$git_head")
 $(manifest_command_row "," "validate-ram-contract-fuzz-oracle" \
-  go run ./tools/cmd/validate-ram-contract-fuzz-oracle \
+  go run ./tools/cmd/repo validate-ram-contract-fuzz-oracle \
   --report "$report_dir/fuzz/ram-contract-fuzz-oracle.json" \
   --current-git-head "$git_head")
 $(manifest_command_row "," "artifact-hashes-write" \
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json")
 $(manifest_command_row "," "artifact-hashes-validate" \
-  go run ./tools/cmd/validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes \
   --manifest "$report_dir/artifact-hashes.json")
 $(manifest_command_row "" "ram-contract-release-validator" \
-  go run ./tools/cmd/validate-ram-contract-release \
+  go run ./tools/cmd/repo validate-ram-contract-release \
   --report-dir "$report_dir" \
   --current-git-head "$git_head")
   ],
@@ -241,12 +242,12 @@ $(manifest_artifact_row "" "artifact-hashes.json" \
 }
 MANIFEST
 
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-ram-contract-release \
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-ram-contract-release \
   --report-dir "$report_dir" \
   --current-git-head "$git_head"
 

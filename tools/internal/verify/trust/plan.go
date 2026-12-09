@@ -22,9 +22,9 @@ const v1Inventory = "docs/contracts/runtime/runtime-object-trust-manifest.v1.jso
 const v2Inventory = "docs/contracts/runtime/runtime-object-trust-manifest.standalone-static.v2.json"
 
 var outputs = []string{
-	"compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go",
-	"compiler/internal/runtimeobjecttrust/generated_denials_v1.go",
-	"compiler/internal/runtimeobjecttrust/generated_linux_x64_standalone_static_v2.go",
+	"compiler/runtime/runtimeobjecttrust/generated_linux_x64.go",
+	"compiler/runtime/runtimeobjecttrust/generated_denials.go",
+	"compiler/runtime/runtimeobjecttrust/generated_linux_x64_standalone_static.go",
 	v1Inventory,
 	v2Inventory,
 }

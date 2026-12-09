@@ -1,7 +1,7 @@
 # Tetra CLI Cheatsheet
 
 Status: user-facing quick reference. The normative command contract lives in
-`docs/spec/cli_contracts.md`.
+`docs/spec/policy/cli_contracts.md`.
 
 Run commands from the repository root unless a project path is shown.
 
@@ -47,13 +47,13 @@ looks for the project entry and then `main.t4` before legacy `main.tetra`.
 ## Workspace Workflow
 
 ```sh
-./tetra workspace init examples/projects
-./tetra workspace add hello_t4 --workspace examples/projects
-./tetra workspace list examples/projects --format=json
-./tetra workspace check examples/projects
-./tetra workspace build --target linux-x64 examples/projects
-./tetra workspace test --target linux-x64 examples/projects
-./tetra workspace run hello_t4 --workspace examples/projects --target linux-x64 --artifacts=auto
+./tetra workspace init examples/cli/projects
+./tetra workspace add hello_t4 --workspace examples/cli/projects
+./tetra workspace list examples/cli/projects --format=json
+./tetra workspace check examples/cli/projects
+./tetra workspace build --target linux-x64 examples/cli/projects
+./tetra workspace test --target linux-x64 examples/cli/projects
+./tetra workspace run hello_t4 --workspace examples/cli/projects --target linux-x64 --artifacts=auto
 ```
 
 Workspace commands run members in dependency order when the member graph is
@@ -64,7 +64,7 @@ strict validation.
 ## Formatting, Tests, And Docs
 
 ```sh
-./tetra fmt --check examples lib __rt compiler/selfhostrt
+./tetra fmt --check examples lib __rt runtime/selfhost
 ./tetra test examples
 ./tetra test --report=json examples
 ./tetra doc examples
@@ -100,7 +100,7 @@ reported with `run_unsupported_reason`.
 `actor-net` runs the loopback TCP broker used by Linux-x64 distributed actor
 runtime smokes. Its report is broker telemetry; the production distributed
 runtime gate also needs executable node-process evidence validated by
-`go run ./tools/cmd/validate-distributed-actor-runtime --report <path>`.
+`go run ./tools/cmd/repo validate-distributed-actor-runtime --report <path>`.
 
 ## Cache Cleanup
 
@@ -132,11 +132,11 @@ target-specific cleanup; it removes only `.tetra_cache/<triple>` and
 ./tetra eco artifacts check --target linux-x64 --lock Tetra.lock Capsule.t4
 ./tetra eco artifacts build --check --target linux-x64 --lock Tetra.lock Capsule.t4
 ./tetra eco artifacts build --all-targets --lock Tetra.lock Capsule.t4
-./tetra workspace run App --workspace examples/projects --artifacts=auto
+./tetra workspace run App --workspace examples/cli/projects --artifacts=auto
 tmp_dir="$(mktemp -d)"
-./tetra eco pack --project examples/projects/hello_t4/Capsule.t4 -o "$tmp_dir/package.tdx"
+./tetra eco pack --project examples/cli/projects/hello_t4/Capsule.t4 -o "$tmp_dir/package.tdx"
 ./tetra eco unpack "$tmp_dir/package.tdx" -C "$tmp_dir/unpacked"
-go run ./tools/cmd/validate-eco-unpack --dir "$tmp_dir/unpacked"
+go run ./tools/cmd/repo validate-eco-unpack --dir "$tmp_dir/unpacked"
 ```
 
 Use `--check` for dry-run artifact validation. Use build modes only when you
@@ -162,7 +162,7 @@ JSON diagnostics use stable fields for tooling: `code`, `message`, `file`,
 Validated diagnostic JSON is a single object. Use:
 
 ```sh
-go test ./tools/cmd/validate-diagnostic/... -count=1
+go test ./tools/internal/repocmd/validate-diagnostic/... -count=1
 ```
 
 The validator accepts severities `error`, `warning`, `info`, and `hint`, and it

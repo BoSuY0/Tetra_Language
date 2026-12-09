@@ -41,7 +41,7 @@ Concrete success criteria:
 | Requirement | Required artifact or command | Current evidence | Result |
 | --- | --- | --- | --- |
 | Version is marked `v0.4.0` | `./tetra version` | version is `v0.4.0` | pass |
-| | `./t version`; `compiler/internal/version/version.go` | local metadata reports `v0.4.0` | |
+| | `./t version`; `compiler/driver/version/version.go` | local metadata reports `v0.4.0` | |
 | Manifest is marked `v0.4.0` | `docs/generated/manifest.json` | manifest says `v0.4.0` | pass |
 | Linux-x64 production scope is selected | scope decisions | Linux-x64 selected | pass |
 | | | EcoNet, full v1, WASM, Windows, and macOS are excluded | |
@@ -94,7 +94,7 @@ Concrete success criteria:
 | | security-review script and signoff report | | |
 | Generated docs verification covers the objective | verify-docs command | docs passed | pass |
 | | | scoped gate passed docs verification | |
-| | `go run ./tools/cmd/verify-docs ...` | scoped gate passed docs verification | |
+| | `go run ./tools/cmd/repo verify-docs ...` | scoped gate passed docs verification | |
 | Baseline tests pass | baseline package tests | scoped gate passed baseline | pass |
 | | `go test ./compiler/... ./cli/... ./tools/... -count=1` | | |
 | Worktree is clean for release | clean worktree preflight | candidate is committed clean | pass |
@@ -108,31 +108,31 @@ Concrete success criteria:
 | Version, manifest, and scoped release identity are current | | | | | pass |
 | | implementation: version, manifest, feature files | positive: version checks | | | |
 | | | | docs: scope docs | report: features | |
-| | `compiler/internal/version/version.go` | negative: stale fixtures reject drift | | | |
+| | `compiler/driver/version/version.go` | negative: stale fixtures reject drift | | | |
 | | | | manifest: generated manifest | graphify: update | |
 | | `compiler/manifest.go`; `compiler/features.go` | | | ci: release gate | |
 | Compiler production core is production | | | | | pass |
 | | implementation: compiler, lower, backend, validation | positive: compiler tests | | | |
 | | | | docs: surface spec | report: compiler JSON | |
-| | `compiler/compiler.go`; `compiler/internal/lower` | negative: validators reject fakes | | | |
+| | `compiler/compiler.go`; `compiler/ir/lower` | negative: validators reject fakes | | | |
 | | | | manifest: generated manifest | graphify: update | |
-| | `compiler/internal/backend`; `compiler/internal/validation` | | | ci: release gate | |
+| | `compiler/codegen/backend`; `compiler/ir/validation` | | | ci: release gate | |
 | Memory production core is production | | | | | pass |
 | | implementation: runtimeabi, allocplan, lower | positive: memory package tests | | | |
 | | | | docs: runtime ABI | report: memory JSON | |
-| | `compiler/internal/runtimeabi`; `compiler/internal/allocplan` | | | | |
+| | `compiler/runtime/runtimeabi`; `compiler/ir/allocplan` | | | | |
 | | | negative: validators reject gaps | manifest: generated manifest | graphify: update | |
-| | `compiler/internal/lower` | | | ci: release gate | |
+| | `compiler/ir/lower` | | | ci: release gate | |
 | Parallel and actor production core is production | | | | | pass |
 | | implementation: actorsrt, parallelrt, netrt | positive: actor/parallel tests | | | |
 | | | | docs: actors docs | report: parallel JSON | |
-| | `compiler/internal/actorsrt`; `compiler/internal/parallelrt` | | | | |
+| | `compiler/runtime/actorsrt`; `compiler/runtime/parallelrt` | | | | |
 | | | negative: validators reject gaps | manifest: generated manifest | graphify: update | |
-| | `compiler/internal/netrt` | | | ci: release gate | |
+| | `compiler/runtime/netrt` | | | ci: release gate | |
 | UI/native/Linux runtime scoped behavior is production | | | | | pass |
 | | implementation: webrt, htmlrt, surface, UI tools | positive: native UI smoke | | | |
 | | | | docs: UI docs | report: native UI JSON | |
-| | `compiler/internal/webrt`; `compiler/internal/htmlrt` | negative: validators reject gaps | | | |
+| | `compiler/runtime/webrt`; `compiler/runtime/htmlrt` | negative: validators reject gaps | | | |
 | | | | manifest: generated manifest | graphify: update | |
 | | `lib/core/surface.tetra`; `tools/cmd/*ui*` | | | ci: release gate | |
 | Release gate, security review, docs, tests, and clean-worktree evidence are complete | | | | | |
@@ -143,7 +143,7 @@ Concrete success criteria:
 | | | | manifest: generated manifest | graphify: update | |
 | | `scripts/release/v0_4_0/security-review.sh` | release-state/docs/baseline pass | | | |
 | | | | | ci: release gate | |
-| | `tools/cmd/validate-release-state` | | | | |
+| | `tools/internal/repocmd/validate-release-state` | | | | |
 
 ## Verdict
 

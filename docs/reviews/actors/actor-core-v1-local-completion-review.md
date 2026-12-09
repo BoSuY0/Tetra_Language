@@ -20,40 +20,40 @@
 ## Local Result Matrix
 
 - `typed_handles`: pass.
-  - Evidence: `compiler/internal/actorsafety/handle_contract.go`.
+  - Evidence: `compiler/runtime/actorsafety/handle_contract.go`.
   - Check: focused actor tests pass.
 - `typed_messages`: pass.
-  - Evidence: `compiler/internal/actorsafety/message_contract.go`.
+  - Evidence: `compiler/runtime/actorsafety/message_contract.go`.
   - Check: focused actor tests pass.
 - `ownership_transfer`: pass.
-  - Evidence: `compiler/internal/actorsafety/ownership_transfer_actor_core_test.go`.
+  - Evidence: `compiler/runtime/actorsafety/ownership_transfer_actor_core_test.go`.
   - Check: focused actor tests pass.
 - `mailbox_domain`: pass.
-  - Evidence: `compiler/internal/parallelrt/actor_core_mailbox_test.go`.
+  - Evidence: `compiler/runtime/parallelrt/actor_core_mailbox_test.go`.
   - Check: focused actor tests pass.
 - `bounded_mailbox`: pass.
-  - Evidence: `compiler/internal/parallelrt/actor_core_mailbox_test.go`.
+  - Evidence: `compiler/runtime/parallelrt/actor_core_mailbox_test.go`.
   - Check: focused actor tests pass.
 - `backpressure`: pass.
-  - Evidence: `compiler/internal/parallelrt/actor_core_backpressure_test.go`.
+  - Evidence: `compiler/runtime/parallelrt/actor_core_backpressure_test.go`.
   - Check: focused actor tests pass.
 - `lifecycle`: pass.
-  - Evidence: `compiler/internal/actorsrt/lifecycle_model_test.go`.
+  - Evidence: `compiler/runtime/actorsrt/lifecycle_model_test.go`.
   - Check: focused actor tests pass.
 - `shutdown_cleanup`: pass.
-  - Evidence: `compiler/internal/parallelrt/actor_core_shutdown_test.go`.
+  - Evidence: `compiler/runtime/parallelrt/actor_core_shutdown_test.go`.
   - Check: focused actor tests pass.
 - `local_supervision`: pass.
-  - Evidence: `compiler/internal/actorsrt/supervision_model_test.go`.
+  - Evidence: `compiler/runtime/actorsrt/supervision_model_test.go`.
   - Check: focused actor tests pass.
 
 ## Focused Test Commands
 
 ```sh
 GOCACHE=$PWD/.cache/go-build-actor-core-pr go test -buildvcs=false \
-  ./compiler/internal/actorsafety/... \
-  ./compiler/internal/actorsrt/... \
-  ./compiler/internal/parallelrt/... \
+  ./compiler/runtime/actorsafety/... \
+  ./compiler/runtime/actorsrt/... \
+  ./compiler/runtime/parallelrt/... \
   ./compiler/actorwire/... \
   ./cli/internal/actornet/... \
   -count=5
@@ -69,12 +69,12 @@ GOCACHE=$PWD/.cache/go-build-actor-core-pr go test -buildvcs=false \
 ```
 
 Result: `blocked` by the inherited actor_task flow fixed-point blocker:
-`examples/tasks/task_bounded_stress.tetra:14:5: flow fixed point did not converge`.
+`examples/actors/tasks/task_bounded_stress.tetra:14:5: flow fixed point did not converge`.
 
 ```sh
 GOCACHE=$PWD/.cache/go-build-actor-core-pr go test -race -buildvcs=false \
-  ./compiler/internal/actorsafety/... \
-  ./compiler/internal/parallelrt/... \
+  ./compiler/runtime/actorsafety/... \
+  ./compiler/runtime/parallelrt/... \
   ./cli/internal/actornet/... \
   -run 'Actor|Mailbox|Backpressure|Transfer|Broker' \
   -count=1
@@ -83,7 +83,7 @@ GOCACHE=$PWD/.cache/go-build-actor-core-pr go test -race -buildvcs=false \
 Result: `pass`.
 
 ```sh
-GOCACHE=$PWD/.cache/go-build-actor-core-pr go run ./tools/cmd/verify-docs \
+GOCACHE=$PWD/.cache/go-build-actor-core-pr go run ./tools/cmd/repo verify-docs \
   --manifest docs/generated/manifest.json
 ```
 
@@ -107,7 +107,7 @@ actor payload blockers.
 - direct current reproduction: `compiler/tests/ownership/actor_task` /
   `TestActorTaskBoundedStressExamples/task_bounded_stress`
 - diagnostic: `flow fixed point did not converge`
-- source: `examples/tasks/task_bounded_stress.tetra:14:5`
+- source: `examples/actors/tasks/task_bounded_stress.tetra:14:5`
 - follow_up_phase: `flow_fixed_point_cleanup`
 - broad inherited blocker reference count: `24` in
   `docs/reviews/safety-semantics/t12-baseline-delta.md`

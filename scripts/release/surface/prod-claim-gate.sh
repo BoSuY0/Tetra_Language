@@ -45,4 +45,4 @@ if [[ -z "${GOCACHE:-}" ]]; then
 fi
 mkdir -p "$GOCACHE"
 
-go run -buildvcs=false ./tools/cmd/validate-surface-prod-claim --report "$report_path"
+go run -buildvcs=false ./tools/cmd/repo validate-surface-prod-claim --report "$report_path"

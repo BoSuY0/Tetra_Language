@@ -8,7 +8,7 @@ The machine-readable contract is `docs/spec/surface/surface_token_graph_contract
 validated by:
 
 ```sh
-go run ./tools/cmd/validate-surface-token-graph \
+go run ./tools/cmd/repo validate-surface-token-graph \
   --contract docs/spec/surface/surface_token_graph_contract.json \
   --report reports/surface-morph/gate/headless/surface-headless-morph.json \
   --root .
@@ -34,7 +34,7 @@ Required typed categories:
 - assets
 - density
 
-The current reference sources are the five `examples/surface/morph_core/surface_morph_*.tetra`
+The current reference sources are the five `examples/apps/surface/morph_core/surface_morph_*.tetra`
 recipe-authored apps. They use Morph helpers and must not contain raw color/style literals. Raw
 literals remain allowed only in the canonical token source, legacy Surface v1 style compatibility
 module, and experimental raw Block fixtures until recipe migration covers those examples.

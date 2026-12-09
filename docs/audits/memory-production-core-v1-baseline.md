@@ -18,9 +18,9 @@ pointer safety, full target parity, or fastest-language performance.
 - Boundary: broader future metadata names are rejected as representation
   metadata on collection assignment paths, but no full Rust-like lifetime
   model is claimed.
-- Evidence: `docs/spec/ownership_v1.md`,
+- Evidence: `docs/spec/runtime/ownership_v1.md`,
   `docs/design/truthful_safe_values.md`,
-  `compiler/internal/semantics/representation_metadata_test.go`,
+  `compiler/sema/semantics/representation_metadata_test.go`,
   `compiler/tests/semantics/slice_view_test.go`, and
   `compiler/tests/semantics/string_metadata_test.go`.
 
@@ -44,7 +44,7 @@ pointer safety, full target parity, or fastest-language performance.
   `copy_source_fact_id`, and `copy_into_destination_fact_id`.
 - Boundary: named lifetimes are not claimed.
 - Evidence: provenance/lifetime IR, allocation planner lowering, and
-  `docs/spec/memory_report_schema_v1.md`.
+  `docs/spec/memory/memory_report_schema_v1.md`.
 
 ### Borrowed Return Syntax
 
@@ -70,7 +70,7 @@ pointer safety, full target parity, or fastest-language performance.
 - Claim: `make_*` and island allocation lengths classify zero, negative,
   overflow, and dynamic guarded lengths before storage selection.
 - Evidence: `docs/design/allocation_planner_lowering.md` and
-  `docs/spec/runtime_abi.md`.
+  `docs/spec/runtime/runtime_abi.md`.
 
 ### Raw Pointer Bounds Metadata
 
@@ -80,7 +80,7 @@ pointer safety, full target parity, or fastest-language performance.
 - Boundary: arbitrary external raw pointers remain conservative; linux-x64 has
   runtime evidence, while other targets need separate validation.
 - Evidence: `docs/audits/raw-pointer-bounds-metadata-v1.md` and
-  `compiler/internal/runtimeabi/raw_pointer_bounds.go`.
+  `compiler/runtime/runtimeabi/raw_pointer_bounds.go`.
 
 ### Unsafe Fact Classes
 
@@ -89,9 +89,9 @@ pointer safety, full target parity, or fastest-language performance.
   `unsafe_verified_root` in PLIR and `MemoryFactGraph` rows.
 - Boundary: `unsafe_unknown` cannot authorize safe provenance, noalias,
   bounds-check elimination, or trusted stack/region-style lowering.
-- Evidence: `compiler/internal/memoryfacts`, `compiler/internal/plir`,
+- Evidence: `compiler/ir/memoryfacts`, `compiler/ir/plir`,
   `tools/cmd/validate-memory-report`, and
-  `docs/spec/memory_report_schema_v1.md`.
+  `docs/spec/memory/memory_report_schema_v1.md`.
 
 ### Raw Slice Gateway Policy
 
@@ -102,8 +102,8 @@ pointer safety, full target parity, or fastest-language performance.
   fits allocation metadata.
 - Runtime note: linux-x64 traps negative length and element-size byte overflow
   before constructing the view.
-- Evidence: `docs/spec/unsafe.md` and
-  `compiler/internal/runtimeabi/raw_pointer_bounds.go`.
+- Evidence: `docs/spec/runtime/unsafe.md` and
+  `compiler/runtime/runtimeabi/raw_pointer_bounds.go`.
 
 ### Explicit Island Safety
 
@@ -125,8 +125,8 @@ pointer safety, full target parity, or fastest-language performance.
   multiple active temp-region allocations, broad control-flow, target parity,
   and heap-fallback promotion remain conservative or future work.
 - Evidence: `docs/design/allocation_planner_lowering.md`,
-  `compiler/internal/allocplan`, `compiler/internal/lower`, and
-  `compiler/internal/validation`.
+  `compiler/ir/allocplan`, `compiler/ir/lower`, and
+  `compiler/ir/validation`.
 
 ### Allocation Planner Lowering
 
@@ -134,15 +134,15 @@ pointer safety, full target parity, or fastest-language performance.
 - Claim: planner and actual lowering storage are separated.
 - Boundary: stack/island/eliminated claims require validation for supported
   subsets.
-- Evidence: `compiler/internal/allocplan` and
-  `compiler/internal/validation`.
+- Evidence: `compiler/ir/allocplan` and
+  `compiler/ir/validation`.
 
 ### Inout/Mutable Aliasing
 
 - Status: `partial`.
 - Claim: supported mutable/inout ownership diagnostics are conservative.
 - Boundary: full mutable alias model is not claimed.
-- Evidence: `docs/spec/ownership_v1.md` and ownership marker tests.
+- Evidence: `docs/spec/runtime/ownership_v1.md` and ownership marker tests.
 
 ### Mutable Alias/Inout Report Rows
 
@@ -152,8 +152,8 @@ pointer safety, full target parity, or fastest-language performance.
   `inout` PLIR facts.
 - Boundary: unknown, maybe, or call-invalidated alias state is not a validated
   noalias claim.
-- Evidence: `compiler/internal/plir`, `compiler/internal/memoryfacts`, and
-  `docs/spec/memory_report_schema_v1.md`.
+- Evidence: `compiler/ir/plir`, `compiler/ir/memoryfacts`, and
+  `docs/spec/memory/memory_report_schema_v1.md`.
 
 ### Provenance/Resource Summaries
 
@@ -165,9 +165,9 @@ pointer safety, full target parity, or fastest-language performance.
   effects, and required capabilities.
 - Boundary: unknown external calls and unknown unsafe/resource summaries remain
   conservative and are not optimization permission.
-- Evidence: `compiler/internal/plir`, `compiler/internal/memoryfacts`,
+- Evidence: `compiler/ir/plir`, `compiler/ir/memoryfacts`,
   `docs/design/provenance_lifetime_ir.md`, and
-  `docs/spec/memory_report_schema_v1.md`.
+  `docs/spec/memory/memory_report_schema_v1.md`.
 
 ### Cross-Module Resource Summaries
 
@@ -203,7 +203,7 @@ pointer safety, full target parity, or fastest-language performance.
   raw bounds, representation metadata, borrow/copy/copy_into evidence,
   alias/inout evidence, and MPC-6 function summaries.
 - Evidence: `docs/design/explainable_one_build.md` and
-  `docs/spec/memory_report_schema_v1.md`.
+  `docs/spec/memory/memory_report_schema_v1.md`.
 
 ### Target Support
 
@@ -212,7 +212,7 @@ pointer safety, full target parity, or fastest-language performance.
 - Boundary: other targets are build/lower/artifact scoped unless separately
   validated.
 - Evidence: `docs/spec/core/current_supported_surface.md` and
-  `docs/spec/runtime_abi.md`.
+  `docs/spec/runtime/runtime_abi.md`.
 
 ### Fuzz/Stress Coverage
 
@@ -235,7 +235,7 @@ pointer safety, full target parity, or fastest-language performance.
 
 ## Slice Added By This Goal
 
-This slice introduced `compiler/internal/memoryfacts`, the
+This slice introduced `compiler/ir/memoryfacts`, the
 `tetra.memory-report.v1` schema, `tools/cmd/validate-memory-report`, and
 `--emit-memory-report`. MPC-3 then added the validated
 `safe_representation_metadata: not_user_assignable` report row. MPC-4 then

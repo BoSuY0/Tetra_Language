@@ -13,20 +13,20 @@ v1 implementation work starts.
 
 ## existing_actor_runtime_surface
 
-- `compiler/internal/actorsrt/actorsrt_core.go` builds the current Linux-x64
+- `compiler/runtime/actorsrt/actorsrt_core.go` builds the current Linux-x64
   actor runtime object through `BuildLinuxX64`. The runtime has fixed actor and
   scheduler layouts, actor generations, local/remote actor reference bit lanes,
   mailbox counters, message-pool counters, link/monitor tables, lifecycle status
   codes, and system-mailbox fields.
-- `compiler/internal/actorsrt/layout_report.go` projects schema
+- `compiler/runtime/actorsrt/layout_report.go` projects schema
   `tetra.actor.system_layout.v1`, including actor mailbox fields, generation,
   system mailbox accounting, scheduler monitor tables, and runtime-owned raw
   types such as `actor.monitor`, `actor.node`, and `actor.system_recv_raw`.
-- `compiler/internal/buildruntime/actors/actor_usage.go` detects actor runtime
+- `compiler/runtime/buildruntime/actors/actor_usage.go` detects actor runtime
   usage from `core.spawn`, actor send/recv, actor status/wait/stop/link/monitor,
   typed actor messaging, system receive, distributed actor node calls, and task
   runtime entrypoints.
-- `compiler/internal/buildruntime/actors/actor_glue.go` and
+- `compiler/runtime/buildruntime/actors/actor_glue.go` and
   `actor_dispatch.go` build dispatch glue and deterministic FNV-1a actor entry
   IDs.
 - `lib/core/actors/actors.tetra` exposes library-level lifecycle, wait, stop,
@@ -41,17 +41,17 @@ v1 implementation work starts.
 
 ## existing_actor_safety_surface
 
-- `compiler/internal/actorsafety/sendability.go` contains a small checker model
+- `compiler/runtime/actorsafety/sendability.go` contains a small checker model
   with `ValueKind`, `SendMode`, send/use events, explicit move/copy decisions,
   borrowed-view rejection unless copied, owned-region move checks through
   `islandkernel`, unsafe pointer rejection unless an audited internal contract is
   present, and `VerifyMailbox`.
-- `compiler/internal/actorsafety/ownership_transfer.go` emits schema
+- `compiler/runtime/actorsafety/ownership_transfer.go` emits schema
   `tetra.actors.ownership_transfer.v1` as an evidence/coverage report for
   typed actor ownership transfer. It is explicitly narrow, forbids distributed
   zero-copy and runtime behavior claims, and references semantics, PLIR,
   parallelrt, and report evidence.
-- `compiler/internal/semantics/semantics_expressions.go` checks
+- `compiler/sema/semantics/semantics_expressions.go` checks
   `core.send_typed`: target must be `actor`, message must be an enum, payload
   type must pass `validateTypedActorMessageType`, payload expression must pass
   `validateActorBoundaryPayloadExpr`, `checkBorrowedEscape` runs on the message
@@ -65,14 +65,14 @@ v1 implementation work starts.
 
 ## existing_actor_memory_accounting
 
-- `compiler/internal/parallelrt/scheduler_model.go` contains a model
+- `compiler/runtime/parallelrt/scheduler_model.go` contains a model
   `TypedMailbox`, `MailboxConfig`, `BackpressurePolicy`, `TransferReport`,
   `DomainOwnershipMove`, and schema `tetra.actors.memory-domain.v1` for
   `ActorMemoryDomainReport`.
 - The model tracks capacity, queued bytes, peak queued bytes, reclaimed bytes,
   requested bytes, copied bytes, copy count, moved bytes, last backpressure
   status, message pool data, owned region rows, and non-claims.
-- Runtime-side `compiler/internal/actorsrt/actorsrt_core.go` has mailbox and
+- Runtime-side `compiler/runtime/actorsrt/actorsrt_core.go` has mailbox and
   system-mailbox counters in the actor/scheduler layout, including mailbox
   bytes, peak bytes, reclaimed bytes, copied bytes, over-budget/backpressure
   counters, message-pool live/reclaimed/allocation-failure counters, and system
@@ -83,7 +83,7 @@ v1 implementation work starts.
 
 ## existing_actor_transfer_checker
 
-- `PlanOwnershipTransfer` in `compiler/internal/actorsafety/sendability.go`
+- `PlanOwnershipTransfer` in `compiler/runtime/actorsafety/sendability.go`
   returns ledger-style move/copy decisions using `runtimeabi.MemoryDomainEvent`
   for owned-region moves and explicit copies.
 - The semantic checker consumes typed actor transfer payloads before runtime send
@@ -96,14 +96,14 @@ v1 implementation work starts.
 
 ## existing_actor_reports
 
-- `compiler/internal/buildreports/actor_transfer.go` builds an
+- `compiler/driver/buildreports/actor_transfer.go` builds an
   `actor_transfer` report from checked programs. It records typed mailbox rows,
   scalar copy rows, aggregate copy rows, explicit copied borrowed-view rows,
   island move rows, owned-region-slice zero-copy evidence rows, transfer mode,
   bytes copied, owner paths, runtime path, claim level, and boundary scope.
-- `compiler/internal/buildreports/types.go` contains `ActorTransferReport`,
+- `compiler/driver/buildreports/types.go` contains `ActorTransferReport`,
   `ActorTransferTotals`, `ActorMailboxRow`, and `ActorTransferRow`.
-- `compiler/internal/actorsrt/actorsrt_core.go` exposes
+- `compiler/runtime/actorsrt/actorsrt_core.go` exposes
   `ActorRuntimeProductionBoundaryAudit()` with schema
   `tetra.runtime.actor.production_boundary.v1`; it documents current runtime
   limits, scheduler prototype evidence, future production acceptance, and full
@@ -114,19 +114,19 @@ v1 implementation work starts.
 
 ## existing_actor_tests
 
-- `compiler/internal/actorsafety/sendability_test.go` covers scalar copy,
+- `compiler/runtime/actorsafety/sendability_test.go` covers scalar copy,
   borrowed-view copy boundary, owned string copy/move, owned-region move and
   sender use-after-move rejection, unsafe pointer contract checks, and mailbox
   capacity/backpressure validation.
-- `compiler/internal/actorsafety/ownership_transfer_test.go` and
+- `compiler/runtime/actorsafety/ownership_transfer_test.go` and
   `ownership_transfer_t12_test.go` cover the narrow ownership-transfer coverage
   report, fake-claim rejection, race-safety matrix requirements, and move/copy
   ledger decisions.
-- `compiler/internal/parallelrt/scheduler_model_test.go` covers typed mailbox
+- `compiler/runtime/parallelrt/scheduler_model_test.go` covers typed mailbox
   metadata, memory-domain byte tracking, backpressure, owned-region move
   evidence, drain/reclaim behavior, and prototype benchmark rows.
-- `compiler/internal/actorsrt/actorsrt_suite_test.go` and many
-  `compiler/compiler_suite_test.go` actor tests cover x64 runtime entrypoints,
+- `compiler/runtime/actorsrt/actorsrt_suite_test.go` and many
+  `compiler/driver/compiler_suite_test.go` actor tests cover x64 runtime entrypoints,
   mailbox backpressure, message-pool exhaustion/reclaim, invalid/done actor send
   failures, lifecycle/done behavior, link/unlink, system messages, actor state,
   sleep/yield fairness, task cancellation interactions, and distributed node

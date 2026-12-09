@@ -138,7 +138,7 @@ aliases still appear as checks left in place.
 Allocation reports are planner/lowering reports. Schema v2 keeps stable
 `site_id`, `planned_storage`, `actual_lowering_storage`, validation status, and
 lowering status for `Stack`, `Eliminated`, `Heap`, `Region`, and
-`ExplicitIsland` decisions from `compiler/internal/allocplan`. It also adds a
+`ExplicitIsland` decisions from `compiler/ir/allocplan`. It also adds a
 `summary` section with allocation count, planned-storage counts,
 actual-lowering counts, runtime-path counts, requested bytes, reserved bytes,
 allocator-class counts, allocator-scope counts, allocator-reuse-policy counts,
@@ -146,7 +146,7 @@ and per-region allocation summaries. A backend-storage note is included when
 the current stack backend still lowers a narrower planned storage class through
 the conservative heap/runtime path.
 P5.0 freezes the future runtime-allocation report hooks in
-`compiler/internal/runtimeabi`: storage class, runtime path, bytes requested,
+`compiler/runtime/runtimeabi`: storage class, runtime path, bytes requested,
 bytes reserved, region id, lifetime, and debug mode. P5.1 starts using those
 hooks for constant-size `linux-x64` safe-slice heap rows. P0.1 truthful reports show
 `runtime_path: process_bump_small_heap_v0`, an `allocator_class` such as `small_32`,
@@ -225,12 +225,12 @@ changes the result of a supported concrete sample fails before its report can be
 treated as validated evidence.
 
 P11 adds machine-checkable validation metadata beside that report. For every
-translation-validated optimization pass, `compiler/internal/validation` can
+translation-validated optimization pass, `compiler/ir/validation` can
 build a `tetra.translation.validation.metadata.v1` record with the pass name,
 input/output IR kinds, declared facts, sha256 hashes of the before/after IR,
 the compared function set, and the translation-validation counters. The opt
 manager stores this metadata in pass reports for translation-validation passes.
-The companion `compiler/internal/differential` library interprets the stable
+The companion `compiler/driver/differential` library interprets the stable
 scalar-i32 Stack IR/Machine IR subset and compares source interpreter, stack
 backend, register backend, and optimized backend results. These are internal
 evidence paths; they do not create a user-visible backend selector or source
@@ -300,13 +300,13 @@ P24.2 adds `tetra.compatibility.stability.v1` as a bounded compatibility and
 stability evidence report. It records stable diagnostic codes, versioned report
 schemas, manifest compatibility checks, a breaking-change migration guide, and
 a deprecation policy. The report reuses `DiagnosticCodeRegistry`,
-`tools/cmd/validate-diagnostic`, P21-P24 schema constants,
-`tools/cmd/validate-manifest`, `docs/generated/manifest.json`,
-`docs/spec/api_diff_policy.md`,
+`tools/internal/repocmd/validate-diagnostic`, P21-P24 schema constants,
+`tools/internal/repocmd/validate-manifest`, `docs/generated/manifest.json`,
+`docs/spec/policy/api_diff_policy.md`,
 `docs/release/breaking-change-migration-guide.md`,
 `docs/release/deprecation_policy.md`,
 `docs/release/v1_0_x_maintenance_policy.md`, and
-`docs/spec/stdlib_naming_versioning.md`. It is not a full backward
+`docs/spec/standard_library/stdlib_naming_versioning.md`. It is not a full backward
 compatibility guarantee for all future versions, diagnostic-message freeze,
 automatic migration promise, manifest/runtime ABI stability promise, runtime
 behavior change, safe-semantics change, or performance claim.

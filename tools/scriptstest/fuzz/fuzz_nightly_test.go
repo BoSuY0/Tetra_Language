@@ -145,9 +145,9 @@ printf 'fake go %s\n' "$*" >&2
 
 	workDir := filepath.Join(dir, "work")
 	for _, path := range []string{
-		filepath.Join(workDir, "compiler/internal/frontend/testdata/fuzz/FuzzLexer/corpus-a"),
-		filepath.Join(workDir, "compiler/internal/frontend/testdata/fuzz/FuzzLexer/crashers"),
-		filepath.Join(workDir, "compiler/internal/frontend/testdata/fuzz/FuzzParser/corpus-b"),
+		filepath.Join(workDir, "compiler/frontend/syntax/testdata/fuzz/FuzzLexer/corpus-a"),
+		filepath.Join(workDir, "compiler/frontend/syntax/testdata/fuzz/FuzzLexer/crashers"),
+		filepath.Join(workDir, "compiler/frontend/syntax/testdata/fuzz/FuzzParser/corpus-b"),
 		filepath.Join(workDir, "cli/cmd/tetra/testdata/fuzz/FuzzParseCapsuleDoesNotPanic/corpus"),
 	} {
 		if err := os.MkdirAll(path, 0o755); err != nil {
@@ -155,11 +155,11 @@ printf 'fake go %s\n' "$*" >&2
 		}
 	}
 	fixtures := map[string]string{
-		("compiler/internal/frontend/testdata/fuzz/FuzzLexer/corpus-a/" +
+		("compiler/frontend/syntax/testdata/fuzz/FuzzLexer/corpus-a/" +
 			"seed-2"): "go test fuzz v1\n[]byte(\"b\")\n",
-		("compiler/internal/frontend/testdata/fuzz/FuzzLexer/crashers/" +
+		("compiler/frontend/syntax/testdata/fuzz/FuzzLexer/crashers/" +
 			"crasher-1"): "go test fuzz v1\n[]byte(\"boom\")\n",
-		("compiler/internal/frontend/testdata/fuzz/FuzzParser/corpus-b/" +
+		("compiler/frontend/syntax/testdata/fuzz/FuzzParser/corpus-b/" +
 			"seed-1"): "go test fuzz v1\n[]byte(\"parse\")\n",
 		("cli/cmd/tetra/testdata/fuzz/FuzzParseCapsuleDoesNotPanic/corpus/" +
 			"seed-1"): "go test fuzz v1\n[]byte(\"capsule\")\n",
@@ -167,9 +167,9 @@ printf 'fake go %s\n' "$*" >&2
 			"not-counted.tmp~"): "scratch\n",
 		("cli/cmd/tetra/testdata/fuzz/FuzzParseCapsuleDoesNotPanic/corpus/" +
 			".not-counted-hidden"): "scratch\n",
-		("compiler/internal/frontend/testdata/fuzz/FuzzLexer/crashers/" +
+		("compiler/frontend/syntax/testdata/fuzz/FuzzLexer/crashers/" +
 			".not-counted-hidden-crash"): "scratch\n",
-		("compiler/internal/frontend/testdata/fuzz/FuzzLexer/crashers/not-" +
+		("compiler/frontend/syntax/testdata/fuzz/FuzzLexer/crashers/not-" +
 			"counted-crash.tmp~"): "scratch\n",
 	}
 	for rel, contents := range fixtures {
@@ -223,15 +223,15 @@ printf 'fake go %s\n' "$*" >&2
 	}
 	wantRoots := []string{
 		"cli/cmd/tetra/testdata/fuzz",
-		"compiler/internal/frontend/testdata/fuzz",
-		"compiler/internal/httprt/testdata/fuzz",
-		"compiler/internal/jsonrt/testdata/fuzz",
-		"compiler/internal/linker/linkcore/testdata/fuzz",
-		"compiler/internal/pgrt/testdata/fuzz",
+		"compiler/frontend/syntax/testdata/fuzz",
+		"compiler/runtime/httprt/testdata/fuzz",
+		"compiler/runtime/jsonrt/testdata/fuzz",
+		"compiler/link/linker/linkcore/testdata/fuzz",
+		"compiler/runtime/pgrt/testdata/fuzz",
 		"compiler/tests/fuzz/testdata/fuzz",
 		"internal/strictjson/testdata/fuzz",
 		"internal/toon/testdata/fuzz",
-		"tools/cmd/validate-manifest/testdata/fuzz",
+		"tools/internal/repocmd/validate-manifest/testdata/fuzz",
 	}
 	for i, want := range wantRoots {
 		if inventory.ScannedRoots[i].Root != want {

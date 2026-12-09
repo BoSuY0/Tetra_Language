@@ -196,9 +196,9 @@ write_evidence_report() {
   local implementation_commit="cc39d0d5337dfb31cf42dce0cfaf565b7c324297"
 
   program_hash="$(hash_text "$git_head:memory-core-v2")"
-  graph_hash="$(hash_paths compiler/internal/memoryfacts compiler/internal/memorypipeline)"
-  plan_hash="$(hash_paths compiler/internal/memorypipeline compiler/internal/allocplan)"
-  lowering_hash="$(hash_paths compiler/internal/lower compiler/internal/memoryfacts/fromlowering)"
+  graph_hash="$(hash_paths compiler/ir/memoryfacts compiler/ir/memorypipeline)"
+  plan_hash="$(hash_paths compiler/ir/memorypipeline compiler/ir/allocplan)"
+  lowering_hash="$(hash_paths compiler/ir/lower compiler/ir/memoryfacts/fromlowering)"
 
   cat > "$out" << JSON
 {
@@ -228,37 +228,37 @@ write_evidence_report() {
       "target": "linux-x64",
       "operation": "reserve",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "linux-x64",
       "operation": "commit",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "linux-x64",
       "operation": "decommit",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "linux-x64",
       "operation": "release",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "wasm32-wasi",
       "operation": "reserve",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "wasm32-wasi",
       "operation": "commit",
       "supported": true,
-      "evidence": "compiler/internal/runtimeabi memory backend tests"
+      "evidence": "compiler/runtime/runtimeabi memory backend tests"
     },
     {
       "target": "wasm32-wasi",
@@ -332,11 +332,11 @@ JSON
 
 run_step "focused canonical packages" \
   go test -buildvcs=false \
-    ./compiler/internal/memoryfacts/... \
-    ./compiler/internal/memoryfacts_test \
-    ./compiler/internal/memorypipeline \
-    ./compiler/internal/allocplan \
-    ./compiler/internal/lower \
+    ./compiler/ir/memoryfacts/... \
+    ./compiler/ir/memoryfacts_test \
+    ./compiler/ir/memorypipeline \
+    ./compiler/ir/allocplan \
+    ./compiler/ir/lower \
     -run 'Memory|Snapshot|Digest|Proof|Plan|Lower|T0[3-8]|T1[1-4]' \
     -count=1
 
@@ -353,29 +353,29 @@ fi
 
 run_step "linux backend domain island runtime smoke" \
   go test -buildvcs=false \
-    ./compiler/internal/runtimeabi/... \
-    ./compiler/internal/islandkernel \
-    ./compiler/internal/backend/linux_x64 \
+    ./compiler/runtime/runtimeabi/... \
+    ./compiler/runtime/islandkernel \
+    ./compiler/codegen/backend/linux_x64 \
     -run 'Memory|Backend|Domain|Ledger|Island|Route' \
     -count=1
 
 run_step "optimizer proof tests" \
   go test -buildvcs=false \
-    ./compiler/internal/opt \
-    ./compiler/internal/memoryfacts/fromoptimizer \
+    ./compiler/opt/passes \
+    ./compiler/ir/memoryfacts/fromoptimizer \
     -run 'Memory|Proof|Optimizer|T13' \
     -count=1
 
 run_step "report validators" \
   go test -buildvcs=false \
     ./compiler/cmd/validate-memory-report \
-    ./tools/cmd/validate-memory-core-v2 \
+    ./tools/internal/repocmd/validate-memory-core-v2 \
     ./tools/validators/memorycorev2 \
     -run 'Memory|Claim|Validate' \
     -count=1
 
 run_step "claim scanner" \
-  go run ./tools/cmd/validate-memory-core-v2 \
+  go run ./tools/cmd/repo validate-memory-core-v2 \
     --claim-path docs/spec/memory/memory_core_v2.md \
     --claim-path docs/audits/memory/README.md \
     --claim-path docs/audits/memory/production/memory-production-core-v1-supported-surface.md
@@ -385,7 +385,7 @@ evidence_report="$report_dir/memory-core-v2-evidence.json"
 write_evidence_report "$evidence_report" "$git_head" "$dirty_worktree"
 
 run_step "evidence report validation" \
-  go run ./tools/cmd/validate-memory-core-v2 \
+  go run ./tools/cmd/repo validate-memory-core-v2 \
     --report "$evidence_report" \
     --current-git-head "$git_head"
 

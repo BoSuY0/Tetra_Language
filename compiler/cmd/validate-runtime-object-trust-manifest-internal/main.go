@@ -13,7 +13,8 @@ import (
 	"sort"
 	"strings"
 
-	"tetra_language/compiler/internal/runtimeobjecttrustvalidate"
+	"tetra_language/compiler/runtime/runtimeobjecttrust"
+	"tetra_language/compiler/runtime/runtimeobjecttrustvalidate"
 )
 
 const inventoryPathV1 = "docs/contracts/runtime/runtime-object-trust-manifest.v1.json"
@@ -173,9 +174,8 @@ func validatorSourceIdentityV1(
 ) ([32]byte, []runtimeobjecttrustvalidate.EvidenceInputV1, error) {
 	paths := []string{
 		"compiler/cmd/validate-runtime-object-trust-manifest-internal/main.go",
-		"tools/cmd/validate-runtime-object-trust-manifest/main.go",
 	}
-	entries, err := os.ReadDir(filepath.Join(root, "compiler/internal/runtimeobjecttrustvalidate"))
+	entries, err := os.ReadDir(filepath.Join(root, "compiler/runtime/runtimeobjecttrustvalidate"))
 	if err != nil {
 		return [32]byte{}, nil, err
 	}
@@ -184,7 +184,7 @@ func validatorSourceIdentityV1(
 			strings.HasSuffix(entry.Name(), "_test.go") {
 			continue
 		}
-		paths = append(paths, "compiler/internal/runtimeobjecttrustvalidate/"+entry.Name())
+		paths = append(paths, "compiler/runtime/runtimeobjecttrustvalidate/"+entry.Name())
 	}
 	sort.Slice(paths, func(i, j int) bool {
 		return bytes.Compare([]byte(paths[i]), []byte(paths[j])) < 0
@@ -223,7 +223,7 @@ func canonicalValidatorCommandV1(profile string) string {
 		binding = "${TETRA_COMBINED_OUTPUT}"
 		evidence = "docs/contracts/runtime/rtm-link-combined-v1.json"
 	}
-	return "go run ./tools/cmd/validate-runtime-object-trust-manifest --inventory " +
+	return runtimeobjecttrust.InventoryValidatorCommandV1 + " --inventory " +
 		inventoryPathV1 + " --binary " + binding + " --target linux-x64 --profile " +
 		profile + " --evidence " + evidence
 }

@@ -9,15 +9,15 @@ Status: completed as of `v0.13` (2025-12-30). Next:
 
 ### A) Fix `tetra run -o app` on Unix
 
-- Files: `cli/cmd/tetra/tetra_core.go`
+- Files: `cli/internal/cmd/tetra_core.go`
 - Acceptance:
-  - `./tetra run --target linux-x64 -o app examples/smoke/basic/hello.tetra` runs without requiring
+  - `./tetra run --target linux-x64 -o app examples/cli/smoke/basic/hello.tetra` runs without requiring
     `./app`.
 
 ### B) Add `tetra version`
 
-- Files: `cli/cmd/tetra/tetra_core.go`, `compiler/compiler_facade.go`,
-  `compiler/internal/version/version.go`
+- Files: `cli/internal/cmd/tetra_core.go`, `compiler/driver/compiler_facade.go`,
+  `compiler/driver/version/version.go`
 - Acceptance:
   - `./tetra version` prints `tetra_language <compilerVersion>` (and git HEAD when available).
 
@@ -27,17 +27,17 @@ Status: completed as of `v0.13` (2025-12-30). Next:
 - Acceptance:
   - `bash scripts/dev/bootstrap.sh` produces `./tetra`.
   - `bash scripts/ci/test.sh` runs `go test` for `./compiler/...`, `./cli/...`, `./tools/...`.
-  - `bash scripts/dev/dump-project.sh` produces a dump via `tools/cmd/dump-project`.
+  - `bash scripts/dev/dump-project.sh` produces a dump via `tools/internal/repocmd/dump-project`.
 
 ### D) Automated smoke runner
 
-- Files: `cli/cmd/tetra/tetra_core.go`
+- Files: `cli/internal/cmd/tetra_core.go`
 - Acceptance:
   - `./tetra smoke --target linux-x64` builds and runs:
-    - `examples/memory/islands/islands_hello.tetra` (exit 0)
-    - `examples/memory/islands/islands_i32.tetra` (exit 55)
-    - `examples/memory/islands/islands_overflow.tetra` (exit 1)
-    - `examples/memory/raw/mmio_smoke.tetra` (exit 123)
+    - `examples/cli/memory/islands/islands_hello.tetra` (exit 0)
+    - `examples/cli/memory/islands/islands_i32.tetra` (exit 55)
+    - `examples/cli/memory/islands/islands_overflow.tetra` (exit 1)
+    - `examples/cli/memory/raw/mmio_smoke.tetra` (exit 123)
   - `./tetra smoke --target windows-x64 --run=false` builds all smoke targets.
 
 ## P1 — Cross-platform confidence

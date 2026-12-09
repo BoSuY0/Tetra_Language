@@ -100,13 +100,13 @@ time; the recorded wall seconds additionally include cold compile overhead.
 
 Source inspection:
 
-- `cli/cmd/tetra/tetra_suite_test.go:12356` defines `testCommand`, calls `findRepoRoot`, creates
+- `cli/internal/cmd/tetra_suite_test.go:12356` defines `testCommand`, calls `findRepoRoot`, creates
   `exec.Command(name, args...)`, and sets `cmd.Dir = root`.
-- `cli/cmd/tetra/tetra_suite_test.go:12561` defines `TestEcoLockFixtureRejectsGraphHashMismatch`.
-- `cli/cmd/tetra/tetra_suite_test.go:12577` runs `go run ./tools/cmd/validate-eco-lock --lock
+- `cli/internal/cmd/tetra_suite_test.go:12561` defines `TestEcoLockFixtureRejectsGraphHashMismatch`.
+- `cli/internal/cmd/tetra_suite_test.go:12577` runs `go run ./tools/cmd/repo validate-eco-lock --lock
   <fixture>`.
-- `cli/cmd/tetra/tetra_suite_test.go:12578` calls `cmd.CombinedOutput()`.
-- Fixture path: `cli/cmd/tetra/testdata/eco_capsules/matrix/lock_mismatch/tetra.lock.json`.
+- `cli/internal/cmd/tetra_suite_test.go:12578` calls `cmd.CombinedOutput()`.
+- Fixture path: `cli/internal/cmd/testdata/eco_capsules/matrix/lock_mismatch/tetra.lock.json`.
 
 Observed exact isolated results for `TestEcoLockFixtureRejectsGraphHashMismatch`:
 
@@ -165,7 +165,7 @@ Observed facts:
 - Previous plain timeout log had no JSON pass events because it was a plain `go test` log. At the
   deadline it reported `running tests: TestEcoLockFixtureRejectsGraphHashMismatch (0s)`.
 - That plain stack showed the EcoLock test waiting in `os.(*Process).Wait` via
-  `os/exec.(*Cmd).CombinedOutput` at `cli/cmd/tetra/tetra_suite_test.go:12578`, plus an `IO wait`
+  `os/exec.(*Cmd).CombinedOutput` at `cli/internal/cmd/tetra_suite_test.go:12578`, plus an `IO wait`
   goroutine owned by `os/exec` output copying.
 - Recreated JSON timeout log reported `running tests:
   TestNewSurfaceAppScaffoldCreatesRunnableBlockMorphProject (1s)`, not EcoLock.
@@ -173,11 +173,11 @@ Observed facts:
   `[running]`, goroutine 1 `[chan receive]` in the normal test runner wait path, and an active test
   goroutine `[runnable]`.
 - The active recreated stack was in
-  `tetra_language/compiler/internal/memorypipeline.normalizeFunction`, `normalizePLIR`,
+  `tetra_language/compiler/ir/memorypipeline.normalizeFunction`, `normalizePLIR`,
   `(*State).ModulePlanDigest`, `compiler.planNativeModuleBuild`, `BuildFileWithStatsOpt`, `runRun`,
   and `TestNewSurfaceAppScaffoldCreatesRunnableBlockMorphProject` at
-  `cli/cmd/tetra/tetra_suite_test.go:16138`.
-- Source at `cli/cmd/tetra/tetra_suite_test.go:16138` is the scaffold test's `runCLI([]string{"run",
+  `cli/internal/cmd/tetra_suite_test.go:16138`.
+- Source at `cli/internal/cmd/tetra_suite_test.go:16138` is the scaffold test's `runCLI([]string{"run",
   "--target", mustHostTarget(t), appDir}, ...)` step.
 
 Inference: the displayed active test at the instant the 10-minute package alarm fires is not stable

@@ -49,11 +49,11 @@
     "density.1x"
   ],
   "reference_sources": [
-    "examples/surface/morph_core/surface_morph_command_palette.tetra",
-    "examples/surface/morph_core/surface_morph_project_dashboard.tetra",
-    "examples/surface/morph_core/surface_morph_settings.tetra",
-    "examples/surface/morph_core/surface_morph_editor_shell.tetra",
-    "examples/surface/morph_core/surface_morph_glass_panel.tetra"
+    "examples/apps/surface/morph_core/surface_morph_command_palette.tetra",
+    "examples/apps/surface/morph_core/surface_morph_project_dashboard.tetra",
+    "examples/apps/surface/morph_core/surface_morph_settings.tetra",
+    "examples/apps/surface/morph_core/surface_morph_editor_shell.tetra",
+    "examples/apps/surface/morph_core/surface_morph_glass_panel.tetra"
   ],
   "allowed_raw_literal_scopes": [
     {
@@ -65,7 +65,7 @@
       "reason": "legacy Surface v1 style compatibility"
     },
     {
-      "path": "examples/surface/block_*/surface_block_*.tetra",
+      "path": "examples/apps/surface/block_*/surface_block_*.tetra",
       "reason": "experimental raw Block fixture until recipe migration"
     }
   ],

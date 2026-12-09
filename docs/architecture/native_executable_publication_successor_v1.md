@@ -50,15 +50,15 @@ must be regenerated under V104.
 
 ## Source and review binding
 
-- `compiler/internal/format/elf/elf.go`:
+- `compiler/link/format/elf/elf.go`:
   `d6d29d0400d07bbb29ec0a919b4f7c663fb0b21d0d8206d01d7738f396e473d3`
-- `compiler/internal/format/elf/elf_dynamic.go`:
+- `compiler/link/format/elf/elf_dynamic.go`:
   `9dfd7da095c3f9fad04114a8e9c4fb46a405a1e444bbdfe414785cefe00038f5`
-- `compiler/internal/format/elf/elf_test.go`:
+- `compiler/link/format/elf/elf_test.go`:
   `2e3ec93b92460789693af7cf7fc1fdc5be061766a1e96804c758169d80cb256e`
-- `compiler/internal/testkit/run_binary_linux.go`:
+- `compiler/tests/testkit/run_binary_linux.go`:
   `0380750e4bba55d48bc5b331628ff657594318010575c99e4ba300bfac06545e`
-- `compiler/internal/testkit/run_binary_linux_test.go`:
+- `compiler/tests/testkit/run_binary_linux_test.go`:
   `03ad0625c3bac40294234186f229e96115a2f994e6b3e6098ad19e38cfe85089`
 - `scripts/ci/test-all.sh`:
   `29f211fe09ba16b1f04911955174c9dc53d301448bababc0b4f21d9cfc029794`

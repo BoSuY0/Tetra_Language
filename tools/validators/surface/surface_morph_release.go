@@ -1137,10 +1137,10 @@ func validateSurfaceI18nLocalizedForm(form SurfaceI18nLocalizedForm) []string {
 	if !safeRelativeSourcePath(form.Source) ||
 		normalizeEvidencePath(
 			form.Source,
-		) != "examples/surface/reference_forms/surface_reference_localized_form.tetra" {
+		) != "examples/apps/surface/reference_forms/surface_reference_localized_form.tetra" {
 		issues = append(
 			issues,
-			("localized_form source must be examples/surface/reference_forms/" +
+			("localized_form source must be examples/apps/surface/reference_forms/" +
 				"surface_reference_localized_form.tetra"),
 		)
 	}
@@ -3708,7 +3708,7 @@ func validateMorphEvidence(report Report) []string {
 		issues = append(
 			issues,
 			fmt.Sprintf(
-				("morph source is %q, want examples/surface/morph_core/surface_"+
+				("morph source is %q, want examples/apps/surface/morph_core/surface_"+
 					"morph_command_palette.tetra, a reference app, or generated Surface "+
 					"project template source"),
 				morph.Source,
@@ -3841,9 +3841,9 @@ func isSupportedMorphRuntimeEvidence(report Report) bool {
 
 func isSurfaceMorphReportSource(source string) bool {
 	source = normalizeEvidencePath(source)
-	return source == "examples/surface/morph_core/surface_morph_command_palette.tetra" ||
-		source == "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra" ||
-		source == "examples/surface/morph_flagship/surface_morph_guest_dashboard.tetra" ||
+	return source == "examples/apps/surface/morph_core/surface_morph_command_palette.tetra" ||
+		source == "examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra" ||
+		source == "examples/apps/surface/morph_flagship/surface_morph_guest_dashboard.tetra" ||
 		isSurfaceReferenceAppSource(source) ||
 		isSurfaceProjectTemplateSource(source)
 }
@@ -4347,13 +4347,13 @@ func requiredMorphRecipeNames() []string {
 
 func requiredMorphRecipeAppSources() []string {
 	return []string{
-		"examples/surface/morph_core/surface_morph_command_palette.tetra",
-		"examples/surface/morph_core/surface_morph_project_dashboard.tetra",
-		"examples/surface/morph_core/surface_morph_settings.tetra",
-		"examples/surface/morph_core/surface_morph_editor_shell.tetra",
-		"examples/surface/morph_core/surface_morph_glass_panel.tetra",
-		"examples/surface/morph_core/surface_morph_studio_shell.tetra",
-		"examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
+		"examples/apps/surface/morph_core/surface_morph_command_palette.tetra",
+		"examples/apps/surface/morph_core/surface_morph_project_dashboard.tetra",
+		"examples/apps/surface/morph_core/surface_morph_settings.tetra",
+		"examples/apps/surface/morph_core/surface_morph_editor_shell.tetra",
+		"examples/apps/surface/morph_core/surface_morph_glass_panel.tetra",
+		"examples/apps/surface/morph_core/surface_morph_studio_shell.tetra",
+		"examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
 	}
 }
 
@@ -4731,13 +4731,13 @@ func validateMorphRecipeApps(
 
 func isSurfaceMorphRecipeAppSource(source string) bool {
 	source = normalizeEvidencePath(source)
-	return strings.HasPrefix(source, "examples/surface/morph_core/surface_morph_") &&
+	return strings.HasPrefix(source, "examples/apps/surface/morph_core/surface_morph_") &&
 		strings.HasSuffix(source, ".tetra") ||
-		strings.HasPrefix(source, "examples/surface/morph_flagship/surface_morph_") &&
+		strings.HasPrefix(source, "examples/apps/surface/morph_flagship/surface_morph_") &&
 			strings.HasSuffix(source, ".tetra") ||
-		strings.Contains(source, "/examples/surface/morph_core/surface_morph_") &&
+		strings.Contains(source, "/examples/apps/surface/morph_core/surface_morph_") &&
 			strings.HasSuffix(source, ".tetra") ||
-		strings.Contains(source, "/examples/surface/morph_flagship/surface_morph_") &&
+		strings.Contains(source, "/examples/apps/surface/morph_flagship/surface_morph_") &&
 			strings.HasSuffix(source, ".tetra")
 }
 
@@ -5192,10 +5192,10 @@ func surfacePackageSourceMatchesReferenceApp(referenceApp string, source string)
 
 func requiredSurfacePackageApps() map[string]string {
 	return map[string]string{
-		"command-palette": "examples/surface/reference_core/surface_reference_command_palette.tetra",
-		"localized-form":  "examples/surface/reference_forms/surface_reference_localized_form.tetra",
-		"migration":       "examples/surface/reference_forms/surface_reference_migration.tetra",
-		"studio-shell":    "examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
+		"command-palette": "examples/apps/surface/reference_core/surface_reference_command_palette.tetra",
+		"localized-form":  "examples/apps/surface/reference_forms/surface_reference_localized_form.tetra",
+		"migration":       "examples/apps/surface/reference_forms/surface_reference_migration.tetra",
+		"studio-shell":    "examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra",
 	}
 }
 
@@ -6169,19 +6169,19 @@ func validateSurfaceReferenceNegativeGuards(
 
 func requiredSurfaceReferenceApps() map[string]string {
 	return map[string]string{
-		"command-palette": "examples/surface/reference_core/surface_reference_command_palette.tetra",
-		"settings":        "examples/surface/reference_core/surface_reference_settings.tetra",
-		"dashboard":       "examples/surface/reference_core/surface_reference_dashboard.tetra",
-		"editor-shell":    "examples/surface/reference_core/surface_reference_editor_shell.tetra",
-		"file-manager":    "examples/surface/reference_core/surface_reference_file_manager.tetra",
-		"dialog-notification": ("examples/surface/reference_core/surface_reference_dialog_" +
+		"command-palette": "examples/apps/surface/reference_core/surface_reference_command_palette.tetra",
+		"settings":        "examples/apps/surface/reference_core/surface_reference_settings.tetra",
+		"dashboard":       "examples/apps/surface/reference_core/surface_reference_dashboard.tetra",
+		"editor-shell":    "examples/apps/surface/reference_core/surface_reference_editor_shell.tetra",
+		"file-manager":    "examples/apps/surface/reference_core/surface_reference_file_manager.tetra",
+		"dialog-notification": ("examples/apps/surface/reference_core/surface_reference_dialog_" +
 			"notification.tetra"),
-		"localized-form": "examples/surface/reference_forms/surface_reference_localized_form.tetra",
-		"accessibility-form": ("examples/surface/reference_forms/surface_reference_" +
+		"localized-form": "examples/apps/surface/reference_forms/surface_reference_localized_form.tetra",
+		"accessibility-form": ("examples/apps/surface/reference_forms/surface_reference_" +
 			"accessibility_form.tetra"),
-		"multi-window-notes": ("examples/surface/reference_forms/surface_reference_multi_" +
+		"multi-window-notes": ("examples/apps/surface/reference_forms/surface_reference_multi_" +
 			"window_notes.tetra"),
-		"migration": "examples/surface/reference_forms/surface_reference_migration.tetra",
+		"migration": "examples/apps/surface/reference_forms/surface_reference_migration.tetra",
 	}
 }
 
@@ -8627,7 +8627,7 @@ func validateSurfaceWidgetMigrationReport(
 		{
 			field: "source",
 			got:   report.Source,
-			want:  "examples/surface/reference_forms/surface_reference_migration.tetra",
+			want:  "examples/apps/surface/reference_forms/surface_reference_migration.tetra",
 		},
 		{field: "reference_app", got: report.ReferenceApp, want: "migration"},
 		{field: "target", got: report.Target, want: "linux-x64"},
@@ -8898,7 +8898,7 @@ func validateSurfaceWidgetMigrationReferenceApp(
 		{
 			field: "source",
 			got:   app.Source,
-			want:  "examples/surface/reference_forms/surface_reference_migration.tetra",
+			want:  "examples/apps/surface/reference_forms/surface_reference_migration.tetra",
 		},
 	} {
 		if check.got != check.want {

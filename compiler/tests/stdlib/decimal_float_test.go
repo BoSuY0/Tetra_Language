@@ -53,7 +53,7 @@ func TestNativeDecimalFloat(t *testing.T) {
 		input.WriteString(value)
 		input.WriteByte('\n')
 	}
-	path := build(t, "examples/stdlib/decimal_values.tetra")
+	path := build(t, "examples/cli/stdlib/decimal_values.tetra")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path)

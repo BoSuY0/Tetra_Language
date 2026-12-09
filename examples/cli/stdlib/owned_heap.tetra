@@ -1,0 +1,101 @@
+module examples.cli.stdlib.owned_heap
+
+import lib.core.collections.heap as heap
+import lib.core.collections.order as order
+
+struct Job:
+    score: Int
+    label: String
+    data: []u8
+
+extension Job:
+    func less(self: borrow Job, other: borrow Job) -> Bool:
+        return self.score < other.score
+
+impl Job: order.Ord
+
+func job(score: Int) -> Job
+uses alloc, mem:
+    var bytes = core.make_u8(1)
+    bytes[0] = score as u8
+    let label = __method.copy("job")
+    let result = Job(score: score, label: label, data: bytes)
+    return result
+
+func top(items: borrow heap.BinaryHeap<Job>) -> Int
+uses mem:
+    let first = heap.peek<Job>(items)
+    if let item = first:
+        if item.label.len == 3 && item.data[0] as Int == item.score:
+            return item.score
+    return -1
+
+func check_jobs() -> Int
+uses alloc, mem:
+    var items = heap.new<Job>()
+    for i in 0..<19:
+        let inserted = job(i * 11 % 19)
+        if !heap.push<Job>(items, inserted):
+            return 1
+    if heap.reserve<Job>(items, -1) || items.len != 19 || top(items) != 18:
+        return 2
+    for j in 0..<19:
+        let taken = heap.pop<Job>(items)
+        if let removed = taken:
+            if removed.score != 18 - j || removed.label.len != 3:
+                return 3
+            if removed.data[0] as Int != removed.score:
+                return 3
+        else:
+            return 4
+    let empty = heap.pop<Job>(items)
+    if let unexpected = empty:
+        return 5
+    for k in 0..<3:
+        let pending = job(k)
+        if !heap.push<Job>(items, pending):
+            return 6
+    if heap.clear<Job>(items) != 0 || items.len != 0 || top(items) != -1:
+        return 7
+    let reuse = job(7)
+    if !heap.push<Job>(items, reuse) || top(items) != 7:
+        return 8
+    return 0
+
+func check_strings() -> Int
+uses alloc, mem:
+    var words = heap.new<String>()
+    let a = __method.copy("a")
+    let aa = __method.copy("aa")
+    let b = __method.copy("b")
+    let accent = __method.copy("é")
+    heap.push<String>(words, a)
+    heap.push<String>(words, b)
+    heap.push<String>(words, accent)
+    heap.push<String>(words, aa)
+    let first = heap.pop<String>(words)
+    if let item = first:
+        if item.len != 2 || item[0] != 195u8:
+            return 9
+    else:
+        return 9
+    let second = heap.pop<String>(words)
+    if let item = second:
+        if item.len != 1 || item[0] != 98u8:
+            return 10
+    else:
+        return 10
+    let third = heap.pop<String>(words)
+    if let item = third:
+        if item.len != 2 || item[0] != 97u8:
+            return 11
+    else:
+        return 11
+    return words.len - 1
+
+func main() -> Int
+uses alloc, mem:
+    let checked = check_jobs()
+    if checked != 0:
+        return checked
+    return check_strings()

@@ -50,7 +50,7 @@ fi
 
 targets_json="$report_dir/targets.json"
 "${tetra_cmd[@]}" targets --format=json >"$targets_json"
-go run ./tools/cmd/validate-targets --report "$targets_json"
+go run ./tools/cmd/repo validate-targets --report "$targets_json"
 
 run_target_suites() {
   local raw_target="$1"
@@ -152,11 +152,11 @@ run_runner_smoke x32 linux-x32
 brutal_json="$report_dir/linux-native-targets-brutal.json"
 "${tetra_cmd[@]}" test --all-targets --brutal --format=json >"$brutal_json"
 
-go run ./tools/cmd/validate-artifact-hashes --write --root "$report_dir" --out \
+go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" --out \
   "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
-go run ./tools/cmd/validate-linux-native-targets \
+go run ./tools/cmd/repo validate-linux-native-targets \
   --targets "$targets_json" \
   --artifact-hashes "$report_dir/artifact-hashes.json" \
   --target \

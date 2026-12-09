@@ -6,7 +6,7 @@ This index keeps historical memory reports readable without rewriting them.
 Memory Core v2 current evidence is anchored by:
 
 - spec: `docs/spec/memory/memory_core_v2.md`;
-- T15 evidence schema validator: `tools/cmd/validate-memory-core-v2`;
+- T15 evidence schema validator: `tools/internal/repocmd/validate-memory-core-v2`;
 - T15 release subgate: `scripts/release/memory/memory-core-v2-gate.sh`;
 - checksum inventory:
   `reports/stabilization/memory-core-v2/memory-audit-checksums.tsv`.

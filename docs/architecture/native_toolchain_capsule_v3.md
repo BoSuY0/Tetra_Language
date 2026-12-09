@@ -7224,7 +7224,7 @@ The complete dedicated identity-schema set has exactly 90 paths:
 57. docs/contracts/release/acquire-node-row.v1.schema.json
 58. docs/contracts/release/acquire-edge-row.v1.schema.json
 59. docs/contracts/release/native-bootstrap-capsule.v2.schema.json
-60. docs/contracts/release/toolchain-lock.v2.schema.json
+60. docs/schemas/release/toolchain-lock.v2.schema.json
 61. docs/contracts/release/toolchain-lane-row.v2.schema.json
 62. docs/contracts/release/full-read-receipt.v1.schema.json
 63. docs/contracts/release/author-disjointness.v1.schema.json

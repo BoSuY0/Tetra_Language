@@ -551,7 +551,7 @@
     },
     {
       "name": "dogfood_cli",
-      "src_path": "examples/projects/dogfood_cli/src/main.tetra",
+      "src_path": "examples/cli/projects/dogfood_cli/src/main.tetra",
       "out_path": "/tmp/tetra-smoke-1121529142/dogfood_cli",
       "expected_exit": 0,
       "actual_exit": 0,
@@ -560,7 +560,7 @@
     },
     {
       "name": "dogfood_actor_task",
-      "src_path": "examples/projects/dogfood_actor_task/src/main.tetra",
+      "src_path": "examples/cli/projects/dogfood_actor_task/src/main.tetra",
       "out_path": "/tmp/tetra-smoke-1121529142/dogfood_actor_task",
       "expected_exit": 0,
       "actual_exit": 0,

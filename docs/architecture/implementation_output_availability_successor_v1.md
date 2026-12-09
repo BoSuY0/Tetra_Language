@@ -60,8 +60,8 @@ specifies. The following block is sorted by task ID and locator.
 
 <!-- BEGIN IMPLEMENTATION_OUTPUT_CONTROLLER_REPAIR_ROWS_V1 -->
 ```text
-V1-066A	compiler/internal/actorsrt/task_scope_io_binding_v1.go
-V1-066A	compiler/internal/actorsrt/task_scope_layout_v1.go
+V1-066A	compiler/runtime/actorsrt/task_scope_io_binding.go
+V1-066A	compiler/runtime/actorsrt/task_scope_layout.go
 V1-066A	docs/contracts/actors/task-result-transfer-plan.v1.json
 V1-066A	docs/contracts/actors/task-scope-completion-bitmap-layout.v1.json
 V1-066A	docs/contracts/actors/task-scope-io-binding-layout.v1.json
@@ -69,20 +69,20 @@ V1-066A	docs/contracts/actors/task-scope-kernel-descriptor-index.v1.json
 V1-066A	docs/contracts/actors/task-scope-layout.v1.json
 V1-066A	docs/contracts/actors/task-scope-membership-layout.v1.json
 V1-066A	docs/contracts/actors/task-scope-source-api.v1.json
-V1-067	compiler/internal/runtimeabi/actor_relations_v1.go
-V1-068F	compiler/internal/buildruntime/actors/supervisor_factory_dispatch_linux_x64.go
-V1-068F	compiler/internal/runtimeabi/supervisor_factory_registry_v1.go
+V1-067	compiler/runtime/runtimeabi/actor_relations.go
+V1-068F	compiler/runtime/buildruntime/actors/supervisor_factory_dispatch_linux_x64.go
+V1-068F	compiler/runtime/runtimeabi/supervisor_factory_registry.go
 V1-068F	docs/contracts/actors/supervisor-factory-registry.v1.json
-V1-068T	compiler/internal/actorsrt/actor_terminal_abi_v1.go
-V1-068T	compiler/internal/actorsrt/actor_terminal_proof_v1.go
-V1-068T	compiler/internal/actorsrt/actor_terminal_proof_v1_test.go
-V1-068T	compiler/internal/actorterminalabi/generate.go
-V1-068T	compiler/internal/actorterminalabi/generate_test.go
-V1-068T	compiler/internal/buildruntime/execkernel/actor_terminal_teardown_linux_x64.go
-V1-068T	compiler/internal/buildruntime/execkernel/actor_terminal_teardown_linux_x64_test.go
+V1-068T	compiler/runtime/actorsrt/actor_terminal_abi.go
+V1-068T	compiler/runtime/actorsrt/actor_terminal_proof.go
+V1-068T	compiler/runtime/actorsrt/actor_terminal_proof_test.go
+V1-068T	compiler/runtime/actorterminalabi/generate.go
+V1-068T	compiler/runtime/actorterminalabi/generate_test.go
+V1-068T	compiler/runtime/buildruntime/execkernel/actor_terminal_teardown_linux_x64.go
+V1-068T	compiler/runtime/buildruntime/execkernel/actor_terminal_teardown_linux_x64_test.go
 V1-068T	docs/contracts/actors/actor-terminal-proof.v1.json
 V1-068T	docs/contracts/actors/actor-terminal-proof.v1.schema.json
-V1-069C	compiler/internal/actorbroker/native/patches/glibc/0005-relink-liveness-note.patch
+V1-069C	compiler/runtime/actorbroker/native/patches/glibc/0005-relink-liveness-note.patch
 V1-069C	docs/contracts/actors/actor-broker-image-closure.v1.json
 V1-069C	docs/contracts/release/actor-broker-native-build.v1.schema.json
 V1-069C	docs/contracts/release/actor-broker-relink.v1.schema.json

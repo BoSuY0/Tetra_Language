@@ -68,7 +68,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-ram-contract-report",
+        "./tools/cmd/repo", "validate-ram-contract-report",
         "--report",
         "\"$REPORT_DIR/ram-contract-report.json\""
       ]
@@ -89,7 +89,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-memory-grade-report",
+        "./tools/cmd/repo", "validate-memory-grade-report",
         "--report",
         "\"$REPORT_DIR/memory-grade-report.json\""
       ]
@@ -110,7 +110,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-proof-store-summary",
+        "./tools/cmd/repo", "validate-proof-store-summary",
         "--report",
         "\"$REPORT_DIR/proof-store-summary.json\""
       ]
@@ -131,7 +131,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-validation-pipeline-coverage",
+        "./tools/cmd/repo", "validate-validation-pipeline-coverage",
         "--report",
         "\"$REPORT_DIR/validation-pipeline-coverage.json\""
       ]
@@ -152,7 +152,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-heap-blockers",
+        "./tools/cmd/repo", "validate-heap-blockers",
         "--report",
         "\"$REPORT_DIR/heap-blockers.json\""
       ]
@@ -173,7 +173,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-copy-blockers",
+        "./tools/cmd/repo", "validate-copy-blockers",
         "--report",
         "\"$REPORT_DIR/copy-blockers.json\""
       ]
@@ -196,7 +196,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/ram-contract-fuzz-short",
+        "./tools/cmd/repo", "ram-contract-fuzz-short",
         "--report-dir",
         "\"$REPORT_DIR/fuzz\"",
         "--git-head",
@@ -219,7 +219,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-ram-contract-fuzz-oracle",
+        "./tools/cmd/repo", "validate-ram-contract-fuzz-oracle",
         "--report",
         "\"$REPORT_DIR/fuzz/ram-contract-fuzz-oracle.json\"",
         "--current-git-head",
@@ -265,7 +265,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--write",
         "--root",
         "\"$REPORT_DIR\"",
@@ -289,7 +289,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--manifest",
         "\"$REPORT_DIR/artifact-hashes.json\""
       ]
@@ -310,7 +310,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-ram-contract-release",
+        "./tools/cmd/repo", "validate-ram-contract-release",
         "--report-dir",
         "\"$REPORT_DIR\"",
         "--current-git-head",
@@ -417,7 +417,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-ram-contract-report",
+        "./tools/cmd/repo", "validate-ram-contract-report",
         "--report",
         "\"$REPORT_DIR/ram-contract-report.json\""
       ]
@@ -428,7 +428,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-memory-grade-report",
+        "./tools/cmd/repo", "validate-memory-grade-report",
         "--report",
         "\"$REPORT_DIR/memory-grade-report.json\""
       ]
@@ -439,7 +439,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-proof-store-summary",
+        "./tools/cmd/repo", "validate-proof-store-summary",
         "--report",
         "\"$REPORT_DIR/proof-store-summary.json\""
       ]
@@ -450,7 +450,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-validation-pipeline-coverage",
+        "./tools/cmd/repo", "validate-validation-pipeline-coverage",
         "--report",
         "\"$REPORT_DIR/validation-pipeline-coverage.json\""
       ]
@@ -461,7 +461,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-heap-blockers",
+        "./tools/cmd/repo", "validate-heap-blockers",
         "--report",
         "\"$REPORT_DIR/heap-blockers.json\""
       ]
@@ -472,7 +472,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-copy-blockers",
+        "./tools/cmd/repo", "validate-copy-blockers",
         "--report",
         "\"$REPORT_DIR/copy-blockers.json\""
       ]
@@ -483,7 +483,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-ram-contract-fuzz-oracle",
+        "./tools/cmd/repo", "validate-ram-contract-fuzz-oracle",
         "--report",
         "\"$REPORT_DIR/fuzz/ram-contract-fuzz-oracle.json\"",
         "--current-git-head",
@@ -496,7 +496,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-artifact-hashes",
+        "./tools/cmd/repo", "validate-artifact-hashes",
         "--manifest",
         "\"$REPORT_DIR/artifact-hashes.json\""
       ]
@@ -507,7 +507,7 @@
       "command_parts": [
         "go",
         "run",
-        "./tools/cmd/validate-ram-contract-release",
+        "./tools/cmd/repo", "validate-ram-contract-release",
         "--report-dir",
         "\"$REPORT_DIR\"",
         "--current-git-head",

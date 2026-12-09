@@ -17,13 +17,13 @@ reduction from mmap-per-allocation to 64 KiB chunk refills.
 
 ## Changed Areas
 
-- `compiler/internal/runtimeabi/smallheap/small_heap.go`
-- `compiler/internal/runtimeabi/runtimeabi_test/small_heap_test.go`
-- `compiler/internal/runtimeabi/allocation_contract.go`
-- `compiler/internal/allocplan/plan.go`
-- `compiler/internal/allocplan/plan_test.go`
-- `tools/cmd/memory-production-smoke/main.go`
-- `tools/cmd/memory-production-smoke/main_test.go`
+- `compiler/runtime/runtimeabi/smallheap/small_heap.go`
+- `compiler/runtime/runtimeabi/runtimeabi_test/small_heap_test.go`
+- `compiler/runtime/runtimeabi/allocation_contract.go`
+- `compiler/ir/allocplan/plan.go`
+- `compiler/ir/allocplan/plan_test.go`
+- `tools/internal/repocmd/memory-production-smoke/main.go`
+- `tools/internal/repocmd/memory-production-smoke/main_test.go`
 - `tools/validators/memoryprod/report.go`
 - `tools/validators/memoryprod/report_test.go`
 - `tools/validators/postv04prod/report_test.go`

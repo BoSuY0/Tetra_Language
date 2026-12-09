@@ -243,5 +243,5 @@ jq -n \
     )
   }' >"$report_path"
 
-go run ./tools/cmd/validate-actions-startup-blocker --report "$report_path"
+go run ./tools/cmd/repo validate-actions-startup-blocker --report "$report_path"
 echo "GitHub Actions startup blocker report: $report_path"

@@ -13,13 +13,13 @@ import (
 
 func TestTypedEntryLedgerCallbacks(t *testing.T) {
 	root := t.TempDir()
-	ledger := filepath.Join(root, "compiler", "internal", "entryledger")
+	ledger := filepath.Join(root, "compiler", "driver", "entryledger")
 	if err := os.MkdirAll(ledger, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	files := map[string]string{
 		"go.mod": "module tetra_language\n\ngo 1.26\n",
-		"compiler/internal/entryledger/ledger.go": `package entryledger
+		"compiler/driver/entryledger/ledger.go": `package entryledger
 type Build struct{}
 func Enabled() bool { return false }
 func Unrecordable(string) {}
@@ -29,14 +29,14 @@ func (*Build) Finish(any, error) {}
 func (*Build) RecordValue(string, any) {}
 `,
 		"compiler/dot.go": `package compiler
-import . "tetra_language/compiler/internal/entryledger"
+import . "tetra_language/compiler/driver/entryledger"
 func dotRecorder() { Unrecordable("x") }
 func TestDotUnrecordable() { dotRecorder() }
 `,
-		"compiler/internal/buildplan/buildplan.go": `package buildplan
+		"compiler/driver/buildplan/buildplan.go": `package buildplan
 func SourceModules(string) []string { return nil }
 `,
-		"compiler/internal/lower/lower.go": `package lower
+		"compiler/ir/lower/lower.go": `package lower
 type ProgramResult struct { Program struct{}; CacheHits int }
 func (r *ProgramResult) ModuleLoweringDigests([]string) (map[string]string, error) {
  _ = r.CacheHits
@@ -45,9 +45,9 @@ func (r *ProgramResult) ModuleLoweringDigests([]string) (map[string]string, erro
 `,
 		"compiler/fixture.go": `package compiler
 import (
- "tetra_language/compiler/internal/buildplan"
- "tetra_language/compiler/internal/entryledger"
- "tetra_language/compiler/internal/lower"
+ "tetra_language/compiler/driver/buildplan"
+ "tetra_language/compiler/driver/entryledger"
+ "tetra_language/compiler/ir/lower"
 )
 type state struct { CacheHits int }
 var captured state

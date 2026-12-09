@@ -84,8 +84,9 @@ func collectSourceRecordsV1(root, pattern string, extraPaths []string) ([]Source
 					return nil, err
 				}
 				relative = filepath.ToSlash(relative)
-				if relative == "compiler/internal/runtimeobjecttrust/generated_linux_x64_v1.go" ||
-					relative == "compiler/internal/runtimeobjecttrust/generated_denials_v1.go" {
+				if relative == "compiler/runtime/runtimeobjecttrust/generated_linux_x64.go" ||
+					relative == "compiler/runtime/runtimeobjecttrust/generated_denials.go" ||
+					relative == standaloneStaticGeneratedGoV2 {
 					continue
 				}
 				if previous, exists := paths[relative]; !exists || set.kind < previous {

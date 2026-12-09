@@ -265,9 +265,9 @@ func nativeReportFamily(cases, pending []string) (testallplan.ChildFamily, error
 	family := testallplan.ChildFamily{
 		ID: nativeReportsLeg, ParentStep: "repo test script",
 		Protocol: "native-suites-only.v1",
-		Inputs: revisionInputs(fullRepoGate, "cli/cmd/tetra/tetra_commands.go",
-			"compiler/compiler_evidence_gates.go", "compiler/internal/abisuite",
-			"tools/cmd/validate-linux-native-targets/main.go"),
+		Inputs: revisionInputs(fullRepoGate, "cli/internal/cmd/tetra_commands.go",
+			"compiler/driver/compiler_evidence_gates.go", "compiler/driver/abisuite",
+			"tools/internal/repocmd/validate-linux-native-targets/main.go"),
 	}
 	if len(cases) != 9 || len(pending) != 4 {
 		return family, fmt.Errorf("expected nine native reports and four explicit pending cases")
@@ -302,10 +302,10 @@ func cgoRefusalFamily(cases []string) (testallplan.ChildFamily, error) {
 		ID: cgoRefusalLeg, ParentStep: "repo test script",
 		Protocol:    "cgo-prewrite-refusal.v2",
 		Environment: map[string]string{"CGO_ENABLED": "1"},
-		Inputs: revisionInputs(fullRepoGate, "compiler/memory_runtime_auto_test.go",
-			"compiler/tests/memory/island_auto_route_v2_test.go",
-			"compiler/tests/memory/compiler_standalone_static_v2_cgo_refusal_test.go",
-			"compiler/tests/memory/compiler_explicit_island_static_route_v2_cgo_test.go"),
+		Inputs: revisionInputs(fullRepoGate, "compiler/driver/memory_runtime_auto_test.go",
+			"compiler/tests/memory/island_auto_route_test.go",
+			"compiler/tests/memory/compiler_standalone_static_cgo_refusal_test.go",
+			"compiler/tests/memory/compiler_explicit_island_static_route_cgo_test.go"),
 	}
 	if len(cases) != 4 {
 		return family, fmt.Errorf("expected four declared cgo refusal tests")
@@ -339,7 +339,7 @@ func soakFamily(cases []string, lightTier, exactTier, profile string,
 		ID: profile, ParentStep: profile,
 		Protocol:    "light-200k-vmhwm.v1",
 		Environment: map[string]string{soakSwitch: "light"},
-		Inputs: revisionInputs("compiler/tests/memory", "compiler/internal/testkit",
+		Inputs: revisionInputs("compiler/tests/memory", "compiler/tests/testkit",
 			"tools/internal/goshard/memory_exact.go", "scripts/ci/README.md"),
 	}
 	if lightTier != "light" || len(cases) != 36 {

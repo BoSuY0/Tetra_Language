@@ -30,9 +30,9 @@ func TestActorClaimsRegressionWorkflowRunsManuallyWithoutReleaseGate(t *testing.
 		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
 		"actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
 		"go-version: \"1.26.5\"",
-		("go run ./tools/cmd/validate-actor-capabilities --manifest docs" +
+		("go run ./tools/cmd/repo validate-actor-capabilities --manifest docs" +
 			"/contracts/actors/actor-capability-manifest.v1.json"),
-		("go test ./tools/cmd/validate-actor-capabilities ./tools/valida" +
+		("go test ./tools/internal/repocmd/validate-actor-capabilities ./tools/valida" +
 			"tors/actorprod ./tools/validators/actordist ./tools/cmd/valida" +
 			"te-actor-runtime-foundation ./tools/cmd/validate-distributed-a" +
 			"ctor-runtime ./tools/scriptstest -run 'ActorCapability|ActorRu" +

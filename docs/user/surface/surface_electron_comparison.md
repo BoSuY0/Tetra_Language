@@ -16,8 +16,8 @@ native-widget parity claim.
 
 Primary product-slice evidence:
 
-- Flagship source: `examples/surface/migration/surface_migration_tetra_control_center.tetra`
-- Flagship contract: `examples/projects/tetra_control_center/docs/surface-flagship-contract.md`
+- Flagship source: `examples/apps/surface/migration/surface_migration_tetra_control_center.tetra`
+- Flagship contract: `examples/cli/projects/tetra_control_center/docs/surface-flagship-contract.md`
 - Headless runtime: `reports/surface-product-slice/flagship/headless-block-system.json`
 - Linux real-window runtime:
   `reports/surface-product-slice/flagship/linux-x64-real-window-block-system.json`

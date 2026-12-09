@@ -16,11 +16,11 @@ import (
 	"time"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestSharedCLIPlatformImages(t *testing.T) {
-	src := testkit.RepoPath(t, "examples", "platforms", "shared_cli.t4")
+	src := testkit.RepoPath(t, "examples", "cli", "platforms", "shared_cli.t4")
 	const success = "Tetra cross-platform CLI OK"
 	for _, target := range []string{
 		"linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64", "wasm32-wasi",
@@ -110,7 +110,7 @@ func checkDarwinStackArguments(t *testing.T, f *macho.File) {
 		t.Fatal(err)
 	}
 	// debug/macho removes the leading underscore from names that contain a dot.
-	const name = "examples.platforms.shared_cli.check_stack_arguments"
+	const name = "examples.cli.platforms.shared_cli.check_stack_arguments"
 	for _, symbol := range f.Symtab.Syms {
 		if symbol.Name != name || symbol.Value < text.Addr || symbol.Value-text.Addr >= text.Size {
 			continue
@@ -137,7 +137,7 @@ func checkDarwinStackArguments(t *testing.T, f *macho.File) {
 }
 
 func TestFreestandingARM64PL011AndGIC(t *testing.T) {
-	src := testkit.RepoPath(t, "examples", "portfolio", "tetra-os-mini", "aarch64", "kernel.t4")
+	src := testkit.RepoPath(t, "examples", "os", "tetra-os-mini", "aarch64", "kernel.t4")
 	path := filepath.Join(t.TempDir(), "kernel.elf")
 	opts := compiler.BuildOptions{
 		DependencyRoots: []compiler.ModuleRoot{{Root: testkit.RepoRoot(t)}},
@@ -159,7 +159,7 @@ func TestFreestandingARM64PL011AndGIC(t *testing.T) {
 }
 
 func TestWASIPreview1FilesProcessAndClock(t *testing.T) {
-	src := testkit.RepoPath(t, "examples", "platforms", "wasi_commands.t4")
+	src := testkit.RepoPath(t, "examples", "cli", "platforms", "wasi_commands.t4")
 	work := t.TempDir()
 	wasm := filepath.Join(work, "wasi-commands.wasm")
 	if err := compiler.BuildFile(src, wasm, "wasm32-wasi"); err != nil {

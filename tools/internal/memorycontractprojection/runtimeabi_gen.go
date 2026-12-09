@@ -15,7 +15,7 @@ import (
 
 // RuntimeABIGoPath is the declared V1-023A output that carries the successor
 // Memory runtime contract table into the compiler.
-const RuntimeABIGoPath = "compiler/internal/runtimeabi/memory_runtime_v2_contract_gen.go"
+const RuntimeABIGoPath = "compiler/runtime/runtimeabi/memory_runtime_contract_gen.go"
 
 const (
 	statusABISchema      = "tetra.memrt.status-abi.v2"

@@ -36,9 +36,9 @@ Surface release docs and manifest rows use this tier vocabulary:
 P28 docs governance is enforced by:
 
 ```sh
-go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
-go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
-go run ./tools/cmd/validate-surface-claims --root .
+go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
+go run ./tools/cmd/repo validate-surface-claims --root .
 bash scripts/release/surface/product-gate.sh \
   --report-dir reports/surface-product-v1
 ```
@@ -65,7 +65,7 @@ and do not mean `run-gate` executes the gate yet. Run the dry-run plan against
 an empty report directory:
 
 ```sh
-go run ./tools/cmd/run-gate --contract scripts/release/surface/contracts/surface-release-v1.json \
+go run ./tools/cmd/repo run-gate --contract scripts/release/surface/contracts/surface-release-v1.json \
   --report-dir reports/surface-product-v1 --dry-run --json
 ```
 
@@ -157,9 +157,9 @@ bash scripts/release/surface/morph-gate.sh \
 The gate writes `tetra.surface.morph.v1` and
 `tetra.surface.morph.gate.v1` evidence for
 `examples/surface_morph_command_palette.tetra`,
-`examples/surface_morph_project_dashboard.tetra`,
-`examples/surface_morph_settings.tetra`,
-`examples/surface_morph_editor_shell.tetra`, and
+`examples/apps/surface_morph_project_dashboard.tetra`,
+`examples/apps/surface_morph_settings.tetra`,
+`examples/apps/surface_morph_editor_shell.tetra`, and
 `examples/surface_morph_glass_panel.tetra`, validates same-commit report state,
 recipe expansions, token graph evidence, and artifact hashes. The final Surface
 release gate records this Morph gate as an experimental evidence dependency

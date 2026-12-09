@@ -45,13 +45,13 @@ report_dir="$(cd "$report_dir" && pwd)"
 report_path="$report_dir/surface-linux-x64.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" --mode linux-x64 \
-  --source examples/surface/runtime/surface_counter.tetra --report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+  --source examples/apps/surface/runtime/surface_counter.tetra --report "$report_path"
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
 	--write \
 	--root "$report_dir" \
 	--out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface linux-x64 runtime smoke report: $report_path"
 echo "Surface linux-x64 artifact hashes: $report_dir/artifact-hashes.json"

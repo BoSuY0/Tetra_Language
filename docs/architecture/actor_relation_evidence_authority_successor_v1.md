@@ -14,8 +14,8 @@ cannot pass without filesystem-contract drift.
 V109 preserves V108. It changes only these V1-067 paths into task-owned,
 implementation-available outputs:
 
-1. `scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh`
-2. `tools/cmd/validate-actor-system-messages`
+1. `scripts/release/actor-system-messages-linux-x64-smoke.sh`
+2. `tools/internal/repocmd/validate-actor-system-messages`
 
 The smoke script can then accept the already-authorized positional report path,
 run the relation contract checks, and resume the intentional evidence stop in
@@ -53,7 +53,7 @@ external_publication_authorized=false
 
 <!-- BEGIN ACTOR_RELATION_EVIDENCE_AUTHORITY_REPAIR_ROWS_V1 -->
 ```text
-file	scripts/release/v1_0/actor-system-messages-linux-x64-smoke.sh
-directory	tools/cmd/validate-actor-system-messages
+file	scripts/release/actor-system-messages-linux-x64-smoke.sh
+directory	tools/internal/repocmd/validate-actor-system-messages
 ```
 <!-- END ACTOR_RELATION_EVIDENCE_AUTHORITY_REPAIR_ROWS_V1 -->

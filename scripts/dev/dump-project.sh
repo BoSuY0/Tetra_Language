@@ -12,7 +12,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
 Usage: bash scripts/dev/dump-project.sh [dump-project flags...]
 
 Wrapper around:
-  go run ./tools/cmd/dump-project
+  go run ./tools/cmd/repo dump-project
 
 Whole-project cleaned chunked dump:
   bash scripts/dev/dump-project.sh --all --no-summary --clean-output-dir \
@@ -21,5 +21,5 @@ USAGE
   exit 0
 fi
 
-go run ./tools/cmd/dump-project "$@"
+go run ./tools/cmd/repo dump-project "$@"
 echo "Artifact: $release_artifact"

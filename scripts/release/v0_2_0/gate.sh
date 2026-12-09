@@ -7,7 +7,7 @@ cd "$repo_root"
 
 report_dir=""
 release_artifact="tetra.release.v0_2_0.gate-report.v1"
-formatter_gate_command='./tetra fmt --check examples lib __rt compiler/selfhostrt && go test ./'\
+formatter_gate_command='./tetra fmt --check examples lib runtime/selfhost && go test ./'\
 'compiler/... ./cli/... -run "Format|Formatter|Comment" -count=1'
 
 usage() {
@@ -18,7 +18,7 @@ Notes:
 - This gate is for the current v0.2.0 release line.
 - It requires ./tetra version == v0.2.0.
 - Artifact mapping: tetra.release.v0_2_0.gate-report.v1
-- Formatter closure gate: ./tetra fmt --check examples lib __rt compiler/selfhostrt && go test
+- Formatter closure gate: ./tetra fmt --check examples lib runtime/selfhost && go test
   ./compiler/... ./cli/... -run "Format|Formatter|Comment" -count=1
 USAGE
 }

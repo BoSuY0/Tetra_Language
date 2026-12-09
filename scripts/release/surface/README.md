@@ -40,7 +40,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
   verdict and audit remain owned by P29.
 
 - `surface-headless-smoke.sh` writes and validates `tetra.surface.runtime.v1`
-  headless evidence for `examples/surface/runtime/surface_counter.tetra`. The gate builds and
+  headless evidence for `examples/apps/surface/runtime/surface_counter.tetra`. The gate builds and
   runs the Surface component app, stores the executable under the report
   directory, writes a hashed compiler-owned `surface-runner-trace.json`, and
   records process, event, state-transition, and SHA-256 RGBA framebuffer
@@ -68,7 +68,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
   starter level if it claims real-window or native-input promotion.
 
 - `surface-linux-x64-real-window-smoke.sh` writes and validates Linux-x64
-  real-window evidence for `examples/surface/runtime/surface_window_counter.tetra`. The gate
+  real-window evidence for `examples/apps/surface/runtime/surface_window_counter.tetra`. The gate
   builds and runs the pure-Tetra counter/window app, then runs a Wayland shm
   probe that opens a real Linux window, sets a title, presents a Tetra-owned
   400x240 RGBA framebuffer, and exits `42`. Its report is marked
@@ -82,7 +82,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
 
 - `surface-linux-x64-native-host-smoke.sh` writes and validates the stricter
   Native Surface Host v1 report for
-  `examples/surface/runtime/surface_window_counter.tetra`. It builds the
+  `examples/apps/surface/runtime/surface_window_counter.tetra`. It builds the
   official Wayland host, runs `tetra run --target linux-x64 --surface-host
   wayland` for the compiled Tetra app, records the host-side report, merges it
   into `tetra.surface.native-host.v1`, and validates with
@@ -95,7 +95,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
 
 - `surface-linux-x64-release-app-shell-smoke.sh` writes and validates the
   scoped Linux app-shell release subset for
-  `examples/surface/toolkit/surface_linux_app_shell_notes.tetra`. The report uses
+  `examples/apps/surface/toolkit/surface_linux_app_shell_notes.tetra`. The report uses
   `tetra.surface.linux-app-shell.v1` with
   `linux-app-shell-subset-v1` and proves target-host lifecycle open/close/
   reopen, two presented windows, resize/DPI/cursor traces, clipboard read/
@@ -200,7 +200,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
 
 - `surface-wasm32-web-browser-canvas-smoke.sh` writes and validates
   wasm32-web browser canvas/input evidence for
-  `examples/surface/runtime/surface_browser_counter.tetra`. The gate builds the pure-Tetra app
+  `examples/apps/surface/runtime/surface_browser_counter.tetra`. The gate builds the pure-Tetra app
   as `.wasm`, validates the exact Surface Host ABI imports, launches a real
   Chromium-compatible browser, opens an `HTMLCanvasElement`, presents
   Tetra-owned RGBA framebuffer bytes, reads the canvas pixels back, dispatches
@@ -214,7 +214,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
   `surface-linux-x64-real-window-text-focus-input-smoke.sh`, and
   `surface-wasm32-web-browser-canvas-text-focus-input-smoke.sh` write and
   validate TextBox focus/text input evidence for
-  `examples/surface/runtime/surface_textbox_app.tetra`. The reports prove click focus, Tab
+  `examples/apps/surface/runtime/surface_textbox_app.tetra`. The reports prove click focus, Tab
   focus transfer between `TextBox` and `SubmitButton`, focused keyboard
   routing, text insertion into component-owned storage, caret movement,
   backspace/delete, resize preserving focus, and visible RGBA framebuffer
@@ -231,7 +231,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
   `surface-linux-x64-real-window-component-tree-smoke.sh`, and
   `surface-wasm32-web-browser-canvas-component-tree-smoke.sh` write and
   validate the experimental Dynamic Component Tree milestone for
-  `examples/surface/toolkit/surface_tree_app.tetra`. The reports prove a pure-Tetra
+  `examples/apps/surface/toolkit/surface_tree_app.tetra`. The reports prove a pure-Tetra
   semi-dynamic `ComponentTree`/`TreeNode` child list with stable node IDs,
   parent IDs, child indices, layout bounds, draw order, exact
   `TextBox -> SubmitButton -> ResetButton -> TextBox` focus cycling,
@@ -246,7 +246,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
   `surface-linux-x64-real-window-component-tree-api-smoke.sh`, and
   `surface-wasm32-web-browser-canvas-component-tree-api-smoke.sh` write and
   validate the Component Tree API Hardening milestone for the same
-  `examples/surface/toolkit/surface_tree_app.tetra` source. Reports keep the
+  `examples/apps/surface/toolkit/surface_tree_app.tetra` source. Reports keep the
   `tetra.surface.component-tree.v1` tree block and add
   `component_tree_api.schema = tetra.surface.component-tree-api.v1` with
   `api_level = builder-layout-dispatch-v1` and
@@ -258,7 +258,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
 
 - `surface-headless-block-system-smoke.sh` writes and validates the
   experimental headless Block-system golden/checksum milestone for
-  `examples/surface/block_core/surface_block_system.tetra`. Reports keep Block graph, software
+  `examples/apps/surface/block_core/surface_block_system.tetra`. Reports keep Block graph, software
   paint, deterministic layout, and Block-derived accessibility evidence in the
   same `tetra.surface.runtime.v1` envelope and add
   `block_system.schema = tetra.surface.block-system.v1` with deterministic
@@ -268,15 +268,15 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
   evidence, not host display/browser promotion. The same gate also runs
   `validate-surface-block-examples` and writes `surface-block-examples.json`
   for the five polished Block-only examples:
-  `examples/surface/block_apps/surface_block_command_palette.tetra`,
-  `examples/surface/block_apps/surface_block_project_dashboard.tetra`,
-  `examples/surface/block_apps/surface_block_settings.tetra`,
-  `examples/surface/block_apps/surface_block_editor_shell.tetra`, and
-  `examples/surface/block_apps/surface_block_glass_panel.tetra`.
+  `examples/apps/surface/block_apps/surface_block_command_palette.tetra`,
+  `examples/apps/surface/block_apps/surface_block_project_dashboard.tetra`,
+  `examples/apps/surface/block_apps/surface_block_settings.tetra`,
+  `examples/apps/surface/block_apps/surface_block_editor_shell.tetra`, and
+  `examples/apps/surface/block_apps/surface_block_glass_panel.tetra`.
 
 - `surface-headless-morph-smoke.sh` writes and validates the experimental
   headless Morph Capsule milestone for
-  `examples/surface/morph_core/surface_morph_command_palette.tetra`. Reports keep the normal
+  `examples/apps/surface/morph_core/surface_morph_command_palette.tetra`. Reports keep the normal
   `tetra.surface.runtime.v1` envelope, include Block System evidence, and add
   `morph.schema = tetra.surface.morph.v1` with
   `quality_level = deterministic-headless-morph-capsule-v1`. The smoke proves
@@ -301,14 +301,14 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
   linux-x64 real-window, and wasm32-web browser-canvas Block System reports.
   The report records deterministic frame/golden/diff, token/theme, layout,
   accessibility, performance, and screenshot-only rejection evidence for
-  `examples/surface/block_core/surface_block_system.tetra` plus the five polished Block-only
+  `examples/apps/surface/block_core/surface_block_system.tetra` plus the five polished Block-only
   examples from `surface-block-examples.json`. This is visual infrastructure
   evidence, not a production beauty claim or broad Electron renderer parity
   claim.
 
 - `surface-linux-x64-real-window-block-system-smoke.sh` writes and validates
   the experimental linux-x64 real-window Block-system milestone for
-  `examples/surface/block_core/surface_block_system.tetra`. It uses the existing Wayland shm RGBA
+  `examples/apps/surface/block_core/surface_block_system.tetra`. It uses the existing Wayland shm RGBA
   real-window path, validates `block_system.schema =
   tetra.surface.block-system.v1` through `validate-surface-block-report`,
   records order-5 presented frame checksum evidence and native input/state
@@ -317,7 +317,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
 
 - `surface-wasm32-web-browser-canvas-block-system-smoke.sh` writes and
   validates the experimental wasm32-web browser-canvas Block-system milestone
-  for `examples/surface/block_core/surface_block_system.tetra`. It requires a Chromium-compatible
+  for `examples/apps/surface/block_core/surface_block_system.tetra`. It requires a Chromium-compatible
   browser runner, builds the wasm app with the compiler-owned loader, validates
   wasm imports, reads back browser canvas RGBA pixels, records browser input
   cases, rejects Node-only promotion, and keeps `no user JavaScript app logic`
@@ -329,7 +329,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
   `surface-linux-x64-real-window-minimal-toolkit-smoke.sh`, and
   `surface-wasm32-web-browser-canvas-minimal-toolkit-smoke.sh` write and
   validate the experimental minimal reusable widget toolkit milestone for
-  `examples/surface/toolkit/surface_toolkit_form.tetra`. Reports keep `component_tree` and
+  `examples/apps/surface/toolkit/surface_toolkit_form.tetra`. Reports keep `component_tree` and
   `component_tree_api` evidence and add
   `toolkit.schema = tetra.surface.toolkit.v1` with
   `toolkit_level = minimal-widgets-v1`, `module = lib.core.widgets`,
@@ -346,7 +346,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
   `surface-linux-x64-real-window-toolkit-reuse-smoke.sh`, and
   `surface-wasm32-web-browser-canvas-toolkit-reuse-smoke.sh` write and
   validate the experimental toolkit-reuse-v1 milestone for
-  `examples/surface/toolkit/surface_toolkit_settings.tetra`. Reports keep `component_tree` and
+  `examples/apps/surface/toolkit/surface_toolkit_settings.tetra`. Reports keep `component_tree` and
   `component_tree_api` evidence and extend `toolkit.schema =
   tetra.surface.toolkit.v1` with `toolkit_level = toolkit-reuse-v1`,
   `reuse_level = multi-form-widget-reuse-v1`, both toolkit example sources,
@@ -364,7 +364,7 @@ writer, an isolated presenter fixture, build artifacts, and standalone Node are 
   `surface-linux-x64-real-window-accessibility-metadata-smoke.sh`, and
   `surface-wasm32-web-browser-canvas-accessibility-metadata-smoke.sh` write and
   validate the experimental accessibility metadata tree milestone for
-  `examples/surface/toolkit/surface_accessibility_settings.tetra`. Reports keep
+  `examples/apps/surface/toolkit/surface_accessibility_settings.tetra`. Reports keep
   `component_tree`, `component_tree_api`, and `toolkit` evidence and add
   `accessibility_tree.schema = tetra.surface.accessibility-tree.v1` with
   `accessibility_level = metadata-tree-v1`, `module = lib.core.accessibility`,

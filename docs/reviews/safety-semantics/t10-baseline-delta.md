@@ -20,13 +20,13 @@ TOBJ contract digest regression.
 
 The SSC-T10 focused acceptance surface passed after the production commit:
 
-- **Command:** `go test -buildvcs=false ./compiler/internal/format/tobj -count=20`
+- **Command:** `go test -buildvcs=false ./compiler/ir/format/tobj -count=20`
   - **Result:** PASS
 
 - **Command:**:
 
 ```sh
-go test -buildvcs=false ./compiler/internal/buildlink/... -run 'TOBJ\|Object\|Contract\|Digest\|'\
+go test -buildvcs=false ./compiler/driver/buildlink/... -run 'TOBJ\|Object\|Contract\|Digest\|'\
 'Link\|Symbol\|Interface' -count=20
 ```
   - **Result:** PASS
@@ -39,7 +39,7 @@ go test -buildvcs=false ./compiler/... -run 'TOBJ\|Object\|ContractDigest\|Contr
 ```
   - **Result:** PASS
 
-- **Command:** `go test -buildvcs=false ./compiler/internal/t4iface -count=10`
+- **Command:** `go test -buildvcs=false ./compiler/sema/t4iface -count=10`
   - **Result:** PASS
 
 - **Command:**:
@@ -50,7 +50,7 @@ go test -buildvcs=false ./compiler/... -run 'Interface\|T4I\|Contract\|FunctionC
 ```
   - **Result:** PASS
 
-- **Command:** `go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json`
+- **Command:** `go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json`
   - **Result:** PASS
 
 - **Command:** `git diff --check`
@@ -96,7 +96,7 @@ focused TOBJ/buildlink/object digest tests passed repeatedly.
   - **Reason and follow-up phase:** Same T09 inherited broad failure class. Follow-up: flow fixed
     point phase.
 
-- **Package/test class:** `compiler/internal/lower` / `TestVerifyProgramAcceptsLoweredControlFlow`
+- **Package/test class:** `compiler/ir/lower` / `TestVerifyProgramAcceptsLoweredControlFlow`
   - **T10 result:** `line 10:5: flow fixed point did not converge`
   - **Classification:** inherited_baseline_failure
   - **Reason and follow-up phase:** Same T09 inherited broad failure class. Follow-up: flow fixed

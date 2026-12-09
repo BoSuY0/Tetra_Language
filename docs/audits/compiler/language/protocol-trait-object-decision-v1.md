@@ -101,10 +101,10 @@ GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler -run
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/tests/semantics -run
 'ProtocolConformance|GenericFunctionProtocolBound|Plan250ProtocolConformance|FeatureRegistry'
 -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/opt -run
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/opt/passes -run
 'InliningSpecialization|SpecializationMachineCode' -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/verify-docs --manifest
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo verify-docs --manifest
 docs/generated/manifest.json
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/validate-manifest --manifest
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go run ./tools/cmd/repo validate-manifest --manifest
 docs/generated/manifest.json
 ```

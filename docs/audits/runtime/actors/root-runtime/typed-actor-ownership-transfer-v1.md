@@ -4,7 +4,7 @@ Status: P18.1 bounded evidence slice for the Ideal Master Plan.
 
 ## Summary
 
-`compiler/internal/actorsafety.TypedActorOwnershipTransferCoverage()` emits
+`compiler/runtime/actorsafety.TypedActorOwnershipTransferCoverage()` emits
 schema `tetra.actors.ownership_transfer.v1`. The coverage report ties existing
 typed actor sendability checks, new PLIR moved facts, typed mailbox model
 evidence, actor-transfer explain reports, and stress diagnostics into one
@@ -82,7 +82,7 @@ Status: `implemented_narrow`
 Evidence:
 
 - `TestBorrowedActorSendRejectedUnlessCopied`
-- `compiler/internal/buildreports/actor_transfer.go::actorTransferRowForPayload`
+- `compiler/driver/buildreports/actor_transfer.go::actorTransferRowForPayload`
 - `TestOwnedRegionMessageMovesZeroCopyAndBorrowedPayloadRequiresCopy`
 
 Boundary:
@@ -156,8 +156,8 @@ Status: `implemented_narrow`
 
 Evidence:
 
-- `compiler/internal/buildreports/actor_transfer.go::BuildActorTransferReport`
-- `compiler/internal/buildreports/actor_transfer.go::actorTransferRowForPayload`
+- `compiler/driver/buildreports/actor_transfer.go::BuildActorTransferReport`
+- `compiler/driver/buildreports/actor_transfer.go::actorTransferRowForPayload`
 - `TestActorsTypedMessagesOwnedRegionSliceMoveExplainReport`
 - `TestActorsTypedMailboxExplainReportIncludesMetadataAndCopyMove`
 
@@ -193,7 +193,7 @@ cross-thread race proof.
 - missing use-after-move stress diagnostics;
 - missing distributed zero-copy and runtime-behavior non-claims.
 
-`compiler/internal/plir.VerifyFunction()` now rejects fake moved facts that
+`compiler/ir/plir.VerifyFunction()` now rejects fake moved facts that
 lack value/source/reason evidence or try to mark borrowed values as moved.
 
 ## Non-Claims

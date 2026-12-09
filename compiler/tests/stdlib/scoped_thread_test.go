@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 	"tetra_language/internal/evidencestop"
 )
 
@@ -21,7 +21,7 @@ func TestNativeScopedThreads(t *testing.T) {
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" || runtime.NumCPU() < 2 {
 		t.Skip("needs Linux x86-64 with two available CPUs")
 	}
-	entry := testkit.RepoPath(t, "examples", "stdlib", "scoped_threads.tetra")
+	entry := testkit.RepoPath(t, "examples", "cli", "stdlib", "scoped_threads.tetra")
 	for _, lane := range []string{"normal", "optimized"} {
 		t.Run(lane, func(t *testing.T) {
 			program := filepath.Join(t.TempDir(), "fixture")
@@ -155,7 +155,7 @@ func main() -> Int uses alloc, mem, tasks:
 }
 
 func TestNativeScopedThreadsRequireParallelBuiltin(t *testing.T) {
-	entry := testkit.RepoPath(t, "examples", "stdlib", "scoped_threads.tetra")
+	entry := testkit.RepoPath(t, "examples", "cli", "stdlib", "scoped_threads.tetra")
 	for _, check := range []struct {
 		name, want string
 		workers    int

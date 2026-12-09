@@ -9,11 +9,11 @@ import (
 
 func TestReleaseV10WebSmokeWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	root := repoRoot(t)
-	versionedPath := filepath.Join(root, "scripts", "release", "v1_0", "web-smoke.sh")
+	versionedPath := filepath.Join(root, "scripts", "release", "web-smoke.sh")
 	assertLegacyFileRemoved(
 		t,
 		"scripts/release_v1_0_web_smoke.sh",
-		"scripts/release/v1_0/web-smoke.sh directly",
+		"scripts/release/web-smoke.sh directly",
 	)
 	raw, err := os.ReadFile(versionedPath)
 	if err != nil {
@@ -21,33 +21,33 @@ func TestReleaseV10WebSmokeWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"Usage: bash scripts/release/v1_0/web-smoke.sh",
-		`go run ./tools/cmd/validate-web-ui-smoke --report "$report_path"`,
+		"Usage: bash scripts/release/web-smoke.sh",
+		`go run ./tools/cmd/repo validate-web-ui-smoke --report "$report_path"`,
 		`status="blocked"`,
 		`blocker="headless browser command failed: ${browser_runner}"`,
 	} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("scripts/release/v1_0/web-smoke.sh missing %q", want)
+			t.Fatalf("scripts/release/web-smoke.sh missing %q", want)
 		}
 	}
 	assertNoLegacyMention(
 		t,
 		text,
 		"scripts/release_v1_0_web_smoke.sh",
-		"scripts/release/v1_0/web-smoke.sh",
+		"scripts/release/web-smoke.sh",
 	)
 }
 
 func TestReleaseV10WebSmokeScriptValidatesReportBeforeExit(t *testing.T) {
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "web-smoke.sh"),
 	)
 	if err != nil {
 		t.Fatalf("read web smoke script: %v", err)
 	}
 	text := string(raw)
 	for _, want := range []string{
-		`go run ./tools/cmd/validate-web-ui-smoke --report "$report_path"`,
+		`go run ./tools/cmd/repo validate-web-ui-smoke --report "$report_path"`,
 		`status="blocked"`,
 		`blocker="headless browser command failed: ${browser_runner}"`,
 	} {
@@ -59,7 +59,7 @@ func TestReleaseV10WebSmokeScriptValidatesReportBeforeExit(t *testing.T) {
 
 func TestReleaseV10WebSmokeScriptCapturesUISchemaEvidence(t *testing.T) {
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "web-smoke.sh"),
 	)
 	if err != nil {
 		t.Fatalf("read web smoke script: %v", err)
@@ -80,7 +80,7 @@ func TestReleaseV10WebSmokeScriptCapturesUISchemaEvidence(t *testing.T) {
 
 func TestReleaseV10WebSmokeScriptCapturesRuntimeSignals(t *testing.T) {
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "web-smoke.sh"),
 	)
 	if err != nil {
 		t.Fatalf("read web smoke script: %v", err)
@@ -103,7 +103,7 @@ func TestReleaseV10WebSmokeScriptCapturesRuntimeSignals(t *testing.T) {
 
 func TestReleaseV10WebSmokeScriptWritesUTCGeneratedAt(t *testing.T) {
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "web-smoke.sh"),
 	)
 	if err != nil {
 		t.Fatalf("read web smoke script: %v", err)
@@ -119,7 +119,7 @@ func TestReleaseV10WebSmokeScriptWritesUTCGeneratedAt(t *testing.T) {
 
 func TestReleaseV10WebSmokeScript_bindHTTPServerToLoopback(t *testing.T) {
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "web-smoke.sh"),
 	)
 	if err != nil {
 		t.Fatalf("read web smoke script: %v", err)
@@ -133,7 +133,7 @@ func TestReleaseV10WebSmokeScript_bindHTTPServerToLoopback(t *testing.T) {
 
 func TestReleaseV10WebSmokeScriptUsesEphemeralPortAndTrapCleanup(t *testing.T) {
 	raw, err := os.ReadFile(
-		filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke.sh"),
+		filepath.Join(repoRoot(t), "scripts", "release", "web-smoke.sh"),
 	)
 	if err != nil {
 		t.Fatalf("read web smoke script: %v", err)
@@ -369,8 +369,8 @@ func Test_release_v1_0_web_smokeRejectsMissingPythonBeforeBrowserPhase(t *testin
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	writeReleaseV10WebSmokeUIBuildTetra(t, root)
-	sourcePath := filepath.Join("examples", "ui", "ui_web_smoke.tetra")
-	if err := os.MkdirAll(filepath.Join(root, "examples", "ui"), 0o755); err != nil {
+	sourcePath := filepath.Join("examples", "apps", "ui", "ui_web_smoke.tetra")
+	if err := os.MkdirAll(filepath.Join(root, "examples", "apps", "ui"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
@@ -427,7 +427,7 @@ func Test_release_v1_0_web_smokeValidateWASMImportsFailureWritesStructuredFailRe
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	if err := os.WriteFile(filepath.Join(root, "bin", "go"), []byte(`#!/bin/sh
-if [ "${1:-}" = "run" ] && [ "${2:-}" = "./tools/cmd/validate-wasm-imports" ]; then
+if [ "${1:-}" = "run" ] && [ "${2:-}" = "./tools/internal/repocmd/validate-wasm-imports" ]; then
   echo "validate-wasm-imports: disallowed import tetra_web_v0.4.0.fetch" >&2
   exit 1
 fi
@@ -478,7 +478,7 @@ if [ "${1:-}" = "smoke" ]; then
   "cases": [
     {
       "name": "ui_web_smoke",
-      "src_path": "examples/ui/ui_web_smoke.tetra",
+      "src_path": "examples/apps/ui/ui_web_smoke.tetra",
       "target_group": "wasm",
       "expected_exit": 0
     }

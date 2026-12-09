@@ -18,8 +18,8 @@ unless the new `FunctionTempRegionLowering` option is explicitly enabled in lowe
 - Rule: function-temp region ABI has explicit IR instructions.
   - Instructions: enter/reset and region make-slice.
   - Evidence:
-    - `compiler/internal/ir/ir.go`
-    - `compiler/internal/lower/lower_core.go`
+    - `compiler/ir/model/ir.go`
+    - `compiler/ir/lower/lower_core.go`
 - Rule: planner can report `ActualLoweringStorage=Region`.
   - Scope: bounded function-local temporary copies with region lowering enabled.
   - Evidence: `TestPlannerReportsActualFunctionTempRegionLoweringWhenEnabled`
@@ -42,15 +42,15 @@ unless the new `FunctionTempRegionLowering` option is explicitly enabled in lowe
 
 ## Code Changes
 
-- `compiler/internal/ir/ir.go` adds `IRRegionEnter`, `IRRegionMakeSliceU8`, `IRRegionMakeSliceU16`,
+- `compiler/ir/model/ir.go` adds `IRRegionEnter`, `IRRegionMakeSliceU8`, `IRRegionMakeSliceU16`,
   `IRRegionMakeSliceI32`, and `IRRegionReset`.
-- `compiler/internal/allocplan/plan.go` adds `EnableRegionLowering` and reports
+- `compiler/ir/allocplan/plan.go` adds `EnableRegionLowering` and reports
   `function_temp_region_lowering` only when actual lowering is explicitly enabled.
-- `compiler/internal/lower/lower_core.go` adds `FunctionTempRegionLowering`, emits function-temp
+- `compiler/ir/lower/lower_core.go` adds `FunctionTempRegionLowering`, emits function-temp
   region IR for supported copy allocations, and inserts reset before return paths.
-- `compiler/internal/validation/validation.go` validates matching region IR, no escape, and
+- `compiler/ir/validation/validation.go` validates matching region IR, no escape, and
   reset-before-return dominance for function-temp region allocations.
-- `compiler/compiler_suite_test.go` adds report-row coverage for function-temp region summaries.
+- `compiler/driver/compiler_suite_test.go` adds report-row coverage for function-temp region summaries.
 
 ## Graphify Navigation Evidence
 
@@ -68,8 +68,8 @@ get_neighbors: .lowerStackCopyLet()
 shortest_path: FromPLIRWithOptions() -> ValidateAllocationLowering()
 ```
 
-The graph identified `compiler/internal/allocplan/plan.go`, `compiler/internal/lower/lower_core.go`,
-`compiler/internal/validation/validation.go`, `compiler/internal/ir/ir.go`, existing stack-copy
+The graph identified `compiler/ir/allocplan/plan.go`, `compiler/ir/lower/lower_core.go`,
+`compiler/ir/validation/validation.go`, `compiler/ir/model/ir.go`, existing stack-copy
 lowering tests, and allocation report tests as the relevant boundary.
 
 ## Verification Evidence
@@ -78,13 +78,13 @@ RED evidence:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go test ./compiler/internal/allocplan \
+  go test ./compiler/ir/allocplan \
   -run 'FunctionTempRegion|TemporaryCopyWhenEnabled' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go test ./compiler/internal/lower \
+  go test ./compiler/ir/lower \
   -run 'FunctionTempRegionCopy' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go test ./compiler/internal/validation \
+  go test ./compiler/ir/validation \
   -run 'FunctionTempRegion' -count=1
 ```
 
@@ -100,9 +100,9 @@ REGION_RUN="$REGION_RUN|BudgetChargeModelIsExplicit"
 REGION_RUN="$REGION_RUN|WrapAllocationPlanReportV2IncludesFunctionTempRegionSummary"
 
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test \
-  ./compiler/internal/allocplan \
-  ./compiler/internal/lower \
-  ./compiler/internal/validation \
+  ./compiler/ir/allocplan \
+  ./compiler/ir/lower \
+  ./compiler/ir/validation \
   ./compiler \
   -run "$REGION_RUN" -count=1
 ```
@@ -112,20 +112,20 @@ Result: pass.
 Relevant package evidence:
 
 ```bash
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/allocplan -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/lower -count=1
-GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/internal/validation -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/ir/allocplan -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/ir/lower -count=1
+GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test ./compiler/ir/validation -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
   go test ./compiler -run 'Allocation|Reports|Explain' -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test \
-  ./compiler/internal/backend/x64core \
-  ./compiler/internal/backend/x64abi \
-  ./compiler/internal/backend/linux_x86 \
-  ./compiler/internal/backend/wasm32_wasi \
-  ./compiler/internal/backend/wasm32_web \
+  ./compiler/codegen/backend/x64core \
+  ./compiler/codegen/backend/x64abi \
+  ./compiler/codegen/backend/linux_x86 \
+  ./compiler/codegen/backend/wasm32_wasi \
+  ./compiler/codegen/backend/wasm32_web \
   -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go test ./compiler/internal/ir ./compiler/internal/runtimeabi -count=1
+  go test ./compiler/ir/model ./compiler/runtime/runtimeabi -count=1
 ```
 
 Result: pass.
@@ -134,21 +134,21 @@ Final hygiene evidence:
 
 ```bash
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan go test \
-  ./compiler/internal/allocplan \
-  ./compiler/internal/lower \
-  ./compiler/internal/validation \
-  ./compiler/internal/runtimeabi \
-  ./compiler/internal/backend/x64core \
-  ./compiler/internal/backend/x64abi \
-  ./compiler/internal/backend/linux_x86 \
-  ./compiler/internal/backend/wasm32_wasi \
-  ./compiler/internal/backend/wasm32_web \
+  ./compiler/ir/allocplan \
+  ./compiler/ir/lower \
+  ./compiler/ir/validation \
+  ./compiler/runtime/runtimeabi \
+  ./compiler/codegen/backend/x64core \
+  ./compiler/codegen/backend/x64abi \
+  ./compiler/codegen/backend/linux_x86 \
+  ./compiler/codegen/backend/wasm32_wasi \
+  ./compiler/codegen/backend/wasm32_web \
   ./compiler \
   -count=1
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go run ./tools/cmd/verify-docs --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
 GOCACHE=$(pwd)/.cache/go-build-ideal-plan \
-  go run ./tools/cmd/validate-manifest --manifest docs/generated/manifest.json
+  go run ./tools/cmd/repo validate-manifest --manifest docs/generated/manifest.json
 git diff --check
 graphify update .
 ```
@@ -162,16 +162,16 @@ rg -n '[[:blank:]]$' \
   GOAL.md PLAN.md ATTEMPTS.md NOTES.md CONTROL.md \
   reports/implicit-region-lowering-readiness-v1/closure.md \
   docs/audits/memory/ram-raw/implicit-region-lowering-readiness-v1.md \
-  compiler/internal/ir/ir.go \
-  compiler/internal/allocplan/plan.go \
-  compiler/internal/allocplan/plan_test.go \
-  compiler/internal/lower/lower_core.go \
-  compiler/internal/lower/lower_core.go \
-  compiler/internal/lower/lower_suite_test.go \
-  compiler/internal/lower/lower_suite_test.go \
-  compiler/internal/validation/validation.go \
-  compiler/internal/validation/validation_test.go \
-  compiler/compiler_suite_test.go \
+  compiler/ir/model/ir.go \
+  compiler/ir/allocplan/plan.go \
+  compiler/ir/allocplan/plan_test.go \
+  compiler/ir/lower/lower_core.go \
+  compiler/ir/lower/lower_core.go \
+  compiler/ir/lower/lower_suite_test.go \
+  compiler/ir/lower/lower_suite_test.go \
+  compiler/ir/validation/validation.go \
+  compiler/ir/validation/validation_test.go \
+  compiler/driver/compiler_suite_test.go \
   docs/generated/manifest.json
 rg -n \
   -e 'tetra_surface_release_promotion_v1_full_plan' \

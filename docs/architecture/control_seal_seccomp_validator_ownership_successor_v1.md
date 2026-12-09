@@ -13,7 +13,7 @@ This decision succeeds
 It changes task ownership for only these existing files:
 
 - `docs/contracts/release/seccomp-policy-template.v3.schema.json`
-- `scripts/release/v1_0/verify-seccomp-program-v2.py`
+- `scripts/release/verify-seccomp-program-v2.py`
 
 `V1-041P` remains the immutable baseline producer. `V1-042S` becomes the
 next exact owner. Each path is an implementation-phase `existing_modify`
@@ -75,7 +75,7 @@ status=ACTIVE_NORMATIVE_SUCCESSOR
 owner=V1-100
 baseline_producer=V1-041P
 active_output_owner=V1-042S
-owned_exact=docs/contracts/release/seccomp-policy-template.v3.schema.json,scripts/release/v1_0/verify-seccomp-program-v2.py
+owned_exact=docs/contracts/release/seccomp-policy-template.v3.schema.json,scripts/release/verify-seccomp-program-v2.py
 path_role=existing_modify
 path_access=read_write
 producer_closure=V1-041P,V1-042S

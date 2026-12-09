@@ -84,7 +84,7 @@ Command records:
   `reports/actor-final-production/P07/actor-runtime-foundation-linux-x64-gate-final.log`.
 - Command:
   ```sh
-  go run -buildvcs=false ./tools/cmd/validate-actor-runtime-foundation \
+  go run -buildvcs=false ./tools/cmd/repo validate-actor-runtime-foundation \
     --report-dir reports/actor-final-production/foundation-gate \
     --current-git-head $(git rev-parse --verify HEAD)
   ```
@@ -101,9 +101,9 @@ Command records:
   ```sh
   go test -race -buildvcs=false \
     ./cli/internal/actornet \
-    ./compiler/internal/actorsrt \
-    ./compiler/internal/parallelrt \
-    ./compiler/internal/actorsafety \
+    ./compiler/runtime/actorsrt \
+    ./compiler/runtime/parallelrt \
+    ./compiler/runtime/actorsafety \
     -count=1
   ```
   Status: PASS.
@@ -132,21 +132,21 @@ Command records:
   Evidence: `reports/actor-final-production/P09/workflow-proof-focused.log`.
 - Command:
   ```sh
-  go run -buildvcs=false ./tools/cmd/gen-manifest \
+  go run -buildvcs=false ./tools/cmd/repo gen-manifest \
     -o docs/generated/manifest.json
   ```
   Status: PASS.
   Evidence: `reports/actor-final-production/P10/gen-manifest.log`.
 - Command:
   ```sh
-  go run -buildvcs=false ./tools/cmd/validate-manifest \
+  go run -buildvcs=false ./tools/cmd/repo validate-manifest \
     --manifest docs/generated/manifest.json
   ```
   Status: PASS.
   Evidence: `reports/actor-final-production/P10/validate-manifest.log`.
 - Command:
   ```sh
-  go run -buildvcs=false ./tools/cmd/verify-docs \
+  go run -buildvcs=false ./tools/cmd/repo verify-docs \
     --manifest docs/generated/manifest.json
   ```
   Status: PASS.

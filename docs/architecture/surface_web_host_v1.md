@@ -22,16 +22,16 @@ promotion evidence.
 
 - `compiler/target/target.go`:
   `6d23346da0a10730cfe03f3a3472a1542af843e6f2df68b79e892f3b984a8878`.
-- `examples/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`:
+- `examples/apps/surface/morph_flagship/surface_morph_rendered_studio_shell.tetra`:
   `bd28f148476b12b6daadb3e8956417f42d45396f9dd685b78d0ce8fd5ad0b976`.
 External source root:
 `/home/tetra/.codex/worktrees/Tetra_Language/codex-surface-2`
 
 - External relative path:
-  `compiler/internal/backend/wasm32_web/surface_host_v2.go`;
+  `compiler/codegen/backend/wasm32_web/surface_host.go`;
   SHA-256: 46315cc63f0a69ed21c537df010582f17ab14d6d4754a65063a5df1e879d3297
 - External relative path:
-  `compiler/internal/backend/wasm32_web/surface_webgpu_real_test.go`;
+  `compiler/codegen/backend/wasm32_web/surface_webgpu_real_test.go`;
   SHA-256: 01ad9af784c144a6b0673dbcf9a1b1706befed7f782d59bd15e1286ec7ddebc9
 
 The current Web code emits JavaScript around Wasm and has WebGPU tests, while

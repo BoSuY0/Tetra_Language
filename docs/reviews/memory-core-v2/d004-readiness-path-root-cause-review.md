@@ -3,7 +3,7 @@ reviewed_commit: 30f1f7bd71c1972bc37ef937ee913ade3b3cbb80
 ci_run_id: push 28020556066; pull_request 28020557965
 
 failing_test:
-`tetra_language/tools/cmd/validate-v0-4-readiness.`<!--
+`tetra_language/tools/internal/repocmd/validate-v0-4-readiness.`<!--
 -->`TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape`
 
 process_cwd:
@@ -47,12 +47,12 @@ Local filesystem stat is `mode=644 type=regular file size=7381`, and opening the
 succeeds.
 
 file_exists_in_fixture: no. `TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape` creates
-fixture files for `tools/cmd/native-ui-runtime-smoke/main.go`,
+fixture files for `tools/internal/repocmd/native-ui-runtime-smoke/main.go`,
 `tools/validators/nativeui/report.go`, `docs/spec/core/current_supported_surface.md`,
 `docs/spec/ui/ui_v0.4.0.md`, and `reports/v0.4.0/native-ui-linux-x64.json`, but not
 `docs/user/surface/wasm_ui_guide.md`.
 
-file_exists_in_nested_fixture: no. Searching under `tools/cmd/validate-v0-4-readiness` finds no
+file_exists_in_nested_fixture: no. Searching under `tools/internal/repocmd/validate-v0-4-readiness` finds no
 nested `docs/user/surface/wasm_ui_guide.md`; the only matching non-report checkout path is
 `./docs/user/surface/wasm_ui_guide.md`.
 
@@ -133,8 +133,8 @@ in `TestValidateReadinessAcceptsNativeUIRuntimeEvidenceShape`.
 regression_test: run:
 
 ```sh
-go test ./tools/cmd/validate-v0-4-readiness -run '^TestValidateReadinessAcceptsNativeUIRuntimeE'\
-'videnceShape$' -count=1`, then rerun the broader `go test ./tools/cmd/validate-v0-4-readiness \
+go test ./tools/internal/repocmd/validate-v0-4-readiness -run '^TestValidateReadinessAcceptsNativeUIRuntimeE'\
+'videnceShape$' -count=1`, then rerun the broader `go test ./tools/internal/repocmd/validate-v0-4-readiness \
   -count=1
 ```
 
@@ -170,7 +170,7 @@ regression_tests:
 Command:
 
   ```sh
-  go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run '^TestValidateReadinessAccepts'\
+  go test -buildvcs=false ./tools/internal/repocmd/validate-v0-4-readiness -run '^TestValidateReadinessAccepts'\
   'NativeUIRuntimeEvidenceShape$' -count=100 -v
   ```
   failed with an outside-repository `TMPDIR`.
@@ -178,12 +178,12 @@ Command:
 Command:
 
   ```sh
-  go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -run '^TestValidateReadinessAccepts'\
+  go test -buildvcs=false ./tools/internal/repocmd/validate-v0-4-readiness -run '^TestValidateReadinessAccepts'\
   'NativeUIRuntimeEvidenceShape$' -count=100 -v
   ```
   passed with an outside-repository `TMPDIR`.
 - GREEN:
-  `go test -buildvcs=false ./tools/cmd/validate-v0-4-readiness -count=50 -v`
+  `go test -buildvcs=false ./tools/internal/repocmd/validate-v0-4-readiness -count=50 -v`
   passed with an outside-repository `TMPDIR`.
 
 merge_recommendation: pending full local validation and new exact-HEAD CI; do

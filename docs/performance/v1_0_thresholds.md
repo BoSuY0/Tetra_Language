@@ -15,7 +15,7 @@ The JSON evidence is deterministic by policy:
 go test ./compiler/... \
   -bench='Benchmark(CompileRepresentativeExamples|FormatRepresentativeSources|'\
 'GenerateAPIDocsDogfoodProjects|BinarySizeBaselines)' -run '^$' -count=5
-bash scripts/release/v1_0/binary-size.sh --report docs/generated/v1_0/binary-size-thresholds.json
+bash scripts/release/binary-size.sh --report docs/generated/v1_0/binary-size-thresholds.json
 ```
 
 ## Thresholds
@@ -58,7 +58,7 @@ The current release artifact is
 `docs/generated/v1_0/performance-regression.md`. Validate the JSON shape with:
 
 ```sh
-go run ./tools/cmd/validate-performance-report --report \
+go run ./tools/cmd/repo validate-performance-report --report \
   docs/generated/v1_0/performance-regression.json
 ```
 

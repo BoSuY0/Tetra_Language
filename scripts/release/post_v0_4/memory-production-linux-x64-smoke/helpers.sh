@@ -131,7 +131,7 @@ PY
 {
   "schema": "tetra.island.proof.v1",
   "producer": "tools/validators/islandproof/release-fixture",
-  "producer_command": "go run ./tools/cmd/validate-island-proof",
+  "producer_command": "go run ./tools/cmd/repo validate-island-proof",
   "git_head": "$git_head",
   "generated_at": "$generated_at",
   "proofs": [

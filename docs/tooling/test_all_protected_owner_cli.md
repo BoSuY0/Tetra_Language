@@ -45,7 +45,7 @@ The top-level policy has `schema`, `verifier`, `current` and `candidate`.
   `invocation_sha256`, `applicability_sha256`, and, when applicable, `family_id` and
   `exception_sha256`.
 
-[identity-fields]: ../../tools/cmd/validate-test-all-summary/protected_v3_wire.go
+[identity-fields]: ../../tools/internal/repocmd/validate-test-all-summary/protected_wire.go
 
 The policy, scratch, current owner, and candidate owner directories must be
 disjoint, canonical absolute directories of mode 0700 owned by the invoking

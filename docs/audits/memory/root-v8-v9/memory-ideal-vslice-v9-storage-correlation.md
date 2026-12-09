@@ -55,7 +55,7 @@ performance evidence, or a "Memory 100%" claim.
   or actual lowering storage uses trusted stack, register, region,
   function-temp region, explicit island, task-region, actor-move-region, or
   non-empty eliminated storage without the required proof state.
-- `compiler/internal/memoryfacts` and `ValidateReport` reject heap or
+- `compiler/ir/memoryfacts` and `ValidateReport` reject heap or
   conservative trusted-storage fallbacks without a reviewable `reason`; report
   schema validation already requires `source_fact_id`.
 - `validate-memory-correlation` recognizes exactly the four

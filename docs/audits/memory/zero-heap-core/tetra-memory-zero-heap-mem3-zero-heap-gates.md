@@ -139,7 +139,7 @@ graphify update .
 Failed outside MEM-3 scope:
 
 ```sh
-GOCACHE=$(pwd)/.cache/go-build-zero-heap-docs go run ./tools/cmd/verify-docs --manifest \
+GOCACHE=$(pwd)/.cache/go-build-zero-heap-docs go run ./tools/cmd/repo verify-docs --manifest \
   docs/generated/manifest.json
 ```
 

@@ -68,9 +68,9 @@ Audited source SHA-256 values:
   `821b19f982c90bdca10cbc7b1e811b45b85018b7e4675228f58b23095910765e`;
 - `scripts/release/packages/build-release-archives.sh`:
   `8101abaa8a28ebfddc727ae64d86bde75e580f000dd35372004ad2c161c82895`;
-- `scripts/release/v1_0/security-review.sh`:
+- `scripts/release/security-review.sh`:
   `f7ac5066ca7d5891290d9bb0d0a96e5bd7ad6d5daed0e1f0f5c45c62c4611528`;
-- `scripts/release/v1_0/gate.sh`:
+- `scripts/release/gate.sh`:
   `3e66733c0bb4dd8d1736c2ff63d8cdb2223add828b2a9616f6e6b44d47d5059a`.
 
 The authoritative security input is the versioned 18-node, 37-edge graph in:

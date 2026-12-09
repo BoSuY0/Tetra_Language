@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	compiler "tetra_language/compiler"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestSurfaceAppLargeStateInitUpdateRunsThroughNativeABI(t *testing.T) {

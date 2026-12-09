@@ -53,13 +53,13 @@ record_step_json() {
 
 fuzz_inventory_roots=(
   "cli/cmd/tetra/testdata/fuzz"
-  "compiler/internal/frontend/testdata/fuzz"
-  "compiler/internal/httprt/testdata/fuzz"
-  "compiler/internal/jsonrt/testdata/fuzz"
-  "compiler/internal/linker/linkcore/testdata/fuzz"
-  "compiler/internal/pgrt/testdata/fuzz"
+  "compiler/frontend/syntax/testdata/fuzz"
+  "compiler/runtime/httprt/testdata/fuzz"
+  "compiler/runtime/jsonrt/testdata/fuzz"
+  "compiler/link/linker/linkcore/testdata/fuzz"
+  "compiler/runtime/pgrt/testdata/fuzz"
   "compiler/tests/fuzz/testdata/fuzz"
-  "tools/cmd/validate-manifest/testdata/fuzz"
+  "tools/internal/repocmd/validate-manifest/testdata/fuzz"
 )
 
 count_fuzz_file() {

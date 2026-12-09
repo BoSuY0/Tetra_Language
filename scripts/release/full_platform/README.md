@@ -11,9 +11,9 @@ reports are rejected by the validators.
 
 CI fan-in:
 
-- Run `go run ./tools/cmd/platform-ui-runtime-smoke --target windows-x64
+- Run `go run ./tools/cmd/repo platform-ui-runtime-smoke --target windows-x64
   --report windows-ui-runtime.json` on a real Windows amd64 runner.
-- Run `go run ./tools/cmd/platform-ui-runtime-smoke --target macos-x64
+- Run `go run ./tools/cmd/repo platform-ui-runtime-smoke --target macos-x64
   --report macos-ui-runtime.json` on a real macOS amd64 runner.
 - Pass those reports into the Linux aggregation gate with
   `TETRA_WINDOWS_UI_RUNTIME_REPORT=/path/windows-ui-runtime.json` and
@@ -24,7 +24,7 @@ Manual target-host evidence:
 - To prepare a request bundle with the exact commit, version, and target-host
   commands, run `bash scripts/release/full_platform/target-host-evidence-request.sh
   --out-dir reports/full-platform-ui-runtime/target-host-request`. The bundle is
-  validated by `go run ./tools/cmd/validate-target-host-evidence-request` but is
+  validated by `go run ./tools/cmd/repo validate-target-host-evidence-request` but is
   not runtime evidence; it is only a handoff for collecting real Windows/macOS
   reports from the same Git commit.
 - Check out the same Git commit on a real Windows amd64 host and run
@@ -52,7 +52,7 @@ Manual target-host evidence:
   `bash scripts/release/full_platform/actions-availability-preflight.sh
   --repo OWNER/REPO --branch BRANCH --report
   reports/full-platform-ui-runtime/actions-availability.json`, then
-  `go run ./tools/cmd/validate-actions-availability --report
+  `go run ./tools/cmd/repo validate-actions-availability --report
   reports/full-platform-ui-runtime/actions-availability.json`. This preflight
   must prove a job-backed successful Actions run with logs. This is not runtime evidence;
   zero jobs, missing logs, `startup_failure`, `BuildFailed`, or unavailable
@@ -65,7 +65,7 @@ Manual target-host evidence:
   `bash scripts/release/full_platform/github-actions-startup-diagnostic.sh
   --repo OWNER/REPO --branch BRANCH --canary-branch codex/actions-canary --report
   reports/full-platform-ui-runtime/github-actions-startup-blocker.json`, then
-  `go run ./tools/cmd/validate-actions-startup-blocker --report
+  `go run ./tools/cmd/repo validate-actions-startup-blocker --report
   reports/full-platform-ui-runtime/github-actions-startup-blocker.json`.
   This report records repository Actions permissions, self-hosted runner count,
   `billing_actions_status`, the latest branch startup failures, and a minimal

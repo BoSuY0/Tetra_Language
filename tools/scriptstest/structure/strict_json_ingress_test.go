@@ -38,8 +38,8 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 	trustedDecoderAllowlist := map[string]string{
 		"internal/strictjson/canonical.go":                 sharedCanonicalReason,
 		"compiler/runtimeobjecttrustgen/source_closure.go": goListStreamReason,
-		"compiler/internal/memoryfacts/report.go":          memoryfactsReason,
-		"compiler/internal/jsonrt/json.go": "runtime parser preflights full values " +
+		"compiler/ir/memoryfacts/report.go":                memoryfactsReason,
+		"compiler/runtime/jsonrt/json.go": "runtime parser preflights full values " +
 			"and separately parses validated number lexemes",
 		"internal/outputformat/outputformat.go": "semantic comparison preflights " +
 			"converted JSON before decoding with UseNumber",
@@ -47,11 +47,11 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 			"and validates encoding before tokenization",
 		"internal/toon/toon.go": "host normalization decodes only encoding/json " +
 			"output and validated number lexemes",
-		"tools/cmd/memory-fuzz-short/main.go":                          schemaSniffReason,
-		"tools/cmd/validate-artifact-hashes/main.go":                   schemaSniffReason,
-		"tools/cmd/validate-memory-fuzz-oracle/main.go":                schemaSniffReason,
-		"tools/cmd/validate-memory-production/main.go":                 schemaSniffReason,
-		"tools/cmd/validate-ram-contract-release/main.go":              schemaSniffReason,
+		"tools/internal/repocmd/memory-fuzz-short/main.go":             schemaSniffReason,
+		"tools/internal/repocmd/validate-artifact-hashes/main.go":      schemaSniffReason,
+		"tools/internal/repocmd/validate-memory-fuzz-oracle/main.go":   schemaSniffReason,
+		"tools/internal/repocmd/validate-memory-production/main.go":    schemaSniffReason,
+		"tools/internal/repocmd/validate-ram-contract-release/main.go": schemaSniffReason,
 		"tools/internal/v1roadmapexec/canonical/canonical.go":          v1KernelReason,
 		"tools/internal/v1roadmapexec/controller/mutation.go":          v1KernelReason,
 		"tools/internal/v1roadmapexec/enginea/main.go":                 v1KernelReason,
@@ -69,7 +69,7 @@ func TestProductionJSONIngressUsesSharedStrictDecoder(t *testing.T) {
 		"tools/internal/seccompc/normalize.go":                         seccompCompilerReason,
 	}
 	localStrictDecoderAllowlist := map[string]string{
-		"compiler/internal/memoryfacts/report.go":                 memoryfactsReason,
+		"compiler/ir/memoryfacts/report.go":                       memoryfactsReason,
 		"tools/internal/v1roadmapexec/controller/mutation.go":     v1KernelReason,
 		"tools/internal/v1roadmapexec/model/capacity_lease_v2.go": v1KernelReason,
 		"tools/internal/v1roadmapexec/proxy/channel_linux.go":     v1KernelReason,

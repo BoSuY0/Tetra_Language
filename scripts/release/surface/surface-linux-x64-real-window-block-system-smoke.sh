@@ -61,14 +61,14 @@ fi
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode linux-x64-real-window-block-system \
-  --source examples/surface/block_core/surface_block_system.tetra \
+  --source examples/apps/surface/block_core/surface_block_system.tetra \
   --report "$report_path"
-go run ./tools/cmd/validate-surface-block-report --report "$report_path"
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-block-report --report "$report_path"
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface linux-x64 real-window Block-system runtime smoke report: $report_path"
 echo "Surface linux-x64 real-window Block-system artifact hashes: $report_dir/artifact-hashes.json"

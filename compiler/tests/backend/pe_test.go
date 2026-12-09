@@ -11,8 +11,8 @@ import (
 
 	compiler "tetra_language/compiler"
 
-	"tetra_language/compiler/internal/format/pe"
-	"tetra_language/compiler/internal/testkit"
+	"tetra_language/compiler/link/format/pe"
+	"tetra_language/compiler/tests/testkit"
 )
 
 func TestBuildWindowsPEHeaders(t *testing.T) {
@@ -74,7 +74,7 @@ func TestBuildWindowsPEHeaders(t *testing.T) {
 }
 
 func TestWindowsNativeIOAndThreadImports(t *testing.T) {
-	src := testkit.RepoPath(t, "examples", "platforms", "windows_native.t4")
+	src := testkit.RepoPath(t, "examples", "cli", "platforms", "windows_native.t4")
 	path := filepath.Join(t.TempDir(), "windows-native.exe")
 	if err := compiler.BuildFile(src, path, "windows-x64"); err != nil {
 		t.Fatal(err)
@@ -134,7 +134,7 @@ func TestPEIslandsRejectWithoutCallABIV3Adapter(t *testing.T) {
 
 func TestBuildWindowsPEMmioRejectsWithoutCallABIV3Adapter(t *testing.T) {
 	tmp := t.TempDir()
-	srcPath := testkit.RepoPath(t, "examples", "memory", "raw", "mmio_smoke.tetra")
+	srcPath := testkit.RepoPath(t, "examples", "cli", "memory", "raw", "mmio_smoke.tetra")
 	if _, err := os.Stat(srcPath); err != nil {
 		t.Fatalf("missing example: %v", err)
 	}

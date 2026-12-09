@@ -12,26 +12,26 @@ go test ./compiler/... ./cli/... ./tools/... -run 'Fuzz|Property|Stress' -count=
 
 Coverage:
 
-- lexer/parser seed fuzzing in `compiler/internal/frontend`
+- lexer/parser seed fuzzing in `compiler/frontend/syntax`
 - formatter idempotence fuzzing in `compiler/tests/fuzz`
 - parser/checker/lowerer/IR verifier pipeline fuzzing in `compiler/tests/fuzz`
-- linker object fuzzing in `compiler/internal/linker/linkcore`
-- HTTP request-line parsing fuzzing in `compiler/internal/httprt`
-- JSON string escaping fuzzing in `compiler/internal/jsonrt`
+- linker object fuzzing in `compiler/link/linker/linkcore`
+- HTTP request-line parsing fuzzing in `compiler/runtime/httprt`
+- JSON string escaping fuzzing in `compiler/runtime/jsonrt`
 - strict RFC 8259 preflight and typed decoding in `internal/strictjson`
-- `ParseValueView` differential semantics in `compiler/internal/jsonrt`
+- `ParseValueView` differential semantics in `compiler/runtime/jsonrt`
 - TOON v3.3 decoding and ordered JSON parsing in `internal/toon`
-- PostgreSQL wire-frame parsing fuzzing in `compiler/internal/pgrt`
-- manifest parser fuzz and negative property checks in `tools/cmd/validate-manifest`
+- PostgreSQL wire-frame parsing fuzzing in `compiler/runtime/pgrt`
+- manifest parser fuzz and negative property checks in `tools/internal/repocmd/validate-manifest`
 - Eco capsule parser fuzzing in `cli/cmd/tetra`
 - bounded actor/task stress examples in `compiler`
 
 Memory Production Core v1 has a narrower oracle-backed Tier 1 smoke:
 
 ```sh
-GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mpc15-short go run ./tools/cmd/memory-fuzz-short \
+GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-mpc15-short go run ./tools/cmd/repo memory-fuzz-short \
   --tier=1 --report-dir reports/memory-fuzz-short/mpc15
-go run ./tools/cmd/validate-memory-fuzz-oracle --report \
+go run ./tools/cmd/repo validate-memory-fuzz-oracle --report \
   reports/memory-fuzz-short/mpc15/memory-fuzz-oracle.json
 ```
 
@@ -45,9 +45,9 @@ for the v0-v11 Memory Ideal chain:
 
 ```sh
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-oracle go run \
-  ./tools/cmd/memory-fuzz-short --tier=1 --report-dir reports/memory-fuzz-short/v12
+  ./tools/internal/repocmd/memory-fuzz-short --tier=1 --report-dir reports/memory-fuzz-short/v12
 GOTELEMETRY=off GOCACHE=$(pwd)/.cache/go-build-memory-v12-fuzz-validate go run \
-  ./tools/cmd/validate-memory-fuzz-oracle --report \
+  ./tools/internal/repocmd/validate-memory-fuzz-oracle --report \
   reports/memory-fuzz-short/v12/memory-fuzz-oracle.json
 ```
 
@@ -102,21 +102,21 @@ The underlying package commands are run one at a time so crashers are attributed
 to the right surface:
 
 ```sh
-go test ./compiler/internal/frontend -run '^$' -fuzz=FuzzLexer -fuzztime=10m
-go test ./compiler/internal/frontend -run '^$' -fuzz=FuzzParser -fuzztime=10m
+go test ./compiler/frontend/syntax -run '^$' -fuzz=FuzzLexer -fuzztime=10m
+go test ./compiler/frontend/syntax -run '^$' -fuzz=FuzzParser -fuzztime=10m
 go test ./compiler/tests/fuzz -run '^$' -fuzz=FuzzFormatSourceIdempotent -fuzztime=10m
 go test ./compiler/tests/fuzz -run '^$' -fuzz=FuzzLoweringPipelineVerifiesIR -fuzztime=10m
-go test ./compiler/internal/linker/linkcore -run '^$' -fuzz=. -fuzztime=10m
-go test ./compiler/internal/linker/linkcore -run '^$' -fuzz=FuzzLinkX64ObjectsDoesNotPanic \
+go test ./compiler/link/linker/linkcore -run '^$' -fuzz=. -fuzztime=10m
+go test ./compiler/link/linker/linkcore -run '^$' -fuzz=FuzzLinkX64ObjectsDoesNotPanic \
   -fuzztime=10m
-go test ./compiler/internal/httprt -run '^$' -fuzz=FuzzHTTPParseRequest -fuzztime=10m
-go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON -fuzztime=10m
+go test ./compiler/runtime/httprt -run '^$' -fuzz=FuzzHTTPParseRequest -fuzztime=10m
+go test ./compiler/runtime/jsonrt -run '^$' -fuzz=FuzzAppendStringProducesValidJSON -fuzztime=10m
 go test ./internal/strictjson -run '^$' -fuzz=FuzzStrictJSONValidate -fuzztime=10m -parallel=1
-go test ./compiler/internal/jsonrt -run '^$' -fuzz=FuzzParseValueView -fuzztime=10m -parallel=1
+go test ./compiler/runtime/jsonrt -run '^$' -fuzz=FuzzParseValueView -fuzztime=10m -parallel=1
 go test ./internal/toon -run '^$' -fuzz=FuzzConvertTOONToJSON -fuzztime=10m -parallel=1
 go test ./internal/toon -run '^$' -fuzz=FuzzOrderedJSONParser -fuzztime=10m -parallel=1
-go test ./compiler/internal/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic -fuzztime=10m
-go test ./tools/cmd/validate-manifest -run '^$' -fuzz=. -fuzztime=10m
+go test ./compiler/runtime/pgrt -run '^$' -fuzz=FuzzReadFrameDoesNotPanic -fuzztime=10m
+go test ./tools/internal/repocmd/validate-manifest -run '^$' -fuzz=. -fuzztime=10m
 go test ./cli/cmd/tetra -run '^$' -fuzz=FuzzParseCapsuleDoesNotPanic -fuzztime=10m
 ```
 

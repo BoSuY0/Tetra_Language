@@ -13,7 +13,7 @@ import (
 )
 
 func TestTypedEntryLedgerBoundary(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..", "compiler", "internal", "entryledger")
+	root := filepath.Join("..", "..", "..", "..", "compiler", "driver", "entryledger")
 	load := func(c build.Context, dir string) *typedPackage {
 		t.Helper()
 		entries, err := os.ReadDir(dir)

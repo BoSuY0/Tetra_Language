@@ -48,14 +48,14 @@ report_path="$report_dir/surface-linux-x64-release-accessibility.json"
 
 bash "$script_dir/runtime-evidence-unavailable.sh" \
   --mode linux-x64-release-accessibility \
-  --source examples/surface/release/surface_release_accessibility.tetra \
+  --source examples/apps/surface/release/surface_release_accessibility.tetra \
   --report "$report_path"
-go run ./tools/cmd/validate-surface-runtime --report "$report_path" --release surface-v1
-go run ./tools/cmd/validate-artifact-hashes \
+go run ./tools/cmd/repo validate-surface-runtime --report "$report_path" --release surface-v1
+go run ./tools/cmd/repo validate-artifact-hashes \
   --write \
   --root "$report_dir" \
   --out "$report_dir/artifact-hashes.json"
-go run ./tools/cmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface linux-x64 release accessibility runtime smoke report: $report_path"
 echo "Surface linux-x64 release accessibility artifact hashes: $report_dir/artifact-hashes.json"

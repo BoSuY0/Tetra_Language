@@ -2,7 +2,7 @@
 // compiler-owned runtime-object-trust closure to repository tools.
 package runtimeobjecttrustvalidate
 
-import internal "tetra_language/compiler/internal/runtimeobjecttrustvalidate"
+import internal "tetra_language/compiler/runtime/runtimeobjecttrustvalidate"
 
 // DetachedValidationV1 contains identities derived from one supplied runtime
 // trust inventory, link-evidence document, and final ELF image.
