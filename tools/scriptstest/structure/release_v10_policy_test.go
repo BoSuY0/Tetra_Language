@@ -12,8 +12,8 @@ func TestReleaseV10SmokeScriptsHaveDefaultReportPaths(t *testing.T) {
 		Path string
 		Want string
 	}{
-		{Path: "release/v1_0/wasi-smoke.sh", Want: `docs/generated/v1_0/wasi-smoke.json`},
-		{Path: "release/v1_0/web-smoke.sh", Want: `docs/generated/v1_0/web-ui-smoke.json`},
+		{Path: "release/wasi-smoke.sh", Want: `docs/generated/v1_0/wasi-smoke.json`},
+		{Path: "release/web-smoke.sh", Want: `docs/generated/v1_0/web-ui-smoke.json`},
 	} {
 		raw, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", script.Path))
 		if err != nil {

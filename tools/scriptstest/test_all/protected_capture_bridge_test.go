@@ -16,6 +16,7 @@ import (
 )
 
 func TestTestAllCaptureFeedsProtectedWrapperConsumer(t *testing.T) {
+	t.Parallel()
 	control := t.TempDir()
 	binary := filepath.Join(control, "consumer.test")
 	cmd := exec.Command("go", "test", "-p=2", "-c", "-o", binary,

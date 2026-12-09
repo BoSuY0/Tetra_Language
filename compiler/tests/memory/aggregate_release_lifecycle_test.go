@@ -11,10 +11,10 @@ import (
 )
 
 func TestAggregateReleaseLifecycleV1(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	parallelSoakV13(t)
 	for _, test := range []struct {
 		name, source, want string
 	}{
@@ -1755,6 +1755,7 @@ uses alloc, mem:
 `, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			parallelSoakV13(t)
 			var path string
 			var err error
 			if main, modules, found := strings.Cut(test.source, "-- "); found {

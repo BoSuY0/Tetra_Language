@@ -201,7 +201,16 @@ func TestTraceInputTarget(t *testing.T) {
 		if output, err := child.CombinedOutput(); err != nil || string(output) != "value\n" {
 			t.Fatalf("child-created inputs: %s, %v", output, err)
 		}
-		listener, err := net.Listen("unix", filepath.Join(createdDir, "s"))
+		// A worktree's absolute path can exceed sockaddr_un.sun_path.
+		cwd, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		socket, err := filepath.Rel(cwd, filepath.Join(createdDir, "s"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		listener, err := net.Listen("unix", socket)
 		if err != nil {
 			t.Fatal(err)
 		}

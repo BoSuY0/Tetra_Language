@@ -296,6 +296,7 @@ func asyncAuthorityWantV3(t *testing.T, err error, want string) {
 // targets its closed C definer reaches the same-image join, which refuses:
 // C's closed set has no async leaf role. Prepare never uses C's permit.
 func TestAsyncAuthorityPermitV4JoinRefusesUnplacedLeafWithoutUsingC(t *testing.T) {
+	t.Parallel()
 	fixture := newAsyncAuthorityFixtureV3(t)
 	if len(fixture.binding.PatchesV3()) != len(fixture.origin.ObjectV3().Relocs) {
 		t.Fatal("binding does not patch every leaf edge")
@@ -315,6 +316,7 @@ func TestAsyncAuthorityPermitV4JoinRefusesUnplacedLeafWithoutUsingC(t *testing.T
 }
 
 func TestAsyncAuthorityPermitV4DeniesEveryForeignInput(t *testing.T) {
+	t.Parallel()
 	fixture := newAsyncAuthorityFixtureV3(t)
 	mutateCode := func(object *tobj.Object) func() {
 		at := taskAuthorityFreeCodeByteForTestV4(t, object)
@@ -430,6 +432,7 @@ func asyncAuthorityErasedV3(t *testing.T, permit *asyncAuthorityPermitV3) {
 }
 
 func TestAsyncAuthorityPermitV4ConsumesCPermitExactlyOnce(t *testing.T) {
+	t.Parallel()
 	fixture := newAsyncAuthorityFixtureV3(t)
 	permit := readyAsyncAuthorityPermitForTestV3(fixture)
 	grant, err := permit.consumeV3(fixture.c.input, fixture.binding)
@@ -451,6 +454,7 @@ func TestAsyncAuthorityPermitV4ConsumesCPermitExactlyOnce(t *testing.T) {
 }
 
 func TestAsyncAuthorityPermitV4ConsumeErasesBothOnForeignUse(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		mutate func(*asyncAuthorityFixtureV3) (TaskAuthorityFinalInputV4, *AsyncSourceCodeBindingV3)
@@ -598,6 +602,7 @@ func asyncAuthorityCErasedV5(t *testing.T, permit *TaskAuthorityFinalPermitV5) {
 // One sixteen-object image yields one C v5 permit, which yields one async
 // permit; its one use uses C once and erases both.
 func TestAsyncAuthorityPermitV5PositiveSameImage(t *testing.T) {
+	t.Parallel()
 	fixture := newAsyncAuthorityFixtureV5(t)
 	image := fixture.c.input.Base.Image
 	if !bytes.Equal(fixture.binding.code, image.Text) {
@@ -648,6 +653,7 @@ func TestAsyncAuthorityPermitV5PositiveSameImage(t *testing.T) {
 }
 
 func TestAsyncAuthorityPermitV5DeniesEveryForeignInput(t *testing.T) {
+	t.Parallel()
 	fixture := newAsyncAuthorityFixtureV5(t)
 	mutateCode := func(object *tobj.Object) func() {
 		at := taskAuthorityFreeCodeByteForTestV4(t, object)
@@ -766,6 +772,7 @@ func TestAsyncAuthorityPermitV5DeniesEveryForeignInput(t *testing.T) {
 // A direct C use after the async prepare is refused and erases C, so the async
 // permit can no longer use it.
 func TestAsyncAuthorityPermitV5ReservesCPermit(t *testing.T) {
+	t.Parallel()
 	fixture := newAsyncAuthorityFixtureV5(t)
 	permit, err := prepareAsyncAuthorityPermitV5(fixture.inputV5())
 	if err != nil {
@@ -787,6 +794,7 @@ func TestAsyncAuthorityPermitV5ReservesCPermit(t *testing.T) {
 }
 
 func TestAsyncAuthorityPermitV5ConsumeErasesBothOnForeignUse(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		mutate func(*asyncAuthorityFixtureV5) (

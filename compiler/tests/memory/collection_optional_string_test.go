@@ -121,6 +121,7 @@ func TestCollectionOptionalStringV16KeepsRSSFlat(t *testing.T) {
 	}
 	for _, row := range collectionOptionalStringRowsV16 {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			short, err := buildBlockLocalSource(t, row.name+"-1000",
 				collectionOptionalStringSourceV16(row.step, "1000"))
 			if err != nil {

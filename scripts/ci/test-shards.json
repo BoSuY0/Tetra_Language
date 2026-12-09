@@ -4,7 +4,7 @@
   "slot_lane_cpus": 0,
   "packages": {
     "tetra_language/compiler/driver": {
-      "shards": 4,
+      "shards": 5,
       "rss_mib": 2304,
       "parallel_rss_mib": 4096,
       "parallel_quiet_tests": [
@@ -33,6 +33,7 @@
         "TestTetraBug0010DualBlockingRecvValueFanIn",
         "TestTimerReadyAndSelect2TaskTimerBuildAndRun",
         "TestWaitCompositionRuntimeSelfHostBuildAndRun",
+        "TestX86StagedTypedTaskRuntimeBuildsSelfHostRuntime",
         "TestYieldAllowsReadyTaskToRunBuildAndRun"
       ]
     },
@@ -49,7 +50,7 @@
       "rss_mib": 128
     },
     "tetra_language/compiler/tests/memory": {
-      "shards": 12,
+      "shards": 18,
       "rss_mib": 384,
       "parallel_rss_mib": 3072,
       "memory_soaks": true,
@@ -61,11 +62,11 @@
         "TestAggregateRuntimeRegressionShapesV1": 8
       },
       "light_soaks": {
-        "soak_shards": 2,
+        "soak_shards": 6,
         "soak_cpus_per_shard": 2,
         "seconds": {
-          "TestAggregateRuntimeRegressionShapesV1": 27.65,
-          "TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap": 2.37,
+          "TestAggregateRuntimeRegressionShapesV1": 70.7,
+          "TestMatchAndIfLetDropReleaseUnderAnAddressSpaceCap": 6.9,
           "TestIteratedOwnerDropReleaseUnderAnAddressSpaceCap": 2.36,
           "TestCleanupOnlyReceivedAggregateUnderAnAddressSpaceCap": 0.84,
           "TestRangePreheaderDropReleaseUnderAnAddressSpaceCap": 1.88,
@@ -77,7 +78,8 @@
           "TestForRangeDropReleaseUnderAnAddressSpaceCap": 0.85,
           "TestCleanupOnlyReleaseUnderAnAddressSpaceCap": 0.86,
           "TestNestedControlFlowDropReleaseUnderAnAddressSpaceCap": 0.83,
-          "TestCleanupOnlyReleaseWithACallUnderAnAddressSpaceCap": 0.82
+          "TestCleanupOnlyReleaseWithACallUnderAnAddressSpaceCap": 0.82,
+          "TestAggregateReleaseLifecycleV1": 94.1
         }
       },
       "quiet_tests": [
@@ -89,19 +91,19 @@
       ]
     },
     "tetra_language/compiler/tests/semantics": {
-      "shards": 4,
+      "shards": 6,
       "rss_mib": 2253,
       "parallel_rss_mib": 4096
     },
     "tetra_language/cli/internal/cmd": {
-      "shards": 4,
+      "shards": 5,
       "rss_mib": 5120,
       "env": {
         "WAYLAND_DISPLAY": ""
       }
     },
     "tetra_language/tools/scriptstest/release_v10": {
-      "shards": 2,
+      "shards": 3,
       "rss_mib": 2048
     },
     "tetra_language/tools/scriptstest/workspace": {
@@ -121,7 +123,7 @@
       "rss_mib": 1536
     },
     "tetra_language/compiler/link/linker/linkcore": {
-      "shards": 4,
+      "shards": 3,
       "rss_mib": 1024
     },
     "tetra_language/tools/scriptstest/surface/probes": {
@@ -129,6 +131,27 @@
     },
     "tetra_language/tools/internal/verify/trust": {
       "rss_mib": 1024
+    },
+    "tetra_language/tools/internal/controlseal": {
+      "shards": 2,
+      "rss_mib": 1024
+    },
+    "tetra_language/tools/cmd/verify": {
+      "shards": 2,
+      "rss_mib": 1024
+    },
+    "tetra_language/tools/internal/goshard": {
+      "shards": 2,
+      "rss_mib": 1024
+    },
+    "tetra_language/internal/surface2frame": {
+      "shards": 2,
+      "rss_mib": 1024
+    },
+    "tetra_language/internal/surface2performance": {
+      "parallel_quiet_tests": [
+        "TestSurfacePerfSmokeCollectsTimedIdleProcessWithExplicitSamplerTermination"
+      ]
     }
   }
 }

@@ -38,12 +38,15 @@ type nestedBridgeRow struct {
 }
 
 func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
 	build := func(name, pkg string) string {
 		t.Helper()
 		path := filepath.Join(bin, name)
 		cmd := exec.Command("go", "build", "-p=2", "-buildvcs=false", "-o", path, pkg)
 		cmd.Dir = repoRoot(t)
+		// The pinned audit tool must be static, including under go test -race.
+		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 		if raw, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build %s: %v\n%s", pkg, err, raw)
 		}
@@ -64,6 +67,7 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 		t.Fatalf("Go cache paths unavailable: %v", err)
 	}
 	t.Run("audit alternatives", func(t *testing.T) {
+		t.Parallel()
 		testPinnedAuditAlternatives(t, verify, consumer, audit)
 	})
 	for _, scenario := range []string{
@@ -71,6 +75,7 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 		"retained drift", "prepare drift",
 	} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			root, controls := testAllFakeRepo(t, false), t.TempDir()
 			prepareNestedFixture(t, root)
 			approved, candidate, roster := nestedBridgeApproval(t, root)

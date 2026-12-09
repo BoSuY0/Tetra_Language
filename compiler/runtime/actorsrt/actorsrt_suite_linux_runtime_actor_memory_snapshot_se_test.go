@@ -276,15 +276,7 @@ func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForPresentAndPoll(t *testing.
 		if bytes.Contains(body, movEaxImm32Encoding(linuxSysLseek)) {
 			t.Fatalf("%s still uses lseek/memfd cursor behavior in host-required runtime", name)
 		}
-		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysSendto)) {
-			t.Fatalf("%s does not send a Surface host IPC record", name)
-		}
-		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysRecvfrom)) {
-			t.Fatalf("%s does not receive a Surface host IPC record", name)
-		}
-		if !bytes.Contains(body, uint32LE(surfaceHostMagic)) {
-			t.Fatalf("%s does not embed the Surface host protocol magic", name)
-		}
+		requireSurfaceHostPacketExchange(t, name, body)
 	}
 }
 
@@ -305,15 +297,7 @@ func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForScalarEventAccessors(t *te
 		if !ok {
 			t.Fatalf("surface host IPC runtime missing %s", name)
 		}
-		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysSendto)) {
-			t.Fatalf("%s does not send a Surface host IPC record", name)
-		}
-		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysRecvfrom)) {
-			t.Fatalf("%s does not receive a Surface host IPC record", name)
-		}
-		if !bytes.Contains(body, uint32LE(surfaceHostMagic)) {
-			t.Fatalf("%s does not embed the Surface host protocol magic", name)
-		}
+		requireSurfaceHostPacketExchange(t, name, body)
 	}
 }
 
@@ -335,15 +319,20 @@ func TestLinuxSurfaceHostIPCRuntimeUsesHostProtocolForTextClipboardAndCompositio
 		if !ok {
 			t.Fatalf("surface host IPC runtime missing %s", name)
 		}
-		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysSendto)) {
-			t.Fatalf("%s does not send a Surface host IPC record", name)
-		}
-		if !bytes.Contains(body, linuxSyscallEncoding(linuxSysRecvfrom)) {
-			t.Fatalf("%s does not receive a Surface host IPC record", name)
-		}
-		if !bytes.Contains(body, uint32LE(surfaceHostMagic)) {
-			t.Fatalf("%s does not embed the Surface host protocol magic", name)
-		}
+		requireSurfaceHostPacketExchange(t, name, body)
+	}
+}
+
+func requireSurfaceHostPacketExchange(t *testing.T, name string, body []byte) {
+	t.Helper()
+	if !bytes.Contains(body, linuxSyscallEncoding(linuxSysSendto)) {
+		t.Fatalf("%s does not send a Surface host IPC record", name)
+	}
+	if !bytes.Contains(body, linuxSyscallEncoding(linuxSysRecvfrom)) {
+		t.Fatalf("%s does not receive a Surface host IPC record", name)
+	}
+	if !bytes.Contains(body, uint32LE(surfaceHostMagic)) {
+		t.Fatalf("%s does not embed the Surface host protocol magic", name)
 	}
 }
 

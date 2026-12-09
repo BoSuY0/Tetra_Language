@@ -81,6 +81,7 @@ func TestIslandNestedThrowingResultProductionV2(t *testing.T) {
 		for _, optimize := range []bool{false, true} {
 			name := fmt.Sprintf("debug_%t/optimize_%t", debug, optimize)
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				source := nestedThrowingNativeSourceV2
 				shards := 1
 				if debug {

@@ -15,6 +15,7 @@ import (
 )
 
 func TestTestAllOwnerHandoffAfterFinalWriter(t *testing.T) {
+	t.Parallel()
 	control := t.TempDir()
 	build := func(name string) string {
 		t.Helper()

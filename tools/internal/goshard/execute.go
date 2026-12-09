@@ -162,7 +162,51 @@ func listPackages(ctx context.Context, root string, patterns []string,
 	sort.Slice(packages, func(i, j int) bool {
 		return packages[i].ImportPath < packages[j].ImportPath
 	})
+	markRuntimeTrustUsers(packages)
 	return packages, nil
+}
+
+const runtimeObjectTrustPkg = "tetra_language/compiler/runtime/runtimeobjecttrust"
+
+// markRuntimeTrustUsers flags packages whose production or test build can reach
+// runtimeobjecttrust, which validates exact debug.BuildInfo settings (no -ldflags).
+func markRuntimeTrustUsers(packages []goPackage) {
+	known := make(map[string]bool, len(packages))
+	usesTrust := make(map[string]bool, len(packages))
+	for _, pkg := range packages {
+		known[pkg.ImportPath] = true
+		if pkg.ImportPath == runtimeObjectTrustPkg ||
+			slices.Contains(pkg.Deps, runtimeObjectTrustPkg) {
+			usesTrust[pkg.ImportPath] = true
+		}
+	}
+	for i := range packages {
+		pkg := &packages[i]
+		if usesTrust[pkg.ImportPath] {
+			pkg.UsesRuntimeTrust = true
+			continue
+		}
+		for _, imp := range append(slices.Clone(pkg.TestImports), pkg.XTestImports...) {
+			if imp == runtimeObjectTrustPkg || usesTrust[imp] ||
+				(strings.HasPrefix(imp, "tetra_language/") && !known[imp]) {
+				pkg.UsesRuntimeTrust = true
+				break
+			}
+		}
+	}
+}
+
+func canStripTestSymbols(opts Options, pkg goPackage) bool {
+	if opts.PerTestCover || opts.ExactMemorySlots > 0 || opts.exactCapture != nil {
+		return false
+	}
+	if pkg.UsesRuntimeTrust || pkg.ImportPath == runtimeObjectTrustPkg {
+		return false
+	}
+	if slices.Contains(pkg.Deps, runtimeObjectTrustPkg) {
+		return false
+	}
+	return true
 }
 
 // go list -json emits a stream of pretty-printed objects, not a JSON array.
@@ -296,6 +340,8 @@ func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
 	if opts.PipelineExact {
 		mask = job.Mask
 		listWeight = min(listWeight, 1)
+	} else if opts.Development {
+		mask = job.Mask
 	}
 	vetFlag, parallel := "-vet=off", 1
 	if buildSlots > 0 {
@@ -307,6 +353,9 @@ func prepare(ctx context.Context, root, out, binaryDir string, opts Options,
 		vetFlag = "-vet=" + strings.Join(analyzers, ",")
 	}
 	args := []string{"test", "-c", vetFlag, fmt.Sprintf("-p=%d", parallel), "-o", binary}
+	if canStripTestSymbols(opts, job.Package) {
+		args = append(args, "-ldflags=-s -w")
+	}
 	if opts.PerTestCover {
 		cover := "./..."
 		if strings.HasPrefix(job.Package.ImportPath, "tetra_language/") {
@@ -382,6 +431,9 @@ type testEvent struct {
 }
 
 func shardTestParallel(opts Options, job shard) int {
+	if job.Quiet && len(job.Names) > 1 {
+		return 1
+	}
 	if job.Light {
 		return 0
 	}
@@ -524,7 +576,8 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	if readSwap == nil {
 		readSwap = readSwapCounters
 	}
-	if job.Soak && opts.Executor == nil && opts.soakExecutor != nil {
+	localSoak := job.Soak && opts.Executor == nil && opts.soakExecutor != nil
+	if localSoak {
 		opts.Executor, opts.Class = opts.soakExecutor, "cold"
 	}
 	var before, after swapCounters
@@ -536,7 +589,11 @@ func runShard(ctx context.Context, out string, opts Options, job shard) jobResul
 	// A soak measures resident memory; pages moved to swap would hide growth.
 	opts.noSwap = job.Soak
 	weight := 1
-	if job.Light {
+	// A prebuilt development soak runs on its reserved CPUs and stays
+	// under the scope's RAM and swap checks. It does not launch a Go build.
+	tier, _ := lookupEnv(shardEnv, "TETRA_MEMORY_SOAK_TIER")
+	lightSoak := localSoak && opts.Development && (tier == "" || tier == "light")
+	if job.Light || lightSoak && !opts.CacheResults {
 		weight = 0
 	}
 	argv := append([]string{"go"}, args...)

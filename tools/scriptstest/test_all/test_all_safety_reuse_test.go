@@ -8,6 +8,7 @@ import (
 )
 
 func TestFullSafetyCoverageRequiresTheCurrentCanonicalSuite(t *testing.T) {
+	t.Parallel()
 	for _, canonicalPass := range []bool{true, false} {
 		name, exit, want := "pass", "0", "pass"
 		if !canonicalPass {

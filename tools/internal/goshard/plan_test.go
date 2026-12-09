@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -190,6 +191,45 @@ func TestPinGroupWithUnknownDurationStaysInCatchAll(t *testing.T) {
 	}
 }
 
+func TestCanonicalSurfaceShardAcceptsPinnedTests(t *testing.T) {
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		Config: "scripts/ci/test-shards.json", Durations: "scripts/ci/test-durations.json",
+		Development: true, TestParallel: 4,
+	}
+	durations, config, _, err := loadInputs(root, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packages, err := listPackages(t.Context(), root, []string{"./compiler/tests/semantics"}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := packages[0]
+	names, err := developmentNames(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := config.settings(pkg.ImportPath).withStandaloneParallel(opts)
+	settings.PinGroups, err = loadPinGroups(root, pkg, names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const headless = "TestSurfaceRuntimeHeadlessTurnRoutesActions"
+	if !slices.ContainsFunc(settings.PinGroups, func(names []string) bool {
+		return len(names) > 1 && slices.Contains(names, headless)
+	}) {
+		t.Fatal("headless runtime test is no longer part of the Surface pin group")
+	}
+	if _, err := planShards(pkg, names, durations.Packages[pkg.ImportPath],
+		settings, nil, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestShardConfigCannotSetSoakTier(t *testing.T) {
 	root := t.TempDir()
 	fixtureFile(t, root, "config.json", `{
@@ -316,6 +356,23 @@ func TestQuietTestIsAShardOfItsOwn(t *testing.T) {
 	cfg.QuietTests, cfg.PinGroups = []string{"TestQuiet"}, [][]string{{"TestA", "TestQuiet"}}
 	if _, err := planShards(pkg, names, durations, cfg, soaks, false); err == nil {
 		t.Fatal("accepted a pin group that holds a quiet test")
+	}
+}
+
+func TestDevelopmentGroupsParallelQuietTests(t *testing.T) {
+	names := []string{"TestA", "TestB", "TestC", "TestStrict"}
+	cfg := packageConfig{QuietTests: names, ParallelQuietTests: names[:3], groupParallelQuiet: true}
+	results, err := planShards(goPackage{}, names, map[string]float64{
+		"TestA": 3, "TestB": 2, "TestC": 1,
+	}, cfg, nil, false)
+	if err != nil || len(results) != 3 {
+		t.Fatalf("quiet shards: %+v, %v", results, err)
+	}
+	strict, first, second := results[0], results[1], results[2]
+	if !strict.Quiet || !reflect.DeepEqual(strict.Names, []string{"TestStrict"}) ||
+		!first.Quiet || !second.Quiet || first.Seconds != second.Seconds ||
+		shardTestParallel(Options{TestParallel: 6}, second) != 1 {
+		t.Fatalf("unexpected quiet placement: %+v", results)
 	}
 }
 

@@ -165,6 +165,7 @@ func TestReleaseSurfaceExamplesRejectFakePromotionSources(t *testing.T) {
 		filepath.Join(
 			root,
 			"examples",
+			"apps",
 			"surface",
 			"release",
 			"surface_release_*.tetra",

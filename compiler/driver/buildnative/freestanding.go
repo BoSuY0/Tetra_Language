@@ -41,7 +41,7 @@ func WriteFreestanding(
 	tool := opt.Linker
 	switch tool {
 	case "":
-		tool = "ld"
+		tool = defaultFreestandingLinker()
 	case "lld":
 		tool = "ld.lld"
 	case "ld":

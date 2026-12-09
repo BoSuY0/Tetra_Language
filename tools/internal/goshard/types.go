@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	verifyexec "tetra_language/tools/internal/verify/exec"
@@ -47,9 +48,11 @@ type Options struct {
 	LightRSSMiB             int
 	Timeout                 time.Duration
 	TestLog, PerTestCover   bool
-	CacheResults            bool // Reuse Go test results in a standalone development run.
-	TestParallel            int  // Optional per-shard limit for Go's parallel tests.
-	UseSoakScopes           bool // Prefer kernel accounting for standalone soak jobs.
+	CacheResults            bool   // Reuse test results in a standalone development run.
+	ResultCache             string // Optional private directory for a standalone result record.
+	Development             bool   // Batch and pipeline standalone whole-package tests.
+	TestParallel            int    // Optional per-shard limit for Go's parallel tests.
+	UseSoakScopes           bool   // Prefer kernel accounting for standalone soak jobs.
 	Root                    string
 	Context                 context.Context
 	Stream                  io.Writer
@@ -139,11 +142,21 @@ type packageConfig struct {
 	OwnCPUs int `json:"own_cpus"`
 	// LightSoaks replaces the soak layout and test times above, which describe
 	// the 2,000,000-round form, in a run whose TETRA_MEMORY_SOAK_TIER is "light".
-	LightSoaks    *lightSoakConfig  `json:"light_soaks"`
-	Env           map[string]string `json:"env"`
-	ApprovedSkips []string          `json:"approved_skips"`
-	PinGroups     [][]string        `json:"-"`
-	exactMemory   map[string][]string
+	LightSoaks         *lightSoakConfig  `json:"light_soaks"`
+	Env                map[string]string `json:"env"`
+	ApprovedSkips      []string          `json:"approved_skips"`
+	PinGroups          [][]string        `json:"-"`
+	exactMemory        map[string][]string
+	groupParallelQuiet bool
+}
+
+func (c packageConfig) withStandaloneParallel(opts Options) packageConfig {
+	if opts.standalone() && opts.TestParallel > 1 {
+		c.RSSMiB = max(c.RSSMiB, c.ParallelRSSMiB)
+		c.QuietTests = slices.Concat(c.QuietTests, c.ParallelQuietTests)
+		c.groupParallelQuiet = opts.Development
+	}
+	return c
 }
 
 type lightSoakConfig struct {
@@ -185,12 +198,16 @@ func applyLightSoaks(config configFile, durations durationsFile) error {
 }
 
 type goPackage struct {
-	ImportPath   string
-	Dir          string
-	GoFiles      []string
-	CgoFiles     []string
-	TestGoFiles  []string
-	XTestGoFiles []string
+	ImportPath       string
+	Dir              string
+	GoFiles          []string
+	CgoFiles         []string
+	TestGoFiles      []string
+	XTestGoFiles     []string
+	Deps             []string
+	TestImports      []string
+	XTestImports     []string
+	UsesRuntimeTrust bool `json:"-"`
 }
 
 type testResult struct {
@@ -238,6 +255,7 @@ type runResults struct {
 	MaxHeavy      int             `json:"max_heavy"`
 	MaxSlots      int             `json:"max_slots,omitempty"`
 	Outcome       string          `json:"outcome"`
+	Cached        bool            `json:"cached,omitempty"`
 	Packages      []packageResult `json:"packages"`
 	Shards        []shardTiming   `json:"shards,omitempty"`
 	Pipeline      []pipelineStage `json:"pipeline,omitempty"`

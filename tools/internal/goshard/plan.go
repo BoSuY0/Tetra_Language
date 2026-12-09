@@ -143,7 +143,7 @@ func planShards(pkg goPackage, names []string, durations map[string]float64,
 		}
 		return jobs, checkUnion(names, jobs)
 	}
-	var known, unknown, soakKnown, soakUnknown []testGroup
+	var known, unknown, soakKnown, soakUnknown, groupedQuiet []testGroup
 	var wide, alone []string
 	exact := shard{Package: pkg, Soak: true, RSSMiB: cfg.SoakRSSMiB, Env: cfg.Env}
 	for _, group := range groups {
@@ -165,6 +165,8 @@ func planShards(pkg goPackage, names []string, durations map[string]float64,
 			continue
 		}
 		switch {
+		case quiet[name] && cfg.groupParallelQuiet && containsName(cfg.ParallelQuietTests, name):
+			groupedQuiet = append(groupedQuiet, group)
 		case quiet[name]:
 			alone = append(alone, name)
 		case soak && cfg.SoakWide[name] > 0:
@@ -235,6 +237,11 @@ func planShards(pkg goPackage, names []string, durations map[string]float64,
 	for _, name := range alone {
 		jobs = append(jobs, shard{Package: pkg, Names: []string{name}, Seconds: durations[name],
 			RSSMiB: cfg.RSSMiB, Quiet: true, Env: cfg.Env})
+	}
+	groupStart := len(jobs)
+	add(groupedQuiet, 2, cfg.RSSMiB, false, true)
+	for i := groupStart; i < len(jobs); i++ {
+		jobs[i].Quiet = true
 	}
 	// A package with a TestMain but no listed tests still needs to execute it.
 	if len(jobs) == 0 {

@@ -141,14 +141,7 @@ func LinkSystemExecutable(
 			if target == "linux-x64" {
 				args = append(args, pieFlag(opt.NoPIE))
 			}
-			switch opt.Linker {
-			case "ld":
-				if target == "linux-x64" {
-					args = append(args, "-fuse-ld=bfd")
-				}
-			case "lld":
-				args = append(args, "-fuse-ld=lld")
-			}
+			args = append(args, defaultCCLinkerArgs(target, opt.Linker)...)
 			if opt.NoStdlib {
 				args = append(args, "-nostdlib", "-Xlinker", "-e", "-Xlinker", "_start")
 			}

@@ -117,6 +117,7 @@ func TestIslandResidueCompletionV10LoopRSS(t *testing.T) {
 	for _, family := range islandResidueFamiliesV10 {
 		for _, explicit := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/v2-%t", family, explicit), func(t *testing.T) {
+				t.Parallel()
 				var peaks [2]int64
 				for index, iterations := range []int{1000, 2000} {
 					output := buildIslandResidueV10(t, family, iterations, explicit, false, false)

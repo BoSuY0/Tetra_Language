@@ -259,6 +259,7 @@ func step() -> Int uses alloc, mem:
 `},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			source := test.prefix + deferExitFillV2 + test.work + `func main() -> Int uses alloc, mem:
     var i: Int = 0
     var bad: Int = 0

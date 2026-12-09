@@ -39,15 +39,31 @@ if [[ -f "$repo_root/.git" && " ${GOFLAGS:-} " != *" -buildvcs="* ]]; then
 fi
 
 mkdir -p -- "$repo_root/.cache"
-tmp_dir="$(mktemp -d "$repo_root/.cache/ci-preflight-XXXXXXXX")"
-cleanup_ci_tmp() {
+shm_avail_kb=0
+if [[ -d /dev/shm && -w /dev/shm ]] && command -v df >/dev/null 2>&1; then
+  shm_avail_kb="$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')"
+fi
+if [[ "${shm_avail_kb:-0}" -ge 2097152 && "${TETRA_CI_NO_SHM:-0}" != 1 ]]; then
+  tmp_dir="$(mktemp -d "/dev/shm/tetra-ci-preflight-XXXXXXXX")"
+else
+  tmp_dir="$(mktemp -d "$repo_root/.cache/ci-preflight-XXXXXXXX")"
+fi
+cleanup_preflight_tmp() {
   rm -rf -- "$tmp_dir"
 }
-trap cleanup_ci_tmp EXIT
+trap cleanup_preflight_tmp EXIT
+caller_gocache="${GOCACHE:-}"
 export GOCACHE="${GOCACHE:-"$repo_root/.cache/ci-go-build"}"
 export GOTMPDIR="${GOTMPDIR:-"$tmp_dir/go-tmp"}"
-export TMPDIR="${TMPDIR:-"$repo_root/.cache/ci-tmp"}"
+export TMPDIR="${TMPDIR:-"$tmp_dir"}"
 mkdir -p -- "$GOCACHE" "$GOTMPDIR" "$TMPDIR"
+if [[ -z "${GOCACHEPROG:-}" && -z "$caller_gocache" && "${TETRA_GOCACHEPROG:-1}" != 0 ]]; then
+  if gocacheprog_bin="$(command -v tetra-gocacheprog 2>/dev/null)"; then
+    export GOCACHEPROG="$gocacheprog_bin"
+  elif [[ -x "${HOME:-}/.local/bin/tetra-gocacheprog" ]]; then
+    export GOCACHEPROG="$HOME/.local/bin/tetra-gocacheprog"
+  fi
+fi
 
 go_bin_dir="$(go env GOROOT)/bin"
 export PATH="$go_bin_dir:$PATH"
@@ -71,7 +87,7 @@ if [[ -n "$unformatted" ]]; then
 fi
 
 # 2. Line-length gate
-go run -buildvcs=false ./tools/cmd/validate/line-length \
+go run -buildvcs=false -ldflags="-s -w" ./tools/cmd/validate/line-length \
   --max 100 \
   --baseline tools/cmd/validate/line-length/baseline.json
 
@@ -93,11 +109,12 @@ if [[ -x "$repo_root/tetra" ]]; then
   fi
 fi
 
-# 4. Architecture, runtime trust, and one native CLI execution
+# 4. Architecture, structure, runtime trust, and one native CLI execution
 go run -p=4 -buildvcs=false ./tools/cmd/dep-lint
 go test -p=4 -buildvcs=false \
   ./tools/cmd/dep-lint \
   ./tools/internal/repocmd/validate-targets \
+  ./tools/scriptstest/structure \
   ./compiler/runtime/runtimeobjecttrust
 go test -p=4 -buildvcs=false ./cli/internal/cmd \
   -run '^TestRunFlagsForwardLiteralProgramArguments$' -count=1

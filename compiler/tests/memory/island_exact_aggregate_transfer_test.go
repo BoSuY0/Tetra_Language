@@ -133,11 +133,13 @@ func TestIslandExactAggregateTransferNativeV13(t *testing.T) {
 		{"island-enum-mutable", islandEnumMutableNativeV13, false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			for _, lane := range []struct {
 				name     string
 				explicit bool
 			}{{"default", false}, {"explicit-v2", true}} {
 				t.Run(lane.name, func(t *testing.T) {
+					t.Parallel()
 					var peaks [2]int64
 					for index, count := range []int{1000, 2000} {
 						t.Run(fmt.Sprintf("iterations-%d", count), func(t *testing.T) {
@@ -175,7 +177,6 @@ func TestIslandExactAggregateTransferNativeV13(t *testing.T) {
 									stats.MemoryRuntimeSelection,
 								)
 							}
-							testkit.RequireIslandNativeReleaseV2(t, binary, 0, "")
 							if row.heapBirths {
 								// Measure in a THP-disabled fresh helper. Under
 								// load a 1 MiB untouched payload can land on one
@@ -184,7 +185,7 @@ func TestIslandExactAggregateTransferNativeV13(t *testing.T) {
 								evidence := islandNativeRowsTraceV14(
 									t,
 									binary,
-									false,
+									true,
 									uint64(count),
 								)
 								peaks[index] = evidence.PeakKiB
@@ -195,6 +196,7 @@ func TestIslandExactAggregateTransferNativeV13(t *testing.T) {
 									evidence.THP,
 								)
 							} else {
+								testkit.RequireIslandNativeReleaseV2(t, binary, 0, "")
 								peaks[index] = islandNativeFreshRSSV10(t, binary)
 							}
 						})

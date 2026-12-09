@@ -11,6 +11,7 @@ import (
 )
 
 func TestTestAllRunnerObservationCoversNormalSuccessExpectationFailure(t *testing.T) {
+	t.Parallel()
 	runRunnerObservationHelper(
 		t,
 		"TETRA_TEST_ALL_RUNNER_OBS_SUCCESS_HELPER",
@@ -40,6 +41,7 @@ func TestTestAllRunnerObservationCoversNormalSuccessExpectationFailure(t *testin
 }
 
 func TestTestAllRunnerObservationCoversExpectedFailureMismatch(t *testing.T) {
+	t.Parallel()
 	runRunnerObservationHelper(
 		t,
 		"TETRA_TEST_ALL_RUNNER_OBS_MISMATCH_HELPER",
@@ -76,6 +78,7 @@ func TestTestAllRunnerObservationCoversExpectedFailureMismatch(t *testing.T) {
 }
 
 func TestTestAllSplitRunnerObservationPreservesStderrEvidence(t *testing.T) {
+	t.Parallel()
 	runRunnerObservationHelper(
 		t,
 		"TETRA_TEST_ALL_RUNNER_OBS_SPLIT_HELPER",
@@ -118,6 +121,7 @@ func TestTestAllSplitRunnerObservationPreservesStderrEvidence(t *testing.T) {
 }
 
 func TestTestAllWorkingDirRunnerObservationPreservesEvidence(t *testing.T) {
+	t.Parallel()
 	runRunnerObservationHelper(
 		t,
 		"TETRA_TEST_ALL_RUNNER_OBS_WORKDIR_HELPER",
@@ -150,6 +154,7 @@ func TestTestAllWorkingDirRunnerObservationPreservesEvidence(t *testing.T) {
 }
 
 func TestTestAllRunnerObservationSeparatesSequentialRuns(t *testing.T) {
+	t.Parallel()
 	runRunnerObservationHelper(
 		t,
 		"TETRA_TEST_ALL_RUNNER_OBS_SEQUENTIAL_HELPER",
@@ -208,6 +213,7 @@ func TestTestAllRunnerObservationSeparatesSequentialRuns(t *testing.T) {
 }
 
 func TestTestAllRunnerObservationDoesNotRequireAssertionCollector(t *testing.T) {
+	t.Parallel()
 	runRunnerObservationHelper(
 		t,
 		"TETRA_TEST_ALL_RUNNER_OBS_NO_COLLECTOR_HELPER",

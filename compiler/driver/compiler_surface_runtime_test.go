@@ -384,14 +384,15 @@ func TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
-	dir := t.TempDir()
-	installSurfaceV2TestModule(t, dir)
-	installSurfaceV2RendererTestModules(t, dir)
-	installSurfaceV2PresenterTestModules(t, dir)
 	registry := buildruntime.SurfaceProgramDispatchRegistryV1()
 	for laneCount := 1; laneCount <= int(runtimeabi.MaximumSurfaceLanesV1); laneCount++ {
 		laneCount := laneCount
 		t.Run(fmt.Sprintf("lanes-%d", laneCount), func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			installSurfaceV2TestModule(t, dir)
+			installSurfaceV2RendererTestModules(t, dir)
+			installSurfaceV2PresenterTestModules(t, dir)
 			physicalWidth := laneCount * 64
 			var markChecks strings.Builder
 			for tile := 0; tile < laneCount; tile++ {

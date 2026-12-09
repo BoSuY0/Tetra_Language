@@ -154,8 +154,8 @@ run_step linux-ui-production-validate go run ./tools/cmd/repo validate-ui-produc
 run_step target-host-evidence-request-generate bash \
   scripts/release/full_platform/target-host-evidence-request.sh --out-dir \
   "$report_dir/target-host-request"
-run_step target-host-evidence-request-validate go run \
-  ./tools/internal/repocmd/validate-target-host-evidence-request --report \
+run_step target-host-evidence-request-validate \
+  go run ./tools/cmd/repo validate-target-host-evidence-request --report \
   "$report_dir/target-host-request/target-host-evidence-request.json"
 
 run_step windows-ui-runtime-smoke bash scripts/release/full_platform/windows-ui-runtime-smoke.sh \

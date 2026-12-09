@@ -205,6 +205,7 @@ func Test_release_v1_0_web_smokeRejectsDirectoryReportBeforeSmokeOrBrowserSideEf
 func Test_release_v1_0_web_smokeRejectsSymlinkReportBeforeSmokeOrBrowserSideEffects(
 	t *testing.T,
 ) {
+	t.Parallel()
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	targetPath := filepath.Join(root, "web-ui-smoke-target.json")
@@ -236,6 +237,7 @@ func Test_release_v1_0_web_smokeRejectsSymlinkReportBeforeSmokeOrBrowserSideEffe
 }
 
 func Test_release_v1_0_web_smokeAcceptsDashPrefixedReportPathAndSidecars(t *testing.T) {
+	t.Parallel()
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	reportArg := "-web-ui-smoke.json"
@@ -256,6 +258,7 @@ func Test_release_v1_0_web_smokeAcceptsDashPrefixedReportPathAndSidecars(t *test
 }
 
 func Test_release_v1_0_web_smokeDiscoversGoogleChromeFallback(t *testing.T) {
+	t.Parallel()
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	reportPath := filepath.Join(root, "report", "web-ui-smoke.json")
@@ -278,6 +281,7 @@ func Test_release_v1_0_web_smokeDiscoversGoogleChromeFallback(t *testing.T) {
 }
 
 func Test_release_v1_0_web_smokeBrowserArgOverridesDiscovery(t *testing.T) {
+	t.Parallel()
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "custom-chrome")
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
@@ -307,6 +311,7 @@ func Test_release_v1_0_web_smokeBrowserArgOverridesDiscovery(t *testing.T) {
 func Test_release_v1_0_web_smokeMissingExplicitBrowserWritesBlockedReport(
 	t *testing.T,
 ) {
+	t.Parallel()
 	root := releaseV10WebSmokeFakeRepo(t)
 	reportPath := filepath.Join(root, "report", "web-ui-smoke.json")
 
@@ -366,6 +371,7 @@ func Test_release_v1_0_web_smokeRejectsMissingNodeBeforeBuild(t *testing.T) {
 }
 
 func Test_release_v1_0_web_smokeRejectsMissingPythonBeforeBrowserPhase(t *testing.T) {
+	t.Parallel()
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	writeReleaseV10WebSmokeUIBuildTetra(t, root)
@@ -424,6 +430,7 @@ func Test_release_v1_0_web_smokeRejectsMissingPythonBeforeBrowserPhase(t *testin
 func Test_release_v1_0_web_smokeValidateWASMImportsFailureWritesStructuredFailReport(
 	t *testing.T,
 ) {
+	t.Parallel()
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	if err := os.WriteFile(filepath.Join(root, "bin", "go"), []byte(`#!/bin/sh

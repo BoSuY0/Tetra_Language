@@ -23,6 +23,7 @@ type jobResult struct {
 	Err          error
 	memoryLaunch *memoryLaunch
 	exactLaunch  *exactMemoryLaunch
+	development  map[string]*developmentOutput
 }
 
 func maskKey(mask []int) string {
@@ -43,6 +44,12 @@ func assignMasks(jobs []shard, cfg configFile) error {
 	if err := assignQuietMasks(jobs); err != nil {
 		return err
 	}
+	return assignReservedMasks(jobs, jobs, cfg)
+}
+
+// reserved describes the complete run, even when jobs from other packages are
+// still being built. It keeps their CPUs free for later soak and own shards.
+func assignReservedMasks(jobs, reserved []shard, cfg configFile) error {
 	if settings := cfg.Packages[tetraMemoryPackage]; settings.exactMemory != nil {
 		cores, err := cpuCores()
 		if err != nil {
@@ -55,7 +62,7 @@ func assignMasks(jobs []shard, cfg configFile) error {
 		return assignExactMasks(jobs, native, regular)
 	}
 	block, wide, need, own := 0, 0, false, false
-	for _, job := range jobs {
+	for _, job := range reserved {
 		own = own || job.Own
 		if !job.Soak {
 			continue
@@ -83,7 +90,7 @@ func assignMasks(jobs []shard, cfg configFile) error {
 		pool = min(block+wide, len(order)-1)
 	}
 	block = min(block, pool)
-	regular, own, err := assignOwnMasks(jobs, cfg, order[pool:])
+	regular, own, err := assignOwnMasks(jobs, reserved, cfg, order[pool:])
 	if err != nil {
 		return err
 	}
@@ -122,9 +129,9 @@ func assignMasks(jobs []shard, cfg configFile) error {
 // returns the regular pool that is left of rest. The blocks are the slowest
 // whole cores of rest. When the blocks would leave the regular pool smaller
 // than they are, no shard keeps a CPU of its own and the answer is false.
-func assignOwnMasks(jobs []shard, cfg configFile, rest []int) ([]int, bool, error) {
+func assignOwnMasks(jobs, reserved []shard, cfg configFile, rest []int) ([]int, bool, error) {
 	base, total := make(map[string]int), 0
-	for _, job := range jobs {
+	for _, job := range reserved {
 		path := job.Package.ImportPath
 		if _, seen := base[path]; job.Own && !seen {
 			base[path] = total
@@ -227,7 +234,10 @@ type laneSet struct {
 	slot, light [][]int
 	sealed      *SealedPlacement
 	beforeQuiet func(context.Context) error
+	development *developmentSlots
 }
+
+type developmentSlots struct{ builds, tests int }
 
 func (l laneSet) active() bool { return len(l.slot) > 0 && len(l.light) > 0 }
 
@@ -363,11 +373,52 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 		return nil, fmt.Errorf("invalid aggregate CPU budget")
 	}
 	checked := unblock != nil || lanes.sealed != nil
+	buildNeed := slotNeed
+	if lanes.development != nil {
+		buildNeed = func(job shard) int {
+			if job.stage == pipelineBuild {
+				return 1
+			}
+			return 0
+		}
+	}
 	if lanes.sealed != nil && lanes.beforeQuiet == nil {
 		return nil, fmt.Errorf("sealed dispatch requires the outer pre-quiet callback")
 	}
 	var queue []shard
-	loud := 0
+	loud, pendingBuilds := 0, 0
+	startedPackages := make(map[string]bool)
+	// Soaks have their own CPU masks and RSS reservations. Do not leave
+	// those CPUs idle to reserve regular test slots for other packages.
+	regularTest := func(job shard) bool {
+		return job.stage == pipelineRun && (lanes.development == nil || !job.Soak)
+	}
+	priority := func(job shard) int {
+		if lanes.development == nil {
+			return pipelinePriority(job)
+		}
+		switch {
+		case job.stage == pipelineDevelopment:
+			return 3
+		case job.stage == pipelineBuild:
+			return 2
+		case !job.Quiet && !startedPackages[job.Package.ImportPath]:
+			// Let each ready package enter the run queue before giving all
+			// its slots to one package. Each group is ordered by LPT.
+			return 1
+		default:
+			return 0
+		}
+	}
+	sortQueue := func() {
+		sort.SliceStable(queue, func(i, j int) bool {
+			a, b := priority(queue[i]), priority(queue[j])
+			if a != b {
+				return a > b
+			}
+			return queue[i].Seconds > queue[j].Seconds
+		})
+	}
 	enqueue := func(jobs []shard) error {
 		if len(jobs) == 0 {
 			return nil
@@ -387,15 +438,12 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 			if !job.Quiet {
 				loud++
 			}
+			if lanes.development != nil && job.stage == pipelineBuild {
+				pendingBuilds++
+			}
 		}
 		queue = append(queue, jobs...)
-		sort.SliceStable(queue, func(i, j int) bool {
-			a, b := pipelinePriority(queue[i]), pipelinePriority(queue[j])
-			if a != b {
-				return a > b
-			}
-			return queue[i].Seconds > queue[j].Seconds
-		})
+		sortQueue()
 		return nil
 	}
 	if err := enqueue(jobs); err != nil {
@@ -406,7 +454,8 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 	done := make(chan jobResult, maxHeavy)
 	var results []jobResult
 	used := uint64(0)
-	running, slots, lights := 0, 0, 0
+	running, slots, lights, tests := 0, 0, 0, 0
+	runningTests := make(map[string]int)
 	soakCPUs := make(map[int]bool)
 	sealedBusy := make(map[string]bool)
 	slotBusy, lightBusy := make([]bool, len(lanes.slot)), make([]bool, len(lanes.light))
@@ -417,6 +466,7 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 	var cpu float64
 	cpuExceeded := false
 	quietReady := lanes.sealed == nil
+	quietPlaced := lanes.development == nil
 	for len(queue) > 0 || running > 0 || !quietReady {
 		if stopErr == nil && ctx.Err() != nil {
 			stopErr = ctx.Err()
@@ -435,6 +485,13 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 			if len(queue) == 0 && running == 0 {
 				break
 			}
+		}
+		if stopErr == nil && !quietPlaced && loud == 0 {
+			if err := assignQuietMasks(queue); err != nil {
+				stopErr = err
+				cancel()
+			}
+			quietPlaced = true
 		}
 		admitted := false
 		if stopErr == nil && len(queue) > 0 && running < maxHeavy {
@@ -465,6 +522,17 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 					}
 					if used+weight > budget || conflict {
 						continue
+					}
+					if limits := lanes.development; limits != nil {
+						if weight > state.Available-reserveBytes ||
+							slots+buildNeed(job) > limits.builds {
+							continue
+						}
+						// Leave capacity for the first jobs of packages still building.
+						if regularTest(job) && (tests >= limits.tests ||
+							pendingBuilds > 0 && runningTests[job.Package.ImportPath] > 0) {
+							continue
+						}
 					}
 					if maxSlots > 0 && (slots+slotNeed(job) > maxSlots ||
 						(job.Light && lights >= maxHeavy-maxSlots)) {
@@ -503,7 +571,16 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 					}
 					queue = append(queue[:i], queue[i+1:]...)
 					used += weight
-					slots += slotNeed(job)
+					slots += buildNeed(job)
+					if regularTest(job) {
+						tests++
+						path := job.Package.ImportPath
+						runningTests[path]++
+						if lanes.development != nil && !startedPackages[path] {
+							startedPackages[path] = true
+							sortQueue()
+						}
+					}
 					if job.Light {
 						lights++
 					}
@@ -535,7 +612,14 @@ func dispatch(ctx context.Context, jobs []shard, maxHeavy, maxSlots int, lanes l
 		select {
 		case result := <-done:
 			running--
-			slots -= slotNeed(result.Job)
+			slots -= buildNeed(result.Job)
+			if regularTest(result.Job) {
+				tests--
+				runningTests[result.Job.Package.ImportPath]--
+			}
+			if lanes.development != nil && result.Job.stage == pipelineBuild {
+				pendingBuilds--
+			}
 			if result.Job.Light {
 				lights--
 			}

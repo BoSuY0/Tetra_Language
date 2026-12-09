@@ -143,7 +143,7 @@ uses alloc, mem:
 // frame, inspect rendered pixels, inject a pointer press, route the action to
 // the reducer and rebuild.
 func TestSurfaceRuntimeHeadlessTurnRoutesActions(t *testing.T) {
-	t.Parallel()
+	// Keep the exact pixel check apart from parallel tests in this process.
 	src := `module app.main
 import lib.core.scene as scene
 import lib.core.morph as morph

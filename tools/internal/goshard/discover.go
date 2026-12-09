@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"go/ast"
+	"go/doc"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"tetra_language/internal/strictjson"
 )
@@ -20,6 +23,79 @@ import (
 type DiscoveredPackage struct {
 	ImportPath string
 	Tests      []string
+}
+
+// developmentNames inventories the tests that Go registers from the active
+// files returned by go list. Proof discovery below is deliberately broader.
+func developmentNames(pkg goPackage) ([]string, error) {
+	names := []string{}
+	seen := map[string]bool{}
+	add := func(name string) error {
+		if seen[name] {
+			return fmt.Errorf("duplicate test %s in %s", name, pkg.ImportPath)
+		}
+		seen[name] = true
+		names = append(names, name)
+		return nil
+	}
+	files := append(append([]string{}, pkg.TestGoFiles...), pkg.XTestGoFiles...)
+	fset := token.NewFileSet()
+	for _, name := range files {
+		file, err := parser.ParseFile(fset, filepath.Join(pkg.Dir, name), nil,
+			parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil {
+				continue
+			}
+			name := fn.Name.Name
+			if name == "TestMain" && !ordinaryTestMain(fn) {
+				continue
+			}
+			runnable := func(prefix string) bool {
+				suffix, ok := strings.CutPrefix(name, prefix)
+				first, _ := utf8.DecodeRuneInString(suffix)
+				return ok && !unicode.IsLower(first)
+			}
+			if runnable("Test") || runnable("Fuzz") {
+				if err := add(name); err != nil {
+					return nil, err
+				}
+			}
+		}
+		for _, example := range doc.Examples(file) {
+			if example.Output != "" || example.EmptyOutput {
+				if err := add("Example" + example.Name); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// TestMain(*testing.T) is a test; TestMain(*testing.M) is the package entry point.
+func ordinaryTestMain(fn *ast.FuncDecl) bool {
+	params := fn.Type.Params.List
+	if len(params) != 1 {
+		return false
+	}
+	ptr, ok := params[0].Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	switch target := ptr.X.(type) {
+	case *ast.SelectorExpr:
+		return target.Sel.Name == "T"
+	case *ast.Ident:
+		return target.Name == "T"
+	default:
+		return false
+	}
 }
 
 // AuditEnvironmentChanged reports package-specific settings that a plain Go

@@ -230,6 +230,7 @@ func TestGuardedSumV14FlatRSS(t *testing.T) {
 	}
 	for _, row := range guardedSumRowsV14 {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			short, err := buildBlockLocalSource(t, row.name+"-1000",
 				guardedSumSourceV14(row.source, "1000"))
 			if err != nil {

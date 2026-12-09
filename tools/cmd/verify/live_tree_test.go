@@ -101,6 +101,12 @@ func TestStaleTrustCannotRunOnLiveTree(t *testing.T) {
 func liveFixture(t *testing.T) (string, string) {
 	t.Helper()
 	root := t.TempDir()
+	writeLiveFixture(t, root)
+	return root, "20261108T123456-1234567890abcdef"
+}
+
+func writeLiveFixture(t *testing.T, root string) {
+	t.Helper()
 	for _, dir := range []string{".git", "bin", "sample", "scripts/ci",
 		".cache/memory-w3-20261011/bin"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
@@ -129,8 +135,6 @@ func liveFixture(t *testing.T) (string, string) {
 		"mkdir \"$LOCK_DIR/tree\" 2>/dev/null || exit 1\n"+
 		"printf 'run=%s\\nprotocol=v2\\n' \"$1\" > \"$LOCK_DIR/tree/owner\"\n", 0o700)
 	t.Setenv("PATH", filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
-	id := "20261108T123456-1234567890abcdef"
-	return root, id
 }
 
 func TestNonBtrfsRunsUnderLockAndCannotAnchor(t *testing.T) {

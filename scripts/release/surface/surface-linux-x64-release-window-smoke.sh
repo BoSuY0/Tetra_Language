@@ -192,13 +192,13 @@ fi
 surface_linux_x64_release_window_run "runtime-smoke" "yes" bash \
   "$script_dir/runtime-evidence-unavailable.sh" --mode linux-x64-release-window --source \
   examples/apps/surface/release/surface_release_form.tetra --report "$report_path"
-surface_linux_x64_release_window_run "validate-runtime" "no" go run \
-  ./tools/internal/repocmd/validate-surface-runtime --report "$report_path" --release surface-v1
-surface_linux_x64_release_window_run "write-artifact-hashes" "no" go run \
-  ./tools/internal/repocmd/validate-artifact-hashes --write --root "$report_dir" --out \
-  "$report_dir/artifact-hashes.json"
-surface_linux_x64_release_window_run_unlogged "validate-artifact-hashes" go run \
-  ./tools/internal/repocmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+surface_linux_x64_release_window_run "validate-runtime" "no" \
+  go run ./tools/cmd/repo validate-surface-runtime --report "$report_path" --release surface-v1
+surface_linux_x64_release_window_run "write-artifact-hashes" "no" \
+  go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" \
+  --out "$report_dir/artifact-hashes.json"
+surface_linux_x64_release_window_run_unlogged "validate-artifact-hashes" \
+  go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface linux-x64 release-window runtime smoke report: $report_path"
 echo "Surface linux-x64 release-window artifact hashes: $report_dir/artifact-hashes.json"

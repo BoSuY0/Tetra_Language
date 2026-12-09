@@ -194,14 +194,14 @@ surface_wasm32_web_browser_run runtime-evidence yes \
 surface_wasm32_web_browser_run validate-wasm-imports no go run ./tools/cmd/repo \
   validate-wasm-imports \
   --target wasm32-web "$wasm_path"
-surface_wasm32_web_browser_run validate-surface-runtime no go run \
-  ./tools/internal/repocmd/validate-surface-runtime --report "$report_path" --release \
-    wasm32-web-browser
-surface_wasm32_web_browser_run write-artifact-hashes no go run \
-  ./tools/internal/repocmd/validate-artifact-hashes --write --root "$report_dir" --out \
-  "$report_dir/artifact-hashes.json"
-surface_wasm32_web_browser_run_unlogged validate-artifact-hashes go run \
-  ./tools/internal/repocmd/validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
+surface_wasm32_web_browser_run validate-surface-runtime no \
+  go run ./tools/cmd/repo validate-surface-runtime --report "$report_path" \
+  --release wasm32-web-browser
+surface_wasm32_web_browser_run write-artifact-hashes no \
+  go run ./tools/cmd/repo validate-artifact-hashes --write --root "$report_dir" \
+  --out "$report_dir/artifact-hashes.json"
+surface_wasm32_web_browser_run_unlogged validate-artifact-hashes \
+  go run ./tools/cmd/repo validate-artifact-hashes --manifest "$report_dir/artifact-hashes.json"
 
 echo "Surface wasm32-web browser-canvas release browser runtime smoke report: $report_path"
 echo \

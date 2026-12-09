@@ -100,6 +100,7 @@ func TestGlobalOwnedWritebackV10Native(t *testing.T) {
 			for _, optimize := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/forward-%t/opt-%t", kind, forward, optimize),
 					func(t *testing.T) {
+						t.Parallel()
 						source, births := globalWritebackLoopV10(kind, forward, 1000)
 						path := buildGlobalRootsNativeV7(t, source, optimize)
 						testkit.RequireGlobalOwnedNativeReleaseV7(t, path, 0, births)

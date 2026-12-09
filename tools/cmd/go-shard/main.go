@@ -40,7 +40,10 @@ func main() {
 	flag.DurationVar(&opts.Timeout, "timeout", 45*time.Minute, "per-build and per-shard wall deadline")
 	flag.BoolVar(&opts.TestLog, "testlog", false, "record Go test input logs")
 	flag.BoolVar(&opts.PerTestCover, "per-test-cover", false, "record coverage for each test")
-	flag.BoolVar(&opts.CacheResults, "cache-results", false, "use the Go test result cache")
+	flag.BoolVar(&opts.CacheResults, "cache-results", false, "reuse valid standalone test results")
+	flag.StringVar(&opts.ResultCache, "result-cache", "",
+		"private directory for the last validated development result (including fresh runs)")
+	flag.BoolVar(&opts.Development, "development", false, "batch and pipeline standalone tests")
 	flag.BoolVar(&opts.UseSoakScopes, "soak-scopes", false,
 		"use per-job swap accounting for standalone soaks when user systemd is available")
 	flag.IntVar(&opts.TestParallel, "test-parallel", 0, "limit parallel tests in each heavy shard")

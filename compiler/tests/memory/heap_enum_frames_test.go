@@ -254,11 +254,13 @@ func TestHeapEnumFrameNativeV12(t *testing.T) {
 			func(count int) uint64 { return uint64(count) }},
 	} {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			for _, lane := range []struct {
 				name     string
 				explicit bool
 			}{{"default", false}, {"explicit-v2", true}} {
 				t.Run(lane.name, func(t *testing.T) {
+					t.Parallel()
 					var peaks [2]int64
 					for index, count := range []int{1000, 2000} {
 						t.Run(fmt.Sprintf("iterations-%d", count), func(t *testing.T) {

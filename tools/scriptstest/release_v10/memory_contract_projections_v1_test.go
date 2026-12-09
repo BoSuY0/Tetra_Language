@@ -58,6 +58,7 @@ func mcpRunPython(t *testing.T, args ...string) ([]byte, error) {
 // generator, which never invokes Go, reproduces the Go generator's bytes and
 // that each generator's validator accepts the other's staged output.
 func TestMemoryContractProjectionsTwoGeneratorsAgree(t *testing.T) {
+	t.Parallel()
 	artifacts := mcpGoArtifacts(t)
 	pythonDir := filepath.Join(t.TempDir(), "python")
 	out, err := mcpRunPython(t, "--output-dir", pythonDir)
@@ -103,6 +104,7 @@ func TestMemoryContractProjectionsTwoGeneratorsAgree(t *testing.T) {
 // TestMemoryContractProjectionsPythonRejectsDrift proves the Python validator
 // checks bytes, not only shape, against Go-staged output.
 func TestMemoryContractProjectionsPythonRejectsDrift(t *testing.T) {
+	t.Parallel()
 	artifacts := mcpGoArtifacts(t)
 	goDir := filepath.Join(t.TempDir(), "go")
 	if err := memorycontractprojection.StageArtifacts(goDir, artifacts); err != nil {
@@ -131,6 +133,7 @@ func TestMemoryContractProjectionsPythonRejectsDrift(t *testing.T) {
 // declared product paths file by file, because the product directory also
 // holds the separately shaped worker TLS control contract.
 func TestMemoryContractProjectionsProductFilesMatchBothGenerators(t *testing.T) {
+	t.Parallel()
 	artifacts := mcpGoArtifacts(t)
 	root := repoRoot(t)
 	for _, artifact := range artifacts {
@@ -201,6 +204,7 @@ func mcpReadDocuments(t *testing.T) ([]byte, []byte) {
 // for byte, that the placed product file matches both generators, and that
 // each generator's validator rejects a drifted table.
 func TestMemoryContractProjectionsGoTableTwoGeneratorsAgree(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	memory, execution := mcpReadDocuments(t)
 	goRaw, err := memorycontractprojection.GenerateRuntimeABIGo(memory, execution)

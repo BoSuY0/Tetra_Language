@@ -35,6 +35,7 @@ type nestedFixtureRow struct {
 }
 
 func TestTestAllNestedCaptureUsesChildSinks(t *testing.T) {
+	t.Parallel()
 	producer := filepath.Join(t.TempDir(), "observe-test-all")
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", producer,
 		"./tools/internal/repocmd/validate-test-all-summary")
@@ -44,6 +45,7 @@ func TestTestAllNestedCaptureUsesChildSinks(t *testing.T) {
 	}
 	for _, scenario := range []string{"healthy", "gaps", "cgo fail", "native fail", "wrong cgo"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			root := testAllFakeRepo(t, false)
 			prepareNestedFixture(t, root)
 			plan := nestedFixturePlan(t, root)

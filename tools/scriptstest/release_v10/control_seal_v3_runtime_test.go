@@ -19,6 +19,7 @@ const (
 )
 
 func TestTerminalControlSealCallsiteELFIsExactlyReproducible(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the frozen control-seal callsite ELF targets Linux x86-64")
 	}
@@ -74,6 +75,7 @@ func TestTerminalControlSealCallsiteELFIsExactlyReproducible(t *testing.T) {
 }
 
 func TestTerminalControlSealProductionManifestResolvesExactPolicies(t *testing.T) {
+	t.Parallel()
 	root := repoRoot(t)
 	templatePath := filepath.Join(
 		root, "docs", "contracts", "release",

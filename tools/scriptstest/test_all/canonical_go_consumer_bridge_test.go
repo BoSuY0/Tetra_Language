@@ -16,6 +16,7 @@ import (
 )
 
 func TestTestAllCanonicalGoPlannerCaptureConsumer(t *testing.T) {
+	t.Parallel()
 	tools := t.TempDir()
 	build := func(name, pkg string) string {
 		t.Helper()
@@ -38,6 +39,7 @@ func TestTestAllCanonicalGoPlannerCaptureConsumer(t *testing.T) {
 		{"sharded", "1", "pass", 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			root, controls := testAllFakeRepo(t, false), t.TempDir()
 			prepareNestedFixture(t, root)
 			goStub := filepath.Join(root, "bin", "go")

@@ -119,6 +119,7 @@ if ! check_artifact_hash_manifest; then`,
 }
 
 func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
+	t.Parallel()
 	root := releaseV10GateFakeRepo(t)
 	reportDir := filepath.Join(root, "report")
 	cmd := exec.Command(
@@ -487,6 +488,7 @@ func TestReleaseV10GateRejectsSymlinkReportDirBeforeSideEffects(t *testing.T) {
 }
 
 func TestReleaseV10GateAcceptsDashPrefixedSecuritySignoff(t *testing.T) {
+	t.Parallel()
 	root := releaseV10GateFakeRepo(t)
 	reportDir := filepath.Join(root, "report")
 	signoffPath := "-security-review.md"
@@ -559,6 +561,7 @@ func TestReleaseV10GateAcceptsDashPrefixedSecuritySignoff(t *testing.T) {
 }
 
 func TestReleaseV10GateWritesBlockedSecurityArtifactWhenSignoffMissing(t *testing.T) {
+	t.Parallel()
 	root := releaseV10GateFakeRepo(t)
 	reportDir := filepath.Join(root, "report")
 
@@ -633,6 +636,7 @@ func TestReleaseV10GateWritesBlockedSecurityArtifactWhenSignoffMissing(t *testin
 }
 
 func TestReleaseV10GateRejectsSecuritySignoffPlaceholders(t *testing.T) {
+	t.Parallel()
 	root := releaseV10GateFakeRepo(t)
 	reportDir := filepath.Join(root, "report")
 	signoffPath := filepath.Join(root, "security-review.md")

@@ -42,7 +42,10 @@ CGO_ENABLED=0 and GOAMD64=v1, the toolchain that runtime object trust accepts:
 - knowledge-graph entrypoint regression tests
 - Go tests for the root, compiler, CLI, and tools modules, sharded by default
 - TETRA_GO_SHARDS=0 selects the unsharded Go tests
-- --fresh runs the tests without the Go result cache; TETRA_TEST_FRESH=1 does the same
+- standalone runs can reuse the last Go shard results when inputs match
+- --fresh runs the tests without the Go result cache and updates saved results
+- TETRA_TEST_FRESH=1 also runs the tests without the Go result cache
+- use --fresh after changing a live service or an ignored test input
 - the cgo refusal tests of ./compiler/tests/memory, with CGO_ENABLED=1
 - Linux native target evidence: the x86/x64/x32 ABI, atomic and fuzz suites
   checked against the release validator's required result list
@@ -131,20 +134,64 @@ if [[ "$fresh" == 1 ]]; then
 fi
 
 mkdir -p -- "$repo_root/.cache"
-ci_tmp="$(mktemp -d "$repo_root/.cache/ci-test-XXXXXXXX")"
+shm_avail_kb=0
+if [[ -d /dev/shm && -w /dev/shm ]] && command -v df >/dev/null 2>&1; then
+  shm_avail_kb="$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')"
+fi
+if [[ "${shm_avail_kb:-0}" -ge 2097152 && "${TETRA_CI_NO_SHM:-0}" != 1 ]]; then
+  ci_tmp="$(mktemp -d "/dev/shm/tetra-ci-test-XXXXXXXX")"
+  default_tmpdir="/dev/shm/tetra-ci-tmp-$(id -u)"
+else
+  ci_tmp="$(mktemp -d "$repo_root/.cache/ci-test-XXXXXXXX")"
+  default_tmpdir="$repo_root/.cache/ci-tmp"
+fi
 cleanup_ci_tmp() {
   rm -rf -- "$ci_tmp"
 }
 trap cleanup_ci_tmp EXIT
+caller_gocache="${GOCACHE:-}"
+caller_gotmpdir="${GOTMPDIR:-}"
+caller_tmpdir="${TMPDIR:-}"
 export GOCACHE="${GOCACHE:-"$repo_root/.cache/ci-go-build"}"
 export GOTMPDIR="${GOTMPDIR:-"$ci_tmp/go-tmp"}"
-export TMPDIR="${TMPDIR:-"$repo_root/.cache/ci-tmp"}"
+export TMPDIR="${TMPDIR:-"$default_tmpdir"}"
 export GOTELEMETRY=off
 mkdir -p -- "$GOCACHE" "$GOTMPDIR" "$TMPDIR"
+if [[ -z "${GOCACHEPROG:-}" && -z "$caller_gocache" && "${TETRA_GOCACHEPROG:-1}" != 0 ]]; then
+  if gocacheprog_bin="$(command -v tetra-gocacheprog 2>/dev/null)"; then
+    export GOCACHEPROG="$gocacheprog_bin"
+  elif [[ -x "${HOME:-}/.local/bin/tetra-gocacheprog" ]]; then
+    export GOCACHEPROG="$HOME/.local/bin/tetra-gocacheprog"
+  fi
+fi
 
 go_bin_dir="$(go env GOROOT)/bin"
 export PATH="$go_bin_dir:$PATH"
 gofmt_bin="$go_bin_dir/gofmt"
+
+shard_scratch_dir() {
+  local dir="$repo_root/.cache/ci-tmp/shard-builds"
+  local runtime_dir="/run/user/$(id -u)"
+  local mount_info="" available_kb=0
+  # Bubblewrap replaces /dev, and verify treats /dev paths separately.
+  if [[ "${TETRA_CI_NO_SHM:-0}" != 1 && -O "$runtime_dir" && -w "$runtime_dir" &&
+        ! -L "$runtime_dir" ]] && command -v findmnt >/dev/null 2>&1; then
+    mount_info="$(findmnt -nro FSTYPE,OPTIONS --target "$runtime_dir")" || mount_info=""
+    if [[ "$mount_info" == "tmpfs "* && ",${mount_info#* }," != *,noexec,* ]]; then
+      available_kb="$(df -Pk "$runtime_dir" | awk 'NR==2 {print $4}')" || available_kb=0
+      if [[ "${available_kb:-0}" -ge 2097152 ]]; then
+        dir="$runtime_dir/tetra-ci-shard-builds"
+      fi
+    fi
+  fi
+  mkdir -p -m 700 -- "$dir"
+  if [[ -L "$dir" || ! -O "$dir" ]]; then
+    echo "test.sh: shard scratch directory must be owned by the caller" >&2
+    return 1
+  fi
+  printf '%s\n' "$dir"
+}
+
 format_inputs() {
   while IFS= read -r -d '' path; do
     # The object generators format these declarations before writing them.
@@ -372,12 +419,30 @@ case "$mode" in
       if ! cmp -s "$ci_tmp/go-shard-bin" "$shard_bin"; then
         mv -f -- "$ci_tmp/go-shard-bin" "$shard_bin"
       fi
-      shard_flags=(--out "$ci_tmp/go-shard" --max-heavy=16 --max-slots=4
-        --light-rss-mib=384 --test-parallel=6 --soak-scopes)
+      shard_flags=(--out "$ci_tmp/go-shard" --development --max-heavy=16 --max-slots=4
+        --light-rss-mib=384 --test-parallel=4 --soak-scopes)
+      shard_build_tmp="$GOTMPDIR"
+      shard_test_tmp="$TMPDIR"
+      if [[ -z "$nested_tool" ]]; then
+        shard_flags+=(--result-cache "$repo_root/.cache/ci-go-shard-results")
+        if [[ -z "$caller_gotmpdir" || -z "$caller_tmpdir" ]]; then
+          # Only the parent stays fixed. Go and the tests create private work dirs.
+          shard_scratch="$(shard_scratch_dir)"
+          shard_build_tmp="${caller_gotmpdir:-$shard_scratch}"
+          shard_test_tmp="${caller_tmpdir:-$shard_scratch}"
+        fi
+      fi
       if [[ "$fresh" == 0 ]]; then
         shard_flags+=(--cache-results)
       fi
-      "$shard_bin" "${shard_flags[@]}" ./... ./compiler/... ./cli/... ./tools/...
+      shard_args=("${shard_flags[@]}" ./... ./compiler/... ./cli/... ./tools/...)
+      if [[ -z "$nested_tool" ]]; then
+        # Interactive and scripted callers can have different shell depths.
+        SHLVL=1 GOTMPDIR="$shard_build_tmp" TMPDIR="$shard_test_tmp" \
+          "$shard_bin" "${shard_args[@]}"
+      else
+        "$shard_bin" "${shard_args[@]}"
+      fi
     fi
     check_cgo_refusal
     cli_ready_dir="${shared_cli_ready%/*}"

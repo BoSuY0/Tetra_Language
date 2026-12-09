@@ -22,6 +22,7 @@ const canonicalGoFixtureName = "TestAutoIslandStandaloneRunsNatively"
 const canonicalGoFixtureCase = "./compiler/" + canonicalGoFixtureName
 
 func TestTestAllCanonicalGoCapture(t *testing.T) {
+	t.Parallel()
 	producer := filepath.Join(t.TempDir(), "observe-test-all")
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", producer,
 		"./tools/internal/repocmd/validate-test-all-summary")
@@ -31,6 +32,7 @@ func TestTestAllCanonicalGoCapture(t *testing.T) {
 	}
 	for _, scenario := range []string{"healthy", "failure", "sharded"} {
 		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
 			root, controls := testAllFakeRepo(t, false), t.TempDir()
 			prepareNestedFixture(t, root)
 			bin := filepath.Join(root, "bin", "go")

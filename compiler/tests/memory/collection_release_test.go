@@ -555,6 +555,7 @@ func main() -> Int uses alloc, mem:
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			sourcePath := filepath.Join(dir, "main.tetra")
 			if err := os.WriteFile(sourcePath, []byte(test.source), 0o644); err != nil {
