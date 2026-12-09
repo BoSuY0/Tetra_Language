@@ -6787,14 +6787,67 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 			}
 		})
 	}
-	// These examples assert the order of deadlines on the same actor scheduler.
+	// These local Actor and Task fixtures assert timer order or pending state.
+	// I/O and real-clock checks keep the monotonic clock.
 	for _, name := range []string{
+		"actor/core/actor_chain_reply_service.tetra",
+		"actor/core/actor_deadline_router_service.tetra",
+		"actor/core/actor_sender_snapshot_service.tetra",
+		"actor/core/actor_value_chain_service.tetra",
+		"actor/mailbox/actor_dual_mailbox_service.tetra",
+		"actor/mailbox/actor_dual_value_mailbox_service.tetra",
+		"actor/mailbox/actor_self_mailbox_service.tetra",
+		"actor/tasks/actor_task_bridge_service.tetra",
+		"actor/tasks/actor_task_cancel_select_service.tetra",
+		"actor/tasks/actor_task_group_error_recovery_service.tetra",
+		"actor/tasks/actor_task_recovery_service.tetra",
 		"actor/tasks/actor_task_result_window_service.tetra",
+		"actor/tasks/actor_task_select_service.tetra",
+		"actor/timers/actor_poll_timeout_service.tetra",
+		"actor/timers/actor_timeout_retry_service.tetra",
+		"actor/timers/actor_timer_task_matrix_service.tetra",
+		"compiler_actor_error_memory_pack/app/main.tetra",
 		"compiler_actor_wait_memory_pack/app/main.tetra",
+		"compiler_defer_unwind_pack/app/main.tetra",
+		"compiler_optional_actor_pack/app/main.tetra",
+		"compiler_optional_alias_resource_pack/app/main.tetra",
+		"compiler_optional_enum_resource_pack/app/main.tetra",
+		"compiler_task_wait_error_memory_pack/app/main.tetra",
+		"compiler_task_wait_memory_pack/app/main.tetra",
+		"memory/actor_offsets/core/memory_actor_message_offset_service.tetra",
 		"memory/actor_offsets/core/memory_actor_poll_value_offset_service.tetra",
+		"memory/actor_offsets/core/memory_actor_recv_error_offset_service.tetra",
+		"memory/actor_offsets/core/memory_actor_recv_msg_error_offset_service.tetra",
+		"memory/actor_offsets/core/memory_actor_recv_value_offset_service.tetra",
+		"memory/actor_offsets/typed/memory_actor_tag_offset_service.tetra",
 		"memory/tasks/errors/memory_join_until_error_offset_service.tetra",
+		"memory/tasks/errors/memory_poll_error_offset_service.tetra",
+		"memory/tasks/errors/memory_select_error_offset_service.tetra",
+		"memory/tasks/results/memory_join_until_result_offset_service.tetra",
 		"memory/tasks/results/memory_poll_result_offset_service.tetra",
+		"memory/tasks/results/memory_select_result_offset_service.tetra",
+		"parallel/actor_send/core/parallel_actor_alias_send_service.tetra",
+		"parallel/actor_send/core/parallel_actor_generic_box_send_service.tetra",
+		"parallel/actor_send/core/parallel_actor_handle_optional_send_service.tetra",
+		"parallel/defer_fanout/parallel_typed_task_defer_actor_reply_service.tetra",
+		"parallel/group_cancel/parallel_group_cancel_select_service.tetra",
+		"parallel/group_status/parallel_typed_group_cancel_status_service.tetra",
+		"parallel/selection/parallel_join_until_poll_service.tetra",
+		"parallel/selection/parallel_join_until_rejoin_service.tetra",
+		"parallel/selection/parallel_select_recovery_service.tetra",
+		"parallel/selection/parallel_select_rejoin_service.tetra",
+		"parallel/task_core/parallel_task_actor_deadline_service.tetra",
+		"parallel/task_core/parallel_yield_join_window_service.tetra",
+		"parallel/tasks/deadlines/task_actor_roundtrip_service.tetra",
+		"parallel/tasks/deadlines/task_dual_deadline_service.tetra",
 		"parallel/tasks/deadlines/task_poll_deadline_matrix_service.tetra",
+		"parallel/tasks/deadlines/task_select_timeout_service.tetra",
+		"parallel/tasks/deadlines/task_timeout_recovery_service.tetra",
+		"parallel/tasks/group_cancel/task_group_cancel_after_spawn_service.tetra",
+		"parallel/tasks/group_cancel/task_group_multi_cancel_service.tetra",
+		"parallel/tasks/group_core/task_group_actor_fanout_service.tetra",
+		"parallel/tasks/group_core/task_group_poll_service.tetra",
+		"parallel/tasks/typed/wait_select_service.tetra",
 	} {
 		runNativeExample(filepath.FromSlash(name), BuildOptions{DeterministicClock: true})
 	}
@@ -6812,13 +6865,11 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("parallel/tasks/group_core/task_group_service.tetra"),
 		filepath.FromSlash("parallel/tasks/typed/typed_task_error_service.tetra"),
 		filepath.FromSlash("parallel/tasks/group_cancel/task_group_cancel_service.tetra"),
-		filepath.FromSlash("parallel/tasks/typed/wait_select_service.tetra"),
 		filepath.FromSlash("memory/misc/state/memory_bounds_probe_service.tetra"),
 		filepath.FromSlash("compiler/callables/callable_router_service.tetra"),
 		filepath.FromSlash("compiler_modular_gateway/app/main.tetra"),
 		filepath.FromSlash("memory/islands/core/island_slice_matrix_service.tetra"),
 		filepath.FromSlash("compiler/optionals/generic_optional_router_service.tetra"),
-		filepath.FromSlash("actor/core/actor_deadline_router_service.tetra"),
 		filepath.FromSlash("parallel/tasks/typed/typed_task_success_service.tetra"),
 		filepath.FromSlash("memory/misc/state/memory_byte_window_service.tetra"),
 		filepath.FromSlash("compiler/callables/callable_return_router_service.tetra"),
@@ -6828,13 +6879,10 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("memory/misc/ops/memory_negative_guard_service.tetra"),
 		filepath.FromSlash("compiler/callables/callable_identity_router_service.tetra"),
 		filepath.FromSlash("compiler_throwing_callable_pack/app/main.tetra"),
-		filepath.FromSlash("actor/timers/actor_poll_timeout_service.tetra"),
-		filepath.FromSlash("parallel/tasks/deadlines/task_timeout_recovery_service.tetra"),
 		filepath.FromSlash("memory/scalars/loops/memory_u16_lane_service.tetra"),
 		filepath.FromSlash("compiler/generics/generic_struct_router_service.tetra"),
 		filepath.FromSlash("compiler_generic_box_pack/app/main.tetra"),
 		filepath.FromSlash("parallel/tasks/group_core/task_group_payload_service.tetra"),
-		filepath.FromSlash("actor/core/actor_sender_snapshot_service.tetra"),
 		filepath.FromSlash("memory/misc/state/memory_copy_window_service.tetra"),
 		filepath.FromSlash("compiler/protocols/protocol_bound_generic_service.tetra"),
 		filepath.FromSlash("compiler_protocol_pack/app/main.tetra"),
@@ -6843,72 +6891,47 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("compiler/generics/generic_typed_error_service.tetra"),
 		filepath.FromSlash("compiler_generic_error_pack/app/main.tetra"),
 		filepath.FromSlash("parallel/tasks/group_cancel/task_group_current_status_service.tetra"),
-		filepath.FromSlash("actor/mailbox/actor_dual_mailbox_service.tetra"),
 		filepath.FromSlash("memory/misc/ops/memory_memset_stride_service.tetra"),
 		filepath.FromSlash("memory/islands/core/island_bool_flags_service.tetra"),
 		filepath.FromSlash("compiler_generic_pair_pack/app/main.tetra"),
-		filepath.FromSlash("actor/mailbox/actor_dual_value_mailbox_service.tetra"),
-		filepath.FromSlash("parallel/tasks/deadlines/task_dual_deadline_service.tetra"),
 		filepath.FromSlash("memory/misc/ops/memory_zero_copy_service.tetra"),
 		filepath.FromSlash("compiler_optional_box_pack/app/main.tetra"),
-		filepath.FromSlash("actor/timers/actor_timeout_retry_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/helpers/memory_ptr_table_service.tetra"),
 		filepath.FromSlash("compiler/optionals/optional_enum_router_service.tetra"),
 		filepath.FromSlash("compiler/optionals/optional_field_update_service.tetra"),
-		filepath.FromSlash("actor/core/actor_chain_reply_service.tetra"),
-		filepath.FromSlash("parallel/tasks/group_core/task_group_poll_service.tetra"),
 		filepath.FromSlash("memory/scalars/loops/memory_i32_stride_service.tetra"),
-		filepath.FromSlash("actor/core/actor_value_chain_service.tetra"),
 		filepath.FromSlash("parallel/tasks/group_core/task_group_typed_success_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/helpers/memory_chained_ptr_stride_service.tetra"),
 		filepath.FromSlash("compiler_optional_enum_pack/app/main.tetra"),
 		filepath.FromSlash("actor/typed/actor_typed_payload_service.tetra"),
-		filepath.FromSlash("parallel/tasks/deadlines/task_select_timeout_service.tetra"),
 		filepath.FromSlash("memory/scalars/loops/memory_mixed_width_service.tetra"),
 		filepath.FromSlash("compiler_extension_pack/app/main.tetra"),
-		filepath.FromSlash("actor/mailbox/actor_self_mailbox_service.tetra"),
-		filepath.FromSlash("parallel/tasks/group_cancel/task_group_cancel_after_spawn_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/derived/memory_derived_copy_service.tetra"),
 		filepath.FromSlash("compiler_protocol_extension_pack/app/main.tetra"),
 		filepath.FromSlash("actor/typed/actor_typed_chain_service.tetra"),
-		filepath.FromSlash("parallel/tasks/group_cancel/task_group_multi_cancel_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/derived/memory_derived_ptr_table_service.tetra"),
 		filepath.FromSlash("compiler_generic_function_pack/app/main.tetra"),
 		filepath.FromSlash("actor/mailbox/actor_self_typed_mailbox_service.tetra"),
-		filepath.FromSlash("actor/tasks/actor_task_bridge_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/core/memory_aggregate_ptr_service.tetra"),
 		filepath.FromSlash("compiler/generics/compiler_generic_extension_local_service.tetra"),
 		filepath.FromSlash("actor/typed_tasks/actor_typed_task_bridge_service.tetra"),
-		filepath.FromSlash("parallel/tasks/group_core/task_group_actor_fanout_service.tetra"),
 		filepath.FromSlash("memory/optional/pointers/memory_optional_ptr_service.tetra"),
 		filepath.FromSlash("compiler/callables/compiler_callable_generic_route_service.tetra"),
-		filepath.FromSlash("parallel/tasks/deadlines/task_actor_roundtrip_service.tetra"),
 		filepath.FromSlash("actor/typed/actor_typed_task_group_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/helpers/memory_function_ptr_service.tetra"),
 		filepath.FromSlash("parallel/tasks/deadlines/task_typed_actor_roundtrip_service.tetra"),
-		filepath.FromSlash("actor/tasks/actor_task_select_service.tetra"),
 		filepath.FromSlash("compiler/optionals/compiler_generic_optional_route_service.tetra"),
 		filepath.FromSlash("memory/misc/state/memory_global_state_service.tetra"),
 		filepath.FromSlash("actor/typed_tasks/actor_typed_task_error_bridge_service.tetra"),
-		filepath.FromSlash("actor/tasks/actor_task_cancel_select_service.tetra"),
 		filepath.FromSlash("compiler_generic_optional_import_pack/app/main.tetra"),
 		filepath.FromSlash("memory/misc/ops/memory_mutable_ptr_service.tetra"),
 		filepath.FromSlash("memory/misc/offsets/memory_struct_offset_service.tetra"),
-		filepath.FromSlash("actor/tasks/actor_task_recovery_service.tetra"),
 		filepath.FromSlash("compiler_generic_nested_optional_pack/app/main.tetra"),
 		filepath.FromSlash("memory/misc/offsets/memory_function_offset_service.tetra"),
 		filepath.FromSlash("memory/misc/offsets/memory_expression_offset_service.tetra"),
-		filepath.FromSlash("actor/timers/actor_timer_task_matrix_service.tetra"),
 		filepath.FromSlash("compiler_generic_enum_import_pack/app/main.tetra"),
 		filepath.FromSlash("memory/tasks/results/memory_task_result_offset_service.tetra"),
-		filepath.FromSlash("memory/actor_offsets/core/memory_actor_message_offset_service.tetra"),
-		filepath.FromSlash("memory/actor_offsets/core/memory_actor_recv_value_offset_service.tetra"),
-		filepath.FromSlash("memory/actor_offsets/typed/memory_actor_tag_offset_service.tetra"),
-		filepath.FromSlash("memory/actor_offsets/core/memory_actor_recv_error_offset_service.tetra"),
 		filepath.FromSlash("memory/actor_offsets/core/memory_actor_poll_error_offset_service.tetra"),
-		filepath.FromSlash("memory/actor_offsets/core/memory_actor_recv_msg_error_offset_service.tetra"),
-		filepath.FromSlash("compiler_actor_error_memory_pack/app/main.tetra"),
-		filepath.FromSlash("actor/tasks/actor_task_group_error_recovery_service.tetra"),
 		filepath.FromSlash("compiler_generic_struct_field_pack/app/main.tetra"),
 		filepath.FromSlash("memory/misc/offsets/memory_indexed_metadata_offset_service.tetra"),
 		filepath.FromSlash("parallel/typed_task/parallel_typed_task_payload_handle_service.tetra"),
@@ -6929,7 +6952,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("memory/optional/pointers/memory_callable_optional_ptr_service.tetra"),
 		filepath.FromSlash("compiler/protocols/compiler_match_ptr_base_service.tetra"),
 		filepath.FromSlash("memory/typed_errors/core/memory_typed_error_ptr_base_service.tetra"),
-		filepath.FromSlash("parallel/selection/parallel_join_until_rejoin_service.tetra"),
 		filepath.FromSlash("compiler/callables/compiler_inout_return_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/core/memory_dynamic_base_offset_service.tetra"),
 		filepath.FromSlash("parallel/group_cancel/parallel_group_close_before_join_service.tetra"),
@@ -6938,18 +6960,13 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("memory/base_ptrs/derived/memory_struct_base_dynamic_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/derived/memory_enum_base_dynamic_service.tetra"),
 		filepath.FromSlash("memory/typed_errors/core/memory_typed_error_base_dynamic_service.tetra"),
-		filepath.FromSlash("parallel/selection/parallel_select_recovery_service.tetra"),
 		filepath.FromSlash("compiler/pipeline/compiler_pattern_binding_unique_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/derived/memory_base_dynamic_copy_service.tetra"),
-		filepath.FromSlash("parallel/selection/parallel_select_rejoin_service.tetra"),
-		filepath.FromSlash("parallel/group_cancel/parallel_group_cancel_select_service.tetra"),
 		filepath.FromSlash("compiler_interface_jobs_pack/app/main.tetra"),
 		filepath.FromSlash("memory/base_ptrs/helpers/memory_zero_length_derived_helper_service.tetra"),
 		filepath.FromSlash("parallel/group_cancel/parallel_group_spawn_after_cancel_service.tetra"),
-		filepath.FromSlash("parallel/selection/parallel_join_until_poll_service.tetra"),
 		filepath.FromSlash("compiler_interface_control_pack/app/main.tetra"),
 		filepath.FromSlash("memory/base_ptrs/helpers/memory_zero_length_base_helper_service.tetra"),
-		filepath.FromSlash("parallel/task_core/parallel_yield_join_window_service.tetra"),
 		filepath.FromSlash("parallel/group_status/parallel_group_status_roundtrip_service.tetra"),
 		filepath.FromSlash("memory/tasks/groups/memory_group_status_direct_offset_service.tetra"),
 		filepath.FromSlash("memory/tasks/groups/memory_group_current_status_offset_service.tetra"),
@@ -6962,10 +6979,8 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("parallel/group_cancel/parallel_group_current_cancel_status_service.tetra"),
 		filepath.FromSlash("compiler_cross_module_actor_pack/app/main.tetra"),
 		filepath.FromSlash("memory/heap_slices/memory_heap_i32_bool_slice_service.tetra"),
-		filepath.FromSlash("parallel/task_core/parallel_task_actor_deadline_service.tetra"),
 		filepath.FromSlash("compiler_actor_resource_pack/app/main.tetra"),
 		filepath.FromSlash("memory/heap_slices/memory_heap_u8_slice_service.tetra"),
-		filepath.FromSlash("parallel/group_status/parallel_typed_group_cancel_status_service.tetra"),
 		filepath.FromSlash("compiler_callable_return_pack/app/main.tetra"),
 		filepath.FromSlash("compiler_callable_optional_ptr_pack/app/main.tetra"),
 		filepath.FromSlash("memory/slices/memory_slice_optional_service.tetra"),
@@ -6986,8 +7001,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("compiler_optional_task_pack/app/main.tetra"),
 		filepath.FromSlash("memory/scalars/loops/memory_bool_for_loop_service.tetra"),
 		filepath.FromSlash("memory/scalars/loops/memory_i32_for_loop_service.tetra"),
-		filepath.FromSlash("parallel/actor_send/core/parallel_actor_handle_optional_send_service.tetra"),
-		filepath.FromSlash("compiler_optional_actor_pack/app/main.tetra"),
 		filepath.FromSlash("memory/scalars/loops/memory_u16_for_loop_service.tetra"),
 		filepath.FromSlash("parallel/group_optional/parallel_group_optional_close_service.tetra"),
 		filepath.FromSlash("parallel/group_optional/parallel_group_optional_cancel_service.tetra"),
@@ -7014,8 +7027,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 			"ox_join_service.tetra")),
 		filepath.FromSlash("memory/optional/boxes/memory_optional_generic_bool_box_service.tetra"),
 		filepath.FromSlash("compiler_task_generic_pack/app/main.tetra"),
-		filepath.FromSlash("parallel/actor_send/core/parallel_actor_alias_send_service.tetra"),
-		filepath.FromSlash("parallel/actor_send/core/parallel_actor_generic_box_send_service.tetra"),
 		filepath.FromSlash(("parallel/actor_send/optional/parallel_actor_optional_struct_" +
 			"box_send_service.tetra")),
 		filepath.FromSlash(("parallel/actor_send/optional/parallel_actor_optional_generic" +
@@ -7044,13 +7055,11 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 			"end_service.tetra")),
 		filepath.FromSlash("parallel/task_join/optional/parallel_task_optional_alias_join_service.tetra"),
 		filepath.FromSlash("parallel/group_optional/parallel_group_optional_alias_close_service.tetra"),
-		filepath.FromSlash("compiler_optional_alias_resource_pack/app/main.tetra"),
 		filepath.FromSlash(("parallel/actor_send/optional/parallel_actor_optional_enum_se" +
 			"nd_service.tetra")),
 		filepath.FromSlash("parallel/task_join/optional/parallel_task_optional_enum_join_service.tetra"),
 		filepath.FromSlash("parallel/group_optional/parallel_group_optional_enum_close_service.tetra"),
 		filepath.FromSlash("memory/tasks/results/memory_task_result_optional_enum_offset_service.tetra"),
-		filepath.FromSlash("compiler_optional_enum_resource_pack/app/main.tetra"),
 		filepath.FromSlash(("parallel/actor_send/optional/parallel_actor_typed_optional_a" +
 			"lias_send_service.tetra")),
 		filepath.FromSlash(("parallel/group_optional/parallel_typed_group_optional_alias_" +
@@ -7075,14 +7084,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("compiler_defer_cleanup_pack/app/main.tetra"),
 		filepath.FromSlash("memory/defer/memory_defer_throw_base_store_service.tetra"),
 		filepath.FromSlash("memory/defer/memory_defer_return_base_store_service.tetra"),
-		filepath.FromSlash("parallel/defer_fanout/parallel_typed_task_defer_actor_reply_service.tetra"),
-		filepath.FromSlash("compiler_defer_unwind_pack/app/main.tetra"),
-		filepath.FromSlash("memory/tasks/results/memory_join_until_result_offset_service.tetra"),
-		filepath.FromSlash("memory/tasks/results/memory_select_result_offset_service.tetra"),
-		filepath.FromSlash("compiler_task_wait_memory_pack/app/main.tetra"),
-		filepath.FromSlash("memory/tasks/errors/memory_poll_error_offset_service.tetra"),
-		filepath.FromSlash("memory/tasks/errors/memory_select_error_offset_service.tetra"),
-		filepath.FromSlash("compiler_task_wait_error_memory_pack/app/main.tetra"),
 		filepath.FromSlash("memory/typed_errors/core/memory_typed_error_optional_ptr_base_service.tetra"),
 		filepath.FromSlash(("memory/typed_errors/core/memory_typed_error_optional_ptr_dyn" +
 			"amic_service.tetra")),
@@ -28290,6 +28291,39 @@ uses runtime:
 				t.Fatalf("deadline did not expire: exit=%d timed_out=%t out=%q", exit, timedOut, out)
 			}
 		})
+	}
+}
+
+func TestActorRealClockMailboxDeadlinesWithParallelWorkers(t *testing.T) {
+	t.Parallel()
+	src := `
+func reply() -> Int
+uses actors:
+    let _sent: Int = core.send_msg(core.sender(), 42, 9)
+    return 0
+
+func main() -> Int
+uses actors, runtime:
+    let start: Int = core.time_now_ms()
+    let deadline: Int = core.deadline_ms(4)
+    let empty: actor.recv_msg_result = core.recv_msg_until(deadline)
+    if empty.error != 2 || empty.value != 0 || empty.tag != 0:
+        return 11
+    if core.time_now_ms() - start < 4 || !core.timer_ready(deadline):
+        return 12
+    let peer: actor = core.spawn("reply")
+    let response: actor.recv_msg_result = core.recv_msg_until(core.deadline_ms(1000))
+    if response.error != 0 || response.value != 42 || response.tag != 9:
+        return 13
+    if core.sender() != peer:
+        return 14
+    return 0
+`
+	out, exit, timedOut := buildAndRunWithOptionsTimeout(
+		t, src, BuildOptions{Runtime: RuntimeBuiltin, ActorWorkers: 4}, 2*time.Second,
+	)
+	if timedOut || exit != 0 || out != "" {
+		t.Fatalf("real mailbox waits failed: exit=%d timed_out=%t out=%q", exit, timedOut, out)
 	}
 }
 
