@@ -219,8 +219,8 @@ var requiredCommands = map[string]string{
 		"generated/manifest.json"),
 	"artifact-hashes-write":    "go run ./tools/cmd/repo validate-artifact-hashes --write",
 	"artifact-hashes-validate": "go run ./tools/cmd/repo validate-artifact-hashes --manifest",
-	"integrated-release-validator": ("go run ./tools/cmd/validate-memory-islands-" +
-		"surface-production --report-dir"),
+	"integrated-release-validator": ("go run ./tools/cmd/repo " +
+		"validate-memory-islands-surface-production --report-dir"),
 }
 
 func main() {

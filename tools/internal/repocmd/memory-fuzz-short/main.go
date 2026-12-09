@@ -18,7 +18,10 @@ import (
 	"tetra_language/tools/validators/islandproof"
 )
 
-const maxMemoryFuzzShortJSONSchemaSniffBytes = 64 * 1024
+const (
+	maxMemoryFuzzShortJSONSchemaSniffBytes = 64 * 1024
+	memoryFuzzValidatorCommand             = "go run ./tools/cmd/repo validate-memory-fuzz-oracle"
+)
 
 type memoryFuzzShortOptions struct {
 	Tier      string
@@ -256,8 +259,7 @@ func memoryFuzzShortSummary(
 		("# Memory Fuzz Short Summary\n\n- schema: `%s`\n- scope: `%s`\n" +
 			"- tier: `Tier 1 short CI smoke`\n- report: `%s`\n- summary_jso" +
 			"n: `summary.json`\n- island_proof_fuzz_summary: `island-proof-" +
-			"fuzz-summary.json`\n- validator: `go run ./tools/cmd/validate-" +
-			"memory-fuzz-oracle --report %s --artifact-dir %s`\n- oracle_ca" +
+			"fuzz-summary.json`\n- validator: `%s --report %s --artifact-dir %s`\n- oracle_ca" +
 			"tegories: `%d`\n- release_evidence_requirements: `%d` (`MEM-FU" +
 			"ZZ-001`..`MEM-FUZZ-005`)\n- deterministic_slice_coverage: `%d`" +
 			" (`v0-v11`)\n- tier1_short_ci_smoke_cases: `%d`\n- island_proo" +
@@ -265,6 +267,7 @@ func memoryFuzzShortSummary(
 		report.SchemaVersion,
 		report.Scope,
 		filepath.ToSlash(reportPath),
+		memoryFuzzValidatorCommand,
 		filepath.ToSlash(reportPath),
 		filepath.ToSlash(filepath.Dir(reportPath)),
 		len(report.Rows),
@@ -283,8 +286,8 @@ func memoryFuzzShortSummaryForJSON(
 	reportDirSlash := filepath.ToSlash(reportDir)
 	reportPath := filepath.ToSlash(filepath.Join(reportDir, "memory-fuzz-oracle.json"))
 	command := "go run ./tools/cmd/repo memory-fuzz-short --tier 1 --report-dir " + reportDirSlash
-	validatorCommand := ("go run ./tools/cmd/validate-memory-fuz" +
-		"z-oracle --report ") + reportPath + " --artifact-dir " + reportDirSlash
+	validatorCommand := memoryFuzzValidatorCommand + " --report " + reportPath +
+		" --artifact-dir " + reportDirSlash
 	gitHead = strings.TrimSpace(gitHead)
 	if gitHead != "" {
 		command += " --git-head " + gitHead

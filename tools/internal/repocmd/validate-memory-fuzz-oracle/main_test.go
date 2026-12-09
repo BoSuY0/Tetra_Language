@@ -611,10 +611,10 @@ func writeTier1ArtifactBundle(t *testing.T, dir string) {
 		"memory-fuzz-oracle.json\",\n    \"summary_md\": \"summary.md\"" +
 		",\n    \"summary_json\": \"summary.json\"\n  },\n  \"commands" +
 		"\": [\n    {\"name\": \"memory-fuzz-short\", \"command\": \"go" +
-		" run ./tools/internal/repocmd/memory-fuzz-short --tier 1 --report-dir <arti" +
+		" run ./tools/cmd/repo memory-fuzz-short --tier 1 --report-dir <arti" +
 		"fact-dir>\", \"status\": \"pass\"},\n    {\"name\": \"validate" +
-		"-memory-fuzz-oracle\", \"command\": \"go run ./tools/cmd/valid" +
-		"ate-memory-fuzz-oracle --report <artifact-dir>/memory-fuzz-ora" +
+		"-memory-fuzz-oracle\", \"command\": \"go run ./tools/cmd/repo " +
+		"validate-memory-fuzz-oracle --report <artifact-dir>/memory-fuzz-ora" +
 		"cle.json --artifact-dir <artifact-dir>\", \"status\": \"pass\"" +
 		"}\n  ]\n}\n")
 	if err := os.WriteFile(

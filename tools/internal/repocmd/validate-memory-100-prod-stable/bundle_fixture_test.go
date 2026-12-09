@@ -400,13 +400,27 @@ func memory100TargetReportRow(
 	return row
 }
 
+func memory100FuzzValidateCommand(dir, gitHead string) string {
+	return "go run ./tools/cmd/repo validate-memory-fuzz-oracle --report " + dir +
+		"/memory-fuzz-oracle.json --artifact-dir " + dir + " --current-git-head " + gitHead
+}
+
+func memory100HashWriteCommand(dir string) string {
+	return "go run ./tools/cmd/repo validate-artifact-hashes --write --root " + dir +
+		" --out " + dir + "/artifact-hashes.json"
+}
+
+func memory100HashValidateCommand(dir string) string {
+	return "go run ./tools/cmd/repo validate-artifact-hashes --manifest " +
+		dir + "/artifact-hashes.json"
+}
+
 func memory100MemoryReleaseCommandsForDir(dir string, gitHead string) []any {
 	return []any{
 		map[string]any{
 			"name": "memory-production-smoke",
-			"command": ("go run ./tools/cmd/memory-production-s" +
-				"moke --report ") + dir + ("/memory-production-" +
-				"linux-x64.json --git-head ") + gitHead,
+			"command": "go run ./tools/cmd/repo memory-production-smoke --report " + dir +
+				"/memory-production-linux-x64.json --git-head " + gitHead,
 		},
 		map[string]any{
 			"name":    "target-report",
@@ -422,11 +436,8 @@ func memory100MemoryReleaseCommandsForDir(dir string, gitHead string) []any {
 				"-tier 1 --report-dir ") + dir + "/memory-fuzz-tier1 --git-head " + gitHead,
 		},
 		map[string]any{
-			"name": "validate-memory-fuzz-oracle",
-			"command": ("go run ./tools/cmd/validate-memory-fuz" +
-				"z-oracle --report ") + dir + ("/memory-fuzz-tier1/" +
-				"memory-fuzz-oracle.json --artifact-dir ") + dir + ("/memory-fuzz-tier1 --" +
-				"current-git-head ") + gitHead,
+			"name":    "validate-memory-fuzz-oracle",
+			"command": memory100FuzzValidateCommand(dir+"/memory-fuzz-tier1", gitHead),
 		},
 		map[string]any{
 			"name": "ram-contract-gate",
@@ -440,14 +451,12 @@ func memory100MemoryReleaseCommandsForDir(dir string, gitHead string) []any {
 				"report.json --current-git-head ") + gitHead + " --require-same-commit",
 		},
 		map[string]any{
-			"name": "artifact-hashes-write",
-			"command": ("go run ./tools/cmd/validate-artifact-h" +
-				"ashes --write --root ") + dir + " --out " + dir + "/artifact-hashes.json",
+			"name":    "artifact-hashes-write",
+			"command": memory100HashWriteCommand(dir),
 		},
 		map[string]any{
-			"name": "artifact-hashes-validate",
-			"command": ("go run ./tools/cmd/validate-artifact-h" +
-				"ashes --manifest ") + dir + "/artifact-hashes.json",
+			"name":    "artifact-hashes-validate",
+			"command": memory100HashValidateCommand(dir),
 		},
 	}
 }
@@ -488,8 +497,7 @@ func memory100MemoryReleaseArtifactCommand(
 			"verifier.json --memory-report ") + dir + ("/island-proof-memory-" +
 			"report.json --current-git-head ") + gitHead + " --require-same-commit"
 	case "artifact_hash_manifest":
-		return ("go run ./tools/cmd/validate-artifact-h" +
-			"ashes --write --root ") + dir + " --out " + dir + "/artifact-hashes.json"
+		return memory100HashWriteCommand(dir)
 	default:
 		return ("bash scripts/release/post_v0_4/ram-contract-linux-x64-smoke.sh -" +
 			"-report-dir ") + dir + "/ram-contract"
@@ -827,14 +835,12 @@ func memory100IntegratedCommandsForDir(dir string, gitHead string) []any {
 			"command": "go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 		},
 		map[string]any{
-			"name": "artifact-hashes-write",
-			"command": ("go run ./tools/cmd/validate-artifact-h" +
-				"ashes --write --root ") + dir + " --out " + dir + "/artifact-hashes.json",
+			"name":    "artifact-hashes-write",
+			"command": memory100HashWriteCommand(dir),
 		},
 		map[string]any{
-			"name": "artifact-hashes-validate",
-			"command": ("go run ./tools/cmd/validate-artifact-h" +
-				"ashes --manifest ") + dir + "/artifact-hashes.json",
+			"name":    "artifact-hashes-validate",
+			"command": memory100HashValidateCommand(dir),
 		},
 		map[string]any{
 			"name": "integrated-release-validator",
@@ -984,11 +990,9 @@ func writeMemory100FuzzSummary(
 				"status": "pass",
 			},
 			map[string]any{
-				"name": "validate-memory-fuzz-oracle",
-				"command": ("go run ./tools/cmd/validate-memory-fuz" +
-					"z-oracle --report ") + commandDir + ("/memory-fuzz-" +
-					"oracle.json --artifact-dir ") + commandDir + " --current-git-head " + gitHead,
-				"status": "pass",
+				"name":    "validate-memory-fuzz-oracle",
+				"command": memory100FuzzValidateCommand(commandDir, gitHead),
+				"status":  "pass",
 			},
 		},
 	})

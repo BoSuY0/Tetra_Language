@@ -542,8 +542,8 @@ var requiredMemory100RAMContractReleaseCommands = map[string]string{
 	"validate-ram-contract-report": "go run ./tools/cmd/repo validate-ram-contract-report",
 	"validate-memory-grade-report": "go run ./tools/cmd/repo validate-memory-grade-report",
 	"validate-proof-store-summary": "go run ./tools/cmd/repo validate-proof-store-summary",
-	"validate-validation-pipeline-coverage": ("go run ./tools/cmd/validate-validation" +
-		"-pipeline-coverage"),
+	"validate-validation-pipeline-coverage": ("go run ./tools/cmd/repo " +
+		"validate-validation-pipeline-coverage"),
 	"validate-heap-blockers":            "go run ./tools/cmd/repo validate-heap-blockers",
 	"validate-copy-blockers":            "go run ./tools/cmd/repo validate-copy-blockers",
 	"ram-contract-fuzz-short":           "go run ./tools/cmd/repo ram-contract-fuzz-short",
@@ -600,8 +600,8 @@ var requiredMemory100IntegratedCommands = map[string]string{
 	"memory-production-gate": "memory-production-linux-x64-smoke.sh",
 	"islands-debug-smoke": ("go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --i" +
 		"slands-debug"),
-	"validate-islands-debug-smoke": ("go run ./tools/cmd/smoke-report-to-che" +
-		"cklist --validate-only"),
+	"validate-islands-debug-smoke": ("go run ./tools/cmd/repo " +
+		"smoke-report-to-checklist --validate-only"),
 	"surface-release-gate":                 "scripts/release/surface/release-gate.sh",
 	"surface-experimental-regression-gate": "scripts/release/surface/gate.sh",
 	"safe-view-lifetime-gate":              "scripts/release/safe-view-lifetime/gate.sh",

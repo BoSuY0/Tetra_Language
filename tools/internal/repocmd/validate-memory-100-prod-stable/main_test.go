@@ -1009,21 +1009,16 @@ func TestValidateMemory100ReportDirRejectsCopiedAggregateCommandProvenance(
 					"-tier 1 --report-dir ") + copiedRoot + "/memory-fuzz --git-head " + memory100TestHead,
 			},
 			map[string]any{
-				"name": "memory-fuzz-validator",
-				"command": ("go run ./tools/cmd/validate-memory-fuz" +
-					"z-oracle --report ") + copiedRoot + ("/memory-fuzz/memory-" +
-					("fuzz-oracle.json --art" +
-						"ifact-dir ")) + copiedRoot + ("/memory-fuzz --current" +
-					"-git-head ") + memory100TestHead,
+				"name":    "memory-fuzz-validator",
+				"command": memory100FuzzValidateCommand(copiedRoot+"/memory-fuzz", memory100TestHead),
 			},
 			map[string]any{
 				"name":    "docs-claim-policy",
 				"command": "go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 			},
 			map[string]any{
-				"name": "artifact-hashes-write",
-				"command": ("go run ./tools/cmd/validate-artifact-h" +
-					"ashes --write --root ") + copiedRoot + " --out " + copiedRoot + "/artifact-hashes.json",
+				"name":    "artifact-hashes-write",
+				"command": memory100HashWriteCommand(copiedRoot),
 			},
 			map[string]any{
 				"name": "memory-100-validator",
