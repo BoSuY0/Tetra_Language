@@ -1680,8 +1680,9 @@ uses actors, runtime:
 		t,
 		src,
 		BuildOptions{
-			Runtime:         RuntimeBuiltin,
-			DependencyRoots: []ModuleRoot{{Root: projectRoot(t)}},
+			Runtime:            RuntimeBuiltin,
+			DependencyRoots:    []ModuleRoot{{Root: projectRoot(t)}},
+			DeterministicClock: true,
 		},
 		2*time.Second,
 	)
@@ -3764,7 +3765,6 @@ uses actors, runtime:
 }
 
 func TestActorFairnessYieldingWorkersBothMakeBoundedProgressBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker_a() -> Int
 uses actors, runtime:
@@ -3847,7 +3847,6 @@ uses actors, runtime:
 }
 
 func TestActorStarvationTimedSleepersWakeInDeadlineOrderBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func slow() -> Int
 uses actors, runtime:
@@ -4017,7 +4016,6 @@ uses actors, runtime:
 }
 
 func TestActorSpawnsTaskAndReceivesCompletionBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func task_worker() -> Int:
     return 5
@@ -27792,7 +27790,6 @@ uses runtime:
 }
 
 func TestTaskSpawnsActorAndReceivesMailboxReplyBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func actor_worker() -> Int
 uses actors:
@@ -27833,7 +27830,6 @@ uses actors, runtime:
 }
 
 func TestTaskGroupCancelWakesActorRecvUntilBeforeDeadlineBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func actor_waiter() -> Int
 uses actors, runtime:
@@ -27888,7 +27884,6 @@ uses actors, runtime:
 }
 
 func TestTaskGroupCancelWakesActorRecvMsgUntilBeforeDeadlineBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func actor_waiter() -> Int
 uses actors, runtime:
@@ -28265,7 +28260,6 @@ uses runtime:
 }
 
 func TestActorRuntimeWallClockReachesDeadlineBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func main() -> Int
 uses runtime:
@@ -28359,7 +28353,6 @@ uses runtime:
 }
 
 func TestTaskJoinUntilTimesOutThenFinalJoinCompletesBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28402,7 +28395,6 @@ uses runtime:
 }
 
 func TestTaskJoinUntilReturnsCompletedTaskBeforeDeadlineBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28435,7 +28427,6 @@ uses runtime:
 }
 
 func TestTaskPollReturnsTimeoutUntilTaskCompletesBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28477,7 +28468,6 @@ uses runtime:
 }
 
 func TestYieldAllowsReadyTaskToRunBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses actors:
@@ -28516,7 +28506,6 @@ uses actors, runtime:
 }
 
 func TestTimerReadyAndSelect2TaskTimerBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28557,7 +28546,6 @@ uses runtime:
 }
 
 func TestDocumentedTaskTimeBuiltinSelfHostParity(t *testing.T) {
-	t.Parallel()
 	tests := []struct {
 		name string
 		src  string
@@ -28698,7 +28686,6 @@ uses runtime:
 }
 
 func TestWaitCompositionRuntimeSelfHostBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses actors, runtime:
@@ -28756,7 +28743,6 @@ uses actors, runtime:
 }
 
 func TestDeadlineAwareRuntimeSelfHostBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28793,7 +28779,6 @@ uses runtime:
 }
 
 func TestTaskJoinWaitStateAllowsSleepingTaskDeadlineBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28825,7 +28810,6 @@ uses runtime:
 }
 
 func TestTaskJoinWaitStateSelfHostRuntimeBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28911,7 +28895,6 @@ uses runtime:
 }
 
 func TestTaskJoinResultWaitStateAllowsSleepingTaskDeadlineBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -28946,7 +28929,6 @@ uses runtime:
 }
 
 func TestTaskJoinTypedWaitStateAllowsSleepingThrowBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 enum WaitErr:
     case boom(Int)
@@ -29091,7 +29073,6 @@ uses runtime:
 }
 
 func TestTaskGroupCancelWakesJoinUntilBeforeDeadlineBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -29133,7 +29114,6 @@ uses runtime:
 }
 
 func TestTaskGroupCancelWhileActorWaitsOnJoinReturnsCanceledBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func slow() -> Int
 uses runtime:
@@ -29186,7 +29166,6 @@ uses runtime:
 }
 
 func TestTaskGroupCancelWhileActorWaitsOnJoinI32WakesWithZeroValueBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func slow() -> Int
 uses runtime:
@@ -29235,7 +29214,6 @@ uses runtime:
 }
 
 func TestTaskGroupCancelWakesSelect2BeforeDeadlineBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func slow() -> Int
 uses runtime:
@@ -29283,7 +29261,6 @@ uses runtime:
 }
 
 func TestTaskGroupJoinUntilTimeoutThenCancelFinalJoinBuildAndRun(t *testing.T) {
-	t.Parallel()
 	src := `
 func worker() -> Int
 uses runtime:
@@ -29406,6 +29383,8 @@ func main() -> Int:
 
 // ---- task_runtime_helpers_test.go ----
 
+// Keep tests with subsecond watchdogs outside Go's parallel fixture pool.
+// The watchdog covers strict Memory teardown as well as application execution.
 func buildAndRunWithOptionsTimeout(
 	t *testing.T,
 	src string,

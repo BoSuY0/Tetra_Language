@@ -100,7 +100,8 @@ race_and_stress() {
         TestTaskScopeAdmissionNativeV1Race \
         TestSchedulerStressV2MigrationTicketConservation \
         TestMailboxV2StressConservesCreditsAndOwners \
-        TestWireIngressConcurrentCommitConservesCanonicalCredits
+        TestWireIngressConcurrentCommitConservesCanonicalCredits || return
+    go_tests ./compiler/internal/buildruntime/execkernel 1 TestActorStateNativeV2RaceSingleDropper
 }
 
 phase9() {
@@ -167,7 +168,8 @@ check native-sender-generation go_tests ./compiler/tests/runtime 1 \
 check native-structured go_tests ./compiler 1 \
     TestTaskCancellationCheckpointInheritedByNestedChildBuildAndRun \
     TestTaskGroupCancelWakesActorRecvUntilBeforeDeadlineBuildAndRun \
-    TestTaskGroupCancelWakesJoinUntilBeforeDeadlineBuildAndRun
+    TestTaskGroupCancelWakesJoinUntilBeforeDeadlineBuildAndRun \
+    TestTaskDeadlineBuiltinSelfHostParityBuildAndRun
 check native-host-and-text go_tests ./compiler 1 \
     TestSurfaceHostV2CompilerOwnedRuntimeBuildsAndRunsLinuxX64 \
     TestSurfaceV2HarfBuzzShapesAndFreeTypeRastersPinnedFontLinuxX64

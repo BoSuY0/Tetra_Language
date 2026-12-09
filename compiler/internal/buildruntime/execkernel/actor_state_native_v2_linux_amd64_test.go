@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -49,6 +50,7 @@ const (
 	snfRaceRoundV2 = 8
 	snfRaceDoneV2  = 16
 	snfRaceBadV2   = 24
+	snfRaceReadyV2 = 32
 	snfRaceRowV2   = 256
 	snfRaceRouteV2 = 128
 	snfRaceStackV2 = 16384
@@ -490,10 +492,35 @@ func TestActorStateNativeV2ProviderFailureRoutes(t *testing.T) {
 	}
 }
 
-// runActorStateNativeRaceV2 starts threads clone threads. Each round the
-// main thread copies the CLEANUP_RUNNING template into the record and
-// publishes the round; every thread calls DROP once and stores its route in
-// the round row, whose first 13 words count each stub call.
+// A zero wake count waits only while the word still equals the value in RDX.
+func snfRaceFutexV2(e *kernelTurnEmitterV2, offset int, wakeCount uint32) {
+	const waitPrivate, wakePrivate = 128, 129
+	e.imm64(tRDI, asnTestControlV1+uint64(offset))
+	if wakeCount == 0 {
+		e.imm32(tRSI, waitPrivate)
+		e.imm32(tR10, 0)
+	} else {
+		e.imm32(tRSI, wakePrivate)
+		e.imm32(tRDX, wakeCount)
+	}
+	e.imm32(tRAX, syscall.SYS_FUTEX)
+	e.emit(0x0f, 0x05)
+}
+
+func snfRaceWaitForCountV2(e *kernelTurnEmitterV2, label string, offset, threads int) {
+	e.label(label)
+	e.imm64(tR11, asnTestControlV1)
+	e.load(tRDX, tR11, offset)
+	e.imul(tRCX, tR14, int32(threads))
+	asnCmp(e, tRDX, tRCX)
+	e.jcc(ccE, label+".done")
+	snfRaceFutexV2(e, offset, 0)
+	e.jmp(label)
+	e.label(label + ".done")
+}
+
+// Publish each new round only after every worker is ready to race. Park the
+// coordinator and workers between rounds so they do not starve one another.
 func runActorStateNativeRaceV2(
 	t *testing.T, threads int, rounds uint64, template []byte,
 ) (control, record, results []byte) {
@@ -522,24 +549,18 @@ func runActorStateNativeRaceV2(
 	}
 	e.imm32(tR14, 0)
 	e.label("main.round")
+	e.arith(0, true, tR14, 1)
+	snfRaceWaitForCountV2(e, "main.ready", snfRaceReadyV2, threads)
 	e.imm64(tRSI, snfTemplateV2)
 	e.imm64(tRDI, snfMappingV2)
 	for word := 0; word < compositeRecordBytesV1; word += 8 {
 		e.load(tRAX, tRSI, word)
 		e.store(tRDI, word, tRAX)
 	}
-	e.arith(0, true, tR14, 1)
 	e.imm64(tR11, asnTestControlV1)
 	e.store(tR11, snfRaceRoundV2, tR14)
-	e.label("main.wait")
-	e.imm64(tR11, asnTestControlV1)
-	e.imul(tRCX, tR14, int32(threads))
-	e.cmpRegMem(tRCX, tR11, snfRaceDoneV2)
-	e.jcc(ccE, "main.next")
-	e.imm32(tRAX, 24) // sched_yield
-	e.emit(0x0f, 0x05)
-	e.jmp("main.wait")
-	e.label("main.next")
+	snfRaceFutexV2(e, snfRaceRoundV2, uint32(threads))
+	snfRaceWaitForCountV2(e, "main.wait", snfRaceDoneV2, threads)
 	e.arith(7, true, tR14, int32(rounds))
 	e.jcc(ccB, "main.round")
 	for _, reg := range asnTestCalleeV1 {
@@ -557,13 +578,17 @@ func runActorStateNativeRaceV2(
 		e.imm64(reg, asnTestMagicV1(reg))
 	}
 	e.imm32(tR14, 0)
+	e.label("t.ready")
+	e.imm64(tR11, asnTestControlV1)
+	e.lockInc(tR11, snfRaceReadyV2)
+	snfRaceFutexV2(e, snfRaceReadyV2, 1)
 	e.label("t.wait")
 	e.imm64(tR11, asnTestControlV1)
 	e.load(tRAX, tR11, snfRaceRoundV2)
 	asnCmp(e, tRAX, tR14)
 	e.jcc(ccNE, "t.go")
-	e.imm32(tRAX, 24) // sched_yield
-	e.emit(0x0f, 0x05)
+	e.movRR(tRDX, tR14)
+	snfRaceFutexV2(e, snfRaceRoundV2, 0)
 	e.jmp("t.wait")
 	e.label("t.go")
 	e.movRR(tR14, tRAX)
@@ -590,8 +615,9 @@ func runActorStateNativeRaceV2(
 	e.regOp(0x01, true, tRCX, tR11)
 	e.store(tRCX, snfRaceRouteV2, tRAX)
 	e.lockInc(tR10, snfRaceDoneV2)
+	snfRaceFutexV2(e, snfRaceDoneV2, 1)
 	e.arith(7, true, tR14, int32(rounds))
-	e.jcc(ccB, "t.wait")
+	e.jcc(ccB, "t.ready")
 	e.imm32(tRAX, 60) // exit this thread only
 	e.imm32(tRDI, 0)
 	e.emit(0x0f, 0x05, 0x0f, 0x0b)
@@ -635,6 +661,9 @@ func TestActorStateNativeV2RaceSingleDropper(t *testing.T) {
 		}
 		if done := asnTestGetV1(control, snfRaceDoneV2); done != uint64(threads)*rounds {
 			t.Fatalf("%d threads: %d calls finished", threads, done)
+		}
+		if ready := asnTestGetV1(control, snfRaceReadyV2); ready != uint64(threads)*rounds {
+			t.Fatalf("%d threads: %d worker arrivals recorded", threads, ready)
 		}
 		wantCounts := map[int]uint64{
 			snfDBV2: 1, snfZRV2: 2, snfZAV2: 1, snfDFV2: 1, snfReV2: 1,

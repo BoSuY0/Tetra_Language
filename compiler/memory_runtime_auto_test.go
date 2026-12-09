@@ -3,7 +3,6 @@ package compiler
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -545,7 +544,7 @@ func TestAutoIslandStandaloneRunsNatively(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s Island build: %v", policy.name, err)
 					}
-					if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+					if output, err := testkit.NativeCombinedOutput(outputPath); err != nil {
 						t.Fatalf("%s Island binary: %v\n%s", policy.name, err, output)
 					}
 				})
@@ -744,7 +743,7 @@ func TestAutoMemoryRuntimeV2ClosedImportedSourceRunsNatively(t *testing.T) {
 	); err != nil {
 		t.Fatalf("Auto transitive imported build: %v", err)
 	}
-	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+	if output, err := testkit.NativeCombinedOutput(outputPath); err != nil {
 		t.Fatalf("Auto transitive imported binary: %v\n%s", err, output)
 	}
 }
@@ -1064,7 +1063,7 @@ func TestAutoMemoryRuntimeV2OwnedSliceRunsNatively(t *testing.T) {
 	); err != nil {
 		t.Fatalf("Auto build: %v", err)
 	}
-	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+	if output, err := testkit.NativeCombinedOutput(outputPath); err != nil {
 		t.Fatalf("Auto binary: %v\n%s", err, output)
 	}
 }
@@ -1099,7 +1098,7 @@ func main() -> Int uses alloc, mem:
 	); err != nil {
 		t.Fatalf("Auto literal String copy build: %v", err)
 	}
-	if output, err := exec.Command(outputPath).CombinedOutput(); err != nil {
+	if output, err := testkit.NativeCombinedOutput(outputPath); err != nil {
 		t.Fatalf("Auto literal String copy binary: %v\n%s", err, output)
 	}
 }
