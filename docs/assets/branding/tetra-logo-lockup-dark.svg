@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 340" width="980" height="340" role="img" aria-labelledby="title desc">
+  <title id="title">Tetra Language Horizontal Logo (Dark Mode)</title>
+  <desc id="desc">Flat 2D Tetra Language mark paired with a light Tetra wordmark for dark backgrounds.</desc>
+  <style><![CDATA[
+    .tetra-wordmark {
+      font-family: Inter, 'Noto Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      font-weight: 700;
+      letter-spacing: -6px;
+    }
+  ]]></style>
+  <g transform="translate(16 6) scale(0.64)">
+    <!-- Explicit effects (green-path) -->
+    <polygon points="88.0,78.0 424.0,78.0 390.5,136.0 289.5,136.0 205.2,282.0 171.7,224.0 222.5,136.0 121.5,136.0" fill="#10b981"/>
+    <!-- Ownership and memory islands -->
+    <polygon points="302.2,158.0 335.7,216.0 256.0,354.0 189.0,354.0" fill="#2dd4bf"/>
+    <!-- Actors and execution kernel -->
+    <polygon points="159.0,246.0 192.5,304.0 150.9,376.0 243.3,376.0 209.8,434.0 50.5,434.0" fill="#38bdf8"/>
+    <!-- Native execution and Surface -->
+    <polygon points="348.4,238.0 461.5,434.0 235.2,434.0 268.7,376.0 361.1,376.0 314.9,296.0" fill="#3b82f6"/>
+  </g>
+  <text x="370" y="250" font-size="224" fill="#f8fafc" class="tetra-wordmark">Tetra</text>
+</svg>

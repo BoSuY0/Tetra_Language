@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title desc">
+  <title id="title">Tetra Language Monochrome Mark</title>
+  <desc id="desc">Monochrome flat 2D geometric mark for Tetra Language using currentColor.</desc>
+  <g fill="currentColor">
+    <polygon points="88.0,78.0 424.0,78.0 390.5,136.0 289.5,136.0 205.2,282.0 171.7,224.0 222.5,136.0 121.5,136.0"/>
+    <polygon points="302.2,158.0 335.7,216.0 256.0,354.0 189.0,354.0"/>
+    <polygon points="159.0,246.0 192.5,304.0 150.9,376.0 243.3,376.0 209.8,434.0 50.5,434.0"/>
+    <polygon points="348.4,238.0 461.5,434.0 235.2,434.0 268.7,376.0 361.1,376.0 314.9,296.0"/>
+  </g>
+</svg>

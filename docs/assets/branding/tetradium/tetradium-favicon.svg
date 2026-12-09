@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Tetradium Corporation Favicon</title>
+  <rect width="64" height="64" rx="14" fill="#ffffff"/>
+  <!-- North horizon (emerald) -->
+  <path d="M 16.3 5.3 C 18.5 12.0, 24.7 15.5, 32.0 15.5 C 39.3 15.5, 45.5 12.0, 47.7 5.3 C 48.2 15.3, 40.9 22.8, 32.0 25.2 C 23.1 22.8, 15.8 15.3, 16.3 5.3 Z" fill="#10b981"/>
+  <!-- East horizon (teal) -->
+  <path d="M 16.3 5.3 C 18.5 12.0, 24.7 15.5, 32.0 15.5 C 39.3 15.5, 45.5 12.0, 47.7 5.3 C 48.2 15.3, 40.9 22.8, 32.0 25.2 C 23.1 22.8, 15.8 15.3, 16.3 5.3 Z" fill="#14b8a6" transform="rotate(90 32 32)"/>
+  <!-- South horizon (sky) -->
+  <path d="M 16.3 5.3 C 18.5 12.0, 24.7 15.5, 32.0 15.5 C 39.3 15.5, 45.5 12.0, 47.7 5.3 C 48.2 15.3, 40.9 22.8, 32.0 25.2 C 23.1 22.8, 15.8 15.3, 16.3 5.3 Z" fill="#0ea5e9" transform="rotate(180 32 32)"/>
+  <!-- West horizon (cobalt) -->
+  <path d="M 16.3 5.3 C 18.5 12.0, 24.7 15.5, 32.0 15.5 C 39.3 15.5, 45.5 12.0, 47.7 5.3 C 48.2 15.3, 40.9 22.8, 32.0 25.2 C 23.1 22.8, 15.8 15.3, 16.3 5.3 Z" fill="#2563eb" transform="rotate(270 32 32)"/>
+</svg>

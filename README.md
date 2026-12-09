@@ -189,6 +189,7 @@ See the [documentation index](docs/README.md) and
 | Current surface | `docs/spec/core/current_supported_surface.md` |
 | Memory/Islands/Surface release scope | `docs/release/surface/memory_islands_surface_scope.md` |
 | Release gate | `scripts/release/gate.sh` |
+| Brand & SVG logos | `docs/assets/branding/README.md` |
 | v1.0 scope | `docs/spec/flow/v1_scope.md` |
 
 ---

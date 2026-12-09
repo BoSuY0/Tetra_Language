@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="icon.svg" alt="Tetra Language logo" width="96">
+</p>
+
 # Tetra for VS Code
 
 Install the extension dependencies with `npm install` in this directory. Open this directory

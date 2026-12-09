@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 360" width="1180" height="360" role="img" aria-labelledby="title desc">
+  <title id="title">Tetradium Corporation Horizontal Logo (Dark Mode)</title>
+  <desc id="desc">Flat 2D solid-color Tetradium Corporation logo lockup for dark backgrounds.</desc>
+  <style><![CDATA[
+    .corp-word {
+      font-family: Inter, 'Noto Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      font-weight: 700;
+      letter-spacing: -3px;
+    }
+    .corp-sub {
+      font-family: Inter, 'Noto Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      font-weight: 600;
+      letter-spacing: 11px;
+    }
+  ]]></style>
+  <g transform="translate(24 16) scale(0.64)">
+    <!-- North horizon (emerald) -->
+    <path d="M 140.0 58.0 C 156.0 108.0, 202.0 134.0, 256.0 134.0 C 310.0 134.0, 356.0 108.0, 372.0 58.0 C 376.0 132.0, 322.0 188.0, 256.0 206.0 C 190.0 188.0, 136.0 132.0, 140.0 58.0 Z" fill="#10b981"/>
+    <!-- East horizon (teal) -->
+    <path d="M 140.0 58.0 C 156.0 108.0, 202.0 134.0, 256.0 134.0 C 310.0 134.0, 356.0 108.0, 372.0 58.0 C 376.0 132.0, 322.0 188.0, 256.0 206.0 C 190.0 188.0, 136.0 132.0, 140.0 58.0 Z" fill="#2dd4bf" transform="rotate(90 256 256)"/>
+    <!-- South horizon (sky) -->
+    <path d="M 140.0 58.0 C 156.0 108.0, 202.0 134.0, 256.0 134.0 C 310.0 134.0, 356.0 108.0, 372.0 58.0 C 376.0 132.0, 322.0 188.0, 256.0 206.0 C 190.0 188.0, 136.0 132.0, 140.0 58.0 Z" fill="#38bdf8" transform="rotate(180 256 256)"/>
+    <!-- West horizon (cobalt) -->
+    <path d="M 140.0 58.0 C 156.0 108.0, 202.0 134.0, 256.0 134.0 C 310.0 134.0, 356.0 108.0, 372.0 58.0 C 376.0 132.0, 322.0 188.0, 256.0 206.0 C 190.0 188.0, 136.0 132.0, 140.0 58.0 Z" fill="#3b82f6" transform="rotate(270 256 256)"/>
+  </g>
+  <text x="386" y="210" font-size="148" fill="#f8fafc" class="corp-word">Tetradium</text>
+  <text x="392" y="274" font-size="34" fill="#94a3b8" class="corp-sub">CORPORATION</text>
+</svg>

@@ -4,6 +4,7 @@
   "description": "Language support for Tetra projects",
   "version": "0.1.0",
   "publisher": "tetra-language",
+  "icon": "icon.png",
   "engines": {"vscode": "^1.85.0"},
   "categories": ["Programming Languages", "Debuggers", "Formatters"],
   "main": "./extension.js",
