@@ -28855,7 +28855,7 @@ uses runtime:
 }
 
 func TestTaskDeadlineBuiltinSelfHostParityBuildAndRun(t *testing.T) {
-	t.Parallel()
+	// Keep the native watchdog separate from other fixtures that hash the Memory teardown plan.
 	src := `
 func worker() -> Int
 uses runtime:
