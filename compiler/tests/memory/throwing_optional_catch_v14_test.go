@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"tetra_language/compiler"
@@ -138,6 +139,7 @@ func TestThrowingOptionalCatchNativeV14(t *testing.T) {
 					lane = "v2"
 				}
 				// The second of the 1000 and 2000 rows to finish compares the peaks.
+				var peakMu sync.Mutex
 				peaks := map[int]int64{}
 				for _, iterations := range []int{1000, 2000} {
 					name := fmt.Sprintf("%s/%s/%s/%d", frame.name, mode.name, lane, iterations)
@@ -172,6 +174,8 @@ func TestThrowingOptionalCatchNativeV14(t *testing.T) {
 								t, binary, mode.births(iterations),
 							)
 						})
+						peakMu.Lock()
+						defer peakMu.Unlock()
 						peaks[iterations] = peak
 						if len(peaks) == 2 && peaks[2000]-peaks[1000] > 512 {
 							t.Fatalf(

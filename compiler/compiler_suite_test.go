@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"tetra_language/compiler/internal/actorsrt"
@@ -6767,6 +6769,35 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 			check(t)
 		})
 	}
+	runNativeExample := func(name string, options BuildOptions) {
+		runExample("native", name, func(t *testing.T) {
+			stdout, exitCode, islandBindingPending := buildAndRunFileWithOptionsOrRequireIslandBinding(
+				t,
+				filepath.Join(root, "examples", "microservices", name),
+				options,
+			)
+			if islandBindingPending {
+				return
+			}
+			if stdout != "" {
+				t.Fatalf("%s stdout mismatch: %q", name, stdout)
+			}
+			if exitCode != 0 {
+				t.Fatalf("%s exit code mismatch: %d", name, exitCode)
+			}
+		})
+	}
+	// These examples assert the order of deadlines on the same actor scheduler.
+	for _, name := range []string{
+		"actor/tasks/actor_task_result_window_service.tetra",
+		"compiler_actor_wait_memory_pack/app/main.tetra",
+		"memory/actor_offsets/core/memory_actor_poll_value_offset_service.tetra",
+		"memory/tasks/errors/memory_join_until_error_offset_service.tetra",
+		"memory/tasks/results/memory_poll_result_offset_service.tetra",
+		"parallel/tasks/deadlines/task_poll_deadline_matrix_service.tetra",
+	} {
+		runNativeExample(filepath.FromSlash(name), BuildOptions{DeterministicClock: true})
+	}
 	for _, name := range []string{
 		filepath.FromSlash("business/services/inventory_service.tetra"),
 		filepath.FromSlash("business/services/payments_service.tetra"),
@@ -6821,7 +6852,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("memory/misc/ops/memory_zero_copy_service.tetra"),
 		filepath.FromSlash("compiler_optional_box_pack/app/main.tetra"),
 		filepath.FromSlash("actor/timers/actor_timeout_retry_service.tetra"),
-		filepath.FromSlash("parallel/tasks/deadlines/task_poll_deadline_matrix_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/helpers/memory_ptr_table_service.tetra"),
 		filepath.FromSlash("compiler/optionals/optional_enum_router_service.tetra"),
 		filepath.FromSlash("compiler/optionals/optional_field_update_service.tetra"),
@@ -6873,9 +6903,7 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("memory/tasks/results/memory_task_result_offset_service.tetra"),
 		filepath.FromSlash("memory/actor_offsets/core/memory_actor_message_offset_service.tetra"),
 		filepath.FromSlash("memory/actor_offsets/core/memory_actor_recv_value_offset_service.tetra"),
-		filepath.FromSlash("memory/actor_offsets/core/memory_actor_poll_value_offset_service.tetra"),
 		filepath.FromSlash("memory/actor_offsets/typed/memory_actor_tag_offset_service.tetra"),
-		filepath.FromSlash("compiler_actor_wait_memory_pack/app/main.tetra"),
 		filepath.FromSlash("memory/actor_offsets/core/memory_actor_recv_error_offset_service.tetra"),
 		filepath.FromSlash("memory/actor_offsets/core/memory_actor_poll_error_offset_service.tetra"),
 		filepath.FromSlash("memory/actor_offsets/core/memory_actor_recv_msg_error_offset_service.tetra"),
@@ -6902,7 +6930,6 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("compiler/protocols/compiler_match_ptr_base_service.tetra"),
 		filepath.FromSlash("memory/typed_errors/core/memory_typed_error_ptr_base_service.tetra"),
 		filepath.FromSlash("parallel/selection/parallel_join_until_rejoin_service.tetra"),
-		filepath.FromSlash("actor/tasks/actor_task_result_window_service.tetra"),
 		filepath.FromSlash("compiler/callables/compiler_inout_return_service.tetra"),
 		filepath.FromSlash("memory/base_ptrs/core/memory_dynamic_base_offset_service.tetra"),
 		filepath.FromSlash("parallel/group_cancel/parallel_group_close_before_join_service.tetra"),
@@ -7051,10 +7078,8 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("parallel/defer_fanout/parallel_typed_task_defer_actor_reply_service.tetra"),
 		filepath.FromSlash("compiler_defer_unwind_pack/app/main.tetra"),
 		filepath.FromSlash("memory/tasks/results/memory_join_until_result_offset_service.tetra"),
-		filepath.FromSlash("memory/tasks/results/memory_poll_result_offset_service.tetra"),
 		filepath.FromSlash("memory/tasks/results/memory_select_result_offset_service.tetra"),
 		filepath.FromSlash("compiler_task_wait_memory_pack/app/main.tetra"),
-		filepath.FromSlash("memory/tasks/errors/memory_join_until_error_offset_service.tetra"),
 		filepath.FromSlash("memory/tasks/errors/memory_poll_error_offset_service.tetra"),
 		filepath.FromSlash("memory/tasks/errors/memory_select_error_offset_service.tetra"),
 		filepath.FromSlash("compiler_task_wait_error_memory_pack/app/main.tetra"),
@@ -7173,22 +7198,7 @@ func TestMicroserviceExamplesAndBugLedger(t *testing.T) {
 		filepath.FromSlash("backend/misc/backend_experimental_buffer_mirror_service.tetra"),
 		filepath.FromSlash("backend_modular_web_stack_pack/app/main.tetra"),
 	} {
-		runExample("native", name, func(t *testing.T) {
-			stdout, exitCode, islandBindingPending := buildAndRunFileWithOptionsOrRequireIslandBinding(
-				t,
-				filepath.Join(root, "examples", "microservices", name),
-				BuildOptions{},
-			)
-			if islandBindingPending {
-				return
-			}
-			if stdout != "" {
-				t.Fatalf("%s stdout mismatch: %q", name, stdout)
-			}
-			if exitCode != 0 {
-				t.Fatalf("%s exit code mismatch: %d", name, exitCode)
-			}
-		})
+		runNativeExample(name, BuildOptions{})
 	}
 	for _, name := range []string{
 		filepath.FromSlash("backend/misc/backend_sync_async_status_service.tetra"),
@@ -28253,6 +28263,36 @@ uses runtime:
 	}
 }
 
+func TestActorRuntimeWallClockReachesDeadlineBuildAndRun(t *testing.T) {
+	t.Parallel()
+	src := `
+func main() -> Int
+uses runtime:
+    let start: Int = core.time_now_ms()
+    let deadline: Int = core.deadline_ms(4)
+    if core.sleep_until(deadline) != 0:
+        return 1
+    if core.time_now_ms() - start < 4:
+        return 2
+    if !core.timer_ready(deadline):
+        return 3
+    return 0
+`
+	for _, rt := range []struct {
+		name string
+		mode RuntimeMode
+	}{{"builtin", RuntimeBuiltin}, {"selfhost", RuntimeSelfHost}} {
+		t.Run(rt.name, func(t *testing.T) {
+			out, exit, timedOut := buildAndRunWithOptionsTimeout(
+				t, src, BuildOptions{Runtime: rt.mode}, 250*time.Millisecond,
+			)
+			if timedOut || exit != 0 || out != "" {
+				t.Fatalf("deadline did not expire: exit=%d timed_out=%t out=%q", exit, timedOut, out)
+			}
+		})
+	}
+}
+
 func TestTaskSleepTimersWakeInDeadlineOrderBuildAndRun(t *testing.T) {
 	t.Parallel()
 	src := `
@@ -28370,6 +28410,7 @@ uses runtime:
 
 func main() -> Int
 uses runtime:
+    let start: Int = core.time_now_ms()
     let task: task.i32 = core.task_spawn_i32("worker")
     let early: task.result_i32 = core.task_poll_i32(task)
     if early.error != 2:
@@ -28377,6 +28418,8 @@ uses runtime:
     if early.value != 0:
         return 40 + early.value
     let _sleep: Int = core.sleep_ms(5)
+    if core.time_now_ms() - start != 5:
+        return 80
     let late: task.result_i32 = core.task_poll_i32(task)
     if late.error != 0:
         return 60 + late.error
@@ -28385,7 +28428,7 @@ uses runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{},
+		BuildOptions{DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -28631,6 +28674,7 @@ uses actors, runtime:
 
 func main() -> Int
 uses actors, runtime:
+    let start: Int = core.time_now_ms()
     let deadline: Int = core.deadline_ms(1)
     if core.timer_ready(deadline):
         return 10
@@ -28653,6 +28697,8 @@ uses actors, runtime:
         return 120 + msg.tag
     if !core.timer_ready(deadline):
         return 140
+    if core.time_now_ms() - start != 1:
+        return 141
     let selected: task.result_i32 = core.select2_i32(task, core.deadline_ms(5))
     if selected.error != 0:
         return 160 + selected.error
@@ -28661,7 +28707,7 @@ uses actors, runtime:
 	stdout, exitCode, timedOut := buildAndRunWithOptionsTimeout(
 		t,
 		src,
-		BuildOptions{Runtime: RuntimeSelfHost},
+		BuildOptions{Runtime: RuntimeSelfHost, DeterministicClock: true},
 		250*time.Millisecond,
 	)
 	if timedOut {
@@ -29355,8 +29401,17 @@ func buildAndRunWithOptionsTimeout(
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
+	var deadlineKill atomic.Bool
+	kill := cmd.Cancel
+	cmd.Cancel = func() error {
+		err := kill()
+		if err == nil {
+			deadlineKill.Store(true)
+		}
+		return err
+	}
 	err := testkit.RunCommandContinuingEvidenceStops(cmd)
-	if ctx.Err() == context.DeadlineExceeded {
+	if nativeTestRunTimedOut(err, deadlineKill.Load()) {
 		return out.String(), -1, true
 	}
 	if err != nil {
@@ -29366,6 +29421,42 @@ func buildAndRunWithOptionsTimeout(
 		t.Fatalf("run binary: %v", err)
 	}
 	return out.String(), cmd.ProcessState.ExitCode(), false
+}
+
+func nativeTestRunTimedOut(err error, deadlineKill bool) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	// The evidence-stop helper can finish after the deadline even if the child already exited.
+	// Keep a normal exit result and distinguish a deadline kill from other signals.
+	var exit *exec.ExitError
+	if !deadlineKill || !errors.As(err, &exit) {
+		return false
+	}
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	return ok && status.Signal() == syscall.SIGKILL
+}
+
+func TestNativeTestRunKeepsExitAfterDeadline(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+	if nativeTestRunTimedOut(nil, false) {
+		t.Fatal("a completed run was counted as timed out")
+	}
+	err := exec.Command("sh", "-c", "exit 21").Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 21 || nativeTestRunTimedOut(err, true) {
+		t.Fatalf("a normal exit was lost after the deadline: %v", err)
+	}
+	err = exec.CommandContext(ctx, os.Args[0]).Run()
+	if !nativeTestRunTimedOut(err, false) {
+		t.Fatalf("a launch prevented by its deadline was accepted: %v", err)
+	}
+	err = exec.Command("sh", "-c", "kill -KILL $$").Run()
+	if !nativeTestRunTimedOut(err, true) || nativeTestRunTimedOut(err, false) {
+		t.Fatalf("a deadline kill and an unrelated kill were not distinguished: %v", err)
+	}
 }
 
 func runBinaryOrSkipUnsupportedTarget(t *testing.T, path string) (string, int) {

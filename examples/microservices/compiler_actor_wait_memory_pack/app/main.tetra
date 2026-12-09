@@ -7,6 +7,12 @@ uses actors, alloc, capability, mem, runtime:
     let first: Int = waits.recv_value_offset()
     let second: Int = waits.poll_value_offset()
     let third: Int = waits.tag_offset()
+    if first < 0 || first > 4:
+        return 110
+    if second < 0 || second > 4:
+        return 111
+    if third < 0 || third > 4:
+        return 112
     unsafe:
         let memory_cap: cap.mem = core.cap_mem()
         let raw_allocator_1: raw.Allocator = core.memrt_allocator(memory_cap)
