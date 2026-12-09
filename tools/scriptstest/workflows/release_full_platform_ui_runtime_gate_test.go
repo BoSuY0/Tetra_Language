@@ -286,6 +286,7 @@ func TestReleaseFullPlatformTargetHostHelperDocumentsManualEvidence(t *testing.T
 }
 
 func TestReleaseFullPlatformTargetHostEvidenceRequestBundle(t *testing.T) {
+	const wantVersion = "v1.0.0"
 	scriptPath := filepath.Join(
 		repoRoot(t),
 		"scripts",
@@ -368,7 +369,7 @@ func TestReleaseFullPlatformTargetHostEvidenceRequestBundle(t *testing.T) {
 	if report.Repo != "BoSuY0/Tetra_Language" {
 		t.Fatalf("repo = %q, want BoSuY0/Tetra_Language", report.Repo)
 	}
-	if report.ExpectedVersion != "v0.4.0" ||
+	if report.ExpectedVersion != wantVersion ||
 		strings.TrimSpace(report.ExpectedGitHead) == "" {
 		t.Fatalf("request missing expected version/head: %#v", report)
 	}
@@ -383,12 +384,12 @@ func TestReleaseFullPlatformTargetHostEvidenceRequestBundle(t *testing.T) {
 		switch target.Target {
 		case "windows-x64":
 			wants = []string{
-				"-ExpectedVersion v0.4.0",
+				"-ExpectedVersion " + wantVersion,
 				"-ExpectedGitHead " + report.ExpectedGitHead,
 			}
 		case "macos-x64":
 			wants = []string{
-				"--expected-version v0.4.0",
+				"--expected-version " + wantVersion,
 				"--expected-git-head " + report.ExpectedGitHead,
 			}
 		default:
@@ -457,7 +458,7 @@ func TestReleaseFullPlatformTargetHostEvidenceRequestBundle(t *testing.T) {
 	for _, want := range []string{
 		"not runtime evidence",
 		"same Git commit",
-		"--expected-version v0.4.0",
+		"--expected-version " + wantVersion,
 		"--expected-git-head",
 		"windows-ui-runtime-smoke.ps1",
 		"macos-ui-runtime.json",

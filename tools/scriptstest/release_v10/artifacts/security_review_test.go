@@ -312,6 +312,23 @@ func TestReleaseV040SecurityReviewWritesV040Template(t *testing.T) {
 
 func TestReleaseV040SecurityReviewValidatesScopedSignoff(t *testing.T) {
 	dir := t.TempDir()
+	root := repoRoot(t)
+	gitDirCmd := exec.Command("git", "-C", root, "rev-parse", "--absolute-git-dir")
+	gitDir, err := gitDirCmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionFile := filepath.Join(dir, "compiler", "internal", "version", "version.go")
+	if err := os.MkdirAll(filepath.Dir(versionFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setVersion := func(version string) {
+		t.Helper()
+		source := fmt.Sprintf("package version\n\nconst CompilerVersion = %q\n", version)
+		if err := os.WriteFile(versionFile, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	signoff := filepath.Join(dir, "security-review.md")
 	head := currentGitHead(t)
 	raw := `# v0.4.0 Security Review Signoff
@@ -351,19 +368,25 @@ Decision: approved for v0.4.0 release
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command(
-		"bash",
-		"scripts/release/v0_4_0/security-review.sh",
-		"--signoff",
-		signoff,
-	)
-	cmd.Dir = repoRoot(t)
-	out, err := cmd.CombinedOutput()
+	run := func() ([]byte, error) {
+		script := filepath.Join(root, "scripts", "release", "v0_4_0", "security-review.sh")
+		cmd := exec.Command("bash", script, "--signoff", signoff)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_DIR="+strings.TrimSpace(string(gitDir)))
+		return cmd.CombinedOutput()
+	}
+	setVersion("v0.4.0")
+	out, err := run()
 	if err != nil {
 		t.Fatalf("valid scoped v0.4.0 signoff should pass: %v\n%s", err, out)
 	}
 	if !strings.Contains(string(out), "v0.4.0 security review signoff valid") {
 		t.Fatalf("v0.4.0 security review output missing success line:\n%s", out)
+	}
+	setVersion("v1.0.0")
+	out, err = run()
+	if err == nil || !strings.Contains(string(out), "expected current release version v0.4.0") {
+		t.Fatalf("v0.4.0 signoff must not authorize v1.0.0: %v\n%s", err, out)
 	}
 }
 
