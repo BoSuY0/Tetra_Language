@@ -130,7 +130,7 @@ exit 0
 	}
 	log := string(rawLog)
 	for _, want := range []string{
-		("test ./compiler/frontend/syntax ./compiler -run " +
+		("test ./compiler/frontend/syntax ./compiler/driver -run " +
 			"Lex|Parser|Flow|Diagnostic|Stabilization -count=1"),
 		"test ./compiler/codegen/backend/wasm32_web -count=1",
 	} {
@@ -639,7 +639,7 @@ exit 0
 		"build -p=4 -buildvcs=false -o ",
 		"go-shard --out ",
 		"build -buildvcs=false -o ",
-		"run -buildvcs=false ./tools/internal/repocmd/validate-linux-native-targets",
+		"run -buildvcs=false ./tools/cmd/repo validate-linux-native-targets",
 	} {
 		found := false
 		for _, call := range calls {
@@ -828,9 +828,9 @@ func runtimeTrustGoToolchain(t *testing.T) string {
 	path := filepath.Join(
 		repoRoot(t),
 		"compiler",
-		"internal",
+		"runtime",
 		"runtimeobjecttrust",
-		"embedded_standalone_static_v2.go",
+		"embedded_standalone_static.go",
 	)
 	raw, err := os.ReadFile(path)
 	if err != nil {
