@@ -1,8 +1,8 @@
 # Tetra v1.0 Canonical Scope
 
-Status: pre-release scope contract. This document defines what must be true before a build can be
-labeled `v1.0.0`; it is not a claim that the current `v0.4.0` profile, or any separately gated
-post-v0.4 production evidence, already satisfies the scope.
+Status: full production scope contract. Phase 9 uses a separate Linux x86-64
+[local promotion checklist](../../checklists/v1_0_release_gate.md). A local `v1.0.0` pass
+does not close the production claims in this contract.
 
 The executable A0 row set is `docs/contracts/release/v1-scope.v1.json`; its closed schema is
 `docs/contracts/release/v1-scope.schema.json`. The registry binds every row below to one typed
@@ -15,14 +15,12 @@ recorded in `docs/release/v1_0/v1_0_scope_decisions.md`. This specification
 defines the detailed feature contract; the decision record controls disputed
 scope and target-tier vocabulary.
 
-The current release gate is `scripts/release/v0_4_0/gate.sh`, with separate post-v0.4 Linux-x64
-Memory/Parallelism/UI gates under `scripts/release/post_v0_4/`. A true `v1.0.0` gate remains
-`scripts/release/v1_0/gate.sh` and must close from this contract when the version is promoted to
-`v1.0.x` and every mandatory artifact below has fresh evidence. The matching release checklist is
-`docs/checklists/v1_0_release_gate.md`, and the final evidence handoff schema is
+The local release command is `bash scripts/release/v1_0/gate.sh`. The
+`--external-evidence` lane retains the wider signoff checks. The release checklist is
+`docs/checklists/v1_0_release_gate.md`. The handoff for wider signoff is
 `docs/release/v1_0/v1_0_final_handoff.md`.
 
-In this document, `Required` means required before a future `v1.0.0` release label can close. It
+In this document, `Required` means required for the full production scope. It
 does not promote any `planned` feature-registry entry, such as `language.full-v1-guarantees`, into
 current support. Entries that are already current in the `v0.4.0` manifest, such as `ui.metadata-v1`
 and `wasm.runtime-execution`, keep their registry-limited scope and do not close the full v1 target
@@ -145,6 +143,8 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
   - Owner: runtime agent.
 - Native actor platform Linux-x64 release closure:
   - Decision: required before the final v1 native actor platform verdict.
+    Phase 9 local promotion uses the same-commit local audit. Independent multi-host benchmarks
+    and the V1-086 production verdict remain post-release evidence.
   - Evidence: `docs/contracts/actors/actor-capability-manifest.v1.json`, every required
     `actor-*.json`, `surface-*.json`, `flagship-native-app.json`,
     `benchmark-rust-c-parity.json`, `runtime-stress-invariants.json`, `artifact-hashes.json`, and
@@ -213,7 +213,7 @@ Each item below records the v1.0 decision, evidence, gates, and owner.
 
 Every mandatory v1 feature row must map to a fresh command result and a concrete artifact path
 before the release checklist can close. Paths below are the expected archive locations under the
-same `<report-dir>` used by `bash scripts/release/v1_0/gate.sh --report-dir <report-dir>`.
+same `<report-dir>` used by `bash scripts/release/v1_0/gate.sh --external-evidence`.
 
 - Frontend:
   - Feature rows: Flow syntax, parser diagnostics, formatter, callable/capsule.

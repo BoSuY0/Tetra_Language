@@ -1605,6 +1605,9 @@ LEGACY_ACTOR_PREFINAL_REPORTS = (
 LEGACY_ACTOR_CAPABILITY_MANIFEST_SHA256 = (
     "c5496832ba460a72b95109086e3b2a643803c727729e12f2d30be9f953a4dfc5"
 )
+LOCAL_RELEASE_ACTOR_MANIFEST_SHA256 = (
+    "d681235dc105c263e8cccce40beda9bb4ce86dc3dfcd29f6c87963917b619855"
+)
 ACTOR_REPORT_ROOT = "reports/v1_0/actors/"
 ACTOR_AGGREGATE = ACTOR_REPORT_ROOT + "actor-aggregate.json"
 ACTOR_ARTIFACT_HASHES = ACTOR_REPORT_ROOT + "artifact-hashes.json"
@@ -10484,7 +10487,7 @@ def validate_actor_manifest_transition(
     *,
     manifest_sha256: str | None = None,
 ) -> str:
-    """Accept only the exact baseline-to-final Actor report-list transition."""
+    """Keep the local release decision separate from the V1-086 transition."""
     category = "io"
     if not isinstance(manifest, dict):
         fail(category, "Actor capability manifest must be an object")
@@ -10501,10 +10504,12 @@ def validate_actor_manifest_transition(
     actual_final_names = manifest.get("required_final_reports")
     if actual_final_names == expected_final_names:
         return "future-final"
-    if actual_final_names != legacy_final_names:
-        fail(category, "Actor capability manifest final report order/closure mismatch")
-    if manifest_sha256 != LEGACY_ACTOR_CAPABILITY_MANIFEST_SHA256:
-        fail(category, "legacy Actor manifest raw digest differs from captured baseline")
+    local_only = manifest_sha256 == LOCAL_RELEASE_ACTOR_MANIFEST_SHA256
+    if not local_only:
+        if actual_final_names != legacy_final_names:
+            fail(category, "Actor capability manifest final report order/closure mismatch")
+        if manifest_sha256 != LEGACY_ACTOR_CAPABILITY_MANIFEST_SHA256:
+            fail(category, "legacy Actor manifest raw digest differs from captured baseline")
     manifest_path = p23_paths.get(
         "docs/contracts/actors/actor-capability-manifest.v1.json",
     )
@@ -10515,7 +10520,7 @@ def validate_actor_manifest_transition(
         or manifest_path.get("output_owner") != "V1-086"
     ):
         fail(category, "legacy Actor manifest lacks deterministic V1-086 migration")
-    return "baseline-planned-transition"
+    return "local-promotion-only" if local_only else "baseline-planned-transition"
 
 
 def validate_commands(io: IOContext) -> dict[str, int]:

@@ -82,7 +82,14 @@ run install env -u GH_TOKEN -u GITHUB_TOKEN TETRA_INSTALL_DIR="$bin" TETRA_VERSI
     TETRA_ARCHIVE_URL="file://$encoded/tetra-$version-linux-x64.tar.gz" \
     TETRA_CHECKSUM_URL="file://$encoded/checksums.txt" bash "$bundles/install.sh"
 compiler="$bin/tetra"
-[[ $("$compiler" version) == "$version" && $("$bin/t" version) == "$version" ]]
+installed_versions() {
+    local long short
+    long=$("$compiler" version) || return
+    short=$("$bin/t" version) || return
+    printf 'tetra version: %s\nt version: %s\n' "$long" "$short"
+    [[ $long == "$version" && $short == "$version" ]]
+}
+run versions installed_versions
 mkdir -p -- "$stage/work/examples"
 tar -xzf "$bundles/tetra-surface-$version.tar.gz" -C "$stage/work"
 cp -a -- examples/portfolio "$stage/work/examples/"

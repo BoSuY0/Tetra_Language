@@ -8,7 +8,7 @@ cd "$repo_root"
 # Match the build settings accepted by the standalone runtime trust manifest.
 export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
 
-release_artifact="tetra.release.v0_4_0.bootstrap-binaries.v1"
+release_artifact="tetra.release.v1_0_0.bootstrap-binaries.v1"
 
 usage() {
   cat << 'USAGE'

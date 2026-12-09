@@ -7,13 +7,28 @@ repo=$(cd -- "$here/../../.." && pwd)
 cd -- "$repo"
 
 if [[ $# == 1 && $1 == --help ]]; then
-    echo 'Usage: native-actor-platform-linux-x64-gate.sh --report-dir .cache/FRESH_DIR'
-    echo 'Runs local Actor checks. The release verdict requires accepted production reports.'
+    echo 'Usage: native-actor-platform-linux-x64-gate.sh [--local-release]'
+    echo '       [--report-dir .cache/FRESH_DIR]'
+    echo 'The default verdict still requires accepted production reports.'
     exit 0
 fi
-if [[ $# != 2 || $1 != --report-dir || $2 != .cache/* || $(uname -sm) != 'Linux x86_64' ]]; then
+local_release=false
+if [[ ${1:-} == --local-release ]]; then
+    local_release=true
+    shift
+fi
+if [[ $(uname -sm) != 'Linux x86_64' ]] ||
+   { [[ $# != 0 || $local_release != true ]] &&
+     [[ $# != 2 || $1 != --report-dir || $2 != .cache/* ]]; }; then
     echo 'Expected a fresh --report-dir under .cache/ and a Linux x86-64 host.' >&2
     exit 2
+fi
+
+version=$(sed -n 's/^const CompilerVersion = "\(v[0-9.]*\)"$/\1/p' \
+    compiler/internal/version/version.go)
+if [[ $local_release == true && $version != v1.0.0 ]]; then
+    printf 'Local release needs v1.0.0. Current source: %s\n' "$version" >&2
+    exit 1
 fi
 
 head=$(git rev-parse --verify HEAD)
@@ -29,7 +44,14 @@ fi
 
 source scripts/release/surface/report-dir-guard.sh
 source "$here/fuzz-evidence.sh"
-report=$(surface_release_require_fresh_report_dir "$2" "$repo" 'actor platform:')
+if [[ $# == 0 ]]; then
+    mkdir -p -- .cache
+    report_dir=$(mktemp -d .cache/release-v1.0.0.XXXXXXXX)
+else
+    report_dir=$2
+fi
+report=$(surface_release_require_fresh_report_dir "$report_dir" "$repo" 'actor platform:')
+printf 'Report directory: %s\n' "$report"
 work=$(mktemp -d "$repo/.cache/actor-platform.XXXXXXXX")
 cleanup() { rm -rf -- "$work"; }
 trap cleanup EXIT
@@ -37,6 +59,12 @@ export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 GOTEL
 export GOCACHE="${GOCACHE:-"$repo/.cache/ci-go-build"}" GOTMPDIR="$work/go"
 export CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$work/cargo"
 mkdir -p -- "$GOCACHE" "$GOTMPDIR" "$report/logs"
+
+manifest=docs/contracts/actors/actor-capability-manifest.v1.json
+validate_manifest() {
+    go run -p=2 ./tools/cmd/validate-actor-capabilities --manifest "$manifest" || return
+    go_tests ./tools/cmd/validate-v1-profiles 1 TestActorCapabilityProfileBindings
+}
 
 checks="$report/checks.jsonl"
 : >"$checks"
@@ -111,15 +139,14 @@ race_and_stress() {
 }
 
 phase9() {
-    local version status=0 row
-    version=$(sed -n 's/^const CompilerVersion = "\(v[0-9.]*\)"$/\1/p' \
-        compiler/internal/version/version.go) || return
+    local status=0 row
     local args=()
     if [[ $version != v1.0.0 ]]; then args+=(--candidate); fi
-    bash "$here/gate.sh" --phase9 "${args[@]}" --report-dir "$report/portfolio" || status=$?
+    timeout --kill-after=5s 895s bash "$here/phase9-local.sh" \
+        "${args[@]}" --report-dir "$report/portfolio" || status=$?
     # A failed app check does not invalidate the verified compiler. Keep its
     # failure while running the independent Actor tests with that compiler.
-    for row in "Source: $head" 'clean-preflight: exit 0' 'bundles: exit 0' \
+    for row in "Source: $head" "Compiler: $version" 'clean-preflight: exit 0' 'bundles: exit 0' \
         'reproducibility: exit 0' 'install: exit 0'; do
         grep -Fx "$row" "$report/portfolio/result.txt" || return 1
     done
@@ -215,8 +242,7 @@ check race-and-stress race_and_stress
 check fuzz-frame run_fuzz FuzzActorFrameRoundTrip
 check fuzz-reference run_fuzz FuzzActorRefIdentityRoundTrip
 check claims go run -p=2 ./tools/cmd/validate-actor-claim-state --negative-fixtures
-check manifest go run -p=2 ./tools/cmd/validate-actor-capabilities \
-    --manifest docs/contracts/actors/actor-capability-manifest.v1.json
+check manifest validate_manifest
 
 if ! check_source; then
     echo 'The source tree changed during the audit. Results cannot bind to one commit.' >&2
@@ -237,26 +263,20 @@ while IFS= read -r id; do
         >>"$coverage"
 done <"$here/actor-platform-local-coverage.txt"
 
-manifest=docs/contracts/actors/actor-capability-manifest.v1.json
-jq -e --slurpfile rows "$coverage" '
-    (.required_v1_capabilities | sort) == ($rows | map(.id) | sort)' "$manifest" >/dev/null
-claim_report="$report/logs/claims.out"
-eligible=false
-if jq -e '.promotion_eligible == true and .claim_state == "READY" and
-    .observed_final_verdict == .required_final_verdict' "$claim_report" >/dev/null &&
-    jq -se 'all(.[]; .exit_code == 0)' "$checks" >/dev/null; then
-    eligible=true
-fi
-jq -n --arg head "$head" --arg tree "$tree" --argjson eligible "$eligible" \
-    --slurpfile rows "$coverage" --slurpfile checks "$checks" --rawfile guard "$claim_report" '
-    {schema:"tetra.actor.local-production-audit.v1", target:"linux-x64",
-     source_commit:$head, source_tree_git_oid:$tree, promotion_eligible:$eligible,
-     decision:(if $eligible then "PASS" else "BLOCKED" end),
-     claim_state:(try ($guard|fromjson) catch null), checks:$checks,
-     capabilities:($rows | map(. + {
-       production_status:(if $eligible then "PASS" else "BLOCKED" end)}))}' \
+jq -n -f "$here/actor-platform-local-verdict.jq" \
+    --arg head "$head" --arg tree "$tree" --arg version "$version" \
+    --argjson elapsed "$SECONDS" \
+    --slurpfile policy "$manifest" \
+    --slurpfile rows "$coverage" --slurpfile checks "$checks" \
+    --rawfile guard "$report/logs/claims.out" --rawfile soak "$report/logs/native-soak.out" \
     >"$report/actor-local-audit.json"
 (cd -- "$report" && find . -type f ! -name audit-hashes.txt -print0 |
     sort -z | xargs -0 sha256sum -- >audit-hashes.txt)
 printf 'Actor verdict and check results: %s/actor-local-audit.json\n' "$report"
-"$eligible"
+check_source
+if [[ $local_release == true ]]; then
+    jq -er '.local_release | .decision | "Local v1.0.0 gate: \(.)"' "$report/actor-local-audit.json"
+    jq -e '.local_release.promotion_eligible' "$report/actor-local-audit.json" >/dev/null
+else
+    jq -e '.promotion_eligible' "$report/actor-local-audit.json" >/dev/null
+fi

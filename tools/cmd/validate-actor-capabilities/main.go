@@ -18,6 +18,7 @@ type actorCapabilityManifest struct {
 	Schema                 string                       `json:"schema"`
 	Profile                string                       `json:"profile"`
 	ReleaseTarget          releaseTargetContract        `json:"release_target,omitempty"`
+	LocalRelease           *localReleaseContract        `json:"local_release,omitempty"`
 	FinalVerdictVocabulary []string                     `json:"final_verdict_vocabulary,omitempty"`
 	RequiredFinalVerdict   string                       `json:"required_final_verdict,omitempty"`
 	AllowedFinalClaim      string                       `json:"allowed_final_claim,omitempty"`
@@ -33,6 +34,29 @@ type actorCapabilityManifest struct {
 	GateRefs               []manifestRef                `json:"gate_refs"`
 	ContractRefs           []releaseContractRef         `json:"contract_refs"`
 	Capabilities           []actorCapability            `json:"capabilities"`
+}
+
+type localReleaseContract struct {
+	Version            string   `json:"version"`
+	Target             string   `json:"target"`
+	CapabilityCoverage string   `json:"capability_coverage"`
+	VerdictReport      string   `json:"verdict_report"`
+	RequiredChecks     []string `json:"required_checks"`
+	ExternalLegs       []string `json:"external_legs"`
+	Soak               struct {
+		Actors        int `json:"actors"`
+		MaxGrowthKiB  int `json:"max_growth_kib"`
+		SampleSeconds int `json:"sample_seconds"`
+	} `json:"soak"`
+	Baseline struct {
+		PassedCapabilities int    `json:"passed_capabilities"`
+		PassedChecks       int    `json:"passed_checks"`
+		RSSStartKiB        int    `json:"rss_start_kib"`
+		RSSPeakKiB         int    `json:"rss_peak_kib"`
+		RSSEndKiB          int    `json:"rss_end_kib"`
+		SourceCommit       string `json:"source_commit"`
+		SourceTreeGitOID   string `json:"source_tree_git_oid"`
+	} `json:"baseline"`
 }
 
 type releaseTargetContract struct {
@@ -249,6 +273,7 @@ func validateActorCapabilitiesManifest(
 			manifest.RequiredNonclaimTerms,
 		)...)
 	issues = append(issues, validateV1ReleaseContract(manifest)...)
+	issues = append(issues, validateLocalReleaseContract(manifest)...)
 
 	validatorIDs := map[string]bool{}
 	for _, ref := range manifest.ValidatorRefs {
@@ -594,6 +619,43 @@ func validateReleaseNotes(
 				}
 			}
 		}
+	}
+	return issues
+}
+
+func validateLocalReleaseContract(manifest actorCapabilityManifest) []string {
+	local := manifest.LocalRelease
+	if local == nil {
+		return nil
+	}
+	var issues []string
+	if local.Version != "v1.0.0" || local.Target != "linux-x64" ||
+		local.VerdictReport != "actor-local-audit.json" ||
+		local.CapabilityCoverage != "scripts/release/v1_0/actor-platform-local-coverage.txt" {
+		issues = append(issues, "local_release identity or evidence path mismatch")
+	}
+	if len(manifest.RequiredV1Capabilities) != 14 || len(local.RequiredChecks) != 24 ||
+		hasDuplicateStrings(local.RequiredChecks) ||
+		!stringInSet("portfolio", local.RequiredChecks) ||
+		!stringInSet("native-soak", local.RequiredChecks) {
+		issues = append(issues, "local_release requires 24 distinct checks and 14 capabilities")
+	}
+	if !sameStringSet(local.ExternalLegs, []string{
+		"v1-086-production-reports", "independent-multi-host-benchmarks",
+		"external-security-signoff", "native-macos-windows-ci",
+	}) {
+		issues = append(issues, "local_release external legs mismatch")
+	}
+	if local.Soak.Actors != 10240 || local.Soak.SampleSeconds != 300 ||
+		local.Soak.MaxGrowthKiB != 1024 {
+		issues = append(issues, "local_release native soak bounds mismatch")
+	}
+	if baseline := local.Baseline; baseline.PassedCapabilities != 14 ||
+		baseline.PassedChecks != 24 || len(baseline.SourceCommit) != 40 ||
+		len(baseline.SourceTreeGitOID) != 40 || baseline.RSSStartKiB <= 0 ||
+		baseline.RSSPeakKiB != baseline.RSSStartKiB ||
+		baseline.RSSEndKiB != baseline.RSSStartKiB {
+		issues = append(issues, "local_release baseline evidence is incomplete")
 	}
 	return issues
 }

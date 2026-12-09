@@ -5,33 +5,37 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../../.." && pwd)"
 cd "$repo_root"
 
-# Preserve the full release and signoff workflow. This lane is the bounded
-# local portfolio check that precedes it.
-if [[ ${1:-} == --phase9 ]]; then
-  shift
-  exec timeout --kill-after=5s 895s bash "$script_dir/phase9-local.sh" "$@"
-fi
+usage() {
+  cat <<'USAGE'
+Usage: bash scripts/release/v1_0/gate.sh [--report-dir .cache/DIR]
+       bash scripts/release/v1_0/gate.sh --phase9 [--candidate] [--report-dir DIR]
+       bash scripts/release/v1_0/gate.sh --external-evidence [--report-dir DIR]
+
+The default requires a clean Linux x86-64 v1.0.0 checkout. It checks the
+installed portfolio and all local Actor capabilities in under 15 minutes.
+--phase9 runs just the installed portfolio checks.
+--external-evidence keeps the full evidence and reviewed signoff workflow.
+USAGE
+}
+
+case "${1:-}" in
+  --phase9)
+    shift
+    exec timeout --kill-after=5s 895s bash "$script_dir/phase9-local.sh" "$@"
+    ;;
+  --external-evidence) shift ;;
+  -h | --help) usage; exit 0 ;;
+  *)
+    exec timeout --kill-after=5s 895s bash \
+      "$script_dir/native-actor-platform-linux-x64-gate.sh" --local-release "$@"
+    ;;
+esac
 
 report_dir=""
 release_version="v1.0.0"
 release_artifact="tetra.release.v1_0.gate-report.v1"
-release_gate_command="bash scripts/release/v1_0/gate.sh"
+release_gate_command="bash scripts/release/v1_0/gate.sh --external-evidence"
 actor_diagnostic_contains="actor declarations currently support state fields and func methods only"
-
-usage() {
-  cat <<'USAGE'
-Usage: bash scripts/release/v1_0/gate.sh [--report-dir DIR]
-       bash scripts/release/v1_0/gate.sh --phase9 [--candidate] [--report-dir DIR]
-
-Notes:
-- This gate is for the future v1.0.0 release line.
-- It requires ./tetra version == v1.0.0 before mandatory release checks run.
-- Artifact mapping: tetra.release.v1_0.gate-report.v1
-- It runs dedicated v1 release evidence steps: WASI runner smoke, Web UI
-  browser smoke, wasm/native target checks, docs/API diff, binary-size,
-  reproducibility, security signoff, and release-state evidence.
-USAGE
-}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in

@@ -402,7 +402,7 @@ func TestReleaseStateRejectsGateCommandWithCanonicalScriptOnlyAsSubstring(
 	files[reportDir+"/summary.json"] = releaseSummaryJSON(
 		version,
 		expectedReleaseArtifact(version),
-		"env FOO=1 bash scripts/release/v1_0/gate.sh",
+		"env FOO=1 "+expectedReleaseGateCommand(version),
 		reportDir,
 		32,
 		0,
@@ -441,8 +441,8 @@ func TestReleaseStateRejectsGateCommandWithCanonicalScriptOnlyAsSubstring(
 	got := strings.Join(report.Issues, "\n")
 	if !strings.Contains(
 		got,
-		("release_gate_command is \"env FOO=1 bash scripts/release/v1_0/" +
-			"gate.sh\", want \"bash scripts/release/v1_0/gate.sh\""),
+		fmt.Sprintf("release_gate_command is %q, want %q",
+			"env FOO=1 "+expectedReleaseGateCommand(version), expectedReleaseGateCommand(version)),
 	) {
 		t.Fatalf(
 			"issues did not reject non-canonical release_gate_command exactly: %v",
@@ -1396,12 +1396,14 @@ func TestReleaseStateRejectsMissingV1BackendSummary(t *testing.T) {
 
 func TestReleaseStateRejectsNonCanonicalV1GateCommand(t *testing.T) {
 	reportDir := "/tmp/tetra-v1_0-gate"
+	version := "v1.0.0"
 	gitHead := "abcdef0"
-	files := releaseStateV1FreshFiles(reportDir, "v1.0.0", gitHead)
+	files := releaseStateV1FreshFiles(reportDir, version, gitHead)
+	localCommand := "bash scripts/release/v1_0/gate.sh"
 	files[reportDir+"/summary.json"] = releaseSummaryJSON(
-		"v1.0.0",
-		expectedReleaseArtifact("v1.0.0"),
-		"env bash scripts/release/v1_0/gate.sh --reuse-old-report",
+		version,
+		expectedReleaseArtifact(version),
+		localCommand,
 		reportDir,
 		32,
 		0,
@@ -1437,9 +1439,8 @@ func TestReleaseStateRejectsNonCanonicalV1GateCommand(t *testing.T) {
 	got := strings.Join(report.Issues, "\n")
 	if !strings.Contains(
 		got,
-		("release_gate_command is \"env bash scripts/release/v1_0/gate.s" +
-			"h --reuse-old-report\", want \"bash scripts/release/v1_0/gate." +
-			"sh\""),
+		fmt.Sprintf("release_gate_command is %q, want %q",
+			localCommand, expectedReleaseGateCommand(version)),
 	) {
 		t.Fatalf("issues did not mention non-canonical gate command: %v", report.Issues)
 	}

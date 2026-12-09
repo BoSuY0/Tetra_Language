@@ -1,10 +1,8 @@
 # v1.0 Release Gate Checklist
 
-Status: active release-gate scaffold for the future `v1.0.0` release line.
-This checklist is not release proof until every unchecked row cites fresh
-evidence from the exact release branch state. The current public release line
-remains `v0.4.0`; `scripts/release/v1_0/gate.sh` must block at version
-preflight until freshly bootstrapped `./tetra version` reports `v1.0.0`.
+Status: Phase 9 permits local `v1.0.0` promotion on Linux x86-64. The repository owner
+superseded V1-086 as a local blocker. Its production verdict still requires separate evidence.
+Local promotion does not publish a release or establish which version is public.
 
 Scope contract: `docs/spec/flow/v1_scope.md`.
 Current supported surface: `docs/spec/core/current_supported_surface.md`.
@@ -12,63 +10,39 @@ Artifact policy: `docs/release/policy/artifact_policy.md`.
 Cut guide: `docs/release/v1_0/v1_0_release_cut_guide.md`.
 Final handoff template: `docs/release/v1_0/v1_0_final_handoff.md`.
 
-## Hard Blockers
+## Local promotion
 
-- [ ] Version preflight: `bash scripts/dev/bootstrap.sh`, `./tetra version`, and
-      `./t version` prove the exact intended `v1.0.0` candidate. Any `v0.x`
-      output blocks before mandatory checks run.
-- [ ] Final v1 gate: `bash scripts/release/v1_0/gate.sh --report-dir <report-dir>`
-      completes with `status: pass`, `failed_count: 0`, and artifact id
-      `tetra.release.v1_0.gate-report.v1`.
-- [ ] Native Actor platform final gate: the accepted V1-086 artifact
-      `reports/v1_0/actors/final-readiness.json` binds the clean source commit
-      and tree and records
-      `TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE`. This row cannot be
-      satisfied by the actor foundation gate, the parallel scheduler model, the
-      loopback `actornet` smoke, old `linux-x64-real-window` probe evidence,
-      local Tier 0/Tier 1 benchmark rows, or hand-written Markdown status.
-- [ ] Scope closure: every mandatory row in `docs/spec/flow/v1_scope.md` has same
-      branch evidence for implementation, tests, docs, and artifacts.
-- [ ] Safety evidence closure: ownership, lifetime, resource, actor/task,
-      unsafe, capability, effect, privacy, consent, budget, MMIO, and memory
-      checks cite the aggregate compiler command, docs verifier, and concrete
-      `<report-dir>/logs/*safety*` and `<report-dir>/logs/*docs*` paths from
-      this exact branch state.
-- [ ] No post-v1 leakage: features listed under:
+Run these commands on the same clean Linux x86-64 commit:
 
 ```sh
-Explicitly Post-v1 Unless Promoted By Review
+bash scripts/ci/preflight-fast.sh --require-clean
+bash scripts/release/v1_0/gate.sh
+bash scripts/ci/test.sh
 ```
 
-remain blocked, deferred, or have approved promotion
-      evidence in `docs/release/policy/post_v1_promotion_checklist.md`.
-- [ ] Security signoff: reviewer identity, reviewed commit, report directory,
-      evidence commands, artifact hashes, release decision, and residual risks
-      are complete for the exact candidate.
-- [ ] Release notes and handoff: `docs/release-notes/v1_0.md` and
-      `docs/release/v1_0/v1_0_final_handoff.md` cite the final report directory and
-      do not reuse stale evidence from another commit, branch, or version.
-- [ ] Evidence freshness: every checked row cites command output from the same
-      commit, branch, version, and report directory as the final gate.
-- [ ] Handoff/signoff lint: `docs/release/v1_0/v1_0_final_handoff.md` and the final
-      security signoff have no unresolved `TODO`, `TBD`, or template placeholder
-      text.
+The release gate must finish in under 15 minutes. In its printed report directory, verify:
+
+- `actor-local-audit.json`: `local_release.decision` is `PASS`. The commit and tree match the
+  checkout. All 24 checks and all 14 local capability rows pass. The 10,240-Actor soak records
+  start, peak, and end RSS for 300 seconds after warm-up.
+- `portfolio/versions.log`: both installed CLI names report `v1.0.0`.
+- `portfolio/result.txt`: all six pure-Tetra apps, QEMU x86-64 and AArch64 checks, WASI,
+  LSP, SEC-001 through SEC-004, and the fuzz checks pass.
+- `portfolio/bundles/checksums.txt`: two builds match for Linux x64 and arm64, macOS x64 and
+  arm64, and Windows x64. `audit-hashes.txt` binds the archive to the check output.
+
+The baseline audit ran at `c369865519cc6289d04542aaef0689f5a2fbdd07`. It passed 24/24
+checks across 14 capabilities, including the three-node cluster test. The soak recorded
+91,180 KiB at start, peak, and end. The release gate runs these checks again for the promoted
+commit. The baseline does not certify a later commit.
 
 ### Local Actor evidence
 
-Run the Actor platform gate on a clean Linux x86-64 checkout with the
-[Phase 9 prerequisites](../../scripts/release/v1_0/README.md) and an isolated Wayland display.
-
-```bash
-bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh \
-  --report-dir .cache/actor-platform-audit
-```
-
-Read `actor-local-audit.json` in the report directory. It binds each of the 14 required
-capabilities to current local checks and records the remaining evidence. The archive includes
-check output and SHA-256 hashes. A passing check covers the behavior that it ran. The
-`claim_state` field shows the baseline guard's view; it does not read the controller's
-acceptance records.
+Use the [Phase 9 prerequisites](../../scripts/release/v1_0/README.md) with an isolated Wayland
+display. The [Actor manifest](../contracts/actors/actor-capability-manifest.v1.json) records
+the required local checks and the scope of each capability. In `actor-local-audit.json`,
+`local_release` is the local release verdict. The top-level `decision` and `claim_state`
+track the separate V1-086 production claim.
 
 The three-node test verifies builtin monitor delivery for a reachable worker's exit, late
 registration, cancellation, and failover after node loss. It also verifies a nested supervision
@@ -83,18 +57,29 @@ The Rust broker tests exercise fixed queues with four native workers. They verif
 reservations, session generation binding, and control service during drain. They do not
 boot the pinned broker image or verify its network admission.
 
-Leave the Actor release row open until [V1-086][actor-closure] accepts the required production
-reports and seals the verdict. Preserve the byte-locked Actor manifest until that transition.
-Local reports do not replace production reports, remote CI, or reviewed security signoff.
+## External CI and post-release evidence
+
+These legs remain open. They do not block local promotion.
+
+- [ ] [V1-086][actor-closure] accepts the full native Actor production verdict and its
+  report set. Independent multi-host benchmarks and the full stress campaign remain open.
+- [ ] External security signoff binds a reviewer and the reviewed commit to the archive,
+  artifact hashes, decision, and residual risks. Local SEC regressions do not replace review.
+- [ ] Native macOS and Windows runs use those systems in external CI. The local gate verifies
+  cross-built archives without executing them on Linux.
+
+The original evidence checklist below applies to that wider signoff. Keep each claim within
+`docs/spec/flow/v1_scope.md` and the post-v1 promotion policy. Do not cite local Actor results
+as `TETRA_V1_NATIVE_ACTOR_PLATFORM_LINUX_X64_PROD_STABLE`.
 
 [actor-closure]: ../plans/2026-07-13-tetra-v1-release-state-master-roadmap.md
 
-## Required Commands
+### External evidence commands
 
-Each command must be run against the final `v1.0.0` candidate unless the final
-v1 gate summary cites the same command as a passing gate step.
+Run each command against the candidate for wider signoff unless its external gate summary
+already cites the command as a passing step.
 
-- [ ] `bash scripts/release/v1_0/gate.sh --report-dir <report-dir>`
+- [ ] `bash scripts/release/v1_0/gate.sh --external-evidence --report-dir <report-dir>`
 - [ ] Local Actor evidence in a new directory:
 
 ```sh
@@ -215,7 +200,7 @@ bash scripts/release/v1_0/native-actor-platform-linux-x64-gate.sh --report-dir \
       and `docs/release/v1_0/v1_0_final_handoff.md` cite each other and the same `<report-dir>`.
 - [ ] `git diff --check`
 
-## Required Artifacts
+### External evidence artifacts
 
 The final handoff must cite concrete paths under one fresh `<report-dir>`.
 
@@ -255,7 +240,7 @@ The final handoff must cite concrete paths under one fresh `<report-dir>`.
 - [ ] `reports/v1_0/actors/final-readiness.json`
 - [ ] `reports/v1_0/actors/artifact-hashes.json`
 
-## Scope Evidence Matrix
+## Wider scope evidence matrix
 
 ### Flow syntax and formatter
 
@@ -362,7 +347,7 @@ The final handoff must cite concrete paths under one fresh `<report-dir>`.
 - [ ] No checkbox is marked complete without a command result and artifact path.
 - [ ] No generated artifact, smoke report, signoff, or summary is reused from a
       different commit, branch, version, or report directory.
-- [ ] Version metadata is not promoted from `v0.4.0` until the mandatory v1
-      scope evidence is ready.
+- [ ] The local gate verifies promoted version metadata and both installed CLI names.
+      Wider production claims still need their own evidence.
 - [ ] The final handoff records command exit codes, changed release files,
       known issues, residual risks, and release decision.

@@ -26,7 +26,7 @@ func TestReleaseV10GateUsesRealV1Boundary(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"Usage: bash scripts/release/v1_0/gate.sh [--report-dir DIR]",
+		"Usage: bash scripts/release/v1_0/gate.sh [--report-dir .cache/DIR]",
 		`release_version="v1.0.0"`,
 		`release_artifact="tetra.release.v1_0.gate-report.v1"`,
 		`bash scripts/dev/bootstrap.sh`,
@@ -43,7 +43,7 @@ func TestReleaseV10GateUsesRealV1Boundary(t *testing.T) {
 		`--report-dir "$artifacts_dir/test-all"`,
 		`if [[ "$version" != "$release_version" ]]`,
 		`expected ./tetra version to be $release_version`,
-		`release_gate_command="bash scripts/release/v1_0/gate.sh"`,
+		`release_gate_command="bash scripts/release/v1_0/gate.sh --external-evidence"`,
 		`TETRA_TEST_ALL_RELEASE_ARTIFACT="tetra.release.v1_0_0.test-all-summary.v1"`,
 		`run_step "WASI runner smoke" check_wasi_runner_smoke`,
 		`run_step "Web runtime browser smoke" check_web_runtime_smoke`,
@@ -124,6 +124,7 @@ func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
 	cmd := exec.Command(
 		"bash",
 		"scripts/release/v1_0/gate.sh",
+		"--external-evidence",
 		"--report-dir",
 		reportDir,
 	)
@@ -172,7 +173,7 @@ func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
 	if summary.ReleaseArtifact != "tetra.release.v1_0.gate-report.v1" {
 		t.Fatalf("release_artifact = %q", summary.ReleaseArtifact)
 	}
-	if summary.ReleaseGateCommand != "bash scripts/release/v1_0/gate.sh" {
+	if summary.ReleaseGateCommand != "bash scripts/release/v1_0/gate.sh --external-evidence" {
 		t.Fatalf("release_gate_command = %q", summary.ReleaseGateCommand)
 	}
 
@@ -291,7 +292,7 @@ func TestReleaseV10GateRunsDedicatedV1Workflow(t *testing.T) {
 func TestReleaseV10GateRejectsMissingReportDirArgument(t *testing.T) {
 	root := releaseV10MinimalGateRoot(t)
 
-	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--report-dir")
+	cmd := exec.Command("bash", "scripts/release/v1_0/gate.sh", "--external-evidence", "--report-dir")
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -357,6 +358,7 @@ func TestReleaseV10GateRejectsNonEmptyReportDirBeforeSideEffects(t *testing.T) {
 	cmd := exec.Command(
 		"bash",
 		"scripts/release/v1_0/gate.sh",
+		"--external-evidence",
 		"--report-dir",
 		reportDir,
 	)
@@ -396,6 +398,7 @@ func TestReleaseV10GateAcceptsDashPrefixedFreshReportDirBeforeBootstrapSentinel(
 	cmd := exec.Command(
 		"bash",
 		"scripts/release/v1_0/gate.sh",
+		"--external-evidence",
 		"--report-dir",
 		reportDirArg,
 	)
@@ -444,6 +447,7 @@ func TestReleaseV10GateRejectsSymlinkReportDirBeforeSideEffects(t *testing.T) {
 	cmd := exec.Command(
 		"bash",
 		"scripts/release/v1_0/gate.sh",
+		"--external-evidence",
 		"--report-dir",
 		reportDir,
 	)
@@ -497,6 +501,7 @@ func TestReleaseV10GateAcceptsDashPrefixedSecuritySignoff(t *testing.T) {
 	cmd := exec.Command(
 		"bash",
 		"scripts/release/v1_0/gate.sh",
+		"--external-evidence",
 		"--report-dir",
 		reportDir,
 	)
@@ -560,6 +565,7 @@ func TestReleaseV10GateWritesBlockedSecurityArtifactWhenSignoffMissing(t *testin
 	cmd := exec.Command(
 		"bash",
 		"scripts/release/v1_0/gate.sh",
+		"--external-evidence",
 		"--report-dir",
 		reportDir,
 	)
@@ -641,6 +647,7 @@ func TestReleaseV10GateRejectsSecuritySignoffPlaceholders(t *testing.T) {
 	cmd := exec.Command(
 		"bash",
 		"scripts/release/v1_0/gate.sh",
+		"--external-evidence",
 		"--report-dir",
 		reportDir,
 	)
@@ -729,6 +736,7 @@ func assertReleaseV10RejectsNonDirectoryReportPath(
 	cmd := exec.Command(
 		"bash",
 		"scripts/release/v1_0/gate.sh",
+		"--external-evidence",
 		"--report-dir",
 		reportDir,
 	)

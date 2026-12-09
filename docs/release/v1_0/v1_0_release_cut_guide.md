@@ -1,10 +1,8 @@
 # Tetra v1.0 Release Cut Guide
 
-Status: future maintainer runbook for non-interactive v1.0 release candidates
-and v1.0.x patch releases. This guide is not executable for the current
-`v0.4.0` profile, or for separately gated post-v0.4 production evidence, until
-the repository version is intentionally promoted to `v1.0.x` and the v1 gate
-passes version preflight.
+Status: maintainer runbook for wider signoff and publication. Local promotion
+uses the [Phase 9 checklist](../../checklists/v1_0_release_gate.md). A local
+pass does not trigger the publication steps in this guide.
 
 Canonical scope: `docs/spec/flow/v1_scope.md`.
 Release gate: `scripts/release/v1_0/gate.sh`.
@@ -35,7 +33,7 @@ report_dir=/tmp/tetra-v1.0.0-rc1-gate
 rm -rf "$report_dir"
 GOCACHE=/tmp/tetra-go-build \
   TETRA_SECURITY_REVIEW_SIGNOFF=/path/to/reviewed/security-review.md \
-  bash scripts/release/v1_0/gate.sh --report-dir "$report_dir"
+  bash scripts/release/v1_0/gate.sh --external-evidence --report-dir "$report_dir"
 ```
 
 If `TETRA_SECURITY_REVIEW_SIGNOFF` is omitted, the gate writes a blocked

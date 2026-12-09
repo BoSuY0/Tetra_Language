@@ -1137,7 +1137,11 @@ func expectedReleaseGateScript(version string) string {
 }
 
 func expectedReleaseGateCommand(version string) string {
-	return "bash " + expectedReleaseGateScript(version)
+	command := "bash " + expectedReleaseGateScript(version)
+	if version == "v1.0.0" {
+		command += " --external-evidence"
+	}
+	return command
 }
 
 type generatedEvidenceRule struct {

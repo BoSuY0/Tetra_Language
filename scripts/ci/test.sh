@@ -24,7 +24,7 @@ if [[ -z "$release_version" ]]; then
   if [[ -x ./tetra ]]; then
     release_version="$(./tetra version)"
   else
-    release_version="v0.4.0"
+    release_version="v1.0.0"
   fi
 fi
 release_slug="${release_version#v}"

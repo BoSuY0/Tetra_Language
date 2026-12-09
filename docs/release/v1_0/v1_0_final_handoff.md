@@ -1,14 +1,13 @@
 # Tetra v1.0 Final Handoff
 
-Status: evidence schema for the future `v1.0.0` release. Do not mark this
-handoff complete until `scripts/release/v1_0/gate.sh` passes on the exact
-release branch state and `docs/checklists/v1_0_release_gate.md` has no
-unchecked mandatory rows.
+Status: evidence schema for wider production signoff. Complete this handoff
+only after the external evidence lane passes on the exact release branch
+state. The local Phase 9 verdict has a separate report.
 
 Checklist source of truth: `docs/checklists/v1_0_release_gate.md`.
 Scope contract: `docs/spec/flow/v1_scope.md`.
 Cut guide: `docs/release/v1_0_release_cut_guide.md`.
-Gate command: `bash scripts/release/v1_0/gate.sh --report-dir REPORT_DIR`.
+Gate command: `bash scripts/release/v1_0/gate.sh --external-evidence --report-dir REPORT_DIR`.
 Expected artifact id: `tetra.release.v1_0.gate-report.v1`.
 
 ## Release State
@@ -66,7 +65,7 @@ bash scripts/dev/bootstrap.sh
 - Command:
 
 ```sh
-bash scripts/release/v1_0/gate.sh \
+bash scripts/release/v1_0/gate.sh --external-evidence \
   --report-dir REPORT_DIR
 ```
 

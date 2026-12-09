@@ -2,17 +2,20 @@
 
 `gate.sh` is the v1.0 release gate entrypoint.
 
-Run the local portfolio gate on Linux x86-64 before requesting release signoff:
+Run the local release gate on a clean Linux x86-64 checkout:
 
 ```sh
-bash scripts/release/v1_0/gate.sh --phase9 --candidate --report-dir .cache/phase9-candidate
+bash scripts/release/v1_0/gate.sh
 ```
 
-The working tree must be clean. Remove `--candidate` after version promotion. The final local
-lane then requires `v1.0.0`. It has a 15-minute time limit, compares archive hashes across
-two builds, and installs the Linux x64 archive outside the checkout. It also checks WASI, both
-QEMU architectures, the Linux driver guest, the LSP transcript, and the SEC-001 to SEC-004
-regressions. The report records REST service RSS and the fuzz runs.
+The gate requires `v1.0.0`. It compares archive hashes across two builds and installs the
+Linux x64 archive outside the checkout. It checks all six apps, WASI, both QEMU architectures,
+the Linux driver guest, LSP, and the SEC-001 to SEC-004 regressions. It also runs the 24 local
+Actor checks, including the 10,240-Actor RSS soak. Read `actor-local-audit.json` and
+`portfolio/result.txt` in the printed report directory. The gate has a 15-minute time limit.
+
+For just the installed portfolio checks, use `--phase9`. Add `--candidate` only to check
+older version metadata. That lane does not produce a local release verdict.
 
 Use a prepared Linux guest kernel that matches the module tree and enables UIO and VFIO.
 Set `TETRA_DRIVER_KDIR` and `TETRA_DRIVER_KERNEL` as needed. Install the QEMU, EFI, GRUB,
@@ -27,8 +30,9 @@ frames before it reads their bodies, and that the installed CLI refuses the reti
 The older IPC tests remain as source regressions. Python runs the test harness only.
 
 The local gate checks macOS and Windows archives without running their executables. Native
-execution on those systems belongs to external CI. The default gate still controls release
-signoff; this lane neither publishes a release nor replaces that gate.
+execution on those systems belongs to external CI. Independent multi-host benchmarks and
+external security signoff also remain open. Use `--external-evidence` for the original wider
+signoff workflow. A local pass does not satisfy V1-086 or publish a release.
 
 [phase9-drivers]: ../../../docs/guides/baremetal-and-linux-drivers.md
 
