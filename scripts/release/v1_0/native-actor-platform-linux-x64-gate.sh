@@ -28,6 +28,7 @@ if ! check_source; then
 fi
 
 source scripts/release/surface/report-dir-guard.sh
+source "$here/fuzz-evidence.sh"
 report=$(surface_release_require_fresh_report_dir "$2" "$repo" 'actor platform:')
 work=$(mktemp -d "$repo/.cache/actor-platform.XXXXXXXX")
 cleanup() { rm -rf -- "$work"; }
@@ -78,7 +79,7 @@ run_fuzz() {
         >"$work/$target.log" 2>&1 || rc=$?
     cat -- "$work/$target.log" || return
     (( rc == 0 )) || return "$rc"
-    grep -Eq 'execs: [1-9][0-9]*' "$work/$target.log"
+    require_fuzz_mutations "$target" "$work/$target.log"
 }
 
 broker_tests() {
@@ -110,17 +111,23 @@ race_and_stress() {
 }
 
 phase9() {
-    local version
+    local version status=0 row
     version=$(sed -n 's/^const CompilerVersion = "\(v[0-9.]*\)"$/\1/p' \
         compiler/internal/version/version.go) || return
     local args=()
     if [[ $version != v1.0.0 ]]; then args+=(--candidate); fi
-    bash "$here/gate.sh" --phase9 "${args[@]}" --report-dir "$report/portfolio" || return
-    grep -Fx "Source: $head" "$report/portfolio/result.txt" || return
-    grep -Fx 'cluster: exit 0' "$report/portfolio/result.txt" || return
-    grep -Fx 'studio: exit 0' "$report/portfolio/result.txt" || return
+    bash "$here/gate.sh" --phase9 "${args[@]}" --report-dir "$report/portfolio" || status=$?
+    # A failed app check does not invalidate the verified compiler. Keep its
+    # failure while running the independent Actor tests with that compiler.
+    for row in "Source: $head" 'clean-preflight: exit 0' 'bundles: exit 0' \
+        'reproducibility: exit 0' 'install: exit 0'; do
+        grep -Fx "$row" "$report/portfolio/result.txt" || return 1
+    done
     tar -xzf "$report/portfolio/bundles/tetra-$version-linux-x64.tar.gz" -C "$work" || return
-    ln -s -- "$work/tetra-$version-linux-x64/bin/tetra" "$work/tetra"
+    ln -s -- "$work/tetra-$version-linux-x64/bin/tetra" "$work/tetra" || return
+    (( status == 0 )) || return "$status"
+    grep -Fx 'cluster: exit 0' "$report/portfolio/result.txt" || return
+    grep -Fx 'studio: exit 0' "$report/portfolio/result.txt"
 }
 
 restart_tree() {

@@ -4,6 +4,7 @@ umask 077
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
 cd -- "$repo"
+source scripts/release/v1_0/fuzz-evidence.sh
 if [[ $# != 1 ]]; then
     echo 'Usage: bash scripts/release/v1_0/phase9-security.sh FRESH_REPORT_DIRECTORY' >&2
     exit 2
@@ -52,10 +53,10 @@ check() {
 }
 
 fuzz() {
-    local label=$1 package=$2 target=$3
-    go test -p=2 "$package" -run '^$' -fuzz "^$target$" -fuzztime=5s -parallel=2 \
+    local label=$1 package=$2 target=$3 duration=${4:-5s}
+    go test -p=2 "$package" -run '^$' -fuzz "^$target$" -fuzztime="$duration" -parallel=2 \
         >"$report/fuzz-$label.log" 2>&1
-    grep -Eq 'execs: [1-9][0-9]*' "$report/fuzz-$label.log"
+    require_fuzz_mutations "$target" "$report/fuzz-$label.log"
     printf 'Fuzz %s passed: %s\n' "$label" "$target"
 }
 
@@ -75,7 +76,8 @@ fuzz parser ./compiler/internal/frontend FuzzParser
 fuzz semantics ./compiler/tests/fuzz FuzzLoweringPipelineVerifiesIR
 fuzz http ./compiler/internal/httprt FuzzHTTPParseRequest
 fuzz json ./compiler/internal/jsonrt FuzzParseValueView
-fuzz broker ./cli/internal/actornet FuzzBrokerCertificateNodeID
+# Allow time to replay the accumulated certificate corpus before mutation.
+fuzz broker ./cli/internal/actornet FuzzBrokerCertificateNodeID 20s
 fuzz allocator ./compiler/internal/runtimeabi FuzzMemoryAllocationLifecycle
 go run -p=2 ./tools/cmd/memory-fuzz-short --tier 1 --report-dir "$report/allocator" \
     --git-head "$(git rev-parse HEAD)" >"$report/allocator-oracle.log" 2>&1
