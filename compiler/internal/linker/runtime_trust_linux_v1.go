@@ -147,8 +147,13 @@ func linkLinuxX64RuntimeTrustWithNOBITSChoiceV3(
 	if err != nil {
 		return nil, err
 	}
+	exitSyscall := uint32(60) // SYS_exit
+	if profile == runtimeobjecttrust.ProfileKernelCombined {
+		// The Linux kernel profile can still have parked runtime threads at process exit.
+		exitSyscall = 231 // SYS_exit_group
+	}
 	stub, err := emitRuntimeTrustEntryStubSysVUnixX64WithKernelConfig(
-		60,
+		exitSyscall,
 		entryABI.paramSlots,
 		profile,
 		kernelConfig,

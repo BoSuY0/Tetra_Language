@@ -3,7 +3,7 @@ native-workers race-and-stress
 The integrated scheduler and memory reports need acceptance.
 
 actor_lifecycle_supervision
-native-lifecycle native-sender-generation native-membership portfolio remote-lifecycle
+native-lifecycle kernel-exit native-sender-generation native-membership portfolio remote-lifecycle
 The builtin relay delivers peer exits. The integrated distribution report still needs acceptance.
 
 supervision_restart_tree
@@ -20,7 +20,7 @@ The portfolio retries with mTLS. The production transport and revocation reports
 
 distributed_region_serialization
 receiver-wire native-owned-send portfolio
-Typed sends and local owned-region moves do not prove cross-node owned-region reconstruction.
+Prove cross-node reconstruction of copy-safe values in independent storage. Islands stay local.
 
 full_structured_concurrency
 native-structured race-and-stress

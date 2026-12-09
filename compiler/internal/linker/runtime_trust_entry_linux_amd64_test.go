@@ -312,6 +312,19 @@ func TestRuntimeObjectManifestV1KernelMemrtEntryUsesFinalUnionOwnerDigests(
 	}
 }
 
+func TestRuntimeObjectManifestV1KernelMemrtEntryExitsWholeProcess(t *testing.T) {
+	image, stub := runtimeTrustKernelMemrtOwnerDigestFixtureV1(t)
+	want := []byte{
+		0x48, 0x89, 0xc7, // mov rdi,rax: keep the main result
+		0xb8, 0xe7, 0, 0, 0, 0x0f, 0x05, // exit_group(main result)
+		0xbf, 70, 0, 0, 0, // fatal exit code
+		0xb8, 0xe7, 0, 0, 0, 0x0f, 0x05, // exit_group(70)
+	}
+	if len(stub.code) > len(image.Code) || !bytes.HasSuffix(image.Code[:len(stub.code)], want) {
+		t.Fatal("the linked KernelCombined entry does not terminate the whole process")
+	}
+}
+
 func TestRuntimeObjectManifestV1KernelMemrtEntryRejectsOwnerDigestSubstitutionNative(
 	t *testing.T,
 ) {
