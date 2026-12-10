@@ -30,7 +30,7 @@ func buildFileWithStatsOptAndCodegenSelection(
 	return op.buildFile(inputPath, outputPath, target, opt, explicitSelection)
 }
 
-func (compilerOperation) buildFile(
+func (op compilerOperation) buildFile(
 	inputPath, outputPath, target string,
 	opt BuildOptions,
 	explicitSelection *buildnative.CodegenSelection,
@@ -38,6 +38,26 @@ func (compilerOperation) buildFile(
 	if err := opt.ResolveOptimization(); err != nil {
 		return nil, err
 	}
+	if err := validateProfileBuildOptions(target, outputPath, opt); err != nil {
+		return nil, err
+	}
+	if opt.CPU != "" && opt.CPU != "baseline" {
+		if explicitSelection != nil {
+			return nil, fmt.Errorf("CPU tier conflicts with the sealed codegen selection")
+		}
+		tgt, err := ctarget.Parse(target)
+		if err != nil {
+			return nil, err
+		}
+		bound, err := buildnative.CPUSelectionForCurrentHost(tgt, opt)
+		if err != nil {
+			return nil, err
+		}
+		// The sealed selection carries the tier through all allocator routes and caches.
+		opt.CPU = ""
+		return op.buildFileWithBoundIntelSelection(inputPath, outputPath, target, opt, bound)
+	}
+	opt.CPU = ""
 	observation := entryledger.BeginBuild(inputPath, outputPath, target, opt, explicitSelection != nil)
 	if observation != nil {
 		defer func() { observation.Finish(stats, err) }()

@@ -2,7 +2,9 @@ package actorsrt
 
 import (
 	"fmt"
+
 	"tetra_language/compiler/codegen/backend/x64"
+	"tetra_language/compiler/codegen/backend/x64abi"
 )
 
 func emitEntry(
@@ -42,6 +44,11 @@ func emitEntry(
 		bytes += reservedSlots * linuxActorTurnBytes
 	}
 	emitMmapAnon(e, bytes, sysMmap, mapFlags)
+	if sysMmap == x64abi.LinuxSysV().SysMmap {
+		// The scheduler and turn tables use only the active slots. Keep
+		// base pages so one write cannot fault in a huge page of unused slots.
+		e.SparseMetadataNoHugePagesV10c()
+	}
 	if err := emitCheckUnixActorMapping(e, darwin); err != nil {
 		return err
 	}

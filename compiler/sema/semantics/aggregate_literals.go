@@ -9,15 +9,12 @@ import (
 	"tetra_language/compiler/frontend/syntax"
 )
 
-func tupleTypeName(items []string) string {
-	return "(" + strings.Join(items, ",") + ")"
-}
-
 func tupleElements(name string) ([]string, bool) {
 	if !strings.HasPrefix(name, "(") || !strings.HasSuffix(name, ")") {
 		return nil, false
 	}
-	return splitGenericTypeList(name[1 : len(name)-1]), true
+	items := strings.TrimSuffix(name[1:len(name)-1], ",")
+	return splitGenericTypeList(items), true
 }
 
 func installTuple(
@@ -78,7 +75,7 @@ func inferAggregateLiteral(
 				items[index] = expect[index]
 			}
 		}
-		name = tupleTypeName(items)
+		name = frontend.TupleTypeName(items)
 	case frontend.ArrayLiteralCall:
 		count, elem, hasContext := literalArrayElem(e.ResolvedType)
 		if count >= 0 && hasContext && count != len(e.Args) {

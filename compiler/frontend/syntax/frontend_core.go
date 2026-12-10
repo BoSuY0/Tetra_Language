@@ -167,6 +167,7 @@ const (
 	TypeRefDynamic
 	TypeRefTuple
 	TypeRefCFunction
+	TypeRefVector
 )
 
 type TypeRef struct {

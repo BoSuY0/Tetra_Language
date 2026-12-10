@@ -25,7 +25,7 @@ func emitVectorMapI32AddConstRegisterFunction(
 	if err != nil || !ok {
 		return ok, err
 	}
-	if plan.LaneCount != 4 || !plan.SafeUnaligned || plan.Addend != 1 {
+	if plan.LaneCount != 4 || !plan.SafeUnaligned {
 		return true, fmt.Errorf("x64 vector map_i32 add-const: unsupported plan shape")
 	}
 	useAVX512F, err := opt.AllowsIntelAVX512FCodegen()
@@ -111,7 +111,7 @@ func emitVectorMapI32AddConstRegisterFunction(
 	if err := x64.PatchRel32(e.Buf, tailBodyAt, tailBodyTo); err != nil {
 		return true, err
 	}
-	e.AddMem32R9RcxScale4Imm8(byte(plan.Addend))
+	e.AddMem32R9RcxScale4Imm(plan.Addend)
 	e.AddEcxImm8(1)
 	tailBackAt := e.JmpRel32()
 	if err := x64.PatchRel32(e.Buf, tailBackAt, tailLoopStart); err != nil {

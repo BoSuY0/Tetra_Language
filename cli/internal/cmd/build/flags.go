@@ -9,6 +9,9 @@ import (
 type Flags struct {
 	Set                      *flag.FlagSet
 	Target                   *string
+	CPU                      *string
+	PGOGenerate              *string
+	PGOUse                   *string
 	Out                      *string
 	AllTargets               *bool
 	InterfaceOnly            *bool
@@ -67,6 +70,9 @@ func ParseFlags(
 		"",
 		"target triple ("+targetHelp+"); defaults to Capsule.t4 first target, then host",
 	)
+	options.CPU = fs.String("cpu", "baseline", "CPU tier: baseline, native, sse4.1, avx2, avx512f")
+	options.PGOGenerate = fs.String("pgo-gen", "", "write a profile to this path on main return")
+	options.PGOUse = fs.String("pgo-use", "", "optimize with a profile collected by --pgo-gen")
 	options.Out = fs.String("o", "", "output path")
 	options.AllTargets = fs.Bool("all-targets", false, "build every target listed in Capsule.t4")
 	options.InterfaceOnly = fs.Bool(

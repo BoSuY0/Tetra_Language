@@ -89,7 +89,11 @@ func buildTelemetryProcessOnlyOffsets() map[runtimeabi.MemoryTelemetryV4CounterI
 }
 
 func buildLinuxX64TelemetryCandidateObject() (*tobj.Object, error) {
-	obj, err := buildLinuxX64TrimCandidateObject()
+	return (memoryProviderBuilder{}).buildTelemetryCandidateObject()
+}
+
+func (b memoryProviderBuilder) buildTelemetryCandidateObject() (*tobj.Object, error) {
+	obj, err := b.buildTrimCandidateObject()
 	if err != nil {
 		return nil, err
 	}

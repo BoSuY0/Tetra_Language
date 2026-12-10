@@ -6,6 +6,11 @@ func StackEffect(instr *IRInstr) (pop int, push int, known bool) {
 	switch instr.Kind {
 	case IRInlineAssembly:
 		return instr.ArgSlots, instr.RetSlots, instr.Assembly != nil
+	case IRColumnVectorPrefix:
+		return 2, 1, true
+	case IRVectorBinary:
+		info, err := DecodeVectorBinary(instr)
+		return 2 * info.Lanes, info.Lanes, err == nil
 	case IRDeviceOperation:
 		return DeviceOperation(DeviceOp(instr.Imm64))
 	case IRRawLoad:

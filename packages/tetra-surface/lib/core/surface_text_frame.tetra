@@ -56,6 +56,14 @@ func init(
         incremental_fast_paths: 0,
     )
 
+func reset(builder: inout TextFrameBuilder):
+    builder.active_run_count = 0
+    builder.active_glyph_word_count = 0
+    builder.active_resource_count = 0
+    builder.active_pixel_count = 0
+    builder.active_generation = 0
+    builder.incremental_fast_paths = 0
+
 func run_stride() -> Int:
     return 11
 
@@ -90,18 +98,22 @@ func generation(builder: borrow TextFrameBuilder) -> Int:
 func incremental_fast_path_count(builder: borrow TextFrameBuilder) -> Int:
     return builder.incremental_fast_paths
 
-func glyph_runs(builder: TextFrameBuilder) -> scene.GlyphRunTable:
-    return scene.glyph_run_table_with_bounds(
-        builder.run_words,
-        builder.glyph_words,
-        builder.active_run_count
+func glyph_runs(builder: borrow TextFrameBuilder) -> borrow scene.GlyphRunTable:
+    return scene.GlyphRunTable(
+        runs: builder.run_words,
+        glyphs: builder.glyph_words,
+        count: builder.active_run_count,
+        stride: run_stride(),
     )
 
-func frame_resources(builder: TextFrameBuilder) -> cpu.FrameResources:
-    return cpu.glyph_mask_table(
-        builder.glyph_entries,
-        builder.glyph_pixels,
-        builder.active_resource_count
+func frame_resources(builder: borrow TextFrameBuilder) -> borrow cpu.FrameResources:
+    return cpu.FrameResources(
+        entries: builder.glyph_entries,
+        pixels: builder.glyph_pixels,
+        count: builder.active_resource_count,
+        image_entries: builder.glyph_entries,
+        image_pixels: builder.glyph_pixels,
+        image_count: 0,
     )
 
 func storage_valid(builder: borrow TextFrameBuilder) -> Bool:

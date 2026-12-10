@@ -471,6 +471,7 @@ func buildLinuxX64IncrementalSession(
 	if err != nil {
 		return nil, nil, fmt.Errorf("incremental lower prepare: %w", err)
 	}
+	markDynamicDispatchChanges(checked, prepared, previousLowering, changed, changedFunctions)
 	var previousValidationCache *validation.AllocationSummaryCache
 	if previous != nil {
 		previousValidationCache = previous.validationCache
@@ -836,13 +837,6 @@ func buildWASM32WebIncrementalSession(
 		}
 	}
 	stats := &BuildStats{PhaseDurationsMS: phases}
-	for _, module := range modules {
-		if changed[module] {
-			stats.CompiledModules = append(stats.CompiledModules, module)
-		} else {
-			stats.CacheHits = append(stats.CacheHits, module)
-		}
-	}
 	if checked.SurfaceApp != nil {
 		stats.SurfaceStateSlots = checked.SurfaceApp.StateSlots
 		stats.SurfaceStateSchemaSHA256 = checked.SurfaceApp.StateSchemaSHA256
@@ -876,6 +870,14 @@ func buildWASM32WebIncrementalSession(
 	)
 	if err != nil {
 		return nil, nil, fmt.Errorf("incremental lower prepare: %w", err)
+	}
+	markDynamicDispatchChanges(checked, prepared, previousLowering, changed, changedFunctions)
+	for _, module := range modules {
+		if changed[module] {
+			stats.CompiledModules = append(stats.CompiledModules, module)
+		} else {
+			stats.CacheHits = append(stats.CacheHits, module)
+		}
 	}
 	phases["lower_prepare"] = time.Since(lowerPrepareStarted).Milliseconds()
 	lowerValidationStarted := time.Now()
@@ -982,6 +984,21 @@ func incrementalFunctionHashes(world *World, changedModules map[string]bool) (ma
 		}
 	}
 	return out, nil
+}
+
+func markDynamicDispatchChanges(
+	checked *semantics.CheckedProgram, current, previous *lower.ProgramResult,
+	changedModules, changedFunctions map[string]bool,
+) {
+	if previous == nil {
+		return
+	}
+	for _, fn := range checked.Funcs {
+		if current.DynamicDispatchChanged(previous, fn.Name) {
+			changedModules[fn.Module] = true
+			changedFunctions[fn.Name] = true
+		}
+	}
 }
 
 func incrementalFunctionCache(previous *incrementalWebBuildState, current map[string][32]byte, changedModules map[string]bool) (map[string]semantics.CheckedFunc, map[string]semantics.FuncSig) {

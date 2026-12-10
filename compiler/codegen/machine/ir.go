@@ -103,6 +103,8 @@ type Interval struct {
 	// interval is live. Copy prefers the register of a dead input value.
 	Avoid []PhysReg `json:"-"`
 	Copy  VReg      `json:"-"`
+	// SpillCost estimates dynamic memory operations after spilling the value.
+	SpillCost uint64 `json:"-"`
 }
 
 type Allocation struct {
@@ -723,6 +725,10 @@ func BuildIntervals(fn Function) ([]Interval, error) {
 }
 
 func LinearScan(intervals []Interval, regs []PhysReg) (Allocation, error) {
+	return linearScan(intervals, regs, false)
+}
+
+func linearScan(intervals []Interval, regs []PhysReg, weighted bool) (Allocation, error) {
 	if len(regs) == 0 {
 		return Allocation{}, fmt.Errorf("machine linear scan: no physical registers")
 	}
@@ -762,6 +768,12 @@ func LinearScan(intervals []Interval, regs []PhysReg) (Allocation, error) {
 		active = kept
 		sort.Slice(free, func(i, j int) bool { return order[free[i]] < order[free[j]] })
 	}
+	cheaper := func(a, b Interval) bool {
+		if weighted && a.SpillCost != b.SpillCost {
+			return a.SpillCost < b.SpillCost
+		}
+		return a.End > b.End
+	}
 	for _, interval := range sortedIntervals {
 		expireOld(interval.Start)
 		desired := alloc.Assignments[interval.Copy]
@@ -783,7 +795,7 @@ func LinearScan(intervals []Interval, regs []PhysReg) (Allocation, error) {
 		}
 		spillAt := -1
 		for i, held := range active {
-			if held.End > interval.End && (spillAt < 0 || held.End > active[spillAt].End) &&
+			if cheaper(held, interval) && (spillAt < 0 || cheaper(held, active[spillAt])) &&
 				!slices.Contains(interval.Avoid, alloc.Assignments[held.Reg]) {
 				spillAt = i
 			}

@@ -865,7 +865,8 @@ func addInterfaceTypeRef(refs map[string]struct{}, ref frontend.TypeRef) {
 		addInterfaceTypeRef(refs, arg)
 	}
 	switch ref.Kind {
-	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional:
+	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional,
+		frontend.TypeRefVector:
 		if ref.Elem != nil {
 			addInterfaceTypeRef(refs, *ref.Elem)
 		}

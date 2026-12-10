@@ -87,18 +87,22 @@ func validateLinuxX64RemoteLayout() error {
 }
 
 func buildLinuxX64RemoteCandidateObject() (*tobj.Object, error) {
+	return (memoryProviderBuilder{}).buildRemoteCandidateObject()
+}
+
+func (b memoryProviderBuilder) buildRemoteCandidateObject() (*tobj.Object, error) {
 	if err := validateLinuxX64RemoteLayout(); err != nil {
 		return nil, err
 	}
-	obj, err := buildLinuxX64DomainCandidateObject()
+	obj, err := b.buildDomainCandidateObject()
 	if err != nil {
 		return nil, err
 	}
-	obj, err = addLinuxX64AllocationCandidate(obj, true, true)
+	obj, err = b.addAllocationCandidate(obj, true, true)
 	if err != nil {
 		return nil, err
 	}
-	return addLinuxX64DropCandidate(obj, true, true)
+	return b.addDropCandidate(obj, true, true)
 }
 
 // emitWorkerEnsureRemoteRoute reserves the process-wide route arena once and
@@ -565,7 +569,7 @@ func legacyEmitDropMaybeRemote(ctx memoryRuntimeDropEmitter, span bool) {
 	patchMemoryRuntimeJump(e, ownerAt, len(e.Buf))
 	e.MovMem64RbpDispRax(dropLocalOwnerRouteHandle)
 
-	emitWorkerArchGetFS(e, dropLocalCurrentTLS)
+	emitWorkerReadBinding(e, dropLocalRoot, dropLocalCurrentTLS, ctx.hosted)
 	fsAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)

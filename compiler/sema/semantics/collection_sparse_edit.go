@@ -48,8 +48,10 @@ func (c *sparseEditCheck) read(expr frontend.Expr) bool {
 			return c.read(value.X)
 		}
 	case *frontend.CallExpr:
-		return value.Name == collectionSlotLiveBuiltin && c.operation(value, 2) ||
-			c.scoped != nil && c.scoped(value)
+		if value.Name == collectionSlotLiveBuiltin && c.operation(value, 2) ||
+			c.scoped != nil && c.scoped(value) {
+			return true
+		}
 	}
 	return OwnedSliceBranchPlainReadV2(expr)
 }

@@ -581,9 +581,11 @@ func (b *builder) activeProofForIndex(index *frontend.IndexExpr) (rangeProof, bo
 		return proof, true
 	}
 	if idx != "" {
+		operation := b.currentIndexProofOperation(base, index)
 		for i := len(b.activeProof) - 1; i >= 0; i-- {
 			proof := b.activeProof[i]
-			if proof.ID != "" && proof.Base == base && proof.IndexName == idx {
+			if proof.ID != "" && proof.Base == base && proof.IndexName == idx &&
+				(proof.Operation == "" || proof.Operation == operation) {
 				return proof, true
 			}
 		}
@@ -594,7 +596,41 @@ func (b *builder) activeProofForIndex(index *frontend.IndexExpr) (rangeProof, bo
 	if proof, ok := b.activeModuloConstProofForIndex(base, index.Index); ok {
 		return proof, true
 	}
+	if proof, ok := b.stableIndexProofs.ForIndex(index); ok {
+		return b.recordStableIndexProof(index, proof), true
+	}
 	return rangeProof{}, false
+}
+
+func (b *builder) recordStableIndexProof(
+	index *frontend.IndexExpr, stable rangeproof.StableIndexProof,
+) rangeProof {
+	name := exprPath(index.Index)
+	if name == "" {
+		name = fmt.Sprintf("index@%d:%d", index.At.Line, index.At.Col)
+	}
+	base := stable.Base
+	operation := b.currentIndexProofOperation(base, index)
+	bound := rangeproof.LessThanLen(name, base)
+	proof := rangeProof{
+		ID:           stable.ID(index.Pos()) + ":" + operation,
+		IndexName:    name,
+		IndexValueID: b.ensureProofIndexValue(name, index.Pos()),
+		Base:         base,
+		Condition: fmt.Sprintf("%d <= %s <= %d && %s.len == %d",
+			stable.Index.Min, name, stable.Index.Max, base, stable.Length),
+		Operation:      operation,
+		Source:         sourceString(index.Pos()),
+		RangeText:      rangeTextFromLattice(bound),
+		Lower:          plirBoundFromRangeBound(bound.Lower),
+		Upper:          plirBoundFromRangeBound(bound.Upper),
+		InclusiveLower: bound.InclusiveLower,
+		InclusiveUpper: bound.InclusiveUpper,
+		Reason:         "bounded integer index and stable allocation length",
+		Derivation:     append(bound.Derivation, "integer_interval", "stable_allocation_length"),
+	}
+	b.addRangeProof(proof, b.current, "")
+	return proof
 }
 
 func (b *builder) activeHelperOffsetProofForIndex(
@@ -1234,7 +1270,7 @@ func (b *builder) callBoundaryRangeProofs(s *frontend.WhileStmt) []rangeProof {
 		return nil
 	}
 	allowed := map[string]bool{}
-	for _, base := range b.callBoundaryLenProof.BasesForUpper(upperName) {
+	for _, base := range b.callBoundaryLenProof.BasesForLoop(s) {
 		if base != "" {
 			allowed[base] = true
 		}
@@ -1311,145 +1347,7 @@ func (b *builder) callBoundaryDirectIndexLoadBases(
 	stmts []frontend.Stmt,
 	indexName string,
 ) []callBoundaryIndexLoadBase {
-	seen := map[string]frontend.Position{}
-	var walkStmt func(frontend.Stmt)
-	var walkExpr func(frontend.Expr)
-	walkExpr = func(expr frontend.Expr) {
-		switch e := expr.(type) {
-		case *frontend.IndexExpr:
-			if e != nil && exprPath(e.Index) == indexName {
-				base := exprPath(e.Base)
-				if base != "" {
-					if _, ok := seen[base]; !ok {
-						seen[base] = e.Pos()
-					}
-				}
-			}
-			if e != nil {
-				walkExpr(e.Base)
-				walkExpr(e.Index)
-			}
-		case *frontend.BinaryExpr:
-			if e != nil {
-				walkExpr(e.Left)
-				walkExpr(e.Right)
-			}
-		case *frontend.UnaryExpr:
-			if e != nil {
-				walkExpr(e.X)
-			}
-		case *frontend.CallExpr:
-			if e != nil {
-				for _, arg := range e.Args {
-					walkExpr(arg)
-				}
-			}
-		case *frontend.FieldAccessExpr:
-			if e != nil {
-				walkExpr(e.Base)
-			}
-		case *frontend.StructLitExpr:
-			if e != nil {
-				for _, field := range e.Fields {
-					walkExpr(field.Value)
-				}
-			}
-		case *frontend.MatchExpr:
-			if e != nil {
-				walkExpr(e.Value)
-				for _, c := range e.Cases {
-					walkExpr(c.Guard)
-					walkExpr(c.Value)
-				}
-			}
-		case *frontend.CatchExpr:
-			if e != nil {
-				walkExpr(e.Call)
-				for _, c := range e.Cases {
-					walkExpr(c.Guard)
-					walkExpr(c.Value)
-				}
-			}
-		case *frontend.TryExpr:
-			if e != nil {
-				walkExpr(e.X)
-			}
-		case *frontend.AwaitExpr:
-			if e != nil {
-				walkExpr(e.X)
-			}
-		}
-	}
-	walkStmt = func(stmt frontend.Stmt) {
-		switch s := stmt.(type) {
-		case *frontend.LetStmt:
-			walkExpr(s.Value)
-		case *frontend.AssignStmt:
-			walkExpr(s.Value)
-		case *frontend.ReturnStmt:
-			walkExpr(s.Value)
-		case *frontend.ThrowStmt:
-			walkExpr(s.Value)
-		case *frontend.PrintStmt:
-			walkExpr(s.Value)
-		case *frontend.DropStmt:
-			walkExpr(s.Value)
-		case *frontend.ExprStmt:
-			walkExpr(s.Expr)
-		case *frontend.IfStmt:
-			walkExpr(s.Cond)
-			for _, nested := range s.Then {
-				walkStmt(nested)
-			}
-			for _, nested := range s.Else {
-				walkStmt(nested)
-			}
-		case *frontend.IfLetStmt:
-			walkExpr(s.Value)
-			for _, nested := range s.Then {
-				walkStmt(nested)
-			}
-			for _, nested := range s.Else {
-				walkStmt(nested)
-			}
-		case *frontend.WhileStmt:
-			walkExpr(s.Cond)
-			for _, nested := range s.Body {
-				walkStmt(nested)
-			}
-		case *frontend.ForRangeStmt:
-			walkExpr(s.Start)
-			walkExpr(s.End)
-			walkExpr(s.Iterable)
-			for _, nested := range s.Body {
-				walkStmt(nested)
-			}
-		case *frontend.MatchStmt:
-			walkExpr(s.Value)
-			for _, c := range s.Cases {
-				walkExpr(c.Guard)
-				for _, nested := range c.Body {
-					walkStmt(nested)
-				}
-			}
-		case *frontend.UnsafeStmt:
-			for _, nested := range s.Body {
-				walkStmt(nested)
-			}
-		case *frontend.DeferStmt:
-			for _, nested := range s.Body {
-				walkStmt(nested)
-			}
-		case *frontend.IslandStmt:
-			walkExpr(s.Size)
-			for _, nested := range s.Body {
-				walkStmt(nested)
-			}
-		}
-	}
-	for _, stmt := range stmts {
-		walkStmt(stmt)
-	}
+	seen := rangeproof.IndexedSourceBases(stmts, indexName)
 	out := make([]callBoundaryIndexLoadBase, 0, len(seen))
 	for base, pos := range seen {
 		out = append(out, callBoundaryIndexLoadBase{name: base, pos: pos})

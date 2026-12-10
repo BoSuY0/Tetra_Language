@@ -851,6 +851,10 @@ const (
 // emits executable init_v2 and shutdown_v2 beside the exact v1 provider, but it
 // remains an invalid partial provider until every frozen v2 function exists.
 func buildLinuxX64LifecycleCandidateObject() (*tobj.Object, error) {
+	return (memoryProviderBuilder{}).buildLifecycleCandidateObject()
+}
+
+func (b memoryProviderBuilder) buildLifecycleCandidateObject() (*tobj.Object, error) {
 	obj, err := BuildLinuxX64Object()
 	if err != nil {
 		return nil, err
@@ -863,9 +867,18 @@ func buildLinuxX64LifecycleCandidateObject() (*tobj.Object, error) {
 		return nil, err
 	}
 	regions := linuxX64MemoryLifecycleRegions(digests)
+	if b.hostedIsland {
+		if err := configureHostedIslandLifecycle(&regions); err != nil {
+			return nil, err
+		}
+	}
 	attachLinuxX64LifecycleRegions(obj, regions)
+	if b.hostedIsland {
+		obj.BSSBytes += runtimeabi.MemoryTypedOwnerIslandMappingBytesV2
+	}
 	ctx := memoryRuntimeLifecycleEmitter{
 		e: emitter, relocs: &obj.Relocs, digests: digests, regions: regions,
+		hostedIsland: b.hostedIsland,
 	}
 	contracts := runtimeabi.MemoryRuntimeV2SymbolContracts()
 	if len(contracts) < 2 ||
@@ -881,6 +894,7 @@ func buildLinuxX64LifecycleCandidateObject() (*tobj.Object, error) {
 		ParamSlots:   3,
 	})
 	emitMemoryRuntimeSha256(ctx)
+	hostedBindAt := 0
 	for _, contract := range contracts[:2] {
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{
 			Name:              contract.Name,
@@ -894,7 +908,7 @@ func buildLinuxX64LifecycleCandidateObject() (*tobj.Object, error) {
 		})
 		switch contract.Name {
 		case runtimeabi.MemoryRuntimeInitV2Symbol:
-			emitMemoryRuntimeInitV2(ctx)
+			hostedBindAt = emitMemoryRuntimeInitV2(ctx)
 		case runtimeabi.MemoryRuntimeShutdownV2Symbol:
 			emitMemoryRuntimeShutdownV2(ctx)
 		default:
@@ -936,6 +950,15 @@ func buildLinuxX64LifecycleCandidateObject() (*tobj.Object, error) {
 		ReturnSlots:  1,
 	})
 	emitMemoryRuntimeExitCoordinatorV1(ctx)
+	if b.hostedIsland {
+		patchMemoryRuntimeJump(emitter, hostedBindAt, len(emitter.Buf))
+		// This binder is a local call in the exact provider. No symbol grants
+		// an ordinary object authority to change the owner directory.
+		at := emitMemoryRuntimeTypedOwnerBindV1(maintenanceRuntimeEmitterV1{
+			e: emitter, relocations: &obj.Relocs, islandOnly: true,
+		})
+		emitMemoryRuntimeRootReloc(&obj.Relocs, at)
+	}
 	obj.Code = emitter.Buf
 	return obj, nil
 }
@@ -954,7 +977,7 @@ func emitLinuxX64MemoryRootAddress(e *x64.Emitter) int {
 // hidden lifecycle control before any root access, and only then is out16
 // written: the exact process (domain, authority) pair on OK, zero on every
 // other status. ACTIVE re-entry returns the original binding from the root.
-func emitMemoryRuntimeInitV2(ctx memoryRuntimeLifecycleEmitter) {
+func emitMemoryRuntimeInitV2(ctx memoryRuntimeLifecycleEmitter) int {
 	e := ctx.e
 	e.PushRbx()
 	e.Emit(0x48, 0x89, 0xfb) // mov rbx, rdi
@@ -988,14 +1011,14 @@ func emitMemoryRuntimeInitV2(ctx memoryRuntimeLifecycleEmitter) {
 	e.PopRbx()
 	e.Ret()
 	patchMemoryRuntimeJump(e, bodyCallAt, len(e.Buf))
-	emitMemoryRuntimeInitBodyV2(ctx)
+	return emitMemoryRuntimeInitBodyV2(ctx)
 }
 
 // emitMemoryRuntimeInitBodyV2 is the init subroutine behind the out16
 // wrapper: rax=status and rdx=process-root handle on OK. The hidden
 // lifecycle authority is claimed before the first root access; an authority
 // that is already ACTIVE_NONE1 re-enters through the root path.
-func emitMemoryRuntimeInitBodyV2(ctx memoryRuntimeLifecycleEmitter) {
+func emitMemoryRuntimeInitBodyV2(ctx memoryRuntimeLifecycleEmitter) int {
 	e := ctx.e
 	claimActiveAt := emitMemoryRuntimeInitLifecycleClaim(ctx)
 	patchMemoryRuntimeJump(e, claimActiveAt, len(e.Buf))
@@ -1045,6 +1068,12 @@ func emitMemoryRuntimeInitBodyV2(ctx memoryRuntimeLifecycleEmitter) {
 	emitMemoryRuntimeInitProcessAuthority(e)
 	emitMemoryRuntimeInitTypedOwnerDirectory(e)
 	emitMemoryRuntimeAtomicState(e, linuxX64MemoryLifecycleActive)
+	bindAt := 0
+	if ctx.hostedIsland {
+		// The binder needs an active directory. Publish process admission
+		// only after the one hosted Island arena is ready.
+		bindAt = emitHostedIslandArenaInit(ctx)
+	}
 	emitMemoryRuntimeInitLifecyclePublishActive(ctx)
 
 	activeTarget := len(e.Buf)
@@ -1052,6 +1081,7 @@ func emitMemoryRuntimeInitBodyV2(ctx memoryRuntimeLifecycleEmitter) {
 	emitMemoryRuntimeV2Status(e, runtimeabi.MemoryRuntimeV2StatusOK)
 	e.MovRdxFromRdiDisp(linuxX64MemoryRootProcessHandleOffset)
 	e.Ret()
+	return bindAt
 }
 
 // emitMemoryRuntimeShutdownV2 is __tetra_memory_shutdown_v2 on the successor

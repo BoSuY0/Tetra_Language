@@ -81,15 +81,21 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			return err
 		}
 		level := opt.Optimization.Effective(opt.ReleaseOptimize)
-		if opt.DisableMachinePaths || opt.EmitRuntimeHeapTelemetry {
+		profile := profileEmitter{e: e, calls: callPatches, p: opt.Profile, name: fn.Name}
+		if opt.DisableMachinePaths || opt.EmitRuntimeHeapTelemetry || opt.Profile.Generating() {
 			level = optlevel.O0
 		}
 		_, sysv := abi.(*x64abi.SysVUnix)
 		vectorize := sysv && opt.EffectiveRegisterWidthBits() == 64 && level.ReleasePasses() &&
 			!opt.DebugInfo && !e.Freestanding
-		body, allocation, reductions, err := prepareNative(fn, nil, ssapass.Options{
-			Level: level, Debug: opt.DebugInfo, Resolve: lookup,
-		}, vectorize)
+		ssaOptions := ssapass.Options{Level: level, Debug: opt.DebugInfo, Resolve: lookup}
+		if opt.Profile.Guided() {
+			fn = opt.Profile.PlaceHotBranches(fn)
+			ssaOptions = profile.guide(ssaOptions)
+		} else if level == optlevel.O3 && !opt.DebugInfo && !e.Freestanding {
+			fn = outlineLoopExits(fn)
+		}
+		body, allocation, reductions, err := prepareNative(fn, nil, ssaOptions, vectorize)
 		if err != nil {
 			return err
 		}
@@ -188,6 +194,7 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 		}
 		emitMainRuntimeHeapTelemetryFlush := runtimeHeapTelemetryFlushFunc(
 			func() error {
+				profile.exit()
 				if !opt.EmitRuntimeHeapTelemetry ||
 					fn.Name != opt.RuntimeHeapTelemetryMain {
 					return nil
@@ -576,20 +583,19 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			e.SubRspImm32(int32(localSize))
 		}
 		abi.SpillParams(e, fn)
+		profile.entry()
 		if native != nil {
 			native.save()
 		}
 		restart := len(e.Buf)
-		for i := fn.ParamSlots; i < fn.LocalSlots; i++ {
-			off := -int32((i + 1) * 8)
-			e.MovMem64RbpDispImm(off, 0)
-		}
+		optimizeLocals := native != nil && level == optlevel.O3 && !opt.DebugInfo
+		initialZeros := emitInitialLocals(e, fn, &body, optimizeLocals)
 		if functionTempRegionSlots > 0 {
 			e.MovMem64RbpDispImm(functionTempRegionBaseOffset, 0)
 			e.MovMem64RbpDispImm(functionTempRegionSizeOffset, 0)
 		}
 		if native != nil {
-			native.bindLocals(fn)
+			native.bindLocals(fn, initialZeros)
 		}
 		positiveDivisors := nativePositiveDivisors(&body)
 		indexTrapLabel := 0
@@ -635,7 +641,7 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			}
 			if instrIndex == body.Blocks[block].Start {
 				if reduction, ok := reductions[instrIndex]; ok {
-					if err := native.emitReduction(reduction); err != nil {
+					if err := native.emitReduction(reduction, opt); err != nil {
 						return err
 					}
 				}
@@ -656,7 +662,8 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 					return err
 				}
 			}
-			if !opt.DebugInfo && !body.Changed && len(body.HotLocals) == 0 && instr.Kind == ir.IRConstI32 &&
+			if !opt.DebugInfo && !opt.Profile.Generating() && !body.Changed &&
+				len(body.HotLocals) == 0 && instr.Kind == ir.IRConstI32 &&
 				(native == nil || nativeBulkKeepsPhi(&body, block, instrIndex)) {
 				if consumed, err := emitCopyBulkLoopV1(e, fn, instrIndex, stackDepth,
 					abi, importPatches, opt); consumed != 0 || err != nil {
@@ -699,17 +706,14 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 			simpleReturn := native != nil && instr.Kind == ir.IRReturn && fn.ReturnSlots == 1
 			if native != nil {
 				last := instrIndex+1 == body.Blocks[block].End
-				if instrIndex+2 == body.Blocks[block].End {
-					next := &body.Ops[instrIndex+1]
-					if sc, ok := native.branchComparison(machineOp, next); ok {
-						native.phiOutputs(&body.Blocks[block])
-						native.emitCompare(machineOp.Uses[0], machineOp.Uses[1], sc.Kind.Bits() == 64)
-						cc := (scalarCondition(sc.Op, sc.Kind.Signed()) - 0x10) ^ 1
-						at := scalarBranch(e, cc)
-						patches = append(patches, labelPatch{at: at, label: next.Encoding.Label})
-						instrIndex++
-						continue
-					}
+				if patch, skip, err := native.emitBranchAt(
+					&body, &body.Blocks[block], instrIndex, profile, emitIndexTrap,
+				); err != nil {
+					return err
+				} else if skip != 0 {
+					patches = append(patches, patch)
+					instrIndex += skip
+					continue
 				}
 				if machineOp.TailSelf {
 					if err := native.tailCall(machineOp, restart); err != nil {
@@ -767,27 +771,8 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 					return err
 				}
 			case ir.IRStrLit:
-				if len(instr.Str) == 0 {
-					e.MovEaxImm32(0)
-					e.PushRax()
-					e.PushRax()
-					push(2)
-					continue
-				}
-				leaPos := e.LeaRaxRipDisp()
-				e.PushRax()
-				e.MovEaxImm32(uint32(len(instr.Str)))
-				e.PushRax()
+				emitStaticBlob(e, &instr, dataBlobs, leaPatches)
 				push(2)
-				*leaPatches = append(
-					*leaPatches,
-					x64obj.LeaPatch{
-						At:        leaPos,
-						DataIndex: len(*dataBlobs),
-						Mutable:   instr.BlobStorage == ir.IRBlobStorageMutableV1,
-					},
-				)
-				*dataBlobs = append(*dataBlobs, instr.Str)
 			case ir.IRConstI32:
 				e.MovEaxImm32(uint32(instr.Imm))
 				e.PushRax()
@@ -849,7 +834,19 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 				if err := pop(2); err != nil {
 					return err
 				}
-				if err := emitRawCopy(e, instr.Imm); err != nil {
+				if err := emitRawCopy(e, instr.Imm, vectorize && !opt.KernelCodeModel); err != nil {
+					return err
+				}
+			case ir.IRColumnVectorPrefix:
+				if err := pop(2); err != nil {
+					return err
+				}
+				if err := emitColumnVectorPrefix(e, opt, instr.ColumnVector); err != nil {
+					return err
+				}
+				push(1)
+			case ir.IRVectorBinary:
+				if err := emitVectorBinary(e, opt, &instr, pop, push, emitScalarTrap); err != nil {
 					return err
 				}
 			case ir.IRLoadLocal:
@@ -1399,7 +1396,10 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 					e.PopRax()
 				}
 				e.TestEaxEax()
-				at := e.JzRel32()
+				at, err := profile.branch(0x84, machineOp.Source) // JZ
+				if err != nil {
+					return err
+				}
 				patches = append(patches, labelPatch{at: at, label: instr.Label})
 			case ir.IRTrap:
 				e.Emit(0x0f, 0x0b) // ud2

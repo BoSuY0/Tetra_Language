@@ -6,6 +6,7 @@ import (
 	"strings"
 	"tetra_language/compiler/frontend/syntax"
 	lowerrangeproof "tetra_language/compiler/ir/lower/rangeproof"
+	"tetra_language/compiler/ir/model"
 	corerangeproof "tetra_language/compiler/ir/rangeproof"
 	"tetra_language/compiler/sema/semantics"
 )
@@ -44,6 +45,19 @@ type moduloRangeProof struct {
 	baseName    string
 	divisorName string
 	proofID     string
+}
+
+func (l *lowerer) numericForRangeProof(stmt *frontend.ForRangeStmt) (whileRangeProof, bool) {
+	base, _, ok := l.stableIndexProofs.SavedIndexRange(stmt, l.locals, l.globals, l.types)
+	if !ok || l.externalSliceLocals[base] || l.invalidSliceLocals[base] {
+		return whileRangeProof{}, false
+	}
+	return whileRangeProof{
+		indexName: stmt.Name,
+		baseName:  base,
+		proofID:   rangeBoundsProofID(corerangeproof.NumericSliceProofKind, stmt.Name, base, stmt.At),
+		active:    true,
+	}, true
 }
 
 func (l *lowerer) whileRangeProof(stmt *frontend.WhileStmt) (whileRangeProof, bool) {
@@ -97,7 +111,7 @@ func (l *lowerer) callBoundaryRangeProof(
 	if !l.whileBodyHasExactlyOneUnitIncrement(stmt.Body, indexName) {
 		return whileRangeProof{}, false
 	}
-	bases := l.callBoundaryLenProof.BasesForUpper(upperName)
+	bases := l.callBoundaryLenProof.BasesForLoop(stmt)
 	if len(bases) == 0 {
 		return whileRangeProof{}, false
 	}
@@ -117,12 +131,23 @@ func (l *lowerer) callBoundaryRangeProof(
 		proofID: rangeBoundsProofID(
 			"call-boundary",
 			indexName,
-			"lookup",
+			upperName,
 			stmt.At,
 		),
 		callBoundaryBases: eligible,
 		active:            true,
 	}, true
+}
+
+// A caller can invalidate these proofs without editing the function body.
+func hasCallerBoundsProof(fn ir.IRFunc) bool {
+	for _, instr := range fn.Instrs {
+		if strings.HasPrefix(instr.ProofID, "proof:call-boundary:") ||
+			strings.HasPrefix(instr.ProofID, "proof:helper-offset:") {
+			return true
+		}
+	}
+	return false
 }
 
 func callBoundaryLoopCondition(cond frontend.Expr) (string, string, bool) {
@@ -441,6 +466,9 @@ func (l *lowerer) activeWhileProofForIndex(index *frontend.IndexExpr) (string, b
 	}
 	if proofID, ok := l.activeModuloConstProofForIndex(baseName, index.Index); ok {
 		return proofID, true
+	}
+	if proof, ok := l.stableIndexProofs.ForIndex(index); ok {
+		return proof.ID(index.Pos()), true
 	}
 	return "", false
 }
@@ -1490,7 +1518,7 @@ func (l *lowerer) allocationConstLength(expr frontend.Expr) (int64, bool) {
 	if !ok || call == nil {
 		return 0, false
 	}
-	lengthExpr, ok := allocationConstLengthExpr(call)
+	lengthExpr, ok := corerangeproof.AllocationLengthExpr(call)
 	if !ok {
 		return 0, false
 	}
@@ -1530,33 +1558,6 @@ func isMakeSliceCallName(name string) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-func allocationConstLengthExpr(call *frontend.CallExpr) (frontend.Expr, bool) {
-	if call == nil {
-		return nil, false
-	}
-	name := call.Name
-	if target, ok := semantics.ResolveBuiltinAlias(name); ok {
-		name = target
-	}
-	switch name {
-	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool":
-		if len(call.Args) != 1 {
-			return nil, false
-		}
-		return call.Args[0], true
-	case "core.island_make_u8",
-		"core.island_make_u16",
-		"core.island_make_i32",
-		"core.island_make_bool":
-		if len(call.Args) < 2 {
-			return nil, false
-		}
-		return call.Args[1], true
-	default:
-		return nil, false
 	}
 }
 

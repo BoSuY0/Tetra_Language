@@ -257,6 +257,23 @@ func main(xs: []i32) -> Int:
 	}
 }
 
+func TestParseRangeLoopWithNamedLimit(t *testing.T) {
+	prog, err := Parse([]byte(`
+func sum(limit: Int) -> Int:
+    var result = 0
+    for i in 0..<limit:
+        result += i
+    return result
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loop, ok := prog.Funcs[0].Body[1].(*ForRangeStmt)
+	if !ok || exprString(loop.End) != "limit" || len(loop.Body) != 1 {
+		t.Fatalf("named range limit did not leave a loop body: %#v", loop)
+	}
+}
+
 func TestParseBreakContinueStmts(t *testing.T) {
 	src := `
 func main() -> Int:

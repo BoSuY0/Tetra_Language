@@ -152,7 +152,11 @@ func validateLinuxX64MemoryDomainLayout() error {
 // buildLinuxX64DomainCandidateObject is package-private and remains a partial
 // provider until every frozen v2 symbol has executable behavior.
 func buildLinuxX64DomainCandidateObject() (*tobj.Object, error) {
-	obj, err := buildLinuxX64WorkerCandidateObject()
+	return (memoryProviderBuilder{}).buildDomainCandidateObject()
+}
+
+func (b memoryProviderBuilder) buildDomainCandidateObject() (*tobj.Object, error) {
+	obj, err := b.buildWorkerCandidateObject()
 	if err != nil {
 		return nil, err
 	}

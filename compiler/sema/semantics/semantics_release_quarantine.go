@@ -955,7 +955,7 @@ func releaseQuarantineExprMaterializesLifecycle(
 		if err == nil {
 			if sig, ok := funcs[resolved]; ok &&
 				(sig.ReleaseLifecycleUnsupported != "" &&
-					!scopedIslandScalarCallBoundaryV12(sig, value) ||
+					!scopedIslandCallBoundary(sig, value) ||
 					(sig.ReturnType == "island" &&
 						semanticNormalizeOwnership(sig.ReturnOwnership) != "borrow") ||
 					(isMemoryRawReleaseType(sig.ReturnType) &&

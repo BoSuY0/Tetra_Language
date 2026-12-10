@@ -37,6 +37,8 @@ func resolveTypeName(
 	switch ref.Kind {
 	case frontend.TypeRefCFunction:
 		return resolveCFunctionType(ref, module, imports)
+	case frontend.TypeRefVector:
+		return resolveVectorType(ref, module, imports)
 	case frontend.TypeRefTuple:
 		items := make([]string, len(ref.TypeArgs))
 		for index := range ref.TypeArgs {
@@ -46,7 +48,7 @@ func resolveTypeName(
 				return "", err
 			}
 		}
-		return tupleTypeName(items), nil
+		return frontend.TupleTypeName(items), nil
 	case frontend.TypeRefDynamic:
 		protocol, err := resolveTypeName(ref.Elem, module, imports)
 		if err != nil {
@@ -58,7 +60,7 @@ func resolveTypeName(
 		if err != nil {
 			return "", err
 		}
-		return frontend.RawPointerPrefix(*ref) + elem, nil
+		return frontend.RawPointerTypeName(*ref, elem), nil
 	case frontend.TypeRefSlice:
 		if ref.Elem == nil {
 			return "", fmt.Errorf(
@@ -107,7 +109,7 @@ func resolveTypeName(
 		if err != nil {
 			return "", err
 		}
-		return optionalTypeName(elem), nil
+		return frontend.OptionalTypeName(elem), nil
 	case frontend.TypeRefNamed:
 		if ref.Name == "" {
 			return "", fmt.Errorf("%s: missing type name", frontend.FormatPos(ref.At))
@@ -116,6 +118,12 @@ func resolveTypeName(
 			return ref.Name, nil
 		}
 		if _, tuple := tupleElements(ref.Name); tuple {
+			return ref.Name, nil
+		}
+		if elem, optional := optionalElemName(ref.Name); optional && isRawAddress(elem) {
+			return ref.Name, nil
+		}
+		if _, _, vector := vectorTypeParts(ref.Name); vector {
 			return ref.Name, nil
 		}
 		if _, _, collection := literalArrayElem(ref.Name); collection {
@@ -644,7 +652,7 @@ func resolveAssignTarget(
 				frontend.FormatPos(pos),
 			)
 		}
-		if info.Kind != TypeSlice && info.Kind != TypeArray {
+		if info.Kind != TypeSlice && info.Kind != TypeArray && !info.Vector {
 			return assignTargetInfo{}, "", fmt.Errorf(
 				"%s: cannot index '%s'",
 				frontend.FormatPos(pos),

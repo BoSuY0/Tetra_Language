@@ -1,0 +1,46 @@
+module ecs
+
+import workload as workload
+
+struct Particle:
+    x: Int
+    y: Int
+    dx: Int
+    dy: Int
+    stamp: u64
+    group: u8
+
+var particles: [1000000]Particle
+
+func simulate(repeats: Int, seed: u32) -> u64:
+    for i in 0..<particles.len:
+        let key = seed + i as u32 * 2654435761u32
+        particles[i] = Particle(
+            x: (key & 65535u32) as i32,
+            y: (key >> 16) as i32,
+            dx: (key & 7u32) as i32 - 3,
+            dy: (key >> 8 & 7u32) as i32 - 3,
+            stamp: key as u64 << 32 | i as u64,
+            group: (key >> 24) as u8,
+        )
+    for _round in 0..<repeats:
+        for index in 0..<particles.len:
+            var row = particles[index]
+            row.x = row.x + row.dx + (row.y & 7) & 65535
+            row.y = row.y + row.dy + (row.x & 3) & 65535
+            particles[index] = row
+    var digest = seed as u64
+    for result_index in 0..<particles.len:
+        let result = particles[result_index]
+        let position = result.x as u64 | result.y as u64 << 16
+        digest = (digest ^ position + result.stamp) * 1099511628211u64 + result.group as u64
+    return digest
+
+pub func main() -> Int
+uses io, link:
+    let input = workload.read_case(9)
+    if input.0 == 0:
+        return 2
+    if !workload.write_case_digest(simulate(input.0, input.1)):
+        return 2
+    return workload.report_peak_rss()

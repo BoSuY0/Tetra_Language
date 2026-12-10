@@ -13,6 +13,7 @@ import (
 
 const (
 	futureEntryPrefix = "__tetra_future_entry."
+	futureStartPrefix = "__tetra_future_start."
 	threadEntryPrefix = "__tetra_thread_entry."
 )
 
@@ -108,6 +109,11 @@ func (l *lowerer) lowerFutureStart(e *frontend.CallExpr, thread bool) (int, erro
 	l.emit(ir.IRInstr{Kind: ir.IRLocalAddr, Local: base, Pos: e.At})
 	start := ir.IRInstr{
 		Kind: ir.IRCall, Name: runtimeabi.ActorFutureStartSymbol, ArgSlots: 1, RetSlots: 1, Pos: e.At,
+	}
+	if !thread && l.target == "linux-x64" {
+		// Select the frame after lowering the target. Keep this symbol stable
+		// across incremental builds, even if the target changes its frame.
+		start.Name = futureStartPrefix + call.Name
 	}
 	if thread {
 		// Send these as private dispatcher arguments, outside the capture record.
@@ -235,7 +241,8 @@ func (l *lowerer) lowerFutureComposition(e *frontend.CallExpr) (int, error) {
 }
 
 func lowerFutureEntries(
-	funcs []ir.IRFunc, checked *semantics.CheckedProgram, record func(string, ir.IRFunc),
+	funcs []ir.IRFunc, checked *semantics.CheckedProgram, triple string,
+	record func(string, ir.IRFunc),
 ) error {
 	targets := map[string]ir.IRFunc{}
 	threads := map[string]bool{}
@@ -255,8 +262,16 @@ func lowerFutureEntries(
 	if len(targets) == 0 {
 		return nil
 	}
+	callees := compactCallees{
+		functions: make(map[string]ir.IRFunc, len(funcs)), signatures: checked.FuncSigs,
+		modules: make(map[string]string, len(checked.Funcs)),
+	}
+	for _, fn := range checked.Funcs {
+		callees.modules[fn.Name] = fn.Module
+	}
 	var names []string
 	for _, fn := range funcs {
+		callees.functions[fn.Name] = fn
 		if _, ok := targets[fn.Name]; ok {
 			targets[fn.Name] = fn
 			names = append(names, fn.Name)
@@ -278,13 +293,7 @@ func lowerFutureEntries(
 			thread && (sig.Async || target.SourceValueBaseLocal != 2) {
 			return fmt.Errorf("lower: unsupported scoped entry ABI for %q", name)
 		}
-		module := ""
-		for _, fn := range checked.Funcs {
-			if fn.Name == name {
-				module = fn.Module
-				break
-			}
-		}
+		module := callees.modules[name]
 		var binding *linuxX64OwnerTokenLoweringABI
 		if thread {
 			entry := semantics.FuncSig{
@@ -300,12 +309,40 @@ func lowerFutureEntries(
 			}
 		}
 		fn := lowerFutureEntry(target, binding)
+		if !thread && triple == "linux-x64" {
+			compact, words, ok := lowerCompactFuture(target, sig, callees)
+			if ok {
+				fn = compact
+			}
+			start := lowerFutureStartEntry(target.Name, words, ok)
+			if err := VerifyFunc(start); err != nil {
+				return err
+			}
+			record(module, start)
+		}
 		if err := VerifyFunc(fn); err != nil {
 			return err
 		}
 		record(module, fn)
 	}
 	return nil
+}
+
+func lowerFutureStartEntry(name string, words int, compact bool) ir.IRFunc {
+	entry := ir.IRInstr{Kind: ir.IRCall, Name: runtimeabi.ActorFutureStartSymbol,
+		ArgSlots: 1, RetSlots: 1}
+	body := []ir.IRInstr{{Kind: ir.IRLoadLocal, Local: 0}}
+	if compact {
+		entry.Name, entry.ArgSlots = runtimeabi.ActorCompactFutureStartSymbol, 2
+		body = append(body, ir.IRInstr{Kind: ir.IRConstI32, Imm: int32(words)})
+	}
+	return ir.IRFunc{
+		Name: futureStartPrefix + name, ParamSlots: 1, LocalSlots: 1, ReturnSlots: 1,
+		ParamScalarKinds:  []ir.IRScalarKindV1{ir.IRScalarI64V1},
+		LocalScalarKinds:  []ir.IRScalarKindV1{ir.IRScalarI64V1},
+		ReturnScalarKinds: []ir.IRScalarKindV1{ir.IRScalarI64V1},
+		Instrs:            append(body, entry, ir.IRInstr{Kind: ir.IRReturn}),
+	}
 }
 
 func lowerFutureEntry(target ir.IRFunc, binding *linuxX64OwnerTokenLoweringABI) ir.IRFunc {

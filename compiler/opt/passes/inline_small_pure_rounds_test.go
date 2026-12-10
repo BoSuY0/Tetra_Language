@@ -28,6 +28,7 @@ func inlineSmallPureRunForTest(s *inlineSmallPureState, ctx *PassContext) error 
 	for i := range prog.Funcs {
 		fn := &prog.Funcs[i]
 		localSlots := fn.LocalSlots
+		localKinds := append([]ir.IRScalarKindV1(nil), fn.LocalScalarKinds...)
 		instrs := append([]ir.IRInstr(nil), fn.Instrs...)
 		for {
 			next := make([]ir.IRInstr, 0, len(instrs))
@@ -40,6 +41,7 @@ func inlineSmallPureRunForTest(s *inlineSmallPureState, ctx *PassContext) error 
 					funcs,
 					candidates,
 					&localSlots,
+					&localKinds,
 				)
 				if ok {
 					next = append(next, replacement...)
@@ -54,6 +56,7 @@ func inlineSmallPureRunForTest(s *inlineSmallPureState, ctx *PassContext) error 
 			}
 		}
 		fn.LocalSlots = localSlots
+		fn.LocalScalarKinds = localKinds
 		fn.Instrs = instrs
 	}
 	return nil

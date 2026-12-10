@@ -25,15 +25,8 @@ uses alloc, mem:
         return 0
     return morph.ui_end(window, ui)
 
-func main() -> Int
+func run(app: inout runtime.App) -> Int
 uses alloc, capability, io, mem, surface:
-    var app = runtime.app_init()
-    if runtime.set_gpu_mode(app, runtime.gpu_mode_prefer()) != scene.error_ok():
-        return 1
-    if runtime.open(app, "Tetra Wayland swapchain", 320, 200) != scene.error_ok():
-        return 2
-    defer:
-        let _closed: Int = runtime.close(app)
     for _ in 0..<16:
         let turn = runtime.begin_turn(app, 100)
         if turn == runtime.turn_events():
@@ -51,3 +44,16 @@ uses alloc, capability, io, mem, surface:
         else if turn == runtime.turn_quit():
             return 5
     return 6
+
+func main() -> Int
+uses alloc, capability, io, mem, surface:
+    var app: runtime.App = runtime.app_init()
+    if runtime.set_gpu_mode(app, runtime.gpu_mode_prefer()) != scene.error_ok():
+        return 1
+    if runtime.open(app, "Tetra Wayland swapchain", 320, 200) != scene.error_ok():
+        return 2
+    let status: Int = run(app)
+    let closed: Int = runtime.close(app)
+    if status == 0 && closed != scene.error_ok():
+        return 7
+    return status

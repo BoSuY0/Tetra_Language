@@ -34,7 +34,10 @@ type LayoutPolicy struct {
 }
 
 func PolicyForStruct(st frontend.StructDecl) LayoutPolicy {
-	repr := st.Repr
+	return PolicyForRepresentation(st.Repr)
+}
+
+func PolicyForRepresentation(repr string) LayoutPolicy {
 	if repr == "" {
 		repr = frontend.StructReprDefault
 	}

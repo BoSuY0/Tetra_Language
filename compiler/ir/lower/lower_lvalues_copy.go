@@ -2,6 +2,7 @@ package lower
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"tetra_language/compiler/frontend/syntax"
 	lowerexpressions "tetra_language/compiler/ir/lower/expressions"
@@ -34,6 +35,9 @@ func (l *lowerer) emitGlobalArrayBackingsInitIfNeeded(
 ) {
 	for _, backing := range g.ArrayBackings {
 		byteLen := globalArrayBackingByteLen(backing.ElemType, backing.Len, l.types)
+		if compact := l.columnBytes[g.DataIndex]; compact != 0 && backing.HeaderOffset == 0 {
+			byteLen = compact
+		}
 		if byteLen <= 0 {
 			continue
 		}
@@ -46,6 +50,7 @@ func (l *lowerer) emitGlobalArrayBackingsInitIfNeeded(
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: readyLabel, Pos: pos})
 		l.emit(ir.IRInstr{
 			Kind:        ir.IRStrLit,
+			Name:        l.module + ".$array." + strconv.Itoa(ptrSlot),
 			Str:         make([]byte, byteLen),
 			BlobStorage: ir.IRBlobStorageMutableV1,
 			Pos:         pos,
@@ -76,6 +81,12 @@ func globalArrayBackingByteLen(
 	case "i32", "c_int", "c_uint", "bool",
 		"usize", "isize", "size_t", "ssize_t", "native_int", "native_uint", "c_long", "c_ulong":
 		return n * 4
+	}
+	if semantics.FutureResultName(elemType) != "" {
+		return n * 8
+	}
+	if layout, ok := semantics.ScalarRecordArrayLayout(elemType, types); ok {
+		return n * layout.Size
 	}
 	if info, ok := types[elemType]; ok && info.Kind == semantics.TypeStruct &&
 		info.SlotCount == 1 {
@@ -494,6 +505,9 @@ func (l *lowerer) indexElemType(base frontend.Expr) (string, error) {
 	info, ok := l.types[baseType]
 	if !ok {
 		return "", fmt.Errorf("unknown type '%s'", baseType)
+	}
+	if info.Vector {
+		return info.ElemType, nil
 	}
 	switch info.Kind {
 	case semantics.TypeStr:

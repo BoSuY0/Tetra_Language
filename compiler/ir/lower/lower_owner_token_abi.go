@@ -1011,30 +1011,28 @@ func (l *lowerer) throwingResultLeafForTokenLocalV3(
 		)
 	}
 	source := releaseSource(call.At)
+	paths := make([]string, 0, len(leaves))
+	for path := range leaves {
+		if path != "" {
+			paths = append(paths, path)
+		}
+	}
+	sort.Strings(paths)
+	produced := canonicalProduceLeafBindingsV1(l.canonicalRelease, source, paths)
 	matchedLocal := -1
-	for _, plan := range l.canonicalRelease.expected {
-		if plan.Role != plir.ReleaseUseProduce || plan.ActionSource != source {
+	for _, path := range paths {
+		binding, ok := produced[path]
+		if !ok || l.canonicalRelease.tokenLocals[binding.tokenValueID] != tokenLocal {
 			continue
 		}
-		binding := l.canonicalRelease.bindings[plan.BindingID]
-		if binding.storage != canonicalReleaseStorageAllocation ||
-			l.canonicalRelease.tokenLocals[binding.tokenValueID] != tokenLocal {
-			continue
+		local := leaves[path]
+		if matchedLocal >= 0 && matchedLocal != local {
+			return 0, fmt.Errorf(
+				"%s: aggregate result release leaf is ambiguous",
+				frontend.FormatPos(call.At),
+			)
 		}
-		for path, local := range leaves {
-			if path == "" ||
-				(binding.localName != path &&
-					!strings.HasSuffix(binding.localName, "."+path)) {
-				continue
-			}
-			if matchedLocal >= 0 && matchedLocal != local {
-				return 0, fmt.Errorf(
-					"%s: aggregate result release leaf is ambiguous",
-					frontend.FormatPos(call.At),
-				)
-			}
-			matchedLocal = local
-		}
+		matchedLocal = local
 	}
 	if matchedLocal < 0 {
 		return 0, fmt.Errorf(

@@ -225,8 +225,12 @@ func isSupportedZeroedAggregateGlobalType(
 	canonical bool,
 ) bool {
 	if _, elem, ok := parseArrayTypeName(name); ok {
+		if _, admissible := ScalarRecordArrayLayout(elem, types); admissible {
+			return true
+		}
 		return isSupportedGlobalScalarType(elem) || canonical &&
-			isSupportedZeroedAggregateGlobalType(elem, types, visiting, true)
+			(FutureResultName(elem) != "" ||
+				isSupportedZeroedAggregateGlobalType(elem, types, visiting, true))
 	}
 	if visiting[name] {
 		return false

@@ -108,6 +108,8 @@ const WAIT_IO: i32 = 3
 const WAIT_FUTURE: i32 = 4
 const WAIT_FUTURE_DRAIN: i32 = 5
 const WAIT_FUTURE_SELECT: i32 = 6
+const WAIT_COMPACT_FUTURE: i32 = 7
+const WAIT_COMPACT_DRAIN: i32 = 8
 const MAX_WATCH_EPOCH: i32 = 2147483647
 const IO_READ: i32 = 1
 const IO_WRITE: i32 = 4
@@ -122,7 +124,7 @@ const TURN_BYTES: i32 = 128
 const TURN_PENDING: i32 = 0
 const TURN_CLOSE: i32 = 8
 const TURN_SCRATCH: i32 = 16
-const RECEIVE_SCRATCH_BYTES: i32 = 96
+typealias ReceiveScratch = [96]u8
 const GUARD_BYTES: i32 = 4096
 const RETAINED_STACK_LIMIT: i32 = 8
 
@@ -267,6 +269,13 @@ uses link:
         let to_word = dst.offset(dst_offset as isize) as *mut u64
         to_word.write(from_word.read())
 
+func copy_receive_scratch(dst: *mut u8, dst_offset: i32, src: *mut u8, src_offset: i32) -> void
+uses link:
+    unsafe:
+        let source = src.offset(src_offset as isize) as *const ReceiveScratch
+        let destination = dst.offset(dst_offset as isize) as *mut ReceiveScratch
+        destination.write(source.read())
+
 func turn_row(scheduler: *mut u8, index: i32) -> *mut u8
 uses link:
     let table = read_address(scheduler, TURN_TABLE_OFFSET)
@@ -286,11 +295,7 @@ uses link:
     write_field(scheduler, CURRENT_ACTOR_OFFSET, index)
     copy_word(scheduler, PENDING_MESSAGE_OFFSET, turn, TURN_PENDING)
     write_field(scheduler, CLOSE_GROUP_OFFSET, read_field(turn, TURN_CLOSE))
-    var scratch_offset: i32 = 0
-    while scratch_offset < RECEIVE_SCRATCH_BYTES:
-        let target = RECEIVE_SCRATCH_OFFSET + scratch_offset
-        copy_word(scheduler, target, turn, TURN_SCRATCH + scratch_offset)
-        scratch_offset = scratch_offset + 8
+    copy_receive_scratch(scheduler, RECEIVE_SCRATCH_OFFSET, turn, TURN_SCRATCH)
 
 func actor_row(table: *mut u8, index: i32) -> *mut u8
 uses link:
@@ -633,25 +638,39 @@ uses io, link:
     unsafe:
         unmap_future_frame(frame as usize, read_field(frame, FRAME_BYTES_OFFSET))
 
-func release_finished_children(table: *mut u8, owner: *mut u8) -> i32
+// A scope list uses positive links for Actors and negative ones for compact
+// tasks. Zero means the scope has no children left.
+func release_finished_children(scheduler: *mut u8, table: *mut u8, owner: *mut u8) -> i32
 uses io, link:
+    if read_field(owner, SCOPE_HEAD_OFFSET) < 0:
+        release_exclusive_compact_scope(scheduler, owner)
     while read_field(owner, SCOPE_HEAD_OFFSET) != 0:
         let slot = read_field(owner, SCOPE_HEAD_OFFSET)
+        if slot < 0:
+            let row = compact_row(scheduler, 0 - slot)
+            if !compact_terminal(row):
+                return slot
+            write_field(owner, SCOPE_HEAD_OFFSET, read_field(row, COMPACT_SCOPE_NEXT))
+            compact_release(scheduler, row, 0 - slot)
+            continue
         let child = actor_row(table, slot - 1)
         if !terminal_future(child):
-            return slot - 1
+            return slot
         let frame = read_address(child, FUTURE_FRAME_OFFSET)
         write_field(owner, SCOPE_HEAD_OFFSET, read_field(frame, FRAME_NEXT_OFFSET))
         release_future_frame(child, frame)
     write_field(owner, SCOPE_STATE_OFFSET, 0)
-    return -1
+    return 0
 
-func drain_scope(table: *mut u8, owner: *mut u8) -> void
+func drain_scope(scheduler: *mut u8, table: *mut u8, owner: *mut u8) -> void
 uses io, link:
-    var child = release_finished_children(table, owner)
-    while child >= 0:
-        suspend_for_future(owner, child, WAIT_FUTURE_DRAIN)
-        child = release_finished_children(table, owner)
+    var child = release_finished_children(scheduler, table, owner)
+    while child != 0:
+        if child < 0:
+            suspend_for_future(owner, 0 - child, WAIT_COMPACT_DRAIN)
+        else:
+            suspend_for_future(owner, child - 1, WAIT_FUTURE_DRAIN)
+        child = release_finished_children(scheduler, table, owner)
 
 @export("__tetra_actor_scope_close_linux")
 func scope_close(scheduler: *mut u8, scope: u64) -> i32
@@ -663,7 +682,7 @@ uses io, link:
         return FUTURE_UNAVAILABLE
     if index == 0 && scope_channels_pending(scheduler):
         return FUTURE_UNAVAILABLE
-    drain_scope(table, owner)
+    drain_scope(scheduler, table, owner)
     if index == 0:
         release_scope_channels(scheduler)
     return FUTURE_READY
@@ -676,16 +695,16 @@ uses io, link:
     let owner = actor_row(table, index)
     if read_field(owner, SCOPE_STATE_OFFSET) != 0:
         cancel_scope(scheduler, owner)
-        drain_scope(table, owner)
+        drain_scope(scheduler, table, owner)
         if index == 0:
             release_scope_channels(scheduler)
 
 // The compiler supplies [owner, scope epoch, continuation, argument/result slots, arguments].
 // Machine slots in a generated stack record are stored in descending address order.
 @export("__tetra_actor_future_start_linux")
-func future_start(scheduler: *mut u8, request: *mut u8) -> u32
+func future_start(scheduler: *mut u8, request: *mut u8) -> u64
 uses io, link:
-    return start_frame(scheduler, request, 0u64, 0u64)
+    return start_frame(scheduler, request, 0u64, 0u64) as u64
 
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 @export("__tetra_actor_thread_start_linux")
@@ -828,12 +847,17 @@ uses link:
         return -1
     return target
 
-func unlink_scope_child(table: *mut u8, owner: *mut u8, target: i32) -> bool
+func unlink_scope_child(scheduler: *mut u8, table: *mut u8, owner: *mut u8, target: i32) -> bool
 uses link:
     var previous = owner
     var offset = SCOPE_HEAD_OFFSET
     var slot = read_field(previous, offset)
     while slot != 0:
+        if slot < 0:
+            previous = compact_row(scheduler, 0 - slot)
+            offset = COMPACT_SCOPE_NEXT
+            slot = read_field(previous, offset)
+            continue
         let child = actor_row(table, slot - 1)
         let frame = read_address(child, FUTURE_FRAME_OFFSET)
         if !has_frame(frame):
@@ -867,7 +891,7 @@ uses io, link:
         return unavailable
     while !terminal_future(child):
         suspend_for_future(owner, target, WAIT_FUTURE_DRAIN)
-    if !unlink_scope_child(table, owner, target):
+    if !unlink_scope_child(scheduler, table, owner, target):
         return unavailable
     var result = unavailable
     if read_field(frame, FRAME_READY_OFFSET) == 1:
@@ -876,12 +900,19 @@ uses io, link:
     return result
 
 @export("__tetra_actor_future_wait_linux")
-func future_wait(scheduler: *mut u8, future: u32, destination: *mut u8, slots: i32) -> i32
+func future_wait(scheduler: *mut u8, future: u64, destination: *mut u8, slots: i32) -> i32
 uses io, link:
     let index = read_field(scheduler, CURRENT_ACTOR_OFFSET)
     let table = read_address(scheduler, 0)
     let owner = actor_row(table, index)
-    let target = future_target(scheduler, table, index, future)
+    if compact_ticket(future):
+        let compact_slot = compact_find(scheduler, owner, index, future)
+        if compact_slot == 0:
+            return FUTURE_UNAVAILABLE
+        return compact_wait(scheduler, table, owner, compact_slot, destination, slots)
+    if future > 0xffffffffu64:
+        return FUTURE_UNAVAILABLE
+    let target = future_target(scheduler, table, index, future as u32)
     if target < 0:
         return FUTURE_UNAVAILABLE
     let child = actor_row(table, target)
@@ -917,10 +948,15 @@ uses link:
     let count = read_frame_word(set, 0) as i32
     var cursor = 0
     while cursor < count:
-        let future = read_frame_word(set, -8 - cursor * 8) as u32
-        let target = future_target(scheduler, table, index, future)
-        if target < 0 || terminal_future(actor_row(table, target)):
-            return cursor
+        let future = read_frame_word(set, -8 - cursor * 8)
+        if compact_ticket(future):
+            let slot = compact_find(scheduler, owner, index, future)
+            if slot == 0 || compact_terminal(compact_row(scheduler, slot)):
+                return cursor
+        else:
+            let target = future_target(scheduler, table, index, future as u32)
+            if future > 0xffffffffu64 || target < 0 || terminal_future(actor_row(table, target)):
+                return cursor
         cursor = cursor + 1
     return -1
 
@@ -959,9 +995,15 @@ uses link:
 func waiting_task_ready(scheduler: *mut u8, table: *mut u8, row: *mut u8, count: i32) -> bool
 uses link:
     let index = read_field(row, WAIT_TARGET_OFFSET)
+    let kind = read_field(row, WAIT_KIND_OFFSET)
+    if kind == WAIT_COMPACT_FUTURE || kind == WAIT_COMPACT_DRAIN:
+        if compact_terminal(compact_row(scheduler, index)):
+            return true
+        let compact_now = read_field(scheduler, TIME_MS_OFFSET)
+        return kind == WAIT_COMPACT_FUTURE &&
+            (scope_reason(row, compact_now) != FUTURE_READY || group_canceled(scheduler, row))
     if index < 0 || index >= count:
         return false
-    let kind = read_field(row, WAIT_KIND_OFFSET)
     if kind == WAIT_FUTURE_SELECT:
         return select_ready(scheduler, table, index, read_address(row, FUTURE_WAIT_SET_OFFSET)) >= 0
     let target = actor_row(table, index)
@@ -1150,7 +1192,7 @@ uses io, link:
     if read_field(row, SCOPE_STATE_OFFSET) != 0:
         if read_field(row, SCOPE_STATE_OFFSET) != SCOPE_CANCELED:
             cancel_scope(scheduler, row)
-        if release_finished_children(table, row) >= 0:
+        if release_finished_children(scheduler, table, row) != 0:
             if parallel && read_field(row, LIST_OWNER_OFFSET) != STOPPED_SCOPE_LIST:
                 append_actor(scheduler, table, index, STOPPED_SCOPE_LIST)
             return
@@ -1392,11 +1434,18 @@ uses io, link:
                 if read_field(scheduler, STOP_WORKERS_OFFSET) != 0:
                     release_turn_lock(scheduler)
                     return
+            let ran_compact = read_field(scheduler, COMPACT_QUEUE) != 0
+            if ran_compact:
+                compact_run_turn(scheduler, table, worker_local)
             let count = read_field(scheduler, ACTOR_COUNT_OFFSET)
             let workers = read_field(scheduler, WORKER_COUNT_OFFSET)
             let parallel = workers > 1
             var now = read_field(scheduler, TIME_MS_OFFSET)
-            let read_time = !parallel || read_field(scheduler, NEAREST_WAKE_OFFSET) != NO_DEADLINE
+            let untimed = ran_compact && waiting_on_untimed_compact_root(table, count)
+            if untimed && workers == 1:
+                run_compact_wait_batch(scheduler, table, count)
+            let timed_wait = read_field(scheduler, NEAREST_WAKE_OFFSET) != NO_DEADLINE
+            let read_time = (!parallel && !untimed) || timed_wait
             if read_time && clock_mode == CLOCK_MODE_MONOTONIC:
                 now = clock_read(clock)
                 if now < 0:
@@ -1415,6 +1464,10 @@ uses io, link:
             if index >= 0:
                 cursor = index
                 run_turn(scheduler, table, index, worker, worker_local)
+                if worker_local:
+                    release_turn_lock(scheduler)
+                continue
+            if ran_compact:
                 if worker_local:
                     release_turn_lock(scheduler)
                 continue

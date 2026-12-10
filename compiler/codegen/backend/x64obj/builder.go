@@ -1,6 +1,7 @@
 package x64obj
 
 import (
+	"bytes"
 	"fmt"
 	"sort"
 
@@ -15,9 +16,10 @@ type Options struct {
 }
 
 type LeaPatch struct {
-	At        int
-	DataIndex int
-	Mutable   bool
+	At         int
+	DataIndex  int
+	Mutable    bool
+	SharedData string
 }
 
 type PatchKind uint8
@@ -298,6 +300,11 @@ func buildObjectWithDataPrefixV3(
 
 	dataPrefixCount := len(dataPrefix)
 	mutableBlobs := make([]bool, len(dataBlobs))
+	// Separate global arrays keep separate storage even when both start at zero.
+	// A repeated reference to the same array can reuse its first allocation.
+	backingIndex := make(map[string]int)
+	backingName := make(map[int]string)
+	aliases := make(map[int]int)
 	for index := 0; index < dataPrefixCount; index++ {
 		mutableBlobs[index] = true
 	}
@@ -311,6 +318,28 @@ func buildObjectWithDataPrefixV3(
 		if patch.Mutable {
 			mutableBlobs[patch.DataIndex] = true
 		}
+		if patch.SharedData == "" {
+			continue
+		}
+		index := patch.DataIndex
+		if !patch.Mutable || index < dataPrefixCount {
+			return nil, fmt.Errorf("shared data %q must refer to a mutable blob", patch.SharedData)
+		}
+		if prior, ok := backingName[index]; ok && prior != patch.SharedData {
+			return nil, fmt.Errorf("data blob %d has conflicting backing identities", index)
+		}
+		backingName[index] = patch.SharedData
+		if first, ok := backingIndex[patch.SharedData]; ok {
+			if first == index {
+				continue
+			}
+			if !bytes.Equal(dataBlobs[first], dataBlobs[index]) {
+				return nil, fmt.Errorf("shared data %q has different contents", patch.SharedData)
+			}
+			aliases[index] = first
+		} else {
+			backingIndex[patch.SharedData] = index
+		}
 	}
 
 	dataOffsets := make([]int, len(dataBlobs))
@@ -318,6 +347,9 @@ func buildObjectWithDataPrefixV3(
 	dataSize := 0
 	rdataSize := 0
 	for index, blob := range dataBlobs {
+		if _, aliased := aliases[index]; aliased {
+			continue
+		}
 		if mutableBlobs[index] {
 			dataOffsets[index] = dataSize
 			dataSize += len(blob)
@@ -329,6 +361,9 @@ func buildObjectWithDataPrefixV3(
 	data := make([]byte, 0, dataSize)
 	rdata := make([]byte, 0, rdataSize)
 	for index, blob := range dataBlobs {
+		if _, aliased := aliases[index]; aliased {
+			continue
+		}
 		if mutableBlobs[index] {
 			data = append(data, blob...)
 			continue
@@ -337,14 +372,18 @@ func buildObjectWithDataPrefixV3(
 	}
 
 	for _, patch := range leaPatches {
+		index := patch.DataIndex
+		if first, aliased := aliases[index]; aliased {
+			index = first
+		}
 		relocKind := tobj.RelocRDataDisp32
-		addend := rdataOffsets[patch.DataIndex]
-		if mutableBlobs[patch.DataIndex] {
+		addend := rdataOffsets[index]
+		if mutableBlobs[index] {
 			relocKind = tobj.RelocDataDisp32
-			addend = dataOffsets[patch.DataIndex]
+			addend = dataOffsets[index]
 		}
 		if e.AbsoluteSymbolField(patch.At) {
-			if mutableBlobs[patch.DataIndex] {
+			if mutableBlobs[index] {
 				relocKind = tobj.RelocDataAbs64
 			} else {
 				relocKind = tobj.RelocRDataAbs64

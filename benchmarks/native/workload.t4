@@ -1,0 +1,160 @@
+module workload
+
+import lib.core.net as net
+import lib.sys.linux as linux
+
+var case_header: [13]u8
+
+pub func read_exact(data: inout []u8, start: Int, count: Int, io: cap.io) -> Bool
+uses io, mem:
+    var at: Int = 0
+    while at < count:
+        let got: Int = net.read(0, data, start + at, count - at, io)
+        if got <= 0:
+            return false
+        at = at + got
+    return true
+
+pub func write_all(data: []u8, count: Int, io: cap.io) -> Bool
+uses io, mem:
+    var at: Int = 0
+    while at < count:
+        let sent: Int = net.write(1, data, at, count - at, io)
+        if sent <= 0:
+            return false
+        at = at + sent
+    return true
+
+pub func write_digest(scratch: inout []u8, digest: u64, io: cap.io) -> Bool
+uses io, mem:
+    var i: Int = 0
+    while i < 8:
+        scratch[i] = (digest >> i * 8 & 255u64) as u8
+        i = i + 1
+    return write_all(scratch, 8, io)
+
+pub func u32_le(a: u8, b: u8, c: u8, d: u8) -> u32:
+    return a as u32 | b as u32 << 8 | c as u32 << 16 | d as u32 << 24
+
+pub func read_u32(data: []u8, offset: Int) -> u32
+uses mem:
+    return u32_le(data[offset], data[offset + 1], data[offset + 2], data[offset + 3])
+
+func transfer_header(count: Int, write: Bool) -> Bool
+uses io, link:
+    if count < 0 || count > case_header.len:
+        return false
+    unsafe:
+        return transfer_bytes(case_header.ptr as *mut u8, count, write)
+
+// The caller supplies a buffer of at least count bytes.
+func transfer_bytes(base: *mut u8, count: Int, write: Bool) -> Bool
+uses io, link:
+    if count < 0:
+        return false
+    unsafe:
+        var at: Int = 0
+        while at < count:
+            let remain = (count - at) as usize
+            let address = base.offset(at as isize)
+            var transferred: i64 = 0i64
+            if write:
+                transferred = linux.write(1i64, address as *const u8, remain)
+            else:
+                transferred = linux.read(0i64, address, remain)
+            if transferred <= 0i64 || transferred > remain as i64:
+                return false
+            at = at + transferred as i32
+    return true
+
+pub func read_bytes(base: *mut u8, count: Int) -> Bool
+uses io, link:
+    return transfer_bytes(base, count, false)
+
+pub func write_bytes(base: *mut u8, count: Int) -> Bool
+uses io, link:
+    return transfer_bytes(base, count, true)
+
+func header_word(at: Int) -> u32:
+    return u32_le(case_header[at], case_header[at + 1], case_header[at + 2], case_header[at + 3])
+
+pub func read_case(expected: u8) -> (Int, u32)
+uses io, link:
+    if !transfer_header(case_header.len, false):
+        return (0, 0u32)
+    let rounds = header_word(1) as i32
+    if case_header[0] != expected || rounds <= 0 || header_word(9) != 0u32:
+        return (0, 0u32)
+    return (rounds, header_word(5))
+
+pub func write_case_digest(digest: u64) -> Bool
+uses io, link:
+    for byte_index in 0..<8:
+        case_header[byte_index] = (digest >> byte_index * 8 & 255u64) as u8
+    return transfer_header(8, true)
+
+// Scan a JSON array of integers in [-999999, 999999]. Each byte is
+// visited once. Finish the current number before consuming its delimiter.
+pub func parse_json_array(data: []u8, initial: u64) -> (Bool, u64)
+uses mem:
+    var digest: u64 = initial
+    var state: Int = 0
+    var value: Int = 0
+    var sign: Int = 1
+    // ASCII tab, newline, carriage return, and space.
+    let whitespace: u64 = 0x100002600u64
+    for byte in data:
+        let digit: u32 = byte as u32 - 48u32
+        if state == 4:
+            if digit <= 9u32:
+                if value > 99999:
+                    return (false, 0u64)
+                value = value * 10 + digit as i32
+                continue
+            digest = digest * 1099511628211u64 ^ (sign * value + 999999) as u64
+            sign = 1
+            state = 5
+        if byte <= 32:
+            if whitespace >> byte as u32 & 1u64 == 0u64:
+                return (false, 0u64)
+            if state == 3:
+                return (false, 0u64)
+            continue
+        if state == 0 && byte == 91:
+            state = 1
+        else if (state == 1 || state == 5) && byte == 93:
+            state = 6
+        else if state == 5 && byte == 44:
+            state = 2
+        else if (state == 1 || state == 2) && byte == 45:
+            state = 3
+            sign = -1
+        else if state >= 1 && state <= 3 && digit <= 9u32:
+            // Zero is already complete. The delimiter state rejects another digit.
+            if digit == 0u32:
+                digest = digest * 1099511628211u64 ^ 999999u64
+                sign = 1
+                state = 5
+            else:
+                value = digit as i32
+                state = 4
+        else:
+            return (false, 0u64)
+    if state != 6:
+        return (false, 0u64)
+    return (true, digest)
+
+pub func json_array(data: []u8, initial: u64, result: inout []i32) -> u64
+uses mem:
+    let parsed = parse_json_array(data, initial)
+    if parsed.0:
+        result[0] = 1
+    return parsed.1
+
+pub func report_peak_rss() -> Int
+uses io:
+    // Stop after the workload so the harness can read /proc/<pid>/status.
+    let pid = linux.syscall0(39u64)
+    if linux.syscall2(62u64, pid as u64, 19u64) != 0i64:
+        return 2
+    return 0

@@ -55,7 +55,7 @@ func (p *program) arguments(sig Signature, count int) ([]location, int) {
 
 func validateABI(fn ir.IRFunc) error {
 	if fn.LocalSlots < fn.ParamSlots || fn.ParamSlots < 0 || fn.ReturnSlots < 0 ||
-		fn.ReturnSlots > 2 || fn.ParamSlots > 256 || fn.LocalSlots > 3000 {
+		fn.ReturnSlots > 256 || fn.ParamSlots > 256 || fn.LocalSlots > 3000 {
 		return fmt.Errorf("unsupported ARM64 function frame or return size in %q", fn.Name)
 	}
 	if fn.RequiresCallABIDigest || fn.RequiresMemDomain || fn.RequiresPrivacyContext {

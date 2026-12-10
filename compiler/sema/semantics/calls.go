@@ -103,6 +103,9 @@ func checkCallExprWithEffects(
 		result, err := checkDeviceCall(e, spec, types, module, imports, scalarCheck)
 		return result, regionNone, err
 	}
+	if name, handled, err := checkedVectorLiteral(e, types, module, imports, scalarCheck); handled {
+		return name, regionNone, err
+	}
 	if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 		if e.Name == frontend.ArrayLiteralCall && len(e.Args) != 0 {
 			if caller, ok := currentCallerSignature(effects, funcs); ok {

@@ -28,6 +28,14 @@ func init(tiles: []i32) -> FramePlan:
         tile_size: 64,
     )
 
+func reset(plan: inout FramePlan):
+    plan.generation = 0
+    plan.active_bank = 0
+    plan.count = 0
+    plan.width = 0
+    plan.height = 0
+    plan.tile_size = 64
+
 func bank_capacity(plan: borrow FramePlan) -> Int:
     return plan.tiles.len / 2
 

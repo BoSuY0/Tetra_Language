@@ -1062,7 +1062,7 @@ func (b *builder) walkNumericForRangeStmt(s *frontend.ForRangeStmt) {
 	after := b.newBlock("for_after", s.At, false)
 	b.addEdge(preheader, header)
 	b.current = header
-	b.addOperation(
+	guard := b.addOperation(
 		Operation{
 			Kind:   OpGuard,
 			Source: sourceString(s.At),
@@ -1073,6 +1073,34 @@ func (b *builder) walkNumericForRangeStmt(s *frontend.ForRangeStmt) {
 	b.addEdge(header, body)
 	b.addEdge(header, after)
 	b.current = body
+	base, bounds, proved := b.stableIndexProofs.SavedIndexRange(s, b.fn.Locals, b.globals, b.types)
+	proved = proved && !b.externalLocals[base] && !b.invalidLocals[base]
+	if proved {
+		proof := rangeProof{
+			ID:             proofIDForRange(rangeproof.NumericSliceProofKind, s.Name, base, s.At),
+			IndexName:      s.Name,
+			IndexValueID:   indexID,
+			Base:           base,
+			Condition:      guard.Note,
+			Operation:      "index_load",
+			Source:         sourceString(s.At),
+			RangeText:      rangeTextFromLattice(bounds),
+			Lower:          plirBoundFromRangeBound(bounds.Lower),
+			Upper:          plirBoundFromRangeBound(bounds.Upper),
+			InclusiveLower: bounds.InclusiveLower,
+			InclusiveUpper: bounds.InclusiveUpper,
+			Reason:         "numeric loop over a stable collection length",
+			Derivation:     bounds.Derivation,
+		}
+		b.addRangeProof(proof, body, guard.ID)
+		b.pushActiveProof(proof)
+		// The guard proves the same interval for either operation. Give
+		// stores their own term so validation can authorize exact sites.
+		proof.ID += ":index_store"
+		proof.Operation = "index_store"
+		b.addRangeProof(proof, body, guard.ID)
+		b.pushActiveProof(proof)
+	}
 	// The backedge is a real transfer only when the body can fall out of its
 	// last statement, exactly as in a while loop.
 	if !b.walkBlockInLoop(
@@ -1080,6 +1108,10 @@ func (b *builder) walkNumericForRangeStmt(s *frontend.ForRangeStmt) {
 		&loopTargets{header: header, after: after},
 	) {
 		b.addEdge(b.current, header)
+	}
+	if proved {
+		b.popActiveProof()
+		b.popActiveProof()
 	}
 	b.current = after
 	b.restoreLoopEntryReleaseBindingsV1(loopRelease)
@@ -1220,6 +1252,13 @@ func (b *builder) walkExpr(expr frontend.Expr, targetName string) {
 	}
 	switch e := expr.(type) {
 	case *frontend.CallExpr:
+		if e.Name == frontend.VectorLiteralCall || (e.Name == frontend.ArrayLiteralCall &&
+			b.types[e.ResolvedType] != nil && b.types[e.ResolvedType].Vector) {
+			for _, lane := range e.Args {
+				b.walkExpr(lane, "")
+			}
+			break
+		}
 		if semantics.IsFutureCombinator(e.Name) {
 			for _, arg := range e.Args {
 				b.walkExpr(arg, "")

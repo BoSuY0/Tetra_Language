@@ -720,7 +720,7 @@ uses mem:
         i = i + 1
     return 0
 
-func main() -> Int
+pub func main() -> Int
 uses alloc, mem:
     let n: Int = 256
     var keys: []i32 = core.make_i32(n)
@@ -810,7 +810,7 @@ uses mem:
         i = i + 1
     return 0
 
-func main() -> Int
+pub func main() -> Int
 uses alloc, mem:
     let n: Int = 256
     let short: Int = 128
@@ -846,7 +846,7 @@ uses mem:
         i = i + 1
     return 0
 
-func main() -> Int
+pub func main() -> Int
 uses alloc, mem:
     let n: Int = 256
     let short: Int = 128
@@ -882,7 +882,7 @@ uses mem:
         i = i + 1
     return 0
 
-func main() -> Int
+pub func main() -> Int
 uses alloc, mem:
     let n: Int = 256
     var keys: []i32 = core.make_i32(n)

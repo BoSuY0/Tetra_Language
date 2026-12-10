@@ -145,31 +145,6 @@ func TestOwnedStringStaticLiteralQuarantineV9(t *testing.T) {
 	}
 }
 
-func TestNativeForeignTLSBoundaryV9(t *testing.T) {
-	for _, name := range []string{
-		"core.surface_v2_vulkan_abi_version", "core.surface_v2_vulkan_probe",
-		"core.surface_v2_vulkan_device_create", "core.surface_v2_vulkan_device_destroy",
-		"core.surface_v2_vulkan_submit_empty", "core.surface_v2_vulkan_shader_probe",
-		"core.surface_v2_vulkan_compute_probe", "core.surface_v2_vulkan_fill_bgra",
-		"core.surface_v2_vulkan_fill_bgra_batch", "core.surface_v2_vulkan_stats",
-		"core.surface_host_v2_present_scene",
-	} {
-		t.Run(name, func(t *testing.T) {
-			selected := &regionState{
-				explicitMemoryRuntimeV2: true, canonicalAggregateReleaseV1: true,
-			}
-			if err := checkNativeForeignTLSV9(name, frontend.Position{}, selected); err == nil {
-				t.Fatal("selected V2 accepted an unproved foreign TLS boundary")
-			}
-			for _, state := range []*regionState{nil, {}, {canonicalAggregateReleaseV1: true}} {
-				if err := checkNativeForeignTLSV9(name, frontend.Position{}, state); err != nil {
-					t.Fatalf("previous/default source checker changed: %v", err)
-				}
-			}
-		})
-	}
-}
-
 func TestReleaseQuarantineControlFlowUnknownNodeFailsClosed(t *testing.T) {
 	if !releaseQuarantineExprContainsControlFlow(newFailClosedUnknownExpr()) {
 		t.Fatal("an expression shape this walker cannot decompose must count" +

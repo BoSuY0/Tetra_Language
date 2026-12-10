@@ -11,6 +11,7 @@ func TestEmittedISARequirementCanonicalParsingAndTierMapping(t *testing.T) {
 		tier        IntelISATier
 	}{
 		{EmittedISARequirementPortable, IntelISATierX64Baseline},
+		{EmittedISARequirementIntelSSE41, IntelISATierSSE41},
 		{EmittedISARequirementIntelAVX2, IntelISATierAVX2},
 		{EmittedISARequirementIntelAVX512F, IntelISATierAVX512F},
 	} {
@@ -76,6 +77,8 @@ func TestEmitterISARequirementLedgerIsMonotonic(t *testing.T) {
 }
 
 func TestEmitterISARequirementRequiresSealedIntelAuthority(t *testing.T) {
+	sse41Emitter := &Emitter{}
+	sse41Emitter.SSE41PackedI32Mullo(0, 0, 1)
 	avx2Emitter := &Emitter{}
 	avx2Emitter.VmovdquYmm0FromR9Rcx()
 	avx512Emitter := &Emitter{}
@@ -94,6 +97,8 @@ func TestEmitterISARequirementRequiresSealedIntelAuthority(t *testing.T) {
 		emitter *Emitter
 		opt     CodegenOptions
 	}{
+		"sse41 portable":  {emitter: sse41Emitter, opt: CodegenOptions{}},
+		"sse41 explicit":  {emitter: sse41Emitter, opt: explicit},
 		"avx2 portable":   {emitter: avx2Emitter, opt: CodegenOptions{}},
 		"avx512 portable": {emitter: avx512Emitter, opt: CodegenOptions{}},
 		"avx2 explicit":   {emitter: avx2Emitter, opt: explicit},
@@ -107,6 +112,10 @@ func TestEmitterISARequirementRequiresSealedIntelAuthority(t *testing.T) {
 		})
 	}
 
+	sse41Opt := intelCodegenOptionsForEmitterTest(t, IntelISATierSSE41)
+	if err := sse41Emitter.ValidateEmittedISARequirement(sse41Opt); err != nil {
+		t.Fatalf("sealed SSE4.1 requirement: %v", err)
+	}
 	avx2Opt := intelCodegenOptionsForEmitterTest(t, IntelISATierAVX2)
 	if err := avx2Emitter.ValidateEmittedISARequirement(avx2Opt); err != nil {
 		t.Fatalf("sealed AVX2 requirement: %v", err)

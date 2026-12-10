@@ -5,6 +5,16 @@ import (
 	"math"
 )
 
+// PlainRawAccess identifies accesses whose only address input is explicit.
+// Volatile accesses and instructions carrying authority keep their own paths.
+func PlainRawAccess(instr *IRInstr) bool {
+	if instr.Kind != IRRawLoad && instr.Kind != IRRawStore {
+		return false
+	}
+	return !instr.OrderedDeviceEffect() && !instr.HasMemoryRawBounds &&
+		instr.ProofID == "" && !instr.BoundsProven && !instr.HasReleaseAuthorityV1()
+}
+
 func DecodeRawAccess(instr IRInstr) (width int32, offset int32, signExtend bool, err error) {
 	width, signExtend = instr.Imm, instr.Imm < 0
 	if signExtend {

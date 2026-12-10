@@ -96,6 +96,7 @@ func (s *inlineSmallPureState) run(ctx *PassContext) error {
 			continue
 		}
 		localSlots := fn.LocalSlots
+		localKinds := fn.LocalScalarKinds[:len(fn.LocalScalarKinds):len(fn.LocalScalarKinds)]
 		// Each round rewrites the call sites of the body the round before left,
 		// until a round finds none. A round reads its body and writes another
 		// one, and it starts that one at the first site it rewrites.
@@ -111,6 +112,7 @@ func (s *inlineSmallPureState) run(ctx *PassContext) error {
 					funcs,
 					candidates,
 					&localSlots,
+					&localKinds,
 				)
 				if ok {
 					if !changed {
@@ -131,6 +133,7 @@ func (s *inlineSmallPureState) run(ctx *PassContext) error {
 			instrs = next
 		}
 		fn.LocalSlots = localSlots
+		fn.LocalScalarKinds = localKinds
 		// The function gets a body of its own, of exactly its length, whether
 		// or not a site was rewritten: funcs and the caller of the pass may
 		// still hold the body it had.
@@ -151,6 +154,7 @@ func (s *inlineSmallPureState) rewriteInlineCall(
 	funcs map[string]ir.IRFunc,
 	candidates map[string]inlineCandidate,
 	localSlots *int,
+	localKinds *[]ir.IRScalarKindV1,
 ) ([]ir.IRInstr, bool) {
 	if instr.Kind != ir.IRCall || instr.CABI != nil {
 		return nil, false
@@ -183,6 +187,12 @@ func (s *inlineSmallPureState) rewriteInlineCall(
 	}
 	base := *localSlots
 	*localSlots += target.LocalSlots
+	if len(*localKinds) != 0 || len(target.LocalScalarKinds) != 0 ||
+		len(target.ParamScalarKinds) != 0 {
+		*localKinds = append(*localKinds, make([]ir.IRScalarKindV1, *localSlots-len(*localKinds))...)
+		copy((*localKinds)[base:], target.ParamScalarKinds)
+		copy((*localKinds)[base:], target.LocalScalarKinds)
+	}
 	replacement := make([]ir.IRInstr, 0, target.ParamSlots+len(target.Instrs)-1)
 	for p := target.ParamSlots - 1; p >= 0; p-- {
 		replacement = append(
@@ -259,11 +269,10 @@ func analyzeInlineCandidate(fn ir.IRFunc) inlineCandidate {
 			candidate.reason = "proof_sensitive"
 			return candidate
 		}
+		if inlinePureScalar(&instr) {
+			continue
+		}
 		switch instr.Kind {
-		case ir.IRConstI32, ir.IRLoadLocal, ir.IRStoreLocal,
-			ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRNegI32,
-			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
-			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
 		case ir.IRCall:
 			candidate.reason = "callee_contains_call"
 			return candidate
@@ -332,12 +341,11 @@ func analyzeInlineWrapperCandidate(
 			candidate.reason = "proof_sensitive"
 			return candidate, false
 		}
-		switch instr.Kind {
-		case ir.IRConstI32, ir.IRLoadLocal, ir.IRStoreLocal,
-			ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRNegI32,
-			ir.IRCmpEqI32, ir.IRCmpEqI64, ir.IRCmpLtI32, ir.IRCmpGtI32,
-			ir.IRCmpGeI32, ir.IRCmpLeI32, ir.IRCmpNeI32:
+		if inlinePureScalar(&instr) {
 			bodyInstrs++
+			continue
+		}
+		switch instr.Kind {
 		case ir.IRCall:
 			if instr.HasAsyncSuspendPoint || instr.CABI != nil {
 				candidate.reason = "async_suspend_point"
@@ -369,6 +377,20 @@ func analyzeInlineWrapperCandidate(
 	candidate.reason = "small_pure_wrapper"
 	candidate.bodyInstrs = bodyInstrs
 	return candidate, true
+}
+
+// This allowlist excludes operations that can trap or use ambient state.
+func inlinePureScalar(instr *ir.IRInstr) bool {
+	switch instr.Kind {
+	case ir.IRConstI32, ir.IRConstI64, ir.IRConstU32, ir.IRLoadLocal, ir.IRStoreLocal:
+		return true
+	case ir.IRScalar:
+		info, err := ir.DecodeScalar(instr)
+		return err == nil && info.Kind.Integer() && !info.CanTrap() &&
+			(info.Op != ir.ScalarCast || info.Other.Integer())
+	}
+	info, ok := ir.LegacyIntegerOperation(instr.Kind)
+	return ok && !info.CanTrap()
 }
 
 // Inlining scalar instructions cannot translate an affine release schedule.

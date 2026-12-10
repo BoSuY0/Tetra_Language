@@ -79,6 +79,43 @@ func emitWithArtifactsWithOptions(
 	}
 }
 
+func TestStackIndexStoreUsesValidatedBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		proven bool
+	}{
+		{"proof candidate", false},
+		{"validated proof", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := ir.IRFunc{
+				Name: "write_slot", ParamSlots: 4, LocalSlots: 4,
+				Instrs: []ir.IRInstr{
+					{Kind: ir.IRLoadLocal, Local: 0},
+					{Kind: ir.IRLoadLocal, Local: 1},
+					{Kind: ir.IRLoadLocal, Local: 2},
+					{Kind: ir.IRLoadLocal, Local: 3},
+					{Kind: ir.IRIndexStoreI32, ProofID: "proof:store", BoundsProven: tc.proven},
+					{Kind: ir.IRReturn},
+				},
+			}
+			opt := x64.CodegenOptions{DisableMachinePaths: true}
+			code := emitOneFuncWithOptions(t, x64abi.LinuxSysV(), fn, opt)
+			check := &x64.Emitter{}
+			check.CmpEdxEcx()
+			check.JaeRel32()
+			if got := bytes.Contains(code, check.Buf[:len(check.Buf)-4]); got == tc.proven {
+				t.Fatalf("bounds check present = %v for proof validated = %v", got, tc.proven)
+			}
+			store := &x64.Emitter{}
+			store.MovMem32RaxPtrR8d()
+			if !bytes.Contains(code, store.Buf) {
+				t.Fatal("bound proof changed the store")
+			}
+		})
+	}
+}
+
 func TestRuntimeHeapTelemetryDoesNotReferenceActorSnapshotWithoutActorDomainOption(
 	t *testing.T,
 ) {

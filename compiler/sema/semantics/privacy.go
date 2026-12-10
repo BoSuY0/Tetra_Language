@@ -1593,8 +1593,8 @@ func typeUsesSecretVisited(
 			return typeUsesSecretVisited(info.ElemType, types, visiting)
 		}
 	}
-	if strings.HasSuffix(typeName, "?") {
-		return typeUsesSecretVisited(strings.TrimSuffix(typeName, "?"), types, visiting)
+	if elem, ok := optionalElemName(typeName); ok {
+		return typeUsesSecretVisited(elem, types, visiting)
 	}
 	if strings.HasPrefix(typeName, "[]") {
 		return typeUsesSecretVisited(

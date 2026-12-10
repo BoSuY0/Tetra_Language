@@ -910,7 +910,7 @@ func (b *builder) allocationConstLength(expr frontend.Expr) (int64, bool) {
 	if !ok || call == nil {
 		return 0, false
 	}
-	lengthExpr, ok := allocationConstLengthExpr(call)
+	lengthExpr, ok := rangeproof.AllocationLengthExpr(call)
 	if !ok {
 		return 0, false
 	}
@@ -971,6 +971,8 @@ func proofUseAllowedForIndexStore(proofID string) bool {
 	return strings.HasPrefix(proofID, "proof:while-const:") ||
 		strings.HasPrefix(proofID, "proof:affine-const:") ||
 		strings.HasPrefix(proofID, "proof:allocation-zero:") ||
+		strings.HasPrefix(proofID, "proof:"+rangeproof.StableIndexProofKind+":") ||
+		strings.HasPrefix(proofID, "proof:"+rangeproof.NumericSliceProofKind+":") ||
 		strings.HasPrefix(proofID, "proof:helper-offset:") ||
 		strings.HasPrefix(proofID, "proof:helper-summary:")
 }
@@ -981,33 +983,6 @@ func isMakeSliceCallName(name string) bool {
 	}
 	_, ok := makeSliceElem(name)
 	return ok
-}
-
-func allocationConstLengthExpr(call *frontend.CallExpr) (frontend.Expr, bool) {
-	if call == nil {
-		return nil, false
-	}
-	name := call.Name
-	if target, ok := semantics.ResolveBuiltinAlias(name); ok {
-		name = target
-	}
-	switch name {
-	case "core.make_u8", "core.make_u16", "core.make_i32", "core.make_bool":
-		if len(call.Args) != 1 {
-			return nil, false
-		}
-		return call.Args[0], true
-	case "core.island_make_u8",
-		"core.island_make_u16",
-		"core.island_make_i32",
-		"core.island_make_bool":
-		if len(call.Args) < 2 {
-			return nil, false
-		}
-		return call.Args[1], true
-	default:
-		return nil, false
-	}
 }
 
 func (b *builder) bodyHasUnitIncrement(stmts []frontend.Stmt, indexName string) bool {

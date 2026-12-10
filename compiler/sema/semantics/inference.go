@@ -84,6 +84,10 @@ func applyTypeExpectation(expr frontend.Expr, expected string) {
 	case *frontend.CallExpr:
 		switch e.Name {
 		case frontend.ArrayLiteralCall:
+			if _, _, vector := vectorTypeParts(expected); vector {
+				e.ResolvedType = expected
+				return
+			}
 			if _, elem, ok := literalArrayElem(expected); ok {
 				e.ResolvedType = expected
 				for _, item := range e.Args {

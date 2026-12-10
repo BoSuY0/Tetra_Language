@@ -40,6 +40,7 @@ type islandBackingEmitterV1 struct {
 	e        *x64.Emitter
 	loadRoot func()
 	closing  bool
+	hosted   bool
 	failAt   int
 	ownerRow int32
 }
@@ -114,7 +115,7 @@ func emitIslandBackingV1(c islandBackingEmitterV1) {
 	}
 	emitDomainCloseValidateInputs(e, c.failAt)
 	emitDomainRequireActiveLifecycle(e, domainCloseLocalRoot, false, c.failAt, nil)
-	emitAllocateReadCurrentWorker(e)
+	emitAllocateReadCurrentWorker(e, c.hosted)
 	emitWorkerAcquireRegistryLock(e, domainCloseLocalRoot)
 	emitDomainSetFlag(e, islandLocalLocked)
 	emitDomainRequireActiveLifecycle(e, domainCloseLocalRoot, true, c.failAt, nil)

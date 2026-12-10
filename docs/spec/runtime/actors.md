@@ -259,6 +259,10 @@ reclamation and false readiness are forbidden.
   `await future` returns `FutureResult<T>`: `ready(value)`, `canceled`, `timed_out`, or
   `unavailable`. A refused start or a stale handle returns `unavailable`. The same actor can
   await a ready future again while its scope is open.
+  On Linux x64, eligible scalar tasks use a compact frame and share the worker stack. At a
+  yield, the compiler stores only values needed after the yield. Tasks with blocking calls or
+  Actor-local state keep their own stacks. A fixed array can store future tickets; it does
+  not extend their lifetime. Each wait still checks the owner and scope.
 - `core.select(first, second, ...)` parks the actor and returns the zero-based index of a future
   that can complete its wait. If several can complete together, it returns the lowest index.
   Use `await` on that future to get its result. `core.join_all(first, second, ...)` waits for all
@@ -393,10 +397,11 @@ or resource isolation.
 - The Linux x64 builtin runtime starts with up to 128 actor slots and grows on demand.
   The default limit is 65,536 slots, including the main actor. Use `--actor-limit` to
   set a smaller limit. The legacy `maxActors = 128` limit leaves capacity for 127 child actors.
-  Linux commits the reserved slot pages on use and maps each normal stack with two
-  inaccessible guard pages. The standalone scheduler reserves 128 KiB per stack. The
-  scheduler for dynamically linked Linux executables reserves 2 MiB per stack for calls
-  into native libraries. If a stack reservation fails or the actor limit is reached,
+  Linux commits slot pages on use. The scheduler uses base pages for metadata so one active slot
+  does not commit a huge page for unused slots. Each normal stack has two inaccessible guard pages.
+  The standalone scheduler reserves 128 KiB per stack. The scheduler for dynamically linked
+  Linux executables reserves 2 MiB per stack for calls into native libraries. If a stack
+  reservation fails or the actor limit is reached,
   `__tetra_actor_spawn` returns the raw handle value `-1` without issuing a slot.
   A completed actor remains `done` until
   `__tetra_actor_wait` or `__tetra_actor_wait_until` observes its result; only then does the runtime

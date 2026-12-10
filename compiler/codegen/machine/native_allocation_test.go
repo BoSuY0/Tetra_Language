@@ -3,9 +3,54 @@ package machine
 import (
 	"testing"
 
+	"tetra_language/compiler/frontend/syntax"
 	"tetra_language/compiler/ir/model"
+	"tetra_language/compiler/ir/scalar"
 	"tetra_language/compiler/ir/ssair"
 )
+
+func TestNativeAllocationPrefersKeepingTheLoopAddress(t *testing.T) {
+	program := NativeFunction{
+		Types: []ssair.Type{
+			ssair.TypeVoid, ssair.TypeI64, ssair.TypeI32, ssair.TypeI32, ssair.TypeI32,
+		},
+		Blocks: []NativeBlock{
+			{End: 4, Edges: []ssair.NativeEdge{{To: 1}}},
+			{Start: 4, End: 6, Edges: []ssair.NativeEdge{{To: 1}, {To: 2}}},
+			{Start: 6, End: 7},
+		},
+		Ops: []NativeInstruction{
+			{Encoding: &ir.IRInstr{Kind: ir.IRConstI64}, Defs: []ssair.NativeValue{1}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRConstI32}, Defs: []ssair.NativeValue{2}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRConstI32}, Defs: []ssair.NativeValue{3}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRJmp}},
+			{
+				Encoding: &ir.IRInstr{Kind: ir.IRIndexLoadI32},
+				Uses:     []ssair.NativeValue{1, 2, 3},
+				Defs:     []ssair.NativeValue{4},
+			},
+			{Encoding: &ir.IRInstr{Kind: ir.IRJmpIfZero}, Uses: []ssair.NativeValue{4}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRReturn}},
+		},
+	}
+	regs := NativeRegisterSet{GPR: []PhysReg{"r10"}}
+	clobbers := func(*NativeInstruction) bool { return false }
+	baseline, err := AllocateNative(&program, regs, clobbers, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if baseline.Homes[1].Register != "" {
+		t.Fatal("unweighted scan should spill the long interval")
+	}
+	regs.WeightLoopSpills = true
+	weighted, err := AllocateNative(&program, regs, clobbers, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if weighted.Homes[1].Register != "r10" || weighted.Homes[4].Register != "" {
+		t.Fatalf("weighted scan should keep the address in the loop: %+v", weighted.Homes)
+	}
+}
 
 func TestNativeAllocationAliasesOnlyLoadsThatPrecedeTheNextWrite(t *testing.T) {
 	read := &ir.IRInstr{Kind: ir.IRLoadLocal, Local: 1}
@@ -62,6 +107,43 @@ func TestNativeAllocationKeepsLoadsUsedInEarlierBlocks(t *testing.T) {
 	}
 }
 
+func TestNativeAllocationSharesArithmeticHomeWithoutOverwritingOldReads(t *testing.T) {
+	rot := ir.ScalarInstruction(ir.ScalarRotl, scalar.U64, scalar.U64, frontend.Position{})
+	xor := ir.ScalarInstruction(ir.ScalarXor, scalar.U64, scalar.Invalid, frontend.Position{})
+	for _, tc := range []struct {
+		name      string
+		laterRead int
+		result    ssair.NativeValue
+		share     bool
+	}{
+		{"previous value ends at rotate", 2, 5, true},
+		{"previous value still live", 2, 1, true},
+		{"same local read again", 1, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			program := NativeFunction{
+				Types:  make([]ssair.Type, 6),
+				Blocks: []NativeBlock{{End: 7}},
+				Ops: []NativeInstruction{
+					{Encoding: &ir.IRInstr{Kind: ir.IRLoadLocal, Local: 1}, Defs: []ssair.NativeValue{1}},
+					{Encoding: &ir.IRInstr{Kind: ir.IRConstI64, Imm64: 7}, Defs: []ssair.NativeValue{2}},
+					{Encoding: &rot, Defs: []ssair.NativeValue{3}, Uses: []ssair.NativeValue{1, 2}},
+					{Encoding: &ir.IRInstr{Kind: ir.IRLoadLocal, Local: tc.laterRead},
+						Defs: []ssair.NativeValue{4}},
+					{Encoding: &xor, Defs: []ssair.NativeValue{5}, Uses: []ssair.NativeValue{3, 4}},
+					{Encoding: &ir.IRInstr{Kind: ir.IRStoreLocal, Local: 1}, Uses: []ssair.NativeValue{5}},
+					{Encoding: &ir.IRInstr{Kind: ir.IRReturn}, Uses: []ssair.NativeValue{tc.result}},
+				},
+			}
+			aliases := nativeLocalAliases(&program, map[int]PhysReg{1: "rbx"})
+			if (aliases[3] == "rbx") != tc.share || aliases[5] != "rbx" ||
+				(aliases[1] == "rbx") != (tc.result != 1) {
+				t.Fatalf("bad aliases for the old value, rotate, or final result: %v", aliases)
+			}
+		})
+	}
+}
+
 func TestNativeAllocationSeparatesBanksAndPreservesLiveValuesAtCalls(t *testing.T) {
 	call := ir.IRInstr{Kind: ir.IRCall}
 	plain := ir.IRInstr{}
@@ -88,6 +170,75 @@ func TestNativeAllocationSeparatesBanksAndPreservesLiveValuesAtCalls(t *testing.
 	}
 	if allocation.SpillSlots != 1 || len(allocation.Saved) != 1 || allocation.Saved[0] != "r12" {
 		t.Fatalf("incorrect native frame: %+v", allocation)
+	}
+}
+
+func TestNativeAllocationIgnoresClobbersOnOtherPaths(t *testing.T) {
+	program := NativeFunction{
+		Types: []ssair.Type{ssair.TypeVoid, ssair.TypeI32},
+		Blocks: []NativeBlock{
+			{End: 2, Edges: []ssair.NativeEdge{{To: 1}, {To: 2}}},
+			{Start: 2, End: 4},
+			{Start: 4, End: 5},
+		},
+		Ops: []NativeInstruction{
+			{Encoding: &ir.IRInstr{Kind: ir.IRConstI32}, Defs: []ssair.NativeValue{1}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRJmpIfZero}, Uses: []ssair.NativeValue{1}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRCall}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRReturn}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRReturn}, Uses: []ssair.NativeValue{1}},
+		},
+	}
+	allocate := func() NativeHome {
+		t.Helper()
+		result, err := AllocateNative(&program, NativeRegisterSet{
+			GPR: []PhysReg{"r10"}, Volatile: []PhysReg{"r10"},
+		}, func(op *NativeInstruction) bool {
+			return op.Encoding.Kind == ir.IRCall || op.Encoding.Kind == ir.IRReturn
+		}, new(NativeAllocationTrace))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Homes[1]
+	}
+	if home := allocate(); home.Register != "r10" {
+		t.Fatalf("an unrelated call forced a spill: %+v", home)
+	}
+	// Now the call rejoins the other path. The value must survive the call.
+	program.Ops[3].Encoding = &ir.IRInstr{Kind: ir.IRJmp}
+	program.Blocks[1].Edges = []ssair.NativeEdge{{To: 2}}
+	if home := allocate(); home.Register != "" || home.Spill < 0 {
+		t.Fatalf("value live through the call has no safe home: %+v", home)
+	}
+}
+
+func TestNativeAllocationPreservesValuesAcrossCallOnLoopBackEdge(t *testing.T) {
+	program := NativeFunction{
+		Types: []ssair.Type{ssair.TypeVoid, ssair.TypeI32},
+		Blocks: []NativeBlock{
+			{End: 1, Edges: []ssair.NativeEdge{{To: 1}}},
+			{Start: 1, End: 2, Edges: []ssair.NativeEdge{{To: 2}, {To: 3}}},
+			{Start: 2, End: 4, Edges: []ssair.NativeEdge{{To: 1}}},
+			{Start: 4, End: 5},
+		},
+		Ops: []NativeInstruction{
+			{Encoding: &ir.IRInstr{Kind: ir.IRConstI32}, Defs: []ssair.NativeValue{1}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRJmpIfZero}, Uses: []ssair.NativeValue{1}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRCall}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRJmp}},
+			{Encoding: &ir.IRInstr{Kind: ir.IRReturn}},
+		},
+	}
+	result, err := AllocateNative(&program, NativeRegisterSet{
+		GPR: []PhysReg{"r11", "rbx"}, Volatile: []PhysReg{"r11"},
+	}, func(op *NativeInstruction) bool {
+		return op.Encoding.Kind == ir.IRCall
+	}, new(NativeAllocationTrace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home := result.Homes[1]; home.Register != "rbx" {
+		t.Fatalf("back-edge use lost its saved register: %+v", home)
 	}
 }
 

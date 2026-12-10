@@ -18,7 +18,7 @@ func PrivacyTokenLinuxX64() []byte { return bytes.Clone(privacyTokenLinuxX64) }
 func SurfaceV2LinuxX64() []byte { return bytes.Clone(surfaceV2LinuxX64) }
 
 //go:embed actor_scheduler.tetra actor_scheduler_linux_x64.tetra actor_scheduler_macos_x64.tetra
-//go:embed actor_monitor_linux_x64.tetra
+//go:embed actor_monitor_linux_x64.tetra actor_compact_futures.tetra
 //go:embed actors_sysv.tetra actors_i386.tetra actors_win64.tetra time_ilp32.tetra
 //go:embed fault_linux_x64.tetra
 var sources embed.FS
@@ -41,12 +41,19 @@ func Scheduler(target string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	compact, _, err := read("actor_compact_futures.tetra")
+	if err != nil {
+		return nil, "", err
+	}
+	compactDeclarations, compactCode, hasCompactCode := bytes.Cut(
+		compact, []byte("// Compact future functions\n"),
+	)
 	declarations, functions, ok := bytes.Cut(adapter, []byte("// Platform functions\n"))
 	module, body, hasModule := bytes.Cut(shared, []byte("\n"))
-	if !ok || !hasModule {
+	if !ok || !hasModule || !hasCompactCode {
 		return nil, "", fmt.Errorf("invalid embedded actor scheduler source for %s", target)
 	}
-	parts := [][]byte{module, declarations}
+	parts := [][]byte{module, declarations, compactDeclarations}
 	var monitorFunctions []byte
 	if target == "linux-x64" {
 		monitor, _, err := read("actor_monitor_linux_x64.tetra")
@@ -60,7 +67,7 @@ func Scheduler(target string) ([]byte, string, error) {
 		parts = append(parts, monitorDeclarations)
 		monitorFunctions = monitorCode
 	}
-	parts = append(parts, body, functions, monitorFunctions)
+	parts = append(parts, body, functions, monitorFunctions, compactCode)
 	return bytes.Join(parts, []byte("\n")), filename, nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"tetra_language/compiler/ir/model"
 	corerangeproof "tetra_language/compiler/ir/rangeproof"
 	"tetra_language/compiler/ir/releasecontract"
+	"tetra_language/compiler/opt/layoutopt"
 	"tetra_language/compiler/sema/semantics"
 )
 
@@ -20,6 +21,11 @@ type lowerer struct {
 	locals                     map[string]semantics.LocalInfo
 	actorState                 map[string]semantics.ActorStateField
 	globals                    map[string]semantics.GlobalInfo
+	arrayColumns               map[string]layoutopt.ColumnLayout
+	columnBytes                map[int]int
+	columnarLocalUses          map[string]int
+	scalarRecordLets           map[*frontend.LetStmt]*scalarRecordLet
+	directBranchLowering       bool
 	types                      map[string]*semantics.TypeInfo
 	releaseDescriptors         []releasecontract.ReleaseDescriptorV1
 	funcs                      map[string]semantics.FuncSig
@@ -45,6 +51,7 @@ type lowerer struct {
 	budgetScratchSlots         int
 	stagedTaskTarget           typedTaskStagedTarget
 	callableParamTargets       map[string][]string
+	dynamicDispatchTypes       map[string]string
 	allocationPlan             map[string]allocplan.Allocation
 	stackAllocationLowering    bool
 	functionTempRegionLowering bool
@@ -95,6 +102,7 @@ type lowerer struct {
 	callBoundaryLenProof       corerangeproof.CallBoundaryLenProof
 	helperSummaryProof         corerangeproof.HelperSummaryProof
 	helperOffsetProof          corerangeproof.HelperOffsetProof
+	stableIndexProofs          corerangeproof.StableIndexProofs
 	externalSliceLocals        map[string]bool
 	invalidSliceLocals         map[string]bool
 	whileRangeProofs           []whileRangeProof

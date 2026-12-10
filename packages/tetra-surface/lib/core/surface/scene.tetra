@@ -311,6 +311,12 @@ struct DisplayList:
     active_words_len: Int
     active_span_len: Int
 
+struct DisplayListSnapshot:
+    generation: Int
+    bank: Int
+    words_len: Int
+    span_len: Int
+
 struct GlyphRunTable:
     runs: []i32
     glyphs: []i32
@@ -1130,24 +1136,26 @@ func asset_hash_valid(props: borrow AssetProps) -> Bool:
 func asset_props_empty(hash_words: inout []i32) -> AssetProps:
     return asset_props(0, hash_words, 0, 0, 0, 0, 0)
 
-func arena_init_for_window(words: []i32, bytes: []u8, window_id: Int) -> SceneArena:
+func initial_window_epoch(window_id: Int) -> Int:
     if window_id <= 0 || window_id > 2047:
-        return SceneArena(
-            words: words,
-            text: bytes,
-            epoch: -1,
-            active_bank: 0,
-            active_words_len: 0,
-            draft_error: -1,
-        )
+        return -1
+    return window_id * epoch_window_stride()
+
+func arena_init_for_window(words: []i32, bytes: []u8, window_id: Int) -> SceneArena:
     return SceneArena(
         words: words,
         text: bytes,
-        epoch: window_id * epoch_window_stride(),
+        epoch: initial_window_epoch(window_id),
         active_bank: 0,
         active_words_len: 0,
         draft_error: -1,
     )
+
+func arena_reset_for_window(arena: inout SceneArena, window_id: Int):
+    arena.epoch = initial_window_epoch(window_id)
+    arena.active_bank = 0
+    arena.active_words_len = 0
+    arena.draft_error = -1
 
 func action_id(hi: Int, lo: Int) -> ActionId:
     return ActionId(hi: hi, lo: lo)

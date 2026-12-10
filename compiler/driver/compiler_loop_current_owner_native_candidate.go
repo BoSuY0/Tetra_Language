@@ -585,7 +585,7 @@ func nativeObjectCacheAllowedForLoopCurrentOwnerV1(
 	permit *loopCurrentOwnerNativeSourceIRPermitV1, opt BuildOptions,
 ) (bool, error) {
 	if permit == nil {
-		return !opt.EmitRuntimeHeapTelemetry, nil
+		return !opt.EmitRuntimeHeapTelemetry && !profileRequested(opt), nil
 	}
 	if !reflect.DeepEqual(opt, permit.options) {
 		return false, fmt.Errorf("compiler: loop current owner native cache options changed")

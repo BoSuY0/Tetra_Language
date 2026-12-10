@@ -246,10 +246,11 @@ type memoryRuntimeLifecycleRegions struct {
 // memoryRuntimeLifecycleEmitter binds the init/shutdown emitters to the
 // relocation sink of the provider object and to the lifecycle records.
 type memoryRuntimeLifecycleEmitter struct {
-	e       *x64.Emitter
-	relocs  *[]tobj.Reloc
-	digests memoryRootLeafDigests
-	regions memoryRuntimeLifecycleRegions
+	e            *x64.Emitter
+	relocs       *[]tobj.Reloc
+	digests      memoryRootLeafDigests
+	regions      memoryRuntimeLifecycleRegions
+	hostedIsland bool
 }
 
 // linuxX64MemoryLifecycleRegions builds the standalone profile and the

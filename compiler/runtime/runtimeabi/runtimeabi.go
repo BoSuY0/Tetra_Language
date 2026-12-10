@@ -128,7 +128,8 @@ func IsActorFutureSymbol(name string) bool {
 	case ActorScopeOpenSymbol, ActorScopeCancelSymbol, ActorScopeCloseSymbol,
 		ActorFutureStartSymbol, ActorFutureArgumentSymbol, ActorFutureCompleteSymbol,
 		ActorFutureWaitSymbol, ActorFutureSelectSymbol, ActorThreadStartSymbol, ActorThreadJoinSymbol,
-		ActorChannelOpenSymbol, ActorChannelControlSymbol, ActorChannelSlotSymbol:
+		ActorChannelOpenSymbol, ActorChannelControlSymbol, ActorChannelSlotSymbol,
+		ActorCompactFutureStartSymbol:
 		return true
 	default:
 		return false
@@ -253,6 +254,8 @@ func RequiredNetSymbols() []string {
 	}
 }
 
+const SurfaceNowMSSymbol = "__tetra_surface_now_ms"
+
 func RequiredSurfaceSymbols() []string {
 	return []string{
 		"__tetra_surface_open",
@@ -269,7 +272,7 @@ func RequiredSurfaceSymbols() []string {
 		"__tetra_surface_poll_composition_into",
 		"__tetra_surface_begin_frame",
 		"__tetra_surface_present_rgba",
-		"__tetra_surface_now_ms",
+		SurfaceNowMSSymbol,
 		"__tetra_surface_request_redraw",
 	}
 }
@@ -432,6 +435,8 @@ func SignatureForSymbol(name string) (Signature, bool) {
 	case ActorFutureStartSymbol, ActorFutureArgumentSymbol, ActorFutureSelectSymbol,
 		ActorChannelOpenSymbol:
 		return Signature{ParamSlots: 1, ReturnSlots: 1}, true
+	case ActorCompactFutureStartSymbol:
+		return Signature{ParamSlots: 2, ReturnSlots: 1}, true
 	case ActorFutureCompleteSymbol:
 		return Signature{ParamSlots: 2, ReturnSlots: 0}, true
 	case ActorFutureWaitSymbol, ActorThreadStartSymbol, ActorChannelControlSymbol:

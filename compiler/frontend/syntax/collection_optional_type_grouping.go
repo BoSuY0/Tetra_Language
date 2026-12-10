@@ -5,6 +5,15 @@ import (
 	"strings"
 )
 
+// TupleTypeName retains the comma that distinguishes a singleton tuple from
+// one parenthesized type.
+func TupleTypeName(items []string) string {
+	if len(items) == 1 {
+		return "(" + items[0] + ",)"
+	}
+	return "(" + strings.Join(items, ",") + ")"
+}
+
 // HasGroupedCollectionElementV4 preserves explicit element grouping in the
 // existing Name field. Legacy collection refs keep their original empty Name.
 // Kind and Elem retain the frozen TypeRef structure and legacy parser tree.

@@ -12,13 +12,19 @@ import (
 func buildLinuxProcessEntryStub(
 	binding *callabi.MemoryDomainBindingV1,
 ) (code []byte, callAt, argumentsAt int) {
+	return linuxProcessEntryWithExit(binding, 60)
+}
+
+func linuxProcessEntryWithExit(binding *callabi.MemoryDomainBindingV1, sysExit uint32) (
+	code []byte, callAt, argumentsAt int,
+) {
 	e := &x64.Emitter{}
 	e.MovRdiFromRspDisp(0)
 	e.Emit(0x48, 0x8d, 0x74, 0x24, 0x08) // lea rsi, [rsp+8]: argv
 	// argv[argc] is null. The word after it is envp[0].
 	e.Emit(0x48, 0x8d, 0x54, 0xfe, 0x08) // lea rdx, [rsi+rdi*8+8]
 	argumentsAt = saveLinuxProcessArguments(e)
-	callAt = emitSysVExitAfterMain(e, 60, binding)
+	callAt = emitSysVExitAfterMain(e, sysExit, binding)
 	return e.Buf, callAt, argumentsAt
 }
 

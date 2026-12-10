@@ -113,16 +113,17 @@ func TestScopedIslandCalleeEarlyReturnSemanticsV12(t *testing.T) {
 func TestScopedIslandScalarCallBoundaryNearMissesV12(t *testing.T) {
 	base := FuncSig{
 		ReleaseContractLocal:        true,
+		HasScopedIsland:             true,
 		ReleaseLifecycleUnsupported: ReleaseLifecycleUnsupportedControlFlowV1,
 		ReturnType:                  "i32",
 		ReturnSlots:                 1,
 		Effects:                     []string{"alloc", "islands", "mem"},
 	}
 	call := &frontend.CallExpr{Name: "exercise"}
-	if !scopedIslandScalarCallBoundaryV12(base, call) {
+	if !scopedIslandCallBoundary(base, call) {
 		t.Fatal("exact scoped-Island scalar boundary was not recognized")
 	}
-	if scopedIslandScalarCallBoundaryV12(base, nil) {
+	if scopedIslandCallBoundary(base, nil) {
 		t.Fatal("nil call acquired scoped-Island scalar authority")
 	}
 	for _, test := range []struct {
@@ -134,6 +135,9 @@ func TestScopedIslandScalarCallBoundaryNearMissesV12(t *testing.T) {
 		}},
 		{"foreign_contract", func(sig *FuncSig, _ *frontend.CallExpr) {
 			sig.ReleaseContractLocal = false
+		}},
+		{"no_lexical_scope", func(sig *FuncSig, _ *frontend.CallExpr) {
+			sig.HasScopedIsland = false
 		}},
 		{"wrong_marker", func(sig *FuncSig, _ *frontend.CallExpr) {
 			sig.ReleaseLifecycleUnsupported = ReleaseLifecycleUnsupportedCleanupFrameV1
@@ -180,9 +184,33 @@ func TestScopedIslandScalarCallBoundaryNearMissesV12(t *testing.T) {
 			sig := base
 			candidate := *call
 			test.change(&sig, &candidate)
-			if scopedIslandScalarCallBoundaryV12(sig, &candidate) {
+			if scopedIslandCallBoundary(sig, &candidate) {
 				t.Fatal("near-miss call acquired scoped-Island scalar authority")
 			}
 		})
+	}
+}
+
+func TestScopedIslandCallBoundaryAcceptsBorrowsOnly(t *testing.T) {
+	base := FuncSig{
+		ReleaseContractLocal:        true,
+		HasScopedIsland:             true,
+		ReleaseLifecycleUnsupported: ReleaseLifecycleUnsupportedControlFlowV1,
+		ParamTypes:                  []string{"i32", "[]u8"},
+		ReturnType:                  "i32",
+		ParamSlots:                  3,
+		ReturnSlots:                 1,
+		Effects:                     []string{"alloc", "islands", "mem", "surface"},
+	}
+	call := &frontend.CallExpr{
+		Name: "present",
+		Args: []frontend.Expr{&frontend.NumberExpr{}, &frontend.IdentExpr{Name: "packet"}},
+	}
+	for _, ownership := range []string{"borrow", "", "consume", "inout"} {
+		sig := base
+		sig.ParamOwnership = []string{"", ownership}
+		if got, want := scopedIslandCallBoundary(sig, call), ownership == "borrow"; got != want {
+			t.Errorf("scoped Island slice parameter %q: got %v, want %v", ownership, got, want)
+		}
 	}
 }

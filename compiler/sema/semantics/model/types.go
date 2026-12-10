@@ -238,6 +238,7 @@ type FuncSig struct {
 	GenericArity                        int
 	Public                              bool
 	ReleaseContractLocal                bool
+	HasScopedIsland                     bool `json:"-"`
 	ReleaseLifecycleUnsupported         string
 	HasNoAlloc                          bool
 	HasNoBlock                          bool
@@ -438,6 +439,7 @@ type TypeInfo struct {
 	ScalarAlign       int
 	ElemType          string
 	ArrayLen          int
+	Vector            bool `json:",omitempty"`
 	CollectionValue   *CollectionElementLayoutV1
 	CollectionElement *CollectionElementLayoutV1
 	EnumCases         []EnumCaseInfo

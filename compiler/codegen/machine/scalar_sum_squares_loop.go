@@ -25,44 +25,17 @@ func ScalarIntSumSquaresLoopPlanFromStackIR(
 	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 {
 		return ScalarIntSumSquaresLoopPlan{}, false, nil
 	}
-	if len(fn.Instrs) != 23 {
-		return ScalarIntSumSquaresLoopPlan{}, false, nil
-	}
-	in := fn.Instrs
-	if !isConstStore(in[0], in[1], 0) || !isConstStore(in[2], in[3], 0) {
-		return ScalarIntSumSquaresLoopPlan{}, false, nil
-	}
-	indexLocal := in[1].Local
-	totalLocal := in[3].Local
-	startLabel := in[4].Label
-	if in[4].Kind != ir.IRLabel || startLabel < 0 {
-		return ScalarIntSumSquaresLoopPlan{}, false, nil
-	}
-	if !isLoad(in[5], indexLocal) || !isLoad(in[6], 0) || in[7].Kind != ir.IRCmpLtI32 ||
-		in[8].Kind != ir.IRJmpIfZero {
-		return ScalarIntSumSquaresLoopPlan{}, false, nil
-	}
-	endLabel := in[8].Label
-	if endLabel < 0 {
-		return ScalarIntSumSquaresLoopPlan{}, false, nil
-	}
-	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) ||
-		!isLoad(in[11], indexLocal) ||
-		in[12].Kind != ir.IRMulI32 ||
-		in[13].Kind != ir.IRAddI32 ||
-		!isStore(in[14], totalLocal) {
-		return ScalarIntSumSquaresLoopPlan{}, false, nil
-	}
-	if !isLoad(in[15], indexLocal) || in[16].Kind != ir.IRConstI32 || in[16].Imm != 1 ||
-		in[17].Kind != ir.IRAddI32 ||
-		!isStore(in[18], indexLocal) {
-		return ScalarIntSumSquaresLoopPlan{}, false, nil
-	}
-	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel ||
-		in[20].Kind != ir.IRLabel ||
-		in[20].Label != endLabel ||
-		!isLoad(in[21], totalLocal) ||
-		in[22].Kind != ir.IRReturn {
+	m := stackLoopMatch{rest: fn.Instrs}
+	indexLocal, totalLocal := m.initialize(0), m.initialize(0)
+	startLabel, endLabel := m.indexedHeader(indexLocal, 0)
+	m.load(totalLocal, indexLocal, indexLocal)
+	m.take(ir.IRMulI32)
+	m.take(ir.IRAddI32)
+	m.store(totalLocal)
+	step := m.update(indexLocal, ir.IRAddI32)
+	m.close(startLabel, endLabel)
+	m.load(totalLocal)
+	if !m.returns() || step != 1 {
 		return ScalarIntSumSquaresLoopPlan{}, false, nil
 	}
 	if err := validateScalarLoopLocal(fn, indexLocal, "index"); err != nil {

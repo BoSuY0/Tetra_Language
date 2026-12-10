@@ -14,6 +14,7 @@ type NativeRegisterSet struct {
 	GPR, XMM               []PhysReg
 	Volatile               []PhysReg
 	RematerializeConstants bool
+	WeightLoopSpills       bool
 }
 
 type NativeHome struct {
@@ -82,6 +83,10 @@ func AllocateNative(
 	names := make([]VReg, len(fn.Types))
 	intervals := make([]Interval, len(fn.Types))
 	defBlock := make([]int, len(fn.Types))
+	var weights []uint64
+	if registers.WeightLoopSpills {
+		weights = nativeBlockWeights(fn)
+	}
 	touch := func(v ssair.NativeValue, pos int) {
 		if _, ok := out.Immediates[v]; ok || out.LocalAliases[v] != "" {
 			return
@@ -98,26 +103,28 @@ func AllocateNative(
 			interval.End = max(interval.End, pos)
 		}
 	}
-	clobberCount := make([]int, len(fn.Ops)+1)
-	for i := range fn.Ops {
-		clobberCount[i+1] = clobberCount[i]
-		if clobbers(&fn.Ops[i]) {
-			clobberCount[i+1]++
-		}
-	}
 	for b, block := range fn.Blocks {
+		var weight uint64
+		if weights != nil {
+			weight = weights[b]
+		}
 		out.PhiSlots = max(out.PhiSlots, len(block.Params))
 		for _, v := range block.Params {
 			touch(v, block.Start*2)
+			intervals[v].SpillCost += weight
 			defBlock[v] = b
 		}
 		for i := block.Start; i < block.End; i++ {
 			op := &fn.Ops[i]
-			for _, v := range op.Uses {
+			for arg, v := range op.Uses {
 				touch(v, i*2+1)
+				if weight != 0 {
+					intervals[v].SpillCost += nativeOperandWeight(op, arg, weight)
+				}
 			}
 			for _, v := range op.Defs {
 				touch(v, i*2+2)
+				intervals[v].SpillCost += weight
 				defBlock[v] = b
 			}
 			if len(op.Defs) == 1 && len(op.Uses) > 0 {
@@ -127,16 +134,18 @@ func AllocateNative(
 		for _, edge := range block.Edges {
 			for _, v := range edge.Args {
 				touch(v, block.End*2)
+				intervals[v].SpillCost += weight
 			}
 		}
 	}
 	liveIn, liveOut := extendNativeLifetimes(fn, defBlock, touch)
+	crossesClobber := liveThroughClobbers(fn, names, liveOut, clobbers)
 	var gpr, xmm []Interval
 	for i, interval := range intervals {
 		if interval.Reg == "" {
 			continue
 		}
-		if clobberCount[interval.Start/2] != clobberCount[interval.End/2] {
+		if crossesClobber[i] {
 			interval.Avoid = registers.Volatile
 		}
 		if trace != nil {
@@ -156,6 +165,15 @@ func AllocateNative(
 		allocation, err := LinearScan(intervals, regs)
 		if err != nil {
 			return err
+		}
+		if weights != nil && len(allocation.Spills) != 0 {
+			weighted, err := linearScan(intervals, regs, true)
+			if err != nil {
+				return err
+			}
+			if totalSpillCost(intervals, weighted) < totalSpillCost(intervals, allocation) {
+				allocation = weighted
+			}
 		}
 		spills := 0
 		for _, interval := range intervals {
@@ -203,8 +221,7 @@ func nativeLocalAliases(body *NativeFunction, homes map[int]PhysReg) map[ssair.N
 	if len(homes) == 0 {
 		return nil
 	}
-	type useRange struct{ first, last int }
-	uses := make([]useRange, len(body.Types))
+	uses := make([]localUseRange, len(body.Types))
 	record := func(v ssair.NativeValue, pos int) {
 		r := &uses[v]
 		if r.first == 0 || pos < r.first {
@@ -213,6 +230,9 @@ func nativeLocalAliases(body *NativeFunction, homes map[int]PhysReg) map[ssair.N
 		r.last = max(r.last, pos)
 	}
 	for i, op := range body.Ops {
+		for _, v := range op.Defs {
+			uses[v].definition = i + 1
+		}
 		for _, v := range op.Uses {
 			record(v, i+1)
 		}
@@ -235,14 +255,16 @@ func nativeLocalAliases(body *NativeFunction, homes map[int]PhysReg) map[ssair.N
 				slot, v := op.Encoding.Local, op.Uses[0]
 				if reg := homes[slot]; reg != "" {
 					r := uses[v]
+					write := i
 					if i > b.Start && r.first > b.Start && r.last <= b.End &&
 						(written[slot] == 0 || r.last <= written[slot]) {
 						prev := &body.Ops[i-1]
 						if len(prev.Defs) == 1 && prev.Defs[0] == v && canWriteLocalRegister(prev) {
 							aliases[v] = reg
+							write = localArithmeticChain(body, uses, aliases, b.Start, i-1, slot, reg)
 						}
 					}
-					written[slot] = i + 1
+					written[slot] = write + 1
 				}
 			case ir.IRLoadLocal:
 				slot, v := op.Encoding.Local, op.Defs[0]

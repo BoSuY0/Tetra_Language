@@ -26,12 +26,13 @@ type NativeBlock struct {
 }
 
 type NativeInstruction struct {
-	Encoding    *ir.IRInstr
-	Uses, Defs  []ssair.NativeValue
-	Effect      ssair.NativeEffect
-	Source      int
-	TailSelf    bool
-	Fallthrough bool
+	Encoding         *ir.IRInstr
+	Uses, Defs       []ssair.NativeValue
+	Effect           ssair.NativeEffect
+	Source           int
+	TailSelf         bool
+	Fallthrough      bool
+	IndexCheckReused bool
 }
 
 func NativeFromSSA(fn ssair.NativeFunction) NativeFunction {
@@ -51,7 +52,7 @@ func NativeFromSSA(fn ssair.NativeFunction) NativeFunction {
 				Encoding: fn.Encoding(instr),
 				Uses:     instr.Uses, Defs: instr.Defs, Effect: instr.Effect,
 				Source: instr.Source, TailSelf: instr.TailSelf,
-				Fallthrough: instr.Fallthrough,
+				Fallthrough: instr.Fallthrough, IndexCheckReused: instr.IndexCheckedBy != 0,
 			})
 		}
 		out.Blocks = append(out.Blocks, NativeBlock{

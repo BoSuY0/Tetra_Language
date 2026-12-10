@@ -27,52 +27,21 @@ func ScalarIntAffineLoopPlanFromStackIR(
 	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 {
 		return ScalarIntAffineLoopPlan{}, false, nil
 	}
-	if len(fn.Instrs) != 25 {
-		return ScalarIntAffineLoopPlan{}, false, nil
-	}
-	in := fn.Instrs
-	if !isConstStore(in[0], in[1], 0) || !isConstStore(in[2], in[3], 0) {
-		return ScalarIntAffineLoopPlan{}, false, nil
-	}
-	indexLocal := in[1].Local
-	totalLocal := in[3].Local
-	startLabel := in[4].Label
-	if in[4].Kind != ir.IRLabel || startLabel < 0 {
-		return ScalarIntAffineLoopPlan{}, false, nil
-	}
-	if !isLoad(in[5], indexLocal) || !isLoad(in[6], 0) || in[7].Kind != ir.IRCmpLtI32 ||
-		in[8].Kind != ir.IRJmpIfZero {
-		return ScalarIntAffineLoopPlan{}, false, nil
-	}
-	endLabel := in[8].Label
-	if endLabel < 0 {
-		return ScalarIntAffineLoopPlan{}, false, nil
-	}
-	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) ||
-		in[11].Kind != ir.IRConstI32 ||
-		in[12].Kind != ir.IRMulI32 {
-		return ScalarIntAffineLoopPlan{}, false, nil
-	}
-	if in[13].Kind != ir.IRConstI32 || in[14].Kind != ir.IRAddI32 ||
-		in[15].Kind != ir.IRAddI32 ||
-		!isStore(in[16], totalLocal) {
-		return ScalarIntAffineLoopPlan{}, false, nil
-	}
-	scale := in[11].Imm
-	bias := in[13].Imm
-	if !validScalarAffineConstant(scale) || !validScalarAffineConstant(bias) {
-		return ScalarIntAffineLoopPlan{}, false, nil
-	}
-	if !isLoad(in[17], indexLocal) || in[18].Kind != ir.IRConstI32 || in[18].Imm != 1 ||
-		in[19].Kind != ir.IRAddI32 ||
-		!isStore(in[20], indexLocal) {
-		return ScalarIntAffineLoopPlan{}, false, nil
-	}
-	if in[21].Kind != ir.IRJmp || in[21].Label != startLabel ||
-		in[22].Kind != ir.IRLabel ||
-		in[22].Label != endLabel ||
-		!isLoad(in[23], totalLocal) ||
-		in[24].Kind != ir.IRReturn {
+	m := stackLoopMatch{rest: fn.Instrs}
+	indexLocal, totalLocal := m.initialize(0), m.initialize(0)
+	startLabel, endLabel := m.indexedHeader(indexLocal, 0)
+	m.load(totalLocal, indexLocal)
+	scale := m.take(ir.IRConstI32).Imm
+	m.take(ir.IRMulI32)
+	bias := m.take(ir.IRConstI32).Imm
+	m.take(ir.IRAddI32)
+	m.take(ir.IRAddI32)
+	m.store(totalLocal)
+	step := m.update(indexLocal, ir.IRAddI32)
+	m.close(startLabel, endLabel)
+	m.load(totalLocal)
+	if !m.returns() || step != 1 ||
+		!validScalarAffineConstant(scale) || !validScalarAffineConstant(bias) {
 		return ScalarIntAffineLoopPlan{}, false, nil
 	}
 	if err := validateScalarLoopLocal(fn, indexLocal, "index"); err != nil {
@@ -206,51 +175,21 @@ func ScalarIntCallLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) 
 	if fn.ReturnSlots != 1 {
 		return Function{}, false, nil
 	}
-	if !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 || len(fn.Instrs) != 22 {
+	if !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 {
 		return Function{}, false, nil
 	}
-	in := fn.Instrs
-	if !isConstStore(in[0], in[1], 0) || !isConstStore(in[2], in[3], 0) {
-		return Function{}, false, nil
-	}
-	indexLocal := in[1].Local
-	totalLocal := in[3].Local
-	startLabel := in[4].Label
-	if in[4].Kind != ir.IRLabel || startLabel < 0 {
-		return Function{}, false, nil
-	}
-	if !isLoad(in[5], indexLocal) || !isLoad(in[6], 0) || in[7].Kind != ir.IRCmpLtI32 ||
-		in[8].Kind != ir.IRJmpIfZero {
-		return Function{}, false, nil
-	}
-	endLabel := in[8].Label
-	if endLabel < 0 {
-		return Function{}, false, nil
-	}
-	if !isLoad(in[9], totalLocal) || !isLoad(in[10], indexLocal) {
-		return Function{}, false, nil
-	}
-	if in[11].Kind != ir.IRCall || in[11].Name == "" || in[11].ArgSlots != 1 ||
-		in[11].RetSlots != 1 {
-		return Function{}, false, nil
-	}
-	if callABI.MaxArgSlots < int(in[11].ArgSlots) ||
-		callABI.MaxRetSlots < int(in[11].RetSlots) {
-		return Function{}, false, nil
-	}
-	if in[12].Kind != ir.IRAddI32 || !isStore(in[13], totalLocal) {
-		return Function{}, false, nil
-	}
-	if !isLoad(in[14], indexLocal) || in[15].Kind != ir.IRConstI32 || in[15].Imm != 1 ||
-		in[16].Kind != ir.IRAddI32 ||
-		!isStore(in[17], indexLocal) {
-		return Function{}, false, nil
-	}
-	if in[18].Kind != ir.IRJmp || in[18].Label != startLabel ||
-		in[19].Kind != ir.IRLabel ||
-		in[19].Label != endLabel ||
-		!isLoad(in[20], totalLocal) ||
-		in[21].Kind != ir.IRReturn {
+	m := stackLoopMatch{rest: fn.Instrs}
+	indexLocal, totalLocal := m.initialize(0), m.initialize(0)
+	startLabel, endLabel := m.indexedHeader(indexLocal, 0)
+	m.load(totalLocal, indexLocal)
+	call := m.take(ir.IRCall)
+	m.take(ir.IRAddI32)
+	m.store(totalLocal)
+	step := m.update(indexLocal, ir.IRAddI32)
+	m.close(startLabel, endLabel)
+	m.load(totalLocal)
+	if !m.returns() || step != 1 || call.Name == "" || call.ArgSlots != 1 || call.RetSlots != 1 ||
+		callABI.MaxArgSlots < int(call.ArgSlots) || callABI.MaxRetSlots < int(call.RetSlots) {
 		return Function{}, false, nil
 	}
 	if err := validateScalarLoopLocal(fn, indexLocal, "index"); err != nil {
@@ -277,7 +216,7 @@ func ScalarIntCallLoopFunctionFromStackIR(fn ir.IRFunc) (Function, bool, error) 
 			{Name: loop, Successors: []string{exit, loop}, Instrs: []Instr{
 				{Op: OpCmp, Defs: []VReg{cmp}, Uses: []VReg{index, bound}},
 				{Op: OpBranchIf, Uses: []VReg{cmp}, Target: exit, Note: "if_zero"},
-				{Op: OpCall, Defs: []VReg{result}, Uses: []VReg{index}, Call: in[11].Name,
+				{Op: OpCall, Defs: []VReg{result}, Uses: []VReg{index}, Call: call.Name,
 					ABI: callABI.Name, Clobbers: callABI.Clobbers},
 				{Op: OpAdd, Defs: []VReg{total}, Uses: []VReg{total, result}},
 				{Op: OpInc, Defs: []VReg{index}, Uses: []VReg{index}},

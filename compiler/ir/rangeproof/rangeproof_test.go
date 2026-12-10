@@ -7,16 +7,16 @@ import (
 	"tetra_language/compiler/frontend/syntax"
 )
 
-func TestDropStmtParticipatesInHashLookupIndexScan(t *testing.T) {
+func TestDropStmtParticipatesInIndexedSourceScan(t *testing.T) {
 	index := &frontend.IndexExpr{
 		Base:  &frontend.IdentExpr{Name: "items"},
 		Index: &frontend.IdentExpr{Name: "i"},
 	}
-	got := hashLookupDirectIndexLoadBases(
+	got := IndexedSourceBases(
 		[]frontend.Stmt{&frontend.DropStmt{Value: index}},
 		"i",
 	)
-	if !got["items"] {
+	if _, ok := got["items"]; !ok {
 		t.Fatalf("drop index bases = %#v, want items", got)
 	}
 }

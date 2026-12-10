@@ -722,11 +722,30 @@ func TestVerifyFuncRejectsMissingBudgetGuardBeforeChargedInstruction(t *testing.
 	}
 }
 
+func TestVerifyFuncRejectsUnboundStoreBounds(t *testing.T) {
+	for _, ins := range []ir.IRInstr{
+		{Kind: ir.IRIndexStoreI32, BoundsProven: true},
+		{Kind: ir.IRConstI32, ProofID: "proof:store", BoundsProven: true},
+	} {
+		fn := ir.IRFunc{
+			Name: "bad_store_proof", ReturnSlots: 1,
+			Instrs: []ir.IRInstr{ins, {Kind: ir.IRReturn}},
+		}
+		err := VerifyFunc(fn)
+		if err == nil || !strings.Contains(err.Error(), "validated store bounds") {
+			t.Fatalf("verifier accepted invalid bounds metadata on %d: %v", ins.Kind, err)
+		}
+	}
+}
+
 func TestStackEffectCoversEveryIRInstrKind(t *testing.T) {
 	for kind := ir.IRWrite; kind < ir.IRInstrKindCount; kind++ {
 		instr := ir.IRInstr{Kind: kind, ArgSlots: 1, RetSlots: 1}
 		if kind == ir.IRScalar {
 			instr = ir.ScalarInstruction(ir.ScalarNeg, scalar.F32, scalar.Invalid, frontend.Position{})
+		}
+		if kind == ir.IRVectorBinary {
+			instr = ir.VectorBinaryInstruction(ir.ScalarAdd, scalar.F32, 4, frontend.Position{})
 		}
 		if kind == ir.IRInlineAssembly {
 			instr.Assembly = &ir.InlineAssembly{}
@@ -1148,6 +1167,8 @@ func TestBudgetChargeModelIsExplicit(t *testing.T) {
 
 	uncharged := []ir.IRInstrKind{
 		ir.IRScalar,
+		ir.IRColumnVectorPrefix,
+		ir.IRVectorBinary,
 		ir.IRStrLit,
 		ir.IRConstI32,
 		ir.IRLoadLocal,

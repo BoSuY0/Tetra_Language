@@ -135,6 +135,7 @@ func linkLinuxSysV(
 	options linuxExecutableOptions,
 	dataStartRelFor func(codeSize, dataSize int) int,
 ) (*elf.Image, error) {
+	hostedIsland := false
 	for _, obj := range objects {
 		if obj == nil {
 			return nil, fmt.Errorf("nil object")
@@ -147,6 +148,17 @@ func linkLinuxSysV(
 				obj.Target,
 				obj.Module,
 			)
+		}
+		if expectedTarget == "linux-x64" {
+			hostedIsland = hostedIsland || (options.processArguments &&
+				linkcore.IsExactHostedIslandMemoryProvider(obj))
+			for _, reloc := range obj.Relocs {
+				if reloc.Kind == tobj.RelocImportCallRel32 {
+					// A hosted library can leave workers alive when main returns.
+					sysExit = 231 // exit_group
+					break
+				}
+			}
 		}
 	}
 
@@ -171,7 +183,7 @@ func linkLinuxSysV(
 			return nil, err
 		}
 		objects = append(append([]*tobj.Object(nil), objects...), record)
-		stub, stubCallAt, argumentsAt = buildLinuxProcessEntryStub(entryABI.binding)
+		stub, stubCallAt, argumentsAt = linuxProcessEntryWithExit(entryABI.binding, sysExit)
 	} else {
 		stub, stubCallAt = emitEntryStubSysVUnixX64WithMemoryBinding(sysExit, entryABI.binding)
 	}
@@ -182,14 +194,14 @@ func linkLinuxSysV(
 		stubCallAt += added
 		argumentsAt += added
 	}
-	res, err := linkcore.LinkX64Objects(
-		objects,
-		mainName,
-		stub,
-		stubCallAt,
-		0,
-		entryABI.paramSlots,
-	)
+	var res *linkcore.Result
+	var err error
+	if hostedIsland {
+		res, err = linkcore.LinkX64HostedIslandObjects(objects, mainName, stub, stubCallAt,
+			entryABI.paramSlots)
+	} else {
+		res, err = linkcore.LinkX64Objects(objects, mainName, stub, stubCallAt, 0, entryABI.paramSlots)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ package driver
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"tetra_language/compiler/codegen/backend/x64"
 	"tetra_language/compiler/driver/buildlink"
@@ -285,7 +286,8 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		opt.RuntimeObjectPath != "" || opt.SurfaceHostRequired || closedOrigin != nil ||
 		!builtinScheduler ||
 		len(linkedObjects) != 0 || len(actorEntries) != 1 || stackfulAwait || waitIO ||
-		objectsReferenceRuntimeSymbol(runtimeInputs, runtimeabi.ActorFutureStartSymbol)) {
+		objectsReferenceRuntimeSymbol(runtimeInputs, runtimeabi.ActorFutureStartSymbol) ||
+		objectsReferenceRuntimeSymbol(runtimeInputs, runtimeabi.ActorCompactFutureStartSymbol)) {
 		return fmt.Errorf("start_thread requires standalone Linux x64 Memory and dedicated workers")
 	}
 	scopedFutures := false
@@ -334,29 +336,42 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	)
 	privacyRuntimeUsed := objectsReferencePrivacyBrokerV1(objects)
 	runtimeCaps := nativeRuntimeCapabilitiesForTarget(native.triple)
+	capabilities := buildruntime.CapabilitiesForTarget(native.triple)
+	usage := buildruntime.RuntimeObjectPlanUsage{
+		ActorsUsed:               actorsUsed,
+		ActorRuntimeUsed:         actorRuntimeUsed,
+		ActorSystemReceiveUsed:   actorSystemReceiveUsed,
+		ActorStateUsed:           actorStateUsed,
+		TasksUsed:                tasksUsed,
+		TaskGroupsUsed:           taskGroupsUsed,
+		TypedTasksUsed:           typedTasksUsed,
+		TimeRuntimeUsed:          timeRuntimeUsed,
+		FilesystemRuntimeUsed:    filesystemRuntimeUsed,
+		NetRuntimeUsed:           netRuntimeUsed,
+		NetRuntimeSupported:      targetSupportsNetRuntimeUsage(native.triple, netRuntimeUsage),
+		SurfaceRuntimeUsed:       surfaceRuntimeUsed,
+		SurfaceV2RuntimeUsed:     surfaceV2RuntimeUsed,
+		SurfaceHostV2RuntimeUsed: surfaceHostV2RuntimeUsed,
+		DistributedActorsUsed:    distributedActorsUsed,
+		ExecutionKernelUsed: buildruntime.ObjectsReferenceExecutionKernelV1(objects) ||
+			surfacePersistentKernelUsed,
+	}
+	standaloneSurfaceClock := false
+	if native.triple == "linux-x64" && builtinScheduler && opt.RuntimeObjectPath == "" &&
+		!opt.SurfaceHostRequired && closedOrigin == nil && !usage.ExecutionKernelUsed {
+		// A module may import legacy Surface functions without calling them. Use the
+		// emitted references so a clock-only caller never starts the legacy scheduler.
+		clock, legacy := legacySurfaceReferences(runtimeInputs)
+		usage.SurfaceRuntimeUsed = legacy
+		withoutClock := buildruntime.DecideRuntimeObjectPlan(
+			native.triple, false, capabilities, usage,
+		)
+		standaloneSurfaceClock = clock && !legacy && !withoutClock.CoreRuntimeUsed
+		surfaceRuntimeUsed = legacy || clock && !standaloneSurfaceClock
+		usage.SurfaceRuntimeUsed = surfaceRuntimeUsed
+	}
 	runtimeObjectPlan := buildruntime.DecideRuntimeObjectPlan(
-		native.triple,
-		opt.RuntimeObjectPath != "",
-		buildruntime.CapabilitiesForTarget(native.triple),
-		buildruntime.RuntimeObjectPlanUsage{
-			ActorsUsed:               actorsUsed,
-			ActorRuntimeUsed:         actorRuntimeUsed,
-			ActorSystemReceiveUsed:   actorSystemReceiveUsed,
-			ActorStateUsed:           actorStateUsed,
-			TasksUsed:                tasksUsed,
-			TaskGroupsUsed:           taskGroupsUsed,
-			TypedTasksUsed:           typedTasksUsed,
-			TimeRuntimeUsed:          timeRuntimeUsed,
-			FilesystemRuntimeUsed:    filesystemRuntimeUsed,
-			NetRuntimeUsed:           netRuntimeUsed,
-			NetRuntimeSupported:      targetSupportsNetRuntimeUsage(native.triple, netRuntimeUsage),
-			SurfaceRuntimeUsed:       surfaceRuntimeUsed,
-			SurfaceV2RuntimeUsed:     surfaceV2RuntimeUsed,
-			SurfaceHostV2RuntimeUsed: surfaceHostV2RuntimeUsed,
-			DistributedActorsUsed:    distributedActorsUsed,
-			ExecutionKernelUsed: buildruntime.ObjectsReferenceExecutionKernelV1(objects) ||
-				surfacePersistentKernelUsed,
-		},
+		native.triple, opt.RuntimeObjectPath != "", capabilities, usage,
 	)
 	if scopedThreads && (runtimeObjectPlan.ExecutionKernel || distributedActorsUsed ||
 		objectsReferenceIslandRuntimeV2(objects)) {
@@ -617,7 +632,7 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	if runtimeObjectPlan.SurfaceHostV2Runtime {
 		loadHost := buildnative.BuildCompilerOwnedSurfaceHostV2LinuxObject
 		// The execution kernel needs the static runtime's TLS and startup state.
-		if !opt.MemoryRuntimeV2 && !runtimeObjectPlan.ExecutionKernel &&
+		if !runtimeObjectPlan.ExecutionKernel &&
 			buildruntime.ObjectsReferenceSurfaceWayland(objects) {
 			loadHost = buildnative.BuildCompilerOwnedSurfaceWaylandObject
 		}
@@ -634,15 +649,27 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		}
 		objects = append(objects, hostRuntime)
 	}
-	ordinaryDynamicProduct := native.triple == "linux-x64" && !opt.MemoryRuntimeV2 &&
+	if standaloneSurfaceClock {
+		clock, err := actorsrt.BuildLinuxX64SurfaceClock()
+		if err != nil {
+			return fmt.Errorf("build standalone Surface clock: %w", err)
+		}
+		if err := attestCompilerGeneratedNativeObject(native, clock); err != nil {
+			return err
+		}
+		objects = append(objects, clock)
+	}
+	dynamicProduct := native.triple == "linux-x64" &&
 		(objectsHaveLinuxDynamicImportsV1(objects) ||
 			objectsHaveLinuxDynamicImportsV1(linkedObjectObjects(linkedObjects)))
+	ordinaryDynamicProduct := dynamicProduct && !opt.MemoryRuntimeV2
+	hostedMemoryProduct := dynamicProduct && opt.MemoryRuntimeV2
 	nativeAsync := stackfulAwait || scopedFutures || waitIO
 	darwinLegacyTasks := tasksUsed || taskGroupsUsed || typedTasksUsed || timeRuntimeUsed
 	darwinScheduler := native.triple == "macos-x64" && coreRuntimeUsed &&
 		(nativeAsync || !darwinLegacyTasks)
 	if nativeAsync && (!builtinScheduler || !runtimeabi.HasNativeActorAsync(native.triple) ||
-		opt.RuntimeObjectPath != "" || ordinaryDynamicProduct) {
+		opt.RuntimeObjectPath != "" || dynamicProduct) {
 		return fmt.Errorf("async actors require the standalone Linux or macOS x64 builtin runtime")
 	}
 	if darwinScheduler && lower.CheckedSendTypedOwnedMailboxNeedV2(checked) {
@@ -1092,15 +1119,20 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		}
 	}
 	mainUsesInheritedBinding := mainUsesInheritedMemoryCallABIV3(checked, mainName, opt)
-	memoryRuntimeV2Linked := opt.MemoryRuntimeV2 &&
-		(objectsReferenceMemoryRuntimeV2(objects) || mainUsesInheritedBinding)
-	if ordinaryDynamicProduct != (native.triple == "linux-x64" &&
-		objectsHaveLinuxDynamicImportsV1(objects) && !opt.MemoryRuntimeV2) {
-		return fmt.Errorf("ordinary dynamic product classification changed after runtime selection")
+	if dynamicProduct != (native.triple == "linux-x64" && objectsHaveLinuxDynamicImportsV1(objects)) {
+		return fmt.Errorf("dynamic product classification changed after runtime selection")
 	}
-	runtimeTrustProduct := (objectsRequireKernelMemrtV1(objects) ||
-		objectsRequireIslandBackingV1(objects)) &&
-		!ordinaryDynamicProduct
+	kernelTrustProduct := objectsRequireKernelMemrtV1(objects)
+	islandProduct := objectsRequireIslandBackingV1(objects)
+	memoryRuntimeV2Linked := opt.MemoryRuntimeV2 &&
+		(islandProduct || objectsReferenceMemoryRuntimeV2(objects) || mainUsesInheritedBinding)
+	hostedIslandProduct := hostedMemoryProduct && islandProduct && !kernelTrustProduct
+	runtimeTrustProduct := (kernelTrustProduct || islandProduct) &&
+		!ordinaryDynamicProduct && !hostedIslandProduct
+	if hostedMemoryProduct && (kernelTrustProduct || actorsUsed || actorRuntimeUsed ||
+		scopedThreads || tasksUsed || taskGroupsUsed || typedTasksUsed) {
+		return fmt.Errorf("dynamic ELF Memory requires a standalone main worker without Kernel")
+	}
 	if closedOrigin != nil && memoryRuntimeV2Linked && !runtimeTrustProduct {
 		return fmt.Errorf("closed Auto Island lost its runtime-trust product")
 	}
@@ -1168,6 +1200,12 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	}
 	if len(objects) < beforeProviderCount {
 		return fmt.Errorf("Memory provider selection removed an input object")
+	}
+	if hostedMemoryProduct && memoryRuntimeV2Linked {
+		objects, err = replaceHostedMemoryProvider(objects, beforeProviderCount, hostedIslandProduct)
+		if err != nil {
+			return err
+		}
 	}
 	if err := finalizeCompilerGeneratedObjectsV9(
 		objects[beforeProviderCount:], native.triple, 0,
@@ -1245,6 +1283,12 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		); err != nil {
 			return err
 		}
+	} else if hostedIslandProduct {
+		// This route verifies private relocations but makes no static RTM claim.
+		if err := buildnative.LinkExecutable(outputPath, native.triple,
+			buildNativeExecutableBackend(native.backend), objects, mainName); err != nil {
+			return err
+		}
 	} else {
 		if err := linkNativeProductV1(
 			outputPath,
@@ -1260,6 +1304,63 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 		*artifactISARequirement = requirement
 	}
 	return nil
+}
+
+func replaceHostedMemoryProvider(objects []*Object, first int, island bool) ([]*Object, error) {
+	bootstrap, backing, provider := -1, -1, -1
+	for i, object := range objects[first:] {
+		switch object.Module {
+		case runtimeabi.MemoryRuntimeIslandBootstrapModuleV1:
+			bootstrap = first + i
+		case runtimeabi.MemoryRuntimeIslandBackingModuleV1:
+			backing = first + i
+		}
+		profile, err := memrt.ValidateProviderObject(object)
+		if err == nil && profile == memrt.MemoryRuntimeProviderProfileV2Full {
+			provider = first + i
+		}
+	}
+	if provider < 0 {
+		return nil, fmt.Errorf("dynamic ELF Memory requires a compiler-generated full Memory provider")
+	}
+	build := memrt.BuildLinuxX64HostedObject
+	if island {
+		if bootstrap < 0 || backing < 0 {
+			return nil, fmt.Errorf("hosted Island requires compiler-generated companions")
+		}
+		build = memrt.BuildLinuxX64HostedIslandObject
+	}
+	hosted, err := build()
+	if err != nil {
+		return nil, err
+	}
+	objects[provider] = hosted
+	if island {
+		objects[backing], err = memrt.BuildLinuxX64HostedIslandBackingObject()
+		if err != nil {
+			return nil, err
+		}
+		// The hosted provider binds its own arena. It never calls the static bootstrap.
+		objects = slices.Delete(objects, bootstrap, bootstrap+1)
+	}
+	return objects, nil
+}
+
+func legacySurfaceReferences(objects []*Object) (clock, other bool) {
+	symbols := runtimeabi.RequiredSurfaceSymbols()
+	for _, object := range objects {
+		if object == nil {
+			continue
+		}
+		for _, reloc := range object.Relocs {
+			if reloc.Name == runtimeabi.SurfaceNowMSSymbol {
+				clock = true
+			} else if slices.Contains(symbols, reloc.Name) {
+				other = true
+			}
+		}
+	}
+	return clock, other
 }
 
 // Pinned compiler-owned providers can contain 32-bit absolute addresses.

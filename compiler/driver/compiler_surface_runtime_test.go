@@ -102,6 +102,7 @@ module surface_vulkan_probe
 
 func main() -> Int
 uses alloc, mem, surface:
+    let started: Int = core.surface_now_ms()
     var version: []i32 = core.make_i32(1)
     if core.surface_v2_vulkan_abi_version() != 1:
         return 10
@@ -163,29 +164,17 @@ uses alloc, mem, surface:
         return 25
     if core.surface_v2_vulkan_device_destroy(device) != 6:
         return 15
+    if started < 0 || core.surface_now_ms() < started:
+        return 27
     return 42
 `
 	if err := os.WriteFile(src, []byte(program), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{Jobs: 1})
-	if err == nil || !strings.Contains(err.Error(), "select --allocator=arena") ||
-		!strings.Contains(err.Error(), "proved foreign-TLS") {
-		t.Fatalf("default Vulkan build = %v; want an explicit allocator and TLS diagnostic", err)
-	}
-	if _, statErr := os.Stat(out); !os.IsNotExist(statErr) {
-		t.Fatalf("default Vulkan refusal published an executable: %v", statErr)
-	}
-	_, err = BuildFileWithStatsOpt(src, filepath.Join(dir, "forced-v2"), "linux-x64",
-		BuildOptions{Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeV2})
-	if err == nil || !strings.Contains(err.Error(), "proved foreign-TLS") ||
-		strings.Contains(err.Error(), "lower:") {
-		t.Fatalf("forced V2 Vulkan boundary = %v; want check-time TLS refusal", err)
-	}
 	if _, err := BuildFileWithStatsOpt(src, out, "linux-x64", BuildOptions{
-		Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeLegacy,
+		Jobs: 1, MemoryRuntimePolicy: MemoryRuntimeV2,
 	}); err != nil {
-		t.Fatalf("build public Vulkan probe with explicit arena: %v", err)
+		t.Fatalf("build public Vulkan probe with global Memory: %v", err)
 	}
 	_, exitCode := runBinary(t, out)
 	if exitCode != 42 {

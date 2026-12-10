@@ -12,6 +12,7 @@ import (
 	"tetra_language/compiler/ir/plir"
 	"tetra_language/compiler/ir/scalar"
 	"tetra_language/compiler/ir/ssair"
+	"tetra_language/compiler/opt/optlevel"
 	ssapass "tetra_language/compiler/opt/passes/ssa"
 	"tetra_language/compiler/runtime/runtimeabi"
 )
@@ -42,20 +43,22 @@ func prepareNative(
 	}
 	regs := nativeRegisters
 	regs.RematerializeConstants = opt.Level.Effective(false).ReleasePasses()
-	if regs.RematerializeConstants && !opt.Debug && len(reductions) == 0 && registerOnlyLeaf(&body) {
-		// The prologue has already saved the arguments. With no macros or
-		// calls, these registers remain free throughout the body.
-		regs.GPR = []machine.PhysReg{"r10", "r11", "r9", "r8", "rbx", "r12", "r13", "rsi", "rdi"}
+	regs.WeightLoopSpills = opt.Level == optlevel.O3 && !opt.Debug
+	if regs.RematerializeConstants && !opt.Debug && len(reductions) == 0 && len(body.HotLocals) > 0 {
+		// R8 and R9 can carry short-lived values across ordinary scalar
+		// operations. The allocator keeps spanning values away from clobbers.
+		regs.GPR = []machine.PhysReg{"r10", "r11", "r9", "r8", "rbx", "r12", "r13"}
 		regs.Volatile = []machine.PhysReg{"r10", "r11", "r9", "r8", "xmm2", "xmm3", "xmm4", "xmm5"}
+		if registerOnlyLeaf(&body) {
+			// Only leaf functions can also keep locals in these registers.
+			regs.GPR = append(regs.GPR, "rsi", "rdi")
+		}
 	}
 	allocation, err := machine.AllocateNative(&body, regs, nativeClobbers, trace)
 	return body, allocation, reductions, err
 }
 
 func registerOnlyLeaf(body *machine.NativeFunction) bool {
-	if len(body.HotLocals) == 0 {
-		return false
-	}
 	for i := range body.Ops {
 		op := &body.Ops[i]
 		if op.Encoding.Kind != ir.IRReturn && nativeClobbers(op) {
@@ -152,13 +155,14 @@ func (f *nativeFrame) restore() {
 	}
 }
 
-func (f *nativeFrame) bindLocals(fn ir.IRFunc) {
+func (f *nativeFrame) bindLocals(fn ir.IRFunc, initialZeros []uint64) {
 	if len(f.a.LocalHomes) == 0 {
 		return
 	}
 	// Traverse frame offsets, not the map, so code is reproducible.
 	for slot := 0; slot < fn.LocalSlots; slot++ {
-		if reg := f.a.LocalHomes[slot]; reg != "" {
+		if reg := f.a.LocalHomes[slot]; reg != "" &&
+			(slot < fn.ParamSlots || needsInitialZero(initialZeros, slot)) {
 			f.loadFrame(nativeRegCode(reg), slot)
 		}
 	}
@@ -223,12 +227,16 @@ func (f *nativeFrame) storeFrame(src byte, slot int) {
 }
 
 func emitNativeRBP(e *x64.Emitter, opcode, reg byte, disp int32) {
-	rex := byte(0x48) | (reg >> 3 << 2)
+	emitNativeRBPWidth(e, opcode, reg, disp, true)
+}
+
+func emitNativeRBPWidth(e *x64.Emitter, opcode, reg byte, disp int32, wide bool) {
+	emitRegPrefix(e, reg, 5, wide)
 	modrm := reg&7<<3 | 5
 	if disp >= -128 && disp <= 127 {
-		e.Emit(rex, opcode, 0x40|modrm, byte(disp))
+		e.Emit(opcode, 0x40|modrm, byte(disp))
 	} else {
-		e.Emit(rex, opcode, 0x80|modrm, byte(disp), byte(disp>>8), byte(disp>>16), byte(disp>>24))
+		e.Emit(opcode, 0x80|modrm, byte(disp), byte(disp>>8), byte(disp>>16), byte(disp>>24))
 	}
 }
 
@@ -312,7 +320,7 @@ func nativeClobbers(op *machine.NativeInstruction) bool {
 	switch op.Encoding.Kind {
 	case ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero, ir.IRConstI32, ir.IRConstI64,
 		ir.IRConstU32, ir.IRLoadLocal, ir.IRStoreLocal, ir.IRLocalAddr, ir.IRScalar,
-		ir.IRI64FromI32, ir.IRI64FromU32:
+		ir.IRI64FromI32, ir.IRI64FromU32, ir.IRRawLoad, ir.IRRawStore:
 		return false
 	default:
 		if _, _, _, ok := nativeIndexOp(op.Encoding.Kind); ok {
@@ -344,10 +352,7 @@ func (f *nativeFrame) emitPrivateCall(
 	if len(op.Uses) > scalarRegisterCallMaxArgs(kind) || len(op.Defs) > 2 {
 		return false
 	}
-	for i, v := range op.Uses {
-		f.read(v, nativeRAX)
-		emitMoveRaxToScalarCallArg(f.e, kind, i)
-	}
+	f.moveCallArguments(op.Uses, kind, 0)
 	saveActorScratch := actorRuntimeCall(instr)
 	if saveActorScratch {
 		f.actorScratch(true)
@@ -385,14 +390,14 @@ func (f *nativeFrame) emitFramedHomeCall(
 	arguments := max(0, len(op.Uses)+first-registers) * 8
 	frame := x64.AlignStackSize(shadow + arguments + resultBytes)
 	e.SubRspImm32(int32(frame))
-	for i, v := range op.Uses {
+	registerArgs := min(registers-first, len(op.Uses))
+	// Save the stack arguments before the register shuffle changes their sources.
+	for i := registerArgs; i < len(op.Uses); i++ {
+		v := op.Uses[i]
 		f.read(v, nativeRAX)
-		if arg := i + first; arg < registers {
-			emitMoveRaxToScalarCallArg(e, kind, arg)
-		} else {
-			e.MovMem64RspDispRax(int32(shadow + (arg-registers)*8))
-		}
+		e.MovMem64RspDispRax(int32(shadow + (i-registerArgs)*8))
 	}
+	f.moveCallArguments(op.Uses[:registerArgs], kind, first)
 	if first != 0 {
 		if kind == scalarCallABIWin64 {
 			e.LeaRcxRspDisp(int32(frame - resultBytes))
@@ -428,6 +433,9 @@ func (f *nativeFrame) emitDirect(
 	e, instr := f.e, op.Encoding
 	if scale, store, checked, ok := nativeIndexOp(instr.Kind); ok {
 		return true, f.emitIndex(op, scale, store, checked && !instr.BoundsProven, boundsTrap)
+	}
+	if f.fast && ir.PlainRawAccess(instr) {
+		return true, f.emitRawRegisterAccess(op)
 	}
 	switch instr.Kind {
 	case ir.IRLoadLocal, ir.IRLocalAddr, ir.IRStoreLocal:
@@ -610,9 +618,13 @@ func (f *nativeFrame) emitRegisterArithmetic(
 	if hasConstant && (!wide || uint64(int64(int32(imm))) == imm) {
 		if sc.Op == ir.ScalarMul {
 			src := f.getGPR(left, nativeRAX)
-			emitRegPrefix(f.e, dst, src, wide)
-			emitImmInstruction(f.e, 0x6b, 0x69, dst&7, src, int32(imm))
-		} else {
+			if scale, ok := multipliedIndexScale(imm); ok {
+				emitRegisterLEA(f.e, dst, src, src, scale, wide)
+			} else {
+				emitRegPrefix(f.e, dst, src, wide)
+				emitImmInstruction(f.e, 0x6b, 0x69, dst&7, src, int32(imm))
+			}
+		} else if !f.emitDisplacedArithmetic(dst, left, sc.Op, wide, imm) {
 			f.read(left, dst)
 			emitALUImmediate(f.e, ext, dst, wide, int32(imm))
 		}
@@ -620,6 +632,13 @@ func (f *nativeFrame) emitRegisterArithmetic(
 		return true
 	}
 	src := f.gprHome(right)
+	if sc.Op == ir.ScalarAdd && src != nativeRAX && dst != src {
+		if first := f.gprHome(left); first != nativeRAX && dst != first {
+			emitRegisterLEA(f.e, dst, first, src, 0, wide)
+			f.write(op.Defs[0], dst)
+			return true
+		}
+	}
 	if dst != nativeRAX && dst == src && left != right {
 		if sc.Op == ir.ScalarSub {
 			dst = nativeRAX
@@ -662,25 +681,15 @@ func nativeIndexOp(kind ir.IRInstrKind) (scale byte, store, checked, ok bool) {
 func (f *nativeFrame) emitIndex(
 	op *machine.NativeInstruction, scale byte, store, checked bool, trap func(int),
 ) error {
-	e := f.e
-	base, index := f.gprHome(op.Uses[0]), f.gprHome(op.Uses[2])
-	if base == nativeRAX {
-		f.read(op.Uses[0], base)
-	}
-	if index == nativeRAX {
-		index = nativeRDX
-		f.read(op.Uses[2], index)
-	}
-	if checked {
-		length := f.gprHome(op.Uses[1])
-		if length == nativeRAX {
-			length = nativeRCX
-			f.read(op.Uses[1], length)
+	if f.fast && !store && (!checked || op.IndexCheckReused) {
+		if emitted, err := f.emitProvedImmediateIndex(op, scale, checked); emitted || err != nil {
+			return err
 		}
-		emitRegisterCompare(e, index, length, false)
-		trap(e.JaeRel32())
-	} else if op.Encoding.ProofID == "" {
-		return fmt.Errorf("x64 backend: unchecked index load missing proof id")
+	}
+	e := f.e
+	address, err := f.checkedIndexedAddress(op, scale, checked, trap)
+	if err != nil {
+		return err
 	}
 
 	var reg byte
@@ -694,25 +703,16 @@ func (f *nativeFrame) emitIndex(
 	} else {
 		reg = f.gprHome(op.Defs[0])
 	}
-	sib := scale<<6 | (index&7)<<3 | base&7
-	modrm := (reg&7)<<3 | 4
-	// A SIB base of 5 encodes a disp32-only address in mod 0, including R13.
-	if base&7 == 5 {
-		modrm |= 0x40
-	}
-	rex := byte(0x40) | (reg>>3)<<2 | (index>>3)<<1 | base>>3
 	if store && scale == 1 {
 		e.Emit(0x66)
 	}
-	if rex != 0x40 || (store && scale == 0 && reg&7 >= 4) {
-		e.Emit(rex)
-	}
+	address.prefix(e, reg, store && scale == 0 && reg&7 >= 4)
 	if store {
 		opcode := byte(0x89)
 		if scale == 0 {
 			opcode = 0x88
 		}
-		e.Emit(opcode, modrm, sib)
+		e.Emit(opcode)
 	} else {
 		switch scale {
 		case 0:
@@ -722,11 +722,8 @@ func (f *nativeFrame) emitIndex(
 		case 2:
 			e.Emit(0x8b)
 		}
-		e.Emit(modrm, sib)
 	}
-	if base&7 == 5 {
-		e.Emit(0)
-	}
+	address.operand(e, reg)
 	if !store && reg == nativeRAX {
 		f.write(op.Defs[0], reg)
 	}

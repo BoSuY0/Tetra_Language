@@ -303,6 +303,9 @@ func (p *parser) parsePrimary() (Expr, error) {
 			return nil, err
 		}
 		name := strings.Join(parts, ".")
+		if vector, handled, err := p.tryParseVectorLiteral(name, pos); handled {
+			return vector, err
+		}
 		typeArgs, hasTypeArgs, err := p.tryParseCallTypeArgs()
 		if err != nil {
 			return nil, err

@@ -8,12 +8,14 @@ type EmittedISARequirement uint8
 
 const (
 	EmittedISARequirementPortable EmittedISARequirement = iota
+	EmittedISARequirementIntelSSE41
 	EmittedISARequirementIntelAVX2
 	EmittedISARequirementIntelAVX512F
 )
 
 const (
 	emittedISARequirementPortableName     = "portable"
+	emittedISARequirementIntelSSE41Name   = "intel_sse4_1"
 	emittedISARequirementIntelAVX2Name    = "intel_avx2"
 	emittedISARequirementIntelAVX512FName = "intel_avx512f"
 )
@@ -22,6 +24,8 @@ func (r EmittedISARequirement) String() string {
 	switch r {
 	case EmittedISARequirementPortable:
 		return emittedISARequirementPortableName
+	case EmittedISARequirementIntelSSE41:
+		return emittedISARequirementIntelSSE41Name
 	case EmittedISARequirementIntelAVX2:
 		return emittedISARequirementIntelAVX2Name
 	case EmittedISARequirementIntelAVX512F:
@@ -37,6 +41,8 @@ func ParseEmittedISARequirement(value string) (EmittedISARequirement, error) {
 	switch value {
 	case emittedISARequirementPortableName:
 		return EmittedISARequirementPortable, nil
+	case emittedISARequirementIntelSSE41Name:
+		return EmittedISARequirementIntelSSE41, nil
 	case emittedISARequirementIntelAVX2Name:
 		return EmittedISARequirementIntelAVX2, nil
 	case emittedISARequirementIntelAVX512FName:
@@ -52,6 +58,8 @@ func (r EmittedISARequirement) IntelISATier() (IntelISATier, error) {
 	switch r {
 	case EmittedISARequirementPortable:
 		return IntelISATierX64Baseline, nil
+	case EmittedISARequirementIntelSSE41:
+		return IntelISATierSSE41, nil
 	case EmittedISARequirementIntelAVX2:
 		return IntelISATierAVX2, nil
 	case EmittedISARequirementIntelAVX512F:
@@ -101,33 +109,30 @@ func (e *Emitter) EmittedISARequirement() EmittedISARequirement {
 // exceeds the sealed target-feature authority used for the object build.
 func (e *Emitter) ValidateEmittedISARequirement(opt CodegenOptions) error {
 	requirement := e.EmittedISARequirement()
+	var allowed bool
+	var err error
 	switch requirement {
 	case EmittedISARequirementPortable:
 		if _, err := opt.EffectiveTargetFeatures(); err != nil {
 			return fmt.Errorf("portable emitted ISA requirement: %w", err)
 		}
 		return nil
+	case EmittedISARequirementIntelSSE41:
+		allowed, err = opt.AllowsIntelSSE41Codegen()
 	case EmittedISARequirementIntelAVX2:
-		allowed, err := opt.AllowsIntelAVX2Codegen()
-		if err != nil {
-			return fmt.Errorf("validate emitted %s requirement: %w", requirement, err)
-		}
-		if !allowed {
-			return fmt.Errorf("emitted %s instructions exceed sealed target features", requirement)
-		}
-		return nil
+		allowed, err = opt.AllowsIntelAVX2Codegen()
 	case EmittedISARequirementIntelAVX512F:
-		allowed, err := opt.AllowsIntelAVX512FCodegen()
-		if err != nil {
-			return fmt.Errorf("validate emitted %s requirement: %w", requirement, err)
-		}
-		if !allowed {
-			return fmt.Errorf("emitted %s instructions exceed sealed target features", requirement)
-		}
-		return nil
+		allowed, err = opt.AllowsIntelAVX512FCodegen()
 	default:
 		return fmt.Errorf("unknown emitted ISA requirement %d", uint8(requirement))
 	}
+	if err != nil {
+		return fmt.Errorf("validate emitted %s requirement: %w", requirement, err)
+	}
+	if !allowed {
+		return fmt.Errorf("emitted %s instructions exceed sealed target features", requirement)
+	}
+	return nil
 }
 
 // ValidatePersistedEmittedISARequirement checks that a durable requirement is

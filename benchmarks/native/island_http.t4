@@ -1,0 +1,85 @@
+module island_http
+
+import workload as workload
+
+var header_bytes: [128]u8
+var response_bytes: [128]u8
+
+// This benchmark endpoint accepts one request shape on an inherited TCP socket.
+func request_length() -> Int
+uses io, link, mem:
+    let prefix: String = "POST /ingest HTTP/1.1\r\nHost: localhost\r\nContent-Length: "
+    if prefix.len + 8 > header_bytes.len:
+        return 0
+    unsafe:
+        if !workload.read_bytes(header_bytes.ptr as *mut u8, prefix.len + 8):
+            return 0
+    var at: Int = 0
+    for byte in prefix:
+        if header_bytes[at] != byte:
+            return 0
+        at = at + 1
+    let end = at + 4
+    var length: Int = 0
+    while at < end:
+        let digit = header_bytes[at] as u32 - 48u32
+        if digit > 9u32:
+            return 0
+        length = length * 10 + digit as Int
+        at = at + 1
+    if header_bytes[at] != 13 || header_bytes[at + 1] != 10:
+        return 0
+    if header_bytes[at + 2] != 13 || header_bytes[at + 3] != 10:
+        return 0
+    return length
+
+func response_header() -> Int
+uses mem:
+    let status: String = "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n"
+    var at: Int = 0
+    for byte in status:
+        response_bytes[at] = byte as u8
+        at = at + 1
+    return at
+
+func respond(at: Int, digest: u64) -> Bool
+uses io, link:
+    if at < 0 || at > response_bytes.len - 8:
+        return false
+    var i: Int = 0
+    while i < 8:
+        response_bytes[at + i] = (digest >> i * 8 & 255u64) as u8
+        i = i + 1
+    unsafe:
+        return workload.write_bytes(response_bytes.ptr as *mut u8, at + 8)
+
+func header_word(at: Int) -> u32:
+    return workload.u32_le(
+        header_bytes[at],
+        header_bytes[at + 1],
+        header_bytes[at + 2],
+        header_bytes[at + 3]
+    )
+
+func main() -> Int
+uses alloc, io, islands, link, mem:
+    unsafe:
+        let response_start = response_header()
+        if !workload.read_bytes(header_bytes.ptr as *mut u8, 13) || header_bytes[0] != 7:
+            return 2
+        let count = header_word(1) as Int
+        let seed = header_word(5) as u64
+        if count <= 0:
+            return 2
+        for _round in 0..<count:
+            let length = request_length()
+            if length < 2:
+                return 2
+            var parsed: (Bool, u64) = (false, 0u64)
+            island(16384) as request:
+                let body = core.island_make_u8(request, length)
+                if workload.read_bytes(body.ptr as *mut u8, length):
+                    parsed = workload.parse_json_array(body, seed)
+            if !parsed.0 || !respond(response_start, parsed.1):
+                return 2
+    return workload.report_peak_rss()

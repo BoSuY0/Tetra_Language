@@ -335,22 +335,21 @@ uses io:
 	}
 }
 
-func TestParseGrammarSurfaceExampleNegativeDiagnostic(t *testing.T) {
-	path := filepath.Join(
-		"..",
-		"..",
-		"..",
-		"examples",
-		"flow",
-		"flow_grammar_surface_smoke.tetra",
-	)
+func readGrammarSurfaceFixture(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join("..", "..", "..", "examples", "cli", "flow",
+		"flow_grammar_surface_smoke.tetra")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
-	bad := "test grammar surface:\n    expect 1 == 1\n\n" + string(raw)
+	return string(raw)
+}
+
+func TestParseGrammarSurfaceExampleNegativeDiagnostic(t *testing.T) {
+	bad := "test grammar surface:\n    expect 1 == 1\n\n" + readGrammarSurfaceFixture(t)
 	file := "examples/flow_grammar_surface_smoke.bad.tetra"
-	_, err = ParseFile([]byte(bad), file)
+	_, err := ParseFile([]byte(bad), file)
 	if err == nil {
 		t.Fatalf("expected diagnostic")
 	}
@@ -373,23 +372,11 @@ func TestParseGrammarSurfaceExampleNegativeDiagnostic(t *testing.T) {
 }
 
 func TestParseGrammarSurfaceExampleSpanCRLFUnicode(t *testing.T) {
-	path := filepath.Join(
-		"..",
-		"..",
-		"..",
-		"examples",
-		"flow",
-		"flow_grammar_surface_smoke.tetra",
-	)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	base := string(raw)
+	base := readGrammarSurfaceFixture(t)
 	src := base + "test \"Привіт\":\r\n    expect @\r\n"
 	baseLines := strings.Count(base, "\n") + 1
 	file := "examples/flow_grammar_surface_smoke.span.tetra"
-	_, err = ParseFile([]byte(src), file)
+	_, err := ParseFile([]byte(src), file)
 	if err == nil {
 		t.Fatalf("expected diagnostic")
 	}

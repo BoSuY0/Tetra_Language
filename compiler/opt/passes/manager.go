@@ -1495,6 +1495,10 @@ func instrName(kind ir.IRInstrKind) string {
 		return "cmp_ne_i32"
 	case ir.IRCall:
 		return "call"
+	case ir.IRColumnVectorPrefix:
+		return "column_vector_prefix"
+	case ir.IRVectorBinary:
+		return "vector_binary"
 	case ir.IRLabel:
 		return "label"
 	case ir.IRJmp:

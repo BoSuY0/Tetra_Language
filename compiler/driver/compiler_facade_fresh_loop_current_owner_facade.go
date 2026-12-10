@@ -211,7 +211,8 @@ func lowerMemoryStateForBuildWithSummaryCache(
 	bind := false
 	if opt.Optimization.Effective(opt.ReleaseOptimize).ReleasePasses() {
 		switch target {
-		case "linux-x64", "macos-x64", "windows-x64", "linux-x32":
+		case "linux-x64", "macos-x64", "windows-x64", "linux-x32",
+			"linux-arm64", "macos-arm64", "aarch64-freestanding", "wasm32-web", "wasm32-wasi":
 			bind = true
 		}
 	}
@@ -943,7 +944,9 @@ func compileNativeModulePlanWithCodegenSelectionCore(
 			return nil, err
 		}
 	}
-	codegen := native.backend.codegen(selection.Options())
+	codegenOptions := selection.Options()
+	codegenOptions.Profile = native.profile
+	codegen := native.backend.codegen(codegenOptions)
 	releaseReachable, err := releaseExecutableFunctionNames(loweringResult.Program, checked, opt)
 	if err != nil {
 		return nil, err

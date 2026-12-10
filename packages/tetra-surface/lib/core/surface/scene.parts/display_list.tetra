@@ -93,6 +93,20 @@ func display_list_init(words: []i32, spans: []i32) -> DisplayList:
         active_span_len: 0,
     )
 
+func display_list_reset(list: inout DisplayList):
+    list.generation = 0
+    list.active_bank = 0
+    list.active_words_len = 0
+    list.active_span_len = 0
+
+func display_list_snapshot(list: borrow DisplayList) -> DisplayListSnapshot:
+    return DisplayListSnapshot(
+        generation: list.generation,
+        bank: list.active_bank,
+        words_len: list.active_words_len,
+        span_len: list.active_span_len,
+    )
+
 func glyph_run_table(runs: []i32, glyphs: []i32, count: Int) -> GlyphRunTable:
     return GlyphRunTable(runs: runs, glyphs: glyphs, count: count, stride: 7)
 

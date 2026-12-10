@@ -502,10 +502,7 @@ func (p *parser) parseForRangeStmt() (Stmt, error) {
 	if _, err := p.expect(TokenIn); err != nil {
 		return nil, err
 	}
-	prevSuppress := p.suppressStructLiteral
-	p.suppressStructLiteral = true
-	start, err := p.parseExpr()
-	p.suppressStructLiteral = prevSuppress
+	start, err := p.parseConditionExpr()
 	if err != nil {
 		return nil, err
 	}
@@ -515,7 +512,7 @@ func (p *parser) parseForRangeStmt() (Stmt, error) {
 		if err := p.next(); err != nil {
 			return nil, err
 		}
-		end, err = p.parseExpr()
+		end, err = p.parseConditionExpr()
 		if err != nil {
 			return nil, err
 		}
@@ -857,6 +854,9 @@ func (p *parser) parseMatchValue() (Expr, error) {
 			return nil, err
 		}
 		name := strings.Join(parts, ".")
+		if vector, handled, err := p.tryParseVectorLiteral(name, pos); handled {
+			return vector, err
+		}
 		typeArgs, hasTypeArgs, err := p.tryParseCallTypeArgs()
 		if err != nil {
 			return nil, err

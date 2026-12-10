@@ -280,533 +280,7 @@ func mergeDerivation(a []string, b []string) []string {
 	return out
 }
 
-const hashLookupCallBoundaryTarget = "p25.hash_table.lookup"
-
-type CallBoundaryLenProof struct {
-	UpperName string
-	Bases     []string
-}
-
-func (p CallBoundaryLenProof) BasesForUpper(upperName string) []string {
-	if p.UpperName == "" || p.UpperName != upperName {
-		return nil
-	}
-	return append([]string(nil), p.Bases...)
-}
-
-func (p CallBoundaryLenProof) AllowsBaseForUpper(
-	upperName string,
-	baseName string,
-) bool {
-	if p.UpperName == "" || p.UpperName != upperName || baseName == "" {
-		return false
-	}
-	for _, base := range p.Bases {
-		if base == baseName {
-			return true
-		}
-	}
-	return false
-}
-
-func CollectHashLookupCallBoundaryLenProofs(
-	checked *semantics.CheckedProgram,
-) map[string]CallBoundaryLenProof {
-	if checked == nil {
-		return nil
-	}
-	var target *semantics.CheckedFunc
-	for i := range checked.Funcs {
-		if checked.Funcs[i].Name == hashLookupCallBoundaryTarget {
-			target = &checked.Funcs[i]
-			break
-		}
-	}
-	if target == nil || !hashLookupCalleeShape(*target) {
-		return nil
-	}
-	sawCall := false
-	for _, fn := range checked.Funcs {
-		result := hashLookupCallBoundaryCallsSafe(fn)
-		if !result.sawTargetCall {
-			continue
-		}
-		sawCall = true
-		if !result.safe {
-			return nil
-		}
-	}
-	if !sawCall {
-		return nil
-	}
-	return map[string]CallBoundaryLenProof{
-		hashLookupCallBoundaryTarget: {
-			UpperName: "n",
-			Bases:     []string{"keys", "values"},
-		},
-	}
-}
-
-type hashLookupCallBoundaryResult struct {
-	sawTargetCall bool
-	safe          bool
-}
-
-type hashLookupCallBoundaryState struct {
-	fn       semantics.CheckedFunc
-	allocLen map[string]string
-}
-
-func hashLookupCallBoundaryCallsSafe(
-	fn semantics.CheckedFunc,
-) hashLookupCallBoundaryResult {
-	state := hashLookupCallBoundaryState{
-		fn:       fn,
-		allocLen: map[string]string{},
-	}
-	result := hashLookupCallBoundaryResult{safe: true}
-	state.walkStatements(fn.Decl.Body, &result)
-	return result
-}
-
-func (s *hashLookupCallBoundaryState) walkStatements(
-	stmts []frontend.Stmt,
-	result *hashLookupCallBoundaryResult,
-) {
-	for _, stmt := range stmts {
-		if !result.safe {
-			return
-		}
-		s.walkStatement(stmt, result)
-	}
-}
-
-func (s *hashLookupCallBoundaryState) walkStatement(
-	stmt frontend.Stmt,
-	result *hashLookupCallBoundaryResult,
-) {
-	switch st := stmt.(type) {
-	case *frontend.LetStmt:
-		s.walkExpr(st.Value, result)
-		if length := hashLookupAllocationLenSymbol(st.Value); length != "" {
-			s.allocLen[st.Name] = length
-		} else {
-			delete(s.allocLen, st.Name)
-		}
-	case *frontend.AssignStmt:
-		s.walkExpr(st.Value, result)
-		s.walkExpr(st.Target, result)
-		if id, ok := st.Target.(*frontend.IdentExpr); ok && id != nil {
-			if length := hashLookupAllocationLenSymbol(st.Value); length != "" {
-				s.allocLen[id.Name] = length
-			} else {
-				delete(s.allocLen, id.Name)
-			}
-		}
-	case *frontend.ReturnStmt:
-		s.walkExpr(st.Value, result)
-	case *frontend.ThrowStmt:
-		s.walkExpr(st.Value, result)
-	case *frontend.PrintStmt:
-		s.walkExpr(st.Value, result)
-	case *frontend.DropStmt:
-		s.walkExpr(st.Value, result)
-	case *frontend.ExprStmt:
-		s.walkExpr(st.Expr, result)
-	case *frontend.IfStmt:
-		s.walkExpr(st.Cond, result)
-		thenState := cloneStringMapLocal(s.allocLen)
-		thenWalker := *s
-		thenWalker.allocLen = thenState
-		thenWalker.walkStatements(st.Then, result)
-		elseState := cloneStringMapLocal(s.allocLen)
-		elseWalker := *s
-		elseWalker.allocLen = elseState
-		elseWalker.walkStatements(st.Else, result)
-		s.allocLen = intersectStringMapValues(thenWalker.allocLen, elseWalker.allocLen)
-	case *frontend.IfLetStmt:
-		s.walkExpr(st.Value, result)
-		s.walkStatements(st.Then, result)
-		s.walkStatements(st.Else, result)
-	case *frontend.WhileStmt:
-		s.walkExpr(st.Cond, result)
-		bodyState := *s
-		bodyState.allocLen = cloneStringMapLocal(s.allocLen)
-		bodyState.walkStatements(st.Body, result)
-	case *frontend.ForRangeStmt:
-		s.walkExpr(st.Start, result)
-		s.walkExpr(st.End, result)
-		s.walkExpr(st.Iterable, result)
-		bodyState := *s
-		bodyState.allocLen = cloneStringMapLocal(s.allocLen)
-		bodyState.walkStatements(st.Body, result)
-	case *frontend.MatchStmt:
-		s.walkExpr(st.Value, result)
-		for _, c := range st.Cases {
-			s.walkExpr(c.Guard, result)
-			branch := *s
-			branch.allocLen = cloneStringMapLocal(s.allocLen)
-			branch.walkStatements(c.Body, result)
-		}
-	case *frontend.UnsafeStmt:
-		nested := *s
-		nested.allocLen = cloneStringMapLocal(s.allocLen)
-		nested.walkStatements(st.Body, result)
-	case *frontend.DeferStmt:
-		nested := *s
-		nested.allocLen = cloneStringMapLocal(s.allocLen)
-		nested.walkStatements(st.Body, result)
-	case *frontend.IslandStmt:
-		s.walkExpr(st.Size, result)
-		nested := *s
-		nested.allocLen = cloneStringMapLocal(s.allocLen)
-		nested.walkStatements(st.Body, result)
-	}
-}
-
-func (s *hashLookupCallBoundaryState) walkExpr(
-	expr frontend.Expr,
-	result *hashLookupCallBoundaryResult,
-) {
-	if expr == nil || !result.safe {
-		return
-	}
-	switch e := expr.(type) {
-	case *frontend.CallExpr:
-		if hashLookupResolvedCallName(s.fn.Module, e) == hashLookupCallBoundaryTarget {
-			result.sawTargetCall = true
-			if !s.hashLookupCallSafe(e) {
-				result.safe = false
-				return
-			}
-		}
-		for _, arg := range e.Args {
-			s.walkExpr(arg, result)
-		}
-	case *frontend.BinaryExpr:
-		s.walkExpr(e.Left, result)
-		s.walkExpr(e.Right, result)
-	case *frontend.UnaryExpr:
-		s.walkExpr(e.X, result)
-	case *frontend.FieldAccessExpr:
-		s.walkExpr(e.Base, result)
-	case *frontend.IndexExpr:
-		s.walkExpr(e.Base, result)
-		s.walkExpr(e.Index, result)
-	case *frontend.StructLitExpr:
-		for _, field := range e.Fields {
-			s.walkExpr(field.Value, result)
-		}
-	case *frontend.MatchExpr:
-		s.walkExpr(e.Value, result)
-		for _, c := range e.Cases {
-			s.walkExpr(c.Guard, result)
-			s.walkExpr(c.Value, result)
-		}
-	case *frontend.CatchExpr:
-		s.walkExpr(e.Call, result)
-		for _, c := range e.Cases {
-			s.walkExpr(c.Guard, result)
-			s.walkExpr(c.Value, result)
-		}
-	case *frontend.TryExpr:
-		s.walkExpr(e.X, result)
-	case *frontend.AwaitExpr:
-		s.walkExpr(e.X, result)
-	}
-}
-
-func (s *hashLookupCallBoundaryState) hashLookupCallSafe(call *frontend.CallExpr) bool {
-	if call == nil || len(call.Args) != 4 {
-		return false
-	}
-	keys := hashLookupExprPath(call.Args[0])
-	values := hashLookupExprPath(call.Args[1])
-	upper := hashLookupExprPath(call.Args[2])
-	if keys == "" || values == "" || upper == "" {
-		return false
-	}
-	info, ok := s.fn.Locals[upper]
-	if !ok || info.Mutable {
-		return false
-	}
-	return s.allocLen[keys] == upper && s.allocLen[values] == upper
-}
-
-func hashLookupResolvedCallName(moduleName string, call *frontend.CallExpr) string {
-	if call == nil || call.Name == "" {
-		return ""
-	}
-	if call.Name == hashLookupCallBoundaryTarget {
-		return call.Name
-	}
-	if moduleName != "" && moduleName+"."+call.Name == hashLookupCallBoundaryTarget {
-		return hashLookupCallBoundaryTarget
-	}
-	return call.Name
-}
-
-func hashLookupAllocationLenSymbol(expr frontend.Expr) string {
-	call, ok := expr.(*frontend.CallExpr)
-	if !ok || call == nil || len(call.Args) != 1 {
-		return ""
-	}
-	switch call.Name {
-	case "make_i32", "core.make_i32":
-	default:
-		return ""
-	}
-	return hashLookupExprPath(call.Args[0])
-}
-
-func hashLookupCalleeShape(fn semantics.CheckedFunc) bool {
-	if fn.Decl == nil || fn.Decl.Public || len(fn.Decl.Params) != 4 {
-		return false
-	}
-	for i, want := range []string{"keys", "values", "n", "key"} {
-		if fn.Decl.Params[i].Name != want {
-			return false
-		}
-	}
-	iDeclaredZero := false
-	for _, stmt := range fn.Decl.Body {
-		if let, ok := stmt.(*frontend.LetStmt); ok && let != nil && let.Name == "i" &&
-			hashLookupIsZeroLiteral(let.Value) {
-			iDeclaredZero = true
-		}
-		while, ok := stmt.(*frontend.WhileStmt)
-		if !ok || while == nil {
-			continue
-		}
-		if !iDeclaredZero || !hashLookupIsLessThanIdent(while.Cond, "i", "n") {
-			continue
-		}
-		if !hashLookupBodyHasExactlyOneUnitIncrement(while.Body, "i") {
-			return false
-		}
-		bases := hashLookupDirectIndexLoadBases(while.Body, "i")
-		return bases["keys"] && bases["values"]
-	}
-	return false
-}
-
-func hashLookupIsLessThanIdent(
-	expr frontend.Expr,
-	leftName string,
-	rightName string,
-) bool {
-	bin, ok := expr.(*frontend.BinaryExpr)
-	if !ok || bin == nil || bin.Op != frontend.TokenLess {
-		return false
-	}
-	left, ok := bin.Left.(*frontend.IdentExpr)
-	if !ok || left == nil || left.Name != leftName {
-		return false
-	}
-	right, ok := bin.Right.(*frontend.IdentExpr)
-	return ok && right != nil && right.Name == rightName
-}
-
-func hashLookupBodyHasExactlyOneUnitIncrement(
-	stmts []frontend.Stmt,
-	indexName string,
-) bool {
-	found := false
-	for _, stmt := range stmts {
-		assign, ok := stmt.(*frontend.AssignStmt)
-		if !ok || assign == nil {
-			continue
-		}
-		target, ok := assign.Target.(*frontend.IdentExpr)
-		if !ok || target == nil || target.Name != indexName {
-			continue
-		}
-		if found || !hashLookupIsUnitIncrement(assign.Value, indexName) {
-			return false
-		}
-		found = true
-	}
-	return found
-}
-
-func hashLookupIsUnitIncrement(expr frontend.Expr, indexName string) bool {
-	bin, ok := expr.(*frontend.BinaryExpr)
-	if !ok || bin == nil || bin.Op != frontend.TokenPlus {
-		return false
-	}
-	left, leftOK := bin.Left.(*frontend.IdentExpr)
-	right, rightOK := bin.Right.(*frontend.NumberExpr)
-	rightValue, rightValueOK := frontendNumberExprInt64(right)
-	if leftOK && rightOK && left != nil && right != nil && left.Name == indexName &&
-		rightValueOK && rightValue == 1 {
-		return true
-	}
-	rightIdent, rightIdentOK := bin.Right.(*frontend.IdentExpr)
-	leftNumber, leftNumberOK := bin.Left.(*frontend.NumberExpr)
-	leftValue, leftValueOK := frontendNumberExprInt64(leftNumber)
-	return rightIdentOK && leftNumberOK && rightIdent != nil && leftNumber != nil &&
-		rightIdent.Name == indexName &&
-		leftValueOK && leftValue == 1
-}
-
-func hashLookupDirectIndexLoadBases(
-	stmts []frontend.Stmt,
-	indexName string,
-) map[string]bool {
-	bases := map[string]bool{}
-	var walkStmt func(frontend.Stmt)
-	var walkExpr func(frontend.Expr)
-	walkExpr = func(expr frontend.Expr) {
-		switch e := expr.(type) {
-		case *frontend.IndexExpr:
-			if e != nil && hashLookupExprPath(e.Index) == indexName {
-				if base := hashLookupExprPath(e.Base); base != "" {
-					bases[base] = true
-				}
-			}
-			if e != nil {
-				walkExpr(e.Base)
-				walkExpr(e.Index)
-			}
-		case *frontend.BinaryExpr:
-			if e != nil {
-				walkExpr(e.Left)
-				walkExpr(e.Right)
-			}
-		case *frontend.UnaryExpr:
-			if e != nil {
-				walkExpr(e.X)
-			}
-		case *frontend.CallExpr:
-			if e != nil {
-				for _, arg := range e.Args {
-					walkExpr(arg)
-				}
-			}
-		case *frontend.FieldAccessExpr:
-			if e != nil {
-				walkExpr(e.Base)
-			}
-		case *frontend.StructLitExpr:
-			if e != nil {
-				for _, field := range e.Fields {
-					walkExpr(field.Value)
-				}
-			}
-		case *frontend.MatchExpr:
-			if e != nil {
-				walkExpr(e.Value)
-				for _, c := range e.Cases {
-					walkExpr(c.Guard)
-					walkExpr(c.Value)
-				}
-			}
-		case *frontend.CatchExpr:
-			if e != nil {
-				walkExpr(e.Call)
-				for _, c := range e.Cases {
-					walkExpr(c.Guard)
-					walkExpr(c.Value)
-				}
-			}
-		case *frontend.TryExpr:
-			if e != nil {
-				walkExpr(e.X)
-			}
-		case *frontend.AwaitExpr:
-			if e != nil {
-				walkExpr(e.X)
-			}
-		}
-	}
-	walkStmt = func(stmt frontend.Stmt) {
-		switch s := stmt.(type) {
-		case *frontend.LetStmt:
-			walkExpr(s.Value)
-		case *frontend.AssignStmt:
-			walkExpr(s.Target)
-			walkExpr(s.Value)
-		case *frontend.ReturnStmt:
-			walkExpr(s.Value)
-		case *frontend.ThrowStmt:
-			walkExpr(s.Value)
-		case *frontend.PrintStmt:
-			walkExpr(s.Value)
-		case *frontend.DropStmt:
-			walkExpr(s.Value)
-		case *frontend.ExprStmt:
-			walkExpr(s.Expr)
-		case *frontend.IfStmt:
-			walkExpr(s.Cond)
-			for _, nested := range s.Then {
-				walkStmt(nested)
-			}
-			for _, nested := range s.Else {
-				walkStmt(nested)
-			}
-		case *frontend.WhileStmt:
-			walkExpr(s.Cond)
-			for _, nested := range s.Body {
-				walkStmt(nested)
-			}
-		case *frontend.ForRangeStmt:
-			walkExpr(s.Start)
-			walkExpr(s.End)
-			walkExpr(s.Iterable)
-			for _, nested := range s.Body {
-				walkStmt(nested)
-			}
-		case *frontend.MatchStmt:
-			walkExpr(s.Value)
-			for _, c := range s.Cases {
-				walkExpr(c.Guard)
-				for _, nested := range c.Body {
-					walkStmt(nested)
-				}
-			}
-		case *frontend.UnsafeStmt:
-			for _, nested := range s.Body {
-				walkStmt(nested)
-			}
-		case *frontend.DeferStmt:
-			for _, nested := range s.Body {
-				walkStmt(nested)
-			}
-		case *frontend.IslandStmt:
-			walkExpr(s.Size)
-			for _, nested := range s.Body {
-				walkStmt(nested)
-			}
-		}
-	}
-	for _, stmt := range stmts {
-		walkStmt(stmt)
-	}
-	return bases
-}
-
-func hashLookupExprPath(expr frontend.Expr) string {
-	switch e := expr.(type) {
-	case *frontend.IdentExpr:
-		if e == nil {
-			return ""
-		}
-		return e.Name
-	case *frontend.FieldAccessExpr:
-		if e == nil {
-			return ""
-		}
-		base := hashLookupExprPath(e.Base)
-		if base == "" || e.Field == "" {
-			return ""
-		}
-		return base + "." + e.Field
-	default:
-		return ""
-	}
-}
-
-func hashLookupIsZeroLiteral(expr frontend.Expr) bool {
+func isZeroIntegerLiteral(expr frontend.Expr) bool {
 	num, ok := expr.(*frontend.NumberExpr)
 	value, exact := frontendNumberExprInt64(num)
 	return ok && num != nil && exact && value == 0
@@ -818,32 +292,6 @@ func frontendNumberExprInt64(expr *frontend.NumberExpr) (int64, bool) {
 		return 0, false
 	}
 	return int64(expr.Literal.MagnitudeU64), true
-}
-
-func cloneStringMapLocal(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-	for key, value := range in {
-		out[key] = value
-	}
-	return out
-}
-
-func intersectStringMapValues(
-	left map[string]string,
-	right map[string]string,
-) map[string]string {
-	out := map[string]string{}
-	keys := make([]string, 0, len(left))
-	for key := range left {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if value, ok := right[key]; ok && value == left[key] {
-			out[key] = value
-		}
-	}
-	return out
 }
 
 type HelperSummaryStore struct {
@@ -1082,6 +530,9 @@ func CollectHelperOffsetProofs(
 	}
 	candidates := map[string]helperOffsetCandidate{}
 	for _, fn := range checked.Funcs {
+		if !privateRangeHelper(checked, fn) {
+			continue
+		}
 		if candidate, ok := helperOffsetCalleeCandidate(fn); ok {
 			candidates[fn.Name] = candidate
 		}
@@ -1091,17 +542,48 @@ func CollectHelperOffsetProofs(
 	}
 	calls := map[string][]helperOffsetCall{}
 	unsafeCallee := map[string]bool{}
+	resolve := sourceCallResolver(checked.FuncSigs)
+	interested := func(name string) bool {
+		_, ok := candidates[name]
+		return ok
+	}
+	writeElementsOnly := func(name string, index int) bool {
+		candidate, ok := candidates[name]
+		return ok && candidate.ParamIndex == index
+	}
 	for _, fn := range checked.Funcs {
+		if fn.Decl == nil {
+			continue
+		}
+		facts := callerLengthFacts{
+			resolve: resolve, fn: fn, signatures: checked.FuncSigs,
+			globals: checked.GlobalsByModule[fn.Module], writeElementsOnly: writeElementsOnly,
+		}
+		if !facts.collect(interested, unsafeCallee) {
+			return nil
+		}
+		if len(facts.calls) == 0 {
+			continue
+		}
+		byCall := make(map[*frontend.CallExpr]int, len(facts.calls))
+		for _, site := range facts.calls {
+			byCall[site.expr] = site.top
+		}
 		collector := helperOffsetCallCollector{
 			fn:         fn,
 			candidates: candidates,
-			allocLen:   map[string]int64{},
+			facts:      &facts,
+			notVisited: byCall,
 			consts:     map[string]int64{},
 			calls:      calls,
 			unsafe:     unsafeCallee,
 		}
 		collector.walkStatements(fn.Decl.Body)
+		for missed := range collector.notVisited {
+			unsafeCallee[resolve(fn, missed.Name, missed.At)] = true
+		}
 	}
+	invalidateGlobalReferences(checked, resolve, interested, unsafeCallee)
 	out := map[string]HelperOffsetProof{}
 	for callee, candidate := range candidates {
 		callSites := calls[callee]
@@ -1174,9 +656,6 @@ func helperOffsetCalleeCandidate(
 	if fn.Decl == nil || len(fn.Decl.Params) == 0 {
 		return helperOffsetCandidate{}, false
 	}
-	if fn.Module != "p25.postgresql_single_multiple_update" {
-		return helperOffsetCandidate{}, false
-	}
 	sliceParams := map[string]int{}
 	offsetParams := map[string]int{}
 	for i, param := range fn.Decl.Params {
@@ -1199,7 +678,26 @@ func helperOffsetCalleeCandidate(
 		offsetParams: offsetParams,
 		safe:         true,
 	}
-	scanner.walkStatements(fn.Decl.Body)
+	for i, stmt := range fn.Decl.Body {
+		switch s := stmt.(type) {
+		case *frontend.LetStmt:
+			scanner.walkExpr(s.Value)
+		case *frontend.AssignStmt:
+			index, ok := s.Target.(*frontend.IndexExpr)
+			if !ok || s.CompoundValue != nil {
+				return helperOffsetCandidate{}, false
+			}
+			scanner.recordIndexAccess(index, "index_store", s.At)
+			scanner.walkExpr(s.Value)
+		case *frontend.ReturnStmt:
+			if i != len(fn.Decl.Body)-1 {
+				return helperOffsetCandidate{}, false
+			}
+			scanner.walkExpr(s.Value)
+		default:
+			return helperOffsetCandidate{}, false
+		}
+	}
 	if !scanner.safe || scanner.paramName == "" || scanner.offsetParamName == "" ||
 		len(scanner.accesses) == 0 {
 		return helperOffsetCandidate{}, false
@@ -1214,6 +712,12 @@ func helperOffsetCalleeCandidate(
 		}
 		return scanner.accesses[i].Delta < scanner.accesses[j].Delta
 	})
+	var returnDelta int64
+	var hasReturnDelta bool
+	if last, ok := fn.Decl.Body[len(fn.Decl.Body)-1].(*frontend.ReturnStmt); ok &&
+		fn.ReturnType == "i32" {
+		returnDelta, hasReturnDelta = helperOffsetReturnDelta(last.Value, scanner.offsetParamName)
+	}
 	return helperOffsetCandidate{
 		Module:           fn.Module,
 		ParamName:        scanner.paramName,
@@ -1222,8 +726,8 @@ func helperOffsetCalleeCandidate(
 		OffsetParamIndex: offsetParams[scanner.offsetParamName],
 		Accesses:         scanner.accesses,
 		MaxDelta:         scanner.maxDelta,
-		ReturnDelta:      scanner.returnDelta,
-		HasReturnDelta:   scanner.hasReturnDelta,
+		ReturnDelta:      returnDelta,
+		HasReturnDelta:   hasReturnDelta,
 	}, true
 }
 
@@ -1234,83 +738,7 @@ type helperOffsetCalleeScanner struct {
 	offsetParamName string
 	accesses        []HelperOffsetAccess
 	maxDelta        int64
-	returnDelta     int64
-	hasReturnDelta  bool
 	safe            bool
-}
-
-func (s *helperOffsetCalleeScanner) walkStatements(stmts []frontend.Stmt) {
-	for _, stmt := range stmts {
-		if !s.safe {
-			return
-		}
-		s.walkStatement(stmt)
-	}
-}
-
-func (s *helperOffsetCalleeScanner) walkStatement(stmt frontend.Stmt) {
-	switch st := stmt.(type) {
-	case *frontend.LetStmt:
-		s.walkExpr(st.Value)
-	case *frontend.AssignStmt:
-		if idx, ok := st.Target.(*frontend.IndexExpr); ok && idx != nil {
-			s.recordIndexAccess(idx, "index_store", st.At)
-			s.walkExpr(st.Value)
-			return
-		}
-		s.walkExpr(st.Target)
-		s.walkExpr(st.Value)
-	case *frontend.ReturnStmt:
-		s.walkExpr(st.Value)
-		if s.offsetParamName != "" {
-			if delta, ok := helperOffsetReturnDelta(st.Value, s.offsetParamName); ok {
-				if s.hasReturnDelta && s.returnDelta != delta {
-					s.safe = false
-					return
-				}
-				s.returnDelta = delta
-				s.hasReturnDelta = true
-			}
-		}
-	case *frontend.ThrowStmt:
-		s.walkExpr(st.Value)
-	case *frontend.PrintStmt:
-		s.walkExpr(st.Value)
-	case *frontend.DropStmt:
-		s.walkExpr(st.Value)
-	case *frontend.ExprStmt:
-		s.walkExpr(st.Expr)
-	case *frontend.IfStmt:
-		s.walkExpr(st.Cond)
-		s.walkStatements(st.Then)
-		s.walkStatements(st.Else)
-	case *frontend.IfLetStmt:
-		s.walkExpr(st.Value)
-		s.walkExpr(st.Pattern)
-		s.walkStatements(st.Then)
-		s.walkStatements(st.Else)
-	case *frontend.WhileStmt:
-		s.walkExpr(st.Cond)
-		s.walkStatements(st.Body)
-	case *frontend.ForRangeStmt:
-		s.walkExpr(st.Start)
-		s.walkExpr(st.End)
-		s.walkExpr(st.Iterable)
-		s.walkStatements(st.Body)
-	case *frontend.MatchStmt:
-		s.walkExpr(st.Value)
-		for _, c := range st.Cases {
-			s.walkExpr(c.Guard)
-			s.walkStatements(c.Body)
-		}
-	case *frontend.UnsafeStmt:
-		s.safe = false
-	case *frontend.DeferStmt:
-		s.walkStatements(st.Body)
-	case *frontend.IslandStmt:
-		s.walkExpr(st.Size)
-		s.walkStatements(st.Body)
-	}
 }
 
 func (s *helperOffsetCalleeScanner) walkExpr(expr frontend.Expr) {
@@ -1321,49 +749,21 @@ func (s *helperOffsetCalleeScanner) walkExpr(expr frontend.Expr) {
 	case *frontend.IndexExpr:
 		s.recordIndexAccess(e, "index_load", e.Pos())
 	case *frontend.CallExpr:
-		for _, arg := range e.Args {
-			s.walkExpr(arg)
+		if e.Name != frontend.CastCall || len(e.Args) != 1 {
+			s.safe = false
+			return
 		}
+		s.walkExpr(e.Args[0])
 	case *frontend.BinaryExpr:
 		s.walkExpr(e.Left)
 		s.walkExpr(e.Right)
 	case *frontend.UnaryExpr:
 		s.walkExpr(e.X)
-	case *frontend.FieldAccessExpr:
-		if path := helperSummaryExprPath(e); path != "" {
-			if _, ok := s.sliceParams[path]; ok {
-				s.safe = false
-				return
-			}
-		}
-		s.walkExpr(e.Base)
 	case *frontend.IdentExpr:
-		if e != nil {
-			if _, ok := s.sliceParams[e.Name]; ok {
-				s.safe = false
-			}
-		}
-	case *frontend.StructLitExpr:
-		for _, field := range e.Fields {
-			s.walkExpr(field.Value)
-		}
-	case *frontend.MatchExpr:
-		s.walkExpr(e.Value)
-		for _, c := range e.Cases {
-			s.walkExpr(c.Guard)
-			s.walkExpr(c.Value)
-		}
-	case *frontend.CatchExpr:
-		s.walkExpr(e.Call)
-		for _, c := range e.Cases {
-			s.walkExpr(c.Guard)
-			s.walkExpr(c.Value)
-		}
-	case *frontend.TryExpr:
-		s.walkExpr(e.X)
-	case *frontend.AwaitExpr:
-		s.walkExpr(e.X)
-	case *frontend.ClosureExpr:
+		_, escapes := s.sliceParams[e.Name]
+		s.safe = !escapes
+	case *frontend.NumberExpr, *frontend.BoolLitExpr, *frontend.UnitExpr:
+	default:
 		s.safe = false
 	}
 }
@@ -1410,7 +810,8 @@ func (s *helperOffsetCalleeScanner) recordIndexAccess(
 type helperOffsetCallCollector struct {
 	fn         semantics.CheckedFunc
 	candidates map[string]helperOffsetCandidate
-	allocLen   map[string]int64
+	facts      *callerLengthFacts
+	notVisited map[*frontend.CallExpr]int
 	consts     map[string]int64
 	calls      map[string][]helperOffsetCall
 	unsafe     map[string]bool
@@ -1418,202 +819,132 @@ type helperOffsetCallCollector struct {
 
 func (c *helperOffsetCallCollector) walkStatements(stmts []frontend.Stmt) {
 	for _, stmt := range stmts {
-		c.walkStatement(stmt)
-	}
-}
-
-func (c *helperOffsetCallCollector) walkStatement(stmt frontend.Stmt) {
-	switch st := stmt.(type) {
-	case *frontend.LetStmt:
-		c.walkExpr(st.Value)
-		c.rememberLocalFacts(st.Name, st.Value)
-	case *frontend.AssignStmt:
-		c.walkExpr(st.Value)
-		c.walkExpr(st.Target)
-		if id, ok := st.Target.(*frontend.IdentExpr); ok && id != nil {
-			c.rememberLocalFacts(id.Name, st.Value)
-		}
-	case *frontend.ReturnStmt:
-		c.walkExpr(st.Value)
-	case *frontend.ThrowStmt:
-		c.walkExpr(st.Value)
-	case *frontend.PrintStmt:
-		c.walkExpr(st.Value)
-	case *frontend.DropStmt:
-		c.walkExpr(st.Value)
-	case *frontend.ExprStmt:
-		c.walkExpr(st.Expr)
-	case *frontend.IfStmt:
-		c.walkExpr(st.Cond)
-		thenState := *c
-		thenState.allocLen = cloneInt64MapLocal(c.allocLen)
-		thenState.consts = cloneInt64MapLocal(c.consts)
-		thenState.walkStatements(st.Then)
-		elseState := *c
-		elseState.allocLen = cloneInt64MapLocal(c.allocLen)
-		elseState.consts = cloneInt64MapLocal(c.consts)
-		elseState.walkStatements(st.Else)
-		c.allocLen = intersectInt64MapValues(thenState.allocLen, elseState.allocLen)
-		c.consts = intersectInt64MapValues(thenState.consts, elseState.consts)
-	case *frontend.IfLetStmt:
-		c.walkExpr(st.Value)
-		c.walkExpr(st.Pattern)
-		thenState := *c
-		thenState.allocLen = cloneInt64MapLocal(c.allocLen)
-		thenState.consts = cloneInt64MapLocal(c.consts)
-		thenState.walkStatements(st.Then)
-		elseState := *c
-		elseState.allocLen = cloneInt64MapLocal(c.allocLen)
-		elseState.consts = cloneInt64MapLocal(c.consts)
-		elseState.walkStatements(st.Else)
-	case *frontend.WhileStmt:
-		c.walkExpr(st.Cond)
-		bodyState := *c
-		bodyState.allocLen = cloneInt64MapLocal(c.allocLen)
-		bodyState.consts = cloneInt64MapLocal(c.consts)
-		bodyState.walkStatements(st.Body)
-	case *frontend.ForRangeStmt:
-		c.walkExpr(st.Start)
-		c.walkExpr(st.End)
-		c.walkExpr(st.Iterable)
-		bodyState := *c
-		bodyState.allocLen = cloneInt64MapLocal(c.allocLen)
-		bodyState.consts = cloneInt64MapLocal(c.consts)
-		bodyState.walkStatements(st.Body)
-	case *frontend.MatchStmt:
-		c.walkExpr(st.Value)
-		for _, mc := range st.Cases {
-			c.walkExpr(mc.Guard)
-			branch := *c
-			branch.allocLen = cloneInt64MapLocal(c.allocLen)
-			branch.consts = cloneInt64MapLocal(c.consts)
-			branch.walkStatements(mc.Body)
-		}
-	case *frontend.UnsafeStmt:
-		nested := *c
-		nested.allocLen = cloneInt64MapLocal(c.allocLen)
-		nested.consts = cloneInt64MapLocal(c.consts)
-		nested.walkStatements(st.Body)
-	case *frontend.DeferStmt:
-		nested := *c
-		nested.allocLen = cloneInt64MapLocal(c.allocLen)
-		nested.consts = cloneInt64MapLocal(c.consts)
-		nested.walkStatements(st.Body)
-	case *frontend.IslandStmt:
-		c.walkExpr(st.Size)
-		nested := *c
-		nested.allocLen = cloneInt64MapLocal(c.allocLen)
-		nested.consts = cloneInt64MapLocal(c.consts)
-		nested.walkStatements(st.Body)
-	}
-}
-
-func (c *helperOffsetCallCollector) walkExpr(expr frontend.Expr) {
-	if expr == nil {
-		return
-	}
-	switch e := expr.(type) {
-	case *frontend.CallExpr:
-		c.recordCall(e)
-		for _, arg := range e.Args {
-			c.walkExpr(arg)
-		}
-	case *frontend.BinaryExpr:
-		c.walkExpr(e.Left)
-		c.walkExpr(e.Right)
-	case *frontend.UnaryExpr:
-		c.walkExpr(e.X)
-	case *frontend.FieldAccessExpr:
-		c.walkExpr(e.Base)
-	case *frontend.IndexExpr:
-		c.walkExpr(e.Base)
-		c.walkExpr(e.Index)
-	case *frontend.StructLitExpr:
-		for _, field := range e.Fields {
-			c.walkExpr(field.Value)
-		}
-	case *frontend.MatchExpr:
-		c.walkExpr(e.Value)
-		for _, mc := range e.Cases {
-			c.walkExpr(mc.Guard)
-			c.walkExpr(mc.Value)
-		}
-	case *frontend.CatchExpr:
-		c.walkExpr(e.Call)
-		for _, mc := range e.Cases {
-			c.walkExpr(mc.Guard)
-			c.walkExpr(mc.Value)
-		}
-	case *frontend.TryExpr:
-		c.walkExpr(e.X)
-	case *frontend.AwaitExpr:
-		c.walkExpr(e.X)
-	case *frontend.ClosureExpr:
-		if e.Decl != nil {
-			for _, stmt := range e.Decl.Body {
-				c.walkStatement(stmt)
+		switch s := stmt.(type) {
+		case *frontend.LetStmt:
+			c.walkExpr(s.Value)
+			c.remember(s.Name, s.Value)
+		case *frontend.AssignStmt:
+			c.walkExpr(s.Target, s.Value, s.CompoundValue)
+			if name := localName(s.Target); name != "" {
+				if s.CompoundValue != nil {
+					delete(c.consts, name)
+				} else {
+					c.remember(name, s.Value)
+				}
 			}
+		case *frontend.IfStmt:
+			c.walkExpr(s.Cond)
+			c.branches(s.Then, s.Else)
+		case *frontend.IfLetStmt:
+			c.walkExpr(s.Value)
+			c.branches(s.Then, s.Else)
+		case *frontend.WhileStmt:
+			c.withoutMutableValues()
+			c.walkExpr(s.Cond)
+			nested := c.branch()
+			nested.walkStatements(s.Body)
+		case *frontend.ForRangeStmt:
+			c.withoutMutableValues()
+			c.walkExpr(s.Start, s.End, s.Iterable)
+			nested := c.branch()
+			nested.walkStatements(s.Body)
+		case *frontend.MatchStmt:
+			c.walkExpr(s.Value)
+			for _, arm := range s.Cases {
+				nested := c.branch()
+				nested.walkExpr(arm.Guard)
+				nested.walkStatements(arm.Body)
+			}
+			c.withoutMutableValues()
+		case *frontend.DeferStmt:
+			nested := c.branch()
+			nested.withoutMutableValues()
+			nested.walkStatements(s.Body)
+		case *frontend.IslandStmt:
+			c.walkExpr(s.Size)
+			c.walkStatements(s.Body)
+		case *frontend.UnsafeStmt:
+			// The closed-call scan invalidates any proof that depends on this caller.
+		case *frontend.ReturnStmt, *frontend.ThrowStmt, *frontend.PrintStmt,
+			*frontend.ExprStmt, *frontend.ExpectStmt, *frontend.DropStmt, *frontend.FreeStmt:
+			v := sourceVisitor{expr: c.observe}
+			v.statement(stmt)
 		}
 	}
+}
+
+func (c *helperOffsetCallCollector) branch() helperOffsetCallCollector {
+	nested := *c
+	nested.consts = cloneInt64MapLocal(c.consts)
+	return nested
+}
+
+func (c *helperOffsetCallCollector) branches(then, otherwise []frontend.Stmt) {
+	left, right := c.branch(), c.branch()
+	left.walkStatements(then)
+	right.walkStatements(otherwise)
+	c.consts = intersectInt64MapValues(left.consts, right.consts)
+}
+
+func (c *helperOffsetCallCollector) withoutMutableValues() {
+	for name := range c.consts {
+		if c.facts.written[name] {
+			delete(c.consts, name)
+		}
+	}
+}
+
+func (c *helperOffsetCallCollector) walkExpr(exprs ...frontend.Expr) {
+	v := sourceVisitor{expr: c.observe}
+	v.expressions(exprs...)
+}
+
+func (c *helperOffsetCallCollector) observe(expr frontend.Expr) bool {
+	if _, closure := expr.(*frontend.ClosureExpr); closure {
+		return false // Its captured constants belong to a different frame.
+	}
+	if call, ok := expr.(*frontend.CallExpr); ok {
+		c.recordCall(call)
+	}
+	return true
 }
 
 func (c *helperOffsetCallCollector) recordCall(call *frontend.CallExpr) {
-	callee := helperSummaryResolvedCallName(c.fn.Module, call)
-	candidate, ok := c.candidates[callee]
-	if !ok {
+	top, seen := c.notVisited[call]
+	if !seen {
 		return
 	}
-	if c.fn.Module == "" || !strings.HasPrefix(callee, c.fn.Module+".") {
+	delete(c.notVisited, call)
+	callee := c.facts.resolve(c.fn, call.Name, call.At)
+	candidate := c.candidates[callee]
+	if c.fn.Module != candidate.Module || c.facts.unsafe ||
+		candidate.ParamIndex >= len(call.Args) || candidate.OffsetParamIndex >= len(call.Args) {
 		c.unsafe[callee] = true
 		return
 	}
-	if candidate.ParamIndex < 0 || candidate.ParamIndex >= len(call.Args) ||
-		candidate.OffsetParamIndex < 0 || candidate.OffsetParamIndex >= len(call.Args) {
-		c.unsafe[callee] = true
-		return
-	}
-	actual := helperSummaryExprPath(call.Args[candidate.ParamIndex])
-	length, lengthOK := c.allocLen[actual]
-	actualOffset, offsetOK := c.constArgValue(call.Args[candidate.OffsetParamIndex])
-	maxIndex, addOK := checkedAddInt64(actualOffset, candidate.MaxDelta)
-	if actual == "" || !lengthOK || !offsetOK || !addOK || actualOffset < 0 ||
-		maxIndex < 0 ||
-		maxIndex >= length {
+	actual := localName(call.Args[candidate.ParamIndex])
+	actualAt, declared := c.facts.declarations[actual]
+	length, lengthOK := helperSummaryAllocationLen(c.facts.allocated[actual])
+	offset, offsetOK := c.constArgValue(call.Args[candidate.OffsetParamIndex])
+	maxIndex, addOK := checkedAddInt64(offset, candidate.MaxDelta)
+	if !declared || actualAt >= top || c.facts.written[actual] || !lengthOK ||
+		length > maxSignedI32 || !offsetOK || !addOK || offset < 0 || maxIndex >= length {
 		c.unsafe[callee] = true
 		return
 	}
 	c.calls[callee] = append(c.calls[callee], helperOffsetCall{
-		Caller:       c.fn.Name,
-		ActualName:   actual,
-		Length:       length,
-		ActualOffset: actualOffset,
+		Caller: c.fn.Name, ActualName: actual, Length: length, ActualOffset: offset,
 	})
 }
 
-func (c *helperOffsetCallCollector) rememberLocalFacts(
-	name string,
-	expr frontend.Expr,
-) {
-	if name == "" {
-		return
-	}
-	if length, ok := helperSummaryAllocationLen(expr); ok {
-		c.allocLen[name] = length
-	} else if source := helperSummaryExprPath(expr); source != "" {
-		if length, ok := c.allocLen[source]; ok {
-			c.allocLen[name] = length
-		} else {
-			delete(c.allocLen, name)
+const maxSignedI32 = int64(1<<31 - 1)
+
+func (c *helperOffsetCallCollector) remember(name string, expr frontend.Expr) {
+	if !c.facts.exposed[name] && rangeI32(c.fn.Locals[name]) {
+		if value, ok := c.callReturnConst(expr); ok {
+			c.consts[name] = value
+			return
 		}
-	} else {
-		delete(c.allocLen, name)
-	}
-	if value, ok := c.callReturnConst(expr); ok {
-		c.consts[name] = value
-		return
-	}
-	info, infoOK := c.fn.Locals[name]
-	if infoOK && !info.Mutable {
 		if value, ok := c.constArgValue(expr); ok {
 			c.consts[name] = value
 			return
@@ -1624,12 +955,12 @@ func (c *helperOffsetCallCollector) rememberLocalFacts(
 
 func (c *helperOffsetCallCollector) callReturnConst(expr frontend.Expr) (int64, bool) {
 	call, ok := expr.(*frontend.CallExpr)
-	if !ok || call == nil {
+	if !ok || c.facts.possiblyIndirect(call) {
 		return 0, false
 	}
-	callee := helperSummaryResolvedCallName(c.fn.Module, call)
+	callee := c.facts.resolve(c.fn, call.Name, call.At)
 	candidate, ok := c.candidates[callee]
-	if !ok || !candidate.HasReturnDelta || candidate.OffsetParamIndex < 0 ||
+	if !ok || candidate.Module != c.fn.Module || !candidate.HasReturnDelta ||
 		candidate.OffsetParamIndex >= len(call.Args) {
 		return 0, false
 	}
@@ -1637,5 +968,5 @@ func (c *helperOffsetCallCollector) callReturnConst(expr frontend.Expr) (int64, 
 	if !ok {
 		return 0, false
 	}
-	return checkedAddInt64(actualOffset, candidate.ReturnDelta)
+	return addI32(actualOffset, candidate.ReturnDelta)
 }

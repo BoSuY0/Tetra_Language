@@ -15,6 +15,8 @@ type frame struct {
 	sig               Signature
 	local, spill, phi int
 	save, bytes       int
+	outgoingResults   int
+	returnAddress     int
 	blockOffsets      []int
 	edges             []blockBranch
 }
@@ -22,8 +24,20 @@ type frame struct {
 type blockBranch struct{ at, block int }
 
 func (f *frame) emit() error {
+	results := 0
 	for i := range f.body.Ops {
 		op := &f.body.Ops[i]
+		// A multi-register vector operation stages results until it has read
+		// every input. The allocator can reuse an input home for a result.
+		if op.Encoding.Kind == ir.IRVectorBinary {
+			v, err := ir.DecodeVectorBinary(op.Encoding)
+			if err != nil {
+				return err
+			}
+			if v.Lanes > neonLanes(v) {
+				results = max(results, v.Lanes)
+			}
+		}
 		if op.Encoding.Kind == ir.IRCall {
 			target, ok := f.p.functions[op.Encoding.Name]
 			if !ok {
@@ -34,11 +48,21 @@ func (f *frame) emit() error {
 			}
 			_, bytes := f.p.arguments(target.sig, len(op.Uses))
 			f.local = max(f.local, bytes)
+			if target.fn.ReturnSlots > 2 {
+				results = max(results, target.fn.ReturnSlots)
+			}
 		}
 	}
+	f.outgoingResults = f.local
+	f.local += results * 8
 	f.spill = f.local + f.body.Body.LocalSlots*8
 	f.phi = f.spill + f.homes.SpillSlots*8
 	f.save = f.phi + f.homes.PhiSlots*8
+	f.returnAddress = -1
+	if f.body.Body.ReturnSlots > 2 {
+		f.returnAddress = f.save
+		f.save += 8
+	}
 	f.bytes = (f.save + len(f.homes.Saved)*8 + 15) &^ 15
 	if f.bytes >= 32768 {
 		return fmt.Errorf("frame exceeds ARM64 scaled offset range")
@@ -104,6 +128,9 @@ func (f *frame) prologue() {
 	f.p.emit(0xa9bf7bfd) // stp x29, x30, [sp, #-16]!
 	f.p.addImmediate(29, sp, 0)
 	f.p.addImmediate(sp, sp, -f.bytes)
+	if f.returnAddress >= 0 {
+		f.p.loadStore(false, 8, 8, sp, f.returnAddress)
+	}
 	for i, saved := range f.homes.Saved {
 		reg := registerNumber(saved)
 		if saved[0] == 'v' {
@@ -131,7 +158,15 @@ func (f *frame) prologue() {
 }
 
 func (f *frame) ret(values []ssair.NativeValue) {
+	if f.returnAddress >= 0 {
+		f.p.loadStore(true, 8, 8, sp, f.returnAddress)
+	}
 	for i, value := range values {
+		if f.returnAddress >= 0 {
+			f.read(value, t0)
+			f.p.loadStore(false, 8, t0, 8, i*8)
+			continue
+		}
 		if i == 0 && f.sig.Result.Float() {
 			f.read(value, t0)
 			f.p.fmovToFP(0, t0, f.sig.Result.Bits() == 64)
@@ -222,10 +257,17 @@ func (f *frame) call(op *machine.NativeInstruction) {
 			}
 		}
 	}
+	if target.fn.ReturnSlots > 2 {
+		// A physical result buffer is separate from outgoing stack arguments.
+		f.p.addImmediate(8, sp, f.outgoingResults)
+	}
 	f.p.calls = append(f.p.calls, callSite{f.p.call(), op.Encoding.Name})
 	for i, value := range op.Defs {
 		reg := uint32(i)
-		if i == 0 && target.sig.Result.Float() {
+		if target.fn.ReturnSlots > 2 {
+			f.p.loadStore(true, 8, t0, sp, f.outgoingResults+i*8)
+			reg = t0
+		} else if i == 0 && target.sig.Result.Float() {
 			f.p.fmovFromFP(t0, 0, target.sig.Result.Bits() == 64)
 			reg = t0
 		}

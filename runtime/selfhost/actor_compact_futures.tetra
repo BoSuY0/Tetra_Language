@@ -1,0 +1,282 @@
+// These scheduler words are outside the stack, clock, and mail queues.
+const COMPACT_ARENA: i32 = 704
+const COMPACT_SERIAL: i32 = 712
+const COMPACT_HIGH_WATER: i32 = 720
+const COMPACT_FREE: i32 = 724
+const COMPACT_QUEUE: i32 = 728
+const COMPACT_TAIL: i32 = 732
+const COMPACT_LIVE: i32 = 736
+
+const COMPACT_SLOT_BITS: i32 = 18
+const COMPACT_CAPACITY: i32 = 1 << COMPACT_SLOT_BITS
+const COMPACT_ROW_BYTES: i32 = 128
+const COMPACT_ARENA_BYTES: i32 = COMPACT_ROW_BYTES * COMPACT_CAPACITY
+const COMPACT_TAG_SHIFT: i32 = 63
+const COMPACT_ENTRY: i32 = 8
+const COMPACT_OWNER: i32 = 16
+const COMPACT_SCOPE: i32 = 20
+const COMPACT_SCOPE_NEXT: i32 = 24
+const COMPACT_QUEUE_NEXT: i32 = 28
+const COMPACT_STATUS: i32 = 32
+const COMPACT_RESULTS: i32 = 36
+// The compiler writes the resume state and these payload words.
+const COMPACT_STATE: i32 = 40
+const COMPACT_DATA: i32 = 48
+const COMPACT_WORDS: i32 = (COMPACT_ROW_BYTES - COMPACT_DATA) / 8
+const COMPACT_QUEUED: i32 = 1
+const COMPACT_RUNNING: i32 = 2
+const COMPACT_READY: i32 = 3
+const COMPACT_CANCELED: i32 = 4
+const COMPACT_TURN_QUANTUM: i32 = 32
+
+// Compact future functions
+func compact_ticket(ticket: u64) -> bool:
+    return ticket >> COMPACT_TAG_SHIFT != 0u64
+
+func compact_row(scheduler: *mut u8, slot: i32) -> *mut u8
+uses link:
+    unsafe:
+        return read_address(scheduler, COMPACT_ARENA).offset(
+            ((slot - 1) * COMPACT_ROW_BYTES) as isize
+        )
+
+func compact_find(scheduler: *mut u8, owner: *mut u8, index: i32, ticket: u64) -> i32
+uses link:
+    let slot = (ticket & (COMPACT_CAPACITY - 1) as u64) as i32 + 1
+    if slot > read_field(scheduler, COMPACT_HIGH_WATER):
+        return 0
+    let row = compact_row(scheduler, slot)
+    let owner_id = read_field(row, COMPACT_OWNER) as u32
+    if read_frame_word(row, 0) != ticket || owner_id != actor_id(owner, index):
+        return 0
+    if read_field(row, COMPACT_SCOPE) != read_field(owner, SCOPE_SEQUENCE_OFFSET):
+        return 0
+    return slot
+
+func compact_terminal(row: *mut u8) -> bool
+uses link:
+    let status = read_field(row, COMPACT_STATUS)
+    return status == COMPACT_READY || status == COMPACT_CANCELED
+
+func compact_scope_clock(scheduler: *mut u8, owner: *mut u8) -> i32
+uses io, link:
+    // An owner without a local deadline or a parent cannot time out.
+    let untimed = read_field(owner, SCOPE_DEADLINE_OFFSET) < 0
+    if untimed && !has_frame(read_address(owner, FUTURE_FRAME_OFFSET)):
+        return read_field(scheduler, TIME_MS_OFFSET)
+    return refresh_scope_clock(scheduler)
+
+func waiting_on_untimed_compact_root(table: *mut u8, count: i32) -> bool
+uses link:
+    if count != 1 || read_field(table, STATUS_OFFSET) != STATUS_WAITING:
+        return false
+    if read_field(table, SCOPE_DEADLINE_OFFSET) >= 0:
+        return false
+    let kind = read_field(table, WAIT_KIND_OFFSET)
+    return kind == WAIT_COMPACT_FUTURE || kind == WAIT_COMPACT_DRAIN || kind == WAIT_FUTURE_SELECT
+
+func run_compact_wait_batch(scheduler: *mut u8, table: *mut u8, count: i32) -> void
+uses io, link:
+    // The caller established one worker and one untimed, parked root actor.
+    let kind = read_field(table, WAIT_KIND_OFFSET)
+    if kind == WAIT_FUTURE_SELECT || read_field(table, WAKE_AT_OFFSET) != 0 ||
+       read_field(scheduler, NEAREST_WAKE_OFFSET) != NO_DEADLINE ||
+       read_field(scheduler, IO_WAITER_COUNT_OFFSET) != 0 ||
+       read_field(scheduler, ACTOR_NET_RELAY_OFFSET) != 0:
+        return
+    if waiting_task_ready(scheduler, table, table, count):
+        return
+    // The only actor is parked on this record. Compact turns cannot add
+    // actors or I/O work. Keep FIFO order and check the root again as soon
+    // as its record runs. Bound the batch to leave the turn lock regularly.
+    let target = read_field(table, WAIT_TARGET_OFFSET)
+    for _ in 0..<COMPACT_TURN_QUANTUM:
+        let next = read_field(scheduler, COMPACT_QUEUE)
+        if next == 0:
+            return
+        compact_run_turn(scheduler, table, false)
+        if next == target:
+            return
+
+func compact_enqueue(scheduler: *mut u8, row: *mut u8, slot: i32) -> void
+uses link:
+    let tail = read_field(scheduler, COMPACT_TAIL)
+    write_field(row, COMPACT_QUEUE_NEXT, 0)
+    write_field(row, COMPACT_STATUS, COMPACT_QUEUED)
+    if tail == 0:
+        write_field(scheduler, COMPACT_QUEUE, slot)
+    else:
+        write_field(compact_row(scheduler, tail), COMPACT_QUEUE_NEXT, slot)
+    write_field(scheduler, COMPACT_TAIL, slot)
+    write_field(scheduler, WORK_CHANGED_OFFSET, 1)
+
+func compact_allocate(scheduler: *mut u8) -> i32
+uses io, link:
+    if !has_frame(read_address(scheduler, COMPACT_ARENA)):
+        // Anonymous pages become resident only when a task first uses them.
+        let address = map_future_frame(COMPACT_ARENA_BYTES)
+        if address < 0i64:
+            return 0
+        write_address(scheduler, COMPACT_ARENA, address as usize)
+    let recycled = read_field(scheduler, COMPACT_FREE)
+    if recycled != 0:
+        let next = read_field(compact_row(scheduler, recycled), COMPACT_QUEUE_NEXT)
+        write_field(scheduler, COMPACT_FREE, next)
+        return recycled
+    let slot = read_field(scheduler, COMPACT_HIGH_WATER) + 1
+    if slot > COMPACT_CAPACITY:
+        return 0
+    write_field(scheduler, COMPACT_HIGH_WATER, slot)
+    return slot
+
+func compact_release(scheduler: *mut u8, row: *mut u8, slot: i32) -> void
+uses io, link:
+    write_frame_word(row, 0, 0u64)
+    write_field(row, COMPACT_STATUS, 0)
+    let next = read_field(scheduler, COMPACT_FREE)
+    write_field(row, COMPACT_QUEUE_NEXT, next)
+    write_field(scheduler, COMPACT_FREE, slot)
+    let live = read_field(scheduler, COMPACT_LIVE) - 1
+    if live == 0:
+        compact_unmap_arena(scheduler)
+    else:
+        write_field(scheduler, COMPACT_LIVE, live)
+
+func compact_unmap_arena(scheduler: *mut u8) -> void
+uses io, link:
+    unsafe:
+        let address = read_address(scheduler, COMPACT_ARENA) as usize
+        write_address(scheduler, COMPACT_ARENA, 0usize)
+        write_field(scheduler, COMPACT_FREE, 0)
+        write_field(scheduler, COMPACT_HIGH_WATER, 0)
+        write_field(scheduler, COMPACT_LIVE, 0)
+        // Keep the ticket serial. The next mapping must not recognize an old ticket.
+        unmap_future_frame(address, COMPACT_ARENA_BYTES)
+
+func release_exclusive_compact_scope(scheduler: *mut u8, owner: *mut u8) -> void
+uses io, link:
+    // With only the root actor and one worker, a scope with an empty compact
+    // queue owns every remaining record, and none is running concurrently.
+    if read_field(scheduler, ACTOR_COUNT_OFFSET) == 1 &&
+       read_field(scheduler, WORKER_COUNT_OFFSET) == 1 &&
+       read_field(scheduler, COMPACT_QUEUE) == 0:
+        write_field(owner, SCOPE_HEAD_OFFSET, 0)
+        compact_unmap_arena(scheduler)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+@export("__tetra_actor_compact_future_start_linux")
+func compact_future_start(scheduler: *mut u8, request: *mut u8, words: i32) -> u64
+uses io, link:
+    let index = read_field(scheduler, CURRENT_ACTOR_OFFSET)
+    let table = read_address(scheduler, 0)
+    let owner = actor_row(table, index)
+    let owner_id = read_frame_word(request, 0) as u32
+    let epoch = read_frame_word(request, -8) as u32
+    let scope = epoch as u64 << 32 | owner_id as u64
+    let now = compact_scope_clock(scheduler, owner)
+    if !valid_scope(owner, index, scope) || scope_reason(owner, now) != FUTURE_READY:
+        return 0u64
+    if parent_reason(table, owner, now) != FUTURE_READY:
+        return 0u64
+    let entry = read_frame_word(request, -16)
+    let arguments = read_frame_word(request, -24) as i32
+    let results = read_frame_word(request, -32) as i32
+    if entry == 0u64 || words < 1 || words > COMPACT_WORDS || arguments < 0 || results < 1:
+        return 0u64
+    if arguments > words || results > words:
+        return 0u64
+    let previous = read_frame_word(scheduler, COMPACT_SERIAL)
+    let max_serial = (1u64 << (COMPACT_TAG_SHIFT - COMPACT_SLOT_BITS)) - 1u64
+    if previous >= max_serial:
+        return 0u64
+    let slot = compact_allocate(scheduler)
+    if slot == 0:
+        return 0u64
+    let sequence = previous + 1u64
+    let ticket = 1u64 << COMPACT_TAG_SHIFT | sequence << COMPACT_SLOT_BITS | (slot - 1) as u64
+    write_frame_word(scheduler, COMPACT_SERIAL, sequence)
+    let row = compact_row(scheduler, slot)
+    write_frame_word(row, 0, ticket)
+    write_frame_word(row, COMPACT_ENTRY, entry)
+    write_field(row, COMPACT_OWNER, owner_id as i32)
+    write_field(row, COMPACT_SCOPE, epoch as i32)
+    write_field(row, COMPACT_SCOPE_NEXT, read_field(owner, SCOPE_HEAD_OFFSET))
+    write_field(row, COMPACT_RESULTS, results)
+    write_field(row, COMPACT_STATE, 0)
+    for word in 0..<arguments:
+        write_frame_word(row, COMPACT_DATA + word * 8, read_frame_word(request, -40 - word * 8))
+    let live = read_field(scheduler, COMPACT_LIVE)
+    write_field(scheduler, COMPACT_LIVE, live + 1)
+    write_field(owner, SCOPE_HEAD_OFFSET, -slot)
+    compact_enqueue(scheduler, row, slot)
+    return ticket
+
+func compact_run_turn(scheduler: *mut u8, table: *mut u8, worker_local: bool) -> void
+uses io, link:
+    let slot = read_field(scheduler, COMPACT_QUEUE)
+    let row = compact_row(scheduler, slot)
+    let next = read_field(row, COMPACT_QUEUE_NEXT)
+    write_field(scheduler, COMPACT_QUEUE, next)
+    if next == 0:
+        write_field(scheduler, COMPACT_TAIL, 0)
+    let owner_id = read_field(row, COMPACT_OWNER) as u32
+    let owner = actor_row(table, (owner_id >> 16) as i32)
+    let now = compact_scope_clock(scheduler, owner)
+    let reason = scope_reason(owner, now)
+    if reason != FUTURE_READY || parent_reason(table, owner, now) != FUTURE_READY:
+        write_field(row, COMPACT_STATUS, COMPACT_CANCELED)
+    else:
+        write_field(row, COMPACT_STATUS, COMPACT_RUNNING)
+        let entry = read_frame_word(row, COMPACT_ENTRY)
+        let active = read_field(scheduler, ACTIVE_COUNT_OFFSET)
+        write_field(scheduler, ACTIVE_COUNT_OFFSET, active + 1)
+        let allow_steal = worker_local && read_field(scheduler, WORKER_COUNT_OFFSET) > 1
+        if allow_steal:
+            // A running record cannot be returned to the free list.
+            release_turn_lock(scheduler)
+        var status = -1
+        unsafe:
+            status = resume_compact(entry, row)
+        if allow_steal:
+            acquire_turn_lock(scheduler)
+        let remaining = read_field(scheduler, ACTIVE_COUNT_OFFSET)
+        write_field(scheduler, ACTIVE_COUNT_OFFSET, remaining - 1)
+        if status == 0:
+            compact_enqueue(scheduler, row, slot)
+            return
+        if status != 1:
+            exit_process(70)
+        write_field(row, COMPACT_STATUS, COMPACT_READY)
+    write_field(scheduler, JOIN_DIRTY_OFFSET, 1)
+    write_field(scheduler, WORK_CHANGED_OFFSET, 1)
+
+func compact_wait(
+    scheduler: *mut u8,
+    table: *mut u8,
+    owner: *mut u8,
+    slot: i32,
+    destination: *mut u8,
+    slots: i32
+) -> i32
+uses io, link:
+    let row = compact_row(scheduler, slot)
+    if read_field(row, COMPACT_RESULTS) != slots:
+        return FUTURE_UNAVAILABLE
+    while true:
+        let now = compact_scope_clock(scheduler, owner)
+        let reason = scope_reason(owner, now)
+        if reason != FUTURE_READY:
+            return reason
+        let ancestor = parent_reason(table, owner, now)
+        if ancestor != FUTURE_READY:
+            return ancestor
+        let status = read_field(row, COMPACT_STATUS)
+        if status == COMPACT_CANCELED:
+            return FUTURE_CANCELED
+        if status == COMPACT_READY:
+            for word in 0..<slots:
+                let value = read_frame_word(row, COMPACT_DATA + word * 8)
+                write_frame_word(destination, 0 - word * 8, value)
+            return FUTURE_READY
+        suspend_for_future(owner, slot, WAIT_COMPACT_FUTURE)
+    return FUTURE_UNAVAILABLE

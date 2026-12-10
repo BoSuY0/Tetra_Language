@@ -962,8 +962,12 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 	if sig.ThrowsType != "" {
 		throws = " throws " + sig.ThrowsType
 	}
+	scope := ""
+	if sig.HasScopedIsland && sig.ReleaseContractLocal {
+		scope = " scoped_island"
+	}
 	return fmt.Sprintf(
-		"%s:%s(%s)->%s%s uses %s contract %s memory_call_abi %s logical_call_abi %s",
+		"%s:%s(%s)->%s%s uses %s contract %s memory_call_abi %s logical_call_abi %s%s",
 		prefix,
 		name,
 		strings.Join(params, ","),
@@ -973,6 +977,7 @@ func formatFuncSig(name string, sig semantics.FuncSig) string {
 		contractDigest,
 		callabi.MemoryCallABIContractDigestV3,
 		logicalCallABI,
+		scope,
 	)
 }
 

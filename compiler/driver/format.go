@@ -1475,6 +1475,9 @@ func formatTypeRefPresent(ref frontend.TypeRef) bool {
 }
 
 func formatTypeRef(ref frontend.TypeRef) string {
+	if name, vector := frontend.FormatVectorType(ref, formatTypeRef); vector {
+		return name
+	}
 	if name, grouped := frontend.FormatGroupedCollectionTypeV4(ref, formatTypeRef); grouped {
 		return name
 	}
@@ -1486,7 +1489,7 @@ func formatTypeRef(ref frontend.TypeRef) string {
 	case frontend.TypeRefOptional:
 		return formatTypeRef(*ref.Elem) + "?"
 	case frontend.TypeRefRawPointer:
-		return frontend.RawPointerPrefix(ref) + formatTypeRef(*ref.Elem)
+		return frontend.RawPointerTypeName(ref, formatTypeRef(*ref.Elem))
 	case frontend.TypeRefDynamic:
 		return "dyn " + formatTypeRef(*ref.Elem)
 	case frontend.TypeRefTuple:

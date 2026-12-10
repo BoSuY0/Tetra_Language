@@ -1,6 +1,8 @@
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 enum { side = 96, cells = side * side, chunk = 16384 };
@@ -101,6 +103,42 @@ static bool json_array(const uint8_t *p, size_t n, uint64_t *digest) {
         } else return false;
     }
     return state == 6;
+}
+
+static size_t request_length(void) {
+    static const char prefix[] = "POST /ingest HTTP/1.1\r\nHost: localhost\r\nContent-Length: ";
+    const size_t prefix_size = sizeof(prefix) - 1;
+    uint8_t header[sizeof(prefix) - 1 + 8];
+    if (!read_exact(header, sizeof(header)) || memcmp(header, prefix, prefix_size) != 0 ||
+        memcmp(header + prefix_size + 4, "\r\n\r\n", 4) != 0) return 0;
+    size_t length = 0;
+    for (size_t i = 0; i < 4; ++i) {
+        unsigned digit = (unsigned)header[prefix_size + i] - '0';
+        if (digit > 9) return 0;
+        length = length * 10 + digit;
+    }
+    return length;
+}
+
+static bool island_http(uint32_t repeats, uint64_t seed) {
+    static const char status[] = "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n";
+    const size_t prefix = sizeof(status) - 1;
+    uint8_t response[sizeof(status) - 1 + 8];
+    memcpy(response, status, prefix);
+    for (uint32_t i = 0; i < repeats; ++i) {
+        const size_t length = request_length();
+        if (length < 2) return false;
+        uint8_t *payload = malloc(length);
+        if (payload == NULL) return false;
+        uint64_t digest = seed;
+        bool ok = read_exact(payload, length) && json_array(payload, length, &digest);
+        free(payload);
+        if (!ok) return false;
+        for (int byte = 0; byte < 8; ++byte)
+            response[prefix + byte] = (uint8_t)(digest >> (byte * 8));
+        if (!write_all(response, sizeof(response))) return false;
+    }
+    return true;
 }
 
 static uint32_t mix(uint32_t key) {
@@ -215,29 +253,72 @@ static uint64_t hash_work(uint32_t repeats, uint32_t state) {
     return digest;
 }
 
-int main(void) {
+struct particle {
+    int32_t x, y, dx, dy;
+    uint64_t stamp;
+    uint8_t group;
+};
+
+static bool ecs(uint32_t repeats, uint32_t seed, uint64_t *digest) {
+    enum { count = 1000000 };
+    struct particle *particles = malloc(sizeof(*particles) * count);
+    if (!particles) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t key = seed + i * UINT32_C(2654435761);
+        particles[i] = (struct particle){
+            (int32_t)(key & 65535), (int32_t)(key >> 16),
+            (int32_t)(key & 7) - 3, (int32_t)((key >> 8) & 7) - 3,
+            (uint64_t)key << 32 | i, (uint8_t)(key >> 24),
+        };
+    }
+    for (uint32_t round = 0; round < repeats; ++round) {
+        for (size_t i = 0; i < count; ++i) {
+            struct particle *row = &particles[i];
+            row->x = (row->x + row->dx + (row->y & 7)) & 65535;
+            row->y = (row->y + row->dy + (row->x & 3)) & 65535;
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        struct particle row = particles[i];
+        uint64_t position = (uint64_t)row.x | (uint64_t)row.y << 16;
+        *digest = (*digest ^ (position + row.stamp)) * UINT64_C(1099511628211) + row.group;
+    }
+    free(particles);
+    return true;
+}
+
+static bool run(void) {
     uint8_t scratch[chunk];
-    if (!read_exact(scratch, 13)) return 2;
+    if (!read_exact(scratch, 13)) return false;
     uint32_t repeats = load32(scratch + 1);
     uint32_t seed = load32(scratch + 5);
     uint32_t length = load32(scratch + 9);
     uint64_t digest = seed;
-    if (scratch[0] == 6) return echo(scratch) ? 0 : 2;
-    if (repeats == 0 || repeats > INT32_MAX) return 2;
+    if (scratch[0] == 6) return echo(scratch);
+    if (repeats == 0 || repeats > INT32_MAX) return false;
+    if (scratch[0] == 7) return island_http(repeats, seed);
     switch (scratch[0]) {
     case 1: digest = matrix(repeats, seed); break;
     case 2:
-        if (length > chunk || !read_exact(scratch, length)) return 2;
+        if (length > chunk || !read_exact(scratch, length)) return false;
         for (uint32_t i = 0; i < repeats; ++i) {
             digest ^= i;
-            if (!json_array(scratch, length, &digest)) return 2;
+            if (!json_array(scratch, length, &digest)) return false;
         }
         break;
     case 3: digest = hash_table(repeats, seed); break;
     case 4: digest = sort_work(repeats, seed); break;
     case 5: digest = hash_work(repeats, seed); break;
-    default: return 2;
+    case 9:
+        if (length != 0 || !ecs(repeats, seed, &digest)) return false;
+        break;
+    default: return false;
     }
     for (int i = 0; i < 8; ++i) scratch[i] = (uint8_t)(digest >> (i * 8));
-    return write_all(scratch, 8) ? 0 : 2;
+    return write_all(scratch, 8);
+}
+
+int main(void) {
+    if (!run()) return 2;
+    return raise(SIGSTOP) == 0 ? 0 : 2;
 }

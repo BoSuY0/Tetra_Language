@@ -39,34 +39,11 @@ func scalarRegisterCallMaxArgs(kind scalarCallABIKind) int {
 	}
 }
 
-func emitMoveRaxToScalarCallArg(e *x64.Emitter, kind scalarCallABIKind, arg int) {
+func scalarCallArgumentRegister(kind scalarCallABIKind, arg int) byte {
 	if kind == scalarCallABIWin64 {
-		switch arg {
-		case 0:
-			e.MovRcxRax()
-		case 1:
-			e.MovRdxRax()
-		case 2:
-			e.MovR8Rax()
-		case 3:
-			e.MovR9Rax()
-		}
-		return
+		return [...]byte{1, 2, 8, 9}[arg]
 	}
-	switch arg {
-	case 0:
-		e.MovRdiRax()
-	case 1:
-		e.MovRsiRax()
-	case 2:
-		e.MovRdxRax()
-	case 3:
-		e.MovRcxRax()
-	case 4:
-		e.MovR8Rax()
-	case 5:
-		e.MovR9Rax()
-	}
+	return [...]byte{7, 6, 2, 1, 8, 9}[arg]
 }
 
 func emitScalarCallFramePrologue(e *x64.Emitter, kind scalarCallABIKind) {

@@ -73,7 +73,9 @@ func (l *lowerer) loadRawEnum(
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: base + slot, Pos: at})
 	}
 	err := l.visitRawEnumCases(info, layout, base, at, func(field semantics.StorageField) error {
-		if err := l.loadFromRaw(field.Type, ptr, offset+field.ByteOffset, at); err != nil {
+		if err := l.loadRawValue(
+			field.Type, ptr, offset+field.ByteOffset, layout.EncodingLocked, at,
+		); err != nil {
 			return err
 		}
 		fieldKinds := irScalarKindsForTypeV1(field.Type, l.types, make(map[string]bool))
@@ -112,7 +114,7 @@ func (l *lowerer) storeRawEnum(
 			l.reshapeStorageCarrier(kinds[in], kind, at)
 		}
 		base := l.saveStorageValue(field.Type, len(fieldKinds), at)
-		return l.storeToRaw(field.Type, ptr, offset+field.ByteOffset, base, at)
+		return l.storeRawValue(field.Type, ptr, offset+field.ByteOffset, base, layout.EncodingLocked, at)
 	})
 }
 

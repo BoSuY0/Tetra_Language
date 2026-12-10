@@ -53,6 +53,8 @@ type NativeInstruction struct {
 	MemoryIn, MemoryOut NativeValue
 	TailSelf            bool
 	Fallthrough         bool
+	// IndexCheckedBy is the one-based position of an earlier checked access in the block.
+	IndexCheckedBy int
 }
 
 func (fn *NativeFunction) Encoding(instr *NativeInstruction) *ir.IRInstr {
@@ -148,6 +150,8 @@ func nativeEffect(instr *ir.IRInstr) NativeEffect {
 			return EffectMayTrap
 		}
 		return EffectNone
+	case ir.IRVectorBinary:
+		return EffectNone
 	case ir.IRConstI32, ir.IRConstI64, ir.IRConstU32, ir.IRStrLit, ir.IRSymAddr, ir.IRLocalAddr,
 		ir.IRAddI32, ir.IRSubI32, ir.IRMulI32, ir.IRNegI32,
 		ir.IRAddI64, ir.IRSubI64, ir.IRMulI64, ir.IRNegI64,
@@ -168,6 +172,9 @@ func nativeEffect(instr *ir.IRInstr) NativeEffect {
 
 func nativeResultType(instr *ir.IRInstr, result int, fn *ir.IRFunc) Type {
 	switch instr.Kind {
+	case ir.IRVectorBinary:
+		info, _ := ir.DecodeVectorBinary(instr)
+		return Type(info.Kind.String())
 	case ir.IRScalar:
 		info, _ := ir.DecodeScalar(instr)
 		switch {
@@ -243,6 +250,10 @@ func VerifyNative(fn *NativeFunction) error {
 			}
 		}
 		for j, instr := range b.Instructions {
+			if instr.IndexCheckedBy != 0 && !fn.verifyIndexCheckReuse(b.Instructions, j) {
+				return fmt.Errorf("%s: invalid SSA bounds witness at %d", fn.Source.Body.Name,
+					instr.Source)
+			}
 			for _, v := range instr.Defs {
 				if !define(v, false, j+1) {
 					return fmt.Errorf("%s: invalid SSA definition of %d", fn.Source.Body.Name, v)

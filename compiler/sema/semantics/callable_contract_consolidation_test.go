@@ -12,7 +12,7 @@ import (
 )
 
 func TestCallableCaptureClassifierProductionCallSites(t *testing.T) {
-	root := filepath.Join("..", "..", "internal", "semantics")
+	const root = "."
 	matches, err := filepath.Glob(filepath.Join(root, "*.go"))
 	if err != nil {
 		t.Fatalf("glob semantics sources: %v", err)

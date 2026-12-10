@@ -195,6 +195,15 @@ func lowerOptionsForBuild(target string, opt BuildOptions) lower.Options {
 	out.CanonicalReleaseLowering = opt.MemoryRuntimeV2
 	out.AllowIsolatedLegacyIslandLowering = opt.MemoryRuntimeV2
 	out.SurfaceInspectorEnabled = opt.SurfaceInspectorEnabled || !opt.ReleaseOptimize
+	if opt.Optimization.Effective(opt.ReleaseOptimize).ReleasePasses() {
+		out.DirectBranchLowering = !opt.DebugInfo
+		out.DynamicDispatchLowering = !opt.DebugInfo
+		out.ScalarRecordLowering = !opt.DebugInfo
+		switch target {
+		case "linux-x64", "macos-arm64", "linux-arm64", "wasm32-web", "wasm32-wasi":
+			out.ColumnarArrayLowering = true
+		}
+	}
 	if opt.MemoryRuntimeV2 {
 		out.StackAllocationLowering = false
 		out.FunctionTempRegionLowering = false

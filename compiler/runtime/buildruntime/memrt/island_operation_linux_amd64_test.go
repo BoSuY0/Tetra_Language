@@ -16,7 +16,7 @@ import (
 // fixture code. These tests do not select or authorize a source consumer.
 func TestLinuxX64IslandOperationReset(t *testing.T) {
 	for _, debug := range []bool{false, true} {
-		for _, used := range []uint64{0, 1, 7, 8, 9, 31, 32, 33, 4097} {
+		for _, used := range []uint64{0, 1, 7, 8, 9, 31, 32, 33, 4097, 3*4096 + 17} {
 			t.Run(fmt.Sprintf("debug-%t-used-%d", debug, used), func(t *testing.T) {
 				f := newIslandOperationFixtureForTest(t)
 				f.run(func(e *x64.Emitter, relocs *[]tobj.Reloc, done *[]int) {
@@ -28,8 +28,14 @@ func TestLinuxX64IslandOperationReset(t *testing.T) {
 					e.MovEcxImm32(uint32(used))
 					e.MovEaxImm32(0x5a)
 					e.Emit(0xf3, 0xaa, 0xc6, 0x07, 0x6b)
+					if used >= 8192 {
+						islandOperationPageResidencyForTest(e, done, 65535, 1)
+					}
 					islandOperationCallForTest(e, relocs, true, 1<<16|65535, 0, 0)
 					islandOperationEqualForTest(e, done, 2<<16|65535, 61)
+					if used >= 8192 {
+						islandOperationPageResidencyForTest(e, done, 65535, 0)
+					}
 					for _, field := range []struct {
 						offset int32
 						want   uint64
@@ -74,6 +80,31 @@ func TestLinuxX64IslandOperationReset(t *testing.T) {
 			})
 		}
 	}
+}
+
+func islandOperationPageResidencyForTest(e *x64.Emitter, done *[]int, ordinal uint32, want byte) {
+	emitIslandDomainRowAddressForTest(e, ordinal)
+	e.MovRaxFromRdiDisp(48)
+	e.MovRdiRax()
+	e.AddRdiImm32(4096)
+	e.MovEsiImm32(4096)
+	// Use an aligned temporary byte below the caller's saved records.
+	e.SubRspImm32(16)
+	e.Emit(0x48, 0x89, 0xe2) // mov rdx, rsp
+	e.MovEaxImm32(27)        // mincore
+	e.Syscall()
+	e.TestRaxRax()
+	ok := e.JzRel32()
+	e.AddRspImm32(16)
+	emitLifecycleFailureForTest(e, 97, done)
+	patchRuntimeJumpForTest(e, ok)
+	e.Emit(0x0f, 0xb6, 0x04, 0x24) // movzx eax, byte [rsp]
+	e.AddRspImm32(16)
+	e.Emit(0x83, 0xe0, 1) // and eax, 1
+	e.CmpEaxImm32(int32(want))
+	resident := e.JzRel32()
+	emitLifecycleFailureForTest(e, 98, done)
+	patchRuntimeJumpForTest(e, resident)
 }
 
 func TestLinuxX64IslandOperationMake(t *testing.T) {

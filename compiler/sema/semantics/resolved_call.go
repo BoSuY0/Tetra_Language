@@ -34,9 +34,6 @@ func checkResolvedCall(
 		return checkCCall(e, call, sig.ParamTypes, sig.Effects, types, state, effects,
 			analysis, scalarCheck)
 	}
-	if err := checkNativeForeignTLSV9(resolved, e.At, state); err != nil {
-		return "", regionNone, err
-	}
 	if preserveDynamicCallName {
 		if err := rejectFunctionTypedOwnedAllocationSliceThrow(
 			sig.ThrowsType,
@@ -98,7 +95,7 @@ func checkResolvedCall(
 	}
 	if analysis != nil && !isBuiltin &&
 		sig.ReleaseLifecycleUnsupported != "" &&
-		!scopedIslandScalarCallBoundaryV12(sig, e) {
+		!scopedIslandCallBoundary(sig, e) {
 		mergeReleaseLifecycleUnsupported(
 			analysis,
 			sig.ReleaseLifecycleUnsupported,

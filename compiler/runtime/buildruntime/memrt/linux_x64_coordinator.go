@@ -1,6 +1,8 @@
 package memrt
 
 import (
+	"encoding/binary"
+
 	"tetra_language/compiler/codegen/backend/x64"
 	"tetra_language/compiler/runtime/runtimeabi"
 )
@@ -120,14 +122,16 @@ func emitMemoryRuntimeFreezeCoordinatorV1(ctx memoryRuntimeLifecycleEmitter) {
 	}
 	profile := ctx.regions.rdata[linuxX64MemoryLifecycleProfileOffset:]
 	profile = profile[:linuxX64MemoryLifecycleProfileBytes]
-	for _, offset := range []int{
-		linuxX64MemoryLifecycleProfileExpectedBoundMaskOffset,
-		linuxX64MemoryLifecycleProfileExpectedExternalMaskOffset,
-	} {
-		if profile[offset] != 0 || profile[offset+1] != 0 || profile[offset+2] != 0 ||
-			profile[offset+3] != 0 {
-			panic("standalone profile must expect no bound or external owner class")
-		}
+	var boundMask uint32
+	if ctx.hostedIsland {
+		boundMask = linuxX64MemoryIslandOwnerClassBit
+	}
+	const boundOffset = linuxX64MemoryLifecycleProfileExpectedBoundMaskOffset
+	const externalOffset = linuxX64MemoryLifecycleProfileExpectedExternalMaskOffset
+	bound := binary.LittleEndian.Uint32(profile[boundOffset:])
+	external := binary.LittleEndian.Uint32(profile[externalOffset:])
+	if bound != boundMask || external != 0 {
+		panic("standalone profile has an invalid local or external owner class")
 	}
 	e.PushRbx()
 	e.PushRbp()
@@ -197,14 +201,19 @@ func emitMemoryRuntimeFreezeCoordinatorV1(ctx memoryRuntimeLifecycleEmitter) {
 	// call_precondition projected onto the frozen root.
 	emitFreezeRequireRootPredicate(e, linuxX64MemoryLifecycleShuttingDown, &fatal)
 	emitFreezeRequireDirectory(e, linuxX64MemoryTypedOwnerDirectoryQuiescingControl, &fatal)
-	emitFreezeRequireZero(
-		e, freezeRegRoot,
-		linuxX64MemoryRootTypedOwnerDirectoryOffset+linuxX64MemoryTypedOwnerDirectoryBoundMaskOffset,
-		8, &fatal,
-	)
-	emitFreezeRequireZero(
-		e, freezeRegRoot, linuxX64MemoryRootExpectedDirectoryBoundMaskOffset, 16, &fatal,
-	)
+	if ctx.hostedIsland {
+		emitFreezeRequireQword(e, freezeRegRoot, linuxX64MemoryRootIslandDirectoryBoundMaskOffset,
+			uint64(boundMask), &fatal)
+		emitFreezeRequireQword(e, freezeRegRoot, linuxX64MemoryRootExpectedDirectoryBoundMaskOffset,
+			uint64(boundMask), &fatal)
+		emitFreezeRequireZero(e, freezeRegRoot, linuxX64MemoryRootExpectedDirectoryBoundMaskOffset+8,
+			8, &fatal)
+	} else {
+		emitFreezeRequireZero(e, freezeRegRoot, linuxX64MemoryRootIslandDirectoryBoundMaskOffset,
+			8, &fatal)
+		emitFreezeRequireZero(e, freezeRegRoot, linuxX64MemoryRootExpectedDirectoryBoundMaskOffset,
+			16, &fatal)
+	}
 	const requiredFlags = linuxX64MemoryRootFlagAuthorityReady |
 		linuxX64MemoryRootFlagTeardownManifestFrozen | linuxX64MemoryRootFlagOwnerDirectoryReady
 	emitFreezeLoadEax(e, freezeRegRoot, linuxX64MemoryRootFlagsOffset)

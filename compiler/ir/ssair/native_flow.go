@@ -9,14 +9,20 @@ type NativeFlow struct {
 }
 
 func AnalyzeNativeFlow(fn *NativeFunction) NativeFlow {
-	n := len(fn.Blocks)
+	return AnalyzeNativeEdges(len(fn.Blocks), func(b int) []NativeEdge {
+		return fn.Blocks[b].Edges
+	})
+}
+
+// AnalyzeNativeEdges also accepts the same CFG after instruction selection.
+func AnalyzeNativeEdges(n int, edges func(int) []NativeEdge) NativeFlow {
 	flow := NativeFlow{Predecessors: make([][]int, n), Immediate: make([]int, n)}
 	if n == 0 {
 		return flow
 	}
 	for i := range flow.Immediate {
 		flow.Immediate[i] = -1
-		for _, e := range fn.Blocks[i].Edges {
+		for _, e := range edges(i) {
 			flow.Predecessors[e.To] = append(flow.Predecessors[e.To], i)
 		}
 	}
@@ -25,7 +31,7 @@ func AnalyzeNativeFlow(fn *NativeFunction) NativeFlow {
 	var visit func(int)
 	visit = func(b int) {
 		seen[b] = true
-		for _, e := range fn.Blocks[b].Edges {
+		for _, e := range edges(b) {
 			if !seen[e.To] {
 				visit(e.To)
 			}

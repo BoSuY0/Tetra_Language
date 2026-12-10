@@ -305,7 +305,7 @@ func protocolTypeRefsEquivalent(
 			return req.Elem == nil && method.Elem == nil
 		}
 		return protocolTypeRefsEquivalent(*req.Elem, *method.Elem, typeParamMap)
-	case frontend.TypeRefArray:
+	case frontend.TypeRefArray, frontend.TypeRefVector:
 		if req.Len != method.Len {
 			return false
 		}

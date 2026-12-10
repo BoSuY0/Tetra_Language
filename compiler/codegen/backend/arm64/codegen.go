@@ -43,7 +43,8 @@ type program struct {
 	output      Image
 	functions   map[string]functionTarget
 	calls       []callSite
-	blobs       map[string]uint32
+	rdataBlobs  map[ir.BlobKey]uint32
+	dataBlobs   map[ir.BlobKey]uint32
 	globalSlots int
 }
 
@@ -57,7 +58,8 @@ func Codegen(
 	}
 	p := program{
 		config: config, functions: make(map[string]functionTarget, len(funcs)),
-		blobs: make(map[string]uint32), globalSlots: len(globals),
+		rdataBlobs: make(map[ir.BlobKey]uint32), dataBlobs: make(map[ir.BlobKey]uint32),
+		globalSlots: len(globals),
 	}
 	for _, fn := range funcs {
 		if err := ir.RejectSynchronousAsyncFallbackV1(config.Target, fn); err != nil {

@@ -205,6 +205,9 @@ func (p *sourcePrinter) formatCoreCall(call *frontend.CallExpr, parent int) (str
 		return wrapSourceExpr(out, sourceCastPrecedence, parent), true
 	case frontend.ArrayLiteralCall:
 		return "[" + strings.Join(p.formatArguments(call), ", ") + "]", true
+	case frontend.VectorLiteralCall:
+		return formatTypeRef(call.TypeArgs[0]) + "(" + strings.Join(p.formatArguments(call), ", ") +
+			")", true
 	case frontend.TupleLiteralCall, frontend.TuplePatternCall:
 		return formatTuple(p.formatArguments(call)), true
 	case frontend.OrPatternCall:

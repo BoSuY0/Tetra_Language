@@ -12,13 +12,24 @@ import (
 // digests. A module name, symbol signature or requirement profile grants no
 // private-root authority. The identity tests bind these values to the builders.
 const (
-	exactIslandConsumerObjectSHA256V2 = "87a1a8a9fed554fee042ed8b962dc73d0" +
-		"f37cb45216530508ec233b786663bd2"
+	exactIslandConsumerObjectSHA256V2 = "5b57c6d5ec7ba1f274b4e5fce4f9012dd" +
+		"becdb9bd6e4c52de4d8e512aff17ef0"
 	exactIslandBackingObjectSHA256V1 = "1b49353074ba4b8e9ca276e5f5df6b140" +
 		"9852b58ed15a345efa15589a15cdf37"
 	exactIslandBootstrapObjectSHA256V1 = "b75cfe10dd945ee749e0280e4ac49502" +
 		"c6304dc45fb087bb92ac3b7a9440a2b3"
+	exactHostedIslandMemoryObjectSHA256 = "2561235956efbe94ee81ea9cfdf277fa" +
+		"3406cc4721060e60518284f8a52fd44c"
+	exactHostedIslandBackingObjectSHA256 = "3cd7db3d782d824dc212957ab9661110" +
+		"57276cc5df350f02642f04ce5a5e0016"
 )
+
+// IsExactHostedIslandMemoryProvider identifies the separate dynamic provider.
+// It never qualifies as the full provider used by a static trust plan.
+func IsExactHostedIslandMemoryProvider(object *tobj.Object) bool {
+	return object != nil && object.Module == runtimeabi.MemoryRuntimeV2Module &&
+		exactCompilerRuntimeObjectV1(object, exactHostedIslandMemoryObjectSHA256)
+}
 
 func isExactIslandConsumerV2(object *tobj.Object) bool {
 	return object != nil && object.Module == runtimeabi.MemoryRuntimeIslandConsumerModuleV2 &&
@@ -30,7 +41,15 @@ func isExactIslandBackingV1(object *tobj.Object) bool {
 		exactCompilerRuntimeObjectV1(object, exactIslandBackingObjectSHA256V1)
 }
 
-func isExactPrivateMemrtRootOwnerV2(object *tobj.Object) bool {
+func isExactHostedIslandBacking(object *tobj.Object) bool {
+	return object != nil && object.Module == runtimeabi.MemoryRuntimeIslandBackingModuleV1 &&
+		exactCompilerRuntimeObjectV1(object, exactHostedIslandBackingObjectSHA256)
+}
+
+func isExactPrivateMemrtRootOwnerV2(object *tobj.Object, hosted bool) bool {
+	if hosted {
+		return isExactIslandConsumerV2(object) || isExactHostedIslandBacking(object)
+	}
 	return isExactMemoryRuntimeMaintenanceProviderV1(object) ||
 		isExactIslandConsumerV2(object) || isExactIslandBackingV1(object) ||
 		isExactIslandBootstrapV1(object)
@@ -60,13 +79,15 @@ func islandBackingEntryV1(name string) bool {
 // nobody calls. The authenticated provider can be held by the opaque RTM plan
 // after ordinary-provider removal; a requirement root alone cannot replace it.
 func validateIslandRuntimeClosureV2(
-	objects []*tobj.Object, runtimeTrust *runtimeTrustOrdinaryBindingV1, discovery bool,
+	objects []*tobj.Object, runtimeTrust *runtimeTrustOrdinaryBindingV1, discovery, hosted bool,
 ) error {
 	consumerCount, backingCount, fullCount, bootstrapCount := 0, 0, 0, 0
-	used, kernel := false, false
+	hostedCount := 0
+	used, kernel, dynamic := false, false, false
 	for _, object := range objects {
 		consumer := isExactIslandConsumerV2(object)
-		backing := isExactIslandBackingV1(object)
+		backing := (!hosted && isExactIslandBackingV1(object)) ||
+			(hosted && isExactHostedIslandBacking(object))
 		bootstrap := isExactIslandBootstrapV1(object)
 		kernel = kernel || object.RequirementProfile.HasRequirement(tobj.ObjectRequirementKernelMemrtV1)
 		if bootstrap {
@@ -83,6 +104,9 @@ func validateIslandRuntimeClosureV2(
 		}
 		if isExactMemoryRuntimeV2FullProviderV1(object) {
 			fullCount++
+		}
+		if IsExactHostedIslandMemoryProvider(object) {
+			hostedCount++
 		}
 		for _, symbol := range object.Symbols {
 			if symbol.Name == runtimeabi.MemoryRuntimeIslandOwnerBindV1Symbol {
@@ -101,6 +125,7 @@ func validateIslandRuntimeClosureV2(
 			}
 		}
 		for _, reloc := range object.Relocs {
+			dynamic = dynamic || reloc.Kind == tobj.RelocImportCallRel32
 			if reloc.Name == runtimeabi.MemoryRuntimeIslandOwnerBindV1Symbol {
 				return fmt.Errorf("ISLANDTRUST3002 Island bootstrap is entry-private")
 			}
@@ -125,6 +150,16 @@ func validateIslandRuntimeClosureV2(
 				return fmt.Errorf("ISLANDTRUST3003 Island caller lacks its exact requirement closure")
 			}
 		}
+	}
+	if hosted || hostedCount != 0 {
+		if !hosted || discovery || runtimeTrust != nil || !dynamic || kernel {
+			return fmt.Errorf("ISLANDTRUST3007 hosted Island requires a dynamic Linux standalone link")
+		}
+		if hostedCount != 1 || consumerCount != 1 || backingCount != 1 ||
+			bootstrapCount != 0 || fullCount != 0 {
+			return fmt.Errorf("ISLANDTRUST3004 hosted Island requires exact provider and companions")
+		}
+		return nil
 	}
 	if !used {
 		return nil

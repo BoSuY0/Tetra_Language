@@ -1435,6 +1435,7 @@ func clearLocalCopies(copies map[int]int) {
 func clearsCopyFacts(kind ir.IRInstrKind) bool {
 	switch kind {
 	case ir.IRCall, ir.IRStoreGlobal, ir.IRIndexStoreI32, ir.IRIndexStoreU8,
+		ir.IRColumnVectorPrefix,
 		ir.IRCollectionTakeV1, ir.IRCollectionPutV1,
 		ir.IRIndexStoreU16, ir.IRMemWriteI32, ir.IRMemWriteU8,
 		ir.IRMemWritePtr, ir.IRMemWriteArchPtr, ir.IRMemWriteI32Offset,

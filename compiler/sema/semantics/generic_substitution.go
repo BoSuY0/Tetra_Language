@@ -777,6 +777,10 @@ func bindGenericType(
 		if elemActual, ok := arrayElemName(actual, param.Len); ok {
 			return bindGenericType(*param.Elem, elemActual, typeParams, subst)
 		}
+	case frontend.TypeRefVector:
+		if lanes, elem, ok := vectorTypeParts(actual); ok && lanes == param.Len && param.Elem != nil {
+			return bindGenericType(*param.Elem, elem, typeParams, subst)
+		}
 	case frontend.TypeRefRawPointer:
 		if elem, _, ok := RawPointerElement(actual); ok && param.Elem != nil {
 			return bindGenericType(*param.Elem, elem, typeParams, subst)
@@ -1260,6 +1264,12 @@ func substituteTypeRef(ref frontend.TypeRef, subst map[string]string) frontend.T
 }
 
 func typeRefFromGenericTypeName(at frontend.Position, name string) frontend.TypeRef {
+	if lanes, elem, ok := vectorTypeParts(name); ok {
+		ref := typeRefFromGenericTypeName(at, elem)
+		return frontend.TypeRef{
+			At: at, Kind: frontend.TypeRefVector, Name: "simd", Len: lanes, Elem: &ref,
+		}
+	}
 	if params, ret, ok := parseGenericFunctionTypeName(name); ok {
 		paramRefs := make([]frontend.TypeRef, 0, len(params))
 		for _, param := range params {
@@ -1297,6 +1307,13 @@ func typeRefFromGenericTypeName(at frontend.Position, name string) frontend.Type
 			prefix = "*mut "
 		}
 		return frontend.TypeRef{At: at, Kind: frontend.TypeRefRawPointer, Name: prefix, Elem: &elemRef}
+	}
+	if items, ok := tupleElements(name); ok {
+		refs := make([]frontend.TypeRef, len(items))
+		for i, item := range items {
+			refs[i] = typeRefFromGenericTypeName(at, item)
+		}
+		return frontend.TypeRef{At: at, Kind: frontend.TypeRefTuple, TypeArgs: refs}
 	}
 	if base, args, ok := strings.Cut(name, "<"); ok && strings.HasSuffix(args, ">") {
 		list := splitGenericTypeList(strings.TrimSuffix(args, ">"))

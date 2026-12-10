@@ -12,7 +12,11 @@ import (
 const linuxX64MemoryTrimV1ReserveBytes = 48
 
 func buildLinuxX64TrimCandidateObject() (*tobj.Object, error) {
-	obj, err := buildLinuxX64RemoteCandidateObject()
+	return (memoryProviderBuilder{}).buildTrimCandidateObject()
+}
+
+func (b memoryProviderBuilder) buildTrimCandidateObject() (*tobj.Object, error) {
+	obj, err := b.buildRemoteCandidateObject()
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +35,7 @@ func buildLinuxX64TrimCandidateObject() (*tobj.Object, error) {
 		ReturnSlots: contract.ReturnSlots, HasContractDigest: true,
 		ContractDigest: contract.Digest,
 	})
-	obj.Relocs = append(obj.Relocs, emitMemoryRuntimeTrimV2(emitter)...)
+	obj.Relocs = append(obj.Relocs, emitMemoryRuntimeTrimV2(emitter, b.hosted)...)
 	if err := patchLinuxX64TrimV1Bridge(
 		emitter,
 		obj.Symbols,
@@ -85,7 +89,7 @@ func patchLinuxX64TrimV1Bridge(
 	return x64.PatchRel32(e.Buf, v1Offset+callAt, v2Offset)
 }
 
-func emitMemoryRuntimeTrimV2(e *x64.Emitter) []tobj.Reloc {
+func emitMemoryRuntimeTrimV2(e *x64.Emitter, hosted bool) []tobj.Reloc {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(allocateFrameBytes)
@@ -100,7 +104,7 @@ func emitMemoryRuntimeTrimV2(e *x64.Emitter) []tobj.Reloc {
 	emitWorkerAcquireRegistryLock(e, allocateLocalRoot)
 	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false, nil)
 	emitTrimLoadArenasLocked(e)
-	emitTrimResolveCurrentWorkerLocked(e)
+	emitTrimResolveCurrentWorkerLocked(e, hosted)
 	emitTrimDrainAllWorkersLocked(e, &relocs)
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRaxFromRdiDisp(linuxX64MemoryRootRemoteCountOffset)
@@ -140,9 +144,9 @@ func emitTrimLoadArenasLocked(e *x64.Emitter) {
 // carries a foreign FS, so the base is authenticated against the worker arena
 // and against the slot's own self pointer and control word before it is kept.
 // A caller that fails any of those checks simply has no worker scope.
-func emitTrimResolveCurrentWorkerLocked(e *x64.Emitter) {
+func emitTrimResolveCurrentWorkerLocked(e *x64.Emitter, hosted bool) {
 	foreign := make([]int, 0, 8)
-	emitWorkerArchGetFS(e, allocateLocalWorkerTLS)
+	emitWorkerReadBinding(e, allocateLocalRoot, allocateLocalWorkerTLS, hosted)
 	foreign = append(foreign, e.JlRel32())
 	emitWorkerLoadRootToRdi(e, allocateLocalRoot)
 	e.MovRdxFromRdiDisp(linuxX64MemoryRootWorkerArenaOffset)

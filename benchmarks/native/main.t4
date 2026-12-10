@@ -2,42 +2,10 @@ module main
 
 import lib.core.capability as capability
 import lib.core.net as net
+import workload as workload
 
 func next_random(state: u32) -> u32:
     return state * 1664525u32 + 1013904223u32
-
-func read_exact(data: inout []u8, start: Int, count: Int, io: cap.io) -> Bool
-uses io, mem:
-    var at: Int = 0
-    while at < count:
-        let got: Int = net.read(0, data, start + at, count - at, io)
-        if got <= 0:
-            return false
-        at = at + got
-    return true
-
-func write_all(data: []u8, count: Int, io: cap.io) -> Bool
-uses io, mem:
-    var at: Int = 0
-    while at < count:
-        let sent: Int = net.write(1, data, at, count - at, io)
-        if sent <= 0:
-            return false
-        at = at + sent
-    return true
-
-func read_u32(data: []u8, offset: Int) -> u32
-uses mem:
-    return (data[offset] as u32) | ((data[offset + 1] as u32) << 8) |
-        ((data[offset + 2] as u32) << 16) | ((data[offset + 3] as u32) << 24)
-
-func digest_out(scratch: inout []u8, digest: u64, io: cap.io) -> Bool
-uses io, mem:
-    var i: Int = 0
-    while i < 8:
-        scratch[i] = ((digest >> (i * 8)) & 255u64) as u8
-        i = i + 1
-    return write_all(scratch, 8, io)
 
 func echo(scratch: inout []u8, io: cap.io) -> Bool
 uses io, mem:
@@ -45,7 +13,7 @@ uses io, mem:
         let n: Int = net.read(0, scratch, 0, 16384, io)
         if n <= 0:
             return n == 0
-        if !write_all(scratch, n, io):
+        if !workload.write_all(scratch, n, io):
             return false
     return false
 
@@ -60,14 +28,14 @@ uses alloc, mem:
     var i: Int = 0
     while i < 9216:
         state = next_random(state)
-        a[i] = ((state >> 16) & 127u32) as i32
+        a[i] = (state >> 16 & 127u32) as i32
         state = next_random(state)
-        b[i] = ((state >> 16) & 127u32) as i32
+        b[i] = (state >> 16 & 127u32) as i32
         i = i + 1
     var digest: u64 = 0u64
     var round: Int = 0
     while round < repeats:
-        a[round & 63] = ((digest ^ (round as u64)) & 127u64) as i32
+        a[round & 63] = ((digest ^ round as u64) & 127u64) as i32
         var row: Int = 0
         while row < 9216:
             var col: Int = 0
@@ -82,61 +50,9 @@ uses alloc, mem:
             row = row + 96
         i = 0
         while i < 9216:
-            digest = digest + (c[i] as u64) * ((i + 1) as u64)
+            digest = digest + c[i] as u64 * (i + 1) as u64
             i = i + 1
         round = round + 1
-    return digest
-
-// Scan a JSON array of integers in [-999999, 999999]. Each byte is
-// visited once. Finish the current number before consuming its delimiter.
-func json_array(data: []u8, initial: u64, result: inout []i32) -> u64
-uses mem:
-    var digest: u64 = initial
-    var state: Int = 0
-    var value: Int = 0
-    var sign: Int = 1
-    // ASCII tab, newline, carriage return, and space.
-    let whitespace: u64 = 0x100002600u64
-    for byte in data:
-        let digit: u32 = (byte as u32) - 48u32
-        if state == 4:
-            if digit <= 9u32:
-                if value > 99999:
-                    return 0u64
-                value = value * 10 + digit as i32
-                continue
-            digest = digest * 1099511628211u64 ^ ((sign * value + 999999) as u64)
-            sign = 1
-            state = 5
-        if byte <= 32:
-            if ((whitespace >> (byte as u32)) & 1u64) == 0u64:
-                return 0u64
-            if state == 3:
-                return 0u64
-            continue
-        if state == 0 && byte == 91:
-            state = 1
-        else if (state == 1 || state == 5) && byte == 93:
-            state = 6
-        else if state == 5 && byte == 44:
-            state = 2
-        else if (state == 1 || state == 2) && byte == 45:
-            state = 3
-            sign = -1
-        else if state >= 1 && state <= 3 && digit <= 9u32:
-            // Zero is already complete. The delimiter state rejects another digit.
-            if digit == 0u32:
-                digest = digest * 1099511628211u64 ^ 999999u64
-                sign = 1
-                state = 5
-            else:
-                value = digit as i32
-                state = 4
-        else:
-            return 0u64
-    if state != 6:
-        return 0u64
-    result[0] = 1
     return digest
 
 func json_work(data: []u8, length: Int, repeats: Int, seed: u32, ok: inout []i32) -> u64
@@ -145,16 +61,16 @@ uses mem:
     var i: Int = 0
     var digest: u64 = seed as u64
     while i < repeats:
-        digest = json_array(payload, digest ^ (i as u64), ok)
+        digest = workload.json_array(payload, digest ^ i as u64, ok)
         if ok[0] == 0:
             return 0u64
         i = i + 1
     return digest
 
 func mix(key: u32) -> u32:
-    var x: u32 = key ^ (key >> 16)
+    var x: u32 = key ^ key >> 16
     x = x * 2246822507u32
-    return x ^ (x >> 13)
+    return x ^ x >> 13
 
 // Open addressing with linear probing. The independent key and value arrays
 // fit in a shared cache on typical desktop machines. Include both hits and misses.
@@ -166,7 +82,7 @@ uses alloc, mem:
     while key <= 524288:
         var insert_slot: Int = (mix(key as u32) & 1048575u32) as i32
         while keys[insert_slot] != 0:
-            insert_slot = (insert_slot + 1) & 1048575
+            insert_slot = insert_slot + 1 & 1048575
         keys[insert_slot] = key
         values[insert_slot] = (key ^ 54671) + 1
         key = key + 1
@@ -177,21 +93,21 @@ uses alloc, mem:
         var i: Int = 0
         while i < 65536:
             state = next_random(state)
-            key = ((state >> 12) as i32) + 1
+            key = (state >> 12) as i32 + 1
             var slot: Int = (mix(key as u32) & 1048575u32) as i32
             var current: Int = keys[slot]
             while current != 0 && current != key:
-                slot = (slot + 1) & 1048575
+                slot = slot + 1 & 1048575
                 current = keys[slot]
             if current == key:
                 let value: Int = values[slot]
-                digest = digest + (value as u64)
-                state = state ^ (value as u32)
+                digest = digest + value as u64
+                state = state ^ value as u32
             i = i + 1
         round = round + 1
     return digest
 
-func quick_sort(data: inout []i32, left: Int, right: Int)
+func quick_sort(data: inout []i32, left: Int, right: Int) -> void
 uses mem:
     var lo: Int = left
     var hi: Int = right
@@ -227,7 +143,7 @@ uses alloc, mem:
         quick_sort(data, 0, 32767)
         i = 0
         while i < 32768:
-            digest = digest + (data[i] as u64) * ((i + 1) as u64)
+            digest = digest + data[i] as u64 * (i + 1) as u64
             i = i + 1
         round = round + 1
     return digest
@@ -236,8 +152,8 @@ uses alloc, mem:
 // starts in two 32-bit slots. The final synthetic word carries the byte length.
 func sip_hash(data: []i32, count: Int, key_delta: u64) -> u64
 uses mem:
-    let k0: u64 = 0x0706050403020100u64 ^ key_delta
-    let k1: u64 = 0x0f0e0d0c0b0a0908u64
+    let k0: u64 = 0x706050403020100u64 ^ key_delta
+    let k1: u64 = 0xf0e0d0c0b0a0908u64
     var a: u64 = 0x736f6d6570736575u64 ^ k0
     var b: u64 = 0x646f72616e646f6du64 ^ k1
     var c: u64 = 0x6c7967656e657261u64 ^ k0
@@ -247,9 +163,9 @@ uses mem:
         var word: u64 = 0u64
         var rounds: Int = 2
         if i < count:
-            word = (data[i] as u64) | ((data[i + 1] as u64) << 32)
+            word = data[i] as u64 | data[i + 1] as u64 << 32
         else if i == count:
-            word = (((count as u64) * 4u64) & 255u64) << 56
+            word = (count as u64 * 4u64 & 255u64) << 56
         else:
             c = c ^ 255u64
             rounds = 4
@@ -283,21 +199,21 @@ uses alloc, mem:
     i = 0
     var digest: u64 = 0u64
     while i < repeats:
-        digest = sip_hash(data, 1024, digest ^ (i as u64))
+        digest = sip_hash(data, 1024, digest ^ i as u64)
         i = i + 1
     return digest
 
-func main() -> Int
+func run() -> Int
 uses alloc, capability, io, mem:
     unsafe:
         let io_token: cap.io = capability.io()
         var scratch: []u8 = core.make_u8(16384)
-        if !read_exact(scratch, 0, 13, io_token):
+        if !workload.read_exact(scratch, 0, 13, io_token):
             return 2
         let which: u8 = scratch[0]
-        let repeats: Int = read_u32(scratch, 1) as i32
-        let seed: u32 = read_u32(scratch, 5)
-        let length: Int = read_u32(scratch, 9) as i32
+        let repeats: Int = workload.read_u32(scratch, 1) as i32
+        let seed: u32 = workload.read_u32(scratch, 5)
+        let length: Int = workload.read_u32(scratch, 9) as i32
         var digest: u64 = 0u64
         if which == 6:
             if echo(scratch, io_token):
@@ -308,7 +224,7 @@ uses alloc, capability, io, mem:
         if which == 1:
             digest = matrix(repeats, seed)
         else if which == 2:
-            if length < 0 || length > 16384 || !read_exact(scratch, 0, length, io_token):
+            if length < 0 || length > 16384 || !workload.read_exact(scratch, 0, length, io_token):
                 return 2
             var parsed: []i32 = core.make_i32(1)
             digest = json_work(scratch, length, repeats, seed, parsed)
@@ -322,6 +238,13 @@ uses alloc, capability, io, mem:
             digest = hash_work(repeats, seed)
         else:
             return 2
-        if !digest_out(scratch, digest, io_token):
+        if !workload.write_digest(scratch, digest, io_token):
             return 2
     return 0
+
+func main() -> Int
+uses alloc, capability, io, mem:
+    let result = run()
+    if result != 0:
+        return result
+    return workload.report_peak_rss()

@@ -59,6 +59,7 @@ type memoryRuntimeDropEmitter struct {
 	e            *x64.Emitter
 	relocs       *[]tobj.Reloc
 	fatalOffsets map[string]uint32
+	hosted       bool
 }
 
 func buildLinuxX64DirectDropCandidateObject() (*tobj.Object, error) {
@@ -107,7 +108,7 @@ func buildLinuxX64DirectDropCandidateObject() (*tobj.Object, error) {
 	return obj, nil
 }
 
-func addLinuxX64DropCandidate(
+func (b memoryProviderBuilder) addDropCandidate(
 	obj *tobj.Object,
 	spanEnabled bool,
 	remoteEnabled bool,
@@ -118,7 +119,7 @@ func addLinuxX64DropCandidate(
 	obj.Data = append([]byte(nil), obj.Data...)
 	fatalOffsets := appendMemoryRuntimeFatalMessages(&obj.Data)
 	ctx := memoryRuntimeDropEmitter{
-		e: emitter, relocs: &obj.Relocs, fatalOffsets: fatalOffsets,
+		e: emitter, relocs: &obj.Relocs, fatalOffsets: fatalOffsets, hosted: b.hosted,
 	}
 	for _, name := range []string{
 		runtimeabi.MemoryRuntimeDropBeginV2Symbol,
@@ -755,7 +756,7 @@ func emitDropSubDomainCounter(
 
 func emitDropLoadCurrentTLSForTelemetry(ctx memoryRuntimeDropEmitter) {
 	e := ctx.e
-	emitWorkerArchGetFS(e, dropLocalCurrentTLS)
+	emitWorkerReadBinding(e, dropLocalRoot, dropLocalCurrentTLS, ctx.hosted)
 	currentFSAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(dropLocalErrno)

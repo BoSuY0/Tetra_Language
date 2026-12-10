@@ -26,11 +26,11 @@ const linuxX64MemoryRemoteDrainSymbol = "__tetra_memrt_remote_drain_v1"
 // and is about to need the reclaimed rows.
 const linuxX64MemoryRemoteDrainMaxItems = 64
 
-// addLinuxX64RemoteDrainThunk appends the private drain to obj. The body is
+// addRemoteDrainThunk appends the private drain to obj. The body is
 // the maintenance worker entry, so it authenticates the caller's own TLS,
 // route and shard before touching a lane and returns WORKER_NOT_ATTACHED
 // rather than draining when the caller is not that owner.
-func addLinuxX64RemoteDrainThunk(obj *tobj.Object) (*tobj.Object, error) {
+func (b memoryProviderBuilder) addRemoteDrainThunk(obj *tobj.Object) (*tobj.Object, error) {
 	emitter := &x64.Emitter{Buf: append([]byte(nil), obj.Code...)}
 	obj.Symbols = append([]tobj.Symbol(nil), obj.Symbols...)
 	obj.Relocs = append([]tobj.Reloc(nil), obj.Relocs...)
@@ -50,7 +50,7 @@ func addLinuxX64RemoteDrainThunk(obj *tobj.Object) (*tobj.Object, error) {
 	diagnosticAt := uint32(len(obj.Data))
 	obj.Data = append(obj.Data, maintenanceOSErrorDiagnosticV1...)
 	firstReloc := len(obj.Relocs)
-	ctx := maintenanceRuntimeEmitterV1{e: emitter, relocations: &obj.Relocs}
+	ctx := maintenanceRuntimeEmitterV1{e: emitter, relocations: &obj.Relocs, hosted: b.hosted}
 	for _, body := range []struct {
 		name  string
 		emit  func(maintenanceRuntimeEmitterV1) int

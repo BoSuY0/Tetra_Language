@@ -64,6 +64,55 @@ func optimizeForTest(t *testing.T, fn ir.IRFunc, opt Options) ssair.NativeFuncti
 	return out
 }
 
+func TestNativeHotInlineRetainsPurityAndInlineAttributes(t *testing.T) {
+	callee := ir.IRFunc{Name: "work.transform", ParamSlots: 1, LocalSlots: 1, ReturnSlots: 1}
+	callee.Instrs = append(callee.Instrs, ir.IRInstr{Kind: ir.IRLoadLocal})
+	for range 4 {
+		callee.Instrs = append(callee.Instrs,
+			ir.IRInstr{Kind: ir.IRConstI32, Imm: 3}, ir.IRInstr{Kind: ir.IRMulI32})
+	}
+	callee.Instrs = append(callee.Instrs, ir.IRInstr{Kind: ir.IRReturn})
+	caller := ir.IRFunc{Name: "entry.dispatch", ParamSlots: 1, LocalSlots: 1, ReturnSlots: 1,
+		Instrs: []ir.IRInstr{
+			{Kind: ir.IRLoadLocal},
+			{Kind: ir.IRCall, Name: callee.Name, ArgSlots: 1, RetSlots: 1},
+			{Kind: ir.IRReturn},
+		},
+	}
+	opt := Options{Level: optlevel.O2, Resolve: func(name string) (ir.IRFunc, bool) {
+		return callee, name == callee.Name
+	}}
+	hasCall := func() bool {
+		out := optimizeForTest(t, caller, opt)
+		for _, block := range out.Blocks {
+			for _, op := range block.Instructions {
+				if out.Encoding(&op).Kind == ir.IRCall {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !hasCall() {
+		t.Fatal("the unprofiled call should exceed the ordinary inlining budget")
+	}
+	opt.HotCall = func(caller, callee string) bool {
+		return caller == "entry.dispatch" && callee == "work.transform"
+	}
+	if hasCall() {
+		t.Fatal("the hot call was not inlined")
+	}
+	callee.Driver.Inline = "never"
+	if !hasCall() {
+		t.Fatal("profile overrode the inline attribute")
+	}
+	callee.Driver.Inline = ""
+	callee.Instrs[1] = ir.IRInstr{Kind: ir.IRCall, Name: "effect", RetSlots: 1}
+	if !hasCall() {
+		t.Fatal("profile admitted an effectful callee")
+	}
+}
+
 func TestPropagateConstantThroughTakenPhiEdge(t *testing.T) {
 	fn := ir.IRFunc{Name: "select_value", ReturnSlots: 1, Instrs: []ir.IRInstr{
 		{Kind: ir.IRConstI32}, {Kind: ir.IRJmpIfZero, Label: 1},

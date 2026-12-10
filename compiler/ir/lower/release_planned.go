@@ -267,7 +267,7 @@ func buildCanonicalReleaseProgramWithOptions(
 	if allowIsolatedLegacy {
 		for _, fn := range checked.Funcs {
 			if result.legacyFunctions[fn.Name] || fn.Decl == nil ||
-				!releaseStmtsContainScopedIsland(fn.Decl.Body) {
+				!semantics.StmtsContainScopedIsland(fn.Decl.Body) {
 				continue
 			}
 			plirFn, ok := plirByName[fn.Name]
@@ -384,7 +384,7 @@ func isolatedLegacyReleaseFunctionAllowed(
 	}
 	sig, ok := funcs[checked.Name]
 	if !ok || checked.Decl == nil ||
-		!releaseStmtsContainScopedIsland(checked.Decl.Body) ||
+		!semantics.StmtsContainScopedIsland(checked.Decl.Body) ||
 		releaseSignatureTransfersOwner(sig) ||
 		checkedFunctionHasLegacyHeapRelease(prog) ||
 		checkedFunctionHasRawMemoryLifecycle(checked, prog) {
@@ -504,48 +504,6 @@ func validateIsolatedLegacyReleaseBoundaries(
 		}
 	}
 	return nil
-}
-
-func releaseStmtsContainScopedIsland(stmts []frontend.Stmt) bool {
-	for _, stmt := range stmts {
-		switch value := stmt.(type) {
-		case *frontend.IslandStmt:
-			return true
-		case *frontend.IfStmt:
-			if releaseStmtsContainScopedIsland(value.Then) ||
-				releaseStmtsContainScopedIsland(value.Else) {
-				return true
-			}
-		case *frontend.IfLetStmt:
-			if releaseStmtsContainScopedIsland(value.Then) ||
-				releaseStmtsContainScopedIsland(value.Else) {
-				return true
-			}
-		case *frontend.WhileStmt:
-			if releaseStmtsContainScopedIsland(value.Body) {
-				return true
-			}
-		case *frontend.ForRangeStmt:
-			if releaseStmtsContainScopedIsland(value.Body) {
-				return true
-			}
-		case *frontend.MatchStmt:
-			for _, matchCase := range value.Cases {
-				if releaseStmtsContainScopedIsland(matchCase.Body) {
-					return true
-				}
-			}
-		case *frontend.UnsafeStmt:
-			if releaseStmtsContainScopedIsland(value.Body) {
-				return true
-			}
-		case *frontend.DeferStmt:
-			if releaseStmtsContainScopedIsland(value.Body) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func canonicalReleaseDescriptorSupported(

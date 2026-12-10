@@ -20,6 +20,19 @@ type FunctionOptions struct {
 	DevConstants     bool
 	Patches          *[]ConstantPatch
 	SymbolToken      func(string) uint32
+	vectorLocals     wasmVectorLocals
+}
+
+func emitIndexBoundsCheck(body *bytes.Buffer, index, length int) {
+	body.WriteByte(0x20) // local.get index
+	WriteULEB(body, uint32(index))
+	body.WriteByte(0x20) // local.get length
+	WriteULEB(body, uint32(length))
+	body.WriteByte(0x4f) // i32.ge_u
+	body.WriteByte(0x04) // if
+	body.WriteByte(0x40) // empty block type
+	body.WriteByte(0x00) // unreachable
+	body.WriteByte(0x0b) // end
 }
 
 func CompileFunction(
@@ -44,7 +57,7 @@ func CompileFunction(
 	tempByteLen := fn.LocalSlots + 4
 	pcLocal := fn.LocalSlots + 5
 	var body bytes.Buffer
-	writeWasmFunctionLocalsV1(&body, fn, baseLocals, 6)
+	opt.vectorLocals = writeWasmFunctionLocalsV1(&body, fn, baseLocals, 6)
 
 	hasControlFlow := false
 	for _, instr := range fn.Instrs {
@@ -167,8 +180,29 @@ func emitNonControlInstr(
 	}
 
 	switch instr.Kind {
+	case ir.IRColumnVectorPrefix:
+		if err := pop(2, "column vector prefix"); err != nil {
+			return 0, err
+		}
+		if err := emitColumnVectorPrefix(
+			body, data, instr.ColumnVector, uint32(tempPtr), uint32(tempLen),
+			uint32(tempIdx), uint32(tempVal), opt.vectorLocals.column,
+		); err != nil {
+			return 0, err
+		}
+		push(1)
+	case ir.IRVectorBinary:
+		vector, err := ir.DecodeVectorBinary(&instr)
+		if err != nil {
+			return 0, err
+		}
+		if err := pop(2*vector.Lanes, "vector arithmetic"); err != nil {
+			return 0, err
+		}
+		emitVectorBinary(body, vector, opt.vectorLocals)
+		push(vector.Lanes)
 	case ir.IRStrLit:
-		dataAddr, err := data.address(instr.Str, instr.BlobStorage)
+		dataAddr, err := data.address(instr)
 		if err != nil {
 			return 0, err
 		}
@@ -456,15 +490,7 @@ func emitNonControlInstr(
 		checked := instr.Kind == ir.IRIndexLoadI32 || instr.Kind == ir.IRIndexLoadU8 ||
 			instr.Kind == ir.IRIndexLoadU16
 		if checked {
-			body.WriteByte(0x20)
-			WriteULEB(body, uint32(tempIdx))
-			body.WriteByte(0x20)
-			WriteULEB(body, uint32(tempLen))
-			body.WriteByte(0x4f)
-			body.WriteByte(0x04)
-			body.WriteByte(0x40)
-			body.WriteByte(0x00)
-			body.WriteByte(0x0b)
+			emitIndexBoundsCheck(body, tempIdx, tempLen)
 		}
 		body.WriteByte(0x20)
 		WriteULEB(body, uint32(tempPtr))
@@ -495,6 +521,9 @@ func emitNonControlInstr(
 		}
 		push(1)
 	case ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16:
+		if instr.BoundsProven && instr.ProofID == "" {
+			return 0, fmt.Errorf("wasm index store is missing its bounds proof")
+		}
 		if err := pop(4, "index_store"); err != nil {
 			return 0, err
 		}
@@ -506,15 +535,9 @@ func emitNonControlInstr(
 		WriteULEB(body, uint32(tempLen))
 		body.WriteByte(0x21)
 		WriteULEB(body, uint32(tempPtr))
-		body.WriteByte(0x20)
-		WriteULEB(body, uint32(tempIdx))
-		body.WriteByte(0x20)
-		WriteULEB(body, uint32(tempLen))
-		body.WriteByte(0x4f)
-		body.WriteByte(0x04)
-		body.WriteByte(0x40)
-		body.WriteByte(0x00)
-		body.WriteByte(0x0b)
+		if !instr.BoundsProven {
+			emitIndexBoundsCheck(body, tempIdx, tempLen)
+		}
 		body.WriteByte(0x20)
 		WriteULEB(body, uint32(tempPtr))
 		body.WriteByte(0x20)
@@ -562,7 +585,9 @@ func emitNonControlInstr(
 	return stackDepth, nil
 }
 
-func writeWasmFunctionLocalsV1(body *bytes.Buffer, fn Function, baseLocals int, extraI32 int) {
+func writeWasmFunctionLocalsV1(
+	body *bytes.Buffer, fn Function, baseLocals int, extraI32 int,
+) wasmVectorLocals {
 	types := make([]byte, 0, baseLocals+extraI32+2)
 	for slot := fn.ParamSlots; slot < fn.LocalSlots; slot++ {
 		kind := ir.IRScalarI32V1
@@ -574,6 +599,36 @@ func writeWasmFunctionLocalsV1(body *bytes.Buffer, fn Function, baseLocals int, 
 	types = append(types, repeatWasmValueType(wasmscalar.I32ValueType, extraI32)...)
 	if wasmscalar.NeedsI64Temps(fn.Instrs) {
 		types = append(types, wasmscalar.I64ValueType, wasmscalar.I64ValueType)
+	}
+	var column bool
+	var lanes32, lanes64 int
+	for _, instr := range fn.Instrs {
+		switch instr.Kind {
+		case ir.IRColumnVectorPrefix:
+			column = true
+		case ir.IRVectorBinary:
+			vector, err := ir.DecodeVectorBinary(&instr)
+			if err != nil {
+				continue // Rejected when emitting the instruction.
+			}
+			if vector.Kind.Bits() == 64 {
+				lanes64 = max(lanes64, vector.Lanes)
+			} else {
+				lanes32 = max(lanes32, vector.Lanes)
+			}
+		}
+	}
+	locals := wasmVectorLocals{column: uint32(fn.ParamSlots + len(types))}
+	if column {
+		types = append(types, repeatWasmValueType(0x7b, columnVectorLocals)...) // v128
+	}
+	locals.lanes32 = uint32(fn.ParamSlots + len(types))
+	types = append(types, repeatWasmValueType(wasmscalar.I32ValueType, 2*lanes32)...)
+	locals.lanes64 = uint32(fn.ParamSlots + len(types))
+	types = append(types, repeatWasmValueType(wasmscalar.I64ValueType, 2*lanes64)...)
+	if lanes32 != 0 || lanes64 != 0 {
+		locals.vectorResult = uint32(fn.ParamSlots + len(types))
+		types = append(types, 0x7b)
 	}
 	type localGroup struct {
 		count     uint32
@@ -592,6 +647,7 @@ func writeWasmFunctionLocalsV1(body *bytes.Buffer, fn Function, baseLocals int, 
 		WriteULEB(body, group.count)
 		body.WriteByte(group.valueType)
 	}
+	return locals
 }
 
 func wasmScalarTempsV1(fn Function, tempIdx int, tempVal int, tempByteLen int) wasmscalar.Temps {

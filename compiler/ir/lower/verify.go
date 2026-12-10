@@ -261,6 +261,24 @@ func VerifyFunc(fn ir.IRFunc) error {
 		if _, _, known := stackEffectAt(instr); !known {
 			return verifyError(fn, i, "unknown instruction kind %d", instr.Kind)
 		}
+		if instr.BoundsProven && (instr.ProofID == "" ||
+			instr.Kind != ir.IRIndexStoreI32 && instr.Kind != ir.IRIndexStoreU8 &&
+				instr.Kind != ir.IRIndexStoreU16) {
+			return verifyError(fn, i, "validated store bounds require an index store and proof id")
+		}
+		if instr.Kind == ir.IRColumnVectorPrefix {
+			if fn.Policy.HasBudget || fn.Policy.HasConsent {
+				return verifyError(fn, i, "column vector loops do not carry policy guards")
+			}
+			if err := instr.ColumnVector.Validate(); err != nil {
+				return verifyError(fn, i, "%v", err)
+			}
+		} else if instr.ColumnVector != nil {
+			return verifyError(fn, i, "column vector metadata is on the wrong instruction")
+		}
+		if instr.Kind == ir.IRVectorBinary && (fn.Policy.HasBudget || fn.Policy.HasConsent) {
+			return verifyError(fn, i, "packed vector instructions require an unguarded function")
+		}
 		if err := verifyAsyncSuspendPointV1(fn, i, instr); err != nil {
 			return err
 		}

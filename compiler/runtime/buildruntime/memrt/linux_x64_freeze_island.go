@@ -264,14 +264,25 @@ func emitFreezeRetainedIslandEntries(ctx memoryRuntimeLifecycleEmitter, fatal *[
 	// The bound mask names owner classes only; a bit above the directory
 	// capacity is a forged directory.
 	emitFreezeLoadRax(e, freezeRegRoot, linuxX64MemoryRootIslandDirectoryBoundMaskOffset)
-	emitFreezeMovReg64(e, freezeRegRdx, freezeRegRax)
-	emitFreezeShrRegImm8(e, freezeRegRdx, linuxX64MemoryTypedOwnerDirectoryEntryCount)
-	emitFreezeRequireRegZero(e, freezeRegRdx, fatal)
+	if ctx.hostedIsland {
+		emitFreezeCmpRegImm32(e, freezeRegRax, linuxX64MemoryIslandOwnerClassBit)
+		*fatal = append(*fatal, e.JnzRel32())
+	} else {
+		emitFreezeMovReg64(e, freezeRegRdx, freezeRegRax)
+		emitFreezeShrRegImm8(e, freezeRegRdx, linuxX64MemoryTypedOwnerDirectoryEntryCount)
+		emitFreezeRequireRegZero(e, freezeRegRdx, fatal)
+	}
 	e.Emit(0x48, 0xa9) // test rax, imm32
 	emitMemoryRuntimeUint32(e, linuxX64MemoryIslandOwnerClassBit)
 	absentAt := e.JzRel32()
 
 	emitFreezeRequireIslandDirectoryEntry(e, fatal)
+	if ctx.hostedIsland {
+		emitMemoryRuntimeLifecycleRegionToRax(e, ctx.relocs, linuxX64MemoryLifecycleBSSBytes)
+		e.AddRaxImm32(linuxX64MemoryIslandHeaderBytes)
+		emitSha256RRWide(e, 0x39, freezeRegRax, freezeRegIslandRow)
+		*fatal = append(*fatal, e.JnzRel32())
+	}
 	emitFreezeRequireIslandHeader(e, fatal)
 	emitFreezeScanIslandRows(ctx, fatal)
 	emitFreezeRequireIslandCounters(ctx, fatal)

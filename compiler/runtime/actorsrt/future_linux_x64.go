@@ -7,6 +7,7 @@ import (
 
 const (
 	actorSpawnFutureABI    = "tetra_actor_spawn_future_abi"
+	actorCompactResumeABI  = "tetra_actor_compact_resume_abi"
 	actorScopeExitLinux    = "__tetra_actor_scope_exit_linux"
 	actorFutureWaitSetOff  = 472
 	actorFutureFrameOff    = 480
@@ -18,8 +19,19 @@ const (
 )
 
 func emitLinuxActorFutures(
-	e *x64.Emitter, emitFunc func(string, func() error) error, enabled bool, patches *[]callPatch,
+	e *x64.Emitter, emitFunc func(string, func() error) error, enabled, linux bool,
+	patches *[]callPatch,
 ) error {
+	if linux {
+		if err := emitFunc(actorCompactResumeABI, func() error {
+			e.MovRaxRdi()
+			e.MovRdiRsi()
+			e.Emit(0xff, 0xe0) // jmp rax: resume on the scheduler's stack
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	if err := emitFunc(actorSpawnFutureABI, func() error {
 		// The scheduler holds the turn lock until it installs the capture frame.
 		e.PushRbx()
@@ -35,10 +47,11 @@ func emitLinuxActorFutures(
 	}); err != nil || !enabled {
 		return err
 	}
-	for _, bridge := range []struct {
+	type futureBridge struct {
 		name string
 		args int
-	}{
+	}
+	bridges := []futureBridge{
 		{runtimeabi.ActorScopeOpenSymbol, 1},
 		{runtimeabi.ActorScopeCancelSymbol, 1},
 		{runtimeabi.ActorScopeCloseSymbol, 1},
@@ -47,7 +60,11 @@ func emitLinuxActorFutures(
 		{runtimeabi.ActorFutureCompleteSymbol, 2},
 		{runtimeabi.ActorFutureWaitSymbol, 3},
 		{runtimeabi.ActorFutureSelectSymbol, 1},
-	} {
+	}
+	if linux {
+		bridges = append(bridges, futureBridge{runtimeabi.ActorCompactFutureStartSymbol, 2})
+	}
+	for _, bridge := range bridges {
 		if err := emitFunc(bridge.name, func() error {
 			if bridge.name == runtimeabi.ActorScopeCloseSymbol ||
 				bridge.name == runtimeabi.ActorScopeCancelSymbol {

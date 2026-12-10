@@ -151,6 +151,53 @@ uses alloc, mem:
 	}
 }
 
+func TestNumericSliceRangeChecksMatchTheSavedLength(t *testing.T) {
+	checked, irProg := checkedAndLoweredFileProgram(t, `
+module range_cases
+
+func sum(samples: []i32) -> Int uses mem:
+    var total = 0
+    for i in 0..<samples.len:
+        total += samples[i]
+    return total
+
+func mutable_header(samples: []i32) -> Int uses mem:
+    var total = 0
+    var current = samples
+    for j in 0..<current.len:
+        total += current[j]
+    return total
+
+func main() -> Int uses alloc, mem:
+    let samples = core.make_i32(3)
+    return sum(samples)
+`)
+	bounds := buildBoundsReport(irProg, checked, "linux-x64")
+	if bounds.Totals.Removed != 1 || bounds.Totals.Left != 1 {
+		t.Fatalf("want one proved access and one access with a mutable header: %+v", bounds)
+	}
+	proofProg, err := plir.FromCheckedProgram(checked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plir.VerifyProgram(proofProg); err != nil {
+		t.Fatal(err)
+	}
+	proof := buildProofReport(proofProg, bounds, "linux-x64")
+	for _, row := range bounds.Functions {
+		if row.Function != "range_cases.sum" || len(row.Sites) != 1 {
+			continue
+		}
+		site := row.Sites[0]
+		if !site.Removed || !strings.HasPrefix(site.ProofID, "proof:for-index:") ||
+			!proofEvidenceDominates(proof.Proofs, site.ProofID, "bounds_check op") {
+			t.Fatalf("immutable slice range lost its dominating proof: %+v", site)
+		}
+		return
+	}
+	t.Fatal("missing immutable slice range access")
+}
+
 func TestP50BoundsAndProofReportsRemoveHashLookupCallBoundaryLoads(t *testing.T) {
 	t.Parallel()
 	checked, irProg := checkedAndLoweredFileProgram(t, `
@@ -165,7 +212,7 @@ uses mem:
         i = i + 1
     return 0
 
-func main() -> Int
+pub func main() -> Int
 uses alloc, mem:
     let n: Int = 256
     var keys: []i32 = core.make_i32(n)
@@ -550,7 +597,7 @@ uses mem:
     dst[start + 1] = value % 256
     return start + 2
 
-func main() -> Int
+pub func main() -> Int
 uses alloc, mem:
     var frame: []u8 = core.make_u8(64)
     frame[0] = frame_data_row()

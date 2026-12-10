@@ -13,6 +13,7 @@ import (
 	"tetra_language/compiler/ir/allocplan"
 	"tetra_language/compiler/ir/lower"
 	"tetra_language/compiler/ir/memorypipeline"
+	"tetra_language/compiler/opt/pgo"
 	"tetra_language/compiler/runtime/actorsrt"
 	"tetra_language/compiler/runtime/runtimeabi"
 	"tetra_language/compiler/sema/semantics"
@@ -48,6 +49,7 @@ type nativeBuildTarget struct {
 	backend   nativeExecutableBackend
 	selection buildnative.CodegenSelection
 	codegen   nativeCodegenFunc
+	profile   *pgo.Profile
 }
 
 type checkedBuildWorld struct {
@@ -219,6 +221,9 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	if err != nil {
 		return nil, translateTargetExportedFFISemanticError(err, native.triple)
 	}
+	if err := validateProfileProduct(build, opt); err != nil {
+		return nil, err
+	}
 	if build.autoMemoryRuntimeRoute != autoMemoryRuntimeNone {
 		opt.MemoryRuntimeV2 = true
 	}
@@ -293,6 +298,9 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	if err != nil {
 		return nil, err
 	}
+	if profileRequested(opt) && len(memoryState.Plan.GuardedConsumeViewCFGV3) != 0 {
+		return nil, fmt.Errorf("PGO: unavailable for the sealed guarded-consume route")
+	}
 	if loweringResult == nil {
 		loweringResult, err = lowerMemoryStateForBuild(
 			build.checked,
@@ -304,6 +312,11 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 		if err != nil {
 			return nil, err
 		}
+	}
+	if native.profile, err = prepareNativeProfile(
+		build.world, loweringResult.Program, native.triple, opt,
+	); err != nil {
+		return nil, err
 	}
 	if entryledger.Enabled() {
 		digests, _ := loweringResult.ModuleLoweringDigests(buildplan.SourceModules(build.world))
@@ -383,6 +396,10 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	}
 
 	objects, err = objectsFromModulePlan(plan)
+	if err != nil {
+		return nil, err
+	}
+	objects, err = appendNativeProfileRuntime(native, objects)
 	if err != nil {
 		return nil, err
 	}
@@ -555,6 +572,14 @@ func buildFileWithStatsOptAndBoundIntelSelection(
 		return nil, err
 	}
 	defer op.Finish(&err)
+	return op.buildFileWithBoundIntelSelection(inputPath, outputPath, target, opt, bound)
+}
+
+func (op compilerOperation) buildFileWithBoundIntelSelection(
+	inputPath, outputPath, target string,
+	opt BuildOptions,
+	bound buildnative.BoundIntelCodegenSelection,
+) (*BuildStats, error) {
 	if bound == nil {
 		return nil, fmt.Errorf("compiler: missing bound Intel codegen selection")
 	}
@@ -562,7 +587,7 @@ func buildFileWithStatsOptAndBoundIntelSelection(
 	if err != nil {
 		return nil, err
 	}
-	stats, err = op.buildFile(
+	stats, err := op.buildFile(
 		inputPath,
 		outputPath,
 		target,

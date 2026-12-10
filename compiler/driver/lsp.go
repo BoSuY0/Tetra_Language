@@ -515,6 +515,9 @@ func formatLSPFuncSigDecl(sig frontend.FuncSigDecl) string {
 }
 
 func formatLSPTypeRef(ref frontend.TypeRef) string {
+	if name, vector := frontend.FormatVectorType(ref, formatLSPTypeRef); vector {
+		return name
+	}
 	if name, grouped := frontend.FormatGroupedCollectionTypeV4(ref, formatLSPTypeRef); grouped {
 		return name
 	}
@@ -525,6 +528,14 @@ func formatLSPTypeRef(ref frontend.TypeRef) string {
 		return fmt.Sprintf("[%d]%s", ref.Len, formatLSPTypeRef(*ref.Elem))
 	case frontend.TypeRefOptional:
 		return formatLSPTypeRef(*ref.Elem) + "?"
+	case frontend.TypeRefRawPointer:
+		return frontend.RawPointerTypeName(ref, formatLSPTypeRef(*ref.Elem))
+	case frontend.TypeRefTuple:
+		items := make([]string, len(ref.TypeArgs))
+		for i, item := range ref.TypeArgs {
+			items[i] = formatLSPTypeRef(item)
+		}
+		return formatTuple(items)
 	case frontend.TypeRefFunction:
 		params := make([]string, 0, len(ref.Params))
 		for i, param := range ref.Params {

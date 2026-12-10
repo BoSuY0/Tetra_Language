@@ -114,13 +114,42 @@ func (f *nativeFrame) getGPR(v ssair.NativeValue, scratch byte) byte {
 }
 
 func (f *nativeFrame) emitCompare(left, right ssair.NativeValue, wide bool) {
-	lhs := f.getGPR(left, nativeRAX)
+	if rhs := f.gprHome(right); rhs != nativeRAX {
+		if slot, ok := f.compareMemorySlot(left); ok {
+			emitNativeRBPWidth(f.e, 0x39, rhs, -int32((slot+1)*8), wide)
+			return
+		}
+	}
+	f.compareRegisterToValue(f.getGPR(left, nativeRAX), right, wide)
+}
+
+func (f *nativeFrame) compareRegisterToValue(lhs byte, right ssair.NativeValue, wide bool) {
 	if bits, ok := f.a.Immediates[right]; ok && (!wide || uint64(int64(int32(bits))) == bits) {
 		emitALUImmediate(f.e, 7, lhs, wide, int32(bits))
-	} else {
-		rhs := f.getGPR(right, nativeRCX)
-		emitRegisterCompare(f.e, lhs, rhs, wide)
+		return
 	}
+	if slot, ok := f.compareMemorySlot(right); ok {
+		emitNativeRBPWidth(f.e, 0x3b, lhs, -int32((slot+1)*8), wide)
+		return
+	}
+	rhs := f.getGPR(right, nativeRCX)
+	emitRegisterCompare(f.e, lhs, rhs, wide)
+}
+
+func (f *nativeFrame) compareMemorySlot(value ssair.NativeValue) (int, bool) {
+	// Keep the same precedence as read: a saved local wins over its frame
+	// copy, and a rematerialized value has no initialized spill slot.
+	if !f.fast || f.a.LocalAliases[value] != "" {
+		return 0, false
+	}
+	if slot, ok := f.a.FrameHomes[value]; ok {
+		return slot, true
+	}
+	if _, ok := f.a.Immediates[value]; ok {
+		return 0, false
+	}
+	home := f.a.Homes[value]
+	return f.base + home.Spill, home.Register == "" && home.Spill >= 0
 }
 
 // A single-use integer comparison can leave its result in flags for its

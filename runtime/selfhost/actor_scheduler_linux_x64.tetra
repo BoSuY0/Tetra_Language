@@ -147,6 +147,12 @@ const NORMAL_STACK_MAP_BYTES: i32 = 73728
 
 // Platform functions
 extern "C":
+    func resume_compact(
+        entry: u64,
+        frame: *mut u8
+    ) -> i32 as tetra_actor_compact_resume_abi uses link
+
+extern "C":
     func start_reactor(
         args: *mut CloneArgs,
         size: usize,
@@ -1446,11 +1452,7 @@ uses link:
     let turn = turn_row(scheduler, read_field(worker, WORKER_INDEX_OFFSET))
     copy_word(turn, TURN_PENDING, scheduler, PENDING_MESSAGE_OFFSET)
     write_field(turn, TURN_CLOSE, read_field(scheduler, CLOSE_GROUP_OFFSET))
-    var offset: i32 = 0
-    while offset < RECEIVE_SCRATCH_BYTES:
-        let source = RECEIVE_SCRATCH_OFFSET + offset
-        copy_word(turn, TURN_SCRATCH + offset, scheduler, source)
-        offset = offset + 8
+    copy_receive_scratch(turn, TURN_SCRATCH, scheduler, RECEIVE_SCRATCH_OFFSET)
 
 // A turn owns the legacy ABI's borrower fields only while holding the lock.
 // User code, including local allocation, runs outside this lock.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash"
+	"maps"
 	"reflect"
 	"sort"
 	"strings"
@@ -20,9 +21,19 @@ import (
 )
 
 type ProgramResult struct {
-	Program     *ir.IRProgram
-	Evidence    LoweringEvidence
-	moduleIndex map[string][]int
+	Program        *ir.IRProgram
+	Evidence       LoweringEvidence
+	moduleIndex    map[string][]int
+	columnarModule map[string]bool
+	directBranches bool
+	scalarRecords  bool
+	dispatchTypes  map[string]map[string]string
+}
+
+// DynamicDispatchChanged reports a physical dependency even when the
+// function's source did not change.
+func (r *ProgramResult) DynamicDispatchChanged(previous *ProgramResult, function string) bool {
+	return previous != nil && !maps.Equal(r.dispatchTypes[function], previous.dispatchTypes[function])
 }
 
 type LoweringEvidence = loweringevidence.Evidence
@@ -283,7 +294,7 @@ func lowerWithVerifiedPlanIncrementalCore(
 		}
 	}
 	allocationsByFunction := allocationPlanByFunction(plan)
-	callBoundaryProofs := corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
+	callBoundaryProofs := corerangeproof.CollectCallBoundaryLenProofs(checked)
 	helperSummaryProofs := corerangeproof.CollectHelperSummaryProofs(checked)
 	helperOffsetProofs := corerangeproof.CollectHelperOffsetProofs(checked)
 	rawPointerReturnParams := collectRawPointerIdentityReturnParams(checked)
@@ -303,6 +314,11 @@ func lowerWithVerifiedPlanIncrementalCore(
 		MainName:  checked.MainName,
 	}
 	moduleIndex := map[string][]int{}
+	columnar := collectColumnarArrays(checked, opt.ColumnarArrayLowering)
+	columnarModule := make(map[string]bool, len(columnar))
+	for module := range columnar {
+		columnarModule[module] = true
+	}
 	guardedCallers := make(map[string]bool, len(plan.GuardedConsumeSourcesV2))
 	for _, row := range plan.GuardedConsumeSourcesV2 {
 		guardedCallers[row.Caller] = true
@@ -342,6 +358,10 @@ func lowerWithVerifiedPlanIncrementalCore(
 	wrappers := collectTypedTaskWrappers(checked, "")
 	stagedTargets := collectStagedTypedTaskTargets(wrappers)
 	callableTargets := collectFunctionTypedParamTargets(checked, "")
+	var dispatchTypes map[string]map[string]string
+	if opt.DynamicDispatchLowering {
+		dispatchTypes = collectDynamicDispatchProofs(checked)
+	}
 	for _, fn := range checked.Funcs {
 		if surfaceTextIntrinsicDeclarationV1(fn) {
 			continue
@@ -349,6 +369,7 @@ func lowerWithVerifiedPlanIncrementalCore(
 		releaseFn := canonicalRelease.function(fn.Name)
 		viewSource, guardedViewFunction := guardedViewSources[fn.Module+"\x00"+fn.Name]
 		functionOptions := opt
+		functionOptions.ArrayColumns = columnar[fn.Module]
 		if canonicalRelease.usesLegacy(fn.Name) {
 			functionOptions.CanonicalReleaseLowering = false
 			functionOptions.OwnedAllocDropLowering = true
@@ -365,9 +386,15 @@ func lowerWithVerifiedPlanIncrementalCore(
 			functionOptions.OwnedAllocDropLowering = true
 			releaseFn = nil
 		}
+		_, newBoundaryProof := callBoundaryProofs[fn.Name]
+		newBoundaryProof = newBoundaryProof || !helperOffsetProofs[fn.Name].Empty()
 		// Release proofs have lowering-local instruction anchors. Rebuild
 		// release-bearing functions so cached code cannot lose those proofs.
-		if previous != nil && !guardedCallers[fn.Name] && !guardedViewFunction &&
+		if previous != nil && previous.directBranches == opt.DirectBranchLowering &&
+			previous.scalarRecords == opt.ScalarRecordLowering &&
+			!columnarModule[fn.Module] && !previous.columnarModule[fn.Module] &&
+			maps.Equal(dispatchTypes[fn.Name], previous.dispatchTypes[fn.Name]) &&
+			!newBoundaryProof && !guardedCallers[fn.Name] && !guardedViewFunction &&
 			!ownedErrorCatch &&
 			(releaseFn == nil || len(releaseFn.bindings) == 0) &&
 			(!changedModules[fn.Module] ||
@@ -383,7 +410,8 @@ func lowerWithVerifiedPlanIncrementalCore(
 			// A new lane needs new lowering evidence, even for scoped functions
 			// whose canonical schedule delegates local cleanup to the legacy path.
 			if cached.NativeIslandCapabilityV2 == nativeIslandCapability &&
-				cached.ExplicitMemoryRuntimeV2 == islandExplicitMemoryRuntimeV2(fn) {
+				cached.ExplicitMemoryRuntimeV2 == islandExplicitMemoryRuntimeV2(fn) &&
+				!hasCallerBoundsProof(cached) {
 				if err := VerifyFunc(cached); err != nil {
 					return nil, err
 				}
@@ -401,7 +429,7 @@ func lowerWithVerifiedPlanIncrementalCore(
 			checked.FuncSigs,
 			checked.GlobalsByModule[fn.Module],
 			stagedTargets[fn.Name],
-			callableTargets[fn.Name],
+			&functionCallTargets{callable: callableTargets[fn.Name], dynamic: dispatchTypes[fn.Name]},
 			ownedReturnSummaries,
 			ownedThrowSummaries,
 			rawPointerReturnParams,
@@ -517,7 +545,7 @@ func lowerWithVerifiedPlanIncrementalCore(
 		}
 		recordFunc(wrapper.Module, irFunc)
 	}
-	if err := lowerFutureEntries(prog.Funcs, checked, recordFunc); err != nil {
+	if err := lowerFutureEntries(prog.Funcs, checked, opt.Target, recordFunc); err != nil {
 		return nil, err
 	}
 	if err := VerifyProgram(&prog); err != nil {
@@ -629,9 +657,13 @@ func lowerWithVerifiedPlanIncrementalCore(
 		}
 	}
 	return &ProgramResult{
-		Program:     &prog,
-		Evidence:    evidence,
-		moduleIndex: moduleIndex,
+		Program:        &prog,
+		Evidence:       evidence,
+		moduleIndex:    moduleIndex,
+		columnarModule: columnarModule,
+		directBranches: opt.DirectBranchLowering,
+		scalarRecords:  opt.ScalarRecordLowering,
+		dispatchTypes:  dispatchTypes,
 	}, nil
 }
 

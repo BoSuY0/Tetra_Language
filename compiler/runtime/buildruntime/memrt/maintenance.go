@@ -26,6 +26,7 @@ type maintenanceRuntimeEmitterV1 struct {
 	surface     bool
 	actors      bool
 	islandOnly  bool
+	hosted      bool
 }
 
 var (
@@ -204,7 +205,13 @@ func emitMemoryRuntimeWorkerMaintenanceV1(ctx maintenanceRuntimeEmitterV1) int {
 	e.CmpRdxImm32(1)
 	invalidPatches = append(invalidPatches, e.JaRel32())
 	notAttachedPatches := make([]int, 0, 16)
-	emitWorkerArchGetFS(e, workerMaintenanceLocalCurrentFS)
+	var rootRelocAt int
+	if ctx.hosted {
+		rootRelocAt = emitLinuxX64MemoryRootAddress(e)
+		e.MovRaxRdi()
+		e.MovMem64RbpDispRax(workerMaintenanceLocalRoot)
+	}
+	emitWorkerReadBinding(e, workerMaintenanceLocalRoot, workerMaintenanceLocalCurrentFS, ctx.hosted)
 	fsReadAt := e.JgeRel32()
 	notAttachedPatches = append(notAttachedPatches, e.JmpRel32())
 	patchMemoryRuntimeJump(e, fsReadAt, len(e.Buf))
@@ -212,10 +219,12 @@ func emitMemoryRuntimeWorkerMaintenanceV1(ctx maintenanceRuntimeEmitterV1) int {
 	emitWorkerMovRdxFromRbpDisp(e, workerMaintenanceLocalTLS)
 	e.Emit(0x48, 0x39, 0xd0) // cmp current fs, tls_base
 	notAttachedPatches = append(notAttachedPatches, e.JnzRel32())
-	emitWorkerLoadFSQword(e, linuxX64MemoryWorkerSelfOffset)
-	emitWorkerMovRdxFromRbpDisp(e, workerMaintenanceLocalTLS)
-	e.Emit(0x48, 0x39, 0xd0) // cmp rax, tls_base
-	notAttachedPatches = append(notAttachedPatches, e.JnzRel32())
+	if !ctx.hosted {
+		emitWorkerLoadFSQword(e, linuxX64MemoryWorkerSelfOffset)
+		emitWorkerMovRdxFromRbpDisp(e, workerMaintenanceLocalTLS)
+		e.Emit(0x48, 0x39, 0xd0) // cmp rax, tls_base
+		notAttachedPatches = append(notAttachedPatches, e.JnzRel32())
+	}
 	e.MovRaxFromRbpDisp(workerMaintenanceLocalTLS)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerSelfOffset)
@@ -231,9 +240,13 @@ func emitMemoryRuntimeWorkerMaintenanceV1(ctx maintenanceRuntimeEmitterV1) int {
 	e.CmpEaxImm32(int32(linuxX64MemoryWorkerStateActive))
 	notAttachedPatches = append(notAttachedPatches, e.JnzRel32())
 
-	rootRelocAt := emitLinuxX64MemoryRootAddress(e)
-	e.MovRaxRdi()
-	e.MovMem64RbpDispRax(workerMaintenanceLocalRoot)
+	if ctx.hosted {
+		emitWorkerLoadRootToRdi(e, workerMaintenanceLocalRoot)
+	} else {
+		rootRelocAt = emitLinuxX64MemoryRootAddress(e)
+		e.MovRaxRdi()
+		e.MovMem64RbpDispRax(workerMaintenanceLocalRoot)
+	}
 	for _, check := range []struct {
 		offset int32
 		value  int32

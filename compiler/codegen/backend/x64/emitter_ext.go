@@ -686,8 +686,15 @@ func (e *Emitter) MovdEaxXmm1() {
 	e.Emit(0x66, 0x0F, 0x7E, 0xC8)
 }
 
-func (e *Emitter) AddMem32R9RcxScale4Imm8(v byte) {
-	e.Emit(0x41, 0x83, 0x04, 0x89, v)
+func (e *Emitter) AddMem32R9RcxScale4Imm(v int32) {
+	if v >= -128 && v <= 127 {
+		e.Emit(0x41, 0x83, 0x04, 0x89, byte(v))
+		return
+	}
+	e.Emit(0x41, 0x81, 0x04, 0x89)
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(v))
+	e.Emit(buf[:]...)
 }
 
 func (e *Emitter) JaRel32() int {

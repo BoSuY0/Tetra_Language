@@ -116,6 +116,21 @@ func RawPointerPrefix(ref TypeRef) string {
 	return "*const "
 }
 
+// RawPointerTypeName keeps an optional pointee distinct from an optional pointer.
+func RawPointerTypeName(ref TypeRef, elem string) string {
+	if strings.HasSuffix(elem, "?") {
+		elem = "(" + elem + ")"
+	}
+	return RawPointerPrefix(ref) + elem
+}
+
+func OptionalTypeName(elem string) string {
+	if strings.HasPrefix(elem, "*const ") || strings.HasPrefix(elem, "*mut ") {
+		elem = "(" + elem + ")"
+	}
+	return elem + "?"
+}
+
 func IsLayoutQuery(name string) bool {
 	return name == "sizeof" || name == "alignof" || name == "offsetof"
 }

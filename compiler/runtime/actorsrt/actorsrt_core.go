@@ -427,7 +427,9 @@ func buildSysVUnixX64WithOptions(
 		if err := emitLinuxActorIO(e, emitFunc, workers.waitIO, &callPatches); err != nil {
 			return nil, err
 		}
-		if err := emitLinuxActorFutures(e, emitFunc, workers.scopedFutures, &callPatches); err != nil {
+		if err := emitLinuxActorFutures(
+			e, emitFunc, workers.scopedFutures, !darwin, &callPatches,
+		); err != nil {
 			return nil, err
 		}
 		if workers.scopedThreads {
@@ -1061,7 +1063,7 @@ func buildSysVUnixX64WithOptions(
 	}); err != nil {
 		return nil, err
 	}
-	if err := emitFunc("__tetra_surface_now_ms", func() error {
+	if err := emitFunc(runtimeabi.SurfaceNowMSSymbol, func() error {
 		if surfaceHost.enabled() {
 			return emitSurfaceNowMSHostIPC(e)
 		}

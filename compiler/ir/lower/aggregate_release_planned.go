@@ -927,26 +927,30 @@ func (l *lowerer) captureAggregateCallTokensV1(
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: resultBase + i, Pos: call.At})
 		}
 	}
+	var produceFlat map[string]canonicalReleaseBinding
+	var producePlans []allocplan.ReleasePlanV1
+	if l.canonicalRelease != nil {
+		source := releaseSource(call.At)
+		produceFlat = canonicalProduceLeafBindingsV1(l.canonicalRelease, source, paths)
+		producePlans = sortedProducePlansForSourceV1(l.canonicalRelease, source)
+	}
 	for i := len(paths) - 1; i >= 0; i-- {
 		path := paths[i]
 		local := -1
 		if l.canonicalRelease != nil {
-			for _, plan := range l.canonicalRelease.expected {
-				if plan.Role != plir.ReleaseUseProduce || plan.ActionSource != releaseSource(call.At) {
-					continue
-				}
-				binding := l.canonicalRelease.bindings[plan.BindingID]
-				if strings.HasSuffix(binding.localName, "."+path) {
-					local = l.canonicalRelease.tokenLocals[binding.tokenValueID]
-					l.islandSliceOwnerTokens[binding.localName] = local
-					continue
-				}
-				for _, token := range binding.binding.Tokens {
-					if strings.ReplaceAll(token.LeafPath, "/", ".") != path {
-						continue
+			if binding, ok := produceFlat[path]; ok {
+				local = l.canonicalRelease.tokenLocals[binding.tokenValueID]
+				l.islandSliceOwnerTokens[binding.localName] = local
+			} else {
+				for _, plan := range producePlans {
+					binding := l.canonicalRelease.bindings[plan.BindingID]
+					for _, token := range binding.binding.Tokens {
+						if strings.ReplaceAll(token.LeafPath, "/", ".") != path {
+							continue
+						}
+						local = l.canonicalRelease.tokenLocals[token.TokenValueID]
+						l.islandSliceOwnerTokens[joinIslandSlicePath(binding.localName, path)] = local
 					}
-					local = l.canonicalRelease.tokenLocals[token.TokenValueID]
-					l.islandSliceOwnerTokens[joinIslandSlicePath(binding.localName, path)] = local
 				}
 			}
 		}
@@ -1019,6 +1023,120 @@ func (l *lowerer) captureAggregateCallTokensV1(
 		}
 	}
 	return true, nil
+}
+
+func sortedProducePlansForSourceV1(
+	f *canonicalReleaseFunction, source string,
+) []allocplan.ReleasePlanV1 {
+	var plans []allocplan.ReleasePlanV1
+	for _, plan := range f.expected {
+		if plan.Role == plir.ReleaseUseProduce && plan.ActionSource == source {
+			plans = append(plans, plan)
+		}
+	}
+	sort.Slice(plans, func(i, j int) bool {
+		if plans[i].BindingID != plans[j].BindingID {
+			return plans[i].BindingID < plans[j].BindingID
+		}
+		return plans[i].ID < plans[j].ID
+	})
+	return plans
+}
+
+func stripProduceRootV1(localName, root string) (string, bool) {
+	if root == "" {
+		return localName, localName != ""
+	}
+	leaf, ok := strings.CutPrefix(localName, root+".")
+	return leaf, ok && leaf != ""
+}
+
+// canonicalProduceLeafBindingsV1 resolves each flat produced allocation leaf
+// at source to its exact leaf path in paths. Raw suffix matching collides when
+// an aggregate contains both "shadow_cache.words" and
+// "headless_surface.shadow_cache.words".
+func canonicalProduceLeafBindingsV1(
+	f *canonicalReleaseFunction, source string, paths []string,
+) map[string]canonicalReleaseBinding {
+	if f == nil || len(paths) == 0 {
+		return nil
+	}
+	pathSet := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		if path != "" {
+			pathSet[path] = true
+		}
+	}
+	if len(pathSet) == 0 {
+		return nil
+	}
+	plans := sortedProducePlansForSourceV1(f, source)
+	var flat []canonicalReleaseBinding
+	seenBinding := map[string]bool{}
+	for _, plan := range plans {
+		if seenBinding[plan.BindingID] {
+			continue
+		}
+		binding := f.bindings[plan.BindingID]
+		if binding.storage != canonicalReleaseStorageAllocation || binding.tokenValueID == "" {
+			continue
+		}
+		seenBinding[plan.BindingID] = true
+		flat = append(flat, binding)
+	}
+	if len(flat) == 0 {
+		return nil
+	}
+	sort.Slice(flat, func(i, j int) bool {
+		if flat[i].localName != flat[j].localName {
+			return flat[i].localName < flat[j].localName
+		}
+		return flat[i].tokenValueID < flat[j].tokenValueID
+	})
+	rootSet := map[string]bool{}
+	for _, binding := range flat {
+		for path := range pathSet {
+			if binding.localName == path {
+				rootSet[""] = true
+			} else if strings.HasSuffix(binding.localName, "."+path) {
+				rootSet[strings.TrimSuffix(binding.localName, "."+path)] = true
+			}
+		}
+	}
+	if len(rootSet) == 0 {
+		return nil
+	}
+	roots := make([]string, 0, len(rootSet))
+	for root := range rootSet {
+		roots = append(roots, root)
+	}
+	sort.Strings(roots)
+	bestRoot := ""
+	bestScore := -1
+	for _, root := range roots {
+		score := 0
+		for _, binding := range flat {
+			if leaf, ok := stripProduceRootV1(binding.localName, root); ok && pathSet[leaf] {
+				score++
+			}
+		}
+		if score > bestScore ||
+			(score == bestScore && (len(root) < len(bestRoot) ||
+				(len(root) == len(bestRoot) && root < bestRoot))) {
+			bestScore = score
+			bestRoot = root
+		}
+	}
+	if bestScore <= 0 {
+		return nil
+	}
+	matched := make(map[string]canonicalReleaseBinding, bestScore)
+	for _, binding := range flat {
+		if leaf, ok := stripProduceRootV1(binding.localName, bestRoot); ok && pathSet[leaf] {
+			matched[leaf] = binding
+		}
+	}
+	return matched
 }
 
 func (l *lowerer) emitAggregateReturnTokensV1(

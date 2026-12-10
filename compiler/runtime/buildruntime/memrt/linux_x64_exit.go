@@ -62,6 +62,11 @@ func emitMemoryRuntimeExitCoordinatorV1(ctx memoryRuntimeLifecycleEmitter) {
 		emitMemoryRuntimeExitCall(e, ctx.relocs, stage)
 		e.TestRaxRax()
 		fatal = append(fatal, e.JnzRel32())
+		if ctx.hostedIsland && stage == runtimeabi.MemoryRuntimeShutdownV2Symbol {
+			emitHostedIslandArenaRelease(ctx)
+			e.TestRaxRax()
+			fatal = append(fatal, e.JnzRel32())
+		}
 	}
 	emitMemoryRuntimeExitReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 

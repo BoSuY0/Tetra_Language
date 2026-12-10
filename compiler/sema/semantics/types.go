@@ -24,7 +24,7 @@ func validateGenericTypeRef(ref frontend.TypeRef, params map[string]struct{}) er
 		}
 		return nil
 	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional,
-		frontend.TypeRefRawPointer:
+		frontend.TypeRefRawPointer, frontend.TypeRefVector:
 		if ref.Elem == nil {
 			return fmt.Errorf("%s: missing element type", frontend.FormatPos(ref.At))
 		}
@@ -282,6 +282,9 @@ func throwingScratchSlots(errorSlots int) int {
 }
 
 func formatGenericTypeRef(ref frontend.TypeRef) string {
+	if name, vector := frontend.FormatVectorType(ref, formatGenericTypeRef); vector {
+		return name
+	}
 	switch ref.Kind {
 	case frontend.TypeRefSlice:
 		if ref.Elem == nil {
@@ -297,12 +300,18 @@ func formatGenericTypeRef(ref frontend.TypeRef) string {
 		if ref.Elem == nil {
 			return "?"
 		}
-		return formatGenericTypeRef(*ref.Elem) + "?"
+		return frontend.OptionalTypeName(formatGenericTypeRef(*ref.Elem))
 	case frontend.TypeRefRawPointer:
 		if ref.Elem == nil {
 			return ref.Name + "?"
 		}
-		return ref.Name + formatGenericTypeRef(*ref.Elem)
+		return frontend.RawPointerTypeName(ref, formatGenericTypeRef(*ref.Elem))
+	case frontend.TypeRefTuple:
+		items := make([]string, len(ref.TypeArgs))
+		for i, item := range ref.TypeArgs {
+			items[i] = formatGenericTypeRef(item)
+		}
+		return frontend.TupleTypeName(items)
 	case frontend.TypeRefFunction:
 		parts := make([]string, 0, len(ref.Params))
 		for i, param := range ref.Params {

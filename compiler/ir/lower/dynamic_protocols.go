@@ -44,21 +44,25 @@ func (l *lowerer) lowerDynamicCall(
 		return 0, fmt.Errorf("%s: no concrete implementation of %s in this build",
 			frontend.FormatPos(e.At), e.Name)
 	}
-	saved := make([]int, len(e.Args))
-	for index, arg := range e.Args {
-		name := sig.ParamTypes[index]
+	data, concrete, err := l.lowerDynamicReceiver(e.Args[0], sig.ParamTypes[0], dynamic)
+	if err != nil {
+		return 0, err
+	}
+	args := make([]frontend.Expr, len(e.Args))
+	for index, arg := range e.Args[1:] {
+		name := sig.ParamTypes[index+1]
 		slots, err := l.lowerExprAs(arg, name)
 		if err != nil {
 			return 0, err
 		}
-		saved[index] = l.saveStorageValue(name, slots, e.At)
+		base := l.saveStorageValue(name, slots, e.At)
+		argument := l.dynamicArgument(name, base, e.At)
+		args[index+1] = argument
+		defer delete(l.locals, argument.Name)
 	}
-	args := make([]frontend.Expr, len(e.Args))
-	for index, name := range sig.ParamTypes[1:] {
-		args[index+1] = l.dynamicArgument(name, saved[index+1], e.At)
-		defer delete(l.locals, args[index+1].(*frontend.IdentExpr).Name)
+	if concrete != "" {
+		return sig.ReturnSlots, l.lowerDynamicImplementation(e, args, concrete, method, data)
 	}
-	data := saved[0]
 	l.loadRawLane(data+1, 4*method.Ordinal, 4, false, e.At)
 	id := l.saveStorageValue("u32", 1, e.At)
 	result := l.storageScratch(method.ReturnType, sig.ReturnSlots)
@@ -84,6 +88,57 @@ func (l *lowerer) lowerDynamicCall(
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: result + slot, Pos: e.At})
 	}
 	return sig.ReturnSlots, nil
+}
+
+func (l *lowerer) lowerDynamicReceiver(
+	receiver frontend.Expr, name string, dynamic *model.DynamicProtocol,
+) (data int, concrete string, err error) {
+	if ident, ok := receiver.(*frontend.IdentExpr); ok {
+		concrete := l.dynamicDispatchTypes[ident.Name]
+		if local, ok := l.locals[ident.Name]; ok && local.TypeName == name &&
+			slices.Contains(dynamic.Implementations, concrete) {
+			return local.Base, concrete, nil
+		}
+	}
+	// The checked cast creates this receiver at the call site. There is no
+	// intervening assignment or memory read that could change its target.
+	if value := dynamicCastOperand(receiver, name); value != nil {
+		source, err := l.inferExprType(value)
+		if err != nil {
+			return 0, "", err
+		}
+		if concrete := dynamicImplementation(source, dynamic); concrete != "" {
+			slots, err := l.lowerExpr(value)
+			if err != nil {
+				return 0, "", err
+			}
+			if slots != 1 {
+				return 0, "", lowerUnsupportedError(value.Pos(), "dyn data requires one pointer")
+			}
+			return l.saveStorageValue(source, 1, receiver.Pos()), concrete, nil
+		}
+	}
+	slots, err := l.lowerExprAs(receiver, name)
+	if err != nil {
+		return 0, "", err
+	}
+	return l.saveStorageValue(name, slots, receiver.Pos()), "", nil
+}
+
+func dynamicCastOperand(expr frontend.Expr, name string) frontend.Expr {
+	cast, ok := expr.(*frontend.CallExpr)
+	if !ok || cast.Name != frontend.CastCall || cast.ResolvedType != name || len(cast.Args) != 1 {
+		return nil
+	}
+	return cast.Args[0]
+}
+
+func dynamicImplementation(pointer string, dynamic *model.DynamicProtocol) string {
+	if typ, _, ok := semantics.RawPointerElement(pointer); ok &&
+		slices.Contains(dynamic.Implementations, typ) {
+		return typ
+	}
+	return ""
 }
 
 func (l *lowerer) lowerDynamicImplementation(

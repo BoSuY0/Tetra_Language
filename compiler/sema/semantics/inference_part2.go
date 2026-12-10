@@ -68,6 +68,9 @@ func inferExprTypeForDecl(
 		if err != nil {
 			return "", err
 		}
+		if result, handled, err := vectorBinaryType(e.Op, left, right, e.At); handled {
+			return result, err
+		}
 		if result, handled, err := scalarBitwiseType(e.Op, left, right, e.At); handled {
 			return result, err
 		}
@@ -136,6 +139,9 @@ func inferExprTypeForDecl(
 		if err != nil {
 			return "", err
 		}
+		if info.Vector {
+			return info.ElemType, nil
+		}
 		switch info.Kind {
 		case TypeStr:
 			return "u8", nil
@@ -153,6 +159,9 @@ func inferExprTypeForDecl(
 		}
 		return resolved, nil
 	case *frontend.CallExpr:
+		if name, handled, err := checkedVectorLiteral(e, types, module, imports, infer); handled {
+			return name, err
+		}
 		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
 			return inferAggregateLiteral(e, types, infer)
 		}

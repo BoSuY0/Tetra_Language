@@ -14,7 +14,7 @@ func (l *lowerer) lowerAggregateLiteral(e *frontend.CallExpr) (int, error) {
 	if info == nil {
 		return 0, fmt.Errorf("%s: aggregate literal has no checked type", frontend.FormatPos(e.At))
 	}
-	if e.Name == frontend.TupleLiteralCall {
+	if e.Name == frontend.TupleLiteralCall || info.Vector {
 		saved := make([]int, len(e.Args))
 		for index, arg := range e.Args {
 			field := info.Fields[index]
@@ -89,9 +89,22 @@ func (l *lowerer) lowerConstantTableIndexBase(base frontend.Expr) bool {
 	return true
 }
 
-func (l *lowerer) typedScalarIndex(elem string) bool {
+func (l *lowerer) typedIndexStorage(base frontend.Expr, elem string) string {
+	if semantics.FutureResultName(elem) != "" {
+		return "u64"
+	}
 	_, supported := lowerIndexLoadKind(elem, l.types)
-	return !supported && semantics.ScalarKind(elem, l.types) != scalar.Invalid
+	if !supported && semantics.ScalarKind(elem, l.types) != scalar.Invalid {
+		return elem
+	}
+	if name, err := l.inferExprType(base); err == nil {
+		if info := l.types[name]; info != nil && info.Kind == semantics.TypeArray {
+			if _, ok := semantics.ScalarRecordArrayLayout(elem, l.types); ok {
+				return elem
+			}
+		}
+	}
+	return ""
 }
 
 func (l *lowerer) typedIndexAddress(elem string, at frontend.Position) (int, error) {

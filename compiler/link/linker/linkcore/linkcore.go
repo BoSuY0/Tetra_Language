@@ -120,6 +120,7 @@ type Result struct {
 
 	privateMemrtRootDataOffset int
 	hasPrivateMemrtRoot        bool
+	hostedIsland               bool
 	objectBSSBases             map[*tobj.Object]int
 	runtimeTrustOrdinary       *runtimeTrustOrdinaryBindingV1
 	p68OriginLedgerV3          *p68OriginLedgerV3
@@ -150,6 +151,17 @@ func LinkX64Objects(
 		entryStubCallAt,
 		entryOffset,
 		expectedEntryParamSlots...,
+	)
+}
+
+// LinkX64HostedIslandObjects places the exact provider and companions in a
+// Linux dynamic executable. This product has no static RTM plan or seal.
+func LinkX64HostedIslandObjects(
+	objects []*tobj.Object, mainName string, entryStub []byte, entryStubCallAt, entryParamSlots int,
+) (*Result, error) {
+	return linkX64ObjectsWithNormalStackOriginCandidateV2(
+		objects, nil, nil, false, false, true, mainName, entryStub, entryStubCallAt, 0,
+		entryParamSlots,
 	)
 }
 
@@ -215,7 +227,7 @@ func LinkX64ObjectsWithRuntimeTrustPlanV1(
 			"RTM1015 declaration_or_union_mismatch: exact full Memory provider is absent",
 		)
 	}
-	if err := validateObjectBeforeLink(provider); err != nil {
+	if err := validateObjectBeforeLink(provider, false); err != nil {
 		return nil, err
 	}
 	binding, err := runtimeTrustOrdinaryBindingForProviderV1(plan, provider)
@@ -314,7 +326,7 @@ func linkX64ObjectsV1(
 ) (*Result, error) {
 	return linkX64ObjectsWithNormalStackOriginCandidateV2(
 		objects, requirementRoots, runtimeTrust, runtimeTrustDiscovery,
-		false, mainName, entryStub, entryStubCallAt, entryOffset,
+		false, false, mainName, entryStub, entryStubCallAt, entryOffset,
 		expectedEntryParamSlots...,
 	)
 }
@@ -325,6 +337,7 @@ func linkX64ObjectsWithNormalStackOriginCandidateV2(
 	runtimeTrust *runtimeTrustOrdinaryBindingV1,
 	runtimeTrustDiscovery bool,
 	captureNormalStackOrigin bool,
+	hostedIsland bool,
 	mainName string,
 	entryStub []byte,
 	entryStubCallAt int,
@@ -358,7 +371,7 @@ func linkX64ObjectsWithNormalStackOriginCandidateV2(
 	modules := make(map[string]struct{}, len(objs))
 	var target string
 	for _, obj := range objs {
-		if err := validateObjectBeforeLink(obj); err != nil {
+		if err := validateObjectBeforeLink(obj, hostedIsland); err != nil {
 			return nil, err
 		}
 		if target == "" {
@@ -377,7 +390,8 @@ func linkX64ObjectsWithNormalStackOriginCandidateV2(
 		modules[obj.Module] = struct{}{}
 		profiles = append(profiles, *obj.RequirementProfile)
 	}
-	if err := validateIslandRuntimeClosureV2(objs, runtimeTrust, runtimeTrustDiscovery); err != nil {
+	if err := validateIslandRuntimeClosureV2(objs, runtimeTrust,
+		runtimeTrustDiscovery, hostedIsland); err != nil {
 		return nil, err
 	}
 	for index, root := range requirementRoots {
@@ -546,9 +560,11 @@ func linkX64ObjectsWithNormalStackOriginCandidateV2(
 		BSSAlign:              bssAlign,
 		objectBSSBases:        bssBases,
 		runtimeTrustOrdinary:  runtimeTrust,
+		hostedIsland:          hostedIsland,
 	}
 	for _, obj := range objs {
-		if !isExactMemoryRuntimeV2FullProviderV1(obj) {
+		if !isExactMemoryRuntimeV2FullProviderV1(obj) &&
+			!(hostedIsland && IsExactHostedIslandMemoryProvider(obj)) {
 			continue
 		}
 		if result.hasPrivateMemrtRoot {
@@ -646,7 +662,7 @@ func validateLinkInvocation(
 	return entryParamSlots, nil
 }
 
-func validateObjectBeforeLink(obj *tobj.Object) error {
+func validateObjectBeforeLink(obj *tobj.Object, hostedIsland bool) error {
 	if obj == nil {
 		return fmt.Errorf("nil object")
 	}
@@ -772,7 +788,7 @@ func validateObjectBeforeLink(obj *tobj.Object) error {
 			return fmt.Errorf("ordinary object relocates reserved lifecycle symbol %q", reloc.Name)
 		}
 		if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 &&
-			!isExactPrivateMemrtRootOwnerV2(obj) {
+			!isExactPrivateMemrtRootOwnerV2(obj, hostedIsland) {
 			return fmt.Errorf("private memrt root relocation has an unauthenticated origin")
 		}
 	}
@@ -857,7 +873,7 @@ func applyObjectRelocations(
 			}
 			if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 {
 				if reloc.Kind != tobj.RelocDataDisp32 || reloc.Addend != 0 ||
-					!isExactPrivateMemrtRootOwnerV2(obj) {
+					!isExactPrivateMemrtRootOwnerV2(obj, false) {
 					return fmt.Errorf("private memrt root relocation is invalid")
 				}
 				at, err := checkedPatchOffset(
@@ -1155,7 +1171,7 @@ func resolveDataTarget(
 	reloc tobj.Reloc,
 ) (int, error) {
 	if reloc.Name == runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1 {
-		if reloc.Addend != 0 || !isExactPrivateMemrtRootOwnerV2(obj) {
+		if reloc.Addend != 0 || !isExactPrivateMemrtRootOwnerV2(obj, result.hostedIsland) {
 			return 0, fmt.Errorf("private memrt root relocation is invalid")
 		}
 		if !result.hasPrivateMemrtRoot {

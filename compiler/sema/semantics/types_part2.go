@@ -614,6 +614,9 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 	if info, ok := types[name]; ok {
 		return info, nil
 	}
+	if info, handled, err := installVector(name, types); handled {
+		return info, err
+	}
 	if info, handled, err := installTuple(name, types, func(elem string) (*TypeInfo, error) {
 		return ensureTypeInfo(elem, types)
 	}); handled {
@@ -675,6 +678,17 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 	if n, elem, ok := parseArrayTypeName(name); ok {
 		if n <= 0 {
 			return nil, fmt.Errorf("array size must be positive constant")
+		}
+		if FutureResultName(elem) != "" {
+			if _, err := ensureTypeInfo(elem, types); err != nil {
+				return nil, err
+			}
+			info := makeFutureArrayType(name, elem, n)
+			types[name] = info
+			return info, nil
+		}
+		if info, ok, err := installScalarRecordArray(name, elem, n, types); ok {
+			return info, err
 		}
 		elemInfo, ok := types[elem]
 		if !ok || !isSupportedCollectionElemType(elemInfo) &&
@@ -1024,14 +1038,17 @@ func isReservedTypeName(name string) bool {
 }
 
 func optionalElemName(name string) (string, bool) {
-	if strings.HasSuffix(name, "?") {
-		return strings.TrimSuffix(name, "?"), true
+	elem, ok := strings.CutSuffix(name, "?")
+	if !ok || strings.HasPrefix(name, "*const ") || strings.HasPrefix(name, "*mut ") {
+		return "", false
 	}
-	return "", false
-}
-
-func optionalTypeName(elem string) string {
-	return elem + "?"
+	if strings.HasPrefix(elem, "(*") {
+		payload := ungroupCollectionElementNameV4(elem)
+		if _, _, raw := RawPointerElement(payload); raw && len(splitGenericTypeList(payload)) == 1 {
+			return payload, true
+		}
+	}
+	return elem, true
 }
 
 func isPrintableType(name string, types map[string]*TypeInfo) bool {

@@ -92,7 +92,8 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 		if _, ok := semantics.DeviceIntrinsic(e.Name); ok {
 			return e.ResolvedType, nil
 		}
-		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
+		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall ||
+			e.Name == frontend.VectorLiteralCall {
 			return e.ResolvedType, nil
 		}
 		if _, raw := semantics.RawPointerOperation(e.Name); raw ||

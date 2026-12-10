@@ -325,6 +325,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		if info, handled, err := installTuple(name, types, buildType); handled {
 			return info, err
 		}
+		if info, handled, err := installVector(name, types); handled {
+			return info, err
+		}
 		if elem, ok := optionalElemName(name); ok {
 			elemInfo, err := buildType(elem)
 			if err != nil {
@@ -411,6 +414,15 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			elemInfo, err := buildType(elem)
 			if err != nil {
 				return nil, err
+			}
+			if opt.ExplicitMemoryRuntimeV2 && elemInfo.Kind == TypeOpaque &&
+				elemInfo.SlotCount == 1 && FutureResultName(elem) != "" {
+				info := makeFutureArrayType(name, elem, n)
+				types[name] = info
+				return info, nil
+			}
+			if info, ok, err := installScalarRecordArray(name, elem, n, types); ok {
+				return info, err
 			}
 			if !isSupportedCollectionElemTypeV1(
 				elemInfo,
@@ -1578,6 +1590,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 					ReleaseLifecycleUnsupportedAggregateTransferV1
 			}
 			sig.ReleaseContractLocal = !interfaceModule
+			if sig.ReleaseContractLocal && slices.Contains(sig.Effects, "islands") {
+				sig.HasScopedIsland = StmtsContainScopedIsland(fn.Body)
+			}
 			if interfaceModule {
 				sig, err = applySemanticInterfaceContractOrLegacyPolicy(
 					fn,

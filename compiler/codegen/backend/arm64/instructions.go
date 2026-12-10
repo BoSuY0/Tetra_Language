@@ -109,12 +109,16 @@ func (f *frame) instruction(op *machine.NativeInstruction) error {
 		f.memoryIO(op, width[i.Kind], false)
 	case ir.IRRawLoad, ir.IRRawStore:
 		return f.rawAccess(op)
+	case ir.IRColumnVectorPrefix:
+		return f.columnVectorPrefix(op)
+	case ir.IRVectorBinary:
+		return f.vectorBinary(op)
 	case ir.IRIndexLoadI32, ir.IRIndexLoadI32Unchecked, ir.IRIndexStoreI32:
-		f.indexAccess(op, 4)
+		return f.indexAccess(op, 4)
 	case ir.IRIndexLoadU8, ir.IRIndexLoadU8Unchecked, ir.IRIndexStoreU8:
-		f.indexAccess(op, 1)
+		return f.indexAccess(op, 1)
 	case ir.IRIndexLoadU16, ir.IRIndexLoadU16Unchecked, ir.IRIndexStoreU16:
-		f.indexAccess(op, 2)
+		return f.indexAccess(op, 2)
 	case ir.IRInlineAssembly:
 		return f.assembly(op)
 	case ir.IRDeviceOperation:
@@ -128,17 +132,18 @@ func (f *frame) instruction(op *machine.NativeInstruction) error {
 func (f *frame) literal(op *machine.NativeInstruction) error {
 	i := op.Encoding
 	blob := &f.p.output.RData
-	key := "r" + string(i.Str)
+	blobs := f.p.rdataBlobs
+	key := i.BlobKey()
 	writable := i.BlobStorage == ir.IRBlobStorageMutableV1
 	if writable {
-		blob, key = &f.p.output.Data, "w"+string(i.Str)
+		blob, blobs = &f.p.output.Data, f.p.dataBlobs
 	} else if i.BlobStorage != ir.IRBlobStorageImmutableV1 {
 		return fmt.Errorf("unknown ARM64 data storage kind %d", i.BlobStorage)
 	}
-	offset, exists := f.p.blobs[key]
+	offset, exists := blobs[key]
 	if !exists {
 		offset = uint32(len(*blob))
-		f.p.blobs[key] = offset
+		blobs[key] = offset
 		*blob = append(*blob, i.Str...)
 		if len(i.Str) == 0 {
 			*blob = append(*blob, 0)
@@ -194,13 +199,21 @@ func (f *frame) rawAccess(op *machine.NativeInstruction) error {
 	return nil
 }
 
-func (f *frame) indexAccess(op *machine.NativeInstruction, width int) {
-	f.read(op.Uses[0], t0)
-	f.read(op.Uses[1], t1)
-	f.read(op.Uses[2], t2)
+func (f *frame) indexAccess(op *machine.NativeInstruction, width int) error {
+	unchecked := false
 	switch op.Encoding.Kind {
 	case ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked:
-	default:
+		unchecked = true
+	case ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16:
+		unchecked = op.Encoding.BoundsProven
+	}
+	if unchecked && op.Encoding.ProofID == "" {
+		return fmt.Errorf("ARM64 index access is missing its bounds proof")
+	}
+	f.read(op.Uses[0], t0)
+	f.read(op.Uses[2], t2)
+	if !unchecked {
+		f.read(op.Uses[1], t1)
 		f.p.compare(t2, t1, 0)
 		f.p.emit(0x54000000 | 2<<5 | 3) // b.lo +8 (unsigned index below length)
 		f.p.emit(0xd4200000)            // brk #0
@@ -214,6 +227,7 @@ func (f *frame) indexAccess(op *machine.NativeInstruction, width int) {
 		f.p.loadStore(true, width, t1, t0, 0)
 		f.put(op.Defs[0], t1)
 	}
+	return nil
 }
 
 func (f *frame) device(op *machine.NativeInstruction) error {

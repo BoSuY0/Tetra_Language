@@ -41,6 +41,9 @@ pub func capacity<K, V>(table: borrow HashMap<K, V>) -> Int:
 func digest<K: hash.HashKey>(key: borrow K) -> Int:
     return (hash.mix(K.hash_value(key)) & 0x7fffffffu64) as Int
 
+func bucket(code: Int, size: Int) -> Int:
+    return hash.bucket_index(code as u32 << 1, size)
+
 pub func entry<K: hash.HashKey, V>(key: move K, value: move V) -> Entry<K, V>
 uses mem:
     return Entry<K, V>(digest: digest<K>(key), key: key, value: value)
@@ -50,16 +53,18 @@ pub func key<K, V>(row: borrow Entry<K, V>) -> borrow K:
 
 func locate<K: hash.HashKey, V>(slots: borrow []Entry<K, V>, key: borrow K, code: Int) -> Int
 uses mem:
-    let mask = slots.len - 2
-    var index = code & mask
+    let size = slots.len - 1
+    var index = bucket(code, size)
     var distance = 0
     while core.__collection_slot_live_internal(slots, index):
-        let probe = index - (slots[index].digest & mask) & mask
+        var probe = index - bucket(slots[index].digest, size)
+        if probe < 0:
+            probe += size
         if probe < distance:
             return -1
         if slots[index].digest == code && K.key_equals(slots[index].key, key):
             return index
-        index = index + 1 & mask
+        index = hash.bucket_after(index, size)
         distance += 1
     return -1
 
@@ -70,15 +75,20 @@ uses mem:
         core.__collection_drop_span_internal(slots, found, 1)
         core.__collection_relocate_internal(slots, found, held)
         return 0
-    let mask = held - 1
-    var index = slots[held].digest & mask
+    // Keep the bucket calculation inline for the sparse edit proof.
+    var index = (slots[held].digest as u64 * held as u64 >> 31) as Int
     var distance = 0
     while core.__collection_slot_live_internal(slots, index):
-        let probe = index - (slots[index].digest & mask) & mask
+        let home = (slots[index].digest as u64 * held as u64 >> 31) as Int
+        var probe = index - home
+        if probe < 0:
+            probe += held
         if probe < distance:
             core.collection_swap(slots, index, held)
             distance = probe
-        index = index + 1 & mask
+        index += 1
+        if index == held:
+            index = 0
         distance += 1
     core.__collection_relocate_internal(slots, index, held)
     return 1
@@ -99,17 +109,7 @@ uses alloc, mem:
 
 func required_buckets<K, V>(current: Int, used: Int, additional: Int) -> Int:
     let limit = storage.capacity_limit<Entry<K, V>>(MAX_BUCKETS + 1) - 1
-    if additional < 0:
-        return -1
-    if additional > limit / 4 * 3 - used:
-        return -1
-    let required = used + additional
-    var size = current
-    while required > size / 4 * 3:
-        if size > limit / 2:
-            return -1
-        size *= 2
-    return size
+    return hash.reserve_buckets(current, used, additional, limit)
 
 func reserve_table<K, V, Table>(table: inout Table, additional: Int) -> Bool
 uses alloc, mem:
@@ -184,15 +184,19 @@ uses mem:
         core.__collection_drop_span_internal(slots, found, 1)
     else:
         core.__collection_relocate_internal(slots, held, found)
-    let mask = held - 1
     var gap = found
-    var index = gap + 1 & mask
+    var index = gap + 1
+    if index == held:
+        index = 0
     while core.__collection_slot_live_internal(slots, index):
-        if index == slots[index].digest & mask:
+        let home = (slots[index].digest as u64 * held as u64 >> 31) as Int
+        if index == home:
             break
         core.__collection_relocate_internal(slots, gap, index)
         gap = index
-        index = index + 1 & mask
+        index += 1
+        if index == held:
+            index = 0
     return 0
 
 // Move the key and value out together. Leave all other entries in the table.

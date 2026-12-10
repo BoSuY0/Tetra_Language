@@ -25,6 +25,9 @@ type BuildOptions struct {
 	DebugInfo                        bool
 	NativeFaultDiagnostics           bool // Internal Linux executable setting.
 	Optimization                     optlevel.Level
+	CPU                              string
+	PGOGenerate                      string
+	PGOUse                           string
 	ReleaseOptimize                  bool
 	SurfaceInspectorEnabled          bool
 	Explain                          bool

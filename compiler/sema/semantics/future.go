@@ -15,6 +15,13 @@ func FutureResultName(name string) string {
 	return "FutureResult<" + args[0] + ">"
 }
 
+// A fixed array stores copyable tickets. It owns no tasks or results.
+func makeFutureArrayType(name, elem string, n int) *TypeInfo {
+	info := makeArrayTypeInfo(name, elem, n)
+	info.CollectionElement = collectionWideScalarElementLayoutV12()
+	return info
+}
+
 func IsFutureCombinator(name string) bool {
 	return name == "core.select" || name == "core.join_all"
 }
@@ -59,7 +66,7 @@ func futureCompositionType(
 	if e.Name == "core.select" {
 		return "i32", nil
 	}
-	name := tupleTypeName(results)
+	name := frontend.TupleTypeName(results)
 	_, err := ensureTypeInfo(name, types)
 	return name, err
 }

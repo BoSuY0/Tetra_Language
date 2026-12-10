@@ -37,48 +37,16 @@ func ScalarU8CopyLoopPlanFromStackIR(fn ir.IRFunc) (ScalarU8CopyLoopPlan, bool, 
 	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 3) || fn.LocalSlots < 4 {
 		return ScalarU8CopyLoopPlan{}, false, nil
 	}
-	if len(fn.Instrs) != 23 {
-		return ScalarU8CopyLoopPlan{}, false, nil
-	}
-	in := fn.Instrs
-	if !isConstStore(in[0], in[1], 0) {
-		return ScalarU8CopyLoopPlan{}, false, nil
-	}
-	indexLocal := in[1].Local
-	startLabel := in[2].Label
-	if in[2].Kind != ir.IRLabel || startLabel < 0 {
-		return ScalarU8CopyLoopPlan{}, false, nil
-	}
-	if !isLoad(in[3], indexLocal) || !isLoad(in[4], 2) || in[5].Kind != ir.IRCmpLtI32 ||
-		in[6].Kind != ir.IRJmpIfZero {
-		return ScalarU8CopyLoopPlan{}, false, nil
-	}
-	endLabel := in[6].Label
-	if endLabel < 0 {
-		return ScalarU8CopyLoopPlan{}, false, nil
-	}
-	if !isLoad(in[7], 0) || !isLoad(in[8], 2) || !isLoad(in[9], indexLocal) ||
-		!isLoad(in[10], 1) || !isLoad(in[11], 2) || !isLoad(in[12], indexLocal) {
-		return ScalarU8CopyLoopPlan{}, false, nil
-	}
-	if in[13].Kind != ir.IRIndexLoadU8Unchecked ||
-		!strings.HasPrefix(in[13].ProofID, "proof:copy-loop:") {
-		return ScalarU8CopyLoopPlan{}, false, nil
-	}
-	if in[14].Kind != ir.IRIndexStoreU8 {
-		return ScalarU8CopyLoopPlan{}, false, nil
-	}
-	if !isLoad(in[15], indexLocal) || in[16].Kind != ir.IRConstI32 || in[16].Imm != 1 ||
-		in[17].Kind != ir.IRAddI32 ||
-		!isStore(in[18], indexLocal) {
-		return ScalarU8CopyLoopPlan{}, false, nil
-	}
-	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel ||
-		in[20].Kind != ir.IRLabel ||
-		in[20].Label != endLabel ||
-		in[21].Kind != ir.IRConstI32 ||
-		in[21].Imm != 0 ||
-		in[22].Kind != ir.IRReturn {
+	m := stackLoopMatch{rest: fn.Instrs}
+	indexLocal := m.initialize(0)
+	startLabel, endLabel := m.indexedHeader(indexLocal, 2)
+	m.load(0, 2, indexLocal, 1, 2, indexLocal)
+	proof := m.take(ir.IRIndexLoadU8Unchecked).ProofID
+	m.take(ir.IRIndexStoreU8)
+	step := m.update(indexLocal, ir.IRAddI32)
+	m.close(startLabel, endLabel)
+	m.constant(0)
+	if !m.returns() || step != 1 || !strings.HasPrefix(proof, "proof:copy-loop:") {
 		return ScalarU8CopyLoopPlan{}, false, nil
 	}
 	if err := validateScalarLoopLocal(fn, indexLocal, "index"); err != nil {
@@ -130,12 +98,12 @@ func ScalarU8CopyLoopPlanFromStackIR(fn ir.IRFunc) (ScalarU8CopyLoopPlan, bool, 
 						Op:   OpIndexLoad,
 						Defs: []VReg{elem},
 						Uses: []VReg{local(1), local(2), local(indexLocal)},
-						Note: in[13].ProofID,
+						Note: proof,
 					},
 					{
 						Op:   OpIndexStore,
 						Uses: []VReg{local(0), local(2), local(indexLocal), elem},
-						Note: in[13].ProofID + "; store uses same range proof",
+						Note: proof + "; store uses same range proof",
 					},
 					{
 						Op:   OpInc,
@@ -169,7 +137,7 @@ func ScalarU8CopyLoopPlanFromStackIR(fn ir.IRFunc) (ScalarU8CopyLoopPlan, bool, 
 		IndexLocal:   indexLocal,
 		StartLabel:   startLabel,
 		EndLabel:     endLabel,
-		ProofID:      in[13].ProofID,
+		ProofID:      proof,
 	}, true, nil
 }
 

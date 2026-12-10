@@ -56,7 +56,11 @@ const (
 const domainMoveStackFlags = 16
 
 func buildLinuxX64DomainMoveCandidateObject() (*tobj.Object, error) {
-	obj, err := buildLinuxX64TelemetryCandidateObject()
+	return (memoryProviderBuilder{}).buildDomainMoveCandidateObject()
+}
+
+func (b memoryProviderBuilder) buildDomainMoveCandidateObject() (*tobj.Object, error) {
+	obj, err := b.buildTelemetryCandidateObject()
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +83,7 @@ func buildLinuxX64DomainMoveCandidateObject() (*tobj.Object, error) {
 		ContractDigest: contract.Digest,
 	})
 	rootRelocAt := emitMemoryRuntimeDomainMoveV2(memoryRuntimeDropEmitter{
-		e: emitter, relocs: &obj.Relocs, fatalOffsets: fatalOffsets,
+		e: emitter, relocs: &obj.Relocs, fatalOffsets: fatalOffsets, hosted: b.hosted,
 	})
 	obj.Relocs = append(obj.Relocs, tobj.Reloc{
 		Kind: tobj.RelocDataDisp32, At: uint32(rootRelocAt),

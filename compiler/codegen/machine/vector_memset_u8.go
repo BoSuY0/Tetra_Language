@@ -39,46 +39,16 @@ func ScalarU8MemsetZeroPlanFromStackIR(
 	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 2) || fn.LocalSlots < 3 {
 		return ScalarU8MemsetZeroPlan{}, false, nil
 	}
-	if len(fn.Instrs) != 20 {
-		return ScalarU8MemsetZeroPlan{}, false, nil
-	}
-	in := fn.Instrs
-	if !isConstStore(in[0], in[1], 0) {
-		return ScalarU8MemsetZeroPlan{}, false, nil
-	}
-	indexLocal := in[1].Local
-	startLabel := in[2].Label
-	if in[2].Kind != ir.IRLabel || startLabel < 0 {
-		return ScalarU8MemsetZeroPlan{}, false, nil
-	}
-	if !isLoad(in[3], indexLocal) || !isLoad(in[4], 1) || in[5].Kind != ir.IRCmpLtI32 ||
-		in[6].Kind != ir.IRJmpIfZero {
-		return ScalarU8MemsetZeroPlan{}, false, nil
-	}
-	endLabel := in[6].Label
-	if endLabel < 0 {
-		return ScalarU8MemsetZeroPlan{}, false, nil
-	}
-	if !isLoad(in[7], 0) || !isLoad(in[8], 1) || !isLoad(in[9], indexLocal) ||
-		in[10].Kind != ir.IRConstI32 ||
-		in[10].Imm != 0 {
-		return ScalarU8MemsetZeroPlan{}, false, nil
-	}
-	if in[11].Kind != ir.IRIndexStoreU8 ||
-		!strings.HasPrefix(in[11].ProofID, "proof:memset-loop:") {
-		return ScalarU8MemsetZeroPlan{}, false, nil
-	}
-	if !isLoad(in[12], indexLocal) || in[13].Kind != ir.IRConstI32 || in[13].Imm != 1 ||
-		in[14].Kind != ir.IRAddI32 ||
-		!isStore(in[15], indexLocal) {
-		return ScalarU8MemsetZeroPlan{}, false, nil
-	}
-	if in[16].Kind != ir.IRJmp || in[16].Label != startLabel ||
-		in[17].Kind != ir.IRLabel ||
-		in[17].Label != endLabel ||
-		in[18].Kind != ir.IRConstI32 ||
-		in[18].Imm != 0 ||
-		in[19].Kind != ir.IRReturn {
+	m := stackLoopMatch{rest: fn.Instrs}
+	indexLocal := m.initialize(0)
+	startLabel, endLabel := m.indexedHeader(indexLocal, 1)
+	m.load(0, 1, indexLocal)
+	m.constant(0)
+	proof := m.take(ir.IRIndexStoreU8).ProofID
+	step := m.update(indexLocal, ir.IRAddI32)
+	m.close(startLabel, endLabel)
+	m.constant(0)
+	if !m.returns() || step != 1 || !strings.HasPrefix(proof, "proof:memset-loop:") {
 		return ScalarU8MemsetZeroPlan{}, false, nil
 	}
 	if err := validateScalarLoopLocal(fn, indexLocal, "index"); err != nil {
@@ -134,7 +104,7 @@ func ScalarU8MemsetZeroPlanFromStackIR(
 					{
 						Op:   OpIndexStore,
 						Uses: []VReg{local(0), local(1), local(indexLocal), "zero"},
-						Note: in[11].ProofID + "; single mutable slice zero-fill helper",
+						Note: proof + "; single mutable slice zero-fill helper",
 					},
 					{
 						Op:   OpInc,
@@ -165,7 +135,7 @@ func ScalarU8MemsetZeroPlanFromStackIR(
 		FillValue:  0,
 		StartLabel: startLabel,
 		EndLabel:   endLabel,
-		ProofID:    in[11].ProofID,
+		ProofID:    proof,
 	}, true, nil
 }
 

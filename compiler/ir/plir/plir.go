@@ -981,7 +981,7 @@ func newCanonicalBuilderContextV1(
 			checked.ActorSendableRegistry,
 		)
 	}
-	context.callBoundaryProofs = corerangeproof.CollectHashLookupCallBoundaryLenProofs(checked)
+	context.callBoundaryProofs = corerangeproof.CollectCallBoundaryLenProofs(checked)
 	context.helperSummaryProofs = corerangeproof.CollectHelperSummaryProofs(checked)
 	context.helperOffsetProofs = corerangeproof.CollectHelperOffsetProofs(checked)
 	context.ownedCtorCallsV12 =
@@ -1020,6 +1020,7 @@ func (c *canonicalBuilderContextV1) buildFunctionV1(
 		callBoundaryLenProof:    c.callBoundaryProofs[fn.Name],
 		helperSummaryProof:      c.helperSummaryProofs[fn.Name],
 		helperOffsetProof:       c.helperOffsetProofs[fn.Name],
+		stableIndexProofs:       corerangeproof.CollectStableIndexProofs(fn, c.checked.Types),
 		activeProof:             nil,
 		releasePool:             c.releasePool,
 		releaseBindingByValue:   map[string]string{},
@@ -1178,6 +1179,7 @@ type builder struct {
 	callBoundaryLenProof         corerangeproof.CallBoundaryLenProof
 	helperSummaryProof           corerangeproof.HelperSummaryProof
 	helperOffsetProof            corerangeproof.HelperOffsetProof
+	stableIndexProofs            corerangeproof.StableIndexProofs
 	releasePool                  ReleaseDescriptorPoolV1
 	releaseBindings              []ReleaseBindingV1
 	guardedViewPatternAliasesV3  []GuardedViewPatternAliasV3

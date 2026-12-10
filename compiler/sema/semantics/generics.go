@@ -684,7 +684,7 @@ func (ctx *genericStructContext) rewriteTypeRef(
 		}
 		return nil
 	case frontend.TypeRefSlice, frontend.TypeRefArray, frontend.TypeRefOptional,
-		frontend.TypeRefRawPointer, frontend.TypeRefDynamic:
+		frontend.TypeRefRawPointer, frontend.TypeRefDynamic, frontend.TypeRefVector:
 		return ctx.rewriteTypeRef(ref.Elem, module, imports)
 	case frontend.TypeRefFunction:
 		for i := range ref.Params {

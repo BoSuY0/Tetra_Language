@@ -1,6 +1,8 @@
 // Open addressing with Robin Hood insertion and backward-shift deletion.
 module lib.core.collections.hash
 
+import lib.core.collections.storage as storage
+
 pub struct HashMap<K, V>:
     slots: []i32
     hash: fn(K) -> u64
@@ -103,26 +105,44 @@ pub func mix(hash: u64) -> u64:
     let second = (first ^ first >> 27) * 0x94d049bb133111ebu64
     return second ^ second >> 31
 
-func bucket<K, V>(map: borrow HashMap<K, V>, key: K, mask: Int) -> Int:
-    return (mix(map.hash(key)) & mask as u64) as Int
+// Multiply-high reduction works for any bucket count. Probe steps only need a wrap check.
+pub func bucket_index(digest: u32, size: Int) -> Int:
+    return (digest as u64 * size as u64 >> 32) as Int
+
+pub func bucket_after(index: Int, size: Int) -> Int:
+    if index + 1 == size:
+        return 0
+    return index + 1
+
+// Allocate in groups of four to keep the maximum load at three quarters.
+pub func reserve_buckets(current: Int, used: Int, additional: Int, limit: Int) -> Int:
+    if additional < 0 || additional > limit / 4 * 3 - used:
+        return -1
+    let groups = (used + additional + 2) / 3
+    if groups <= current / 4:
+        return current
+    return storage.capacity_for(current / 4, groups, limit / 4) * 4
+
+func bucket<K, V>(map: borrow HashMap<K, V>, key: K, size: Int) -> Int:
+    return bucket_index(mix(map.hash(key)) as u32, size)
 
 func find<K, V>(map: borrow HashMap<K, V>, key: K) -> Int
 uses mem:
-    let mask = map.slots.len / STRIDE - 1
-    var index = bucket<K, V>(map, key, mask)
+    let size = map.slots.len / STRIDE
+    var index = bucket<K, V>(map, key, size)
     var distance: Int = 1
     while map.slots[index * STRIDE] >= distance:
         let entry = index * STRIDE
         let occupant: K = core.slice_unpack<K>(map.slots[entry + 1])
         if map.equal(occupant, key):
             return entry
-        index = index + 1 & mask
+        index = bucket_after(index, size)
         distance += 1
     return -1
 
 func place(slots: inout []i32, key: Int, value: Int, initial: Int) -> Bool
 uses mem:
-    let mask = slots.len / STRIDE - 1
+    let size = slots.len / STRIDE
     var pending_key = key
     var pending_value = value
     var distance: Int = 1
@@ -139,7 +159,7 @@ uses mem:
             pending_key = other_key
             pending_value = other_value
             distance = resident
-        index = index + 1 & mask
+        index = bucket_after(index, size)
         distance += 1
     let at = index * STRIDE
     slots[at] = distance
@@ -154,7 +174,7 @@ uses alloc, mem:
     while i < source.slots.len:
         if source.slots[i] > 0:
             let key: K = core.slice_unpack<K>(source.slots[i + 1])
-            let initial = bucket<K, V>(source, key, size - 1)
+            let initial = bucket<K, V>(source, key, size)
             place(result.slots, source.slots[i + 1], source.slots[i + 2], initial)
             result.len += 1
         i += STRIDE
@@ -168,13 +188,10 @@ uses alloc, mem:
 // Preserve a maximum load of 75 percent. Return false if the requested size exceeds the limit.
 pub func reserve<K, V>(map: inout HashMap<K, V>, additional: Int) -> Bool
 uses alloc, mem:
-    if additional < 0 || additional > MAX_BUCKETS / 4 * 3 - map.len:
-        return false
-    let required = map.len + additional
     let current = map.slots.len / STRIDE
-    var size = current
-    while required > size / 4 * 3:
-        size *= 2
+    let size = reserve_buckets(current, map.len, additional, MAX_BUCKETS)
+    if size < 0:
+        return false
     if size == current:
         return true
     return grow<K, V>(map, size)
@@ -188,7 +205,7 @@ uses alloc, mem:
         return true
     if !reserve<K, V>(map, 1):
         return false
-    let initial = bucket<K, V>(map, key, map.slots.len / STRIDE - 1)
+    let initial = bucket<K, V>(map, key, map.slots.len / STRIDE)
     let key_word: Int = core.slice_pack<K>(key)
     place(map.slots, key_word, packed, initial)
     map.len += 1

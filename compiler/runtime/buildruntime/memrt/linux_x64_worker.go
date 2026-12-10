@@ -64,13 +64,17 @@ const (
 // buildLinuxX64WorkerCandidateObject remains package-private and intentionally
 // fails full-provider validation until the remaining frozen v2 symbols exist.
 func buildLinuxX64WorkerCandidateObject() (*tobj.Object, error) {
-	obj, err := buildLinuxX64LifecycleCandidateObject()
+	return (memoryProviderBuilder{}).buildWorkerCandidateObject()
+}
+
+func (b memoryProviderBuilder) buildWorkerCandidateObject() (*tobj.Object, error) {
+	obj, err := b.buildLifecycleCandidateObject()
 	if err != nil {
 		return nil, err
 	}
 	// Allocation, trim and the maintenance entry all reclaim remote work
 	// through the private drain, so it must already be defined in this object.
-	obj, err = addLinuxX64RemoteDrainThunk(obj)
+	obj, err = b.addRemoteDrainThunk(obj)
 	if err != nil {
 		return nil, err
 	}
@@ -97,9 +101,9 @@ func buildLinuxX64WorkerCandidateObject() (*tobj.Object, error) {
 		var relocs []tobj.Reloc
 		switch contract.Name {
 		case runtimeabi.MemoryRuntimeWorkerAttachV2Symbol:
-			relocs = emitMemoryRuntimeWorkerAttachV2(emitter)
+			relocs = emitMemoryRuntimeWorkerAttachV2(emitter, b.hosted)
 		case runtimeabi.MemoryRuntimeWorkerDetachV2Symbol:
-			relocs = emitMemoryRuntimeWorkerDetachV2(emitter)
+			relocs = emitMemoryRuntimeWorkerDetachV2(emitter, b.hosted)
 		default:
 			return nil, fmt.Errorf(
 				"unsupported memory runtime worker symbol %q",
@@ -112,7 +116,7 @@ func buildLinuxX64WorkerCandidateObject() (*tobj.Object, error) {
 	return obj, nil
 }
 
-func emitMemoryRuntimeWorkerAttachV2(e *x64.Emitter) []tobj.Reloc {
+func emitMemoryRuntimeWorkerAttachV2(e *x64.Emitter, hosted bool) []tobj.Reloc {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(workerAttachFrameBytes)
@@ -144,6 +148,12 @@ func emitMemoryRuntimeWorkerAttachV2(e *x64.Emitter) []tobj.Reloc {
 	e.MovRaxFromRbpDisp(workerAttachLocalMode)
 	e.CmpRaxImm32(int32(runtimeabi.MemoryWorkerAttachCurrentMainV2))
 	modeMainAt := e.JzRel32()
+	if hosted {
+		emitWorkerAttachReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
+		patchMemoryRuntimeJump(e, modeMainAt, len(e.Buf))
+		emitMemoryRuntimeWorkerAttachMain(e, true)
+		return relocs
+	}
 	e.CmpRaxImm32(int32(runtimeabi.MemoryWorkerAttachPrepareCloneV2))
 	modePrepareAt := e.JzRel32()
 	e.CmpRaxImm32(int32(runtimeabi.MemoryWorkerAttachActivateCloneV2))
@@ -152,7 +162,7 @@ func emitMemoryRuntimeWorkerAttachV2(e *x64.Emitter) []tobj.Reloc {
 
 	modeMainTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, modeMainAt, modeMainTarget)
-	emitMemoryRuntimeWorkerAttachMain(e)
+	emitMemoryRuntimeWorkerAttachMain(e, false)
 
 	modePrepareTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, modePrepareAt, modePrepareTarget)
@@ -164,10 +174,50 @@ func emitMemoryRuntimeWorkerAttachV2(e *x64.Emitter) []tobj.Reloc {
 	return relocs
 }
 
-func emitMemoryRuntimeWorkerAttachMain(e *x64.Emitter) {
+func emitMemoryRuntimeWorkerAttachMain(e *x64.Emitter, hosted bool) {
 	emitWorkerAcquireRegistryLock(e, workerAttachLocalRoot)
 	emitWorkerRequireActiveLifecycle(e, workerAttachLocalRoot, true, true, nil)
 	emitWorkerAttachRequireProcessAuthorityLocked(e)
+	if hosted {
+		emitHostedMainAttachCheck(e)
+	} else {
+		emitWorkerCapturePreviousFS(e)
+	}
+	emitWorkerAllocateTLSRecord(
+		e,
+		linuxX64MemoryWorkerStatePrepared,
+		workerAttachLocalCurrentFS,
+	)
+	// Allocate the worker's remote route before the first managed allocation.
+	emitWorkerEnsureRemoteRoute(e)
+	if !hosted {
+		emitWorkerInstallFS(e)
+	}
+	emitWorkerPublishTLSState(
+		e,
+		linuxX64MemoryWorkerStatePrepared,
+		linuxX64MemoryWorkerStateActive,
+	)
+	emitWorkerAtomicRootCount(e, workerAttachLocalRoot, 1)
+	emitWorkerRecheckMainPublication(e, hosted)
+	emitWorkerPublishRemoteRouteOpen(e)
+	emitWorkerAttachLockedSuccess(e)
+}
+
+func emitHostedMainAttachCheck(e *x64.Emitter) {
+	emitHostedMainMatch(e, workerAttachLocalRoot)
+	main := e.JzRel32()
+	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
+	patchMemoryRuntimeJump(e, main, len(e.Buf))
+	e.MovRaxFromRdiDisp(linuxX64MemoryRootWorkerGenerationOffset)
+	e.TestRaxRax()
+	fresh := e.JzRel32()
+	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerAlreadyAttached)
+	patchMemoryRuntimeJump(e, fresh, len(e.Buf))
+	e.MovMem64RbpDispRax(workerAttachLocalCurrentFS) // Hosted Memory never replaces FS.
+}
+
+func emitWorkerCapturePreviousFS(e *x64.Emitter) {
 	emitWorkerArchGetFS(e, workerAttachLocalCurrentFS)
 	fsReadAt := e.JgeRel32()
 	e.NegEax()
@@ -181,16 +231,9 @@ func emitMemoryRuntimeWorkerAttachMain(e *x64.Emitter) {
 	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
 	patchMemoryRuntimeJump(e, existingMatchesAt, len(e.Buf))
 	emitWorkerRejectNestedRuntimeFS(e)
-	emitWorkerAllocateTLSRecord(
-		e,
-		linuxX64MemoryWorkerStatePrepared,
-		workerAttachLocalCurrentFS,
-	)
-	// The never-reused slot must own a MemrtRemoteRouteV1 before it can
-	// allocate: every allocation record stores the worker's owner_route_handle
-	// at word seven. The route is published once here, under the registry lock.
-	emitWorkerEnsureRemoteRoute(e)
+}
 
+func emitWorkerInstallFS(e *x64.Emitter) {
 	e.MovEdiImm32(linuxArchSetFS)
 	e.MovRaxFromRbpDisp(workerAttachLocalSlot)
 	e.MovRsiRax()
@@ -207,15 +250,6 @@ func emitMemoryRuntimeWorkerAttachMain(e *x64.Emitter) {
 	)
 	emitWorkerAttachLockedOSError(e)
 	patchMemoryRuntimeJump(e, fsSetAt, len(e.Buf))
-	emitWorkerPublishTLSState(
-		e,
-		linuxX64MemoryWorkerStatePrepared,
-		linuxX64MemoryWorkerStateActive,
-	)
-	emitWorkerAtomicRootCount(e, workerAttachLocalRoot, 1)
-	emitWorkerRecheckAfterMainPublication(e)
-	emitWorkerPublishRemoteRouteOpen(e)
-	emitWorkerAttachLockedSuccess(e)
 }
 
 func emitMemoryRuntimeWorkerPrepareClone(e *x64.Emitter) {
@@ -291,10 +325,28 @@ func emitMemoryRuntimeWorkerActivateClone(e *x64.Emitter) {
 }
 
 func emitWorkerRecheckAfterMainPublication(e *x64.Emitter) {
+	emitWorkerRecheckMainPublication(e, false)
+}
+
+func emitWorkerRecheckMainPublication(e *x64.Emitter, hosted bool) {
 	emitWorkerLoadRootToRdi(e, workerAttachLocalRoot)
 	e.MovEaxFromRdiDisp(linuxX64MemoryRootStateOffset)
 	e.CmpEaxImm32(int32(linuxX64MemoryLifecycleActive))
 	activeAt := e.JzRel32()
+	if !hosted {
+		emitWorkerRestoreFSOnAttachFailure(e)
+	}
+	emitWorkerPublishTLSState(
+		e,
+		linuxX64MemoryWorkerStateActive,
+		linuxX64MemoryWorkerStateDetached,
+	)
+	emitWorkerAtomicRootCount(e, workerAttachLocalRoot, -1)
+	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusBusy)
+	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
+}
+
+func emitWorkerRestoreFSOnAttachFailure(e *x64.Emitter) {
 	e.MovRaxFromRbpDisp(workerAttachLocalSlot)
 	e.MovRdiRax()
 	e.MovRaxFromRdiDisp(linuxX64MemoryWorkerPreviousFSOffset)
@@ -308,14 +360,6 @@ func emitWorkerRecheckAfterMainPublication(e *x64.Emitter) {
 	e.MovMem32RbpDispEax(workerAttachLocalErrno)
 	emitWorkerFatalFSRestoreFailure(e)
 	patchMemoryRuntimeJump(e, fsRestoredAt, len(e.Buf))
-	emitWorkerPublishTLSState(
-		e,
-		linuxX64MemoryWorkerStateActive,
-		linuxX64MemoryWorkerStateDetached,
-	)
-	emitWorkerAtomicRootCount(e, workerAttachLocalRoot, -1)
-	emitWorkerAttachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusBusy)
-	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
 }
 
 func emitWorkerRecheckAfterPreparedPublication(e *x64.Emitter) {
@@ -365,7 +409,7 @@ func emitWorkerRecheckAfterActivation(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, activeAt, len(e.Buf))
 }
 
-func emitMemoryRuntimeWorkerDetachV2(e *x64.Emitter) []tobj.Reloc {
+func emitMemoryRuntimeWorkerDetachV2(e *x64.Emitter, hosted bool) []tobj.Reloc {
 	e.PushRbp()
 	e.MovRbpRsp()
 	e.SubRspImm32(workerDetachFrameBytes)
@@ -380,13 +424,19 @@ func emitMemoryRuntimeWorkerDetachV2(e *x64.Emitter) []tobj.Reloc {
 	e.MovRaxFromRbpDisp(workerDetachLocalMode)
 	e.CmpRaxImm32(int32(runtimeabi.MemoryWorkerDetachCurrentV2))
 	modeCurrentAt := e.JzRel32()
+	if hosted {
+		emitWorkerDetachReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
+		patchMemoryRuntimeJump(e, modeCurrentAt, len(e.Buf))
+		emitMemoryRuntimeWorkerDetachCurrent(e, true)
+		return relocs
+	}
 	e.CmpRaxImm32(int32(runtimeabi.MemoryWorkerDetachAbortPreparedV2))
 	modeAbortAt := e.JzRel32()
 	emitWorkerDetachReturn(e, runtimeabi.MemoryRuntimeV2StatusInvalidArgument)
 
 	modeCurrentTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, modeCurrentAt, modeCurrentTarget)
-	emitMemoryRuntimeWorkerDetachCurrent(e)
+	emitMemoryRuntimeWorkerDetachCurrent(e, false)
 
 	modeAbortTarget := len(e.Buf)
 	patchMemoryRuntimeJump(e, modeAbortAt, modeAbortTarget)
@@ -394,7 +444,7 @@ func emitMemoryRuntimeWorkerDetachV2(e *x64.Emitter) []tobj.Reloc {
 	return relocs
 }
 
-func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter) {
+func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter, hosted bool) {
 	emitWorkerAcquireRegistryLock(e, workerDetachLocalRoot)
 	emitWorkerRequireActiveLifecycle(e, workerDetachLocalRoot, true, false, nil)
 	emitWorkerValidateTLSPointer(
@@ -404,7 +454,7 @@ func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter) {
 		false,
 	)
 	emitWorkerRequireTLSStateForDetach(e, linuxX64MemoryWorkerStateActive, false)
-	emitWorkerArchGetFS(e, workerDetachLocalFS)
+	emitWorkerReadBinding(e, workerDetachLocalRoot, workerDetachLocalFS, hosted)
 	fsReadAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(workerDetachLocalErrno)
@@ -416,7 +466,12 @@ func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter) {
 	fsMatchesAt := e.JzRel32()
 	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusWorkerNotAttached)
 	patchMemoryRuntimeJump(e, fsMatchesAt, len(e.Buf))
-	emitWorkerLoadFSQword(e, linuxX64MemoryWorkerSelfOffset)
+	if hosted {
+		e.MovRdiRax()
+		e.MovRaxFromRdiDisp(linuxX64MemoryWorkerSelfOffset)
+	} else {
+		emitWorkerLoadFSQword(e, linuxX64MemoryWorkerSelfOffset)
+	}
 	emitWorkerMovRdxFromRbpDisp(e, workerDetachLocalTLS)
 	e.Emit(0x48, 0x39, 0xd0) // cmp rax, rdx
 	selfMatchesAt := e.JzRel32()
@@ -426,7 +481,16 @@ func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter) {
 	// then a successful FS restore, then the absolute ACTIVE -> DETACHED
 	// publication, then terminal route CLOSING -> REVOKED.
 	emitWorkerCloseRemoteRoute(e)
+	if !hosted {
+		emitWorkerRestoreFSOnDetach(e)
+	}
+	emitWorkerPublishDetachedTLSState(e, linuxX64MemoryWorkerStateActive)
+	emitWorkerPublishRemoteRouteRevoked(e, false)
+	emitWorkerAtomicRootCount(e, workerDetachLocalRoot, -1)
+	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
+}
 
+func emitWorkerRestoreFSOnDetach(e *x64.Emitter) {
 	e.MovRaxFromRbpDisp(workerDetachLocalTLS)
 	e.MovRdiRax()
 	e.MovRsiRax()
@@ -441,10 +505,6 @@ func emitMemoryRuntimeWorkerDetachCurrent(e *x64.Emitter) {
 	e.MovMem32RbpDispEax(workerDetachLocalErrno)
 	emitWorkerDetachLockedOSError(e)
 	patchMemoryRuntimeJump(e, fsRestoredAt, len(e.Buf))
-	emitWorkerPublishDetachedTLSState(e, linuxX64MemoryWorkerStateActive)
-	emitWorkerPublishRemoteRouteRevoked(e, false)
-	emitWorkerAtomicRootCount(e, workerDetachLocalRoot, -1)
-	emitWorkerDetachLockedReturn(e, runtimeabi.MemoryRuntimeV2StatusOK)
 }
 
 func emitMemoryRuntimeWorkerAbortPrepared(e *x64.Emitter) {

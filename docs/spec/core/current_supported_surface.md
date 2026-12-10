@@ -181,10 +181,37 @@ final release audit proves that separate checkout state.
   boundaries require explicit `repr(C)` and reject default-layout structs before codegen.
   `.layout.json` schema version 2 records policy `p21.0_default_layout_freedom_v1`, including
   `compiler_owned_default`, `abi_locked_repr_c`, and `exported_ffi_explicit_repr_c` decision rows.
-  Internal layout policy may permit field reordering, padding removal, packing, hot/cold splitting,
-  scalar replacement, or AoS-to-SoA transforms for default structs only when later proofs allow
-  them; those freedoms are never available for `repr(C)`, and no transform/performance/runtime
-  change is claimed by the current report.
+  Internal layout policy can permit field reordering, padding removal, packing, hot/cold splitting,
+  scalar replacement, or AoS-to-SoA transforms for default structs. The policy report describes
+  permission. It does not prove that the compiler applied a transform. Explicit layouts stay locked.
+  In raw memory, `Bool?` and default enums with one empty case and one `Bool` case use one byte.
+  Zero still represents the first case's zero value. Call slots and explicit representations
+  keep their existing layout. `*const T?` is an optional raw pointer. `*const (T?)` points
+  to optional storage. Raw pointer options keep a tag because a present pointer can contain zero.
+  Optimized Linux x64, Linux and macOS ARM64, and wasm32 builds can store private fixed arrays
+  of scalar records as columns. If every write fits in a byte or word, the compiler can use
+  that width for `i32` or `u32` storage without changing the field's source type or call slots.
+  When a loop uses only some fields of a large record, the compiler can place those fields in
+  columns and group the remaining fields in a separate record without adding storage.
+  Arrays with observable addresses and explicitly represented records keep their row layout.
+  For a local scalar record or tuple that only exposes individual fields, the compiler can skip
+  storing unused fields. It still evaluates unused initializers that can have effects.
+  When a local row is updated and written back to the same element, the compiler can load
+  only the required fields and store only the changed fields. Fields written in place keep
+  their original widths, and SIMD loads extend compact fields before computing results.
+- Portable vectors: `vec2<T>`, `vec3<T>`, and `vec4<T>` name `simd<T, 2>`,
+  `simd<T, 3>`, and `simd<T, 4>`. Use fixed-width integer or floating-point
+  lanes and a literal lane count from 1 to 64. Construct a vector with
+  `vec3<f32>(1.0, 2.0, 3.0)` or initialize an annotated vector with a list.
+  Use `x`, `y`, `z`, and `w` for the first four lanes. Indexing reads or
+  writes one lane and traps if the index is outside the vector.
+  Arithmetic works on matching vectors, one lane at a time. Integer addition,
+  subtraction, and multiplication wrap at the lane width. Division and remainder
+  use scalar rules. Integer vectors also support bitwise and shift operators.
+  A vector is a by-value Tetra type. Its raw storage has the scalar
+  lane alignment and no extra lanes; it does not use a C vector calling convention.
+  The x64, ARM64, and Wasm backends emit packed arithmetic where supported.
+  On x64, the selected CPU tier can use AVX2 or AVX-512F for wide 32-bit integer vectors.
 - Long-term verified track evidence: internal P11 libraries now provide a scalar-i32 stable-subset
   differential interpreter that compares source interpreter, stack backend, register backend, and
   optimized backend results; machine-checkable optimizer validation metadata with sha256

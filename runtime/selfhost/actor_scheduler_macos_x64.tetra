@@ -41,6 +41,9 @@ const IO_HANGUP: i32 = 16
 const EINTR: i32 = -4
 
 // Platform functions
+func resume_compact(_entry: u64, _frame: *mut u8) -> i32:
+    return -1
+
 func finish_node_monitors(_scheduler: *mut u8, _index: i32) -> void:
     return
 

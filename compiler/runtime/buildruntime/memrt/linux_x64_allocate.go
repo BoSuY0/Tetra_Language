@@ -170,12 +170,12 @@ func buildLinuxX64DirectAllocationCandidateObject() (*tobj.Object, error) {
 		HasContractDigest: true,
 		ContractDigest:    contract.Digest,
 	})
-	obj.Relocs = append(obj.Relocs, emitMemoryRuntimeAllocateV2(emitter, false, false)...)
+	obj.Relocs = append(obj.Relocs, emitMemoryRuntimeAllocateV2(emitter, false, false, false)...)
 	obj.Code = emitter.Buf
 	return obj, nil
 }
 
-func addLinuxX64AllocationCandidate(
+func (b memoryProviderBuilder) addAllocationCandidate(
 	obj *tobj.Object,
 	spanEnabled bool,
 	remoteEnabled bool,
@@ -198,7 +198,7 @@ func addLinuxX64AllocationCandidate(
 	})
 	obj.Relocs = append(
 		obj.Relocs,
-		emitMemoryRuntimeAllocateV2(emitter, spanEnabled, remoteEnabled)...,
+		emitMemoryRuntimeAllocateV2(emitter, spanEnabled, remoteEnabled, b.hosted)...,
 	)
 	obj.Code = emitter.Buf
 	return obj, nil
@@ -208,6 +208,7 @@ func emitMemoryRuntimeAllocateV2(
 	e *x64.Emitter,
 	spanEnabled bool,
 	remoteEnabled bool,
+	hosted bool,
 ) []tobj.Reloc {
 	e.PushRbp()
 	e.MovRbpRsp()
@@ -249,7 +250,7 @@ func emitMemoryRuntimeAllocateV2(
 	e.CmpRaxImm32(int32(runtimeabi.WorkerSpanHeapV2SpanMaxBytes))
 	directAt := emitAllocateJaRel32(e)
 	if spanEnabled {
-		emitAllocateSpanV2(e, &relocs, remoteEnabled)
+		emitAllocateSpanV2(e, &relocs, remoteEnabled, hosted)
 	} else {
 		emitAllocateReturn(e, runtimeabi.MemoryRuntimeV2StatusResourceExhausted)
 	}
@@ -257,7 +258,7 @@ func emitMemoryRuntimeAllocateV2(
 
 	emitAllocatePrepareUsableBytes(e)
 	emitAllocateValidatePageBound(e)
-	emitAllocateReadCurrentWorker(e)
+	emitAllocateReadCurrentWorker(e, hosted)
 	emitWorkerAcquireRegistryLock(e, allocateLocalRoot)
 	emitWorkerRequireActiveLifecycle(e, allocateLocalRoot, true, false, nil)
 	emitAllocateValidateCurrentWorkerLocked(e)
@@ -356,8 +357,8 @@ func emitAllocateValidatePageBound(e *x64.Emitter) {
 	patchMemoryRuntimeJump(e, boundedAt, len(e.Buf))
 }
 
-func emitAllocateReadCurrentWorker(e *x64.Emitter) {
-	emitWorkerArchGetFS(e, allocateLocalWorkerTLS)
+func emitAllocateReadCurrentWorker(e *x64.Emitter, hosted bool) {
+	emitWorkerReadBinding(e, allocateLocalRoot, allocateLocalWorkerTLS, hosted)
 	fsReadAt := e.JgeRel32()
 	e.NegEax()
 	e.MovMem32RbpDispEax(allocateLocalErrno)

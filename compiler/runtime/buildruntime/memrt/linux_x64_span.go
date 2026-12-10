@@ -17,20 +17,22 @@ func buildLinuxX64SpanCandidateObject() (*tobj.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	obj, err = addLinuxX64AllocationCandidate(obj, true, false)
+	b := memoryProviderBuilder{}
+	obj, err = b.addAllocationCandidate(obj, true, false)
 	if err != nil {
 		return nil, err
 	}
-	return addLinuxX64DropCandidate(obj, true, false)
+	return b.addDropCandidate(obj, true, false)
 }
 
 func emitAllocateSpanV2(
 	e *x64.Emitter,
 	relocs *[]tobj.Reloc,
 	remoteEnabled bool,
+	hosted bool,
 ) {
 	emitAllocateSelectSpanClass(e)
-	emitAllocateReadCurrentWorker(e)
+	emitAllocateReadCurrentWorker(e, hosted)
 	var alreadyAdmitted int
 	if remoteEnabled {
 		alreadyAdmitted = emitTryAllocateSpanReader(e)

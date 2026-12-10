@@ -469,7 +469,7 @@ func render_and_present_auto(
     gpu_resource_packet: inout []i32,
     out_backend: inout []i32,
     probe_metrics: inout []i32,
-    shadow_cache: cpu.ShadowCache,
+    shadow_cache: inout cpu.ShadowCache,
     scratch: inout []u8,
     clips: inout []i32,
     display_storage: inout []u8,
@@ -615,15 +615,19 @@ uses capability, mem, surface:
             lease_words[4] / 4,
             memory
         )
-        var target: cpu.CpuSurface = cpu.init_packed_cached(
-            pixels,
-            packed_pixels,
-            scratch,
-            clips,
-            shadow_cache,
-            physical_width,
-            physical_height,
-            lease_words[5]
+        let stride: Int = lease_words[5]
+        var target: cpu.CpuSurface = cpu.CpuSurface(
+            pixels: pixels,
+            words: packed_pixels,
+            scratch: scratch,
+            clips: clips,
+            shadow_cache: cpu.ShadowCache(words: shadow_cache.words, pixels: shadow_cache.pixels),
+            width: physical_width,
+            height: physical_height,
+            stride: stride,
+            word_stride: cpu.packed_word_stride(pixels.len, packed_pixels.len, stride),
+            raster_clip_count: 0,
+            layer_depth: 0,
         )
         if full_cpu_frame:
             // A GPU frame did not update the shared-memory buffers.
@@ -697,7 +701,7 @@ func render_and_present_vulkan(
     lease_words: inout []i32
 ) -> Int
 uses capability, mem, surface:
-    let disabled_cache: cpu.ShadowCache = cpu.ShadowCache(
+    var disabled_cache: cpu.ShadowCache = cpu.ShadowCache(
         words: clips.prefix(0),
         pixels: scratch.prefix(0),
     )

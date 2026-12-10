@@ -811,6 +811,10 @@ func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
 		}
 		parts = append(parts, partTok.lit)
 	}
+	if lanes, vector := vectorTypeLanes(first.lit); vector && len(parts) == 1 &&
+		p.cur.typ == TokenLess {
+		return p.parseVectorType(first.lit, lanes, first.pos)
+	}
 	typeArgs, err := p.parseOptionalNamedTypeArgs()
 	if err != nil {
 		return TypeRef{}, err

@@ -104,6 +104,7 @@ func BindActorScheduler(scheduler *tobj.Object, input []*tobj.Object, target str
 		remaining[actorWorkerPrepare] = 1
 		remaining[actorWorkerLaunch] = 1
 		remaining[actorWorkerAbort] = 1
+		remaining[actorCompactResumeABI] = 1
 	case "macos-x64":
 		remaining[actorDarwinSyscall] = 4
 	default:

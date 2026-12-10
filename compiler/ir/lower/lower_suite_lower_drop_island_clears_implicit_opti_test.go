@@ -881,7 +881,7 @@ uses mem:
     dst[start + 1] = value % 256
     return start + 2
 
-func main() -> Int
+pub func main() -> Int
 uses alloc, mem:
     var frame: []u8 = core.make_u8($LEN)
     var i: Int = 0
@@ -1049,14 +1049,16 @@ func main() -> Int:
 
 func TestLowerDynamicIndexKeepsTinySliceChecked(t *testing.T) {
 	prog := lowerStackAllocationProgram(t, `
-func main() -> Int
+func touch(i: Int) -> Int
 uses alloc, mem:
-    var i = 0
     var xs: []i32 = make_i32(2)
     xs[i] = 42
     return xs[i]
+
+func main() -> Int:
+    return 0
 `)
-	fn := findIRFunc(t, prog, "main")
+	fn := findIRFunc(t, prog, "touch")
 	if countInstrKind(fn, ir.IRStackSliceI32) != 1 {
 		t.Fatalf(
 			"dynamic-index tiny slice stack slice count = %d, want 1: %#v",
@@ -1071,11 +1073,10 @@ uses alloc, mem:
 			fn.Instrs,
 		)
 	}
-	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 {
-		t.Fatalf(
-			"dynamic-index tiny slice received unchecked load without proof: %#v",
-			fn.Instrs,
-		)
+	if countInstrKind(fn, ir.IRIndexLoadI32Unchecked) != 0 ||
+		countProofTaggedInstrKind(fn, ir.IRIndexLoadI32) != 0 ||
+		countProofTaggedInstrKind(fn, ir.IRIndexStoreI32) != 0 {
+		t.Fatal("dynamic-index tiny slice received a bounds proof")
 	}
 }
 

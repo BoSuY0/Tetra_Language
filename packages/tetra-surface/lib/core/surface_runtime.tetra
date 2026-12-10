@@ -37,8 +37,6 @@ struct AppEvent:
     text_len: Int
 
 struct App:
-    scene_words: []i32
-    scene_bytes: []u8
     window: scene.WindowRuntime
     width_26_6: Int
     height_26_6: Int
@@ -50,12 +48,7 @@ struct App:
     common_font: surface.FontRegistration
     emoji_font: surface.FontRegistration
     arabic_font: surface.FontRegistration
-    fallback_handles: []i32
     fallback: text.FontFallbackChain
-    event_words: []i32
-    event_text: []u8
-    event_route: []i32
-    event_state: []i32
     events: scene.EventRuntime
     host_words: []i32
     retry_words: []i32
@@ -64,28 +57,17 @@ struct App:
     diff_index: []i32
     diff_entries: []i32
     diff_counts: []i32
-    layout_entries: []i32
-    layout_index: []i32
-    dirty_roots: []i32
     layout_cache: scene.LayoutCache
-    intrinsic_words: []i32
     intrinsic: scene.IntrinsicMeasurements
-    run_words: []i32
-    glyph_words: []i32
-    glyph_entries: []i32
-    glyph_pixels: []u8
     text_builder: text_frame.TextFrameBuilder
     text_scratch: []u8
     shape_scratch: []i32
     raster_scratch: []u8
     glyph_metrics: []i32
     text_required: []i32
-    display_words: []i32
-    display_spans: []i32
     display: scene.DisplayList
     previous_scene: scene.ResolvedScene
-    previous_display: scene.DisplayList
-    tile_words: []i32
+    previous_display: scene.DisplayListSnapshot
     damage_plan: frame.FramePlan
     hashes: []i32
     runtime_metrics: []i32
@@ -103,16 +85,10 @@ struct App:
     gpu_probe_status: Int
     gpu_device_created: Bool
     gpu_mode: Int
-    motion_words: []i32
     motion_scheduler: motion.MotionScheduler
-    motion_override_words: []i32
     motion_overrides: scene.MotionOverrides
     motion_keys: []i32
-    shadow_cache_words: []i32
-    shadow_cache_pixels: []u8
     shadow_cache: cpu.ShadowCache
-    render_scratch: []u8
-    render_clips: []i32
     display_storage: []u8
     resource_storage: []u8
     damage_storage: []u8
@@ -127,7 +103,6 @@ struct App:
     clipboard_required: []i32
     profile_words: []i32
     headless: Bool
-    headless_pixels: []u8
     headless_surface: cpu.CpuSurface
     hovered: scene.Key
     pressed: scene.Key
@@ -242,17 +217,13 @@ uses alloc, mem:
     var alloc_clipboard_bytes: []u8 = core.make_u8(4096)
     var alloc_clipboard_required: []i32 = core.make_i32(1)
     var alloc_profile_words: []i32 = core.make_i32(16)
-    var alloc_headless_pixels: []u8 = core.make_u8(0)
-    var fallback_seed: []i32 = core.make_i32(3)
     var empty_pixels: []u8 = core.make_u8(0)
-    var empty_scratch: []u8 = core.make_u8(0)
-    var empty_clips: []i32 = core.make_i32(0)
-    var window: scene.WindowRuntime = scene.window_init(words, bytes, 1)
-    var display: scene.DisplayList = scene.display_list_init(display_words, display_spans)
+    var empty_words: []i32 = core.make_i32(0)
+    var empty_cache_words: []i32 = core.make_i32(0)
+    var empty_cache_pixels: []u8 = core.make_u8(0)
+    cpu.shadow_cache_reset(shadow_cache_words)
     return App(
-        scene_words: words,
-        scene_bytes: bytes,
-        window: window,
+        window: scene.window_init(words, bytes, 1),
         width_26_6: 0,
         height_26_6: 0,
         scale_26_6: 64,
@@ -263,12 +234,7 @@ uses alloc, mem:
         common_font: surface.FontRegistration(status: -1, font: surface.FontHandle(value: 0)),
         emoji_font: surface.FontRegistration(status: -1, font: surface.FontHandle(value: 0)),
         arabic_font: surface.FontRegistration(status: -1, font: surface.FontHandle(value: 0)),
-        fallback_handles: alloc_fallback_handles,
-        fallback: text.font_fallback_chain(fallback_seed, 0, text.font_pack_emoji()),
-        event_words: event_words,
-        event_text: event_text,
-        event_route: event_route,
-        event_state: event_state,
+        fallback: text.font_fallback_chain(alloc_fallback_handles, 0, text.font_pack_emoji()),
         events: scene.event_runtime_init(event_words, event_text, event_route, event_state),
         host_words: alloc_host_words,
         retry_words: alloc_retry_words,
@@ -277,28 +243,21 @@ uses alloc, mem:
         diff_index: alloc_diff_index,
         diff_entries: alloc_diff_entries,
         diff_counts: alloc_diff_counts,
-        layout_entries: layout_entries,
-        layout_index: layout_index,
-        dirty_roots: dirty_roots,
         layout_cache: scene.layout_cache_init(layout_entries, layout_index, dirty_roots),
-        intrinsic_words: intrinsic_words,
         intrinsic: scene.intrinsic_measurements(intrinsic_words, 0),
-        run_words: run_words,
-        glyph_words: glyph_words,
-        glyph_entries: glyph_entries,
-        glyph_pixels: glyph_pixels,
         text_builder: text_frame.init(run_words, glyph_words, glyph_entries, glyph_pixels),
         text_scratch: alloc_text_scratch,
         shape_scratch: alloc_shape_scratch,
         raster_scratch: alloc_raster_scratch,
         glyph_metrics: alloc_glyph_metrics,
         text_required: alloc_text_required,
-        display_words: display_words,
-        display_spans: display_spans,
-        display: display,
-        previous_scene: scene.resolved_scene(window.scene),
-        previous_display: display,
-        tile_words: tile_words,
+        display: scene.display_list_init(display_words, display_spans),
+        previous_scene: scene.ResolvedScene(
+            epoch: scene.initial_window_epoch(1), bank: 0, words_len: 0
+        ),
+        previous_display: scene.DisplayListSnapshot(
+            generation: 0, bank: 0, words_len: 0, span_len: 0
+        ),
         damage_plan: frame.init(tile_words),
         hashes: alloc_hashes,
         runtime_metrics: alloc_runtime_metrics,
@@ -316,16 +275,10 @@ uses alloc, mem:
         gpu_probe_status: 0,
         gpu_device_created: false,
         gpu_mode: 0,
-        motion_words: motion_words,
         motion_scheduler: motion.scheduler(motion_words, false),
-        motion_override_words: motion_override_words,
         motion_overrides: scene.motion_overrides(motion_override_words, 1),
         motion_keys: alloc_motion_keys,
-        shadow_cache_words: shadow_cache_words,
-        shadow_cache_pixels: shadow_cache_pixels,
-        shadow_cache: cpu.shadow_cache_init(shadow_cache_words, shadow_cache_pixels),
-        render_scratch: alloc_render_scratch,
-        render_clips: alloc_render_clips,
+        shadow_cache: cpu.ShadowCache(words: shadow_cache_words, pixels: shadow_cache_pixels),
         display_storage: alloc_display_storage,
         resource_storage: alloc_resource_storage,
         damage_storage: alloc_damage_storage,
@@ -340,8 +293,19 @@ uses alloc, mem:
         clipboard_required: alloc_clipboard_required,
         profile_words: alloc_profile_words,
         headless: false,
-        headless_pixels: alloc_headless_pixels,
-        headless_surface: cpu.init(empty_pixels, empty_scratch, empty_clips, 0, 0, 0),
+        headless_surface: cpu.CpuSurface(
+            pixels: empty_pixels,
+            words: empty_words,
+            scratch: alloc_render_scratch,
+            clips: alloc_render_clips,
+            shadow_cache: cpu.ShadowCache(words: empty_cache_words, pixels: empty_cache_pixels),
+            width: 0,
+            height: 0,
+            stride: 0,
+            word_stride: 0,
+            raster_clip_count: 0,
+            layer_depth: 0,
+        ),
         hovered: scene.key_none(),
         pressed: scene.key_none(),
         pending_focus: scene.key_none(),
@@ -388,49 +352,38 @@ uses alloc, mem, surface:
        app.arabic_font.status != surface.text_status_ok():
         let _release: Int = release_fonts(app)
         return scene.error_state()
-    app.fallback_handles[0] = app.common_font.font.value
-    app.fallback_handles[1] = app.emoji_font.font.value
-    app.fallback_handles[2] = app.arabic_font.font.value
-    app.fallback = text.font_fallback_chain(app.fallback_handles, 3, text.font_pack_emoji())
+    app.fallback.handles[0] = app.common_font.font.value
+    app.fallback.handles[1] = app.emoji_font.font.value
+    app.fallback.handles[2] = app.arabic_font.font.value
+    app.fallback.count = 3
     return scene.error_ok()
 
 func reset_runtime_state(app: inout App) -> Int
 uses mem:
-    app.events = scene.event_runtime_init(
-        app.event_words,
-        app.event_text,
-        app.event_route,
-        app.event_state
-    )
     if scene.event_runtime_reset(app.events) != scene.error_ok():
         return scene.error_state()
-    app.layout_cache = scene.layout_cache_init(
-        app.layout_entries,
-        app.layout_index,
-        app.dirty_roots
-    )
-    app.intrinsic = scene.intrinsic_measurements(app.intrinsic_words, 0)
-    app.text_builder = text_frame.init(
-        app.run_words,
-        app.glyph_words,
-        app.glyph_entries,
-        app.glyph_pixels
-    )
-    app.display = scene.display_list_init(app.display_words, app.display_spans)
-    app.damage_plan = frame.init(app.tile_words)
+    app.layout_cache.generation = 0
+    app.layout_cache.count = 0
+    app.intrinsic.count = 0
+    text_frame.reset(app.text_builder)
+    scene.display_list_reset(app.display)
+    frame.reset(app.damage_plan)
     app.gpu_policy = gpu.policy(16777216)
     app.gpu_probe_cpu_us = 0
     app.gpu_probe_gpu_us = 0
     app.gpu_probe_equivalent = false
     app.gpu_probe_status = 0
     app.gpu_device_created = false
-    app.motion_scheduler = motion.scheduler(app.motion_words, false)
-    app.motion_overrides = scene.motion_overrides(app.motion_override_words, 1)
+    app.motion_scheduler.count = 0
+    app.motion_scheduler.now_ms = 0
+    app.motion_scheduler.reduced_motion = false
+    app.motion_overrides.count = 0
+    app.motion_overrides.generation = 1
     var key_index: Int = 0
     while key_index < app.motion_keys.len:
         app.motion_keys[key_index] = 0
         key_index = key_index + 1
-    app.shadow_cache = cpu.shadow_cache_init(app.shadow_cache_words, app.shadow_cache_pixels)
+    cpu.shadow_cache_reset(app.shadow_cache.words)
     app.scheduler = surface_loop.scheduler_init()
     app.hovered = scene.key_none()
     app.pressed = scene.key_none()
@@ -469,7 +422,7 @@ uses alloc, mem, surface:
     if open_status != scene.error_ok():
         return open_status
     app.handle = app.handle_words[0]
-    app.window = scene.window_init(app.scene_words, app.scene_bytes, app.handle)
+    scene.arena_reset_for_window(app.window.scene, app.handle)
     let metrics_status: Int = host_runtime.metrics(
         app.handle,
         host_runtime.metrics_window(),
@@ -519,7 +472,7 @@ uses alloc, mem, surface:
     app.width_26_6 = width_px * 64
     app.height_26_6 = height_px * 64
     app.scale_26_6 = 64
-    app.window = scene.window_init(app.scene_words, app.scene_bytes, app.handle)
+    scene.arena_reset_for_window(app.window.scene, app.handle)
     let metrics_status: Int = scene.window_set_metrics(
         app.window,
         app.width_26_6,
@@ -529,15 +482,12 @@ uses alloc, mem, surface:
     )
     if metrics_status != scene.error_ok():
         return metrics_status
-    app.headless_pixels = pixels
-    app.headless_surface = cpu.init(
-        pixels,
-        app.render_scratch,
-        app.render_clips,
-        width_px,
-        height_px,
-        width_px * 4
-    )
+    app.headless_surface.pixels = pixels
+    app.headless_surface.width = width_px
+    app.headless_surface.height = height_px
+    app.headless_surface.stride = width_px * 4
+    app.headless_surface.raster_clip_count = 0
+    app.headless_surface.layer_depth = 0
     let font_status: Int = register_fonts(app)
     if font_status != scene.error_ok():
         return font_status
@@ -862,7 +812,7 @@ uses mem, surface:
     if surface_loop.scheduler_begin_frame(app.scheduler) != surface_loop.status_frame():
         return scene.error_state()
     app.previous_scene = scene.resolved_scene(app.window.scene)
-    app.previous_display = app.display
+    app.previous_display = scene.display_list_snapshot(app.display)
     app.profile_words[0] = now_ms
     return scene.error_ok()
 
@@ -873,7 +823,8 @@ uses mem:
 
 func apply_motion_overrides(app: inout App, epoch: Int) -> Int
 uses mem:
-    app.motion_overrides = scene.motion_overrides(app.motion_override_words, epoch)
+    app.motion_overrides.count = 0
+    app.motion_overrides.generation = epoch
     var index: Int = 0
     while index < app.motion_keys.len / 2:
         let hi: Int = app.motion_keys[index * 2]
@@ -913,7 +864,14 @@ uses alloc, capability, mem, surface:
 
 func present_damage(app: inout App, generation: Int) -> Int
 uses alloc, capability, mem, surface:
-    let resources: cpu.FrameResources = text_frame.frame_resources(app.text_builder)
+    let resources: cpu.FrameResources = cpu.FrameResources(
+        entries: app.text_builder.glyph_entries,
+        pixels: app.text_builder.glyph_pixels,
+        count: text_frame.resource_count(app.text_builder),
+        image_entries: app.text_builder.glyph_entries,
+        image_pixels: app.text_builder.glyph_pixels,
+        image_count: 0,
+    )
     if app.headless:
         return present_headless_frame(app, resources)
     let probe_ready: Bool = app.gpu_policy.state == gpu.state_probe_pending() &&
@@ -954,8 +912,8 @@ uses capability, mem, surface:
         app.gpu_backend,
         app.gpu_probe_metrics,
         app.shadow_cache,
-        app.render_scratch,
-        app.render_clips,
+        app.headless_surface.scratch,
+        app.headless_surface.clips,
         app.display_storage,
         app.resource_storage,
         app.damage_storage,
@@ -989,10 +947,10 @@ uses alloc, capability, mem, surface:
     if packed != scene.error_ok():
         return packed
     var target: cpu.CpuSurface = cpu.init_packed_cached(
-        app.headless_pixels,
+        app.headless_surface.pixels,
         words,
-        app.render_scratch,
-        app.render_clips,
+        app.headless_surface.scratch,
+        app.headless_surface.clips,
         app.shadow_cache,
         width,
         height,
@@ -1017,11 +975,11 @@ uses alloc, capability, mem, surface:
 func pack_headless_words(app: borrow App, words: inout []i32) -> Int
 uses mem:
     let count: Int = app.headless_surface.width * app.headless_surface.height
-    if app.headless_pixels.len < count * 4:
+    if app.headless_surface.pixels.len < count * 4:
         return scene.error_state()
     var index: Int = 0
     while index < count && index < words.len:
-        words[index] = cpu.resource_byte_word(app.headless_pixels.borrow(), 0, index)
+        words[index] = cpu.resource_byte_word(app.headless_surface.pixels.borrow(), 0, index)
         index = index + 1
     return scene.error_ok()
 
@@ -1031,7 +989,7 @@ uses mem:
 func unpack_headless_words(app: inout App, words: borrow []i32) -> Int
 uses mem:
     let count: Int = app.headless_surface.width * app.headless_surface.height
-    if app.headless_pixels.len < count * 4:
+    if app.headless_surface.pixels.len < count * 4:
         return scene.error_state()
     var index: Int = 0
     while index < count && index < words.len:
@@ -1051,10 +1009,10 @@ uses mem:
         if alpha < 0:
             alpha = alpha + 256
         let base: Int = index * 4
-        app.headless_pixels[base] = blue
-        app.headless_pixels[base + 1] = green
-        app.headless_pixels[base + 2] = red
-        app.headless_pixels[base + 3] = alpha
+        app.headless_surface.pixels[base] = blue
+        app.headless_surface.pixels[base + 1] = green
+        app.headless_surface.pixels[base + 2] = red
+        app.headless_surface.pixels[base + 3] = alpha
         index = index + 1
     return scene.error_ok()
 
@@ -1207,8 +1165,7 @@ uses alloc, capability, mem, surface:
     if node_count <= 0:
         return abort_build(app, scene.error_invalid())
     let old_scene: scene.ResolvedScene = app.previous_scene
-    let old_display: scene.DisplayList = app.previous_display
-    let had_previous: Bool = app.frame_count > 0 && scene.display_list_generation(old_display) > 0
+    let had_previous: Bool = app.frame_count > 0 && app.previous_display.generation > 0
     let presentation_changed: Bool = app.width_26_6 != scene.window_width_26_6(app.window) ||
         app.height_26_6 != scene.window_height_26_6(app.window) ||
         app.scale_26_6 != scene.window_scale_26_6(app.window)
@@ -1267,7 +1224,12 @@ uses alloc, capability, mem, surface:
         )
     if text_status != scene.error_ok():
         return abort_build(app, 40 + text_status)
-    let runs: scene.GlyphRunTable = text_frame.glyph_runs(app.text_builder)
+    let runs: scene.GlyphRunTable = scene.GlyphRunTable(
+        runs: app.text_builder.run_words,
+        glyphs: app.text_builder.glyph_words,
+        count: text_frame.run_count(app.text_builder),
+        stride: text_frame.run_stride(),
+    )
     let override_status: Int = apply_motion_overrides(app, resolved.epoch)
     if override_status != scene.error_ok():
         return abort_build(app, 50)
@@ -1302,6 +1264,15 @@ uses alloc, capability, mem, surface:
         if diff_status != scene.error_ok():
             damage_status = diff_status
         else:
+            // The previous generation stays in the other bank until the next build.
+            let old_display: scene.DisplayList = scene.DisplayList(
+                words: app.display.words,
+                spans: app.display.spans,
+                generation: app.previous_display.generation,
+                active_bank: app.previous_display.bank,
+                active_words_len: app.previous_display.words_len,
+                active_span_len: app.previous_display.span_len,
+            )
             damage_status = frame.build_from_display_diff(
                 app.damage_plan,
                 generation,
@@ -1408,7 +1379,7 @@ uses alloc, capability, mem, surface:
 
 func mark_animated_spans(
     app: inout App,
-    old_display: scene.DisplayList,
+    old_display: borrow scene.DisplayList,
     physical_width: Int,
     physical_height: Int
 ) -> Int
@@ -1813,10 +1784,10 @@ func headless_pixel(app: borrow App, x: Int, y: Int) -> Int:
     if x >= app.headless_surface.width || y >= app.headless_surface.height:
         return -1
     let base: Int = y * app.headless_surface.stride + x * 4
-    let b: Int = app.headless_pixels[base]
-    let g: Int = app.headless_pixels[base + 1]
-    let r: Int = app.headless_pixels[base + 2]
-    let a: Int = app.headless_pixels[base + 3]
+    let b: Int = app.headless_surface.pixels[base]
+    let g: Int = app.headless_surface.pixels[base + 1]
+    let r: Int = app.headless_surface.pixels[base + 2]
+    let a: Int = app.headless_surface.pixels[base + 3]
     return ((a * 256 + r) * 256 + g) * 256 + b
 
 func headless_channel(app: borrow App, x: Int, y: Int, channel: Int) -> Int:
@@ -1824,7 +1795,7 @@ func headless_channel(app: borrow App, x: Int, y: Int, channel: Int) -> Int:
         return -1
     if x >= app.headless_surface.width || y >= app.headless_surface.height:
         return -1
-    return app.headless_pixels[y * app.headless_surface.stride + x * 4 + channel]
+    return app.headless_surface.pixels[y * app.headless_surface.stride + x * 4 + channel]
 
 // Layout box of a committed node in 26.6 units: [x, y, width, height].
 func node_box(app: borrow App, key: scene.Key, out: inout []i32) -> Int:

@@ -20,6 +20,8 @@ func TestIslandRuntimeExecutableIdentitiesAreCurrent(t *testing.T) {
 		{"consumer", memrt.BuildLinuxX64IslandConsumerObject, isExactIslandConsumerV2},
 		{"backing", memrt.BuildLinuxX64IslandBackingObject, isExactIslandBackingV1},
 		{"bootstrap", memrt.BuildLinuxX64IslandBootstrapObject, isExactIslandBootstrapV1},
+		{"hosted", memrt.BuildLinuxX64HostedIslandObject, IsExactHostedIslandMemoryProvider},
+		{"hosted-backing", memrt.BuildLinuxX64HostedIslandBackingObject, isExactHostedIslandBacking},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			object, err := test.build()
@@ -231,6 +233,81 @@ func TestIslandRuntimeTrustRejectsSubstitutionsAndPrivateImports(t *testing.T) {
 				[]byte{0xe8, 0, 0, 0, 0, 0xc3}, 1, 0)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("substitution %s: got %v, want %s", test.name, err, test.want)
+			}
+		})
+	}
+}
+
+func TestHostedIslandRuntimeTrustCannotCrossProductBoundaries(t *testing.T) {
+	stub := []byte{0xe8, 0, 0, 0, 0, 0xc3}
+	for _, test := range []struct {
+		name string
+		want string
+	}{
+		{"ordinary", "ISLANDTRUST3007"},
+		{"static-discovery", "ISLANDTRUST3007"},
+		{"no-import", "ISLANDTRUST3007"},
+		{"kernel", "ISLANDTRUST3007"},
+		{"replaced-provider", "ISLANDTRUST3004"},
+		{"static-bootstrap", "unauthenticated origin"},
+		{"static-backing", "unauthenticated origin"},
+		{"hosted-backing-static", "unauthenticated origin"},
+		{"direct-root", "unauthenticated origin"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			objects := islandTrustObjectsForTest(t)
+			hosted, err := memrt.BuildLinuxX64HostedIslandObject()
+			if err != nil {
+				t.Fatal(err)
+			}
+			objects[3] = hosted
+			switch test.name {
+			case "ordinary", "static-discovery", "static-backing":
+			default:
+				backing, err := memrt.BuildLinuxX64HostedIslandBackingObject()
+				if err != nil {
+					t.Fatal(err)
+				}
+				objects[2] = backing
+			}
+			caller := objects[0]
+			if test.name != "no-import" {
+				offset := uint32(len(caller.Code))
+				caller.Code = append(caller.Code, stub...)
+				caller.Relocs = append(caller.Relocs, tobj.Reloc{
+					Kind: tobj.RelocImportCallRel32, At: offset + 1, Name: "libc.so.6:dlclose",
+				})
+			}
+			switch test.name {
+			case "kernel":
+				profile, err := tobj.NewObjectRequirementProfileV1("linux-x64",
+					caller.RequirementProfile.Requirements|tobj.ObjectRequirementKernelMemrtV1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				caller.RequirementProfile = &profile
+			case "replaced-provider":
+				hosted.Code[0] ^= 1
+			case "static-bootstrap":
+				bootstrap, err := memrt.BuildLinuxX64IslandBootstrapObject()
+				if err != nil {
+					t.Fatal(err)
+				}
+				objects = append(objects, bootstrap)
+			case "direct-root":
+				caller.Relocs[0].Kind = tobj.RelocDataDisp32
+				caller.Relocs[0].Name = runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1
+			}
+			switch test.name {
+			case "ordinary", "hosted-backing-static":
+				_, err = LinkX64Objects(objects, "main", stub, 1, 0)
+			case "static-discovery":
+				_, err = InspectX64ObjectsForRuntimeTrustV1(objects, "main", stub, 1, 0)
+			default:
+				_, err = LinkX64HostedIslandObjects(objects, "main", stub, 1, 0)
+			}
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("hosted trust boundary: got %v, want %s", err, test.want)
 			}
 		})
 	}

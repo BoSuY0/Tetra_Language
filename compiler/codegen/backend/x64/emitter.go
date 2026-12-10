@@ -7,6 +7,7 @@ import (
 	"tetra_language/compiler/ir/debuginfo"
 	"tetra_language/compiler/ir/format/tobj"
 	"tetra_language/compiler/opt/optlevel"
+	"tetra_language/compiler/opt/pgo"
 )
 
 type CodegenOptions struct {
@@ -26,6 +27,7 @@ type CodegenOptions struct {
 	NativeIntWidthBits               int
 	RegisterWidthBits                int
 	TargetFeatures                   TargetFeatures
+	Profile                          *pgo.Profile
 	EmitRuntimeHeapTelemetry         bool
 	RuntimeHeapTelemetryV2           bool
 	RuntimeHeapTelemetryActorDomains bool

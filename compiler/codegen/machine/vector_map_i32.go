@@ -1,9 +1,6 @@
 package machine
 
-import (
-	"strings"
-	"tetra_language/compiler/ir/model"
-)
+import ir "tetra_language/compiler/ir/model"
 
 type ScalarI32MapAddConstLoopPlan struct {
 	Function   Function
@@ -40,58 +37,21 @@ func ScalarI32MapAddConstPlanFromStackIR(
 	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 2) || fn.LocalSlots < 4 {
 		return ScalarI32MapAddConstLoopPlan{}, false, nil
 	}
-	if len(fn.Instrs) != 27 {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	in := fn.Instrs
-	if !isConstStore(in[0], in[1], 0) {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	indexLocal := in[1].Local
-	startLabel := in[2].Label
-	if in[2].Kind != ir.IRLabel || startLabel < 0 {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	if !isLoad(in[3], indexLocal) || !isLoad(in[4], 1) || in[5].Kind != ir.IRCmpLtI32 ||
-		in[6].Kind != ir.IRJmpIfZero {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	endLabel := in[6].Label
-	if endLabel < 0 {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	if !isLoad(in[7], 0) || !isLoad(in[8], 1) || !isLoad(in[9], indexLocal) {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	if in[10].Kind != ir.IRIndexLoadI32Unchecked ||
-		!strings.HasPrefix(in[10].ProofID, "proof:map-loop:") {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	if in[11].Kind != ir.IRConstI32 || in[12].Kind != ir.IRAddI32 ||
-		in[13].Kind != ir.IRStoreLocal {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	addend := in[11].Imm
-	if addend != 1 {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	tempLocal := in[13].Local
-	if !isLoad(in[14], 0) || !isLoad(in[15], 1) || !isLoad(in[16], indexLocal) ||
-		!isLoad(in[17], tempLocal) ||
-		in[18].Kind != ir.IRIndexStoreI32 {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	if !isLoad(in[19], indexLocal) || in[20].Kind != ir.IRConstI32 || in[20].Imm != 1 ||
-		in[21].Kind != ir.IRAddI32 ||
-		!isStore(in[22], indexLocal) {
-		return ScalarI32MapAddConstLoopPlan{}, false, nil
-	}
-	if in[23].Kind != ir.IRJmp || in[23].Label != startLabel ||
-		in[24].Kind != ir.IRLabel ||
-		in[24].Label != endLabel ||
-		in[25].Kind != ir.IRConstI32 ||
-		in[25].Imm != 0 ||
-		in[26].Kind != ir.IRReturn {
+	m := stackLoopMatch{rest: fn.Instrs}
+	indexLocal := m.initialize(0)
+	startLabel, endLabel := m.indexedHeader(indexLocal, 1)
+	// The loop reads and writes the same slice at an index in [0, len).
+	m.load(0, 1, indexLocal)
+	proof := m.take(ir.IRIndexLoadI32Unchecked).ProofID
+	addend := m.take(ir.IRConstI32).Imm
+	m.take(ir.IRAddI32)
+	tempLocal := m.take(ir.IRStoreLocal).Local
+	m.load(0, 1, indexLocal, tempLocal)
+	m.take(ir.IRIndexStoreI32)
+	step := m.update(indexLocal, ir.IRAddI32)
+	m.close(startLabel, endLabel)
+	m.constant(0)
+	if !m.returns() || step != 1 || proof == "" {
 		return ScalarI32MapAddConstLoopPlan{}, false, nil
 	}
 	if err := validateScalarLoopLocal(fn, indexLocal, "index"); err != nil {
@@ -155,7 +115,7 @@ func ScalarI32MapAddConstPlanFromStackIR(
 						Op:   OpIndexLoad,
 						Defs: []VReg{elem},
 						Uses: []VReg{local(0), local(1), local(indexLocal)},
-						Note: in[10].ProofID,
+						Note: proof,
 					},
 					{
 						Op:   OpAdd,
@@ -171,7 +131,7 @@ func ScalarI32MapAddConstPlanFromStackIR(
 							local(indexLocal),
 							local(tempLocal),
 						},
-						Note: in[10].ProofID + "; store uses same range proof",
+						Note: proof + "; store uses same range proof",
 					},
 					{
 						Op:   OpInc,
@@ -203,7 +163,7 @@ func ScalarI32MapAddConstPlanFromStackIR(
 		Addend:     addend,
 		StartLabel: startLabel,
 		EndLabel:   endLabel,
-		ProofID:    in[10].ProofID,
+		ProofID:    proof,
 	}, true, nil
 }
 

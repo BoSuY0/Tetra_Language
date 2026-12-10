@@ -17,9 +17,20 @@ func BuildLinuxX64IslandBackingObject() (*tobj.Object, error) {
 	return linuxX64IslandBackingObject()
 }
 
-var linuxX64IslandBackingObject = tobj.CacheObject(buildLinuxX64IslandBackingObject)
+// BuildLinuxX64HostedIslandBackingObject uses the hosted main worker instead
+// of accessing the system thread pointer. The linker pins this variant.
+func BuildLinuxX64HostedIslandBackingObject() (*tobj.Object, error) {
+	return linuxX64HostedIslandBackingObject()
+}
 
-func buildLinuxX64IslandBackingObject() (*tobj.Object, error) {
+var linuxX64IslandBackingObject = tobj.CacheObject(
+	func() (*tobj.Object, error) { return buildLinuxX64IslandBackingObject(false) },
+)
+var linuxX64HostedIslandBackingObject = tobj.CacheObject(
+	func() (*tobj.Object, error) { return buildLinuxX64IslandBackingObject(true) },
+)
+
+func buildLinuxX64IslandBackingObject(hosted bool) (*tobj.Object, error) {
 	e := &x64.Emitter{}
 	var symbols []tobj.Symbol
 	var relocs []tobj.Reloc
@@ -29,13 +40,16 @@ func buildLinuxX64IslandBackingObject() (*tobj.Object, error) {
 			HasSignature: true, ParamSlots: contract.ParamSlots, ReturnSlots: contract.ReturnSlots,
 			HasContractDigest: true, ContractDigest: contract.Digest,
 		})
-		emitIslandBackingV1(islandBackingEmitterV1{e: e, closing: index == 1, loadRoot: func() {
-			at := emitLinuxX64MemoryRootAddress(e)
-			relocs = append(relocs, tobj.Reloc{
-				Kind: tobj.RelocDataDisp32, At: uint32(at),
-				Name: runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1,
-			})
-		}})
+		emitIslandBackingV1(islandBackingEmitterV1{
+			e: e, closing: index == 1, hosted: hosted,
+			loadRoot: func() {
+				at := emitLinuxX64MemoryRootAddress(e)
+				relocs = append(relocs, tobj.Reloc{
+					Kind: tobj.RelocDataDisp32, At: uint32(at),
+					Name: runtimeabi.MemoryRuntimePrivateProcessRootRelocationV1,
+				})
+			},
+		})
 	}
 	profile, err := tobj.NewObjectRequirementProfileV1("linux-x64",
 		tobj.ObjectRequirementUsesMemoryV1|tobj.ObjectRequirementOwnerIslandV1|

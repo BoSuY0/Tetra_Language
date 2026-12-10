@@ -204,3 +204,40 @@ func IntelCodegenSelectionForCurrentHost(
 	}
 	return IntelCodegenSelectionForCapturedHost(tgt, opt, evidence, tier)
 }
+
+// CPUSelectionForCurrentHost selects a checked tier for a Linux x64 executable.
+// Explicit tiers are limited to those supported by the current CPU and OS.
+func CPUSelectionForCurrentHost(
+	tgt ctarget.Target, opt buildapi.BuildOptions,
+) (BoundIntelCodegenSelection, error) {
+	var tier x64.IntelISATier
+	switch opt.CPU {
+	case "native":
+	case "sse4.1":
+		tier = x64.IntelISATierSSE41
+	case "avx2":
+		tier = x64.IntelISATierAVX2
+	case "avx512f":
+		tier = x64.IntelISATierAVX512F
+	default:
+		return nil, fmt.Errorf("unknown CPU tier %q; use baseline, native, sse4.1, avx2 or avx512f",
+			opt.CPU)
+	}
+	if tgt.Triple != "linux-x64" || opt.Emit != buildapi.EmitExe || opt.InterfaceOnly ||
+		opt.Freestanding || opt.UsesSystemLinker() {
+		return nil, fmt.Errorf("--cpu=%s requires a Linux x64 executable and the internal linker",
+			opt.CPU)
+	}
+	evidence, err := x64.CaptureHostIntelTargetEvidence()
+	if err != nil {
+		return nil, fmt.Errorf("--cpu=%s: %w", opt.CPU, err)
+	}
+	if tier == "" {
+		profile, err := evidence.Profile()
+		if err != nil {
+			return nil, err
+		}
+		tier = profile.ISATier
+	}
+	return IntelCodegenSelectionForCapturedHost(tgt, opt, evidence, tier)
+}

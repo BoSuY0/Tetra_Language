@@ -7,15 +7,24 @@ run the suite with Python 3.9 or later, Clang, and Rust:
 python3 benchmarks/native/run.py --json .cache/native-throughput.json
 ```
 
-The runner builds Tetra with `-O2`, C with `clang -O2`, and Rust with
+The runner builds Tetra with `-O3`, C with `clang -O2` and `clang -O3`, and Rust with
 `rustc -O`. Each language runs the same algorithms on the same inputs.
 The runner chooses one work count per case and measures at least two seconds
 of user plus system CPU time per sample. It reports the median of three
-samples. The JSON output includes each sample's CPU and wall time.
+samples. The JSON output includes each sample's CPU time, wall time, and peak RSS.
+Each successful child stops after its work. The runner reads Linux `VmHWM` in KiB
+before resuming it. This avoids counting memory inherited from the Python process
+before `exec`. If Tetra stops again during runtime teardown, the runner keeps the
+higher reading. Peak RSS covers the child process, including its threads.
+
+For the current Intel CPU tier, pass `--cpu native`. The runner passes this option
+to `tetra build`. The default is `baseline`, which builds for portable x86-64.
+See the [Phase 10 results](phase10.md) for the sustained native matrix and its
+remaining throughput gaps.
 
 Use `--quick` to check results without measuring throughput. The runner
 compares all eight bytes of each compute result, checks the JSON digest
-against Python's JSON parser in the quick run, and checks each echoed byte.
+against Python's JSON parser in the quick run, and checks each network response.
 Compilation, calibration, and client CPU time do not enter the reported rates.
 The runner bounds each sample with a wall-time limit.
 
@@ -27,10 +36,40 @@ The runner bounds each sample with a wall-time limit.
 | Sort | Sort 32,768 generated integers with the same in-place quicksort |
 | SipHash | Hash 4 KiB with SipHash-2-4 and feed the digest into the next key |
 | Echo | Read and echo 64 KiB over a TCP connection on loopback |
+| `island_http` | Stream an HTTP request on loopback, parse JSON, and return its digest |
+| `async_tasks` | Start 100,000 tasks, yield twice in each task, then join and digest every result |
+| `ecs` | Update the positions of one million entities with four hot and two cold fields |
+
+The `ecs` case uses default-layout records and checks every entity after the last
+update. It uses ordinary array indexing and field assignments so Tetra can choose
+column storage and vectorize independent position updates. The quick check also
+compares the digest with a Python reference.
+
+The `async_tasks` case also needs Cargo. Fetch its locked dependencies once:
+
+```sh
+cargo fetch --locked --manifest-path benchmarks/native/tokio_async/Cargo.toml
+python3 benchmarks/native/run.py async_tasks --quick
+```
+
+The runner builds Tokio offline. Tetra and Tokio each use one worker and start all
+tasks before the first join. C uses a FIFO of native continuations and runs the
+same two yields per task. All three digest results in start order. The quick
+check also compares the digest with an independent Python calculation. The
+shared work count can make a full sample take several minutes. Use `--samples 1`
+for one sustained measurement per compiler.
 
 The echo client is shared. It opens an ephemeral loopback connection and
 passes the accepted socket to the native program. Connection setup is outside
 the benchmark, and no request goes to an external host.
+
+`island_http` uses one persistent TCP connection with a bounded `POST /ingest`
+request format. The client splits each JSON body across two writes and checks
+the response against Python's JSON parser. The p99 latency runs from the first
+write to the last response byte as measured by the client. C uses `malloc` and
+`free`; Rust uses `Vec`. Tetra builds a separate `--allocator=global` binary.
+The request body lives in a scoped Island. The scope releases the body before
+the program sends the response.
 
 ## Actor scheduler soak
 

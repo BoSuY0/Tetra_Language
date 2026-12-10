@@ -67,6 +67,60 @@ func TestObjectBuildCollectsRelocsAndSymbols(t *testing.T) {
 	}
 }
 
+func TestObjectBuildSharesOnlyIdenticalNamedMutableBackings(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		second []byte
+	}{
+		{"same backing", []byte{1, 2}},
+		{"conflicting contents", []byte{1, 3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			emit := func(
+				e *x64.Emitter, _ ir.IRFunc, blobs *[][]byte, patches *[]LeaPatch,
+				_ *[]CallPatch, _ *[]ImportPatch, _ x64.CodegenOptions,
+			) error {
+				for i, name := range []string{"a", "a", "b"} {
+					raw := []byte{1, 2}
+					if i == 1 {
+						raw = tc.second
+					}
+					*patches = append(*patches, LeaPatch{
+						At: e.LeaRaxRipDisp(), DataIndex: len(*blobs),
+						Mutable: true, SharedData: name,
+					})
+					*blobs = append(*blobs, raw)
+				}
+				e.Ret()
+				return nil
+			}
+			funcs := []ir.IRFunc{{Name: "main", ReturnSlots: 1}}
+			obj, err := BuildObject(funcs, emit, x64.CodegenOptions{}, Options{})
+			if tc.name == "conflicting contents" {
+				if err == nil || !strings.Contains(err.Error(), "different contents") {
+					t.Fatalf("conflicting backing contents: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(obj.Data) != "\x01\x02\x01\x02" {
+				t.Fatalf("mutable data = % x, want two independent backings", obj.Data)
+			}
+			if len(obj.Relocs) != 3 {
+				t.Fatalf("data relocation count = %d, want 3", len(obj.Relocs))
+			}
+			for i, want := range []uint32{0, 0, 2} {
+				got := obj.Relocs[i]
+				if got.Kind != tobj.RelocDataDisp32 || got.Addend != want {
+					t.Fatalf("data relocation %d = %+v, want data offset %d", i, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestBuildObjectRejectsEmittedISARequirementAboveOptions(t *testing.T) {
 	emit := func(
 		e *x64.Emitter,

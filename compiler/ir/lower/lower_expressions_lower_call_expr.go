@@ -129,7 +129,7 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 	case "core.surface_present_rgba":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_present_rgba", 6)
 	case "core.surface_now_ms":
-		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_now_ms", 0)
+		return l.lowerSurfaceRuntimeCall(e, runtimeabi.SurfaceNowMSSymbol, 0)
 	case "core.surface_request_redraw":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_request_redraw", 1)
 	case "core.surface_host_v2_abi_version":

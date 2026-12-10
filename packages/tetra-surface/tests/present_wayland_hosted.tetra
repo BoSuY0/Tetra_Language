@@ -1,0 +1,137 @@
+module present_wayland_hosted
+
+import lib.sys.linux as linux
+
+const FRAMES: Int = 10000
+const PACKET_BYTES: Int = 416
+const DISPLAY_OFFSET: Int = 256 / 4
+const DAMAGE_OFFSET: Int = 336 / 4
+const METRICS_OFFSET: Int = 368 / 4
+
+func word(packet: inout []u8, index: Int, value: u32) -> void
+uses mem:
+    let offset = index * 4
+    packet[offset] = value as u8
+    packet[offset + 1] = (value >> 8) as u8
+    packet[offset + 2] = (value >> 16) as u8
+    packet[offset + 3] = (value >> 24) as u8
+
+// Describe one solid rectangle and mark the whole surface as damaged.
+func frame_packet(handle: Int, window: borrow []i32, generation: Int) -> []u8
+uses alloc, mem:
+    var packet = core.make_u8(PACKET_BYTES)
+    word(packet, 0, 843600724u32)
+    word(packet, 1, 2u32)
+    word(packet, 2, 256u32)
+    word(packet, 3, PACKET_BYTES as u32)
+    word(packet, 5, handle as u32)
+    word(packet, 6, generation as u32)
+    word(packet, 7, window[1] as u32)
+    word(packet, 8, window[2] as u32)
+    word(packet, 9, window[3] as u32)
+    word(packet, 10, generation as u32)
+    word(packet, 11, 5u32)
+    word(packet, 13, 256u32)
+    word(packet, 14, 76u32)
+    word(packet, 15, 336u32)
+    word(packet, 17, 336u32)
+    word(packet, 18, 32u32)
+    word(packet, 19, 368u32)
+    word(packet, 20, 48u32)
+    word(packet, 21, PACKET_BYTES as u32)
+    word(packet, DISPLAY_OFFSET, 843859028u32)
+    word(packet, DISPLAY_OFFSET + 1, 2u32)
+    word(packet, DISPLAY_OFFSET + 2, generation as u32)
+    word(packet, DISPLAY_OFFSET + 3, 11u32)
+    word(packet, DISPLAY_OFFSET + 4, 2u32)
+    word(packet, 280 / 4, 1145850956u32)
+    word(packet, 280 / 4 + 1, generation as u32)
+    word(packet, 280 / 4 + 2, 11u32)
+    word(packet, 280 / 4 + 7, 65536u32)
+    word(packet, 280 / 4 + 8, 65536u32)
+    word(packet, 324 / 4, 1145850956u32)
+    word(packet, DAMAGE_OFFSET, 843924564u32)
+    word(packet, DAMAGE_OFFSET + 1, 2u32)
+    word(packet, DAMAGE_OFFSET + 2, generation as u32)
+    word(packet, DAMAGE_OFFSET + 3, 1u32)
+    word(packet, DAMAGE_OFFSET + 4, 64u32)
+    word(packet, METRICS_OFFSET, 844383565u32)
+    word(packet, METRICS_OFFSET + 1, 2u32)
+    word(packet, METRICS_OFFSET + 2, generation as u32)
+    return packet
+
+func wait_presented(handle: Int, generation: Int, events: inout []i32) -> Bool
+uses alloc, mem, surface:
+    var result = core.make_i32(18)
+    var required = core.make_i32(1)
+    for _ in 0..<12:
+        if core.surface_host_v2_wait_events(events, required, 250) != 0:
+            return false
+        if core.surface_host_v2_metrics(handle, 2, result) != 0:
+            return false
+        if result[1] == 1 && result[2] == generation:
+            return true
+    return false
+
+func present_island(handle: Int, packet: borrow []u8, scene: borrow []i32) -> Int
+uses alloc, islands, mem, surface:
+    var result: Int = 0
+    island(PACKET_BYTES) as frame:
+        var request = core.island_make_u8(frame, PACKET_BYTES)
+        for index in 0..<PACKET_BYTES:
+            request[index] = packet[index]
+        result = core.surface_host_v2_present_scene(handle, request, scene)
+    return result
+
+func present(handle: Int, generation: Int, window: borrow []i32, scene: borrow []i32) -> Int
+uses alloc, islands, mem, surface:
+    let packet = frame_packet(handle, window, generation)
+    return present_island(handle, packet, scene)
+
+func run_window(handle: Int) -> Int
+uses alloc, io, islands, mem, surface:
+    var window = core.make_i32(12)
+    var scene = core.make_i32(14)
+    scene[2] = 1
+    scene[3] = 1
+    var events = core.make_i32(4096)
+    var generation = 1
+    while generation <= FRAMES:
+        if core.surface_host_v2_metrics(handle, 0, window) != 0:
+            return 2
+        scene[0] = window[4]
+        scene[1] = window[5]
+        scene[6] = window[4]
+        scene[7] = window[5]
+        scene[8] = (0xffc04080u32 ^ generation as u32 & 255u32) as Int
+        let status = present(handle, generation, window, scene)
+        if status != 0:
+            return 30 + status
+        if !wait_presented(handle, generation, events):
+            return 4
+        if generation % 1000 == 0:
+            if linux.syscall2(62u64, linux.syscall0(39u64) as u64, 19u64) != 0i64:
+                return 5
+        generation += 1
+    if core.surface_host_v2_metrics(handle, 0, window) != 0 || window[8] != FRAMES:
+        return 6
+    return 0
+
+func main() -> Int
+uses alloc, io, islands, mem, surface:
+    var spec = core.make_i32(10)
+    spec[0] = 2
+    spec[1] = 320 * 64
+    spec[2] = 200 * 64
+    spec[3] = 64
+    spec[6] = 5
+    spec[8] = 7628116
+    spec[9] = 24946
+    var out = core.make_i32(1)
+    if core.surface_host_v2_window_create(spec, out) != 0:
+        return 1
+    let handle = out[0]
+    let result = run_window(handle)
+    if core.surface_host_v2_window_destroy(handle) != 0:
+        return 7
+    return result

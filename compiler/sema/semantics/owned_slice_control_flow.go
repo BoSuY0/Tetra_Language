@@ -212,6 +212,14 @@ func OwnedSliceBranchPlainReadV2(expr frontend.Expr) bool {
 		return OwnedSliceBranchPlainReadV2(value.Base) && OwnedSliceBranchPlainReadV2(value.Index)
 	case *frontend.FieldAccessExpr:
 		return OwnedSliceBranchPlainReadV2(value.Base)
+	case *frontend.CallExpr:
+		if value.Name != frontend.CastCall || len(value.Args) != 1 || len(value.TypeArgs) != 1 {
+			return false
+		}
+		target := value.TypeArgs[0]
+		name, builtin := canonicalBuiltinType(target.Name)
+		return target.Kind == frontend.TypeRefNamed && len(target.TypeArgs) == 0 && builtin &&
+			ScalarKind(name, nil).Integer() && OwnedSliceBranchPlainReadV2(value.Args[0])
 	}
 	return false
 }

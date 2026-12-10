@@ -6,12 +6,13 @@ import lib.core.collections.owned_hash as hash
 // The first key starts at zero. The other keys start at the last bucket,
 // so their probe chain crosses the start of the table.
 func collision(rank: Int) -> Int:
-    var home = 31u64
+    var home = 31
     if rank == 0:
-        home = 0u64
+        home = 0
     var count = 0
     for candidate in 1..<4096:
-        if hashing.mix(hashing.hash_i32(candidate)) & 31u64 == home:
+        let code = (hashing.mix(hashing.hash_i32(candidate)) & 0x7fffffffu64) as u32
+        if hashing.bucket_index(code << 1, 32) == home:
             if count == rank:
                 return candidate
             count += 1

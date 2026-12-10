@@ -77,12 +77,17 @@ func TypeName(ref frontend.TypeRef, canonical CanonicalTypeFunc) string {
 		return name
 	}
 	switch ref.Kind {
+	case frontend.TypeRefVector:
+		if ref.Elem != nil {
+			return frontend.CanonicalVectorTypeName(TypeName(*ref.Elem, canonical), ref.Len)
+		}
+		return ref.Name
 	case frontend.TypeRefTuple:
 		items := make([]string, 0, len(ref.TypeArgs))
 		for _, item := range ref.TypeArgs {
 			items = append(items, TypeName(item, canonical))
 		}
-		return "(" + strings.Join(items, ",") + ")"
+		return frontend.TupleTypeName(items)
 	case frontend.TypeRefDynamic:
 		if ref.Elem == nil {
 			return "dyn"
@@ -93,7 +98,7 @@ func TypeName(ref frontend.TypeRef, canonical CanonicalTypeFunc) string {
 		if ref.Elem == nil {
 			return prefix
 		}
-		return prefix + TypeName(*ref.Elem, canonical)
+		return frontend.RawPointerTypeName(ref, TypeName(*ref.Elem, canonical))
 	case frontend.TypeRefSlice:
 		if ref.Elem == nil {
 			return "[]"
@@ -108,7 +113,7 @@ func TypeName(ref frontend.TypeRef, canonical CanonicalTypeFunc) string {
 		if ref.Elem == nil {
 			return "?"
 		}
-		return TypeName(*ref.Elem, canonical) + "?"
+		return frontend.OptionalTypeName(TypeName(*ref.Elem, canonical))
 	case frontend.TypeRefFunction:
 		params := make([]string, 0, len(ref.Params))
 		for i, param := range ref.Params {

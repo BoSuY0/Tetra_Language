@@ -402,6 +402,11 @@ const (
 	IRCollectionDropPrefix
 	// IRCollectionSlotLive tests whether all owner records in a checked slot are live.
 	IRCollectionSlotLive
+	// IRColumnVectorPrefix updates full vectors of independent rows. It consumes
+	// the backing pointer and row count and returns the start of the scalar tail.
+	IRColumnVectorPrefix
+	// IRVectorBinary combines two by-value vectors in lane order.
+	IRVectorBinary
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )
@@ -503,10 +508,11 @@ type IRBulkCopyV1 struct {
 
 type IRInstr struct {
 	Kind                               IRInstrKind
-	CABI                               *CCallABI       `json:",omitempty"`
-	CAddress                           bool            `json:",omitempty"`
-	Assembly                           *InlineAssembly `json:",omitempty"`
-	Volatile                           bool            `json:",omitempty"`
+	CABI                               *CCallABI         `json:",omitempty"`
+	CAddress                           bool              `json:",omitempty"`
+	Assembly                           *InlineAssembly   `json:",omitempty"`
+	ColumnVector                       *ColumnVectorLoop `json:",omitempty"`
+	Volatile                           bool              `json:",omitempty"`
 	Imm                                int32
 	Imm64                              uint64
 	Local                              int
@@ -530,14 +536,15 @@ type IRInstr struct {
 	// IRMemorySliceU8BorrowV1. Generic raw pointer IR must not set
 	// HasMemoryRawBounds; annotated offset accesses are accepted only when the
 	// verifier finds their exact borrow producer.
-	MemoryRawBaseLocal           int
-	MemoryRawUsableLocal         int
-	HasMemoryRawBounds           bool
-	OwnedReturnSlot              int
-	OwnedReturnConditional       bool
-	OwnsErrorSlot                bool
-	OwnedErrorSlot               int
-	ProofID                      string
+	MemoryRawBaseLocal     int
+	MemoryRawUsableLocal   int
+	HasMemoryRawBounds     bool
+	OwnedReturnSlot        int
+	OwnedReturnConditional bool
+	OwnsErrorSlot          bool
+	OwnedErrorSlot         int
+	ProofID                string
+	// BoundsProven is set for an index store only after validating its proof.
 	BoundsProven                 bool `json:",omitempty"`
 	LayoutID                     string
 	OwnershipDomain              IROwnershipDomain

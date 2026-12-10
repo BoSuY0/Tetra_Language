@@ -362,6 +362,11 @@ func ownedReturnStorageSlotInType(
 	return ownedSlot, true
 }
 
+type functionCallTargets struct {
+	callable map[string][]string
+	dynamic  map[string]string
+}
+
 func lowerCheckedFunc(
 	fn semantics.CheckedFunc,
 	types map[string]*semantics.TypeInfo,
@@ -377,7 +382,7 @@ func lowerCheckedFunc(
 		funcs,
 		globals,
 		stagedTarget,
-		callableParamTargets,
+		&functionCallTargets{callable: callableParamTargets},
 		nil,
 		nil,
 		nil,
@@ -397,7 +402,7 @@ func lowerCheckedFuncWithOptions(
 	funcs map[string]semantics.FuncSig,
 	globals map[string]semantics.GlobalInfo,
 	stagedTarget typedTaskStagedTarget,
-	callableParamTargets map[string][]string,
+	targets *functionCallTargets,
 	ownedReturnSummaries map[string]ownedReturnSummary,
 	ownedThrowSummaries map[string]ownedThrowSummary,
 	rawPointerReturnParams map[string]int,
@@ -468,6 +473,14 @@ func lowerCheckedFuncWithOptions(
 		}
 	}
 	policy := runtimePolicyFromClauses(fn.Decl.SemanticClauses)
+	var callableParamTargets map[string][]string
+	var dynamicDispatchTypes map[string]string
+	if targets != nil {
+		callableParamTargets = targets.callable
+		if !policy.hasBudget && policy.consentParam == "" && canLowerDirectBranches(canonicalRelease) {
+			dynamicDispatchTypes = targets.dynamic
+		}
+	}
 	localSlots := fn.LocalSlots
 	budgetLocal := -1
 	if policy.hasBudget {
@@ -490,19 +503,34 @@ func lowerCheckedFuncWithOptions(
 	if physicalOwnerTokenABI != nil {
 		abiReturnSlots = physicalOwnerTokenABI.contract.ResultSlotCount
 	}
+	var scalarRecordLets map[*frontend.LetStmt]*scalarRecordLet
+	if opt.ScalarRecordLowering && !policy.hasBudget && policy.consentParam == "" &&
+		!opt.OwnedAllocDropLowering && canLowerDirectBranches(canonicalRelease) {
+		scalarRecordLets = collectScalarRecordLets(fn, types)
+	}
 	scratch := takeInstrScratch()
 	l := &lowerer{
-		instrs:                     scratch.instrs,
-		functionName:               fn.Name,
-		locals:                     fn.Locals,
-		scopeDropParams:            fn.Decl.Params,
-		actorState:                 fn.ActorState,
-		globals:                    globals,
+		instrs:           scratch.instrs,
+		functionName:     fn.Name,
+		locals:           fn.Locals,
+		scopeDropParams:  fn.Decl.Params,
+		actorState:       fn.ActorState,
+		globals:          globals,
+		arrayColumns:     opt.ArrayColumns,
+		columnBytes:      columnarBytesBySlot(globals, opt.ArrayColumns),
+		scalarRecordLets: scalarRecordLets,
+		columnarLocalUses: collectRecordLocalUses(
+			fn.Decl.Body, len(opt.ArrayColumns) != 0 && policy.consentParam == "",
+		),
+		directBranchLowering: opt.DirectBranchLowering && !policy.hasBudget &&
+			policy.consentParam == "" && !opt.OwnedAllocDropLowering &&
+			canLowerDirectBranches(canonicalRelease),
 		types:                      types,
 		releaseDescriptors:         descriptors,
 		funcs:                      funcs,
 		imports:                    fn.Imports,
 		module:                     fn.Module,
+		stableIndexProofs:          corerangeproof.CollectStableIndexProofs(fn, types),
 		localSlots:                 localSlots,
 		returnType:                 fn.ReturnType,
 		throwsType:                 fn.ThrowsType,
@@ -522,6 +550,7 @@ func lowerCheckedFuncWithOptions(
 		budgetScratchBase:          -1,
 		stagedTaskTarget:           stagedTarget,
 		callableParamTargets:       callableParamTargets,
+		dynamicDispatchTypes:       dynamicDispatchTypes,
 		ownedReturnSummaries:       ownedReturnSummaries,
 		ownedThrowSummaries:        ownedThrowSummaries,
 		rawPointerReturnParams:     rawPointerReturnParams,
@@ -1002,6 +1031,9 @@ func irScalarKindsForTypeV1(
 	types map[string]*semantics.TypeInfo,
 	visiting map[string]bool,
 ) []ir.IRScalarKindV1 {
+	if semantics.FutureResultName(typeName) != "" {
+		return []ir.IRScalarKindV1{ir.IRScalarI64V1}
+	}
 	if slots := memoryLanguagePhysicalQwordSlotsV1(typeName); slots > 0 {
 		out := make([]ir.IRScalarKindV1, slots)
 		for index := range out {
@@ -1088,13 +1120,19 @@ func (l *lowerer) lowerBlock(stmts []frontend.Stmt, pos frontend.Position) error
 			}
 		}
 	}
-	for _, stmt := range stmts {
-		if err := l.lowerStmt(stmt); err != nil {
+	for index := 0; index < len(stmts); {
+		advance, err := l.lowerColumnarUpdate(stmts[index:])
+		if advance == 0 && err == nil {
+			err = l.lowerStmt(stmts[index])
+			advance = 1
+		}
+		if err != nil {
 			l.deferFrames = l.deferFrames[:frameIndex]
 			l.forgetOwnedAllocCleanupsFromScope(currentOwnedCleanupScopeDepth)
 			l.ownedCleanupScopeDepth = previousOwnedCleanupScopeDepth
 			return err
 		}
+		index += advance
 	}
 	if err := l.emitDeferredFallthroughV2(frameIndex, stmts, pos); err != nil {
 		l.deferFrames = l.deferFrames[:frameIndex]

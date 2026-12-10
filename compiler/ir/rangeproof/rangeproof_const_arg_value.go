@@ -10,7 +10,8 @@ import (
 func (c *helperOffsetCallCollector) constArgValue(expr frontend.Expr) (int64, bool) {
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
-		return frontendNumberExprInt64(e)
+		v, ok := frontendNumberExprInt64(e)
+		return v, ok && v <= maxSignedI32
 	case *frontend.UnaryExpr:
 		if e == nil || e.Op != frontend.TokenMinus {
 			return 0, false
@@ -19,7 +20,7 @@ func (c *helperOffsetCallCollector) constArgValue(expr frontend.Expr) (int64, bo
 		if !ok {
 			return 0, false
 		}
-		return -value, true
+		return addI32(0, -value)
 	case *frontend.BinaryExpr:
 		if e == nil {
 			return 0, false
@@ -31,9 +32,9 @@ func (c *helperOffsetCallCollector) constArgValue(expr frontend.Expr) (int64, bo
 		}
 		switch e.Op {
 		case frontend.TokenPlus:
-			return checkedAddInt64(left, right)
+			return addI32(left, right)
 		case frontend.TokenMinus:
-			return checkedAddInt64(left, -right)
+			return addI32(left, -right)
 		default:
 			return 0, false
 		}
@@ -46,6 +47,11 @@ func (c *helperOffsetCallCollector) constArgValue(expr frontend.Expr) (int64, bo
 	default:
 		return 0, false
 	}
+}
+
+func addI32(left, right int64) (int64, bool) {
+	result, ok := checkedAddInt64(left, right)
+	return result, ok && result >= -maxSignedI32-1 && result <= maxSignedI32
 }
 
 func helperOffsetIndexDelta(

@@ -1,5 +1,7 @@
 package model
 
+import "tetra_language/compiler/opt/layoutopt"
+
 type Options struct {
 	Target                            string
 	DebugInfo                         bool
@@ -10,6 +12,11 @@ type Options struct {
 	CanonicalReleaseLowering          bool
 	AllowIsolatedLegacyIslandLowering bool
 	SurfaceInspectorEnabled           bool
+	ColumnarArrayLowering             bool
+	ScalarRecordLowering              bool
+	DirectBranchLowering              bool
+	DynamicDispatchLowering           bool
+	ArrayColumns                      map[string]layoutopt.ColumnLayout
 }
 
 const UIBundleSchema = "tetra.ui.v0.4.0"

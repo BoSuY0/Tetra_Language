@@ -41,6 +41,93 @@ func main() -> Int:
 	}
 }
 
+func TestRawBoolSumsUseOneByteOutsideLockedLayouts(t *testing.T) {
+	parse, err := frontend.Parse([]byte(`
+enum ValueFirst:
+    case value(Bool)
+    case empty
+enum EmptyFirst:
+    case empty
+    case value(Bool)
+repr(u8) enum Stable:
+    case empty
+    case value(Bool)
+struct Record:
+    flag: Bool?
+    next: u8
+repr(C) struct Locked:
+    record: Record
+func main() -> Int:
+    return 0
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := Check(parse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		typeName string
+		bytes    int
+	}{
+		{"bool?", 1}, {"ValueFirst", 1}, {"EmptyFirst", 1},
+		{"Stable", 2}, {"Record", 2}, {"Locked", 3},
+	} {
+		layout, err := LayoutOf(tc.typeName, checked.Types)
+		if err != nil || layout.Size != tc.bytes || layout.Align != 1 {
+			t.Errorf("%s layout = %+v, %v; want size %d and alignment 1",
+				tc.typeName, layout, err, tc.bytes)
+		}
+	}
+}
+
+func TestRawPointerOptionalTypesHaveDistinctPayloads(t *testing.T) {
+	parsed, err := frontend.Parse([]byte(`
+typealias Address = *const u8
+typealias MaybeAddress = Address?
+func via_alias(x: MaybeAddress) -> Int:
+    return 0
+func direct(x: *const u8?) -> Int:
+    return 0
+func pointee(x: *mut MaybeAddress) -> Int:
+    return 0
+func tuple_value(x: (*const u8,)?) -> Int:
+    return 0
+func pointed_tuple(x: *mut (u8?,)) -> Int:
+    return 0
+func main() -> Int:
+    return 0
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := Check(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		fn, payload string
+		kind        TypeKind
+		size        int
+	}{
+		{"via_alias", "*const u8", TypeOptional, 16},
+		{"direct", "*const u8", TypeOptional, 16},
+		{"pointee", "(*const u8)?", TypePtr, 8},
+		{"tuple_value", "(*const u8,)", TypeOptional, 16},
+		{"pointed_tuple", "(u8?,)", TypePtr, 8},
+	} {
+		name := checked.FuncSigs[tc.fn].ParamTypes[0]
+		info, err := ensureTypeInfo(name, checked.Types)
+		size, layoutErr := LayoutOf(name, checked.Types)
+		if err != nil || layoutErr != nil || info.Kind != tc.kind ||
+			info.ElemType != tc.payload || size.Size != tc.size {
+			t.Errorf("%s: %q is %+v, bytes=%d (%v, %v)", tc.fn, name, info, size.Size,
+				err, layoutErr)
+		}
+	}
+}
+
 func TestRawLayoutBoundaries(t *testing.T) {
 	cases := []struct {
 		name string

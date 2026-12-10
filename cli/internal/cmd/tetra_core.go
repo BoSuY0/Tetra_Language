@@ -159,6 +159,16 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		)
 		return 2
 	}
+	if *options.AllTargets && *options.CPU != "baseline" {
+		writeValidationDiagnostic(stderr, *options.Diagnostics,
+			"build --cpu requires a single target when selecting a host tier")
+		return 2
+	}
+	if *options.AllTargets && (*options.PGOGenerate != "" || *options.PGOUse != "") {
+		writeValidationDiagnostic(stderr, *options.Diagnostics,
+			"build --pgo-gen and --pgo-use require a single target")
+		return 2
+	}
 	if strings.TrimSpace(
 		*options.BuildManifest,
 	) != "" && (*options.InterfaceOnly || *options.Emit != "exe") {
@@ -372,6 +382,8 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		return 2
 	}
 	opt.Optimization = optimization
+	opt.CPU = *options.CPU
+	opt.PGOGenerate, opt.PGOUse = *options.PGOGenerate, *options.PGOUse
 	opt.DebugInfo = options.DebugInfo
 	opt.DeterministicClock = *options.DeterministicClock
 	opt.ActorMailboxBytes = *options.MailboxBytes

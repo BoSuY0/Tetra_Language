@@ -25,45 +25,18 @@ func ScalarIntProductLoopPlanFromStackIR(
 	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 {
 		return ScalarIntProductLoopPlan{}, false, nil
 	}
-	if len(fn.Instrs) != 23 {
-		return ScalarIntProductLoopPlan{}, false, nil
-	}
-	in := fn.Instrs
-	if !isConstStore(in[0], in[1], 0) || !isConstStore(in[2], in[3], 1) {
-		return ScalarIntProductLoopPlan{}, false, nil
-	}
-	indexLocal := in[1].Local
-	productLocal := in[3].Local
-	startLabel := in[4].Label
-	if in[4].Kind != ir.IRLabel || startLabel < 0 {
-		return ScalarIntProductLoopPlan{}, false, nil
-	}
-	if !isLoad(in[5], indexLocal) || !isLoad(in[6], 0) || in[7].Kind != ir.IRCmpLtI32 ||
-		in[8].Kind != ir.IRJmpIfZero {
-		return ScalarIntProductLoopPlan{}, false, nil
-	}
-	endLabel := in[8].Label
-	if endLabel < 0 {
-		return ScalarIntProductLoopPlan{}, false, nil
-	}
-	if !isLoad(in[9], productLocal) || !isLoad(in[10], indexLocal) ||
-		in[11].Kind != ir.IRConstI32 ||
-		in[11].Imm != 1 ||
-		in[12].Kind != ir.IRAddI32 ||
-		in[13].Kind != ir.IRMulI32 ||
-		!isStore(in[14], productLocal) {
-		return ScalarIntProductLoopPlan{}, false, nil
-	}
-	if !isLoad(in[15], indexLocal) || in[16].Kind != ir.IRConstI32 || in[16].Imm != 1 ||
-		in[17].Kind != ir.IRAddI32 ||
-		!isStore(in[18], indexLocal) {
-		return ScalarIntProductLoopPlan{}, false, nil
-	}
-	if in[19].Kind != ir.IRJmp || in[19].Label != startLabel ||
-		in[20].Kind != ir.IRLabel ||
-		in[20].Label != endLabel ||
-		!isLoad(in[21], productLocal) ||
-		in[22].Kind != ir.IRReturn {
+	m := stackLoopMatch{rest: fn.Instrs}
+	indexLocal, productLocal := m.initialize(0), m.initialize(1)
+	startLabel, endLabel := m.indexedHeader(indexLocal, 0)
+	m.load(productLocal, indexLocal)
+	m.constant(1)
+	m.take(ir.IRAddI32)
+	m.take(ir.IRMulI32)
+	m.store(productLocal)
+	step := m.update(indexLocal, ir.IRAddI32)
+	m.close(startLabel, endLabel)
+	m.load(productLocal)
+	if !m.returns() || step != 1 {
 		return ScalarIntProductLoopPlan{}, false, nil
 	}
 	if err := validateScalarLoopLocal(fn, indexLocal, "index"); err != nil {

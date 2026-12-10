@@ -77,12 +77,15 @@ func shadow_cache_header_words() -> Int:
 func shadow_cache_entry_stride() -> Int:
     return 18
 
-func shadow_cache_init(words: inout []i32, pixels: []u8) -> ShadowCache:
+func shadow_cache_reset(words: inout []i32):
     if words.len >= shadow_cache_header_words():
         words[0] = shadow_cache_magic()
         words[1] = 0
         words[2] = 0
         words[3] = 0
+
+func shadow_cache_init(words: inout []i32, pixels: []u8) -> ShadowCache:
+    shadow_cache_reset(words)
     return ShadowCache(words: words, pixels: pixels)
 
 func shadow_cache_ready(cache: borrow ShadowCache) -> Bool:
@@ -277,6 +280,11 @@ func init(
         layer_depth: 0,
     )
 
+func packed_word_stride(pixel_count: Int, word_count: Int, stride: Int) -> Int:
+    if stride > 0 && stride % 4 == 0 && word_count >= pixel_count / 4:
+        return stride / 4
+    return 0
+
 func init_packed(
     pixels: []u8,
     words: []i32,
@@ -286,9 +294,6 @@ func init_packed(
     height: Int,
     stride: Int
 ) -> CpuSurface:
-    var word_stride: Int = 0
-    if stride > 0 && stride % 4 == 0 && words.len >= pixels.len / 4:
-        word_stride = stride / 4
     let disabled_cache: ShadowCache = ShadowCache(words: clips.prefix(0), pixels: scratch.prefix(0))
     return CpuSurface(
         pixels: pixels,
@@ -299,7 +304,7 @@ func init_packed(
         width: width,
         height: height,
         stride: stride,
-        word_stride: word_stride,
+        word_stride: packed_word_stride(pixels.len, words.len, stride),
         raster_clip_count: 0,
         layer_depth: 0,
     )
@@ -337,9 +342,6 @@ func init_packed_cached(
     height: Int,
     stride: Int
 ) -> CpuSurface:
-    var word_stride: Int = 0
-    if stride > 0 && stride % 4 == 0 && words.len >= pixels.len / 4:
-        word_stride = stride / 4
     return CpuSurface(
         pixels: pixels,
         words: words,
@@ -349,7 +351,7 @@ func init_packed_cached(
         width: width,
         height: height,
         stride: stride,
-        word_stride: word_stride,
+        word_stride: packed_word_stride(pixels.len, words.len, stride),
         raster_clip_count: 0,
         layer_depth: 0,
     )
@@ -5413,6 +5415,8 @@ func persistent_render_lane(
         let output_bytes_ptr = output_ptr as *mut u8
         let output_words_ptr = output_ptr as *mut i32
         var lane_clips: []i32 = lane_clips_ptr.slice(clip_words)
+        let empty_cache_words: []i32 = lane_clips_ptr.slice(0)
+        let empty_cache_pixels: []u8 = lane_storage_ptr.slice(0)
         let output: []u8 = output_bytes_ptr.slice(output_bytes)
         let output_words: []i32 = output_words_ptr.slice(output_bytes / 4)
         var output_at: Int = 0
@@ -5434,14 +5438,21 @@ func persistent_render_lane(
                 return scene.error_invalid()
             var tile_pixels: []u8 = output.window(output_at, tile_bytes)
             var tile_words: []i32 = output_words.window(output_at / 4, tile_bytes / 4)
-            var target: CpuSurface = init_packed(
-                tile_pixels,
-                tile_words,
-                lane_scratch,
-                lane_clips,
-                tile_width,
-                tile_height,
-                tile_width * 4
+            // These buffers are views of the worker lane's validated regions.
+            var target: CpuSurface = CpuSurface(
+                pixels: tile_pixels,
+                words: tile_words,
+                scratch: lane_scratch,
+                clips: lane_clips,
+                shadow_cache: ShadowCache(
+                    words: empty_cache_words, pixels: empty_cache_pixels
+                ),
+                width: tile_width,
+                height: tile_height,
+                stride: tile_width * 4,
+                word_stride: tile_width,
+                raster_clip_count: 0,
+                layer_depth: 0,
             )
             let checked: Int = preflight(target, list, glyphs)
             if checked != scene.error_ok():

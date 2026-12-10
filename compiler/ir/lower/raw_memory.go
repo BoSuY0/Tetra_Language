@@ -154,11 +154,21 @@ func (l *lowerer) storeRawLane(ptr, offset, width, value int, at frontend.Positi
 }
 
 func (l *lowerer) loadFromRaw(name string, ptr, offset int, at frontend.Position) error {
-	layout, err := semantics.LayoutOf(name, l.types)
+	return l.loadRawValue(name, ptr, offset, false, at)
+}
+
+func (l *lowerer) loadRawValue(
+	name string, ptr, offset int, locked bool, at frontend.Position,
+) error {
+	layout, err := semantics.LayoutOfWithLock(name, l.types, locked)
 	if err != nil {
 		return err
 	}
 	info := l.types[name]
+	if layout.BoolSum != 0 {
+		l.loadRawBoolSum(info.Kind == semantics.TypeOptional, layout.BoolSum, ptr, offset, at)
+		return nil
+	}
 	if info.ScalarAlign > 0 {
 		l.loadRawLane(ptr, offset, layout.Size, semantics.ScalarKind(name, l.types).Signed(), at)
 		return nil
@@ -183,7 +193,9 @@ func (l *lowerer) loadFromRaw(name string, ptr, offset int, at frontend.Position
 		fields = []semantics.StorageField{fields[1], fields[0]} // Tag last in logical slots.
 	}
 	for _, field := range fields {
-		if err := l.loadFromRaw(field.Type, ptr, offset+field.ByteOffset, at); err != nil {
+		if err := l.loadRawValue(
+			field.Type, ptr, offset+field.ByteOffset, layout.EncodingLocked, at,
+		); err != nil {
 			return err
 		}
 	}
@@ -200,11 +212,21 @@ func (l *lowerer) loadRawAddress(ptr, offset int, at frontend.Position) {
 }
 
 func (l *lowerer) storeToRaw(name string, ptr, offset, value int, at frontend.Position) error {
-	layout, err := semantics.LayoutOf(name, l.types)
+	return l.storeRawValue(name, ptr, offset, value, false, at)
+}
+
+func (l *lowerer) storeRawValue(
+	name string, ptr, offset, value int, locked bool, at frontend.Position,
+) error {
+	layout, err := semantics.LayoutOfWithLock(name, l.types, locked)
 	if err != nil {
 		return err
 	}
 	info := l.types[name]
+	if layout.BoolSum != 0 {
+		l.storeRawBoolSum(info.Kind == semantics.TypeOptional, layout.BoolSum, ptr, offset, value, at)
+		return nil
+	}
 	if info.ScalarAlign > 0 {
 		l.storeRawLane(ptr, offset, layout.Size, value, at)
 		return nil
@@ -228,7 +250,9 @@ func (l *lowerer) storeToRaw(name string, ptr, offset, value int, at frontend.Po
 		return l.storeRawEnum(info, layout, ptr, offset, value, at)
 	}
 	for _, field := range layout.Fields {
-		err := l.storeToRaw(field.Type, ptr, offset+field.ByteOffset, value+field.SlotOffset, at)
+		err := l.storeRawValue(
+			field.Type, ptr, offset+field.ByteOffset, value+field.SlotOffset, layout.EncodingLocked, at,
+		)
 		if err != nil {
 			return err
 		}

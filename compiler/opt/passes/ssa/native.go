@@ -11,6 +11,7 @@ type Options struct {
 	Level   optlevel.Level
 	Debug   bool
 	Resolve func(string) (ir.IRFunc, bool)
+	HotCall func(caller, callee string) bool
 }
 
 // Prepare checks the executable SSA before target selection and refines phi
@@ -62,6 +63,8 @@ func Prepare(fn *ssair.NativeFunction, opt Options) error {
 	if !opt.Debug {
 		promoteAndNumber(fn, opt)
 		if level.ReleasePasses() {
+			promoteDominatingLocals(fn)
+			foldUnsignedLoadWidening(fn)
 			reuseDisjointSliceLoads(fn)
 		}
 	}
@@ -71,11 +74,13 @@ func Prepare(fn *ssair.NativeFunction, opt Options) error {
 		if !opt.Debug {
 			hoistLoopInvariants(fn)
 			numberDominatedValues(fn)
+			foldRawDisplacements(fn)
 			markSelfTailCalls(fn)
 		}
 	}
 	removeDeadValues(fn)
 	if level.ReleasePasses() && !opt.Debug {
+		reuseIndexChecks(fn)
 		limit := 5
 		if level == optlevel.Os {
 			limit = 2

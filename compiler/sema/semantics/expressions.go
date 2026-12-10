@@ -508,6 +508,9 @@ func checkExprWithEffects(
 		if err != nil {
 			return "", regionNone, err
 		}
+		if info.Vector {
+			return info.ElemType, regionNone, nil
+		}
 		switch info.Kind {
 		case TypeStr:
 			return "u8", regionNone, nil
@@ -1059,6 +1062,9 @@ func checkExprWithEffects(
 				return "", regionNone, err
 			}
 			return "str", regionNone, nil
+		}
+		if result, handled, err := vectorBinaryType(e.Op, ltype, rtype, e.At); handled {
+			return result, regionNone, err
 		}
 		if result, handled, err := scalarBitwiseType(e.Op, ltype, rtype, e.At); handled {
 			return result, regionNone, err

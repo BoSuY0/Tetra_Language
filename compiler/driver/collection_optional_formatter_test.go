@@ -13,6 +13,10 @@ func TestCollectionOptionalFormatterRoundTripV4(t *testing.T) {
 		{"[][]u8?", "[][]u8?", "[][]u8?"},
 		{"[](Int?)", "[](Int?)", "[](i32?)"},
 		{"[]u8?", "[]u8?", "[]u8?"},
+		{"*const u8?", "*const u8?", "*const u8?"},
+		{"*const (Int?)", "*const (Int?)", "*const (i32?)"},
+		{"(*mut Int,)?", "(*mut Int,)?", "(*mut i32,)?"},
+		{"*mut (Int?,)", "*mut (Int?,)", "*mut (i32?,)"},
 	} {
 		t.Run(test.source, func(t *testing.T) {
 			program, err := frontend.Parse([]byte(

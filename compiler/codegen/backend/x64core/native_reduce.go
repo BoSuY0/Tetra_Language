@@ -9,7 +9,7 @@ import (
 	"tetra_language/compiler/ir/ssair"
 )
 
-// A reduction can process four signed i32 elements at a time if it only reads
+// A reduction can process multiple signed i32 elements at a time if it only reads
 // unit-stride streams and updates its induction variable and accumulator.
 // The scalar loop is retained for its tail and for cases that fail the
 // runtime range guards. In particular, the guards cannot erase a scalar trap.
@@ -281,8 +281,22 @@ func (f *nativeFrame) writeInput(reg byte, slot int) {
 	}
 }
 
-func (f *nativeFrame) emitReduction(p nativeReduction) error {
+func (f *nativeFrame) emitReduction(p nativeReduction, opt x64.CodegenOptions) error {
 	e := f.e
+	avx512, err := opt.AllowsIntelAVX512FCodegen()
+	if err != nil {
+		return err
+	}
+	avx2, err := opt.AllowsIntelAVX2Codegen()
+	if err != nil {
+		return err
+	}
+	lanes := byte(4)
+	if avx512 {
+		lanes = 16
+	} else if avx2 {
+		lanes = 8
+	}
 	f.readInput(nativeRCX, frameInput{slot: p.index})
 	f.readInput(nativeRDX, p.limit)
 	e.Emit(0x85, 0xc9) // test ecx, ecx
@@ -304,15 +318,46 @@ func (f *nativeFrame) emitReduction(p nativeReduction) error {
 		e.Emit(0x29, 0xfe) // sub esi, edi: remaining valid length
 		emitRegisterCompare(e, nativeRDX, 6, false)
 		fail = append(fail, e.JgRel32())
-		f.readInput(byte(8+i), s.base)
+		register := i
+		if lanes > 4 {
+			register = 1 - i // The wide loop loads its first stream from r9.
+		}
+		f.readInput(byte(8+register), s.base)
 		if s.offset.slot >= 0 || s.offset.imm != 0 {
-			e.Emit(0x4d, 0x8d, byte(4|i<<3), byte(0xb8|i)) // lea r8/r9, [r8/r9+rdi*4]
+			// lea r8/r9, [r8/r9+rdi*4]
+			e.Emit(0x4d, 0x8d, byte(4|register<<3), byte(0xb8|register))
 		}
 	}
-	e.Emit(0x89, 0xd0, 0x29, 0xc8, 0x83, 0xe0, 0xfc) // eax = (limit - index) & -4
+	// eax = (limit - index) rounded down to a whole vector.
+	e.Emit(0x89, 0xd0, 0x29, 0xc8, 0x83, 0xe0, -lanes)
 	fail = append(fail, e.JzRel32())
 	e.Emit(0x01, 0xc8) // eax = end of the full vector groups
+	if lanes > 4 {
+		if err := emitWideReduction(e, lanes, p.second); err != nil {
+			return err
+		}
+	} else if err := emitPortableReduction(e, streamCount, p.second); err != nil {
+		return err
+	}
+	f.readInput(nativeRDX, frameInput{slot: p.sum})
+	e.Emit(0x01, 0xd0) // add eax, edx
+	f.writeInput(nativeRAX, p.sum)
+	f.writeInput(nativeRCX, p.index)
+	if lanes == 4 {
+		for i := byte(0); i < 3; i++ {
+			e.Emit(0xf3, 0x0f, 0x6f, 0x44|(i+2)<<3, 0x24, i*16)
+		}
+		e.AddRspImm32(48)
+	}
+	for _, at := range fail {
+		if err := x64.PatchRel32(e.Buf, at, len(e.Buf)); err != nil {
+			return fmt.Errorf("patch reduction guard: %w", err)
+		}
+	}
+	return nil
+}
 
+func emitPortableReduction(e *x64.Emitter, streamCount int, second ir.IRInstrKind) error {
 	// XMM0 and XMM1 are selection scratch. Save the extra vector registers
 	// used by this operation so live float values keep their allocated homes.
 	e.SubRspImm32(48)
@@ -324,7 +369,7 @@ func (f *nativeFrame) emitReduction(p nativeReduction) error {
 	e.Emit(0xf3, 0x41, 0x0f, 0x6f, 0x04, 0x88) // movdqu xmm0, [r8+rcx*4]
 	if streamCount == 2 {
 		e.Emit(0xf3, 0x41, 0x0f, 0x6f, 0x0c, 0x89) // movdqu xmm1, [r9+rcx*4]
-		switch p.second {
+		switch second {
 		case ir.IRAddI32:
 			e.Emit(0x66, 0x0f, 0xfe, 0xc1) // paddd xmm0, xmm1
 		case ir.IRSubI32:
@@ -345,22 +390,61 @@ func (f *nativeFrame) emitReduction(p nativeReduction) error {
 		return err
 	}
 	e.Emit(0x66, 0x0f, 0x70, 0xc4, 0x4e, 0x66, 0x0f, 0xfe, 0xe0) // add high pair
-	if p.second != ir.IRMulI32 {
+	if second != ir.IRMulI32 {
 		e.Emit(0x66, 0x0f, 0x70, 0xc4, 0xb1, 0x66, 0x0f, 0xfe, 0xe0) // add adjacent lane
 	}
 	e.Emit(0x66, 0x0f, 0x7e, 0xe0) // movd eax, xmm4
-	f.readInput(nativeRDX, frameInput{slot: p.sum})
-	e.Emit(0x01, 0xd0) // add eax, edx
-	f.writeInput(nativeRAX, p.sum)
-	f.writeInput(nativeRCX, p.index)
-	for i := byte(0); i < 3; i++ {
-		e.Emit(0xf3, 0x0f, 0x6f, 0x44|(i+2)<<3, 0x24, i*16)
+	return nil
+}
+
+// Only the two vector registers reserved for selection are live in this loop.
+func emitWideReduction(e *x64.Emitter, lanes byte, second ir.IRInstrKind) error {
+	if lanes == 16 {
+		e.VpxordZmm1Zmm1Zmm1()
+	} else {
+		e.VpxorYmm1Ymm1Ymm1()
 	}
-	e.AddRspImm32(48)
-	for _, at := range fail {
-		if err := x64.PatchRel32(e.Buf, at, len(e.Buf)); err != nil {
-			return fmt.Errorf("patch reduction guard: %w", err)
+	loop := len(e.Buf)
+	if lanes == 16 {
+		e.Vmovdqu32Zmm0FromR9RcxScale4()
+		switch second {
+		case ir.IRAddI32:
+			e.VpadddZmm0Zmm0FromR8RcxScale4()
+		case ir.IRSubI32:
+			e.VpsubdZmm0Zmm0FromR8RcxScale4()
+		case ir.IRMulI32:
+			e.VpmulldZmm0Zmm0FromR8RcxScale4()
 		}
+		e.VpadddZmm1Zmm1Zmm0()
+	} else {
+		e.VmovdquYmm0FromR9RcxScale4()
+		switch second {
+		case ir.IRAddI32:
+			e.VpadddYmm0Ymm0FromR8RcxScale4()
+		case ir.IRSubI32:
+			e.VpsubdYmm0Ymm0FromR8RcxScale4()
+		case ir.IRMulI32:
+			e.VpmulldYmm0Ymm0FromR8RcxScale4()
+		}
+		e.VpadddYmm1Ymm1Ymm0()
 	}
+	e.AddEcxImm8(lanes)
+	emitRegisterCompare(e, nativeRCX, nativeRAX, false)
+	back := e.JnzRel32()
+	if err := x64.PatchRel32(e.Buf, back, loop); err != nil {
+		return err
+	}
+	if lanes == 16 {
+		e.Vextracti64x4Ymm0Zmm1High()
+		e.VpadddYmm1Ymm1Ymm0()
+	}
+	e.Vextracti128Xmm0Ymm1High()
+	e.VpadddXmm1Xmm1Xmm0()
+	e.Vzeroupper()
+	e.PshufdXmm0Xmm1Imm8(0x4e)
+	e.PadddXmm1Xmm0()
+	e.PshufdXmm0Xmm1Imm8(0xb1)
+	e.PadddXmm1Xmm0()
+	e.MovdEaxXmm1()
 	return nil
 }

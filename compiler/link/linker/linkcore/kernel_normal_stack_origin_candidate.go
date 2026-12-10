@@ -31,7 +31,7 @@ func LinkX64ObjectsWithKernelNormalStackOriginCandidateV2(
 	expectedEntryParamSlots ...int,
 ) (*Result, error) {
 	return linkX64ObjectsWithNormalStackOriginCandidateV2(
-		objects, nil, nil, false, true, mainName, entryStub,
+		objects, nil, nil, false, true, false, mainName, entryStub,
 		entryStubCallAt, entryOffset, expectedEntryParamSlots...,
 	)
 }

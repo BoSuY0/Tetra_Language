@@ -17,15 +17,15 @@ const (
 type DataLayout struct {
 	rdata         []byte
 	mutable       []byte
-	rdataSeen     map[string]uint32
-	mutableSeen   map[string]uint32
+	rdataSeen     map[ir.BlobKey]uint32
+	mutableSeen   map[ir.BlobKey]uint32
 	reserveGrowth bool
 }
 
 func LayoutData(functions []Function, reserveGrowth bool) (*DataLayout, error) {
 	d := &DataLayout{
-		rdataSeen:     make(map[string]uint32),
-		mutableSeen:   make(map[string]uint32),
+		rdataSeen:     make(map[ir.BlobKey]uint32),
+		mutableSeen:   make(map[ir.BlobKey]uint32),
 		reserveGrowth: reserveGrowth,
 	}
 	for _, fn := range functions {
@@ -33,7 +33,7 @@ func LayoutData(functions []Function, reserveGrowth bool) (*DataLayout, error) {
 			if instr.Kind != ir.IRStrLit {
 				continue
 			}
-			if err := d.addString(instr.Str, instr.BlobStorage); err != nil {
+			if err := d.addString(instr); err != nil {
 				return nil, fmt.Errorf(
 					"wasm backend: function '%s' string/blob: %w",
 					fn.Name,
@@ -48,11 +48,11 @@ func LayoutData(functions []Function, reserveGrowth bool) (*DataLayout, error) {
 	return d, nil
 }
 
-func (d *DataLayout) addString(raw []byte, storage ir.IRBlobStorageV1) error {
-	key := string(raw)
+func (d *DataLayout) addString(instr ir.IRInstr) error {
+	key := instr.BlobKey()
 	var payload *[]byte
-	var seen map[string]uint32
-	switch storage {
+	var seen map[ir.BlobKey]uint32
+	switch instr.BlobStorage {
 	case ir.IRBlobStorageImmutableV1:
 		payload = &d.rdata
 		seen = d.rdataSeen
@@ -60,15 +60,15 @@ func (d *DataLayout) addString(raw []byte, storage ir.IRBlobStorageV1) error {
 		payload = &d.mutable
 		seen = d.mutableSeen
 	default:
-		return fmt.Errorf("invalid blob storage class %d", storage)
+		return fmt.Errorf("invalid blob storage class %d", instr.BlobStorage)
 	}
 	if _, ok := seen[key]; ok {
 		return nil
 	}
 	off := uint32(len(*payload))
-	*payload = append(*payload, raw...)
+	*payload = append(*payload, instr.Str...)
 	if d.reserveGrowth {
-		for len(*payload) < int(off)+StringSlotCapacity(len(raw)) {
+		for len(*payload) < int(off)+StringSlotCapacity(len(instr.Str)) {
 			*payload = append(*payload, 0)
 		}
 	}
@@ -76,9 +76,9 @@ func (d *DataLayout) addString(raw []byte, storage ir.IRBlobStorageV1) error {
 	return nil
 }
 
-func (d *DataLayout) address(raw []byte, storage ir.IRBlobStorageV1) (uint32, error) {
-	key := string(raw)
-	switch storage {
+func (d *DataLayout) address(instr ir.IRInstr) (uint32, error) {
+	key := instr.BlobKey()
+	switch instr.BlobStorage {
 	case ir.IRBlobStorageImmutableV1:
 		off, ok := d.rdataSeen[key]
 		if !ok {
@@ -92,7 +92,7 @@ func (d *DataLayout) address(raw []byte, storage ir.IRBlobStorageV1) (uint32, er
 		}
 		return d.mutableBase() + off, nil
 	default:
-		return 0, fmt.Errorf("wasm backend: invalid blob storage class %d", storage)
+		return 0, fmt.Errorf("wasm backend: invalid blob storage class %d", instr.BlobStorage)
 	}
 }
 

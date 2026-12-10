@@ -17,7 +17,16 @@ type StorageLayout struct {
 	Fields            []StorageField
 	TagType           string
 	EnumPayloadOffset int
+	BoolSum           layoutopt.BoolSumStorage
+	EncodingLocked    bool
 }
+
+type storageLayoutKey struct {
+	name   string
+	locked bool
+}
+
+type storageLayouts map[storageLayoutKey]StorageLayout
 
 type StorageField struct {
 	Name       string
@@ -56,12 +65,20 @@ func setScalarLayouts(types map[string]*TypeInfo, opt CheckOptions) error {
 
 func RawPointerElement(name string) (elem string, mutable, ok bool) {
 	if elem, ok := strings.CutPrefix(name, "*const "); ok && elem != "" {
-		return elem, false, true
+		return rawPointeeName(elem), false, true
 	}
 	if elem, ok := strings.CutPrefix(name, "*mut "); ok && elem != "" {
-		return elem, true, true
+		return rawPointeeName(elem), true, true
 	}
 	return "", false, false
+}
+
+func rawPointeeName(name string) string {
+	elem := ungroupCollectionElementNameV4(name)
+	if elem != name && strings.HasSuffix(elem, "?") && len(splitGenericTypeList(elem)) == 1 {
+		return elem
+	}
+	return name
 }
 
 func installRawPointerType(name string, types map[string]*TypeInfo) (*TypeInfo, bool) {
@@ -79,13 +96,20 @@ func installRawPointerType(name string, types map[string]*TypeInfo) (*TypeInfo, 
 }
 
 func LayoutOf(name string, types map[string]*TypeInfo) (StorageLayout, error) {
-	return valueStorageLayout(name, types, make(map[string]StorageLayout))
+	return LayoutOfWithLock(name, types, false)
+}
+
+// LayoutOfWithLock keeps a type's storage representation inside a locked
+// aggregate. The standalone representation can still use a niche.
+func LayoutOfWithLock(name string, types map[string]*TypeInfo, locked bool) (StorageLayout, error) {
+	return valueStorageLayout(name, types, make(storageLayouts), locked)
 }
 
 func valueStorageLayout(
-	name string, types map[string]*TypeInfo, memo map[string]StorageLayout,
+	name string, types map[string]*TypeInfo, memo storageLayouts, locked bool,
 ) (StorageLayout, error) {
-	if previous, ok := memo[name]; ok {
+	key := storageLayoutKey{name, locked}
+	if previous, ok := memo[key]; ok {
 		if previous.Align == 0 {
 			return StorageLayout{}, fmt.Errorf("recursive layout for '%s' needs pointer indirection", name)
 		}
@@ -98,8 +122,8 @@ func valueStorageLayout(
 	if info.ScalarAlign > 0 {
 		return StorageLayout{Size: info.ScalarBytes, Align: info.ScalarAlign}, nil
 	}
-	memo[name] = StorageLayout{}
-	var layout StorageLayout
+	memo[key] = StorageLayout{}
+	layout := StorageLayout{EncodingLocked: locked}
 	switch info.Kind {
 	case TypeUnit:
 		layout.Align = 1
@@ -108,48 +132,61 @@ func valueStorageLayout(
 		if err != nil {
 			return StorageLayout{}, err
 		}
-		reorder := info.Kind == TypeStruct && (info.Repr == "" || info.Repr == frontend.StructReprDefault)
-		layout, err = storageFieldLayout(info.Fields, spec, info.Kind == TypeUnion, reorder, types, memo)
+		reorder := info.Kind == TypeStruct && !info.Vector &&
+			(info.Repr == "" || info.Repr == frontend.StructReprDefault)
+		locked = locked || info.Kind == TypeUnion ||
+			info.Repr != "" && info.Repr != frontend.StructReprDefault
+		layout, err = storageFieldLayout(
+			info.Fields, spec, info.Kind == TypeUnion, reorder, types, memo, locked,
+		)
 		if err != nil {
 			return StorageLayout{}, fmt.Errorf("%s: %w", name, err)
 		}
 	case TypeArray:
-		elem, err := valueStorageLayout(info.ElemType, types, memo)
+		elem, err := valueStorageLayout(info.ElemType, types, memo, locked)
 		if err != nil {
 			return StorageLayout{}, err
 		}
 		if elem.Size != 0 && info.ArrayLen > math.MaxInt32/elem.Size {
 			return StorageLayout{}, fmt.Errorf("layout of '%s' is too large", name)
 		}
-		layout = StorageLayout{Size: elem.Size * info.ArrayLen, Align: elem.Align}
+		layout.Size, layout.Align = elem.Size*info.ArrayLen, elem.Align
 	case TypeOptional:
+		if info.ElemType == "bool" {
+			if niche := layoutopt.StorageForBoolSum(locked, 0, 1); niche != layoutopt.BoolSumUnpacked {
+				layout.Size, layout.Align, layout.BoolSum = 1, 1, niche
+				break
+			}
+		}
 		fields := []FieldInfo{
 			{Name: "tag", TypeName: "bool", Offset: info.SlotCount - 1},
 			{Name: "value", TypeName: info.ElemType},
 		}
 		var err error
-		layout, err = storageFieldLayout(fields, frontend.StructLayoutSpec{}, false, false, types, memo)
+		layout, err = storageFieldLayout(
+			fields, frontend.StructLayoutSpec{}, false, false, types, memo, locked,
+		)
 		if err != nil {
 			return StorageLayout{}, err
 		}
 	case TypeEnum:
 		var err error
-		layout, err = enumStorageLayout(info, types, memo)
+		layout, err = enumStorageLayout(info, types, memo, locked)
 		if err != nil {
 			return StorageLayout{}, err
 		}
 	default:
 		return StorageLayout{}, fmt.Errorf("type '%s' does not have a raw memory layout", name)
 	}
-	memo[name] = layout
+	memo[key] = layout
 	return layout, nil
 }
 
 func storageFieldLayout(
 	fields []FieldInfo, spec frontend.StructLayoutSpec, union, reorder bool,
-	types map[string]*TypeInfo, memo map[string]StorageLayout,
+	types map[string]*TypeInfo, memo storageLayouts, locked bool,
 ) (StorageLayout, error) {
-	layout := StorageLayout{Align: max(1, spec.Align)}
+	layout := StorageLayout{Align: max(1, spec.Align), EncodingLocked: locked}
 	if union && (len(fields) == 0 || spec.Transparent) {
 		return layout, fmt.Errorf("a union needs fields and cannot be transparent")
 	}
@@ -158,7 +195,7 @@ func storageFieldLayout(
 	if reorder && len(fields) > 1 {
 		alignments := make([]int, len(fields))
 		for i, field := range fields {
-			child, err := valueStorageLayout(field.TypeName, types, memo)
+			child, err := valueStorageLayout(field.TypeName, types, memo, locked)
 			if err != nil {
 				return layout, err
 			}
@@ -173,7 +210,7 @@ func storageFieldLayout(
 			index = order[i]
 		}
 		field := fields[index]
-		child, err := valueStorageLayout(field.TypeName, types, memo)
+		child, err := valueStorageLayout(field.TypeName, types, memo, locked)
 		if err != nil {
 			return layout, err
 		}
@@ -210,13 +247,28 @@ func storageFieldLayout(
 }
 
 func enumStorageLayout(
-	info *TypeInfo, types map[string]*TypeInfo, memo map[string]StorageLayout,
+	info *TypeInfo, types map[string]*TypeInfo, memo storageLayouts, locked bool,
 ) (StorageLayout, error) {
+	locked = locked || info.Repr != ""
+	if len(info.EnumCases) == 2 && info.SlotCount == 2 && !locked {
+		empty, value := int32(-1), int32(-1)
+		for _, arm := range info.EnumCases {
+			if len(arm.PayloadTypes) == 0 {
+				empty = arm.Ordinal
+			} else if len(arm.PayloadTypes) == 1 && arm.PayloadTypes[0] == "bool" {
+				value = arm.Ordinal
+			}
+		}
+		niche := layoutopt.StorageForBoolSum(locked, empty, value)
+		if niche != layoutopt.BoolSumUnpacked {
+			return StorageLayout{Size: 1, Align: 1, BoolSum: niche}, nil
+		}
+	}
 	tag := info.Repr
 	if tag == "" {
 		tag = "i32"
 	}
-	tagLayout, err := valueStorageLayout(tag, types, memo)
+	tagLayout, err := valueStorageLayout(tag, types, memo, locked)
 	if err != nil {
 		return StorageLayout{}, err
 	}
@@ -229,7 +281,9 @@ func enumStorageLayout(
 		for i, name := range c.PayloadTypes {
 			fields[i].TypeName = name
 		}
-		payload, err := storageFieldLayout(fields, frontend.StructLayoutSpec{}, false, false, types, memo)
+		payload, err := storageFieldLayout(
+			fields, frontend.StructLayoutSpec{}, false, false, types, memo, locked,
+		)
 		if err != nil {
 			return StorageLayout{}, err
 		}
@@ -244,6 +298,7 @@ func enumStorageLayout(
 	}
 	return StorageLayout{
 		Size: size, Align: align, TagType: tag, EnumPayloadOffset: payloadOffset,
+		EncodingLocked: locked,
 	}, nil
 }
 
@@ -253,13 +308,15 @@ func EnumPayloadStorage(
 	c EnumCaseInfo, layout StorageLayout, types map[string]*TypeInfo,
 ) ([]StorageField, error) {
 	fields := make([]FieldInfo, len(c.PayloadTypes))
-	memo := make(map[string]StorageLayout)
+	memo := make(storageLayouts)
 	slot := 1
 	for i, name := range c.PayloadTypes {
 		fields[i] = FieldInfo{TypeName: name, Offset: slot}
 		slot += types[name].SlotCount
 	}
-	payload, err := storageFieldLayout(fields, frontend.StructLayoutSpec{}, false, false, types, memo)
+	payload, err := storageFieldLayout(
+		fields, frontend.StructLayoutSpec{}, false, false, types, memo, layout.EncodingLocked,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +337,7 @@ func UnionLanes(name string, types map[string]*TypeInfo) ([]UnionLane, error) {
 	var lanes []UnionLane
 	var walk func(string, int, int) error
 	walk = func(name string, offset, slot int) error {
-		layout, err := LayoutOf(name, types)
+		layout, err := LayoutOfWithLock(name, types, true)
 		if err != nil {
 			return err
 		}

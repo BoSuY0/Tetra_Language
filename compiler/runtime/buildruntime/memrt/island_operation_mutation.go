@@ -1,6 +1,9 @@
 package memrt
 
-import "tetra_language/compiler/runtime/runtimeabi"
+import (
+	"tetra_language/compiler/codegen/backend/x64"
+	"tetra_language/compiler/runtime/runtimeabi"
+)
 
 func emitIslandOperationResetV2(c islandBackingEmitterV1,
 	gate islandOperationGateEmitterV2, corruptAt int) {
@@ -16,6 +19,7 @@ func emitIslandOperationResetV2(c islandBackingEmitterV1,
 	e.LockCmpxchgMem32RdiPtrR8d() // ACTIVE -> RESETTING
 	patchMemoryRuntimeJump(e, e.JnzRel32(), corruptAt)
 	emitIslandBackingScrubV1(e, c.mapping())
+	emitIslandReturnUsedPages(e, c.mapping())
 	e.MovRdiFromRbpDisp(c.ownerRow)
 	e.MovRaxFromRbpDisp(islandLocalEpoch)
 	e.MovMem64RdiDispRax(120)
@@ -34,6 +38,30 @@ func emitIslandOperationResetV2(c islandBackingEmitterV1,
 	e.MovMem32RdiDispEax(0)
 	e.XorEaxEax()
 	e.MovMem64RdiDispRax(80)
+}
+
+// The scrub preserves the header and any bytes after the used range. Return
+// only whole pages in that range, after scrubbing. If the kernel declines the
+// advice, the same reset still succeeds with the pages cleared.
+func emitIslandReturnUsedPages(e *x64.Emitter, l islandBackingMappingLocalsV1) {
+	const pageBytes = 1 << linuxX64MemoryPageShift
+	e.MovRaxFromRbpDisp(l.used)
+	emitWorkerMovRdxFromRbpDisp(e, l.header)
+	e.AddRaxRdx()
+	e.Emit(0x48, 0x25) // and rax, -pageBytes
+	emitWorkerUint32(e, -pageBytes)
+	// The normal and debug headers both occupy the first page of the mapping.
+	e.AddRaxImm32(-pageBytes)
+	e.TestRaxRax()
+	empty := e.JleRel32()
+	e.MovRsiRax()
+	e.MovRaxFromRbpDisp(l.base)
+	e.AddRaxImm32(pageBytes)
+	e.MovRdiRax()
+	e.MovEdxImm32(4) // MADV_DONTNEED
+	e.MovEaxImm32(linuxSysMadvise)
+	e.Syscall()
+	patchMemoryRuntimeJump(e, empty, len(e.Buf))
 }
 
 func emitIslandOperationRevalidateExclusiveV2(c islandBackingEmitterV1, corruptAt int) {

@@ -116,6 +116,11 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		return info.SlotCount, nil
 	case *frontend.FieldAccessExpr:
+		if index, ok := e.Base.(*frontend.IndexExpr); ok {
+			if slots, handled, err := l.lowerColumnarLoad(index, e.Field); handled {
+				return slots, err
+			}
+		}
 		if value, ok := semantics.ImportedI32Constant(e, l.locals, l.globals); ok {
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: value, Pos: e.At})
 			return 1, nil
@@ -212,6 +217,14 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		}
 		return target.SlotCount, nil
 	case *frontend.IndexExpr:
+		if name, err := l.inferExprType(e.Base); err == nil {
+			if info := l.types[name]; info != nil && info.Vector {
+				return l.lowerVectorIndex(e, info)
+			}
+		}
+		if slots, handled, err := l.lowerColumnarLoad(e, ""); handled {
+			return slots, err
+		}
 		if lowered, slots, err := l.lowerScalarIndexLoad(e); lowered || err != nil {
 			return slots, err
 		}
@@ -236,12 +249,12 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if idxSlots != 1 {
 			return 0, fmt.Errorf("%s: index must be i32", frontend.FormatPos(e.At))
 		}
-		if l.typedScalarIndex(elemType) {
-			address, err := l.typedIndexAddress(elemType, e.At)
+		if storage := l.typedIndexStorage(e.Base, elemType); storage != "" {
+			address, err := l.typedIndexAddress(storage, e.At)
 			if err != nil {
 				return 0, err
 			}
-			return 1, l.loadFromRaw(elemType, address, 0, e.At)
+			return l.types[storage].SlotCount, l.loadFromRaw(storage, address, 0, e.At)
 		}
 		if handled, slots, err := l.lowerCollectionEnumIndexV8(e, elemType); handled || err != nil {
 			return slots, err
@@ -531,7 +544,8 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		if spec, ok := semantics.DeviceIntrinsic(e.Name); ok {
 			return l.lowerDeviceCall(e, spec)
 		}
-		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall {
+		if e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall ||
+			e.Name == frontend.VectorLiteralCall {
 			return l.lowerAggregateLiteral(e)
 		}
 		if e.Name == frontend.CastCall {
@@ -707,6 +721,9 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 		leftType, err := l.inferExprType(e.Left)
 		if err != nil {
 			return 0, err
+		}
+		if info := l.types[leftType]; info != nil && info.Vector {
+			return l.lowerVectorBinary(e, info)
 		}
 		if slots, handled, err := l.lowerIslandConstantRemainderV2(e, leftType); handled {
 			return slots, err

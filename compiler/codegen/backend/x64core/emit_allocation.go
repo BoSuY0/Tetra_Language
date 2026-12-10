@@ -540,8 +540,13 @@ func emitAllocationInstruction(
 		e.PopRdx()
 		e.PopRcx()
 		e.PopRax()
-		e.CmpEdxEcx()
-		failAt := e.JaeRel32()
+		failAt := -1
+		if !instr.BoundsProven {
+			e.CmpEdxEcx()
+			failAt = e.JaeRel32()
+		} else if instr.ProofID == "" {
+			return fmt.Errorf("x64 backend: unchecked index store missing proof id")
+		}
 		if instr.Kind == ir.IRIndexStoreI32 {
 			e.ShlRdxImm8(2)
 		} else if instr.Kind == ir.IRIndexStoreU16 {
@@ -554,6 +559,9 @@ func emitAllocationInstruction(
 			e.MovMem16RaxPtrR8w()
 		} else {
 			e.MovMem8RaxPtrR8b()
+		}
+		if failAt < 0 {
+			return nil
 		}
 		doneAt := e.JmpRel32()
 		failOff := len(e.Buf)

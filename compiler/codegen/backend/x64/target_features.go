@@ -90,27 +90,31 @@ func (o CodegenOptions) AllowsTargetFeature(feature TargetFeature) (bool, error)
 	return features.Has(feature), nil
 }
 
-// AllowsIntelAVX2Codegen reports whether validated Intel CPUID evidence allows
-// the guarded AVX2 machine paths. An explicit feature list is evidence only and
-// cannot enable Intel-specific instructions.
-func (o CodegenOptions) AllowsIntelAVX2Codegen() (bool, error) {
+func (o CodegenOptions) allowsIntelCodegen(feature TargetFeature) (bool, error) {
 	features, err := o.EffectiveTargetFeatures()
 	if err != nil {
 		return false, err
 	}
 	return features.Source == TargetFeatureSourceIntelCPUID &&
-		features.Has(TargetFeatureAVX2), nil
+		features.Has(feature), nil
+}
+
+// AllowsIntelSSE41Codegen requires validated Intel CPUID evidence for SSE4.1.
+func (o CodegenOptions) AllowsIntelSSE41Codegen() (bool, error) {
+	return o.allowsIntelCodegen(TargetFeatureSSE41)
+}
+
+// AllowsIntelAVX2Codegen reports whether validated Intel CPUID evidence allows
+// the guarded AVX2 machine paths. An explicit feature list is evidence only and
+// cannot enable Intel-specific instructions.
+func (o CodegenOptions) AllowsIntelAVX2Codegen() (bool, error) {
+	return o.allowsIntelCodegen(TargetFeatureAVX2)
 }
 
 // AllowsIntelAVX512FCodegen reports whether sealed Intel CPUID evidence allows
 // the guarded AVX-512F machine paths.
 func (o CodegenOptions) AllowsIntelAVX512FCodegen() (bool, error) {
-	features, err := o.EffectiveTargetFeatures()
-	if err != nil {
-		return false, err
-	}
-	return features.Source == TargetFeatureSourceIntelCPUID &&
-		features.Has(TargetFeatureAVX512F), nil
+	return o.allowsIntelCodegen(TargetFeatureAVX512F)
 }
 
 func ResolveTargetFeatures(

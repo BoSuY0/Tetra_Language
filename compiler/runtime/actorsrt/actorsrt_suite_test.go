@@ -5,6 +5,27 @@ import (
 	"testing"
 )
 
+func TestLinuxActorSchedulerDisablesHugePagesBeforePublishingTables(t *testing.T) {
+	obj, err := BuildLinuxX64([]string{"main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := symbolBody(obj, "__tetra_entry")
+	if !ok {
+		t.Fatal("missing Linux Actor runtime entry")
+	}
+	mmap := bytes.Index(entry, []byte{0xb8, 9, 0, 0, 0, 0x0f, 0x05})
+	advice := bytes.Index(entry, []byte{
+		0x48, 0x89, 0xc7, // mov rdi, rax: unpublished mapping
+		0xba, 15, 0, 0, 0, // mov edx, MADV_NOHUGEPAGE
+		0xb8, 28, 0, 0, 0, 0x0f, 0x05, // madvise
+	})
+	publish := bytes.Index(entry, []byte{0x49, 0x89, 0xc7}) // mov r15, rax
+	if mmap < 0 || advice <= mmap || publish <= advice {
+		t.Fatalf("scheduler startup order: mmap=%d advice=%d publish=%d", mmap, advice, publish)
+	}
+}
+
 func TestLinuxActorSchedulerSwitchPivotsShadowStack(t *testing.T) {
 	object, err := BuildLinuxX64([]string{"main"})
 	if err != nil {

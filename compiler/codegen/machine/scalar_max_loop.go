@@ -24,52 +24,19 @@ func ScalarIntMaxLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntMaxLoopPlan, bool, 
 	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 3 {
 		return ScalarIntMaxLoopPlan{}, false, nil
 	}
-	if len(fn.Instrs) != 24 {
-		return ScalarIntMaxLoopPlan{}, false, nil
-	}
-	in := fn.Instrs
-	if !isConstStore(in[0], in[1], 0) || !isConstStore(in[2], in[3], 0) {
-		return ScalarIntMaxLoopPlan{}, false, nil
-	}
-	maxLocal := in[1].Local
-	indexLocal := in[3].Local
-	startLabel := in[4].Label
-	if in[4].Kind != ir.IRLabel || startLabel < 0 {
-		return ScalarIntMaxLoopPlan{}, false, nil
-	}
-	if !isLoad(in[5], indexLocal) || !isLoad(in[6], 0) || in[7].Kind != ir.IRCmpLtI32 ||
-		in[8].Kind != ir.IRJmpIfZero {
-		return ScalarIntMaxLoopPlan{}, false, nil
-	}
-	endLabel := in[8].Label
-	if endLabel < 0 {
-		return ScalarIntMaxLoopPlan{}, false, nil
-	}
-	if !isLoad(in[9], indexLocal) || !isLoad(in[10], maxLocal) ||
-		in[11].Kind != ir.IRCmpGtI32 ||
-		in[12].Kind != ir.IRJmpIfZero {
-		return ScalarIntMaxLoopPlan{}, false, nil
-	}
-	keepLabel := in[12].Label
-	if keepLabel < 0 {
-		return ScalarIntMaxLoopPlan{}, false, nil
-	}
-	if !isLoad(in[13], indexLocal) || !isStore(in[14], maxLocal) {
-		return ScalarIntMaxLoopPlan{}, false, nil
-	}
-	if in[15].Kind != ir.IRLabel || in[15].Label != keepLabel {
-		return ScalarIntMaxLoopPlan{}, false, nil
-	}
-	if !isLoad(in[16], indexLocal) || in[17].Kind != ir.IRConstI32 || in[17].Imm != 1 ||
-		in[18].Kind != ir.IRAddI32 ||
-		!isStore(in[19], indexLocal) {
-		return ScalarIntMaxLoopPlan{}, false, nil
-	}
-	if in[20].Kind != ir.IRJmp || in[20].Label != startLabel ||
-		in[21].Kind != ir.IRLabel ||
-		in[21].Label != endLabel ||
-		!isLoad(in[22], maxLocal) ||
-		in[23].Kind != ir.IRReturn {
+	m := stackLoopMatch{rest: fn.Instrs}
+	maxLocal, indexLocal := m.initialize(0), m.initialize(0)
+	startLabel, endLabel := m.indexedHeader(indexLocal, 0)
+	m.load(indexLocal, maxLocal)
+	m.take(ir.IRCmpGtI32)
+	keepLabel := m.take(ir.IRJmpIfZero).Label
+	m.load(indexLocal)
+	m.store(maxLocal)
+	m.bad = m.take(ir.IRLabel).Label != keepLabel || m.bad
+	step := m.update(indexLocal, ir.IRAddI32)
+	m.close(startLabel, endLabel)
+	m.load(maxLocal)
+	if !m.returns() || keepLabel < 0 || step != 1 {
 		return ScalarIntMaxLoopPlan{}, false, nil
 	}
 	if err := validateScalarLoopLocal(fn, maxLocal, "max"); err != nil {
@@ -79,9 +46,7 @@ func ScalarIntMaxLoopPlanFromStackIR(fn ir.IRFunc) (ScalarIntMaxLoopPlan, bool, 
 		return ScalarIntMaxLoopPlan{}, true, err
 	}
 	if maxLocal == indexLocal || maxLocal == 0 || indexLocal == 0 ||
-		startLabel == keepLabel ||
-		startLabel == endLabel ||
-		keepLabel == endLabel {
+		startLabel == keepLabel || keepLabel == endLabel {
 		return ScalarIntMaxLoopPlan{}, false, nil
 	}
 

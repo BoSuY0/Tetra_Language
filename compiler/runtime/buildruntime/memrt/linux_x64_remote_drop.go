@@ -57,7 +57,7 @@ func emitDropMaybeRemote(ctx memoryRuntimeDropEmitter, span bool) {
 	))
 	localAt := e.JnzRel32()
 
-	emitWorkerArchGetFS(e, dropLocalCurrentTLS)
+	emitWorkerReadBinding(e, dropLocalRoot, dropLocalCurrentTLS, ctx.hosted)
 	fsAt := e.JgeRel32()
 	emitDropFatal(ctx, "MEMRT2008")
 	patchMemoryRuntimeJump(e, fsAt, len(e.Buf))

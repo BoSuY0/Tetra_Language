@@ -24,41 +24,20 @@ func ScalarIntCountdownLoopPlanFromStackIR(
 	if fn.ReturnSlots != 1 || !hasLogicalParamSlotsForCallABIV3(fn, 1) || fn.LocalSlots < 2 {
 		return ScalarIntCountdownLoopPlan{}, false, nil
 	}
-	if len(fn.Instrs) != 19 {
-		return ScalarIntCountdownLoopPlan{}, false, nil
-	}
-	in := fn.Instrs
-	if !isConstStore(in[0], in[1], 0) {
-		return ScalarIntCountdownLoopPlan{}, false, nil
-	}
-	totalLocal := in[1].Local
-	startLabel := in[2].Label
-	if in[2].Kind != ir.IRLabel || startLabel < 0 {
-		return ScalarIntCountdownLoopPlan{}, false, nil
-	}
-	if !isLoad(in[3], 0) || in[4].Kind != ir.IRConstI32 || in[4].Imm != 0 ||
-		in[5].Kind != ir.IRCmpGtI32 ||
-		in[6].Kind != ir.IRJmpIfZero {
-		return ScalarIntCountdownLoopPlan{}, false, nil
-	}
-	endLabel := in[6].Label
-	if endLabel < 0 {
-		return ScalarIntCountdownLoopPlan{}, false, nil
-	}
-	if !isLoad(in[7], totalLocal) || !isLoad(in[8], 0) || in[9].Kind != ir.IRAddI32 ||
-		!isStore(in[10], totalLocal) {
-		return ScalarIntCountdownLoopPlan{}, false, nil
-	}
-	if !isLoad(in[11], 0) || in[12].Kind != ir.IRConstI32 || in[12].Imm != 1 ||
-		in[13].Kind != ir.IRSubI32 ||
-		!isStore(in[14], 0) {
-		return ScalarIntCountdownLoopPlan{}, false, nil
-	}
-	if in[15].Kind != ir.IRJmp || in[15].Label != startLabel ||
-		in[16].Kind != ir.IRLabel ||
-		in[16].Label != endLabel ||
-		!isLoad(in[17], totalLocal) ||
-		in[18].Kind != ir.IRReturn {
+	m := stackLoopMatch{rest: fn.Instrs}
+	totalLocal := m.initialize(0)
+	startLabel := m.take(ir.IRLabel).Label
+	m.load(0)
+	m.constant(0)
+	m.take(ir.IRCmpGtI32)
+	endLabel := m.take(ir.IRJmpIfZero).Label
+	m.load(totalLocal, 0)
+	m.take(ir.IRAddI32)
+	m.store(totalLocal)
+	step := m.update(0, ir.IRSubI32)
+	m.close(startLabel, endLabel)
+	m.load(totalLocal)
+	if !m.returns() || step != 1 {
 		return ScalarIntCountdownLoopPlan{}, false, nil
 	}
 	if err := validateScalarLoopLocal(fn, totalLocal, "total"); err != nil {

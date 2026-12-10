@@ -173,6 +173,7 @@ func collectCalleesFromExpr(
 			raw || frontend.IsLayoutQuery(e.Name) || frontend.RichPattern(e) ||
 			e.Name == semantics.CollectionCapacityLimitBuiltin ||
 			e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall ||
+			e.Name == frontend.VectorLiteralCall ||
 			isEnumCaseConstructorName(e.Name, mod, types, imports) {
 			for _, arg := range e.Args {
 				collectCalleesFromExpr(arg, mod, out, types, locals, globals, imports)
@@ -383,16 +384,16 @@ func CollectExternalTypesByModule(
 			continue
 		}
 		for _, field := range st.Decl.Fields {
-			addType(mod, field.Type.Name)
+			addTypeRef(mod, field.Type, addType)
 		}
 	}
 
 	for _, fn := range checked.Funcs {
 		mod := fn.Module
 		if fn.Decl != nil {
-			addType(mod, fn.Decl.ReturnType.Name)
+			addTypeRef(mod, fn.Decl.ReturnType, addType)
 			for _, param := range fn.Decl.Params {
-				addType(mod, param.Type.Name)
+				addTypeRef(mod, param.Type, addType)
 			}
 			for _, stmt := range fn.Decl.Body {
 				collectTypesFromStmt(stmt, mod, addType)
@@ -403,6 +404,16 @@ func CollectExternalTypesByModule(
 	return deps
 }
 
+func addTypeRef(mod string, ref frontend.TypeRef, addType func(string, string)) {
+	if ref.Kind == frontend.TypeRefVector {
+		if name, err := semantics.CheckedVectorTypeName(ref); err == nil {
+			addType(mod, name)
+			return
+		}
+	}
+	addType(mod, ref.Name)
+}
+
 func collectTypesFromStmt(
 	stmt frontend.Stmt,
 	mod string,
@@ -410,7 +421,7 @@ func collectTypesFromStmt(
 ) {
 	switch s := stmt.(type) {
 	case *frontend.LetStmt:
-		addType(mod, s.Type.Name)
+		addTypeRef(mod, s.Type, addType)
 		collectTypesFromExpr(s.Value, mod, addType)
 	case *frontend.AssignStmt:
 		collectTypesFromExpr(s.Target, mod, addType)
@@ -544,7 +555,7 @@ func collectTypesFromExpr(
 			collectTypesFromExpr(c.Value, mod, addType)
 		}
 	case *frontend.StructLitExpr:
-		addType(mod, e.Type.Name)
+		addTypeRef(mod, e.Type, addType)
 		for _, field := range e.Fields {
 			collectTypesFromExpr(field.Value, mod, addType)
 		}
@@ -562,7 +573,7 @@ func collectTypesFromExpr(
 		collectTypesFromExpr(e.Index, mod, addType)
 	case *frontend.CallExpr:
 		for _, typeArg := range e.TypeArgs {
-			addType(mod, typeArg.Name)
+			addTypeRef(mod, typeArg, addType)
 		}
 		for _, arg := range e.Args {
 			collectTypesFromExpr(arg, mod, addType)

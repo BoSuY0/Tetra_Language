@@ -31,54 +31,17 @@ func ScalarI32SliceSumLoopPlanFromStackIR(
 		!hasLogicalParamSlotsForCallABIV3(fn, 2) || fn.LocalSlots < sourceBase+4 {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
-	if len(fn.Instrs) != 24 {
-		return ScalarI32SliceSumLoopPlan{}, false, nil
-	}
-	in := fn.Instrs
-	if !isConstStore(in[0], in[1], 0) || !isConstStore(in[2], in[3], 0) {
-		return ScalarI32SliceSumLoopPlan{}, false, nil
-	}
-	totalLocal := in[1].Local
-	indexLocal := in[3].Local
-	startLabel := in[4].Label
-	if in[4].Kind != ir.IRLabel || startLabel < 0 {
-		return ScalarI32SliceSumLoopPlan{}, false, nil
-	}
-	if !isLoad(in[5], indexLocal) || !isLoad(in[6], sourceBase+1) ||
-		in[7].Kind != ir.IRCmpLtI32 ||
-		in[8].Kind != ir.IRJmpIfZero {
-		return ScalarI32SliceSumLoopPlan{}, false, nil
-	}
-	endLabel := in[8].Label
-	if endLabel < 0 {
-		return ScalarI32SliceSumLoopPlan{}, false, nil
-	}
-	if !isLoad(in[9], totalLocal) || !isLoad(in[10], sourceBase) ||
-		!isLoad(in[11], sourceBase+1) ||
-		!isLoad(in[12], indexLocal) {
-		return ScalarI32SliceSumLoopPlan{}, false, nil
-	}
-	if in[13].Kind != ir.IRIndexLoadI32Unchecked ||
-		!strings.HasPrefix(in[13].ProofID, "proof:while:") {
-		return ScalarI32SliceSumLoopPlan{}, false, nil
-	}
-	if in[14].Kind != ir.IRAddI32 || !isStore(in[15], totalLocal) {
-		return ScalarI32SliceSumLoopPlan{}, false, nil
-	}
-	if !isLoad(in[16], indexLocal) || in[17].Kind != ir.IRConstI32 ||
-		in[18].Kind != ir.IRAddI32 ||
-		!isStore(in[19], indexLocal) {
-		return ScalarI32SliceSumLoopPlan{}, false, nil
-	}
-	step := in[17].Imm
-	if !validScalarLoopStep(step) {
-		return ScalarI32SliceSumLoopPlan{}, false, nil
-	}
-	if in[20].Kind != ir.IRJmp || in[20].Label != startLabel ||
-		in[21].Kind != ir.IRLabel ||
-		in[21].Label != endLabel ||
-		!isLoad(in[22], totalLocal) ||
-		in[23].Kind != ir.IRReturn {
+	m := stackLoopMatch{rest: fn.Instrs}
+	totalLocal, indexLocal := m.initialize(0), m.initialize(0)
+	startLabel, endLabel := m.indexedHeader(indexLocal, sourceBase+1)
+	m.load(totalLocal, sourceBase, sourceBase+1, indexLocal)
+	proof := m.take(ir.IRIndexLoadI32Unchecked).ProofID
+	m.take(ir.IRAddI32)
+	m.store(totalLocal)
+	step := m.update(indexLocal, ir.IRAddI32)
+	m.close(startLabel, endLabel)
+	m.load(totalLocal)
+	if !m.returns() || !validScalarLoopStep(step) || !strings.HasPrefix(proof, "proof:while:") {
 		return ScalarI32SliceSumLoopPlan{}, false, nil
 	}
 	if err := validateScalarLoopLocal(fn, totalLocal, "total"); err != nil {
@@ -161,7 +124,7 @@ func ScalarI32SliceSumLoopPlanFromStackIR(
 							local(sourceBase + 1),
 							local(indexLocal),
 						},
-						Note: in[13].ProofID,
+						Note: proof,
 					},
 					{
 						Op:   OpAdd,
@@ -194,6 +157,6 @@ func ScalarI32SliceSumLoopPlanFromStackIR(
 		Step:       step,
 		StartLabel: startLabel,
 		EndLabel:   endLabel,
-		ProofID:    in[13].ProofID,
+		ProofID:    proof,
 	}, true, nil
 }

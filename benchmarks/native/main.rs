@@ -7,6 +7,7 @@ const CHUNK: usize = 16384;
 extern "C" {
     fn read(fd: i32, data: *mut u8, count: usize) -> isize;
     fn write(fd: i32, data: *const u8, count: usize) -> isize;
+    fn raise(signal: i32) -> i32;
 }
 
 fn next_random(state: u32) -> u32 {
@@ -251,6 +252,86 @@ fn hash_work(repeats: u32, mut state: u32) -> u64 {
     digest
 }
 
+fn request_length() -> Option<usize> {
+    const PREFIX: &[u8] = b"POST /ingest HTTP/1.1\r\nHost: localhost\r\nContent-Length: ";
+    let mut header = [0; PREFIX.len() + 8];
+    if !read_exact(&mut header) || !header.starts_with(PREFIX) || !header.ends_with(b"\r\n\r\n") {
+        return None;
+    }
+    let mut length = 0;
+    for byte in &header[PREFIX.len()..PREFIX.len() + 4] {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        length = length * 10 + usize::from(byte - b'0');
+    }
+    (length >= 2).then_some(length)
+}
+
+fn island_http(repeats: u32, seed: u64) -> bool {
+    const STATUS: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n";
+    let mut response = [0; STATUS.len() + 8];
+    response[..STATUS.len()].copy_from_slice(STATUS);
+    for _ in 0..repeats {
+        let Some(length) = request_length() else {
+            return false;
+        };
+        let mut payload = vec![0; length];
+        if !read_exact(&mut payload) {
+            return false;
+        }
+        let Some(digest) = json_array(&payload, seed) else {
+            return false;
+        };
+        drop(payload);
+        response[STATUS.len()..].copy_from_slice(&digest.to_le_bytes());
+        if !write_all(&response) {
+            return false;
+        }
+    }
+    true
+}
+
+struct Particle {
+    x: i32,
+    y: i32,
+    dx: i32,
+    dy: i32,
+    stamp: u64,
+    group: u8,
+}
+
+fn ecs(repeats: u32, seed: u32) -> Option<u64> {
+    const COUNT: u32 = 1_000_000;
+    let mut particles = Vec::new();
+    particles.try_reserve_exact(COUNT as usize).ok()?;
+    for i in 0..COUNT {
+        let key = seed.wrapping_add(i.wrapping_mul(2654435761));
+        particles.push(Particle {
+            x: (key & 65535) as i32,
+            y: (key >> 16) as i32,
+            dx: (key & 7) as i32 - 3,
+            dy: ((key >> 8) & 7) as i32 - 3,
+            stamp: u64::from(key) << 32 | u64::from(i),
+            group: (key >> 24) as u8,
+        });
+    }
+    for _ in 0..repeats {
+        for row in &mut particles {
+            row.x = (row.x + row.dx + (row.y & 7)) & 65535;
+            row.y = (row.y + row.dy + (row.x & 3)) & 65535;
+        }
+    }
+    let mut digest = u64::from(seed);
+    for row in particles {
+        let position = row.x as u64 | (row.y as u64) << 16;
+        digest = (digest ^ position.wrapping_add(row.stamp))
+            .wrapping_mul(1099511628211)
+            .wrapping_add(u64::from(row.group));
+    }
+    Some(digest)
+}
+
 fn run() -> bool {
     let mut scratch = [0; CHUNK];
     if !read_exact(&mut scratch[..13]) {
@@ -264,6 +345,9 @@ fn run() -> bool {
     }
     if repeats == 0 || repeats > i32::MAX as u32 {
         return false;
+    }
+    if scratch[0] == 7 {
+        return island_http(repeats, u64::from(seed));
     }
     let digest = match scratch[0] {
         1 => matrix(repeats, seed),
@@ -283,11 +367,18 @@ fn run() -> bool {
         3 => hash_table(repeats, seed),
         4 => sort_work(repeats, seed),
         5 => hash_work(repeats, seed),
+        9 if size == 0 => {
+            let Some(digest) = ecs(repeats, seed) else {
+                return false;
+            };
+            digest
+        }
         _ => return false,
     };
     write_all(&digest.to_le_bytes())
 }
 
 fn main() -> ExitCode {
-    ExitCode::from(if run() { 0 } else { 2 })
+    const SIGSTOP_LINUX_X64: i32 = 19;
+    ExitCode::from(if run() && unsafe { raise(SIGSTOP_LINUX_X64) } == 0 { 0 } else { 2 })
 }

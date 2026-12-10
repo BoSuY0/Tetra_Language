@@ -1,0 +1,39 @@
+module async_tasks
+
+import workload as workload
+
+var tickets: [100000]Future<i64>
+
+async func advance(input: i64) -> i64
+uses actors, runtime:
+    let first = (input * 48271i64 + 1i64) % 2147483647i64
+    let step_one = core.yield()
+    let second = (first * 48271i64 + 7i64 + step_one as i64) % 2147483647i64
+    let step_two = core.yield()
+    return second + step_two as i64
+
+async func main() -> Int
+uses actors, io, link, runtime, tasks:
+    let input = workload.read_case(8)
+    let rounds = input.0
+    let seed = input.1
+    if rounds == 0:
+        return 2
+    var digest = seed as u64
+    for round in 0..<rounds:
+        let scope = core.task_scope_open(-1)
+        let start = seed as u64 as i64 + round as i64
+        for index in 0..<tickets.len:
+            tickets[index] = core.start_async(scope, advance(start + index as i64))
+        for joined in 0..<tickets.len:
+            let result = await tickets[joined]
+            match result:
+            case FutureResult<i64>.ready(value):
+                digest = (digest ^ value as u64) * 1099511628211u64
+            case _:
+                return 3
+        if core.task_scope_close(scope) != 0:
+            return 4
+    if !workload.write_case_digest(digest):
+        return 2
+    return workload.report_peak_rss()

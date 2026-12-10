@@ -641,6 +641,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err := l.rejectLocalStagedOwnedEnumPayloadValue(s.Value, info.TypeName, s.At); err != nil {
 			return err
 		}
+		if record := l.scalarRecordLets[s]; record != nil {
+			return l.lowerScalarRecordLet(s.At, info, record)
+		}
 		slots := 0
 		if info.FunctionTypeValue {
 			if _, ok := s.Value.(*frontend.ClosureExpr); ok && info.FunctionValue != "" {
@@ -779,6 +782,14 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return err
 		}
 		if idx, ok := s.Target.(*frontend.IndexExpr); ok {
+			if name, err := l.inferExprType(idx.Base); err == nil {
+				if info := l.types[name]; info != nil && info.Vector {
+					return l.lowerVectorIndexStore(idx, s.Value, info)
+				}
+			}
+			if handled, err := l.lowerColumnarStore(s, idx); handled {
+				return err
+			}
 			if lowered, err := l.lowerCollectionIndexStoreV1(s, idx); lowered || err != nil {
 				return err
 			}
@@ -810,16 +821,19 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			if err != nil {
 				return err
 			}
-			if valSlots != 1 {
-				return fmt.Errorf("%s: index assignment expects single-slot value", frontend.FormatPos(s.At))
-			}
-			if l.typedScalarIndex(elemType) {
-				value := l.saveStorageValue(elemType, 1, s.At)
-				address, err := l.typedIndexAddress(elemType, s.At)
+			if storage := l.typedIndexStorage(idx.Base, elemType); storage != "" {
+				if valSlots != l.types[storage].SlotCount {
+					return fmt.Errorf("%s: index value does not match the record", frontend.FormatPos(s.At))
+				}
+				value := l.saveStorageValue(storage, valSlots, s.At)
+				address, err := l.typedIndexAddress(storage, s.At)
 				if err != nil {
 					return err
 				}
-				return l.storeToRaw(elemType, address, 0, value, s.At)
+				return l.storeToRaw(storage, address, 0, value, s.At)
+			}
+			if valSlots != 1 {
+				return fmt.Errorf("%s: index assignment expects single-slot value", frontend.FormatPos(s.At))
 			}
 			targetKind, ok := lowerIndexStoreKind(elemType, l.types)
 			if !ok {
@@ -1174,14 +1188,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			endLabel = l.newLabel()
 		}
 		proof, hasProof := l.ifRangeProof(s)
-		slots, err := l.lowerExpr(s.Cond)
-		if err != nil {
+		if err := l.lowerCondition(s.Cond, elseLabel, s.At); err != nil {
 			return err
 		}
-		if slots != 1 {
-			return fmt.Errorf("%s: condition must be i32", frontend.FormatPos(s.At))
-		}
-		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: elseLabel, Pos: s.At})
 		branchState := l.snapshotRangeMetadata()
 		ownedBranchState := l.snapshotOwnedAllocBranchState()
 		if hasProof {
@@ -1310,16 +1319,10 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		proof, hasProof := l.whileRangeProof(s)
 		l.pushLoop(startLabel, endLabel)
 		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: startLabel, Pos: s.At})
-		slots, err := l.lowerExpr(s.Cond)
-		if err != nil {
+		if err := l.lowerCondition(s.Cond, endLabel, s.At); err != nil {
 			l.popLoop()
 			return err
 		}
-		if slots != 1 {
-			l.popLoop()
-			return fmt.Errorf("%s: condition must be i32", frontend.FormatPos(s.At))
-		}
-		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: endLabel, Pos: s.At})
 		if hasProof {
 			l.pushWhileRangeProof(proof)
 		}
@@ -1365,6 +1368,8 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			for i := iterInfo.SlotCount - 1; i >= 0; i-- {
 				l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: iterInfo.Base + i, Pos: s.At})
 			}
+			proved := l.collectionIterableProofAllowed(s.Iterable)
+			loadKind, ok := lowerIndexLoadKind(loopInfo.TypeName, l.types)
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: indexInfo.Base, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: iterInfo.Base + 1, Pos: s.At})
@@ -1372,16 +1377,16 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			startLabel := l.newLabel()
 			continueLabel := l.newLabel()
 			endLabel := l.newLabel()
+			bodyLabel := l.rotatedCollectionBody(s, proved && ok)
 			l.pushLoop(continueLabel, endLabel)
 			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: startLabel, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: indexInfo.Base, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: endInfo.Base, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRCmpLtI32, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: endLabel, Pos: s.At})
+			l.emitCollectionLoopGuard(indexInfo.Base, endInfo.Base, endLabel, ir.IRCmpLtI32, s.At)
+			if bodyLabel >= 0 {
+				l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: bodyLabel, Pos: s.At})
+			}
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: iterInfo.Base, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: iterInfo.Base + 1, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: indexInfo.Base, Pos: s.At})
-			loadKind, ok := lowerIndexLoadKind(loopInfo.TypeName, l.types)
 			if !ok {
 				layout, slots, layoutOK := l.collectionIndexLayoutV1(
 					s.Iterable,
@@ -1410,7 +1415,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 					})
 				}
 			} else {
-				if l.collectionIterableProofAllowed(s.Iterable) {
+				if proved {
 					l.emit(
 						ir.IRInstr{
 							Kind:    uncheckedIndexLoadKind(loadKind),
@@ -1440,7 +1445,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRAddI32, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: indexInfo.Base, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: startLabel, Pos: s.At})
+			if bodyLabel < 0 {
+				l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: startLabel, Pos: s.At})
+			} else {
+				l.emitCollectionLoopGuard(indexInfo.Base, endInfo.Base, bodyLabel, ir.IRCmpGeI32, s.At)
+			}
 			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: s.At})
 			l.popLoop()
 			return l.emitCanonicalReleaseCleanup("for_exit", s.At)
@@ -1461,6 +1470,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			return fmt.Errorf("%s: for range end slot mismatch", frontend.FormatPos(s.At))
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: endInfo.Base, Pos: s.At})
+		l.tryColumnVectorPrefix(s, loopInfo.Base, endInfo.Base)
 		startLabel := l.newLabel()
 		continueLabel := l.newLabel()
 		endLabel := l.newLabel()
@@ -1470,7 +1480,15 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: endInfo.Base, Pos: s.At})
 		l.emit(ir.IRInstr{Kind: ir.IRCmpLtI32, Pos: s.At})
 		l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: endLabel, Pos: s.At})
-		if err := l.lowerBlock(s.Body, s.At); err != nil {
+		proof, hasProof := l.numericForRangeProof(s)
+		if hasProof {
+			l.pushWhileRangeProof(proof)
+		}
+		err = l.lowerBlock(s.Body, s.At)
+		if hasProof {
+			l.popWhileRangeProof()
+		}
+		if err != nil {
 			l.popLoop()
 			return err
 		}

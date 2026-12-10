@@ -43,7 +43,7 @@ func localBlocks(fn *ssair.NativeFunction) (map[int]int, bool) {
 		for j := range b.Instructions {
 			in := fn.Encoding(&b.Instructions[j])
 			if in.HasMemoryRawBounds || in.HasAsyncSuspendPoint || in.SurfaceTextIntrinsicV1 != nil ||
-				body.RequiresMemDomain && !usesOnlyExplicitLocals(in) {
+				body.RequiresMemDomain && !ir.UsesOnlyExplicitLocals(in, body) {
 				return nil, false
 			}
 			switch in.Kind {
@@ -74,23 +74,6 @@ func localBlocks(fn *ssair.NativeFunction) (map[int]int, bool) {
 		}
 	}
 	return slots, true
-}
-
-// A function that carries hidden authority only uses this optimization if
-// each instruction accesses its frame through explicit local operands.
-func usesOnlyExplicitLocals(in *ir.IRInstr) bool {
-	switch in.Kind {
-	case ir.IRLoadLocal, ir.IRStoreLocal, ir.IRConstI32, ir.IRConstU32, ir.IRConstI64,
-		ir.IRLabel, ir.IRJmp, ir.IRJmpIfZero, ir.IRReturn, ir.IRTrap, ir.IRScalar,
-		ir.IRI64FromI32, ir.IRI64FromU32,
-		ir.IRIndexLoadI32, ir.IRIndexLoadU8, ir.IRIndexLoadU16,
-		ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked,
-		ir.IRIndexStoreI32, ir.IRIndexStoreU8, ir.IRIndexStoreU16:
-		return true
-	default:
-		_, ok := ir.LegacyIntegerOperation(in.Kind)
-		return ok
-	}
 }
 
 // preferHotLocals selects still-addressable local values that survived block
@@ -160,6 +143,13 @@ func pureValue(in *ir.IRInstr) bool {
 	}
 }
 
+func resolveNativeAlias(aliases []ssair.NativeValue, v ssair.NativeValue) ssair.NativeValue {
+	for aliases[v] != 0 {
+		v = aliases[v]
+	}
+	return v
+}
+
 func numberDominatedValues(fn *ssair.NativeFunction) {
 	if len(fn.Blocks) < 2 {
 		return
@@ -172,12 +162,6 @@ func numberDominatedValues(fn *ssair.NativeFunction) {
 	}
 	known := make(map[valueKey]ssair.NativeValue)
 	aliases := make([]ssair.NativeValue, len(fn.Types))
-	resolve := func(v ssair.NativeValue) ssair.NativeValue {
-		for aliases[v] != 0 {
-			v = aliases[v]
-		}
-		return v
-	}
 	var visit func(int)
 	visit = func(i int) {
 		b := &fn.Blocks[i]
@@ -189,7 +173,7 @@ func numberDominatedValues(fn *ssair.NativeFunction) {
 		out := b.Instructions[:0]
 		for _, op := range b.Instructions {
 			for j, v := range op.Uses {
-				op.Uses[j] = resolve(v)
+				op.Uses[j] = resolveNativeAlias(aliases, v)
 			}
 			in := fn.Encoding(&op)
 			if len(op.Defs) == 1 && len(op.Uses) <= 2 && op.Effect == ssair.EffectNone && pureValue(in) {
@@ -209,7 +193,7 @@ func numberDominatedValues(fn *ssair.NativeFunction) {
 		b.Instructions = out
 		for j := range b.Edges {
 			for k, v := range b.Edges[j].Args {
-				b.Edges[j].Args[k] = resolve(v)
+				b.Edges[j].Args[k] = resolveNativeAlias(aliases, v)
 			}
 		}
 		for _, child := range children[i] {
@@ -277,9 +261,11 @@ func promoteAndNumber(fn *ssair.NativeFunction, opt Options) {
 				}
 			}
 			if raw.Kind == ir.IRCall && opt.Level.ReleasePasses() {
-				if replacement, result, ok := inlineCall(fn, in, opt); ok {
+				if replacement, results, ok := inlineCall(fn, in, opt); ok {
 					out = append(out, replacement...)
-					aliases[in.Defs[0]] = result
+					for index, result := range results {
+						aliases[in.Defs[index]] = result
+					}
 					fn.Changed = true
 					continue
 				}
@@ -307,18 +293,23 @@ func promoteAndNumber(fn *ssair.NativeFunction, opt Options) {
 
 func inlineCall(
 	fn *ssair.NativeFunction, call ssair.NativeInstruction, opt Options,
-) ([]ssair.NativeInstruction, ssair.NativeValue, bool) {
+) ([]ssair.NativeInstruction, []ssair.NativeValue, bool) {
 	in := fn.Encoding(&call)
 	if opt.Resolve == nil || in.Name == fn.Source.Body.Name || in.CABI != nil ||
-		in.RequiresMemDomain || in.RequiresPrivacyContext || len(call.Defs) != 1 {
-		return nil, 0, false
+		in.RequiresMemDomain || in.RequiresPrivacyContext || in.HasReleaseAuthorityV1() ||
+		in.HasAsyncSuspendPoint || in.HasGuardedConsumeTransportV2 || len(call.Defs) > 1 {
+		return nil, nil, false
 	}
 	callee, ok := opt.Resolve(in.Name)
-	if !ok || callee.ParamSlots != len(call.Uses) || callee.ReturnSlots != 1 ||
+	if !ok || callee.ParamSlots != len(call.Uses) || callee.ReturnSlots != len(call.Defs) ||
 		callee.RequiresMemDomain || callee.RequiresPrivacyContext || callee.Policy.HasBudget ||
-		callee.Policy.HasConsent || len(callee.OwnedParams) != 0 {
-		return nil, 0, false
+		callee.Policy.HasConsent || len(callee.OwnedParams) != 0 ||
+		callee.Driver.Inline == "never" || callee.Driver.Naked || callee.Driver.Interrupt {
+		return nil, nil, false
 	}
+	caller := &fn.Source.Body
+	allowMemory := opt.Level != optlevel.Os && !caller.Policy.HasBudget &&
+		!caller.Policy.HasConsent && !caller.RequiresPrivacyContext
 	limit := 4 + len(call.Uses)
 	switch opt.Level {
 	case optlevel.Os:
@@ -326,25 +317,33 @@ func inlineCall(
 	case optlevel.O3:
 		limit += 12
 	}
+	if opt.HotCall != nil && opt.HotCall(fn.Source.Body.Name, callee.Name) {
+		// A repeatedly executed call can pay for a larger copy of the callee.
+		// Both budgets use the same instruction and SSA checks.
+		limit += 12
+	}
 	if len(callee.Instrs) > 2*limit+1 {
-		return nil, 0, false
+		return nil, nil, false
 	}
 	for _, raw := range callee.Instrs {
+		if raw.HasReleaseAuthorityV1() || raw.ProofID != "" || raw.BoundsProven {
+			return nil, nil, false
+		}
 		switch raw.Kind {
 		case ir.IRLoadLocal, ir.IRStoreLocal, ir.IRReturn:
 			continue
 		}
-		if !pureValue(&raw) {
-			return nil, 0, false
+		if !pureValue(&raw) && !(allowMemory && ir.PlainRawAccess(&raw)) {
+			return nil, nil, false
 		}
 		limit--
 		if limit < 0 {
-			return nil, 0, false
+			return nil, nil, false
 		}
 	}
 	body, err := plir.NativeFromLegalized(callee)
 	if err != nil || len(body.Blocks) != 1 {
-		return nil, 0, false
+		return nil, nil, false
 	}
 	ssa := ssair.NativeFromPLIR(body)
 	bindings := make([]ssair.NativeValue, len(ssa.Types))
@@ -359,27 +358,42 @@ func inlineCall(
 		case ir.IRLoadLocal:
 			v := locals[raw.Local]
 			if v == 0 {
-				return nil, 0, false
+				return nil, nil, false
 			}
 			bindings[op.Defs[0]] = v
 		case ir.IRStoreLocal:
 			locals[raw.Local] = bindings[op.Uses[0]]
 		case ir.IRReturn:
-			v := bindings[op.Uses[0]]
-			return cloned, v, v != 0
-		default:
-			uses := make([]ssair.NativeValue, len(op.Uses))
+			results := make([]ssair.NativeValue, len(op.Uses))
 			for i, v := range op.Uses {
-				uses[i] = bindings[v]
+				results[i] = bindings[v]
+				if results[i] == 0 {
+					return nil, nil, false
+				}
 			}
-			v := fn.NewValue(ssa.Types[op.Defs[0]])
-			bindings[op.Defs[0]] = v
-			cloned = append(cloned, ssair.NativeInstruction{
-				Source: call.Source, Replacement: raw, Uses: uses, Defs: []ssair.NativeValue{v},
-			})
+			return cloned, results, true
+		default:
+			next := ssair.NativeInstruction{
+				Source: call.Source, Replacement: raw, Effect: op.Effect,
+				Uses: make([]ssair.NativeValue, len(op.Uses)),
+				Defs: make([]ssair.NativeValue, len(op.Defs)),
+			}
+			for i, v := range op.Uses {
+				next.Uses[i] = bindings[v]
+			}
+			for i, v := range op.Defs {
+				next.Defs[i] = fn.NewValue(ssa.Types[v])
+				bindings[v] = next.Defs[i]
+			}
+			// Rethread the caller's memory chain after the copy. A load may
+			// fault and a store may alias any other access in that chain.
+			if next.Effect != ssair.EffectNone {
+				next.MemoryOut = fn.NewValue(ssair.TypeEffect)
+			}
+			cloned = append(cloned, next)
 		}
 	}
-	return nil, 0, false
+	return nil, nil, false
 }
 
 func reduceStrength(fn *ssair.NativeFunction) {
