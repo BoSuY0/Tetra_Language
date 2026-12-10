@@ -1,8 +1,8 @@
 # Phase 10 verification
 
-The initial native matrix met the peak RSS target on all three workloads. In
-the fixed-core follow-up, matrix and ECS met the CPU throughput target.
-SipHash, JSON, and sort still missed it.
+The latest native matrix met the peak RSS target on all three workloads.
+Matrix and ECS beat all three CPU references. JSON beat Clang `-O3`.
+SipHash, JSON, and sort still trail at least one reference.
 
 ## Native matrix
 
@@ -48,6 +48,9 @@ The Wayland example presented through the Vulkan swapchain under
 `--allocator=global`. The hosted probe presented 10,000 frames. Its resident
 memory and peak RSS stayed flat at all ten samples. The dynamic library TLS
 test and all 70 Linux x64 smoke cases passed.
+
+The 2026-12-11 rerun held RSS at 87,796 KiB and peak RSS at 111,364 KiB
+at all ten frame samples. The JSON and HTTP checks also rejected invalid input.
 
 The stale local `scripts/release/v1_0/__pycache__` directory blocks preflight's
 release structure check. A view of the tracked release files excludes it.
@@ -98,3 +101,55 @@ These values express median Tetra CPU throughput relative to each comparison.
 
 The follow-up confirmed 42.4% lower peak RSS than Rust for ECS. It did not
 repeat the async or HTTP memory measurements.
+
+## Scan loop follow-up
+
+The compiler can replace two equality tests with one masked test when
+the compared constants differ by exactly one bit. In three paired JSON
+samples with 96,000 repeats, median CPU time fell from 4.064 to 3.774
+seconds. Throughput rose 7.7% over the preceding Tetra build.
+
+Native `-O3` can also put a scan loop's test at the end of the body. The
+initial test stays. Checked reads keep their bounds checks on both paths.
+A collection scan that continues with the same state checks the new index
+before loading the next element. It branches straight to the body if the
+inner test passes.
+
+In three paired samples against the masked-test build, JSON throughput
+rose 8.4%, from 3.780 to 3.488 CPU seconds per sample. Sort throughput rose
+1.6%, from 3.610 to 3.554 CPU seconds per sample with 900 repeats. All
+paired samples ran on CPU 2 and produced matching digests for their case.
+
+### Latest full matrix
+
+The 2026-12-11 run used compiler commit `4e4dfbbf3` and the same Clang and
+Rust versions as the initial run. All four builds ran on CPU 2.
+
+```sh
+taskset --cpu-list 2 python3 benchmarks/native/run.py --cpu native \
+    --json .cache/phase10-final-bench.json
+```
+
+All 108 samples produced matching results for their case. The shortest
+sample took 2.032722 CPU seconds. The table gives median Tetra throughput
+relative to each comparison.
+
+| Case | Clang `-O2` | Clang `-O3` | Rust `-O` |
+| --- | ---: | ---: | ---: |
+| `matrix` | 186.0% | 180.2% | 181.9% |
+| `ecs` | 460.3% | 463.6% | 460.8% |
+| `siphash` | 96.2% | 96.2% | 99.7% |
+| `json` | 88.1% | 110.6% | 71.3% |
+| `sort` | 82.4% | 82.2% | 84.2% |
+| `hash_table` | 79.8% | 79.2% | 80.5% |
+| `echo` | 92.5% | 93.4% | 93.4% |
+| `island_http` | 63.9% | 68.6% | 55.8% |
+| `async_tasks` | 1.3% | 1.3% | 48.9% |
+
+| Workload | Tetra peak RSS (MiB) | Rust peak RSS (MiB) | Reduction |
+| --- | ---: | ---: | ---: |
+| 100,000 async tasks | 13.93 | 40.80 | 65.9% |
+| 1,000,000 ECS entities | 18.98 | 32.96 | 42.4% |
+| Scoped Island HTTP | 0.99 | 2.57 | 61.5% |
+
+Median HTTP p99 latency was 67.2 µs for Tetra and 41.3 µs for Rust.
