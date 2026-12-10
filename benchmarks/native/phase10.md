@@ -1,8 +1,8 @@
 # Phase 10 verification
 
-The native matrix met the peak RSS target on all three workloads. ECS met the
-CPU throughput target. Matrix trailed Rust, and SipHash, JSON, and sort trailed
-both Clang and Rust. Phase 10 throughput acceptance remains open.
+The initial native matrix met the peak RSS target on all three workloads. In
+the fixed-core follow-up, matrix and ECS met the CPU throughput target.
+SipHash, JSON, and sort still missed it.
 
 ## Native matrix
 
@@ -54,3 +54,28 @@ release structure check. A view of the tracked release files excludes it.
 The focused Go run used the historical optimizer audit fixture at
 `96a27caae^:reports/optimizer-core-coverage-v1/closure.md`. The checkout no
 longer tracks that fixture. Two opt-in real WebGPU tests were skipped.
+
+## Fixed-core follow-up
+
+Native `-O3` now replaces signed division by a positive power of two with
+shifts and a bias. The bias preserves rounding toward zero. In paired sort
+samples on the same core and with the same input, median CPU time fell from
+3.024 to 2.956 seconds. Throughput rose 2.3% over the preceding Tetra build.
+
+```sh
+taskset --cpu-list 2 python3 benchmarks/native/run.py matrix ecs siphash json sort --cpu native
+```
+
+The runner used the same logical performance core for all four builds. All
+60 samples ran for at least 2.264 CPU seconds and produced matching results.
+These values express median Tetra CPU throughput relative to each comparison.
+
+| Case | Clang `-O2` | Clang `-O3` | Rust `-O` |
+| --- | ---: | ---: | ---: |
+| `matrix` | 183.1% | 178.4% | 180.6% |
+| `ecs` | 442.5% | 437.2% | 432.7% |
+| `siphash` | 91.6% | 91.6% | 94.8% |
+| `json` | 66.5% | 82.9% | 54.2% |
+| `sort` | 81.0% | 80.7% | 82.9% |
+
+The follow-up did not repeat the async or HTTP memory measurements.

@@ -79,6 +79,31 @@ pub func main() -> Int uses alloc, mem:
 	}
 }
 
+func TestNativeSignedConstantDivisionTruncatesNegativeInputs(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{"divide.tetra": `module divide
+
+var narrow: Int = -2147483647
+
+pub func main() -> Int:
+    if narrow / 2 != -1073741823:
+        return 1
+    let wide: i64 = narrow as i64 - 9223372034707292160i64
+    if wide / 8i64 != -1152921504606846975i64:
+        return 2
+    return 0
+`})
+	entry := filepath.Join(root, "divide.tetra")
+	path := filepath.Join(root, "divide")
+	opt := BuildOptions{Optimization: optlevel.O3}
+	if _, err := BuildFileWithStatsOpt(entry, path, "linux-x64", opt); err != nil {
+		t.Fatal(err)
+	}
+	if output, status := runBinary(t, path); status != 0 || output != "" {
+		t.Fatalf("signed division exited %d: %q", status, output)
+	}
+}
+
 func TestNativeArithmeticChainPreservesOldLocalValues(t *testing.T) {
 	const seed uint64 = 0x83a3122e77c49b1d
 	state, sum := seed, uint64(0)

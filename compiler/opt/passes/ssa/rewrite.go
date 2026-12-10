@@ -396,7 +396,7 @@ func inlineCall(
 	return nil, nil, false
 }
 
-func reduceStrength(fn *ssair.NativeFunction) {
+func reduceStrength(fn *ssair.NativeFunction, aggressive bool) {
 	constants := make(map[ssair.NativeValue]uint64)
 	for i := range fn.Blocks {
 		b := &fn.Blocks[i]
@@ -416,6 +416,11 @@ func reduceStrength(fn *ssair.NativeFunction) {
 					left = op.Uses[1]
 				}
 				value = truncate(value, sc.Kind.Bits())
+				if aggressive && match && signedPowerOfTwoDivisor(sc, value) {
+					out = replaceSignedPowerOfTwoDivision(fn, out, op, in, sc.Kind, value)
+					fn.Changed = true
+					continue
+				}
 				if match && bits.OnesCount64(value) == 1 &&
 					(sc.Op == ir.ScalarMul || !sc.Kind.Signed()) {
 					amount, opcode := uint64(bits.TrailingZeros64(value)), ir.ScalarShl

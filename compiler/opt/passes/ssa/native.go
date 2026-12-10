@@ -70,7 +70,8 @@ func Prepare(fn *ssair.NativeFunction, opt Options) error {
 	}
 	sparseConstants(fn, !opt.Debug)
 	if level.ReleasePasses() {
-		reduceStrength(fn)
+		aggressive := level == optlevel.O3 && !opt.Debug
+		reduceStrength(fn, aggressive)
 		if !opt.Debug {
 			hoistLoopInvariants(fn)
 			numberDominatedValues(fn)
