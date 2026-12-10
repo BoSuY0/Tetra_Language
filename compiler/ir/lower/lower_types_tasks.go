@@ -113,6 +113,7 @@ type lowerer struct {
 	deferFrames                []deferFrame
 	scopeDropParams            []frontend.ParamDecl
 	loopStack                  []loopLabels
+	collectionContinue         *collectionContinueThread
 
 	consumeArgTemporariesV2 *consumeArgTemporaryLoweringV2
 	sendTypedOwnedV2        modelSendTypedOwnedCallsV2

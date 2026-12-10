@@ -569,7 +569,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		}
 		l.emitCleanupSince(loop.cleanupDepth, s.At)
 		l.emitOwnedAllocCleanupFromScope(loop.ownedScopeDepth, s.At)
-		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: loop.continueLabel, Pos: s.At})
+		label := loop.continueLabel
+		if thread := l.collectionContinue; thread != nil && thread.cont == s && thread.fastLatch >= 0 {
+			label = thread.fastLatch
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: label, Pos: s.At})
 	case *frontend.IslandStmt:
 		if l.canonicalRelease != nil {
 			return canonicalReleaseUnsupported(
@@ -1188,9 +1192,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			endLabel = l.newLabel()
 		}
 		proof, hasProof := l.ifRangeProof(s)
+		guard := len(l.instrs)
 		if err := l.lowerCondition(s.Cond, elseLabel, s.At); err != nil {
 			return err
 		}
+		l.emitCollectionContinueThread(s, guard)
 		branchState := l.snapshotRangeMetadata()
 		ownedBranchState := l.snapshotOwnedAllocBranchState()
 		if hasProof {
@@ -1384,6 +1390,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			if bodyLabel >= 0 {
 				l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: bodyLabel, Pos: s.At})
 			}
+			fetch := len(l.instrs)
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: iterInfo.Base, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: iterInfo.Base + 1, Pos: s.At})
 			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: indexInfo.Base, Pos: s.At})
@@ -1436,15 +1443,20 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 					Kind: ir.IRStoreLocal, Local: loopInfo.Base, Pos: s.At,
 				})
 			}
-			if err := l.lowerBlock(s.Body, s.At); err != nil {
+			oldThread := l.collectionContinue
+			if bodyLabel >= 0 {
+				l.collectionContinue = l.planCollectionContinueThread(
+					s, fetch, indexInfo.Base, endInfo.Base, endLabel,
+				)
+			}
+			err = l.lowerBlock(s.Body, s.At)
+			l.collectionContinue = oldThread
+			if err != nil {
 				l.popLoop()
 				return err
 			}
 			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: continueLabel, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: indexInfo.Base, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 1, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRAddI32, Pos: s.At})
-			l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: indexInfo.Base, Pos: s.At})
+			l.advanceCollectionIndex(indexInfo.Base, s.At)
 			if bodyLabel < 0 {
 				l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: startLabel, Pos: s.At})
 			} else {

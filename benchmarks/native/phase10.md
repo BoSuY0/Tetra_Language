@@ -62,20 +62,27 @@ shifts and a bias. The bias preserves rounding toward zero. In paired sort
 samples on the same core and with the same input, median CPU time fell from
 3.024 to 2.956 seconds. Throughput rose 2.3% over the preceding Tetra build.
 
+An optimized collection loop can skip a repeated scalar equality test when
+an early `continue` leaves the tested local unchanged. The new path checks
+the next index before it loads an element. In three paired JSON samples
+using 80,000 repeats on the same core, median CPU time fell from 3.873 to
+3.673 seconds. Throughput rose 5.4% over the preceding Tetra build. All six
+samples produced the same digest.
+
 ```sh
 taskset --cpu-list 2 python3 benchmarks/native/run.py matrix ecs siphash json sort --cpu native
 ```
 
 The runner used the same logical performance core for all four builds. All
-60 samples ran for at least 2.264 CPU seconds and produced matching results.
+60 samples ran for at least 2.239 CPU seconds and produced matching results.
 These values express median Tetra CPU throughput relative to each comparison.
 
 | Case | Clang `-O2` | Clang `-O3` | Rust `-O` |
 | --- | ---: | ---: | ---: |
-| `matrix` | 183.1% | 178.4% | 180.6% |
-| `ecs` | 442.5% | 437.2% | 432.7% |
-| `siphash` | 91.6% | 91.6% | 94.8% |
-| `json` | 66.5% | 82.9% | 54.2% |
-| `sort` | 81.0% | 80.7% | 82.9% |
+| `matrix` | 185.5% | 180.5% | 182.2% |
+| `ecs` | 456.7% | 452.3% | 448.0% |
+| `siphash` | 91.8% | 91.6% | 94.8% |
+| `json` | 70.2% | 87.9% | 57.4% |
+| `sort` | 81.0% | 81.0% | 82.6% |
 
 The follow-up did not repeat the async or HTTP memory measurements.

@@ -1,0 +1,75 @@
+package driver
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"tetra_language/compiler/opt/optlevel"
+)
+
+func TestCollectionContinueKeepsBoundsAndRechecksChangedState(t *testing.T) {
+	const helper = `
+func scan(data: []u8) -> Int uses mem:
+    var mode: Int = 1
+    var total: Int = 0
+    for byte in data:
+        let item: Int = byte as i32 - 2
+        if mode == 1:
+            if item > 0:
+                if item > 100:
+                    return -9
+                total = total + item
+                continue
+            mode = 0
+        if item < 0:
+            mode = 1
+        else:
+            total = total + 100
+    return total
+`
+	const mainSource = `
+pub func main() -> Int uses alloc, mem:
+    var bytes: []u8 = core.make_u8(6)
+    if scan(core.slice_prefix_u8(bytes, 0)) != 0:
+        return 1
+    bytes[0] = 10
+    bytes[1] = 11
+    bytes[2] = 2
+    bytes[3] = 1
+    bytes[4] = 4
+    bytes[5] = 5
+    if scan(bytes) != 122 || scan_changed(bytes) != 310:
+        return 2
+    bytes[1] = 130
+    if scan(core.slice_prefix_u8(bytes, 2)) != -9:
+        return 3
+    return 0
+`
+	changed := strings.Replace(helper, "func scan(", "func scan_changed(", 1)
+	changed = strings.Replace(changed, "                continue", `                mode = 0
+                continue`, 1)
+	root := t.TempDir()
+	entry := filepath.Join(root, "probe.t4")
+	path := filepath.Join(root, "probe")
+	source := "module probe\n" + helper + changed + mainSource
+	writeTestFiles(t, root, map[string]string{"probe.t4": source})
+	opt := BuildOptions{Optimization: optlevel.O3, EmitBoundsReport: true}
+	if _, err := BuildFileWithStatsOpt(entry, path, "linux-x64", opt); err != nil {
+		t.Fatal(err)
+	}
+	if output, status := runBinary(t, path); status != 0 {
+		t.Fatalf("collection scan returned %d: %s", status, output)
+	}
+	loads := make(map[string]int)
+	for _, fn := range readNativeBoundsReport(t, path).Functions {
+		for _, site := range fn.Sites {
+			if site.Removed && strings.HasPrefix(site.ProofID, "proof:for-collection:") {
+				loads[fn.Function]++
+			}
+		}
+	}
+	if loads["probe.scan"] != 2 || loads["probe.scan_changed"] != 1 {
+		t.Fatalf("expected an extra guarded fetch only for the unchanged state: %v", loads)
+	}
+}
