@@ -45,10 +45,12 @@ func (l *lowerer) advanceCollectionIndex(index int, at frontend.Position) {
 }
 
 type collectionContinueThread struct {
-	guard                            *frontend.IfStmt
+	guard, inner                     *frontend.IfStmt
 	cont                             *frontend.ContinueStmt
 	stateLocal, indexLocal, endLocal int
 	fetch, endLabel, fastLatch       int
+	innerExit                        int
+	prefix, repeat                   []ir.IRInstr
 	at                               frontend.Position
 }
 
@@ -84,15 +86,23 @@ func (l *lowerer) planCollectionContinueThread(
 	}
 	stableRegion := guard.Then
 	cont := lastCollectionContinue(stableRegion)
+	var inner *frontend.IfStmt
 	if arm, ok := guard.Then[0].(*frontend.IfStmt); cont == nil && ok {
 		cont = lastCollectionContinue(arm.Then)
 		stableRegion = guard.Then[:1]
+		if l.loopPrefixSpecialization && len(arm.Else) == 0 {
+			_, simple := l.branchInterval(arm.Cond)
+			_, proved := l.ifRangeProof(arm)
+			if simple && !proved {
+				inner = arm
+			}
+		}
 	}
 	if cont == nil || !l.stableCollectionStatements(stableRegion, state.Name) {
 		return nil
 	}
 	return &collectionContinueThread{
-		guard: guard, cont: cont, stateLocal: info.Base, indexLocal: index, endLocal: end,
+		guard: guard, inner: inner, cont: cont, stateLocal: info.Base, indexLocal: index, endLocal: end,
 		fetch: fetch, endLabel: exit, fastLatch: -1, at: loop.At,
 	}
 }
@@ -154,9 +164,23 @@ func (l *lowerer) stableCollectionStatements(body []frontend.Stmt, state string)
 	})
 }
 
-func (l *lowerer) emitCollectionContinueThread(guard *frontend.IfStmt, start int) {
+func (l *lowerer) emitCollectionContinueThread(
+	guard *frontend.IfStmt, start, fail int, proved bool,
+) {
 	t := l.collectionContinue
-	if t == nil || t.guard != guard || l.stackHeight != 0 {
+	if t == nil || l.stackHeight != 0 {
+		return
+	}
+	if guard == t.inner && len(t.prefix) != 0 {
+		if repeat := replayIntegerCondition(l.instrs[start:], false); !proved && repeat != nil {
+			body := l.newLabel()
+			repeat[len(repeat)-1].Label = body
+			t.repeat, t.innerExit = repeat, fail
+			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: body, Pos: t.at})
+		}
+		return
+	}
+	if t.guard != guard {
 		return
 	}
 	test := l.instrs[start:]
@@ -179,6 +203,10 @@ func (l *lowerer) emitCollectionContinueThread(guard *frontend.IfStmt, start int
 		}
 	}
 	prefix = slices.Clone(prefix)
+	if t.inner != nil {
+		t.prefix = prefix
+		return
+	}
 	enter := l.newLabel()
 	t.fastLatch = l.newLabel()
 	l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: enter, Pos: t.at})
@@ -189,6 +217,20 @@ func (l *lowerer) emitCollectionContinueThread(guard *frontend.IfStmt, start int
 		l.emit(instr)
 	}
 	l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: enter, Pos: t.at})
+}
+
+func (l *lowerer) emitRotatedCollectionLatch(t *collectionContinueThread) {
+	// The previous iteration kept the outer guard true. Test the end
+	// before loading the next element, then repeat the inner guard.
+	l.advanceCollectionIndex(t.indexLocal, t.at)
+	l.emitCollectionLoopGuard(t.indexLocal, t.endLocal, t.endLabel, ir.IRCmpLtI32, t.at)
+	for _, instr := range t.prefix {
+		l.emit(instr)
+	}
+	for _, instr := range t.repeat {
+		l.emit(instr)
+	}
+	l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: t.innerExit, Pos: t.at})
 }
 
 func collectionThreadPrefixInstr(instr ir.IRInstr, index, state int) bool {

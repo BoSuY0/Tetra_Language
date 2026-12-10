@@ -570,8 +570,14 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		l.emitCleanupSince(loop.cleanupDepth, s.At)
 		l.emitOwnedAllocCleanupFromScope(loop.ownedScopeDepth, s.At)
 		label := loop.continueLabel
-		if thread := l.collectionContinue; thread != nil && thread.cont == s && thread.fastLatch >= 0 {
-			label = thread.fastLatch
+		if thread := l.collectionContinue; thread != nil && thread.cont == s {
+			if len(thread.repeat) != 0 {
+				l.emitRotatedCollectionLatch(thread)
+				return nil
+			}
+			if thread.fastLatch >= 0 {
+				label = thread.fastLatch
+			}
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: label, Pos: s.At})
 	case *frontend.IslandStmt:
@@ -1196,7 +1202,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if err := l.lowerCondition(s.Cond, elseLabel, s.At); err != nil {
 			return err
 		}
-		l.emitCollectionContinueThread(s, guard)
+		l.emitCollectionContinueThread(s, guard, elseLabel, hasProof)
 		branchState := l.snapshotRangeMetadata()
 		ownedBranchState := l.snapshotOwnedAllocBranchState()
 		if hasProof {
@@ -1329,9 +1335,19 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		proof, hasProof := l.whileRangeProof(s)
 		l.pushLoop(startLabel, endLabel)
 		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: startLabel, Pos: s.At})
+		check := len(l.instrs)
 		if err := l.lowerCondition(s.Cond, endLabel, s.At); err != nil {
 			l.popLoop()
 			return err
+		}
+		var repeat []ir.IRInstr
+		if l.loopPrefixSpecialization && l.directBranchLowering && !l.inWhilePrefix && !hasProof {
+			repeat = replayIntegerCondition(l.instrs[check:], true)
+			if repeat != nil {
+				body := l.newLabel()
+				repeat[len(repeat)-1].Label = body
+				l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: body, Pos: s.At})
+			}
 		}
 		if hasProof {
 			l.pushWhileRangeProof(proof)
@@ -1347,7 +1363,13 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.popWhileRangeProof()
 			l.zeroLocals[proof.indexName] = false
 		}
-		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: startLabel, Pos: s.At})
+		if repeat == nil {
+			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: startLabel, Pos: s.At})
+		} else {
+			for _, instr := range repeat {
+				l.emit(instr)
+			}
+		}
 		if !l.inWhilePrefix || !l.unrollConstantPrefixLoop(header, s.At) {
 			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: s.At})
 		}

@@ -2,9 +2,11 @@ package lower
 
 import (
 	"fmt"
+	"slices"
 
 	"tetra_language/compiler/frontend/syntax"
 	"tetra_language/compiler/ir/model"
+	"tetra_language/compiler/ir/scalar"
 )
 
 // lowerCondition branches on the value without creating an intermediate Bool
@@ -51,4 +53,53 @@ func canLowerDirectBranches(release *canonicalReleaseFunction) bool {
 	return release == nil || len(release.bindings) == 0 && len(release.expected) == 0 &&
 		release.guardedView == nil && release.guardedViewV3 == nil &&
 		release.loopCurrentOwnerV1 == nil && len(release.asyncFramesBySource) == 0
+}
+
+// replayIntegerCondition copies and inverts a small integer test. The caller
+// sets its branch target. A checked read keeps its check and source position.
+func replayIntegerCondition(code []ir.IRInstr, requireCheckedRead bool) []ir.IRInstr {
+	if len(code) < 4 || len(code) > 12 || code[len(code)-1].Kind != ir.IRJmpIfZero {
+		return nil
+	}
+	checked := false
+	for i := range code {
+		if code[i].Volatile || code[i].HasReleaseAuthorityV1() || code[i].HasMemoryRawBounds ||
+			code[i].ProofID != "" || code[i].BoundsProven || code[i].HasGuardedConsumeTransportV2 {
+			return nil
+		}
+	}
+	for i := range code[:len(code)-2] {
+		instr := &code[i]
+		switch instr.Kind {
+		case ir.IRLoadLocal, ir.IRConstI32, ir.IRConstI64, ir.IRConstU32:
+		case ir.IRIndexLoadI32, ir.IRIndexLoadU8, ir.IRIndexLoadU16:
+			checked = true
+		default:
+			if !totalIntegerArithmetic(instr) {
+				return nil
+			}
+		}
+	}
+	if requireCheckedRead && !checked {
+		return nil
+	}
+	cmp := &code[len(code)-2]
+	info, ok := ir.LegacyIntegerOperation(cmp.Kind)
+	if !ok && cmp.Kind == ir.IRScalar {
+		var err error
+		info, err = ir.DecodeScalar(cmp)
+		ok = err == nil
+	}
+	if !ok || !info.Kind.Integer() || !info.Op.Comparison() {
+		return nil
+	}
+	// Each pair contains a relation and its inverse for integer operands.
+	inverse := [...]ir.ScalarOp{
+		ir.ScalarEq: ir.ScalarNe, ir.ScalarNe: ir.ScalarEq,
+		ir.ScalarLt: ir.ScalarGe, ir.ScalarLe: ir.ScalarGt,
+		ir.ScalarGt: ir.ScalarLe, ir.ScalarGe: ir.ScalarLt,
+	}
+	replay := slices.Clone(code)
+	replay[len(code)-2] = ir.ScalarInstruction(inverse[info.Op], info.Kind, scalar.Invalid, cmp.Pos)
+	return replay
 }

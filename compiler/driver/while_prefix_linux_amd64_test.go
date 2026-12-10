@@ -94,3 +94,61 @@ pub func main() -> Int uses alloc, mem:
 		})
 	}
 }
+
+func TestRotatedScanKeepsBoundsOnEntryAndBackedge(t *testing.T) {
+	const source = `module probe
+
+func scan(data: []i32, ceiling: Int, stop: Int, skip: Int) -> Int uses mem:
+    var i: Int = 0
+    while data[i] < ceiling:
+        if i == stop:
+            break
+        i = i + 1
+        if i == skip:
+            continue
+        i = i + 1
+    return i
+
+pub func main() -> Int uses alloc, mem:
+    var data: []i32 = core.make_i32(4)
+    data[3] = 8
+`
+	for _, trial := range []struct {
+		name, main string
+		exit       int
+	}{
+		{"loop exits", `    if scan(data, 0, -1, -1) != 0:
+        return 11
+    if scan(data, 20, 2, -1) != 2 || scan(data, 4, -1, 1) != 3:
+        return 12
+    return 0
+`, 0},
+		{"empty slice", `    var empty: []i32 = core.make_i32(0)
+    return scan(empty, 1, -1, -1)
+`, 1},
+		{"backedge out of bounds", "    return scan(data, 20, -1, -1)\n", 1},
+	} {
+		t.Run(trial.name, func(t *testing.T) {
+			root := t.TempDir()
+			entry, out := filepath.Join(root, "probe.t4"), filepath.Join(root, "probe")
+			writeTestFiles(t, root, map[string]string{"probe.t4": source + trial.main})
+			opt := BuildOptions{Optimization: optlevel.O3, EmitBoundsReport: true}
+			if _, err := BuildFileWithStatsOpt(entry, out, "linux-x64", opt); err != nil {
+				t.Fatal(err)
+			}
+			checks := 0
+			for _, fn := range readNativeBoundsReport(t, out).Functions {
+				if fn.Function == "probe.scan" {
+					checks = fn.Left
+				}
+			}
+			if checks != 2 {
+				t.Fatalf("bounds checks = %d, want one at entry and one at the backedge", checks)
+			}
+			output, status := runBinary(t, out)
+			if status != trial.exit || status == 1 && !strings.HasPrefix(output, "tetra: bounds trap") {
+				t.Fatalf("exit %d, output %q; want exit %d", status, output, trial.exit)
+			}
+		})
+	}
+}
