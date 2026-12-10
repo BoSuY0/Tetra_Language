@@ -15,6 +15,7 @@ type Options struct {
 	ColumnarArrayLowering             bool
 	ScalarRecordLowering              bool
 	DirectBranchLowering              bool
+	LoopPrefixSpecialization          bool
 	DynamicDispatchLowering           bool
 	ArrayColumns                      map[string]layoutopt.ColumnLayout
 }

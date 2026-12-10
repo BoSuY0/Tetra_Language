@@ -26,6 +26,7 @@ type ProgramResult struct {
 	moduleIndex    map[string][]int
 	columnarModule map[string]bool
 	directBranches bool
+	loopPrefixes   bool
 	scalarRecords  bool
 	dispatchTypes  map[string]map[string]string
 }
@@ -391,6 +392,7 @@ func lowerWithVerifiedPlanIncrementalCore(
 		// Release proofs have lowering-local instruction anchors. Rebuild
 		// release-bearing functions so cached code cannot lose those proofs.
 		if previous != nil && previous.directBranches == opt.DirectBranchLowering &&
+			previous.loopPrefixes == opt.LoopPrefixSpecialization &&
 			previous.scalarRecords == opt.ScalarRecordLowering &&
 			!columnarModule[fn.Module] && !previous.columnarModule[fn.Module] &&
 			maps.Equal(dispatchTypes[fn.Name], previous.dispatchTypes[fn.Name]) &&
@@ -662,6 +664,7 @@ func lowerWithVerifiedPlanIncrementalCore(
 		moduleIndex:    moduleIndex,
 		columnarModule: columnarModule,
 		directBranches: opt.DirectBranchLowering,
+		loopPrefixes:   opt.LoopPrefixSpecialization,
 		scalarRecords:  opt.ScalarRecordLowering,
 		dispatchTypes:  dispatchTypes,
 	}, nil

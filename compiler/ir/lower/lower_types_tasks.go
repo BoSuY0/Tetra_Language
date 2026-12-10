@@ -26,6 +26,8 @@ type lowerer struct {
 	columnarLocalUses          map[string]int
 	scalarRecordLets           map[*frontend.LetStmt]*scalarRecordLet
 	directBranchLowering       bool
+	loopPrefixSpecialization   bool
+	inWhilePrefix              bool
 	types                      map[string]*semantics.TypeInfo
 	releaseDescriptors         []releasecontract.ReleaseDescriptorV1
 	funcs                      map[string]semantics.FuncSig

@@ -18,6 +18,7 @@ import (
 	"tetra_language/compiler/ir/memorypipeline"
 	"tetra_language/compiler/ir/model"
 	"tetra_language/compiler/ir/plir"
+	"tetra_language/compiler/opt/optlevel"
 	"tetra_language/compiler/runtime/buildruntime"
 	"tetra_language/compiler/sema/semantics"
 )
@@ -195,7 +196,9 @@ func lowerOptionsForBuild(target string, opt BuildOptions) lower.Options {
 	out.CanonicalReleaseLowering = opt.MemoryRuntimeV2
 	out.AllowIsolatedLegacyIslandLowering = opt.MemoryRuntimeV2
 	out.SurfaceInspectorEnabled = opt.SurfaceInspectorEnabled || !opt.ReleaseOptimize
-	if opt.Optimization.Effective(opt.ReleaseOptimize).ReleasePasses() {
+	level := opt.Optimization.Effective(opt.ReleaseOptimize)
+	out.LoopPrefixSpecialization = level == optlevel.O3 && !opt.DebugInfo
+	if level.ReleasePasses() {
 		out.DirectBranchLowering = !opt.DebugInfo
 		out.DynamicDispatchLowering = !opt.DebugInfo
 		out.ScalarRecordLowering = !opt.DebugInfo

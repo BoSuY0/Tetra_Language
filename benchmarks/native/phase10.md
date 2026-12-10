@@ -69,20 +69,32 @@ using 80,000 repeats on the same core, median CPU time fell from 3.873 to
 3.673 seconds. Throughput rose 5.4% over the preceding Tetra build. All six
 samples produced the same digest.
 
+Native `-O3` can separate the initial iterations of a counted loop from its
+tail. A guard checks the initial index and excludes signed overflow. The
+compiler retains the original loop for the tail and when the guard fails.
+If the initial path exposes a small constant bound in a nested scalar loop,
+the compiler emits the required copies of its body.
+
+In three paired SipHash samples with 950,000 repeats on the same core,
+median CPU time fell from 2.781 to 2.716 seconds. Throughput rose 2.4%.
+In the same comparison, JSON throughput rose 8.3% and sort changed by less
+than 0.1%. All paired digests matched.
+
 ```sh
 taskset --cpu-list 2 python3 benchmarks/native/run.py matrix ecs siphash json sort --cpu native
 ```
 
 The runner used the same logical performance core for all four builds. All
-60 samples ran for at least 2.239 CPU seconds and produced matching results.
+60 samples ran for at least 2.012 CPU seconds and produced matching results.
 These values express median Tetra CPU throughput relative to each comparison.
 
 | Case | Clang `-O2` | Clang `-O3` | Rust `-O` |
 | --- | ---: | ---: | ---: |
-| `matrix` | 185.5% | 180.5% | 182.2% |
-| `ecs` | 456.7% | 452.3% | 448.0% |
-| `siphash` | 91.8% | 91.6% | 94.8% |
-| `json` | 70.2% | 87.9% | 57.4% |
-| `sort` | 81.0% | 81.0% | 82.6% |
+| `matrix` | 184.2% | 179.3% | 181.2% |
+| `ecs` | 431.9% | 428.5% | 431.8% |
+| `siphash` | 94.0% | 94.0% | 97.2% |
+| `json` | 76.1% | 95.7% | 61.8% |
+| `sort` | 81.0% | 80.8% | 82.9% |
 
-The follow-up did not repeat the async or HTTP memory measurements.
+The follow-up confirmed 42.4% lower peak RSS than Rust for ECS. It did not
+repeat the async or HTTP memory measurements.

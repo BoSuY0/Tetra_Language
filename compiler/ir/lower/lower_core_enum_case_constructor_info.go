@@ -525,6 +525,7 @@ func lowerCheckedFuncWithOptions(
 		directBranchLowering: opt.DirectBranchLowering && !policy.hasBudget &&
 			policy.consentParam == "" && !opt.OwnedAllocDropLowering &&
 			canLowerDirectBranches(canonicalRelease),
+		loopPrefixSpecialization:   opt.LoopPrefixSpecialization,
 		types:                      types,
 		releaseDescriptors:         descriptors,
 		funcs:                      funcs,

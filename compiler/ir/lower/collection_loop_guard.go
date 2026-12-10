@@ -100,7 +100,7 @@ func (l *lowerer) planCollectionContinueThread(
 func (l *lowerer) firstCollectionGuard(body []frontend.Stmt) *frontend.IfStmt {
 	for _, stmt := range body {
 		if bind, ok := stmt.(*frontend.LetStmt); ok {
-			if !l.collectionThreadScalarLocal(bind.Name) {
+			if !l.integerScalarLocal(bind.Name) {
 				return nil
 			}
 			continue
@@ -119,7 +119,7 @@ func lastCollectionContinue(body []frontend.Stmt) *frontend.ContinueStmt {
 	return cont
 }
 
-func (l *lowerer) collectionThreadScalarLocal(name string) bool {
+func (l *lowerer) integerScalarLocal(name string) bool {
 	info := l.locals[name]
 	return !info.ActorField && info.SlotCount == 1 &&
 		semantics.ScalarKind(info.TypeName, l.types).Integer()
@@ -131,10 +131,10 @@ func (l *lowerer) stableCollectionStatements(body []frontend.Stmt, state string)
 		case *frontend.IfStmt, *frontend.ReturnStmt, *frontend.ContinueStmt:
 			return true
 		case *frontend.LetStmt:
-			return s.Name != state && l.collectionThreadScalarLocal(s.Name)
+			return s.Name != state && l.integerScalarLocal(s.Name)
 		case *frontend.AssignStmt:
 			id, ok := s.Target.(*frontend.IdentExpr)
-			return ok && id.Name != state && l.collectionThreadScalarLocal(id.Name)
+			return ok && id.Name != state && l.integerScalarLocal(id.Name)
 		default:
 			return false
 		}
@@ -200,12 +200,17 @@ func collectionThreadPrefixInstr(instr ir.IRInstr, index, state int) bool {
 	case ir.IRIndexLoadI32Unchecked, ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked:
 		// Only the original for-loop fetch may use an index proof on this edge.
 		return index == 3 && instr.ProofID != ""
-	case ir.IRScalar:
-		s, err := ir.DecodeScalar(&instr)
+	default:
+		return totalIntegerArithmetic(&instr)
+	}
+}
+
+func totalIntegerArithmetic(instr *ir.IRInstr) bool {
+	if instr.Kind == ir.IRScalar {
+		s, err := ir.DecodeScalar(instr)
 		return err == nil && s.Kind.Integer() && !s.CanTrap() &&
 			(s.Op != ir.ScalarCast || s.Other.Integer())
-	default:
-		s, ok := ir.LegacyIntegerOperation(instr.Kind)
-		return ok && !s.CanTrap()
 	}
+	s, ok := ir.LegacyIntegerOperation(instr.Kind)
+	return ok && !s.CanTrap()
 }

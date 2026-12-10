@@ -1320,6 +1320,10 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: s.At})
 		}
 	case *frontend.WhileStmt:
+		if err := l.emitSpecializedWhilePrefix(s); err != nil {
+			return err
+		}
+		header := len(l.instrs)
 		startLabel := l.newLabel()
 		endLabel := l.newLabel()
 		proof, hasProof := l.whileRangeProof(s)
@@ -1344,7 +1348,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.zeroLocals[proof.indexName] = false
 		}
 		l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: startLabel, Pos: s.At})
-		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: s.At})
+		if !l.inWhilePrefix || !l.unrollConstantPrefixLoop(header, s.At) {
+			l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: endLabel, Pos: s.At})
+		}
 		l.popLoop()
 	case *frontend.ForRangeStmt:
 		loopInfo, ok := l.locals[s.Name]
