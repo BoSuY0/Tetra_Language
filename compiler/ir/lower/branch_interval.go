@@ -12,6 +12,7 @@ type branchInterval struct {
 	local                    *frontend.IdentExpr
 	kind                     scalar.Kind
 	low, high, mask, signBit uint64
+	ignoredBit               uint64
 }
 
 func (l *lowerer) foldBranchInterval(pair *frontend.BinaryExpr) (branchInterval, bool) {
@@ -32,6 +33,13 @@ func (l *lowerer) foldBranchInterval(pair *frontend.BinaryExpr) (branchInterval,
 	}
 	if left.low > right.high && left.low-right.high > 1 ||
 		right.low > left.high && right.low-left.high > 1 {
+		// If two exact values differ by one bit, ignoring that bit
+		// accepts both values and no others.
+		bit := left.low ^ right.low
+		if left.low == left.high && right.low == right.high && bit&(bit-1) == 0 {
+			left.ignoredBit = bit
+			return left, true
+		}
 		return branchInterval{}, false
 	}
 	left.low, left.high = min(left.low, right.low), max(left.high, right.high)
@@ -135,6 +143,10 @@ func (l *lowerer) lowerBranchInterval(
 	}
 	kind, compare, bound := interval.kind, ir.ScalarLe, interval.high^interval.signBit
 	switch {
+	case interval.ignoredBit != 0:
+		l.emitScalarLiteral(kind.String(), interval.mask&^interval.ignoredBit, at)
+		l.emit(ir.ScalarInstruction(ir.ScalarAnd, kind, scalar.Invalid, at))
+		compare, bound = ir.ScalarEq, bound&^interval.ignoredBit
 	case interval.low == interval.high:
 		compare = ir.ScalarEq
 	case interval.low == 0:

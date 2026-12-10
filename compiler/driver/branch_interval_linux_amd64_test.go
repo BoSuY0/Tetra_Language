@@ -28,6 +28,16 @@ func separated(value: i32) -> Bool:
         return true
     return false
 
+func high_bit(value: i32) -> Bool:
+    if value == -2147483648i32 || value == 0i32:
+        return true
+    return false
+
+func two_bits(value: i32) -> Bool:
+    if value == 1i32 || value == 7i32:
+        return true
+    return false
+
 func main() -> Int:
     if signed_range(-2147483648) || signed_range(-42) || !signed_range(-41):
         return 1
@@ -43,6 +53,10 @@ func main() -> Int:
         return 6
     if !separated(1) || separated(2) || !separated(3):
         return 7
+    if !high_bit(-2147483648) || high_bit(-1) || !high_bit(0) || high_bit(1):
+        return 8
+    if !two_bits(1) || two_bits(3) || two_bits(5) || !two_bits(7):
+        return 9
     return 0
 `
 	for _, level := range []optlevel.Level{optlevel.O0, optlevel.O3} {
