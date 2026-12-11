@@ -57,6 +57,11 @@ drive() {
         cat "$work/golden.log" >&2
         return 1
     }
+    motion_mode() {
+        click 829 563
+        "$work/probe" move 75 106
+        golden motion_mode 784 555 "$1"
+    }
     clipboard() {
         local actual= tries
         for tries in {1..20}; do
@@ -114,22 +119,23 @@ drive() {
     golden last_row 884 470 b6aaff
 
     # Freeze the animated backdrop for repeatable pixel checks.
-    click 829 563
+    motion_mode 393354
     click 378 106
     golden motion 327 106 393354
     click 195 490
     changed motion morph_card 166 280 18
     click 701 273
     golden flip 771 263 b6aaff
-    click 829 563
+    motion_mode 1c1e2d
     click 822 383
     click 609 369
     golden spring 609 373 b6aaff
-    click 829 563
+    motion_mode 393354
     click 525 106
     golden glass 472 106 393354
     pixel glass 890 489 1c1e2d
-    pixel glass 70 265 b136bb 10
+    # This pixel is inside the uploaded swatch between texels (7, 21) and (8, 22).
+    golden glass 70 265 7762dc
     click 853 268
     drag 268 333 137 348
     changed glass moved_glass 398 322 18

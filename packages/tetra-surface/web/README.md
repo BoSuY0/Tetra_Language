@@ -131,7 +131,8 @@ The Studio check uses the same app source as Linux. It renders the four tabs and
 checks fractional resize, glyph coverage, slider input, Cyrillic editing, paste,
 copy, and the quit shortcut.
 On Linux systems with multiple drivers, select a Vulkan driver that supports
-headless Chromium if the default adapter cannot create a swapchain.
+headless Chromium if the default adapter cannot create a swapchain. Set
+`TETRA_REAL_WEBGPU_SOFTWARE=1` to use SwiftShader for WebGL2 in the adapter tests.
 
 ## Rebuild the text runtime
 

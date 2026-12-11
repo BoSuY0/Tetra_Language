@@ -156,6 +156,8 @@ static int input(int argc, char **argv) {
     if (!window) return 2;
     if (!strcmp(argv[1], "resize") && argc == 4) {
         XResizeWindow(d, window, (unsigned)number(argv[2]), (unsigned)number(argv[3]));
+    } else if (!strcmp(argv[1], "move") && argc == 4) {
+        motion(d, view, number(argv[2]), number(argv[3]), 0);
     } else if (!strcmp(argv[1], "key") && (argc == 3 || argc == 4)) {
         XSetInputFocus(d, window, RevertToPointerRoot, CurrentTime);
         if (argc == 4) key(d, argv[3], True);

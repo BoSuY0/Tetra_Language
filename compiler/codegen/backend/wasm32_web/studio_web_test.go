@@ -76,6 +76,7 @@ function installReadback() {
   const configure = GPUCanvasContext.prototype.configure;
   const getTexture = GPUCanvasContext.prototype.getCurrentTexture;
   const submit = GPUQueue.prototype.submit;
+  const writeBuffer = GPUQueue.prototype.writeBuffer;
   const createTexture = GPUDevice.prototype.createTexture;
   const sizes = new Map();
   GPUDevice.prototype.createTexture = function(desc) {
@@ -85,6 +86,23 @@ function installReadback() {
     return tex;
   };
   let device, texture, read;
+  let track = null, pendingWidth = 0, shapeWidth = 0, frames = 0;
+  let submitted = null;
+  GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...args) {
+    if (track && (buffer.usage & GPUBufferUsage.VERTEX) && data instanceof Uint8Array) {
+      const vertices = new Float32Array(data.buffer, data.byteOffset, data.byteLength / 4);
+      // Each quad has six vertices. A vertex stores RGBA and the physical shape bounds.
+      pendingWidth = 0;
+      for (let i = 0; i + 12 <= vertices.length; i += 6 * 12) {
+        if (Math.abs(vertices[i + 8] - track.x) < 0.1 && vertices[i + 9] === track.y &&
+            vertices[i + 11] === track.height && Math.round(vertices[i + 4] * 255) === 182) {
+          pendingWidth = vertices[i + 10];
+          break;
+        }
+      }
+    }
+    return writeBuffer.call(this, buffer, offset, data, ...args);
+  };
   GPUCanvasContext.prototype.configure = function(desc) {
     device = desc.device;
     const usage = (desc.usage || GPUTextureUsage.RENDER_ATTACHMENT) | GPUTextureUsage.COPY_SRC;
@@ -94,34 +112,58 @@ function installReadback() {
     return texture = getTexture.call(this);
   };
   GPUQueue.prototype.submit = function(commands) {
-    submit.call(this, commands);
-    if (!read || !texture) return;
-    const { resolve, reject } = read;
+    const present = list => {
+      submit.call(this, list);
+      frames++;
+      shapeWidth = pendingWidth;
+      submitted = texture && [texture.width, texture.height];
+    };
+    if (!read || !texture) return present(commands);
+    const { resolve, reject, progress } = read;
     read = null;
+    progress.phase = "GPU readback";
     const { width, height, format } = texture;
-    const stride = Math.ceil(width * 4 / 256) * 256;
+    const rect = canvas().getBoundingClientRect();
+    const toX = x => Math.floor(x * width / rect.width);
+    const toY = y => Math.floor(y * height / rect.height);
+    const size = [width, height];
+    const stride = Math.ceil(size[0] * 4 / 256) * 256;
     const buffer = device.createBuffer({
-      size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+      size: stride * size[1], usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
     });
     const encoder = device.createCommandEncoder();
-    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: stride }, [width, height]);
-    submit.call(this, [encoder.finish()]);
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: stride }, size);
+    // Keep the readback in the presentation submission, while the canvas texture is live.
+    present([...commands, encoder.finish()]);
     buffer.mapAsync(GPUMapMode.READ).then(() => {
       const bytes = new Uint8Array(buffer.getMappedRange()).slice();
       const bgra = format.startsWith("bgra");
-      const rect = canvas().getBoundingClientRect();
       const pixel = (x, y) => {
-        const at = Math.floor(y * height / rect.height) * stride +
-          Math.floor(x * width / rect.width) * 4;
+        const at = toY(y) * stride + toX(x) * 4;
         return [bytes[at + (bgra ? 2 : 0)], bytes[at + 1],
           bytes[at + (bgra ? 0 : 2)], bytes[at + 3]].join();
       };
-      resolve(Object.assign(pixel, {
-        width, height, graphImages: sizes.get(width + "x" + height) || 0,
-      }));
+      resolve(pixel);
     }, reject).finally(() => buffer.destroy());
   };
-  return () => new Promise((resolve, reject) => { read = { resolve, reject }; });
+  return {
+    capture: () => new Promise((resolve, reject) => {
+      const progress = { phase: "presentation" };
+      const timer = setTimeout(() => {
+        reject(Error("Timed out waiting for " + progress.phase));
+      }, 3500);
+      read = {
+        progress,
+        resolve: value => { clearTimeout(timer); resolve(value); },
+        reject: error => { clearTimeout(timer); reject(error); },
+      };
+    }),
+    watchShape: bounds => { track = bounds; pendingWidth = shapeWidth = 0; },
+    shapeWidth: () => shapeWidth,
+    extent: () => submitted,
+    graphImages: (w, h) => sizes.get(w + "x" + h) || 0,
+    frames: () => frames,
+  };
 }
 
 try {
@@ -129,7 +171,7 @@ try {
     configurable: true, value,
   });
   dpr(1);
-  const capture = installReadback();
+  const { capture, watchShape, shapeWidth, extent, graphImages, frames } = installReadback();
   const url = new URL("./studio.wasm", location.href);
   const module = await WebAssembly.compile(await (await fetch(url)).arrayBuffer());
   const allowed = new Set([
@@ -142,22 +184,24 @@ try {
       "unexpected import " + entry.name);
   }
   assert(!allowed.size && readTetraWGSL(module).length === 8, "missing Studio imports or shaders");
-  let copied, clipboardReads = 0;
+  let copied, clipboardReads = 0, diagnostic = "";
   const done = runTetra(url, { surfaceWeb: {
-    onDiagnostic: text => { result.textContent = "error: " + text; },
+    onDiagnostic: text => { diagnostic = text; },
     clipboard: {
       writeText: async text => { copied = text; },
       readText: async () => { clipboardReads++; return "unexpected second transfer"; },
     },
   } });
   done.then(status => {
-    if (status !== 0) result.textContent = "error: Studio exited with status " + status;
+    if (status !== 0) result.textContent = "error: Studio exited " + status + ": " + diagnostic;
   }, error => { result.textContent = "error: " + error.stack; });
+  result.textContent = "Studio initial frame";
   const pixels = await capture();
   assert(pixels(910, 566) === "19,21,32,255", "Studio background " + pixels(910, 566));
   const indicator = pixels(75, 126);
   assert(indicator !== pixels(220, 126), "initial tab has no indicator");
 
+  result.textContent = "Studio clipboard and composition";
   click(700, 296);
   await waitFor(() => !editor().hidden && editor().value.startsWith("Привіт"), "editor not ready");
   key("ф", "KeyA", true);
@@ -192,14 +236,12 @@ try {
   await waitFor(() => copied === "Ж", "Studio did not copy its edited Cyrillic text");
   assert(clipboardReads === 0, "native paste triggered an extra clipboard read");
 
+  result.textContent = "Studio tabs";
   click(812, 561);
   for (let tab = 1; tab < 4; tab++) {
-    const x = 75 + 145 * tab;
-    click(x, 105);
-    const marked = async () => (await capture())(x, 126) === indicator;
-    let reached = false;
-    for (let i = 0; i < 30 && !reached; i++) reached = await marked();
-    assert(reached, "Studio did not render tab " + tab);
+    watchShape({ x: 32 + 145 * tab, y: 126, height: 2 });
+    click(75 + 145 * tab, 105);
+    await waitFor(() => shapeWidth() === 121, "Studio did not render tab " + tab);
   }
 
   async function reshape(w, h, scale) {
@@ -208,12 +250,12 @@ try {
     dpr(scale);
     const pw = Math.round(w * scale), ph = Math.round(h * scale);
     await waitFor(() => canvas().width === pw && canvas().height === ph, "stale backing extent");
-    const image = await capture();
-    assert(image.width === pw && image.height === ph, "incorrect presented extent");
-    assert(image.graphImages >= 5, "Studio graph is still rendering at the old extent");
-    return image;
+    await waitFor(() => extent()?.join() === [pw, ph].join(), "incorrect presented extent");
+    assert(graphImages(pw, ph) >= 5, "Studio graph is still rendering at the old extent");
   }
-  const wide = await reshape(1031, 617, 1.25);
+  result.textContent = "Studio fractional resize";
+  await reshape(1031, 617, 1.25);
+  const wide = await capture();
   assert(wide(1021, 599) === "19,21,32,255", "resize left stale or stretched pixels");
   let coverage = 0;
   for (let x = 80; x < 242; x++) {
@@ -224,28 +266,36 @@ try {
   }
   assert(coverage >= 30, "HiDPI title did not use antialiased glyphs");
 
+  result.textContent = "Studio compact resize";
   await reshape(710, 550, 1.5);
+  result.textContent = "Studio compact tab";
+  watchShape({ x: 32 * 1.5, y: 126 * 1.5, height: 2 * 1.5 });
   click(75, 105);
-  let controls = false;
-  for (let i = 0; i < 20 && !controls; i++) controls = (await capture())(75, 127) === indicator;
-  assert(controls, "compact Controls tab did not activate");
+  await waitFor(() => shapeWidth() === 121 * 1.5, "compact Controls tab did not activate");
+
+  // Check the rendered fill quad for the slider at DPR 1.5. Reading the queued
+  // vertices avoids extra swapchain maps for every pointer transition on slow drivers.
+  watchShape({ x: 49 * 1.5, y: 460 * 1.5, height: 4 * 1.5 });
+  result.textContent = "Studio compact slider minimum";
+  await waitFor(() => shapeWidth() >= 200 && shapeWidth() < 220, "initial slider geometry");
   click(52, 462);
-  await frame();
-  const track = (await capture())(220, 462);
+  await waitFor(() => shapeWidth() > 0 && shapeWidth() < 8, "scaled slider minimum");
+  result.textContent = "Studio compact slider maximum";
   click(253, 462);
-  let filled = false;
-  for (let i = 0; i < 20 && !filled; i++) filled = (await capture())(220, 462) === indicator;
-  assert(track !== indicator && filled, "scaled slider did not respond to CSS-pixel input");
+  await waitFor(() => shapeWidth() > 300 && shapeWidth() < 310, "scaled slider maximum");
+  result.textContent = "Studio compact scroll";
+  const before = frames();
   canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 800, bubbles: true }));
-  await frame();
+  await waitFor(() => frames() >= before + 2, "Studio did not present after scrolling");
   click(250, 261);
   await waitFor(() => !editor().hidden && editor().value === "Ж", "stacked editor did not reflow");
 
+  result.textContent = "Studio quit";
   key("й", "KeyQ", true, canvas());
   assert(await done === 0 && !canvas(), "Studio did not close from the Cyrillic shortcut");
   result.textContent = "exit:0";
 } catch (error) {
-  result.textContent = "error: " + error.stack;
+  result.textContent = "error: " + result.textContent + ": " + error.stack;
 }
 </script>
 `

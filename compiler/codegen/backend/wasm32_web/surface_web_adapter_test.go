@@ -113,7 +113,11 @@ func runSurfaceWebPage(t *testing.T, root string) string {
 			t.Fatal(err)
 		}
 		t.Setenv("TMPDIR", cache)
-		args = append(args, "--enable-features=Vulkan", "--use-angle=vulkan",
+		angle := "vulkan"
+		if os.Getenv("TETRA_REAL_WEBGPU_SOFTWARE") == "1" {
+			angle = "swiftshader"
+		}
+		args = append(args, "--enable-features=Vulkan", "--use-angle="+angle,
 			"--disable-vulkan-surface", "--enable-unsafe-swiftshader")
 	}
 	return runRealWebGPUPage(t, chromium, node, root, args...)

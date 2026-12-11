@@ -168,7 +168,7 @@ uses alloc, io, link, mem, surface:
         )
     let button = r(width - padding() - 124.0, y + 8.0, 124.0, 30.0)
     if s.reduced:
-        ui.button(canvas, window, button, REDUCED, "Motion: Off", ui.GHOST)
+        ui.button(canvas, window, button, REDUCED, "Motion: Off", ui.GHOST, selected: true)
     else:
         ui.button(canvas, window, button, REDUCED, "Motion: On", ui.GHOST)
     if s.tab == 1:
