@@ -1,0 +1,145 @@
+module lib.engine.host
+
+pub func next_event(host: inout Host) -> Event?
+uses alloc, io, link, mem, surface:
+    command(host, 5, host.handle)
+    var status = INVALID
+    unsafe:
+        status = exchange(host, 2, 0usize as *const u8, 0, address(host, PAYLOAD), PAYLOAD_BYTES)
+    if status == LIMIT:
+        // This input API only retains bounded text. Drain a large transfer and report it.
+        let size = load(host, PAYLOAD, 5)
+        if size > PAYLOAD_BYTES - EVENT_HEADER && size <= MAX_EVENT_BYTES:
+            var discard = core.make_u8(EVENT_HEADER + size)
+            unsafe:
+                status = exchange(
+                    host,
+                    2,
+                    0usize as *const u8,
+                    0,
+                    discard.ptr as *mut u8,
+                    discard.len
+                )
+            if status == OK:
+                return Event(
+                    kind: OVERFLOW,
+                    x: 0.0,
+                    y: 0.0,
+                    button: 0,
+                    key: 0,
+                    down: false,
+                    modifiers: 0,
+                    bytes: 0,
+                    now_ns: 0u64,
+                )
+    if status != OK:
+        return none
+    let kind = load(host, PAYLOAD, 0)
+    let a = load(host, PAYLOAD, 1)
+    let b = load(host, PAYLOAD, 2)
+    let c = load(host, PAYLOAD, 3)
+    let d = load(host, PAYLOAD, 4)
+    let now = wide(host, PAYLOAD, 6)
+    var event = Event(
+        kind: kind,
+        x: a as f64,
+        y: b as f64,
+        button: 0,
+        key: 0,
+        down: a != 0,
+        modifiers: 0,
+        bytes: load(host, PAYLOAD, 5),
+        now_ns: now,
+    )
+    if kind == POINTER:
+        event.x = a as f64 / 256.0
+        event.y = b as f64 / 256.0
+        event.down = c != 0
+    else if kind == BUTTON:
+        event.x = c as f64 / 256.0
+        event.y = d as f64 / 256.0
+        event.button = backend.button(a)
+        event.down = b != 0
+    else if kind == SCROLL:
+        event.x = backend.scroll(a, c, d)
+        event.y = backend.scroll(b, c, d)
+    else if kind == KEY:
+        event.key = backend.key(b, a, d)
+        event.down = c != 0
+        event.modifiers = d
+    return event
+
+// Copy or consume this view before next_event overwrites the payload.
+pub func event_text(host: borrow Host, size: Int) -> text.Text:
+    if size < 0 || size > PAYLOAD_BYTES - EVENT_HEADER:
+        return text.view("")
+    unsafe:
+        return text.Text(bytes: address(host, PAYLOAD + EVENT_HEADER) as *const u8, size: size)
+
+pub func copy(host: inout Host, text: borrow String) -> Int
+uses io, link, mem, surface:
+    unsafe:
+        return copy_bytes(host, text.ptr as *const u8, text.len)
+
+pub func copy_bytes(host: inout Host, text: *const u8, bytes: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 7, host.handle)
+    unsafe:
+        return exchange(host, 2, text, bytes, 0usize as *mut u8, 0)
+
+pub func paste(host: inout Host) -> Int
+uses io, link, mem, surface:
+    command(host, 8, host.handle)
+    return action(host, 2)
+
+pub func edit_input(
+    host: inout Host,
+    enabled: Bool,
+    text: borrow String,
+    caret: Int,
+    anchor: Int,
+    x: Int,
+    y: Int,
+    width: Int,
+    height: Int
+) -> Int
+uses io, link, mem, surface:
+    unsafe:
+        return edit_input_bytes(
+            host,
+            enabled,
+            text.ptr as *const u8,
+            text.len,
+            caret,
+            anchor,
+            x,
+            y,
+            width,
+            height
+        )
+
+pub func edit_input_bytes(
+    host: inout Host,
+    enabled: Bool,
+    data: *const u8,
+    bytes: Int,
+    caret: Int,
+    anchor: Int,
+    x: Int,
+    y: Int,
+    width: Int,
+    height: Int
+) -> Int
+uses io, link, mem, surface:
+    command(host, 9, host.handle)
+    arg(host, 2, 0)
+    if enabled:
+        arg(host, 2, 1)
+    arg(host, 3, caret)
+    arg(host, 4, anchor)
+    arg(host, 5, x)
+    arg(host, 6, y)
+    arg(host, 7, width)
+    arg(host, 8, height)
+    unsafe:
+        return exchange(host, 9, data, bytes, 0usize as *mut u8, 0)

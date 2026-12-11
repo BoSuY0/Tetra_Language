@@ -1,0 +1,110 @@
+module lib.ui.controls
+
+pub func choice(
+    canvas: inout Canvas,
+    window: inout host.Host,
+    box: geom.Rect,
+    id: Int,
+    label: borrow String,
+    kind: Int,
+    on: Bool
+) -> void
+uses io, link, mem, surface:
+    target(canvas, id, box)
+    let p = canvas.palette
+    let y = box.y + (box.height - 20.0) * 0.5
+    var w = 20.0
+    var radius = 5.0
+    if kind == SWITCH:
+        w = 36.0
+        radius = 10.0
+    else if kind == RADIO:
+        radius = 10.0
+    let marker = geom.rect(box.x, y, w, 20.0)
+    var track = p.line
+    if on:
+        track = p.accent
+    if canvas.focus == id:
+        draw.fill(canvas.batch, inset(marker, -2.0), p.accent, radius + 2.0)
+        draw.fill(canvas.batch, inset(marker, -1.0), p.panel, radius + 1.0)
+    draw.fill(canvas.batch, marker, track, radius)
+    if kind == SWITCH:
+        var x = box.x + 3.0
+        if on:
+            x += 16.0
+        var thumb = p.ink
+        if on:
+            thumb = p.accent_ink
+        draw.fill(canvas.batch, geom.rect(x, y + 3.0, 14.0, 14.0), thumb, 7.0)
+    else if kind == CHECKBOX:
+        if on:
+            text(canvas, window, "+", box.x + 6.0, y + 15.0, p.accent_ink)
+        else:
+            draw.fill(canvas.batch, inset(marker, 1.0), p.panel, radius - 1.0)
+    else:
+        draw.fill(canvas.batch, inset(marker, 2.0), p.panel, 8.0)
+        if on:
+            draw.fill(canvas.batch, inset(marker, 5.0), p.accent, 5.0)
+    unsafe:
+        text_bytes(
+            canvas,
+            window,
+            label.ptr as *const u8,
+            label.len,
+            box.x + w + 7.0,
+            y + 15.0,
+            p.ink
+        )
+
+pub func fraction(box: geom.Rect, x: f64) -> f64:
+    if box.width <= 18.0:
+        return 0.0
+    return real.clamp_f64((x - box.x - 9.0) / (box.width - 18.0), 0.0, 1.0)
+
+pub func slider(canvas: inout Canvas, box: geom.Rect, id: Int, value: f64, low: f64 = -1.0) -> void
+uses mem:
+    target(canvas, id, box)
+    let p = canvas.palette
+    let x = box.x + 9.0
+    let w = box.width - 18.0
+    let y = box.y + box.height * 0.5
+    let start = geom.max(0.0, low)
+    draw.fill(canvas.batch, geom.rect(x, y - 2.0, w, 4.0), p.line, 2.0)
+    draw.fill(
+        canvas.batch,
+        geom.rect(x + w * start, y - 2.0, w * (value - start), 4.0),
+        p.accent,
+        2.0
+    )
+    let thumb = geom.rect(x + w * value - 7.0, y - 7.0, 14.0, 14.0)
+    if id == canvas.focus:
+        draw.fill(canvas.batch, inset(thumb, -3.0), p.accent, 10.0)
+        draw.fill(canvas.batch, inset(thumb, -2.0), p.panel, 9.0)
+    draw.fill(canvas.batch, thumb, p.accent, 7.0)
+    if low >= 0.0:
+        draw.fill(canvas.batch, geom.rect(x + w * low - 7.0, y - 7.0, 14.0, 14.0), p.accent, 7.0)
+
+pub func progress(canvas: inout Canvas, box: geom.Rect, value: f64) -> void
+uses mem:
+    let v = real.clamp_f64(value, 0.0, 1.0)
+    draw.fill(canvas.batch, box, canvas.palette.line, box.height / 2.0)
+    draw.fill(
+        canvas.batch,
+        geom.rect(box.x, box.y, box.width * v, box.height),
+        canvas.palette.good,
+        box.height / 2.0
+    )
+
+pub func badge(
+    canvas: inout Canvas,
+    window: inout host.Host,
+    label: Caption,
+    x: f64,
+    y: f64
+) -> void
+uses io, link, mem, surface:
+    let count = draw.shape_bytes(canvas.batch, window, label.bytes, label.size)
+    let p = canvas.palette
+    let width = draw.advance(canvas.batch, count) + 24.0
+    draw.fill(canvas.batch, geom.rect(x, y, width, 24.0), p.soft, 12.0)
+    draw.paint_run(canvas.batch, count, x + 12.0, y + 17.0, p.ink)

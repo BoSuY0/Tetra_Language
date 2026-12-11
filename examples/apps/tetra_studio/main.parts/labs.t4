@@ -1,0 +1,235 @@
+module main
+
+func morph_stage() -> geom.Rect:
+    return r(24.0, 209.0, 510.0, 237.0)
+
+func glass_stage() -> geom.Rect:
+    return r(24.0, 209.0, 548.0, 317.0)
+
+func spring_box() -> geom.Rect:
+    return r(568.0, 343.0, 311.0, 72.0)
+
+func morph_target(shape: Int) -> geom.Rect:
+    if shape == 1:
+        return r(148.0, 258.0, 218.0, 151.0)
+    if shape == 2:
+        return r(118.0, 276.0, 296.0, 92.0)
+    return r(152.0, 301.0, 160.0, 55.0)
+
+func morph_label(shape: Int) -> ui.Caption:
+    return match shape:
+    case 1:
+        ui.caption("Card")
+    case 2:
+        ui.caption("Island")
+    case _:
+        ui.caption("Button")
+
+func shared_target(moved: Bool) -> geom.Rect:
+    if moved:
+        return r(751.0, 247.0, 113.0, 64.0)
+    return r(579.0, 259.0, 90.0, 38.0)
+
+func refractive_index(fraction: f64) -> f64:
+    return 1.0 + 0.75 * fraction
+
+func material_view(s: borrow Studio, color: u32, now: f64) -> compositor.View:
+    let empty = glass.rounded_rect(r(0.0, 0.0, 0.0, 0.0))
+    var frame = compositor.View(
+        bounds: r(0.0, 0.0, 920.0, 584.0),
+        first: empty,
+        second: empty,
+        material: glass.clear(),
+        time: now,
+        intensity: 0.0,
+        color: color,
+    )
+    if s.reduced:
+        frame.time = 0.0
+    if s.tab == 3:
+        frame.bounds = glass_stage()
+        frame.intensity = 1.0
+        let lens = s.optics
+        let corner = 2.0 + lens.corner * 56.0
+        frame.first = glass.rounded_rect(lens.front, radius: corner)
+        frame.second = glass.rounded_rect(lens.back, radius: corner)
+        frame.material.blur_offset = 0.5 + lens.blur * 6.0
+        frame.material.refraction = (1.0 - 1.0 / refractive_index(lens.bend)) * 80.0
+        frame.material.dispersion = lens.dispersion * 12.0
+        frame.material.rim = lens.rim * 0.68
+        frame.material.smoothness = 0.0
+        frame.material.tint_mix = 0.10
+    else if s.tab == 2:
+        frame.bounds = morph_stage()
+        frame.intensity = 0.84
+        frame.first = glass.rounded_rect(motion.rect(s.lab.morph), radius: s.lab.radius.position)
+        if s.lab.merge:
+            frame.second = glass.rounded_rect(s.lab.droplet, radius: 39.0)
+        frame.material.smoothness = 43.0
+        frame.material.refraction = 20.0
+        frame.material.rim = 0.45
+    else if s.theme == ui.GLASS:
+        frame.bounds = r(14.0, 137.0, 892.0, 409.0)
+        frame.intensity = 0.38
+        frame.first = glass.rounded_rect(r(24.0, 209.0, 872.0, 317.0), radius: 18.0)
+        frame.material.tint_mix = 0.14
+    return frame
+
+func lab_shared(canvas: inout ui.Canvas, window: inout host.Host, lab: borrow Lab) -> void
+uses io, link, mem, surface:
+    let p = canvas.palette
+    ui.text(canvas, window, "FLIP  /  SHARED CARD", 568.0, 235.0, p.muted)
+    ui.target(canvas, SWAP, r(568.0, 242.0, 311.0, 74.0))
+    draw.fill(canvas.batch, r(570.0, 249.0, 122.0, 60.0), p.raise, 8.0)
+    draw.fill(canvas.batch, r(745.0, 242.0, 125.0, 74.0), p.raise, 8.0)
+    if canvas.focus == SWAP:
+        draw.fill(canvas.batch, r(568.0, 318.0, 311.0, 1.0), p.accent)
+    let transform = motion.transform(lab.shared)
+    let to = lab.shared.last
+    let card = r(
+        to.x + transform.dx,
+        to.y + transform.dy,
+        to.width * transform.scale_x,
+        to.height * transform.scale_y
+    )
+    draw.fill(canvas.batch, card, p.accent, 8.0)
+    ui.text(canvas, window, "Move", card.x + 11.0, card.y + card.height * 0.5 + 5.0, p.accent_ink)
+
+func paint_lab(canvas: inout ui.Canvas, window: inout host.Host, lab: borrow Lab) -> void
+uses io, link, mem, surface:
+    heading(
+        canvas,
+        window,
+        "Morphs & motion",
+        "Change shapes, merge a droplet, or catch the spring while it moves."
+    )
+    let p = canvas.palette
+    draw.fill(canvas.batch, r(36.0, 220.0, 156.0, 30.0), 0x121125bcu32, 8.0)
+    ui.text(canvas, window, "SDF MORPH FIELD", 46.0, 241.0, 0xf7f3ffffu32)
+    let morph = motion.rect(lab.morph)
+    ui.caption_text(
+        canvas,
+        window,
+        morph_label(lab.shape),
+        morph.x + 19.0,
+        morph.y + morph.height * 0.5 + 5.0,
+        0xffffffffu32
+    )
+    if lab.merge:
+        ui.target(canvas, DROPLET, lab.droplet)
+        ui.text(
+            canvas,
+            window,
+            "Drag",
+            lab.droplet.x + 24.0,
+            lab.droplet.y + lab.droplet.height * 0.5 + 5.0,
+            0xffffffffu32
+        )
+    ui.panel(canvas, r(24.0, 453.0, 510.0, 73.0))
+    let buttons = r(39.0, 472.0, 296.0, 34.0)
+    for i in 0..<3:
+        ui.caption_button(
+            canvas,
+            window,
+            ui.row(buttons, i, 3, 5.0),
+            SHAPE + i,
+            morph_label(i),
+            ui.SEGMENT,
+            lab.shape == i
+        )
+    ui.choice(
+        canvas,
+        window,
+        r(351.0, 475.0, 166.0, 28.0),
+        MERGE,
+        "Merge droplet",
+        ui.SWITCH,
+        lab.merge
+    )
+    ui.panel(canvas, r(550.0, 209.0, 346.0, 317.0))
+    lab_shared(canvas, window, lab)
+    draw.fill(canvas.batch, r(568.0, 322.0, 311.0, 1.0), p.line)
+    ui.text(canvas, window, "INTERRUPTIBLE SPRING", 568.0, 338.0, p.muted)
+    let box = spring_box()
+    ui.target(canvas, SPRING, box)
+    draw.fill(canvas.batch, box, p.raise, 8.0)
+    draw.fill(canvas.batch, r(box.x + 9.0, box.y + 34.0, box.width - 18.0, 2.0), p.line, 1.0)
+    let aim = r(lab.spring_x.target - 6.0, lab.spring_y.target - 6.0, 12.0, 12.0)
+    draw.fill(canvas.batch, aim, p.muted, 6.0)
+    let mass = r(lab.spring_x.position - 12.0, lab.spring_y.position - 12.0, 24.0, 24.0)
+    let clip = canvas.batch.clip
+    canvas.batch.clip = draw.intersect(clip, box)
+    draw.fill(canvas.batch, mass, p.accent, 12.0)
+    canvas.batch.clip = clip
+    ui.text(canvas, window, "Stiffness", 568.0, 444.0, p.ink)
+    ui.text(canvas, window, "Damping", 568.0, 489.0, p.ink)
+    ui.slider(canvas, r(680.0, 426.0, 199.0, 27.0), STIFFNESS, lab.stiffness)
+    ui.slider(canvas, r(680.0, 471.0, 199.0, 27.0), DAMPING, lab.damping)
+    ui.text(canvas, window, "Click or drag the dot to retarget it.", 568.0, 510.0, p.muted)
+
+func lens_name(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Blur radius")
+    case 1:
+        ui.caption("Refraction index")
+    case 2:
+        ui.caption("Chromatic aberration")
+    case 3:
+        ui.caption("Fresnel rim glow")
+    case _:
+        ui.caption("Corner radius")
+
+func lens_value(lens: Optics, index: Int) -> f64:
+    return match index:
+    case 0:
+        lens.blur
+    case 1:
+        lens.bend
+    case 2:
+        lens.dispersion
+    case 3:
+        lens.rim
+    case _:
+        lens.corner
+
+func lens_row(canvas: inout ui.Canvas, window: inout host.Host, lens: Optics, index: Int) -> void
+uses alloc, io, link, mem, surface:
+    let y = 251.0 + index as f64 * 45.0
+    let v = lens_value(lens, index)
+    let rounded = (v * 100.0) as Int
+    ui.caption_text(canvas, window, lens_name(index), 607.0, y, canvas.palette.ink)
+    var label = ui.format(canvas)
+    if index == 1:
+        let hundredths = (100.0 * refractive_index(v)) as Int
+        ui.number(label, hundredths / 100)
+        ui.append(label, ".")
+        ui.number(label, hundredths / 10 % 10)
+        ui.number(label, hundredths % 10)
+    else:
+        ui.number(label, rounded)
+        ui.append(label, "%")
+    ui.paint_label(label, canvas, window, 847.0, y, canvas.palette.muted)
+    ui.slider(canvas, r(605.0, y + 3.0, 274.0, 27.0), GLASS_PARAMETER + index, v)
+
+func paint_glass(canvas: inout ui.Canvas, window: inout host.Host, lens: Optics) -> void
+uses alloc, io, link, mem, surface:
+    heading(
+        canvas,
+        window,
+        "Liquid Glass & shaders",
+        "Drag either lens across the light field. Change its optics in real time."
+    )
+    draw.fill(canvas.batch, r(36.0, 220.0, 132.0, 29.0), 0x19172abeu32, 8.0)
+    ui.text(canvas, window, "LIVE BACKDROP", 46.0, 240.0, 0xfff5ffffu32)
+    draw.fill(canvas.batch, r(36.0, 490.0, 247.0, 25.0), 0x19172abeu32, 8.0)
+    ui.text(canvas, window, "UPLOAD  /  CAPTURE  /  BLUR  /  LENS", 45.0, 508.0, 0xfff5ffffu32)
+    ui.target(canvas, GLASS_BACK, lens.back)
+    ui.target(canvas, GLASS_FRONT, lens.front)
+    ui.text(canvas, window, "02   Lens", lens.back.x + 18.0, lens.back.y + 28.0, 0xffffffffu32)
+    ui.text(canvas, window, "01   Lens", lens.front.x + 18.0, lens.front.y + 28.0, 0xffffffffu32)
+    ui.panel(canvas, r(589.0, 209.0, 307.0, 317.0))
+    ui.text(canvas, window, "OPTICAL PARAMETERS", 607.0, 233.0, canvas.palette.muted)
+    for i in 0..<5:
+        lens_row(canvas, window, lens, i)
+    ui.button(canvas, window, r(607.0, 480.0, 273.0, 32.0), GLASS_RESET, "Reset optics")

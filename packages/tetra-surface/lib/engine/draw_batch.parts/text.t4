@@ -1,0 +1,73 @@
+module lib.engine.draw_batch
+
+pub func shape(
+    batch: borrow Batch,
+    renderer: inout host.Host,
+    text: borrow String,
+    heading: Bool = false
+) -> Int
+uses io, link, mem, surface:
+    unsafe:
+        return shape_bytes(batch, renderer, text.ptr as *const u8, text.len, heading)
+
+pub func shape_bytes(
+    batch: borrow Batch,
+    renderer: inout host.Host,
+    text: *const u8,
+    bytes: Int,
+    heading: Bool = false
+) -> Int
+uses io, link, mem, surface:
+    var font = batch.body
+    if heading:
+        font = batch.title
+    if batch.overflow:
+        return 0
+    return host.shape(renderer, batch.atlas, font, text, bytes, batch.glyphs, GLYPHS)
+
+func glyph(batch: borrow Batch, row: Int, field: Int) -> Int:
+    unsafe:
+        return __method.read(batch.glyphs.offset((row * host.GLYPH_WORDS + field) as isize))
+
+pub func advance(batch: borrow Batch, count: Int, until: Int = 2147483647) -> f64:
+    var width = 0.0
+    for i in 0..<count:
+        if glyph(batch, i, 1) >= until:
+            break
+        width += glyph(batch, i, 2) as f64 / 64.0
+    return width
+
+pub func text_index(batch: borrow Batch, count: Int, x: f64, length: Int) -> Int:
+    var pen = 0.0
+    var i = 0
+    while i < count:
+        let cluster = glyph(batch, i, 1)
+        var width = 0.0
+        while i < count && glyph(batch, i, 1) == cluster:
+            width += glyph(batch, i, 2) as f64 / 64.0
+            i += 1
+        if x < pen + width * 0.5:
+            return cluster
+        pen += width
+    return length
+
+pub func paint_run(batch: inout Batch, count: Int, x: f64, baseline: f64, rgba: u32) -> void
+uses mem:
+    var pen = x
+    for i in 0..<count:
+        let dx = pen + (glyph(batch, i, 4) + glyph(batch, i, 10)) as f64 / 64.0
+        let dy = baseline + (glyph(batch, i, 5) + glyph(batch, i, 11)) as f64 / 64.0
+        let width = glyph(batch, i, 8) as f64
+        let height = glyph(batch, i, 9) as f64
+        let bounds = geom.rect(dx, dy, width, height)
+        let uv = geom.rect(
+            glyph(batch, i, 6) as f64 / ATLAS_WIDTH as f64,
+            glyph(batch, i, 7) as f64 / ATLAS_HEIGHT as f64,
+            width / ATLAS_WIDTH as f64,
+            height / ATLAS_HEIGHT as f64
+        )
+        emit(
+            batch,
+            Quad(bounds: bounds, uv: uv, shape: bounds, rgba: rgba, radius: 0.0, textured: true)
+        )
+        pen += glyph(batch, i, 2) as f64 / 64.0

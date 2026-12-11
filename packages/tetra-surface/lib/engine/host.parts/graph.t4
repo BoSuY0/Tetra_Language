@@ -1,0 +1,157 @@
+module lib.engine.host
+
+pub func install_graph(host: inout Host, packet: borrow []i32, frame_bytes: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 16, host.handle)
+    arg(host, 2, frame_bytes)
+    return send_words(host, 3, packet)
+
+// The package carries an entry name followed by the target shader bytes.
+pub func install_shader(
+    host: inout Host,
+    graph: Int,
+    pass: Int,
+    stage: Int,
+    entry_bytes: Int,
+    package: borrow []u8
+) -> Int
+uses io, link, mem, surface:
+    command(host, 17, graph)
+    arg(host, 2, pass)
+    arg(host, 3, stage)
+    arg(host, 4, entry_bytes)
+    return send_bytes(host, 5, package)
+
+pub func draw_pass(
+    host: inout Host,
+    graph: Int,
+    pass: Int,
+    vertices: Int,
+    push_bytes: Int = 0,
+    flags: Int = 0
+) -> Int
+uses io, link, mem, surface:
+    command(host, 18, graph)
+    arg(host, 2, pass)
+    arg(host, 3, flags)
+    arg(host, 4, vertices)
+    arg(host, 5, 1)
+    arg(host, 6, 0)
+    arg(host, 7, push_bytes)
+    return action(host, 8)
+
+pub func linear(host: inout Host, graph: Int, pass: Int, binding: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 20, graph)
+    arg(host, 2, pass)
+    arg(host, 3, binding)
+    return action(host, 4)
+
+pub func vertex_layout(
+    host: inout Host,
+    graph: Int,
+    pass: Int,
+    stride: Int,
+    attributes: borrow []i32
+) -> Int
+uses io, link, mem, surface:
+    command(host, 21, graph)
+    arg(host, 2, pass)
+    arg(host, 3, stride)
+    return send_words(host, 4, attributes)
+
+pub func seal(host: inout Host, graph: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 22, graph)
+    return action(host, 2)
+
+pub func begin_frame(host: inout Host, graph: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 23, graph)
+    return action(host, 2)
+
+pub func upload(
+    host: inout Host,
+    graph: Int,
+    resource: Int,
+    width: Int,
+    height: Int,
+    format: Int,
+    data: borrow []u8
+) -> Int
+uses io, link, mem, surface:
+    command(host, 24, graph)
+    arg(host, 2, resource)
+    arg(host, 3, 0)
+    arg(host, 4, 0)
+    arg(host, 5, width)
+    arg(host, 6, height)
+    arg(host, 7, format)
+    arg(host, 8, width * 4)
+    return send_bytes(host, 9, data)
+
+pub func push(host: inout Host, graph: Int, pass: Int, data: borrow []u8, bytes: Int) -> Int
+uses io, link, mem, surface:
+    if bytes < 0 || bytes > data.len:
+        return INVALID
+    command(host, 25, graph)
+    arg(host, 2, pass)
+    arg(host, 3, -1)
+    unsafe:
+        return exchange(host, 4, data.ptr as *const u8, bytes, 0usize as *mut u8, 0)
+
+pub func vertices(host: inout Host, graph: Int, pass: Int, data: *const u8, bytes: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 26, graph)
+    arg(host, 2, pass)
+    unsafe:
+        return exchange(host, 3, data, bytes, 0usize as *mut u8, 0)
+
+pub func submit(host: inout Host, graph: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 27, graph)
+    return action(host, 2)
+
+pub func cancel(host: inout Host, graph: Int) -> void
+uses io, link, mem, surface:
+    command(host, 28, graph)
+    action(host, 2)
+
+pub func new_atlas(host: inout Host, graph: Int, resource: Int, capacity: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 32, graph)
+    arg(host, 2, resource)
+    arg(host, 3, capacity)
+    return action(host, 4)
+
+pub func open_default_font(host: inout Host, atlas: Int, size: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 33, atlas)
+    arg(host, 2, 0)
+    arg(host, 3, size)
+    for i in 0..<6:
+        let font_id = send_string(host, 4, backend.font_path(i))
+        if font_id >= 0:
+            return font_id
+    return UNAVAILABLE
+
+pub func shape(
+    host: inout Host,
+    atlas: Int,
+    font: Int,
+    text: *const u8,
+    bytes: Int,
+    glyphs: *mut i32,
+    capacity: Int
+) -> Int
+uses io, link, mem, surface:
+    command(host, 34, atlas)
+    arg(host, 2, font)
+    arg(host, 3, 1)
+    unsafe:
+        return exchange(host, 4, text, bytes, glyphs as *mut u8, capacity * 4 * GLYPH_WORDS)
+
+pub func flush_atlas(host: inout Host, atlas: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 35, atlas)
+    return action(host, 2)

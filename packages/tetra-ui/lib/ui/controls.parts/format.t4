@@ -1,0 +1,47 @@
+module lib.ui.controls
+
+// Build, paint, and discard one label before reusing the work buffer.
+pub func format(canvas: borrow Canvas) -> Label:
+    return Label(ptr: canvas.format_space, length: 0)
+
+func push_byte(label: inout Label, byte: u8) -> void
+uses mem:
+    if label.length < FORMAT_BYTES:
+        unsafe:
+            if label.ptr as usize == 0usize:
+                return
+            let next = label.ptr.offset(label.length as isize)
+            next.write(byte)
+        label.length += 1
+
+pub func append(label: inout Label, value: borrow String) -> void
+uses mem:
+    if value.len > FORMAT_BYTES - label.length:
+        return
+    for byte in value:
+        push_byte(label, byte)
+
+pub func number(label: inout Label, value: Int) -> void
+uses mem:
+    var n = value as i64
+    if n < 0i64:
+        push_byte(label, 45u8)
+        n = -n
+    var place = 1i64
+    while place <= n / 10i64:
+        place *= 10i64
+    while place > 0i64:
+        push_byte(label, (48i64 + n / place % 10i64) as u8)
+        place /= 10i64
+
+pub func paint_label(
+    label: borrow Label,
+    canvas: inout Canvas,
+    window: inout host.Host,
+    x: f64,
+    y: f64,
+    color: u32
+) -> void
+uses io, link, mem, surface:
+    unsafe:
+        text_bytes(canvas, window, label.ptr as *const u8, label.length, x, y, color)

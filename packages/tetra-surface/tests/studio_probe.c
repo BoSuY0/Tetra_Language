@@ -1,0 +1,161 @@
+#define _DEFAULT_SOURCE
+#include <X11/Xlib.h>
+#include <X11/extensions/XTest.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static int number(const char *value) {
+    char *end;
+    long parsed = strtol(value, &end, 10);
+    if (end == value || *end || parsed < 0 || parsed > 10000000) exit(2);
+    return (int)parsed;
+}
+
+static int run(const char *limit, char **argv) {
+    int budget = number(limit);
+    pid_t pid = fork();
+    if (pid < 0) return 2;
+    if (!pid) {
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    struct rusage usage;
+    int status;
+    while (wait4(pid, &status, 0, &usage) < 0) {
+        if (errno != EINTR) return 2;
+    }
+    printf("Peak RSS: %ld KiB (limit: %d KiB)\n", usage.ru_maxrss, budget);
+    if (!WIFEXITED(status)) return 128 + WTERMSIG(status);
+    if (WEXITSTATUS(status)) return WEXITSTATUS(status);
+    return usage.ru_maxrss >= budget;
+}
+
+static unsigned pixel(const char *path, int x, int y) {
+    FILE *file = fopen(path, "rb");
+    if (!file) exit(2);
+    int w, h, max;
+    if (fscanf(file, "P6 %d %d %d", &w, &h, &max) != 3 ||
+        fgetc(file) != '\n' || w < 1 || h < 1 || max != 255 ||
+        x >= 920 || y >= 584)
+        exit(2);
+    long at = (long)(y * h / 584) * w + x * w / 920;
+    if (fseek(file, 3 * at, SEEK_CUR)) exit(2);
+    unsigned char rgb[3];
+    if (fread(rgb, 1, 3, file) != 3) exit(2);
+    fclose(file);
+    return (unsigned)rgb[0] << 16 | (unsigned)rgb[1] << 8 | rgb[2];
+}
+
+static int golden(int argc, char **argv) {
+    unsigned found = pixel(argv[2], number(argv[3]), number(argv[4]));
+    if (argc == 5) {
+        printf("%06x\n", found);
+        return 0;
+    }
+    unsigned want = (unsigned)strtoul(argv[5], NULL, 16);
+    int tolerance = number(argv[6]);
+    for (unsigned shift = 0; shift < 24; shift += 8) {
+        int have = (int)((found >> shift) & 255);
+        int expected = (int)((want >> shift) & 255);
+        if (abs(have - expected) > tolerance) {
+            fprintf(stderr, "%s (%s,%s): expected %06x ± %d, got %06x\n",
+                    argv[2], argv[3], argv[4], want, tolerance, found);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int difference(char **argv) {
+    int x = number(argv[4]), y = number(argv[5]);
+    unsigned a = pixel(argv[2], x, y), b = pixel(argv[3], x, y);
+    int minimum = number(argv[6]), distance = 0;
+    for (unsigned shift = 0; shift < 24; shift += 8)
+        distance += abs((int)((a >> shift) & 255) - (int)((b >> shift) & 255));
+    if (distance >= minimum) return 0;
+    fprintf(stderr, "(%d,%d): %06x to %06x changed by %d, expected at least %d\n",
+            x, y, a, b, distance, minimum);
+    return 1;
+}
+
+static Window nested_window(Display *d, Window root, XWindowAttributes *view) {
+    Window parent, root_out, *children = NULL;
+    unsigned count = 0;
+    if (!XQueryTree(d, root, &root_out, &parent, &children, &count)) return 0;
+    Window found = None;
+    for (unsigned i = 0; i < count; i++) {
+        XWindowAttributes a;
+        char *title = NULL;
+        if (!XGetWindowAttributes(d, children[i], &a) || a.map_state != IsViewable ||
+            a.width < 600 || a.height < 400)
+            continue;
+        XFetchName(d, children[i], &title);
+        if (title && strstr(title, "niri")) {
+            Window sub;
+            XTranslateCoordinates(d, children[i], root, 0, 0, &a.x, &a.y, &sub);
+            *view = a;
+            found = children[i];
+        }
+        if (title) XFree(title);
+        if (found) break;
+    }
+    if (children) XFree(children);
+    return found;
+}
+
+static void motion(Display *d, XWindowAttributes v, int x, int y, unsigned long delay) {
+    XTestFakeMotionEvent(d, DefaultScreen(d), v.x + x * v.width / 920,
+                         v.y + y * v.height / 584, delay);
+}
+
+static void key(Display *d, const char *name, Bool down) {
+    KeyCode code = XKeysymToKeycode(d, XStringToKeysym(name));
+    if (!code) exit(2);
+    XTestFakeKeyEvent(d, code, down, 35);
+}
+
+static int input(int argc, char **argv) {
+    Display *d = XOpenDisplay(NULL);
+    XWindowAttributes view;
+    if (!d) return 2;
+    Window window = nested_window(d, DefaultRootWindow(d), &view);
+    if (!window) return 2;
+    if (!strcmp(argv[1], "key") && (argc == 3 || argc == 4)) {
+        XSetInputFocus(d, window, RevertToPointerRoot, CurrentTime);
+        if (argc == 4) key(d, argv[3], True);
+        key(d, argv[2], True);
+        key(d, argv[2], False);
+        if (argc == 4) key(d, argv[3], False);
+    } else if (!strcmp(argv[1], "click") && argc == 5) {
+        int button = number(argv[4]);
+        motion(d, view, number(argv[2]), number(argv[3]), 0);
+        XTestFakeButtonEvent(d, (unsigned)button, True, 0);
+        XTestFakeButtonEvent(d, (unsigned)button, False, 32);
+    } else if (!strcmp(argv[1], "drag") && argc == 6) {
+        int x = number(argv[2]), y = number(argv[3]);
+        int dx = number(argv[4]) - x, dy = number(argv[5]) - y;
+        motion(d, view, x, y, 0);
+        XTestFakeButtonEvent(d, 1, True, 0);
+        for (int i = 1; i <= 8; i++) motion(d, view, x + dx * i / 8, y + dy * i / 8, 15);
+        XTestFakeButtonEvent(d, 1, False, 0);
+    } else {
+        XCloseDisplay(d);
+        return 2;
+    }
+    XSync(d, False);
+    XCloseDisplay(d);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc >= 4 && !strcmp(argv[1], "run")) return run(argv[2], argv + 3);
+    if ((argc == 5 || argc == 7) && !strcmp(argv[1], "pixel")) return golden(argc, argv);
+    if (argc == 7 && !strcmp(argv[1], "delta")) return difference(argv);
+    if (argc > 1) return input(argc, argv);
+    return 2;
+}

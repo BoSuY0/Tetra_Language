@@ -1,0 +1,181 @@
+module lib.platform.linux.runtime
+
+import lib.sys.linux as sys
+import lib.engine.text_view as text
+
+@cfg(target_os = "linux", target_arch = "x64")
+extern "C":
+    func tetra_surface_linux(
+        request: *const i32,
+        words: i32,
+        input: *const u8,
+        bytes: i32,
+        output: *mut u8,
+        capacity: i32
+    ) -> i32 uses io, link
+
+@cfg(target_os = "linux", target_arch = "x64")
+pub func dispatch(
+    request: *const i32,
+    words: Int,
+    src: *const u8,
+    size: Int,
+    dst: *mut u8,
+    capacity: Int
+) -> Int
+uses io, link, surface:
+    if core.surface_host_v2_abi_version() != 2:
+        return -3
+    unsafe:
+        return tetra_surface_linux(request, words, src, size, dst, capacity)
+
+// The browser provider can implement the same engine operations without a native ABI.
+@cfg(freestanding)
+pub func dispatch(
+    request: *const i32,
+    words: Int,
+    src: *const u8,
+    size: Int,
+    dst: *mut u8,
+    capacity: Int
+) -> Int
+uses io, link, surface:
+    return -3
+
+@cfg(target_os = "linux", target_arch = "x64")
+pub func resident_kib(buffer: *mut u8, capacity: Int) -> Int
+uses io, mem:
+    let path = "/proc/self/status\x00"
+    unsafe:
+        let fd = sys.openat(sys.AT_FDCWD as i64, path.ptr as *const u8, 0u64, 0u32)
+        if fd < 0i64:
+            return -1
+        let count = sys.read(fd, buffer, capacity as usize) as Int
+        sys.close(fd)
+        return rss_field(buffer, count)
+
+@cfg(freestanding)
+pub func resident_kib(buffer: *mut u8, capacity: Int) -> Int
+uses io, mem:
+    return -1
+
+func byte(data: *mut u8, at: Int) -> u8:
+    unsafe:
+        return __method.read(data.offset(at as isize))
+
+func rss_field(data: *mut u8, count: Int) -> Int
+uses mem:
+    if count < 0:
+        return -1
+    var at = 0
+    while at < count:
+        if at <= count - 6 &&
+           byte(data, at) == 86 &&
+           byte(data, at + 1) == 109 &&
+           byte(data, at + 2) == 82 &&
+           byte(data, at + 3) == 83 &&
+           byte(data, at + 4) == 83 &&
+           byte(data, at + 5) == 58:
+            at += 6
+            while at < count && (byte(data, at) == 9 || byte(data, at) == 32):
+                at += 1
+            let start = at
+            var sum = 0
+            while at < count && byte(data, at) >= 48 && byte(data, at) <= 57:
+                let digit = byte(data, at) as Int - 48
+                if sum > (2147483647 - digit) / 10:
+                    return -1
+                sum = 10 * sum + digit
+                at += 1
+            if at > start && at < count:
+                return sum
+            return -1
+        while at < count && byte(data, at) != 10:
+            at += 1
+        at += 1
+    return -1
+
+pub func backend_name(backend: Int) -> text.Text:
+    if backend == 1:
+        return text.view("Vulkan / Wayland")
+    if backend == 2:
+        return text.view("Vulkan / X11")
+    if backend == 3:
+        return text.view("Vulkan / offscreen")
+    return text.view("Unavailable")
+
+pub func font_path(candidate: Int) -> String:
+    if candidate == 0:
+        return "/usr/share/fonts/noto/NotoSans-Regular.ttf"
+    if candidate == 1:
+        return "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"
+    if candidate == 2:
+        return "/usr/share/fonts/TTF/DejaVuSans.ttf"
+    if candidate == 3:
+        return "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    if candidate == 4:
+        return "/usr/share/fonts/liberation/LiberationSans-Regular.ttf"
+    if candidate == 5:
+        return "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"
+    return ""
+
+// Normalize non-text keys. Printable Latin shortcuts keep their ASCII values.
+pub func key(symbol: Int, scan: Int, modifiers: Int) -> Int:
+    if symbol >= 65 && symbol <= 90:
+        return symbol + 32
+    if symbol < 128:
+        return symbol
+    if modifiers & 2 != 0:
+        // Keep the standard editing shortcuts available in non-Latin layouts.
+        if scan == 30:
+            return 97
+        if scan == 46:
+            return 99
+        if scan == 47:
+            return 118
+        if scan == 45:
+            return 120
+        if scan == 16:
+            return 113
+    return match symbol:
+    case 0xff08:
+        8
+    case 0xff09:
+        9
+    case 0xff0d:
+        13
+    case 0xff1b:
+        27
+    case 0xffff:
+        127
+    case 0xff50:
+        256
+    case 0xff51:
+        257
+    case 0xff52:
+        258
+    case 0xff53:
+        259
+    case 0xff54:
+        260
+    case 0xff57:
+        261
+    case _:
+        0
+
+pub func button(code: Int) -> Int:
+    if code == 272:
+        return 1
+    if code == 273:
+        return 2
+    if code == 274:
+        return 3
+    return 0
+
+pub func scroll(delta: Int, unit: Int, source: Int) -> f64:
+    // A wheel also reports continuous units on Wayland. Use its detents once.
+    if unit == 1:
+        return delta as f64 * 42.0 / 120.0
+    if source == 0 || source == 3:
+        return 0.0
+    return delta as f64 / 256.0

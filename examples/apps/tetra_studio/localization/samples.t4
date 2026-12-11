@@ -1,0 +1,11 @@
+module localization.samples
+
+import lib.ui.editor as editor
+
+pub func text_input(entry: inout editor.Editor, buffer: inout []u8) -> void
+uses mem:
+    editor.seed(entry, buffer, "Привіт, Україно! / Hello")
+
+pub func rich_text(entry: inout editor.Editor, buffer: inout []u8) -> void
+uses mem:
+    editor.seed(entry, buffer, "**Україна** / Hello, `Tetra`!")

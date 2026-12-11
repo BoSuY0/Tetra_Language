@@ -1,0 +1,140 @@
+module main
+
+func stat(canvas: inout ui.Canvas, window: inout host.Host, x: f64, key: borrow String) -> void
+uses io, link, mem, surface:
+    let p = canvas.palette
+    draw.fill(canvas.batch, r(x - 10.0, 25.0, 1.0, 28.0), p.line)
+    unsafe:
+        ui.text_bytes(canvas, window, key.ptr as *const u8, key.len, x, 34.0, p.muted)
+
+func header(canvas: inout ui.Canvas, window: inout host.Host) -> void
+uses alloc, io, link, mem, surface:
+    let p = canvas.palette
+    draw.fill(canvas.batch, r(0.0, 0.0, 920.0, 81.0), p.panel)
+    draw.fill(canvas.batch, r(0.0, 80.0, 920.0, 1.0), p.line)
+    draw.fill(canvas.batch, r(24.0, 20.0, 42.0, 42.0), p.accent, 13.0)
+    draw.fill(canvas.batch, r(33.0, 31.0, 24.0, 5.0), p.accent_ink, 2.0)
+    draw.fill(canvas.batch, r(42.0, 35.0, 6.0, 17.0), p.accent_ink, 2.0)
+    ui.text(canvas, window, "Tetra Studio", 80.0, 44.0, p.ink, heading: true)
+    ui.text(canvas, window, "INTERFACE WORKBENCH", 81.0, 64.0, p.muted)
+    let telemetry = host.telemetry(window)
+    let tenths = (telemetry.frametime_ms * 10.0) as Int
+    let kib = telemetry.rss_kib
+    stat(canvas, window, 465.0, "FPS")
+    var label = ui.format(canvas)
+    ui.number(label, telemetry.fps as Int)
+    ui.paint_label(label, canvas, window, 465.0, 56.0, p.ink)
+    stat(canvas, window, 549.0, "FRAME")
+    label = ui.format(canvas)
+    ui.number(label, tenths / 10)
+    ui.append(label, ".")
+    ui.number(label, tenths % 10)
+    ui.append(label, " ms")
+    ui.paint_label(label, canvas, window, 549.0, 56.0, p.ink)
+    stat(canvas, window, 646.0, "RSS")
+    if kib >= 0:
+        label = ui.format(canvas)
+        ui.number(label, kib)
+        ui.append(label, " KiB")
+        ui.paint_label(label, canvas, window, 646.0, 56.0, p.ink)
+    else:
+        ui.text(canvas, window, "Unavailable", 646.0, 56.0, p.ink)
+    stat(canvas, window, 755.0, "RENDER BACKEND")
+    ui.caption_text(canvas, window, telemetry.backend_name, 755.0, 56.0, p.ink)
+
+func tab_label(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("01   Controls")
+    case 1:
+        ui.caption("02   Layouts")
+    case 2:
+        ui.caption("03   Motion")
+    case _:
+        ui.caption("04   Liquid Glass")
+
+func theme_label(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Light")
+    case 1:
+        ui.caption("Dark")
+    case _:
+        ui.caption("Glass")
+
+func tabs(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
+uses io, link, mem, surface:
+    let p = canvas.palette
+    for i in 0..<4:
+        let box = r(24.0 + i as f64 * 145.0, 90.0, 137.0, 33.0)
+        ui.caption_button(canvas, window, box, TAB + i, tab_label(i), ui.GHOST, s.tab == i)
+    draw.fill(
+        canvas.batch,
+        r(32.0 + s.indicator.position * 145.0, 126.0, 121.0, 2.0),
+        p.accent,
+        1.0
+    )
+    draw.fill(canvas.batch, r(681.0, 90.0, 215.0, 34.0), p.panel, 9.0)
+    for j in 0..<3:
+        let b = r(684.0 + j as f64 * 70.0, 93.0, 67.0, 28.0)
+        ui.caption_button(canvas, window, b, THEME + j, theme_label(j), ui.GHOST, s.theme == j)
+
+func heading(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    title: borrow String,
+    detail: borrow String
+) -> void
+uses io, link, mem, surface:
+    let p = canvas.palette
+    unsafe:
+        ui.text_bytes(
+            canvas,
+            window,
+            title.ptr as *const u8,
+            title.len,
+            24.0,
+            169.0,
+            p.ink,
+            heading: true
+        )
+        ui.text_bytes(canvas, window, detail.ptr as *const u8, detail.len, 25.0, 192.0, p.muted)
+
+func frame(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    s: inout Studio,
+    line: borrow []u8,
+    source: borrow []u8
+) -> void
+uses alloc, io, link, mem, surface:
+    ui.reset(canvas, s.theme)
+    canvas.hover_amount = s.hover.position
+    canvas.press_amount = s.press.position
+    header(canvas, window)
+    tabs(canvas, window, s)
+    if s.tab == 0:
+        paint_controls(canvas, window, s, line, source)
+    else if s.tab == 1:
+        paint_blocks(canvas, window, s)
+    else if s.tab == 2:
+        paint_lab(canvas, window, s.lab)
+    else:
+        paint_glass(canvas, window, s.optics)
+    let p = canvas.palette
+    draw.fill(canvas.batch, r(24.0, 540.0, 872.0, 1.0), p.line)
+    ui.text(canvas, window, "TETRA SURFACE  /  UI KIT", 24.0, 568.0, p.muted)
+    ui.text(
+        canvas,
+        window,
+        "Tab to focus  •  Enter to activate  •  Esc to close",
+        278.0,
+        568.0,
+        p.muted
+    )
+    if s.reduced:
+        ui.button(canvas, window, r(772.0, 548.0, 124.0, 30.0), REDUCED, "Motion: Off", ui.GHOST)
+    else:
+        ui.button(canvas, window, r(772.0, 548.0, 124.0, 30.0), REDUCED, "Motion: On", ui.GHOST)
+    if s.tab == 1:
+        block_overlays(canvas, window, s)

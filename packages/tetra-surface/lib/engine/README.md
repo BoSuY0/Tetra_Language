@@ -1,8 +1,8 @@
 # Surface engine core
 
-These pure Tetra modules provide rendering, scene, geometry, and text primitives. They have no
-window, graphics API, widget, font, or document-format dependency. Scene and layout coordinates
-use the caller's units. Text uses integer subpixel units.
+These Tetra modules provide rendering, scene, geometry, and text primitives. The core
+algorithms do not depend on a window or graphics API. Scene and layout coordinates use
+the caller's units. Text uses integer subpixel units.
 
 - `lib.engine.target_caps` describes a device and declares `RenderTargetMaterializer`. A backend
   allocates a texture from its descriptor and returns an opaque handle. The caller owns a
@@ -26,6 +26,17 @@ use the caller's units. Text uses integer subpixel units.
   A hard break has no advance. Soft wraps have upstream and downstream caret positions, and
   colocated carets have a deterministic hit rule. Glyph metrics measure visual runs supplied by
   the caller. Shaping and bidirectional reordering are outside this module.
+- `lib.engine.host` opens a window, reads input, loads a graph, and presents frames.
+  Keep the caller's aligned work buffer alive and exclusive until the host closes.
+  The host owns graph and atlas handles. Input text views expire at the next event.
+  Call `presented` after a successful submission. `telemetry` reports FPS over a
+  half-second interval, the latest frame interval in ms, resident KiB, and the
+  active backend name. The Linux provider reads resident memory. An unavailable
+  reading is -1 KiB.
+- `lib.engine.draw_batch` clips and packs rounded shapes and shaped text in one
+  bounded vertex stream. Keep its work buffer alive until the last frame has
+  used it. The host copies the stream on submission. The batch reports overflow
+  instead of growing the buffer.
 
 Run the native tests, the 100,000-item demo, and the pinned Unicode 17 grapheme corpus:
 

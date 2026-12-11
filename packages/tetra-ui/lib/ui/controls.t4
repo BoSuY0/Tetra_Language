@@ -1,0 +1,327 @@
+// Interactive controls for an immediate paint frame. The caller keeps the model.
+module lib.ui.controls
+
+import lib.engine.draw_batch as draw
+import lib.engine.geometry as geom
+import lib.engine.host as host
+import lib.engine.text_view as engine_text
+import lib.core.math.real as real
+
+pub typealias Caption = engine_text.Text
+
+pub struct Palette:
+    pub base: u32
+    pub panel: u32
+    pub raise: u32
+    pub line: u32
+    pub ink: u32
+    pub muted: u32
+    pub accent: u32
+    pub accent_ink: u32
+    pub soft: u32
+    pub danger: u32
+    pub good: u32
+
+pub struct Canvas:
+    pub batch: draw.Batch
+    pub palette: Palette
+    pub hover: Int
+    pub press: Int
+    pub focus: Int
+    pub hover_amount: f64
+    pub press_amount: f64
+    regions: *mut f64
+    format_space: *mut u8
+    count: Int
+
+pub struct Label:
+    ptr: *mut u8
+    length: Int
+
+pub const LIGHT: Int = 0
+pub const DARK: Int = 1
+pub const GLASS: Int = 2
+pub const PRIMARY: Int = 1
+pub const SECONDARY: Int = 2
+pub const GHOST: Int = 3
+pub const DANGER: Int = 4
+pub const ICON: Int = 5
+pub const PILL: Int = 6
+pub const SEGMENT: Int = 7
+pub const FLOATING: Int = 8
+pub const SWITCH: Int = 1
+pub const CHECKBOX: Int = 2
+pub const RADIO: Int = 3
+const MAX_REGIONS: Int = 96
+const FIELDS: Int = 5
+const HIT_BYTES: Int = MAX_REGIONS * FIELDS * 8
+const FORMAT_BYTES: Int = 128
+pub const REGION_BYTES: Int = HIT_BYTES + FORMAT_BYTES
+
+pub func colors(theme: Int) -> Palette:
+    if theme == LIGHT:
+        return Palette(
+            base: 0xf1eff7ffu32,
+            panel: 0xfbfbffffu32,
+            raise: 0xe8e6f2ffu32,
+            line: 0xd4cedeffu32,
+            ink: 0x23213affu32,
+            muted: 0x625c75ffu32,
+            accent: 0x5b46b7ffu32,
+            accent_ink: 0xffffffffu32,
+            soft: 0xe3d9fcffu32,
+            danger: 0xa32b4effu32,
+            good: 0x117466ffu32,
+        )
+    if theme == GLASS:
+        return Palette(
+            base: 0x191b34ffu32,
+            panel: 0x181a30cau32,
+            raise: 0x7266a642u32,
+            line: 0xad9ac960u32,
+            ink: 0xf3f0ffffu32,
+            muted: 0xc1b8d8ffu32,
+            accent: 0xbeb2fdffu32,
+            accent_ink: 0x241b49ffu32,
+            soft: 0x6b55a8bcu32,
+            danger: 0xa03561ffu32,
+            good: 0x89edcfffu32,
+        )
+    return Palette(
+        base: 0x131520ffu32,
+        panel: 0x1c1e2dffu32,
+        raise: 0x282a3cffu32,
+        line: 0x3b3d55ffu32,
+        ink: 0xefeffbffu32,
+        muted: 0xadafcbffu32,
+        accent: 0xb6aaffffu32,
+        accent_ink: 0x21183effu32,
+        soft: 0x393354ffu32,
+        danger: 0xa83450ffu32,
+        good: 0x81e1c6ffu32,
+    )
+
+// The caller keeps both work buffers alive. The region table is valid until reset.
+pub func attach(vertices: inout []u8, regions: inout []u8, width: Int, height: Int) -> Canvas
+uses mem:
+    unsafe:
+        var base = 0usize as *mut f64
+        var format_space = 0usize as *mut u8
+        if regions.len >= REGION_BYTES && regions.ptr as usize & 7usize == 0usize:
+            base = regions.ptr as *mut f64
+            format_space = __method.offset(base as *mut u8, HIT_BYTES as isize)
+        return Canvas(
+            batch: draw.attach(vertices, width, height),
+            palette: colors(DARK),
+            hover: 0,
+            press: 0,
+            focus: 0,
+            hover_amount: 0.0,
+            press_amount: 0.0,
+            count: 0,
+            regions: base,
+            format_space: format_space,
+        )
+
+pub func clear_regions(canvas: inout Canvas) -> void
+uses mem:
+    canvas.count = 0
+
+pub func reset(canvas: inout Canvas, theme: Int) -> void
+uses mem:
+    draw.reset(canvas.batch)
+    clear_regions(canvas)
+    canvas.palette = colors(theme)
+
+pub func target(canvas: inout Canvas, id: Int, rect: geom.Rect) -> void
+uses mem:
+    let box = draw.intersect(canvas.batch.clip, rect)
+    if id <= 0 || canvas.count >= MAX_REGIONS || box.width <= 0.0 || box.height <= 0.0:
+        return
+    unsafe:
+        if canvas.regions as usize == 0usize:
+            return
+        let row = canvas.regions.offset((canvas.count * FIELDS) as isize)
+        row.write(id as f64)
+        __method.write(row.offset(1isize), box.x)
+        __method.write(row.offset(2isize), box.y)
+        __method.write(row.offset(3isize), box.width)
+        __method.write(row.offset(4isize), box.height)
+    canvas.count += 1
+
+func field(canvas: borrow Canvas, i: Int, offset: Int) -> f64:
+    unsafe:
+        return __method.read(canvas.regions.offset((i * FIELDS + offset) as isize))
+
+pub func hit(canvas: borrow Canvas, x: f64, y: f64) -> Int:
+    var i = canvas.count
+    while i > 0:
+        i -= 1
+        let box = geom.rect(
+            field(canvas, i, 1),
+            field(canvas, i, 2),
+            field(canvas, i, 3),
+            field(canvas, i, 4)
+        )
+        if draw.contains(box, x, y):
+            return field(canvas, i, 0) as Int
+    return 0
+
+pub func bounds(canvas: borrow Canvas, id: Int) -> geom.Rect:
+    for i in 0..<canvas.count:
+        if field(canvas, i, 0) as Int == id:
+            return geom.rect(
+                field(canvas, i, 1),
+                field(canvas, i, 2),
+                field(canvas, i, 3),
+                field(canvas, i, 4)
+            )
+    return geom.rect(0.0, 0.0, 0.0, 0.0)
+
+pub func next(canvas: borrow Canvas, id: Int, reverse: Bool) -> Int:
+    if canvas.count == 0:
+        return 0
+    for i in 0..<canvas.count:
+        if field(canvas, i, 0) as Int == id:
+            if reverse:
+                return field(canvas, (i + canvas.count - 1) % canvas.count, 0) as Int
+            return field(canvas, (i + 1) % canvas.count, 0) as Int
+    if reverse:
+        return field(canvas, canvas.count - 1, 0) as Int
+    return field(canvas, 0, 0) as Int
+
+pub func inset(box: geom.Rect, n: f64) -> geom.Rect:
+    return geom.rect(
+        box.x + n,
+        box.y + n,
+        geom.max(0.0, box.width - n * 2.0),
+        geom.max(0.0, box.height - n * 2.0)
+    )
+
+pub func panel(canvas: inout Canvas, box: geom.Rect, radius: f64 = 16.0) -> void
+uses mem:
+    draw.fill(canvas.batch, box, canvas.palette.line, radius)
+    draw.fill(canvas.batch, inset(box, 1.0), canvas.palette.panel, radius - 1.0)
+
+pub func text(
+    canvas: inout Canvas,
+    window: inout host.Host,
+    label: borrow String,
+    x: f64,
+    y: f64,
+    color: u32,
+    heading: Bool = false
+) -> void
+uses io, link, mem, surface:
+    unsafe:
+        text_bytes(canvas, window, label.ptr as *const u8, label.len, x, y, color, heading)
+
+pub func text_bytes(
+    canvas: inout Canvas,
+    window: inout host.Host,
+    data: *const u8,
+    size: Int,
+    x: f64,
+    y: f64,
+    color: u32,
+    heading: Bool = false
+) -> void
+uses io, link, mem, surface:
+    let count = draw.shape_bytes(canvas.batch, window, data, size, heading)
+    draw.paint_run(canvas.batch, count, x, y, color)
+
+// Use this view only while the original string is alive. Literals are static.
+pub func caption(text: borrow String) -> Caption:
+    unsafe:
+        return Caption(bytes: text.ptr as *const u8, size: text.len)
+
+pub func caption_text(
+    canvas: inout Canvas,
+    window: inout host.Host,
+    label: Caption,
+    x: f64,
+    y: f64,
+    color: u32
+) -> void
+uses io, link, mem, surface:
+    text_bytes(canvas, window, label.bytes, label.size, x, y, color)
+
+func scaled(box: geom.Rect, factor: f64) -> geom.Rect:
+    let w = box.width * factor
+    let h = box.height * factor
+    return geom.rect(box.x + (box.width - w) * 0.5, box.y + (box.height - h) * 0.5, w, h)
+
+pub func button(
+    canvas: inout Canvas,
+    window: inout host.Host,
+    box: geom.Rect,
+    id: Int,
+    label: borrow String,
+    kind: Int = SECONDARY,
+    selected: Bool = false
+) -> void
+uses io, link, mem, surface:
+    unsafe:
+        let value = Caption(bytes: label.ptr as *const u8, size: label.len)
+        caption_button(canvas, window, box, id, value, kind, selected)
+
+pub func caption_button(
+    canvas: inout Canvas,
+    window: inout host.Host,
+    box: geom.Rect,
+    id: Int,
+    label: Caption,
+    kind: Int = SECONDARY,
+    selected: Bool = false
+) -> void
+uses io, link, mem, surface:
+    target(canvas, id, box)
+    var size = 1.0
+    if id == canvas.hover:
+        size += canvas.hover_amount * 0.035
+    if id == canvas.press:
+        size -= canvas.press_amount * 0.064
+    let b = scaled(box, size)
+    let p = canvas.palette
+    var radius = 8.0
+    var color = p.raise
+    var ink = p.ink
+    if kind == PRIMARY || kind == FLOATING:
+        color = p.accent
+        ink = p.accent_ink
+    else if kind == PILL || selected:
+        color = p.soft
+    else if kind == DANGER:
+        color = p.danger
+        ink = 0xffffffffu32
+    else if kind == GHOST:
+        color = 0u32
+        if id == canvas.hover:
+            color = p.soft
+    if kind == PILL || kind == FLOATING:
+        radius = b.height * 0.5
+    if canvas.focus == id:
+        draw.fill(canvas.batch, inset(b, -2.0), p.accent, radius + 2.0)
+        if kind == GHOST || kind == PRIMARY || kind == FLOATING:
+            draw.fill(canvas.batch, inset(b, -1.0), p.panel, radius + 1.0)
+    draw.fill(canvas.batch, b, color, radius)
+    let count = draw.shape_bytes(canvas.batch, window, label.bytes, label.size)
+    let width = draw.advance(canvas.batch, count)
+    draw.paint_run(
+        canvas.batch,
+        count,
+        b.x + (b.width - width) * 0.5,
+        b.y + b.height * 0.5 + 5.0,
+        ink
+    )
+
+pub func row(box: geom.Rect, index: Int, count: Int, gap: f64) -> geom.Rect:
+    let w = (box.width - (count - 1) as f64 * gap) / count as f64
+    return geom.rect(box.x + index as f64 * (w + gap), box.y, w, box.height)
+
+pub func stack(box: geom.Rect, index: Int, count: Int, gap: f64) -> geom.Rect:
+    let h = (box.height - (count - 1) as f64 * gap) / count as f64
+    return geom.rect(box.x, box.y + index as f64 * (h + gap), box.width, h)
+
+pub func grid(box: geom.Rect, index: Int, columns: Int, rows: Int, gap: f64) -> geom.Rect:
+    return row(stack(box, index / columns, rows, gap), index % columns, columns, gap)

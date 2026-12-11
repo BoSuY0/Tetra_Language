@@ -1,9 +1,9 @@
 # Tetra UI
 
-Tetra UI is a userland Eco package for declarative views and messenger features. It imports
-the Surface engine's pure layout, render graph, spatial index, and text metrics modules.
-The local `surface-engine` capsule points to those sources without pulling in Surface's
-Vulkan, XCB, or window code. Keep the two packages in their relative positions in a checkout.
+Tetra UI is a userland Eco package for declarative views, interactive controls, and messenger
+features. It depends on Tetra Surface. Use the layout, render graph, spatial index, and text
+modules without opening a window. Use the engine host and `compositor` to paint a window.
+Keep the two packages in their relative positions in a checkout.
 
 ## Frames and input
 
@@ -45,15 +45,31 @@ replacement and carries the next revision for the frame.
 
 ## Liquid Glass
 
+`lib.ui.compositor` runs the pure Tetra shaders in `liquid_glass.t4`. It uploads a
+color texture and glyph atlas, renders the scene offscreen, captures it, and runs
+two downsample and two upsample passes. The render graph reuses the half-size
+target. The composite uses the original scene, the blur, and a premultiplied UI
+layer. It applies refraction, color dispersion, and Fresnel rim light inside a
+rounded signed-distance shape. A second shape can join it with a smooth minimum.
+
+The package includes the compiled shader bytes. To regenerate them, bootstrap
+`./tetra` and run `bash packages/tetra-ui/shaders/rebuild.sh` with SPIRV-Tools.
+The script joins the shader compiler's separate image and sampler descriptors
+into the pairs that the Surface graph executor expects. Use `--check` to verify
+the bundled bytes without changing them.
+Keep the shader annotations when editing these files. The current `tetra fmt`
+does not preserve them.
+
 `liquid_glass.build` imports a scene texture with `BACKDROP` usage. It plans a capture,
 Dual-Kawase downsample and upsample passes, and a composite. The composite keeps the original
 capture and the filtered source live until it writes the present target. Follow `plan` in
 engine pass order. `stage_at` gives resource IDs; `shader_for` maps each stage to a shader key.
 Set any of the four keys with `shaders`, or replace its implementation in the host.
 
-The reference `shaders/glass.frag` uses a full-screen triangle, normalized UVs, and linear
-clamp-to-edge sampling. Specialization constant 0 selects capture, downsample, upsample, or
-composite (values 0–3). Bind the stage source at 0 and the capture at 1 for the composite.
+The separate GLSL reference `shaders/glass.frag` uses a full-screen triangle, normalized UVs,
+and linear clamp-to-edge sampling. Specialization constant 0 selects capture, downsample,
+upsample, or composite (values 0–3). For the composite, bind the stage source at 0 and
+the capture at 1.
 For stages that do not use the capture, bind a compatible dummy texture at 1 if required.
 Binding 2 holds five `vec4` uniforms in this order:
 

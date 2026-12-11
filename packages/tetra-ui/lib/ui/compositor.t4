@@ -1,0 +1,199 @@
+// Compose a lit scene, Liquid Glass and a premultiplied foreground batch.
+module lib.ui.compositor
+
+import lib.engine.draw_batch as draw
+import lib.engine.geometry as geom
+import lib.engine.host as host
+import lib.engine.render_graph as graph
+import lib.engine.target_caps as target
+import lib.ui.liquid_glass as glass
+import lib.ui.shader_assets as shaders
+
+pub struct View:
+    pub bounds: geom.Rect
+    pub first: glass.Shape
+    pub second: glass.Shape
+    pub material: glass.Material
+    pub time: f64
+    pub intensity: f64
+    pub color: u32
+
+pub struct Renderer:
+    pub handle: Int
+    width: Int
+    height: Int
+    scene: Int
+    capture: Int
+    down_half: Int
+    down_quarter: Int
+    up_half: Int
+    up_full: Int
+    overlay: Int
+    composite: Int
+    uploaded: Bool
+
+const FONT_ATLAS: Int = 0
+const SWATCH: Int = 1
+const SCENE: Int = 2
+const CAPTURE: Int = 3
+const HALF: Int = 4
+const QUARTER: Int = 5
+const RETURN_HALF: Int = 6
+const FILTERED: Int = 7
+const OVERLAY: Int = 8
+const PRESENT: Int = 9
+const SWATCH_SIZE: Int = 48
+pub const PUSH_BYTES: Int = 96
+
+func texture(w: Int, h: Int, usage: Int) -> target.TextureDesc:
+    return target.TextureDesc(width: w, height: h, format: target.RGBA8, samples: 1, usage: usage)
+
+func edge(
+    accesses: inout graph.Accesses,
+    bindings: inout []i32,
+    row: Int,
+    pass: Int,
+    resource: Int,
+    kind: Int,
+    binding: Int = 0
+) -> void
+uses mem:
+    graph.set_access(accesses, row, graph.Access(pass_id: pass, resource_id: resource, kind: kind))
+    bindings[row] = binding
+
+func packet(w: Int, h: Int, order: inout []i32) -> []i32
+uses alloc, mem:
+    var r = graph.new_resources(10)
+    let sample = target.COLOR | target.SAMPLE
+    let capture = sample | target.BACKDROP
+    let hw = (w + 1) / 2
+    let hh = (h + 1) / 2
+    graph.set_resource(
+        r,
+        FONT_ATLAS,
+        texture(draw.ATLAS_WIDTH, draw.ATLAS_HEIGHT, target.SAMPLE),
+        true
+    )
+    graph.set_resource(r, SWATCH, texture(SWATCH_SIZE, SWATCH_SIZE, target.SAMPLE), true)
+    graph.set_resource(r, SCENE, texture(w, h, capture), false)
+    graph.set_resource(r, CAPTURE, texture(w, h, capture), false)
+    graph.set_resource(r, HALF, texture(hw, hh, sample), false)
+    graph.set_resource(r, QUARTER, texture((hw + 1) / 2, (hh + 1) / 2, sample), false)
+    graph.set_resource(r, RETURN_HALF, texture(hw, hh, sample), false)
+    graph.set_resource(r, FILTERED, texture(w, h, sample), false)
+    graph.set_resource(r, OVERLAY, texture(w, h, sample), false)
+    graph.set_resource(r, PRESENT, texture(w, h, target.COLOR), false)
+    var a = graph.new_accesses(18)
+    var b = core.make_i32(18)
+    edge(a, b, 0, 0, SWATCH, graph.READ_SAMPLE)
+    edge(a, b, 1, 0, SCENE, graph.WRITE_COLOR)
+    edge(a, b, 2, 1, SCENE, graph.READ_BACKDROP)
+    edge(a, b, 3, 1, CAPTURE, graph.WRITE_COLOR)
+    edge(a, b, 4, 2, CAPTURE, graph.READ_SAMPLE)
+    edge(a, b, 5, 2, HALF, graph.WRITE_COLOR)
+    edge(a, b, 6, 3, HALF, graph.READ_SAMPLE)
+    edge(a, b, 7, 3, QUARTER, graph.WRITE_COLOR)
+    edge(a, b, 8, 4, QUARTER, graph.READ_SAMPLE)
+    edge(a, b, 9, 4, RETURN_HALF, graph.WRITE_COLOR)
+    edge(a, b, 10, 5, RETURN_HALF, graph.READ_SAMPLE)
+    edge(a, b, 11, 5, FILTERED, graph.WRITE_COLOR)
+    edge(a, b, 12, 6, FONT_ATLAS, graph.READ_SAMPLE)
+    edge(a, b, 13, 6, OVERLAY, graph.WRITE_COLOR)
+    edge(a, b, 14, 7, FILTERED, graph.READ_SAMPLE)
+    edge(a, b, 15, 7, CAPTURE, graph.READ_BACKDROP, 1)
+    edge(a, b, 16, 7, OVERLAY, graph.READ_SAMPLE, 2)
+    edge(a, b, 17, 7, PRESENT, graph.WRITE_COLOR)
+    let plan = graph.compile(8, r, a, PRESENT)
+    if plan.status != graph.OK ||
+       plan.order_count != 8 ||
+       graph.lifetime(plan, HALF).slot != graph.lifetime(plan, RETURN_HALF).slot:
+        return core.make_i32(0)
+    for i in 0..<8:
+        order[graph.pass_at(plan, i)] = i
+    return graph.host_packet(plan, r, a, b, PRESENT)
+
+func screen_pass(
+    renderer: inout host.Host,
+    id: Int,
+    pass: Int,
+    fragment: borrow []u8,
+    entry: borrow String,
+    vertex: borrow []u8,
+    size: Int
+) -> Bool
+uses io, link, mem, surface:
+    return host.install_shader(renderer, id, pass, host.VERTEX, 10, vertex) == host.OK &&
+        host.install_shader(renderer, id, pass, host.FRAGMENT, entry.len, fragment) == host.OK &&
+        host.draw_pass(renderer, id, pass, 3, push_bytes: size) == host.OK &&
+        host.linear(renderer, id, pass, 0) == host.OK
+
+func setup(renderer: inout host.Host, id: Int, order: borrow []i32) -> Int
+uses alloc, io, link, mem, surface:
+    let vertex = shaders.fullscreen()
+    let light = shaders.light_field()
+    let copy = shaders.capture()
+    let down = shaders.downsample()
+    let up = shaders.upsample()
+    let finish = shaders.composite()
+    let ui_vert = shaders.batch_vertex()
+    let ui_frag = shaders.batch_pixel()
+    if !screen_pass(renderer, id, order[0], light, "light_field", vertex, 48) ||
+       !screen_pass(renderer, id, order[1], copy, "capture", vertex, 16) ||
+       !screen_pass(renderer, id, order[2], down, "downsample", vertex, 20) ||
+       !screen_pass(renderer, id, order[3], down, "downsample", vertex, 20) ||
+       !screen_pass(renderer, id, order[4], up, "upsample", vertex, 20) ||
+       !screen_pass(renderer, id, order[5], up, "upsample", vertex, 20) ||
+       !screen_pass(renderer, id, order[7], finish, "composite", vertex, PUSH_BYTES) ||
+       host.linear(renderer, id, order[7], 1) != host.OK:
+        return host.DEVICE_ERROR
+    let overlay = order[6]
+    if host.install_shader(renderer, id, overlay, host.VERTEX, 12, ui_vert) != host.OK ||
+       host.install_shader(renderer, id, overlay, host.FRAGMENT, 11, ui_frag) != host.OK:
+        return host.DEVICE_ERROR
+    var attrs = core.make_i32(12)
+    attrs[1] = 2
+    attrs[3] = 1
+    attrs[4] = 2
+    attrs[5] = 8
+    attrs[6] = 2
+    attrs[7] = 4
+    attrs[8] = 16
+    attrs[9] = 3
+    attrs[10] = 4
+    attrs[11] = 32
+    if host.vertex_layout(renderer, id, overlay, draw.STRIDE, attrs) != host.OK ||
+       host.draw_pass(renderer, id, overlay, draw.VERTICES, flags: host.BLEND) != host.OK:
+        return host.INVALID
+    return host.seal(renderer, id)
+
+pub func open(renderer: inout host.Host, batch: inout draw.Batch) -> Renderer
+uses alloc, io, link, mem, surface:
+    var order = core.make_i32(8)
+    let data = packet(batch.width, batch.height, order)
+    // The initial atlas upload and vertex data share one frame buffer.
+    let bytes = draw.VERTEX_BYTES + draw.ATLAS_WIDTH * draw.ATLAS_HEIGHT * 4 + 65536
+    var id = host.install_graph(renderer, data, bytes)
+    if id > 0:
+        let result = setup(renderer, id, order)
+        if result == host.OK:
+            batch.atlas = host.new_atlas(renderer, id, FONT_ATLAS, 512)
+            if batch.atlas > 0:
+                batch.body = host.open_default_font(renderer, batch.atlas, 14)
+                batch.title = host.open_default_font(renderer, batch.atlas, 26)
+        if result != host.OK || batch.atlas <= 0 || batch.body < 0 || batch.title < 0:
+            host.release(renderer, id)
+            id = host.UNAVAILABLE
+    return Renderer(
+        handle: id,
+        width: batch.width,
+        height: batch.height,
+        scene: order[0],
+        capture: order[1],
+        down_half: order[2],
+        down_quarter: order[3],
+        up_half: order[4],
+        up_full: order[5],
+        overlay: order[6],
+        composite: order[7],
+        uploaded: false,
+    )

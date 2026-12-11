@@ -1,0 +1,221 @@
+module main
+
+func choose_tab(s: inout Studio, canvas: inout ui.Canvas, tab: Int) -> void
+uses mem:
+    if tab != s.tab:
+        s.tab = tab
+        s.controls.select_open = false
+        s.blocks.menu = false
+        s.blocks.modal = false
+        s.pointer.drag = 0
+        s.paste_target = 0
+        canvas.focus = TAB + tab
+        motion.retarget(s.indicator, tab as f64)
+
+func show_menu(s: inout Studio, canvas: inout ui.Canvas, x: f64, y: f64) -> void
+uses mem:
+    s.blocks.menu = true
+    s.blocks.menu_x = real.clamp_f64(x, 30.0, 716.0)
+    s.blocks.menu_y = real.clamp_f64(y, 208.0, 409.0)
+    canvas.focus = MENU_START
+
+func activate(s: inout Studio, canvas: inout ui.Canvas, id: Int, y: f64) -> void
+uses mem:
+    if s.blocks.modal && s.tab == 1:
+        if id == MODAL_ACCEPT || id == MODAL_CLOSE:
+            s.blocks.modal = false
+            canvas.focus = DIALOG
+            if id == MODAL_ACCEPT:
+                s.blocks.toast = 2.7
+                s.blocks.notice = 1
+        return
+    if s.blocks.menu:
+        s.blocks.menu = false
+        if id >= MENU_START && id <= MENU_CLOSE:
+            canvas.focus = MENU
+            if id != MENU_CLOSE:
+                var where = 0.0
+                s.blocks.notice = 2
+                if id == MENU_END:
+                    where = scroll_max(s.blocks)
+                    s.blocks.notice = 3
+                s.blocks.scroll = motion.scroll(where)
+                s.blocks.toast = 2.7
+            return
+        if id == 0:
+            return
+    if id >= TAB && id < TAB + 4:
+        choose_tab(s, canvas, id - TAB)
+    else if id >= THEME && id < THEME + 3:
+        s.theme = id - THEME
+    else if id == REDUCED:
+        s.reduced = !s.reduced
+        if s.reduced:
+            s.blocks.scroll.velocity = 0.0
+    else if s.tab == 0:
+        control_action(s, canvas, id)
+    else if s.tab == 1:
+        layout_action(s, canvas, id, y)
+    else if s.tab == 2:
+        lab_action(s.lab, id)
+    else if s.tab == 3 && id == GLASS_RESET:
+        s.optics = optics()
+
+func control_action(s: inout Studio, canvas: inout ui.Canvas, id: Int) -> void
+uses mem:
+    if id >= OPTION && id < OPTION + 3:
+        s.controls.profile = id - OPTION
+        s.controls.select_open = false
+        canvas.focus = SELECT
+        return
+    if id != SELECT:
+        s.controls.select_open = false
+    if id >= PRIMARY && id <= FAB:
+        s.controls.last = id
+        if id == SEGMENT || id == SEGMENT + 1:
+            s.controls.segment = id - SEGMENT
+    else if id == SWITCH:
+        s.controls.toggled = !s.controls.toggled
+    else if id == CHECK:
+        s.controls.checked = !s.controls.checked
+    else if id == RADIO || id == RADIO + 1:
+        s.controls.radio = id - RADIO
+    else if id == SELECT:
+        s.controls.select_open = !s.controls.select_open
+
+func layout_action(s: inout Studio, canvas: inout ui.Canvas, id: Int, y: f64) -> void
+uses mem:
+    if id == GROUP || id == GROUP + 1:
+        s.blocks.group = id - GROUP
+        motion.retarget(s.blocks.underline, s.blocks.group as f64)
+    else if id == ACCORDION:
+        s.blocks.accordion = !s.blocks.accordion
+    else if id == DIALOG:
+        s.blocks.modal = true
+        canvas.focus = MODAL_ACCEPT
+    else if id == TOAST:
+        s.blocks.toast = 2.7
+        s.blocks.notice = 0
+    else if id == DISMISS:
+        s.blocks.toast = 0.0
+    else if id == MENU:
+        let box = ui.bounds(canvas, id)
+        show_menu(s, canvas, box.x, box.y - 118.0)
+    else if id == LIST:
+        let dy = y - LIST_TOP as f64 + s.blocks.scroll.offset
+        let index = (dy / s.blocks.content.height as f64) as Int
+        if index >= 0 && index < s.blocks.content.count:
+            s.blocks.selected = index
+
+func lab_action(lab: inout Lab, id: Int) -> void
+uses mem:
+    if id >= SHAPE && id < SHAPE + 3:
+        lab.shape = id - SHAPE
+        motion.move_flip(lab.morph, morph_target(lab.shape))
+        var corner = 28.0
+        if lab.shape == 1:
+            corner = 23.0
+        else if lab.shape == 2:
+            corner = 46.0
+        motion.retarget(lab.radius, corner)
+    else if id == MERGE:
+        lab.merge = !lab.merge
+    else if id == SWAP:
+        lab.moved = !lab.moved
+        motion.move_flip(lab.shared, shared_target(lab.moved))
+
+func is_slider(id: Int) -> Bool:
+    return id == LEVEL ||
+        id == RANGE ||
+        id == STIFFNESS ||
+        id == DAMPING ||
+        id >= GLASS_PARAMETER && id < GLASS_PARAMETER + 5
+
+func set_slider(s: inout Studio, id: Int, fraction: f64) -> void
+uses mem:
+    let value = real.clamp_f64(fraction, 0.0, 1.0)
+    if id == LEVEL:
+        s.controls.value = value
+    else if id == RANGE:
+        if s.controls.range_left:
+            s.controls.low = geom.min(s.controls.high, value)
+        else:
+            s.controls.high = geom.max(s.controls.low, value)
+    else if id == STIFFNESS:
+        s.lab.stiffness = value
+        let stiffness = 40.0 + 520.0 * value
+        s.lab.spring_x.stiffness = stiffness
+        s.lab.spring_y.stiffness = stiffness
+    else if id == DAMPING:
+        s.lab.damping = value
+        let damping = 1.0 + 40.0 * value
+        s.lab.spring_x.damping = damping
+        s.lab.spring_y.damping = damping
+    else if id == GLASS_PARAMETER:
+        s.optics.blur = value
+    else if id == GLASS_PARAMETER + 1:
+        s.optics.bend = value
+    else if id == GLASS_PARAMETER + 2:
+        s.optics.dispersion = value
+    else if id == GLASS_PARAMETER + 3:
+        s.optics.rim = value
+    else if id == GLASS_PARAMETER + 4:
+        s.optics.corner = value
+
+func get_slider(s: borrow Studio, id: Int) -> f64:
+    if id == LEVEL:
+        return s.controls.value
+    if id == RANGE:
+        if s.controls.range_left:
+            return s.controls.low
+        return s.controls.high
+    if id == STIFFNESS:
+        return s.lab.stiffness
+    if id == DAMPING:
+        return s.lab.damping
+    return lens_value(s.optics, id - GLASS_PARAMETER)
+
+func move_shape(bounds: geom.Rect, stage: geom.Rect, x: f64, y: f64) -> geom.Rect:
+    return r(
+        real.clamp_f64(x, stage.x + 5.0, stage.x + stage.width - bounds.width - 5.0),
+        real.clamp_f64(y, stage.y + 5.0, stage.y + stage.height - bounds.height - 5.0),
+        bounds.width,
+        bounds.height
+    )
+
+func drag_control(s: inout Studio, canvas: borrow ui.Canvas, y_before: f64, time: u64) -> void
+uses mem:
+    let id = s.pointer.drag
+    let x = s.pointer.x
+    let y = s.pointer.y
+    if is_slider(id):
+        set_slider(s, id, ui.fraction(ui.bounds(canvas, id), x))
+    else if id == SPLIT:
+        s.blocks.split = real.clamp_f64(x, 301.0, 536.0)
+    else if id == LIST:
+        let maximum = scroll_max(s.blocks)
+        let offset = s.blocks.scroll.offset + y_before - y
+        s.blocks.scroll.offset = motion.rubber_band(offset, maximum)
+        if s.reduced:
+            s.blocks.scroll = motion.scroll(real.clamp_f64(offset, 0.0, maximum))
+        else if time > s.pointer.time:
+            let elapsed = (time - s.pointer.time) as f64 / 1000000000.0
+            if elapsed < 0.15:
+                let speed = real.clamp_f64((y_before - y) / elapsed, -6800.0, 6800.0)
+                s.blocks.scroll.velocity = speed
+    else if id == SCROLLBAR:
+        let box = rail(s.blocks)
+        let fraction = real.clamp_f64((y - box.y) / box.height, 0.0, 1.0)
+        s.blocks.scroll = motion.scroll(scroll_max(s.blocks) * fraction)
+    else if id == SPRING:
+        let b = ui.inset(spring_box(), 12.0)
+        motion.retarget(s.lab.spring_x, real.clamp_f64(x, b.x, b.x + b.width))
+        motion.retarget(s.lab.spring_y, real.clamp_f64(y, b.y, b.y + b.height))
+    else if id == DROPLET:
+        let moved = move_shape(s.lab.droplet, morph_stage(), x - s.pointer.dx, y - s.pointer.dy)
+        s.lab.droplet = moved
+    else if id == GLASS_FRONT:
+        let left = x - s.pointer.dx
+        s.optics.front = move_shape(s.optics.front, glass_stage(), left, y - s.pointer.dy)
+    else if id == GLASS_BACK:
+        s.optics.back = move_shape(s.optics.back, glass_stage(), x - s.pointer.dx, y - s.pointer.dy)

@@ -24,6 +24,10 @@ pub struct Range:
     pub anchor: Int
     pub focus: Int
 
+pub struct Inline:
+    pub bytes: Int
+    pub spans: Int
+
 struct Cursor:
     length: Int
     count: Int
@@ -37,6 +41,34 @@ pub const MENTION: Int = 6
 const SPAN_WORDS: Int = 5
 const SCOPE_WORDS: Int = 4
 const MAX_DEPTH: Int = 12
+pub const INLINE_WORK_WORDS: Int = MAX_DEPTH * SCOPE_WORDS
+
+pub func inline_span_words(bytes: Int) -> Int:
+    if !storage.fits(bytes, SPAN_WORDS):
+        return 0
+    return bytes * SPAN_WORDS
+
+// Use caller-owned buffers to preview one UTF-8 line without owning a Document.
+pub func render_inline(
+    source: borrow []u8,
+    bytes: Int,
+    output: inout []u8,
+    spans: inout []i32,
+    work: inout []i32
+) -> Inline
+uses mem:
+    if bytes <= 0 ||
+       bytes > source.len ||
+       bytes > output.len ||
+       spans.len < inline_span_words(bytes) ||
+       work.len < INLINE_WORK_WORDS:
+        return Inline(bytes: 0, spans: 0)
+    let input = core.slice_prefix_u8(source, bytes)
+    if utf8.invalid_utf8_at(input) >= 0:
+        return Inline(bytes: 0, spans: 0)
+    var cursor = Cursor(length: 0, count: 0)
+    inline(output, spans, cursor, input, 0, bytes, work)
+    return Inline(bytes: cursor.length, spans: cursor.count)
 
 func emit(
     output: inout []u8,
@@ -374,10 +406,13 @@ pub func span_count(document: borrow Document) -> Int:
 
 pub func span_at(document: borrow Document, index: Int) -> Span?
 uses mem:
-    if index < 0 || index >= span_count(document):
+    return inline_span(document.spans, span_count(document), index)
+
+pub func inline_span(words: borrow []i32, count: Int, index: Int) -> Span?
+uses mem:
+    if index < 0 || index >= count || index >= words.len / SPAN_WORDS:
         return none
     let i = index * SPAN_WORDS
-    let words = document.spans
     return Span(
         kind: words[i],
         start: words[i + 1],
