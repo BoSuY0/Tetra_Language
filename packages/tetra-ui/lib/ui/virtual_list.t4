@@ -1,0 +1,248 @@
+// This list indexes geometry. The app keeps message bodies in its own store.
+module lib.ui.virtual_list
+
+import lib.core.math as math
+import lib.engine.spatial_index as index
+import lib.engine.storage as storage
+
+pub typealias Items = []i32
+
+pub struct Item:
+    pub key: i64
+    pub day: Int
+    pub height: Int
+
+pub struct VirtualList:
+    pub status: Int
+    items: Items
+    headers: []i32
+    offsets: index.PrefixIndex
+    header_height: Int
+
+pub struct Row:
+    pub item: Item
+    pub top: i64
+    pub starts_day: Bool
+
+pub struct Header:
+    pub day: Int
+    pub row: Int
+    pub y: i64
+    pub height: Int
+
+pub struct Window:
+    pub scroll: i64
+    pub first: Int
+    pub end: Int
+    pub sticky: Header?
+
+pub const OK: Int = 0
+pub const INVALID_ITEMS: Int = 1
+pub const CAPACITY: Int = 2
+const WORDS: Int = 4
+
+pub func new_items(count: Int) -> Items
+uses alloc, mem:
+    return storage.allocate(count, WORDS)
+
+pub func item_count(items: borrow Items) -> Int:
+    return items.len / WORDS
+
+pub func set_item(items: inout Items, row: Int, item: Item) -> Bool
+uses mem:
+    if row < 0 || row >= items.len / WORDS || item.height <= 0:
+        return false
+    let i = row * WORDS
+    storage.write_u64(items, i, item.key as u64)
+    items[i + 2] = item.day
+    items[i + 3] = item.height
+    return true
+
+func item_at(items: borrow Items, row: Int) -> Item
+uses mem:
+    let i = row * WORDS
+    return Item(key: storage.read_u64(items, i) as i64, day: items[i + 2], height: items[i + 3])
+
+func day_at(items: borrow Items, row: Int) -> Int
+uses mem:
+    return items[row * WORDS + 2]
+
+func failed(status: Int) -> VirtualList
+uses alloc, mem:
+    let empty = core.make_i32(0)
+    return VirtualList(
+        status: status,
+        items: new_items(0),
+        headers: core.make_i32(0),
+        offsets: index.build_prefix(empty),
+        header_height: 0,
+    )
+
+// Days must be in ascending order. Keys are stable IDs from the app's store.
+pub func build(items: borrow Items, header_height: Int = 28) -> VirtualList
+uses alloc, mem:
+    if header_height < 0 || items.len % WORDS != 0:
+        return failed(INVALID_ITEMS)
+    let count = items.len / WORDS
+    var day_count = 0
+    var heights = core.make_i32(count)
+    for i in 0..<count:
+        let first = i == 0 || day_at(items, i) != day_at(items, i - 1)
+        var extra = 0
+        if first:
+            extra = header_height
+        let height = items[i * WORDS + 3]
+        if height <= 0 || height > 2147483647 - extra:
+            return failed(INVALID_ITEMS)
+        if i > 0 && day_at(items, i) < day_at(items, i - 1):
+            return failed(INVALID_ITEMS)
+        heights[i] = height + extra
+        if first:
+            day_count += 1
+    var headers = core.make_i32(day_count)
+    var h = 0
+    for j in 0..<count:
+        if j == 0 || day_at(items, j) != day_at(items, j - 1):
+            headers[h] = j
+            h += 1
+    let offsets = index.build_prefix(heights)
+    var status = OK
+    if offsets.status != index.OK:
+        status = CAPACITY
+    var stored = new_items(count)
+    for word in 0..<items.len:
+        stored[word] = items[word]
+    return VirtualList(
+        status: status,
+        items: stored,
+        headers: headers,
+        offsets: offsets,
+        header_height: header_height,
+    )
+
+pub func count(list: borrow VirtualList) -> Int:
+    return list.items.len / WORDS
+
+pub func extent(list: borrow VirtualList) -> i64:
+    return list.offsets.total
+
+pub func header_height(list: borrow VirtualList) -> Int:
+    return list.header_height
+
+func starts_day(list: borrow VirtualList, row: Int) -> Bool
+uses mem:
+    return row == 0 || day_at(list.items, row) != day_at(list.items, row - 1)
+
+pub func row_at(list: borrow VirtualList, row: Int) -> Row?
+uses mem:
+    if list.status != OK || row < 0 || row >= count(list):
+        return none
+    let first = starts_day(list, row)
+    var extra = 0
+    if first:
+        extra = list.header_height
+    let item = item_at(list.items, row)
+    return Row(item: item, top: index.prefix(list.offsets, row) + extra as i64, starts_day: first)
+
+pub func set_height(list: inout VirtualList, row: Int, height: Int) -> Bool
+uses mem:
+    if list.status != OK || row < 0 || row >= count(list) || height <= 0:
+        return false
+    var extra = 0
+    if starts_day(list, row):
+        extra = list.header_height
+    if height > 2147483647 - extra:
+        return false
+    if !index.set_extent(list.offsets, row, (height + extra) as i64):
+        return false
+    list.items[row * WORDS + 3] = height
+    return true
+
+func sticky_header(list: borrow VirtualList, row: Int, scroll: i64) -> Header?
+uses mem:
+    if row < 0 || list.header_height == 0:
+        return none
+    var low = 0
+    var high = list.headers.len
+    while high - low > 1:
+        let mid = low + (high - low) / 2
+        if list.headers[mid] <= row:
+            low = mid
+        else:
+            high = mid
+    let start = list.headers[low]
+    var y = 0i64
+    if high < list.headers.len:
+        let next = index.prefix(list.offsets, list.headers[high])
+        y = math.min_i64(0i64, next - scroll - list.header_height as i64)
+    return Header(day: day_at(list.items, start), row: start, y: y, height: list.header_height)
+
+func clamp_scroll(list: borrow VirtualList, scroll: i64, viewport: Int) -> i64:
+    return scroll_limit(extent(list), scroll, viewport)
+
+func scroll_limit(total: i64, scroll: i64, viewport: Int) -> i64:
+    return math.clamp_i64(scroll, 0i64, math.max_i64(0i64, total - viewport as i64))
+
+// The window is half-open. Overscan does not affect the sticky header.
+pub func window(list: borrow VirtualList, scroll: i64, viewport: Int, overscan: Int = 128) -> Window
+uses mem:
+    if list.status != OK || viewport <= 0:
+        return Window(scroll: 0i64, first: 0, end: 0, sticky: none)
+    let offset = clamp_scroll(list, scroll, viewport)
+    let margin = math.max_i32(0, overscan) as i64
+    let rows = index.extent_range(list.offsets, offset - margin, offset + viewport as i64 + margin)
+    let anchor = index.item_at(list.offsets, offset)
+    return Window(
+        scroll: offset,
+        first: rows.start,
+        end: rows.end,
+        sticky: sticky_header(list, anchor, offset),
+    )
+
+// Fill the storage for a new snapshot and return its scroll offset. The offset
+// keeps the first visible message in place, even when the first date group changes.
+// On failure the output is unchanged. Keep output separate from both inputs.
+pub func prepend(
+    list: borrow VirtualList,
+    older: borrow Items,
+    output: inout Items,
+    scroll: i64,
+    viewport: Int
+) -> i64?
+uses mem:
+    if list.status != OK || viewport <= 0 || older.len % WORDS != 0:
+        return none
+    if older.len > storage.MAX_WORDS - list.items.len:
+        return none
+    if output.len != older.len + list.items.len:
+        return none
+    let added = item_count(older)
+    let days = list.header_height as i64
+    var extra = 0i64
+    for row in 0..<added:
+        let height = older[row * WORDS + 3]
+        let day = day_at(older, row)
+        if row > 0 && day < day_at(older, row - 1):
+            return none
+        var added_height = height as i64
+        if row == 0 || day != day_at(older, row - 1):
+            added_height += days
+        if height <= 0 || added_height > 2147483647i64:
+            return none
+        extra += added_height
+    let has_anchor = count(list) > 0
+    if has_anchor && added > 0:
+        let last = day_at(older, added - 1)
+        let first = day_at(list.items, 0)
+        if last > first:
+            return none
+        if last == first:
+            extra -= days
+    for i in 0..<older.len:
+        output[i] = older[i]
+    for j in 0..<list.items.len:
+        output[older.len + j] = list.items[j]
+    if !has_anchor:
+        return 0i64
+    let shifted = clamp_scroll(list, scroll, viewport) + extra
+    return scroll_limit(extent(list) + extra, shifted, viewport)

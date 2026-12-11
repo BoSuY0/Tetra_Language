@@ -1,0 +1,194 @@
+module lib.ui.motion
+
+import lib.core.math.real as real
+import lib.engine.geometry as geom
+
+pub struct Spring:
+    pub position: f64
+    pub velocity: f64
+    pub target: f64
+    pub stiffness: f64
+    pub damping: f64
+    pub mass: f64
+
+pub struct Scroll:
+    pub offset: f64
+    pub velocity: f64
+    bouncing: Bool
+    edge: f64
+
+pub struct Flip:
+    pub key: i64
+    pub last: geom.Rect
+    x: Spring
+    y: Spring
+    width: Spring
+    height: Spring
+
+pub struct Transform:
+    pub dx: f64
+    pub dy: f64
+    pub scale_x: f64
+    pub scale_y: f64
+
+pub func spring(
+    position: f64,
+    target: f64,
+    stiffness: f64 = 240.0,
+    damping: f64 = 28.0,
+    mass: f64 = 1.0
+) -> Spring:
+    return Spring(
+        position: position,
+        velocity: 0.0,
+        target: target,
+        stiffness: stiffness,
+        damping: damping,
+        mass: mass,
+    )
+
+pub func retarget(value: inout Spring, target: f64) -> void
+uses mem:
+    if geom.coordinate(target):
+        value.target = target
+
+pub func settled(value: borrow Spring, tolerance: f64 = 0.01) -> Bool:
+    return real.abs_f64(value.position - value.target) <= tolerance &&
+        real.abs_f64(value.velocity) <= tolerance
+
+// Analytic damped oscillator. Sampling at different refresh rates follows the same path.
+pub func step(value: inout Spring, seconds: f64) -> void
+uses mem:
+    let valid = seconds > 0.0 &&
+        seconds <= 60.0 &&
+        value.mass >= 0.000001 &&
+        geom.length(value.mass) &&
+        value.stiffness > 0.0 &&
+        geom.length(value.stiffness) &&
+        geom.length(value.damping)
+    if !valid:
+        return
+    let stiffness = value.stiffness / value.mass
+    let decay = value.damping / (2.0 * value.mass)
+    let discriminant = decay * decay - stiffness
+    let x = value.position - value.target
+    let v = value.velocity
+    let t = seconds
+    let envelope = real.exp_f64(-decay * t)
+    if real.abs_f64(discriminant) <= stiffness * 1.0e-10:
+        let b = v + decay * x
+        value.position = value.target + (x + b * t) * envelope
+        value.velocity = (v - decay * b * t) * envelope
+    else if discriminant < 0.0:
+        let frequency = real.sqrt_f64(-discriminant)
+        let sine = real.sin_f64(frequency * t) / frequency
+        let cosine = real.cos_f64(frequency * t)
+        value.position = value.target + (x * cosine + (v + decay * x) * sine) * envelope
+        value.velocity = (v * cosine - (decay * v + stiffness * x) * sine) * envelope
+    else:
+        let fast = -decay - real.sqrt_f64(discriminant)
+        let slow = stiffness / fast
+        let a = (v - fast * x) / (slow - fast)
+        let left = a * real.exp_f64(slow * t)
+        let right = (x - a) * real.exp_f64(fast * t)
+        value.position = value.target + left + right
+        value.velocity = slow * left + fast * right
+
+pub func scroll(offset: f64 = 0.0, velocity: f64 = 0.0) -> Scroll:
+    return Scroll(offset: offset, velocity: velocity, bouncing: false, edge: 0.0)
+
+// Map an unclamped drag coordinate into a bounded overshoot. The limit is a viewport length.
+pub func rubber_band(offset: f64, maximum: f64, limit: f64 = 96.0) -> f64:
+    let edge = real.clamp_f64(offset, 0.0, geom.max(maximum, 0.0))
+    let excess = offset - edge
+    if limit <= 0.0 || excess == 0.0:
+        return edge
+    return edge + excess / (1.0 + real.abs_f64(excess) / limit)
+
+func rebound(value: inout Scroll, edge: f64, seconds: f64) -> void
+uses mem:
+    var bounce = spring(value.offset, edge, stiffness: 256.0, damping: 32.0)
+    bounce.velocity = value.velocity
+    step(bounce, seconds)
+    value.edge = edge
+    value.bouncing = !settled(bounce)
+    if value.bouncing:
+        value.offset = bounce.position
+        value.velocity = bounce.velocity
+    else:
+        value.offset = edge
+        value.velocity = 0.0
+
+// Coast with exponential friction, then start a spring at the instant an edge is hit.
+pub func step_scroll(value: inout Scroll, maximum: f64, seconds: f64, friction: f64 = 8.0) -> void
+uses mem:
+    let valid = seconds > 0.0 && seconds <= 60.0 && friction >= 0.001 && geom.length(friction)
+    if !geom.length(maximum) || !valid:
+        return
+    if value.offset < 0.0 || value.offset > maximum || value.bouncing:
+        var boundary = value.offset
+        if value.bouncing:
+            boundary = value.edge
+        rebound(value, real.clamp_f64(boundary, 0.0, maximum), seconds)
+        return
+    let decay = real.exp_f64(-friction * seconds)
+    let next = value.offset + value.velocity * (1.0 - decay) / friction
+    if next >= 0.0 && next <= maximum:
+        value.offset = next
+        value.velocity *= decay
+        return
+    var edge = maximum
+    if next < 0.0:
+        edge = 0.0
+    let remaining_speed = 1.0 - (edge - value.offset) * friction / value.velocity
+    let hit_time = -real.log_f64(geom.max(decay, remaining_speed)) / friction
+    value.offset = edge
+    value.velocity *= remaining_speed
+    rebound(value, edge, seconds - hit_time)
+
+// Match a stable key across two layouts. Paint the final layout with the returned transform.
+pub func flip(key: i64, first: geom.Rect, last: geom.Rect) -> Flip:
+    return Flip(
+        key: key,
+        last: last,
+        x: spring(first.x, last.x),
+        y: spring(first.y, last.y),
+        width: spring(first.width, last.width),
+        height: spring(first.height, last.height),
+    )
+
+pub func move_flip(value: inout Flip, last: geom.Rect) -> void
+uses mem:
+    if !geom.valid_rect(last):
+        return
+    value.last = last
+    retarget(value.x, last.x)
+    retarget(value.y, last.y)
+    retarget(value.width, last.width)
+    retarget(value.height, last.height)
+
+pub func step_flip(value: inout Flip, seconds: f64) -> void
+uses mem:
+    step(value.x, seconds)
+    step(value.y, seconds)
+    step(value.width, seconds)
+    step(value.height, seconds)
+
+pub func rect(value: borrow Flip) -> geom.Rect:
+    return geom.rect(
+        value.x.position,
+        value.y.position,
+        geom.max(0.0, value.width.position),
+        geom.max(0.0, value.height.position)
+    )
+
+pub func transform(value: borrow Flip) -> Transform:
+    let current = rect(value)
+    let last = value.last
+    var sx = 1.0
+    var sy = 1.0
+    if last.width > 0.0:
+        sx = current.width / last.width
+    if last.height > 0.0:
+        sy = current.height / last.height
+    return Transform(dx: current.x - last.x, dy: current.y - last.y, scale_x: sx, scale_y: sy)

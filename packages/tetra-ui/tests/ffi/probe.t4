@@ -1,0 +1,50 @@
+module ffi.probe
+
+import lib.tdlib.tdjson as td
+import lib.core.wire as wire
+
+func probe(input: inout wire.Buffer, output: inout wire.Buffer, other: inout wire.Buffer) -> Int
+uses link:
+    let id = td.create_client()
+    let idle = td.receive(output)
+    if id != 37 || idle != td.NO_RESPONSE || td.send(0, "{}", input):
+        return 1
+    let get_state = "{\"@type\":\"getAuthorizationState\"}"
+    if td.send(id, "{}\x00{}", input) || !td.send(id, get_state, input):
+        return 2
+    wire.put_text(other, 0, "saved")
+    if td.receive(other) != td.TOO_SMALL || !wire.equals_text(other, 0, "saved"):
+        return 9
+    if !td.send(id, get_state, input):
+        return 2
+    let count = td.receive(output, timeout: 0.01)
+    let ready = "{\"@type\":\"authorizationStateReady\",\"@client_id\":37}"
+    if count != ready.len:
+        return 3
+    let command = "{\"@type\":\"setLogVerbosityLevel\",\"new_verbosity_level\":0}"
+    let ok = "{\"@type\":\"ok\"}"
+    if td.execute(command, input, other) != ok.len || !wire.equals_text(other, 0, ok):
+        return 4
+    if !wire.equals_text(output, 0, ready):
+        return 6
+    if !td.close(id, input):
+        return 7
+    let closed = "{\"@type\":\"authorizationStateClosed\",\"@client_id\":37}"
+    if td.receive(output) != closed.len || !wire.equals_text(output, 0, closed):
+        return 8
+    return 0
+
+func main() -> Int
+uses io, link:
+    var input = wire.allocate(256)
+    var output = wire.allocate(256)
+    var other = wire.allocate(32)
+    var result = 99
+    if input.status == 0 && output.status == 0 && other.status == 0:
+        result = probe(input, output, other)
+    wire.close(other)
+    wire.close(output)
+    wire.close(input)
+    if result == 0:
+        print("TDLib C ABI fixture passed (four symbols and caller-owned responses)\n")
+    return result

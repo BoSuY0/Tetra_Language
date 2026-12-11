@@ -1,0 +1,6 @@
+manifest "tetra.capsule.v1"
+capsule SurfaceEngineSources:
+    id "tetra://packages/tetra-surface/engine"
+    version "0.1.0"
+    entry "lib/engine/geometry.t4"
+    source "."

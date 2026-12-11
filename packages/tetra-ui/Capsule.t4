@@ -1,0 +1,10 @@
+manifest "tetra.capsule.v1"
+capsule TetraUI:
+    id "tetra://packages/tetra-ui"
+    version "0.1.0"
+    entry "smoke.t4"
+    source "."
+    target "linux-x64"
+    permission "io"
+    permission "link"
+    dependency "tetra://packages/tetra-surface/engine" "0.1.0" "surface-engine"

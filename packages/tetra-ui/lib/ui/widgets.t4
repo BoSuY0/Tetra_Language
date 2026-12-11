@@ -1,0 +1,377 @@
+// View functions build a tree from the current model. Children precede their parents.
+module lib.ui.widgets
+
+import lib.core.math.real as real
+import lib.engine.geometry as geom
+import lib.engine.storage as storage
+import lib.support.table as table
+import lib.support.text as text
+
+pub typealias Widget = Int
+
+pub struct Node:
+    pub kind: Int
+    pub action: Int
+    pub enabled: Bool
+    pub width: f64
+    pub height: f64
+    pub gap: f64
+    pub padding: f64
+    pub parameter: f64
+    pub start: Int
+    pub count: Int
+
+pub struct Tree:
+    nodes: table.Table
+    children: table.Table
+    text: []u8
+    text_used: Int
+
+pub const VSTACK: Int = 1
+pub const HSTACK: Int = 2
+pub const ZSTACK: Int = 3
+pub const SCROLL_VIEW: Int = 4
+pub const SPLIT_PANE: Int = 5
+pub const CONTEXT_MENU: Int = 6
+pub const MODAL: Int = 7
+pub const LABEL: Int = 8
+pub const BUTTON: Int = 9
+pub const TEXT_INPUT: Int = 10
+pub const AVATAR: Int = 11
+pub const BADGE: Int = 12
+const WORDS: Int = 18
+
+pub func tree() -> Tree
+uses alloc, mem:
+    return Tree(
+        nodes: table.table(WORDS),
+        children: table.table(1),
+        text: core.make_u8(0),
+        text_used: 0,
+    )
+
+pub func count(tree: borrow Tree) -> Int:
+    return tree.nodes.count
+
+pub func node_at(tree: borrow Tree, id: Widget) -> Node
+uses mem:
+    if id < 0 || id >= count(tree):
+        return Node(
+            kind: 0,
+            action: 0,
+            enabled: false,
+            width: 0.0,
+            height: 0.0,
+            gap: 0.0,
+            padding: 0.0,
+            parameter: 0.0,
+            start: 0,
+            count: 0,
+        )
+    let i = id * WORDS
+    let words = tree.nodes.words
+    return Node(
+        kind: words[i],
+        action: words[i + 1],
+        enabled: words[i + 2] != 0,
+        start: words[i + 3],
+        count: words[i + 4],
+        width: storage.read_f64(words, i + 8),
+        height: storage.read_f64(words, i + 10),
+        gap: storage.read_f64(words, i + 12),
+        padding: storage.read_f64(words, i + 14),
+        parameter: storage.read_f64(words, i + 16),
+    )
+
+pub func label(tree: borrow Tree, id: Widget) -> String
+uses alloc, mem:
+    if id < 0 || id >= count(tree):
+        return core.string_copy("")
+    let i = id * WORDS
+    let start = tree.nodes.words[i + 5]
+    let length = tree.nodes.words[i + 6]
+    let result = text.text(tree.text, start, start + length)
+    return result.value
+
+pub func value(tree: borrow Tree, id: Widget) -> String
+uses alloc, mem:
+    if id < 0 || id >= count(tree):
+        return core.string_copy("")
+    let i = id * WORDS
+    let start = tree.nodes.words[i + 5] + tree.nodes.words[i + 6]
+    let length = tree.nodes.words[i + 7]
+    let result = text.text(tree.text, start, start + length)
+    return result.value
+
+pub func child_at(tree: borrow Tree, index: Int) -> Widget
+uses mem:
+    if index < 0 || index >= tree.children.count:
+        return -1
+    return tree.children.words[index]
+
+pub func child_count(tree: borrow Tree) -> Int:
+    return tree.children.count
+
+pub func pair(first: Widget, second: Widget) -> []i32
+uses alloc, mem:
+    var ids = core.make_i32(2)
+    ids[0] = first
+    ids[1] = second
+    return ids
+
+func one(child: Widget) -> []i32
+uses alloc, mem:
+    var ids = core.make_i32(1)
+    ids[0] = child
+    return ids
+
+func size(value: f64) -> f64:
+    if geom.length(value):
+        return value
+    return 0.0
+
+func label_width(label: borrow String) -> f64:
+    var count = 0
+    for byte in label:
+        if byte & 192u8 != 128u8:
+            count += 1
+    return count as f64 * 8.0
+
+func reserve_text(tree: inout Tree, additional: Int) -> Bool
+uses alloc, mem:
+    if additional > storage.MAX_WORDS - tree.text_used:
+        return false
+    let needed = tree.text_used + additional
+    if needed > tree.text.len:
+        let grown = tree.text.len + tree.text.len / 2 + 32
+        var capacity = grown
+        if grown < needed:
+            capacity = needed
+        if capacity > storage.MAX_WORDS:
+            capacity = storage.MAX_WORDS
+        var bytes = core.make_u8(capacity)
+        for i in 0..<tree.text_used:
+            bytes[i] = tree.text[i]
+        tree.text = bytes
+    return true
+
+func append_text(tree: inout Tree, value: borrow String) -> void
+uses mem:
+    for byte in value:
+        tree.text[tree.text_used] = byte
+        tree.text_used += 1
+
+func push(tree: inout Tree, node: Node, label: borrow String, value: borrow String) -> Widget
+uses alloc, mem:
+    if label.len > 2147483647 - value.len || !reserve_text(tree, label.len + value.len):
+        return -1
+    let i = table.append(tree.nodes)
+    if i < 0:
+        return -1
+    tree.nodes.words[i] = node.kind
+    tree.nodes.words[i + 1] = node.action
+    if node.enabled:
+        tree.nodes.words[i + 2] = 1
+    tree.nodes.words[i + 3] = node.start
+    tree.nodes.words[i + 4] = node.count
+    tree.nodes.words[i + 5] = tree.text_used
+    tree.nodes.words[i + 6] = label.len
+    tree.nodes.words[i + 7] = value.len
+    storage.write_f64(tree.nodes.words, i + 8, node.width)
+    storage.write_f64(tree.nodes.words, i + 10, node.height)
+    storage.write_f64(tree.nodes.words, i + 12, node.gap)
+    storage.write_f64(tree.nodes.words, i + 14, node.padding)
+    storage.write_f64(tree.nodes.words, i + 16, node.parameter)
+    append_text(tree, label)
+    append_text(tree, value)
+    return i / WORDS
+
+func leaf(
+    tree: inout Tree,
+    kind: Int,
+    label: borrow String,
+    value: borrow String,
+    width: f64,
+    height: f64,
+    action: Int = 0,
+    enabled: Bool = true
+) -> Widget
+uses alloc, mem:
+    let node = Node(
+        kind: kind,
+        action: action,
+        enabled: enabled,
+        width: width,
+        height: height,
+        gap: 0.0,
+        padding: 0.0,
+        parameter: 0.0,
+        start: 0,
+        count: 0,
+    )
+    return push(tree, node, label, value)
+
+func measure(tree: borrow Tree, ids: borrow []Widget, kind: Int, gap: f64) -> geom.Rect?
+uses mem:
+    var width = 0.0
+    var height = 0.0
+    for id in ids:
+        if id < 0 || id >= count(tree):
+            return none
+        let child = node_at(tree, id)
+        if kind == HSTACK || kind == SPLIT_PANE:
+            width += child.width
+        else:
+            width = geom.max(width, child.width)
+        if kind == VSTACK || kind == CONTEXT_MENU:
+            height += child.height
+        else:
+            height = geom.max(height, child.height)
+    if ids.len > 1:
+        if kind == HSTACK || kind == SPLIT_PANE:
+            width += (ids.len - 1) as f64 * gap
+        if kind == VSTACK || kind == CONTEXT_MENU:
+            height += (ids.len - 1) as f64 * gap
+    return geom.rect(0.0, 0.0, width, height)
+
+func group(
+    tree: inout Tree,
+    kind: Int,
+    ids: borrow []Widget,
+    gap: f64 = 0.0,
+    padding: f64 = 0.0,
+    parameter: f64 = 0.0,
+    open: Bool = true,
+    label: borrow String = "",
+    action: Int = 0,
+    viewport_height: f64 = 0.0
+) -> Widget
+uses alloc, mem:
+    let spacing = size(gap)
+    let inset = size(padding)
+    guard let bounds = measure(tree, ids, kind, spacing) else:
+        return -1
+    if !table.reserve(tree.children, ids.len):
+        return -1
+    let start = tree.children.count
+    var width = bounds.width + 2.0 * inset
+    var height = bounds.height + 2.0 * inset
+    if kind == SCROLL_VIEW:
+        height = viewport_height
+    if kind == MODAL:
+        width = geom.max(width, label_width(label) + 2.0 * inset)
+        height += 32.0
+    if !open:
+        width = 0.0
+        height = 0.0
+    let node = Node(
+        kind: kind,
+        action: action,
+        enabled: open,
+        width: size(width),
+        height: size(height),
+        gap: spacing,
+        padding: inset,
+        parameter: parameter,
+        start: start,
+        count: ids.len,
+    )
+    let id = push(tree, node, label, "")
+    if id >= 0:
+        for child in ids:
+            let slot = table.append(tree.children)
+            tree.children.words[slot] = child
+    return id
+
+pub func VStack(
+    tree: inout Tree,
+    children: borrow []Widget,
+    gap: f64 = 8.0,
+    padding: f64 = 0.0
+) -> Widget
+uses alloc, mem:
+    return group(tree, VSTACK, children, gap: gap, padding: padding)
+
+pub func HStack(
+    tree: inout Tree,
+    children: borrow []Widget,
+    gap: f64 = 8.0,
+    padding: f64 = 0.0
+) -> Widget
+uses alloc, mem:
+    return group(tree, HSTACK, children, gap: gap, padding: padding)
+
+pub func ZStack(tree: inout Tree, children: borrow []Widget) -> Widget
+uses alloc, mem:
+    return group(tree, ZSTACK, children)
+
+pub func ScrollView(tree: inout Tree, child: Widget, height: f64, offset: f64 = 0.0) -> Widget
+uses alloc, mem:
+    let children = one(child)
+    return group(
+        tree,
+        SCROLL_VIEW,
+        children,
+        parameter: size(offset),
+        viewport_height: size(height)
+    )
+
+pub func SplitPane(
+    tree: inout Tree,
+    left: Widget,
+    right: Widget,
+    fraction: f64 = 0.33,
+    gap: f64 = 1.0
+) -> Widget
+uses alloc, mem:
+    let children = pair(left, right)
+    return group(
+        tree,
+        SPLIT_PANE,
+        children,
+        gap: gap,
+        parameter: real.clamp_f64(fraction, 0.0, 1.0)
+    )
+
+pub func ContextMenu(tree: inout Tree, items: borrow []Widget, open: Bool = true) -> Widget
+uses alloc, mem:
+    return group(tree, CONTEXT_MENU, items, gap: 2.0, padding: 4.0, open: open)
+
+pub func Modal(
+    tree: inout Tree,
+    title: borrow String,
+    child: Widget,
+    open: Bool = true,
+    dismiss: Int = 0
+) -> Widget
+uses alloc, mem:
+    let children = one(child)
+    return group(tree, MODAL, children, padding: 16.0, open: open, label: title, action: dismiss)
+
+pub func Text(tree: inout Tree, label: borrow String) -> Widget
+uses alloc, mem:
+    return leaf(tree, LABEL, label, "", label_width(label), 24.0)
+
+pub func Button(tree: inout Tree, label: borrow String, action: Int, enabled: Bool = true) -> Widget
+uses alloc, mem:
+    let width = geom.max(44.0, label_width(label) + 24.0)
+    return leaf(tree, BUTTON, label, "", width, 44.0, action: action, enabled: enabled)
+
+pub func TextInput(
+    tree: inout Tree,
+    label: borrow String,
+    value: borrow String,
+    action: Int,
+    enabled: Bool = true
+) -> Widget
+uses alloc, mem:
+    let width = geom.max(120.0, label_width(label) + 24.0)
+    return leaf(tree, TEXT_INPUT, label, value, width, 44.0, action: action, enabled: enabled)
+
+pub func Avatar(tree: inout Tree, label: borrow String, diameter: f64 = 40.0) -> Widget
+uses alloc, mem:
+    return leaf(tree, AVATAR, label, "", size(diameter), size(diameter))
+
+pub func Badge(tree: inout Tree, label: borrow String) -> Widget
+uses alloc, mem:
+    return leaf(tree, BADGE, label, "", geom.max(20.0, label_width(label) + 12.0), 20.0)

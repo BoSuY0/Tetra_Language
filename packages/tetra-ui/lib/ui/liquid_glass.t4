@@ -1,0 +1,238 @@
+// Material parameters and render graph bindings. A host supplies the shader backend.
+module lib.ui.liquid_glass
+
+import lib.engine.geometry as geom
+import lib.engine.render_graph as graph
+import lib.engine.target_caps as target
+
+pub struct Shape:
+    pub bounds: geom.Rect
+    pub radius: f64
+
+pub struct Material:
+    pub levels: Int
+    pub blur_offset: f64
+    pub smoothness: f64
+    pub refraction: f64
+    pub dispersion: f64
+    pub fresnel_power: f64
+    pub rim: f64
+    pub tint_r: f64
+    pub tint_g: f64
+    pub tint_b: f64
+    pub tint_mix: f64
+
+pub struct Shaders:
+    pub capture: String
+    pub downsample: String
+    pub upsample: String
+    pub composite: String
+
+pub struct Stage:
+    pub kind: Int
+    pub source: Int
+    pub backdrop: Int
+    pub output: Int
+
+pub struct Pipeline:
+    pub plan: graph.Plan
+    pub resources: graph.Resources
+    pub accesses: graph.Accesses
+    pub present: Int
+    pub shape: Shape
+    pub merge: Shape?
+    pub material: Material
+
+pub const CAPTURE: Int = 0
+pub const DOWNSAMPLE: Int = 1
+pub const UPSAMPLE: Int = 2
+pub const COMPOSITE: Int = 3
+const MAX_LEVELS: Int = 8
+
+pub func rounded_rect(bounds: geom.Rect, radius: f64 = 20.0) -> Shape:
+    return Shape(bounds: bounds, radius: radius)
+
+pub func clear() -> Material:
+    return Material(
+        levels: 2,
+        blur_offset: 1.0,
+        smoothness: 10.0,
+        refraction: 7.0,
+        dispersion: 1.25,
+        fresnel_power: 3.0,
+        rim: 0.28,
+        tint_r: 0.93,
+        tint_g: 0.97,
+        tint_b: 1.0,
+        tint_mix: 0.06,
+    )
+
+pub func frosted() -> Material:
+    return Material(
+        levels: 3,
+        blur_offset: 1.5,
+        smoothness: 16.0,
+        refraction: 3.0,
+        dispersion: 0.45,
+        fresnel_power: 4.0,
+        rim: 0.18,
+        tint_r: 0.91,
+        tint_g: 0.95,
+        tint_b: 1.0,
+        tint_mix: 0.24,
+    )
+
+pub func shaders(
+    capture: borrow String = "glass.capture",
+    downsample: borrow String = "glass.downsample",
+    upsample: borrow String = "glass.upsample",
+    composite: borrow String = "glass.composite"
+) -> Shaders
+uses alloc, mem:
+    return Shaders(
+        capture: core.string_copy(capture),
+        downsample: core.string_copy(downsample),
+        upsample: core.string_copy(upsample),
+        composite: core.string_copy(composite),
+    )
+
+func normalized(value: f64) -> Bool:
+    return value >= 0.0 && value <= 1.0
+
+func valid_material(material: Material) -> Bool:
+    return material.levels >= 1 &&
+        material.levels <= MAX_LEVELS &&
+        material.blur_offset > 0.0 &&
+        material.blur_offset <= 16.0 &&
+        material.smoothness >= 0.0 &&
+        material.smoothness <= 65536.0 &&
+        material.refraction >= 0.0 &&
+        material.refraction <= 65536.0 &&
+        material.dispersion >= 0.0 &&
+        material.dispersion <= 65536.0 &&
+        material.fresnel_power > 0.0 &&
+        material.fresnel_power <= 32.0 &&
+        normalized(material.rim) &&
+        normalized(material.tint_r) &&
+        normalized(material.tint_g) &&
+        normalized(material.tint_b) &&
+        normalized(material.tint_mix)
+
+func valid_shape(shape: Shape) -> Bool:
+    return geom.valid_rect(shape.bounds) &&
+        shape.bounds.width > 0.0 &&
+        shape.bounds.height > 0.0 &&
+        geom.length(shape.radius)
+
+func access(edges: inout graph.Accesses, i: Int, pass: Int, id: Int, role: Int) -> void
+uses mem:
+    graph.set_access(edges, i, graph.Access(pass_id: pass, resource_id: id, kind: role))
+
+func texture(width: Int, height: Int, format: Int) -> target.TextureDesc:
+    return target.TextureDesc(
+        width: width,
+        height: height,
+        format: format,
+        samples: 1,
+        usage: target.SAMPLE | target.COLOR | target.BACKDROP,
+    )
+
+func half(value: Int) -> Int:
+    return value / 2 + value % 2
+
+func invalid(shape: Shape, merge: Shape?, material: Material) -> Pipeline
+uses alloc, mem:
+    let resources = graph.new_resources(0)
+    let accesses = graph.new_accesses(0)
+    let plan = graph.compile(0, resources, accesses, -1)
+    return Pipeline(
+        plan: plan,
+        resources: resources,
+        accesses: accesses,
+        present: -1,
+        shape: shape,
+        merge: merge,
+        material: material,
+    )
+
+// Import the scene; capture it, downsample and upsample, then composite over the capture.
+// Stage IDs match render graph pass IDs, which need not be physical texture slots.
+pub func build(
+    scene: target.TextureDesc,
+    shape: Shape,
+    material: Material = clear(),
+    merge: Shape? = none
+) -> Pipeline
+uses alloc, mem:
+    if !valid_shape(shape) || !valid_material(material) || !target.valid_texture(scene):
+        return invalid(shape, merge, material)
+    if let extra = merge:
+        if !valid_shape(extra):
+            return invalid(shape, merge, material)
+    if scene.usage & target.BACKDROP == 0 || scene.samples != 1:
+        return invalid(shape, merge, material)
+    let levels = material.levels
+    let count = 2 + 2 * levels
+    var resources = graph.new_resources(count + 1)
+    var edges = graph.new_accesses(count * 2 + 1)
+    var widths = core.make_i32(levels + 1)
+    var heights = core.make_i32(levels + 1)
+    widths[0] = scene.width
+    heights[0] = scene.height
+    for i in (1..=levels):
+        widths[i] = half(widths[i - 1])
+        heights[i] = half(heights[i - 1])
+    graph.set_resource(resources, 0, scene, true)
+    for pass in 0..<count:
+        var level = 0
+        var backdrop = -1
+        var read = graph.READ_BACKDROP
+        if pass > 0:
+            read = graph.READ_SAMPLE
+            if pass <= levels:
+                level = pass
+            else if pass <= levels * 2:
+                level = levels * 2 - pass
+            else:
+                backdrop = 1
+        let result = texture(widths[level], heights[level], scene.format)
+        if !graph.set_resource(resources, pass + 1, result, false):
+            return invalid(shape, merge, material)
+        access(edges, pass * 2, pass, pass, read)
+        access(edges, pass * 2 + 1, pass, pass + 1, graph.WRITE_COLOR)
+        if backdrop >= 0:
+            access(edges, count * 2, pass, backdrop, graph.READ_BACKDROP)
+    let plan = graph.compile(count, resources, edges, count)
+    return Pipeline(
+        plan: plan,
+        resources: resources,
+        accesses: edges,
+        present: count,
+        shape: shape,
+        merge: merge,
+        material: material,
+    )
+
+pub func shader_for(stages: borrow Shaders, kind: Int) -> String
+uses alloc, mem:
+    if kind == DOWNSAMPLE:
+        return core.string_copy(stages.downsample)
+    if kind == UPSAMPLE:
+        return core.string_copy(stages.upsample)
+    if kind == COMPOSITE:
+        return core.string_copy(stages.composite)
+    return core.string_copy(stages.capture)
+
+pub func stage_at(pipeline: borrow Pipeline, pass: Int) -> Stage?:
+    if pipeline.plan.status != graph.OK || pass < 0 || pass >= pipeline.present:
+        return none
+    var kind = CAPTURE
+    var backdrop = -1
+    if pass > 0 && pass <= pipeline.material.levels:
+        kind = DOWNSAMPLE
+    else if pass > pipeline.material.levels && pass < pipeline.present - 1:
+        kind = UPSAMPLE
+    else if pass == pipeline.present - 1:
+        kind = COMPOSITE
+        backdrop = 1
+    return Stage(kind: kind, source: pass, backdrop: backdrop, output: pass + 1)

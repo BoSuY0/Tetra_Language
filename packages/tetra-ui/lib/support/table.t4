@@ -1,0 +1,44 @@
+// The native allocator supports i32 slices on every engine build lane.
+module lib.support.table
+
+import lib.engine.storage as storage
+
+pub struct Table:
+    pub words: []i32
+    pub count: Int
+    stride: Int
+
+pub func table(stride: Int, capacity: Int = 0) -> Table
+uses alloc, mem:
+    return Table(words: storage.allocate(capacity, stride), count: 0, stride: stride)
+
+pub func reserve(table: inout Table, additional: Int) -> Bool
+uses alloc, mem:
+    if table.stride <= 0:
+        return false
+    let capacity = table.words.len / table.stride
+    let limit = storage.MAX_WORDS / table.stride
+    if additional < 0 || additional > limit - table.count:
+        return false
+    let needed = table.count + additional
+    if needed > capacity:
+        var size = 8
+        if capacity > 0:
+            size = capacity + capacity / 2 + 1
+        if size < needed:
+            size = needed
+        if size > limit:
+            size = limit
+        var words = storage.allocate(size, table.stride)
+        for i in 0..<table.words.len:
+            words[i] = table.words[i]
+        table.words = words
+    return true
+
+pub func append(table: inout Table) -> Int
+uses alloc, mem:
+    if !reserve(table, 1):
+        return -1
+    let offset = table.count * table.stride
+    table.count += 1
+    return offset

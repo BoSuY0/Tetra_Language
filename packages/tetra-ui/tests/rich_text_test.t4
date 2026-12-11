@@ -1,0 +1,97 @@
+module tests.rich_text_test
+
+import lib.engine.text_metrics as metrics
+import lib.support.text as utf8
+import lib.ui.rich_text as rich
+import tests.fixtures as fixture
+
+// Cyrillic wraps at a word break and a reverse mouse drag copies display text.
+pub func cyrillic_copy() -> Int
+uses alloc, io, mem:
+    let text = rich.parse("**Привіт** *світ*")
+    let layout = rich.wrap(text, 56, line_height: 16)
+    let first = metrics.line_at(layout, 0)
+    if !(layout.status == metrics.OK && layout.line_count == 2 && first.end_byte == 13):
+        return 1
+    let selected = rich.drag(layout, 16i64, 16i64, 40i64, 0i64)
+    if let range = selected:
+        let copied = rich.clipboard_text(text, range)
+        if !fixture.equal(copied, "т св"):
+            return 2
+        var boxes = metrics.new_selection(2)
+        let result = metrics.selection_geometry(layout, range.anchor, range.focus, boxes)
+        if !(result.written == 2 && result.total == 2):
+            return 3
+    else:
+        return 4
+    return 0
+
+// style spans distinguish fenced code, inline code, and clickable links.
+pub func markdown_spans() -> Int
+uses alloc, io, mem:
+    let preface = "**bold** _italic_ `@code` [page](https://example.org/a(b)) @alex\r\n"
+    let fence = "```t4\r\n**literal** @no_link\r\n```\r\n"
+    let ending = "https://example.org/path, mail@example.org"
+    let before = fixture.join(preface, fence)
+    let input = fixture.join(before, ending)
+    let doc = rich.parse(input)
+    if !(doc.valid && rich.span_count(doc) == 7):
+        return 1
+    var i = 0
+    while i < rich.span_count(doc):
+        let recorded = rich.span_at(doc, i)
+        if let span = recorded:
+            if span.kind == rich.CODE || span.kind == rich.CODE_BLOCK:
+                let target = rich.link_at(doc, span.start)
+                if target != -1:
+                    return 2
+            if span.kind == rich.LINK:
+                let target_index = rich.link_at(doc, span.start + 1)
+                let linked = rich.span_at(doc, target_index)
+                if let link = linked:
+                    let url = rich.span_target(doc, link)
+                    let check_3 = utf8.equal(url, "https://example.org/a(b)") ||
+                        utf8.equal(url, "https://example.org/path")
+                    if !check_3:
+                        return 3
+                else:
+                    return 4
+            if span.kind == rich.MENTION:
+                let handle = rich.span_target(doc, span)
+                if !utf8.equal(handle, "alex"):
+                    return 5
+            if span.kind == rich.CODE_BLOCK:
+                let language = rich.span_target(doc, span)
+                if !utf8.equal(language, "t4"):
+                    return 6
+        else:
+            return 7
+        i += 1
+    let page = rich.parse("[page](https://example.org) next")
+    let metrics = rich.wrap(page, 200)
+    if rich.link_at_point(page, metrics, 31i64, 0i64) != 0:
+        return 8
+    if rich.link_at_point(page, metrics, 32i64, 0i64) != -1:
+        return 9
+    return 0
+
+// mouse selection never splits a combining sequence or a joined emoji.
+pub func grapheme_selection() -> Int
+uses alloc, io, mem:
+    let input = fixture.combining_and_joined()
+    let doc = rich.parse(input)
+    let layout = rich.wrap(doc, 200)
+    let selection = rich.drag(layout, 8i64, 0i64, 16i64, 0i64)
+    if let range = selection:
+        if !(range.anchor == 4 && range.focus == 15):
+            return 1
+        let copied = rich.clipboard_text(doc, range)
+        let joined = fixture.joined_emoji()
+        if !fixture.equal(copied, joined):
+            return 2
+    else:
+        return 3
+    let invalid = rich.clipboard_text(doc, rich.Range(anchor: 1, focus: 4))
+    if !(invalid == none):
+        return 4
+    return 0

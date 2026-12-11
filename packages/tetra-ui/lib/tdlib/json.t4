@@ -1,0 +1,226 @@
+// Own the JSON bytes and token table. All token offsets refer to the same document.
+module lib.tdlib.json
+
+import lib.core.json as writer
+import lib.core.json.value as json
+import lib.core.string as utf8
+import lib.core.string.utf8 as scalar
+import lib.support.text as text
+
+pub typealias Value = json.JsonValue
+
+pub struct Document:
+    bytes: []u8
+    tokens: []i32
+    count: Int
+
+pub const MAX_BYTES: Int = 16777216
+
+func invalid() -> Document
+uses alloc, mem:
+    return Document(bytes: core.make_u8(0), tokens: core.make_i32(0), count: 0)
+
+pub func parse(source: borrow String) -> Document
+uses alloc, mem:
+    unsafe:
+        return parse_input(source.ptr as *const u8, source.len)
+
+pub func parse_bytes(source: borrow []u8, length: Int = -1) -> Document
+uses alloc, mem:
+    var size = length
+    if size == -1:
+        size = source.len
+    if size < 0 || size > source.len:
+        return invalid()
+    unsafe:
+        return parse_input(source.ptr as *const u8, size)
+
+func parse_input(source: *const u8, length: Int) -> Document
+uses alloc, mem:
+    if length <= 0 || length > MAX_BYTES:
+        return invalid()
+    var bytes = core.make_u8(length)
+    unsafe:
+        for i in 0..<length:
+            bytes[i] = __method.read(source.offset(i as isize))
+    var count = 32
+    while true:
+        var tokens = core.make_i32(count * 4)
+        let result = json.parse(bytes, bytes.len, tokens)
+        if result.status == 0:
+            return Document(bytes: bytes, tokens: tokens, count: result.count)
+        if result.status != json.CAPACITY || count >= length:
+            return invalid()
+        count *= 2
+    return invalid()
+
+pub func root(doc: borrow Document) -> Value
+uses mem:
+    return json.value_at(doc.tokens, 0, doc.count)
+
+pub func is_string(value: Value) -> Bool:
+    return value.kind == json.STRING
+
+func hex(byte: u8) -> Int:
+    if byte <= 57u8:
+        return byte as Int - 48
+    return (byte as Int | 32) - 87
+
+func hex4(bytes: borrow []u8, start: Int) -> Int
+uses mem:
+    var value = 0
+    for i in start..<start + 4:
+        value = value * 16 + hex(bytes[i])
+    return value
+
+func escaped(byte: u8) -> u8:
+    if byte == 110u8:
+        return 10u8
+    if byte == 114u8:
+        return 13u8
+    if byte == 116u8:
+        return 9u8
+    if byte == 98u8:
+        return 8u8
+    if byte == 102u8:
+        return 12u8
+    return byte
+
+// The codec has already validated escapes and paired surrogate code units.
+pub func string(doc: borrow Document, value: Value) -> String?
+uses alloc, mem:
+    if value.kind != json.STRING ||
+       value.start < 0 ||
+       value.end > doc.bytes.len ||
+       value.end - value.start < 2:
+        return none
+    let start = value.start + 1
+    let end = value.end - 1
+    var plain = core.make_u8(end - start)
+    var i = start
+    var used = 0
+    while i < end:
+        let byte = doc.bytes[i]
+        i += 1
+        if byte != 92u8:
+            plain[used] = byte
+            used += 1
+        else:
+            if i >= end:
+                return none
+            let escape = doc.bytes[i]
+            i += 1
+            if escape != 117u8:
+                plain[used] = escaped(escape)
+                used += 1
+            else:
+                if i + 4 > end:
+                    return none
+                var code = hex4(doc.bytes, i)
+                i += 4
+                if code >= 55296 && code <= 56319:
+                    if i + 6 > end:
+                        return none
+                    code = 65536 + (code - 55296) * 1024 + hex4(doc.bytes, i + 2) - 56320
+                    i += 6
+                unsafe:
+                    let dst = plain.ptr as *mut u8
+                    let written = scalar.encode(code, dst.offset(used as isize), plain.len - used)
+                    if written == 0:
+                        return none
+                    used += written
+    let result = utf8.from_utf8(core.slice_prefix_u8(plain, used))
+    if result.status != 0:
+        return none
+    return core.string_copy(result.value)
+
+func is_key(doc: borrow Document, key: Value, expected: borrow String) -> Bool
+uses alloc, mem:
+    if text.matches(doc.bytes, key.start + 1, key.end - 1, expected):
+        return true
+    for i in key.start + 1..<key.end - 1:
+        if doc.bytes[i] == 92u8:
+            let result = string(doc, key)
+            if let decoded = result:
+                return text.equal(decoded, expected)
+            return false
+    return false
+
+pub func field(doc: borrow Document, object: Value, name: borrow String) -> Value
+uses alloc, mem:
+    if object.kind == json.OBJECT && object.next <= doc.count:
+        let end = object.next
+        // Find the first token belonging to the object using its byte position.
+        var low = 0
+        var high = end
+        while low < high:
+            let mid = low + (high - low) / 2
+            let candidate = json.value_at(doc.tokens, mid, doc.count)
+            if candidate.start <= object.start:
+                low = mid + 1
+            else:
+                high = mid
+        var i = low
+        while i + 1 < end:
+            let key = json.value_at(doc.tokens, i, doc.count)
+            let value = json.value_at(doc.tokens, i + 1, doc.count)
+            if is_key(doc, key, name):
+                return value
+            if value.next <= i + 1 || value.next > end:
+                break
+            i = value.next
+    return json.value_at(doc.tokens, -1, doc.count)
+
+pub func int64(doc: borrow Document, value: Value) -> i64?
+uses alloc, mem:
+    if value.kind == json.STRING:
+        let result = string(doc, value)
+        guard let decoded = result else:
+            return none
+        let parsed = utf8.parse_i64(decoded)
+        if parsed.ok:
+            return parsed.value
+    else if value.kind == json.NUMBER:
+        let raw = text.text(doc.bytes, value.start, value.end)
+        let number = utf8.parse_i64(raw.value)
+        if number.ok:
+            return number.value
+    return none
+
+pub func int32(doc: borrow Document, value: Value) -> Int?
+uses alloc, mem:
+    guard let n = int64(doc, value) else:
+        return none
+    if n < -2147483648i64 || n > 2147483647i64:
+        return none
+    return n as Int
+
+pub func boolean(value: Value) -> Bool?:
+    if value.kind == json.TRUE:
+        return true
+    if value.kind == json.FALSE:
+        return false
+    return none
+
+pub func raw(doc: borrow Document, value: Value) -> String?
+uses alloc, mem:
+    if value.kind == 0:
+        return none
+    let result = text.text(doc.bytes, value.start, value.end)
+    if result.status != 0:
+        return none
+    return core.string_copy(result.value)
+
+pub func quoted_size(value: borrow String) -> Int
+uses alloc, mem:
+    if value.len > (MAX_BYTES - 2) / 6 || !utf8.valid_text(value):
+        return -1
+    let owned = core.string_copy(value)
+    return writer.encoded_string_len(owned)
+
+pub func write_quote(output: inout []u8, start: Int, value: borrow String) -> Int
+uses alloc, mem:
+    if value.len > (MAX_BYTES - 2) / 6 || !utf8.valid_text(value):
+        return -1
+    let owned = core.string_copy(value)
+    return writer.write_json_string_at(output, start, owned)

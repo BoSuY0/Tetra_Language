@@ -1,0 +1,97 @@
+module tests.motion_test
+
+import lib.core.math.real as real
+import lib.engine.geometry as geom
+import lib.ui.motion as motion
+
+func near(a: f64, b: f64, tolerance: f64 = 0.00001) -> Bool:
+    return real.abs_f64(a - b) < tolerance
+
+// springs retain position and velocity on retarget.
+pub func retarget() -> Int
+uses alloc, io, mem:
+    var spring = motion.spring(0.0, 100.0, stiffness: 200.0, damping: 20.0, mass: 2.0)
+    motion.step(spring, 0.05)
+    let position = spring.position
+    let velocity = spring.velocity
+    if !(position > 0.0 && velocity > 0.0):
+        return 1
+    motion.retarget(spring, -30.0)
+    if !(spring.position == position && spring.velocity == velocity && spring.target == -30.0):
+        return 2
+    motion.step(spring, 1.0 / 240.0)
+    if !(spring.position > position && spring.velocity < velocity):
+        return 3
+    motion.step(spring, 4.0)
+    if !motion.settled(spring):
+        return 4
+    return 0
+
+// all spring damping regimes agree at 120 and 240 frames per second.
+pub func frame_rates() -> Int
+uses alloc, io, mem:
+    var regime = 1
+    while regime <= 3:
+        let damping = 10.0 * regime as f64
+        var coarse = motion.spring(20.0, -10.0, stiffness: 100.0, damping: damping)
+        var fine = coarse
+        coarse.velocity = 6.0
+        fine.velocity = 6.0
+        var frame = 0
+        while frame < 30:
+            motion.step(coarse, 1.0 / 120.0)
+            frame += 1
+        var sample = 0
+        while sample < 60:
+            motion.step(fine, 1.0 / 240.0)
+            sample += 1
+        if !(near(coarse.position, fine.position) && near(coarse.velocity, fine.velocity)):
+            return 1
+        regime += 1
+    return 0
+
+// scroll inertia crosses an edge without a frame-rate-dependent jump.
+pub func scroll_edge() -> Int
+uses alloc, io, mem:
+    var one = motion.scroll(offset: 82.0, velocity: 720.0)
+    var many = one
+    motion.step_scroll(one, 100.0, 0.10)
+    var frame = 0
+    while frame < 24:
+        motion.step_scroll(many, 100.0, 1.0 / 240.0)
+        frame += 1
+    if !(one.offset > 100.0 && near(one.offset, many.offset)):
+        return 1
+    if !near(one.velocity, many.velocity):
+        return 2
+    motion.step_scroll(one, 2.0, 1.0)
+    if !(one.offset == 2.0 && one.velocity == 0.0):
+        return 3
+    let above = motion.rubber_band(900.0, 100.0, limit: 40.0)
+    let below = motion.rubber_band(-800.0, 100.0, limit: 40.0)
+    if !(above > 100.0 && above < 140.0 && below < 0.0 && below > -40.0):
+        return 4
+    return 0
+
+// shared element starts at the first rect and survives a mid-flight layout change.
+pub func shared_rect() -> Int
+uses alloc, io, mem:
+    let first = geom.rect(10.0, 25.0, 24.0, 20.0)
+    let last = geom.rect(50.0, 48.0, 96.0, 80.0)
+    var flip = motion.flip(41i64, first, last)
+    let inverse = motion.transform(flip)
+    if !(inverse.dx == -40.0 && inverse.dy == -23.0 && inverse.scale_x == 0.25):
+        return 1
+    motion.step_flip(flip, 1.0 / 120.0)
+    let frame = motion.rect(flip)
+    let replacement = geom.rect(60.0, 20.0, 100.0, 32.0)
+    motion.move_flip(flip, replacement)
+    if !(flip.key == 41i64 && geom.same_rect(motion.rect(flip), frame)):
+        return 2
+    motion.step_flip(flip, 2.0)
+    let identity = motion.transform(flip)
+    if !(near(identity.dx, 0.0) && near(identity.dy, 0.0)):
+        return 3
+    if !(near(identity.scale_x, 1.0) && near(identity.scale_y, 1.0)):
+        return 4
+    return 0
