@@ -205,3 +205,33 @@ pub func main() -> Int uses alloc, mem:
 		t.Fatalf("recursive call changed live loop values: exit %d, output %q", status, output)
 	}
 }
+
+func TestForwardedTailRecursionKeepsInOutValues(t *testing.T) {
+	const source = `module probe
+
+func count(data: inout []i32, n: Int, a: Int, b: Int) -> void uses mem:
+    if n > 0:
+        data[0] = data[0] + a
+        count(data, n - 1, b, a)
+
+pub func main() -> Int uses alloc, mem:
+    var data = core.make_i32(1)
+    data[0] = 1
+    count(data, 1000001, 2, 5)
+    if data[0] != 3500003:
+        return 1
+    return 0
+`
+	root := t.TempDir()
+	entry := filepath.Join(root, "probe.t4")
+	binary := filepath.Join(root, "probe")
+	writeTestFiles(t, root, map[string]string{"probe.t4": source})
+	if _, err := BuildFileWithStatsOpt(
+		entry, binary, "linux-x64", BuildOptions{Optimization: optlevel.O3},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if output, status := runBinary(t, binary); status != 0 {
+		t.Fatalf("tail recursion returned %d: %s", status, output)
+	}
+}

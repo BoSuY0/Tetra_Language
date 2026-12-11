@@ -62,6 +62,9 @@ func Prepare(fn *ssair.NativeFunction, opt Options) error {
 	}
 	if !opt.Debug {
 		promoteAndNumber(fn, opt)
+		if level == optlevel.O3 {
+			loopForwardedSelfCalls(fn)
+		}
 		if level.ReleasePasses() {
 			promoteDominatingLocals(fn)
 			foldUnsignedLoadWidening(fn)
