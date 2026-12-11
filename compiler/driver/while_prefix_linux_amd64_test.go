@@ -152,3 +152,38 @@ pub func main() -> Int uses alloc, mem:
 		})
 	}
 }
+
+func TestRepeatedLoopGuardPreservesEntryLatchAndContinue(t *testing.T) {
+	const source = `module probe
+
+func advance(stop: Int, step: Int, skip: Int) -> Int:
+    var i: Int = 0
+    var hits: Int = 0
+    while i < stop:
+        i = i + step
+        if i == skip:
+            continue
+        hits = hits + 1
+        if i < stop:
+            i = i + 3
+            hits = hits + 20
+    return hits * 10 + i
+
+pub func main() -> Int:
+    if advance(0, 2, -1) != 0 || advance(3, 2, -1) != 215:
+        return 11
+    if advance(2, 2, -1) != 12 || advance(8, 2, 2) != 229:
+        return 12
+    return 0
+`
+	root := t.TempDir()
+	entry, out := filepath.Join(root, "probe.t4"), filepath.Join(root, "probe")
+	writeTestFiles(t, root, map[string]string{"probe.t4": source})
+	options := BuildOptions{Optimization: optlevel.O3}
+	if _, err := BuildFileWithStatsOpt(entry, out, "linux-x64", options); err != nil {
+		t.Fatal(err)
+	}
+	if output, status := runBinary(t, out); status != 0 {
+		t.Fatalf("exit %d: %s", status, output)
+	}
+}

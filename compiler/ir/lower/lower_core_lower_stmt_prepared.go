@@ -1340,9 +1340,11 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			l.popLoop()
 			return err
 		}
+		thread := false
 		var repeat []ir.IRInstr
 		if l.loopPrefixSpecialization && l.directBranchLowering && !l.inWhilePrefix && !hasProof {
-			repeat = replayIntegerCondition(l.instrs[check:], true)
+			thread = l.repeatsTailLoopGuard(s)
+			repeat = replayIntegerCondition(l.instrs[check:], !thread)
 			if repeat != nil {
 				body := l.newLabel()
 				repeat[len(repeat)-1].Label = body
@@ -1362,6 +1364,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 		if hasProof {
 			l.popWhileRangeProof()
 			l.zeroLocals[proof.indexName] = false
+		}
+		if thread && repeat != nil {
+			threadRepeatedLoopGuard(l.instrs[check:], endLabel)
 		}
 		if repeat == nil {
 			l.emit(ir.IRInstr{Kind: ir.IRJmp, Label: startLabel, Pos: s.At})

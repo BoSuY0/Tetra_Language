@@ -103,3 +103,55 @@ func replayIntegerCondition(code []ir.IRInstr, requireCheckedRead bool) []ir.IRI
 	replay[len(code)-2] = ir.ScalarInstruction(inverse[info.Op], info.Kind, scalar.Invalid, cmp.Pos)
 	return replay
 }
+
+// A false guard at the end of the body does not need to run the same test at
+// the start of the next iteration. The empty arm must lead straight to the
+// loop latch, with no cleanup or other observable work.
+func threadRepeatedLoopGuard(code []ir.IRInstr, exit int) {
+	const guardSize = 4
+	if len(code) <= guardSize || code[0].Kind != ir.IRLoadLocal ||
+		code[1].Kind != ir.IRLoadLocal || code[3].Kind != ir.IRJmpIfZero ||
+		code[3].Label != exit {
+		return
+	}
+	end := &code[len(code)-1]
+	if end.Kind != ir.IRLabel {
+		return
+	}
+	for at := guardSize; at+guardSize < len(code); at++ {
+		jump := &code[at+guardSize-1]
+		if jump.Kind != ir.IRJmpIfZero || jump.Label != end.Label {
+			continue
+		}
+		match := true
+		for i := 0; i < guardSize-1; i++ {
+			a, b := &code[i], &code[at+i]
+			match = match && a.Kind == b.Kind && a.Local == b.Local &&
+				a.Imm == b.Imm && a.Imm64 == b.Imm64 && !a.Volatile && !b.Volatile &&
+				!a.HasReleaseAuthorityV1() && !b.HasReleaseAuthorityV1()
+		}
+		if match {
+			jump.Label = exit
+		}
+	}
+}
+
+// Only repeat a guard whose relation can be evaluated from private scalar
+// locals. The emitted tests are also compared before bypassing the latch.
+func (l *lowerer) repeatsTailLoopGuard(loop *frontend.WhileStmt) bool {
+	if len(loop.Body) == 0 {
+		return false
+	}
+	tail, ok := loop.Body[len(loop.Body)-1].(*frontend.IfStmt)
+	if !ok || len(tail.Else) != 0 {
+		return false
+	}
+	outer, outerOK := loop.Cond.(*frontend.BinaryExpr)
+	inner, innerOK := tail.Cond.(*frontend.BinaryExpr)
+	if !outerOK || !innerOK || outer.Op != inner.Op {
+		return false
+	}
+	lhs, rhs := simpleExprPath(outer.Left), simpleExprPath(outer.Right)
+	return lhs != "" && rhs != "" && lhs == simpleExprPath(inner.Left) &&
+		rhs == simpleExprPath(inner.Right) && l.integerScalarLocal(lhs) && l.integerScalarLocal(rhs)
+}
