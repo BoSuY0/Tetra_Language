@@ -159,6 +159,9 @@ func inferExprTypeForDecl(
 		}
 		return resolved, nil
 	case *frontend.CallExpr:
+		if IsSecretOperation(e.Name) {
+			return secretResult(e, types, infer)
+		}
 		if name, handled, err := checkedVectorLiteral(e, types, module, imports, infer); handled {
 			return name, err
 		}

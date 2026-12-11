@@ -63,6 +63,7 @@ var knownCapsuleEffects = map[string]string{
 	"link":       "link",
 	"mem":        "mem",
 	"mmio":       "mmio",
+	"privacy":    "privacy",
 	"runtime":    "runtime",
 	"surface":    "surface",
 }
@@ -86,6 +87,7 @@ var knownCapsulePermissions = map[string]string{
 	"mem.read":              "mem",
 	"mem.write":             "mem",
 	"mmio":                  "mmio",
+	"privacy":               "privacy",
 	"runtime":               "runtime",
 	"runtime.exec":          "runtime",
 	"surface":               "surface",
@@ -371,6 +373,13 @@ func Parse(path string, raw []byte) (Manifest, error) {
 		manifest.Permissions = appendUniqueString(manifest.Permissions, effect)
 	}
 	sort.Strings(manifest.Permissions)
+	if slices.Contains(manifest.Permissions, "ffi.deny") {
+		for _, grant := range manifest.Permissions {
+			if strings.HasPrefix(grant, "ffi.allow(") {
+				return Manifest{}, fmt.Errorf("%s: ffi.deny conflicts with %s", path, grant)
+			}
+		}
+	}
 	sort.Strings(manifest.Effects)
 	sort.Strings(manifest.SourceRoots)
 	return manifest, nil
@@ -788,7 +797,7 @@ func ValidateGraph(manifests []Manifest, target string) error {
 				}
 			}
 			for _, permission := range found.Permissions {
-				if !containsString(manifest.Permissions, permission) {
+				if !Covers(manifest.Permissions, permission) {
 					return fmt.Errorf(
 						"%s: missing required permission %s for dependency %s",
 						manifest.Path,
@@ -836,11 +845,14 @@ func NormalizeEffect(name string) (string, error) {
 }
 
 func NormalizePermission(name string) (string, error) {
-	normalized, ok := knownCapsulePermissions[name]
-	if !ok {
-		return "", fmt.Errorf("unknown permission %q", name)
+	if normalized, ok := knownCapsulePermissions[name]; ok {
+		return normalized, nil
 	}
-	return normalized, nil
+	return compiler.ScopedPermission(name)
+}
+
+func Covers(grants []string, request string) bool {
+	return compiler.CoversPermission(grants, request)
 }
 
 func NormalizeArtifactKind(kind string) (string, error) {

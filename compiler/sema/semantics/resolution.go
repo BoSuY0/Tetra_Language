@@ -111,6 +111,19 @@ func resolveTypeName(
 		}
 		return frontend.OptionalTypeName(elem), nil
 	case frontend.TypeRefNamed:
+		if inner, ok := strings.CutPrefix(ref.Name, "secret."); ok {
+			if inner == "" || len(ref.TypeArgs) != 0 {
+				return "", privacyDiagnosticf(ref.At, "expected a secret payload type")
+			}
+			if inner == "[]u8" {
+				return ref.Name, nil
+			}
+			if builtin, ok := canonicalBuiltinType(inner); ok {
+				return "secret." + builtin, nil
+			}
+			name, err := resolveImportedTypeNameV1(inner, ref.At, module, imports)
+			return "secret." + name, err
+		}
 		if ref.Name == "" {
 			return "", fmt.Errorf("%s: missing type name", frontend.FormatPos(ref.At))
 		}

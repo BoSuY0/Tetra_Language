@@ -664,11 +664,21 @@ func (ctx *genericStructContext) rewriteTypeRef(
 	module string,
 	imports map[string]string,
 ) error {
+	return ctx.rewriteValueType(ref, module, imports, false)
+}
+
+func (ctx *genericStructContext) rewriteValueType(
+	ref *frontend.TypeRef, module string, imports map[string]string, checked bool,
+) error {
 	if ref == nil {
 		return nil
 	}
 	if ctx.aliases != nil {
 		if value, ok, err := ctx.aliases.lookup(ref, module, imports); ok || err != nil {
+			if err == nil && len(value.Where) != 0 && !checked {
+				return fmt.Errorf("%s: where requires a parameter, result or let binding",
+					frontend.FormatPos(ref.At))
+			}
 			*ref = value
 			return err
 		}
@@ -891,7 +901,7 @@ func (ctx *genericStructContext) rewriteStmt(
 		return ctx.rewriteExpr(s.Value, module, imports)
 	case *frontend.LetStmt:
 		if s.Type.Name != "" || s.Type.Kind != frontend.TypeRefNamed {
-			if err := ctx.rewriteTypeRef(&s.Type, module, imports); err != nil {
+			if err := ctx.rewriteValueType(&s.Type, module, imports, true); err != nil {
 				return err
 			}
 		}

@@ -216,6 +216,12 @@ func exprSecretTainted(
 		}
 		return exprSecretTainted(e.Index, "", locals, globals, funcs, types, module, imports, analysis)
 	case *frontend.CallExpr:
+		if e.Name == "declassify" {
+			return false, nil
+		}
+		if e.Name == "secret.seal" {
+			return true, nil
+		}
 		if e.Name == "core.secret_seal_i32" || e.Name == "secret_seal_i32" ||
 			e.Name == "core.secret_unseal_i32" || e.Name == "secret_unseal_i32" {
 			return true, nil
@@ -1073,10 +1079,14 @@ func exprPrivacyStaticValueV1(
 			}
 			args[index] = item
 		}
+		if value.Name == "declassify" {
+			return privacyStaticValueForTypeV1(exprType), nil
+		}
 		if value.Name == "core.consent_token" || value.Name == "consent_token" {
 			return privacyStaticValueForTypeV1(exprType), nil
 		}
-		if value.Name == "core.secret_seal_i32" || value.Name == "secret_seal_i32" ||
+		if value.Name == "secret.seal" || value.Name == "core.secret_seal_i32" ||
+			value.Name == "secret_seal_i32" ||
 			value.Name == "core.secret_unseal_i32" || value.Name == "secret_unseal_i32" {
 			out := privacyStaticValueForTypeV1("")
 			out.Class = semanticsmodel.PrivacyClassSecretV1
@@ -1280,10 +1290,14 @@ func exprPrivacyParameterSourcesV1(
 			argSources[index] = sources
 			all = mergePrivacyParameterSourceSetsV1(all, sources)
 		}
+		if value.Name == "declassify" {
+			return nil, nil
+		}
 		if value.Name == "core.consent_token" || value.Name == "consent_token" {
 			return nil, nil
 		}
-		if value.Name == "core.secret_seal_i32" || value.Name == "secret_seal_i32" ||
+		if value.Name == "secret.seal" || value.Name == "core.secret_seal_i32" ||
+			value.Name == "secret_seal_i32" ||
 			value.Name == "core.secret_unseal_i32" || value.Name == "secret_unseal_i32" {
 			if len(argSources) == 0 {
 				return nil, nil

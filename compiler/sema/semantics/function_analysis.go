@@ -9,6 +9,10 @@ import (
 )
 
 type functionAnalysisState struct {
+	secretBinding        frontend.Expr
+	secretPrint          frontend.Expr
+	secretRead           frontend.Expr
+	consentParameter     string
 	ownedStringReturnsV7 ownedStringReturnFactsV7
 
 	touchesMutableGlobals               bool
@@ -69,6 +73,7 @@ func newFunctionAnalysisState(
 	types map[string]*TypeInfo,
 ) *functionAnalysisState {
 	analysis := &functionAnalysisState{
+		consentParameter:                  policy.consentParam,
 		secretTaint:                       make(map[string]bool),
 		privacyParameterSources:           make(map[string]map[int]struct{}),
 		privacyValues:                     make(map[string]privacyStaticValueV1),

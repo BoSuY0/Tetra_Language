@@ -641,7 +641,7 @@ func (p *parser) parseFile() (*FileAST, error) {
 				seenFunc = seenFunc || len(funcs) != 0
 				seenGlobal = seenGlobal || len(globals) != 0
 				continue
-			case "typealias":
+			case "typealias", "type":
 				alias, err := p.parseTypeAlias(public)
 				if err != nil {
 					return nil, err

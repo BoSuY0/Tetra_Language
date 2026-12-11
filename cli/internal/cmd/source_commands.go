@@ -28,17 +28,40 @@ func (cli cliInvocation) runDoc(args []string, stdout, stderr io.Writer) int {
 	})
 }
 
+func (cli cliInvocation) resolveCheck(input string) (check.Input, error) {
+	path, world, project, err := cli.resolveCLIInput(input)
+	if err != nil {
+		return check.Input{}, err
+	}
+	if err := validateDiscoveredProjectLock(project, ""); err != nil {
+		return check.Input{}, err
+	}
+	return check.Input{Path: path, World: world, InProject: project != nil}, nil
+}
+
 func (cli cliInvocation) runCheck(args []string, stdout, stderr io.Writer) int {
-	return check.Run(args, stdout, stderr, cli.workDir, func(input string) (check.Input, error) {
-		path, world, project, err := cli.resolveCLIInput(input)
-		if err != nil {
-			return check.Input{}, err
+	return check.Run(args, stdout, stderr, cli.workDir, cli.resolveCheck)
+}
+
+func (cli cliInvocation) runProve(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 || args[0] == "--help" || args[0] == "-h" {
+		fmt.Fprintln(stderr, "usage: tetra prove <module>")
+		if len(args) == 1 {
+			return 0
 		}
-		if err := validateDiscoveredProjectLock(project, ""); err != nil {
-			return check.Input{}, err
-		}
-		return check.Input{Path: path, World: world, InProject: project != nil}, nil
-	})
+		return 2
+	}
+	input, err := cli.resolveCheck(args[0])
+	var count int
+	if err == nil {
+		count, err = check.Prove(input)
+	}
+	if err != nil {
+		diagnostic.Write(stderr, "text", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "Proved %d obligations: %s\n", count, args[0])
+	return 0
 }
 
 var (

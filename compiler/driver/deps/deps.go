@@ -34,7 +34,7 @@ func CollectExternalCalleesByModule(
 		globals := checked.GlobalsByModule[mod]
 		for _, local := range fn.Locals {
 			if info := checked.Types[local.TypeName]; info != nil && info.DropMethod != "" &&
-				cache.ModuleOf(info.DropMethod) != mod {
+				info.DropMethod != semantics.SecretDrop && cache.ModuleOf(info.DropMethod) != mod {
 				names[info.DropMethod] = struct{}{}
 			}
 		}
@@ -171,6 +171,7 @@ func collectCalleesFromExpr(
 		_, raw := semantics.RawPointerOperation(e.Name)
 		if e.Name == frontend.CastCall || scalar && strings.HasPrefix(e.Name, "core.") ||
 			raw || frontend.IsLayoutQuery(e.Name) || frontend.RichPattern(e) ||
+			semantics.IsSecretOperation(e.Name) ||
 			e.Name == semantics.CollectionCapacityLimitBuiltin ||
 			e.Name == frontend.ArrayLiteralCall || e.Name == frontend.TupleLiteralCall ||
 			e.Name == frontend.VectorLiteralCall ||

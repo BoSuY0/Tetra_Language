@@ -2,8 +2,8 @@
 const webBatchVertexWords = 12;
 const webBatchQuadBytes = 6 * webBatchVertexWords * 4;
 
-function batchCanvas(document, width, height) {
-  const canvas = document.createElement("canvas");
+function batchCanvas(source, width, height) {
+  const canvas = source.ownerDocument.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   return canvas;
@@ -17,10 +17,9 @@ class WebSurfaceDrawBatch {
   constructor(window, width, height) {
     this.window = window;
     const { canvas, presenter } = window;
-    const document = canvas.ownerDocument;
-    this.layer = presenter.context ? canvas : batchCanvas(document, 1, 1);
-    this.alpha = batchCanvas(document, width, height);
-    this.tint = batchCanvas(document, 1, 1);
+    this.layer = presenter.context ? canvas : batchCanvas(canvas, 1, 1);
+    this.alpha = batchCanvas(canvas, width, height);
+    this.tint = batchCanvas(canvas, 1, 1);
     this.context = presenter.context || this.layer.getContext("2d");
     this.alphaContext = this.alpha.getContext("2d");
     this.tintContext = this.tint.getContext("2d");

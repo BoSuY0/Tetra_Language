@@ -98,6 +98,10 @@ func (a *typeAliases) lookup(
 	}
 	value, err := a.expand(name)
 	value = substituteTypeRef(value, nil)
+	if len(ref.Where) > 0 {
+		inherited := append([]frontend.IntegerBound(nil), value.Where...)
+		value.Where = append(inherited, ref.Where...)
+	}
 	value.At = ref.At
 	return value, true, err
 }
@@ -116,6 +120,11 @@ func (a *typeAliases) expand(name string) (frontend.TypeRef, error) {
 	ref := substituteTypeRef(def.decl.Type, nil)
 	if err := a.qualify(&ref, def.module, def.imports); err != nil {
 		return frontend.TypeRef{}, err
+	}
+	if len(ref.Where) > 0 {
+		if _, err := whereDomain(ref.At, ref.Name, ref.Where, nil); err != nil {
+			return frontend.TypeRef{}, err
+		}
 	}
 	a.resolved[name] = ref
 	return ref, nil

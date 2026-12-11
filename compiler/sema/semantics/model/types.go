@@ -127,6 +127,7 @@ type ActorStateField struct {
 }
 
 type LocalInfo struct {
+	Where                         []frontend.IntegerBound `json:",omitempty"`
 	Base                          int
 	SlotCount                     int
 	TypeName                      string
@@ -233,9 +234,11 @@ type GlobalArrayBackingInfo struct {
 }
 
 type FuncSig struct {
-	Extern                              string `json:",omitempty"`
-	Variadic                            bool   `json:",omitempty"`
-	ExportSymbol                        string `json:",omitempty"`
+	ParamWhere                          [][]frontend.IntegerBound `json:",omitempty"`
+	ReturnWhere                         []frontend.IntegerBound   `json:",omitempty"`
+	Extern                              string                    `json:",omitempty"`
+	Variadic                            bool                      `json:",omitempty"`
+	ExportSymbol                        string                    `json:",omitempty"`
 	Generic                             bool
 	GenericArity                        int
 	Public                              bool

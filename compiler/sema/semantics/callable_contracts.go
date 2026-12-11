@@ -765,6 +765,10 @@ func validateFunctionTypeSymbolSignature(
 	imports map[string]string,
 	pos frontend.Position,
 ) error {
+	if len(sig.ParamWhere) != 0 {
+		return fmt.Errorf("%s: call the function directly to check its where contract",
+			frontend.FormatPos(pos))
+	}
 	if len(declared.Params) != len(sig.ParamTypes) {
 		return fmt.Errorf(
 			"%s: function-typed local '%s' parameter count mismatch: expected %d, got %d",
@@ -869,6 +873,10 @@ func validateReturnedFunctionSignature(
 ) error {
 	if !callerSig.ReturnFunctionType {
 		return nil
+	}
+	if len(returnedSig.ParamWhere) != 0 {
+		return fmt.Errorf("%s: cannot erase the where contract of '%s'",
+			frontend.FormatPos(pos), rawName)
 	}
 	if len(callerSig.ReturnFunctionParams) != len(returnedSig.ParamTypes) {
 		return fmt.Errorf(

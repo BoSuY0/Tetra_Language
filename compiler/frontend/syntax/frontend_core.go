@@ -177,6 +177,7 @@ const (
 )
 
 type TypeRef struct {
+	Where           []IntegerBound `json:",omitempty"`
 	At              Position
 	Kind            TypeRefKind
 	Name            string

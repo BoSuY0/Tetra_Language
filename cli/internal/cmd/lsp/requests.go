@@ -243,10 +243,11 @@ func (view *lspWorkspaceView) quickFixes(
 	path, uri, text string, reported []lspCodeActionDiagnostic,
 ) []map[string]any {
 	diagnostics := view.analysis[uri].Diagnostics
+	fixes := lspCheckedQuickFixes(text, uri, reported, diagnostics, view.capsules[path])
 	if len(reported) == 0 {
 		reported = lspCodeActionDiagnosticsFromCompiler(diagnostics)
 	}
-	fixes := lspCodeActions(text, uri, reported, diagnostics)
+	fixes = append(fixes, lspCodeActions(text, uri, reported, diagnostics)...)
 	lines := TextLines(text)
 	for _, diag := range reported {
 		if match := lspUnknownSymbol.FindStringSubmatch(diag.Message); len(match) == 2 {

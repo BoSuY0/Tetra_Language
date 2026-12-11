@@ -15,7 +15,7 @@ func StackEffect(instr *IRInstr) (pop int, push int, known bool) {
 		return DeviceOperation(DeviceOp(instr.Imm64))
 	case IRRawLoad:
 		return 1, 1, true
-	case IRRawStore, IRRawCopy:
+	case IRRawStore, IRRawCopy, IRZeroize:
 		return 2, 0, true
 	case IRScalar:
 		info, err := DecodeScalar(instr)

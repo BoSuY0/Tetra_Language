@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"tetra_language/cli/internal/cmd/capsule"
 	"tetra_language/cli/internal/cmd/lsp"
 	"tetra_language/compiler"
 )
@@ -62,10 +63,40 @@ func resolveLSPWorkspace(
 	}
 
 	options := make(map[string]compiler.WorldOptions, len(overlay))
+	editable := make(map[string]lsp.CapsuleDocument)
 	for path := range overlay {
-		options[path] = view.worldFor(path, projects)
+		opt := view.worldFor(path, projects)
+		if doc, ok := view.capsuleDocument(opt, overlay); ok {
+			editable[path] = doc
+		}
+		options[path] = opt
 	}
-	return lsp.WorkspaceSources{Files: files, Options: options}
+	return lsp.WorkspaceSources{Files: files, Options: options, EditableCapsules: editable}
+}
+
+func (view *projectEditorWorkspace) capsuleDocument(
+	opt compiler.WorldOptions, overlay map[string][]byte,
+) (lsp.CapsuleDocument, bool) {
+	if opt.Capsule == nil || opt.Root == "" || !view.editable(opt.Root) {
+		return lsp.CapsuleDocument{}, false
+	}
+	path := filepath.Join(opt.Root, compiler.CapsuleFileName)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0222 == 0 {
+		return lsp.CapsuleDocument{}, false
+	}
+	raw, ok := overlay[path]
+	if !ok {
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return lsp.CapsuleDocument{}, false
+		}
+	}
+	m, err := capsule.Parse(path, raw)
+	if err != nil || m.ID != opt.Capsule.ID {
+		return lsp.CapsuleDocument{}, false
+	}
+	return lsp.CapsuleDocument{Path: path, Text: string(raw)}, true
 }
 
 func (view *projectEditorWorkspace) addWorkspace(
@@ -95,18 +126,23 @@ func (view *projectEditorWorkspace) addProject(
 		return
 	}
 	manifest, err := readProjectPackage(root)
+	if raw, ok := overlay[filepath.Join(root, compiler.CapsuleFileName)]; ok && err == nil {
+		manifest, err = capsule.Parse(manifest.Path, raw)
+	}
 	if err != nil {
 		view.indexRoot(root, false, sources, overlay)
 		projects[root] = compiler.WorldOptions{}
 		return
 	}
 	rootOpt := compiler.WorldOptions{Root: root, SourceRoots: projectSourceRoots(manifest)}
+	rootOpt.Capsule = rootCapsule(manifest)
 	packages, _, _, err := resolveProjectPackages(view.ctx, root, manifest, false, true)
 	if err == nil {
 		roots, _, err := walkProjectDependencyGraph(root, manifest,
 			map[string]int{root: projectDependencyVisiting}, []string{root}, packages)
 		if err == nil {
 			rootOpt.DependencyRoots = roots
+			delegateForeign(manifest, roots)
 			for _, dep := range roots {
 				readOnly := !view.editable(dep.Root)
 				for _, source := range dep.SourceRoots {

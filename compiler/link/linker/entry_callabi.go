@@ -14,6 +14,16 @@ type linuxX64EntryCallABIV3 struct {
 	requiresPrivacy bool
 }
 
+// BrokerEntrySlots validates both identities before a standalone broker
+// adapter forwards the hidden context to a privacy-aware entry.
+func BrokerEntrySlots(objects []*tobj.Object, name string) (int, error) {
+	abi, err := resolveLinuxX64EntryCallABIV3(objects, name)
+	if err != nil || !abi.requiresPrivacy {
+		return 0, err
+	}
+	return abi.paramSlots, nil
+}
+
 func resolveLinuxX64EntryCallABIV3(
 	objects []*tobj.Object,
 	mainName string,

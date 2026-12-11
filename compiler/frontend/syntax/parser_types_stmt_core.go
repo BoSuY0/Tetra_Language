@@ -434,6 +434,9 @@ func (p *parser) parseFixedParams(
 		if err != nil {
 			return nil, err
 		}
+		if err := p.parseWhere(&typeRef, nameTok.lit); err != nil {
+			return nil, err
+		}
 		if move && (typeRef.Kind != TypeRefNamed || len(typeRef.TypeArgs) != 0 ||
 			!slices.Contains(moveTypes, typeRef.Name)) {
 			return nil, diagnosticErrorf(typeRef.At, "move requires a bare function type parameter")
@@ -844,6 +847,16 @@ func (p *parser) parseTypeRefPrimary() (TypeRef, error) {
 	for p.cur.typ == TokenDot {
 		if err := p.next(); err != nil {
 			return TypeRef{}, err
+		}
+		if len(parts) == 1 && first.lit == "secret" && p.cur.typ == TokenLBracket {
+			elem, err := p.parseTypeRefPrimary()
+			if err != nil {
+				return TypeRef{}, err
+			}
+			if elem.Kind != TypeRefSlice || elem.Elem == nil || elem.Elem.Name != "u8" {
+				return TypeRef{}, diagnosticErrorf(elem.At, "secret byte buffers use secret.[]u8")
+			}
+			return TypeRef{At: first.pos, Kind: TypeRefNamed, Name: "secret.[]u8"}, nil
 		}
 		partTok, err := p.expect(TokenIdent)
 		if err != nil {

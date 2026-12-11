@@ -69,6 +69,9 @@ func (u *Unit) define(v Definition) Ref {
 }
 
 func unitType(t f.TypeRef) (string, error) {
+	if len(t.Where) != 0 {
+		return "", fmt.Errorf("structured Surface units cannot encode where contracts")
+	}
 	switch t.Kind {
 	case f.TypeRefNamed:
 		if len(t.TypeArgs) == 0 && (t.Name == "" || validName(t.Name)) {

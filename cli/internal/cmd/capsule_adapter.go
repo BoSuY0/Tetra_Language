@@ -18,6 +18,7 @@ var splitCapsuleFields = capsule.SplitFields
 var validateCapsuleGraph = capsule.ValidateGraph
 var validateCapsulePolicy = capsule.ValidatePolicy
 var normalizeCapsulePermission = capsule.NormalizePermission
+var coversCapsulePermission = capsule.Covers
 var normalizeCapsuleEffect = capsule.NormalizeEffect
 var normalizeCapsuleTarget = capsule.NormalizeTarget
 var parseCapsuleString = capsule.ParseString

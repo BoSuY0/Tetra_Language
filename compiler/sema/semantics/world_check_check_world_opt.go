@@ -21,6 +21,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if err != nil {
 		return nil, err
 	}
+	scopes, err := checkCapsuleDeclarations(world, activeWorld)
+	if err != nil {
+		return nil, err
+	}
 	world, renderModule, err := partitionShaders(activeWorld, opt)
 	if err != nil {
 		return nil, err
@@ -324,6 +328,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 				}
 			}
 			return info, nil
+		}
+		if strings.HasPrefix(name, "secret.") && !strings.HasSuffix(name, "?") {
+			return installSecret(name, types, buildType)
 		}
 		if info, ok := installRawPointerType(name, types); ok {
 			return info, nil
@@ -1588,6 +1595,9 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 			if err != nil {
 				return nil, err
 			}
+			if err := bindWhere(fn, &sig, types); err != nil {
+				return nil, err
+			}
 			if (sig.Generic || len(fn.TypeParams) != 0) &&
 				genericFunctionNeedsAggregateReleaseQuarantine(
 					fn,
@@ -1794,6 +1804,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	}
 
 	return checkWorldFunctionBodies(
+		scopes,
 		actorStateDescriptorsByMethod,
 		actorStateFieldsByMethod,
 		aggregateDropOwnersByFunc,

@@ -82,6 +82,9 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 	case *frontend.StructLitExpr:
 		return e.Type.Name, nil
 	case *frontend.CallExpr:
+		if semantics.IsSecretOperation(e.Name) {
+			return e.ResolvedType, nil
+		}
 		if e.Name == "core.start_async" || e.Name == semantics.ScopedThreadStart ||
 			semantics.IsFutureCombinator(e.Name) {
 			return e.ResolvedType, nil

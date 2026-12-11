@@ -24,10 +24,12 @@ func loadWorldForBuild(inputPath string, opt BuildOptions) (*World, error) {
 		}
 		return w, nil
 	}
-	if opt.ProjectRoot == "" && len(opt.SourceRoots) == 0 && len(opt.DependencyRoots) == 0 {
+	if opt.ProjectRoot == "" && len(opt.SourceRoots) == 0 &&
+		len(opt.DependencyRoots) == 0 && opt.Capsule == nil {
 		return module.LoadWorld(inputPath)
 	}
 	return module.LoadWorldOpt(inputPath, module.LoadOptions{
+		Capsule:         opt.Capsule,
 		Root:            opt.ProjectRoot,
 		SourceRoots:     opt.SourceRoots,
 		DependencyRoots: opt.DependencyRoots,

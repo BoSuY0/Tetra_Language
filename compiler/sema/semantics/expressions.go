@@ -168,6 +168,13 @@ func checkExprWithEffects(
 			return "", regionNone, err
 		}
 		info, ok := locals[e.Name]
+		if ok && analysis != nil && analysis.secretRead != e {
+			if t := types[info.TypeName]; t != nil && t.DropMethod == SecretDrop && t.Opaque {
+				return "", regionNone, privacyDiagnosticf(e.At,
+					"secret '%s' is private; use declassify(%s, token) or drop(%s)",
+					e.Name, e.Name, e.Name)
+			}
+		}
 		if info.ScopedClosure {
 			return "", regionNone, scopedClosureEscape(e.At, e.Name)
 		}

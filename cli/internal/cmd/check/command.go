@@ -71,6 +71,23 @@ func Run(
 	return 0
 }
 
+func Prove(input Input) (count int, err error) {
+	lease, err := compilergate.Enter(context.Background(), "cli.prove")
+	if err != nil {
+		return 0, err
+	}
+	defer lease.Finish(&err)
+	world, err := compiler.LoadWorldOpt(input.Path, input.World)
+	if err != nil {
+		return 0, err
+	}
+	checked, err := compiler.CheckWorldOpt(world, compiler.CheckOptions{})
+	if err != nil {
+		return 0, err
+	}
+	return compiler.ProveModule(checked, world.EntryModule)
+}
+
 func File(input string, worldOpt compiler.WorldOptions, requireMain bool) (err error) {
 	lease, err := compilergate.Enter(context.Background(), "cli.check")
 	if err != nil {

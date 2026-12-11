@@ -648,7 +648,12 @@ func (p *sourcePrinter) file(file *frontend.FileAST) {
 	}
 	for _, alias := range file.TypeAliases {
 		p.targetGuard(alias.At)
-		p.line(0, publicPrefix(alias.Public)+"typealias "+alias.Name+" = "+formatTypeRef(alias.Type))
+		keyword := "typealias "
+		if len(alias.Type.Where) > 0 {
+			keyword = "type "
+		}
+		header := publicPrefix(alias.Public) + keyword + alias.Name + " = "
+		p.line(0, header+formatTypeRef(alias.Type)+formatWhere(alias.Type, "value"))
 	}
 	if len(file.TypeAliases) > 0 {
 		p.blank()
@@ -1474,6 +1479,23 @@ func formatTypeRefPresent(ref frontend.TypeRef) bool {
 	}
 }
 
+func formatWhere(ref frontend.TypeRef, subject string) string {
+	var out strings.Builder
+	for i, b := range ref.Where {
+		if i == 0 {
+			out.WriteString(" where ")
+		} else {
+			out.WriteString(" && ")
+		}
+		out.WriteString(subject + " " + b.Op + " ")
+		if b.Negative {
+			out.WriteByte('-')
+		}
+		out.WriteString(strconv.FormatUint(b.Magnitude, 10))
+	}
+	return out.String()
+}
+
 func formatTypeRef(ref frontend.TypeRef) string {
 	if name, vector := frontend.FormatVectorType(ref, formatTypeRef); vector {
 		return name
@@ -1561,7 +1583,7 @@ func (p *sourcePrinter) functionHeaderLayout(
 ) functionHeaderLayout {
 	formattedParams := make([]string, 0, len(params))
 	for _, param := range params {
-		typ := formatTypeRef(param.Type)
+		typ := formatTypeRef(param.Type) + formatWhere(param.Type, param.Name)
 		if param.Ownership != "" {
 			typ = param.Ownership + " " + typ
 		}

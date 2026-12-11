@@ -17,8 +17,14 @@ import (
 type WorkspaceResolver func(context.Context, []string, map[string][]byte) WorkspaceSources
 
 type WorkspaceSources struct {
-	Files   []compiler.LSPEditorFile
-	Options map[string]compiler.WorldOptions
+	Files            []compiler.LSPEditorFile
+	Options          map[string]compiler.WorldOptions
+	EditableCapsules map[string]CapsuleDocument
+}
+
+type CapsuleDocument struct {
+	Path string
+	Text string
 }
 
 type lspWorkspaceView struct {
@@ -29,6 +35,7 @@ type lspWorkspaceView struct {
 	docs     map[string]lspOpenDocument
 	index    *compiler.LSPIndex
 	analysis map[string]compiler.LSPAnalysis
+	capsules map[string]CapsuleDocument
 	uri      map[string]string
 }
 
@@ -210,6 +217,7 @@ func (view *lspWorkspaceView) build() {
 		}
 	}
 	localTypes := compiler.LSPLocalTypes{}
+	view.capsules = sources.EditableCapsules
 	indexed := map[string]bool{}
 	for _, file := range sources.Files {
 		indexed[file.Path] = true

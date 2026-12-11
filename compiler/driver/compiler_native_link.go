@@ -1136,6 +1136,17 @@ func linkNativeExecutableWithClosedIslandReceiptsV2(
 	if closedOrigin != nil && memoryRuntimeV2Linked && !runtimeTrustProduct {
 		return fmt.Errorf("closed Auto Island lost its runtime-trust product")
 	}
+	if privacyProvider != nil && !coreRuntimeUsed && !dynamicProduct &&
+		!runtimeTrustProduct && native.triple == "linux-x64" {
+		entry, err := native.brokerEntry(objects, mainName, privacyProvider)
+		if err != nil {
+			return err
+		}
+		if entry != nil {
+			objects = append(objects, entry)
+			mainName = brokerEntryName
+		}
+	}
 	if memoryRuntimeV2Linked && !runtimeTrustProduct {
 		mainParamSlots, mainReturnSlots, err := objectSymbolSlotSignature(
 			objects,

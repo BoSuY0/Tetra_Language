@@ -80,7 +80,10 @@ func TestSurfaceHTMLPageUsesOnlyEngineCanvasBootstrap(t *testing.T) {
 	for _, want := range []string{
 		`id="tetra-surface-root"`,
 		`import { runTetra } from "./studio.mjs"`,
-		`runTetra(new URL("./studio.wasm", import.meta.url), { surfaceRoot: root })`,
+		`const url = new URL("./studio.wasm", import.meta.url);`,
+		`const options = { surfaceRoot: root, surfaceWeb: { fillRoot: true } };`,
+		`const status = await runTetra(url, options);`,
+		`if ((status | 0) !== 0) throw new Error("tetra_main exit=" + (status | 0));`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("Surface HTML missing %q:\n%s", want, html)

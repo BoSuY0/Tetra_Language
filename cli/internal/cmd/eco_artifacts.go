@@ -235,7 +235,7 @@ func buildCapsuleArtifacts(capsulePath string, opt capsuleArtifactBuildOptions) 
 		if err != nil {
 			return err
 		}
-		buildOpt, err := dependencyArtifactBuildOptions(depRoot, depManifest, jobs)
+		buildOpt, err := dependencyArtifactBuildOptions(depRoot, depManifest, rootManifest, jobs)
 		if err != nil {
 			return err
 		}
@@ -864,7 +864,7 @@ func dedupeArtifactIssues(issues []artifactIssue) []artifactIssue {
 
 func dependencyArtifactBuildOptions(
 	root string,
-	manifest capsuleManifest,
+	manifest, authority capsuleManifest,
 	jobs int,
 ) (compiler.BuildOptions, error) {
 	depRoots, _, err := projectDependencyGraph(
@@ -881,7 +881,11 @@ func dependencyArtifactBuildOptions(
 		return compiler.BuildOptions{}, err
 	}
 	depRoots = append(depRoots, artifactRoots...)
+	policy := rootCapsule(manifest)
+	delegateForeign(authority, []compiler.ModuleRoot{{Capsule: policy}})
+	delegateForeign(authority, depRoots)
 	return compiler.BuildOptions{
+		Capsule:         policy,
 		Jobs:            jobs,
 		Emit:            compiler.EmitLibrary,
 		ProjectRoot:     root,

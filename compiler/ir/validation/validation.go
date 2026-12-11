@@ -586,7 +586,7 @@ func validationStackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) 
 		return pop, push, true
 	}
 	switch instr.Kind {
-	case ir.IRScalar, ir.IRTestBitI64, ir.IRConstI64, ir.IRConstU32,
+	case ir.IRZeroize, ir.IRLocalAddr, ir.IRScalar, ir.IRTestBitI64, ir.IRConstI64, ir.IRConstU32,
 		ir.IRAddI64, ir.IRSubI64, ir.IRNegI64, ir.IRMulI64, ir.IRDivI64, ir.IRModI64,
 		ir.IRCmpLtI64, ir.IRCmpGtI64, ir.IRCmpGeI64, ir.IRCmpLeI64, ir.IRCmpNeI64,
 		ir.IRAddU32, ir.IRSubU32, ir.IRMulU32, ir.IRDivU32, ir.IRModU32,
@@ -616,7 +616,7 @@ func validationStackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) 
 		return 1, 0, true
 	case ir.IRReturn, ir.IRTrap:
 		return 0, 0, true
-	case ir.IRAllocBytes, ir.IRIslandNew:
+	case ir.IRAllocBytes, ir.IRIslandNew, ir.IRScopedBufferAlloc:
 		return 1, 1, true
 	case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32,
 		ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32,
@@ -643,7 +643,7 @@ func validationStackEffectAt(instr *ir.IRInstr) (pop int, push int, known bool) 
 		return 1, 0, true
 	case ir.IRDropOwned:
 		return 1, 1, true
-	case ir.IRReleaseAllocation:
+	case ir.IRReleaseAllocation, ir.IRScopedBufferDrop:
 		return 1, 0, true
 	case ir.IRCapIO, ir.IRCapMem, ir.IRSymAddr:
 		return 0, 1, true

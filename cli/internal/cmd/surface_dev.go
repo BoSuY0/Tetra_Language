@@ -695,6 +695,7 @@ func runSurfaceDev(args []string, stdout io.Writer, stderr io.Writer) int {
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
+	opt.Capsule = worldOpt.Capsule
 
 	outDir, cleanup, err := surfaceDevOutputDir(*outDirFlag)
 	if err != nil {
@@ -1019,6 +1020,7 @@ addEventListener("beforeunload", () => { if (watcher) watcher.close(); }, { once
 func surfaceWebWatchFiles(input string, opt compiler.BuildOptions) ([]string, error) {
 	world, err := compiler.LoadWorldOpt(input, compiler.WorldOptions{
 		Root: opt.ProjectRoot, SourceRoots: opt.SourceRoots, DependencyRoots: opt.DependencyRoots,
+		Capsule: opt.Capsule,
 	})
 	if err != nil {
 		return nil, err

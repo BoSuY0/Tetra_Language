@@ -411,6 +411,9 @@ const (
 	// A release must follow the reverse of the allocation order.
 	IRScopedBufferAlloc
 	IRScopedBufferDrop
+	// IRZeroize consumes a writable pointer and a byte count. This is an
+	// observable write even when no subsequent load can see the old value.
+	IRZeroize
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )

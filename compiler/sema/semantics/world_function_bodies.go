@@ -14,6 +14,7 @@ import (
 )
 
 func checkWorldFunctionBodies(
+	scopes map[string]*module.Capsule,
 	actorStateDescriptorsByMethod map[string]*ActorStateDescriptorV1,
 	actorStateFieldsByMethod map[string]map[string]ActorStateField,
 	aggregateDropOwnersByFunc map[string]map[*frontend.DropStmt][]string,
@@ -52,6 +53,18 @@ func checkWorldFunctionBodies(
 	}
 
 	analysisFiles := worldFilesImportsFirst(world)
+	checkRanges := false
+	for _, f := range analysisFiles {
+		for _, alias := range f.TypeAliases {
+			checkRanges = checkRanges || len(alias.Type.Where) > 0
+		}
+	}
+	for _, sig := range checked.FuncSigs {
+		if len(sig.ParamWhere) > 0 || len(sig.ReturnWhere) > 0 {
+			checkRanges = true
+			break
+		}
+	}
 	// Every convergence check below digests each function's contract again. One
 	// memo for the whole check computes a digest only for a signature that
 	// differs from the last one digested under that name, and the digests of
@@ -247,6 +260,7 @@ func checkWorldFunctionBodies(
 							}
 						}
 						locals[param.Name] = LocalInfo{
+							Where:             param.Type.Where,
 							Base:              slotIndex,
 							SlotCount:         info.SlotCount,
 							TypeName:          paramTypeName,
@@ -386,6 +400,8 @@ func checkWorldFunctionBodies(
 						strings.HasPrefix(module, "__"),
 					)
 					effects.capsulePerms = capsulePermissionsByModule[module]
+					effects.capsule = scopes[module]
+					effects.checkRanges = checkRanges
 					borrowedParams := make(map[string]struct{})
 					inoutParams := make(map[string]struct{})
 					for _, param := range fn.Params {
@@ -1079,6 +1095,7 @@ func checkWorldFunctionBodies(
 					}
 				}
 				locals[param.Name] = LocalInfo{
+					Where:                   param.Type.Where,
 					Base:                    slotIndex,
 					SlotCount:               info.SlotCount,
 					TypeName:                paramTypeName,
@@ -1134,6 +1151,15 @@ func checkWorldFunctionBodies(
 			}
 			sig := checked.FuncSigs[fullName]
 			localSlots := slotIndex
+			for _, effect := range sig.Effects {
+				if effect == "privacy" {
+					fn, err = prepareSecretStorage(fn, locals, &localSlots, types)
+					if err != nil {
+						return nil, err
+					}
+					break
+				}
+			}
 			materializeConsumeArgTemporaryLocalsV2(consumeArgTemporariesByFuncV2[fullName],
 				locals, &localSlots, types)
 			materializeBorrowArgTemporaryLocalsV2(borrowArgTemporariesByFuncV2[fullName],

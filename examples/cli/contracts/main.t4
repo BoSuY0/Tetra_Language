@@ -1,0 +1,27 @@
+module main
+
+type Port = u16 where value >= 1
+
+func endpoint(port: Port) -> Port:
+    return port
+
+func transfer(amount: u64 where amount > 0 && amount <= 1000) -> u64:
+    return amount
+
+func ratio(value: u64, divisor: u64 where divisor > 0) -> u64:
+    return value / divisor
+
+func checked(value: u64) -> u64:
+    if value > 0 && value <= 1000:
+        return ratio(transfer(value), value)
+    return 0u64
+
+func main() -> Int
+uses io:
+    let port: Port = endpoint(443u16)
+    if port != 443u16 || transfer(23u64) != 23u64:
+        return 1
+    if checked(500u64) != 1u64 || checked(0u64) != 0u64:
+        return 2
+    print("contracts passed")
+    return 0

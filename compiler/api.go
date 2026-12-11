@@ -7,7 +7,9 @@ import (
 	"regexp"
 	"tetra_language/compiler/driver"
 	"tetra_language/compiler/driver/buildreports"
+	"tetra_language/compiler/frontend/module"
 	"tetra_language/compiler/frontend/syntax"
+	"tetra_language/compiler/ir/rangeproof"
 	"tetra_language/compiler/link/format/elf"
 	"tetra_language/compiler/link/format/macho"
 	"tetra_language/compiler/link/format/pe"
@@ -397,6 +399,11 @@ func ValidateP23TranslationValidationV2(report TranslationValidationV2Report) er
 type Program = driver.Program
 type FileAST = driver.FileAST
 type CheckedProgram = driver.CheckedProgram
+
+func ProveModule(p *CheckedProgram, module string) (int, error) {
+	return rangeproof.ProveModule(p, module)
+}
+
 type StaticSurfaceAppConvention = driver.StaticSurfaceAppConvention
 type IRProgram = driver.IRProgram
 type IRFunc = driver.IRFunc
@@ -409,6 +416,16 @@ type Reloc = driver.Reloc
 type RelocKind = driver.RelocKind
 type World = driver.World
 type WorldOptions = driver.WorldOptions
+type Capsule = module.Capsule
+
+func ScopedPermission(name string) (string, error) {
+	return module.ScopedPermission(name)
+}
+
+func CoversPermission(grants []string, request string) bool {
+	return module.Covers(grants, request)
+}
+
 type ModuleRoot = driver.ModuleRoot
 type CheckOptions = driver.CheckOptions
 

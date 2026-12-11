@@ -111,6 +111,9 @@ func (p *parser) parseTypeAlias(public bool) (*TypeAliasDecl, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := p.parseWhere(&ref, "value"); err != nil {
+		return nil, err
+	}
 	if err := p.consumeOptionalSemicolon(); err != nil {
 		return nil, err
 	}

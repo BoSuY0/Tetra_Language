@@ -1,0 +1,36 @@
+module main
+
+struct Account:
+    number: Int
+    label: String
+
+func review(token: consent.token) -> Int
+uses alloc, io, mem, privacy
+privacy
+consent(token):
+    let label: secret.String = secret.seal("approved")
+    print(declassify(label, token))
+    drop(label)
+    var bytes = core.make_u8(2)
+    bytes[0] = 79
+    bytes[1] = 75
+    let data: secret.[]u8 = secret.seal(bytes)
+    bytes[0] = 0
+    let account: secret.Account = secret.seal(Account(number: 31, label: "green"))
+    let plain = declassify(account, token)
+    drop(account)
+    if plain.number != 31:
+        return 1
+    print(plain.label)
+    let pin: secret.Int = secret.seal(42)
+    if declassify(pin, token) != 42:
+        return 2
+    drop(pin)
+    print(declassify(data, token))
+    return 0
+
+func main() -> Int
+uses alloc, io, mem, privacy
+privacy:
+    let token = core.consent_token()
+    return review(token)

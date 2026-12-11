@@ -10,21 +10,21 @@
       "tool": "codegraph",
       "category": "go_call_impact",
       "argv": ["callers", "ParseFile", "--limit", "2000", "--json"],
-      "expected_anchors": ["compiler/frontend/syntax/frontend_core.go"]
+      "expected_anchors": ["compiler/frontend/syntax/parser.go"]
     },
     {
       "id": "go-callees-lower",
       "tool": "codegraph",
       "category": "go_call_impact",
       "argv": ["callees", "Lower", "--json"],
-      "expected_anchors": ["compiler/ir/lower/lower_core.go"]
+      "expected_anchors": ["compiler/ir/lower/lower.go"]
     },
     {
       "id": "go-impact-lower",
       "tool": "codegraph",
       "category": "go_call_impact",
       "argv": ["impact", "Lower", "--depth", "2", "--json"],
-      "expected_anchors": ["compiler/driver/compiler_facade.go", "compiler/ir/lower/lower_core.go"]
+      "expected_anchors": ["compiler/driver/compiler_facade.go", "compiler/ir/lower/lower.go"]
     },
     {
       "id": "go-callers-build-file-with-stats",
@@ -58,28 +58,36 @@
       "id": "contract-cli-to-dispatch",
       "tool": "graphify",
       "category": "cross_domain",
-      "argv": ["path", "docs_spec_policy_cli_contracts", "cli_cmd_tetra_cli_invocation_runcli"],
+      "argv": ["path", "docs_spec_policy_cli_contracts", "cli_internal_cmd_cli_invocation_runcli"],
       "expected_anchors": ["cli_contracts.md", "runCLI()", "implemented_by"]
     },
     {
       "id": "spec-surface-to-parser",
       "tool": "graphify",
       "category": "cross_domain",
-      "argv": ["path", "docs_spec_core_current_supported_surface", "compiler_internal_frontend_frontend_core_parsefile"],
+      "argv": [
+        "path", "docs_spec_core_current_supported_surface",
+        "compiler_frontend_syntax_parser_parsefile"
+      ],
       "expected_anchors": ["current_supported_surface.md", "ParseFile()", "implemented_by"]
     },
     {
       "id": "release-audit-to-tests",
       "tool": "graphify",
       "category": "cross_domain",
-      "argv": ["path", "docs_release_v1_0_v1_0_integration_audit", "compiler_compiler_suite_test"],
+      "argv": [
+        "path", "docs_release_v1_0_v1_0_integration_audit", "compiler_driver_compiler_suite_test"
+      ],
       "expected_anchors": ["v1_0_integration_audit.md", "compiler_suite_test.go", "validated_by"]
     },
     {
       "id": "tetra-flow-to-frontend",
       "tool": "graphify",
       "category": "tetra_graph",
-      "argv": ["path", "tetra_file_examples_flow_flow_grammar_surface_smoke_tetra", "compiler_internal_frontend_frontend_core"],
+      "argv": [
+        "path", "tetra_file_examples_cli_flow_flow_grammar_surface_smoke_tetra",
+        "compiler_frontend_syntax_frontend_core"
+      ],
       "expected_anchors": ["flow_grammar_surface_smoke.tetra", "frontend_core.go", "implemented_by"]
     },
     {

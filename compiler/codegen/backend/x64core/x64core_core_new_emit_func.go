@@ -816,6 +816,14 @@ func NewEmitFunc(abi x64abi.ABI, modules ...[]ir.IRFunc) x64obj.EmitFunc {
 					return err
 				}
 				push(results)
+			case ir.IRZeroize:
+				if err := pop(2); err != nil {
+					return err
+				}
+				e.PopRcx()
+				e.PopRdi()
+				e.XorEaxEax()
+				e.Emit(0xf3, 0xaa) // rep stosb, including the trailing partial word
 			case ir.IRRawLoad, ir.IRRawStore:
 				n := 1
 				if instr.Kind == ir.IRRawStore {

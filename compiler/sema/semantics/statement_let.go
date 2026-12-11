@@ -216,6 +216,13 @@ func checkLetStmt(
 	bindSurfaceFrameOwnerForLocal(s.Name, resolved, s.Value, analysis)
 	if typeMayContainRegion(resolved, types) {
 		scopeID := localScopeID(s.Name, state)
+		if call, ok := s.Value.(*frontend.CallExpr); ok && call.Name == "declassify" {
+			// Byte leaves borrow the local copy, never the private allocation.
+			valRegion = scopeID
+			if scopeID == regionNone {
+				valRegion = state.bindExplicitBorrow(s.Name)
+			}
+		}
 		if err := checkRegionTreeWithinScope(
 			regionTreeForExpr(resolved, s.Value, valRegion, types, state),
 			scopeID,

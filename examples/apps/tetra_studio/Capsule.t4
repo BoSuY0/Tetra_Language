@@ -7,5 +7,8 @@ capsule TetraStudio:
     permission "io"
     permission "link"
     permission "surface"
+    allow:
+        ffi.allow("tetra://packages/tetra-surface")
+        ffi.allow("tetra://packages/tetra-ui")
     dependency "tetra://packages/tetra-surface" "0.1.0" "../../../packages/tetra-surface"
     dependency "tetra://packages/tetra-ui" "0.1.0" "../../../packages/tetra-ui"

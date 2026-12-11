@@ -218,6 +218,7 @@ func (pkg *packageTests) buildOptions(target string) (compiler.BuildOptions, err
 	opt := compiler.BuildOptions{Jobs: 1}
 	if pkg.project != nil {
 		p := pkg.project
+		opt.Capsule = rootCapsule(p.Manifest)
 		opt.DependencyRoots = append(opt.DependencyRoots, compiler.ModuleRoot{
 			Root: p.Root, SourceRoots: p.SourceRoots,
 		})

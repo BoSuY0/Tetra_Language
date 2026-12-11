@@ -59,6 +59,10 @@ func checkCallExprWithEffects(
 		)
 		return name, err
 	}
+	if IsSecretOperation(e.Name) {
+		result, err := checkSecretOperation(e, types, locals, effects, analysis, scalarCheck)
+		return result, regionNone, err
+	}
 	if e.Name == "core.start_async" {
 		return checkFutureStart(e, funcs, types, state, effects, scalarCheck)
 	}
@@ -83,6 +87,9 @@ func checkCallExprWithEffects(
 		return result, regionNone, err
 	}
 	if e.Name == frontend.InlineAssemblyCall {
+		if err := effects.requireForeign(e.At, "inline assembly"); err != nil {
+			return "", regionNone, err
+		}
 		if state == nil || !state.inUnsafe() {
 			return "", regionNone, effectDiagnosticf(e.At, "asm requires an unsafe block")
 		}

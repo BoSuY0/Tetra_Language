@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,7 +64,12 @@ uses io, link:
 
 func buildPrivacyBrokerTestFixture(t *testing.T, dir string) *compiler.Object {
 	t.Helper()
-	const source = `module __rt.consent_issuer
+	return testConsentIssuer(t, dir, true)
+}
+
+func testConsentIssuer(t *testing.T, dir string, allowed bool) *compiler.Object {
+	t.Helper()
+	source := `module __rt.consent_issuer
 
 repr(C) struct Grant:
     a: i32
@@ -84,6 +90,9 @@ func consume(a: i32, b: i32, c: i32, d: i32) -> i32:
 func main() -> Int:
     return 0
 `
+	if !allowed {
+		source = strings.Replace(source, "        return 0\n", "        return 0x5201\n", 1)
+	}
 	obj := buildPrivacyFixture(t, dir, "consent_issuer", source)
 	for _, binding := range runtimeabi.RequiredPrivacyBrokerRegistryBindingsV1() {
 		obj.Symbols = append(obj.Symbols, tobj.Symbol{

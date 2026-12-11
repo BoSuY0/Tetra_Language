@@ -71,6 +71,10 @@ semantic safety feedback without writing an artifact, and `build` emits the
 program. `run`, `test`, `smoke`, metadata, and release commands remain tooling
 around that workflow, not extra safety levels.
 
+Use `./tetra prove examples/cli/contracts/main.t4` to check integer contracts
+and nonzero divisors. See [static checks](docs/spec/static_checks.md) for
+`where`, scoped permissions, consent, and editor fixes.
+
 Run the built executable when you want to see the program output:
 
 ```sh

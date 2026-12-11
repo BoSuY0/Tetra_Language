@@ -7,6 +7,7 @@ import (
 	"tetra_language/compiler/frontend/syntax"
 	"tetra_language/compiler/ir/allocplan"
 	"tetra_language/compiler/ir/model"
+	"tetra_language/compiler/sema/semantics"
 )
 
 func (l *lowerer) rememberScopeDrop(name string, at frontend.Position) {
@@ -58,6 +59,13 @@ func (l *lowerer) emitScopeDrop(entry allocplan.ScopeDrop, at frontend.Position)
 	l.emit(ir.IRInstr{Kind: ir.IRJmpIfZero, Label: skip, Pos: at})
 	l.setScopeDropLive(entry, false, at)
 	typ := l.locals[entry.Local].TypeName
+	if l.types[typ].DropMethod == semantics.SecretDrop {
+		if err := l.dropSecret(entry.Local, at); err != nil {
+			return err
+		}
+		l.emit(ir.IRInstr{Kind: ir.IRLabel, Label: skip, Pos: at})
+		return nil
+	}
 	call := &frontend.CallExpr{
 		Name: l.types[typ].DropMethod, At: at,
 		Args: []frontend.Expr{&frontend.IdentExpr{Name: entry.Local, At: at}},

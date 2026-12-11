@@ -116,7 +116,7 @@ func (compilerOperation) analyzeLSPSource(
 		Files:       []*frontend.FileAST{file},
 		ByModule:    map[string]*frontend.FileAST{file.Module: file},
 	}
-	if len(file.Imports) != 0 {
+	if len(file.Imports) != 0 || opt.Capsule != nil {
 		path, err := filepath.Abs(filename)
 		if err == nil {
 			overlay := make(map[string][]byte, len(opt.Overlay)+1)
@@ -424,7 +424,7 @@ func formatLSPImplDetail(impl *frontend.ImplDecl) string {
 func formatLSPFuncDetail(fn *frontend.FuncDecl) string {
 	params := make([]string, 0, len(fn.Params))
 	for _, param := range fn.Params {
-		typ := formatLSPTypeRef(param.Type)
+		typ := formatLSPTypeRef(param.Type) + formatWhere(param.Type, param.Name)
 		if param.Ownership != "" {
 			typ = param.Ownership + " " + typ
 		}
@@ -480,7 +480,7 @@ func formatLSPTypeParams(names []string, bounds []frontend.TypeParamBound) strin
 func formatLSPFuncSigDecl(sig frontend.FuncSigDecl) string {
 	params := make([]string, 0, len(sig.Params))
 	for _, param := range sig.Params {
-		typ := formatLSPTypeRef(param.Type)
+		typ := formatLSPTypeRef(param.Type) + formatWhere(param.Type, param.Name)
 		if param.Ownership != "" {
 			typ = param.Ownership + " " + typ
 		}

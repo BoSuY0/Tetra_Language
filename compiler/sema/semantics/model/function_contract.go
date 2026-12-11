@@ -3,6 +3,7 @@ package model
 import (
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"tetra_language/compiler/frontend/syntax"
@@ -61,6 +62,7 @@ type ActorTaskFunctionContractV1 struct {
 }
 
 type ParamContractV1 struct {
+	Where             []frontend.IntegerBound                 `json:"where,omitempty"`
 	Name              string                                  `json:"name"`
 	Type              string                                  `json:"type"`
 	Ownership         string                                  `json:"ownership"`
@@ -69,6 +71,7 @@ type ParamContractV1 struct {
 }
 
 type ResultContractV1 struct {
+	Where             []frontend.IntegerBound                 `json:"where,omitempty"`
 	Type              string                                  `json:"type"`
 	Ownership         string                                  `json:"ownership"`
 	Callable          *CallableValueContractV1                `json:"callable"`
@@ -156,6 +159,9 @@ func ValidateFuncSigContract(
 		return err
 	}
 	paramCount := len(sig.ParamTypes)
+	if err := validateOptionalParamLen("ParamWhere", len(sig.ParamWhere), paramCount); err != nil {
+		return err
+	}
 	if err := validateOptionalParamLen("ParamNames", len(sig.ParamNames), paramCount); err != nil {
 		return err
 	}
@@ -445,6 +451,7 @@ func ProjectFunctionContractV1(name string, sig FuncSig) (FunctionContractV1, er
 		Public:       sig.Public,
 		Params:       projectParams(sig),
 		Result: ResultContractV1{
+			Where:     sig.ReturnWhere,
 			Type:      sig.ReturnType,
 			Ownership: projectResultOwnership(sig),
 			Callable:  projectReturnCallable(sig),
@@ -906,6 +913,11 @@ func validateReleaseLifecycleUnsupported(reason string) error {
 
 func CloneFuncSig(sig FuncSig) FuncSig {
 	out := sig
+	out.ReturnWhere = slices.Clone(sig.ReturnWhere)
+	out.ParamWhere = slices.Clone(sig.ParamWhere)
+	for i, bounds := range sig.ParamWhere {
+		out.ParamWhere[i] = slices.Clone(bounds)
+	}
 	out.ParamNames = cloneStrings(sig.ParamNames)
 	out.ParamTypes = cloneStrings(sig.ParamTypes)
 	out.ParamFunctionTypes = cloneBools(sig.ParamFunctionTypes)
@@ -973,7 +985,17 @@ func validateContractSignatureMatchesFuncSig(
 			len(sig.ParamTypes),
 		)
 	}
+	if !slices.Equal(contract.Result.Where, sig.ReturnWhere) {
+		return fmt.Errorf("%s: result where contract differs from declaration", name)
+	}
 	for i, param := range contract.Params {
+		var bounds []frontend.IntegerBound
+		if i < len(sig.ParamWhere) {
+			bounds = sig.ParamWhere[i]
+		}
+		if !slices.Equal(param.Where, bounds) {
+			return fmt.Errorf("%s: where contract for %s differs from declaration", name, param.Name)
+		}
 		if stringAt(sig.ParamNames, i) != param.Name {
 			return fmt.Errorf("%s: contract parameter %d name %q, declaration has %q",
 				name,
@@ -1362,6 +1384,9 @@ func projectParams(sig FuncSig) []ParamContractV1 {
 			ReleaseDescriptor: cloneReleaseDescriptorRef(
 				releaseDescriptorRefAt(sig.ParamReleaseDescriptors, i),
 			),
+		}
+		if i < len(sig.ParamWhere) {
+			param.Where = sig.ParamWhere[i]
 		}
 		if paramFunctionTypeAt(sig, i) {
 			callable := paramCallableType(sig, i)

@@ -777,7 +777,7 @@ func rewriteGenericFuncStructRefs(
 	module string,
 	imports map[string]string,
 ) error {
-	if err := ctx.rewriteTypeRef(&fn.ReturnType, module, imports); err != nil {
+	if err := ctx.rewriteValueType(&fn.ReturnType, module, imports, true); err != nil {
 		return err
 	}
 	if fn.HasThrows {
@@ -786,7 +786,7 @@ func rewriteGenericFuncStructRefs(
 		}
 	}
 	for i := range fn.Params {
-		if err := ctx.rewriteTypeRef(&fn.Params[i].Type, module, imports); err != nil {
+		if err := ctx.rewriteValueType(&fn.Params[i].Type, module, imports, true); err != nil {
 			return err
 		}
 	}

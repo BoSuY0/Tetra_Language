@@ -406,7 +406,7 @@ func validateEcoLockModel(lock ecoLock) error {
 				}
 			}
 			for _, permission := range found.Permissions {
-				if !containsString(capsule.Permissions, permission) {
+				if !coversCapsulePermission(capsule.Permissions, permission) {
 					return fmt.Errorf(
 						"lock capsule %s missing required permission %s for dependency %s",
 						capsule.ID,

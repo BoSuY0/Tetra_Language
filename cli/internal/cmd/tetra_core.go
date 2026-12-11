@@ -82,6 +82,8 @@ func (cli cliInvocation) run(args []string, stdout io.Writer, stderr io.Writer) 
 		return runActorNet(args[1:], stdout, stderr)
 	case "check":
 		return cli.runCheck(args[1:], stdout, stderr)
+	case "prove":
+		return cli.runProve(args[1:], stdout, stderr)
 	case "build":
 		return cli.runBuild(args[1:], stdout, stderr)
 	case "materialize":
@@ -302,6 +304,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 		opt.ProjectRoot = worldOpt.Root
 		opt.SourceRoots = worldOpt.SourceRoots
 		opt.DependencyRoots = worldOpt.DependencyRoots
+		opt.Capsule = worldOpt.Capsule
 		opt.InterfaceOnly = *options.InterfaceOnly
 		opt.MemoryRuntimePolicy = memoryPolicy
 		opt.MemoryRuntimeV2 = memoryPolicy == compiler.MemoryRuntimeV2
@@ -458,6 +461,7 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
+	opt.Capsule = worldOpt.Capsule
 	opt.InterfaceOnly = *options.InterfaceOnly
 	vcsIdentity := surface2buildmanifest.VCSIdentity{Kind: "none"}
 	if strings.TrimSpace(*options.BuildManifest) != "" {
@@ -742,6 +746,13 @@ func (cli cliInvocation) resolveTodexInput(
 			source.Options.Allow |= tsir.IO
 		case "surface":
 			source.Options.Allow |= tsir.Surface
+		case "ffi.deny":
+			continue
+		case `ffi.allow("tetra://packages/tetra-ui")`,
+			`ffi.allow("tetra://packages/tetra-surface")`:
+			if !slices.Contains(project.Manifest.Permissions, "surface") {
+				return source, fmt.Errorf("Todex: provider delegation requires surface")
+			}
 		case "link":
 			if !slices.Contains(project.Manifest.Permissions, "surface") {
 				return source, fmt.Errorf("Todex: arbitrary native linking is unavailable")
@@ -967,6 +978,7 @@ func (cli cliInvocation) runRun(args []string, stdout io.Writer, stderr io.Write
 	opt.ProjectRoot = worldOpt.Root
 	opt.SourceRoots = worldOpt.SourceRoots
 	opt.DependencyRoots = worldOpt.DependencyRoots
+	opt.Capsule = worldOpt.Capsule
 	opt.DeterministicClock = *options.DeterministicClock
 	opt.ActorMailboxBytes = *options.MailboxBytes
 	opt.ActorMailboxDepth = *options.MailboxDepth
@@ -1959,6 +1971,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "core workflow:")
 	fmt.Fprintln(w, "  check    validate source without emitting artifacts")
+	fmt.Fprintln(w, "  prove    verify where contracts and nonzero divisors in a module")
 	fmt.Fprintln(w, "  build    validate source and emit or link artifacts")
 	fmt.Fprintln(w, "  materialize    compile a signed Todex for a target")
 	fmt.Fprintln(w, "")

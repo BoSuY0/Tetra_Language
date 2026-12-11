@@ -16,6 +16,7 @@ import (
 )
 
 type World struct {
+	Capsule          *Capsule
 	EntryPath        string
 	EntryModule      string
 	Root             string
@@ -28,6 +29,7 @@ type World struct {
 }
 
 type LoadOptions struct {
+	Capsule         *Capsule
 	Root            string
 	SourceRoots     []string
 	DependencyRoots []ModuleRoot
@@ -39,6 +41,7 @@ type LoadOptions struct {
 }
 
 type ModuleRoot struct {
+	Capsule     *Capsule `json:",omitempty"`
 	Root        string
 	SourceRoots []string
 	// StdlibFallback supplies standard-library imports absent from explicit roots.
@@ -114,6 +117,7 @@ func LoadWorldOpt(entryPath string, opt LoadOptions) (*World, error) {
 	}
 
 	world := &World{
+		Capsule:          opt.Capsule,
 		EntryPath:        absEntry,
 		EntryModule:      entryFile.Module,
 		Root:             root,
@@ -723,6 +727,7 @@ func cleanModuleRoots(in []ModuleRoot) ([]ModuleRoot, error) {
 		}
 		seen[root] = struct{}{}
 		out = append(out, ModuleRoot{
+			Capsule:        item.Capsule,
 			Root:           root,
 			SourceRoots:    cleanSourceRoots(item.SourceRoots),
 			StdlibFallback: item.StdlibFallback,

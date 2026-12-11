@@ -583,6 +583,10 @@ func RunStdio(stdin io.Reader, stdout, stderr io.Writer, resolve WorkspaceResolv
 						params.Context.Diagnostics,
 						doc.Analysis.Diagnostics,
 					)
+					actions = append(actions, lspCheckedQuickFixes(
+						doc.Text, params.TextDocument.URI, params.Context.Diagnostics,
+						doc.Analysis.Diagnostics, CapsuleDocument{},
+					)...)
 				}
 				if err := writeLSPResponse(stdout, req.ID.JSONValue(), actions); err != nil {
 					fmt.Fprintln(stderr, err)

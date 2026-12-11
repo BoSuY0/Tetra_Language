@@ -392,10 +392,11 @@ func baseTypes() map[string]*TypeInfo {
 			Affine:            true,
 		},
 		"secret.i32": {
-			Name:      "secret.i32",
-			Kind:      TypeStruct,
-			SlotCount: 1,
-			Public:    true,
+			Name:       "secret.i32",
+			Kind:       TypeStruct,
+			SlotCount:  1,
+			Public:     true,
+			DropMethod: SecretDrop,
 		},
 	}
 	types["i32"].Public = true
@@ -613,6 +614,11 @@ func ensureTypeInfo(name string, types map[string]*TypeInfo) (*TypeInfo, error) 
 	}
 	if info, ok := types[name]; ok {
 		return info, nil
+	}
+	if strings.HasPrefix(name, "secret.") && !strings.HasSuffix(name, "?") {
+		return installSecret(name, types, func(inner string) (*TypeInfo, error) {
+			return ensureTypeInfo(inner, types)
+		})
 	}
 	if info, handled, err := installVector(name, types); handled {
 		return info, err

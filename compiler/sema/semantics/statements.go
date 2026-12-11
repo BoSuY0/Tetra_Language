@@ -44,6 +44,19 @@ func checkStmts(
 		}
 	}
 	for _, stmt := range stmts {
+		if analysis != nil {
+			analysis.secretBinding, analysis.secretPrint, analysis.secretRead = nil, nil, nil
+			switch s := stmt.(type) {
+			case *frontend.LetStmt:
+				if !s.Mutable {
+					analysis.secretBinding = s.Value
+				}
+			case *frontend.PrintStmt:
+				analysis.secretPrint = s.Value
+			case *frontend.DropStmt:
+				analysis.secretRead = s.Value
+			}
+		}
 		if state != nil && state.explicitMemoryRuntimeV2 {
 			state.managedElementBinding = managedElementBindingExpr(stmt)
 		}
@@ -75,6 +88,9 @@ func checkStmts(
 			)
 			if err != nil {
 				return err
+			}
+			if typeUsesSecret(tname, types) {
+				return privacyDiagnosticf(s.At, "cannot print a secret; use declassify(value, token)")
 			}
 			if !isPrintableType(tname, types) {
 				return fmt.Errorf("%s: print expects str or []u8", frontend.FormatPos(s.At))
@@ -352,6 +368,14 @@ func checkStmts(
 				analysis,
 			); err != nil {
 				return err
+			}
+			if effects != nil && s.Value != nil {
+				if bounds := funcs[effects.funcName].ReturnWhere; len(bounds) != 0 {
+					err := ProveWhere(s.Value, "result", returnType, bounds, locals, funcs, types)
+					if err != nil {
+						return err
+					}
+				}
 			}
 			if err := consumeScopeDropLocal(s.Value, locals, types, state); err != nil {
 				return err
@@ -684,6 +708,23 @@ func checkStmts(
 			); err != nil {
 				return err
 			}
+			if len(s.Type.Where) != 0 {
+				if s.Mutable {
+					return fmt.Errorf("%s: use let for a refined binding", frontend.FormatPos(s.At))
+				}
+				local := locals[s.Name]
+				err := ProveWhere(s.Value, s.Name, local.TypeName, s.Type.Where, locals, funcs, types)
+				if err != nil {
+					return err
+				}
+				local.Where = s.Type.Where
+				locals[s.Name] = local
+			} else if n, ok := s.Value.(*frontend.NumberExpr); ok && !s.Mutable &&
+				effects != nil && effects.checkRanges {
+				local := locals[s.Name]
+				local.Where = []frontend.IntegerBound{{Op: "==", Magnitude: n.Literal.MagnitudeU64}}
+				locals[s.Name] = local
+			}
 		case *frontend.AssignStmt:
 			skipPending, err := checkAssignStmt(
 				analysis,
@@ -783,6 +824,9 @@ func checkStmts(
 			restoreFlow(state, beforeFlow)
 			analysis.restoreSecretTaint(beforeTaint)
 			if err := withActiveScope(state, scopeIDs.thenID, func() error {
+				if effects != nil && effects.checkRanges {
+					defer RefineBranch(s.Cond, true, locals)()
+				}
 				return analysis.withSecretControlSourcesV1(
 					condSecretTainted,
 					condPrivacySources,
@@ -821,6 +865,9 @@ func checkStmts(
 				restoreFlow(state, beforeFlow)
 				analysis.restoreSecretTaint(beforeTaint)
 				if err := withActiveScope(state, scopeIDs.elseID, func() error {
+					if effects != nil && effects.checkRanges {
+						defer RefineBranch(s.Cond, false, locals)()
+					}
 					return analysis.withSecretControlSourcesV1(
 						condSecretTainted,
 						condPrivacySources,
@@ -1553,6 +1600,9 @@ func checkStmts(
 				return err
 			}
 		case *frontend.UnsafeStmt:
+			if err := effects.requireForeign(s.Pos(), "unsafe"); err != nil {
+				return err
+			}
 			scopeID := regionNone
 			if scoped, ok := state.unsafeScopes[s]; ok {
 				scopeID = scoped

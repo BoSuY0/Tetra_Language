@@ -297,6 +297,7 @@ func testProjectContextForFile(
 		return nil, compiler.WorldOptions{}, nil, err
 	}
 	opt := compiler.WorldOptions{
+		Capsule:         rootCapsule(ctx.Manifest),
 		Root:            ctx.Root,
 		SourceRoots:     append([]string(nil), ctx.SourceRoots...),
 		DependencyRoots: append([]compiler.ModuleRoot(nil), ctx.DependencyRoots...),

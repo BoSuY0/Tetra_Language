@@ -91,6 +91,7 @@ type BuildOptions struct {
 	SurfaceHostSocketPath                            string
 	LinkObjectPaths                                  []string
 	ProjectRoot                                      string
+	Capsule                                          *module.Capsule `json:",omitempty"`
 	SourceRoots                                      []string
 	DependencyRoots                                  []module.ModuleRoot
 	PrimaryModuleOverrides                           bool

@@ -1,11 +1,14 @@
 package semantics
 
 import (
+	"tetra_language/compiler/frontend/module"
 	"tetra_language/compiler/frontend/syntax"
 	semanticspolicy "tetra_language/compiler/sema/semantics/policy"
 )
 
 type effectContext struct {
+	checkRanges      bool
+	capsule          *module.Capsule
 	funcName         string
 	declared         map[string]struct{}
 	explicitDeclared map[string]struct{}

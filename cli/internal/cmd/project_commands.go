@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,6 +76,7 @@ func (cli cliInvocation) resolveCLIInput(
 	}
 
 	opt := compiler.WorldOptions{
+		Capsule:         rootCapsule(ctx.Manifest),
 		Root:            ctx.Root,
 		SourceRoots:     append([]string(nil), ctx.SourceRoots...),
 		DependencyRoots: append([]compiler.ModuleRoot(nil), ctx.DependencyRoots...),
@@ -106,6 +108,7 @@ func resolveCLIProjectInput(input string) (
 		return entry, opt, ctx, err
 	}
 	opt = compiler.WorldOptions{
+		Capsule:         rootCapsule(ctx.Manifest),
 		Root:            ctx.Root,
 		SourceRoots:     append([]string(nil), ctx.SourceRoots...),
 		DependencyRoots: append([]compiler.ModuleRoot(nil), ctx.DependencyRoots...),
@@ -175,6 +178,11 @@ func discoverCLIProjectContext(
 		return nil, err
 	}
 	manifests := append([]capsuleManifest{manifest}, dependencyManifests...)
+	delegateForeign(manifest, dependencyRoots)
+	// A lock records a resolution, not permission to widen a dependency's scope.
+	if err := validateCapsuleGraph(manifests, ""); err != nil {
+		return nil, err
+	}
 	return &cliProjectContext{
 		Found:           true,
 		Root:            root,
@@ -186,6 +194,24 @@ func discoverCLIProjectContext(
 		SourceRoots:     sourceRoots,
 		DependencyRoots: dependencyRoots,
 	}, nil
+}
+
+func rootCapsule(m capsuleManifest) *compiler.Capsule {
+	return &compiler.Capsule{
+		ID: m.ID, Grants: m.Permissions,
+		Foreign: m.Policy["unsafe"] != "deny" && !slices.Contains(m.Permissions, "ffi.deny"),
+	}
+}
+
+func delegateForeign(root capsuleManifest, roots []compiler.ModuleRoot) {
+	for _, dep := range roots {
+		c := dep.Capsule
+		if c == nil {
+			continue
+		}
+		grant := "ffi.allow(" + strconv.Quote(c.ID) + ")"
+		c.Foreign = c.Foreign && slices.Contains(root.Permissions, grant)
+	}
 }
 
 func appendProjectStdlibDependencyRoot(
@@ -601,6 +627,7 @@ func walkProjectDependencyGraph(
 		}
 		state[depRoot] = projectDependencyVisiting
 		out = append(out, compiler.ModuleRoot{
+			Capsule:     rootCapsule(depManifest),
 			Root:        depRoot,
 			SourceRoots: projectSourceRoots(depManifest),
 		})

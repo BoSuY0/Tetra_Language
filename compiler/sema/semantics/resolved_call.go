@@ -27,6 +27,9 @@ func checkResolvedCall(
 	types map[string]*TypeInfo,
 ) (string, int, error) {
 	if sig.Extern != "" {
+		if err := effects.requireForeign(e.At, "foreign call"); err != nil {
+			return "", regionNone, err
+		}
 		if err := validateCForeignCallContext(e.At, effects, funcs); err != nil {
 			return "", regionNone, err
 		}
@@ -365,6 +368,13 @@ func checkResolvedCall(
 				callTargetPhrase,
 				i+1,
 			)
+		}
+		if i < len(sig.ParamWhere) && len(sig.ParamWhere[i]) != 0 {
+			err := ProveWhere(arg, sig.ParamNames[i], sig.ParamTypes[i], sig.ParamWhere[i],
+				locals, funcs, types)
+			if err != nil {
+				return "", regionNone, err
+			}
 		}
 		markOwnedAllocationAggregateCoercion(
 			sig.ParamTypes[i],
@@ -1254,6 +1264,9 @@ func checkResolvedCall(
 			"'%s' is only allowed in unsafe blocks",
 			resolved,
 		)
+	}
+	if err := effects.requireScope(e, resolved); err != nil {
+		return "", regionNone, err
 	}
 	if permission, attenuatedEffect := builtinCapsulePermission(resolved); permission != "" {
 		if err := effects.requireCapsulePermission(e.At, permission, attenuatedEffect); err != nil {

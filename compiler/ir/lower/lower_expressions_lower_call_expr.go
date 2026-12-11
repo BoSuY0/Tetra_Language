@@ -10,6 +10,9 @@ import (
 )
 
 func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
+	if semantics.IsSecretOperation(e.Name) {
+		return l.lowerSecret(e)
+	}
 	sourceCall := e
 	e = l.consumeArgTemporaryCallV2(e)
 	if slots, ok, err := l.lowerEnumCaseConstructorCall(e, nil); ok {
