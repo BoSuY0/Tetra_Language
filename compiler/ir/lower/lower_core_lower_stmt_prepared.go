@@ -1393,6 +1393,9 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 			if !ok {
 				return fmt.Errorf("%s: unknown for iterable local", frontend.FormatPos(s.At))
 			}
+			if iterInfo.TypeName == frontend.IntRangeType {
+				return l.lowerRangeValueLoop(s, iterInfo, loopInfo, endInfo)
+			}
 			indexInfo, ok := l.locals[s.IndexLocal]
 			if !ok {
 				return fmt.Errorf("%s: unknown for index local", frontend.FormatPos(s.At))

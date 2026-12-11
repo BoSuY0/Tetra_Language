@@ -217,7 +217,7 @@ func canonicalBuiltinType(name string) (string, bool) {
 		return "u8", true
 	case "u16", "UInt16":
 		return "u16", true
-	case "i8", "i16", "u64", "f32", "f64", "char":
+	case "i8", "i16", "u64", "f32", "f64", "char", frontend.IntRangeType:
 		return name, true
 	case "void", "Void", "unit":
 		return "void", true
@@ -236,6 +236,8 @@ func canonicalBuiltinType(name string) (string, bool) {
 		return name, true
 	case "str", "String":
 		return "str", true
+	case frontend.IntRangeLiteral:
+		return frontend.IntRangeType, true
 	case "bool", "Bool":
 		return "bool", true
 	case "ptr",

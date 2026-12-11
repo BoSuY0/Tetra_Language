@@ -22,6 +22,12 @@ func monomorphizeExpr(
 	imports map[string]string,
 	structCtx *genericStructContext,
 ) (string, error) {
+	visit := func(value frontend.Expr, scope map[string]string) (string, error) {
+		return monomorphizeExpr(
+			value, scope, funcDecls, structDecls, enumDecls, generics, created, createdByFile,
+			work, fileImports, module, imports, structCtx,
+		)
+	}
 	switch e := expr.(type) {
 	case *frontend.NumberExpr:
 		return frontendNumberLiteralTypeV1(e)
@@ -78,9 +84,14 @@ func monomorphizeExpr(
 				}
 			}
 		}
+		if e.Field == "len" {
+			if _, collection := monomorphizeIterableElemType(baseType); collection || baseType == "str" {
+				return "i32", nil
+			}
+		}
 		return "", nil
 	case *frontend.IndexExpr:
-		if _, err := monomorphizeExpr(
+		base, err := monomorphizeExpr(
 			e.Base,
 			env,
 			funcDecls,
@@ -94,7 +105,8 @@ func monomorphizeExpr(
 			module,
 			imports,
 			structCtx,
-		); err != nil {
+		)
+		if err != nil {
 			return "", err
 		}
 		if _, err := monomorphizeExpr(
@@ -114,7 +126,11 @@ func monomorphizeExpr(
 		); err != nil {
 			return "", err
 		}
-		return "", nil
+		elem, _ := monomorphizeIterableElemType(base)
+		if base == "str" {
+			elem = "u8"
+		}
+		return elem, nil
 	case *frontend.UnaryExpr:
 		if e.Op == frontend.TokenMinus {
 			if literal, ok := e.X.(*frontend.NumberExpr); ok {
@@ -220,6 +236,45 @@ func monomorphizeExpr(
 			imports,
 			structCtx,
 		)
+	case *frontend.MatchExpr:
+		operator := e.OptionalOperator()
+		if operator == 0 {
+			return "", nil
+		}
+		value, err := visit(e.Value, env)
+		if err != nil {
+			return "", err
+		}
+		payload, _ := optionalElemName(value)
+		result := ""
+		for _, arm := range e.Cases {
+			armEnv := cloneStringMap(env)
+			if pattern, ok := arm.Pattern.(*frontend.SomePatternExpr); ok {
+				armEnv[pattern.Name] = payload
+			}
+			if _, err := visit(arm.Guard, armEnv); err != nil {
+				return "", err
+			}
+			armType, err := visit(arm.Value, armEnv)
+			if err != nil {
+				return "", err
+			}
+			if result == "" {
+				result = armType
+			} else if operator == frontend.TokenCoalesce {
+				if _, fallbackOptional := optionalElemName(armType); fallbackOptional {
+					result = armType
+				} else if armType == "none" {
+					result = value
+				}
+			}
+		}
+		if operator == frontend.TokenOptionalDot && result != "" {
+			if _, alreadyOptional := optionalElemName(result); !alreadyOptional {
+				result = frontend.OptionalTypeName(result)
+			}
+		}
+		return result, nil
 	case *frontend.CatchExpr:
 		resultType, err := monomorphizeExpr(
 			e.Call,
@@ -436,6 +491,15 @@ func monomorphizeExpr(
 				applyReceiverCall(e, qualified, receiver, prepend)
 			}
 		}
+		if env[e.Name] == "" {
+			name, err := resolveMonomorphizeCallName(e.Name, module, imports,
+				funcDecls, generics, e.At)
+			if err == nil && funcDecls[name] != nil {
+				if err := expandErgonomicArguments(e, funcDecls[name]); err != nil {
+					return "", err
+				}
+			}
+		}
 		argTypes := make([]string, 0, len(e.Args))
 		for _, arg := range e.Args {
 			tname, err := monomorphizeExpr(
@@ -498,6 +562,18 @@ func monomorphizeExpr(
 		generic, ok := generics[resolved]
 		if !ok {
 			if callee, exists := funcDecls[resolved]; exists {
+				for i, arg := range e.Args {
+					if closure := contextualClosure(arg); closure != nil && i < len(callee.Params) {
+						owner, aliases := declarationTypeContext(callee, fileImports, module, imports)
+						callback, err := qualifyClosureSignature(callee.Params[i].Type, nil, owner, aliases)
+						if err != nil {
+							return "", err
+						}
+						if err := prepareContextualClosure(closure, callback, nil, nil, env, visit); err != nil {
+							return "", err
+						}
+					}
+				}
 				if err := monomorphizeFunctionTypedCallArgs(
 					e,
 					callee,
@@ -512,6 +588,11 @@ func monomorphizeExpr(
 					structCtx,
 				); err != nil {
 					return "", err
+				}
+				if callee.ExtensionOf != "" {
+					owner, aliases := declarationTypeContext(callee, fileImports, module, imports)
+					ret := substituteTypeRef(callee.ReturnType, nil)
+					return resolveTypeName(&ret, owner, aliases)
 				}
 				return monomorphizeConcreteReturnType(callee, resolved, module, imports)
 			}
@@ -539,6 +620,9 @@ func monomorphizeExpr(
 			}
 		}
 		for i, param := range generic.decl.Params {
+			if contextualClosure(e.Args[i]) != nil {
+				continue
+			}
 			if argTypes[i] == "" && len(e.TypeArgs) != 0 {
 				continue // The specialized signature will check the argument.
 			}
@@ -552,6 +636,20 @@ func monomorphizeExpr(
 			}
 			if err := bindGenericType(param.Type, argTypes[i], generic.decl.TypeParams, subst); err != nil {
 				return "", fmt.Errorf("%s: %v", frontend.FormatPos(e.Args[i].Pos()), err)
+			}
+		}
+		for i, param := range generic.decl.Params {
+			if closure := contextualClosure(e.Args[i]); closure != nil {
+				callback, err := qualifyClosureSignature(
+					param.Type, generic.decl.TypeParams, generic.module, generic.imports,
+				)
+				if err != nil {
+					return "", err
+				}
+				if err := prepareContextualClosure(closure, callback, generic.decl.TypeParams,
+					subst, env, visit); err != nil {
+					return "", err
+				}
 			}
 		}
 		for _, tp := range generic.decl.TypeParams {
@@ -900,6 +998,7 @@ func cloneParams(
 	for i, p := range params {
 		out[i] = p
 		out[i].Type = substituteTypeRef(p.Type, subst)
+		out[i].Default = cloneExpr(p.Default, subst)
 		if p.Ownership == frontend.MoveParamOwnership && subst[p.Type.Name] != "" {
 			out[i].Ownership = "consume"
 			if managedBackingScalar(out[i].Type.Name) {
@@ -1167,6 +1266,17 @@ func cloneExpr(expr frontend.Expr, subst map[string]string) frontend.Expr {
 		}
 	case *frontend.AwaitExpr:
 		return &frontend.AwaitExpr{At: e.At, X: cloneExpr(e.X, subst)}
+	case *frontend.MatchExpr:
+		out := *e
+		out.Value = cloneExpr(e.Value, subst)
+		out.Cases = append([]frontend.MatchExprCase(nil), e.Cases...)
+		for i := range out.Cases {
+			arm := &out.Cases[i]
+			arm.Pattern = cloneExpr(arm.Pattern, subst)
+			arm.Guard = cloneExpr(arm.Guard, subst)
+			arm.Value = cloneExpr(arm.Value, subst)
+		}
+		return &out
 	case *frontend.CallExpr:
 		args := make([]frontend.Expr, 0, len(e.Args))
 		for _, arg := range e.Args {

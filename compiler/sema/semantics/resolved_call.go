@@ -207,12 +207,18 @@ func checkResolvedCall(
 				resolved,
 			)
 		}
+		seenLabel := false
 		for i, label := range e.ArgLabels {
 			if label == "" {
-				return "", regionNone, fmt.Errorf((("%s: cannot mix labeled and unlabeled arguments " +
-					"in call to ") +
-					"'%s'"), frontend.FormatPos(e.Args[i].Pos()), resolved)
+				if seenLabel {
+					return "", regionNone, fmt.Errorf(
+						"%s: positional argument cannot follow a named argument in call to '%s'",
+						frontend.FormatPos(e.Args[i].Pos()), resolved,
+					)
+				}
+				continue
 			}
+			seenLabel = true
 			if sig.ParamNames[i] == "" || label != sig.ParamNames[i] {
 				return "", regionNone, fmt.Errorf(("%s: argument label mismatch for '%s': expected '%s', got " +
 					"'%s'"), frontend.FormatPos(e.Args[i].Pos()), resolved, sig.ParamNames[i], label)

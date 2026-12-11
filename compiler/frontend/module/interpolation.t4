@@ -1,0 +1,32 @@
+module __tetra.interpolation
+
+import lib.core.fmt as format
+import lib.core.string as text
+
+pub func display<T: format.Display>(value: borrow T) -> String
+uses alloc, io, mem:
+    var size = 32
+    while size > 0:
+        var bytes = core.make_u8(size)
+        let count = format.display<T>(value, bytes)
+        if count >= 0 && count <= size:
+            let valid = text.from_utf8(core.slice_prefix_u8(bytes, count))
+            if valid.status != 0:
+                core.panic("Display returned invalid UTF-8")
+            return valid.value
+        if count != format.CAPACITY || size > 1073741823:
+            core.panic("Display failed during string interpolation")
+        size *= 2
+    return core.string_copy("")
+
+pub func join(left: borrow String, right: borrow String) -> String
+uses alloc, io, mem:
+    if right.len > 2147483647 - left.len:
+        core.panic("string interpolation is too large")
+    var buf = text.with_capacity(left.len + right.len)
+    if !text.push_str(buf, left) || !text.push_str(buf, right):
+        core.panic("string interpolation does not fit the buffer")
+    let result = text.to_string(buf)
+    if result.status != 0:
+        core.panic("string interpolation produced invalid UTF-8")
+    return result.value

@@ -334,7 +334,7 @@ func (p *parser) parseAttributedFunc(public bool, attrs declarationAttributes) (
 	if _, err := p.expect(TokenLParen); err != nil {
 		return nil, err
 	}
-	params, err := p.parseFixedParams(false, typeParams)
+	params, err := p.parseFixedParams(false, typeParams, true)
 	if err != nil {
 		return nil, err
 	}

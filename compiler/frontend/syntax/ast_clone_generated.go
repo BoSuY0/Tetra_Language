@@ -244,6 +244,7 @@ func cloneExpr(value Expr) Expr {
 
 func cloneParamDecl(value ParamDecl) ParamDecl {
 	value.Type = cloneTypeRef(value.Type)
+	value.Default = cloneExpr(value.Default)
 	return value
 }
 

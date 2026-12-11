@@ -409,11 +409,16 @@ type parser struct {
 	allowUnitReturn       bool
 	castType              bool
 	l                     *lexer
+	prev                  token
 	cur                   token
 	peek                  token
 	suppressStructLiteral bool
 	closureSeq            int
 	closureDecls          []*FuncDecl
+	optionalSeq           int
+	interpolation         Position
+	interpolationDecls    []*FuncDecl
+	formatSurface         *formatSurface
 }
 
 func newParser(src []byte, filename string) (*parser, error) {
@@ -446,7 +451,7 @@ func (p *parser) next() error {
 	if err != nil {
 		return err
 	}
-	p.cur = p.peek
+	p.prev, p.cur = p.cur, p.peek
 	p.peek = tok
 	return nil
 }
@@ -895,6 +900,8 @@ func (p *parser) parseFile() (*FileAST, error) {
 		}
 	}
 	file.Funcs = append(file.Funcs, p.closureDecls...)
+	file.Funcs = append(file.Funcs, p.interpolationDecls...)
+	file.Interpolation = p.interpolation
 	return file, nil
 }
 

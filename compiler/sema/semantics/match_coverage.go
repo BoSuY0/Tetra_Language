@@ -17,43 +17,37 @@ func stmtListEndsWithReturnTyped(
 	module string,
 	imports map[string]string,
 ) bool {
-	if len(stmts) == 0 {
-		return false
-	}
-	return stmtEndsWithReturnTyped(
-		stmts[len(stmts)-1],
-		locals,
-		globals,
-		funcs,
-		types,
-		module,
-		imports,
-	)
+	return stmtListExitsTyped(stmts, locals, globals, funcs, types, module, imports, false)
 }
 
-func stmtEndsWithReturnTyped(
-	stmt frontend.Stmt,
+func stmtListExitsTyped(
+	stmts []frontend.Stmt,
 	locals map[string]LocalInfo,
 	globals map[string]GlobalInfo,
 	funcs map[string]FuncSig,
 	types map[string]*TypeInfo,
 	module string,
 	imports map[string]string,
+	loopExit bool,
 ) bool {
-	switch s := stmt.(type) {
+	if len(stmts) == 0 {
+		return false
+	}
+	exits := func(body []frontend.Stmt) bool {
+		return stmtListExitsTyped(body, locals, globals, funcs, types, module, imports, loopExit)
+	}
+	switch s := stmts[len(stmts)-1].(type) {
 	case *frontend.ReturnStmt, *frontend.ThrowStmt:
 		return true
+	case *frontend.BreakStmt, *frontend.ContinueStmt:
+		return loopExit
 	case *frontend.IfStmt:
-		return len(s.Then) > 0 && len(s.Else) > 0 &&
-			stmtListEndsWithReturnTyped(s.Then, locals, globals, funcs, types, module, imports) &&
-			stmtListEndsWithReturnTyped(s.Else, locals, globals, funcs, types, module, imports)
+		return exits(s.Then) && exits(s.Else)
 	case *frontend.IfLetStmt:
-		return len(s.Then) > 0 && len(s.Else) > 0 &&
-			stmtListEndsWithReturnTyped(s.Then, locals, globals, funcs, types, module, imports) &&
-			stmtListEndsWithReturnTyped(s.Else, locals, globals, funcs, types, module, imports)
+		return exits(s.Then) && exits(s.Else)
 	case *frontend.MatchStmt:
 		for _, c := range s.Cases {
-			if !stmtListEndsWithReturnTyped(c.Body, locals, globals, funcs, types, module, imports) {
+			if !exits(c.Body) {
 				return false
 			}
 		}
@@ -62,7 +56,7 @@ func stmtEndsWithReturnTyped(
 		}
 		return matchHasCompleteEnumPatterns(s, locals, globals, funcs, types, module, imports)
 	case *frontend.UnsafeStmt:
-		return stmtListEndsWithReturnTyped(s.Body, locals, globals, funcs, types, module, imports)
+		return exits(s.Body)
 	default:
 		return false
 	}
@@ -244,6 +238,13 @@ func inferMatchExprType(
 	if err != nil {
 		return "", err
 	}
+	optionalOp := e.OptionalOperator()
+	if optionalOp != 0 {
+		if _, optional := optionalElemName(scrutType); !optional {
+			return "", fmt.Errorf("'%s' requires an optional value, got '%s'",
+				frontend.TokenName(optionalOp), scrutType)
+		}
+	}
 	resultType := ""
 	for _, c := range e.Cases {
 		armLocals := cloneLocalMap(locals)
@@ -259,21 +260,34 @@ func inferMatchExprType(
 				return "", err
 			}
 		}
-		armType, err := inferExprTypeForDecl(
-			c.Value,
-			armLocals,
-			globals,
-			funcs,
-			types,
-			module,
-			imports,
-		)
-		if err != nil {
-			return "", err
+		if optionalOp == frontend.TokenCoalesce && resultType != "" {
+			applyTypeExpectation(c.Value, resultType)
+		}
+		armType := "none"
+		if _, absent := c.Value.(*frontend.NoneLitExpr); optionalOp == 0 || !absent {
+			var err error
+			armType, err = inferExprTypeForDecl(
+				c.Value, armLocals, globals, funcs, types, module, imports,
+			)
+			if err != nil {
+				return "", err
+			}
 		}
 		if resultType == "" {
 			resultType = armType
+			if optionalOp == frontend.TokenOptionalDot {
+				if _, alreadyOptional := optionalElemName(armType); !alreadyOptional {
+					resultType = frontend.OptionalTypeName(armType)
+				}
+			}
 			continue
+		}
+		if optionalOp == frontend.TokenCoalesce {
+			if elem, ok := optionalElemName(armType); ok && typesCompatible(elem, resultType) {
+				resultType = armType
+			} else if armType == "none" {
+				resultType = scrutType
+			}
 		}
 		if !typesCompatibleWithNullPtr(resultType, armType, c.Value) {
 			return "", fmt.Errorf(
@@ -285,6 +299,11 @@ func inferMatchExprType(
 	}
 	if resultType == "" {
 		return "", fmt.Errorf("match expression requires at least one case")
+	}
+	if optionalOp != 0 {
+		if _, err := ensureTypeInfo(resultType, types); err != nil {
+			return "", err
+		}
 	}
 	e.ResultType = resultType
 	return resultType, nil

@@ -1,0 +1,82 @@
+module main
+
+import settings as defaults
+import lib.core.fmt as format
+
+struct Server:
+    port: Int
+
+struct Config:
+    server: Server?
+
+struct Score:
+    value: Int
+
+extension Server:
+    func offset(self: borrow Server, by: Int = 1) -> Int:
+        return self.port + by
+
+extension Score:
+    func map(self: borrow Score, work: fn(Int) -> Int) -> Score:
+        return Score(value: work(self.value))
+    func display(self: borrow Score, output: inout []u8) -> Int
+    uses mem:
+        return format.write_i64(self.value as i64, output)
+
+impl Score: format.Display
+
+func apply<T, U>(input: T, work: fn(T) -> U) -> U:
+    return work(input)
+
+func decide(value: Config?) -> Int:
+    guard let server = value?.server else:
+        return 3
+    return server.port
+
+func fail_if_evaluated() -> Int
+uses io:
+    core.panic("coalescing evaluated an unused fallback")
+    return 1
+
+func main() -> Int
+uses alloc, io, mem:
+    let config: Config? = Config(server: Server(port: 42))
+    let absent: Config? = none
+    let chained = (config?.server?.offset(by: 2) ?? fail_if_evaluated())
+    if chained != 44 || (absent?.server?.port ?? decide(absent)) != 3:
+        return 1
+    if (config?.server?.offset() ?? 0) != 43 || decide(config) != 42:
+        return 2
+    if defaults.connect("example", tls: false) != 443:
+        return 3
+    if defaults.connect(host: "example", port: 17) != 17:
+        return 4
+    if defaults.connect("") != 0:
+        return 7
+    let interval: IntRange = (0..=2)
+    var sum = 0
+    for i in interval:
+        sum += i
+    for j in 0..<3:
+        sum += j
+    for last in (2147483647..=2147483647):
+        continue
+    for reversed in (2..=1):
+        return 8
+    for unused in 0..<0:
+        return 9
+    for item in 0..<3:
+        let missing: Int? = none
+        guard let unwrapped = missing else:
+            break
+        return unwrapped + item
+    if sum != 6:
+        return 5
+    let count = apply(sum) { it * 2 }
+    let score = Score(value: count).map { it + 1 }.map { it * 2 }
+    if score.value != 26:
+        return 6
+    let name = "Zoë"
+    let message = "Hello, \(name)! count=\(count + 1); '\\(' \(true) \("quoted") \(score)\n"
+    print(message)
+    return 0

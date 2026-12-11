@@ -1403,9 +1403,12 @@ func checkStmts(
 				if err != nil {
 					return err
 				}
-				elemType, err := collectionElementType(iterType, types)
-				if err != nil {
-					return fmt.Errorf("%s: %v", frontend.FormatPos(s.At), err)
+				elemType := "i32"
+				if iterType != frontend.IntRangeType {
+					elemType, err = collectionElementType(iterType, types)
+					if err != nil {
+						return fmt.Errorf("%s: %v", frontend.FormatPos(s.At), err)
+					}
 				}
 				if loopInfo, ok := locals[s.Name]; ok && loopInfo.TypeName != elemType {
 					return fmt.Errorf(("%s: for collection element type mismatch: local '%s' is %s, " +

@@ -78,11 +78,28 @@ type quotedLiteral struct {
 	from, to, end int
 	delim         byte
 	raw, closed   bool
+	parts         []literalPart
+	badExpr       bool
+}
+
+type literalPart struct {
+	from, to   int
+	expression bool
+}
+
+type stringPart struct {
+	at         Position
+	text       []byte
+	expression bool
 }
 
 // scanQuotedLiteral finds the boundaries without interpreting escapes. The
 // lexer interprets the contents; the comment and indentation passes skip them.
 func scanQuotedLiteral(src []byte, start int) (quotedLiteral, bool) {
+	return scanQuotedAtDepth(src, start, 0)
+}
+
+func scanQuotedAtDepth(src []byte, start, depth int) (quotedLiteral, bool) {
 	q := quotedLiteral{from: start}
 	if src[start] == 'r' && start+1 < len(src) && src[start+1] == '"' &&
 		(start == 0 || !isIdentPart(src[start-1])) {
@@ -103,9 +120,13 @@ func scanQuotedLiteral(src []byte, start int) (quotedLiteral, bool) {
 	}
 	delim := src[q.from : q.from+width]
 	q.from += width
+	partStart := q.from
 	for i := q.from; i < len(src); i++ {
 		if bytes.HasPrefix(src[i:], delim) {
 			q.to, q.end, q.closed = i, i+width, true
+			if len(q.parts) > 0 {
+				q.parts = append(q.parts, literalPart{from: partStart, to: i})
+			}
 			return q, true
 		}
 		if q.delim == '\'' && src[i] == '\n' {
@@ -113,6 +134,19 @@ func scanQuotedLiteral(src []byte, start int) (quotedLiteral, bool) {
 			return q, true
 		}
 		if !q.raw && src[i] == '\\' && i+1 < len(src) {
+			if q.delim == '"' && width == 1 && src[i+1] == '(' {
+				end, ok := scanInterpolationEnd(src, i+2, depth)
+				if !ok {
+					q.to, q.end, q.badExpr = i, len(src), true
+					return q, true
+				}
+				q.parts = append(q.parts,
+					literalPart{from: partStart, to: i},
+					literalPart{from: i + 2, to: end, expression: true},
+				)
+				partStart, i = end+1, end
+				continue
+			}
 			i++
 		}
 	}
@@ -120,9 +154,48 @@ func scanQuotedLiteral(src []byte, start int) (quotedLiteral, bool) {
 	return q, true
 }
 
+func scanInterpolationEnd(src []byte, start, depth int) (int, bool) {
+	if depth >= 64 {
+		return start, false
+	}
+	nesting := 1
+	for i := start; i < len(src); {
+		if quoted, ok := scanQuotedAtDepth(src, i, depth+1); ok {
+			if !quoted.closed {
+				return i, false
+			}
+			i = quoted.end
+			continue
+		}
+		if comment, ok, err := scanSourceComment(src, i); ok {
+			i = comment.End
+			continue
+		} else if err != nil {
+			return i, false
+		}
+		switch src[i] {
+		case '(':
+			nesting++
+		case ')':
+			nesting--
+			if nesting == 0 {
+				return i, true
+			}
+		}
+		i++
+	}
+	return len(src), false
+}
+
 func (l *lexer) readQuoted() (token, error) {
 	pos := l.pos()
 	q, ok := scanQuotedLiteral(l.src, l.idx)
+	if q.badExpr {
+		for l.idx < q.to {
+			l.advance()
+		}
+		return token{}, l.errorf(l.pos(), "unterminated or too deeply nested string interpolation")
+	}
 	if !ok || !q.closed {
 		if q.end > q.from && !q.raw {
 			backslashes := 0
@@ -138,6 +211,9 @@ func (l *lexer) readQuoted() (token, error) {
 			name = "character"
 		}
 		return token{}, l.errorf(pos, "unterminated %s literal", name)
+	}
+	if len(q.parts) != 0 {
+		return l.readInterpolated(pos, q)
 	}
 	body := l.src[q.from:q.to]
 	if !q.raw {
@@ -158,6 +234,29 @@ func (l *lexer) readQuoted() (token, error) {
 		return token{typ: TokenChar, pos: pos, character: value}, nil
 	}
 	return token{typ: TokenString, pos: pos, lit: string(body), str: body}, nil
+}
+
+func (l *lexer) readInterpolated(pos Position, q quotedLiteral) (token, error) {
+	parts := make([]stringPart, 0, len(q.parts))
+	for _, part := range q.parts {
+		for l.idx < part.from {
+			l.advance()
+		}
+		at := l.pos()
+		text := l.src[part.from:part.to]
+		if !part.expression {
+			var err error
+			text, err = l.decodeQuoted(at, text, false)
+			if err != nil {
+				return token{}, err
+			}
+		}
+		parts = append(parts, stringPart{at: at, text: text, expression: part.expression})
+	}
+	for l.idx < q.end {
+		l.advance()
+	}
+	return token{typ: TokenInterpolation, pos: pos, stringParts: parts}, nil
 }
 
 func (l *lexer) decodeQuoted(pos Position, body []byte, character bool) ([]byte, error) {

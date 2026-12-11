@@ -134,10 +134,8 @@ func LoadWorldOpt(entryPath string, opt LoadOptions) (*World, error) {
 			world.InterfaceHashes[entryFile.Module] = entryFile.InterfaceHash
 		}
 	}
-	for _, imp := range entryFile.Imports {
-		if err := world.loadModule(imp.Path, state, opt); err != nil {
-			return nil, err
-		}
+	if err := world.loadImports(entryFile, state, opt); err != nil {
+		return nil, err
 	}
 	if entryFile.Module != "" {
 		state[entryFile.Module] = loadStateDone
@@ -158,11 +156,21 @@ func (w *World) loadModule(module string, state map[string]int, opt LoadOptions)
 	}
 	state[module] = loadStateVisiting
 
-	path, isInterface, err := w.resolveSource(module, opt)
-	if err != nil {
-		return fmt.Errorf("load module '%s': %w", module, err)
+	var (
+		path        string
+		isInterface bool
+		file        *frontend.FileAST
+		err         error
+	)
+	if module == frontend.InterpolationModule {
+		path = "<interpolation>"
+		file, err = frontend.ParseFile(interpolationSupport, path)
+	} else {
+		path, isInterface, err = w.resolveSource(module, opt)
+		if err == nil {
+			file, err = parseModuleFileSetFromPath(path, opt.Overlay)
+		}
 	}
-	file, err := parseModuleFileSetFromPath(path, opt.Overlay)
 	if err != nil {
 		return fmt.Errorf("load module '%s': %w", module, err)
 	}
@@ -201,12 +209,24 @@ func (w *World) loadModule(module string, state map[string]int, opt LoadOptions)
 	}
 	w.Files = append(w.Files, file)
 
+	if err := w.loadImports(file, state, opt); err != nil {
+		return err
+	}
+	state[module] = loadStateDone
+	return nil
+}
+
+func (w *World) loadImports(file *frontend.FileAST, state map[string]int, opt LoadOptions) error {
+	if file.Interpolation.Line != 0 {
+		file.Imports = append(file.Imports, frontend.ImportDecl{
+			At: file.Interpolation, Path: frontend.InterpolationModule, Alias: "<interpolation>",
+		})
+	}
 	for _, imp := range file.Imports {
 		if err := w.loadModule(imp.Path, state, opt); err != nil {
 			return err
 		}
 	}
-	state[module] = loadStateDone
 	return nil
 }
 
@@ -327,6 +347,9 @@ func moduleFragmentPaths(path string) ([]string, error) {
 
 func mergeModuleFragment(file, fragment *frontend.FileAST) {
 	file.Imports = append(file.Imports, fragment.Imports...)
+	if file.Interpolation.Line == 0 {
+		file.Interpolation = fragment.Interpolation
+	}
 	file.Capsules = append(file.Capsules, fragment.Capsules...)
 	file.Enums = append(file.Enums, fragment.Enums...)
 	file.Structs = append(file.Structs, fragment.Structs...)

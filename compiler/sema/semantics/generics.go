@@ -154,6 +154,10 @@ func monomorphizeGenerics(world *module.World) error {
 	if err := normalizeExtensionMethodNames(world); err != nil {
 		return err
 	}
+	hasErgonomicCalls, err := prepareDefaultFunctions(world)
+	if err != nil {
+		return err
+	}
 	prepareOwnedStringConcatOperandsV15(world)
 	fileImports := make(map[*frontend.FileAST]map[string]string, len(world.Files))
 	generics := map[string]genericDef{}
@@ -193,7 +197,7 @@ func monomorphizeGenerics(world *module.World) error {
 			}
 		}
 	}
-	if len(generics) == 0 {
+	if len(generics) == 0 && !hasErgonomicCalls {
 		if structCtx != nil {
 			structCtx.finalize(world)
 		}
@@ -246,7 +250,7 @@ func monomorphizeGenerics(world *module.World) error {
 	for _, file := range world.Files {
 		imports := fileImports[file]
 		for _, fn := range file.Funcs {
-			if len(fn.TypeParams) > 0 {
+			if len(fn.TypeParams) > 0 || fn.ContextualClosure {
 				continue
 			}
 			work = append(
@@ -306,6 +310,13 @@ func monomorphizeGenerics(world *module.World) error {
 	}
 
 	for _, file := range world.Files {
+		for _, fn := range file.Funcs {
+			if fn.ContextualClosure && fn.ReturnType.Name == "" &&
+				fn.ReturnType.Kind == frontend.TypeRefNamed {
+				return fmt.Errorf("%s: trailing closure needs a known callback parameter",
+					frontend.FormatPos(fn.Pos))
+			}
+		}
 		perFile := createdByFile[file]
 		if len(perFile) == 0 {
 			continue

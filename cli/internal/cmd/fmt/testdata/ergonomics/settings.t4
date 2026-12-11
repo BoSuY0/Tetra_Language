@@ -1,0 +1,9 @@
+module settings
+
+func default_port() -> u16:
+    return 443
+
+pub func connect(host: String, port: u16 = default_port(), tls: Bool = true) -> u16:
+    if tls && host.len == 0:
+        return 0
+    return port
