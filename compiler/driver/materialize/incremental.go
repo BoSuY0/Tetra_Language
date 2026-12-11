@@ -39,6 +39,12 @@ func (i *Incremental) Update(
 		return Change{}, fmt.Errorf("TSIR: verified bundle required")
 	}
 	p := b.Program()
+	if err := i.builder.verifyTarget(p); err != nil {
+		return Change{}, err
+	}
+	if len(p.Units) != 0 {
+		return Change{}, fmt.Errorf("TSIR: incremental linking of library bindings is unavailable")
+	}
 	results := signatures(p)
 	next := make(map[string]cachedObject, len(p.Functions))
 	objects := make([]*tobj.Object, 0, len(p.Functions))
@@ -52,7 +58,7 @@ func (i *Incremental) Update(
 		if item.obj != nil && item.id == id {
 			change.Reused++
 		} else {
-			fn, err := toStack(f, results)
+			fn, err := toStack(f, results, i.builder.target.Triple)
 			if err != nil {
 				return change, err
 			}
@@ -79,14 +85,17 @@ func (i *Incremental) Update(
 	return change, err
 }
 
-func objectID(f tsir.Function, results map[string]tsir.Type) [sha256.Size]byte {
+func objectID(f tsir.Function, results map[string][]tsir.Type) [sha256.Size]byte {
 	id := tsir.FunctionDigest(f)
 	h := sha256.New()
 	h.Write(id[:])
 	for _, block := range f.Blocks {
 		for _, in := range block.Code {
 			if in.Op == tsir.Call {
-				h.Write([]byte{byte(results[in.Name])})
+				for _, kind := range results[in.Name] {
+					h.Write([]byte{byte(kind)})
+				}
+				h.Write([]byte{0})
 			}
 		}
 	}

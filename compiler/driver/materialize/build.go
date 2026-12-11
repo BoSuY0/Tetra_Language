@@ -115,13 +115,51 @@ func Prepare(opt Options) (*Builder, error) {
 	}
 	// Bump this revision when materialization changes independently of the
 	// compiler release number. The envelope digest is the cache parent key.
-	b.variant = fmt.Sprintf("tsir-1/1/%s/%s/%s/%s/%t/%s", compiler.Version(),
+	b.variant = fmt.Sprintf("tsir-1/4/%s/%s/%s/%s/%t/%s", compiler.Version(),
 		tgt.Triple, opt.Optimization, opt.Render, opt.Sandbox, cpuID)
 	return b, nil
 }
 
 func (b *Builder) Variant() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(b.variant)))
+}
+
+func (b *Builder) verifyTarget(p tsir.Program) error {
+	if usesSurface(p) {
+		switch b.target.Triple {
+		case "linux-x64":
+			if b.opt.Sandbox {
+				return fmt.Errorf("TSIR: the native sandbox does not support Surface")
+			}
+		case "wasm32-web":
+			if b.opt.Render != "auto" && b.opt.Render != "none" {
+				return fmt.Errorf("TSIR: use --render auto or none for browser Surface")
+			}
+		default:
+			return fmt.Errorf("TSIR: Surface is unavailable on %s", b.target.Triple)
+		}
+	}
+	for _, f := range p.Functions {
+		if f.Uses&tsir.Alloc == 0 {
+			continue
+		}
+		switch b.target.Triple {
+		case "linux-x64", "wasm32-web", "wasm32-wasi":
+		default:
+			return fmt.Errorf("TSIR: owned buffers are not supported on %s", b.target.Triple)
+		}
+	}
+	return nil
+}
+
+func usesBufferAllocation(p tsir.Program) bool {
+	for _, fact := range p.Memory {
+		f := p.Functions[fact.Function]
+		if f.Blocks[fact.Block].Code[fact.Instruction].Op == tsir.NewBuffer {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *Builder) Build(
@@ -134,7 +172,13 @@ func (b *Builder) Build(
 		return err
 	}
 	p := bundle.Program()
-	prog, err := lowerProgram(p)
+	if err := b.verifyTarget(p); err != nil {
+		return err
+	}
+	if len(p.Units) != 0 {
+		return b.buildUnits(ctx, p, output, profile)
+	}
+	prog, err := lowerProgram(p, b.target.Triple)
 	if err != nil {
 		return err
 	}
@@ -144,6 +188,9 @@ func (b *Builder) Build(
 	tuning, err := b.profile(prog, bundle.Digest(), profile)
 	if err != nil {
 		return err
+	}
+	if b.target.Triple == "wasm32-web" && (b.opt.Render == "auto" || b.opt.Render == "none") {
+		return b.writeWeb(ctx, p, prog, output)
 	}
 	return b.publish(ctx, p, output, func(path string) error {
 		if b.backend.Codegen == nil {
@@ -170,7 +217,49 @@ func (b *Builder) Build(
 	})
 }
 
+func (b *Builder) buildUnits(
+	ctx context.Context, p tsir.Program, output string, profile ProfileOptions,
+) error {
+	if profile != (ProfileOptions{}) {
+		return fmt.Errorf("TSIR: library bindings do not yet support PGO")
+	}
+	root, err := os.MkdirTemp(filepath.Dir(output), ".todex-units-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(root)
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	opt := compiler.BuildOptions{
+		BoundUnits: &p, ProjectRoot: abs, Jobs: 1, CPU: b.opt.CPU, Optimization: b.opt.Optimization,
+	}
+	if b.target.Triple == "linux-x64" {
+		opt.MemoryRuntimePolicy = buildapi.MemoryRuntimeV2
+	}
+	build := func(path string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := compiler.BuildFileWithStatsOpt(p.UnitEntry(abs), path, b.target.Triple, opt)
+		return err
+	}
+	if b.target.Triple == "wasm32-web" {
+		// Publish the linked Wasm, loader, and responsive launch page together.
+		return build(output)
+	}
+	return b.publish(ctx, p, output, build)
+}
+
 func (b *Builder) link(path string, objects []*tobj.Object, p tsir.Program) error {
+	if usesSurface(p) {
+		host, err := buildnative.BuildCompilerOwnedSurfaceWaylandObject()
+		if err != nil {
+			return err
+		}
+		objects = append(objects, host)
+	}
 	objects, err := scalarrt.SelectProvider(b.target.Triple, objects)
 	if err != nil {
 		return err
@@ -180,11 +269,11 @@ func (b *Builder) link(path string, objects []*tobj.Object, p tsir.Program) erro
 		var slots int
 		for _, f := range p.Functions {
 			if f.Name == main {
-				slots = resultSlots(f.Result)
+				slots = len(f.ReturnTypes())
 				break
 			}
 		}
-		entry, err := sandboxEntry(main, slots, p.Allow)
+		entry, err := sandboxEntry(main, slots, p.Allow, usesBufferAllocation(p))
 		if err != nil {
 			return err
 		}

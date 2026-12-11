@@ -48,6 +48,36 @@ uses io, link, mem, surface:
 func channel(color: u32, shift: u32) -> f64:
     return (color >> shift & 255u32) as f64 / 255.0
 
+func byte(value: f64) -> u32:
+    return (geom.min(1.0, geom.max(0.0, value)) * 255.0) as u32
+
+func rgba(red: f64, green: f64, blue: f64, alpha: f64) -> u32:
+    return byte(red) << 24u32 | byte(green) << 16u32 | byte(blue) << 8u32 | byte(alpha)
+
+func paint_lens(batch: inout draw.Batch, shape: glass.Shape, material: glass.Material) -> void
+uses mem:
+    let box = shape.bounds
+    if box.width <= 2.0 || box.height <= 2.0:
+        return
+    let tint = 0.28 + material.tint_mix + material.blur_offset * 0.019
+    let rim = rgba(0.77, 0.71, 1.0, 0.25 + material.rim * 0.75)
+    let fill = rgba(material.tint_r, material.tint_g, material.tint_b, tint)
+    let inner = geom.rect(box.x + 1.0, box.y + 1.0, box.width - 2.0, box.height - 2.0)
+    draw.fill(batch, box, rim, shape.radius)
+    draw.fill(batch, inner, fill, shape.radius - 1.0)
+
+// A 2D batch can draw translucent lenses without sampling or refracting the scene.
+pub func paint_fallback(batch: inout draw.Batch, view: View) -> void
+uses mem:
+    if view.intensity <= 0.0:
+        return
+    let saved = batch.clip
+    batch.clip = draw.intersect(saved, view.bounds)
+    draw.fill(batch, view.bounds, rgba(0.32, 0.23, 0.59, view.intensity), 8.0)
+    paint_lens(batch, view.second, view.material)
+    paint_lens(batch, view.first, view.material)
+    batch.clip = saved
+
 func passes(
     compositor: borrow Renderer,
     renderer: inout host.Host,
@@ -76,8 +106,7 @@ uses io, link, mem, surface:
     put(data, 6, channel(view.color, 8u32))
     put(data, 7, 1.0)
     rectangle(data, 8, view.bounds, scale)
-    if host.push(renderer, id, compositor.scene, data, 48) != host.OK ||
-       host.push(renderer, id, compositor.capture, data, 16) != host.OK:
+    if host.push(renderer, id, compositor.scene, data, 48) != host.OK:
         return false
     let blur = view.material.blur_offset * scale
     if !axis(renderer, id, compositor.down_half, data, i_half_w, i_half_h, iw, ih, blur) ||
@@ -133,6 +162,8 @@ pub func present(
     data: inout []u8
 ) -> Int
 uses alloc, io, link, mem, surface:
+    if compositor.batch_only:
+        return draw.present_2d(batch, renderer, view.color)
     if data.len < PUSH_BYTES:
         return host.LIMIT
     let id = compositor.handle
@@ -154,7 +185,7 @@ uses alloc, io, link, mem, surface:
             host.cancel(renderer, id)
             return host.DEVICE_ERROR
     if !passes(compositor, renderer, view, data) ||
-       draw.write(batch, renderer, id, compositor.overlay) != host.OK ||
+       draw.write_active(batch, renderer, id, compositor.overlay) != host.OK ||
        host.flush_atlas(renderer, batch.atlas) != host.OK:
         host.cancel(renderer, id)
         return host.DEVICE_ERROR

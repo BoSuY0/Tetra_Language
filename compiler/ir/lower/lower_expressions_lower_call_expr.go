@@ -100,6 +100,9 @@ func (l *lowerer) lowerCallExpr(e *frontend.CallExpr) (int, error) {
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_open", 4)
 	case "core.surface_close":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_close", 1)
+	case runtimeabi.SurfaceExchangeBuiltin, runtimeabi.SurfaceExchangeTextBuiltin,
+		runtimeabi.SurfaceWaitBuiltin:
+		return l.lowerSurfaceExchange(e)
 	case "core.surface_poll_event_kind":
 		return l.lowerSurfaceRuntimeCall(e, "__tetra_surface_poll_event_kind", 1)
 	case "core.surface_poll_event_x":

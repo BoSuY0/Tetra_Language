@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"tetra_language/compiler"
+	"tetra_language/compiler/ir/tsir"
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/internal/surface2buildmanifest"
 	"time"
@@ -905,6 +906,51 @@ func TestBuildCommandUsesDefaultInput(t *testing.T) {
 	}
 	if _, err := os.Stat(out); err != nil {
 		t.Fatalf("expected build output %s: %v", out, err)
+	}
+}
+
+func TestTodexSurfacePermission(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", dir)
+	project := filepath.Join("..", "..", "..", "compiler", "driver", "materialize",
+		"testdata", "surface_window")
+	for _, name := range []string{"Capsule.t4", "main.t4"} {
+		data, err := os.ReadFile(filepath.Join(project, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeCLIProjectFile(t, dir, name, string(data))
+	}
+	cli := newCLIInvocation(dir, cliDeps{})
+	out := filepath.Join(dir, "window.tdx")
+	build := func() (int, string) {
+		var stdout, stderr bytes.Buffer
+		args := []string{"build", "--emit", "todex", "-o", out, dir}
+		code := cli.run(args, &stdout, &stderr)
+		return code, stderr.String()
+	}
+	if code, msg := build(); code != 0 {
+		t.Fatalf("build exit %d: %s", code, msg)
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := tsir.Open(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := bundle.Program().Allow; got != tsir.IO|tsir.Surface {
+		t.Fatalf("signed capability mask = %d", got)
+	}
+	manifest, err := os.ReadFile(filepath.Join(dir, "Capsule.t4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeCLIProjectFile(t, dir, "Capsule.t4",
+		strings.Replace(string(manifest), `permission "surface"`, "", 1))
+	if code, msg := build(); code == 0 || !strings.Contains(msg, "missing from allow") {
+		t.Fatalf("build without surface permission: exit %d: %s", code, msg)
 	}
 }
 

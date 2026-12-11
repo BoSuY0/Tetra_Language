@@ -45,7 +45,9 @@ uses io, link, surface:
 @cfg(target_os = "linux", target_arch = "x64")
 pub func resident_kib(buffer: *mut u8, capacity: Int) -> Int
 uses io, mem:
-    let path = "/proc/self/status\x00"
+    let path = "/proc/self/statm\x00"
+    if capacity < 1:
+        return -1
     unsafe:
         let fd = sys.openat(sys.AT_FDCWD as i64, path.ptr as *const u8, 0u64, 0u32)
         if fd < 0i64:
@@ -65,35 +67,25 @@ func byte(data: *mut u8, at: Int) -> u8:
 
 func rss_field(data: *mut u8, count: Int) -> Int
 uses mem:
-    if count < 0:
-        return -1
+    // Linux x64 statm reports resident pages in the second field. The first
+    // two decimal fields and their separators fit in the host's view packet.
     var at = 0
-    while at < count:
-        if at <= count - 6 &&
-           byte(data, at) == 86 &&
-           byte(data, at + 1) == 109 &&
-           byte(data, at + 2) == 82 &&
-           byte(data, at + 3) == 83 &&
-           byte(data, at + 4) == 83 &&
-           byte(data, at + 5) == 58:
-            at += 6
-            while at < count && (byte(data, at) == 9 || byte(data, at) == 32):
-                at += 1
-            let start = at
-            var sum = 0
-            while at < count && byte(data, at) >= 48 && byte(data, at) <= 57:
-                let digit = byte(data, at) as Int - 48
-                if sum > (2147483647 - digit) / 10:
-                    return -1
-                sum = 10 * sum + digit
-                at += 1
-            if at > start && at < count:
-                return sum
-            return -1
-        while at < count && byte(data, at) != 10:
-            at += 1
+    while at < count && byte(data, at) >= 48 && byte(data, at) <= 57:
         at += 1
-    return -1
+    if at == 0 || at >= count || byte(data, at) != 32:
+        return -1
+    let start = at + 1
+    at = start
+    var pages = 0
+    while at < count && byte(data, at) >= 48 && byte(data, at) <= 57:
+        let digit = byte(data, at) as Int - 48
+        if pages > (536870911 - digit) / 10:
+            return -1
+        pages = 10 * pages + digit
+        at += 1
+    if at == start || at >= count || byte(data, at) != 32:
+        return -1
+    return pages * 4
 
 pub func backend_name(backend: Int) -> text.Text:
     if backend == 1:

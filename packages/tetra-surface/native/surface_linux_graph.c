@@ -55,6 +55,7 @@ typedef struct {
     VkDeviceSize vertices, uniform[MAX_BINDINGS];
     uint8_t push[MAX_PUSH];
     uint64_t epoch;
+    uint32_t vertex_count;
     bool pushed;
 } PassData;
 
@@ -430,7 +431,7 @@ int surface_graph_shader(SurfaceGraph *g, int id, int stage, const void *code, s
 int surface_graph_pass(SurfaceGraph *g, int id, int flags, int x, int y, int z, int push) {
     Pass *p = pass_at(g, id);
     unsigned topologies = (unsigned)flags & (SURFACE_LINES | SURFACE_POINTS | SURFACE_STRIP);
-    if (!p || g->sealed || g->broken || (flags & ~63) || (topologies & (topologies - 1)) || x < 1 ||
+    if (!p || g->sealed || g->broken || (flags & ~127) || (topologies & (topologies - 1)) || x < 1 ||
         y < 1 || z < 0 || push < 0 || push % 4 || push > MAX_PUSH ||
         (unsigned)push > g->host->properties.limits.maxPushConstantsSize)
         return SURFACE_INVALID;
@@ -703,6 +704,7 @@ int surface_graph_seal(SurfaceGraph *g) {
                 return SURFACE_INVALID;
         } else if (p->z || !p->target.samples || !p->shaders[SURFACE_VERTEX] ||
                    !p->shaders[SURFACE_FRAGMENT] || p->color_count > limits->maxColorAttachments ||
+                   ((p->flags & SURFACE_DYNAMIC_VERTICES) && !p->stride) ||
                    (unsigned)p->target.width > limits->maxFramebufferWidth ||
                    (unsigned)p->target.height > limits->maxFramebufferHeight ||
                    (unsigned)p->target.width > limits->maxViewportDimensions[0] ||
@@ -928,6 +930,7 @@ static PassData *pass_data(SurfaceGraph *g, Pass *p) {
     if (d->epoch != g->epoch) {
         d->epoch = g->epoch;
         d->vertices = VK_WHOLE_SIZE;
+        d->vertex_count = (uint32_t)p->x;
         memset(d->uniform, 0xff, sizeof(d->uniform));
         d->pushed = false;
     }
@@ -957,13 +960,19 @@ int surface_graph_data(SurfaceGraph *g, int id, int binding, const void *bytes, 
 
 int surface_graph_vertices(SurfaceGraph *g, int id, const void *bytes, size_t size) {
     Pass *p = pass_at(g, id);
-    if (!p || g->host->recording != g || !p->stride || !bytes ||
-        size < (uint64_t)p->stride * (uint64_t)p->x)
-        return SURFACE_INVALID;
-    VkDeviceSize offset;
-    if (!reserve(g, size, 4, &offset)) return SURFACE_LIMIT;
-    memcpy((uint8_t *)g->scratch[g->host->frame].data + offset, bytes, size);
-    pass_data(g, p)->vertices = offset;
+    if (!p || g->host->recording != g || !p->stride || (!bytes && size)) return SURFACE_INVALID;
+    size_t stride = (size_t)p->stride;
+    uint64_t bound = (uint64_t)stride * (uint64_t)p->x;
+    bool dynamic = p->flags & SURFACE_DYNAMIC_VERTICES;
+    if (dynamic ? (size > bound || size % stride) : size < bound) return SURFACE_INVALID;
+    VkDeviceSize offset = 0;
+    if (size) {
+        if (!reserve(g, size, 4, &offset)) return SURFACE_LIMIT;
+        memcpy((uint8_t *)g->scratch[g->host->frame].data + offset, bytes, size);
+    }
+    PassData *d = pass_data(g, p);
+    d->vertices = offset;
+    if (dynamic) d->vertex_count = (uint32_t)(size / stride);
     return SURFACE_OK;
 }
 
@@ -1046,7 +1055,7 @@ static void draw(SurfaceGraph *g, Pass *p, PassData *data) {
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &extent);
     vkCmdBeginRendering(cmd, &render);
-    vkCmdDraw(cmd, (uint32_t)p->x, (uint32_t)p->y, 0, 0);
+    vkCmdDraw(cmd, data->vertex_count, (uint32_t)p->y, 0, 0);
     vkCmdEndRendering(cmd);
 }
 

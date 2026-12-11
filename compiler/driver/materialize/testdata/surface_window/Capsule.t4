@@ -1,0 +1,8 @@
+manifest "tetra.capsule.v1"
+capsule SignedSurfaceWindow:
+    id "tetra://tests/signed-surface-window"
+    version "0.1.0"
+    entry "main.t4"
+    target "linux-x64"
+    permission "io"
+    permission "surface"

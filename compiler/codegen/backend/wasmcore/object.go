@@ -191,7 +191,7 @@ func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {
 		return pop, push, true
 	}
 	switch instr.Kind {
-	case ir.IRColumnVectorPrefix, ir.IRVectorBinary:
+	case ir.IRColumnVectorPrefix, ir.IRVectorBinary, ir.IRScopedBufferAlloc, ir.IRScopedBufferDrop:
 		return ir.StackEffect(&instr)
 	case ir.IRWrite:
 		return 2, 0, true

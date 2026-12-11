@@ -5,12 +5,13 @@ import (
 	"slices"
 
 	"tetra_language/compiler/ir/model"
+	"tetra_language/compiler/runtime/runtimeabi"
 )
 
 const (
 	surfaceWebModule = "tetra_surface_web_v1"
-	surfaceWebSymbol = "tetra_surface_web"
-	surfaceWebPoll   = "tetra_surface_web_poll_frame"
+	surfaceWebSymbol = runtimeabi.SurfaceWebDispatchSymbol
+	surfaceWebPoll   = runtimeabi.SurfaceWebPollSymbol
 )
 
 var surfaceWebImports = [...]wasmImportSpec{
@@ -20,9 +21,18 @@ var surfaceWebImports = [...]wasmImportSpec{
 
 // HasSurfaceFrameLoop reports whether the program waits for browser frames.
 func HasSurfaceFrameLoop(obj *Object) bool {
+	return hasSurfaceImport(obj, surfaceWebPoll)
+}
+
+// HasSurfaceDispatch reports whether the program sends browser host packets.
+func HasSurfaceDispatch(obj *Object) bool {
+	return hasSurfaceImport(obj, surfaceWebSymbol)
+}
+
+func hasSurfaceImport(obj *Object, name string) bool {
 	for _, fn := range obj.Functions {
 		for _, instr := range fn.Instrs {
-			if instr.Kind == ir.IRCall && instr.Name == surfaceWebPoll {
+			if instr.Kind == ir.IRCall && instr.Name == name {
 				return true
 			}
 		}

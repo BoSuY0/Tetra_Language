@@ -5,7 +5,7 @@ const webSurfaceOps = new Map([
   [1, 4], [2, 2], [3, 2], [4, 3], [5, 2], [6, 3], [7, 2], [8, 2], [9, 9],
   [16, 3], [17, 5], [18, 8], [19, 5], [20, 4], [21, 4], [22, 2], [23, 2],
   [24, 9], [25, 4], [26, 3], [27, 2], [28, 2], [30, 2],
-  [32, 4], [33, 4], [34, 4], [35, 2], [36, 6],
+  [32, 4], [33, 4], [34, 4], [35, 2], [36, 6], [37, 5], [38, 3],
 ]);
 const webSurfaceNames = ["", "WebGPU", "WebGL2", "Canvas2D"];
 const webSurfaceUTF8 = new TextEncoder();
@@ -417,12 +417,21 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
   }
 
   function closeAtlas(handle, atlas) {
+    if (atlas.batch) {
+      atlas.batch.window.batchAtlas = 0;
+      atlas.batch.close();
+    }
     atlas.close();
     atlases.delete(handle);
   }
 
-  function closeWindow(handle, window) {
+  function closeWindowRendering(window) {
     for (const [id, graph] of graphs) if (graph.window === window) closeGraph(id, graph);
+    if (window.batchAtlas) closeAtlas(window.batchAtlas, atlases.get(window.batchAtlas));
+  }
+
+  function closeWindow(handle, window) {
+    closeWindowRendering(window);
     window.listeners.abort();
     window.presenter?.close();
     window.input.remove();
@@ -437,13 +446,15 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
   }
 
   function changePresenter(window, tryGL) {
-    for (const [id, graph] of graphs) if (graph.window === window) closeGraph(id, graph);
+    const focused = window.canvas.ownerDocument.activeElement === window.canvas;
+    closeWindowRendering(window);
     window.listeners.abort();
     window.presenter.close();
     replaceCanvas(window);
     window.scale = 0; // Report new capabilities even if the extent stays the same.
     try {
       choosePresenter(window, tryGL);
+      if (focused) window.canvas.focus({ preventScroll: true });
     } catch (error) {
       diagnostics(error);
       window.closed = true;
@@ -580,8 +591,11 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
       const graph = graphs.get(handle);
       if (!graph || graph.failed) return invalid;
       if (atlases.size >= 128) return limit;
+      const resource = graph.plan.resources[words[2]];
+      webSurfaceCheck(graph.sealed && resource?.slot === -1 && resource.code === 4,
+        "graph glyph atlas descriptor");
       const atlas = new WebSurfaceTextAtlas(
-        graph, words[2], words[3], options.textRuntime, options.textMemoryLimit,
+        resource, words[3], options.textRuntime, options.textMemoryLimit, graph,
       );
       const id = next++;
       atlases.set(id, atlas);
@@ -589,10 +603,16 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     }
     if (op >= 33 && op <= 35) {
       const atlas = atlases.get(handle);
-      if (!atlas || atlas.graph.failed) return invalid;
+      if (!atlas || atlas.graph?.failed) return invalid;
       if (op === 33) return atlas.font(words[2], words[3], input);
       if (op === 34) return atlas.shape(words[2], words[3], input, output);
       return atlas.flush();
+    }
+    if (op === 38) {
+      const atlas = atlases.get(handle);
+      if (!atlas?.batch) return invalid;
+      if (atlas.batch.window.closed) return closed;
+      return atlas.batch.present(atlas, words[2], input);
     }
     const window = windows.get(handle);
     if (!window) return invalid;
@@ -625,6 +645,20 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
           [4, 8].includes(format), "linear framebuffer descriptor");
         window.presenter.linear(webSurfaceCopyPixels(input, w, h, stride, format, 4), w, h);
         return ok;
+      }
+      case 37: {
+        const [, , width, height, capacity] = words;
+        if (!options.textRuntime || window.presenter.name === "WebGPU") return unavailable;
+        if (window.batchAtlas || atlases.size >= 128) return limit;
+        webSurfaceCheck(width > 0 && height > 0 && width <= 2048 && height <= 2048,
+          "2D batch atlas extent");
+        const atlas = new WebSurfaceTextAtlas({ width, height }, capacity,
+          options.textRuntime, options.textMemoryLimit);
+        atlas.batch = new WebSurfaceDrawBatch(window, width, height);
+        const id = next++;
+        window.batchAtlas = id;
+        atlases.set(id, atlas);
+        return id;
       }
       default: return invalid;
     }

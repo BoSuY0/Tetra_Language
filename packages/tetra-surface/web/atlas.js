@@ -6,10 +6,8 @@ const webBuiltinFont = "tetra://fonts/common";
 
 // The atlas uses the same authenticated HarfBuzz and FreeType sidecar as Surface text.
 class WebSurfaceTextAtlas {
-  constructor(graph, id, capacity, runtime, memoryLimit) {
-    const resource = graph.plan.resources[id];
-    webSurfaceCheck(graph.sealed && resource?.slot === -1 && resource.code === 4 &&
-      capacity > 0 && capacity <= 4096, "graph glyph atlas descriptor");
+  constructor(resource, capacity, runtime, memoryLimit, graph = null) {
+    webSurfaceCheck(capacity > 0 && capacity <= 4096, "glyph atlas capacity");
     this.graph = graph;
     this.resource = resource;
     this.capacity = capacity;
@@ -136,18 +134,18 @@ class WebSurfaceTextAtlas {
     for (let j = 0; j < height; j++) {
       for (let i = 0; i < width; i++) pixels[(j * width + i) * 4 + 3] = alpha[j * stride + i];
     }
-    this.pending.push({ x, y, width, height, pixels, row: width * 4,
-      texture: this.resource.allocation.texture });
+    this.pending.push({ x, y, width, height, pixels, row: width * 4 });
     Object.assign(this, { x: x + width + 2, y, row: Math.max(row, height + 2) });
     return { x, y, width, height, left, top };
   }
 
   flush() {
-    const frame = this.graph.frame;
+    const frame = this.graph?.frame;
     webSurfaceCheck(frame, "atlas flush without a graph frame");
     const tiles = this.pending.slice(frame.atlases.get(this) || 0);
     this.graph.reserveFrameBytes(tiles.reduce((total, tile) => total + tile.pixels.length, 0));
-    for (const tile of tiles) frame.uploads.push(tile);
+    const texture = this.resource.allocation.texture;
+    for (const tile of tiles) frame.uploads.push({ ...tile, texture });
     frame.atlases.set(this, this.pending.length);
     return webSurfaceStatus.ok;
   }
@@ -157,5 +155,7 @@ class WebSurfaceTextAtlas {
   close() {
     for (const font of this.fonts) this.runtime.__tetra_surface_v2_release_font(font.handle);
     this.fonts.length = 0;
+    this.pending.length = 0;
+    this.glyphs.clear();
   }
 }

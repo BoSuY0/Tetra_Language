@@ -14,6 +14,16 @@ import (
 )
 
 func loadWorldForBuild(inputPath string, opt BuildOptions) (*World, error) {
+	if opt.BoundUnits != nil {
+		w, err := opt.BoundUnits.BindUnits(opt.ProjectRoot)
+		if err != nil {
+			return nil, err
+		}
+		if w.EntryPath != inputPath || w.Root != opt.ProjectRoot {
+			return nil, fmt.Errorf("portable entry point differs from the bound world")
+		}
+		return w, nil
+	}
 	if opt.ProjectRoot == "" && len(opt.SourceRoots) == 0 && len(opt.DependencyRoots) == 0 {
 		return module.LoadWorld(inputPath)
 	}
@@ -118,6 +128,9 @@ func applyBuildSourceProvenance(stats *BuildStats, world *World) {
 			module = "__entry"
 		}
 		digest := sha256.Sum256(file.Src)
+		if file.Src == nil && file.UnitDigest != ([32]byte{}) {
+			digest = file.UnitDigest
+		}
 		units = append(units, buildapi.BuildSourceUnit{
 			Module: module,
 			SHA256: fmt.Sprintf("%x", digest[:]),

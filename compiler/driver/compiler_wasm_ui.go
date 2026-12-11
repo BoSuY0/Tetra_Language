@@ -419,26 +419,11 @@ func buildWASM32WEBWithStatsOpt(
 		return nil, err
 	}
 	finishPhase("link")
-	var textRuntime []byte
-	if surfaceV2SupportRuntimeUsed {
-		textRuntime, err = wasm32_web.VerifiedTextRuntimeModule()
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	loader := wasm32_web.LoaderModule(filepath.Base(outputPath))
-	var surfacePage []byte
-	hasFrameLoop := wasm32_web.HasSurfaceFrameLoop(obj)
-	if checked.SurfaceApp != nil || hasFrameLoop {
-		surfacePage = wasm32_web.SurfaceHTMLPage(
-			filepath.Base(outputPath),
-			filepath.Base(wasmWebLoaderPath(outputPath)),
-		)
-	}
-	pagePath := wasmWebSurfacePagePath(outputPath)
-	if hasFrameLoop {
-		pagePath = surfaceLaunchPagePath(outputPath, surfacePage)
+	set, err := linkedWASMWebArtifacts(
+		outputPath, obj, wasmBytes, checked.SurfaceApp != nil, surfaceV2SupportRuntimeUsed,
+	)
+	if err != nil {
+		return nil, err
 	}
 	if err := emitUIArtifacts(outputPath, tgt.Triple, checked); err != nil {
 		return nil, err
@@ -453,24 +438,51 @@ func buildWASM32WEBWithStatsOpt(
 	); err != nil {
 		return nil, err
 	}
-	if err := publishWASMWebArtifactSetWithRename(wasmWebArtifactSet{
-		OutputPath:      outputPath,
-		App:             wasmBytes,
-		Loader:          loader,
-		TextRuntime:     textRuntime,
-		HasTextRuntime:  surfaceV2SupportRuntimeUsed,
-		SurfacePage:     surfacePage,
-		SurfacePagePath: pagePath,
-		HasSurfacePage:  len(surfacePage) > 0,
-		StateSlots:      stats.SurfaceStateSlots,
-		StateSchema:     stats.SurfaceStateSchemaSHA256,
-		ActionCount:     stats.SurfaceActionCount,
-		ActionSchema:    stats.SurfaceActionSchemaSHA256,
-	}, os.Rename); err != nil {
+	set.StateSlots = stats.SurfaceStateSlots
+	set.StateSchema = stats.SurfaceStateSchemaSHA256
+	set.ActionCount = stats.SurfaceActionCount
+	set.ActionSchema = stats.SurfaceActionSchemaSHA256
+	if err := publishWASMWebArtifactSetWithRename(set, os.Rename); err != nil {
 		return nil, err
 	}
 	finishPhase("publish")
 	return stats, nil
+}
+
+// PublishLinkedWASMWeb writes the standard browser artifacts for a linked module.
+func PublishLinkedWASMWeb(output string, obj *wasm32_web.Object, app []byte) error {
+	set, err := linkedWASMWebArtifacts(output, obj, app, false, wasm32_web.TextRuntimeRequired(obj))
+	if err != nil {
+		return err
+	}
+	return publishWASMWebArtifactSetWithRename(set, os.Rename)
+}
+
+func linkedWASMWebArtifacts(
+	output string, obj *wasm32_web.Object, app []byte, surfaceApp, textRuntime bool,
+) (wasmWebArtifactSet, error) {
+	set := wasmWebArtifactSet{
+		OutputPath: output, App: app, Loader: wasm32_web.LoaderModule(filepath.Base(output)),
+		HasTextRuntime: textRuntime,
+	}
+	if textRuntime {
+		var err error
+		set.TextRuntime, err = wasm32_web.VerifiedTextRuntimeModule()
+		if err != nil {
+			return set, err
+		}
+	}
+	usesBrowserHost := wasm32_web.HasSurfaceFrameLoop(obj) || wasm32_web.HasSurfaceDispatch(obj)
+	if surfaceApp || usesBrowserHost {
+		set.HasSurfacePage = true
+		set.SurfacePage = wasm32_web.SurfaceHTMLPage(
+			filepath.Base(output), filepath.Base(wasmWebLoaderPath(output)),
+		)
+		if usesBrowserHost {
+			set.SurfacePagePath = surfaceLaunchPagePath(output, set.SurfacePage)
+		}
+	}
+	return set, nil
 }
 
 func wasmWebLoaderPath(outputPath string) string {

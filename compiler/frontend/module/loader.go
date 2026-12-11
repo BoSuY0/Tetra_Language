@@ -293,6 +293,13 @@ func parseModuleFileSetFromPath(path string, overlay map[string][]byte) (*fronte
 	if err != nil {
 		return nil, err
 	}
+	return joinFragments(file, fragmentPaths, parse)
+}
+
+func joinFragments(
+	file *frontend.FileAST, fragmentPaths []string,
+	parse func(string) (*frontend.FileAST, error),
+) (*frontend.FileAST, error) {
 	if len(fragmentPaths) == 0 {
 		return file, nil
 	}

@@ -2,42 +2,40 @@ package ir
 
 import (
 	"fmt"
+
 	"tetra_language/compiler/frontend/syntax"
 	"tetra_language/compiler/ir/scalar"
 )
 
-type ScalarOp int32
+type ScalarOp = scalar.Op
 
 const (
-	ScalarAdd ScalarOp = iota + 1
-	ScalarSub
-	ScalarMul
-	ScalarDiv
-	ScalarRem
-	ScalarEq
-	ScalarNe
-	ScalarLt
-	ScalarLe
-	ScalarGt
-	ScalarGe
-	ScalarAnd
-	ScalarOr
-	ScalarXor
-	ScalarShl
-	ScalarShr
-	ScalarRotl
-	ScalarRotr
-	ScalarNeg
-	ScalarNot
-	ScalarClz
-	ScalarCtz
-	ScalarPopcnt
-	ScalarBswap
-	ScalarCast
+	ScalarAdd    = scalar.Add
+	ScalarSub    = scalar.Sub
+	ScalarMul    = scalar.Mul
+	ScalarDiv    = scalar.Div
+	ScalarRem    = scalar.Rem
+	ScalarEq     = scalar.Eq
+	ScalarNe     = scalar.Ne
+	ScalarLt     = scalar.Lt
+	ScalarLe     = scalar.Le
+	ScalarGt     = scalar.Gt
+	ScalarGe     = scalar.Ge
+	ScalarAnd    = scalar.And
+	ScalarOr     = scalar.Or
+	ScalarXor    = scalar.Xor
+	ScalarShl    = scalar.Shl
+	ScalarShr    = scalar.Shr
+	ScalarRotl   = scalar.Rotl
+	ScalarRotr   = scalar.Rotr
+	ScalarNeg    = scalar.Neg
+	ScalarNot    = scalar.Not
+	ScalarClz    = scalar.Clz
+	ScalarCtz    = scalar.Ctz
+	ScalarPopcnt = scalar.Popcnt
+	ScalarBswap  = scalar.Bswap
+	ScalarCast   = scalar.Cast
 )
-
-func (op ScalarOp) Comparison() bool { return op >= ScalarEq && op <= ScalarGe }
-func (op ScalarOp) Shift() bool      { return op >= ScalarShl && op <= ScalarRotr }
 
 // ScalarInstruction records two representation fields in the immediate:
 // operand type, then either the shift count type or the cast destination.
@@ -89,38 +87,12 @@ func DecodeScalar(instr *IRInstr) (ScalarInstructionInfo, error) {
 	s := ScalarInstructionInfo{
 		Op: ScalarOp(instr.Imm), Kind: scalar.Kind(instr.Imm64), Other: scalar.Kind(instr.Imm64 >> 8),
 	}
-	valid := instr.Kind == IRScalar && instr.Imm64 <= 0xffff && s.Kind.Bits() != 0
-	if s.Op != ScalarCast && !s.Op.Shift() && s.Other != scalar.Invalid {
-		valid = false
-	}
-	ints := s.Kind.Integer()
-	number := ints || s.Kind.Float()
-	switch {
-	case s.Op >= ScalarAdd && s.Op <= ScalarDiv:
-		valid, s.Operands = valid && number, 2
-	case s.Op == ScalarRem || s.Op >= ScalarAnd && s.Op <= ScalarXor:
-		valid, s.Operands = valid && ints, 2
-	case s.Op.Comparison():
-		s.Operands = 2
-	case s.Op.Shift():
-		valid, s.Operands = valid && ints && s.Other.Integer(), 2
-	case s.Op == ScalarNeg:
-		valid, s.Operands = valid && (s.Kind.Signed() || s.Kind.Float()), 1
-	case s.Op >= ScalarNot && s.Op <= ScalarPopcnt:
-		valid, s.Operands = valid && ints, 1
-	case s.Op == ScalarBswap:
-		valid, s.Operands = valid && ints && s.Kind.Bits() >= 16, 1
-	case s.Op == ScalarCast:
-		valid = valid && s.Other.Bits() != 0 &&
-			!(s.Kind == scalar.Char && s.Other.Float()) && !(s.Kind.Float() && s.Other == scalar.Char)
-		s.Operands = 1
-	default:
-		valid = false
-	}
-	if !valid {
+	sig, ok := s.Op.Check(s.Kind, s.Other)
+	if !ok || instr.Kind != IRScalar || instr.Imm64 > 0xffff {
 		return ScalarInstructionInfo{}, fmt.Errorf(
 			"invalid scalar instruction: op %d, types %d", instr.Imm, instr.Imm64,
 		)
 	}
+	s.Operands = sig.Arity
 	return s, nil
 }

@@ -17,10 +17,18 @@ drive() {
     exec {stream}< <(niri msg --json event-stream 2>"$work/events.log")
     # Wait for the initial event so the client cannot open before we subscribe.
     IFS= read -r -t 5 -u "$stream" event
-    env -u DISPLAY "$work/probe" run 40960 "$binary" >"$work/app.log" 2>&1 &
+    local timeout=8
+    if [[ "$binary" == *.tdx ]]; then
+        # Measure the application separately from the compiler and CLI.
+        timeout=40
+        env -u DISPLAY XDG_CACHE_HOME="$STUDIO_TODEX_CACHE" \
+            "$root/tetra" run "$binary" >"$work/app.log" 2>&1 &
+    else
+        env -u DISPLAY "$work/probe" run 40960 "$binary" >"$work/app.log" 2>&1 &
+    fi
     app=$!
     check_app="$app"
-    while IFS= read -r -t 8 -u "$stream" event; do
+    while IFS= read -r -t "$timeout" -u "$stream" event; do
         if [[ "$event" == *'"Tetra Studio"'* ]]; then ready=1; break; fi
     done
     exec {stream}<&-
@@ -153,6 +161,20 @@ drive() {
     click 72 527
     golden hidpi_slider 614 611 3b3d55
 
+    if [[ "$binary" == *.tdx ]]; then
+        niri msg --json windows | python3 -c '
+import json, pathlib, sys
+window, = [w for w in json.load(sys.stdin) if w["title"] == "Tetra Studio"]
+proc = pathlib.Path("/proc") / str(window["pid"])
+status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
+if int(status["PPid"]) != int(sys.argv[1]):
+    sys.exit("The Studio window does not belong to this tetra run")
+peak = int(status["VmHWM"].split()[0])
+print(f"Studio peak RSS before close: {peak} KiB (limit: 40960 KiB)")
+if peak >= 40960:
+    sys.exit("Studio exceeded the RSS budget")
+' "$app" >>"$work/app.log"
+    fi
     niri msg action close-window
     wait "$app"
 }
@@ -179,7 +201,8 @@ cd "$root"
 mkdir -p .cache
 work="$(mktemp -d "$root/.cache/studio-check-XXXXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
-mkdir -m 700 "$work/run" "$work/tmp"
+mkdir -m 700 "$work/run" "$work/tmp" "$work/compiler"
+export STUDIO_TODEX_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
 export XDG_RUNTIME_DIR="$work/run" XDG_CACHE_HOME="$work/cache" TMPDIR="$work/tmp"
 export TETRA_VERIFY_IMAGE_ROOT="$root" TETRA_VERIFY_CACHE_ROOT="$work/compiler"
 export MESA_SHADER_CACHE_DISABLE=true __GL_SHADER_DISK_CACHE=0 RUST_LOG=niri=info NO_COLOR=1

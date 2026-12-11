@@ -378,6 +378,17 @@ func emitNonControlInstr(
 		body.WriteByte(0x20)
 		WriteULEB(body, uint32(tempLen))
 		push(2)
+	case ir.IRScopedBufferAlloc:
+		if err := pop(1, "scoped_buffer_alloc"); err != nil {
+			return 0, err
+		}
+		emitScopedBufferAlloc(body, heapGlobalIndex, tempPtr, tempLen, tempIdx, tempVal, tempByteLen)
+		push(1)
+	case ir.IRScopedBufferDrop:
+		if err := pop(1, "scoped_buffer_drop"); err != nil {
+			return 0, err
+		}
+		emitScopedBufferDrop(body, heapGlobalIndex, tempPtr)
 	case ir.IRStackSliceU8, ir.IRStackSliceU16, ir.IRStackSliceI32:
 		if !wasmZeroStackSliceSentinel(instr) {
 			return 0, wasmUnsupportedInstrError(fn.Name, instr.Kind)

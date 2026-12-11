@@ -140,6 +140,16 @@ def verify(work, fixture, key):
         runner = ROOT / "scripts/tools/wasi_run_module.mjs"
         assert invoke(["node", "--no-warnings", runner, wasm], env)[0] == MESSAGE
         wasm_check = "Node WASI"
+    web = work / "web.wasm"
+    invoke([TETRA, "materialize", bundle, "--target", "wasm32-web", "-o", web], env)
+    assert b"tetra.wgsl.v1" in web.read_bytes() and web.with_suffix(".mjs").is_file()
+    web_check = "WASM and loader"
+    if shutil.which("node"):
+        runner = ROOT / "scripts/tools/web_run_module.mjs"
+        stdout, _ = invoke(["node", runner, web], env)
+        # The Web loader writes each stdout record through console.log.
+        assert stdout == MESSAGE + "\n", repr(stdout)
+        web_check = "Node WebAssembly"
 
     check_adaptive(bundle, work, env, digest)
     check_watch(work, env)
@@ -157,7 +167,8 @@ def verify(work, fixture, key):
 
     assert bundle.read_bytes() == raw
     print(f"Todex SHA-256: {digest}")
-    print(f"Targets: Linux x64 native, Linux ARM64 ({arm_check}), WASI ({wasm_check})")
+    print(f"Targets: Linux x64 native, Linux ARM64 ({arm_check}), WASI ({wasm_check}), "
+          f"Web ({web_check})")
     print("Verified cache reuse, background PGO, watch reuse, permission card and tamper rejection")
 
 

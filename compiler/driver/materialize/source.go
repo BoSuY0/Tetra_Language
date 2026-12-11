@@ -10,7 +10,10 @@ import (
 	"strings"
 
 	"tetra_language/compiler"
+	"tetra_language/compiler/driver"
+	"tetra_language/compiler/frontend/syntax"
 	"tetra_language/compiler/ir/renderir"
+	"tetra_language/compiler/ir/scalar"
 	"tetra_language/compiler/ir/tsir"
 	"tetra_language/compiler/sema/semantics"
 )
@@ -39,12 +42,17 @@ func Compile(
 		if f.Module != "" {
 			paths = append(paths, fragmentInputs(f.Path)...)
 		}
-		if len(f.TargetGuards) != 0 || len(f.GlobalAssembly) != 0 {
+		if opt.Allow&tsir.SurfaceLibrary == 0 &&
+			(len(f.TargetGuards) != 0 || len(f.GlobalAssembly) != 0) {
 			return tsir.Program{}, paths, fmt.Errorf("TSIR: target guards and assembly are unavailable")
 		}
 	}
 	if len(world.InterfaceModules) != 0 {
 		return tsir.Program{}, paths, fmt.Errorf("TSIR: all modules need executable definitions")
+	}
+	if opt.Allow&tsir.SurfaceLibrary != 0 {
+		program, err := tsir.SurfaceProgram(world, opt.Allow)
+		return program, paths, err
 	}
 	if opt.Render == (renderir.TargetCaps{}) {
 		opt.Render = renderir.TargetCaps{HasCompute: true, PixelFormat: renderir.RGBA32F}
@@ -55,7 +63,7 @@ func Compile(
 	if err != nil {
 		return tsir.Program{}, paths, err
 	}
-	lowered, err := compiler.Lower(checked)
+	lowered, err := driver.LowerForTodex(checked)
 	if err != nil {
 		return tsir.Program{}, paths, err
 	}
@@ -71,7 +79,7 @@ func Compile(
 		})
 	}
 
-	meta := map[string]tsir.Function{}
+	meta := map[string]sourceFunction{}
 	for _, f := range checked.Funcs {
 		signature, err := sourceSignature(f, checked, world)
 		if err != nil {
@@ -79,7 +87,7 @@ func Compile(
 		}
 		meta[f.Name] = signature
 		if opt.ImplicitAllow {
-			p.Allow |= signature.Uses
+			p.Allow |= signature.Uses & tsir.IO
 		}
 	}
 	for _, f := range lowered.Funcs {
@@ -100,6 +108,14 @@ func Compile(
 	return p, paths, tsir.Verify(p)
 }
 
+// Source returns can include an inout slice's unchanged base and length.
+// TSIR records the mutation through its exclusive borrow, without returning
+// the borrow. Each non-negative entry identifies an unchanged argument lane.
+type sourceFunction struct {
+	tsir.Function
+	returns []int
+}
+
 func fragmentInputs(path string) []string {
 	ext := filepath.Ext(path)
 	dir := strings.TrimSuffix(path, ext) + ".parts"
@@ -115,30 +131,75 @@ func fragmentInputs(path string) []string {
 
 func sourceSignature(
 	f semantics.CheckedFunc, checked *compiler.CheckedProgram, world *compiler.World,
-) (tsir.Function, error) {
+) (sourceFunction, error) {
 	sig := checked.FuncSigs[f.Name]
-	out := tsir.Function{Name: f.Name}
+	out := sourceFunction{Function: tsir.Function{Name: f.Name}}
 	if sig.Extern != "" || sig.ExportSymbol != "" || f.Async || f.ThrowsType != "" ||
-		f.TouchesMutableGlobals || f.Decl == nil || f.Decl.Driver.NeedsELFLayout() {
+		f.TouchesMutableGlobals || f.Decl == nil || f.Decl.Driver.NeedsELFLayout() ||
+		sig.ReturnFunctionType || slices.Contains(sig.ParamFunctionTypes, true) {
 		return out, fmt.Errorf("foreign calls, target layouts, tasks and mutable globals are unavailable")
 	}
-	for _, name := range sig.ParamTypes {
-		if !wordType(name) {
+	var writebacks []tsir.Type
+	var writebackArgs []int
+	for i, name := range sig.ParamTypes {
+		mode := ""
+		if i < len(sig.ParamOwnership) {
+			mode = sig.ParamOwnership[i]
+		}
+		fields := sourceSlice(name, mode, checked.Types)
+		if fields == nil {
+			fields = sourceSlots(name, checked.Types, map[string]bool{})
+		}
+		if len(fields) == 0 {
 			return out, fmt.Errorf("parameter type %q is unavailable", name)
 		}
-		out.Params = append(out.Params, tsir.I32)
+		if mode == "inout" {
+			for j, kind := range fields {
+				if fields[0].IsBuffer() {
+					writebackArgs = append(writebackArgs, len(out.Params)+j)
+				} else {
+					writebacks = append(writebacks, kind)
+					writebackArgs = append(writebackArgs, -1)
+				}
+			}
+		}
+		out.Params = append(out.Params, fields...)
 	}
+	var returns []tsir.Type
 	if sig.ReturnSlots != 0 {
-		if !wordType(sig.ReturnType) {
+		returns = sourceSlots(sig.ReturnType, checked.Types, map[string]bool{})
+		if returns == nil && sig.ReturnOwnership != "borrow" {
+			returns = sourceSlice(sig.ReturnType, "owned", checked.Types)
+		}
+		if len(returns) != sig.ReturnSlots {
 			return out, fmt.Errorf("return type %q is unavailable", sig.ReturnType)
 		}
-		out.Result = tsir.I32
+		for range returns {
+			out.returns = append(out.returns, -1)
+		}
+	}
+	out.returns = append(out.returns, writebackArgs...)
+	returns = append(returns, writebacks...)
+	switch len(returns) {
+	case 0:
+	case 1:
+		out.Result = returns[0]
+	default:
+		out.Result, out.Results = tsir.Multiple, returns
 	}
 	for _, effect := range f.Effects {
-		if effect != "io" {
+		switch effect {
+		case "io":
+			out.Uses |= tsir.IO
+		case "mem":
+			out.Uses |= tsir.Mem
+		case "alloc":
+			out.Uses |= tsir.Alloc
+		case "surface":
+			out.Uses |= tsir.Surface
+		default:
 			return out, fmt.Errorf("effect %q is unavailable", effect)
 		}
-		out.Uses |= tsir.IO
 	}
 	if file := world.ByModule[f.Module]; file != nil {
 		for _, decl := range file.Funcs {
@@ -167,8 +228,81 @@ func sourceSignature(
 	return out, nil
 }
 
-// The checked values in this profile all have the same portable 32-bit
-// representation. Boolean operations produce the checked zero or one values.
-func wordType(s string) bool {
-	return s == "i32" || s == "Int" || s == "int" || s == "bool" || s == "Bool"
+func sourceSlice(name, mode string, types map[string]*semantics.TypeInfo) []tsir.Type {
+	info := types[name]
+	if info != nil && info.Kind == semantics.TypeStr && mode == "borrow" {
+		return []tsir.Type{tsir.ReadBytes, tsir.I32}
+	}
+	if info == nil || info.Kind != semantics.TypeSlice {
+		return nil
+	}
+	var base tsir.Type
+	switch mode {
+	case "borrow":
+		base = tsir.ReadBytes
+	case "inout":
+		base = tsir.MutableBytes
+	case "owned":
+		base = tsir.OwnedBytes
+	default:
+		return nil
+	}
+	switch info.ElemType {
+	case "u8":
+		return []tsir.Type{base, tsir.I32}
+	case "u16":
+		return []tsir.Type{base + 1, tsir.I32}
+	case "i32":
+		return []tsir.Type{base + 2, tsir.I32}
+	default:
+		return nil
+	}
+}
+
+func sourceSlots(
+	name string, types map[string]*semantics.TypeInfo, visiting map[string]bool,
+) []tsir.Type {
+	switch name {
+	case "Int", "int", "bool", "Bool":
+		return []tsir.Type{tsir.I32}
+	}
+	if carrier := tsir.Carrier(scalar.Lookup(name)); carrier != tsir.Void {
+		return []tsir.Type{carrier}
+	}
+	info := types[name]
+	if info == nil || visiting[name] ||
+		(info.Kind != semantics.TypeStruct && info.Kind != semantics.TypeOptional) ||
+		(info.Repr != "" && info.Repr != frontend.StructReprDefault) ||
+		info.Affine || info.RuntimeOwned || info.CompilerOwned || info.Opaque ||
+		info.SlotCount < 1 || info.SlotCount > tsir.MaxParams {
+		return nil
+	}
+	visiting[name] = true
+	defer delete(visiting, name)
+	if info.Kind == semantics.TypeOptional {
+		payload := sourceSlots(info.ElemType, types, visiting)
+		if len(payload) == 0 || len(payload)+1 != info.SlotCount {
+			return nil
+		}
+		return append(payload, tsir.I32)
+	}
+	slots := make([]tsir.Type, info.SlotCount)
+	for _, field := range info.Fields {
+		kinds := sourceSlots(field.TypeName, types, visiting)
+		if field.FunctionTypeValue || len(kinds) == 0 || len(kinds) != field.SlotCount ||
+			field.Offset < 0 || field.Offset > len(slots)-len(kinds) {
+			return nil
+		}
+		for i, kind := range kinds {
+			at := field.Offset + i
+			if slots[at] != tsir.Void {
+				return nil
+			}
+			slots[at] = kind
+		}
+	}
+	if slices.Contains(slots, tsir.Void) {
+		return nil
+	}
+	return slots
 }

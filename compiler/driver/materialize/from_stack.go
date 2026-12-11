@@ -7,6 +7,7 @@ import (
 	"tetra_language/compiler/ir/model"
 	"tetra_language/compiler/ir/scalar"
 	"tetra_language/compiler/ir/tsir"
+	"tetra_language/compiler/runtime/runtimeabi"
 )
 
 type stackBlock struct {
@@ -64,50 +65,35 @@ func splitStack(code []ir.IRInstr) ([]stackBlock, error) {
 }
 
 func fromStack(
-	src ir.IRFunc, out tsir.Function, sigs map[string]tsir.Function,
+	src ir.IRFunc, source sourceFunction, sigs map[string]sourceFunction,
 ) (tsir.Function, error) {
-	if src.LocalSlots < src.ParamSlots || src.LocalSlots > tsir.MaxParams ||
-		src.ParamSlots != len(out.Params) || src.ReturnSlots != resultSlots(out.Result) ||
-		len(src.OwnedParams) != 0 || src.RequiresMemDomain || src.RequiresPrivacyContext {
+	out := source.Function
+	if src.LocalSlots < src.ParamSlots || src.LocalSlots > maxFrameSlots ||
+		src.ParamSlots != len(out.Params) || src.ReturnSlots != len(source.returns) ||
+		len(src.OwnedParams) != 0 || src.RequiresMemDomain || src.RequiresPrivacyContext ||
+		src.RequiresCallABIDigest || src.Policy.HasBudget || src.Policy.HasConsent {
 		return out, fmt.Errorf("signature or local layout is not portable")
 	}
 	blocks, err := splitStack(src.Instrs)
 	if err != nil {
 		return out, err
 	}
+	locals := make([]tsir.Type, src.LocalSlots)
+	for slot := range locals {
+		locals[slot] = tsir.I32
+		if slot < len(src.LocalScalarKinds) && src.LocalScalarKinds[slot] == ir.IRScalarI64V1 {
+			locals[slot] = tsir.I64
+		}
+	}
+	copy(locals, out.Params)
 	if len(blocks) == 1 && blocks[0].next == -1 {
-		b := newStackBuilder(out.Params, src.LocalSlots)
+		b := newStackBuilder(out.Params, locals, nil, nil)
 		b.initializeLocals(src.ParamSlots)
-		err := b.lowerBlock(src.Instrs, blocks[0], out, sigs, nil)
+		err := b.lowerBlock(src.Instrs, blocks[0], source, sigs)
 		out.Blocks = []tsir.Block{b.block}
 		return out, err
 	}
-
-	// Discard unreachable fallthrough blocks that the source lowerer may
-	// leave after a return. Number live blocks in source order.
-	ids, err := liveBlocks(blocks)
-	if err != nil {
-		return out, err
-	}
-	entry := newStackBuilder(out.Params, src.LocalSlots)
-	entry.initializeLocals(src.ParamSlots)
-	entry.block.End = tsir.Terminator{Kind: tsir.Jump, Next: entry.edge(1)}
-	out.Blocks = append(out.Blocks, entry.block)
-	types := make([]tsir.Type, src.LocalSlots)
-	for i := range types {
-		types[i] = tsir.I32
-	}
-	for i, row := range blocks {
-		if ids[i] == 0 {
-			continue
-		}
-		b := newStackBuilder(types, src.LocalSlots)
-		if err := b.lowerBlock(src.Instrs, row, out, sigs, ids); err != nil {
-			return out, err
-		}
-		out.Blocks = append(out.Blocks, b.block)
-	}
-	return out, nil
+	return lowerStackCFG(src.Instrs, source, sigs, locals, blocks)
 }
 
 func liveBlocks(blocks []stackBlock) ([]uint32, error) {
@@ -140,34 +126,66 @@ type stackBuilder struct {
 	block  tsir.Block
 	locals []tsir.Ref
 	stack  []tsir.Ref
+	values []tsir.Type
+	layout []tsir.Type
 }
 
-func newStackBuilder(params []tsir.Type, locals int) *stackBuilder {
+func newStackBuilder(params, locals, stack []tsir.Type, live []int) *stackBuilder {
+	all := slices.Concat(params, stack)
 	b := &stackBuilder{
-		block: tsir.Block{Params: params}, locals: make([]tsir.Ref, locals),
+		block: tsir.Block{Params: all}, locals: make([]tsir.Ref, len(locals)),
+		values: slices.Clone(all), layout: locals,
+	}
+	for i := range stack {
+		b.stack = append(b.stack, tsir.Ref(len(params)+i+1))
 	}
 	for i := range params {
-		b.locals[i] = tsir.Ref(i + 1)
+		slot := i
+		if live != nil {
+			slot = live[i]
+		}
+		b.locals[slot] = tsir.Ref(i + 1)
 	}
 	return b
 }
 
 func (b *stackBuilder) initializeLocals(params int) {
-	if params < len(b.locals) {
-		zero := b.emit(tsir.Instr{Op: tsir.Const})
-		for i := params; i < len(b.locals); i++ {
-			b.locals[i] = zero
+	var zero [tsir.I64 + 1]tsir.Ref
+	for i, kind := range b.layout[params:] {
+		if zero[kind] == 0 {
+			op := tsir.Const
+			if kind == tsir.I64 {
+				op = tsir.ConstWide
+			}
+			zero[kind] = b.emit(tsir.Instr{Op: op}, kind)
 		}
+		b.locals[params+i] = zero[kind]
 	}
 }
 
-func (b *stackBuilder) emit(in tsir.Instr) tsir.Ref {
+func (b *stackBuilder) emit(in tsir.Instr, kind tsir.Type) tsir.Ref {
 	b.block.Code = append(b.block.Code, in)
-	return tsir.Ref(len(b.block.Params) + len(b.block.Code))
+	b.values = append(b.values, kind)
+	return tsir.Ref(len(b.values))
 }
 
-func (b *stackBuilder) edge(id uint32) tsir.Edge {
-	return tsir.Edge{Block: id, Args: slices.Clone(b.locals)}
+func (b *stackBuilder) call(in tsir.Instr, callee sourceFunction) {
+	returns := callee.ReturnTypes()
+	first := tsir.Ref(len(b.values) + 1)
+	if len(returns) == 0 {
+		b.emit(in, tsir.Void)
+	} else {
+		b.block.Code = append(b.block.Code, in)
+		b.values = append(b.values, returns...)
+	}
+	for _, slot := range callee.returns {
+		if slot >= 0 {
+			b.stack = append(b.stack, in.Args[slot])
+		} else {
+			b.stack = append(b.stack, first)
+			first++
+		}
+	}
 }
 
 func (b *stackBuilder) pop(n int) ([]tsir.Ref, error) {
@@ -181,8 +199,7 @@ func (b *stackBuilder) pop(n int) ([]tsir.Ref, error) {
 }
 
 func (b *stackBuilder) lowerBlock(
-	code []ir.IRInstr, row stackBlock, fn tsir.Function,
-	sigs map[string]tsir.Function, ids []uint32,
+	code []ir.IRInstr, row stackBlock, fn sourceFunction, sigs map[string]sourceFunction,
 ) error {
 	for at := row.first; at < row.end; at++ {
 		in := code[at]
@@ -193,92 +210,127 @@ func (b *stackBuilder) lowerBlock(
 			if err != nil {
 				return err
 			}
-			b.block.End = tsir.Terminator{
-				Kind: tsir.Branch, Value: a[0], Next: b.edge(ids[row.next]),
-				Zero: b.edge(ids[row.zero]),
-			}
+			b.block.End = tsir.Terminator{Kind: tsir.Branch, Value: a[0]}
 		case ir.IRReturn:
-			a, err := b.pop(resultSlots(fn.Result))
-			if err != nil {
-				return err
+			values, err := b.pop(len(fn.returns))
+			if err != nil || len(b.stack) != 0 {
+				return fmt.Errorf("invalid operand stack at return")
+			}
+			a := values[:0]
+			for i, slot := range fn.returns {
+				if slot < 0 {
+					a = append(a, values[i])
+				} else if values[i] != b.locals[slot] {
+					return fmt.Errorf("cannot rebind an inout buffer")
+				}
 			}
 			b.block.End.Kind = tsir.Return
-			if len(a) != 0 {
+			if len(a) == 1 {
 				b.block.End.Value = a[0]
+			} else if len(a) > 1 {
+				b.block.End.Kind, b.block.End.Values = tsir.ReturnMany, a
 			}
 		case ir.IRStrLit:
-			if at+1 >= row.end || code[at+1].Kind != ir.IRWrite {
-				return fmt.Errorf("only direct stdout literals are portable")
+			text := string(in.Str)
+			if at+1 < row.end && code[at+1].Kind == ir.IRWrite {
+				b.emit(tsir.Instr{Op: tsir.Write, Text: text}, tsir.Void)
+				at++
+			} else {
+				b.literalBuffer(text)
 			}
-			b.emit(tsir.Instr{Op: tsir.Write, Text: string(in.Str)})
+		case ir.IRDropOwned:
+			if at+1 >= row.end || code[at+1].Kind != ir.IRReleaseAllocation ||
+				in.ReleaseKind != code[at+1].ReleaseKind || in.LayoutID != code[at+1].LayoutID {
+				return fmt.Errorf("unsupported buffer release plan")
+			}
+			a, err := b.pop(1)
+			if err != nil || !b.values[a[0]-1].IsOwner() {
+				return fmt.Errorf("buffer release requires an owned buffer")
+			}
+			b.emit(tsir.Instr{Op: tsir.DropBuffer, Args: a}, tsir.Void)
 			at++
 		default:
-			if err := b.instruction(in, sigs); err != nil {
+			if err := b.instruction(in, fn, sigs); err != nil {
 				return err
 			}
 		}
 	}
-	if len(b.stack) != 0 {
-		return fmt.Errorf("portable blocks require an empty operand stack at edges")
-	}
 	if b.block.End.Kind == 0 {
-		b.block.End = tsir.Terminator{Kind: tsir.Jump, Next: b.edge(ids[row.next])}
+		b.block.End.Kind = tsir.Jump
 	}
 	return nil
 }
 
-func (b *stackBuilder) instruction(in ir.IRInstr, sigs map[string]tsir.Function) error {
+func (b *stackBuilder) instruction(
+	in ir.IRInstr, fn sourceFunction, sigs map[string]sourceFunction,
+) error {
 	push := func(v tsir.Ref) { b.stack = append(b.stack, v) }
 	switch in.Kind {
 	case ir.IRConstI32:
-		push(b.emit(tsir.Instr{Op: tsir.Const, Int: in.Imm}))
+		push(b.emit(tsir.Instr{Op: tsir.Const, Int: in.Imm}, tsir.I32))
+	case ir.IRConstU32:
+		push(b.emit(tsir.Instr{Op: tsir.ConstUnsigned, Bits: in.Imm64}, tsir.I32))
+	case ir.IRConstI64:
+		push(b.emit(tsir.Instr{Op: tsir.ConstWide, Bits: in.Imm64}, tsir.I64))
+	case ir.IRMakeSliceU8, ir.IRMakeSliceU16, ir.IRMakeSliceI32:
+		return b.makeBuffer(in.Kind)
+	case ir.IRSliceWindow, ir.IRSlicePrefix, ir.IRSliceSuffix:
+		return b.windowBuffer(in)
+	case ir.IRIndexLoadU8, ir.IRIndexLoadU16, ir.IRIndexLoadI32,
+		ir.IRIndexLoadU8Unchecked, ir.IRIndexLoadU16Unchecked, ir.IRIndexLoadI32Unchecked,
+		ir.IRIndexStoreU8, ir.IRIndexStoreU16, ir.IRIndexStoreI32:
+		return b.accessBuffer(in.Kind)
 	case ir.IRLoadLocal, ir.IRStoreLocal:
 		if in.Local < 0 || in.Local >= len(b.locals) {
 			return fmt.Errorf("invalid local")
 		}
 		if in.Kind == ir.IRLoadLocal {
+			if b.locals[in.Local] == 0 {
+				return fmt.Errorf("unavailable local %d", in.Local)
+			}
 			push(b.locals[in.Local])
 		} else {
 			a, err := b.pop(1)
 			if err != nil {
 				return err
 			}
+			if slices.Contains(fn.returns, in.Local) && a[0] != b.locals[in.Local] {
+				return fmt.Errorf("cannot rebind an inout buffer")
+			}
+			if kind := b.values[a[0]-1]; kind != b.layout[in.Local] &&
+				!(kind.IsBuffer() && b.layout[in.Local] == tsir.I32) {
+				return fmt.Errorf("scalar width does not match local %d", in.Local)
+			}
 			b.locals[in.Local] = a[0]
 		}
 	case ir.IRCall:
+		if in.Name == runtimeabi.SurfaceExchangeBuiltin || in.Name == runtimeabi.SurfaceWaitBuiltin {
+			return b.surfaceExchange(in)
+		}
 		callee, ok := sigs[in.Name]
 		n := len(callee.Params)
-		if !ok || in.ArgSlots != n || in.RetSlots != resultSlots(callee.Result) ||
-			in.CABI != nil || in.RequiresMemDomain || in.HasAsyncSuspendPoint {
+		if !ok || in.ArgSlots != n || in.RetSlots != len(callee.returns) ||
+			in.CABI != nil || in.CAddress || in.RequiresMemDomain || in.RequiresPrivacyContext ||
+			in.HasAsyncSuspendPoint {
 			return fmt.Errorf("unsupported call to %q", in.Name)
 		}
 		a, err := b.pop(n)
 		if err != nil {
 			return err
 		}
-		r := b.emit(tsir.Instr{Op: tsir.Call, Name: in.Name, Args: a})
-		if callee.Result != tsir.Void {
-			push(r)
-		}
+		b.call(tsir.Instr{Op: tsir.Call, Name: in.Name, Args: a}, callee)
 	default:
-		op, n := portableScalar(in)
-		if n == 0 {
-			return fmt.Errorf("unsupported lowered instruction %d", in.Kind)
-		}
-		a, err := b.pop(n)
+		numeric, operands, result, err := portableOperation(in)
 		if err != nil {
 			return err
 		}
-		push(b.emit(tsir.Instr{Op: op, Args: a}))
+		numeric.Args, err = b.pop(operands)
+		if err != nil {
+			return err
+		}
+		push(b.emit(numeric, result))
 	}
 	return nil
-}
-
-func resultSlots(t tsir.Type) int {
-	if t == tsir.Void {
-		return 0
-	}
-	return 1
 }
 
 var scalarOps = [...]ir.IRInstrKind{
@@ -291,7 +343,11 @@ var scalarOps = [...]ir.IRInstrKind{
 func portableScalar(in ir.IRInstr) (tsir.Op, int) {
 	var info ir.ScalarInstructionInfo
 	if in.Kind == ir.IRScalar {
-		info, _ = ir.DecodeScalar(&in)
+		var err error
+		info, err = ir.DecodeScalar(&in)
+		if err != nil {
+			return 0, 0
+		}
 	}
 	for op := tsir.Add; op <= tsir.Ge; op++ {
 		legacy := scalarOps[op]
@@ -308,4 +364,28 @@ func portableScalar(in ir.IRInstr) (tsir.Op, int) {
 		}
 	}
 	return 0, 0
+}
+
+func portableOperation(in ir.IRInstr) (tsir.Instr, int, tsir.Type, error) {
+	if op, operands := portableScalar(in); operands != 0 {
+		return tsir.Instr{Op: op}, operands, tsir.I32, nil
+	}
+	info, ok := ir.LegacyIntegerOperation(in.Kind)
+	switch in.Kind {
+	case ir.IRScalar:
+		var err error
+		info, err = ir.DecodeScalar(&in)
+		ok = err == nil
+	case ir.IRI64FromI32:
+		info, ok = ir.ScalarInstructionInfo{Op: scalar.Cast, Kind: scalar.I32, Other: scalar.I64}, true
+	case ir.IRI64FromU32:
+		info, ok = ir.ScalarInstructionInfo{Op: scalar.Cast, Kind: scalar.U32, Other: scalar.I64}, true
+	}
+	sig, checked := info.Op.Check(info.Kind, info.Other)
+	if !ok || !checked {
+		return tsir.Instr{}, 0, tsir.Void, fmt.Errorf("unsupported lowered instruction %d", in.Kind)
+	}
+	return tsir.Instr{Op: tsir.Scalar, Numeric: tsir.Numeric{
+		Op: info.Op, Kind: info.Kind, Aux: info.Other,
+	}}, sig.Arity, tsir.Carrier(sig.Result), nil
 }

@@ -1862,13 +1862,17 @@ func (l *lowerer) lowerResolvedCall(
 		); err != nil {
 			return 0, err
 		}
-		if err := l.captureLinuxX64CallResultOwnerTokenTo(
-			e,
-			physicalOwnerTokenABI,
-			produceTokenLocal,
-			hasProduceToken,
-		); err != nil {
-			return 0, err
+		portableOwner := l.portableTodex && physicalOwnerTokenABI == nil &&
+			hasProduceToken && l.capturePortableBufferResult(e, produceTokenLocal, abiReturnSlots)
+		if !portableOwner {
+			if err := l.captureLinuxX64CallResultOwnerTokenTo(
+				e,
+				physicalOwnerTokenABI,
+				produceTokenLocal,
+				hasProduceToken,
+			); err != nil {
+				return 0, err
+			}
 		}
 		for _, arg := range spilled {
 			for slot := 0; slot < arg.slots; slot++ {

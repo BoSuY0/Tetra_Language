@@ -8,10 +8,10 @@ import (
 
 	"tetra_language/compiler/ir/memoryfacts"
 	"tetra_language/compiler/ir/renderir"
+	"tetra_language/compiler/ir/scalar"
 )
 
-// The initial instruction set has scalar values and immutable stdout literals.
-// It cannot express an address, external call, mutable global, or allocation.
+// Portable programs have no raw address, arbitrary external call, or mutable global.
 const (
 	MaxBundleSize = 16 << 20
 	MaxFunctions  = 4096
@@ -21,33 +21,77 @@ const (
 	MaxLiteral    = 1 << 16
 )
 
+// Type identifies scalar bit carriers. The operation determines how to read
+// the bits, such as signed integer or IEEE floating point.
 type Type uint8
 
 const (
 	Void Type = iota
 	I32
+	I64
+	Multiple // Function signature marker only, never a value type.
+	OwnedBytes
+	OwnedShorts
+	OwnedWords
+	ReadBytes
+	ReadShorts
+	ReadWords
+	MutableBytes
+	MutableShorts
+	MutableWords
 )
+
+func Carrier(kind scalar.Kind) Type {
+	switch kind.Bits() {
+	case 64:
+		return I64
+	case 8, 16, 32:
+		return I32
+	default:
+		return Void
+	}
+}
 
 type Effects uint8
 
-const IO Effects = 1
+const (
+	IO             Effects = 1
+	Mem            Effects = 2 // Local memory effect; it grants no host access.
+	Alloc          Effects = 4
+	Surface        Effects = 8
+	SurfaceLibrary Effects = 16 // Only the bundled Tetra provider, never arbitrary FFI.
+)
 
 type Program struct {
-	Main       string
-	Allow      Effects
-	Functions  []Function // Sorted by name.
-	Memory     []LiteralFact
-	Render     renderir.Module
-	TargetCaps renderir.TargetCaps
+	Main          string
+	Allow         Effects
+	Functions     []Function // Sorted by name.
+	Memory        []MemoryFact
+	Render        renderir.Module
+	TargetCaps    renderir.TargetCaps
+	Units         []Unit
+	LibraryDigest string
 }
 
 type Function struct {
 	Name    string
 	Params  []Type
 	Result  Type
+	Results []Type // Only when Result is Multiple.
 	Uses    Effects
 	Generic *Instance
 	Blocks  []Block // Block zero is the entry.
+}
+
+func (f Function) ReturnTypes() []Type {
+	switch f.Result {
+	case Void:
+		return nil
+	case Multiple:
+		return f.Results
+	default:
+		return []Type{f.Result}
+	}
 }
 
 // Instance records a closed scalar specialization. No template is executed at load time.
@@ -83,14 +127,33 @@ const (
 	Ge
 	Call
 	Write
+	ConstUnsigned
+	ConstWide
+	Scalar
+	NewBuffer
+	ReadBuffer
+	WriteBuffer
+	DropBuffer
+	WindowBuffer
+	LiteralBuffer
+	SurfaceExchange
+	SurfaceWait
 )
 
+type Numeric struct {
+	Op        scalar.Op
+	Kind, Aux scalar.Kind
+}
+
 type Instr struct {
-	Op   Op
-	Args []Ref
-	Int  int32  // Const
-	Name string // Call
-	Text string // Write: arbitrary literal bytes, not necessarily UTF-8
+	Op      Op
+	Args    []Ref
+	Int     int32   // Const
+	Bits    uint64  // ConstUnsigned or ConstWide
+	Numeric Numeric // Scalar
+	Buffer  Type    // NewBuffer owns a buffer of this type.
+	Name    string  // Call
+	Text    string  // Write or LiteralBuffer: arbitrary literal bytes.
 }
 
 type Term uint8
@@ -99,13 +162,15 @@ const (
 	Return Term = 1 + iota
 	Jump
 	Branch
+	ReturnMany
 )
 
 type Terminator struct {
-	Kind  Term
-	Value Ref  // A return value or the condition of a branch.
-	Next  Edge // Jump or nonzero branch.
-	Zero  Edge // Zero branch.
+	Kind   Term
+	Value  Ref   // A single return value or the condition of a branch.
+	Values []Ref // ReturnMany, in signature order.
+	Next   Edge  // Jump or nonzero branch.
+	Zero   Edge  // Zero branch.
 }
 
 type Edge struct {
@@ -113,23 +178,28 @@ type Edge struct {
 	Args  []Ref
 }
 
-// LiteralFact is the v1 wire form of a read-only borrow for stdout. The
-// verifier regenerates every fact from its exact instruction.
-type LiteralFact struct {
+// MemoryFact binds a byte limit to an instruction that creates a buffer or
+// borrows a literal. The verifier regenerates each fact from that instruction.
+type MemoryFact struct {
 	Function, Block, Instruction uint32
 	Bytes                        uint32
 }
 
-func MemoryFacts(p Program) []LiteralFact {
-	var facts []LiteralFact
+func MemoryFacts(p Program) []MemoryFact {
+	var facts []MemoryFact
 	for f, fn := range p.Functions {
 		for b, block := range fn.Blocks {
 			for i, in := range block.Code {
-				if in.Op == Write {
-					facts = append(facts, LiteralFact{
-						uint32(f), uint32(b), uint32(i), uint32(len(in.Text)),
-					})
+				var limit uint32
+				switch in.Op {
+				case Write, LiteralBuffer:
+					limit = uint32(len(in.Text))
+				case NewBuffer:
+					limit = MaxBufferBytes
+				default:
+					continue
 				}
+				facts = append(facts, MemoryFact{uint32(f), uint32(b), uint32(i), limit})
 			}
 		}
 	}
@@ -138,26 +208,36 @@ func MemoryFacts(p Program) []LiteralFact {
 
 func memoryGraph(p Program) (*memoryfacts.Graph, error) {
 	if !slices.Equal(p.Memory, MemoryFacts(p)) {
-		return nil, fmt.Errorf("TSIR: memory facts do not match the literal borrows")
+		return nil, fmt.Errorf("TSIR: memory facts do not match the program")
 	}
 	g := memoryfacts.NewGraph("tsir-1:" + p.Main)
 	for _, fact := range p.Memory {
-		fn := p.Functions[fact.Function].Name
+		fn := p.Functions[fact.Function]
 		block := fmt.Sprint(fact.Block)
 		value := fmt.Sprint(fact.Instruction)
-		id := memoryfacts.FactID(fn + ":" + block + ":" + value)
-		_, err := g.AddFact(memoryfacts.Fact{
-			ID: id, FunctionID: fn, BlockID: block, ValueID: value,
+		id := memoryfacts.FactID(fn.Name + ":" + block + ":" + value)
+		evidence := memoryfacts.Fact{
+			ID: id, FunctionID: fn.Name, BlockID: block, ValueID: value,
 			SourceStage: memoryfacts.StageSemantics, UnsafeClass: memoryfacts.UnsafeSafe,
 			ProvenanceClass: memoryfacts.ProvenanceSafeKnown,
 			BorrowState:     memoryfacts.BorrowImmutable, AliasState: memoryfacts.AliasSharedReadonly,
 			TransferKind: memoryfacts.TransferBorrowed, EscapeState: memoryfacts.EscapeNoEscape,
 			ProofRange: fmt.Sprintf("[0,%d)", fact.Bytes),
-		})
+		}
+		proof := "tsir_literal_borrow"
+		if fn.Blocks[fact.Block].Code[fact.Instruction].Op == NewBuffer {
+			evidence.ProvenanceClass = memoryfacts.ProvenanceSafeOwned
+			evidence.BorrowState = memoryfacts.BorrowNone
+			evidence.AliasState = memoryfacts.AliasUnique
+			evidence.TransferKind = memoryfacts.TransferMove
+			evidence.EscapeState = memoryfacts.EscapeReturn
+			proof = "tsir_buffer_owner"
+		}
+		_, err := g.AddFact(evidence)
 		if err != nil {
 			return nil, err
 		}
-		if err := g.MarkValidated(id, "tsir_literal_borrow"); err != nil {
+		if err := g.MarkValidated(id, proof); err != nil {
 			return nil, err
 		}
 	}

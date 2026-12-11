@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+
+	"tetra_language/compiler/ir/scalar"
 )
 
 const magic = "TETRATDX\x01"
@@ -98,8 +100,12 @@ type encoder struct {
 }
 
 func (e *encoder) put(n uint32) {
+	e.putWide(uint64(n))
+}
+
+func (e *encoder) putWide(n uint64) {
 	if e.err == nil {
-		e.buf = binary.AppendUvarint(e.buf, uint64(n))
+		e.buf = binary.AppendUvarint(e.buf, n)
 	}
 }
 
@@ -144,7 +150,7 @@ func (e *encoder) program(p Program) {
 	e.text(p.Main)
 	e.put(uint32(p.Allow))
 	putList(e, p.Functions, e.function)
-	putList(e, p.Memory, func(f LiteralFact) {
+	putList(e, p.Memory, func(f MemoryFact) {
 		e.put(f.Function)
 		e.put(f.Block)
 		e.put(f.Instruction)
@@ -156,12 +162,19 @@ func (e *encoder) program(p Program) {
 	e.text(string(p.TargetCaps.PixelFormat))
 	e.put(p.TargetCaps.MemoryLimit)
 	e.render(p.Render)
+	if p.Allow&SurfaceLibrary != 0 {
+		e.text(p.LibraryDigest)
+		putList(e, p.Units, e.unit)
+	}
 }
 
 func (e *encoder) function(f Function) {
 	e.text(f.Name)
 	e.types(f.Params)
 	e.put(uint32(f.Result))
+	if f.Result == Multiple {
+		e.types(f.Results)
+	}
 	e.put(uint32(f.Uses))
 	e.present(f.Generic != nil)
 	if f.Generic != nil {
@@ -178,14 +191,26 @@ func (e *encoder) block(b Block) {
 		switch i.Op {
 		case Const:
 			e.put(uint32(i.Int<<1) ^ uint32(i.Int>>31))
+		case ConstUnsigned, ConstWide:
+			e.putWide(i.Bits)
+		case Scalar:
+			e.put(uint32(i.Numeric.Op))
+			e.put(uint32(i.Numeric.Kind))
+			e.put(uint32(i.Numeric.Aux))
+		case NewBuffer:
+			e.put(uint32(i.Buffer))
 		case Call:
 			e.text(i.Name)
-		case Write:
+		case Write, LiteralBuffer:
 			e.text(i.Text)
 		}
 		e.refs(i.Args)
 	})
 	e.put(uint32(b.End.Kind))
+	if b.End.Kind == ReturnMany {
+		e.refs(b.End.Values)
+		return
+	}
 	e.put(uint32(b.End.Value))
 	if b.End.Kind != Return {
 		e.edge(b.End.Next)
@@ -213,16 +238,25 @@ func (d *decoder) fail(reason string) {
 }
 
 func (d *decoder) get() uint32 {
+	n := d.wide()
+	if n > 1<<32-1 {
+		d.fail("invalid or non-canonical integer")
+		return 0
+	}
+	return uint32(n)
+}
+
+func (d *decoder) wide() uint64 {
 	if d.err != nil {
 		return 0
 	}
 	n, width := binary.Uvarint(d.buf)
-	if width <= 0 || n > 1<<32-1 || width > 1 && d.buf[width-1] == 0 {
+	if width <= 0 || width > 1 && d.buf[width-1] == 0 {
 		d.fail("invalid or non-canonical integer")
 		return 0
 	}
 	d.buf = d.buf[width:]
-	return uint32(n)
+	return n
 }
 
 func (d *decoder) narrow() uint8 {
@@ -285,8 +319,8 @@ func (d *decoder) program() Program {
 		Main:      d.text(512),
 		Allow:     Effects(d.narrow()),
 		Functions: getList(d, MaxFunctions, d.function),
-		Memory: getList(d, maxWireNodes, func() LiteralFact {
-			return LiteralFact{d.get(), d.get(), d.get(), d.get()}
+		Memory: getList(d, maxWireNodes, func() MemoryFact {
+			return MemoryFact{d.get(), d.get(), d.get(), d.get()}
 		}),
 	}
 	p.TargetCaps.HasGPU = d.present()
@@ -295,13 +329,21 @@ func (d *decoder) program() Program {
 	p.TargetCaps.PixelFormat = pixelFormat(d.text(32))
 	p.TargetCaps.MemoryLimit = d.get()
 	p.Render = d.render()
+	if p.Allow&SurfaceLibrary != 0 {
+		p.LibraryDigest = d.text(64)
+		p.Units = getList(d, maxUnits, d.unit)
+	}
 	return p
 }
 
 func (d *decoder) function() Function {
 	f := Function{
-		Name: d.text(512), Params: d.types(6), Result: Type(d.narrow()), Uses: Effects(d.narrow()),
+		Name: d.text(512), Params: d.types(MaxParams), Result: Type(d.narrow()),
 	}
+	if f.Result == Multiple {
+		f.Results = d.types(MaxParams)
+	}
+	f.Uses = Effects(d.narrow())
 	if d.present() {
 		f.Generic = &Instance{Template: d.text(512), Arguments: d.types(16)}
 	}
@@ -317,15 +359,29 @@ func (d *decoder) block() Block {
 		case Const:
 			n := d.get()
 			in.Int = int32(n>>1) ^ -int32(n&1)
+		case ConstUnsigned:
+			in.Bits = uint64(d.get())
+		case ConstWide:
+			in.Bits = d.wide()
+		case Scalar:
+			in.Numeric = Numeric{
+				Op: scalar.Op(d.narrow()), Kind: scalar.Kind(d.narrow()), Aux: scalar.Kind(d.narrow()),
+			}
+		case NewBuffer:
+			in.Buffer = Type(d.narrow())
 		case Call:
 			in.Name = d.text(512)
-		case Write:
+		case Write, LiteralBuffer:
 			in.Text = d.text(MaxLiteral)
 		}
-		in.Args = d.refs(6)
+		in.Args = d.refs(MaxParams)
 		return in
 	})
 	b.End.Kind = Term(d.narrow())
+	if b.End.Kind == ReturnMany {
+		b.End.Values = d.refs(MaxParams)
+		return b
+	}
 	b.End.Value = Ref(d.get())
 	if b.End.Kind != Return {
 		b.End.Next = d.edge()

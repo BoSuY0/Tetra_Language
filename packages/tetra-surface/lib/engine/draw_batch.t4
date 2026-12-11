@@ -70,10 +70,10 @@ uses mem:
             body: -1,
             title: -1,
             used: 0,
-            previous: 0,
             overflow: !valid,
             data: address as *mut f32,
             glyphs: glyphs,
+            previous: 0,
         )
 
 pub func reset(batch: inout Batch) -> void
@@ -190,6 +190,23 @@ uses io, link, mem, surface:
             __method.write(base.offset(1isize), 0.0f32)
         batch.previous = batch.used
         return host.vertices(renderer, graph, pass, batch.data as *const u8, VERTEX_BYTES)
+
+pub func write_active(batch: borrow Batch, renderer: inout host.Host, id: Int, pass: Int) -> Int
+uses io, link, mem, surface:
+    if batch.overflow:
+        return host.LIMIT
+    unsafe:
+        let bytes = batch.used * 6 * STRIDE
+        return host.vertices(renderer, id, pass, batch.data as *const u8, bytes)
+
+pub func present_2d(batch: borrow Batch, renderer: inout host.Host, background: u32) -> Int
+uses io, link, mem, surface:
+    if batch.overflow:
+        return host.LIMIT
+    unsafe:
+        let vertices = batch.data as *const u8
+        let bytes = batch.used * 6 * STRIDE
+        return host.present_batch(renderer, batch.atlas, background, vertices, bytes)
 
 @shader(vertex)
 fn batch_vertex(

@@ -23,11 +23,12 @@ pub struct View:
 
 pub struct Renderer:
     pub handle: Int
+    pub batch_only: Bool
+    backend: Int
     width: Int
     height: Int
     scale: f64
     scene: Int
-    capture: Int
     down_half: Int
     down_quarter: Int
     up_half: Int
@@ -39,13 +40,13 @@ pub struct Renderer:
 const FONT_ATLAS: Int = 0
 const SWATCH: Int = 1
 const SCENE: Int = 2
-const CAPTURE: Int = 3
-const HALF: Int = 4
-const QUARTER: Int = 5
-const RETURN_HALF: Int = 6
-const FILTERED: Int = 7
-const OVERLAY: Int = 8
-const PRESENT: Int = 9
+const HALF: Int = 3
+const QUARTER: Int = 4
+const RETURN_HALF: Int = 5
+const FILTERED: Int = 6
+const OVERLAY: Int = 7
+const PRESENT: Int = 8
+const PASSES: Int = 7
 const SWATCH_SIZE: Int = 48
 pub const PUSH_BYTES: Int = 96
 
@@ -67,9 +68,8 @@ uses mem:
 
 func packet(w: Int, h: Int, order: inout []i32) -> []i32
 uses alloc, mem:
-    var r = graph.new_resources(10)
+    var r = graph.new_resources(9)
     let sample = target.COLOR | target.SAMPLE
-    let capture = sample | target.BACKDROP
     let hw = (w + 1) / 2
     let hh = (h + 1) / 2
     graph.set_resource(
@@ -79,40 +79,38 @@ uses alloc, mem:
         true
     )
     graph.set_resource(r, SWATCH, texture(SWATCH_SIZE, SWATCH_SIZE, target.SAMPLE), true)
-    graph.set_resource(r, SCENE, texture(w, h, capture), false)
-    graph.set_resource(r, CAPTURE, texture(w, h, capture), false)
+    graph.set_resource(r, SCENE, texture(w, h, sample | target.BACKDROP), false)
     graph.set_resource(r, HALF, texture(hw, hh, sample), false)
     graph.set_resource(r, QUARTER, texture((hw + 1) / 2, (hh + 1) / 2, sample), false)
     graph.set_resource(r, RETURN_HALF, texture(hw, hh, sample), false)
     graph.set_resource(r, FILTERED, texture(w, h, sample), false)
     graph.set_resource(r, OVERLAY, texture(w, h, sample), false)
     graph.set_resource(r, PRESENT, texture(w, h, target.COLOR), false)
-    var a = graph.new_accesses(18)
-    var b = core.make_i32(18)
+    var a = graph.new_accesses(16)
+    var b = core.make_i32(16)
     edge(a, b, 0, 0, SWATCH, graph.READ_SAMPLE)
     edge(a, b, 1, 0, SCENE, graph.WRITE_COLOR)
-    edge(a, b, 2, 1, SCENE, graph.READ_BACKDROP)
-    edge(a, b, 3, 1, CAPTURE, graph.WRITE_COLOR)
-    edge(a, b, 4, 2, CAPTURE, graph.READ_SAMPLE)
-    edge(a, b, 5, 2, HALF, graph.WRITE_COLOR)
-    edge(a, b, 6, 3, HALF, graph.READ_SAMPLE)
-    edge(a, b, 7, 3, QUARTER, graph.WRITE_COLOR)
-    edge(a, b, 8, 4, QUARTER, graph.READ_SAMPLE)
-    edge(a, b, 9, 4, RETURN_HALF, graph.WRITE_COLOR)
-    edge(a, b, 10, 5, RETURN_HALF, graph.READ_SAMPLE)
-    edge(a, b, 11, 5, FILTERED, graph.WRITE_COLOR)
-    edge(a, b, 12, 6, FONT_ATLAS, graph.READ_SAMPLE)
-    edge(a, b, 13, 6, OVERLAY, graph.WRITE_COLOR)
-    edge(a, b, 14, 7, FILTERED, graph.READ_SAMPLE)
-    edge(a, b, 15, 7, CAPTURE, graph.READ_BACKDROP, 1)
-    edge(a, b, 16, 7, OVERLAY, graph.READ_SAMPLE, 2)
-    edge(a, b, 17, 7, PRESENT, graph.WRITE_COLOR)
-    let plan = graph.compile(8, r, a, PRESENT)
+    // The scene is immutable after pass 0. Both consumers can read it without a copy.
+    edge(a, b, 2, 1, SCENE, graph.READ_SAMPLE)
+    edge(a, b, 3, 1, HALF, graph.WRITE_COLOR)
+    edge(a, b, 4, 2, HALF, graph.READ_SAMPLE)
+    edge(a, b, 5, 2, QUARTER, graph.WRITE_COLOR)
+    edge(a, b, 6, 3, QUARTER, graph.READ_SAMPLE)
+    edge(a, b, 7, 3, RETURN_HALF, graph.WRITE_COLOR)
+    edge(a, b, 8, 4, RETURN_HALF, graph.READ_SAMPLE)
+    edge(a, b, 9, 4, FILTERED, graph.WRITE_COLOR)
+    edge(a, b, 10, 5, FONT_ATLAS, graph.READ_SAMPLE)
+    edge(a, b, 11, 5, OVERLAY, graph.WRITE_COLOR)
+    edge(a, b, 12, 6, FILTERED, graph.READ_SAMPLE)
+    edge(a, b, 13, 6, SCENE, graph.READ_BACKDROP, 1)
+    edge(a, b, 14, 6, OVERLAY, graph.READ_SAMPLE, 2)
+    edge(a, b, 15, 6, PRESENT, graph.WRITE_COLOR)
+    let plan = graph.compile(PASSES, r, a, PRESENT)
     if plan.status != graph.OK ||
-       plan.order_count != 8 ||
+       plan.order_count != PASSES ||
        graph.lifetime(plan, HALF).slot != graph.lifetime(plan, RETURN_HALF).slot:
         return core.make_i32(0)
-    for i in 0..<8:
+    for i in 0..<PASSES:
         order[graph.pass_at(plan, i)] = i
     return graph.host_packet(plan, r, a, b, PRESENT)
 
@@ -135,22 +133,20 @@ func setup(renderer: inout host.Host, id: Int, order: borrow []i32) -> Int
 uses alloc, io, link, mem, surface:
     let vertex = shaders.fullscreen()
     let light = shaders.light_field()
-    let copy = shaders.capture()
     let down = shaders.downsample()
     let up = shaders.upsample()
     let finish = shaders.composite()
     let ui_vert = shaders.batch_vertex()
     let ui_frag = shaders.batch_pixel()
     if !screen_pass(renderer, id, order[0], light, "light_field", vertex, 48) ||
-       !screen_pass(renderer, id, order[1], copy, "capture", vertex, 16) ||
+       !screen_pass(renderer, id, order[1], down, "downsample", vertex, 20) ||
        !screen_pass(renderer, id, order[2], down, "downsample", vertex, 20) ||
-       !screen_pass(renderer, id, order[3], down, "downsample", vertex, 20) ||
+       !screen_pass(renderer, id, order[3], up, "upsample", vertex, 20) ||
        !screen_pass(renderer, id, order[4], up, "upsample", vertex, 20) ||
-       !screen_pass(renderer, id, order[5], up, "upsample", vertex, 20) ||
-       !screen_pass(renderer, id, order[7], finish, "composite", vertex, PUSH_BYTES) ||
-       host.linear(renderer, id, order[7], 1) != host.OK:
+       !screen_pass(renderer, id, order[6], finish, "composite", vertex, PUSH_BYTES) ||
+       host.linear(renderer, id, order[6], 1) != host.OK:
         return host.DEVICE_ERROR
-    let overlay = order[6]
+    let overlay = order[5]
     if host.install_shader(renderer, id, overlay, host.VERTEX, 12, ui_vert) != host.OK ||
        host.install_shader(renderer, id, overlay, host.FRAGMENT, 11, ui_frag) != host.OK:
         return host.DEVICE_ERROR
@@ -165,44 +161,54 @@ uses alloc, io, link, mem, surface:
     attrs[9] = 3
     attrs[10] = 4
     attrs[11] = 32
+    let flags = host.BLEND | host.DYNAMIC_VERTICES
     if host.linear(renderer, id, overlay, 0) != host.OK ||
        host.vertex_layout(renderer, id, overlay, draw.STRIDE, attrs) != host.OK ||
-       host.draw_pass(renderer, id, overlay, draw.VERTICES, flags: host.BLEND) != host.OK:
+       host.draw_pass(renderer, id, overlay, draw.VERTICES, flags: flags) != host.OK:
         return host.INVALID
     return host.seal(renderer, id)
 
 pub func open(renderer: inout host.Host, batch: inout draw.Batch) -> Renderer
 uses alloc, io, link, mem, surface:
-    var order = core.make_i32(8)
+    var order = core.make_i32(PASSES)
     let data = packet(batch.pixel_width, batch.pixel_height, order)
     // The initial atlas upload and vertex data share one frame buffer.
     let bytes = draw.VERTEX_BYTES + draw.ATLAS_WIDTH * draw.ATLAS_HEIGHT * 4 + 65536
     var id = host.install_graph(renderer, data, bytes)
+    var batch_only = false
+    if id == host.UNAVAILABLE:
+        id = host.new_batch_atlas(renderer, draw.ATLAS_WIDTH, draw.ATLAS_HEIGHT, 1024)
+        batch_only = id > 0
     if id > 0:
-        let result = setup(renderer, id, order)
-        if result == host.OK:
+        var result = host.OK
+        if batch_only:
+            batch.atlas = id
+        else:
+            result = setup(renderer, id, order)
+        if result == host.OK && !batch_only:
             batch.atlas = host.new_atlas(renderer, id, FONT_ATLAS, 1024)
-            if batch.atlas > 0:
-                let body_px = geom.max(1.0, real.round_f64(14.0 * batch.scale)) as Int
-                let title_px = geom.max(1.0, real.round_f64(26.0 * batch.scale)) as Int
-                batch.body = host.open_default_font(renderer, batch.atlas, body_px)
-                batch.title = host.open_default_font(renderer, batch.atlas, title_px)
+        if batch.atlas > 0:
+            let body_px = geom.max(1.0, real.round_f64(14.0 * batch.scale)) as Int
+            let title_px = geom.max(1.0, real.round_f64(26.0 * batch.scale)) as Int
+            batch.body = host.open_default_font(renderer, batch.atlas, body_px)
+            batch.title = host.open_default_font(renderer, batch.atlas, title_px)
         if result != host.OK || batch.atlas <= 0 || batch.body < 0 || batch.title < 0:
             host.release(renderer, id)
             id = host.UNAVAILABLE
     return Renderer(
         handle: id,
+        batch_only: batch_only,
+        backend: host.backend_token(renderer),
         width: batch.pixel_width,
         height: batch.pixel_height,
         scale: batch.scale,
         scene: order[0],
-        capture: order[1],
-        down_half: order[2],
-        down_quarter: order[3],
-        up_half: order[4],
-        up_full: order[5],
-        overlay: order[6],
-        composite: order[7],
+        down_half: order[1],
+        down_quarter: order[2],
+        up_half: order[3],
+        up_full: order[4],
+        overlay: order[5],
+        composite: order[6],
         uploaded: false,
     )
 
@@ -213,15 +219,22 @@ pub func resize(
     view: host.View
 ) -> Int
 uses alloc, io, link, mem, surface:
-    if view.width < 1 || view.height < 1 || view.pixel_width < 1 ||
-       view.pixel_height < 1 || view.scale <= 0.0:
+    if view.width < 1 ||
+       view.height < 1 ||
+       view.pixel_width < 1 ||
+       view.pixel_height < 1 ||
+       view.scale <= 0.0:
         return host.RETRY
-    if batch.width != view.width || batch.height != view.height ||
-       comp.width != view.pixel_width || comp.height != view.pixel_height ||
+    if batch.width != view.width ||
+       batch.height != view.height ||
+       comp.width != view.pixel_width ||
+       comp.height != view.pixel_height ||
        comp.scale != view.scale:
         draw.viewport(batch, view)
-    if comp.width != view.pixel_width || comp.height != view.pixel_height ||
-       comp.scale != view.scale:
+    if comp.width != view.pixel_width ||
+       comp.height != view.pixel_height ||
+       comp.scale != view.scale ||
+       comp.backend != host.backend_token(renderer):
         // Releasing the graph also releases its atlas. Keep only one graph resident.
         host.release(renderer, comp.handle)
         batch.atlas = -1

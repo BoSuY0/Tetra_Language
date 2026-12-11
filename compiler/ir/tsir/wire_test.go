@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler/ir/renderir"
+	"tetra_language/compiler/ir/scalar"
 )
 
 func testKey() ed25519.PrivateKey {
@@ -102,6 +103,33 @@ func TestTodexRejectsSignedInvalidSemantics(t *testing.T) {
 		{"void value", "invalid SSA operands", func(p *Program) {
 			p.Functions[1].Blocks[0].Code[2].Args[0] = 1
 		}},
+		{"wide call argument", "invalid SSA operands", func(p *Program) {
+			p.Functions[1].Blocks[0].Code[1] = Instr{Op: ConstWide, Bits: 1 << 32}
+		}},
+		{"wide return", "invalid terminator", func(p *Program) {
+			p.Functions[1].Blocks[0].Code[2] = Instr{Op: ConstWide, Bits: 0}
+		}},
+		{"single return encoded as multiple", "invalid signature", func(p *Program) {
+			p.Functions[0].Result = Multiple
+			p.Functions[0].Results = []Type{I32}
+		}},
+		{"wrong multiple return widths", "invalid terminator", func(p *Program) {
+			f := &p.Functions[0]
+			f.Result, f.Results = Multiple, []Type{I32, I64}
+			f.Blocks[0].Code = []Instr{{Op: ConstWide, Bits: 1 << 32}}
+			f.Blocks[0].End = Terminator{Kind: ReturnMany, Values: []Ref{2, 1}}
+		}},
+		{"float width mismatch", "invalid SSA operands", func(p *Program) {
+			p.Functions[1].Blocks[0].Code[2] = Instr{
+				Op: Scalar, Numeric: Numeric{Op: scalar.Neg, Kind: scalar.F64}, Args: []Ref{2},
+			}
+		}},
+		{"float shift", "invalid scalar operation", func(p *Program) {
+			p.Functions[1].Blocks[0].Code[2] = Instr{
+				Op: Scalar, Numeric: Numeric{Op: scalar.Shl, Kind: scalar.F32, Aux: scalar.I32},
+				Args: []Ref{2, 2},
+			}
+		}},
 		{"invalid render", "without a return", func(p *Program) {
 			p.Render.Kernels[0].Body.Return = nil
 		}},
@@ -113,16 +141,25 @@ func TestTodexRejectsSignedInvalidSemantics(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			p := testProgram()
 			test.edit(&p)
-			key := testKey()
-			e := encoder{buf: append([]byte(magic), key.Public().(ed25519.PublicKey)...)}
-			e.program(p)
-			sig := ed25519.Sign(key, e.buf)
-			_, err := Open(bytes.NewReader(append(e.buf, sig...)))
+			err := openMalformed(t, p)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("wanted %q, got %v", test.want, err)
 			}
 		})
 	}
+}
+
+func openMalformed(t *testing.T, p Program) error {
+	t.Helper()
+	key := testKey()
+	e := encoder{buf: append([]byte(magic), key.Public().(ed25519.PublicKey)...)}
+	e.program(p)
+	if e.err != nil {
+		t.Fatal(e.err)
+	}
+	sig := ed25519.Sign(key, e.buf)
+	_, err := Open(bytes.NewReader(append(e.buf, sig...)))
+	return err
 }
 
 func TestTodexRejectsNonCanonicalPayload(t *testing.T) {

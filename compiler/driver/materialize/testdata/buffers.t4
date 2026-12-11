@@ -1,0 +1,50 @@
+module buffers
+
+func write_byte(data: inout []u8, index: Int, value: u8) -> void
+uses mem:
+    data[index] = value
+
+func sum(data: borrow []u8) -> Int
+uses mem:
+    var index = 0
+    var total = 0
+    while index < data.len:
+        total += data[index] as Int
+        index += 1
+    return total
+
+func make_words(data: inout []u8, index: Int) -> []i32
+uses alloc, mem:
+    write_byte(data, index, 35u8)
+    return core.make_i32(8192)
+
+func title_checksum(title: borrow String) -> Int
+uses mem:
+    var total = 0
+    for byte in title:
+        total += byte as Int
+    return total
+
+func sample(index: Int) -> Int
+uses alloc, mem:
+    var data = core.make_u8(256 + index)
+    var words = make_words(data, index)
+    words[index] = -7
+    let prefix = core.slice_prefix_u8(data, index + 1)
+    let tail = core.slice_suffix_i32(words, index)
+    if tail[tail.len - 1] != 0:
+        return -1
+    return sum(core.slice_window_u8(prefix, index, 1)) + tail[0]
+
+func main() -> Int
+uses alloc, io, mem:
+    let title = "Тетра"
+    if title_checksum(title) != 1819:
+        return 6
+    var index = 0
+    while index < 128:
+        if sample(index) != 28:
+            return 5
+        index += 1
+    print("Portable buffers OK\n")
+    return 0

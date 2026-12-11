@@ -56,7 +56,7 @@ func StackEffect(instr *IRInstr) (pop int, push int, known bool) {
 		return 0, 1, true
 	case IRMemoryV2ProcessBinding:
 		return 0, 2, true
-	case IRAllocBytes, IRIslandNew:
+	case IRAllocBytes, IRIslandNew, IRScopedBufferAlloc:
 		return 1, 1, true
 	case IRMakeSliceU8, IRMakeSliceU16, IRMakeSliceI32,
 		IRCollectionMakeV1,
@@ -98,7 +98,7 @@ func StackEffect(instr *IRInstr) (pop int, push int, known bool) {
 		return 1, 0, true
 	case IRDropOwned:
 		return 1, 1, true
-	case IRReleaseAllocation:
+	case IRReleaseAllocation, IRScopedBufferDrop:
 		return 1, 0, true
 	case IRCapIO, IRCapMem, IRSymAddr:
 		return 0, 1, true

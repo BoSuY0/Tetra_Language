@@ -1,6 +1,7 @@
 // Package scalar describes the machine representation of source scalars.
 package scalar
 
+// Kind identifies a scalar representation. These IDs are stable in Todex.
 type Kind uint8
 
 const (

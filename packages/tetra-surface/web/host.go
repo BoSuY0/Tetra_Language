@@ -12,9 +12,13 @@ var graphSource string
 //go:embed atlas.js
 var atlasSource string
 
+//go:embed batch.js
+var batchSource string
+
 //go:embed host.js
 var hostSource string
 
 func BridgeSource() string {
-	return presentSource + "\n" + graphSource + "\n" + atlasSource + "\n" + hostSource
+	return presentSource + "\n" + graphSource + "\n" + atlasSource + "\n" +
+		batchSource + "\n" + hostSource
 }

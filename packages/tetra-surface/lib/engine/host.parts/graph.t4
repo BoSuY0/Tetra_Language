@@ -158,3 +158,25 @@ pub func flush_atlas(host: inout Host, atlas: Int) -> Int
 uses io, link, mem, surface:
     command(host, 35, atlas)
     return action(host, 2)
+
+// A window can offer a 2D batch renderer even if it cannot run a render graph.
+pub func new_batch_atlas(host: inout Host, width: Int, height: Int, capacity: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 37, host.handle)
+    arg(host, 2, width)
+    arg(host, 3, height)
+    arg(host, 4, capacity)
+    return action(host, 5)
+
+pub func present_batch(
+    host: inout Host,
+    atlas: Int,
+    background: u32,
+    vertices: *const u8,
+    bytes: Int
+) -> Int
+uses io, link, mem, surface:
+    command(host, 38, atlas)
+    arg(host, 2, background as Int)
+    unsafe:
+        return exchange(host, 3, vertices, bytes, 0usize as *mut u8, 0)

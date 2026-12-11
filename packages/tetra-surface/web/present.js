@@ -158,18 +158,32 @@ function webSurfaceGL(canvas) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.useProgram(program);
   let width, height;
+  function blit(w, h, upload) {
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    upload(w === width && h === height);
+    width = w;
+    height = h;
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
   return {
     name: "WebGL2", maxSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
     linear(pixels, w, h) {
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      if (w === width && h === height) {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-      } else {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-        width = w;
-        height = h;
-      }
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      blit(w, h, reuse => {
+        if (reuse) {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        } else {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        }
+      });
+    },
+    batch(source) {
+      blit(source.width, source.height, reuse => {
+        if (reuse) {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        } else {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        }
+      });
     },
     close() { gl.deleteTexture(image); gl.deleteProgram(program); },
   };
@@ -180,7 +194,7 @@ function webSurfaceCanvas(canvas) {
   if (!context) return null;
   let staging;
   return {
-    name: "Canvas2D", maxSize: 4096,
+    name: "Canvas2D", maxSize: 4096, context,
     linear(pixels, w, h) {
       const rgba = new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength);
       const image = new ImageData(rgba, w, h);

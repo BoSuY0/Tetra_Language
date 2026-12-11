@@ -4,6 +4,7 @@ const webGraph = Object.freeze({
   sample: 1, color: 2, depth: 4, storage: 8, backdrop: 16,
 });
 const webGraphAccessUsage = [1, 1, 8, 16, 2, 4, 8];
+const webGraphDynamicVertices = 64;
 const webSurfaceMaxTransfer = 64 * 1024 * 1024;
 const webShaderStages = ["vertex", "fragment", "compute"];
 const webShaderEntry = "tetra_entry";
@@ -244,7 +245,7 @@ class WebSurfaceRenderGraph {
         break;
       }
       case 18:
-        webSurfaceCheck(a >= 0 && (a & ~63) === 0 && b > 0 && c > 0 &&
+        webSurfaceCheck(a >= 0 && (a & ~127) === 0 && b > 0 && c > 0 &&
           d >= 0 && e >= 0 && e <= 128 && e % 4 === 0, "graph pass parameters");
         pass.flags = a;
         pass.count = [b, c, d];
@@ -344,7 +345,8 @@ class WebSurfaceRenderGraph {
     pass.depth = depth.length ? resources[depth[0].id] : null;
     const flags = pass.flags;
     webSurfaceCheck([0, 8, 16, 32].includes(flags & 56) &&
-      (!(flags & 6) || pass.depth), "graphics pass flags");
+      (!(flags & 6) || pass.depth) && (!(flags & webGraphDynamicVertices) || pass.layout),
+      "graphics pass flags");
     if (pass.depth) {
       webSurfaceCheck(["width", "height", "samples"].every(
         field => pass.depth[field] === pass.color[field]), "depth attachment size");
@@ -511,7 +513,9 @@ class WebSurfaceRenderGraph {
   vertices(index, bytes) {
     const pass = this.passAt(index);
     const stride = pass.layout?.stride;
-    webSurfaceCheck(stride && bytes.length >= stride * pass.count[0] &&
+    const bound = stride * pass.count[0];
+    const dynamic = pass.flags & webGraphDynamicVertices;
+    webSurfaceCheck(stride && (dynamic ? bytes.length <= bound : bytes.length >= bound) &&
       bytes.length % stride === 0 && bytes.length <= this.device.limits.maxBufferSize,
       "vertex data size");
     this.reserveFrameBytes(bytes.length);
@@ -527,11 +531,14 @@ class WebSurfaceRenderGraph {
         webSurfaceCheck(!pass.layout || frame.vertices.has(index), "missing vertex data");
       }
       for (const [index, bytes] of frame.vertices) {
+        const pass = this.passes[index];
+        const count = pass.flags & webGraphDynamicVertices ?
+          bytes.length / pass.layout.stride : pass.count[0];
         const buffer = device.createBuffer({
-          size: bytes.length, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+          size: Math.max(4, bytes.length), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
         });
-        vertexBuffers.set(index, buffer);
-        device.queue.writeBuffer(buffer, 0, bytes);
+        vertexBuffers.set(index, { buffer, count });
+        if (bytes.length) device.queue.writeBuffer(buffer, 0, bytes);
       }
       for (const u of frame.uploads) {
         device.queue.writeTexture({ texture: u.texture, origin: [u.x, u.y] },
@@ -548,7 +555,7 @@ class WebSurfaceRenderGraph {
     } finally {
       this.frame = null;
       // Submitted commands hold their own resource references.
-      for (const buffer of vertexBuffers.values()) buffer.destroy();
+      for (const { buffer } of vertexBuffers.values()) buffer.destroy();
     }
   }
 
@@ -601,8 +608,8 @@ class WebSurfaceRenderGraph {
     for (const [index, group] of pass.groups.entries()) run.setBindGroup(index, group);
     if (compute) run.dispatchWorkgroups(...pass.count);
     else {
-      if (vertices) run.setVertexBuffer(0, vertices);
-      run.draw(pass.count[0], pass.count[1]);
+      if (vertices) run.setVertexBuffer(0, vertices.buffer);
+      run.draw(vertices?.count ?? pass.count[0], pass.count[1]);
     }
     run.end();
   }

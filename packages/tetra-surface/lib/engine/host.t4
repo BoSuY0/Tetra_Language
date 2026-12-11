@@ -84,6 +84,8 @@ pub const VERTEX: Int = 0
 pub const FRAGMENT: Int = 1
 pub const COMPUTE: Int = 2
 pub const BLEND: Int = 1
+// The pass vertex count is a maximum. Each frame supplies only used vertices.
+pub const DYNAMIC_VERTICES: Int = 64
 pub const GLYPH_WORDS: Int = 16
 const EVENT_HEADER: Int = 32
 const MAX_EVENT_BYTES: Int = 4 * 1024 * 1024
@@ -91,8 +93,7 @@ const INFO: Int = 36
 const INFO_BYTES: Int = 80
 const PAYLOAD: Int = INFO + INFO_BYTES
 const PAYLOAD_BYTES: Int = 4128
-const PROCESS: Int = PAYLOAD + PAYLOAD_BYTES
-pub const WORK_BYTES: Int = PROCESS + 4096
+pub const WORK_BYTES: Int = PAYLOAD + PAYLOAD_BYTES
 
 func address(host: borrow Host, offset: Int) -> *mut u8:
     unsafe:
@@ -199,7 +200,8 @@ uses io, link, mem, surface:
         host.fps = 0.0
         host.frametime_ms = 0.0
         view(host)
-        host.rss_kib = backend.resident_kib(address(host, PROCESS), 4096)
+        // View has copied the packet. Keep the event payload alive for the caller.
+        host.rss_kib = backend.resident_kib(address(host, INFO), INFO_BYTES)
     return host.handle
 
 pub func release(host: inout Host, handle: Int) -> void
@@ -216,6 +218,8 @@ uses io, link, mem, surface:
 pub func view(host: inout Host) -> View
 uses io, link, mem, surface:
     command(host, 3, host.handle)
+    // Base-only providers write 16 words. Clear the extension marker on reused storage.
+    arg(host, INFO / 4 + 19, 0)
     var result = INVALID
     unsafe:
         result = exchange(host, 2, 0usize as *const u8, 0, address(host, INFO), INFO_BYTES)
@@ -225,13 +229,19 @@ uses io, link, mem, surface:
             scale: 1.0, now_ns: 0u64, closed: true,
         )
     host.backend_id = load(host, INFO, 0)
-    host.heap_bytes = platform_heap_bytes(host)
+    // The base packet uses units of 1/120. The extended packet carries 16.16 scale.
+    var scale = load(host, INFO, 5) as f64 / 120.0
+    let fractional = load(host, INFO, 19)
+    host.heap_bytes = 0u64
+    if fractional > 0:
+        scale = fractional as f64 / 65536.0
+        host.heap_bytes = wide(host, INFO, 17)
     return View(
         width: load(host, INFO, 1),
         height: load(host, INFO, 2),
         pixel_width: load(host, INFO, 3),
         pixel_height: load(host, INFO, 4),
-        scale: platform_scale(host),
+        scale: scale,
         now_ns: wide(host, INFO, 7),
         closed: load(host, INFO, 13) != 0,
     )
@@ -258,6 +268,10 @@ uses mem:
         backend_name: platform_backend_name(host.backend_id),
     )
 
+// A renderer must release its resources when the window changes backend.
+pub func backend_token(host: borrow Host) -> Int:
+    return host.backend_id
+
 // Call only after a successful presentation. Use frame intervals, not CPU draw time.
 pub func presented(host: inout Host, now_ns: u64) -> void
 uses io, mem:
@@ -273,7 +287,7 @@ uses io, mem:
     let elapsed = now_ns - host.sample_start
     if elapsed >= 500000000u64:
         host.fps = host.frames as f64 * 1000000000.0 / elapsed as f64
-        host.rss_kib = backend.resident_kib(address(host, PROCESS), 4096)
+        host.rss_kib = backend.resident_kib(address(host, INFO), INFO_BYTES)
         host.sample_start = now_ns
         host.frames = 0
 
@@ -320,19 +334,3 @@ uses surface:
     if candidate == 0 && browser_font.available():
         return browser_font.common()
     return ""
-
-@cfg(target_os = "linux", target_arch = "x64")
-func platform_heap_bytes(host: borrow Host) -> u64:
-    return 0u64
-
-@cfg(target_os = "web")
-func platform_heap_bytes(host: borrow Host) -> u64:
-    return wide(host, INFO, 17)
-
-@cfg(target_os = "linux", target_arch = "x64")
-func platform_scale(host: borrow Host) -> f64:
-    return load(host, INFO, 5) as f64 / 120.0
-
-@cfg(target_os = "web")
-func platform_scale(host: borrow Host) -> f64:
-    return load(host, INFO, 19) as f64 / 65536.0

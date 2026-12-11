@@ -1,11 +1,10 @@
 module main
 
-func stat(canvas: inout ui.Canvas, window: inout host.Host, x: f64, key: borrow String) -> void
+func stat(canvas: inout ui.Canvas, window: inout host.Host, x: f64, key: ui.Caption) -> void
 uses io, link, mem, surface:
     let p = canvas.palette
     draw.fill(canvas.batch, r(x - 10.0, 25.0, 1.0, 28.0), p.line)
-    unsafe:
-        ui.text_bytes(canvas, window, key.ptr as *const u8, key.len, x, 34.0, p.muted)
+    ui.caption_text(canvas, window, key, x, 34.0, p.muted)
 
 func header(canvas: inout ui.Canvas, window: inout host.Host, width: f64) -> void
 uses alloc, io, link, mem, surface:
@@ -20,32 +19,40 @@ uses alloc, io, link, mem, surface:
     let telemetry = host.telemetry(window)
     if width < 730.0:
         if width >= 450.0:
-            stat(canvas, window, width - 165.0, "RENDER BACKEND")
+            stat(canvas, window, width - 165.0, ui.caption("RENDER BACKEND"))
             ui.caption_text(canvas, window, telemetry.backend_name, width - 165.0, 56.0, p.ink)
         return
     let x = width - 455.0
     let tenths = (telemetry.frametime_ms * 10.0) as Int
     let kib = telemetry.rss_kib
-    stat(canvas, window, x, "FPS")
+    stat(canvas, window, x, ui.caption("FPS"))
     var label = ui.format(canvas)
     ui.number(label, telemetry.fps as Int)
     ui.paint_label(label, canvas, window, x, 56.0, p.ink)
-    stat(canvas, window, x + 84.0, "FRAME")
+    stat(canvas, window, x + 84.0, ui.caption("FRAME"))
     label = ui.format(canvas)
     ui.number(label, tenths / 10)
     ui.append(label, ".")
     ui.number(label, tenths % 10)
     ui.append(label, " ms")
     ui.paint_label(label, canvas, window, x + 84.0, 56.0, p.ink)
-    stat(canvas, window, x + 181.0, "RSS")
-    if kib >= 0:
-        label = ui.format(canvas)
+    label = ui.format(canvas)
+    if telemetry.heap_bytes > 0u64:
+        stat(canvas, window, x + 181.0, ui.caption("WASM MEMORY"))
+        let mib_tenths = (telemetry.heap_bytes * 10u64 / 1048576u64) as Int
+        ui.number(label, mib_tenths / 10)
+        ui.append(label, ".")
+        ui.number(label, mib_tenths % 10)
+        ui.append(label, " MiB")
+    else if kib >= 0:
+        stat(canvas, window, x + 181.0, ui.caption("RSS"))
         ui.number(label, kib)
         ui.append(label, " KiB")
-        ui.paint_label(label, canvas, window, x + 181.0, 56.0, p.ink)
     else:
-        ui.text(canvas, window, "Unavailable", x + 181.0, 56.0, p.ink)
-    stat(canvas, window, x + 290.0, "RENDER BACKEND")
+        stat(canvas, window, x + 181.0, ui.caption("RSS"))
+        ui.append(label, "Unavailable")
+    ui.paint_label(label, canvas, window, x + 181.0, 56.0, p.ink)
+    stat(canvas, window, x + 290.0, ui.caption("RENDER BACKEND"))
     ui.caption_text(canvas, window, telemetry.backend_name, x + 290.0, 56.0, p.ink)
 
 func tab_label(index: Int, compact: Bool) -> ui.Caption:
@@ -106,33 +113,27 @@ uses io, link, mem, surface:
 func heading(
     canvas: inout ui.Canvas,
     window: inout host.Host,
-    title: borrow String,
-    detail: borrow String
+    title: ui.Caption,
+    detail: ui.Caption
 ) -> void
 uses io, link, mem, surface:
     let p = canvas.palette
-    unsafe:
-        ui.text_bytes(
-            canvas,
-            window,
-            title.ptr as *const u8,
-            title.len,
-            24.0,
-            169.0,
-            p.ink,
-            heading: true
-        )
-        ui.text_bytes(canvas, window, detail.ptr as *const u8, detail.len, 25.0, 192.0, p.muted)
+    ui.caption_text(canvas, window, title, 24.0, 169.0, p.ink, heading: true)
+    ui.caption_text(canvas, window, detail, 25.0, 192.0, p.muted)
 
 func frame(
     canvas: inout ui.Canvas,
     window: inout host.Host,
     s: inout Studio,
     line: borrow []u8,
-    source: borrow []u8
+    source: borrow []u8,
+    backdrop: compositor.View,
+    batch_only: Bool
 ) -> void
 uses alloc, io, link, mem, surface:
     ui.reset(canvas, s.theme)
+    if batch_only:
+        compositor.paint_fallback(canvas.batch, backdrop)
     canvas.hover_amount = s.hover.position
     canvas.press_amount = s.press.position
     header(canvas, window, s.area.window_width)

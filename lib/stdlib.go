@@ -17,6 +17,9 @@ const CoreMathPath = "lib/core/base/math.tetra"
 //go:embed core sys
 var coreSources embed.FS
 
+// BundledSources exposes the immutable library to in-memory module loaders.
+func BundledSources() fs.FS { return coreSources }
+
 var bundledCoreDigest = sync.OnceValues(func() ([sha256.Size]byte, error) {
 	return coreDigest(coreSources)
 })

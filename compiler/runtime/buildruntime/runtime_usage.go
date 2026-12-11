@@ -982,6 +982,9 @@ func isSurfaceV2RuntimeBuiltin(name string) bool {
 
 func isSurfaceHostV2RuntimeBuiltin(name string) bool {
 	switch name {
+	case runtimeabi.SurfaceExchangeBuiltin, runtimeabi.SurfaceExchangeTextBuiltin,
+		runtimeabi.SurfaceWaitBuiltin:
+		return true
 	case "core.surface_host_v2_abi_version", "core.surface_host_v2_window_create",
 		"core.surface_host_v2_window_destroy", "core.surface_host_v2_wait_events",
 		"core.surface_host_v2_acquire_frame", "core.surface_host_v2_resource_upload",

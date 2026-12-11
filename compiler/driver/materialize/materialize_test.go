@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"debug/elf"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -168,6 +169,39 @@ func TestTodexProfileFromO1FeedsO3(t *testing.T) {
 	if err := optimize.Build(ctx, verified(t, p), path, ProfileOptions{Use: profile}); err == nil {
 		t.Fatal("accepted a profile from different signed semantics")
 	}
+}
+
+func TestTodexWideFrameSparseEdges(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("native execution requires Linux x64")
+	}
+	// A frame can have more local slots than a single edge can carry.
+	// Only the accumulator and the last local need to cross the loop.
+	var src bytes.Buffer
+	src.WriteString("func main() -> Int:\n    var total = 0\n")
+	for i := range 320 {
+		fmt.Fprintf(&src, "    let n%d = %d\n    total += n%d\n", i, i, i)
+	}
+	src.WriteString("    while total > 50721:\n        total -= n319\n    return total - 50721\n")
+	dir := t.TempDir()
+	input := filepath.Join(dir, "wide.t4")
+	if err := os.WriteFile(input, src.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	p, _, err := Compile(ctx, input, SourceOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	builder, err := Prepare(Options{Target: "linux-x64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(dir, "wide")
+	if err := builder.Build(ctx, verified(t, p), output, ProfileOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	assertRun(t, output, "")
 }
 
 func assertRun(t *testing.T, path, want string) {

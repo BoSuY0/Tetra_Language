@@ -113,8 +113,8 @@ uses io, link, mem, surface:
     heading(
         canvas,
         window,
-        "Morphs & motion",
-        "Change shapes, merge a droplet, or catch the spring while it moves."
+        ui.caption("Morphs & motion"),
+        ui.caption("Change shapes, merge a droplet, or catch the spring while it moves.")
     )
     let p = canvas.palette
     draw.fill(canvas.batch, r(36.0, 220.0, 156.0, 30.0), 0x121125bcu32, 8.0)
@@ -235,8 +235,8 @@ uses alloc, io, link, mem, surface:
     heading(
         canvas,
         window,
-        "Liquid Glass & shaders",
-        "Drag either lens across the light field. Change its optics in real time."
+        ui.caption("Liquid Glass & shaders"),
+        ui.caption("Drag either lens across the light field. Change its optics in real time.")
     )
     draw.fill(canvas.batch, r(36.0, 220.0, 132.0, 29.0), 0x19172abeu32, 8.0)
     ui.text(canvas, window, "LIVE BACKDROP", 46.0, 240.0, 0xfff5ffffu32)

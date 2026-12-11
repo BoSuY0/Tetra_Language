@@ -64,6 +64,7 @@ var knownCapsuleEffects = map[string]string{
 	"mem":        "mem",
 	"mmio":       "mmio",
 	"runtime":    "runtime",
+	"surface":    "surface",
 }
 
 var knownCapsulePermissions = map[string]string{
@@ -87,6 +88,7 @@ var knownCapsulePermissions = map[string]string{
 	"mmio":                  "mmio",
 	"runtime":               "runtime",
 	"runtime.exec":          "runtime",
+	"surface":               "surface",
 	"ui":                    "ui",
 }
 

@@ -1,0 +1,36 @@
+module main
+
+func word(data: borrow []u8, at: Int) -> Int
+uses mem:
+    return data[at] as Int | data[at + 1] as Int << 8 |
+           data[at + 2] as Int << 16 | data[at + 3] as Int << 24
+
+func main() -> Int
+uses alloc, io, mem, surface:
+    var request = core.make_i32(4)
+    var reply = core.make_u8(80)
+    request[0] = 1
+    request[2] = 420
+    request[3] = 260
+    let window = core.surface_exchange_text(request, "Signed Surface window", reply)
+    if window <= 0:
+        return 2
+
+    request[0] = 3
+    request[1] = window
+    let info = core.surface_exchange_text(core.slice_prefix_i32(request, 2), "", reply)
+    let geometry = word(reply, 4) > 0 && word(reply, 8) > 0 &&
+                   word(reply, 12) > 0 && word(reply, 16) > 0 && word(reply, 20) > 0
+    request[0] = 4
+    request[2] = 1
+    let invalid = core.surface_wait_frame(request)
+    let waited = core.surface_wait_frame(core.slice_prefix_i32(request, 3))
+    request[0] = 2
+    let denied = core.surface_wait_frame(core.slice_prefix_i32(request, 3))
+    let closed = core.surface_exchange_text(core.slice_prefix_i32(request, 2), "", reply)
+    if waited < 0 || invalid != -1 || denied != -1:
+        return 4
+    if info != 0 || !geometry || closed != 0:
+        return 3
+    print("Signed Surface window OK\n")
+    return 0

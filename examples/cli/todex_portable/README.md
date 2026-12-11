@@ -13,11 +13,14 @@ From the repository root, materialize the fixture without using its source:
 ./tetra materialize examples/cli/todex_portable/app.tdx --target linux-x64 -O1 -o app
 ./tetra materialize examples/cli/todex_portable/app.tdx --target linux-arm64 -o app-arm64
 ./tetra materialize examples/cli/todex_portable/app.tdx --target wasm32-wasi -o app.wasm
+./tetra materialize examples/cli/todex_portable/app.tdx --target wasm32-web -o web.wasm
 ```
 
-Materialization writes shader sidecars to `<output>.render/`. Select `--render
-spirv` for Vulkan, `--render cpu` for a host C compiler, or `--render none` for
-the executable only. The host code in this example does not call the shader.
+Native and WASI materialization write shader sidecars to `<output>.render/`.
+Select `--render spirv` for Vulkan, `--render cpu` for a host C compiler, or
+`--render none` to omit the shaders. Browser materialization includes WGSL in
+the Wasm module and writes the standard JavaScript loader. The example does
+not call the shader.
 
 To run the fixture, pin its example signer. The permission card displays the
 signed `allow: io` grant. Linux x64 applies a syscall filter before entry.
@@ -48,14 +51,30 @@ objects for unchanged functions.
 
 Run `python3 examples/cli/todex_portable/verify.py` after bootstrapping
 `./tetra`. The test uses a private cache and checks one signed bundle across
-all three targets. It runs ARM64 under QEMU when installed, and WASI under
-Wasmtime or Node when installed.
+all four targets. It runs ARM64 under QEMU when installed, WASI under Wasmtime
+or Node, and the Web module under Node.
 
-The initial TSIR profile accepts fixed-width 32-bit scalar host code, closed
-scalar generic instances, literal stdout, and pure RenderIR. It rejects
-allocation, pointer operations, foreign calls, target guards, and unsupported
-capabilities. Foreign-signer execution and adaptive profiling currently
-require Linux x64.
+TSIR accepts 32- and 64-bit scalar values, closed scalar generic instances,
+literal stdout, and pure RenderIR. It supports bounded buffers on Linux x64
+and WebAssembly. These include borrowed text, read-only windows, and owned
+slices with 1-, 2-, or 4-byte elements. TSIR rejects raw pointer operations,
+foreign calls, target guards, and unsupported capabilities. A Capsule can
+grant `surface` for typed window and input operations. Linux runs that grant
+only for local signers without `--sandbox on`. Foreign-signer execution and
+adaptive profiling currently require Linux x64.
+
+For an interactive window, use `core.surface_wait_frame(request)` between
+frames. Pass three i32 words: command 4, the window handle, and the native
+timeout in milliseconds. On the web this yields to the next animation frame
+through JS Promise Integration. A nonblocking packet exchange does not wait.
+See the [window example](../../../compiler/driver/materialize/testdata/surface_window/main.t4).
+The example opens a window, checks its geometry, waits, and closes it.
+It does not use the Studio renderer.
+
+To run the same signed window in Linux and Chromium, set
+`TETRA_SURFACE_TEST_CLI` to the absolute path of the bootstrapped CLI and
+run `TestSurfaceWindowTodexRoundTrip` in the `wasm32_web` test package.
+The test requires a display, a Vulkan driver, Chromium, and Node.
 
 The Capsule points to `main.t4src` because the current source formatter
 does not preserve shader annotations.

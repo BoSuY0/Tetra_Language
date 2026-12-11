@@ -77,6 +77,10 @@ func LowerPlannedProgram(
 	plan *allocplan.Plan,
 	opt Options,
 ) (*ProgramResult, error) {
+	if opt.PortableTodex &&
+		(opt.Target != "" || opt.PhysicalOwnerTokenABI || !opt.CanonicalReleaseLowering) {
+		return nil, fmt.Errorf("lower: portable buffer results require a target-neutral release plan")
+	}
 	if checked == nil {
 		return nil, fmt.Errorf("missing checked program")
 	}

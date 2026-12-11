@@ -11,6 +11,22 @@ import (
 )
 
 func TestStudioUsesBrowserHost(t *testing.T) {
+	checkStudioChromium(t, buildStudioWeb(t))
+}
+
+func checkStudioChromium(t *testing.T, root string) {
+	t.Helper()
+	page := filepath.Join(root, "index.html")
+	if err := os.WriteFile(page, []byte(studioWebPage), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := runSurfaceWebPage(t, root); got != "exit:0" {
+		t.Fatalf("Studio browser integration: %s", got)
+	}
+}
+
+func buildStudioWeb(t *testing.T) string {
+	t.Helper()
 	repo := findRealWebGPURepoRoot(t)
 	root := t.TempDir()
 	source := filepath.Join(repo, "examples", "apps", "tetra_studio", "main.t4")
@@ -33,12 +49,7 @@ func TestStudioUsesBrowserHost(t *testing.T) {
 	if err != nil || !strings.Contains(string(launch), "fillRoot: true") {
 		t.Fatalf("missing responsive Studio launch page: %v", err)
 	}
-	if err := os.WriteFile(page, []byte(studioWebPage), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := runSurfaceWebPage(t, root); got != "exit:0" {
-		t.Fatalf("Studio browser integration: %s", got)
-	}
+	return root
 }
 
 const studioWebPage = `<!doctype html>
@@ -87,9 +98,11 @@ function installReadback() {
   };
   let device, texture, read;
   let track = null, pendingWidth = 0, shapeWidth = 0, frames = 0;
-  let submitted = null;
+  let submitted = null, vertexBytes = 0;
   GPUQueue.prototype.writeBuffer = function(buffer, offset, data, ...args) {
-    if (track && (buffer.usage & GPUBufferUsage.VERTEX) && data instanceof Uint8Array) {
+    const vertexUpload = (buffer.usage & GPUBufferUsage.VERTEX) && data instanceof Uint8Array;
+    if (vertexUpload) vertexBytes = data.byteLength;
+    if (track && vertexUpload) {
       const vertices = new Float32Array(data.buffer, data.byteOffset, data.byteLength / 4);
       // Each quad has six vertices. A vertex stores RGBA and the physical shape bounds.
       pendingWidth = 0;
@@ -163,6 +176,7 @@ function installReadback() {
     extent: () => submitted,
     graphImages: (w, h) => sizes.get(w + "x" + h) || 0,
     frames: () => frames,
+    vertexBytes: () => vertexBytes,
   };
 }
 
@@ -171,7 +185,8 @@ try {
     configurable: true, value,
   });
   dpr(1);
-  const { capture, watchShape, shapeWidth, extent, graphImages, frames } = installReadback();
+  const { capture, watchShape, shapeWidth, extent, graphImages, frames, vertexBytes } =
+    installReadback();
   const url = new URL("./studio.wasm", location.href);
   const module = await WebAssembly.compile(await (await fetch(url)).arrayBuffer());
   const allowed = new Set([
@@ -198,6 +213,7 @@ try {
   result.textContent = "Studio initial frame";
   const pixels = await capture();
   assert(pixels(910, 566) === "19,21,32,255", "Studio background " + pixels(910, 566));
+  assert(vertexBytes() > 0 && vertexBytes() < 1200 * 6 * 48, "unused vertices were uploaded");
   const indicator = pixels(75, 126);
   assert(indicator !== pixels(220, 126), "initial tab has no indicator");
 
@@ -251,7 +267,7 @@ try {
     const pw = Math.round(w * scale), ph = Math.round(h * scale);
     await waitFor(() => canvas().width === pw && canvas().height === ph, "stale backing extent");
     await waitFor(() => extent()?.join() === [pw, ph].join(), "incorrect presented extent");
-    assert(graphImages(pw, ph) >= 5, "Studio graph is still rendering at the old extent");
+    assert(graphImages(pw, ph) === 4, "expected four full-resolution graph textures");
   }
   result.textContent = "Studio fractional resize";
   await reshape(1031, 617, 1.25);

@@ -79,9 +79,19 @@ func authorize(b *tsir.Bundle, opt TodexOptions, stderr io.Writer) (bool, error)
 	fingerprint := fmt.Sprintf("%x", b.Signer())
 	p := b.Program()
 	if !local {
-		allow := "none"
+		var grants []string
 		if p.Allow&tsir.IO != 0 {
-			allow = "io (write to stdout)"
+			grants = append(grants, "io (write to stdout)")
+		}
+		if p.Allow&tsir.Surface != 0 {
+			grants = append(grants, "surface (window and input)")
+		}
+		if p.Allow&tsir.SurfaceLibrary != 0 {
+			grants = append(grants, "link (bundled Surface and UI providers)")
+		}
+		allow := strings.Join(grants, ", ")
+		if allow == "" {
+			allow = "none"
 		}
 		fmt.Fprintf(stderr, "Todex permission card\n  signer: sha256:%s\n  allow: %s\n",
 			fingerprint, allow)

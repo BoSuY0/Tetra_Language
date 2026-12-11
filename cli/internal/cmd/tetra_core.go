@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -736,10 +737,19 @@ func (cli cliInvocation) resolveTodexInput(
 		}
 	}
 	for _, permission := range project.Manifest.Permissions {
-		if permission != "io" {
+		switch permission {
+		case "io":
+			source.Options.Allow |= tsir.IO
+		case "surface":
+			source.Options.Allow |= tsir.Surface
+		case "link":
+			if !slices.Contains(project.Manifest.Permissions, "surface") {
+				return source, fmt.Errorf("Todex: arbitrary native linking is unavailable")
+			}
+			source.Options.Allow |= tsir.SurfaceLibrary
+		default:
 			return source, fmt.Errorf("Todex: unsupported Capsule permission %q", permission)
 		}
-		source.Options.Allow |= tsir.IO
 	}
 	return source, nil
 }

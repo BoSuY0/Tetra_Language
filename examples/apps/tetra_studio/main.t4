@@ -332,9 +332,9 @@ uses alloc, io, link, mem, surface:
     let elapsed = (view.now_ns - s.previous_at) as f64 / 1000000000.0
     s.previous_at = view.now_ns
     animate(s, elapsed)
-    frame(canvas, window, s, line, source)
     let time = (view.now_ns - s.started_at) as f64 / 1000000000.0
-    let glass_view = material_view(s, canvas.palette.base, time)
+    let glass_view = material_view(s, ui.colors(s.theme).base, time)
+    frame(canvas, window, s, line, source, glass_view, comp.batch_only)
     let result = compositor.present(comp, window, canvas.batch, glass_view, data)
     if result == host.OK:
         let ready = host.view(window)

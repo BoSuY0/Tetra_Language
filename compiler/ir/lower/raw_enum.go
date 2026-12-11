@@ -2,6 +2,7 @@ package lower
 
 import (
 	"strings"
+
 	"tetra_language/compiler/frontend/syntax"
 	"tetra_language/compiler/ir/model"
 	"tetra_language/compiler/ir/scalar"
@@ -17,11 +18,16 @@ func (l *lowerer) emitStorageZero(kind ir.IRScalarKindV1, at frontend.Position) 
 }
 
 func (l *lowerer) emitStorageZeroTail(name string, count int, at frontend.Position) {
-	if count == 0 || !strings.HasPrefix(l.target, "wasm32-") {
+	// Target-neutral IR must preserve the width of each zero before code generation.
+	if count == 0 || l.target != "" && !strings.HasPrefix(l.target, "wasm32-") {
 		l.emitZeroSlots(count, at)
 		return
 	}
 	kinds := irScalarKindsForTypeV1(name, l.types, make(map[string]bool))
+	if count > len(kinds) {
+		l.emitZeroSlots(count-len(kinds), at)
+		count = len(kinds)
+	}
 	for _, kind := range kinds[len(kinds)-count:] {
 		l.emitStorageZero(kind, at)
 	}

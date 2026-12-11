@@ -13,6 +13,7 @@ type Position struct {
 type FileAST struct {
 	Path           string
 	Src            []byte
+	UnitDigest     [32]byte `json:"-"` // Source-free, verified portable module identity.
 	Module         string
 	InterfaceHash  string
 	Interpolation  Position `json:",omitzero"`

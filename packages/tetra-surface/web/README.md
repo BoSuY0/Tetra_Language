@@ -83,6 +83,8 @@ Pass word counts include the operation and handle.
 | *SHAPE* | Font handle, text direction | UTF-8 text; output is the shared glyph record |
 | *FLUSH* | — | None; queue the atlas upload in the current frame |
 | *PRESENT_LINEAR* | Width, height, format, stride | Top-down RGBA8 or BGRA8 pixels |
+| *BATCH_ATLAS* | Width, height, glyph capacity | None; create a 2D batch atlas for the window |
+| *PRESENT_BATCH* | Background RGBA | 2D batch vertices; the handle selects the batch atlas |
 
 Call *SEAL* after configuring the passes. Each frame starts with *BEGIN*. Upload
 textures and data, then call *SUBMIT* or *CANCEL*. The host copies data before it
@@ -96,9 +98,11 @@ compiled WGSL bundle and ignores the bytes that follow it. A short name must be
 unique for the given stage. If the name length is zero, use the qualified name.
 Vertex outputs use the shared clip coordinates with negative Y at the top.
 With *BLEND*, the shader supplies premultiplied color and alpha.
+With *DYNAMIC_VERTICES*, the pass count limits the vertex upload. The executor
+draws only the vertices supplied for that frame.
 
-Use a distinct color target to capture the scene for *READ_BACKDROP*. A blur pass
-can read that target and write to a second target. When the plan reuses a slot,
+*READ_BACKDROP* requires a separate source and destination. If the scene is immutable,
+both the blur and the composite can read the scene directly. When the plan reuses a slot,
 the browser reuses its GPU texture. A graph storage edge binds row-major
 *storage<vec4>*; each element is one texel. The host copies between the texture and the
 buffer on the GPU as the graph needs it. Standalone storage buffers can use any
@@ -111,9 +115,11 @@ clusters and writes FreeType coverage into the atlas. If a frame is canceled,
 the next *FLUSH* can upload its glyphs again.
 
 If WebGPU is unavailable, *PRESENT_LINEAR* shows the app's CPU framebuffer through
-WebGL2 or Canvas2D. Custom graph passes require WebGPU. The app can select its
-existing CPU renderer from runtime *TargetCaps*. The host also accepts a linear
-framebuffer on WebGPU, for example a frame drawn by the shared text and UI runtime.
+WebGL2 or Canvas2D. Custom graph passes require WebGPU. A 2D client can also use
+*host.new_batch_atlas* and *draw_batch.present_2d*. Both use the same physical-pixel
+quad and glyph layout as the graph overlay. This path rasterizes with Canvas2D and
+can present the canvas through WebGL2 without reading pixels back to the CPU.
+The host also accepts a linear framebuffer on WebGPU.
 
 ## Check
 
@@ -130,6 +136,9 @@ poll, and the glyph atlas after a canceled frame.
 The Studio check uses the same app source as Linux. It renders the four tabs and
 checks fractional resize, glyph coverage, slider input, Cyrillic editing, paste,
 copy, and the quit shortcut.
+`TestStudioFirefoxFallback` checks render, input, and fractional resize in Firefox
+with WebGPU disabled. Set `TETRA_STUDIO_FIREFOX_HEADED=1` on a display to check
+both WebGL2 and Canvas2D.
 On Linux systems with multiple drivers, select a Vulkan driver that supports
 headless Chromium if the default adapter cannot create a swapchain. Set
 `TETRA_REAL_WEBGPU_SOFTWARE=1` to use SwiftShader for WebGL2 in the adapter tests.

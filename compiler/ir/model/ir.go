@@ -407,6 +407,10 @@ const (
 	IRColumnVectorPrefix
 	// IRVectorBinary combines two by-value vectors in lane order.
 	IRVectorBinary
+	// The Wasm materializer emits these only after verifying scoped ownership.
+	// A release must follow the reverse of the allocation order.
+	IRScopedBufferAlloc
+	IRScopedBufferDrop
 	// IRInstrKindCount is a sentinel for exhaustive IR kind coverage checks.
 	IRInstrKindCount
 )

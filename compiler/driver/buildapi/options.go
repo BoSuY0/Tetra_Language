@@ -20,6 +20,11 @@ const (
 )
 
 type BuildOptions struct {
+	// BoundUnits supplies a fresh world on each compiler pass. The checker
+	// annotates declarations and resolves defaults in place.
+	BoundUnits interface {
+		BindUnits(string) (*module.World, error)
+	} `json:"-"`
 	Jobs                             int
 	IslandsDebug                     bool
 	DebugInfo                        bool

@@ -1,18 +1,42 @@
 package materialize
 
 import (
+	"context"
 	"fmt"
 	"os"
 
 	"tetra_language/compiler/codegen/backend/arm64"
 	"tetra_language/compiler/codegen/backend/wasm32_wasi"
 	"tetra_language/compiler/codegen/backend/wasm32_web"
+	"tetra_language/compiler/driver"
 	"tetra_language/compiler/ir/model"
 	"tetra_language/compiler/ir/scalar"
+	"tetra_language/compiler/ir/tsir"
 	"tetra_language/compiler/link/format/elf"
 	"tetra_language/compiler/link/format/macho"
 	"tetra_language/compiler/opt/optlevel"
 )
+
+func (b *Builder) writeWeb(
+	ctx context.Context, p tsir.Program, prog *ir.IRProgram, output string,
+) error {
+	obj, err := wasm32_web.CodegenObject(wasmFunctions(prog, b.opt.Optimization), prog.MainName)
+	if err != nil {
+		return err
+	}
+	shaders := &p.Render
+	if b.opt.Render == "none" {
+		shaders = nil
+	}
+	raw, err := wasm32_web.LinkObjectWithShaders(obj, shaders)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return driver.PublishLinkedWASMWeb(output, obj, raw)
+}
 
 func (b *Builder) writeOther(prog *ir.IRProgram, path string) error {
 	var raw []byte
@@ -95,15 +119,22 @@ func omitWasmTransitLocals(f ir.IRFunc) []ir.IRInstr {
 	return out
 }
 
+func arm64ScalarKind(kind ir.IRScalarKindV1) scalar.Kind {
+	if kind == ir.IRScalarI64V1 {
+		return scalar.I64
+	}
+	return scalar.I32
+}
+
 func (b *Builder) writeARM64(prog *ir.IRProgram, path string) error {
 	sigs := make(map[string]arm64.Signature, len(prog.Funcs))
 	for _, f := range prog.Funcs {
 		sig := arm64.Signature{Params: make([]scalar.Kind, f.ParamSlots)}
 		for i := range sig.Params {
-			sig.Params[i] = scalar.I32
+			sig.Params[i] = arm64ScalarKind(f.ParamScalarKinds[i])
 		}
 		if f.ReturnSlots != 0 {
-			sig.Result = scalar.I32
+			sig.Result = arm64ScalarKind(f.ReturnScalarKinds[0])
 		}
 		sigs[f.Name] = sig
 	}

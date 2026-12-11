@@ -241,10 +241,11 @@ pub func caption_text(
     label: Caption,
     x: f64,
     y: f64,
-    color: u32
+    color: u32,
+    heading: Bool = false
 ) -> void
 uses io, link, mem, surface:
-    text_bytes(canvas, window, label.bytes, label.size, x, y, color)
+    text_bytes(canvas, window, label.bytes, label.size, x, y, color, heading)
 
 func scaled(box: geom.Rect, factor: f64) -> geom.Rect:
     let w = box.width * factor

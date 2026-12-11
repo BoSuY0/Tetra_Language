@@ -120,6 +120,18 @@ func CheckWorldOpt(world *World, opt CheckOptions) (*CheckedProgram, error) {
 
 func Lower(checked *CheckedProgram) (*IRProgram, error) {
 	entryledger.Unrecordable("Lower", "checked program input is not replayable")
+	return lowerCheckedWithPlan(checked, publicReleaseLoweringOptions())
+}
+
+// LowerForTodex leaves owners and host calls in their logical form. The caller
+// must lift this form into verified TSIR before it can select an executable ABI.
+func LowerForTodex(checked *CheckedProgram) (*IRProgram, error) {
+	opt := publicReleaseLoweringOptions()
+	opt.PortableTodex = true
+	return lowerCheckedWithPlan(checked, opt)
+}
+
+func lowerCheckedWithPlan(checked *CheckedProgram, opt lower.Options) (*IRProgram, error) {
 	state, err := memorypipeline.Build(checked, memorypipeline.Options{
 		AllocPlan: allocationPlanOptionsForTarget(""),
 	})
@@ -129,7 +141,7 @@ func Lower(checked *CheckedProgram) (*IRProgram, error) {
 	result, err := lower.LowerPlannedProgram(
 		checked,
 		state.Plan,
-		publicReleaseLoweringOptions(),
+		opt,
 	)
 	if err != nil {
 		return nil, err

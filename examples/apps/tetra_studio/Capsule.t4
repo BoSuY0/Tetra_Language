@@ -6,5 +6,6 @@ capsule TetraStudio:
     target "linux-x64"
     permission "io"
     permission "link"
+    permission "surface"
     dependency "tetra://packages/tetra-surface" "0.1.0" "../../../packages/tetra-surface"
     dependency "tetra://packages/tetra-ui" "0.1.0" "../../../packages/tetra-ui"

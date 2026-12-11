@@ -3,6 +3,8 @@ package semantics
 import (
 	"fmt"
 	"sort"
+
+	"tetra_language/compiler/runtime/runtimeabi"
 )
 
 type BuiltinManifest struct {
@@ -336,6 +338,9 @@ func builtinEffects(name string) []string {
 		effects = []string{"surface"}
 	case "core.surface_v2_abi_version", "core.surface_v2_text_capabilities", "core.surface_v2_asset_capabilities", "core.surface_v2_vulkan_abi_version":
 		effects = []string{"surface"}
+	case runtimeabi.SurfaceExchangeBuiltin, runtimeabi.SurfaceExchangeTextBuiltin,
+		runtimeabi.SurfaceWaitBuiltin:
+		effects = []string{"mem", "surface"}
 	case "core.surface_host_v2_abi_version", "core.surface_host_v2_window_destroy", "core.surface_host_v2_frame_mapping", "core.surface_host_v2_cancel_frame", "core.surface_host_v2_resource_release",
 		"core.surface_host_v2_set_cursor", "core.surface_host_v2_release_swapchain":
 		effects = []string{"surface"}

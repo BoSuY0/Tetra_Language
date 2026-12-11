@@ -126,8 +126,8 @@ uses alloc, io, link, mem, surface:
     heading(
         canvas,
         window,
-        "Layouts & lists",
-        "Resize the split, open a dialog, or scroll a list with 100,000 rows."
+        ui.caption("Layouts & lists"),
+        ui.caption("Resize the split, open a dialog, or scroll a list with 100,000 rows.")
     )
     let split = s.blocks.split
     let p = canvas.palette

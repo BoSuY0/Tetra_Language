@@ -6,6 +6,7 @@ type Options struct {
 	Target                            string
 	DebugInfo                         bool
 	PhysicalOwnerTokenABI             bool
+	PortableTodex                     bool // Input to the TSIR verifier, never executable IR.
 	StackAllocationLowering           bool
 	FunctionTempRegionLowering        bool
 	OwnedAllocDropLowering            bool

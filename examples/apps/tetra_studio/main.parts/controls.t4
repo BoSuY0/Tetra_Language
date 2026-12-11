@@ -82,7 +82,12 @@ func paint_controls(
     source: borrow []u8
 ) -> void
 uses alloc, io, link, mem, surface:
-    heading(canvas, window, "Controls & inputs", "Try a control, then edit, select and copy text.")
+    heading(
+        canvas,
+        window,
+        ui.caption("Controls & inputs"),
+        ui.caption("Try a control, then edit, select and copy text.")
+    )
     let p = canvas.palette
     let wide = s.area.width - 2.0 * padding()
     let left = wide - text_panel_width(s.area) - 18.0

@@ -86,6 +86,7 @@ type lowerer struct {
 	callErrorOwnerTokens       map[*frontend.CallExpr]int
 	callResultMemoryRawBorrows map[*frontend.CallExpr]memoryRawBorrowBindingV1
 	physicalOwnerTokenABI      *linuxX64OwnerTokenLoweringABI
+	portableTodex              bool
 	physicalOwnerTokenEnabled  bool
 	explicitMemoryRuntimeV2    bool
 	memoryDomainLocal          int

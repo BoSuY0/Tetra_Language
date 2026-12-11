@@ -1,5 +1,7 @@
 package semantics
 
+import "tetra_language/compiler/runtime/runtimeabi"
+
 func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 	_, err := ensureTypeInfo("[]u8", types)
 	if err != nil {
@@ -1091,6 +1093,20 @@ func builtinFuncSigs(types map[string]*TypeInfo) (map[string]FuncSig, error) {
 		},
 		"core.surface_host_v2_abi_version": {
 			ParamTypes: nil, ParamSlots: 0, ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		runtimeabi.SurfaceWaitBuiltin: {
+			ParamTypes: []string{sliceI32.Name}, ParamOwnership: []string{"borrow"}, ParamSlots: 2,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		runtimeabi.SurfaceExchangeBuiltin: {
+			ParamTypes:     []string{sliceI32.Name, sliceU8.Name, sliceU8.Name},
+			ParamOwnership: []string{"borrow", "borrow", "inout"}, ParamSlots: 6,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
+		},
+		runtimeabi.SurfaceExchangeTextBuiltin: {
+			ParamTypes:     []string{sliceI32.Name, strInfo.Name, sliceU8.Name},
+			ParamOwnership: []string{"borrow", "borrow", "inout"}, ParamSlots: 6,
+			ReturnType: "i32", ReturnSlots: 1, ReturnRegionParam: regionNone,
 		},
 		"core.surface_host_v2_window_create": {
 			ParamTypes: []string{sliceI32.Name, sliceI32.Name}, ParamSlots: sliceI32.SlotCount * 2,

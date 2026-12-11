@@ -596,6 +596,7 @@ func lowerCheckedFuncWithOptions(
 		callErrorOwnerTokens:       map[*frontend.CallExpr]int{},
 		callResultMemoryRawBorrows: map[*frontend.CallExpr]memoryRawBorrowBindingV1{},
 		physicalOwnerTokenABI:      physicalOwnerTokenABI,
+		portableTodex:              opt.PortableTodex,
 		physicalOwnerTokenEnabled:  opt.PhysicalOwnerTokenABI,
 		explicitMemoryRuntimeV2:    fn.ExplicitMemoryRuntimeV2,
 		memoryDomainLocal:          -1,
