@@ -222,6 +222,7 @@ func (l *lowerer) emitCollectionContinueThread(
 func (l *lowerer) emitRotatedCollectionLatch(t *collectionContinueThread) {
 	// The previous iteration kept the outer guard true. Test the end
 	// before loading the next element, then repeat the inner guard.
+	l.emitBoundedRecurrencePrefix(t)
 	l.advanceCollectionIndex(t.indexLocal, t.at)
 	l.emitCollectionLoopGuard(t.indexLocal, t.endLocal, t.endLabel, ir.IRCmpLtI32, t.at)
 	for _, instr := range t.prefix {

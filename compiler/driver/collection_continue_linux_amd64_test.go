@@ -73,3 +73,67 @@ pub func main() -> Int uses alloc, mem:
 		t.Fatalf("expected an extra guarded fetch only for the unchanged state: %v", loads)
 	}
 }
+
+func TestBoundedCollectionRecurrenceKeepsOverflowAndExitChecks(t *testing.T) {
+	const source = `module probe
+
+func scan(data: []u8, seed: Int) -> Int uses mem:
+    var mode: Int = 1
+    var value: Int = seed
+    for byte in data:
+        let item: u32 = byte as u32
+        if mode == 1:
+            if item <= 9u32:
+                if value > 99999:
+                    return -9
+                value = value * 10 + item as i32
+                continue
+            mode = 0
+    return value
+
+pub func main() -> Int uses alloc, mem:
+    var bytes: []u8 = core.make_u8(7)
+    bytes[0] = 1
+    bytes[1] = 2
+    bytes[2] = 3
+    bytes[3] = 4
+    bytes[4] = 5
+    bytes[5] = 6
+    bytes[6] = 7
+    if scan(core.slice_prefix_u8(bytes, 0), 0) != 0:
+        return 1
+    if scan(core.slice_prefix_u8(bytes, 3), 0) != 123:
+        return 2
+    if scan(core.slice_prefix_u8(bytes, 6), 0) != 123456 || scan(bytes, 0) != -9:
+        return 3
+    if scan(core.slice_prefix_u8(bytes, 2), -1) != -88:
+        return 4
+    bytes[2] = 10
+    if scan(bytes, 0) != 12:
+        return 5
+    for i in 0..<7:
+        bytes[i] = 9
+    if scan(core.slice_prefix_u8(bytes, 5), 9) != 999999:
+        return 6
+    if scan(core.slice_prefix_u8(bytes, 6), 9) != -9:
+        return 7
+    return 0
+`
+	root := t.TempDir()
+	entry := filepath.Join(root, "probe.t4")
+	binary := filepath.Join(root, "probe")
+	writeTestFiles(t, root, map[string]string{"probe.t4": source})
+	opt := BuildOptions{Optimization: optlevel.O3, EmitBoundsReport: true}
+	if _, err := BuildFileWithStatsOpt(entry, binary, "linux-x64", opt); err != nil {
+		t.Fatal(err)
+	}
+	if output, status := runBinary(t, binary); status != 0 {
+		t.Fatalf("collection recurrence returned %d: %s", status, output)
+	}
+	for _, fn := range readNativeBoundsReport(t, binary).Functions {
+		if fn.Function == "probe.scan" && fn.Removed > 2 && fn.Left == 0 {
+			return
+		}
+	}
+	t.Fatal("the bounded prefix did not keep the collection range proof for its extra reads")
+}
