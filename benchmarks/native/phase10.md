@@ -342,3 +342,21 @@ JSON beat all three references.
 | Scoped Island HTTP | 0.99 | 2.57 | 61.5% |
 
 Median HTTP p99 latency was 21.6 µs for Tetra and 16.9 µs for Rust.
+
+## Scan fusion and call experiments
+
+Fusing the two checked sort scans cut branch misses from 406.3 to 281.6
+million on CPU 2 at 1,700 repeats. Retired instructions rose from 15.87 to
+25.23 billion. The median throughput fell 31.24% over three pairs. An
+unchecked variant did not pass the compiler's bounds-proof requirement.
+
+A private SipHash copy with a literal loop bound used 211 SSA operations
+instead of 226. Throughput rose 0.35%. Moving parameter reads before a
+conditional loop entry raised SipHash throughput another 0.77% and cut Sort
+throughput 6.70%. Assigning an extra saved register or favoring the scalar
+operand of an indexed comparison changed Sort throughput by at most 0.20%.
+
+Removing stores of unchanged slice headers after self calls reduced the
+four stores in the original Sort IR to zero after optimization. Sort
+throughput fell 0.35%. All paired runs produced matching results. No
+variant was kept; the full matrix above still describes the compiler.
