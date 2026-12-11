@@ -1,0 +1,163 @@
+module lib.ui.compositor
+
+func put(data: inout []u8, i: Int, n: f64) -> void
+uses mem:
+    unsafe:
+        let p = data.ptr as *mut f32
+        __method.write(p.offset(i as isize), n as f32)
+
+func rectangle(data: inout []u8, i: Int, box: geom.Rect) -> void
+uses mem:
+    put(data, i, box.x)
+    put(data, i + 1, box.y)
+    put(data, i + 2, box.width)
+    put(data, i + 3, box.height)
+
+func swatch() -> []u8
+uses alloc, mem:
+    var data = core.make_u8(SWATCH_SIZE * SWATCH_SIZE * 4)
+    for y in 0..<SWATCH_SIZE:
+        for x in 0..<SWATCH_SIZE:
+            let at = (y * SWATCH_SIZE + x) * 4
+            let check = (x / 6 + y / 6) % 2 * 44
+            data[at] = (54 + y * 3 + check) as u8
+            data[at + 1] = (76 + x * 3 - check) as u8
+            data[at + 2] = (235 - x * 2) as u8
+            data[at + 3] = 255u8
+    return data
+
+func axis(
+    renderer: inout host.Host,
+    id: Int,
+    pass: Int,
+    data: inout []u8,
+    inverse_w: f64,
+    inverse_h: f64,
+    texel_w: f64,
+    texel_h: f64,
+    offset: f64
+) -> Bool
+uses io, link, mem, surface:
+    put(data, 0, inverse_w)
+    put(data, 1, inverse_h)
+    put(data, 2, texel_w)
+    put(data, 3, texel_h)
+    put(data, 4, offset)
+    return host.push(renderer, id, pass, data, 20) == host.OK
+
+func channel(color: u32, shift: u32) -> f64:
+    return (color >> shift & 255u32) as f64 / 255.0
+
+func passes(
+    compositor: borrow Renderer,
+    renderer: inout host.Host,
+    view: View,
+    data: inout []u8
+) -> Bool
+uses io, link, mem, surface:
+    let id = compositor.handle
+    let w = compositor.width
+    let h = compositor.height
+    let hw = (w + 1) / 2
+    let hh = (h + 1) / 2
+    let iw = 1.0 / w as f64
+    let ih = 1.0 / h as f64
+    let i_half_w = 1.0 / hw as f64
+    let i_half_h = 1.0 / hh as f64
+    let i_quarter_w = 1.0 / ((hw + 1) / 2) as f64
+    let i_quarter_h = 1.0 / ((hh + 1) / 2) as f64
+    put(data, 0, iw)
+    put(data, 1, ih)
+    put(data, 2, view.time)
+    put(data, 3, view.intensity)
+    put(data, 4, channel(view.color, 24u32))
+    put(data, 5, channel(view.color, 16u32))
+    put(data, 6, channel(view.color, 8u32))
+    put(data, 7, 1.0)
+    rectangle(data, 8, view.bounds)
+    if host.push(renderer, id, compositor.scene, data, 48) != host.OK ||
+       host.push(renderer, id, compositor.capture, data, 16) != host.OK:
+        return false
+    let blur = view.material.blur_offset
+    if !axis(renderer, id, compositor.down_half, data, i_half_w, i_half_h, iw, ih, blur) ||
+       !axis(
+       renderer,
+       id,
+       compositor.down_quarter,
+       data,
+       i_quarter_w,
+       i_quarter_h,
+       i_half_w,
+       i_half_h,
+       blur
+       ) ||
+       !axis(
+       renderer,
+       id,
+       compositor.up_half,
+       data,
+       i_half_w,
+       i_half_h,
+       i_quarter_w,
+       i_quarter_h,
+       blur
+       ) ||
+       !axis(renderer, id, compositor.up_full, data, iw, ih, i_half_w, i_half_h, blur):
+        return false
+    rectangle(data, 0, view.first.bounds)
+    rectangle(data, 4, view.second.bounds)
+    put(data, 8, view.first.radius)
+    put(data, 9, view.second.radius)
+    put(data, 10, view.material.smoothness)
+    put(data, 11, blur)
+    put(data, 12, view.material.refraction)
+    put(data, 13, view.material.dispersion)
+    put(data, 14, view.material.fresnel_power)
+    put(data, 15, view.material.rim)
+    put(data, 16, view.material.tint_r)
+    put(data, 17, view.material.tint_g)
+    put(data, 18, view.material.tint_b)
+    put(data, 19, view.material.tint_mix)
+    put(data, 20, iw)
+    put(data, 21, ih)
+    put(data, 22, 0.0)
+    put(data, 23, 0.0)
+    return host.push(renderer, id, compositor.composite, data, PUSH_BYTES) == host.OK
+
+pub func present(
+    compositor: inout Renderer,
+    renderer: inout host.Host,
+    batch: inout draw.Batch,
+    view: View,
+    data: inout []u8
+) -> Int
+uses alloc, io, link, mem, surface:
+    if data.len < PUSH_BYTES:
+        return host.LIMIT
+    let id = compositor.handle
+    let started = host.begin_frame(renderer, id)
+    if started != host.OK:
+        return started
+    if !compositor.uploaded:
+        let image = swatch()
+        let uploaded = host.upload(
+            renderer,
+            id,
+            SWATCH,
+            SWATCH_SIZE,
+            SWATCH_SIZE,
+            target.RGBA8,
+            image
+        )
+        if uploaded != host.OK:
+            host.cancel(renderer, id)
+            return host.DEVICE_ERROR
+    if !passes(compositor, renderer, view, data) ||
+       draw.write(batch, renderer, id, compositor.overlay) != host.OK ||
+       host.flush_atlas(renderer, batch.atlas) != host.OK:
+        host.cancel(renderer, id)
+        return host.DEVICE_ERROR
+    let status = host.submit(renderer, id)
+    if status == host.OK:
+        compositor.uploaded = true
+    return status

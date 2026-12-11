@@ -36,10 +36,34 @@ pub struct Window:
     pub end: Int
     pub sticky: Header?
 
+// Uniform rows need no per-item geometry or index allocation.
+pub struct Fixed:
+    pub count: Int
+    pub height: Int
+
 pub const OK: Int = 0
 pub const INVALID_ITEMS: Int = 1
 pub const CAPACITY: Int = 2
 const WORDS: Int = 4
+
+pub func fixed(count: Int, height: Int) -> Fixed:
+    if count < 0 || height <= 0:
+        return Fixed(count: 0, height: 1)
+    return Fixed(count: count, height: height)
+
+pub func fixed_extent(list: Fixed) -> i64:
+    return list.count as i64 * list.height as i64
+
+pub func fixed_window(list: Fixed, scroll: i64, viewport: Int, overscan: Int = 128) -> Window:
+    if viewport <= 0 || list.count == 0 || list.height <= 0:
+        return Window(scroll: 0i64, first: 0, end: 0, sticky: none)
+    let height = list.height as i64
+    let start = scroll_limit(fixed_extent(list), scroll, viewport)
+    let margin = math.max_i32(0, overscan) as i64
+    let first = math.max_i64(0i64, start - margin) / height
+    let edge = start + viewport as i64 + margin
+    let end = math.min_i64(list.count as i64, (edge + height - 1i64) / height)
+    return Window(scroll: start, first: first as Int, end: end as Int, sticky: none)
 
 pub func new_items(count: Int) -> Items
 uses alloc, mem:

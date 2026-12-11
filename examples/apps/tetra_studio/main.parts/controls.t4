@@ -1,0 +1,174 @@
+module main
+
+func profile_name(profile: Int) -> ui.Caption:
+    return match profile:
+    case 1:
+        ui.caption("Soft focus")
+    case 2:
+        ui.caption("High contrast")
+    case _:
+        ui.caption("Balanced")
+
+func button_name(id: Int) -> ui.Caption:
+    return match id:
+    case PRIMARY:
+        ui.caption("Primary activated")
+    case SECONDARY:
+        ui.caption("Secondary activated")
+    case GHOST:
+        ui.caption("Ghost activated")
+    case DANGER:
+        ui.caption("Danger activated")
+    case ICON:
+        ui.caption("Icon activated")
+    case PILL:
+        ui.caption("Pill activated")
+    case SEGMENT:
+        ui.caption("Segment A selected")
+    case 37:
+        ui.caption("Segment B selected")
+    case FAB:
+        ui.caption("Action added")
+    case _:
+        ui.caption("Ready")
+
+func field_box(id: Int) -> geom.Rect:
+    if id == LINE:
+        return r(569.0, 277.0, 309.0, 38.0)
+    return r(569.0, 355.0, 309.0, 44.0)
+
+func control_levels(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    controls: borrow Controls
+) -> void
+uses io, link, mem, surface:
+    let level = (controls.value * 100.0) as Int
+    let low = (controls.low * 100.0) as Int
+    let high = (controls.high * 100.0) as Int
+    var label = ui.format(canvas)
+    ui.append(label, "Level  ")
+    ui.number(label, level)
+    ui.append(label, "%")
+    ui.paint_label(label, canvas, window, 40.0, 401.0, canvas.palette.ink)
+    label = ui.format(canvas)
+    ui.append(label, "Range  ")
+    ui.number(label, low)
+    ui.append(label, "–")
+    ui.number(label, high)
+    ui.append(label, "%")
+    ui.paint_label(label, canvas, window, 40.0, 458.0, canvas.palette.ink)
+    ui.slider(canvas, r(40.0, 406.0, 228.0, 30.0), LEVEL, controls.value)
+    ui.slider(canvas, r(40.0, 465.0, 228.0, 30.0), RANGE, controls.high, controls.low)
+
+func paint_controls(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    s: inout Studio,
+    line: borrow []u8,
+    source: borrow []u8
+) -> void
+uses alloc, io, link, mem, surface:
+    heading(canvas, window, "Controls & inputs", "Try a control, then edit, select and copy text.")
+    let p = canvas.palette
+    ui.panel(canvas, r(24.0, 209.0, 508.0, 317.0))
+    ui.panel(canvas, r(550.0, 209.0, 346.0, 317.0))
+    ui.text(canvas, window, "BUTTON STYLES", 40.0, 235.0, p.muted)
+    ui.button(canvas, window, r(40.0, 245.0, 84.0, 37.0), PRIMARY, "Primary", ui.PRIMARY)
+    ui.button(canvas, window, r(133.0, 245.0, 95.0, 37.0), SECONDARY, "Secondary")
+    ui.button(canvas, window, r(236.0, 245.0, 71.0, 37.0), GHOST, "Ghost", ui.GHOST)
+    ui.button(canvas, window, r(315.0, 245.0, 82.0, 37.0), DANGER, "Danger", ui.DANGER)
+    ui.button(canvas, window, r(406.0, 245.0, 42.0, 37.0), ICON, "#", ui.ICON)
+    ui.button(canvas, window, r(40.0, 291.0, 74.0, 34.0), PILL, "Pill", ui.PILL)
+    draw.fill(canvas.batch, r(133.0, 291.0, 153.0, 34.0), p.raise, 8.0)
+    ui.button(
+        canvas,
+        window,
+        r(137.0, 294.0, 72.0, 28.0),
+        SEGMENT,
+        "A",
+        ui.GHOST,
+        s.controls.segment == 0
+    )
+    ui.button(
+        canvas,
+        window,
+        r(211.0, 294.0, 71.0, 28.0),
+        SEGMENT + 1,
+        "B",
+        ui.GHOST,
+        s.controls.segment == 1
+    )
+    ui.button(canvas, window, r(299.0, 290.0, 38.0, 36.0), FAB, "+", ui.FLOATING)
+    ui.badge(canvas, window, button_name(s.controls.last), 349.0, 296.0)
+    draw.fill(canvas.batch, r(40.0, 337.0, 476.0, 1.0), p.line)
+    ui.choice(
+        canvas,
+        window,
+        r(41.0, 347.0, 109.0, 29.0),
+        SWITCH,
+        "Switch",
+        ui.SWITCH,
+        s.controls.toggled
+    )
+    ui.choice(
+        canvas,
+        window,
+        r(157.0, 347.0, 124.0, 29.0),
+        CHECK,
+        "Checkbox",
+        ui.CHECKBOX,
+        s.controls.checked
+    )
+    ui.choice(
+        canvas,
+        window,
+        r(291.0, 347.0, 104.0, 29.0),
+        RADIO,
+        "Radio A",
+        ui.RADIO,
+        s.controls.radio == 0
+    )
+    ui.choice(
+        canvas,
+        window,
+        r(404.0, 347.0, 112.0, 29.0),
+        RADIO + 1,
+        "Radio B",
+        ui.RADIO,
+        s.controls.radio == 1
+    )
+    control_levels(canvas, window, s.controls)
+    ui.text(canvas, window, "Profile", 296.0, 401.0, p.ink)
+    ui.caption_button(
+        canvas,
+        window,
+        r(296.0, 406.0, 219.0, 34.0),
+        SELECT,
+        profile_name(s.controls.profile)
+    )
+    ui.text(canvas, window, "v", 495.0, 427.0, p.muted)
+    ui.text(canvas, window, "Progress", 296.0, 475.0, p.ink)
+    ui.progress(canvas, r(296.0, 486.0, 219.0, 8.0), s.controls.value)
+    ui.text(canvas, window, "TEXT & CLIPBOARD", 569.0, 235.0, p.muted)
+    ui.text(canvas, window, "Text input", 569.0, 267.0, p.ink)
+    editor.field(s.line, line, canvas, window, LINE, field_box(LINE))
+    ui.text(canvas, window, "Rich text  /  Markdown source", 569.0, 345.0, p.ink)
+    editor.field(s.source, source, canvas, window, SOURCE, field_box(SOURCE))
+    draw.fill(canvas.batch, r(569.0, 414.0, 309.0, 67.0), p.raise, 8.0)
+    ui.text(canvas, window, "LIVE PREVIEW", 579.0, 436.0, p.muted)
+    editor.preview(s.source, source, canvas, window, r(579.0, 444.0, 289.0, 29.0))
+    ui.text(canvas, window, "Drag to select  /  Ctrl+C  /  Ctrl+V", 569.0, 508.0, p.muted)
+    if s.controls.select_open:
+        ui.panel(canvas, r(295.0, 442.0, 221.0, 78.0), 9.0)
+        for i in 0..<3:
+            let b = r(299.0, 445.0 + i as f64 * 24.0, 213.0, 23.0)
+            ui.caption_button(
+                canvas,
+                window,
+                b,
+                OPTION + i,
+                profile_name(i),
+                ui.GHOST,
+                i == s.controls.profile
+            )

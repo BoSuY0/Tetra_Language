@@ -7,4 +7,4 @@ capsule TetraUI:
     target "linux-x64"
     permission "io"
     permission "link"
-    dependency "tetra://packages/tetra-surface/engine" "0.1.0" "surface-engine"
+    dependency "tetra://packages/tetra-surface" "0.1.0" "../tetra-surface"

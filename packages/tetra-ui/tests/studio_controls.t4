@@ -1,0 +1,67 @@
+module tests.studio_controls
+
+import lib.engine.host as host
+import lib.ui.editor as editor
+import lib.ui.rich_text as rich
+import lib.ui.virtual_list as list
+
+func text_test(
+    buffer: inout []u8,
+    output: inout []u8,
+    spans: inout []i32,
+    work: inout []i32
+) -> Bool
+uses mem:
+    var entry = editor.empty()
+    editor.seed(entry, buffer, "áb")
+    editor.move(entry, buffer, host.LEFT, false)
+    if entry.caret != 3:
+        return false
+    editor.erase(entry, buffer, true)
+    if entry.length != 1 || entry.caret != 0 || buffer[0] != 98u8:
+        return false
+    editor.select_all(entry)
+    editor.move(entry, buffer, 0, false)
+    if entry.anchor != 0 || entry.caret != 1:
+        return false
+    editor.seed(entry, buffer, "**Tetra** and `UI`")
+    let line = rich.render_inline(buffer, entry.length, output, spans, work)
+    if line.bytes != 12 || line.spans != 2 || output[0] != 84u8 || output[11] != 73u8:
+        return false
+    guard let bold = rich.inline_span(spans, line.spans, 0) else:
+        return false
+    guard let code = rich.inline_span(spans, line.spans, 1) else:
+        return false
+    return bold.kind == rich.BOLD &&
+        bold.start == 0 &&
+        bold.end == 5 &&
+        code.kind == rich.CODE &&
+        code.start == 10 &&
+        code.end == 12
+
+func list_test() -> Bool:
+    let rows = list.fixed(100000, 24)
+    let end = list.fixed_extent(rows)
+    let first = list.fixed_window(rows, -1i64, 224, 0)
+    let middle = list.fixed_window(rows, 1200010i64, 224, 24)
+    let last = list.fixed_window(rows, end, 224, 0)
+    return end == 2400000i64 &&
+        first.first == 0 &&
+        first.end == 10 &&
+        middle.first == 49999 &&
+        middle.end == 50011 &&
+        last.first == 99990 &&
+        last.end == 100000 &&
+        last.scroll == end - 224i64
+
+func main() -> Int
+uses alloc, mem:
+    var buffer = core.make_u8(editor.CAPACITY)
+    var output = core.make_u8(editor.CAPACITY)
+    var spans = core.make_i32(rich.inline_span_words(editor.CAPACITY))
+    var work = core.make_i32(rich.INLINE_WORK_WORDS)
+    if !text_test(buffer, output, spans, work):
+        return 1
+    if !list_test():
+        return 2
+    return 0

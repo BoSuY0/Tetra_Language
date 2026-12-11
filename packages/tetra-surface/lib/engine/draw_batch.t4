@@ -1,0 +1,193 @@
+// A bounded, clipped batch of solid shapes and shaped glyphs. Coordinates are pixels.
+module lib.engine.draw_batch
+
+import lib.engine.geometry as geom
+import lib.engine.host as host
+
+pub struct Batch:
+    pub clip: geom.Rect
+    pub width: Int
+    pub height: Int
+    pub atlas: Int
+    pub body: Int
+    pub title: Int
+    pub used: Int
+    pub overflow: Bool
+    data: *mut f32
+    glyphs: *mut i32
+    previous: Int
+
+pub struct Point:
+    x: f64
+    y: f64
+    u: f64
+    v: f64
+
+struct Quad:
+    bounds: geom.Rect
+    uv: geom.Rect
+    shape: geom.Rect
+    rgba: u32
+    radius: f64
+    textured: Bool
+
+pub const ATLAS_WIDTH: Int = 512
+pub const ATLAS_HEIGHT: Int = 256
+pub const CAPACITY: Int = 1200
+pub const STRIDE: Int = 48
+pub const VERTICES: Int = CAPACITY * 6
+pub const VERTEX_BYTES: Int = VERTICES * STRIDE
+const GLYPHS: Int = 384
+const GLYPH_BYTES: Int = 64
+pub const WORK_BYTES: Int = VERTEX_BYTES + GLYPHS * GLYPH_BYTES
+
+// Keep work alive and exclusive for the lifetime of the batch.
+pub func attach(work: inout []u8, width: Int, height: Int) -> Batch
+uses mem:
+    unsafe:
+        let valid = work.len >= WORK_BYTES && work.ptr as usize & 3usize == 0usize
+        var address = 0usize as *mut u8
+        var glyphs = 0usize as *mut i32
+        if valid:
+            address = work.ptr as *mut u8
+            glyphs = address.offset(VERTEX_BYTES as isize) as *mut i32
+        return Batch(
+            clip: geom.rect(0.0, 0.0, width as f64, height as f64),
+            width: width,
+            height: height,
+            atlas: -1,
+            body: -1,
+            title: -1,
+            used: 0,
+            previous: 0,
+            overflow: !valid,
+            data: address as *mut f32,
+            glyphs: glyphs,
+        )
+
+pub func reset(batch: inout Batch) -> void
+uses mem:
+    batch.used = 0
+    batch.clip = geom.rect(0.0, 0.0, batch.width as f64, batch.height as f64)
+    unsafe:
+        batch.overflow = batch.data as usize == 0usize
+
+func ink(color: u32, shift: Int) -> f32:
+    return (color >> shift as u32 & 255u32) as f32 / 255.0f32
+
+func vertex(batch: borrow Batch, index: Int, point: Point, quad: Quad) -> void:
+    unsafe:
+        var p = batch.data.offset((12 * index) as isize)
+        p.write((2.0 * point.x / batch.width as f64 - 1.0) as f32)
+        __method.write(p.offset(1isize), (2.0 * point.y / batch.height as f64 - 1.0) as f32)
+        __method.write(p.offset(2isize), point.u as f32)
+        __method.write(p.offset(3isize), point.v as f32)
+        __method.write(p.offset(4isize), ink(quad.rgba, 24))
+        __method.write(p.offset(5isize), ink(quad.rgba, 16))
+        __method.write(p.offset(6isize), ink(quad.rgba, 8))
+        __method.write(p.offset(7isize), ink(quad.rgba, 0))
+        __method.write(p.offset(8isize), quad.shape.x as f32)
+        __method.write(p.offset(9isize), quad.shape.y as f32)
+        __method.write(p.offset(10isize), quad.shape.width as f32)
+        __method.write(p.offset(11isize), quad.shape.height as f32)
+
+pub func intersect(a: geom.Rect, b: geom.Rect) -> geom.Rect:
+    let x = geom.max(a.x, b.x)
+    let y = geom.max(a.y, b.y)
+    let right = geom.min(a.x + a.width, b.x + b.width)
+    let bottom = geom.min(a.y + a.height, b.y + b.height)
+    return geom.rect(x, y, geom.max(0.0, right - x), geom.max(0.0, bottom - y))
+
+pub func contains(box: geom.Rect, x: f64, y: f64) -> Bool:
+    return x >= box.x && y >= box.y && x < box.x + box.width && y < box.y + box.height
+
+func emit(batch: inout Batch, quad: Quad) -> void
+uses mem:
+    let visible = intersect(batch.clip, quad.bounds)
+    if visible.width <= 0.0 || visible.height <= 0.0 || quad.rgba & 255u32 == 0u32:
+        return
+    if batch.overflow || batch.used == CAPACITY:
+        batch.overflow = true
+        return
+    var u0 = -1.0 - quad.radius
+    var v0 = -1.0
+    var u1 = u0
+    var v1 = v0
+    if quad.textured:
+        u0 = quad.uv.x + (visible.x - quad.bounds.x) * quad.uv.width / quad.bounds.width
+        v0 = quad.uv.y + (visible.y - quad.bounds.y) * quad.uv.height / quad.bounds.height
+        u1 = u0 + visible.width * quad.uv.width / quad.bounds.width
+        v1 = v0 + visible.height * quad.uv.height / quad.bounds.height
+    let a = Point(x: visible.x, y: visible.y, u: u0, v: v0)
+    let b = Point(x: visible.x + visible.width, y: visible.y, u: u1, v: v0)
+    let c = Point(x: b.x, y: visible.y + visible.height, u: u1, v: v1)
+    let d = Point(x: a.x, y: c.y, u: u0, v: v1)
+    let start = batch.used * 6
+    vertex(batch, start, a, quad)
+    vertex(batch, start + 1, b, quad)
+    vertex(batch, start + 2, c, quad)
+    vertex(batch, start + 3, a, quad)
+    vertex(batch, start + 4, c, quad)
+    vertex(batch, start + 5, d, quad)
+    batch.used += 1
+
+pub func fill(batch: inout Batch, box: geom.Rect, rgba: u32, radius: f64 = 0.0) -> void
+uses mem:
+    let round = geom.min(geom.min(box.width, box.height) * 0.5, geom.max(0.0, radius))
+    emit(batch, Quad(bounds: box, shape: box, uv: box, rgba: rgba, radius: round, textured: false))
+
+pub func write(batch: inout Batch, renderer: inout host.Host, graph: Int, pass: Int) -> Int
+// The executor draws a fixed vertex count. Clear only stale positions.
+uses io, link, mem, surface:
+    if batch.overflow:
+        return host.LIMIT
+    unsafe:
+        for i in batch.used * 6..<batch.previous * 6:
+            let base = batch.data.offset((i * 12) as isize)
+            base.write(0.0f32)
+            __method.write(base.offset(1isize), 0.0f32)
+        batch.previous = batch.used
+        return host.vertices(renderer, graph, pass, batch.data as *const u8, VERTEX_BYTES)
+
+@shader(vertex)
+fn batch_vertex(
+    @location(0) position: vec2,
+    @location(1) uv: vec2,
+    @location(2) color: vec4,
+    @location(3) box: vec4
+) -> (vec4, vec2, vec4, vec4) {
+    return (vec4(position, 0, 1), uv, color, box)
+}
+
+@shader(fragment)
+fn batch_pixel(
+    @builtin(frag_coord) position: vec4,
+    @location(0) uv: vec2,
+    @location(1) color: vec4,
+    @location(2) box: vec4,
+    @binding(0, 0) atlas: texture2d,
+    @binding(0, 8) filtered: sampler
+) -> vec4 {
+    if uv.x >= 0.0 {
+        let alpha = color.a * sample(atlas, filtered, uv).a
+        return vec4(color.rgb * alpha, alpha)
+    } else {
+        let radius = -uv.x - 1.0
+        let center = box.xy + box.zw * 0.5
+        let p = abs(position.xy - center) - box.zw * 0.5 + radius
+        let edge = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - radius
+        let alpha = color.a * (1.0 - smoothstep(-0.75, 0.0, edge))
+        return vec4(color.rgb * alpha, alpha)
+    }
+}
+
+@shader(vertex)
+fn fullscreen(@builtin(vertex_index) vertex: u32) -> vec4 {
+    if vertex == 0 {
+        return vec4(-1, -1, 0, 1)
+    } else if vertex == 1 {
+        return vec4(3, -1, 0, 1)
+    } else {
+        return vec4(-1, 3, 0, 1)
+    }
+}

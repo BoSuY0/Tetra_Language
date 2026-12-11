@@ -1,0 +1,253 @@
+// The window, input and graph API used by engine clients.
+module lib.engine.host
+
+import lib.engine.storage as storage
+import lib.engine.text_view as text
+import lib.platform.linux.runtime as backend
+
+pub struct Host:
+    pub handle: Int
+    base: *mut u8
+    backend_id: Int
+    last_frame: u64
+    sample_start: u64
+    frames: Int
+    fps: f64
+    frametime_ms: f64
+    rss_kib: Int
+
+pub struct View:
+    pub width: Int
+    pub height: Int
+    pub now_ns: u64
+    pub closed: Bool
+
+pub struct Telemetry:
+    pub fps: f64
+    pub frametime_ms: f64
+    pub rss_kib: Int
+    pub backend_name: text.Text
+
+pub struct Event:
+    pub kind: Int
+    pub x: f64
+    pub y: f64
+    pub button: Int
+    pub key: Int
+    pub down: Bool
+    pub modifiers: Int
+    pub bytes: Int
+    pub now_ns: u64
+
+pub const OK: Int = 0
+pub const RETRY: Int = 1
+pub const CLOSED: Int = 2
+pub const INVALID: Int = -1
+pub const LIMIT: Int = -2
+pub const UNAVAILABLE: Int = -3
+pub const DEVICE_ERROR: Int = -4
+pub const RESIZE: Int = 1
+pub const CLOSE: Int = 2
+pub const FOCUS: Int = 3
+pub const POINTER: Int = 4
+pub const BUTTON: Int = 5
+pub const SCROLL: Int = 6
+pub const KEY: Int = 7
+pub const TEXT: Int = 8
+pub const PREEDIT: Int = 9
+pub const DELETE_TEXT: Int = 10
+pub const CLIPBOARD: Int = 11
+pub const OVERFLOW: Int = 14
+pub const SHIFT: Int = 1
+pub const CONTROL: Int = 2
+pub const BACKSPACE: Int = 8
+pub const TAB: Int = 9
+pub const ENTER: Int = 13
+pub const ESCAPE: Int = 27
+pub const DELETE: Int = 127
+pub const HOME: Int = 256
+pub const LEFT: Int = 257
+pub const UP: Int = 258
+pub const RIGHT: Int = 259
+pub const DOWN: Int = 260
+pub const END: Int = 261
+pub const VERTEX: Int = 0
+pub const FRAGMENT: Int = 1
+pub const COMPUTE: Int = 2
+pub const BLEND: Int = 1
+pub const GLYPH_WORDS: Int = 16
+const EVENT_HEADER: Int = 32
+const MAX_EVENT_BYTES: Int = 4 * 1024 * 1024
+const INFO: Int = 36
+const PAYLOAD: Int = INFO + 64
+const PAYLOAD_BYTES: Int = 4128
+const PROCESS: Int = PAYLOAD + PAYLOAD_BYTES
+pub const WORK_BYTES: Int = PROCESS + 4096
+
+func address(host: borrow Host, offset: Int) -> *mut u8:
+    unsafe:
+        return host.base.offset(offset as isize)
+
+func arg(host: borrow Host, index: Int, value: Int) -> void:
+    unsafe:
+        if host.base as usize == 0usize:
+            return
+        let dst = address(host, index * 4) as *mut i32
+        dst.write(value)
+
+func load(host: borrow Host, offset: Int, index: Int) -> Int:
+    unsafe:
+        let src = address(host, offset + index * 4) as *const i32
+        return src.read()
+
+func wide(host: borrow Host, offset: Int, index: Int) -> u64:
+    return load(host, offset, index) as u32 as u64 |
+        load(host, offset, index + 1) as u32 as u64 << 32
+
+func command(host: inout Host, op: Int, id: Int = 0) -> void
+uses mem:
+    arg(host, 0, op)
+    arg(host, 1, id)
+
+func exchange(
+    host: borrow Host,
+    words: Int,
+    input: *const u8,
+    count: Int,
+    output: *mut u8,
+    capacity: Int
+) -> Int
+uses io, link, mem, surface:
+    unsafe:
+        if host.base as usize == 0usize:
+            return INVALID
+        return backend.dispatch(host.base as *const i32, words, input, count, output, capacity)
+
+func action(host: borrow Host, words: Int) -> Int
+uses io, link, mem, surface:
+    unsafe:
+        return exchange(host, words, 0usize as *const u8, 0, 0usize as *mut u8, 0)
+
+func send_bytes(host: borrow Host, words: Int, bytes: borrow []u8) -> Int
+uses io, link, mem, surface:
+    unsafe:
+        return exchange(host, words, bytes.ptr as *const u8, bytes.len, 0usize as *mut u8, 0)
+
+func send_string(host: borrow Host, words: Int, text: borrow String) -> Int
+uses io, link, mem, surface:
+    unsafe:
+        return exchange(host, words, text.ptr as *const u8, text.len, 0usize as *mut u8, 0)
+
+func send_words(host: borrow Host, words: Int, data: borrow []i32) -> Int
+uses io, link, mem, surface:
+    if !storage.fits(data.len, 4):
+        return LIMIT
+    unsafe:
+        return exchange(host, words, data.ptr as *const u8, data.len * 4, 0usize as *mut u8, 0)
+
+// Keep the aligned work buffer alive and exclusive until close returns.
+pub func attach(work: inout []u8) -> Host
+uses mem:
+    unsafe:
+        var base = 0usize as *mut u8
+        if work.len >= WORK_BYTES && work.ptr as usize & 3usize == 0usize:
+            base = work.ptr as *mut u8
+        return Host(
+            handle: UNAVAILABLE,
+            base: base,
+            backend_id: 0,
+            last_frame: 0u64,
+            sample_start: 0u64,
+            frames: 0,
+            fps: 0.0,
+            frametime_ms: 0.0,
+            rss_kib: -1,
+        )
+
+pub func open(
+    host: inout Host,
+    title: borrow String,
+    width: Int,
+    height: Int,
+    offscreen: Bool = false
+) -> Int
+uses io, link, mem, surface:
+    unsafe:
+        if host.handle > 0 || host.base as usize == 0usize:
+            return INVALID
+    command(host, 1)
+    if offscreen:
+        arg(host, 1, 3)
+    arg(host, 2, width)
+    arg(host, 3, height)
+    host.handle = send_string(host, 4, title)
+    if host.handle > 0:
+        host.last_frame = 0u64
+        host.sample_start = 0u64
+        host.frames = 0
+        host.fps = 0.0
+        host.frametime_ms = 0.0
+        view(host)
+        host.rss_kib = backend.resident_kib(address(host, PROCESS), 4096)
+    return host.handle
+
+pub func release(host: inout Host, handle: Int) -> void
+uses io, link, mem, surface:
+    if handle > 0:
+        command(host, 2, handle)
+        action(host, 2)
+
+pub func close(host: inout Host) -> void
+uses io, link, mem, surface:
+    release(host, host.handle)
+    host.handle = 0
+
+pub func view(host: inout Host) -> View
+uses io, link, mem, surface:
+    command(host, 3, host.handle)
+    var result = INVALID
+    unsafe:
+        result = exchange(host, 2, 0usize as *const u8, 0, address(host, INFO), 64)
+    if result != OK:
+        return View(width: 0, height: 0, now_ns: 0u64, closed: true)
+    host.backend_id = load(host, INFO, 0)
+    return View(
+        width: load(host, INFO, 1),
+        height: load(host, INFO, 2),
+        now_ns: wide(host, INFO, 7),
+        closed: load(host, INFO, 13) != 0,
+    )
+
+pub func poll(host: inout Host, timeout_ms: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 4, host.handle)
+    arg(host, 2, timeout_ms)
+    return action(host, 3)
+
+pub func telemetry(host: borrow Host) -> Telemetry
+uses mem:
+    return Telemetry(
+        fps: host.fps,
+        frametime_ms: host.frametime_ms,
+        rss_kib: host.rss_kib,
+        backend_name: backend.backend_name(host.backend_id),
+    )
+
+// Call only after a successful presentation. Use frame intervals, not CPU draw time.
+pub func presented(host: inout Host, now_ns: u64) -> void
+uses io, mem:
+    if now_ns == 0u64 || now_ns <= host.last_frame:
+        return
+    if host.last_frame == 0u64:
+        host.sample_start = now_ns
+        host.last_frame = now_ns
+        return
+    host.frametime_ms = (now_ns - host.last_frame) as f64 / 1000000.0
+    host.last_frame = now_ns
+    host.frames += 1
+    let elapsed = now_ns - host.sample_start
+    if elapsed >= 500000000u64:
+        host.fps = host.frames as f64 * 1000000000.0 / elapsed as f64
+        host.rss_kib = backend.resident_kib(address(host, PROCESS), 4096)
+        host.sample_start = now_ns
+        host.frames = 0

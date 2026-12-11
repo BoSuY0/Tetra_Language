@@ -1,0 +1,10 @@
+module lib.engine.text_view
+
+pub struct Text:
+    pub bytes: *const u8
+    pub size: Int
+
+// The text does not own its bytes. Keep the original string alive.
+pub func view(text: borrow String) -> Text:
+    unsafe:
+        return Text(bytes: text.ptr as *const u8, size: text.len)

@@ -1,0 +1,352 @@
+module main
+
+import lib.engine.draw_batch as draw
+import lib.engine.geometry as geom
+import lib.engine.host as host
+import lib.core.math.real as real
+import lib.ui.compositor as compositor
+import lib.ui.controls as ui
+import lib.ui.editor as editor
+import lib.ui.liquid_glass as glass
+import lib.ui.motion as motion
+import lib.ui.virtual_list as list
+import localization.samples as samples
+
+struct Pointer:
+    x: f64
+    y: f64
+    start_x: f64
+    start_y: f64
+    time: u64
+    drag: Int
+    moved: Bool
+    over: Bool
+    dx: f64
+    dy: f64
+
+struct Controls:
+    toggled: Bool
+    checked: Bool
+    radio: Int
+    value: f64
+    low: f64
+    high: f64
+    range_left: Bool
+    profile: Int
+    select_open: Bool
+    segment: Int
+    last: Int
+
+struct Blocks:
+    split: f64
+    accordion: Bool
+    group: Int
+    underline: motion.Spring
+    scroll: motion.Scroll
+    selected: Int
+    content: list.Fixed
+    modal: Bool
+    menu: Bool
+    menu_x: f64
+    menu_y: f64
+    notice: Int
+    toast: f64
+
+struct Lab:
+    shape: Int
+    morph: motion.Flip
+    radius: motion.Spring
+    merge: Bool
+    droplet: geom.Rect
+    shared: motion.Flip
+    moved: Bool
+    spring_x: motion.Spring
+    spring_y: motion.Spring
+    stiffness: f64
+    damping: f64
+
+struct Optics:
+    front: geom.Rect
+    back: geom.Rect
+    blur: f64
+    bend: f64
+    dispersion: f64
+    rim: f64
+    corner: f64
+
+struct Studio:
+    tab: Int
+    theme: Int
+    reduced: Bool
+    indicator: motion.Spring
+    hover: motion.Spring
+    press: motion.Spring
+    hover_age: f64
+    paste_target: Int
+    started_at: u64
+    previous_at: u64
+    pointer: Pointer
+    controls: Controls
+    blocks: Blocks
+    lab: Lab
+    optics: Optics
+    line: editor.Editor
+    source: editor.Editor
+
+const WIDTH: Int = 920
+const HEIGHT: Int = 584
+const TAB: Int = 10
+const THEME: Int = 20
+const REDUCED: Int = 23
+const PRIMARY: Int = 30
+const SECONDARY: Int = 31
+const GHOST: Int = 32
+const DANGER: Int = 33
+const ICON: Int = 34
+const PILL: Int = 35
+const SEGMENT: Int = 36
+const FAB: Int = 38
+const SWITCH: Int = 42
+const CHECK: Int = 43
+const RADIO: Int = 44
+const LEVEL: Int = 50
+const RANGE: Int = 51
+const SELECT: Int = 52
+const OPTION: Int = 55
+const LINE: Int = 60
+const SOURCE: Int = 61
+const SPLIT: Int = 65
+const GROUP: Int = 66
+const ACCORDION: Int = 68
+const DIALOG: Int = 69
+const TOAST: Int = 70
+const MENU: Int = 71
+const LIST: Int = 72
+const SCROLLBAR: Int = 73
+const LIST_TOP: Int = 258
+const LIST_HEIGHT: Int = 224
+const MODAL_CLOSE: Int = 74
+const MODAL_ACCEPT: Int = 75
+const MENU_START: Int = 76
+const MENU_END: Int = 77
+const MENU_CLOSE: Int = 78
+const DISMISS: Int = 79
+const SHAPE: Int = 90
+const MERGE: Int = 93
+const DROPLET: Int = 94
+const SWAP: Int = 95
+const SPRING: Int = 96
+const STIFFNESS: Int = 97
+const DAMPING: Int = 98
+const GLASS_PARAMETER: Int = 110
+const GLASS_FRONT: Int = 116
+const GLASS_BACK: Int = 117
+const GLASS_RESET: Int = 118
+
+func r(x: f64, y: f64, w: f64, h: f64) -> geom.Rect:
+    return geom.rect(x, y, w, h)
+
+func optics() -> Optics:
+    return Optics(
+        front: r(190.0, 286.0, 228.0, 110.0),
+        back: r(315.0, 402.0, 201.0, 90.0),
+        blur: 0.23,
+        bend: 0.47,
+        dispersion: 0.29,
+        rim: 0.42,
+        corner: 0.65,
+    )
+
+func start() -> Studio:
+    let shape = morph_target(0)
+    let shared = shared_target(false)
+    return Studio(
+        tab: 0,
+        theme: ui.DARK,
+        reduced: false,
+        indicator: motion.spring(0.0, 0.0),
+        hover: motion.spring(0.0, 0.0),
+        press: motion.spring(0.0, 0.0, stiffness: 360.0, damping: 28.0),
+        hover_age: 0.0,
+        paste_target: 0,
+        started_at: 0u64,
+        previous_at: 0u64,
+        pointer: Pointer(
+            x: -1.0,
+            y: -1.0,
+            start_x: 0.0,
+            start_y: 0.0,
+            time: 0u64,
+            drag: 0,
+            moved: false,
+            over: false,
+            dx: 0.0,
+            dy: 0.0,
+        ),
+        controls: Controls(
+            toggled: true,
+            checked: false,
+            radio: 0,
+            value: 0.66,
+            low: 0.23,
+            high: 0.73,
+            range_left: false,
+            profile: 0,
+            select_open: false,
+            segment: 0,
+            last: 0,
+        ),
+        blocks: Blocks(
+            split: 408.0,
+            accordion: true,
+            group: 0,
+            underline: motion.spring(0.0, 0.0),
+            scroll: motion.scroll(),
+            selected: -1,
+            content: list.fixed(100000, 24),
+            modal: false,
+            menu: false,
+            menu_x: 0.0,
+            menu_y: 0.0,
+            notice: 0,
+            toast: 0.0,
+        ),
+        lab: Lab(
+            shape: 0,
+            morph: motion.flip(1i64, shape, shape),
+            radius: motion.spring(28.0, 28.0),
+            merge: false,
+            droplet: r(352.0, 330.0, 78.0, 78.0),
+            shared: motion.flip(2i64, shared, shared),
+            moved: false,
+            spring_x: motion.spring(676.0, 676.0),
+            spring_y: motion.spring(377.0, 377.0),
+            stiffness: 0.33,
+            damping: 0.52,
+        ),
+        optics: optics(),
+        line: editor.empty(),
+        source: editor.empty(),
+    )
+
+func animate(s: inout Studio, elapsed: f64) -> void
+uses mem:
+    var dt = real.clamp_f64(elapsed, 0.0, 0.05)
+    s.hover_age += dt
+    s.blocks.toast = geom.max(0.0, s.blocks.toast - dt)
+    if s.reduced:
+        dt = 1.0
+    motion.step(s.indicator, dt)
+    motion.step(s.hover, dt)
+    motion.step(s.press, dt)
+    motion.step(s.blocks.underline, dt)
+    motion.step_flip(s.lab.morph, dt)
+    motion.step(s.lab.radius, dt)
+    motion.step_flip(s.lab.shared, dt)
+    motion.step(s.lab.spring_x, dt)
+    motion.step(s.lab.spring_y, dt)
+    if s.pointer.drag != LIST && s.pointer.drag != SCROLLBAR:
+        motion.step_scroll(s.blocks.scroll, scroll_max(s.blocks), dt)
+
+func run(
+    work: inout []u8,
+    vertices: inout []u8,
+    regions: inout []u8,
+    data: inout []u8,
+    line: inout []u8,
+    source: inout []u8
+) -> Int
+uses alloc, io, link, mem, surface:
+    var window = host.attach(work)
+    if host.open(window, "Tetra Studio", WIDTH, HEIGHT) <= 0:
+        return 1
+    var canvas = ui.attach(vertices, regions, WIDTH, HEIGHT)
+    var comp = compositor.open(window, canvas.batch)
+    if comp.handle <= 0:
+        host.close(window)
+        return 2
+    var s = start()
+    samples.text_input(s.line, line)
+    samples.rich_text(s.source, source)
+    let status = loop(s, canvas, window, comp, data, line, source)
+    host.close(window)
+    return status
+
+func loop(
+    s: inout Studio,
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    comp: inout compositor.Renderer,
+    data: inout []u8,
+    line: inout []u8,
+    source: inout []u8
+) -> Int
+uses alloc, io, link, mem, surface:
+    var status = 0
+    while status == 0:
+        status = tick(s, canvas, window, comp, data, line, source)
+    if status < 0:
+        return 0
+    return status
+
+func tick(
+    s: inout Studio,
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    comp: inout compositor.Renderer,
+    data: inout []u8,
+    line: inout []u8,
+    source: inout []u8
+) -> Int
+uses alloc, io, link, mem, surface:
+    let view = host.view(window)
+    if view.closed:
+        return -1
+    if s.started_at == 0u64:
+        s.started_at = view.now_ns
+        s.previous_at = view.now_ns
+    let elapsed = (view.now_ns - s.previous_at) as f64 / 1000000000.0
+    s.previous_at = view.now_ns
+    animate(s, elapsed)
+    frame(canvas, window, s, line, source)
+    let time = (view.now_ns - s.started_at) as f64 / 1000000000.0
+    let glass_view = material_view(s, canvas.palette.base, time)
+    let result = compositor.present(comp, window, canvas.batch, glass_view, data)
+    if result == host.OK:
+        let ready = host.view(window)
+        host.presented(window, ready.now_ns)
+    else if result == host.CLOSED:
+        return -1
+    else if result != host.RETRY:
+        return 3
+    let polled = host.poll(window, 5)
+    if polled == host.CLOSED:
+        return -1
+    if polled < host.OK:
+        return 4
+    if !events(s, canvas, window, view, line, source):
+        return -1
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem, surface:
+    var work = core.make_u8(host.WORK_BYTES)
+    var vertices = core.make_u8(draw.WORK_BYTES)
+    var regions = core.make_u8(ui.REGION_BYTES)
+    var data = core.make_u8(compositor.PUSH_BYTES)
+    var line = core.make_u8(editor.CAPACITY)
+    var source = core.make_u8(editor.CAPACITY)
+    let status = run(work, vertices, regions, data, line, source)
+    report(status)
+    return status
+
+func report(status: Int) -> void
+uses io:
+    if status == 1:
+        print("Tetra Studio could not open a window or graphics device.\n")
+    else if status == 2:
+        print("Tetra Studio could not load the render graph or a supported font.\n")
+    else if status == 3:
+        print("Tetra Studio could not present the frame.\n")
+    else if status == 4:
+        print("Tetra Studio could not read window input.\n")

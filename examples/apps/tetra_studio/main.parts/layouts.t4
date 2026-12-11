@@ -1,0 +1,187 @@
+module main
+
+func scroll_max(blocks: borrow Blocks) -> f64:
+    return (list.fixed_extent(blocks.content) - LIST_HEIGHT as i64) as f64
+
+func viewport(blocks: borrow Blocks) -> geom.Rect:
+    return r(blocks.split + 26.0, LIST_TOP as f64, 851.0 - blocks.split, LIST_HEIGHT as f64)
+
+func rail(blocks: borrow Blocks) -> geom.Rect:
+    return r(878.0, LIST_TOP as f64, 11.0, LIST_HEIGHT as f64)
+
+func layout_cell(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    box: geom.Rect,
+    i: Int,
+    alternate: Bool
+) -> void
+uses alloc, io, link, mem, surface:
+    let p = canvas.palette
+    var color = p.soft
+    if alternate:
+        color = p.raise
+    draw.fill(canvas.batch, box, color, 6.0)
+    var label = ui.format(canvas)
+    ui.number(label, i + 1)
+    ui.paint_label(label, canvas, window, box.x + 10.0, box.y + box.height * 0.5 + 5.0, p.ink)
+
+func layout_samples(canvas: inout ui.Canvas, window: inout host.Host, blocks: borrow Blocks) -> void
+uses alloc, io, link, mem, surface:
+    let p = canvas.palette
+    let w = blocks.split - 61.0
+    let group = r(40.0, 244.0, w, 33.0)
+    let a = ui.row(group, 0, 2, 8.0)
+    let b = ui.row(group, 1, 2, 8.0)
+    ui.button(canvas, window, a, GROUP, "Stacks", ui.GHOST, blocks.group == 0)
+    ui.button(canvas, window, b, GROUP + 1, "Grid", ui.GHOST, blocks.group == 1)
+    let offset = blocks.underline.position * (b.x - a.x)
+    draw.fill(canvas.batch, r(a.x + 10.0 + offset, 276.0, a.width - 20.0, 2.0), p.accent, 1.0)
+    let sample = r(40.0, 292.0, w, 68.0)
+    if blocks.group == 0:
+        let left = ui.row(sample, 0, 2, 9.0)
+        let right = ui.row(sample, 1, 2, 9.0)
+        for x in 0..<2:
+            layout_cell(canvas, window, ui.stack(left, x, 2, 6.0), x, x == 0)
+        for y in 0..<2:
+            layout_cell(canvas, window, ui.row(right, y, 2, 6.0), y, y == 1)
+        ui.text(canvas, window, "VStack + HStack", 40.0, 380.0, p.muted)
+    else:
+        for i in 0..<6:
+            let cell = ui.grid(sample, i, 3, 2, 6.0)
+            layout_cell(canvas, window, cell, i, i % 2 == 0)
+        ui.text(canvas, window, "Grid  /  3 columns × 2 rows", 40.0, 380.0, p.muted)
+    if blocks.accordion:
+        ui.button(canvas, window, r(40.0, 390.0, w, 32.0), ACCORDION, "Accordion  −")
+        ui.text(canvas, window, "Drag the center divider to resize.", 47.0, 441.0, p.muted)
+    else:
+        ui.button(canvas, window, r(40.0, 390.0, w, 32.0), ACCORDION, "Accordion  +")
+    let actions = r(40.0, 466.0, w, 34.0)
+    ui.button(canvas, window, ui.row(actions, 0, 3, 6.0), DIALOG, "Dialog")
+    ui.button(canvas, window, ui.row(actions, 1, 3, 6.0), TOAST, "Toast")
+    ui.button(canvas, window, ui.row(actions, 2, 3, 6.0), MENU, "Menu  ···")
+
+func paint_row(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    box: geom.Rect,
+    row: Int,
+    selected: Bool
+) -> void
+uses alloc, io, link, mem, surface:
+    let p = canvas.palette
+    var color = p.panel
+    if selected:
+        color = p.soft
+    else if row % 2 == 0:
+        color = p.raise
+    draw.fill(canvas.batch, box, color, 4.0)
+    var label = ui.format(canvas)
+    ui.append(label, "Item  ")
+    ui.number(label, row + 1)
+    ui.paint_label(label, canvas, window, box.x + 12.0, box.y + 17.0, p.ink)
+    if selected:
+        ui.text(canvas, window, "Selected", box.x + box.width - 67.0, box.y + 17.0, p.accent)
+
+func paint_list(canvas: inout ui.Canvas, window: inout host.Host, blocks: borrow Blocks) -> void
+uses alloc, io, link, mem, surface:
+    let p = canvas.palette
+    let box = viewport(blocks)
+    ui.text(canvas, window, "VIRTUAL LIST   /   100,000 ITEMS", box.x, 235.0, p.muted)
+    ui.target(canvas, LIST, box)
+    let saved = canvas.batch.clip
+    canvas.batch.clip = draw.intersect(saved, box)
+    let range = list.fixed_window(blocks.content, blocks.scroll.offset as i64, LIST_HEIGHT, 24)
+    for i in range.first..<range.end:
+        let top = box.y + i as f64 * blocks.content.height as f64 - blocks.scroll.offset
+        let row = r(box.x, top, box.width, blocks.content.height as f64 - 1.0)
+        paint_row(canvas, window, row, i, blocks.selected == i)
+    canvas.batch.clip = saved
+    let track = rail(blocks)
+    ui.target(canvas, SCROLLBAR, track)
+    draw.fill(canvas.batch, track, p.line, 4.0)
+    let offset = real.clamp_f64(blocks.scroll.offset / scroll_max(blocks), 0.0, 1.0)
+    let thumb = r(track.x + 2.0, track.y + (track.height - 32.0) * offset, 7.0, 32.0)
+    draw.fill(canvas.batch, thumb, p.accent, 4.0)
+    var label = ui.format(canvas)
+    ui.append(label, "Rows ")
+    ui.number(label, range.first + 1)
+    ui.append(label, "–")
+    ui.number(label, range.end)
+    ui.append(label, "   /   Drag or scroll")
+    ui.paint_label(label, canvas, window, box.x, 505.0, p.muted)
+
+func paint_blocks(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
+uses alloc, io, link, mem, surface:
+    heading(
+        canvas,
+        window,
+        "Layouts & lists",
+        "Resize the split, open a dialog, or scroll a list with 100,000 rows."
+    )
+    let split = s.blocks.split
+    let p = canvas.palette
+    ui.panel(canvas, r(24.0, 209.0, split - 30.0, 317.0))
+    ui.panel(canvas, r(split + 9.0, 209.0, 887.0 - split, 317.0))
+    ui.text(canvas, window, "SPLIT PANE", 40.0, 235.0, p.muted)
+    layout_samples(canvas, window, s.blocks)
+    ui.target(canvas, SPLIT, r(split - 7.0, 209.0, 17.0, 317.0))
+    var divider = p.line
+    if canvas.hover == SPLIT || canvas.focus == SPLIT:
+        divider = p.accent
+    draw.fill(canvas.batch, r(split, 210.0, 2.0, 315.0), divider, 1.0)
+    draw.fill(canvas.batch, r(split - 3.0, 342.0, 8.0, 49.0), divider, 4.0)
+    paint_list(canvas, window, s.blocks)
+
+func block_overlays(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
+uses io, link, mem, surface:
+    let p = canvas.palette
+    if canvas.hover == MENU &&
+       s.hover.target > 0.0 &&
+       s.hover_age > 0.45 &&
+       !s.blocks.menu &&
+       !s.blocks.modal:
+        let button = ui.bounds(canvas, MENU)
+        let b = r(button.x - 125.0, button.y - 39.0, 227.0, 31.0)
+        ui.panel(canvas, b, 8.0)
+        ui.text(canvas, window, "Right-click for the same menu", b.x + 11.0, b.y + 20.0, p.ink)
+    if s.blocks.toast > 0.0:
+        ui.panel(canvas, r(554.0, 454.0, 329.0, 53.0), 12.0)
+        var title = ui.caption("Toast sent.")
+        if s.blocks.notice == 1:
+            title = ui.caption("Dialog confirmed.")
+        else if s.blocks.notice == 2:
+            title = ui.caption("Moved to the start.")
+        else if s.blocks.notice == 3:
+            title = ui.caption("Moved to the last row.")
+        ui.caption_text(canvas, window, title, 573.0, 486.0, p.good)
+        ui.button(canvas, window, r(841.0, 464.0, 31.0, 31.0), DISMISS, "×", ui.GHOST)
+    if s.blocks.menu:
+        let x = s.blocks.menu_x
+        let y = s.blocks.menu_y
+        ui.panel(canvas, r(x, y, 175.0, 115.0), 10.0)
+        ui.button(
+            canvas,
+            window,
+            r(x + 5.0, y + 5.0, 165.0, 33.0),
+            MENU_START,
+            "Go to first row",
+            ui.GHOST
+        )
+        ui.button(
+            canvas,
+            window,
+            r(x + 5.0, y + 41.0, 165.0, 33.0),
+            MENU_END,
+            "Go to last row",
+            ui.GHOST
+        )
+        ui.button(canvas, window, r(x + 5.0, y + 77.0, 165.0, 33.0), MENU_CLOSE, "Close", ui.GHOST)
+    if s.blocks.modal:
+        ui.clear_regions(canvas)
+        draw.fill(canvas.batch, r(0.0, 0.0, 920.0, 584.0), 0x8071598u32)
+        ui.panel(canvas, r(258.0, 198.0, 404.0, 177.0), 18.0)
+        ui.text(canvas, window, "Confirm action", 279.0, 245.0, p.ink, heading: true)
+        ui.text(canvas, window, "The list will keep its current place.", 280.0, 279.0, p.muted)
+        ui.button(canvas, window, r(448.0, 316.0, 82.0, 37.0), MODAL_CLOSE, "Cancel")
+        ui.button(canvas, window, r(539.0, 316.0, 100.0, 37.0), MODAL_ACCEPT, "Confirm", ui.PRIMARY)
