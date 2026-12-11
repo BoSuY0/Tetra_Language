@@ -11,6 +11,7 @@ import (
 	"tetra_language/compiler/codegen/backend/wasmscalar"
 	"tetra_language/compiler/ir/model"
 	"tetra_language/compiler/runtime/runtimeabi"
+	surfaceweb "tetra_language/packages/tetra-surface/web"
 )
 
 const (
@@ -68,6 +69,7 @@ func wasmImportsForObject(funcs []Function) []wasmImportSpec {
 	usedSurface := make(map[string]struct{})
 	usedSurfaceV2 := make(map[string]struct{})
 	usedSurfaceHostV2 := make(map[string]struct{})
+	usedSurfaceWeb := make(map[string]bool)
 	for _, fn := range funcs {
 		for _, instr := range fn.Instrs {
 			if instr.Kind != ir.IRCall {
@@ -81,6 +83,9 @@ func wasmImportsForObject(funcs []Function) []wasmImportSpec {
 			}
 			if _, ok := wasmSurfaceHostV2ImportSignature(instr.Name); ok {
 				usedSurfaceHostV2[instr.Name] = struct{}{}
+			}
+			if _, ok := wasmSurfaceWebSignature(instr.Name); ok {
+				usedSurfaceWeb[instr.Name] = true
 			}
 		}
 	}
@@ -119,6 +124,11 @@ func wasmImportsForObject(funcs []Function) []wasmImportSpec {
 			ParamSlots:  sig.ParamSlots,
 			ReturnSlots: sig.ReturnSlots,
 		})
+	}
+	for _, spec := range surfaceWebImports {
+		if usedSurfaceWeb[spec.Name] {
+			imports = append(imports, spec)
+		}
 	}
 	return imports
 }
@@ -182,6 +192,9 @@ func objectConfig(reserveDevStringGrowth bool) wasmcore.ObjectConfig {
 	return wasmcore.ObjectConfig{
 		Target: "wasm32-web",
 		ImportSignature: func(name string) (wasmcore.Signature, bool) {
+			if sig, ok := wasmSurfaceWebSignature(name); ok {
+				return sig, true
+			}
 			if sig, ok := wasmSurfaceImportSignature(name); ok {
 				return sig, true
 			}
@@ -195,6 +208,10 @@ func objectConfig(reserveDevStringGrowth bool) wasmcore.ObjectConfig {
 func codegenObjectWithDataPrefix(
 	funcs []ir.IRFunc, mainName string, dataPrefix [][]byte, reserveDevStringGrowth bool,
 ) (*Object, error) {
+	funcs, err := lowerSurfaceWebCalls(funcs)
+	if err != nil {
+		return nil, err
+	}
 	return wasmcore.CodegenObject(funcs, mainName, dataPrefix, objectConfig(reserveDevStringGrowth))
 }
 
@@ -250,28 +267,29 @@ func LinkObject(obj *Object) ([]byte, error) {
 	}
 
 	funcIndexByName := make(map[string]uint32, len(obj.Functions))
-	returnSlotsByName := make(map[string]int, len(obj.Functions))
+	callResults := make(map[string]string, len(obj.Functions))
 	funcTypeIdx := make([]uint32, 0, len(obj.Functions))
 	for _, imp := range imports {
 		funcIndexByName[imp.Name] = importIndexByName[imp.Name]
 	}
 	for i, fn := range obj.Functions {
 		funcIndexByName[fn.Name] = uint32(len(imports) + i)
-		returnSlotsByName[fn.Name] = fn.ReturnSlots
+		resultTypes := wasmscalar.Types(fn.ReturnScalarKinds, fn.ReturnSlots)
+		callResults[fn.Name] = string(resultTypes)
 		funcTypeIdx = append(funcTypeIdx, typeIndexTypes(
 			wasmscalar.Types(fn.ParamScalarKinds, fn.ParamSlots),
-			wasmscalar.Types(fn.ReturnScalarKinds, fn.ReturnSlots),
+			resultTypes,
 		))
 	}
 	mainFuncIdx, ok := funcIndexByName[mainName]
 	if !ok {
 		return nil, fmt.Errorf("wasm backend: entry function '%s' not found", mainName)
 	}
-	if returnSlotsByName[mainName] != 1 {
+	if slots := len(callResults[mainName]); slots != 1 {
 		return nil, fmt.Errorf(
 			"wasm backend: entry function '%s' must return exactly 1 slot, got %d",
 			mainName,
-			returnSlotsByName[mainName],
+			slots,
 		)
 	}
 	explicitExports := make([]Function, 0)
@@ -307,6 +325,7 @@ func LinkObject(obj *Object) ([]byte, error) {
 				DevConstants:     obj.ReserveDevStringGrowth,
 				Patches:          &patches,
 				SymbolToken:      wasmSymbolTokenHash,
+				CallResults:      callResults,
 			},
 			heapGlobalIndex,
 		)
@@ -500,6 +519,7 @@ func LoaderModule(wasmFileName string) []byte {
 		"}",
 		"",
 		surfaceHostV2BrowserBridgeSource(),
+		surfaceweb.BridgeSource(),
 		"",
 		"function readUTF8(instance, ptr, len) {",
 		"  const view = memoryView(instance);",
@@ -1013,7 +1033,7 @@ func LoaderModule(wasmFileName string) []byte {
 		"  };",
 		"}",
 		"",
-		"function createImports(instanceRef, textRuntime, surfaceHost, surfaceHostV2) {",
+		"function createImports(instanceRef, textRuntime, surfaceHost, surfaceHostV2, surfaceWeb) {",
 		"  return {",
 		"    \"" + webImportModule + "\": {",
 		"      console_log(ptr, len) {",
@@ -1036,10 +1056,14 @@ func LoaderModule(wasmFileName string) []byte {
 		"    tetra_surface_host_v1: surfaceHost || createSurfaceHost(instanceRef),",
 		"    tetra_surface_host_v2: resolveSurfaceHostV2(instanceRef, surfaceHostV2),",
 		"    tetra_surface_runtime_v2: createSurfaceRuntimeV2(instanceRef, textRuntime),",
+		"    " + surfaceWebModule + ": surfaceWeb?.imports || {},",
 		"  };",
 		"}",
 		"",
-		"export async function instantiateTetra(moduleURL = TETRA_WASM_URL, textRuntimeURL = null, surfaceHost = null, surfaceHostV2 = null, verifiedModuleBytes = null) {",
+		"export async function instantiateTetra(",
+		"  moduleURL = TETRA_WASM_URL, textRuntimeURL = null, surfaceHost = null,",
+		"  surfaceHostV2 = null, verifiedModuleBytes = null, surfaceWebOptions = null,",
+		") {",
 		"  const appURL = moduleURL instanceof URL ? moduleURL : new URL(moduleURL, import.meta.url);",
 		"  let bytes = verifiedModuleBytes;",
 		"  if (!(bytes instanceof ArrayBuffer)) {",
@@ -1057,9 +1081,24 @@ func LoaderModule(wasmFileName string) []byte {
 		"    textRuntime = await loadSurfaceV2TextRuntime(resolvedTextRuntimeURL);",
 		"  }",
 		"  const instanceRef = { instance: null };",
-		"  const instance = await WebAssembly.instantiate(module, createImports(instanceRef, textRuntime, surfaceHost, surfaceHostV2));",
-		"  instanceRef.instance = instance;",
-		"  return { module, instance };",
+		"  const webImports = WebAssembly.Module.imports(module).filter(entry =>",
+		"    entry.module === " + fmt.Sprintf("%q", surfaceWebModule) + ");",
+		"  const framePolling = webImports.some(entry =>",
+		"    entry.name === " + fmt.Sprintf("%q", surfaceWebPoll) + ");",
+		"  const surfaceWeb = webImports.length ? await createSurfaceWebHost(",
+		"    instanceRef, readTetraWGSL(module), { ...surfaceWebOptions, framePolling,",
+		"      textRuntime: textRuntime?.exports, textMemoryLimit: TETRA_TEXT_RUNTIME_MAX_BYTES,",
+		"    }) : null;",
+		"  try {",
+		"    const imports = createImports(instanceRef, textRuntime, surfaceHost,",
+		"      surfaceHostV2, surfaceWeb);",
+		"    const instance = await WebAssembly.instantiate(module, imports);",
+		"    instanceRef.instance = instance;",
+		"    return { module, instance, surfaceWeb };",
+		"  } catch (error) {",
+		"    surfaceWeb?.dispose();",
+		"    throw error;",
+		"  }",
 		"}",
 		"",
 		"function createDefaultSurfaceHostV2Options(options) {",
@@ -1104,12 +1143,22 @@ func LoaderModule(wasmFileName string) []byte {
 		"export async function runTetra(moduleURL = TETRA_WASM_URL, options = null) {",
 		"  const surfaceHostV2 = createDefaultSurfaceHostV2Options(options);",
 		"  const textRuntimeURL = options && options.textRuntimeURL || null;",
-		"  const { instance } = await instantiateTetra(moduleURL, textRuntimeURL, null, surfaceHostV2);",
-		"  const tetraMain = instance.exports.tetra_main;",
-		"  if (typeof tetraMain !== \"function\") {",
-		"    throw new Error(\"" + webImportModule + ": missing tetra_main export\");",
+		"  const surfaceWebOptions = { root: options?.surfaceRoot, ...options?.surfaceWeb };",
+		"  const { instance, surfaceWeb } = await instantiateTetra(",
+		"    moduleURL, textRuntimeURL, null, surfaceHostV2, null, surfaceWebOptions);",
+		"  try {",
+		"    const tetraMain = instance.exports.tetra_main;",
+		"    if (typeof tetraMain !== \"function\") {",
+		"      throw new Error(\"" + webImportModule + ": missing tetra_main export\");",
+		"    }",
+		"    const status = (surfaceWeb?.framePolling",
+		"      ? await WebAssembly.promising(tetraMain)() : tetraMain()) | 0;",
+		"    if (status !== 0 || surfaceWeb?.framePolling) surfaceWeb?.dispose();",
+		"    return status;",
+		"  } catch (error) {",
+		"    surfaceWeb?.dispose();",
+		"    throw error;",
 		"  }",
-		"  return tetraMain() | 0;",
 		"}",
 		"",
 		"function createSurfaceDevLifecycleTarget() {",

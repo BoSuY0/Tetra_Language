@@ -677,7 +677,9 @@ func findRealWebGPURepoRoot(t *testing.T) string {
 	}
 }
 
-func runRealWebGPUPage(t *testing.T, chromium string, node string, root string) string {
+func runRealWebGPUPage(
+	t *testing.T, chromium string, node string, root string, extraArgs ...string,
+) string {
 	t.Helper()
 	server := httptest.NewServer(http.FileServer(http.Dir(root)))
 	defer server.Close()
@@ -710,6 +712,7 @@ func runRealWebGPUPage(t *testing.T, chromium string, node string, root string) 
 	} else {
 		browserArgs = append(browserArgs, "--headless")
 	}
+	browserArgs = append(browserArgs, extraArgs...)
 	browserArgs = append(browserArgs, "about:blank")
 	browser := exec.Command(chromium, browserArgs...)
 	browser.Stderr = &stderr

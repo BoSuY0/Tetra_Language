@@ -70,6 +70,11 @@ func CodegenObject(
 		if err := ir.RejectSynchronousAsyncFallbackV1(config.Target, fn); err != nil {
 			return nil, err
 		}
+		if config.Target == "wasm32-web" {
+			if err := validateInstanceMemoryFunction(fn); err != nil {
+				return nil, err
+			}
+		}
 		if ir.UsesCABI(fn) {
 			return nil, fmt.Errorf("extern C requires a native x64 C ABI target")
 		}
@@ -156,6 +161,13 @@ func ValidateObject(obj *Object, config ObjectConfig) error {
 	if err := validateWasmObjectFunctions(obj.Functions); err != nil {
 		return err
 	}
+	if config.Target == "wasm32-web" {
+		for _, fn := range obj.Functions {
+			if err := validateInstanceMemoryInstructions(fn.Name, fn.Instrs); err != nil {
+				return err
+			}
+		}
+	}
 	if err := validateWasmObjectGlobalSlots(obj); err != nil {
 		return err
 	}
@@ -172,90 +184,6 @@ func ValidateObject(obj *Object, config ObjectConfig) error {
 		return err
 	}
 	return nil
-}
-
-func verifyControlFlowStackModel(fn Function) (map[int]int, []int, error) {
-	labels := make(map[int]int)
-	for i, instr := range fn.Instrs {
-		if instr.Kind == ir.IRLabel {
-			labels[instr.Label] = i
-		}
-	}
-	heights := make([]int, len(fn.Instrs))
-	seen := make([]bool, len(fn.Instrs))
-	type state struct {
-		idx    int
-		height int
-	}
-	work := []state{{idx: 0, height: 0}}
-	for len(work) > 0 {
-		cur := work[len(work)-1]
-		work = work[:len(work)-1]
-		if cur.idx < 0 || cur.idx >= len(fn.Instrs) {
-			continue
-		}
-		if fn.Instrs[cur.idx].Kind == ir.IRLabel && cur.height != 0 {
-			return nil, nil, fmt.Errorf(
-				"wasm backend: unsupported non-zero stack at label %d in function '%s'",
-				fn.Instrs[cur.idx].Label,
-				fn.Name,
-			)
-		}
-		if seen[cur.idx] {
-			if heights[cur.idx] != cur.height {
-				return nil, nil, fmt.Errorf(
-					"wasm backend: inconsistent stack height at instr %d in '%s'",
-					cur.idx,
-					fn.Name,
-				)
-			}
-			continue
-		}
-		seen[cur.idx] = true
-		heights[cur.idx] = cur.height
-		pop, push, ok := wasmStackEffect(fn.Instrs[cur.idx])
-		if !ok {
-			return nil, nil, wasmUnsupportedInstrError(fn.Name, fn.Instrs[cur.idx].Kind)
-		}
-		if cur.height < pop {
-			return nil, nil, fmt.Errorf(
-				"wasm backend: stack underflow at instr %d in '%s'",
-				cur.idx,
-				fn.Name,
-			)
-		}
-		nextHeight := cur.height - pop + push
-		switch fn.Instrs[cur.idx].Kind {
-		case ir.IRTrap:
-		case ir.IRReturn:
-			if cur.height != fn.ReturnSlots {
-				return nil, nil, fmt.Errorf(
-					"wasm backend: return stack mismatch at instr %d in '%s'",
-					cur.idx,
-					fn.Name,
-				)
-			}
-		case ir.IRJmp:
-			work = append(
-				work,
-				state{idx: labels[fn.Instrs[cur.idx].Label], height: nextHeight},
-			)
-		case ir.IRJmpIfZero:
-			work = append(
-				work,
-				state{idx: labels[fn.Instrs[cur.idx].Label], height: nextHeight},
-			)
-			work = append(work, state{idx: cur.idx + 1, height: nextHeight})
-		default:
-			work = append(work, state{idx: cur.idx + 1, height: nextHeight})
-		}
-	}
-	for i, reachable := range seen {
-		if !reachable {
-			heights[i] = -1
-		}
-	}
-	return labels, heights, nil
 }
 
 func wasmStackEffect(instr ir.IRInstr) (int, int, bool) {

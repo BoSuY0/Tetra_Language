@@ -420,13 +420,14 @@ func lowerCheckedFuncWithOptions(
 			fn.Name,
 		)
 	}
-	physicalOwnerTokenABI, err := deriveLinuxX64OwnerTokenLoweringABI(
+	physicalOwnerTokenABI, err := deriveProgramCallABI(
 		fn.Name,
 		sig,
 		types,
 		descriptors,
 		opt.Target,
 		opt.PhysicalOwnerTokenABI,
+		funcs,
 	)
 	if err != nil {
 		return ir.IRFunc{}, err

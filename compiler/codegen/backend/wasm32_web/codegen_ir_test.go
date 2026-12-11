@@ -159,29 +159,29 @@ func TestLinkObjectWebSupportsControlFlowAndI32ArrayIR(t *testing.T) {
 	}
 }
 
-func TestLinkObjectWebRejectsControlFlowNonZeroStack(t *testing.T) {
+func TestLinkObjectWebRejectsInvalidReturnWithLiveOperands(t *testing.T) {
 	cases := []struct {
 		name  string
 		instr []ir.IRInstr
 		want  string
 	}{
 		{
-			name: "label entry",
+			name: "extra return operand after a label",
 			instr: []ir.IRInstr{
 				{Kind: ir.IRConstI32, Imm: 1},
 				{Kind: ir.IRLabel, Label: 10},
 				{Kind: ir.IRConstI32, Imm: 0},
 				{Kind: ir.IRReturn},
 			},
-			want: "unsupported non-zero stack at label 10",
+			want: "return stack mismatch",
 		},
 		{
-			name: "block fallthrough",
+			name: "missing return after a label",
 			instr: []ir.IRInstr{
 				{Kind: ir.IRLabel, Label: 10},
 				{Kind: ir.IRConstI32, Imm: 1},
 			},
-			want: "unsupported non-zero stack at block fallthrough",
+			want: "falls off end in control-flow mode",
 		},
 	}
 	for _, tc := range cases {
@@ -200,7 +200,7 @@ func TestLinkObjectWebRejectsControlFlowNonZeroStack(t *testing.T) {
 			}
 			_, err = LinkObject(obj)
 			if err == nil {
-				t.Fatalf("expected non-zero stack verifier error")
+				t.Fatalf("expected an invalid return error")
 			}
 			if got := err.Error(); !bytes.Contains([]byte(got), []byte(tc.want)) {
 				t.Fatalf("error = %v, want substring %q", err, tc.want)

@@ -229,6 +229,9 @@ func sameShapeSingleNumberEdit(oldSource, newSource []byte, filename string) (st
 		if oldFunction == nil || newFunction == nil || oldFunction.Name != newFunction.Name {
 			return "", 0, 0, false, nil
 		}
+		if oldFunction.Shader.Stage != "" || newFunction.Shader.Stage != "" {
+			return "", 0, 0, false, nil
+		}
 		if countASTNumberLiteral(oldFunction.Body, oldValue) == 1 && countASTNumberLiteral(newFunction.Body, newValue) == 1 {
 			if function != "" {
 				return "", 0, 0, false, nil
@@ -399,6 +402,14 @@ func sameShapeSingleStringEdit(oldSource, newSource []byte, filename string) ([]
 	newAST, err := frontend.ParseFile(newSource, filename)
 	if err != nil {
 		return nil, nil, false, err
+	}
+	// A capability string can change the whole WGSL section. Let the compiler rebuild it.
+	for _, file := range []*frontend.FileAST{oldAST, newAST} {
+		for _, fn := range file.Funcs {
+			if fn.Shader.Stage != "" {
+				return nil, nil, false, nil
+			}
+		}
 	}
 	oldLiteral, newLiteral := oldTokens[changed].value, newTokens[changed].value
 	if countASTStringLiteral(oldAST, oldLiteral) != 1 || countASTStringLiteral(newAST, newLiteral) != 1 {

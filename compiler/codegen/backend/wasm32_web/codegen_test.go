@@ -270,7 +270,7 @@ func TestLoaderRunTetraCreatesDefaultBrowserSurfaceHostV2(t *testing.T) {
 		"root.appendChild(canvas)",
 		"export async function runTetra(moduleURL = TETRA_WASM_URL, options = null)",
 		"createDefaultSurfaceHostV2Options(options)",
-		"instantiateTetra(moduleURL, textRuntimeURL, null, surfaceHostV2)",
+		"moduleURL, textRuntimeURL, null, surfaceHostV2, null, surfaceWebOptions);",
 	} {
 		if !strings.Contains(src, want) {
 			t.Fatalf("loader missing default Surface Host v2 bootstrap %q:\n%s", want, src)

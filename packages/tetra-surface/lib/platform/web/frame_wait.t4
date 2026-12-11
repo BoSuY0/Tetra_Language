@@ -1,0 +1,12 @@
+module lib.platform.web.frame_wait
+
+@cfg(target_os = "web")
+extern "C":
+    func tetra_surface_web_poll_frame(handle: i32) -> i32 uses io, link
+
+// Yield to the browser between frames while the engine loop keeps its state.
+@cfg(target_os = "web")
+pub func poll(handle: Int) -> Int
+uses io, link:
+    unsafe:
+        return tetra_surface_web_poll_frame(handle)

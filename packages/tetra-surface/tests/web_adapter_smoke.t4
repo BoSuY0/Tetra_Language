@@ -1,0 +1,310 @@
+module tests.web_adapter_smoke
+
+import lib.engine.render_graph as graph
+import lib.engine.target_caps as target
+import lib.platform.web.host as web
+
+const SIZE: Int = 8
+var window: Int = 0
+var graph_handle: Int = 0
+var observed: Int = 0
+var frames: Int = 0
+var backend: Int = 0
+
+@shader(vertex)
+func screen(@builtin(vertex_index) vertex: u32) -> (vec4, f32):
+    if vertex == 0u32:
+        return (vec4(-1, -1, 0, 1), 0.0)
+    if vertex == 1u32:
+        return (vec4(3, -1, 0, 1), 0.0)
+    return (vec4(-1, 3, 0, 1), 2.0)
+
+@shader(fragment)
+func scene(
+    @builtin(frag_coord) pixel: vec4,
+    @location(0) row: f32,
+    @binding(0, 0) image: texture2d,
+    @binding(0, 2) filter: sampler
+) -> vec4:
+    return sample(image, filter, vec2(pixel.x / 8.0, row)) * vec4(0.5)
+
+@shader(compute)
+@workgroup_size(4, 4, 1)
+func blur(
+    @builtin(global_id) id: vec3<u32>,
+    @binding(0, 0) image: texture2d,
+    @binding(0, 1) offset: uniform<vec2>,
+    @binding(0, 2) filter: sampler,
+    @binding(0, 3) output: storage<vec4>
+) -> void:
+    let uv = (vec2(id.x as f32, id.y as f32) + vec2(0.5)) / vec2(8)
+    let sides = sample(image, filter, uv - offset) + sample(image, filter, uv + offset)
+    output[id.y * 8u32 + id.x] = (sides + sample(image, filter, uv) * vec4(2)) / vec4(4)
+
+@shader(fragment)
+func glass(
+    @builtin(frag_coord) pixel: vec4,
+    @binding(0, 0) backdrop: texture2d,
+    @binding(0, 1) blurred: texture2d,
+    @binding(0, 2) filter: sampler,
+    accent: push<f32>
+) -> vec4:
+    if comptime TargetCaps.has_gpu && TargetCaps.pixel_format == "rgba8unorm":
+        let uv = pixel.xy / vec2(8)
+        let distance = length(uv - vec2(0.5)) - 0.35
+        let mask = 1.0 - smoothstep(0.0, 0.2, distance)
+        let original = sample(backdrop, filter, uv + vec2(0.015, 0))
+        let color = mix(original, sample(blurred, filter, uv), vec4(mask))
+        return vec4(color.r, color.g + accent, color.b, 1)
+    else:
+        return no_cpu_shader_is_needed()
+
+func packet() -> []i32
+uses alloc, mem:
+    var resources = graph.new_resources(6)
+    for id in 0..<6:
+        var usage = target.STORAGE | target.SAMPLE
+        if id == 0:
+            usage = target.SAMPLE
+        else if id == 1:
+            usage = target.COLOR | target.BACKDROP
+        else if id == 5:
+            usage = target.COLOR
+        let desc = target.TextureDesc(
+            width: SIZE, height: SIZE, samples: 1, format: target.RGBA8, usage: usage,
+        )
+        graph.set_resource(resources, id, desc, id == 0)
+    var edges = graph.new_accesses(11)
+    var bindings = core.make_i32(11)
+    for pass in 0..<5:
+        let read = pass * 2
+        var kind = graph.READ_SAMPLE
+        if pass == 1 || pass == 4:
+            kind = graph.READ_BACKDROP
+        var input = pass
+        if pass == 4:
+            input = 1
+        graph.set_access(edges, read, graph.Access(pass_id: pass, resource_id: input, kind: kind))
+        var write = graph.WRITE_COLOR
+        if pass > 0 && pass < 4:
+            write = graph.WRITE_STORAGE
+            bindings[read + 1] = 3
+        graph.set_access(
+            edges, read + 1, graph.Access(pass_id: pass, resource_id: pass + 1, kind: write)
+        )
+    graph.set_access(edges, 10, graph.Access(pass_id: 4, resource_id: 4, kind: graph.READ_SAMPLE))
+    bindings[10] = 1
+    let plan = graph.compile(5, resources, edges, 5)
+    if plan.status != graph.OK || graph.lifetime(plan, 2).slot != graph.lifetime(plan, 4).slot:
+        return core.make_i32(0)
+    return graph.host_packet(plan, resources, edges, bindings, 5)
+
+func configure(req: inout []i32) -> Bool
+uses alloc, io, link, mem:
+    req[0] = web.GRAPH
+    req[1] = window
+    req[2] = 4096
+    let plan = packet()
+    graph_handle = web.input_words(req, 3, plan)
+    if graph_handle <= 0:
+        return false
+    req[1] = graph_handle
+    for pass in 0..<5:
+        let compute = pass > 0 && pass < 4
+        if compute:
+            if web.shader(req, pass, web.COMPUTE, "tests.web_adapter_smoke.blur") != web.OK:
+                return false
+            req[0] = web.UNIFORM
+            req[2] = pass
+            req[3] = 1
+            req[4] = 8
+            if web.action(req, 5) != web.OK:
+                return false
+        else:
+            if web.shader(req, pass, web.VERTEX, "tests.web_adapter_smoke.screen") != web.OK:
+                return false
+            if pass == 0 && !install_scene(req):
+                return false
+            if pass == 4 &&
+               web.shader(req, pass, web.FRAGMENT, "tests.web_adapter_smoke.glass") != web.OK:
+                return false
+        req[0] = web.PASS
+        req[2] = pass
+        req[3] = 0
+        req[4] = 3
+        req[5] = 1
+        req[6] = 0
+        req[7] = 0
+        if pass == 0:
+            req[3] = web.BLEND
+        if compute:
+            req[4] = 2
+            req[5] = 2
+            req[6] = 1
+        if pass == 4:
+            req[7] = 4
+        if web.action(req, 8) != web.OK:
+            return false
+    req[0] = web.SEAL
+    return web.action(req, 2) == web.OK
+
+// The engine shader package starts with the entry name and ends with native bytes.
+func install_scene(req: inout []i32) -> Bool
+uses alloc, io, link, mem:
+    var packet = core.make_u8(9)
+    packet[0] = 115u8
+    packet[1] = 99u8
+    packet[2] = 101u8
+    packet[3] = 110u8
+    packet[4] = 101u8
+    packet[5] = 3u8
+    packet[6] = 2u8
+    packet[7] = 35u8
+    packet[8] = 7u8
+    req[0] = web.SHADER
+    req[2] = 0
+    req[3] = web.FRAGMENT
+    req[4] = 5
+    return web.input_bytes(req, 5, packet) == web.OK
+
+func draw_graph(req: inout []i32, pixels: borrow []u8) -> Int
+uses alloc, io, link, mem:
+    req[0] = web.BEGIN
+    req[1] = graph_handle
+    if web.action(req, 2) != web.OK:
+        return 21
+    req[0] = web.UPLOAD
+    req[2] = 0
+    req[3] = 0
+    req[4] = 0
+    req[5] = SIZE
+    req[6] = SIZE
+    req[7] = target.BGRA8
+    req[8] = SIZE * 4
+    if web.input_bytes(req, 9, pixels) != web.OK:
+        return 22
+    var data = core.make_i32(2)
+    req[0] = web.DATA
+    req[3] = 1
+    for pass in 1..<4:
+        req[2] = pass
+        data[0] = 0x3e000000
+        data[1] = 0
+        if pass == 2:
+            data[0] = 0
+            data[1] = 0x3e000000
+        if web.input_words(req, 4, data) != web.OK:
+            return 23
+    var push = core.make_i32(1)
+    if observed & 7 == 7:
+        push[0] = 0x3e800000
+    req[2] = 4
+    req[3] = -1
+    if web.input_words(req, 4, push) != web.OK:
+        return 24
+    req[0] = web.SUBMIT
+    if web.action(req, 2) != web.OK:
+        return 25
+    return 0
+
+func drain(req: inout []i32) -> void
+uses alloc, io, link, mem:
+    var event = core.make_i32(64)
+    req[0] = web.EVENT
+    req[1] = window
+    while web.output_words(req, 2, event) == web.OK:
+        if event[0] == web.POINTER_EVENT && event[1] > 0 && event[2] > 0 && event[4] == 1:
+            observed |= 1
+        if event[0] == web.BUTTON_EVENT && event[1] == 272 && event[2] == 0 &&
+           event[3] == 5 * 256 && event[4] == 2 * 256:
+            observed |= 2
+        if event[0] == web.TEXT_EVENT && event[5] == 2 && event[8] & 0xffff == 0x96d0:
+            observed |= 4
+        if event[0] == web.SCROLL_EVENT && event[2] == 512:
+            observed |= 8
+        if event[0] == web.CLIPBOARD_EVENT && event[5] == 2 && event[8] & 0xffff == 0x96d0:
+            observed |= 16
+        if event[0] == web.KEY_EVENT && event[1] == 47 && event[3] == 1 && event[4] == 2:
+            observed |= 32
+
+@export("web_adapter_observed")
+func event_bits() -> Int:
+    return observed
+
+@export("web_adapter_frames")
+func frame_count() -> Int:
+    return frames
+
+@export("web_adapter_backend")
+func backend_id() -> Int:
+    return backend
+
+func frame() -> Int
+uses alloc, io, link, mem:
+    var req = core.make_i32(web.REQUEST_WORDS)
+    drain(req)
+    var info = core.make_i32(web.INFO_WORDS)
+    req[0] = web.INFO
+    req[1] = window
+    if web.output_words(req, 2, info) != web.OK || web.frame_clock(info).now_ns == 0u64 ||
+       web.telemetry(info).heap_bytes == 0u64:
+        return 31
+    var header = core.make_i32(16)
+    if web.output_words(req, 2, header) != web.OK || header[13] != 0 ||
+       header[14] != info[3] || header[15] != info[4]:
+        return 33
+    backend = info[0]
+    if frames > 0 && (web.telemetry(info).fps <= 0.0 || web.telemetry(info).frametime_ms <= 0.0):
+        return 32
+    var pixels = core.make_u8(SIZE * SIZE * 4)
+    let gpu = web.capabilities(info).has_gpu
+    for i in 0..<SIZE * SIZE:
+        let at = i * 4
+        var b = 160
+        var g = 80
+        var r = 40
+        if i / SIZE >= SIZE / 2:
+            b = 96
+        if i % SIZE >= SIZE / 2:
+            r = 200
+        if !gpu:
+            b /= 2
+            g /= 2
+            r /= 2
+            if observed & 7 == 7:
+                g += 64
+        pixels[at] = b as u8
+        pixels[at + 1] = g as u8
+        pixels[at + 2] = r as u8
+        pixels[at + 3] = 255u8
+    frames += 1
+    if gpu:
+        return draw_graph(req, pixels)
+    req[0] = web.PRESENT_LINEAR
+    req[2] = SIZE
+    req[3] = SIZE
+    req[4] = target.BGRA8
+    req[5] = SIZE * 4
+    return web.input_bytes(req, 6, pixels)
+
+func main() -> Int
+uses alloc, io, link, mem:
+    if window > 0:
+        return frame()
+    var req = core.make_i32(web.REQUEST_WORDS)
+    window = web.open(req, SIZE, SIZE, "Web adapter smoke")
+    if window <= 0:
+        return 1
+    var info = core.make_i32(web.INFO_WORDS)
+    req[0] = web.INFO
+    req[1] = window
+    if web.output_words(req, 2, info) != web.OK:
+        return 2
+    if web.capabilities(info).has_gpu && !configure(req):
+        return 3
+    req[0] = web.COPY
+    req[1] = window
+    if web.input_text(req, 2, "Ж") == web.OK:
+        req[0] = web.PASTE
+        web.action(req, 2)
+    return 0

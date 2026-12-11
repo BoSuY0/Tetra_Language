@@ -775,7 +775,7 @@ func buildWASM32WebIncrementalSession(
 	}
 	allFunctionHashes := mergeIncrementalFunctionHashes(previous, functionHashes, changed)
 	changedFunctions := incrementalChangedFunctions(previous, allFunctionHashes)
-	checkOptions := semanticsCheckOptionsForTarget(!opt.InterfaceOnly, tgt.Triple)
+	checkOptions := webSemanticsCheckOptions(!opt.InterfaceOnly)
 	usedIncrementalSemantics := previous != nil && previous.checked != nil && len(previous.functionHashes) > 0
 	if usedIncrementalSemantics {
 		checkOptions.CachedFunctions, checkOptions.CachedFuncSigs = incrementalFunctionCache(previous, allFunctionHashes, changed)
@@ -815,10 +815,7 @@ func buildWASM32WebIncrementalSession(
 		if err != nil {
 			return nil, nil, err
 		}
-		checked, err = semantics.CheckWorldOpt(
-			world,
-			semanticsCheckOptionsForTarget(!opt.InterfaceOnly, tgt.Triple),
-		)
+		checked, err = semantics.CheckWorldOpt(world, webSemanticsCheckOptions(!opt.InterfaceOnly))
 		if err != nil {
 			return nil, nil, fmt.Errorf("full semantics after interface change: %w", err)
 		}
@@ -924,7 +921,7 @@ func buildWASM32WebIncrementalSession(
 		return nil, nil, err
 	}
 	finish("codegen")
-	wasmBytes, err := wasm32_web.LinkObject(obj)
+	wasmBytes, err := wasm32_web.LinkObjectWithShaders(obj, checked.RenderIR)
 	if err != nil {
 		return nil, nil, err
 	}
