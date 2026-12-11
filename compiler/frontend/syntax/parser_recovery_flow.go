@@ -411,32 +411,6 @@ func diagnosticFromError(err error) Diagnostic {
 	}
 }
 
-func (p *parser) parseIfLetValue() (Expr, error) {
-	if p.cur.typ != TokenIdent {
-		return p.parseExpr()
-	}
-	pos := p.cur.pos
-	parts, err := p.parsePathPartsWithFields(true)
-	if err != nil {
-		return nil, err
-	}
-	expr := buildFieldAccess(parts, pos)
-	for p.cur.typ == TokenLBracket {
-		if err := p.next(); err != nil {
-			return nil, err
-		}
-		index, err := p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := p.expect(TokenRBracket); err != nil {
-			return nil, err
-		}
-		expr = &IndexExpr{At: pos, Base: expr, Index: index}
-	}
-	return expr, nil
-}
-
 func (p *parser) parseIslandStmt() (Stmt, error) {
 	pos := p.cur.pos
 	if err := p.next(); err != nil {
@@ -502,23 +476,21 @@ func (p *parser) parseForRangeStmt() (Stmt, error) {
 	if _, err := p.expect(TokenIn); err != nil {
 		return nil, err
 	}
-	start, err := p.parseConditionExpr()
+	iterable, err := p.parseConditionExpr()
 	if err != nil {
 		return nil, err
 	}
-	var end Expr
-	var iterable Expr
-	if p.cur.typ == TokenRangeUntil {
-		if err := p.next(); err != nil {
-			return nil, err
+	var start, end Expr
+	// Preserve the established specialized path for a literal half-open loop.
+	if lit, ok := iterable.(*StructLitExpr); ok && lit.Type.Name == IntRangeLiteral {
+		if inclusive, ok := lit.Fields[2].Value.(*BoolLitExpr); ok && !inclusive.Value {
+			start, end, iterable = lit.Fields[0].Value, lit.Fields[1].Value, nil
+			if f := p.formatSurface; f != nil && len(f.spans) != 0 {
+				if last := f.spans[len(f.spans)-1]; last.kind == formatInfix {
+					f.spans = f.spans[:len(f.spans)-1]
+				}
+			}
 		}
-		end, err = p.parseConditionExpr()
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		iterable = start
-		start = nil
 	}
 	body, err := p.parseBlock()
 	if err != nil {
@@ -563,6 +535,9 @@ func (p *parser) parseConditionExpr() (Expr, error) {
 }
 
 func (p *parser) parseCallArgs() ([]Expr, []string, error) {
+	suppress := p.suppressStructLiteral
+	p.suppressStructLiteral = false
+	defer func() { p.suppressStructLiteral = suppress }()
 	if p.cur.typ == TokenRParen {
 		if _, err := p.expect(TokenRParen); err != nil {
 			return nil, nil, err
@@ -618,7 +593,7 @@ func (p *parser) parseMatchStmt() (Stmt, error) {
 	if err := p.next(); err != nil {
 		return nil, err
 	}
-	value, err := p.parseMatchValue()
+	value, err := p.parseConditionExpr()
 	if err != nil {
 		return nil, err
 	}
@@ -656,7 +631,7 @@ func (p *parser) parseMatchStmt() (Stmt, error) {
 			if err := p.next(); err != nil {
 				return nil, err
 			}
-			guard, err = p.parseExpr()
+			guard, err = p.parseConditionExpr()
 			if err != nil {
 				return nil, err
 			}
@@ -690,7 +665,7 @@ func (p *parser) parseMatchExpr() (Expr, error) {
 	if err := p.next(); err != nil {
 		return nil, err
 	}
-	value, err := p.parseMatchValue()
+	value, err := p.parseConditionExpr()
 	if err != nil {
 		return nil, err
 	}
@@ -728,7 +703,7 @@ func (p *parser) parseMatchExpr() (Expr, error) {
 			if err := p.next(); err != nil {
 				return nil, err
 			}
-			guard, err = p.parseExpr()
+			guard, err = p.parseConditionExpr()
 			if err != nil {
 				return nil, err
 			}
@@ -779,7 +754,7 @@ func (p *parser) parseCatchExpr() (Expr, error) {
 	if err := p.next(); err != nil {
 		return nil, err
 	}
-	call, err := p.parseExpr()
+	call, err := p.parseConditionExpr()
 	if err != nil {
 		return nil, err
 	}
@@ -817,7 +792,7 @@ func (p *parser) parseCatchExpr() (Expr, error) {
 			if err := p.next(); err != nil {
 				return nil, err
 			}
-			guard, err = p.parseExpr()
+			guard, err = p.parseConditionExpr()
 			if err != nil {
 				return nil, err
 			}
@@ -844,64 +819,6 @@ func (p *parser) parseCatchExpr() (Expr, error) {
 		return nil, diagnosticErrorf(pos, "catch requires at least one case")
 	}
 	return &CatchExpr{At: pos, Call: call, Cases: cases}, nil
-}
-
-func (p *parser) parseMatchValue() (Expr, error) {
-	if p.cur.typ == TokenIdent {
-		pos := p.cur.pos
-		parts, err := p.parsePathPartsWithFields(true)
-		if err != nil {
-			return nil, err
-		}
-		name := strings.Join(parts, ".")
-		if vector, handled, err := p.tryParseVectorLiteral(name, pos); handled {
-			return vector, err
-		}
-		typeArgs, hasTypeArgs, err := p.tryParseCallTypeArgs()
-		if err != nil {
-			return nil, err
-		}
-		if p.cur.typ == TokenLParen {
-			if err := p.next(); err != nil {
-				return nil, err
-			}
-			if p.cur.typ == TokenIdent && p.peek.typ == TokenColon &&
-				!isFunctionLikeCallee(parts) {
-				typeRef := TypeRef{
-					At:       pos,
-					Kind:     TypeRefNamed,
-					Name:     name,
-					TypeArgs: typeArgs,
-				}
-				lit, err := p.parseStructCallLiteral(typeRef)
-				if err != nil {
-					return nil, err
-				}
-				return p.parsePostfix(lit)
-			}
-			args, labels, err := p.parseCallArgs()
-			if err != nil {
-				return nil, err
-			}
-			return p.parsePostfix(
-				&CallExpr{
-					At:        pos,
-					Name:      name,
-					TypeArgs:  typeArgs,
-					Args:      args,
-					ArgLabels: labels,
-				},
-			)
-		}
-		if hasTypeArgs {
-			return nil, diagnosticErrorf(
-				pos,
-				"generic type arguments require a call or struct literal",
-			)
-		}
-		return buildFieldAccess(parts, pos), nil
-	}
-	return p.parseExpr()
 }
 
 func (p *parser) parseMatchPatternAtom() (Expr, error) {

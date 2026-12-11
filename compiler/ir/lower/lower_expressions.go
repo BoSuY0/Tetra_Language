@@ -187,6 +187,8 @@ func (l *lowerer) inferExprType(expr frontend.Expr) (string, error) {
 			return "", fmt.Errorf("%s: unknown function '%s'", frontend.FormatPos(call.At), call.Name)
 		}
 		return sig.ReturnType, nil
+	case *frontend.MatchExpr:
+		return e.ResultType, nil
 	case *frontend.CatchExpr:
 		return e.ResultType, nil
 	case *frontend.AwaitExpr:

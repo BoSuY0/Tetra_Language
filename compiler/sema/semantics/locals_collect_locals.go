@@ -713,7 +713,11 @@ func collectLocals(
 			if s.Pattern == nil && err != nil {
 				return fmt.Errorf("%s: %v", frontend.FormatPos(s.At), err)
 			}
-			s.ValueLocal = uniqueHiddenLocal("__iflet_value", s.At, locals)
+			prefix := "__iflet_value"
+			if s.IsGuard() {
+				prefix = frontend.GuardLocal
+			}
+			s.ValueLocal = uniqueHiddenLocal(prefix, s.At, locals)
 			locals[s.ValueLocal] = LocalInfo{
 				Base:      *slotIndex,
 				SlotCount: valueInfo.SlotCount,
@@ -796,6 +800,11 @@ func collectLocals(
 					active[elseScopeID] = struct{}{}
 				}
 				scopes.localScopeSets[s.ValueLocal] = active
+			}
+			if s.IsGuard() &&
+				!stmtListExitsTyped(s.Else, locals, globals, funcs, types, module, imports, true) {
+				return fmt.Errorf("%s: guard else block must exit on every path",
+					frontend.FormatPos(s.At))
 			}
 		case *frontend.WhileStmt:
 			if err := collectExprLocals(
@@ -905,15 +914,16 @@ func collectLocals(
 				if err != nil {
 					return fmt.Errorf("%s: cannot infer for collection type: %v", frontend.FormatPos(s.At), err)
 				}
-				elemType, err := collectionElementType(iterType, types)
-				if err != nil {
-					return fmt.Errorf("%s: %v", frontend.FormatPos(s.At), err)
-				}
 				iterableInfo, err = ensureTypeInfo(iterType, types)
 				if err != nil {
 					return fmt.Errorf("%s: %v", frontend.FormatPos(s.At), err)
 				}
-				loopType = elemType
+				if iterType != frontend.IntRangeType {
+					loopType, err = collectionElementType(iterType, types)
+					if err != nil {
+						return fmt.Errorf("%s: %v", frontend.FormatPos(s.At), err)
+					}
+				}
 			}
 			info, err := ensureTypeInfo(loopType, types)
 			if err != nil {

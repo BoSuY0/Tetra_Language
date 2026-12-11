@@ -78,10 +78,10 @@ func (p *parser) tryParseVectorLiteral(name string, at Position) (Expr, bool, er
 		return nil, false, nil
 	}
 	// Like generic calls, a comparison can also start with name <.
-	current, next, lexer := p.cur, p.peek, *p.l
+	previous, current, next, lexer := p.prev, p.cur, p.peek, *p.l
 	ref, err := p.parseVectorType(name, lanes, at)
 	if err != nil || p.cur.typ != TokenLParen {
-		p.cur, p.peek, *p.l = current, next, lexer
+		p.prev, p.cur, p.peek, *p.l = previous, current, next, lexer
 		return nil, false, nil
 	}
 	if err := p.next(); err != nil {

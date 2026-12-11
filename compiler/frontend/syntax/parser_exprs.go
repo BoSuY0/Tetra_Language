@@ -108,7 +108,7 @@ func (p *parser) parseOperatorChain(operand func() (Expr, error), ops ...TokenTy
 }
 
 func (p *parser) parseRelational() (Expr, error) {
-	left, err := p.parseBitwiseOr()
+	left, err := p.parseCoalesce()
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,7 @@ func (p *parser) parseRelational() (Expr, error) {
 		if err := p.next(); err != nil {
 			return nil, err
 		}
-		right, err := p.parseBitwiseOr()
+		right, err := p.parseCoalesce()
 		if err != nil {
 			return nil, err
 		}
@@ -229,6 +229,28 @@ func (p *parser) parseUnary() (Expr, error) {
 }
 
 func (p *parser) parsePrimary() (Expr, error) {
+	if p.formatSurface == nil {
+		return p.parsePrimaryExpr()
+	}
+	start := p.cur
+	closures := p.formatSurface.trailing
+	expr, err := p.parsePrimaryExpr()
+	if err != nil {
+		return nil, err
+	}
+	switch start.typ {
+	case TokenFn, TokenFun, TokenMatch, TokenCatch:
+		return expr, nil // Their Flow blocks can end at a synthetic closing brace.
+	}
+	match, optional := expr.(*MatchExpr)
+	if (optional && match.OptionalOperator() == TokenOptionalDot) ||
+		p.formatSurface.trailing != closures {
+		p.recordFormatSpan(formatPostfix, start, p.prev)
+	}
+	return expr, nil
+}
+
+func (p *parser) parsePrimaryExpr() (Expr, error) {
 	switch p.cur.typ {
 	case TokenLBracket:
 		at := p.cur.pos
@@ -286,6 +308,8 @@ func (p *parser) parsePrimary() (Expr, error) {
 			return nil, err
 		}
 		return p.parsePostfix(&StringLitExpr{At: tok.pos, Value: tok.str})
+	case TokenInterpolation:
+		return p.parseInterpolation()
 	case TokenIdent:
 		if p.peek.typ == TokenLParen && IsLayoutQuery(p.cur.lit) {
 			return p.parseLayoutQuery()
@@ -357,6 +381,9 @@ func (p *parser) parsePrimary() (Expr, error) {
 			if err != nil {
 				return nil, err
 			}
+		}
+		if p.startsTrailingClosure() && isFunctionLikeCallee(parts) {
+			return p.parsePostfix(&CallExpr{At: pos, Name: name, TypeArgs: typeArgs})
 		}
 		if p.cur.typ == TokenLBrace && !p.suppressStructLiteral {
 			typeRef := TypeRef{
@@ -483,19 +510,7 @@ func (p *parser) parseClosureExpr() (Expr, error) {
 			return nil, err
 		}
 	}
-	p.closureSeq++
-	name := "__closure_" + itoa(
-		pos.Line,
-	) + "_" + itoa(
-		pos.Col,
-	) + "_" + itoa(
-		p.closureSeq,
-	)
-	decl := &FuncDecl{
-		Pos:             pos,
-		Name:            name,
-		Synthetic:       true,
-		Closure:         true,
+	return p.newClosure(pos, &FuncDecl{
 		TypeParams:      typeParams,
 		TypeParamBounds: typeParamBounds,
 		ReturnType:      retType,
@@ -506,13 +521,56 @@ func (p *parser) parseClosureExpr() (Expr, error) {
 		Uses:            uses,
 		SemanticClauses: clauses,
 		Body:            body,
-	}
+	}), nil
+}
+
+func (p *parser) newClosure(pos Position, decl *FuncDecl) *ClosureExpr {
+	p.closureSeq++
+	name := "__closure_" + itoa(
+		pos.Line,
+	) + "_" + itoa(
+		pos.Col,
+	) + "_" + itoa(
+		p.closureSeq,
+	)
+	decl.Pos, decl.Name, decl.Synthetic, decl.Closure = pos, name, true, true
 	p.closureDecls = append(p.closureDecls, decl)
-	return &ClosureExpr{At: pos, Name: name, Decl: decl}, nil
+	return &ClosureExpr{At: pos, Name: name, Decl: decl}
 }
 
 func (p *parser) parsePostfix(base Expr) (Expr, error) {
+	return p.parsePostfixSegment(base, false)
+}
+
+func (p *parser) parsePostfixSegment(base Expr, stopAtOptional bool) (Expr, error) {
 	for {
+		if p.cur.typ == TokenOptionalDot && !stopAtOptional {
+			op := p.cur
+			binding := p.optionalBinding(op)
+			baseValue := base
+			payload := &IdentExpr{At: op.pos, Name: binding}
+			member, err := p.parseMember(payload)
+			if err != nil {
+				return nil, err
+			}
+			projected, err := p.parsePostfixSegment(member, true)
+			if err != nil {
+				return nil, err
+			}
+			base = optionalMatch(op, baseValue, binding, projected, &NoneLitExpr{At: op.pos})
+			continue
+		}
+		if call, ok := base.(*CallExpr); ok && p.startsTrailingClosure() {
+			closure, err := p.parseTrailingClosure()
+			if err != nil {
+				return nil, err
+			}
+			call.Args = append(call.Args, closure)
+			if call.ArgLabels != nil {
+				call.ArgLabels = append(call.ArgLabels, "")
+			}
+			continue
+		}
 		if p.cur.typ == TokenLBracket {
 			at := p.cur.pos
 			if err := p.next(); err != nil {
@@ -529,50 +587,54 @@ func (p *parser) parsePostfix(base Expr) (Expr, error) {
 			continue
 		}
 		if p.cur.typ == TokenDot {
-			at := p.cur.pos
-			if err := p.next(); err != nil {
-				return nil, err
-			}
-			fieldTok, err := p.expectFieldPathPart()
+			member, err := p.parseMember(base)
 			if err != nil {
 				return nil, err
 			}
-			typeArgs, hasTypeArgs, err := p.tryParseCallTypeArgs()
-			if err != nil {
-				return nil, err
-			}
-			if p.cur.typ == TokenLParen {
-				if err := p.next(); err != nil {
-					return nil, err
-				}
-				args, labels, err := p.parseCallArgs()
-				if err != nil {
-					return nil, err
-				}
-				args = append([]Expr{base}, args...)
-				if labels != nil {
-					labels = append([]string{""}, labels...)
-				}
-				base = &CallExpr{
-					At:        at,
-					Name:      "__method." + fieldTok.lit,
-					TypeArgs:  typeArgs,
-					Args:      args,
-					ArgLabels: labels,
-				}
-				continue
-			}
-			if hasTypeArgs {
-				return nil, diagnosticErrorf(
-					at,
-					"generic type arguments require a call or struct literal",
-				)
-			}
-			base = &FieldAccessExpr{At: at, Base: base, Field: fieldTok.lit}
+			base = member
 			continue
 		}
 		return base, nil
 	}
+}
+
+func (p *parser) parseMember(base Expr) (Expr, error) {
+	at := p.cur.pos
+	if err := p.next(); err != nil {
+		return nil, err
+	}
+	field, err := p.expectFieldPathPart()
+	if err != nil {
+		return nil, err
+	}
+	typeArgs, hasTypeArgs, err := p.tryParseCallTypeArgs()
+	if err != nil {
+		return nil, err
+	}
+	if p.cur.typ == TokenLParen || p.startsTrailingClosure() {
+		var args []Expr
+		var labels []string
+		if p.cur.typ == TokenLParen {
+			if err := p.next(); err != nil {
+				return nil, err
+			}
+			args, labels, err = p.parseCallArgs()
+			if err != nil {
+				return nil, err
+			}
+		}
+		if labels != nil {
+			labels = append([]string{""}, labels...)
+		}
+		return &CallExpr{
+			At: at, Name: "__method." + field.lit, TypeArgs: typeArgs,
+			Args: append([]Expr{base}, args...), ArgLabels: labels,
+		}, nil
+	}
+	if hasTypeArgs {
+		return nil, diagnosticErrorf(at, "generic type arguments require a call or struct literal")
+	}
+	return &FieldAccessExpr{At: at, Base: base, Field: field.lit}, nil
 }
 
 func (p *parser) parseStructLiteral(typeRef TypeRef) (*StructLitExpr, error) {
@@ -924,6 +986,12 @@ func TokenName(tt TokenType) string {
 		return "..."
 	case TokenQuestion:
 		return "?"
+	case TokenOptionalDot:
+		return "?."
+	case TokenCoalesce:
+		return "??"
+	case TokenInterpolation:
+		return "interpolated string"
 	case TokenLBracket:
 		return "["
 	case TokenRBracket:

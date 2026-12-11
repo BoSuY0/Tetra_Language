@@ -1478,6 +1478,10 @@ func qualifyFieldAssignmentPathType(
 	ref frontend.TypeRef,
 	ownerType string,
 ) frontend.TypeRef {
+	if ref.Elem != nil {
+		elem := qualifyFieldAssignmentPathType(*ref.Elem, ownerType)
+		ref.Elem = &elem
+	}
 	if ref.Kind != frontend.TypeRefNamed || ref.Name == "" {
 		return ref
 	}

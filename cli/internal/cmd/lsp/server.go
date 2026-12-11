@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	fmtcmd "tetra_language/cli/internal/cmd/fmt"
 	"tetra_language/compiler"
 	"tetra_language/internal/outputformat"
 	"tetra_language/internal/strictjson"
@@ -1258,7 +1259,7 @@ func lspCompletionKind(kind string) int {
 }
 
 func lspFormattingEdits(text string, uri string) ([]map[string]any, error) {
-	formatted, err := compiler.FormatSource([]byte(text), uri)
+	formatted, err := fmtcmd.FormatSource([]byte(text), uri)
 	if err != nil {
 		return nil, err
 	}

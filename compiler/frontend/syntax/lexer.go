@@ -90,6 +90,9 @@ const (
 	TokenShiftRight
 	TokenRangeInclusive
 	TokenEllipsis
+	TokenOptionalDot
+	TokenCoalesce
+	TokenInterpolation
 )
 
 type token struct {
@@ -97,6 +100,7 @@ type token struct {
 	pos         Position
 	lit         string
 	str         []byte
+	stringParts []stringPart
 	integer     IntegerLiteralV1
 	float       FloatExpr
 	character   rune
@@ -322,6 +326,14 @@ func (l *lexer) nextToken() (token, error) {
 		return token{typ: TokenPercent, pos: pos, lit: "%"}, nil
 	case '?':
 		l.advance()
+		switch l.peek() {
+		case '.':
+			l.advance()
+			return token{typ: TokenOptionalDot, pos: pos, lit: "?."}, nil
+		case '?':
+			l.advance()
+			return token{typ: TokenCoalesce, pos: pos, lit: "??"}, nil
+		}
 		return token{typ: TokenQuestion, pos: pos, lit: "?"}, nil
 	case '>':
 		if l.peekNext() == '>' {

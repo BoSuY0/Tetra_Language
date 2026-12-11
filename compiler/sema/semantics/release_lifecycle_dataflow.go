@@ -908,6 +908,10 @@ func (s *releaseDataflowBoundaryV1) expression(expr frontend.Expr) bool {
 		return s.expression(v.Base) && s.expression(v.Index)
 	case *frontend.FieldAccessExpr:
 		return s.expression(v.Base)
+	case *frontend.ClosureExpr:
+		// Creating a noncapturing callback materializes a function symbol.
+		// The call boundary still checks the callback's effects and ownership.
+		return contextualClosure(v) != nil && len(v.Captures) == 0
 	case *frontend.StructLitExpr:
 		for _, field := range v.Fields {
 			if !s.expression(field.Value) {
@@ -999,7 +1003,7 @@ func (s *releaseDataflowBoundaryV1) expression(expr frontend.Expr) bool {
 		return true
 	default:
 		// Nested and non-direct tries remain outside this proof's unwind CFG.
-		// Closures, await and unknown expression forms are also unsupported.
+		// Managed closures, await and unknown expression forms are unsupported.
 		return false
 	}
 }

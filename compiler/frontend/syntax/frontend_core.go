@@ -15,6 +15,7 @@ type FileAST struct {
 	Src            []byte
 	Module         string
 	InterfaceHash  string
+	Interpolation  Position `json:",omitzero"`
 	Imports        []ImportDecl
 	Capsules       []*CapsuleDecl
 	Enums          []*EnumDecl
@@ -101,6 +102,7 @@ type FuncDecl struct {
 	Public               bool
 	Synthetic            bool
 	Closure              bool
+	ContextualClosure    bool `json:",omitempty"`
 	Async                bool
 	ExtensionOf          string
 	TypeParams           []string
@@ -141,6 +143,7 @@ type ParamDecl struct {
 	Name      string
 	Type      TypeRef
 	Ownership string
+	Default   Expr `json:",omitempty"`
 }
 
 type TypeParamBound struct {

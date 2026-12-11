@@ -28,6 +28,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 		if err := opt.cancellation(); err != nil {
 			return nil, err
 		}
+		if file.Interpolation.Line != 0 && !opt.ExplicitMemoryRuntimeV2 {
+			return nil, fmt.Errorf("%s: string interpolation requires --memory-runtime-v2",
+				frontend.FormatPos(file.Interpolation))
+		}
 		if len(file.GlobalAssembly) != 0 && !freestanding {
 			return nil, fmt.Errorf("%s: global_asm requires a freestanding x86 target", file.Path)
 		}
@@ -73,6 +77,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if err := setScalarLayouts(types, opt); err != nil {
 		return nil, err
 	}
+	installIntRange(types)
 	if err := validateInstalledActorStaticABIV1(types); err != nil {
 		return nil, err
 	}

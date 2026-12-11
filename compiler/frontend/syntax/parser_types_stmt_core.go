@@ -188,10 +188,12 @@ func (p *parser) tryParseTypeArgsBefore(next TokenType) ([]TypeRef, bool, error)
 		return nil, false, nil
 	}
 	savedLexer := *p.l
+	savedPrev := p.prev
 	savedCur := p.cur
 	savedPeek := p.peek
 	restore := func() {
 		*p.l = savedLexer
+		p.prev = savedPrev
 		p.cur = savedCur
 		p.peek = savedPeek
 	}
@@ -369,14 +371,16 @@ func (p *parser) expectPathPart() (token, error) {
 }
 
 func (p *parser) parseParams() ([]ParamDecl, error) {
-	return p.parseFixedParams(false, nil)
+	return p.parseFixedParams(false, nil, false)
 }
 
 // MoveParamOwnership is resolved to a copy or consume when a generic function
 // is instantiated. It is not a physical calling convention.
 const MoveParamOwnership = "move"
 
-func (p *parser) parseFixedParams(variadic bool, moveTypes []string) ([]ParamDecl, error) {
+func (p *parser) parseFixedParams(
+	variadic bool, moveTypes []string, allowDefaults bool,
+) ([]ParamDecl, error) {
 	if p.cur.typ == TokenRParen {
 		return nil, nil
 	}
@@ -417,6 +421,7 @@ func (p *parser) parseFixedParams(variadic bool, moveTypes []string) ([]ParamDec
 				)
 			}
 		}
+		startType := p.cur
 		typeRef, err := p.parseTypeRef()
 		if err != nil {
 			return nil, err
@@ -425,6 +430,25 @@ func (p *parser) parseFixedParams(variadic bool, moveTypes []string) ([]ParamDec
 			!slices.Contains(moveTypes, typeRef.Name)) {
 			return nil, diagnosticErrorf(typeRef.At, "move requires a bare function type parameter")
 		}
+		var defaultValue Expr
+		if p.cur.typ == TokenAssign {
+			if !allowDefaults || ownership == "inout" || nameTok.lit == "self" {
+				return nil, diagnosticErrorf(p.cur.pos, "this parameter cannot have a default")
+			}
+			assign := p.cur
+			if err := p.next(); err != nil {
+				return nil, err
+			}
+			defaultValue, err = p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			if p.formatSurface != nil {
+				p.formatSurface.spans = append(p.formatSurface.spans, formatSpan{
+					kind: formatDefault, first: startType.pos, last: p.prev.pos, pivot: assign.pos,
+				})
+			}
+		}
 		params = append(
 			params,
 			ParamDecl{
@@ -432,6 +456,7 @@ func (p *parser) parseFixedParams(variadic bool, moveTypes []string) ([]ParamDec
 				Name:      nameTok.lit,
 				Type:      typeRef,
 				Ownership: ownership,
+				Default:   defaultValue,
 			},
 		)
 		if p.cur.typ != TokenComma {
@@ -674,13 +699,19 @@ func (p *parser) parseTypeRef() (TypeRef, error) {
 	if err != nil {
 		return TypeRef{}, err
 	}
-	for p.cur.typ == TokenQuestion {
+	for p.cur.typ == TokenQuestion || p.cur.typ == TokenCoalesce && !p.castType {
+		double := p.cur.typ == TokenCoalesce
 		at := p.cur.pos
 		if err := p.next(); err != nil {
 			return TypeRef{}, err
 		}
 		elem := ref
 		ref = TypeRef{At: at, Kind: TypeRefOptional, Elem: &elem}
+		if double {
+			inner := ref
+			at.Col++
+			ref = TypeRef{At: at, Kind: TypeRefOptional, Elem: &inner}
+		}
 	}
 	return ref, nil
 }
@@ -934,10 +965,10 @@ func (p *parser) parseOptionalNamedTypeArgs() ([]TypeRef, error) {
 		return p.parseTypeArgs()
 	}
 	// A less-than operator can follow a cast type without type arguments.
-	current, next, lexer := p.cur, p.peek, *p.l
+	previous, current, next, lexer := p.prev, p.cur, p.peek, *p.l
 	args, err := p.parseTypeArgs()
 	if err != nil {
-		p.cur, p.peek, *p.l = current, next, lexer
+		p.prev, p.cur, p.peek, *p.l = previous, current, next, lexer
 		return nil, nil
 	}
 	return args, nil
@@ -964,7 +995,7 @@ func (p *parser) parseBlock() ([]Stmt, error) {
 	if _, err := p.expect(TokenRBrace); err != nil {
 		return nil, err
 	}
-	return stmts, nil
+	return nestGuardContinuations(stmts), nil
 }
 
 func (p *parser) parseStmt() (Stmt, error) {
@@ -1129,7 +1160,7 @@ func (p *parser) parseStmt() (Stmt, error) {
 			if _, err := p.expect(TokenAssign); err != nil {
 				return nil, err
 			}
-			value, err := p.parseIfLetValue()
+			value, err := p.parseConditionExpr()
 			if err != nil {
 				return nil, err
 			}
@@ -1197,6 +1228,9 @@ func (p *parser) parseStmt() (Stmt, error) {
 		}
 		return &ExprStmt{At: pos, Expr: expr}, nil
 	case TokenIdent:
+		if p.cur.lit == "guard" && p.peek.typ == TokenLet {
+			return p.parseGuard()
+		}
 		if p.cur.lit == "drop" && p.peek.typ == TokenLParen {
 			return p.parseDropStmt()
 		}
@@ -1213,75 +1247,19 @@ func (p *parser) parseStmt() (Stmt, error) {
 			return p.parseIslandStmt()
 		}
 		pos := p.cur.pos
-		parts, err := p.parsePathPartsWithFields(true)
+		expr, err := p.parsePrimary()
 		if err != nil {
 			return nil, err
 		}
-		typeArgs, _, err := p.tryParseCallTypeArgs()
-		if err != nil {
-			return nil, err
-		}
-		if p.cur.typ == TokenLParen {
-			name := strings.Join(parts, ".")
-			if err := p.next(); err != nil {
+		switch expr.(type) {
+		case *CallExpr, *StructLitExpr, *MatchExpr:
+			if p.cur.typ == TokenAssign {
+				return nil, diagnosticErrorf(pos, "cannot assign to this expression")
+			}
+			if err := p.consumeOptionalSemicolon(); err != nil {
 				return nil, err
 			}
-			if p.cur.typ == TokenIdent && p.peek.typ == TokenColon {
-				if !isFunctionLikeCallee(parts) {
-					typeRef := TypeRef{
-						At:       pos,
-						Kind:     TypeRefNamed,
-						Name:     name,
-						TypeArgs: typeArgs,
-					}
-					lit, err := p.parseStructCallLiteral(typeRef)
-					if err != nil {
-						return nil, err
-					}
-					if p.cur.typ == TokenAssign {
-						return nil, diagnosticErrorf(
-							pos,
-							"cannot assign to struct literal",
-						)
-					}
-					if err := p.consumeOptionalSemicolon(); err != nil {
-						return nil, err
-					}
-					return &ExprStmt{At: pos, Expr: lit}, nil
-				}
-			}
-			args, labels, err := p.parseCallArgs()
-			if err != nil {
-				return nil, err
-			}
-			callExpr := &CallExpr{
-				At:        pos,
-				Name:      name,
-				TypeArgs:  typeArgs,
-				Args:      args,
-				ArgLabels: labels,
-			}
-			if p.cur.typ != TokenAssign {
-				if err := p.consumeOptionalSemicolon(); err != nil {
-					return nil, err
-				}
-				return &ExprStmt{At: pos, Expr: callExpr}, nil
-			}
-			return nil, diagnosticErrorf(pos, "cannot assign to function call")
-		}
-		expr := buildFieldAccess(parts, pos)
-		for p.cur.typ == TokenLBracket {
-			if err := p.next(); err != nil {
-				return nil, err
-			}
-			index, err := p.parseExpr()
-			if err != nil {
-				return nil, err
-			}
-			if _, err := p.expect(TokenRBracket); err != nil {
-				return nil, err
-			}
-			expr = &IndexExpr{At: pos, Base: expr, Index: index}
+			return &ExprStmt{At: pos, Expr: expr}, nil
 		}
 		op, opPos, err := p.parseAssignmentOp()
 		if err != nil {

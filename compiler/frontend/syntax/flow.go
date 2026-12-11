@@ -150,7 +150,9 @@ func bridgeFlowSyntax(
 			content = strings.TrimLeft(line, " \t")
 		}
 		content = flowRewriteLine(content, opts)
-		if !literalOpens[lineNo] && strings.HasSuffix(content, ":") {
+		if inline, ok := inlineGuardBlock(content); ok && !literalOpens[lineNo] {
+			content = inline
+		} else if !literalOpens[lineNo] && strings.HasSuffix(content, ":") {
 			header := strings.TrimSpace(strings.TrimSuffix(content, ":"))
 			content = flowRewriteBlockHeader(header, opts) + " {"
 			kind := flowBlockKind(header)

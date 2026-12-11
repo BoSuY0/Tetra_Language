@@ -10,6 +10,7 @@ import (
 	"strings"
 	"tetra_language/cli/internal/cmd/diagnostic"
 	"tetra_language/compiler"
+	"tetra_language/compiler/frontend/syntax"
 )
 
 func Run(args []string, stdout io.Writer, stderr io.Writer) int {
@@ -56,7 +57,7 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 			diagnostic.Write(stderr, *diagnostics, err)
 			return 1
 		}
-		formatted, err := compiler.FormatSource(raw, path)
+		formatted, err := FormatSource(raw, path)
 		if err != nil {
 			diagnostic.Write(stderr, *diagnostics, err)
 			return 1
@@ -96,6 +97,10 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func FormatSource(src []byte, filename string) ([]byte, error) {
+	return frontend.FormatWithErgonomics(src, filename, compiler.FormatSource)
 }
 
 func firstFormatterDiffPosition(raw []byte, formatted []byte) (int, int) {
