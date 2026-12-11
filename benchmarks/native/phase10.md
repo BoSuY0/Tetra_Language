@@ -272,3 +272,27 @@ Peak RSS was 42.3% lower than Rust for ECS (18.98 vs. 32.92 MiB) and
 latency was 22.2 µs for Tetra and 17.5 µs for Rust. The async workload was
 not repeated. All 25 focused Go packages, seven selected driver tests, and
 all 70 Linux x64 smoke tests passed. JSON and HTTP rejected invalid input.
+
+## Bounds-check experiments on CPU 2
+
+A runtime guard let the portable verifier prove eight access sites in the
+bidirectional sort scan. At 1,500 repeats, the version cut retired
+instructions from 14.11 to 10.75 billion and branches from 3.29 to 2.04
+billion. Digests matched. Median throughput fell 6.05% over three pairs.
+Moving the checked fallback after the return reduced throughput by 7.85%
+against the unchanged compiler in another paired run.
+
+Separate 1,700-repeat runs measured these counters. All three digests matched.
+
+| Build | CPU seconds | Front-end slots (billions) | Fetch latency slots (billions) |
+| --- | ---: | ---: | ---: |
+| Tetra `9d52667b3` | 2.518 | 35.31 | 16.35 |
+| Tetra with the guarded scan copy | 2.672 | 41.35 | 21.19 |
+| Clang `-O3` | 2.189 | 29.76 | 17.91 |
+
+The guarded copy increased fetch latency slots despite removing work. A
+guard before the counted SipHash prefix proved two access sites across the
+whole loop. It changed median throughput by +0.48%; removing the repeated
+length loads as well changed it by +0.01% against the unchanged compiler.
+Neither optimization is in the compiler. The next sort test should use an
+in-place bounds proof so it can remove checks without copying the scan.
