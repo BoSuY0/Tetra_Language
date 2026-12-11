@@ -26,11 +26,11 @@
   },
   "generator": {
     "path": "cmd/gentextweb/main.go",
-    "sha256": "9feccac99ea274209ed557ff6bda5d770634b099fd5c687a49fd2f66d19d6b62"
+    "sha256": "f70603e31aae0b57abf01fad173d3227b1ae1dfb0e38644a687a726c727dce05"
   },
   "bridge": {
     "path": "../../../packages/tetra-surface/web/native/surface_v2_text_web.c",
-    "sha256": "b6d17579ef2c3ce55caad7356576fe1f7f6cdad62e40d13a90a514e7cf0319eb"
+    "sha256": "b793301f17e21a9b3b37735bca3946e2b3f478860ee0b46752640b857d6ac245"
   },
   "font_manifest": {
     "path": "../../../assets/surface/fonts/manifest.json",
@@ -46,7 +46,7 @@
   },
   "artifact": {
     "path": "../../../packages/tetra-surface/web/surface_v2_text_web.wasm",
-    "sha256": "a31064a6644a5cce6fbf78b2850b362e18aa63dc13c8390c297f39ad552c3089"
+    "sha256": "67e1b46874d106c88c09f37d603cf123842311f4c9be61a73fcc3ddb708fd888"
   },
   "dependencies": [
     {

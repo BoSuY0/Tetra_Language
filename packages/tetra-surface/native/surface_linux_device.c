@@ -284,7 +284,7 @@ static bool create_device(SurfaceLinux *h) {
     return vkCreateSampler(h->device, &sampler, NULL, &h->linear) == VK_SUCCESS;
 }
 
-static int pixels(int logical, int scale) { return (logical * scale + 119) / 120; }
+static int pixels(int logical, int scale) { return (logical * scale + 60) / 120; }
 
 static int window_width(const SurfaceWindow *w) {
     return w->pixel_width ? w->pixel_width : pixels(w->width, w->scale);
@@ -496,12 +496,17 @@ void surface_linux_close(SurfaceLinux *h) {
 void surface_linux_info(SurfaceLinux *h, int32_t *out) {
     SurfaceWindow *w = &h->window;
     uint64_t time = surface_linux_now(), budget = h->heap_bytes;
+    int width = window_width(w), height = window_height(w);
+    if (h->chain && h->requested_width == width && h->requested_height == height) {
+        width = (int)h->extent.width;
+        height = (int)h->extent.height;
+    }
     int32_t info[SURFACE_INFO_WORDS] = {
         w->backend,
         w->width,
         w->height,
-        window_width(w),
-        window_height(w),
+        width,
+        height,
         w->scale,
         w->refresh,
         (int32_t)(uint32_t)time,

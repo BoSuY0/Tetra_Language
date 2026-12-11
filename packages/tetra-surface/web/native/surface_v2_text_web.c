@@ -472,7 +472,7 @@ int32_t __tetra_surface_v2_raster_glyph(
 
     FT_Face face = registered->ft_face;
     if (FT_Set_Char_Size(face, 0, size_26_6, 72, 72) != 0 ||
-        FT_Load_Glyph(face, (FT_UInt)glyph_id, FT_LOAD_DEFAULT | FT_LOAD_TARGET_NORMAL) != 0 ||
+        FT_Load_Glyph(face, (FT_UInt)glyph_id, FT_LOAD_TARGET_LIGHT) != 0 ||
         FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0) {
         return TETRA_SURFACE_V2_TEXT_BACKEND_FAILURE;
     }

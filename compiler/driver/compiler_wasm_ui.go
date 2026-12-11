@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -428,11 +429,16 @@ func buildWASM32WEBWithStatsOpt(
 
 	loader := wasm32_web.LoaderModule(filepath.Base(outputPath))
 	var surfacePage []byte
-	if checked.SurfaceApp != nil {
+	hasFrameLoop := wasm32_web.HasSurfaceFrameLoop(obj)
+	if checked.SurfaceApp != nil || hasFrameLoop {
 		surfacePage = wasm32_web.SurfaceHTMLPage(
 			filepath.Base(outputPath),
 			filepath.Base(wasmWebLoaderPath(outputPath)),
 		)
+	}
+	pagePath := wasmWebSurfacePagePath(outputPath)
+	if hasFrameLoop {
+		pagePath = surfaceLaunchPagePath(outputPath, surfacePage)
 	}
 	if err := emitUIArtifacts(outputPath, tgt.Triple, checked); err != nil {
 		return nil, err
@@ -448,17 +454,18 @@ func buildWASM32WEBWithStatsOpt(
 		return nil, err
 	}
 	if err := publishWASMWebArtifactSetWithRename(wasmWebArtifactSet{
-		OutputPath:     outputPath,
-		App:            wasmBytes,
-		Loader:         loader,
-		TextRuntime:    textRuntime,
-		HasTextRuntime: surfaceV2SupportRuntimeUsed,
-		SurfacePage:    surfacePage,
-		HasSurfacePage: checked.SurfaceApp != nil,
-		StateSlots:     stats.SurfaceStateSlots,
-		StateSchema:    stats.SurfaceStateSchemaSHA256,
-		ActionCount:    stats.SurfaceActionCount,
-		ActionSchema:   stats.SurfaceActionSchemaSHA256,
+		OutputPath:      outputPath,
+		App:             wasmBytes,
+		Loader:          loader,
+		TextRuntime:     textRuntime,
+		HasTextRuntime:  surfaceV2SupportRuntimeUsed,
+		SurfacePage:     surfacePage,
+		SurfacePagePath: pagePath,
+		HasSurfacePage:  len(surfacePage) > 0,
+		StateSlots:      stats.SurfaceStateSlots,
+		StateSchema:     stats.SurfaceStateSchemaSHA256,
+		ActionCount:     stats.SurfaceActionCount,
+		ActionSchema:    stats.SurfaceActionSchemaSHA256,
 	}, os.Rename); err != nil {
 		return nil, err
 	}
@@ -473,17 +480,18 @@ func wasmWebLoaderPath(outputPath string) string {
 const wasmWebGenerationManifestSchema = "tetra.wasm-web-generation.v1"
 
 type wasmWebArtifactSet struct {
-	OutputPath     string
-	App            []byte
-	Loader         []byte
-	TextRuntime    []byte
-	HasTextRuntime bool
-	SurfacePage    []byte
-	HasSurfacePage bool
-	StateSlots     int
-	StateSchema    string
-	ActionCount    int
-	ActionSchema   string
+	OutputPath      string
+	App             []byte
+	Loader          []byte
+	TextRuntime     []byte
+	HasTextRuntime  bool
+	SurfacePage     []byte
+	SurfacePagePath string
+	HasSurfacePage  bool
+	StateSlots      int
+	StateSchema     string
+	ActionCount     int
+	ActionSchema    string
 }
 
 type wasmWebGenerationArtifact struct {
@@ -511,6 +519,30 @@ func wasmWebGenerationManifestPath(outputPath string) string {
 
 func wasmWebSurfacePagePath(outputPath string) string {
 	return uiArtifactBasePath(outputPath) + ".surface.html"
+}
+
+// Use index.html in a dedicated output folder without replacing a hand-written entry page.
+func surfaceLaunchPagePath(outputPath string, page []byte) string {
+	index := filepath.Join(filepath.Dir(outputPath), "index.html")
+	if filepath.Clean(outputPath) != index {
+		info, err := os.Lstat(index)
+		if os.IsNotExist(err) {
+			return index
+		}
+		if err == nil && info.Mode().IsRegular() && info.Size() == int64(len(page)) {
+			if content, err := os.ReadFile(index); err == nil && bytes.Equal(content, page) {
+				return index
+			}
+		}
+	}
+	return wasmWebSurfacePagePath(outputPath)
+}
+
+func (set wasmWebArtifactSet) pagePath() string {
+	if set.SurfacePagePath != "" {
+		return set.SurfacePagePath
+	}
+	return wasmWebSurfacePagePath(set.OutputPath)
 }
 
 func wasmWebArtifactDigest(raw []byte) string {
@@ -558,7 +590,7 @@ func buildWASMWebGenerationManifest(set wasmWebArtifactSet) ([]byte, error) {
 	}
 	if set.HasSurfacePage {
 		artifact := wasmWebGenerationArtifact{
-			File:   filepath.Base(wasmWebSurfacePagePath(set.OutputPath)),
+			File:   filepath.Base(set.pagePath()),
 			SHA256: wasmWebArtifactDigest(set.SurfacePage),
 			Bytes:  len(set.SurfacePage),
 		}
@@ -627,7 +659,7 @@ func publishWASMWebArtifactSetWithRename(
 		},
 		{path: wasmWebLoaderPath(set.OutputPath), raw: set.Loader, mode: 0o644, present: true},
 		{
-			path:    wasmWebSurfacePagePath(set.OutputPath),
+			path:    set.pagePath(),
 			raw:     set.SurfacePage,
 			mode:    0o644,
 			present: set.HasSurfacePage,

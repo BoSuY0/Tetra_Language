@@ -39,6 +39,8 @@ struct Controls:
 
 struct Blocks:
     split: f64
+    width: f64
+    list_height: Int
     accordion: Bool
     group: Int
     underline: motion.Spring
@@ -74,7 +76,16 @@ struct Optics:
     rim: f64
     corner: f64
 
+struct WorkArea:
+    window_width: f64
+    width: f64
+    height: f64
+    x: f64
+    y: f64
+    stacked: Bool
+
 struct Studio:
+    area: WorkArea
     tab: Int
     theme: Int
     reduced: Bool
@@ -93,8 +104,8 @@ struct Studio:
     line: editor.Editor
     source: editor.Editor
 
-const WIDTH: Int = 920
-const HEIGHT: Int = 584
+const START_WIDTH: Int = 920
+const START_HEIGHT: Int = 584
 const TAB: Int = 10
 const THEME: Int = 20
 const REDUCED: Int = 23
@@ -161,6 +172,7 @@ func start() -> Studio:
     let shape = morph_target(0)
     let shared = shared_target(false)
     return Studio(
+        area: work_area(START_WIDTH, START_HEIGHT),
         tab: 0,
         theme: ui.DARK,
         reduced: false,
@@ -198,6 +210,8 @@ func start() -> Studio:
         ),
         blocks: Blocks(
             split: 408.0,
+            width: START_WIDTH as f64,
+            list_height: LIST_HEIGHT,
             accordion: true,
             group: 0,
             underline: motion.spring(0.0, 0.0),
@@ -258,9 +272,11 @@ func run(
 ) -> Int
 uses alloc, io, link, mem, surface:
     var window = host.attach(work)
-    if host.open(window, "Tetra Studio", WIDTH, HEIGHT) <= 0:
+    if host.open(window, "Tetra Studio", START_WIDTH, START_HEIGHT) <= 0:
         return 1
-    var canvas = ui.attach(vertices, regions, WIDTH, HEIGHT)
+    let view = host.view(window)
+    var canvas = ui.attach(vertices, regions, view.width, view.height)
+    draw.viewport(canvas.batch, view)
     var comp = compositor.open(window, canvas.batch)
     if comp.handle <= 0:
         host.close(window)
@@ -302,6 +318,14 @@ uses alloc, io, link, mem, surface:
     let view = host.view(window)
     if view.closed:
         return -1
+    let resized = compositor.resize(comp, window, canvas.batch, view)
+    if resized == host.RETRY:
+        host.poll(window, 5)
+        return 0
+    if resized != host.OK:
+        return 2
+    if relayout(s, view):
+        focus_ime(s, window, canvas.focus, line, source)
     if s.started_at == 0u64:
         s.started_at = view.now_ns
         s.previous_at = view.now_ns
@@ -324,7 +348,7 @@ uses alloc, io, link, mem, surface:
         return -1
     if polled < host.OK:
         return 4
-    if !events(s, canvas, window, view, line, source):
+    if !events(s, canvas, window, line, source):
         return -1
     return 0
 

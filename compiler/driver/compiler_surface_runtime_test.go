@@ -1369,6 +1369,29 @@ console.log("surface-v2-web-no-text-ok");
 	}
 }
 
+func TestSurfaceLaunchPagePathPreservesHandWrittenEntry(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	output := filepath.Join(dir, "studio.wasm")
+	index := filepath.Join(dir, "index.html")
+	generated := []byte("<title>Generated</title>")
+	if got := surfaceLaunchPagePath(output, generated); got != index {
+		t.Fatalf("new entry = %s, want %s", got, index)
+	}
+	if err := os.WriteFile(index, generated, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := surfaceLaunchPagePath(output, generated); got != index {
+		t.Fatalf("generated entry = %s, want %s", got, index)
+	}
+	if err := os.WriteFile(index, []byte("<title>Other page</title>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := surfaceLaunchPagePath(output, generated); got != wasmWebSurfacePagePath(output) {
+		t.Fatalf("fallback entry = %s", got)
+	}
+}
+
 func TestWASMWebArtifactSetRollbackKeepsPreviousCompleteGeneration(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

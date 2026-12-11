@@ -4,6 +4,7 @@
 #include <X11/Xcursor/Xcursor.h>
 #include <X11/XKBlib.h>
 #include <X11/Xlib-xcb.h>
+#include <X11/Xresource.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/XInput2.h>
 #include <X11/extensions/Xrandr.h>
@@ -65,6 +66,30 @@ static int pixel_to_logical(XWindow *x, int pixels) {
 static int32_t coordinates(XWindow *x, double pixels) {
     double logical = pixels * 30720.0 / x->scale;
     return logical >= INT32_MAX ? INT32_MAX : logical <= INT32_MIN ? INT32_MIN : (int32_t)logical;
+}
+
+static int dpi_scale(const char *dpi) {
+    double ratio = dpi ? strtod(dpi, NULL) / 96.0 : 1.0;
+    return ratio >= 0.5 && ratio <= 8.0 ? (int)(ratio * 120.0 + 0.5) : 120;
+}
+
+static void update_dpi(XWindow *x) {
+    Atom type;
+    int format;
+    unsigned long count, remaining;
+    unsigned char *data = NULL;
+    if (XGetWindowProperty(x->display, x->root, XA_RESOURCE_MANAGER, 0, 65536, False,
+                           XA_STRING, &type, &format, &count, &remaining, &data) == Success &&
+        !remaining) {
+        XrmDatabase db = data && type == XA_STRING && format == 8 && count
+                             ? XrmGetStringDatabase((const char *)data) : NULL;
+        XrmValue value;
+        char *kind;
+        x->scale = dpi_scale(db && XrmGetResource(db, "Xft.dpi", "Xft.Dpi", &kind, &value)
+                                 ? value.addr : NULL);
+        if (db) XrmDestroyDatabase(db);
+    }
+    if (data) XFree(data);
 }
 
 static int x11_refresh(XWindow *x) {
@@ -580,7 +605,10 @@ static void handle_event(SurfaceWindow *w, XEvent *event) {
         }
         break;
     case PropertyNotify:
-        if (x->incremental && event->xproperty.window == x->window &&
+        if (event->xproperty.window == x->root && event->xproperty.atom == XA_RESOURCE_MANAGER) {
+            update_dpi(x);
+            x11_resize(w);
+        } else if (x->incremental && event->xproperty.window == x->window &&
             event->xproperty.atom == x->receive && event->xproperty.state == PropertyNewValue)
             selection_read(w, false);
         else
@@ -789,14 +817,9 @@ bool surface_x11_window(SurfaceWindow *w, const char *title) {
     x->xcb = XGetXCBConnection(x->display);
     if (!x->xcb) return false;
     x->root = DefaultRootWindow(x->display);
-    x->scale = 120;
-    const char *dpi = XGetDefault(x->display, "Xft", "dpi");
-    if (dpi) {
-        double ratio = strtod(dpi, NULL) / 96.0;
-        if (ratio >= 0.5 && ratio <= 8.0) x->scale = (int)(ratio * 120.0 + 0.5);
-    }
-    x->pixel_width = (w->width * x->scale + 119) / 120;
-    x->pixel_height = (w->height * x->scale + 119) / 120;
+    x->scale = dpi_scale(XGetDefault(x->display, "Xft", "dpi"));
+    x->pixel_width = (w->width * x->scale + 60) / 120;
+    x->pixel_height = (w->height * x->scale + 60) / 120;
     if (x->pixel_width > 65535 || x->pixel_height > 65535) return false;
     x->window = XCreateSimpleWindow(x->display, x->root, 0, 0, (unsigned)x->pixel_width,
                                     (unsigned)x->pixel_height, 0, 0, 0);
@@ -857,6 +880,7 @@ bool surface_x11_window(SurfaceWindow *w, const char *title) {
                   LeaveWindowMask | KeyPressMask | KeyReleaseMask;
     if (!x->smooth) events |= ButtonPressMask | ButtonReleaseMask | PointerMotionMask;
     XSelectInput(x->display, x->window, events | im_mask);
+    XSelectInput(x->display, x->root, PropertyChangeMask);
     int rr_error;
     if (XRRQueryExtension(x->display, &x->randr, &rr_error))
         XRRSelectInput(x->display, x->root, RRScreenChangeNotifyMask | RRCrtcChangeNotifyMask);

@@ -1,13 +1,19 @@
-// A bounded, clipped batch of solid shapes and shaped glyphs. Coordinates are pixels.
+// A bounded, clipped batch. Layout uses logical units; the shader uses physical pixels.
 module lib.engine.draw_batch
 
 import lib.engine.geometry as geom
 import lib.engine.host as host
+import lib.core.math.real as real
 
 pub struct Batch:
     pub clip: geom.Rect
     pub width: Int
     pub height: Int
+    pub pixel_width: Int
+    pub pixel_height: Int
+    pub scale: f64
+    pub origin_x: f64
+    pub origin_y: f64
     pub atlas: Int
     pub body: Int
     pub title: Int
@@ -31,8 +37,8 @@ struct Quad:
     radius: f64
     textured: Bool
 
-pub const ATLAS_WIDTH: Int = 512
-pub const ATLAS_HEIGHT: Int = 256
+pub const ATLAS_WIDTH: Int = 1024
+pub const ATLAS_HEIGHT: Int = 1024
 pub const CAPACITY: Int = 1200
 pub const STRIDE: Int = 48
 pub const VERTICES: Int = CAPACITY * 6
@@ -55,6 +61,11 @@ uses mem:
             clip: geom.rect(0.0, 0.0, width as f64, height as f64),
             width: width,
             height: height,
+            pixel_width: width,
+            pixel_height: height,
+            scale: 1.0,
+            origin_x: 0.0,
+            origin_y: 0.0,
             atlas: -1,
             body: -1,
             title: -1,
@@ -68,9 +79,28 @@ uses mem:
 pub func reset(batch: inout Batch) -> void
 uses mem:
     batch.used = 0
+    batch.origin_x = 0.0
+    batch.origin_y = 0.0
     batch.clip = geom.rect(0.0, 0.0, batch.width as f64, batch.height as f64)
     unsafe:
         batch.overflow = batch.data as usize == 0usize
+
+pub func viewport(batch: inout Batch, view: host.View) -> void
+uses mem:
+    batch.width = view.width
+    batch.height = view.height
+    batch.pixel_width = view.pixel_width
+    batch.pixel_height = view.pixel_height
+    batch.scale = view.scale
+    reset(batch)
+
+// Move the local coordinate origin without moving the clip on screen.
+pub func translate(batch: inout Batch, x: f64, y: f64) -> void
+uses mem:
+    batch.origin_x += x
+    batch.origin_y += y
+    batch.clip.x -= x
+    batch.clip.y -= y
 
 func ink(color: u32, shift: Int) -> f32:
     return (color >> shift as u32 & 255u32) as f32 / 255.0f32
@@ -78,18 +108,22 @@ func ink(color: u32, shift: Int) -> f32:
 func vertex(batch: borrow Batch, index: Int, point: Point, quad: Quad) -> void:
     unsafe:
         var p = batch.data.offset((12 * index) as isize)
-        p.write((2.0 * point.x / batch.width as f64 - 1.0) as f32)
-        __method.write(p.offset(1isize), (2.0 * point.y / batch.height as f64 - 1.0) as f32)
+        let x = (point.x + batch.origin_x) * batch.scale
+        let y = (point.y + batch.origin_y) * batch.scale
+        p.write((2.0 * x / batch.pixel_width as f64 - 1.0) as f32)
+        __method.write(p.offset(1isize), (2.0 * y / batch.pixel_height as f64 - 1.0) as f32)
         __method.write(p.offset(2isize), point.u as f32)
         __method.write(p.offset(3isize), point.v as f32)
         __method.write(p.offset(4isize), ink(quad.rgba, 24))
         __method.write(p.offset(5isize), ink(quad.rgba, 16))
         __method.write(p.offset(6isize), ink(quad.rgba, 8))
         __method.write(p.offset(7isize), ink(quad.rgba, 0))
-        __method.write(p.offset(8isize), quad.shape.x as f32)
-        __method.write(p.offset(9isize), quad.shape.y as f32)
-        __method.write(p.offset(10isize), quad.shape.width as f32)
-        __method.write(p.offset(11isize), quad.shape.height as f32)
+        let sx = (quad.shape.x + batch.origin_x) * batch.scale
+        let sy = (quad.shape.y + batch.origin_y) * batch.scale
+        __method.write(p.offset(8isize), sx as f32)
+        __method.write(p.offset(9isize), sy as f32)
+        __method.write(p.offset(10isize), (quad.shape.width * batch.scale) as f32)
+        __method.write(p.offset(11isize), (quad.shape.height * batch.scale) as f32)
 
 pub func intersect(a: geom.Rect, b: geom.Rect) -> geom.Rect:
     let x = geom.max(a.x, b.x)
@@ -109,7 +143,7 @@ uses mem:
     if batch.overflow || batch.used == CAPACITY:
         batch.overflow = true
         return
-    var u0 = -1.0 - quad.radius
+    var u0 = -1.0 - quad.radius * batch.scale
     var v0 = -1.0
     var u1 = u0
     var v1 = v0
@@ -133,8 +167,16 @@ uses mem:
 
 pub func fill(batch: inout Batch, box: geom.Rect, rgba: u32, radius: f64 = 0.0) -> void
 uses mem:
+    if box.width <= 0.0 || box.height <= 0.0:
+        return
     let round = geom.min(geom.min(box.width, box.height) * 0.5, geom.max(0.0, radius))
-    emit(batch, Quad(bounds: box, shape: box, uv: box, rgba: rgba, radius: round, textured: false))
+    // Rasterize the half-pixel AA fringe outside the logical shape as well as its interior.
+    let aa = 0.5 / batch.scale
+    let bounds = geom.rect(box.x - aa, box.y - aa, box.width + 2.0 * aa, box.height + 2.0 * aa)
+    emit(
+        batch,
+        Quad(bounds: bounds, shape: box, uv: box, rgba: rgba, radius: round, textured: false)
+    )
 
 pub func write(batch: inout Batch, renderer: inout host.Host, graph: Int, pass: Int) -> Int
 // The executor draws a fixed vertex count. Clear only stale positions.
@@ -176,7 +218,7 @@ fn batch_pixel(
         let center = box.xy + box.zw * 0.5
         let p = abs(position.xy - center) - box.zw * 0.5 + radius
         let edge = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - radius
-        let alpha = color.a * (1.0 - smoothstep(-0.75, 0.0, edge))
+        let alpha = color.a * (1.0 - smoothstep(-0.5, 0.5, edge))
         return vec4(color.rgb * alpha, alpha)
     }
 }

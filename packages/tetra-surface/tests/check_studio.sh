@@ -7,25 +7,32 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 check="$root/packages/tetra-surface/tests/check_studio.sh"
 
 drive() {
-    local work="$1" binary="$2" app
+    local work="$1" binary="$2" app stream event ready=0
     check_work="$work"
     exec >"$work/drive.log" 2>&1
     trap 'finish "$?"' EXIT
-    env -u DISPLAY "$work/probe" run 35840 "$binary" >"$work/app.log" 2>&1 &
+    trap 'printf "Studio check at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
+    export DISPLAY="$STUDIO_TEST_DISPLAY"
+    "$work/probe" resize 920 584
+    exec {stream}< <(niri msg --json event-stream 2>"$work/events.log")
+    # Wait for the initial event so the client cannot open before we subscribe.
+    IFS= read -r -t 5 -u "$stream" event
+    env -u DISPLAY "$work/probe" run 40960 "$binary" >"$work/app.log" 2>&1 &
     app=$!
     check_app="$app"
-    local event ready=0
-    while IFS= read -r -t 8 event; do
+    while IFS= read -r -t 8 -u "$stream" event; do
         if [[ "$event" == *'"Tetra Studio"'* ]]; then ready=1; break; fi
-    done < <(niri msg --json event-stream 2>/dev/null)
+    done
+    exec {stream}<&-
     if (( ! ready )); then
+        printf 'Tetra Studio did not open a window.\n' >&2
+        niri msg --json windows >&2 || true
         cat "$work/app.log" >&2
         return 1
     fi
 
-    export DISPLAY="$STUDIO_TEST_DISPLAY"
     snapshot() {
-        timeout 5 grim -s 1 -t ppm "$work/$1.ppm"
+        timeout 5 grim -t ppm "$work/$1.ppm"
     }
     click() { "$work/probe" click "$1" "$2" "${3:-1}"; }
     key() { "$work/probe" key "$@"; }
@@ -64,6 +71,7 @@ drive() {
 
     # Verify the first swapchain image, button state, and all three palettes.
     golden controls 60 256 b6aaff
+    test "$("$work/probe" size "$work/controls.ppm")" = 920x584
     pixel controls 523 508 1c1e2d
     click 716 106
     golden light 910 566 f1eff7
@@ -125,6 +133,19 @@ drive() {
     click 853 268
     drag 268 333 137 348
     changed glass moved_glass 398 322 18
+
+    local output
+    output="$(niri msg --json outputs | python3 -c 'import json,sys; print(*json.load(sys.stdin))')"
+    "$work/probe" resize 1175 750
+    niri msg output "$output" scale 1.25
+    # The compositor has 940 × 600 logical units and 1175 × 750 physical pixels.
+    golden hidpi 1162 732 131520
+    test "$("$work/probe" size "$work/hidpi.ppm")" = 1175x750
+    click 94 132
+    golden hidpi_controls 94 158 b6aaff
+    "$work/probe" ink "$work/hidpi_controls.ppm" 100 28 218 29
+    click 72 527
+    golden hidpi_slider 614 611 3b3d55
 
     niri msg action close-window
     wait "$app"
@@ -192,4 +213,4 @@ if (( status != 0 )) || [[ ! -f "$work/result" || "$(cat "$work/result")" != 0 ]
     exit 1
 fi
 cat "$work/app.log"
-printf 'Passed: nested Wayland/Vulkan, four tab goldens, pointer and clipboard input.\n'
+printf 'Passed: nested Wayland/Vulkan, fractional resize, four tabs, pointer and clipboard input.\n'

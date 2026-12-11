@@ -84,6 +84,26 @@ static void test_input(SurfaceWindow *w, Display *peer) {
     assert(seen == 31u);
 }
 
+static void test_scale_change(SurfaceWindow *w, Display *peer) {
+    const uint8_t resource[] = "Xft.dpi: 144\n";
+    XChangeProperty(peer, DefaultRootWindow(peer), XA_RESOURCE_MANAGER, XA_STRING, 8,
+                    PropModeReplace, resource, (int)sizeof(resource) - 1);
+    sync_peer(peer);
+    for (int i = 0; i < 100; i++) {
+        assert(w->ops->poll(w, 10) == SURFACE_OK);
+        int32_t words[SURFACE_EVENT_WORDS];
+        uint8_t text[128];
+        while (surface_window_next(w, words, text, sizeof(text)) == SURFACE_OK) {
+            if (words[0] == SURFACE_RESIZE && words[3] == 180) {
+                assert(w->pixel_width == 260 && w->pixel_height == 150);
+                assert(w->width == 173 && w->height == 100);
+                return;
+            }
+        }
+    }
+    assert(!"X11 did not report the DPI change");
+}
+
 static void test_copy(SurfaceWindow *w, Display *peer, Window owner, Atom clip, Atom utf8,
                       Atom incr, Atom storage) {
     enum { LENGTH = 96 * 1024 };
@@ -192,6 +212,7 @@ int main(void) {
     Display *peer = XOpenDisplay(NULL);
     assert(peer);
     test_input(&window, peer);
+    test_scale_change(&window, peer);
     Window owner = XCreateSimpleWindow(peer, DefaultRootWindow(peer), 0, 0, 1, 1, 0, 0, 0);
     test_copy(&window, peer, owner, XInternAtom(peer, "CLIPBOARD", False),
               XInternAtom(peer, "UTF8_STRING", False), XInternAtom(peer, "INCR", False),

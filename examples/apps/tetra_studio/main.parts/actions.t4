@@ -4,6 +4,7 @@ func choose_tab(s: inout Studio, canvas: inout ui.Canvas, tab: Int) -> void
 uses mem:
     if tab != s.tab:
         s.tab = tab
+        s.area.y = 0.0
         s.controls.select_open = false
         s.blocks.menu = false
         s.blocks.modal = false
@@ -15,8 +16,9 @@ uses mem:
 func show_menu(s: inout Studio, canvas: inout ui.Canvas, x: f64, y: f64) -> void
 uses mem:
     s.blocks.menu = true
-    s.blocks.menu_x = real.clamp_f64(x, 30.0, 716.0)
-    s.blocks.menu_y = real.clamp_f64(y, 208.0, 409.0)
+    s.blocks.menu_x = real.clamp_f64(x, 0.0, geom.max(0.0, s.area.window_width - 204.0))
+    let top = body_top(s.area)
+    s.blocks.menu_y = real.clamp_f64(y, top, geom.max(top, body_bottom(s.area) - 131.0))
     canvas.focus = MENU_START
 
 func activate(s: inout Studio, canvas: inout ui.Canvas, id: Int, y: f64) -> void
@@ -102,7 +104,7 @@ uses mem:
         let box = ui.bounds(canvas, id)
         show_menu(s, canvas, box.x, box.y - 118.0)
     else if id == LIST:
-        let dy = y - LIST_TOP as f64 + s.blocks.scroll.offset
+        let dy = y - body_y(s.area) - LIST_TOP as f64 + s.blocks.scroll.offset
         let index = (dy / s.blocks.content.height as f64) as Int
         if index >= 0 && index < s.blocks.content.count:
             s.blocks.selected = index
@@ -188,10 +190,12 @@ uses mem:
     let id = s.pointer.drag
     let x = s.pointer.x
     let y = s.pointer.y
+    let local_x = x + s.area.x
+    let local_y = y - body_y(s.area)
     if is_slider(id):
         set_slider(s, id, ui.fraction(ui.bounds(canvas, id), x))
     else if id == SPLIT:
-        s.blocks.split = real.clamp_f64(x, 301.0, 536.0)
+        s.blocks.split = split_at(s.blocks, local_x)
     else if id == LIST:
         let maximum = scroll_max(s.blocks)
         let offset = s.blocks.scroll.offset + y_before - y
@@ -205,17 +209,27 @@ uses mem:
                 s.blocks.scroll.velocity = speed
     else if id == SCROLLBAR:
         let box = rail(s.blocks)
-        let fraction = real.clamp_f64((y - box.y) / box.height, 0.0, 1.0)
+        let fraction = real.clamp_f64((local_y - box.y) / box.height, 0.0, 1.0)
         s.blocks.scroll = motion.scroll(scroll_max(s.blocks) * fraction)
     else if id == SPRING:
         let b = ui.inset(spring_box(), 12.0)
-        motion.retarget(s.lab.spring_x, real.clamp_f64(x, b.x, b.x + b.width))
-        motion.retarget(s.lab.spring_y, real.clamp_f64(y, b.y, b.y + b.height))
+        let xx = local_x - aside_x(s.area, 550.0)
+        let yy = local_y - aside_y(s.area)
+        motion.retarget(s.lab.spring_x, real.clamp_f64(xx, b.x, b.x + b.width))
+        motion.retarget(s.lab.spring_y, real.clamp_f64(yy, b.y, b.y + b.height))
     else if id == DROPLET:
-        let moved = move_shape(s.lab.droplet, morph_stage(), x - s.pointer.dx, y - s.pointer.dy)
-        s.lab.droplet = moved
-    else if id == GLASS_FRONT:
-        let left = x - s.pointer.dx
-        s.optics.front = move_shape(s.optics.front, glass_stage(), left, y - s.pointer.dy)
-    else if id == GLASS_BACK:
-        s.optics.back = move_shape(s.optics.back, glass_stage(), x - s.pointer.dx, y - s.pointer.dy)
+        let morph_bounds = morph_stage(s.area)
+        s.lab.droplet = move_shape(
+            s.lab.droplet,
+            morph_bounds,
+            local_x - s.pointer.dx,
+            local_y - s.pointer.dy
+        )
+    else if id == GLASS_FRONT || id == GLASS_BACK:
+        let stage = glass_stage(s.area)
+        let lens_x = local_x - s.pointer.dx
+        let lens_y = local_y - s.pointer.dy
+        if id == GLASS_FRONT:
+            s.optics.front = move_shape(s.optics.front, stage, lens_x, lens_y)
+        else:
+            s.optics.back = move_shape(s.optics.back, stage, lens_x, lens_y)

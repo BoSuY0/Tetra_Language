@@ -7,42 +7,58 @@ uses io, link, mem, surface:
     unsafe:
         ui.text_bytes(canvas, window, key.ptr as *const u8, key.len, x, 34.0, p.muted)
 
-func header(canvas: inout ui.Canvas, window: inout host.Host) -> void
+func header(canvas: inout ui.Canvas, window: inout host.Host, width: f64) -> void
 uses alloc, io, link, mem, surface:
     let p = canvas.palette
-    draw.fill(canvas.batch, r(0.0, 0.0, 920.0, 81.0), p.panel)
-    draw.fill(canvas.batch, r(0.0, 80.0, 920.0, 1.0), p.line)
+    draw.fill(canvas.batch, r(0.0, 0.0, width, 81.0), p.panel)
+    draw.fill(canvas.batch, r(0.0, 80.0, width, 1.0), p.line)
     draw.fill(canvas.batch, r(24.0, 20.0, 42.0, 42.0), p.accent, 13.0)
     draw.fill(canvas.batch, r(33.0, 31.0, 24.0, 5.0), p.accent_ink, 2.0)
     draw.fill(canvas.batch, r(42.0, 35.0, 6.0, 17.0), p.accent_ink, 2.0)
     ui.text(canvas, window, "Tetra Studio", 80.0, 44.0, p.ink, heading: true)
     ui.text(canvas, window, "INTERFACE WORKBENCH", 81.0, 64.0, p.muted)
     let telemetry = host.telemetry(window)
+    if width < 730.0:
+        if width >= 450.0:
+            stat(canvas, window, width - 165.0, "RENDER BACKEND")
+            ui.caption_text(canvas, window, telemetry.backend_name, width - 165.0, 56.0, p.ink)
+        return
+    let x = width - 455.0
     let tenths = (telemetry.frametime_ms * 10.0) as Int
     let kib = telemetry.rss_kib
-    stat(canvas, window, 465.0, "FPS")
+    stat(canvas, window, x, "FPS")
     var label = ui.format(canvas)
     ui.number(label, telemetry.fps as Int)
-    ui.paint_label(label, canvas, window, 465.0, 56.0, p.ink)
-    stat(canvas, window, 549.0, "FRAME")
+    ui.paint_label(label, canvas, window, x, 56.0, p.ink)
+    stat(canvas, window, x + 84.0, "FRAME")
     label = ui.format(canvas)
     ui.number(label, tenths / 10)
     ui.append(label, ".")
     ui.number(label, tenths % 10)
     ui.append(label, " ms")
-    ui.paint_label(label, canvas, window, 549.0, 56.0, p.ink)
-    stat(canvas, window, 646.0, "RSS")
+    ui.paint_label(label, canvas, window, x + 84.0, 56.0, p.ink)
+    stat(canvas, window, x + 181.0, "RSS")
     if kib >= 0:
         label = ui.format(canvas)
         ui.number(label, kib)
         ui.append(label, " KiB")
-        ui.paint_label(label, canvas, window, 646.0, 56.0, p.ink)
+        ui.paint_label(label, canvas, window, x + 181.0, 56.0, p.ink)
     else:
-        ui.text(canvas, window, "Unavailable", 646.0, 56.0, p.ink)
-    stat(canvas, window, 755.0, "RENDER BACKEND")
-    ui.caption_text(canvas, window, telemetry.backend_name, 755.0, 56.0, p.ink)
+        ui.text(canvas, window, "Unavailable", x + 181.0, 56.0, p.ink)
+    stat(canvas, window, x + 290.0, "RENDER BACKEND")
+    ui.caption_text(canvas, window, telemetry.backend_name, x + 290.0, 56.0, p.ink)
 
-func tab_label(index: Int) -> ui.Caption:
+func tab_label(index: Int, compact: Bool) -> ui.Caption:
+    if compact:
+        return match index:
+        case 0:
+            ui.caption("Controls")
+        case 1:
+            ui.caption("Layouts")
+        case 2:
+            ui.caption("Motion")
+        case _:
+            ui.caption("Glass")
     return match index:
     case 0:
         ui.caption("01   Controls")
@@ -65,18 +81,26 @@ func theme_label(index: Int) -> ui.Caption:
 func tabs(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
 uses io, link, mem, surface:
     let p = canvas.palette
+    let width = s.area.window_width
+    let step = geom.min(145.0, geom.max(16.0, (width - 2.0 * padding()) / 4.0))
     for i in 0..<4:
-        let box = r(24.0 + i as f64 * 145.0, 90.0, 137.0, 33.0)
-        ui.caption_button(canvas, window, box, TAB + i, tab_label(i), ui.GHOST, s.tab == i)
+        let box = r(padding() + i as f64 * step, 90.0, step - 8.0, 33.0)
+        let label = tab_label(i, step < 126.0)
+        ui.caption_button(canvas, window, box, TAB + i, label, ui.GHOST, s.tab == i)
     draw.fill(
         canvas.batch,
-        r(32.0 + s.indicator.position * 145.0, 126.0, 121.0, 2.0),
+        r(32.0 + s.indicator.position * step, 126.0, geom.max(1.0, step - 24.0), 2.0),
         p.accent,
         1.0
     )
-    draw.fill(canvas.batch, r(681.0, 90.0, 215.0, 34.0), p.panel, 9.0)
+    var x = width - padding() - 215.0
+    var y = 90.0
+    if s.area.stacked:
+        x = padding()
+        y = 136.0
+    draw.fill(canvas.batch, r(x, y, 215.0, 34.0), p.panel, 9.0)
     for j in 0..<3:
-        let b = r(684.0 + j as f64 * 70.0, 93.0, 67.0, 28.0)
+        let b = r(x + 3.0 + j as f64 * 70.0, y + 3.0, 67.0, 28.0)
         ui.caption_button(canvas, window, b, THEME + j, theme_label(j), ui.GHOST, s.theme == j)
 
 func heading(
@@ -111,30 +135,41 @@ uses alloc, io, link, mem, surface:
     ui.reset(canvas, s.theme)
     canvas.hover_amount = s.hover.position
     canvas.press_amount = s.press.position
-    header(canvas, window)
+    header(canvas, window, s.area.window_width)
     tabs(canvas, window, s)
+    let saved = canvas.batch.clip
+    let shift_y = body_y(s.area)
+    canvas.batch.clip = draw.intersect(saved, body_clip(s.area))
+    draw.translate(canvas.batch, -s.area.x, shift_y)
     if s.tab == 0:
         paint_controls(canvas, window, s, line, source)
     else if s.tab == 1:
         paint_blocks(canvas, window, s)
     else if s.tab == 2:
-        paint_lab(canvas, window, s.lab)
+        paint_lab(canvas, window, s)
     else:
-        paint_glass(canvas, window, s.optics)
+        paint_glass(canvas, window, s)
+    draw.translate(canvas.batch, s.area.x, -shift_y)
+    canvas.batch.clip = saved
     let p = canvas.palette
-    draw.fill(canvas.batch, r(24.0, 540.0, 872.0, 1.0), p.line)
-    ui.text(canvas, window, "TETRA SURFACE  /  UI KIT", 24.0, 568.0, p.muted)
-    ui.text(
-        canvas,
-        window,
-        "Tab to focus  •  Enter to activate  •  Esc to close",
-        278.0,
-        568.0,
-        p.muted
-    )
+    let width = s.area.window_width
+    let y = s.area.height - footer_height()
+    draw.fill(canvas.batch, r(padding(), y, width - 2.0 * padding(), 1.0), p.line)
+    if width >= 380.0:
+        ui.text(canvas, window, "TETRA SURFACE  /  UI KIT", padding(), y + 28.0, p.muted)
+    if width >= 775.0:
+        ui.text(
+            canvas,
+            window,
+            "Tab to focus  •  Enter to activate  •  Esc to close",
+            278.0,
+            y + 28.0,
+            p.muted
+        )
+    let button = r(width - padding() - 124.0, y + 8.0, 124.0, 30.0)
     if s.reduced:
-        ui.button(canvas, window, r(772.0, 548.0, 124.0, 30.0), REDUCED, "Motion: Off", ui.GHOST)
+        ui.button(canvas, window, button, REDUCED, "Motion: Off", ui.GHOST)
     else:
-        ui.button(canvas, window, r(772.0, 548.0, 124.0, 30.0), REDUCED, "Motion: On", ui.GHOST)
+        ui.button(canvas, window, button, REDUCED, "Motion: On", ui.GHOST)
     if s.tab == 1:
         block_overlays(canvas, window, s)

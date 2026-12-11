@@ -128,6 +128,16 @@ import allowlist, shader bundle, graph pixels, both fallback modes, HiDPI resize
 pointer drag, wheel input, Cyrillic shortcuts and clipboard callbacks, the frame
 poll, and the glyph atlas after a canceled frame.
 The Studio check uses the same app source as Linux. It renders the four tabs and
-checks Cyrillic editing, paste, copy, and the quit shortcut.
+checks fractional resize, glyph coverage, slider input, Cyrillic editing, paste,
+copy, and the quit shortcut.
 On Linux systems with multiple drivers, select a Vulkan driver that supports
 headless Chromium if the default adapter cannot create a swapchain.
+
+## Rebuild the text runtime
+
+Run `go run ./cmd/gentextweb` from `compiler/runtime/surface_v2` with the tool
+versions in `web-text-inputs.json`. Set `TETRA_SURFACE2_WASI_SYSROOT` to use a local
+sysroot instead of `/usr/share/wasi-sysroot`. The checked-in module uses Arch's
+`wasi-libc 1:0+592+161b3195-1`, `wasi-libc++` and `wasi-libc++abi` at `22.1.0-1`,
+and `wasi-compiler-rt 22.1.0-2`. A newer sysroot can add a clock import that the
+browser loader rejects. Keep the import allowlist unchanged.

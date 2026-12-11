@@ -8,6 +8,7 @@
 #include <string.h>
 
 enum { MAX_FONTS = 32 };
+static const FT_Int32 glyph_load = FT_LOAD_TARGET_LIGHT | FT_LOAD_COLOR;
 
 typedef struct {
     FT_Face face;
@@ -44,8 +45,8 @@ int surface_atlas_create(SurfaceGraph *g, int resource, int entries, SurfaceAtla
     if (!a) return SURFACE_LIMIT;
     a->graph = g;
     a->resource = resource;
-    a->width = a->dirty_right = w;
-    a->height = a->dirty_bottom = h;
+    a->width = w;
+    a->height = h;
     a->x = a->y = 1;
     a->capacity = (size_t)entries;
     a->table_size = 2;
@@ -106,7 +107,7 @@ int surface_atlas_font(SurfaceAtlas *a, const char *path, int index, int pixels)
         FT_Done_Face(face);
         return SURFACE_LIMIT;
     }
-    hb_ft_font_set_load_flags(hb, FT_LOAD_DEFAULT | FT_LOAD_COLOR);
+    hb_ft_font_set_load_flags(hb, glyph_load);
     int id = a->font_count++;
     a->fonts[id] = (Font){face, hb, pixels, (int)actual};
     return id;
@@ -174,7 +175,7 @@ static int load_glyph(SurfaceAtlas *a, int font, uint32_t id, Glyph **out) {
     }
     if (a->used == a->capacity) return SURFACE_LIMIT;
     const Font *f = &a->fonts[font];
-    if (FT_Load_Glyph(f->face, id, FT_LOAD_DEFAULT | FT_LOAD_COLOR) != 0)
+    if (FT_Load_Glyph(f->face, id, glyph_load) != 0)
         return SURFACE_UNAVAILABLE;
     FT_GlyphSlot slot = f->face->glyph;
     if (slot->format != FT_GLYPH_FORMAT_BITMAP && FT_Render_Glyph(slot, FT_RENDER_MODE_NORMAL) != 0)
@@ -260,6 +261,9 @@ int surface_atlas_flush(SurfaceAtlas *a) {
     uint64_t epoch, committed;
     surface_graph_build_state(a->graph, &epoch, &committed);
     if (!epoch) return SURFACE_INVALID;
+    // Clear once on the device. Only send glyph rows through the mapped scratch buffer.
+    int status = surface_graph_clear_atlas(a->graph, a->resource);
+    if (status != SURFACE_OK) return status;
     if (a->proposed_epoch && a->proposed_epoch == committed &&
         a->proposed_revision == a->revision) {
         a->dirty_left = a->dirty_top = a->dirty_right = a->dirty_bottom = 0;
@@ -269,9 +273,9 @@ int surface_atlas_flush(SurfaceAtlas *a) {
         return SURFACE_OK;
     int x = a->dirty_left, y = a->dirty_top;
     size_t stride = (size_t)a->width * 4u, offset = (size_t)y * stride + (size_t)x * 4u;
-    int status = surface_graph_upload(a->graph, a->resource, x, y, a->dirty_right - x,
-                                      a->dirty_bottom - y, SURFACE_RGBA8, stride,
-                                      a->pixels + offset, (size_t)a->height * stride - offset);
+    status = surface_graph_upload(a->graph, a->resource, x, y, a->dirty_right - x,
+                                  a->dirty_bottom - y, SURFACE_RGBA8, stride,
+                                  a->pixels + offset, (size_t)a->height * stride - offset);
     if (status == SURFACE_OK) {
         a->proposed_epoch = epoch;
         a->proposed_revision = a->revision;

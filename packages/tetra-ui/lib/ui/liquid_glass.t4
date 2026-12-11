@@ -359,14 +359,15 @@ fn composite(
     let pair = mix(db, da, h) - merge * h * (1.0 - h)
     let has_second = clamp(second.z, 0.0, 1.0)
     let d = mix(da, pair, has_second)
-    let edge = max(fwidth(d), 0.75)
-    if first.z <= 0.0 {
+    let edge = max(0.5 * fwidth(d), 0.5)
+    let outside = frame.w > frame.z && (p.y < frame.z || p.y >= frame.w)
+    if first.z <= 0.0 || outside {
         return vec4(above.rgb + scene * (1.0 - above.a), 1.0)
     }
     let coverage = 1.0 - smoothstep(-edge, edge, d)
     let toward = mix(a, mix(b, a, h), has_second)
     let normal = toward / max(length(toward), 0.001)
-    let roll = 1.0 - smoothstep(0.0, 24.0, abs(d))
+    let roll = 1.0 - smoothstep(0.0, 24.0 * max(shapes.w, 0.01), abs(d))
     let bend = normal * frame.xy * roll
     let uv_bend = uv + bend * optics.x
     let spread = bend * optics.y

@@ -31,12 +31,14 @@ func addLinuxSurfaceImports(imports map[string]string) {
 		"XChangeProperty", "XCloseDisplay", "XCloseIM", "XConvertSelection",
 		"XCreateBitmapFromData", "XCreateIC", "XCreatePixmapCursor", "XCreateSimpleWindow",
 		"XDefineCursor", "XDeleteProperty", "XDestroyIC", "XDestroyWindow", "XFilterEvent",
-		"XFlush", "XFreeCursor", "XFreeEventData", "XFreePixmap", "XGetDefault", "XGetEventData",
-		"XGetICValues", "XGetSelectionOwner", "XInternAtoms", "XMapWindow", "XNextEvent",
+		"XFlush", "XFree", "XFreeCursor", "XFreeEventData", "XFreePixmap", "XGetDefault",
+		"XGetEventData", "XGetICValues", "XGetSelectionOwner", "XGetWindowProperty",
+		"XInternAtoms", "XMapWindow", "XNextEvent",
 		"XOpenDisplay", "XOpenIM", "XPending", "XQueryExtension", "XRefreshKeyboardMapping",
 		"XSelectInput", "XSetICFocus", "XSetSelectionOwner", "XSetWMProtocols", "XStoreName",
 		"XTranslateCoordinates", "XUnsetICFocus", "XkbLookupKeySym", "XkbSelectEvents",
 		"XkbSetDetectableAutoRepeat", "Xutf8LookupString",
+		"XrmDestroyDatabase", "XrmGetResource", "XrmGetStringDatabase",
 	)
 	add("libX11-xcb.so.1", "XGetXCBConnection")
 	add("libXi.so.6", "XIFreeDeviceInfo", "XIQueryDevice", "XIQueryVersion", "XISelectEvents")

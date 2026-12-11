@@ -35,7 +35,7 @@ pub func advance(batch: borrow Batch, count: Int, until: Int = 2147483647) -> f6
         if glyph(batch, i, 1) >= until:
             break
         width += glyph(batch, i, 2) as f64 / 64.0
-    return width
+    return width / batch.scale
 
 pub func text_index(batch: borrow Batch, count: Int, x: f64, length: Int) -> Int:
     var pen = 0.0
@@ -46,20 +46,24 @@ pub func text_index(batch: borrow Batch, count: Int, x: f64, length: Int) -> Int
         while i < count && glyph(batch, i, 1) == cluster:
             width += glyph(batch, i, 2) as f64 / 64.0
             i += 1
-        if x < pen + width * 0.5:
+        if x * batch.scale < pen + width * 0.5:
             return cluster
         pen += width
     return length
 
 pub func paint_run(batch: inout Batch, count: Int, x: f64, baseline: f64, rgba: u32) -> void
 uses mem:
-    var pen = x
+    let scale = batch.scale
+    var pen = (x + batch.origin_x) * scale
+    let base = real.round_f64((baseline + batch.origin_y) * scale)
     for i in 0..<count:
-        let dx = pen + (glyph(batch, i, 4) + glyph(batch, i, 10)) as f64 / 64.0
-        let dy = baseline + (glyph(batch, i, 5) + glyph(batch, i, 11)) as f64 / 64.0
+        let xx = pen + (glyph(batch, i, 4) + glyph(batch, i, 10)) as f64 / 64.0
+        let yy = base + (glyph(batch, i, 5) + glyph(batch, i, 11)) as f64 / 64.0
+        let dx = real.round_f64(xx) / scale - batch.origin_x
+        let dy = real.round_f64(yy) / scale - batch.origin_y
         let width = glyph(batch, i, 8) as f64
         let height = glyph(batch, i, 9) as f64
-        let bounds = geom.rect(dx, dy, width, height)
+        let bounds = geom.rect(dx, dy, width / scale, height / scale)
         let uv = geom.rect(
             glyph(batch, i, 6) as f64 / ATLAS_WIDTH as f64,
             glyph(batch, i, 7) as f64 / ATLAS_HEIGHT as f64,

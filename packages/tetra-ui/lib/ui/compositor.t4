@@ -8,6 +8,7 @@ import lib.engine.render_graph as graph
 import lib.engine.target_caps as target
 import lib.ui.liquid_glass as glass
 import lib.ui.shader_assets as shaders
+import lib.core.math.real as real
 
 pub struct View:
     pub bounds: geom.Rect
@@ -17,11 +18,14 @@ pub struct View:
     pub time: f64
     pub intensity: f64
     pub color: u32
+    pub clip_top: f64
+    pub clip_bottom: f64
 
 pub struct Renderer:
     pub handle: Int
     width: Int
     height: Int
+    scale: f64
     scene: Int
     capture: Int
     down_half: Int
@@ -161,7 +165,8 @@ uses alloc, io, link, mem, surface:
     attrs[9] = 3
     attrs[10] = 4
     attrs[11] = 32
-    if host.vertex_layout(renderer, id, overlay, draw.STRIDE, attrs) != host.OK ||
+    if host.linear(renderer, id, overlay, 0) != host.OK ||
+       host.vertex_layout(renderer, id, overlay, draw.STRIDE, attrs) != host.OK ||
        host.draw_pass(renderer, id, overlay, draw.VERTICES, flags: host.BLEND) != host.OK:
         return host.INVALID
     return host.seal(renderer, id)
@@ -169,24 +174,27 @@ uses alloc, io, link, mem, surface:
 pub func open(renderer: inout host.Host, batch: inout draw.Batch) -> Renderer
 uses alloc, io, link, mem, surface:
     var order = core.make_i32(8)
-    let data = packet(batch.width, batch.height, order)
+    let data = packet(batch.pixel_width, batch.pixel_height, order)
     // The initial atlas upload and vertex data share one frame buffer.
     let bytes = draw.VERTEX_BYTES + draw.ATLAS_WIDTH * draw.ATLAS_HEIGHT * 4 + 65536
     var id = host.install_graph(renderer, data, bytes)
     if id > 0:
         let result = setup(renderer, id, order)
         if result == host.OK:
-            batch.atlas = host.new_atlas(renderer, id, FONT_ATLAS, 512)
+            batch.atlas = host.new_atlas(renderer, id, FONT_ATLAS, 1024)
             if batch.atlas > 0:
-                batch.body = host.open_default_font(renderer, batch.atlas, 14)
-                batch.title = host.open_default_font(renderer, batch.atlas, 26)
+                let body_px = geom.max(1.0, real.round_f64(14.0 * batch.scale)) as Int
+                let title_px = geom.max(1.0, real.round_f64(26.0 * batch.scale)) as Int
+                batch.body = host.open_default_font(renderer, batch.atlas, body_px)
+                batch.title = host.open_default_font(renderer, batch.atlas, title_px)
         if result != host.OK || batch.atlas <= 0 || batch.body < 0 || batch.title < 0:
             host.release(renderer, id)
             id = host.UNAVAILABLE
     return Renderer(
         handle: id,
-        width: batch.width,
-        height: batch.height,
+        width: batch.pixel_width,
+        height: batch.pixel_height,
+        scale: batch.scale,
         scene: order[0],
         capture: order[1],
         down_half: order[2],
@@ -197,3 +205,29 @@ uses alloc, io, link, mem, surface:
         composite: order[7],
         uploaded: false,
     )
+
+pub func resize(
+    comp: inout Renderer,
+    renderer: inout host.Host,
+    batch: inout draw.Batch,
+    view: host.View
+) -> Int
+uses alloc, io, link, mem, surface:
+    if view.width < 1 || view.height < 1 || view.pixel_width < 1 ||
+       view.pixel_height < 1 || view.scale <= 0.0:
+        return host.RETRY
+    if batch.width != view.width || batch.height != view.height ||
+       comp.width != view.pixel_width || comp.height != view.pixel_height ||
+       comp.scale != view.scale:
+        draw.viewport(batch, view)
+    if comp.width != view.pixel_width || comp.height != view.pixel_height ||
+       comp.scale != view.scale:
+        // Releasing the graph also releases its atlas. Keep only one graph resident.
+        host.release(renderer, comp.handle)
+        batch.atlas = -1
+        batch.body = -1
+        batch.title = -1
+        comp = open(renderer, batch)
+    if comp.handle <= 0:
+        return comp.handle
+    return host.OK

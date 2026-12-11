@@ -32,10 +32,23 @@ func button_name(id: Int) -> ui.Caption:
     case _:
         ui.caption("Ready")
 
-func field_box(id: Int) -> geom.Rect:
+func text_panel_width(area: WorkArea) -> f64:
+    if area.stacked:
+        return area.width - 2.0 * padding()
+    return 346.0
+
+func field_local(area: WorkArea, id: Int) -> geom.Rect:
+    let width = text_panel_width(area) - 37.0
     if id == LINE:
-        return r(569.0, 277.0, 309.0, 38.0)
-    return r(569.0, 355.0, 309.0, 44.0)
+        return r(569.0, 277.0, width, 38.0)
+    return r(569.0, 355.0, width, 44.0)
+
+func field_box(area: WorkArea, id: Int) -> geom.Rect:
+    let box = field_local(area, id)
+    return screen_rect(
+        area,
+        r(box.x + aside_x(area, 550.0), box.y + aside_y(area), box.width, box.height)
+    )
 
 func control_levels(
     canvas: inout ui.Canvas,
@@ -71,8 +84,12 @@ func paint_controls(
 uses alloc, io, link, mem, surface:
     heading(canvas, window, "Controls & inputs", "Try a control, then edit, select and copy text.")
     let p = canvas.palette
-    ui.panel(canvas, r(24.0, 209.0, 508.0, 317.0))
-    ui.panel(canvas, r(550.0, 209.0, 346.0, 317.0))
+    let wide = s.area.width - 2.0 * padding()
+    let left = wide - text_panel_width(s.area) - 18.0
+    var panel_width = left
+    if s.area.stacked:
+        panel_width = wide
+    ui.panel(canvas, r(padding(), panel_top(), panel_width, panel_height()))
     ui.text(canvas, window, "BUTTON STYLES", 40.0, 235.0, p.muted)
     ui.button(canvas, window, r(40.0, 245.0, 84.0, 37.0), PRIMARY, "Primary", ui.PRIMARY)
     ui.button(canvas, window, r(133.0, 245.0, 95.0, 37.0), SECONDARY, "Secondary")
@@ -101,7 +118,7 @@ uses alloc, io, link, mem, surface:
     )
     ui.button(canvas, window, r(299.0, 290.0, 38.0, 36.0), FAB, "+", ui.FLOATING)
     ui.badge(canvas, window, button_name(s.controls.last), 349.0, 296.0)
-    draw.fill(canvas.batch, r(40.0, 337.0, 476.0, 1.0), p.line)
+    draw.fill(canvas.batch, r(40.0, 337.0, panel_width - 32.0, 1.0), p.line)
     ui.choice(
         canvas,
         window,
@@ -150,15 +167,6 @@ uses alloc, io, link, mem, surface:
     ui.text(canvas, window, "v", 495.0, 427.0, p.muted)
     ui.text(canvas, window, "Progress", 296.0, 475.0, p.ink)
     ui.progress(canvas, r(296.0, 486.0, 219.0, 8.0), s.controls.value)
-    ui.text(canvas, window, "TEXT & CLIPBOARD", 569.0, 235.0, p.muted)
-    ui.text(canvas, window, "Text input", 569.0, 267.0, p.ink)
-    editor.field(s.line, line, canvas, window, LINE, field_box(LINE))
-    ui.text(canvas, window, "Rich text  /  Markdown source", 569.0, 345.0, p.ink)
-    editor.field(s.source, source, canvas, window, SOURCE, field_box(SOURCE))
-    draw.fill(canvas.batch, r(569.0, 414.0, 309.0, 67.0), p.raise, 8.0)
-    ui.text(canvas, window, "LIVE PREVIEW", 579.0, 436.0, p.muted)
-    editor.preview(s.source, source, canvas, window, r(579.0, 444.0, 289.0, 29.0))
-    ui.text(canvas, window, "Drag to select  /  Ctrl+C  /  Ctrl+V", 569.0, 508.0, p.muted)
     if s.controls.select_open:
         ui.panel(canvas, r(295.0, 442.0, 221.0, 78.0), 9.0)
         for i in 0..<3:
@@ -172,3 +180,29 @@ uses alloc, io, link, mem, surface:
                 ui.GHOST,
                 i == s.controls.profile
             )
+    paint_editors(canvas, window, s, line, source)
+
+func paint_editors(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    s: inout Studio,
+    line: borrow []u8,
+    source: borrow []u8
+) -> void
+uses alloc, io, link, mem, surface:
+    let dx = aside_x(s.area, 550.0)
+    let dy = aside_y(s.area)
+    draw.translate(canvas.batch, dx, dy)
+    let p = canvas.palette
+    let width = text_panel_width(s.area)
+    ui.panel(canvas, r(550.0, panel_top(), width, panel_height()))
+    ui.text(canvas, window, "TEXT & CLIPBOARD", 569.0, 235.0, p.muted)
+    ui.text(canvas, window, "Text input", 569.0, 267.0, p.ink)
+    editor.field(s.line, line, canvas, window, LINE, field_local(s.area, LINE))
+    ui.text(canvas, window, "Rich text  /  Markdown source", 569.0, 345.0, p.ink)
+    editor.field(s.source, source, canvas, window, SOURCE, field_local(s.area, SOURCE))
+    draw.fill(canvas.batch, r(569.0, 414.0, width - 37.0, 67.0), p.raise, 8.0)
+    ui.text(canvas, window, "LIVE PREVIEW", 579.0, 436.0, p.muted)
+    editor.preview(s.source, source, canvas, window, r(579.0, 444.0, width - 57.0, 29.0))
+    ui.text(canvas, window, "Drag to select  /  Ctrl+C  /  Ctrl+V", 569.0, 508.0, p.muted)
+    draw.translate(canvas.batch, -dx, -dy)

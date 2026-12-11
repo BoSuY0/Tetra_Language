@@ -143,8 +143,8 @@ uses mem:
             return
         let row = canvas.regions.offset((canvas.count * FIELDS) as isize)
         row.write(id as f64)
-        __method.write(row.offset(1isize), box.x)
-        __method.write(row.offset(2isize), box.y)
+        __method.write(row.offset(1isize), box.x + canvas.batch.origin_x)
+        __method.write(row.offset(2isize), box.y + canvas.batch.origin_y)
         __method.write(row.offset(3isize), box.width)
         __method.write(row.offset(4isize), box.height)
     canvas.count += 1

@@ -35,20 +35,50 @@ static int run(const char *limit, char **argv) {
     return usage.ru_maxrss >= budget;
 }
 
-static unsigned pixel(const char *path, int x, int y) {
+static FILE *image(const char *path, int *w, int *h) {
     FILE *file = fopen(path, "rb");
     if (!file) exit(2);
-    int w, h, max;
-    if (fscanf(file, "P6 %d %d %d", &w, &h, &max) != 3 ||
-        fgetc(file) != '\n' || w < 1 || h < 1 || max != 255 ||
-        x >= 920 || y >= 584)
+    int max;
+    if (fscanf(file, "P6 %d %d %d", w, h, &max) != 3 ||
+        fgetc(file) != '\n' || *w < 1 || *h < 1 || max != 255)
         exit(2);
-    long at = (long)(y * h / 584) * w + x * w / 920;
+    return file;
+}
+
+static unsigned pixel(const char *path, int x, int y) {
+    int w, h;
+    FILE *file = image(path, &w, &h);
+    if (x >= w || y >= h) exit(2);
+    long at = (long)y * w + x;
     if (fseek(file, 3 * at, SEEK_CUR)) exit(2);
     unsigned char rgb[3];
     if (fread(rgb, 1, 3, file) != 3) exit(2);
     fclose(file);
     return (unsigned)rgb[0] << 16 | (unsigned)rgb[1] << 8 | rgb[2];
+}
+
+static int ink_edges(char **argv) {
+    int w, h;
+    FILE *file = image(argv[2], &w, &h);
+    int x = number(argv[3]), y = number(argv[4]);
+    int width = number(argv[5]), height = number(argv[6]);
+    if (x + width > w || y + height > h) return 2;
+    int solid = 0, gray = 0;
+    for (int j = y; j < y + height; j++) {
+        long pos = ftell(file);
+        if (pos < 0 || fseek(file, pos + 3 * ((long)j * w + x), SEEK_SET)) return 2;
+        for (int i = 0; i < width; i++) {
+            int red = fgetc(file);
+            if (red < 0 || fgetc(file) < 0 || fgetc(file) < 0) return 2;
+            if (red >= 233) solid++;
+            else if (red >= 50) gray++;
+        }
+        if (fseek(file, pos, SEEK_SET)) return 2;
+    }
+    fclose(file);
+    if (solid >= 40 && gray >= 40) return 0;
+    fprintf(stderr, "Font crop has %d solid pixels and %d antialiased pixels\n", solid, gray);
+    return 1;
 }
 
 static int golden(int argc, char **argv) {
@@ -109,8 +139,7 @@ static Window nested_window(Display *d, Window root, XWindowAttributes *view) {
 }
 
 static void motion(Display *d, XWindowAttributes v, int x, int y, unsigned long delay) {
-    XTestFakeMotionEvent(d, DefaultScreen(d), v.x + x * v.width / 920,
-                         v.y + y * v.height / 584, delay);
+    XTestFakeMotionEvent(d, DefaultScreen(d), v.x + x, v.y + y, delay);
 }
 
 static void key(Display *d, const char *name, Bool down) {
@@ -125,7 +154,9 @@ static int input(int argc, char **argv) {
     if (!d) return 2;
     Window window = nested_window(d, DefaultRootWindow(d), &view);
     if (!window) return 2;
-    if (!strcmp(argv[1], "key") && (argc == 3 || argc == 4)) {
+    if (!strcmp(argv[1], "resize") && argc == 4) {
+        XResizeWindow(d, window, (unsigned)number(argv[2]), (unsigned)number(argv[3]));
+    } else if (!strcmp(argv[1], "key") && (argc == 3 || argc == 4)) {
         XSetInputFocus(d, window, RevertToPointerRoot, CurrentTime);
         if (argc == 4) key(d, argv[3], True);
         key(d, argv[2], True);
@@ -156,6 +187,13 @@ int main(int argc, char **argv) {
     if (argc >= 4 && !strcmp(argv[1], "run")) return run(argv[2], argv + 3);
     if ((argc == 5 || argc == 7) && !strcmp(argv[1], "pixel")) return golden(argc, argv);
     if (argc == 7 && !strcmp(argv[1], "delta")) return difference(argv);
+    if (argc == 7 && !strcmp(argv[1], "ink")) return ink_edges(argv);
+    if (argc == 3 && !strcmp(argv[1], "size")) {
+        int w, h;
+        fclose(image(argv[2], &w, &h));
+        printf("%dx%d\n", w, h);
+        return 0;
+    }
     if (argc > 1) return input(argc, argv);
     return 2;
 }

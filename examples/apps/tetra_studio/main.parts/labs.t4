@@ -1,10 +1,15 @@
 module main
 
-func morph_stage() -> geom.Rect:
-    return r(24.0, 209.0, 510.0, 237.0)
+func stage_width(area: WorkArea, width: f64) -> f64:
+    if area.stacked:
+        return area.width - 2.0 * padding()
+    return width + area.width - START_WIDTH as f64
 
-func glass_stage() -> geom.Rect:
-    return r(24.0, 209.0, 548.0, 317.0)
+func morph_stage(area: WorkArea) -> geom.Rect:
+    return r(padding(), panel_top(), stage_width(area, 510.0), 237.0)
+
+func glass_stage(area: WorkArea) -> geom.Rect:
+    return r(padding(), panel_top(), stage_width(area, 548.0), panel_height())
 
 func spring_box() -> geom.Rect:
     return r(568.0, 343.0, 311.0, 72.0)
@@ -35,24 +40,27 @@ func refractive_index(fraction: f64) -> f64:
 
 func material_view(s: borrow Studio, color: u32, now: f64) -> compositor.View:
     let empty = glass.rounded_rect(r(0.0, 0.0, 0.0, 0.0))
+    let clip = body_clip(s.area)
     var frame = compositor.View(
-        bounds: r(0.0, 0.0, 920.0, 584.0),
+        bounds: clip,
         first: empty,
         second: empty,
         material: glass.clear(),
         time: now,
         intensity: 0.0,
         color: color,
+        clip_top: clip.y,
+        clip_bottom: clip.y + clip.height,
     )
     if s.reduced:
         frame.time = 0.0
     if s.tab == 3:
-        frame.bounds = glass_stage()
+        frame.bounds = screen_rect(s.area, glass_stage(s.area))
         frame.intensity = 1.0
         let lens = s.optics
         let corner = 2.0 + lens.corner * 56.0
-        frame.first = glass.rounded_rect(lens.front, radius: corner)
-        frame.second = glass.rounded_rect(lens.back, radius: corner)
+        frame.first = glass.rounded_rect(screen_rect(s.area, lens.front), radius: corner)
+        frame.second = glass.rounded_rect(screen_rect(s.area, lens.back), radius: corner)
         frame.material.blur_offset = 0.5 + lens.blur * 6.0
         frame.material.refraction = (1.0 - 1.0 / refractive_index(lens.bend)) * 80.0
         frame.material.dispersion = lens.dispersion * 12.0
@@ -60,19 +68,23 @@ func material_view(s: borrow Studio, color: u32, now: f64) -> compositor.View:
         frame.material.smoothness = 0.0
         frame.material.tint_mix = 0.10
     else if s.tab == 2:
-        frame.bounds = morph_stage()
+        frame.bounds = screen_rect(s.area, morph_stage(s.area))
         frame.intensity = 0.84
-        frame.first = glass.rounded_rect(motion.rect(s.lab.morph), radius: s.lab.radius.position)
+        let shape = screen_rect(s.area, motion.rect(s.lab.morph))
+        frame.first = glass.rounded_rect(shape, radius: s.lab.radius.position)
         if s.lab.merge:
-            frame.second = glass.rounded_rect(s.lab.droplet, radius: 39.0)
+            frame.second = glass.rounded_rect(screen_rect(s.area, s.lab.droplet), radius: 39.0)
         frame.material.smoothness = 43.0
         frame.material.refraction = 20.0
         frame.material.rim = 0.45
     else if s.theme == ui.GLASS:
-        frame.bounds = r(14.0, 137.0, 892.0, 409.0)
+        frame.bounds = r(14.0, clip.y + 1.0, s.area.window_width - 28.0, clip.height + 5.0)
         frame.intensity = 0.38
-        frame.first = glass.rounded_rect(r(24.0, 209.0, 872.0, 317.0), radius: 18.0)
+        let width = s.area.width - 2.0 * padding()
+        let box = r(padding(), panel_top(), width, panel_height() + aside_y(s.area))
+        frame.first = glass.rounded_rect(screen_rect(s.area, box), radius: 18.0)
         frame.material.tint_mix = 0.14
+    frame.bounds = draw.intersect(frame.bounds, clip)
     return frame
 
 func lab_shared(canvas: inout ui.Canvas, window: inout host.Host, lab: borrow Lab) -> void
@@ -95,8 +107,9 @@ uses io, link, mem, surface:
     draw.fill(canvas.batch, card, p.accent, 8.0)
     ui.text(canvas, window, "Move", card.x + 11.0, card.y + card.height * 0.5 + 5.0, p.accent_ink)
 
-func paint_lab(canvas: inout ui.Canvas, window: inout host.Host, lab: borrow Lab) -> void
+func paint_lab(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
 uses io, link, mem, surface:
+    let lab = s.lab
     heading(
         canvas,
         window,
@@ -125,7 +138,7 @@ uses io, link, mem, surface:
             lab.droplet.y + lab.droplet.height * 0.5 + 5.0,
             0xffffffffu32
         )
-    ui.panel(canvas, r(24.0, 453.0, 510.0, 73.0))
+    ui.panel(canvas, r(padding(), 453.0, stage_width(s.area, 510.0), 73.0))
     let buttons = r(39.0, 472.0, 296.0, 34.0)
     for i in 0..<3:
         ui.caption_button(
@@ -146,7 +159,10 @@ uses io, link, mem, surface:
         ui.SWITCH,
         lab.merge
     )
-    ui.panel(canvas, r(550.0, 209.0, 346.0, 317.0))
+    let dx = aside_x(s.area, 550.0)
+    let dy = aside_y(s.area)
+    draw.translate(canvas.batch, dx, dy)
+    ui.panel(canvas, r(550.0, panel_top(), text_panel_width(s.area), panel_height()))
     lab_shared(canvas, window, lab)
     draw.fill(canvas.batch, r(568.0, 322.0, 311.0, 1.0), p.line)
     ui.text(canvas, window, "INTERRUPTIBLE SPRING", 568.0, 338.0, p.muted)
@@ -166,6 +182,7 @@ uses io, link, mem, surface:
     ui.slider(canvas, r(680.0, 426.0, 199.0, 27.0), STIFFNESS, lab.stiffness)
     ui.slider(canvas, r(680.0, 471.0, 199.0, 27.0), DAMPING, lab.damping)
     ui.text(canvas, window, "Click or drag the dot to retarget it.", 568.0, 510.0, p.muted)
+    draw.translate(canvas.batch, -dx, -dy)
 
 func lens_name(index: Int) -> ui.Caption:
     return match index:
@@ -212,8 +229,9 @@ uses alloc, io, link, mem, surface:
     ui.paint_label(label, canvas, window, 847.0, y, canvas.palette.muted)
     ui.slider(canvas, r(605.0, y + 3.0, 274.0, 27.0), GLASS_PARAMETER + index, v)
 
-func paint_glass(canvas: inout ui.Canvas, window: inout host.Host, lens: Optics) -> void
+func paint_glass(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
 uses alloc, io, link, mem, surface:
+    let lens = s.optics
     heading(
         canvas,
         window,
@@ -228,8 +246,15 @@ uses alloc, io, link, mem, surface:
     ui.target(canvas, GLASS_FRONT, lens.front)
     ui.text(canvas, window, "02   Lens", lens.back.x + 18.0, lens.back.y + 28.0, 0xffffffffu32)
     ui.text(canvas, window, "01   Lens", lens.front.x + 18.0, lens.front.y + 28.0, 0xffffffffu32)
-    ui.panel(canvas, r(589.0, 209.0, 307.0, 317.0))
+    let dx = aside_x(s.area, 589.0)
+    let dy = aside_y(s.area)
+    draw.translate(canvas.batch, dx, dy)
+    var width = 307.0
+    if s.area.stacked:
+        width = s.area.width - 2.0 * padding()
+    ui.panel(canvas, r(589.0, panel_top(), width, panel_height()))
     ui.text(canvas, window, "OPTICAL PARAMETERS", 607.0, 233.0, canvas.palette.muted)
     for i in 0..<5:
         lens_row(canvas, window, lens, i)
     ui.button(canvas, window, r(607.0, 480.0, 273.0, 32.0), GLASS_RESET, "Reset optics")
+    draw.translate(canvas.batch, -dx, -dy)

@@ -21,8 +21,12 @@ pub struct Host:
     heap_bytes: u64
 
 pub struct View:
+    // Layout and input use logical units. Render targets use physical pixels.
     pub width: Int
     pub height: Int
+    pub pixel_width: Int
+    pub pixel_height: Int
+    pub scale: f64
     pub now_ns: u64
     pub closed: Bool
 
@@ -84,7 +88,7 @@ pub const GLYPH_WORDS: Int = 16
 const EVENT_HEADER: Int = 32
 const MAX_EVENT_BYTES: Int = 4 * 1024 * 1024
 const INFO: Int = 36
-const INFO_BYTES: Int = 76
+const INFO_BYTES: Int = 80
 const PAYLOAD: Int = INFO + INFO_BYTES
 const PAYLOAD_BYTES: Int = 4128
 const PROCESS: Int = PAYLOAD + PAYLOAD_BYTES
@@ -216,12 +220,18 @@ uses io, link, mem, surface:
     unsafe:
         result = exchange(host, 2, 0usize as *const u8, 0, address(host, INFO), INFO_BYTES)
     if result != OK:
-        return View(width: 0, height: 0, now_ns: 0u64, closed: true)
+        return View(
+            width: 0, height: 0, pixel_width: 0, pixel_height: 0,
+            scale: 1.0, now_ns: 0u64, closed: true,
+        )
     host.backend_id = load(host, INFO, 0)
     host.heap_bytes = platform_heap_bytes(host)
     return View(
         width: load(host, INFO, 1),
         height: load(host, INFO, 2),
+        pixel_width: load(host, INFO, 3),
+        pixel_height: load(host, INFO, 4),
+        scale: platform_scale(host),
         now_ns: wide(host, INFO, 7),
         closed: load(host, INFO, 13) != 0,
     )
@@ -318,3 +328,11 @@ func platform_heap_bytes(host: borrow Host) -> u64:
 @cfg(target_os = "web")
 func platform_heap_bytes(host: borrow Host) -> u64:
     return wide(host, INFO, 17)
+
+@cfg(target_os = "linux", target_arch = "x64")
+func platform_scale(host: borrow Host) -> f64:
+    return load(host, INFO, 5) as f64 / 120.0
+
+@cfg(target_os = "web")
+func platform_scale(host: borrow Host) -> f64:
+    return load(host, INFO, 19) as f64 / 65536.0

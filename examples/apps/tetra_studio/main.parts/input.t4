@@ -6,18 +6,17 @@ func is_editor(id: Int) -> Bool:
 func focus_ime(
     s: borrow Studio,
     window: inout host.Host,
-    view: host.View,
     id: Int,
     line: borrow []u8,
     source: borrow []u8
 ) -> void
 uses io, link, mem, surface:
-    let sx = view.width as f64 / WIDTH as f64
-    let sy = view.height as f64 / HEIGHT as f64
-    if s.tab == 0 && id == LINE:
-        editor.ime(s.line, line, window, field_box(id), sx, sy)
-    else if s.tab == 0 && id == SOURCE:
-        editor.ime(s.source, source, window, field_box(id), sx, sy)
+    let box = field_box(s.area, id)
+    let visible = draw.intersect(box, body_clip(s.area))
+    if s.tab == 0 && id == LINE && visible.width > 0.0 && visible.height > 0.0:
+        editor.ime(s.line, line, window, box, 1.0, 1.0)
+    else if s.tab == 0 && id == SOURCE && visible.width > 0.0 && visible.height > 0.0:
+        editor.ime(s.source, source, window, box, 1.0, 1.0)
     else:
         host.edit_input(window, false, "", 0, 0, 0, 0, 0, 0)
 
@@ -42,10 +41,12 @@ func select_text(
     extend: Bool
 ) -> void
 uses io, link, mem, surface:
-    if s.pointer.drag == LINE:
-        editor.pointer(s.line, line, canvas, window, s.pointer.x, field_box(LINE), extend)
-    else if s.pointer.drag == SOURCE:
-        editor.pointer(s.source, source, canvas, window, s.pointer.x, field_box(SOURCE), extend)
+    let id = s.pointer.drag
+    let box = field_box(s.area, id)
+    if id == LINE:
+        editor.pointer(s.line, line, canvas, window, s.pointer.x, box, extend)
+    else if id == SOURCE:
+        editor.pointer(s.source, source, canvas, window, s.pointer.x, box, extend)
 
 func press_at(s: inout Studio, canvas: inout ui.Canvas, id: Int, now: u64) -> void
 uses mem:
@@ -88,16 +89,13 @@ func pointer_event(
     canvas: inout ui.Canvas,
     window: inout host.Host,
     event: host.Event,
-    view: host.View,
     line: borrow []u8,
     source: borrow []u8
 ) -> void
 uses io, link, mem, surface:
     let y_before = s.pointer.y
-    let w = geom.max(1.0, view.width as f64)
-    let h = geom.max(1.0, view.height as f64)
-    s.pointer.x = event.x * WIDTH as f64 / w
-    s.pointer.y = event.y * HEIGHT as f64 / h
+    s.pointer.x = event.x
+    s.pointer.y = event.y
     s.pointer.over = event.kind == host.BUTTON || event.down
     hover(s, canvas)
     if event.kind == host.POINTER:
@@ -123,13 +121,24 @@ uses io, link, mem, surface:
         select_text(s, canvas, window, line, source, false)
     else:
         release_at(s, canvas, id, event.now_ns)
-    focus_ime(s, window, view, canvas.focus, line, source)
+    focus_ime(s, window, canvas.focus, line, source)
 
-func wheel(s: inout Studio, delta: f64) -> void
+func wheel(s: inout Studio, dx: f64, delta: f64) -> Bool
 uses mem:
     let p = s.pointer
-    if s.tab != 1 || s.blocks.modal || delta == 0.0 || !draw.contains(viewport(s.blocks), p.x, p.y):
-        return
+    let clip = body_clip(s.area)
+    if s.blocks.modal || p.y < clip.y || p.y >= clip.y + clip.height:
+        return false
+    let box = screen_rect(s.area, viewport(s.blocks))
+    if s.tab != 1 || !draw.contains(box, p.x, p.y):
+        let x = real.clamp_f64(s.area.x + dx, 0.0, s.area.width - s.area.window_width)
+        let y = real.clamp_f64(s.area.y + delta, 0.0, page_limit(s))
+        let changed = x != s.area.x || y != s.area.y
+        s.area.x = x
+        s.area.y = y
+        return changed
+    if delta == 0.0:
+        return false
     let maximum = scroll_max(s.blocks)
     let offset = s.blocks.scroll.offset + delta
     if s.reduced:
@@ -141,6 +150,7 @@ uses mem:
             -6800.0,
             6800.0
         )
+    return false
 
 func editor_key(
     entry: inout editor.Editor,
@@ -170,7 +180,6 @@ func key_event(
     canvas: inout ui.Canvas,
     window: inout host.Host,
     event: host.Event,
-    view: host.View,
     line: inout []u8,
     source: inout []u8
 ) -> Bool
@@ -221,14 +230,13 @@ uses alloc, io, link, mem, surface:
         s.blocks.scroll = motion.scroll(real.clamp_f64(s.blocks.scroll.offset + distance, 0.0, end))
     if canvas.focus != id:
         s.paste_target = 0
-    focus_ime(s, window, view, canvas.focus, line, source)
+    focus_ime(s, window, canvas.focus, line, source)
     return true
 
 func insert_event(
     s: inout Studio,
     window: inout host.Host,
     event: host.Event,
-    view: host.View,
     id: Int,
     line: inout []u8,
     source: inout []u8
@@ -246,13 +254,12 @@ uses alloc, io, link, mem, surface:
         editor.replace_bytes(s.line, line, text.bytes, text.size)
     else:
         editor.replace_bytes(s.source, source, text.bytes, text.size)
-    focus_ime(s, window, view, id, line, source)
+    focus_ime(s, window, id, line, source)
 
 func events(
     s: inout Studio,
     canvas: inout ui.Canvas,
     window: inout host.Host,
-    view: host.View,
     line: inout []u8,
     source: inout []u8
 ) -> Bool
@@ -263,20 +270,21 @@ uses alloc, io, link, mem, surface:
         if event.kind == host.CLOSE:
             return false
         if event.kind == host.POINTER || event.kind == host.BUTTON:
-            pointer_event(s, canvas, window, event, view, line, source)
+            pointer_event(s, canvas, window, event, line, source)
         else if event.kind == host.SCROLL:
-            wheel(s, event.y)
+            if wheel(s, event.x, event.y):
+                focus_ime(s, window, canvas.focus, line, source)
         else if event.kind == host.KEY && event.down:
-            if !key_event(s, canvas, window, event, view, line, source):
+            if !key_event(s, canvas, window, event, line, source):
                 return false
         else if event.kind == host.TEXT || event.kind == host.CLIPBOARD:
-            insert_event(s, window, event, view, canvas.focus, line, source)
+            insert_event(s, window, event, canvas.focus, line, source)
         else if event.kind == host.DELETE_TEXT && s.tab == 0:
             if canvas.focus == LINE:
                 editor.delete_surrounding(s.line, line, event.x as Int, event.y as Int)
             else if canvas.focus == SOURCE:
                 editor.delete_surrounding(s.source, source, event.x as Int, event.y as Int)
-            focus_ime(s, window, view, canvas.focus, line, source)
+            focus_ime(s, window, canvas.focus, line, source)
         else if event.kind == host.FOCUS && !event.down:
             s.pointer.over = false
             s.pointer.drag = 0

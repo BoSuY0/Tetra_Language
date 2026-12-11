@@ -86,6 +86,7 @@ struct SurfaceGraph {
     VkDescriptorPool descriptors;
     unsigned pass_count, resource_count, image_count;
     int present;
+    VkFilter blit_filter;
     VkDeviceSize used;
     uint64_t epoch, submitted, committed_epoch;
     bool sealed, broken;
@@ -358,6 +359,9 @@ int surface_graph_create(SurfaceLinux *h, const int32_t *p, size_t n, size_t scr
         vkGetPhysicalDeviceFormatProperties(h->gpu, surface_vk_format(present->desc.format),
                                             &format);
         if (!(format.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_SRC_BIT)) goto fail;
+        g->blit_filter = (format.optimalTilingFeatures &
+                          VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
+                             ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
     }
     usage[present - g->images] |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     for (unsigned i = 0; i < g->resource_count; i++) {
@@ -855,6 +859,23 @@ static bool rgba_format(int format) {
 
 static bool bgra(int format) { return format == SURFACE_BGRA8 || format == SURFACE_BGRA8_SRGB; }
 
+int surface_graph_clear_atlas(SurfaceGraph *g, int id) {
+    if (g->host->recording != g || id < 0 || (unsigned)id >= g->resource_count)
+        return SURFACE_INVALID;
+    Resource *r = &g->resources[id];
+    if (!r->atlas) return SURFACE_INVALID;
+    Image *im = r->image;
+    if (!state(g, im).ready) {
+        transition(g, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                   VK_ACCESS_2_TRANSFER_WRITE_BIT, true);
+        VkClearColorValue transparent = {0};
+        VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdClearColorImage(flight(g)->command, im->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                             &transparent, 1, &range);
+    }
+    return SURFACE_OK;
+}
+
 int surface_graph_upload(SurfaceGraph *g, int id, int x, int y, int w, int h, int format,
                          size_t stride, const uint8_t *source, size_t bytes) {
     if (g->host->recording != g || id < 0 || (unsigned)id >= g->resource_count || x < 0 || y < 0 ||
@@ -1096,7 +1117,7 @@ static void blit_swapchain(SurfaceGraph *g, uint32_t index) {
         .dstOffsets = {{0, 0, 0}, {(int32_t)h->extent.width, (int32_t)h->extent.height, 1}},
     };
     vkCmdBlitImage(cmd, im->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, target, copy.layout, 1,
-                   &region, VK_FILTER_NEAREST);
+                   &region, g->blit_filter);
     image_barrier(cmd, target, VK_IMAGE_ASPECT_COLOR_BIT, copy,
                   (ImageState){.layout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR});
 }

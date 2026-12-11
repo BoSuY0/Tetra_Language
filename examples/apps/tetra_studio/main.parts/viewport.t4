@@ -1,0 +1,92 @@
+module main
+
+func padding() -> f64:
+    return 24.0
+
+func panel_top() -> f64:
+    return 209.0
+
+func panel_height() -> f64:
+    return 317.0
+
+func panel_gap() -> f64:
+    return 14.0
+
+func tab_bottom() -> f64:
+    return 136.0
+
+func footer_height() -> f64:
+    return 44.0
+
+func work_area(width: Int, height: Int) -> WorkArea:
+    return WorkArea(
+        window_width: width as f64,
+        width: geom.max(544.0, width as f64),
+        height: height as f64,
+        x: 0.0,
+        y: 0.0,
+        stacked: width < START_WIDTH,
+    )
+
+func body_top(area: WorkArea) -> f64:
+    if area.stacked:
+        return tab_bottom() + 41.0
+    return tab_bottom()
+
+func body_bottom(area: WorkArea) -> f64:
+    return geom.max(body_top(area), area.height - footer_height())
+
+func body_y(area: WorkArea) -> f64:
+    return body_top(area) - tab_bottom() - area.y
+
+func body_clip(area: WorkArea) -> geom.Rect:
+    let top = body_top(area)
+    return r(0.0, top, area.window_width, body_bottom(area) - top)
+
+func aside_x(area: WorkArea, start_x: f64) -> f64:
+    if area.stacked:
+        return padding() - start_x
+    return area.width - START_WIDTH as f64
+
+func aside_y(area: WorkArea) -> f64:
+    if area.stacked:
+        return panel_height() + panel_gap()
+    return 0.0
+
+func page_limit(s: borrow Studio) -> f64:
+    var end = panel_top() + panel_height()
+    if s.tab == 1:
+        end += s.blocks.list_height as f64 - LIST_HEIGHT as f64
+    else:
+        end += aside_y(s.area)
+    return geom.max(0.0, end + body_top(s.area) - tab_bottom() + 14.0 - body_bottom(s.area))
+
+func split_at(blocks: borrow Blocks, x: f64) -> f64:
+    return real.clamp_f64(x, geom.min(301.0, blocks.width * 0.40), blocks.width - 280.0)
+
+func relayout(s: inout Studio, view: host.View) -> Bool
+uses mem:
+    if s.area.window_width == view.width as f64 &&
+       s.area.height == view.height as f64 &&
+       s.blocks.width == s.area.width:
+        return false
+    var next = work_area(view.width, view.height)
+    next.x = real.clamp_f64(s.area.x, 0.0, next.width - next.window_width)
+    next.y = s.area.y
+    let x = s.blocks.split + (next.width - s.blocks.width) * 0.45
+    s.blocks.width = next.width
+    s.blocks.split = split_at(s.blocks, x)
+    // The virtual list grows on tall displays. Bound the number of visible glyphs.
+    let extra = geom.max(0.0, next.height - START_HEIGHT as f64) as Int
+    s.blocks.list_height = LIST_HEIGHT + geom.min(864.0, extra as f64) as Int
+    s.area = next
+    s.area.y = real.clamp_f64(next.y, 0.0, page_limit(s))
+    let stage = glass_stage(next)
+    s.optics.front = move_shape(s.optics.front, stage, s.optics.front.x, s.optics.front.y)
+    s.optics.back = move_shape(s.optics.back, stage, s.optics.back.x, s.optics.back.y)
+    let motion = morph_stage(next)
+    s.lab.droplet = move_shape(s.lab.droplet, motion, s.lab.droplet.x, s.lab.droplet.y)
+    return true
+
+func screen_rect(area: WorkArea, box: geom.Rect) -> geom.Rect:
+    return r(box.x - area.x, box.y + body_y(area), box.width, box.height)

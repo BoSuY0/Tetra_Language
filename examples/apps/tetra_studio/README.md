@@ -6,18 +6,25 @@ engine host supplies the window, graphics device, clipboard, fonts, and telemetr
 
 ## Build and run
 
-From the repository root, use a Linux x64 system with Vulkan 1.3, a Wayland or X11
-session, and Noto Sans, DejaVu Sans, or Liberation Sans:
+From the repository root, build the compiler once with `bash scripts/dev/bootstrap.sh`.
+Then use one command per target. Both commands build `examples/apps/tetra_studio/main.t4`.
 
 ```sh
-bash scripts/dev/bootstrap.sh
-./tetra build -O2 --target linux-x64 --allocator=global -o tetra-studio \
-    examples/apps/tetra_studio/main.t4
-./tetra-studio
+bash examples/apps/tetra_studio/run.sh linux
+bash examples/apps/tetra_studio/run.sh web
 ```
 
-The executable includes the shaders. It does not need a shader compiler at run time.
-On a system with more than one graphics driver, set `VK_DRIVER_FILES` to select one.
+The Linux app needs Vulkan 1.3, a Wayland or X11 session, and Noto Sans, DejaVu Sans,
+or Liberation Sans. If more than one Vulkan driver is available, use `VK_DRIVER_FILES`
+to select one.
+
+For the web app, open <http://127.0.0.1:8080/> in a Chromium browser with WebGPU and
+WebAssembly JavaScript Promise Integration. Set `TETRA_STUDIO_PORT` to use a different port.
+The script serves the generated `index.html`, Wasm module, and loader from
+`.cache/tetra-studio/web`. The Wasm module includes the WGSL shaders.
+
+Both targets render at the current window's physical resolution. On narrow windows,
+the panels stack. Scroll outside the virtual list to move through the workbench.
 
 ## Use the workbench
 
@@ -44,12 +51,12 @@ hold Shift to change the lower value. Ctrl+Q closes the app.
 
 ```sh
 bash packages/tetra-ui/shaders/rebuild.sh --check
-bash packages/tetra-surface/tests/check_studio.sh ./tetra-studio
+bash packages/tetra-surface/tests/check_studio.sh
 ```
 
 The second command uses a private nested Niri compositor under Xvfb. It checks
-swapchain pixels across all four tabs, mouse and clipboard input, and a peak
-resident memory limit of 35 MiB. It needs Niri, Xvfb, `grim`, `wl-paste`,
+swapchain pixels across all four tabs, fractional resize, mouse and clipboard input, and a peak
+resident memory limit of 40 MiB. It needs Niri, Xvfb, `grim`, `wl-paste`, Python 3,
 `dbus-run-session`, a C compiler, and X11/XTest development files. The Vulkan
 driver's resident memory counts toward the limit.
 
@@ -57,9 +64,8 @@ To run the memory check with the Intel Vulkan driver on a multi-GPU Linux system
 
 ```sh
 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.json \
-    bash packages/tetra-surface/tests/check_studio.sh ./tetra-studio
+    bash packages/tetra-surface/tests/check_studio.sh
 ```
 
-The app has no target-specific imports. This checkout provides the Linux host.
-The browser build still needs a host provider and a WASM backend that can lower
-the app's memory calls.
+The `TestStudioUsesBrowserHost` test checks Wasm imports, fractional resize, pixels,
+text input, and controls in headless Chromium.

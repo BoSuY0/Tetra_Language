@@ -18,6 +18,18 @@ var surfaceWebImports = [...]wasmImportSpec{
 	{Module: surfaceWebModule, Name: surfaceWebPoll, ParamSlots: 1, ReturnSlots: 1},
 }
 
+// HasSurfaceFrameLoop reports whether the program waits for browser frames.
+func HasSurfaceFrameLoop(obj *Object) bool {
+	for _, fn := range obj.Functions {
+		for _, instr := range fn.Instrs {
+			if instr.Kind == ir.IRCall && instr.Name == surfaceWebPoll {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func wasmSurfaceWebSignature(name string) (wasmFunctionSignature, bool) {
 	for _, spec := range surfaceWebImports {
 		if name == spec.Name {

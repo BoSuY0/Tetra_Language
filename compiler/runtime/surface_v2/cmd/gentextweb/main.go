@@ -11,20 +11,20 @@ import (
 )
 
 const (
-	harfBuzzArchive = "harfbuzz-14.2.0.tar.xz"
-	harfBuzzSHA256  = "94017020f96d025bb66ae91574e4cf334bcad23e8175a8a40565b3721bc2eaff"
-	freeTypeArchive = "freetype-2.14.3.tar.xz"
-	freeTypeSHA256  = "36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f"
-	stbImageArchive = "stb_image-31c1ad37456438565541f4919958214b6e762fb4.h"
-	stbImageSHA256  = "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3"
-	webPArchive     = "libwebp-1.6.0.tar.gz"
-	webPSHA256      = "656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561"
-	packagePath     = "../../../packages/tetra-surface/"
-	bridgePath      = packagePath + "web/native/surface_v2_text_web.c"
-	assetBridgePath = packagePath + "native/surface_v2_assets.c"
-	wasmPath        = packagePath + "web/surface_v2_text_web.wasm"
-	metadataPath    = "runtime_generated.go"
-	wasiSysroot     = "/usr/share/wasi-sysroot"
+	harfBuzzArchive    = "harfbuzz-14.2.0.tar.xz"
+	harfBuzzSHA256     = "94017020f96d025bb66ae91574e4cf334bcad23e8175a8a40565b3721bc2eaff"
+	freeTypeArchive    = "freetype-2.14.3.tar.xz"
+	freeTypeSHA256     = "36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f"
+	stbImageArchive    = "stb_image-31c1ad37456438565541f4919958214b6e762fb4.h"
+	stbImageSHA256     = "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3"
+	webPArchive        = "libwebp-1.6.0.tar.gz"
+	webPSHA256         = "656ef54cc863800c8a06de7785f703a42102a32654bc36cc8832f5c90f953561"
+	packagePath        = "../../../packages/tetra-surface/"
+	bridgePath         = packagePath + "web/native/surface_v2_text_web.c"
+	assetBridgePath    = packagePath + "native/surface_v2_assets.c"
+	wasmPath           = packagePath + "web/surface_v2_text_web.wasm"
+	metadataPath       = "runtime_generated.go"
+	defaultWASISysroot = "/usr/share/wasi-sysroot"
 )
 
 func main() {
@@ -32,6 +32,10 @@ func main() {
 	verifyToolVersion("clang++", "clang version 22.1.5")
 	verifyToolVersion("cmake", "cmake version 4.2.1")
 	verifyToolVersion("tar", "tar (GNU tar) 1.35")
+	wasiSysroot := os.Getenv("TETRA_SURFACE2_WASI_SYSROOT")
+	if wasiSysroot == "" {
+		wasiSysroot = defaultWASISysroot
+	}
 	if info, err := os.Stat(wasiSysroot); err != nil || !info.IsDir() {
 		fail(fmt.Errorf("Surface v2 Web text generator requires WASI sysroot %s", wasiSysroot))
 	}

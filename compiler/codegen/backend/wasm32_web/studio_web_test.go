@@ -3,9 +3,11 @@ package wasm32_web_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	compiler "tetra_language/compiler"
+	"tetra_language/compiler/opt/optlevel"
 )
 
 func TestStudioUsesBrowserHost(t *testing.T) {
@@ -13,7 +15,8 @@ func TestStudioUsesBrowserHost(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(repo, "examples", "apps", "tetra_studio", "main.t4")
 	options := compiler.BuildOptions{
-		Jobs: 1,
+		Jobs:         1,
+		Optimization: optlevel.O2,
 		DependencyRoots: []compiler.ModuleRoot{
 			{Root: filepath.Join(repo, "packages", "tetra-surface")},
 			{Root: filepath.Join(repo, "packages", "tetra-ui")},
@@ -26,6 +29,10 @@ func TestStudioUsesBrowserHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := filepath.Join(root, "index.html")
+	launch, err := os.ReadFile(page)
+	if err != nil || !strings.Contains(string(launch), "fillRoot: true") {
+		t.Fatalf("missing responsive Studio launch page: %v", err)
+	}
 	if err := os.WriteFile(page, []byte(studioWebPage), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +76,14 @@ function installReadback() {
   const configure = GPUCanvasContext.prototype.configure;
   const getTexture = GPUCanvasContext.prototype.getCurrentTexture;
   const submit = GPUQueue.prototype.submit;
+  const createTexture = GPUDevice.prototype.createTexture;
+  const sizes = new Map();
+  GPUDevice.prototype.createTexture = function(desc) {
+    const tex = createTexture.call(this, desc);
+    const size = tex.width + "x" + tex.height;
+    sizes.set(size, (sizes.get(size) || 0) + 1);
+    return tex;
+  };
   let device, texture, read;
   GPUCanvasContext.prototype.configure = function(desc) {
     device = desc.device;
@@ -94,17 +109,26 @@ function installReadback() {
     buffer.mapAsync(GPUMapMode.READ).then(() => {
       const bytes = new Uint8Array(buffer.getMappedRange()).slice();
       const bgra = format.startsWith("bgra");
-      resolve((x, y) => {
-        const at = Math.floor(y * height / 584) * stride + Math.floor(x * width / 920) * 4;
+      const rect = canvas().getBoundingClientRect();
+      const pixel = (x, y) => {
+        const at = Math.floor(y * height / rect.height) * stride +
+          Math.floor(x * width / rect.width) * 4;
         return [bytes[at + (bgra ? 2 : 0)], bytes[at + 1],
           bytes[at + (bgra ? 0 : 2)], bytes[at + 3]].join();
-      });
+      };
+      resolve(Object.assign(pixel, {
+        width, height, graphImages: sizes.get(width + "x" + height) || 0,
+      }));
     }, reject).finally(() => buffer.destroy());
   };
   return () => new Promise((resolve, reject) => { read = { resolve, reject }; });
 }
 
 try {
+  const dpr = value => Object.defineProperty(window, "devicePixelRatio", {
+    configurable: true, value,
+  });
+  dpr(1);
   const capture = installReadback();
   const url = new URL("./studio.wasm", location.href);
   const module = await WebAssembly.compile(await (await fetch(url)).arrayBuffer());
@@ -177,6 +201,46 @@ try {
     for (let i = 0; i < 30 && !reached; i++) reached = await marked();
     assert(reached, "Studio did not render tab " + tab);
   }
+
+  async function reshape(w, h, scale) {
+    canvas().style.width = w + "px";
+    canvas().style.height = h + "px";
+    dpr(scale);
+    const pw = Math.round(w * scale), ph = Math.round(h * scale);
+    await waitFor(() => canvas().width === pw && canvas().height === ph, "stale backing extent");
+    const image = await capture();
+    assert(image.width === pw && image.height === ph, "incorrect presented extent");
+    assert(image.graphImages >= 5, "Studio graph is still rendering at the old extent");
+    return image;
+  }
+  const wide = await reshape(1031, 617, 1.25);
+  assert(wide(1021, 599) === "19,21,32,255", "resize left stale or stretched pixels");
+  let coverage = 0;
+  for (let x = 80; x < 242; x++) {
+    for (let y = 26; y < 45; y++) {
+      const red = Number(wide(x, y).split(",")[0]);
+      if (red >= 50 && red < 230) coverage++;
+    }
+  }
+  assert(coverage >= 30, "HiDPI title did not use antialiased glyphs");
+
+  await reshape(710, 550, 1.5);
+  click(75, 105);
+  let controls = false;
+  for (let i = 0; i < 20 && !controls; i++) controls = (await capture())(75, 127) === indicator;
+  assert(controls, "compact Controls tab did not activate");
+  click(52, 462);
+  await frame();
+  const track = (await capture())(220, 462);
+  click(253, 462);
+  let filled = false;
+  for (let i = 0; i < 20 && !filled; i++) filled = (await capture())(220, 462) === indicator;
+  assert(track !== indicator && filled, "scaled slider did not respond to CSS-pixel input");
+  canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: 800, bubbles: true }));
+  await frame();
+  click(250, 261);
+  await waitFor(() => !editor().hidden && editor().value === "Ж", "stacked editor did not reflow");
+
   key("й", "KeyQ", true, canvas());
   assert(await done === 0 && !canvas(), "Studio did not close from the Cyrillic shortcut");
   result.textContent = "exit:0";

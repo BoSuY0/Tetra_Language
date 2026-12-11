@@ -6,12 +6,12 @@ uses mem:
         let p = data.ptr as *mut f32
         __method.write(p.offset(i as isize), n as f32)
 
-func rectangle(data: inout []u8, i: Int, box: geom.Rect) -> void
+func rectangle(data: inout []u8, i: Int, box: geom.Rect, scale: f64) -> void
 uses mem:
-    put(data, i, box.x)
-    put(data, i + 1, box.y)
-    put(data, i + 2, box.width)
-    put(data, i + 3, box.height)
+    put(data, i, box.x * scale)
+    put(data, i + 1, box.y * scale)
+    put(data, i + 2, box.width * scale)
+    put(data, i + 3, box.height * scale)
 
 func swatch() -> []u8
 uses alloc, mem:
@@ -58,6 +58,7 @@ uses io, link, mem, surface:
     let id = compositor.handle
     let w = compositor.width
     let h = compositor.height
+    let scale = compositor.scale
     let hw = (w + 1) / 2
     let hh = (h + 1) / 2
     let iw = 1.0 / w as f64
@@ -74,11 +75,11 @@ uses io, link, mem, surface:
     put(data, 5, channel(view.color, 16u32))
     put(data, 6, channel(view.color, 8u32))
     put(data, 7, 1.0)
-    rectangle(data, 8, view.bounds)
+    rectangle(data, 8, view.bounds, scale)
     if host.push(renderer, id, compositor.scene, data, 48) != host.OK ||
        host.push(renderer, id, compositor.capture, data, 16) != host.OK:
         return false
-    let blur = view.material.blur_offset
+    let blur = view.material.blur_offset * scale
     if !axis(renderer, id, compositor.down_half, data, i_half_w, i_half_h, iw, ih, blur) ||
        !axis(
        renderer,
@@ -104,14 +105,14 @@ uses io, link, mem, surface:
        ) ||
        !axis(renderer, id, compositor.up_full, data, iw, ih, i_half_w, i_half_h, blur):
         return false
-    rectangle(data, 0, view.first.bounds)
-    rectangle(data, 4, view.second.bounds)
-    put(data, 8, view.first.radius)
-    put(data, 9, view.second.radius)
-    put(data, 10, view.material.smoothness)
-    put(data, 11, blur)
-    put(data, 12, view.material.refraction)
-    put(data, 13, view.material.dispersion)
+    rectangle(data, 0, view.first.bounds, scale)
+    rectangle(data, 4, view.second.bounds, scale)
+    put(data, 8, view.first.radius * scale)
+    put(data, 9, view.second.radius * scale)
+    put(data, 10, view.material.smoothness * scale)
+    put(data, 11, scale)
+    put(data, 12, view.material.refraction * scale)
+    put(data, 13, view.material.dispersion * scale)
     put(data, 14, view.material.fresnel_power)
     put(data, 15, view.material.rim)
     put(data, 16, view.material.tint_r)
@@ -120,8 +121,8 @@ uses io, link, mem, surface:
     put(data, 19, view.material.tint_mix)
     put(data, 20, iw)
     put(data, 21, ih)
-    put(data, 22, 0.0)
-    put(data, 23, 0.0)
+    put(data, 22, view.clip_top * scale)
+    put(data, 23, view.clip_bottom * scale)
     return host.push(renderer, id, compositor.composite, data, PUSH_BYTES) == host.OK
 
 pub func present(

@@ -296,14 +296,17 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     if (window.closed) return;
     const { canvas, presenter } = window;
     const rect = canvas.getBoundingClientRect();
-    const dpr = Number(browser.devicePixelRatio) || 1;
-    const w = Math.max(1, Math.round(rect.width || window.width));
-    const h = Math.max(1, Math.round(rect.height || window.height));
-    const px = Math.min(presenter.maxSize, Math.max(1, Math.round(w * dpr)));
-    const py = Math.min(presenter.maxSize, Math.max(1, Math.round(h * dpr)));
+    const ratio = Number(browser.devicePixelRatio);
+    const dpr = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+    const width = rect.width || window.width, height = rect.height || window.height;
+    const w = Math.max(1, Math.round(width));
+    const h = Math.max(1, Math.round(height));
+    const px = Math.min(presenter.maxSize, Math.max(1, Math.round(width * dpr)));
+    const py = Math.min(presenter.maxSize, Math.max(1, Math.round(height * dpr)));
     const scale = Math.round(dpr * 120);
     if (w === window.logicalWidth && h === window.logicalHeight &&
-        px === canvas.width && py === canvas.height && scale === window.scale) return;
+        px === canvas.width && py === canvas.height &&
+        scale === window.scale && dpr === window.dpr) return;
     if (canvas.width !== px || canvas.height !== py) {
       if (canvas.width !== px) canvas.width = px;
       if (canvas.height !== py) canvas.height = py;
@@ -316,7 +319,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
         canvas.style.height = rect.height + "px";
       }
     }
-    Object.assign(window, { logicalWidth: w, logicalHeight: h, scale });
+    Object.assign(window, { logicalWidth: w, logicalHeight: h, scale, dpr });
     window.event(1, [w, h, scale, refresh()]);
   }
 
@@ -359,8 +362,10 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     const canvas = suppliedCanvas || documentRef.createElement("canvas");
     suppliedCanvas = null;
     if (owned) {
-      canvas.style.width = width + "px";
-      canvas.style.height = height + "px";
+      canvas.style.display = "block";
+      canvas.style.width = options.fillRoot ? "100%" : width + "px";
+      canvas.style.height = options.fillRoot ? "100%" : height + "px";
+      if (options.fillRoot && title) documentRef.title = title;
       (options.root || documentRef.body).appendChild(canvas);
     }
     canvas.setAttribute("data-tetra-surface-web-window", String(handle));
@@ -480,7 +485,10 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
       const heap = instanceRef.instance.exports.memory.buffer.byteLength;
       words.push(Math.round(elapsed * 1000), ...webSurfaceU64(heap));
     }
-    webSurfaceWriteWords(output, words);
+    if (output.length >= (webSurfaceTelemetryWords + 1) * 4) {
+      words.push(Math.round(window.dpr * 65536));
+    }
+    webSurfaceWriteWords(output, words.slice(0, output.length >>> 2));
     return ok;
   }
 
