@@ -71,13 +71,47 @@ func deriveLinuxX64OwnerTokenLoweringABI(
 	target string,
 	enabled bool,
 ) (*linuxX64OwnerTokenLoweringABI, error) {
+	return deriveOwnerTokenABI(name, sig, types, descriptors, target, enabled, false)
+}
+
+func deriveProgramCallABI(
+	name string,
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+	descriptors []releasecontract.ReleaseDescriptorV1,
+	target string,
+	enabled bool,
+	functions map[string]semantics.FuncSig,
+) (*linuxX64OwnerTokenLoweringABI, error) {
+	// This adapter is selected only by programs that link the browser engine host.
+	// The backend separately checks the concrete import and memory call metadata.
+	var webMemory bool
+	if target == "wasm32-web" {
+		bridge := functions["lib.platform.web.host.tetra_surface_web"]
+		webMemory = bridge.Extern == "tetra_surface_web" &&
+			bridge.ParamSlots == 6 && bridge.ReturnSlots == 1 && !bridge.Variadic
+	}
+	return deriveOwnerTokenABI(name, sig, types, descriptors, target, enabled, webMemory)
+}
+
+func deriveOwnerTokenABI(
+	name string,
+	sig semantics.FuncSig,
+	types map[string]*semantics.TypeInfo,
+	descriptors []releasecontract.ReleaseDescriptorV1,
+	target string,
+	enabled bool,
+	webMemory bool,
+) (*linuxX64OwnerTokenLoweringABI, error) {
 	requiresMemDomain := functionRequiresMemoryDomain(sig)
 	requiresPrivacyContext := functionRequiresPrivacyContext(sig)
 	requiresOwnerTokenAdapter := enabled && functionRequiresOwnerTokenAdapter(sig)
+	// The Web linker defines memory 0 in each instance. No argument selects a domain.
+	implicitDomain := !requiresOwnerTokenAdapter &&
+		(webMemory || target == "linux-x86" || target == "linux-x32")
 	if target != "" && target != "linux-x64" &&
 		(requiresMemDomain || requiresPrivacyContext || requiresOwnerTokenAdapter) &&
-		(requiresPrivacyContext ||
-			!memDomainOnlyLoweringV1(target, requiresOwnerTokenAdapter)) {
+		(requiresPrivacyContext || !implicitDomain) {
 		if !requiresPrivacyContext {
 			return nil, fmt.Errorf(
 				("lower: target %q has no physical adapter for hidden Memory or " +
@@ -118,22 +152,6 @@ func functionRequiresPrivacyContext(sig semantics.FuncSig) bool {
 		}
 	}
 	return false
-}
-
-// memDomainOnlyLoweringV1 reports whether target may lower a function that needs
-// the hidden Memory domain but not the owner-token adapter. linux-x86 and
-// linux-x32 carry no physical memory-domain binding in their call ABI, which is
-// the state the whole family was in before CallABI v3 landed, so such a function
-// lowers there exactly as it did then. Every other non-linux-x64 target keeps the
-// hard error: macos-x64, windows-x64 and the wasm targets have never been probed
-// for this surface, and promoting them by omission is how the 32-bit evidence was
-// lost in the first place. A function that does need the owner-token adapter has
-// no physical home outside linux-x64 regardless of target.
-func memDomainOnlyLoweringV1(target string, requiresOwnerTokenAdapter bool) bool {
-	if requiresOwnerTokenAdapter {
-		return false
-	}
-	return target == "linux-x86" || target == "linux-x32"
 }
 
 func functionRequiresMemoryDomain(sig semantics.FuncSig) bool {

@@ -1,0 +1,221 @@
+module lib.platform.web.host
+
+import lib.engine.storage as storage
+import lib.engine.target_caps as target
+
+pub struct FrameClock:
+    pub now_ns: u64
+    pub refresh_millihz: Int
+
+pub struct Telemetry:
+    pub fps: f64
+    pub frametime_ms: f64
+    pub heap_bytes: u64
+    pub backend_name: String
+
+pub const OK: Int = 0
+pub const RETRY: Int = 1
+pub const INVALID: Int = -1
+pub const LIMIT: Int = -2
+pub const UNAVAILABLE: Int = -3
+pub const DEVICE_ERROR: Int = -4
+
+pub const WEBGPU: Int = 1
+pub const WEBGL2: Int = 2
+pub const CANVAS2D: Int = 3
+pub const REQUEST_WORDS: Int = 9
+pub const INFO_WORDS: Int = 16
+pub const EVENT_WORDS: Int = 8
+const OPEN: Int = 1
+pub const CLOSE: Int = 2
+pub const INFO: Int = 3
+pub const POLL: Int = 4
+pub const EVENT: Int = 5
+pub const CURSOR: Int = 6
+pub const COPY: Int = 7
+pub const PASTE: Int = 8
+pub const IME: Int = 9
+pub const GRAPH: Int = 16
+pub const SHADER: Int = 17
+pub const PASS: Int = 18
+pub const UNIFORM: Int = 19
+pub const LINEAR: Int = 20
+pub const VERTEX_LAYOUT: Int = 21
+pub const SEAL: Int = 22
+pub const BEGIN: Int = 23
+pub const UPLOAD: Int = 24
+pub const DATA: Int = 25
+pub const VERTICES: Int = 26
+pub const SUBMIT: Int = 27
+pub const CANCEL: Int = 28
+pub const SUBMISSIONS: Int = 30
+pub const PRESENT_LINEAR: Int = 36
+
+pub const RESIZE_EVENT: Int = 1
+pub const CLOSE_EVENT: Int = 2
+pub const FOCUS_EVENT: Int = 3
+pub const POINTER_EVENT: Int = 4
+pub const BUTTON_EVENT: Int = 5
+pub const SCROLL_EVENT: Int = 6
+pub const KEY_EVENT: Int = 7
+pub const TEXT_EVENT: Int = 8
+pub const PREEDIT_EVENT: Int = 9
+pub const DELETE_EVENT: Int = 10
+pub const CLIPBOARD_EVENT: Int = 11
+pub const TRANSFER_FAILED_EVENT: Int = 13
+pub const OVERFLOW_EVENT: Int = 14
+
+pub const VERTEX: Int = 0
+pub const FRAGMENT: Int = 1
+pub const COMPUTE: Int = 2
+pub const BLEND: Int = 1
+pub const DEPTH_TEST: Int = 2
+pub const DEPTH_WRITE: Int = 4
+pub const LINES: Int = 8
+pub const POINTS: Int = 16
+pub const STRIP: Int = 32
+
+extern "C":
+    func tetra_surface_web(
+        request: *const i32,
+        words: i32,
+        input: *const u8,
+        bytes: i32,
+        output: *mut u8,
+        capacity: i32
+    ) -> i32 uses io, link
+
+pub func frame_clock(info: borrow []i32) -> FrameClock
+uses mem:
+    if info.len < INFO_WORDS:
+        return FrameClock(now_ns: 0u64, refresh_millihz: 0)
+    return FrameClock(now_ns: storage.read_u64(info, 7), refresh_millihz: info[6])
+
+func backend_name(backend: Int) -> String:
+    if backend == WEBGPU:
+        return "WebGPU"
+    if backend == WEBGL2:
+        return "WebGL2"
+    if backend == CANVAS2D:
+        return "Canvas2D"
+    return ""
+
+pub func telemetry(info: borrow []i32) -> Telemetry
+uses mem:
+    if info.len < INFO_WORDS:
+        return Telemetry(fps: 0.0, frametime_ms: 0.0, heap_bytes: 0u64, backend_name: "")
+    return Telemetry(
+        fps: (info[6] as f64) / 1000.0,
+        frametime_ms: (info[13] as f64) / 1000.0,
+        heap_bytes: storage.read_u64(info, 11),
+        backend_name: backend_name(info[0]),
+    )
+
+pub func capabilities(info: borrow []i32) -> target.TargetCaps
+uses mem:
+    if info.len < INFO_WORDS:
+        return target.TargetCaps(
+            has_gpu: false, has_compute: false, has_backdrop_read: false,
+            max_texture_dim: 0, pixel_formats: 0, memory_budget_bytes: 0u64,
+            refresh_millihz: 0,
+        )
+    let gpu = info[0] == WEBGPU
+    return target.TargetCaps(
+        has_gpu: gpu, has_compute: gpu, has_backdrop_read: gpu,
+        max_texture_dim: info[9], pixel_formats: info[10], memory_budget_bytes: 0u64,
+        refresh_millihz: info[6],
+    )
+
+// Group zero uses the same binding numbers as the engine host packet.
+pub func binding(group: Int, slot: Int) -> Int:
+    if group < 0 || group > 3 || slot < 0 || slot >= 1000:
+        return INVALID
+    return group * 1000 + slot
+
+func valid_request(request: borrow []i32, words: Int) -> Bool:
+    return words > 0 && words <= REQUEST_WORDS && words <= request.len
+
+// The host copies data before it returns. No request borrows survive this call.
+pub func command(
+    request: borrow []i32,
+    words: Int,
+    input: borrow []u8,
+    output: inout []u8
+) -> Int
+uses io, link, mem:
+    if !valid_request(request, words):
+        return INVALID
+    unsafe:
+        return tetra_surface_web(
+            request.ptr as *const i32, words, input.ptr as *const u8, input.len,
+            output.ptr as *mut u8, output.len
+        )
+
+pub func action(request: borrow []i32, words: Int) -> Int
+uses io, link, mem:
+    if !valid_request(request, words):
+        return INVALID
+    unsafe:
+        return tetra_surface_web(
+            request.ptr as *const i32, words, 0usize as *const u8, 0, 0usize as *mut u8, 0
+        )
+
+pub func input_bytes(request: borrow []i32, words: Int, input: borrow []u8) -> Int
+uses io, link, mem:
+    if !valid_request(request, words):
+        return INVALID
+    unsafe:
+        return tetra_surface_web(
+            request.ptr as *const i32, words, input.ptr as *const u8, input.len,
+            0usize as *mut u8, 0
+        )
+
+pub func input_text(request: borrow []i32, words: Int, input: String) -> Int
+uses io, link, mem:
+    if !valid_request(request, words):
+        return INVALID
+    unsafe:
+        return tetra_surface_web(
+            request.ptr as *const i32, words, input.ptr as *const u8, input.len,
+            0usize as *mut u8, 0
+        )
+
+pub func input_words(request: borrow []i32, words: Int, input: borrow []i32) -> Int
+uses io, link, mem:
+    if !valid_request(request, words) || !storage.fits(input.len, 4):
+        return INVALID
+    unsafe:
+        return tetra_surface_web(
+            request.ptr as *const i32, words, input.ptr as *const u8, input.len * 4,
+            0usize as *mut u8, 0
+        )
+
+pub func output_words(request: borrow []i32, words: Int, output: inout []i32) -> Int
+uses io, link, mem:
+    if !valid_request(request, words) || !storage.fits(output.len, 4):
+        return INVALID
+    unsafe:
+        return tetra_surface_web(
+            request.ptr as *const i32, words, 0usize as *const u8, 0,
+            output.ptr as *mut u8, output.len * 4
+        )
+
+pub func open(request: inout []i32, width: Int, height: Int, title: String) -> Int
+uses io, link, mem:
+    if request.len < 4:
+        return INVALID
+    request[0] = OPEN
+    request[1] = 0
+    request[2] = width
+    request[3] = height
+    return input_text(request, 4, title)
+
+pub func shader(request: inout []i32, pass: Int, stage: Int, entry: String) -> Int
+uses io, link, mem:
+    if request.len < 5:
+        return INVALID
+    request[0] = SHADER
+    request[2] = pass
+    request[3] = stage
+    request[4] = 0
+    return input_text(request, 5, entry)

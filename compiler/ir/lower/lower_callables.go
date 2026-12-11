@@ -40,13 +40,14 @@ func (l *lowerer) prepareCallableOwnerTokenMergeV3(
 				target,
 			)
 		}
-		abi, err := deriveLinuxX64OwnerTokenLoweringABI(
+		abi, err := deriveProgramCallABI(
 			target,
 			sig,
 			l.types,
 			l.releaseDescriptors,
 			l.target,
 			l.physicalOwnerTokenEnabled,
+			l.funcs,
 		)
 		if err != nil {
 			return merge, err
@@ -733,13 +734,14 @@ func (l *lowerer) emitCallableTargetCallV3(
 	fallbackReturnSlots int,
 	emitEnvSlot func(int),
 ) (int, error) {
-	abi, err := deriveLinuxX64OwnerTokenLoweringABI(
+	abi, err := deriveProgramCallABI(
 		target,
 		sig,
 		l.types,
 		l.releaseDescriptors,
 		l.target,
 		l.physicalOwnerTokenEnabled,
+		l.funcs,
 	)
 	if err != nil {
 		return 0, err

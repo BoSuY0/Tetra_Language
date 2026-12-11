@@ -70,6 +70,11 @@ func CodegenObject(
 		if err := ir.RejectSynchronousAsyncFallbackV1(config.Target, fn); err != nil {
 			return nil, err
 		}
+		if config.Target == "wasm32-web" {
+			if err := validateInstanceMemoryFunction(fn); err != nil {
+				return nil, err
+			}
+		}
 		if ir.UsesCABI(fn) {
 			return nil, fmt.Errorf("extern C requires a native x64 C ABI target")
 		}
@@ -155,6 +160,13 @@ func ValidateObject(obj *Object, config ObjectConfig) error {
 	}
 	if err := validateWasmObjectFunctions(obj.Functions); err != nil {
 		return err
+	}
+	if config.Target == "wasm32-web" {
+		for _, fn := range obj.Functions {
+			if err := validateInstanceMemoryInstructions(fn.Name, fn.Instrs); err != nil {
+				return err
+			}
+		}
 	}
 	if err := validateWasmObjectGlobalSlots(obj); err != nil {
 		return err

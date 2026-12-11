@@ -264,7 +264,9 @@ func TestLoaderModuleProvidesHonestSurfaceV2Handshake(t *testing.T) {
 	for _, want := range []string{
 		"tetra_surface_runtime_v2: createSurfaceRuntimeV2(instanceRef, textRuntime)",
 		"tetra_surface_host_v1: surfaceHost || createSurfaceHost(instanceRef)",
-		"instantiateTetra(moduleURL = TETRA_WASM_URL, textRuntimeURL = null, surfaceHost = null, surfaceHostV2 = null, verifiedModuleBytes = null)",
+		"export async function instantiateTetra(\n" +
+			"  moduleURL = TETRA_WASM_URL, textRuntimeURL = null, surfaceHost = null,\n" +
+			"  surfaceHostV2 = null, verifiedModuleBytes = null, surfaceWebOptions = null,\n",
 		"__tetra_surface_v2_abi_version()",
 		"__tetra_surface_v2_text_capabilities()",
 		"__tetra_surface_v2_register_font(fontPtr, fontLen, faceIndex, flags, outHandlePtr)",

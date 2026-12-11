@@ -289,6 +289,12 @@ func buildWASM32WASIWithStatsOpt(
 	return stats, nil
 }
 
+func webSemanticsCheckOptions(requireMain bool) semantics.CheckOptions {
+	options := semanticsCheckOptionsForTarget(requireMain, "wasm32-web")
+	options.RenderCaps = wasm32_web.ShaderTargetCaps()
+	return options
+}
+
 func buildWASM32WEBWithStatsOpt(
 	inputPath, outputPath string,
 	tgt ctarget.Target,
@@ -329,10 +335,7 @@ func buildWASM32WEBWithStatsOpt(
 		return nil, err
 	}
 	finishPhase("load")
-	checked, err := semantics.CheckWorldOpt(
-		world,
-		semanticsCheckOptionsForTarget(!opt.InterfaceOnly, tgt.Triple),
-	)
+	checked, err := semantics.CheckWorldOpt(world, webSemanticsCheckOptions(!opt.InterfaceOnly))
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +413,7 @@ func buildWASM32WEBWithStatsOpt(
 	}
 	stats.WASMFunctionNames = wasm32_web.FunctionIndexNames(obj)
 	finishPhase("codegen")
-	wasmBytes, err := wasm32_web.LinkObject(obj)
+	wasmBytes, err := wasm32_web.LinkObjectWithShaders(obj, checked.RenderIR)
 	if err != nil {
 		return nil, err
 	}

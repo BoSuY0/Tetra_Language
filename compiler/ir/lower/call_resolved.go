@@ -42,13 +42,14 @@ func (l *lowerer) lowerResolvedCall(
 	var physicalCallABI *linuxX64OwnerTokenLoweringABI
 	if hasCallSig && surfaceTextCertificate == nil {
 		var err error
-		physicalCallABI, err = deriveLinuxX64OwnerTokenLoweringABI(
+		physicalCallABI, err = deriveProgramCallABI(
 			e.Name,
 			callSig,
 			l.types,
 			l.releaseDescriptors,
 			l.target,
 			l.physicalOwnerTokenEnabled,
+			l.funcs,
 		)
 		if err != nil {
 			return 0, err
