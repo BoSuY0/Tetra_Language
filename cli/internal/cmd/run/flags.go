@@ -4,6 +4,7 @@ import (
 	"flag"
 	"io"
 	"tetra_language/cli/internal/cmd/build"
+	todex "tetra_language/cli/internal/cmd/materialize"
 )
 
 // Flags contains one parsed run command line.
@@ -25,6 +26,10 @@ type Flags struct {
 	Allocator          *string
 	Diagnostics        *string
 	DebugInfo          *bool
+	Watch              *bool
+	Adaptive           *bool
+	TrustSigner        *string
+	Sandbox            *string
 	OptimizationFlags  build.OptimizationFlags
 	ProgramArgs        []string
 	LinkObjects        build.MultiFlag
@@ -75,7 +80,14 @@ func ParseFlags(
 	options.Diagnostics = fs.String("diagnostics", "text", "diagnostics format: text, json, or toon")
 	options.OptimizationFlags = build.AddOptimizationFlags(fs)
 	options.DebugInfo = fs.Bool("g", false, "include DWARF debug information")
+	options.Watch = fs.Bool("watch", false, "rebuild and restart changed TSIR functions")
+	options.Adaptive = fs.Bool("adaptive-opt", false, "collect a profile and rebuild Todex at -O3")
+	options.TrustSigner = fs.String("trust-signer", "", "pin a foreign Todex signer fingerprint")
+	options.Sandbox = fs.String("sandbox", "auto", "Todex syscall sandbox: auto, on, or off")
 	args, options.ProgramArgs = SplitArgs(args)
+	if len(args) > 0 && todex.IsTodex(args[0]) {
+		args = todex.InputFirst(args)
+	}
 	fs.Var(&options.LinkObjects, "link-object", "extra TOBJ object to link")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {

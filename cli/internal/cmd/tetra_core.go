@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,8 +19,11 @@ import (
 	"strings"
 	"sync"
 	"tetra_language/cli/internal/cmd/build"
+	todex "tetra_language/cli/internal/cmd/materialize"
 	"tetra_language/cli/internal/cmd/run"
 	"tetra_language/compiler"
+	materializer "tetra_language/compiler/driver/materialize"
+	"tetra_language/compiler/ir/tsir"
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/internal/strictjson"
 	"tetra_language/internal/surface2buildmanifest"
@@ -79,6 +83,10 @@ func (cli cliInvocation) run(args []string, stdout io.Writer, stderr io.Writer) 
 		return cli.runCheck(args[1:], stdout, stderr)
 	case "build":
 		return cli.runBuild(args[1:], stdout, stderr)
+	case "materialize":
+		return todex.Run(args[1:], cli.path, stdout, stderr)
+	case "--todex-adaptive-worker":
+		return runproc.AdaptiveWorker(args[1:], stderr)
 	case "run":
 		return cli.runRun(args[1:], stdout, stderr)
 	case "smoke":
@@ -123,6 +131,9 @@ func (cli cliInvocation) runBuild(args []string, stdout io.Writer, stderr io.Wri
 	fs := options.Set
 	if !validateDiagnosticsMode(stderr, *options.Diagnostics) {
 		return 2
+	}
+	if *options.Emit == "todex" {
+		return cli.runTodexBuild(options, stdout, stderr)
 	}
 	optimization, err := options.OptimizationFlags.Level()
 	if err != nil {
@@ -699,6 +710,80 @@ func parseMemoryBudgetBytes(raw string) (int64, error) {
 	return n * multiplier, nil
 }
 
+func (cli cliInvocation) resolveTodexInput(
+	input string,
+) (todex.Source, error) {
+	entry, world, project, err := cli.resolveCLIInput(input)
+	source := todex.Source{Entry: entry, Options: materializer.SourceOptions{
+		World: world, ImplicitAllow: project == nil || !project.Found,
+	}}
+	if entry != "" {
+		source.Inputs = []string{entry}
+	}
+	if err != nil || source.Options.ImplicitAllow {
+		return source, err
+	}
+	source.Inputs = append(source.Inputs, project.CapsulePath)
+	if project.LockPath != "" {
+		source.Inputs = append(source.Inputs, project.LockPath)
+	}
+	if err := validateDiscoveredProjectLock(project, ""); err != nil {
+		return source, err
+	}
+	for _, manifest := range project.Manifests {
+		if !manifest.Native.Empty() {
+			return source, fmt.Errorf("Todex: native inputs are not portable")
+		}
+	}
+	for _, permission := range project.Manifest.Permissions {
+		if permission != "io" {
+			return source, fmt.Errorf("Todex: unsupported Capsule permission %q", permission)
+		}
+		source.Options.Allow |= tsir.IO
+	}
+	return source, nil
+}
+
+func (cli cliInvocation) runTodexBuild(
+	options *build.Flags, stdout, stderr io.Writer,
+) int {
+	diag := *options.Diagnostics
+	if err := options.ValidateTodex(); err != nil {
+		writeValidationDiagnostic(stderr, diag, err.Error())
+		return 2
+	}
+	if options.Set.NArg() > 1 {
+		writeValidationDiagnostic(stderr, diag, "build --emit todex accepts at most one input path")
+		return 2
+	}
+	source, err := cli.resolveTodexInput(options.Set.Arg(0))
+	var output string
+	if err == nil {
+		output = cli.path(*options.Out)
+		if output == "" {
+			base := filepath.Base(source.Entry)
+			output = cli.path(strings.TrimSuffix(base, filepath.Ext(base)) + ".tdx")
+		}
+		output, err = source.Build(output, cli.path(*options.SignKey))
+	}
+	if err != nil {
+		writeDiagnostic(stderr, diag, err)
+		return 1
+	}
+	fmt.Fprintln(stdout, output)
+	return 0
+}
+
+func (cli cliInvocation) watchTodexSource(
+	ctx context.Context, input string,
+) (*tsir.Bundle, []string, error) {
+	source, err := cli.resolveTodexInput(input)
+	if err != nil {
+		return nil, source.Inputs, err
+	}
+	return source.Load(ctx)
+}
+
 func (cli cliInvocation) runRun(args []string, stdout io.Writer, stderr io.Writer) int {
 	options, code := runproc.ParseFlags(args, stderr, supportedTargetsHelp)
 
@@ -712,6 +797,39 @@ func (cli cliInvocation) runRun(args []string, stdout io.Writer, stderr io.Write
 	optimization, err := options.OptimizationFlags.Level()
 	if err != nil {
 		writeValidationDiagnostic(stderr, *options.Diagnostics, err.Error())
+		return 2
+	}
+	inputPath := fs.Arg(0)
+	isTodex := todex.IsTodex(inputPath)
+	if isTodex || *options.Watch {
+		if fs.NArg() > 1 {
+			writeValidationDiagnostic(stderr, *options.Diagnostics, "run accepts one input path")
+			return 2
+		}
+		if err := options.ValidateTodex(); err != nil {
+			writeValidationDiagnostic(stderr, *options.Diagnostics, err.Error())
+			return 2
+		}
+		opt := runproc.TodexOptions{
+			WorkDir: cli.workDir, Target: *options.Target, Level: optimization,
+			TrustSigner: *options.TrustSigner, Sandbox: *options.Sandbox,
+			Adaptive: *options.Adaptive, Args: options.ProgramArgs,
+		}
+		path := cli.path(inputPath)
+		if *options.Watch {
+			var source runproc.LoadTodex
+			if !isTodex {
+				source = func(ctx context.Context) (*tsir.Bundle, []string, error) {
+					return cli.watchTodexSource(ctx, inputPath)
+				}
+			}
+			return runproc.WatchTodex(path, opt, source, stdout, stderr)
+		}
+		return runproc.RunTodex(path, opt, stdout, stderr)
+	}
+	if *options.Adaptive || *options.TrustSigner != "" || *options.Sandbox != "auto" {
+		writeValidationDiagnostic(stderr, *options.Diagnostics,
+			"--adaptive-opt, --trust-signer and --sandbox require a Todex input")
 		return 2
 	}
 	memoryPolicy := compiler.MemoryRuntimeAuto
@@ -1832,6 +1950,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "core workflow:")
 	fmt.Fprintln(w, "  check    validate source without emitting artifacts")
 	fmt.Fprintln(w, "  build    validate source and emit or link artifacts")
+	fmt.Fprintln(w, "  materialize    compile a signed Todex for a target")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "tooling commands:")
 	fmt.Fprintln(w, "  version targets features formats doctor actor-net project workspace new")

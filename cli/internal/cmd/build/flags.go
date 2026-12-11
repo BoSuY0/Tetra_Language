@@ -27,6 +27,7 @@ type Flags struct {
 	ActorWorkers             *int
 	BuildManifest            *string
 	Emit                     *string
+	SignKey                  *string
 	NoRedZone                *bool
 	CodeModel                *string
 	ReturnThunk              *bool
@@ -119,7 +120,9 @@ func ParseFlags(
 		"write a hash-bound Surface 2 build identity manifest",
 	)
 	options.Emit = fs.String("emit", "exe",
-		"emit: exe, obj, bin, staticlib, sharedlib, tobj, spirv, shader-obj, shader-c, or render-ir")
+		"emit: exe, obj, bin, staticlib, sharedlib, tobj, todex, spirv, shader-obj, shader-c, "+
+			"or render-ir")
+	options.SignKey = fs.String("sign-key", "", "32-byte Ed25519 seed for --emit todex")
 	shaderFlags := addShaderFlags(fs)
 	fs.BoolVar(&options.Freestanding, "freestanding", false, "omit Tetra startup and OS runtime")
 	fs.BoolVar(&options.Freestanding, "no-std", false, "alias for --freestanding")
@@ -203,6 +206,24 @@ func ParseFlags(
 		fmt.Fprintln(stderr, err)
 		return nil, 2
 	}
+	if *options.Emit != "todex" && *options.SignKey != "" {
+		fmt.Fprintln(stderr, "--sign-key requires --emit todex")
+		return nil, 2
+	}
 	options.Set = fs
 	return options, 0
+}
+
+func (options *Flags) ValidateTodex() error {
+	var err error
+	options.Set.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "emit", "o", "sign-key", "diagnostics":
+		default:
+			if err == nil {
+				err = fmt.Errorf("build --emit todex does not accept --%s", f.Name)
+			}
+		}
+	})
+	return err
 }

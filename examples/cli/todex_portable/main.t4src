@@ -1,0 +1,21 @@
+func identity<T>(value: T) -> T:
+    return value
+
+func sum(limit: Int) -> Int:
+    var i = 0
+    var total = 0
+    while i < limit:
+        total = total + identity<Int>(i)
+        i = i + 1
+    return total
+
+@shader(fragment)
+func green() -> vec4:
+    return vec4(0, 1, 0, 1)
+
+func main() -> Int
+uses io:
+    if sum(128) != 8128:
+        return 1
+    print("Portable Todex OK\n")
+    return 0
