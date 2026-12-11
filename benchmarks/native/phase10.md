@@ -1,8 +1,8 @@
 # Phase 10 verification
 
-The latest native matrix met the peak RSS target on all three workloads.
-Matrix and ECS beat all three CPU references. JSON beat Clang `-O3`, and
-SipHash beat Rust `-O`. The CPU gate remains open for JSON, sort, and SipHash.
+The full native matrix met the peak RSS target on all three workloads.
+The latest fixed-core run confirmed CPU parity or better for matrix, ECS,
+and JSON. The CPU gate remains open for sort and SipHash.
 
 ## Native matrix
 
@@ -206,3 +206,44 @@ relative to each comparison.
 | Scoped Island HTTP | 0.99 | 2.58 | 61.7% |
 
 Median HTTP p99 latency was 28.0 µs for Tetra and 20.5 µs for Rust.
+
+## Literal loop states
+
+Native `-O3` can specialize paths in a loop that assigns only integer
+literals to a private local. The compiler folds tests when it knows the
+state on entry to a block. It keeps the original test if it does not know
+the state. It writes the state back when code outside the loop needs it.
+
+At 150,000 repeats on CPU 2, median JSON CPU time fell from 2.094 to
+1.028 seconds over three paired samples against `91c41966d`. Throughput
+rose 103.7%. All six samples produced the same digest. A separate check
+matched the previous compiler on 196 valid and invalid inputs.
+
+### Fixed-core verification after literal state specialization
+
+The unchanged native runner compared compiler commit `71afacd84` with
+Clang `23.1.4` and Rust `1.97.1` on CPU 2.
+
+```sh
+taskset --cpu-list 2 python3 benchmarks/native/run.py matrix ecs siphash json sort island_http \
+    --cpu native --json .cache/phase10-final-bench.json
+```
+
+All 72 samples produced matching results for their case. The shortest
+sample took 2.147218 CPU seconds. The table gives median Tetra throughput
+relative to each comparison.
+
+| Case | Clang `-O2` | Clang `-O3` | Rust `-O` |
+| --- | ---: | ---: | ---: |
+| `matrix` | 180.66% | 172.20% | 174.76% |
+| `ecs` | 558.86% | 564.29% | 695.72% |
+| `siphash` | 94.23% | 94.25% | 99.46% |
+| `json` | 199.64% | 246.38% | 172.61% |
+| `sort` | 82.64% | 82.46% | 83.69% |
+| `island_http` | 81.58% | 85.99% | 70.58% |
+
+Peak RSS was 42.4% lower than Rust for ECS (18.98 vs. 32.94 MiB) and
+61.3% lower for scoped Island HTTP (0.99 vs. 2.56 MiB). Median HTTP p99
+latency was 22.9 µs for Tetra and 17.6 µs for Rust. This run did not
+repeat the async workload. The JSON and HTTP checks rejected invalid
+input. All 25 focused Go packages and all 70 Linux x64 smoke tests passed.
