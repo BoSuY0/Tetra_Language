@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule PortableTodex:
+    id "tetra://examples/todex-portable"
+    version "0.1.0"
+    entry "main.t4src"
+    allow:
+        io
