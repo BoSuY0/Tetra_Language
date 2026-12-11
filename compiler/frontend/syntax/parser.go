@@ -407,6 +407,7 @@ func surfaceTextTypeKeyV1(reference TypeRef) string {
 
 type parser struct {
 	allowUnitReturn       bool
+	shader                bool
 	castType              bool
 	l                     *lexer
 	prev                  token
@@ -854,6 +855,7 @@ func (p *parser) parseFile() (*FileAST, error) {
 			}
 			if p.cur.typ == TokenVar || p.cur.typ == TokenVal || p.cur.typ == TokenConst {
 				if seenFunc || seenActor || attrs.export != "" || attrs.surface != "" ||
+					attrs.shader != (ShaderAttributes{}) ||
 					attrs.driver.Naked || attrs.driver.Interrupt || attrs.driver.Inline != "" ||
 					attrs.driver.Cold {
 					return nil, diagnosticErrorf(p.cur.pos, "invalid attributes on a global")

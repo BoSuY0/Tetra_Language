@@ -1,0 +1,21 @@
+@shader(fragment)
+fn backdrop(
+    @builtin(frag_coord) position: vec4,
+    @binding(0, 0) image: texture2d,
+    @binding(0, 1) filter: sampler,
+    @binding(0, 2) frame: uniform<vec4>,
+    refraction: push<f32>
+) -> vec4 {
+    let p = position.xy - frame.xy
+    let q = abs(p) - frame.zw
+    let distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 1.0
+    let edge = max(fwidth(distance), 0.25)
+    let coverage = 1.0 - smoothstep(-edge, edge, distance)
+    let bend = normalize(p) * (refraction * coverage)
+    let uv = (position.xy + bend) * 0.125
+    let diagonal = vec2(0.125, 0.125)
+    let center = sample(image, filter, uv)
+    let blur = (sample(image, filter, uv - diagonal)
+        + sample(image, filter, uv + diagonal) + center * 2.0) * 0.25
+    return vec4(mix(center.rgb, blur.rgb, coverage), coverage)
+}

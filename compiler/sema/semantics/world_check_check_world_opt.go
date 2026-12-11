@@ -21,7 +21,10 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	if err != nil {
 		return nil, err
 	}
-	world = activeWorld
+	world, renderModule, err := partitionShaders(activeWorld, opt)
+	if err != nil {
+		return nil, err
+	}
 	freestanding := opt.TargetTriple == "x86_64-freestanding" ||
 		opt.TargetTriple == "i386-freestanding" || opt.TargetTriple == "aarch64-freestanding"
 	for _, file := range world.Files {
@@ -131,6 +134,7 @@ func CheckWorldOpt(world *module.World, opt CheckOptions) (*CheckedProgram, erro
 	var exportPrivacyOrder exportPrivacyCallABIOrderV1
 	checked := CheckedProgram{
 		MainIndex:          -1,
+		RenderIR:           renderModule,
 		Types:              types,
 		FuncSigs:           make(map[string]FuncSig),
 		GlobalsByModule:    make(map[string]map[string]GlobalInfo),

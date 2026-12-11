@@ -1,0 +1,29 @@
+@shader(vertex)
+fn frame(
+    @location(0) position: vec2,
+    transform: uniform<mat4>,
+    offset: push<vec2>
+) -> (vec4, vec2) {
+    let clip = transform * vec4(position + offset, 0, 1)
+    return (clip, position)
+}
+
+@shader(compute)
+@workgroup_size(4, 1, 1)
+fn process(
+    @builtin(global_id) id: vec3<u32>,
+    input: storage<i32>,
+    output: storage<f32>,
+    factor: uniform<f32>
+) {
+    let i = id.x
+    let quotient = input[i] / (i32(i) - 1i32)
+    if i < 2 {
+        output[i] = f32(quotient) * factor
+    } else {
+        let base = clamp(f32(quotient), -2.0, 2.0)
+        let weights = vec2<f32>(1, 2)
+        let extra = dot(weights, vec2(2, 1)) + pow(2, 2) + sin(0) + cos(0) + sqrt(4) + exp(0)
+        output[i] = base + extra
+    }
+}

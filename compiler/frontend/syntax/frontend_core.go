@@ -99,6 +99,7 @@ type FuncDecl struct {
 	ExportName           string
 	SurfaceTextIntrinsic string
 	Driver               DriverAttributes `json:",omitzero"`
+	Shader               ShaderAttributes `json:",omitzero"`
 	Public               bool
 	Synthetic            bool
 	Closure              bool
@@ -143,7 +144,8 @@ type ParamDecl struct {
 	Name      string
 	Type      TypeRef
 	Ownership string
-	Default   Expr `json:",omitempty"`
+	Default   Expr                  `json:",omitempty"`
+	Shader    ShaderParamAttributes `json:",omitzero"`
 }
 
 type TypeParamBound struct {
@@ -409,10 +411,11 @@ func (s *AssignStmt) Pos() Position {
 }
 
 type IfStmt struct {
-	At   Position
-	Cond Expr
-	Then []Stmt
-	Else []Stmt
+	At       Position
+	Cond     Expr
+	Then     []Stmt
+	Else     []Stmt
+	Comptime bool `json:",omitempty"`
 }
 
 func (s *IfStmt) stmtNode() {}

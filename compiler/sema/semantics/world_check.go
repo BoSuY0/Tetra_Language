@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"tetra_language/compiler/frontend/module"
 	"tetra_language/compiler/frontend/syntax"
+	"tetra_language/compiler/ir/renderir"
 )
 
 func Check(prog *frontend.Program) (*CheckedProgram, error) {
@@ -42,6 +43,7 @@ type CheckOptions struct {
 	TargetTriple                string
 	CanonicalAggregateReleaseV1 bool
 	StackfulAwait               bool
+	RenderCaps                  renderir.TargetCaps `json:",omitzero"`
 	// ExplicitMemoryRuntimeV2 is true only when the build explicitly selected
 	// the V2 memory runtime, never for the auto memory-runtime route. It is
 	// copied into every CheckedFunc and admits the PLIR conditional consume

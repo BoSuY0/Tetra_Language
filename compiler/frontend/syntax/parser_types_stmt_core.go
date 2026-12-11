@@ -389,6 +389,14 @@ func (p *parser) parseFixedParams(
 		if variadic && p.cur.typ == TokenEllipsis {
 			break
 		}
+		var shaderAttrs ShaderParamAttributes
+		if p.shader && p.cur.typ == TokenAt {
+			var err error
+			shaderAttrs, err = p.parseShaderParamAttribute()
+			if err != nil {
+				return nil, err
+			}
+		}
 		nameTok, err := p.expect(TokenIdent)
 		if err != nil {
 			return nil, err
@@ -457,6 +465,7 @@ func (p *parser) parseFixedParams(
 				Type:      typeRef,
 				Ownership: ownership,
 				Default:   defaultValue,
+				Shader:    shaderAttrs,
 			},
 		)
 		if p.cur.typ != TokenComma {
@@ -1149,7 +1158,13 @@ func (p *parser) parseStmt() (Stmt, error) {
 		if err := p.next(); err != nil {
 			return nil, err
 		}
-		if p.cur.typ == TokenLet {
+		comptime := p.shader && p.cur.typ == TokenIdent && p.cur.lit == "comptime"
+		if comptime {
+			if err := p.next(); err != nil {
+				return nil, err
+			}
+		}
+		if !comptime && p.cur.typ == TokenLet {
 			if err := p.next(); err != nil {
 				return nil, err
 			}
@@ -1198,7 +1213,8 @@ func (p *parser) parseStmt() (Stmt, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &IfStmt{At: pos, Cond: cond, Then: thenBlock, Else: elseBlock}, nil
+		return &IfStmt{At: pos, Cond: cond, Then: thenBlock, Else: elseBlock, Comptime: comptime},
+			nil
 	case TokenWhile:
 		pos := p.cur.pos
 		if err := p.next(); err != nil {

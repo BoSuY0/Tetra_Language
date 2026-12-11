@@ -2,6 +2,7 @@ package build
 
 import (
 	"flag"
+	"fmt"
 	"io"
 )
 
@@ -57,6 +58,7 @@ type Flags struct {
 	NativeLink               NativeLinkFlags
 }
 
+// ParseFlags returns nil options for terminal modes (help and standalone shader emission).
 func ParseFlags(
 	args []string,
 	stderr io.Writer,
@@ -116,7 +118,9 @@ func ParseFlags(
 		"",
 		"write a hash-bound Surface 2 build identity manifest",
 	)
-	options.Emit = fs.String("emit", "exe", "emit mode: exe, obj, bin, staticlib, sharedlib, or tobj")
+	options.Emit = fs.String("emit", "exe",
+		"emit: exe, obj, bin, staticlib, sharedlib, tobj, spirv, shader-obj, shader-c, or render-ir")
+	shaderFlags := addShaderFlags(fs)
 	fs.BoolVar(&options.Freestanding, "freestanding", false, "omit Tetra startup and OS runtime")
 	fs.BoolVar(&options.Freestanding, "no-std", false, "alias for --freestanding")
 	options.NoRedZone = fs.Bool("no-red-zone", false, "do not use the x86-64 stack red zone")
@@ -190,6 +194,13 @@ func ParseFlags(
 		if err == flag.ErrHelp {
 			return nil, 0
 		}
+		return nil, 2
+	}
+	if shaderEmitMode(*options.Emit) {
+		return nil, shaderFlags.run(fs, *options.Emit, *options.Out, *options.Diagnostics, stderr)
+	}
+	if err := rejectHostShaderFlags(fs); err != nil {
+		fmt.Fprintln(stderr, err)
 		return nil, 2
 	}
 	options.Set = fs

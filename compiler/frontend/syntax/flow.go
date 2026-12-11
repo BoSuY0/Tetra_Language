@@ -274,6 +274,8 @@ func flowRewriteBlockHeader(header string, opts flowBridgeOptions) string {
 		return header
 	case strings.HasPrefix(header, "else if let "):
 		return header
+	case strings.HasPrefix(header, "if comptime "), strings.HasPrefix(header, "else if comptime "):
+		return header
 	case strings.HasPrefix(header, "else if "):
 		cond := strings.TrimSpace(strings.TrimPrefix(header, "else if "))
 		if strings.HasPrefix(cond, "(") {

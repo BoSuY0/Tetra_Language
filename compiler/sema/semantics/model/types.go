@@ -3,6 +3,7 @@ package model
 import (
 	"tetra_language/compiler/frontend/syntax"
 	"tetra_language/compiler/ir/releasecontract"
+	"tetra_language/compiler/ir/renderir"
 	"tetra_language/compiler/runtime/runtimeabi"
 )
 
@@ -24,6 +25,7 @@ type CheckedProgram struct {
 	ActorSendableRegistry     ActorSendableRegistryV1
 	SurfaceApp                *StaticSurfaceAppConvention
 	SurfacePrivacyTemplatesV1 []SurfacePrivacyTemplateV1
+	RenderIR                  *renderir.Module `json:",omitempty"`
 }
 
 type StaticSurfaceAppConvention struct {

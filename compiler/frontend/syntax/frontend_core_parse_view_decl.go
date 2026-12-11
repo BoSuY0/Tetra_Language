@@ -207,6 +207,7 @@ func (p *parser) parseViewDecl(public bool) (*ViewDecl, error) {
 type declarationAttributes struct {
 	export, surface string
 	driver          DriverAttributes
+	shader          ShaderAttributes
 }
 
 func (p *parser) parseDeclarationAttributes() (*declarationAttributes, error) {
@@ -226,8 +227,15 @@ func (p *parser) parseDeclarationAttributes() (*declarationAttributes, error) {
 				return nil, diagnosticErrorf(attrTok.pos, "duplicate @%s attribute", nameTok.lit)
 			}
 			seen[nameTok.lit] = true
-			if err := p.parseDriverAttribute(nameTok, &attrs.driver); err != nil {
-				return nil, err
+			var attrErr error
+			switch nameTok.lit {
+			case "shader", "workgroup_size":
+				attrErr = p.parseShaderAttribute(nameTok, &attrs.shader)
+			default:
+				attrErr = p.parseDriverAttribute(nameTok, &attrs.driver)
+			}
+			if attrErr != nil {
+				return nil, attrErr
 			}
 			if err := p.consumeOptionalSemicolon(); err != nil {
 				return nil, err
@@ -283,13 +291,31 @@ func (p *parser) parseFuncDecl(public bool) (*FuncDecl, error) {
 	if err != nil {
 		return nil, err
 	}
+	if attrs.shader.Stage != "" {
+		return nil, diagnosticErrorf(p.cur.pos, "@shader requires a top-level function")
+	}
 	return p.parseAttributedFunc(public, *attrs)
 }
 
 func (p *parser) parseAttributedFunc(public bool, attrs declarationAttributes) (*FuncDecl, error) {
 	exportName, surfaceTextIntrinsic := attrs.export, attrs.surface
+	if attrs.shader.WorkgroupSize != [3]uint32{} && attrs.shader.Stage != "compute" {
+		return nil, diagnosticErrorf(p.cur.pos, "@workgroup_size requires @shader(compute)")
+	}
+	prevShader := p.shader
+	p.shader = attrs.shader.Stage != ""
+	closures, interpolations := len(p.closureDecls), len(p.interpolationDecls)
+	interpolation := p.interpolation
+	defer func() {
+		if attrs.shader.Stage != "" {
+			p.closureDecls = p.closureDecls[:closures]
+			p.interpolationDecls = p.interpolationDecls[:interpolations]
+			p.interpolation = interpolation
+		}
+		p.shader = prevShader
+	}()
 	if p.cur.typ == TokenPub {
-		if surfaceTextIntrinsic == "" || public {
+		if (surfaceTextIntrinsic == "" && !p.shader) || public {
 			return nil, diagnosticErrorf(p.cur.pos, "unexpected pub after function attribute")
 		}
 		public = true
@@ -308,7 +334,7 @@ func (p *parser) parseAttributedFunc(public bool, attrs declarationAttributes) (
 	if p.cur.typ != TokenFn && p.cur.typ != TokenFun {
 		return nil, p.unexpected("fn/fun")
 	}
-	allowImplicitUnit := p.cur.lit == "func"
+	allowImplicitUnit := p.cur.lit == "func" || attrs.shader.Stage == "compute"
 	if err := p.next(); err != nil {
 		return nil, err
 	}
@@ -427,6 +453,7 @@ func (p *parser) parseAttributedFunc(public bool, attrs declarationAttributes) (
 		ExportName:           exportName,
 		SurfaceTextIntrinsic: surfaceTextIntrinsic,
 		Driver:               attrs.driver,
+		Shader:               attrs.shader,
 		Public:               public,
 		Async:                async,
 		TypeParams:           typeParams,
