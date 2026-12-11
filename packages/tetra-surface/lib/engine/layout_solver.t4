@@ -1,0 +1,370 @@
+// Box and flex geometry with reusable caller-owned storage.
+module lib.engine.layout_solver
+
+import lib.engine.geometry as geom
+import lib.engine.storage as storage
+
+pub typealias Items = []i32
+pub typealias Scratch = []i32
+
+pub struct Limits:
+    pub minimum: f64
+    pub preferred: f64
+    pub maximum: f64
+
+pub struct Insets:
+    pub left: f64
+    pub top: f64
+    pub right: f64
+    pub bottom: f64
+
+pub struct Constraints:
+    pub main: Limits
+    pub cross: Limits
+    pub grow: Int
+    pub shrink: Int
+    pub align: Int
+
+pub struct Box:
+    pub bounds: geom.Rect
+    pub padding: Insets
+    pub axis: Int
+    pub gap: f64
+    pub justify: Int
+    pub dirty: Bool
+
+pub struct Result:
+    pub status: Int
+    pub solved: Bool
+    pub changed: Int
+
+struct Axes:
+    main_start: f64
+    cross_start: f64
+    main_length: f64
+    cross_length: f64
+
+struct Share:
+    limit: f64
+    ratio: f64
+    weight: Int
+
+pub const HORIZONTAL: Int = 0
+pub const VERTICAL: Int = 1
+pub const START: Int = 0
+pub const CENTER: Int = 1
+pub const END: Int = 2
+pub const SPACE_BETWEEN: Int = 3
+pub const STRETCH: Int = 4
+pub const OK: Int = 0
+pub const INVALID_RANGE: Int = 1
+pub const INVALID_BOX: Int = 2
+pub const CAPACITY: Int = 3
+const ITEM_WORDS: Int = 24
+const CROSS: Int = 6
+const GROW: Int = 12
+const SHRINK: Int = 13
+const ALIGN: Int = 14
+const FLAGS: Int = 15
+const RECT: Int = 16
+const DIRTY: Int = 1
+const CHANGED: Int = 2
+const SHARE_WORDS: Int = 5
+
+pub func new_items(count: Int) -> Items
+uses alloc, mem:
+    return storage.allocate(count, ITEM_WORDS)
+
+pub func new_scratch(count: Int) -> Scratch
+uses alloc, mem:
+    return storage.allocate(count, SHARE_WORDS)
+
+pub func item_count(items: borrow Items) -> Int:
+    return items.len / ITEM_WORDS
+
+func valid_limits(limits: Limits) -> Bool:
+    return geom.length(limits.minimum) &&
+        geom.length(limits.maximum) &&
+        geom.length(limits.preferred) &&
+        limits.minimum <= limits.maximum
+
+func write_limits(words: inout []i32, row: Int, limits: Limits) -> void
+uses mem:
+    storage.write_f64(words, row, limits.minimum)
+    storage.write_f64(words, row + 2, limits.preferred)
+    storage.write_f64(words, row + 4, limits.maximum)
+
+func read_limits(words: borrow []i32, row: Int) -> Limits
+uses mem:
+    return Limits(
+        minimum: storage.read_f64(words, row),
+        preferred: storage.read_f64(words, row + 2),
+        maximum: storage.read_f64(words, row + 4),
+    )
+
+// Set constraints and mark the item dirty. On failure leave the previous constraints intact.
+pub func set_item(items: inout Items, id: Int, constraints: Constraints) -> Bool
+uses mem:
+    if id < 0 || id >= item_count(items):
+        return false
+    if !valid_limits(constraints.main) || !valid_limits(constraints.cross):
+        return false
+    let align = constraints.align
+    if (align < START || align > END) && align != STRETCH:
+        return false
+    if constraints.grow < 0 || constraints.shrink < 0:
+        return false
+    let row = id * ITEM_WORDS
+    write_limits(items, row, constraints.main)
+    write_limits(items, row + CROSS, constraints.cross)
+    items[row + GROW] = constraints.grow
+    items[row + SHRINK] = constraints.shrink
+    items[row + ALIGN] = align
+    items[row + FLAGS] = items[row + FLAGS] | DIRTY
+    return true
+
+pub func rect_at(items: borrow Items, id: Int) -> geom.Rect
+uses mem:
+    if id < 0 || id >= item_count(items):
+        return geom.rect(0.0, 0.0, 0.0, 0.0)
+    let row = id * ITEM_WORDS + RECT
+    return geom.rect(
+        storage.read_f64(items, row),
+        storage.read_f64(items, row + 2),
+        storage.read_f64(items, row + 4),
+        storage.read_f64(items, row + 6)
+    )
+
+// Consume the sticky geometry change flag, for example before solving a child box.
+pub func take_changed(items: inout Items, id: Int) -> Bool
+uses mem:
+    if id < 0 || id >= item_count(items):
+        return false
+    let row = id * ITEM_WORDS + FLAGS
+    let flags = items[row]
+    items[row] = flags & DIRTY
+    return flags & CHANGED != 0
+
+func clamp(value: f64, limits: Limits) -> f64:
+    return geom.min(limits.maximum, geom.max(limits.minimum, value))
+
+func basis(limits: Limits) -> f64:
+    return clamp(limits.preferred, limits)
+
+func valid_box(box: Box) -> Bool:
+    return geom.valid_rect(box.bounds) &&
+        geom.length(box.gap) &&
+        geom.length(box.padding.left) &&
+        geom.length(box.padding.top) &&
+        geom.length(box.padding.right) &&
+        geom.length(box.padding.bottom) &&
+        (box.axis == HORIZONTAL || box.axis == VERTICAL) &&
+        box.justify >= START &&
+        box.justify <= SPACE_BETWEEN
+
+func axes(box: Box) -> Axes:
+    let left = geom.min(box.bounds.width, box.padding.left)
+    let top = geom.min(box.bounds.height, box.padding.top)
+    let x = box.bounds.x + left
+    let y = box.bounds.y + top
+    let width = geom.max(0.0, box.bounds.width - left - box.padding.right)
+    let height = geom.max(0.0, box.bounds.height - top - box.padding.bottom)
+    if box.axis == HORIZONTAL:
+        return Axes(main_start: x, cross_start: y, main_length: width, cross_length: height)
+    return Axes(main_start: y, cross_start: x, main_length: height, cross_length: width)
+
+func read_share(words: borrow []i32, id: Int) -> Share
+uses mem:
+    let row = id * SHARE_WORDS
+    return Share(
+        limit: storage.read_f64(words, row),
+        ratio: storage.read_f64(words, row + 2),
+        weight: words[row + 4],
+    )
+
+func write_share(words: inout []i32, id: Int, share: Share) -> void
+uses mem:
+    let row = id * SHARE_WORDS
+    storage.write_f64(words, row, share.limit)
+    storage.write_f64(words, row + 2, share.ratio)
+    words[row + 4] = share.weight
+
+func sift(words: inout []i32, start: Int, count: Int, value: Share) -> void
+uses mem:
+    var root = start
+    while root < count / 2:
+        var child = root * 2 + 1
+        if child + 1 < count:
+            let left = read_share(words, child)
+            let right = read_share(words, child + 1)
+            if right.ratio < left.ratio:
+                child += 1
+        let next = read_share(words, child)
+        if value.ratio <= next.ratio:
+            break
+        write_share(words, root, next)
+        root = child
+    write_share(words, root, value)
+
+func slack(limits: Limits, grow: Bool) -> f64:
+    let preferred = basis(limits)
+    if grow:
+        return limits.maximum - preferred
+    return preferred - limits.minimum
+
+// Distribute the remainder by weight. Freeze the first saturated item and repeat.
+// A min heap keeps the cost at O(N + K log N) for K saturated items.
+func unit_share(
+    items: borrow Items,
+    scratch: inout Scratch,
+    start: Int,
+    count: Int,
+    excess: f64,
+    grow: Bool
+) -> f64
+uses mem:
+    if excess <= 0.0:
+        return 0.0
+    var weight_column = SHRINK
+    if grow:
+        weight_column = GROW
+    var used = 0
+    var weight = 0i64
+    for i in start..<start + count:
+        let row = i * ITEM_WORDS
+        let part = items[row + weight_column]
+        if part > 0:
+            let limit = slack(read_limits(items, row), grow)
+            if limit > 0.0:
+                let share = Share(limit: limit, ratio: limit / part as f64, weight: part)
+                write_share(scratch, used, share)
+                used += 1
+                weight += part as i64
+    if used == 0:
+        return 0.0
+    var parent = used / 2
+    while parent > 0:
+        parent -= 1
+        let initial = read_share(scratch, parent)
+        sift(scratch, parent, used, initial)
+    var remaining = excess
+    while used > 0:
+        let unit = remaining / weight as f64
+        let first = read_share(scratch, 0)
+        if unit <= first.ratio:
+            return unit
+        remaining = geom.max(0.0, remaining - first.limit)
+        weight -= first.weight as i64
+        used -= 1
+        if used > 0:
+            let last = read_share(scratch, used)
+            sift(scratch, 0, used, last)
+    return geom.max_coordinate()
+
+func main_length(items: borrow Items, id: Int, unit: f64, grow: Bool) -> f64
+uses mem:
+    let row = id * ITEM_WORDS
+    let limits = read_limits(items, row)
+    let preferred = basis(limits)
+    if grow:
+        let extra = unit * items[row + GROW] as f64
+        if extra >= limits.maximum - preferred:
+            return limits.maximum
+        return clamp(preferred + extra, limits)
+    let cut = unit * items[row + SHRINK] as f64
+    if cut >= preferred - limits.minimum:
+        return limits.minimum
+    return clamp(preferred - cut, limits)
+
+func spacing(left: f64, align: Int) -> f64:
+    let extra = geom.max(0.0, left)
+    if align == CENTER:
+        return extra * 0.5
+    if align == END:
+        return extra
+    return 0.0
+
+func item_rect(
+    items: borrow Items,
+    id: Int,
+    content: Axes,
+    axis: Int,
+    cursor: f64,
+    length: f64
+) -> geom.Rect
+uses mem:
+    let row = id * ITEM_WORDS
+    let cross = read_limits(items, row + CROSS)
+    let align = items[row + ALIGN]
+    var size = basis(cross)
+    if align == STRETCH:
+        size = clamp(content.cross_length, cross)
+    let side = content.cross_start + spacing(content.cross_length - size, align)
+    if axis == HORIZONTAL:
+        return geom.rect(cursor, side, length, size)
+    return geom.rect(side, cursor, size, length)
+
+func store_rect(items: inout Items, id: Int, rect: geom.Rect) -> Bool
+uses mem:
+    let old = rect_at(items, id)
+    let row = id * ITEM_WORDS
+    items[row + FLAGS] = items[row + FLAGS] & CHANGED
+    if geom.same_rect(old, rect):
+        return false
+    items[row + FLAGS] = CHANGED
+    storage.write_f64(items, row + RECT, rect.x)
+    storage.write_f64(items, row + RECT + 2, rect.y)
+    storage.write_f64(items, row + RECT + 4, rect.width)
+    storage.write_f64(items, row + RECT + 6, rect.height)
+    return true
+
+// Solve a contiguous child range without allocating. Mark the box dirty if its settings,
+// bounds, or range changed. Items mark themselves when set. If minimum sizes and gaps
+// cannot fit, preserve the constraints and let the result extend past the content box.
+pub func solve(
+    box: inout Box,
+    items: inout Items,
+    start: Int,
+    count: Int,
+    scratch: inout Scratch
+) -> Result
+uses mem:
+    if start < 0 || count < 0 || start > item_count(items) || count > item_count(items) - start:
+        return Result(status: INVALID_RANGE, solved: false, changed: 0)
+    if !valid_box(box):
+        return Result(status: INVALID_BOX, solved: false, changed: 0)
+    var dirty = box.dirty
+    for i in start..<start + count:
+        if items[i * ITEM_WORDS + FLAGS] & DIRTY != 0:
+            dirty = true
+            break
+    if !dirty:
+        return Result(status: OK, solved: false, changed: 0)
+    if count > scratch.len / SHARE_WORDS:
+        return Result(status: CAPACITY, solved: false, changed: 0)
+    let content = axes(box)
+    let gap_total = box.gap * geom.max(0.0, (count - 1) as f64)
+    let target = geom.max(0.0, content.main_length - gap_total)
+    var total = 0.0
+    for j in start..<start + count:
+        total += basis(read_limits(items, j * ITEM_WORDS))
+    let grow = target >= total
+    let excess = geom.max(target - total, total - target)
+    let unit = unit_share(items, scratch, start, count, excess, grow)
+    var occupied = gap_total
+    for k in start..<start + count:
+        occupied += main_length(items, k, unit, grow)
+    let left = geom.max(0.0, content.main_length - occupied)
+    var cursor = content.main_start + spacing(left, box.justify)
+    var gap = box.gap
+    if box.justify == SPACE_BETWEEN && count > 1:
+        gap += left / (count - 1) as f64
+    var changed = 0
+    for id in start..<start + count:
+        let item_size = main_length(items, id, unit, grow)
+        let resolved = item_rect(items, id, content, box.axis, cursor, item_size)
+        if store_rect(items, id, resolved):
+            changed += 1
+        cursor += item_size + gap
+    box.dirty = false
+    return Result(status: OK, solved: true, changed: changed)
