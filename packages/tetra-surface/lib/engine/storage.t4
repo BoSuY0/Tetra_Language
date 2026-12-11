@@ -1,0 +1,33 @@
+// Fixed-width rows use i32 slices on every target. Wide values use two words.
+module lib.engine.storage
+
+pub const MAX_WORDS: Int = 536870911
+
+pub func fits(rows: Int, stride: Int) -> Bool:
+    return rows >= 0 && stride > 0 && rows <= MAX_WORDS / stride
+
+pub func allocate(rows: Int, stride: Int) -> []i32
+uses alloc, mem:
+    if !fits(rows, stride):
+        return core.make_i32(0)
+    return core.make_i32(rows * stride)
+
+// Callers must supply two words starting at index.
+pub func read_u64(words: borrow []i32, index: Int) -> u64
+uses mem:
+    let lo = words[index] as u32 as u64
+    let hi = words[index + 1] as u32 as u64
+    return lo | hi << 32
+
+pub func write_u64(words: inout []i32, index: Int, value: u64) -> void
+uses mem:
+    words[index] = value as i32
+    words[index + 1] = (value >> 32) as i32
+
+pub func read_f64(words: borrow []i32, index: Int) -> f64
+uses mem:
+    return core.f64_from_bits(read_u64(words, index))
+
+pub func write_f64(words: inout []i32, index: Int, value: f64) -> void
+uses mem:
+    write_u64(words, index, core.f64_bits(value))

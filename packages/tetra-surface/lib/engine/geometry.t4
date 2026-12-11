@@ -1,0 +1,37 @@
+// Cartesian geometry shared by the engine. Coordinates and lengths use caller units.
+module lib.engine.geometry
+
+pub struct Rect:
+    pub x: f64
+    pub y: f64
+    pub width: f64
+    pub height: f64
+
+// Keep headroom for products, sums, and plane tests in f64.
+pub func max_coordinate() -> f64:
+    return 1.0e100
+
+pub func rect(x: f64, y: f64, width: f64, height: f64) -> Rect:
+    return Rect(x: x, y: y, width: width, height: height)
+
+pub func coordinate(value: f64) -> Bool:
+    return value >= -max_coordinate() && value <= max_coordinate()
+
+pub func length(value: f64) -> Bool:
+    return value >= 0.0 && value <= max_coordinate()
+
+pub func valid_rect(value: Rect) -> Bool:
+    return coordinate(value.x) && coordinate(value.y) && length(value.width) && length(value.height)
+
+pub func same_rect(a: Rect, b: Rect) -> Bool:
+    return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
+
+pub func min(a: f64, b: f64) -> f64:
+    if a < b:
+        return a
+    return b
+
+pub func max(a: f64, b: f64) -> f64:
+    if a > b:
+        return a
+    return b

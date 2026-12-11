@@ -1,0 +1,108 @@
+module tests.engine_layout_test
+
+import lib.engine.geometry as geom
+import lib.engine.layout_solver as layout
+
+func limits(low: f64, size: f64, high: f64) -> layout.Limits:
+    return layout.Limits(minimum: low, preferred: size, maximum: high)
+
+func box(width: f64, height: f64, axis: Int, justify: Int) -> layout.Box:
+    return layout.Box(
+        bounds: geom.rect(0.0, 0.0, width, height),
+        padding: layout.Insets(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
+        axis: axis,
+        gap: 4.0,
+        justify: justify,
+        dirty: true,
+    )
+
+test "engine layout redistributes shrink at bounds and preserves minimum sizes on overflow":
+    var items = layout.new_items(2)
+    var scratch = layout.new_scratch(2)
+    let cross = limits(0.0, 6.0, 12.0)
+    let edge = layout.Constraints(
+        main: limits(72.0, 80.0, 80.0),
+        cross: cross,
+        grow: 0,
+        shrink: 1,
+        align: layout.CENTER,
+    )
+    let middle = layout.Constraints(
+        main: limits(0.0, 40.0, 40.0),
+        cross: cross,
+        grow: 0,
+        shrink: 1,
+        align: layout.END,
+    )
+    expect layout.set_item(items, 0, edge) && layout.set_item(items, 1, middle)
+    var row = box(80.0, 10.0, layout.HORIZONTAL, layout.START)
+    let fitted = layout.solve(row, items, 0, 2, scratch)
+    expect fitted.status == layout.OK && fitted.changed == 2 && !row.dirty
+    expect geom.same_rect(layout.rect_at(items, 0), geom.rect(0.0, 2.0, 72.0, 6.0))
+    expect geom.same_rect(layout.rect_at(items, 1), geom.rect(76.0, 4.0, 4.0, 6.0))
+    let clean = layout.solve(row, items, 0, 2, scratch)
+    expect clean.status == layout.OK && !clean.solved
+    expect layout.take_changed(items, 0) && !layout.take_changed(items, 0)
+    row.bounds.width = 50.0
+    row.dirty = true
+    let overflow = layout.solve(row, items, 0, 2, scratch)
+    expect overflow.changed == 1 && !layout.take_changed(items, 0)
+    expect geom.same_rect(layout.rect_at(items, 1), geom.rect(76.0, 4.0, 0.0, 6.0))
+    expect layout.take_changed(items, 1)
+
+test "engine layout solves a dirty subrange with vertical padding and space between":
+    var items = layout.new_items(3)
+    var scratch = layout.new_scratch(2)
+    let constraint = layout.Constraints(
+        main: limits(10.0, 10.0, 10.0),
+        cross: limits(2.0, 5.0, 18.0),
+        grow: 0,
+        shrink: 0,
+        align: layout.STRETCH,
+    )
+    expect layout.set_item(items, 1, constraint) && layout.set_item(items, 2, constraint)
+    var column = box(24.0, 50.0, layout.VERTICAL, layout.SPACE_BETWEEN)
+    column.padding = layout.Insets(left: 2.0, top: 5.0, right: 4.0, bottom: 7.0)
+    var too_small = layout.new_scratch(1)
+    let short = layout.solve(column, items, 1, 2, too_small)
+    expect short.status == layout.CAPACITY && column.dirty
+    let result = layout.solve(column, items, 1, 2, scratch)
+    expect result.status == layout.OK && result.changed == 2 && !column.dirty
+    expect geom.same_rect(layout.rect_at(items, 0), geom.rect(0.0, 0.0, 0.0, 0.0))
+    expect geom.same_rect(layout.rect_at(items, 1), geom.rect(2.0, 5.0, 18.0, 10.0))
+    expect geom.same_rect(layout.rect_at(items, 2), geom.rect(2.0, 33.0, 18.0, 10.0))
+    let bad = layout.solve(column, items, 2, 2, scratch)
+    expect bad.status == layout.INVALID_RANGE && !bad.solved
+
+test "engine layout recomputes if only a child is dirty":
+    var items = layout.new_items(1)
+    var scratch = layout.new_scratch(1)
+    var row = box(50.0, 20.0, layout.HORIZONTAL, layout.END)
+    let first = layout.solve(row, items, 0, 1, scratch)
+    expect first.solved && !row.dirty
+    let changed = layout.Constraints(
+        main: limits(10.0, 30.0, 20.0),
+        cross: limits(3.0, 5.0, 10.0),
+        grow: 0,
+        shrink: 0,
+        align: layout.START,
+    )
+    expect layout.set_item(items, 0, changed)
+    let revised = layout.solve(row, items, 0, 1, scratch)
+    expect revised.solved && revised.changed == 1
+    expect geom.same_rect(layout.rect_at(items, 0), geom.rect(30.0, 0.0, 20.0, 5.0))
+
+test "engine layout preserves the exact minimum after large shrink":
+    var items = layout.new_items(1)
+    var scratch = layout.new_scratch(1)
+    var row = box(0.0, 20.0, layout.HORIZONTAL, layout.START)
+    let huge = layout.Constraints(
+        main: limits(1.0, 1.0e20, 1.0e20),
+        cross: limits(3.0, 5.0, 10.0),
+        grow: 0,
+        shrink: 1,
+        align: layout.START,
+    )
+    expect layout.set_item(items, 0, huge)
+    let result = layout.solve(row, items, 0, 1, scratch)
+    expect result.status == layout.OK && layout.rect_at(items, 0).width == 1.0

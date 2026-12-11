@@ -1,0 +1,104 @@
+module tests.engine_graph_test
+
+import lib.engine.render_graph as graph
+import lib.engine.target_caps as target
+
+func desc(format: Int, usage: Int, width: Int) -> target.TextureDesc:
+    return target.TextureDesc(width: width, height: 64, samples: 1, format: format, usage: usage)
+
+func edge(edges: inout graph.Accesses, i: Int, p: Int, r: Int, kind: Int) -> Bool
+uses mem:
+    return graph.set_access(edges, i, graph.Access(pass_id: p, resource_id: r, kind: kind))
+
+test "engine graph orders color depth and storage dependencies and ignores dead readers":
+    var resources = graph.new_resources(5)
+    let color = desc(target.RGBA8, target.COLOR | target.SAMPLE, 64)
+    expect graph.set_resource(resources, 0, color, false)
+    expect graph.set_resource(resources, 1, desc(target.DEPTH32_FLOAT, target.DEPTH, 64), false)
+    expect graph.set_resource(resources, 2, desc(target.R32_FLOAT, target.STORAGE, 64), false)
+    expect graph.set_resource(resources, 3, color, true)
+    expect graph.set_resource(resources, 4, color, false)
+    var edges = graph.new_accesses(9)
+    expect edge(edges, 0, 2, 0, graph.WRITE_COLOR)
+    expect edge(edges, 1, 2, 1, graph.WRITE_DEPTH)
+    expect edge(edges, 2, 1, 1, graph.READ_DEPTH)
+    expect edge(edges, 3, 1, 2, graph.WRITE_STORAGE)
+    expect edge(edges, 4, 0, 2, graph.READ_STORAGE)
+    expect edge(edges, 5, 0, 0, graph.READ_SAMPLE)
+    expect edge(edges, 6, 0, 3, graph.WRITE_COLOR)
+    expect edge(edges, 7, 3, 0, graph.READ_SAMPLE)
+    expect edge(edges, 8, 3, 4, graph.WRITE_COLOR)
+    let plan = graph.compile(4, resources, edges, 3)
+    expect plan.status == graph.OK && plan.order_count == 3
+    expect graph.pass_at(plan, 0) == 2 && graph.pass_at(plan, 1) == 1
+    expect graph.pass_at(plan, 2) == 0 && graph.pass_at(plan, 3) == -1
+    let imported = graph.lifetime(plan, 3)
+    let dead = graph.lifetime(plan, 4)
+    expect imported.slot == -1 && imported.last == plan.order_count
+    expect dead.first == -1 && dead.last == -1 && dead.slot == -1
+    expect graph.lifetime(plan, 1).last == 1 && plan.slot_count == 3
+
+test "engine graph aliases only compatible targets with nonoverlapping lifetimes":
+    var resources = graph.new_resources(5)
+    let both = target.COLOR | target.BACKDROP | target.SAMPLE
+    let color = desc(target.BGRA8, both, 64)
+    for id in 0..<5:
+        expect graph.set_resource(resources, id, color, false)
+    expect graph.set_resource(resources, 3, desc(target.BGRA8, both, 32), false)
+    var edges = graph.new_accesses(9)
+    expect edge(edges, 0, 0, 0, graph.WRITE_COLOR)
+    expect edge(edges, 1, 1, 0, graph.READ_BACKDROP)
+    expect edge(edges, 2, 1, 1, graph.WRITE_COLOR)
+    expect edge(edges, 3, 2, 1, graph.READ_BACKDROP)
+    expect edge(edges, 4, 2, 2, graph.WRITE_COLOR)
+    expect edge(edges, 5, 3, 2, graph.READ_SAMPLE)
+    expect edge(edges, 6, 3, 3, graph.WRITE_COLOR)
+    expect edge(edges, 7, 4, 3, graph.READ_SAMPLE)
+    expect edge(edges, 8, 4, 4, graph.WRITE_COLOR)
+    let plan = graph.compile(5, resources, edges, 4)
+    expect plan.status == graph.OK && plan.slot_count == 4
+    let first = graph.lifetime(plan, 0)
+    let second = graph.lifetime(plan, 1)
+    let third = graph.lifetime(plan, 2)
+    let other_size = graph.lifetime(plan, 3)
+    let present = graph.lifetime(plan, 4)
+    expect first.last == second.first && second.last == third.first
+    expect first.slot == third.slot && first.slot != second.slot
+    expect other_size.slot != first.slot && other_size.slot != second.slot
+    expect present.slot != first.slot && present.slot != second.slot
+    expect graph.slot_resource(plan, first.slot) == 0
+
+test "engine graph rejects disconnected cycles and missing or duplicate writers":
+    var resources = graph.new_resources(3)
+    let color = desc(target.RGBA8, target.COLOR | target.SAMPLE, 64)
+    for id in 0..<3:
+        expect graph.set_resource(resources, id, color, false)
+    var edges = graph.new_accesses(5)
+    expect edge(edges, 0, 0, 0, graph.WRITE_COLOR)
+    expect edge(edges, 1, 1, 1, graph.WRITE_COLOR)
+    expect edge(edges, 2, 1, 2, graph.READ_SAMPLE)
+    expect edge(edges, 3, 2, 2, graph.WRITE_COLOR)
+    expect edge(edges, 4, 2, 1, graph.READ_SAMPLE)
+    let cycle = graph.compile(3, resources, edges, 0)
+    expect cycle.status == graph.CYCLE && cycle.order_count == 0
+    expect edge(edges, 3, 2, 1, graph.WRITE_COLOR)
+    let duplicate = graph.compile(3, resources, edges, 0)
+    expect duplicate.status == graph.MULTIPLE_WRITERS
+    expect edge(edges, 3, 2, 0, graph.READ_SAMPLE)
+    let missing = graph.compile(3, resources, edges, 0)
+    expect missing.status == graph.MISSING_WRITER
+
+test "engine graph rejects invalid attachment roles and accepts unchanged imported present":
+    var resources = graph.new_resources(1)
+    expect graph.set_resource(resources, 0, desc(target.BGRA8, target.COLOR, 64), true)
+    var edges = graph.new_accesses(1)
+    expect edge(edges, 0, 0, 0, graph.WRITE_DEPTH)
+    let invalid_role = graph.compile(1, resources, edges, 0)
+    expect invalid_role.status == graph.INVALID_ACCESS
+    expect edge(edges, 0, 7, 0, graph.WRITE_COLOR)
+    let invalid_pass = graph.compile(1, resources, edges, 0)
+    expect invalid_pass.status == graph.INVALID_ACCESS
+    let no_edges = graph.new_accesses(0)
+    let unchanged = graph.compile(0, resources, no_edges, 0)
+    expect unchanged.status == graph.OK && unchanged.order_count == 0
+    expect unchanged.slot_count == 0 && graph.lifetime(unchanged, 0).last == 0

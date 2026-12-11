@@ -1,0 +1,135 @@
+// UTF-8 stepping and Unicode extended grapheme boundaries.
+module lib.engine.text_metrics
+
+import lib.core.string as utf8
+import lib.engine.grapheme_data as data
+
+// An invalid offset, malformed sequence, or end of text returns valid=false.
+pub func next_codepoint(bytes: borrow []u8, start: Int) -> Scalar
+uses mem:
+    let character = utf8.next_char(bytes, start)
+    if character.width == 0:
+        return Scalar(value: 0, next: start, valid: false)
+    return Scalar(value: character.scalar, next: start + character.width, valid: true)
+
+// Return the previous scalar's start, or -1 if there is no scalar ending at offset.
+pub func previous_codepoint(bytes: borrow []u8, offset: Int) -> Int
+uses mem:
+    if offset <= 0 || offset > bytes.len:
+        return -1
+    var start = offset - 1
+    while start > 0 && offset - start < 4 && bytes[start] & 192u8 == 128u8:
+        start -= 1
+    let scalar = next_codepoint(bytes, start)
+    if !scalar.valid || scalar.next != offset:
+        return -1
+    return start
+
+func properties(codepoint: Int) -> Int:
+    // Compute the precomposed Hangul syllable properties directly.
+    if codepoint >= 0xac00 && codepoint <= 0xd7a3:
+        if (codepoint - 0xac00) % 28 == 0:
+            return HANGUL_LV
+        return HANGUL_LVT
+    return data.lookup(codepoint)
+
+func control(kind: Int) -> Bool:
+    return kind == CR || kind == LF || kind == CONTROL
+
+func has_break(left: GraphemeState, right: Int) -> Bool:
+    let a = left.kind
+    let b = right & 15
+    if a == CR && b == LF:
+        return false
+    if control(a) || control(b):
+        return true
+    if a == HANGUL_L && (b == HANGUL_L || b == HANGUL_V || b == HANGUL_LV || b == HANGUL_LVT):
+        return false
+    if (a == HANGUL_LV || a == HANGUL_V) && (b == HANGUL_V || b == HANGUL_T):
+        return false
+    if (a == HANGUL_LVT || a == HANGUL_T) && b == HANGUL_T:
+        return false
+    if b == EXTEND || b == ZWJ || b == SPACING || a == PREPEND:
+        return false
+    if left.conjunct == LINKER && right >> 5 == CONSONANT:
+        return false
+    if left.emoji_zwj && right & EMOJI != 0:
+        return false
+    return !(a == RI && b == RI && left.ri_odd)
+
+func advance_state(left: GraphemeState, right: Int) -> GraphemeState:
+    let kind = right & 15
+    let incb = right >> 5
+    var conjunct = 0
+    if incb == CONSONANT:
+        conjunct = CONSONANT
+    else if incb == LINKER && left.conjunct != 0:
+        conjunct = LINKER
+    else if incb == CONJUNCT_EXTEND:
+        conjunct = left.conjunct
+    return GraphemeState(
+        kind: kind,
+        ri_odd: kind == RI && !left.ri_odd,
+        emoji_extend: right & EMOJI != 0 || kind == EXTEND && left.emoji_extend,
+        emoji_zwj: kind == ZWJ && left.emoji_extend,
+        conjunct: conjunct,
+    )
+
+func scan_grapheme(bytes: borrow []u8, start: Int) -> Grapheme
+uses mem:
+    let first = next_codepoint(bytes, start)
+    if !first.valid:
+        return Grapheme(first: 0, end: -1)
+    let empty = GraphemeState(
+        kind: 0,
+        ri_odd: false,
+        emoji_extend: false,
+        emoji_zwj: false,
+        conjunct: 0,
+    )
+    var state = advance_state(empty, properties(first.value))
+    var next = first.next
+    while next < bytes.len:
+        let scalar = next_codepoint(bytes, next)
+        if !scalar.valid:
+            break
+        let right = properties(scalar.value)
+        if has_break(state, right):
+            break
+        state = advance_state(state, right)
+        next = scalar.next
+    return Grapheme(first: first.value, end: next)
+
+// Supply a known grapheme boundary. Return the next boundary, length at EOF, or -1 on error.
+pub func next_grapheme(bytes: borrow []u8, start: Int) -> Int
+uses mem:
+    if start == bytes.len:
+        return start
+    return scan_grapheme(bytes, start).end
+
+// Return the first boundary strictly before offset. This scan starts at the beginning
+// because the preceding grapheme can contain an unbounded number of scalars.
+pub func previous_grapheme(bytes: borrow []u8, offset: Int) -> Int
+uses mem:
+    if offset <= 0 || offset > bytes.len:
+        return -1
+    var at = 0
+    while at < offset:
+        let next = next_grapheme(bytes, at)
+        if next < 0:
+            return -1
+        if next >= offset:
+            return at
+        at = next
+    return -1
+
+pub func grapheme_count(bytes: borrow []u8) -> Int
+uses mem:
+    var count = 0
+    var at = 0
+    while at < bytes.len:
+        at = next_grapheme(bytes, at)
+        if at < 0:
+            return -1
+        count += 1
+    return count

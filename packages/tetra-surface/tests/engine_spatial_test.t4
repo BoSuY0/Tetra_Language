@@ -1,0 +1,66 @@
+module tests.engine_spatial_test
+
+import lib.engine.geometry as geom
+import lib.engine.spatial_index as scene
+
+func bounds(x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64) -> scene.Bounds:
+    return scene.Bounds(x0: x0, y0: y0, z0: z0, x1: x1, y1: y1, z1: z1)
+
+test "engine spatial culls against viewport and oblique frustum planes":
+    var boxes = scene.new_boxes(5)
+    expect scene.set_box(boxes, 0, bounds(-2.0, 0.0, 0.0, -1.0, 2.0, 1.0))
+    expect scene.set_box(boxes, 1, bounds(0.0, 3.0, 0.0, 1.0, 3.0, 1.0))
+    expect scene.set_box(boxes, 2, bounds(3.0, 2.0, 0.0, 5.0, 3.0, 1.0))
+    expect scene.set_box(boxes, 3, bounds(4.0, 0.0, 1.0, 5.0, 0.0, 2.0))
+    expect scene.set_box(boxes, 4, bounds(1.0, 0.0, 2.0, 2.0, 1.0, 3.0))
+    expect !scene.set_box(boxes, 1, bounds(2.0, 3.0, 0.0, 1.0, 3.0, 1.0))
+    let index = scene.build(boxes)
+    var frustum = scene.new_frustum(3)
+    expect scene.set_plane(frustum, 0, scene.Plane(x: 1.0, y: 0.0, z: 0.0, d: 0.0))
+    expect scene.set_plane(frustum, 1, scene.Plane(x: -1.0, y: -1.0, z: 0.0, d: 4.0))
+    expect scene.set_plane(frustum, 2, scene.Plane(x: 0.0, y: 0.0, z: -1.0, d: 1.0))
+    var short = core.make_i32(1)
+    let truncated = scene.query_frustum(index, frustum, short)
+    expect truncated.status == scene.OK && truncated.total == 2 && truncated.written == 1
+    expect short[0] == 1 || short[0] == 3
+    var hits = core.make_i32(2)
+    let full = scene.query_frustum(index, frustum, hits)
+    expect full.written == 2
+    expect hits[0] == 1 && hits[1] == 3 || hits[0] == 3 && hits[1] == 1
+    let viewport = scene.query_viewport(index, geom.rect(0.0, 3.0, 1.0, 0.0), hits)
+    expect viewport.total == 1 && hits[0] == 1
+    let point = scene.query_box(index, bounds(4.0, 0.0, 2.0, 4.0, 0.0, 2.0), hits)
+    expect point.total == 1 && hits[0] == 3
+
+test "engine spatial handles empty scenes and validates query geometry":
+    let boxes = scene.new_boxes(0)
+    let index = scene.build(boxes)
+    var hits = core.make_i32(0)
+    let empty = scene.query_viewport(index, geom.rect(0.0, 0.0, 10.0, 10.0), hits)
+    expect empty.status == scene.OK && empty.total == 0 && empty.visited == 0
+    let bad_view = scene.query_viewport(index, geom.rect(0.0, 0.0, -1.0, 10.0), hits)
+    expect bad_view.status == scene.INVALID_GEOMETRY
+    let incomplete = scene.new_frustum(1)
+    let bad_frustum = scene.query_frustum(index, incomplete, hits)
+    expect bad_frustum.status == scene.INVALID_GEOMETRY
+
+test "engine spatial prefix queries skip zero extents and preserve wide updates":
+    var extents = core.make_i32(5)
+    extents[1] = 3
+    extents[3] = 2
+    var index = scene.build_prefix(extents)
+    expect index.status == scene.OK && index.total == 5i64
+    expect scene.item_at(index, -1i64) == -1 && scene.item_at(index, 5i64) == -1
+    expect scene.item_at(index, 0i64) == 1 && scene.item_at(index, 3i64) == 3
+    let range = scene.extent_range(index, -3i64, 4i64)
+    expect range.start == 1 && range.end == 4
+    expect scene.set_extent(index, 0, 1099511627776i64)
+    expect scene.prefix(index, 1) == 1099511627776i64
+    expect scene.item_at(index, 1099511627775i64) == 0
+    expect scene.item_at(index, 1099511627776i64) == 1
+    expect !scene.set_extent(index, 0, 9223372036854775807i64)
+    expect index.total == 1099511627781i64
+    expect scene.set_extent(index, 0, 0i64) && scene.prefix(index, 5) == 5i64
+    extents[4] = -1
+    let malformed = scene.build_prefix(extents)
+    expect malformed.status == scene.INVALID_EXTENT

@@ -1,0 +1,412 @@
+// Word wrapping and exact integer caret geometry in caller-supplied subpixel units.
+module lib.engine.text_metrics
+
+import lib.engine.storage as storage
+
+pub typealias Selection = []i32
+pub typealias Glyphs = []i32
+
+pub struct TextLayout:
+    pub status: Int
+    pub line_count: Int
+    pub byte_length: Int
+    pub line_height: Int
+    data: []i32
+    line_offset: Int
+
+pub struct Line:
+    pub start_byte: Int
+    pub end_byte: Int
+    pub width: Int
+
+pub struct Caret:
+    pub valid: Bool
+    pub offset: Int
+    pub line: Int
+    pub x: Int
+    pub y: i64
+
+pub struct SelectionRect:
+    pub x: Int
+    pub y: i64
+    pub width: Int
+    pub height: Int
+
+pub struct SelectionResult:
+    pub status: Int
+    pub total: Int
+    pub written: Int
+
+pub struct Scalar:
+    pub value: Int
+    pub next: Int
+    pub valid: Bool
+
+struct Grapheme:
+    first: Int
+    end: Int
+
+struct GraphemeState:
+    kind: Int
+    ri_odd: Bool
+    emoji_extend: Bool
+    emoji_zwj: Bool
+    conjunct: Int
+
+pub struct Glyph:
+    pub advance: Int
+    // Ink bounds relative to this glyph's baseline origin. Equal edges mean no ink.
+    pub left: Int
+    pub top: Int
+    pub right: Int
+    pub bottom: Int
+
+pub struct GlyphMetrics:
+    pub advance: i64
+    pub has_ink: Bool
+    pub left: i64
+    pub top: i64
+    pub right: i64
+    pub bottom: i64
+
+pub const OK: Int = 0
+pub const INVALID_UTF8: Int = 1
+pub const INVALID_METRICS: Int = 2
+pub const CAPACITY: Int = 3
+pub const INVALID_OFFSET: Int = 4
+const CLUSTER_WORDS: Int = 4
+const ADVANCE: Int = 1
+const BREAK_KIND: Int = 2
+const RIGHT: Int = 3
+const SOFT: Int = 1
+const HARD: Int = 2
+const LINE_WORDS: Int = 5
+const LINE_FIRST: Int = 0
+const LINE_PAST: Int = 1
+const LINE_START: Int = 2
+const LINE_END: Int = 3
+const LINE_WIDTH: Int = 4
+const SELECTION_WORDS: Int = 5
+const GLYPH_WORDS: Int = 5
+const CR: Int = 1
+const LF: Int = 2
+const CONTROL: Int = 3
+const EXTEND: Int = 4
+const ZWJ: Int = 5
+const RI: Int = 6
+const PREPEND: Int = 7
+const SPACING: Int = 8
+const HANGUL_L: Int = 9
+const HANGUL_V: Int = 10
+const HANGUL_T: Int = 11
+const HANGUL_LV: Int = 12
+const HANGUL_LVT: Int = 13
+const EMOJI: Int = 16
+const CONSONANT: Int = 1
+const LINKER: Int = 2
+const CONJUNCT_EXTEND: Int = 3
+
+func break_kind(first: Int) -> Int:
+    if first >= 10 && first <= 13 || first == 0x85 || first == 0x2028 || first == 0x2029:
+        return HARD
+    if first == 9 ||
+       first == 32 ||
+       first == 0x1680 ||
+       first == 0x200b ||
+       first >= 0x2000 && first <= 0x200a && first != 0x2007 ||
+       first == 0x3000 ||
+       first == 45 ||
+       first == 0x2010:
+        return SOFT
+    return 0
+
+func failed(status: Int) -> TextLayout
+uses alloc, mem:
+    let empty = core.make_i32(0)
+    return TextLayout(
+        status: status,
+        line_count: 0,
+        byte_length: 0,
+        line_height: 0,
+        data: empty,
+        line_offset: 0,
+    )
+
+func cluster_count(layout: borrow TextLayout) -> Int:
+    return layout.line_offset / CLUSTER_WORDS
+
+func cluster_start(layout: borrow TextLayout, index: Int) -> Int
+uses mem:
+    if index == cluster_count(layout):
+        return layout.byte_length
+    return layout.data[index * CLUSTER_WORDS]
+
+func emit_line(
+    data: inout []i32,
+    first: Int,
+    past: Int,
+    row: Int,
+    count: Int,
+    byte_length: Int
+) -> void
+uses mem:
+    var right = 0
+    for i in first..<past:
+        let cluster = i * CLUSTER_WORDS
+        right += data[cluster + ADVANCE]
+        data[cluster + RIGHT] = right
+    var start = byte_length
+    var end = byte_length
+    if first < count:
+        start = data[first * CLUSTER_WORDS]
+    if past < count:
+        end = data[past * CLUSTER_WORDS]
+    data[row + LINE_FIRST] = first
+    data[row + LINE_PAST] = past
+    data[row + LINE_START] = start
+    data[row + LINE_END] = end
+    data[row + LINE_WIDTH] = right
+
+func make_lines(data: inout []i32, count: Int, width: Int, byte_length: Int) -> Int
+uses mem:
+    let line_offset = count * CLUSTER_WORDS
+    var line = 0
+    var i = 0
+    while true:
+        let first = i
+        var used = 0
+        var last_soft = -1
+        while i < count:
+            let row = i * CLUSTER_WORDS
+            let kind = data[row + BREAK_KIND]
+            if kind == HARD:
+                break
+            let next = data[row + ADVANCE]
+            if i > first && next > width - used:
+                if last_soft > first:
+                    i = last_soft
+                break
+            used += next
+            i += 1
+            if kind == SOFT:
+                last_soft = i
+        emit_line(data, first, i, line_offset + line * LINE_WORDS, count, byte_length)
+        line += 1
+        if i == count:
+            return line
+        if data[i * CLUSTER_WORDS + BREAK_KIND] == HARD:
+            i += 1
+    return line
+
+// Supply one advance for each grapheme in logical order. A mandatory line break has no
+// width. The core preserves whitespace and can break an overlong word at a grapheme.
+// The first grapheme on a line always fits as a unit, even when wider than the line.
+pub func wrap(
+    bytes: borrow []u8,
+    advances: borrow []i32,
+    width: Int,
+    line_height: Int
+) -> TextLayout
+uses alloc, mem:
+    let no_breaks = core.make_bool(0)
+    return wrap_with_breaks(bytes, advances, no_breaks, width, line_height)
+
+// A nonempty extra_breaks adds a soft break after each flagged grapheme. This lets the
+// caller supply dictionary or other script-specific opportunities without shaping in core.
+pub func wrap_with_breaks(
+    bytes: borrow []u8,
+    advances: borrow []i32,
+    extra_breaks: borrow []bool,
+    width: Int,
+    line_height: Int
+) -> TextLayout
+uses alloc, mem:
+    let count = advances.len
+    if width < 0 || line_height <= 0 || extra_breaks.len != 0 && extra_breaks.len != count:
+        return failed(INVALID_METRICS)
+    if count > (storage.MAX_WORDS - LINE_WORDS) / (CLUSTER_WORDS + LINE_WORDS):
+        return failed(CAPACITY)
+    let line_offset = count * CLUSTER_WORDS
+    var data = core.make_i32(line_offset + (count + 1) * LINE_WORDS)
+    var byte = 0
+    var index = 0
+    while byte < bytes.len:
+        let grapheme = scan_grapheme(bytes, byte)
+        if grapheme.end < 0:
+            return failed(INVALID_UTF8)
+        if index >= count || advances[index] < 0:
+            return failed(INVALID_METRICS)
+        let row = index * CLUSTER_WORDS
+        var kind = break_kind(grapheme.first)
+        if kind == 0 && extra_breaks.len > 0 && extra_breaks[index]:
+            kind = SOFT
+        data[row] = byte
+        data[row + ADVANCE] = advances[index]
+        data[row + BREAK_KIND] = kind
+        byte = grapheme.end
+        index += 1
+    if index != count:
+        return failed(INVALID_METRICS)
+    let lines = make_lines(data, count, width, bytes.len)
+    let layout = TextLayout(
+        status: OK,
+        line_count: lines,
+        byte_length: bytes.len,
+        line_height: line_height,
+        data: data,
+        line_offset: line_offset,
+    )
+    return layout
+
+func line_row(layout: borrow TextLayout, line: Int) -> Int:
+    return layout.line_offset + line * LINE_WORDS
+
+pub func line_at(layout: borrow TextLayout, line: Int) -> Line
+uses mem:
+    if line < 0 || line >= layout.line_count:
+        return Line(start_byte: -1, end_byte: -1, width: 0)
+    let row = line_row(layout, line)
+    return Line(
+        start_byte: layout.data[row + LINE_START],
+        end_byte: layout.data[row + LINE_END],
+        width: layout.data[row + LINE_WIDTH],
+    )
+
+func caret(layout: borrow TextLayout, offset: Int, line: Int, x: Int) -> Caret:
+    return Caret(
+        valid: true,
+        offset: offset,
+        line: line,
+        x: x,
+        y: line as i64 * layout.line_height as i64,
+    )
+
+func invalid_caret() -> Caret:
+    return Caret(valid: false, offset: -1, line: -1, x: 0, y: 0i64)
+
+// Map a byte boundary to its baseline-independent line origin and caret x. At a soft
+// wrap choose the previous line with upstream=true. Reject an interior grapheme byte.
+pub func caret_at(layout: borrow TextLayout, offset: Int, upstream: Bool) -> Caret
+uses mem:
+    if layout.status != OK || offset < 0 || offset > layout.byte_length:
+        return invalid_caret()
+    var low = 0
+    var high = layout.line_count
+    while low < high:
+        let mid = low + (high - low) / 2
+        if layout.data[line_row(layout, mid) + LINE_START] <= offset:
+            low = mid + 1
+        else:
+            high = mid
+    var line = low - 1
+    if upstream && line > 0 && layout.data[line_row(layout, line - 1) + LINE_END] == offset:
+        line -= 1
+    let row = line_row(layout, line)
+    if offset == layout.data[row + LINE_END]:
+        return caret(layout, offset, line, layout.data[row + LINE_WIDTH])
+    let first = layout.data[row + LINE_FIRST]
+    let past = layout.data[row + LINE_PAST]
+    low = first
+    high = past
+    while low < high:
+        let center = low + (high - low) / 2
+        if cluster_start(layout, center) < offset:
+            low = center + 1
+        else:
+            high = center
+    if low == past || cluster_start(layout, low) != offset:
+        return invalid_caret()
+    if low == first:
+        return caret(layout, offset, line, 0)
+    return caret(layout, offset, line, layout.data[(low - 1) * CLUSTER_WORDS + RIGHT])
+
+// Map a point to the nearest caret in the indicated line, clamping outside the text.
+// At a midpoint, prefer the trailing caret. At an exact shared x, skip zero-width steps.
+pub func hit_test(layout: borrow TextLayout, x: i64, y: i64) -> Caret
+uses mem:
+    if layout.status != OK:
+        return invalid_caret()
+    let last_line = layout.line_count - 1
+    var line = 0
+    if y >= last_line as i64 * layout.line_height as i64:
+        line = last_line
+    else if y > 0i64:
+        line = (y / layout.line_height as i64) as Int
+    let row = line_row(layout, line)
+    let width = layout.data[row + LINE_WIDTH]
+    if x < 0i64:
+        return caret(layout, layout.data[row + LINE_START], line, 0)
+    if x >= width as i64:
+        return caret(layout, layout.data[row + LINE_END], line, width)
+    let first = layout.data[row + LINE_FIRST]
+    var low = first
+    var high = layout.data[row + LINE_PAST]
+    while low < high:
+        let mid = low + (high - low) / 2
+        if layout.data[mid * CLUSTER_WORDS + RIGHT] as i64 <= x:
+            low = mid + 1
+        else:
+            high = mid
+    var left = 0
+    if low > first:
+        left = layout.data[(low - 1) * CLUSTER_WORDS + RIGHT]
+    let right = layout.data[low * CLUSTER_WORDS + RIGHT]
+    if x - left as i64 < right as i64 - x:
+        return caret(layout, cluster_start(layout, low), line, left)
+    return caret(layout, cluster_start(layout, low + 1), line, right)
+
+pub func new_selection(capacity: Int) -> Selection
+uses alloc, mem:
+    return storage.allocate(capacity, SELECTION_WORDS)
+
+pub func selection_at(selection: borrow Selection, row: Int) -> SelectionRect
+uses mem:
+    if row < 0 || row >= selection.len / SELECTION_WORDS:
+        return SelectionRect(x: 0, y: 0i64, width: 0, height: 0)
+    let index = row * SELECTION_WORDS
+    return SelectionRect(
+        x: selection[index],
+        width: selection[index + 1],
+        height: selection[index + 2],
+        y: storage.read_u64(selection, index + 3) as i64,
+    )
+
+// Write the nonempty spans of a selection. Either endpoint can be the anchor. Return
+// total separately from written, so a short buffer can be resized without losing the count.
+pub func selection_geometry(
+    layout: borrow TextLayout,
+    anchor: Int,
+    focus: Int,
+    output: inout Selection
+) -> SelectionResult
+uses mem:
+    var from = anchor
+    var to = focus
+    if focus < anchor:
+        from = focus
+        to = anchor
+    let start = caret_at(layout, from, false)
+    let end = caret_at(layout, to, true)
+    if !start.valid || !end.valid:
+        return SelectionResult(status: INVALID_OFFSET, total: 0, written: 0)
+    var result = SelectionResult(status: OK, total: 0, written: 0)
+    if from == to:
+        return result
+    let capacity = output.len / SELECTION_WORDS
+    for line in start.line..<end.line + 1:
+        var left = 0
+        var right = layout.data[line_row(layout, line) + LINE_WIDTH]
+        if line == start.line:
+            left = start.x
+        if line == end.line:
+            right = end.x
+        if right > left:
+            result.total += 1
+            if result.written < capacity:
+                let row = result.written * SELECTION_WORDS
+                output[row] = left
+                output[row + 1] = right - left
+                output[row + 2] = layout.line_height
+                storage.write_u64(output, row + 3, line as u64 * layout.line_height as u64)
+                result.written += 1
+    return result

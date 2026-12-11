@@ -1,0 +1,86 @@
+// Capabilities and target storage. The engine does not acquire a rendering device.
+module lib.engine.target_caps
+
+pub struct TargetCaps:
+    pub has_gpu: Bool
+    pub has_compute: Bool
+    pub has_backdrop_read: Bool
+    pub max_texture_dim: Int
+    pub pixel_formats: Int
+    // Zero means the backend has no budget or refresh estimate, respectively.
+    pub memory_budget_bytes: u64
+    pub refresh_millihz: Int
+
+pub struct TextureDesc:
+    pub width: Int
+    pub height: Int
+    pub samples: Int
+    pub format: Int
+    pub usage: Int
+
+pub struct TargetAllocation:
+    pub status: Int
+    pub handle: u64
+
+// Successful materialization transfers one opaque handle to the caller. Release each
+// successful handle once, through the same materializer, after its last device use.
+// Imported resources are owned and released by the caller that supplied them.
+pub protocol RenderTargetMaterializer:
+    func capabilities(self: borrow Self) -> TargetCaps
+    func materialize(self: inout Self, desc: TextureDesc) -> TargetAllocation uses alloc, io, mem
+    func release(self: inout Self, handle: u64) -> void uses alloc, io, mem
+
+// A texture uses one format bit. A capability descriptor can advertise several bits.
+pub const R8: Int = 1
+pub const RG8: Int = 2
+pub const RGBA8: Int = 4
+pub const BGRA8: Int = 8
+pub const RGBA8_SRGB: Int = 16
+pub const BGRA8_SRGB: Int = 32
+pub const RGBA16_FLOAT: Int = 64
+pub const R32_FLOAT: Int = 128
+pub const DEPTH16: Int = 256
+pub const DEPTH32_FLOAT: Int = 512
+pub const DEPTH24_STENCIL8: Int = 1024
+const ALL_FORMATS: Int = 2047
+const DEPTH_FORMATS: Int = DEPTH16 | DEPTH32_FLOAT | DEPTH24_STENCIL8
+pub const SAMPLE: Int = 1
+pub const COLOR: Int = 2
+pub const DEPTH: Int = 4
+pub const STORAGE: Int = 8
+pub const BACKDROP: Int = 16
+const ALL_USES: Int = SAMPLE | COLOR | DEPTH | STORAGE | BACKDROP
+pub const MATERIALIZED: Int = 0
+pub const UNSUPPORTED: Int = 1
+pub const OUT_OF_BUDGET: Int = 2
+pub const ALLOCATION_FAILED: Int = 3
+
+pub func valid_texture(desc: TextureDesc) -> Bool:
+    if desc.width <= 0 || desc.height <= 0 || desc.samples <= 0:
+        return false
+    let format = desc.format
+    if format <= 0 || format & ALL_FORMATS != format || format & format - 1 != 0:
+        return false
+    if desc.samples & desc.samples - 1 != 0:
+        return false
+    let usage = desc.usage
+    if usage <= 0 || usage & ALL_USES != usage:
+        return false
+    if format & DEPTH_FORMATS != 0:
+        return usage & (COLOR | STORAGE | BACKDROP) == 0
+    return usage & DEPTH == 0
+
+// A backend can impose extra restrictions, for example on sample counts or total bytes.
+pub func supports_texture(caps: TargetCaps, desc: TextureDesc) -> Bool:
+    return valid_texture(desc) &&
+        desc.width <= caps.max_texture_dim &&
+        desc.height <= caps.max_texture_dim &&
+        caps.pixel_formats & desc.format != 0 &&
+        (desc.usage & BACKDROP == 0 || caps.has_backdrop_read)
+
+pub func same_texture(a: TextureDesc, b: TextureDesc) -> Bool:
+    return a.width == b.width &&
+        a.height == b.height &&
+        a.samples == b.samples &&
+        a.format == b.format &&
+        a.usage == b.usage

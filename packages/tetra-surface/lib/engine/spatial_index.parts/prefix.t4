@@ -1,0 +1,90 @@
+// A Fenwick tree for editable, non-negative integer scene extents.
+module lib.engine.spatial_index
+
+// Build in O(N). Store sums in signed 64-bit units without a target-specific slice type.
+pub func build_prefix(extents: borrow []i32) -> PrefixIndex
+uses alloc, mem:
+    if !storage.fits(extents.len + 1, 2):
+        return empty_prefix(CAPACITY)
+    var total = 0i64
+    for i in 0..<extents.len:
+        let value = extents[i] as i64
+        if value < 0i64:
+            return empty_prefix(INVALID_EXTENT)
+        total += value
+    var tree = storage.allocate(extents.len + 1, 2)
+    for row in 1..<extents.len + 1:
+        let value_at_row = storage.read_u64(tree, row * 2) + extents[row - 1] as u64
+        storage.write_u64(tree, row * 2, value_at_row)
+        let parent = row + (row & -row)
+        if parent <= extents.len:
+            let sum = storage.read_u64(tree, parent * 2) + value_at_row
+            storage.write_u64(tree, parent * 2, sum)
+    return PrefixIndex(status: OK, count: extents.len, total: total, tree: tree)
+
+func empty_prefix(status: Int) -> PrefixIndex
+uses alloc, mem:
+    let tree = core.make_i32(0)
+    return PrefixIndex(status: status, count: 0, total: 0i64, tree: tree)
+
+// Offset of the given item boundary, or -1 outside [0, count]. O(log N).
+pub func prefix(index: borrow PrefixIndex, boundary: Int) -> i64
+uses mem:
+    if boundary < 0 || boundary > index.count || index.status != OK:
+        return -1i64
+    var row = boundary
+    var result = 0i64
+    while row > 0:
+        result += storage.read_u64(index.tree, row * 2) as i64
+        row -= row & -row
+    return result
+
+// Change one extent in O(log N). On failure the index is unchanged.
+pub func set_extent(index: inout PrefixIndex, id: Int, extent: i64) -> Bool
+uses mem:
+    if id < 0 || id >= index.count || extent < 0i64 || index.status != OK:
+        return false
+    let old = prefix(index, id + 1) - prefix(index, id)
+    if extent > 9223372036854775807i64 - (index.total - old):
+        return false
+    let delta = extent - old
+    index.total += delta
+    var row = id + 1
+    while row <= index.count:
+        let sum = storage.read_u64(index.tree, row * 2) as i64 + delta
+        storage.write_u64(index.tree, row * 2, sum as u64)
+        row += row & -row
+    return true
+
+// Find the nonempty half-open item interval containing offset in O(log N).
+pub func item_at(index: borrow PrefixIndex, offset: i64) -> Int
+uses mem:
+    if offset < 0i64 || offset >= index.total || index.status != OK:
+        return -1
+    var bit = 1
+    while bit <= index.count / 2:
+        bit *= 2
+    var row = 0
+    var remaining = offset
+    while bit > 0:
+        let next = row + bit
+        if next <= index.count:
+            let sum = storage.read_u64(index.tree, next * 2) as i64
+            if sum <= remaining:
+                remaining -= sum
+                row = next
+        bit /= 2
+    return row
+
+// Candidate IDs for [low, high). Zero extents can occur between the first and last hit.
+pub func extent_range(index: borrow PrefixIndex, low: i64, high: i64) -> ItemRange
+uses mem:
+    var first = low
+    var end = high
+    if first < 0i64:
+        first = 0i64
+    if end > index.total:
+        end = index.total
+    if first >= end || index.status != OK:
+        return ItemRange(start: 0, end: 0)
+    return ItemRange(start: item_at(index, first), end: item_at(index, end - 1i64) + 1)

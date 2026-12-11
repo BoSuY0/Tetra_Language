@@ -1,0 +1,167 @@
+// Run from the checkout with packages/tetra-surface/tests/check_engine_core.sh demo.
+module examples.apps.engine_core_demo
+
+import lib.engine.geometry as geom
+import lib.engine.layout_solver as layout
+import lib.engine.render_graph as graph
+import lib.engine.spatial_index as scene
+import lib.engine.target_caps as target
+import lib.engine.text_metrics as text
+
+func edge(edges: inout graph.Accesses, index: Int, pass_id: Int, id: Int, role: Int) -> void
+uses mem:
+    graph.set_access(edges, index, graph.Access(pass_id: pass_id, resource_id: id, kind: role))
+
+func demonstrate_graph() -> Bool
+uses alloc, mem:
+    var resources = graph.new_resources(5)
+    let color = target.TextureDesc(
+        width: 192,
+        height: 96,
+        samples: 1,
+        format: target.RGBA8,
+        usage: target.COLOR | target.SAMPLE | target.BACKDROP,
+    )
+    for i in 0..<5:
+        graph.set_resource(resources, i, color, false)
+    var edges = graph.new_accesses(8)
+    edge(edges, 0, 3, 0, graph.WRITE_COLOR)
+    edge(edges, 1, 1, 0, graph.READ_BACKDROP)
+    edge(edges, 2, 1, 1, graph.WRITE_COLOR)
+    edge(edges, 3, 4, 1, graph.READ_SAMPLE)
+    edge(edges, 4, 4, 2, graph.WRITE_COLOR)
+    edge(edges, 5, 0, 2, graph.READ_BACKDROP)
+    edge(edges, 6, 0, 3, graph.WRITE_COLOR)
+    edge(edges, 7, 2, 4, graph.WRITE_COLOR)
+    let plan = graph.compile(5, resources, edges, 3)
+    if plan.status != graph.OK || plan.order_count != 4 || plan.slot_count != 3:
+        return false
+    if graph.pass_at(plan, 0) != 3 ||
+       graph.pass_at(plan, 1) != 1 ||
+       graph.pass_at(plan, 2) != 4 ||
+       graph.pass_at(plan, 3) != 0:
+        return false
+    let a = graph.lifetime(plan, 0)
+    let b = graph.lifetime(plan, 1)
+    let c = graph.lifetime(plan, 2)
+    if a.last != 1 || a.slot == b.slot || a.slot != c.slot || graph.lifetime(plan, 4).slot >= 0:
+        return false
+    edge(edges, 7, 3, 2, graph.READ_SAMPLE)
+    let cycle = graph.compile(5, resources, edges, 3)
+    return cycle.status == graph.CYCLE && cycle.order_count == 0
+
+func demonstrate_spatial() -> Bool
+uses alloc, mem:
+    let count = 100000
+    var boxes = scene.new_boxes(count)
+    var extents = core.make_i32(count)
+    for i in 0..<count:
+        let cell = i * 7919 % count
+        let x = (cell % 400 * 3) as f64
+        let y = (cell / 400 * 3) as f64
+        let bounds = scene.Bounds(x0: x, y0: y, z0: 0.0, x1: x + 1.0, y1: y + 1.0, z1: 1.0)
+        if !scene.set_box(boxes, i, bounds):
+            return false
+        extents[i] = i % 5
+    let index = scene.build(boxes)
+    var hits = core.make_i32(12)
+    let query = scene.query_viewport(index, geom.rect(303.0, 96.0, 9.0, 6.0), hits)
+    if query.status != scene.OK || query.total != 12 || query.written != 12 || query.tested > 256:
+        return false
+    var seen = core.make_bool(count)
+    for hit in 0..<query.written:
+        let candidate = hits[hit]
+        if candidate < 0 || candidate >= count || seen[candidate]:
+            return false
+        seen[candidate] = true
+    for id in 0..<count:
+        let position = id * 7919 % count
+        let column = position % 400
+        let row = position / 400
+        let expected = column >= 101 && column <= 104 && row >= 32 && row <= 34
+        if seen[id] != expected:
+            return false
+    var prefixes = scene.build_prefix(extents)
+    if prefixes.total != 200000i64 || scene.item_at(prefixes, 199999i64) != 99999:
+        return false
+    if !scene.set_extent(prefixes, 1, 7i64):
+        return false
+    return scene.prefix(prefixes, 2) == 7i64 && scene.item_at(prefixes, 7i64) == 2
+
+func demonstrate_layout() -> Bool
+uses alloc, mem:
+    var box = layout.Box(
+        bounds: geom.rect(0.0, 0.0, 120.0, 30.0),
+        padding: layout.Insets(left: 5.0, top: 2.0, right: 5.0, bottom: 2.0),
+        axis: layout.HORIZONTAL,
+        gap: 4.0,
+        justify: layout.START,
+        dirty: true,
+    )
+    var items = layout.new_items(2)
+    var scratch = layout.new_scratch(2)
+    let cross = layout.Limits(minimum: 5.0, preferred: 10.0, maximum: 30.0)
+    let narrow = layout.Limits(minimum: 10.0, preferred: 20.0, maximum: 30.0)
+    let wide = layout.Limits(minimum: 20.0, preferred: 30.0, maximum: 110.0)
+    layout.set_item(
+        items,
+        0,
+        layout.Constraints(main: narrow, cross: cross, grow: 1, shrink: 1, align: layout.STRETCH)
+    )
+    layout.set_item(
+        items,
+        1,
+        layout.Constraints(main: wide, cross: cross, grow: 3, shrink: 1, align: layout.CENTER)
+    )
+    let result = layout.solve(box, items, 0, 2, scratch)
+    let first = layout.rect_at(items, 0)
+    let second = layout.rect_at(items, 1)
+    return result.status == layout.OK &&
+        result.changed == 2 &&
+        geom.same_rect(first, geom.rect(5.0, 2.0, 30.0, 26.0)) &&
+        geom.same_rect(second, geom.rect(39.0, 10.0, 76.0, 10.0))
+
+func demonstrate_text() -> Bool
+uses alloc, mem:
+    let phrase = "Привіт світ"
+    var bytes = core.make_u8(phrase.len)
+    var index = 0
+    for byte in phrase:
+        bytes[index] = byte
+        index += 1
+    let count = text.grapheme_count(bytes)
+    if count != 11:
+        return false
+    var advances = core.make_i32(count)
+    for i in 0..<count:
+        advances[i] = 8
+    let wrapped = text.wrap(bytes, advances, 56, 16)
+    if wrapped.status != text.OK || wrapped.line_count != 2:
+        return false
+    let middle = text.hit_test(wrapped, 16i64, 16i64)
+    let point = text.caret_at(wrapped, middle.offset, false)
+    var rectangles = text.new_selection(2)
+    let selected = text.selection_geometry(wrapped, 10, 17, rectangles)
+    return text.line_at(wrapped, 0).end_byte == 13 &&
+        middle.offset == 17 &&
+        point.valid &&
+        point.x == 16 &&
+        point.y == 16i64 &&
+        selected.written == 2
+
+func main() -> Int
+uses alloc, io, mem:
+    if !demonstrate_graph():
+        print("Render graph failed\n")
+        return 1
+    if !demonstrate_spatial():
+        print("Spatial index failed\n")
+        return 2
+    if !demonstrate_layout():
+        print("Layout solver failed\n")
+        return 3
+    if !demonstrate_text():
+        print("Text metrics failed\n")
+        return 4
+    print("Engine core passed: render graph, 100,000 scene items, flex layout, and Cyrillic text\n")
+    return 0

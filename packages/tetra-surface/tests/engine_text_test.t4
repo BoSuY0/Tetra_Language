@@ -1,0 +1,80 @@
+module tests.engine_text_test
+
+import lib.engine.text_metrics as text
+
+func bytes(value: borrow String) -> []u8
+uses alloc, mem:
+    var output = core.make_u8(value.len)
+    var i = 0
+    for byte in value:
+        output[i] = byte
+        i += 1
+    return output
+
+test "engine text steps UTF-8 scalars and Unicode graphemes without splitting clusters":
+    let source = bytes("е́🇺🇦👩‍💻क्‍ष")
+    let first = text.next_codepoint(source, 0)
+    expect first.valid && first.value == 0x435 && first.next == 2
+    expect text.previous_codepoint(source, 4) == 2 && text.previous_codepoint(source, 3) == -1
+    expect text.grapheme_count(source) == 4
+    expect text.next_grapheme(source, 0) == 4 && text.next_grapheme(source, 4) == 12
+    expect text.next_grapheme(source, 12) == 23 && text.next_grapheme(source, 23) == source.len
+    expect text.previous_grapheme(source, source.len) == 23
+    expect text.previous_grapheme(source, 22) == 12 && text.previous_grapheme(source, 0) == -1
+    var malformed = core.make_u8(2)
+    malformed[0] = 0xc0u8
+    malformed[1] = 0xafu8
+    let sizes = core.make_i32(0)
+    let invalid = text.wrap(malformed, sizes, 20, 13)
+    expect text.grapheme_count(malformed) == -1 && invalid.status == text.INVALID_UTF8
+
+test "engine text honors CRLF, cursor boundaries, and capacity-limited selection":
+    let phrase = bytes("кі\r\nа\n")
+    var widths = core.make_i32(5)
+    widths[0] = 4
+    widths[1] = 4
+    widths[3] = 7
+    let run = text.wrap(phrase, widths, 20, 13)
+    expect run.status == text.OK && run.line_count == 3
+    expect text.line_at(run, 0).end_byte == 4 && text.line_at(run, 1).start_byte == 6
+    expect text.line_at(run, 2).start_byte == 9 && text.line_at(run, 2).width == 0
+    expect !text.caret_at(run, 5, false).valid && !text.caret_at(run, 7, false).valid
+    let middle = text.hit_test(run, 7i64, 13i64)
+    expect middle.offset == 8 && middle.x == 7 && middle.line == 1
+    expect text.hit_test(run, 99i64, 99i64).offset == 9
+    var selection = text.new_selection(1)
+    let span = text.selection_geometry(run, 8, 2, selection)
+    let first = text.selection_at(selection, 0)
+    expect span.status == text.OK && span.written == 1 && span.total == 2
+    expect first.x == 4 && first.width == 4 && first.height == 13 && first.y == 0i64
+    expect text.selection_geometry(run, 5, 8, selection).status == text.INVALID_OFFSET
+
+test "engine text supports extra break opportunities and shared caret x coordinates":
+    let phrase = bytes("abcdef")
+    var widths = core.make_i32(6)
+    widths[0] = 2
+    widths[1] = 3
+    widths[3] = 5
+    widths[4] = 8
+    widths[5] = 1
+    var breaks = core.make_bool(6)
+    breaks[1] = true
+    let run = text.wrap_with_breaks(phrase, widths, breaks, 10, 10)
+    expect run.status == text.OK && run.line_count == 3
+    expect text.line_at(run, 0).end_byte == 2 && text.line_at(run, 1).end_byte == 4
+    let upstream = text.caret_at(run, 2, true)
+    let downstream = text.caret_at(run, 2, false)
+    expect upstream.valid && upstream.line == 0 && upstream.x == 5
+    expect downstream.valid && downstream.line == 1 && downstream.x == 0
+    expect text.hit_test(run, 0i64, 10i64).offset == 3
+    expect text.hit_test(run, 1i64, 0i64).offset == 1
+
+test "engine text records glyph advances and ink overhang in visual order":
+    var glyphs = text.new_glyphs(3)
+    expect text.set_glyph(glyphs, 0, text.Glyph(advance: 5, left: -2, top: -4, right: 6, bottom: 1))
+    expect text.set_glyph(glyphs, 1, text.Glyph(advance: 3, left: 0, top: 0, right: 0, bottom: 0))
+    expect text.set_glyph(glyphs, 2, text.Glyph(advance: 0, left: -1, top: -6, right: 2, bottom: 2))
+    let metrics = text.measure_glyphs(glyphs)
+    expect metrics.has_ink && metrics.advance == 8i64
+    expect metrics.left == -2i64 && metrics.right == 10i64
+    expect metrics.top == -6i64 && metrics.bottom == 2i64

@@ -1,0 +1,350 @@
+// Static scene bounds and flat, stackless traversal in Morton order.
+module lib.engine.spatial_index
+
+import lib.engine.geometry as geom
+import lib.engine.storage as storage
+
+pub typealias Boxes = []i32
+pub typealias Frustum = []i32
+
+pub struct Bounds:
+    pub x0: f64
+    pub y0: f64
+    pub z0: f64
+    pub x1: f64
+    pub y1: f64
+    pub z1: f64
+
+pub struct Plane:
+    // A point is inside when x*point.x + y*point.y + z*point.z + d >= 0.
+    pub x: f64
+    pub y: f64
+    pub z: f64
+    pub d: f64
+
+pub struct Index:
+    pub status: Int
+    pub count: Int
+    items: []i32
+    nodes: []i32
+    node_count: Int
+
+pub struct Query:
+    pub status: Int
+    pub total: Int
+    pub written: Int
+    pub visited: Int
+    pub tested: Int
+
+pub struct PrefixIndex:
+    pub status: Int
+    pub count: Int
+    pub total: i64
+    tree: []i32
+
+pub struct ItemRange:
+    pub start: Int
+    pub end: Int
+
+pub const OK: Int = 0
+pub const INVALID_GEOMETRY: Int = 1
+pub const CAPACITY: Int = 2
+pub const INVALID_EXTENT: Int = 3
+const BOX_WORDS: Int = 12
+const PLANE_WORDS: Int = 8
+const KEY_WORDS: Int = 3
+const ITEM_WORDS: Int = BOX_WORDS + 1
+const NODE_WORDS: Int = BOX_WORDS + 3
+const NODE_ESCAPE: Int = BOX_WORDS
+const NODE_START: Int = BOX_WORDS + 1
+const NODE_COUNT: Int = BOX_WORDS + 2
+const LEAF_SIZE: Int = 8
+
+pub func new_boxes(count: Int) -> Boxes
+uses alloc, mem:
+    return storage.allocate(count, BOX_WORDS)
+
+pub func box_count(boxes: borrow Boxes) -> Int:
+    return boxes.len / BOX_WORDS
+
+pub func set_box(boxes: inout Boxes, id: Int, bounds: Bounds) -> Bool
+uses mem:
+    if id < 0 || id >= box_count(boxes) || !valid_bounds(bounds):
+        return false
+    write_bounds(boxes, id * BOX_WORDS, bounds)
+    return true
+
+pub func new_frustum(count: Int) -> Frustum
+uses alloc, mem:
+    return storage.allocate(count, PLANE_WORDS)
+
+pub func set_plane(frustum: inout Frustum, id: Int, plane: Plane) -> Bool
+uses mem:
+    if id < 0 || id >= frustum.len / PLANE_WORDS || !valid_plane(plane):
+        return false
+    let row = id * PLANE_WORDS
+    storage.write_f64(frustum, row, plane.x)
+    storage.write_f64(frustum, row + 2, plane.y)
+    storage.write_f64(frustum, row + 4, plane.z)
+    storage.write_f64(frustum, row + 6, plane.d)
+    return true
+
+func valid_bounds(box: Bounds) -> Bool:
+    return geom.coordinate(box.x0) &&
+        geom.coordinate(box.y0) &&
+        geom.coordinate(box.z0) &&
+        geom.coordinate(box.x1) &&
+        geom.coordinate(box.y1) &&
+        geom.coordinate(box.z1) &&
+        box.x0 <= box.x1 &&
+        box.y0 <= box.y1 &&
+        box.z0 <= box.z1
+
+func valid_plane(plane: Plane) -> Bool:
+    return geom.coordinate(plane.x) &&
+        geom.coordinate(plane.y) &&
+        geom.coordinate(plane.z) &&
+        geom.coordinate(plane.d) &&
+        (plane.x != 0.0 || plane.y != 0.0 || plane.z != 0.0)
+
+func read_plane(frustum: borrow Frustum, row: Int) -> Plane
+uses mem:
+    return Plane(
+        x: storage.read_f64(frustum, row),
+        y: storage.read_f64(frustum, row + 2),
+        z: storage.read_f64(frustum, row + 4),
+        d: storage.read_f64(frustum, row + 6),
+    )
+
+func read_bounds(words: borrow []i32, row: Int) -> Bounds
+uses mem:
+    return Bounds(
+        x0: storage.read_f64(words, row),
+        y0: storage.read_f64(words, row + 2),
+        z0: storage.read_f64(words, row + 4),
+        x1: storage.read_f64(words, row + 6),
+        y1: storage.read_f64(words, row + 8),
+        z1: storage.read_f64(words, row + 10),
+    )
+
+func write_bounds(words: inout []i32, row: Int, box: Bounds) -> void
+uses mem:
+    storage.write_f64(words, row, box.x0)
+    storage.write_f64(words, row + 2, box.y0)
+    storage.write_f64(words, row + 4, box.z0)
+    storage.write_f64(words, row + 6, box.x1)
+    storage.write_f64(words, row + 8, box.y1)
+    storage.write_f64(words, row + 10, box.z1)
+
+func join(a: Bounds, b: Bounds) -> Bounds:
+    return Bounds(
+        x0: geom.min(a.x0, b.x0),
+        y0: geom.min(a.y0, b.y0),
+        z0: geom.min(a.z0, b.z0),
+        x1: geom.max(a.x1, b.x1),
+        y1: geom.max(a.y1, b.y1),
+        z1: geom.max(a.z1, b.z1),
+    )
+
+func quantize(low: f64, high: f64, value: f64) -> u64:
+    if low == high:
+        return 0u64
+    return (geom.min(1.0, geom.max(0.0, (value - low) / (high - low))) * 2097151.0) as u64
+
+func spread(value: u64) -> u64:
+    var bits = (value | value << 32) & 0x1f00000000ffffu64
+    bits = (bits | bits << 16) & 0x1f0000ff0000ffu64
+    bits = (bits | bits << 8) & 0x100f00f00f00f00fu64
+    bits = (bits | bits << 4) & 0x10c30c30c30c30c3u64
+    return (bits | bits << 2) & 0x1249249249249249u64
+
+func morton(box: Bounds, scene: Bounds) -> u64:
+    let x = quantize(scene.x0, scene.x1, (box.x0 + box.x1) * 0.5)
+    let y = quantize(scene.y0, scene.y1, (box.y0 + box.y1) * 0.5)
+    let z = quantize(scene.z0, scene.z1, (box.z0 + box.z1) * 0.5)
+    return spread(x) | spread(y) << 1 | spread(z) << 2
+
+func radix_pass(source: borrow []i32, dest: inout []i32, bins: inout []i32, shift: Int) -> void
+uses mem:
+    for slot in 0..<256:
+        bins[slot] = 0
+    let count = source.len / KEY_WORDS
+    for i in 0..<count:
+        let key = storage.read_u64(source, i * KEY_WORDS)
+        let bucket = (key >> shift & 255u64) as Int
+        bins[bucket] = bins[bucket] + 1
+    var offset = 0
+    for b in 0..<256:
+        let size = bins[b]
+        bins[b] = offset
+        offset += size
+    for j in 0..<count:
+        let row = j * KEY_WORDS
+        let value = storage.read_u64(source, row)
+        let bin = (value >> shift & 255u64) as Int
+        let target = bins[bin] * KEY_WORDS
+        storage.write_u64(dest, target, value)
+        dest[target + 2] = source[row + 2]
+        bins[bin] = bins[bin] + 1
+
+func sort_keys(keys: inout []i32, scratch: inout []i32, bins: inout []i32) -> void
+uses mem:
+    for pair in 0..<4:
+        radix_pass(keys, scratch, bins, pair * 16)
+        radix_pass(scratch, keys, bins, pair * 16 + 8)
+
+func build_node(nodes: inout []i32, items: borrow []i32, id: Int, start: Int, count: Int) -> Int
+uses mem:
+    let row = id * NODE_WORDS
+    if count <= LEAF_SIZE:
+        var box = read_bounds(items, start * ITEM_WORDS)
+        for i in start + 1..<start + count:
+            box = join(box, read_bounds(items, i * ITEM_WORDS))
+        write_bounds(nodes, row, box)
+        nodes[row + NODE_ESCAPE] = id + 1
+        nodes[row + NODE_START] = start
+        nodes[row + NODE_COUNT] = count
+        return id + 1
+    let left = id + 1
+    let half = count / 2
+    let right = build_node(nodes, items, left, start, half)
+    let next = build_node(nodes, items, right, start + half, count - half)
+    let left_box = read_bounds(nodes, left * NODE_WORDS)
+    let right_box = read_bounds(nodes, right * NODE_WORDS)
+    write_bounds(nodes, row, join(left_box, right_box))
+    nodes[row + NODE_ESCAPE] = next
+    return next
+
+func empty_index(status: Int) -> Index
+uses alloc, mem:
+    let items = core.make_i32(0)
+    let nodes = core.make_i32(0)
+    return Index(status: status, count: 0, items: items, nodes: nodes, node_count: 0)
+
+// Build a snapshot. Result IDs are indices in the original input. Storage is O(N).
+pub func build(boxes: borrow Boxes) -> Index
+uses alloc, mem:
+    if boxes.len % BOX_WORDS != 0:
+        return empty_index(INVALID_GEOMETRY)
+    let count = box_count(boxes)
+    if count == 0:
+        return empty_index(OK)
+    var groups = 1
+    while groups * LEAF_SIZE < count:
+        groups *= 2
+    let node_capacity = groups * 2 - 1
+    if !storage.fits(count, ITEM_WORDS) || !storage.fits(node_capacity, NODE_WORDS):
+        return empty_index(CAPACITY)
+    var scene = read_bounds(boxes, 0)
+    if !valid_bounds(scene):
+        return empty_index(INVALID_GEOMETRY)
+    for id in 1..<count:
+        let bounds = read_bounds(boxes, id * BOX_WORDS)
+        if !valid_bounds(bounds):
+            return empty_index(INVALID_GEOMETRY)
+        scene = join(scene, bounds)
+    var keys = storage.allocate(count, KEY_WORDS)
+    for i in 0..<count:
+        let key = morton(read_bounds(boxes, i * BOX_WORDS), scene)
+        storage.write_u64(keys, i * KEY_WORDS, key)
+        keys[i * KEY_WORDS + 2] = i
+    var scratch = core.make_i32(keys.len)
+    var bins = core.make_i32(256)
+    sort_keys(keys, scratch, bins)
+    var items = storage.allocate(count, ITEM_WORDS)
+    for j in 0..<count:
+        let original = keys[j * KEY_WORDS + 2]
+        let item = read_bounds(boxes, original * BOX_WORDS)
+        write_bounds(items, j * ITEM_WORDS, item)
+        items[j * ITEM_WORDS + BOX_WORDS] = original
+    var nodes = storage.allocate(node_capacity, NODE_WORDS)
+    let node_count = build_node(nodes, items, 0, 0, count)
+    return Index(status: OK, count: count, items: items, nodes: nodes, node_count: node_count)
+
+func overlaps(a: Bounds, b: Bounds) -> Bool:
+    return a.x0 <= b.x1 &&
+        a.x1 >= b.x0 &&
+        a.y0 <= b.y1 &&
+        a.y1 >= b.y0 &&
+        a.z0 <= b.z1 &&
+        a.z1 >= b.z0
+
+func support(low: f64, high: f64, normal: f64) -> f64:
+    if normal < 0.0:
+        return low * normal
+    return high * normal
+
+func visible(box: Bounds, region: Bounds, frustum: borrow Frustum, use_planes: Bool) -> Bool
+uses mem:
+    if !use_planes:
+        return overlaps(box, region)
+    for i in 0..<frustum.len / PLANE_WORDS:
+        let plane = read_plane(frustum, i * PLANE_WORDS)
+        let xy = support(box.x0, box.x1, plane.x) + support(box.y0, box.y1, plane.y)
+        if xy + support(box.z0, box.z1, plane.z) + plane.d < 0.0:
+            return false
+    return true
+
+func empty_query(status: Int) -> Query:
+    return Query(status: status, total: 0, written: 0, visited: 0, tested: 0)
+
+func traverse(
+    index: borrow Index,
+    region: Bounds,
+    frustum: borrow Frustum,
+    use_planes: Bool,
+    hits: inout []i32
+) -> Query
+uses mem:
+    var result = empty_query(index.status)
+    var node = 0
+    while node < index.node_count:
+        let row = node * NODE_WORDS
+        result.visited += 1
+        if visible(read_bounds(index.nodes, row), region, frustum, use_planes):
+            let start = index.nodes[row + NODE_START]
+            let count = index.nodes[row + NODE_COUNT]
+            for i in start..<start + count:
+                let item = i * ITEM_WORDS
+                result.tested += 1
+                if visible(read_bounds(index.items, item), region, frustum, use_planes):
+                    result.total += 1
+                    if result.written < hits.len:
+                        hits[result.written] = index.items[item + BOX_WORDS]
+                        result.written += 1
+            node += 1
+        else:
+            node = index.nodes[row + NODE_ESCAPE]
+    return result
+
+// Closed-boundary intersections, with no allocation. A small output still reports the
+// total count. Selective queries can skip whole branches; heavy overlap can cost O(N).
+pub func query_box(index: borrow Index, region: Bounds, hits: inout []i32) -> Query
+uses mem:
+    if !valid_bounds(region):
+        return empty_query(INVALID_GEOMETRY)
+    return traverse(index, region, index.nodes, false, hits)
+
+pub func query_viewport(index: borrow Index, view: geom.Rect, hits: inout []i32) -> Query
+uses mem:
+    if !geom.valid_rect(view):
+        return empty_query(INVALID_GEOMETRY)
+    let region = Bounds(
+        x0: view.x,
+        y0: view.y,
+        z0: -geom.max_coordinate(),
+        x1: view.x + view.width,
+        y1: view.y + view.height,
+        z1: geom.max_coordinate(),
+    )
+    return traverse(index, region, index.nodes, false, hits)
+
+// Conservative convex-frustum culling. Touches are included. At an oblique corner a
+// box can pass every individual plane and still miss the frustum. An empty set admits all.
+pub func query_frustum(index: borrow Index, frustum: borrow Frustum, hits: inout []i32) -> Query
+uses mem:
+    for i in 0..<frustum.len / PLANE_WORDS:
+        if !valid_plane(read_plane(frustum, i * PLANE_WORDS)):
+            return empty_query(INVALID_GEOMETRY)
+    let unused = Bounds(x0: 0.0, y0: 0.0, z0: 0.0, x1: 0.0, y1: 0.0, z1: 0.0)
+    return traverse(index, unused, frustum, true, hits)

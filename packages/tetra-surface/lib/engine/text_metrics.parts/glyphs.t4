@@ -1,0 +1,49 @@
+// Bounding geometry for glyphs supplied in visual order by an external shaper.
+module lib.engine.text_metrics
+
+pub func new_glyphs(count: Int) -> Glyphs
+uses alloc, mem:
+    return storage.allocate(count, GLYPH_WORDS)
+
+pub func set_glyph(glyphs: inout Glyphs, id: Int, glyph: Glyph) -> Bool
+uses mem:
+    if id < 0 || id >= glyphs.len / GLYPH_WORDS || glyph.advance < 0:
+        return false
+    if glyph.left > glyph.right || glyph.top > glyph.bottom:
+        return false
+    let row = id * GLYPH_WORDS
+    glyphs[row] = glyph.advance
+    glyphs[row + 1] = glyph.left
+    glyphs[row + 2] = glyph.top
+    glyphs[row + 3] = glyph.right
+    glyphs[row + 4] = glyph.bottom
+    return true
+
+pub func measure_glyphs(glyphs: borrow Glyphs) -> GlyphMetrics
+uses mem:
+    var metrics = GlyphMetrics(
+        advance: 0i64,
+        has_ink: false,
+        left: 0i64,
+        top: 0i64,
+        right: 0i64,
+        bottom: 0i64,
+    )
+    for i in 0..<glyphs.len / GLYPH_WORDS:
+        let row = i * GLYPH_WORDS
+        let left = metrics.advance + glyphs[row + 1] as i64
+        let top = glyphs[row + 2] as i64
+        let right = metrics.advance + glyphs[row + 3] as i64
+        let bottom = glyphs[row + 4] as i64
+        if left < right && top < bottom:
+            if !metrics.has_ink || left < metrics.left:
+                metrics.left = left
+            if !metrics.has_ink || right > metrics.right:
+                metrics.right = right
+            if !metrics.has_ink || top < metrics.top:
+                metrics.top = top
+            if !metrics.has_ink || bottom > metrics.bottom:
+                metrics.bottom = bottom
+            metrics.has_ink = true
+        metrics.advance += glyphs[row] as i64
+    return metrics

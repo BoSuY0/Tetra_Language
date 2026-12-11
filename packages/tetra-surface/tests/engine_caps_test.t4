@@ -1,0 +1,89 @@
+module tests.engine_caps_test
+
+import lib.engine.target_caps as target
+
+struct TestMaterializer:
+    live: Bool
+
+extension TestMaterializer:
+    func capabilities(self: borrow TestMaterializer) -> target.TargetCaps:
+        return target.TargetCaps(
+            has_gpu: false,
+            has_compute: true,
+            has_backdrop_read: false,
+            max_texture_dim: 128,
+            pixel_formats: target.RGBA8 | target.DEPTH16,
+            memory_budget_bytes: 65536u64,
+            refresh_millihz: 60000,
+        )
+    func materialize(
+        self: inout TestMaterializer,
+        desc: target.TextureDesc
+    ) -> target.TargetAllocation
+    uses alloc, io, mem:
+        if !target.supports_texture(self.capabilities(), desc):
+            return target.TargetAllocation(status: target.UNSUPPORTED, handle: 0u64)
+        if self.live:
+            return target.TargetAllocation(status: target.OUT_OF_BUDGET, handle: 0u64)
+        self.live = true
+        return target.TargetAllocation(status: target.MATERIALIZED, handle: 17u64)
+    func release(self: inout TestMaterializer, handle: u64) -> void
+    uses alloc, io, mem:
+        if handle == 17u64:
+            self.live = false
+
+impl TestMaterializer: target.RenderTargetMaterializer
+
+func allocate_release<M: target.RenderTargetMaterializer>(backend: inout M) -> Bool
+uses alloc, io, mem:
+    let desc = target.TextureDesc(
+        width: 64,
+        height: 64,
+        samples: 1,
+        format: target.RGBA8,
+        usage: target.COLOR,
+    )
+    let caps = backend.capabilities()
+    let first = backend.materialize(desc)
+    let extra = backend.materialize(desc)
+    backend.release(first.handle)
+    let reused = backend.materialize(desc)
+    backend.release(reused.handle)
+    return first.status == target.MATERIALIZED &&
+        extra.status == target.OUT_OF_BUDGET &&
+        reused.status == target.MATERIALIZED &&
+        caps.has_compute &&
+        !caps.has_gpu &&
+        caps.memory_budget_bytes == 65536u64 &&
+        caps.refresh_millihz == 60000
+
+test "engine caps describe and materialize targets through the protocol":
+    var backend = TestMaterializer(live: false)
+    expect allocate_release<TestMaterializer>(backend)
+    expect !backend.live
+
+test "engine caps reject mismatched formats samples sizes and features":
+    let backend = TestMaterializer(live: false)
+    let caps = backend.capabilities()
+    var desc = target.TextureDesc(
+        width: 128,
+        height: 128,
+        samples: 1,
+        format: target.RGBA8,
+        usage: target.COLOR,
+    )
+    expect target.supports_texture(caps, desc)
+    desc.width = 129
+    expect !target.supports_texture(caps, desc)
+    desc.width = 128
+    desc.samples = 3
+    expect !target.valid_texture(desc)
+    desc.samples = 1
+    desc.usage = target.COLOR | target.BACKDROP
+    expect target.valid_texture(desc) && !target.supports_texture(caps, desc)
+    desc.usage = target.DEPTH
+    expect !target.valid_texture(desc)
+    desc.format = target.DEPTH16
+    expect target.supports_texture(caps, desc)
+    desc.format = target.DEPTH16 | target.RGBA8
+    expect !target.valid_texture(desc)

@@ -1,0 +1,392 @@
+// Compile declared resource accesses into a deterministic, backend-neutral schedule.
+module lib.engine.render_graph
+
+import lib.engine.storage as storage
+import lib.engine.target_caps as target
+
+pub typealias Resources = []i32
+pub typealias Accesses = []i32
+
+pub struct Access:
+    pub pass_id: Int
+    pub resource_id: Int
+    pub kind: Int
+
+pub struct Lifetime:
+    // Inclusive indices in the schedule. -1 denotes an unused resource.
+    pub first: Int
+    pub last: Int
+    // -1 denotes an unused or caller-owned resource.
+    pub slot: Int
+
+pub struct Plan:
+    pub status: Int
+    pub order_count: Int
+    pub slot_count: Int
+    data: []i32
+    life_offset: Int
+    slot_offset: Int
+
+pub const READ_SAMPLE: Int = 0
+pub const READ_DEPTH: Int = 1
+pub const READ_STORAGE: Int = 2
+pub const READ_BACKDROP: Int = 3
+pub const WRITE_COLOR: Int = 4
+pub const WRITE_DEPTH: Int = 5
+pub const WRITE_STORAGE: Int = 6
+pub const OK: Int = 0
+pub const INVALID_PRESENT: Int = 1
+pub const INVALID_TEXTURE: Int = 2
+pub const INVALID_ACCESS: Int = 3
+pub const MULTIPLE_WRITERS: Int = 4
+pub const MISSING_WRITER: Int = 5
+pub const CYCLE: Int = 6
+pub const CAPACITY: Int = 7
+const RESOURCE_WORDS: Int = 6
+const ACCESS_WORDS: Int = 3
+const PASS_WORDS: Int = 4
+const IN_PASS: Int = 0
+const OUT_EDGES: Int = 1
+const INDEGREE: Int = 2
+const LIVE: Int = 3
+const LINK_WORDS: Int = 2
+const NEXT_IN_PASS: Int = 0
+const NEXT_DEPENDENT: Int = 1
+const LIFE_WORDS: Int = 3
+const FIRST: Int = 0
+const LAST: Int = 1
+const SLOT: Int = 2
+const SLOT_WORDS: Int = 2
+
+pub func new_resources(count: Int) -> Resources
+uses alloc, mem:
+    return storage.allocate(count, RESOURCE_WORDS)
+
+pub func new_accesses(count: Int) -> Accesses
+uses alloc, mem:
+    return storage.allocate(count, ACCESS_WORDS)
+
+pub func resource_count(resources: borrow Resources) -> Int:
+    return resources.len / RESOURCE_WORDS
+
+pub func access_count(accesses: borrow Accesses) -> Int:
+    return accesses.len / ACCESS_WORDS
+
+pub func set_resource(
+    resources: inout Resources,
+    id: Int,
+    desc: target.TextureDesc,
+    imported: Bool
+) -> Bool
+uses mem:
+    if id < 0 || id >= resource_count(resources):
+        return false
+    let row = id * RESOURCE_WORDS
+    resources[row] = desc.width
+    resources[row + 1] = desc.height
+    resources[row + 2] = desc.samples
+    resources[row + 3] = desc.format
+    resources[row + 4] = desc.usage
+    resources[row + 5] = 0
+    if imported:
+        resources[row + 5] = 1
+    return true
+
+// Pass and resource IDs are dense indices. A pass can declare any number of accesses.
+// Use a new logical resource for each write in a dependent chain.
+pub func set_access(accesses: inout Accesses, index: Int, access: Access) -> Bool
+uses mem:
+    if index < 0 || index >= access_count(accesses) || required_usage(access.kind) == 0:
+        return false
+    let row = index * ACCESS_WORDS
+    accesses[row] = access.pass_id
+    accesses[row + 1] = access.resource_id
+    accesses[row + 2] = access.kind + 1
+    return true
+
+func read_access(accesses: borrow Accesses, index: Int) -> Access
+uses mem:
+    let row = index * ACCESS_WORDS
+    return Access(
+        pass_id: accesses[row],
+        resource_id: accesses[row + 1],
+        kind: accesses[row + 2] - 1,
+    )
+
+// An out-of-range ID returns an invalid descriptor.
+pub func texture(resources: borrow Resources, id: Int) -> target.TextureDesc
+uses mem:
+    if id < 0 || id >= resource_count(resources):
+        return target.TextureDesc(width: 0, height: 0, samples: 0, format: 0, usage: 0)
+    let row = id * RESOURCE_WORDS
+    return target.TextureDesc(
+        width: resources[row],
+        height: resources[row + 1],
+        samples: resources[row + 2],
+        format: resources[row + 3],
+        usage: resources[row + 4],
+    )
+
+func is_imported(resources: borrow Resources, id: Int) -> Bool
+uses mem:
+    return resources[id * RESOURCE_WORDS + 5] != 0
+
+pub func pass_at(plan: borrow Plan, position: Int) -> Int
+uses mem:
+    if position < 0 || position >= plan.order_count:
+        return -1
+    return plan.data[position]
+
+// Use the returned resource's descriptor to materialize this physical slot.
+pub func slot_resource(plan: borrow Plan, slot: Int) -> Int
+uses mem:
+    if slot < 0 || slot >= plan.slot_count:
+        return -1
+    return plan.data[plan.slot_offset + slot * SLOT_WORDS]
+
+pub func lifetime(plan: borrow Plan, id: Int) -> Lifetime
+uses mem:
+    if id < 0 || id >= (plan.slot_offset - plan.life_offset) / LIFE_WORDS:
+        return Lifetime(first: -1, last: -1, slot: -1)
+    let row = plan.life_offset + id * LIFE_WORDS
+    return Lifetime(
+        first: plan.data[row + FIRST],
+        last: plan.data[row + LAST],
+        slot: plan.data[row + SLOT],
+    )
+
+func required_usage(kind: Int) -> Int:
+    if kind == READ_SAMPLE:
+        return target.SAMPLE
+    if kind == READ_DEPTH || kind == WRITE_DEPTH:
+        return target.DEPTH
+    if kind == READ_STORAGE || kind == WRITE_STORAGE:
+        return target.STORAGE
+    if kind == READ_BACKDROP:
+        return target.BACKDROP
+    if kind == WRITE_COLOR:
+        return target.COLOR
+    return 0
+
+func failed(status: Int) -> Plan
+uses alloc, mem:
+    let data = core.make_i32(0)
+    return Plan(
+        status: status,
+        order_count: 0,
+        slot_count: 0,
+        data: data,
+        life_offset: 0,
+        slot_offset: 0,
+    )
+
+func collect(
+    passes: inout []i32,
+    links: inout []i32,
+    writers: inout []i32,
+    resources: borrow Resources,
+    accesses: borrow Accesses
+) -> Int
+uses mem:
+    let count = resource_count(resources)
+    let pass_count = passes.len / PASS_WORDS
+    for id in 0..<count:
+        if !target.valid_texture(texture(resources, id)):
+            return INVALID_TEXTURE
+        writers[id] = -1
+    for pass_id in 0..<pass_count:
+        passes[pass_id * PASS_WORDS + IN_PASS] = -1
+        passes[pass_id * PASS_WORDS + OUT_EDGES] = -1
+    for index in 0..<access_count(accesses):
+        let edge = read_access(accesses, index)
+        if edge.pass_id < 0 || edge.pass_id >= pass_count:
+            return INVALID_ACCESS
+        if edge.resource_id < 0 || edge.resource_id >= count:
+            return INVALID_ACCESS
+        let need = required_usage(edge.kind)
+        if need == 0 || texture(resources, edge.resource_id).usage & need == 0:
+            return INVALID_ACCESS
+        if edge.kind >= WRITE_COLOR:
+            if writers[edge.resource_id] >= 0:
+                return MULTIPLE_WRITERS
+            writers[edge.resource_id] = edge.pass_id
+        let pass_row = edge.pass_id * PASS_WORDS
+        links[index * LINK_WORDS + NEXT_IN_PASS] = passes[pass_row + IN_PASS]
+        passes[pass_row + IN_PASS] = index
+    for read_index in 0..<access_count(accesses):
+        let reader = read_access(accesses, read_index)
+        if reader.kind < WRITE_COLOR:
+            let writer = writers[reader.resource_id]
+            if writer >= 0:
+                let outgoing = writer * PASS_WORDS + OUT_EDGES
+                let indegree = reader.pass_id * PASS_WORDS + INDEGREE
+                links[read_index * LINK_WORDS + NEXT_DEPENDENT] = passes[outgoing]
+                passes[outgoing] = read_index
+                passes[indegree] = passes[indegree] + 1
+            else if !is_imported(resources, reader.resource_id):
+                return MISSING_WRITER
+    return OK
+
+// Use the order array as the queue so each pass and each dependency is visited once.
+func topological_sort(
+    passes: inout []i32,
+    links: borrow []i32,
+    accesses: borrow Accesses,
+    order: inout []i32
+) -> Int
+uses mem:
+    var ready = 0
+    for i in 0..<passes.len / PASS_WORDS:
+        if passes[i * PASS_WORDS + INDEGREE] == 0:
+            order[ready] = i
+            ready += 1
+    var next = 0
+    while next < ready:
+        var link = passes[order[next] * PASS_WORDS + OUT_EDGES]
+        while link >= 0:
+            let dependent = read_access(accesses, link).pass_id
+            let indegree = dependent * PASS_WORDS + INDEGREE
+            passes[indegree] = passes[indegree] - 1
+            if passes[indegree] == 0:
+                order[ready] = dependent
+                ready += 1
+            link = links[link * LINK_WORDS + NEXT_DEPENDENT]
+        next += 1
+    return ready
+
+func find_live(
+    passes: inout []i32,
+    links: borrow []i32,
+    writers: borrow []i32,
+    accesses: borrow Accesses,
+    order: borrow []i32,
+    present: Int
+) -> void
+uses mem:
+    let root = writers[present]
+    if root < 0:
+        return
+    passes[root * PASS_WORDS + LIVE] = 1
+    var i = passes.len / PASS_WORDS
+    while i > 0:
+        i -= 1
+        let pass_row = order[i] * PASS_WORDS
+        if passes[pass_row + LIVE] != 0:
+            var link = passes[pass_row + IN_PASS]
+            while link >= 0:
+                let edge = read_access(accesses, link)
+                if edge.kind < WRITE_COLOR:
+                    let writer = writers[edge.resource_id]
+                    if writer >= 0:
+                        passes[writer * PASS_WORDS + LIVE] = 1
+                link = links[link * LINK_WORDS + NEXT_IN_PASS]
+
+func measure_lifetimes(
+    data: inout []i32,
+    passes: borrow []i32,
+    links: borrow []i32,
+    accesses: borrow Accesses,
+    slot_offset: Int,
+    present: Int
+) -> Int
+uses mem:
+    let life_offset = passes.len / PASS_WORDS
+    for word in life_offset..<slot_offset:
+        data[word] = -1
+    var position = 0
+    for i in 0..<life_offset:
+        let pass_id = data[i]
+        let pass_row = pass_id * PASS_WORDS
+        if passes[pass_row + LIVE] != 0:
+            data[position] = pass_id
+            var link = passes[pass_row + IN_PASS]
+            while link >= 0:
+                let row = life_offset + read_access(accesses, link).resource_id * LIFE_WORDS
+                if data[row + FIRST] < 0:
+                    data[row + FIRST] = position
+                data[row + LAST] = position
+                link = links[link * LINK_WORDS + NEXT_IN_PASS]
+            position += 1
+    let present_row = life_offset + present * LIFE_WORDS
+    if data[present_row + FIRST] < 0:
+        data[present_row + FIRST] = position
+    data[present_row + LAST] = position
+    return position
+
+func assign_slot(
+    data: inout []i32,
+    resources: borrow Resources,
+    id: Int,
+    present: Int,
+    life_offset: Int,
+    slot_offset: Int,
+    used: Int
+) -> Int
+uses mem:
+    let row = life_offset + id * LIFE_WORDS
+    if data[row + SLOT] >= 0 || is_imported(resources, id):
+        return used
+    let first = data[row + FIRST]
+    let last = data[row + LAST]
+    let desc = texture(resources, id)
+    if id != present:
+        for candidate in 0..<used:
+            let slot_row = slot_offset + candidate * SLOT_WORDS
+            if data[slot_row + 1] < first:
+                if target.same_texture(desc, texture(resources, data[slot_row])):
+                    data[slot_row + 1] = last
+                    data[row + SLOT] = candidate
+                    return used
+    let next = slot_offset + used * SLOT_WORDS
+    data[next] = id
+    data[next + 1] = last
+    data[row + SLOT] = used
+    return used + 1
+
+// Validate the whole graph before culling, including disconnected cycles. The present
+// resource is retained past the last pass. Backdrop reads extend a lifetime like any
+// other read, so the source and destination cannot share storage during that pass.
+pub func compile(
+    pass_count: Int,
+    resources: borrow Resources,
+    accesses: borrow Accesses,
+    present: Int
+) -> Plan
+uses alloc, mem:
+    let count = resource_count(resources)
+    if pass_count < 0 || present < 0 || present >= count:
+        return failed(INVALID_PRESENT)
+    if !storage.fits(pass_count, PASS_WORDS) || !storage.fits(access_count(accesses), LINK_WORDS):
+        return failed(CAPACITY)
+    if count > (storage.MAX_WORDS - pass_count) / (LIFE_WORDS + SLOT_WORDS):
+        return failed(CAPACITY)
+    var passes = storage.allocate(pass_count, PASS_WORDS)
+    var links = storage.allocate(access_count(accesses), LINK_WORDS)
+    var writers = core.make_i32(count)
+    let status = collect(passes, links, writers, resources, accesses)
+    if status != OK:
+        return failed(status)
+    if writers[present] < 0 && !is_imported(resources, present):
+        return failed(MISSING_WRITER)
+    let slot_offset = pass_count + count * LIFE_WORDS
+    var data = core.make_i32(slot_offset + count * SLOT_WORDS)
+    if topological_sort(passes, links, accesses, data) != pass_count:
+        return failed(CYCLE)
+    find_live(passes, links, writers, accesses, data, present)
+    let order_count = measure_lifetimes(data, passes, links, accesses, slot_offset, present)
+    var used = 0
+    for i in 0..<order_count:
+        var link = passes[data[i] * PASS_WORDS + IN_PASS]
+        while link >= 0:
+            let id = read_access(accesses, link).resource_id
+            used = assign_slot(data, resources, id, present, pass_count, slot_offset, used)
+            link = links[link * LINK_WORDS + NEXT_IN_PASS]
+    let result = Plan(
+        status: OK,
+        order_count: order_count,
+        slot_count: used,
+        data: data,
+        life_offset: pass_count,
+        slot_offset: slot_offset,
+    )
+    return result
