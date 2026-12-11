@@ -378,3 +378,22 @@ A shared initial and final test in the counted prefix cut SipHash
 throughput by 4.10%. Running two prefix iterations per test cut it by
 5.37%. All four comparisons used three pairs with matching digests. These
 changes were reverted. Sort and SipHash still miss CPU parity.
+
+## Packed loads and frame stores
+
+The native register allocator reported no spills for temporary values in
+the two Sort scan loops or the hot SipHash loop body. Each Sort scan read
+one frame slot. The SipHash body read two frame slots and moved five
+results to local slots. The traced executable matched the baseline byte
+for byte.
+
+Advancing a pointer through packed signed input pairs cut SipHash
+throughput by 4.93%. The planned driver also rejected the rewritten call
+because it could no longer prove that the stack slice did not escape.
+A private source copy that cast the low word through `u32` cut throughput
+by 7.76% on the benchmark input. The benchmark source is unchanged.
+
+Removing unread frame stores while keeping register-backed locals cut
+SipHash throughput by 3.03%. Skipping exchanges at equal indices cut
+Sort throughput by 0.36%. All comparisons used three pairs on CPU 2 with
+matching digests. None of the changes was kept.
