@@ -173,7 +173,7 @@ In three paired samples on CPU 2, JSON throughput rose 8.7% over
 throughput rose 0.9%, from 3.572 to 3.542 CPU seconds at 900 repeats.
 All paired digests matched.
 
-### Latest full matrix
+### Full matrix after bounded updates
 
 The 2026-12-11 run used compiler commit `9176b7cfc`, Clang `23.1.4`,
 and Rust `1.97.1`. All four builds ran on CPU 2.
@@ -294,5 +294,51 @@ The guarded copy increased fetch latency slots despite removing work. A
 guard before the counted SipHash prefix proved two access sites across the
 whole loop. It changed median throughput by +0.48%; removing the repeated
 length loads as well changed it by +0.01% against the unchanged compiler.
-Neither optimization is in the compiler. The next sort test should use an
-in-place bounds proof so it can remove checks without copying the scan.
+Neither optimization is in the compiler.
+
+### In-place checks and packed reads
+
+Keeping the first check in each sort scan proved six later accesses without
+copying the loop. Median throughput rose 1.52% over three pairs on CPU 2.
+Proving the callers and recursive paths removed all nine checks and raised
+throughput 2.96% over three pairs. A separate counter run at 1,700 repeats
+showed 15.87 to 11.52 billion retired instructions. Branch misses went from
+406.3 to 412.0 million. The digests matched.
+
+On the same core, removing dead frame stores slowed SipHash by 6.57%.
+Keeping the intermediate stores for locals that were live at the next block
+reduced that loss to 2.12%. Reading the two signed words in one load slowed
+SipHash by 2.79%. These three-pair runs all produced matching digests.
+
+None of these variants closed the CPU gap. The compiler keeps the previous
+implementation.
+
+## Latest full matrix
+
+On 2026-12-11, the restored compiler (`9d52667b3`) ran all nine workloads
+on CPU 2 with `--cpu native`, Clang `23.1.4`, and Rust `1.97.1`. All 108
+samples produced matching results for their case. The shortest sample took
+2.075781 CPU seconds.
+
+| Case | Clang `-O2` | Clang `-O3` | Rust `-O` |
+| --- | ---: | ---: | ---: |
+| `matrix` | 181.40% | 173.25% | 175.56% |
+| `json` | 216.55% | 268.32% | 178.95% |
+| `hash_table` | 79.39% | 78.99% | 80.34% |
+| `sort` | 87.64% | 87.32% | 88.60% |
+| `siphash` | 96.29% | 96.30% | 100.76% |
+| `echo` | 95.32% | 95.30% | 95.54% |
+| `island_http` | 81.30% | 87.09% | 71.52% |
+| `async_tasks` | 1.25% | 1.26% | 48.47% |
+| `ecs` | 698.49% | 698.39% | 693.10% |
+
+Sort and SipHash still miss the CPU parity requirement. Matrix, ECS, and
+JSON beat all three references.
+
+| Workload | Tetra peak RSS (MiB) | Rust peak RSS (MiB) | Reduction |
+| --- | ---: | ---: | ---: |
+| 100,000 async tasks | 13.94 | 40.93 | 65.9% |
+| 1,000,000 ECS entities | 18.99 | 32.87 | 42.2% |
+| Scoped Island HTTP | 0.99 | 2.57 | 61.5% |
+
+Median HTTP p99 latency was 21.6 µs for Tetra and 16.9 µs for Rust.
