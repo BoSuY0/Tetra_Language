@@ -247,3 +247,28 @@ Peak RSS was 42.4% lower than Rust for ECS (18.98 vs. 32.94 MiB) and
 latency was 22.9 µs for Tetra and 17.6 µs for Rust. This run did not
 repeat the async workload. The JSON and HTTP checks rejected invalid
 input. All 25 focused Go packages and all 70 Linux x64 smoke tests passed.
+
+## Repeated loop guards
+
+Native `-O3` can rotate a loop when its last branch repeats the scalar
+entry test. If that branch is false and no cleanup follows, control goes
+directly to the exit. Tests cover entry, the latch, `continue`, and cleanup.
+
+Compiler commit `9d52667b3` ran the same six-case matrix on CPU 2 with
+Clang `23.1.4` and Rust `1.97.1`. All 72 samples gave matching results
+for their case. The shortest sample took 2.066652 CPU seconds.
+
+| Case | Clang `-O2` | Clang `-O3` | Rust `-O` |
+| --- | ---: | ---: | ---: |
+| `matrix` | 182.70% | 173.56% | 176.02% |
+| `ecs` | 719.70% | 724.57% | 713.79% |
+| `siphash` | 95.57% | 95.57% | 100.43% |
+| `json` | 216.17% | 267.59% | 178.79% |
+| `sort` | 87.10% | 86.95% | 88.15% |
+| `island_http` | 80.34% | 86.27% | 71.01% |
+
+Peak RSS was 42.3% lower than Rust for ECS (18.98 vs. 32.92 MiB) and
+60.6% lower for scoped Island HTTP (0.99 vs. 2.52 MiB). Median HTTP p99
+latency was 22.2 µs for Tetra and 17.5 µs for Rust. The async workload was
+not repeated. All 25 focused Go packages, seven selected driver tests, and
+all 70 Linux x64 smoke tests passed. JSON and HTTP rejected invalid input.
