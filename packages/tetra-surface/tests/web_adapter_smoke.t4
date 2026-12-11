@@ -12,20 +12,21 @@ var frames: Int = 0
 var backend: Int = 0
 
 @shader(vertex)
-func screen(@builtin(vertex_index) vertex: u32) -> vec4:
+func screen(@builtin(vertex_index) vertex: u32) -> (vec4, f32):
     if vertex == 0u32:
-        return vec4(-1, 1, 0, 1)
+        return (vec4(-1, -1, 0, 1), 0.0)
     if vertex == 1u32:
-        return vec4(3, 1, 0, 1)
-    return vec4(-1, -3, 0, 1)
+        return (vec4(3, -1, 0, 1), 0.0)
+    return (vec4(-1, 3, 0, 1), 2.0)
 
 @shader(fragment)
 func scene(
     @builtin(frag_coord) pixel: vec4,
+    @location(0) row: f32,
     @binding(0, 0) image: texture2d,
     @binding(0, 2) filter: sampler
 ) -> vec4:
-    return sample(image, filter, pixel.xy / vec2(8))
+    return sample(image, filter, vec2(pixel.x / 8.0, row)) * vec4(0.5)
 
 @shader(compute)
 @workgroup_size(4, 4, 1)
@@ -120,11 +121,12 @@ uses alloc, io, link, mem:
             if web.action(req, 5) != web.OK:
                 return false
         else:
-            var entry = "tests.web_adapter_smoke.scene"
-            if pass == 4:
-                entry = "tests.web_adapter_smoke.glass"
-            if web.shader(req, pass, web.VERTEX, "tests.web_adapter_smoke.screen") != web.OK ||
-               web.shader(req, pass, web.FRAGMENT, entry) != web.OK:
+            if web.shader(req, pass, web.VERTEX, "tests.web_adapter_smoke.screen") != web.OK:
+                return false
+            if pass == 0 && !install_scene(req):
+                return false
+            if pass == 4 &&
+               web.shader(req, pass, web.FRAGMENT, "tests.web_adapter_smoke.glass") != web.OK:
                 return false
         req[0] = web.PASS
         req[2] = pass
@@ -133,6 +135,8 @@ uses alloc, io, link, mem:
         req[5] = 1
         req[6] = 0
         req[7] = 0
+        if pass == 0:
+            req[3] = web.BLEND
         if compute:
             req[4] = 2
             req[5] = 2
@@ -143,6 +147,25 @@ uses alloc, io, link, mem:
             return false
     req[0] = web.SEAL
     return web.action(req, 2) == web.OK
+
+// The engine shader package starts with the entry name and ends with native bytes.
+func install_scene(req: inout []i32) -> Bool
+uses alloc, io, link, mem:
+    var packet = core.make_u8(9)
+    packet[0] = 115u8
+    packet[1] = 99u8
+    packet[2] = 101u8
+    packet[3] = 110u8
+    packet[4] = 101u8
+    packet[5] = 3u8
+    packet[6] = 2u8
+    packet[7] = 35u8
+    packet[8] = 7u8
+    req[0] = web.SHADER
+    req[2] = 0
+    req[3] = web.FRAGMENT
+    req[4] = 5
+    return web.input_bytes(req, 5, packet) == web.OK
 
 func draw_graph(req: inout []i32, pixels: borrow []u8) -> Int
 uses alloc, io, link, mem:
@@ -192,7 +215,8 @@ uses alloc, io, link, mem:
     while web.output_words(req, 2, event) == web.OK:
         if event[0] == web.POINTER_EVENT && event[1] > 0 && event[2] > 0 && event[4] == 1:
             observed |= 1
-        if event[0] == web.BUTTON_EVENT && event[2] == 0:
+        if event[0] == web.BUTTON_EVENT && event[1] == 272 && event[2] == 0 &&
+           event[3] == 5 * 256 && event[4] == 2 * 256:
             observed |= 2
         if event[0] == web.TEXT_EVENT && event[5] == 2 && event[8] & 0xffff == 0x96d0:
             observed |= 4
@@ -223,23 +247,36 @@ uses alloc, io, link, mem:
     if web.output_words(req, 2, info) != web.OK || web.frame_clock(info).now_ns == 0u64 ||
        web.telemetry(info).heap_bytes == 0u64:
         return 31
+    var header = core.make_i32(16)
+    if web.output_words(req, 2, header) != web.OK || header[13] != 0 ||
+       header[14] != info[3] || header[15] != info[4]:
+        return 33
     backend = info[0]
     if frames > 0 && (web.telemetry(info).fps <= 0.0 || web.telemetry(info).frametime_ms <= 0.0):
         return 32
     var pixels = core.make_u8(SIZE * SIZE * 4)
+    let gpu = web.capabilities(info).has_gpu
     for i in 0..<SIZE * SIZE:
         let at = i * 4
-        pixels[at] = 160u8
-        pixels[at + 1] = 80u8
-        if observed & 7 == 7 && info[0] != web.WEBGPU:
-            pixels[at + 1] = 144u8
-        var r = 40u8
+        var b = 160
+        var g = 80
+        var r = 40
+        if i / SIZE >= SIZE / 2:
+            b = 96
         if i % SIZE >= SIZE / 2:
-            r = 200u8
-        pixels[at + 2] = r
+            r = 200
+        if !gpu:
+            b /= 2
+            g /= 2
+            r /= 2
+            if observed & 7 == 7:
+                g += 64
+        pixels[at] = b as u8
+        pixels[at + 1] = g as u8
+        pixels[at + 2] = r as u8
         pixels[at + 3] = 255u8
     frames += 1
-    if web.capabilities(info).has_gpu:
+    if gpu:
         return draw_graph(req, pixels)
     req[0] = web.PRESENT_LINEAR
     req[2] = SIZE

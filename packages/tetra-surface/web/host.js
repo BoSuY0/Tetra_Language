@@ -1,5 +1,5 @@
 const webSurfaceStatus = Object.freeze({
-  ok: 0, retry: 1, invalid: -1, limit: -2, unavailable: -3, deviceError: -4,
+  ok: 0, retry: 1, closed: 2, invalid: -1, limit: -2, unavailable: -3, deviceError: -4,
 });
 const webSurfaceOps = new Map([
   [1, 4], [2, 2], [3, 2], [4, 3], [5, 2], [6, 3], [7, 2], [8, 2], [9, 9],
@@ -10,6 +10,9 @@ const webSurfaceNames = ["", "WebGPU", "WebGL2", "Canvas2D"];
 const webSurfaceUTF8 = new TextEncoder();
 const webSurfaceDecode = new TextDecoder("utf-8", { fatal: true });
 const webSurfaceEventBytes = 256 * 1024;
+const webSurfaceButtonCodes = [272, 274, 273, 275, 276];
+const webSurfaceInfoWords = 16;
+const webSurfaceTelemetryWords = 19;
 const webSurfaceCursors = [
   "default", "text", "pointer", "crosshair", "move", "ew-resize", "ns-resize", "wait", "none",
 ];
@@ -73,22 +76,24 @@ function webSurfaceInput(window) {
     const rect = canvas.getBoundingClientRect();
     return [Math.round((e.clientX - rect.left) * 256), Math.round((e.clientY - rect.top) * 256)];
   };
-  const pointer = (e, inside) => window.event(4, [...point(e), inside, e.buttons]);
+  const pointer = (e, inside, coordinates = point(e)) =>
+    window.event(4, [...coordinates, inside, e.buttons]);
+  const button = (e, down) => {
+    const coordinates = point(e);
+    pointer(e, Number(e.type !== "pointercancel"), coordinates);
+    const code = webSurfaceButtonCodes[e.button];
+    if (code !== undefined) window.event(5, [code, down, ...coordinates]);
+  };
   add(canvas, "pointerenter", e => pointer(e, 1));
   add(canvas, "pointermove", e => pointer(e, 1));
   add(canvas, "pointerleave", e => pointer(e, 0));
   add(canvas, "pointerdown", e => {
     (input.hidden ? canvas : input).focus({ preventScroll: true });
     if (canvas.setPointerCapture && e.isTrusted) canvas.setPointerCapture(e.pointerId);
-    pointer(e, 1);
-    window.event(5, [e.button, 1, e.buttons, webSurfaceMods(e)]);
+    button(e, 1);
   });
-  const release = e => {
-    pointer(e, Number(e.type !== "pointercancel"));
-    window.event(5, [e.button, 0, e.buttons, webSurfaceMods(e)]);
-  };
-  add(canvas, "pointerup", release);
-  add(canvas, "pointercancel", release);
+  add(canvas, "pointerup", e => button(e, 0));
+  add(canvas, "pointercancel", e => button(e, 0));
   add(canvas, "wheel", e => {
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.logicalHeight : 1;
     window.event(6, [Math.round(e.deltaX * unit * 256), Math.round(e.deltaY * unit * 256), 0, -1]);
@@ -125,6 +130,13 @@ function webSurfaceInput(window) {
 
 export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
   const browser = options.browser || globalThis;
+  const framePolling = options.framePolling === true;
+  if (framePolling && (typeof WebAssembly.Suspending !== "function" ||
+      typeof WebAssembly.promising !== "function")) {
+    throw new Error(
+      "tetra Surface: frame polling requires WebAssembly JavaScript Promise Integration",
+    );
+  }
   const documentRef = options.canvas?.ownerDocument || browser.document;
   const gpu = options.enableWebGPU !== false ? browser.navigator?.gpu : null;
   const diagnostics = error => options.onDiagnostic?.(String(error?.message || error));
@@ -158,14 +170,31 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
       throw error;
     }
   }
-  const { ok, retry, invalid, limit, unavailable, deviceError } = webSurfaceStatus;
+  const { ok, retry, closed, invalid, limit, unavailable, deviceError } = webSurfaceStatus;
   const windows = new Map(), graphs = new Map();
   const lifecycle = new AbortController();
   let next = 1, frame = 0, previous = 0, elapsed = 0, now = 0n, stopped = false;
+  let waiting = null;
   let suppliedCanvas = options.canvas || null;
   const requestFrame = () => {
-    if (!stopped && !frame && windows.size) frame = browser.requestAnimationFrame(tick);
+    if (!stopped && !frame && windows.size && (!framePolling || waiting)) {
+      frame = browser.requestAnimationFrame(tick);
+    }
   };
+  const finishWait = status => {
+    const pending = waiting;
+    waiting = null;
+    pending?.resolve(status);
+  };
+  async function pollFrame(handle) {
+    const window = windows.get(handle);
+    if (stopped || window?.closed) return closed;
+    if (!window || waiting) return invalid;
+    return new Promise(resolve => {
+      waiting = { handle, resolve };
+      requestFrame();
+    });
+  }
   function tick(timestamp) {
     frame = 0;
     now = BigInt(Math.round(timestamp * 1e6));
@@ -173,6 +202,10 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     previous = timestamp;
     try {
       for (const window of windows.values()) resize(window);
+      if (framePolling) {
+        finishWait(windows.get(waiting?.handle)?.closed ? closed : ok);
+        return;
+      }
       const step = instanceRef.instance?.exports.tetra_main;
       if (typeof step === "function") {
         const status = step() | 0;
@@ -182,6 +215,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
       requestFrame();
     } catch (error) {
       stopped = true;
+      finishWait(deviceError);
       diagnostics(error);
     }
   }
@@ -191,6 +225,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
   }
 
   function resize(window) {
+    if (window.closed) return;
     const { canvas, presenter } = window;
     const rect = canvas.getBoundingClientRect();
     const dpr = Number(browser.devicePixelRatio) || 1;
@@ -269,7 +304,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     input.style.cssText = "position:fixed;opacity:0;width:1px;height:1px;pointer-events:none;";
     (canvas.parentNode || documentRef.body).appendChild(input);
     const window = {
-      canvas, input, width, height, owned, queue: [], bytes: 0, overflow: false,
+      canvas, input, width, height, owned, queue: [], bytes: 0, overflow: false, closed: false,
       event(kind, fields, text = "") {
         if (text.length > webSurfaceEventBytes) {
           this.overflow = true;
@@ -311,6 +346,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     window.input.remove();
     if (window.owned) window.canvas.remove();
     windows.delete(handle);
+    if (waiting?.handle === handle) finishWait(closed);
     if (!windows.size && frame) {
       browser.cancelAnimationFrame(frame);
       frame = 0;
@@ -328,6 +364,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
       choosePresenter(window, tryGL);
     } catch (error) {
       diagnostics(error);
+      window.closed = true;
       window.event(2, []);
     }
   }
@@ -347,21 +384,26 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     device = null;
     diagnostics(info.message || "WebGPU device lost");
     for (const window of windows.values()) {
-      if (window.presenter.name === "WebGPU") changePresenter(window, true);
+      if (!window.closed && window.presenter.name === "WebGPU") changePresenter(window, true);
     }
   });
 
   function info(window, output) {
-    if (output.length < 16 * 4) return limit;
+    if (output.length < webSurfaceInfoWords * 4) return limit;
     const { canvas, presenter } = window;
-    const heap = instanceRef.instance.exports.memory.buffer.byteLength;
-    webSurfaceWriteWords(output, [
-      webSurfaceNames.indexOf(presenter.name), window.logicalWidth, window.logicalHeight,
+    const backend = window.closed ? 0 : webSurfaceNames.indexOf(presenter.name);
+    const words = [
+      backend, window.logicalWidth, window.logicalHeight,
       canvas.width, canvas.height, window.scale, refresh(),
       ...webSurfaceU64(now || webSurfaceNow()),
-      presenter.maxSize, presenter.name === "WebGPU" ? 2047 : 12, ...webSurfaceU64(heap),
-      Math.round(elapsed * 1000), 0, 0,
-    ]);
+      backend ? presenter.maxSize : 0, backend === 1 ? 2047 : backend ? 12 : 0,
+      0, 0, Number(window.closed), canvas.width, canvas.height,
+    ];
+    if (output.length >= webSurfaceTelemetryWords * 4) {
+      const heap = instanceRef.instance.exports.memory.buffer.byteLength;
+      words.push(Math.round(elapsed * 1000), ...webSurfaceU64(heap));
+    }
+    webSurfaceWriteWords(output, words);
     return ok;
   }
 
@@ -438,6 +480,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     if (op >= 17 && op <= 30) return graphCommand(op, words, input, output);
     const window = windows.get(handle);
     if (!window) return invalid;
+    if (window.closed && op !== 2 && op !== 3 && op !== 5) return closed;
     switch (op) {
       case 2: closeWindow(handle, window); return ok;
       case 3: return info(window, output);
@@ -496,5 +539,6 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
       }
     },
   };
-  return { imports, dispose };
+  if (framePolling) imports.tetra_surface_web_poll_frame = new WebAssembly.Suspending(pollFrame);
+  return { imports, dispose, framePolling };
 }

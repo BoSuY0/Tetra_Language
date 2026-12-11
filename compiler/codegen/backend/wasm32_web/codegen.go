@@ -69,7 +69,7 @@ func wasmImportsForObject(funcs []Function) []wasmImportSpec {
 	usedSurface := make(map[string]struct{})
 	usedSurfaceV2 := make(map[string]struct{})
 	usedSurfaceHostV2 := make(map[string]struct{})
-	usedSurfaceWeb := false
+	usedSurfaceWeb := make(map[string]bool)
 	for _, fn := range funcs {
 		for _, instr := range fn.Instrs {
 			if instr.Kind != ir.IRCall {
@@ -84,7 +84,9 @@ func wasmImportsForObject(funcs []Function) []wasmImportSpec {
 			if _, ok := wasmSurfaceHostV2ImportSignature(instr.Name); ok {
 				usedSurfaceHostV2[instr.Name] = struct{}{}
 			}
-			usedSurfaceWeb = usedSurfaceWeb || instr.Name == surfaceWebSymbol
+			if _, ok := wasmSurfaceWebSignature(instr.Name); ok {
+				usedSurfaceWeb[instr.Name] = true
+			}
 		}
 	}
 	for _, name := range runtimeabi.RequiredSurfaceSymbols() {
@@ -123,11 +125,10 @@ func wasmImportsForObject(funcs []Function) []wasmImportSpec {
 			ReturnSlots: sig.ReturnSlots,
 		})
 	}
-	if usedSurfaceWeb {
-		imports = append(imports, wasmImportSpec{
-			Module: surfaceWebModule, Name: surfaceWebSymbol,
-			ParamSlots: surfaceWebSignature.ParamSlots, ReturnSlots: surfaceWebSignature.ReturnSlots,
-		})
+	for _, spec := range surfaceWebImports {
+		if usedSurfaceWeb[spec.Name] {
+			imports = append(imports, spec)
+		}
 	}
 	return imports
 }
@@ -191,8 +192,8 @@ func objectConfig(reserveDevStringGrowth bool) wasmcore.ObjectConfig {
 	return wasmcore.ObjectConfig{
 		Target: "wasm32-web",
 		ImportSignature: func(name string) (wasmcore.Signature, bool) {
-			if name == surfaceWebSymbol {
-				return surfaceWebSignature, true
+			if sig, ok := wasmSurfaceWebSignature(name); ok {
+				return sig, true
 			}
 			if sig, ok := wasmSurfaceImportSignature(name); ok {
 				return sig, true
@@ -1078,10 +1079,12 @@ func LoaderModule(wasmFileName string) []byte {
 		"    textRuntime = await loadSurfaceV2TextRuntime(resolvedTextRuntimeURL);",
 		"  }",
 		"  const instanceRef = { instance: null };",
-		"  const usesSurfaceWeb = WebAssembly.Module.imports(module).some(entry =>",
+		"  const webImports = WebAssembly.Module.imports(module).filter(entry =>",
 		"    entry.module === " + fmt.Sprintf("%q", surfaceWebModule) + ");",
-		"  const surfaceWeb = usesSurfaceWeb ? await createSurfaceWebHost(",
-		"    instanceRef, readTetraWGSL(module), surfaceWebOptions || {}) : null;",
+		"  const framePolling = webImports.some(entry =>",
+		"    entry.name === " + fmt.Sprintf("%q", surfaceWebPoll) + ");",
+		"  const surfaceWeb = webImports.length ? await createSurfaceWebHost(",
+		"    instanceRef, readTetraWGSL(module), { ...surfaceWebOptions, framePolling }) : null;",
 		"  try {",
 		"    const imports = createImports(instanceRef, textRuntime, surfaceHost,",
 		"      surfaceHostV2, surfaceWeb);",
@@ -1144,8 +1147,9 @@ func LoaderModule(wasmFileName string) []byte {
 		"    if (typeof tetraMain !== \"function\") {",
 		"      throw new Error(\"" + webImportModule + ": missing tetra_main export\");",
 		"    }",
-		"    const status = tetraMain() | 0;",
-		"    if (status !== 0) surfaceWeb?.dispose();",
+		"    const status = (surfaceWeb?.framePolling",
+		"      ? await WebAssembly.promising(tetraMain)() : tetraMain()) | 0;",
+		"    if (status !== 0 || surfaceWeb?.framePolling) surfaceWeb?.dispose();",
 		"    return status;",
 		"  } catch (error) {",
 		"    surfaceWeb?.dispose();",

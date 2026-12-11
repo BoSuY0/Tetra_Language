@@ -16,6 +16,10 @@ func (e *emitter) block(block ir.Block) {
 		values := e.arguments(block.Return.Values)
 		switch e.kernel.Stage {
 		case ir.Vertex:
+			// The shared graph maps negative clip Y to the top of the target.
+			// WebGPU maps positive clip Y to the top instead.
+			pos := values[0]
+			values[0] = fmt.Sprintf("vec4<f32>(%s.x, -%s.y, %s.zw)", pos, pos, pos)
 			e.line("return TetraOutput(%s);", strings.Join(values, ", "))
 		case ir.Fragment:
 			e.line("return %s;", values[0])

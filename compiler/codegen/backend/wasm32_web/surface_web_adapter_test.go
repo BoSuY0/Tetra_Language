@@ -64,11 +64,23 @@ func TestWebSurfaceRenderGraphAdapter(t *testing.T) {
 		t.Skip("Node is required for the Chromium result reader")
 	}
 	root := t.TempDir()
-	source := filepath.Join("..", "..", "..", "..", "packages", "tetra-surface",
-		"tests", "web_adapter_smoke.t4")
+	surface := filepath.Join("..", "..", "..", "..", "packages", "tetra-surface")
+	source := filepath.Join(surface, "tests", "web_adapter_smoke.t4")
 	out := filepath.Join(root, "smoke.wasm")
 	if _, err := compiler.BuildFileWithStatsOpt(
 		source, out, "wasm32-web", compiler.BuildOptions{Jobs: 1},
+	); err != nil {
+		t.Fatal(err)
+	}
+	pollSource := filepath.Join(root, "poll.t4")
+	if err := os.WriteFile(pollSource, []byte(webPollApp), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pollOptions := compiler.BuildOptions{
+		Jobs: 1, DependencyRoots: []compiler.ModuleRoot{{Root: surface}},
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(
+		pollSource, filepath.Join(root, "poll.wasm"), "wasm32-web", pollOptions,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -98,11 +110,44 @@ func TestWebSurfaceRenderGraphAdapter(t *testing.T) {
 	}
 }
 
+const webPollApp = `module poll
+
+import lib.platform.web.frame_wait as wait
+import lib.platform.web.host as web
+
+var entries: Int = 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    entries += 1
+    if entries != 1:
+        return 1
+    var req = core.make_i32(web.REQUEST_WORDS)
+    let window = web.open(req, 8, 8, "Polling test")
+    if window <= 0:
+        return 2
+    var info = core.make_i32(web.INFO_WORDS)
+    var previous = 0u64
+    for i in 0..<3:
+        if wait.poll(window) != web.OK:
+            return 3
+        req[0] = web.INFO
+        req[1] = window
+        if web.output_words(req, 2, info) != web.OK:
+            return 4
+        let elapsed = web.frame_clock(info).now_ns
+        if elapsed <= previous:
+            return 5
+        previous = elapsed
+    req[0] = web.CLOSE
+    return web.action(req, 2)
+`
+
 const webAdapterPage = `<!doctype html>
 <meta charset="utf-8">
 <pre id="result">startup</pre>
 <script type="module">
-import { instantiateTetra, readTetraWGSL } from "./smoke.mjs";
+import { instantiateTetra, readTetraWGSL, runTetra } from "./smoke.mjs";
 const result = document.querySelector("#result");
 const assert = (condition, text) => { if (!condition) throw new Error(text); };
 const requireImports = module => {
@@ -133,7 +178,11 @@ if (globalThis.GPUCanvasContext) {
 }
 async function snapshot(canvas, backend) {
   const width = canvas.width, height = canvas.height;
-  const y = height / 2;
+  const read = (bytes, stride, bgra = false, bottomUp = false) => (x, y = height / 2) => {
+    const i = stride * (bottomUp ? height - y - 1 : y) + x * 8;
+    return [bytes[i + (bgra ? 2 : 0)], bytes[i + 1],
+      bytes[i + (bgra ? 0 : 2)], bytes[i + 3]];
+  };
   if (backend === 1) {
     const buffer = device.createBuffer({
       size: 256 * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
@@ -144,22 +193,18 @@ async function snapshot(canvas, backend) {
     device.queue.submit([encoder.finish()]);
     try {
       await buffer.mapAsync(GPUMapMode.READ);
-      const row = new Uint8Array(buffer.getMappedRange()).slice(256 * y, 256 * y + width * 4);
-      return x => {
-        const i = x * 8;
-        return [row[i + (bgra ? 2 : 0)], row[i + 1], row[i + (bgra ? 0 : 2)], row[i + 3]];
-      };
+      return read(new Uint8Array(buffer.getMappedRange()).slice(), 256, bgra);
     } finally {
       buffer.destroy();
     }
   }
   if (backend === 2) {
     const gl = canvas.getContext("webgl2");
-    const row = new Uint8Array(width * 4);
-    gl.readPixels(0, height - y - 1, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
-    return x => Array.from(row.subarray(x * 8, x * 8 + 4));
+    const pixels = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    return read(pixels, width * 4, false, true);
   }
-  return x => Array.from(canvas.getContext("2d").getImageData(x * 2, y, 1, 1).data);
+  return read(canvas.getContext("2d").getImageData(0, 0, width, height).data, width * 4);
 }
 function input(canvas) {
   const pointer = (type, buttons, x) => canvas.dispatchEvent(new PointerEvent(type, {
@@ -197,11 +242,13 @@ async function run(backend, enableWebGPU, enableWebGL2) {
               if (count >= 2 && !firstFrame) {
                 firstFrame = true;
                 assert(canvas.width === 16 && canvas.height === 16, "initial HiDPI extent");
-                const previous = await snapshot(canvas, backend);
-                assert(previous(1).join() === "40,80,160,255", "base pixel " + previous(1));
+                const pixels = await snapshot(canvas, backend);
+                assert(pixels(1, 2).join() === "20,40,80,255", "upper pixel " + pixels(1, 2));
+                assert(pixels(1, 14).join() === "20,40,48,255", "lower pixel " + pixels(1, 14));
                 if (backend === 1) {
-                  assert(previous(3)[0] > 80 && previous(3)[0] < 120, "blur left edge");
-                  assert(previous(4)[0] > 120 && previous(4)[0] < 160, "blur right edge");
+                  const left = pixels(3, 2)[0], right = pixels(4, 2)[0];
+                  assert(left > 40 && left < 60, "blur left edge");
+                  assert(right > 60 && right < 80, "blur right edge");
                 }
                 canvas.style.width = "12px";
                 input(canvas);
@@ -210,8 +257,8 @@ async function run(backend, enableWebGPU, enableWebGL2) {
               if (sentInput && !captured && app.web_adapter_observed() === 31) {
                 captured = true;
                 assert(canvas.width === 24 && canvas.height === 16, "resized HiDPI extent");
-                const pixel = (await snapshot(canvas, backend))(1);
-                assert(pixel.join() === "40,144,160,255", "interactive pixel " + pixel);
+                const pixel = (await snapshot(canvas, backend))(1, 2);
+                assert(pixel.join() === "20,104,80,255", "interactive pixel " + pixel);
                 assert(app.web_adapter_frames() >= 3 && wrote === "Ж", "frame/clipboard callback");
                 resolve();
               }
@@ -243,6 +290,11 @@ try {
   await run(1, true, true);
   await run(2, false, true);
   await run(3, false, false);
+  result.textContent = "poll";
+  const polled = await runTetra("./poll.wasm", {
+    surfaceWeb: { enableWebGPU: false, enableWebGL2: false },
+  });
+  assert(polled === 0, "poll loop status " + polled);
   result.textContent = "exit:0";
 } catch (error) {
   result.textContent = "error:" + result.textContent + ": " + error.message;

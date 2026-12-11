@@ -15,6 +15,7 @@ pub struct Telemetry:
 
 pub const OK: Int = 0
 pub const RETRY: Int = 1
+pub const CLOSED: Int = 2
 pub const INVALID: Int = -1
 pub const LIMIT: Int = -2
 pub const UNAVAILABLE: Int = -3
@@ -24,7 +25,8 @@ pub const WEBGPU: Int = 1
 pub const WEBGL2: Int = 2
 pub const CANVAS2D: Int = 3
 pub const REQUEST_WORDS: Int = 9
-pub const INFO_WORDS: Int = 16
+pub const INFO_HEADER_WORDS: Int = 16
+pub const INFO_WORDS: Int = 19
 pub const EVENT_WORDS: Int = 8
 const OPEN: Int = 1
 pub const CLOSE: Int = 2
@@ -87,11 +89,11 @@ extern "C":
 
 pub func frame_clock(info: borrow []i32) -> FrameClock
 uses mem:
-    if info.len < INFO_WORDS:
+    if info.len < INFO_HEADER_WORDS:
         return FrameClock(now_ns: 0u64, refresh_millihz: 0)
     return FrameClock(now_ns: storage.read_u64(info, 7), refresh_millihz: info[6])
 
-func backend_name(backend: Int) -> String:
+pub func backend_name(backend: Int) -> String:
     if backend == WEBGPU:
         return "WebGPU"
     if backend == WEBGL2:
@@ -106,14 +108,14 @@ uses mem:
         return Telemetry(fps: 0.0, frametime_ms: 0.0, heap_bytes: 0u64, backend_name: "")
     return Telemetry(
         fps: (info[6] as f64) / 1000.0,
-        frametime_ms: (info[13] as f64) / 1000.0,
-        heap_bytes: storage.read_u64(info, 11),
+        frametime_ms: (info[16] as f64) / 1000.0,
+        heap_bytes: storage.read_u64(info, 17),
         backend_name: backend_name(info[0]),
     )
 
 pub func capabilities(info: borrow []i32) -> target.TargetCaps
 uses mem:
-    if info.len < INFO_WORDS:
+    if info.len < INFO_HEADER_WORDS:
         return target.TargetCaps(
             has_gpu: false, has_compute: false, has_backdrop_read: false,
             max_texture_dim: 0, pixel_formats: 0, memory_budget_bytes: 0u64,
@@ -135,6 +137,21 @@ pub func binding(group: Int, slot: Int) -> Int:
 func valid_request(request: borrow []i32, words: Int) -> Bool:
     return words > 0 && words <= REQUEST_WORDS && words <= request.len
 
+// The engine can dispatch the shared packet directly. The browser checks every span.
+pub func dispatch(
+    request: *const i32,
+    words: Int,
+    input: *const u8,
+    bytes: Int,
+    output: *mut u8,
+    capacity: Int
+) -> Int
+uses io, link:
+    if words <= 0 || words > REQUEST_WORDS || bytes < 0 || capacity < 0:
+        return INVALID
+    unsafe:
+        return tetra_surface_web(request, words, input, bytes, output, capacity)
+
 // The host copies data before it returns. No request borrows survive this call.
 pub func command(
     request: borrow []i32,
@@ -146,7 +163,7 @@ uses io, link, mem:
     if !valid_request(request, words):
         return INVALID
     unsafe:
-        return tetra_surface_web(
+        return dispatch(
             request.ptr as *const i32, words, input.ptr as *const u8, input.len,
             output.ptr as *mut u8, output.len
         )
@@ -156,7 +173,7 @@ uses io, link, mem:
     if !valid_request(request, words):
         return INVALID
     unsafe:
-        return tetra_surface_web(
+        return dispatch(
             request.ptr as *const i32, words, 0usize as *const u8, 0, 0usize as *mut u8, 0
         )
 
@@ -165,7 +182,7 @@ uses io, link, mem:
     if !valid_request(request, words):
         return INVALID
     unsafe:
-        return tetra_surface_web(
+        return dispatch(
             request.ptr as *const i32, words, input.ptr as *const u8, input.len,
             0usize as *mut u8, 0
         )
@@ -175,7 +192,7 @@ uses io, link, mem:
     if !valid_request(request, words):
         return INVALID
     unsafe:
-        return tetra_surface_web(
+        return dispatch(
             request.ptr as *const i32, words, input.ptr as *const u8, input.len,
             0usize as *mut u8, 0
         )
@@ -185,7 +202,7 @@ uses io, link, mem:
     if !valid_request(request, words) || !storage.fits(input.len, 4):
         return INVALID
     unsafe:
-        return tetra_surface_web(
+        return dispatch(
             request.ptr as *const i32, words, input.ptr as *const u8, input.len * 4,
             0usize as *mut u8, 0
         )
@@ -195,7 +212,7 @@ uses io, link, mem:
     if !valid_request(request, words) || !storage.fits(output.len, 4):
         return INVALID
     unsafe:
-        return tetra_surface_web(
+        return dispatch(
             request.ptr as *const i32, words, 0usize as *const u8, 0,
             output.ptr as *mut u8, output.len * 4
         )

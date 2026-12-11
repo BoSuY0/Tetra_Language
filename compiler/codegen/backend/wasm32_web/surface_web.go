@@ -10,22 +10,37 @@ import (
 const (
 	surfaceWebModule = "tetra_surface_web_v1"
 	surfaceWebSymbol = "tetra_surface_web"
+	surfaceWebPoll   = "tetra_surface_web_poll_frame"
 )
 
-var surfaceWebSignature = wasmFunctionSignature{ParamSlots: 6, ReturnSlots: 1}
+var surfaceWebImports = [...]wasmImportSpec{
+	{Module: surfaceWebModule, Name: surfaceWebSymbol, ParamSlots: 6, ReturnSlots: 1},
+	{Module: surfaceWebModule, Name: surfaceWebPoll, ParamSlots: 1, ReturnSlots: 1},
+}
 
-// Lower only the fixed browser command ABI. All other C operations still fail
+func wasmSurfaceWebSignature(name string) (wasmFunctionSignature, bool) {
+	for _, spec := range surfaceWebImports {
+		if name == spec.Name {
+			return wasmFunctionSignature{ParamSlots: spec.ParamSlots, ReturnSlots: spec.ReturnSlots},
+				true
+		}
+	}
+	return wasmFunctionSignature{}, false
+}
+
+// Lower only the fixed browser host ABI. All other C operations still fail
 // the Wasm core's C ABI check. This does not enable arbitrary Web imports.
 func lowerSurfaceWebCalls(funcs []ir.IRFunc) ([]ir.IRFunc, error) {
 	var out []ir.IRFunc
 	for f, fn := range funcs {
 		var instructions []ir.IRInstr
 		for i, call := range fn.Instrs {
-			if call.Kind != ir.IRCall || call.Name != surfaceWebSymbol {
+			sig, ok := wasmSurfaceWebSignature(call.Name)
+			if call.Kind != ir.IRCall || !ok {
 				continue
 			}
-			if !isSurfaceWebCall(call) {
-				return nil, fmt.Errorf("wasm32-web: invalid signature for %s", surfaceWebSymbol)
+			if !isSurfaceWebCall(call, sig) {
+				return nil, fmt.Errorf("wasm32-web: invalid signature for %s", call.Name)
 			}
 			if instructions == nil {
 				instructions = slices.Clone(fn.Instrs)
@@ -45,17 +60,16 @@ func lowerSurfaceWebCalls(funcs []ir.IRFunc) ([]ir.IRFunc, error) {
 	return out, nil
 }
 
-func isSurfaceWebCall(call ir.IRInstr) bool {
+func isSurfaceWebCall(call ir.IRInstr, sig wasmFunctionSignature) bool {
 	abi := call.CABI
 	if abi == nil || call.CAddress || abi.Indirect || abi.Variadic ||
-		call.ArgSlots != surfaceWebSignature.ParamSlots ||
-		call.RetSlots != surfaceWebSignature.ReturnSlots ||
+		call.ArgSlots != sig.ParamSlots || call.RetSlots != sig.ReturnSlots ||
 		abi.CheckSlots(call.ArgSlots, call.RetSlots) != nil ||
 		abi.Return.Scalar != "i32" || abi.Return.Size != 4 {
 		return false
 	}
 	for i, param := range abi.Params {
-		if i%2 == 0 {
+		if call.Name == surfaceWebSymbol && i%2 == 0 {
 			if param.Scalar != "ptr" || param.Size != 4 && param.Size != 8 {
 				return false
 			}

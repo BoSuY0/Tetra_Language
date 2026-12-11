@@ -226,8 +226,20 @@ class WebSurfaceRenderGraph {
     const pass = this.passAt(index);
     switch (op) {
       case 17: {
-        const shader = this.shaders.get(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-        webSurfaceCheck(b === 0 && shader && shader.Stage === webShaderStages[a], "graph shader");
+        webSurfaceCheck(b >= 0 && b <= bytes.length, "graph shader entry length");
+        const stage = webShaderStages[a];
+        const entry = webSurfaceDecode.decode(b === 0 ? bytes : bytes.subarray(0, b));
+        let shader = this.shaders.get(entry);
+        if (!shader && b > 0 && !entry.includes(".")) {
+          // The shared packet carries a native entry name before its backend bytes.
+          // Use only the compiled WGSL bundle, with no translation of those bytes.
+          for (const [name, candidate] of this.shaders) {
+            if (candidate.Stage !== stage || !name.endsWith("." + entry)) continue;
+            webSurfaceCheck(!shader, "ambiguous graph shader entry");
+            shader = candidate;
+          }
+        }
+        webSurfaceCheck(shader && shader.Stage === stage, "graph shader");
         pass.shaders[a] = shader;
         break;
       }
@@ -338,7 +350,7 @@ class WebSurfaceRenderGraph {
         field => pass.depth[field] === pass.color[field]), "depth attachment size");
     }
     const blend = flags & 1 ? {
-      color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
+      color: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
       alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" },
     } : undefined;
     const vertexLayout = this.vertexLayout(pass, vertex);
