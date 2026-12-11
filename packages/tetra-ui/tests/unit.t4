@@ -24,7 +24,8 @@ uses alloc, io, mem:
     var failures = 0
     failures += report("state and frame invalidation", app.frame_invalidation())
     failures += report("split pane and controlled input", app.split_and_input())
-    failures += report("scroll clipping and modal events", app.scroll_and_modal())
+    failures += report("controlled input with owned text state", app.owned_input_state())
+    failures += report("scroll clipping, modal events, and menu selection", app.scroll_and_modal())
     failures += report("glass backdrop and odd texture sizes", glass.backdrop_and_extents())
     failures += report("invalid glass material", glass.invalid_material())
     failures += report("spring retarget", motion.retarget())

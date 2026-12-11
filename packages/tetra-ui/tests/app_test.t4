@@ -29,7 +29,7 @@ uses alloc, io, mem:
     if !(plan.order_count == 1 && graph.pass_at(plan, 0) == 0):
         return 4
     app.presented<Counter>(screen, frame)
-    if !!app.needs_frame<Counter>(screen, 300, 100):
+    if app.needs_frame<Counter>(screen, 300, 100):
         return 5
     if !app.needs_frame<Counter>(screen, 301, 100):
         return 6
@@ -84,6 +84,26 @@ uses alloc, io, mem:
         return 9
     return 0
 
+pub func owned_input_state() -> Int
+uses alloc, mem:
+    let initial = core.string_copy("old")
+    var draft = state.owned<String>(initial)
+    var tree = ui.tree()
+    let current = state.read<String>(draft)
+    let input = ui.TextInput(tree, "Message", current, action: 3)
+    let revision = state.revision<String>(draft)
+    let frame = app.render(tree, input, 240, 60, revision: revision)
+    let change = app.edit(frame, tree, 3, "updated")
+    guard let edit = change else:
+        return 1
+    let next = core.string_copy(edit.text)
+    draft = state.replacing<String>(draft, next)
+    if state.revision<String>(draft) != revision + 1u64:
+        return 2
+    if !text.equal(state.read<String>(draft), "updated"):
+        return 3
+    return 0
+
 // scroll clipping and a modal keep input from reaching covered controls.
 pub func scroll_and_modal() -> Int
 uses alloc, io, mem:
@@ -119,4 +139,11 @@ uses alloc, io, mem:
     let closed = app.render(tree, menu, 240, 180)
     if !(closed.status == app.OK && app.paint_count(closed) == 0):
         return 6
+    let open_menu = ui.ContextMenu(tree, menu_items)
+    let open_frame = app.render(tree, open_menu, 240, 180)
+    let selection = app.click(open_frame, tree, 12.0, 12.0)
+    guard let selected = selection else:
+        return 7
+    if selected.kind != app.ACTIVATE || selected.action != 7:
+        return 8
     return 0

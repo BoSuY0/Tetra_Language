@@ -1,0 +1,23 @@
+// Keep this entry independent of the widget generics. The current compiler
+// rejects these optional field chains when both are in the same build.
+module tests.tdlib_routing
+
+import lib.tdlib.json as json
+import lib.tdlib.models as td
+
+func main() -> Int
+uses alloc, io, mem:
+    let addressed = json.parse("{\"@type\":\"ok\",\"@client_id\":7}")
+    let broadcast = json.parse("{\"@type\":\"ok\"}")
+    let invalid = json.parse("{}")
+    let first = td.decode(addressed)
+    let second = td.decode(broadcast)
+    let third = td.decode(invalid)
+    if (first?.client_id ?? 0) != 7:
+        return 1
+    if (second?.client_id ?? 0) != 0:
+        return 2
+    if (third?.client_id ?? 0) != 0:
+        return 3
+    print("PASS optional TDLib client routing\n")
+    return 0

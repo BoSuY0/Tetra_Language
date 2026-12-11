@@ -16,8 +16,12 @@ Call `app.render` with that tree, its root, the target size, and the revision yo
 `app.paint_at` returns bounds, clipping, and any modal panel for each widget in paint order.
 `app.render_plan` schedules the tree draw. The host supplies drawing, fonts, window input,
 and accessibility bindings. Pass the same tree and frame to `app.click` or `app.edit`.
-Apply the resulting action to the model with `state.set`. After presentation, pass the frame
-to `app.presented`. A stale frame cannot clear a newer model revision.
+For a model with no owned allocations, apply the action with `state.set`. After presentation,
+pass the frame to `app.presented`. A stale frame cannot clear a newer model revision.
+
+If the model owns data such as a draft String, create it with `state.owned`. Assign the
+result of `state.replacing` to the state variable after an edit. The new state owns the
+replacement and carries the next revision for the frame.
 
 ## Conversations and motion
 

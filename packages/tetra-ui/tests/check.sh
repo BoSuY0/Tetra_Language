@@ -56,6 +56,10 @@ if [[ "$mode" == all || "$mode" == test ]]; then
     check unit-build ./tetra build --target linux-x64 --allocator=global \
         -o "$stage/unit" "$project/tests/unit.t4"
     check unit "$stage/unit"
+    ln -s "$root/packages/tetra-ui/tests/tdlib_routing.t4" "$project/tests/"
+    check routing-build ./tetra build --target linux-x64 --allocator=global \
+        -o "$stage/routing" "$project/tests/tdlib_routing.t4"
+    check routing "$stage/routing"
 fi
 
 if [[ "$mode" == all || "$mode" == demo ]]; then
