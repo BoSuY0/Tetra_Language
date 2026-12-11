@@ -162,7 +162,7 @@ func (e *encoder) program(p Program) {
 	e.text(string(p.TargetCaps.PixelFormat))
 	e.put(p.TargetCaps.MemoryLimit)
 	e.render(p.Render)
-	if p.Allow&SurfaceLibrary != 0 {
+	if p.Allow&(SurfaceLibrary|ServiceLibrary) != 0 {
 		e.text(p.LibraryDigest)
 		putList(e, p.Units, e.unit)
 	}
@@ -329,7 +329,7 @@ func (d *decoder) program() Program {
 	p.TargetCaps.PixelFormat = pixelFormat(d.text(32))
 	p.TargetCaps.MemoryLimit = d.get()
 	p.Render = d.render()
-	if p.Allow&SurfaceLibrary != 0 {
+	if p.Allow&(SurfaceLibrary|ServiceLibrary) != 0 {
 		p.LibraryDigest = d.text(64)
 		p.Units = getList(d, maxUnits, d.unit)
 	}

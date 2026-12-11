@@ -22,6 +22,17 @@ import (
 // identities for the bundled library modules they use. No linkable object
 // or foreign declaration from the application is admitted.
 func SurfaceProgram(w *module.World, allow Effects) (Program, error) {
+	if allow&ServiceLibrary != 0 {
+		return Program{}, fmt.Errorf("TSIR: mixed service and Surface grants")
+	}
+	return structuredProgram(w, allow)
+}
+
+func ServiceProgram(w *module.World, allow Effects) (Program, error) {
+	return structuredProgram(w, allow|ServiceLibrary)
+}
+
+func structuredProgram(w *module.World, allow Effects) (Program, error) {
 	p := Program{Main: w.EntryModule + ".main", Allow: allow, LibraryDigest: libraryID(w)}
 	for _, file := range w.Files {
 		if strings.HasPrefix(file.Module, "lib.") {
@@ -115,6 +126,9 @@ func (p Program) BindUnits(root string) (*module.World, error) {
 		}
 		u, ok := units[name]
 		bundled := strings.HasPrefix(name, "lib.")
+		if bundled && p.Allow&ServiceLibrary != 0 {
+			return fmt.Errorf("TSIR: services cannot import provider %q", name)
+		}
 		if !ok && !bundled {
 			return fmt.Errorf("TSIR: missing module %q", name)
 		}
@@ -162,7 +176,26 @@ func (p Program) BindUnits(root string) (*module.World, error) {
 	if err := visit(entry); err != nil {
 		return nil, err
 	}
-	if len(units) != 0 || w.ByModule["lib.engine.host"] == nil {
+	if p.Allow&ServiceLibrary != 0 {
+		if len(units) != 0 {
+			return nil, fmt.Errorf("TSIR: unreachable service module")
+		}
+		for _, file := range w.Files {
+			service := ""
+			for _, fn := range file.Funcs {
+				if fn.Service == "" {
+					continue
+				}
+				if service != "" && service != fn.Service {
+					return nil, fmt.Errorf("TSIR: multiple services in %s", file.Module)
+				}
+				service = fn.Service
+			}
+			if service == "" {
+				return nil, fmt.Errorf("TSIR: missing service declaration in %s", file.Module)
+			}
+		}
+	} else if len(units) != 0 || w.ByModule["lib.engine.host"] == nil {
 		return nil, fmt.Errorf("TSIR: expected exactly the reachable Surface module closure")
 	}
 	if libraryID(w) != p.LibraryDigest {
@@ -174,8 +207,8 @@ func (p Program) BindUnits(root string) (*module.World, error) {
 
 func (p Program) checkUnits(seal bool) (renderir.Module, error) {
 	var render renderir.Module
-	if p.Allow&^(Surface|SurfaceLibrary|IO) != 0 ||
-		p.Allow&(Surface|SurfaceLibrary) != Surface|SurfaceLibrary ||
+	grants := p.Allow &^ IO
+	if grants != ServiceLibrary && grants != Surface|SurfaceLibrary ||
 		len(p.Functions)+len(p.Memory) != 0 || p.TargetCaps != (renderir.TargetCaps{}) {
 		return render, fmt.Errorf("TSIR: invalid Surface library grants or mixed program")
 	}
@@ -196,7 +229,11 @@ func (p Program) checkUnits(seal bool) (renderir.Module, error) {
 		}
 		for _, effect := range fn.Effects {
 			switch effect {
-			case "alloc", "mem", "surface", "link":
+			case "surface":
+				if grants == ServiceLibrary {
+					return render, fmt.Errorf("TSIR: service requests Surface")
+				}
+			case "alloc", "mem", "link", "budget":
 			case "io":
 				if p.Allow&IO == 0 {
 					return render, fmt.Errorf("TSIR: io missing from allow")

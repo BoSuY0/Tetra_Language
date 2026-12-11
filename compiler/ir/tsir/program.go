@@ -60,6 +60,7 @@ const (
 	Alloc          Effects = 4
 	Surface        Effects = 8
 	SurfaceLibrary Effects = 16 // Only the bundled Tetra provider, never arbitrary FFI.
+	ServiceLibrary Effects = 32 // Closed service modules; transport is bound by the host.
 )
 
 type Program struct {

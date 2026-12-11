@@ -1,0 +1,20 @@
+// Only the ingress crosses a process boundary. Each request owns one island;
+// sibling modules operate on native values without a second wire representation.
+module lib.core.econet.channel
+
+pub struct Reply:
+    pub status: Int
+    pub value: Int
+
+pub func word(frame: borrow []u8, slot: Int) -> Int:
+    let i = slot * 4
+    return frame[i] as Int << 24 |
+        frame[i + 1] as Int << 16 |
+        frame[i + 2] as Int << 8 |
+        frame[i + 3] as Int
+
+pub func reject() -> Reply:
+    return Reply(status: 2, value: 0)
+
+pub func result(value: Int) -> Reply:
+    return Reply(status: 1, value: value)

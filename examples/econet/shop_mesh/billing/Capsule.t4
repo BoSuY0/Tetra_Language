@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule Billing:
+    id "tetra://billing"
+    version "1.2.0"
+    entry "billing.t4"
+    allow:
+        ffi.deny

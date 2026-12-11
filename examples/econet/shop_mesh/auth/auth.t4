@@ -1,0 +1,14 @@
+module auth
+
+pub service Auth:
+    func accepted(customer: Int where customer >= 0) -> Int
+    uses budget
+    budget(200):
+        if customer == 42:
+            return 1
+        return 0
+
+func main() -> Int
+uses budget
+budget(200):
+    return accepted(7) + 1 - accepted(42)

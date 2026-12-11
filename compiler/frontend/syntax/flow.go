@@ -210,7 +210,8 @@ func looksLikeFlowSyntax(src []byte) bool {
 		if strings.HasPrefix(header, "protocol ") && strings.HasSuffix(header, ":") {
 			return true
 		}
-		if strings.HasPrefix(header, "actor ") && strings.HasSuffix(header, ":") {
+		if (strings.HasPrefix(header, "actor ") || strings.HasPrefix(header, "service ")) &&
+			strings.HasSuffix(header, ":") {
 			return true
 		}
 		if strings.HasPrefix(header, "state ") && strings.HasSuffix(header, ":") {

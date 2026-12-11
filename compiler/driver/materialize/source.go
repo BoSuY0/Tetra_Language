@@ -54,6 +54,18 @@ func Compile(
 		program, err := tsir.SurfaceProgram(world, opt.Allow)
 		return program, paths, err
 	}
+	for _, fn := range world.ByModule[world.EntryModule].Funcs {
+		if fn.Service != "" {
+			program, err := tsir.ServiceProgram(world, opt.Allow)
+			if err != nil {
+				return tsir.Program{}, paths, err
+			}
+			_, err = compiler.CheckWorldOpt(world, compiler.CheckOptions{
+				Context: ctx, RequireMain: true,
+			})
+			return program, paths, err
+		}
+	}
 	if opt.Render == (renderir.TargetCaps{}) {
 		opt.Render = renderir.TargetCaps{HasCompute: true, PixelFormat: renderir.RGBA32F}
 	}

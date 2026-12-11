@@ -1,0 +1,102 @@
+// Bounded, request/reply service transport. One request in flight per actor.
+// Big-endian words: protocol, method, argument count, status, then up to 12 words.
+module lib.core.econet.mesh
+
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const FRAME: Int = 64
+const MAGIC: Int = 0x544d5301
+
+pub func identity(server: Bool) -> tls.Context
+uses io, link:
+    return tls.mutual_context(server, "node.pem\x00", "node.key\x00", "ca.pem\x00", "crl.pem\x00")
+
+pub func word(frame: borrow wire.Buffer, slot: Int) -> Int:
+    return wire.u32be_at(frame, slot * 4) as Int
+
+pub func put(frame: inout wire.Buffer, slot: Int, value: Int) -> void:
+    wire.put_u32be(frame, slot * 4, value as u32)
+
+func send(session: borrow tls.Stream, frame: borrow wire.Buffer) -> Bool
+uses io, link:
+    return tls.write_raw(session, wire.read_ptr(frame, 0, FRAME), FRAME) == FRAME
+
+pub func receive(session: borrow tls.Stream, frame: inout wire.Buffer) -> Bool
+uses io, link:
+    var start: Int = 0
+    while start < FRAME:
+        unsafe:
+            let data = wire.write_ptr(frame, start, FRAME - start)
+            let count = tls.read_raw(session, data, FRAME - start)
+            if count <= 0:
+                return false
+            start += count
+    return word(frame, 0) == MAGIC && word(frame, 2) >= 0 && word(frame, 2) <= 12
+
+pub func result(frame: inout wire.Buffer, value: Int) -> Bool:
+    put(frame, 3, 1)
+    put(frame, 4, value)
+    for slot in 5..<16:
+        put(frame, slot, 0)
+    return true
+
+pub func reply(session: borrow tls.Stream, frame: borrow wire.Buffer) -> Bool
+uses io, link:
+    let sent = send(session, frame)
+    if sent && word(frame, 1) != 0:
+        linux.write(1i64, wire.read_ptr(frame, 4, 4), 4usize)
+    return sent
+
+// Bound TLS handshake and frame reads even if an admitted client stalls.
+pub func deadline(fd: Int, scratch: inout wire.Buffer) -> Bool
+uses io:
+    unsafe:
+        let time = wire.write_ptr(scratch, 0, 16) as *mut i64
+        time.write(2i64)
+        let micros = time.offset(1isize)
+        micros.write(0i64)
+        return linux.syscall5(54u64, fd as u64, 1u64, 20u64, time as u64, 16u64) == 0i64 &&
+            linux.syscall5(54u64, fd as u64, 1u64, 21u64, time as u64, 16u64) == 0i64
+
+func transfer(frame: inout wire.Buffer, host: borrow String, port: Int, method: Int) -> Bool
+uses io, link:
+    var ctx = identity(false)
+    if ctx.status != 0:
+        return false
+    defer:
+        tls.close_context(ctx)
+    var socket = net.tcp_connect(net.loopback4(port), 1500)
+    let fd = net.descriptor(socket)
+    if fd < 0:
+        return false
+    defer:
+        net.close(socket)
+    var session = tls.connect(ctx, fd, host)
+    defer:
+        tls.close(session)
+    if session.status != 0 || !send(session, frame):
+        return false
+    return receive(session, frame) && word(frame, 1) == method && word(frame, 3) == 1
+
+pub func call(
+    frame: inout wire.Buffer,
+    host: borrow String,
+    port: Int,
+    method: Int,
+    words: Int
+) -> Int
+uses io, link:
+    if wire.capacity(frame) == FRAME:
+        put(frame, 0, MAGIC)
+        put(frame, 1, method)
+        put(frame, 2, words)
+        put(frame, 3, 0)
+        if transfer(frame, host, port, method):
+            return word(frame, 4)
+    // A transport error cannot be represented by any business result. Abort
+    // this actor's request without replaying a possibly committed operation.
+    linux.syscall1(231u64, 75u64)
+    return 0

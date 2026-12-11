@@ -141,8 +141,8 @@ func CompileUnit(file *f.FileAST) (Unit, error) {
 	for _, fn := range file.Funcs {
 		if fn.Extern != "" || fn.ExportName != "" || fn.SurfaceTextIntrinsic != "" ||
 			fn.Driver != (f.DriverAttributes{}) || fn.Shader.Stage != "" || fn.Async ||
-			fn.HasThrows || fn.Variadic || fn.Synthetic || fn.Closure || fn.ExtensionOf != "" ||
-			fn.ReturnOwnership != "" || len(fn.SemanticClauses)+len(fn.TypeParams) != 0 {
+			fn.Variadic || fn.Synthetic || fn.Closure || fn.ExtensionOf != "" ||
+			fn.ReturnOwnership != "" || len(fn.TypeParams) != 0 {
 			return u, fmt.Errorf("unsupported function declaration %q", fn.Name)
 		}
 		typ, err := unitType(fn.ReturnType)
@@ -151,8 +151,29 @@ func CompileUnit(file *f.FileAST) (Unit, error) {
 		}
 		body := Definition{Op: "fn", Name: fn.Name, Type: typ, Bits: bit(fn.Public),
 			Labels: slices.Clone(fn.Uses)}
+		if fn.Service != "" {
+			body.Labels = append(body.Labels, "service:"+fn.Service)
+		}
+		if fn.HasThrows {
+			ex, err := unitType(fn.Throws)
+			if err != nil {
+				return u, err
+			}
+			body.Labels = append(body.Labels, "throws:"+ex)
+		}
+		for _, clause := range fn.SemanticClauses {
+			value, err := u.lower(clause.Value)
+			if err != nil {
+				return u, err
+			}
+			body.Args = append(body.Args, u.define(Definition{
+				Op: "clause", Name: clause.Name, Args: []Ref{value},
+			}))
+		}
 		for _, p := range fn.Params {
-			typ, err := unitType(p.Type)
+			t := p.Type
+			t.Where = nil
+			typ, err := unitType(t)
 			if err != nil {
 				return u, err
 			}
@@ -160,8 +181,14 @@ func CompileUnit(file *f.FileAST) (Unit, error) {
 			if err != nil {
 				return u, err
 			}
+			args := []Ref{value}
+			for _, b := range p.Type.Where {
+				args = append(args, u.define(Definition{
+					Op: "bound", Name: b.Op, Bits: b.Magnitude, Type: fmt.Sprint(b.Negative),
+				}))
+			}
 			body.Args = append(body.Args, u.define(Definition{
-				Op: "param", Name: p.Name, Type: typ, Labels: []string{p.Ownership}, Args: []Ref{value},
+				Op: "param", Name: p.Name, Type: typ, Labels: []string{p.Ownership}, Args: args,
 			}))
 		}
 		code, err := u.region(fn.Body)

@@ -30,6 +30,16 @@ const (
 )
 
 func (cli cliInvocation) runEco(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "commit", "branch", "diff", "merge", "log", "push", "pull", "mirror":
+			if err := cli.historyCommand(args[0], args[1:], stdout); err != nil {
+				fmt.Fprintln(stderr, "eco:", err)
+				return 1
+			}
+			return 0
+		}
+	}
 	return ecopm.Run(args, stdout, stderr, map[string]ecopm.Handler{
 		"verify":      runEcoVerify,
 		"artifacts":   cli.runEcoArtifacts,

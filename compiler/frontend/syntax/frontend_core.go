@@ -95,6 +95,7 @@ type GlobalDecl struct {
 type FuncDecl struct {
 	Pos                  Position
 	Name                 string
+	Service              string `json:",omitempty"`
 	Extern               string `json:",omitempty"`
 	Variadic             bool   `json:",omitempty"`
 	ExportName           string

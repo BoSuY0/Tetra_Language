@@ -32,6 +32,7 @@ type Manifest struct {
 	Effects        []string
 	Permissions    []string
 	Dependencies   []Dependency
+	Services       []Service
 	Artifacts      []Artifact
 	Policy         map[string]string
 	Native         Native
@@ -41,6 +42,10 @@ type Dependency struct {
 	ID      string `json:"id"`
 	Version string `json:"version"`
 	Path    string `json:"path,omitempty"`
+}
+
+type Service struct {
+	ID, Version, Contract string
 }
 
 type Artifact struct {
@@ -391,6 +396,8 @@ func SectionHeader(content string) (string, bool) {
 		return "targets", true
 	case "deps":
 		return "deps", true
+	case "services":
+		return "services", true
 	case "allow":
 		return "allow", true
 	case "policy":
@@ -423,6 +430,26 @@ func parseCapsuleSectionLine(
 		}
 		manifest.Dependencies = append(manifest.Dependencies, dep)
 		return nil
+	case "services":
+		fields := strings.Fields(content)
+		if len(fields) != 3 || !strings.HasPrefix(fields[0], "tetra://") ||
+			!servicePin.MatchString(fields[2]) {
+			return fmt.Errorf("%s:%d: expected tetra://name ^x.y sha256:<contract>", path, line)
+		}
+		v := fields[1]
+		if strings.HasPrefix(v, "^") && strings.Count(v, ".") == 1 {
+			v += ".0"
+		}
+		if !ecopm.ValidConstraint(v) {
+			return fmt.Errorf("%s:%d: invalid service constraint %q", path, line, v)
+		}
+		for _, s := range manifest.Services {
+			if s.ID == fields[0] {
+				return fmt.Errorf("%s:%d: duplicate service %s", path, line, s.ID)
+			}
+		}
+		manifest.Services = append(manifest.Services, Service{fields[0], v, fields[2]})
+		return nil
 	case "allow":
 		normalized, err := NormalizePermission(content)
 		if err != nil {
@@ -454,6 +481,8 @@ func parseCapsuleSectionLine(
 		return fmt.Errorf("%s:%d: unknown capsule section %s", path, line, section)
 	}
 }
+
+var servicePin = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 func appendCapsuleTarget(
 	path string,

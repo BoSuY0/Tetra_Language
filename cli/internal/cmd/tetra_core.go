@@ -80,6 +80,8 @@ func (cli cliInvocation) run(args []string, stdout io.Writer, stderr io.Writer) 
 		return cli.runDoctor(args[1:], stdout, stderr)
 	case "actor-net":
 		return runActorNet(args[1:], stdout, stderr)
+	case "net":
+		return cli.runNet(args[1:], stdout, stderr)
 	case "check":
 		return cli.runCheck(args[1:], stdout, stderr)
 	case "prove":
@@ -1978,5 +1980,5 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "tooling commands:")
 	fmt.Fprintln(w, "  version targets features formats doctor actor-net project workspace new")
 	fmt.Fprintln(w, "  run smoke surface fmt test bench doc inspect interface clean eco lsp")
-	fmt.Fprintln(w, "  add remove update")
+	fmt.Fprintln(w, "  add remove update net")
 }

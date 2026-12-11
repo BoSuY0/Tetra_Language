@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule Auth:
+    id "tetra://auth"
+    version "1.2.0"
+    entry "auth.t4"
+    allow:
+        ffi.deny

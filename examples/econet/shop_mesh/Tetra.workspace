@@ -1,0 +1,5 @@
+workspace "tetra.workspace.v1"
+member "gateway"
+member "auth"
+member "inventory"
+member "billing"

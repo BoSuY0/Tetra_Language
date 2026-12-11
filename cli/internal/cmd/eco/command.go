@@ -29,6 +29,7 @@ func Run(args []string, stdout, stderr io.Writer, handlers map[string]Handler) i
 			("lock generation/validation is available through workflows such " +
 				"as: tetra eco verify --lock <path> <Capsule.t4>"),
 		)
+		fmt.Fprintln(stdout, "history: commit branch diff merge log push pull mirror")
 		return 0
 	}
 	handler, ok := handlers[args[0]]

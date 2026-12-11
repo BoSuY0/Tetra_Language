@@ -1,0 +1,25 @@
+module gateway
+
+import auth as auth
+import billing as billing
+import inventory as inventory
+
+pub service Gateway:
+    func checkout(customer: Int, count: Int) -> Int
+    uses budget
+    budget(200):
+        if customer >= 0:
+            if auth.accepted(customer) != 1:
+                return -1
+        else:
+            return -1
+        let units = inventory.available(count)
+        if units <= 0:
+            return -2
+        let invoice = billing.Invoice(units: units, price: 7)
+        return billing.charge(invoice)
+
+func main() -> Int
+uses budget
+budget(200):
+    return checkout(42, 4) - 28

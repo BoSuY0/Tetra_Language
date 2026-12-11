@@ -387,6 +387,7 @@ func startsNonFunctionTopLevelDeclaration(line string) bool {
 		"impl",
 		"protocol",
 		"actor",
+		"service",
 		"var",
 		"val",
 		"const",

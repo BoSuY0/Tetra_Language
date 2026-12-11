@@ -1,0 +1,13 @@
+module billing
+
+pub struct Invoice:
+    pub units: Int
+    pub price: Int
+
+pub service Billing:
+    func charge(invoice: Invoice) -> Int:
+        return invoice.units * invoice.price
+
+func main() -> Int:
+    let invoice = Invoice(units: 4, price: 7)
+    return charge(invoice) - 28

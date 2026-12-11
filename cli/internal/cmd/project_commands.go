@@ -155,6 +155,11 @@ func discoverCLIProjectContext(
 	if err != nil {
 		return nil, err
 	}
+	if len(manifest.Services) != 0 {
+		if err := resolveServices(root, manifest, packages); err != nil {
+			return nil, err
+		}
+	}
 	dependencyRoots, dependencyManifests, err := walkProjectDependencyGraph(
 		root,
 		manifest,
@@ -609,7 +614,11 @@ func walkProjectDependencyGraph(
 ) ([]compiler.ModuleRoot, []capsuleManifest, error) {
 	var out []compiler.ModuleRoot
 	var manifests []capsuleManifest
-	for _, dep := range manifest.Dependencies {
+	deps := manifest.Dependencies
+	for _, s := range manifest.Services {
+		deps = append(slices.Clip(deps), capsuleDependency{ID: s.ID, Version: s.Version})
+	}
+	for _, dep := range deps {
 		pkg, ok := packages[dep.ID]
 		if !ok {
 			return nil, nil, fmt.Errorf("%s: no resolved dependency %s", manifest.Path, dep.ID)

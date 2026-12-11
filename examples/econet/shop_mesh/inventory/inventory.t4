@@ -1,0 +1,10 @@
+module inventory
+
+pub service Inventory:
+    func available(count: Int) -> Int:
+        if count > 0 && count <= 10:
+            return count
+        return 0
+
+func main() -> Int:
+    return available(11) + available(4) - 4

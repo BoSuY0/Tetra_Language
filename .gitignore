@@ -13,6 +13,7 @@ __pycache__/
 
 # Tetra build/cache artifacts
 .tetra_cache/
+.tetra/eco/
 tetra_cache/
 examples/.tetra_cache/
 *.tobj

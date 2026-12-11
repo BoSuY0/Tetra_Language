@@ -960,6 +960,9 @@ func checkWorldFunctionBodies(
 			}
 			fullName := checkedFuncFullName(module, fn)
 			paramTypeByName := make(map[string]string, len(fn.Params))
+			if fn.Service != "" && functionDeclSignatureUsesSecret(fn, types) {
+				return nil, fmt.Errorf("%s: secret values cannot cross a service boundary", fullName)
+			}
 			for _, param := range fn.Params {
 				paramTypeByName[param.Name] = param.Type.Name
 			}
@@ -1002,7 +1005,7 @@ func checkWorldFunctionBodies(
 				continue
 			}
 			if fn.Name == "main" {
-				if module != world.EntryModule {
+				if module != world.EntryModule && (file.ServiceName() == "" || fn.Public) {
 					return nil, fmt.Errorf(
 						"%s: main must be in entry module",
 						frontend.FormatPos(fn.Pos),
@@ -1032,8 +1035,10 @@ func checkWorldFunctionBodies(
 						frontend.FormatPos(fn.Pos),
 					)
 				}
-				checked.MainIndex = len(checked.Funcs)
-				checked.MainName = fullName
+				if module == world.EntryModule {
+					checked.MainIndex = len(checked.Funcs)
+					checked.MainName = fullName
+				}
 			}
 			if cached, ok := opt.CachedFunctions[fullName]; ok {
 				checked.Funcs = append(checked.Funcs, cached)

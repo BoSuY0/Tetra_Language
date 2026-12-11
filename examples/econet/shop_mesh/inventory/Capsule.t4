@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule Inventory:
+    id "tetra://inventory"
+    version "1.2.0"
+    entry "inventory.t4"
+    allow:
+        ffi.deny

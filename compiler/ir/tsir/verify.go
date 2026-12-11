@@ -12,7 +12,7 @@ import (
 // Verify checks the executable semantics, including the exact capability and
 // memory requirements, without consulting the original compiler or sources.
 func Verify(p Program) error {
-	if p.Allow&SurfaceLibrary != 0 || len(p.Units) != 0 || p.LibraryDigest != "" {
+	if p.Allow&(SurfaceLibrary|ServiceLibrary) != 0 || len(p.Units) != 0 || p.LibraryDigest != "" {
 		return verifyUnits(p)
 	}
 	if p.Allow & ^(IO|Surface) != 0 {

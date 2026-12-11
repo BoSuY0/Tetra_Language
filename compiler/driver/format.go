@@ -706,6 +706,7 @@ func (p *sourcePrinter) file(file *frontend.FileAST) {
 		p.actorDecl(group)
 		p.blank()
 	}
+	service := ""
 	for _, fn := range file.Funcs {
 		if fn.ExtensionOf != "" || fn.Synthetic {
 			continue
@@ -713,7 +714,17 @@ func (p *sourcePrinter) file(file *frontend.FileAST) {
 		if _, ok := actorMethodNames[fn.Name]; ok {
 			continue
 		}
-		p.funcDecl(fn)
+		if fn.Service != "" {
+			if service != fn.Service {
+				service = fn.Service
+				p.line(0, "pub service "+service+":")
+			}
+			method := *fn
+			method.Public = false
+			p.funcDeclWithNameAt(&method, method.Name, 1)
+		} else {
+			p.funcDecl(fn)
+		}
 		p.blank()
 	}
 	for _, fn := range file.Funcs {

@@ -137,6 +137,22 @@ func bindDefinition(at f.Position, v Definition, args []any) (any, error) {
 		return t
 	}
 	switch v.Op {
+	case "bound":
+		switch name {
+		case "<", ">", "<=", ">=", "==":
+			result = f.IntegerBound{Op: name, Negative: v.Type == "true", Magnitude: v.Bits}
+		default:
+			return nil, invalid
+		}
+	case "clause":
+		if !identifier(name) || n != 1 {
+			return nil, invalid
+		}
+		clause := f.SemanticClause{At: at, Name: name}
+		if args[0] != nil {
+			clause.Value = expr(0)
+		}
+		result = clause
 	case "load":
 		if !identifier(name) {
 			return nil, invalid
@@ -336,8 +352,15 @@ func bindDeclaration(at f.Position, v Definition, args []any) (any, error) {
 		}
 		return &f.GlobalDecl{At: at, Name: v.Name, Type: t, Const: true, Public: pub, Init: x}, nil
 	case "param":
-		if len(args) != 1 || len(v.Labels) != 1 || v.Type == "" {
+		if len(args) == 0 || len(v.Labels) != 1 || v.Type == "" {
 			return nil, invalid
+		}
+		for _, arg := range args[1:] {
+			b, ok := arg.(f.IntegerBound)
+			if !ok {
+				return nil, invalid
+			}
+			t.Where = append(t.Where, b)
 		}
 		switch v.Labels[0] {
 		case "", "inout", "borrow", "consume":
@@ -357,9 +380,28 @@ func bindDeclaration(at f.Position, v Definition, args []any) (any, error) {
 		if !ok {
 			return nil, invalid
 		}
-		fn := &f.FuncDecl{Pos: at, Name: v.Name, ReturnType: t, Public: pub, Body: body,
-			Uses: slices.Clone(v.Labels)}
+		fn := &f.FuncDecl{Pos: at, Name: v.Name, ReturnType: t, Public: pub, Body: body}
+		for _, label := range v.Labels {
+			if name, ok := strings.CutPrefix(label, "service:"); ok {
+				if !pub || !identifier(name) || v.Name == "main" {
+					return nil, invalid
+				}
+				fn.Service = name
+			} else if name, ok := strings.CutPrefix(label, "throws:"); ok {
+				fn.Throws, err = bindType(at, name)
+				if err != nil || name == "" {
+					return nil, invalid
+				}
+				fn.HasThrows = true
+			} else {
+				fn.Uses = append(fn.Uses, label)
+			}
+		}
 		for _, arg := range args[:len(args)-1] {
+			if clause, ok := arg.(f.SemanticClause); ok {
+				fn.SemanticClauses = append(fn.SemanticClauses, clause)
+				continue
+			}
 			param, ok := arg.(f.ParamDecl)
 			if !ok {
 				return nil, invalid

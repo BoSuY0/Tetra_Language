@@ -763,6 +763,22 @@ func (p *parser) parseFile() (*FileAST, error) {
 					file.Funcs = append(file.Funcs, ext.Methods...)
 				}
 				continue
+			case "service":
+				if !public {
+					return nil, diagnosticErrorf(p.cur.pos, "a service must be public")
+				}
+				for _, prev := range file.Funcs {
+					if prev.Service != "" {
+						return nil, diagnosticErrorf(p.cur.pos, "only one service per module")
+					}
+				}
+				seenFunc = true
+				methods, err := p.parseService()
+				if err != nil {
+					return nil, err
+				}
+				file.Funcs = append(file.Funcs, methods...)
+				continue
 			case "actor":
 				if seenFunc || seenView || seenGlobal {
 					return nil, diagnosticErrorf(

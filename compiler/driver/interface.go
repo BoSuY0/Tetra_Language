@@ -285,9 +285,20 @@ func generateInterfaceFromAST(
 		}
 		writeInterfaceImpl(&b, impl)
 	}
+	service := ""
 	for _, fn := range file.Funcs {
 		if fn.Synthetic || fn.ExtensionOf != "" ||
 			!interfaceDeclPublic(file, fn.Public) {
+			continue
+		}
+		if fn.Service != "" {
+			if service != fn.Service {
+				service = fn.Service
+				fmt.Fprintf(&b, "pub service %s:\n", service)
+			}
+			indent := func(s string) string { return "    " + strings.ReplaceAll(s, "\n", "\n    ") }
+			fmt.Fprintf(&b, "%s:\n%s\n\n", indent(MethodContract(fn)),
+				indent(interfaceFunctionBody(fn)))
 			continue
 		}
 		if explicitPublic {
@@ -304,6 +315,23 @@ func generateInterfaceFromAST(
 		b.Write(contractBlock)
 	}
 	return t4iface.WithHashHeader(b.Bytes()), nil
+}
+
+// MethodContract is the public spelling used in service interfaces and wire pins.
+func MethodContract(fn *frontend.FuncDecl) string {
+	s := formatLSPFuncDetail(fn)
+	var p sourcePrinter
+	for _, c := range fn.SemanticClauses {
+		s += " " + p.formatSemanticClause(c)
+	}
+	return s
+}
+
+// RecordContract preserves field order, representation and visibility.
+func RecordContract(st *frontend.StructDecl) string {
+	var p sourcePrinter
+	p.structDecl(st)
+	return p.b.String()
 }
 
 func interfaceFunctionContractsFromChecked(

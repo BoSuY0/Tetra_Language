@@ -1,0 +1,11 @@
+manifest "tetra.capsule.v1"
+capsule Gateway:
+    id "tetra://gateway"
+    version "1.2.0"
+    entry "gateway.t4"
+    allow:
+        ffi.deny
+    services:
+     tetra://auth ^1.2 sha256:f013c22f90c885bf0d2008ebf51460192ed9f936bb5e504c7715e99cbd4ad4f8
+     tetra://inventory ^1.2 sha256:7d37c0edf99e633293f7a0e2cdb51a13fc4b6253bae12501a7caa070b6973844
+     tetra://billing ^1.2 sha256:113ba769a34b3932a9016af0110078b606fabe7b334beb1793e78d8419df031e
