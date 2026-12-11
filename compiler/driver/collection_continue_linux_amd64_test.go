@@ -137,3 +137,62 @@ pub func main() -> Int uses alloc, mem:
 	}
 	t.Fatal("the bounded prefix did not keep the collection range proof for its extra reads")
 }
+
+func TestLiteralLoopStatePreservesUnknownEntryAndExits(t *testing.T) {
+	const source = `module probe
+
+func walk(data: []u8, initial: Int) -> (Int, Int) uses mem:
+    var mode: Int = initial
+    var count: Int = 0
+    for byte in data:
+        if mode == 2 && byte == 255:
+            break
+        if mode == 0:
+            count = count + 1
+            mode = 1
+            continue
+        if mode == 1:
+            count = count + 2
+            mode = 2
+        else if mode == 2:
+            count = count + 4
+            if byte != 0:
+                mode = 0
+        else:
+            count = count + 8
+            mode = 0
+    return (count, mode)
+
+pub func main() -> Int uses alloc, mem:
+    var data: []u8 = core.make_u8(5)
+    data[0] = 1
+    data[1] = 2
+    data[2] = 255
+    data[3] = 3
+    data[4] = 4
+    let empty = walk(core.slice_prefix_u8(data, 0), 9)
+    if empty.0 != 0 || empty.1 != 9:
+        return 1
+    let stopped = walk(data, 0)
+    if stopped.0 != 3 || stopped.1 != 2:
+        return 2
+    let complete = walk(data, 9)
+    if complete.0 != 16 || complete.1 != 1:
+        return 3
+    let short = walk(core.slice_prefix_u8(data, 2), 1)
+    if short.0 != 6 || short.1 != 0:
+        return 4
+    return 0
+`
+	root := t.TempDir()
+	entry := filepath.Join(root, "probe.t4")
+	binary := filepath.Join(root, "probe")
+	writeTestFiles(t, root, map[string]string{"probe.t4": source})
+	opt := BuildOptions{Optimization: optlevel.O3}
+	if _, err := BuildFileWithStatsOpt(entry, binary, "linux-x64", opt); err != nil {
+		t.Fatal(err)
+	}
+	if output, status := runBinary(t, binary); status != 0 {
+		t.Fatalf("literal loop state returned %d: %s", status, output)
+	}
+}

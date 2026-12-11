@@ -20,6 +20,12 @@ func Prepare(fn *ssair.NativeFunction, opt Options) error {
 	if err := ssair.VerifyNative(fn); err != nil {
 		return err
 	}
+	level := opt.Level.Effective(false)
+	if level == optlevel.O3 && !opt.Debug {
+		if err := specializeLiteralLoopState(fn); err != nil {
+			return err
+		}
+	}
 	incoming := make([][]ssair.NativeEdge, len(fn.Blocks))
 	for _, b := range fn.Blocks {
 		for _, edge := range b.Edges {
@@ -56,7 +62,6 @@ func Prepare(fn *ssair.NativeFunction, opt Options) error {
 			}
 		}
 	}
-	level := opt.Level.Effective(false)
 	if level == optlevel.O0 {
 		return nil
 	}
