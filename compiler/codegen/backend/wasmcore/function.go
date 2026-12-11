@@ -20,7 +20,10 @@ type FunctionOptions struct {
 	DevConstants     bool
 	Patches          *[]ConstantPatch
 	SymbolToken      func(string) uint32
-	vectorLocals     wasmVectorLocals
+	// CallResults enables live block operands. Values hold the Wasm types of internal results.
+	CallResults  map[string]string
+	vectorLocals wasmVectorLocals
+	readLocals   []bool
 }
 
 func emitIndexBoundsCheck(body *bytes.Buffer, index, length int) {
@@ -48,6 +51,12 @@ func CompileFunction(
 	if fn.LocalSlots < fn.ParamSlots {
 		return nil, fmt.Errorf("wasm backend: function '%s' has invalid local slots", fn.Name)
 	}
+	opt.readLocals = make([]bool, fn.LocalSlots)
+	for _, instr := range fn.Instrs {
+		if instr.Kind == ir.IRLoadLocal && instr.Local >= 0 && instr.Local < fn.LocalSlots {
+			opt.readLocals[instr.Local] = true
+		}
+	}
 
 	baseLocals := fn.LocalSlots - fn.ParamSlots
 	tempPtr := fn.LocalSlots
@@ -56,20 +65,25 @@ func CompileFunction(
 	tempVal := fn.LocalSlots + 3
 	tempByteLen := fn.LocalSlots + 4
 	pcLocal := fn.LocalSlots + 5
-	var body bytes.Buffer
-	opt.vectorLocals = writeWasmFunctionLocalsV1(&body, fn, baseLocals, 6)
 
-	hasControlFlow := false
+	var flow *wasmControlFlow
 	for _, instr := range fn.Instrs {
 		if instr.Kind == ir.IRLabel || instr.Kind == ir.IRJmp || instr.Kind == ir.IRJmpIfZero {
-			hasControlFlow = true
+			var err error
+			flow, err = verifyControlFlowStackModel(fn, opt.CallResults)
+			if err != nil {
+				return nil, err
+			}
 			break
 		}
 	}
 
-	if hasControlFlow {
+	var body bytes.Buffer
+	opt.vectorLocals = writeWasmFunctionLocalsV1(&body, fn, baseLocals, 6, flow)
+	if flow != nil {
 		return compileFunctionWithControlFlow(
 			fn,
+			flow,
 			data,
 			funcIndexByName,
 			opt,
@@ -219,6 +233,11 @@ func emitNonControlInstr(
 	case ir.IRStoreLocal:
 		if err := pop(1, "store_local"); err != nil {
 			return 0, err
+		}
+		// The lowerer can use one write-only slot to discard results of different widths.
+		if instr.Local >= 0 && instr.Local < len(opt.readLocals) && !opt.readLocals[instr.Local] {
+			body.WriteByte(0x1a) // drop
+			break
 		}
 		body.WriteByte(0x21)
 		WriteULEB(body, uint32(instr.Local))
@@ -586,7 +605,7 @@ func emitNonControlInstr(
 }
 
 func writeWasmFunctionLocalsV1(
-	body *bytes.Buffer, fn Function, baseLocals int, extraI32 int,
+	body *bytes.Buffer, fn Function, baseLocals int, extraI32 int, flow *wasmControlFlow,
 ) wasmVectorLocals {
 	types := make([]byte, 0, baseLocals+extraI32+2)
 	for slot := fn.ParamSlots; slot < fn.LocalSlots; slot++ {
@@ -629,6 +648,12 @@ func writeWasmFunctionLocalsV1(
 	if lanes32 != 0 || lanes64 != 0 {
 		locals.vectorResult = uint32(fn.ParamSlots + len(types))
 		types = append(types, 0x7b)
+	}
+	if flow != nil {
+		flow.base32 = uint32(fn.ParamSlots + len(types))
+		types = append(types, repeatWasmValueType(wasmscalar.I32ValueType, flow.spill32)...)
+		flow.base64 = uint32(fn.ParamSlots + len(types))
+		types = append(types, repeatWasmValueType(wasmscalar.I64ValueType, flow.spill64)...)
 	}
 	type localGroup struct {
 		count     uint32

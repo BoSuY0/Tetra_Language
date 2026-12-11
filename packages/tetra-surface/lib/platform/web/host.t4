@@ -82,6 +82,7 @@ pub const LINES: Int = 8
 pub const POINTS: Int = 16
 pub const STRIP: Int = 32
 
+@cfg(target_os = "web")
 extern "C":
     func tetra_surface_web(
         request: *const i32,
@@ -143,6 +144,7 @@ func valid_request(request: borrow []i32, words: Int) -> Bool:
     return words > 0 && words <= REQUEST_WORDS && words <= request.len
 
 // The engine can dispatch the shared packet directly. The browser checks every span.
+@cfg(target_os = "web")
 pub func dispatch(
     request: *const i32,
     words: Int,
@@ -158,6 +160,7 @@ uses io, link:
         return tetra_surface_web(request, words, input, bytes, output, capacity)
 
 // The host copies data before it returns. No request borrows survive this call.
+@cfg(target_os = "web")
 pub func command(
     request: borrow []i32,
     words: Int,
@@ -173,6 +176,7 @@ uses io, link, mem:
             output.ptr as *mut u8, output.len
         )
 
+@cfg(target_os = "web")
 pub func action(request: borrow []i32, words: Int) -> Int
 uses io, link, mem:
     if !valid_request(request, words):
@@ -182,6 +186,7 @@ uses io, link, mem:
             request.ptr as *const i32, words, 0usize as *const u8, 0, 0usize as *mut u8, 0
         )
 
+@cfg(target_os = "web")
 pub func input_bytes(request: borrow []i32, words: Int, input: borrow []u8) -> Int
 uses io, link, mem:
     if !valid_request(request, words):
@@ -192,6 +197,7 @@ uses io, link, mem:
             0usize as *mut u8, 0
         )
 
+@cfg(target_os = "web")
 pub func input_text(request: borrow []i32, words: Int, input: String) -> Int
 uses io, link, mem:
     if !valid_request(request, words):
@@ -202,6 +208,7 @@ uses io, link, mem:
             0usize as *mut u8, 0
         )
 
+@cfg(target_os = "web")
 pub func input_words(request: borrow []i32, words: Int, input: borrow []i32) -> Int
 uses io, link, mem:
     if !valid_request(request, words) || !storage.fits(input.len, 4):
@@ -212,6 +219,7 @@ uses io, link, mem:
             0usize as *mut u8, 0
         )
 
+@cfg(target_os = "web")
 pub func output_words(request: borrow []i32, words: Int, output: inout []i32) -> Int
 uses io, link, mem:
     if !valid_request(request, words) || !storage.fits(output.len, 4):
@@ -222,6 +230,7 @@ uses io, link, mem:
             output.ptr as *mut u8, output.len * 4
         )
 
+@cfg(target_os = "web")
 pub func open(request: inout []i32, width: Int, height: Int, title: String) -> Int
 uses io, link, mem:
     if request.len < 4:
@@ -232,6 +241,7 @@ uses io, link, mem:
     request[3] = height
     return input_text(request, 4, title)
 
+@cfg(target_os = "web")
 pub func shader(request: inout []i32, pass: Int, stage: Int, entry: String) -> Int
 uses io, link, mem:
     if request.len < 5:

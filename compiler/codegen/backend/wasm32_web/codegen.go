@@ -267,28 +267,29 @@ func LinkObject(obj *Object) ([]byte, error) {
 	}
 
 	funcIndexByName := make(map[string]uint32, len(obj.Functions))
-	returnSlotsByName := make(map[string]int, len(obj.Functions))
+	callResults := make(map[string]string, len(obj.Functions))
 	funcTypeIdx := make([]uint32, 0, len(obj.Functions))
 	for _, imp := range imports {
 		funcIndexByName[imp.Name] = importIndexByName[imp.Name]
 	}
 	for i, fn := range obj.Functions {
 		funcIndexByName[fn.Name] = uint32(len(imports) + i)
-		returnSlotsByName[fn.Name] = fn.ReturnSlots
+		resultTypes := wasmscalar.Types(fn.ReturnScalarKinds, fn.ReturnSlots)
+		callResults[fn.Name] = string(resultTypes)
 		funcTypeIdx = append(funcTypeIdx, typeIndexTypes(
 			wasmscalar.Types(fn.ParamScalarKinds, fn.ParamSlots),
-			wasmscalar.Types(fn.ReturnScalarKinds, fn.ReturnSlots),
+			resultTypes,
 		))
 	}
 	mainFuncIdx, ok := funcIndexByName[mainName]
 	if !ok {
 		return nil, fmt.Errorf("wasm backend: entry function '%s' not found", mainName)
 	}
-	if returnSlotsByName[mainName] != 1 {
+	if slots := len(callResults[mainName]); slots != 1 {
 		return nil, fmt.Errorf(
 			"wasm backend: entry function '%s' must return exactly 1 slot, got %d",
 			mainName,
-			returnSlotsByName[mainName],
+			slots,
 		)
 	}
 	explicitExports := make([]Function, 0)
@@ -324,6 +325,7 @@ func LinkObject(obj *Object) ([]byte, error) {
 				DevConstants:     obj.ReserveDevStringGrowth,
 				Patches:          &patches,
 				SymbolToken:      wasmSymbolTokenHash,
+				CallResults:      callResults,
 			},
 			heapGlobalIndex,
 		)

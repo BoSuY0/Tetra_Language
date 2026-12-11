@@ -1,6 +1,7 @@
 module lib.platform.web.font
 
 // Referencing this capability makes the Web build include the verified text runtime.
+@cfg(target_os = "web")
 pub func available() -> Bool
 uses surface:
     return core.surface_v2_text_capabilities() > 0
