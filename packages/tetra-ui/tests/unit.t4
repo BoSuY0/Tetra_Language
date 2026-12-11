@@ -1,0 +1,44 @@
+// Use the global allocator explicitly. The tetra test command has no allocator option.
+module tests.unit
+
+import tests.app_test as app
+import tests.liquid_glass_test as glass
+import tests.motion_test as motion
+import tests.rich_text_test as text
+import tests.tdlib_test as td
+import tests.virtual_list_test as list
+
+func report(name: borrow String, result: Int) -> Int
+uses alloc, io, mem:
+    if result != 0:
+        let failure = "FAIL \(name), assertion \(result)\n"
+        print(failure)
+        return 1
+    print("PASS ")
+    print(name)
+    print("\n")
+    return 0
+
+func main() -> Int
+uses alloc, io, mem:
+    var failures = 0
+    failures += report("state and frame invalidation", app.frame_invalidation())
+    failures += report("split pane and controlled input", app.split_and_input())
+    failures += report("controlled input with owned text state", app.owned_input_state())
+    failures += report("scroll clipping, modal events, and menu selection", app.scroll_and_modal())
+    failures += report("glass backdrop and odd texture sizes", glass.backdrop_and_extents())
+    failures += report("invalid glass material", glass.invalid_material())
+    failures += report("spring retarget", motion.retarget())
+    failures += report("120 and 240 Hz spring sampling", motion.frame_rates())
+    failures += report("scroll inertia and elastic edge", motion.scroll_edge())
+    failures += report("shared element FLIP", motion.shared_rect())
+    failures += report("Cyrillic wrapping and clipboard copy", text.cyrillic_copy())
+    failures += report("Markdown spans and link targets", text.markdown_spans())
+    failures += report("grapheme-safe selection", text.grapheme_selection())
+    failures += report("TDLib request JSON", td.requests())
+    failures += report("TDLib chat and message JSON", td.chat_and_message())
+    failures += report("TDLib auth and error JSON", td.auth_and_errors())
+    failures += report("100000 rows and prepend anchor", list.large_prepend())
+    failures += report("sticky dates and height updates", list.sticky_dates())
+    failures += report("empty list and invalid prepend", list.invalid_prepend())
+    return failures

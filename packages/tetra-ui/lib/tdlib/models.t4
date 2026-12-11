@@ -1,0 +1,326 @@
+// Keep request construction and typed response decoding usable without a TDLib socket or account.
+module lib.tdlib.models
+
+import lib.tdlib.json as json
+import lib.support.text as text
+
+pub enum AuthorizationPhase:
+    case parameters
+    case phone_number
+    case email_address
+    case email_code
+    case code
+    case other_device
+    case registration
+    case password
+    case ready
+    case logging_out
+    case closing
+    case closed
+    case unknown
+
+pub struct Envelope:
+    pub client_id: Int?
+    tag: json.Value
+    correlation: json.Value
+
+pub struct Chat:
+    pub id: i64
+    pub title: json.Value
+    pub kind: json.Value
+    pub unread_count: Int
+
+pub struct Message:
+    pub id: i64
+    pub chat_id: i64
+    pub date: Int
+    pub outgoing: Bool
+    pub sender_id: i64?
+    pub sender_kind: json.Value
+    pub content_kind: json.Value
+    pub text: json.Value
+
+pub struct Authorization:
+    pub phase: AuthorizationPhase
+    pub kind: json.Value
+    pub link: json.Value
+
+pub struct Error:
+    pub code: Int
+    pub message: json.Value
+
+// A view of the tag and correlation fields. Keep the source document alive.
+pub func decode(doc: borrow json.Document) -> Envelope?
+uses alloc, mem:
+    let root = json.root(doc)
+    let tag = json.field(doc, root, "@type")
+    let name_text = json.string(doc, tag)
+    guard let name = name_text else:
+        return none
+    if name.len == 0:
+        return none
+    return Envelope(
+        tag: tag,
+        client_id: json.int32(doc, json.field(doc, root, "@client_id")),
+        correlation: json.field(doc, root, "@extra"),
+    )
+
+pub func kind(doc: borrow json.Document, envelope: Envelope) -> String
+uses alloc, mem:
+    let result = json.string(doc, envelope.tag)
+    if let name = result:
+        return core.string_copy(name)
+    return core.string_copy("")
+
+pub func extra(doc: borrow json.Document, envelope: Envelope) -> String
+uses alloc, mem:
+    let result = json.raw(doc, envelope.correlation)
+    if let raw = result:
+        return core.string_copy(raw)
+    return core.string_copy("")
+
+func string_value(doc: borrow json.Document, value: json.Value) -> String
+uses alloc, mem:
+    let result = json.string(doc, value)
+    if let decoded = result:
+        return core.string_copy(decoded)
+    return core.string_copy("")
+
+func int_field(doc: borrow json.Document, value: json.Value, key: borrow String) -> i64?
+uses alloc, mem:
+    return json.int64(doc, json.field(doc, value, key))
+
+pub func chat(doc: borrow json.Document, envelope: Envelope) -> Chat?
+uses alloc, mem:
+    let name = kind(doc, envelope)
+    var value = json.root(doc)
+    if text.equal(name, "updateNewChat"):
+        value = json.field(doc, value, "chat")
+    else if !text.equal(name, "chat"):
+        return none
+    guard let id = int_field(doc, value, "id") else:
+        return none
+    let title = json.field(doc, value, "title")
+    if !json.is_string(title):
+        return none
+    let chat_type = json.field(doc, value, "type")
+    let tag = json.field(doc, chat_type, "@type")
+    let unread = (json.int32(doc, json.field(doc, value, "unread_count")) ?? 0)
+    return Chat(id: id, title: title, kind: tag, unread_count: unread)
+
+pub func message(doc: borrow json.Document, envelope: Envelope) -> Message?
+uses alloc, mem:
+    let name = kind(doc, envelope)
+    var value = json.root(doc)
+    if text.equal(name, "updateNewMessage"):
+        value = json.field(doc, value, "message")
+    else if !text.equal(name, "message"):
+        return none
+    guard let id = int_field(doc, value, "id") else:
+        return none
+    guard let chat_id = int_field(doc, value, "chat_id") else:
+        return none
+    guard let date = json.int32(doc, json.field(doc, value, "date")) else:
+        return none
+    let content = json.field(doc, value, "content")
+    let content_kind = json.field(doc, content, "@type")
+    if !json.is_string(content_kind):
+        return none
+    let sender = json.field(doc, value, "sender_id")
+    let sender_kind = json.field(doc, sender, "@type")
+    let tag = string_value(doc, sender_kind)
+    var sender_id: i64? = none
+    if text.equal(tag, "messageSenderUser"):
+        sender_id = int_field(doc, sender, "user_id")
+    else if text.equal(tag, "messageSenderChat"):
+        sender_id = int_field(doc, sender, "chat_id")
+    let formatted = json.field(doc, content, "text")
+    let body = json.field(doc, formatted, "text")
+    return Message(
+        id: id,
+        chat_id: chat_id,
+        date: date,
+        content_kind: content_kind,
+        text: body,
+        outgoing: (json.boolean(json.field(doc, value, "is_outgoing")) ?? false),
+        sender_id: sender_id,
+        sender_kind: sender_kind,
+    )
+
+func phase(kind: borrow String) -> AuthorizationPhase:
+    if text.equal(kind, "authorizationStateWaitTdlibParameters"):
+        return AuthorizationPhase.parameters
+    if text.equal(kind, "authorizationStateWaitPhoneNumber"):
+        return AuthorizationPhase.phone_number
+    if text.equal(kind, "authorizationStateWaitEmailAddress"):
+        return AuthorizationPhase.email_address
+    if text.equal(kind, "authorizationStateWaitEmailCode"):
+        return AuthorizationPhase.email_code
+    if text.equal(kind, "authorizationStateWaitCode"):
+        return AuthorizationPhase.code
+    if text.equal(kind, "authorizationStateWaitOtherDeviceConfirmation"):
+        return AuthorizationPhase.other_device
+    if text.equal(kind, "authorizationStateWaitRegistration"):
+        return AuthorizationPhase.registration
+    if text.equal(kind, "authorizationStateWaitPassword"):
+        return AuthorizationPhase.password
+    if text.equal(kind, "authorizationStateReady"):
+        return AuthorizationPhase.ready
+    if text.equal(kind, "authorizationStateLoggingOut"):
+        return AuthorizationPhase.logging_out
+    if text.equal(kind, "authorizationStateClosing"):
+        return AuthorizationPhase.closing
+    if text.equal(kind, "authorizationStateClosed"):
+        return AuthorizationPhase.closed
+    return AuthorizationPhase.unknown
+
+pub func authorization(doc: borrow json.Document, envelope: Envelope) -> Authorization?
+uses alloc, mem:
+    let name = kind(doc, envelope)
+    var value = json.root(doc)
+    if text.equal(name, "updateAuthorizationState"):
+        value = json.field(doc, value, "authorization_state")
+    let token = json.field(doc, value, "@type")
+    let tag = string_value(doc, token)
+    let bytes = text.bytes(tag)
+    if !text.matches(bytes, 0, 18, "authorizationState"):
+        return none
+    let status = phase(tag)
+    return Authorization(phase: status, kind: token, link: json.field(doc, value, "link"))
+
+pub func error(doc: borrow json.Document, envelope: Envelope) -> Error?
+uses alloc, mem:
+    let name = kind(doc, envelope)
+    if !text.equal(name, "error"):
+        return none
+    let root = json.root(doc)
+    guard let code = json.int32(doc, json.field(doc, root, "code")) else:
+        return none
+    let message = json.field(doc, root, "message")
+    if !json.is_string(message):
+        return none
+    return Error(code: code, message: message)
+
+func int53(value: i64) -> Bool:
+    return value >= -9007199254740991i64 && value <= 9007199254740991i64
+
+func digits(value: i64) -> Int:
+    var count = 1
+    var rest = value
+    if rest < 0i64:
+        count += 1
+        rest = -rest
+    while rest >= 10i64:
+        count += 1
+        rest /= 10i64
+    return count
+
+func write(output: inout []u8, start: Int, text: borrow String) -> Int
+uses mem:
+    var cursor = start
+    for byte in text:
+        output[cursor] = byte
+        cursor += 1
+    return cursor
+
+func number(output: inout []u8, start: Int, value: i64) -> Int
+uses mem:
+    var offset = start
+    var magnitude = value
+    if value < 0i64:
+        output[offset] = 45u8
+        offset += 1
+        magnitude = -value
+    var place = 1i64
+    while magnitude / place >= 10i64:
+        place *= 10i64
+    while place > 0i64:
+        output[offset] = (48i64 + magnitude / place % 10i64) as u8
+        offset += 1
+        place /= 10i64
+    return offset
+
+func request_size(head: borrow String, chat_id: i64, extra: Int) -> Int:
+    let key = ",\"@extra\":"
+    return head.len + digits(chat_id) + key.len + digits(extra as i64)
+
+func request_head(output: inout []u8, head: borrow String, chat_id: i64, extra: Int) -> Int
+uses mem:
+    let first = write(output, 0, head)
+    let id = number(output, first, chat_id)
+    let field = write(output, id, ",\"@extra\":")
+    return number(output, field, extra as i64)
+
+// A positive result is the length of the UTF-8 request at the start of output.
+// Return -1 for invalid input or -2 if the buffer is too small.
+pub func get_chat(output: inout []u8, chat_id: i64, extra: Int = 0) -> Int
+uses mem:
+    if !int53(chat_id):
+        return -1
+    let head = "{\"@type\":\"getChat\",\"chat_id\":"
+    let length = request_size(head, chat_id, extra) + 1
+    if length > output.len:
+        return -2
+    let end = request_head(output, head, chat_id, extra)
+    output[end] = 125u8
+    return length
+
+pub func get_chat_history(
+    output: inout []u8,
+    chat_id: i64,
+    from_message_id: i64 = 0i64,
+    offset: Int = 0,
+    limit: Int = 50,
+    extra: Int = 0
+) -> Int
+uses mem:
+    if !int53(chat_id) || !int53(from_message_id) || offset < -99 || offset > 0:
+        return -1
+    if limit <= 0 || limit > 100 || limit <= -offset:
+        return -1
+    let head = "{\"@type\":\"getChatHistory\",\"chat_id\":"
+    let from_key = ",\"from_message_id\":"
+    let offset_key = ",\"offset\":"
+    let limit_key = ",\"limit\":"
+    let length = request_size(head, chat_id, extra) +
+        from_key.len +
+        digits(from_message_id) +
+        offset_key.len +
+        digits(offset as i64) +
+        limit_key.len +
+        digits(limit as i64) +
+        1
+    if length > output.len:
+        return -2
+    var at = request_head(output, head, chat_id, extra)
+    at = write(output, at, from_key)
+    at = number(output, at, from_message_id)
+    at = write(output, at, offset_key)
+    at = number(output, at, offset as i64)
+    at = write(output, at, limit_key)
+    at = number(output, at, limit as i64)
+    output[at] = 125u8
+    return length
+
+pub func send_text(output: inout []u8, chat_id: i64, body: borrow String, extra: Int = 0) -> Int
+uses alloc, mem:
+    if !int53(chat_id):
+        return -1
+    let size = json.quoted_size(body)
+    if size < 0 || size > json.MAX_BYTES - 256:
+        return -1
+    let head = "{\"@type\":\"sendMessage\",\"chat_id\":"
+    let content = ",\"input_message_content\":{\"@type\":\"inputMessageText\""
+    let formatted = ",\"text\":{\"@type\":\"formattedText\",\"text\":"
+    let tail = ",\"entities\":[]}}}"
+    let length = request_size(head, chat_id, extra) + content.len + formatted.len + size + tail.len
+    if length > output.len:
+        return -2
+    var at = request_head(output, head, chat_id, extra)
+    at = write(output, at, content)
+    at = write(output, at, formatted)
+    let end = json.write_quote(output, at, body)
+    if end != at + size:
+        return -1
+    write(output, end, tail)
+    return length

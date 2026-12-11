@@ -1,0 +1,128 @@
+module tests.tdlib_test
+
+import lib.tdlib.json as json
+import lib.tdlib.models as td
+import lib.support.text as utf8
+import tests.fixtures as fixture
+
+// TDLib request builders preserve signed IDs, correlation, and escaped text.
+pub func requests() -> Int
+uses alloc, io, mem:
+    var request = core.make_u8(256)
+    let length = td.get_chat_history(request, -1009876543210i64, offset: -2, limit: 8, extra: 99)
+    let doc = json.parse_bytes(request, length: length)
+    if let history = td.decode(doc):
+        let root = json.root(doc)
+        let id = json.field(doc, root, "chat_id")
+        let limit = json.field(doc, root, "limit")
+        let method = td.kind(doc, history)
+        let extra = td.extra(doc, history)
+        let chat_id = json.int64(doc, id)
+        let size = json.int32(doc, limit)
+        if !(utf8.equal(method, "getChatHistory") && utf8.equal(extra, "99")):
+            return 1
+        if !(fixture.wide_value(chat_id) == -1009876543210i64 && fixture.int_value(size) == 8):
+            return 2
+    else:
+        return 3
+    let message = "Привіт \"друже\"\nPath: \\"
+    let written = td.send_text(request, 4i64, message)
+    let sent = json.parse_bytes(request, length: written)
+    if let envelope = td.decode(sent):
+        let object = json.root(sent)
+        let content = json.field(sent, object, "input_message_content")
+        let formatted = json.field(sent, content, "text")
+        let value = json.field(sent, formatted, "text")
+        let decoded = json.string(sent, value)
+        let send_method = td.kind(sent, envelope)
+        if !(utf8.equal(send_method, "sendMessage") && fixture.equal(decoded, message)):
+            return 4
+    else:
+        return 5
+    let wide = td.get_chat(request, 9007199254740992i64)
+    let invalid = td.get_chat_history(request, 1i64, offset: -10, limit: 10)
+    if wide != -1 || invalid != -1:
+        return 6
+    return 0
+
+// TDLib chat and message updates preserve int64 strings and decode Unicode escapes.
+pub func chat_and_message() -> Int
+uses alloc, io, mem:
+    let chat_json = "{\"id\":-1002,\"title\":\"Привіт\",\"unread_count\":7}"
+    let with_chat = fixture.join("{\"@type\":\"updateNewChat\",\"chat\":", chat_json)
+    let update = fixture.join(with_chat, ",\"@client_id\":12}")
+    let doc = json.parse(update)
+    if let envelope = td.decode(doc):
+        if !(fixture.int_value(envelope.client_id) == 12):
+            return 1
+        let chat_update = td.chat(doc, envelope)
+        if let chat = chat_update:
+            let title = json.string(doc, chat.title)
+            if !(chat.id == -1002i64 && fixture.equal(title, "Привіт") && chat.unread_count == 7):
+                return 2
+        else:
+            return 3
+    else:
+        return 4
+    let body_json = "\"text\":{\"text\":\"Привіт \\uD83D\\uDE80\"}}}"
+    let text = fixture.join("\"content\":{\"@type\":\"messageText\",", body_json)
+    let sender = "\"sender_id\":{\"@type\":\"messageSenderUser\",\"user_id\":2},"
+    let fields = "\"id\":\"9223372036854775807\",\"chat_id\":-1002,\"date\":1730000000,"
+    let base = fixture.join("{\"@type\":\"message\",", fields)
+    let with_sender = fixture.join(base, sender)
+    let response = fixture.join(with_sender, text)
+    let message_doc = json.parse(response)
+    if let parsed = td.decode(message_doc):
+        let decoded = td.message(message_doc, parsed)
+        if let item = decoded:
+            if !(item.id == 9223372036854775807i64 && item.chat_id == -1002i64):
+                return 5
+            let body = json.string(message_doc, item.text)
+            if !(fixture.equal(body, "Привіт 🚀") && fixture.wide_value(item.sender_id) == 2i64):
+                return 6
+        else:
+            return 7
+    else:
+        return 8
+    return 0
+
+// TDLib decodes auth and errors and refuses malformed envelopes.
+pub func auth_and_errors() -> Int
+uses alloc, io, mem:
+    let phase = "{\"@type\":\"authorizationStateWaitOtherDeviceConfirmation\",\"link\":\"tg://x\"}}"
+    let head = "{\"@type\":\"updateAuthorizationState\",\"authorization_state\":"
+    let response = fixture.join(head, phase)
+    let doc = json.parse(response)
+    if let parsed = td.decode(doc):
+        let authorization = td.authorization(doc, parsed)
+        if let auth = authorization:
+            if auth.phase != td.AuthorizationPhase.other_device:
+                return 1
+            let link = json.string(doc, auth.link)
+            if !fixture.equal(link, "tg://x"):
+                return 2
+        else:
+            return 3
+    else:
+        return 4
+    let failure = "{\"@ty\\u0070e\":\"error\",\"code\":401,\"message\":\"Unauthorized\"}"
+    let error_doc = json.parse(failure)
+    if let failed = td.decode(error_doc):
+        let decoded = td.error(error_doc, failed)
+        if let err = decoded:
+            let message = json.string(error_doc, err.message)
+            if !(err.code == 401 && fixture.equal(message, "Unauthorized")):
+                return 5
+        else:
+            return 6
+    else:
+        return 7
+    let surrogate = json.parse("{\"@type\":\"x\",\"invalid\":\"\\uD800\"}")
+    let untyped = json.parse("{\"missing\":true}")
+    let trailing = json.parse("{\"@type\":\"x\"} trailing")
+    let a = td.decode(surrogate)
+    let b = td.decode(untyped)
+    let c = td.decode(trailing)
+    if !(a == none && b == none && c == none):
+        return 8
+    return 0

@@ -1,0 +1,27 @@
+// A state change invalidates any frame that observed an older revision.
+module lib.ui.state
+
+pub struct State<T>:
+    value: T
+    revision: u64
+
+pub func state<T>(value: T) -> State<T>:
+    return State<T>(value: value, revision: 0u64)
+
+pub func owned<T>(value: consume T) -> State<T>:
+    return State<T>(value: value, revision: 0u64)
+
+pub func read<T>(state: borrow State<T>) -> borrow T:
+    return state.value
+
+pub func revision<T>(state: borrow State<T>) -> u64:
+    return state.revision
+
+pub func set<T>(state: inout State<T>, value: T) -> void
+uses mem:
+    state.value = value
+    state.revision += 1u64
+
+// Replace a model that owns data, such as a String, by transferring a fresh value.
+pub func replacing<T>(state: borrow State<T>, value: consume T) -> State<T>:
+    return State<T>(value: value, revision: state.revision + 1u64)

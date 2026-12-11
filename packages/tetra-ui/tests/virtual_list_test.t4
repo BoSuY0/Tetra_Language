@@ -1,0 +1,99 @@
+module tests.virtual_list_test
+
+import lib.ui.virtual_list as list
+import tests.fixtures as fixture
+
+// 100000 variable rows keep a bounded visible window and a stable prepend anchor.
+pub func large_prepend() -> Int
+uses alloc, io, mem:
+    let count = 100000
+    var items = list.new_items(count)
+    var extent = 0i64
+    var i = 0
+    while i < count:
+        let height = 15 + i % 63
+        let item = list.Item(key: i as i64 + 4294967296i64, day: 10 + i / 250, height: height)
+        if !list.set_item(items, i, item):
+            return 1
+        extent += height as i64
+        i += 1
+    let messages = list.build(items, header_height: 16)
+    if !(messages.status == list.OK && list.extent(messages) == extent + 400i64 * 16i64):
+        return 2
+    var base = -1i64
+    if let row = list.row_at(messages, 79251):
+        base = row.top
+    let scroll = base + 7i64
+    let visible = list.window(messages, scroll, 512, overscan: 180)
+    let in_view = list.window(messages, scroll, 512, overscan: 0)
+    if !(base > 0i64 && in_view.first == 79251 && visible.first < in_view.first):
+        return 3
+    if !(visible.end >= in_view.end && visible.end - visible.first < 60):
+        return 4
+    var older = list.new_items(2)
+    if !list.set_item(older, 0, list.Item(key: -2i64, day: 9, height: 21)):
+        return 5
+    if !list.set_item(older, 1, list.Item(key: -1i64, day: 10, height: 29)):
+        return 6
+    var merged = list.new_items(count + 2)
+    let offset = list.prepend(messages, older, merged, scroll, 512)
+    let shifted = fixture.wide_value(offset, -1i64)
+    let updated = list.build(merged, header_height: 16)
+    var top = 0i64
+    if let same = list.row_at(updated, 79253):
+        top = same.top
+    if !(updated.status == list.OK &&
+       list.count(updated) == count + 2 &&
+       shifted == scroll + 66i64):
+        return 7
+    if !(top - shifted == -7i64):
+        return 8
+    return 0
+
+// sticky dates push off and remain correct after a measured height changes.
+pub func sticky_dates() -> Int
+uses alloc, io, mem:
+    var items = list.new_items(3)
+    list.set_item(items, 0, list.Item(key: 4i64, day: 10, height: 30))
+    list.set_item(items, 1, list.Item(key: 5i64, day: 10, height: 20))
+    list.set_item(items, 2, list.Item(key: 6i64, day: 11, height: 40))
+    var messages = list.build(items, header_height: 12)
+    let near_next = list.window(messages, 55i64, 20)
+    if let header = near_next.sticky:
+        if !(header.y == -5i64 && header.day == 10):
+            return 1
+    else:
+        return 2
+    if !(!list.set_height(messages, 1, 0) && list.set_height(messages, 1, 40)):
+        return 3
+    let after = list.window(messages, 82i64, 20)
+    if let next = after.sticky:
+        if !(next.row == 2 && next.day == 11 && next.y == 0i64):
+            return 4
+    else:
+        return 5
+    let no_overscan = list.window(messages, 82i64, 20, overscan: 0)
+    if !(no_overscan.first == 2 && no_overscan.end == 3):
+        return 6
+    return 0
+
+// invalid prepend leaves the list unchanged and an empty list has no header.
+pub func invalid_prepend() -> Int
+uses alloc, io, mem:
+    let empty = list.new_items(0)
+    let initial = list.build(empty)
+    let no_rows = list.window(initial, -20i64, 20)
+    if !(no_rows.first == 0 && no_rows.end == 0 && no_rows.sticky == none):
+        return 1
+    var item = list.new_items(1)
+    list.set_item(item, 0, list.Item(key: 1i64, day: 5, height: 100))
+    let messages = list.build(item)
+    var invalid = list.new_items(1)
+    list.set_item(invalid, 0, list.Item(key: 2i64, day: 6, height: 10))
+    var merged = list.new_items(2)
+    let rejected = list.prepend(messages, invalid, merged, 20i64, 50)
+    if rejected != none:
+        return 2
+    if !(list.count(messages) == 1 && list.extent(messages) == 128i64):
+        return 3
+    return 0

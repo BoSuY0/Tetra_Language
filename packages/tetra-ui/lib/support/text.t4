@@ -1,0 +1,44 @@
+module lib.support.text
+
+import lib.core.string as utf8
+
+pub func equal(left: borrow String, right: borrow String) -> Bool:
+    if left.len != right.len:
+        return false
+    unsafe:
+        let raw = right.ptr as *const u8
+        var i = 0isize
+        for byte in left:
+            if byte != __method.read(raw.offset(i)):
+                return false
+            i += 1isize
+    return true
+
+pub func bytes(text: borrow String) -> []u8
+uses alloc, mem:
+    var output = core.make_u8(text.len)
+    var i = 0
+    for byte in text:
+        output[i] = byte
+        i += 1
+    return output
+
+pub func matches(bytes: borrow []u8, start: Int, end: Int, text: borrow String) -> Bool
+uses mem:
+    if start < 0 || end > bytes.len || end - start != text.len:
+        return false
+    var i = start
+    for byte in text:
+        if bytes[i] != byte:
+            return false
+        i += 1
+    return true
+
+pub func text(bytes: borrow []u8, start: Int, end: Int) -> utf8.TextResult
+uses alloc, mem:
+    if start < 0 || end < start || end > bytes.len:
+        return utf8.TextResult(value: core.string_copy(""), status: utf8.INVALID_UTF8)
+    var output = core.make_u8(end - start)
+    for i in start..<end:
+        output[i - start] = bytes[i]
+    return utf8.from_utf8(output)

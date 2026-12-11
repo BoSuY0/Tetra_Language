@@ -1,0 +1,26 @@
+module tests.fixtures
+
+import lib.core.string as strings
+import lib.support.text as text
+
+pub func int_value(value: Int?, fallback: Int = 0) -> Int:
+    return (value ?? fallback)
+
+pub func wide_value(value: i64?, fallback: i64 = 0i64) -> i64:
+    return (value ?? fallback)
+
+pub func equal(value: borrow String?, expected: borrow String) -> Bool:
+    if let item = value:
+        return text.equal(item, expected)
+    return false
+
+pub func join(a: borrow String, b: borrow String) -> String
+uses alloc, mem:
+    let result = strings.concat(a, b)
+    return result.value
+
+pub func joined_emoji() -> String:
+    return "👩‍💻"
+
+pub func combining_and_joined() -> String:
+    return "е́👩‍💻"

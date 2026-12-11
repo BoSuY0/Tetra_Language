@@ -1,0 +1,85 @@
+// Link with --allocator=arena --linker cc -l tdjson on Linux.
+module lib.tdlib.tdjson
+
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+
+pub const NO_RESPONSE: Int = 0
+pub const TOO_SMALL: Int = -1
+pub const INVALID: Int = -2
+
+extern "C":
+    func td_create_client_id() -> i32
+
+extern "C":
+    func td_send(client_id: i32, request: *const u8) -> void
+
+extern "C":
+    func td_receive(timeout: f64) -> *const u8
+
+extern "C":
+    func td_execute(request: *const u8) -> *const u8
+
+pub func create_client() -> Int
+uses link:
+    unsafe:
+        return td_create_client_id()
+
+func prepare(request: wire.View, scratch: inout wire.Buffer) -> Bool:
+    if request.len <= 0 || request.len >= wire.capacity(scratch) || !wire.no_nul(request):
+        return false
+    if utf8.invalid_at(request.data, request.len) >= 0:
+        return false
+    return wire.put_view(scratch, 0, request) && wire.put_byte(scratch, request.len, 0u8)
+
+func copy_response(response: *const u8, output: inout wire.Buffer) -> Int:
+    unsafe:
+        if response as usize == 0usize:
+            return NO_RESPONSE
+        let capacity = wire.capacity(output)
+        var count = 0
+        while count <= capacity && __method.read(response.offset(count as isize)) != 0u8:
+            count += 1
+        if count > capacity:
+            return TOO_SMALL
+        if utf8.invalid_at(response, count) >= 0:
+            return INVALID
+        if !wire.put_view(output, 0, wire.View(data: response, len: count)):
+            return INVALID
+        return count
+
+pub func send_view(client_id: Int, request: wire.View, scratch: inout wire.Buffer) -> Bool
+uses link:
+    if client_id <= 0 || !prepare(request, scratch):
+        return false
+    unsafe:
+        td_send(client_id, wire.read_ptr(scratch, 0, request.len + 1))
+    return true
+
+pub func send(client_id: Int, request: borrow String, scratch: inout wire.Buffer) -> Bool
+uses link:
+    return send_view(client_id, wire.text_view(request), scratch)
+
+// Poll from one thread at a time. A positive result is the number of bytes copied.
+pub func receive(output: inout wire.Buffer, timeout: f64 = 0.0) -> Int
+uses link:
+    if !(timeout >= 0.0 && timeout <= 86400.0):
+        return INVALID
+    unsafe:
+        return copy_response(td_receive(timeout), output)
+
+// Only use this for synchronous requests. Supply separate input and output buffers.
+pub func execute(
+    request: borrow String,
+    scratch: inout wire.Buffer,
+    output: inout wire.Buffer
+) -> Int
+uses link:
+    if !prepare(wire.text_view(request), scratch):
+        return INVALID
+    unsafe:
+        return copy_response(td_execute(wire.read_ptr(scratch, 0, request.len + 1)), output)
+
+pub func close(client_id: Int, scratch: inout wire.Buffer) -> Bool
+uses link:
+    return send(client_id, "{\"@type\":\"close\"}", scratch)

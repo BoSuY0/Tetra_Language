@@ -1,0 +1,21 @@
+module smoke
+
+import lib.ui.app as app
+import lib.ui.state as state
+import lib.ui.widgets as ui
+
+func view(tree: inout ui.Tree, active: borrow Bool) -> ui.Widget
+uses alloc, mem:
+    let title = ui.Text(tree, "Tetra UI")
+    let close = ui.Button(tree, "Close", action: 1, enabled: active)
+    let children = ui.pair(title, close)
+    return ui.VStack(tree, children, padding: 12.0)
+
+func main() -> Int
+uses alloc, mem:
+    let screen = app.start<Bool>(true)
+    var tree = ui.tree()
+    let root = view(tree, state.read<Bool>(screen.model))
+    let revision = state.revision<Bool>(screen.model)
+    let frame = app.render(tree, root, 160, 120, revision: revision)
+    return frame.status

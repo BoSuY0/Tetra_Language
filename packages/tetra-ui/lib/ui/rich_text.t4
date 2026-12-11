@@ -1,0 +1,426 @@
+// Display offsets refer to the rendered UTF-8 text, with Markdown markers removed.
+module lib.ui.rich_text
+
+import lib.core.string as utf8
+import lib.engine.storage as storage
+import lib.engine.text_metrics as metrics
+import lib.support.text as text
+
+pub struct Span:
+    pub kind: Int
+    pub start: Int
+    pub end: Int
+    target_start: Int
+    target_end: Int
+
+pub struct Document:
+    pub valid: Bool
+    pub bytes: []u8
+    source: []u8
+    spans: []i32
+    count: Int
+
+pub struct Range:
+    pub anchor: Int
+    pub focus: Int
+
+struct Cursor:
+    length: Int
+    count: Int
+
+pub const BOLD: Int = 1
+pub const ITALIC: Int = 2
+pub const CODE: Int = 3
+pub const CODE_BLOCK: Int = 4
+pub const LINK: Int = 5
+pub const MENTION: Int = 6
+const SPAN_WORDS: Int = 5
+const SCOPE_WORDS: Int = 4
+const MAX_DEPTH: Int = 12
+
+func emit(
+    output: inout []u8,
+    cursor: inout Cursor,
+    input: borrow []u8,
+    start: Int,
+    end: Int
+) -> void
+uses mem:
+    var i = start
+    while i < end:
+        let byte = input[i]
+        if byte == 13u8:
+            output[cursor.length] = 10u8
+            if i + 1 < end && input[i + 1] == 10u8:
+                i += 1
+        else:
+            output[cursor.length] = byte
+        cursor.length += 1
+        i += 1
+
+func mark(
+    spans: inout []i32,
+    cursor: inout Cursor,
+    kind: Int,
+    start: Int,
+    target_start: Int = 0,
+    target_end: Int = 0
+) -> void
+uses mem:
+    if start < cursor.length:
+        let row = cursor.count * SPAN_WORDS
+        spans[row] = kind
+        spans[row + 1] = start
+        spans[row + 2] = cursor.length
+        spans[row + 3] = target_start
+        spans[row + 4] = target_end
+        cursor.count += 1
+
+func closing(input: borrow []u8, start: Int, end: Int, delimiter: u8, size: Int) -> Int
+uses mem:
+    var i = start
+    while i < end:
+        if input[i] == 92u8 && delimiter != 96u8:
+            i += 2
+            continue
+        if input[i] == delimiter:
+            var past = i + 1
+            while past < end && input[past] == delimiter:
+                past += 1
+            let length = past - i
+            if length == size:
+                return i
+            if size == 2 && length == 3 && delimiter != 96u8:
+                return i + 1
+            i = past
+        else:
+            i += 1
+    return -1
+
+func url_prefix(input: borrow []u8, start: Int, end: Int) -> Int
+uses mem:
+    if end - start > 8 && text.matches(input, start, start + 8, "https://"):
+        return 8
+    if end - start > 7 && text.matches(input, start, start + 7, "http://"):
+        return 7
+    return 0
+
+func url_end(input: borrow []u8, start: Int, end: Int) -> Int
+uses mem:
+    var i = start
+    var parens = 0
+    while i < end:
+        let byte = input[i]
+        if byte <= 32u8 ||
+           byte == 60u8 ||
+           byte == 62u8 ||
+           byte == 34u8 ||
+           byte == 96u8 ||
+           byte == 92u8 ||
+           byte == 93u8 ||
+           byte == 127u8:
+            break
+        if byte == 40u8:
+            parens += 1
+        if byte == 41u8:
+            if parens == 0:
+                break
+            parens -= 1
+        i += 1
+    while i > start:
+        let last = input[i - 1]
+        if last != 46u8 &&
+           last != 44u8 &&
+           last != 33u8 &&
+           last != 63u8 &&
+           last != 58u8 &&
+           last != 59u8:
+            break
+        i -= 1
+    return i
+
+func name_byte(byte: u8) -> Bool:
+    return byte >= 48u8 && byte <= 57u8 ||
+        byte >= 65u8 && byte <= 90u8 ||
+        byte >= 97u8 && byte <= 122u8 ||
+        byte == 95u8
+
+func boundary(input: borrow []u8, start: Int, i: Int) -> Bool
+uses mem:
+    return i == start || !name_byte(input[i - 1]) && input[i - 1] < 128u8
+
+func escaped(byte: u8) -> Bool:
+    return byte == 92u8 ||
+        byte == 42u8 ||
+        byte == 95u8 ||
+        byte == 96u8 ||
+        byte == 91u8 ||
+        byte == 93u8 ||
+        byte == 64u8
+
+func inline(
+    output: inout []u8,
+    spans: inout []i32,
+    cursor: inout Cursor,
+    input: borrow []u8,
+    start: Int,
+    end: Int,
+    scopes: inout []i32
+) -> void
+uses mem:
+    var depth = 0
+    var i = start
+    while i < end:
+        var limit = end
+        if depth > 0:
+            let scope = (depth - 1) * SCOPE_WORDS
+            limit = scopes[scope]
+            if i == limit:
+                mark(spans, cursor, scopes[scope + 1], scopes[scope + 2])
+                depth -= 1
+                i += scopes[scope + 3]
+                continue
+        let byte = input[i]
+        let display = cursor.length
+        if byte == 92u8 && i + 1 < limit && escaped(input[i + 1]):
+            emit(output, cursor, input, i + 1, i + 2)
+            i += 2
+            continue
+        if byte == 96u8 || byte == 42u8 || byte == 95u8 && boundary(input, start, i):
+            var size = 1
+            while i + size < limit && input[i + size] == byte:
+                size += 1
+            var kind = ITALIC
+            if byte == 96u8:
+                kind = CODE
+            else if size == 2:
+                kind = BOLD
+            if (kind == CODE || size <= 2) && i + size < limit:
+                let close = closing(input, i + size, limit, byte, size)
+                if close > i + size:
+                    if kind == CODE:
+                        emit(output, cursor, input, i + size, close)
+                        mark(spans, cursor, kind, display)
+                        i = close + size
+                        continue
+                    if depth < MAX_DEPTH:
+                        let slot = depth * SCOPE_WORDS
+                        scopes[slot] = close
+                        scopes[slot + 1] = kind
+                        scopes[slot + 2] = display
+                        scopes[slot + 3] = size
+                        depth += 1
+                        i += size
+                        continue
+            emit(output, cursor, input, i, i + size)
+            i += size
+            continue
+        if byte == 91u8:
+            var label = i + 1
+            while label < limit && input[label] != 93u8 && input[label] != 91u8:
+                label += 1
+            if label > i + 1 &&
+               label + 2 < limit &&
+               input[label] == 93u8 &&
+               input[label + 1] == 40u8:
+                let start_url = label + 2
+                let prefix = url_prefix(input, start_url, limit)
+                let finish = url_end(input, start_url, limit)
+                if prefix > 0 &&
+                   finish > start_url + prefix &&
+                   finish < limit &&
+                   input[finish] == 41u8:
+                    emit(output, cursor, input, i + 1, label)
+                    mark(spans, cursor, LINK, display, target_start: start_url, target_end: finish)
+                    i = finish + 1
+                    continue
+        if boundary(input, start, i):
+            let scheme = url_prefix(input, i, limit)
+            if scheme > 0:
+                let past = url_end(input, i + scheme, limit)
+                if past > i + scheme:
+                    emit(output, cursor, input, i, past)
+                    mark(spans, cursor, LINK, display, target_start: i, target_end: past)
+                    i = past
+                    continue
+            if byte == 64u8:
+                var name_end = i + 1
+                while name_end < limit && name_byte(input[name_end]):
+                    name_end += 1
+                if name_end > i + 1:
+                    emit(output, cursor, input, i, name_end)
+                    mark(spans, cursor, MENTION, display, target_start: i + 1, target_end: name_end)
+                    i = name_end
+                    continue
+        emit(output, cursor, input, i, i + 1)
+        i += 1
+
+func line_end(input: borrow []u8, start: Int) -> Int
+uses mem:
+    var i = start
+    while i < input.len && input[i] != 13u8 && input[i] != 10u8:
+        i += 1
+    return i
+
+func next_line(input: borrow []u8, end: Int) -> Int
+uses mem:
+    if end == input.len:
+        return end
+    if input[end] == 13u8 && end + 1 < input.len && input[end + 1] == 10u8:
+        return end + 2
+    return end + 1
+
+func ticks(input: borrow []u8, start: Int, end: Int) -> Int
+uses mem:
+    var i = start
+    while i < end && input[i] == 96u8:
+        i += 1
+    return i - start
+
+pub func parse(markdown: borrow String) -> Document
+uses alloc, mem:
+    let input = text.bytes(markdown)
+    var capacity = 0
+    for byte in input:
+        if byte == 42u8 ||
+           byte == 95u8 ||
+           byte == 96u8 ||
+           byte == 64u8 ||
+           byte == 91u8 ||
+           byte == 104u8:
+            capacity += 1
+    let valid = utf8.invalid_utf8_at(input) < 0 && storage.fits(capacity, SPAN_WORDS)
+    var cursor = Cursor(length: 0, count: 0)
+    var output = core.make_u8(input.len)
+    var spans = storage.allocate(capacity, SPAN_WORDS)
+    var scopes = core.make_i32(MAX_DEPTH * SCOPE_WORDS)
+    var line = 0
+    while valid && line < input.len:
+        let end = line_end(input, line)
+        let next = next_line(input, end)
+        let fence = ticks(input, line, end)
+        if fence >= 3:
+            let language = line + fence
+            let start = cursor.length
+            line = next
+            while line < input.len:
+                let code_end = line_end(input, line)
+                let code_next = next_line(input, code_end)
+                let close = ticks(input, line, code_end)
+                if close >= fence && line + close == code_end:
+                    line = code_next
+                    break
+                emit(output, cursor, input, line, code_next)
+                line = code_next
+            mark(spans, cursor, CODE_BLOCK, start, target_start: language, target_end: end)
+        else:
+            inline(output, spans, cursor, input, line, end, scopes)
+            emit(output, cursor, input, end, next)
+            line = next
+    var plain = core.make_u8(cursor.length)
+    for i in 0..<cursor.length:
+        plain[i] = output[i]
+    return Document(valid: valid, bytes: plain, source: input, spans: spans, count: cursor.count)
+
+pub func wrap_with_metrics(
+    document: borrow Document,
+    advances: borrow []i32,
+    width: Int,
+    line_height: Int
+) -> metrics.TextLayout
+uses alloc, mem:
+    if !document.valid:
+        return metrics.wrap(document.bytes, advances, -1, line_height)
+    return metrics.wrap(document.bytes, advances, width, line_height)
+
+// Use fixed advances for a monospace host or a layout probe.
+pub func wrap(
+    document: borrow Document,
+    width: Int,
+    line_height: Int = 16,
+    advance: Int = 8
+) -> metrics.TextLayout
+uses alloc, mem:
+    let count = metrics.grapheme_count(document.bytes)
+    var advances = core.make_i32(count)
+    for i in 0..<count:
+        advances[i] = advance
+    return wrap_with_metrics(document, advances, width, line_height)
+
+pub func drag(layout: borrow metrics.TextLayout, x0: i64, y0: i64, x1: i64, y1: i64) -> Range?
+uses mem:
+    let first = metrics.hit_test(layout, x0, y0)
+    let last = metrics.hit_test(layout, x1, y1)
+    if !first.valid || !last.valid:
+        return none
+    return Range(anchor: first.offset, focus: last.offset)
+
+pub func clipboard_text(document: borrow Document, range: Range) -> String?
+uses alloc, mem:
+    if !document.valid:
+        return none
+    var start = range.anchor
+    var end = range.focus
+    if start > end:
+        start = range.focus
+        end = range.anchor
+    let copied = text.text(document.bytes, start, end)
+    if copied.status != 0:
+        return none
+    return core.string_copy(copied.value)
+
+pub func span_count(document: borrow Document) -> Int:
+    return document.count
+
+pub func span_at(document: borrow Document, index: Int) -> Span?
+uses mem:
+    if index < 0 || index >= span_count(document):
+        return none
+    let i = index * SPAN_WORDS
+    let words = document.spans
+    return Span(
+        kind: words[i],
+        start: words[i + 1],
+        end: words[i + 2],
+        target_start: words[i + 3],
+        target_end: words[i + 4],
+    )
+
+pub func span_target(document: borrow Document, span: Span) -> String
+uses alloc, mem:
+    let target = text.text(document.source, span.target_start, span.target_end)
+    return target.value
+
+// Return the span index, or -1. Open the target only on activation.
+pub func link_at(document: borrow Document, offset: Int) -> Int
+uses mem:
+    let words = document.spans
+    for row in 0..<span_count(document):
+        let i = row * SPAN_WORDS
+        let kind = words[i]
+        if (kind == LINK || kind == MENTION) && offset >= words[i + 1] && offset < words[i + 2]:
+            return row
+    return -1
+
+// Test the glyph under the pointer, including the half nearest its trailing caret.
+pub func link_at_point(
+    document: borrow Document,
+    layout: borrow metrics.TextLayout,
+    x: i64,
+    y: i64
+) -> Int
+uses mem:
+    if x < 0i64 || y < 0i64 || y >= layout.line_height as i64 * layout.line_count as i64:
+        return -1
+    let caret = metrics.hit_test(layout, x, y)
+    if !caret.valid:
+        return -1
+    let line = metrics.line_at(layout, caret.line)
+    if x >= line.width as i64:
+        return -1
+    var at = caret.offset
+    if x < caret.x as i64:
+        at = metrics.previous_grapheme(document.bytes, at)
+    if at < line.start_byte || at >= line.end_byte:
+        return -1
+    return link_at(document, at)

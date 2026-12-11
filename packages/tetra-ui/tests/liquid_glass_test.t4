@@ -1,0 +1,78 @@
+module tests.liquid_glass_test
+
+import lib.engine.geometry as geom
+import lib.engine.render_graph as graph
+import lib.engine.target_caps as target
+import lib.support.text as text
+import lib.ui.liquid_glass as glass
+
+// glass graph retains the backdrop and rounds odd downsample extents.
+pub func backdrop_and_extents() -> Int
+uses alloc, io, mem:
+    let scene = target.TextureDesc(
+        width: 191,
+        height: 95,
+        format: target.RGBA8,
+        samples: 1,
+        usage: target.SAMPLE | target.COLOR | target.BACKDROP,
+    )
+    let rect = glass.rounded_rect(geom.rect(10.0, 10.0, 140.0, 64.0), radius: 25.0)
+    let merge = glass.rounded_rect(geom.rect(25.0, 50.0, 130.0, 30.0), radius: 12.0)
+    let custom = glass.shaders(downsample: "custom.blur", composite: "custom.glass")
+    let built = glass.build(scene, rect, merge: merge)
+    if !(built.plan.status == graph.OK && built.plan.order_count == 6 && built.present == 6):
+        return 1
+    var pass = 0
+    while pass < 6:
+        if !(graph.pass_at(built.plan, pass) == pass):
+            return 2
+        pass += 1
+    let first = graph.texture(built.resources, 2)
+    let smallest = graph.texture(built.resources, 3)
+    let output = graph.texture(built.resources, built.present)
+    if !(first.width == 96 && first.height == 48 && smallest.width == 48):
+        return 3
+    if !(output.width == scene.width && output.height == scene.height):
+        return 4
+    let backdrop = graph.lifetime(built.plan, 1)
+    let present = graph.lifetime(built.plan, built.present)
+    if !(backdrop.last == 5 && backdrop.slot != present.slot):
+        return 5
+    let down = glass.stage_at(built, 1)
+    let end = glass.stage_at(built, 5)
+    if let stage = down:
+        let shader = glass.shader_for(custom, stage.kind)
+        if !(text.equal(shader, "custom.blur") && stage.kind == glass.DOWNSAMPLE):
+            return 6
+    else:
+        return 7
+    if let composite = end:
+        let final_shader = glass.shader_for(custom, composite.kind)
+        if !(text.equal(final_shader, "custom.glass") && composite.backdrop == 1):
+            return 8
+    else:
+        return 9
+    return 0
+
+// glass rejects an incompatible source or invalid material.
+pub func invalid_material() -> Int
+uses alloc, io, mem:
+    var scene = target.TextureDesc(
+        width: 160,
+        height: 100,
+        format: target.RGBA8,
+        samples: 1,
+        usage: target.SAMPLE,
+    )
+    let shape = glass.rounded_rect(geom.rect(0.0, 0.0, 160.0, 100.0))
+    let missing = glass.build(scene, shape)
+    let absent = glass.stage_at(missing, 0)
+    if !(missing.plan.status != graph.OK && absent == none):
+        return 1
+    scene.usage = target.SAMPLE | target.COLOR | target.BACKDROP
+    var material = glass.frosted()
+    material.levels = 0
+    let invalid = glass.build(scene, shape, material: material)
+    if !(invalid.plan.status != graph.OK):
+        return 2
+    return 0

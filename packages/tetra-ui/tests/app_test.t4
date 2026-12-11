@@ -1,0 +1,149 @@
+module tests.app_test
+
+import lib.engine.geometry as geom
+import lib.engine.render_graph as graph
+import lib.support.text as text
+import lib.ui.app as app
+import lib.ui.state as state
+import lib.ui.widgets as ui
+
+pub struct Counter:
+    value: Int
+
+// model revisions and target size control frame invalidation.
+pub func frame_invalidation() -> Int
+uses alloc, io, mem:
+    var screen = app.start<Counter>(Counter(value: 3))
+    if !app.needs_frame<Counter>(screen, 300, 100):
+        return 1
+    let model = state.read<Counter>(screen.model)
+    if !(model.value == 3):
+        return 2
+    var tree = ui.tree()
+    let root = ui.Text(tree, "Inbox")
+    let revision = state.revision<Counter>(screen.model)
+    let frame = app.render(tree, root, 300, 100, revision: revision)
+    let plan = app.render_plan(frame)
+    if !(frame.status == app.OK && plan.status == graph.OK):
+        return 3
+    if !(plan.order_count == 1 && graph.pass_at(plan, 0) == 0):
+        return 4
+    app.presented<Counter>(screen, frame)
+    if app.needs_frame<Counter>(screen, 300, 100):
+        return 5
+    if !app.needs_frame<Counter>(screen, 301, 100):
+        return 6
+    state.set<Counter>(screen.model, Counter(value: 4))
+    if !app.needs_frame<Counter>(screen, 300, 100):
+        return 7
+    app.presented<Counter>(screen, frame)
+    if !app.needs_frame<Counter>(screen, 300, 100):
+        return 8
+    return 0
+
+// split pane and stack layout produce host paint records and controlled input events.
+pub func split_and_input() -> Int
+uses alloc, io, mem:
+    var tree = ui.tree()
+    let avatar = ui.Avatar(tree, "A")
+    let badge = ui.Badge(tree, "7")
+    let left_items = ui.pair(avatar, badge)
+    let left = ui.VStack(tree, left_items, gap: 2.0)
+    let input = ui.TextInput(tree, "Message", "old", action: 3)
+    let button = ui.Button(tree, "Send", action: 4)
+    let right_items = ui.pair(input, button)
+    let right = ui.HStack(tree, right_items, gap: 2.0)
+    let root = ui.SplitPane(tree, left, right, fraction: 0.25, gap: 4.0)
+    let frame = app.render(tree, root, 404, 120)
+    if !(app.paint_count(frame) == 7):
+        return 1
+    let position = app.paint_at(frame, 4)
+    if let right_pane = position:
+        if !(right_pane.widget == right):
+            return 2
+        if !geom.same_rect(right_pane.bounds, geom.rect(104.0, 0.0, 300.0, 120.0)):
+            return 3
+    else:
+        return 4
+    let focus = app.click(frame, tree, 110.0, 10.0)
+    if let event = focus:
+        if !(event.kind == app.FOCUS && event.action == 3):
+            return 5
+    else:
+        return 6
+    let change = app.edit(frame, tree, 3, "draft")
+    if let edit = change:
+        let previous = ui.value(tree, input)
+        let changed = edit.kind == app.EDIT && text.equal(edit.text, "draft")
+        if !changed || !text.equal(previous, "old"):
+            return 7
+    else:
+        return 8
+    let label = ui.label(tree, button)
+    if !text.equal(label, "Send"):
+        return 9
+    return 0
+
+pub func owned_input_state() -> Int
+uses alloc, mem:
+    let initial = core.string_copy("old")
+    var draft = state.owned<String>(initial)
+    var tree = ui.tree()
+    let current = state.read<String>(draft)
+    let input = ui.TextInput(tree, "Message", current, action: 3)
+    let revision = state.revision<String>(draft)
+    let frame = app.render(tree, input, 240, 60, revision: revision)
+    let change = app.edit(frame, tree, 3, "updated")
+    guard let edit = change else:
+        return 1
+    let next = core.string_copy(edit.text)
+    draft = state.replacing<String>(draft, next)
+    if state.revision<String>(draft) != revision + 1u64:
+        return 2
+    if !text.equal(state.read<String>(draft), "updated"):
+        return 3
+    return 0
+
+// scroll clipping and a modal keep input from reaching covered controls.
+pub func scroll_and_modal() -> Int
+uses alloc, io, mem:
+    var tree = ui.tree()
+    let first = ui.Button(tree, "First", action: 1)
+    let second = ui.Button(tree, "Second", action: 2)
+    let items = ui.pair(first, second)
+    let rows = ui.VStack(tree, items, gap: 0.0)
+    let scroll = ui.ScrollView(tree, rows, 40.0, offset: 40.0)
+    let frame = app.render(tree, scroll, 140, 40)
+    let clipped = app.click(frame, tree, 10.0, 6.0)
+    if let hit = clipped:
+        if !(hit.action == 2):
+            return 1
+    else:
+        return 2
+    let outside = app.click(frame, tree, 10.0, 44.0)
+    if !(outside == none):
+        return 3
+    let accept = ui.Button(tree, "Accept", action: 7)
+    let modal = ui.Modal(tree, "Confirm", accept, dismiss: 8)
+    let layers = ui.pair(scroll, modal)
+    let stack = ui.ZStack(tree, layers)
+    let overlay = app.render(tree, stack, 240, 180)
+    let dismissed = app.click(overlay, tree, 2.0, 6.0)
+    if let close = dismissed:
+        if !(close.kind == app.DISMISS && close.action == 8):
+            return 4
+    else:
+        return 5
+    let menu_items = ui.pair(accept, first)
+    let menu = ui.ContextMenu(tree, menu_items, open: false)
+    let closed = app.render(tree, menu, 240, 180)
+    if !(closed.status == app.OK && app.paint_count(closed) == 0):
+        return 6
+    let open_menu = ui.ContextMenu(tree, menu_items)
+    let open_frame = app.render(tree, open_menu, 240, 180)
+    let selection = app.click(open_frame, tree, 12.0, 12.0)
+    guard let selected = selection else:
+        return 7
+    if selected.kind != app.ACTIVATE || selected.action != 7:
+        return 8
+    return 0

@@ -1,0 +1,184 @@
+// Run with bash packages/tetra-ui/tests/check.sh demo.
+module examples.apps.tetragram_core_demo
+
+import lib.engine.geometry as geom
+import lib.engine.render_graph as graph
+import lib.engine.text_metrics as metrics
+import lib.support.text as strings
+import lib.tdlib.json as json
+import lib.tdlib.models as td
+import lib.ui.app as app
+import lib.ui.liquid_glass as glass
+import lib.ui.motion as motion
+import lib.ui.rich_text as rich
+import lib.ui.state as state
+import lib.ui.virtual_list as list
+import lib.ui.widgets as ui
+
+struct Conversation:
+    unread: Int
+
+struct Screen:
+    selected: Conversation?
+
+const MESSAGES: Int = 100000
+
+func unread_count(conversation: Conversation?) -> Int:
+    guard let selected = conversation else:
+        return 0
+    return selected.unread
+
+func messenger(tree: inout ui.Tree, screen: borrow Screen) -> ui.Widget
+uses alloc, io, mem:
+    let avatar = ui.Avatar(tree, "T")
+    let count = unread_count(screen.selected)
+    let unread = "\(count)"
+    let badge = ui.Badge(tree, unread)
+    let sidebar_items = ui.pair(avatar, badge)
+    let sidebar = ui.VStack(tree, sidebar_items, padding: 12.0)
+    let title = ui.Text(tree, "Tetragram")
+    let composer = ui.TextInput(tree, "Message", "", action: 1)
+    let send = ui.Button(tree, "Send", action: 2)
+    let controls = ui.pair(composer, send)
+    let toolbar = ui.HStack(tree, controls)
+    let content = ui.pair(title, toolbar)
+    let conversation = ui.VStack(tree, content, padding: 12.0)
+    return ui.SplitPane(tree, sidebar, conversation, fraction: 0.25)
+
+func ui_and_material() -> Bool
+uses alloc, io, mem:
+    var screen = app.start<Screen>(Screen(selected: Conversation(unread: 4)))
+    var tree = ui.tree()
+    let root = messenger(tree, state.read<Screen>(screen.model))
+    let revision = state.revision<Screen>(screen.model)
+    let frame = app.render(tree, root, 640, 480, revision: revision)
+    let plan = app.render_plan(frame)
+    if frame.status != app.OK || plan.status != graph.OK || app.paint_count(frame) < 8:
+        return false
+    app.presented<Screen>(screen, frame)
+    if app.needs_frame<Screen>(screen, 640, 480):
+        return false
+    state.set<Screen>(screen.model, Screen(selected: none))
+    let shape = glass.rounded_rect(geom.rect(164.0, 398.0, 460.0, 64.0), radius: 20.0)
+    let custom = glass.shaders(composite: "tetragram.composite")
+    let pipeline = glass.build(frame.texture, shape)
+    guard let finish = glass.stage_at(pipeline, pipeline.present - 1) else:
+        return false
+    let shader = glass.shader_for(custom, finish.kind)
+    return app.needs_frame<Screen>(screen, 640, 480) &&
+        pipeline.plan.status == graph.OK &&
+        pipeline.plan.order_count == 6 &&
+        strings.equal(shader, "tetragram.composite")
+
+func conversation_window() -> Bool
+uses alloc, mem:
+    var items = list.new_items(MESSAGES)
+    for i in 0..<MESSAGES:
+        let item = list.Item(key: i as i64, day: i / 300, height: 24 + i % 37)
+        if !list.set_item(items, i, item):
+            return false
+    let messages = list.build(items)
+    let wanted = 86000
+    guard let anchor = list.row_at(messages, wanted) else:
+        return false
+    let scroll = anchor.top + 12i64
+    let visible = list.window(messages, scroll, 600, overscan: 120)
+    if visible.first >= wanted || visible.end <= wanted || visible.end - visible.first >= 40:
+        return false
+    guard let sticky = visible.sticky else:
+        return false
+    if sticky.day != wanted / 300:
+        return false
+    var older = list.new_items(2)
+    list.set_item(older, 0, list.Item(key: -2i64, day: -1, height: 31))
+    list.set_item(older, 1, list.Item(key: -1i64, day: 0, height: 42))
+    var merged = list.new_items(list.count(messages) + list.item_count(older))
+    guard let shifted = list.prepend(messages, older, merged, scroll, 600) else:
+        return false
+    let updated = list.build(merged, header_height: list.header_height(messages))
+    guard let still = list.row_at(updated, wanted + 2) else:
+        return false
+    return list.count(updated) == MESSAGES + 2 &&
+        still.item.key == anchor.item.key &&
+        still.top - shifted == anchor.top - scroll
+
+func select_message() -> Bool
+uses alloc, mem:
+    let text = rich.parse("**Привіт** *світ*")
+    let wrapped = rich.wrap(text, 56)
+    guard let range = rich.drag(wrapped, 40i64, 0i64, 16i64, 16i64) else:
+        return false
+    let selection = rich.clipboard_text(text, range)
+    guard let copied = selection else:
+        return false
+    var boxes = metrics.new_selection(2)
+    let selected = metrics.selection_geometry(wrapped, range.anchor, range.focus, boxes)
+    return wrapped.line_count == 2 &&
+        rich.span_count(text) == 2 &&
+        selected.written == 2 &&
+        strings.equal(copied, "т св")
+
+func interrupt_motion() -> Bool
+uses mem:
+    var spring = motion.spring(0.0, 80.0)
+    for i in 0..<12:
+        motion.step(spring, 1.0 / 240.0)
+    let position = spring.position
+    let velocity = spring.velocity
+    motion.retarget(spring, -10.0)
+    if spring.position != position || spring.velocity != velocity || velocity <= 0.0:
+        return false
+    motion.step(spring, 1.0 / 240.0)
+    if spring.position <= position:
+        return false
+    for j in 0..<240:
+        motion.step(spring, 1.0 / 120.0)
+    return motion.settled(spring)
+
+func tdlib_json() -> Bool
+uses alloc, io, mem:
+    var request = core.make_u8(256)
+    let size = td.get_chat_history(request, -10042i64, limit: 12, extra: 73)
+    if size <= 0:
+        return false
+    let document = json.parse_bytes(request, length: size)
+    guard let parsed = td.decode(document) else:
+        return false
+    let root = json.root(document)
+    let limit = json.field(document, root, "limit")
+    let method = td.kind(document, parsed)
+    if !strings.equal(method, "getChatHistory") || (json.int32(document, limit) ?? 0) != 12:
+        return false
+    let phase = "{\"@type\":\"authorizationStateReady\"}"
+    let update_json = "{\"@type\":\"updateAuthorizationState\",\"@client_id\":5"
+    let response = "\(update_json),\"authorization_state\":\(phase)}"
+    let result = json.parse(response)
+    guard let update = td.decode(result) else:
+        return false
+    let authorized = td.authorization(result, update)
+    guard let auth = authorized else:
+        return false
+    return (update.client_id ?? 0) == 5 && auth.phase == td.AuthorizationPhase.ready
+
+func main() -> Int
+uses alloc, io, mem:
+    if !ui_and_material():
+        print("UI frame or Liquid Glass graph failed\n")
+        return 1
+    if !conversation_window():
+        print("Conversation window or prepend anchor failed\n")
+        return 2
+    if !select_message():
+        print("Cyrillic Markdown selection failed\n")
+        return 3
+    if !interrupt_motion():
+        print("Spring retargeting failed\n")
+        return 4
+    if !tdlib_json():
+        print("TDLib JSON failed\n")
+        return 5
+    let count: Int = MESSAGES
+    let summary = "Tetragram: \(count) messages, Cyrillic selection, springs, glass, and TDLib JSON"
+    print(summary)
+    print("\n")
+    return 0

@@ -1,0 +1,332 @@
+// A host paints the frame in order and feeds input events back to the app.
+module lib.ui.app
+
+import lib.engine.geometry as geom
+import lib.engine.layout_solver as layout
+import lib.engine.render_graph as graph
+import lib.engine.storage as storage
+import lib.engine.target_caps as target
+import lib.support.table as table
+import lib.ui.state as state
+import lib.ui.widgets as ui
+
+pub struct App<T>:
+    pub model: state.State<T>
+    drawn: u64?
+    width: Int
+    height: Int
+
+pub struct Placed:
+    pub widget: ui.Widget
+    pub bounds: geom.Rect
+    pub clip: geom.Rect
+    pub panel: geom.Rect
+
+pub struct Frame:
+    pub status: Int
+    pub texture: target.TextureDesc
+    revision: u64?
+    paint: []i32
+    count: Int
+
+pub struct Event:
+    pub kind: Int
+    pub action: Int
+    pub text: String
+
+struct Work:
+    paint: table.Table
+    seen: []bool
+    items: layout.Items
+    scratch: layout.Scratch
+
+pub const OK: Int = 0
+pub const INVALID_TREE: Int = 1
+pub const INVALID_TARGET: Int = 2
+pub const ACTIVATE: Int = 1
+pub const FOCUS: Int = 2
+pub const EDIT: Int = 3
+pub const DISMISS: Int = 4
+const PAINT_WORDS: Int = 25
+
+pub func start<T>(initial: T) -> App<T>:
+    return App<T>(model: state.state<T>(initial), drawn: none, width: 0, height: 0)
+
+pub func needs_frame<T>(app: borrow App<T>, width: Int, height: Int) -> Bool:
+    guard let drawn = app.drawn else:
+        return true
+    return width != app.width || height != app.height || drawn != state.revision<T>(app.model)
+
+pub func presented<T>(app: inout App<T>, frame: borrow Frame) -> void
+uses mem:
+    if frame.status == OK:
+        app.drawn = frame.revision
+        app.width = frame.texture.width
+        app.height = frame.texture.height
+
+func intersect(a: geom.Rect, b: geom.Rect) -> geom.Rect:
+    let x = geom.max(a.x, b.x)
+    let y = geom.max(a.y, b.y)
+    return geom.rect(
+        x,
+        y,
+        geom.max(0.0, geom.min(a.x + a.width, b.x + b.width) - x),
+        geom.max(0.0, geom.min(a.y + a.height, b.y + b.height) - y)
+    )
+
+func inset(bounds: geom.Rect, padding: f64, title: f64 = 0.0) -> geom.Rect:
+    return geom.rect(
+        bounds.x + padding,
+        bounds.y + padding + title,
+        geom.max(0.0, bounds.width - 2.0 * padding),
+        geom.max(0.0, bounds.height - 2.0 * padding - title)
+    )
+
+func limits(preferred: f64, fixed: Bool = false) -> layout.Limits:
+    if fixed:
+        return layout.Limits(minimum: preferred, preferred: preferred, maximum: preferred)
+    return layout.Limits(minimum: 0.0, preferred: preferred, maximum: geom.max_coordinate())
+
+func write_rect(words: inout []i32, i: Int, bounds: geom.Rect) -> void
+uses mem:
+    storage.write_f64(words, i, bounds.x)
+    storage.write_f64(words, i + 2, bounds.y)
+    storage.write_f64(words, i + 4, bounds.width)
+    storage.write_f64(words, i + 6, bounds.height)
+
+func read_rect(words: borrow []i32, i: Int) -> geom.Rect
+uses mem:
+    return geom.rect(
+        storage.read_f64(words, i),
+        storage.read_f64(words, i + 2),
+        storage.read_f64(words, i + 4),
+        storage.read_f64(words, i + 6)
+    )
+
+pub func paint_count(frame: borrow Frame) -> Int:
+    if frame.status != OK:
+        return 0
+    return frame.count
+
+pub func paint_at(frame: borrow Frame, index: Int) -> Placed?
+uses mem:
+    if index < 0 || index >= paint_count(frame):
+        return none
+    return record_at(frame.paint, index)
+
+func record_at(words: borrow []i32, index: Int) -> Placed
+uses mem:
+    let i = index * PAINT_WORDS
+    return Placed(
+        widget: words[i],
+        bounds: read_rect(words, i + 1),
+        clip: read_rect(words, i + 9),
+        panel: read_rect(words, i + 17),
+    )
+
+func rows(work: inout Work, tree: borrow ui.Tree, node: borrow ui.Node, bounds: geom.Rect) -> Bool
+uses mem:
+    let horizontal = node.kind == ui.HSTACK || node.kind == ui.SPLIT_PANE
+    let split = node.kind == ui.SPLIT_PANE
+    var axis = layout.VERTICAL
+    if horizontal:
+        axis = layout.HORIZONTAL
+    let available = geom.max(0.0, bounds.width - node.gap)
+    for i in node.start..<node.start + node.count:
+        let child = ui.node_at(tree, ui.child_at(tree, i))
+        var main = child.height
+        var cross = child.width
+        var weight = 0
+        if horizontal:
+            main = child.width
+            cross = child.height
+        let grows = child.kind == ui.SCROLL_VIEW ||
+            child.kind == ui.TEXT_INPUT ||
+            child.kind == ui.SPLIT_PANE
+        if split:
+            main = available * node.parameter
+            if i != node.start:
+                main = available - main
+        else if grows:
+            weight = 1
+        let constraints = layout.Constraints(
+            main: limits(main, fixed: split),
+            cross: limits(cross),
+            grow: weight,
+            shrink: 1,
+            align: layout.STRETCH,
+        )
+        if !layout.set_item(work.items, i, constraints):
+            return false
+    var box = layout.Box(
+        bounds: bounds,
+        padding: layout.Insets(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
+        axis: axis,
+        gap: node.gap,
+        justify: layout.START,
+        dirty: true,
+    )
+    let result = layout.solve(box, work.items, node.start, node.count, work.scratch)
+    return result.status == layout.OK
+
+func place(
+    work: inout Work,
+    tree: borrow ui.Tree,
+    id: ui.Widget,
+    bounds: geom.Rect,
+    clip: geom.Rect,
+    depth: Int
+) -> Bool
+uses alloc, mem:
+    if id < 0 || id >= ui.count(tree) || depth > 128 || work.seen[id]:
+        return false
+    work.seen[id] = true
+    let node = ui.node_at(tree, id)
+    if !node.enabled && (node.kind == ui.MODAL || node.kind == ui.CONTEXT_MENU):
+        return true
+    var visible = intersect(clip, bounds)
+    var panel = bounds
+    if node.kind == ui.MODAL:
+        let width = geom.min(bounds.width, node.width)
+        let height = geom.min(bounds.height, node.height)
+        panel = geom.rect(
+            bounds.x + (bounds.width - width) / 2.0,
+            bounds.y + (bounds.height - height) / 2.0,
+            width,
+            height
+        )
+    let record = table.append(work.paint)
+    if record < 0:
+        return false
+    work.paint.words[record] = id
+    write_rect(work.paint.words, record + 1, bounds)
+    write_rect(work.paint.words, record + 9, visible)
+    write_rect(work.paint.words, record + 17, panel)
+    if node.count == 0:
+        return true
+    var content = inset(bounds, node.padding)
+    if node.kind == ui.MODAL:
+        content = inset(panel, node.padding, title: 32.0)
+        visible = intersect(visible, panel)
+    if node.kind == ui.SCROLL_VIEW:
+        let child = ui.node_at(tree, ui.child_at(tree, node.start))
+        let content_height = geom.max(content.height, child.height)
+        let offset = geom.min(node.parameter, content_height - content.height)
+        content = geom.rect(content.x, content.y - offset, content.width, content_height)
+    let stack = node.kind == ui.VSTACK ||
+        node.kind == ui.HSTACK ||
+        node.kind == ui.SPLIT_PANE ||
+        node.kind == ui.CONTEXT_MENU
+    if stack && !rows(work, tree, node, content):
+        return false
+    for i in node.start..<node.start + node.count:
+        var child_bounds = content
+        if stack:
+            child_bounds = layout.rect_at(work.items, i)
+        if !place(work, tree, ui.child_at(tree, i), child_bounds, visible, depth + 1):
+            return false
+    return true
+
+pub func render(
+    tree: borrow ui.Tree,
+    root: ui.Widget,
+    width: Int,
+    height: Int,
+    revision: u64? = none
+) -> Frame
+uses alloc, mem:
+    let count = ui.count(tree)
+    var widest = 0
+    for i in 0..<count:
+        let node = ui.node_at(tree, i)
+        if node.count > widest:
+            widest = node.count
+    var work = Work(
+        paint: table.table(PAINT_WORDS, capacity: count),
+        seen: core.make_bool(count),
+        items: layout.new_items(ui.child_count(tree)),
+        scratch: layout.new_scratch(widest),
+    )
+    let bounds = geom.rect(0.0, 0.0, width as f64, height as f64)
+    var status = OK
+    let texture = target.TextureDesc(
+        width: width,
+        height: height,
+        samples: 1,
+        format: target.RGBA8,
+        usage: target.COLOR | target.SAMPLE | target.BACKDROP,
+    )
+    if !target.valid_texture(texture):
+        status = INVALID_TARGET
+    else if !place(work, tree, root, bounds, bounds, 0):
+        status = INVALID_TREE
+    return Frame(
+        status: status,
+        texture: texture,
+        paint: work.paint.words,
+        count: work.paint.count,
+        revision: revision,
+    )
+
+pub func render_plan(frame: borrow Frame) -> graph.Plan
+uses alloc, mem:
+    var resources = graph.new_resources(1)
+    var accesses = graph.new_accesses(1)
+    if frame.status == OK:
+        graph.set_resource(resources, 0, frame.texture, false)
+        let draw = graph.Access(pass_id: 0, resource_id: 0, kind: graph.WRITE_COLOR)
+        graph.set_access(accesses, 0, draw)
+    return graph.compile(1, resources, accesses, 0)
+
+func contains(bounds: geom.Rect, x: f64, y: f64) -> Bool:
+    return x >= bounds.x &&
+        x < bounds.x + bounds.width &&
+        y >= bounds.y &&
+        y < bounds.y + bounds.height
+
+pub func click(frame: borrow Frame, tree: borrow ui.Tree, x: f64, y: f64) -> Event?
+uses alloc, mem:
+    if frame.status != OK:
+        return none
+    var i = paint_count(frame)
+    while i > 0:
+        i -= 1
+        let placed = record_at(frame.paint, i)
+        let node = ui.node_at(tree, placed.widget)
+        let inside = contains(placed.clip, x, y)
+        if node.kind == ui.MODAL:
+            if inside && !contains(placed.panel, x, y) && node.action > 0:
+                return Event(kind: DISMISS, action: node.action, text: core.string_copy(""))
+            return none
+        if inside && (node.kind == ui.BUTTON || node.kind == ui.TEXT_INPUT):
+            if !node.enabled || node.action <= 0:
+                return none
+            var kind = ACTIVATE
+            if node.kind == ui.TEXT_INPUT:
+                kind = FOCUS
+            return Event(kind: kind, action: node.action, text: core.string_copy(""))
+        if inside && node.kind == ui.CONTEXT_MENU:
+            return none
+    return none
+
+// The host supplies the entire edited value, for example after an IME commit.
+pub func edit(
+    frame: borrow Frame,
+    tree: borrow ui.Tree,
+    action: Int,
+    value: borrow String
+) -> Event?
+uses alloc, mem:
+    if frame.status != OK || action <= 0:
+        return none
+    var i = paint_count(frame)
+    while i > 0:
+        i -= 1
+        let shown = record_at(frame.paint, i)
+        let node = ui.node_at(tree, shown.widget)
+        if node.kind == ui.MODAL:
+            return none
+        let visible = shown.clip.width > 0.0 && shown.clip.height > 0.0
+        if node.kind == ui.TEXT_INPUT && node.enabled && node.action == action && visible:
+            return Event(kind: EDIT, action: action, text: core.string_copy(value))
+    return none
