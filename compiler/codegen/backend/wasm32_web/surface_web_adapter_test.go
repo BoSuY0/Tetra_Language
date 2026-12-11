@@ -72,17 +72,21 @@ func TestWebSurfaceRenderGraphAdapter(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	pollSource := filepath.Join(root, "poll.t4")
-	if err := os.WriteFile(pollSource, []byte(webPollApp), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pollOptions := compiler.BuildOptions{
+	extraOptions := compiler.BuildOptions{
 		Jobs: 1, DependencyRoots: []compiler.ModuleRoot{{Root: surface}},
 	}
-	if _, err := compiler.BuildFileWithStatsOpt(
-		pollSource, filepath.Join(root, "poll.wasm"), "wasm32-web", pollOptions,
-	); err != nil {
-		t.Fatal(err)
+	for _, fixture := range []struct{ name, source string }{
+		{"poll", webPollApp}, {"atlas", webAtlasApp},
+	} {
+		input := filepath.Join(root, fixture.name+".t4")
+		if err := os.WriteFile(input, []byte(fixture.source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := compiler.BuildFileWithStatsOpt(
+			input, filepath.Join(root, fixture.name+".wasm"), "wasm32-web", extraOptions,
+		); err != nil {
+			t.Fatal(err)
+		}
 	}
 	page := filepath.Join(root, "index.html")
 	if err := os.WriteFile(page, []byte(webAdapterPage), 0o600); err != nil {
@@ -143,11 +147,127 @@ uses alloc, io, link, mem:
     return web.action(req, 2)
 `
 
+const webAtlasApp = `module atlas
+
+import lib.engine.render_graph as graph
+import lib.engine.target_caps as target
+import lib.platform.web.font as font
+import lib.platform.web.host as web
+
+var window_id: Int = 0
+var graph_id: Int = 0
+var atlas_id: Int = 0
+
+@shader(vertex)
+func screen(@builtin(vertex_index) vertex: u32) -> vec4:
+    if vertex == 0u32:
+        return vec4(-1, -1, 0, 1)
+    if vertex == 1u32:
+        return vec4(3, -1, 0, 1)
+    return vec4(-1, 3, 0, 1)
+
+@shader(fragment)
+func paint(
+    @builtin(frag_coord) pixel: vec4,
+    @binding(0, 0) glyphs: texture2d,
+    @binding(0, 1) filter: sampler
+) -> vec4:
+    let alpha = sample(glyphs, filter, pixel.xy / vec2(32)).a
+    return vec4(alpha, alpha, alpha, 1)
+
+func install(req: inout []i32) -> Bool
+uses alloc, io, link, mem:
+    var textures = graph.new_resources(2)
+    var edges = graph.new_accesses(2)
+    let tex = target.TextureDesc(width: 32, height: 32, samples: 1,
+        format: target.RGBA8, usage: target.SAMPLE)
+    let out = target.TextureDesc(width: 32, height: 32, samples: 1,
+        format: target.RGBA8, usage: target.COLOR)
+    graph.set_resource(textures, 0, tex, true)
+    graph.set_resource(textures, 1, out, false)
+    graph.set_access(edges, 0, graph.Access(pass_id: 0, resource_id: 0, kind: graph.READ_SAMPLE))
+    graph.set_access(edges, 1, graph.Access(pass_id: 0, resource_id: 1, kind: graph.WRITE_COLOR))
+    let plan = graph.compile(1, textures, edges, 1)
+    let bindings = core.make_i32(2)
+    let packet = graph.host_packet(plan, textures, edges, bindings, 1)
+    req[0] = web.GRAPH
+    req[1] = window_id
+    req[2] = 32768
+    graph_id = web.input_words(req, 3, packet)
+    if graph_id <= 0:
+        return false
+    req[1] = graph_id
+    if web.shader(req, 0, web.VERTEX, "atlas.screen") != web.OK ||
+       web.shader(req, 0, web.FRAGMENT, "atlas.paint") != web.OK:
+        return false
+    req[0] = web.SEAL
+    return web.action(req, 2) == web.OK
+
+func shape(req: inout []i32) -> Bool
+uses alloc, io, link, mem:
+    req[0] = web.ATLAS
+    req[1] = graph_id
+    req[2] = 0
+    req[3] = 16
+    atlas_id = web.action(req, 4)
+    if atlas_id <= 0:
+        return false
+    req[0] = web.FONT
+    req[1] = atlas_id
+    req[2] = 0
+    req[3] = 16
+    let face = web.input_text(req, 4, font.common())
+    if face < 0:
+        return false
+    req[0] = web.SHAPE
+    req[2] = face
+    req[3] = 1
+    let sample = "Ж"
+    var glyphs = core.make_i32(web.GLYPH_WORDS)
+    unsafe:
+        let count = web.dispatch(
+            req.ptr as *const i32, 4, sample.ptr as *const u8, sample.len,
+            glyphs.ptr as *mut u8, glyphs.len * 4
+        )
+        return count == 1 && glyphs[0] > 0 && glyphs[2] > 0 && glyphs[8] > 0
+
+func draw(req: inout []i32, submit: Bool) -> Bool
+uses io, link, mem:
+    req[0] = web.BEGIN
+    req[1] = graph_id
+    if web.action(req, 2) != web.OK:
+        return false
+    req[0] = web.FLUSH
+    req[1] = atlas_id
+    if web.action(req, 2) != web.OK:
+        return false
+    req[0] = web.CANCEL
+    if submit:
+        req[0] = web.SUBMIT
+    req[1] = graph_id
+    return web.action(req, 2) == web.OK
+
+func main() -> Int
+uses alloc, io, link, mem, surface:
+    var req = core.make_i32(web.REQUEST_WORDS)
+    if window_id <= 0:
+        window_id = web.open(req, 32, 32, "Cyrillic atlas test")
+        if window_id <= 0 || !font.available() || !install(req) || !shape(req):
+            return 1
+        if !draw(req, false):
+            return 2
+    if !draw(req, true):
+        return 3
+    return 0
+`
+
 const webAdapterPage = `<!doctype html>
 <meta charset="utf-8">
 <pre id="result">startup</pre>
 <script type="module">
-import { instantiateTetra, readTetraWGSL, runTetra } from "./smoke.mjs";
+import { instantiateTetra, readTetraWGSL } from "./smoke.mjs";
+import { instantiateTetra as instantiateAtlas } from "./atlas.mjs";
+import { runTetra } from "./poll.mjs";
 const result = document.querySelector("#result");
 const assert = (condition, text) => { if (!condition) throw new Error(text); };
 const requireImports = module => {
@@ -216,6 +336,7 @@ function input(canvas) {
   pointer("pointerup", 0, 5);
   canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: 2, cancelable: true }));
   canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Ж", code: "Semicolon" }));
+  canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "м", code: "KeyV", ctrlKey: true }));
 }
 async function run(backend, enableWebGPU, enableWebGL2) {
   result.textContent = backend;
@@ -254,7 +375,7 @@ async function run(backend, enableWebGPU, enableWebGL2) {
                 input(canvas);
                 sentInput = true;
               }
-              if (sentInput && !captured && app.web_adapter_observed() === 31) {
+              if (sentInput && !captured && app.web_adapter_observed() === 63) {
                 captured = true;
                 assert(canvas.width === 24 && canvas.height === 16, "resized HiDPI extent");
                 const pixel = (await snapshot(canvas, backend))(1, 2);
@@ -285,6 +406,43 @@ async function run(backend, enableWebGPU, enableWebGL2) {
     canvas.remove();
   }
 }
+async function atlas() {
+  result.textContent = "atlas";
+  const canvas = document.createElement("canvas");
+  canvas.style.cssText = "width:32px;height:32px;display:block";
+  document.body.appendChild(canvas);
+  let loaded, captured = false;
+  try {
+    await new Promise(async (resolve, reject) => {
+      try {
+        loaded = await instantiateAtlas("./atlas.wasm", null, null, null, null, {
+          canvas, onDiagnostic: text => reject(new Error(text)),
+          async onFrame(status) {
+            if (captured) return;
+            captured = true;
+            try {
+              assert(status === 0, "atlas frame status " + status);
+              const pixels = await snapshot(canvas, 1);
+              let lit = 0;
+              for (let y = 0; y < 32; y++) {
+                for (let x = 0; x < 16; x++) lit += Number(pixels(x, y)[0] > 0);
+              }
+              assert(lit >= 20, "Cyrillic atlas contains no coverage after cancel");
+              resolve();
+            } catch (error) {
+              reject(error);
+            }
+          },
+        });
+        const status = loaded.instance.exports.tetra_main();
+        assert(status === 0, "atlas setup status " + status);
+      } catch (error) { reject(error); }
+    });
+  } finally {
+    loaded?.surfaceWeb.dispose();
+    canvas.remove();
+  }
+}
 try {
   Object.defineProperty(window, "devicePixelRatio", { value: 2 });
   await run(1, true, true);
@@ -295,6 +453,7 @@ try {
     surfaceWeb: { enableWebGPU: false, enableWebGL2: false },
   });
   assert(polled === 0, "poll loop status " + polled);
+  await atlas();
   result.textContent = "exit:0";
 } catch (error) {
   result.textContent = "error:" + result.textContent + ": " + error.message;

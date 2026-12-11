@@ -9,9 +9,12 @@ var presentSource string
 //go:embed render_graph.js
 var graphSource string
 
+//go:embed atlas.js
+var atlasSource string
+
 //go:embed host.js
 var hostSource string
 
 func BridgeSource() string {
-	return presentSource + "\n" + graphSource + "\n" + hostSource
+	return presentSource + "\n" + graphSource + "\n" + atlasSource + "\n" + hostSource
 }

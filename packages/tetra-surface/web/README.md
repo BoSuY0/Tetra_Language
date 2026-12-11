@@ -52,6 +52,7 @@ fields, payload size, and monotonic ns (two words). If the buffer is too small,
   A button event contains the shared button code, press state, x, and y in the same units.
 - Wheel events use 1/256 of a CSS pixel. Key events carry a keysym, press state, and
   modifiers. The payload carries the DOM physical key name. Text and IME events use UTF-8.
+  Editing shortcuts and Ctrl+Q also carry the shared scan code on non-Latin layouts.
 - *COPY* and *PASTE* use the browser clipboard. Paste and transfer failures arrive as
   events. Browser permission rules still apply. Native browser paste also queues an event.
 
@@ -73,6 +74,10 @@ Pass word counts include the operation and handle.
 | *UPLOAD* | Resource, x, y, width, height, format, stride | Top-down texture pixels |
 | *DATA* | Pass, binding | Buffer bytes, or push bytes if binding is -1 |
 | *VERTICES* | Pass | Vertex bytes |
+| *ATLAS* | Imported RGBA8 resource, glyph capacity | None |
+| *FONT* | Face zero, pixel size | Built-in font name |
+| *SHAPE* | Font handle, text direction | UTF-8 text; output is the shared glyph record |
+| *FLUSH* | — | None; queue the atlas upload in the current frame |
 | *PRESENT_LINEAR* | Width, height, format, stride | Top-down RGBA8 or BGRA8 pixels |
 
 Call *SEAL* after configuring the passes. Each frame starts with *BEGIN*. Upload
@@ -96,6 +101,11 @@ buffer on the GPU as the graph needs it. Standalone storage buffers can use any
 RenderIR buffer type. Passes produce one color output; only single-sample
 targets can be read or presented.
 
+Use *lib.platform.web.font.available()* to include the verified Surface text
+sidecar. *font.common()* selects its built-in font. *SHAPE* preserves HarfBuzz
+clusters and writes FreeType coverage into the atlas. If a frame is canceled,
+the next *FLUSH* can upload its glyphs again.
+
 If WebGPU is unavailable, *PRESENT_LINEAR* shows the app's CPU framebuffer through
 WebGL2 or Canvas2D. Custom graph passes require WebGPU. The app can select its
 existing CPU renderer from runtime *TargetCaps*. The host also accepts a linear
@@ -111,6 +121,7 @@ go test -p 2 ./compiler/codegen/wgsl ./compiler/codegen/backend/wasm32_web \
 
 The browser check needs Chromium, Node, and a WebGPU adapter. It verifies the
 import allowlist, shader bundle, graph pixels, both fallback modes, HiDPI resize,
-pointer drag and click, wheel input, and Cyrillic text and clipboard callbacks.
+pointer drag, wheel input, Cyrillic shortcuts and clipboard callbacks, the frame
+poll, and the glyph atlas after a canceled frame.
 On Linux systems with multiple drivers, select a Vulkan driver that supports
 headless Chromium if the default adapter cannot create a swapchain.

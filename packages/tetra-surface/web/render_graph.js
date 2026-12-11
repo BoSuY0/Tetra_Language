@@ -478,7 +478,7 @@ class WebSurfaceRenderGraph {
 
   begin() {
     webSurfaceCheck(this.sealed && !this.failed && !this.frame, "graph frame state");
-    this.frame = { uploads: [], writes: [], vertices: new Map(), bytes: 0 };
+    this.frame = { uploads: [], writes: [], vertices: new Map(), atlases: new Map(), bytes: 0 };
   }
 
   reserveFrameBytes(bytes) {
@@ -543,6 +543,7 @@ class WebSurfaceRenderGraph {
       const encoder = device.createCommandEncoder();
       this.encode(encoder, vertexBuffers);
       device.queue.submit([encoder.finish()]);
+      for (const [atlas, count] of frame.atlases) atlas.committed(count);
       this.submissions++;
     } finally {
       this.frame = null;

@@ -224,6 +224,8 @@ uses alloc, io, link, mem:
             observed |= 8
         if event[0] == web.CLIPBOARD_EVENT && event[5] == 2 && event[8] & 0xffff == 0x96d0:
             observed |= 16
+        if event[0] == web.KEY_EVENT && event[1] == 47 && event[3] == 1 && event[4] == 2:
+            observed |= 32
 
 @export("web_adapter_observed")
 func event_bits() -> Int:

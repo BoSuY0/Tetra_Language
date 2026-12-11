@@ -4,13 +4,17 @@ const webSurfaceStatus = Object.freeze({
 const webSurfaceOps = new Map([
   [1, 4], [2, 2], [3, 2], [4, 3], [5, 2], [6, 3], [7, 2], [8, 2], [9, 9],
   [16, 3], [17, 5], [18, 8], [19, 5], [20, 4], [21, 4], [22, 2], [23, 2],
-  [24, 9], [25, 4], [26, 3], [27, 2], [28, 2], [30, 2], [36, 6],
+  [24, 9], [25, 4], [26, 3], [27, 2], [28, 2], [30, 2],
+  [32, 4], [33, 4], [34, 4], [35, 2], [36, 6],
 ]);
 const webSurfaceNames = ["", "WebGPU", "WebGL2", "Canvas2D"];
 const webSurfaceUTF8 = new TextEncoder();
 const webSurfaceDecode = new TextDecoder("utf-8", { fatal: true });
 const webSurfaceEventBytes = 256 * 1024;
 const webSurfaceButtonCodes = [272, 274, 273, 275, 276];
+const webSurfaceShortcutScans = new Map([
+  ["KeyA", 30], ["KeyC", 46], ["KeyV", 47], ["KeyX", 45], ["KeyQ", 16],
+]);
 const webSurfaceInfoWords = 16;
 const webSurfaceTelemetryWords = 19;
 const webSurfaceCursors = [
@@ -60,7 +64,8 @@ function webSurfaceKey(window, event, pressed, editable) {
   const key = event.key || "", text = [...key].length === 1;
   const code = text ? key.codePointAt(0) : webSurfaceKeySyms.get(key) || 0;
   const sym = text && code > 255 ? code | 0x01000000 : code;
-  window.event(7, [0, sym, pressed ? event.repeat ? 2 : 1 : 0, webSurfaceMods(event)],
+  const scan = webSurfaceShortcutScans.get(event.code) || 0;
+  window.event(7, [scan, sym, pressed ? event.repeat ? 2 : 1 : 0, webSurfaceMods(event)],
     event.code || "");
   if (pressed && text && !editable && !event.isComposing &&
       (!(event.ctrlKey || event.metaKey) || event.getModifierState?.("AltGraph"))) {
@@ -171,7 +176,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     }
   }
   const { ok, retry, closed, invalid, limit, unavailable, deviceError } = webSurfaceStatus;
-  const windows = new Map(), graphs = new Map();
+  const windows = new Map(), graphs = new Map(), atlases = new Map();
   const lifecycle = new AbortController();
   let next = 1, frame = 0, previous = 0, elapsed = 0, now = 0n, stopped = false;
   let waiting = null;
@@ -335,8 +340,14 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
   }
 
   function closeGraph(handle, graph) {
+    for (const [id, atlas] of atlases) if (atlas.graph === graph) closeAtlas(id, atlas);
     graph.close();
     graphs.delete(handle);
+  }
+
+  function closeAtlas(handle, atlas) {
+    atlas.close();
+    atlases.delete(handle);
   }
 
   function closeWindow(handle, window) {
@@ -477,7 +488,30 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
       closeGraph(handle, graphs.get(handle));
       return ok;
     }
+    if (op === 2 && atlases.has(handle)) {
+      closeAtlas(handle, atlases.get(handle));
+      return ok;
+    }
     if (op >= 17 && op <= 30) return graphCommand(op, words, input, output);
+    if (op === 32) {
+      if (!options.textRuntime) return unavailable;
+      const graph = graphs.get(handle);
+      if (!graph || graph.failed) return invalid;
+      if (atlases.size >= 128) return limit;
+      const atlas = new WebSurfaceTextAtlas(
+        graph, words[2], words[3], options.textRuntime, options.textMemoryLimit,
+      );
+      const id = next++;
+      atlases.set(id, atlas);
+      return id;
+    }
+    if (op >= 33 && op <= 35) {
+      const atlas = atlases.get(handle);
+      if (!atlas || atlas.graph.failed) return invalid;
+      if (op === 33) return atlas.font(words[2], words[3], input);
+      if (op === 34) return atlas.shape(words[2], words[3], input, output);
+      return atlas.flush();
+    }
     const window = windows.get(handle);
     if (!window) return invalid;
     if (window.closed && op !== 2 && op !== 3 && op !== 5) return closed;
