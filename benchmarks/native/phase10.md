@@ -1,8 +1,8 @@
 # Phase 10 verification
 
 The latest native matrix met the peak RSS target on all three workloads.
-Matrix and ECS beat all three CPU references. JSON beat Clang `-O3`.
-SipHash, JSON, and sort still trail at least one reference.
+Matrix and ECS beat all three CPU references. JSON beat Clang `-O3`, and
+SipHash beat Rust `-O`. The CPU gate remains open for JSON, sort, and SipHash.
 
 ## Native matrix
 
@@ -49,8 +49,11 @@ The Wayland example presented through the Vulkan swapchain under
 memory and peak RSS stayed flat at all ten samples. The dynamic library TLS
 test and all 70 Linux x64 smoke cases passed.
 
-The 2026-12-11 rerun held RSS at 87,796 KiB and peak RSS at 111,364 KiB
-at all ten frame samples. The JSON and HTTP checks also rejected invalid input.
+The latest run held RSS at 89,824 KiB and peak RSS at 112,788 KiB at all ten
+frame samples. The host lacked Vulkan headers, so the test used a private
+copy of the headers through `CPATH`. The JSON and HTTP checks also rejected
+invalid input. Preflight, 25 Go packages, and eight selected driver tests
+passed with the latest compiler.
 
 The stale local `scripts/release/v1_0/__pycache__` directory blocks preflight's
 release structure check. A view of the tracked release files excludes it.
@@ -120,7 +123,7 @@ rose 8.4%, from 3.780 to 3.488 CPU seconds per sample. Sort throughput rose
 1.6%, from 3.610 to 3.554 CPU seconds per sample with 900 repeats. All
 paired samples ran on CPU 2 and produced matching digests for their case.
 
-### Latest full matrix
+### Full matrix after scan loop rotation
 
 The 2026-12-11 run used compiler commit `4e4dfbbf3` and the same Clang and
 Rust versions as the initial run. All four builds ran on CPU 2.
@@ -153,3 +156,53 @@ relative to each comparison.
 | Scoped Island HTTP | 0.99 | 2.57 | 61.5% |
 
 Median HTTP p99 latency was 67.2 µs for Tetra and 41.3 µs for Rust.
+
+## Bounded collection updates and tail recursion
+
+Native `-O3` can run several consecutive collection updates after it
+checks the accumulator and the remaining length. Each update still
+tests its term. The original path handles the end of the collection
+and values outside the fast path's range.
+
+A self call that only forwards its `inout` results can reuse its private
+frame. The regression verified 1,000,001 updates with the recursive
+arguments exchanged on each iteration.
+
+In three paired samples on CPU 2, JSON throughput rose 8.7% over
+`14da15d26`, from 3.511 to 3.231 CPU seconds at 96,000 repeats. Sort
+throughput rose 0.9%, from 3.572 to 3.542 CPU seconds at 900 repeats.
+All paired digests matched.
+
+### Latest full matrix
+
+The 2026-12-11 run used compiler commit `9176b7cfc`, Clang `23.1.4`,
+and Rust `1.97.1`. All four builds ran on CPU 2.
+
+```sh
+taskset --cpu-list 2 python3 benchmarks/native/run.py --cpu native \
+    --json .cache/phase10-final-bench.json
+```
+
+All 108 samples produced matching results for their case. The shortest
+sample took 2.052615 CPU seconds. The table gives median Tetra throughput
+relative to each comparison.
+
+| Case | Clang `-O2` | Clang `-O3` | Rust `-O` |
+| --- | ---: | ---: | ---: |
+| `matrix` | 183.67% | 174.47% | 175.48% |
+| `ecs` | 611.79% | 614.58% | 614.65% |
+| `siphash` | 95.95% | 96.20% | 100.32% |
+| `json` | 95.99% | 114.71% | 76.77% |
+| `sort` | 84.12% | 83.26% | 84.36% |
+| `hash_table` | 77.47% | 76.37% | 79.12% |
+| `echo` | 95.43% | 96.26% | 96.34% |
+| `island_http` | 69.47% | 74.02% | 61.10% |
+| `async_tasks` | 1.21% | 1.24% | 46.87% |
+
+| Workload | Tetra peak RSS (MiB) | Rust peak RSS (MiB) | Reduction |
+| --- | ---: | ---: | ---: |
+| 100,000 async tasks | 13.94 | 40.76 | 65.8% |
+| 1,000,000 ECS entities | 18.98 | 32.88 | 42.3% |
+| Scoped Island HTTP | 0.99 | 2.58 | 61.7% |
+
+Median HTTP p99 latency was 28.0 µs for Tetra and 20.5 µs for Rust.
