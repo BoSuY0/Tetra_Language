@@ -1,0 +1,187 @@
+package wasm32_web_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	compiler "tetra_language/compiler"
+)
+
+func TestStudioUsesBrowserHost(t *testing.T) {
+	repo := findRealWebGPURepoRoot(t)
+	root := t.TempDir()
+	source := filepath.Join(repo, "examples", "apps", "tetra_studio", "main.t4")
+	options := compiler.BuildOptions{
+		Jobs: 1,
+		DependencyRoots: []compiler.ModuleRoot{
+			{Root: filepath.Join(repo, "packages", "tetra-surface")},
+			{Root: filepath.Join(repo, "packages", "tetra-ui")},
+			{Root: repo},
+		},
+	}
+	if _, err := compiler.BuildFileWithStatsOpt(
+		source, filepath.Join(root, "studio.wasm"), "wasm32-web", options,
+	); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(root, "index.html")
+	if err := os.WriteFile(page, []byte(studioWebPage), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := runSurfaceWebPage(t, root); got != "exit:0" {
+		t.Fatalf("Studio browser integration: %s", got)
+	}
+}
+
+const studioWebPage = `<!doctype html>
+<meta charset="utf-8">
+<pre id="result">startup</pre>
+<script type="module">
+import { readTetraWGSL, runTetra } from "./studio.mjs";
+const result = document.querySelector("#result");
+const assert = (condition, text) => { if (!condition) throw Error(text); };
+const canvas = () => document.querySelector("[data-tetra-surface-web-window]");
+const editor = () => document.querySelector("textarea");
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+async function waitFor(check, error) {
+  for (let i = 0; i < 60; i++) {
+    if (check()) return;
+    await frame();
+  }
+  throw Error(error);
+}
+function click(x, y) {
+  const target = canvas(), rect = target.getBoundingClientRect();
+  for (const [type, buttons] of [["pointerdown", 1], ["pointerup", 0]]) {
+    target.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, button: 0, buttons, clientX: rect.left + x, clientY: rect.top + y,
+    }));
+  }
+}
+function key(key, code, ctrlKey = false, target = editor()) {
+  return target.dispatchEvent(new KeyboardEvent("keydown", {
+    key, code, ctrlKey, bubbles: true, cancelable: true,
+  }));
+}
+
+function installReadback() {
+  const configure = GPUCanvasContext.prototype.configure;
+  const getTexture = GPUCanvasContext.prototype.getCurrentTexture;
+  const submit = GPUQueue.prototype.submit;
+  let device, texture, read;
+  GPUCanvasContext.prototype.configure = function(desc) {
+    device = desc.device;
+    const usage = (desc.usage || GPUTextureUsage.RENDER_ATTACHMENT) | GPUTextureUsage.COPY_SRC;
+    return configure.call(this, { ...desc, usage });
+  };
+  GPUCanvasContext.prototype.getCurrentTexture = function() {
+    return texture = getTexture.call(this);
+  };
+  GPUQueue.prototype.submit = function(commands) {
+    submit.call(this, commands);
+    if (!read || !texture) return;
+    const { resolve, reject } = read;
+    read = null;
+    const { width, height, format } = texture;
+    const stride = Math.ceil(width * 4 / 256) * 256;
+    const buffer = device.createBuffer({
+      size: stride * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    const encoder = device.createCommandEncoder();
+    encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: stride }, [width, height]);
+    submit.call(this, [encoder.finish()]);
+    buffer.mapAsync(GPUMapMode.READ).then(() => {
+      const bytes = new Uint8Array(buffer.getMappedRange()).slice();
+      const bgra = format.startsWith("bgra");
+      resolve((x, y) => {
+        const at = Math.floor(y * height / 584) * stride + Math.floor(x * width / 920) * 4;
+        return [bytes[at + (bgra ? 2 : 0)], bytes[at + 1],
+          bytes[at + (bgra ? 0 : 2)], bytes[at + 3]].join();
+      });
+    }, reject).finally(() => buffer.destroy());
+  };
+  return () => new Promise((resolve, reject) => { read = { resolve, reject }; });
+}
+
+try {
+  const capture = installReadback();
+  const url = new URL("./studio.wasm", location.href);
+  const module = await WebAssembly.compile(await (await fetch(url)).arrayBuffer());
+  const allowed = new Set([
+    "tetra_web_v0.4.0.console_log", "tetra_web_v0.4.0.panic", "tetra.runtime.scalar_trap_v1",
+    "tetra_surface_runtime_v2.__tetra_surface_v2_text_capabilities",
+    "tetra_surface_web_v1.tetra_surface_web", "tetra_surface_web_v1.tetra_surface_web_poll_frame",
+  ]);
+  for (const entry of WebAssembly.Module.imports(module)) {
+    assert(entry.kind === "function" && allowed.delete(entry.module + "." + entry.name),
+      "unexpected import " + entry.name);
+  }
+  assert(!allowed.size && readTetraWGSL(module).length === 8, "missing Studio imports or shaders");
+  let copied, clipboardReads = 0;
+  const done = runTetra(url, { surfaceWeb: {
+    onDiagnostic: text => { result.textContent = "error: " + text; },
+    clipboard: {
+      writeText: async text => { copied = text; },
+      readText: async () => { clipboardReads++; return "unexpected second transfer"; },
+    },
+  } });
+  done.then(status => {
+    if (status !== 0) result.textContent = "error: Studio exited with status " + status;
+  }, error => { result.textContent = "error: " + error.stack; });
+  const pixels = await capture();
+  assert(pixels(910, 566) === "19,21,32,255", "Studio background " + pixels(910, 566));
+  const indicator = pixels(75, 126);
+  assert(indicator !== pixels(220, 126), "initial tab has no indicator");
+
+  click(700, 296);
+  await waitFor(() => !editor().hidden && editor().value.startsWith("Привіт"), "editor not ready");
+  key("ф", "KeyA", true);
+  await waitFor(() => editor().selectionStart === 0 &&
+    editor().selectionEnd === editor().value.length, "editor selection not synchronized");
+  key("м", "KeyV", true);
+  const transfer = new DataTransfer();
+  transfer.setData("text/plain", "ЖЯ");
+  editor().dispatchEvent(new ClipboardEvent("paste", {
+    clipboardData: transfer, bubbles: true, cancelable: true,
+  }));
+  await waitFor(() => editor().value === "ЖЯ", "Cyrillic browser paste did not reach Studio");
+  key("ArrowLeft", "ArrowLeft");
+  await waitFor(() => editor().selectionStart === 1, "UTF-8 caret not mapped to the textarea");
+  key("End", "End");
+  await waitFor(() => editor().selectionStart === 2, "caret did not return to the end");
+  assert(!key("Backspace", "Backspace"), "physical delete did not cancel the textarea default");
+  await waitFor(() => editor().value === "Ж", "physical delete changed the wrong text");
+
+  for (const [type, data] of [
+    ["compositionstart", ""], ["compositionupdate", "ї"], ["compositionend", "ї"],
+  ]) {
+    editor().dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
+  }
+  await waitFor(() => editor().value === "Жї", "Cyrillic composition did not commit once");
+  editor().dispatchEvent(new InputEvent("beforeinput", {
+    inputType: "deleteContentBackward", bubbles: true, cancelable: true,
+  }));
+  await waitFor(() => editor().value === "Ж", "virtual delete did not remove a UTF-8 character");
+  key("ф", "KeyA", true);
+  key("с", "KeyC", true);
+  await waitFor(() => copied === "Ж", "Studio did not copy its edited Cyrillic text");
+  assert(clipboardReads === 0, "native paste triggered an extra clipboard read");
+
+  click(812, 561);
+  for (let tab = 1; tab < 4; tab++) {
+    const x = 75 + 145 * tab;
+    click(x, 105);
+    const marked = async () => (await capture())(x, 126) === indicator;
+    let reached = false;
+    for (let i = 0; i < 30 && !reached; i++) reached = await marked();
+    assert(reached, "Studio did not render tab " + tab);
+  }
+  key("й", "KeyQ", true, canvas());
+  assert(await done === 0 && !canvas(), "Studio did not close from the Cyrillic shortcut");
+  result.textContent = "exit:0";
+} catch (error) {
+  result.textContent = "error: " + error.stack;
+}
+</script>
+`

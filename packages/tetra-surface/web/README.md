@@ -18,12 +18,12 @@ Use *readTetraWGSL(module)* to inspect the compiled entries.
 
 ## Engine host
 
-Import *lib.platform.web.host* for the browser binding. Use the same *lib.engine*
-graph, texture, and layout types as other adapters. Run setup on the first call to
-*main*. Once a window opens, the host calls the same entry on each browser animation
-frame. Drain events, query the clock, render, and return zero to continue. A
-nonzero result stops the clock. Close a window to release its graphs and event
-listeners. Do not wait for an event in Wasm.
+Apps that use *lib.engine.host* select the browser binding on *wasm32-web*.
+For direct packet access, import *lib.platform.web.host*. Use the same *lib.engine*
+graph, texture, and layout types. Run setup on the first call to *main*. Once a
+window opens, the host calls the same entry on each browser animation frame.
+Drain events, query the clock, render, and return zero to continue. A nonzero
+result stops the clock. Close a window to release its graphs and event listeners.
 
 For an engine loop that calls a blocking frame poll, use
 *lib.platform.web.frame_wait.poll(handle)*. The loader defers the next frame
@@ -53,8 +53,12 @@ fields, payload size, and monotonic ns (two words). If the buffer is too small,
 - Wheel events use 1/256 of a CSS pixel. Key events carry a keysym, press state, and
   modifiers. The payload carries the DOM physical key name. Text and IME events use UTF-8.
   Editing shortcuts and Ctrl+Q also carry the shared scan code on non-Latin layouts.
+- *IME* mirrors the editor's text and selection from UTF-8 byte offsets. The host
+  reports a physical delete key once. A virtual delete reports UTF-8 byte counts.
 - *COPY* and *PASTE* use the browser clipboard. Paste and transfer failures arrive as
-  events. Browser permission rules still apply. Native browser paste also queues an event.
+  events. Browser permission rules still apply. If a native paste is already queued,
+  *PASTE* uses that text without an extra clipboard read. If the app does not request
+  it, the native paste arrives as text input.
 
 ## Render graph
 
@@ -116,12 +120,14 @@ framebuffer on WebGPU, for example a frame drawn by the shared text and UI runti
 ~~~sh
 bash scripts/dev/bootstrap.sh
 go test -p 2 ./compiler/codegen/wgsl ./compiler/codegen/backend/wasm32_web \
-    -run 'TestMaterialize|TestWebSurfaceRenderGraphAdapter'
+    -run 'TestMaterialize|TestWebSurfaceRenderGraphAdapter|TestStudioUsesBrowserHost'
 ~~~
 
 The browser check needs Chromium, Node, and a WebGPU adapter. It verifies the
 import allowlist, shader bundle, graph pixels, both fallback modes, HiDPI resize,
 pointer drag, wheel input, Cyrillic shortcuts and clipboard callbacks, the frame
 poll, and the glyph atlas after a canceled frame.
+The Studio check uses the same app source as Linux. It renders the four tabs and
+checks Cyrillic editing, paste, copy, and the quit shortcut.
 On Linux systems with multiple drivers, select a Vulkan driver that supports
 headless Chromium if the default adapter cannot create a swapchain.

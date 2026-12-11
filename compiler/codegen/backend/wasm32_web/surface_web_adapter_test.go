@@ -55,14 +55,6 @@ func main() -> Int:
 }
 
 func TestWebSurfaceRenderGraphAdapter(t *testing.T) {
-	chromium, err := exec.LookPath("chromium")
-	if err != nil {
-		t.Skip("Chromium is required for the browser adapter smoke")
-	}
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("Node is required for the Chromium result reader")
-	}
 	root := t.TempDir()
 	surface := filepath.Join("..", "..", "..", "..", "packages", "tetra-surface")
 	source := filepath.Join(surface, "tests", "web_adapter_smoke.t4")
@@ -92,6 +84,21 @@ func TestWebSurfaceRenderGraphAdapter(t *testing.T) {
 	if err := os.WriteFile(page, []byte(webAdapterPage), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if got := runSurfaceWebPage(t, root); got != "exit:0" {
+		t.Fatalf("Web adapter smoke: %s", got)
+	}
+}
+
+func runSurfaceWebPage(t *testing.T, root string) string {
+	t.Helper()
+	chromium, err := exec.LookPath("chromium")
+	if err != nil {
+		t.Skip("Chromium is required for the browser adapter check")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node is required for the Chromium result reader")
+	}
 	args := []string{
 		"--disable-background-networking",
 		"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost",
@@ -109,9 +116,7 @@ func TestWebSurfaceRenderGraphAdapter(t *testing.T) {
 		args = append(args, "--enable-features=Vulkan", "--use-angle=vulkan",
 			"--disable-vulkan-surface", "--enable-unsafe-swiftshader")
 	}
-	if got := runRealWebGPUPage(t, chromium, node, root, args...); got != "exit:0" {
-		t.Fatalf("Web adapter smoke: %s", got)
-	}
+	return runRealWebGPUPage(t, chromium, node, root, args...)
 }
 
 const webPollApp = `module poll
@@ -338,7 +343,7 @@ function input(canvas) {
   canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Ж", code: "Semicolon" }));
   canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "м", code: "KeyV", ctrlKey: true }));
 }
-async function run(backend, enableWebGPU, enableWebGL2) {
+async function run(backend) {
   result.textContent = backend;
   const canvas = document.createElement("canvas");
   canvas.style.cssText = "width:8px;height:8px;display:block";
@@ -348,7 +353,7 @@ async function run(backend, enableWebGPU, enableWebGL2) {
     await new Promise(async (resolve, reject) => {
       try {
         loaded = await instantiateTetra("./smoke.wasm", null, null, null, null, {
-          canvas, enableWebGPU, enableWebGL2,
+          canvas,
           clipboard: {
             writeText: async text => { wrote = text; },
             readText: async () => "Ж",
@@ -445,9 +450,20 @@ async function atlas() {
 }
 try {
   Object.defineProperty(window, "devicePixelRatio", { value: 2 });
-  await run(1, true, true);
-  await run(2, false, true);
-  await run(3, false, false);
+  await run(1);
+  const requestAdapter = GPU.prototype.requestAdapter;
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  try {
+    GPU.prototype.requestAdapter = async () => null;
+    await run(2);
+    HTMLCanvasElement.prototype.getContext = function(kind, ...args) {
+      return kind === "webgl2" ? null : getContext.call(this, kind, ...args);
+    };
+    await run(3);
+  } finally {
+    GPU.prototype.requestAdapter = requestAdapter;
+    HTMLCanvasElement.prototype.getContext = getContext;
+  }
   result.textContent = "poll";
   const polled = await runTetra("./poll.wasm", {
     surfaceWeb: { enableWebGPU: false, enableWebGL2: false },

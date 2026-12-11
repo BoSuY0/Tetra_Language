@@ -9,8 +9,11 @@ const webSurfaceOps = new Map([
 ]);
 const webSurfaceNames = ["", "WebGPU", "WebGL2", "Canvas2D"];
 const webSurfaceUTF8 = new TextEncoder();
-const webSurfaceDecode = new TextDecoder("utf-8", { fatal: true });
+const webSurfaceDecode = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const webSurfaceEventBytes = 256 * 1024;
+const webSurfaceIMEBytes = 4000;
+const webSurfaceGraphemes = typeof Intl.Segmenter === "function" ?
+  new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 const webSurfaceButtonCodes = [272, 274, 273, 275, 276];
 const webSurfaceShortcutScans = new Map([
   ["KeyA", 30], ["KeyC", 46], ["KeyV", 47], ["KeyX", 45], ["KeyQ", 16],
@@ -62,6 +65,9 @@ const webSurfaceKeySyms = new Map([
 
 function webSurfaceKey(window, event, pressed, editable) {
   const key = event.key || "", text = [...key].length === 1;
+  if (editable && (event.isComposing || window.composing)) return;
+  // The engine handles a physical delete key. Stop the textarea from also deleting.
+  if (editable && pressed && (key === "Backspace" || key === "Delete")) event.preventDefault();
   const code = text ? key.codePointAt(0) : webSurfaceKeySyms.get(key) || 0;
   const sym = text && code > 255 ? code | 0x01000000 : code;
   const scan = webSurfaceShortcutScans.get(event.code) || 0;
@@ -71,6 +77,56 @@ function webSurfaceKey(window, event, pressed, editable) {
       (!(event.ctrlKey || event.metaKey) || event.getModifierState?.("AltGraph"))) {
     window.event(8, [], key);
   }
+}
+
+function webSurfaceEdit(window, words, bytes) {
+  const [, , enabled, cursor, anchor, x, y, width, height] = words;
+  webSurfaceCheck(bytes.length <= webSurfaceIMEBytes && !bytes.includes(0) &&
+    cursor >= 0 && cursor <= bytes.length && anchor >= 0 && anchor <= bytes.length &&
+    width >= 0 && height >= 0, "text input descriptor");
+  const value = webSurfaceDecode.decode(bytes);
+  const caretText = webSurfaceDecode.decode(bytes.subarray(0, cursor));
+  const anchorText = webSurfaceDecode.decode(bytes.subarray(0, anchor));
+  const { canvas, input } = window;
+  input.hidden = !enabled;
+  if (enabled) {
+    const rect = canvas.getBoundingClientRect();
+    input.style.left = rect.left + x + "px";
+    input.style.top = rect.top + y + height + "px";
+    window.edit = { value, caret: caretText.length, anchor: anchorText.length };
+    if (!window.composing) {
+      const normalized = s => s.replace(/\r\n?/g, "\n");
+      const text = normalized(value);
+      if (input.value !== text) input.value = text;
+      const caret = normalized(caretText).length, mark = normalized(anchorText).length;
+      input.setSelectionRange(Math.min(caret, mark), Math.max(caret, mark),
+        caret < mark ? "backward" : "forward");
+    }
+  } else {
+    window.composing = false;
+    window.edit = null;
+    input.value = "";
+  }
+  (enabled ? input : canvas).focus({ preventScroll: true });
+}
+
+function webSurfaceDelete(window, backward) {
+  if (!window.edit) return;
+  const { value, caret, anchor } = window.edit;
+  let start = Math.min(caret, anchor), end = Math.max(caret, anchor);
+  if (start === end) {
+    const segments = webSurfaceGraphemes?.segment(value);
+    if (backward) {
+      const previous = segments?.containing(start - 1);
+      start = previous?.index ?? start - ([...value.slice(0, start)].at(-1)?.length || 0);
+    } else {
+      const next = segments?.containing(end);
+      end = next ? next.index + next.segment.length : end + ([...value.slice(end)][0]?.length || 0);
+    }
+  }
+  const before = webSurfaceUTF8.encode(value.slice(start, caret)).length;
+  const after = webSurfaceUTF8.encode(value.slice(caret, end)).length;
+  if (before || after) window.event(10, [before, after]);
 }
 
 function webSurfaceInput(window) {
@@ -113,22 +169,29 @@ function webSurfaceInput(window) {
     add(target, "keyup", e => webSurfaceKey(window, e, false, target === input));
     add(target, "paste", e => {
       if (!e.clipboardData) return;
-      window.event(11, [], e.clipboardData.getData("text/plain"));
+      // Let an engine PASTE request consume this event. Otherwise insert the text directly.
+      window.event(8, [], e.clipboardData.getData("text/plain"), true);
       e.preventDefault();
     });
   }
-  add(input, "compositionupdate", e => window.event(9, [], e.data || ""));
+  add(input, "compositionstart", () => { window.composing = !input.hidden; });
+  add(input, "compositionupdate", e => {
+    if (window.composing) window.event(9, [], e.data || "");
+  });
   add(input, "compositionend", e => {
+    if (!window.composing) return;
+    window.composing = false;
     window.event(9, []);
     if (e.data) window.event(8, [], e.data);
-    input.value = "";
   });
   add(input, "beforeinput", e => {
-    if (e.isComposing || e.inputType === "insertCompositionText") return;
-    if (e.inputType.startsWith("delete")) {
-      window.event(10, [Number(e.inputType.endsWith("Backward")),
-        Number(e.inputType.endsWith("Forward"))]);
-    } else if (e.inputType === "insertText" && e.data) window.event(8, [], e.data);
+    if (input.hidden || window.composing || e.isComposing) return;
+    if (e.inputType === "deleteContentBackward" || e.inputType === "deleteContentForward") {
+      webSurfaceDelete(window, e.inputType.endsWith("Backward"));
+    } else if (e.data &&
+        (e.inputType === "insertText" || e.inputType === "insertReplacementText")) {
+      window.event(8, [], e.data);
+    }
     if (e.cancelable) e.preventDefault();
   });
 }
@@ -305,12 +368,15 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     canvas.tabIndex = 0;
     const input = documentRef.createElement("textarea");
     input.hidden = true;
+    input.tabIndex = -1;
+    input.autocomplete = "off";
+    input.spellcheck = false;
     input.setAttribute("aria-label", "Text input");
     input.style.cssText = "position:fixed;opacity:0;width:1px;height:1px;pointer-events:none;";
     (canvas.parentNode || documentRef.body).appendChild(input);
     const window = {
       canvas, input, width, height, owned, queue: [], bytes: 0, overflow: false, closed: false,
-      event(kind, fields, text = "") {
+      event(kind, fields, text = "", paste = false) {
         if (text.length > webSurfaceEventBytes) {
           this.overflow = true;
           return;
@@ -324,7 +390,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
           return;
         }
         this.bytes += payload.length;
-        this.queue.push({ kind, fields, payload, stamp: webSurfaceNow() });
+        this.queue.push({ kind, fields, payload, paste, stamp: webSurfaceNow() });
       },
     };
     try {
@@ -436,6 +502,14 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
   }
 
   function clipboard(window, copy, bytes) {
+    if (!copy) {
+      const native = window.queue.find(entry => entry.paste);
+      if (native) {
+        native.paste = false;
+        native.kind = 11;
+        return ok;
+      }
+    }
     const clip = options.clipboard || browser.navigator?.clipboard;
     if (copy ? !clip?.writeText : !clip?.readText) return unavailable;
     const pending = copy ? clip.writeText(webSurfaceDecode.decode(bytes)) : clip.readText();
@@ -525,15 +599,9 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
         window.canvas.style.cursor = webSurfaceCursors[words[2]];
         return ok;
       case 7: case 8: return clipboard(window, op === 7, input);
-      case 9: {
-        const { canvas, input: editor } = window;
-        const rect = canvas.getBoundingClientRect();
-        editor.hidden = !words[2];
-        editor.style.left = rect.left + words[5] + "px";
-        editor.style.top = rect.top + words[6] + words[8] + "px";
-        (editor.hidden ? canvas : editor).focus({ preventScroll: true });
+      case 9:
+        webSurfaceEdit(window, words, input);
         return ok;
-      }
       case 16: {
         if (window.presenter.name !== "WebGPU") return unavailable;
         if (graphs.size >= 128) return limit;

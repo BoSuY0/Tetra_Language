@@ -4,6 +4,9 @@ module lib.engine.host
 import lib.engine.storage as storage
 import lib.engine.text_view as text
 import lib.platform.linux.runtime as backend
+import lib.platform.web.host as browser
+import lib.platform.web.frame_wait as browser_clock
+import lib.platform.web.font as browser_font
 
 pub struct Host:
     pub handle: Int
@@ -15,6 +18,7 @@ pub struct Host:
     fps: f64
     frametime_ms: f64
     rss_kib: Int
+    heap_bytes: u64
 
 pub struct View:
     pub width: Int
@@ -26,6 +30,7 @@ pub struct Telemetry:
     pub fps: f64
     pub frametime_ms: f64
     pub rss_kib: Int
+    pub heap_bytes: u64
     pub backend_name: text.Text
 
 pub struct Event:
@@ -79,7 +84,8 @@ pub const GLYPH_WORDS: Int = 16
 const EVENT_HEADER: Int = 32
 const MAX_EVENT_BYTES: Int = 4 * 1024 * 1024
 const INFO: Int = 36
-const PAYLOAD: Int = INFO + 64
+const INFO_BYTES: Int = 76
+const PAYLOAD: Int = INFO + INFO_BYTES
 const PAYLOAD_BYTES: Int = 4128
 const PROCESS: Int = PAYLOAD + PAYLOAD_BYTES
 pub const WORK_BYTES: Int = PROCESS + 4096
@@ -121,7 +127,7 @@ uses io, link, mem, surface:
     unsafe:
         if host.base as usize == 0usize:
             return INVALID
-        return backend.dispatch(host.base as *const i32, words, input, count, output, capacity)
+        return platform_dispatch(host.base as *const i32, words, input, count, output, capacity)
 
 func action(host: borrow Host, words: Int) -> Int
 uses io, link, mem, surface:
@@ -162,6 +168,7 @@ uses mem:
             fps: 0.0,
             frametime_ms: 0.0,
             rss_kib: -1,
+            heap_bytes: 0u64,
         )
 
 pub func open(
@@ -207,10 +214,11 @@ uses io, link, mem, surface:
     command(host, 3, host.handle)
     var result = INVALID
     unsafe:
-        result = exchange(host, 2, 0usize as *const u8, 0, address(host, INFO), 64)
+        result = exchange(host, 2, 0usize as *const u8, 0, address(host, INFO), INFO_BYTES)
     if result != OK:
         return View(width: 0, height: 0, now_ns: 0u64, closed: true)
     host.backend_id = load(host, INFO, 0)
+    host.heap_bytes = platform_heap_bytes(host)
     return View(
         width: load(host, INFO, 1),
         height: load(host, INFO, 2),
@@ -218,11 +226,17 @@ uses io, link, mem, surface:
         closed: load(host, INFO, 13) != 0,
     )
 
+@cfg(target_os = "linux", target_arch = "x64")
 pub func poll(host: inout Host, timeout_ms: Int) -> Int
 uses io, link, mem, surface:
     command(host, 4, host.handle)
     arg(host, 2, timeout_ms)
     return action(host, 3)
+
+@cfg(target_os = "web")
+pub func poll(host: inout Host, timeout_ms: Int) -> Int
+uses io, link, mem, surface:
+    return browser_clock.poll(host.handle)
 
 pub func telemetry(host: borrow Host) -> Telemetry
 uses mem:
@@ -230,7 +244,8 @@ uses mem:
         fps: host.fps,
         frametime_ms: host.frametime_ms,
         rss_kib: host.rss_kib,
-        backend_name: backend.backend_name(host.backend_id),
+        heap_bytes: host.heap_bytes,
+        backend_name: platform_backend_name(host.backend_id),
     )
 
 // Call only after a successful presentation. Use frame intervals, not CPU draw time.
@@ -251,3 +266,55 @@ uses io, mem:
         host.rss_kib = backend.resident_kib(address(host, PROCESS), 4096)
         host.sample_start = now_ns
         host.frames = 0
+
+@cfg(target_os = "linux", target_arch = "x64")
+func platform_dispatch(
+    request: *const i32,
+    words: Int,
+    input: *const u8,
+    count: Int,
+    output: *mut u8,
+    capacity: Int
+) -> Int
+uses io, link, surface:
+    return backend.dispatch(request, words, input, count, output, capacity)
+
+@cfg(target_os = "web")
+func platform_dispatch(
+    request: *const i32,
+    words: Int,
+    input: *const u8,
+    count: Int,
+    output: *mut u8,
+    capacity: Int
+) -> Int
+uses io, link, surface:
+    return browser.dispatch(request, words, input, count, output, capacity)
+
+@cfg(target_os = "linux", target_arch = "x64")
+func platform_backend_name(id: Int) -> text.Text:
+    return backend.backend_name(id)
+
+@cfg(target_os = "web")
+func platform_backend_name(id: Int) -> text.Text:
+    return text.view(browser.backend_name(id))
+
+@cfg(target_os = "linux", target_arch = "x64")
+func platform_font_path(candidate: Int) -> String
+uses surface:
+    return backend.font_path(candidate)
+
+@cfg(target_os = "web")
+func platform_font_path(candidate: Int) -> String
+uses surface:
+    if candidate == 0 && browser_font.available():
+        return browser_font.common()
+    return ""
+
+@cfg(target_os = "linux", target_arch = "x64")
+func platform_heap_bytes(host: borrow Host) -> u64:
+    return 0u64
+
+@cfg(target_os = "web")
+func platform_heap_bytes(host: borrow Host) -> u64:
+    return wide(host, INFO, 17)

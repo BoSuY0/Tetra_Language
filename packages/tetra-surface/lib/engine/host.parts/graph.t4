@@ -130,7 +130,10 @@ uses io, link, mem, surface:
     arg(host, 2, 0)
     arg(host, 3, size)
     for i in 0..<6:
-        let font_id = send_string(host, 4, backend.font_path(i))
+        let font = platform_font_path(i)
+        if font.len == 0:
+            break
+        let font_id = send_string(host, 4, font)
         if font_id >= 0:
             return font_id
     return UNAVAILABLE
