@@ -2,10 +2,7 @@ manifest "tetra.capsule.v1"
 capsule TetraSurface:
     id "tetra://packages/tetra-surface"
     version "0.1.0"
-    entry "smoke.t4"
+    entry "lib/platform/linux_probe.t4"
     target "linux-x64"
     permission "io"
     permission "link"
-[native]
-pkg_config = ["vulkan", "xcb"]
-c_sources = ["native/canvas_present.c"]

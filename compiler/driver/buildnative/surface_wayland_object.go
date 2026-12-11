@@ -22,6 +22,18 @@ func buildSurfaceWaylandObject() (*tobj.Object, error) {
 		{"native/surface_vulkan_renderer.h", compilerOwnedSurfaceV2VulkanRendererSHA256},
 		{"native/surface_vulkan_scene.h", compilerOwnedSurfaceV2VulkanSceneSHA256},
 		{"native/surface_v2_vulkan_probe_spv.h", compilerOwnedSurfaceV2VulkanShaderHeaderSHA256},
+		{"native/surface_linux.h", compilerOwnedSurfaceLinuxH},
+		{"native/surface_linux_device.h", compilerOwnedSurfaceLinuxDeviceH},
+		{"native/surface_linux_graph.h", compilerOwnedSurfaceLinuxGraphH},
+		{"native/surface_linux_window.h", compilerOwnedSurfaceLinuxWindowH},
+		{"native/surface_linux_wayland_wire.h", compilerOwnedSurfaceLinuxWaylandWireH},
+		{"native/surface_linux_device.c", compilerOwnedSurfaceLinuxDeviceC},
+		{"native/surface_linux_graph.c", compilerOwnedSurfaceLinuxGraphC},
+		{"native/surface_linux_window.c", compilerOwnedSurfaceLinuxWindowC},
+		{"native/surface_linux_wayland.c", compilerOwnedSurfaceLinuxWaylandC},
+		{"native/surface_linux_x11.c", compilerOwnedSurfaceLinuxX11C},
+		{"native/surface_linux_atlas.c", compilerOwnedSurfaceLinuxAtlasC},
+		{"native/surface_linux_dispatch.c", compilerOwnedSurfaceLinuxDispatchC},
 	} {
 		if _, err := surfacebundle.Read(input.name, input.digest); err != nil {
 			return nil, err
@@ -73,5 +85,6 @@ func surfaceWaylandImports() map[string]string {
 	} {
 		imports[name] = "libvulkan.so.1"
 	}
+	addLinuxSurfaceImports(imports)
 	return imports
 }

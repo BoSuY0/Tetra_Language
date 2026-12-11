@@ -15,6 +15,18 @@ const sourcePath = packagePath + "native/surface_host_v2_linux_x64.c"
 const outputPath = "surface_host_pins_generated.go"
 const clangVersion = "clang version 23.1.4"
 const presentScene = "__tetra_surface_host_v2_present_scene"
+const linuxDispatch = "tetra_surface_linux"
+
+var graphSources = []string{
+	"surface_linux_device.c", "surface_linux_graph.c", "surface_linux_window.c",
+	"surface_linux_wayland.c", "surface_linux_x11.c", "surface_linux_atlas.c",
+	"surface_linux_dispatch.c",
+}
+
+var graphHeaders = []string{
+	"surface_linux.h", "surface_linux_device.h", "surface_linux_graph.h",
+	"surface_linux_window.h", "surface_linux_wayland_wire.h",
+}
 
 var exports = []string{
 	"__tetra_surface_host_v2_abi_version",
@@ -54,10 +66,13 @@ func main() {
 	))
 
 	const native = packagePath + "native/"
-	managed := compile(dir, true, sourcePath, native+"surface_wayland_transport.c",
-		native+"canvas_present.c")
-	fail(objectembed.Write("surface_wayland_pins_generated.go",
-		packagePath+"objects/surface_host_wayland_linux_x64.o", managed,
+	sources := []string{sourcePath, native + "surface_wayland_transport.c",
+		native + "canvas_present.c"}
+	for _, name := range graphSources {
+		sources = append(sources, native+name)
+	}
+	managed := compile(dir, true, sources...)
+	pins := []objectembed.Pin{
 		objectembed.Sum("compilerOwnedSurfaceWaylandObjectSHA256", managed),
 		objectembed.Sum("compilerOwnedSurfaceWaylandTransportSHA256",
 			read(native+"surface_wayland_transport.c")),
@@ -68,7 +83,18 @@ func main() {
 		objectembed.Sum("compilerOwnedSurfaceWaylandCanvasSHA256", read(native+"canvas_present.c")),
 		objectembed.Sum("compilerOwnedSurfaceWaylandCanvasHeaderSHA256",
 			read(native+"surface_vulkan_wayland.h")),
-	))
+	}
+	for _, name := range append(graphSources, graphHeaders...) {
+		pin := "compilerOwned"
+		for _, part := range strings.FieldsFunc(name, func(r rune) bool {
+			return r == '_' || r == '.'
+		}) {
+			pin += strings.ToUpper(part[:1]) + part[1:]
+		}
+		pins = append(pins, objectembed.Sum(pin, read(native+name)))
+	}
+	fail(objectembed.Write("surface_wayland_pins_generated.go",
+		packagePath+"objects/surface_host_wayland_linux_x64.o", managed, pins...))
 }
 
 func compile(dir string, managed bool, sources ...string) []byte {
@@ -79,6 +105,16 @@ func compile(dir string, managed bool, sources ...string) []byte {
 	}
 	if managed {
 		args = append(args, "-DTETRA_SURFACE_MANAGED_WAYLAND", "-fno-jump-tables")
+		config := exec.Command("pkg-config", "--cflags", "vulkan", "wayland-client", "wayland-cursor",
+			"x11", "x11-xcb", "xcb", "xi", "xrandr", "xcursor", "xkbcommon", "xkbcommon-x11",
+			"harfbuzz", "freetype2")
+		flags, err := config.Output()
+		fail(err)
+		args = append(args, strings.Fields(string(flags))...)
+	}
+	public := exports
+	if managed {
+		public = append(append([]string(nil), exports...), linuxDispatch)
 	}
 	compiled := make([]string, 0, len(sources))
 	for i, source := range sources {
@@ -90,15 +126,15 @@ func compile(dir string, managed bool, sources ...string) []byte {
 	linkArgs := []string{
 		"-r", "-T", packagePath + "native/surface_v2_text_linux_x64.ld", "--gc-sections",
 	}
-	for _, name := range exports {
+	for _, name := range public {
 		linkArgs = append(linkArgs, "--undefined="+name)
 	}
 	linkArgs = append(linkArgs, compiled...)
 	run("ld", append(linkArgs, "-o", objectPath)...)
 	if managed {
-		// Only the checked host ABI is public. The transport helpers are internal.
-		keep := make([]string, 0, len(exports)+1)
-		for _, name := range exports {
+		// Keep the legacy host ABI and one programmable host entry.
+		keep := make([]string, 0, len(public)+1)
+		for _, name := range public {
 			keep = append(keep, "--keep-global-symbol="+name)
 		}
 		run("objcopy", append(keep, objectPath)...)

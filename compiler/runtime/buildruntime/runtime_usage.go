@@ -34,7 +34,9 @@ func ObjectsReferenceSurfaceWayland(objects []*tobj.Object) bool {
 			continue
 		}
 		for _, relocation := range object.Relocs {
-			if relocation.Name == "__tetra_surface_host_v2_present_scene" {
+			if relocation.Name == "__tetra_surface_host_v2_present_scene" ||
+				(relocation.Kind == tobj.RelocCCallRel32 &&
+					relocation.Name == runtimeabi.SurfaceLinuxDispatchSymbol) {
 				return true
 			}
 		}

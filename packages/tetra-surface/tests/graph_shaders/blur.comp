@@ -1,0 +1,28 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D backdrop;
+layout(set = 0, binding = 1, rgba8) writeonly uniform image2D output_image;
+layout(set = 0, binding = 2, std140) uniform Bias { ivec4 channels; } bias;
+layout(push_constant) uniform Steps { int red; int upsample; } steps;
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(output_image);
+    if (any(greaterThanEqual(at, size))) return;
+    vec2 uv = (vec2(at) + 0.5) / vec2(size);
+    vec2 d = 0.5 / vec2(textureSize(backdrop, 0));
+    vec4 color = texture(backdrop, uv + d) + texture(backdrop, uv - d) +
+                 texture(backdrop, uv + vec2(d.x, -d.y)) +
+                 texture(backdrop, uv + vec2(-d.x, d.y));
+    if (steps.upsample != 0) {
+        color += texture(backdrop, uv + vec2(d.x * 2.0, 0.0)) +
+                 texture(backdrop, uv - vec2(d.x * 2.0, 0.0)) +
+                 texture(backdrop, uv + vec2(0.0, d.y * 2.0)) +
+                 texture(backdrop, uv - vec2(0.0, d.y * 2.0));
+    } else {
+        color += texture(backdrop, uv) * 4.0;
+    }
+    imageStore(output_image, at, color * 0.125 +
+               vec4(bias.channels + ivec4(steps.red, 0, 0, 0)) / 255.0);
+}
