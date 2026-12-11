@@ -360,3 +360,21 @@ Removing stores of unchanged slice headers after self calls reduced the
 four stores in the original Sort IR to zero after optimization. Sort
 throughput fell 0.35%. All paired runs produced matching results. No
 variant was kept; the full matrix above still describes the compiler.
+
+## Cycle profiles and loop layout
+
+On CPU 2, cycle samples put 13,296 of 13,920 Sort samples in `quick_sort`
+and 13,430 of 13,631 SipHash samples in `sip_hash`. The Tetra link map
+came from an executable that matched the baseline byte for byte. Clang's
+Sort profile put 12,024 of 12,177 samples in `quick_sort`. The Sort
+function spanned 446 bytes in Tetra and 182 bytes in Clang.
+
+Sharing one checked test between scan entry and the back edge cut Sort
+throughput by 1.83%. With that layout, the native IR could reuse the two
+stopped elements at the swap. That removed two more checked reads but cut
+throughput by 7.67% relative to the baseline.
+
+A shared initial and final test in the counted prefix cut SipHash
+throughput by 4.10%. Running two prefix iterations per test cut it by
+5.37%. All four comparisons used three pairs with matching digests. These
+changes were reverted. Sort and SipHash still miss CPU parity.
