@@ -3,6 +3,7 @@ package buildnative
 import (
 	"tetra_language/compiler/frontend/surfacebundle"
 	"tetra_language/compiler/ir/format/tobj"
+	"tetra_language/compiler/runtime/runtimeabi"
 )
 
 var compilerOwnedSurfaceHostV2Signatures = map[string]TrustedNativeSymbol{
@@ -88,6 +89,9 @@ func readSurfaceHostObject(
 	for name := range compilerOwnedSurfaceHostV2Signatures {
 		allowed[name] = struct{}{}
 	}
+	if imports != nil {
+		allowed[runtimeabi.SurfaceLinuxDispatchSymbol] = struct{}{}
+	}
 	object, err := readTrustedELFObject(
 		raw,
 		"surface-host-v2-linux-x64",
@@ -98,6 +102,14 @@ func readSurfaceHostObject(
 	)
 	if err != nil {
 		return nil, err
+	}
+	for i := range object.Symbols {
+		if object.Symbols[i].Name == runtimeabi.SurfaceLinuxDispatchSymbol {
+			object.Symbols[i].NativeExport = true
+			object.Symbols[i].HasSignature = true
+			object.Symbols[i].ParamSlots = 6
+			object.Symbols[i].ReturnSlots = 1
+		}
 	}
 	object.Module = "__surface_host_v2_linux_rt"
 	return object, nil

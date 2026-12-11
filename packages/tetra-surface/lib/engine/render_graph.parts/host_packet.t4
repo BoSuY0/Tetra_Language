@@ -1,0 +1,76 @@
+module lib.engine.render_graph
+
+// Lower the live schedule to rows for the Linux host. Supply the resources and accesses
+// used to compile this plan. A binding names a shader binding or a color output location.
+// Writes to depth ignore the binding. Use pass_at to map pipeline indices back to pass IDs.
+pub func host_packet(
+    plan: borrow Plan,
+    resources: borrow Resources,
+    accesses: borrow Accesses,
+    bindings: borrow []i32,
+    present: Int
+) -> []i32
+uses alloc, mem:
+    let count = resource_count(resources)
+    let edges = access_count(accesses)
+    if plan.status != OK ||
+       plan.slot_offset - plan.life_offset != count * LIFE_WORDS ||
+       present < 0 ||
+       present >= count ||
+       edges != bindings.len ||
+       count > 4096 ||
+       plan.order_count > 1024 ||
+       edges > 32768:
+        return core.make_i32(0)
+    var positions = core.make_i32(plan.life_offset)
+    var starts = core.make_i32(plan.order_count)
+    for order in 0..<plan.order_count:
+        positions[pass_at(plan, order)] = order + 1
+    var live_edges = 0
+    for candidate in 0..<edges:
+        let edge = read_access(accesses, candidate)
+        if edge.pass_id < 0 ||
+           edge.pass_id >= positions.len ||
+           edge.resource_id < 0 ||
+           edge.resource_id >= count:
+            return core.make_i32(0)
+        let live_position = positions[edge.pass_id] - 1
+        if live_position >= 0:
+            starts[live_position] += 1
+            live_edges += 1
+    let edge_offset = PACKET_HEADER + count * PACKET_RESOURCE
+    var packet = core.make_i32(edge_offset + live_edges * PACKET_ACCESS)
+    packet[0] = 0x48504753
+    packet[1] = plan.order_count
+    packet[2] = count
+    packet[3] = plan.slot_count
+    packet[4] = live_edges
+    packet[5] = present
+    for resource in 0..<count:
+        let resource_row = PACKET_HEADER + resource * PACKET_RESOURCE
+        let desc = texture(resources, resource)
+        let life = lifetime(plan, resource)
+        packet[resource_row] = desc.width
+        packet[resource_row + 1] = desc.height
+        packet[resource_row + 2] = desc.samples
+        packet[resource_row + 3] = desc.format
+        packet[resource_row + 4] = desc.usage
+        packet[resource_row + 5] = life.slot
+        if life.first < 0:
+            packet[resource_row + 5] = -2
+    var past = edge_offset
+    for pass in 0..<starts.len:
+        let next = past + starts[pass] * PACKET_ACCESS
+        starts[pass] = past
+        past = next
+    for index in 0..<edges:
+        let access = read_access(accesses, index)
+        let position = positions[access.pass_id] - 1
+        if position >= 0:
+            let row = starts[position]
+            packet[row] = position
+            packet[row + 1] = access.resource_id
+            packet[row + 2] = access.kind
+            packet[row + 3] = bindings[index]
+            starts[position] += PACKET_ACCESS
+    return packet

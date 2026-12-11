@@ -1,0 +1,86 @@
+module lib.platform.linux_text
+
+import lib.engine.text_metrics as metrics
+
+pub const GLYPH_WORDS: Int = 16
+pub const GUESS_DIRECTION: Int = 0
+pub const LEFT_TO_RIGHT: Int = 1
+pub const RIGHT_TO_LEFT: Int = 2
+
+// Imported atlas runs supply visual glyph order. Bounds and advances use 1/64 pixel.
+pub func visual_metrics(shaped: borrow []i32, count: Int, glyphs: inout metrics.Glyphs) -> Bool
+uses mem:
+    if count < 0 || count > shaped.len / GLYPH_WORDS:
+        return false
+    for i in 0..<count:
+        let row = i * GLYPH_WORDS
+        let dx = shaped[row + 4]
+        let dy = shaped[row + 5]
+        let glyph = metrics.Glyph(
+            advance: shaped[row + 2],
+            left: shaped[row + 10] + dx,
+            top: shaped[row + 11] + dy,
+            right: shaped[row + 12] + dx,
+            bottom: shaped[row + 13] + dy,
+        )
+        if !metrics.set_glyph(glyphs, i, glyph):
+            return false
+    return true
+
+// Distribute cluster advances across the graphemes covered by a shaped cluster.
+// The caller supplies one array entry per Unicode grapheme in logical order.
+pub func caret_advances(
+    text: borrow []u8,
+    shaped: borrow []i32,
+    count: Int,
+    advances: inout []i32
+) -> Bool
+uses alloc, mem:
+    if count < 0 || count > shaped.len / GLYPH_WORDS:
+        return false
+    var starts = core.make_i32(advances.len + 1)
+    var marks = core.make_bool(advances.len)
+    var at = 0
+    for index in 0..<advances.len:
+        starts[index] = at
+        advances[index] = 0
+        at = metrics.next_grapheme(text, at)
+        if at <= starts[index]:
+            return false
+    if at != text.len:
+        return false
+    starts[advances.len] = at
+    for glyph_index in 0..<count:
+        let row = glyph_index * GLYPH_WORDS
+        let offset = shaped[row + 1]
+        let width = shaped[row + 2]
+        if offset < 0 || offset >= at || width < 0:
+            return false
+        var low = 0
+        var high = advances.len
+        while low + 1 < high:
+            let middle = low + (high - low) / 2
+            if starts[middle] <= offset:
+                low = middle
+            else:
+                high = middle
+        if width > 2147483647 - advances[low]:
+            return false
+        advances[low] += width
+        marks[low] = true
+    var i = 0
+    while i < advances.len:
+        if !marks[i]:
+            i += 1
+        else:
+            var past = i + 1
+            while past < advances.len && !marks[past]:
+                past += 1
+            let each = advances[i] / (past - i)
+            let excess = advances[i] % (past - i)
+            for j in i..<past:
+                advances[j] = each
+                if j - i < excess:
+                    advances[j] += 1
+            i = past
+    return true

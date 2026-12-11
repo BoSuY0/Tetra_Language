@@ -1,0 +1,14 @@
+module lib.platform.linux_probe
+
+import lib.platform.linux as host
+
+func main() -> Int
+uses alloc, io, link, mem, surface:
+    var request = core.make_i32(host.REQUEST_WORDS)
+    let title = core.make_u8(0)
+    let handle = host.open(request, host.HEADLESS, 32, 32, title)
+    if handle < 1:
+        return 1
+    request[0] = host.CLOSE
+    request[1] = handle
+    return host.action(request, 2)

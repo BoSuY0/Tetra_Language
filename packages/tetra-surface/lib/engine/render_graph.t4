@@ -57,6 +57,9 @@ const FIRST: Int = 0
 const LAST: Int = 1
 const SLOT: Int = 2
 const SLOT_WORDS: Int = 2
+const PACKET_HEADER: Int = 6
+const PACKET_RESOURCE: Int = 6
+const PACKET_ACCESS: Int = 4
 
 pub func new_resources(count: Int) -> Resources
 uses alloc, mem:

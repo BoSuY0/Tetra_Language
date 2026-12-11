@@ -1,0 +1,244 @@
+module lib.platform.linux
+
+import lib.engine.storage as storage
+import lib.engine.target_caps as target
+
+pub struct FrameClock:
+    pub now_ns: u64
+    pub refresh_millihz: Int
+
+pub const OK: Int = 0
+pub const RETRY: Int = 1
+pub const CLOSED: Int = 2
+pub const INVALID: Int = -1
+pub const LIMIT: Int = -2
+pub const UNAVAILABLE: Int = -3
+pub const DEVICE_ERROR: Int = -4
+pub const AUTO: Int = 0
+pub const WAYLAND: Int = 1
+pub const X11: Int = 2
+pub const HEADLESS: Int = 3
+pub const REQUEST_WORDS: Int = 9
+pub const INFO_WORDS: Int = 16
+pub const EVENT_WORDS: Int = 8
+pub const CURSOR_DEFAULT: Int = 0
+pub const CURSOR_TEXT: Int = 1
+pub const CURSOR_HAND: Int = 2
+pub const CURSOR_CROSSHAIR: Int = 3
+pub const CURSOR_MOVE: Int = 4
+pub const CURSOR_EW_RESIZE: Int = 5
+pub const CURSOR_NS_RESIZE: Int = 6
+pub const CURSOR_WAIT: Int = 7
+pub const CURSOR_NONE: Int = 8
+const OPEN: Int = 1
+pub const CLOSE: Int = 2
+pub const INFO: Int = 3
+pub const POLL: Int = 4
+pub const EVENT: Int = 5
+pub const CURSOR: Int = 6
+pub const COPY: Int = 7
+pub const PASTE: Int = 8
+pub const IME: Int = 9
+pub const GRAPH: Int = 16
+pub const SHADER: Int = 17
+pub const PASS: Int = 18
+pub const UNIFORM: Int = 19
+pub const LINEAR: Int = 20
+pub const VERTEX_LAYOUT: Int = 21
+pub const SEAL: Int = 22
+pub const BEGIN: Int = 23
+pub const UPLOAD: Int = 24
+pub const DATA: Int = 25
+pub const VERTICES: Int = 26
+pub const SUBMIT: Int = 27
+pub const CANCEL: Int = 28
+pub const READ: Int = 29
+pub const SUBMISSIONS: Int = 30
+pub const ATLAS: Int = 32
+pub const FONT: Int = 33
+pub const SHAPE: Int = 34
+pub const FLUSH: Int = 35
+pub const RESIZE_EVENT: Int = 1
+pub const CLOSE_EVENT: Int = 2
+pub const FOCUS_EVENT: Int = 3
+pub const POINTER_EVENT: Int = 4
+pub const BUTTON_EVENT: Int = 5
+pub const SCROLL_EVENT: Int = 6
+pub const KEY_EVENT: Int = 7
+pub const TEXT_EVENT: Int = 8
+pub const PREEDIT_EVENT: Int = 9
+pub const DELETE_EVENT: Int = 10
+pub const CLIPBOARD_EVENT: Int = 11
+pub const DROP_EVENT: Int = 12
+pub const TRANSFER_FAILED_EVENT: Int = 13
+pub const OVERFLOW_EVENT: Int = 14
+pub const VERTEX: Int = 0
+pub const FRAGMENT: Int = 1
+pub const COMPUTE: Int = 2
+pub const BLEND: Int = 1
+pub const DEPTH_TEST: Int = 2
+pub const DEPTH_WRITE: Int = 4
+pub const LINES: Int = 8
+pub const POINTS: Int = 16
+pub const STRIP: Int = 32
+
+extern "C":
+    func tetra_surface_linux(
+        request: *const i32,
+        words: i32,
+        input: *const u8,
+        bytes: i32,
+        output: *mut u8,
+        capacity: i32
+    ) -> i32 uses io, link
+
+pub func frame_clock(info: borrow []i32) -> FrameClock
+uses mem:
+    if info.len < INFO_WORDS:
+        return FrameClock(now_ns: 0u64, refresh_millihz: 0)
+    return FrameClock(now_ns: storage.read_u64(info, 7), refresh_millihz: info[6])
+
+// Read INFO successfully before using this descriptor to select graph resources.
+pub func capabilities(info: borrow []i32) -> target.TargetCaps
+uses mem:
+    let ready = info.len >= INFO_WORDS && info[0] > 0
+    if !ready:
+        return target.TargetCaps(
+            has_gpu: false,
+            has_compute: false,
+            has_backdrop_read: false,
+            max_texture_dim: 0,
+            pixel_formats: 0,
+            memory_budget_bytes: 0u64,
+            refresh_millihz: 0,
+        )
+    return target.TargetCaps(
+        has_gpu: true,
+        has_compute: true,
+        has_backdrop_read: true,
+        max_texture_dim: info[9],
+        pixel_formats: info[10],
+        memory_budget_bytes: storage.read_u64(info, 11),
+        refresh_millihz: info[6],
+    )
+
+func valid_request(request: borrow []i32, words: Int) -> Bool:
+    return words > 0 && words <= REQUEST_WORDS && words <= request.len
+
+// The native host copies any input that must survive the call.
+pub func command(
+    request: borrow []i32,
+    words: Int,
+    input: borrow []u8,
+    bytes: Int,
+    output: inout []u8
+) -> Int
+uses io, link, mem:
+    if !valid_request(request, words) || bytes < 0 || bytes > input.len:
+        return INVALID
+    unsafe:
+        return tetra_surface_linux(
+            request.ptr as *const i32,
+            words,
+            input.ptr as *const u8,
+            bytes,
+            output.ptr as *mut u8,
+            output.len
+        )
+
+pub func action(request: borrow []i32, words: Int) -> Int
+uses io, link, mem:
+    if !valid_request(request, words):
+        return INVALID
+    unsafe:
+        return tetra_surface_linux(
+            request.ptr as *const i32,
+            words,
+            0usize as *const u8,
+            0,
+            0usize as *mut u8,
+            0
+        )
+
+pub func input_bytes(request: borrow []i32, words: Int, input: borrow []u8, bytes: Int) -> Int
+uses io, link, mem:
+    if !valid_request(request, words) || bytes < 0 || bytes > input.len:
+        return INVALID
+    unsafe:
+        return tetra_surface_linux(
+            request.ptr as *const i32,
+            words,
+            input.ptr as *const u8,
+            bytes,
+            0usize as *mut u8,
+            0
+        )
+
+pub func input_words(request: borrow []i32, words: Int, input: borrow []i32) -> Int
+uses io, link, mem:
+    if !valid_request(request, words) || !storage.fits(input.len, 4):
+        return INVALID
+    unsafe:
+        return tetra_surface_linux(
+            request.ptr as *const i32,
+            words,
+            input.ptr as *const u8,
+            input.len * 4,
+            0usize as *mut u8,
+            0
+        )
+
+pub func output_words(
+    request: borrow []i32,
+    words: Int,
+    input: borrow []u8,
+    output: inout []i32
+) -> Int
+uses io, link, mem:
+    if !valid_request(request, words) || !storage.fits(output.len, 4):
+        return INVALID
+    unsafe:
+        return tetra_surface_linux(
+            request.ptr as *const i32,
+            words,
+            input.ptr as *const u8,
+            input.len,
+            output.ptr as *mut u8,
+            output.len * 4
+        )
+
+pub func open(request: inout []i32, mode: Int, width: Int, height: Int, title: borrow []u8) -> Int
+uses io, link, mem, surface:
+    if request.len < 4 || core.surface_host_v2_abi_version() != 2:
+        return UNAVAILABLE
+    request[0] = OPEN
+    request[1] = mode
+    request[2] = width
+    request[3] = height
+    return input_bytes(request, 4, title, title.len)
+
+// Use aligned island storage for the request. Keep this buffer across frames.
+pub func frame_command(request: borrow []u8, words: Int, data: borrow []u8) -> Int
+uses io, link, mem:
+    if words < 1 || words > REQUEST_WORDS || request.len < words * 4:
+        return INVALID
+    unsafe:
+        return tetra_surface_linux(
+            request.ptr as *const i32,
+            words,
+            data.ptr as *const u8,
+            data.len,
+            0usize as *mut u8,
+            0
+        )
+
+pub func put_word(request: inout []u8, index: Int, word: Int) -> void
+uses mem:
+    if index < 0 || index >= request.len / 4:
+        return
+    let at = index * 4
+    let value = word as u32
+    request[at] = value as u8
+    request[at + 1] = (value >> 8) as u8
+    request[at + 2] = (value >> 16) as u8
+    request[at + 3] = (value >> 24) as u8
