@@ -1,4 +1,9 @@
 // Packed page storage shared by ordered maps. Page zero holds the directory header.
+// Effects: mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.collections.btree_pages.MIN_KEYS
+// ```
 module lib.core.collections.btree_pages
 
 pub const MIN_KEYS: Int = 7

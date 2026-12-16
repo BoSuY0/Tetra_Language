@@ -1,4 +1,9 @@
 // TCP and TLS I/O for HTTP sessions. Each operation uses an absolute deadline.
+// Effects: io, link
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.http.transport.IO
+// ```
 module lib.core.http.transport
 
 import lib.core.net.poll as poll

@@ -1,4 +1,9 @@
 // A circular buffer with amortized constant-time insertion at either end.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample(queue: borrow lib.core.collections.deque.VecDeque<Int>) -> Int:
+//     return queue.len
+// ```
 module lib.core.collections.deque
 
 import lib.core.collections.storage as storage

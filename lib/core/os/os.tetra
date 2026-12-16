@@ -1,3 +1,10 @@
+// Process arguments and paths.
+// Effects: alloc, io, mem
+// ```tetra doctest
+// func sample() -> Int
+// uses alloc, io, mem:
+//     return lib.core.os.args().len
+// ```
 module lib.core.os
 
 import lib.core.fs as fs

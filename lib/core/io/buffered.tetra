@@ -1,4 +1,9 @@
 // Buffered readers and writers with owned byte storage.
+// Effects: alloc, io, mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.io.buffered.DEFAULT_CAPACITY
+// ```
 module lib.core.io.buffered
 
 import lib.core.io as io

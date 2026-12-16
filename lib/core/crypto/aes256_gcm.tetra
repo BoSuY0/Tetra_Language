@@ -1,4 +1,9 @@
 // AES-256-GCM with full tags and 96-bit nonces (NIST SP 800-38D).
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.crypto.aes256_gcm.WORK_BYTES
+// ```
 module lib.core.crypto.aes256_gcm
 
 import lib.core.crypto.aead as aead

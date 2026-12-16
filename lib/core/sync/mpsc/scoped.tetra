@@ -1,6 +1,11 @@
 // Bounded multiple-producer, single-consumer channel for Linux x86-64.
 // Tickets identify a channel in one native scope. No owner crosses a thread
 // boundary except by moving its record through the guarded queue.
+// Effects: alloc, capability, io, mem, tasks
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.sync.mpsc.scoped.END
+// ```
 module lib.core.sync.mpsc.scoped
 
 import lib.core.capability as capability

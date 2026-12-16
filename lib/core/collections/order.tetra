@@ -1,4 +1,10 @@
 // Ascending, in-place heap sort. The comparator must define a strict weak order.
+// Effects: mem
+// ```tetra doctest
+// func sample(items: inout []Int) -> Int
+// uses mem:
+//     return lib.core.collections.order.sort<Int>(items)
+// ```
 module lib.core.collections.order
 
 import lib.core.collections as collections

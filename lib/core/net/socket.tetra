@@ -1,4 +1,9 @@
 // Linux x86-64 sockets backed by syscalls. Close each handle once.
+// Effects: io
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.net.socket.port(lib.core.net.socket.loopback4(8080))
+// ```
 module lib.core.net.socket
 
 import lib.core.wire as wire

@@ -1,7 +1,7 @@
 // Stable source projections for TD-005-RS local supervision.
 // The compiler accepts restart factories only with the closed synchronous,
 // nonthrowing and noncapturing `(config: borrow []u8) -> S` contract.
-// Effects: none
+// Effects: actors, io, runtime
 // ```tetra doctest
 // func actor_supervisor_doctest() -> Int:
 //     return lib.core.actors.supervisor.strategy_code_v1(

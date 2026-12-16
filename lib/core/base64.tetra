@@ -1,4 +1,9 @@
 // RFC 4648 base64 with canonical padding. Whitespace is an error.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.base64.INVALID
+// ```
 module lib.core.base64
 
 pub const INVALID: Int = -22

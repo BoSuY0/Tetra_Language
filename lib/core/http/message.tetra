@@ -1,4 +1,9 @@
 // Bounded HTTP/1.x parsing. Spans borrow bytes from the input buffer.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.http.message.INVALID
+// ```
 module lib.core.http.message
 
 import lib.core.wire as wire

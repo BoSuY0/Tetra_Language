@@ -1,0 +1,82 @@
+module examples.cli.stdlib.module_contracts
+
+import lib.core.base64 as base64
+import lib.core.collections.btree_pages as pages
+import lib.core.collections.owned_btree as tree
+import lib.core.crypto.aes256 as aes
+import lib.core.crypto.edwards25519 as point
+import lib.core.crypto.field25519 as field
+import lib.core.crypto.ghash as ghash
+import lib.core.crypto.poly1305 as poly
+import lib.core.crypto.random as random
+import lib.core.crypto.scalar25519 as scalar
+import lib.core.crypto.scratch as scratch
+import lib.core.econet.channel as channel
+import lib.core.econet.mesh as mesh
+import lib.core.http.request_line as request
+import lib.core.math.exponential as exponential
+import lib.core.math.trigonometry as trig
+import lib.core.net.poll as poll
+import lib.core.os.argv as argv
+import lib.core.postgres.scram as scram
+import lib.core.string.decimal_float as decimal
+import lib.core.string.utf8 as utf8
+import lib.core.sync.futex_sys as futex
+import lib.core.sync.mpsc.ring as ring
+import lib.core.sync.native_futex as gate
+import lib.core.time.calendar as calendar
+import lib.core.wire as wire
+
+// The caller supplies a readable 32-byte key.
+func start_mac(key: *const u8) -> poly.State:
+    return poly.initial(key)
+
+func fill_nonce(output: *mut u8) -> Int
+uses io:
+    return random.fill_raw(output, 12)
+
+func valid_scalar(bytes: *const u8) -> Bool:
+    return scalar.canonical(bytes)
+
+func valid_text(bytes: *const u8, length: Int) -> Bool:
+    return utf8.invalid_at(bytes, length) == -1
+
+func first_word(frame: borrow wire.Buffer) -> Int:
+    return mesh.word(frame, 0)
+
+func notify_one(address: u64) -> Int
+uses io:
+    return futex.wake(address, 1)
+
+func has_arguments() -> Bool
+uses alloc, io, mem:
+    let args = argv.arguments()
+    return args.len > 0
+
+func collection_contracts() -> Bool
+uses alloc, mem:
+    let item = tree.entry<Int, Int>(1, 42)
+    let queue = ring.new<Int>(4)
+    return item.value == 42 && pages.MIN_KEYS > 0 && ring.capacity<Int>(queue) == 4
+
+func main() -> Int
+uses alloc, io, mem:
+    if base64.encoded_length(32) != 44 || aes.BLOCK_BYTES != 16:
+        return 1
+    let word = ghash.Word(high: 0u64, low: 1u64)
+    if word.low != 1u64 || !scratch.valid(0usize, 0):
+        return 2
+    if point.WORK_BYTES < field.ELEMENT_BYTES || scram.WORK_BYTES < 32:
+        return 3
+    if !collection_contracts():
+        return 4
+    if gate.SIZE < 4 || channel.result(42).value != 42:
+        return 5
+    if poll.READ == 0 || request.START != 0 || calendar.from_unix(0i64).year != 1970:
+        return 6
+    if exponential.exp(0.0) != 1.0 || trig.sin(0.0) != 0.0:
+        return 7
+    let number = decimal.parse("1.5")
+    if !number.ok || !has_arguments():
+        return 8
+    return 0

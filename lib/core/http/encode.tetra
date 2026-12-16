@@ -1,4 +1,9 @@
 // HTTP/1.1 head writer. Connection framing fields are managed by this module.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.http.encode.empty().status
+// ```
 module lib.core.http.encode
 
 import lib.core.http.message as msg

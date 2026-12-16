@@ -1,4 +1,9 @@
 // SHA-512 (FIPS 180-4) and HMAC-SHA-512, in the native Linux x86-64 lane.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.crypto.sha512.DIGEST_BYTES
+// ```
 module lib.core.crypto.sha512
 
 import lib.core.crypto.scratch as scratch

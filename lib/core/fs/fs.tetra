@@ -1,4 +1,10 @@
 // Linux filesystem operations. A successful open returns a descriptor owned by the caller.
+// Effects: alloc, io, mem
+// ```tetra doctest
+// func sample(bytes: borrow []u8) -> Bool
+// uses mem:
+//     return lib.core.fs.valid_c_path(bytes)
+// ```
 module lib.core.fs
 
 import lib.core.io as io

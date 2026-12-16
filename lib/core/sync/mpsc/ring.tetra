@@ -1,4 +1,9 @@
 // Storage for the owning MPSC channel. Every edit needs exclusive access.
+// Effects: alloc, io, mem
+// ```tetra doctest
+// func sample(q: borrow lib.core.sync.mpsc.ring.Ring<Int>) -> Int:
+//     return lib.core.sync.mpsc.ring.len<Int>(q)
+// ```
 module lib.core.sync.mpsc.ring
 
 import lib.core.collections.storage as storage

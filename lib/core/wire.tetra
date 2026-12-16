@@ -1,4 +1,9 @@
 // Bounded byte storage for native wire protocols in the ordinary system link lane.
+// Effects: io
+// ```tetra doctest
+// func sample(v: lib.core.wire.View) -> Bool:
+//     return lib.core.wire.valid_view(v)
+// ```
 module lib.core.wire
 
 import lib.sys.linux as linux

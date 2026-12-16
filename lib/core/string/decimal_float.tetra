@@ -1,4 +1,10 @@
 // Decimal to binary64 conversion with round-to-nearest, ties-to-even.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample() -> Bool
+// uses alloc, mem:
+//     return lib.core.string.decimal_float.parse("1.5").ok
+// ```
 module lib.core.string.decimal_float
 
 pub struct ParsedF64:

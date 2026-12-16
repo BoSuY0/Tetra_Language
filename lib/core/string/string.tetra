@@ -1,4 +1,9 @@
 // An owned UTF-8 buffer and UTF-8 decoding.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.string.INVALID_UTF8
+// ```
 module lib.core.string
 
 import lib.core.string.decimal_float as decimal_float

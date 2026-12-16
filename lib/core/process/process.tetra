@@ -1,4 +1,9 @@
 // Linux x86-64 process creation. Use an executable path, not a shell command.
+// Effects: io, link
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.process.PIPE_STDIN
+// ```
 module lib.core.process
 
 import lib.core.wire as wire

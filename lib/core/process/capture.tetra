@@ -1,4 +1,9 @@
 // Bounded stdout and stderr capture. The child's stdin is closed.
+// Effects: io, link
+// ```tetra doctest
+// func sample(result: borrow lib.core.process.capture.Output) -> Int:
+//     return result.stdout_len
+// ```
 module lib.core.process.capture
 
 import lib.core.net.poll as clock

@@ -1,4 +1,9 @@
 // Shared buffer contract for 256-bit keys, 96-bit nonces, and full 128-bit tags.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.crypto.aead.KEY_BYTES
+// ```
 module lib.core.crypto.aead
 
 import lib.core.crypto.scratch as scratch

@@ -1,4 +1,9 @@
 // AES-256 encryption (FIPS 197). Byte lanes run in parallel without table lookups.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.crypto.aes256.SCHEDULE_BYTES
+// ```
 module lib.core.crypto.aes256
 
 pub const SCHEDULE_BYTES: Int = 240

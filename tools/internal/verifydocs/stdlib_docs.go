@@ -66,6 +66,102 @@ func verifyStableModuleExamples(paths []string) error {
 
 func stableModuleExamplePath(moduleName string) string {
 	switch moduleName {
+	case "aead",
+		"aes256_gcm",
+		"chacha20_poly1305",
+		"wire":
+		return filepath.FromSlash("examples/cli/stdlib/authenticated_encryption.tetra")
+	case "fs",
+		"path",
+		"buffered":
+		return filepath.FromSlash("examples/cli/stdlib/buffered_io.tetra")
+	case "futex",
+		"mpsc",
+		"thread":
+		return filepath.FromSlash("examples/cli/stdlib/channel_contention.tetra")
+	case "storage",
+		"vector":
+		return filepath.FromSlash("examples/cli/stdlib/collection_growth.tetra")
+	case "hkdf",
+		"sha256",
+		"sha512":
+		return filepath.FromSlash("examples/cli/stdlib/crypto_digests.tetra")
+	case "value",
+		"string":
+		return filepath.FromSlash("examples/cli/stdlib/data.tetra")
+	case "socket":
+		return filepath.FromSlash("examples/cli/stdlib/datagram_unix.tetra")
+	case "ed25519":
+		return filepath.FromSlash("examples/cli/stdlib/ed25519.tetra")
+	case "resolver",
+		"environment":
+		return filepath.FromSlash("examples/cli/stdlib/environment_resolver.tetra")
+	case "os":
+		return filepath.FromSlash("examples/cli/stdlib/files.tetra")
+	case "fmt":
+		return filepath.FromSlash("examples/cli/stdlib/format.tetra")
+	case "date",
+		"encode",
+		"message":
+		return filepath.FromSlash("examples/cli/stdlib/http_message.tetra")
+	case "session",
+		"transport":
+		return filepath.FromSlash("examples/cli/stdlib/http_session.tetra")
+	case "codec",
+		"tls":
+		return filepath.FromSlash("examples/cli/stdlib/https_json_client.tetra")
+	case "client",
+		"pool":
+		return filepath.FromSlash("examples/cli/stdlib/https_json_server.tetra")
+	case "stream":
+		return filepath.FromSlash("examples/cli/stdlib/json_stream.tetra")
+	case "real":
+		return filepath.FromSlash("examples/cli/stdlib/math_real.tetra")
+	case "base64",
+		"btree_pages",
+		"owned_btree",
+		"aes256",
+		"edwards25519",
+		"field25519",
+		"ghash",
+		"poly1305",
+		"random",
+		"scalar25519",
+		"scratch",
+		"channel",
+		"mesh",
+		"request_line",
+		"exponential",
+		"trigonometry",
+		"poll",
+		"argv",
+		"scram",
+		"decimal_float",
+		"utf8",
+		"futex_sys",
+		"ring",
+		"native_futex",
+		"calendar":
+		return filepath.FromSlash("examples/cli/stdlib/module_contracts.tetra")
+	case "hash",
+		"owned_hash":
+		return filepath.FromSlash("examples/cli/stdlib/owned_hash.tetra")
+	case "heap",
+		"order":
+		return filepath.FromSlash("examples/cli/stdlib/owned_heap.tetra")
+	case "cli":
+		return filepath.FromSlash("examples/cli/stdlib/owned_text.tetra")
+	case "capture",
+		"process":
+		return filepath.FromSlash("examples/cli/stdlib/process.tetra")
+	case "btree",
+		"deque":
+		return filepath.FromSlash("examples/cli/stdlib/production_collections.tetra")
+	case "scoped":
+		return filepath.FromSlash("examples/cli/stdlib/scoped_channels.tetra")
+	case "locks",
+		"primitives":
+		return filepath.FromSlash("examples/cli/stdlib/synchronization.tetra")
 	case "actors":
 		return filepath.FromSlash("examples/actors/core_actors_smoke.tetra")
 	case "accessibility", "block", "component", "draw", "morph", "style":
@@ -171,9 +267,10 @@ func verifyStdlibModulePath(
 		return fmt.Errorf("%s: expected path under lib/%s", path, wantDir)
 	}
 	parts := strings.Split(rel, "/")
-	if len(parts) < 1 || len(parts) > 2 {
+	nested, known := stableNestedModuleForRelPath(rel)
+	if len(parts) > 2 && !(stable && known) {
 		return fmt.Errorf(
-			"%s: expected module file directly under lib/%s or one bucket below it",
+			"%s: unregistered nested module under lib/%s",
 			path,
 			wantDir,
 		)
@@ -197,8 +294,8 @@ func verifyStdlibModulePath(
 		return fmt.Errorf("%s: %v", path, err)
 	}
 	want := wantPrefix + name
-	if stableNestedModule, ok := stableNestedModuleForRelPath(rel); stable && ok {
-		want = stableNestedModule
+	if stable && known {
+		want = nested
 	}
 	if file.Module != want {
 		return fmt.Errorf("%s: expected module %s, got %s", path, want, file.Module)
@@ -229,11 +326,74 @@ func isFrozenSurfaceProtocolModule(name string) bool {
 	}
 }
 
-// The Surface Text v1 modules and its user-facing editor retain their exact
-// nested names because those names are bound by the frozen Surface Text ABI.
-// Other bucketed standard-library files continue to use one-segment imports.
+// Only registered paths have a nested import name. Other directories under
+// lib/core group files without changing their public module names.
 func stableNestedModuleForRelPath(rel string) (string, bool) {
 	switch filepath.ToSlash(rel) {
+	case "collections/btree.tetra",
+		"collections/btree_pages.tetra",
+		"collections/deque.tetra",
+		"collections/hash.tetra",
+		"collections/heap.tetra",
+		"collections/order.tetra",
+		"collections/owned_btree.tetra",
+		"collections/owned_hash.tetra",
+		"collections/storage.tetra",
+		"collections/vector.tetra",
+		"crypto/aead.tetra",
+		"crypto/aes256.tetra",
+		"crypto/aes256_gcm.tetra",
+		"crypto/chacha20_poly1305.tetra",
+		"crypto/ed25519.tetra",
+		"crypto/edwards25519.tetra",
+		"crypto/field25519.tetra",
+		"crypto/ghash.tetra",
+		"crypto/hkdf.tetra",
+		"crypto/poly1305.tetra",
+		"crypto/random.tetra",
+		"crypto/scalar25519.tetra",
+		"crypto/scratch.tetra",
+		"crypto/sha256.tetra",
+		"crypto/sha512.tetra",
+		"econet/channel.tetra",
+		"econet/mesh.tetra",
+		"fs/path.tetra",
+		"http/date.tetra",
+		"http/encode.tetra",
+		"http/message.tetra",
+		"http/request_line.tetra",
+		"http/session.tetra",
+		"http/transport.tetra",
+		"io/buffered.tetra",
+		"json/codec.tetra",
+		"json/stream.tetra",
+		"json/value.tetra",
+		"math/exponential.tetra",
+		"math/real.tetra",
+		"math/trigonometry.tetra",
+		"net/poll.tetra",
+		"net/resolver.tetra",
+		"net/socket.tetra",
+		"os/argv.tetra",
+		"os/environment.tetra",
+		"postgres/client.tetra",
+		"postgres/pool.tetra",
+		"postgres/scram.tetra",
+		"process/capture.tetra",
+		"string/decimal_float.tetra",
+		"string/utf8.tetra",
+		"sync/futex.tetra",
+		"sync/futex_sys.tetra",
+		"sync/locks.tetra",
+		"sync/mpsc.tetra",
+		"sync/mpsc/ring.tetra",
+		"sync/mpsc/scoped.tetra",
+		"sync/native_futex.tetra",
+		"sync/primitives.tetra",
+		"sync/thread.tetra",
+		"time/calendar.tetra":
+		path := strings.TrimSuffix(filepath.ToSlash(rel), ".tetra")
+		return "lib.core." + strings.ReplaceAll(path, "/", "."), true
 	case "surface/text_document_v1.tetra":
 		return "lib.core.surface.text_document_v1", true
 	case "surface/text_history_v1.tetra":

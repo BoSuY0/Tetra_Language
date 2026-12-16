@@ -1,3 +1,9 @@
+// UTC calendar conversion.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.time.calendar.from_unix(0i64).year
+// ```
 module lib.core.time.calendar
 
 pub struct DateTime:

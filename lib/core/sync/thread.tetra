@@ -1,4 +1,9 @@
 // Linux x86-64 system-link threads. Link with cc and pthread.
+// Effects: io, link
+// ```tetra doctest
+// func sample(worker: borrow lib.core.sync.thread.Thread) -> Int:
+//     return worker.status
+// ```
 module lib.core.sync.thread
 
 import lib.core.wire as wire

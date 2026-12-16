@@ -1,4 +1,9 @@
 // A max heap that owns its elements. T.less must define a strict weak order.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample(heap: borrow lib.core.collections.heap.BinaryHeap<Int>) -> Int:
+//     return lib.core.collections.heap.len<Int>(heap)
+// ```
 module lib.core.collections.heap
 
 import lib.core.collections.order as order

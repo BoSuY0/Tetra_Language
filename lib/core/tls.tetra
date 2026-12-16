@@ -1,5 +1,10 @@
 // TLS 1.3 through system OpenSSL. Link with --linker=cc -l ssl -l crypto.
 // Close each successful context or stream once. Do not copy open handles.
+// Effects: io, link
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.tls.INVALID
+// ```
 module lib.core.tls
 
 import lib.core.wire as wire

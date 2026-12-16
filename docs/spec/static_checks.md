@@ -28,7 +28,12 @@ a construct or there are no obligations, it reports that instead of success.
 
 List only the operations the project needs in `Capsule.t4`:
 
-```t4
+```t4 capsule
+manifest "tetra.capsule.v1"
+capsule Client:
+    id "tetra://examples/client"
+    version "0.1.0"
+    entry "main.t4"
     allow:
         io
         fs.read("./data")

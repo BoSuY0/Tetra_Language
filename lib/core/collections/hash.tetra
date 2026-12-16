@@ -1,4 +1,9 @@
 // Open addressing with Robin Hood insertion and backward-shift deletion.
+// Effects: alloc, mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.collections.hash.bucket_after(3, 4)
+// ```
 module lib.core.collections.hash
 
 import lib.core.collections.storage as storage

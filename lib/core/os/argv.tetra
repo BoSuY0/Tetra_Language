@@ -1,4 +1,10 @@
 // Use lib.core.os.args for the owned API and lib.core.os.args_into for the bytes.
+// Effects: alloc, io, mem
+// ```tetra doctest
+// func sample() -> Int
+// uses alloc, io, mem:
+//     return lib.core.os.argv.arguments().len
+// ```
 module lib.core.os.argv
 
 import lib.core.os as os

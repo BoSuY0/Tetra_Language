@@ -1,4 +1,9 @@
 // Format an HTTP Date value (IMF-fixdate). The wire value is exactly 29 bytes.
+// Effects: io
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.http.date.LENGTH
+// ```
 module lib.core.http.date
 
 import lib.core.time.calendar as calendar

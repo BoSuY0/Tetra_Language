@@ -59,11 +59,11 @@ func load(standard: Bool) -> Int
 uses io:
     var separator: Int = 32
     if standard:
-        let extra = "d43b6b26c881122414d2d94cfcd37a524fe94c8e6f113ff0565a9b360d278711"
+        let extra = "b696256f692044281a89171ffa52973808eaff79942c3f60831f31fcbf814466"
         cursor = host.verified("tetra-compiler/runtime/standard.index", extra)
         separator = 10
     else:
-        let pin = "aeea219b9332714ebfed9075458bfbfceed5335ee90a535846cd389dac8032b5"
+        let pin = "e42553cc7defbca35b70412255921e5935ed91b60d9b6406d72de5f30e97959b"
         cursor = host.verified("tetra-compiler/runtime/library.index", pin)
     limit = host.length() - 1
     while cursor < limit:

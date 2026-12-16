@@ -1,4 +1,10 @@
 // The wait and wake operations shared by both Linux futex implementations.
+// Effects: io
+// ```tetra doctest
+// func sample(address: u64) -> Int
+// uses io:
+//     return lib.core.sync.futex_sys.wake(address, 1)
+// ```
 module lib.core.sync.futex_sys
 
 import lib.sys.linux as linux

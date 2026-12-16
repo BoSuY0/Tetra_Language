@@ -1,4 +1,9 @@
 // Exponential and logarithm on IEEE 754 binary64 values, with no system math calls.
+// Effects: none
+// ```tetra doctest
+// func sample() -> f64:
+//     return lib.core.math.exponential.exp(0.0)
+// ```
 module lib.core.math.exponential
 
 func power_of_two(exponent: Int) -> f64:

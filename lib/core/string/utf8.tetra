@@ -1,4 +1,9 @@
 // UTF-8 scalar validation shared by slices and native wire buffers.
+// Effects: none
+// ```tetra doctest
+// func sample(bytes: *const u8, n: Int) -> Int:
+//     return lib.core.string.utf8.invalid_at(bytes, n)
+// ```
 module lib.core.string.utf8
 
 // The caller supplies length readable bytes. Return zero for a malformed scalar.

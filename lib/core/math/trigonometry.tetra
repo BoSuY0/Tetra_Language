@@ -1,4 +1,9 @@
 // Trigonometric functions for all finite binary64 arguments.
+// Effects: none
+// ```tetra doctest
+// func sample() -> f64:
+//     return lib.core.math.trigonometry.sin(0.0)
+// ```
 module lib.core.math.trigonometry
 
 struct Reduced:

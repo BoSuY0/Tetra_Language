@@ -1,4 +1,9 @@
 // Read whitespace-separated JSON values in bounded chunks.
+// Effects: alloc, io, mem
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.json.stream.END
+// ```
 module lib.core.json.stream
 
 import lib.core.io as io

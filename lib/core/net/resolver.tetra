@@ -1,4 +1,9 @@
 // Linux x86-64 system DNS and numeric address resolution. Link with --linker=cc.
+// Effects: io, link
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.net.resolver.INVALID
+// ```
 module lib.core.net.resolver
 
 import lib.core.net.socket as net

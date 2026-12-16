@@ -1,4 +1,9 @@
 // Extended Edwards coordinates and the complete addition law from RFC 8032.
+// Effects: none
+// ```tetra doctest
+// func sample() -> Int:
+//     return lib.core.crypto.edwards25519.WORK_BYTES
+// ```
 module lib.core.crypto.edwards25519
 
 import lib.core.crypto.field25519 as field

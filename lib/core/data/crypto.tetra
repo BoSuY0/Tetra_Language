@@ -1,5 +1,5 @@
 // Stable v1 core crypto interface helpers promoted from lib.experimental.crypto.
-// Effects: mem
+// Effects: io, mem
 // ```tetra doctest
 // func crypto_doctest() -> Int
 // uses alloc, mem:
