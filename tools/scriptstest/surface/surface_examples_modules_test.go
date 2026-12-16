@@ -112,6 +112,7 @@ func TestSurfaceToolkitFormUsesReusableWidgetModule(t *testing.T) {
 		filepath.Join(
 			root,
 			"examples",
+			"apps",
 			"surface",
 			"toolkit",
 			"surface_toolkit_form.tetra",
@@ -173,6 +174,7 @@ func TestSurfaceToolkitSettingsUsesReusableWidgetModule(t *testing.T) {
 		filepath.Join(
 			root,
 			"examples",
+			"apps",
 			"surface",
 			"toolkit",
 			"surface_toolkit_settings.tetra",
@@ -308,6 +310,7 @@ func TestSurfaceAccessibilitySettingsUsesMetadataTreeHelpers(t *testing.T) {
 		filepath.Join(
 			root,
 			"examples",
+			"apps",
 			"surface",
 			"toolkit",
 			"surface_accessibility_settings.tetra",

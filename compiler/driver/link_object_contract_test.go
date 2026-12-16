@@ -782,6 +782,7 @@ func TestLinkObjectLibraryBuildPath(t *testing.T) {
 	if _, err := BuildFileWithStatsOpt(filepath.Join(
 		"..",
 		"examples",
+		"cli",
 		"smoke",
 		"basic",
 		"hello.tetra",
@@ -827,6 +828,7 @@ func TestRepeatedLinkObjectsAreAccepted(t *testing.T) {
 	if _, err := BuildFileWithStatsOpt(filepath.Join(
 		"..",
 		"examples",
+		"cli",
 		"smoke",
 		"basic",
 		"hello.tetra",

@@ -429,6 +429,7 @@ func TestCompiledSurfaceWindowCounterReachesPresentAgainstFakeHost(t *testing.T)
 	sourcePath := filepath.Join(
 		root,
 		"examples",
+		"apps",
 		"surface",
 		"runtime",
 		"surface_window_counter.tetra",

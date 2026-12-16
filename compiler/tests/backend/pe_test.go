@@ -113,6 +113,7 @@ func TestPEIslandsRejectWithoutCallABIV3Adapter(t *testing.T) {
 	srcPath := testkit.RepoPath(
 		t,
 		"examples",
+		"cli",
 		"memory",
 		"islands",
 		"islands_hello.tetra",

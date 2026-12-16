@@ -1008,6 +1008,7 @@ func TestTestCommandRunsMicroserviceCapsuleSourceRootExample(t *testing.T) {
 		"..",
 		"..",
 		"examples",
+		"services",
 		"microservices",
 		"backend_capsule_source_root_service",
 	)
@@ -1106,6 +1107,7 @@ func TestTestCommandRunsModuleFileWithImportsAndMain(t *testing.T) {
 		"..",
 		"..",
 		"examples",
+		"cli",
 		"projects",
 		"dogfood_cli",
 	)

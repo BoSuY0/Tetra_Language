@@ -216,7 +216,7 @@ func TestCheckCommandValidatesPresentTetraLockAgainstCapsuleGraph(t *testing.T) 
 		"Math/src/math/core.t4",
 		"module math.core\nfunc add(a: Int, b: Int) -> Int:\n    return a + b\n",
 	)
-	writeCLIProjectFile(t, dir, "App/Capsule.t4", `capsule App:
+	const app = `capsule App:
     id "tetra://app"
     version "0.1.0"
     entry "src/app/main.t4"
@@ -224,7 +224,8 @@ func TestCheckCommandValidatesPresentTetraLockAgainstCapsuleGraph(t *testing.T) 
         src
     deps:
         tetra://math 0.1.0 ../Math
-`)
+`
+	writeCLIProjectFile(t, dir, "App/Capsule.t4", app)
 	writeCLIProjectFile(
 		t,
 		dir,
@@ -261,6 +262,9 @@ func TestCheckCommandValidatesPresentTetraLockAgainstCapsuleGraph(t *testing.T) 
         src
 `)
 
+	// Keep the live graph consistent so only the existing lock is stale.
+	updated := strings.Replace(app, "tetra://math 0.1.0", "tetra://math 0.2.0", 1)
+	writeCLIProjectFile(t, dir, "App/Capsule.t4", updated)
 	invocation := newCLIInvocation(filepath.Join(dir, "App"), cliDeps{})
 
 	stdout.Reset()
@@ -274,8 +278,9 @@ func TestCheckCommandValidatesPresentTetraLockAgainstCapsuleGraph(t *testing.T) 
 		)
 	}
 	if !strings.Contains(stderr.String(), "Tetra.lock") ||
-		!strings.Contains(stderr.String(), "version mismatch") {
-		t.Fatalf("stderr = %q, want Tetra.lock version mismatch", stderr.String())
+		!strings.Contains(stderr.String(), "stale lock") ||
+		!strings.Contains(stderr.String(), "expected graph sha256:") {
+		t.Fatalf("stderr = %q, want Tetra.lock graph mismatch", stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "tetra project sync") {
 		t.Fatalf("stderr = %q, want project sync repair hint", stderr.String())
