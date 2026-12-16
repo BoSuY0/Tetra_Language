@@ -63,7 +63,14 @@ fuzz() {
 check SEC-001 ./cli/internal/actornet \
     TestBrokerRequiresMutualTLS TestBrokerBindsRegistrationToCertificate
 check SEC-002 ./tools/internal/surfacehost TestProtocolRejectsPayloadLengthAboveLimit
-check SEC-003 ./compiler/tests/safety TestLinuxX64PrivacyRuntimeConsumesBrokerGrantOnce
+# Keep the white-box provider probe on the reference backend. An installed compiler
+# must reject application code that declares the private provider ABI.
+(unset TETRA_PHASE9_COMPILER
+ check SEC-003 ./compiler/tests/safety TestLinuxX64PrivacyRuntimeConsumesBrokerGrantOnce)
+if [[ -n ${TETRA_PHASE9_COMPILER:-} ]]; then
+    python3 -B testdata/selfhost/privacy.py "$compiler" "$compiler" "$fixture_root" \
+        >"$report/SEC-003-native.log" 2>&1
+fi
 check SEC-004-surface ./tools/internal/surfacehost \
     TestSurfaceHostSocketRequiresPacketRecordsAndMatchingPeer
 check SEC-004-actor ./cli/internal/actornet TestBrokerLauncherSeqpacketRequiresKernelCredentials

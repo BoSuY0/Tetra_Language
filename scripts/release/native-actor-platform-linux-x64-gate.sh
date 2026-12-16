@@ -159,7 +159,8 @@ phase9() {
 
 restart_tree() {
     local source=examples/actors/supervision/restart_tree.tetra
-    "$work/tetra" build --target linux-x64 --runtime builtin -o "$work/restart" "$source" || return
+    "$work/tetra" build --target linux-x64 --runtime builtin --memory-runtime-v2 \
+        --actor-workers 1 -o "$work/restart" "$source" || return
     cc -O2 -Wall -Wextra -Werror scripts/tests/fixtures/resume-evidence.c \
         -o "$work/resume-evidence" || return
     timeout --kill-after=2s 20s "$work/resume-evidence" "$work/restart" || return

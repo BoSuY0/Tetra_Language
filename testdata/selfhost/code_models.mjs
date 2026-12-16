@@ -29,6 +29,10 @@ function object(name, file, options) {
   const code = evaluate('objdump', ['-d', obj]);
   assert.doesNotMatch(code, /\b[xyz]mm\d+/);
   if (options.includes(thunk)) {
+    if (file === ring) {
+      const symbols = evaluate('readelf', ['-Ws', obj]);
+      assert.equal((symbols.match(/FUNC\s+LOCAL\s+DEFAULT\s+1 tetra_body_\d+/g) || []).length, 5);
+    }
     assert.match(table, /R_X86_64_PLT32.*__x86_return_thunk - 4/);
     assert.doesNotMatch(code, /\bretq?\b/);
   } else {

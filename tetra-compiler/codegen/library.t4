@@ -91,6 +91,11 @@ uses io:
             id += 1
             continue
         if sym.kind(id) == 3 && ir.needed(id) && attrs.exported(id).len != 0:
+            // Kernel objtool decodes the entire text section. A final zero
+            // padding byte can consume the next function's first instruction.
+            if host.kernel_model():
+                while (bin.pos() & 15) != 0:
+                    bin.byte0(0xcc)
             let start = bin.align(16)
             if host.windows():
                 win.thunk(id)
@@ -106,6 +111,8 @@ pub func raw_entry(id: Int, start: Int) -> Int
 uses io:
     if (attrs.naked(id) || attrs.interrupt(id)) && attrs.exported(id).len > 0:
         return rel.expose(id, start, bin.pos())
+    if host.kernel_model() && bin.pos() > start:
+        return elf.local_function(start, bin.pos())
     return 0
 
 pub func finish(memory: Int) -> Int

@@ -95,6 +95,21 @@ def check(seed, compiler, work):
         run(compiler, "run", level, f"--runtime-object={denied}", source, status=70)
     run(compiler, "run", "--runtime-object", approved, source, output=b"approvedgreenOK")
 
+    # A second token from the same issuer must not authorize the same grant twice.
+    repeated = work / "repeated.t4"
+    repeated.write_text(source.read_text().replace(
+        "    return review(token)",
+        "    review(token)\n    let again = core.consent_token()\n    return review(again)",
+    ))
+    run(compiler, "run", "--runtime-object", approved, repeated, status=70,
+        output=b"approvedgreenOK")
+
+    # A user-supplied copy cannot register as the compiler-owned gate.
+    private = in_file.with_name("privacy_token.tetra")
+    private.write_bytes(Path("runtime/selfhost/privacy_token_linux_x64.tetra").read_bytes())
+    run(compiler, "build", "--emit", "tobj", "-o", work / "private.tobj", private,
+        status=1, message=b"reserved privacy gate symbol")
+
     # A consent check must run even when the protected routine only
     # consumes a resource. There is no secret read to force a guard.
     disposal = work / "disposal.t4"

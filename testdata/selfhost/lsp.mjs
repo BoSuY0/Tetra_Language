@@ -94,8 +94,8 @@ assert.equal(reports[1].params.uri, other);
 assert.equal(reports[1].params.diagnostics[0].range.start.character, line.indexOf('missing'));
 assert.equal(reports[2].params.version, 2);
 assert.deepEqual(reports[2].params.diagnostics, []);
-assert.deepEqual(result(3), { uri, range: { start: pos(2, 5), end: pos(2, 13) } });
-assert.equal(result(4).contents.value, good.split('\n')[2]);
+assert.deepEqual(result(3), [{ uri, range: { start: pos(2, 5), end: pos(2, 13) } }]);
+assert.deepEqual(result(4).contents, { kind: 'markdown', value: '    ' + good.split('\n')[2] });
 assert.deepEqual(result('clean'), []);
 assert.deepEqual(reports[3].params.diagnostics, []);
 assert.equal(reports[4].params.version, 3);
@@ -125,7 +125,7 @@ assert.equal(result(2)[0].name, 'answer');
 assert.deepEqual(result(2)[0].selectionRange, expected);
 assert.match(result(3).contents.value, /const answer:/);
 assert.ok(result(4).some(x => x.label === 'answer'));
-assert.deepEqual(result(5), origin);
+assert.deepEqual(result(5), [origin]);
 assert.deepEqual(result(6), [origin, occurrence]);
 assert.deepEqual(result(7).changes[file.uri], [
   { range: expected, newText: 'value' }, { range: occurrence.range, newText: 'value' }

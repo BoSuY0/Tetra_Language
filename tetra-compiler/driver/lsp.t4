@@ -174,13 +174,14 @@ uses io:
     else if analysis.definition_end() <= analysis.definition():
         bin.raw("null")
     else if data.matches(req, method, "textDocument/definition"):
-        bin.raw("{\"uri\":")
+        bin.raw("[{\"uri\":")
         data.raw(req, key)
         bin.raw(",\"range\":")
         docs.span(doc, analysis.definition(), analysis.definition_end())
-        bin.byte0(125)
+        bin.raw("}]")
     else:
-        bin.raw("{\"contents\":{\"kind\":\"plaintext\",\"value\":\"")
+        // An indented Markdown code block keeps source punctuation literal.
+        bin.raw("{\"contents\":{\"kind\":\"markdown\",\"value\":\"    ")
         docs.declaration(doc, analysis.definition())
         bin.raw("\"}}")
     return rpc.send()
