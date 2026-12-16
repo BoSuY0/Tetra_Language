@@ -497,11 +497,13 @@ func runExecutable(deps RuntimeSmokeDeps, path string) RuntimeRunResult {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path)
 	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	err := evidencestop.Run(cmd)
+	err := evidencestop.RunRetryLaunch(func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, path)
+		cmd.Stdout = &out
+		cmd.Stderr = &out
+		return cmd
+	})
 	output := out.String()
 	if ctx.Err() == context.DeadlineExceeded {
 		return RuntimeRunResult{Output: output, TimedOut: true}
