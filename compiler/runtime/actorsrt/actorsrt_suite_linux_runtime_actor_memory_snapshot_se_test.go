@@ -572,7 +572,8 @@ func functionSource(t *testing.T, source string, name string) string {
 
 func readActorSource(t *testing.T, file string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRootFromActorsRTTest(t), "compiler", "runtime", "actorsrt", file))
+	root := repoRootFromActorsRTTest(t)
+	raw, err := os.ReadFile(filepath.Join(root, "compiler", "runtime", "actorsrt", file))
 	if err != nil {
 		t.Fatal(err)
 	}
