@@ -13,6 +13,7 @@ import mmap
 import os
 import platform
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -38,7 +39,7 @@ SOURCE_INDEX_NAME = ".tetra-source-index.json"
 CHECK_RECEIPT_NAME = ".tetra-check-receipt.json"
 REPOSITORY_LINK_MANIFEST = "docs/contracts/knowledge_graph_links.v1.json"
 REPOSITORY_LINK_ORIGIN = "repository-link"
-CHECK_RECEIPT_SCHEMA = 3
+CHECK_RECEIPT_SCHEMA = 4
 SOURCE_INDEX_SCHEMA = 3
 GRAPHIFY_VERSION = "0.9.33"
 CODEGRAPH_VERSION = "1.5.0"
@@ -365,6 +366,26 @@ def _state_from_json(value: object) -> GraphifyState | None:
         return None
 
 
+def _tetra_command(root: Path) -> str:
+    configured = os.environ.get("GRAPHIFY_TETRA_BIN", "").strip()
+    if configured:
+        return configured
+    local = root / "tetra"
+    if not local.is_symlink() and local.is_file() and os.access(local, os.X_OK):
+        return shlex.quote(os.fspath(local.absolute()))
+    executable = shutil.which("tetra")
+    return shlex.quote(executable) if executable else ""
+
+
+def _compiler_binding(root: Path) -> dict[str, str | None]:
+    command = _tetra_command(root)
+    if not command:
+        return {"command": "go run ./cli/cmd/tetra"}
+    program = shlex.split(command)[0]
+    path = root / program if "/" in program else Path(shutil.which(program) or program)
+    return {"command": command, "sha256": _optional_sha256(path.resolve())}
+
+
 def _load_check_receipt(root: Path) -> GraphifyState | None:
     path = root / "graphify-out" / CHECK_RECEIPT_NAME
     try:
@@ -372,6 +393,8 @@ def _load_check_receipt(root: Path) -> GraphifyState | None:
             return None
         payload = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(payload, dict) or payload.get("schemaVersion") != CHECK_RECEIPT_SCHEMA:
+            return None
+        if payload.get("tetraCompiler") != _compiler_binding(root):
             return None
         if payload.get("worktreeSha256") != _worktree_fingerprint(root):
             return None
@@ -388,6 +411,7 @@ def _write_check_receipt(root: Path, state: GraphifyState) -> bool:
     try:
         payload = {
             "schemaVersion": CHECK_RECEIPT_SCHEMA,
+            "tetraCompiler": _compiler_binding(root),
             "worktreeSha256": _worktree_fingerprint(root),
             "artifacts": _graph_artifact_binding(root),
             "graphify": asdict(state),
@@ -1422,6 +1446,8 @@ def _local_graphify_update(
     environment = dict(os.environ)
     environment.pop("GRAPHIFY_OUT", None)
     environment["GRAPHIFY_NO_TIPS"] = "1"
+    if compiler := _tetra_command(root):
+        environment["GRAPHIFY_TETRA_BIN"] = compiler
     _run(
         command,
         root,
@@ -2573,7 +2599,10 @@ def _needs_id_migration(root: Path) -> bool:
     if receipt.is_file() and not receipt.is_symlink():
         try:
             previous = _read_json_object(receipt, "Graphify receipt")
-            if previous.get("schemaVersion") == CHECK_RECEIPT_SCHEMA:
+            if (
+                previous.get("schemaVersion") == CHECK_RECEIPT_SCHEMA
+                and previous.get("tetraCompiler") == _compiler_binding(root)
+            ):
                 return False
         except RuntimeError:
             pass

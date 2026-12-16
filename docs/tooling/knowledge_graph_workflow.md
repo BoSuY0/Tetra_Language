@@ -90,8 +90,9 @@ The importer hashes case-sensitive symbol identities and retains public file and
 built-in anchors. It keeps parallel compiler references and shortens long graph
 IDs consistently in full and targeted updates. Use labels to find long symbols.
 
-- The Tetra extractor resolves the compiler from `GRAPHIFY_TETRA_BIN`, then `tetra`
-  on `PATH`, then `go run ./cli/cmd/tetra` when the root has a `go.work`.
+- The Tetra extractor uses `GRAPHIFY_TETRA_BIN`, then the bootstrapped `./tetra`,
+  then `tetra` on `PATH`, then `go run ./cli/cmd/tetra` with a `go.work`.
+  Changing the compiler command or binary forces a full symbol refresh.
   A file-only fallback fails the refresh.
 - `TMPDIR` must resolve outside the checkout. Inside it, the patch rebuild reports
   `No code files found` and the update aborts without changing the graph.

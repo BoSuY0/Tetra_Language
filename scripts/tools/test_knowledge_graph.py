@@ -139,6 +139,28 @@ def graphify_state(**overrides) -> GraphifyState:
 
 
 class KnowledgeGraphStateTest(unittest.TestCase):
+    def test_compiler_change_requires_a_new_symbol_batch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
+            os.environ, GRAPHIFY_TETRA_BIN=""
+        ), mock.patch.object(knowledge_graph, "load_manifest", return_value={Path("a.t4"): {}}):
+            root = Path(directory)
+            compiler = root / "tetra"
+            compiler.write_bytes(b"first")
+            compiler.chmod(0o700)
+            binding = knowledge_graph._compiler_binding(root)
+            self.assertEqual(binding["sha256"], hashlib.sha256(b"first").hexdigest())
+            receipt = root / "graphify-out" / knowledge_graph.CHECK_RECEIPT_NAME
+            receipt.parent.mkdir()
+            receipt.write_text(json.dumps({
+                "schemaVersion": knowledge_graph.CHECK_RECEIPT_SCHEMA,
+                "tetraCompiler": binding,
+            }))
+            self.assertFalse(knowledge_graph._needs_id_migration(root))
+            compiler.write_bytes(b"second")
+            self.assertTrue(knowledge_graph._needs_id_migration(root))
+            os.environ["GRAPHIFY_TETRA_BIN"] = "custom-compiler --flag"
+            self.assertEqual(knowledge_graph._tetra_command(root), "custom-compiler --flag")
+
     def test_compiler_references_keep_case_and_parallel_sites(self) -> None:
         names = ("TOTAL", "FIELDS", "PENDING", "LANES", "RESOLVED", "TABLE")
         symbols = [
