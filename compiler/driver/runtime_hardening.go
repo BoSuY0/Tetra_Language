@@ -172,6 +172,7 @@ type RuntimeHardeningV1Witness struct {
 
 func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 	entryledger.Unrecordable("BuildP24RuntimeHardeningV1Report", "entry replay is not implemented")
+	const driverTest = "go test ./compiler/driver -run 'P24RuntimeHardening' -count=1"
 	trapWitness := buildP24RuntimeHardeningTrapWitness()
 	allocationWitness, err := buildP24RuntimeHardeningAllocationWitness()
 	if err != nil {
@@ -227,7 +228,7 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 						"formats tetra panic diagnostics deterministically."),
 				},
 				[]string{
-					"go test ./compiler -run 'P24RuntimeHardening' -count=1",
+					driverTest,
 					"go test ./compiler/runtime/runtimeabi/... -run 'Allocation' -count=1",
 					"go test ./compiler/tests/lowering -run 'Wasm|ABI' -count=1",
 				},
@@ -256,7 +257,7 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 				},
 				[]string{
 					"go test ./compiler/runtime/runtimeabi/... -run 'RuntimeAllocationContract' -count=1",
-					"go test ./compiler -run 'P24RuntimeHardening' -count=1",
+					driverTest,
 				},
 				[]string{
 					"OOM recovery guarantee is not claimed; the current policy is stable trap/status handling",
@@ -280,7 +281,7 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 				[]string{
 					"go test ./compiler/codegen/backend/x64abi -run 'Stack|ABI' -count=1",
 					"go test ./compiler/tests/lowering -run 'ABI|Wasm' -count=1",
-					"go test ./compiler -run 'P24RuntimeHardening' -count=1",
+					driverTest,
 				},
 				[]string{
 					"full stack-overflow protection is not claimed",
@@ -333,7 +334,7 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 				},
 				[]string{
 					"go test ./compiler/runtime/runtimeabi/... -run 'RawPointer|SmallHeap|Allocation' -count=1",
-					"go test ./compiler -run 'P24RuntimeHardening' -count=1",
+					driverTest,
 				},
 				[]string{
 					"full allocator-corruption detection proof is not claimed",
@@ -358,7 +359,7 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 				},
 				[]string{
 					"go test ./compiler/runtime/runtimeabi/... -run 'Region|Allocation' -count=1",
-					"go test ./compiler -run 'P24RuntimeHardening' -count=1",
+					driverTest,
 				},
 				[]string{
 					"region instrumentation does not claim a complete temporal-memory-safety proof",
@@ -388,7 +389,7 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 					("go test ./compiler/runtime/parallelrt " +
 						"./compiler/runtime/actorsrt -run " +
 						"'Mailbox|ProductionBoundary|SchedulerModel' -count=1"),
-					"go test ./compiler -run 'P24RuntimeHardening' -count=1",
+					driverTest,
 				},
 				[]string{
 					"production actor-mailbox promotion is not claimed",
@@ -414,7 +415,7 @@ func BuildP24RuntimeHardeningV1Report() (RuntimeHardeningV1Report, error) {
 				[]string{
 					("go test ./compiler/runtime/httprt ./compiler/runtime/pgrt " +
 						"-run 'ParseRequest|ReadFrame|RequestView' -count=1"),
-					"go test ./compiler -run 'P24RuntimeHardening' -count=1",
+					driverTest,
 				},
 				[]string{
 					("network parser limits are local HTTP/PostgreSQL parser " +
