@@ -35,6 +35,16 @@ func TestStudioTodex(t *testing.T) {
 	if todexDigest(t, bundle) != digest {
 		t.Fatal("materialization changed the Studio bundle")
 	}
+	// The native materializer names its launch page after the output stem.
+	launch := filepath.Join(root, "studio.surface.html")
+	index := filepath.Join(root, "index.html")
+	if _, err := os.Stat(index); os.IsNotExist(err) {
+		if err := os.Rename(launch, index); err != nil {
+			t.Fatal(err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
+	}
 	t.Run("Firefox", func(t *testing.T) { checkStudioFirefox(t, root) })
 	t.Run("Chromium", func(t *testing.T) { checkStudioChromium(t, root) })
 	t.Run("Interaction", func(t *testing.T) { checkStudioInteraction(t, root) })
@@ -57,7 +67,7 @@ func TestSurfaceWindowTodexRoundTrip(t *testing.T) {
 	}
 	cli := os.Getenv("TETRA_SURFACE_TEST_CLI")
 	if cli == "" {
-		t.Skip("set TETRA_SURFACE_TEST_CLI to the bootstrapped compiler")
+		t.Skip("set TETRA_SURFACE_TEST_CLI to the reference CLI built from ./cli/cmd/tetra")
 	}
 	root := findRealWebGPURepoRoot(t)
 	work, web := t.TempDir(), t.TempDir()
