@@ -35,7 +35,7 @@ func TestValidateEcoTrustRejectsMalformedJSON(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
 	}
-	if !strings.Contains(string(out), "unexpected EOF") {
+	if !strings.Contains(string(out), "unexpected end of JSON input") {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
 }
@@ -219,7 +219,7 @@ func runEcoTrustValidator(t *testing.T, snapshot string) ([]byte, error) {
 	if err := os.WriteFile(path, []byte(snapshot), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--trust", path)
+	cmd := exec.Command("go", "run", "../../../cmd/repo", "validate-eco-trust", "--trust", path)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

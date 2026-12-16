@@ -55,7 +55,7 @@ func TestValidateEcoMaterializationRejectsMalformedJSON(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
 	}
-	if !strings.Contains(string(out), "unexpected EOF") {
+	if !strings.Contains(string(out), "unexpected end of JSON input") {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
 }
@@ -209,7 +209,8 @@ func runEcoMaterializationValidator(t *testing.T, report string) ([]byte, error)
 	if err := os.WriteFile(path, []byte(report), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--materialization", path)
+	cmd := exec.Command("go", "run", "../../../cmd/repo", "validate-eco-materialization",
+		"--materialization", path)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

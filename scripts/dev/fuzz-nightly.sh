@@ -492,7 +492,7 @@ run_step "postgres-wire" go test ./compiler/runtime/pgrt -run '^$' \
   -fuzz=FuzzReadFrameDoesNotPanic "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "validate-manifest" go test ./tools/internal/repocmd/validate-manifest -run '^$' -fuzz=. \
   "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
-run_step "eco-capsule" go test ./cli/cmd/tetra -run '^$' -fuzz=FuzzParseCapsuleDoesNotPanic \
+run_step "eco-capsule" go test ./cli/internal/cmd -run '^$' -fuzz=FuzzParseCapsuleDoesNotPanic \
   "-fuzztime=$fuzztime" "${fuzz_parallel_args[@]}"
 run_step "property-stress-regressions" go test ./internal/... ./compiler/... ./cli/... \
   ./tools/internal/repocmd/validate-manifest -run 'Fuzz|Property|Stress' -count=1

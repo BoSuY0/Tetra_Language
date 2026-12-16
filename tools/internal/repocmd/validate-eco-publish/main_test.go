@@ -310,7 +310,8 @@ func runPublishValidatorWithChannel(
 	cmd := exec.Command(
 		"go",
 		"run",
-		".",
+		"../../../cmd/repo",
+		"validate-eco-publish",
 		"--registry",
 		registry,
 		"--id",

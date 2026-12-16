@@ -224,26 +224,27 @@ during this run.
 			"fuzz=FuzzLinkX64ObjectsDoesNotPanic -fuzztime=2s -parallel=1`, log `") + filepath.ToSlash(
 			filepath.Join(dir, "logs", "compiler-linker-linkcore.log"),
 		) + "`",
-		"step-http-runtime": ("- `http-runtime`: pass, command `go test ./compiler/internal/" +
+		"step-http-runtime": ("- `http-runtime`: pass, command `go test ./compiler/runtime/" +
 			"httprt -run \\^\\$ -fuzz=FuzzHTTPParseRequest -fuzztime=2s -parallel=1`, " +
 			"log `") + filepath.ToSlash(
 			filepath.Join(dir, "logs", "http-runtime.log"),
 		) + "`",
-		"step-json-runtime": ("- `json-runtime`: pass, command `go test ./compiler/internal/" +
+		"step-json-runtime": ("- `json-runtime`: pass, command `go test ./compiler/runtime/" +
 			"jsonrt -run \\^\\$ -fuzz=FuzzAppendStringProducesValidJSON -fuzztime=2s -" +
 			"parallel=1`, log `") + filepath.ToSlash(
 			filepath.Join(dir, "logs", "json-runtime.log"),
 		) + "`",
-		"step-postgres-wire": ("- `postgres-wire`: pass, command `go test ./compiler/internal/" +
+		"step-postgres-wire": ("- `postgres-wire`: pass, command `go test ./compiler/runtime/" +
 			"pgrt -run \\^\\$ -fuzz=FuzzReadFrameDoesNotPanic -fuzztime=2s -" +
 			"parallel=1`, log `") + filepath.ToSlash(
 			filepath.Join(dir, "logs", "postgres-wire.log"),
 		) + "`",
-		"step-validate-manifest": ("- `validate-manifest`: pass, command `go test ./tools/cmd/" +
-			"validate-manifest -run \\^\\$ -fuzz=. -fuzztime=2s -parallel=1`, log `") + filepath.ToSlash(
+		"step-validate-manifest": ("- `validate-manifest`: pass, command `go test ./tools/" +
+			"internal/repocmd/validate-manifest -run \\^\\$ -fuzz=. -fuzztime=2s -" +
+			"parallel=1`, log `") + filepath.ToSlash(
 			filepath.Join(dir, "logs", "validate-manifest.log"),
 		) + "`",
-		"step-eco-capsule": ("- `eco-capsule`: pass, command `go test ./cli/cmd/tetra -run " +
+		"step-eco-capsule": ("- `eco-capsule`: pass, command `go test ./cli/internal/cmd -run " +
 			"\\^\\$ -fuzz=FuzzParseCapsuleDoesNotPanic -fuzztime=2s -parallel=1`, log `") + filepath.ToSlash(
 			filepath.Join(dir, "logs", "eco-capsule.log"),
 		) + "`",
@@ -313,12 +314,12 @@ during this run.
 			"package>/testdata/fuzz/<") +
 			"FuzzName>/\"\n  },\n  \"steps\": [\n    {\"name\":\"compiler-f" +
 			"rontend-lexer\",\"status\":\"pass\",\"duration_seconds\":0,\"e" +
-			"xit_code\":0,\"command\":\"go test ./compiler/internal/fronten" +
-			"d -run \\\\^\\\\$ -fuzz=FuzzLexer -fuzztime=2s -parallel=1\"," +
+			"xit_code\":0,\"command\":\"go test ./compiler/frontend/synta" +
+			"x -run \\\\^\\\\$ -fuzz=FuzzLexer -fuzztime=2s -parallel=1\"," +
 			"\"log\":\"logs/compiler-frontend-lexer.log\"},\n    {\"name\":" +
 			"\"compiler-frontend-parser\",\"status\":\"pass\",\"duration_se" +
-			"conds\":0,\"exit_code\":0,\"command\":\"go test ./compiler/int" +
-			"ernal/frontend -run \\\\^\\\\$ -fuzz=FuzzParser -fuzztime=2s -" +
+			"conds\":0,\"exit_code\":0,\"command\":\"go test ./compiler/front" +
+			"end/syntax -run \\\\^\\\\$ -fuzz=FuzzParser -fuzztime=2s -" +
 			"parallel=1\",\"log\":\"logs/compiler-frontend-parser.log\"},\n" +
 			"    {\"name\":\"compiler-format\",\"status\":\"pass\",\"durati" +
 			"on_seconds\":0,\"exit_code\":0,\"command\":\"go test ./compile" +
@@ -334,24 +335,24 @@ during this run.
 			"\\^\\\\$ -fuzz=FuzzLinkX64ObjectsDoesNotPanic -fuzztime=2s -pa" +
 			"rallel=1\",\"log\":\"logs/compiler-linker-linkcore.log\"},\n  " +
 			"  {\"name\":\"http-runtime\",\"status\":\"pass\",\"duration_se" +
-			"conds\":0,\"exit_code\":0,\"command\":\"go test ./compiler/int" +
-			"ernal/httprt -run \\\\^\\\\$ -fuzz=FuzzHTTPParseRequest -fuzzt" +
+			"conds\":0,\"exit_code\":0,\"command\":\"go test ./compiler/run" +
+			"time/httprt -run \\\\^\\\\$ -fuzz=FuzzHTTPParseRequest -fuzzt" +
 			"ime=2s -parallel=1\",\"log\":\"logs/http-runtime.log\"},\n    " +
 			"{\"name\":\"json-runtime\",\"status\":\"pass\",\"duration_seco" +
-			"nds\":0,\"exit_code\":0,\"command\":\"go test ./compiler/inter" +
-			"nal/jsonrt -run \\\\^\\\\$ -fuzz=FuzzAppendStringProducesValid" +
+			"nds\":0,\"exit_code\":0,\"command\":\"go test ./compiler/runt" +
+			"ime/jsonrt -run \\\\^\\\\$ -fuzz=FuzzAppendStringProducesValid" +
 			"JSON -fuzztime=2s -parallel=1\",\"log\":\"logs/json-runtime.lo" +
 			"g\"},\n    {\"name\":\"postgres-wire\",\"status\":\"pass\",\"d" +
 			"uration_seconds\":0,\"exit_code\":0,\"command\":\"go test ./co" +
-			"mpiler/internal/pgrt -run \\\\^\\\\$ -fuzz=FuzzReadFrameDoesNo" +
+			"mpiler/runtime/pgrt -run \\\\^\\\\$ -fuzz=FuzzReadFrameDoesNo" +
 			"tPanic -fuzztime=2s -parallel=1\",\"log\":\"logs/postgres-wire" +
 			".log\"},\n    {\"name\":\"validate-manifest\",\"status\":\"pas" +
 			"s\",\"duration_seconds\":0,\"exit_code\":0,\"command\":\"go te" +
 			"st ./tools/internal/repocmd/validate-manifest -run \\\\^\\\\$ -fuzz=. -fuzz" +
 			"time=2s -parallel=1\",\"log\":\"logs/validate-manifest.log\"}," +
 			"\n    {\"name\":\"eco-capsule\",\"status\":\"pass\",\"duration" +
-			"_seconds\":0,\"exit_code\":0,\"command\":\"go test ./cli/cmd/t" +
-			"etra -run \\\\^\\\\$ -fuzz=FuzzParseCapsuleDoesNotPanic -fuzzt" +
+			"_seconds\":0,\"exit_code\":0,\"command\":\"go test ./cli/internal/" +
+			"cmd -run \\\\^\\\\$ -fuzz=FuzzParseCapsuleDoesNotPanic -fuzzt" +
 			"ime=2s -parallel=1\",\"log\":\"logs/eco-capsule.log\"},\n    {" +
 			"\"name\":\"property-stress-regressions\",\"status\":\"pass\"," +
 			"\"duration_seconds\":0,\"exit_code\":0,\"command\":\"go test ." +
@@ -370,7 +371,8 @@ during this run.
 
 func runFuzzValidator(t *testing.T, reportDir string) ([]byte, error) {
 	t.Helper()
-	cmd := exec.Command("go", "run", ".", "--report-dir", reportDir)
+	cmd := exec.Command("go", "run", "../../../cmd/repo", "validate-fuzz-summary",
+		"--report-dir", reportDir)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

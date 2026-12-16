@@ -413,6 +413,7 @@ func TestRealSurfaceContractRepresentsReleaseGateRequiredReports(t *testing.T) {
 			"..",
 			"..",
 			"..",
+			"..",
 			"scripts",
 			"release",
 			"surface",

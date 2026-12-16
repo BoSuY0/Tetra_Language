@@ -982,7 +982,7 @@ func runStdioValidator(t *testing.T, transcript string) ([]byte, error) {
 	if err := os.WriteFile(path, []byte(transcript), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--transcript", path)
+	cmd := exec.Command("go", "run", "../../../cmd/repo", "validate-lsp-stdio", "--transcript", path)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

@@ -248,7 +248,7 @@ func onlyRecordHex(t *testing.T, root string) string {
 
 func runVaultValidator(t *testing.T, root string) ([]byte, error) {
 	t.Helper()
-	cmd := exec.Command("go", "run", ".", "--store", root)
+	cmd := exec.Command("go", "run", "../../../cmd/repo", "validate-eco-vault", "--store", root)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

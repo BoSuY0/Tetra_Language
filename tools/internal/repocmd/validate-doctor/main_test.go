@@ -21,8 +21,8 @@ func validDoctorReportJSON() []byte {
 		"\"pass\",\"detail\":\"found\"},\n    {\"name\":\"__rt/actors_w" +
 		"in64.tetra\",\"status\":\"pass\",\"detail\":\"found\"},\n    {" +
 		"\"name\":\"runtime/selfhost/actors_sysv.tetra\",\"status\":" +
-		"\"pass\",\"detail\":\"found\"},\n    {\"name\":\"compiler/self" +
-		"hostrt/actors_win64.tetra\",\"status\":\"pass\",\"detail\":\"f" +
+		"\"pass\",\"detail\":\"found\"},\n    {\"name\":\"runtime/selfhost/" +
+		"actors_win64.tetra\",\"status\":\"pass\",\"detail\":\"f" +
 		"ound\"},\n    {\"name\":\"examples/cli/flow/flow_hello.tetra\",\"s" +
 		"tatus\":\"pass\",\"detail\":\"found\"},\n    {\"name\":\"docs/" +
 		"generated/manifest.json\",\"status\":\"pass\",\"detail\":\"fou" +

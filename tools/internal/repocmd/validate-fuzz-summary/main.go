@@ -496,7 +496,7 @@ func expectedFuzzCommand(name string, fuzztime string, mode string) string {
 		return ("go test ./tools/internal/repocmd/validate-manifest -run \\^\\$ -fuzz=. -" +
 			"fuzztime=") + fuzztime + parallel
 	case "eco-capsule":
-		return ("go test ./cli/cmd/tetra -run \\^\\$ -" +
+		return ("go test ./cli/internal/cmd -run \\^\\$ -" +
 			"fuzz=FuzzParseCapsuleDoesNotPanic -fuzztime=") + fuzztime + parallel
 	case "property-stress-regressions":
 		return ("go test ./compiler/... ./cli/... ./tools/internal/repocmd/validate-manifest -" +
