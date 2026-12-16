@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestAuthoritySuccessorURLPolicyRejectsStructuredJSON(t *testing.T) {
@@ -84,7 +86,7 @@ func TestAuthorityRegistryJCSFilesHaveExactDigestExceptions(t *testing.T) {
 }
 
 func TestSendTypedAuthorityGenerationFourPinsAndExactLine(t *testing.T) {
-	root := filepath.Clean(filepath.Join(mustWorkingDirectory(t), "../../../.."))
+	root := releasefixture.Authority(t, "../../../..")
 	loaded, err := loadAuthorityLineBindings(root, lineConfig{Max: 100})
 	if err != nil {
 		t.Fatal(err)
@@ -231,11 +233,7 @@ func installRegisteredMachineArtifactsForRoot(
 	selectedRoot string,
 ) {
 	t.Helper()
-	workingDirectory, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	repositoryRoot := filepath.Clean(filepath.Join(workingDirectory, "../../../.."))
+	repositoryRoot := releasefixture.Root(t, "authority", "roadmap", "roadmap-proof", "machine")
 	authority, err := loadMachineArtifactAuthority(repositoryRoot)
 	if err != nil {
 		t.Fatal(err)
@@ -311,11 +309,13 @@ func TestTrustSuccessorExceptionsFailClosedOnPayloadMutation(t *testing.T) {
 
 func readRepositoryFile(t *testing.T, relative string) []byte {
 	t.Helper()
-	workingDirectory, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
+	if strings.HasPrefix(relative, "docs/contracts/release/") {
+		if strings.Contains(relative, "v1-roadmap-") {
+			return releasefixture.File(t, "roadmap", relative)
+		}
+		return releasefixture.File(t, "authority", relative)
 	}
-	root := filepath.Clean(filepath.Join(workingDirectory, "../../../.."))
+	root := filepath.Clean(filepath.Join(mustWorkingDirectory(t), "../../../.."))
 	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relative)))
 	if err != nil {
 		t.Fatal(err)

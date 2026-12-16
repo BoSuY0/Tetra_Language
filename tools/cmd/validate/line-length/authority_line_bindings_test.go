@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"strings"
 	"syscall"
@@ -1335,17 +1334,7 @@ func installAuthorityLineSchemaFixture(t *testing.T, root string) []byte {
 		t, root, authorityLinePublicationLockPath,
 		[]byte(authorityLinePublicationLockBytes),
 	)
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime caller path unavailable")
-	}
-	schemaSource := filepath.Clean(filepath.Join(
-		filepath.Dir(source), "../../../../", authorityLineBindingSchemaPath,
-	))
-	schema, err := os.ReadFile(schemaSource)
-	if err != nil {
-		t.Fatal(err)
-	}
+	schema := readRepositoryFile(t, authorityLineBindingSchemaPath)
 	writeBytes(t, root, authorityLineBindingSchemaPath, schema)
 	fixtureSources := []string{
 		authorityLineGoModPath,
@@ -1360,13 +1349,7 @@ func installAuthorityLineSchemaFixture(t *testing.T, root string) []byte {
 		exactFixtureAuthorityProjectionPaths...,
 	)
 	for _, relative := range fixtureSources {
-		sourcePath := filepath.Clean(filepath.Join(
-			filepath.Dir(source), "../../../../", relative,
-		))
-		raw, readErr := os.ReadFile(sourcePath)
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
+		raw := readRepositoryFile(t, relative)
 		writeBytes(t, root, relative, raw)
 	}
 	return schema

@@ -23,6 +23,8 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 const (
@@ -167,7 +169,7 @@ type abrRoot struct {
 }
 
 func TestAuthorityBlockRegistryPreTagSemanticIntersection(t *testing.T) {
-	root := abrMustOpenRoot(t, repoRoot(t))
+	root := abrMustOpenRoot(t, releasefixture.Authority(t, repoRoot(t)))
 	defer root.Close()
 	registryRaw := abrMustReadRegular(t, root, abrRegistryPath, 262144)
 	schemaRaw := abrMustReadRegular(t, root, abrSchemaPath, 262144)
@@ -194,7 +196,7 @@ func TestAuthorityBlockRegistryPreTagSemanticIntersection(t *testing.T) {
 // generation4CompilerPayloadManifestSHA256=
 // 3cac41502ec8b0030cf2777d9d484877369a501c3215a9c52c70e2f32b596152
 func TestAuthorityBlockRegistryCurrentInstanceAndOracle(t *testing.T) {
-	root := abrMustOpenRoot(t, repoRoot(t))
+	root := abrMustOpenRoot(t, releasefixture.Authority(t, repoRoot(t)))
 	defer root.Close()
 	registryRawA := abrMustReadRegular(t, root, abrRegistryPath, 262144)
 	schemaRawA := abrMustReadRegular(t, root, abrSchemaPath, 262144)
@@ -265,7 +267,7 @@ func TestAuthorityBlockRegistryCurrentInstanceAndOracle(t *testing.T) {
 }
 
 func TestAuthorityBlockRegistryJSONAndSchemaMutationCorpus(t *testing.T) {
-	root := abrMustOpenRoot(t, repoRoot(t))
+	root := abrMustOpenRoot(t, releasefixture.Authority(t, repoRoot(t)))
 	defer root.Close()
 	raw := abrMustReadRegular(t, root, abrRegistryPath, 262144)
 	schemaRaw := abrMustReadRegular(t, root, abrSchemaPath, 262144)
@@ -558,7 +560,7 @@ func TestAuthorityBlockRegistryFenceTagAndPathMutationCorpus(t *testing.T) {
 }
 
 func TestAuthorityBlockRegistryTombstoneAndFilesystemMutationCorpus(t *testing.T) {
-	root := abrMustOpenRoot(t, repoRoot(t))
+	root := abrMustOpenRoot(t, releasefixture.Authority(t, repoRoot(t)))
 	defer root.Close()
 	raw := abrMustReadRegular(t, root, abrRegistryPath, 262144)
 	schemaRaw := abrMustReadRegular(t, root, abrSchemaPath, 262144)
@@ -858,7 +860,7 @@ func TestAuthorityBlockRegistryLimitsGenerationAndParityCorpus(t *testing.T) {
 		}
 	}
 
-	root := abrMustOpenRoot(t, repoRoot(t))
+	root := abrMustOpenRoot(t, releasefixture.Authority(t, repoRoot(t)))
 	defer root.Close()
 	raw := abrMustReadRegular(t, root, abrRegistryPath, 262144)
 	schemaRaw := abrMustReadRegular(t, root, abrSchemaPath, 262144)
