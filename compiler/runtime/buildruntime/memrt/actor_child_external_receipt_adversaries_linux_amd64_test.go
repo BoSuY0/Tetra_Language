@@ -247,6 +247,16 @@ func TestLinuxX64ActorChildPostPrepareWriteFaults(t *testing.T) {
 		func(e *x64.Emitter, relocs *[]tobj.Reloc, done *[]int) {
 			actorChildEmitSixInitializedForReceiptTest(e, relocs, done, nil)
 			actorChildPrepareOneForReceiptTest(e, relocs, done)
+			// The expected SIGSEGV must not wait for a host core dump of the six
+			// mappings. Change only this probe and require the kernel to accept it.
+			e.MovEaxImm32(syscall.SYS_PRCTL)
+			e.MovEdiImm32(syscall.PR_SET_DUMPABLE)
+			e.MovEsiImm32(0)
+			e.XorEdxEdx()
+			e.MovR10dImm32(0)
+			e.MovR8dImm32(0)
+			e.Syscall()
+			emitLifecycleStatusCheckForTest(e, 0, 429, done)
 			emitActorChildOutAddressForTest(e, relocs, 1)
 			e.MovRdiRax()
 			e.MovRaxFromRdiDisp(runtimeabi.MemoryActorChildOutBaseOffsetV1)
