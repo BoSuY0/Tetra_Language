@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Provision the manual Linux jobs. Keep the two canonical invocations identical.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux ]]
+[[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]
+[[ $# == 2 && $1 == bash && $2 == scripts/ci/test.sh ]]
+
+sudo apt-get update
+sudo apt-get install -y weston xvfb xauth ripgrep libvulkan-dev mesa-vulkan-drivers \
+  spirv-tools qemu-user python3-venv
+work=$(mktemp -d "$RUNNER_TEMP/hosted-go.XXXXXXXX")
+python3 -m venv "$work/graph"
+fork=https://github.com/BoSuY0/graphify.git
+revision=fb20a642fba01ca2a5dc9bed5c3e8d6181db78e1
+"$work/graph/bin/pip" install "git+$fork@$revision"
+export PATH="$work/graph/bin:$PATH"
+npm install --ignore-scripts --no-audit --no-fund --prefix .codegraph-tool \
+  @colbymchenry/codegraph@1.5.0
+bash scripts/tools/knowledge_graph.sh
+
+if ! command -v chromium >/dev/null; then
+  ln -s "$(command -v google-chrome)" "$work/graph/bin/chromium"
+fi
+command -v firefox
+export TETRA_SURFACE_TEST_CLI="$work/reference-tetra"
+GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 \
+  go build -p=4 -buildvcs=false -o "$TETRA_SURFACE_TEST_CLI" ./cli/cmd/tetra
+export TETRA_STUDIO_TODEX="$PWD/examples/apps/tetra_studio/tetra_studio.tdx"
+export TETRA_STUDIO_FIREFOX_HEADED=1 TETRA_SHADER_VULKAN_TEST=1
+export MOZ_ENABLE_WAYLAND=0 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1
+bash scripts/ci/with-headless-wayland.sh --socket wayland-go-gate -- xvfb-run -a "$@"

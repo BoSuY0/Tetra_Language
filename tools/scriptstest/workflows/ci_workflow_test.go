@@ -169,6 +169,8 @@ func TestCIWorkflowHasLeastPrivilegeConcurrencyAndTimeouts(t *testing.T) {
 	}
 	for _, job := range []string{
 		"fast-smoke-linux:",
+		"desktop-build:",
+		"desktop-native:",
 		"fast-go-linux:",
 		"nightly-full-linux:",
 		"test:",
@@ -680,6 +682,43 @@ func TestCIWorkflowIncludesSupplyChainVulnerabilityScan(t *testing.T) {
 	}
 }
 
+func TestDesktopSmokeRunsOnMatchingHosts(t *testing.T) {
+	text := readText(t, filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	build := workflowJobSection(text, "desktop-build:")
+	run := workflowJobSection(text, "desktop-native:")
+	programs := "name: tetra-v1.0.0-${{ github.sha }}-programs-${{ matrix.target }}"
+	for _, want := range []string{
+		"target: [macos-arm64, macos-x64, windows-x64]",
+		"bash scripts/dev/bootstrap.sh",
+		`python3 -B scripts/ci/native_smoke.py build "$TARGET" programs`,
+		"--validate-only --report programs/cross.json",
+		programs,
+	} {
+		if !strings.Contains(build, want) {
+			t.Fatalf("desktop build missing %q", want)
+		}
+	}
+	for _, want := range []string{
+		"needs: desktop-build",
+		"runs-on: ${{ matrix.os }}",
+		"os: macos-15 target: macos-arm64 report: macos-smoke.json",
+		"os: macos-15-intel target: macos-x64 report: macos-smoke.json",
+		"os: windows-2022 target: windows-x64 report: windows-smoke.json",
+		"uses: actions/download-artifact@",
+		programs,
+		`"$py" -B scripts/ci/native_smoke.py run "$TARGET" programs`,
+		"path: ${{ matrix.report }}",
+		"if-no-files-found: error",
+	} {
+		if !containsWorkflowFragment(run, want) {
+			t.Fatalf("native execution missing %q", want)
+		}
+	}
+	if strings.Contains(build+run, "continue-on-error") {
+		t.Fatal("native smoke must block on failure")
+	}
+}
+
 func TestCIWorkflowIncludesCurrentV100ReleaseReadinessJob(t *testing.T) {
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
@@ -771,6 +810,8 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 	names := workflowUploadArtifactNames(string(raw))
 	want := []string{
 		"tetra-repo-health-${{ github.sha }}",
+		"tetra-v1.0.0-${{ github.sha }}-programs-${{ matrix.target }}",
+		"tetra-v1.0.0-${{ github.sha }}-native-${{ matrix.target }}",
 		"tetra-v1.0.0-${{ github.sha }}-smoke-${{ runner.os }}",
 		"tetra-v1.0.0-${{ github.sha }}-test-all-quick-linux",
 		"tetra-v1.0.0-${{ github.sha }}-memory-leak-soak-linux",
