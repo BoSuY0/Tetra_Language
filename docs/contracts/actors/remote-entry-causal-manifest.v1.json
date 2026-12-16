@@ -507,11 +507,11 @@
       "generator": "AUTHORITY_BASELINE",
       "location": "docs/contracts/actors/remote-semantic-ir-opcodes.v1.json",
       "location_kind": "REPOSITORY",
-      "raw_bytes": 161875,
-      "raw_sha256": "214ea0b29fcdfa9714faf2145c3c9cfaf3007696bfdb7d58e945fe7c14ca6e03",
+      "raw_bytes": 161877,
+      "raw_sha256": "9a7dafd7d89316bf71e1bbc6f371b819753172e76b7821aa8ebfa47d04d0bf23",
       "role": "SEMANTIC_AUTHORITY",
-      "selected_bytes": 161875,
-      "selected_sha256": "214ea0b29fcdfa9714faf2145c3c9cfaf3007696bfdb7d58e945fe7c14ca6e03",
+      "selected_bytes": 161877,
+      "selected_sha256": "9a7dafd7d89316bf71e1bbc6f371b819753172e76b7821aa8ebfa47d04d0bf23",
       "selector": {
         "capture_kind": "WHOLE_FILE",
         "value": ""
@@ -567,11 +567,11 @@
       "generator": "AUTHORITY_BASELINE",
       "location": "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.json",
       "location_kind": "REPOSITORY",
-      "raw_bytes": 244150,
-      "raw_sha256": "cf12efcb44469190b6b99aecc0442a7a3a4420ae0097935d5831668b216bde34",
+      "raw_bytes": 244152,
+      "raw_sha256": "0f1189c7a58bccc4dba19cfa34a9f3fbc3effee3b9317a2df44b0513ab35f386",
       "role": "SEMANTIC_AUTHORITY",
-      "selected_bytes": 244150,
-      "selected_sha256": "cf12efcb44469190b6b99aecc0442a7a3a4420ae0097935d5831668b216bde34",
+      "selected_bytes": 244152,
+      "selected_sha256": "0f1189c7a58bccc4dba19cfa34a9f3fbc3effee3b9317a2df44b0513ab35f386",
       "selector": {
         "capture_kind": "WHOLE_FILE",
         "value": ""
