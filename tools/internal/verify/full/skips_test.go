@@ -263,15 +263,20 @@ func TestApprovedSkipInventoryRequiresExactNamesAndConditions(t *testing.T) {
 	for i := 1; i <= 4; i++ {
 		name := fmt.Sprintf("TestSurfacePersistentKernelPresenterBuildsWithClosedRegistry"+
 			"AndRunsLinuxX64/lanes-%d/display", i)
-		found := skips.Match(inventory.ApprovedSkips, "./compiler", name,
+		found := skips.Match(inventory.ApprovedSkips, "./compiler/driver", name,
 			"real Linux Wayland target unavailable")
 		if len(found) != 1 || found[0].When.Kind != "no_wayland" {
 			t.Fatalf("missing lane %d: %+v", i, found)
 		}
 	}
 	name := "TestNewSurfaceAppGeneratesSurface2Studio/display"
-	if len(skips.Match(inventory.ApprovedSkips, "./cli/cmd/tetra", name,
+	if len(skips.Match(inventory.ApprovedSkips, "./cli/internal/cmd", name,
 		"real Linux Wayland target unavailable")) == 0 {
 		t.Fatal("missing studio display skip")
+	}
+	for _, rule := range inventory.ApprovedSkips {
+		if rule.Package == "./compiler" || rule.Package == "./cli/cmd/tetra" {
+			t.Fatalf("obsolete skip owner: %+v", rule)
+		}
 	}
 }

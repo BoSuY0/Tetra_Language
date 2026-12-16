@@ -167,7 +167,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestBuildCommandActorKqueueWaitsForNonblockingIO",
       "reason": "requires the native macOS x64 kqueue reactor",
       "when": {
@@ -178,7 +178,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestSurfacePresenterVulkanV2PresentsIntoOneRealWaylandLease",
       "reason": "real Linux Wayland target unavailable",
       "when": {
@@ -186,7 +186,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestSurfacePresenterVulkanV2PresentsIntoOneRealWaylandLease",
       "reason": "real Linux Wayland target unavailable",
       "when": {
@@ -197,7 +197,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestSurfacePresenterVulkanV2PresentsIntoOneRealWaylandLease",
       "reason": "real Linux Wayland target unavailable",
       "when": {
@@ -208,7 +208,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestSurfaceStudioRealHyprlandShortcutsClipboardAccessibilityAndClose",
       "reason": "set TETRA_REAL_HYPRLAND_E2E=1 to exercise a nested real Hyprland compositor",
       "when": {
@@ -220,7 +220,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestSurfaceStudioRealNiriCompositorCloseLifecycle",
       "reason": "set TETRA_REAL_WAYLAND_E2E=1 to exercise the live compositor",
       "when": {
@@ -232,7 +232,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestSurfaceStudioRealOrcaNavigatesAndActivatesCommandPalette",
       "reason": "set TETRA_REAL_ORCA_E2E=1 to exercise a real Orca navigation/action journey",
       "when": {
@@ -244,7 +244,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestSurfaceStudioRealWaylandATSPIActionPacesAnimation",
       "reason": "set TETRA_REAL_WAYLAND_E2E=1 to exercise the live compositor",
       "when": {
@@ -256,7 +256,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestSurfaceStudioRealWaylandCompact200PercentAccessibility",
       "reason": "set TETRA_REAL_WAYLAND_E2E=1 to exercise the live compositor",
       "when": {
@@ -268,7 +268,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32FilesystemRuntimeComposesWithTaskScheduler",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -278,7 +278,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32FilesystemRuntimeExistsBuildsAndRunsWhenHostSupportsX32",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -288,7 +288,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32MultiSpawnActorRuntimeBuildsSelfHostRuntime",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -298,7 +298,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32MultiSpawnTaskGroupRuntimeBuildsSelfHostRuntime",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -308,7 +308,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32MultiSpawnTaskRuntimeBuildsSelfHostRuntime",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -318,7 +318,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32MultiSpawnTypedTaskRuntimeBuildsSelfHostRuntime",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -328,7 +328,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32NetworkingEpollControlLifecycleBuildsAndRunsWhenHostSupportsX32",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -338,7 +338,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32NetworkingEpollReadinessBuildsAndRunsWhenHostSupportsX32",
       "reason_prefix": "host cannot execute x32 target binary ",
       "when": {
@@ -348,7 +348,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32NetworkingLifecycleRuntimeBuildsAndRunsWhenHostSupportsX32",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -358,7 +358,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32NetworkingLifecycleRuntimeComposesWithTaskScheduler",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -368,7 +368,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32NetworkingSocketOptionsBuildsAndRunsWhenHostSupportsX32",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -378,7 +378,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32NetworkingTCPClientReadWriteBuildsAndRunsWhenHostSupportsX32",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -388,7 +388,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32NetworkingTCPServerRecvSendBuildsAndRunsWhenHostSupportsX32",
       "reason_prefix": "host cannot execute x32 target binary ",
       "when": {
@@ -398,7 +398,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32SingleTaskGroupRuntimeBuildsSelfHostRuntime/auto",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -408,7 +408,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32SingleTaskGroupRuntimeBuildsSelfHostRuntime/explicit_selfhost",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -418,7 +418,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32StagedTypedTaskRuntimeBuildsSelfHostRuntime/auto",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -428,7 +428,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32StagedTypedTaskRuntimeBuildsSelfHostRuntime/explicit_selfhost",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -438,7 +438,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32TypedTaskGroupRuntimeBuildsSelfHostRuntime/auto",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -448,7 +448,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32TypedTaskGroupRuntimeBuildsSelfHostRuntime/explicit_selfhost",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -458,7 +458,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32TypedTaskRuntimeBuildsSelfHostRuntime/auto",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -468,7 +468,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestX32TypedTaskRuntimeBuildsSelfHostRuntime/explicit_selfhost",
       "reason_prefix": "host cannot execute target binary ",
       "when": {
@@ -2829,7 +2829,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64/lanes-1/display",
       "reason": "real Linux Wayland target unavailable",
       "when": {
@@ -2837,7 +2837,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64/lanes-2/display",
       "reason": "real Linux Wayland target unavailable",
       "when": {
@@ -2845,7 +2845,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64/lanes-3/display",
       "reason": "real Linux Wayland target unavailable",
       "when": {
@@ -2853,7 +2853,7 @@
       }
     },
     {
-      "package": "./compiler",
+      "package": "./compiler/driver",
       "test": "TestSurfacePersistentKernelPresenterBuildsWithClosedRegistryAndRunsLinuxX64/lanes-4/display",
       "reason": "real Linux Wayland target unavailable",
       "when": {
@@ -2861,7 +2861,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestNewSurfaceAppGeneratesSurface2Studio/display",
       "reason": "real Linux Wayland target unavailable",
       "when": {
@@ -2869,7 +2869,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestNewSurfaceAppGeneratesSurface2Studio/display",
       "reason": "real Linux Wayland target unavailable",
       "when": {
@@ -2880,7 +2880,7 @@
       }
     },
     {
-      "package": "./cli/cmd/tetra",
+      "package": "./cli/internal/cmd",
       "test": "TestNewSurfaceAppGeneratesSurface2Studio/display",
       "reason": "real Linux Wayland target unavailable",
       "when": {
