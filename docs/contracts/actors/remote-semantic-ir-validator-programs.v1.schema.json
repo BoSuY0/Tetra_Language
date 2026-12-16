@@ -46,7 +46,7 @@
           "const": "docs/contracts/actors/remote-semantic-ir-opcodes.v1.json"
         },
         "frontend_source_path": {
-          "const": "compiler/frontend/syntax/frontend_core.go"
+          "const": "compiler/internal/frontend/frontend_core.go"
         },
         "frontend_source_sha256": {
           "const": "e60dc33703882579bd01db22144b9e1bf5ef84bec56fda857f33080c6c6464ea"

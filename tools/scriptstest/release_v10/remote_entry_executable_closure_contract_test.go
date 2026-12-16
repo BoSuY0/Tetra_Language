@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 const (
@@ -41,7 +43,7 @@ const (
 		"generated-remote-actor-entry-registry.v1.json"
 	remoteBindingContract = "docs/contracts/actors/" +
 		"remote-entry-implementation-binding.v1.schema.json"
-	remoteFormalValidator = "scripts/release/v1_0/" +
+	remoteFormalValidator = "scripts/release/" +
 		"validate-remote-semantic-contracts.py"
 	remoteSchemaEngine = "scripts/release/v1_0/" +
 		"p74_exact_draft202012_v1.py"
@@ -608,21 +610,22 @@ func TestRemoteClosureCausalSetAndSchemaEngineArePinned(t *testing.T) {
 		t.Fatalf("causal receipt-placement ABI drifted: %#v", receipt)
 	}
 	engine := readRemoteJSON(t, remoteSchemaEngineContract)
+	implementation := releasefixture.File(t, "roadmap", remoteSchemaEngine)
+	digest := sha256.Sum256(implementation)
 	if engine["engine_id"] != "tetra.p74.exact-draft2020-12-engine.v1" ||
 		engine["dialect"] != "https://json-schema.org/draft/2020-12/schema" ||
 		engine["network"] != "FORBIDDEN" ||
 		engine["external_reference_resolution"] != "FORBIDDEN" ||
 		engine["implementation_path"] != remoteSchemaEngine ||
-		engine["implementation_sha256"] != remoteFileSHA256(t, remoteSchemaEngine) {
+		engine["implementation_sha256"] != hex.EncodeToString(digest[:]) {
 		t.Fatalf("schema-engine implementation identity drifted: %#v", engine)
 	}
 	engineBytes, ok := remoteExactInteger(engine["implementation_bytes"])
 	if !ok {
 		t.Fatal("schema-engine byte count is not an integer")
 	}
-	info, err := os.Stat(filepath.Join(repoRoot(t), filepath.FromSlash(remoteSchemaEngine)))
-	if err != nil || engineBytes != info.Size() {
-		t.Fatalf("schema-engine byte count drifted: %d, %v", engineBytes, err)
+	if engineBytes != int64(len(implementation)) {
+		t.Fatalf("schema-engine byte count drifted: %d, got %d", engineBytes, len(implementation))
 	}
 }
 
@@ -2736,16 +2739,6 @@ func allZero(raw []byte) bool {
 		}
 	}
 	return true
-}
-
-func remoteFileSHA256(t *testing.T, rel string) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(rel)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := sha256.Sum256(raw)
-	return hex.EncodeToString(digest[:])
 }
 
 func parseRemoteImmediate(layout map[string]any, raw []byte) error {

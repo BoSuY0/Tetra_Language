@@ -75,8 +75,8 @@
     "docs/contracts/actors/remote-semantic-ir-schema-engine.v1.json",
     "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.json",
     "docs/contracts/actors/remote-semantic-ir-validator-programs.v1.schema.json",
-    "scripts/release/v1_0/p74_exact_draft202012_v1.py",
     "scripts/release/test_validate_remote_semantic_contracts.py",
+    "scripts/release/v1_0/p74_exact_draft202012_v1.py",
     "scripts/release/validate-remote-semantic-contracts.py",
     "tools/scriptstest/release_v10/remote_entry_executable_closure_contract_test.go"
   ],
