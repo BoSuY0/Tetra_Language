@@ -1703,17 +1703,7 @@ function present(unbalanced=false,rounded=false,invalidRounded=false,border=fals
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Chromium puts SingletonSocket below TMPDIR. Keep that Unix socket path
-	// short even when the test runner supplies a deeply nested temporary root.
-	tempRoot := os.TempDir()
-	if runtime.GOOS != "windows" {
-		tempRoot = "/tmp"
-	}
-	profile, err := os.MkdirTemp(tempRoot, "tetra-webgpu-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(profile)
+	profile := ChromiumProfile(t)
 	browserLog, err := os.Create(filepath.Join(profile, "browser.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -1764,4 +1754,20 @@ function present(unbalanced=false,rounded=false,invalidRounded=false,border=fals
 	if err != nil || strings.TrimSpace(string(output)) != "exit:0" {
 		t.Fatalf("real WebGPU canonical DisplayList promotion failed: err=%v output=%q", err, output)
 	}
+}
+
+// Chromium creates SingletonSocket under TMPDIR. Keep the path short and
+// the browser profile outside the directory served by the test HTTP server.
+func ChromiumProfile(t *testing.T) string {
+	t.Helper()
+	root := os.TempDir()
+	if runtime.GOOS != "windows" {
+		root = "/tmp"
+	}
+	profile, err := os.MkdirTemp(root, "tetra-webgpu-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(profile) })
+	return profile
 }

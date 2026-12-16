@@ -689,10 +689,7 @@ func runRealWebGPUPage(
 	}
 	debugPort := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	profile, err := os.MkdirTemp(root, ".chromium-real-webgpu-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	profile := wasm32web.ChromiumProfile(t)
 	var stderr bytes.Buffer
 	browserArgs := []string{"--no-sandbox", "--disable-dev-shm-usage", "--enable-unsafe-webgpu",
 		"--enable-logging=stderr", "--vmodule=*webgpu*=2,*dawn*=2",
@@ -715,6 +712,7 @@ func runRealWebGPUPage(
 	browserArgs = append(browserArgs, extraArgs...)
 	browserArgs = append(browserArgs, "about:blank")
 	browser := exec.Command(chromium, browserArgs...)
+	browser.Env = append(os.Environ(), "TMPDIR="+profile)
 	browser.Stderr = &stderr
 	if err := browser.Start(); err != nil {
 		t.Fatal(err)
@@ -723,7 +721,6 @@ func runRealWebGPUPage(
 		_ = browser.Process.Kill()
 		_, _ = browser.Process.Wait()
 		time.Sleep(100 * time.Millisecond)
-		_ = os.RemoveAll(profile)
 	}()
 	type target struct {
 		Type                 string `json:"type"`
