@@ -7,11 +7,11 @@ import (
 )
 
 const (
-	nativePackage = "tetra_language/compiler"
+	nativePackage = "tetra_language/compiler/driver"
 	nativeClone   = "cloneLoopCurrentOwnerNativeValueV1"
 	nativePrepare = "prepareLoopCurrentOwnerNativeSourceIRPermitV1"
 	nativeVerify  = "loopCurrentOwnerNativeSourceIRPermitV1.verifySourceIRV1"
-	nativeRoot    = "tetra_language/compiler.loopCurrentOwnerNativeSourcesV1"
+	nativeRoot    = "tetra_language/compiler/driver.loopCurrentOwnerNativeSourcesV1"
 )
 
 type reviewedNativeSource struct {

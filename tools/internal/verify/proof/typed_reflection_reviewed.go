@@ -15,7 +15,7 @@ type reviewedReflectionWalker struct {
 	helperDigest string
 }
 
-const nativeReflectionGroup = "tetra_language/compiler.cloneLoopCurrentOwnerNativeValueV1"
+const nativeReflectionGroup = "tetra_language/compiler/driver.cloneLoopCurrentOwnerNativeValueV1"
 
 // Only these source nodes are reviewed. Other statements in the two callers stay scanned.
 var nativeSourceDigests = struct {
@@ -47,11 +47,11 @@ var reviewedReflectionWalkers = map[string]reviewedReflectionWalker{
 		roots:    []string{"*tetra_language/compiler/frontend/syntax.FileAST"},
 		callback: true,
 	},
-	"tetra_language/compiler.countASTStringLiteral": {
+	"tetra_language/compiler/driver.countASTStringLiteral": {
 		digest: "534c1eb01b799163a79e49a858bf9ede967ad1f597e72bd3a09055f6f3b87ce6",
 		roots:  []string{"*tetra_language/compiler/frontend/syntax.FileAST"},
 	},
-	"tetra_language/compiler.countASTNumberLiteral": {
+	"tetra_language/compiler/driver.countASTNumberLiteral": {
 		digest: "82d6a2b6571a083ffef9c4ad067561fea7152c7000c5e7bc6134315ce86cb913",
 		roots:  []string{"[]tetra_language/compiler/frontend/syntax.Stmt"},
 	},
