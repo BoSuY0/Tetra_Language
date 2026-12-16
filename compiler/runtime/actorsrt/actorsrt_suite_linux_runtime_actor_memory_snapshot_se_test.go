@@ -508,19 +508,7 @@ func TestLinuxRuntimeBackpressurePathsAccountBudgetCounters(t *testing.T) {
 }
 
 func TestLinuxRuntimeSendFailurePathsDoNotEmitMailboxAccounting(t *testing.T) {
-	raw, err := os.ReadFile(
-		filepath.Join(
-			repoRootFromActorsRTTest(t),
-			"compiler",
-			"internal",
-			"actorsrt",
-			"actorsrt_core.go",
-		),
-	)
-	if err != nil {
-		t.Fatalf("read actorsrt_core.go: %v", err)
-	}
-	source := string(raw)
+	source := readActorSource(t, "linux_x64_emit_send.go")
 	for _, name := range []string{"emitSend", "emitSendMsg", "emitSendBegin"} {
 		body := functionSource(t, source, name)
 		accountAt := strings.Index(body, "emitAccountMailboxEnqueueInRdi(e)")
@@ -582,19 +570,11 @@ func functionSource(t *testing.T, source string, name string) string {
 	return ""
 }
 
-func readActorsRTCoreSource(t *testing.T) string {
+func readActorSource(t *testing.T, file string) string {
 	t.Helper()
-	raw, err := os.ReadFile(
-		filepath.Join(
-			repoRootFromActorsRTTest(t),
-			"compiler",
-			"internal",
-			"actorsrt",
-			"actorsrt_core.go",
-		),
-	)
+	raw, err := os.ReadFile(filepath.Join(repoRootFromActorsRTTest(t), "compiler", "runtime", "actorsrt", file))
 	if err != nil {
-		t.Fatalf("read actorsrt_core.go: %v", err)
+		t.Fatal(err)
 	}
 	return string(raw)
 }

@@ -39,7 +39,7 @@ func TestActorShadowContextLifecycleContractsMatchRepositoryV1(t *testing.T) {
 		},
 		{
 			filepath.Join(
-				"..", "..", "..", "reports", "v1_0", "actors",
+				"testdata",
 				"actor-shadow-context-lifecycle.json",
 			),
 			ActorShadowContextLifecycleJSONV1(),

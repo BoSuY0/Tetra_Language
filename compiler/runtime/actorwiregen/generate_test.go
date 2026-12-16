@@ -28,13 +28,13 @@ func TestGenerateActorWireArtifactsV1DeterministicAndCurrent(t *testing.T) {
 		t.Fatal("actor wire generation is not deterministic")
 	}
 
-	generatedPath := filepath.Join("..", "actorwire", "generated_v1.go")
+	generatedPath := filepath.Join("..", "actorwire", "generated.go")
 	generated, err := os.ReadFile(generatedPath)
 	if err != nil {
 		t.Fatalf("read generated Go source: %v", err)
 	}
 	if !bytes.Equal(generated, goSourceA) {
-		t.Fatal("generated_v1.go is stale relative to the sole generator")
+		t.Fatal("generated.go is stale relative to the sole generator")
 	}
 	schemaPath := filepath.Join(
 		"..", "..", "..", "docs", "contracts", "actors", "actor-wire-v1.schema.json",
@@ -854,7 +854,7 @@ func actorWireSameSystemSchemaV1(left, right actorwire.FrameTypeV1) bool {
 }
 
 func TestGeneratedSourceHasNoCompatibilityCodec(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "actorwire", "generated_v1.go"))
+	raw, err := os.ReadFile(filepath.Join("..", "actorwire", "generated.go"))
 	if err != nil {
 		t.Fatalf("read generated source: %v", err)
 	}

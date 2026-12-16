@@ -1004,8 +1004,8 @@ func TestTaskAuthorityFinalV5HasNoProductionSelection(t *testing.T) {
 	}
 	dir := filepath.Join(root, "compiler", "link", "linker", "linkcore")
 	owners := map[string]bool{
-		filepath.Join(dir, "task_authority_final_v5.go"):   true,
-		filepath.Join(dir, "async_authority_permit_v5.go"): true,
+		filepath.Join(dir, "task_authority_final.go"):   true,
+		filepath.Join(dir, "async_authority_permit.go"): true,
 	}
 	scanned := 0
 	for _, top := range []string{"compiler", "cli", "tools"} {
@@ -1034,7 +1034,7 @@ func TestTaskAuthorityFinalV5HasNoProductionSelection(t *testing.T) {
 					continue
 				}
 				public := name == "PrepareTaskAuthorityFinalPermitV5(" || name == ".ConsumeV5("
-				own := filepath.Base(path) == "task_authority_final_v5.go"
+				own := filepath.Base(path) == "task_authority_final.go"
 				if !owners[path] || (public && !own) {
 					t.Errorf("%s selects the C v5 final permit through %q", path, name)
 				}

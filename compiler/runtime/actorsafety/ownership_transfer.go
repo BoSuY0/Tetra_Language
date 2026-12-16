@@ -639,10 +639,11 @@ func raceSafetyRejectionMatrixRow() TypedActorOwnershipTransferRow {
 			"test.go::TestBorrowedSliceAcrossActorBoundaryRejectsUnlessCopied; " +
 			"compiler/runtime/actorsafety/sendability_" +
 			"test.go::TestOwnedRegionMustMoveAndSenderUseAfterMoveRejects; compiler/" +
-			"internal/actorsafety/sendability_" +
-			"test.go::TestUnsafePointerRequiresAuditedContract; compiler/internal/" +
-			"semantics/semantics_suite_" +
-			"test.go::TestMemoryBoundaryHandoffCoverageRecordsActorTaskIslandFacts; " +
+			"runtime/actorsafety/sendability_" +
+			"test.go::TestUnsafePointerRequiresAuditedContract; compiler/sema/" +
+			"semantics/semantics_suite_test.go::TestCheckActorStateRejectsForbiddenCapabilityType; " +
+			"compiler/sema/semantics/memory_boundary_handoff_test.go::" +
+			"TestMemoryBoundaryHandoffAuditCoversP10PlanRows; " +
 			"tools/internal/repocmd/parallel-production-smoke/main.go::runCompilerEvidence"),
 		Boundary: ("matrix records conservative compiler/report evidence for race-" +
 			"prone actor/task/thread transfers; it is not a lock/atomic shared-" +

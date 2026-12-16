@@ -675,7 +675,7 @@ func TestCoreOptimizationCoverageAuditsP17PlanList(t *testing.T) {
 func TestOptimizerCoreCoverageDocsRecordP17Closure(t *testing.T) {
 	docs := []string{
 		"../../../docs/audits/compiler/optimizer/optimizer-core-coverage-v1.md",
-		"../../../reports/optimizer-core-coverage-v1/closure.md",
+		"testdata/optimizer-core-closure.md",
 	}
 	for _, path := range docs {
 		t.Run(path, func(t *testing.T) {

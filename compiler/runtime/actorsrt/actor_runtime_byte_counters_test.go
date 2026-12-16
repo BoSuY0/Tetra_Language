@@ -2,8 +2,6 @@ package actorsrt
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"tetra_language/compiler/codegen/backend/x64"
@@ -471,7 +469,7 @@ func TestLinuxRuntimeSystemReceiveReturnsCanceledOnTaskGroupCancellation(t *test
 }
 
 func TestLinuxRuntimeSystemReceiveReturnsRuntimeClosedOnSchedulerShutdown(t *testing.T) {
-	source := readActorsRTCoreSource(t)
+	source := readActorSource(t, "actorsrt_core_emit_entry.go")
 	entrySource := functionSource(t, source, "emitEntry")
 	for _, snippet := range []string{
 		"schedRuntimeClosingOff",
@@ -481,6 +479,7 @@ func TestLinuxRuntimeSystemReceiveReturnsRuntimeClosedOnSchedulerShutdown(t *tes
 			t.Fatalf("emitEntry missing scheduler runtime-close snippet %q", snippet)
 		}
 	}
+	source = readActorSource(t, "actorsrt_core_emit_copy_system_event_to_actor_recv_s.go")
 	recvSystemSource := functionSource(t, source, "emitRecvSystemBegin")
 	for _, snippet := range []string{
 		"schedRuntimeClosingOff",
@@ -732,19 +731,8 @@ func TestLinuxRuntimeNodeDownNotifiesRemoteMonitorOwners(t *testing.T) {
 }
 
 func TestLinuxRuntimeNodeDownPropagatesRemoteLinkEntries(t *testing.T) {
-	raw, err := os.ReadFile(
-		filepath.Join(
-			repoRootFromActorsRTTest(t),
-			"compiler",
-			"internal",
-			"actorsrt",
-			"actorsrt_core.go",
-		),
-	)
-	if err != nil {
-		t.Fatalf("read actorsrt_core.go: %v", err)
-	}
-	netPumpSource := functionSource(t, string(raw), "emitActorNetPump")
+	source := readActorSource(t, "linux_x64_emit_send.go")
+	netPumpSource := functionSource(t, source, "emitActorNetPump")
 	if !strings.Contains(netPumpSource, "emitDeliverRemoteLinkedNodeDownFromRspFrame(e)") {
 		t.Fatalf("__tetra_actor_net_pump does not route node_down frames through remote link propagation")
 	}
