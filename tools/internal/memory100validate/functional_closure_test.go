@@ -3,9 +3,10 @@ package memory100validate
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 type functionalFakeRunner struct {
@@ -211,9 +212,5 @@ func functionalScenarioForTest(
 
 func repositoryRootForFunctionalTest(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return root
+	return releasefixture.Root(t, "memory-closure")
 }

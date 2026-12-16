@@ -662,6 +662,8 @@ func validateFunctionalTaskGraph(root string) error {
 	return fmt.Errorf("V1-025 task graph row is absent")
 }
 
+// The v61 manifest authenticates the pre-migration command and file names.
+// Only the executed command specs use the current workspace layout.
 func validateFunctionalTaskIO(root string) error {
 	raw, _, err := readFunctionalAuthorityFile(
 		root,
@@ -699,7 +701,7 @@ func validateFunctionalTaskIO(root string) error {
 			"go", "test", "-buildvcs=false", "./compiler/cmd/validate-memory-report",
 			"./tools/internal/memory100validate", "-count=1",
 		}) || !equalFunctionalStrings(commands["V1-025.tdd.1"], []string{
-			"go", "run", "-buildvcs=false", "./tools/cmd/repo", "validate-memory-closure-v2",
+			"go", "run", "-buildvcs=false", "./tools/cmd/validate-memory-closure-v2",
 			"--phase", "functional",
 		}) {
 			return fmt.Errorf("V1-025 focused command contract mismatch")
@@ -708,7 +710,7 @@ func validateFunctionalTaskIO(root string) error {
 		for _, path := range task.Paths {
 			paths[path.Locator] = path.Role
 		}
-		if paths["tools/internal/repocmd/validate-memory-closure-v2/main.go"] != "new" ||
+		if paths["tools/cmd/validate-memory-closure-v2/main.go"] != "new" ||
 			paths["reports/v1_0/memory/functional-closure.json"] != "generated" ||
 			paths["compiler/cmd/validate-memory-report"] != "existing_modify" ||
 			paths["tools/internal/memory100validate"] != "existing_modify" {

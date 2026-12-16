@@ -6,14 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestVersionedSchemaSuccessorsPreserveHistoricalAuthority(t *testing.T) {
 	t.Parallel()
-	_, file, _, _ := runtime.Caller(0)
-	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
+	repoRoot := releasefixture.Root(t, "roadmap", "execution")
 	for relative, want := range map[string]string{
 		"docs/contracts/release/v1-roadmap-execution-kernel.v3.schema.json":   "8690d10a376181d9ba47966a8b12ff91d851224f6d8ee837f17710719c14767e",
 		"docs/contracts/release/v1-roadmap-execution-receipts.v2.schema.json": "1cac12ebfd2b1865184e503043ea85aa836c5f42628bcbed2c0552fa684aee21",
@@ -31,8 +31,7 @@ func TestVersionedSchemaSuccessorsPreserveHistoricalAuthority(t *testing.T) {
 
 func TestSchemaFamiliesAreClosedAndSemanticU64Bound(t *testing.T) {
 	t.Parallel()
-	_, file, _, _ := runtime.Caller(0)
-	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
+	repoRoot := releasefixture.Root(t, "roadmap", "execution")
 	report, err := ValidateSchemaSet(repoRoot)
 	if err != nil {
 		t.Fatalf("ValidateSchemaSet: %v", err)

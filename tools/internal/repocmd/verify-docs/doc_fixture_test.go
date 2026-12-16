@@ -321,7 +321,7 @@ func validMemoryIslandsFinalProductionReadinessAuditBody() string {
 		("`go test -race -buildvcs=false ./compiler/runtime/islandkernel " +
 			"./compiler/ir/memoryfacts ./compiler/ir/memoryfacts_test ./" +
 			"compiler/sema/semantics ./compiler/ir/plir ./compiler/" +
-			"internal/validation ./cli/internal/actornet -count=1`"),
+			"ir/validation ./cli/internal/actornet -count=1`"),
 		("`bash scripts/release/post_v0_4/memory-production-linux-x64-" +
 			"smoke.sh --report-dir reports/memory-islands-ideal/final/memory-" +
 			"production`"),

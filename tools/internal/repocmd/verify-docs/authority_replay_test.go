@@ -187,7 +187,7 @@ func runAuthorityReplay(
 		t.Fatal(err)
 	}
 	command := exec.Command(
-		"python3", filepath.Join(root, "scripts", "release", "v1_0",
+		"python3", filepath.Join(root, "tools/internal/repocmd/verify-docs/testdata",
 			"replay-v1-authority.py"),
 		"--manifest", manifestPath, "--source", source, "--destination", destination,
 	)

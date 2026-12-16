@@ -130,7 +130,7 @@ func TestValidateRecipeAcceptsHistoricalV26Topology(t *testing.T) {
 func TestDynamicPEP740DigestEvidenceNormalizesBothInclusionProofs(t *testing.T) {
 	fixture := func(name, expectedCore string) ([]byte, []byte, map[string]any) {
 		raw, err := os.ReadFile(filepath.Join(
-			"..", "..", "cmd", "capture-native-bootstrap-sources", "testdata", name,
+			"testdata", name,
 		))
 		if err != nil {
 			t.Fatal(err)
