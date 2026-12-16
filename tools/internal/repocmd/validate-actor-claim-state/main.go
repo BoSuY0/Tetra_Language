@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -540,15 +541,24 @@ func validateClaimGuardShape(contract claimGuardContract) error {
 }
 
 func validateClaimAuthorityBindings(root string, bindings []claimAuthorityBinding) error {
+	// The roadmap was archived as a unit. Never mix a partial live generation with
+	// archived files. Both sources must satisfy the same frozen byte counts and hashes.
+	const archive = "711bae935a75e9f8e82f914c86c8b5ea8112d513"
+	_, dirErr := os.Lstat(filepath.Join(root, "docs", "contracts", "release"))
 	for _, binding := range bindings {
 		clean, ok := claimRepositoryLocator(binding.Locator)
 		if !ok || clean != binding.Locator || !validClaimSHA256(binding.SHA256) {
 			return fmt.Errorf("authority binding %s is invalid", binding.ID)
 		}
-		raw, err := readClaimRegular(
-			filepath.Join(root, filepath.FromSlash(clean)),
-			maxClaimReportBytes,
-		)
+		var raw []byte
+		var err error
+		if errors.Is(dirErr, os.ErrNotExist) {
+			cmd := exec.Command("git", "--no-replace-objects", "cat-file", "blob", archive+":"+clean)
+			cmd.Dir = root
+			raw, err = cmd.Output()
+		} else {
+			raw, err = readClaimRegular(filepath.Join(root, filepath.FromSlash(clean)), maxClaimReportBytes)
+		}
 		if err != nil {
 			return fmt.Errorf("authority binding %s: %w", binding.ID, err)
 		}

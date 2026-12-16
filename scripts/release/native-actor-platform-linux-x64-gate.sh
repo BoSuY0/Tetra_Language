@@ -193,9 +193,9 @@ check portfolio phase9
 check restart-tree restart_tree
 check native-soak python3 benchmarks/native/run_actor_soak.py "$work/tetra" "$report/native-soak"
 check parity-fixtures fixture_parity
-check native-workers go_tests ./cli/cmd/tetra 1 \
+check native-workers go_tests ./cli/internal/cmd 1 \
     TestBuildCommandActorWorkersExecuteConcurrently TestBuildCommandActorStealsWhilePrimaryIsBusy
-check native-lifecycle go_tests ./compiler 1 \
+check native-lifecycle go_tests ./compiler/driver 1 \
     TestActorStatusEnumReadyAndExitedBuildAndRun TestActorWaitBlocksUntilTargetDoneBuildAndRun \
     TestActorMonitorDeliversExactIdentityAfterExitAndStop \
     TestActorLifecycleDoneActorDrainsPendingMailboxIntoMessagePoolBuildAndRun
@@ -204,17 +204,18 @@ check kernel-exit go_tests ./compiler/link/linker 1 \
     TestRuntimeObjectManifestV1KernelMemrtPostRootRetryNative
 check native-sender-generation go_tests ./compiler/tests/runtime 1 \
     TestActorMailboxPreservesSenderAcrossSlotReuse
-check native-structured go_tests ./compiler 1 \
+check native-structured go_tests ./compiler/driver 1 \
     TestTaskCancellationCheckpointInheritedByNestedChildBuildAndRun \
     TestTaskGroupCancelWakesActorRecvUntilBeforeDeadlineBuildAndRun \
     TestTaskGroupCancelWakesJoinUntilBeforeDeadlineBuildAndRun \
     TestTaskDeadlineBuiltinSelfHostParityBuildAndRun
-check native-host-and-text go_tests ./compiler 1 \
+check native-host-and-text go_tests ./compiler/driver 1 \
     TestSurfaceHostV2CompilerOwnedRuntimeBuildsAndRunsLinuxX64 \
     TestSurfaceV2HarfBuzzShapesAndFreeTypeRastersPinnedFontLinuxX64
 check native-wayland go_tests ./compiler/driver/buildnative 1 \
     TestSurfaceHostV2LinuxRealWaylandWindowLifecycle
-check native-owned-send go_tests ./compiler 1 TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun
+check native-owned-send go_tests ./compiler/driver 1 \
+    TestActorsTypedMessagesOwnedRegionSliceMoveBuildAndRun
 check model-supervision go_tests ./compiler/runtime/actorsrt 1 \
     TestSupervisorOneForOneAndRestForOneRestartOrderV1 \
     TestSupervisorRejectsStaleDownAndRetiresNoRestartPolicyV1

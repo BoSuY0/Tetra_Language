@@ -103,7 +103,7 @@ install -m 0644 -- examples/cli/platforms/{shared_cli,wasi_commands}.t4 "$exampl
 
 run tgrep bash "$here/phase9-tgrep.sh" "$compiler" "$examples/cli/tgrep/main.t4" \
     "$report/tgrep" || true
-run cluster timeout -k 3s 60s bash "$here/phase9-cluster.sh" "$compiler" \
+run cluster env TETRA_NATIVE_LINKER=1 timeout -k 3s 60s bash "$here/phase9-cluster.sh" "$compiler" \
     "$examples/actors/tetra-cluster/main.t4" "$report/cluster" || true
 run drivers env TETRA_DRIVER_COMPILER="$compiler" TETRA_DRIVER_EXAMPLES="$examples" \
     TETRA_DRIVER_WORK_BASE="$stage/work" bash scripts/tests/driver-qemu-smoke.sh || true
@@ -112,7 +112,7 @@ run studio bash "$here/phase9-studio.sh" "$compiler" "$examples/apps/tetra-studi
 
 run_api() (
     cd -- "$stage/work"
-    "$compiler" build --target linux-x64 --linker cc -l ssl -l crypto -O2 \
+    "$compiler" build --target linux-x64 -l ssl -l crypto -O2 \
         -o ./tetra-api "$examples/services/tetra-api/main.t4" || exit "$?"
     "$compiler" build --target linux-x64 --runtime builtin -O2 \
         -o ./tetra-api-front "$examples/services/tetra-api/front.t4" || exit "$?"
