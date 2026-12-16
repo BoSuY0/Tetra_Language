@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 var traceIsolationImplementationFiles = []string{
@@ -21,9 +23,18 @@ var traceIsolationImplementationFiles = []string{
 	"tools/scriptstest/release_v10/testdata/trace_isolation/mutations.json",
 }
 
+func traceInputPath(t *testing.T, relative string) string {
+	t.Helper()
+	root := repoRoot(t)
+	if strings.HasPrefix(relative, "docs/contracts/release/") {
+		root = releasefixture.Root(t, "control")
+	}
+	return filepath.Join(root, filepath.FromSlash(relative))
+}
+
 func readTraceIsolationFile(t *testing.T, relative string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(relative)))
+	raw, err := os.ReadFile(traceInputPath(t, relative))
 	if err != nil {
 		t.Fatalf("read %s: %v", relative, err)
 	}
@@ -32,7 +43,7 @@ func readTraceIsolationFile(t *testing.T, relative string) []byte {
 
 func TestTraceIsolationBuildOwnedOutputsExist(t *testing.T) {
 	for _, relative := range traceIsolationImplementationFiles {
-		info, err := os.Stat(filepath.Join(repoRoot(t), filepath.FromSlash(relative)))
+		info, err := os.Stat(traceInputPath(t, relative))
 		if err != nil {
 			t.Errorf("owned output %s: %v", relative, err)
 			continue

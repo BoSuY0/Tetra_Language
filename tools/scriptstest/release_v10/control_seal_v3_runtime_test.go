@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"tetra_language/tools/internal/seccompc"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 const (
@@ -31,7 +33,8 @@ func TestTerminalControlSealCallsiteELFIsExactlyReproducible(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := exec.Command(
-		"go", "run", "-buildvcs=false", "./tools/cmd/project-control-seal-archive",
+		"go", "run", "-buildvcs=false",
+		"./tools/scriptstest/release_v10/testdata/project-control-seal-archive",
 		"callsite-assembly", "--output-fd", "3",
 	)
 	command.Dir = root
@@ -77,16 +80,17 @@ func TestTerminalControlSealCallsiteELFIsExactlyReproducible(t *testing.T) {
 func TestTerminalControlSealProductionManifestResolvesExactPolicies(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
+	inputs := releasefixture.Root(t, "control")
 	templatePath := filepath.Join(
-		root, "docs", "contracts", "release",
+		inputs, "docs", "contracts", "release",
 		"control-seal-seccomp-policy-template.v3.json",
 	)
 	manifestPath := filepath.Join(
-		root, "docs", "contracts", "release",
+		inputs, "docs", "contracts", "release",
 		"control-seal-seccomp-callsite-manifest.v1.json",
 	)
 	schemaPath := filepath.Join(
-		root, "docs", "contracts", "release",
+		inputs, "docs", "contracts", "release",
 		"seccomp-policy-template.v3.schema.json",
 	)
 	templateRaw, err := os.ReadFile(templatePath)
@@ -135,7 +139,8 @@ func TestTerminalControlSealProductionManifestResolvesExactPolicies(t *testing.T
 	}
 	resolvedDirectory := filepath.Join(temporary, "resolved")
 	command := exec.Command(
-		"go", "run", "-buildvcs=false", "./tools/cmd/compile-seccomp-policy", "resolve",
+		"go", "run", "-buildvcs=false",
+		"./tools/scriptstest/release_v10/testdata/compile-seccomp-policy", "resolve",
 		"--template", templatePath,
 		"--callsite-manifest", manifestPath,
 		"--object-dir", objectDirectory,

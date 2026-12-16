@@ -14,12 +14,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 const successorSemanticU64Ref = "roadmap-execution-kernel#/$defs/SemanticU64"
 
 func TestControlSealSuccessorSemanticChecker(t *testing.T) {
-	root := repoRoot(t)
+	root := controlSealReplayRoot(t)
 	checker := filepath.Join(
 		root, "scripts", "release", "v1_0", "verify-control-seal-successor.py",
 	)
@@ -408,9 +410,32 @@ func TestControlSealSuccessorHistoricalMutationCorpusIsImmutable(t *testing.T) {
 	}
 }
 
+func controlSealReplayRoot(t *testing.T) string {
+	t.Helper()
+	root := releasefixture.Root(t, "roadmap")
+	releasefixture.Copy(t, repoRoot(t), root,
+		"docs/architecture/seccomp_policy_compiler_v1.md",
+		"docs/architecture/linux_x64_control_flow_security_profile_v1.md",
+		"docs/architecture/execution_kernel_v1.md",
+		"docs/architecture/execution_kernel_memrt_binding_v1.md",
+		"tools/scriptstest/release_v10/control_seal_successor_semantic_test.go",
+		".workflow/tetra-v1-roadmap-ultra-rearchitecture/decisions/ADR-CONTROL-SEAL-EVIDENCE-V1.md",
+	)
+	corpus := "tools/scriptstest/release_v10/testdata/control_seal_v2"
+	source := os.DirFS(filepath.Join(repoRoot(t), corpus))
+	if err := os.CopyFS(filepath.Join(root, corpus), source); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "scripts/release/v1_0/verify-control-seal-successor.py")
+	if err := copyFile("testdata/verify-control-seal-successor.py", target, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
 func controlSealExternalReplayArgs(t *testing.T) []string {
 	t.Helper()
-	root := repoRoot(t)
+	root := controlSealReplayRoot(t)
 	corpus := filepath.Join(
 		root, "tools", "scriptstest", "release_v10", "testdata", "control_seal_v2",
 	)
@@ -438,7 +463,7 @@ func controlSealExternalReplayArgs(t *testing.T) []string {
 }
 
 func TestControlSealSuccessorSemanticU64PathsAreExact(t *testing.T) {
-	root := repoRoot(t)
+	root := releasefixture.Root(t, "roadmap")
 	lPath := "docs/contracts/release/control-seal-evidence-launch-receipt.v1.schema.json"
 	yPath := "docs/contracts/release/control-seal-raw-evidence-receipt.v1.schema.json"
 	vPath := "docs/contracts/release/control-seal-domain-verdict.v2.schema.json"
@@ -724,7 +749,7 @@ func successorSemanticU64Paths() []string {
 }
 
 func TestControlSealEvidenceV1SuccessorSchemasAreClosed(t *testing.T) {
-	root := repoRoot(t)
+	root := releasefixture.Root(t, "roadmap")
 	paths := map[string]string{
 		"C3": "control-seal-capture-contract.v3.schema.json",
 		"L2": "control-seal-evidence-launch-receipt.v2.schema.json",
@@ -886,7 +911,7 @@ func TestControlSealEvidenceV1DecisionRecordIsComplete(t *testing.T) {
 }
 
 func TestControlSealEvidenceV1VerifierRejectsLegacyRestamping(t *testing.T) {
-	root := repoRoot(t)
+	root := controlSealReplayRoot(t)
 	checker := filepath.Join(
 		root, "scripts", "release", "v1_0", "verify-control-seal-successor.py",
 	)
@@ -929,7 +954,7 @@ func TestControlSealEvidenceV1VerifierRejectsLegacyRestamping(t *testing.T) {
 }
 
 func TestControlSealEvidenceV1TerminalHandshakeIsFrozen(t *testing.T) {
-	root := repoRoot(t)
+	root := releasefixture.Root(t, "roadmap")
 	c3 := decodeSuccessorSchema(
 		t,
 		filepath.Join(
