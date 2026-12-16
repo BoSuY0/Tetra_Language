@@ -77,6 +77,7 @@ fi
 template_path="packaging/homebrew/Formula/tetra.rb.template"
 formula="$(<"$template_path")"
 formula="${formula//__VERSION__/$version}"
+formula="${formula//__VERSION_NUMBER__/${version#v}}"
 formula="${formula//__SOURCE_URL__/$source_url}"
 formula="${formula//__SOURCE_SHA256__/$source_sha256}"
 

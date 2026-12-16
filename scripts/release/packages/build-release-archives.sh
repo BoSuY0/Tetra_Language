@@ -88,10 +88,13 @@ git archive --format=tar "$revision" \
   ':(exclude)*.go' | tar -xf - -C "$source_root"
 env -u TETRA_STAGE0 bash "$source_root/scripts/dev/bootstrap.sh" \
   --self-host -o "$build_root/tetra"
-if [[ -z "$version" ]]; then
-  version="$("$build_root/tetra" version)"
-  valid_version "$version"
+actual="$("$build_root/tetra" version)"
+valid_version "$actual"
+if [[ -n "$version" && "$version" != "$actual" ]]; then
+  echo "build-release-archives: requested $version but HEAD builds $actual" >&2
+  exit 1
 fi
+version="$actual"
 if [[ -z "$out_dir" ]]; then
   out_dir="dist/releases/$version"
 fi
@@ -104,9 +107,10 @@ package_root="$build_root/$package_root_name"
 
 echo "Packaging Tetra $version for $target"
 mkdir -p "$package_root/bin"
+chmod 0755 "$package_root" "$package_root/bin"
 install -m 0755 "$build_root/tetra" "$package_root/bin/tetra"
 install -m 0755 "$build_root/tetra" "$package_root/bin/t"
-cp "$source_root/README.md" "$source_root/LICENSE" "$package_root/"
+install -m 0644 "$source_root/README.md" "$source_root/LICENSE" "$package_root/"
 
 cat >"$package_root/MANIFEST.txt" <<EOF
 Tetra Language $version
@@ -117,6 +121,7 @@ Contents:
 - README.md
 - LICENSE
 EOF
+chmod 0644 "$package_root/MANIFEST.txt"
 
 git archive --format=tar.gz --prefix="tetra-${version}-source/" -o \
   "$build_root/$source_archive_name" "$revision"

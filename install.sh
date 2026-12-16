@@ -2,15 +2,16 @@
 set -euo pipefail
 
 repo="${TETRA_REPO:-BoSuY0/Tetra_Language}"
-version="${TETRA_VERSION:-v0.4.0}"
+version="${TETRA_VERSION:-v1.0.0}"
 install_dir="${TETRA_INSTALL_DIR:-$HOME/.local/bin}"
 
 usage() {
   cat <<'USAGE'
-Usage: curl -fsSL https://github.com/BoSuY0/Tetra_Language/releases/download/v0.4.0/install.sh | bash
+Usage:
+  curl -fsSL https://github.com/BoSuY0/Tetra_Language/releases/download/v1.0.0/install.sh | bash
 
 Environment:
-  TETRA_VERSION      Release version to install. Default: v0.4.0
+  TETRA_VERSION      Release version to install. Default: v1.0.0
   TETRA_REPO         GitHub repository. Default: BoSuY0/Tetra_Language
   TETRA_INSTALL_DIR  Install directory. Default: $HOME/.local/bin
   TETRA_BASE_URL     Override release download base URL.
@@ -48,6 +49,10 @@ base_url="${TETRA_BASE_URL:-https://github.com/${repo}/releases/download/${versi
 archive_url="${TETRA_ARCHIVE_URL:-${base_url}/${asset}}"
 checksum_url="${TETRA_CHECKSUM_URL:-${base_url}/checksums.txt}"
 auth_token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+if [[ -n "${TETRA_BASE_URL:-}${TETRA_ARCHIVE_URL:-}${TETRA_CHECKSUM_URL:-}" ]]; then
+  # Explicit mirrors must not use GitHub credentials or fall back to gh.
+  auth_token=""
+fi
 
 if command -v curl >/dev/null 2>&1; then
   download() {
@@ -76,10 +81,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [[ -n "$auth_token" && -z "${TETRA_ARCHIVE_URL:-}" && -z "${TETRA_CHECKSUM_URL:-}" ]] && command -v gh >/dev/null 2>&1; then
+if [[ -n "$auth_token" ]] && command -v gh >/dev/null 2>&1; then
   echo "Downloading private release assets with gh"
-  GH_TOKEN="$auth_token" GITHUB_TOKEN="$auth_token" gh release download "$version" --repo "$repo" --pattern "$asset" --dir "$tmp_dir"
-  GH_TOKEN="$auth_token" GITHUB_TOKEN="$auth_token" gh release download "$version" --repo "$repo" --pattern "checksums.txt" --dir "$tmp_dir"
+  GH_TOKEN="$auth_token" gh release download "$version" --repo "$repo" \
+    --pattern "$asset" --pattern checksums.txt --dir "$tmp_dir"
 else
   echo "Downloading $archive_url"
   download "$archive_url" "$tmp_dir/$asset"
@@ -87,7 +92,8 @@ else
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then
-  expected_line="$(grep -F " $asset" "$tmp_dir/checksums.txt" || true)"
+  expected_line="$(awk -v file="$asset" 'NF == 2 && $2 == file {print $1 "  " file}' \
+    "$tmp_dir/checksums.txt")"
   if [[ -z "$expected_line" ]]; then
     echo "install.sh: checksums.txt does not contain $asset" >&2
     exit 1

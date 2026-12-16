@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version, e.g. v0.4.0"
+        description: "Release version, e.g. v1.0.0"
         required: true
-        default: "v0.4.0"
+        default: "v1.0.0"
       dry_run:
         description: >-
           Build packages and upload artifacts without publishing external
@@ -64,10 +64,12 @@ jobs:
       - name: Prepare release metadata
         id: meta
         shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            version="${{ inputs.version }}"
+            version="$REQUESTED_VERSION"
           else
             version="${GITHUB_REF_NAME}"
           fi
@@ -75,6 +77,7 @@ jobs:
             v*) ;;
             *) version="v${version}" ;;
           esac
+          [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           image_owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           image="ghcr.io/${image_owner}/tetra-language"
           publish="${{ github.event_name != 'workflow_dispatch' || inputs.publish_container }}"
@@ -110,9 +113,12 @@ jobs:
       - name: Build release archives
         shell: bash
         run: |
+          set -euo pipefail
           bash scripts/release/packages/build-release-archives.sh \
             --version "${{ steps.meta.outputs.version }}" \
             --out "${{ steps.meta.outputs.out_dir }}"
+          cd "${{ steps.meta.outputs.out_dir }}"
+          sha256sum -c checksums.txt
 
       - name: Render Homebrew formula
         shell: bash
@@ -137,17 +143,21 @@ jobs:
             --source-url "$source_url" \
             --source-sha256 "$source_sha" \
             --out "$out_dir/tetra.rb"
+          ruby -c "$out_dir/tetra.rb"
 
       - name: Smoke release archive
         shell: bash
         run: |
           set -euo pipefail
           version="${{ steps.meta.outputs.version }}"
-          archive="${{ steps.meta.outputs.out_dir }}/tetra-${version}-linux-x64.tar.gz"
-          mkdir -p "${{ steps.meta.outputs.out_dir }}/smoke"
-          tar -xzf "$archive" -C "${{ steps.meta.outputs.out_dir }}/smoke"
-          smoke_root="${{ steps.meta.outputs.out_dir }}/smoke"
-          "$smoke_root/tetra-${version}-linux-x64/bin/tetra" version
+          out_dir="$PWD/${{ steps.meta.outputs.out_dir }}"
+          bin="$RUNNER_TEMP/tetra-install/bin"
+          TETRA_BASE_URL="file://$out_dir" TETRA_INSTALL_DIR="$bin" bash "$out_dir/install.sh"
+          cmp "$bin/tetra" "$bin/t"
+          [[ $("$bin/tetra" version) == "$version" ]]
+          [[ $("$bin/t" version) == "$version" ]]
+          "$bin/t" doctor
+          bash scripts/ci/standalone-cli.sh "$bin/tetra"
 
       - name: Dry-run package proof
         if: env.RELEASE_DRY_RUN == 'true'
@@ -344,8 +354,9 @@ jobs:
           ```
 
           {container_section}
-          This release publishes the current v0.4.0 local compiler/tooling
-          profile. Linux x64 is the release binary baseline; other runtime
+          Tetra {version} includes the self-hosted compiler as both `tetra` and `t`.
+          The Homebrew formula builds offline from the native seed without Go.
+          Linux x64 is the release binary baseline; other runtime
           target claims remain gated by project evidence.
           Package publishing runs the Linux-x64 memory production release
           gate and uploads its

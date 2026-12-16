@@ -29,7 +29,9 @@ isolated directory. The studio check verifies that the native presenter rejects 
 frames before it reads their bodies, and that the installed CLI refuses the retired IPC sidecar.
 The older IPC tests remain as source regressions. Python runs the test harness only.
 
-The local gate checks macOS and Windows archives without running their executables. Native
+The Linux x64 archive must match both self-hosted launchers. The other host archives in
+`bundles/reference/` use the Go reference CLI for regression tests only. The gate runs the
+Linux arm64 reference under QEMU and checks the macOS and Windows archive formats. Native
 execution on those systems belongs to external CI. Independent multi-host benchmarks and
 external security signoff also remain open. Use `--external-evidence` for the original wider
 signoff workflow. A local pass does not satisfy V1-086 or publish a release.

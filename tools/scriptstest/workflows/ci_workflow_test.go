@@ -179,7 +179,7 @@ func TestCIWorkflowHasLeastPrivilegeConcurrencyAndTimeouts(t *testing.T) {
 		"supply-chain-vulnerability-scan-linux:",
 		"fuzz-short-linux:",
 		"fuzz-nightly-linux:",
-		"release-v0-4-0-readiness-linux:",
+		"release-v1-0-0-readiness-linux:",
 		"surface-product-slice-linux:",
 		"surface-release-readiness-linux:",
 		"memory-islands-surface-release-readiness-linux:",
@@ -680,7 +680,7 @@ func TestCIWorkflowIncludesSupplyChainVulnerabilityScan(t *testing.T) {
 	}
 }
 
-func TestCIWorkflowIncludesCurrentV040ReleaseReadinessJob(t *testing.T) {
+func TestCIWorkflowIncludesCurrentV100ReleaseReadinessJob(t *testing.T) {
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"),
 	)
@@ -689,40 +689,47 @@ func TestCIWorkflowIncludesCurrentV040ReleaseReadinessJob(t *testing.T) {
 	}
 	text := string(raw)
 	for _, want := range []string{
-		"release-v0-4-0-readiness-linux:",
-		"release-v0-4-0-readiness-linux:\n    if: github.event_name == 'workflow_dispatch'",
+		"release-v1-0-0-readiness-linux:",
+		"release-v1-0-0-readiness-linux:\n    if: github.event_name == 'workflow_dispatch'",
 		"needs: test",
-		"mkdir -p reports/ci-release-v0.4.0-readiness reports/v0.4.0",
-		"./tetra features --format=json > reports/v0.4.0/features.json",
-		"./tetra targets --format=json > reports/v0.4.0/targets.json",
-		"./tetra smoke --target linux-x64 --run=true --report reports/v0.4.0/linux-host-smoke.json",
-		"bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir reports/v0.4.0",
-		"bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0",
-		"cp reports/v0.4.0/features.json reports/ci-release-v0.4.0-readiness/features.json",
-		"cp reports/v0.4.0/targets.json reports/ci-release-v0.4.0-readiness/targets.json",
+		"cmp ./tetra ./t",
+		"[[ $(./t version) == v1.0.0 ]]",
+		"./tetra doctor",
+		"./t check -I . tetra-compiler",
+		"bash scripts/ci/standalone-cli.sh ./t",
+		"mkdir -p reports/ci-release-v1.0.0-readiness reports/v1.0.0",
+		"./tetra features --format=json > reports/v1.0.0/features.json",
+		"./tetra targets --format=json > reports/v1.0.0/targets.json",
+		"./tetra smoke --target linux-x64 --run=true --report reports/v1.0.0/linux-host-smoke.json",
+		"bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh --report-dir reports/v1.0.0",
+		"bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v1.0.0",
+		"cp reports/v1.0.0/features.json reports/ci-release-v1.0.0-readiness/features.json",
+		"cp reports/v1.0.0/targets.json reports/ci-release-v1.0.0-readiness/targets.json",
 		"go run ./tools/cmd/repo validate-v0-4-readiness \\",
-		"--expected-version v0.4.0 \\",
-		"--features reports/v0.4.0/features.json \\",
-		"--targets reports/v0.4.0/targets.json \\",
+		"--expected-version v1.0.0 \\",
+		"--features reports/v1.0.0/features.json \\",
+		"--targets reports/v1.0.0/targets.json \\",
 		"--manifest docs/generated/manifest.json \\",
-		"--scope-decisions docs/release/v0_4/data/v0_4_0_scope_decisions.json",
+		"docs/release/v0_4/data/v0_4_0_scope_decisions.json > reports/v1.0.0/scope.json",
+		"--scope-decisions reports/v1.0.0/scope.json",
 		"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
 		("go run ./tools/cmd/repo validate-v0-4-completion-audit --audit docs/" +
 			"release/v0_4/v0_4_0_completion_audit.md --expected-status achieved"),
-		"name: tetra-v0.4.0-${{ github.sha }}-release-readiness-linux",
+		"name: tetra-v1.0.0-${{ github.sha }}-release-readiness-linux",
 		"path: |",
-		"reports/ci-release-v0.4.0-readiness",
-		"reports/v0.4.0",
+		"reports/ci-release-v1.0.0-readiness",
+		"reports/v1.0.0",
 	} {
 		if !containsWorkflowFragment(text, want) {
 			t.Fatalf(
-				"ci workflow missing current v0.4.0 release readiness detail %q",
+				"ci workflow missing current v1.0.0 release readiness detail %q",
 				want,
 			)
 		}
 	}
-	if strings.Contains(text, "v0.3.0") || strings.Contains(text, "v0_3_0") {
-		t.Fatalf("ci workflow contains stale v0.3 release assumptions")
+	if strings.Contains(text, "v0.3.0") || strings.Contains(text, "v0_3_0") ||
+		strings.Contains(text, "v0.4.0") {
+		t.Fatalf("ci workflow contains stale release assumptions")
 	}
 }
 
@@ -764,21 +771,21 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 	names := workflowUploadArtifactNames(string(raw))
 	want := []string{
 		"tetra-repo-health-${{ github.sha }}",
-		"tetra-v0.4.0-${{ github.sha }}-smoke-${{ runner.os }}",
-		"tetra-v0.4.0-${{ github.sha }}-test-all-quick-linux",
-		"tetra-v0.4.0-${{ github.sha }}-memory-leak-soak-linux",
-		"tetra-v0.4.0-${{ github.sha }}-memory-runtime-latency-linux",
-		"tetra-v0.4.0-${{ github.sha }}-test-all-stabilization-linux",
-		"tetra-v0.4.0-${{ github.sha }}-release-readiness-linux",
+		"tetra-v1.0.0-${{ github.sha }}-smoke-${{ runner.os }}",
+		"tetra-v1.0.0-${{ github.sha }}-test-all-quick-linux",
+		"tetra-v1.0.0-${{ github.sha }}-memory-leak-soak-linux",
+		"tetra-v1.0.0-${{ github.sha }}-memory-runtime-latency-linux",
+		"tetra-v1.0.0-${{ github.sha }}-test-all-stabilization-linux",
+		"tetra-v1.0.0-${{ github.sha }}-release-readiness-linux",
 		"tetra-surface-product-slice-${{ github.sha }}-linux-x64",
 		"tetra-surface-release-v1-${{ github.sha }}",
 		"tetra-memory-islands-surface-${{ github.sha }}",
 		"tetra-actor-runtime-foundation-${{ github.sha }}-linux-x64",
 		"tetra-ram-contract-${{ github.sha }}-linux-x64",
 		"tetra-memory-100-prod-stable-${{ github.sha }}-linux-x64",
-		"tetra-v0.4.0-${{ github.sha }}-coverage-linux",
-		"tetra-v0.4.0-${{ github.sha }}-fuzz-short-linux",
-		"tetra-v0.4.0-${{ github.sha }}-fuzz-nightly-linux",
+		"tetra-v1.0.0-${{ github.sha }}-coverage-linux",
+		"tetra-v1.0.0-${{ github.sha }}-fuzz-short-linux",
+		"tetra-v1.0.0-${{ github.sha }}-fuzz-nightly-linux",
 	}
 	if len(names) != len(want) {
 		t.Fatalf("ci workflow upload-artifact names = %v, want %v", names, want)
@@ -801,7 +808,7 @@ func TestCIWorkflowArtifactNamesAreReleaseAware(t *testing.T) {
 		if !strings.Contains(name, "${{ github.sha }}") {
 			t.Fatalf("ci workflow artifact name %q missing git SHA metadata", name)
 		}
-		if !strings.Contains(name, "v0.4.0") &&
+		if !strings.Contains(name, "v1.0.0") &&
 			!strings.Contains(name, "repo-health") &&
 			!strings.Contains(name, "surface-product-slice") &&
 			!strings.Contains(name, "surface-release-v1") &&

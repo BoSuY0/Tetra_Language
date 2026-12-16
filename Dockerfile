@@ -46,7 +46,8 @@ RUN apt-get update \
 
 COPY --from=build /src/tetra /usr/local/bin/tetra
 COPY --from=build /src/t /usr/local/bin/t
-RUN --network=none cmp /usr/local/bin/tetra /usr/local/bin/t && t doctor
+RUN --network=none cmp /usr/local/bin/tetra /usr/local/bin/t && t doctor \
+    && test "$(tetra version)" = "$TETRA_VERSION"
 
 WORKDIR /work
 CMD ["tetra", "version"]

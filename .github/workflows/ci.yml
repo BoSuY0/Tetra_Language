@@ -54,6 +54,10 @@ jobs:
           mkdir -p "$GOCACHE" "$GOTMPDIR"
           bash scripts/dev/bootstrap.sh
           bash scripts/ci/preflight-fast.sh --require-clean
+          cmp ./tetra ./t
+          [[ $(./tetra version) == v1.0.0 ]]
+          ./t doctor
+          ./tetra check -I . tetra-compiler
           ./tetra smoke --target linux-x64 --run=true
           bash scripts/ci/standalone-cli.sh ./tetra
   fast-go-linux:
@@ -134,7 +138,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm --network none tetra-ci tetra version
+          [[ $(docker run --rm --network none tetra-ci tetra version) == v1.0.0 ]]
+          docker run --rm --network none tetra-ci t doctor
           docker run --rm --network none \
             --volume "$PWD/examples/cli/flow/flow_hello.tetra:/work/hello.tetra:ro" \
             tetra-ci sh -ec 'tetra check hello.tetra; \
@@ -354,7 +359,7 @@ jobs:
       - name: Upload smoke report
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: tetra-v0.4.0-${{ github.sha }}-smoke-${{ runner.os }}
+          name: tetra-v1.0.0-${{ github.sha }}-smoke-${{ runner.os }}
           path: |
             smoke_*.json
   test-all-quick-linux:
@@ -380,7 +385,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: tetra-v0.4.0-${{ github.sha }}-test-all-quick-linux
+          name: tetra-v1.0.0-${{ github.sha }}-test-all-quick-linux
           path: reports/ci-test-all-quick
   memory-leak-soak-linux:
     if: github.event_name == 'workflow_dispatch'
@@ -409,7 +414,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: tetra-v0.4.0-${{ github.sha }}-memory-leak-soak-linux
+          name: tetra-v1.0.0-${{ github.sha }}-memory-leak-soak-linux
           path: reports/memory-leak-soak
   memory-runtime-latency-linux:
     if: github.event_name == 'workflow_dispatch'
@@ -438,7 +443,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: tetra-v0.4.0-${{ github.sha }}-memory-runtime-latency-linux
+          name: tetra-v1.0.0-${{ github.sha }}-memory-runtime-latency-linux
           path: reports/memory-runtime-latency
   stabilization-linux:
     if: github.event_name == 'workflow_dispatch'
@@ -468,9 +473,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: tetra-v0.4.0-${{ github.sha }}-test-all-stabilization-linux
+          name: tetra-v1.0.0-${{ github.sha }}-test-all-stabilization-linux
           path: reports/ci-test-all-stabilization
-  release-v0-4-0-readiness-linux:
+  release-v1-0-0-readiness-linux:
     if: github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: ubuntu-24.04
@@ -485,36 +490,50 @@ jobs:
       - name: Bootstrap
         shell: bash
         run: bash scripts/dev/bootstrap.sh
-      - name: Current v0.4.0 release readiness
+      - name: Current v1.0.0 release readiness
         shell: bash
         run: |
-          mkdir -p reports/ci-release-v0.4.0-readiness reports/v0.4.0
-          ./tetra features --format=json > reports/v0.4.0/features.json
-          ./tetra targets --format=json > reports/v0.4.0/targets.json
-          ./tetra smoke --target linux-x64 --run=true --report reports/v0.4.0/linux-host-smoke.json
+          set -euo pipefail
+          cmp ./tetra ./t
+          [[ $(./t version) == v1.0.0 ]]
+          ./tetra doctor
+          ./t check -I . tetra-compiler
+          bash scripts/ci/standalone-cli.sh ./t
+          mkdir -p reports/ci-release-v1.0.0-readiness reports/v1.0.0
+          ./tetra features --format=json > reports/v1.0.0/features.json
+          ./tetra targets --format=json > reports/v1.0.0/targets.json
+          ./tetra smoke --target linux-x64 --run=true --report reports/v1.0.0/linux-host-smoke.json
           bash scripts/release/v0_4_0/distributed-actors-linux-x64-smoke.sh \
-            --report-dir reports/v0.4.0
-          bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v0.4.0
-          cp reports/v0.4.0/features.json reports/ci-release-v0.4.0-readiness/features.json
-          cp reports/v0.4.0/targets.json reports/ci-release-v0.4.0-readiness/targets.json
+            --report-dir reports/v1.0.0
+          bash scripts/release/v0_4_0/native-ui-linux-x64-smoke.sh --report-dir reports/v1.0.0
+          cp reports/v1.0.0/features.json reports/ci-release-v1.0.0-readiness/features.json
+          cp reports/v1.0.0/targets.json reports/ci-release-v1.0.0-readiness/targets.json
+          # Retest the inherited scope against fresh reports, preserving the historical audit.
+          jq --arg version v1.0.0 '
+            .release_version as $old |
+            .release_version = $version |
+            walk(if type == "string" then
+              split("reports/" + $old + "/") | join("reports/" + $version + "/")
+            else . end)
+          ' docs/release/v0_4/data/v0_4_0_scope_decisions.json > reports/v1.0.0/scope.json
           go run ./tools/cmd/repo validate-v0-4-readiness \
-            --expected-version v0.4.0 \
-            --features reports/v0.4.0/features.json \
-            --targets reports/v0.4.0/targets.json \
+            --expected-version v1.0.0 \
+            --features reports/v1.0.0/features.json \
+            --targets reports/v1.0.0/targets.json \
             --manifest docs/generated/manifest.json \
-            --scope-decisions docs/release/v0_4/data/v0_4_0_scope_decisions.json
+            --scope-decisions reports/v1.0.0/scope.json
           go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json
           go run ./tools/cmd/repo validate-v0-4-completion-audit \
             --audit docs/release/v0_4/v0_4_0_completion_audit.md \
             --expected-status achieved
-      - name: Upload v0.4.0 release readiness report
+      - name: Upload v1.0.0 release readiness report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: tetra-v0.4.0-${{ github.sha }}-release-readiness-linux
+          name: tetra-v1.0.0-${{ github.sha }}-release-readiness-linux
           path: |
-            reports/ci-release-v0.4.0-readiness
-            reports/v0.4.0
+            reports/ci-release-v1.0.0-readiness
+            reports/v1.0.0
   surface-product-slice-linux:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -839,7 +858,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: tetra-v0.4.0-${{ github.sha }}-coverage-linux
+          name: tetra-v1.0.0-${{ github.sha }}-coverage-linux
           path: |
             coverage.out
             coverage.txt
@@ -893,7 +912,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: tetra-v0.4.0-${{ github.sha }}-fuzz-short-linux
+          name: tetra-v1.0.0-${{ github.sha }}-fuzz-short-linux
           path: ${{ runner.temp }}/fuzz-short
   fuzz-nightly-linux:
     if: github.event_name == 'workflow_dispatch'
@@ -913,5 +932,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: tetra-v0.4.0-${{ github.sha }}-fuzz-nightly-linux
+          name: tetra-v1.0.0-${{ github.sha }}-fuzz-nightly-linux
           path: ${{ runner.temp }}/fuzz-nightly

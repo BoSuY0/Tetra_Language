@@ -137,7 +137,7 @@ arm64() (
     local package="tetra-$version-linux-arm64"
     local arm="$stage/$package/bin"
     cd -- "$stage/work"
-    tar -xzf "$bundles/$package.tar.gz" -C "$stage" || exit "$?"
+    tar -xzf "$bundles/reference/$package.tar.gz" -C "$stage" || exit "$?"
     [[ $(timeout 20s "$qemu" "$arm/tetra" version) == "$version" ]] || exit 1
     [[ $(timeout 20s "$qemu" "$arm/t" version) == "$version" ]] || exit 1
     timeout 60s "$qemu" "$arm/tetra" build --target linux-arm64 -o shared-cli-arm64 \

@@ -25,8 +25,8 @@ func TestCIWorkflowIncludesMemoryLeakAndLatencyGates(t *testing.T) {
 		("go run ./tools/cmd/repo validate-memory-gates --kind " +
 			"bench --report " +
 			"reports/memory-runtime-latency/memory-runtime-latency.json --report-dir reports/memory-runtime-latency"),
-		"tetra-v0.4.0-${{ github.sha }}-memory-leak-soak-linux",
-		"tetra-v0.4.0-${{ github.sha }}-memory-runtime-latency-linux",
+		"tetra-v1.0.0-${{ github.sha }}-memory-leak-soak-linux",
+		"tetra-v1.0.0-${{ github.sha }}-memory-runtime-latency-linux",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("ci workflow missing memory gate requirement %q", want)

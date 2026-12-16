@@ -123,22 +123,23 @@ all storage can be released together. See
 
 ## Install
 
-The hosted installer and container below still use `v0.4.0`.
+Use these commands once the matching `v1.0.0` packages are published.
+For an offline build from this checkout, run `bash scripts/dev/bootstrap.sh`.
 
 Linux x64 release installer:
 
 ```sh
-curl -fsSL https://github.com/BoSuY0/Tetra_Language/releases/download/v0.4.0/install.sh | bash
+curl -fsSL https://github.com/BoSuY0/Tetra_Language/releases/download/v1.0.0/install.sh | bash
 tetra version
 ```
 
 Container package:
 
 ```sh
-docker run --rm ghcr.io/bosuy0/tetra-language:0.4.0 tetra version
+docker run --rm ghcr.io/bosuy0/tetra-language:1.0.0 tetra version
 ```
 
-Homebrew tap:
+Homebrew on Linux x86-64 (the v1.0.0 formula builds from the native seed without Go):
 
 ```sh
 brew tap BoSuY0/tetra

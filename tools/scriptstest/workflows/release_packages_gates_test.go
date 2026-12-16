@@ -7,6 +7,26 @@ import (
 	"testing"
 )
 
+func TestReleasePackagesVerifyNativeInstallBeforePublishing(t *testing.T) {
+	root := repoRoot(t)
+	workflow := readText(t, filepath.Join(root, ".github", "workflows", "release-packages.yml"))
+	for _, want := range []string{
+		`default: "v1.0.0"`, "build-release-archives.sh", "sha256sum -c checksums.txt",
+		"render-homebrew-formula.sh", `ruby -c "$out_dir/tetra.rb"`,
+		`TETRA_BASE_URL="file://$out_dir"`, `cmp "$bin/tetra" "$bin/t"`,
+		`[[ $("$bin/t" version) == "$version" ]]`, `"$bin/t" doctor`,
+		`bash scripts/ci/standalone-cli.sh "$bin/tetra"`,
+	} {
+		if i := strings.Index(workflow, want); i < 0 || i >= strings.Index(workflow, "gh release ") {
+			t.Errorf("missing package check before publication: %s", want)
+		}
+	}
+	installer := readText(t, filepath.Join(root, "install.sh"))
+	if !strings.Contains(installer, `TETRA_VERSION:-v1.0.0`) {
+		t.Error("installer version differs from the package workflow")
+	}
+}
+
 func TestReleasePackagesWorkflowRunsMemoryProductionGateBeforePublishing(t *testing.T) {
 	raw, err := os.ReadFile(
 		filepath.Join(repoRoot(t), ".github", "workflows", "release-packages.yml"),
