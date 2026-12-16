@@ -138,6 +138,7 @@ func cloneStateFieldDecl(value StateFieldDecl) StateFieldDecl {
 }
 
 func cloneTypeRef(value TypeRef) TypeRef {
+	value.Where = cloneSyntaxValues(value.Where)
 	value.TypeArgs = cloneSyntaxSlice(value.TypeArgs, cloneTypeRef)
 	value.Elem = cloneSyntaxPtr(value.Elem, cloneTypeRef)
 	value.Params = cloneSyntaxSlice(value.Params, cloneTypeRef)
