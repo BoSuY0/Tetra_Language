@@ -44,6 +44,7 @@ import (
 	validate_doctor "tetra_language/tools/internal/repocmd/validate-doctor"
 	validate_eco_lock "tetra_language/tools/internal/repocmd/validate-eco-lock"
 	validate_eco_materialization "tetra_language/tools/internal/repocmd/validate-eco-materialization"
+	validate_eco_mirror "tetra_language/tools/internal/repocmd/validate-eco-mirror"
 	validate_eco_needmap "tetra_language/tools/internal/repocmd/validate-eco-needmap"
 	validate_eco_publish "tetra_language/tools/internal/repocmd/validate-eco-publish"
 	validate_eco_seed "tetra_language/tools/internal/repocmd/validate-eco-seed"
@@ -70,6 +71,7 @@ import (
 	command63 "tetra_language/tools/internal/repocmd/validate-memory-islands-surface-production"
 	validate_memory_production "tetra_language/tools/internal/repocmd/validate-memory-production"
 	validate_native_ui_runtime "tetra_language/tools/internal/repocmd/validate-native-ui-runtime"
+	validate_native_ui_smoke "tetra_language/tools/internal/repocmd/validate-native-ui-smoke"
 	validate_ownership_audit "tetra_language/tools/internal/repocmd/validate-ownership-audit"
 	validate_parallel_production "tetra_language/tools/internal/repocmd/validate-parallel-production"
 	validate_performance_report "tetra_language/tools/internal/repocmd/validate-performance-report"
@@ -182,6 +184,7 @@ var commands = map[string]func(){
 	"validate-doctor":                             validate_doctor.Main,
 	"validate-eco-lock":                           validate_eco_lock.Main,
 	"validate-eco-materialization":                validate_eco_materialization.Main,
+	"validate-eco-mirror":                         validate_eco_mirror.Main,
 	"validate-eco-needmap":                        validate_eco_needmap.Main,
 	"validate-eco-publish":                        validate_eco_publish.Main,
 	"validate-eco-seed":                           validate_eco_seed.Main,
@@ -208,6 +211,7 @@ var commands = map[string]func(){
 	"validate-memory-islands-surface-production":  command63.Main,
 	"validate-memory-production":                  validate_memory_production.Main,
 	"validate-native-ui-runtime":                  validate_native_ui_runtime.Main,
+	"validate-native-ui-smoke":                    validate_native_ui_smoke.Main,
 	"validate-ownership-audit":                    validate_ownership_audit.Main,
 	"validate-parallel-production":                validate_parallel_production.Main,
 	"validate-performance-report":                 validate_performance_report.Main,
