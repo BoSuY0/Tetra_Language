@@ -53,7 +53,7 @@ func validSurfaceRendererReportJSON() string {
 	return ("{\n  \"schema\": \"tetra.surface.renderer-backend.v1\",\n  \"s" +
 		"tatus\": \"pass\",\n  \"decision\": \"software-only-prod-go-gp" +
 		"u-experimental\",\n  \"scope\": \"surface-prod-scoped-linux-we" +
-		"b\",\n  \"producer\": \"tools/cmd/validate-surface-renderer-re" +
+		"b\",\n  \"producer\": \"tools/internal/repocmd/validate-surface-renderer-re" +
 		"port\",\n  \"git_head\": \"0123456789abcdef0123456789abcdef012" +
 		"34567\",\n  \"software_baseline\": {\n    \"backend\": \"softw" +
 		"are-rgba\",\n    \"production_path\": true,\n    \"evidence_sc" +

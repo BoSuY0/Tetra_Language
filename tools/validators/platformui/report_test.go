@@ -153,7 +153,7 @@ func validPlatformUIReport(target string) string {
 		"ent-loop-start:ok;focus-dispatch:ok;input-dispatch:ok;select-d" +
 		"ispatch:ok;click-dispatch:ok;state-update:ok;async-command:ok;" +
 		"timer-tick:ok;redraw:ok;error-recovery:ok;window-close:ok\",\"" +
-		"ui_schema\":\"tetra.ui.v0.4.0\",\"source\":\"tools/cmd/platfor" +
+		"ui_schema\":\"tetra.ui.v0.4.0\",\"source\":\"tools/internal/repocmd/platfor" +
 		"m-ui-runtime-smoke\",\"runner\":\"target-host-runtime-child\"," +
 		"\"processes\":[{\"name\":\"build\",\"kind\":\"build\",\"path\"" +
 		":\"go build ./tools/internal/repocmd/platform-ui-runtime-smoke\",\"ran\":tr" +

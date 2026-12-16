@@ -270,8 +270,8 @@ func TestAPIDiffReportClassifiesSignatureDriftAsChanged(t *testing.T) {
   ]
 }`
 	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
-		"ra.api.v1alpha1\",\"api_hash\":\"sha256:87fd6e31a578f76509e722" +
-		"0bcdb43eea2a11dd71a62bc573f7951fea8a563425\",\"module_count\":" +
+		"ra.api.v1alpha1\",\"api_hash\":\"sha256:a514710e16f06d047b6723" +
+		"d8d5d9b1f65411ba4b686748d1515cfe0dd5b8bb18\",\"module_count\":" +
 		"1,\"entry_count\":1} -->\n\n## examples/cli/flow/flow_hello.tetra" +
 		"\n\n### Functions\n\n- ") + "`func main() -> i32 uses io`" + `
 `
@@ -387,8 +387,8 @@ func TestAPIDiffReportClassifiesAdditionsAndRemovalsForReview(t *testing.T) {
   ]
 }`
 	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
-		"ra.api.v1alpha1\",\"api_hash\":\"sha256:12b9ce8e557cff37a20f03" +
-		"62022116f5a9e7df1103d41b5960b14be8710606f9\",\"module_count\":" +
+		"ra.api.v1alpha1\",\"api_hash\":\"sha256:70cd1ed551cd1ab243df84" +
+		"781025f218a8fd2eb848096da8c3ec6d70ab309dc8\",\"module_count\":" +
 		"1,\"entry_count\":1} -->\n\n## examples/cli/flow/flow_hello.tetra" +
 		"\n\n### Functions\n\n- ") + "`func new_api() -> i32`" + `
 `
@@ -447,8 +447,8 @@ func TestAPIDiffBaselineWriteIsDeterministicWithoutWallClockTimestamp(t *testing
 	docsPath := filepath.Join(dir, "api-docs.md")
 	baselinePath := filepath.Join(dir, "baseline.json")
 	docs := ("# Tetra API Docs\n\n<!-- tetra-api-metadata: {\"schema\":\"tet" +
-		"ra.api.v1alpha1\",\"api_hash\":\"sha256:87fd6e31a578f76509e722" +
-		"0bcdb43eea2a11dd71a62bc573f7951fea8a563425\",\"module_count\":" +
+		"ra.api.v1alpha1\",\"api_hash\":\"sha256:a514710e16f06d047b6723" +
+		"d8d5d9b1f65411ba4b686748d1515cfe0dd5b8bb18\",\"module_count\":" +
 		"1,\"entry_count\":1} -->\n\n## examples/cli/flow/flow_hello.tetra" +
 		"\n\n### Functions\n\n- ") + "`func main() -> i32 uses io`" + `
 `

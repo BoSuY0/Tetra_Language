@@ -209,10 +209,10 @@ require_passing_evidence_command \
 require_passing_evidence_command \
   "go test ./cli/... ./tools/... -run 'Eco|Permission|Capsule|Trust' -count=1"
 require_passing_evidence_regex \
-  '^- `bash scripts/release/v1_0/wasi-smoke\.sh --report ([^`<>[:space:]]+|<path>)`: pass$' \
+  '^- `bash scripts/release/wasi-smoke\.sh --report ([^`<>[:space:]]+|<path>)`: pass$' \
   'bash scripts/release/wasi-smoke.sh --report PATH'
 require_passing_evidence_regex \
-  '^- `bash scripts/release/v1_0/web-smoke\.sh --report ([^`<>[:space:]]+|<path>)`: pass$' \
+  '^- `bash scripts/release/web-smoke\.sh --report ([^`<>[:space:]]+|<path>)`: pass$' \
   'bash scripts/release/web-smoke.sh --report PATH'
 
 artifact_hash_lines="$(awk '

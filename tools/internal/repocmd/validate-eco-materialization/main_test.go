@@ -55,7 +55,7 @@ func TestValidateEcoMaterializationRejectsMalformedJSON(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected validator failure\n%s", out)
 	}
-	if !strings.Contains(string(out), "unexpected end of JSON input") {
+	if !strings.Contains(string(out), "unexpected EOF") {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
 }

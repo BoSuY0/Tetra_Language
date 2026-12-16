@@ -15,7 +15,6 @@ func TestReleaseV10ReproWorkflowLivesInVersionedReleaseScript(t *testing.T) {
 		root,
 		"scripts",
 		"release",
-		"v1_0",
 		"reproducible-build.sh",
 	)
 	assertLegacyFileRemoved(

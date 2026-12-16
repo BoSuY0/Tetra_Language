@@ -972,7 +972,7 @@ func surfaceReleaseStateFixtureFiles() map[string]string {
 			" \"full_editor_production_claim\": false,\n  \"borrowed_view_s" +
 			"torage\": false,\n  \"safe_view_lifetime_checked\": true,\n  " +
 			"\"processes\": [\n    {\"name\":\"tetra build\",\"kind\":\"bui" +
-			"ld\",\"path\":\"tetra build --target linux-x64 examples/surfac" +
+			"ld\",\"path\":\"tetra build --target linux-x64 examples/apps/surfac" +
 			"e/release/surface_release_text_input.tetra -o /tmp/surface-art" +
 			"ifacts/surface-release-text-input\",\"ran\":true,\"pass\":true" +
 			",\"exit_code\":0},\n    {\"name\":\"surface component app\",\"" +

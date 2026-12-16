@@ -152,7 +152,7 @@ func (r processPlatformRuntimeRunner) Run(target string) (platformRuntimeRun, er
 		"build",
 		"-o",
 		exePath,
-		"./tools/internal/repocmd/platform-ui-runtime-smoke",
+		"./tools/cmd/repo",
 	}
 	buildTimeout := r.effectiveBuildTimeout()
 	buildCtx, buildCancel := context.WithTimeout(context.Background(), buildTimeout)
@@ -181,7 +181,7 @@ func (r processPlatformRuntimeRunner) Run(target string) (platformRuntimeRun, er
 			strings.TrimSpace(string(buildRaw)),
 		)
 	}
-	childArgs := []string{"--child-runtime", "--target", target}
+	childArgs := []string{"platform-ui-runtime-smoke", "--child-runtime", "--target", target}
 	childTimeout := r.effectiveChildTimeout()
 	childCtx, childCancel := context.WithTimeout(context.Background(), childTimeout)
 	childCmd := r.command(childCtx, exePath, childArgs...)

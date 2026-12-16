@@ -177,8 +177,8 @@ func validateActorSystemMessages(root string) error {
 				"ValidateSystemEventV1",
 			},
 		},
-		{
-			path: "compiler/runtime/actorsrt/relations.go",
+
+		{path: "compiler/runtime/actorsrt/relations.go",
 			required: []string{
 				"NewRelationRuntimeV1",
 				"LinkV1",
@@ -190,8 +190,12 @@ func validateActorSystemMessages(root string) error {
 				"PublishNodeDownV1",
 				"ExitActorV1",
 				"ReceiveSystemEventV1",
-				"reserveSystemCreditCountV1",
 				"publishTerminalEventV1",
+			},
+		},
+		{path: "compiler/runtime/actorsrt/relations_claim_link_key.go",
+			required: []string{
+				"reserveSystemCreditCountV1",
 			},
 		},
 		{
@@ -273,16 +277,24 @@ func validateActorSystemMessages(root string) error {
 				"scripts/release/actor-system-messages-linux-x64-smoke.sh",
 			},
 		},
-		{
-			path: "compiler/sema/semantics/semantics_core.go",
+
+		{path: "compiler/sema/semantics/types_part2.go",
 			required: []string{
 				`"actor.node"`,
+			},
+		},
+		{path: "compiler/sema/semantics/semantics_core.go",
+			required: []string{
 				`"actor.status_result_raw"`,
 				`"actor.system_recv_raw"`,
 				`"core.actor_status_raw"`,
 				`"core.actor_recv_system"`,
 				`"core.actor_recv_system_poll"`,
 				`"core.actor_recv_system_until"`,
+			},
+		},
+		{path: "compiler/sema/semantics/actor_task_types.go",
+			required: []string{
 				"RuntimeOwned",
 				"UserConstructible",
 				"ActorSendable",
@@ -312,12 +324,16 @@ func validateActorSystemMessages(root string) error {
 				"bindFreshResourceTree",
 			},
 		},
-		{
-			path: "compiler/ir/lower/lower_expressions.go",
+
+		{path: "compiler/ir/lower/lower_expressions.go",
 			required: []string{
 				"__tetra_actor_recv_system_begin",
 				"__tetra_actor_recv_system_slot",
 				"__tetra_actor_recv_system_count",
+			},
+		},
+		{path: "compiler/ir/lower/call_resolved.go",
+			required: []string{
 				"__tetra_actor_status_raw",
 			},
 		},
@@ -331,29 +347,30 @@ func validateActorSystemMessages(root string) error {
 				`"__tetra_actor_recv_system_count"`,
 			},
 		},
-		{
-			path: "compiler/runtime/actorsrt/actorsrt_core.go",
+
+		{path: "compiler/runtime/actorsrt/linux_x64_emit.go",
 			required: []string{
 				"systemEventKindOff",
-				"actorSystemMailboxHeadOff",
-				"schedSystemEventBaseOff",
 				"emitCheckedSystemEventPoolAlloc",
 				"emitEnqueueSystemEventForActorPtrInRdiNodeInRdx",
 				"maxSystemEventReservedCredits",
-				"schedSystemEventReservedCreditsOff",
-				"actorSystemMailboxReservedCreditsOff",
 				"emitReserveSystemEventCreditForActorPtrInRdi",
 				"emitReleaseSystemEventCreditForActorPtrInRdi",
-				"emitRecvSystemBegin",
 				"emitWakeActorIfBlockedOnUserMailboxInRdi",
-				"emitCurrentTaskGroupCanceledCheck",
 				"actorSystemRecvStatusCanceled",
-				"schedRuntimeClosingOff",
-				"emitMarkRuntimeClosingAndWakeSystemWaiters",
 				"actorSystemRecvStatusRuntimeClosed",
+			},
+		},
+		{path: "compiler/runtime/actorsrt/actorsrt_core.go",
+			required: []string{
+				"actorSystemMailboxHeadOff",
+				"schedSystemEventBaseOff",
+				"schedSystemEventReservedCreditsOff",
+				"actorSystemMailboxReservedCreditsOff",
+				"emitRecvSystemBegin",
+				"schedRuntimeClosingOff",
 				"actorWaitKindUser",
 				"actorWaitKindSystem",
-				"emitDecodeLocalActorRefInRdiRsiToEcxClassified",
 				"emitActorStatusRaw",
 			},
 			forbidden: []string{
@@ -362,8 +379,26 @@ func validateActorSystemMessages(root string) error {
 				"msgSystemKindOff, actorSystemKindNodeDown",
 			},
 		},
-		{
-			path: "compiler/sema/semantics/semantics_suite_test.go",
+		{path: "compiler/runtime/actorsrt/actorsrt_core_emit_task_spawn_i32.go",
+			required: []string{
+				"emitCurrentTaskGroupCanceledCheck",
+				"emitDecodeLocalActorRefInRdiRsiToEcxClassified",
+			},
+		},
+		{path: "compiler/runtime/actorsrt/actorsrt_core_emit_entry.go",
+			required: []string{
+				"emitMarkRuntimeClosingAndWakeSystemWaiters",
+			},
+		},
+		{path: "compiler/runtime/actorsrt/linux_x64_emit_send.go",
+			forbidden: []string{
+				"msgSystemKindOff, actorSystemKindExit",
+				"msgSystemKindOff, actorSystemKindDown",
+				"msgSystemKindOff, actorSystemKindNodeDown",
+			},
+		},
+
+		{path: "compiler/sema/semantics/array_mvp_test.go",
 			required: []string{
 				"TestActorSystemReceiveTypesAndBuiltinSignaturesUseRawContractSlots",
 				"TestLibCoreActorsSystemReceiveSurfaceChecksAgainstRawBuiltins",
@@ -377,8 +412,8 @@ func validateActorSystemMessages(root string) error {
 				"TestUserDefinedSystemMessageCanUseOrdinaryTypedActorMailbox",
 			},
 		},
-		{
-			path: "compiler/driver/compiler_suite_test.go",
+
+		{path: "compiler/driver/actors_capacity_test.go",
 			required: []string{
 				"TestLibCoreActorsLifecycleWrappersBuildAndRun",
 				"TestLibCoreActorsStatusResultInvalidAndStaleBuildAndRun",
@@ -393,8 +428,8 @@ func validateActorSystemMessages(root string) error {
 				"actors.set_trap_exit(true)",
 			},
 		},
-		{
-			path: "compiler/runtime/actorsrt/actorsrt_suite_test.go",
+
+		{path: "compiler/runtime/actorsrt/actor_runtime_byte_counters_test.go",
 			required: []string{
 				"TestActorRuntimeSystemMessageQueueLayoutIsStable",
 				"TestLinuxRuntimeUserAndSystemMailboxWakeKindsAreSeparated",
@@ -402,8 +437,13 @@ func validateActorSystemMessages(root string) error {
 				"TestLinuxRuntimeSystemReceiveReturnsRuntimeClosedOnSchedulerShutdown",
 				"TestLinuxRuntimeSystemEventReservationCreditsAreAccounted",
 				"TestLinuxRuntimeObjectExportsActorSystemReceiveSymbols",
-				"TestLinuxRuntimeActorStatusRawDistinguishesInvalidAndStale",
 				"TestLinuxRuntimeActorWaitInvalidAndStaleResultsUsePublicDeadStatus",
+			},
+		},
+		{path: "compiler/runtime/actorsrt/" +
+			"actorsrt_suite_linux_runtime_actor_memory_snapshot_se_test.go",
+			required: []string{
+				"TestLinuxRuntimeActorStatusRawDistinguishesInvalidAndStale",
 			},
 		},
 		{
