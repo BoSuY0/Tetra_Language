@@ -1,0 +1,10 @@
+module invalid_callback
+
+func action(x: Int) -> Int
+uses io:
+    print("unexpected IO")
+    return x
+
+func main() -> Int:
+    let callback: fn(Int) -> Int = action
+    return callback(0)

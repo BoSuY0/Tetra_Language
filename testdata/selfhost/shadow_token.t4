@@ -1,0 +1,9 @@
+module shadow_token
+
+func main() -> Int
+uses alloc, mem:
+    unsafe:
+        let token = core.__shadow_stack_token_internal(65536)
+        if (token as usize & 4095usize) != 4088usize:
+            return 2
+    return 0

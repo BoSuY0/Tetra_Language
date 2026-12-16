@@ -2089,7 +2089,8 @@ func runManifestValidator(t *testing.T, manifest string) ([]byte, error) {
 	if err := os.WriteFile(path, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--manifest", path)
+	cmd := exec.Command("go", "run", "tetra_language/tools/cmd/repo",
+		"validate-manifest", "--manifest", path)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

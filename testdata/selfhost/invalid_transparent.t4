@@ -1,0 +1,8 @@
+module invalid_transparent
+
+repr(transparent) struct Count:
+    a: u8
+    b: u8
+
+func main() -> Int:
+    return sizeof(Count) as Int

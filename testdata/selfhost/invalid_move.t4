@@ -1,0 +1,12 @@
+module invalid_move
+
+struct Packet:
+    count: Int
+
+func take(p: consume Packet) -> Int:
+    return p.count
+
+func main() -> Int:
+    let packet = Packet(count: 42)
+    let n = take(packet)
+    return n - packet.count

@@ -1,0 +1,61 @@
+module abi_client
+
+import abi_records as r
+import abi_buffers as b
+
+func pairs() -> Int:
+    let p = r.Point(x: -1, y: 1)
+    let q = r.Point(x: -2, y: 2)
+    let a = r.Span(a: p, b: q, c: q, d: q)
+    let v = r.reverse(a)
+    if v.a.x != -2 || v.d.y != 1 || v.c.x != -2:
+        return 1
+    let e = r.pair(a, v)
+    if e.first.d.x != -1 || e.last.d.y != 2 || e.last.a.x != -1:
+        return 2
+    if r.increment(3) != 3 || r.increment(-4) != -1:
+        return 3
+    if r.offset(-4294967298i64, 3i64) != -4294967295i64 || !r.ready(-1, 2):
+        return 4
+    if r.scale(-1.5, 4.0) != -6.0:
+        return 5
+    let s = r.echo("borrowed")
+    if s.len != 8 || s[3] != 114u8:
+        return 6
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    let check = pairs()
+    if check != 0:
+        return check
+    var bytes = core.make_u8(5)
+    bytes[0] = 87u8
+    var out = b.repeated(bytes, 350)
+    let window_ok = out.len == 5 && r.first(b.window(out)) == 87u8
+    out[0] = 4u8
+    let disjoint = bytes[0] == 87u8
+    drop(bytes)
+    var moved = b.move_back(out)
+    let first = moved[0]
+    let result = b.clear(moved)
+    if !window_ok:
+        return 7
+    if !disjoint:
+        return 8
+    if first != 4u8 || result != 0:
+        return 9
+    var a = core.make_i32(1025)
+    a[1024] = -43
+    var c = b.copied(a)
+    let last = c[1024]
+    drop(a)
+    drop(c)
+    if last != -43:
+        return 10
+    var empty = b.create(0)
+    let length = empty.len
+    drop(empty)
+    if length != 0:
+        return 11
+    return 0

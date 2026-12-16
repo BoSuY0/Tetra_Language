@@ -1,0 +1,369 @@
+// x64 Tetra object ABI. External slots carry raw bits, including
+// floating-point values. Internally each aggregate uses a single address.
+module codegen.object_abi
+
+import codegen.abi as abi
+import codegen.linked_heap as bridge
+import codegen.object_heap as owners
+import codegen.object_text as text
+import codegen.storage as storage
+import frontend.interfaces as interfaces
+import frontend.lexer as lex
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import runtime.host as host
+import sema.physical as physical
+import sema.signature as sig
+import sema.symbols as sym
+
+const ARGUMENTS: [6]i32 = [7, 6, 2, 1, 8, 9]
+const WINDOWS: [4]i32 = [1, 2, 8, 9]
+const RESULTS: [6]i32 = [0, 2, 8, 9, 10, 11]
+const DIRECT: Int = 10
+const FP: Int = 5
+const SP: Int = 4
+const PRESERVED: [7]i32 = [3, 12, 13, 14, 15, 6, 7]
+
+pub func returns(id: Int) -> Int:
+    return sig.returns(id)
+
+pub func parameters(id: Int) -> Int:
+    return sig.parameters(id)
+
+func input_register(index: Int) -> Int:
+    if host.windows():
+        if index < 4:
+            return WINDOWS[index]
+    else if index < 6:
+        return ARGUMENTS[index]
+    return 0
+
+func stack_offset(index: Int) -> Int:
+    // Windows callers provide four home slots before stack arguments.
+    if host.windows():
+        if index < 4:
+            return 32
+        return index * 8
+    if index <= 6:
+        return 0
+    return (index - 6) * 8
+
+func argument(ty: Int, offset: Int, inout0: Bool, position: Int) -> Int:
+    var i: Int = 0
+    while i < sig.slots(ty, 0):
+        let index = position + i
+        let reg = input_register(index)
+        if ty == 3 || sym.slice(ty):
+            abi.mem(0x8b, 0, FP, offset)
+            if i == 1:
+                abi.mem(0x8b, reg, 0, -8)
+            else if ty == 3:
+                abi.mem(0x8b, reg, FP, offset)
+            else:
+                abi.mem(0x8b, reg, 0, 0)
+        else if sym.record(ty) || inout0:
+            abi.mem(0x8b, 0, FP, offset)
+            abi.mem(0x8b, reg, 0, i * 8)
+        else:
+            abi.mem(0x8b, reg, FP, offset)
+        if reg == 0:
+            abi.mem(0x89, 0, SP, stack_offset(index))
+        i += 1
+    return position + i
+
+func save_results(n: Int, base: Int) -> Int:
+    if n > DIRECT:
+        return 0
+    var i: Int = 0
+    while i < n:
+        if i < 6:
+            abi.mem(0x89, RESULTS[i], SP, base + i * 8)
+        else:
+            // movq [rsp+disp32], xmmN
+            bin.triple(0x66, 0x0f, 0xd6)
+            bin.pair(0x84 + (i - 6) * 8, 0x24)
+            bin.word(base + i * 8)
+        i += 1
+    return n
+
+func address(base: Int, n: Int, index: Int) -> Int:
+    if n > DIRECT:
+        return base + (n - 1 - index) * 8
+    return base + index * 8
+
+func copy(ty: Int, base: Int, n: Int, index: Int, offset: Int) -> Int:
+    if !sym.record(ty):
+        abi.mem(0x8b, 0, SP, address(base, n, index))
+        abi.normalize(ty)
+        abi.mem(0x89, 0, 7, offset)
+        return index + 1
+    var i: Int = 0
+    var next = index
+    while i < sym.size(ty - 32):
+        let at = offset + (next - index) * 8
+        next = copy(sym.argtype(ty - 32, i), base, n, next, at)
+        i += 1
+    return next
+
+func view_result(id: Int, base: Int, n: Int, fail: Int) -> Int:
+    let ty = sym.typ(id)
+    abi.mem(0x8b, 6, SP, address(base, n, 0))
+    abi.mem(0x8b, 1, SP, address(base, n, 1))
+    if physical.output(id):
+        abi.mem(0x8b, 2, SP, address(base, n, 2))
+        return bridge.receive(sym.stride(ty), fail)
+    bin.triple(0x48, 0x89, 0xec)
+    bin.triple(0x48, 0x81, 0xf9)
+    bin.word(2147483639)
+    bin.pair(0xf, 0x87)
+    links.relative(fail)
+    if ty == 3:
+        // Build a temporary slice with its length immediately before data.
+        bin.byte0(0x56)
+        bin.triple(0x48, 0x89, 0xe0)
+        bin.pair(0x51, 0x50)
+        return storage.generate(ir.STRING_COPY, 14, fail)
+    return storage.generate(ir.RAW_SLICE, ty, fail)
+
+pub func invoke(id: Int, fail: Int) -> Int
+uses io:
+    let target = interfaces.target(id)
+    if target == 0:
+        return lex.error(sym.token(id), "TOBJ implementation not linked")
+    let ty = sym.typ(id)
+    let n = physical.results(id)
+    let owned = physical.tokens(id)
+    var position = physical.source(id)
+    let args = parameters(id) + position + owned
+    let spill_bytes = stack_offset(args)
+    // This instruction is the whole imported body. Restore from rbp so that
+    // the private code generator need not share a register with the callee.
+    bin.triple(0x48, 0x83, 0xe4)
+    bin.byte0(0xf0)
+    var scratch = n
+    if owned > scratch:
+        scratch = owned
+    abi.reserve(spill_bytes + scratch * 8 + 15 & -16)
+    var first = 8 + 8 * sym.size(id)
+    if sym.record(ty):
+        first += 8
+    var i: Int = 0
+    var issued: Int = 0
+    while i < sym.size(id):
+        if physical.owned(id, i):
+            let width = sym.stride(sym.argtype(id, i))
+            bridge.issue(first - i * 8, width, spill_bytes + issued * 8, fail)
+            issued += 1
+        i += 1
+    if n > DIRECT:
+        abi.mem(0x8d, input_register(0), SP, spill_bytes)
+    if physical.memory(id):
+        bridge.domain(n > DIRECT)
+    i = 0
+    while i < sym.size(id):
+        position = argument(sym.argtype(id, i), first - i * 8, sym.mode(id, i) == 2, position)
+        i += 1
+    i = 0
+    while i < issued:
+        if position < 6:
+            abi.mem(0x8b, ARGUMENTS[position], SP, spill_bytes + i * 8)
+        else:
+            abi.mem(0x8b, 0, SP, spill_bytes + i * 8)
+            abi.mem(0x89, 0, SP, (position - 6) * 8)
+        position += 1
+        i += 1
+    bin.byte0(0xe8)
+    links.relative(target)
+    save_results(n, spill_bytes)
+    var next = sig.slots(ty, 0)
+    if physical.output(id):
+        next += 1
+    if sym.record(ty):
+        abi.mem(0x8b, 7, FP, 16)
+        copy(ty, spill_bytes, n, 0, 0)
+    i = 0
+    while i < sym.size(id):
+        if sym.mode(id, i) == 2:
+            abi.mem(0x8b, 7, FP, first - i * 8)
+            next = copy(sym.argtype(id, i), spill_bytes, n, next, 0)
+        i += 1
+    if ty == 3 || sym.slice(ty):
+        return view_result(id, spill_bytes, n, fail)
+    if sym.record(ty):
+        abi.mem(0x8b, 0, FP, 16)
+    else if ty != 0:
+        abi.mem(0x8b, 0, SP, address(spill_bytes, n, 0))
+        abi.normalize(ty)
+    else:
+        bin.pair(0x31, 0xc0)
+    bin.triple(0x48, 0x89, 0xec)
+    return bin.byte0(0x50)
+
+func spill(i: Int, offset: Int) -> Int:
+    let reg = input_register(i)
+    if reg != 0:
+        return abi.mem(0x89, reg, FP, offset)
+    abi.mem(0x8b, 0, FP, 16 + stack_offset(i))
+    return abi.mem(0x89, 0, FP, offset)
+
+func restore(count: Int, offset: Int) -> Int:
+    var i: Int = 0
+    if count > DIRECT:
+        // A caller buffer is in expression-stack order: the last slot is first.
+        abi.mem(0x8b, 7, FP, -8)
+        while i < count:
+            abi.mem(0x8b, 0, FP, offset + i * 8)
+            abi.mem(0x89, 0, 7, (count - i - 1) * 8)
+            i += 1
+        return count
+    while i < count:
+        if i < 6:
+            abi.mem(0x8b, RESULTS[i], FP, offset + i * 8)
+        else:
+            // movq xmmN, [rbp+disp32]
+            bin.triple(0xf3, 0x0f, 0x7e)
+            bin.byte0(0x85 + (i - 6) * 8)
+            bin.word(offset + i * 8)
+        i += 1
+    return count
+
+func prepare(ty: Int, offset: Int) -> Int:
+    if sym.record(ty):
+        var i: Int = 0
+        var current = offset
+        while i < sym.size(ty - 32):
+            current = prepare(sym.argtype(ty - 32, i), current)
+            i += 1
+        return current
+    abi.mem(0x8b, 0, FP, offset)
+    abi.normalize(ty)
+    abi.mem(0x89, 0, FP, offset)
+    return offset + 8
+
+func pass(ty: Int, indirect: Bool, current: Int, slot: Int) -> Int:
+    if ty == 3:
+        text.prepare(current, slot)
+        abi.mem(0x8b, 0, FP, slot)
+    else if sym.slice(ty):
+        abi.mem(0x8b, 0, FP, current)
+        abi.mem(0x89, 0, FP, slot)
+        abi.mem(0x8b, 0, FP, current + 8)
+        abi.mem(0x89, 0, FP, slot - 8)
+        abi.mem(0x8d, 0, FP, slot)
+    else:
+        prepare(ty, current)
+        if sym.record(ty) || indirect:
+            abi.mem(0x8d, 0, FP, current)
+    bin.byte0(0x50)
+    return current + 8 * sig.slots(ty, 0)
+
+func writeback(id: Int, first: Int, dest: Int) -> Int:
+    let ty = sym.typ(id)
+    if ty == 3 || sym.slice(ty):
+        abi.mem(0x8b, 2, 0, -8)
+        abi.mem(0x89, 2, FP, dest + 8)
+        if physical.output(id):
+            // Transfer the token before freeing the descriptor pages.
+            abi.mem(0x8b, 2, 0, -16)
+            abi.mem(0x89, 2, FP, dest + 16)
+            bin.triple(0x48, 0xc7, 0x40)
+            bin.byte0(-16)
+            bin.word(0)
+        if sym.slice(ty):
+            abi.mem(0x8b, 0, 0, 0)
+        abi.mem(0x89, 0, FP, dest)
+    else if ty != 0 && !sym.record(ty):
+        abi.mem(0x89, 0, FP, dest)
+    var out = dest + sig.slots(ty, 0) * 8
+    if physical.output(id):
+        out += 8
+    var pos = first
+    var i: Int = 0
+    while i < sym.size(id):
+        let item = sym.argtype(id, i)
+        let size = sig.slots(item, 0) * 8
+        if sym.mode(id, i) == 2:
+            var j: Int = 0
+            while j < size:
+                abi.mem(0x8b, 0, FP, pos + j)
+                abi.mem(0x89, 0, FP, out + j)
+                j += 8
+            out += size
+        if item == 3:
+            var rebase: Int = 0
+            if ty == 3:
+                rebase = dest
+            text.release(pos, dest - 8 - 24 * i, rebase)
+        pos += size
+        i += 1
+    return out
+
+pub func export(id: Int, init: Int) -> Int
+uses io:
+    let values = parameters(id)
+    let args = values + physical.tokens(id)
+    let result = physical.results(id)
+    // A direct await suspends in the caller. The checked object entry
+    // exchanges ordinary value slots; its contract includes the async bit.
+    if values < 0 || result < 0 || !physical.supported(id):
+        return lex.error(sym.token(id), "unsupported TOBJ boundary type")
+    let at = bin.align(16)
+    bin.byte0(0x55)
+    bin.triple(0x48, 0x89, 0xe5)
+    var kept: Int = 5
+    if host.windows():
+        kept = 7
+    let first = -8 * (args + kept + 1)
+    let dest = first - result * 8
+    abi.reserve(-dest + 24 * sym.size(id))
+    var i: Int = 0
+    while i < kept:
+        abi.mem(0x89, PRESERVED[i], FP, -16 - i * 8)
+        i += 1
+    var hidden: Int = 0
+    if result > DIRECT:
+        spill(0, -8)
+        hidden = 1
+    if physical.memory(id):
+        // The sret lane, when present, precedes both hidden memory inputs.
+        if hidden == 0:
+            bin.triple(0x49, 0x89, 0xfd)
+            bin.triple(0x49, 0x89, 0xf6)
+        else:
+            bin.triple(0x49, 0x89, 0xf5)
+            bin.triple(0x49, 0x89, 0xd6)
+        hidden += 2
+    i = 0
+    while i < args:
+        spill(i + hidden, first + i * 8)
+        i += 1
+    if init != 0:
+        bin.byte0(0xe8)
+        links.relative(init)
+    owners.enter()
+    var current = first
+    var suffix = first + values * 8
+    i = 0
+    while i < sym.size(id):
+        let slot = dest - 8 - 24 * i
+        if physical.owned(id, i):
+            abi.mem(0x8b, 0, FP, suffix)
+            abi.mem(0x89, 0, FP, slot - 16)
+            suffix += 8
+        current = pass(sym.argtype(id, i), sym.mode(id, i) == 2, current, slot)
+        i += 1
+    if sym.record(sym.typ(id)):
+        abi.mem(0x8d, 0, FP, dest)
+        bin.byte0(0x50)
+    bin.byte0(0xe8)
+    links.fix(sym.value(id))
+    writeback(id, first, dest)
+    owners.leave()
+    restore(result, dest)
+    i = 0
+    while i < kept:
+        abi.mem(0x8b, PRESERVED[i], FP, -16 - i * 8)
+        i += 1
+    bin.pair(0xc9, 0xc3)
+    return at

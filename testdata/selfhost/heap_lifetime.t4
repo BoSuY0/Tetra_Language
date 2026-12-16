@@ -1,0 +1,56 @@
+module heap_lifetime
+
+func make(count: Int) -> []u8
+uses mem, alloc:
+    return core.make_u8(count)
+
+func retain(depth: Int) -> Int
+uses alloc, mem:
+    var a = make(8)
+    var b = make(8)
+    let marker = (depth % 251 + 1) as u8
+    a[0] = marker
+    b[7] = marker
+    if depth > 0 && retain(depth - 1) != 0:
+        return 1
+    if a[0] != marker || b[7] != marker:
+        return 2
+    drop(a)
+    var clean = make(8)
+    if clean[0] != 0 || clean[7] != 0 || b[7] != marker:
+        return 3
+    drop(b)
+    drop(clean)
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    // Keep more than one full span live, then recycle slots out of order.
+    let result = retain(1200)
+    if result != 0:
+        return result
+
+    // Return large extents in non-LIFO order. Keep another allocation live.
+    var keep = make(123)
+    keep[122] = 42
+    var i: Int = 0
+    while i < 128:
+        var first = make(1048576)
+        var second = core.make_i32(65536)
+        if first[1048575] != 0 || second[65535] != 0:
+            return 3
+        first[1048575] = 7
+        second[65535] = 9
+        drop(first)
+        if second[65535] != 9 || keep[122] != 42:
+            return 4
+        drop(second)
+        i += 1
+    let duplicate = keep.copy()
+    drop(keep)
+    if duplicate[122] != 42:
+        return 5
+    drop(duplicate)
+    let empty = make(0)
+    drop(empty)
+    return 0

@@ -1,0 +1,39 @@
+module futures
+
+async func combine(a: Int, b: Int, c: Int, d: Int) -> Int
+uses actors, runtime:
+    let pause = core.yield()
+    return 1000 * a + 100 * b + 10 * c + d + pause
+
+func read(result: FutureResult<Int>) -> Int:
+    match result:
+    case FutureResult<Int>.ready(value):
+        return value
+    case FutureResult<Int>.unavailable:
+        return -1
+    case _:
+        return -2
+
+async func main() -> Int
+uses actors, runtime, tasks:
+    let first = core.task_scope_open(-1)
+    let a = core.start_async(first, combine(1, 2, 3, 4))
+    let second = core.task_scope_open(-1)
+    let b = core.start_async(second, combine(5, 6, 7, 8))
+    if read(await b) != 5678 || read(await a) != 1234:
+        return 1
+    if core.task_scope_close(first) != 0 || read(await a) != -1:
+        return 2
+    if core.task_scope_close(second) != 0:
+        return 3
+    let third = core.task_scope_open(-1)
+    let c = core.start_async(third, combine(9, 8, 7, 6))
+    if read(await b) != -1 || read(await c) != 9876:
+        return 4
+    var i = 0
+    while i < 512:
+        let job = core.start_async(third, combine(i, 4, 2, 1))
+        if read(await job) != i * 1000 + 421:
+            return 5
+        i += 1
+    return core.task_scope_close(third)

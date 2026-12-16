@@ -1,0 +1,13 @@
+module main
+
+func main() -> Int
+uses capability, io:
+    unsafe:
+        let token: cap.io = core.cap_io()
+        if !core.fs_exists("./testdata/selfhost/scoped/main.t4", token):
+            return 1
+        // An invalid descriptor exercises the failure path without opening a socket.
+        if core.net_connect_tcp4_loopback(-1, 443, token) >= 0:
+            return 2
+    print("checked scopes\n")
+    return 0

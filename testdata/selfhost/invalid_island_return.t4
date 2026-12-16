@@ -1,0 +1,16 @@
+module invalid_island_return
+
+struct Box:
+    handle: island
+
+func forward(value: Box) -> Box:
+    return value
+
+func stale() -> Box
+uses alloc, capability, islands, mem:
+    unsafe:
+        let region = core.island_new(256)
+        return forward(Box(handle: region))
+
+func main() -> Int:
+    return 0

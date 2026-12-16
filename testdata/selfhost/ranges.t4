@@ -1,0 +1,28 @@
+func count(span: IntRange) -> Int:
+    var total = 0
+    for i in span:
+        if i == 0:
+            continue
+        total += 1
+    return total
+
+func main() -> Int:
+    let low = -2
+    var span: IntRange = low..<3
+    if span.start != -2 || span.end != 3 || span.inclusive:
+        return 1
+    if count(span) != 4 || count(4..=1) != 0 || count(1..<1) != 0:
+        return 2
+    if count(2147483646..=2147483647) != 2 || count(2147483647..<2147483647) != 0:
+        return 3
+    span.inclusive = true
+    var sum = 0
+    for i in span:
+        span.end = 1
+        span.inclusive = false
+        sum += i
+    if sum != 3:
+        return 4
+    for j in (1..=3):
+        sum -= j
+    return sum + 3

@@ -1,0 +1,16 @@
+module invalid_propagation
+
+enum Failure:
+    case missing
+
+enum Other:
+    case missing
+
+func lookup() -> Int throws Failure:
+    throw Failure.missing
+
+func forward() -> Int throws Other:
+    return try lookup()
+
+func main() -> Int:
+    return 0

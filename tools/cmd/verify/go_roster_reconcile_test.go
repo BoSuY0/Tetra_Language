@@ -18,8 +18,7 @@ import (
 
 const enumerationFixturePolicy = `#!/bin/bash
 export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
-native-validator \
-  --pending "x86 island free executable smoke"
+native-validator --suites-only
 case "$mode" in
   canonical)
     if [[ "${TETRA_GO_SHARDS:-0}" != "1" ]]; then

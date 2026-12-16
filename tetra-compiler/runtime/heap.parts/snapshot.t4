@@ -1,0 +1,170 @@
+// V4 snapshots are point-in-time values. Query and short-buffer paths
+// never write the caller's buffer or advance the publication sequence.
+module runtime.heap
+
+const DIRECTORY_ROW: Int = 48
+const SNAP_HEADER: Int = 96
+const EVENT_ROW: Int = 16
+
+func domain_counter(slot: usize, id: Int) -> usize
+uses mem:
+    if id == 1 || id == 2:
+        return load(slot, 96 + 8 * id)
+    if id == 3:
+        return load(slot, IN_USE)
+    if id == 4:
+        return load(slot, 120)
+    if id == 5:
+        return load(slot, BLOCKS)
+    if id == 11:
+        return load(slot, PENDING)
+    return 0usize
+
+func read_counter(kind: Int, base: usize, id: Int) -> usize
+uses mem:
+    if kind == 3:
+        return domain_counter(base, id)
+    if kind == 1:
+        if id == 5:
+            return load(root, LIVE)
+        if id == 11 || id == 22:
+            return load(root, 152)
+        if id == 23:
+            return load(root, WORKER_COUNT)
+        if id > COUNT:
+            return load(root, 13056 + 8 * (id - 31))
+    return load(base, (id - 1) * 8)
+
+func write_scope(out: usize, index: Int, offset: Int, kind: Int,
+                 id: usize, base: usize) -> Int
+uses mem:
+    var parent = load(root, HANDLE)
+    var budget = 0usize
+    var mode = 0
+    var events = COUNT
+    if kind == 1:
+        parent = 0usize
+        mode = 2
+        events = 36
+    if kind == 3:
+        parent = load(base, 16)
+        budget = load(base, 56)
+        mode = 1
+    let entry = out + (SNAP_HEADER + index * DIRECTORY_ROW) as usize
+    put(entry, 0, kind as usize)
+    put(entry, 8, id)
+    put(entry, 16, parent)
+    put(entry, 24, offset as usize)
+    put(entry, 32, pair(events, EVENT_ROW | mode << 16))
+    put(entry, 40, budget)
+    var cursor0 = offset
+    for i in 0..<events:
+        put(out, cursor0, (i + 1) as usize)
+        put(out, cursor0 + 8, read_counter(kind, base, i + 1))
+        cursor0 += EVENT_ROW
+    return cursor0
+
+// Recycling makes handle order different from arena order. Heap-sort
+// the scope-ID column in place, without allocating during observation.
+func sift(ids: usize, start: Int, limit: Int) -> Int
+uses mem:
+    var index = start
+    let value = load(ids, start * DIRECTORY_ROW)
+    while index * 2 + 1 < limit:
+        var child = index * 2 + 1
+        let position = child * DIRECTORY_ROW
+        if child + 1 < limit && load(ids, position) < load(ids, position + DIRECTORY_ROW):
+            child += 1
+        let next = load(ids, child * DIRECTORY_ROW)
+        if next <= value:
+            break
+        put(ids, index * DIRECTORY_ROW, next)
+        index = child
+    return put(ids, index * DIRECTORY_ROW, value)
+
+func collect_domains(ids: usize, count: Int) -> Int
+uses io, mem:
+    var n = 0
+    if domain_pages != 0usize:
+        let used = low(load(domain_pages, 16))
+        for index in 0..<used:
+            let slot = domain_at(index)
+            let state = low(load(slot, 0))
+            if state == 2 || state == 3:
+                let domain = load(slot, 8)
+                if n >= count || resolve_domain(domain, domain, true) != slot:
+                    return fault(2008)
+                put(ids, n * DIRECTORY_ROW, domain)
+                n += 1
+    if n != count:
+        return fault(2008)
+    var i = n / 2
+    while i != 0:
+        i -= 1
+        sift(ids, i, n)
+    while n > 1:
+        n -= 1
+        let value = load(ids, 0)
+        put(ids, 0, load(ids, n * DIRECTORY_ROW))
+        put(ids, n * DIRECTORY_ROW, value)
+        sift(ids, 0, n)
+    return count
+
+func snapshot_header(out: usize, size: Int, scopes: Int) -> Int
+uses mem:
+    put(out, 0, 0x00344d454d544554u64 as usize)
+    put(out, 8, pair(0x00600004, 0x00300801))
+    put(out, 16, size as usize)
+    put(out, 24, add(root, 176, 1usize))
+    put(out, 32, SNAP_HEADER as usize)
+    put(out, 40, pair(scopes, EVENT_ROW))
+    put(out, 48, (scopes * COUNT + 6) as usize)
+    copy_digest(root + 24usize, out + 56usize)
+    put(out, 88, 0usize)
+    return SNAP_HEADER + scopes * DIRECTORY_ROW
+
+pub func telemetry_snapshot_v2(out: usize, capacity: usize, flags: usize, needed: usize) -> usize
+uses io, mem:
+    let status = admission()
+    put(needed, 0, 0usize)
+    if status != 0usize:
+        return status
+    if flags != 0usize:
+        return 1usize
+    if !registry_valid() || load(root, TLS_ISSUED) > TLS_BYTES / TLS_SLOT:
+        return fault(2008) as usize
+    let shards = load(root, TLS_ISSUED) as Int
+    let children = load(root, NONPROCESS) as Int
+    let scopes = 1 + shards + children + CLASS_COUNT
+    let size = SNAP_HEADER + scopes * (DIRECTORY_ROW + COUNT * EVENT_ROW) + 6 * EVENT_ROW
+    put(needed, 0, size as usize)
+    if out == 0usize:
+        if capacity != 0usize:
+            return 1usize
+        return 0usize
+    if capacity < size as usize:
+        return 14usize
+    if out + size as usize < out || load(root, 176) == ~0usize:
+        return 2usize
+    let start = snapshot_header(out, size, scopes)
+    let process = root + COUNTERS as usize
+    var next = write_scope(out, 0, start, 1, load(root, HANDLE), process)
+    var index = 1
+    for i in 0..<shards:
+        let base = load(root, TLS_ARENA) + i as usize * TLS_SLOT + TLS_COUNTERS as usize
+        next = write_scope(out, index, next, 2, (i + 1) as usize, base)
+        index += 1
+    if children != 0:
+        let ids = out + (SNAP_HEADER + index * DIRECTORY_ROW + 8) as usize
+        collect_domains(ids, children)
+        for i in 0..<children:
+            let id = load(ids, i * DIRECTORY_ROW)
+            next = write_scope(out, index, next, 3, id, domain_at(low(id) - 1))
+            index += 1
+    for i in 0..<CLASS_COUNT:
+        let base = process + ((i + 1) * STRIDE) as usize
+        next = write_scope(out, index, next, 4, i as usize, base)
+        index += 1
+    if next != size || index != scopes:
+        return fault(2008) as usize
+    return 0usize

@@ -1,0 +1,252 @@
+// Legacy scheduler objects expose tasks as slot numbers with i32 results.
+// Keep generation and decoder identity private even for an erased task.i32.
+// The scheduler still owns spawn, parking, cancellation, results and reclaim.
+module codegen.actor_tasks
+
+import codegen.abi as machine
+import codegen.task_layout as layout
+import frontend.actor as actors
+import link.actor_provider as provider
+import link.fixups as links
+import link.image as bin
+import runtime.actor_symbols as api
+import sema.symbols as sym
+import sema.variants as variants
+
+const RESULTS: [4]i32 = [0, 2, 8, 9]
+
+// eax is an actor slot. The root is never a task.
+func row(fail: Int) -> Int:
+    bin.pair(0x85, 0xc0)
+    machine.guard(0x84, fail)
+    bin.byte0(0x3d)
+    bin.word(65535)
+    machine.guard(0x87, fail)
+    bin.triple(0x48, 0x8d, 0x35)
+    links.data(provider.rows())
+    bin.triple(0xc1, 0xe0, 5)
+    return bin.triple(0x48, 0x01, 0xc6)
+
+pub func spawn(fail: Int) -> Int:
+    var done = 0
+    if provider.grouped():
+        machine.mem(0x8b, 7, 5, 32)
+        bin.pair(0x85, 0xff)
+        let simple = machine.branch(0x84)
+        machine.mem(0x8b, 6, 5, 24)
+        provider.invoke(api.GROUP_SPAWN)
+        bin.byte0(0xe9)
+        done = bin.word(0)
+        machine.bind(simple)
+    machine.mem(0x8b, 7, 5, 24)
+    provider.invoke(api.TASK)
+    if done != 0:
+        machine.bind(done)
+    bin.pair(0x85, 0xd2)
+    let rejected = machine.branch(0x85)
+    bin.pair(0x89, 0xc7)
+    row(fail)
+    // Disallow wrapping, so a stale ticket can never name a new result.
+    bin.pair(0xff, 0x06)
+    machine.guard(0x84, fail)
+    machine.address(0x8b, 1, 5, 16)
+    bin.triple(0x89, 0x4e, 4)
+    bin.pair(0x8b, 0x06)
+    bin.triple(0x48, 0xc1, 0xe0)
+    bin.byte0(32)
+    bin.triple(0xc1, 0xe7, 16)
+    bin.triple(0x48, 0x09, 0xf8)
+    bin.pair(0xc9, 0xc3)
+    machine.bind(rejected)
+    bin.triple(0x48, 0xc7, 0xc0)
+    return bin.word(-2)
+
+// Only error payloads can contain values wider than the scheduler slots.
+// Transport their upper halves beside the generation, indexed by wire slot.
+func upper(width: Int, encode: Bool) -> Int:
+    var i = 1
+    while i < width - 1:
+        let high = i * 8 + 4
+        let at = 8 + (i - 1) * 4
+        if encode:
+            machine.address(0x8b, 0, 4, high)
+            machine.address(0x89, 0, 6, at)
+        else:
+            machine.address(0x8b, 0, 6, at)
+            machine.address(0x89, 0, 4, high)
+            machine.address(0xc7, 0, 6, at)
+            bin.word(0)
+        i += 1
+    return i
+
+func stage(index: Int, op: Int, fail: Int) -> Int:
+    bin.byte0(0xbf)
+    bin.word(index)
+    if op == api.RESULT_SLOT:
+        machine.address(0x8b, 6, 4, index * 8)
+    provider.invoke(op)
+    bin.pair(0x85, 0xc0)
+    return machine.guard(0x85, fail)
+
+func dispatch(id: Int, contract: Int, fail: Int) -> Int
+uses io:
+    let failure = contract >> 6
+    let width = actors.task_width(failure)
+    let bytes = (contract & 63) * 8 + 79 & -16
+    machine.preserve()
+    machine.reserve(bytes)
+    machine.clear(0, bytes)
+    let record = sym.record(sym.typ(id))
+    if record:
+        machine.mem(0x8d, 0, 4, 64)
+        bin.byte0(0x50)
+    bin.byte0(0xe8)
+    links.fix(sym.value(id))
+    if record:
+        bin.byte0(0x58)
+    else:
+        machine.mem(0x89, 0, 4, 72)
+    provider.invoke(api.SELF)
+    bin.triple(0xc1, 0xe8, 16)
+    row(fail)
+    bin.triple(0x81, 0x7e, 4)
+    bin.word(contract)
+    machine.guard(0x85, fail)
+    machine.mem(0x8d, 2, 4, 64)
+    layout.convert(failure, width, true, fail)
+    upper(width, true)
+    // A negative contract distinguishes a finished worker from a canceled
+    // worker which never reached this point.
+    bin.triple(0xf7, 0x5e, 4)
+    stage(width, api.RESULT_BEGIN, fail)
+    var i = 0
+    while i < width:
+        stage(i, api.RESULT_SLOT, fail)
+        i += 1
+    machine.address(0x8b, 0, 4, (width - 1) * 8)
+    bin.triple(0x48, 0x81, 0xc4)
+    bin.word(bytes)
+    machine.restore()
+    return bin.byte0(0xc3)
+
+pub func adapters(fail: Int) -> Int
+uses io:
+    var i = 0
+    while i < provider.size():
+        let contract = provider.layout(i)
+        if contract != 0:
+            dispatch(provider.adapter(i), contract, fail)
+        i += 1
+    return i
+
+// edi is the slot, all other arguments are zero (spawn succeeded). Up to
+// four slots return in registers. Larger results must be read before any
+// operation which could overwrite the joining actor's scratch slots.
+func collect(width: Int) -> Int:
+    bin.pair(0x31, 0xf6)
+    bin.pair(0x31, 0xd2)
+    bin.pair(0x31, 0xc9)
+    bin.triple(0x45, 0x31, 0xc0)
+    bin.triple(0x45, 0x31, 0xc9)
+    if width > 6:
+        bin.pair(0x51, 0x51)
+    provider.invoke(api.JOIN_TWO + width - 2)
+    if width > 6:
+        bin.triple(0x48, 0x83, 0xc4)
+        bin.byte0(16)
+    var i = 0
+    if width <= 4:
+        while i < width:
+            if i > 1:
+                bin.byte0(0x44)
+            machine.address(0x89, RESULTS[i], 4, i * 8)
+            i += 1
+    else:
+        machine.address(0x89, 0, 4, (width - 1) * 8)
+        while i < width - 1:
+            bin.byte0(0xbf)
+            bin.word(i)
+            provider.invoke(api.RESULT_GET)
+            machine.address(0x89, 0, 4, i * 8)
+            i += 1
+    return i
+
+func generation(fail: Int) -> Int:
+    machine.mem(0x8b, 1, 5, 32)
+    bin.triple(0x48, 0xc1, 0xe9)
+    bin.byte0(32)
+    bin.pair(0x85, 0xc9)
+    machine.guard(0x84, fail)
+    bin.pair(0x39, 0x0e)
+    return machine.guard(0x85, fail)
+
+func decode(contract: Int, fail: Int) -> Int
+uses io:
+    let failure = contract >> 6
+    let width = actors.task_width(failure)
+    machine.reserve(80)
+    machine.clear(0, 80)
+    machine.mem(0x8b, 7, 5, 16)
+    bin.byte0(0xb9)
+    bin.word(contract & 63)
+    bin.triple(0xf3, 0x48, 0xab)
+    machine.mem(0x8b, 0, 5, 32)
+    bin.triple(0x48, 0x83, 0xf8)
+    bin.byte0(-2)
+    let failed = machine.branch(0x84)
+    bin.triple(0xc1, 0xe8, 16)
+    bin.pair(0x89, 0xc7)
+    row(fail)
+    generation(fail)
+    bin.triple(0x8b, 0x46, 4)
+    bin.byte0(0x3d)
+    bin.word(contract)
+    let running = machine.branch(0x84)
+    bin.byte0(0x3d)
+    bin.word(-contract)
+    machine.guard(0x85, fail)
+    machine.bind(running)
+    machine.mem(0x89, 6, 4, 64)
+    collect(width)
+    machine.mem(0x8b, 6, 4, 64)
+    generation(fail)
+    bin.triple(0x81, 0x7e, 4)
+    bin.word(-contract)
+    let canceled = machine.branch(0x85)
+    upper(width, false)
+    bin.triple(0xc7, 0x46, 4)
+    bin.word(0)
+    machine.mem(0x8b, 2, 5, 16)
+    layout.convert(failure, width, false, fail)
+    bin.byte0(0xe9)
+    let done = bin.word(0)
+    machine.bind(failed)
+    machine.bind(canceled)
+    let stopped = variants.stopped(failure - 32)
+    if stopped < 0:
+        bin.byte0(0xe9)
+        links.relative(fail)
+    else:
+        machine.mem(0x8b, 2, 5, 16)
+        bin.pair(0xc7, 0x02)
+        bin.word(1)
+        bin.triple(0xc7, 0x42, 16)
+        bin.word(stopped)
+    machine.bind(done)
+    machine.mem(0x8b, 0, 5, 16)
+    return bin.pair(0xc9, 0xc3)
+
+pub func join(fail: Int) -> Int
+uses io:
+    var i = 0
+    while i < provider.size():
+        if provider.decoder(i):
+            let contract = provider.layout(i)
+            bin.triple(0x81, 0x7d, 24)
+            bin.word(contract)
+            let skip = machine.branch(0x85)
+            decode(contract, fail)
+            machine.bind(skip)
+        i += 1
+    bin.byte0(0xe9)
+    return links.relative(fail)

@@ -1,0 +1,76 @@
+// Surface workflows reuse the normal compiler options and target selection.
+module driver.surface
+
+import driver.dev as dev
+import driver.flags as flags
+import driver.golden as golden
+import driver.measure as measure
+import driver.migrate as migrate
+import driver.output as output
+import driver.paths as paths
+import driver.spelling as str
+import driver.surface_inspect as inspect
+import frontend.svg as svg
+import link.image as bin
+import runtime.host as host
+
+pub func usage() -> Int
+uses io:
+    bin.raw("usage: tetra surface <check|run|inspect|migrate|provenance|golden|measure|")
+    bin.raw("compile-svg|dev> [options]\n")
+    bin.raw("  dev [--source FILE] [--target TARGET] [--out-dir DIR] [--report FILE]\n")
+    bin.raw("  check [options] INPUT       run Surface semantic checks\n")
+    bin.raw("  run [options] INPUT         run a Surface app\n")
+    bin.raw("  migrate --check [PATH]      identify legacy Surface constructs\n")
+    bin.raw("  inspect --frame-packet FILE [--host-packet FILE] [--out FILE]\n")
+    bin.raw("  provenance --source FILE --binary FILE --dependencies FILE --trace FILE\n")
+    bin.raw("             --frame-packet FILE --host-packet FILE --frame FILE --out FILE\n")
+    bin.raw("  golden <capture|approve|compare> [options] --out NEW_DIR\n")
+    bin.raw("  measure  collect executable-bound Linux process group samples\n")
+    bin.raw("  compile-svg --out FILE INPUT.svg  compile static SVG geometry to a PathBlob\n")
+    return bin.send(1)
+
+func compile_svg(first: Int) -> Int
+uses io:
+    let result = flags.command(first, "out:", "Compile INPUT.svg into a PathBlob with --out FILE.")
+    if result >= 0:
+        return result
+    if !flags.has("out") || flags.size() != 1:
+        return output.invalid("usage: tetra surface compile-svg --out FILE.pathblob INPUT.svg")
+    let input = flags.at(0)
+    let file = flags.path("out")
+    if paths.absolute(input) == paths.absolute(file):
+        return output.invalid("the PathBlob must not overwrite its SVG input")
+    let old = paths.prior(file)
+    let size = svg.compile(paths.load(input))
+    paths.install(file, old, bin.view())
+    bin.rewind(0)
+    bin.raw("compiled Surface SVG PathBlob: ")
+    str.emit(input)
+    bin.raw(" -> ")
+    str.emit(flags.value("out"))
+    bin.raw(" (")
+    bin.number(size)
+    bin.raw(" bytes)\n")
+    return bin.send(1)
+
+pub func run(op: Int) -> Int
+uses io:
+    if op == host.end_args():
+        return output.invalid("surface requires a subcommand")
+    let first = host.next_arg(op)
+    if host.argument(op, "dev"):
+        return dev.run(first)
+    if host.argument(op, "golden"):
+        return golden.run(first)
+    if host.argument(op, "measure"):
+        if flags.help(first):
+            return measure.help()
+        return measure.run(first)
+    if host.argument(op, "migrate"):
+        return migrate.run(first)
+    if host.argument(op, "compile-svg"):
+        return compile_svg(first)
+    if host.argument(op, "inspect") || host.argument(op, "provenance"):
+        return inspect.run(first, host.argument(op, "provenance"))
+    return output.invalid("unknown surface command")

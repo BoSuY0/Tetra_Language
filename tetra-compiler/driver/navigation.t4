@@ -1,0 +1,170 @@
+// Resolve edits from the compiler's bound identifiers. Never match source text in comments.
+module driver.navigation
+
+import driver.documents as docs
+import driver.rpc as rpc
+import driver.document as data
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import link.image as bin
+import runtime.analysis as analysis
+
+func symbol_kind(kind: Int, completion: Bool) -> Int:
+    if completion:
+        if kind == 3:
+            return 3
+        if kind == 6:
+            return 22
+        if kind == 1:
+            return 21
+        return 6
+    if kind == 3:
+        return 12
+    if kind == 6:
+        return 23
+    if kind == 14:
+        return 10
+    if kind == 1:
+        return 14
+    return 13
+
+func declarations(doc: wire.View, completion: Bool) -> Int:
+    bin.byte0(91)
+    var i: Int = 0
+    while i < analysis.count():
+        if i > 0:
+            bin.byte0(44)
+        let start = analysis.item(i, 0)
+        let end = analysis.item(i, 1)
+        if completion:
+            bin.raw("{\"label\":\"")
+        else:
+            bin.raw("{\"name\":\"")
+        docs.name(doc, start, end)
+        bin.raw("\",\"kind\":")
+        bin.number(symbol_kind(analysis.item(i, 3), completion))
+        if !completion:
+            bin.raw(",\"range\":")
+            docs.span(doc, start, end)
+            bin.raw(",\"selectionRange\":")
+            docs.span(doc, start, end)
+        bin.byte0(125)
+        i += 1
+    return bin.byte0(93)
+
+func identifier(req: borrow data.Document, index: Int, doc: wire.View) -> Bool:
+    let value = data.token(req, index)
+    let n = value.end - value.start - 2
+    if value.kind != json.STRING || n < 1 || n > 128:
+        return false
+    var i: Int = 0
+    while i < n:
+        let c = wire.byte_at(req.body, value.start + 1 + i)
+        if c != 95 && (c < 65 || c > 90) && (c < 97 || c > 122):
+            if i == 0 || c < 48 || c > 57:
+                return false
+        i += 1
+    i = 0
+    while i < analysis.count():
+        let start = analysis.item(i, 0)
+        if analysis.item(i, 3) != 0 && analysis.item(i, 1) - start == n:
+            var j: Int = 0
+            while j < n:
+                let next = wire.byte_at(req.body, value.start + 1 + j)
+                if next != wire.view_byte(doc, start + j):
+                    break
+                j += 1
+            if j == n:
+                return false
+        i += 1
+    return true
+
+func locations(
+    req: borrow data.Document,
+    params: Int,
+    uri: Int,
+    doc: wire.View,
+    rename: Bool
+) -> Int:
+    let name = data.field(req, params, "newName")
+    if rename:
+        bin.raw("{\"changes\":{")
+        data.raw(req, uri)
+        bin.byte0(58)
+    let ctx = data.field(req, params, "context")
+    let include = data.token(req, data.field(req, ctx, "includeDeclaration"))
+    bin.byte0(91)
+    var i: Int = 0
+    var comma = false
+    while i < analysis.count():
+        let start = analysis.item(i, 0)
+        let end = analysis.item(i, 1)
+        let first = analysis.item(i, 2)
+        i += 1
+        if first != analysis.definition() || analysis.definition_end() <= first:
+            continue
+        if !rename && start == first && include.kind != json.TRUE:
+            continue
+        if comma:
+            bin.byte0(44)
+        comma = true
+        bin.raw("{\"range\":")
+        docs.span(doc, start, end)
+        if rename:
+            bin.raw(",\"newText\":")
+            data.raw(req, name)
+        else:
+            bin.raw(",\"uri\":")
+            data.raw(req, uri)
+        bin.byte0(125)
+    bin.byte0(93)
+    if rename:
+        bin.raw("}}")
+    return 0
+
+pub func mode(req: borrow data.Document, method: Int) -> Int:
+    if data.matches(req, method, "textDocument/formatting"):
+        return analysis.FORMAT
+    if data.matches(req, method, "textDocument/documentSymbol"):
+        return analysis.SYMBOLS
+    if data.matches(req, method, "textDocument/completion"):
+        return analysis.SYMBOLS
+    if data.matches(req, method, "textDocument/rename"):
+        return analysis.REFERENCES
+    if data.matches(req, method, "textDocument/references"):
+        return analysis.REFERENCES
+    return 0
+
+pub func respond(
+    req: borrow data.Document,
+    params: Int,
+    method: Int,
+    id: Int,
+    key: Int,
+    doc: wire.View,
+    operation: Int
+) -> Int
+uses io:
+    let rename = data.matches(req, method, "textDocument/rename")
+    if operation != analysis.FORMAT && analysis.count() > 8192:
+        return rpc.error(req, id, -32603, "Document index too large")
+    if operation == analysis.REFERENCES:
+        let uri = data.token(req, key)
+        let cost = uri.end - uri.start + 256
+        if analysis.count() > 15000000 / cost:
+            return rpc.error(req, id, -32603, "Too many locations")
+    if rename && !identifier(req, data.field(req, params, "newName"), doc):
+        return rpc.error(req, id, -32602, "Expected a fresh identifier")
+    rpc.result(req, id)
+    if operation == analysis.SYMBOLS:
+        declarations(doc, data.matches(req, method, "textDocument/completion"))
+    else if operation == analysis.FORMAT:
+        if analysis.length() == 0:
+            docs.formatted(doc, analysis.text())
+        else:
+            bin.raw("[]")
+    else if rename && (analysis.length() != 0 || analysis.definition_end() == 0):
+        bin.raw("null")
+    else:
+        locations(req, params, key, doc, rename)
+    return rpc.send()

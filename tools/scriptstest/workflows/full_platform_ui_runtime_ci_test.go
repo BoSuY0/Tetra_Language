@@ -39,7 +39,10 @@ func TestFullPlatformUIRuntimeWorkflowProducesTargetHostReports(t *testing.T) {
 		"report: macos-ui-runtime.json",
 		("go run ./tools/cmd/repo platform-ui-runtime-smoke --target \"${{ " +
 			"matrix.target }}\" --report \"${{ matrix.report }}\""),
-		"expected_version=\"$(go run ./cli/cmd/tetra version)\"",
+		`version="$("$tetra_bin" version)"`,
+		`printf 'version=%s\n' "$version" >>"$GITHUB_OUTPUT"`,
+		`expected_version: ${{ steps.reference.outputs.version }}`,
+		`test -n "$expected_version"`,
 		"expected_git_head=\"$(git rev-parse HEAD)\"",
 		("go run ./tools/cmd/repo validate-windows-ui-runtime --report windows-" +
 			"ui-runtime.json --expected-version \"$expected_version\" --expected-git-" +
@@ -156,7 +159,7 @@ func TestFullPlatformUIRuntimeWorkflowAggregatesTargetHostReports(t *testing.T) 
 			"'macos-ui-runtime.json') }}"),
 		"uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
 		"Build CLI for aggregation gate",
-		"go build -o ./tetra ./cli/cmd/tetra",
+		"bash scripts/dev/bootstrap.sh",
 		"pattern: tetra-full-platform-ui-runtime-${{ github.sha }}-*",
 		"path: reports/full-platform-ui-runtime-targets",
 		("bash scripts/release/full_platform/ui-runtime-gate.sh --report-" +
@@ -280,7 +283,8 @@ func TestMainCIWorkflowDelegatesFullPlatformUIRuntimeFanIn(t *testing.T) {
 		"target: macos-x64",
 		("go run ./tools/cmd/repo platform-ui-runtime-smoke --target \"${{ " +
 			"matrix.target }}\" --report \"${{ matrix.report }}\""),
-		"expected_version=\"$(go run ./cli/cmd/tetra version)\"",
+		`expected_version: ${{ steps.reference.outputs.version }}`,
+		`test -n "$expected_version"`,
 		"expected_git_head=\"$(git rev-parse HEAD)\"",
 		("go run ./tools/cmd/repo validate-windows-ui-runtime --report windows-" +
 			"ui-runtime.json --expected-version \"$expected_version\" --expected-git-" +
@@ -297,7 +301,7 @@ func TestMainCIWorkflowDelegatesFullPlatformUIRuntimeFanIn(t *testing.T) {
 			"format('tetra-full-platform-ui-runtime-{0}',github.sha)," +
 			"'macos-ui-runtime.json') }}"),
 		"Build CLI for aggregation gate",
-		"go build -o ./tetra ./cli/cmd/tetra",
+		"bash scripts/dev/bootstrap.sh",
 		("bash scripts/release/full_platform/ui-runtime-gate.sh --report-" +
 			"dir reports/full-platform-ui-runtime"),
 	} {

@@ -1,0 +1,8 @@
+module invalid_alias
+
+type Port = u16 where value >= 1
+
+func main() -> Int:
+    var port: Port = 42u16
+    port = 0u16
+    return port as Int

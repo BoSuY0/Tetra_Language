@@ -1,0 +1,6 @@
+module invalid_frame_mapping
+
+func main() -> Int
+uses surface:
+    let lease = core.surface_host_v2_frame_mapping(1, 2)
+    return 0

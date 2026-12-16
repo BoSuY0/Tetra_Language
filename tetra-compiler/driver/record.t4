@@ -1,0 +1,221 @@
+// Build all three immutable history objects from the same checked module. Only
+// publish them after the new contract is compatible with both merge parents.
+module driver.record
+
+import driver.cache_home as cache
+import driver.diff as diff
+import driver.document as data
+import driver.revision as revision
+import lib.core.base64 as base64
+import lib.core.crypto.ed25519 as ed
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.contract as contract
+import link.image as bin
+import link.t4i as t4i
+import link.todex as todex
+import link.tsir as tsir
+import runtime.digest as sha
+import runtime.history as store
+import runtime.host as host
+
+func seed(buf: inout wire.Buffer) -> Bool
+uses io:
+    if !host.seed_input():
+        // Match local Todex builds. Sequential revisions must have
+        // the same author for a single-signer pack to be verifiable.
+        let dir = cache.open(true)
+        if dir >= 0:
+            cache.lock(dir)
+        let ok = todex.identity(dir, buf)
+        if dir >= 0:
+            linux.close(dir as i64)
+        return ok
+    // Require exactly one development seed from an explicit input stream.
+    var i: Int = 0
+    while i <= ed.SEED_BYTES:
+        let left = ed.SEED_BYTES + 1 - i
+        let p = wire.write_ptr(buf, i, left)
+        let n = linux.read(0i64, p, left as usize) as Int
+        if n == -4:
+            continue
+        if n <= 0:
+            return n == 0 && i == ed.SEED_BYTES
+        i += n
+    return false
+
+func quoted(value: wire.View) -> Int:
+    bin.byte0(34)
+    bin.append(value)
+    return bin.byte0(34)
+
+func message() -> Int
+uses io:
+    if host.resolving():
+        bin.raw("\"Merge ")
+        bin.append(host.revision(0))
+        return bin.byte0(34)
+    let value = host.commit_text()
+    if value.len == 0 || value.len > 4096:
+        return host.fail("expected a commit message (1..4096 bytes)")
+    bin.byte0(34)
+    var blank = true
+    var i: Int = 0
+    while i < value.len:
+        let c = wire.view_byte(value, i)
+        let separator = c == 226 && wire.view_byte(value, i + 1) == 128
+        let last = wire.view_byte(value, i + 2)
+        if c > 32:
+            blank = false
+        if c == 34 || c == 92:
+            bin.pair(92, c)
+        else if c == 10:
+            bin.raw("\\n")
+        else if c == 13:
+            bin.raw("\\r")
+        else if c == 9:
+            bin.raw("\\t")
+        else if c == 38:
+            bin.raw("\\u0026")
+        else if c == 60:
+            bin.raw("\\u003c")
+        else if c == 62:
+            bin.raw("\\u003e")
+        else if separator && (last == 168 || last == 169):
+            bin.raw("\\u202")
+            bin.byte0(wire.view_byte(value, i + 2) - 112)
+            i += 2
+        else if c < 32:
+            return host.fail("invalid control character in commit message")
+        else:
+            bin.byte0(c)
+        i += 1
+    if blank:
+        return host.fail("empty commit message")
+    return bin.byte0(34)
+
+func encoded(value: wire.View, scratch: inout wire.Buffer) -> Int
+uses io:
+    let dst = wire.write_ptr(scratch, 0, 88)
+    let n = base64.encode(value.data, value.len, dst, 88)
+    if n < 0:
+        return host.fail("cannot encode revision signature")
+    return quoted(wire.view(scratch, 0, n))
+
+func sign(
+    key: wire.View,
+    payload: wire.View,
+    api: wire.View,
+    head: wire.View,
+    other: wire.View,
+    doc: inout data.Document,
+    scratch: inout wire.Buffer
+) -> Int
+uses io:
+    bin.rewind(0)
+    bin.raw("tetra.eco.commit.v1\x00")
+    let start = bin.pos()
+    bin.raw("{\"Parents\":")
+    if head.len == 0:
+        bin.raw("null")
+    else:
+        bin.byte0(91)
+        quoted(head)
+        if other.len != 0:
+            bin.byte0(44)
+            quoted(other)
+        bin.byte0(93)
+    bin.raw(",\"Message\":")
+    message()
+    bin.raw(",\"Todex\":")
+    quoted(sha.hex(payload))
+    bin.raw(",\"Interface\":")
+    quoted(sha.hex(api))
+    bin.raw(",\"Contract\":")
+    contract.encode(1)
+    bin.raw(",\"Author\":")
+    unsafe:
+        let pubkey = __method.offset(payload.data, 9isize)
+        encoded(wire.View(data: pubkey, len: ed.PUBLIC_BYTES), scratch)
+    bin.raw(",\"Signature\":")
+    let offset = bin.pos()
+    bin.raw("null}")
+    var proof = wire.allocate(ed.SIGNATURE_BYTES)
+    var work = ed.workspace()
+    defer:
+        wire.close(proof)
+        ed.close(work)
+    if proof.status != 0 || work.status != 0 || !ed.sign(key, bin.view(), proof, 0, work):
+        return host.fail("cannot sign revision")
+    bin.rewind(offset)
+    encoded(wire.view(proof, 0, ed.SIGNATURE_BYTES), scratch)
+    bin.byte0(125)
+    let raw = bin.tail(start)
+    if raw.len > 1048576 || !wire.put_view(doc.body, 0, raw) || data.parse(doc, raw.len) != 0:
+        return host.fail("invalid revision")
+    return 0
+
+func parent(id: wire.View, doc: borrow data.Document, scratch: inout wire.Buffer) -> Int
+uses io:
+    if id.len == 0:
+        return 0
+    var prior = data.allocate(1048577)
+    defer:
+        data.close(prior)
+    let n = store.object(id, prior.body)
+    if data.parse(prior, n) != 0:
+        return host.fail("invalid parent revision")
+    revision.verify(prior, doc, scratch)
+    let left = data.string(prior, data.field(prior, data.field(prior, 0, "Contract"), "ID"))
+    let right = data.string(doc, data.field(doc, data.field(doc, 0, "Contract"), "ID"))
+    if data.compare(left, right) != 0:
+        return host.fail("different capsule")
+    if host.resolving() && !diff.compatible(prior, doc, false):
+        return host.fail("unsafe merge")
+    return 0
+
+pub func seal(
+    head: wire.View,
+    merge: wire.View,
+    result: inout wire.Buffer,
+    scratch: inout wire.Buffer
+) -> Int
+uses io:
+    let length = t4i.encode()
+    var api = wire.allocate(length)
+    var secret = wire.allocate(ed.SEED_BYTES + 1)
+    var doc = data.allocate(1048577)
+    defer:
+        wire.clear(secret, 0, ed.SEED_BYTES + 1)
+        wire.close(secret)
+        wire.close(api)
+        data.close(doc)
+    if api.status != 0 || !wire.put_view(api, 0, bin.view()):
+        return host.fail("cannot stage interface")
+    bin.rewind(0)
+    tsir.encode()
+    if secret.status != 0 || !seed(secret):
+        return host.fail("expected a 32-byte development seed")
+    let key = wire.view(secret, 0, ed.SEED_BYTES)
+    if !todex.sign(key):
+        return host.fail("cannot sign revision Todex")
+    let size = bin.pos()
+    var image = wire.allocate(size)
+    defer:
+        wire.close(image)
+    if image.status != 0 || !wire.put_view(image, 0, bin.view()):
+        return host.fail("cannot stage Todex")
+    let payload = wire.view(image, 0, size)
+    let surface = wire.view(api, 0, length)
+    sign(key, payload, surface, head, merge, doc, scratch)
+    wire.clear(secret, 0, ed.SEED_BYTES + 1)
+    parent(head, doc, scratch)
+    parent(merge, doc, scratch)
+    let raw = wire.view(doc.body, 0, doc.size)
+    let schema = data.bytes(doc, data.field(doc, 0, "Contract"))
+    if !wire.put_view(result, 0, sha.hex(raw)) || !wire.put_view(result, 64, sha.hex(schema)):
+        return host.fail("cannot store revision identity")
+    store.install(data.string(doc, data.field(doc, 0, "Todex")), payload, scratch)
+    store.install(data.string(doc, data.field(doc, 0, "Interface")), surface, scratch)
+    store.install(wire.view(result, 0, 64), raw, scratch)
+    return revision.verify(doc, doc, scratch)

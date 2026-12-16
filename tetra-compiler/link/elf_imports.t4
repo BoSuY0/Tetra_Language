@@ -1,0 +1,166 @@
+// Resolve eager executable imports against the same definitions the ELF writer
+// exposes. Read system libraries as data; never load or run their initializers.
+module link.elf_imports
+
+import frontend.lexer as lex
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.elf_input as elf
+import link.image as bin
+import link.reloc as rel
+import link.relocatable as obj
+import runtime.files as files
+import runtime.host as host
+
+var requests: [4096]Int
+var types: [4096]Int
+var heads: [4096]Int
+var chain: [4096]Int
+var pending: Int
+
+func bucket(name: wire.View) -> Int:
+    var hash = 0
+    var i = 0
+    while i < name.len:
+        hash = (hash * 33 + wire.view_byte(name, i)) & 4095
+        i += 1
+    return hash
+
+func requested(i: Int) -> wire.View
+uses io:
+    let token = requests[i]
+    if token == 0:
+        return obj.imported(i)
+    return host.view(lex.begin(token), lex.end(token) - lex.begin(token))
+
+pub func require(i: Int, token: Int, kind: Int) -> Int
+uses io:
+    if host.sharedlib():
+        // An embedding application can supply symbols to a shared library.
+        return 0
+    requests[i] = token
+    types[i] = kind
+    let key = bucket(requested(i))
+    chain[i] = heads[key]
+    heads[key] = i
+    pending += 1
+    return i
+
+func provide(name: wire.View, kind: Int) -> Int
+uses io:
+    let key = bucket(name)
+    var i = heads[key]
+    var previous = 0
+    while i != 0:
+        let matches = types[i] == kind || kind == 0 || types[i] == 0
+        if matches && bin.compare(name, requested(i)) == 0:
+            pending -= 1
+            if previous == 0:
+                heads[key] = chain[i]
+            else:
+                chain[previous] = chain[i]
+        else:
+            previous = i
+        i = chain[i]
+    return pending
+
+func definitions(data: wire.View) -> Int
+uses io:
+    let table = elf.sections(data, 3)
+    let count = elf.half(data, 60)
+    var symbols = 0
+    var versions = 0
+    var i = 1
+    while i < count:
+        let h = table + i * 64
+        let section_type = elf.word(data, h + 4)
+        if section_type == 11:
+            symbols = h
+        if section_type == 0x6fffffff:
+            versions = h
+        i += 1
+    if symbols == 0 || elf.offset(data, symbols + 56) != 24:
+        return host.fail("missing ELF dynamic symbols")
+    let start = elf.bytes(data, symbols)
+    let size = elf.offset(data, symbols + 32)
+    let strings = elf.header(data, table, elf.word(data, symbols + 40))
+    if size % 24 != 0:
+        return host.fail("invalid ELF dynamic symbols")
+    if versions != 0:
+        if elf.offset(data, versions + 32) < size / 24 * 2 ||
+           elf.word(data, versions + 40) != (symbols - table) / 64:
+            return host.fail("invalid ELF symbol versions")
+        versions = elf.bytes(data, versions)
+    i = 1
+    while i < size / 24 && pending != 0:
+        let at = start + i * 24
+        let info = wire.view_byte(data, at + 4)
+        let visibility = wire.view_byte(data, at + 5) & 3
+        let binding = info >> 4
+        let global = binding == 1 || binding == 2 || binding == 10
+        let visible = visibility == 0 || visibility == 3
+        let current = versions == 0 || elf.half(data, versions + i * 2) & 32768 == 0
+        if global && visible && current && elf.half(data, at + 6) != 0:
+            var kind = info & 15
+            if kind == 10:
+                kind = 2
+            if kind <= 2:
+                provide(elf.text(data, strings, elf.word(data, at)), kind)
+        i += 1
+    return pending
+
+func open_at(root: borrow String, library: borrow String, path: inout wire.Buffer) -> Int
+uses io:
+    if !wire.put_text(path, 0, root) || !wire.put_text(path, root.len, library):
+        return host.fail("invalid system library path")
+    return files.source(wire.view(path, 0, root.len + library.len))
+
+func open_library(name: borrow String) -> Int
+uses io:
+    var path = wire.allocate(512)
+    var fd = open_at("/lib/x86_64-linux-gnu/", name, path)
+    if fd < 0:
+        fd = open_at("/usr/lib/x86_64-linux-gnu/", name, path)
+    if fd < 0:
+        fd = open_at("/lib64/", name, path)
+    if fd < 0:
+        fd = open_at("/usr/lib64/", name, path)
+    if fd < 0:
+        fd = open_at("/usr/lib/", name, path)
+    wire.close(path)
+    return fd
+
+pub func library(name: borrow String) -> Int
+uses io:
+    if host.sharedlib():
+        return 0
+    let fd = open_library(name)
+    if fd < 0:
+        return host.fail("missing system library for dynamic executable")
+    if pending == 0:
+        linux.close(fd as i64)
+        return 0
+    var storage = wire.allocate(33554432)
+    let n = files.contents(fd, storage)
+    linux.close(fd as i64)
+    if n <= 0:
+        return host.fail("failed to read system library")
+    let result = definitions(wire.view(storage, 0, n))
+    wire.close(storage)
+    return result
+
+pub func finish() -> Int
+uses io:
+    var i = 0
+    while pending != 0 && i < rel.exports():
+        provide(rel.name(i), 2)
+        i += 1
+    if pending == 0:
+        return 0
+    i = 0
+    while i < 4096:
+        let index = heads[i]
+        if index != 0 && requests[index] != 0:
+            return lex.error(requests[index], "unresolved C symbol; link its native definition")
+        i += 1
+    return host.fail("unresolved C symbol in Surface provider")

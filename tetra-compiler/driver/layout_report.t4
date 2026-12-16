@@ -1,0 +1,150 @@
+module driver.layout_report
+
+import driver.ir_report as plir
+import driver.report_file as out
+import driver.spelling as str
+import driver.structured as doc
+import frontend.attributes as attrs
+import frontend.catalog as catalog
+import frontend.surface_app as app
+import link.json as json
+import opt.layout as layout
+import sema.symbols as sym
+
+var exported: [65536]u8
+
+func expose(ty: Int) -> Int:
+    if sym.record(ty):
+        exported[ty - 32] = 1u8
+    return ty
+
+func exported_types() -> Int:
+    var id = 1
+    while id <= sym.count():
+        if sym.kind(id) == 3 && attrs.exported(id).len > 0:
+            expose(sym.typ(id))
+            var j = 0
+            while j < sym.size(id):
+                expose(sym.argtype(id, j))
+                j += 1
+        id += 1
+    return id
+
+func forms(fixed: Bool) -> Int:
+    if fixed:
+        json.key("denied_transforms")
+    else:
+        json.key("allowed_transforms")
+    json.array()
+    out.item("field_reordering")
+    out.item("padding_removal")
+    out.item("hot_cold_splitting")
+    out.item("scalar_replacement")
+    out.item("aos_to_soa")
+    return json.close()
+
+func fields(id: Int) -> Int
+uses io:
+    json.key("source_field_order")
+    json.array()
+    var i = 0
+    while i < sym.size(id):
+        out.entry(str.token(sym.argname(id, i)))
+        i += 1
+    json.close()
+    let addressable = layout.addressable(id + 32, 0)
+    json.key("current_field_layout")
+    json.array()
+    i = 0
+    while i < sym.size(id):
+        let token = sym.argname(id, i)
+        let ty = sym.argtype(id, i)
+        json.item()
+        json.object()
+        doc.property("name", str.token(token))
+        doc.property("type", plir.type_id(ty, token + 2))
+        let next = sym.offset(id, i)
+        json.number("offset", next)
+        var width = 1
+        if sym.record(ty):
+            width = sym.returned(ty)
+        json.number("slot_count", width)
+        if addressable:
+            json.number("byte_offset", layout.offset(id, i))
+        json.close()
+        out.flush()
+        i += 1
+    return json.close()
+
+func decision(id: Int) -> Int
+uses io:
+    let locked = layout.locked(id, false)
+    let owner = sym.owner(id)
+    json.item()
+    json.object()
+    doc.property("type", str.token(sym.token(id)))
+    if owner > 0:
+        json.key("module")
+        json.quoted(app.module_name(owner))
+    json.boolean("public", sym.exported(id))
+    json.boolean("abi_locked", locked)
+    if exported[id] != 0:
+        json.field("public_abi", "exported_ffi_explicit_repr_c")
+    else:
+        json.field("public_abi", "not_public_abi")
+    if locked:
+        if catalog.c_representation(id):
+            json.field("repr", "C")
+            json.field("decision", "abi_locked_repr_c")
+        else if sym.margin(id) == 2:
+            json.field("repr", "packed")
+            json.field("decision", "abi_locked_packed")
+        else if sym.margin(id) == sym.TRANSPARENT:
+            json.field("repr", "transparent")
+            json.field("decision", "abi_locked_transparent")
+        else:
+            json.field("repr", "align")
+            json.field("decision", "abi_locked_alignment")
+        if sym.margin(id) == 2:
+            json.field("reason", "packed representation preserves field order and omits padding")
+        else:
+            json.field("reason", "explicit representation preserves field order")
+    else:
+        json.field("repr", "tetra")
+        json.field("decision", "compiler_owned_default")
+        json.field("reason", "default layout orders addressable fields by alignment")
+    fields(id)
+    forms(locked)
+    return json.close()
+
+pub func emit() -> Int
+uses io:
+    exported_types()
+    out.envelope(2, "layout")
+    json.field("policy", "p21.0_default_layout_freedom_v1")
+    json.key("decisions")
+    json.array()
+    var total = 0
+    var fixed = 0
+    var public_abi = 0
+    var id = 1
+    while id <= sym.count():
+        if sym.kind(id) == 6:
+            decision(id)
+            total += 1
+            if layout.locked(id, false):
+                fixed += 1
+            if exported[id] != 0:
+                public_abi += 1
+            out.flush()
+        id += 1
+    json.close()
+    json.key("summary")
+    json.object()
+    json.number("structs", total)
+    json.number("default_compiler_owned", total - fixed)
+    json.number("repr_c_abi_locked", fixed)
+    json.number("exported_public_abi", public_abi)
+    json.close()
+    out.list("claims", "logical slots and addressable byte offsets are distinct")
+    return out.close()

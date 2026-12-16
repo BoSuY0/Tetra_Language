@@ -1,0 +1,28 @@
+module ownership
+
+struct Pair<T, U>:
+    left: T
+    right: U
+
+func make_pair<T, U>(x: T, y: U) -> Pair<T, U>:
+    return Pair<T, U>(left: x, right: y)
+
+func increase(x: inout Int) -> Int:
+    x += 2
+    return x
+
+func fill(p: inout Pair<Int, Bool>, x: inout Int) -> Int:
+    p.left = increase(x)
+    return p.left
+
+func read_pair(p: borrow Pair<Int, Bool>) -> Int:
+    if p.right:
+        return p.left
+    return -1
+
+func main() -> Int:
+    var pair = make_pair(0, true)
+    var n: Int = 40
+    if fill(pair, n) != 42 || n != 42:
+        return 1
+    return read_pair(pair) - 42

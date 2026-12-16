@@ -1,0 +1,60 @@
+// Record bytes handed to the writer. The driver checks them against the
+// resulting files before it publishes a build manifest.
+module link.receipts
+
+import lib.core.wire as wire
+import runtime.digest as sha
+import runtime.files as files
+import runtime.host as host
+
+var digests: [320]u8
+var lengths: [5]Int
+
+pub func role(i: Int) -> String:
+    if i == 0:
+        return "app"
+    if i == 1:
+        return "generation-manifest"
+    if i == 2:
+        return "loader"
+    if i == 3:
+        return "surface-page"
+    return "text-runtime"
+
+pub func extension(i: Int) -> String:
+    if i == 1:
+        return ".wasm-web-generation.json"
+    if i == 2:
+        return ".mjs"
+    if i == 3:
+        return ".surface.html"
+    return ".surface-v2-text.wasm"
+
+pub func size(i: Int) -> Int:
+    return lengths[i]
+
+pub func hash(i: Int) -> wire.View:
+    unsafe:
+        let p = digests.ptr as *const u8
+        return wire.View(data: p.offset((i * 64) as isize), len: 64)
+
+pub func remember(i: Int, bytes: wire.View) -> Int
+uses io:
+    if bytes.len <= 0 || lengths[i] != 0:
+        return host.fail("invalid or duplicate build artifact")
+    lengths[i] = bytes.len
+    let hex = sha.hex(bytes)
+    var j: Int = 0
+    while j < 64:
+        digests[i * 64 + j] = wire.view_byte(hex, j) as u8
+        j += 1
+    return i
+
+pub func companion(suffix: borrow String, bytes: wire.View) -> Int
+uses io:
+    var i: Int = 1
+    while i < 5:
+        if files.equal(wire.text_view(suffix), extension(i)):
+            return remember(i, bytes)
+        i += 1
+    return 0

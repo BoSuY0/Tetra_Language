@@ -1,0 +1,177 @@
+// Linux standalone reactor. Only the scheduler mutates actor slots and owns
+// descriptor watches. A separate thread waits for process signals and timers.
+// A nonblocking eventfd wakes the scheduler without entering its critical section.
+module runtime.actors
+
+const NONBLOCK_CLOEXEC: Int = 0x80800
+const TIMER_TOKEN: Int = -1
+const SIGNAL_TOKEN: Int = -2
+
+var reactor_queue: Int
+var timer_fd: Int
+var timer_ready_fd: Int
+var signal_fd: Int
+var reactor_tid: [1]Int
+var reactor_signal_set: [1]u64
+var reactor_signal_info: [32]Int
+var reactor_event: [3]Int
+var reactor_counter: [1]u64
+var reactor_increment: [1]u64
+var alarm_time: [4]u64
+var timer_count: [1]u64
+var io_event: [3]Int
+
+// The kernel's packed x64 epoll event is exactly three little-endian dwords.
+func subscribe(queue: Int, fd: Int, events: Int, id: Int, stamp: Int) -> Int uses io:
+    io_event[0] = events
+    io_event[1] = id
+    io_event[2] = stamp
+    unsafe:
+        return core.fiber_syscall(233, queue, 1, fd, io_event.ptr) as Int
+
+func open_queue() -> Int uses io:
+    let fd = core.fiber_syscall(291, 0x80000)
+    if fd < 0i64:
+        return abort()
+    return fd as Int
+
+func count_event(fd: Int, value: *mut u64) -> Bool uses io:
+    var n = core.fiber_syscall(0, fd, value, 8)
+    while n == -EINTR as i64:
+        n = core.fiber_syscall(0, fd, value, 8)
+    if n == -11i64:
+        return false
+    if n != 8i64:
+        abort()
+    return true
+
+func reactor_thread() -> Int uses io:
+    unsafe:
+        let event_data = reactor_event.ptr as *mut i32
+        let resets = reactor_counter.ptr as *mut u64
+        let increment = reactor_increment.ptr as *mut u64
+        while true:
+            let n = core.fiber_syscall(232, reactor_queue, event_data, 1, -1)
+            if n == -EINTR as i64:
+                continue
+            if n != 1i64:
+                return abort()
+            if reactor_event[1] == SIGNAL_TOKEN:
+                let info = reactor_signal_info.ptr as *mut i32
+                let size = core.fiber_syscall(0, signal_fd, info, 128)
+                if size == -11i64 || size == -EINTR as i64:
+                    continue
+                if size != 128i64:
+                    return abort()
+                let sig = reactor_signal_info[0]
+                if sig == 2 || sig == 15:
+                    core.fiber_syscall(231, sig + 128)
+                return abort()
+            if !count_event(timer_fd, resets):
+                continue
+            var wrote = core.fiber_syscall(1, timer_ready_fd, increment, 8)
+            while wrote == -EINTR as i64:
+                wrote = core.fiber_syscall(1, timer_ready_fd, increment, 8)
+            if wrote != 8i64 && wrote != -11i64:
+                return abort()
+    return 0
+
+// Startup runs before user code and before any other worker inherits the mask.
+pub func start_reactor(main_bytes: Int) -> u64 uses io:
+    reactor_signal_set[0] = 0x4002u64
+    reactor_increment[0] = 1u64
+    unsafe:
+        let mask = reactor_signal_set.ptr as *mut u64
+        if core.fiber_syscall(14, 0, mask, 0, 8) != 0i64:
+            abort()
+        signal_fd = core.fiber_syscall(289, -1, mask, 8, NONBLOCK_CLOEXEC) as Int
+    timer_fd = core.fiber_syscall(283, 1, NONBLOCK_CLOEXEC) as Int
+    timer_ready_fd = core.fiber_syscall(290, 0, NONBLOCK_CLOEXEC) as Int
+    if signal_fd < 0 || timer_fd < 0 || timer_ready_fd < 0:
+        abort()
+    reactor_queue = open_queue()
+    io_queue = open_queue()
+    if subscribe(reactor_queue, timer_fd, 1, TIMER_TOKEN, 0) != 0 ||
+       subscribe(reactor_queue, signal_fd, 1, SIGNAL_TOKEN, 0) != 0 ||
+       subscribe(io_queue, timer_ready_fd, 1, TIMER_TOKEN, 0) != 0:
+        abort()
+    let top = guarded_stack(65536)
+    let main_top = guarded_stack(main_bytes)
+    if top == 0u64 || main_top == 0u64:
+        abort()
+    unsafe:
+        let word = reactor_tid.ptr as *mut i32
+        if core.fiber_worker(core.fiber_entry(reactor_thread), top, word) <= 0:
+            abort()
+    reactor_running = true
+    return main_top
+
+func arm_timer(ms: Int) -> Int uses io:
+    alarm_time[2] = (ms / 1000) as u64
+    alarm_time[3] = (ms % 1000) as u64 * 1000000u64
+    unsafe:
+        let spec = alarm_time.ptr as *mut u64
+        if core.fiber_syscall(286, timer_fd, 0, spec, 0) != 0i64:
+            return abort()
+    return 0
+
+func close_watch(fd: Int) -> Int uses io:
+    core.fiber_syscall(233, io_queue, 2, fd, 0)
+    return core.fiber_syscall(3, fd) as Int
+
+func deliver_events() -> Int uses io:
+    unsafe:
+        let data = io_event.ptr as *mut i32
+        while true:
+            let n = core.fiber_syscall(232, io_queue, data, 1, 0)
+            if n == -EINTR as i64:
+                continue
+            if n == 0i64:
+                break
+            if n != 1i64:
+                return abort()
+            let slot = io_event[1]
+            if slot == TIMER_TOKEN:
+                count_event(timer_ready_fd, timer_count.ptr as *mut u64)
+            else:
+                publish_io(slot, io_event[2], io_event[0] & 29)
+    return 0
+
+func poll_node(timeout: Int) -> Int uses io:
+    var length = connected
+    var wait = timeout
+    if reactor_running:
+        pollfd[2 * length] = io_queue
+        pollfd[2 * length + 1] = 1
+        length += 1
+        if timeout > 0:
+            arm_timer(timeout)
+            wait = -1
+    unsafe:
+        let n = core.fiber_syscall(7, pollfd.ptr, length, wait)
+        if n < 0i64 && n != -EINTR as i64:
+            return abort()
+        if n <= 0i64:
+            return 0
+    if reactor_running && pollfd[2 * length - 1] >> 16 != 0:
+        deliver_events()
+    if connected != 0 && pollfd[1] >> 16 != 0:
+        return 1
+    return 0
+
+func open_watch(fd: Int, interests: Int, slot: Int, stamp: Int) -> Int uses io:
+    if !reactor_running:
+        return abort()
+    // Duplicate before checking flags. A second actor may watch the same fd.
+    let watch = core.fiber_syscall(72, fd, 1030, 3) as Int
+    if watch < 0:
+        return watch
+    let flags = core.fiber_syscall(72, watch, 3, 0) as Int
+    if flags < 0 || flags & 2048 == 0:
+        core.fiber_syscall(3, watch)
+        return -22
+    let result = subscribe(io_queue, watch, interests | 0x40000000, slot, stamp)
+    if result < 0:
+        core.fiber_syscall(3, watch)
+        return result
+    return watch

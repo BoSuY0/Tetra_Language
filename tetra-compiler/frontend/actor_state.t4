@@ -1,0 +1,107 @@
+// Validate and flatten legacy actor state at declaration time. Each invocation
+// materializes its own snapshot on the fiber, including all inactive sum slots.
+module frontend.actor_state
+
+import frontend.constants as constants
+import frontend.lexer as lex
+import ir.code as ir
+import sema.symbols as sym
+import sema.variants as variants
+
+var words: [65536]Int
+var assigned: [65536]u8
+var count: Int
+var base: Int
+
+pub func begin() -> Int:
+    base = count
+    return base
+
+func supported(ty: Int, depth: Int) -> Bool:
+    if !sym.record(ty):
+        return sym.int32_like(ty) || ty == 2 || ty == 6
+    let id = ty - 32
+    if depth >= 32 || sym.fixed(ty) || sym.overlay(id) || sym.size(id) == 0 ||
+       sym.kind(id) != 6 && !variants.tagged(ty):
+        return false
+    var i = 0
+    while i < sym.size(id):
+        if !supported(sym.argtype(id, i), depth + 1):
+            return false
+        i += 1
+    return true
+
+func value(unit: Int, ty: Int, slot: Int) -> Int
+uses io:
+    if !sym.record(ty):
+        words[slot] = constants.read(unit, ty)
+        return slot
+    let id = ty - 32
+    if variants.optional(ty):
+        if !lex.accept("none"):
+            words[slot] = 1
+            value(unit, sym.argtype(id, 1), slot + 1)
+        return slot
+    let t = lex.ident()
+    if lex.name(t) != lex.name(sym.token(id)):
+        return lex.error(t, "actor state initializer requires the declared type")
+    if variants.tagged(ty):
+        lex.need(".")
+        let tag = variants.lookup(id, lex.ident())
+        words[slot] = tag
+        let items = variants.size(id, tag)
+        if items != 0:
+            lex.need("(")
+            var j = 1
+            while j <= items:
+                if j > 1:
+                    lex.need(",")
+                let part = variants.column(id, tag, j)
+                value(unit, sym.argtype(id, part), slot + sym.offset(id, part))
+                j += 1
+            lex.need(")")
+        return slot
+    lex.need("(")
+    var i = 0
+    while i < sym.size(id):
+        if i != 0:
+            lex.need(",")
+        let field = lex.ident()
+        let index = sym.field(id, field)
+        let target = slot + sym.offset(id, index)
+        if assigned[target] != 0:
+            return lex.error(field, "duplicate actor state initializer field")
+        lex.need(":")
+        value(unit, sym.argtype(id, index), target)
+        assigned[target] = 1u8
+        i += 1
+    lex.accept(",")
+    lex.need(")")
+    return slot
+
+pub func read(unit: Int, name: Int, ty: Int) -> Int
+uses io:
+    let start = count
+    if sym.record(ty):
+        count += sym.returned(ty)
+    else:
+        count += 1
+    // Leave at least half the fiber stack for parameters, calls and temporaries.
+    if count > 65536 || count - base > 8192:
+        return lex.error(name, "actor state exceeds the fiber storage limit")
+    if !supported(ty, 0):
+        return lex.error(name, "actor state requires a bounded, inline sendable value")
+    return value(unit, ty, start)
+
+pub func emit(start: Int, ty: Int) -> Int
+uses io:
+    if !sym.record(ty):
+        return ir.emit(ir.IMM, words[start], ty)
+    let n = sym.returned(ty)
+    let frame = sym.reserve(n * 8)
+    var i = 0
+    while i < n:
+        ir.emit(ir.IMM, words[start + i], 1)
+        ir.emit(ir.SAVE, frame + i * 8, 0)
+        i += 1
+    return ir.emit(ir.REF, frame, 0)

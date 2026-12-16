@@ -1,0 +1,30 @@
+module motion_probe
+
+import lib.engine.geometry as geometry
+import lib.ui.motion as motion
+
+func main() -> Int
+uses mem:
+    var spring = motion.spring(0.0, 1.0, damping: 28.0)
+    if spring.stiffness != 240.0 || spring.mass != 1.0:
+        return 1
+    motion.step(spring, 0.01)
+    if spring.position <= 0.0 || spring.position >= 1.0:
+        return 2
+    var split = motion.spring(0.0, 1.0)
+    motion.step(split, 0.005)
+    motion.step(split, 0.005)
+    let delta = spring.position - split.position
+    if !(delta > -1.0e-12 && delta < 1.0e-12):
+        return 3
+    motion.retarget(spring, 42.0)
+    motion.finish(spring)
+    if !motion.settled(spring) || spring.position != 42.0:
+        return 4
+    var scroll = motion.scroll()
+    if !motion.settled_scroll(scroll, 10.0) || motion.rubber_band(196.0, 100.0) != 148.0:
+        return 5
+    let bounds = geometry.rect(0.0, -1.0, 200.0, 80.5)
+    if !geometry.valid_rect(bounds) || geometry.coordinate(1.0e101):
+        return 6
+    return 0

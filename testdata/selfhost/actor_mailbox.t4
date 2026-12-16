@@ -1,0 +1,30 @@
+module actor_mailbox
+
+enum Packet:
+    case data(Int, Int)
+    case stop
+
+func main() -> Int
+uses actors:
+    let peer = core.self()
+    var cycle = 0
+    while cycle < 4:
+        var i = 0
+        while i < 42:
+            if core.send_typed(peer, Packet.data(cycle, i)) != 0:
+                return 1
+            i += 1
+        if core.send_typed(peer, Packet.stop) != -1 || core.send(peer, 1) != -1:
+            return 2
+        i = 0
+        while i < 42:
+            let msg = core.recv_typed<Packet>()
+            match msg:
+            case Packet.data(tag, item):
+                if tag != cycle || item != i:
+                    return 3
+            case Packet.stop:
+                return 4
+            i += 1
+        cycle += 1
+    return 0

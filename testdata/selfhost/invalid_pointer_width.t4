@@ -1,0 +1,9 @@
+module invalid_pointer_width
+
+func truncate(address: ptr) -> Int:
+    unsafe:
+        return address as Int
+
+func main() -> Int:
+    let nil: ptr = 0
+    return truncate(nil)

@@ -1,0 +1,7 @@
+module invalid_forward
+
+struct Record:
+    point: Missing
+
+func main() -> Int:
+    return 0

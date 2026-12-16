@@ -1,0 +1,278 @@
+// Thumb-2 for Cortex-M4/M7. Preserve the AAPCS eight-byte stack alignment.
+// r7 is the frame pointer. Expression slots use a value and one padding word.
+module codegen.thumb
+
+import frontend.lexer as lex
+import link.fixups as links
+import link.image as bin
+import runtime.host as host
+
+pub func emit(value: Int) -> Int:
+    return bin.pair(value, value >> 8)
+
+func move(dst: Int, src: Int) -> Int:
+    return emit(0x4600 | (dst & 8) << 4 | src << 3 | dst & 7)
+
+func part(op: Int, dst: Int, value: Int) -> Int:
+    emit(op | value >> 12 & 15 | value >> 1 & 1024)
+    return emit((value & 1792) << 4 | dst << 8 | value & 255)
+
+pub func constant(dst: Int, value: Int) -> Int:
+    if value >= 0 && value < 256:
+        emit(0x2000 | dst << 8 | value)
+    else:
+        part(0xf240, dst, value)
+        if value >> 16 != 0:
+            part(0xf2c0, dst, value >> 16)
+    return dst
+
+pub func push(src: Int) -> Int:
+    return emit(0xb440 | 1 << src)
+
+pub func pop(dst: Int) -> Int:
+    return emit(0xbc40 | 1 << dst)
+
+pub func enter(n: Int) -> Int:
+    emit(0xb580)
+    move(7, 13)
+    if n != 0:
+        constant(4, n + 7 & -8)
+        emit(0xebad)
+        emit(0xd04)
+    return bin.pos()
+
+pub func leave() -> Int:
+    move(13, 7)
+    return emit(0xbd80)
+
+pub func advance(dst: Int, src: Int, offset: Int) -> Int:
+    if offset == 0:
+        return move(dst, src)
+    if offset >= -7 && offset <= 7:
+        if offset < 0:
+            return emit(0x1e00 | -offset << 6 | src << 3 | dst)
+        return emit(0x1c00 | offset << 6 | src << 3 | dst)
+    constant(5, offset)
+    return emit(0x1940 | src << 3 | dst)
+
+pub func slot(n: Int) -> Int:
+    var offset = n
+    if offset > 0:
+        offset -= 8
+    return advance(2, 7, offset)
+
+pub func read(dst: Int, base: Int, offset: Int, size: Int) -> Int:
+    var op = 0x6800
+    if size == 4 || size == 0:
+        op = 0x7800
+    if size == 5 || size == 1:
+        op = 0x8800
+    if offset != 0:
+        advance(5, base, offset)
+        return emit(op | 40 | dst)
+    return emit(op | base << 3 | dst)
+
+pub func write(src: Int, base: Int, offset: Int, size: Int) -> Int:
+    var op = 0x6000
+    if size == 0:
+        op = 0x7000
+    if size == 1:
+        op = 0x8000
+    if offset != 0:
+        advance(5, base, offset)
+        return emit(op | 40 | src)
+    return emit(op | base << 3 | src)
+
+pub func indexed(scale: Int) -> Int:
+    if scale > 0:
+        emit(scale << 6 | 9)
+    return emit(0x1840)
+
+pub func bounds(inclusive: Bool) -> Int:
+    emit(0x4291)
+    if inclusive:
+        emit(0xd900)
+    else:
+        emit(0xd300)
+    return emit(0xde00)
+
+pub func fence() -> Int:
+    emit(0xf3bf)
+    return emit(0x8f5f)
+
+// Literal branches do not depend on a Thumb short-branch distance estimate.
+pub func literal() -> Int:
+    if bin.pos() & 2 != 0:
+        emit(0xbf00)
+    emit(0x4c00)
+    emit(0xe001)
+    return bin.pos()
+
+pub func jump(id: Int, call: Bool) -> Int:
+    literal()
+    links.fix(id)
+    if call:
+        return emit(0x47a0)
+    return emit(0x4720)
+
+pub func condition(id: Int, when: Bool) -> Int:
+    if bin.pos() & 2 != 0:
+        emit(0xbf00)
+    emit(0x2800)
+    if when:
+        emit(0xd004)
+    else:
+        emit(0xd104)
+    return jump(id, false)
+
+pub func invoke(count: Int) -> Int:
+    move(0, 13)
+    advance(0, 0, count * 8)
+    read(4, 0, 0, -1)
+    emit(0x47a0)
+    return finish_call(count + 1)
+
+pub func finish_call(count: Int) -> Int:
+    if count > 0:
+        constant(4, count * 8)
+        emit(0x44a5)
+    return push(0)
+
+pub func narrow(ty: Int) -> Int:
+    if ty == 4:
+        emit(0xb2c0)
+    if ty == 7:
+        emit(0xb280)
+    if ty == 15:
+        emit(0xb200)
+    return push(0)
+
+pub func unary(negative: Bool, logical: Bool, ty: Int) -> Int:
+    if negative:
+        emit(0x4240)
+    else if logical:
+        constant(1, 1)
+        emit(0x4048)
+    else:
+        emit(0x43c0)
+    return narrow(ty)
+
+func compare(cc: Int) -> Int:
+    emit(0x4288)
+    emit(0xd001 | cc << 8)
+    emit(0x2000)
+    emit(0xe000)
+    emit(0x2001)
+    return push(0)
+
+pub func less() -> Int:
+    return compare(11)
+
+pub func binary(t: Int, ty: Int) -> Int
+uses io:
+    let unsigned = ty == 4 || ty == 6 || ty == 7
+    if lex.eq(t, "=="):
+        return compare(0)
+    if lex.eq(t, "!="):
+        return compare(1)
+    if lex.eq(t, "<"):
+        if unsigned:
+            return compare(3)
+        return less()
+    if lex.eq(t, ">="):
+        if unsigned:
+            return compare(2)
+        return compare(10)
+    if lex.eq(t, ">"):
+        if unsigned:
+            return compare(8)
+        return compare(12)
+    if lex.eq(t, "<="):
+        if unsigned:
+            return compare(9)
+        return compare(13)
+    if lex.eq(t, "+") || lex.eq(t, "+="):
+        emit(0x1840)
+    else if lex.eq(t, "-") || lex.eq(t, "-="):
+        emit(0x1a40)
+    else if lex.eq(t, "*") || lex.eq(t, "*="):
+        emit(0x4348)
+    else if lex.eq(t, "/") || lex.eq(t, "%"):
+        emit(0x2900)
+        emit(0xd100)
+        emit(0xde00)
+        move(2, 0)
+        if unsigned:
+            emit(0xfbb0)
+        else:
+            emit(0xfb90)
+        emit(0xf0f1)
+        if lex.eq(t, "%"):
+            emit(0xfb00)
+            emit(0x2011)
+    else if lex.eq(t, "<<") || lex.eq(t, ">>"):
+        constant(2, 31)
+        emit(0x4011)
+        if lex.eq(t, "<<"):
+            emit(0x4088)
+        else if unsigned:
+            emit(0x40c8)
+        else:
+            emit(0x4108)
+    else if lex.eq(t, "&"):
+        emit(0x4008)
+    else if lex.eq(t, "|"):
+        emit(0x4308)
+    else if lex.eq(t, "^"):
+        emit(0x4048)
+    else:
+        return lex.error(t, "unsupported Thumb binary operation")
+    return narrow(ty)
+
+pub func copy(words: Int) -> Int:
+    move(4, 2)
+    constant(3, words)
+    let start = bin.pos()
+    read(1, 0, 0, -1)
+    write(1, 2, 0, -1)
+    emit(0x3008)
+    emit(0x3208)
+    emit(0x3b01)
+    emit(0xd100 | (start - bin.pos() - 4) / 2 & 255)
+    return move(0, 4)
+
+pub func clear(size: Int) -> Int:
+    constant(3, size)
+    constant(0, 0)
+    write(0, 1, 0, 0)
+    emit(0x3101)
+    emit(0x3b01)
+    return emit(0xd1fb)
+
+pub func output(slice: Bool) -> Int
+uses io:
+    if !host.semihosting():
+        return host.fail("firmware print requires --semihosting")
+    pop(1)
+    read(2, 1, -8, 2)
+    if slice:
+        read(1, 1, 0, -1)
+    emit(0x2a00)
+    emit(0xd004)
+    emit(0x2003)
+    emit(0xbeab)
+    emit(0x3101)
+    emit(0x3a01)
+    emit(0xd1fa)
+    return push(constant(0, 0))
+
+pub func finish() -> Int:
+    if host.semihosting():
+        move(1, 0)
+        constant(0, 0x20026)
+        emit(0xb403)
+        move(1, 13)
+        constant(0, 0x20)
+        emit(0xbeab)
+    emit(0xbf30)
+    return emit(0xe7fd)

@@ -1,0 +1,4 @@
+module invalid_pack
+
+func main() -> Int:
+    return pack_bits(0u8, 16u8, 4, 4) as Int

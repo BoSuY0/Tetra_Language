@@ -1,0 +1,253 @@
+// C11 expressions for the CPU shader backend. Keep signed arithmetic
+// defined by using unsigned operations and explicit conversion guards.
+module codegen.cpu_math
+
+import codegen.cpu_source as out
+import ir.device as d
+import ir.render as graph
+import link.image as bin
+import runtime.host as host
+
+func function(op: Int) -> String:
+    if op == d.ABS:
+        return "fabsf"
+    if op == d.POW:
+        return "powf"
+    if op == d.SIN:
+        return "sinf"
+    if op == d.COS:
+        return "cosf"
+    if op == d.SQRT:
+        return "sqrtf"
+    if op == d.EXP:
+        return "expf"
+    if op == d.MIX:
+        return "tetra_shader_mix"
+    if op == d.SMOOTH:
+        return "tetra_shader_smooth"
+    return ""
+
+func member(id: Int, lane: Int) -> Int:
+    return out.component(id, lane)
+
+func first(op: Int, row: Int, ty: Int, lane: Int) -> Int:
+    if op == d.CLAMP:
+        return minmax(d.MAX, row, ty, lane)
+    return member(graph.arg(row, 0), lane)
+
+func minmax(op: Int, row: Int, ty: Int, lane: Int) -> Int:
+    var b = graph.arg(row, 1)
+    if op == d.CLAMP:
+        b = graph.arg(row, 2)
+    if ty == d.F32:
+        if op == d.MAX:
+            bin.raw("fmaxf(")
+        else:
+            bin.raw("fminf(")
+        first(op, row, ty, lane)
+        bin.raw(", ")
+    else:
+        bin.byte0(40)
+        first(op, row, ty, lane)
+        if op == d.MAX:
+            bin.raw(" > ")
+        else:
+            bin.raw(" < ")
+        member(b, lane)
+        bin.raw(" ? ")
+        first(op, row, ty, lane)
+        bin.raw(" : ")
+    member(b, lane)
+    return bin.byte0(41)
+
+func negate(row: Int, lane: Int) -> Int:
+    let a = graph.arg(row, 0)
+    if graph.op(row) == d.ABS:
+        member(a, lane)
+        bin.raw(" < 0 ? ")
+    bin.raw("tetra_shader_signed(0u - (uint32_t)")
+    member(a, lane)
+    bin.byte0(41)
+    if graph.op(row) == d.ABS:
+        bin.raw(" : ")
+        member(a, lane)
+    return row
+
+func divide(row: Int, t: Int, lane: Int) -> Int:
+    let a = graph.arg(row, 0)
+    let b = graph.arg(row, 1)
+    let op = graph.op(row)
+    if t == d.I32:
+        if op == d.REM:
+            return out.write("tetra_shader_irem(@v, @v)", a, b)
+        return out.write("tetra_shader_idiv(@v, @v)", a, b)
+    member(b, lane)
+    bin.raw(" ? ")
+    member(a, lane)
+    bin.raw(d.operator(op))
+    member(b, lane)
+    return bin.raw(" : 0u")
+
+func scalar(row: Int, t: Int, lane: Int) -> Int
+uses io:
+    let op = graph.op(row)
+    let a = graph.arg(row, 0)
+    if op == d.MIN || op == d.MAX || op == d.CLAMP:
+        return minmax(op, row, t, lane)
+    if (op == d.ABS || op == d.NEG) && t == d.I32:
+        return negate(row, lane)
+    if op == d.NEG || op == d.NOT:
+        if op == d.NEG:
+            bin.byte0(45)
+        else:
+            bin.byte0(33)
+        return member(a, lane)
+    if op >= d.ADD && op <= d.MUL && t == d.I32:
+        out.write("tetra_shader_signed((uint32_t)@v", a)
+        bin.raw(d.operator(op))
+        return out.write("(uint32_t)@v)", graph.arg(row, 1))
+    if (op == d.DIV || op == d.REM) && (t == d.I32 || t == d.U32):
+        return divide(row, t, lane)
+    let fn0 = function(op)
+    if fn0.len != 0:
+        bin.raw(fn0)
+        bin.byte0(40)
+        var i: Int = 0
+        while i < graph.count(row):
+            if i != 0:
+                bin.raw(", ")
+            member(graph.arg(row, i), lane)
+            i += 1
+        return bin.byte0(41)
+    let symbol = d.operator(op)
+    if symbol.len == 0:
+        return host.fail("unknown CPU shader operator")
+    member(a, lane)
+    bin.raw(symbol)
+    return member(graph.arg(row, 1), lane)
+
+func cast(id: Int, a: Int, from: Int, to: Int) -> Int:
+    if from == d.F32 && to == d.I32:
+        return out.line("@v = @v >= -0x1p31f && @v < 0x1p31f ? (int32_t)@v : 0;", id, a, a, a)
+    if from == d.F32 && to == d.U32:
+        return out.line("@v = @v >= 0.0f && @v < 0x1p32f ? (uint32_t)@v : 0u;", id, a, a, a)
+    if from == d.U32 && to == d.I32:
+        return out.line("@v = tetra_shader_signed(@v);", id, a)
+    return out.line("@v = (@t)@v;", id, to, a)
+
+func derivative(id: Int, a: Int, lane: Int) -> Int:
+    out.indent()
+    member(id, lane)
+    bin.raw(" = fabsf(")
+    out.component(a, lane, 1)
+    bin.raw(" - ")
+    member(a, lane)
+    bin.raw(") + fabsf(")
+    out.component(a, lane, 2)
+    bin.raw(" - ")
+    member(a, lane)
+    return bin.raw(");\n")
+
+func vector(row: Int, id: Int, a: Int, t: Int) -> Int:
+    let op = graph.op(row)
+    var b = a
+    out.indent()
+    if op == d.DOT:
+        b = graph.arg(row, 1)
+        out.write("@v = ", id)
+    else if op == d.LENGTH:
+        out.write("@v = sqrtf(", id)
+    else:
+        bin.raw("float length = sqrtf(")
+    var i: Int = 0
+    while i < d.lanes(t):
+        if i != 0:
+            bin.raw(" + ")
+        member(a, i)
+        bin.raw(" * ")
+        member(b, i)
+        i += 1
+    if op != d.DOT:
+        bin.byte0(41)
+    bin.raw(";\n")
+    if op == d.NORM:
+        i = 0
+        while i < d.lanes(t):
+            out.line("@v.lane[@n] = @v.lane[@n] / length;", id, i, a, i)
+            i += 1
+    return row
+
+func matrix(id: Int, a: Int, b: Int) -> Int:
+    var col: Int = 0
+    while col < 4:
+        var i: Int = 0
+        while i < 4:
+            var slot = 4 * col + i
+            if out.typ(a) == d.VEC4:
+                slot = col
+            else if out.typ(b) == d.VEC4:
+                slot = i
+            out.indent()
+            out.write("@v.lane[@n] = ", id, slot)
+            var k: Int = 0
+            while k < 4:
+                if k != 0:
+                    bin.raw(" + ")
+                var x = k
+                var y = k
+                if out.typ(a) == d.MAT4:
+                    x = 4 * k + i
+                if out.typ(b) == d.MAT4:
+                    y = 4 * col + k
+                out.write("@v.lane[@n] * @v.lane[@n]", a, x, b, y)
+                k += 1
+            bin.raw(";\n")
+            if out.typ(a) == d.VEC4:
+                break
+            i += 1
+        if out.typ(b) == d.VEC4:
+            break
+        col += 1
+    return id
+
+pub func operation(row: Int, id: Int) -> Int
+uses io:
+    let op = graph.op(row)
+    let a = graph.arg(row, 0)
+    let b = graph.arg(row, 1)
+    let t = out.typ(a)
+    let target = graph.typ(row)
+    var i: Int = 0
+    if op == d.COMPOSE:
+        while i < graph.count(row):
+            let arg = graph.arg(row, i)
+            if target == d.MAT4:
+                out.line("memcpy(@v.lane + @n, @v.lane, 4 * sizeof(float));", id, 4 * i, arg)
+            else:
+                out.line("@v.lane[@n] = @v;", id, i, arg)
+            i += 1
+        return id
+    if op == d.EXTRACT:
+        let index = graph.imm(row)
+        if t == d.MAT4:
+            return out.line("memcpy(@v.lane, @v.lane + @n, 4 * sizeof(float));", id, a, 4 * index)
+        return out.line("@v = @v.lane[@n];", id, a, index)
+    if op == d.CAST:
+        return cast(id, a, t, target)
+    if op == d.DOT || op == d.LENGTH || op == d.NORM:
+        return vector(row, id, a, t)
+    if op == d.SAMPLE:
+        return out.line("@v = tetra_shader_sample(@v, @v, @v);", id, a, b, graph.arg(row, 2))
+    if op == d.MUL && (t == d.MAT4 || out.typ(b) == d.MAT4):
+        return matrix(id, a, b)
+    while i < d.lanes(target):
+        if op == d.FWIDTH:
+            derivative(id, a, i)
+        else:
+            out.indent()
+            member(id, i)
+            bin.raw(" = ")
+            scalar(row, d.element(t), i)
+            bin.raw(";\n")
+        i += 1
+    return id

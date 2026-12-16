@@ -1,0 +1,72 @@
+struct Packet:
+    bytes: []u8
+    offsets: []i32
+
+struct Envelope:
+    packet: Packet
+
+struct Box<T>:
+    value: T
+
+func wrap<T>(value: consume T) -> Box<T>:
+    return Box<T>(value: value)
+
+func packet(capacity: Int) -> Packet
+uses mem, alloc:
+    return Packet(bytes: core.make_u8(capacity), offsets: core.make_i32(4))
+
+func retire(e: consume Envelope) -> Int
+uses mem:
+    let result = e.packet.bytes.len - 8388608
+    drop(e)
+    return result
+
+func replace(index: Int) -> Int
+uses alloc, mem:
+    var p = packet(8388608)
+    p.bytes[0] = 42
+    p.bytes = core.make_u8(8388608)
+    if p.bytes[0] != 0:
+        return 1
+    p = packet(8388608)
+    p.offsets[0] = index
+    if index % 3 == 0:
+        drop(p)
+        return 0
+    if index % 3 == 1:
+        drop(p.bytes)
+        let result = p.offsets[0] - index
+        drop(p.offsets)
+        return result
+    return p.offsets[0] - index
+
+func aliases() -> Int
+uses alloc, mem:
+    var bytes = core.make_u8(8)
+    bytes[7] = 42
+    let pair = Packet(bytes: bytes, offsets: core.make_i32(1))
+    let saved: Packet? = pair
+    drop(pair)
+    if let copy = saved:
+        if copy.bytes[7] != 42:
+            return 1
+    else:
+        return 2
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    var i = 0
+    while i < 32:
+        if replace(i) != 0:
+            return 1
+        let owner = Envelope(packet: packet(8388608))
+        if retire(owner) != 0:
+            return 2
+        let bytes: []u8 = core.make_u8(8388608)
+        let wrapped: Box<[]u8> = wrap(bytes)
+        if wrapped.value.len != 8388608:
+            return 3
+        drop(wrapped)
+        i += 1
+    return aliases()

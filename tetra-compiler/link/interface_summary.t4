@@ -1,0 +1,138 @@
+// Ordered projections of a function's result, error and changed parameters.
+// Index by semantic field names. Physical enum payload columns can overlap.
+module link.interface_summary
+
+import driver.spelling as str
+import frontend.lexer as lex
+import link.image as bin
+import runtime.host as host
+
+pub const REGION: Int = 1
+pub const OWNER: Int = 2
+pub const RESOURCE: Int = 3
+pub const THROWN: Int = 4
+pub const INOUT: Int = 5
+
+var slots: [1024]Int
+var fields: [1024]Int
+var indices: [1024]Int
+var paths: [1024]Int
+var size: Int
+var token: Int
+
+pub func reset(t: Int) -> Int:
+    token = t
+    size = 0
+    return size
+
+pub func count() -> Int:
+    return size
+
+pub func has(slot: Int) -> Bool:
+    var i = 0
+    while i < size && slots[i] < slot:
+        i += 1
+    return i < size && slots[i] == slot
+
+pub func add(slot: Int, dest: Int, index: Int, path: Int) -> Int
+uses io:
+    var i = 0
+    while i < size && slots[i] <= slot:
+        if slots[i] == slot:
+            let delta = str.compare(fields[i], dest)
+            if delta > 0:
+                break
+            if delta == 0:
+                if slot == REGION:
+                    if indices[i] != index:
+                        return lex.ownership(token, "ambiguous region for return")
+                    return i
+                if indices[i] == index && paths[i] == path:
+                    return i
+                if indices[i] > index || indices[i] == index && str.compare(paths[i], path) > 0:
+                    break
+        i += 1
+    if size >= 1024:
+        return host.fail("interface provenance limit")
+    var j = size
+    while j > i:
+        slots[j] = slots[j - 1]
+        fields[j] = fields[j - 1]
+        indices[j] = indices[j - 1]
+        paths[j] = paths[j - 1]
+        j -= 1
+    slots[i] = slot
+    fields[i] = dest
+    indices[i] = index
+    paths[i] = path
+    size += 1
+    return i
+
+pub func emit(slot: Int) -> Int
+uses io:
+    if !has(slot):
+        return bin.raw("null")
+    bin.byte0(123)
+    var i = 0
+    while i < size && slots[i] < slot:
+        i += 1
+    let first = i
+    while i < size && slots[i] == slot:
+        if i > first:
+            bin.byte0(44)
+        let field = fields[i]
+        bin.byte0(34)
+        str.emit(field)
+        bin.raw("\":")
+        if slot == REGION:
+            bin.number(indices[i])
+            i += 1
+        else:
+            let from = i
+            bin.byte0(91)
+            while i < size && slots[i] == slot && fields[i] == field:
+                if i > from:
+                    bin.byte0(44)
+                bin.raw("{\"param_index\":")
+                bin.number(indices[i])
+                bin.raw(",\"param_path\":\"")
+                str.emit(paths[i])
+                bin.raw("\"}")
+                i += 1
+            bin.byte0(93)
+    return bin.byte0(125)
+
+// JSON map keys are strings even for the input positions.
+pub func changes(digesting: Bool) -> Int
+uses io:
+    let present = size > 0 && slots[size - 1] >= INOUT
+    if digesting:
+        bin.raw(",\"InoutSliceOwnerSummary\":")
+    else if present:
+        bin.raw(",\"inout_slice_owner_summary\":")
+    else:
+        return 0
+    if !present:
+        return bin.raw("null")
+    bin.byte0(123)
+    var first = true
+    var i = 0
+    while i < 10:
+        var index = i
+        while index < 30:
+            if has(INOUT + index):
+                if !first:
+                    bin.byte0(44)
+                first = false
+                bin.byte0(34)
+                bin.number(index)
+                bin.raw("\":")
+                emit(INOUT + index)
+            if index == i && (i == 1 || i == 2):
+                index = i * 10
+            else if index >= 10 && index % 10 != 9:
+                index += 1
+            else:
+                break
+        i += 1
+    return bin.byte0(125)

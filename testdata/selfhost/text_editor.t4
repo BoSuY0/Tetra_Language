@@ -1,0 +1,116 @@
+module editor_test
+
+import lib.core.surface as surface
+import lib.core.widgets.text_editor as text
+
+func window() -> surface.Surface:
+    return surface.Surface(handle: 0, width: 120, height: 40)
+
+func config(password: Bool) -> text.TextEditorConfig:
+    return text.TextEditorConfig(
+        multiline: true, read_only: false, password: password, soft_wrap: true,
+        base_direction: text.TextBaseDirection.ltr, language: text.TextLanguage.uk
+    )
+
+func selection(generation: i64, first: Int, last: Int) -> text.TextSelection:
+    let a = text.TextPosition(
+        generation: generation, grapheme_ordinal: first, affinity: text.TextAffinity.downstream
+    )
+    let b = text.TextPosition(
+        generation: generation, grapheme_ordinal: last, affinity: text.TextAffinity.downstream
+    )
+    return text.TextSelection(generation: generation, anchor: a, focus: b)
+
+func spec() -> text.TextLayoutSpec:
+    return text.TextLayoutSpec(
+        available_inline_px: 24, available_block_px: 96, font_size_px: 12,
+        line_height_px: 16, origin_x_px: 0, origin_y_px: 0, device_pixel_ratio: 1,
+        base_direction: text.TextBaseDirection.ltr, language: text.TextLanguage.uk, soft_wrap: true
+    )
+
+func main() -> Int
+uses effects.memory, capability, io, privacy
+privacy:
+    // A with a combining mark, followed by a Ukrainian letter.
+    var utf8 = core.make_u8(5)
+    utf8[0] = 65
+    utf8[1] = 204
+    utf8[2] = 129
+    utf8[3] = 208
+    utf8[4] = 150
+    var copied = core.make_u8(32)
+    let opened = text.open(window(), utf8, config(false), "note")
+    match opened:
+    case text.TextOpenResult.failed(_):
+        return 1
+    case text.TextOpenResult.opened(value, initial):
+        var doc = value
+        if initial.graphemes != 2 || initial.scalars != 3 || initial.utf8_bytes != 5:
+            return 2
+        let selected = selection(initial.document_generation, 2, 1)
+        let read = text.copy_utf8(doc, selected, copied)
+        match read:
+        case text.TextReadResult.copied(count):
+            if count != 2 || copied[0] != 208 || copied[1] != 150:
+                return 3
+        case text.TextReadResult.failed(_):
+            return 4
+        let edit = text.replace(doc, selected, utf8)
+        match edit:
+        case text.TextMutationResult.committed(next):
+            if next.graphemes != 3 || next.utf8_bytes != 8 || !next.can_undo:
+                return 5
+        case _:
+            return 6
+        match text.copy_utf8(doc, selected, copied):
+        case text.TextReadResult.failed(text.TextFailure.stale_generation):
+            let stale = true
+        case _:
+            return 7
+        match text.undo(doc):
+        case text.TextMutationResult.committed(prior):
+            if prior.utf8_bytes != 5 || !prior.can_redo:
+                return 8
+        case _:
+            return 9
+        match text.redo(doc):
+        case text.TextMutationResult.committed(after):
+            if after.utf8_bytes != 8:
+                return 10
+        case _:
+            return 11
+        match text.layout_start(doc, spec()):
+        case text.TextLayoutStartResult.scheduled(job):
+            match text.layout_poll(doc, job):
+            case text.TextLayoutPollResult.ready(layout):
+                if layout.visual_lines != 2 || layout.glyphs != 3:
+                    return 12
+            case _:
+                return 13
+        case _:
+            return 14
+        text.move(doc, text.TextMotion.document_end, false)
+        text.delete_backward(doc)
+        text.set_focus(doc, true)
+        match text.state(doc):
+        case text.TextStateResult.value(current):
+            if current.graphemes != 2:
+                return 15
+        case _:
+            return 16
+        text.close(doc)
+    match text.open(window(), utf8, config(true), "password"):
+    case text.TextOpenResult.opened(secret_doc, first):
+        match text.copy_utf8(secret_doc, first.selection, copied):
+        case text.TextReadResult.failed(text.TextFailure.privacy_denied):
+            text.close(secret_doc)
+        case _:
+            return 17
+    case _:
+        return 18
+    utf8[0] = 255
+    match text.open(window(), utf8, config(false), "invalid"):
+    case text.TextOpenResult.failed(text.TextFailure.invalid(text.TextDiagnostic.invalid_utf8)):
+        return 0
+    case _:
+        return 19

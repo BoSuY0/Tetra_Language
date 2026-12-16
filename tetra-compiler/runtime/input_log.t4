@@ -1,0 +1,124 @@
+// Opt-in source dependency tracking for a forked compiler. Record the
+// descriptor identity and exact bytes the parser sees, before any in-memory
+// change. The parent's cache can detect changes without trusting mtimes.
+module runtime.input_log
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.digest as sha
+import runtime.stream as stream
+
+var enabled: Bool
+var journal_fd: Int
+var location: [4096]u8
+var prefix: [32]u8
+var text: [1048576]u8
+var offsets: [4110]Int
+var edits: [5]Int
+var used: Int
+var count: Int
+var files: Int
+var requested: Int
+var applied: Int
+
+pub func active() -> Bool:
+    return enabled
+
+pub func begin() -> Int:
+    enabled = true
+    return 0
+
+pub func journal(fd: Int) -> Int:
+    journal_fd = fd
+    return begin()
+
+func digits(at: Int, n: Int) -> Int:
+    var i = at
+    if n >= 10:
+        i = digits(at, n / 10)
+    prefix[i] = (48 + n % 10) as u8
+    return i + 1
+
+pub func descriptor(fd: Int) -> *const u8:
+    let base = "/proc/self/fd/"
+    var i = 0
+    while i < base.len:
+        prefix[i] = base[i]
+        i += 1
+    prefix[digits(i, fd)] = 0u8
+    unsafe:
+        return prefix.ptr as *const u8
+
+pub func resolve(fd: Int) -> wire.View
+uses io:
+    unsafe:
+        let n = linux.syscall3(89u64, descriptor(fd) as u64, location.ptr as u64, 4096u64) as Int
+        if n <= 0 || n >= 4096 || location[0] != 47:
+            stream.fail("cannot resolve compiler input")
+        return wire.View(data: location.ptr as *const u8, len: n)
+
+func store(s: wire.View) -> Int
+uses io:
+    if used > 1048576 - s.len || count >= 4109:
+        return stream.fail("compiler input log capacity exceeded")
+    var i = 0
+    while i < s.len:
+        text[used] = wire.view_byte(s, i) as u8
+        used += 1
+        i += 1
+    count += 1
+    offsets[count] = used
+    return count - 1
+
+pub func value(index: Int) -> wire.View:
+    unsafe:
+        let start = offsets[index]
+        let p = __method.offset(text.ptr as *const u8, start as isize)
+        return wire.View(data: p, len: offsets[index + 1] - start)
+
+pub func change(file: wire.View, id: Int) -> Int
+uses io:
+    if files >= 5 || id < 0 || id > 4:
+        return stream.fail("invalid source change")
+    edits[files] = 1 << id
+    requested |= edits[files]
+    files += 1
+    return store(file)
+
+pub func complete() -> Bool:
+    return applied == requested
+
+pub func first() -> Int:
+    return files
+
+pub func end() -> Int:
+    return count
+
+func same(a: wire.View, b: wire.View) -> Bool:
+    if a.len != b.len:
+        return false
+    var i = 0
+    while i < a.len:
+        if wire.view_byte(a, i) != wire.view_byte(b, i):
+            return false
+        i += 1
+    return true
+
+pub func observe(fd: Int, source: wire.View) -> Int
+uses io:
+    let name = resolve(fd)
+    store(name)
+    store(sha.hex(source))
+    if journal_fd > 0:
+        // A path cannot contain NUL. Digests are exactly 64 ASCII bytes.
+        stream.write(journal_fd, value(count - 2))
+        stream.write(journal_fd, wire.text_view("\x00"))
+        stream.write(journal_fd, value(count - 1))
+    var mask = 0
+    var i = 0
+    while i < files:
+        if same(name, value(i)):
+            mask |= edits[i]
+        i += 1
+    applied |= mask
+    return mask

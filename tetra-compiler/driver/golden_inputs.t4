@@ -1,0 +1,207 @@
+// The identity and all four artifacts travel together. Never reopen a path
+// after verifying its digest: the published files must be the same snapshots.
+module driver.golden_inputs
+
+import driver.build_manifest as attestation
+import driver.content as content
+import driver.document as data
+import driver.flags as flags
+import driver.origins as origins
+import driver.paths as paths
+import driver.scene_data as scene
+import driver.spelling as str
+import driver.structured as doc
+import driver.surface_packet as packet
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.files as files
+import runtime.host as host
+
+pub struct Capture:
+    pub name: Int
+    pub target: Int
+    pub frame: wire.View
+    pub raw: wire.View
+    pub pixels: wire.View
+    pub digest: Int
+    pub proof: Int
+    pub manifest: Int
+    pub approval: Int
+
+pub func identity(id: Int) -> Int
+uses io:
+    let s = str.text(id)
+    if s.len == 0 || s.len > 160 || wire.view_byte(s, 0) == 47 || str.is(id, "."):
+        return host.fail("invalid golden identity")
+    var i: Int = 0
+    var last: Int = 0
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        let alpha = c >= 97 && c <= 122 || c >= 65 && c <= 90
+        if !(alpha || c >= 48 && c <= 57 || c == 46 && last != 46 ||
+           c == 95 || c == 58 || c == 64 || c == 47 || c == 45):
+            return host.fail("invalid golden identity")
+        last = c
+        i += 1
+    return id
+
+func checksum(doc0: borrow data.Document, key: borrow String) -> Bool
+uses io:
+    return origins.hexadecimal(doc.required(doc0, 0, key), 64)
+
+func at(doc0: borrow data.Document, frame: wire.View, key: borrow String, i: Int) -> Bool
+uses io:
+    return data.integer(doc0, 0, key) == packet.word(frame, i)
+
+func extent(frame: wire.View, i: Int) -> i64
+uses io:
+    let metric = packet.word(frame, i) as i64
+    return (metric * (packet.word(frame, 9) as i64) + 4095i64) / 4096i64
+
+func verify(c: borrow Capture) -> Int
+uses io:
+    scene.decode(c.frame)
+    packet.verify_host(c.frame, c.raw)
+    let width = extent(c.frame, 7)
+    let height = extent(c.frame, 8)
+    if width > 16777216i64 || height > 16777216i64 ||
+       width * height * 4i64 != c.pixels.len as i64:
+        return host.fail("presented frame byte length does not match packet metrics")
+    var p = doc.parse(c.proof)
+    defer:
+        data.close(p)
+    if doc.members(p, 0) != 12 ||
+       !str.is(doc.required(p, 0, "schema"), "tetra.surface.provenance.v2") ||
+       data.token(p, data.field(p, 0, "pass")).kind != codec.TRUE ||
+       data.token(p, data.field(p, 0, "host_hashes_match")).kind != codec.TRUE ||
+       !checksum(p, "source_sha256") || !checksum(p, "binary_sha256") ||
+       !checksum(p, "dependency_manifest_sha256") || !checksum(p, "runtime_trace_sha256") ||
+       !at(p, c.frame, "window_id", 5) || !at(p, c.frame, "generation", 6) ||
+       doc.required(p, 0, "scene_sha256") != packet.scene_hash(c.frame, c.raw) ||
+       doc.required(p, 0, "display_list_sha256") != packet.display_hash(c.raw) ||
+       doc.required(p, 0, "frame_sha256") != packet.checked(c.raw, 2, c.digest):
+        return host.fail("provenance does not bind canonical visual artifacts")
+    return 0
+
+func artifact(key: borrow String, name: borrow String, bytes: wire.View, hash: Int) -> Int
+uses io:
+    json.key(key)
+    json.object()
+    json.field("path", name)
+    doc.property("sha256", hash)
+    json.number("size", bytes.len)
+    return json.close()
+
+func manifest(c: borrow Capture) -> Int
+uses io:
+    let head = attestation.head(0)
+    if head == 0:
+        return host.fail("golden capture requires an exact Git HEAD")
+    bin.rewind(0)
+    json.object()
+    json.field("schema", "tetra.surface2.golden-capture.v1")
+    json.field("operation", "capture")
+    doc.property("git_head", head)
+    doc.property("case_id", c.name)
+    doc.property("target", c.target)
+    json.number("window_id", packet.word(c.frame, 5))
+    json.number("generation", packet.word(c.frame, 6))
+    json.number("width_26_6", packet.word(c.frame, 7))
+    json.number("height_26_6", packet.word(c.frame, 8))
+    json.number("scale_26_6", packet.word(c.frame, 9))
+    artifact("frame_packet", "frame.packet", c.frame, content.hash(c.frame))
+    artifact("host_packet", "host.packet", c.raw, content.hash(c.raw))
+    artifact("frame", "frame.bin", c.pixels, c.digest)
+    artifact("provenance", "provenance.json", str.text(c.proof), content.hash(str.text(c.proof)))
+    json.close()
+    return str.capture(0)
+
+func bound(
+    d: borrow data.Document, key: borrow String, file: borrow String,
+    bytes: wire.View, hash: Int
+) -> Bool
+uses io:
+    let i = data.field(d, 0, key)
+    return doc.members(d, i) == 3 && str.is(doc.required(d, i, "path"), file) &&
+        doc.required(d, i, "sha256") == hash && data.integer(d, i, "size") == bytes.len
+
+func check_manifest(c: inout Capture) -> Int
+uses io:
+    var d = doc.parse(c.manifest)
+    defer:
+        data.close(d)
+    c.name = doc.required(d, 0, "case_id")
+    c.target = doc.required(d, 0, "target")
+    let proof = str.text(c.proof)
+    if doc.members(d, 0) != 14 ||
+       !str.is(doc.required(d, 0, "schema"), "tetra.surface2.golden-capture.v1") ||
+       !str.is(doc.required(d, 0, "operation"), "capture") ||
+       !origins.hexadecimal(doc.required(d, 0, "git_head"), 40) ||
+       !at(d, c.frame, "window_id", 5) || !at(d, c.frame, "generation", 6) ||
+       !at(d, c.frame, "width_26_6", 7) || !at(d, c.frame, "height_26_6", 8) ||
+       !at(d, c.frame, "scale_26_6", 9) ||
+       !bound(d, "frame_packet", "frame.packet", c.frame, content.hash(c.frame)) ||
+       !bound(d, "host_packet", "host.packet", c.raw, content.hash(c.raw)) ||
+       !bound(d, "frame", "frame.bin", c.pixels, c.digest) ||
+       !bound(d, "provenance", "provenance.json", proof, content.hash(proof)):
+        return host.fail("capture manifest identity or artifact mismatch")
+    return 0
+
+func read(fd: Int, name: borrow String) -> Int
+uses io:
+    let file = files.open(fd, wire.text_view(name), 2048)
+    if file < 0 || files.kind(file) != 8:
+        return host.fail("expected a regular golden document")
+    let n = host.read_document(file)
+    return str.intern(host.view(0, n))
+
+func bytes(fd: Int, flag: borrow String, file: borrow String, buf: inout wire.Buffer) -> wire.View
+uses io:
+    var name = wire.text_view(file)
+    if fd == -100:
+        name = str.text(flags.path(flag))
+    let n = files.read(fd, name, buf)
+    if n <= 0:
+        host.fail("missing or oversized golden input")
+    return wire.view(buf, 0, n)
+
+pub func load(
+    root: Int, approved: Bool, a: inout wire.Buffer, b: inout wire.Buffer, rgba: inout wire.Buffer
+) -> Capture
+uses io:
+    var fd: Int = -100
+    if root != 0:
+        fd = files.directory(-100, str.text(root), false)
+        if fd < 0:
+            host.fail("missing golden bundle directory")
+    let frame = bytes(fd, "frame-packet", "frame.packet", a)
+    let raw = bytes(fd, "host-packet", "host.packet", b)
+    let pixels = bytes(fd, "frame", "frame.bin", rgba)
+    var proof: Int = 0
+    var captured: Int = 0
+    var approval: Int = 0
+    if root == 0:
+        proof = paths.read(flags.path("provenance"))
+    else:
+        proof = read(fd, "provenance.json")
+        captured = read(fd, "capture.json")
+        if approved:
+            approval = read(fd, "approval.json")
+        linux.close(fd as i64)
+    var c = Capture(name: 0, target: 0, frame: frame, raw: raw, pixels: pixels,
+        digest: content.hash(pixels), proof: proof, manifest: captured, approval: approval)
+    verify(c)
+    if root == 0:
+        c.name = flags.value("case")
+        c.target = flags.value("target")
+        c.manifest = manifest(c)
+    else:
+        check_manifest(c)
+    identity(c.name)
+    if !str.is(c.target, "headless") && !str.is(c.target, "linux-x64") &&
+       !str.is(c.target, "wasm32-web"):
+        host.fail("invalid golden target")
+    return c

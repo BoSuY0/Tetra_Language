@@ -1,0 +1,110 @@
+// The file hash protects transport. The v4 function digest independently
+// binds the semantic claims used by a client and by the physical linker.
+module link.interface_claims
+
+import driver.document as doc
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import link.image as bin
+import runtime.digest as sha
+import runtime.host as host
+import sema.physical as physical
+
+pub func header(unit: wire.View) -> Int:
+    bin.raw("{\"schema\":\"tetra.interface.function-contracts.v6\",\"module\":\"")
+    bin.append(unit)
+    bin.raw("\",\"release_abi\":\"tetra.release-abi.v1\",")
+    bin.raw("\"owner_token_abi\":\"tetra.owner-token-abi.v1\",\"memory_call_abi\":\"")
+    physical.memory_abi()
+    bin.raw("\",\"actor_relations_abi\":\"")
+    bin.raw("2f6799bd477f351a531f97122f9869141313a87db690dd0ed9e73e201cf7aee4")
+    bin.raw("\",\"actor_relations_source_api\":\"")
+    bin.raw("0fd516062ea487887cfbf2e5482d90b27158c43478272b373cc4b391edb09bb9")
+    bin.raw("\",\"actor_system_message_schema\":\"tetra.actor.system-message-schema.v1\",")
+    return bin.raw("\"release_descriptor_pool\":")
+
+pub func prefix(actual: wire.View, expected: wire.View) -> Bool:
+    if actual.len < expected.len:
+        return false
+    return doc.compare(wire.View(data: actual.data, len: expected.len), expected) == 0
+
+pub func logical(digest: wire.View) -> Int
+uses io:
+    let start = bin.pos()
+    bin.raw("{\"namespace\":\"tetra.call-abi.logical-digest.v3\",\"value\":{")
+    bin.raw("\"schema\":\"tetra.call-abi.logical.v3\",\"function_contract_digest\":\"sha256:")
+    bin.append(digest)
+    bin.raw("\",\"memory_call_abi_contract\":\"")
+    physical.memory_abi()
+    bin.raw("\",\"requires_mem_domain\":true}}")
+    let result = sha.hex(bin.tail(start))
+    bin.rewind(start)
+    bin.raw(",\"logical_call_abi_digest\":\"sha256:")
+    bin.append(result)
+    return bin.byte0(34)
+
+func field(tree: borrow doc.Document, claim: Int, name: borrow String, key: borrow String) -> Int
+uses io:
+    let index = doc.field(tree, claim, name)
+    if index < 0:
+        return host.fail("missing or duplicate T4I semantic field")
+    bin.byte0(34)
+    bin.raw(key)
+    bin.pair(34, 58)
+    bin.append(doc.bytes(tree, index))
+    return bin.byte0(44)
+
+func extra(tree: borrow doc.Document, claim: Int, name: borrow String, empty: borrow String) -> Int
+uses io:
+    let index = doc.field(tree, claim, name)
+    if index == -1:
+        return bin.raw(empty)
+    if index < 0:
+        return host.fail("duplicate T4I lifecycle claim")
+    return bin.append(doc.bytes(tree, index))
+
+// V6 omits absent optional fields and uses snake case on the wire. The
+// signed preimage requires every field in order, with the Go schema names.
+pub func authenticate(tree: borrow doc.Document, entry: Int, hash: Int) -> Int
+uses io:
+    let claim = doc.field(tree, entry, "contract")
+    let first = bin.pos()
+    bin.byte0(123)
+    field(tree, claim, "schema", "Schema")
+    field(tree, claim, "name", "Name")
+    field(tree, claim, "generic", "Generic")
+    field(tree, claim, "generic_arity", "GenericArity")
+    field(tree, claim, "public", "Public")
+    field(tree, claim, "params", "Params")
+    field(tree, claim, "result", "Result")
+    field(tree, claim, "throws", "Throws")
+    field(tree, claim, "async", "Async")
+    field(tree, claim, "effects", "Effects")
+    field(tree, claim, "policy", "Policy")
+    field(tree, claim, "touches_mutable_globals", "TouchesMutableGlobals")
+    bin.raw("\"ActorTask\":")
+    extra(tree, claim, "actor_task", "null")
+    bin.byte0(44)
+    field(tree, claim, "privacy", "Privacy")
+    bin.raw("\"ReleaseLifecycleUnsupported\":")
+    extra(tree, claim, "release_lifecycle_unsupported", "\"\"")
+    bin.raw(",\"InoutSliceOwnerSummary\":")
+    extra(tree, claim, "inout_slice_owner_summary", "null")
+    bin.byte0(125)
+    let expected = sha.hex(bin.tail(first))
+    let digest = host.view(hash, 64)
+    if doc.compare(expected, digest) != 0:
+        return host.fail("T4I function contract digest mismatch")
+    bin.rewind(first)
+    let memory = doc.field(tree, entry, "requires_mem_domain")
+    let kind = doc.token(tree, memory).kind
+    let abi = doc.field(tree, entry, "logical_call_abi_digest")
+    if kind == json.TRUE:
+        logical(digest)
+        let offset = first + ",\"logical_call_abi_digest\":".len
+        if abi < 0 || doc.compare(bin.tail(offset), doc.bytes(tree, abi)) != 0:
+            return host.fail("T4I logical call ABI mismatch")
+        bin.rewind(first)
+    else if kind != json.FALSE || abi != -1:
+        return host.fail("invalid T4I memory domain")
+    return hash

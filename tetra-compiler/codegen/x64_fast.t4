@@ -1,0 +1,811 @@
+// Fuse scalar stack operations only within a single basic block. Inputs
+// are immutable until consumed and no skipped instruction is a jump target.
+module codegen.x64_fast
+
+import codegen.x86_test as compare
+import codegen.abi as abi
+import codegen.profile as profile
+import frontend.lexer as lex
+import ir.code as ir
+import link.image as bin
+import link.fixups as links
+import opt.linear as linear
+import opt.scalar_leaf as leaf
+import opt.stack as stack
+import runtime.host as host
+import sema.symbols as sym
+
+// Short displacements preserve the signed frame offset and the width
+// of the operation. RBP always requires a displacement, even at zero.
+pub func frame(op: Int, modrm: Int, offset: Int) -> Int:
+    if offset >= -128 && offset <= 127 && host.optimize():
+        return bin.triple(op, modrm - 0x40, offset)
+    bin.pair(op, modrm)
+    return bin.word(offset)
+
+pub func transfer(restore: Bool, pc: Int) -> Int:
+    var op = 0x89
+    if restore:
+        op = 0x8b
+    var reg = 0
+    while reg < linear.PINNED && linear.home(reg) != 0:
+        if linear.preserve(reg, pc):
+            bin.byte0(0x4c)
+            frame(op, 0x85 + reg * 8, linear.home(reg))
+        reg += 1
+    return reg
+
+pub func load(offset: Int) -> Int:
+    let reg = linear.register(offset)
+    if reg >= 0:
+        return bin.triple(0x4c, 0x89, 0xc0 + reg * 8)
+    bin.byte0(0x48)
+    return frame(0x8b, 0x85, offset)
+
+pub func save(offset: Int) -> Int:
+    let reg = linear.register(offset)
+    if reg >= 0:
+        return bin.triple(0x49, 0x89, 0xc0 + reg)
+    bin.byte0(0x48)
+    return frame(0x89, 0x85, offset)
+
+pub func immediate(op: Int, value: Int) -> Int:
+    let short = value >= -128 && value <= 127
+    if op == 8:
+        if short:
+            return bin.triple(0x6b, 0xc0, value)
+        bin.pair(0x69, 0xc0)
+    else:
+        if short:
+            return bin.triple(0x83, 0xc0 + op * 8, value)
+        bin.byte0(5 + op * 8)
+    return bin.word(value)
+
+func available(pc: Int) -> Bool:
+    return pc < ir.pc() && !stack.targeted(pc)
+
+// The scalar and stack paths must agree on the descriptor format and trap.
+// An unsigned comparison also rejects negative indices. RAX holds the view.
+pub func guard(ty: Int, check: Bool, bounds: Int) -> Int:
+    if check:
+        bin.triple(0x48, 0x3b, 0x48)
+        if host.kernel():
+            bin.triple(0xf8, 0x72, 2)
+            bin.pair(0xf, 0xb)
+        else:
+            bin.triple(0xf8, 0xf, 0x83)
+            links.relative(bounds)
+    if ty != 3:
+        return bin.triple(0x48, 0x8b, 0)
+    return 0
+
+func right_value(pc: Int) -> Int:
+    let x = ir.arg(pc)
+    if ir.op(pc) == ir.LOCAL:
+        let reg = linear.register(x)
+        if reg >= 0:
+            return bin.triple(0x4c, 0x89, 0xc1 + reg * 8)
+        bin.byte0(0x48)
+        return frame(0x8b, 0x8d, x)
+    if ir.op(pc) == ir.WIDE && ir.aux(pc) != 0:
+        bin.pair(0x48, 0xb9)
+        bin.word(x)
+        return bin.word(ir.aux(pc))
+    if ir.op(pc) == ir.IMM && x < 0:
+        bin.triple(0x48, 0xc7, 0xc1)
+    else:
+        bin.byte0(0xb9)
+    return bin.word(x)
+
+// The low three bits of a register number and REX.R/B describe the two
+// operands independently. A negative destination means the accumulator.
+pub func alu(right: Int, op: Int, wide: Bool, dest: Int) -> Int:
+    var prefix = 0x40
+    if wide:
+        prefix += 8
+    if ir.op(right) == ir.IMM || ir.op(right) == ir.WIDE && (!wide ||
+       ir.aux(right) == (ir.arg(right) >> 31)):
+        let value = ir.arg(right)
+        if dest < 0:
+            if wide:
+                bin.byte0(prefix)
+            return immediate(op, value)
+        var imm = 0x81
+        var bits = op * 8 + dest
+        if op == 8:
+            imm = 0x69
+            bits = dest * 9
+            prefix += 4
+        bin.byte0(prefix + 1)
+        if value >= -128 && value <= 127:
+            return bin.triple(imm + 2, 0xc0 + bits, value)
+        bin.pair(imm, 0xc0 + bits)
+        return bin.word(value)
+    var source = 1
+    if ir.op(right) == ir.LOCAL:
+        source = linear.register(ir.arg(right))
+        if source >= 0:
+            prefix += 1
+    else:
+        right_value(right)
+    var fields = 0
+    if dest >= 0:
+        fields = dest * 8
+        prefix += 4
+    if prefix != 0x40:
+        bin.byte0(prefix)
+    var code = 3 + op * 8
+    if op == 8:
+        bin.byte0(0xf)
+        code = 0xaf
+    if source >= 0:
+        return bin.pair(code, 0xc0 + fields + source)
+    return frame(code, 0x85 + fields, ir.arg(right))
+
+// A short-circuit expression can join at a boolean test through a jump.
+// The comparison already has the flags. Keep the join for other predecessors.
+func test_at(pos: Int) -> Int:
+    if !available(pos):
+        return 0
+    var pc = pos
+    if ir.op(pos) == ir.JUMP && !host.profiling():
+        pc = ir.arg(pos)
+        if pc < pos || pc >= ir.pc():
+            return 0
+    if ir.op(pc) == ir.TRUE || ir.op(pc) == ir.FALSE:
+        return pc
+    return 0
+
+// Bypass a boolean literal consumed by a short-circuit join. If the
+// next guard tests the very same operands, this edge also determines
+// its outcome. No writes or conversions may intervene.
+func destination(pc: Int, op: Int, cc: Int) -> Int:
+    var to = ir.arg(pc)
+    if to + 1 < ir.pc() && ir.op(to) == ir.IMM &&
+       (ir.op(to + 1) == ir.FALSE || ir.op(to + 1) == ir.TRUE):
+        if (ir.arg(to) != 0) == (ir.op(to + 1) == ir.TRUE):
+            return ir.arg(to + 1)
+        return to + 2
+    if to < ir.pc() && ir.op(to) == ir.JUMP:
+        to = ir.arg(to)
+    if to + 3 >= ir.pc() || ir.op(op) != ir.BINARY || ir.op(op - 2) != ir.LOCAL ||
+       ir.op(to) != ir.LOCAL || ir.arg(to) != ir.arg(op - 2) ||
+       ir.op(to + 1) != ir.op(op - 1) || ir.arg(to + 1) != ir.arg(op - 1) ||
+       ir.aux(to + 1) != ir.aux(op - 1) || ir.op(to + 2) != ir.BINARY ||
+       ir.aux(to + 2) != ir.aux(op) || ir.op(to + 3) != ir.FALSE:
+        return to
+    var next = compare.condition(ir.arg(to + 2))
+    if ir.aux(op) == 8:
+        next = compare.unsigned(next)
+    if next == cc:
+        return to + 4
+    if next == (cc ^ 1):
+        return ir.arg(to + 3)
+    return to
+
+func branch(op: Int) -> Int
+uses io:
+    let pc = test_at(op + 1)
+    var cc = 0x9c
+    if ir.op(op) != ir.LESS:
+        cc = compare.condition(ir.arg(op))
+        if ir.aux(op) == 8:
+            cc = compare.unsigned(cc)
+    if ir.op(pc) == ir.FALSE:
+        cc = cc ^ 1
+    if host.profiling():
+        profile.branch(pc, cc - 0x10)
+    else:
+        bin.pair(0xf, cc - 0x10)
+        links.fix(destination(pc, op, cc))
+    if pc != op + 1:
+        bin.byte0(0xe9)
+        links.fix(pc + 1)
+    return op + 2
+
+func combine(rhs: Int) -> Int:
+    if !available(rhs + 1):
+        return -1
+    let tag = ir.op(rhs)
+    if tag != ir.IMM && tag != ir.WIDE && (tag != ir.LOCAL || ir.aux(rhs) < 0):
+        return -1
+    let op = ir.op(rhs + 1)
+    let x = ir.arg(rhs + 1)
+    if op == ir.INDEX && (x == 3 || x == 11 || x == 13 || x == 14):
+        return 12
+    if op == ir.ROTATE && tag != ir.LOCAL && leaf.machine_int(x):
+        return 11
+    if op == ir.LESS && test_at(rhs + 2) != 0:
+        return 7
+    if op != ir.BINARY || sym.floating(ir.aux(rhs + 1)):
+        return -1
+    if compare.condition(x) != 0 && test_at(rhs + 2) != 0:
+        return 7
+    if !leaf.machine_int(ir.aux(rhs + 1)):
+        return -1
+    if tag != ir.LOCAL:
+        if lex.eq(x, "<<"):
+            return 9
+        if lex.eq(x, ">>"):
+            return 10
+        if lex.eq(x, "/") && (tag == ir.IMM || ir.aux(rhs) == 0):
+            let n = ir.arg(rhs)
+            if n > 0 && (n & (n - 1)) == 0:
+                return 13
+    return leaf.operation(x)
+
+func shift(right: Int, ty: Int, op: Int) -> Int:
+    var amount = ir.arg(right)
+    var bits = 4
+    if op == 11:
+        bits = ir.aux(right + 1)
+    else if op != 9:
+        bits = 5
+        if ty != 8:
+            bits = 7
+        if op == 13:
+            // Signed division rounds toward zero. Add the bias only for
+            // negative dividends before shifting the full-width value.
+            if ty != 8:
+                bin.pair(0x48, 0x99)
+                bin.pair(0x81, 0xe2)
+                bin.word(amount - 1)
+                bin.triple(0x48, 1, 0xd0)
+            var n = amount
+            amount = 0
+            while n > 1:
+                n = n >> 1
+                amount += 1
+    if op != 11 || ty == 5 || ty == 8:
+        bin.byte0(0x48)
+    return bin.triple(0xc1, 0xc0 + bits * 8, amount)
+
+pub func at(right: Int, bounds: Int) -> Int:
+    right_value(right)
+    return element(right + 1, bounds)
+
+func element(site: Int, bounds: Int) -> Int:
+    let ty = ir.arg(site)
+    guard(ty, ir.aux(site) >= 0, bounds)
+    if ty == 11:
+        bin.triple(0x48, 0x63, 4)
+        return bin.byte0(0x88)
+    if ty == 13:
+        bin.triple(0x48, 0x8b, 4)
+        return bin.byte0(0xc8)
+    bin.triple(0xf, 0xb6, 4)
+    return bin.byte0(8)
+
+pub func descriptor(pc: Int, deref: Bool) -> Int:
+    if !deref:
+        return load(ir.arg(pc))
+    let cached = linear.cached(pc)
+    if cached == 2:
+        return bin.triple(0x48, 0x89, 0xf0)
+    load(ir.arg(pc))
+    bin.triple(0x48, 0x8b, 0)
+    if cached == 1:
+        return bin.triple(0x48, 0x89, 0xc6)
+    return 0
+
+pub func store_index(ty: Int) -> Int:
+    if ty == 13:
+        bin.triple(0x48, 0x89, 0x14)
+        return bin.byte0(0xc8)
+    if ty == 11:
+        return bin.triple(0x89, 0x14, 0x88)
+    return bin.triple(0x88, 0x14, 8)
+
+func scalar_local(pc: Int) -> Bool:
+    return available(pc) && ir.op(pc) == ir.LOCAL && ir.aux(pc) >= 0
+
+// Fold a plain element store, including an element supplied by a
+// second view. Read that view and test its bounds before testing the
+// destination. The delayed destination index is an unmodified local.
+func write_at(first: Int, index: Int, bounds: Int) -> Int:
+    if !scalar_local(index) || !scalar_local(index + 1) || !available(index + 2):
+        return first
+    let value = index + 1
+    var end = value + 1
+    var source = 0
+    if ir.op(end) != ir.PUT:
+        if ir.op(end) == ir.DEREF:
+            end += 1
+        if !scalar_local(end) || combine(end) != 12:
+            return first
+        source = end
+        end += 2
+        if !available(end) || ir.op(end) != ir.PUT:
+            return first
+    let ty = ir.arg(end)
+    if ty != 11 && ty != 13 && ty != 14:
+        return first
+    descriptor(first, index == first + 2)
+    if source != 0 && ir.aux(end) < 0 && ty == ir.arg(source + 1) &&
+       ir.arg(first) == ir.arg(value) && source - value == index - first:
+        // Both accesses use the same descriptor. The store has its
+        // own proof, so only the source may need a length check.
+        right_value(source)
+        guard(ty, ir.aux(source + 1) >= 0, bounds)
+        if ty == 11:
+            bin.triple(0x8b, 0x14, 0x88)
+        else if ty == 13:
+            bin.triple(0x48, 0x8b, 0x14)
+            bin.byte0(0xc8)
+        else:
+            bin.triple(0xf, 0xb6, 0x14)
+            bin.byte0(8)
+        right_value(index)
+        store_index(ty)
+        return end + 1
+    if source == 0:
+        let reg = linear.register(ir.arg(value))
+        if reg >= 0:
+            bin.triple(0x4c, 0x89, 0xc2 + reg * 8)
+        else:
+            bin.byte0(0x48)
+            frame(0x8b, 0x95, ir.arg(value))
+    else:
+        bin.triple(0x48, 0x89, 0xc7)
+        descriptor(value, source == value + 2)
+        at(source, bounds)
+        bin.triple(0x48, 0x89, 0xc2)
+        bin.triple(0x48, 0x89, 0xf8)
+    right_value(index)
+    guard(ty, ir.aux(end) >= 0, bounds)
+    store_index(ty)
+    return end + 1
+
+// Shift counts use the low six bits. A cast to i32/u32 leaves them
+// unchanged, even for negative shift counts and shifts above 31.
+func by_local(pc: Int) -> Int:
+    if !scalar_local(pc) || !available(pc + 1):
+        return 0
+    var op = pc + 1
+    if ir.op(op) == ir.CAST && (ir.arg(op) == 6 || ir.arg(op) == 1) &&
+       !sym.floating(ir.aux(op)) && available(op + 1):
+        op += 1
+    if ir.op(op) != ir.BINARY || !leaf.machine_int(ir.aux(op)):
+        return 0
+    if lex.eq(ir.arg(op), "<<") || lex.eq(ir.arg(op), ">>"):
+        return op
+    return 0
+
+func amount(pc: Int, op: Int) -> Int:
+    right_value(pc)
+    let ty = ir.aux(op)
+    var bits = 0xe0
+    if lex.eq(ir.arg(op), ">>"):
+        bits = 0xf8
+        if ty == 8:
+            bits = 0xe8
+    bin.triple(0x48, 0xd3, bits)
+    return abi.normalize(ty)
+
+// Load a proved element into its final register. The source descriptor,
+// index and element are all live at the load. Indexing r12 uses REX.X.
+func fetch(first: Int, index: Int) -> Int:
+    if ir.aux(first + 2) >= 0 || !available(first + 3) || ir.op(first + 3) != ir.SAVE:
+        return first
+    let dst = linear.register(ir.arg(first + 3))
+    let view = linear.register(ir.arg(first))
+    if view < 0 || dst < 0 || index < 0:
+        return first
+    let ty = ir.arg(first + 2)
+    if ty == 3:
+        load(ir.arg(first))
+    else:
+        bin.pair(0x49, 0x8b)
+        if view == 4:
+            bin.pair(4, 0x24)
+        else if view == 5:
+            bin.pair(0x45, 0)
+        else:
+            bin.byte0(view)
+    if ty == 11:
+        bin.triple(0x4e, 0x63, 4 + dst * 8)
+        bin.byte0(0x80 + index * 8)
+    else if ty == 13:
+        bin.triple(0x4e, 0x8b, 4 + dst * 8)
+        bin.byte0(0xc0 + index * 8)
+    else:
+        bin.triple(0x46, 0xf, 0xb6)
+        bin.pair(4 + dst * 8, index * 8)
+    return first + 4
+
+// An immediate rotate may feed a second operation, but never overwrite
+// a right operand that must still be read in its original form.
+func rotate(first: Int, reg: Int) -> Int:
+    let ty = ir.arg(first + 2)
+    if ty != 8 && ty != 5:
+        return first
+    let next = first + 3
+    var dest = next
+    var second = -1
+    if scalar_local(next) && ir.arg(next) != ir.arg(first):
+        second = combine(next)
+        if second < 0 || second > 6 || ir.aux(next + 1) != ty:
+            return first
+        dest += 2
+    if !available(dest) || ir.op(dest) != ir.SAVE || ir.arg(dest) != ir.arg(first):
+        return first
+    bin.triple(0x49, 0xc1, 0xc0 + reg + ir.aux(first + 2) * 8)
+    bin.byte0(ir.arg(first + 1))
+    if second >= 0:
+        alu(next, second, true, reg)
+    return dest + 1
+
+// A read, arithmetic operation and write to the same unaliased local
+// need no stack slot or scratch register. Preserve i32 sign extension.
+func direct(first: Int, reg: Int, op: Int) -> Int
+uses io:
+    let ty = ir.aux(first + 2)
+    if op == 11:
+        return rotate(first, reg)
+    if op == 12 && ir.op(first + 1) == ir.LOCAL:
+        return fetch(first, linear.register(ir.arg(first + 1)))
+    if op == 7:
+        alu(first + 1, op, true, reg)
+        return branch(first + 2)
+    if op > 8 || !available(first + 3) || ir.op(first + 3) != ir.SAVE ||
+       ir.arg(first + 3) != ir.arg(first):
+        return first
+    alu(first + 1, op, ty == 5 || ty == 8, reg)
+    if ty == 1:
+        bin.triple(0x4d, 0x63, 0xc0 + reg * 9)
+    return first + 4
+
+// Emit only self-contained register updates. These have neither
+// branches nor relocations, so a loop can repeat the encoded bytes.
+pub func update(first: Int) -> Int
+uses io:
+    if !scalar_local(first) || !available(first + 1):
+        return first
+    let reg = linear.register(ir.arg(first))
+    let op = combine(first + 1)
+    if reg < 0 || op < 0 || op == 7 || op > 8 && op != 11:
+        return first
+    return direct(first, reg, op)
+
+// A signed or unsigned 32-bit reinterpretation on the right does not
+// change the low word used by a 32-bit arithmetic operation.
+func cast_right(pc: Int) -> Int:
+    if ir.op(pc) != ir.LOCAL || ir.aux(pc) < 0 || !available(pc + 1) ||
+       ir.op(pc + 1) != ir.CAST || sym.floating(ir.aux(pc + 1)) ||
+       !available(pc + 2) || ir.op(pc + 2) != ir.BINARY:
+        return -1
+    let ty = ir.arg(pc + 1)
+    if (ty == 1 || ty == 6) && ty == ir.aux(pc + 2):
+        return leaf.operation(ir.arg(pc + 2))
+    return -1
+
+// Consume the single argument from RAX. A SAVE and immediate reload of
+// the same private temporary are an identity. Nested shifts need RDX
+// only until the merge; the caller's pinned registers remain untouched.
+func expand(call: Int) -> Int:
+    var i = sym.value(ir.arg(call)) + 2
+    while ir.op(i) != ir.RET:
+        if ir.op(i) == ir.SAVE:
+            i += 2
+            continue
+        let merge = ir.op(i) == ir.LOCAL
+        if merge:
+            bin.triple(0x48, 0x89, 0xc2)
+            i += 1
+        let op = leaf.group(i)
+        let ty = ir.aux(i + 1)
+        if op >= 9:
+            shift(i, ty, op)
+        else:
+            alu(i, op, ty == 5 || ty == 8, -1)
+        i += 2
+        if merge:
+            bin.triple(0x48, 1 + leaf.operation(ir.arg(i)) * 8, 0xd0)
+            i += 1
+        if ty == 1:
+            bin.pair(0x48, 0x98)
+        if ty == 6 && op >= 9:
+            bin.pair(0x89, 0xc0)
+    return i
+
+// Form a wrapping 32-bit sum without disturbing the source. The
+// source is in the high bank. R12 always needs an explicit SIB byte.
+func offset32(src: Int, dst: Int, high: Bool, group: Int, immediate_value: Int) -> Int:
+    var value = immediate_value
+    if group == 5:
+        value = -value
+    var modrm = 0x40 + dst * 8 + src
+    if value < -128 || value > 127:
+        modrm += 0x40
+    var prefix = 0x41
+    if high:
+        prefix = 0x45
+    bin.triple(prefix, 0x8d, modrm)
+    if src == 4:
+        bin.byte0(0x24)
+    if modrm < 128:
+        return bin.byte0(value)
+    return bin.word(value)
+
+// Preserve i32 wrapping before sign-extending an offset index. A
+// negative or wrapped result still goes through the original guard.
+func indexed(first: Int, index: Int, bounds: Int) -> Int:
+    if !scalar_local(index) || !available(index + 1) || ir.op(index + 1) != ir.IMM ||
+       !available(index + 2) || ir.op(index + 2) != ir.BINARY || ir.aux(index + 2) != 1 ||
+       !available(index + 3) || ir.op(index + 3) != ir.INDEX:
+        return first
+    let ty = ir.arg(index + 3)
+    let group = leaf.operation(ir.arg(index + 2))
+    if ty != 3 && ty != 11 && ty != 13 && ty != 14 || group != 0 && group != 5:
+        return first
+    descriptor(first, index == first + 2)
+    let value = ir.arg(index + 1)
+    let reg = linear.register(ir.arg(index))
+    if reg >= 0:
+        offset32(reg, 1, false, group, value)
+    else:
+        right_value(index)
+        if value >= -128 && value <= 127:
+            bin.triple(0x83, 0xc1 + group * 8, value)
+        else:
+            bin.pair(0x81, 0xc1 + group * 8)
+            bin.word(value)
+    bin.triple(0x48, 0x63, 0xc9)
+    element(index + 3, bounds)
+    return index + 4
+
+// A completed right subtree can consume the previous stack value
+// directly. Preserve the operand order for subtraction.
+func merge(pc: Int) -> Bool:
+    let ty = ir.aux(pc)
+    if !leaf.machine_int(ty):
+        return false
+    let op = leaf.operation(ir.arg(pc))
+    if op < 0:
+        return false
+    if op == 5:
+        bin.triple(0x48, 0x89, 0xc1)
+        bin.byte0(0x58)
+    else:
+        bin.byte0(0x59)
+    if ty == 5 || ty == 8:
+        bin.byte0(0x48)
+    if op == 8:
+        bin.triple(0xf, 0xaf, 0xc1)
+    else:
+        bin.pair(1 + op * 8, 0xc8)
+    if ty == 1:
+        bin.pair(0x48, 0x98)
+    return true
+
+// Keep a straight-line scalar expression in RAX until it must reach the
+// operand stack. In particular, never jump past a guard or a join point.
+func chain(first: Int, bounds: Int) -> Int
+uses io:
+    var pos = first + 1
+    if available(pos):
+        var index = pos
+        if ir.op(pos) == ir.DEREF:
+            index += 1
+        let written = write_at(first, index, bounds)
+        if written > first:
+            return written
+        let offset = indexed(first, index, bounds)
+        if offset > first:
+            pos = offset
+    while available(pos):
+        let tag = ir.op(pos)
+        if tag == ir.BINARY && pos > first + 1 && merge(pos):
+            pos += 1
+            continue
+        if tag == ir.INDEX && pos > first + 1:
+            let item = ir.arg(pos)
+            if item == 3 || item == 11 || item == 13 || item == 14:
+                bin.triple(0x48, 0x89, 0xc1)
+                bin.byte0(0x58)
+                element(pos, bounds)
+                pos += 1
+                continue
+        if tag == ir.CALL && leaf.matches(pos):
+            if pos == first + 1:
+                load(ir.arg(first))
+            expand(pos)
+            pos += 1
+            continue
+        if tag == ir.SAVE && pos > first + 1:
+            save(ir.arg(pos))
+            return pos + 1
+        let cast = tag == ir.CAST && !sym.floating(ir.arg(pos)) && !sym.floating(ir.aux(pos))
+        if cast || tag == ir.DEREF || tag == ir.LENGTH:
+            if tag == ir.DEREF && pos == first + 1:
+                descriptor(first, true)
+                pos += 1
+                continue
+            if pos == first + 1:
+                load(ir.arg(first))
+            if cast:
+                abi.normalize(ir.arg(pos))
+            else if tag == ir.LENGTH:
+                bin.triple(0x48, 0x8b, 0x40)
+                bin.byte0(0xf8)
+            else:
+                bin.triple(0x48, 0x8b, 0)
+            pos += 1
+            continue
+        let op = combine(pos)
+        if op < 0:
+            let variable = by_local(pos)
+            if variable != 0:
+                if pos == first + 1:
+                    load(ir.arg(first))
+                amount(pos, variable)
+                pos = variable + 1
+                continue
+            let arithmetic = cast_right(pos)
+            if arithmetic < 0:
+                break
+            if pos == first + 1:
+                load(ir.arg(first))
+            alu(pos, arithmetic, false, -1)
+            if ir.arg(pos + 1) == 1:
+                bin.pair(0x48, 0x98)
+            pos += 3
+            continue
+        if pos == first + 1:
+            let reg = linear.register(ir.arg(first))
+            if reg >= 0:
+                let end = direct(first, reg, op)
+                if end > first:
+                    return end
+            load(ir.arg(first))
+        var ty = ir.aux(pos + 1)
+        if op == 7:
+            alu(pos, 7, true, -1)
+            return branch(pos + 1)
+        if op == 12:
+            at(pos, bounds)
+        else:
+            if op == 11:
+                ty = ir.arg(pos + 1)
+            if op > 8:
+                shift(pos, ty, op)
+            else:
+                alu(pos, op, ty == 5 || ty == 8, -1)
+            if ty == 1:
+                bin.pair(0x48, 0x98)
+            else if ty == 6 && op > 8 && op != 11:
+                bin.pair(0x89, 0xc0)
+        pos += 2
+    if pos == first + 1:
+        return first
+    bin.byte0(0x50)
+    return pos
+
+// Truncate then add a constant in a single 32-bit LEA. Address
+// arithmetic uses the same low bits as a wrapping i32/u32 operation.
+func displacement(pc: Int) -> Bool:
+    if !available(pc + 1) || ir.op(pc + 1) != ir.CAST || sym.floating(ir.aux(pc + 1)) ||
+       !available(pc + 2) || ir.op(pc + 2) != ir.IMM && ir.op(pc + 2) != ir.WIDE ||
+       !available(pc + 3) || ir.op(pc + 3) != ir.BINARY ||
+       !available(pc + 4) || ir.op(pc + 4) != ir.SAVE:
+        return false
+    let ty = ir.arg(pc + 1)
+    if ty != ir.aux(pc + 3) || ty != 6 && ty != 1:
+        return false
+    let op = leaf.operation(ir.arg(pc + 3))
+    let src = linear.register(ir.arg(pc))
+    let dst = linear.register(ir.arg(pc + 4))
+    if src < 0 || dst < 0 || op != 0 && op != 5:
+        return false
+    offset32(src, dst, true, op, ir.arg(pc + 2))
+    if ty == 1:
+        bin.triple(0x4d, 0x63, 0xc0 + dst * 9)
+    return true
+
+// Initialize a register from a single operand, without a round trip
+// through the expression stack. IMM is signed; WIDE has an explicit
+// high word even when its low word would be negative as an Int.
+func initialize(pc: Int, tag: Int) -> Bool:
+    if !available(pc + 1) || ir.op(pc + 1) != ir.SAVE:
+        return false
+    let dst = linear.register(ir.arg(pc + 1))
+    if dst < 0:
+        return false
+    let value = ir.arg(pc)
+    if tag == ir.LOCAL && ir.aux(pc) >= 0:
+        let source = linear.register(value)
+        if source < 0:
+            bin.byte0(0x4c)
+            frame(0x8b, 0x85 + dst * 8, value)
+        else if source != dst:
+            bin.triple(0x4d, 0x89, 0xc0 + source * 8 + dst)
+        return true
+    if tag != ir.IMM && tag != ir.WIDE:
+        return false
+    if tag == ir.WIDE && ir.aux(pc) != 0:
+        bin.pair(0x49, 0xb8 + dst)
+        bin.word(value)
+        bin.word(ir.aux(pc))
+    else if value == 0:
+        bin.triple(0x45, 0x31, 0xc0 + dst * 9)
+    else:
+        if tag == ir.IMM && value < 0:
+            bin.triple(0x49, 0xc7, 0xc0 + dst)
+        else:
+            bin.pair(0x41, 0xb8 + dst)
+        bin.word(value)
+    return true
+
+pub func fuse(first: Int, bounds: Int) -> Int
+uses io:
+    let tag = ir.op(first)
+    if linear.home(0) != 0 && initialize(first, tag):
+        return first + 2
+    if tag == ir.CALL && leaf.matches(first):
+        bin.byte0(0x58)
+        expand(first)
+        if available(first + 1) && ir.op(first + 1) == ir.SAVE:
+            save(ir.arg(first + 1))
+            return first + 2
+        bin.byte0(0x50)
+        return first + 1
+    if tag == ir.LOCAL && ir.aux(first) >= 0 && host.level_three() && host.target_id() == 1:
+        if displacement(first):
+            return first + 5
+        let end = chain(first, bounds)
+        if end > first:
+            return end
+    var op = first
+    if tag == ir.LOCAL || tag == ir.IMM:
+        if !available(first + 1):
+            return first
+        op += 1
+        if tag == ir.LOCAL && (ir.op(op) == ir.IMM || ir.op(op) == ir.LOCAL):
+            if !available(op + 1):
+                return first
+            op += 1
+    if ir.op(op) != ir.LESS && ir.op(op) != ir.BINARY:
+        return first
+    let ty = ir.aux(op)
+    if sym.floating(ty):
+        return first
+    var condition = 0
+    if ir.op(op) == ir.LESS:
+        condition = 0x9c
+    else:
+        condition = compare.condition(ir.arg(op))
+    let next = op + 1
+    if condition != 0:
+        if !available(next) || ir.op(next) != ir.FALSE && ir.op(next) != ir.TRUE:
+            return first
+        if ty == 8:
+            condition = compare.unsigned(condition)
+        if ir.op(next) == ir.FALSE:
+            condition = condition ^ 1
+        if op == first:
+            bin.pair(0x59, 0x58)
+            bin.triple(0x48, 0x39, 0xc8)
+        else:
+            if op - first == 2:
+                load(ir.arg(first))
+            else:
+                bin.byte0(0x58)
+            alu(op - 1, 7, true, -1)
+        profile.branch(next, condition - 0x10)
+        return next + 1
+    if ty != 1 || op == first || ir.op(op - 1) != ir.IMM:
+        return first
+    let group = leaf.operation(ir.arg(op))
+    if group < 0:
+        return first
+    if op - first == 2:
+        load(ir.arg(first))
+    else:
+        bin.byte0(0x58)
+    immediate(group, ir.arg(op - 1))
+    bin.pair(0x48, 0x98)
+    if available(next) && ir.op(next) == ir.SAVE:
+        save(ir.arg(next))
+        return next + 1
+    bin.byte0(0x50)
+    return next

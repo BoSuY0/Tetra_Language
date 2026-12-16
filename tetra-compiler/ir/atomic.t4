@@ -1,0 +1,161 @@
+// Atomic IR encodes the operation in the low nibble and the value type above.
+// Full ordering also implements the weaker orders. Reject invalid combinations
+// before lowering, including release loads and acquire stores.
+module ir.atomic
+
+import frontend.lexer as lex
+import link.image as bin
+import runtime.diagnostic as diagnostic
+import runtime.host as host
+import runtime.targets as targets
+
+pub const LOAD: Int = 1
+pub const CAS: Int = 2
+pub const SWAP: Int = 3
+pub const ADD: Int = 4
+pub const STORE: Int = 5
+pub const SUB: Int = 6
+pub const AND: Int = 7
+pub const OR: Int = 8
+pub const XOR: Int = 9
+pub const FENCE: Int = 10
+pub const WEAK: Int = 11
+
+pub func value_type(code: Int) -> Int:
+    if code < 16:
+        return 1
+    return code >> 4
+
+pub func width(ty: Int) -> Int:
+    if ty == 4:
+        return 1
+    if ty == 7:
+        return 2
+    if ty == 5 || ty == 19 && !host.word32():
+        return 8
+    return 4
+
+func last(t: Int, at: Int, name: borrow String) -> Bool:
+    return lex.end(t) - lex.begin(t) == at + name.len && lex.part(t, at, name)
+
+func ordered(op: Int, order: Int) -> Bool:
+    if order < 1 || order > 5:
+        return false
+    if op == LOAD:
+        return order != 3 && order != 4
+    if op == STORE:
+        return order != 2 && order != 4
+    return op >= CAS && op <= WEAK
+
+pub func valid(id: Int, op: Int, size: Int, align: Int, order: Int) -> Bool:
+    if !ordered(op, order):
+        return false
+    if op == FENCE:
+        return true
+    if size != 1 && size != 2 && size != 4 && size != 8:
+        return false
+    return size * 8 <= targets.atomic_bits(id) && align >= size && align % size == 0
+
+func ordering(t: Int, i: Int) -> Int:
+    if last(t, i, "relaxed"):
+        return 1
+    if last(t, i, "acquire"):
+        return 2
+    if last(t, i, "release"):
+        return 3
+    if last(t, i, "acq_rel"):
+        return 4
+    if last(t, i, "seq_cst"):
+        return 5
+    return 0
+
+func invalid(t: Int, start: Int, end: Int, message: borrow String) -> Int
+uses io:
+    let offset = bin.pos()
+    bin.raw(message)
+    bin.byte0(39)
+    bin.append(host.view(start, end - start))
+    bin.byte0(39)
+    return lex.detail(t, "invalid atomic operation: ", bin.tail(offset))
+
+func signature(t: Int, at: Int, op: Int) -> Int
+uses io:
+    var i = at
+    var ty = 1
+    if op != FENCE:
+        if lex.part(t, i, "u8_"):
+            ty = 4
+            i += 3
+        else:
+            if lex.part(t, i, "u16_"):
+                ty = 7
+            else if lex.part(t, i, "i64_"):
+                ty = 5
+            else if lex.part(t, i, "ptr_"):
+                ty = 19
+            else if !lex.part(t, i, "i32_"):
+                return 0
+            i += 4
+    let order = ordering(t, i)
+    let start = lex.begin(t) + i
+    if order == 0:
+        return invalid(t, start, lex.end(t), "unsupported atomic memory order ")
+    if !ordered(op, order):
+        let mark = bin.pos()
+        if op == LOAD:
+            bin.raw("atomic load")
+        else:
+            bin.raw("atomic store")
+        bin.raw(" does not support memory order ")
+        bin.append(host.view(start, lex.end(t) - start))
+        return lex.detail(t, "invalid atomic operation: ", bin.tail(mark))
+    // Standalone i386 additionally implements 64-bit operations by
+    // CMPXCHG8B. A portable object must honor the baseline target model.
+    let n = width(ty)
+    if host.object() && !valid(host.target_id(), op, n, n, order):
+        diagnostic.mark(3003)
+        let width_mark = bin.pos()
+        bin.raw(host.triple())
+        bin.raw(" atomic ")
+        bin.append(host.view(lex.begin(t) + 7, at - 8))
+        bin.raw(" (")
+        bin.number(n * 8)
+        bin.raw("-bit): unsupported atomic width ")
+        bin.number(n * 8)
+        bin.raw(" bits")
+        return lex.detail(t, "", bin.tail(width_mark))
+    if op == WEAK:
+        return ty << 4 | CAS
+    return ty << 4 | op
+
+pub func decode(t: Int) -> Int
+uses io:
+    if !lex.prefix(t, "atomic_"):
+        return 0
+    if lex.part(t, 7, "load_"):
+        return signature(t, 12, LOAD)
+    if lex.part(t, 7, "compare_exchange_weak_"):
+        return signature(t, 29, WEAK)
+    if lex.part(t, 7, "compare_exchange_"):
+        return signature(t, 24, CAS)
+    if lex.part(t, 7, "exchange_"):
+        return signature(t, 16, SWAP)
+    if lex.part(t, 7, "fetch_add_"):
+        return signature(t, 17, ADD)
+    if lex.part(t, 7, "store_"):
+        return signature(t, 13, STORE)
+    if lex.part(t, 7, "fetch_sub_"):
+        return signature(t, 17, SUB)
+    if lex.part(t, 7, "fetch_and_"):
+        return signature(t, 17, AND)
+    if lex.part(t, 7, "fetch_or_"):
+        return signature(t, 16, OR)
+    if lex.part(t, 7, "fetch_xor_"):
+        return signature(t, 17, XOR)
+    if lex.part(t, 7, "fence_"):
+        return signature(t, 13, FENCE)
+    let start = lex.begin(t) + 7
+    var end = start
+    while end < lex.end(t) && host.byte_at(end) != 95:
+        end += 1
+    return invalid(t, start, end, "unsupported atomic operation ")

@@ -1,0 +1,201 @@
+// Execute the already verified file, then bind the running image by
+// device, inode, path, and SHA-256 before accepting the first sample.
+module driver.target_process
+
+import driver.action_channel as actions
+import driver.build_record as record
+import driver.content as content
+import driver.environment as env
+import driver.flags as flags
+import driver.measure_spec as spec
+import driver.paths as paths
+import driver.release_package as pkg
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.column as col
+import runtime.files as files
+import runtime.host as host
+import runtime.process as process
+
+var vector: [4200]Int
+var length: Int
+var active: ptr
+var result: [32]Int
+var usage: [36]Int
+
+pub func reserve() -> Int
+uses io:
+    active = col.shared(1)
+    return 0
+
+func arg(id: Int) -> Int
+uses io:
+    if length >= 2100:
+        return host.fail("measurement argument vector too long")
+    unsafe:
+        let base = vector.ptr as *mut u64
+        let slot = base.offset(length as isize)
+        if id == 0:
+            slot.write(0u64)
+        else:
+            let s = str.terminated(id)
+            slot.write(s.data as u64)
+    length += 1
+    return length
+
+func variable(name: borrow String, value: Int) -> Int
+uses io:
+    if value == 0:
+        return 0
+    return arg(str.join(str.literal(name), "=", value))
+
+func copy(name: borrow String) -> Int
+uses io:
+    return variable(name, env.value(name))
+
+func environment(w: borrow spec.Work, ready: Int) -> Int
+uses io:
+    // Do not forward inherited sampler control variables to the target.
+    copy("PATH")
+    copy("DISPLAY")
+    copy("WAYLAND_DISPLAY")
+    copy("XDG_RUNTIME_DIR")
+    copy("XDG_CACHE_HOME")
+    copy("XDG_CONFIG_HOME")
+    copy("XDG_DATA_HOME")
+    copy("HOME")
+    copy("TMPDIR")
+    copy("LANG")
+    copy("LC_ALL")
+    copy("XAUTHORITY")
+    if ready != 0 || spec.interactive(w):
+        variable("TETRA_SURFACE2_ACTION_TRACE_SHA256", w.trace)
+        variable("TETRA_SURFACE2_WORKLOAD_ID", w.id)
+        if ready != 0:
+            variable("TETRA_SURFACE2_ACTION_ACK_PATH", ready)
+        else:
+            arg(str.literal("TETRA_SURFACE2_ACTION_COMMAND_FD=3"))
+            arg(str.literal("TETRA_SURFACE2_ACTION_RECEIPT_FD=4"))
+    return arg(0)
+
+func execute(file: Int, exe: Int, w: borrow spec.Work, ready: Int) -> Int
+uses io:
+    if linux.syscall2(109u64, 0u64, 0u64) != 0i64:
+        return host.fail("cannot create measurement process group")
+    let fd = process.copy(file)
+    let null0 = files.open(-100, wire.text_view("/dev/null"), 2)
+    if null0 < 0:
+        return host.fail("cannot isolate target I/O")
+    let high = process.copy(null0)
+    process.redirect(high, 0)
+    process.redirect(high, 1)
+    process.redirect(high, 2)
+    if spec.interactive(w):
+        actions.connect()
+    length = 0
+    arg(exe)
+    var i: Int = 0
+    while i < flags.size():
+        arg(flags.at(i))
+        i += 1
+    let start = arg(0)
+    environment(w, ready)
+    let empty = "\x00"
+    unsafe:
+        let argv = vector.ptr as *const u64
+        let vars = argv.offset(start as isize)
+        linux.syscall5(322u64, fd as u64, empty.ptr as u64, argv as u64, vars as u64, 4096u64)
+    return host.fail("cannot execute measured image")
+
+pub func signal(group: Int, code: Int) -> i64
+uses io:
+    if group <= 1:
+        return -1i64
+    return linux.syscall2(62u64, (0i64 - group as i64) as u64, code as u64)
+
+pub func cleanup() -> Int
+uses io:
+    let group = col.read(active, 0)
+    if group > 1 && linux.syscall1(121u64, group as u64) == group as i64:
+        signal(group, 9)
+    active = col.release(active)
+    return 0
+
+func bind(pid: Int, fd: Int, exe: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("/proc/")
+    bin.number(pid)
+    bin.raw("/exe")
+    let link = str.capture(at)
+    let name = str.terminated(link)
+    let live = linux.openat(-100i64, name.data, 524288u64, 0u32) as Int
+    if live < 0 || !files.same(fd, live) || pkg.resolve(link) != exe:
+        return host.fail("cannot bind measured executable identity")
+    let actual = content.consume(live)
+    linux.close(live as i64)
+    return record.verify(paths.leaf(exe), actual.hash, actual.bytes)
+
+pub func launch(fd: Int, exe: Int, w: borrow spec.Work, ready: Int) -> Int
+uses io:
+    if spec.interactive(w):
+        actions.open()
+    let reader = process.pipe()
+    let writer = process.other()
+    let pid = process.fork()
+    if pid == 0:
+        // Keep the synchronization pipe open through descriptor remapping.
+        process.copy(writer)
+        return execute(fd, exe, w, ready)
+    linux.close(writer as i64)
+    if spec.interactive(w):
+        actions.detach()
+    // EOF signals execveat (CLOEXEC) or a failed child. Verify both
+    // process group ownership and executable identity before proceeding.
+    unsafe:
+        let byte = result.ptr as *mut u8
+        var rc = linux.read(reader as i64, byte, 1usize)
+        while rc == -4i64:
+            rc = linux.read(reader as i64, byte, 1usize)
+        if rc != 0i64:
+            return host.fail("cannot synchronize measured process")
+    linux.close(reader as i64)
+    if linux.syscall1(121u64, pid as u64) != pid as i64:
+        return host.fail("missing isolated process group")
+    col.write(active, 0, pid)
+    bind(pid, fd, exe)
+    linux.close(fd as i64)
+    return pid
+
+// WNOWAIT keeps the PID reserved until the group has been drained.
+pub func ended(pid: Int) -> Bool
+uses io:
+    unsafe:
+        let info = result.ptr as *mut i32
+        result[4] = 0
+        let rc = linux.syscall5(247u64, 1u64, pid as u64, info as u64, 0x1000005u64, 0u64)
+        if rc == -4i64:
+            return false
+        if rc != 0i64:
+            host.fail("cannot observe measured process")
+        return result[4] == pid
+
+pub func reap(pid: Int) -> Int
+uses io:
+    signal(pid, 9)
+    col.write(active, 0, 0)
+    unsafe:
+        let dst = result.ptr as *mut i32
+        let stats = usage.ptr as *mut i32
+        var rc = linux.syscall4(61u64, pid as u64, dst as u64, 0u64, stats as u64)
+        while rc == -4i64:
+            rc = linux.syscall4(61u64, pid as u64, dst as u64, 0u64, stats as u64)
+        if rc != pid as i64:
+            return host.fail("cannot collect measured process")
+    return result[0]
+
+pub func peak() -> i64:
+    let kib = usage[8] as u32 as i64 | usage[9] as i64 << 32
+    return kib * 1024i64

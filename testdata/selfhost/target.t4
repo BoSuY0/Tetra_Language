@@ -1,0 +1,34 @@
+module target
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func label() -> String:
+    return "linux-x64\n"
+
+@cfg(target_os = "linux", target_arch = "arm64", target_abi = "aapcs64")
+func label() -> String:
+    return "linux-arm64\n"
+
+@cfg(target_os = "windows", target_arch = "x64", target_abi = "win64")
+func label() -> String:
+    return "windows-x64\n"
+
+@cfg(target_os = "macos", target_arch = "x64", target_abi = "sysv")
+func label() -> String:
+    return "macos-x64\n"
+
+@cfg(target_os = "macos", target_arch = "arm64", target_abi = "aapcs64")
+func label() -> String:
+    return "macos-arm64\n"
+
+@cfg(target_os = "web", target_arch = "wasm32", target_abi = "web")
+func label() -> String:
+    return "wasm32-web\n"
+
+@cfg(target_os = "wasi", target_arch = "wasm32", target_abi = "wasi")
+func label() -> String:
+    return "wasm32-wasi\n"
+
+func main() -> Int
+uses io:
+    print(label())
+    return 0

@@ -1,0 +1,196 @@
+native islands_hello 0 normal
+    examples/cli/memory/islands/islands_hello.tetra
+native islands_i32 55 normal
+    examples/cli/memory/islands/islands_i32.tetra
+native islands_overflow 70 normal
+    examples/cli/memory/islands/islands_overflow.tetra
+native mmio_smoke 123 normal
+    examples/cli/memory/raw/mmio_smoke.tetra
+native cap_mem_smoke 77 normal
+    examples/cli/memory/raw/cap_mem_smoke.tetra
+native memset_smoke 88 normal
+    examples/cli/memory/raw/memset_smoke.tetra
+native actors_pingpong 0 normal
+    examples/actors/actors_pingpong.tetra
+native actor_sleep_pingpong 0 clock
+    examples/actors/actor_sleep_pingpong.tetra
+native flow_hello 0 normal
+    examples/cli/flow/flow_hello.tetra
+native flow_struct_smoke 42 normal
+    examples/cli/flow/flow_struct_smoke.tetra
+native flow_islands_smoke 0 normal
+    examples/cli/flow/flow_islands_smoke.tetra
+native flow_unsafe_cap_mem_smoke 42 normal
+    examples/cli/flow/flow_unsafe_cap_mem_smoke.tetra
+native ui_native_shell_smoke 0 normal
+    examples/apps/ui/ui_native_shell_smoke.tetra
+native bool_smoke 42 normal
+    examples/cli/smoke/scalars/bool_smoke.tetra
+native for_range_smoke 55 normal
+    examples/cli/smoke/control/for_range_smoke.tetra
+native for_collection_smoke 42 normal
+    examples/cli/smoke/control/for_collection_smoke.tetra
+native for_collection_u8_smoke 42 normal
+    examples/cli/smoke/control/for_collection_u8_smoke.tetra
+native loop_control_smoke 42 normal
+    examples/cli/smoke/control/loop_control_smoke.tetra
+native complex_control_flow_smoke 42 normal
+    examples/cli/smoke/control/complex_control_flow_smoke.tetra
+native unary_not_smoke 42 normal
+    examples/cli/smoke/scalars/unary_not_smoke.tetra
+native const_smoke 42 normal
+    examples/cli/smoke/scalars/const_smoke.tetra
+native const_bool_smoke 42 normal
+    examples/cli/smoke/scalars/const_bool_smoke.tetra
+native local_const_smoke 42 normal
+    examples/cli/smoke/scalars/local_const_smoke.tetra
+native compound_assignment_smoke 42 normal
+    examples/cli/smoke/scalars/compound_assignment_smoke.tetra
+native else_if_smoke 42 normal
+    examples/cli/smoke/control/else_if_smoke.tetra
+native enum_match_smoke 42 normal
+    examples/cli/smoke/types/enum_match_smoke.tetra
+native enum_exhaustive_match_smoke 42 normal
+    examples/cli/smoke/types/enum_exhaustive_match_smoke.tetra
+native effects_io_smoke 0 normal
+    examples/cli/effects/effects_io_smoke.tetra
+native effects_mem_smoke 17 normal
+    examples/cli/effects/effects_mem_smoke.tetra
+native effects_actors_smoke 0 normal
+    examples/cli/effects/effects_actors_smoke.tetra
+native optional_smoke 42 normal
+    examples/cli/smoke/types/optional_smoke.tetra
+native optional_match_smoke 42 normal
+    examples/cli/smoke/types/optional_match_smoke.tetra
+native optional_match_some_smoke 42 normal
+    examples/cli/smoke/types/optional_match_some_smoke.tetra
+native ownership_smoke 42 normal
+    examples/cli/memory/ownership/ownership_smoke.tetra
+native typed_errors_smoke 42 normal
+    examples/cli/smoke/errors/typed_errors_smoke.tetra
+native async_smoke 42 normal
+    examples/actors/async/async_smoke.tetra
+native task_smoke 42 normal
+    examples/actors/tasks/task_smoke.tetra
+native time_sleep_smoke 0 normal
+    examples/actors/async/time_sleep_smoke.tetra
+native task_sleep_deadline_smoke 0 clock
+    examples/actors/tasks/task_sleep_deadline_smoke.tetra
+native task_join_wait_smoke 5 clock
+    examples/actors/tasks/task_join_wait_smoke.tetra
+native task_group_cancel_smoke 1 clock
+    examples/actors/tasks/task_group_cancel_smoke.tetra
+native task_group_lifecycle_smoke 42 normal
+    examples/actors/tasks/task_group_lifecycle_smoke.tetra
+native deadline_aware_waits_smoke 0 clock
+    examples/actors/async/deadline_aware_waits_smoke.tetra
+native wait_composition_smoke 0 clock
+    examples/actors/async/wait_composition_smoke.tetra
+native core_math_smoke 42 normal
+    examples/cli/core/data/core_math_smoke.tetra
+native core_memory_smoke 42 normal
+    examples/cli/core/memory/core_memory_smoke.tetra
+native core_strings_smoke 42 normal
+    examples/cli/core/data/core_strings_smoke.tetra
+native core_slices_smoke 42 normal
+    examples/cli/core/data/core_slices_smoke.tetra
+native core_io_smoke 42 normal
+    examples/cli/core/platform/core_io_smoke.tetra
+native core_testing_smoke 42 normal
+    examples/cli/core/runtime/core_testing_smoke.tetra
+native core_collections_smoke 42 normal
+    examples/cli/core/data/core_collections_smoke.tetra
+native core_component_smoke 42 normal
+    examples/cli/core/surface/core_component_smoke.tetra
+native core_serialization_smoke 42 normal
+    examples/cli/core/data/core_serialization_smoke.tetra
+native core_filesystem_smoke 42 normal
+    examples/cli/core/platform/core_filesystem_smoke.tetra
+native core_networking_smoke 42 normal
+    examples/cli/core/platform/core_networking_smoke.tetra
+native core_async_smoke 42 normal
+    examples/actors/async/core_async_smoke.tetra
+native core_sync_smoke 42 normal
+    examples/cli/core/runtime/core_sync_smoke.tetra
+native core_time_smoke 42 normal
+    examples/cli/core/platform/core_time_smoke.tetra
+native core_crypto_smoke 42 normal
+    examples/cli/core/memory/core_crypto_smoke.tetra
+native core_capability_smoke 42 normal
+    examples/cli/core/memory/core_capability_smoke.tetra
+native extension_smoke 42 normal
+    examples/cli/smoke/language/extension_smoke.tetra
+native generic_smoke 42 normal
+    examples/cli/smoke/language/generic_smoke.tetra
+native protocol_impl_smoke 42 normal
+    examples/cli/smoke/language/protocol_impl_smoke.tetra
+native surface_counter 1 normal
+    examples/apps/surface/runtime/surface_counter.tetra
+native surface_text_input 42 normal
+    examples/apps/surface/runtime/surface_text_input.tetra
+native surface_migration_ui_web_smoke 26 normal
+    examples/apps/surface/migration/surface_migration_ui_web_smoke.tetra
+native surface_migration_ui_native_shell_smoke 27 normal
+    examples/apps/surface/migration/surface_migration_ui_native_shell_smoke.tetra
+native surface_migration_dogfood_web_ui 43 normal
+    examples/apps/surface/migration/surface_migration_dogfood_web_ui.tetra
+native dogfood_cli 0 normal
+    examples/cli/projects/dogfood_cli/src/main.tetra
+native dogfood_actor_task 0 normal
+    examples/cli/projects/dogfood_actor_task/src/main.tetra
+wasm-build-only legacy_hello 0 normal
+    examples/cli/smoke/basic/hello.tetra
+wasm-build-only effects_io_smoke 0 normal
+    examples/cli/effects/effects_io_smoke.tetra
+wasm-build-only ui_web_smoke 0 normal
+    examples/apps/ui/ui_web_smoke.tetra
+wasm-build-only core_slices_smoke 42 normal
+    examples/cli/core/data/core_slices_smoke.tetra
+wasm-build-only wasm_globals_smoke 0 normal
+    examples/apps/wasm/wasm_globals_smoke.tetra
+wasm-build-only surface_counter 1 normal
+    examples/apps/surface/runtime/surface_counter.tetra
+wasm-build-only surface_text_input 42 normal
+    examples/apps/surface/runtime/surface_text_input.tetra
+wasm-build-only wasm_multi_return_2_smoke 0 normal
+    examples/apps/wasm/wasm_multi_return_2_smoke.tetra
+wasm-build-only wasm_multi_return_3_smoke 0 normal
+    examples/apps/wasm/wasm_multi_return_3_smoke.tetra
+wasm-build-only wasm_multi_return_4_smoke 0 normal
+    examples/apps/wasm/wasm_multi_return_4_smoke.tetra
+wasm-build-only dogfood_wasi 0 normal
+    examples/cli/projects/dogfood_wasi/src/main.tetra
+wasm-build-only dogfood_web_ui 0 normal
+    examples/cli/projects/dogfood_web_ui/src/main.tetra
+wasm-build-only time_sleep_smoke 0 actors
+    examples/actors/async/time_sleep_smoke.tetra
+wasm-build-only task_smoke 42 actors
+    examples/actors/tasks/task_smoke.tetra
+wasm-build-only actors_pingpong 0 actors
+    examples/actors/actors_pingpong.tetra
+wasm-wasi-build-only legacy_hello 0 normal
+    examples/cli/smoke/basic/hello.tetra
+wasm-wasi-build-only effects_io_smoke 0 normal
+    examples/cli/effects/effects_io_smoke.tetra
+wasm-wasi-build-only ui_web_smoke 0 normal
+    examples/apps/ui/ui_web_smoke.tetra
+wasm-wasi-build-only core_slices_smoke 42 normal
+    examples/cli/core/data/core_slices_smoke.tetra
+wasm-wasi-build-only wasm_globals_smoke 0 normal
+    examples/apps/wasm/wasm_globals_smoke.tetra
+wasm-wasi-build-only wasm_multi_return_2_smoke 0 normal
+    examples/apps/wasm/wasm_multi_return_2_smoke.tetra
+wasm-wasi-build-only wasm_multi_return_3_smoke 0 normal
+    examples/apps/wasm/wasm_multi_return_3_smoke.tetra
+wasm-wasi-build-only wasm_multi_return_4_smoke 0 normal
+    examples/apps/wasm/wasm_multi_return_4_smoke.tetra
+wasm-wasi-build-only dogfood_wasi 0 normal
+    examples/cli/projects/dogfood_wasi/src/main.tetra
+wasm-wasi-build-only dogfood_web_ui 0 normal
+    examples/cli/projects/dogfood_web_ui/src/main.tetra
+wasm-wasi-build-only time_sleep_smoke 0 actors
+    examples/actors/async/time_sleep_smoke.tetra
+wasm-wasi-build-only task_smoke 42 actors
+    examples/actors/tasks/task_smoke.tetra
+wasm-wasi-build-only actors_pingpong 0 actors
+    examples/actors/actors_pingpong.tetra

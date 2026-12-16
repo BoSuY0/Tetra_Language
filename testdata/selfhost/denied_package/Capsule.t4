@@ -1,0 +1,11 @@
+manifest "tetra.capsule.v1"
+capsule DeniedPackage:
+    id "tetra://test/denied-package"
+    version "1.0.0"
+    entry "main.t4"
+    permission "io"
+    permission "link"
+    permission "surface"
+    allow:
+        ffi.allow("tetra://test/denied-package")
+    dependency "tetra://packages/tetra-surface" "0.1.0" "../../../packages/tetra-surface"

@@ -1,0 +1,215 @@
+// Target release contracts. The local execution probe is separate from the
+// published runtime, memory and UI evidence tiers (e.g. on an i386-capable host).
+module driver.capabilities
+
+import driver.spelling as str
+import link.image as bin
+import link.json as json
+import runtime.targets as targets
+
+func ui(status: borrow String, evidence: borrow String) -> Int:
+    json.field("ui_runtime_status", status)
+    return json.field("ui_runtime_evidence", evidence)
+
+pub func display(id: Int) -> Int:
+    if id == 1 || id == 2 || id == 6 || id == 7:
+        json.field("ui_runtime_contract", "tetra.ui.platform.v1")
+    if id == 1:
+        return ui("production",
+            "scripts/release/post_v0_4/ui-production-runtime-linux-x64-smoke.sh")
+    if id == 2:
+        return ui("production", "scripts/release/web-smoke.sh")
+    if id == 6 || id == 7:
+        json.field("ui_runtime_status", "requires_target_host_evidence")
+        json.key("ui_runtime_evidence")
+        let at = bin.pos()
+        bin.raw("scripts/release/full_platform/")
+        bin.raw(targets.system(id))
+        bin.raw("-ui-runtime-smoke.sh --evidence <")
+        bin.raw(targets.system(id))
+        bin.raw("-target-host-report>")
+        return json.quote(at)
+    if id == 12:
+        return ui("unsupported", "wasm32-wasi does not provide UI event dispatch runtime")
+    return ui("unsupported", "target does not provide production UI runtime")
+
+pub func layout(id: Int) -> Int:
+    let bits = targets.pointer_bits(id)
+    json.number("pointer_width_bits", bits)
+    json.number("register_width_bits", targets.register_bits(id))
+    json.number("native_int_width_bits", bits)
+    json.field("endian", "little")
+    json.number("stack_alignment_bytes", targets.stack_alignment(id))
+    let maximum = targets.atomic_bits(id)
+    json.number("max_atomic_width_bits", maximum)
+    // The target schema lists the three base widths even with a zero limit.
+    json.key("atomic_width_bits")
+    json.array()
+    var width: Int = 8
+    while width <= 32 || width <= maximum:
+        json.item()
+        bin.number(width)
+        width *= 2
+    json.close()
+    return json.number("atomic_pointer_width_bits", targets.atomic_pointer_bits(id))
+
+pub func runtime_tier(id: Int) -> Int:
+    if targets.bare(id):
+        json.field("runtime_status", "none")
+        json.field("stdlib_status", "none")
+    else if id == 1:
+        json.field("runtime_status", "production")
+        json.field("stdlib_status", "production")
+    else if id == 4 || id == 13:
+        json.field("runtime_status", "console")
+        json.field("stdlib_status", "portable scalar modules")
+    else if id == 14 || id == 15:
+        json.field("runtime_status", "partial_build_only")
+        json.field("stdlib_status", "partial_build_only")
+    else if id == 8:
+        json.field("runtime_status", "cross")
+    if id == 1 || id == 5:
+        json.field("ffi_status", "scalar_object_smokes_partial")
+    if id >= 14 && id <= 16:
+        json.field("ffi_status", "ilp32_scalar_object_smokes_partial")
+    return 0
+
+func memory(
+    run: borrow String, raw: borrow String, region: borrow String,
+    alignment: borrow String, claim: borrow String
+) -> Int:
+    json.field("memory_run", run)
+    json.field("memory_raw_diagnostics", raw)
+    json.field("memory_region_lowering", region)
+    json.field("memory_alignment_semantics", alignment)
+    return json.field("memory_claim_level", claim)
+
+pub func memory_tier(id: Int) -> Int:
+    json.field("memory_build", "yes")
+    json.field("memory_lower", "yes")
+    if id == 1:
+        return memory("yes", "yes", "yes/partial", "yes", "production/host_runtime")
+    if id == 6 || id == 7:
+        return memory("host-required", "host-required", "host-required",
+            "host-required", "build_lower_only unless run")
+    if id == 2 || id == 12:
+        if id == 2:
+            json.field("memory_run", "browser-smoke if available")
+        else:
+            json.field("memory_run", "runner-smoke if available")
+        json.field("memory_raw_diagnostics", "safe-only")
+        json.field("memory_region_lowering", "limited")
+        json.field("memory_alignment_semantics", "wasm rules")
+        return json.field("memory_claim_level", "artifact/runtime tiered")
+    if id == 4 || id == 13:
+        return memory("host-required", "partial", "none", "AAPCS64", "build_lower_only unless run")
+    if id == 14 || id == 15:
+        if id == 15:
+            return memory("no/host-dependent", "partial", "partial", "special", "build_lower_only")
+        return memory("no/host-dependent", "partial", "partial", "partial", "build_lower_only")
+    if id == 5:
+        return memory("no", "partial", "none", "yes", "build_lower_only")
+    if id == 3:
+        return memory("no", "partial", "none", "AAPCS64", "build_lower_only")
+    if id == 8:
+        return memory("no/host-dependent", "partial", "none", "partial", "build_lower_only")
+    return memory("no", "partial", "none", "partial", "build_lower_only")
+
+func item(name: borrow String) -> Int:
+    json.item()
+    return json.string(name)
+
+func artifact(id: Int, suffix: borrow String) -> Int:
+    json.item()
+    let at = bin.pos()
+    bin.raw(targets.name(id))
+    bin.raw(suffix)
+    return json.quote(at)
+
+pub func probe_command(id: Int) -> String:
+    if id == 14:
+        return "tetra test --diagnostics=json --target x86 --format=json <runner-smoke.tetra>"
+    if id == 15:
+        return "tetra test --diagnostics=json --target x32 --format=json <runner-smoke.tetra>"
+    return "tetra test --target x64 --format=json <runner-smoke.tetra>"
+
+pub func unavailable(id: Int) -> Int
+uses io:
+    let at = bin.pos()
+    if targets.bare(id):
+        bin.raw("requires a boot environment")
+    else if id == 14 || id == 15:
+        bin.raw("host linux/amd64 does not support Linux ")
+        if id == 14:
+            bin.raw("i386")
+        else:
+            bin.raw("x32 ABI")
+        bin.raw(" execution; no host fallback is allowed; probe command: ")
+        bin.raw(probe_command(id))
+    else if id == 2:
+        bin.raw("cannot run target wasm32-web: browser runner unavailable")
+    else if id == 12:
+        bin.raw("cannot run target wasm32-wasi: missing WASI runner")
+    else:
+        bin.raw(targets.name(id))
+        bin.raw(" cannot run on host linux/amd64")
+    return str.capture(at)
+
+func evidence(id: Int) -> Int:
+    json.field("runner_probe_command", probe_command(id))
+    json.field("release_gate", "scripts/release/post_v0_4/linux-native-targets-smoke.sh")
+    json.key("evidence_artifacts")
+    json.array()
+    item("targets.json")
+    artifact(id, "-abi.json")
+    artifact(id, "-atomic-stress.json")
+    artifact(id, "-fuzz.json")
+    artifact(id, "-runner.json")
+    item("linux-native-targets-brutal.json")
+    item("artifact-hashes.json")
+    return json.close()
+
+pub func syscalls(id: Int) -> Int:
+    if id != 1 && id != 4 && id != 14 && id != 15:
+        return 0
+    if id != 4:
+        evidence(id)
+    if id == 14:
+        json.field("syscall_instruction", "int 0x80")
+        json.field("syscall_numbering", "i386")
+    else if id == 4:
+        json.field("syscall_instruction", "svc")
+        json.field("syscall_numbering", "linux-aarch64")
+    else:
+        json.field("syscall_instruction", "syscall")
+        if id == 15:
+            json.field("syscall_numbering", "x32_syscall_bit")
+        else:
+            json.field("syscall_numbering", "x86_64")
+    json.key("syscall_arg_registers")
+    json.array()
+    if id == 4:
+        item("x0")
+        item("x1")
+        item("x2")
+        item("x3")
+        item("x4")
+        item("x5")
+    else if id == 14:
+        item("eax")
+        item("ebx")
+        item("ecx")
+        item("edx")
+        item("esi")
+        item("edi")
+        item("ebp")
+    else:
+        item("rax")
+        item("rdi")
+        item("rsi")
+        item("rdx")
+        item("r10")
+        item("r8")
+        item("r9")
+    json.close()
+    return json.field("syscall_error_range", "-4095..-1")

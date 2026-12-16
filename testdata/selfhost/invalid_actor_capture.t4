@@ -1,0 +1,19 @@
+module invalid_actor_capture
+
+var state: Int
+
+func read_state() -> Int:
+    return state
+
+func apply(callback: fn() -> Int) -> Int:
+    return callback()
+
+func worker() -> Int
+uses actors, runtime:
+    let pause = core.yield()
+    return apply(read_state) + pause
+
+func main() -> Int
+uses actors:
+    let spawned = core.spawn("worker")
+    return 0

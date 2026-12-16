@@ -1,0 +1,156 @@
+// Synchronous Linux x64 socket and epoll operations. Return the syscall result in eax.
+module codegen.descriptor
+
+import ir.descriptor as net
+import codegen.linux_call as linux_call
+import link.image as bin
+
+func system(number: Int) -> Int:
+    bin.byte0(0xb8)
+    linux_call.immediate(number)
+    return bin.pair(0xf, 5)
+
+func resolve(at: Int) -> Int:
+    return bin.patch(at, bin.pos() - at - 4)
+
+func reject(at: Int) -> Int:
+    bin.pair(0xeb, 5)
+    resolve(at)
+    bin.byte0(0xb8)
+    return bin.word(-1)
+
+func endpoint(number: Int) -> Int:
+    // sockaddr_in on the stack: AF_INET, big-endian port, loopback and eight zero bytes.
+    bin.pair(0x59, 0x5f)
+    bin.pair(0x81, 0xf9)
+    bin.word(65535)
+    bin.pair(0xf, 0x87)
+    let invalid = bin.word(0)
+    bin.triple(0x66, 0xc1, 0xc1)
+    bin.byte0(8)
+    bin.pair(0x6a, 0)
+    bin.pair(0x48, 0xb8)
+    bin.word(2)
+    bin.word(0x100007f)
+    bin.triple(0xc1, 0xe1, 16)
+    bin.triple(0x48, 0x9, 0xc8)
+    bin.byte0(0x50)
+    bin.triple(0x48, 0x89, 0xe6)
+    bin.byte0(0xba)
+    bin.word(16)
+    system(number)
+    bin.triple(0x48, 0x83, 0xc4)
+    bin.byte0(16)
+    return reject(invalid)
+
+func nonblocking() -> Int:
+    bin.byte0(0xbe)
+    bin.word(3)
+    bin.pair(0x31, 0xd2)
+    system(72)
+    bin.pair(0x85, 0xc0)
+    bin.pair(0xf, 0x88)
+    let failure = bin.word(0)
+    bin.byte0(0xd)
+    bin.word(2048)
+    bin.triple(0x89, 0xc2, 0xbe)
+    bin.word(4)
+    system(72)
+    return resolve(failure)
+
+func enable(level: Int, key: Int) -> Int:
+    bin.byte0(0xbe)
+    bin.word(level)
+    bin.byte0(0xba)
+    bin.word(key)
+    bin.pair(0x6a, 1)
+    bin.triple(0x49, 0x89, 0xe2)
+    bin.pair(0x41, 0xb8)
+    bin.word(4)
+    system(54)
+    return bin.byte0(0x59)
+
+func control(op: Int) -> Int:
+    // Linux x64 epoll_event is packed. The descriptor starts at byte four.
+    bin.pair(0x6a, 0)
+    bin.pair(0x6a, net.mask(op))
+    bin.triple(0x48, 0x89, 0x54)
+    bin.pair(0x24, 4)
+    bin.byte0(0xbe)
+    bin.word(net.action(op))
+    bin.triple(0x49, 0x89, 0xe2)
+    system(233)
+    return bin.pair(0x59, 0x59)
+
+func wait(into: Bool) -> Int:
+    bin.pair(0x41, 0x5a)
+    var short_event: Int = 0
+    if into:
+        bin.triple(0x41, 0x58, 0x5f)
+        bin.triple(0x49, 0x83, 0x78)
+        bin.triple(0xf8, 2, 0xf)
+        bin.byte0(0x82)
+        short_event = bin.word(0)
+        bin.triple(0x4d, 0x8b, 0)
+    else:
+        bin.byte0(0x5f)
+    bin.pair(0x6a, 0)
+    bin.pair(0x6a, 0)
+    bin.triple(0x48, 0x89, 0xe6)
+    bin.byte0(0xba)
+    bin.word(1)
+    system(232)
+    bin.pair(0x85, 0xc0)
+    bin.pair(0xf, 0x8e)
+    let no_event = bin.word(0)
+    bin.triple(0x8b, 0x54, 0x24)
+    bin.byte0(4)
+    if into:
+        bin.triple(0x41, 0x89, 0x10)
+        bin.triple(0x8b, 0x14, 0x24)
+        bin.triple(0x41, 0x89, 0x50)
+        bin.byte0(4)
+    else:
+        bin.pair(0x89, 0xd0)
+    resolve(no_event)
+    bin.pair(0x59, 0x59)
+    if into:
+        reject(short_event)
+    return 0
+
+pub func generate(op: Int) -> Int:
+    if op == net.SOCKET:
+        bin.byte0(0xbf)
+        bin.word(2)
+        bin.byte0(0xbe)
+        bin.word(1)
+        bin.pair(0x31, 0xd2)
+        return system(41)
+    if op == net.CREATE:
+        bin.pair(0x31, 0xff)
+        return system(291)
+    if op == net.CONNECT:
+        return endpoint(42)
+    if op == net.BIND:
+        return endpoint(49)
+    if op == net.WAIT || op == net.WAIT_INTO:
+        return wait(op == net.WAIT_INTO)
+    if op >= net.ADD_READ:
+        bin.pair(0x5a, 0x5f)
+        return control(op)
+    if op == net.LISTEN:
+        bin.pair(0x5e, 0x5f)
+        return system(50)
+    if op == net.ACCEPT:
+        bin.triple(0x41, 0x5a, 0x5f)
+        bin.pair(0x31, 0xf6)
+        bin.pair(0x31, 0xd2)
+        return system(288)
+    bin.byte0(0x5f)
+    if op == net.NONBLOCK:
+        return nonblocking()
+    if op == net.REUSEPORT:
+        return enable(1, 15)
+    if op == net.NODELAY:
+        return enable(6, 1)
+    return system(3)

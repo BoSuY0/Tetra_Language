@@ -1,0 +1,81 @@
+module scoped_jobs
+
+struct Input:
+    base: i64
+    step: Int
+
+struct Reply:
+    source: Input
+    answer: i64
+
+var archive: [2]Future<Reply>
+
+async func compute(input: Input, a: Int, b: Int, c: Int, d: Int, e: Int, delay: Int) -> Reply
+uses runtime:
+    let status = core.sleep_ms(delay)
+    let sum = a + b + c + d + e + status
+    return Reply(source: input, answer: input.base + (input.step * sum) as i64)
+
+async func fast() -> Int:
+    return 42
+
+func thread() -> Int
+uses mem:
+    return 123
+
+func through(ticket: Future<Reply>) -> Future<Reply>:
+    return ticket
+
+async func main() -> Int
+uses alloc, mem, tasks, runtime:
+    var input = Input(base: 4294967296i64, step: 3)
+    let scope = core.task_scope_open(-1)
+    let other = core.start_thread(scope, thread())
+    let slow = core.start_async(scope, compute(input, 1, 2, 3, 4, 5, 80))
+    input.step = 0
+    archive[0] = slow
+    let quick = core.start_async(scope, fast())
+    if core.select(slow, quick) != 1:
+        return 1
+    let pair = core.join_all(through(slow), quick)
+    match pair.0:
+    case FutureResult<Reply>.ready(row):
+        if row.answer != 4294967341i64 || row.source.step != 3:
+            return 2
+    case _:
+        return 3
+    match pair.1:
+    case FutureResult<Int>.ready(n):
+        if n != 42:
+            return 4
+    case _:
+        return 5
+    let reply = core.join_thread(scope, other)
+    if reply.error != 0 || reply.value != 123 || core.select(slow, quick) != 0:
+        return 6
+    if core.task_scope_close(scope) != 0:
+        return 7
+    let later = core.task_scope_open(core.deadline_ms(40))
+    archive[1] = core.start_async(later, compute(input, 1, 2, 3, 4, 5, 2000))
+    let stale = await archive[0]
+    match stale:
+    case FutureResult<Reply>.unavailable:
+        let timed = await archive[1]
+        match timed:
+        case FutureResult<Reply>.timed_out:
+            if core.task_scope_close(later) != 0:
+                return 8
+        case _:
+            return 9
+    case _:
+        return 10
+    let last = core.task_scope_open(-1)
+    let pending = core.start_async(last, compute(input, 1, 2, 3, 4, 5, 2000))
+    if core.task_scope_cancel(last) != 0:
+        return 11
+    let result = await through(pending)
+    match result:
+    case FutureResult<Reply>.canceled:
+        return core.task_scope_close(last)
+    case _:
+        return 12

@@ -335,7 +335,9 @@ func TestExactColdReusesCompilerOnlyInExactPlan(t *testing.T) {
 	}
 	exact := executionLegs(legs, true)
 	if len(exact) != 3 || exact[0].ID != legs[2].ID || exact[1].ID != legs[0].ID ||
-		exact[2].ID != legs[1].ID || len(exact[0].CommandLines) != 5 ||
+		exact[2].ID != legs[1].ID || len(exact[0].CommandLines) != 6 ||
+		!strings.Contains(exact[0].CommandLines[4], "<run-dir>/reference-tetra ./cli/cmd/tetra") ||
+		!strings.HasSuffix(exact[0].CommandLines[5], "bootstrap.sh --self-host -o <run-dir>/tetra") ||
 		len(exact[1].CommandLines) != 2 || !strings.Contains(exact[0].CommandLines[2], "mktemp") ||
 		!strings.Contains(exact[1].CommandLines[1], "install") || exact[1].WallSeconds != 6 {
 		t.Fatalf("exact plan did not reuse one fresh compiler: %+v", exact)

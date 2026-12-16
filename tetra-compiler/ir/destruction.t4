@@ -1,0 +1,201 @@
+// Resource slots carry a live pointer until moved or explicitly dropped.
+// At a control-flow join the null guard belongs to the executing path.
+module ir.destruction
+
+import frontend.lexer as lex
+import ir.cleanup as cleanup
+import ir.code as ir
+import ir.members as members
+import ir.slots as slots
+import ir.raw_owners as owners
+import sema.generic as gen
+import sema.places as places
+import sema.raw as raw
+import sema.symbols as sym
+import sema.views as views
+
+func invoke(id: Int, method: Int) -> Int
+uses io:
+    sym.require(sym.token(id), sym.effect(method))
+    sym.call_budget(method, sym.token(id))
+    ir.emit(ir.LOCAL, sym.value(id), 0)
+    ir.emit(ir.CALL, method, 1)
+    return ir.emit(ir.POP, 0, 0)
+
+pub func manage(id: Int) -> Int
+uses io:
+    let method = gen.destructor(sym.typ(id))
+    if method == 0:
+        return members.manage(id)
+    // A mutable record keeps a stable address across a move. Clearing
+    // that address would write the replacement through a null pointer.
+    if sym.kind(id) == 5:
+        places.protect(id, sym.reserve(8))
+        cleanup.arm(id, 1)
+    let first = ir.pc()
+    guarded(id, method)
+    cleanup.capture(first)
+    return id
+
+func guarded(id: Int, method: Int) -> Int
+uses io:
+    var live = places.guard_slot(id)
+    if live == 0:
+        live = sym.value(id)
+    ir.emit(ir.LOCAL, live, 0)
+    let skip = ir.emit(ir.FALSE, 0, 0)
+    invoke(id, method)
+    return ir.patch(skip, ir.pc())
+
+pub func parameters(id: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < sym.size(id):
+        let mode = sym.mode(id, i)
+        if mode == 0 || mode == 3:
+            manage(65537 + i)
+        i += 1
+    return id
+
+// Once a source is moved, a later argument can still throw before the
+// callee receives it. Keep its destructor pending until the call commits.
+pub func pending(t: Int, ty: Int) -> Int
+uses io:
+    if ty == raw.OWNER:
+        return owners.pending()
+    return temporary(t, ty, false)
+
+// A fresh record borrowed for one call is still the caller's. A named
+// binding already has a destructor in its declaring block.
+pub func temporary(t: Int, ty: Int, borrowed: Bool) -> Int
+uses io:
+    let method = gen.destructor(ty)
+    if method == 0:
+        return 0
+    sym.require(t, sym.effect(method))
+    sym.call_budget(method, t)
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    ir.emit(ir.LOCAL, slot, 0)
+    let first = ir.pc()
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.CALL, method, 1)
+    ir.emit(ir.POP, 0, 0)
+    if borrowed:
+        return cleanup.loan(first)
+    return cleanup.argument(first)
+
+func clear(id: Int, t: Int) -> Int
+uses io:
+    sym.consume(id, t)
+    if places.guard_slot(id) != 0:
+        return cleanup.transfer(id)
+    ir.emit(ir.IMM, 0, 0)
+    return ir.emit(ir.SAVE, sym.value(id), 0)
+
+pub func transfer(t: Int, ty: Int, target: Int) -> Int
+uses io:
+    return move_value(t, ty, target, false)
+
+// An expression body has the same handoff as an explicit return. Never
+// infer that handoff from the token before the value (it may be '=' or '{').
+pub func returning(t: Int, ty: Int) -> Int
+uses io:
+    if sym.borrowed_result(sym.current()):
+        return 0
+    return move_value(t, ty, 0, true)
+
+// Even a function returning a view owns its error on the failure path.
+pub func throwing(t: Int, ty: Int) -> Int
+uses io:
+    return move_value(t, ty, 0, true)
+
+func move_value(t: Int, ty: Int, target: Int, result: Bool) -> Int
+uses io:
+    if slots.take(t, ty):
+        return 0
+    let destructor = gen.destructor(ty) != 0 || sym.affine_editor(ty)
+    if !destructor && !sym.record(ty) && ty != 3 && !sym.callable(ty) &&
+       !(sym.slice(ty) && result):
+        return 0
+    var name = t
+    var end = lex.at()
+    while lex.eq(name, "(") && lex.eq(end - 1, ")"):
+        name += 1
+        end -= 1
+    if name + 1 != end || !sym.local_name(name):
+        return 0
+    let id = sym.lookup(sym.owner(sym.current()), name)
+    if !destructor:
+        if sym.callable(ty) && !views.environment(id):
+            return 0
+        if sym.view(id) != 0 || sym.origin(id) != 0 && sym.island_fields(ty) == 0:
+            return 0
+        if places.guard_slot(id) == 0 && places.payload_base(id) == 0:
+            return 0
+        if target == id:
+            return lex.ownership(name, "cannot move an owner over itself")
+        places.complete(id, name)
+        cleanup.transfer(id)
+        sym.consume(id, name)
+        return views.transferred()
+    if target == id:
+        return lex.error(name, "cannot move a resource over itself")
+    return clear(id, name)
+
+pub func match_owner(t: Int, ty: Int) -> Int
+uses io:
+    if sym.affine_editor(ty) && gen.destructor(ty) != sym.current():
+        return transfer(t, ty, 0)
+    return 0
+
+pub func fresh(ty: Int) -> Bool
+uses io:
+    if !sym.record(ty) || gen.destructor(ty) == 0 || ir.pc() == 0:
+        return false
+    let last = ir.pc() - 1
+    let op = ir.op(last)
+    if op == ir.CALL || op == ir.DYNAMIC:
+        return !sym.borrowed_result(ir.arg(last))
+    return op == ir.RECORD && ir.aux(last) == ty - 32
+
+pub func captured(mark: Int) -> Int
+uses io:
+    var i = mark + 1
+    while i <= sym.depth():
+        let id = 65536 + i
+        if sym.affine_editor(sym.typ(id)):
+            manage(id)
+        i += 1
+    return i
+
+pub func discard(t: Int, ty: Int, slot: Int) -> Int
+uses io:
+    let method = gen.destructor(ty)
+    if method == 0 || method == sym.current():
+        return 0
+    sym.require(t, sym.effect(method))
+    sym.call_budget(method, t)
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.CALL, method, 1)
+    return ir.emit(ir.POP, 0, 0)
+
+pub func replace(id: Int) -> Int
+uses io:
+    let method = gen.destructor(sym.typ(id))
+    if method != 0:
+        if places.guard_slot(id) != 0:
+            guarded(id, method)
+            return cleanup.arm(id, 1)
+        return invoke(id, method)
+    return members.replace(id, sym.typ(id), 0)
+
+pub func release(id: Int, t: Int) -> Bool
+uses io:
+    let method = gen.destructor(sym.typ(id))
+    if method == 0:
+        return members.drop(id, t)
+    invoke(id, method)
+    clear(id, t)
+    ir.emit(ir.IMM, 0, 0)
+    return true

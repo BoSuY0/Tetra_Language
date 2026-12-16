@@ -1,0 +1,297 @@
+// Specialize a checked service graph. Direct calls stay direct in a local mesh.
+// For a cluster, only the generated host and declared TLS edges may cross a node.
+module link.mesh
+
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import frontend.services as links
+import ir.code as ir
+import lib.core.wire as wire
+import link.image as bin
+import link.contract as contract
+import link.transport as transport
+import runtime.host as host
+import sema.symbols as sym
+
+var units: Int
+var node: Int
+var generated: Int
+var source: Int
+var symbols: Int
+var ports: [512]Int
+var methods: [65536]Int
+var remote: [65536]Int
+
+func unit(name: wire.View) -> Int
+uses io:
+    var id: Int = 1
+    while id <= units:
+        let t = links.module_token(id)
+        if lex.end(t) - lex.begin(t) == name.len:
+            var i: Int = 0
+            while i < name.len && wire.view_byte(name, i) == host.byte_at(lex.begin(t) + i):
+                i += 1
+            if i == name.len:
+                return id
+        id += 1
+    return host.fail("unknown service in node or port selection")
+
+func select() -> Int
+uses io:
+    units = catalog.module_count()
+    if !links.closed(units):
+        return host.fail("expected one closed service graph")
+    var i: Int = 1
+    while i <= units:
+        let t = links.module_token(i)
+        if t == 0 || lex.eq(t, "control") || i > 1 && !links.member(i):
+            return host.fail("invalid mesh service")
+        i += 1
+    contract.verify()
+    if !host.cluster() || host.supervising():
+        return 1
+    if host.binding_count() != units:
+        return host.fail("each service needs exactly one port")
+    i = 0
+    while i < units:
+        let id = unit(host.binding(i))
+        if ports[id] != 0:
+            return host.fail("duplicate service binding")
+        var j: Int = 0
+        while j < i:
+            if host.port(j) == host.port(i):
+                return host.fail("services cannot share a port")
+            j += 1
+        ports[id] = host.port(i)
+        i += 1
+    return unit(host.service())
+
+func update(hash: Int, token: Int) -> Int:
+    var h = hash
+    var i = lex.begin(token)
+    while i < lex.end(token):
+        h = (h ^ host.byte_at(i)) * 16777619
+        i += 1
+    return h
+
+func method(id: Int) -> Int
+uses io:
+    let owner = sym.owner(id)
+    let name = sym.token(id)
+    if lex.end(name) - lex.begin(name) > 128:
+        return lex.error(name, "service method exceeds 128 bytes")
+    let h = update(-2128831035, links.module_token(owner))
+    let tag = update((h ^ 46) * 16777619, sym.token(id)) & 2147483647
+    var i: Int = 1
+    while i < id:
+        if methods[i] == tag && sym.owner(i) == owner:
+            return lex.error(sym.token(id), "duplicate method tag")
+        i += 1
+    if tag == 0 || sym.effect(id) & -18 != 0:
+        return lex.error(sym.token(id), "expected a wire method with io or budget effects")
+    methods[id] = tag
+    return tag
+
+func value(slot: Int) -> Int:
+    bin.raw("word")
+    return bin.number(slot)
+
+func guards(id: Int) -> Bool
+uses io:
+    var i: Int = 0
+    var slot: Int = 4
+    var bounded = false
+    while i < sym.size(id):
+        let ty = sym.argtype(id, i)
+        if ty == 1:
+            var t = sym.argname(id, i) + 3
+            while lex.eq(t, "where") || lex.eq(t, "&&"):
+                if bounded:
+                    bin.raw(" && ")
+                else:
+                    bin.raw("        if ")
+                    bounded = true
+                value(slot)
+                bin.byte0(32)
+                transport.token(t + 2)
+                bin.byte0(32)
+                t += 3
+                if lex.eq(t, "-"):
+                    bin.byte0(45)
+                    t += 1
+                bin.number(lex.number(t))
+                t += 1
+            slot += 1
+        else:
+            slot += sym.size(ty - 32)
+        i += 1
+    if bounded:
+        bin.raw(":\n    ")
+    return bounded
+
+func dispatch(id: Int) -> Int
+uses io:
+    var i: Int = 0
+    var words: Int = 0
+    while i < sym.size(id):
+        let param = sym.argtype(id, i)
+        if param == 1:
+            words += 1
+        else:
+            words += sym.size(param - 32)
+        i += 1
+    bin.raw("    if tag == ")
+    bin.number(methods[id])
+    bin.raw(" && words == ")
+    bin.number(words)
+    bin.raw(":\n")
+    var slot: Int = 4
+    while slot < words + 4:
+        bin.raw("        let ")
+        value(slot)
+        bin.raw(" = mesh.word(frame, ")
+        bin.number(slot)
+        bin.raw(")\n")
+        slot += 1
+    let guarded = guards(id)
+    bin.raw("        let result = ")
+    transport.module_ref(sym.owner(id))
+    bin.byte0(46)
+    transport.token(sym.token(id))
+    bin.byte0(40)
+    slot = 4
+    i = 0
+    while i < sym.size(id):
+        if i != 0:
+            bin.raw(", ")
+        let ty = sym.argtype(id, i)
+        if ty == 1:
+            value(slot)
+            slot += 1
+        else:
+            transport.module_ref(sym.owner(id))
+            bin.byte0(46)
+            transport.token(sym.token(ty - 32))
+            bin.byte0(40)
+            var j: Int = 0
+            while j < sym.size(ty - 32):
+                if j > 0:
+                    bin.raw(", ")
+                transport.token(sym.argname(ty - 32, j))
+                bin.raw(": ")
+                value(slot)
+                j += 1
+                slot += 1
+            bin.byte0(41)
+        i += 1
+    bin.raw(")\n        ")
+    if guarded:
+        bin.raw("    ")
+    transport.reply()
+    return bin.raw("result)\n")
+
+pub func plan() -> Int
+uses io:
+    node = select()
+    symbols = sym.count()
+    var id: Int = 1
+    while id <= symbols:
+        if catalog.endpoint(id) != 0:
+            method(id)
+            ir.request(id)
+        id += 1
+    return units
+
+pub func tag(id: Int) -> Int:
+    return methods[id]
+
+pub func bind_port(id: Int, port: Int) -> Int:
+    ports[id] = port
+    return port
+
+pub func choose(id: Int) -> Int:
+    node = id
+    return id
+
+pub func prepare() -> Int
+uses io:
+    if node == 0:
+        transport.client()
+        var target: Int = 1
+        while target <= units:
+            transport.destination(target, ports[target])
+            target += 1
+        transport.finish_client()
+        source = host.generated(bin.view())
+        bin.rewind(0)
+        generated = catalog.inject(source)
+        return generated
+    var budget0: Int = -1
+    var id: Int = 1
+    while id <= symbols:
+        if methods[id] != 0 && sym.owner(id) == node && sym.effect(id) & 16 != 0:
+            if sym.budget_limit(id) > budget0:
+                budget0 = sym.budget_limit(id)
+        id += 1
+    transport.imports(node, units)
+    transport.dispatch(budget0)
+    id = 1
+    while id <= symbols:
+        if methods[id] != 0 && sym.owner(id) == node:
+            dispatch(id)
+        id += 1
+    transport.server(node, units, ports[node], budget0)
+    if host.cluster():
+        id = 1
+        while id <= symbols:
+            let owner = sym.owner(id)
+            if methods[id] != 0 && links.calls(node, owner):
+                remote[id] = transport.proxy(id, methods[id], ports[owner])
+            id += 1
+    source = host.generated(bin.view())
+    bin.rewind(0)
+    generated = catalog.inject(source)
+    return generated
+
+pub func bind() -> Int
+uses io:
+    catalog.declare_module(generated)
+    var id = symbols + 1
+    var main_id: Int = 0
+    while id <= sym.count():
+        if sym.owner(id) == generated && sym.kind(id) == 3:
+            if lex.eq(sym.token(id), "main"):
+                main_id = id
+            ir.request(id)
+        id += 1
+    if main_id == 0:
+        return host.fail("missing transport entry")
+    id = 1
+    while id <= symbols:
+        if remote[id] != 0:
+            let begin = source + remote[id]
+            var end = begin
+            while end < host.length() && host.byte_at(end) != 40:
+                end += 1
+            let key = lex.span(begin, end - begin, 1)
+            let target = sym.lookup_from(generated, generated, key)
+            if sym.kind(target) != 3 || sym.size(target) != sym.size(id) || sym.typ(target) != 1:
+                return host.fail("invalid transport proxy")
+            var i: Int = 0
+            while i < sym.size(id):
+                if sym.argtype(target, i) != sym.argtype(id, i):
+                    return host.fail("transport argument mismatch")
+                i += 1
+            remote[id] = target
+        id += 1
+    return sym.select_entry(main_id)
+
+// Validate cross-service edges before substituting a generated proxy.
+pub func target_for(caller: Int, target: Int) -> Int
+uses io:
+    let owner = sym.owner(target)
+    if host.cluster() && owner <= units && owner != node:
+        if remote[target] == 0 || sym.owner(caller) != node:
+            return host.fail("undeclared mesh edge")
+        return remote[target]
+    return target

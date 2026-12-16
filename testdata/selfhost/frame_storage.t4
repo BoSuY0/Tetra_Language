@@ -1,0 +1,26 @@
+// A private, fixed-length allocation can be proved on every supported stack
+// backend. Accesses with unknown indices must retain their runtime guard.
+module frame_storage
+
+func small(n: Int) -> Int
+uses alloc, mem:
+    let count: Int = 4
+    var x = core.make_i32(count)
+    var y = core.make_u8(9)
+    if x[3] != 0 || y[8] != 0:
+        return 1
+    x[3] = 40
+    y[8] = 2
+    if x.len != count || y.len != 9:
+        return 2
+    return x[n] + y[8] - 42
+
+func main() -> Int
+uses alloc, mem:
+    var i = 0
+    while i < 500:
+        let status = small(3)
+        if status != 0:
+            return status
+        i += 1
+    return 0

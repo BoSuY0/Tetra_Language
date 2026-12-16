@@ -28,6 +28,7 @@ func TestTestAllCaptureFeedsProtectedWrapperConsumer(t *testing.T) {
 	helper := filepath.Join(control, "runner-capture")
 	captureFixtureWrite(t, helper, shellScript(
 		"#!/usr/bin/env bash", "set -euo pipefail",
+		`[[ "$1" == validate-test-all-summary ]] && shift || exit 2`,
 		`exec "$TETRA_TEST_PROTECTED_CONSUMER_BINARY" -test.run '^TestProtectedCaptureChild$' -- "$@"`,
 	), 0o755)
 

@@ -1,0 +1,376 @@
+// Canonical release shapes for independently owned allocations. Derive
+// identity from the logical type, never from the size chosen by a backend.
+module link.releases
+
+import driver.document as doc
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import link.image as bin
+import runtime.digest as sha
+import runtime.host as host
+import sema.signature as sig
+import sema.symbols as sym
+import sema.variants as variants
+
+var names: [16384]u8
+var types: [256]Int
+var spellings: [256]Int
+var sorted: [256]Int
+var count: Int
+var root: Int
+var length: Int
+var shapes: [65536]u8
+
+// Distinguish default loans of an island from an explicit transfer.
+// Enumeration payload columns are shared by compatible case fields.
+const ALLOCATION: Int = 1
+const ISLAND: Int = 2
+const GUARDED: Int = 4
+const RESOURCE: Int = 8
+const CALLBACK: Int = 16
+const INVALID: Int = 32
+
+pub func reset(first: Int, end: Int) -> Int:
+    root = first
+    length = end - first
+    count = 0
+    var i = 1
+    while i <= sym.count():
+        shapes[i] = 0u8
+        i += 1
+    return count
+
+// Public type graphs can share the same nested record many times.
+// Classify each type once, rejecting cycles and excessive depth instead
+// of silently truncating a release or callable projection.
+func leaves(ty: Int, depth: Int) -> Int:
+    if sym.slice(ty):
+        return ALLOCATION
+    if ty == 25:
+        return ISLAND
+    if ty == sym.LEGACY_TASK:
+        return RESOURCE
+    if sym.callable(ty):
+        return CALLBACK
+    if !sym.record(ty) || sym.fixed(ty):
+        return 0
+    if depth >= 32:
+        return INVALID
+    let id = ty - 32
+    if shapes[id] != 0:
+        return shapes[id] as Int - 1
+    shapes[id] = (INVALID + 1) as u8
+    var mask = 0
+    var i = 0
+    while i < sym.size(id):
+        mask |= leaves(sym.argtype(id, i), depth + 1)
+        i += 1
+    if mask & (ALLOCATION | ISLAND) != 0 && variants.tagged(ty):
+        mask |= GUARDED
+    shapes[id] = (mask + 1) as u8
+    return mask
+
+pub func tracked(ty: Int) -> Bool:
+    return leaves(ty, 0) & (ALLOCATION | ISLAND | INVALID) != 0
+
+pub func projections(ty: Int) -> Bool
+uses io:
+    let shape0 = leaves(ty, 0)
+    if shape0 & INVALID != 0:
+        host.fail("interface: recursive or excessively nested type")
+    return shape0 != 0
+
+pub func parameter(id: Int, i: Int) -> Bool:
+    let ty = sym.argtype(id, i)
+    let mode = sym.mode(id, i)
+    if ty == 25:
+        return mode == 3 || mode == 2
+    if mode == 3:
+        return ty == 3 || tracked(ty)
+    if mode != 0 || sym.asynchronous(id) || sym.kind(id) == 7:
+        return false
+    return leaves(ty, 0) & ~(RESOURCE | CALLBACK) == ALLOCATION
+
+func layout(ty: Int) -> String:
+    if ty == 25:
+        return "island"
+    if variants.optional(ty):
+        return "optional"
+    if variants.tagged(ty):
+        return "enum"
+    if sym.record(ty):
+        return "struct"
+    return "allocation"
+
+func arity(ty: Int) -> Int:
+    if !sym.record(ty):
+        return 0
+    if variants.optional(ty):
+        return 1
+    if !variants.tagged(ty):
+        return sym.size(ty - 32)
+    var n = 0
+    var i = 0
+    while i < variants.count(ty - 32):
+        let size = variants.size(ty - 32, i)
+        n += size
+        if size == 0:
+            n += 1
+        i += 1
+    return n
+
+func canonical(ty: Int, t: Int) -> Int
+uses io:
+    return sig.spelling(ty, t, host.view(root, length))
+
+func name(index: Int) -> wire.View:
+    unsafe:
+        let p = __method.offset(names.ptr as *const u8, (index * 64) as isize)
+        return wire.View(data: p, len: 64)
+
+func shape(ty: Int, t: Int) -> Int
+uses io:
+    let start = bin.pos()
+    bin.raw("{\"schema\":\"tetra.release-shape.v1\",\"layout\":\"")
+    bin.raw(layout(ty))
+    bin.raw("\",\"key\":\"")
+    if ty == 25:
+        bin.raw("core.Island")
+    else:
+        if sym.record(ty):
+            bin.raw("tetra.owned-aggregate.")
+        else:
+            bin.raw("core.OwnedAllocationSlice.")
+        canonical(ty, t)
+    bin.raw(".v1\",\"arity\":")
+    bin.number(arity(ty))
+    bin.raw(",\"length\":0}")
+    let hash = sha.hex(bin.tail(start))
+    bin.rewind(start)
+    return bin.append(hash)
+
+func index_of(ty: Int) -> Int:
+    var i = 0
+    while i < count:
+        if types[i] == ty:
+            return i
+        i += 1
+    return -1
+
+func child(id: Int, tag: Int, ordinal: Int, field: Int, prior: Int) -> Int
+uses io:
+    if !tracked(sym.argtype(id, field)):
+        return prior
+    let at = index_of(sym.argtype(id, field))
+    if at < 0:
+        return host.fail("interface: unresolved release child")
+    if prior > 0:
+        bin.byte0(44)
+    bin.raw("{\"path\":\"")
+    if tag >= 0:
+        sig.token(variants.name(id, tag))
+        bin.byte0(46)
+        bin.number(ordinal - 1)
+    else if variants.optional(id + 32):
+        bin.raw("value")
+    else:
+        sig.token(sym.argname(id, field))
+    bin.raw("\",\"descriptor_id\":\"release:sha256:")
+    bin.append(name(at))
+    bin.raw("\",\"guards\":[")
+    if variants.tagged(id + 32):
+        bin.raw("{\"id\":\"")
+        canonical(id + 32, sym.token(id))
+        if tag < 0:
+            bin.raw(".present\",\"kind\":\"optional_present\",\"value_path\":\"value\"}")
+        else:
+            bin.byte0(46)
+            sig.token(variants.name(id, tag))
+            bin.raw("\",\"kind\":\"enum_tag_eq\",\"value_path\":\"tag\",\"expected_ordinal\":")
+            bin.number(tag)
+            bin.byte0(125)
+    bin.pair(93, 125)
+    return prior + 1
+
+// Release in reverse declaration order. A payload guard refers to its
+// source ordinal, never to the storage column shared with another case.
+func children(id: Int) -> Int
+uses io:
+    var total = 0
+    if sym.kind(id) == 14:
+        var tag = variants.count(id)
+        while tag > 0:
+            tag -= 1
+            var p = variants.size(id, tag)
+            while p > 0:
+                total = child(id, tag, p, variants.column(id, tag, p), total)
+                p -= 1
+    else:
+        var i = sym.size(id)
+        while i > 0:
+            i -= 1
+            total = child(id, -1, 0, i, total)
+    if total == 0:
+        return host.fail("interface: missing release child")
+    return total
+
+func descriptor(index: Int, include_id: Bool) -> Int
+uses io:
+    let ty = types[index]
+    bin.raw("{\"schema\":\"tetra.release-descriptor.v1\",")
+    if include_id:
+        bin.raw("\"id\":\"release:sha256:")
+        bin.append(name(index))
+        bin.raw("\",")
+    bin.raw("\"ownership_class\":\"semantic_owned\",\"layout\":{")
+    bin.raw("\"kind\":\"")
+    bin.raw(layout(ty))
+    bin.raw("\",\"shape_id\":\"shape:sha256:")
+    shape(ty, spellings[index])
+    bin.byte0(34)
+    if sym.record(ty):
+        bin.raw(",\"arity\":")
+        bin.number(arity(ty))
+    bin.raw("},\"action\":{\"kind\":\"")
+    if sym.record(ty):
+        bin.raw("children")
+    else:
+        bin.raw("release_")
+        bin.raw(layout(ty))
+    bin.raw("\"},\"guards\":[],\"children\":[")
+    if sym.record(ty):
+        children(ty - 32)
+    return bin.raw("],\"early_release_safe\":true}")
+
+pub func register(ty: Int, t: Int) -> Int
+uses io:
+    if leaves(ty, 0) & INVALID != 0:
+        return host.fail("interface: recursive or excessively nested release shape")
+    let prior = index_of(ty)
+    if prior >= 0:
+        return prior
+    if sym.record(ty):
+        var field = 0
+        while field < sym.size(ty - 32):
+            let member = sym.argtype(ty - 32, field)
+            if tracked(member):
+                register(member, sym.argname(ty - 32, field) + 2)
+            field += 1
+    if count == 256:
+        return host.fail("interface: release shape limit")
+    let index = count
+    types[index] = ty
+    spellings[index] = t
+    let start = bin.pos()
+    descriptor(index, false)
+    let digest = sha.hex(bin.tail(start))
+    bin.rewind(start)
+    var i = 0
+    while i < 64:
+        names[index * 64 + i] = wire.view_byte(digest, i) as u8
+        i += 1
+    i = count
+    while i > 0 && bin.compare(name(index), name(sorted[i - 1])) < 0:
+        sorted[i] = sorted[i - 1]
+        i -= 1
+    sorted[i] = index
+    count += 1
+    return index
+
+pub func reference(ty: Int, t: Int) -> Int
+uses io:
+    let index = register(ty, t)
+    bin.raw(",\"release_descriptor\":{\"kind\":\"concrete\",")
+    bin.raw("\"descriptor_id\":\"release:sha256:")
+    bin.append(name(index))
+    return bin.pair(34, 125)
+
+func pool_content() -> Int
+uses io:
+    bin.raw("\"descriptors\":[")
+    var i: Int = 0
+    while i < count:
+        if i != 0:
+            bin.byte0(44)
+        descriptor(sorted[i], true)
+        i += 1
+    return bin.pair(93, 125)
+
+pub func pool() -> Int
+uses io:
+    let start = bin.pos()
+    bin.raw("{\"schema\":\"tetra.release-descriptor-pool.v1\",")
+    let at = bin.pos()
+    pool_content()
+    let digest = sha.hex(bin.tail(start))
+    bin.rewind(at)
+    bin.raw("\"digest\":\"release-pool:sha256:")
+    bin.append(digest)
+    bin.pair(34, 44)
+    return pool_content()
+
+// Match every claimed owner to the descriptor derived from the parsed
+// signature. The reference is an object in the function's signed preimage.
+pub func check(tree: borrow doc.Document, slot: Int, ty: Int, token: Int, owned: Bool) -> Int
+uses io:
+    let ref0 = doc.field(tree, slot, "release_descriptor")
+    if !owned:
+        if ref0 != -1:
+            return host.fail("unexpected T4I release descriptor")
+        return 0
+    if ref0 < 0:
+        return host.fail("missing T4I release descriptor")
+    let start = bin.pos()
+    reference(ty, token)
+    let skip = ",\"release_descriptor\":"
+    if doc.compare(bin.tail(start + skip.len), doc.bytes(tree, ref0)) != 0:
+        return host.fail("noncanonical T4I release descriptor")
+    bin.rewind(start)
+    return 0
+
+// Synthetic callback signatures may require extra descriptors. Validate
+// the entire pool and compare every reachable shape and its guards.
+pub func validate(tree: borrow doc.Document) -> Int
+uses io:
+    let block = doc.field(tree, 0, "release_descriptor_pool")
+    let digest = doc.field(tree, block, "digest")
+    let list = doc.field(tree, block, "descriptors")
+    let entries = doc.token(tree, list)
+    let schema = doc.field(tree, block, "schema")
+    if entries.kind != json.ARRAY || !doc.matches(tree, schema, "tetra.release-descriptor-pool.v1"):
+        return host.fail("invalid T4I release descriptor pool")
+    let start = bin.pos()
+    bin.raw("{\"schema\":\"tetra.release-descriptor-pool.v1\",\"descriptors\":")
+    bin.append(doc.bytes(tree, list))
+    bin.byte0(125)
+    let actual = sha.hex(bin.tail(start))
+    bin.rewind(start)
+    bin.raw("release-pool:sha256:")
+    bin.append(actual)
+    if doc.compare(bin.tail(start), doc.string(tree, digest)) != 0:
+        return host.fail("T4I release descriptor pool digest mismatch")
+    bin.rewind(start)
+    var i = list + 1
+    var matched = 0
+    var prior = wire.text_view("")
+    while i < entries.next:
+        let id = doc.string(tree, doc.field(tree, i, "id"))
+        if doc.compare(id, prior) <= 0:
+            return host.fail("invalid T4I descriptor ordering")
+        prior = id
+        if matched < count:
+            let index = sorted[matched]
+            bin.raw("release:sha256:")
+            bin.append(name(index))
+            let found = doc.compare(bin.tail(start), id) == 0
+            bin.rewind(start)
+            if found:
+                descriptor(index, true)
+                if doc.compare(bin.tail(start), doc.bytes(tree, i)) != 0:
+                    return host.fail("T4I release shape mismatch")
+                bin.rewind(start)
+                matched += 1
+        i = doc.token(tree, i).next
+    if matched != count:
+        return host.fail("incomplete T4I release descriptor pool")
+    return matched

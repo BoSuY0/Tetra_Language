@@ -1,0 +1,160 @@
+// Logical closure identity and signatures. Physical environments contain
+// implementation fields that are not contract parameters.
+module link.interface_closures
+
+import frontend.closures as closures
+import frontend.lexer as lex
+import ir.provenance as flows
+import lib.core.wire as wire
+import link.image as bin
+import sema.callback_contract as callable
+import sema.generic as gen
+import sema.signature as sig
+import sema.symbols as sym
+
+pub func synthetic(id: Int) -> Bool:
+    return sym.kind(id) == 3 && lex.eq(sym.token(id), "fn")
+
+pub func literal(t: Int) -> Int:
+    if !lex.eq(t, "fn"):
+        return 0
+    var id = 1
+    while id <= sym.count():
+        if sym.kind(id) == 3 && sym.token(id) == t:
+            return id
+        id += 1
+    return 0
+
+pub func arity(id: Int) -> Int:
+    return sym.size(id) + closures.capture_count(id)
+
+pub func parameter(id: Int, index: Int) -> Int:
+    if index < sym.size(id):
+        return sym.argname(id, index)
+    return sym.argname(closures.environment(id), index - sym.size(id) + 1)
+
+pub func param_type(id: Int, index: Int) -> Int:
+    if index < sym.size(id):
+        return sym.argtype(id, index)
+    return sym.argtype(closures.environment(id), index - sym.size(id) + 1)
+
+// Synthetic names use the parser's sequence, including private literals,
+// without counting a generic literal twice when it has an instance.
+pub func name(id: Int) -> Int
+uses io:
+    let t = sym.token(id)
+    if !synthetic(id):
+        return sig.token(t)
+    var seq = 1
+    var k = 1
+    while k <= sym.count():
+        let token = sym.token(k)
+        if sym.owner(k) == sym.owner(id) && token < t && lex.eq(token, "fn") &&
+           (sym.kind(k) == 3 || sym.kind(k) == 7) && gen.template_id(k) == 0:
+            seq += 1
+        k += 1
+    bin.raw("__closure_")
+    bin.number(lex.line(t))
+    bin.byte0(95)
+    bin.number(lex.col(t))
+    bin.byte0(95)
+    bin.number(seq)
+    let template = gen.template_id(id)
+    var i = 0
+    while template != 0 && i < sym.arity(template):
+        bin.raw("__")
+        let formal = gen.formal(id, i)
+        sig.token(formal)
+        bin.byte0(95)
+        sig.spelling(gen.argument(id, i), formal, wire.text_view(""))
+        i += 1
+    return bin.pos()
+
+func flag(value: Bool) -> Int:
+    if value:
+        return bin.raw("true")
+    return bin.raw("false")
+
+func captures(id: Int, unit: wire.View) -> Int
+uses io:
+    if id == 0 || closures.capture_count(id) == 0:
+        return bin.raw("null")
+    bin.byte0(91)
+    var i = sym.size(id)
+    while i < arity(id):
+        if i > sym.size(id):
+            bin.byte0(44)
+        let token = parameter(id, i)
+        bin.raw("{\"name\":\"")
+        sig.token(token)
+        bin.raw("\",\"type\":\"")
+        sig.spelling(param_type(id, i), token + 2, unit)
+        bin.raw("\",\"mutable\":")
+        flag(lex.eq(token - 1, "var"))
+        bin.byte0(125)
+        i += 1
+    return bin.byte0(93)
+
+func handle(id: Int) -> Bool
+uses io:
+    if id == 0:
+        return false
+    var slots = 0
+    var i = sym.size(id)
+    while i < arity(id):
+        let ty = param_type(id, i)
+        var words = sig.slots(ty, 0)
+        if words < 1:
+            words = 1
+        slots += words
+        i += 1
+    // The public fnptr ABI holds eight inline snapshot words.
+    if slots <= 8:
+        return false
+    i = sym.size(id)
+    while i < arity(id):
+        let token = parameter(id, i)
+        if lex.eq(token - 1, "var"):
+            lex.ownership(token, "mutable capture exceeds inline closure storage")
+        i += 1
+    return true
+
+// A field alias carries a snapshot at the aggregate escape boundary. A
+// direct callable result instead describes its captures at the call site.
+pub func descriptor(ty: Int, symbol: Int, param: wire.View, nested: Bool, unit: wire.View) -> Int
+uses io:
+    var id = 0
+    if sym.callable(ty):
+        id = ty - 65568
+    callable.signature(id, unit)
+    bin.raw(",\"symbol\":\"")
+    if symbol != 0:
+        bin.append(unit)
+        bin.byte0(46)
+        name(symbol)
+    bin.raw("\",\"param_name\":\"")
+    bin.append(param)
+    bin.raw("\",\"captures\":")
+    let heap = handle(symbol)
+    let snapshot = nested && !heap && symbol != 0 && closures.capture_count(symbol) > 0
+    if snapshot:
+        bin.raw("null,\"escape_captures\":")
+        captures(symbol, unit)
+    else:
+        captures(symbol, unit)
+        bin.raw(",\"escape_captures\":null")
+    bin.raw(",\"touches_mutable_globals\":")
+    flag(symbol != 0 && flows.touches(symbol))
+    if nested:
+        bin.raw(",\"return_snapshot_alias\":")
+        flag(snapshot)
+        bin.raw(",\"direct_snapshot_alias\":")
+        flag(snapshot)
+    bin.raw(",\"escape_kind\":\"")
+    if heap:
+        bin.raw("heap")
+    bin.raw("\",\"handle_value\":")
+    flag(heap)
+    if nested:
+        return bin.byte0(125)
+    return bin.pos()

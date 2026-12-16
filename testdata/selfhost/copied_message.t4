@@ -1,0 +1,23 @@
+module copied_message
+
+enum Mail:
+    case pair([]u8, String)
+    case empty
+
+func part(bytes: borrow []u8) -> borrow []u8:
+    return bytes.window(1, 2).borrow()
+
+func main() -> Int
+uses actors, alloc, mem:
+    var source: []u8 = [0, 20, 22]
+    let bytes = part(source).copy()
+    if core.send_typed(core.self(), Mail.pair(bytes, "abc".window(1, 2))) != 0:
+        return 1
+    source[1] = 0
+    match core.recv_typed<Mail>():
+    case Mail.pair(data, text):
+        if text != "bc" || data.len != 2:
+            return 2
+        return data[0] + data[1] - 42
+    case Mail.empty:
+        return 3

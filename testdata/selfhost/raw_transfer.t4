@@ -1,0 +1,92 @@
+struct Buffer:
+    data: ptr
+
+func provider(mem: cap.mem) -> raw.Allocator
+uses mem:
+    unsafe:
+        return core.memrt_allocator(mem)
+
+func create(bytes: Int, mem: cap.mem) -> raw.Allocation throws raw.AllocateError
+uses mem:
+    unsafe:
+        let source = provider(mem)
+        let allocator = source
+        let result = try core.allocate_raw(raw.Layout(bytes: bytes, alignment: 8), allocator, mem)
+        drop(allocator)
+        return result
+
+func relay(owner: consume raw.Allocation) -> raw.Allocation:
+    return owner
+
+func write(buffer: borrow Buffer, mem: cap.mem) -> Int
+uses mem:
+    unsafe:
+        let _ = core.store_i32(buffer.data, 42, mem)
+        return core.load_i32(buffer.data, mem)
+
+func read(owner: borrow raw.Allocation, mem: cap.mem) -> Int
+uses mem:
+    unsafe:
+        let p = core.borrow_raw(owner)
+        if core.load_i32(p, mem) != 0:
+            return 1
+        if write(Buffer(data: p), mem) != 42:
+            return 2
+        return core.load_i32(p, mem) - 42
+
+func release(owner: consume raw.Allocation, mem: cap.mem) -> Int
+uses mem:
+    unsafe:
+        let result = core.free_raw(owner, mem)
+        match result:
+            case raw.FreeResult.freed:
+                return 0
+            case raw.FreeResult.rejected(returned, error):
+                let _ = core.borrow_raw(returned)
+                let retry = core.free_raw(returned, mem)
+                drop(retry)
+                return 1
+
+func additional(bytes: Int, mem: cap.mem) -> Int throws raw.AllocateError
+uses mem:
+    let unused = try create(bytes, mem)
+    return 0
+
+func two(a: consume raw.Allocation, status: Int) -> Int:
+    drop(a)
+    return status
+
+func exercise(index: Int, mem: cap.mem) -> Int throws raw.AllocateError
+uses mem:
+    let owner = try create(2097152, mem)
+    let moved = relay(owner)
+    if read(moved, mem) != 0:
+        return 1
+    if index % 4 == 0:
+        return release(moved, mem)
+    if index % 4 == 1:
+        unsafe:
+            drop(core.free_raw(moved, mem))
+        return 0
+    if index % 4 == 2:
+        return two(moved, try additional(2097152, mem))
+    return two(moved, try additional(0, mem))
+
+func run(index: Int, mem: cap.mem) -> Int
+uses mem:
+    return catch exercise(index, mem):
+        case raw.AllocateError.invalid_layout:
+            index % 4 - 3
+        case _:
+            2
+
+func main() -> Int
+uses capability, mem:
+    unsafe:
+        let mem = core.cap_mem()
+        var i = 0
+        while i < 32:
+            if run(i, mem) != 0:
+                return 1
+            i += 1
+    return 0

@@ -1,0 +1,97 @@
+// Stable tooling names shared by the argument parser and doctor.
+module runtime.commands
+
+pub const COUNT: Int = 18
+
+pub func check_name() -> String:
+    return "check"
+
+pub func build_name() -> String:
+    return "build"
+
+pub func run_name() -> String:
+    return "run"
+
+pub func fmt_name() -> String:
+    return "fmt"
+
+pub func test_name() -> String:
+    return "test"
+
+pub func doc_name() -> String:
+    return "doc"
+
+pub func interface_name() -> String:
+    return "interface"
+
+pub func smoke_name() -> String:
+    return "smoke"
+
+pub func targets_name() -> String:
+    return "targets"
+
+pub func formats_name() -> String:
+    return "formats"
+
+pub func doctor_name() -> String:
+    return "doctor"
+
+pub func actor_net_name() -> String:
+    return "actor-net"
+
+pub func project_name() -> String:
+    return "project"
+
+pub func new_name() -> String:
+    return "new"
+
+pub func lsp_name() -> String:
+    return "lsp"
+
+pub func eco_name() -> String:
+    return "eco"
+
+pub func clean_name() -> String:
+    return "clean"
+
+pub func version_name() -> String:
+    return "version"
+
+pub func name(i: Int) -> String:
+    if i == 0:
+        return check_name()
+    if i == 1:
+        return build_name()
+    if i == 2:
+        return run_name()
+    if i == 3:
+        return fmt_name()
+    if i == 4:
+        return test_name()
+    if i == 5:
+        return doc_name()
+    if i == 6:
+        return interface_name()
+    if i == 7:
+        return smoke_name()
+    if i == 8:
+        return targets_name()
+    if i == 9:
+        return formats_name()
+    if i == 10:
+        return doctor_name()
+    if i == 11:
+        return actor_net_name()
+    if i == 12:
+        return project_name()
+    if i == 13:
+        return new_name()
+    if i == 14:
+        return lsp_name()
+    if i == 15:
+        return eco_name()
+    if i == 16:
+        return clean_name()
+    if i == 17:
+        return version_name()
+    return ""

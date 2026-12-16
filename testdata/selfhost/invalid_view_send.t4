@@ -1,0 +1,11 @@
+module invalid_view_send
+
+enum Mail:
+    case bytes([]u8)
+
+func main() -> Int
+uses actors, alloc, mem:
+    let source: []u8 = [1, 2]
+    let borrowed = source.borrow()
+    let message = Mail.bytes(borrowed)
+    return core.send_typed(core.self(), message)

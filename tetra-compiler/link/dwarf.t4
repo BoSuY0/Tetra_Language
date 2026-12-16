@@ -1,0 +1,168 @@
+// A separate ELF debug file with DWARF 4 source rows. Addresses come from final code
+// labels, so branch relaxation and deleted instructions cannot shift the line table.
+module link.dwarf
+
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import ir.code as ir
+import link.elf as elf
+import link.dynamic as dynamic
+import link.elf_sections as sections
+import link.image as bin
+import link.artifact as artifact
+import runtime.host as host
+import sema.symbols as sym
+
+func addr(value: Int) -> Int:
+    bin.word(value)
+    return bin.word(0)
+
+func file(id: Int) -> Int:
+    var i = host.filename(id)
+    while host.byte_at(i) != 0:
+        bin.byte0(host.byte_at(i))
+        i += 1
+    return bin.byte0(0)
+
+func name(id: Int) -> Int:
+    let unit = sym.owner(id)
+    let t = sym.token(id)
+    var at = catalog.name_start(unit)
+    if at != catalog.name_end(unit):
+        while at < catalog.name_end(unit):
+            bin.byte0(host.byte_at(at))
+            at += 1
+        bin.byte0(46)
+    at = lex.begin(t)
+    while at < lex.end(t):
+        bin.byte0(host.byte_at(at))
+        at += 1
+    return bin.byte0(0)
+
+func abbrev() -> Int:
+    // compile_unit: name, stmt_list, low_pc, high_pc
+    bin.triple(1, 0x11, 1)
+    bin.pair(3, 8)
+    bin.pair(0x10, 0x17)
+    bin.pair(0x11, 1)
+    bin.pair(0x12, 1)
+    bin.pair(0, 0)
+    // subprogram: name, external, decl_file, decl_line, low_pc, high_pc
+    bin.triple(2, 0x2e, 0)
+    bin.pair(3, 8)
+    bin.pair(0x3f, 0x19)
+    bin.pair(0x3a, 0xf)
+    bin.pair(0x3b, 0xf)
+    bin.pair(0x11, 1)
+    bin.pair(0x12, 1)
+    return bin.triple(0, 0, 0)
+
+func info() -> Int:
+    let start = bin.word(0)
+    bin.pair(4, 0)
+    bin.word(0)
+    bin.pair(8, 1)
+    file(1)
+    bin.word(0)
+    addr(elf.location(0))
+    addr(elf.location(ir.pc()))
+    var i: Int = 0
+    while i < ir.pc():
+        let id = ir.aux(i)
+        bin.byte0(2)
+        name(id)
+        bin.uleb(sym.owner(id))
+        bin.uleb(lex.line(sym.token(id)))
+        addr(elf.location(i))
+        i += 1
+        while i < ir.pc() && ir.op(i) != ir.ENTER:
+            i += 1
+        addr(elf.location(i))
+    bin.byte0(0)
+    return bin.patch(start, bin.pos() - start - 4)
+
+func signed_leb(n: Int) -> Int:
+    var digit = n
+    while digit < -64 || digit > 63:
+        bin.byte0(digit & 127 | 128)
+        digit = digit >> 7
+    return bin.byte0(digit & 127)
+
+func lines() -> Int
+uses io:
+    let start = bin.word(0)
+    bin.pair(4, 0)
+    let header = bin.word(0)
+    bin.triple(1, 1, 1)
+    bin.triple(251, 14, 13)
+    bin.triple(0, 1, 1)
+    bin.triple(1, 1, 0)
+    bin.triple(0, 0, 1)
+    bin.triple(0, 0, 1)
+    bin.byte0(0)
+    var unit: Int = 1
+    while unit <= host.file_total():
+        file(unit)
+        bin.triple(0, 0, 0)
+        unit += 1
+    bin.byte0(0)
+    bin.patch(header, bin.pos() - header - 4)
+    var i: Int = 0
+    var previous: Int = 1
+    var pc: Int = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.ENTER:
+            bin.byte0(4)
+            bin.uleb(sym.owner(ir.aux(i)))
+        let line = ir.line(i)
+        if line > 0 && elf.location(i) > pc:
+            bin.triple(0, 9, 2)
+            pc = elf.location(i)
+            addr(pc)
+            bin.byte0(3)
+            signed_leb(line - previous)
+            previous = line
+            bin.byte0(1)
+        i += 1
+    bin.byte0(2)
+    bin.uleb(elf.location(i) - pc)
+    bin.triple(0, 1, 1)
+    return bin.patch(start, bin.pos() - start - 4)
+
+pub func save() -> Int
+uses io:
+    bin.rewind(0)
+    while bin.pos() < 64:
+        bin.byte0(0)
+    bin.patch(0, 0x464c457f)
+    bin.patch(4, 0x10102)
+    if dynamic.base() == 0:
+        bin.patch(16, 0x3e0003)
+    else:
+        bin.patch(16, 0x3e0002)
+    bin.patch(20, 1)
+    bin.patch(52, 64)
+    let declarations = bin.pos()
+    abbrev()
+    let ranges = bin.pos()
+    info()
+    let rows = bin.pos()
+    lines()
+    ir.release_lines()
+    let names = bin.pos()
+    bin.byte0(0)
+    let text_name = sections.section_name(names, ".text")
+    let decl_name = sections.section_name(names, ".debug_abbrev")
+    let info_name = sections.section_name(names, ".debug_info")
+    let line_name = sections.section_name(names, ".debug_line")
+    let strings = sections.section_name(names, ".shstrtab")
+    let end = bin.pos()
+    sections.table(6, 5)
+    let first = elf.location(0)
+    sections.section(text_name, 8, 6, first, 0, elf.location(ir.pc()) - first)
+    sections.section(decl_name, 1, 0, 0, declarations, ranges - declarations)
+    sections.section(info_name, 1, 0, 0, ranges, rows - ranges)
+    sections.section(line_name, 1, 0, 0, rows, names - rows)
+    sections.section(strings, 3, 0, 0, names, end - names)
+    artifact.prepare_full()
+    return artifact.save(".debug")

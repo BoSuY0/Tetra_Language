@@ -1,0 +1,5 @@
+module invalid_actor_ref
+
+func main() -> Int
+uses actors:
+    return core.send(core.actor_ref_local(1, 0x10000000), 9)

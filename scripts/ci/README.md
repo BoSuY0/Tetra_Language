@@ -17,9 +17,9 @@ compatibility wrapper. Its formatting gate uses gofmt from the pinned Go
 distribution, so a different formatter on `PATH` cannot change the result.
 When the canonical runner supplies `GOCACHE` and `GOTMPDIR` together, the
 line-length validator uses the same Go cache as the rest of that run.
-The Linux CI job sets `TETRA_CI_NATIVE_CLI` to the executable built by its
-own bootstrap step, which uses the same pinned build settings as the
-native evidence command. Standalone runs still build their own executable.
+The Linux CI job sets `TETRA_CI_NATIVE_CLI` to its verified self-hosted
+compiler. Standalone runs build their own copy from the native seed.
+The x86, x64 and x32 suites require all four ILP32 island and actor cases.
 Each standalone run writes the native reports to a new
 `.cache/ci-linux-native/run-*` directory.
 
@@ -231,7 +231,9 @@ not a complete nested Go inventory or replayable Go inputs. Missing
 evidence never becomes a pass; the first required nonzero result is
 retained separately before report collection. No output grants admission.
 
-For a replayable audit, supply the pinned Go validator path in
+For a replayable audit, build the static, single-purpose Go validator from
+`./tools/internal/verify/auditfacts/cmd` with the pinned settings above.
+Supply the path of the resulting `validate-ownership-audit` in
 `TETRA_TEST_ALL_CAPTURE_AUDIT` and its independently expected digest in
 `TETRA_TEST_ALL_CAPTURE_AUDIT_SHA256`. The opted-in audit runs its fixed
 argv/env once against the Git-pinned audit bytes and hashes its actual
@@ -273,8 +275,8 @@ paths are relative to the original report directory.
   named Go events, not arbitrary test output.
 
 Unsupported or not-started families do not emit success rows. The v3
-plan retains its pending and unresolved rosters, including unmodeled
-Go tests and native subcases. This is not the historical exact or
+plan retains unresolved rosters, including unmodeled Go tests. There
+are no pending native cases. This is not the historical exact or
 exhaustive Unicode profile, a comparator verdict, or protected custody.
 
 A Linux full v3 plan with a pinned `canonical.go` roster can also emit
@@ -333,7 +335,8 @@ or archived run qualifies as a fresh exact receipt.
 
 The candidate extends the checked-in `test-tiers.json` plan. It keeps the
 four-module binary inventory, formatting and graph gates, cgo refusals,
-cache-free CLI build and nine native reports, and two named live-only tests.
+cache-free reference build, independent native bootstrap, nine native
+reports and two named live-only tests.
 The shard report must identify only those two tests as required live work, and
 the live leg must record each fresh pass once. Maps remain an optional,
 separate recording pass; test-all and release checks keep their own receipts.

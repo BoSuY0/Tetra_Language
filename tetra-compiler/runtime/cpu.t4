@@ -1,0 +1,214 @@
+// Resolve an explicitly requested Linux x64 tier. The kernel's flags
+// reflect enabled user-space extensions. Intersect all online processors:
+// the process can move to another core after compilation.
+module runtime.cpu
+
+import lib.sys.linux as linux
+
+struct Leaf:
+    a: u64
+    b: u64
+    c: u64
+    d: u64
+
+pub struct Snapshot:
+    pub maximum: u64
+    pub signature: u64
+    pub features: u64
+    pub baseline: u64
+    pub extended: u64
+    pub state: u64
+
+pub const BASELINE: Int = 0
+pub const SSE41: Int = 1
+pub const AVX2: Int = 2
+pub const AVX512: Int = 3
+pub const NATIVE: Int = 4
+var captured: [7]Int
+var block: [8192]u8
+var line: [8192]u8
+var size: Int
+
+func token(at: Int, name: borrow String) -> Bool:
+    if at + name.len > size:
+        return false
+    var i = 0
+    while i < name.len:
+        if line[at + i] != name[i]:
+            return false
+        i += 1
+    let end = at + name.len
+    return end == size || line[end] <= 32u8 || line[end] == 58u8
+
+func has(name: borrow String) -> Bool:
+    var i = 0
+    while i < size:
+        while i < size && line[i] <= 32u8:
+            i += 1
+        if token(i, name):
+            return true
+        while i < size && line[i] > 32u8:
+            i += 1
+    return false
+
+func tier() -> Int:
+    if !has("sse2"):
+        return -1
+    if !has("sse4_1"):
+        return BASELINE
+    if !has("xsave") || !has("avx") || !has("avx2"):
+        return SSE41
+    if !has("avx512f"):
+        return AVX2
+    return AVX512
+
+func detect(fd: i64) -> Int
+uses io:
+    var processors = 0
+    var vendors = 0
+    var sets = 0
+    var allowed = AVX512
+    size = 0
+    while true:
+        var bytes: i64 = 0i64
+        unsafe:
+            bytes = linux.read(fd, block.ptr as *mut u8, 8192usize)
+        if bytes == -linux.EINTR as i64:
+            continue
+        if bytes == 0i64 && size == 0 && processors > 0 &&
+           vendors == processors && sets == processors:
+            return allowed
+        if bytes <= 0i64:
+            return -1
+        var i = 0
+        while i < bytes as Int:
+            let ch = block[i]
+            if ch != 10u8:
+                if size >= 8192:
+                    return -1
+                line[size] = ch
+                size += 1
+            else:
+                if token(0, "processor"):
+                    if processors != sets || processors != vendors:
+                        return -1
+                    processors += 1
+                else if token(0, "vendor_id"):
+                    if !has("GenuineIntel") || vendors >= processors:
+                        return -1
+                    vendors += 1
+                else if token(0, "flags"):
+                    if sets >= processors:
+                        return -1
+                    let supported = tier()
+                    if supported < allowed:
+                        allowed = supported
+                    sets += 1
+                size = 0
+            i += 1
+    return -1
+
+func cpuid(leaf: u64) -> Leaf
+uses io:
+    var a = 0u64
+    var b = 0u64
+    var c = 0u64
+    var d = 0u64
+    unsafe:
+        asm(
+            "cpuid",
+            in("rax", leaf),
+            in("rcx", 0u64),
+            lateout("rax", a),
+            lateout("rbx", b),
+            lateout("rcx", c),
+            lateout("rdx", d),
+            options(nostack, volatile)
+        )
+    return Leaf(a: a, b: b, c: c, d: d)
+
+func xcr0() -> u64
+uses io:
+    var low = 0u64
+    var high = 0u64
+    unsafe:
+        asm(
+            "xgetbv",
+            in("rcx", 0u64),
+            lateout("rax", low),
+            lateout("rdx", high),
+            options(nostack, volatile)
+        )
+    return (high << 32u64) | low
+
+// Check the same architectural state that is bound to the artifact receipt.
+// Never execute XGETBV unless XSAVE and OSXSAVE are both present.
+func capture() -> Int
+uses io:
+    let vendor = cpuid(0u64)
+    if vendor.a < 1u64 || vendor.b != 0x756e6547u64 || vendor.d != 0x49656e69u64 ||
+       vendor.c != 0x6c65746eu64:
+        return -1
+    let basic = cpuid(1u64)
+    if basic.d & 0x4000000u64 == 0u64:
+        return -1
+    let xsave = basic.c & 0x4000000u64 != 0u64
+    let os = basic.c & 0x8000000u64 != 0u64
+    let avx = basic.c & 0x10000000u64 != 0u64
+    if !xsave && (os || avx):
+        return -1
+    var state = 0u64
+    if os:
+        state = xcr0()
+        if state & 1u64 == 0u64:
+            return -1
+    var extended = 0u64
+    if vendor.a >= 7u64:
+        let extra = cpuid(7u64)
+        extended = extra.b
+    let avx2 = extended & 32u64 != 0u64
+    let wide = extended & 65536u64 != 0u64
+    if !avx && (avx2 || wide || state & 4u64 != 0u64):
+        return -1
+    if state & 4u64 != 0u64 && state & 2u64 == 0u64:
+        return -1
+    if state & 0xe0u64 != 0u64 && (!wide || state & 0xe7u64 != 0xe7u64):
+        return -1
+    captured[0] = vendor.a as Int
+    captured[1] = basic.a as Int
+    captured[2] = basic.c as Int
+    captured[3] = basic.d as Int
+    captured[4] = extended as Int
+    captured[5] = state as Int
+    captured[6] = (state >> 32u64) as Int
+    if basic.c & 0x80000u64 == 0u64:
+        return BASELINE
+    if !avx2 || state & 7u64 != 7u64:
+        return SSE41
+    if !wide || state & 0xe7u64 != 0xe7u64:
+        return AVX2
+    return AVX512
+
+func word(index: Int) -> u64:
+    return captured[index] as u64 & 0xffffffffu64
+
+pub func snapshot() -> Snapshot:
+    return Snapshot(maximum: word(0), signature: word(1), features: word(2),
+        baseline: word(3), extended: word(4), state: word(5) | word(6) << 32u64)
+
+pub func maximum() -> Int
+uses io:
+    let hardware = capture()
+    if hardware < 0:
+        return -1
+    let path = "/proc/cpuinfo\x00"
+    unsafe:
+        let fd = linux.openat(-100i64, path.ptr as *const u8, 0xa0000u64, 0u32)
+        if fd < 0i64:
+            return -1
+        let result = detect(fd)
+        linux.close(fd)
+        if hardware < result:
+            return hardware
+        return result
+    return -1

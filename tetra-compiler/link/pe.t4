@@ -1,0 +1,282 @@
+// PE32+ console image. Code and import calls use RIP-relative addresses even after rebasing.
+module link.pe
+
+import link.fixups as links
+import link.image as bin
+import link.product as product
+import link.reloc as rel
+import ir.code as ir
+import ir.scalar_trap as scalar
+import frontend.attributes as attrs
+import frontend.lexer as lex
+import runtime.host as host
+import sema.symbols as sym
+
+const OPT: Int = 152
+const IMPORTS: Int = 4096
+const TEXT: Int = 8192
+var tokens: [128]Int
+var addresses: [128]Int
+var libraries: [128]Int
+var present: [4]Int
+var count: Int
+var exports: [1024]Int
+var entries: [1024]Int
+var published: Int
+pub const GET_STD_HANDLE: Int = 0
+pub const WRITE_FILE: Int = 1
+pub const EXIT_PROCESS: Int = 2
+
+pub func require_import(index: Int) -> Int:
+    libraries[index] = 1
+    return index
+
+pub func object_import(at: Int, index: Int) -> Int
+uses io:
+    if addresses[index] == 0:
+        return host.fail("missing Windows object import")
+    return bin.patch(at, addresses[index] - at - 4)
+
+func directory(index: Int, address: Int, size: Int) -> Int:
+    let at = OPT + 112 + index * 8
+    bin.patch(at, address)
+    return bin.patch(at + 4, size)
+
+func library(t: Int) -> Int
+uses io:
+    if lex.eq(t, "BCryptGenRandom"):
+        return 3
+    if lex.eq(t, "WSAStartup") || lex.eq(t, "WSACleanup") || lex.eq(t, "WSAGetLastError") ||
+       lex.eq(t, "WSASocketW") || lex.eq(t, "WSARecv") || lex.eq(t, "WSASend") ||
+       lex.eq(t, "bind") || lex.eq(t, "closesocket") || lex.eq(t, "connect") ||
+       lex.eq(t, "getsockname") || lex.eq(t, "listen") || lex.eq(t, "accept"):
+        return 2
+    if lex.eq(t, "CloseHandle") || lex.eq(t, "CreateThread") || lex.eq(t, "GetCurrentThreadId") ||
+       lex.eq(t, "GetExitCodeThread") || lex.eq(t, "GetLastError") ||
+       lex.eq(t, "WaitForSingleObject") || lex.eq(t, "GetProcessHeap") ||
+       lex.eq(t, "GetTickCount64") || lex.eq(t, "Sleep") ||
+       lex.eq(t, "HeapAlloc") || lex.eq(t, "HeapFree") || lex.eq(t, "lstrlenA") ||
+       lex.eq(t, "VirtualAlloc") || lex.eq(t, "VirtualFree") || lex.eq(t, "VirtualProtect") ||
+       lex.eq(t, "CreateIoCompletionPort") || lex.eq(t, "GetQueuedCompletionStatus") ||
+       lex.eq(t, "PostQueuedCompletionStatus"):
+        return 1
+    return lex.error(t, "unresolved Windows system import")
+
+func select_import(t: Int) -> Int
+uses io:
+    if lex.eq(t, "GetStdHandle"):
+        return GET_STD_HANDLE
+    if lex.eq(t, "WriteFile"):
+        return WRITE_FILE
+    if lex.eq(t, "ExitProcess"):
+        return EXIT_PROCESS
+    var k: Int = 3
+    while k < count:
+        if lex.name(tokens[k]) == lex.name(t):
+            return k
+        k += 1
+    if k >= 128:
+        return lex.error(t, "PE import limit")
+    tokens[k] = t
+    libraries[k] = library(t)
+    count += 1
+    return k
+
+func import_name(k: Int) -> Int:
+    bin.pair(0, 0)
+    if k <= EXIT_PROCESS:
+        bin.raw(rel.system_name(k))
+    else:
+        let t = tokens[k]
+        bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return bin.byte0(0)
+
+func imports() -> Int
+uses io:
+    count = 3
+    libraries[EXIT_PROCESS] = 1
+    var pc: Int = 0
+    while pc < ir.pc():
+        if ir.output(ir.op(pc)) || scalar.division(pc):
+            libraries[GET_STD_HANDLE] = 1
+            libraries[WRITE_FILE] = 1
+        if ir.op(pc) == ir.FOREIGN:
+            let id = ir.arg(pc)
+            let k = select_import(sym.body(id))
+            if k < 3:
+                libraries[k] = 1
+            sym.bind(id, k)
+        pc += 1
+    var used: Int = 0
+    var groups: Int = 0
+    var i: Int = 0
+    while i < count:
+        let group = libraries[i]
+        if group != 0:
+            if present[group] == 0:
+                groups += 1
+                present[group] = 1
+            used += 1
+        i += 1
+    let length = (groups + 1) * 20
+    let size = (used + groups) * 8
+    let lookup = IMPORTS + length + 7 & -8
+    let table = lookup + size
+    bin.fill_to(table + size)
+    directory(1, IMPORTS, length)
+    directory(12, table, size)
+    var desc = IMPORTS
+    var off: Int = 0
+    var dll: Int = 1
+    while dll <= 3:
+        if present[dll] != 0:
+            bin.patch(desc, lookup + off)
+            bin.patch(desc + 12, bin.pos())
+            bin.patch(desc + 16, table + off)
+            if dll == 1:
+                bin.raw("KERNEL32.dll")
+            else if dll == 2:
+                bin.raw("WS2_32.dll")
+            else:
+                bin.raw("bcrypt.dll")
+            bin.byte0(0)
+            i = 0
+            while i < count:
+                if libraries[i] == dll:
+                    let at = bin.align(2)
+                    bin.patch(lookup + off, at)
+                    bin.patch(table + off, at)
+                    addresses[i] = table + off
+                    import_name(i)
+                    off += 8
+                i += 1
+            off += 8
+            desc += 20
+        dll += 1
+    if bin.pos() > TEXT:
+        return host.fail("PE import directory exceeds one page")
+    return 0
+
+pub func call(index: Int) -> Int:
+    if host.object():
+        return links.platform_call(index)
+    if host.relocatable():
+        return rel.system_call(index)
+    bin.pair(0xff, 0x15)
+    return links.relative(addresses[index])
+
+func section(index: Int, text: borrow String, rva: Int, size: Int, flags: Int) -> Int:
+    let at = OPT + 240 + index * 40
+    bin.name(at, text)
+    bin.patch(at + 8, size)
+    bin.patch(at + 12, rva)
+    if flags & 128 == 0:
+        bin.patch(at + 16, size + 511 & -512)
+        bin.patch(at + 20, rva)
+    return bin.patch(at + 36, flags)
+
+pub func header() -> Int
+uses io:
+    bin.fill_to(IMPORTS)
+    bin.patch(0, 0x5a4d)
+    bin.patch(60, 128)
+    bin.patch(128, 0x4550)
+    bin.patch(132, 0x48664)
+    bin.patch(148, 0x2200f0)
+    bin.patch(OPT, 0xe020b)
+    bin.patch(OPT + 8, 4096 + 512)
+    bin.patch(OPT + 16, TEXT)
+    if host.sharedlib():
+        bin.patch(148, 0x202200f0)
+        bin.patch(OPT + 16, 0)
+    bin.patch(OPT + 20, TEXT)
+    bin.patch(OPT + 24, 0x40000000)
+    bin.patch(OPT + 28, 1)
+    bin.patch(OPT + 32, 4096)
+    bin.patch(OPT + 36, 512)
+    bin.patch(OPT + 40, 6)
+    bin.patch(OPT + 48, 6)
+    bin.patch(OPT + 60, 4096)
+    bin.patch(OPT + 68, 0x81600003u32 as Int)
+    bin.patch(OPT + 72, 8388608)
+    bin.patch(OPT + 80, 4096)
+    bin.patch(OPT + 88, 1048576)
+    bin.patch(OPT + 96, 4096)
+    bin.patch(OPT + 108, 16)
+    imports()
+    section(0, ".idata", IMPORTS, 4096, 0xc0000040u32 as Int)
+    return bin.fill_to(TEXT)
+
+// The PE name pointer table must be sorted for loader binary search.
+pub func expose(id: Int, entry: Int) -> Int
+uses io:
+    if published >= 1024:
+        return lex.error(sym.token(id), "too many Windows exports")
+    let name = attrs.exported(id)
+    var i = published
+    while i > 0:
+        let order = bin.compare(name, attrs.exported(exports[i - 1]))
+        if order == 0:
+            return lex.error(sym.token(id), "duplicate Windows export")
+        if order > 0:
+            break
+        exports[i] = exports[i - 1]
+        entries[i] = entries[i - 1]
+        i -= 1
+    exports[i] = id
+    entries[i] = entry
+    published += 1
+    return published
+
+func export_directory() -> Int:
+    if published == 0:
+        return 0
+    let base = bin.align(4)
+    let table = base + 40
+    let names = table + published * 4
+    let ordinals = names + published * 4
+    bin.fill_to(ordinals + published * 2)
+    bin.patch(base + 12, bin.pos())
+    if host.sharedlib():
+        bin.raw("tetra.dll")
+    else:
+        bin.raw("tetra.exe")
+    bin.byte0(0)
+    bin.patch(base + 16, 1)
+    bin.patch(base + 20, published)
+    bin.patch(base + 24, published)
+    bin.patch(base + 28, table)
+    bin.patch(base + 32, names)
+    bin.patch(base + 36, ordinals)
+    var i: Int = 0
+    while i < published:
+        bin.patch(table + i * 4, entries[i])
+        bin.patch(names + i * 4, bin.pos())
+        bin.put(ordinals + i * 2, i)
+        bin.put(ordinals + i * 2 + 1, i >> 8)
+        bin.append(attrs.exported(exports[i]))
+        bin.byte0(0)
+        i += 1
+    return directory(0, base, bin.pos() - base)
+
+pub func save(memory: Int) -> Int
+uses io:
+    export_directory()
+    let length = bin.pos() - TEXT
+    let reloc = bin.align(4096)
+    let data = reloc + 4096
+    links.resolve(data)
+    let size = memory + 4096 + 4095 & -4096
+    bin.patch(OPT + 4, length + 511 & -512)
+    bin.patch(OPT + 12, size)
+    bin.patch(OPT + 56, data + size)
+    section(1, ".text", TEXT, length, 0x60000020)
+    section(2, ".reloc", reloc, 12, 0x42000040)
+    section(3, ".bss", data, size, 0xc0000080u32 as Int)
+    // The image contains no absolute addresses. A block of ABSOLUTE padding allows ASLR.
+    directory(5, reloc, 12)
+    bin.word(TEXT)
+    bin.word(12)
+    bin.word(0)
+    bin.align(512)
+    return product.save()

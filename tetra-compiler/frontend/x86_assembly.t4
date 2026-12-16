@@ -1,0 +1,399 @@
+// Bind inputs after evaluating all expressions. Fixed operands take
+// precedence over generic ones. Only late outputs may overlap inputs.
+module frontend.x86_assembly
+
+import codegen.abi as abi
+import frontend.asm_check as checks
+import frontend.attributes as attrs
+import frontend.lexer as lex
+import ir.assembly_data as data
+import ir.code as ir
+import ir.x86_registers as regs
+import lib.core.wire as wire
+import link.assembly as assembler
+import link.image as bin
+import link.product as product
+import opt.layout as layout
+import runtime.host as host
+import sema.symbols as sym
+import sema.widths as lanes
+
+const INPUT: Int = 1
+const LATE: Int = 2
+const OUTPUT: Int = 3
+
+var template: Int
+var options: Int
+var count: Int
+var bindings: [32]Int
+var names: [32]Int
+var values: [32]Int
+var modes: [32]Int
+var widths: [32]Int
+var types: [32]Int
+var reads: Int
+var writes: Int
+var inputs: Int
+var outputs: Int
+
+pub func begin(t: Int) -> Int
+uses io:
+    if template != 0 || lex.kind(t) != 3:
+        return lex.syntax(t, "expected one literal assembly template")
+    if lex.end(t) - lex.begin(t) > 1048576:
+        return lex.error(t, "assembly must fit in 1 MiB")
+    template = t
+    count = 0
+    reads = 0
+    writes = 0
+    inputs = 0
+    outputs = 0
+    options = 0
+    if attrs.naked(sym.current()):
+        options = regs.NAKED
+    return t
+
+func option(t: Int, mask: Int) -> Int
+uses io:
+    if options & mask != 0:
+        return lex.syntax(t, "duplicate assembly option")
+    options = options | mask
+    return mask
+
+pub func flags(t: Int) -> Int
+uses io:
+    if lex.eq(t, "clobber_abi"):
+        lex.need("\"C\"")
+        lex.need(")")
+        return option(t, regs.C_ABI)
+    while !lex.accept(")"):
+        let id = lex.ident()
+        if lex.eq(id, "nomem"):
+            option(id, regs.NOMEM)
+        else if lex.eq(id, "nostack"):
+            option(id, regs.NOSTACK)
+        else if lex.eq(id, "preserves_flags"):
+            option(id, regs.PRESERVE)
+        else if lex.eq(id, "volatile"):
+            option(id, regs.VOLATILE)
+        else:
+            return lex.syntax(id, "unknown assembly option")
+        if !lex.accept(","):
+            lex.need(")")
+            break
+    return options
+
+func width(t: Int, ty: Int) -> Int
+uses io:
+    if !sym.integer(ty) && ty != 2 && !sym.pointer(ty):
+        return lex.error(t, "asm register operands need integer or raw pointer values")
+    let bytes = layout.size(ty)
+    if bytes == 1:
+        return 0
+    if bytes == 2:
+        return 1
+    if bytes == 4:
+        return 2
+    if bytes != 8 || host.i386():
+        return lex.error(t, "asm operand is wider than a target register")
+    return 3
+
+func bind(i: Int, alias: Int) -> Int
+uses io:
+    let reg = alias >> 2
+    if !regs.allowed(alias) || host.i386() && widths[i] == 0 && reg > 3:
+        return lex.error(names[i], "invalid asm register")
+    let bit = 1 << reg
+    if modes[i] & INPUT != 0:
+        if reads & bit != 0:
+            return lex.error(names[i], "overlapping asm operands use the same register")
+        reads = reads | bit
+    if modes[i] & LATE != 0:
+        if writes & bit != 0:
+            return lex.error(names[i], "overlapping asm operands use the same register")
+        writes = writes | bit
+    bindings[i] = alias
+    return alias
+
+func operand(t: Int, ty: Int, local: Int, mode: Int) -> Int
+uses io:
+    if count == 32 || options & regs.NAKED != 0:
+        return lex.error(t, "too many operands for assembly template")
+    names[count] = t
+    modes[count] = mode
+    values[count] = local
+    types[count] = lanes.machine(ty)
+    widths[count] = width(t, ty)
+    bindings[count] = -1
+    if lex.kind(t) == 3:
+        let start = lex.begin(t) + 1
+        let word = host.view(start, lex.end(t) - start - 1)
+        let alias = regs.lookup(word, false)
+        // Like the reference, target-independent check accepts a fixed
+        // register of another architecture. A build must resolve every name.
+        if alias >= 0 || !host.check_only():
+            bind(count, alias)
+    else if !lex.eq(t, "reg"):
+        return lex.syntax(t, "expected reg or a quoted register name")
+    else if mode != INPUT && local == 0:
+        return lex.syntax(t, "a discarded asm output needs a fixed register")
+    count += 1
+    return count
+
+pub func input(t: Int, ty: Int) -> Int
+uses io:
+    inputs += 1
+    return operand(t, ty, 0, INPUT)
+
+pub func output(t: Int, name: Int, late: Bool) -> Int
+uses io:
+    var mode = OUTPUT
+    if late:
+        mode = LATE
+    if lex.eq(name, "_"):
+        return operand(t, 6, 0, mode)
+    let id = sym.lookup(sym.owner(sym.current()), name)
+    if sym.kind(id) != 5 || sym.indirect(id):
+        return lex.error(name, "asm output needs a mutable local or _")
+    var i = 0
+    while i < count:
+        if values[i] == id:
+            return lex.error(name, "asm outputs require distinct mutable locals")
+        i += 1
+    outputs += 1
+    return operand(t, sym.typ(id), id, mode)
+
+func allocate() -> Int
+uses io:
+    let fixed = reads | writes
+    var phase = 0
+    while phase < 2:
+        var i = 0
+        while i < count:
+            let late = modes[i] == LATE
+            if bindings[i] < 0 && (phase == 1) == late:
+                var used = fixed | reads
+                if late:
+                    used = fixed | writes
+                var reg = 0
+                while reg < 16:
+                    let alias = reg * 4 + widths[i]
+                    if used & (1 << reg) == 0 && regs.allowed(alias):
+                        bind(i, alias)
+                        break
+                    reg += 1
+                if reg == 16:
+                    return lex.error(names[i], "asm operands do not fit in available registers")
+            i += 1
+        phase += 1
+    return 0
+
+func modifier(c: Int) -> Int
+uses io:
+    if c == 98:
+        return 0
+    if c == 119:
+        return 1
+    if c == 101 || c == 114 && host.i386():
+        return 2
+    if c == 113 || c == 114:
+        return 3
+    return lex.syntax(template, "unknown asm register width")
+
+func placeholder(source: wire.View, start: Int) -> Int
+uses io:
+    var i = start
+    var index = 0
+    while wire.view_byte(source, i) >= 48 && wire.view_byte(source, i) <= 57:
+        index = index * 10 + wire.view_byte(source, i) - 48
+        if index >= count:
+            return lex.syntax(template, "unknown asm operand")
+        i += 1
+    if i == start:
+        return lex.syntax(template, "expected an asm operand number")
+    var alias = bindings[index]
+    if wire.view_byte(source, i) == 58:
+        alias = (alias & ~3) | modifier(wire.view_byte(source, i + 1))
+        if !regs.allowed(alias):
+            return lex.syntax(template, "register width is unavailable for asm operand")
+        i += 2
+    if wire.view_byte(source, i) != 125:
+        return lex.syntax(template, "unterminated asm operand")
+    bin.append(regs.name(alias))
+    return i + 1
+
+func render(start: Int) -> Int
+uses io:
+    // These fixed, operand-free encodings also occur in the compiler itself.
+    // Use the normal register wrapper and verify the bytes before lowering.
+    if lex.eq(template, "\"cpuid\""):
+        bin.pair(0x0f, 0xa2)
+    else if lex.eq(template, "\"xgetbv\""):
+        bin.triple(0x0f, 0x01, 0xd0)
+    if bin.pos() != start:
+        let encoded = data.store(bin.tail(start))
+        bin.rewind(start)
+        return encoded
+    product.string_data(template)
+    let text = bin.tail(start)
+    let body = start + text.len
+    bin.raw(".intel_syntax noprefix\n.text\n")
+    let instructions = bin.pos()
+    var i = 0
+    while i < text.len:
+        let c = wire.view_byte(text, i)
+        if c == 123:
+            i = placeholder(text, i + 1)
+            continue
+        // Do not let assembler syntax change mode, section, input or include
+        // another file. Numeric local labels still work for internal jumps.
+        if c == 46 || c == 92 || c == 0 || c == 34 || c == 125:
+            return lex.error(template, "inline asm cannot contain assembler directives")
+        bin.byte0(c)
+        i += 1
+    let mark = bin.pos()
+    if checks.encode_memory(bin.tail(instructions)):
+        let memory = data.store(bin.tail(mark))
+        bin.rewind(start)
+        return memory
+    assembler.assemble(template, body)
+    let handle = assembler.extract(template, body)
+    bin.rewind(start)
+    return handle
+
+func saved(r: Int) -> Bool:
+    return r == 3 || r == 6 || r == 7 || r >= 12 && !host.i386()
+
+// All Tetra evaluation slots are eight bytes, including those on i386.
+// The saved-register area is private to the wrapper. Reuse input slots for
+// results, preserving every register that an external caller may own.
+func stack(op: Int, r: Int, offset: Int) -> Int:
+    if host.i386():
+        return abi.address(op, r, 4, offset)
+    return abi.mem(op, r, 4, offset)
+
+func wrap(code: wire.View) -> Int:
+    var top = 0
+    var skip = (inputs - outputs) * 8
+    if skip < 0:
+        stack(0x8d, 4, skip)
+        top = -skip
+        skip = 0
+    var word = 8
+    if host.i386():
+        word = 4
+    var below = 0
+    var reg = 0
+    while reg < 16:
+        if saved(reg):
+            if reg >= 8:
+                bin.byte0(0x41)
+            bin.byte0(0x50 + (reg & 7))
+            below += word
+        reg += 1
+    var i = 0
+    var slot = inputs
+    while i < count:
+        if modes[i] == INPUT:
+            slot -= 1
+            stack(0x8b, bindings[i] >> 2, top + below + slot * 8)
+        i += 1
+    bin.append(code)
+    i = 0
+    slot = 0
+    while i < count:
+        if values[i] != 0:
+            let offset = below + skip + slot * 8
+            stack(0x89, bindings[i] >> 2, offset)
+            if host.i386():
+                stack(0xc7, 0, offset + 4)
+                bin.word(0)
+            slot += 1
+        i += 1
+    while reg > 0:
+        reg -= 1
+        if saved(reg):
+            if reg >= 8:
+                bin.byte0(0x41)
+            bin.byte0(0x58 + (reg & 7))
+    if skip != 0:
+        stack(0x8d, 4, skip)
+    return bin.pos()
+
+func system_register(index: Int) -> Int:
+    if index == 0:
+        return 0
+    if index == 1:
+        return 7
+    if index == 2:
+        return 6
+    if index == 3:
+        return 2
+    if index == 4:
+        return 10
+    return index + 3
+
+// Keep the Linux intrinsic for the normal system call ABI. Other templates
+// use the machine assembler, including calls with a nonstandard register set.
+func system_call() -> Bool:
+    if host.target_id() != 1 || inputs == 0 || inputs > 7 || count != inputs + 1 ||
+       outputs != 1 || options != (regs.NOSTACK | regs.VOLATILE | regs.C_ABI):
+        return false
+    var i = 0
+    while i < inputs:
+        if modes[i] != INPUT || bindings[i] != system_register(i) * 4 + 3 ||
+           types[i] != 5 && types[i] != 8:
+            return false
+        i += 1
+    return modes[i] == LATE && bindings[i] == 3 && types[i] == 5
+
+func intrinsic() -> Bool
+uses io:
+    if lex.eq(template, "\"syscall\""):
+        if host.kernel():
+            lex.error(template, "freestanding asm cannot use userland system calls")
+        sym.require(template, 1)
+        if system_call():
+            ir.emit(ir.SYSTEM, -1, inputs)
+            ir.emit(ir.SAVE, sym.value(values[inputs]), 0)
+            return true
+    if count == 0 && host.kernel() && options == 0 && lex.eq(template, "\"sti\""):
+        ir.emit(ir.ASSEMBLY, 0xfb, 0)
+        return true
+    if count == 0 && host.kernel() && options == regs.NAKED &&
+       (lex.eq(template, "\"ret\"") || lex.eq(template, "\"cli; ret\"")):
+        if lex.eq(template, "\"cli; ret\""):
+            ir.emit(ir.ASSEMBLY, 0xfa, 0)
+        ir.emit(ir.ASSEMBLY, 0xc3, 0)
+        return true
+    return false
+
+pub func lower() -> Int
+uses io:
+    if intrinsic():
+        ir.emit(ir.IMM, 0, 1)
+        template = 0
+        return 0
+    var code = 0
+    if !host.check_only():
+        allocate()
+        let mark = bin.pos()
+        if mark > 8388608:
+            return lex.error(template, "insufficient assembly scratch space")
+        code = render(mark)
+        let bytes = data.load(code)
+        checks.verify(template, bytes, options, writes)
+        if options & regs.NAKED == 0:
+            wrap(bytes)
+            code = data.store(bin.tail(mark))
+            bin.rewind(mark)
+    ir.emit(ir.X86_TEMPLATE, code, outputs - inputs)
+    var i = 0
+    while i < count:
+        if values[i] != 0:
+            ir.emit(ir.CAST, sym.typ(values[i]), 0)
+            ir.emit(ir.SAVE, sym.value(values[i]), 0)
+        i += 1
+    ir.emit(ir.IMM, 0, 1)
+    template = 0
+    return 0

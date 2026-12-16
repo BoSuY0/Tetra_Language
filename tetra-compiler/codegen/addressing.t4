@@ -1,0 +1,49 @@
+// x86-64 internal branches stay in one small .text section. Only addresses
+// whose distance is chosen by the final ELF linker need a wider encoding.
+module codegen.addressing
+
+import link.fixups as links
+import link.image as bin
+import runtime.host as host
+
+pub func finish() -> Int:
+    if !host.thunk():
+        return bin.byte0(0xc3)
+    bin.byte0(0xe9)
+    links.imported(0)
+    return bin.byte0(0xcc)
+
+// Load a .bss address into a low register.
+pub func address(offset: Int, reg: Int) -> Int:
+    if host.large_model():
+        bin.pair(0x48, 0xb8 + reg)
+        return links.absolute(offset)
+    bin.triple(0x48, 0x8d, reg * 8 + 5)
+    return links.data(offset)
+
+// Use r11 as a scratch register for operations that require indirection.
+pub func base(offset: Int) -> Int:
+    bin.pair(0x49, 0xbb)
+    return links.absolute(offset)
+
+pub func accumulator(offset: Int, operation: Int, full: Bool) -> Int:
+    if host.large_model():
+        base(offset)
+        if full:
+            bin.byte0(0x49)
+        else:
+            bin.byte0(0x41)
+        return bin.pair(operation, 3)
+    if full:
+        bin.byte0(0x48)
+    bin.pair(operation, 5)
+    return links.data(offset)
+
+pub func compare_exchange(offset: Int) -> Int:
+    if host.large_model():
+        base(offset)
+        bin.pair(0xf0, 0x41)
+        return bin.triple(0xf, 0xb1, 0x0b)
+    bin.triple(0xf0, 0xf, 0xb1)
+    bin.byte0(0x0d)
+    return links.data(offset)

@@ -1,0 +1,80 @@
+// A local Mach-O CodeDirectory contains page digests, no identity or signing key.
+module link.adhoc
+
+import lib.core.crypto.sha256 as sha
+import lib.core.wire as wire
+import link.image as bin
+import runtime.host as host
+
+const PAGE: Int = 4096
+const DIRECTORY: Int = 88
+var digest: [32]u8
+
+func big(at: Int, word: Int) -> Int:
+    bin.put(at, word >> 24)
+    bin.put(at + 1, word >> 16)
+    bin.put(at + 2, word >> 8)
+    return bin.put(at + 3, word)
+
+pub func seal(command: Int, segment: Int, code: Int, start: Int) -> Int
+uses io:
+    let name = "tetra.executable"
+    let slots = (start + PAGE - 1) / PAGE
+    let hashes = DIRECTORY + name.len + 1
+    let length = hashes + slots * 32
+    let padded = 20 + length + 15 & -16
+    if start > 16777216 - padded:
+        return host.fail("Mach-O signature exceeds image limit")
+    // CodeDirectory hashes use 4 KiB blocks even for 16 KiB arm64 segments.
+    var alignment = PAGE
+    if host.arm64():
+        alignment = 16384
+    let length0 = start + padded - code - alignment
+    bin.patch(segment + 32, length0 + alignment - 1 & -alignment)
+    bin.patch(segment + 48, length0)
+    bin.patch(command + 8, start)
+    bin.patch(command + 12, padded)
+    bin.fill_to(start + padded)
+    big(start, 0xfade0cc0u32 as Int)
+    big(start + 4, 20 + length)
+    big(start + 8, 1)
+    big(start + 16, 20)
+    let dir = start + 20
+    big(dir, 0xfade0c02u32 as Int)
+    big(dir + 4, length)
+    big(dir + 8, 0x20400)
+    big(dir + 12, 0x20002)
+    big(dir + 16, hashes)
+    big(dir + 20, DIRECTORY)
+    big(dir + 28, slots)
+    big(dir + 32, start)
+    big(dir + 36, 0x2002000c)
+    big(dir + 76, code)
+    big(dir + 84, 1)
+    bin.name(dir + DIRECTORY, name)
+    return pages(dir + hashes, start, slots)
+
+func pages(first: Int, start: Int, slots: Int) -> Int
+uses io:
+    var work = wire.allocate(sha.WORK_BYTES)
+    defer:
+        wire.close(work)
+    if work.status != 0:
+        return host.fail("cannot allocate Mach-O digest workspace")
+    let view = bin.view()
+    var i: Int = 0
+    while i < slots:
+        let offset = i * PAGE
+        var n = start - offset
+        if n > PAGE:
+            n = PAGE
+        unsafe:
+            let p = __method.offset(view.data, offset as isize)
+            if !sha.digest(p, n, digest.ptr as *mut u8, work):
+                return host.fail("Mach-O page digest failed")
+        var j: Int = 0
+        while j < 32:
+            bin.put(first + 32 * i + j, digest[j] as Int)
+            j += 1
+        i += 1
+    return bin.pos()

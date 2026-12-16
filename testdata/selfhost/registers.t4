@@ -1,0 +1,30 @@
+module registers
+
+func pressure(seed: Int) -> Int:
+    let a = seed + 1
+    let b = seed + 2
+    let c = seed + 3
+    let d = seed + 4
+    let e = seed + 5
+    let f = seed + 6
+    return f * 6 + e * 5 + d * 4 + c * 3 + b * 2 + a
+
+func update(value: inout Int) -> Int:
+    value += 2
+    return pressure(value)
+
+func main() -> Int:
+    var n: Int = 5
+    let before = n
+    let answer = update(n)
+    if n != 7 || before != 5 || answer != 238:
+        return 1
+    var total: Int = 0
+    while n > 0:
+        var part = n
+        part += n
+        total += part
+        n -= 1
+        if total > 56:
+            return 2
+    return total - 56

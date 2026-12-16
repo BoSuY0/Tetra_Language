@@ -1,0 +1,268 @@
+// Public functions use native Wasm numeric types. Ordinary Tetra calls retain
+// their internal i64 slots, including bit patterns for f32 and f64.
+module link.web_exports
+
+import frontend.attributes as attrs
+import frontend.lexer as lex
+import ir.kernel as sig
+import ir.render as render
+import lib.core.wire as wire
+import link.image as bin
+import runtime.host as host
+import sema.symbols as sym
+
+var exports: [1024]Int
+var n: Int
+// The public Web ABI flattens repr(C) records into field slots. The
+// internal convention takes pointers and a final result destination.
+// Rebuild the same bounded plan for the type and code sections.
+var fields: [2000]Int
+var first: [1002]Int
+var offset: [1001]Int
+var inputs: Int
+var total: Int
+var frame: Int
+var largest: Int
+
+pub func count() -> Int:
+    return n
+
+pub func function(i: Int) -> Int:
+    return exports[i]
+
+func reserved(name: wire.View) -> Bool:
+    if bin.compare(name, wire.text_view("memory")) == 0 ||
+       bin.compare(name, wire.text_view("__tetra_heap_cursor")) == 0 ||
+       bin.compare(name, wire.text_view("tetra_main")) == 0 ||
+       bin.compare(name, wire.text_view("_start")) == 0:
+        return true
+    var k: Int = 0
+    while k < render.export_count():
+        let t = sig.token(render.export_id(k))
+        if bin.compare(name, host.view(lex.begin(t), lex.end(t) - lex.begin(t))) == 0:
+            return true
+        k += 1
+    return false
+
+pub func maximum_frame() -> Int:
+    return largest
+
+func append(ty: Int, depth: Int) -> Bool:
+    if sym.record(ty):
+        let shape = ty - 32
+        if depth >= 32 || sym.kind(shape) != 6 || sym.margin(shape) == 0 ||
+           sym.overlay(shape) || sym.fixed(ty) || sym.size(shape) == 0:
+            return false
+        var i = 0
+        while i < sym.size(shape):
+            if !append(sym.argtype(shape, i), depth + 1):
+                return false
+            i += 1
+        return true
+    if total >= 2000 || !(sym.integer(ty) || sym.floating(ty) || ty == 2 || sym.pointer(ty)):
+        return false
+    // In a flattened record a floating field travels as its bits, just
+    // like the internal value. Scalar exports retain numeric Wasm types.
+    fields[total] = ty
+    if depth > 0 && ty == sym.F32:
+        fields[total] = 6
+    if depth > 0 && ty == sym.F64:
+        fields[total] = 8
+    total += 1
+    return true
+
+func plan(id: Int) -> Bool:
+    let arity = sym.size(id)
+    if arity > 1000 || sym.asynchronous(id):
+        return false
+    total = 0
+    frame = 0
+    var i = 0
+    while i <= arity:
+        first[i] = total
+        var ty = sym.typ(id)
+        if i < arity:
+            if sym.mode(id, i) != 0:
+                return false
+            ty = sym.argtype(id, i)
+        if ty != 0 && !append(ty, 0):
+            return false
+        offset[i] = -1
+        if sym.record(ty):
+            offset[i] = frame
+            frame += 8 * (total - first[i])
+        i += 1
+    first[i] = total
+    frame = (frame + 15) & -16
+    inputs = first[arity]
+    return inputs <= 1000 && total - inputs <= 1000
+
+pub func expose(id: Int) -> Int
+uses io:
+    let name = attrs.exported(id)
+    if name.len == 0:
+        return n
+    let t = sym.token(id)
+    if reserved(name):
+        return lex.error(t, "reserved WebAssembly export")
+    if n == 1024:
+        return lex.error(t, "too many WebAssembly exports")
+    var j: Int = 0
+    while j < name.len:
+        let byte0 = wire.view_byte(name, j)
+        if byte0 < 32 || byte0 > 126 || byte0 == 92:
+            return lex.error(t, "invalid WebAssembly export name")
+        j += 1
+    if !plan(id):
+        return lex.error(t, "invalid WebAssembly export signature or too many slots")
+    if frame > largest:
+        largest = frame
+    var i = n
+    while i > 0:
+        let order = bin.compare(name, attrs.exported(exports[i - 1]))
+        if order == 0:
+            return lex.error(t, "duplicate WebAssembly export")
+        if order > 0:
+            break
+        exports[i] = exports[i - 1]
+        i -= 1
+    exports[i] = id
+    n += 1
+    return n
+
+func kind(ty: Int) -> Int:
+    if ty == 5 || ty == 8:
+        return 0x7e
+    if ty == sym.F32:
+        return 0x7d
+    if ty == sym.F64:
+        return 0x7c
+    return 0x7f
+
+pub func signature(i: Int) -> Int:
+    plan(exports[i])
+    bin.byte0(0x60)
+    bin.uleb(inputs)
+    var j: Int = 0
+    while j < inputs:
+        bin.byte0(kind(fields[j]))
+        j += 1
+    bin.uleb(total - inputs)
+    while j < total:
+        bin.byte0(kind(fields[j]))
+        j += 1
+    return bin.pos()
+
+pub func publish(i: Int, index: Int) -> Int:
+    let name = attrs.exported(exports[i])
+    bin.uleb(name.len)
+    bin.append(name)
+    bin.byte0(0)
+    return bin.uleb(index)
+
+func convert(ty: Int) -> Int:
+    if ty == sym.F32:
+        return bin.pair(0xbc, 0xad)
+    if ty == sym.F64:
+        return bin.byte0(0xbd)
+    if ty == 5 || ty == 8:
+        return 0
+    if ty == 1:
+        return bin.byte0(0xac)
+    if ty == sym.I8:
+        return bin.pair(0xc0, 0xac)
+    if ty == 15:
+        return bin.pair(0xc1, 0xac)
+    if ty == 2:
+        bin.pair(0x45, 0x45)
+    if ty == 4 || ty == 7:
+        bin.byte0(0x41)
+        if ty == 4:
+            bin.pair(255, 1)
+        else:
+            bin.triple(255, 255, 3)
+        bin.byte0(0x71)
+    return bin.byte0(0xad)
+
+func unpack(result: Int) -> Int:
+    if result == 0:
+        bin.byte0(0x1a)
+    else if result == sym.F32:
+        bin.pair(0xa7, 0xbe)
+    else if result == sym.F64:
+        bin.byte0(0xbf)
+    else if kind(result) == 0x7f:
+        bin.byte0(0xa7)
+    return bin.pos()
+
+func get(local: Int) -> Int:
+    bin.byte0(0x20)
+    return bin.uleb(local)
+
+func begin(limit: Int) -> Int:
+    if frame == 0:
+        return bin.byte0(0)
+    bin.triple(1, 1, 0x7f) // saved stack cursor, after all public parameters
+    bin.triple(0x23, 1, 0x22)
+    bin.uleb(inputs)
+    bin.byte0(0x41)
+    bin.sleb(frame)
+    bin.pair(0x6a, 0x41)
+    bin.sleb(limit)
+    bin.triple(0x4b, 4, 0x40)
+    bin.pair(0, 0xb) // trap before the first store if the stack would cross the heap
+    get(inputs)
+    bin.byte0(0x41)
+    bin.sleb(frame)
+    return bin.triple(0x6a, 0x24, 1)
+
+func address(at: Int) -> Int:
+    get(inputs)
+    if at != 0:
+        bin.byte0(0x41)
+        bin.sleb(at)
+        bin.byte0(0x6a)
+    return bin.byte0(0xad)
+
+func argument(i: Int) -> Int:
+    var j = first[i]
+    if offset[i] < 0:
+        get(j)
+        return convert(fields[j])
+    while j < first[i + 1]:
+        get(inputs)
+        get(j)
+        convert(fields[j])
+        bin.pair(0x37, 3)
+        bin.uleb(offset[i] + 8 * (j - first[i]))
+        j += 1
+    return address(offset[i])
+
+pub func wrapper(i: Int, target: Int, limit: Int) -> Int:
+    let id = exports[i]
+    plan(id)
+    begin(limit)
+    var j = 0
+    while j < sym.size(id):
+        argument(j)
+        j += 1
+    let result = offset[j]
+    if result >= 0:
+        address(result)
+    bin.byte0(0x10)
+    bin.uleb(target)
+    if result < 0:
+        unpack(sym.typ(id))
+    else:
+        bin.byte0(0x1a) // discard internal destination, return each public slot
+        var k = inputs
+        while k < total:
+            get(inputs)
+            bin.pair(0x29, 3)
+            bin.uleb(result + (k - inputs) * 8)
+            unpack(fields[k])
+            k += 1
+    if frame != 0:
+        get(inputs)
+        bin.pair(0x24, 1)
+    return bin.byte0(0x0b)

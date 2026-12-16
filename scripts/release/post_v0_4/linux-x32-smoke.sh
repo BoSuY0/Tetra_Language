@@ -42,11 +42,7 @@ cd "$repo_root"
 export GOCACHE
 mkdir -p "$report_dir"
 
-if [[ -n "${TETRA_CMD:-}" ]]; then
-  read -r -a tetra_cmd <<<"$TETRA_CMD"
-else
-  tetra_cmd=(go run ./cli/cmd/tetra)
-fi
+source "$script_dir/native-compiler.sh"
 
 targets_json="$report_dir/targets.json"
 "${tetra_cmd[@]}" targets --format=json >"$targets_json"

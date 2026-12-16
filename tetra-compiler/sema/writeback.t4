@@ -1,0 +1,130 @@
+// Replacing an inout cell ends loans of its old allocation. An element
+// write does not. Collect the forwarding edges while checking calls, then
+// solve them after all callee bodies (including forward references).
+module sema.writeback
+
+import frontend.lexer as lex
+import runtime.column as column
+
+var changed: ptr
+var edges: ptr
+var count: Int
+var fields: ptr
+var used: Int
+pub const SHARED: Int = 1048576
+const AUTHORITY: Int = 1048576
+const LATER_LOAN: Int = 2097152
+
+// The first word uses its parameter key. Intern further word offsets
+// only for aggregate arguments that can reach a descriptor write.
+pub func field(key: Int, offset: Int, t: Int) -> Int
+uses io:
+    if key <= 0 || offset == 0:
+        return key
+    if used == 0:
+        fields = column.reserve(1572864)
+    let head = column.read(fields, key)
+    var i = head
+    while i != 0:
+        if column.read(fields, 524288 + i) == offset:
+            return 524288 + i
+        i = column.read(fields, 1048576 + i)
+    if used >= 524287:
+        return lex.ownership(t, "inout projection limit")
+    used += 1
+    column.write(fields, key, used)
+    column.write(fields, 524288 + used, offset)
+    column.write(fields, 1048576 + used, head)
+    return 524288 + used
+
+// Replacing a record detaches borrowed fields. Only an owning record
+// retires its old fields. A direct slice cell replacement always retires
+// the old descriptor and therefore requires exclusive ownership.
+pub func change(key: Int, strength: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if changed == nil:
+        changed = column.reserve(1048576)
+    if column.read(changed, key) < strength:
+        column.write(changed, key, strength)
+    return key
+
+pub func replace(key: Int) -> Int
+uses io:
+    return change(key, 2)
+
+// Argument keys are positive. A negative destination marks a use that
+// would outlive the old allocation if the callee replaced its input.
+pub func forward(source: Int, dest: Int, t: Int) -> Int
+uses io:
+    if count >= 1048576:
+        return lex.ownership(t, "inout dependency limit")
+    if count == 0:
+        edges = column.reserve(2097152)
+    column.write(edges, count * 2, source)
+    column.write(edges, count * 2 + 1, dest)
+    count += 1
+    return dest
+
+pub func preserve(key: Int, t: Int) -> Int
+uses io:
+    if key >= SHARED:
+        return shared(key - SHARED, t)
+    return forward(key, -t, t)
+
+pub func shared(key: Int, t: Int) -> Int
+uses io:
+    return forward(-key - 1, -t, t)
+
+// These two obligations apply to replacement of an owned backing, not
+// to writing an element in place. We may see the callee body much later.
+pub func require_owner(key: Int, t: Int) -> Int
+uses io:
+    return shared(AUTHORITY + key, t)
+
+pub func later_loan(key: Int, name: Int) -> Int
+uses io:
+    return shared(LATER_LOAN + key, name)
+
+pub func verify() -> Int
+uses io:
+    fields = column.release(fields)
+    used = 0
+    if count == 0:
+        changed = column.release(changed)
+        return 0
+    // An indirect or external call has no proof that the cell survives.
+    replace(0)
+    var again = true
+    while again:
+        again = false
+        var i = count
+        while i > 0:
+            i -= 1
+            let dest = column.read(edges, i * 2 + 1)
+            if dest > 0:
+                let effect = column.read(changed, column.read(edges, i * 2))
+                if effect > column.read(changed, dest):
+                    change(dest, effect)
+                    again = true
+    var j = 0
+    while j < count:
+        let at = -column.read(edges, j * 2 + 1)
+        if at > 0:
+            let key = column.read(edges, j * 2)
+            if key < 0:
+                let proof = -key - 1
+                if column.read(changed, proof & (SHARED - 1)) == 2:
+                    if proof >= LATER_LOAN:
+                        return lex.disjoint(at, at)
+                    if proof >= AUTHORITY:
+                        return lex.ownership(at,
+                            "owned slice inout writeback requires a named local owner")
+                    return lex.lifetime(at, "borrow cannot survive an inout replacement")
+            else if column.read(changed, key) != 0:
+                return lex.lifetime(at, "borrow cannot survive an inout replacement")
+        j += 1
+    edges = column.release(edges)
+    changed = column.release(changed)
+    count = 0
+    return 0

@@ -1,0 +1,43 @@
+module columns
+
+struct Reading:
+    kind: u8
+    value: Int
+    stamp: u64
+
+repr(C) struct Wire:
+    kind: u8
+    value: Int
+    stamp: u64
+
+var table: [128]Reading
+var foreign: [128]Wire
+var aliased: [128]Reading
+
+func adjust(index: Int) -> Int:
+    var row = table[index]
+    row.value += 30
+    table[index] = row
+    return row.value
+
+func main() -> Int:
+    let alias = aliased
+    for i in 0..<table.len:
+        let n = i - 90
+        let tick = 4294967296u64 + i as u64
+        table[i] = Reading(kind: i as u8, value: n, stamp: tick)
+        foreign[i] = Wire(kind: i as u8, value: n, stamp: tick)
+        aliased[i] = table[i]
+    for j in 0..<128:
+        if adjust(j) != j - 60:
+            return 1
+        if table[j].kind != j as u8 || table[j].value != j - 60:
+            return 2
+        if table[j].stamp != 4294967296u64 + j as u64:
+            return 3
+        let original = alias[j]
+        if original.stamp != foreign[j].stamp || original.value != j - 90:
+            return 4
+        if original.kind != j as u8 || foreign[j].value != original.value:
+            return 5
+    return 0

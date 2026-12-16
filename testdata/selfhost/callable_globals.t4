@@ -1,0 +1,44 @@
+module callable_globals
+
+struct Holder:
+    cb: fn(Int) -> Int
+
+enum Failure:
+    case unavailable
+
+val plus_one: fn(Int) -> Int = increment
+var callback: fn(Int) -> Int = fn(x: Int) -> Int:
+    return x + 2
+
+var action: fn(Int) -> Int throws Failure = checked
+var installed: Bool
+
+closure increment(x: Int) -> Int = x + 1
+
+func checked(x: Int) -> Int throws Failure:
+    if x:
+        return callback(value: x)
+    throw Failure.unavailable
+
+func replace() -> Int:
+    let bias = 3
+    let holder = Holder{cb: fn(x: Int) -> Int = x + bias}
+    callback = holder.cb
+    return 0
+
+func through_callback(n: Int) -> Int:
+    return catch action(n):
+    case Failure.unavailable:
+        0
+
+func main() -> Int:
+    if installed:
+        return through_callback(39) - 42
+    if through_callback(40) != 42 || through_callback(0) != 0 || plus_one(41) != 42:
+        return 1
+    let saved = callback
+    let unused = replace()
+    if callback(39) != 42 || saved(40) != 42:
+        return 2
+    installed = true
+    return 0

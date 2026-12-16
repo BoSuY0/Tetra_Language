@@ -1,0 +1,113 @@
+// Surface's static application convention is recognized by the entry
+// module, independent of the selected graphics or machine backend.
+module frontend.surface_app
+
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import ir.outcome as outcome
+import lib.core.wire as wire
+import runtime.files as files
+import runtime.host as host
+import sema.symbols as sym
+
+var state_id: Int
+var action_id: Int
+
+pub func state() -> Int:
+    return state_id
+
+pub func action() -> Int:
+    return action_id
+
+pub func module_name(id: Int) -> wire.View:
+    let start = catalog.name_start(id)
+    return host.view(start, catalog.name_end(id) - start)
+
+func scene(ty: Int, name: borrow String) -> Bool:
+    if !sym.record(ty):
+        return false
+    let id = ty - 32
+    return lex.eq(sym.token(id), name) && files.equal(module_name(sym.owner(id)), "lib.core.scene")
+
+func blocked(name: wire.View) -> Bool:
+    return files.equal(name, "lib.core.block") || files.equal(name, "lib.core.widgets") ||
+        files.equal(name, "lib.core.surface.component") ||
+        files.equal(name, "lib.core.component") ||
+        files.equal(name, "lib.core.surface.legacy") || files.equal(name, "lib.core.draw")
+
+func synchronous(id: Int) -> Int
+uses io:
+    if sym.asynchronous(id) || outcome.checked(sym.typ(id)) || sym.callable(sym.typ(id)):
+        return lex.error(sym.token(id), "Surface functions must be synchronous and non-throwing")
+    var i = 0
+    while i < sym.size(id):
+        if sym.callable(sym.argtype(id, i)):
+            return lex.error(sym.argname(id, i), "Surface functions cannot take callbacks")
+        i += 1
+    return id
+
+func check_functions(init0: Int, update: Int, view: Int) -> Int
+uses io:
+    if init0 == 0 || update == 0 || view == 0:
+        return host.fail("surface app convention: expected static init, update and view")
+    synchronous(init0)
+    synchronous(update)
+    synchronous(view)
+    let state0 = sym.typ(init0)
+    if sym.size(init0) != 0 || !sym.record(state0) || sym.kind(state0 - 32) != 6 ||
+       sym.overlay(state0 - 32):
+        return lex.error(sym.token(init0), "Surface init() must return a concrete state struct")
+    if sym.size(update) != 2 || sym.mode(update, 0) != 2 || sym.argtype(update, 0) != state0:
+        return lex.error(sym.token(update), "Surface update takes inout state and an action")
+    let item = sym.argtype(update, 1)
+    if sym.mode(update, 1) != 0 || !sym.record(item) ||
+       sym.kind(item - 32) != 6 && sym.kind(item - 32) != 14 || sym.overlay(item - 32):
+        return lex.error(sym.argname(update, 1), "Surface action must be a struct or enum by value")
+    if !scene(sym.typ(update), "UpdateResult"):
+        return lex.error(sym.token(update),
+            "Surface update must return lib.core.scene.UpdateResult")
+    if sym.size(view) != 2 || sym.mode(view, 0) != 1 || sym.argtype(view, 0) != state0 ||
+       sym.mode(view, 1) != 2 ||
+       !scene(sym.argtype(view, 1), "WindowRuntime") || sym.typ(view) != 1:
+        return lex.error(sym.token(view),
+            "expected Surface view(state: borrow State, window: inout scene.WindowRuntime) -> Int")
+    state_id = state0
+    action_id = item
+    return state0
+
+pub func validate() -> Int
+uses io:
+    var init0 = 0
+    var update = 0
+    var view = 0
+    var hits = 0
+    var intent = false
+    var i = 1
+    while i <= sym.count():
+        if sym.owner(i) == 1 && sym.kind(i) == 3 && sym.margin(i) == 1:
+            let token = sym.token(i)
+            if lex.eq(token, "init"):
+                init0 = i
+                hits += 1
+            else if lex.eq(token, "update"):
+                update = i
+                hits += 1
+                if scene(sym.typ(i), "UpdateResult"):
+                    intent = true
+            else if lex.eq(token, "view"):
+                view = i
+                hits += 1
+                var k = 0
+                while k < sym.size(i):
+                    if scene(sym.argtype(i, k), "WindowRuntime"):
+                        intent = true
+                    k += 1
+        i += 1
+    if !intent && hits < 2:
+        return 0
+    var j = 1
+    while j <= catalog.module_count():
+        if blocked(module_name(j)):
+            return host.fail("legacy Surface dependency; use lib.core.scene and Morph 2 recipes")
+        j += 1
+    return check_functions(init0, update, view)

@@ -1,0 +1,65 @@
+// Linux x86 island operations share fatal exits. Emit only the messages a
+// program can reach, and keep the actual shutdown (including telemetry)
+// on the same path as the other status-70 failures.
+module codegen.island_faults
+
+import codegen.linux_call as linux_call
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import runtime.host as host
+
+var new_pc: Int
+var make_pc: Int
+var exhausted_pc: Int
+
+pub func invalid_new() -> Int:
+    return new_pc
+
+pub func invalid_make() -> Int:
+    return make_pc
+
+pub func exhausted() -> Int:
+    return exhausted_pc
+
+pub func report(message: borrow String, fail: Int) -> Int:
+    let start = bin.pos()
+    // The return address is the position-independent address of the text.
+    bin.byte0(0xe8)
+    bin.word(message.len)
+    bin.raw(message)
+    bin.byte0(0xba)
+    bin.word(message.len)
+    if host.i386():
+        bin.pair(0x59, 0xbb)
+        bin.word(2)
+        bin.byte0(0xb8)
+        bin.word(4)
+        bin.pair(0xcd, 0x80)
+    else:
+        bin.pair(0x5e, 0xbf)
+        bin.word(2)
+        bin.byte0(0xb8)
+        linux_call.immediate(1)
+        bin.pair(0x0f, 5)
+    bin.byte0(0xe9)
+    links.relative(fail)
+    return start
+
+pub func emit(fail: Int) -> Int:
+    var mapping = false
+    var take = false
+    var i = 0
+    while i < ir.pc() && (!mapping || !take):
+        if ir.op(i) == ir.ISLAND_OPEN && ir.aux(i) == 0:
+            mapping = true
+        if ir.op(i) == ir.ISLAND_TAKE:
+            take = true
+        i += 1
+    if mapping:
+        new_pc = report("island_new_invalid\n", fail)
+    if take:
+        make_pc = report("island_make_invalid\n", fail)
+    if mapping || take:
+        exhausted_pc = report("island_resource_exhausted\n", fail)
+    return bin.pos()

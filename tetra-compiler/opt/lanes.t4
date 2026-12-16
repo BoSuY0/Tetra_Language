@@ -1,0 +1,61 @@
+// A vector is an inline record of logical slots. Only fuse consecutive,
+// complete groups of pure operations. The original IR handles the tail.
+module opt.lanes
+
+import frontend.lexer as lex
+import ir.code as ir
+import runtime.cpu as cpu
+import runtime.host as host
+import sema.symbols as sym
+
+pub const STRIDE: Int = 5
+
+pub func wide(ty: Int) -> Bool:
+    return ty == 5 || ty == 8 || ty == sym.F64
+
+func available(t: Int, ty: Int, x64: Bool) -> Int:
+    if sym.floating(ty):
+        if wide(ty):
+            return 2
+        return 4
+    if !wide(ty) && ty != 1 && ty != 6:
+        return 0
+    if lex.eq(t, "+") || lex.eq(t, "-"):
+        if wide(ty):
+            return 2
+        return 4
+    if wide(ty) || !lex.eq(t, "*"):
+        return 0
+    if !x64:
+        return 4
+    if host.isa() >= cpu.AVX512:
+        return 16
+    if host.isa() == cpu.AVX2:
+        return 8
+    if host.isa() == cpu.SSE41:
+        return 4
+    return 0
+
+pub func group(pc: Int, x64: Bool) -> Int:
+    let shape = -ir.aux(pc)
+    if !sym.vector(shape) || pc + STRIDE * 2 > ir.pc() || ir.op(pc + 4) != ir.BINARY:
+        return 0
+    let lane = sym.argtype(shape - 32, 0)
+    let op = ir.arg(pc + 4)
+    let first = ir.arg(pc + 1)
+    var n = available(op, lane, x64)
+    while n > 0 && first + n > sym.size(shape - 32):
+        n = n / 2
+    if n < 2 || first < 0 || first & 1 != 0 || pc + STRIDE * n > ir.pc():
+        return 0
+    var i = 0
+    while i < n:
+        let at = pc + STRIDE * i
+        if ir.op(at) != ir.LOCAL || ir.arg(at) != ir.arg(pc) || ir.aux(at) != -shape ||
+           ir.op(at + 1) != ir.FIELD || ir.arg(at + 1) != first + i || ir.aux(at + 1) != 0 ||
+           ir.op(at + 2) != ir.LOCAL || ir.arg(at + 2) != ir.arg(pc + 2) ||
+           ir.op(at + 3) != ir.FIELD || ir.arg(at + 3) != first + i || ir.aux(at + 3) != 0 ||
+           ir.op(at + 4) != ir.BINARY || ir.arg(at + 4) != op || ir.aux(at + 4) != lane:
+            return 0
+        i += 1
+    return n

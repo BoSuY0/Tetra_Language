@@ -1,0 +1,255 @@
+// Build instructions in dependency order, then group them by SPIR-V section.
+// The temporary section tag never enters the low 12 bits of an opcode.
+module codegen.spv_words
+
+import ir.device as d
+import ir.spirv_ops as sp
+import link.image as bin
+import runtime.column as column
+import runtime.host as host
+
+pub const CAP: Int = 0
+pub const EXT: Int = 1
+pub const MEMORY: Int = 2
+pub const ENTRY: Int = 3
+pub const MODE: Int = 4
+pub const DECORATE: Int = 5
+pub const TYPE: Int = 6
+pub const BODY: Int = 7
+
+var stream: ptr
+var literals: ptr
+var cursor: Int
+var sizes: [8]Int
+var offsets: [8]Int
+var next_id: Int
+var current: Int
+var types: [12]Int
+var nulls: [12]Int
+var pointers: [1024]Int
+var classes: [1024]Int
+var pointees: [1024]Int
+var count: Int
+var vector_one: Int
+var vector_bool: Int
+
+pub func begin() -> Int
+uses io:
+    stream = column.reserve(4194304)
+    literals = column.reserve(393216)
+    cursor = 0
+    next_id = 1
+    count = 0
+    vector_one = 0
+    vector_bool = 0
+    var i: Int = 0
+    while i < 12:
+        if i < 8:
+            sizes[i] = 0
+        types[i] = 0
+        nulls[i] = 0
+        i += 1
+    return 0
+
+pub func close() -> Int
+uses io:
+    stream = column.release(stream)
+    literals = column.release(literals)
+    return 0
+
+pub func id() -> Int:
+    let result = next_id
+    next_id += 1
+    return result
+
+pub func word(value: Int) -> Int
+uses io:
+    column.write(stream, cursor, value)
+    cursor += 1
+    return value
+
+pub func head(section: Int, op: Int, n: Int) -> Int
+uses io:
+    if n < 0 || n >= 32767 || op <= 0 || op > 4095:
+        return host.fail("invalid SPIR-V instruction")
+    sizes[section] = sizes[section] + n + 1
+    return word((n + 1) << 16 | section << 12 | op)
+
+pub func emit(
+    section: Int, op: Int, n: Int,
+    a: Int = 0, b: Int = 0, c: Int = 0, e: Int = 0,
+    f: Int = 0, g: Int = 0, h: Int = 0, j: Int = 0
+) -> Int
+uses io:
+    head(section, op, n)
+    if n >= 1:
+        word(a)
+    if n >= 2:
+        word(b)
+    if n >= 3:
+        word(c)
+    if n >= 4:
+        word(e)
+    if n >= 5:
+        word(f)
+    if n >= 6:
+        word(g)
+    if n >= 7:
+        word(h)
+    if n >= 8:
+        word(j)
+    return cursor
+
+pub func label(block: Int) -> Int
+uses io:
+    current = block
+    return emit(BODY, sp.OpLabel, 1, block)
+
+pub func block() -> Int:
+    return current
+
+pub func result(
+    op: Int, ty: Int, n: Int, a: Int, b: Int = 0, c: Int = 0,
+    e: Int = 0, f: Int = 0, g: Int = 0
+) -> Int
+uses io:
+    let value = id()
+    emit(BODY, op, n + 2, ty, value, a, b, c, e, f, g)
+    return value
+
+pub func typ(t: Int) -> Int
+uses io:
+    if types[t] != 0:
+        return types[t]
+    let value = id()
+    if t == 0:
+        emit(TYPE, sp.OpTypeVoid, 1, value)
+    else if t == d.BOOL:
+        emit(TYPE, sp.OpTypeBool, 1, value)
+    else if t == d.I32:
+        emit(TYPE, sp.OpTypeInt, 3, value, 32, 1)
+    else if t == d.U32:
+        emit(TYPE, sp.OpTypeInt, 3, value, 32, 0)
+    else if t == d.F32:
+        emit(TYPE, sp.OpTypeFloat, 2, value, 32)
+    else if t >= d.VEC2 && t <= d.UVEC3:
+        emit(TYPE, sp.OpTypeVector, 3, value, typ(d.element(t)), d.lanes(t))
+    else if t == d.MAT4:
+        emit(TYPE, sp.OpTypeMatrix, 3, value, typ(d.VEC4), 4)
+    else if t == d.TEX2D:
+        emit(TYPE, sp.OpTypeImage, 8, value, typ(d.F32), 1, 0, 0, 0, 1, 0)
+    else if t == d.SAMPLER:
+        emit(TYPE, sp.OpTypeSampler, 1, value)
+    else:
+        return host.fail("unsupported SPIR-V type")
+    types[t] = value
+    return value
+
+pub func pointer(storage: Int, target: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < count:
+        if classes[i] == storage && pointees[i] == target:
+            return pointers[i]
+        i += 1
+    if i == 1024:
+        return host.fail("SPIR-V pointer type limit")
+    let value = id()
+    pointers[i] = value
+    classes[i] = storage
+    pointees[i] = target
+    count += 1
+    emit(TYPE, sp.OpTypePointer, 3, value, storage, target)
+    return value
+
+pub func global(storage: Int, target: Int) -> Int
+uses io:
+    let value = id()
+    emit(TYPE, sp.OpVariable, 3, pointer(storage, target), value, storage)
+    return value
+
+// Hash the exact 32 bits, not the host floating-point value.
+pub func literal(t: Int, bits: Int) -> Int
+uses io:
+    let hash = (bits ^ (bits >> 16)) * 265443577 + t * 8388617
+    var i = (hash ^ hash >> 14) & 131071
+    while column.read(literals, 3 * i) != 0:
+        if column.read(literals, 3 * i + 1) == t && column.read(literals, 3 * i + 2) == bits:
+            return column.read(literals, 3 * i)
+        i = i + 1 & 131071
+    let value = id()
+    let ty = typ(t)
+    if t != d.BOOL:
+        emit(TYPE, sp.OpConstant, 3, ty, value, bits)
+    else if bits == 0:
+        emit(TYPE, sp.OpConstantFalse, 2, ty, value)
+    else:
+        emit(TYPE, sp.OpConstantTrue, 2, ty, value)
+    column.write(literals, 3 * i, value)
+    column.write(literals, 3 * i + 1, t)
+    column.write(literals, 3 * i + 2, bits)
+    return value
+
+pub func zero(t: Int) -> Int
+uses io:
+    if nulls[t] == 0:
+        nulls[t] = id()
+        emit(TYPE, sp.OpConstantNull, 2, typ(t), nulls[t])
+    return nulls[t]
+
+pub func one(t: Int) -> Int
+uses io:
+    if t != d.UVEC3:
+        return literal(t, 1)
+    if vector_one == 0:
+        vector_one = id()
+        let scalar = literal(d.U32, 1)
+        emit(TYPE, sp.OpConstantComposite, 5, typ(t), vector_one, scalar, scalar, scalar)
+    return vector_one
+
+pub func predicate(t: Int) -> Int
+uses io:
+    if t != d.UVEC3:
+        return typ(d.BOOL)
+    if vector_bool == 0:
+        vector_bool = id()
+        emit(TYPE, sp.OpTypeVector, 3, vector_bool, typ(d.BOOL), 3)
+    return vector_bool
+
+pub func finish() -> Int
+uses io:
+    let mark = bin.pos()
+    if cursor > (16777216 - mark - 20) / 4:
+        return host.fail("SPIR-V output limit")
+    bin.word(sp.Magic)
+    bin.word(sp.Version)
+    bin.word(0)
+    bin.word(next_id)
+    bin.word(0)
+    var end = bin.pos()
+    var i: Int = 0
+    while i < 8:
+        offsets[i] = end
+        end += sizes[i] * 4
+        i += 1
+    if end != mark + 20 + cursor * 4:
+        return host.fail("incomplete SPIR-V section")
+    bin.fill_to(end)
+    i = 0
+    while i < cursor:
+        let first = column.read(stream, i)
+        let lane = first >> 12 & 7
+        let n = first >> 16
+        if n <= 0 || n > cursor - i || n > sizes[lane]:
+            return host.fail("invalid SPIR-V word count")
+        sizes[lane] = sizes[lane] - n
+        var pos = offsets[lane]
+        bin.patch(pos, first & -61441)
+        var j: Int = 1
+        while j < n:
+            pos += 4
+            bin.patch(pos, column.read(stream, i + j))
+            j += 1
+        offsets[lane] = pos + 4
+        i += n
+    return end

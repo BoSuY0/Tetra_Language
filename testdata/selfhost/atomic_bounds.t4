@@ -1,0 +1,13 @@
+module atomic_bounds
+
+func main() -> Int
+uses alloc, capability, mem:
+    let bytes = core.make_u8(6)
+    unsafe:
+        let memory = core.cap_mem()
+        core.atomic_store_i32_release(bytes.ptr, 22, memory)
+        if core.atomic_load_i32_acquire(bytes.ptr, memory) != 22:
+            return 3
+        let tail = core.ptr_add(bytes.ptr, 4, memory)
+        core.atomic_store_i32_release(tail, 84, memory)
+    return 0

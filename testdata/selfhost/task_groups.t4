@@ -1,0 +1,36 @@
+module task_groups
+
+func worker() -> Int
+uses runtime:
+    let _delay = core.sleep_ms(5)
+    return 77
+
+// Exercise the runtime's idempotent close across separate calls. A second
+// close in the same body is a static error, tested in actor_lifetimes.mjs.
+func finish(group: task.group) -> Int
+uses runtime:
+    return core.task_group_close(group)
+
+func main() -> Int
+uses runtime:
+    let group = core.task_group_open()
+    let child = core.task_spawn_group_i32(group, "worker")
+    if finish(group) != 0 || core.time_now_ms() != 5:
+        return 1
+    if finish(group) != 0:
+        return 2
+    for index in 0..<8:
+        let fresh = core.task_group_open()
+        if core.task_group_status(fresh) != 1:
+            return 3
+        let slot = core.task_spawn_group_i32(fresh, "worker")
+        if core.task_poll_i32(child).error == 0:
+            return 4
+        let result = core.task_join_result_i32(slot)
+        if result.error != 0 || result.value != 77:
+            return 5
+        if core.task_group_close(fresh) != 0:
+            return 6
+    if core.task_group_status(group) != 0:
+        return 7
+    return 0

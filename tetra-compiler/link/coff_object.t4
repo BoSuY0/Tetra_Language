@@ -1,0 +1,85 @@
+// AMD64 COFF. The first symbol is private writable storage. The linker
+// applies REL32 to the addend in each instruction, not to a separate row.
+module link.coff_object
+
+import link.fixups as links
+import link.image as bin
+import link.reloc as rel
+import runtime.host as host
+
+func section(at: Int, name: borrow String, size: Int, data: Int, flags: Int) -> Int:
+    bin.name(at, name)
+    bin.patch(at + 16, size)
+    bin.patch(at + 20, data)
+    return bin.patch(at + 36, flags)
+
+func relocations() -> Int:
+    var i: Int = 0
+    while i < links.count():
+        let target = links.target_at(i)
+        if target >= 0:
+            let at = links.site(i)
+            bin.word(at - rel.START)
+            if target < links.EXTERNAL:
+                bin.patch(at, target)
+                bin.word(0)
+            else:
+                if rel.variable(target):
+                    // The COFF linker resolves an ordinary data address directly.
+                    bin.put(at - 2, 0x8d)
+                bin.word(rel.symbol(target) + 1)
+            bin.pair(4, 0)
+        i += 1
+    return bin.pos()
+
+func symbols() -> Int:
+    let table = bin.pos()
+    bin.patch(8, table)
+    bin.patch(12, rel.count() + 1)
+    bin.raw(".bss")
+    bin.word(0)
+    bin.word(0)
+    bin.word(2)
+    bin.pair(3, 0)
+    var i: Int = 0
+    while i < rel.count():
+        bin.word(0)
+        bin.word(0)
+        bin.word(rel.position(i))
+        if i < rel.exports():
+            bin.word(0x200001)
+        else:
+            bin.word(0)
+        bin.pair(2, 0)
+        i += 1
+    let strings = bin.word(0)
+    bin.patch(strings, rel.strings(strings, false))
+    i = 0
+    while i < rel.count():
+        bin.patch(table + 18 * (i + 1) + 4, rel.offset(i))
+        i += 1
+    return table
+
+pub func emit(memory: Int) -> Int
+uses io:
+    let total = rel.collect(memory)
+    if total > 65535:
+        return host.fail("too many COFF relocations")
+    bin.patch(0, 0x28664)
+    section(20, ".text", rel.length(), rel.START, 0x60500020)
+    section(60, ".bss", memory, 0, 0xc0500080u32 as Int)
+    if total != 0:
+        bin.patch(44, bin.pos())
+        bin.patch(52, total)
+        relocations()
+    if host.sharedlib() && rel.exports() != 0:
+        let start = bin.pos()
+        var i: Int = 0
+        while i < rel.exports():
+            bin.raw(" /export:")
+            bin.append(rel.name(i))
+            i += 1
+        bin.patch(0, 0x38664)
+        section(100, ".drectve", bin.pos() - start, start, 0x100a00)
+    symbols()
+    return bin.pos()

@@ -1,0 +1,27 @@
+module alias
+
+typealias Predicate = fn(Int) -> Choice
+typealias Pair = Point
+
+enum Choice:
+    case yes
+    case no
+
+struct Point:
+    x: Int
+    y: Int
+
+func inside(x: Int) -> Choice:
+    if x < 10:
+        return Choice.yes
+    return Choice.no
+
+func classify(point: Pair, check: Predicate) -> Int:
+    match check(point.x + point.y):
+    case Choice.yes:
+        return 0
+    case Choice.no:
+        return 1
+
+func main() -> Int:
+    return classify(Point(x: 1, y: 2), inside)

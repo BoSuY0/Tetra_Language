@@ -1,0 +1,430 @@
+// Group updates to an integer accumulator in a checked collection loop.
+// Keep the scalar path for short tails, negative seeds and possible overflow.
+module codegen.scan
+
+import codegen.x64_fast as fast
+import codegen.x86_test as compare
+import frontend.lexer as lex
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import opt.linear as linear
+import opt.range_facts as facts
+import opt.scalar_leaf as leaf
+import opt.stack as stack
+import runtime.host as host
+
+func local(i: Int, slot: Int) -> Bool:
+    return ir.op(i) == ir.LOCAL && ir.arg(i) == slot
+
+func binary(i: Int, ty: Int, op: String) -> Bool:
+    return ir.op(i) == ir.BINARY && ir.aux(i) == ty && lex.eq(ir.arg(i), op)
+
+// A specialized trace can share its test or latch with another trace.
+func skip(pc: Int) -> Int:
+    var i = pc
+    var hops = 0
+    while i < ir.pc() && ir.op(i) == ir.JUMP && hops < 8:
+        i = ir.arg(i)
+        hops += 1
+    return i
+
+func distinct(a: Int, b: Int, c: Int) -> Bool:
+    return a != b && a != c && b != c
+
+func private_slot(pc: Int, counter: Int, limit: Int, view: Int) -> Bool:
+    let slot = ir.arg(pc)
+    return slot < 0 && slot != counter && slot != limit && slot != view
+
+// For acc' = acc * factor + term, solve the upper bound backwards.
+// Every intermediate value must satisfy the next source overflow guard.
+func emit(start: Int, term: Int, update: Int, delta: Int, safe: Int, steps: Int) -> Int:
+    let index = linear.register(ir.arg(start))
+    let acc = linear.register(ir.arg(update))
+    // The unsigned test also sends a negative accumulator to the scalar path.
+    fast.load(ir.arg(update))
+    bin.byte0(0x48)
+    fast.immediate(7, safe)
+    bin.pair(0xf, 0x87)
+    let large = bin.word(0)
+    // Both the length and the current index fit in a signed machine word.
+    fast.load(ir.arg(start + 1))
+    bin.triple(0x4c, 0x29, 0xc0 + index * 8)
+    bin.byte0(0x48)
+    fast.immediate(7, steps)
+    bin.pair(0xf, 0x8e)
+    let tail = bin.word(0)
+    fast.load(ir.arg(start + 4))
+    bin.triple(0x48, 0x8b, 0x10)
+    var k = 0
+    while k < steps:
+        bin.triple(0x49, 0xff, 0xc0 + index)
+        // Each new index is below the captured length. Preserve the
+        // element and term, even on the first failed term comparison.
+        if ir.arg(start + 6) == 11:
+            bin.triple(0x4a, 0x63, 4)
+            bin.byte0(0x82 + index * 8)
+        else:
+            bin.triple(0x42, 0xf, 0xb6)
+            bin.pair(4, 2 + index * 8)
+        fast.save(ir.arg(start + 7))
+        if delta != 0:
+            fast.immediate(5, delta)
+        else if ir.arg(start + 6) == 11:
+            bin.pair(0x89, 0xc0)
+        fast.save(ir.arg(term))
+        fast.immediate(7, ir.arg(term + 1))
+        bin.pair(0xf, 0x87)
+        links.fix(ir.arg(term + 3))
+        fast.alu(update + 1, 8, false, acc)
+        fast.alu(update + 3, 0, false, acc)
+        k += 1
+    bin.patch(tail, bin.pos() - tail - 4)
+    bin.patch(large, bin.pos() - large - 4)
+    return steps
+
+func prefix(inc: Int) -> Int:
+    if stack.height(inc) != 0:
+        return 0
+    let start = skip(inc + 1)
+    let index = ir.arg(inc)
+    let base = ir.aux(inc)
+    if start + 15 >= ir.pc() || base >= 0 || !local(start, index) ||
+       ir.op(start + 1) != ir.LOCAL || ir.op(start + 2) != ir.LESS ||
+       ir.op(start + 3) != ir.FALSE || !local(start + 4, base) ||
+       !local(start + 5, index) || ir.op(start + 6) != ir.INDEX ||
+       ir.aux(start + 6) != -facts.COUNTED || ir.op(start + 7) != ir.SAVE ||
+       !local(start + 8, ir.arg(start + 7)) || ir.op(start + 9) != ir.CAST ||
+       ir.arg(start + 9) != 6:
+        return 0
+    let length = ir.arg(start + 1)
+    let ty = ir.arg(start + 6)
+    if ty != 11 && ty != 14 || !distinct(index, base, length) ||
+       !private_slot(start + 7, index, length, base) || linear.register(index) < 0:
+        return 0
+    var save = start + 10
+    var delta = 0
+    if ir.op(save) == ir.WIDE && binary(save + 1, 6, "-"):
+        delta = ir.arg(save)
+        save += 2
+    let term = save + 1
+    if term + 7 >= ir.pc() || ir.op(save) != ir.SAVE || !local(term, ir.arg(save)) ||
+       ir.op(term + 1) != ir.WIDE || ir.aux(term + 1) != 0 || ir.arg(term + 1) < 0 ||
+       !binary(term + 2, 6, "<=") || ir.op(term + 3) != ir.FALSE ||
+       !private_slot(save, index, length, base):
+        return 0
+    let guard = skip(term + 4)
+    if guard + 3 >= ir.pc() || ir.op(guard) != ir.LOCAL || ir.op(guard + 1) != ir.IMM ||
+       ir.arg(guard + 1) < 0 || !binary(guard + 2, 1, ">"):
+        return 0
+    var update = 0
+    if ir.op(guard + 3) == ir.FALSE:
+        update = skip(ir.arg(guard + 3))
+    else if ir.op(guard + 3) == ir.TRUE:
+        update = skip(guard + 4)
+    else:
+        return 0
+    let acc = ir.arg(guard)
+    if update + 6 >= ir.pc() || !local(update, acc) || ir.op(update + 1) != ir.IMM ||
+       !binary(update + 2, 1, "*") || !local(update + 3, ir.arg(term)) ||
+       ir.op(update + 4) != ir.CAST || ir.arg(update + 4) != 1 ||
+       !binary(update + 5, 1, "+") || ir.op(update + 6) != ir.SAVE ||
+       ir.arg(update + 6) != acc || skip(update + 7) != inc || linear.register(acc) < 0 ||
+       !private_slot(update, index, length, base) ||
+       !distinct(acc, ir.arg(term), ir.arg(start + 7)):
+        return 0
+    let factor = ir.arg(update + 1)
+    let largest = ir.arg(term + 1)
+    var safe = ir.arg(guard + 1)
+    if factor < 2 || safe as i64 * factor as i64 + largest as i64 > 2147483647i64:
+        return 0
+    var steps = 1
+    while steps < 6 && safe >= largest && safe - largest >= factor:
+        safe = (safe - largest) / factor
+        steps += 1
+    if steps < 3:
+        return 0
+    return emit(start, term, update, delta, safe, steps)
+
+// Address the cached descriptor in RSI directly. Otherwise materialize
+// it in RAX. Load the backing pointer only after the entry guard.
+func view(pc: Int, indirect: Bool) -> Int:
+    if indirect && linear.cached(pc) == 2:
+        return 6
+    fast.descriptor(pc, indirect)
+    return 0
+
+func checked(site: Int, base: Int, reg: Int, bounds: Int) -> Int:
+    if ir.aux(site) >= 0:
+        bin.triple(0x4c, 0x3b, 0x40 + reg * 8 + base)
+        bin.triple(0xf8, 0xf, 0x83)
+        return links.relative(bounds)
+    return 0
+
+func compare_at(reg: Int, limit: Int) -> Int:
+    // Compare the signed i32 element directly with the register limit.
+    bin.triple(0x46, 0x39, 4 + limit * 8)
+    return bin.byte0(0x82 + reg * 8)
+
+func move_index(index: Int, reg: Int, step: Int) -> Int:
+    fast.alu(index + 6, step, false, reg)
+    return bin.triple(0x4d, 0x63, 0xc0 + reg * 9)
+
+func address(pc: Int, width: Int, slot: Int, index: Int) -> Bool:
+    return local(pc, slot) && (width == 2 || ir.op(pc + 1) == ir.DEREF) &&
+        local(pc + width - 1, index)
+
+// Load both sides of an indexed exchange before either store. The
+// temporary keeps its signed value, even if the two indices are equal
+// or the value is used again after the exchange. Never infer a guard
+// removal here: require the proof on each store.
+func exchange(pc: Int, bounds: Int) -> Int:
+    if pc + 3 >= ir.pc() || stack.height(pc) != 0:
+        return pc
+    var width = 2
+    if ir.op(pc + 1) == ir.DEREF:
+        width = 3
+    let left = pc + width
+    if ir.op(left) != ir.INDEX || ir.arg(left) != 11:
+        return pc
+    let right = left + 2 + 2 * width
+    let last = right + 3 + width
+    if last >= ir.pc() || ir.op(left + 1) != ir.SAVE ||
+       ir.op(right) != ir.INDEX || ir.arg(right) != 11 ||
+       ir.op(right + 1) != ir.PUT || ir.arg(right + 1) != 11 || ir.aux(right + 1) >= 0 ||
+       ir.op(last) != ir.PUT || ir.arg(last) != 11 || ir.aux(last) >= 0:
+        return pc
+    let slot = ir.arg(pc)
+    let a = ir.arg(left - 1)
+    let b = ir.arg(right - 1)
+    let saved = ir.arg(left + 1)
+    let x = linear.register(a)
+    let y = linear.register(b)
+    let tmp = linear.register(saved)
+    if x < 0 || y < 0 || tmp < 0 || tmp == x || tmp == y || saved == slot ||
+       !address(pc, width, slot, a) || !address(left + 2, width, slot, a) ||
+       !address(right - width, width, slot, b) || !address(right + 2, width, slot, b) ||
+       !local(last - 1, saved):
+        return pc
+    var i = pc + 1
+    while i <= last:
+        if stack.targeted(i):
+            return pc
+        i += 1
+    let base = view(pc, width == 3)
+    checked(left, base, x, bounds)
+    bin.triple(0x48, 0x8b, 0x10 + base)
+    bin.triple(0x4e, 0x63, 4 + tmp * 8)
+    bin.byte0(0x82 + x * 8)
+    checked(right, base, y, bounds)
+    bin.triple(0x42, 0x8b, 0xc)
+    bin.byte0(0x82 + y * 8)
+    bin.triple(0x42, 0x89, 0xc)
+    bin.byte0(0x82 + x * 8)
+    bin.triple(0x46, 0x89, 4 + tmp * 8)
+    bin.byte0(0x82 + y * 8)
+    return last + 1
+
+// Both the entry and the back edge have one guard per scanned element.
+// Enter through the test, then branch to the update while it succeeds.
+// A break or continue edge into the body forbids this layout.
+func rotate(first: Int, bounds: Int) -> Int:
+    var index = first + 1
+    if index < ir.pc() && ir.op(index) == ir.DEREF:
+        index += 1
+    let exit = index + 10
+    if exit >= ir.pc() || ir.op(index) != ir.LOCAL || ir.op(index + 1) != ir.INDEX ||
+       ir.arg(index + 1) != 11 || ir.op(index + 2) != ir.LOCAL ||
+       ir.op(index + 3) != ir.BINARY || ir.aux(index + 3) != 1 ||
+       ir.op(index + 4) != ir.FALSE || ir.arg(index + 4) != exit ||
+       !local(index + 5, ir.arg(index)) || ir.op(index + 6) != ir.IMM ||
+       ir.op(index + 7) != ir.BINARY || ir.aux(index + 7) != 1 ||
+       ir.op(index + 8) != ir.SAVE || ir.arg(index + 8) != ir.arg(index) ||
+       ir.op(index + 9) != ir.JUMP || ir.arg(index + 9) != first:
+        return first
+    let step = leaf.operation(ir.arg(index + 7))
+    let reg = linear.register(ir.arg(index))
+    let cond = compare.condition(ir.arg(index + 3))
+    if reg < 0 || cond == 0 || step != 0 && step != 5:
+        return first
+    var i = first + 1
+    while i < exit:
+        if stack.targeted(i):
+            return first
+        i += 1
+    let limit = linear.register(ir.arg(index + 2))
+    if limit >= 0 && !host.kernel():
+        let base = view(first, index == first + 2)
+        checked(index + 1, base, reg, bounds)
+        bin.triple(0x48, 0x8b, 0x10 + base)
+        compare_at(reg, limit)
+        bin.pair(0xf, (cond - 0x10) ^ 1)
+        links.fix(exit)
+        let repeat = bin.pos()
+        // A negative i32, zero-extended by the update, also fails
+        // the unsigned comparison with a valid Int length. A value
+        // reaching the loop exit has passed that comparison.
+        if ir.aux(index + 1) >= 0:
+            fast.alu(index + 6, step, false, reg)
+        else:
+            move_index(index, reg, step)
+        checked(index + 1, base, reg, bounds)
+        compare_at(reg, limit)
+        // Update, optional extension, guard and comparison fit in 24 bytes.
+        bin.pair(cond - 0x20, repeat - bin.pos() - 2)
+        return exit
+    bin.byte0(0xe9)
+    let enter = bin.word(0)
+    let body = bin.pos()
+    move_index(index, reg, step)
+    bin.patch(enter, bin.pos() - body)
+    fast.descriptor(first, index == first + 2)
+    fast.at(index, bounds)
+    fast.alu(index + 2, 7, true, -1)
+    bin.pair(0xf, cond - 0x10)
+    links.relative(body)
+    return exit
+
+// Compare an induction variable with a computed i32 limit. All
+// operations, including overflow in the limit expression, occur at
+// their original width. Recompute the limit after every iteration.
+func threshold(head: Int, pc: Int) -> Int:
+    if head + 6 >= ir.pc() || stack.height(head) != 0 || ir.op(head) != ir.LOCAL ||
+       ir.op(head + 1) != ir.LOCAL || ir.op(head + 2) != ir.IMM ||
+       ir.op(head + 3) != ir.BINARY || ir.aux(head + 3) != 1 ||
+       ir.op(head + 4) != ir.BINARY || ir.aux(head + 4) != 1 || ir.op(head + 5) != ir.FALSE:
+        return pc
+    let op = leaf.operation(ir.arg(head + 3))
+    let condition = compare.condition(ir.arg(head + 4))
+    let reg = linear.register(ir.arg(head))
+    if reg < 0 || condition == 0 || op != 0 && op != 5:
+        return pc
+    let exit = ir.arg(head + 5)
+    if pc != head && (exit != pc + 1 || pc <= head + 6 || stack.height(pc) != 0):
+        return pc
+    var i = head + 1
+    while i < head + 6:
+        if stack.targeted(i):
+            return pc
+        i += 1
+    fast.load(ir.arg(head + 1))
+    fast.immediate(op, ir.arg(head + 2))
+    bin.triple(0x41, 0x39, 0xc0 + reg)
+    if head == pc:
+        bin.pair(0xf, (condition - 0x10) ^ 1)
+        links.fix(exit)
+        return head + 6
+    bin.pair(0xf, condition - 0x10)
+    links.fix(head + 6)
+    return pc + 1
+
+// Unroll small register-only counted loops by two. Start in the second
+// copy on an odd trip count. A signed i32 below an exclusive i32 bound
+// can advance one step without overflow, even when it starts negative.
+func paired(head: Int) -> Int
+uses io:
+    if head + 12 >= ir.pc() || stack.height(head) != 0 || ir.op(head + 1) != ir.LOCAL ||
+       !binary(head + 2, 1, "<") || ir.op(head + 3) != ir.FALSE:
+        return head
+    let exit = ir.arg(head + 3)
+    let latch = exit - 5
+    let i = ir.arg(head)
+    let limit = ir.arg(head + 1)
+    let reg = linear.register(i)
+    if reg < 0 || linear.register(limit) < 0 || limit == i ||
+       exit >= ir.pc() || exit > head + 80 || latch < head + 8 ||
+       !local(latch, i) || ir.op(latch + 1) != ir.IMM || ir.arg(latch + 1) != 1 ||
+       !binary(latch + 2, 1, "+") || ir.op(latch + 3) != ir.SAVE ||
+       ir.arg(latch + 3) != i || ir.op(latch + 4) != ir.JUMP || ir.arg(latch + 4) != head:
+        return head
+    var pc = head + 1
+    while pc < exit:
+        if stack.targeted(pc) || pc < latch && ir.op(pc) == ir.SAVE &&
+           (ir.arg(pc) == limit || ir.arg(pc) == i):
+            return head
+        pc += 1
+    let start = bin.pos()
+    fast.alu(head + 1, 7, true, reg)
+    bin.pair(0xf, 0x8d)
+    let done = bin.word(0)
+    fast.load(i)
+    fast.alu(head + 1, 6, false, -1)
+    bin.triple(0xa8, 1, 0x75)
+    let odd = bin.pos()
+    bin.byte0(0)
+    let first = bin.pos()
+    pc = head + 4
+    while pc < latch:
+        let next = fast.update(pc)
+        if next <= pc || next > latch:
+            bin.rewind(start)
+            return head
+        pc = next
+    bin.triple(0x49, 0xff, 0xc0 + reg)
+    let body = bin.tail(first)
+    if body.len > 96:
+        bin.rewind(start)
+        return head
+    bin.put(odd, body.len)
+    bin.append(body)
+    fast.alu(head + 1, 7, true, reg)
+    bin.pair(0xf, 0x8c)
+    links.relative(first)
+    bin.patch(done, bin.pos() - done - 4)
+    return exit
+
+// Re-evaluate a side-effect-free comparison at the back edge. Keep
+// the initial test and any explicit continue that still targets it.
+func latch(pc: Int) -> Int:
+    let head = ir.arg(pc)
+    if head + 4 >= pc || stack.height(pc) != 0 || ir.op(head) != ir.LOCAL ||
+       ir.op(head + 1) != ir.LOCAL && ir.op(head + 1) != ir.IMM ||
+       ir.op(head + 3) != ir.FALSE || ir.arg(head + 3) != pc + 1:
+        return pc
+    var condition = 0x9c
+    if ir.op(head + 2) == ir.BINARY && leaf.machine_int(ir.aux(head + 2)):
+        condition = compare.condition(ir.arg(head + 2))
+        if condition == 0:
+            return pc
+        if ir.aux(head + 2) == 8:
+            condition = compare.unsigned(condition)
+    else if ir.op(head + 2) != ir.LESS:
+        return pc
+    let reg = linear.register(ir.arg(head))
+    if reg < 0:
+        fast.load(ir.arg(head))
+    fast.alu(head + 1, 7, true, reg)
+    bin.pair(0xf, condition - 0x10)
+    links.fix(head + 4)
+    return pc + 1
+
+pub func fuse(pc: Int, bounds: Int) -> Int
+uses io:
+    if linear.home(0) != 0 && !host.training():
+        let tag = ir.op(pc)
+        if tag == ir.LOCAL && !host.kernel():
+            let after = exchange(pc, bounds)
+            if after > pc:
+                return after
+        if tag == ir.INC && !host.profiling():
+            prefix(pc)
+        else if tag == ir.JUMP && ir.arg(pc) < pc:
+            if !host.profiling():
+                let guard = threshold(ir.arg(pc), pc)
+                if guard != pc:
+                    return guard
+            // A loop exit is never a closed PGO diamond. Only training
+            // needs the original back edge to count every trip.
+            return latch(pc)
+        else if tag == ir.LOCAL && stack.targeted(pc):
+            if !host.profiling():
+                let pair = paired(pc)
+                if pair != pc:
+                    return pair
+                let initial = threshold(pc, pc)
+                if initial != pc:
+                    return initial
+            let next = rotate(pc, bounds)
+            if next != pc:
+                return next
+    return fast.fuse(pc, bounds)

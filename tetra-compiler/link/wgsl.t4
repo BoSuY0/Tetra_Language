@@ -1,0 +1,530 @@
+// Materialize a complete WebGPU shader section. Bindings and typed values
+// come exclusively from RenderIR, including for a signed portable artifact.
+module link.wgsl
+
+import frontend.lexer as lex
+import ir.device as d
+import ir.kernel as sig
+import ir.render as graph
+import link.image as bin
+import link.json as json
+import runtime.host as host
+
+var order: [1024]Int
+var occupied: [4000]u8
+var uniforms: [4]Int
+var written: [16384]u8
+var current: Int
+var depth: Int
+var push_bytes: Int
+var push_size: Int
+
+func raw(s: borrow String) -> Int:
+    return bin.raw(s)
+
+func start(s: borrow String) -> Int:
+    var i: Int = 0
+    while i < depth:
+        bin.pair(32, 32)
+        i += 1
+    return raw(s)
+
+func line(s: borrow String) -> Int:
+    start(s)
+    return bin.byte0(10)
+
+func name(s: borrow String, n: Int) -> Int:
+    raw(s)
+    return bin.number(n)
+
+func numeric(ty: Int) -> Bool:
+    return d.element(ty) == d.I32 || d.element(ty) == d.U32
+
+func type_name(ty: Int) -> Int:
+    if ty == d.MAT4:
+        return raw("mat4x4<f32>")
+    if ty == d.TEX2D:
+        return raw("texture_2d<f32>")
+    raw(d.type_name(ty))
+    if ty >= d.VEC2 && ty <= d.VEC4:
+        return raw("<f32>")
+    return ty
+
+func declaration(group: Int, slot: Int) -> Int:
+    name("@group(", group)
+    name(") @binding(", slot)
+    return raw(") var")
+
+func resources() -> Int:
+    var i: Int = 0
+    while i < sig.arity(current, sig.BINDINGS):
+        let row = sig.param(current, sig.BINDINGS, i)
+        let role = sig.role(row)
+        declaration(sig.binding_set(row), sig.slot(row))
+        if role == d.UNIFORM:
+            raw("<uniform>")
+        if role == d.STORAGE:
+            if written[row] != 0:
+                raw("<storage, read_write>")
+            else:
+                raw("<storage, read>")
+        name(" b", i)
+        raw(": ")
+        if role == d.STORAGE:
+            raw("array<")
+        type_name(sig.typ(row))
+        if role == d.STORAGE:
+            raw(">")
+        raw(";\n")
+        i += 1
+    if sig.arity(current, sig.PUSHES) == 0:
+        return 0
+    line("struct TetraPush {")
+    var align: Int = 0
+    i = 0
+    while i < sig.arity(current, sig.PUSHES):
+        let field = sig.param(current, sig.PUSHES, i)
+        let ty = sig.typ(field)
+        push_bytes = sig.slot(field) + d.width(ty)
+        if d.align(ty, 1) > align:
+            align = d.align(ty, 1)
+        name("  p", i)
+        raw(": ")
+        type_name(ty)
+        raw(",\n")
+        i += 1
+    line("}")
+    push_size = push_bytes + align - 1 & -align
+    let key = uniforms[sig.kind(current)]
+    declaration(key / 1000, key % 1000)
+    return raw("<uniform> pc: TetraPush;\n")
+
+func signature() -> Int:
+    let stage = sig.kind(current)
+    var i: Int = 0
+    if stage == sig.VERTEX:
+        line("struct TetraOutput {")
+        line("  @builtin(position) position: vec4<f32>,")
+        while i + 1 < sig.returns(current):
+            let ty = sig.result(current, i + 1)
+            name("  @location(", i)
+            raw(") ")
+            if numeric(ty):
+                raw("@interpolate(flat) ")
+            name("v", i)
+            raw(": ")
+            type_name(ty)
+            raw(",\n")
+            i += 1
+        line("}")
+        line("@vertex")
+    else if stage == sig.FRAGMENT:
+        line("@fragment")
+    else:
+        line("@compute")
+        name("@workgroup_size(", sig.dim(current, 0))
+        name(", ", sig.dim(current, 1))
+        name(", ", sig.dim(current, 2))
+        raw(")\n")
+    raw("fn tetra_entry(")
+    i = 0
+    while i < sig.arity(current, sig.INPUTS):
+        let field = sig.param(current, sig.INPUTS, i)
+        let role = sig.role(field)
+        if i != 0:
+            raw(", ")
+        if role == 0:
+            name("@location(", sig.slot(field))
+            raw(") ")
+            if stage == sig.FRAGMENT && numeric(sig.typ(field)):
+                raw("@interpolate(flat) ")
+        else:
+            raw("@builtin(")
+            if role == d.FRAGMENT_COORD:
+                raw("position")
+            else if role == d.GLOBAL_ID:
+                raw("global_invocation_id")
+            else:
+                raw(d.kind_name(role))
+            raw(") ")
+        name("a", i)
+        raw(": ")
+        type_name(sig.typ(field))
+        i += 1
+    raw(")")
+    if stage == sig.FRAGMENT:
+        raw(" -> @location(0) vec4<f32>")
+    if stage == sig.VERTEX:
+        raw(" -> TetraOutput")
+    return raw(" {\n")
+
+func operand(id: Int) -> Int:
+    let row = graph.definition(current, id)
+    if graph.typ(row) == d.TEX2D || graph.typ(row) == d.SAMPLER:
+        return name("b", graph.imm(row))
+    return name("v", id)
+
+func literal(ty: Int, bits: Int) -> Int:
+    if ty == d.BOOL:
+        if bits == 0:
+            return raw("false")
+        return raw("true")
+    if ty == d.U32:
+        bin.unsigned(bits)
+        return raw("u")
+    raw("bitcast<")
+    type_name(ty)
+    raw(">(0x")
+    bin.hex32(bits)
+    return raw("u)")
+
+func convert(ty: Int, x: Int) -> Int:
+    let from = graph.typ(graph.definition(current, x))
+    if from == ty:
+        return operand(x)
+    if numeric(from) && numeric(ty):
+        raw("bitcast<")
+        type_name(ty)
+        raw(">(")
+        operand(x)
+        return raw(")")
+    type_name(ty)
+    raw("(")
+    if from == d.F32:
+        raw("select(0.0, ")
+        operand(x)
+        raw(", ")
+        operand(x)
+        if ty == d.I32:
+            raw(" >= -2147483648.0 && ")
+        else:
+            raw(" >= 0.0 && ")
+        operand(x)
+        if ty == d.I32:
+            raw(" < 2147483648.0)")
+        else:
+            raw(" < 4294967296.0)")
+    else:
+        operand(x)
+    return raw(")")
+
+func is_zero(ty: Int, x: Int) -> Int:
+    operand(x)
+    raw(" == ")
+    type_name(ty)
+    return raw("()")
+
+func divide(ty: Int, op: Int, a: Int, b: Int) -> Int:
+    raw("select(")
+    operand(a)
+    raw(d.operator(op))
+    raw("select(")
+    operand(b)
+    raw(", ")
+    type_name(ty)
+    raw("(1), ")
+    is_zero(ty, b)
+    if ty == d.I32:
+        raw(" || (")
+        operand(a)
+        raw(" == bitcast<i32>(0x80000000u) && ")
+        operand(b)
+        raw(" == -1i)")
+    raw("), ")
+    type_name(ty)
+    raw("(), ")
+    is_zero(ty, b)
+    return raw(")")
+
+func expression(row: Int, op: Int, ty: Int) -> Int:
+    let a = graph.arg(row, 0)
+    let b = graph.arg(row, 1)
+    let extra = graph.imm(row)
+    if op == d.LITERAL:
+        return literal(ty, extra)
+    if op == d.INPUT:
+        return name("a", extra)
+    if op == d.PUSH:
+        return name("pc.p", extra)
+    if op == d.LOAD:
+        return name("b", extra)
+    if op == d.CAST:
+        return convert(ty, a)
+    if op == d.EXTRACT:
+        operand(a)
+        name("[", extra)
+        return raw("u]")
+    if op == d.NEG || op == d.NOT:
+        if op == d.NEG:
+            raw("-")
+        else:
+            raw("!")
+        return operand(a)
+    if (op == d.DIV || op == d.REM) && numeric(ty):
+        return divide(ty, op, a, b)
+    if d.operator(op).len != 0:
+        operand(a)
+        raw(d.operator(op))
+        return operand(b)
+    if op == d.COMPOSE:
+        type_name(ty)
+    else if op == d.FWIDTH:
+        raw("fwidthFine")
+    else if op == d.SAMPLE:
+        raw("textureSampleLevel")
+    else:
+        raw(d.opcode(op))
+    raw("(")
+    var i: Int = 0
+    while i < graph.count(row):
+        if i > 0:
+            raw(", ")
+        operand(graph.arg(row, i))
+        i += 1
+    if op == d.SAMPLE:
+        raw(", 0.0")
+    return raw(")")
+
+func access(row: Int, store: Bool) -> Int:
+    let buffer = graph.imm(row)
+    let id = graph.number(row)
+    let index = graph.arg(row, 0)
+    if !store:
+        start("var ")
+        name("v", id)
+        raw(": ")
+        type_name(graph.typ(row))
+        raw(";\n")
+    start("if (")
+    operand(index)
+    name(" < arrayLength(&b", buffer)
+    raw(")) {\n")
+    start("  ")
+    if !store:
+        name("v", id)
+        raw(" = ")
+    name("b", buffer)
+    raw("[")
+    operand(index)
+    raw("]")
+    if store:
+        raw(" = ")
+        operand(graph.arg(row, 1))
+    raw(";\n")
+    return line("}")
+
+func instruction(row: Int) -> Int:
+    let op = graph.op(row)
+    let ty = graph.typ(row)
+    if op == d.SELECT:
+        start("if (")
+        operand(graph.arg(row, 0))
+        raw(") {\n")
+        block(graph.arg(row, 1))
+        line("} else {")
+        block(graph.arg(row, 2))
+        return line("}")
+    if op == d.STORE || op == d.LOAD && graph.count(row) > 0:
+        return access(row, op == d.STORE)
+    if ty == d.TEX2D || ty == d.SAMPLER:
+        return 0
+    start("let ")
+    name("v", graph.number(row))
+    raw(" = ")
+    expression(row, op, ty)
+    return raw(";\n")
+
+func block(b: Int) -> Int:
+    depth += 1
+    var row = graph.first(b)
+    while row != 0:
+        instruction(row)
+        row = graph.next(row)
+    if graph.has_return(b):
+        if sig.kind(current) == sig.VERTEX:
+            let pos = graph.result(b, 0)
+            start("return TetraOutput(vec4<f32>(")
+            operand(pos)
+            raw(".x, -")
+            operand(pos)
+            raw(".y, ")
+            operand(pos)
+            raw(".zw)")
+            var i: Int = 1
+            while i < sig.returns(current):
+                raw(", ")
+                operand(graph.result(b, i))
+                i += 1
+            raw(");\n")
+        else if sig.kind(current) == sig.FRAGMENT:
+            start("return ")
+            operand(graph.result(b, 0))
+            raw(";\n")
+        else:
+            line("return;")
+    depth -= 1
+    return depth
+
+func label(field: borrow String, t: Int) -> Int:
+    json.key(field)
+    return json.quoted(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+
+func key(group: Int, slot: Int) -> Int:
+    json.number("Set", group)
+    return json.number("Slot", slot)
+
+func bindings() -> Int:
+    let n = sig.arity(current, sig.BINDINGS)
+    if n == 0:
+        return 0
+    json.key("Bindings")
+    json.array()
+    var i: Int = 0
+    while i < n:
+        let field = sig.param(current, sig.BINDINGS, i)
+        let ty = sig.typ(field)
+        let role = sig.role(field)
+        json.item()
+        json.object()
+        key(sig.binding_set(field), sig.slot(field))
+        json.field("Kind", d.kind_name(role))
+        json.field("Type", d.type_name(ty))
+        var size: Int = 0
+        if role == d.UNIFORM:
+            size = d.width(ty)
+        if role == d.STORAGE:
+            size = d.align(ty, d.width(ty))
+        json.number("Size", size)
+        if written[field] != 0:
+            json.boolean("Writable", true)
+        json.close()
+        i += 1
+    return json.close()
+
+func inputs() -> Int:
+    let n = sig.arity(current, sig.INPUTS)
+    if n == 0:
+        return 0
+    json.key("Inputs")
+    json.array()
+    var i: Int = 0
+    while i < n:
+        let field = sig.param(current, sig.INPUTS, i)
+        json.item()
+        json.object()
+        label("Name", sig.name(field))
+        json.field("Type", d.type_name(sig.typ(field)))
+        if sig.slot(field) != 0:
+            json.number("Location", sig.slot(field))
+        if sig.role(field) != 0:
+            json.field("Builtin", d.kind_name(sig.role(field)))
+        json.close()
+        i += 1
+    return json.close()
+
+func sample(role: borrow String, id: Int) -> Int:
+    let row = graph.definition(current, id)
+    let field = sig.param(current, sig.BINDINGS, graph.imm(row))
+    json.key(role)
+    json.object()
+    key(sig.binding_set(field), sig.slot(field))
+    return json.close()
+
+func traverse(b: Int, metadata: Bool) -> Int:
+    var row = graph.first(b)
+    var n: Int = 0
+    while row != 0:
+        if graph.op(row) == d.SELECT:
+            n += traverse(graph.arg(row, 1), metadata)
+            n += traverse(graph.arg(row, 2), metadata)
+        if graph.op(row) == d.STORE && !metadata:
+            written[sig.param(current, sig.BINDINGS, graph.imm(row))] = 1u8
+        if graph.op(row) == d.SAMPLE:
+            n += 1
+            if metadata:
+                json.item()
+                json.object()
+                sample("Texture", graph.arg(row, 0))
+                sample("Sampler", graph.arg(row, 1))
+                json.close()
+        row = graph.next(row)
+    return n
+
+func shader(k: Int) -> Int:
+    current = k
+    let samples = traverse(graph.root(k), false)
+    json.item()
+    json.object()
+    label("Name", sig.token(k))
+    json.key("Source")
+    let begin = bin.pos()
+    resources()
+    signature()
+    block(graph.root(k))
+    line("}")
+    json.quote(begin)
+    label("Stage", sig.stage(k))
+    bindings()
+    inputs()
+    if sig.arity(k, sig.PUSHES) != 0:
+        let id = uniforms[sig.kind(k)]
+        json.key("Push")
+        json.object()
+        key(id / 1000, id % 1000)
+        json.field("Kind", "uniform")
+        json.field("Type", "")
+        json.number("Size", push_size)
+        json.close()
+        json.number("PushBytes", push_bytes)
+    if samples > 0:
+        json.key("Samples")
+        json.array()
+        traverse(graph.root(k), true)
+        json.close()
+    return json.close()
+
+func reserve() -> Int
+uses io:
+    var id: Int = 3000
+    while id >= 0:
+        if occupied[id] == 0:
+            occupied[id] = 1u8
+            return id
+        id += 1
+        if id % 1000 == 0:
+            id -= 2000
+    return host.fail("no free WebGPU push binding")
+
+pub func emit() -> Int
+uses io:
+    var k: Int = 0
+    while k < sig.size():
+        var i: Int = 0
+        while i < sig.arity(k, sig.BINDINGS):
+            let field = sig.param(k, sig.BINDINGS, i)
+            if sig.binding_set(field) >= 4 || sig.slot(field) >= 1000:
+                return lex.error(sig.name(field), "binding exceeds WebGPU limits")
+            occupied[sig.binding_set(field) * 1000 + sig.slot(field)] = 1u8
+            i += 1
+        if sig.arity(k, sig.PUSHES) != 0:
+            uniforms[sig.kind(k)] = -1
+        var j = k
+        while j > 0 && lex.before(sig.token(k), sig.token(order[j - 1])):
+            order[j] = order[j - 1]
+            j -= 1
+        order[j] = k
+        k += 1
+    var stage: Int = 1
+    while stage <= 3:
+        if uniforms[stage] == -1:
+            uniforms[stage] = reserve()
+        stage += 1
+    json.compact(true)
+    json.array()
+    k = 0
+    while k < sig.size():
+        shader(order[k])
+        k += 1
+    json.close()
+    json.compact(false)
+    return k

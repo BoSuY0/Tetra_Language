@@ -1,0 +1,156 @@
+// The standalone runtime cannot import a user module or allocate a
+// workspace while authenticating the allocator. Only the coordinator
+// uses this scratch, before publication and after worker quiescence.
+// All lifecycle records are word-aligned, with sizes divisible by eight.
+module runtime.heap
+
+var hash_state: [8]u32
+var schedule: [64]u32
+
+var round_keys: [64]u32
+
+func seed_hash() -> Int:
+    round_keys[0] = 0x428a2f98u32
+    round_keys[1] = 0x71374491u32
+    round_keys[2] = 0xb5c0fbcfu32
+    round_keys[3] = 0xe9b5dba5u32
+    round_keys[4] = 0x3956c25bu32
+    round_keys[5] = 0x59f111f1u32
+    round_keys[6] = 0x923f82a4u32
+    round_keys[7] = 0xab1c5ed5u32
+    round_keys[8] = 0xd807aa98u32
+    round_keys[9] = 0x12835b01u32
+    round_keys[10] = 0x243185beu32
+    round_keys[11] = 0x550c7dc3u32
+    round_keys[12] = 0x72be5d74u32
+    round_keys[13] = 0x80deb1feu32
+    round_keys[14] = 0x9bdc06a7u32
+    round_keys[15] = 0xc19bf174u32
+    round_keys[16] = 0xe49b69c1u32
+    round_keys[17] = 0xefbe4786u32
+    round_keys[18] = 0x0fc19dc6u32
+    round_keys[19] = 0x240ca1ccu32
+    round_keys[20] = 0x2de92c6fu32
+    round_keys[21] = 0x4a7484aau32
+    round_keys[22] = 0x5cb0a9dcu32
+    round_keys[23] = 0x76f988dau32
+    round_keys[24] = 0x983e5152u32
+    round_keys[25] = 0xa831c66du32
+    round_keys[26] = 0xb00327c8u32
+    round_keys[27] = 0xbf597fc7u32
+    round_keys[28] = 0xc6e00bf3u32
+    round_keys[29] = 0xd5a79147u32
+    round_keys[30] = 0x06ca6351u32
+    round_keys[31] = 0x14292967u32
+    round_keys[32] = 0x27b70a85u32
+    round_keys[33] = 0x2e1b2138u32
+    round_keys[34] = 0x4d2c6dfcu32
+    round_keys[35] = 0x53380d13u32
+    round_keys[36] = 0x650a7354u32
+    round_keys[37] = 0x766a0abbu32
+    round_keys[38] = 0x81c2c92eu32
+    round_keys[39] = 0x92722c85u32
+    round_keys[40] = 0xa2bfe8a1u32
+    round_keys[41] = 0xa81a664bu32
+    round_keys[42] = 0xc24b8b70u32
+    round_keys[43] = 0xc76c51a3u32
+    round_keys[44] = 0xd192e819u32
+    round_keys[45] = 0xd6990624u32
+    round_keys[46] = 0xf40e3585u32
+    round_keys[47] = 0x106aa070u32
+    round_keys[48] = 0x19a4c116u32
+    round_keys[49] = 0x1e376c08u32
+    round_keys[50] = 0x2748774cu32
+    round_keys[51] = 0x34b0bcb5u32
+    round_keys[52] = 0x391c0cb3u32
+    round_keys[53] = 0x4ed8aa4au32
+    round_keys[54] = 0x5b9cca4fu32
+    round_keys[55] = 0x682e6ff3u32
+    round_keys[56] = 0x748f82eeu32
+    round_keys[57] = 0x78a5636fu32
+    round_keys[58] = 0x84c87814u32
+    round_keys[59] = 0x8cc70208u32
+    round_keys[60] = 0x90befffau32
+    round_keys[61] = 0xa4506cebu32
+    round_keys[62] = 0xbef9a3f7u32
+    round_keys[63] = 0xc67178f2u32
+    return 64
+
+func ror(n: u32, k: Int) -> u32:
+    return n >> k | n << (32 - k)
+
+func compress() -> Int:
+    for i in 16..<64:
+        let x = schedule[i - 15]
+        let y = schedule[i - 2]
+        let small0 = ror(x, 7) ^ ror(x, 18) ^ x >> 3
+        let small1 = ror(y, 17) ^ ror(y, 19) ^ y >> 10
+        schedule[i] = schedule[i - 16] + small0 + schedule[i - 7] + small1
+    var a = hash_state[0]
+    var b = hash_state[1]
+    var c = hash_state[2]
+    var d = hash_state[3]
+    var e = hash_state[4]
+    var f = hash_state[5]
+    var g = hash_state[6]
+    var h = hash_state[7]
+    for i in 0..<64:
+        let sigma1 = ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)
+        let sigma0 = ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)
+        let sum1 = h + sigma1 + (e & f ^ ~e & g) + round_keys[i] + schedule[i]
+        let sum2 = sigma0 + (a & b ^ a & c ^ b & c)
+        h = g
+        g = f
+        f = e
+        e = d + sum1
+        d = c
+        c = b
+        b = a
+        a = sum1 + sum2
+    hash_state[0] += a
+    hash_state[1] += b
+    hash_state[2] += c
+    hash_state[3] += d
+    hash_state[4] += e
+    hash_state[5] += f
+    hash_state[6] += g
+    hash_state[7] += h
+    return 1
+
+func hash_record(input: usize, bytes: Int, output: usize) -> Int
+uses mem:
+    if round_keys[0] == 0u32:
+        seed_hash()
+    hash_state[0] = 0x6a09e667u32
+    hash_state[1] = 0xbb67ae85u32
+    hash_state[2] = 0x3c6ef372u32
+    hash_state[3] = 0xa54ff53au32
+    hash_state[4] = 0x510e527fu32
+    hash_state[5] = 0x9b05688cu32
+    hash_state[6] = 0x1f83d9abu32
+    hash_state[7] = 0x5be0cd19u32
+    let padded = (bytes + 72) / 64 * 64
+    unsafe:
+        let words = input as *const u32
+        var at = 0
+        if bytes >= 4096:
+            let state0 = hash_state.ptr as usize
+            let constants = round_keys.ptr as usize
+            at = core.heap_blocks(input, bytes, state0, constants)
+        while at < padded:
+            for i in 0..<16:
+                if at < bytes:
+                    schedule[i] = bswap32(words.offset((at / 4) as isize).read())
+                else if at == bytes:
+                    schedule[i] = 0x80000000u32
+                else if at == padded - 4:
+                    schedule[i] = (bytes * 8) as u32
+                else:
+                    schedule[i] = 0u32
+                at += 4
+            compress()
+        let dest = output as *mut u32
+        for i in 0..<8:
+            let field = dest.offset(i as isize)
+            field.write(bswap32(hash_state[i]))
+    return 32

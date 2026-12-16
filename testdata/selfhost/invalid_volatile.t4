@@ -1,0 +1,9 @@
+module invalid_volatile
+
+func main() -> Int
+uses alloc, mem, mmio:
+    let bytes = core.make_u8(4)
+    unsafe:
+        let address = bytes.ptr as *const u8
+        core.volatile_write<u8>(address, 2u8)
+    return 0

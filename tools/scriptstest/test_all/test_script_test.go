@@ -493,7 +493,7 @@ func TestCanonicalTestScriptUsageDocumentsFocusedTargets(t *testing.T) {
 		"--knowledge-graph-focused",
 		"TETRA_GO_SHARDS=0 selects the unsharded Go tests",
 		"--fresh runs the tests without the Go result cache",
-		"go test ./compiler/frontend/syntax ./compiler -run",
+		"go test ./compiler/frontend/syntax ./compiler/driver -run",
 		"go test ./compiler/codegen/backend/wasm32_web -count=1 -timeout=45m",
 	} {
 		if !strings.Contains(text, want) {
@@ -532,6 +532,20 @@ func TestCanonicalTestScriptPinsRuntimeTrustGoToolchain(t *testing.T) {
 	}
 	writePassingPython(t, binDir)
 	goLog := filepath.Join(root, "go.log")
+	// Record the handoff independently of the pinned reference commands.
+	bootstrapScript := filepath.Join(root, "scripts/dev/bootstrap.sh")
+	if err := os.MkdirAll(filepath.Dir(bootstrapScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bootstrapScript, []byte(`#!/bin/bash
+set -euo pipefail
+[[ $# == 3 && "$1 $2" == "--self-host -o" && ! -e $3 && -z ${TETRA_STAGE0:-} ]]
+printf '%s\n' "$3" >>"$TETRA_TEST_GO_LOG.native"
+printf '#!/bin/bash\nprintf "%%s\\n" "$*"\n' >"$3"
+chmod +x "$3"
+`), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for name, script := range map[string]string{
 		"git": `#!/usr/bin/env bash
 case "$1" in
@@ -551,7 +565,7 @@ if [[ -n "${TETRA_TEST_CACHE_LOG:-}" ]]; then
 fi
 if [[ "${TETRA_FAIL_FMT:-0}" == 1 ]]; then exit 19; fi
 `,
-		// go build leaves a shard stub or a passing native evidence stub.
+		// Only the Go test sharder is built with Go.
 		"go": "#!/usr/bin/env bash\nset -euo pipefail\n" + fakeGoRootQuery + `
 printf 'GOTOOLCHAIN=%s GOEXPERIMENT=%s CGO_ENABLED=%s GOAMD64=%s :: %s\n' \
   "${GOTOOLCHAIN-}" "${GOEXPERIMENT-}" "${CGO_ENABLED-}" "${GOAMD64-}" "$*" \
@@ -567,7 +581,8 @@ if [[ "$1" == build ]]; then
       if [[ "$package" == ./tools/cmd/go-shard ]]; then
         cp -- "$(command -v fake-go-shard)" "$2"
       else
-        printf '#!/usr/bin/env bash\nexit 0\n' >"$2"
+        echo "unexpected Go build: $package" >&2
+        exit 33
       fi
       chmod +x "$2"
     fi
@@ -634,11 +649,17 @@ exit 0
 			t.Fatalf("go %s ran with %s; want %s", args, env, pinnedEnv("0"))
 		}
 	}
+	built, err := os.ReadFile(goLog + ".native")
+	if err != nil || !strings.HasSuffix(string(built), "/tetra\n") ||
+		!strings.Contains(string(built), "/ci-linux-native/run-") ||
+		strings.Contains(string(rawLog), "--pending") ||
+		strings.Contains(string(rawLog), " ./cli/cmd/tetra") {
+		t.Fatalf("expected fresh native CLI and complete validator: %s %v\n%s", built, err, rawLog)
+	}
 	for _, want := range []string{
 		"run -buildvcs=false ./tools/cmd/validate/line-length",
 		"build -p=4 -buildvcs=false -o ",
 		"go-shard --out ",
-		"build -buildvcs=false -o ",
 		"run -buildvcs=false ./tools/cmd/repo validate-linux-native-targets",
 	} {
 		found := false
@@ -735,6 +756,11 @@ exit 0
 	})
 
 	t.Run("bootstrap handoff", func(t *testing.T) {
+		pattern := filepath.Join(root, ".cache", "ci-linux-native", "run-*")
+		existing, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
 		bootstrap := filepath.Join(t.TempDir(), "bootstrap tetra")
 		if err := os.WriteFile(bootstrap, []byte(
 			"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\"\n",
@@ -759,6 +785,9 @@ exit 0
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("bootstrap handoff failed: %v\n%s", err, out)
 		}
+		if _, err := os.Stat(reuseLog + ".native"); !os.IsNotExist(err) {
+			t.Fatal("handoff rebuilt the supplied native compiler")
+		}
 		got, err := os.ReadFile(cacheLog)
 		if err != nil || len(cachePaths) != 2 || string(got) != strings.Join(cachePaths, "\n")+"\n" {
 			t.Fatalf("line-length cache = %q, %v; want %q", got, err, cachePaths)
@@ -775,21 +804,17 @@ exit 0
 		if !strings.Contains(string(got), "--result-cache ") {
 			t.Fatalf("fresh run did not set the standalone result cache directory:\n%s", got)
 		}
-		reportDirs, err := filepath.Glob(filepath.Join(root, ".cache", "ci-linux-native", "run-*"))
+		reportDirs, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var reportDir string
-		for _, dir := range reportDirs {
-			targets, err := os.ReadFile(filepath.Join(dir, "targets.json"))
-			if err == nil && string(targets) == "targets --format=json\n" {
-				reportDir = dir
-				break
-			}
+		fresh := slices.DeleteFunc(reportDirs, func(dir string) bool {
+			return slices.Contains(existing, dir)
+		})
+		if len(fresh) != 1 {
+			t.Fatalf("expected one new native report directory, got %q", fresh)
 		}
-		if reportDir == "" {
-			t.Fatal("bootstrap handoff did not write native evidence")
-		}
+		reportDir := fresh[0]
 		wantReports := map[string]string{"targets.json": "targets --format=json\n"}
 		for _, triple := range []string{"x86", "x64", "x32"} {
 			for kind, flag := range map[string]string{

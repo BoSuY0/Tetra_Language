@@ -1,0 +1,59 @@
+module firmware
+
+struct Pair:
+    left: Int
+    right: Int
+
+var words: [4]Int
+const ratios: [3]u16 = [4096, 32768, 65535]
+var records: [3]Pair
+
+func transform(action: fn(Int, Int) -> Int, item: Pair) -> Int:
+    return action(item.left, item.right)
+
+func rotate(pair: Pair) -> Pair:
+    return Pair(left: pair.right, right: pair.left)
+
+func gcd(a: Int, b: Int) -> Int:
+    if b == 0:
+        return a
+    return gcd(b, a % b)
+
+func sum(values: borrow []u8) -> Int:
+    var total: Int = 0
+    for value in values:
+        total += value as Int
+    return total
+
+func main() -> Int
+uses alloc, io, islands, mem:
+    let pair = rotate(Pair(left: 64, right: 144))
+    if pair.left != 144 || pair.right != 64 || gcd(pair.left, pair.right) != 16:
+        return 1
+    let negative = -pair.left - 1
+    if negative % 12 != -1 || negative / 12 != -12:
+        return 2
+    let n = 0x81020304u32
+    if n >> 24 != 129u32 || n < 9u32 || n / 2u32 != 0x40810182u32:
+        return 3
+    if (n << 8 | 0x55u32) ^ 0xf0f0f0fu32 != 0xd0c0b5au32:
+        return 4
+    island(128) as memory:
+        var bytes: []u8 = core.island_make_u8(memory, 32)
+        for i in 0..<bytes.len:
+            bytes[i] = (i * 3) as u8
+        if sum(bytes) != 1488:
+            return 5
+    for j in 0..<words.len:
+        words[j] = 17 - 9 * j
+    if words[3] != -10 || words[0] != 17:
+        return 6
+    if "portable"[2] != 114u8:
+        return 7
+    records[2] = pair
+    if transform(gcd, records[2]) != 16 || records[2].left != 144:
+        return 8
+    if ratios[2] != 65535u16 || ratios[1] != 32768u16 || ratios.len != 3:
+        return 9
+    print("embedded arithmetic passed\n")
+    return 0

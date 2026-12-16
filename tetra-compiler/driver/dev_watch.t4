@@ -1,0 +1,155 @@
+// Loopback only. Serve files from the committed generation by exact
+// identity and never expose the project tree, reports or failed candidates.
+module driver.dev_watch
+
+import driver.content as content
+import driver.dev_cache as cache
+import driver.dev_loop as loop0
+import driver.dev_page as page
+import driver.dev_plan as plan
+import driver.dev_report as report
+import driver.endpoint as endpoint
+import driver.httpd as http
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.clock as clock
+import runtime.control as control
+import runtime.files as files
+import runtime.host as host
+import runtime.process as process
+import runtime.termination as stop
+
+var workers: [4]Int
+
+func mime(name: wire.View) -> String:
+    if files.ends(name, ".wasm"):
+        return "application/wasm"
+    if files.ends(name, ".mjs"):
+        return "text/javascript; charset=utf-8"
+    if files.ends(name, ".json"):
+        return "application/json"
+    if files.ends(name, ".html"):
+        return "text/html; charset=utf-8"
+    return "application/octet-stream"
+
+func serve(fd: Int) -> Int
+uses io:
+    var request = wire.allocate(32768)
+    if !http.read(fd, request, 0) || !http.is("GET"):
+        return http.status(400)
+    let full = str.text(http.route())
+    var i = 1
+    while i < full.len && wire.view_byte(full, i) != 63:
+        if wire.view_byte(full, i) == 47:
+            return http.status(404)
+        i += 1
+    let name = paths.slice(full, 1, i)
+    if name.len == 0 || files.equal(name, "index.html"):
+        page.render(cache.schema() != 0)
+        return http.response(200, "text/html; charset=utf-8", bin.view(), true)
+    let file = str.intern(name)
+    let digest = cache.hash(file)
+    if digest == 0:
+        return http.status(404)
+    let dir = files.directory(-100, str.text(cache.directory()), false)
+    if dir < 0:
+        return http.status(404)
+    var body = wire.allocate(67108865)
+    let n = files.read(dir, name, body)
+    linux.close(dir as i64)
+    if n < 0:
+        return http.status(404)
+    let bytes = wire.view(body, 0, n)
+    if content.hash(bytes) != digest:
+        return http.status(409)
+    return http.response(200, mime(name), bytes, true)
+
+func available() -> Int
+uses io:
+    var i = 0
+    var slot = -1
+    while i < 4:
+        if workers[i] != 0 && process.wait(workers[i], false) != -1:
+            workers[i] = 0
+        if workers[i] == 0:
+            slot = i
+        i += 1
+    return slot
+
+func accept(listener: borrow net.TcpListener, slot: Int) -> Int
+uses io:
+    let client = net.accept(listener)
+    let fd = net.descriptor(client)
+    if fd < 0:
+        return -1
+    let pid = process.fork()
+    if pid == 0:
+        linux.close(net.listener_descriptor(listener) as i64)
+        stop.restore()
+        let status = serve(fd)
+        linux.syscall1(231u64, status as u64)
+    workers[slot] = pid
+    linux.close(fd as i64)
+    return pid
+
+func update(p: borrow plan.Plan, dir: Int) -> Int
+uses io:
+    let ms = loop0.rebuild(p, dir, -1)
+    if ms < 0:
+        return host.message("surface dev rebuild rejected; previous generation remains active\n")
+    cache.monitor()
+    report.save(p)
+    bin.rewind(0)
+    bin.raw("Surface dev generation committed in ")
+    bin.number(ms)
+    bin.raw("ms\n")
+    return bin.send(1)
+
+pub func run(p: borrow plan.Plan, root: Int) -> Int
+uses io:
+    let address = endpoint.parse(p.listen, false)
+    let name = endpoint.prefix()
+    if !str.is(name, "127.0.0.1:") && !str.is(name, "localhost:") && !str.is(name, "[::1]:"):
+        return host.fail("surface dev web watch listens only on localhost")
+    let signals = stop.intercept()
+    let listener = net.tcp_listen(address, 16, 0)
+    let port = net.local_port(listener)
+    if port <= 0:
+        return host.fail("cannot start Surface development listener")
+    if loop0.rebuild(p, root, 0) < 0:
+        return 1
+    cache.monitor()
+    report.save(p)
+    var input = wire.allocate(32768)
+    bin.rewind(0)
+    bin.raw("Surface dev live URL: http://")
+    str.emit(name)
+    bin.number(port)
+    bin.raw("/\n")
+    bin.send(1)
+    let shared = net.listener_descriptor(listener)
+    var deadline = clock.now()
+    while !control.poll(signals, 0):
+        let now = clock.now()
+        if now >= deadline:
+            if cache.events(input) && cache.changed():
+                update(p, root)
+            deadline = clock.now() + p.interval
+        var ms = ((deadline - clock.now()) / 1000000i64) as Int
+        if ms < 1:
+            ms = 1
+        if ms > 50:
+            ms = 50
+        let slot = available()
+        if slot < 0:
+            control.poll(signals, ms)
+        else if control.poll(shared, ms):
+            accept(listener, slot)
+    linux.close(shared as i64)
+    linux.close(signals as i64)
+    wire.close(input)
+    return 0

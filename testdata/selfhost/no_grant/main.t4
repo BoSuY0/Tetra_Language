@@ -1,0 +1,6 @@
+module main
+
+func main() -> Int
+uses io:
+    print("missing permission")
+    return 0

@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule NoIO:
+    id "tetra://test/no-io"
+    version "1.0.0"
+    entry "main.t4"
+    allow:
+        ffi.deny

@@ -32,8 +32,8 @@ func TestTestAllCaptureProducesBoundAuditAndTerminalResults(t *testing.T) {
 		}
 		return path
 	}
-	producer := build("producer", "./tools/internal/repocmd/validate-test-all-summary")
-	audit := build(answer.TestAllAuditExecutable, "./tools/internal/repocmd/validate-ownership-audit")
+	producer := build("producer", "./tools/cmd/repo")
+	audit := build(answer.TestAllAuditExecutable, "./tools/internal/verify/auditfacts/cmd")
 	repro := build("verify", "./tools/cmd/verify")
 	for _, scenario := range []string{"healthy", "audit and Mac fail", "Go suite fails"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -213,7 +213,7 @@ func captureFixtureTools(t *testing.T, root string) {
 	}
 	captureFixtureWrite(t, goPath, shellScript(
 		"#!/usr/bin/env bash", "set -euo pipefail",
-		`if [[ "$#" == 4 && "$1 $2 $4" == "build -o ./tools/internal/repocmd/validate-test-all-summary" ]]; then`,
+		`if [[ "$#" == 4 && "$1 $2 $4" == "build -o ./tools/cmd/repo" ]]; then`,
 		`  cp -- "$TETRA_TEST_CAPTURE_FIXTURE_HELPER" "$3"`,
 		`  exit 0`,
 		`fi`,

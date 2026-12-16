@@ -1,0 +1,300 @@
+// Public callable provenance. Keep three disjoint key spaces: fields,
+// top-level enum payloads and enum payloads underneath a record field.
+module link.interface_callbacks
+
+import driver.spelling as str
+import frontend.closures as closures
+import frontend.lexer as lex
+import lib.core.wire as wire
+import link.image as bin
+import link.interface_closures as funcs
+import link.interface_rules as rules
+import link.interface_values as values
+import sema.signature as sig
+import sema.symbols as sym
+import sema.variants as cases
+
+var exported: [65536]u8
+var keys: [256]Int
+var groups: [256]Int
+var types: [256]Int
+var symbols: [256]Int
+var params: [256]Int
+var count: Int
+var binding: Int
+var match_at: Int
+var owner: Int
+
+pub func exported_literal(id: Int) -> Bool:
+    return exported[id] != 0
+
+pub func reset(id: Int) -> Int:
+    owner = id
+    binding = 0
+    match_at = 0
+    count = 0
+    return count
+
+pub func size() -> Int:
+    return count
+
+// Resource projections use $caseK.payloadN; callable aliases use #K:N.
+func key(path: Int) -> Int
+uses io:
+    let text = str.text(path)
+    let pos = bin.pos()
+    var i = 0
+    while i < text.len:
+        let c = wire.view_byte(text, i)
+        if c == 36 && i + 6 <= text.len && wire.view_byte(text, i + 1) == 99:
+            if bin.pos() > pos:
+                bin.rewind(bin.pos() - 1)
+            bin.byte0(35)
+            i += 5
+            while i < text.len && wire.view_byte(text, i) != 46:
+                bin.byte0(wire.view_byte(text, i))
+                i += 1
+            bin.byte0(58)
+            i += 8
+        else:
+            bin.byte0(c)
+            i += 1
+    return str.capture(pos)
+
+func insert(ty: Int, path: Int, symbol: Int, param: Int) -> Int
+uses io:
+    var name = key(path)
+    var group = 0
+    if name != 0:
+        group = 1
+        let text = str.text(name)
+        if wire.view_byte(text, 0) == 35:
+            group = 2
+            let start = bin.pos()
+            str.emit(name)
+            name = str.intern(bin.tail(start + 1))
+            bin.rewind(start)
+        else:
+            var j = 1
+            while j < text.len:
+                if wire.view_byte(text, j) == 35:
+                    group = 3
+                j += 1
+    if symbol != 0 && funcs.synthetic(symbol):
+        exported[symbol] = 1u8
+    var i = 0
+    while i < count && groups[i] <= group:
+        if groups[i] == group:
+            let delta = str.compare(keys[i], name)
+            if delta > 0:
+                break
+            if delta == 0:
+                if symbol != 0 && symbols[i] != 0 && symbols[i] != symbol ||
+                   param != 0 && params[i] != 0 && params[i] != param:
+                    return lex.error(sym.token(owner), "ambiguous public callable result")
+                if symbol != 0:
+                    symbols[i] = symbol
+                if param != 0:
+                    params[i] = param
+                return i
+        i += 1
+    if count == 256:
+        return lex.error(sym.token(owner), "public callable field limit")
+    var at = count
+    while at > i:
+        keys[at] = keys[at - 1]
+        groups[at] = groups[at - 1]
+        types[at] = types[at - 1]
+        params[at] = params[at - 1]
+        symbols[at] = symbols[at - 1]
+        at -= 1
+    keys[i] = name
+    groups[i] = group
+    types[i] = ty
+    params[i] = param
+    symbols[i] = symbol
+    count += 1
+    return i
+
+pub func project(ty: Int, path: Int, index: Int, source: Int) -> Int
+uses io:
+    let name = values.field(str.token(sym.argname(owner, index)), source)
+    return insert(ty, path, 0, key(name))
+
+func zero(ty: Int) -> Int:
+    if ty == 2:
+        return bin.raw("false")
+    if ty == 3:
+        return bin.pair(34, 34)
+    if cases.optional(ty):
+        return bin.raw("none")
+    return bin.byte0(48)
+
+func matched(id: Int, t: Int) -> Int
+uses io:
+    var branch = t
+    while branch > sym.body(id) && !lex.eq(branch, "case"):
+        branch -= 1
+    if !lex.eq(branch, "case") || !lex.eq(branch + 2, ".") || !lex.eq(branch + 4, "("):
+        return 0
+    var stmt = branch
+    while stmt > sym.body(id) && !lex.eq(stmt, "match"):
+        stmt -= 1
+    if !lex.eq(stmt, "match"):
+        return 0
+    let source = values.source(id, stmt + 1)
+    if source.index < 0 || !cases.tagged(source.ty):
+        return 0
+    let record = source.ty - 32
+    let tag = cases.lookup(record, branch + 3)
+    var ordinal = 0
+    while ordinal < cases.size(record, tag):
+        if lex.same(t, branch + 5 + 2 * ordinal):
+            match_at = stmt
+            let path = values.payload(values.spelling(owner, source), tag, ordinal)
+            return key(path)
+        ordinal += 1
+    return 0
+
+pub func expression(id: Int, ty: Int, t: Int, dest: Int, direct: Bool) -> Int
+uses io:
+    var symbol = funcs.literal(t)
+    if symbol == 0:
+        symbol = rules.function(id, t)
+    if symbol == 0:
+        let param = matched(id, t)
+        if param == 0:
+            return 0
+        insert(ty, dest, 0, param)
+        return str.token(t)
+    insert(ty, dest, symbol, 0)
+    if direct && funcs.synthetic(symbol) && lex.eq(t - 1, "return"):
+        binding = symbol
+    let start = bin.pos()
+    sig.callback(ty - 65568, 1)
+    if dest == 0:
+        bin.raw(":\n        return ")
+    else:
+        bin.raw(" = ")
+    zero(sig.value(ty - 65568))
+    return str.capture(start)
+
+func parameter_group(group: Int, unit: wire.View) -> Int
+uses io:
+    var i = 0
+    var first = true
+    while i < count:
+        if groups[i] == group:
+            if first:
+                bin.byte0(123)
+                first = false
+            else:
+                bin.byte0(44)
+            bin.byte0(34)
+            str.emit(keys[i])
+            bin.raw("\":")
+            funcs.descriptor(types[i], symbols[i], str.text(params[i]), true, unit)
+        i += 1
+    if first:
+        return bin.raw("null")
+    return bin.byte0(125)
+
+pub func result(unit: wire.View) -> Int
+uses io:
+    if count == 0:
+        return bin.raw("null")
+    if groups[0] == 0:
+        funcs.descriptor(types[0], symbols[0], str.text(params[0]), false, unit)
+    else:
+        funcs.descriptor(0, 0, str.text(0), false, unit)
+    bin.raw(",\"fields\":")
+    parameter_group(1, unit)
+    bin.raw(",\"enum_payload_functions\":")
+    parameter_group(2, unit)
+    bin.raw(",\"enum_payload_fields\":")
+    parameter_group(3, unit)
+    return bin.byte0(125)
+
+// Retain only the match skeleton. Never copy arbitrary branch statements
+// or private function bodies into a declaration.
+func branches() -> Bool
+uses io:
+    let stop = rules.end(owner)
+    let start = bin.pos()
+    let source = values.source(owner, match_at + 1)
+    bin.raw("match ")
+    str.emit(values.spelling(owner, source))
+    bin.byte0(58)
+    var t = match_at + 2
+    while t < stop && !lex.eq(t, ":"):
+        t += 1
+    t += 1
+    while t < stop:
+        if !lex.eq(t, "case"):
+            bin.rewind(start)
+            return false
+        bin.raw("\n    case ")
+        t += 1
+        while t < stop && !lex.eq(t, ":"):
+            if lex.kind(t) != 1 && !lex.eq(t, ".") && !lex.eq(t, "(") &&
+               !lex.eq(t, ")") && !lex.eq(t, ","):
+                bin.rewind(start)
+                return false
+            sig.token(t)
+            if lex.eq(t, ","):
+                bin.byte0(32)
+            t += 1
+        if t + 2 >= stop || !lex.eq(t + 1, "return") || lex.kind(t + 2) != 1:
+            bin.rewind(start)
+            return false
+        bin.raw(":\n        return ")
+        sig.token(t + 2)
+        t += 3
+    return true
+
+// Local declarations are emitted in source order. Capture parameters in
+// the v6 contract, by contrast, are in order of use in the literal.
+func locals(id: Int, keep: Bool) -> Int
+uses io:
+    let record = closures.environment(id)
+    var n = 0
+    var t = sym.body(owner)
+    while t < sym.token(id):
+        if lex.eq(t, "let") || lex.eq(t, "var"):
+            var i = 1
+            while i <= closures.capture_count(id):
+                if sym.argname(record, i) == t + 1:
+                    let ty = sym.argtype(record, i)
+                    if keep:
+                        bin.raw("\n        let __capture_keep")
+                        bin.number(n)
+                    else:
+                        sig.token(t)
+                        bin.byte0(32)
+                        sig.token(t + 1)
+                    bin.raw(": ")
+                    sig.spelling(ty, t + 3, wire.text_view(""))
+                    bin.raw(" = ")
+                    if keep:
+                        sig.token(t + 1)
+                    else:
+                        zero(ty)
+                        bin.raw("\n    ")
+                    n += 1
+                i += 1
+        t += 1
+    return n
+
+pub func statement() -> Bool
+uses io:
+    if match_at != 0:
+        return branches()
+    if binding == 0 || closures.capture_count(binding) == 0 || locals(binding, false) == 0:
+        return false
+    bin.raw("return ")
+    sig.callback(binding, 2)
+    bin.byte0(58)
+    locals(binding, true)
+    bin.raw("\n        return ")
+    zero(sig.value(binding))
+    return true

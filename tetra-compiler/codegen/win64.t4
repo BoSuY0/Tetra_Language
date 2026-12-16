@@ -1,0 +1,264 @@
+// Adapt the native stack to the Windows x64 calling convention at the OS boundary.
+module codegen.win64
+
+import codegen.abi as abi
+import codegen.foreign as foreign
+import frontend.attributes as attrs
+import frontend.lexer as lex
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import link.pe as pe
+import opt.layout as layout
+import runtime.host as host
+import sema.symbols as sym
+
+const RAX: Int = 0
+const RCX: Int = 1
+const RBX: Int = 3
+const RSP: Int = 4
+const RBP: Int = 5
+const RESULT: Int = 32
+var physical: [33]Int
+var logical: [33]Int
+var scratch: Int
+var hidden: Int
+
+func shadow(size: Int) -> Int:
+    bin.triple(0x48, 0x83, 0xe4)
+    bin.byte0(0xf0)
+    bin.triple(0x48, 0x83, 0xec)
+    return bin.byte0(size)
+
+pub func exit() -> Int:
+    bin.pair(0x89, 0xc1)
+    shadow(32)
+    pe.call(pe.EXIT_PROCESS)
+    return bin.pair(0xf, 0xb)
+
+pub func output(slice: Bool, diagnostic: Bool) -> Int:
+    // rbx and r12 survive both calls. Keep the original stack and full UTF-8 span.
+    bin.byte0(0x5b)
+    bin.triple(0x49, 0x89, 0xe4)
+    shadow(48)
+    bin.byte0(0xb9)
+    if diagnostic:
+        bin.word(-12)
+    else:
+        bin.word(-11)
+    pe.call(pe.GET_STD_HANDLE)
+    bin.triple(0x48, 0x89, 0xc1)
+    if slice:
+        bin.triple(0x48, 0x8b, 0x13)
+    else:
+        bin.triple(0x48, 0x89, 0xda)
+    bin.triple(0x44, 0x8b, 0x43)
+    bin.byte0(0xf8)
+    bin.triple(0x4c, 0x8d, 0x4c)
+    bin.pair(0x24, 40)
+    bin.triple(0x48, 0xc7, 0x44)
+    bin.pair(0x24, 32)
+    bin.word(0)
+    pe.call(pe.WRITE_FILE)
+    bin.triple(0x4c, 0x89, 0xe4)
+    return bin.pair(0x6a, 0)
+
+// The four Windows argument positions are shared between general and XMM
+// registers. A larger aggregate travels by pointer to a private aligned copy.
+func indirect_record(ty: Int) -> Bool
+uses io:
+    if !sym.record(ty):
+        return false
+    let bytes = layout.size(ty)
+    if bytes == 0 || layout.alignment(ty) > 16:
+        lex.error(sym.token(ty - 32), "invalid Windows aggregate alignment or size")
+    return bytes != 1 && bytes != 2 && bytes != 4 && bytes != 8
+
+func plan(id: Int) -> Int
+uses io:
+    if sym.size(id) > RESULT:
+        return lex.error(sym.token(id), "too many Windows parameters")
+    hidden = 0
+    if indirect_record(sym.typ(id)):
+        hidden = 1
+    scratch = (sym.size(id) + hidden) * 8 + 15 & -16
+    if scratch < 32:
+        scratch = 32
+    var i: Int = 0
+    while i <= sym.size(id):
+        var ty = sym.typ(id)
+        var slot = RESULT
+        if i < sym.size(id):
+            ty = sym.argtype(id, i)
+            slot = i
+        if sym.record(ty):
+            physical[slot] = scratch
+            let width = layout.size(ty)
+            if width > 1048576 - scratch:
+                return lex.error(sym.token(id), "Windows call frame exceeds one MiB")
+            scratch += width + 15 & -16
+            logical[slot] = scratch
+            scratch += sym.returned(ty) * 8 + 15 & -16
+            if scratch > 1048576:
+                return lex.error(sym.token(id), "Windows call frame exceeds one MiB")
+        i += 1
+    return scratch
+
+func register(index: Int, floating: Bool, load: Bool) -> Int:
+    var at = index * 8
+    var base = RSP
+    if !load:
+        base = RBP
+        at += 16
+    if floating:
+        if load:
+            bin.pair(0xf3, 0xf)
+            return abi.address(0x7e, index, base, at)
+        bin.pair(0x66, 0xf)
+        return abi.address(0xd6, index, base, at)
+    var reg = index + 1
+    if index >= 2:
+        reg += 5
+    if load:
+        return abi.mem(0x8b, reg, base, at)
+    return abi.mem(0x89, reg, base, at)
+
+func registers(id: Int, load: Bool) -> Int:
+    if hidden != 0:
+        register(0, false, load)
+    var i: Int = 0
+    while i < sym.size(id) && i + hidden < 4:
+        register(i + hidden, sym.floating(sym.argtype(id, i)), load)
+        if load && sym.variadic(id) && sym.floating(sym.argtype(id, i)):
+            // Windows mirrors floating varargs into the matching integer lane.
+            register(i + hidden, false, true)
+        i += 1
+    return i
+
+func fp_result(ty: Int, load: Bool) -> Int:
+    bin.byte0(0x66)
+    if ty == sym.F64:
+        bin.byte0(0x48)
+    if load:
+        return bin.triple(0xf, 0x7e, 0xc0)
+    return bin.triple(0xf, 0x6e, 0xc0)
+
+pub func call(id: Int, count: Int, indirect: Bool) -> Int
+uses io:
+    abi.enter(plan(id))
+    if hidden != 0:
+        abi.mem(0x8d, RAX, RSP, physical[RESULT])
+        abi.mem(0x89, RAX, RSP, 0)
+    var i: Int = 0
+    while i < sym.size(id):
+        let ty = sym.argtype(id, i)
+        if sym.record(ty):
+            abi.clear(physical[i], layout.size(ty) + 7 & -8)
+            abi.mem(0x8b, RCX, RBX, (count - i) * 8)
+            abi.mem(0x8d, RAX, RSP, physical[i])
+            foreign.transfer(ty - 32, 0, 0, false)
+            if !indirect_record(ty):
+                abi.mem(0x8b, RAX, RSP, physical[i])
+        else:
+            abi.mem(0x8b, RAX, RBX, (count - i) * 8)
+        abi.mem(0x89, RAX, RSP, (i + hidden) * 8)
+        i += 1
+    registers(id, true)
+    var cleanup = count
+    if indirect:
+        abi.address(0xff, 2, RBX, (count + 1) * 8)
+        cleanup += 1
+    else if host.relocatable():
+        bin.byte0(0xe8)
+        links.imported(id)
+    else:
+        pe.call(sym.value(id))
+    let result = sym.typ(id)
+    if sym.record(result):
+        if hidden == 0:
+            abi.mem(0x89, RAX, RSP, physical[RESULT])
+        abi.mem(0x8d, RCX, RSP, physical[RESULT])
+        abi.mem(0x8b, RAX, RBX, 8)
+        foreign.transfer(result - 32, 0, 0, true)
+    else if sym.floating(result):
+        fp_result(result, true)
+    return abi.leave(cleanup)
+
+pub func thunk(id: Int) -> Int
+uses io:
+    if abi.thunk(id) != 0:
+        return abi.thunk(id)
+    plan(id)
+    abi.begin_thunk(id)
+    bin.byte0(0x55)
+    bin.triple(0x48, 0x89, 0xe5)
+    bin.triple(0x53, 0x56, 0x57)
+    var reg: Int = 4
+    while reg <= 7:
+        bin.pair(0x41, 0x50 + reg)
+        reg += 1
+    registers(id, false)
+    abi.initialize()
+    abi.reserve(scratch)
+    bin.triple(0x48, 0x89, 0xe3)
+    var i: Int = 0
+    while i < sym.size(id):
+        let ty = sym.argtype(id, i)
+        let offset = 16 + (i + hidden) * 8
+        if indirect_record(ty):
+            abi.mem(0x8b, RCX, RBP, offset)
+        else:
+            abi.mem(0x8d, RCX, RBP, offset)
+        if sym.record(ty):
+            abi.mem(0x8d, RAX, RBX, logical[i])
+            foreign.transfer(ty - 32, 0, 0, true)
+            bin.byte0(0x50)
+        else:
+            foreign.read_scalar(ty, 0)
+            bin.byte0(0x52)
+        i += 1
+    let result = sym.typ(id)
+    if sym.record(result):
+        abi.mem(0x8d, RAX, RBX, logical[RESULT])
+        bin.byte0(0x50)
+    bin.byte0(0xe8)
+    links.fix(sym.value(id))
+    if sym.record(result):
+        abi.mem(0x8d, RCX, RBP, logical[RESULT] - scratch - 56)
+        if hidden != 0:
+            abi.mem(0x8b, RAX, RBP, 16)
+        else:
+            abi.mem(0x8d, RAX, RBP, 16)
+        foreign.transfer(result - 32, 0, 0, false)
+        if hidden == 0:
+            abi.mem(0x8b, RAX, RBP, 16)
+    else if sym.floating(result):
+        fp_result(result, false)
+    abi.mem(0x8d, RSP, RBP, -56)
+    reg = 7
+    while reg >= 4:
+        bin.pair(0x41, 0x58 + reg)
+        reg -= 1
+    bin.triple(0x5f, 0x5e, 0x5b)
+    bin.pair(0x5d, 0xc3)
+    return abi.thunk(id)
+
+pub func callback(id: Int) -> Int
+uses io:
+    if abi.thunk(id) == 0:
+        bin.byte0(0xe9)
+        let skip = bin.word(0)
+        thunk(id)
+        bin.patch(skip, bin.pos() - skip - 4)
+    bin.triple(0x48, 0x8d, 5)
+    links.relative(abi.thunk(id))
+    return bin.byte0(0x50)
+
+pub func exports() -> Int
+uses io:
+    var id: Int = 1
+    while id <= sym.count():
+        if sym.kind(id) == 3 && ir.needed(id) && attrs.exported(id).len != 0:
+            pe.expose(id, thunk(id))
+        id += 1
+    return 0

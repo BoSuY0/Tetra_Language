@@ -1,0 +1,103 @@
+// MH_OBJECT for x86_64 Darwin, with a zero-fill section for global storage.
+// Local signed references are relative to the end of their field; external
+// branch and GOT references carry an index into the nlist table.
+module link.mach_object
+
+import link.fixups as links
+import link.image as bin
+import link.reloc as rel
+
+func header(memory: Int, base: Int) -> Int:
+    bin.patch(0, 0xfeedfacfu32 as Int)
+    bin.patch(4, 0x1000007)
+    bin.patch(8, 3)
+    bin.patch(12, 1)
+    bin.patch(16, 4)
+    bin.patch(20, 360)
+    bin.patch(32, 0x19)
+    bin.patch(36, 232)
+    bin.patch(64, base + memory)
+    bin.patch(72, rel.START)
+    bin.patch(80, rel.length())
+    bin.patch(88, 7)
+    bin.patch(92, 7)
+    bin.patch(96, 2)
+    bin.name(104, "__text")
+    bin.name(120, "__TEXT")
+    bin.patch(144, rel.length())
+    bin.patch(152, rel.START)
+    bin.patch(156, 4)
+    bin.patch(168, 0x80000400u32 as Int)
+    bin.name(184, "__bss")
+    bin.name(200, "__DATA")
+    bin.patch(216, base)
+    bin.patch(224, memory)
+    bin.patch(236, 4)
+    bin.patch(248, 1)
+    // LC_BUILD_VERSION: minimum macOS version 10.15.
+    bin.patch(264, 0x32)
+    bin.patch(268, 24)
+    bin.patch(272, 1)
+    bin.patch(276, 0xa0f00)
+    return bin.patch(280, 0xa0f00)
+
+func relocations(base: Int) -> Int:
+    var i = links.count()
+    while i > 0:
+        i -= 1
+        let target = links.target_at(i)
+        if target >= 0:
+            let at = links.site(i)
+            let address = at - rel.START
+            bin.word(address)
+            if target < links.EXTERNAL:
+                bin.patch(at, base + target - address - 4)
+                bin.word(0x15000002)
+            else if rel.variable(target):
+                bin.word(0x3d000000 | rel.symbol(target))
+            else:
+                bin.word(0x2d000000 | rel.symbol(target))
+    return bin.pos()
+
+func symbols() -> Int:
+    let table = bin.align(8)
+    bin.patch(288, 2)
+    bin.patch(292, 24)
+    bin.patch(296, table)
+    bin.patch(300, rel.count())
+    var i: Int = 0
+    while i < rel.count():
+        bin.word(0)
+        if i < rel.exports():
+            bin.word(0x10f)
+        else:
+            bin.word(1)
+        bin.word(rel.position(i))
+        bin.word(0)
+        i += 1
+    let strings = bin.pos()
+    bin.byte0(0)
+    rel.strings(strings, true)
+    bin.patch(304, strings)
+    bin.patch(308, bin.align(8) - strings)
+    i = 0
+    while i < rel.count():
+        bin.patch(table + 16 * i, rel.offset(i))
+        i += 1
+    bin.patch(312, 11)
+    bin.patch(316, 80)
+    bin.patch(332, rel.exports())
+    bin.patch(336, rel.exports())
+    return bin.patch(340, rel.count() - rel.exports())
+
+pub func emit(memory: Int) -> Int
+uses io:
+    let total = rel.collect(memory)
+    let base = rel.length() + 15 & -16
+    header(memory, base)
+    if total != 0:
+        bin.patch(160, bin.align(8))
+        bin.patch(164, total)
+        relocations(base)
+    symbols()
+    return bin.pos()

@@ -1,0 +1,33 @@
+module main
+
+struct Counter:
+    stamp: Int
+    enabled: Bool
+
+struct Model:
+    prefix: Int
+    nested: Counter
+    suffix: Int
+
+var current: Model
+var sentinel: Int = 71
+var previous: Model
+
+func increment(field: inout Int):
+    field += 1
+
+func reset(model: inout Model):
+    model = Model(prefix: 3, nested: Counter(stamp: 41, enabled: true), suffix: 5)
+
+func main() -> Int:
+    if current.nested.enabled || current.nested.stamp != 0 || current.suffix != 0:
+        return 1
+    reset(current)
+    increment(current.nested.stamp)
+    previous = current
+    current.nested.stamp = 101
+    if previous.nested.stamp != 42 || !previous.nested.enabled:
+        return 2
+    if current.prefix != 3 || current.suffix != 5 || sentinel != 71:
+        return 3
+    return 0

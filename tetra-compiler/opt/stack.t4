@@ -1,0 +1,223 @@
+// Check stack heights at all structured joins before lowering. Fold only within a block.
+module opt.stack
+
+import frontend.lexer as lex
+import frontend.attributes as attrs
+import ir.code as ir
+import runtime.host as host
+import sema.symbols as sym
+import sema.threads as threads
+
+var targets: [1048577]u8
+// Zero marks an unseen instruction. Store the depth plus one in a checked halfword.
+var heights: [1048577]u16
+
+pub func height(i: Int) -> Int:
+    return heights[i] as Int - 1
+
+pub func targeted(i: Int) -> Bool:
+    return targets[i] != 0
+
+// Native-only copies have the original stack shape but their own
+// branch targets. Never fuse through a join in a specialized trace.
+pub func copy_height(dest: Int, source: Int) -> Int:
+    targets[dest] = 0u8
+    heights[dest] = heights[source]
+    return dest
+
+pub func mark_target(dest: Int) -> Int:
+    targets[dest] = 1u8
+    return dest
+
+// Erase one stack-neutral expression after verification. The first
+// instruction may be a branch target; there are no internal targets.
+pub func remove(first: Int, end: Int) -> Int:
+    var i = first
+    while i < end:
+        heights[i] = heights[first]
+        ir.erase(i)
+        i += 1
+    return end
+
+pub func leader(i: Int) -> Bool:
+    if targets[i] != 0:
+        return true
+    if i == 0:
+        return false
+    let last = ir.op(i - 1)
+    return last == ir.RET || last >= ir.JUMP && last <= ir.TRUE
+
+func reach(i: Int, depth: Int) -> Int
+uses io:
+    if depth < 0 || depth >= 65535:
+        return host.fail("IR expression stack limit exceeded")
+    if heights[i] != 0 && height(i) != depth:
+        return host.fail("inconsistent IR stack height")
+    heights[i] = (depth + 1) as u16
+    return i
+
+func fold(i: Int) -> Int:
+    if i < 2 || ir.op(i - 1) != ir.IMM || ir.op(i - 2) != ir.IMM:
+        return 0
+    if targets[i] != 0 || targets[i - 1] != 0 || ir.aux(i) != 1:
+        return 0
+    let a = ir.arg(i - 2)
+    let b = ir.arg(i - 1)
+    let op = ir.arg(i)
+    if lex.eq(op, "+"):
+        ir.patch(i - 2, a + b)
+    else if lex.eq(op, "-"):
+        ir.patch(i - 2, a - b)
+    else if !host.level_three():
+        return 0
+    else if lex.eq(op, "*"):
+        ir.patch(i - 2, a * b)
+    else if lex.eq(op, "&"):
+        ir.patch(i - 2, a & b)
+    else if lex.eq(op, "|"):
+        ir.patch(i - 2, a | b)
+    else if lex.eq(op, "^"):
+        ir.patch(i - 2, a ^ b)
+    else:
+        return 0
+    ir.erase(i - 1)
+    ir.erase(i)
+    return 1
+
+pub func verify() -> Int
+uses io:
+    extend(0)
+    return threads.verify()
+
+pub func extend(first: Int) -> Int
+uses io:
+    return inspect(first, true)
+
+// Privacy inference also checks unused declarations. Measure the full
+// graph without optimizing it, then discard this temporary stack map.
+pub func preview() -> Int
+uses io:
+    return inspect(0, false)
+
+pub func clear() -> Int:
+    var i = 0
+    while i <= ir.pc():
+        heights[i] = 0
+        targets[i] = 0
+        i += 1
+    return i
+
+func inspect(first: Int, optimize: Bool) -> Int
+uses io:
+    var i = first
+    while i < ir.pc():
+        let kind = ir.op(i)
+        // A positive diagnostic tag still requires the unsigned comparison.
+        // Never accept an index proof or imported metadata at this stage.
+        let index = kind == ir.INDEX || kind == ir.PUT
+        let checked = index && ir.aux(i) == ir.FIXED_CHECK && ir.arg(i) == 700005 &&
+            host.standalone_linux()
+        if kind == ir.FRAME_SLICE || ir.local_copy(i) || index && ir.aux(i) != 0 && !checked:
+            return host.fail("unexpected allocation or bounds metadata before verification")
+        if optimize && kind == ir.CALL && ir.aux(i) == 0 && attrs.inline_hint(ir.arg(i)):
+            let start = sym.value(ir.arg(i))
+            if ir.op(start + 1) == ir.IMM && ir.op(start + 2) == ir.RET:
+                ir.copy_instruction(i, start + 1)
+        if kind >= ir.JUMP && kind <= ir.TRUE:
+            let next = ir.arg(i)
+            if next < 0 || next > ir.pc():
+                return host.fail("invalid jump target")
+            targets[next] = 1u8
+        i += 1
+    i = first
+    var depth: Int = 0
+    while i < ir.pc():
+        let tag = ir.op(i)
+        if tag == ir.ENTER:
+            depth = 0
+        if i > 0 && (ir.op(i - 1) == ir.JUMP || ir.op(i - 1) == ir.RET) && heights[i] != 0:
+            depth = height(i)
+        reach(i, depth)
+        if tag == ir.UNWIND:
+            if i < 2 || ir.op(i - 1) != ir.TRUE || ir.op(i - 2) != ir.TAG:
+                return host.fail("invalid error edge for stack unwind")
+            ir.patch(i, depth)
+            depth = 0
+        if tag == ir.IMM || tag == ir.LOCAL || tag == ir.GLOBAL || tag == ir.ARRAY:
+            depth += 1
+        if tag == ir.TEXT || tag == ir.BUFFER || tag == ir.REF || tag == ir.WIDE:
+            depth += 1
+        if tag == ir.FUNCTION || tag == ir.TABLE || tag == ir.ROW_BASE || tag == ir.C_ENTRY:
+            depth += 1
+        if tag == ir.PROJECT || tag == ir.ROW:
+            depth -= 1
+        if tag == ir.SCOPE && ir.arg(i) != ir.SCOPE_LOOKUP ||
+           tag == ir.RUN_TEST || tag == ir.IMPORT:
+            depth += 1
+        if tag == ir.JOIN:
+            depth -= 1
+        if tag == ir.DYNAMIC || tag == ir.THREAD || tag == ir.C_INDIRECT:
+            depth -= ir.aux(i)
+        if tag == ir.WRITEPTR:
+            depth -= 1
+        if tag == ir.X86_TEMPLATE:
+            depth += ir.aux(i)
+        if tag == ir.ASSEMBLY && ir.aux(i) != 0:
+            if ir.aux(i) > 0:
+                depth += 1
+            else:
+                depth -= 1
+        if tag == ir.SWITCH || tag == ir.EQUAL_TAG || tag == ir.ROTATE:
+            depth -= 1
+            if tag == ir.SWITCH && ir.arg(i) == 2:
+                depth -= 1
+        let channel = tag >= ir.CHANNEL_OPEN && tag <= ir.CHANNEL_RECEIVE
+        if tag == ir.COLLECTION || tag == ir.ATOMIC || channel || tag == ir.BROKER:
+            depth = depth + 1 - ir.aux(i)
+        if tag == ir.TAKE_TOKEN:
+            depth += 3
+        if tag == ir.REQUIRE_CONSENT || tag == ir.WIPE:
+            depth -= 1
+        if tag == ir.COPY_INTO:
+            depth -= 1
+        if tag == ir.REPLACE_SLICE:
+            depth -= 2
+        if tag == ir.WRITE || tag == ir.SETFIELD || tag == ir.WINDOW || tag == ir.TEXT_WINDOW:
+            depth -= 2
+        if tag == ir.BOUND:
+            depth -= 2
+        if tag == ir.RELEASE || tag == ir.RAW_DROP || tag == ir.RAW_RANGE:
+            depth -= 1
+        if tag == ir.RAW_LOOKUP:
+            depth -= ir.aux(i)
+        if tag == ir.RAW_SLICE:
+            depth -= 1
+            if ir.aux(i) == 1:
+                depth -= 1
+        if tag == ir.ISLAND_TAKE || tag == ir.ISLAND_CLOSE:
+            depth -= 1
+        if tag == ir.SAVE || tag == ir.STORE || tag == ir.RET || tag == ir.POP:
+            depth -= 1
+        if tag == ir.BINARY || tag == ir.INDEX || tag == ir.OFFSET || tag == ir.LESS:
+            depth -= 1
+        if tag == ir.STRING_COPY && ir.arg(i) == ir.CONCAT:
+            if ir.aux(i) != 0 || depth < 2:
+                return host.fail("invalid String operands before verification")
+            depth -= 1
+        if tag == ir.FALSE || tag == ir.TRUE:
+            depth -= 1
+        if tag == ir.PUT || tag == ir.WAIT_FD || tag == ir.ROW_STORE || tag == ir.TRANSFER ||
+           tag == ir.WASI:
+            depth -= 3
+        if tag == ir.RECORD:
+            depth = depth + 1 - sym.size(ir.aux(i))
+        if tag == ir.CALL || tag == ir.SYSTEM || tag == ir.FOREIGN || tag == ir.DESCRIPTOR:
+            depth = depth + 1 - ir.aux(i)
+        if depth < 0 || tag == ir.RET && depth != 0:
+            return host.fail("unbalanced expression stack")
+        if tag >= ir.JUMP && tag <= ir.TRUE:
+            reach(ir.arg(i), depth)
+        if optimize && tag == ir.BINARY && host.optimize():
+            fold(i)
+        i += 1
+    return 0

@@ -1,0 +1,16 @@
+module invalid_nested_borrow
+
+struct Point:
+    x: Int
+    y: Int
+
+struct Box:
+    point: Point
+
+func write(a: inout Int, b: borrow Point) -> Int:
+    a = b.y
+    return a
+
+func main() -> Int:
+    var box = Box(point: Point(x: 1, y: 2))
+    return write(box.point.x, box.point)

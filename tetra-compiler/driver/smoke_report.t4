@@ -1,0 +1,200 @@
+module driver.smoke_report
+
+import driver.output as output
+import driver.paths as paths
+import driver.platforms as platforms
+import driver.smoke_set as profile
+import driver.sources as sources
+import driver.spelling as str
+import driver.stamp as stamp
+import driver.structured as doc
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.host as host
+import runtime.targets as targets
+
+var artifacts: [256]Int
+var actuals: [256]Int
+var messages: [256]Int
+var errors: [256]Int
+var passed: Int
+
+pub func record(i: Int, path: Int, actual: Int, message: Int, failure: Int) -> Int:
+    artifacts[i] = path
+    actuals[i] = actual
+    messages[i] = message
+    errors[i] = failure
+    if failure == 0:
+        passed += 1
+    return passed
+
+func start(t: Int, n: Int, debug: Bool, listing: Bool) -> Int
+uses io:
+    bin.rewind(0)
+    json.reset()
+    json.object()
+    if !listing:
+        doc.property("timestamp", stamp.now())
+    json.field("target", targets.name(t))
+    json.boolean("build_only", platforms.build_only(t))
+    if listing:
+        json.boolean("run_supported", platforms.probe(t))
+        json.number("total", n)
+    else:
+        if t == 2 || t == 12:
+            json.field("runner", "node")
+        json.field("host", "linux-x64")
+        json.field("version", output.version())
+    return json.boolean("islands_debug", debug)
+
+func item(i: Int, t: Int, listing: Bool) -> Int
+uses io:
+    json.item()
+    json.object()
+    doc.property("name", profile.name(i))
+    doc.property("src_path", profile.path(i))
+    if !listing:
+        json.key("out_path")
+        json.quoted(str.text(artifacts[i]))
+    else if t == 2 || t == 12:
+        json.field("target_group", "wasm")
+    else:
+        json.field("target_group", "native")
+    json.number("expected_exit", profile.expected(i))
+    let expected = profile.diagnostic(i)
+    if expected != 0:
+        json.boolean("unsupported", true)
+        doc.property("expected_diagnostic", expected)
+    if !listing:
+        if messages[i] != 0:
+            doc.property("diagnostic", messages[i])
+        if actuals[i] >= 0:
+            json.number("actual_exit", actuals[i])
+        json.boolean("ran", actuals[i] >= 0)
+        json.boolean("pass", errors[i] == 0)
+        if errors[i] != 0:
+            doc.property("error", errors[i])
+    return json.close()
+
+func excluded(t: Int, root: Int) -> Int
+uses io:
+    let directory = paths.child(root, "examples")
+    sources.inspect()
+    sources.add(str.text(directory))
+    let n = sources.finish()
+    let stem = str.join(str.literal("not part of "), "", str.literal(targets.name(t)))
+    let reason = str.join(stem, " smoke profile", 0)
+    var first = true
+    var i: Int = 0
+    while i < n:
+        let file = paths.relative(root, str.intern(sources.path(i)))
+        if !profile.covered(file):
+            if first:
+                json.key("excluded_examples")
+                json.array()
+                first = false
+            json.item()
+            json.object()
+            doc.property("src_path", file)
+            doc.property("reason", reason)
+            json.close()
+        i += 1
+    if !first:
+        json.close()
+    return n
+
+pub func list(t: Int, n: Int, debug: Bool, format: Int, root: Int) -> Int
+uses io:
+    if format != output.TEXT:
+        start(t, n, debug, true)
+        json.key("cases")
+        json.array()
+    var i: Int = 0
+    while i < n:
+        if format == output.TEXT:
+            str.emit(profile.name(i))
+            bin.byte0(32)
+            str.emit(profile.path(i))
+            bin.raw(" exit=")
+            bin.number(profile.expected(i))
+            bin.byte0(10)
+        else:
+            item(i, t, true)
+        i += 1
+    if format != output.TEXT:
+        json.close()
+        if root != 0:
+            excluded(t, root)
+        json.close()
+    return output.send(format)
+
+func static_check(name: borrow String, evidence: borrow String) -> Int:
+    json.item()
+    json.object()
+    json.field("name", name)
+    json.field("status", "static_only_nonclaim")
+    json.field("evidence", evidence)
+    json.field("reason", "smoke does not execute a validation bypass")
+    return json.close()
+
+func scope(n: Int) -> Int
+uses io:
+    json.key("islands_debug_scope")
+    json.array()
+    json.item()
+    json.object()
+    json.field("name", "overflow_trap")
+    var i: Int = 0
+    while i < n && !str.is(profile.name(i), "islands_overflow"):
+        i += 1
+    if i == n || actuals[i] < 0:
+        json.field("status", "not_run_nonclaim")
+        json.field("reason", "no live overflow exit was checked in this report")
+    else if errors[i] == 0 && actuals[i] == 70 && profile.expected(i) == 70:
+        json.field("status", "live_trap")
+        json.field("reason", "overflow exited 70")
+    else:
+        json.field("status", "runtime_check_failed")
+        json.field("reason", "unexpected overflow exit")
+    if i < n:
+        doc.property("case_name", profile.name(i))
+        doc.property("src_path", profile.path(i))
+    json.field("evidence", "cases.islands_overflow: ran, pass, actual_exit and expected_exit")
+    json.close()
+    static_check("double_free", "tetra-compiler/sema/regions.t4")
+    static_check("use_after_free", "tetra-compiler/sema/regions.t4")
+    static_check("stale_epoch", "tetra-compiler/sema/regions.t4")
+    static_check("wrong_island", "tetra-compiler/frontend/expression.t4")
+    return json.close()
+
+pub func finish(t: Int, n: Int, debug: Bool, file: Int, format: Int) -> Int
+uses io:
+    bin.rewind(0)
+    bin.raw("Smoke ")
+    bin.raw(targets.name(t))
+    bin.raw(": ")
+    bin.number(passed)
+    bin.byte0(47)
+    bin.number(n)
+    bin.raw(" passed\n")
+    bin.send(1)
+    if file != 0:
+        start(t, n, debug, false)
+        if debug:
+            scope(n)
+        json.number("total", n)
+        json.number("passed", passed)
+        json.number("failed", n - passed)
+        json.key("cases")
+        json.array()
+        var i: Int = 0
+        while i < n:
+            item(i, t, false)
+            i += 1
+        json.close()
+        json.close()
+        doc.write(file, str.capture(0), format)
+    if passed != n:
+        return 1
+    return 0

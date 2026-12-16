@@ -1,0 +1,94 @@
+module actor_mail
+
+struct Envelope:
+    high: Bool
+    pair: []u16
+
+enum Packet:
+    case region(island, []i32, Bool)
+    case report(Envelope)
+    case empty
+
+func transfer(value: Int, reject: Bool, abandon: Bool) -> Int
+uses actors, alloc, islands, mem:
+    unsafe:
+        var region = core.island_new(65536)
+        var data = core.island_make_i32(region, 2)
+        data[0] = value
+        data[1] = 39
+        let identity = data.ptr as usize
+        if reject:
+            if core.send(core.self(), 7) != 7:
+                return 1
+        let sent = core.send_typed(core.self(), Packet.region(region, data, true))
+        if reject:
+            if sent != -2 || core.recv() != 7:
+                return 2
+            return 0
+        if sent != 0:
+            return 3
+        if abandon:
+            if core.recv_poll().error != 3:
+                return 4
+            return 0
+        let message = core.recv_typed<Packet>()
+        match message:
+        case Packet.region(owner, items, flag):
+            if !flag || items.len != 2 || items.ptr as usize != identity:
+                return 5
+            let result = items[0] + items[1]
+            drop(owner)
+            return result - value - 39
+        case _:
+            return 6
+    return 7
+
+func copied() -> Int
+uses actors, alloc, mem, islands:
+    var pair: []u16 = [65535, 42]
+    let message = Packet.report(Envelope(high: true, pair: pair))
+    if core.send_typed(core.self(), message) != 0:
+        return 8
+    match core.recv_typed<Packet>():
+    case Packet.report(box):
+        if box.high && box.pair[0] == 65535u16 && box.pair[1] == 42u16:
+            return 0
+        return 9
+    case _:
+        return 10
+
+func relay() -> Int
+uses actors:
+    let message = core.recv_typed<Packet>()
+    return core.send_typed(core.sender(), message)
+
+func delivered() -> Int
+uses actors, runtime, alloc, mem, islands:
+    let peer = core.spawn("relay")
+    unsafe:
+        var region = core.island_new(65536)
+        var values = core.island_make_i32(region, 2)
+        values[0] = 17
+        values[1] = 25
+        if core.send_typed(peer, Packet.region(region, values, true)) != 0:
+            return 11
+    let done = core.actor_wait_until(peer, core.deadline_ms(1000))
+    if core.actor_reap(peer) != 0:
+        return 12
+    match core.recv_typed<Packet>():
+    case Packet.region(owner, data, flag):
+        let result = data[0] + data[1]
+        drop(owner)
+        return result - 42
+    case _:
+        return 13
+
+func main() -> Int
+uses actors, runtime, alloc, mem, islands:
+    for i in 0..<600:
+        let a = transfer(i, false, false)
+        let b = transfer(i, true, false)
+        let c = transfer(i, false, true)
+        if a != 0 || b != 0 || c != 0:
+            return a + b + c
+    return copied() + delivered()

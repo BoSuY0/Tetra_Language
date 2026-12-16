@@ -1,0 +1,73 @@
+// Evidence for an eliminated bounds check. Only a verified stack program
+// can reach this pass. A private frame constant uses a length/index pair;
+// small negative codes record other proofs. Positive codes retain the trap.
+module opt.range_facts
+
+import ir.code as ir
+import runtime.column as column
+import runtime.reports as reports
+
+pub const FRAME: Int = 32768
+pub const LOOP: Int = 1
+pub const BRANCH: Int = 2
+pub const COUNTED: Int = 3
+pub const VIEW: Int = 4
+pub const CHAIN: Int = 5
+pub const CALLER: Int = 6
+pub const FIRST: Int = 7
+pub const COPIED: Int = 8
+pub const MODULO: Int = 9
+pub const OFFSET: Int = 10
+pub const AFFINE: Int = 11
+pub const CHECKED: Int = 12
+pub const MUTATION: Int = 1
+pub const LOWER: Int = 2
+pub const DOMINANCE: Int = 3
+
+var evidence: ptr
+
+pub func start() -> Int
+uses io:
+    if reports.requested() && ir.pc() > 0:
+        evidence = column.reserve(ir.pc() * 4)
+    return 0
+
+pub func prove(site: Int, kind: Int, variable: Int, source: Int, guard: Int) -> Int
+uses io:
+    if ir.op(site) != ir.INDEX && ir.op(site) != ir.PUT || ir.aux(site) < 0:
+        return 0
+    if kind < LOOP || kind > CHECKED:
+        return 0
+    if reports.requested():
+        column.write(evidence, site * 4, variable)
+        column.write(evidence, site * 4 + 1, source)
+        column.write(evidence, site * 4 + 2, guard)
+    return ir.detail(site, -kind)
+
+pub func affine(site: Int, row: Int, col: Int, base: Int, stride: Int) -> Int
+uses io:
+    let checked = prove(site, AFFINE, row, base, stride)
+    if checked != 0 && reports.requested():
+        column.write(evidence, site * 4 + 3, col)
+    return checked
+
+pub func retain(site: Int, reason: Int) -> Int:
+    if ir.aux(site) >= 0:
+        ir.detail(site, reason)
+    return 0
+
+pub func variable(i: Int) -> Int
+uses io:
+    return column.read(evidence, i * 4)
+
+pub func source(i: Int) -> Int
+uses io:
+    return column.read(evidence, i * 4 + 1)
+
+pub func guard(i: Int) -> Int
+uses io:
+    return column.read(evidence, i * 4 + 2)
+
+pub func second(i: Int) -> Int
+uses io:
+    return column.read(evidence, i * 4 + 3)

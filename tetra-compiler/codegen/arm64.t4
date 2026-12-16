@@ -1,0 +1,936 @@
+// AArch64 lowering. Keep SP 16-byte aligned, including transient expression slots.
+// x29 anchors the frame, x30 holds the return address, and x0 carries scalar results.
+module codegen.arm64
+
+import codegen.storage as storage
+import codegen.neon as neon
+import opt.lanes as lanes
+import frontend.lexer as lex
+import ir.code as ir
+import ir.scalar_trap as scalar
+import link.elf as elf
+import link.fixups as links
+import link.image as bin
+import link.product as product
+import link.macho as macho
+import link.tables as tables
+import opt.lifetime as lifetime
+import runtime.host as host
+import sema.symbols as sym
+
+var bounds: Int
+var scalar_fail: Int
+var scoped: Bool
+
+func emit(word: u32) -> Int:
+    return bin.word(word as Int)
+
+func push(reg: Int) -> Int:
+    return emit(0xf81f0fe0u32 | reg as u32)
+
+func pop(reg: Int) -> Int:
+    return emit(0xf84107e0u32 | reg as u32)
+
+func part(op: u32, reg: Int, word: Int) -> Int:
+    return emit(op | ((word & 65535) << 5) as u32 | reg as u32)
+
+func constant(reg: Int, low: Int, high: Int) -> Int:
+    part(0xd2800000u32, reg, low)
+    if low >> 16 != 0:
+        part(0xf2a00000u32, reg, low >> 16)
+    if high & 65535 != 0:
+        part(0xf2c00000u32, reg, high)
+    if high >> 16 != 0:
+        part(0xf2e00000u32, reg, high >> 16)
+    return reg
+
+func integer(reg: Int, n: Int) -> Int:
+    constant(reg, n, 0)
+    if n < 0:
+        emit(0x93407c00u32 | (reg * 33) as u32) // sxtw
+    return reg
+
+func narrow(ty: Int) -> Int:
+    if ty == sym.I8:
+        emit(0x93401c00u32)
+    if ty == sym.CHAR:
+        integer(1, 1114111)
+        integer(2, 65533)
+        emit(0xeb01001fu32)
+        emit(0x9a829000u32)
+        integer(1, 55296)
+        emit(0xcb010001u32)
+        emit(0xf120003fu32)
+        emit(0x9a822000u32)
+    if ty == 1:
+        emit(0x93407c00u32)
+    if ty == 4:
+        emit(0x53001c00u32)
+    if ty == 6:
+        emit(0x2a0003e0u32)
+    if ty == 7:
+        emit(0x53003c00u32)
+    if ty == 15:
+        emit(0x93403c00u32)
+    return push(0)
+
+func slot(offset: Int) -> Int:
+    var n = offset
+    if n > 0:
+        n = (offset - 8) * 2
+    integer(2, n)
+    return emit(0x8b0203a2u32) // add x2, x29, x2
+
+func condition(t: Int, unsigned: Bool) -> Int:
+    if lex.eq(t, "=="):
+        return 0
+    if lex.eq(t, "!="):
+        return 1
+    if lex.eq(t, "<"):
+        if unsigned:
+            return 3
+        return 11
+    if lex.eq(t, ">="):
+        if unsigned:
+            return 2
+        return 10
+    if lex.eq(t, ">"):
+        if unsigned:
+            return 8
+        return 12
+    if lex.eq(t, "<="):
+        if unsigned:
+            return 9
+        return 13
+    return -1
+
+func compare(cc: Int) -> Int:
+    emit(0xeb01001fu32) // cmp x0, x1
+    return predicate(cc)
+
+func predicate(cc: Int) -> Int:
+    emit(0x9a9f07e0u32 | ((cc ^ 1) << 12) as u32) // cset x0, cc
+    return push(0)
+
+// Floating values keep their bit patterns in the same stack slots as integers.
+func precision(ty: Int) -> u32:
+    if ty == sym.F64:
+        return 0x400000u32
+    return 0u32
+
+func unpack(ty: Int, reg: Int) -> Int:
+    var opcode = 0x1e270000u32
+    if ty == sym.F64:
+        opcode = 0x9e670000u32
+    return emit(opcode | (reg * 33) as u32)
+
+func packed(ty: Int) -> Int:
+    if ty == sym.F64:
+        emit(0x9e660000u32)
+    else:
+        emit(0x1e260000u32)
+    return push(0)
+
+func real_binary(t: Int, ty: Int) -> Int
+uses io:
+    unpack(ty, 0)
+    unpack(ty, 1)
+    let form = precision(ty)
+    let cc = condition(t, false)
+    if cc >= 0:
+        emit(0x1e212000u32 | form)
+        // FCMP sets C and V for unordered values. LT and LE would accept NaN.
+        if cc == 11:
+            return predicate(3)
+        if cc == 13:
+            return predicate(9)
+        return predicate(cc)
+    if lex.eq(t, "+") || lex.eq(t, "+="):
+        emit(0x1e212800u32 | form)
+    else if lex.eq(t, "-") || lex.eq(t, "-="):
+        emit(0x1e213800u32 | form)
+    else if lex.eq(t, "*") || lex.eq(t, "*="):
+        emit(0x1e210800u32 | form)
+    else if lex.eq(t, "/"):
+        emit(0x1e211800u32 | form)
+    else:
+        return lex.error(t, "unsupported ARM64 floating operation")
+    return packed(ty)
+
+func clamp(limit: Int, lower: Bool) -> Int:
+    integer(1, limit)
+    emit(0xeb01001fu32)
+    if lower:
+        return emit(0x9a81a000u32)
+    return emit(0x9a81d000u32)
+
+func cast(source: Int, target: Int) -> Int:
+    if !sym.floating(target) && !sym.floating(source):
+        return narrow(target)
+    if !sym.floating(source):
+        var from = 0x9e220000u32
+        if source == 8:
+            from = 0x9e230000u32
+        emit(from | precision(target))
+        return packed(target)
+    unpack(source, 0)
+    if sym.floating(target):
+        if source != target:
+            if target == sym.F32:
+                emit(0x1e624000u32)
+            else:
+                emit(0x1e22c000u32)
+        return packed(target)
+    var to = 0x1e380000u32 | precision(source)
+    if target == 4 || target == 6 || target == 7 || target == 8:
+        to = to | 0x10000u32
+    if target == 5 || target == 8:
+        to = to | 0x80000000u32
+    emit(to)
+    if target == sym.I8 || target == 15:
+        emit(0x93407c00u32)
+        var limit: Int = 127
+        if target == 15:
+            limit = 32767
+        clamp(limit, false)
+        clamp(~limit, true)
+    if target == 4:
+        clamp(255, false)
+    if target == 7:
+        clamp(65535, false)
+    return narrow(target)
+
+func count_bits(ty: Int, t: Int) -> Int:
+    pop(0)
+    var width: Int = 64
+    if ty == 1 || ty == 6:
+        width = 32
+    if ty == 7 || ty == 15:
+        width = 16
+    if ty == 4 || ty == sym.I8:
+        width = 8
+    if width < 64:
+        emit(0xd3400000u32 | ((width - 1) << 10) as u32)
+    if lex.eq(t, "popcnt"):
+        emit(0x9e670000u32)
+        emit(0x0e205800u32)
+        emit(0x0e31b800u32)
+        emit(0x0e013c00u32)
+        return push(0)
+    if lex.eq(t, "ctz"):
+        if width < 64:
+            integer(1, 1)
+            emit(0xaa010000u32 | (width << 10) as u32)
+        emit(0xdac00000u32)
+        emit(0xdac01000u32)
+    else:
+        emit(0xdac01000u32)
+        emit(0xd1000000u32 | ((64 - width) << 10) as u32)
+    return push(0)
+
+func binary(t: Int, ty: Int) -> Int
+uses io:
+    pop(1)
+    pop(0)
+    if sym.floating(ty):
+        return real_binary(t, ty)
+    let unsigned = ty == 4 || ty == 6 || ty == 7 || ty == 8
+    let cc = condition(t, unsigned)
+    if cc >= 0:
+        return compare(cc)
+    if lex.eq(t, "+") || lex.eq(t, "+="):
+        emit(0x8b010000u32)
+    else if lex.eq(t, "-") || lex.eq(t, "-="):
+        emit(0xcb010000u32)
+    else if lex.eq(t, "*") || lex.eq(t, "*="):
+        emit(0x9b017c00u32)
+    else if lex.eq(t, "/") || lex.eq(t, "%"):
+        emit(0xb5000041u32) // cbnz x1, +8
+        failed(scalar_fail)
+        var div = 0x9ac10c00u32
+        if unsigned:
+            div = 0x9ac10800u32
+        if lex.eq(t, "%"):
+            emit(div | 2u32)
+            emit(0x9b018040u32) // msub x0, x2, x1, x0
+        else:
+            emit(div)
+    else if lex.eq(t, "&"):
+        emit(0x8a010000u32)
+    else if lex.eq(t, "|"):
+        emit(0xaa010000u32)
+    else if lex.eq(t, "^"):
+        emit(0xca010000u32)
+    else if lex.eq(t, "<<") || lex.eq(t, ">>"):
+        var shift = 0x1ac12000u32
+        if ty == 5 || ty == 8:
+            shift = shift | 0x80000000u32
+        if lex.eq(t, ">>"):
+            if unsigned:
+                shift = shift | 0x400u32
+            else:
+                shift = shift | 0x800u32
+        emit(shift)
+    else:
+        return lex.error(t, "unsupported ARM64 binary operation")
+    return narrow(ty)
+
+func literal(t: Int) -> Int
+uses io:
+    let jump = bin.word(0)
+    while bin.pos() & 7 != 0:
+        bin.byte0(0)
+    let length = bin.word(0)
+    bin.word(0)
+    let start = bin.pos()
+    let pointer = elf.address()
+    let n = product.string_data(t)
+    bin.patch(length, n)
+    while bin.pos() & 3 != 0:
+        bin.byte0(0)
+    bin.patch(jump, 0x14000000 | (bin.pos() - jump) / 4)
+    if host.macos():
+        let at = bin.word(0)
+        bin.word(0)
+        links.arm_pair(at, start, 0, false)
+        return push(0)
+    return push(integer(0, pointer))
+
+func writable(offset: Int) -> Int:
+    if host.macos():
+        return macho.writable(offset)
+    return integer(2, elf.writable() + offset)
+
+func service(symbol: Int, number: Int) -> Int:
+    if host.macos():
+        links.arm_data(symbol * 8)
+        return emit(0xd63f0200u32) // blr x16
+    integer(8, number)
+    return emit(0xd4000001u32)
+
+func failed(target: Int) -> Int:
+    if host.bare():
+        return emit(0xd4200020u32)
+    return emit(0x14000000u32 | (((target - bin.pos()) / 4) & 0x3ffffff) as u32)
+
+func guard(cc: Int) -> Int:
+    emit(0x54000040u32 | cc as u32)
+    return failed(bounds)
+
+func scalar_message() -> Int:
+    let text = scalar.diagnostic()
+    let data = bin.pos()
+    bin.raw(text)
+    let start = bin.align(4)
+    integer(0, 2)
+    // ADR x1, data. The text and the instruction are word aligned.
+    let delta = (data - bin.pos()) / 4
+    emit(0x10000001u32 | ((delta & 0x7ffff) << 5) as u32)
+    integer(2, text.len)
+    service(macho.WRITE, 64)
+    failed(bounds)
+    return start
+
+func index(store: Bool, ty: Int, check: Bool) -> Int:
+    if store:
+        pop(3)
+    pop(1)
+    pop(0)
+    if check:
+        emit(0xf85f8002u32) // ldur x2, [x0, #-8]
+        emit(0xeb02003fu32)
+        guard(3)
+    if ty != 3:
+        emit(0xf9400000u32) // slice data pointer
+    var op = 0x38216800u32
+    if ty != 3:
+        let width = sym.stride(ty)
+        if width == 2:
+            op = 0x78217800u32
+        if width == 4:
+            op = 0xb8217800u32
+        if width == 8:
+            op = 0xf8217800u32
+    if store:
+        return emit(op | 3u32)
+    if ty == 11:
+        emit(0xb8a17800u32) // ldrsw sign-extends an i32 element
+    else:
+        emit(op | 0x400000u32)
+    return push(0)
+
+func memory(write: Bool, ty: Int, mode: Int) -> Int
+uses io:
+    let ordered = mode == 1
+    if sym.record(ty):
+        return host.fail("ARM64 record pointers require an ABI layout")
+    if write:
+        pop(1)
+    pop(0)
+    if ordered:
+        emit(0xd5033fbfu32) // dmb sy
+    var op = 0xf9000000u32
+    if ty == 4 || ty == sym.I8 || ty == 2:
+        op = 0x39000000u32
+    if ty == 7 || ty == 15:
+        op = 0x79000000u32
+    if ty == 1 || ty == 6 || ty == sym.F32 || ty == sym.CHAR:
+        op = 0xb9000000u32
+    if write:
+        emit(op | 1u32)
+    else:
+        emit(op | 0x400000u32)
+    if ordered:
+        emit(0xd5033fbfu32)
+    if write && mode == 3:
+        return push(1)
+    if write:
+        return push(31)
+    return narrow(ty)
+
+func descriptor(bytes: Int) -> Int:
+    integer(0, bytes)
+    emit(0xf9000040u32) // length
+    emit(0x91004041u32) // backing starts after the length and pointer
+    return emit(0xf9000441u32)
+
+func table(id: Int) -> Int
+uses io:
+    let jump = bin.word(0)
+    let start = bin.align(8)
+    tables.values(id)
+    bin.align(4)
+    bin.patch(jump, 0x14000000 | (bin.pos() - jump) / 4)
+    writable(sym.value(id) - 8)
+    integer(0, sym.size(id))
+    emit(0xf9000040u32)
+    let at = bin.word(0)
+    bin.word(0)
+    links.arm_pair(at, start, 1, false)
+    return emit(0xf9000441u32)
+
+// x1 is the logical element count, x3 the byte count and x4 any source pointer.
+// x6 receives the aligned start of the allocation. No allocation touches pages
+// outside the checked extent, including after a nested call restores the cursor.
+func reserve(header: Int) -> Int:
+    writable(sym.storage())
+    emit(0xf9400045u32)
+    emit(0x91000067u32 | ((header + 7) << 10) as u32)
+    emit(0x927df0e7u32)
+    emit(0x8b0500e7u32)
+    integer(6, storage.LIMIT)
+    emit(0xeb0600ffu32)
+    guard(9)
+    emit(0xf9000047u32)
+    emit(0x91008046u32)
+    return emit(0x8b0500c6u32)
+
+func transfer(copy0: Bool) -> Int:
+    if copy0:
+        emit(0xb40000a3u32)
+        emit(0x38401485u32)
+        emit(0x38001405u32)
+        emit(0xf1000463u32)
+        return emit(0x54ffffa1u32)
+    emit(0xb4000083u32)
+    emit(0x3800141fu32)
+    emit(0xf1000463u32)
+    return emit(0x54ffffc1u32)
+
+func make_bytes(shift: Int) -> Int:
+    integer(5, storage.LIMIT >> shift)
+    emit(0xeb05003fu32)
+    guard(9)
+    if shift == 0:
+        return emit(0xaa0103e3u32)
+    if shift == 1:
+        return emit(0xd37ff823u32)
+    if shift == 2:
+        return emit(0xd37ef423u32)
+    return emit(0xd37df023u32)
+
+func copy_into(width: Int) -> Int:
+    pop(0)
+    pop(4)
+    emit(0xf85f8081u32) // ldur x1, [x4, #-8]
+    emit(0xf85f8002u32)
+    emit(0xeb02003fu32)
+    guard(9)
+    emit(0xf9400000u32)
+    var shift: Int = 0
+    while 1 << shift < width:
+        shift += 1
+    make_bytes(shift)
+    if width != 0:
+        emit(0xf9400084u32)
+        emit(0xcb040005u32) // sub x5, x0, x4
+        emit(0xeb0300bfu32)
+        emit(0x54000102u32) // b.hs forward
+        emit(0x8b030084u32)
+        emit(0x8b030000u32)
+        emit(0x385ffc85u32) // ldrb w5, [x4, #-1]!
+        emit(0x381ffc05u32)
+        emit(0xf1000463u32)
+        emit(0x54ffffa1u32)
+        emit(0x14000006u32)
+    transfer(true)
+    return push(1)
+
+func typed_view(shift: Int) -> Int:
+    pop(1)
+    pop(4)
+    integer(5, 2147483647 >> shift)
+    emit(0xeb05003fu32) // cmp x1, x5
+    guard(9)
+    emit(0xf100009fu32) // cmp x4, #0
+    guard(1)
+    if shift > 0:
+        integer(5, (1 << shift) - 1)
+        emit(0xea05009fu32) // tst x4, x5
+        guard(0)
+    emit(0xab01009fu32 | (shift << 10) as u32) // adds xzr, x4, x1, lsl #shift
+    return guard(3)
+
+func allocate(tag: Int, item: Int) -> Int:
+    var shift = storage.scale(item)
+    let view = tag == ir.WINDOW || tag == ir.TEXT_WINDOW || tag == ir.RAW_SLICE
+    let text = tag == ir.TEXT_WINDOW || tag == ir.STRING_COPY
+    if tag == ir.NEW || tag == ir.ACQUIRE:
+        pop(1)
+    else if tag == ir.RAW_SLICE:
+        typed_view(shift)
+    else if view:
+        pop(1)
+        pop(2)
+        pop(0)
+        emit(0xf85f8005u32)
+        emit(0xeb0200a5u32)
+        guard(2)
+        emit(0xeb05003fu32)
+        guard(9)
+        if text:
+            emit(0x8b020004u32)
+        else:
+            emit(0xf9400004u32)
+            emit(0x8b020084u32 | (shift << 10) as u32)
+    else:
+        pop(0)
+        emit(0xf85f8001u32)
+        if tag == ir.STRING_COPY && item == 3:
+            emit(0xaa0003e4u32)
+        else:
+            emit(0xf9400004u32)
+        if tag == ir.SLICE_COPY:
+            shift = 0
+            while 1 << shift < item:
+                shift += 1
+    if tag == ir.ACQUIRE:
+        make_bytes(item)
+        reserve(1)
+        emit(0xaa0603e0u32)
+        transfer(false)
+        return push(6)
+    if text:
+        make_bytes(0)
+        reserve(8)
+        emit(0xf90000c1u32)
+        emit(0x910020c0u32)
+        transfer(true)
+    else:
+        if view:
+            integer(3, 0)
+        else:
+            make_bytes(shift)
+        reserve(16)
+        emit(0xf90000c1u32)
+        if view:
+            emit(0xf90004c4u32)
+        else:
+            emit(0x910040c0u32)
+            emit(0xf90004c0u32)
+            transfer(tag == ir.SLICE_COPY)
+    emit(0x910020c6u32)
+    return push(6)
+
+func buffer(offset: Int, length: Int, bytes: Int) -> Int:
+    slot(offset)
+    descriptor(length)
+    if bytes != 0:
+        if length != bytes:
+            integer(0, bytes)
+        emit(0x3800143fu32) // strb wzr, [x1], #1
+        emit(0xf1000400u32) // subs x0, x0, #1
+        emit(0x54ffffc1u32) // b.ne -8
+    emit(0x91002042u32)
+    return push(2)
+
+func copy(words: Int) -> Int:
+    emit(0xaa0203e4u32) // preserve destination x2
+    integer(3, words)
+    emit(0xf8408401u32) // ldr x1, [x0], #8
+    emit(0xf8008441u32) // str x1, [x2], #8
+    emit(0xf1000463u32)
+    emit(0x54ffffa1u32)
+    return emit(0xaa0403e0u32)
+
+func record(offset: Int, id: Int) -> Int
+uses io:
+    var i = sym.size(id)
+    while i > 0:
+        i -= 1
+        slot(offset + sym.offset(id, i) * 8)
+        let words = sym.returned(sym.argtype(id, i))
+        pop(0)
+        if words > 0:
+            copy(words)
+        else:
+            emit(0xf9000040u32)
+    slot(offset)
+    return push(2)
+
+func instruction(tag: Int, a: Int, b: Int) -> Int
+uses io:
+    if tag == 0:
+        return 0
+    if tag == ir.ENTER:
+        emit(0xa9bf7bfdu32) // stp x29, x30, [sp, #-16]!
+        emit(0x910003fdu32)
+        if a > 0:
+            integer(1, a + 15 & -16)
+            emit(0xcb2163ffu32)
+        if scoped:
+            writable(sym.storage())
+            emit(0xf9400043u32)
+            push(3)
+        return 0
+    if tag == ir.RET:
+        pop(0)
+        if scoped:
+            pop(3)
+            writable(sym.storage())
+            emit(0xf9000043u32)
+        if a > 0:
+            emit(0xf9400ba2u32)
+            copy(a)
+        emit(0x910003bfu32)
+        emit(0xa8c17bfdu32)
+        return emit(0xd65f03c0u32)
+    if tag == ir.ENCLOSE:
+        if b != 0:
+            pop(4)
+            integer(3, a * 8)
+            reserve(0)
+            emit(0xaa0603e0u32)
+            transfer(true)
+            emit(0xaa0603e0u32)
+        else:
+            pop(0)
+        emit(0xb2410000u32) // orr x0, x0, #1 << 63
+        return push(0)
+    if tag == ir.FUNCTION:
+        links.function_pair(sym.value(a))
+        return push(0)
+    if tag == ir.CALL || tag == ir.DYNAMIC:
+        var args = b
+        if tag == ir.CALL:
+            links.call_link(sym.value(a))
+        else:
+            integer(1, b * 16)
+            emit(0x8b2163e1u32)
+            emit(0xf9400020u32)
+            if storage.closures():
+                emit(0xb6f80080u32) // tbz x0, #63, plain
+                emit(0x9240f800u32)
+                emit(0xf9000020u32) // hidden environment before regular arguments
+                emit(0xf9400000u32)
+            emit(0xd63f0000u32)
+            args += 1
+        if args > 0:
+            integer(1, args * 16)
+            emit(0x8b2163ffu32)
+        return push(0)
+    if tag == ir.BARRIER:
+        if a != 0:
+            return emit(0xd50338bfu32 | (a as u32 << 8))
+        return bin.pos()
+    if tag == ir.ASSEMBLY:
+        if b > 0:
+            return push(b - 1)
+        if b < 0:
+            return pop(-1 - b)
+        return bin.word(a)
+    if tag == ir.JUMP:
+        return links.fix(a)
+    if tag == ir.TRUE || tag == ir.FALSE:
+        pop(0)
+        if tag == ir.FALSE:
+            emit(0xb5000040u32)
+        else:
+            emit(0xb4000040u32)
+        return links.fix(a)
+    if tag == ir.IMM:
+        return push(integer(0, a))
+    if tag == ir.WIDE:
+        return push(constant(0, a, b))
+    if tag == ir.TEXT:
+        return literal(a)
+    if tag == ir.POP:
+        return pop(31)
+    if tag == ir.UNWIND:
+        if a == 0:
+            return 0
+        integer(1, a * 16)
+        return emit(0x8b2163ffu32)
+    if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC || tag == ir.REF:
+        slot(a)
+        if tag == ir.REF:
+            return push(2)
+        if tag == ir.SAVE:
+            pop(0)
+            return emit(0xf9000040u32)
+        emit(0xf9400040u32)
+        if tag == ir.INC:
+            emit(0x91000400u32)
+            return emit(0xf9000040u32)
+        return push(0)
+    if tag == ir.TABLE:
+        writable(sym.value(b))
+        return push(2)
+    if tag == ir.ROW_BASE:
+        writable(sym.value(a))
+        return push(2)
+    if tag == ir.ZERO:
+        pop(0)
+        push(0)
+        integer(3, a * 8)
+        return transfer(false)
+    if tag == ir.GLOBAL || tag == ir.STORE || tag == ir.ARRAY:
+        writable(a)
+        if tag == ir.ARRAY:
+            return push(2)
+        if tag == ir.STORE:
+            pop(0)
+            return emit(0xf9000040u32)
+        emit(0xf9400040u32)
+        return push(0)
+    if tag == ir.CAST:
+        pop(0)
+        return cast(b, a)
+    if tag == ir.NEG || tag == ir.COMPLEMENT || tag == ir.NOT:
+        pop(0)
+        if tag == ir.NEG:
+            if sym.floating(b):
+                unpack(b, 0)
+                emit(0x1e214000u32 | precision(b))
+                return packed(b)
+            emit(0xcb0003e0u32)
+            return narrow(b)
+        if tag == ir.COMPLEMENT:
+            emit(0xaa2003e0u32)
+            return narrow(a)
+        emit(0xd2400000u32)
+        return push(0)
+    if tag == ir.ROTATE:
+        pop(1)
+        pop(0)
+        if b == 0:
+            emit(0x4b0103e1u32) // neg w1, w1
+        if a == 5 || a == 8:
+            emit(0x9ac12c00u32) // rorv x0, x0, x1
+        else:
+            // Repeat the narrow lane across the entire word before rotating.
+            if a == 4 || a == sym.I8:
+                emit(0x53001c00u32)
+                emit(0x2a002000u32)
+            if a == 4 || a == sym.I8 || a == 7 || a == 15:
+                emit(0x53003c00u32)
+                emit(0x2a004000u32)
+            emit(0x1ac12c00u32)
+        return narrow(a)
+    if tag == ir.COUNT_BITS:
+        return count_bits(a, b)
+    if tag == ir.SWAP:
+        pop(0)
+        if a == 8:
+            emit(0xdac00c00u32)
+        else if a == 7:
+            emit(0x5ac00400u32)
+        else:
+            emit(0x5ac00800u32)
+        return narrow(a)
+    if tag == ir.BINARY:
+        return binary(a, b)
+    if tag == ir.TAG:
+        pop(0)
+        emit(0xf9400000u32)
+        integer(1, a)
+        return compare(0)
+    if tag == ir.EQUAL_TAG:
+        pop(1)
+        pop(0)
+        emit(0xf9400000u32)
+        emit(0xf9400021u32)
+        return compare(condition(a, false))
+    if tag == ir.BOUND:
+        pop(1)
+        pop(0)
+        emit(0xeb01001fu32)
+        if a == 0:
+            return guard(9)
+        return guard(3)
+    if tag == ir.ALIGN_WORD:
+        pop(0)
+        integer(1, a - 1)
+        emit(0x8b010000u32)
+        emit(0x8a210000u32)
+        return push(0)
+    if tag == ir.RELEASE && !host.bare():
+        pop(0)
+        writable(sym.storage())
+        emit(0xcb020000u32)
+        emit(0xd1008000u32)
+        return emit(0xf9000040u32)
+    if !host.bare() && (tag == ir.NEW || tag == ir.WINDOW || tag == ir.TEXT_WINDOW ||
+       tag == ir.SLICE_COPY || tag == ir.STRING_COPY || tag == ir.ACQUIRE ||
+       tag == ir.RAW_SLICE && b == 3):
+        return allocate(tag, a)
+    if tag == ir.LESS:
+        pop(1)
+        pop(0)
+        return compare(11)
+    if tag == ir.READPTR || tag == ir.WRITEPTR:
+        return memory(tag == ir.WRITEPTR, a, b)
+    if tag == ir.DEREF || tag == ir.DATA:
+        pop(0)
+        emit(0xf9400000u32)
+        return push(0)
+    if tag == ir.INDEX || tag == ir.PUT:
+        return index(tag == ir.PUT, a, b >= 0)
+    if tag == ir.COPY_INTO:
+        return copy_into(a)
+    if tag == ir.REPLACE_SLICE && !host.bare():
+        // The descriptor begins one word before its data pointer.
+        pop(0)
+        pop(2)
+        emit(0xd1002000u32) // sub x0, x0, #8
+        emit(0xd1002042u32) // sub x2, x2, #8
+        return copy(2)
+    if tag == ir.LENGTH:
+        pop(0)
+        emit(0xf85f8000u32)
+        return push(0)
+    if tag == ir.BUFFER:
+        return buffer(a, b, b)
+    if tag == ir.FRAME_SLICE:
+        pop(0)
+        return buffer(a, b / 16, ir.frame_bytes(b))
+    if tag == ir.RECORD:
+        return record(a, b)
+    if tag == ir.COPY:
+        pop(0)
+        slot(a)
+        copy(b)
+        return push(0)
+    if tag == ir.FIELD:
+        pop(0)
+        if a != 0:
+            integer(1, a * 8)
+            emit(0x8b010000u32)
+        if b == 0:
+            emit(0xf9400000u32)
+        return push(0)
+    if tag == ir.WRITE || tag == ir.SETFIELD:
+        pop(0)
+        pop(2)
+        if a != 0:
+            integer(1, a * 8)
+            emit(0x8b010042u32)
+        if b > 0:
+            return copy(b)
+        return emit(0xf9000040u32)
+    if tag == ir.OFFSET && !sym.record(a):
+        pop(1)
+        pop(0)
+        var shift: Int = 3
+        if a == 4 || a == sym.I8 || a == 2:
+            shift = 0
+        if a == 7 || a == 15:
+            shift = 1
+        if a == 1 || a == 6 || a == sym.F32 || a == sym.CHAR:
+            shift = 2
+        emit(0x8b010000u32 | (shift << 10) as u32)
+        return push(0)
+    if ir.output(tag) && !host.bare():
+        pop(1)
+        emit(0xf85f8022u32) // length
+        if tag == ir.SLICE_OUTPUT:
+            emit(0xf9400021u32)
+        integer(0, 1)
+        service(macho.WRITE, 64)
+        return push(0)
+    return host.fail("unsupported operation for ARM64")
+
+pub func generate() -> Int
+uses io:
+    var memory_bytes = storage.bytes()
+    if host.bare():
+        if memory_bytes > 0x4000000:
+            return host.fail("freestanding ARM64 data exceeds available memory")
+        memory_bytes += 2097152
+    if host.macos():
+        macho.header()
+    else:
+        elf.header(memory_bytes)
+    if host.bare():
+        integer(0, elf.writable() + memory_bytes)
+        emit(0x9100001fu32) // mov sp, x0
+    var id: Int = 1
+    while id <= sym.count():
+        if sym.kind(id) == 19 && sym.value(id) != 0:
+            table(id)
+        if sym.kind(id) == 2 && sym.size(id) > 0:
+            writable(sym.value(id))
+            descriptor(sym.size(id))
+        id += 1
+    links.call_link(sym.value(sym.entry()))
+    if host.bare():
+        emit(0xd503207fu32)
+        emit(0x17ffffffu32)
+    else:
+        service(macho.EXIT, 93)
+        emit(0xd4200000u32)
+        bounds = bin.pos()
+        integer(0, scalar.EXIT)
+        service(macho.EXIT, 93)
+        emit(0xd4200000u32)
+        if scalar.required():
+            scalar_fail = scalar_message()
+    let sequential = lifetime.sequential()
+    var restart = -1
+    var i: Int = 0
+    while i < ir.pc():
+        links.label(i)
+        if ir.op(i) == ir.ENTER:
+            scoped = !host.bare() && sequential && lifetime.scoped(i)
+            if scoped:
+                restart = lifetime.restart(i)
+        if scoped && i == restart:
+            writable(sym.storage())
+            emit(0xf9400be3u32) // ldr x3, [sp, #16] under the new length
+            emit(0xf9000043u32)
+        if ir.op(i) == ir.LOCAL && ir.aux(i) < 0:
+            let count = lanes.group(i, false)
+            if count != 0:
+                slot(ir.arg(i))
+                emit(0xf9400040u32) // ldr x0, [x2]
+                slot(ir.arg(i + 2))
+                emit(0xf9400041u32) // ldr x1, [x2]
+                neon.generate(i, count)
+                i += count * lanes.STRIDE
+                continue
+        instruction(ir.op(i), ir.arg(i), ir.aux(i))
+        i += 1
+    links.label(ir.pc())
+    if host.macos():
+        return macho.save(memory_bytes)
+    return elf.save()

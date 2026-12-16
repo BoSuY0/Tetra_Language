@@ -42,10 +42,10 @@ cd "$repo_root"
 mkdir -p "$report_dir"
 report_path="$report_dir/macos-ui-runtime.json"
 external_report="${TETRA_MACOS_UI_RUNTIME_REPORT:-}"
-expected_version="$("./tetra" version 2>/dev/null || go run ./cli/cmd/tetra version)"
-expected_git_head="$(git rev-parse HEAD)"
 
 if [[ -n "$external_report" ]]; then
+  expected_version="$(./tetra version)"
+  expected_git_head="$(git rev-parse HEAD)"
   if [[ ! -f "$external_report" ]]; then
     echo "error: TETRA_MACOS_UI_RUNTIME_REPORT does not name a readable file: $external_report" >&2
     exit 2

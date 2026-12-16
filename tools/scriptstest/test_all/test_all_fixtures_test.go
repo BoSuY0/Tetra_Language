@@ -252,17 +252,21 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"FAKE_FORBID_TARGET_HOST_REPORT_ENV:-}\" == \"1\" ]]; then\n  if " +
 		"[[ -n \"${TETRA_WINDOWS_UI_RUNTIME_REPORT:-}\" ||\n    -n \"${TE" +
 		"TRA_MACOS_UI_RUNTIME_REPORT:-}\" ]]; then\n    echo \"target-ho" +
-		"st report env leaked into fake go\" >&2\n    exit 44\n  fi\nfi\ne" +
-		"mit_tetra_api_metadata() {\n  printf '%s' '<!-- tetra-api-met" +
+		"st report env leaked into fake go\" >&2\n    exit 44\n  fi\nfi\n" +
+		`if [[ "${1-} ${2-}" == "run ./tools/cmd/repo" ]]; then
+  set -- run "$3" "${@:4}"
+fi
+` +
+		"emit_tetra_api_metadata() {\n  printf '%s' '<!-- tetra-api-met" +
 		"adata: {\"schema\":\"tetra.api.v1alpha1\",'\n  printf '%s' '\"api_" +
 		"hash\":\"sha256:ede46e5e34948c25f6ec38b0b963a2d8d42f5aa'\n  pri" +
 		"ntf '%s' '09071128581ee08271e966459\",'\n  printf '%s\\n\\n' '\"m" +
 		"odule_count\":1,\"entry_count\":1} -->'\n}\nif [[ \"${1:-}\" == \"ru" +
-		"n\" ]] &&\n  [[ \"${2:-}\" == \"./tools/cmd/validate-test-all-sum" +
+		"n\" ]] &&\n  [[ \"${2:-}\" == \"validate-test-all-sum" +
 		"mary\" ]] &&\n  [[ \"${TETRA_FAIL_SUMMARY_VALIDATOR:-}\" == \"1\" " +
 		"]]; then\n  echo \"summary validator unavailable\" >&2\n  exit 2" +
-		"3\nfi\nif [[ \"${1:-}\" == \"run\" ]] &&\n  [[ \"${2:-}\" == \"./tools" +
-		"/cmd/validate-smoke-list\" ]] &&\n  [[ \"${TETRA_FAKE_SMOKE_REP" +
+		"3\nfi\nif [[ \"${1:-}\" == \"run\" ]] &&\n  [[ \"${2:-}\" == \"" +
+		"validate-smoke-list\" ]] &&\n  [[ \"${TETRA_FAKE_SMOKE_REP" +
 		"ORT_FAIL:-}\" == \"1\" ]]; then\n  echo \"smoke list validator fa" +
 		"iled\" >&2\n  exit 23\nfi\nif [[ \"${1:-}\" == \"run\" && \"${2:-}\" =" +
 		"= \"./tools/cmd/json-to-toon\" ]]; then\n  out=\"\"\n  shift 2\n  w" +
@@ -271,16 +275,16 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"\n        ;;\n    esac\n  done\n  if [[ -n \"$out\" ]]; then\n    m" +
 		"kdir -p \"$(dirname \"$out\")\"\n    printf 'status: pass\\n' >\"$o" +
 		"ut\"\n  fi\n  exit 0\nfi\nif [[ \"${1:-}\" == \"run\" && \"${2:-}\" == " +
-		"\"./tools/internal/repocmd/gen-manifest\" ]]; then\n  out=\"\"\n  shift 2\n  whi" +
+		"\"gen-manifest\" ]]; then\n  out=\"\"\n  shift 2\n  whi" +
 		"le [[ $# -gt 0 ]]; do\n    case \"$1\" in\n      -o)\n        out" +
 		"=\"$2\"\n        shift 2\n        ;;\n      *)\n        shift\n    " +
 		"    ;;\n    esac\n  done\n  if [[ -n \"$out\" ]]; then\n    printf" +
 		" '{}\\n' >\"$out\"\n  fi\nfi\nif [[ \"${1:-}\" == \"run\" && \"${2:-}\" " +
-		"== \"./tools/internal/repocmd/gen-docs\" ]]; then\n  printf '%s\\n' '# Genera" +
+		"== \"gen-docs\" ]]; then\n  printf '%s\\n' '# Genera" +
 		"ted Tetra API Docs' ''\n  emit_tetra_api_metadata\n  printf '%" +
 		"s\\n' '## examples' '' '### Functions' ''\n  printf '%b\\n' '- " +
 		"\\x60func main() -> Int\\x60'\n  exit 0\nfi\nif [[ \"${1:-}\" == \"r" +
-		"un\" && \"${2:-}\" == \"./tools/internal/repocmd/validate-safety-readiness\" ]" +
+		"un\" && \"${2:-}\" == \"validate-safety-readiness\" ]" +
 		"]; then\n  if [[ \"${TETRA_FAIL_SAFETY_READINESS:-}\" == \"1\" ]]" +
 		"; then\n    echo \"safety readiness failed\" >&2\n    exit 19\n  " +
 		"fi\n  out=\"\"\n  shift 2\n  while [[ $# -gt 0 ]]; do\n    case \"$" +
@@ -289,8 +293,8 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		" -n \"$out\" ]]; then\n    mkdir -p \"$(dirname \"$out\")\"\n    cat" +
 		" >\"$out\" <<'JSON'\n{\"schema\":\"tetra.safety-readiness.v1\",\"sta" +
 		"tus\":\"pass\",\"version\":\"v0.4.0\",\"required_features\":[]}\nJSON\n" +
-		"  fi\n  exit 0\nfi\nif [[ \"${1:-}\" == \"run\" && \"${2:-}\" == \"./t" +
-		"ools/cmd/memory-fuzz-short\" ]]; then\n  report_dir=\"\"\n  shift" +
+		"  fi\n  exit 0\nfi\nif [[ \"${1:-}\" == \"run\" && \"${2:-}\" == \"" +
+		"memory-fuzz-short\" ]]; then\n  report_dir=\"\"\n  shift" +
 		" 2\n  while [[ $# -gt 0 ]]; do\n    case \"$1\" in\n      --repor" +
 		"t-dir)\n        report_dir=\"$2\"\n        shift 2\n        ;;\n  " +
 		"    *)\n        shift\n        ;;\n    esac\n  done\n  if [[ -n \"" +
@@ -302,7 +306,7 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"oke\n- report: memory-fuzz-oracle.json\nMD\n    memory_fuzz_cmd" +
 		"=\"go run ./tools/cmd/repo memory-fuzz-short\"\n    memory_fuzz_cmd=" +
 		"\"$memory_fuzz_cmd --tier 1 --report-dir <artifact-dir>\"\n    " +
-		"validate_fuzz_cmd=\"go run ./tools/cmd/validate-memory-fuzz-o" +
+		"validate_fuzz_cmd=\"go run ./tools/cmd/repo validate-memory-fuzz-o" +
 		"racle\"\n    validate_fuzz_cmd=\"$validate_fuzz_cmd --report <a" +
 		"rtifact-dir>/memory-fuzz-oracle.json\"\n    validate_fuzz_cmd=" +
 		"\"$validate_fuzz_cmd --artifact-dir <artifact-dir>\"\n    cat >" +
@@ -316,7 +320,7 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"status\": \"pass\"\n    },\n    {\n      \"name\": \"validate-memory-" +
 		"fuzz-oracle\",\n      \"command\": \"$validate_fuzz_cmd\",\n      \"" +
 		"status\": \"pass\"\n    }\n  ]\n}\nJSON\n  fi\n  exit 0\nfi\nif [[ \"${1" +
-		":-}\" == \"run\" && \"${2:-}\" == \"./tools/cmd/ram-contract-fuzz-" +
+		":-}\" == \"run\" && \"${2:-}\" == \"ram-contract-fuzz-" +
 		"short\" ]]; then\n  report_dir=\"\"\n  shift 2\n  while [[ $# -gt " +
 		"0 ]]; do\n    case \"$1\" in\n      --report-dir)\n        report" +
 		"_dir=\"$2\"\n        shift 2\n        ;;\n      *)\n        shift\n" +
@@ -360,11 +364,11 @@ func testAllFakeRepo(t *testing.T, failFmt bool) string {
 		"\" >\"$4\"\n  chmod +x \"$4\"\nfi\nexit 0\n")
 	marker := `if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/json-to-toon" ]]; then`
 	currentStabilityHandlers := `if [[ "${1:-}" == "run" ]] &&
-  [[ "${2:-}" == "./tools/internal/repocmd/validate-memory-closure-v2" ]]; then
+  [[ "${2:-}" == "validate-memory-closure-v2" ]]; then
   printf '%s\n' '{"schema":"tetra.memory.functional-closure.v2","status":"pass"}'
   exit 0
 fi
-if [[ "${1:-}" == "run" && "${2:-}" == "./tools/internal/repocmd/validate-surface2-truth" ]]; then
+if [[ "${1:-}" == "run" && "${2:-}" == "validate-surface2-truth" ]]; then
   out=""
   shift 2
   while [[ $# -gt 0 ]]; do
@@ -380,7 +384,7 @@ if [[ "${1:-}" == "run" && "${2:-}" == "./tools/internal/repocmd/validate-surfac
   fi
   exit 0
 fi
-if [[ "${1:-}" == "run" && "${2:-}" == "./tools/internal/repocmd/validate-artifact-hashes" ]]; then
+if [[ "${1:-}" == "run" && "${2:-}" == "validate-artifact-hashes" ]]; then
   out=""
   write=false
   shift 2

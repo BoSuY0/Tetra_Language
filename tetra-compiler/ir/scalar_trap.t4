@@ -1,0 +1,30 @@
+// Scalar trap ABI v1. Detect integer operations after lowering, including
+// operations originating in a materialized unit. Floating division follows IEEE.
+module ir.scalar_trap
+
+import frontend.lexer as lex
+import ir.code as ir
+import sema.symbols as sym
+
+pub const DIVIDE_BY_ZERO: Int = 1
+pub const EXIT: Int = 70
+
+pub func diagnostic() -> String:
+    return "tetra: fatal scalar INTEGER_DIVIDE_BY_ZERO\n"
+
+pub func mismatch() -> String:
+    return "tetra: fatal scalar ABI_MISMATCH\n"
+
+pub func division(i: Int) -> Bool:
+    if ir.op(i) != ir.BINARY || sym.floating(ir.aux(i)):
+        return false
+    let t = ir.arg(i)
+    return lex.eq(t, "/") || lex.eq(t, "%")
+
+pub func required() -> Bool:
+    var i = 0
+    while i < ir.pc():
+        if division(i):
+            return true
+        i += 1
+    return false

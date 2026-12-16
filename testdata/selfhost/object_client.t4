@@ -1,0 +1,15 @@
+module object_client
+
+import score
+import object_math as math
+
+func main() -> Int
+uses io:
+    if score.plus(-17, 59) != 42 || score.answer() != 42:
+        return 1
+    if score.price(46, 4) != 42 || score.total(10) != 45:
+        return 2
+    if math.packed(1, 2, 3, 4, 5, 6, 7, 8) != 30 || math.difference(3, 17) != -14:
+        return 3
+    print("Linked Tetra objects passed\n")
+    return 0

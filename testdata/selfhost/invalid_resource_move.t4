@@ -1,0 +1,18 @@
+module invalid_resource_move
+
+struct Resource:
+    value: Int
+
+extension Resource:
+    func drop(self: inout Resource) -> void:
+        self.value = 0
+
+impl Resource: Drop
+
+func take(value: Resource) -> Int:
+    return value.value
+
+func main() -> Int:
+    let item = Resource(value: 42)
+    let moved = item
+    return take(item)

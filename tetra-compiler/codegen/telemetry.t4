@@ -1,0 +1,54 @@
+// The runtime receives the original exit code, an absolute file path and
+// a JSON-quoted program name. Inline data is read-only, even for PIE images.
+module codegen.telemetry
+
+import ir.allocator as allocator
+import lib.core.wire as wire
+import link.fixups as links
+import link.image as bin
+import link.json as json
+import runtime.files as files
+import runtime.host as host
+import sema.symbols as sym
+
+var filename: [4096]u8
+var size: Int
+
+pub func configure(path: wire.View) -> Int
+uses io:
+    if path.len <= 0 || path.len >= 4096 || files.basename(path).len > 255:
+        return host.fail("invalid heap telemetry path")
+    while size < path.len:
+        filename[size] = wire.view_byte(path, size) as u8
+        size += 1
+    filename[size] = 0u8
+    return size
+
+func push(target: Int) -> Int:
+    bin.triple(0x48, 0x8d, 0x05)
+    links.relative(target)
+    return bin.byte0(0x50)
+
+pub func flush() -> Int:
+    if allocator.flush() == 0:
+        return bin.pos()
+    bin.pair(0x50, 0xe9)
+    let jump = bin.word(0)
+    let path = bin.pos()
+    var i = 0
+    while i <= size:
+        bin.byte0(filename[i] as Int)
+        i += 1
+    bin.align(8)
+    let len_at = bin.word(0)
+    bin.word(0)
+    let program = bin.pos()
+    json.quoted(files.basename(host.destination()))
+    bin.patch(len_at, bin.pos() - program)
+    bin.patch(jump, bin.pos() - jump - 4)
+    push(path)
+    push(program)
+    bin.byte0(0xe8)
+    links.fix(sym.value(allocator.flush()))
+    bin.triple(0x48, 0x83, 0xc4)
+    return bin.byte0(24)

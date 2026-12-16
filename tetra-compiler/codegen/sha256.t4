@@ -1,0 +1,158 @@
+// Linux x64 SHA-256 compression of complete blocks. Generate both paths
+// in the same image. CPUID is tested at execution, never at build time.
+// Return zero without changing the state when scalar compression is needed.
+module codegen.sha256
+
+import ir.assembly_data as data
+import link.image as bin
+import runtime.host as host
+
+func regs(op: Int, dst: Int, src: Int) -> Int:
+    if op >= 0x100:
+        if op < 0x200:
+            bin.pair(0x0f, 0x38)
+        else:
+            bin.pair(0x0f, 0x3a)
+    else:
+        bin.byte0(0x0f)
+    return bin.pair(op & 255, 0xc0 + (dst & 7) * 8 + (src & 7))
+
+func packed(op: Int, dst: Int, src: Int) -> Int:
+    bin.byte0(0x66)
+    if dst >= 8:
+        bin.byte0(0x44)
+    else if src >= 8:
+        bin.byte0(0x41)
+    return regs(op, dst, src)
+
+func shuffle(op: Int, dst: Int, src: Int, mask: Int) -> Int:
+    packed(op, dst, src)
+    return bin.byte0(mask)
+
+// MOVDQU allows the table, state and source to be naturally aligned.
+func memory(op: Int, dst: Int, base: Int, displacement: Int) -> Int:
+    bin.byte0(0xf3)
+    if base >= 8:
+        bin.byte0(0x41)
+    bin.triple(0x0f, op, 0x80 + dst * 8 + (base & 7))
+    return bin.word(displacement)
+
+// Four vectors form a sliding sixteen-word message window. Each SHA256RNDS2
+// consumes the low half of XMM0. ABEF and CDGH alternate every two rounds.
+func block() -> Int:
+    packed(0x6f, 8, 1)
+    packed(0x6f, 9, 2)
+    for i in 0..<16:
+        let w = 4 + i % 4
+        if i < 4:
+            memory(0x6f, w, 9, i * 16)
+            packed(0x100, w, 10)
+        else:
+            let last = 4 + (i + 3) % 4
+            regs(0x1cc, w, 4 + (i + 1) % 4)
+            packed(0x6f, 3, last)
+            shuffle(0x20f, 3, 4 + (i + 2) % 4, 4)
+            packed(0xfe, w, 3)
+            regs(0x1cd, w, last)
+        memory(0x6f, 0, 6, i * 16)
+        packed(0xfe, 0, w)
+        regs(0x1cb, 2, 1)
+        shuffle(0x70, 0, 0, 0x0e)
+        regs(0x1cb, 1, 2)
+    packed(0xfe, 1, 8)
+    return packed(0xfe, 2, 9)
+
+func branch(condition: Int) -> Int:
+    bin.pair(0x0f, condition)
+    return bin.word(0)
+
+func bind(at: Int) -> Int:
+    return bin.patch(at, bin.pos() - at - 4)
+
+func compressor() -> Int:
+    // Stack, top first: constants, state, length, source. Save all five
+    // non-scratch registers used below, including CPUID's RBX output.
+    bin.triple(0x53, 0x56, 0x57)
+    bin.pair(0x41, 0x50)
+    bin.pair(0x41, 0x51)
+    bin.pair(0x31, 0xc0)
+    bin.pair(0x0f, 0xa2)
+    bin.triple(0x83, 0xf8, 7)
+    let short = branch(0x82)
+    bin.byte0(0xb8)
+    bin.word(1)
+    bin.pair(0x0f, 0xa2)
+    bin.pair(0x81, 0xe1)
+    bin.word(0x80200) // SSSE3, SSE4.1
+    bin.pair(0x81, 0xf9)
+    bin.word(0x80200)
+    let basic = branch(0x85)
+    bin.byte0(0xb8)
+    bin.word(7)
+    bin.pair(0x31, 0xc9)
+    bin.pair(0x0f, 0xa2)
+    bin.pair(0xf7, 0xc3)
+    bin.word(0x20000000) // SHA
+    let absent = branch(0x84)
+    bin.triple(0x48, 0x8b, 0x74)
+    bin.pair(0x24, 40)
+    bin.triple(0x48, 0x8b, 0x7c)
+    bin.pair(0x24, 48)
+    bin.triple(0x8b, 0x4c, 0x24)
+    bin.byte0(56)
+    bin.triple(0x83, 0xe1, 0xc0)
+    let empty = branch(0x84)
+    bin.triple(0x41, 0x89, 0xc8)
+    bin.triple(0x4c, 0x8b, 0x4c)
+    bin.pair(0x24, 64)
+    bin.pair(0xeb, 16)
+    let swap = bin.pos()
+    for j in 0..<16:
+        bin.byte0(j ^ 3)
+    bin.triple(0xf3, 0x44, 0x0f)
+    bin.pair(0x6f, 0x15)
+    bin.word(swap - bin.pos() - 4)
+    memory(0x6f, 3, 7, 0)
+    memory(0x6f, 2, 7, 16)
+    shuffle(0x70, 3, 3, 0xb1)
+    shuffle(0x70, 2, 2, 0x1b)
+    packed(0x6f, 1, 3)
+    shuffle(0x20f, 1, 2, 8)
+    shuffle(0x20e, 2, 3, 0xf0)
+    let loop = bin.pos()
+    block()
+    bin.triple(0x49, 0x83, 0xc1)
+    bin.byte0(64)
+    bin.triple(0x83, 0xe9, 64)
+    bin.pair(0x0f, 0x85)
+    bin.word(loop - bin.pos() - 4)
+    shuffle(0x70, 3, 1, 0x1b)
+    shuffle(0x70, 2, 2, 0xb1)
+    packed(0x6f, 1, 3)
+    shuffle(0x20e, 1, 2, 0xf0)
+    shuffle(0x20f, 2, 3, 8)
+    memory(0x7f, 1, 7, 0)
+    memory(0x7f, 2, 7, 16)
+    bin.triple(0x44, 0x89, 0xc0)
+    bin.pair(0xeb, 2)
+    bind(short)
+    bind(basic)
+    bind(absent)
+    bind(empty)
+    bin.pair(0x31, 0xc0)
+    bin.pair(0x41, 0x59)
+    bin.pair(0x41, 0x58)
+    return bin.triple(0x5f, 0x5e, 0x5b)
+
+pub func blocks() -> Int
+uses io:
+    let start = bin.pos()
+    if host.no_sse():
+        bin.pair(0x31, 0xc0)
+    else:
+        compressor()
+    bin.triple(0x48, 0x83, 0xc4)
+    bin.pair(32, 0x50)
+    let code = data.store(bin.tail(start))
+    bin.rewind(start)
+    return code

@@ -1,0 +1,76 @@
+// One directory buffer per recursion level. A name remains valid until the
+// caller next advances at that level. Symbolic links are never traversed.
+module runtime.entries
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.files as files
+import runtime.host as host
+
+var block: [524288]u8
+var cursor: [64]Int
+var limit: [64]Int
+var first: [64]Int
+var length: [64]Int
+var types: [64]Int
+
+pub func start(level: Int) -> Int
+uses io:
+    if level < 0 || level >= 64:
+        return host.fail("directory recursion limit")
+    cursor[level] = 0
+    limit[level] = 0
+    return level
+
+pub func name(level: Int) -> wire.View:
+    unsafe:
+        let p = __method.offset(block.ptr as *const u8, first[level] as isize)
+        return wire.View(data: p, len: length[level])
+
+pub func kind(level: Int) -> Int:
+    return types[level]
+
+pub func advance(dir: Int, level: Int) -> Bool
+uses io:
+    let base = level * 8192
+    while true:
+        if cursor[level] == limit[level]:
+            unsafe:
+                let buf = __method.offset(block.ptr as *mut u8, base as isize)
+                let got = linux.getdents64(dir as i64, buf, 8192usize) as Int
+                if got == -4:
+                    continue
+                if got < 0:
+                    host.fail("cannot read directory")
+                if got == 0:
+                    return false
+                limit[level] = base + got
+                cursor[level] = base
+        let at = cursor[level]
+        if limit[level] - at < 20:
+            host.fail("truncated directory entry")
+        let bytes = block[at + 16] as Int | block[at + 17] as Int << 8
+        let end = at + bytes
+        if bytes < 20 || end > limit[level]:
+            host.fail("invalid directory entry")
+        cursor[level] = end
+        var i = at + 19
+        first[level] = i
+        while i < end && block[i] != 0:
+            i += 1
+        if i == end || i == at + 19:
+            host.fail("invalid directory name")
+        length[level] = i - first[level]
+        let entry = name(level)
+        if files.equal(entry, ".") || files.equal(entry, ".."):
+            continue
+        types[level] = block[at + 18] as Int
+        if types[level] == 0:
+            // Some filesystems do not supply d_type; use O_PATH | O_NOFOLLOW.
+            let fd = files.open(dir, entry, 0x200000)
+            if fd < 0:
+                host.fail("cannot inspect directory entry")
+            types[level] = files.kind(fd)
+            linux.close(fd as i64)
+        return true
+    return false

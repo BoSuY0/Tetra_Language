@@ -1,0 +1,167 @@
+// Prefer the newest matching release. Walk requirements in a stable queue;
+// a downstream conflict retries the previous version without downloading a
+// verified candidate twice. Transport and integrity errors are never retried
+// as if they were a version conflict.
+module driver.solver
+
+import driver.capsule as cap
+import driver.package_cache as packages
+import driver.paths as paths
+import driver.registry as hub
+import driver.release as rel
+import driver.resolution as pins
+import driver.spelling as str
+import driver.structured as doc
+import runtime.host as host
+import runtime.version as version
+
+var names: [2049]Int
+var local: [2049]Int
+var sources: [2049]Int
+var choices: [2049]Int
+var selected: [2049]Int
+var loaded: [65536]Int
+var requirements: [65536]Int
+var count: Int
+var attempts: Int
+var pending: Int
+var cache: Int
+var locked: Bool
+var refresh: Bool
+var highest: Int
+
+pub func update() -> Int:
+    refresh = true
+    return 0
+
+func index(id: Int) -> Int
+uses io:
+    var i: Int = 1
+    while i <= count:
+        if names[i] == id:
+            return i
+        i += 1
+    if count == 2048:
+        return host.fail("too many package requirements")
+    count += 1
+    names[count] = id
+    local[count] = 0
+    sources[count] = 0
+    choices[count] = 0
+    selected[count] = 0
+    return count
+
+pub func begin(root: Int, path: Int) -> Int
+uses io:
+    while highest > 0:
+        loaded[highest] = 0
+        highest -= 1
+    count = 0
+    attempts = 0
+    pending = 0
+    cache = paths.child(root, ".tetra_cache/eco/packages")
+    locked = pins.read(doc.previous(path)) != 0 && !refresh
+    return count
+
+func append(id: Int) -> Int
+uses io:
+    var i = cap.first(id, cap.DEP)
+    while i != 0:
+        if pending == 65536:
+            return host.fail("too many dependency edges")
+        requirements[pending] = i
+        pending += 1
+        i = cap.next(i)
+    return pending
+
+pub func include(id: Int) -> Int
+uses io:
+    let item = index(cap.value(id, cap.ID))
+    local[item] = id
+    var i = cap.first(id, cap.DEP)
+    while i != 0:
+        let slot = index(cap.key(i))
+        let source = cap.get(i, 2)
+        if source != 0 && cap.get(i, 9) == 0:
+            if sources[slot] != 0 && sources[slot] != source:
+                return host.fail("conflicting package sources")
+            sources[slot] = source
+        i = cap.next(i)
+    return append(id)
+
+func list(slot: Int) -> Int
+uses io:
+    if choices[slot] != 0:
+        return choices[slot]
+    let id = names[slot]
+    let prev = pins.lookup(id)
+    if locked:
+        if prev == 0:
+            return host.fail("missing lock entry; run tetra update")
+        if sources[slot] == 0 && rel.commit(prev) != 0 ||
+           sources[slot] != 0 && rel.source(prev) != sources[slot]:
+            return host.fail("locked package source changed")
+        choices[slot] = prev
+    else if sources[slot] != 0:
+        choices[slot] = packages.resolve_git(cache, id, sources[slot])
+    else:
+        choices[slot] = hub.list(id, prev)
+    return choices[slot]
+
+func search(start: Int, depth: Int) -> Bool
+uses io:
+    var i = start
+    while i < pending:
+        let edge = requirements[i]
+        let item = index(cap.key(edge))
+        let wanted = str.text(cap.get(edge, 1))
+        if local[item] != 0:
+            if sources[item] != 0:
+                host.fail("conflicting local and remote package source")
+            if !version.matches(str.text(cap.value(local[item], cap.VERSION)), wanted):
+                return false
+        else if selected[item] != 0:
+            if !version.matches(str.text(rel.revision(selected[item])), wanted):
+                return false
+        else:
+            if depth >= 1023:
+                host.fail("package selection depth exceeded")
+            var candidate = list(item)
+            while candidate != 0:
+                if version.matches(str.text(rel.revision(candidate)), wanted):
+                    attempts += 1
+                    if attempts > 10000:
+                        host.fail("package resolution exceeds 10000 choices")
+                    if loaded[candidate] == 0:
+                        loaded[candidate] = packages.load(cache, candidate)
+                        if candidate > highest:
+                            highest = candidate
+                    selected[item] = candidate
+                    let mark = pending
+                    append(loaded[candidate])
+                    if search(i + 1, depth + 1):
+                        return true
+                    pending = mark
+                    selected[item] = 0
+                candidate = hub.next(candidate)
+            return false
+        i += 1
+    return true
+
+pub func solve() -> Int
+uses io:
+    if !search(0, 0):
+        return host.fail("incompatible package constraints; run tetra update")
+    let old = pins.size()
+    pins.clear()
+    var i: Int = 1
+    while i <= count:
+        if selected[i] != 0:
+            pins.insert(selected[i])
+        i += 1
+    if locked && old != pins.size():
+        return host.fail("unreachable lock entries; run tetra update")
+    return pins.size()
+
+pub func at(i: Int) -> Int:
+    return loaded[pins.at(i)]

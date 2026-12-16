@@ -1,0 +1,324 @@
+// Scheduler ABI and isolation. Exercise data and error paths through the
+// generated runtime rather than accepting a successfully linked entry point.
+module driver.target_tasks
+
+import driver.spelling as str
+import driver.target_elf as elf
+import driver.target_probe as probe
+import link.image as bin
+
+func scheduled(source: Int, result: Int) -> Int
+uses io:
+    let issue = elf.build(source, "")
+    if issue != 0:
+        return issue
+    if !elf.syscall(192, 9) || !elf.syscall(125, 10) || !elf.syscall(91, 11):
+        return str.literal("missing scheduler stack mapping, guard or release")
+    return elf.execute(result)
+
+func single() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func worker() -> Int:\n")
+    bin.raw("    return 41\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses runtime:\n")
+    bin.raw("    let task: task.i32 = core.task_spawn_i32(\"worker\")\n")
+    bin.raw("    return core.task_join_i32(task)\n")
+    return scheduled(str.capture(at), 41)
+
+func typed() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("enum TaskErr:\n")
+    bin.raw("    case boom(Int)\n")
+    bin.raw("    case stopped\n")
+    bin.raw("\n")
+    bin.raw("func worker() -> Int throws TaskErr:\n")
+    bin.raw("    throw TaskErr.boom(23)\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses runtime:\n")
+    bin.raw("    let task = core.task_spawn_i32_typed<TaskErr>(\"worker\")\n")
+    bin.raw("    return catch core.task_join_i32_typed<TaskErr>(task):\n")
+    bin.raw("    case TaskErr.boom(code):\n")
+    bin.raw("        code\n")
+    bin.raw("    case TaskErr.stopped:\n")
+    bin.raw("        9\n")
+    return scheduled(str.capture(at), 23)
+
+func staged() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("enum TaskErr:\n")
+    bin.raw("    case boom(Int, Int, Int, Int, Int)\n")
+    bin.raw("    case stopped\n")
+    bin.raw("\n")
+    bin.raw("func worker() -> Int throws TaskErr:\n")
+    bin.raw("    throw TaskErr.boom(1, 2, 3, 4, 5)\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses runtime:\n")
+    bin.raw("    let task = core.task_spawn_i32_typed<TaskErr>(\"worker\")\n")
+    bin.raw("    return catch core.task_join_i32_typed<TaskErr>(task):\n")
+    bin.raw("    case TaskErr.boom(a, b, c, d, e):\n")
+    bin.raw("        a + b + c + d + e\n")
+    bin.raw("    case TaskErr.stopped:\n")
+    bin.raw("        99\n")
+    return scheduled(str.capture(at), 15)
+
+func group() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func worker() -> Int\n")
+    bin.raw("uses runtime:\n")
+    bin.raw("    let group: task.group = core.task_group_current()\n")
+    bin.raw("    let status: Int = core.task_group_status(group)\n")
+    bin.raw("    if status != 1:\n")
+    bin.raw("        return 60 + status\n")
+    bin.raw("    return 7\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses runtime:\n")
+    bin.raw("    let group: task.group = core.task_group_open()\n")
+    bin.raw("    let before: Int = core.task_group_status(group)\n")
+    bin.raw("    if before != 1:\n")
+    bin.raw("        return 30 + before\n")
+    bin.raw("    let task: task.i32 = core.task_spawn_group_i32(group, \"worker\")\n")
+    bin.raw("    let result: task.result_i32 = core.task_join_result_i32(task)\n")
+    bin.raw("    let closeError: Int = core.task_group_close(group)\n")
+    bin.raw("    if closeError != 0:\n")
+    bin.raw("        return 80 + closeError\n")
+    bin.raw("    let after: Int = core.task_group_status(group)\n")
+    bin.raw("    if after != 3:\n")
+    bin.raw("        return 90 + after\n")
+    bin.raw("    if result.error != 0:\n")
+    bin.raw("        return 100 + result.error\n")
+    bin.raw("    return result.value\n")
+    return scheduled(str.capture(at), 7)
+
+func typed_group() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("enum TaskErr:\n")
+    bin.raw("    case boom(Int)\n")
+    bin.raw("    case stopped\n")
+    bin.raw("\n")
+    bin.raw("func worker() -> Int throws TaskErr uses runtime:\n")
+    bin.raw("    let group: task.group = core.task_group_current()\n")
+    bin.raw("    let status: Int = core.task_group_status(group)\n")
+    bin.raw("    if status != 1:\n")
+    bin.raw("        throw TaskErr.boom(60 + status)\n")
+    bin.raw("    throw TaskErr.boom(23)\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses runtime:\n")
+    bin.raw("    let group: task.group = core.task_group_open()\n")
+    bin.raw("    let before: Int = core.task_group_status(group)\n")
+    bin.raw("    if before != 1:\n")
+    bin.raw("        return 30 + before\n")
+    bin.raw("    let task = core.task_spawn_group_i32_typed<TaskErr>(group, \"worker\")\n")
+    bin.raw("    let result: Int = catch core.task_join_group_i32_typed<TaskErr>(task):\n")
+    bin.raw("    case TaskErr.boom(code):\n")
+    bin.raw("        code\n")
+    bin.raw("    case TaskErr.stopped:\n")
+    bin.raw("        9\n")
+    bin.raw("    let closeError: Int = core.task_group_close(group)\n")
+    bin.raw("    if closeError != 0:\n")
+    bin.raw("        return 80 + closeError\n")
+    bin.raw("    let after: Int = core.task_group_status(group)\n")
+    bin.raw("    if after != 3:\n")
+    bin.raw("        return 90 + after\n")
+    bin.raw("    return result\n")
+    return scheduled(str.capture(at), 23)
+
+func actor_reply() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func worker() -> Int\n")
+    bin.raw("uses actors:\n")
+    bin.raw("    let value: Int = core.recv()\n")
+    bin.raw("    if value == 41:\n")
+    bin.raw("        let _sent: Int = core.send(core.sender(), 42)\n")
+    bin.raw("        return 0\n")
+    bin.raw("    return 1\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses actors:\n")
+    bin.raw("    let peer: actor = core.spawn(\"worker\")\n")
+    bin.raw("    let _sent: Int = core.send(peer, 41)\n")
+    bin.raw("    let reply: Int = core.recv()\n")
+    bin.raw("    if reply == 42:\n")
+    bin.raw("        return 0\n")
+    bin.raw("    return 1\n")
+    return scheduled(str.capture(at), 0)
+
+func state() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("actor Counter:\n")
+    bin.raw("    var count: Int = 0\n")
+    bin.raw("    const enabled: Bool = true\n")
+    bin.raw("    func run() -> Int\n")
+    bin.raw("    uses actors:\n")
+    bin.raw("        let delta: Int = core.recv()\n")
+    bin.raw("        if enabled:\n")
+    bin.raw("            count = count + delta + 1\n")
+    bin.raw("        let _sent: Int = core.send(core.sender(), count)\n")
+    bin.raw("        return 0\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses actors:\n")
+    bin.raw("    let peer: actor = core.spawn(\"Counter.run\")\n")
+    bin.raw("    let _sent: Int = core.send(peer, 41)\n")
+    bin.raw("    return core.recv()\n")
+    return scheduled(str.capture(at), 42)
+
+pub func regression() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("enum TaskErr:\n")
+    bin.raw("    case boom(Int, Int)\n")
+    bin.raw("    case stopped\n")
+    bin.raw("\n")
+    bin.raw("func left() -> Int:\n")
+    bin.raw("    return 7\n")
+    bin.raw("\n")
+    bin.raw("func right() -> Int:\n")
+    bin.raw("    return 8\n")
+    bin.raw("\n")
+    bin.raw("func typed_worker() -> Int throws TaskErr:\n")
+    bin.raw("    throw TaskErr.boom(10, 17)\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses runtime:\n")
+    bin.raw("    let left_task: task.i32 = core.task_spawn_i32(\"left\")\n")
+    bin.raw("    let right_task: task.i32 = core.task_spawn_i32(\"right\")\n")
+    bin.raw("    let typed_task = core.task_spawn_i32_typed<TaskErr>(\"typed_worker\")\n")
+    bin.raw("    let left_value: Int = core.task_join_i32(left_task)\n")
+    bin.raw("    let right_value: Int = core.task_join_i32(right_task)\n")
+    bin.raw("    let typed_value: Int = catch core.task_join_i32_typed<TaskErr>(typed_task):\n")
+    bin.raw("    case TaskErr.boom(first, second):\n")
+    bin.raw("        first + second\n")
+    bin.raw("    case TaskErr.stopped:\n")
+    bin.raw("        99\n")
+    bin.raw("    return left_value + right_value + typed_value\n")
+    return scheduled(str.capture(at), 42)
+
+func parallel_tasks() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func slow() -> Int:\n")
+    bin.raw("    return 1\n")
+    bin.raw("\n")
+    bin.raw("func fast() -> Int:\n")
+    bin.raw("    return 2\n")
+    bin.raw("\n")
+    bin.raw("func extra() -> Int:\n")
+    bin.raw("    return 3\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses runtime:\n")
+    bin.raw("    let _slow: task.i32 = core.task_spawn_i32(\"slow\")\n")
+    bin.raw("    let _fast: task.i32 = core.task_spawn_i32(\"fast\")\n")
+    bin.raw("    let _extra: task.i32 = core.task_spawn_i32(\"extra\")\n")
+    bin.raw("    let a = core.task_join_i32(_slow)\n")
+    bin.raw("    let b = core.task_join_i32(_fast)\n")
+    bin.raw("    let c = core.task_join_i32(_extra)\n")
+    bin.raw("    return a + b + c\n")
+    return scheduled(str.capture(at), 6)
+
+func parallel_actors() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func bounce() -> Int\n")
+    bin.raw("uses actors:\n")
+    bin.raw("    let value = core.recv()\n")
+    bin.raw("    let reply = core.send(core.sender(), value)\n")
+    bin.raw("    return 0\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses actors:\n")
+    bin.raw("    let a = core.spawn(\"bounce\")\n")
+    bin.raw("    let b = core.spawn(\"bounce\")\n")
+    bin.raw("    let c = core.spawn(\"bounce\")\n")
+    bin.raw("    let first = core.send(a, 1)\n")
+    bin.raw("    let second = core.send(b, 2)\n")
+    bin.raw("    let third = core.send(c, 4)\n")
+    bin.raw("    let x = core.recv()\n")
+    bin.raw("    let y = core.recv()\n")
+    bin.raw("    let z = core.recv()\n")
+    bin.raw("    return x + y + z\n")
+    return scheduled(str.capture(at), 7)
+
+func parallel_group() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func slow() -> Int:\n")
+    bin.raw("    return 1\n")
+    bin.raw("\n")
+    bin.raw("func fast() -> Int:\n")
+    bin.raw("    return 2\n")
+    bin.raw("\n")
+    bin.raw("func extra() -> Int:\n")
+    bin.raw("    return 3\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses runtime:\n")
+    bin.raw("    let group: task.group = core.task_group_open()\n")
+    bin.raw("    let _slow: task.i32 = core.task_spawn_group_i32(group, \"slow\")\n")
+    bin.raw("    let _fast: task.i32 = core.task_spawn_group_i32(group, \"fast\")\n")
+    bin.raw("    let _extra: task.i32 = core.task_spawn_group_i32(group, \"extra\")\n")
+    bin.raw("    let a = core.task_join_i32(_slow)\n")
+    bin.raw("    let b = core.task_join_i32(_fast)\n")
+    bin.raw("    let c = core.task_join_i32(_extra)\n")
+    bin.raw("    if core.task_group_close(group) != 0:\n")
+    bin.raw("        return 10\n")
+    bin.raw("    return a + b + c\n")
+    return scheduled(str.capture(at), 6)
+
+func bad_worker() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func slow() -> Int:\n")
+    bin.raw("    return 1\n")
+    bin.raw("\n")
+    bin.raw("func fast() -> Int:\n")
+    bin.raw("    return 2\n")
+    bin.raw("\n")
+    bin.raw("func extra() -> Int:\n")
+    bin.raw("    return 3\n")
+    bin.raw("\n")
+    bin.raw("func main() -> Int\n")
+    bin.raw("uses runtime:\n")
+    bin.raw("    let _slow: task.i32 = core.task_spawn_i32(\"slow\")\n")
+    bin.raw("    let _fast: task.i32 = core.task_spawn_i32(\"fast\")\n")
+    bin.raw("    let _extra: task.i32 = core.task_spawn_i32(\"missing\")\n")
+    bin.raw("    return 0\n")
+    return probe.reject(str.capture(at), "exe", "unknown identifier")
+
+pub func boundaries() -> Int
+uses io:
+    // The native scheduler supports more than two simultaneous children.
+    // Check every reply and also require a diagnostic for an invalid worker.
+    let tasks = parallel_tasks()
+    if tasks != 0:
+        return tasks
+    let actors = parallel_actors()
+    if actors != 0:
+        return actors
+    let groups = parallel_group()
+    if groups != 0:
+        return groups
+    return bad_worker()
+
+pub func run() -> Int
+uses io:
+    probe.record("single-actor self-host runtime smoke", actor_reply())
+    probe.record("single-task self-host runtime smoke", single())
+    probe.record("typed-task self-host runtime smoke", typed())
+    probe.record("staged typed-task self-host runtime smoke", staged())
+    probe.record("task-group self-host runtime smoke", group())
+    probe.record("typed-task-group self-host runtime smoke", typed_group())
+    return probe.record("actor-state self-host runtime smoke", state())

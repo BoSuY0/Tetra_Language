@@ -1,0 +1,7 @@
+module invalid_cap
+
+func main() -> Int
+uses capability, io:
+    unsafe:
+        let token = core.cap_mem()
+    return 0

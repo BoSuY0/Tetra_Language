@@ -1,0 +1,222 @@
+// C11 text primitives shared by the CPU shader signature and its body.
+// Templates are compiler constants. User identifiers are never format strings.
+module codegen.cpu_source
+
+import frontend.lexer as lex
+import ir.device as d
+import ir.kernel as sig
+import ir.render as graph
+import link.image as bin
+import runtime.host as host
+
+var active: Int
+var depth: Int
+var inputs: [256]Int
+var size: Int
+
+pub func kernel() -> Int:
+    return active
+
+pub func stage() -> Int:
+    return sig.kind(active)
+
+pub func lanes() -> Int:
+    if stage() == sig.FRAGMENT:
+        return 4
+    return 1
+
+pub func typ(id: Int) -> Int:
+    return graph.typ(graph.definition(active, id))
+
+pub func symbol() -> Int
+uses io:
+    let t = sig.token(active)
+    bin.raw("tetra_shader_entry_")
+    var i = lex.begin(t)
+    while i < lex.end(t):
+        let c = host.byte_at(i)
+        if c == 46:
+            bin.raw("_d_")
+        else if c == 95:
+            bin.raw("__")
+        else if c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57:
+            bin.byte0(c)
+        else:
+            return lex.error(t, "invalid CPU shader entry")
+        i += 1
+    return t
+
+func type_name(id: Int) -> Int:
+    if id == d.BOOL:
+        return bin.raw("bool")
+    if id == d.F32:
+        return bin.raw("float")
+    if id == d.I32:
+        return bin.raw("int32_t")
+    if id == d.U32:
+        return bin.raw("uint32_t")
+    if id == d.TEX2D || id == d.SAMPLER:
+        return bin.raw("const tetra_shader_binding *")
+    bin.raw("tetra_shader_")
+    if id == d.UVEC3:
+        return bin.raw("uvec3")
+    return bin.raw(d.type_name(id))
+
+func mask(id: Int) -> Int:
+    if id == 0:
+        return bin.raw("mask")
+    if id > 0:
+        bin.raw("then_")
+        return bin.number(id - 1)
+    bin.raw("else_")
+    return bin.number(-id - 1)
+
+pub func value(id: Int) -> Int:
+    bin.byte0(118)
+    bin.number(id)
+    return bin.raw("[q]")
+
+pub func component(id: Int, lane: Int, neighbor: Int = 0) -> Int:
+    if neighbor == 0:
+        value(id)
+    else:
+        bin.byte0(118)
+        bin.number(id)
+        bin.raw("[q ^ ")
+        bin.number(neighbor)
+        bin.raw("u]")
+    if d.lanes(typ(id)) > 1:
+        bin.raw(".lane[")
+        bin.number(lane)
+        bin.byte0(93)
+    return id
+
+// @n number, @v lane value, @t C type, @m mask, @b binding, @a axis.
+pub func write(text: borrow String, a: Int = 0, b: Int = 0, c: Int = 0, e: Int = 0) -> Int:
+    var i: Int = 0
+    var k: Int = 0
+    while i < text.len:
+        if text[i] == 64u8:
+            i += 1
+            var n = a
+            if k == 1:
+                n = b
+            if k == 2:
+                n = c
+            if k == 3:
+                n = e
+            k += 1
+            let ch = text[i]
+            if ch == 118u8:
+                value(n)
+            else if ch == 116u8:
+                type_name(n)
+            else if ch == 109u8:
+                mask(n)
+            else if ch == 98u8:
+                bin.raw("r->bindings[")
+                bin.number(n)
+                bin.byte0(93)
+            else if ch == 97u8:
+                bin.byte0(120 + n)
+            else:
+                bin.number(n)
+        else:
+            bin.byte0(text[i] as Int)
+        i += 1
+    return bin.pos()
+
+pub func indent() -> Int:
+    var i: Int = 0
+    while i < depth:
+        bin.raw("    ")
+        i += 1
+    return depth
+
+pub func line(text: borrow String, a: Int = 0, b: Int = 0, c: Int = 0, e: Int = 0) -> Int:
+    indent()
+    write(text, a, b, c, e)
+    return bin.byte0(10)
+
+pub func open(text: borrow String, a: Int = 0, b: Int = 0) -> Int:
+    indent()
+    write(text, a, b)
+    depth += 1
+    return bin.raw(" {\n")
+
+pub func close() -> Int:
+    depth -= 1
+    return line("}")
+
+pub func stride(t: Int) -> Int:
+    return d.align(t, d.width(t))
+
+pub func begin(k: Int) -> Int:
+    active = k
+    size = 0
+    depth = 0
+    var i: Int = 0
+    while i < sig.arity(k, sig.INPUTS):
+        let row = sig.param(k, sig.INPUTS, i)
+        inputs[i] = size
+        if sig.role(row) == 0:
+            size += d.width(sig.typ(row))
+        i += 1
+    return size
+
+pub func input_size() -> Int:
+    return size
+
+pub func offset(i: Int) -> Int:
+    return inputs[i]
+
+// Hexadecimal C floating-point literals preserve every bit, including
+// subnormals and negative zero, without a host decimal conversion.
+func floating(bits: Int) -> Int:
+    if bits < 0:
+        bin.byte0(45)
+    var exponent = (bits >> 23 & 255) - 127
+    var mantissa = bits & 8388607
+    if exponent == -127:
+        if mantissa == 0:
+            return bin.raw("0x0p+00f")
+        exponent += 1
+        while mantissa < 8388608:
+            exponent -= 1
+            mantissa = mantissa << 1
+        mantissa = mantissa & 8388607
+    bin.raw("0x1")
+    if mantissa != 0:
+        bin.byte0(46)
+        let hex = "0123456789abcdef"
+        mantissa = mantissa << 1
+        while mantissa != 0:
+            bin.byte0(hex[mantissa >> 20] as Int)
+            mantissa = mantissa << 4 & 16777215
+    if exponent < 0:
+        bin.raw("p-")
+        exponent = -exponent
+    else:
+        bin.raw("p+")
+    if exponent < 10:
+        bin.byte0(48)
+    bin.number(exponent)
+    return bin.byte0(102)
+
+pub func literal(id: Int, t: Int, bits: Int) -> Int:
+    indent()
+    write("@v = ", id)
+    if t == d.BOOL:
+        if bits == 1:
+            bin.raw("true")
+        else:
+            bin.raw("false")
+    else if t == d.I32:
+        write("((int32_t)@n)", bits)
+    else if t == d.U32:
+        bin.raw("UINT32_C(")
+        bin.unsigned(bits)
+        bin.byte0(41)
+    else:
+        floating(bits)
+    return bin.raw(";\n")

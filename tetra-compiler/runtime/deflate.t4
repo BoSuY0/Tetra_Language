@@ -1,0 +1,170 @@
+// Deterministic gzip with one fixed-code DEFLATE block. A bounded chain of
+// candidates per three-byte prefix keeps match search linear. For opaque
+// inputs, stored blocks give an upper bound on the final size.
+module runtime.deflate
+
+import lib.core.wire as wire
+import runtime.gzip as gzip
+import runtime.host as host
+
+var offset: Int
+var bits: Int
+var have: Int
+var heads: [65536]Int
+var earlier: [32768]Int
+var symbols: [288]Int
+var widths: [288]Int
+
+func reverse(value: Int, length: Int) -> Int:
+    var n: Int = 0
+    var i: Int = 0
+    while i < length:
+        n = n << 1 | (value >> i & 1)
+        i += 1
+    return n
+
+func initialize() -> Int:
+    var i: Int = 0
+    while i < 288:
+        var code = i + 48
+        var width: Int = 8
+        if i >= 280:
+            code = i - 88
+        else if i >= 256:
+            code = i - 256
+            width = 7
+        else if i >= 144:
+            code = i + 256
+            width = 9
+        widths[i] = width
+        symbols[i] = reverse(code, width)
+        i += 1
+    i = 0
+    while i < 65536:
+        heads[i] = 0
+        i += 1
+    offset = 0
+    bits = 0
+    have = 0
+    return 0
+
+func emit(dst: inout wire.Buffer, value: Int, width: Int) -> Int
+uses io:
+    bits = bits | ((value & ((1 << width) - 1)) << have)
+    have += width
+    while have >= 8:
+        if !wire.put_byte(dst, offset, bits as u8):
+            return host.fail("compressed output too large")
+        offset += 1
+        have -= 8
+        bits = bits >> 8
+    return offset
+
+func symbol(dst: inout wire.Buffer, code: Int) -> Int
+uses io:
+    return emit(dst, symbols[code], widths[code])
+
+func number(dst: inout wire.Buffer, value: Int, shift: Int, limit: Int) -> Int
+uses io:
+    var k: Int = 0
+    while k < limit && gzip.base(k + 1, shift) <= value:
+        k += 1
+    if shift == 2:
+        symbol(dst, k + 257)
+    else:
+        emit(dst, reverse(k, 5), 5)
+    return emit(dst, value - gzip.base(k, shift), gzip.width(k, shift))
+
+func insert(src: wire.View, pos: Int) -> Int:
+    if pos + 3 > src.len:
+        return -1
+    let pair = wire.view_byte(src, pos) * 251 + wire.view_byte(src, pos + 1)
+    let hash = (pair * 251 + wire.view_byte(src, pos + 2)) & 65535
+    let last = heads[hash] - 1
+    earlier[pos & 32767] = last
+    heads[hash] = pos + 1
+    return last
+
+func encode(src: wire.View, dst: inout wire.Buffer) -> Int
+uses io:
+    emit(dst, 3, 3)
+    var i: Int = 0
+    while i < src.len:
+        var candidate = insert(src, i)
+        var best: Int = 2
+        var distance: Int = 0
+        var n: Int = 0
+        var limit = src.len - i
+        if limit > 258:
+            limit = 258
+        while candidate >= 0 && i - candidate <= 32768 && best < limit && n < 24:
+            var length: Int = 0
+            while length < limit &&
+               wire.view_byte(src, i + length) == wire.view_byte(src, candidate + length):
+                length += 1
+            if length > best:
+                best = length
+                distance = i - candidate
+            if i - candidate == 32768:
+                break
+            candidate = earlier[candidate & 32767]
+            n += 1
+        if best < 3:
+            symbol(dst, wire.view_byte(src, i))
+            i += 1
+        else:
+            number(dst, best, 2, 28)
+            number(dst, distance, 1, 29)
+            let stop = i + best
+            i += 1
+            while i < stop:
+                insert(src, i)
+                i += 1
+        if offset > src.len + 10:
+            return -1
+    symbol(dst, 256)
+    return emit(dst, 0, (8 - have) & 7)
+
+func stored(src: wire.View, dst: inout wire.Buffer) -> Int
+uses io:
+    offset = 10
+    bits = 0
+    have = 0
+    var start: Int = 0
+    while true:
+        var length = src.len - start
+        if length <= 65535:
+            emit(dst, 1, 8)
+        else:
+            length = 65535
+            emit(dst, 0, 8)
+        emit(dst, length, 16)
+        emit(dst, ~length, 16)
+        unsafe:
+            let p = src.data.offset(start as isize)
+            if !wire.put_view(dst, offset, wire.View(data: p, len: length)):
+                return host.fail("gzip stored block exceeds output")
+        offset += length
+        start += length
+        if start == src.len:
+            return offset
+    return offset
+
+pub func bound(length: Int) -> Int:
+    return length + 5 * (length / 65535 + 1) + 32
+
+pub func compress(src: wire.View, dst: inout wire.Buffer) -> Int
+uses io:
+    initialize()
+    emit(dst, 0x8b1f, 16)
+    emit(dst, 8, 16)
+    emit(dst, 0, 16)
+    emit(dst, 0, 16)
+    emit(dst, 0xff00, 16)
+    if encode(src, dst) < 0:
+        stored(src, dst)
+    let crc = gzip.checksum(src)
+    emit(dst, crc, 16)
+    emit(dst, crc >> 16, 16)
+    emit(dst, src.len, 16)
+    return emit(dst, src.len >> 16, 16)

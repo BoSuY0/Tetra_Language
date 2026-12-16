@@ -29,7 +29,7 @@ func TestTestAllCanonicalGoPlannerCaptureConsumer(t *testing.T) {
 		return path
 	}
 	verify := build("verify", "./tools/cmd/verify")
-	consumer := build("consumer", "./tools/internal/repocmd/validate-test-all-summary")
+	consumer := build("consumer", "./tools/cmd/repo")
 	for _, tc := range []struct {
 		name, shards, terminal string
 		invocation, wrapper    int
@@ -113,7 +113,7 @@ func TestTestAllCanonicalGoPlannerCaptureConsumer(t *testing.T) {
 			}
 			consume := func() (canonicalGoBridgeResult, int) {
 				t.Helper()
-				cmd := exec.Command(consumer, "compare-nested", "--report-dir", report,
+				cmd := summaryCommand(consumer, "compare-nested", "--report-dir", report,
 					"--plan", planPath, "--plan-sha256", planPin,
 					"--contract", contractPath, "--contract-sha256", contractPin)
 				raw, err := cmd.Output()

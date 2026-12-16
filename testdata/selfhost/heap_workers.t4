@@ -1,0 +1,30 @@
+module heap_workers
+
+func worker(seed: Int) -> Int
+uses alloc, mem:
+    var i: Int = 0
+    while i < 300:
+        let n = (i + 4) * 5
+        var numbers = core.make_i32(n)
+        if numbers[0] != 0 || numbers[n - 1] != 0:
+            return 1
+        numbers[n - 1] = seed
+        var other = core.make_u8(n + seed)
+        other[n] = 1
+        drop(other)
+        if numbers[n - 1] != seed:
+            return 2
+        drop(numbers)
+        i += 1
+    return seed
+
+func main() -> Int
+uses alloc, tasks, mem:
+    let scope = core.task_scope_open(-1)
+    let a = core.start_thread(scope, worker(20))
+    let b = core.start_thread(scope, worker(22))
+    let first = core.join_thread(scope, a)
+    let second = core.join_thread(scope, b)
+    if first.error != 0 || second.error != 0 || first.value + second.value != 42:
+        return 3
+    return core.task_scope_close(scope)

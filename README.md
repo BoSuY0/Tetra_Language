@@ -60,11 +60,21 @@ uses io:
   Bootstrap the CLI, check the canonical Flow example, then build it.
 </p>
 
+On Linux x86-64, build from the repository root. You need Bash, GNU coreutils,
+binutils, diffutils, grep, gzip and flock (util-linux). The verified Tetra seed
+builds both `./tetra` and `./t` offline. No Go installation is needed.
+
 ```sh
 bash scripts/dev/bootstrap.sh
+./t doctor
 ./tetra check examples/cli/flow/flow_hello.tetra
 ./tetra build --target linux-x64 -o app examples/cli/flow/flow_hello.tetra
+./t test examples/cli/smoke/basic/tooling_tests.tetra
 ```
+
+Run `./t test lib examples packages` for the checkout's Tetra tests.
+See [the native compiler guide](tetra-compiler/README.md) for reproducible
+rebuilds, target tools, and the separate reference and recovery procedure.
 
 `check` and `build` are the core user workflow: `check` gives the same
 semantic safety feedback without writing an artifact, and `build` emits the
@@ -90,8 +100,8 @@ Hello from Flow!
 For a Linux x64 build with debug information, pass `-g` (or `--debug`):
 
 ```sh
-./tetra build -g --target linux-x64 -o app examples/cli/flow/flow_hello.tetra
-gdb -ex 'break main' -ex run ./app
+./tetra build -g --target linux-x64 -o app-debug examples/cli/flow/flow_hello.tetra
+gdb -ex 'break main' -ex run ./app-debug
 ```
 
 Use the internal linker for this build. GDB can show source lines, parameters,
@@ -140,9 +150,9 @@ The binary release baseline is `linux-x64`. Other target/runtime claims remain
 gated by the evidence named in the release docs. Private release downloads need
 a GitHub token; see `docs/user/start/install.md`.
 
-New binaries include the `lib.core` standard library. Outside the source tree,
-`tetra doctor` checks the installed CLI and prepares the library in your user
-cache. You can build programs with `import lib.core.math` without cloning Tetra.
+The native compiler built from this checkout includes `lib.core` and the runtime
+providers. Outside the source tree, `tetra doctor` verifies the embedded files.
+You can build programs with `import lib.core.math` without cloning Tetra.
 
 ---
 

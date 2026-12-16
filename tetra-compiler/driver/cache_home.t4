@@ -1,0 +1,55 @@
+// Keep generated identities and materialized programs in the caller's cache.
+// Passing an explicit signing key never creates a cache or changes its identity.
+module driver.cache_home
+
+import driver.environment as env
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.files as files
+import runtime.host as host
+
+var location: Int
+
+pub func root() -> Int
+uses io:
+    if location != 0:
+        return location
+    str.start()
+    var parent = env.value("XDG_CACHE_HOME")
+    if parent == 0:
+        let home = env.value("HOME")
+        if home == 0:
+            return 0
+        parent = paths.child(home, ".cache")
+    if wire.view_byte(str.text(parent), 0) != 47:
+        return host.fail("expected an absolute user cache directory")
+    location = paths.child(parent, "tetra")
+    return location
+
+pub func open(create: Bool) -> Int
+uses io:
+    let path = root()
+    if path == 0:
+        return -1
+    var fd: Int = -1
+    if create:
+        fd = paths.directories(path, false)
+    else:
+        fd = files.directory(-100, str.text(path), false)
+        if fd == -2:
+            return -1
+    if fd < 0 || !files.owned_directory(fd, false):
+        return host.fail("invalid Tetra cache directory or permissions")
+    return fd
+
+pub func lock(fd: Int) -> Int
+uses io:
+    while true:
+        let rc = linux.syscall2(73u64, fd as u64, 2u64)
+        if rc == 0i64:
+            return 0
+        if rc != -4i64:
+            return host.fail("cannot lock Tetra cache directory")
+    return -1

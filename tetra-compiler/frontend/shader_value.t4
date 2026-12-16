@@ -1,0 +1,425 @@
+// Parse one expression at a time. Bare integer literals are lowered after
+// typed operands so the latter can supply the scalar type of the operation.
+module frontend.shader_value
+
+import frontend.decimal as decimal
+import frontend.lexer as lex
+import ir.device as d
+import ir.kernel as sig
+import ir.render as graph
+import runtime.host as host
+
+const IDENT: Int = 41
+const NUMBER: Int = 42
+const DECIMAL: Int = 43
+const FIELD: Int = 44
+const INDEX: Int = 45
+var names: [4096]Int
+var values: [4096]Int
+var live: Int
+var tokens: [4096]Int
+var codes: [4096]u8
+var widths: [4096]u8
+var types: [4096]u8
+var operands: [16384]u16
+var resolved: [16384]u16
+var count: Int
+var depth: Int
+
+pub func mark() -> Int:
+    return live
+
+pub func leave(base: Int) -> Int:
+    live = base
+    return live
+
+func lookup(t: Int) -> Int:
+    var i = live
+    while i > 0:
+        i -= 1
+        if lex.name(names[i]) == lex.name(t):
+            return values[i]
+    return 0
+
+pub func bind(t: Int, id: Int) -> Int
+uses io:
+    if live == 4096 || lookup(t) != 0 || lex.eq(t, "TargetCaps"):
+        return lex.error(t, "duplicate or reserved shader binding")
+    names[live] = t
+    values[live] = id
+    live += 1
+    return id
+
+pub func type_id() -> Int
+uses io:
+    let t = lex.ident()
+    let ty = d.type_id(t)
+    if ty == d.VEC3 && lex.accept("<"):
+        lex.need("u32")
+        lex.type_close()
+        return d.UVEC3
+    if ty == 0:
+        return lex.error(t, "unknown shader type")
+    return ty
+
+func binary(t: Int) -> Int
+uses io:
+    if lex.eq(t, "+"):
+        return d.ADD
+    if lex.eq(t, "-"):
+        return d.SUB
+    if lex.eq(t, "*"):
+        return d.MUL
+    if lex.eq(t, "/"):
+        return d.DIV
+    if lex.eq(t, "%"):
+        return d.REM
+    if lex.eq(t, "=="):
+        return d.EQ
+    if lex.eq(t, "!="):
+        return d.NE
+    if lex.eq(t, "<"):
+        return d.LT
+    if lex.eq(t, "<="):
+        return d.LE
+    if lex.eq(t, ">"):
+        return d.GT
+    if lex.eq(t, ">="):
+        return d.GE
+    if lex.eq(t, "&&"):
+        return d.AND
+    if lex.eq(t, "||"):
+        return d.OR
+    return lex.error(t, "unsupported shader operator")
+
+func node(t: Int, op: Int, shape: Int) -> Int
+uses io:
+    if count == 4095:
+        return lex.error(t, "shader expression too large")
+    count += 1
+    tokens[count] = t
+    codes[count] = op as u8
+    widths[count] = 0u8
+    types[count] = shape as u8
+    return count
+
+func add(id: Int, arg: Int) -> Int
+uses io:
+    let n = widths[id] as Int
+    if n == 4:
+        return lex.error(tokens[id], "too many shader arguments")
+    operands[id * 4 + n] = arg as u16
+    widths[id] = (n + 1) as u8
+    return id
+
+func argument(id: Int, i: Int) -> Int:
+    return operands[id * 4 + i] as Int
+
+func call(t: Int, shape: Int) -> Int
+uses io:
+    var op = d.operation(t)
+    if lookup(t) != 0:
+        return lex.error(t, "shader value is not callable")
+    if shape >= d.F32 && shape <= d.U32:
+        op = d.CAST
+    else if shape >= d.VEC2 && shape <= d.MAT4:
+        op = d.COMPOSE
+    else if op < d.DOT:
+        return lex.syntax(t, "expected a pure shader operation")
+    let id = node(t, op, shape)
+    if !lex.accept(")"):
+        while true:
+            add(id, parse(1))
+            if lex.accept(")"):
+                break
+            lex.need(",")
+            if lex.accept(")"):
+                break
+    return id
+
+func primary() -> Int
+uses io:
+    let t = lex.take()
+    if lex.kind(t) == 2:
+        return node(t, NUMBER, 0)
+    if lex.kind(t) == 4:
+        return node(t, DECIMAL, 0)
+    if lex.eq(t, "("):
+        let id = parse(1)
+        lex.need(")")
+        return id
+    if lex.eq(t, "-") || lex.eq(t, "!"):
+        var op = d.NEG
+        if lex.eq(t, "!"):
+            op = d.NOT
+        return add(node(t, op, 0), parse(11))
+    if lex.kind(t) != 1:
+        return lex.syntax(t, "expected a shader value")
+    var shape = d.type_id(t)
+    if shape == d.VEC3 && lex.accept("<"):
+        lex.need("u32")
+        lex.type_close()
+        shape = d.UVEC3
+    if lex.accept("("):
+        return call(t, shape)
+    return node(t, IDENT, 0)
+
+func parse(rank: Int) -> Int
+uses io:
+    depth += 1
+    if depth > 128:
+        return lex.error(lex.at(), "shader expression nesting limit")
+    var left = primary()
+    while true:
+        let t = lex.at()
+        if lex.accept("."):
+            left = add(node(lex.ident(), FIELD, 0), left)
+        else if lex.accept("["):
+            let element = parse(1)
+            lex.need("]")
+            left = add(add(node(t, INDEX, 0), left), element)
+        else if lex.accept("as"):
+            left = add(node(t, d.CAST, type_id()), left)
+        else:
+            let prec = lex.precedence(t)
+            if prec < rank:
+                break
+            lex.take()
+            let right = parse(prec + 1)
+            left = add(add(node(t, binary(t), 0), left), right)
+    depth -= 1
+    return left
+
+func read(t: Int) -> Int
+uses io:
+    if lex.eq(t, "true"):
+        return graph.emit(d.LITERAL, d.BOOL, 1, 0, 0, 0, 0, 0)
+    if lex.eq(t, "false"):
+        return graph.emit(d.LITERAL, d.BOOL, 0, 0, 0, 0, 0, 0)
+    let slot = lookup(t)
+    if slot == 0:
+        return lex.error(t, "unknown shader value")
+    if slot > 0:
+        return slot
+    let p = -1 - slot
+    var op = d.LOAD
+    if sig.group(p) == sig.INPUTS:
+        op = d.INPUT
+    if sig.group(p) == sig.PUSHES:
+        op = d.PUSH
+    return graph.emit(op, 0, sig.index(p), 0, 0, 0, 0, 0)
+
+pub func storage(t: Int) -> Int:
+    let slot = lookup(t)
+    if slot < 0 && sig.role(-1 - slot) == d.STORAGE:
+        return -1 - slot
+    return -1
+
+func flexible(id: Int) -> Bool:
+    var n = id
+    if codes[n] as Int == d.NEG:
+        n = argument(n, 0)
+    if codes[n] as Int != NUMBER:
+        return false
+    let t = tokens[n]
+    var i = lex.begin(t)
+    while i < lex.end(t):
+        if host.byte_at(i) == 105 || host.byte_at(i) == 117:
+            return false
+        i += 1
+    return true
+
+func integer(id: Int, hint: Int, negative: Bool) -> Int
+uses io:
+    let t = tokens[id]
+    let suffix = lex.literal_type(t)
+    var ty = d.I32
+    let bare = flexible(id)
+    if suffix == 6 || bare && d.element(hint) == d.U32:
+        ty = d.U32
+    else if suffix != 1:
+        return lex.error(t, "shader integers require i32 or u32")
+    else if bare && d.element(hint) == d.F32:
+        ty = d.F32
+    var bits = lex.wide(t, 6)
+    if ty == d.F32:
+        bits = decimal.shader_bits(t)
+        if negative:
+            bits = bits ^ (-2147483647 - 1)
+    else if ty == d.U32 && negative:
+        return lex.error(t, "negative u32 shader literal")
+    else if ty == d.I32:
+        if bits < 0 && (!negative || bits != -2147483647 - 1):
+            return lex.error(t, "shader literal outside i32 range")
+        if negative:
+            bits = -bits
+    return graph.emit(d.LITERAL, ty, bits, 0, 0, 0, 0, 0)
+
+func part(start: Int, i: Int) -> Int:
+    return resolved[start + i] as Int
+
+func apply(id: Int, op: Int, ty: Int, n: Int) -> Int
+uses io:
+    graph.mark(tokens[id])
+    let start = id * 4
+    let a = part(start, 0)
+    let b = part(start, 1)
+    return graph.emit(op, ty, 0, n, a, b, part(start, 2), part(start, 3))
+
+func splat(ty: Int, x: Int) -> Int
+uses io:
+    return graph.emit(d.COMPOSE, ty, 0, d.lanes(ty), x, x, x, x)
+
+func lane(c: Int, letters: borrow String) -> Int:
+    var i: Int = 0
+    while i < 4:
+        if c == letters[i] as Int:
+            return i
+        i += 1
+    return -1
+
+func swizzle(id: Int, x: Int) -> Int
+uses io:
+    let t = tokens[id]
+    let ty = graph.value(x)
+    let n = lex.end(t) - lex.begin(t)
+    if n > 4 || ty < d.VEC2 || ty > d.UVEC3:
+        return lex.error(t, "invalid shader component selection")
+    var alphabet = "xyzw"
+    if lane(host.byte_at(lex.begin(t)), "rgba") >= 0:
+        alphabet = "rgba"
+    var i: Int = 0
+    while i < n:
+        let index = lane(host.byte_at(lex.begin(t) + i), alphabet)
+        if index < 0 || index >= d.lanes(ty):
+            return lex.error(t, "invalid shader component")
+        resolved[id * 4 + i] = graph.emit(d.EXTRACT, 0, index, 1, x, 0, 0, 0) as u16
+        i += 1
+    if n == 1:
+        return part(id * 4, 0)
+    var shape = n + 3
+    if ty == d.UVEC3:
+        shape = d.UVEC3
+    return apply(id, d.COMPOSE, shape, n)
+
+func construct(id: Int, shape: Int) -> Int
+uses io:
+    var n: Int = 0
+    var i: Int = 0
+    while i < widths[id] as Int:
+        let child = argument(id, i)
+        let item = lower(child, d.element(shape))
+        let ty = graph.value(item)
+        if shape != d.MAT4 && d.lanes(ty) > 1 && d.element(ty) == d.element(shape):
+            var j: Int = 0
+            while j < d.lanes(ty):
+                if n >= 4:
+                    return lex.error(tokens[id], "too many vector components")
+                resolved[id * 4 + n] = graph.emit(d.EXTRACT, 0, j, 1, item, 0, 0, 0) as u16
+                n += 1
+                j += 1
+        else:
+            if n >= 4:
+                return lex.error(tokens[id], "too many constructor operands")
+            resolved[id * 4 + n] = item as u16
+            n += 1
+        i += 1
+    if n == 1 && shape != d.MAT4:
+        return splat(shape, part(id * 4, 0))
+    return apply(id, d.COMPOSE, shape, n)
+
+func numeric(id: Int, op: Int, initial: Int) -> Int
+uses io:
+    let n = widths[id] as Int
+    var hint = initial
+    if op == d.DOT || op == d.LENGTH || op == d.SAMPLE:
+        hint = 0
+    if op == d.MIX || op == d.NORM || op == d.SMOOTH || op >= d.POW && op < d.SAMPLE:
+        hint = d.F32
+    var vector: Int = 0
+    var i: Int = 0
+    while i < n:
+        let child = argument(id, i)
+        if !flexible(child):
+            let x = lower(child, hint)
+            resolved[id * 4 + i] = x as u16
+            let ty = graph.value(x)
+            if d.numeric(ty):
+                hint = d.element(ty)
+                if d.lanes(ty) > 1:
+                    vector = ty
+        i += 1
+    i = 0
+    while i < n:
+        let pending = argument(id, i)
+        if flexible(pending):
+            resolved[id * 4 + i] = lower(pending, hint) as u16
+        i += 1
+    let arithmetic = op >= d.ADD && op <= d.DIV || op == d.REM
+    let broadcast = op >= d.MIX && op <= d.MAX || op == d.POW
+    if vector != 0 && (arithmetic || broadcast):
+        i = 0
+        while i < n:
+            let v = part(id * 4, i)
+            if graph.value(v) == d.element(vector):
+                resolved[id * 4 + i] = splat(vector, v) as u16
+            i += 1
+    return apply(id, op, 0, n)
+
+func index(id: Int) -> Int
+uses io:
+    let base = argument(id, 0)
+    let at = argument(id, 1)
+    if codes[base] as Int == IDENT:
+        let field = storage(tokens[base])
+        if field >= 0:
+            let i = lower(at, d.U32)
+            return graph.emit(d.LOAD, 0, sig.index(field), 1, i, 0, 0, 0)
+    let x = lower(base, 0)
+    if codes[at] as Int != NUMBER:
+        return lex.error(tokens[at], "shader component index must be constant")
+    let suffix = lex.literal_type(tokens[at])
+    if suffix != 1 && suffix != 6:
+        return lex.error(tokens[at], "shader component index requires u32 or i32")
+    return graph.emit(d.EXTRACT, 0, lex.number(tokens[at]), 1, x, 0, 0, 0)
+
+func lower(id: Int, hint: Int) -> Int
+uses io:
+    let t = graph.mark(tokens[id])
+    let op = codes[id] as Int
+    let shape = types[id] as Int
+    if op == IDENT:
+        return read(t)
+    if op == NUMBER:
+        return integer(id, hint, false)
+    if op == DECIMAL:
+        return graph.emit(d.LITERAL, d.F32, decimal.shader_bits(t), 0, 0, 0, 0, 0)
+    let x = argument(id, 0)
+    if op == FIELD:
+        return swizzle(id, lower(x, 0))
+    if op == INDEX:
+        return index(id)
+    if op == d.NEG && codes[x] as Int == NUMBER:
+        return integer(x, hint, true)
+    if op == d.CAST:
+        if widths[id] != 1 || shape < d.F32 || shape > d.U32:
+            return lex.error(t, "invalid shader cast")
+        var wanted = shape
+        if lex.eq(t, "as"):
+            wanted = 0
+        let src = lower(x, wanted)
+        if graph.value(src) == shape:
+            return src
+        return graph.emit(d.CAST, shape, 0, 1, src, 0, 0, 0)
+    if op == d.COMPOSE:
+        return construct(id, shape)
+    return numeric(id, op, hint)
+
+pub func expression(want: Int) -> Int
+uses io:
+    count = 0
+    let id = parse(1)
+    let result = lower(id, want)
+    if want != 0 && graph.value(result) != want:
+        return lex.error(tokens[id], "wrong shader expression type")
+    return result

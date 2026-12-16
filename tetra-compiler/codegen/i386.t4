@@ -1,0 +1,261 @@
+module codegen.i386
+
+import codegen.i386_abi as abi
+import codegen.i386_collections as collections
+import codegen.i386_float as floating
+import codegen.i386_heap as heap
+import codegen.i386_linux as linux
+import codegen.i386_memory as memory
+import codegen.i386_net as net
+import codegen.i386_ops as ops
+import codegen.i386_owner as raw_memory
+import codegen.i386_regions as regions
+import codegen.i386_storage as arena
+import codegen.i386_threads as threads
+import codegen.island_faults as island_faults
+import codegen.library as library
+import codegen.owner as owner
+import codegen.storage as storage
+import codegen.x86_atomic as atomic
+import frontend.attributes as attrs
+import frontend.lexer as lex
+import ir.allocator as plan
+import ir.code as ir
+import ir.scalar_trap as scalar
+import ir.assembly_data as assembly_data
+import lib.core.wire as wire
+import link.fixups as links
+import link.image as bin
+import link.linux32 as elf
+import link.objects as objects
+import link.tobj as tobj
+import opt.lifetime as lifetime
+import runtime.host as host
+import sema.symbols as sym
+
+var bounds: Int
+var scalar_fail: Int
+
+func invoke(tag: Int, id: Int, args: Int) -> Int:
+    var count = args
+    if tag == ir.CALL:
+        ops.call(id)
+    else if tag == ir.INVOKE:
+        ops.take(0)
+        bin.pair(0xff, 0xd0)
+        count = 0
+    else:
+        bin.triple(0x8b, 0x84, 0x24)
+        bin.word(args * 8)
+        if storage.closures():
+            bin.triple(0x83, 0xbc, 0x24)
+            bin.word(args * 8 + 4)
+            bin.byte0(0)
+            let plain = ops.branch(0x89)
+            bin.triple(0xc7, 0x84, 0x24)
+            bin.word(args * 8 + 4)
+            bin.word(0)
+            bin.pair(0x8b, 0)
+            ops.bind(plain)
+        bin.pair(0xff, 0xd0)
+        count += 1
+    ops.adjust(count * 8)
+    return ops.push()
+
+func instruction(tag: Int, a: Int, b: Int) -> Int
+uses io:
+    if tag == 0:
+        return 0
+    if tag == ir.ENTER:
+        bin.triple(0x55, 0x89, 0xe5)
+        ops.adjust(-a)
+        var header = sym.first_header(b)
+        while header != 0:
+            bin.pair(0xc7, 0x85)
+            bin.word(sym.header_offset(header))
+            bin.word(0)
+            header = sym.next_header(header)
+        return 0
+    if tag == ir.RET:
+        if a > 0:
+            ops.take(6)
+            bin.triple(0x8b, 0x7d, 8)
+            bin.pair(0x89, 0xf8)
+            ops.copy(a)
+            bin.pair(0x31, 0xd2)
+        else:
+            ops.pop()
+        return bin.pair(0xc9, 0xc3)
+    if tag == ir.POP:
+        return ops.adjust(8)
+    if tag == ir.UNWIND:
+        return ops.adjust(a * 8)
+    if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC:
+        ops.local(7, a)
+        if tag == ir.LOCAL:
+            return memory.read(0, 8)
+        if tag == ir.INC:
+            bin.triple(0x83, 7, 1)
+            bin.triple(0x83, 0x57, 4)
+            return bin.byte0(0)
+        ops.pop()
+        return memory.write(8)
+    if tag == ir.JUMP:
+        bin.byte0(0xe9)
+        return links.fix(a)
+    if tag == ir.TRUE || tag == ir.FALSE:
+        ops.pop()
+        bin.pair(9, 0xd0)
+        if tag == ir.TRUE:
+            bin.pair(0xf, 0x85)
+        else:
+            bin.pair(0xf, 0x84)
+        return links.fix(a)
+    if tag == ir.ENCLOSE:
+        return arena.enclose(a, b, bounds)
+    if tag == ir.FUNCTION:
+        ops.function(a)
+        return ops.word(0)
+    if tag == ir.CALL || tag == ir.DYNAMIC || tag == ir.INVOKE:
+        return invoke(tag, a, b)
+    if tag == ir.SWITCH:
+        return linux.switch_context(a != 0)
+    if tag >= ir.SCOPE && tag <= ir.CLOSE:
+        return threads.generate(tag, a, b, bounds)
+    if tag == ir.RAW_LOOKUP || tag == ir.RAW_SLICE || tag == ir.ATOMIC ||
+       tag >= ir.RAW_ALLOC && tag <= ir.RAW_RANGE:
+        return raw_memory.generate(tag, a, b, bounds)
+    if tag >= ir.ISLAND_OPEN && tag <= ir.ISLAND_CLOSE:
+        if host.kernel():
+            return host.fail("island mappings require Linux")
+        return regions.generate(tag, a, b, bounds)
+    if tag == ir.BARRIER:
+        return atomic.barrier(a)
+    if tag == ir.X86_TEMPLATE:
+        return bin.append(assembly_data.load(a))
+    if tag == ir.ASSEMBLY && (host.kernel() || a == 0xf3 || a == 0x90):
+        return bin.byte0(a)
+    if tag == ir.FOREIGN || tag == ir.C_INDIRECT:
+        return abi.invoke(a, b, tag == ir.C_INDIRECT)
+    if tag == ir.IMPORT:
+        return abi.imported(a)
+    if tag == ir.C_ENTRY:
+        return abi.callback(a)
+    if tag == ir.SHARED_RANGE && plan.enabled():
+        return heap.check(a, bounds)
+    if tag == ir.COLLECTION || tag == ir.REPLACE_SLICE || tag == ir.COPY_INTO:
+        return collections.generate(tag, a, bounds)
+    if tag == ir.DESCRIPTOR || tag == ir.TRANSFER:
+        if host.kernel():
+            return host.fail("networking requires Linux")
+        return net.generate(tag, a, b)
+    if tag == ir.CAST && sym.floating(a) || (tag == ir.CAST || tag == ir.NEG ||
+       tag == ir.BINARY) && sym.floating(b):
+        return floating.generate(tag, a, b)
+    if tag == ir.BINARY:
+        return ops.lower(tag, a, b, scalar_fail)
+    if tag == ir.IMM || tag == ir.WIDE || tag == ir.LESS:
+        return ops.lower(tag, a, b, bounds)
+    if tag == ir.CAST || tag == ir.NEG || tag == ir.COMPLEMENT || tag == ir.NOT:
+        return ops.lower(tag, a, b, bounds)
+    if tag == ir.SWAP || tag == ir.ALIGN_WORD || tag == ir.ROTATE || tag == ir.COUNT_BITS:
+        return ops.lower(tag, a, b, bounds)
+    if tag == ir.SYSTEM || ir.output(tag) || tag == ir.RUN_TEST || tag == ir.EXISTS ||
+       tag == ir.NOW || tag == ir.WAIT_FD:
+        if host.kernel():
+            return host.fail("freestanding i386 code cannot depend on Linux")
+        return linux.generate(tag, a, b, bounds)
+    return memory.generate(tag, a, b, bounds)
+
+func raw(id: Int, start: Int) -> Int
+uses io:
+    let at = bin.pos()
+    var pc = start
+    var last: Int = 0
+    let irq = attrs.interrupt(id)
+    if irq:
+        bin.triple(0x60, 0xfc, 0x55)
+        bin.pair(0x89, 0xe5)
+        ops.adjust(-ir.arg(pc))
+    while pc < ir.pc() && (pc == start || ir.op(pc) != ir.ENTER):
+        links.label(pc)
+        let tag = ir.op(pc)
+        if tag == ir.ASSEMBLY:
+            last = ir.arg(pc)
+            bin.byte0(last)
+        else if !irq && tag == ir.X86_TEMPLATE:
+            if last != 0:
+                return lex.error(sym.token(id), "naked functions accept one assembly template")
+            let body = assembly_data.load(ir.arg(pc))
+            last = wire.view_byte(body, body.len - 1)
+            bin.append(body)
+        else if irq:
+            if tag == ir.RET:
+                bin.triple(0xc9, 0x61, 0xcf)
+            else if tag != ir.ENTER:
+                instruction(tag, ir.arg(pc), ir.aux(pc))
+        else if tag != 0 && tag != ir.ENTER && tag != ir.POP && tag != ir.IMM && tag != ir.RET:
+            return lex.error(sym.token(id), "naked functions require raw assembly")
+        pc += 1
+    if !irq && last != 0xc3:
+        return lex.error(sym.token(id), "naked function must end with ret")
+    library.raw_entry(id, at)
+    return pc
+
+pub func generate() -> Int
+uses io:
+    var size = objects.prepare(owner.prepare(storage.bytes()), false)
+    if host.relocatable():
+        size = abi.begin(size)
+    else if host.object():
+        tobj.begin()
+    else:
+        elf.header(size)
+        arena.initialize()
+        objects.initialize()
+        ops.call(sym.entry())
+        linux.exit()
+    bounds = bin.pos()
+    if host.relocatable() || host.object():
+        bin.pair(0xf, 0xb)
+    else:
+        ops.move(0, 70)
+        linux.exit()
+    island_faults.emit(bounds)
+    scalar_fail = bounds
+    if !host.kernel() && scalar.required():
+        var shutdown = bounds
+        if host.relocatable() || host.object():
+            shutdown = bin.pos()
+            ops.move(0, scalar.EXIT)
+            linux.exit()
+        scalar_fail = island_faults.report(scalar.diagnostic(), shutdown)
+    objects.emit()
+    let serial = plan.sequential()
+    var scoped = false
+    var byte_scope = false
+    var restart = -1
+    var i: Int = 0
+    while i < ir.pc():
+        let b = ir.aux(i)
+        if host.kernel() && ir.op(i) == ir.ENTER && (attrs.naked(b) || attrs.interrupt(b)):
+            i = raw(b, i)
+            continue
+        links.label(i)
+        if ir.op(i) == ir.ENTER:
+            scoped = heap.scope(serial && lifetime.scoped(i))
+            byte_scope = serial && lifetime.byte_scope(i)
+            if scoped || byte_scope:
+                restart = lifetime.restart(i)
+        if (scoped || byte_scope) && (ir.op(i) == ir.RET || i == restart):
+            arena.restore(bounds, byte_scope || i != restart, byte_scope)
+        instruction(ir.op(i), ir.arg(i), b)
+        if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
+            arena.checkpoint(byte_scope)
+        i += 1
+    links.label(ir.pc())
+    if host.relocatable():
+        return library.finish(size)
+    if host.object():
+        return tobj.save(size)
+    return elf.save()

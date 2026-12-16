@@ -1,0 +1,260 @@
+// A single event loop orders membership changes and routing. Each TLS
+// worker owns only one session. Slow peers have bounded packet queues
+// and cannot delay registration, routing or shutdown of other nodes.
+module driver.actor_broker
+
+import driver.actor_link as link0
+import driver.actor_wire as packet
+import driver.endpoint as endpoint
+import driver.flags as flags
+import driver.paths as paths
+import driver.spelling as str
+import driver.stamp as stamp
+import lib.core.net.socket as net
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.host as host
+import runtime.process as process
+
+const LIMIT: Int = 160
+var events: [320]Int
+var pids: [160]Int
+var clients: [160]Int
+var owners: [128]Int
+var epochs: [128]Int
+var relays: [128]Bool
+var address: Int
+var accepted: Int
+var routed: Int
+var dropped: Int
+var errors: Int
+var last_error: Int
+
+func track(i: Int, fd: Int) -> Int:
+    events[i * 2] = fd
+    events[i * 2 + 1] = 1
+    return fd
+
+func fd_at(i: Int) -> Int:
+    return events[i * 2]
+
+func ready(i: Int) -> Bool:
+    return events[i * 2 + 1] >> 16 != 0
+
+func issue(detail: borrow String) -> Int
+uses io:
+    last_error = str.literal(detail)
+    return 0
+
+func send(i: Int) -> Bool
+uses io:
+    let fd = fd_at(i)
+    if packet.send(fd):
+        return true
+    // Wake the owning poll slot. Only its close handler removes it.
+    linux.syscall2(48u64, fd as u64, 2u64)
+    issue("actor session closed or congested")
+    return false
+
+func broadcast(node: Int, kind: Int) -> Int
+uses io:
+    if !relays[node]:
+        return 0
+    var peer: Int = 1
+    while peer <= 127:
+        if peer != node && owners[peer] != 0 && relays[peer]:
+            if kind == 10:
+                packet.member(kind, peer, node, epochs[peer])
+                send(owners[node])
+            packet.member(kind, node, peer, epochs[node])
+            send(owners[peer])
+        peer += 1
+    return 0
+
+func disconnect(i: Int, inform: Bool) -> Int
+uses io:
+    let node = clients[i]
+    if node > 0 && owners[node] == i:
+        owners[node] = 0
+        if inform:
+            broadcast(node, 11)
+    clients[i] = 0
+    linux.close(fd_at(i) as i64)
+    return track(i, -1)
+
+func register(i: Int, node: Int) -> Bool
+uses io:
+    if owners[node] != 0 || epochs[node] >= 65535:
+        dropped += 1
+        packet.reject(node, true)
+        send(i)
+        return false
+    epochs[node] += 1
+    owners[node] = i
+    relays[node] = packet.tag() == 1
+    packet.member(2, node, node, epochs[node])
+    if !send(i):
+        owners[node] = 0
+        return false
+    broadcast(node, 10)
+    return true
+
+func route(i: Int, node: Int) -> Bool
+uses io:
+    if packet.monitor() && !relays[node]:
+        dropped += 1
+        issue("actor monitor requires a verified relay")
+        return true
+    let dest = packet.target()
+    let bound = relays[node] && packet.bound()
+    if owners[dest] == 0 || relays[dest] != relays[node] || bound && packet.epoch() != epochs[dest]:
+        dropped += 1
+        packet.unavailable(relays[node])
+        return send(i)
+    if relays[node]:
+        packet.authenticate(epochs[node])
+    if send(owners[dest]):
+        routed += 1
+    else:
+        dropped += 1
+    return true
+
+func receive(i: Int) -> Bool
+uses io:
+    let fd = fd_at(i)
+    let node = clients[i]
+    if node == 0:
+        let id = packet.certified(fd)
+        if id < 1 || id > 127:
+            issue("actor broker mTLS failed")
+            return false
+        clients[i] = id
+        return true
+    let kind = packet.read(fd)
+    if kind == -2:
+        errors += 1
+        issue("invalid actor frame")
+    if kind <= 0:
+        return kind == -1
+    let known = owners[node] == i
+    if packet.source() != node || known && !packet.peer() ||
+       !known && (kind != 1 || packet.target() != node):
+        dropped += 1
+        packet.reject(node, false)
+        send(i)
+        return false
+    if !known:
+        return register(i, node)
+    return route(i, node)
+
+func accept(listener: borrow net.TcpListener, i: Int) -> Int
+uses io:
+    let connection = net.accept(listener)
+    let fd = net.descriptor(connection)
+    if fd < 0:
+        return issue("failed to accept actor session")
+    accepted += 1
+    if i >= 2:
+        track(i, link0.open(fd, 0))
+        pids[i] = link0.pid()
+    else:
+        issue("actor session limit")
+    linux.close(fd as i64)
+    return 0
+
+func serve(listener: borrow net.TcpListener) -> Int
+uses io:
+    track(0, net.listener_descriptor(listener))
+    track(1, link0.signal_fd())
+    var i: Int = 2
+    while i < LIMIT:
+        track(i, -1)
+        i += 1
+    while true:
+        var slot: Int = -1
+        var delay: Int = -1
+        i = 2
+        while i < LIMIT:
+            if fd_at(i) < 0:
+                if pids[i] != 0:
+                    let status = process.wait(pids[i], false)
+                    if status == -1:
+                        delay = 100
+                    else:
+                        pids[i] = 0
+                        if status == 768:
+                            errors += 1
+                            issue("short actor frame")
+                if pids[i] == 0:
+                    slot = i
+            i += 1
+        unsafe:
+            let fds = events.ptr as *mut i32
+            let rc = linux.syscall3(7u64, fds as u64, LIMIT as u64, delay as u64)
+            if rc == -4i64:
+                continue
+            if rc < 0i64:
+                return host.fail("actor-net: failed to poll sessions")
+        if ready(1):
+            break
+        i = 2
+        while i < LIMIT:
+            if ready(i) && !receive(i):
+                disconnect(i, true)
+            i += 1
+        if ready(0):
+            accept(listener, slot)
+    // Close even TLS handshakes that never supplied a first frame.
+    i = 2
+    while i < LIMIT:
+        if fd_at(i) >= 0:
+            disconnect(i, false)
+        if pids[i] > 0:
+            linux.syscall2(62u64, pids[i] as u64, 9u64)
+            process.wait(pids[i], true)
+        i += 1
+    return 0
+
+pub func run(bind: net.SocketAddr) -> Int
+uses io:
+    let report = flags.path("report")
+    var previous: Int = -1
+    if report != 0 && paths.kind(report) != 0:
+        previous = paths.read(report)
+    let listener = net.tcp_listen(bind, 64, 0)
+    let actual = net.local_port(listener)
+    if actual <= 0:
+        return host.fail("actor-net: cannot listen at address")
+    let started = stamp.now()
+    bin.rewind(0)
+    str.emit(endpoint.prefix())
+    bin.number(actual)
+    address = str.capture(0)
+    bin.raw("Actor network broker listening on ")
+    str.emit(address)
+    bin.byte0(10)
+    bin.send(1)
+    serve(listener)
+    if report == 0:
+        return 0
+    bin.rewind(0)
+    json.object()
+    json.field("runtime", "actornet")
+    json.field("transport", "mtls-tls13")
+    json.key("listen_addr")
+    json.quoted(str.text(address))
+    json.key("started_at")
+    json.quoted(str.text(started))
+    json.key("stopped_at")
+    json.quoted(str.text(stamp.now()))
+    json.number("connected_nodes", 0)
+    json.number("accepted_connections", accepted)
+    json.number("routed_frames", routed)
+    json.number("dropped_frames", dropped)
+    json.number("decode_errors", errors)
+    if last_error != 0:
+        json.key("last_error")
+        json.quoted(str.text(last_error))
+    json.close()
+    return paths.install(report, previous, bin.view())

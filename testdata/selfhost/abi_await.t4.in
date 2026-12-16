@@ -1,0 +1,31 @@
+module abi_await
+
+import abi_async as api
+
+func read(result: FutureResult<Int>) -> Int:
+    match result:
+    case FutureResult<Int>.ready(value):
+        return value
+    case _:
+        return -1
+
+async func main() -> Int
+uses tasks, alloc, mem:
+    if api.length(321) != 321:
+        return 1
+    let scope = core.task_scope_open(-1)
+    let first = core.start_async(scope, api.score(20))
+    let second = core.start_async(scope, api.twice(22))
+    // With one runner the nested await in score gives the second job a turn.
+    if core.select(first, second) != 1:
+        return 2
+    if read(await first) != 42 || read(await second) != 44:
+        return 3
+    if core.task_scope_close(scope) != 0:
+        return 4
+    var data = core.make_u8(2)
+    data[0] = 42u8
+    let view = await api.view(data)
+    if view.len != 1 || view[0] != 42u8:
+        return 5
+    return 0

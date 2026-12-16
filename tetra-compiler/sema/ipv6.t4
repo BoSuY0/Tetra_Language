@@ -1,0 +1,133 @@
+// Parse bracketed addresses for literal network grants. No name resolution.
+// Keep all eight words until the complete address has been validated.
+module sema.ipv6
+
+import frontend.quoted as quoted
+import link.image as bin
+import runtime.host as host
+
+var words: [8]Int
+
+func dotted(first: Int, end: Int, offset: Int) -> Bool:
+    if offset > 6:
+        return false
+    var at = first
+    for i in 0..<4:
+        let start = at
+        var byte = 0
+        while at < end && host.byte_at(at) != 46:
+            let c = host.byte_at(at)
+            if c < 48 || c > 57 || at - start >= 3:
+                return false
+            byte = 10 * byte + c - 48
+            at += 1
+        if at == start || byte > 255 || at > start + 1 && host.byte_at(start) == 48:
+            return false
+        let j = offset + i / 2
+        if i % 2 == 0:
+            words[j] = byte << 8
+        else:
+            words[j] = words[j] | byte
+        if i == 3:
+            return at == end
+        at += 1
+    return false
+
+pub func parse(start: Int, end: Int) -> Bool:
+    if start >= end || end - start > 45:
+        return false
+    var at = start
+    var count = 0
+    var gap = -1
+    if host.byte_at(at) == 58:
+        if at + 1 >= end || host.byte_at(at + 1) != 58:
+            return false
+        gap = 0
+        at += 2
+    while at < end:
+        if count >= 8:
+            return false
+        let first = at
+        var word = 0
+        while at < end && host.byte_at(at) != 58 && host.byte_at(at) != 46:
+            let digit = quoted.hex(host.byte_at(at))
+            if digit < 0 || at - first >= 4:
+                return false
+            word = 16 * word + digit
+            at += 1
+        if at == first:
+            return false
+        if at < end && host.byte_at(at) == 46:
+            if !dotted(first, end, count):
+                return false
+            count += 2
+            break
+        words[count] = word
+        count += 1
+        if at == end:
+            break
+        at += 1
+        if at == end:
+            return false
+        if host.byte_at(at) == 58:
+            if gap >= 0:
+                return false
+            gap = count
+            at += 1
+    if gap < 0:
+        return count == 8
+    if count >= 8:
+        return false
+    var i = 8
+    while i > gap:
+        i -= 1
+        if i >= gap + 8 - count:
+            words[i] = words[i + count - 8]
+        else:
+            words[i] = 0
+    return true
+
+func hex(n: Int) -> Int:
+    if n >= 16:
+        hex(n / 16)
+    let digit = n % 16
+    if digit < 10:
+        return bin.byte0(48 + digit)
+    return bin.byte0(87 + digit)
+
+// Compress the longest run of at least two zero words. Equal runs prefer
+// the first position. IPv4-mapped addresses share their IPv4 identity.
+pub func emit() -> Int:
+    var start = -1
+    var size = 1
+    var i = 0
+    while i < 8:
+        if words[i] != 0:
+            i += 1
+            continue
+        let first = i
+        while i < 8 && words[i] == 0:
+            i += 1
+        if i - first > size:
+            start = first
+            size = i - first
+    if start == 0 && size == 5 && words[5] == 65535:
+        bin.number(words[6] >> 8)
+        bin.byte0(46)
+        bin.number(words[6] & 255)
+        bin.byte0(46)
+        bin.number(words[7] >> 8)
+        bin.byte0(46)
+        return bin.number(words[7] & 255)
+    bin.byte0(91)
+    i = 0
+    while i < 8:
+        if i == start:
+            bin.pair(58, 58)
+            i += size
+            continue
+        if i != 0 && i != start + size:
+            bin.byte0(58)
+        hex(words[i])
+        i += 1
+    return bin.byte0(93)

@@ -1,0 +1,91 @@
+// Linux process boundary for compiler workers and supervised service images.
+module runtime.process
+
+import lib.sys.linux as linux
+import runtime.host as host
+
+var result: [1]Int
+var sockets: [2]Int
+
+pub func memory() -> Int
+uses io:
+    let name = "tetra-mesh\x00"
+    unsafe:
+        let fd = linux.memfd_create(name.ptr as *const u8, 3u32)
+        if fd < 0i64:
+            return host.fail("cannot allocate service descriptor")
+        return fd as Int
+
+pub func seal(fd: Int) -> Int
+uses io:
+    if linux.syscall3(72u64, fd as u64, 1033u64, 15u64) != 0i64:
+        return host.fail("cannot seal service descriptor")
+    return fd
+
+pub func fork() -> Int
+uses io:
+    let parent = linux.syscall0(39u64)
+    let child = linux.syscall0(57u64)
+    if child < 0i64:
+        return host.fail("cannot start service worker")
+    if child == 0i64:
+        // PR_SET_PDEATHSIG, then close the fork/prctl race.
+        if linux.syscall5(157u64, 1u64, 9u64, 0u64, 0u64, 0u64) != 0i64:
+            return host.fail("cannot bind service lifetime")
+        if linux.syscall0(110u64) != parent:
+            return host.fail("supervisor already exited")
+    return child as Int
+
+pub func wait(pid: Int, block: Bool) -> Int
+uses io:
+    var flags = 1u64
+    if block:
+        flags = 0u64
+    unsafe:
+        let dst = result.ptr as *mut i32
+        while true:
+            let done = linux.syscall4(61u64, pid as u64, dst as u64, flags, 0u64)
+            if done == -4i64:
+                continue
+            if done == 0i64:
+                return -1
+            if done != pid as i64:
+                return host.fail("cannot reap service worker")
+            return result[0]
+    return -1
+
+pub func pipe() -> Int
+uses io:
+    unsafe:
+        let dst = sockets.ptr as *mut i32
+        if linux.syscall2(293u64, dst as u64, 524288u64) != 0i64:
+            return host.fail("cannot create process pipe")
+    return sockets[0]
+
+pub func pair(packet: Bool) -> Int
+uses io:
+    var kind = 0x80001u64
+    if packet:
+        kind = 0x80005u64
+    unsafe:
+        let dst = sockets.ptr as *mut i32
+        if linux.syscall4(53u64, 1u64, kind, 0u64, dst as u64) != 0i64:
+            return host.fail("cannot create service channel")
+    return sockets[0]
+
+pub func other() -> Int:
+    return sockets[1]
+
+// Reserve scratch descriptors above the fixed ABI slots before installing any of them.
+pub func copy(fd: Int) -> Int
+uses io:
+    let high = linux.syscall3(72u64, fd as u64, 1030u64, 16u64)
+    if high < 0i64:
+        return host.fail("cannot copy service descriptor")
+    return high as Int
+
+pub func redirect(fd: Int, dst: Int) -> Int
+uses io:
+    if linux.syscall3(292u64, fd as u64, dst as u64, 0u64) != dst as i64:
+        return host.fail("cannot connect service descriptor")
+    return dst

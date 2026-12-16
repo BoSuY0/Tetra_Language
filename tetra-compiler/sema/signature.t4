@@ -1,0 +1,383 @@
+// Public type spellings and slot counts are common to import and export.
+// Keep the source spelling of target-sized words even after target lowering.
+module sema.signature
+
+import frontend.lexer as lex
+import lib.core.wire as wire
+import link.image as bin
+import runtime.host as host
+import sema.effects as grants
+import sema.intervals as spans
+import sema.symbols as sym
+import sema.widths as widths
+
+pub func token(t: Int) -> Int:
+    return bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+
+pub func argument(id: Int, i: Int) -> Int:
+    let first = sym.argname(id, i) + 2
+    if sym.mode(id, i) != 0:
+        return first + 1
+    return first
+
+// Use the same JSON representation for the digest and for import checks.
+// The public source shows local predicates. The contract also includes
+// predicates inherited from integer aliases, starting with the base type.
+pub func json_byte(c: Int) -> Int:
+    if c == 62:
+        return bin.raw("\\u003e")
+    if c == 60:
+        return bin.raw("\\u003c")
+    if c == 38:
+        return bin.raw("\\u0026")
+    return bin.byte0(c)
+
+pub func escaped(t: Int) -> Int:
+    var i = lex.begin(t)
+    while i < lex.end(t):
+        json_byte(host.byte_at(i))
+        i += 1
+    return t
+
+func word(t: Int, escape: Bool) -> Int:
+    if escape:
+        return escaped(t)
+    return token(t)
+
+func clauses(start: Int, structured: Bool, escape: Bool, prior: Bool) -> Bool
+uses io:
+    var i = start
+    var written = prior
+    while lex.eq(i, "where") || lex.eq(i, "&&"):
+        var literal = i + 3
+        let negative = lex.eq(literal, "-")
+        if structured:
+            if written:
+                bin.byte0(44)
+            else:
+                bin.byte0(91)
+            bin.raw("{\"Op\":\"")
+            escaped(i + 2)
+            bin.raw("\",\"Negative\":")
+            if negative:
+                bin.raw("true")
+            else:
+                bin.raw("false")
+            bin.raw(",\"Magnitude\":")
+        else:
+            bin.byte0(32)
+            word(i, escape)
+            bin.byte0(32)
+            word(i + 1, escape)
+            bin.byte0(32)
+            word(i + 2, escape)
+            bin.byte0(32)
+            if negative:
+                bin.byte0(45)
+        if negative:
+            literal += 1
+        spans.number(spans.read(literal, false).magnitude)
+        if structured:
+            bin.byte0(125)
+        written = true
+        i = literal + 1
+    return written
+
+func after_type(id: Int, i: Int) -> Int:
+    let t = argument(id, i)
+    if lex.eq(t + 1, "."):
+        return t + 3
+    return t + 1
+
+pub func predicates(id: Int, i: Int, escape: Bool) -> Bool
+uses io:
+    return clauses(after_type(id, i), false, escape, false)
+
+func inherited(ty: Int, depth: Int) -> Bool
+uses io:
+    if !sym.refined(ty):
+        return false
+    let id = ty - 131072
+    if depth >= 256:
+        lex.error(sym.token(id), "integer alias nesting limit")
+        return false
+    let prior = inherited(sym.value(id), depth + 1)
+    return clauses(sym.body(id), true, true, prior)
+
+pub func bounds(id: Int, i: Int, field: Bool) -> Bool
+uses io:
+    var ty = sym.typ(id)
+    if i >= 0:
+        ty = sym.argtype(id, i)
+    if !sym.refined(ty) && (i < 0 || !lex.eq(after_type(id, i), "where")):
+        return false
+    if field:
+        bin.raw("\"where\":")
+    var written = inherited(ty, 0)
+    if i >= 0:
+        written = clauses(after_type(id, i), true, true, written)
+    bin.byte0(93)
+    if field:
+        bin.byte0(44)
+    return written
+
+pub func result(id: Int) -> Int:
+    var t = sym.token(id) + 1
+    var depth = 0
+    // A callback parameter can have its own result arrow. Protocol
+    // requirements end at the signature and have no body offset.
+    while lex.kind(t) != 0 && (sym.body(id) == 0 || t < sym.body(id)):
+        if lex.eq(t, "("):
+            depth += 1
+        else if lex.eq(t, ")"):
+            depth -= 1
+            if depth == 0 && !lex.eq(t + 1, "->"):
+                break
+        else if depth == 0 && lex.eq(t, "->"):
+            if lex.eq(t + 1, "borrow"):
+                return t + 2
+            return t + 1
+        t += 1
+    return sym.token(id)
+
+// Throws is a separate contract slot even when the internal ABI passes
+// the success and failure values together in an outcome record.
+pub func value(id: Int) -> Int:
+    let ty = sym.typ(id)
+    if sym.record(ty) && sym.kind(ty - 32) == sym.OUTCOME:
+        return sym.argtype(ty - 32, 1)
+    return ty
+
+pub func raised(id: Int) -> Int:
+    let ty = sym.typ(id)
+    if sym.record(ty) && sym.kind(ty - 32) == sym.OUTCOME:
+        return sym.argtype(ty - 32, 2)
+    return 0
+
+pub func error_at(id: Int) -> Int:
+    var t = result(id)
+    while lex.kind(t) != 0 && (sym.body(id) == 0 || t < sym.body(id)):
+        if lex.eq(t, "throws"):
+            return t + 1
+        t += 1
+    return sym.token(id)
+
+pub func type_params(id: Int) -> Int:
+    let first = sym.token(id) + 1
+    if sym.arity(id) == 0 || !lex.eq(first, "<"):
+        return bin.pos()
+    var t = first
+    while lex.kind(t) != 0:
+        token(t)
+        if lex.eq(t, ">"):
+            break
+        if lex.eq(t, ":") || lex.eq(t, ","):
+            bin.byte0(32)
+        t += 1
+    return bin.pos()
+
+pub func qualifier(mode: Int) -> String:
+    if mode == 1:
+        return "borrow"
+    if mode == 2:
+        return "inout"
+    if mode == 3:
+        return "consume"
+    if mode == sym.MOVE:
+        return "move"
+    return "owned"
+
+func scalar(ty: Int, t: Int) -> String:
+    if ty == 0:
+        return "void"
+    if ty == 2:
+        return "bool"
+    if ty == 3:
+        return "str"
+    if ty == 25:
+        return "island"
+    if ty == sym.LEGACY_TASK:
+        return "task.i32"
+    if ty == sym.F32:
+        return "f32"
+    if ty == sym.F64:
+        return "f64"
+    if ty == sym.I8:
+        return "i8"
+    if ty == sym.CHAR:
+        return "char"
+    if ty == sym.FNPTR:
+        return "fnptr"
+    if ty == 4:
+        return "u8"
+    if ty == 7:
+        return "u16"
+    if ty == 15:
+        return "i16"
+    if ty == 19:
+        return "ptr"
+    if ty == widths.C_INT:
+        if lex.eq(t, "ssize_t"):
+            return "ssize_t"
+        if lex.eq(t, "c_long"):
+            return "c_long"
+        if lex.eq(t, "native_int"):
+            return "native_int"
+        return "c_int"
+    if ty == widths.C_UINT:
+        if lex.eq(t, "size_t"):
+            return "size_t"
+        if lex.eq(t, "c_ulong"):
+            return "c_ulong"
+        if lex.eq(t, "native_uint"):
+            return "native_uint"
+        return "c_uint"
+    if ty == widths.RAWPTR:
+        return "rawptr"
+    if ty == widths.NULLABLE:
+        return "nullable_ptr"
+    if ty == widths.REF:
+        return "ref"
+    if ty == widths.USIZE || lex.eq(t, "usize"):
+        return "usize"
+    if ty == widths.ISIZE || lex.eq(t, "isize"):
+        return "isize"
+    if ty == 1:
+        return "i32"
+    if ty == 6:
+        return "u32"
+    if ty == 5:
+        return "i64"
+    if ty == 8:
+        return "u64"
+    return ""
+
+pub func param_type(id: Int, i: Int) -> Int:
+    if sym.kind(id) == 13 || sym.kind(id) == sym.C_CALLBACK:
+        if sym.mode(id, i) != 0:
+            return sym.argname(id, i) + 1
+        return sym.argname(id, i)
+    return argument(id, i)
+
+// The same source spelling serves function types, generated closure
+// parameters and closures whose parameter names are retained for captures.
+pub func callback(id: Int, names: Int) -> Int
+uses io:
+    let empty = wire.text_view("")
+    bin.raw("fn(")
+    var i = 0
+    while i < sym.size(id):
+        if i > 0:
+            bin.raw(", ")
+        if names == 1:
+            bin.byte0(112)
+            bin.number(i)
+            bin.raw(": ")
+        if names == 2:
+            token(sym.argname(id, i))
+            bin.raw(": ")
+        if sym.mode(id, i) != 0:
+            bin.raw(qualifier(sym.mode(id, i)))
+            bin.byte0(32)
+        spelling(sym.argtype(id, i), param_type(id, i), empty)
+        i += 1
+    bin.raw(") -> ")
+    if sym.borrowed_result(id):
+        bin.raw("borrow ")
+    spelling(value(id), result(id), empty)
+    if raised(id) != 0:
+        bin.raw(" throws ")
+        spelling(raised(id), error_at(id), empty)
+    return grants.emit(sym.effect(id), false)
+
+pub func spelling(ty: Int, t: Int, module0: wire.View) -> Int
+uses io:
+    if sym.callable(ty) && sym.kind(ty - 65568) != sym.C_CALLBACK:
+        if module0.len != 0:
+            return bin.raw("fnptr")
+        return callback(ty - 65568, 0)
+    if sym.type_parameter(ty) || ty == sym.SELF_TYPE:
+        return token(t)
+    if sym.record(ty) && sym.kind(ty - 32) == 15:
+        spelling(sym.argtype(ty - 32, 1), t, module0)
+        return bin.byte0(63)
+    if sym.refined(ty) && module0.len > 0:
+        return spelling(sym.plain(ty), t, module0)
+    if sym.slice(ty):
+        bin.raw("[]")
+        return spelling(sym.item(ty), t + 2, module0)
+    if sym.pointer(ty) && ty != 19 && !widths.address(ty):
+        if ty & 1 != 0:
+            bin.raw("*mut ")
+        else:
+            bin.raw("*const ")
+        return spelling(sym.pointed(ty), t + 2, module0)
+    if sym.record(ty) || sym.refined(ty):
+        if module0.len > 0:
+            bin.append(module0)
+            bin.byte0(46)
+        if sym.refined(ty):
+            return token(sym.token(ty - 131072))
+        return token(sym.token(ty - 32))
+    let name = scalar(ty, t)
+    if name.len == 0:
+        return lex.error(t, "no public spelling for this type")
+    return bin.raw(name)
+
+pub func supported(ty: Int) -> Bool:
+    if sym.slice(ty):
+        return supported(sym.item(ty))
+    if sym.record(ty):
+        let kind = sym.kind(ty - 32)
+        return kind == 6 || kind == 14
+    return ty >= 0 && (sym.scalar(ty) || sym.pointer(ty) || sym.refined(ty))
+
+// Object ABI slots are distinct from native expression-stack entries. A
+// slice or string uses a pointer/length pair. Records flatten recursively.
+pub func slots(ty: Int, depth: Int) -> Int:
+    if ty == 0:
+        return 0
+    if ty == 3 || sym.slice(ty):
+        if depth != 0:
+            return -1
+        return 2
+    if sym.integer(sym.plain(ty)) || ty == 2 || sym.pointer(ty) || sym.floating(ty) ||
+       ty == sym.CHAR:
+        return 1
+    if !sym.record(ty) || sym.kind(ty - 32) != 6 || sym.overlay(ty - 32) || depth >= 32:
+        return -1
+    var i: Int = 0
+    var count: Int = 0
+    while i < sym.size(ty - 32):
+        let words = slots(sym.argtype(ty - 32, i), depth + 1)
+        if words <= 0 || count > 131072 - words:
+            return -1
+        count += words
+        i += 1
+    return count
+
+pub func returns(id: Int) -> Int:
+    var words = slots(sym.typ(id), 0)
+    if words < 0:
+        return -1
+    var i: Int = 0
+    while i < sym.size(id):
+        if sym.mode(id, i) == 2:
+            let ty = sym.argtype(id, i)
+            let n = slots(ty, 0)
+            if n <= 0 || words > 131072 - n || ty == 3 || sym.slice(ty):
+                return -1
+            words += n
+        i += 1
+    return words
+
+pub func parameters(id: Int) -> Int:
+    var i: Int = 0
+    var count: Int = 0
+    while i < sym.size(id):
+        let words = slots(sym.argtype(id, i), 0)
+        if words <= 0 || count > 131072 - words:
+            return -1
+        count += words
+        i += 1
+    return count

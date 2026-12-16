@@ -1,0 +1,205 @@
+// Registry credentials are scoped to the exact configured origin. They
+// travel in a private header stream, never argv or a diagnostic.
+module driver.publisher
+
+import driver.archive as archive
+import driver.capsule as cap
+import driver.document as data
+import driver.environment as env
+import driver.flags as flags
+import driver.origins as origins
+import driver.output as output
+import driver.package_cache as packages
+import driver.paths as paths
+import driver.registry as registry
+import driver.release as rel
+import driver.spelling as str
+import driver.structured as doc
+import driver.transport as http
+import lib.core.base64 as base64
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.files as files
+import runtime.host as host
+
+func setting(key: borrow String, variable: borrow String) -> Int
+uses io:
+    let option = flags.value(key)
+    if option != 0:
+        return option
+    return env.value(variable)
+
+func session_path() -> Int
+uses io:
+    return str.literal(".tetra_cache/eco/session.json")
+
+func saved() -> Int
+uses io:
+    let path = session_path()
+    if paths.kind(path) == 0:
+        return -1
+    let n = host.read_document(files.private_file(str.text(path)))
+    return str.intern(host.view(0, n))
+
+func token(origin: Int) -> Int
+uses io:
+    let explicit = env.value("TETRA_REGISTRY_TOKEN")
+    if explicit != 0:
+        return explicit
+    let previous = saved()
+    if previous <= 0:
+        return host.fail("run tetra eco login or set TETRA_REGISTRY_TOKEN")
+    var d = doc.parse(previous)
+    defer:
+        data.close(d)
+    if doc.required(d, 0, "origin") != origin || doc.members(d, 0) != 2:
+        return host.fail("registry session does not match origin")
+    return doc.required(d, 0, "token")
+
+func request(url: Int, method: borrow String, secret: Int, pin: Int, body: wire.View) -> Int
+uses io:
+    let s = str.text(secret)
+    if s.len == 0 || s.len > 8192:
+        return host.fail("expected a registry token")
+    var i: Int = 0
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        if c <= 32 || c >= 127:
+            return host.fail("invalid registry token")
+        i += 1
+    bin.rewind(0)
+    bin.raw("Authorization: Bearer ")
+    str.emit(secret)
+    bin.byte0(10)
+    if pin != 0:
+        bin.raw("Content-Type: application/octet-stream\n")
+        bin.raw("Expect:\nTetra-Release: ")
+        str.emit(rel.hash(pin))
+        bin.byte0(32)
+        str.emit(rel.publisher(pin))
+        bin.byte0(32)
+        str.emit(rel.signature(pin))
+        bin.byte0(10)
+    var result = wire.allocate(1048580)
+    let n = http.request(url, method, bin.view(), body, result)
+    wire.close(result)
+    if n < 0:
+        return host.fail("missing registry endpoint")
+    return bin.rewind(0)
+
+pub func login(at: Int) -> Int
+uses io:
+    let result = flags.command(at, "registry:", "Log into a registry using TETRA_REGISTRY_TOKEN.")
+    if result >= 0:
+        return result
+    if flags.size() != 0:
+        return output.invalid("usage: tetra eco login [--registry ORIGIN]")
+    let origin = origins.registry(setting("registry", "TETRA_REGISTRY"))
+    let secret = env.value("TETRA_REGISTRY_TOKEN")
+    let path = session_path()
+    let old = saved()
+    request(str.join(origin, "/v1/login", 0), "POST", secret, 0, wire.text_view(""))
+    json.reset()
+    json.compact(true)
+    json.object()
+    doc.property("origin", origin)
+    doc.property("token", secret)
+    json.close()
+    paths.install(path, old, bin.view())
+    return doc.done("Logged in to ", origin)
+
+func trim(c: Int) -> Bool:
+    return c == 10 || c == 13 || c == 9 || c == 32
+
+func decode(src: wire.View, dst: inout wire.Buffer) -> wire.View
+uses io:
+    var start: Int = 0
+    var end = src.len
+    while start < end && trim(wire.view_byte(src, start)):
+        start += 1
+    while end > start && trim(wire.view_byte(src, end - 1)):
+        end -= 1
+    let begin_pem = "-----BEGIN PRIVATE KEY-----"
+    let end_pem = "-----END PRIVATE KEY-----"
+    let prefix = paths.slice(src, start, start + begin_pem.len)
+    let pem = files.equal(prefix, begin_pem)
+    if pem:
+        start += begin_pem.len
+        end -= end_pem.len
+        if !files.equal(paths.slice(src, end, end + end_pem.len), end_pem):
+            host.fail("truncated publisher key")
+    var n: Int = 0
+    var i = start
+    while i < end:
+        let c = wire.view_byte(src, i)
+        if c != 10 && c != 13:
+            if n == 64:
+                host.fail("unexpected publisher key format")
+            wire.put_byte(dst, n, c as u8)
+            n += 1
+        i += 1
+    let input = wire.read_ptr(dst, 0, n)
+    let target = wire.write_ptr(dst, 64, 48)
+    let length = base64.decode(input, n, target, 48)
+    if pem:
+        let der = "\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20"
+        if length != 48 || !wire.equals_text(dst, 64, der):
+            host.fail("expected Ed25519 PKCS#8 publisher key")
+        return wire.view(dst, 80, 32)
+    if length != 32:
+        host.fail("expected base64 Ed25519 publisher seed")
+    return wire.view(dst, 64, 32)
+
+func sign(id: Int, origin: Int, body: wire.View, key: Int) -> Int
+uses io:
+    var src = wire.allocate(4097)
+    var dst = wire.allocate(112)
+    defer:
+        wire.clear(src, 0, 4097)
+        wire.clear(dst, 0, 112)
+        wire.close(src)
+        wire.close(dst)
+    let fd = files.private_file(str.text(key))
+    let n = files.contents(fd, src)
+    linux.close(fd as i64)
+    if n <= 0:
+        return host.fail("publisher key must fit within 4 KiB")
+    let seed = decode(wire.view(src, 0, n), dst)
+    let name = cap.value(id, cap.ID)
+    let version = cap.value(id, cap.VERSION)
+    rel.reset()
+    return rel.sign(name, version, origin, rel.digest(body), seed)
+
+pub func package_path() -> Int
+uses io:
+    if flags.size() == 1 && !flags.has("package"):
+        return paths.clean(str.text(flags.at(0)))
+    if flags.size() == 0 && flags.has("package"):
+        return flags.path("package")
+    return host.fail("expected one package archive")
+
+pub func publish(origin: Int) -> Int
+uses io:
+    if flags.has("target") || flags.has("trust") || flags.has("hub") || flags.has("channel"):
+        return output.invalid("local store options cannot apply to signed publication")
+    let key = setting("key", "TETRA_PUBLISH_KEY")
+    if key == 0:
+        return output.invalid("eco publish requires a package archive and --key")
+    let path = package_path()
+    var src = wire.allocate(archive.MAX_FILE + 1)
+    var dst = wire.allocate(archive.LIMIT)
+    defer:
+        wire.close(dst)
+        wire.close(src)
+    let n = files.read(-100, str.text(path), src)
+    if n <= 0:
+        return host.fail("missing or oversized registry package")
+    let body = wire.view(src, 0, n)
+    let raw = archive.decode(body, dst)
+    let id = packages.validate(archive.manifest(str.literal("Capsule.t4"), raw))
+    let pin = sign(id, origin, body, key)
+    let url = registry.url(origin, rel.name(pin), rel.revision(pin))
+    request(url, "PUT", token(origin), pin, body)
+    return doc.done("Published signed archive: ", path)

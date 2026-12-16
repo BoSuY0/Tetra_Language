@@ -1,0 +1,5 @@
+module invalid_tuple
+
+func main() -> Int:
+    let pair = (41, true)
+    return pair.2

@@ -17,7 +17,9 @@ bash scripts/dev/bootstrap.sh
 ./t version
 ```
 
-`./t` is the short alias written by bootstrap.
+`./t` and `./tetra` are identical native executables. On Linux x86-64, the same bootstrap
+command rebuilds both without Go. To check the compiler without replacing the launchers, run
+`bash scripts/dev/bootstrap.sh --self-host-check`.
 
 ## Single-File Workflow
 
@@ -41,8 +43,10 @@ Use `run` only when you want build plus host execution in one command:
 ./tetra build DemoApp
 ```
 
-Project discovery prefers `Capsule.t4`. If no explicit input is given, the CLI looks for the project
-entry and then `main.t4` before legacy `main.tetra`.
+Project discovery prefers `Capsule.t4` over `Tetra.capsule`. Without an input, the CLI looks
+for the project entry, then `main.t4`, then `main.tetra`. If you pass the entry file directly,
+the project permissions and default target still apply, even without a `module` declaration.
+To build a Linux executable for a Web or WASI project, use `--target linux-x64`.
 
 ## Workspace Workflow
 
@@ -63,13 +67,15 @@ artifacts before running it; the default is strict validation.
 ## Formatting, Tests, And Docs
 
 ```sh
-./tetra fmt --check examples lib __rt runtime/selfhost
+./tetra fmt --check examples/cli/flow/flow_hello.tetra
+./tetra fmt --check examples lib runtime/selfhost
 ./tetra test examples
 ./tetra test --report=json examples
 ./tetra doc examples
 ./tetra doc -o docs/api.md examples
 ```
 
+The directory check lists all unformatted files and returns a nonzero status if it finds any.
 Use `./tetra fmt --write <paths>` only when you intentionally want to rewrite sources.
 Formatting preserves standalone and inline comments. If a comment cannot be preserved safely,
 the formatter reports `TETRA_FMT001` without writing a partially formatted file.
@@ -78,10 +84,11 @@ the formatter reports `TETRA_FMT001` without writing a partially formatted file.
 
 ```sh
 ./tetra targets
+./tetra targets --experimental
 ./tetra targets --format=json
 ./tetra doctor
 ./tetra doctor --format=json
-./tetra actor-net --addr 127.0.0.1:47777 --report reports/actornet.json
+./tetra actor-net --help
 ./tetra smoke --list --format=json
 ./tetra smoke --list --format=toon
 ./tetra smoke --target linux-x64 --run=true --report reports/smoke-linux.json
@@ -95,7 +102,8 @@ when a supported WASI runner is discoverable. `wasm32-web` becomes `run_supporte
 Chromium-compatible browser runner is discoverable. Missing runners are reported with
 `run_unsupported_reason`.
 
-`actor-net` runs the loopback TCP broker used by Linux-x64 distributed actor runtime smokes. Its
+`actor-net` runs the broker used by the Linux x64 distributed actor tests. The broker requires
+`--tls-cert`, `--tls-key`, `--client-ca` and `--client-crl`, even on the loopback interface. Its
 report is broker telemetry; the production distributed runtime gate also needs executable
 node-process evidence validated by
 `go run ./tools/cmd/repo validate-distributed-actor-runtime --report <path>`.
@@ -124,6 +132,9 @@ place.
 `.t4i` files carry public API hashes and are validated during graph loading.
 
 ## Eco And Artifacts
+
+The final command uses an optional Go release validator. The native pack and unpack
+commands do not require it.
 
 ```sh
 ./tetra eco verify --target linux-x64 --lock Tetra.lock Capsule.t4
@@ -155,7 +166,7 @@ manifest into the Todex archive; use `--project` for a source-bearing project bu
 JSON diagnostics use stable fields for tooling: `code`, `message`, `file`, `line`, `column`,
 `severity`, and optional `hint`.
 
-Validated diagnostic JSON is a single object. Use:
+Validated diagnostic JSON is a single object. To test the separate Go report validator, use:
 
 ```sh
 go test ./tools/internal/repocmd/validate-diagnostic/... -count=1
@@ -179,6 +190,8 @@ The Wave-A docs closure cites:
   `passed: 0`, `failed: 0`.
 
 ## Release-Maintainer Commands
+
+These repository checks include Go reference tests. They are separate from `./tetra test`.
 
 ```sh
 bash scripts/ci/test.sh

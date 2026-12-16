@@ -122,7 +122,11 @@ cd "$repo_root"
 mkdir -p "$(dirname "$report_path")"
 
 if [[ -z "$expected_version" ]]; then
-  expected_version="$("./tetra" version 2>/dev/null || go run ./cli/cmd/tetra version)"
+  if [[ ! -x ./tetra ]]; then
+    echo "error: pass --expected-version from the Linux evidence request" >&2
+    exit 2
+  fi
+  expected_version="$(./tetra version)"
 fi
 if [[ -z "$expected_git_head" ]]; then
   expected_git_head="$(git rev-parse HEAD)"

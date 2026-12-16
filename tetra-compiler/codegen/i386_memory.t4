@@ -1,0 +1,221 @@
+module codegen.i386_memory
+
+import codegen.i386_ops as ops
+import codegen.i386_storage as arena
+import codegen.storage as storage
+import codegen.x86_test as compare
+import ir.code as ir
+import link.image as bin
+import opt.layout as layout
+import runtime.host as host
+import sema.symbols as sym
+
+// EDI addresses either the physical value (pointers) or a full logical slot.
+pub func read(ty: Int, width: Int) -> Int:
+    if width == 1:
+        bin.triple(0xf, 0xb6, 7)
+    else if width == 2:
+        bin.triple(0xf, 0xb7, 7)
+    else:
+        bin.pair(0x8b, 7)
+    if width == 8:
+        bin.triple(0x8b, 0x57, 4)
+        return ops.push()
+    return ops.narrow(ty)
+
+pub func write(width: Int) -> Int:
+    if width == 1:
+        return bin.pair(0x88, 7)
+    if width == 2:
+        return bin.triple(0x66, 0x89, 7)
+    bin.pair(0x89, 7)
+    if width == 8:
+        bin.triple(0x89, 0x57, 4)
+    return bin.pos()
+
+func static_value(tag: Int, offset: Int) -> Int:
+    ops.data(offset)
+    if tag == ir.ARRAY:
+        return ops.word(0)
+    bin.pair(0x89, 0xc7)
+    if tag == ir.GLOBAL:
+        return read(0, 8)
+    ops.pop()
+    return write(8)
+
+func indexed(store: Bool, ty: Int, trap: Int, check: Bool) -> Int
+uses io:
+    if store:
+        ops.pop()
+    ops.take(1)
+    ops.take(7)
+    if check:
+        bin.triple(0x3b, 0x4f, -8)
+        ops.guard(0x83, trap)
+    var width: Int = 1
+    var item: Int = 4
+    if ty != 3:
+        width = sym.stride(ty)
+        item = sym.item(ty)
+        bin.pair(0x8b, 0x3f)
+        bin.triple(0x6b, 0xc9, width)
+    bin.pair(1, 0xcf)
+    if sym.record(item):
+        if store:
+            bin.pair(0x89, 0xc6)
+            bin.byte0(0x57)
+            let words = sym.returned(item)
+            ops.move(2, words * 8)
+            arena.reserve(trap)
+            bin.triple(0x5b, 0x89, 0x3b)
+            return ops.copy(words)
+        bin.triple(0x83, 0x3f, 0)
+        ops.guard(0x84, trap)
+    if store:
+        return write(width)
+    return read(item, width)
+
+func port(ty: Int, out: Bool) -> Int:
+    if out:
+        ops.take(0)
+    ops.take(2)
+    if ty == 7:
+        bin.byte0(0x66)
+    var op: Int = 0xec
+    if ty != 4:
+        op += 1
+    if out:
+        bin.byte0(op + 2)
+        return ops.zero()
+    bin.byte0(op)
+    return ops.narrow(ty)
+
+func record(offset: Int, id: Int) -> Int
+uses io:
+    var i = sym.size(id)
+    while i > 0:
+        i -= 1
+        ops.local(7, offset + sym.offset(id, i) * 8)
+        let nested = sym.returned(sym.argtype(id, i))
+        if nested > 0:
+            ops.take(6)
+            ops.copy(nested)
+        else:
+            ops.pop()
+            write(8)
+    ops.local(0, offset)
+    return ops.word(0)
+
+func field(slot: Int) -> Int:
+    ops.take(7)
+    if slot != 0:
+        bin.pair(0x81, 0xc7)
+        bin.word(slot * 8)
+    return bin.pos()
+
+pub func generate(tag: Int, a: Int, b: Int, trap: Int) -> Int
+uses io:
+    if tag == ir.REF:
+        ops.local(0, a)
+        return ops.word(0)
+    if tag == ir.DEREF || tag == ir.DATA:
+        ops.take(7)
+        return read(0, 8)
+    if tag == ir.ZERO:
+        ops.take(7)
+        ops.word(7)
+        ops.move(1, a * 2)
+        bin.pair(0x31, 0xc0)
+        return bin.pair(0xf3, 0xab)
+    if tag == ir.GLOBAL || tag == ir.STORE || tag == ir.ARRAY:
+        return static_value(tag, a)
+    if tag == ir.TABLE:
+        return static_value(ir.ARRAY, sym.value(b))
+    if tag == ir.ROW_BASE:
+        return static_value(ir.ARRAY, sym.value(a))
+    if tag == ir.BUFFER:
+        return arena.buffer(a, b, b)
+    if tag == ir.FRAME_SLICE:
+        ops.pop()
+        return arena.buffer(a, b / 16, ir.frame_bytes(b))
+    if tag == ir.STRING_COPY && a == ir.CONCAT:
+        return arena.append_text(b, trap)
+    if tag == ir.NEW || tag == ir.SLICE_COPY || tag == ir.STRING_COPY ||
+       tag == ir.WINDOW || tag == ir.TEXT_WINDOW:
+        return arena.slice(tag, a, b, trap)
+    if tag >= ir.BOUND && tag <= ir.RELEASE:
+        return arena.span(tag, a, trap)
+    if tag == ir.INDEX || tag == ir.PUT:
+        return indexed(tag == ir.PUT, a, trap, b >= 0)
+    if tag == ir.TEXT:
+        ops.constant(storage.literal(a))
+        return ops.word(0)
+    if tag == ir.LENGTH:
+        ops.take(0)
+        bin.triple(0x8b, 0x40, -8)
+        return ops.word(0)
+    if tag == ir.OFFSET:
+        ops.take(1)
+        ops.take(0)
+        bin.pair(0x69, 0xc9)
+        bin.word(layout.size(a))
+        bin.pair(1, 0xc8)
+        return ops.word(0)
+    if tag == ir.READPTR || tag == ir.WRITEPTR:
+        if b == 2:
+            return port(a, tag == ir.WRITEPTR)
+        let width = layout.size(a)
+        if tag == ir.READPTR:
+            ops.take(7)
+            return read(a, width)
+        ops.pop()
+        ops.take(7)
+        write(width)
+        if b == 3:
+            return ops.narrow(a)
+        return ops.zero()
+    if tag == ir.EQUAL_TAG:
+        ops.take(1)
+        ops.take(0)
+        bin.pair(0x8b, 0)
+        bin.pair(0x3b, 1)
+        bin.triple(0xf, compare.condition(a), 0xc0)
+        return ops.narrow(4)
+    if tag == ir.TAG:
+        ops.take(7)
+        bin.pair(0x81, 0x3f)
+        bin.word(a)
+        bin.triple(0xf, 0x94, 0xc0)
+        return ops.narrow(4)
+    if tag == ir.COPY:
+        if b < 0:
+            // EDX holds the tag. Copy the record addressed by EAX.
+            ops.pop()
+            bin.pair(0x85, 0xd2)
+            let plain = ops.branch(0x89)
+            bin.pair(0x89, 0xc6)
+            ops.local(7, a)
+            bin.pair(0x89, 0xf8)
+            ops.copy(-b)
+            ops.bind(plain)
+            return ops.push()
+        ops.take(6)
+        ops.local(7, a)
+        ops.word(7)
+        return ops.copy(b)
+    if tag == ir.RECORD:
+        return record(a, b)
+    if tag == ir.FIELD:
+        field(a)
+        if b != 0:
+            return ops.word(7)
+        return read(0, 8)
+    if tag == ir.WRITE || tag == ir.SETFIELD:
+        if b > 0:
+            ops.take(6)
+            field(a)
+            return ops.copy(b)
+        ops.pop()
+        field(a)
+        return write(8)
+    return host.fail("unsupported i386 memory operation")

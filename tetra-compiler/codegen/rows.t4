@@ -1,0 +1,63 @@
+// Fixed record arrays use one backing range. Projected reads access a single
+// field. Full rows gather into or scatter from the normal logical record slots.
+module codegen.rows
+
+import codegen.foreign as foreign
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import opt.columns as columns
+import opt.layout as layout
+import sema.symbols as sym
+
+func address(id: Int, field: Int, reg: Int) -> Int
+uses io:
+    let column = columns.columnar(id)
+    var scale: Int = 0
+    if column:
+        var width = layout.size(columns.physical(id, field))
+        while width > 1:
+            scale += 64
+            width = width / 2
+    // Base in rsi, logical index (or byte offset for rows) in rdi.
+    bin.triple(0x48, 0x8d, 0x84 + reg * 8)
+    bin.byte0(0x3e + scale)
+    return bin.word(columns.displacement(id, field))
+
+pub func emit(op: Int, id: Int, detail: Int, fail: Int) -> Int
+uses io:
+    let record = sym.element(id) - 32
+    if op == ir.ROW_STORE:
+        bin.byte0(0x59)
+    bin.pair(0x5f, 0x5e)
+    bin.triple(0x48, 0x81, 0xff)
+    bin.word(sym.size(id))
+    bin.pair(0xf, 0x83)
+    links.relative(fail)
+    if !columns.columnar(id):
+        bin.triple(0x48, 0x69, 0xff)
+        bin.word(layout.size(sym.element(id)))
+    if op == ir.PROJECT:
+        address(id, detail, 1)
+        foreign.read_scalar(columns.physical(id, detail), 0)
+        return bin.byte0(0x52)
+    if op == ir.ROW:
+        bin.triple(0x48, 0x8d, 0x85)
+        bin.word(detail)
+    var i: Int = 0
+    while i < sym.size(record):
+        let ty = columns.physical(id, i)
+        if op == ir.ROW:
+            address(id, i, 1)
+            foreign.read_scalar(ty, 0)
+            bin.triple(0x48, 0x89, 0x90)
+            bin.word(i * 8)
+        else:
+            address(id, i, 0)
+            bin.triple(0x48, 0x8b, 0x91)
+            bin.word(i * 8)
+            foreign.write_scalar(ty, 0)
+        i += 1
+    if op == ir.ROW:
+        bin.byte0(0x50)
+    return 0

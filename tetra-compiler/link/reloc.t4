@@ -1,0 +1,229 @@
+// Object writers share one ordinal per linker name. Definitions precede
+// imports, so archive indexes never publish an undefined or private symbol.
+module link.reloc
+
+import frontend.attributes as attrs
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import lib.core.wire as wire
+import link.fixups as links
+import link.image as bin
+import runtime.host as host
+import sema.symbols as sym
+
+pub const START: Int = 512
+var ids: [4096]Int
+var positions: [4096]Int
+var sizes: [4096]Int
+var offsets: [4096]Int
+var exposed: Int
+var n: Int
+var code: Int
+var linux_thunk: Int
+// A desktop object has no image import table. Give its console and exit
+// calls relocation IDs outside the source symbol table. The slots are the
+// same ones used by the PE and Mach-O image writers.
+const SYSTEM: Int = 65536
+var system_ids: [3]Int
+
+pub func system_name(slot: Int) -> String:
+    if host.macos():
+        if slot == 0:
+            return "write"
+        return "exit"
+    if slot == 0:
+        return "GetStdHandle"
+    if slot == 1:
+        return "WriteFile"
+    return "ExitProcess"
+
+pub func system_call(slot: Int) -> Int:
+    bin.byte0(0xe8)
+    return links.imported(SYSTEM + slot)
+
+pub func length() -> Int:
+    return code
+
+pub func count() -> Int:
+    return n
+
+pub func exports() -> Int:
+    return exposed
+
+pub func position(i: Int) -> Int:
+    return positions[i]
+
+pub func width(i: Int) -> Int:
+    return sizes[i]
+
+pub func weak(i: Int) -> Bool:
+    return ids[i] < SYSTEM && attrs.weak(ids[i])
+
+pub func offset(i: Int) -> Int:
+    return offsets[i]
+
+func spelling(id: Int) -> wire.View:
+    if id >= SYSTEM:
+        return wire.text_view(system_name(id - SYSTEM))
+    if id == -1:
+        return wire.text_view("__x86_return_thunk")
+    if id == 0:
+        if host.start_symbol():
+            return wire.text_view("_start")
+        return wire.text_view("main")
+    if sym.kind(id) == 3:
+        return attrs.exported(id)
+    let t = sym.body(id)
+    return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+
+pub func name(i: Int) -> wire.View:
+    return spelling(ids[i])
+
+pub func strings(base: Int, prefix: Bool) -> Int:
+    var i: Int = 0
+    while i < n:
+        offsets[i] = bin.pos() - base
+        if prefix:
+            bin.byte0(95)
+        bin.append(name(i))
+        bin.byte0(0)
+        i += 1
+    return bin.pos() - base
+
+pub func expose(id: Int, at: Int, end: Int) -> Int
+uses io:
+    let t = sym.token(id)
+    if n >= 4096:
+        return lex.error(t, "too many native symbols")
+    if sym.asynchronous(id) || !catalog.c_type(sym.typ(id), true):
+        return lex.error(t, "unsupported C export result")
+    var k: Int = 0
+    while k < sym.size(id):
+        if sym.mode(id, k) != 0 || !catalog.c_type(sym.argtype(id, k), false):
+            return lex.error(t, "unsupported C export parameter")
+        k += 1
+    let key = spelling(id)
+    var j: Int = 0
+    while j < key.len:
+        let c = wire.view_byte(key, j)
+        let letter = c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+        if !letter && (j == 0 || c < 48 || c > 57):
+            return lex.error(t, "expected a C identifier as export name")
+        j += 1
+    var i = n
+    while i > 0:
+        let order = bin.compare(key, name(i - 1))
+        if order == 0:
+            return lex.error(t, "duplicate native export")
+        if order > 0:
+            break
+        ids[i] = ids[i - 1]
+        positions[i] = positions[i - 1]
+        sizes[i] = sizes[i - 1]
+        i -= 1
+    ids[i] = id
+    positions[i] = at - START
+    if !host.relocatable():
+        positions[i] = at
+    sizes[i] = end - at
+    n += 1
+    exposed = n
+    return i
+
+func require_symbol(id: Int) -> Int
+uses io:
+    if id == 0 && linux_thunk != 0:
+        return linux_thunk
+    if sym.value(id) != 0:
+        return sym.value(id)
+    var key = spelling(id)
+    if id == 0:
+        key = spelling(-1)
+    var i: Int = 0
+    while i < n:
+        if bin.compare(name(i), key) == 0:
+            if id == 0 || ids[i] == -1:
+                return host.fail("reserved kernel return symbol")
+            let same = sym.same_abi(sym.prototype(id), sym.prototype(ids[i]))
+            if sym.kind(id) != sym.kind(ids[i]) || !same ||
+               sym.variadic(id) != sym.variadic(ids[i]):
+                return lex.error(sym.token(id), "conflicting external symbols")
+            return sym.bind(id, i + 1)
+        i += 1
+    if n == 4096:
+        return host.fail("too many native imports")
+    ids[n] = id
+    n += 1
+    if id == 0:
+        ids[n - 1] = -1
+        linux_thunk = n
+        return n
+    return sym.bind(id, n)
+
+func require_system(slot: Int) -> Int
+uses io:
+    if system_ids[slot] != 0:
+        return system_ids[slot]
+    let key = spelling(SYSTEM + slot)
+    var i = 0
+    while i < n:
+        if bin.compare(name(i), key) == 0:
+            if i < exposed || sym.kind(ids[i]) == sym.C_STATIC:
+                return host.fail("conflicting desktop runtime symbol")
+            system_ids[slot] = i + 1
+            return i + 1
+        i += 1
+    if n == 4096:
+        return host.fail("too many native imports")
+    ids[n] = SYSTEM + slot
+    n += 1
+    system_ids[slot] = n
+    return n
+
+pub func symbol(target: Int) -> Int:
+    if target >= links.EXTERNAL + SYSTEM:
+        return system_ids[target - links.EXTERNAL - SYSTEM] - 1
+    if target == links.EXTERNAL:
+        return linux_thunk - 1
+    return sym.value(target - links.EXTERNAL) - 1
+
+pub func variable(target: Int) -> Bool:
+    let id = target - links.EXTERNAL
+    return id > 0 && id < SYSTEM && sym.kind(id) == sym.C_STATIC
+
+pub func collect(memory: Int) -> Int
+uses io:
+    links.resolve(0)
+    code = bin.pos() - START
+    var i: Int = 0
+    var total: Int = 0
+    var systems = 0
+    while i < links.count():
+        let target = links.target_at(i)
+        if target >= 0:
+            var bytes = 4
+            if links.wide(i):
+                bytes = 8
+            if links.wide(i) != host.large_model():
+                return host.fail("inconsistent native address model")
+            if links.site(i) < START || links.site(i) > bin.pos() - bytes:
+                return host.fail("native relocation outside text")
+            if target >= links.EXTERNAL + SYSTEM:
+                let slot = target - links.EXTERNAL - SYSTEM
+                if slot >= 3 || !host.windows() && !host.macos():
+                    return host.fail("invalid desktop runtime relocation")
+                systems |= 1 << slot
+            else if target >= links.EXTERNAL:
+                require_symbol(target - links.EXTERNAL)
+            else if target >= memory:
+                return host.fail("native relocation outside BSS")
+            total += 1
+        i += 1
+    // Bind explicit declarations first, so repeated names share one import.
+    i = 0
+    while systems != 0:
+        if systems & 1 != 0:
+            require_system(i)
+        systems = systems >> 1
+        i += 1
+    return total

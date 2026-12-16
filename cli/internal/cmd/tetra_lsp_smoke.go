@@ -1,12 +1,14 @@
 package cmd
 
 import (
+	_ "embed"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"tetra_language/compiler"
 	ctarget "tetra_language/compiler/target"
@@ -517,515 +519,44 @@ const (
 	smokeSourceSetWasmWASIBuildOnly smokeSourceSet = "wasm-wasi-build-only"
 )
 
-var smokeCaseRegistry = map[smokeSourceSet][]smokeCase{
-	smokeSourceSetNative: {
-		{
-			name:         "islands_hello",
-			srcPath:      "examples/cli/memory/islands/islands_hello.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "islands_i32",
-			srcPath:      "examples/cli/memory/islands/islands_i32.tetra",
-			expectedExit: 55,
-		},
-		{
-			name:         "islands_overflow",
-			srcPath:      "examples/cli/memory/islands/islands_overflow.tetra",
-			expectedExit: 70,
-		},
-		{
-			name:         "mmio_smoke",
-			srcPath:      "examples/cli/memory/raw/mmio_smoke.tetra",
-			expectedExit: 123,
-		},
-		{
-			name:         "cap_mem_smoke",
-			srcPath:      "examples/cli/memory/raw/cap_mem_smoke.tetra",
-			expectedExit: 77,
-		},
-		{
-			name:         "memset_smoke",
-			srcPath:      "examples/cli/memory/raw/memset_smoke.tetra",
-			expectedExit: 88,
-		},
-		{
-			name:         "actors_pingpong",
-			srcPath:      "examples/actors/actors_pingpong.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:               "actor_sleep_pingpong",
-			srcPath:            "examples/actors/actor_sleep_pingpong.tetra",
-			expectedExit:       0,
-			deterministicClock: true,
-		},
-		{
-			name:         "flow_hello",
-			srcPath:      "examples/cli/flow/flow_hello.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "flow_struct_smoke",
-			srcPath:      "examples/cli/flow/flow_struct_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "flow_islands_smoke",
-			srcPath:      "examples/cli/flow/flow_islands_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "flow_unsafe_cap_mem_smoke",
-			srcPath:      "examples/cli/flow/flow_unsafe_cap_mem_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "ui_native_shell_smoke",
-			srcPath:      "examples/apps/ui/ui_native_shell_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "bool_smoke",
-			srcPath:      "examples/cli/smoke/scalars/bool_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "for_range_smoke",
-			srcPath:      "examples/cli/smoke/control/for_range_smoke.tetra",
-			expectedExit: 55,
-		},
-		{
-			name:         "for_collection_smoke",
-			srcPath:      "examples/cli/smoke/control/for_collection_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "for_collection_u8_smoke",
-			srcPath:      "examples/cli/smoke/control/for_collection_u8_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "loop_control_smoke",
-			srcPath:      "examples/cli/smoke/control/loop_control_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "complex_control_flow_smoke",
-			srcPath:      "examples/cli/smoke/control/complex_control_flow_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "unary_not_smoke",
-			srcPath:      "examples/cli/smoke/scalars/unary_not_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "const_smoke",
-			srcPath:      "examples/cli/smoke/scalars/const_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "const_bool_smoke",
-			srcPath:      "examples/cli/smoke/scalars/const_bool_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "local_const_smoke",
-			srcPath:      "examples/cli/smoke/scalars/local_const_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "compound_assignment_smoke",
-			srcPath:      "examples/cli/smoke/scalars/compound_assignment_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "else_if_smoke",
-			srcPath:      "examples/cli/smoke/control/else_if_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "enum_match_smoke",
-			srcPath:      "examples/cli/smoke/types/enum_match_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "enum_exhaustive_match_smoke",
-			srcPath:      "examples/cli/smoke/types/enum_exhaustive_match_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "effects_io_smoke",
-			srcPath:      "examples/cli/effects/effects_io_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "effects_mem_smoke",
-			srcPath:      "examples/cli/effects/effects_mem_smoke.tetra",
-			expectedExit: 17,
-		},
-		{
-			name:         "effects_actors_smoke",
-			srcPath:      "examples/cli/effects/effects_actors_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "optional_smoke",
-			srcPath:      "examples/cli/smoke/types/optional_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "optional_match_smoke",
-			srcPath:      "examples/cli/smoke/types/optional_match_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "optional_match_some_smoke",
-			srcPath:      "examples/cli/smoke/types/optional_match_some_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "ownership_smoke",
-			srcPath:      "examples/cli/memory/ownership/ownership_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "typed_errors_smoke",
-			srcPath:      "examples/cli/smoke/errors/typed_errors_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "async_smoke",
-			srcPath:      "examples/actors/async/async_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "task_smoke",
-			srcPath:      "examples/actors/tasks/task_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "time_sleep_smoke",
-			srcPath:      "examples/actors/async/time_sleep_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:               "task_sleep_deadline_smoke",
-			srcPath:            "examples/actors/tasks/task_sleep_deadline_smoke.tetra",
-			expectedExit:       0,
-			deterministicClock: true,
-		},
-		{
-			name:               "task_join_wait_smoke",
-			srcPath:            "examples/actors/tasks/task_join_wait_smoke.tetra",
-			expectedExit:       5,
-			deterministicClock: true,
-		},
-		{
-			name:               "task_group_cancel_smoke",
-			srcPath:            "examples/actors/tasks/task_group_cancel_smoke.tetra",
-			expectedExit:       1,
-			deterministicClock: true,
-		},
-		{
-			name:         "task_group_lifecycle_smoke",
-			srcPath:      "examples/actors/tasks/task_group_lifecycle_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:               "deadline_aware_waits_smoke",
-			srcPath:            "examples/actors/async/deadline_aware_waits_smoke.tetra",
-			expectedExit:       0,
-			deterministicClock: true,
-		},
-		{
-			name:               "wait_composition_smoke",
-			srcPath:            "examples/actors/async/wait_composition_smoke.tetra",
-			expectedExit:       0,
-			deterministicClock: true,
-		},
-		{
-			name:         "core_math_smoke",
-			srcPath:      "examples/cli/core/data/core_math_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_memory_smoke",
-			srcPath:      "examples/cli/core/memory/core_memory_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_strings_smoke",
-			srcPath:      "examples/cli/core/data/core_strings_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_slices_smoke",
-			srcPath:      "examples/cli/core/data/core_slices_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_io_smoke",
-			srcPath:      "examples/cli/core/platform/core_io_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_testing_smoke",
-			srcPath:      "examples/cli/core/runtime/core_testing_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_collections_smoke",
-			srcPath:      "examples/cli/core/data/core_collections_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_component_smoke",
-			srcPath:      "examples/cli/core/surface/core_component_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_serialization_smoke",
-			srcPath:      "examples/cli/core/data/core_serialization_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_filesystem_smoke",
-			srcPath:      "examples/cli/core/platform/core_filesystem_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_networking_smoke",
-			srcPath:      "examples/cli/core/platform/core_networking_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_async_smoke",
-			srcPath:      "examples/actors/async/core_async_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_sync_smoke",
-			srcPath:      "examples/cli/core/runtime/core_sync_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_time_smoke",
-			srcPath:      "examples/cli/core/platform/core_time_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_crypto_smoke",
-			srcPath:      "examples/cli/core/memory/core_crypto_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "core_capability_smoke",
-			srcPath:      "examples/cli/core/memory/core_capability_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "extension_smoke",
-			srcPath:      "examples/cli/smoke/language/extension_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "generic_smoke",
-			srcPath:      "examples/cli/smoke/language/generic_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "protocol_impl_smoke",
-			srcPath:      "examples/cli/smoke/language/protocol_impl_smoke.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "surface_counter",
-			srcPath:      "examples/apps/surface/runtime/surface_counter.tetra",
-			expectedExit: 1,
-		},
-		{
-			name:         "surface_text_input",
-			srcPath:      "examples/apps/surface/runtime/surface_text_input.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "surface_migration_ui_web_smoke",
-			srcPath:      "examples/apps/surface/migration/surface_migration_ui_web_smoke.tetra",
-			expectedExit: 26,
-		},
-		{
-			name:         "surface_migration_ui_native_shell_smoke",
-			srcPath:      "examples/apps/surface/migration/surface_migration_ui_native_shell_smoke.tetra",
-			expectedExit: 27,
-		},
-		{
-			name:         "surface_migration_dogfood_web_ui",
-			srcPath:      "examples/apps/surface/migration/surface_migration_dogfood_web_ui.tetra",
-			expectedExit: 43,
-		},
-		{
-			name:         "dogfood_cli",
-			srcPath:      "examples/cli/projects/dogfood_cli/src/main.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "dogfood_actor_task",
-			srcPath:      "examples/cli/projects/dogfood_actor_task/src/main.tetra",
-			expectedExit: 0,
-		},
-	},
-	smokeSourceSetWasmBuildOnly: {
-		{
-			name:         "legacy_hello",
-			srcPath:      "examples/cli/smoke/basic/hello.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "effects_io_smoke",
-			srcPath:      "examples/cli/effects/effects_io_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "ui_web_smoke",
-			srcPath:      "examples/apps/ui/ui_web_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "core_slices_smoke",
-			srcPath:      "examples/cli/core/data/core_slices_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "wasm_globals_smoke",
-			srcPath:      "examples/apps/wasm/wasm_globals_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "surface_counter",
-			srcPath:      "examples/apps/surface/runtime/surface_counter.tetra",
-			expectedExit: 1,
-		},
-		{
-			name:         "surface_text_input",
-			srcPath:      "examples/apps/surface/runtime/surface_text_input.tetra",
-			expectedExit: 42,
-		},
-		{
-			name:         "wasm_multi_return_2_smoke",
-			srcPath:      "examples/apps/wasm/wasm_multi_return_2_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "wasm_multi_return_3_smoke",
-			srcPath:      "examples/apps/wasm/wasm_multi_return_3_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "wasm_multi_return_4_smoke",
-			srcPath:      "examples/apps/wasm/wasm_multi_return_4_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "dogfood_wasi",
-			srcPath:      "examples/cli/projects/dogfood_wasi/src/main.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "dogfood_web_ui",
-			srcPath:      "examples/cli/projects/dogfood_web_ui/src/main.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:               "time_sleep_smoke",
-			srcPath:            "examples/actors/async/time_sleep_smoke.tetra",
-			expectedExit:       0,
-			expectedDiagnostic: "runtime not supported on wasm32",
-		},
-		{
-			name:               "task_smoke",
-			srcPath:            "examples/actors/tasks/task_smoke.tetra",
-			expectedExit:       42,
-			expectedDiagnostic: "runtime not supported on wasm32",
-		},
-		{
-			name:               "actors_pingpong",
-			srcPath:            "examples/actors/actors_pingpong.tetra",
-			expectedExit:       0,
-			expectedDiagnostic: "runtime not supported on wasm32",
-		},
-	},
-	smokeSourceSetWasmWASIBuildOnly: {
-		{
-			name:         "legacy_hello",
-			srcPath:      "examples/cli/smoke/basic/hello.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "effects_io_smoke",
-			srcPath:      "examples/cli/effects/effects_io_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "ui_web_smoke",
-			srcPath:      "examples/apps/ui/ui_web_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "core_slices_smoke",
-			srcPath:      "examples/cli/core/data/core_slices_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "wasm_globals_smoke",
-			srcPath:      "examples/apps/wasm/wasm_globals_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "wasm_multi_return_2_smoke",
-			srcPath:      "examples/apps/wasm/wasm_multi_return_2_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "wasm_multi_return_3_smoke",
-			srcPath:      "examples/apps/wasm/wasm_multi_return_3_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "wasm_multi_return_4_smoke",
-			srcPath:      "examples/apps/wasm/wasm_multi_return_4_smoke.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "dogfood_wasi",
-			srcPath:      "examples/cli/projects/dogfood_wasi/src/main.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:         "dogfood_web_ui",
-			srcPath:      "examples/cli/projects/dogfood_web_ui/src/main.tetra",
-			expectedExit: 0,
-		},
-		{
-			name:               "time_sleep_smoke",
-			srcPath:            "examples/actors/async/time_sleep_smoke.tetra",
-			expectedExit:       0,
-			expectedDiagnostic: "runtime not supported on wasm32",
-		},
-		{
-			name:               "task_smoke",
-			srcPath:            "examples/actors/tasks/task_smoke.tetra",
-			expectedExit:       42,
-			expectedDiagnostic: "runtime not supported on wasm32",
-		},
-		{
-			name:               "actors_pingpong",
-			srcPath:            "examples/actors/actors_pingpong.tetra",
-			expectedExit:       0,
-			expectedDiagnostic: "runtime not supported on wasm32",
-		},
-	},
+//go:embed smoke.list
+var smokeData string
+
+// The native compiler reads the same ordered lists, including timing and
+// negative cases. Keep platform-specific diagnostics in each backend.
+var smokeCaseRegistry = smokeRegistry(smokeData)
+
+func smokeRegistry(raw string) map[smokeSourceSet][]smokeCase {
+	fields := strings.Fields(raw)
+	registry := make(map[smokeSourceSet][]smokeCase)
+	if len(fields) == 0 || len(fields)%5 != 0 {
+		panic("invalid smoke registry")
+	}
+	for len(fields) != 0 {
+		set := smokeSourceSet(fields[0])
+		switch set {
+		case smokeSourceSetNative, smokeSourceSetWasmBuildOnly, smokeSourceSetWasmWASIBuildOnly:
+		default:
+			panic("invalid smoke source set")
+		}
+		exit, err := strconv.Atoi(fields[2])
+		if err != nil || exit < 0 || exit > 255 {
+			panic("invalid expected smoke exit")
+		}
+		c := smokeCase{name: fields[1], srcPath: fields[4], expectedExit: exit}
+		switch fields[3] {
+		case "clock":
+			c.deterministicClock = true
+		case "actors":
+			c.expectedDiagnostic = "runtime not supported on wasm32"
+		case "normal":
+		default:
+			panic("invalid smoke property")
+		}
+		registry[set] = append(registry[set], c)
+		fields = fields[5:]
+	}
+	return registry
 }
 
 func smokeRegistryCases(set smokeSourceSet) []smokeCase {

@@ -1,0 +1,885 @@
+// Handles can be copied. A final operation invalidates every alias, even
+// through optional, enum, record and call results. Immutable nodes describe
+// the value of an expression. The branch journal owns all mutable state.
+module sema.resources
+
+import frontend.lexer as lex
+import sema.imported_paths as paths
+import sema.places as places
+import sema.projections as projections
+import sema.symbols as sym
+import sema.turns as turns
+import sema.variants as variants
+
+const CHOICE: Int = -1
+const ISLAND: Int = 16
+const VIEW: Int = 32
+const WINDOW: Int = 64
+const PIXELS: Int = 128
+const RAW_HANDLE: Int = -2
+const ALIAS: Int = -3
+pub const PARAMETER: Int = 1
+pub const OWNED: Int = 2
+pub const SCOPED: Int = 4
+pub const READ_ONLY: Int = 8
+var origins: [16384]u8
+var lifetimes: [16384]Int
+var headers: [16384]Int
+var moved: [16384]Int
+var block_start: Int
+var deepest: Int
+var authority: Int
+var identity: Int
+var returned: Int
+var aliased: Bool
+var writes: [4096]Int
+var targets: [4096]Int
+var target_types: [4096]Int
+var write_count: Int
+var classes: [65536]u16
+var masks: [16384]u8
+var unnamed: [16384]u8
+var fields: [16384]Int
+var children: [16384]u16
+var tails: [16384]u16
+var visited: [16384]Int
+var generation: Int
+var count: Int
+var current: Int
+var inquiry: Int
+
+func category(ty: Int) -> Int:
+    if ty == sym.ACTOR:
+        return 1
+    if ty == sym.LEGACY_TASK || sym.typed_ticket(ty):
+        return 2
+    if ty == sym.TASK_GROUP:
+        return 4
+    if ty == sym.TASK_SCOPE:
+        return 8
+    if ty == 25:
+        return ISLAND
+    if sym.slice(ty) || sym.pointer(ty):
+        return VIEW
+    return 0
+
+func shape(ty: Int) -> Int:
+    if !sym.record(ty):
+        return category(ty)
+    let id = ty - 32
+    if classes[id] != 0:
+        return classes[id] as Int - 1
+    classes[id] = 1u16
+    var mask: Int = 0
+    let kind = turns.direct(ty)
+    if kind == turns.WINDOW:
+        mask = WINDOW
+    else if kind == turns.FRAME:
+        mask = PIXELS
+    var i: Int = 0
+    while i < sym.size(id):
+        mask = mask | shape(sym.argtype(id, i))
+        i += 1
+    classes[id] = (mask + 1) as u16
+    return mask
+
+pub func owner_only(ty: Int) -> Bool:
+    return shape(ty) == ISLAND
+
+pub func value() -> Int:
+    return current
+
+pub func set(node: Int) -> Int:
+    current = node
+    return node
+
+pub func status(start: Int) -> Int:
+    let before = inquiry
+    inquiry = start
+    return before
+
+func node(t: Int, mask: Int, column: Int, item: Int, tail: Int) -> Int
+uses io:
+    if count >= 16383:
+        return lex.ownership(t, "resource expression limit")
+    count += 1
+    masks[count] = mask as u8
+    fields[count] = column
+    children[count] = item as u16
+    tails[count] = tail as u16
+    if item == 0:
+        places.fresh(count)
+    return count
+
+func add(t: Int, tree: Int, column: Int, item: Int) -> Int
+uses io:
+    if item == 0:
+        return tree
+    if column == CHOICE && (tree == 0 || tree == item):
+        return item
+    return node(t, (masks[tree] | masks[item]) as Int, column, item, tree)
+
+// A non-consuming call can expose a handle that still belongs to its
+// input. The alias may be used in this frame, but it cannot transfer
+// that frame's cleanup obligation to the next caller.
+func alias(t: Int, tree: Int) -> Int
+uses io:
+    if masks[tree] as Int & ISLAND == 0 || fields[tree] == ALIAS:
+        return tree
+    return node(t, masks[tree] as Int, ALIAS, tree, 0)
+
+func window(t: Int) -> Int
+uses io:
+    return add(t, 0, 0, node(t, WINDOW, 0, 0, 0))
+
+func frame(t: Int, owner: Int) -> Int
+uses io:
+    let base = add(t, 0, 0, owner)
+    return add(t, base, 4, node(t, PIXELS, 0, 0, 0))
+
+func fresh(t: Int, ty: Int, depth: Int, projected: Bool) -> Int
+uses io:
+    var mask = shape(ty) & ~VIEW
+    // Give inout fields distinct identities even when their caller
+    // is not known yet. An unrelated field replacement must not end
+    // a borrow of a sibling returned through an accessor.
+    if projected && !sym.fixed(ty) && (sym.record(ty) || sym.slice(ty)):
+        mask = shape(ty)
+    if mask == 0:
+        return 0
+    if depth > 64:
+        return lex.ownership(t, "recursive resource type")
+    if !sym.record(ty):
+        if ty == 25:
+            return island(t, OWNED, block_start)
+        return node(t, mask, 0, 0, 0)
+    let kind = turns.direct(ty)
+    if kind == turns.WINDOW:
+        return window(t)
+    if kind == turns.FRAME:
+        return frame(t, window(t))
+    var result = 0
+    var i = 0
+    while i < sym.size(ty - 32):
+        let item = fresh(t, sym.argtype(ty - 32, i), depth + 1, projected)
+        result = add(t, result, i, item)
+        i += 1
+    return result
+
+pub func block(mark: Int) -> Int:
+    let old = block_start
+    block_start = mark
+    return old
+
+func island(t: Int, rules: Int, floor: Int) -> Int
+uses io:
+    let result = node(t, ISLAND, 0, 0, 0)
+    origins[result] = rules as u8
+    unnamed[result] = 0u8
+    lifetimes[result] = floor
+    headers[result] = 0
+    return result
+
+pub func birth(t: Int, rules: Int) -> Int
+uses io:
+    return set(island(t, rules, block_start))
+
+pub func created(t: Int) -> Int
+uses io:
+    let owner = birth(t, OWNED)
+    unnamed[owner] = 1u8
+    return owner
+
+pub func message_owner(t: Int) -> Int
+uses io:
+    let rights = unique(t)
+    if rights != 0 && unnamed[identity] != 0:
+        return lex.ownership(t, "island transfer payload must be a local value")
+    return rights
+
+pub func message_view(t: Int) -> Int
+uses io:
+    return set(node(t, VIEW, 0, 0, 0))
+
+pub func enter(id: Int) -> Int
+uses io:
+    current = 0
+    inquiry = 0
+    count = 0
+    block_start = 0
+    returned = 0
+    write_count = 0
+    var i = 0
+    while i < sym.size(id):
+        var first = count
+        let arg = sym.argtype(id, i)
+        let item = fresh(sym.token(id), arg, 0, sym.mode(id, i) == 2 && sym.record(arg))
+        if item != 0:
+            while first < count:
+                first += 1
+                if masks[first] == ISLAND as u8 && children[first] == 0:
+                    var rights = PARAMETER
+                    if sym.mode(id, i) == 3:
+                        rights = OWNED
+                    else if sym.mode(id, i) == 1:
+                        rights = PARAMETER | READ_ONLY
+                    origins[first] = rights as u8
+                    sym.attach(65537 + i, rights)
+            places.assign(i + 1, item, sym.argname(id, i))
+        i += 1
+    return id
+
+func visit(tree: Int, t: Int, reason: Int) -> Int
+uses io:
+    var row = tree
+    while row != 0 && visited[row] != generation:
+        visited[row] = generation
+        let item = children[row] as Int
+        if item == 0:
+            if reason < 0:
+                if masks[row] == ISLAND as u8:
+                    if identity != 0 && identity != row:
+                        identity = -1
+                    else:
+                        identity = row
+                    authority = authority | origins[row] as Int
+                    if deepest < lifetimes[row]:
+                        deepest = lifetimes[row]
+            else if reason == 0:
+                places.verify(row, t, inquiry == t)
+            else:
+                places.finalize(row, t, reason)
+        else:
+            if fields[row] == ALIAS && reason < 0:
+                aliased = true
+            visit(item, t, reason)
+        row = tails[row] as Int
+    return tree
+
+pub func region() -> Int
+uses io:
+    identity = 0
+    aliased = false
+    if masks[current] as Int & ISLAND == 0:
+        return 0
+    generation += 1
+    deepest = 0
+    authority = 0
+    visit(current, 0, -1)
+    return authority
+
+pub func floor() -> Int:
+    return deepest
+
+pub func level() -> Int:
+    return block_start
+
+// Move every owner once, retaining alias relationships within the result.
+// A view-only record passed to a constructor is a borrow, not a move.
+func transfer(tree: Int, t: Int, header: Int, limit: Int) -> Int
+uses io:
+    if tree == 0 || masks[tree] as Int & ISLAND == 0:
+        return tree
+    if visited[tree] == generation:
+        return moved[tree]
+    visited[tree] = generation
+    let item = children[tree] as Int
+    if item == 0:
+        if origins[tree] != OWNED as u8:
+            return lex.ownership(t, "cannot transfer an island held by another scope")
+        places.finalize(tree, t, places.TRANSFER)
+        var floor0 = lifetimes[tree]
+        var holder = headers[tree]
+        if header != 0:
+            floor0 = limit
+            holder = header
+        let next = island(t, OWNED, floor0)
+        headers[next] = holder
+        moved[tree] = next
+    else if fields[tree] == ALIAS:
+        if header != 0:
+            return lex.lifetime(t, "arena value cannot escape through an alias")
+        moved[tree] = alias(t, transfer(item, t, header, limit))
+    else:
+        let tail = transfer(tails[tree] as Int, t, header, limit)
+        let child = transfer(item, t, header, limit)
+        moved[tree] = add(t, tail, fields[tree], child)
+    return moved[tree]
+
+pub func extend(t: Int, limit: Int, header: Int, ty: Int) -> Int
+uses io:
+    if owners(t, ty) != OWNED:
+        return lex.lifetime(t, "only an owned island can move into an outer scope")
+    // An alias of an earlier replacement still points at the old
+    // mapping, even after its binding is assigned an unrelated owner.
+    var i = 1
+    while i <= count:
+        if masks[i] == ISLAND as u8 && children[i] == 0 && headers[i] == header:
+            places.finalize(i, t, places.RELEASED)
+        i += 1
+    generation += 1
+    return set(transfer(current, t, header, limit))
+
+pub func unique(t: Int) -> Int
+uses io:
+    let rights = region()
+    if identity < 0:
+        return lex.ownership(t, "ambiguous island provenance after control-flow merge")
+    return rights
+
+// Distinct owner columns may have different identities. A single column
+// must never receive two possible identities or the same mapping twice.
+// A slice referring into a region is not an independent heap field.
+func columns(tree: Int, ty: Int, t: Int) -> Int
+uses io:
+    var row = tree
+    while row != 0 && masks[row] as Int & ISLAND != 0:
+        let item = children[row] as Int
+        let tail = tails[row] as Int
+        if item == 0:
+            if ty != 25:
+                return 0
+            if visited[row] == generation:
+                return lex.ownership(t, "island owner occurs in more than one field")
+            visited[row] = generation
+        else if masks[item] as Int & ISLAND != 0:
+            let column = fields[row]
+            if column == CHOICE && masks[tail] as Int & ISLAND != 0:
+                return lex.ownership(t, "ambiguous island provenance after control-flow merge")
+            if column == ALIAS && !owner_only(ty):
+                return 0
+            if column == CHOICE || column == ALIAS:
+                if columns(item, ty, t) == 0:
+                    return 0
+            else:
+                var index = column
+                if variants.tagged(ty):
+                    index = column & 255
+                if !sym.record(ty) || index < 0 || index >= sym.size(ty - 32):
+                    return lex.ownership(t, "unresolved island owner field")
+                if columns(item, sym.argtype(ty - 32, index), t) == 0:
+                    return 0
+        row = tail
+    return 1
+
+// A received message can deliberately pair an owner with a view into
+// that mapping. Such a view must never be retired by the heap allocator.
+pub func independent(t: Int, ty: Int) -> Bool
+uses io:
+    generation += 1
+    return columns(current, ty, t) != 0
+
+pub func owners(t: Int, ty: Int) -> Int
+uses io:
+    if sym.island_fields(ty) == 1 && owner_only(ty):
+        return unique(t)
+    if shape(ty) & ~(ISLAND | VIEW) != 0:
+        return lex.ownership(t, "island record contains non-transferable resources")
+    let rights = region()
+    if !independent(t, ty):
+        return lex.lifetime(t, "island view cannot transfer as a heap field")
+    return rights
+
+pub func returning(t: Int, ty: Int) -> Int
+uses io:
+    let rights = owners(t, ty)
+    if rights & PARAMETER != 0 || rights == OWNED:
+        var source = identity
+        if rights & PARAMETER != 0 && identity < 0:
+            // A direct aggregate alias preserves the parameter's field
+            // identities without moving the caller's cleanup obligations.
+            var i = 1
+            while i <= sym.size(sym.current()) && places.source(places.binding(i)) != current:
+                i += 1
+            if i > sym.size(sym.current()):
+                return lex.ownership(t, "return mixes resource provenance")
+            source = current
+        if rights == OWNED:
+            if aliased:
+                return lex.lifetime(t, "arena value cannot escape through an alias")
+            source = -1
+        if returned != 0 && returned != source:
+            return lex.ownership(t, "return mixes resource provenance")
+        returned = source
+    return rights
+
+func includes(tree: Int, owner: Int) -> Bool:
+    var row = tree
+    while row != 0 && visited[row] != generation:
+        visited[row] = generation
+        if row == owner || includes(children[row] as Int, owner):
+            return true
+        row = tails[row] as Int
+    return false
+
+pub func resettable(t: Int) -> Int
+uses io:
+    var slot = sym.depth()
+    while slot > 0:
+        let ty = sym.typ(slot + 65536)
+        if shape(ty) & VIEW != 0 && !places.gone(slot):
+            var at = places.binding(slot)
+            while at != 0:
+                generation += 1
+                if includes(places.source(at), identity):
+                    return lex.ownership(t, "cannot reset island while a borrowed view is alive")
+                at = places.alternative(at)
+        slot -= 1
+    return identity
+
+pub func verify(t: Int) -> Int
+uses io:
+    if current != 0:
+        generation += 1
+        visit(current, t, 0)
+    return current
+
+// A slice can carry an existing island identity. An ordinary slice does
+// not create one, so no ownership journal is needed for a plain array.
+func accepts(mask: Int) -> Bool:
+    if mask & VIEW != 0 && masks[current] as Int & (ISLAND | PIXELS) != 0:
+        return true
+    return mask & masks[current] as Int != 0
+
+pub func finish(t: Int, ty: Int) -> Int
+uses io:
+    let mask = shape(ty)
+    if ty == 1 && masks[current] as Int == WINDOW:
+        return verify(t)
+    if mask == 0:
+        return set(0)
+    if !accepts(mask):
+        return set(fresh(t, ty, 0, false))
+    // A sum's discriminant stays readable. Check the selected payload
+    // on use, without consulting an inactive arm's slice dependencies.
+    if mask == VIEW && variants.tagged(ty) && lex.eq(t - 1, "match"):
+        return current
+    return verify(t)
+
+pub func finalize(t: Int, reason: Int) -> Int
+uses io:
+    if current != 0:
+        generation += 1
+        visit(current, t, reason)
+    return set(0)
+
+pub func read(id: Int) -> Int
+uses io:
+    current = 0
+    if id > 65536:
+        var at = places.binding(id - 65536)
+        while at != 0:
+            current = add(sym.token(id), current, CHOICE, places.source(at))
+            at = places.alternative(at)
+    return current
+
+// Compare leaf identities, including values that came from different
+// branches. A field projection need not have the same root as its owner.
+pub func intersects(tree: Int, other: Int) -> Bool:
+    if other == 0 || masks[tree] & masks[other] == 0:
+        return false
+    var row = tree
+    while row != 0:
+        if children[row] == 0:
+            generation += 1
+            if includes(other, row):
+                return true
+        else if intersects(children[row] as Int, other):
+            return true
+        row = tails[row] as Int
+    return false
+
+pub func references(slot: Int, tree: Int) -> Bool:
+    var index = places.binding(slot)
+    while index != 0:
+        if intersects(tree, places.source(index)):
+            return true
+        index = places.alternative(index)
+    return false
+
+// The transfer journal already rejects reads of the exact retired slice
+// through an ordinary record. Killing the entire binding here would also
+// hide its independent fields. A wrapper whose only field is that slice
+// loses its entire loan, just like a direct alias.
+pub func consume(id: Int, t: Int) -> Int
+uses io:
+    if id <= 65536 || !sym.slice(sym.typ(id)):
+        return sym.consume(id, t)
+    let at = places.binding(id - 65536)
+    let key = places.source(at)
+    if places.alternative(at) != 0 || masks[key] as Int != VIEW || children[key] != 0 ||
+       !places.transferred(key):
+        return sym.consume(id, t)
+    sym.consume_field(id, t)
+    var slot = sym.dependent(id, 0)
+    while slot != 0:
+        let ty = sym.typ(65536 + slot)
+        if !sym.record(ty) || sym.kind(ty - 32) != 6 || shape(ty) != VIEW ||
+           sym.size(ty - 32) == 1 && sym.slice(sym.argtype(ty - 32, 0)) ||
+           places.alternative(places.binding(slot)) != 0 || !references(slot, key):
+            places.consume(slot, 0, t)
+        slot = sym.dependent(id, slot)
+    return id
+
+// Invalidate aliases, not the old resource itself. After a conditional
+// overwrite the original owner still denotes that resource on the other
+// arm, but the old views are no longer safe on every path.
+pub func replace(id: Int, t: Int, ty: Int) -> Int
+uses io:
+    if id <= 65536 || sym.inout_binding(id) || places.gone(id - 65536):
+        return id
+    if !sym.carries_view(ty, 0):
+        return id
+    let incoming = current
+    let old = read(id)
+    let owned = sym.slice(ty) && masks[old] as Int == VIEW || owner_only(ty) && region() == OWNED
+    set(incoming)
+    if old != 0 && incoming == old:
+        return id
+    let tagged = variants.tagged(ty)
+    if !tagged && !owned:
+        return id
+    var slot = 1
+    while slot <= sym.depth():
+        if slot + 65536 != id && !places.gone(slot) && sym.carries_view(sym.typ(slot + 65536), 0):
+            if owned && references(slot, old) || tagged && places.payload_of(slot, id):
+                places.invalidate(slot, t)
+        slot += 1
+    return id
+
+pub func escape(t: Int, ty: Int, returning: Bool) -> Int
+uses io:
+    if turns.active():
+        turns.escape(t, ty, masks[current] as Int & PIXELS != 0, returning)
+    return ty
+
+pub func capture(id: Int, t: Int) -> Int
+uses io:
+    if turns.active():
+        let saved = current
+        read(id)
+        escape(t, sym.typ(id), false)
+        set(saved)
+    return id
+
+func handle(ty: Int) -> Bool:
+    return ty == 1 && masks[current] as Int == WINDOW
+
+pub func bind(id: Int, ty: Int) -> Int
+uses io:
+    if id <= 65536 || sym.inout_binding(id):
+        escape(sym.token(id), ty, false)
+    if id > 65536 && (shape(ty) != 0 || handle(ty)):
+        if ty == 25 && region() == OWNED && identity > 0:
+            unnamed[identity] = 0u8
+        if current == 0 && sym.slice(ty):
+            // Keep the original binding behind a field projection, so
+            // dropping a record can revoke just that slice's aliases.
+            current = node(sym.token(id), VIEW, 0, 0, 0)
+        else if current == 0:
+            current = fresh(sym.token(id), ty, 0, false)
+        let slot = id - 65536
+        let binding = places.binding(slot)
+        if places.source(binding) != current || places.alternative(binding) != 0:
+            places.assign(slot, current, sym.token(id))
+    return id
+
+pub func field(tree: Int, column: Int, t: Int) -> Int
+uses io:
+    var row = tree
+    var result: Int = 0
+    while row != 0:
+        let item = children[row] as Int
+        if item == 0:
+            return add(t, result, CHOICE, row)
+        if fields[row] == column:
+            return add(t, result, CHOICE, item)
+        if fields[row] == CHOICE:
+            result = add(t, result, CHOICE, field(item, column, t))
+        if fields[row] == ALIAS:
+            result = add(t, result, CHOICE, alias(t, field(item, column, t)))
+        row = tails[row] as Int
+    return result
+
+pub func project(tree: Int, column: Int, t: Int) -> Int
+uses io:
+    if masks[tree] as Int & WINDOW != 0:
+        generation += 1
+        visit(tree, t, 0)
+    return set(field(tree, column, t))
+
+pub func member(tree: Int, column: Int, t: Int) -> Int
+uses io:
+    return add(t, tree, column, current)
+
+pub func optional(t: Int, ty: Int) -> Int
+uses io:
+    // An ordinary record snapshot can still be backed by a live local
+    // slice. It borrows that allocation independently of the record. For
+    // owned leaves retain their identity so dropping the owner revokes it.
+    if sym.record(ty) && masks[current] as Int == VIEW:
+        var i = sym.depth()
+        while i > 0:
+            let id = 65536 + i
+            if sym.slice(sym.typ(id)) && sym.view(id) == 0 && references(i, current):
+                if !places.gone(i):
+                    return set(0)
+            i -= 1
+    return set(member(0, 1, t))
+
+// The physical ABI reuses a column for cases of equal type. Keep case
+// identity in the ownership tree until a pattern selects a single arm.
+pub func variant(tree: Int, tag: Int, column: Int, t: Int) -> Int
+uses io:
+    return add(t, tree, projections.key(tag, column), current)
+
+func arm(tree: Int, tag: Int, t: Int) -> Int
+uses io:
+    var row = tree
+    var result = 0
+    while row != 0:
+        let item = children[row] as Int
+        if item == 0:
+            return add(t, result, CHOICE, row)
+        let key = fields[row]
+        if key == CHOICE:
+            result = add(t, result, CHOICE, arm(item, tag, t))
+        else if key == ALIAS:
+            result = add(t, result, CHOICE, alias(t, arm(item, tag, t)))
+        else if key < 256 || key / 256 == tag + 1:
+            result = add(t, result, key & 255, item)
+        row = tails[row] as Int
+    return result
+
+pub func select(tag: Int, t: Int) -> Int
+uses io:
+    return set(arm(current, tag, t))
+
+pub func validate_message(t: Int, tag: Int) -> Int
+uses io:
+    let tree = arm(current, tag, t)
+    if masks[tree] as Int & (ISLAND | VIEW) == (ISLAND | VIEW):
+        return lex.ownership(t, "message slice must belong to its moved island")
+    return tree
+
+// A projection assignment changes the receiving record, not its old copies.
+// Rebuild only the records on that path. Other fields keep their identities.
+func update(tree: Int, ty: Int, path: Int, item: Int, depth: Int) -> Int
+uses io:
+    if !lex.eq(path + 1, "."):
+        return item
+    if depth > 64:
+        return lex.ownership(path, "resource projection limit")
+    let owner = ty - 32
+    let index = sym.field(owner, path + 2)
+    var result = 0
+    var i = 0
+    while i < sym.size(owner):
+        var child = field(tree, i, path)
+        if i == index:
+            child = update(child, sym.argtype(owner, i), path + 2, item, depth + 1)
+        result = add(path, result, i, child)
+        i += 1
+    return result
+
+pub func assign_field(id: Int, t: Int, ty: Int) -> Int
+uses io:
+    if id <= 65536 || sym.inout_binding(id):
+        escape(t, ty, false)
+    if id > 65536 && (shape(ty) != 0 || handle(ty)):
+        let item = current
+        let base = read(id)
+        current = update(base, sym.typ(id), t, item, 0)
+        if sym.inout_binding(id) && turns.ephemeral(sym.typ(id)):
+            places.assign(id - 65536, current, t)
+        else:
+            bind(id, sym.typ(id))
+    return id
+
+pub func mark() -> Int:
+    return write_count
+
+// A mutable place can receive a view from another argument. Preserve
+// projections on whole-record moves and union the inputs for swaps.
+pub func flow(tree: Int, id: Int, index: Int, mode: Int, t: Int) -> Int
+uses io:
+    if sym.kind(id) == 6:
+        return tree
+    let ty = sym.argtype(id, index)
+    if mode == 2 && (ty < 0 || shape(ty) & VIEW != 0):
+        if write_count >= 4096:
+            return lex.ownership(t, "too many pending mutable arguments")
+        targets[write_count] = sym.lookup(sym.owner(sym.current()), t)
+        target_types[write_count] = ty
+        writes[write_count] = t
+        write_count += 1
+    if masks[current] as Int & ISLAND != 0 && shape(ty) & ISLAND == 0:
+        // Distinct slice element types cannot be swapped. Keep alternatives
+        // of the same type, including those arriving through a projection.
+        if sym.slice(ty):
+            return add(t, tree, CHOICE, add(t, 0, ty, current))
+        return add(t, tree, CHOICE, current)
+    return tree
+
+pub func write_back(mark0: Int, tree: Int) -> Int
+uses io:
+    if tree == 0:
+        write_count = mark0
+        return mark0
+    let saved = current
+    while write_count > mark0:
+        write_count -= 1
+        let target = targets[write_count]
+        let t = writes[write_count]
+        if sym.slice(target_types[write_count]):
+            set(field(tree, target_types[write_count], t))
+            if current == 0:
+                continue
+        else:
+            set(tree)
+        let rights = region()
+        if target <= 65536 + floor() || sym.inout_binding(target):
+            return lex.lifetime(t, "cannot store an island view in an outer binding")
+        if lex.eq(t + 1, "."):
+            assign_field(target, t, target_types[write_count])
+        else:
+            bind(target, sym.typ(target))
+        sym.attach(target, rights)
+    return set(saved)
+
+// Present consumes the pixel lease, never the window itself. A raw host
+// handle and a reconstructed Surface retain the same close identity.
+pub func surface_arg(name: Int, index: Int, pending: Int) -> Int:
+    let mask = masks[current] as Int
+    if index == 0 && mask & WINDOW != 0 && lex.eq(name, "surface_close"):
+        // The primitive ABI accepts an unowned Int and reports invalid
+        // descriptors via its return code. Only a Surface owns a lease.
+        if fields[current] == RAW_HANDLE:
+            return pending
+        return current
+    if index == 1 && mask & PIXELS != 0 && lex.eq(name, "surface_present_rgba"):
+        return current
+    return pending
+
+pub func surface_result(name: Int, pending: Int) -> Int
+uses io:
+    // Width, height and stride may be read from the frame after its pixels
+    // have been supplied. Consumption starts only at the call boundary.
+    if pending != 0:
+        set(pending)
+        verify(name)
+        if lex.eq(name, "surface_close"):
+            return finalize(name, places.CLOSED)
+        return finalize(name, places.TRANSFER)
+    if lex.eq(name, "surface_open"):
+        return set(node(name, WINDOW, RAW_HANDLE, 0, 0))
+    return set(0)
+
+// Project the actual argument, then wrap that identity back up in the
+// declared result path. Preserve alternative projections as separate arms.
+func imported(tree: Int, head: Int, index: Int, t: Int) -> Int
+uses io:
+    var result = tree
+    var row = head
+    while row != 0:
+        if paths.input(row) == index:
+            var item = current
+            let source = paths.source(row)
+            var i = 1
+            while i <= paths.part(source):
+                let key = paths.part(source + i)
+                if key >= 256:
+                    item = arm(item, key / 256 - 1, t)
+                item = field(item, key & 255, t)
+                i += 1
+            let dest = paths.output(row)
+            i = paths.part(dest)
+            while i > 0:
+                item = add(t, 0, paths.part(dest + i), item)
+                i -= 1
+            result = add(t, result, CHOICE, item)
+        row = paths.next(row)
+    return result
+
+// Plain wrappers can return a parameter, one of its fields, or a new record
+// containing it. Consuming calls transfer the identity to a new owner.
+pub func argument(tree: Int, id: Int, index: Int, mode: Int, t: Int) -> Int
+uses io:
+    if turns.builtin(id):
+        return surface_arg(sym.token(id), index, tree)
+    if turns.begin(id) && index == 0:
+        return frame(t, current)
+    if sym.kind(id) == 6 && turns.direct(id + 32) == turns.FRAME && index == 4:
+        if masks[current] as Int & PIXELS == 0:
+            set(add(t, current, CHOICE, node(t, PIXELS, 0, 0, 0)))
+    if current == 0 && sym.kind(id) == 6 && sym.slice(sym.argtype(id, index)):
+        message_view(t)
+    if current == 0:
+        return tree
+    if sym.kind(id) == 6:
+        let ty = sym.argtype(id, index)
+        if index == 0 && fields[current] == RAW_HANDLE && turns.direct(id + 32) == turns.WINDOW:
+            // A constructed Surface and all copies of its Int share the
+            // same leaf. Its close now invalidates the other projections.
+            fields[current] = 0
+        if sym.record(ty) && shape(ty) & ISLAND != 0:
+            generation += 1
+            set(transfer(current, t, 0, 0))
+        return member(tree, index, t)
+    if mode == 3:
+        if turns.direct(sym.argtype(id, index)) == turns.FRAME:
+            project(current, 4, t)
+            finalize(t, places.TRANSFER)
+            return tree
+        if shape(sym.argtype(id, index)) & ISLAND != 0:
+            let rights = owners(t, sym.argtype(id, index))
+            if rights != 0 && rights != OWNED:
+                return lex.ownership(t, "cannot consume a borrowed island")
+        if region() != 0 && shape(sym.argtype(id, index)) & ISLAND == 0:
+            if sym.slice(sym.argtype(id, index)):
+                return lex.ownership(t, "cannot consume an island view without its owner")
+            if accepts(shape(sym.typ(id))):
+                return add(t, tree, CHOICE, current)
+            return tree
+        finalize(t, places.TRANSFER)
+        return tree
+    if sym.kind(id) != 7 && !accepts(shape(sym.typ(id))):
+        return tree
+    if masks[current] as Int == VIEW && mode == 1 && !sym.borrowed_result(id):
+        // The callee cannot export a borrowed parameter in an owning result.
+        return tree
+    if sym.island_result(id) && masks[current] as Int & ISLAND != 0:
+        set(alias(t, current))
+    let head = paths.first(id)
+    if head != 0:
+        return imported(tree, head, index, t)
+    let n = projections.describe(id)
+    if n != 0:
+        var result = tree
+        var row = 0
+        while row < n:
+            if projections.input(row) == index:
+                var origin = current
+                if projections.column(row) >= 0:
+                    origin = field(current, projections.column(row), t)
+                let member0 = add(t, 0, projections.output(row), origin)
+                result = add(t, result, CHOICE, member0)
+            row += 1
+        return result
+    let start = sym.body(id)
+    if start != 0 && lex.eq(start, "return") && lex.kind(start + 1) == 1:
+        let param = sym.field_index(id, start + 1)
+        if param >= 0:
+            if param != index:
+                return tree
+            if lex.eq(start + 2, ".") && sym.record(sym.argtype(id, index)):
+                let part = sym.field_index(sym.argtype(id, index) - 32, start + 3)
+                if part >= 0:
+                    project(current, part, t)
+        else if lex.eq(start + 1, "core") && lex.prefix(start + 3, "task_spawn"):
+            return tree
+    return add(t, tree, CHOICE, current)
+
+pub func combine(tree: Int, t: Int) -> Int
+uses io:
+    return add(t, tree, CHOICE, current)

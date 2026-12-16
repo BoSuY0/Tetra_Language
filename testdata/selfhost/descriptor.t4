@@ -1,0 +1,32 @@
+module descriptor_test
+
+import lib.core.capability as capability
+import lib.core.net as net
+
+// The harness provides a pipe on standard input with a byte already waiting.
+func main() -> Int
+uses capability, io, mem, alloc:
+    unsafe:
+        let token = capability.io()
+        let fd = net.epoll_create(token)
+        if fd < 0 || net.epoll_ctl_add_read(fd, 0, token) != 0:
+            return 1
+        var short = core.make_i32(1)
+        short[0] = 42
+        if net.epoll_wait_one_into(fd, short, 0, token) != -1 || short[0] != 42:
+            return 2
+        var event = core.make_i32(2)
+        event[0] = -1
+        if net.epoll_wait_one_into(fd, event, 1000, token) != 1:
+            return 3
+        if net.epoll_event_fd(event) != 0 || !net.epoll_event_readable(event[1]):
+            return 4
+        if net.epoll_ctl_delete(fd, 0, token) != 0:
+            return 5
+        if net.epoll_wait_one_into(fd, event, 0, token) != 0 || event[0] != 0:
+            return 6
+        if net.close(fd, token) != 0:
+            return 7
+        if net.epoll_wait_one(fd, 0, token) >= 0:
+            return 8
+    return 0

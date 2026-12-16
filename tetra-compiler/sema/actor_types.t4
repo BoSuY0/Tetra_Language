@@ -1,0 +1,205 @@
+// Intern invariant actor and task phantoms independently of the scheduler.
+// Closed result cases use the same construction and match checks as user enums.
+module sema.actor_types
+
+import frontend.lexer as lex
+import ir.outcome as outcome
+import sema.symbols as sym
+import sema.variants as variants
+
+const REF: Int = 1
+const ENTRY: Int = 2
+const TASK: Int = 3
+const WORKER: Int = 4
+const INSTANT: Int = 5
+const SPAWN: Int = 6
+const SEND: Int = 7
+const RECEIVE: Int = 8
+const OPEN: Int = 9
+const SUBMIT: Int = 10
+const RESULT: Int = 11
+const JOIN: Int = 12
+const UNTIL: Int = 13
+const POLL: Int = 14
+
+var indices: [65536]u16
+var symbols: [4096]Int
+var first: [4096]Int
+var second: [4096]Int
+var kinds: [4096]Int
+var heads: [15]Int
+var links: [4096]Int
+var entries: Int
+
+pub func schema(t: Int) -> Int:
+    if lex.eq(t, "ActorRef"):
+        return REF
+    if lex.eq(t, "ActorEntry"):
+        return ENTRY
+    if lex.eq(t, "Task"):
+        return TASK
+    if lex.eq(t, "TaskEntry"):
+        return WORKER
+    if lex.eq(t, "Instant"):
+        return INSTANT
+    if lex.eq(t, "ActorSpawnResult"):
+        return SPAWN
+    if lex.eq(t, "SendResult"):
+        return SEND
+    if lex.eq(t, "ReceiveResult"):
+        return RECEIVE
+    if lex.eq(t, "TaskScopeOpenResult"):
+        return OPEN
+    if lex.eq(t, "TaskPayloadSpawnResult"):
+        return SUBMIT
+    if lex.eq(t, "TaskResult"):
+        return RESULT
+    if lex.eq(t, "TaskJoinResult"):
+        return JOIN
+    if lex.eq(t, "TaskJoinUntilResult"):
+        return UNTIL
+    if lex.eq(t, "TaskPollResult"):
+        return POLL
+    return 0
+
+pub func arity(kind: Int) -> Int:
+    if kind == INSTANT || kind == OPEN:
+        return 0
+    if kind == ENTRY || kind == WORKER || kind == SPAWN || kind == SUBMIT:
+        return 2
+    return 1
+
+pub func index(ty: Int) -> Int:
+    if !sym.record(ty):
+        return 0
+    return indices[ty - 32] as Int
+
+pub func kind_of(row: Int) -> Int:
+    return kinds[row]
+
+pub func arg(row: Int, i: Int) -> Int:
+    if i == 0:
+        return first[row]
+    return second[row]
+
+func family(ty: Int) -> Int:
+    if ty == sym.ACTOR || ty == sym.LEGACY_TASK || ty == sym.TASK_GROUP:
+        return 1
+    let kind = kind_of(index(ty))
+    if ty == sym.TASK_SCOPE || kind == REF || kind == TASK || kind == OPEN ||
+       kind == SEND || kind == JOIN:
+        return 2
+    if sym.record(ty) && sym.owner(ty - 32) == 0 && lex.prefix(sym.token(ty - 32), "TaskScope"):
+        return 2
+    return 0
+
+pub func validate(id: Int, ty: Int) -> Int
+uses io:
+    var used = family(outcome.result(ty))
+    if outcome.checked(ty):
+        used = used | family(sym.argtype(ty - 32, 2))
+    var i = 0
+    while i < sym.size(id):
+        used = used | family(sym.argtype(id, i))
+        i += 1
+    if used == 3:
+        return lex.error(sym.token(id), "cannot mix legacy and typed actor or task handles")
+    return id
+
+func token(text: borrow String) -> Int
+uses io:
+    return variants.case_token(text)
+
+func arm(id: Int, name: borrow String, a: Int, b: Int, c: Int) -> Int
+uses io:
+    let at = variants.add(id, token(name))
+    if a != 0:
+        variants.parameter(id, at, a)
+    if b != 0:
+        variants.parameter(id, at, b)
+    if c != 0:
+        variants.parameter(id, at, c)
+    return at
+
+func closed(name: borrow String) -> Int
+uses io:
+    return variants.actor_result(token(name))
+
+// Materialize all nested result types before appending the first case.
+// The variants arena reserves a contiguous case range per sum.
+func cases(id: Int, kind: Int, a: Int, b: Int) -> Int
+uses io:
+    if kind == SPAWN || kind == SUBMIT:
+        var value: Int = 0
+        var failure: Int = 0
+        if kind == SPAWN:
+            value = instance(token("ActorRef"), REF, b, 0)
+            failure = closed("ActorSpawnFailure")
+        else:
+            value = instance(token("Task"), TASK, b, 0)
+            failure = closed("TaskSpawnFailure")
+        arm(id, "spawned", value, 0, 0)
+        arm(id, "failed", failure, 1, a)
+    else if kind == SEND:
+        let reason = closed("SendFailure")
+        arm(id, "sent", 0, 0, 0)
+        arm(id, "not_sent", reason, 1, a)
+        arm(id, "delivery_indeterminate", a, 0, 0)
+    else if kind == RECEIVE:
+        arm(id, "received", a, 0, 0)
+        arm(id, "canceled", 0, 0, 0)
+        arm(id, "shutdown", 0, 0, 0)
+        arm(id, "timed_out", 0, 0, 0)
+    else if kind == OPEN:
+        let error0 = closed("TaskScopeOpenFailure")
+        arm(id, "opened", sym.TASK_SCOPE, 0, 0)
+        arm(id, "failed", error0, 0, 0)
+    else if kind == RESULT:
+        let cause = closed("TaskCancelCause")
+        arm(id, "success", 1, 0, 0)
+        arm(id, "error", 1, a, 0)
+        arm(id, "canceled", cause, 0, 0)
+    else:
+        let result = instance(token("TaskResult"), RESULT, a, 0)
+        let ticket = instance(token("Task"), TASK, a, 0)
+        let transfer = closed("TaskTransferFailure")
+        arm(id, "completed", result, 0, 0)
+        if kind == UNTIL:
+            arm(id, "timed_out", ticket, 0, 0)
+            arm(id, "wait_resource_exhausted", ticket, 0, 0)
+        if kind == POLL:
+            arm(id, "pending", ticket, 0, 0)
+        arm(id, "transfer_blocked", transfer, 1, ticket)
+    return id
+
+pub func instance(t: Int, kind: Int, a: Int, b: Int) -> Int
+uses io:
+    var row = heads[kind]
+    while row != 0:
+        if first[row] == a && second[row] == b:
+            return symbols[row] + 32
+        row = links[row]
+    if entries >= 4095:
+        return lex.error(t, "actor and task type limit")
+    var form = 14
+    if kind <= INSTANT || a < 0 || b < 0:
+        form = sym.OPAQUE
+    let id = sym.fresh(0, t, form, false)
+    entries += 1
+    row = entries
+    links[row] = heads[kind]
+    heads[kind] = row
+    symbols[row] = id
+    indices[id] = row as u16
+    kinds[row] = kind
+    first[row] = a
+    second[row] = b
+    if form == 14:
+        cases(id, kind, a, b)
+    else:
+        sym.parameter(id, t, 8)
+        if kind == REF:
+            sym.parameter(id, t, sym.ACTOR)
+        else if kind == TASK:
+            sym.parameter(id, t, sym.LEGACY_TASK)
+    return id + 32

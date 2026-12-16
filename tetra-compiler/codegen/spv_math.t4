@@ -1,0 +1,158 @@
+// Device integer division and conversions must be defined even when the
+// underlying SPIR-V instruction would receive out-of-domain operands.
+module codegen.spv_math
+
+import codegen.spv_words as out
+import ir.device as d
+import ir.spirv_ops as sp
+
+pub func opcode(op: Int, t: Int) -> Int:
+    let fp = d.element(t) == d.F32
+    if op == d.ADD:
+        if fp:
+            return sp.OpFAdd
+        return sp.OpIAdd
+    if op == d.SUB:
+        if fp:
+            return sp.OpFSub
+        return sp.OpISub
+    if op == d.MUL:
+        if fp:
+            return sp.OpFMul
+        return sp.OpIMul
+    if op == d.NEG:
+        if fp:
+            return sp.OpFNegate
+        return sp.OpSNegate
+    if op == d.DIV:
+        return sp.OpFDiv
+    if op == d.EQ:
+        if t == d.BOOL:
+            return sp.OpLogicalEqual
+        if t == d.F32:
+            return sp.OpFOrdEqual
+        return sp.OpIEqual
+    if op == d.NE:
+        if t == d.BOOL:
+            return sp.OpLogicalNotEqual
+        if t == d.F32:
+            return sp.OpFUnordNotEqual
+        return sp.OpINotEqual
+    if op == d.LT:
+        if t == d.F32:
+            return sp.OpFOrdLessThan
+        if t == d.I32:
+            return sp.OpSLessThan
+        return sp.OpULessThan
+    if op == d.LE:
+        if t == d.F32:
+            return sp.OpFOrdLessEqual
+        if t == d.I32:
+            return sp.OpSLessEqual
+        return sp.OpULessEqual
+    if op == d.GT:
+        if t == d.F32:
+            return sp.OpFOrdGreaterThan
+        if t == d.I32:
+            return sp.OpSGreaterThan
+        return sp.OpUGreaterThan
+    if op == d.GE:
+        if t == d.F32:
+            return sp.OpFOrdGreaterEqual
+        if t == d.I32:
+            return sp.OpSGreaterEqual
+        return sp.OpUGreaterEqual
+    if op == d.AND:
+        return sp.OpLogicalAnd
+    if op == d.OR:
+        return sp.OpLogicalOr
+    if op == d.NOT:
+        return sp.OpLogicalNot
+    if op == d.DOT:
+        return sp.OpDot
+    return 0
+
+func select_op(t: Int, fp: Int, u: Int, s: Int) -> Int:
+    if d.element(t) == d.F32:
+        return fp
+    if t == d.I32:
+        return s
+    return u
+
+pub func extended(op: Int, t: Int) -> Int:
+    if op == d.ABS:
+        return sp.GlslFAbs
+    if op == d.SIN:
+        return sp.GlslSin
+    if op == d.COS:
+        return sp.GlslCos
+    if op == d.EXP:
+        return sp.GlslExp
+    if op == d.POW:
+        return sp.GlslPow
+    if op == d.SQRT:
+        return sp.GlslSqrt
+    if op == d.LENGTH:
+        return sp.GlslLength
+    if op == d.NORM:
+        return sp.GlslNormalize
+    if op == d.MIX:
+        return sp.GlslFMix
+    if op == d.SMOOTH:
+        return sp.GlslSmoothStep
+    if op == d.MIN:
+        return select_op(t, sp.GlslFMin, sp.GlslUMin, sp.GlslSMin)
+    if op == d.MAX:
+        return select_op(t, sp.GlslFMax, sp.GlslUMax, sp.GlslSMax)
+    if op == d.CLAMP:
+        return select_op(t, sp.GlslFClamp, sp.GlslUClamp, sp.GlslSClamp)
+    return 0
+
+pub func division(op: Int, t: Int, a: Int, b: Int) -> Int
+uses io:
+    let ty = out.typ(t)
+    let predicate = out.predicate(t)
+    let zero = out.zero(t)
+    let one = out.one(t)
+    let is_zero = out.result(sp.OpIEqual, predicate, 2, b, zero)
+    var invalid = is_zero
+    var div = sp.OpUDiv
+    var rem = sp.OpUMod
+    if t == d.I32:
+        let minus = out.literal(t, -1)
+        let min0 = out.literal(t, -2147483647 - 1)
+        let is_min = out.result(sp.OpIEqual, predicate, 2, a, min0)
+        let is_minus = out.result(sp.OpIEqual, predicate, 2, b, minus)
+        let overflow = out.result(sp.OpLogicalAnd, predicate, 2, is_min, is_minus)
+        invalid = out.result(sp.OpLogicalOr, predicate, 2, is_zero, overflow)
+        div = sp.OpSDiv
+        rem = sp.OpSRem
+    let safe = out.result(sp.OpSelect, ty, 3, invalid, one, b)
+    if op == d.REM:
+        div = rem
+    let value = out.result(div, ty, 2, a, safe)
+    return out.result(sp.OpSelect, ty, 3, is_zero, zero, value)
+
+pub func cast(id: Int, from: Int, to: Int) -> Int
+uses io:
+    if from == to:
+        return id
+    if to == d.F32:
+        if from == d.I32:
+            return out.result(sp.OpConvertSToF, out.typ(to), 1, id)
+        return out.result(sp.OpConvertUToF, out.typ(to), 1, id)
+    if from == d.F32:
+        var low: Int = 0
+        var high: Int = 0x4f800000
+        var op = sp.OpConvertFToU
+        if to == d.I32:
+            low = 0xcf000000u32 as Int
+            high = 0x4f000000
+            op = sp.OpConvertFToS
+        let predicate = out.typ(d.BOOL)
+        let ge = out.result(sp.OpFOrdGreaterEqual, predicate, 2, id, out.literal(from, low))
+        let lt = out.result(sp.OpFOrdLessThan, predicate, 2, id, out.literal(from, high))
+        let inside = out.result(sp.OpLogicalAnd, predicate, 2, ge, lt)
+        let safe = out.result(sp.OpSelect, out.typ(from), 3, inside, id, out.zero(from))
+        return out.result(op, out.typ(to), 1, safe)
+    return out.result(sp.OpBitcast, out.typ(to), 1, id)

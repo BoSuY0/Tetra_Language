@@ -1,0 +1,123 @@
+// Keep the last successful program alive while a fresh compiler process
+// parses, authorizes and links its replacement. No source or image is
+// persisted by the watcher. Normal Todex cache policy still applies.
+module driver.watch
+
+import driver.content as content
+import driver.dev_cache as cache
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.tool as tool
+import runtime.control as control
+import runtime.files as files
+import runtime.host as host
+import runtime.input_log as log
+import runtime.process as process
+import runtime.termination as stop
+
+var running: Int
+var last: Int
+var ready: [1]u8
+
+func terminate(pid: Int) -> Int
+uses io:
+    if pid > 0:
+        linux.syscall2(62u64, pid as u64, 9u64)
+        process.wait(pid, true)
+    return 0
+
+// A ready worker blocks at exec. A failed compiler closes the channel.
+func finished(worker: Int, signals: Int, channel: Int) -> Int
+uses io:
+    while !control.poll(signals, 0):
+        if control.poll(channel, 20):
+            unsafe:
+                let dest = ready.ptr as *mut u8
+                if control.packet(channel, dest, 1) == 1 && ready[0] == 1:
+                    return 0
+        if process.wait(worker, false) >= 0:
+            return 1
+    terminate(worker)
+    return -1
+
+func replace(image: Int, worker: Int, channel: Int) -> Int
+uses io:
+    let file = content.consume(tool.rewind(process.seal(image)))
+    if file.bytes == 0i64:
+        return host.fail("watch: empty program")
+    if last == file.hash:
+        return 1
+    terminate(running)
+    running = 0
+    if !control.send(channel, wire.text_view("\x01")):
+        return host.message("watch: worker exited before launch\n")
+    running = worker
+    last = file.hash
+    return host.message("watch: started new executable\n")
+
+func observe(journal: Int, root: Int, success: Bool) -> Bool
+uses io:
+    var buffer = wire.allocate(1050630)
+    let n = files.contents(tool.rewind(journal), buffer)
+    if n < 0:
+        host.fail("watch: invalid dependency journal")
+    cache.track(wire.view(buffer, 0, n), root, success)
+    wire.close(buffer)
+    cache.monitor()
+    // Reject a successful but stale build, even if no further save arrives.
+    return cache.changed()
+
+func next(signals: Int, failed: Bool, buffer: inout wire.Buffer) -> Bool
+uses io:
+    while !control.poll(signals, 150):
+        if running > 0 && process.wait(running, false) >= 0:
+            running = 0
+        if cache.events(buffer):
+            if cache.changed() || failed && cache.received():
+                return true
+    return false
+
+// A worker continues in main after options, with pristine compiler arenas.
+pub func start() -> Int
+uses io:
+    str.start()
+    var root = paths.absolute(str.intern(host.input_path()))
+    if paths.kind(root) == 4:
+        root = paths.capsule(root)
+    let signals = stop.intercept()
+    var events = wire.allocate(32768)
+    while !control.poll(signals, 0):
+        let image = process.memory()
+        let journal = process.memory()
+        let channel = process.pair(true)
+        let peer = process.other()
+        let worker = process.fork()
+        if worker == 0:
+            linux.close(channel as i64)
+            stop.restore()
+            log.journal(journal)
+            host.stage_watch(image, peer)
+            return -1
+        linux.close(peer as i64)
+        let result = finished(worker, signals, channel)
+        if result < 0:
+            break
+        let stale = observe(journal, root, result == 0)
+        linux.close(journal as i64)
+        var same = false
+        if result != 0:
+            host.message("watch: build failed; waiting for changes\n")
+        else if !stale && !control.poll(signals, 0):
+            same = replace(image, worker, channel) == 1
+        linux.close(channel as i64)
+        if result == 0 && running != worker:
+            process.wait(worker, true)
+        linux.close(image as i64)
+        if same:
+            host.message("watch: unchanged executable\n")
+        if !stale && !next(signals, result != 0, events):
+            break
+    wire.close(events)
+    return terminate(running)

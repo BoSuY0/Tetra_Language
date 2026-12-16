@@ -1,0 +1,7 @@
+module kernel
+
+var divisor: i32 = 5
+
+@export("kernel_main")
+func entry() -> i32:
+    return 35 / divisor

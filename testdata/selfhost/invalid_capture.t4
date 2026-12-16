@@ -1,0 +1,12 @@
+module invalid_capture
+
+func worker(text: borrow String) -> Int
+uses mem:
+    return text.len
+
+func main() -> Int
+uses alloc, mem, tasks:
+    let scope = core.task_scope_open(-1)
+    let child = core.start_thread(scope, worker("hello"))
+    let outcome = core.join_thread(scope, child)
+    return core.task_scope_close(scope) + outcome.error

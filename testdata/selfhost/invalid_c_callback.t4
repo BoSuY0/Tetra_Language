@@ -1,0 +1,10 @@
+module invalid_c_callback
+
+func double(value: Int) -> Int:
+    return value * 2
+
+func main() -> Int
+uses link:
+    unsafe:
+        let callback = double as extern "C" fn(f64) -> Int
+        return callback(2.0)

@@ -1,0 +1,31 @@
+module abi_buffers
+
+pub func repeated(source: borrow []u8, count: Int) -> []u8
+uses mem, alloc:
+    var i = 0
+    while i < count:
+        var temp = core.make_u8(4096)
+        temp[i] = 22u8
+        drop(temp)
+        i += 1
+    return source.copy()
+
+pub func copied(source: borrow []Int) -> []Int
+uses alloc, mem:
+    return source.copy()
+
+pub func create(length: Int) -> []u8
+uses alloc, mem:
+    return core.make_u8(length)
+
+pub func move_back(data: consume []u8) -> []u8
+uses mem:
+    return data
+
+pub func clear(data: consume []u8) -> Int
+uses mem:
+    drop(data)
+    return 0
+
+pub func window(data: borrow []u8) -> borrow []u8:
+    return data

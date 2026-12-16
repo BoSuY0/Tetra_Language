@@ -1,0 +1,227 @@
+// Device interfaces contain no native handles, offsets into host structures,
+// or backend-specific code. Both the parser and TSIR reader call this checker.
+module ir.kernel
+
+import frontend.lexer as lex
+import ir.device as d
+
+pub const VERTEX: Int = 1
+pub const FRAGMENT: Int = 2
+pub const COMPUTE: Int = 3
+pub const INPUTS: Int = 0
+pub const BINDINGS: Int = 1
+pub const PUSHES: Int = 2
+var names: [1024]Int
+var stages: [1024]Int
+var kinds: [1024]u8
+var dimensions: [3072]Int
+var starts: [1025]Int
+var sizes: [3072]u16
+var fields: [16384]Int
+var types: [16384]u8
+var roles: [16384]u8
+var sets: [16384]Int
+var slots: [16384]Int
+var indices: [16384]u16
+var selected: [16384]u16
+var outputs: [1024]u8
+var results: [16384]u8
+var kernels: Int
+
+pub func size() -> Int:
+    return kernels
+
+pub func reset() -> Int:
+    kernels = 0
+    return 0
+
+pub func token(k: Int) -> Int:
+    return names[k]
+
+pub func stage(k: Int) -> Int:
+    return stages[k]
+
+pub func kind(k: Int) -> Int:
+    return kinds[k] as Int
+
+pub func dim(k: Int, i: Int) -> Int:
+    return dimensions[k * 3 + i]
+
+pub func arity(k: Int, section: Int) -> Int:
+    return sizes[k * 3 + section] as Int
+
+pub func count(k: Int) -> Int:
+    return starts[k + 1] - starts[k]
+
+pub func field(k: Int, i: Int) -> Int:
+    return starts[k] + i
+
+pub func name(row: Int) -> Int:
+    return fields[row]
+
+pub func typ(row: Int) -> Int:
+    return types[row] as Int
+
+pub func role(row: Int) -> Int:
+    return roles[row] as Int
+
+pub func group(row: Int) -> Int:
+    let r = role(row)
+    if r == d.PUSH_CONSTANT:
+        return PUSHES
+    if r >= d.UNIFORM && r <= d.FILTER:
+        return BINDINGS
+    return INPUTS
+
+pub func binding_set(row: Int) -> Int:
+    return sets[row]
+
+pub func slot(row: Int) -> Int:
+    return slots[row]
+
+pub func index(row: Int) -> Int:
+    return indices[row] as Int
+
+func base(k: Int, section: Int) -> Int:
+    var pos = starts[k]
+    if section > INPUTS:
+        pos += arity(k, INPUTS)
+    if section == PUSHES:
+        pos += arity(k, BINDINGS)
+    return pos
+
+pub func param(k: Int, section: Int, i: Int) -> Int:
+    return selected[base(k, section) + i] as Int
+
+pub func returns(k: Int) -> Int:
+    return outputs[k] as Int
+
+pub func result(k: Int, i: Int) -> Int:
+    return results[k * 16 + i] as Int
+
+pub func begin(t: Int, stage0: Int) -> Int
+uses io:
+    if kernels == 1024:
+        return lex.error(t, "shader limit")
+    var i: Int = 0
+    while i < kernels:
+        if lex.same(token(i), t):
+            return lex.error(t, "duplicate shader")
+        i += 1
+    if lex.eq(stage0, "vertex"):
+        kinds[i] = VERTEX as u8
+    else if lex.eq(stage0, "fragment"):
+        kinds[i] = FRAGMENT as u8
+    else if lex.eq(stage0, "compute"):
+        kinds[i] = COMPUTE as u8
+    else:
+        return lex.error(stage0, "unknown shader stage")
+    names[i] = t
+    stages[i] = stage0
+    outputs[i] = 0u8
+    var j = i * 3
+    while j < i * 3 + 3:
+        sizes[j] = 0u16
+        dimensions[j] = 0
+        j += 1
+    kernels += 1
+    starts[kernels] = starts[i]
+    return i
+
+pub func workgroup(k: Int, x: Int, y: Int, z: Int) -> Int
+uses io:
+    if kind(k) == COMPUTE:
+        if x < 1 || y < 1 || z < 1 || z > 64 || x > 128 / y / z:
+            return lex.error(token(k), "invalid compute workgroup size")
+    else if x != 0 || y != 0 || z != 0:
+        return lex.error(token(k), "only compute shaders have a workgroup")
+    dimensions[k * 3] = x
+    dimensions[k * 3 + 1] = y
+    dimensions[k * 3 + 2] = z
+    return k
+
+pub func output(k: Int, ty: Int) -> Int
+uses io:
+    let n = returns(k)
+    if n == 16 || !d.numeric(ty):
+        return lex.error(token(k), "invalid shader output")
+    results[k * 16 + n] = ty as u8
+    outputs[k] = (n + 1) as u8
+    return n
+
+func builtin(stage0: Int, origin: Int, ty: Int) -> Bool:
+    if origin == d.FRAGMENT_COORD:
+        return stage0 == FRAGMENT && ty == d.VEC4
+    if origin == d.INSTANCE_INDEX || origin == d.VERTEX_INDEX:
+        return stage0 == VERTEX && ty == d.U32
+    return origin == d.GLOBAL_ID && stage0 == COMPUTE && ty == d.UVEC3
+
+// -1 is reserved for an implicit location, binding or aligned push offset.
+pub func parameter(k: Int, t: Int, ty: Int, origin: Int, set0: Int, slot0: Int) -> Int
+uses io:
+    let row = starts[k + 1]
+    if row >= 16384 || count(k) == 256 || lex.eq(t, "TargetCaps"):
+        return lex.error(t, "invalid shader parameter")
+    var i = starts[k]
+    while i < row:
+        if lex.same(name(i), t) || origin >= d.FRAGMENT_COORD && role(i) == origin:
+            return lex.error(t, "duplicate shader parameter or builtin")
+        i += 1
+    var valid = false
+    if origin == 0:
+        valid = kind(k) != COMPUTE && d.numeric(ty)
+    else if origin == d.PUSH_CONSTANT || origin == d.UNIFORM || origin == d.STORAGE:
+        valid = d.width(ty) > 0
+    else if origin == d.TEXTURE || origin == d.FILTER:
+        valid = origin == d.TEXTURE && ty == d.TEX2D || origin == d.FILTER && ty == d.SAMPLER
+    else:
+        valid = builtin(kind(k), origin, ty) && slot0 == 0
+    if !valid || set0 < 0 || slot0 < -1:
+        return lex.error(t, "invalid shader parameter type or location")
+    fields[row] = t
+    types[row] = ty as u8
+    roles[row] = origin as u8
+    sets[row] = set0
+    slots[row] = slot0
+    let bucket = k * 3 + group(row)
+    indices[row] = sizes[bucket]
+    sizes[bucket] = (sizes[bucket] as Int + 1) as u16
+    starts[k + 1] = row + 1
+    return row
+
+func occupied(k: Int, row: Int, n: Int) -> Bool:
+    var i = starts[k]
+    while i < starts[k + 1]:
+        if i != row && role(i) < d.PUSH_CONSTANT && group(i) == group(row):
+            if sets[i] == sets[row] && slots[i] == n:
+                return true
+        i += 1
+    return false
+
+pub func finish(k: Int) -> Int
+uses io:
+    if kind(k) == COMPUTE:
+        if returns(k) != 0 || dim(k, 0) == 0:
+            return lex.error(token(k), "compute shader needs a workgroup and no outputs")
+    else if result(k, 0) != d.VEC4 || kind(k) == FRAGMENT && returns(k) != 1:
+        return lex.error(token(k), "shader must return a vec4 position or fragment color")
+    var end: Int = 0
+    var row = starts[k]
+    while row < starts[k + 1]:
+        selected[base(k, group(row)) + index(row)] = row as u16
+        if role(row) == d.PUSH_CONSTANT:
+            let offset = d.align(typ(row), end)
+            end = offset + d.width(typ(row))
+            if end > 128 || slots[row] != -1 && slots[row] != offset:
+                return lex.error(name(row), "invalid push constant layout")
+            slots[row] = offset
+        else if role(row) < d.PUSH_CONSTANT:
+            if slots[row] == -1:
+                var next: Int = 0
+                while occupied(k, row, next):
+                    next += 1
+                slots[row] = next
+            else if occupied(k, row, slots[row]):
+                return lex.error(name(row), "duplicate location or resource binding")
+        row += 1
+    return k

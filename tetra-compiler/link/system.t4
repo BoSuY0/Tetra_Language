@@ -1,0 +1,142 @@
+// Use a host linker only when the caller selects one or supplies native
+// linker inputs. Ordinary images, objects and libraries use Tetra's writers.
+module link.system
+
+import lib.core.wire as wire
+import ir.assembly_data as data
+import link.global_assembly as global_assembly
+import link.image as bin
+import link.reloc as rel
+import link.tool as tool
+import runtime.host as host
+
+func libraries() -> Int
+uses io:
+    var i: Int = 0
+    while host.link_argument(3, i).len != 0:
+        let name = host.link_argument(3, i)
+        var j: Int = 0
+        while j < name.len:
+            let c = wire.view_byte(name, j)
+            let letter = c >= 65 && c <= 90 || c >= 97 && c <= 122
+            let symbol = c == 43 || c == 45 || c == 46 || c == 95
+            if !letter && !symbol && (c < 48 || c > 57):
+                return host.fail("invalid native library name")
+            j += 1
+        tool.option("-l", name)
+        i += 1
+    return i
+
+func operands(cc: Bool) -> Int
+uses io:
+    var i: Int = 0
+    while host.link_argument(2, i).len != 0:
+        tool.arg("-L")
+        tool.operand(host.link_argument(2, i), true)
+        i += 1
+    let script = host.link_argument(4, 0)
+    if script.len != 0:
+        if cc:
+            tool.arg("-Xlinker")
+        tool.arg("-T")
+        if cc:
+            tool.arg("-Xlinker")
+        tool.operand(script, false)
+    i = 0
+    while host.link_argument(1, i).len != 0:
+        tool.operand(host.link_argument(1, i), false)
+        i += 1
+    return libraries()
+
+func kernel() -> Int
+uses io:
+    if host.native_object():
+        tool.arg("-r")
+        return 1
+    tool.arg("-static")
+    tool.arg("--no-dynamic-linker")
+    tool.arg("--build-id=none")
+    if host.link_argument(4, 0).len == 0:
+        if host.kernel_model():
+            tool.arg("-Ttext=0xffffffff80000000")
+        tool.arg("--fatal-warnings")
+        tool.arg("-e")
+        var start = false
+        var main0 = false
+        var i: Int = 0
+        while i < rel.exports():
+            if bin.compare(rel.name(i), wire.text_view("_start")) == 0:
+                start = true
+            if bin.compare(rel.name(i), wire.text_view("kernel_main")) == 0:
+                main0 = true
+            i += 1
+        if main0 && !start && host.link_argument(1, 0).len == 0 && !global_assembly.present():
+            tool.arg("kernel_main")
+        else:
+            tool.arg("_start")
+    if host.flat():
+        tool.arg("--oformat=binary")
+        return 0
+    return 2
+
+pub func save() -> Int
+uses io:
+    let member = global_assembly.member()
+    tool.reset()
+    let cc = host.linker() == 1
+    let lld = host.linker() == 3
+    if cc:
+        tool.arg("/usr/bin/cc")
+        tool.arg("-fuse-ld=bfd")
+        if host.nostdlib():
+            tool.arg("-nostdlib")
+    else:
+        if lld:
+            tool.arg("/usr/bin/ld.lld")
+        else:
+            tool.arg("/usr/bin/ld")
+        tool.arg("-m")
+        if host.i386():
+            tool.arg("elf_i386")
+        else:
+            tool.arg("elf_x86_64")
+    var kind: Int = 3
+    if host.kernel():
+        kind = kernel()
+    else if host.sharedlib():
+        tool.arg("-shared")
+    else:
+        if host.pie():
+            tool.arg("-pie")
+        else:
+            kind = 2
+            tool.arg("-no-pie")
+        if host.start_symbol():
+            tool.arg("-e")
+            tool.arg("_start")
+        if !cc:
+            if host.nostdlib() && host.link_argument(3, 0).len == 0:
+                tool.arg("--no-dynamic-linker")
+            else:
+                tool.arg("--dynamic-linker")
+                tool.arg("/lib64/ld-linux-x86-64.so.2")
+    tool.arg("-o")
+    var output = 4
+    if lld:
+        // LLD uses a temporary rename for normal files. Its stdout mode
+        // writes directly into the shared descriptor.
+        output = 1
+        tool.arg("-")
+    else:
+        tool.arg("/proc/self/fd/4")
+    tool.arg("/proc/self/fd/3")
+    if member != 0:
+        tool.arg("/proc/self/fd/5")
+    operands(cc)
+    if !cc && !host.nostdlib() && !host.kernel():
+        tool.arg("-L/usr/lib/x86_64-linux-gnu")
+        tool.arg("-L/usr/lib")
+        tool.arg("-lc")
+    if member != 0:
+        return tool.link_member(output, kind, data.load(member))
+    return tool.execute(3, output, kind)

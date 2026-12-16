@@ -1,0 +1,20 @@
+module transfer
+
+import lib.core.capability as capability
+import lib.core.net as net
+
+func main() -> Int
+uses alloc, capability, io, mem:
+    let io_token = capability.io()
+    var bytes = core.make_u8(4)
+    if net.read(-1, bytes, -1, 1, io_token) != -1:
+        return 1
+    if net.write(-1, bytes, 5, 1, io_token) != -1:
+        return 2
+    if net.write(-1, bytes, 1, -1, io_token) != -1:
+        return 3
+    if net.read(0, bytes, 2, 2147483647, io_token) != 2:
+        return 4
+    if net.write(1, bytes, 2, 2147483647, io_token) != 2:
+        return 5
+    return 0

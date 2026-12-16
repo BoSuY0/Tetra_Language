@@ -126,7 +126,8 @@ func executionLegs(legs []inventoryLeg, exact bool) []inventoryLeg {
 				"cache_parent=<new-empty-cache>",
 				`compiler_cache="$(mktemp -d "$cache_parent/compiler.XXXXXXXX")"`,
 				`GOCACHE="$compiler_cache" go build -buildvcs=false \`,
-				"  -o <run-dir>/tetra ./cli/cmd/tetra",
+				"  -o <run-dir>/reference-tetra ./cli/cmd/tetra",
+				"env -u TETRA_STAGE0 bash scripts/dev/bootstrap.sh --self-host -o <run-dir>/tetra",
 			}
 			result = append(result, compiler)
 			leg.CommandLines = []string{
@@ -135,7 +136,7 @@ func executionLegs(legs []inventoryLeg, exact bool) []inventoryLeg {
 			}
 			leg.CPUSeconds, leg.WallSeconds = 6, 6
 			leg.ExpectedCPUSeconds, leg.ExpectedWallSeconds = 4, 4
-			leg.Proof = "native evidence uses the same run's cache-free CLI build"
+			leg.Proof = "native evidence reuses this run's verified self-hosted compiler"
 		}
 		if leg.Kind != "sharded" {
 			result = append(result, leg)

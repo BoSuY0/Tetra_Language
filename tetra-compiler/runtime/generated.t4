@@ -1,0 +1,152 @@
+// Publish one compiler output at a time. A content hash in a user xattr
+// lets a rebuild recognize an unchanged previous output without a sidecar.
+// Filesystems without xattrs retain exclusive creation on the next build.
+module runtime.generated
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+const ATTRIBUTE: String = "user.tetra.generated.sha256\x00"
+var stamp: [64]u8
+var target: [4096]u8
+var length: Int
+var parent: Int
+var prior: Int
+var pending: Int
+
+func marked(fd: Int) -> Bool
+uses io:
+    if files.output_mode(fd) < 0 || linux.lseek(fd as i64, 0i64, 0) != 0i64:
+        return false
+    unsafe:
+        let key = ATTRIBUTE.ptr as *const u8
+        let dst = stamp.ptr as *mut u8
+        if linux.syscall4(193u64, fd as u64, key as u64, dst as u64, 64u64) != 64i64:
+            return false
+    let actual = digest.measure(fd)
+    var i = 0
+    while i < 64:
+        if wire.view_byte(actual.hash, i) != stamp[i] as Int:
+            return false
+        i += 1
+    return true
+
+func input(fd: Int, path: wire.View) -> Bool
+uses io:
+    let source = files.input(path)
+    if source < 0:
+        return false
+    let same = files.same(source, fd)
+    linux.close(source as i64)
+    return same
+
+func reject(companion: Bool) -> Int
+uses io:
+    if companion:
+        return host.fail("cannot replace companion file; use a fresh output path")
+    return host.fail("cannot replace output; use a fresh path for edited or unrelated files")
+
+func existing(dir: Int, name: wire.View, companion: Bool) -> Int
+uses io:
+    let item = files.open(dir, name, 2097152)
+    if item == -2:
+        return item
+    if item < 0 || files.output_mode(item) < 0:
+        return reject(companion)
+    if input(item, host.input_path()) || input(item, wire.text_view("/proc/self/exe")):
+        if host.kind() == 6:
+            return host.usage_error("output must differ from input and compiler")
+        return host.fail("output must differ from input and compiler")
+    let fd = files.open(dir, name, 2048)
+    if fd < 0 || !files.same(fd, item) || !marked(fd):
+        return reject(companion)
+    linux.close(item as i64)
+    return fd
+
+pub func check(path: wire.View) -> Int
+uses io:
+    let fd = existing(-100, path, true)
+    if fd >= 0:
+        linux.close(fd as i64)
+    return 0
+
+func leaf() -> wire.View:
+    unsafe:
+        return wire.View(data: target.ptr as *const u8, len: length)
+
+func staging() -> wire.View:
+    return files.edit_lock(wire.View(data: leaf().data, len: length + 1))
+
+pub func begin(path: wire.View, permissions: Int, companion: Bool) -> Int
+uses io:
+    let name = files.basename(path)
+    if pending != 0 || name.len <= 0 || name.len >= 4096 || !wire.no_nul(path):
+        return host.fail("invalid compiler output path")
+    var i = 0
+    while i < name.len:
+        target[i] = wire.view_byte(name, i) as u8
+        i += 1
+    target[i] = 0u8
+    length = i
+    parent = files.parent_dir(path)
+    if parent < 0:
+        return host.fail("cannot open output directory")
+    prior = existing(parent, leaf(), companion)
+    var mode = permissions
+    if prior >= 0:
+        mode &= files.permissions(prior)
+    let tmp = staging()
+    let slot = wire.View(data: tmp.data, len: tmp.len - 1)
+    pending = files.open_mode(parent, slot, 194, mode)
+    if pending < 0:
+        return host.fail("cannot create output; check for concurrent builds")
+    return pending
+
+func mark(fd: Int, hash: wire.View) -> Bool
+uses io:
+    unsafe:
+        let key = ATTRIBUTE.ptr as *const u8
+        let value = hash.data as u64
+        let rc = linux.syscall5(190u64, fd as u64, key as u64, value, 64u64, 0u64)
+        return rc == 0i64 || prior < 0
+
+func commit(fd: Int, hash: wire.View) -> Int
+uses io:
+    var ok = hash.len == 64 && mark(fd, hash) && linux.fsync(fd as i64) == 0i64
+    if linux.close(fd as i64) != 0i64:
+        ok = false
+    pending = 0
+    let name = leaf()
+    if prior >= 0:
+        ok = ok && marked(prior) && files.current(parent, name.data)
+        linux.close(prior as i64)
+    let status = files.finish(parent, staging(), name.data, prior >= 0, ok)
+    linux.close(parent as i64)
+    if status != 0:
+        return host.fail("cannot publish generated file; check for concurrent edits")
+    return 0
+
+pub func append(fd: Int, data: wire.View) -> Int
+uses io:
+    if fd != pending:
+        return host.fail("unmatched compiler output")
+    if !stream.send(fd, data):
+        return commit(fd, wire.text_view(""))
+    return 0
+
+pub func finish(fd: Int) -> Int
+uses io:
+    if fd != pending || linux.lseek(fd as i64, 0i64, 0) != 0i64:
+        return host.fail("cannot finish compiler output")
+    let file = digest.measure(fd)
+    return commit(fd, file.hash)
+
+pub func save(path: wire.View, data: wire.View, mode: Int, companion: Bool) -> Int
+uses io:
+    let fd = begin(path, mode, companion)
+    append(fd, data)
+    return commit(fd, digest.hex(data))

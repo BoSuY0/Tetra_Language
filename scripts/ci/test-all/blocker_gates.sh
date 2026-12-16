@@ -73,7 +73,7 @@ check_unsafe_promotion_blockers() {
     TestValidateMemoryReportRejectsUnsafeUnknownZeroCost \
     TestValidateMemoryReportRejectsUnsafeVerifiedRootGenericClaim \
     TestValidateMemoryReportRejectsUnsafeUnknownTrustedStorage || return 1
-  require_go_test_names ./compiler 'Unsafe|Raw|MemoryFuzzOracle' \
+  require_go_test_names ./compiler/driver 'Unsafe|Raw|MemoryFuzzOracle' \
     TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants \
     TestClassifyMemoryFuzzOracleObservation \
     TestValidateMemoryFuzzOracleReportRejectsDrift \
@@ -108,7 +108,7 @@ check_bounds_proof_blockers() {
   require_bounds_go_test_names ./compiler/cmd/validate-memory-report 'Bounds|Proof' \
     TestValidateMemoryReportRejectsV6BoundsRowsWithoutParent \
     TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID || return 1
-  require_bounds_go_test_names ./compiler 'Bounds|MemoryFuzzOracle' \
+  require_bounds_go_test_names ./compiler/driver 'Bounds|MemoryFuzzOracle' \
     TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants \
     TestMemoryFuzzOracleReportCoversV12ReleaseEvidence \
     TestValidateMemoryFuzzOracleReportRejectsV12ReleaseEvidenceDrift \
@@ -132,7 +132,7 @@ check_memory_fuzz_oracle_gate() {
     TestValidateMemoryFuzzOracleReportFileRejectsMissingV12ReleaseEvidence \
     TestValidateMemoryFuzzOracleReportFileRejectsMissingArtifactSummary \
     TestValidateMemoryFuzzOracleReportFileRejectsMissingValidatorProvenance || return 1
-  require_memory_fuzz_go_test_names ./compiler 'MemoryFuzzOracle' \
+  require_memory_fuzz_go_test_names ./compiler/driver 'MemoryFuzzOracle' \
     TestMemoryFuzzOracleReportCoversMPC15CategoriesAndInvariants \
     TestClassifyMemoryFuzzOracleObservation \
     TestValidateMemoryFuzzOracleReportRejectsDrift \

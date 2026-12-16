@@ -1,0 +1,16 @@
+module raw_slice_bounds
+
+func exercise() -> Int throws raw.AllocateError
+uses capability, mem:
+    unsafe:
+        let mem = core.cap_mem()
+        let provider = core.memrt_allocator(mem)
+        let owner = try core.allocate_raw(raw.Layout(bytes: 7, alignment: 4), provider, mem)
+        let words = core.raw_slice_i32_from_parts(core.borrow_raw(owner), 2, mem)
+        return words.len
+
+func main() -> Int
+uses capability, mem:
+    return catch exercise():
+    case _:
+        1

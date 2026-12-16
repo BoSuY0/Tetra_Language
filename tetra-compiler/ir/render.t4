@@ -1,0 +1,300 @@
+// SSA values have kernel-local IDs. Branches have distinct child blocks and
+// never leak a definition to their parent or the other arm of the selection.
+module ir.render
+
+import frontend.lexer as lex
+import ir.device as d
+import ir.kernel as sig
+
+var entries: [1024]u16
+var bases: [1024]u16
+var rows: [65536]u16
+var numbers: [65536]u16
+var owners: [65536]u16
+var nexts: [65536]u16
+var ops: [65536]u8
+var types: [65536]u8
+var counts: [65536]u8
+var extra: [65536]Int
+var args: [262144]u16
+var starts: [8192]u16
+var ends: [8192]u16
+var sizes: [8192]u16
+var parents: [8192]u16
+var states: [8192]u8
+var results: [131072]u16
+var blocks: Int
+var scope: Int
+var current: Int
+var total: Int
+var last: Int
+var serial: Int
+var position: Int
+var level: Int
+var exported: [1024]u16
+var exports: Int
+
+const MAY_RETURN: Int = 1
+const TERMINATED: Int = 2
+const RETURN: Int = 4
+
+// Discard the signed graph before compiling the trusted provider sources.
+// New blocks and instructions initialize every field that may survive a reset.
+pub func reset() -> Int:
+    sig.reset()
+    total = 0
+    blocks = 0
+    last = 0
+    exports = 0
+    return 0
+
+pub func root(k: Int) -> Int:
+    return entries[k] as Int
+
+pub func first(b: Int) -> Int:
+    return starts[b] as Int
+
+pub func length(b: Int) -> Int:
+    return sizes[b] as Int
+
+pub func has_return(b: Int) -> Bool:
+    return states[b] as Int & RETURN != 0
+
+pub func done() -> Bool:
+    return states[scope] as Int & TERMINATED != 0
+
+pub func result(b: Int, i: Int) -> Int:
+    return results[b * 16 + i] as Int
+
+pub func next(row: Int) -> Int:
+    return nexts[row] as Int
+
+pub func op(row: Int) -> Int:
+    return ops[row] as Int
+
+pub func typ(row: Int) -> Int:
+    return types[row] as Int
+
+pub func number(row: Int) -> Int:
+    return numbers[row] as Int
+
+pub func count(row: Int) -> Int:
+    return counts[row] as Int
+
+pub func imm(row: Int) -> Int:
+    return extra[row]
+
+pub func arg(row: Int, i: Int) -> Int:
+    return args[row * 4 + i] as Int
+
+pub func definition(k: Int, value: Int) -> Int:
+    return rows[(bases[k] as Int) + value] as Int
+
+pub func kernel() -> Int:
+    return current
+
+pub func mark(t: Int) -> Int:
+    position = t
+    return t
+
+func fail(text: borrow String) -> Int
+uses io:
+    return lex.error(position, text)
+
+func fresh() -> Int
+uses io:
+    if blocks >= 8191:
+        return fail("shader block limit")
+    blocks += 1
+    starts[blocks] = 0u16
+    sizes[blocks] = 0u16
+    states[blocks] = 0u8
+    parents[blocks] = scope as u16
+    return blocks
+
+pub func begin(k: Int) -> Int
+uses io:
+    current = k
+    position = sig.token(k)
+    bases[k] = last as u16
+    serial = 0
+    level = 0
+    scope = 0
+    scope = fresh()
+    entries[k] = scope as u16
+    return scope
+
+pub func value(id: Int) -> Int
+uses io:
+    if id <= 0 || id > serial:
+        return fail("expected an earlier shader value")
+    let row = definition(current, id)
+    var b = scope
+    while b != 0:
+        if b == owners[row] as Int:
+            return typ(row)
+        b = parents[b] as Int
+    return fail("shader value is outside its defining branch")
+
+func source(id: Int, used: Bool) -> Int
+uses io:
+    if used:
+        return value(id)
+    return 0
+
+func check(op0: Int, shape: Int, immediate: Int, n: Int, x: Int, y: Int, z: Int, w: Int) -> Int
+uses io:
+    if op0 == d.LITERAL && n == 0:
+        if shape == d.BOOL && (immediate == 0 || immediate == 1):
+            return shape
+        if shape == d.I32 || shape == d.U32:
+            return shape
+        if shape == d.F32 && immediate & 0x7f800000 != 0x7f800000:
+            return shape
+        return fail("invalid shader constant")
+    if op0 == d.INPUT || op0 == d.PUSH || op0 == d.LOAD || op0 == d.STORE:
+        var section = sig.BINDINGS
+        if op0 == d.INPUT:
+            section = sig.INPUTS
+        if op0 == d.PUSH:
+            section = sig.PUSHES
+        if immediate < 0 || immediate >= sig.arity(current, section):
+            return fail("invalid shader parameter index")
+        let field = sig.param(current, section, immediate)
+        let ty = sig.typ(field)
+        if sig.role(field) == d.STORAGE:
+            if op0 == d.LOAD && n == 1 && x == d.U32:
+                return ty
+            let writable = sig.kind(current) == sig.COMPUTE
+            if op0 == d.STORE && n == 2 && x == d.U32 && y == ty && writable:
+                return 0
+        else if op0 != d.STORE && n == 0:
+            return ty
+        return fail("invalid shader resource access")
+    if op0 == d.EXTRACT:
+        if immediate < 0 || immediate >= d.lanes(x):
+            return fail("shader component out of range")
+    else if immediate != 0:
+        return fail("unexpected shader immediate")
+    if op0 == d.SELECT && n == 1 && x == d.BOOL:
+        return 0
+    if op0 == d.FWIDTH:
+        if level != 0 || states[scope] != 0 || sig.kind(current) != sig.FRAGMENT:
+            return fail("fwidth requires uniform fragment control flow")
+    let inferred = d.infer(op0, shape, n, x, y, z, w)
+    if inferred == 0:
+        return fail("invalid shader operand types")
+    return inferred
+
+pub func emit(op0: Int, shape: Int, imm0: Int, n: Int, a: Int, b: Int, c: Int, e: Int) -> Int
+uses io:
+    if done() || n < 0 || n > 4 || total >= 65535:
+        return fail("unreachable or oversized shader instruction")
+    let x = source(a, n > 0)
+    let y = source(b, n > 1)
+    let z = source(c, n > 2)
+    let w = source(e, n > 3)
+    let ty = check(op0, shape, imm0, n, x, y, z, w)
+    total += 1
+    let row = total
+    nexts[row] = 0u16
+    numbers[row] = 0u16
+    if starts[scope] == 0:
+        starts[scope] = row as u16
+    else:
+        nexts[ends[scope] as Int] = row as u16
+    ends[scope] = row as u16
+    sizes[scope] = (sizes[scope] as Int + 1) as u16
+    owners[row] = scope as u16
+    ops[row] = op0 as u8
+    types[row] = ty as u8
+    extra[row] = imm0
+    counts[row] = n as u8
+    args[row * 4] = a as u16
+    args[row * 4 + 1] = b as u16
+    args[row * 4 + 2] = c as u16
+    args[row * 4 + 3] = e as u16
+    if ty != 0:
+        last += 1
+        rows[last] = row as u16
+        serial += 1
+        numbers[row] = serial as u16
+    return number(row)
+
+pub func selection(condition: Int) -> Int
+uses io:
+    if level >= 64:
+        return fail("shader selection nesting limit")
+    emit(d.SELECT, 0, 0, 1, condition, 0, 0, 0)
+    let row = total
+    args[row * 4 + 1] = fresh() as u16
+    args[row * 4 + 2] = fresh() as u16
+    level += 1
+    scope = arg(row, 1)
+    return row
+
+pub func otherwise(row: Int) -> Int:
+    scope = arg(row, 2)
+    return scope
+
+pub func merge(row: Int) -> Int:
+    let a = states[arg(row, 1)] as Int
+    let b = states[arg(row, 2)] as Int
+    level -= 1
+    scope = owners[row] as Int
+    let prior = states[scope] as Int
+    states[scope] = (prior | (a | b) & MAY_RETURN | a & b & TERMINATED) as u8
+    return scope
+
+pub func output(i: Int, id: Int) -> Int
+uses io:
+    if i >= sig.returns(current) || value(id) != sig.result(current, i):
+        return fail("wrong shader result type")
+    results[scope * 16 + i] = id as u16
+    return id
+
+pub func terminate(n: Int) -> Int
+uses io:
+    if n != sig.returns(current) || done():
+        return fail("invalid shader return")
+    states[scope] = (RETURN | MAY_RETURN | TERMINATED) as u8
+    return n
+
+// A pure, straight-line scalar shader has a direct four-result Wasm export.
+// Device programs use the complete RenderIR instead.
+func scalar(k: Int) -> Bool:
+    if sig.count(k) != sig.arity(k, sig.INPUTS) || sig.returns(k) != 1:
+        return false
+    var i: Int = 0
+    while i < sig.count(k):
+        if sig.typ(sig.field(k, i)) != d.F32:
+            return false
+        i += 1
+    let entry = root(k)
+    var row = first(entry)
+    while row != 0:
+        if next(row) == 0:
+            return op(row) == d.COMPOSE && result(entry, 0) == number(row)
+        if op(row) > d.NEG || typ(row) != d.F32:
+            return false
+        row = next(row)
+    return false
+
+pub func finish() -> Int
+uses io:
+    if scope != root(current) || !done():
+        return fail("not all shader paths return a value")
+    if scalar(current):
+        exported[exports] = current as u16
+        exports += 1
+    return current
+
+pub func export_count() -> Int:
+    return exports
+
+pub func omit_exports() -> Int:
+    exports = 0
+    return exports
+
+pub func export_id(i: Int) -> Int:
+    return exported[i] as Int

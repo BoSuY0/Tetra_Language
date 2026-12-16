@@ -1,0 +1,105 @@
+// The node executable never inherits key files or a TCP socket. Seal one
+// credential snapshot so reconnects cannot observe a mixed configuration.
+module driver.actor_link
+
+import driver.flags as flags
+import driver.tls_worker as tls
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.control as control
+import runtime.files as files
+import runtime.host as host
+import runtime.process as process
+import runtime.termination as stop
+
+var keys: [4]Int
+var image: Int
+var worker: Int
+var signals: Int
+
+func snapshot(path: Int) -> Int
+uses io:
+    let fd = files.open(-100, str.text(path), 2048)
+    if fd < 0 || files.kind(fd) != 8:
+        return host.fail("actor-net: cannot read TLS inputs")
+    defer:
+        linux.close(fd as i64)
+    let target = process.memory()
+    var size: Int = 0
+    while size <= 8388608:
+        let n = linux.syscall4(40u64, target as u64, fd as u64, 0u64, 8388609u64 - size as u64)
+        if n == 0i64 && size > 0:
+            return process.seal(target)
+        if n <= 0i64:
+            return host.fail("actor-net: invalid TLS input")
+        size += n as Int
+    return host.fail("actor-net: TLS input exceeds 8 MiB")
+
+pub func signal_fd() -> Int:
+    return signals
+
+pub func restore() -> Int
+uses io:
+    return stop.restore()
+
+pub func pid() -> Int:
+    return worker
+
+pub func open(fd: Int, name: Int) -> Int
+uses io:
+    let local = process.pair(true)
+    let channel = process.other()
+    worker = process.fork()
+    if worker == 0:
+        let app = process.copy(image)
+        let pipe = process.copy(channel)
+        var conn: Int = -1
+        if fd >= 0:
+            conn = process.copy(fd)
+        var i: Int = 0
+        while i < 4:
+            keys[i] = process.copy(keys[i])
+            i += 1
+        process.redirect(pipe, 3)
+        if conn >= 0:
+            process.redirect(conn, 4)
+        i = 0
+        while i < 4:
+            process.redirect(keys[i], 5 + i)
+            i += 1
+        // Bound handshake and first frame, including a stalled TCP peer.
+        linux.syscall1(37u64, 5u64)
+        return host.launch_tool(app)
+    linux.close(channel as i64)
+    bin.rewind(0)
+    if name < 0:
+        bin.byte0(0)
+    else if name == 0:
+        bin.byte0(1)
+    else:
+        bin.byte0(2)
+        bin.append(str.terminated(name))
+        bin.append(str.terminated(flags.value("addr")))
+    if !control.send(local, bin.view()):
+        linux.close(local as i64)
+        return -1
+    return local
+
+pub func prepare(ca: Int, crl: Int) -> Bool
+uses io:
+    keys[0] = snapshot(flags.path("tls-cert"))
+    keys[1] = snapshot(flags.path("tls-key"))
+    keys[2] = snapshot(ca)
+    keys[3] = snapshot(crl)
+    let transport = "769beece5bb6e249e95c359a9405a33fe420fb1edd000022b09ef313828f1b74"
+    let verifier = "b10d425ebb863d593598aceea327f847f085060f8b03b5ba2b59e06c6c71bb37"
+    image = tls.compile("tetra-compiler/runtime/actor_tls.t4", transport, verifier)
+    let fd = open(keys[0], -1)
+    let result = process.wait(worker, true)
+    linux.close(fd as i64)
+    if fd < 0 || result != 0:
+        return false
+    signals = stop.intercept()
+    return true

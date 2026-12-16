@@ -1,0 +1,98 @@
+// A function can return plain code, a scalar snapshot or a closure that
+// owns storage. A callable signature alone cannot distinguish them. Record
+// result dependencies while checking bodies and resolve copy constraints
+// after forward calls, specializations and all return paths are known.
+module sema.environments
+
+import frontend.lexer as lex
+
+pub const OWNED: Int = 65536
+pub const MUTABLE: Int = 65537
+var left: [131072]Int
+var right: [131072]Int
+var count: Int
+var copies: [131072]Int
+var globals: [131072]Int
+var pending: [131072]Int
+var depth: Int
+var constrained: Bool
+
+// Low node numbers name function results. A join node has two inputs.
+pub func join(a: Int, b: Int) -> Int
+uses io:
+    if a == 0 || a == b:
+        return b
+    if b == 0:
+        return a
+    if count == 65534:
+        return lex.error(lex.at(), "callback result graph limit")
+    count += 1
+    let id = MUTABLE + count
+    left[id] = a
+    right[id] = b
+    return id
+
+pub func returning(id: Int, origin: Int) -> Int
+uses io:
+    left[id] = join(left[id], origin)
+    return id
+
+pub func require_copy(origin: Int, t: Int, global: Bool) -> Int:
+    if origin == 0:
+        return 0
+    constrained = true
+    if global:
+        globals[origin] = t
+    else:
+        copies[origin] = t
+    return t
+
+func visit(node: Int, t: Int, global: Bool) -> Int:
+    if node == 0:
+        return 0
+    if global:
+        if globals[node] != 0:
+            return node
+        globals[node] = t
+    else:
+        if copies[node] != 0:
+            return node
+        copies[node] = t
+    pending[depth] = node
+    depth += 1
+    return node
+
+// Each node is visited once per constraint, including recursive calls.
+func trace(global: Bool) -> Int
+uses io:
+    var i = 1
+    while i <= MUTABLE + count:
+        if global && globals[i] != 0 || !global && copies[i] != 0:
+            pending[depth] = i
+            depth += 1
+        i += 1
+    while depth > 0:
+        depth -= 1
+        let node = pending[depth]
+        var t = copies[node]
+        if global:
+            t = globals[node]
+        if node == OWNED:
+            return lex.ownership(t, "managed callback requires whole-root transfer")
+        if node == MUTABLE && global:
+            return lex.lifetime(t, "mutable capture cannot escape to a global")
+        visit(left[node], t, global)
+        visit(right[node], t, global)
+    return 0
+
+// After both traces, a result required by a global or a copied projection
+// must keep its shareable representation, even across forward calls.
+pub func exclusive(id: Int) -> Bool:
+    return copies[id] == 0 && globals[id] == 0
+
+pub func verify() -> Int
+uses io:
+    if !constrained:
+        return 0
+    trace(false)
+    return trace(true)

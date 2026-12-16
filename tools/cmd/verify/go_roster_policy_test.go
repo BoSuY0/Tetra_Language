@@ -43,7 +43,7 @@ func TestGoEnumerationPolicyForms(t *testing.T) {
 			}
 			pending += len(family.Pending)
 		}
-		if pending != 4 ||
+		if pending != 0 ||
 			!slices.Contains(plan.NestedInventory.Unresolved, testallplan.GoRosterTopLevelGap) {
 			t.Fatalf("approved plan hid pending or unresolved work: %+v", plan.NestedInventory)
 		}

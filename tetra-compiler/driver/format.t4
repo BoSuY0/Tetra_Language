@@ -1,0 +1,361 @@
+// Flow token printer. Keep literal bytes and comments, including shader attributes.
+module driver.format
+
+import driver.format_scopes as scopes
+import frontend.lexer as lex
+import frontend.quoted as quoted
+import link.image as bin
+import runtime.analysis as analysis
+import runtime.host as host
+import runtime.diagnostic as diagnostic
+
+var columns: [256]Int
+var floors: [256]Int
+var depth: Int
+var brackets: Int
+var generic_depth: Int
+var generic_end: Int
+var pattern: Bool
+var previous: Int
+var tight: Int
+var explicit_depth: Int
+var margins: [256]Int
+var separated: Bool
+
+func copy(first: Int, end: Int) -> Int:
+    var i = first
+    while i < end:
+        bin.byte0(host.byte_at(i))
+        i += 1
+    return end
+
+func spaces(n: Int) -> Int:
+    var i: Int = 0
+    while i < n:
+        bin.byte0(32)
+        i += 1
+    return n
+
+func indent(column: Int, next: Int) -> Int
+uses io:
+    if explicit_depth > 0:
+        return margins[explicit_depth]
+    let code = lex.at() < next
+    var continued = brackets != 0
+    if column > columns[depth] && lex.at() > 1:
+        let last = lex.at() - 1
+        if lex.precedence(last) > 0 || lex.eq(last, "return") || lex.eq(last, "="):
+            continued = true
+    if continued:
+        // A hanging condition is not a new scope. Keep its colon above
+        // the body even when normalizing a wider indentation to four spaces.
+        if code && depth > 0 && lex.eq(next - 1, ":"):
+            if column < depth * 4:
+                return depth * 4
+            if column >= depth * 4 + 4:
+                return depth * 4 + 3
+        return column
+    // Scope is determined by the colon line, not by the first child.
+    // A partial dedent must not move an assignment into the previous branch.
+    var scope = depth
+    while scope > 0 && column < floors[scope]:
+        scope -= 1
+    if lex.at() > 1 && lex.eq(lex.at() - 1, ":"):
+        var floor = lex.body_margin(0)
+        if column < floor && !lex.eq(lex.at(), "case"):
+            // The last line of a wrapped signature may be further in.
+            floor = columns[scope] + 1
+        if column >= floor:
+            if scope == 255:
+                return host.fail("indentation limit")
+            scope += 1
+            if code:
+                columns[scope] = column
+                floors[scope] = floor
+    if code:
+        depth = scope
+    return scope * 4
+
+func generic(t: Int) -> Bool:
+    if previous == 0 || lex.kind(previous) != 1:
+        return false
+    var i = t + 1
+    var balance: Int = 1
+    while lex.kind(i) != 0 && lex.line(t) == lex.line(i):
+        if lex.eq(i, ">") || lex.eq(i, ">>"):
+            balance -= 1
+            if lex.eq(i, ">>"):
+                balance -= 1
+            if balance == 0:
+                return true
+            if balance < 0:
+                return false
+        else if lex.eq(i, "<"):
+            balance += 1
+        else if lex.kind(i) != 1 && lex.kind(i) != 2:
+            if !lex.eq(i, ",") && !lex.eq(i, ".") && !lex.eq(i, "[") && !lex.eq(i, "]") &&
+               !lex.eq(i, ":") && !lex.eq(i, "?") && !lex.eq(i, "*"):
+                return false
+        i += 1
+    return false
+
+func atom(t: Int) -> Bool:
+    if lex.kind(t) == quoted.INTERPOLATION || lex.kind(t) == 4 || lex.kind(t) == 5:
+        return true
+    if lex.eq(t, ")") || lex.eq(t, "]") || lex.kind(t) == 2 || lex.kind(t) == 3:
+        return true
+    if lex.kind(t) != 1:
+        return false
+    if lex.eq(t - 1, ".") || lex.eq(t - 1, "func") ||
+       lex.eq(t, "in") && lex.eq(t - 1, ","):
+        return true
+    if lex.eq(t, "if") || lex.eq(t, "return") || lex.eq(t, "while") || lex.eq(t, "in") ||
+       lex.eq(t, "case") || lex.eq(t, "consume") || lex.eq(t, "move") || lex.eq(t, "const") ||
+       lex.eq(t, "mut"):
+        return false
+    return !lex.eq(t, "as") && !lex.eq(t, "borrow") && !lex.eq(t, "inout")
+
+// Keep the radix and suffix. Strip a zero only when another hex digit
+// immediately follows, so the first character can never be a separator.
+func hex_start(t: Int) -> Int:
+    let start = lex.begin(t)
+    if lex.kind(t) != 2 || !lex.prefix(t, "0x0"):
+        return start
+    var i = start + 2
+    while i + 1 < lex.end(t) && host.byte_at(i) == 48 && quoted.hex(host.byte_at(i + 1)) >= 0:
+        i += 1
+    return i
+
+func same_token(t: Int, formatted: Int) -> Bool:
+    if lex.kind(t) != lex.kind(formatted):
+        return false
+    if lex.same(t, formatted):
+        return true
+    var i = hex_start(t)
+    if i == lex.begin(t) || !lex.prefix(formatted, "0x"):
+        return false
+    var j = lex.begin(formatted) + 2
+    if lex.end(t) - i != lex.end(formatted) - j:
+        return false
+    while i < lex.end(t):
+        if host.byte_at(i) != host.byte_at(j):
+            return false
+        i += 1
+        j += 1
+    return true
+
+func token(t: Int) -> Int:
+    let prev = previous
+    let open = lex.eq(t, "(") || lex.eq(t, "[")
+    let close = lex.eq(t, ")") || lex.eq(t, "]")
+    let dot = lex.eq(t, ".") || lex.eq(t, "..<") || lex.eq(t, "..=")
+    let generic_open = lex.eq(t, "<") && (generic_depth > 0 || generic(t))
+    let generic_close = generic_depth > 0 && lex.eq(t, ">") ||
+        generic_depth >= 2 && lex.eq(t, ">>")
+    var gap = prev != 0 && tight == 0 && !dot && !close && !generic_open && !generic_close
+    if lex.eq(t, ",") || lex.eq(t, ":") || lex.eq(t, "?") && !lex.eq(t + 1, "?"):
+        gap = false
+    if open && (atom(prev) || prev != 0 && prev == generic_end):
+        gap = false
+    if gap:
+        bin.byte0(32)
+    tight = 0
+    if open:
+        brackets += 1
+    if close:
+        brackets -= 1
+    if generic_open:
+        generic_depth += 1
+    if generic_close:
+        generic_depth -= 1
+        if lex.eq(t, ">>"):
+            generic_depth -= 1
+        generic_end = t
+    if open || dot || generic_open || lex.eq(t, "@") || lex.eq(t, "!") || lex.eq(t, "~"):
+        tight = 1
+    if lex.eq(t, "case"):
+        pattern = true
+    if pattern && generic_depth > 0 && lex.eq(t, ","):
+        tight = 1
+    if lex.eq(t, "-") && !atom(prev):
+        tight = 1
+    if lex.eq(t, "*") && (lex.eq(t + 1, "const") || lex.eq(t + 1, "mut")):
+        tight = 1
+    if lex.eq(t, "]") && lex.kind(t + 1) == 1 && !lex.eq(t + 1, "as"):
+        tight = 1
+    previous = t
+    let start = hex_start(t)
+    if start != lex.begin(t):
+        bin.raw("0x")
+    return copy(start, lex.end(t))
+
+func horizontal(i: Int) -> Bool:
+    return host.byte_at(i) == 32 || host.byte_at(i) == 9 || host.byte_at(i) == 13
+
+// The lexer deliberately omits comments. Preserve the entire gap between
+// two tokens when it contains a comment, including nested-looking markers.
+func gap(start: Int, stop: Int, more: Bool) -> Int:
+    var i = start
+    var end = stop
+    while i < end && horizontal(i):
+        i += 1
+    while end > i && horizontal(end - 1):
+        end -= 1
+    if i != end:
+        if previous != 0:
+            bin.byte0(32)
+        copy(i, end)
+        if more:
+            bin.byte0(32)
+            tight = 1
+    return stop
+
+func line(start: Int, end: Int, next: Int) -> Int
+uses io:
+    var i = start
+    while i < end && horizontal(i):
+        i += 1
+    if i == end:
+        return 0
+    let base = indent(i - start, next)
+    var margin = base
+    let nesting = brackets
+    let named = nesting > 0 && lex.kind(lex.at()) == 1 && lex.eq(lex.at() + 1, ":")
+    previous = 0
+    tight = 0
+    pattern = false
+    var pending = false
+    while lex.kind(lex.at()) != 0 && lex.begin(lex.at()) < end:
+        let t = lex.take()
+        let action = scopes.edit(t)
+        let delimiter = action == scopes.CLOSE || action == scopes.END
+        while i < lex.begin(t) && horizontal(i):
+            i += 1
+        let item = named && brackets == nesting && lex.eq(previous, ",") &&
+            lex.kind(t) == 1 && lex.eq(t + 1, ":")
+        if pending && !delimiter || action == scopes.MEMBER || action == scopes.MODIFIER || item:
+            if previous != 0:
+                bin.byte0(10)
+                previous = 0
+                tight = 0
+            pending = false
+        if previous == 0 && (!delimiter || i < lex.begin(t)):
+            if separated && bin.pos() > 0:
+                bin.byte0(10)
+            separated = false
+            spaces(margin)
+        gap(i, lex.begin(t), !delimiter)
+        i = lex.end(t)
+        if action == scopes.OPEN || action == scopes.MATCH:
+            bin.byte0(58)
+            explicit_depth += 1
+            margins[explicit_depth - 1] = margin
+            if action != scopes.MATCH:
+                margin += 4
+            margins[explicit_depth] = margin
+            previous = t
+            pending = true
+        else if delimiter:
+            if action == scopes.CLOSE:
+                explicit_depth -= 1
+                margin = margins[explicit_depth]
+                separated = explicit_depth == 0 && margin == 0
+            pending = true
+        else if action == scopes.DECLARATION:
+            if previous != 0:
+                bin.byte0(32)
+            bin.raw("func")
+            previous = t
+        else if action < 0:
+            token(-action)
+        else:
+            token(t)
+        if brackets < 0:
+            return host.fail("unexpected closing delimiter")
+    while i < end && horizontal(i):
+        i += 1
+    if i != end && previous == 0:
+        spaces(margin)
+    if i != end || previous != 0:
+        gap(i, end, false)
+        bin.byte0(10)
+    return 1
+
+pub func source() -> Int
+uses io:
+    diagnostic.mark(4001)
+    bin.rewind(0)
+    lex.seek(scopes.prepare(lex.scan(0)))
+    var first: Int = 0
+    var blank: Int = 0
+    while first < host.length() - 1:
+        var i = first
+        var next = lex.at()
+        while i < host.length() && host.byte_at(i) != 10:
+            // A quoted token may span several physical lines. Preserve
+            // its interior byte for byte, including leading whitespace.
+            if lex.kind(next) != 0 && lex.begin(next) == i:
+                i = lex.end(next)
+                next += 1
+            else if host.byte_at(i) == 47 && host.byte_at(i + 1) == 47:
+                while i < host.length() && host.byte_at(i) != 10:
+                    i += 1
+            else if host.byte_at(i) == 47 && host.byte_at(i + 1) == 42:
+                // Keep a block comment in one gap even if it spans lines.
+                i += 2
+                while i + 1 < host.length():
+                    if host.byte_at(i) == 42 && host.byte_at(i + 1) == 47:
+                        break
+                    i += 1
+                if i + 1 >= host.length():
+                    return host.fail("unterminated block comment")
+                i += 2
+            else:
+                i += 1
+        var end = i
+        while end > first && (host.byte_at(end - 1) == 32 || host.byte_at(end - 1) == 13):
+            end -= 1
+        if end > first:
+            if blank == 1 && bin.pos() > 0:
+                bin.byte0(10)
+                separated = false
+            line(first, end, next)
+            blank = 0
+        else:
+            blank = 1
+        first = i + 1
+    if brackets != 0:
+        return host.fail("unclosed delimiter")
+    if analysis.active():
+        return analysis.formatted(bin.view())
+    return 0
+
+// Only delimiters classified before printing may be rewritten. In particular
+// a brace in a constructor or trailing callback is still a required token.
+pub func verify() -> Int
+uses io:
+    var token0: Int = 1
+    let start = host.length()
+    if bin.pos() > 0:
+        host.generated(bin.view())
+    host.append("\n")
+    var next = lex.scan(start)
+    while lex.kind(token0) != 0 || lex.kind(next) != 0:
+        let action = scopes.edit(token0)
+        if action == scopes.CLOSE || action == scopes.END:
+            token0 += 1
+            continue
+        if action == scopes.OPEN || action == scopes.MATCH:
+            if !lex.eq(next, ":"):
+                return host.fail("missing formatted block delimiter")
+        else if action == scopes.DECLARATION:
+            if !lex.eq(next, "func"):
+                return host.fail("missing formatted function declaration")
+        else if action < 0:
+            if lex.kind(-action) != lex.kind(next) || !lex.same(-action, next):
+                return host.fail("formatting would change the effect list")
+        else if !same_token(token0, next):
+            return host.fail("formatting would change the token sequence")
+        next += 1
+        token0 += 1
+    return 0

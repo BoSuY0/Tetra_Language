@@ -38,7 +38,7 @@ func TestTestAllNestedCaptureUsesChildSinks(t *testing.T) {
 	t.Parallel()
 	producer := filepath.Join(t.TempDir(), "observe-test-all")
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", producer,
-		"./tools/internal/repocmd/validate-test-all-summary")
+		"./tools/cmd/repo")
 	build.Dir = repoRoot(t)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build nested producer: %v\n%s", err, out)
@@ -84,7 +84,7 @@ func TestTestAllNestedCaptureUsesChildSinks(t *testing.T) {
 			raw := captureFixtureRead(t, filepath.Join(capture, "nested-cgo-invocation.json"))
 			if json.Unmarshal(raw, &invoke) != nil || len(invoke.Argv) != 9 ||
 				!slices.Equal(invoke.Argv[:5],
-					[]string{"go", "test", "-json", "./compiler", "./compiler/tests/memory"}) ||
+					[]string{"go", "test", "-json", "./compiler/driver", "./compiler/tests/memory"}) ||
 				!slices.Equal(invoke.Argv[7:], []string{"-count=1", "-timeout=10m"}) ||
 				invoke.Env["CGO_ENABLED"] != "1" {
 				t.Fatalf("wrong observed cgo argv/env: %s", raw)
@@ -159,7 +159,7 @@ func prepareNestedFixture(t *testing.T, root string) {
 
 const nestedGoFixture = `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$#" == 4 && "$1 $2 $4" == "build -o ./tools/internal/repocmd/validate-test-all-summary" ]]; then
+if [[ "$#" == 4 && "$1 $2 $4" == "build -o ./tools/cmd/repo" ]]; then
   cp -- "$TETRA_TEST_CAPTURE_FIXTURE_HELPER" "$3"
   exit 0
 fi
@@ -179,11 +179,11 @@ if [[ "${1-} ${2-}" == "test -json" ]]; then
   exit 0
 fi
 if [[ "${1-} ${2-}" == "run -buildvcs=false" &&
-      "${3-}" == ./tools/internal/repocmd/validate-linux-native-targets ]]; then
+      "${3-} ${4-}" == "./tools/cmd/repo validate-linux-native-targets" ]]; then
   if [[ -n "${TETRA_FIXTURE_NATIVE_GO:-}" ]]; then
     printf '%s\n' go "$@" >>"$TETRA_FIXTURE_NATIVE_VALIDATION_LOG"
-    [[ "$4 $5" == "--suites-only --targets" && "$6" == /proc/*/fd/* ]]
-    if (: >"$6") 2>/dev/null; then exit 94; fi
+    [[ "$5 $6" == "--suites-only --targets" && "$7" == /proc/*/fd/* ]]
+    if (: >"$7") 2>/dev/null; then exit 94; fi
     printf '{}\n' >"$TETRA_TEST_ALL_NESTED_SCRATCH/linux-native/targets.json"
     printf '{}\n' >"$TETRA_TEST_ALL_NESTED_SCRATCH/linux-native/x86-abi.json"
     if [[ "$TETRA_FIXTURE_SCENARIO" == "retained drift" ]]; then
@@ -238,7 +238,7 @@ func nestedFixturePlan(t *testing.T, root string) testallplan.NestedPlan {
 		Environment: map[string]string{"CGO_ENABLED": "1"},
 	}
 	for _, id := range []string{
-		"./compiler/TestAutoIslandStandaloneRunsNatively",
+		sharedNestedLeaf,
 		"./compiler/tests/memory/TestAutoIslandClosedSourceRouteV2Native",
 		"./compiler/tests/memory/TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal",
 		"./compiler/tests/memory/TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal",
@@ -248,10 +248,6 @@ func nestedFixturePlan(t *testing.T, root string) testallplan.NestedPlan {
 	}
 	native := testallplan.ChildFamily{
 		ID: nestedNativeFixture, ParentStep: "repo test script", Protocol: "native-suites-only.v1",
-		Pending: []string{
-			"x86 island free executable smoke", "x86 actor-state self-host runtime smoke",
-			"x32 island free executable smoke", "x32 actor-state self-host runtime smoke",
-		},
 	}
 	for _, triple := range []string{"x86", "x64", "x32"} {
 		for _, suite := range []string{"abi", "atomic-stress", "fuzz"} {
@@ -319,7 +315,7 @@ func nestedFixtureEvents(t *testing.T, family testallplan.ChildFamily, scenario 
 			emit("pass", pkg, name)
 		}
 	}
-	emit("pass", "tetra_language/compiler", "")
+	emit("pass", canonicalGoFixturePackage, "")
 	return stream.Bytes()
 }
 

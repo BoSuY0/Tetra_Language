@@ -1,0 +1,394 @@
+var probe: [32]usize
+
+// The stand-alone caller cannot use privileged heap intrinsics.
+func compare_control(address: usize, expected: i64, desired: i64) -> i64:
+    var actual = 0i64
+    unsafe:
+        asm("lock cmpxchg [rdi], rcx",
+            in("rdi", address as u64), in("rax", expected),
+            in("rcx", desired), lateout("rax", actual),
+            options(nostack, volatile))
+    return actual
+
+func check_pages(p: usize) -> Int
+uses io, mem:
+    let base = reserve_v1(PAGE)
+    if base <= 0i64 || commit_v1(base as usize, PAGE) != 0i64:
+        return 24
+    put(base as usize, 0, 101usize)
+    if decommit_v1(base as usize, PAGE) != 0i64 || commit_v1(base as usize, PAGE) != 0i64:
+        return 25
+    if load(base as usize, 0) != 0usize || release_v1(base as usize, PAGE) != 0i64:
+        return 26
+    let rss = footprint_v1(p)
+    if rss == 0usize || load(p, 0) < rss || rss % 1024usize != 0usize:
+        return 27
+    return 0
+
+func check_workers(p: usize) -> Int
+uses io, mem:
+    let domain = load(root, HANDLE)
+    if current_slot() != main_tls || load(root, WORKER_COUNT) != 1usize:
+        return 11
+    if worker_attach_v2(1usize, domain, 0usize, 0usize, 1usize, p) != 8usize:
+        return 12
+    if worker_attach_v2(1usize, domain + 1usize, 0usize, 0usize, 1usize, p) != 13usize:
+        return 13
+    if worker_attach_v2(2usize, domain, 7usize, 0usize, 2usize, p) != 0usize:
+        return 14
+    let prepared = load(p, 0)
+    if tls_state(prepared) != 1 || load(root, WORKER_COUNT) != 2usize:
+        return 15
+    if worker_attach_v2(2usize, domain, 7usize, prepared, 3usize, p) != 9usize:
+        return 16
+    if worker_detach_v2(prepared, 2usize) != 0usize || worker_detach_v2(prepared, 2usize) == 0usize:
+        return 17
+    if tls_state(prepared) != 3 || load(root, WORKER_COUNT) != 1usize:
+        return 18
+    if allocate_v2(8193usize, 8usize, domain, domain, p) != 0usize:
+        return 63
+    let address = load(p, 0)
+    let token = load(p, 8)
+    if worker_attach_v2(3usize, domain, 0usize, 0usize, 2usize, p) != 0usize:
+        return 19
+    let slot = load(p, 0)
+    if slot == prepared || linux.syscall2(158u64, 0x1002u64, slot as u64) != 0i64:
+        return 20
+    if worker_attach_v2(3usize, domain, 0usize, slot, 3usize, p) != 0usize:
+        return 21
+    if !free_pair(address, token, domain) || load(root, 152) != 1usize ||
+       load(root, 160) != 8193usize || export_at(address) == 0usize:
+        return 64
+    if current_slot() != slot || worker_detach_v2(slot, 1usize) != 0usize:
+        return 22
+    if linux.syscall2(158u64, 0x1002u64, main_tls as u64) != 0i64:
+        return 23
+    if trim_v2() != 0usize || load(root, 152) != 0usize || load(root, 160) != 0usize ||
+       export_at(address) != 0usize || load(root, LIVE) != 0usize:
+        return 65
+    return 0
+
+func check_regions() -> Int
+uses io, mem:
+    let outside = acquire(48usize)
+    let older = region_acquire(32usize)
+    let saved = region_mark()
+    let middle = region_acquire(64usize)
+    let newer = region_acquire(8176usize)
+    if outside == 0usize || older == 0usize || middle == 0usize || newer == 0usize:
+        return 28
+    if load(root, LIVE) != 4usize || contains(newer + 8176usize, 1usize) != 0:
+        return 29
+    // Drop out of order and invalidate the original checkpoint address.
+    if release(middle + 16usize, 48usize) != 1 || release(older + 16usize, 16usize) != 1:
+        return 30
+    if region_leave(saved) != 1 || lookup(newer + 16usize) != 0usize:
+        return 31
+    if region_leave(0usize) != 1 || load(root, LIVE) != 1usize || load(root, LOGICAL) != 32usize:
+        return 32
+    if release(outside + 16usize, 32usize) == 0 || load(root, LIVE) != 0usize:
+        return 33
+    return 0
+
+// Bind a REQUEST arena as the kernel would. No public operation can
+// supply a row address. Two owners share one mapped dynamic directory.
+func bind_requests() -> usize
+uses io, mem:
+    let base = guarded(4198400usize)
+    if base == 0usize:
+        return base
+    put(base, 56, 1usize)
+    let row = base + PAGE
+    for i in 0..<2:
+        let member = row + (i * 64) as usize
+        put(member, 0, 1usize)
+        put(member, 8, 1usize)
+        put(member, 16, 1usize)
+        put(member, 24, 1usize)
+        put(member, 32, 1usize)
+    let entry = root + 12512usize
+    put(entry, 8, pair(2, 8))
+    put(entry, 16, row)
+    put(entry, 24, 1usize)
+    put(entry, 32, pair(4194304, 64))
+    put(entry, 40, 65536usize)
+    put(entry, 48, pair(8, 48))
+    put(entry, 56, pair(56, 2))
+    for word in 0..<4:
+        put(entry, 64 + word * 8, owner_layout(word))
+    put(entry, 0, pair(2, 1))
+    put(root, DIRECTORY + 24, 2usize)
+    return row
+
+func unbind_requests(row: usize) -> Bool
+uses io, mem:
+    put(root, DIRECTORY + 24, 0usize)
+    zero_words(root + 12512usize, 96)
+    put(root, 12512, pair(0, 1))
+    return unmap_guarded(row - PAGE, 4198400usize)
+
+func request_domain(id: usize, out: usize) -> usize
+uses io, mem:
+    let d = load(root, HANDLE)
+    return domain_open_v2(d, d, 5usize, 4usize, id, 1usize, 1048576usize, out)
+
+func close_request(d: usize, id: usize) -> usize
+uses io, mem:
+    return domain_close_v2(d, d, 4usize, id, 1usize)
+
+func check_domains(p: usize) -> Int
+uses io, mem:
+    let d = load(root, HANDLE)
+    if request_domain(1usize, p) != 10usize || load(p, 0) != 0usize || load(p, 8) != 0usize:
+        return 34
+    let row = bind_requests()
+    if row == 0usize || domain_open_v2(d, d, 5usize, 4usize, 1usize, 1usize, 2usize, p) != 1usize:
+        return 35
+    put(row - PAGE, 56, 2usize)
+    if request_domain(1usize, p) != 10usize || domain_pages != 0usize:
+        return 36
+    put(row - PAGE, 56, 1usize)
+    if request_domain(1usize, p) != 0usize:
+        return 37
+    let first = load(p, 0)
+    if first != pair(1, 2) || first != load(p, 8) || first != load(row, 48) ||
+       first != load(row, 56) || load(root, NONPROCESS) != 1usize:
+        return 38
+    if request_domain(1usize, p) != 10usize || request_domain(2usize, p) != 0usize:
+        return 39
+    let second = load(p, 0)
+    if second != pair(2, 3) || resolve_domain(first, second, false) != 10usize:
+        return 40
+    put(row, 0, 2usize)
+    if close_request(first, 1usize) != 15usize:
+        return 41
+    put(row, 0, 3usize)
+    let slot = resolve_domain(first, first, false)
+    if slot < PAGE:
+        return 42
+    put(slot, PINS, 1usize)
+    if close_request(first, 1usize) != 15usize || resolve_domain(first, first, false) != 11usize:
+        return 43
+    put(slot, PINS, 0usize)
+    if close_request(first, 1usize) != 0usize || close_request(first, 1usize) != 11usize:
+        return 44
+    if load(row, 48) != 0usize || load(row, 56) != 0usize || !registry_valid():
+        return 45
+    put(row, 0, 1usize)
+    if request_domain(1usize, p) != 0usize || load(p, 0) != pair(1, 4) ||
+       resolve_domain(first, first, true) != 10usize:
+        return 46
+    if close_request(second, 2usize) != 0usize || close_request(load(p, 0), 1usize) != 0usize:
+        return 47
+    if !unbind_requests(row) || !registry_valid() || load(root, DIRECTORY + 8) != pair(1, 1):
+        return 48
+    return 0
+
+func move_line(out: usize, input: usize) -> Int
+uses mem:
+    put(out, 0, load(input, 0))
+    put(out, 8, load(input, 8))
+    put(out, 16, load(input, 24))
+    return put(out, 24, load(input, 32))
+
+func free_pair(handle: usize, token: usize, d: usize) -> Bool
+uses io, mem:
+    return drop_begin_v2(handle, token, d, d) == 0usize &&
+        drop_finish_v2(handle, token, d, d) == 0usize
+
+func check_exports(p: usize) -> Int
+uses io, mem:
+    let d = load(root, HANDLE)
+    put(p, 40, 71usize)
+    if allocate_v2(1usize, 3usize, d, d, p) != 3usize || load(p, 40) != 71usize:
+        return 49
+    if allocate_v2(~0usize, 8usize, d, d, p) != 2usize ||
+       allocate_v2(0usize, 16usize, d, d, p) != 0usize || !free_pair(0usize, 0usize, d):
+        return 50
+    for i in 0..<5:
+        if load(p, i * 8) != 0usize:
+            return 51
+    let rows = bind_requests()
+    if rows == 0usize || request_domain(1usize, p) != 0usize:
+        return 52
+    let child = load(p, 0)
+    let slot = resolve_domain(child, child, false)
+    if slot < PAGE || allocate_v2(1048577usize, 1usize, child, child, p) != 5usize:
+        return 53
+    let entries = p + 96usize
+    if allocate_v2(17usize, 16usize, d, d, p) != 0usize || load(p, 16) != 20usize:
+        return 54
+    let a = load(p, 0)
+    let ta = load(p, 8)
+    if a & 15usize != 0usize || load(a, 0) != 0usize || low(ta) == 0 || high(ta) == 0:
+        return 55
+    put(a, 0, 79usize)
+    move_line(entries, p)
+    move_line(entries + 32usize, p)
+    if domain_move_v2(entries, 2usize, child, child, 1usize, 34usize, 0usize) != 1usize ||
+       load(slot, BLOCKS) != 0usize || load(export_at(a), DOMAIN_AT) != d:
+        return 56
+    if allocate_v2(32769usize, 8usize, d, d, p) != 0usize || load(p, 16) != 32784usize:
+        return 57
+    let b = load(p, 0)
+    let tb = load(p, 8)
+    move_line(entries + 32usize, p)
+    put(slot, PINS, 1usize)
+    if domain_move_v2(entries, 2usize, child, child, 1usize, 32786usize, 0usize) != 15usize ||
+       load(slot, PINS) != 1usize || load(export_at(b), DOMAIN_AT) != d:
+        return 80
+    put(slot, PINS, 0usize)
+    put(slot, 56, 32803usize)
+    if domain_move_v2(entries, 2usize, child, child, 1usize, 1usize, 0usize) != 5usize ||
+       load(slot, PINS) != 0usize || load(export_at(b), DOMAIN_AT) != d:
+        return 81
+    put(slot, 56, 32804usize)
+    put(slot, 104, ~0usize)
+    if domain_move_v2(entries, 2usize, child, child, 1usize, 1usize, 0usize) != 2usize ||
+       load(slot, PINS) != 0usize || load(slot, BLOCKS) != 0usize:
+        return 82
+    put(slot, 104, 0usize)
+    if domain_move_v2(entries, 2usize, child, child, 1usize, 1usize, 0usize) != 0usize:
+        return 58
+    if load(slot, BLOCKS) != 2usize || load(slot, 104) != 32786usize ||
+       load(slot, IN_USE) != 32804usize || load(slot, PINS) != 0usize ||
+       load(slot, 112) != 32804usize || load(a, 0) != 79usize || load(root, LIVE) != 2usize:
+        return 59
+    put(slot, PINS, claim_mask() | 1usize)
+    if drop_begin_v2(a, ta, child, child) != 15usize || load(export_at(a), DROP_AT) != 0usize:
+        return 83
+    put(slot, PINS, 0usize)
+    if domain_move_v2(0usize, 0usize, d, d, 1usize, 123usize, 0usize) != 0usize ||
+       load(root, COUNTERS + 24 * 8) != 32804usize || load(root, COUNTERS + 26 * 8) != 124usize:
+        return 84
+    if close_request(child, 1usize) != 12usize ||
+       allocate_v2(8usize, 8usize, child, child, p) != 11usize:
+        return 60
+    if !free_pair(a, ta, child) || !free_pair(b, tb, child) ||
+       close_request(child, 1usize) != 0usize:
+        return 61
+    if !unbind_requests(rows) || load(root, LIVE) != 0usize || trim_v2() != 0usize:
+        return 62
+    return 0
+
+func check_snapshot(p: usize) -> Int
+uses io, mem:
+    let rows = bind_requests()
+    if rows == 0usize || request_domain(1usize, p) != 0usize:
+        return 66
+    let first = load(p, 0)
+    if request_domain(2usize, p) != 0usize:
+        return 67
+    let other = load(p, 0)
+    if close_request(first, 1usize) != 0usize || request_domain(1usize, p) != 0usize:
+        return 68
+    let last = load(p, 0)
+    if last <= other || allocate_v2(17usize, 8usize, last, last, p + 40usize) != 0usize:
+        return 69
+    let out = guarded(32768usize)
+    if out == 0usize || telemetry_snapshot_v2(0usize, 0usize, 0usize, p) != 0usize:
+        return 70
+    let size = load(p, 0)
+    put(out, 0, 91usize)
+    if size > 32768usize || size < 96usize ||
+       telemetry_snapshot_v2(out, size - 1usize, 0usize, p) != 14usize ||
+       load(out, 0) != 91usize || load(p, 0) != size || load(root, 176) != 0usize:
+        return 71
+    if telemetry_snapshot_v2(out, size, 0usize, p) != 0usize || load(p, 0) != size ||
+       load(out, 24) != 1usize || load(out, 16) != size || low(load(out, 40)) != 52 ||
+       !same_digest(out + 56usize, root + 24usize):
+        return 72
+    if load(out, 96 + 4 * 48 + 8) != other || load(out, 96 + 5 * 48 + 8) != last:
+        return 73
+    if linux.syscall3(1u64, 1u64, out as u64, size as u64) != size as i64:
+        return 74
+    if !unmap_guarded(out, 32768usize) || !free_pair(load(p, 40), load(p, 48), last):
+        return 75
+    if close_request(last, 1usize) != 0usize || close_request(other, 2usize) != 0usize ||
+       !unbind_requests(rows):
+        return 76
+    return 0
+
+func check_seals(p: usize) -> Int
+uses io, mem:
+    let src = guarded(PAGE)
+    if src == 0usize:
+        return 77
+    for i in 0..<9:
+        if i == 0:
+            hash_record(src, 0, p)
+        if i == 1:
+            hash_record(src, 8, p)
+        if i == 2:
+            hash_record(src, 56, p)
+        if i == 3:
+            hash_record(src, 64, p)
+        if i == 4:
+            hash_record(src, 160, p)
+        if i == 5:
+            hash_record(src, 192, p)
+        if i == 6:
+            hash_record(src, 256, p)
+        if i == 7:
+            hash_record(src, 512, p)
+        if i == 8:
+            hash_record(src, 576, p)
+        if linux.syscall3(1u64, 1u64, p as u64, 32u64) != 32i64:
+            return 78
+    if !unmap_guarded(src, PAGE):
+        return 79
+    return 0
+
+func main() -> Int
+uses io, mem:
+    var p = 0usize
+    unsafe:
+        p = probe.ptr as usize
+    let saved = fs_value()
+    if allocate_v2(8usize, 16usize, 0usize, 0usize, 8usize) != 6usize ||
+       domain_open_v2(0usize, 0usize, 5usize, 4usize, 1usize, 1usize, 8usize, 8usize) != 6usize ||
+       shutdown_v2() != 6usize:
+        return 85
+    if admission() != 6usize || start_process() == 0 || admission() != 0usize:
+        return 1
+    put(p, 16, 99usize)
+    if init_v2(p) != 0usize || load(p, 0) != pair(1, 1) || load(p, 8) != pair(1, 1):
+        return 2
+    if load(p, 16) != 99usize:
+        return 3
+    let pages = check_pages(p)
+    if pages != 0:
+        return pages
+    let checked = check_workers(p)
+    if checked != 0:
+        return checked
+    let regions = check_regions()
+    if regions != 0:
+        return regions
+    let domains = check_domains(p)
+    if domains != 0:
+        return domains
+    let exports = check_exports(p)
+    if exports != 0:
+        return exports
+    let snapshot = check_snapshot(p)
+    if snapshot != 0:
+        return snapshot
+    let seals = check_seals(p)
+    if seals != 0:
+        return seals
+    if stop_process() != 1 || fs_value() != saved:
+        return 4
+    if admission() != 7usize || init_v2(p) != 7usize ||
+       load(p, 0) != 0usize || load(p, 8) != 0usize:
+        return 5
+    if shutdown_v2() != 7usize || !terminal_manifest() || !stable_progress(4, 4) ||
+       load(lifecycle, 0) != 65548usize || load(lifecycle, 352) != 4usize:
+        return 86
+    put(p, 40, 93usize)
+    if allocate_v2(1usize, 1usize, 0usize, 0usize, p) != 7usize || load(p, 40) != 93usize:
+        return 87
+    if !all_zero(p, 40) || telemetry_snapshot_v2(8usize, ~0usize, 0usize, p) != 7usize ||
+       load(p, 0) != 0usize:
+        return 88
+    return 0

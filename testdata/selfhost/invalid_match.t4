@@ -1,0 +1,10 @@
+module invalid_match
+
+enum State:
+    case on
+    case off
+
+func main() -> Int:
+    match State.on:
+    case State.on:
+        return 0

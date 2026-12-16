@@ -1,0 +1,264 @@
+// Emit a guarded SIMD prefix for counted, unit-stride operations.
+// The original scalar loop handles every tail and every failed guard.
+module codegen.sse
+
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import opt.vector as vector
+import runtime.cpu as cpu
+import runtime.host as host
+
+func guard(condition: Int) -> Int:
+    bin.pair(0xf, condition)
+    return links.fix(vector.tail())
+
+func integer(pc: Int, reg: Int) -> Int:
+    if ir.op(pc) == ir.IMM:
+        bin.triple(0x48, 0xc7, 0xc0 + reg)
+    else:
+        bin.triple(0x48, 0x8b, 0x85 + reg * 8)
+    return bin.word(ir.arg(pc))
+
+func descriptor(pc: Int, reg: Int, base: Int) -> Int:
+    if ir.op(pc) == ir.ARRAY:
+        bin.triple(0x48, 0x8d, 5 + reg * 8)
+        links.data(ir.arg(pc))
+    else:
+        integer(pc, reg)
+    if base >= 0:
+        // RAX = base + end. Do not convert wrapping Int arithmetic to
+        // address arithmetic until the complete translated range fits.
+        integer(base, 0)
+        bin.triple(0x48, 0x85, 0xc0)
+        guard(0x88)
+        bin.triple(0x48, 0x01, 0xd0)
+        bin.pair(0x48, 0x3d)
+        bin.word(0x7fffffff)
+        guard(0x87)
+        bin.triple(0x48, 0x3b, 0x40 + reg)
+    else:
+        bin.triple(0x48, 0x3b, 0x50 + reg)
+    bin.byte0(0xf8)
+    guard(0x87)
+    bin.triple(0x48, 0x8b, reg * 9)
+    if base >= 0:
+        bin.triple(0x48, 0x29, 0xd0)
+        bin.triple(0x48, 0x8d, reg * 8 + 4)
+        bin.byte0(0x80 + reg)
+    return 0
+
+// Only registers 0..3 are used. VEX.L and EVEX.L'L select the number
+// of elements. All memory operations accept unaligned addresses.
+func packed(tier: Int, code: Int, prefix: Int, opcode: Int) -> Int:
+    if tier >= cpu.AVX512:
+        bin.triple(0x62, 0xf1, code)
+        return bin.pair(0x48, opcode)
+    if tier == cpu.AVX2:
+        return bin.triple(0xc5, code | 0x80, opcode)
+    return bin.triple(prefix, 0x0f, opcode)
+
+func extended(tier: Int, code: Int, opcode: Int) -> Int:
+    if tier >= cpu.AVX512:
+        bin.triple(0x62, 0xf2, code)
+        return bin.pair(0x48, opcode)
+    if tier == cpu.AVX2:
+        bin.triple(0xc4, 0xe2, code)
+    else:
+        bin.triple(0x66, 0xf, 0x38)
+    return bin.byte0(opcode)
+
+func broadcast(tier: Int, value: Int) -> Int:
+    bin.byte0(0xb8)
+    bin.word(value)
+    bin.triple(0x66, 0xf, 0x6e)
+    bin.byte0(0xc0)
+    if tier >= cpu.AVX2:
+        extended(tier, 0x7d, 0x58)
+        return bin.byte0(0xc0)
+    bin.triple(0x66, 0xf, 0x70)
+    return bin.pair(0xc0, 0)
+
+func multiply(tier: Int) -> Int:
+    if tier >= cpu.SSE41:
+        extended(tier, 0x75, 0x40)
+        bin.byte0(0xca)
+        return 1
+    // SSE2 PMULUDQ multiplies even lanes. Repeat on odd lanes, then
+    // shuffle just the low halves into a vector. Their order is immaterial
+    // for the wrapping horizontal sum, including for negative operands.
+    bin.triple(0x66, 0xf, 0x6f)
+    bin.byte0(0xd9)
+    bin.triple(0x66, 0xf, 0xf4)
+    bin.byte0(0xda)
+    bin.triple(0x66, 0xf, 0x73)
+    bin.pair(0xd1, 32)
+    bin.triple(0x66, 0xf, 0x73)
+    bin.pair(0xd2, 32)
+    bin.triple(0x66, 0xf, 0xf4)
+    bin.byte0(0xca)
+    bin.triple(0xf, 0xc6, 0xd9)
+    bin.byte0(0x88)
+    return 3
+
+func indexed(mode: Int, sib: Int, displacement: Int) -> Int:
+    if displacement == 0:
+        return bin.pair(mode, sib)
+    return bin.triple(mode + 0x40, sib, displacement)
+
+func body(tier: Int, kind: Int, scale: Int, displacement: Int) -> Int:
+    if kind != vector.FILL:
+        packed(tier, 0x7e, 0xf3, 0x6f)
+        indexed(0xc, scale + 0xe, displacement)
+    if kind == vector.SUM || kind == vector.DOT:
+        var reg = 1
+        if kind == vector.DOT:
+            packed(tier, 0x7e, 0xf3, 0x6f)
+            indexed(0x14, 0x8f, displacement)
+            reg = multiply(tier)
+        packed(tier, 0x7d, 0x66, 0xfe)
+        return bin.byte0(0xc0 + reg)
+    if kind == vector.ADD:
+        packed(tier, 0x75, 0x66, 0xfe)
+        bin.byte0(0xc8)
+    packed(tier, 0x7e, 0xf3, 0x7f)
+    if kind == vector.FILL:
+        bin.byte0(0x4)
+    else:
+        bin.byte0(0xc)
+    return bin.byte0(scale + 0xf)
+
+// Process four independent pairs of full-width loads per branch. RDX
+// temporarily holds the largest valid start. The signed comparison is
+// intentional: a short range can make that start negative.
+func bulk(tier: Int, bytes: Int, lanes: Int) -> Int:
+    bin.triple(0x48, 0x83, 0xea)
+    bin.byte0(lanes * 4)
+    bin.triple(0x48, 0x39, 0xd1)
+    bin.pair(0xf, 0x8f)
+    let skip = bin.word(0)
+    let start = bin.pos()
+    var pitch = bytes
+    if tier >= cpu.AVX512:
+        // EVEX disp8 scales by the full tuple width.
+        pitch = 1
+    var i = 0
+    while i < 4:
+        body(tier, vector.DOT, 0x80, pitch * i)
+        i += 1
+    bin.triple(0x48, 0x83, 0xc1)
+    bin.byte0(lanes * 4)
+    bin.triple(0x48, 0x39, 0xd1)
+    bin.pair(0xf, 0x8e)
+    links.relative(start)
+    bin.patch(skip, bin.pos() - skip - 4)
+    bin.triple(0x48, 0x83, 0xc2)
+    bin.byte0(lanes * 4)
+    bin.triple(0x48, 0x39, 0xd1)
+    bin.pair(0xf, 0x84)
+    return bin.word(0)
+
+func fold(tier: Int) -> Int:
+    if tier >= cpu.AVX512:
+        bin.triple(0x62, 0xf3, 0xfd)
+        bin.triple(0x48, 0x3b, 0xc1)
+        bin.byte0(1)
+        bin.triple(0xc5, 0xfd, 0xfe)
+        bin.byte0(0xc1)
+    bin.triple(0xc4, 0xe3, 0x7d)
+    bin.triple(0x39, 0xc1, 1)
+    bin.triple(0xc5, 0xf9, 0xfe)
+    return bin.byte0(0xc1)
+
+func reduce(offset: Int) -> Int:
+    // Rotate pairs, then swap adjacent words. Addition wraps just like scalar Int.
+    bin.triple(0x66, 0xf, 0x70)
+    bin.pair(0xc8, 0x4e)
+    bin.triple(0x66, 0xf, 0xfe)
+    bin.byte0(0xc1)
+    bin.triple(0x66, 0xf, 0x70)
+    bin.pair(0xc8, 0xb1)
+    bin.triple(0x66, 0xf, 0xfe)
+    bin.byte0(0xc1)
+    bin.triple(0x66, 0xf, 0x7e)
+    bin.byte0(0xc0)
+    bin.pair(0x3, 0x85)
+    bin.word(offset)
+    bin.pair(0x48, 0x98)
+    bin.triple(0x48, 0x89, 0x85)
+    return bin.word(offset)
+
+pub func prefix(pc: Int) -> Int:
+    let kind = vector.match_loop(pc)
+    if kind == 0:
+        return 0
+    let tier = host.isa()
+    let index = vector.index()
+    var bytes = 16
+    if tier == cpu.AVX2:
+        bytes = 32
+    if tier == cpu.AVX512:
+        bytes = 64
+    let lanes = vector.lanes() * (bytes / 16)
+    var scale: Int = 0
+    if vector.lanes() == 4:
+        scale = 0x80
+    // RCX = start, RDX = stop. Require at least one complete vector.
+    bin.triple(0x48, 0x8b, 0x8d)
+    bin.word(index)
+    bin.triple(0x48, 0x85, 0xc9)
+    guard(0x88)
+    integer(vector.limit(), 2)
+    bin.triple(0x48, 0x89, 0xd0)
+    bin.triple(0x48, 0x29, 0xc8)
+    bin.triple(0x48, 0x83, 0xf8)
+    bin.byte0(lanes)
+    guard(0x8c)
+    let reduction = kind == vector.SUM || kind == vector.DOT
+    if kind == vector.DOT:
+        descriptor(vector.source(), 6, vector.base(0))
+        descriptor(vector.second(), 7, vector.base(1))
+    else:
+        if kind != vector.FILL:
+            descriptor(vector.source(), 6, -1)
+        if !reduction:
+            descriptor(vector.destination(), 7, -1)
+    if kind == vector.ADD || kind == vector.COPY:
+        // A forward-overlapping store less than one vector from the load
+        // affects the next scalar read. Require the full selected width.
+        bin.triple(0x48, 0x89, 0xf8)
+        bin.triple(0x48, 0x29, 0xf0)
+        bin.triple(0x48, 0x83, 0xe8)
+        bin.byte0(1)
+        bin.triple(0x48, 0x83, 0xf8)
+        bin.byte0(bytes - 1)
+        guard(0x82)
+    if reduction:
+        packed(tier, 0x7d, 0x66, 0xef)
+        bin.byte0(0xc0)
+    if kind == vector.ADD || kind == vector.FILL:
+        broadcast(tier, vector.immediate())
+    bin.triple(0x48, 0x29, 0xca)
+    bin.triple(0x48, 0x83, 0xe2)
+    bin.byte0(-lanes)
+    bin.triple(0x48, 0x1, 0xca)
+    var finish = 0
+    if kind == vector.DOT && host.level_three():
+        finish = bulk(tier, bytes, lanes)
+    let start = bin.pos()
+    body(tier, kind, scale, 0)
+    bin.triple(0x48, 0x83, 0xc1)
+    bin.byte0(lanes)
+    bin.triple(0x48, 0x39, 0xd1)
+    bin.pair(0xf, 0x82)
+    links.relative(start)
+    if finish > 0:
+        bin.patch(finish, bin.pos() - finish - 4)
+    if tier >= cpu.AVX2:
+        if reduction:
+            fold(tier)
+        bin.triple(0xc5, 0xf8, 0x77)
+    if reduction:
+        reduce(ir.arg(vector.destination()))
+    bin.triple(0x48, 0x89, 0x8d)
+    return bin.word(index)

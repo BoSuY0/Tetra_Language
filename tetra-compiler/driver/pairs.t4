@@ -1,0 +1,150 @@
+// Validate one complete run at a time. Keep only its scalar measurements
+// for pairing, never all sixty raw sample series.
+module driver.pairs
+
+import driver.build_record as record
+import driver.content as content
+import driver.measure_spec as spec
+import driver.medians as medians
+import driver.pair_files as refs
+import driver.paths as paths
+import driver.performance_input as input
+import driver.raw_input as saved
+import driver.release_package as pkg
+import driver.samples as samples
+import driver.spelling as str
+import runtime.column as col
+import runtime.host as host
+
+pub struct Stats:
+    pub rss: i64
+    pub peak: i64
+    pub ticks: i64
+    pub elapsed: i64
+    pub fraction: f64
+
+var ids: [60]Int
+var indexes: [60]Int
+var series: ptr
+var slots: [2002]Int
+
+func same(a: borrow saved.Report, b: borrow saved.Report) -> Bool:
+    let x = a.work
+    let y = b.work
+    return a.build.commit == b.build.commit && a.identity.compiler == b.identity.compiler &&
+        a.identity.sampler == b.identity.sampler && a.identity.kernel == b.identity.kernel &&
+        a.identity.cpu == b.identity.cpu && a.identity.page == b.identity.page &&
+        a.identity.ticks == b.identity.ticks && a.run.interval == b.run.interval &&
+        a.run.warmup == b.run.warmup && a.run.limit == b.run.limit && x.id == y.id &&
+        x.dataset == y.dataset && x.font == y.font && x.trace == y.trace &&
+        x.width == y.width && x.height == y.height
+
+func stable(a: borrow saved.Report, b: borrow saved.Report) -> Bool:
+    let x = a.release
+    let y = b.release
+    return same(a, b) && x.requested == y.requested && x.resolved == y.resolved &&
+        x.directory == y.directory && x.hash == y.hash && x.bytes == y.bytes &&
+        x.count == y.count &&
+        a.identity.build == b.identity.build && a.identity.requested == b.identity.requested &&
+        a.identity.resolved == b.identity.resolved &&
+        a.identity.runtime_path == b.identity.runtime_path &&
+        a.run.termination == b.run.termination && a.args == b.args && a.driver == b.driver
+
+func verify(a: borrow saved.Report, sampler: Bool) -> Int
+uses io:
+    if sampler:
+        let source = input.open(a.identity.compiler, false)
+        let compiler = content.consume(source)
+        input.check(source, a.identity.compiler, false)
+        if compiler.mode & 73 == 0 || compiler.hash != a.identity.sampler:
+            return host.fail("sampler identity changed after measurement")
+    let exe = a.identity.resolved
+    let fd = input.open(exe, false)
+    let binary = content.consume(fd)
+    input.check(fd, exe, false)
+    if binary.mode & 73 == 0 || binary.hash != a.binary:
+        return host.fail("executable changed after measurement")
+    record.verify(paths.leaf(exe), binary.hash, binary.bytes)
+    var release = a.release
+    release.requested = release.resolved
+    return pkg.verify(release, exe)
+
+func observe(a: borrow saved.Report, slot: Int, first: Int) -> Int
+uses io:
+    let w = a.work
+    if a.build.dirty || a.build.commit == 0 || spec.electron(w) != (first == refs.N) ||
+       !str.is(w.phase, "idle"):
+        return host.fail("expected paired idle runs built from a clean Git commit")
+    let n = w.index
+    let key = n + first / refs.N * 1001
+    if slots[key] != 0:
+        return host.fail("duplicate run index")
+    var j = first
+    while j < slot:
+        if ids[j] == w.pair:
+            return host.fail("duplicate pair ID")
+        j += 1
+    if first != 0 && (slots[n] == 0 || ids[slots[n] - 1] != w.pair):
+        return host.fail("unmatched pair ID or run index")
+    ids[slot] = w.pair
+    indexes[slot] = n
+    slots[key] = slot + 1
+    let begin = samples.point(0)
+    let end = samples.point(samples.size() - 1)
+    let duration = end.time - begin.time
+    let want = a.run.limit * 1000i64
+    if want < 10000000000i64 || duration < want - want / 20i64 ||
+       duration > want + want / 20i64:
+        return host.fail("invalid paired observation window")
+    let ticks = end.user + end.system - begin.user - begin.system
+    let index = slot * 5
+    col.store(series, index, medians.rss(begin.time, end.time))
+    col.store(series, index + 1, a.run.peak)
+    col.store(series, index + 2, ticks)
+    col.store(series, index + 3, duration)
+    return col.store(series, index + 4, a.identity.ticks as i64)
+
+func variant(first: Int) -> saved.Report
+uses io:
+    let baseline = refs.read(first)
+    observe(baseline, first, first)
+    verify(baseline, first == 0)
+    var i = first + 1
+    while i < first + refs.N:
+        let current = refs.read(i)
+        observe(current, i, first)
+        if !stable(baseline, current):
+            host.fail("unstable benchmark protocol, package or build identity")
+        i += 1
+    return baseline
+
+pub func load() -> Int
+uses io:
+    series = col.wide(refs.N * 10 + 2)
+    let surface = variant(0)
+    let electron = variant(refs.N)
+    if !same(surface, electron) || surface.binary == electron.binary:
+        return host.fail("paired builds require identical workloads and distinct executables")
+    col.store(series, refs.N * 10, surface.release.bytes)
+    return col.store(series, refs.N * 10 + 1, electron.release.bytes)
+
+pub func bytes(variant0: Int) -> i64
+uses io:
+    return col.load(series, refs.N * 10 + variant0)
+
+pub func id(n: Int) -> Int:
+    if slots[n] == 0:
+        return 0
+    return ids[slots[n] - 1]
+
+pub func index(slot: Int) -> Int:
+    return indexes[slot]
+
+pub func stats(n: Int, variant0: Int) -> Stats
+uses io:
+    let k = (slots[n + variant0 * 1001] - 1) * 5
+    let elapsed = col.load(series, k + 3)
+    let ticks = col.load(series, k + 2)
+    let hz = col.load(series, k + 4)
+    return Stats(rss: col.load(series, k), peak: col.load(series, k + 1), ticks: ticks,
+        elapsed: elapsed, fraction: ticks as f64 * 1000000000.0 / (hz as f64 * elapsed as f64))

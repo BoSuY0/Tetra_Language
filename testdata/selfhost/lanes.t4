@@ -1,0 +1,75 @@
+module lanes
+
+var data: [39]Int
+var mapped: [39]Int
+
+func sum(values: borrow []Int) -> Int:
+    var total: Int = 7
+    for item in values:
+        total += item
+    return total
+
+func check(first: Int, limit: Int) -> Int
+uses alloc, mem:
+    var input = core.make_i32(39)
+    var bytes = core.make_u8(39)
+    var copied = core.make_u8(39)
+    for init in 0..<39:
+        data[init] = init * 13 - 19
+        mapped[init] = 0
+    for x in first..<limit:
+        mapped[x] = data[x] + 42
+    for y in first..<limit:
+        input[y] = mapped[y]
+    for fill in first..<limit:
+        bytes[fill] = 187u8
+    for copy in first..<limit:
+        copied[copy] = bytes[copy]
+    var expected: Int = 0
+    for check_at in 0..<39:
+        if check_at >= first && check_at < limit:
+            if copied[check_at] != 187u8 || input[check_at] != check_at * 13 + 23:
+                return 1
+            expected += check_at * 13 + 23
+        else if copied[check_at] != 0u8 || input[check_at] != 0:
+            return 2
+    var reduced: Int = 0
+    for read in first..<limit:
+        reduced += input[read]
+    if reduced != expected || sum(input) != expected + 7:
+        return 3
+    // Unlike an iteration binding, a user variable remains live after the loop.
+    var item: Int = -1
+    var total: Int = 0
+    for k in 0..<36:
+        item = input[k]
+        total += item
+    if item != input[35]:
+        return 5
+    return 0
+
+func overlap() -> Int
+uses alloc, mem:
+    var backing = core.make_u8(41)
+    backing[0] = 13u8
+    var tail = core.slice_window_u8(backing, 1, 40)
+    for i in 0..<40:
+        tail[i] = backing[i]
+    if backing[40] != 13u8:
+        return 4
+    var larger = core.make_u8(115)
+    larger[0] = 37u8
+    var shifted = core.slice_window_u8(larger, 17, 98)
+    for j in 0..<98:
+        shifted[j] = larger[j]
+    if larger[102] != 37u8:
+        return 6
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    for size in 0..<40:
+        let status = check(1, size)
+        if status != 0:
+            return status
+    return overlap()

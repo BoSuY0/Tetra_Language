@@ -1,0 +1,43 @@
+module actor_results
+
+struct Message:
+    number: Int
+
+func recover(result: SendResult<Message>) -> Int:
+    match result:
+    case SendResult<Message>.sent:
+        return 0
+    case SendResult<Message>.not_sent(_, code, undelivered):
+        return code + undelivered.number
+    case SendResult<Message>.delivery_indeterminate(pending):
+        return pending.number
+    return -3
+
+func unpack(result: TaskJoinResult<Message>) -> Int:
+    match result:
+    case TaskJoinResult<Message>.completed(outcome):
+        match outcome:
+        case TaskResult<Message>.success(value):
+            return value
+        case TaskResult<Message>.error(code, failure):
+            return code + failure.number
+        case TaskResult<Message>.canceled(_):
+            return -1
+    case TaskJoinResult<Message>.transfer_blocked(_, _, _):
+        return -2
+    return -3
+
+func relay<T>(input: SendResult<T>) -> SendResult<T>:
+    return input
+
+func main() -> Int:
+    let msg = Message(number: 39)
+    let lost: SendResult<Message> = SendResult<Message>.not_sent(SendFailure.mailbox_full, 3, msg)
+    let ready: TaskResult<Message> = TaskResult<Message>.error(3, msg)
+    let completed: TaskJoinResult<Message> = TaskJoinResult<Message>.completed(ready)
+    if unpack(completed) != 42 || recover(relay<Message>(lost)) != 42:
+        return 1
+    let delivery: SendResult<Message> = SendResult<Message>.delivery_indeterminate(msg)
+    if recover(delivery) != 39 || recover(SendResult<Message>.sent) != 0:
+        return 2
+    return 0

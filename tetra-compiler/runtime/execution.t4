@@ -1,0 +1,579 @@
+// Linux x64 Surface batch ABI. One submitted job can use up to four lanes.
+// The submitting thread renders lane zero. Other lanes retain their workers
+// between frames; each domain owns only the current guarded scratch mappings.
+module runtime.execution
+
+import lib.core.crypto.sha256 as sha
+import lib.core.surface_renderer as cpu
+import lib.core.wire as wire
+
+const INVALID: Int = 1
+const STATE: Int = 2
+const STALE: Int = 3
+const EXHAUSTED: Int = 4
+const CANCELED: Int = 5
+const FAILED: Int = 8
+const MISMATCH: Int = 10
+const CORRUPT: Int = 11
+const BUSY: Int = 13
+const DOMAINS: Int = 14
+const LANES: Int = 4
+const LIMIT: Int = 8388608
+const PAGE: Int = 4096
+const STACK: Int = 1048576
+const PREPARED: Int = 1
+const RUNNING: Int = 2
+const ABORTED: Int = 3
+
+var mutex: [1]Int
+var tids: [LANES]Int
+var assigned: [LANES]Int
+var epoch: [1]Int
+var workers: Int
+var slots: [DOMAINS]u64
+var widths: [DOMAINS]Int
+var mappings: [DOMAINS * LANES]u64
+var sizes: [DOMAINS * LANES]Int
+
+// Protected by mutex. No writes to a running job except completion and
+// cancellation. The ticket cannot be recycled before every lane has left.
+var phase: Int
+var owner: Int
+var ticket: u64
+var generation: u64
+var lanes: Int
+var entry: Int
+var views: [LANES * 16]u64
+var locals: [LANES * 2]u64
+var completions: u64
+var cancel_word: u64
+var cancel_reason: Int
+var destination: u64
+var plan: u64
+var extent: Int
+var digest: [32]u8
+var observed: [32]u8
+var left: [1]Int
+
+func address(value: u64) -> ptr:
+    unsafe:
+        return value as usize as ptr
+    return 0
+
+func bits(value: ptr) -> u64:
+    unsafe:
+        return value as usize as u64
+    return 0u64
+
+func word(base: u64, offset: Int) -> Int:
+    unsafe:
+        let item = (base + offset as u64) as usize as *const i32
+        return item.read()
+    return 0
+
+func wide(base: u64, offset: Int) -> u64:
+    unsafe:
+        let item = (base + offset as u64) as usize as *const u64
+        return item.read()
+    return 0u64
+
+func put(base: u64, offset: Int, value: Int) -> Int:
+    unsafe:
+        let item = (base + offset as u64) as usize as *mut i32
+        item.write(value)
+    return 0
+
+func store(base: u64, offset: Int, value: u64) -> Int:
+    unsafe:
+        let item = (base + offset as u64) as usize as *mut u64
+        item.write(value)
+    return 0
+
+func zero(base: u64, length: Int) -> Int:
+    var index = 0
+    while index < length:
+        store(base, index, 0u64)
+        index += 8
+    return 0
+
+func valid(base: u64, length: u64, alignment: u64) -> Bool:
+    let limit = 0x0000800000000000u64
+    return base > 0u64 && length > 0u64 && base < limit &&
+        base & (alignment - 1u64) == 0u64 && length <= limit - base
+
+func lock() -> Int
+uses io:
+    unsafe:
+        let p = mutex.ptr as *mut i32
+        if core.fiber_swap(p, 1) != 0:
+            while core.fiber_swap(p, 2) != 0:
+                core.fiber_syscall(202, p, 128, 2, 0)
+    return 0
+
+func unlock() -> Int
+uses io:
+    unsafe:
+        let p = mutex.ptr as *mut i32
+        if core.fiber_swap(p, 0) == 2:
+            core.fiber_syscall(202, p, 129, 1)
+    return 0
+
+func hash(base: u64, bytes: Int, out: u64) -> Bool
+uses io:
+    var work = wire.allocate(sha.WORK_BYTES)
+    if work.status != 0:
+        return false
+    defer:
+        wire.close(work)
+    unsafe:
+        let source = base as usize as *const u8
+        let target = out as usize as *mut u8
+        return sha.digest(source, bytes, target, work)
+    return false
+
+func hex(c: Int) -> Int:
+    if c >= 97:
+        return c - 87
+    return c - 48
+
+func matches(base: u64, index: Int) -> Bool:
+    if index < 1 || index > 3:
+        return false
+    let registry = core.execution_registry()
+    let first = 54 + (index - 1) * 90 + 17
+    var i = 0
+    unsafe:
+        let bytes = base as usize as *const u8
+        while i < 32:
+            let hi = hex(registry[first + i * 2] as Int)
+            let lo = hex(registry[first + i * 2 + 1] as Int)
+            if bytes.offset(i).read() as Int != hi * 16 + lo:
+                return false
+            i += 1
+    return true
+
+func domain(handle: u64) -> Int:
+    let index = handle as Int - 2
+    if index < 0 || index >= DOMAINS || widths[index] == 0 || slots[index] != handle:
+        return -1
+    return index
+
+pub func exec_v1_domain_open(kind: Int, config: ptr, size: Int, result: ptr) -> Int
+uses io:
+    let base = bits(config)
+    let out = bits(result)
+    if kind != 1 || size != 80 || !valid(base, 80u64, 16u64) || !valid(out, 8u64, 8u64):
+        return INVALID
+    let n = word(base, 20)
+    if word(base, 0) != 1 || word(base, 4) != 80 || word(base, 8) != 1 ||
+       word(base, 12) != 7 || word(base, 16) != 1 || n < 1 || n > LANES ||
+       wide(base, 24) != LIMIT as u64 || wide(base, 32) != 1u64 || wide(base, 72) != 0u64:
+        return INVALID
+    if !matches(base + 40u64, 1):
+        return MISMATCH
+    lock()
+    defer:
+        unlock()
+    for i in 0..<DOMAINS:
+        if widths[i] == 0 && slots[i] >> 32 != 0xffffffffu64:
+            let next = (slots[i] >> 32) + 1u64
+            slots[i] = next << 32 | (i + 2) as u64
+            widths[i] = n
+            store(out, 0, slots[i])
+            return 0
+    return EXHAUSTED
+
+func release(index: Int) -> Bool
+uses io:
+    for lane in 0..<LANES:
+        let i = index * LANES + lane
+        if mappings[i] != 0u64:
+            if core.fiber_syscall(11, mappings[i], sizes[i]) != 0i64:
+                return false
+            mappings[i] = 0u64
+            sizes[i] = 0
+    return true
+
+pub func exec_v1_domain_close(handle: ptr) -> Int
+uses io:
+    lock()
+    defer:
+        unlock()
+    let index = domain(bits(handle))
+    if index < 0:
+        return STALE
+    if phase != 0 && index == owner:
+        return BUSY
+    if !release(index):
+        return CORRUPT
+    widths[index] = 0
+    return 0
+
+// Leave one inaccessible page at each end. Never expose a partial mapping.
+func guarded(bytes: Int) -> u64
+uses io:
+    let total = bytes + 2 * PAGE
+    let block = core.fiber_syscall(9, 0, total, 0, 34, -1, 0)
+    if block < 0i64:
+        return 0u64
+    let start = block + PAGE as i64
+    if core.fiber_syscall(10, start, bytes, 3) != 0i64:
+        core.fiber_syscall(11, block, total)
+        return 0u64
+    return start as u64
+
+func rounded(view: u64) -> Int:
+    let scratch = wide(view, 88)
+    let output = wide(view, 104)
+    if scratch == 0u64 || scratch > LIMIT as u64 || scratch & 3u64 != 0u64 ||
+       output == 0u64 || output > LIMIT as u64 - scratch:
+        return 0
+    return (scratch + output) as Int + PAGE - 1 & -PAGE
+
+func lane_view(lane: Int) -> u64:
+    unsafe:
+        return views.ptr as usize as u64 + (lane * 128) as u64
+    return 0u64
+
+func clear_result() -> Int:
+    zero(destination, 64)
+    put(destination, 0, 1)
+    return put(destination, 4, 64)
+
+func validate(header: u64, index: Int) -> Bool:
+    let n = word(header, 88)
+    let op = word(header, 8)
+    let job = wide(header, 64)
+    let version = wide(header, 24)
+    if word(header, 0) != 1 || word(header, 4) != 96 || word(header, 12) != 0 ||
+       wide(header, 16) != slots[index] || version == 0u64 || word(header, 92) != 0 ||
+       n < 1 || n > widths[index] || !matches(header + 32u64, op) ||
+       !valid(job, 256u64, 64u64) || wide(header, 72) != 256u64 ||
+       !valid(wide(header, 80), 64u64, 64u64):
+        return false
+    let packet = wide(job, 112)
+    let count = wide(job, 120)
+    let source = wide(job, 128)
+    let results = wide(job, 144)
+    let span = (n * 128) as u64
+    if word(job, 0) != 1 || word(job, 4) != 256 || wide(job, 8) != version ||
+       !matches(job + 16u64, op) || wide(job, 88) != slots[index] ||
+       word(job, 104) != op || word(job, 108) != n || wide(job, 184) != 0u64 ||
+       !valid(packet, count, 64u64) || count > 2147483647u64 ||
+       !valid(source, span, 64u64) || wide(job, 136) != span ||
+       !valid(results, span, 64u64) || wide(job, 152) != span ||
+       !valid(wide(job, 160), 4u64, 4u64) || wide(job, 168) == 0u64:
+        return false
+    var space = LIMIT
+    for lane in 0..<n:
+        let current = source + (128 * lane) as u64
+        let bytes = rounded(current)
+        if bytes == 0 || bytes > space || word(current, 0) != 1 ||
+           word(current, 4) != 128 || wide(current, 8) != version ||
+           word(current, 16) != word(job, 96) || word(current, 20) != lane ||
+           word(current, 28) <= 0 || wide(current, 32) != packet ||
+           wide(current, 40) != count || wide(current, 48) != packet ||
+           wide(current, 56) != count || wide(current, 64) != 0u64 ||
+           wide(current, 72) != 0u64 || wide(current, 80) != 0u64 ||
+           wide(current, 96) != 0u64 || wide(current, 112) != results + (128 * lane) as u64 ||
+           word(current, 120) != lane + 1 || word(current, 124) != 0:
+            return false
+        space -= bytes
+    return true
+
+// Start a worker at most once. The caller owns mutex during start, so a
+// child cannot miss the first publication even if clone returns late.
+func ensure_workers(n: Int) -> Bool
+uses io:
+    if workers == 0:
+        workers = 1
+    while workers < n:
+        let base = guarded(STACK)
+        if base == 0u64:
+            return false
+        unsafe:
+            let slot = __method.offset(tids.ptr as *mut i32, workers as isize)
+            let code = core.fiber_entry(run_worker)
+            let tid = core.fiber_worker(code, base + STACK as u64, slot)
+            if tid <= 0:
+                core.fiber_syscall(11, base - PAGE as u64, STACK + 2 * PAGE)
+                return false
+        workers += 1
+    return true
+
+// Snapshot all addresses before publishing work. A worker never follows
+// an application change to the header, job or lane table after prepare.
+func prepare(header: u64, index: Int) -> Int
+uses io:
+    if !validate(header, index):
+        return INVALID
+    if phase != 0:
+        return BUSY
+    if ticket >> 32 == 0xffffffffu64:
+        return EXHAUSTED
+    let job = wide(header, 64)
+    let source = wide(job, 128)
+    let n = word(header, 88)
+    if !ensure_workers(n):
+        return EXHAUSTED
+    if !release(index):
+        return CORRUPT
+    for lane in 0..<n:
+        let from = source + (lane * 128) as u64
+        let target = lane_view(lane)
+        for k in 0..<16:
+            store(target, k * 8, wide(from, k * 8))
+        let bytes = rounded(target)
+        let start = guarded(bytes)
+        if start == 0u64:
+            release(index)
+            return EXHAUSTED
+        let row = index * LANES + lane
+        mappings[row] = start - PAGE as u64
+        sizes[row] = bytes + PAGE * 2
+        store(target, 80, start)
+        store(target, 96, start + wide(target, 88))
+    plan = wide(job, 112)
+    extent = word(job, 120)
+    unsafe:
+        let saved = digest.ptr as usize as u64
+        if !hash(plan, extent, saved):
+            release(index)
+            return EXHAUSTED
+        for j in 0..<4:
+            let part = wide(saved, j * 8)
+            store(job, 48 + j * 8, part)
+            store(job, 192 + j * 8, part)
+            store(job, 224 + j * 8, part)
+    owner = index
+    generation = wide(header, 24)
+    entry = word(header, 8)
+    lanes = n
+    completions = wide(job, 144)
+    destination = wide(header, 80)
+    cancel_word = wide(job, 160)
+    cancel_reason = 0
+    put(cancel_word, 0, 0)
+    clear_result()
+    for i in 0..<lanes:
+        let view = source + (128 * i) as u64
+        let result = completions + (128 * i) as u64
+        store(view, 80, wide(lane_view(i), 80))
+        store(view, 96, wide(lane_view(i), 96))
+        zero(result, 128)
+        put(result, 0, 1)
+        put(result, 4, 128)
+        store(result, 8, generation)
+        put(result, 16, word(job, 96))
+        put(result, 20, i)
+    ticket = ((ticket >> 32) + 1u64) << 32 | 4097u64
+    phase = PREPARED
+    return 0
+
+pub func exec_v1_prepare_batch(handle: ptr, header: ptr, size: Int, result: ptr) -> Int
+uses io:
+    let base = bits(header)
+    let out = bits(result)
+    if size != 96 || !valid(base, 96u64, 16u64) || !valid(out, 8u64, 8u64):
+        return INVALID
+    lock()
+    defer:
+        unlock()
+    let index = domain(bits(handle))
+    if index < 0:
+        return STALE
+    let status = prepare(base, index)
+    if status == 0:
+        store(out, 0, ticket)
+    return status
+
+func dispatch(lane: Int, view: u64) -> Int:
+    var context = 0u64
+    unsafe:
+        context = locals.ptr as usize as u64 + (lane * 16) as u64
+    store(context, 0, context)
+    put(context, 8, lane + 1)
+    let packet = address(view)
+    let worker = address(context)
+    if entry == 1:
+        return cpu.persistent_raster_tile_v1(entry, packet, 128, lane, worker)
+    if entry == 2:
+        return cpu.persistent_effect_tile_v1(entry, packet, 128, lane, worker)
+    if entry == 3:
+        return cpu.persistent_composite_tile_v1(entry, packet, 128, lane, worker)
+    return MISMATCH
+
+func canceled(result: u64) -> Int:
+    put(result, 28, 11)
+    store(result, 56, 0u64)
+    return put(result, 24, 5)
+
+func execute(lane: Int) -> Int
+uses io:
+    let view = lane_view(lane)
+    let result = completions + (lane * 128) as u64
+    put(result, 24, 1)
+    put(result, 100, lane + 1)
+    var code = 0
+    if word(cancel_word, 0) == 0:
+        code = dispatch(lane, view)
+    let output = wide(view, 96)
+    let bytes = word(view, 104)
+    if code == 0 && word(cancel_word, 0) == 0 && !hash(output, bytes, result + 64u64):
+        code = EXHAUSTED
+    lock()
+    if cancel_reason != 0 || word(cancel_word, 0) != 0:
+        canceled(result)
+    else if code != 0:
+        put(result, 28, 9)
+        put(result, 32, code)
+        put(result, 24, 4)
+    else:
+        put(result, 36, 1)
+        put(result, 40, word(view, 28))
+        store(result, 56, bytes as u64)
+        put(result, 24, 3)
+    left[0] -= 1
+    if left[0] == 0:
+        unsafe:
+            core.fiber_syscall(202, left.ptr, 129, 2147483647)
+    return unlock()
+
+func run_worker() -> Int
+uses io:
+    let tid = core.fiber_syscall(186) as Int
+    lock()
+    var lane = 1
+    while lane < workers && tids[lane] != tid:
+        lane += 1
+    if lane == workers:
+        core.fiber_syscall(231, 70)
+        return FAILED
+    while true:
+        if assigned[lane] != 0:
+            assigned[lane] = 0
+            unlock()
+            execute(lane)
+        else:
+            let prior = epoch[0]
+            unlock()
+            unsafe:
+                core.fiber_syscall(202, epoch.ptr, 128, prior, 0)
+        lock()
+    return 0
+
+pub func exec_v1_submit(handle: ptr) -> Int
+uses io:
+    lock()
+    if phase == 0 || bits(handle) != ticket:
+        unlock()
+        return STALE
+    if phase != PREPARED:
+        unlock()
+        return STATE
+    left[0] = lanes
+    phase = RUNNING
+    for lane in 1..<lanes:
+        assigned[lane] = 1
+    if lanes > 1:
+        epoch[0] += 1
+        unsafe:
+            core.fiber_syscall(202, epoch.ptr, 129, LANES)
+    unlock()
+    execute(0)
+    return 0
+
+pub func exec_v1_cancel(handle: ptr, reason: Int) -> Int
+uses io:
+    if reason < 1 || reason > 4:
+        return INVALID
+    lock()
+    defer:
+        unlock()
+    if phase == 0 || bits(handle) != ticket:
+        return STALE
+    if phase == ABORTED:
+        return STATE
+    if phase == PREPARED && !intact():
+        core.fiber_syscall(231, 70)
+        return CORRUPT
+    if cancel_reason == 0:
+        cancel_reason = reason
+    put(cancel_word, 0, reason)
+    if phase == PREPARED:
+        for lane in 0..<lanes:
+            canceled(completions + (lane * 128) as u64)
+        left[0] = 0
+        phase = ABORTED
+    return 0
+
+func intact() -> Bool
+uses io:
+    // Called under the job lock. One comparison buffer serves every batch.
+    unsafe:
+        if !hash(plan, extent, observed.ptr as usize as u64):
+            return false
+    for i in 0..<32:
+        if observed[i] != digest[i]:
+            return false
+    return true
+
+pub func exec_v1_join(handle: ptr, deadline: ptr, result: ptr) -> Int
+uses io:
+    let out = bits(result)
+    if !valid(out, 64u64, 64u64):
+        return INVALID
+    lock()
+    while true:
+        if phase == 0 || bits(handle) != ticket:
+            unlock()
+            return STALE
+        if phase == PREPARED || destination != out:
+            unlock()
+            return STATE
+        let remaining = left[0]
+        if remaining == 0:
+            break
+        unlock()
+        unsafe:
+            core.fiber_syscall(202, left.ptr, 128, remaining, 0)
+        lock()
+    defer:
+        unlock()
+    if !intact():
+        core.fiber_syscall(231, 70)
+        return CORRUPT
+    var completed = 0
+    var stopped = 0
+    var first_error = -1
+    for i in 0..<lanes:
+        let state = word(completions, i * 128 + 24)
+        if state == 3:
+            completed += 1
+        else:
+            if state == 5:
+                stopped += 1
+            if first_error == -1:
+                first_error = i
+    var status = 0
+    if stopped != 0 || cancel_reason != 0:
+        status = CANCELED
+        if first_error == -1:
+            first_error = 0
+    else if completed != lanes:
+        status = FAILED
+    clear_result()
+    put(out, 8, status)
+    put(out, 16, first_error)
+    put(out, 20, completed)
+    put(out, 24, lanes)
+    put(out, 28, stopped)
+    store(out, 32, ticket)
+    store(out, 40, generation)
+    for j in 0..<32:
+        digest[j] = 0u8
+        observed[j] = 0u8
+    plan = 0u64
+    extent = 0
+    phase = 0
+    return 0

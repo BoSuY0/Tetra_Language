@@ -1,0 +1,32 @@
+module outcomes
+
+enum Failure:
+    case missing
+    case invalid(Int)
+
+var completed: Int
+
+func parse(n: Int) -> (Int, Int) throws Failure:
+    if n == 0:
+        throw Failure.missing
+    if n < 0:
+        throw Failure.invalid(-n)
+    return (n, n + 1)
+
+func total(n: Int) -> Int throws Failure:
+    defer:
+        completed += 1
+    let pair = try parse(n)
+    return pair.0 + pair.1
+
+func attempt(n: Int) -> Int:
+    return catch total(n):
+    case Failure.missing:
+        -1
+    case Failure.invalid(detail):
+        detail
+
+func main() -> Int:
+    if attempt(20) != 41 || attempt(0) != -1 || attempt(-42) != 42:
+        return 1
+    return completed - 3

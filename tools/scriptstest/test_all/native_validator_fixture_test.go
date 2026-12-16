@@ -67,7 +67,8 @@ func checkNativeBridgeValidation(
 	path := filepath.Join(report, "shadow-capture", "nested-native-validation.json")
 	nestedBridgeRead(t, path, &receipt)
 	gotArgv := strings.Split(strings.TrimSuffix(string(captureFixtureRead(t, argvLog)), "\n"), "\n")
-	if !slices.Equal(gotArgv, receipt.Argv) || len(gotArgv) != 21 ||
+	if !slices.Equal(gotArgv, receipt.Argv) || len(gotArgv) != 14 ||
+		slices.Contains(gotArgv, "--pending") ||
 		receipt.Schema != "tetra.test-all.native-validation.v1" || receipt.Mode != "suites-only" ||
 		receipt.Exit == nil || *receipt.Exit != exit || len(receipt.Entries) != 10 {
 		t.Fatalf("native validator was not launched exactly once with the bound argv: %+v", receipt)

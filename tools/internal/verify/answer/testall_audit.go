@@ -43,7 +43,7 @@ func TestAllAuditEnv() []string { return []string{"LANG=C", "TZ=UTC"} }
 
 func TestAllAuditBinaryMatches(data []byte, version string) bool {
 	info, err := buildinfo.Read(bytes.NewReader(data))
-	if err != nil || info.Path != "tetra_language/tools/internal/repocmd/validate-ownership-audit" ||
+	if err != nil || info.Path != "tetra_language/tools/internal/verify/auditfacts/cmd" ||
 		info.GoVersion != version {
 		return false
 	}

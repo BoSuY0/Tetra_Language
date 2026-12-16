@@ -1,0 +1,16 @@
+module abi_async
+
+pub async func twice(n: Int) -> Int:
+    return n + n
+
+pub async func score(n: Int) -> Int:
+    let result = await twice(n)
+    return result + 2
+
+pub async func view(data: borrow []u8) -> borrow []u8:
+    return data.window(0, 1).borrow()
+
+pub func length(n: Int) -> Int
+uses mem, alloc:
+    let data = core.make_u8(n)
+    return data.len

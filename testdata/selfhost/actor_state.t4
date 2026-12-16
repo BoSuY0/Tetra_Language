@@ -1,0 +1,44 @@
+module actor_state
+
+struct Pair:
+    first: Int
+    second: Bool
+
+enum Mode:
+    case active(Pair)
+    case paused
+
+actor Worker:
+    var pair: Pair = Pair(second: true, first: 11)
+    var mode: Mode = Mode.active(Pair(first: 7, second: false))
+    var offset: Int? = 3
+    var empty: Int? = none
+
+    func run() -> Int
+    uses actors:
+        let request = core.recv()
+        match mode:
+        case Mode.active(previous):
+            if previous.second || !pair.second || empty != none:
+                return 1
+            let result = previous.first + pair.first + (offset ?? 0)
+            pair = Pair(first: result + request, second: false)
+            mode = Mode.paused
+            let _reply = core.send(core.sender(), pair.first)
+            return 0
+        case Mode.paused:
+            return 2
+        return 3
+
+func main() -> Int
+uses actors, runtime:
+    for i in 0..<3:
+        let worker = core.spawn("Worker.run")
+        if core.send(worker, i) != i:
+            return 1
+        let result = core.recv_until(core.deadline_ms(200))
+        if result.error != 0 || result.value != 21 + i:
+            return 2
+        if core.actor_reap(worker) != 0:
+            return 3
+    return 0

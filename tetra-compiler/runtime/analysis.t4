@@ -1,0 +1,235 @@
+// Fork a fresh compiler state for each editor query. The child sends one bounded
+// record, even if semantic analysis stops at an error. It never writes LSP frames.
+module runtime.analysis
+
+import lib.sys.linux as linux
+import lib.core.wire as wire
+
+var pipefd: [2]Int
+var packet: [144]Int
+var payload: [262144]Int
+var seen: [65536]Int
+var output: Int
+var selected: Int
+var limit: Int
+var mode: Int
+pub const SYMBOLS: Int = 1
+pub const REFERENCES: Int = 2
+pub const FORMAT: Int = 3
+
+pub func formatting() -> Bool:
+    return mode == FORMAT
+
+pub func active() -> Bool:
+    return output != 0
+
+pub func location(start: Int, end: Int, row: Int, col: Int, code: Int) -> Int:
+    if start >= 0 && start <= limit:
+        packet[0] = start
+        packet[1] = end
+        packet[141] = row
+        packet[142] = col
+        packet[143] = code
+        if end > limit:
+            packet[1] = limit
+    return start
+
+pub func row() -> Int:
+    if packet[141] < 1:
+        return 1
+    return packet[141]
+
+pub func column() -> Int:
+    if packet[142] < 1:
+        return 1
+    return packet[142]
+
+pub func code() -> Int:
+    // The editor's missing-uses quick fix is keyed by TETRA2001.
+    if insert() != 0:
+        return 2001
+    return packet[143]
+
+pub func reference(t: Int, start: Int, end: Int, first: Int, last: Int, kind: Int) -> Int:
+    if first < 0 || last > limit || start < 0 || end > limit || start >= end:
+        return start
+    if start <= selected && selected < end:
+        packet[2] = first
+        packet[3] = last
+    if mode != REFERENCES && (mode != SYMBOLS || kind == 0 || kind == 4 || kind == 5):
+        return start
+    let mask = 1 << (t & 31)
+    if seen[t >> 5] & mask != 0 || packet[136] < 0:
+        return start
+    seen[t >> 5] = seen[t >> 5] | mask
+    let offset = packet[136] / 4
+    if offset >= 262144:
+        packet[136] = -1
+        return start
+    payload[offset] = start
+    payload[offset + 1] = end
+    payload[offset + 2] = first
+    payload[offset + 3] = kind
+    packet[136] = packet[136] + 16
+    return start
+
+pub func count() -> Int:
+    return packet[136] / 16
+
+pub func item(index: Int, field: Int) -> Int:
+    return payload[index * 4 + field]
+
+pub func text() -> wire.View:
+    unsafe:
+        return wire.View(data: payload.ptr as *const u8, len: packet[136])
+
+pub func missing_io(first: Int, last: Int, insert: Int, more: Bool) -> Int:
+    if first >= 0 && first < last && insert >= last && insert < limit:
+        packet[137] = first
+        packet[138] = last
+        packet[139] = insert
+        if more:
+            packet[140] = 1
+    return first
+
+pub func effect_start() -> Int:
+    return packet[137]
+
+pub func effect_end() -> Int:
+    return packet[138]
+
+pub func insert() -> Int:
+    return packet[139]
+
+pub func has_uses() -> Bool:
+    return packet[140] != 0
+
+pub func replacement(start: Int, end: Int, number: Int) -> Int:
+    if start >= 0 && end <= limit && start < end:
+        packet[4] = start
+        packet[5] = end
+        packet[6] = number
+    return start
+
+func write_all(data: *const u8, length: Int) -> Int
+uses io:
+    var sent: Int = 0
+    while sent < length:
+        unsafe:
+            let ptr0 = __method.offset(data, sent as isize)
+            let n = linux.write(output as i64, ptr0, (length - sent) as usize) as Int
+            if n == -4:
+                continue
+            if n <= 0:
+                return -1
+            sent += n
+    return sent
+
+func respond(message: borrow String, detail: wire.View, data: wire.View) -> Int
+uses io:
+    var n: Int = 0
+    while n < message.len && n < 128:
+        packet[n + 8] = message[n] as Int
+        n += 1
+    while n < 128 && n - message.len < detail.len:
+        packet[n + 8] = wire.view_byte(detail, n - message.len)
+        n += 1
+    packet[7] = n
+    packet[136] = data.len
+    unsafe:
+        if write_all(packet.ptr as *const u8, 576) == 576 && data.len <= 1048576:
+            write_all(data.data, data.len)
+        linux.syscall1(231u64, 0u64)
+    return 0
+
+pub func finish(message: borrow String) -> Int
+uses io:
+    return failure(message, wire.text_view(""))
+
+pub func failure(message: borrow String, detail: wire.View) -> Int
+uses io:
+    return respond(message, detail, text())
+
+pub func formatted(data: wire.View) -> Int
+uses io:
+    return respond("", wire.text_view(""), data)
+
+func receive(data: *mut u8, size: Int) -> Int
+uses io:
+    var n: Int = 0
+    while n < size:
+        unsafe:
+            let ptr0 = __method.offset(data, n as isize)
+            let got = linux.read(pipefd[0] as i64, ptr0, (size - n) as usize) as Int
+            if got == -4:
+                continue
+            if got <= 0:
+                return -1
+            n += got
+    return n
+
+// 0: compiler child, 1: completed response in parent, -1: worker failure.
+pub func start(cursor: Int, bytes: Int, operation: Int) -> Int
+uses io:
+    unsafe:
+        let fds = pipefd.ptr as *mut i32
+        if linux.syscall1(22u64, fds as u64) != 0i64:
+            return -1
+    let pid = linux.syscall0(57u64)
+    if pid == 0i64:
+        linux.close(pipefd[0] as i64)
+        output = pipefd[1]
+        selected = cursor
+        limit = bytes
+        mode = operation
+        var k: Int = 0
+        while k < 144:
+            packet[k] = 0
+            k += 1
+        // Bound a malformed or very expensive request without arming the server's timer.
+        linux.syscall1(37u64, 5u64)
+        return 0
+    linux.close(pipefd[1] as i64)
+    if pid < 0i64:
+        linux.close(pipefd[0] as i64)
+        return -1
+    var ok = false
+    unsafe:
+        if receive(packet.ptr as *mut u8, 576) == 576:
+            let bytes0 = packet[136]
+            if bytes0 >= 0 && bytes0 <= 1048576:
+                ok = receive(payload.ptr as *mut u8, bytes0) == bytes0
+    linux.close(pipefd[0] as i64)
+    var status = linux.syscall4(61u64, pid as u64, 0u64, 0u64, 0u64)
+    while status == -4i64:
+        status = linux.syscall4(61u64, pid as u64, 0u64, 0u64, 0u64)
+    if status != pid || !ok:
+        return -1
+    return 1
+
+pub func first() -> Int:
+    return packet[0]
+
+pub func last() -> Int:
+    return packet[1]
+
+pub func definition() -> Int:
+    return packet[2]
+
+pub func definition_end() -> Int:
+    return packet[3]
+
+pub func edit() -> Int:
+    return packet[4]
+
+pub func edit_end() -> Int:
+    return packet[5]
+
+pub func value() -> Int:
+    return packet[6]
+
+pub func length() -> Int:
+    return packet[7]
+
+pub func byte_at(i: Int) -> Int:
+    return packet[i + 8]

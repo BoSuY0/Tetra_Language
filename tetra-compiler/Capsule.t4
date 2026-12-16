@@ -1,0 +1,11 @@
+manifest "tetra.capsule.v1"
+capsule TetraCompiler:
+    id "tetra://tools/tetra-compiler"
+    version "0.1.0"
+    entry "main.t4"
+    target "linux-x64"
+    allow:
+        io
+        alloc
+        mem
+        islands

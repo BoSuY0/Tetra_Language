@@ -1,0 +1,19 @@
+module invalid_record_capture
+
+struct Inner:
+    data: []u8
+
+struct Outer:
+    child: Inner
+
+func consume(value: Outer) -> Int
+uses mem:
+    return value.child.data.len
+
+func main() -> Int
+uses alloc, mem, tasks:
+    let scope = core.task_scope_open(-1)
+    let value = Outer(child: Inner(data: core.make_u8(8)))
+    let ticket = core.start_thread(scope, consume(value))
+    let result = core.join_thread(scope, ticket)
+    return core.task_scope_close(scope) + result.error

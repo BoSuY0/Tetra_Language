@@ -1,0 +1,24 @@
+module buffer
+
+import lib.core.wire as wire
+
+func main() -> Int
+uses io:
+    var bytes = wire.allocate(16)
+    if bytes.status != 0:
+        return 1
+    defer:
+        wire.close(bytes)
+    if !wire.put_text(bytes, 0, "hello") || !wire.equals_text(bytes, 0, "hello"):
+        return 2
+    if !wire.move_within(bytes, 1, 0, 5) || !wire.equals_text(bytes, 1, "hello"):
+        return 3
+    if !wire.put_u32be(bytes, 6, 0xfedcba98u32):
+        return 4
+    if wire.u32be_at(bytes, 6) != 0xfedcba98i64:
+        return 5
+    if wire.put_byte(bytes, 16, 1u8) || wire.u16be_at(bytes, 15) != -1:
+        return 6
+    if !wire.clear(bytes, 1, 15) || wire.byte_at(bytes, 2) != 0:
+        return 7
+    return 0

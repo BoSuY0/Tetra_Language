@@ -1,0 +1,251 @@
+module driver.inspect
+
+import driver.graph as graph
+import driver.graph_json as report
+import driver.outline as outline
+import driver.output as output
+import driver.sources as sources
+import driver.spelling as names
+import frontend.lexer as lex
+import lib.core.wire as wire
+import link.image as bin
+import runtime.column as table
+import runtime.files as files
+import runtime.host as host
+
+var ids: ptr
+
+func spawn(t: Int) -> Bool:
+    return lex.eq(t, "spawn") || lex.eq(t, "spawn_remote") ||
+        lex.eq(t, "task_spawn_i32") || lex.eq(t, "task_spawn_i32_typed") ||
+        lex.eq(t, "task_spawn_group_i32") || lex.eq(t, "task_spawn_group_i32_typed")
+
+func send(t: Int) -> Bool:
+    return lex.eq(t, "send") || lex.eq(t, "send_msg") || lex.eq(t, "send_typed")
+
+func assignment(t: Int) -> Bool:
+    return lex.eq(t, "=") || lex.eq(t, "+=") || lex.eq(t, "-=") || lex.eq(t, "*=") ||
+        lex.eq(t, "/=") || lex.eq(t, "%=") || lex.eq(t, "|=") || lex.eq(t, "&=") ||
+        lex.eq(t, "^=") || lex.eq(t, "<<=") || lex.eq(t, ">>=")
+
+func call(src: Int, t: Int, end: Int, arg: Int) -> Int
+uses io:
+    let name = names.path(t, end)
+    if end != t + 3 || !lex.eq(t, "core"):
+        return graph.reference(src, graph.CALLS, name, end > t + 1, t, 0)
+    let builtin = graph.add(0, graph.BUILTIN, name, name, 0, 0)
+    graph.connect(src, graph.CALLS, builtin, t, 0)
+    if spawn(t + 2):
+        if lex.kind(arg) == 3:
+            let peer = names.token(arg)
+            var dot = false
+            var i = lex.begin(arg) + 1
+            while i < lex.end(arg) - 1:
+                if host.byte_at(i) == 46:
+                    dot = true
+                i += 1
+            return graph.reference(src, graph.SPAWNS, peer, dot, t, builtin)
+        return graph.connect(src, graph.SPAWNS, builtin, t, 0)
+    if send(t + 2):
+        return graph.connect(src, graph.SENDS, builtin, t, 0)
+    return builtin
+
+func lvalue(t: Int, end: Int) -> Int:
+    var i = t
+    while i < end && lex.eq(i, "["):
+        var depth: Int = 1
+        i += 1
+        while i < end && depth > 0:
+            if lex.eq(i, "["):
+                depth += 1
+            if lex.eq(i, "]"):
+                depth -= 1
+            i += 1
+    return i
+
+func body(src: Int, first: Int, end: Int) -> Int
+uses io:
+    var i = first
+    var assignment_end: Int = 0
+    while i < end:
+        if lex.kind(i) != 1 || lex.eq(i - 1, ".") || lex.eq(i - 1, "let") ||
+           lex.eq(i - 1, "var") || lex.eq(i - 1, "as"):
+            i += 1
+            continue
+        let after = outline.path_end(i)
+        let args = outline.after_type(after, end)
+        if lex.eq(args, "("):
+            call(src, i, after, args + 1)
+            i = args + 1
+            continue
+        let label = lex.eq(after, ":") && (lex.eq(i - 1, "(") || lex.eq(i - 1, ","))
+        if !label:
+            var last = after
+            if lex.eq(after - 1, "ptr") && after > i + 1:
+                last -= 2
+            let target = names.path(i, last)
+            // V1 walks the entire assignment target, including its index expression.
+            if i >= assignment_end:
+                let stop = lvalue(after, end)
+                if assignment(stop):
+                    assignment_end = stop
+            var operation = after
+            if i < assignment_end:
+                operation = assignment_end
+            if assignment(operation):
+                graph.reference(src, graph.WRITES, target, last > i + 1, i, 0)
+            if !lex.eq(operation, "="):
+                graph.reference(src, graph.READS, target, last > i + 1, i, 0)
+        i = after
+    return src
+
+func function(id: Int, row: Int) -> Int
+uses io:
+    var i = outline.field(row, 9)
+    let at = outline.field(row, 2)
+    let colon = outline.field(row, 5)
+    while i > 0 && i < colon && lex.kind(i) == 1:
+        graph.uses_effect(id, names.token(i), at)
+        if !lex.eq(i + 1, ","):
+            break
+        i += 2
+    return body(id, colon + 1, outline.field(row, 6))
+
+func declaration(scope: Int, row: Int) -> Int
+uses io:
+    let tag = outline.field(row, 0)
+    if tag > outline.IMPORT:
+        return 0
+    let label = outline.field(row, 1)
+    let at = outline.field(row, 2)
+    let flags = outline.field(row, 8)
+    let owner = outline.field(row, 7)
+    if tag == outline.IMPORT:
+        let path = names.path(label, outline.path_end(label))
+        return graph.reference(scope, graph.IMPORTS, path, true, at, 0)
+    var name = names.token(label)
+    var local = name
+    var receiver = scope
+    var protocol_id: Int = 0
+    if tag == graph.EXTENSION:
+        let saved = bin.pos()
+        bin.raw("extension[")
+        bin.append(names.text(name))
+        bin.byte0(93)
+        local = names.capture(saved)
+    else if tag == graph.IMPL:
+        let first = outline.field(row, 5) + 1
+        if first >= outline.field(row, 6):
+            return 0
+        protocol_id = names.path(first, outline.path_end(first))
+        name = names.join(name, ":", protocol_id)
+        local = name
+    else if owner != 0:
+        receiver = table.read(ids, owner)
+        let base = graph.node(receiver, 2)
+        // V1 includes both the lowered module function and the member declaration
+        // for method bodies. Protocol requirements have no lowered body.
+        if graph.node(receiver, 1) != graph.PROTOCOL:
+            name = names.join(base, ".", name)
+            if !lex.eq(outline.field(owner, 4) + 1, "<"):
+                function(graph.add(scope, tag, name, name, at, flags), row)
+        local = names.join(base, ".", name)
+    let id = graph.add(receiver, tag, name, local, at, flags)
+    table.write(ids, row, id)
+    if tag == graph.EXTENSION:
+        graph.reference(id, graph.EXTENDS, name, false, at, 0)
+    else if tag == graph.IMPL:
+        let first_protocol = outline.field(row, 5) + 1
+        let qualified = outline.path_end(first_protocol) > first_protocol + 1
+        graph.reference(id, graph.IMPLEMENTS, protocol_id, qualified, at, 0)
+    else if tag == graph.FUNCTION || tag == graph.TEST:
+        function(id, row)
+    return id
+
+func collect(path: wire.View) -> Int
+uses io:
+    let fd = files.open(-100, path, 2048)
+    if fd < 0 || files.kind(fd) != 8:
+        return host.fail("cannot read source file")
+    host.read_document(fd)
+    var scope = graph.file(names.intern(path), names.intern(files.basename(path)))
+    let bad = outline.scan()
+    if bad != 0:
+        return graph.problem(bad, outline.message())
+    let t = outline.module_token()
+    if t != 0:
+        scope = graph.namespace(scope, names.path(t, outline.path_end(t)))
+    var i: Int = 1
+    while i <= outline.count():
+        declaration(scope, i)
+        i += 1
+    return scope
+
+func input(root: wire.View, name: wire.View) -> Int
+uses io:
+    var start: Int = 0
+    if wire.view_byte(name, 0) == 47:
+        if name.len < root.len || bin.compare(wire.View(data: name.data, len: root.len), root) != 0:
+            return host.fail("source path is outside root")
+        if name.len == root.len:
+            return sources.add(wire.text_view("."))
+        if root.len > 1 && wire.view_byte(name, root.len) != 47:
+            return host.fail("source path is outside root")
+        start = root.len + graph.number(root.len > 1)
+    while wire.view_byte(name, start) == 46 && wire.view_byte(name, start + 1) == 47:
+        start += 2
+    var i = start
+    while i < name.len:
+        if wire.view_byte(name, i) == 46 && wire.view_byte(name, i + 1) == 46 &&
+           (i + 2 == name.len || wire.view_byte(name, i + 2) == 47):
+            return host.fail("source path is outside root")
+        while i < name.len && wire.view_byte(name, i) != 47:
+            i += 1
+        i += 1
+    if start == name.len:
+        return sources.add(wire.text_view("."))
+    return sources.add(files.suffix(name, start))
+
+pub func run(op: Int) -> Int
+uses io:
+    if !host.argument(op, "symbols"):
+        return output.invalid("usage: tetra inspect symbols [PATH...] [--root PATH]")
+    let end = host.end_args()
+    let first = host.next_arg(op)
+    var root = wire.text_view(".")
+    var i = first
+    while i < end:
+        let format = output.format_arg(i)
+        let dir = host.setting(i, "--root")
+        if format != 0:
+            if !host.argument(format, "json"):
+                return output.invalid("inspect symbols: expected --format=json")
+            i = format
+        else if dir != 0:
+            root = host.argument_view(dir)
+            i = dir
+        else if host.starts_with(i, "-"):
+            return output.invalid("invalid inspect option")
+        i = host.next_arg(i)
+    let base = files.root(root)
+    sources.inspect()
+    var paths: Int = 0
+    i = first
+    while i < end:
+        let option = output.format_arg(i) + host.setting(i, "--root")
+        if option != 0:
+            i = option
+        else:
+            input(base, host.argument_view(i))
+            paths += 1
+        i = host.next_arg(i)
+    if paths == 0:
+        sources.add(wire.text_view("."))
+    let count = sources.finish()
+    graph.start()
+    ids = table.reserve(131072)
+    i = 0
+    while i < count:
+        collect(sources.path(i))
+        i += 1
+    return report.emit()

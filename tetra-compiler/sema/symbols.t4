@@ -1,0 +1,1582 @@
+// Symbols are integer handles. The tail of each column is a reusable lexical stack.
+module sema.symbols
+
+import frontend.lexer as lex
+import lib.core.wire as wire
+import runtime.analysis as analysis
+import runtime.column as column
+import runtime.host as host
+import sema.environments as environments
+import sema.places as places
+import sema.widths as widths
+
+pub const NOALLOC: Int = 1
+pub const NOBLOCK: Int = 2
+pub const REALTIME: Int = 4
+pub const NOTHROW: Int = 8
+const BLOCKING: Int = 1 | 32 | 64 | 128 | 256 | 1024 | 8192
+
+var ids: [69632]Int
+var owners: [69632]Int
+var types: [69632]Int
+var values: [69632]Int
+var lengths: [69632]Int
+var kinds: [69632]u8
+var formal_starts: [65536]Int
+var formal_counts: [65536]u16
+var visible: [69632]u8
+var import_heads: [512]u16
+var import_tails: [512]u16
+var successors: [4096]u16
+var targets: [4096]u16
+var aliases: [4096]Int
+var edges: Int
+var table: [131072]Int
+var actions: [65536]Int
+var restrictions: [65536]u8
+var bodies: [65536]Int
+var budgets: [65536]Int
+var guarantees: [65536]u8
+var callback_targets: [4096]Int
+var producers: [4096]Int
+var island_headers: [65536]Int
+var island_shapes: [65536]u16
+var link_header: [65536]Int
+var header_slots: [65536]Int
+var headers: Int
+var alignments: [65536]Int
+var margins: [65536]Int
+var suspension: [65536]u8
+var keys: [1048576]Int
+var bases: [65536]Int
+var next_base: Int
+var arguments: [524288]Int
+var argtypes: [524288]Int
+var modes: [524288]u8
+var access: [69632]Int
+var argcount: Int
+var globals: Int
+var live: Int
+var local_epoch: Int
+var declarations: ptr
+var space: Int
+var frame: Int
+var active: Int
+var root: Int
+var process_roots: ptr
+var has_roots: Bool
+var explicit_public: [512]Int
+var editor_module: Int
+var region_masks: [4096]Int
+var direct: [4096]u8
+var returns_view: [65536]u8
+var view_state: [4096]Int
+var provenance: [4096]u16
+var dependents: [4096]u16
+var borrowed_slot: [16384]u16
+var borrowed_token: [16384]Int
+var next_loan: [16384]u16
+var loans: Int
+// Declared, forward, visiting, or complete. Validate value layout even
+// for an unused type; its first projection must not trigger recursion.
+var layout_state: [65536]u8
+pub const CAP_MEM: Int = 327619
+pub const RAW_VIEW: Int = 500000
+pub const LEGACY_TASK: Int = 327624
+pub const TICKET: Int = 900000
+pub const ACTOR: Int = 24
+pub const TASK_GROUP: Int = 327627
+pub const F32: Int = 327628
+pub const F64: Int = 12
+pub const I8: Int = 327629
+pub const CHAR: Int = 327630
+// Opaque ABI value. Only function types carry a signature for indirect calls.
+pub const FNPTR: Int = 327631
+pub const TASK_SCOPE: Int = 327625
+pub const C_CALLBACK: Int = 24
+pub const C_STATIC: Int = 25
+pub const ENUM_TEMPLATE: Int = 26
+pub const OPAQUE: Int = 28
+const SELECTED: Int = 29
+var selections: [512]Int
+pub const FUTURE: Int = 600000
+pub const FUTURE_ARRAY: Int = 400000
+pub const TUPLE: Int = 21
+pub const OUTCOME: Int = 22
+pub const ROWS: Int = 20
+pub const ROW_TYPE: Int = 400000
+pub const UNION: Int = 3
+pub const TRANSPARENT: Int = 4
+pub const FIXED: Int = 5
+pub const VECTOR: Int = 6
+pub const MOVE: Int = 4
+// Negative type numbers reserve disjoint ranges for open signatures.
+// The low twelve bits of the magnitude identify a 1-based parameter.
+pub const SELF_TYPE: Int = -4096
+pub const OPEN_SLICE: Int = -8192
+pub const OPEN_POINTER: Int = -12288
+pub const OPEN_MUTABLE: Int = -16384
+pub const ASSOCIATED_TYPE: Int = -20480
+pub const PROJECTION: Int = -32768
+
+// Primitive and record slices have compact, reversible IDs. Intern only
+// composite items that cannot fit in that range. Keep the nesting depth
+// finite for release layout generation.
+const TABLE: Int = 800000
+var elements: [65536]Int
+var tables: Int
+
+pub func rows(ty: Int) -> Bool:
+    return ty > ROW_TYPE && ty < ROW_TYPE + 65536
+
+pub func element(id: Int) -> Int:
+    return bodies[id]
+
+pub func place_rows(id: Int, bytes: Int) -> Int
+uses io:
+    if bytes <= 0 || bytes > 134217728 - space:
+        return lex.error(ids[id], "static data exceeds 128 MiB")
+    values[id] = space
+    space += bytes + 7 & -8
+    return values[id]
+
+pub func count() -> Int:
+    return globals
+
+pub func token(id: Int) -> Int:
+    return ids[id]
+
+pub func owner(id: Int) -> Int:
+    return owners[id]
+
+pub func kind(id: Int) -> Int:
+    return kinds[id] as Int
+
+pub func mark_async(id: Int) -> Int:
+    suspension[id] = 1u8
+    return id
+
+pub func asynchronous(id: Int) -> Bool:
+    return suspension[id] != 0
+
+pub func table_data(id: Int, first: Int) -> Int:
+    kinds[id] = 19u8
+    bodies[id] = first
+    return id
+
+pub func typ(id: Int) -> Int:
+    return types[id]
+
+// Only destructive lowering after public signatures have been emitted.
+// Function indices, field keys and pointer mutability do not change.
+pub func lower_widths() -> Int:
+    var i = 1
+    while i <= globals:
+        // A table replays its typed constants during serialization.
+        // INDEX already carries the physical stride of its result.
+        if kinds[i] != 19:
+            types[i] = widths.storage(types[i])
+        i += 1
+    i = 65536
+    while i < 65536 + argcount:
+        argtypes[i] = widths.storage(argtypes[i])
+        i += 1
+    return i
+
+pub func refined(ty: Int) -> Bool:
+    return ty >= 131072 && ty < 196608
+
+pub func plain(ty: Int) -> Int:
+    if refined(ty):
+        return types[ty - 131072]
+    return ty
+
+pub func record(ty: Int) -> Bool:
+    return ty >= 32 && ty < 65568
+
+pub func fixed(ty: Int) -> Bool:
+    return record(ty) && owners[ty - 32] == 0 &&
+        (margins[ty - 32] == FIXED || margins[ty - 32] == VECTOR)
+
+pub func vector(ty: Int) -> Bool:
+    return record(ty) && owners[ty - 32] == 0 && margins[ty - 32] == VECTOR
+
+pub func slice(ty: Int) -> Bool:
+    return ty == 11 || ty == 13 || ty == 14 || ty >= 700000 && ty < 765568 || nested_slice(ty)
+
+pub func nested_slice(ty: Int) -> Bool:
+    return ty >= TABLE && ty < TABLE + tables
+
+func equivalent(a: Int, b: Int) -> Bool:
+    if a == b:
+        return true
+    if !callable(a) || !callable(b):
+        return false
+    let x = a - 65568
+    let y = b - 65568
+    return (kind(x) == C_CALLBACK) == (kind(y) == C_CALLBACK) &&
+        effect(x) == effect(y) && same_abi(x, y)
+
+pub func collection(item: Int) -> Int:
+    if widths.nominal(item):
+        return 700009 + item - widths.ISIZE
+    if item == 1 || item == 3 || item == 4:
+        return item + 10
+    if record(item) || item == 2 || item >= 5 && item <= 8:
+        return item + 700000
+    if slice(item) || callable(item):
+        var i = 0
+        while i < tables:
+            if equivalent(elements[i], item):
+                return TABLE + i
+            i += 1
+        var child = item
+        var depth = 0
+        while nested_slice(child):
+            child = elements[child - TABLE]
+            depth += 1
+            if depth >= 32:
+                return 0
+        if tables == 65536:
+            return 0
+        elements[tables] = item
+        tables += 1
+        return TABLE + i
+    return 0
+
+pub func item(ty: Int) -> Int:
+    if widths.slice(ty):
+        return ty - 700009 + widths.ISIZE
+    if nested_slice(ty):
+        return elements[ty - TABLE]
+    if ty >= 700000:
+        return ty - 700000
+    return ty - 10
+
+pub func stride(ty: Int) -> Int:
+    if widths.slice(ty):
+        return stride(widths.storage(ty))
+    if ty == 14 || ty == 700002:
+        return 1
+    if ty == 11 || ty == 700006:
+        return 4
+    if ty == 700007:
+        return 2
+    return 8
+
+pub func future(ty: Int) -> Bool:
+    return ty > FUTURE && ty < FUTURE + 65568
+
+// Pointer codes 28..31 are never sendable. Use those four free keys
+// for address-sized and C integers in the compact Future type range.
+pub func future_key(ty: Int) -> Int:
+    if widths.nominal(ty):
+        return 28 + ty - widths.ISIZE
+    return ty
+
+pub func future_item(ty: Int) -> Int:
+    let index = ty - FUTURE
+    if index >= 28 && index < 32:
+        return widths.ISIZE + index - 28
+    return index
+
+pub func callable(ty: Int) -> Bool:
+    return ty >= 65568 && ty < 131072
+
+pub func typed_ticket(ty: Int) -> Bool:
+    return ty > TICKET && ty < TICKET + 65568
+
+pub func pointer(ty: Int) -> Bool:
+    if widths.address(ty):
+        return true
+    if ty >= 327642 && ty < 327658:
+        return true
+    if ty >= 327632 && ty < 327638:
+        return true
+    if ty == 327620 || ty == 327621:
+        return true
+    if ty >= 196608 && ty <= 327617:
+        return true
+    return ty == 16 || ty == 17 || ty >= 19 && ty <= 23 || ty >= 26 && ty <= 31
+
+pub func pointed(ty: Int) -> Int:
+    if ty == 327650 || ty == 327651:
+        return I8
+    if ty == 327652 || ty == 327653:
+        return CHAR
+    if ty == 327654 || ty == 327655:
+        return FNPTR
+    if ty >= 327642 && ty < 327650:
+        return widths.ISIZE + (ty - 327642) / 2
+    if ty == 327632 || ty == 327633:
+        return F32
+    if ty == 327634 || ty == 327635:
+        return F64
+    if ty == 327636 || ty == 327637:
+        return 2
+    if ty == 327620 || ty == 327621:
+        return 19
+    if ty == 327616 || ty == 327617:
+        return 15
+    if ty >= 196608 && ty < 327616:
+        return 32 + (ty - 196608) / 2
+    if ty == 16 || ty == 17:
+        return 7
+    if ty == 20 || ty == 21:
+        return 4
+    if ty == 22 || ty == 23:
+        return 6
+    if ty == 26 || ty == 27:
+        return 8
+    if ty == 28 || ty == 29:
+        return 1
+    if ty == 30 || ty == 31:
+        return 5
+    return 0
+
+pub func address(ty: Int, mutable: Bool) -> Int
+uses io:
+    if widths.nominal(ty) || ty == I8 || ty == CHAR || ty == FNPTR || ty == 0:
+        var address0 = 327642
+        while address0 < 327658:
+            if pointed(address0) == ty:
+                if mutable:
+                    return address0 + 1
+                return address0
+            address0 += 2
+    if ty == 2:
+        if mutable:
+            return 327637
+        return 327636
+    if floating(ty):
+        var fp: Int = 327632
+        if ty == F64:
+            fp += 2
+        if mutable:
+            fp += 1
+        return fp
+    if ty == 19:
+        if mutable:
+            return 327621
+        return 327620
+    if ty == 15 || record(ty):
+        var base: Int = 327616
+        if ty != 15:
+            base = 196608 + (ty - 32) * 2
+        if mutable:
+            return base + 1
+        return base
+    var p: Int = 16
+    while p < 32:
+        if pointed(p) == ty && ty != 0:
+            if mutable:
+                return p + 1
+            return p
+        p += 2
+    return lex.error(lex.at() - 1, "unsupported pointer element")
+
+pub func same_signature(a: Int, b: Int) -> Bool:
+    return effect(a) & effect(b) == effect(b) && same_abi(a, b)
+
+pub func same_abi(a: Int, b: Int) -> Bool:
+    if size(a) != size(b) || typ(a) != typ(b) || returns_view[a] != returns_view[b]:
+        return false
+    var i: Int = 0
+    while i < size(a):
+        if argtype(a, i) != argtype(b, i) || mode(a, i) != mode(b, i):
+            return false
+        i += 1
+    return true
+
+pub func overlay(id: Int) -> Bool:
+    return kind(id) == 6 && margin(id) == UNION
+
+func layout(id: Int, fields: Int, depth0: Int) -> Int
+uses io:
+    if overlay(id):
+        if fields != size(id):
+            return 0
+        if values[id] <= 0 || values[id] > 1048576:
+            return lex.error(token(id), "invalid union storage size")
+        return (values[id] + 7) / 8
+    if depth0 > 32:
+        return lex.error(token(id), "recursive record layout")
+    if fixed(id + 32):
+        let item = argtype(id, 0)
+        if !record(item):
+            return fields
+        let stride = layout(item - 32, size(item - 32), depth0 + 1)
+        if stride != 0 && fields > 131072 / stride:
+            return lex.error(token(id), "record exceeds stack limit")
+        return fields * stride
+    var i: Int = 0
+    var words: Int = 0
+    while i < fields:
+        let field = argtype(id, i)
+        if record(field):
+            words += layout(field - 32, size(field - 32), depth0 + 1)
+        else:
+            words += 1
+        if words > 131072:
+            return lex.error(token(id), "record exceeds stack limit")
+        i += 1
+    return words
+
+pub func returned(ty: Int) -> Int
+uses io:
+    if !record(ty):
+        return 0
+    return layout(ty - 32, size(ty - 32), 0)
+
+pub func carries_view(ty: Int, depth0: Int) -> Bool:
+    if slice(ty) || rows(ty) || pointer(ty) || ty == 25 || depth0 > 32:
+        return true
+    if record(ty):
+        let id = ty - 32
+        var i: Int = 0
+        while i < size(id):
+            if carries_view(argtype(id, i), depth0 + 1):
+                return true
+            i += 1
+    return false
+
+pub func offset(id: Int, field: Int) -> Int
+uses io:
+    return layout(id, field, 0)
+
+pub func value(id: Int) -> Int:
+    return values[id]
+
+pub func size(id: Int) -> Int:
+    return lengths[id]
+
+// Extern declarations have no indented body. A negative margin refers to
+// the fixed prefix of a variadic C signature, including for specialized calls.
+pub func variadic(id: Int) -> Bool:
+    return kind(id) == 18 && margins[id] < 0
+
+pub func prototype(id: Int) -> Int:
+    if variadic(id):
+        return -margins[id]
+    return id
+
+pub func effect(id: Int) -> Int:
+    return actions[id]
+
+pub func attenuate(id: Int, mask: Int) -> Int:
+    restrictions[id] = mask as u8
+    return id
+
+pub func restricted(id: Int) -> Int:
+    return restrictions[id] as Int
+
+pub func body(id: Int) -> Int:
+    return bodies[id]
+
+pub func margin(id: Int) -> Int:
+    return margins[id]
+
+pub func readonly_static(id: Int) -> Bool:
+    return (kind(id) == C_STATIC || kind(id) == 2 || kind(id) == ROWS) && margin(id) == 1
+
+// A property can have zero-initialized storage, just like a var, but
+// callers may neither assign to it nor pass its storage by mutable loan.
+pub func mark_property(id: Int, ty: Int) -> Int:
+    if callable(ty):
+        kinds[id] = 1u8
+    return policy(id, 1, 0)
+
+pub func align_record(id: Int, n: Int) -> Int:
+    alignments[id] = n
+    return id
+
+pub func record_alignment(id: Int) -> Int:
+    return alignments[id]
+
+pub func budget_limit(id: Int) -> Int:
+    return budgets[id]
+
+pub func policy(id: Int, indent: Int, maximum: Int) -> Int:
+    budgets[id] = maximum
+    margins[id] = indent
+    return id
+
+pub func call_budget(id: Int, t: Int) -> Int
+uses io:
+    if guarantees[active] as Int & NOBLOCK != 0 && actions[id] & BLOCKING != 0:
+        return lex.effects(t, "noblock forbids a call that may block")
+    if budgets[id] > budgets[active]:
+        return lex.budget_error(t, "insufficient caller budget")
+    return id
+
+pub func guarantee(id: Int, rules: Int, mask: Int, throwing: Bool) -> Int
+uses io:
+    let t = token(id)
+    if rules & NOALLOC != 0 && mask & 2 != 0:
+        return lex.effects(t, "noalloc conflicts with alloc")
+    if rules & NOBLOCK != 0 && mask & (BLOCKING & ~256) != 0:
+        return lex.effects(t, "noblock conflicts with blocking effects")
+    if rules & REALTIME != 0 && rules & (NOALLOC | NOBLOCK) != (NOALLOC | NOBLOCK):
+        return lex.effects(t, "realtime requires noalloc and noblock")
+    if rules & NOTHROW != 0 && throwing:
+        return lex.effects(t, "nothrow conflicts with throws")
+    guarantees[id] = rules as u8
+    return id
+
+// Keep the largest known target across reassignments, including conditional
+// writes. A function type lists effects but does not encode a numeric budget.
+pub func remember_callback(id: Int, target: Int) -> Int:
+    if id <= 65536 || target == 0:
+        return id
+    if budgets[target] > budgets[callback_targets[id - 65536]]:
+        callback_targets[id - 65536] = target
+    return id
+
+pub func callback_target(ty: Int, t: Int) -> Int
+uses io:
+    if !callable(ty):
+        return 0
+    if lex.at() == t + 1 && local_name(t):
+        let original = callback_targets[lookup(owners[active], t) - 65536]
+        if original != 0:
+            return original
+    return ty - 65568
+
+pub func check_callback(t: Int, ty: Int, unknown: Bool) -> Int
+uses io:
+    let target = callback_target(ty, t)
+    let rules = guarantees[active] as Int
+    if unknown && rules & (NOALLOC | NOBLOCK) != 0:
+        return lex.effects(t, "callback argument requires a known target under this clause")
+    if rules & NOALLOC != 0 && actions[target] & 2 != 0:
+        return lex.effects(t, "noalloc forbids a callback that may allocate")
+    return call_budget(target, t)
+
+pub func entry() -> Int:
+    return root
+
+pub func select_entry(id: Int) -> Int:
+    root = id
+    return id
+
+pub func current() -> Int:
+    return active
+
+pub func storage() -> Int:
+    return space
+
+// Reserve optional process storage only after laying out source globals.
+// Unlike an explicit declaration, a failed placement can stay on the heap.
+pub func place_snapshot(words: Int) -> Int:
+    if words <= 0 || words > (134217728 - space) / 8:
+        return -1
+    let offset0 = space
+    space += words * 8
+    return offset0
+
+// A negative ordinal marks an immutable value. Both forms have private
+// storage, initialized once before the entry function.
+pub func process_root(id: Int, ordinal: Int) -> Int
+uses io:
+    if !has_roots:
+        process_roots = column.reserve(65536)
+        has_roots = true
+    kinds[id] = 2u8
+    column.write(process_roots, id, ordinal)
+    return id
+
+pub func ordinal(id: Int) -> Int
+uses io:
+    if has_roots && id > 0 && id < 65536:
+        return column.read(process_roots, id)
+    return 0
+
+pub func finish_roots() -> Int
+uses io:
+    process_roots = column.release(process_roots)
+    has_roots = false
+    return 0
+
+pub func stack() -> Int:
+    return frame
+
+pub func depth() -> Int:
+    return live
+
+pub func scope(mark: Int) -> Int:
+    while live > mark:
+        places.mutate(65536 + live)
+        live -= 1
+    return live
+
+// On fallthrough the cleanup destroys guarded locals. Invalidate only
+// their surviving borrowers, so an earlier last use is still legal.
+pub func finish_scope(mark: Int, t: Int) -> Int
+uses io:
+    places.stable(mark, live, 0, t)
+    if loans == 0 || mark == 0:
+        return mark
+    var i = mark
+    while i > 0:
+        var p = dependents[i] as Int
+        while p != 0:
+            let owner0 = borrowed_slot[p] as Int
+            if owner0 > mark && owner0 <= live && borrowed_token[p] == ids[65536 + owner0] &&
+               places.guard_slot(65536 + owner0) != 0 && !places.gone(i):
+                places.invalidate(i, t)
+                break
+            p = next_loan[p] as Int
+        i -= 1
+    return mark
+
+pub func bind(id: Int, value0: Int) -> Int:
+    values[id] = value0
+    return value0
+
+func bucket(unit: Int, t: Int) -> Int:
+    var h = lex.name(t) * 31 + unit & 131071
+    while table[h] != 0:
+        let id = table[h]
+        if owners[id] == unit && lex.name(ids[id]) == lex.name(t):
+            return h
+        h = h + 1 & 131071
+    return h
+
+pub func defined(unit: Int, t: Int) -> Bool:
+    return table[bucket(unit, t)] != 0
+
+pub func selected(unit: Int, t: Int) -> Bool:
+    return kind(table[bucket(unit, t)]) == SELECTED
+
+pub func local_id(t: Int) -> Int:
+    var i = live
+    while i > 0:
+        if lex.name(ids[65536 + i]) == lex.name(t):
+            return 65536 + i
+        i -= 1
+    return 0
+
+pub func local_name(t: Int) -> Bool:
+    return local_id(t) != 0
+
+// Root names stay reserved for the function. Keep the native language's
+// disjoint block bindings: two arms may each bind a value of the same
+// type, but they must never share the same slot or ownership state.
+pub func local_declaration(t: Int, ty: Int, nested: Bool) -> Int
+uses io:
+    if nested:
+        return pattern_name(t, -ty - 1, -1)
+    return pattern_name(t, -1, -1)
+
+// Positive types denote pattern bindings, -1 denotes the root scope.
+// Other negative entries encode ordinary block locals.
+pub func pattern_name(t: Int, ty: Int, base: Int) -> Int
+uses io:
+    var global = table[bucket(owners[active], t)]
+    if kind(global) == SELECTED:
+        global = values[global]
+    if global != 0 && (kind(global) == 1 || kind(global) == 2 || kind(global) == C_STATIC):
+        if has_roots && owners[active] == 1 && ordinal(global) != 0:
+            return lex.ownership(t, "binding shadows process-root storage")
+        return lex.error(t, "local binding conflicts with a global")
+    let nil: ptr = 0
+    if declarations == nil:
+        declarations = column.reserve(393216)
+    let name = lex.name(t)
+    let start = name & 131071
+    var h = start
+    while column.read(declarations, h * 3) == local_epoch:
+        if column.read(declarations, h * 3 + 1) == name:
+            let prior = column.read(declarations, h * 3 + 2)
+            if base < 0 && ty < -1 && (ty == prior || ty == -prior - 1) && !local_name(t):
+                column.write(declarations, h * 3 + 2, ty)
+                return places.redeclare(t)
+            if base < 0 || prior != ty && prior != -ty - 1:
+                return lex.error(t, "duplicate local")
+            var i = live
+            while i > base:
+                if lex.name(ids[65536 + i]) == name:
+                    return lex.error(t, "duplicate local in pattern")
+                i -= 1
+            return places.redeclare(t)
+        h = h + 1 & 131071
+        if h == start:
+            return lex.error(t, "local name table exhausted")
+    if local_name(t):
+        return lex.error(t, "duplicate local")
+    column.write(declarations, h * 3, local_epoch)
+    column.write(declarations, h * 3 + 1, name)
+    column.write(declarations, h * 3 + 2, ty)
+    return t
+
+pub func finish_locals() -> Int
+uses io:
+    declarations = column.release(declarations)
+    return 0
+
+pub func lookup(unit: Int, t: Int) -> Int
+uses io:
+    if unit == owners[active]:
+        let local = local_id(t)
+        if local != 0:
+            require_live(local, t)
+            return lex.reference(t, ids[local], local)
+    let id = lookup_from(owners[active], unit, t)
+    // An import reserves a name, but never transfers a mutable data cell.
+    // Check the resolved owner so a re-export cannot bypass this boundary.
+    if active != 0 && owners[id] != owners[active] && (kind(id) == 2 || kind(id) == ROWS):
+        if callable(typ(id)):
+            return lex.error(t, "imported mutable function-typed global requires a local wrapper")
+        return lex.error(t, "imported mutable global requires a local wrapper")
+    return id
+
+pub func lookup_from(caller: Int, unit: Int, t: Int) -> Int
+uses io:
+    var id = table[bucket(unit, t)]
+    if id == 0:
+        return lex.error(t, "unknown identifier")
+    if unit != caller && !accessible(id):
+        return lex.error(t, "private declaration")
+    if kind(id) == SELECTED:
+        id = values[id]
+    return lex.reference(t, ids[id], id)
+
+// A single ordered graph drives module loading, alias resolution and
+// extension lookup. Selective imports have no module alias.
+pub func first_import(unit: Int) -> Int:
+    return import_heads[unit] as Int
+
+pub func next_import(i: Int) -> Int:
+    return successors[i] as Int
+
+pub func import_target(i: Int) -> Int:
+    return targets[i] as Int
+
+pub func imported(unit: Int, target: Int) -> Bool:
+    var i = first_import(unit)
+    while i != 0:
+        if import_target(i) == target:
+            return true
+        i = next_import(i)
+    return false
+
+pub func add_import(unit: Int, target: Int, t: Int) -> Int
+uses io:
+    if imported(unit, target):
+        return lex.error(t, "duplicate import path")
+    edges += 1
+    if edges >= 4096:
+        return lex.error(t, "import limit")
+    let prior = import_tails[unit] as Int
+    if prior == 0:
+        import_heads[unit] = edges as u16
+    else:
+        successors[prior] = edges as u16
+    import_tails[unit] = edges as u16
+    targets[edges] = target as u16
+    return edges
+
+pub func set_alias(edge: Int, t: Int) -> Int:
+    aliases[edge] = t
+    return t
+
+pub func check_aliases(unit: Int) -> Int
+uses io:
+    var i = first_import(unit)
+    while i != 0:
+        if aliases[i] != 0 && defined(unit, aliases[i]):
+            return lex.error(aliases[i], "import alias conflicts with declaration")
+        i = next_import(i)
+    return unit
+
+pub func namespace(unit: Int, t: Int) -> Int:
+    var i = first_import(unit)
+    while i != 0:
+        if aliases[i] != 0 && lex.name(aliases[i]) == lex.name(t):
+            return import_target(i)
+        i = next_import(i)
+    return 0
+
+// An import reserves a name in the importing module. Retain the original
+// symbol for calls, type identity, storage, effects and definition lookup.
+pub func select_name(unit: Int, t: Int, target: Int, exposed: Bool) -> Int
+uses io:
+    if defined(unit, t):
+        return lex.error(t, "duplicate import alias")
+    let id = fresh(unit, t, SELECTED, exposed)
+    table[bucket(unit, t)] = id
+    values[id] = target
+    bodies[id] = selections[unit]
+    selections[unit] = id
+    return id
+
+pub func public_import(unit: Int) -> Int:
+    explicit_public[unit] = 1
+    return unit
+
+// Dependencies have finished declaration in topological order. Resolve
+// each item, including unused items, and collapse re-exports to one hop.
+pub func bind_imports(unit: Int) -> Int
+uses io:
+    var id = selections[unit]
+    while id != 0:
+        values[id] = lookup_from(unit, values[id], ids[id])
+        id = bodies[id]
+    return unit
+
+// Named records can occur in signatures before their definition. Reserve a local
+// identity during declaration, but never manufacture an imported or body-local type.
+pub func named_type(caller: Int, unit: Int, t: Int) -> Int
+uses io:
+    let h = bucket(unit, t)
+    if table[h] == 0 && caller == unit && active == 0:
+        let id = fresh(unit, t, 6, false)
+        layout_state[id] = 1u8
+        table[h] = id
+        return id
+    return lookup_from(caller, unit, t)
+
+pub func complete(id: Int) -> Int
+uses io:
+    return validate_layout(id, 0)
+
+func validate_layout(id: Int, depth0: Int) -> Int
+uses io:
+    if layout_state[id] == 1u8:
+        let t = ids[id]
+        if lex.eq(t, "uint") || lex.eq(t, "size_t") || lex.eq(t, "ssize_t") ||
+           lex.eq(t, "native_int") || lex.eq(t, "native_uint") ||
+           lex.eq(t, "c_long") || lex.eq(t, "c_ulong"):
+            let msg = "target-layout scalar type not supported in source-level Tetra yet"
+            return lex.detail(t, msg, wire.text_view("; requires native-int/codegen support"))
+        return lex.error(ids[id], "unknown identifier")
+    if layout_state[id] == 3u8:
+        return id
+    let k = kind(id)
+    if k != 6 && k != 9 && k != 14 && k != 15 && k != TUPLE && k != ENUM_TEMPLATE:
+        return id
+    if layout_state[id] == 2u8 || depth0 > 32:
+        return lex.error(ids[id], "recursive record layout")
+    layout_state[id] = 2u8
+    var i: Int = 0
+    while i < size(id):
+        // Pointers and slices have finite descriptors even for a tree.
+        // Only inline records contribute their children to the layout.
+        let child = argtype(id, i)
+        if record(child):
+            validate_layout(child - 32, depth0 + 1)
+        i += 1
+    layout_state[id] = 3u8
+    return id
+
+pub func declare(unit: Int, t: Int, category: Int, exported: Bool) -> Int
+uses io:
+    let h = bucket(unit, t)
+    if table[h] != 0:
+        let prior = table[h]
+        if kind(prior) == SELECTED:
+            return lex.error(t, "import alias conflicts with declaration")
+        if layout_state[prior] == 1u8 && (category == 6 || category == 14):
+            layout_state[prior] = 0u8
+            lex.reference(ids[prior], t, prior)
+            ids[prior] = t
+            kinds[prior] = category as u8
+            if exported:
+                visible[prior] = 1u8
+                explicit_public[unit] = 1
+            lex.declaration(t, category)
+            return prior
+        return lex.error(t, "duplicate declaration")
+    let id = fresh(unit, t, category, exported)
+    lex.declaration(t, category)
+    table[h] = id
+    return id
+
+pub func exported(id: Int) -> Bool:
+    return visible[id] != 0
+
+pub func accessible(id: Int) -> Bool:
+    return exported(id) || kind(id) != SELECTED && explicit_public[owners[id]] == 0
+
+pub func fresh(unit: Int, t: Int, category: Int, public0: Bool) -> Int
+uses io:
+    globals += 1
+    if globals >= 65504:
+        return lex.error(t, "symbol limit reached")
+    let id = globals
+    ids[id] = t
+    owners[id] = unit
+    kinds[id] = category as u8
+    if public0:
+        visible[id] = 1u8
+        explicit_public[unit] = 1
+    return id
+
+pub func derive(source: Int, category: Int) -> Int
+uses io:
+    globals += 1
+    if globals >= 65504:
+        return lex.error(ids[source], "specialization limit reached")
+    let id = globals
+    ids[id] = ids[source]
+    owners[id] = owners[source]
+    kinds[id] = category as u8
+    visible[id] = visible[source]
+    actions[id] = actions[source]
+    returns_view[id] = returns_view[source]
+    margins[id] = margins[source]
+    suspension[id] = suspension[source]
+    budgets[id] = budgets[source]
+    guarantees[id] = guarantees[source]
+    alignments[id] = alignments[source]
+    bodies[id] = bodies[source]
+    return id
+
+pub func type_parameter(ty: Int) -> Bool:
+    return ty < 0 && ty > SELF_TYPE
+
+pub func open_type(ty: Int) -> Bool:
+    return type_parameter(ty) || ty == SELF_TYPE || ty < ASSOCIATED_TYPE
+
+pub func arity(id: Int) -> Int:
+    return formal_counts[id] as Int
+
+pub func formal_start(id: Int) -> Int:
+    if formal_starts[id] < 0:
+        return -formal_starts[id]
+    return formal_starts[id]
+
+// An extension's receiver parameters are in scope inside the method,
+// but are not part of a protocol requirement's own generic parameter list.
+pub func method_arity(id: Int) -> Int:
+    if formal_starts[id] < 0:
+        return 0
+    return arity(id)
+
+pub func template(id: Int, start: Int, count0: Int) -> Int:
+    formal_starts[id] = start
+    formal_counts[id] = count0 as u16
+    if kinds[id] == 6:
+        kinds[id] = 9u8
+    else if kinds[id] == 14:
+        kinds[id] = ENUM_TEMPLATE as u8
+    else:
+        kinds[id] = 7u8
+    return id
+
+pub func variable(id: Int, ty: Int, length: Int) -> Int
+uses io:
+    types[id] = ty
+    if kinds[id] == 1:
+        return bind(id, length)
+    if kinds[id] == 19:
+        types[id] = collection(ty)
+        lengths[id] = length
+        return length
+    let base = space
+    if length > 0:
+        if record(ty) && kinds[ty - 32] == 6 && lengths[ty - 32] >= 2:
+            kinds[id] = ROWS as u8
+            bodies[id] = ty
+            types[id] = ROW_TYPE + id
+            lengths[id] = length
+            return id
+        if (ty < 1 || ty > 8 || ty == 3) && !future(ty) && !widths.nominal(ty):
+            return lex.error(ids[id], "invalid fixed array")
+        types[id] = collection(ty)
+        lengths[id] = length
+        var width = stride(types[id])
+        if future(ty):
+            types[id] = ty + FUTURE_ARRAY
+            width = 4
+        if length > (134217728 - space - 16) / width:
+            return lex.error(ids[id], "static data exceeds 128 MiB")
+        space += length * width + 23 & -8
+    else if !record(ty):
+        space += 8
+    if space > 134217728:
+        return lex.error(ids[id], "static data exceeds 128 MiB")
+    return bind(id, base)
+
+// A global record owns inline storage, not a zero-initialized pointer.
+// Its fields may refer to types defined later in the module.
+pub func global_record(id: Int) -> Int
+uses io:
+    let words = returned(typ(id))
+    if words > (134217728 - space) / 8:
+        return lex.error(ids[id], "static data exceeds 128 MiB")
+    bind(id, space)
+    space += words * 8
+    return id
+
+pub func parameter(id: Int, t: Int, ty: Int) -> Int
+uses io:
+    let i = lengths[id]
+    if i >= 4095 || argcount >= 458752 || next_base + i >= 1048576:
+        return lex.error(t, "parameter limit reached")
+    // A nested callback or generic instantiation can interleave its own
+    // parameters with this signature. Move only the index, never a field's key.
+    if i == 0:
+        bases[id] = next_base
+    else if bases[id] + i != next_base:
+        let previous = bases[id]
+        bases[id] = next_base
+        var n: Int = 0
+        while n < i:
+            keys[next_base] = keys[previous + n]
+            next_base += 1
+            n += 1
+    let key = 65536 + argcount
+    argcount += 1
+    keys[next_base] = key
+    next_base += 1
+    arguments[key] = t
+    argtypes[key] = ty
+    lengths[id] = lengths[id] + 1
+    return i
+
+// A fixed array has a single element type and no individual field attributes.
+// Keep its logical arity without using one signature slot per element.
+pub func repeated(id: Int, t: Int, ty: Int, count: Int) -> Int
+uses io:
+    parameter(id, t, ty)
+    lengths[id] = count
+    return count
+
+pub func key(id: Int, i: Int) -> Int:
+    if fixed(id + 32):
+        return keys[bases[id]]
+    return keys[bases[id] + i]
+
+pub func mode(id: Int, i: Int) -> Int:
+    return modes[key(id, i)] as Int
+
+// A generic 'move T' copies plain numbers and booleans. An explicit
+// 'consume' always transfers the binding, including for scalar values.
+pub func concrete(mode0: Int, ty: Int) -> Int:
+    if mode0 != MOVE || ty < 0:
+        return mode0
+    if scalar(ty) && ty != 3:
+        return 0
+    return 3
+
+pub func pass(id: Int, i: Int, mode0: Int) -> Int:
+    let resolved = concrete(mode0, argtype(id, i))
+    modes[key(id, i)] = resolved as u8
+    return resolved
+
+pub func floating(ty: Int) -> Bool:
+    return ty == F32 || ty == F64
+
+pub func scalar(ty: Int) -> Bool:
+    return ty < 10 || ty == 15 || ty == I8 || ty == CHAR || floating(ty) || widths.nominal(ty)
+
+pub func integer(ty: Int) -> Bool:
+    return ty == 1 || ty == 15 || ty == I8 || ty >= 4 && ty <= 8 || widths.nominal(ty)
+
+pub func indirect(id: Int) -> Bool:
+    return access[id] == 2 && scalar(plain(types[id]))
+
+pub func inout_slice(id: Int) -> Bool:
+    return access[id] == 2 && slice(types[id])
+
+// A slice of records holds one pointer per element. Records with owned
+// fields need a separate release walk; plain records retain their layout.
+func owning_element(ty: Int, depth: Int) -> Bool:
+    if slice(ty) || ty == 3 || ty == 25 || callable(ty):
+        return true
+    if !record(ty) || depth > 32:
+        return false
+    var i = 0
+    while i < size(ty - 32):
+        if owning_element(argtype(ty - 32, i), depth + 1):
+            return true
+        i += 1
+    return false
+
+pub func managed_collection(ty: Int) -> Bool:
+    if fixed(ty):
+        let elem = argtype(ty - 32, 0)
+        return elem == 3 || slice(elem) || callable(elem)
+    if slice(ty) && record(item(ty)):
+        return owning_element(item(ty), 0)
+    return ty == 13 || nested_slice(ty)
+
+// A flat carrier owns one record backing and at most one packed directory.
+// Its layout identifies fields; only a fresh binding grants replacement.
+pub func carrier(ty: Int) -> Bool:
+    if !record(ty) || kind(ty - 32) != 6 || fixed(ty) || size(ty - 32) < 2:
+        return false
+    var records = false
+    var directory = false
+    var i = 0
+    while i < size(ty - 32):
+        let member = argtype(ty - 32, i)
+        if slice(member) && managed_collection(member):
+            if records:
+                return false
+            records = true
+        else if member == 11:
+            if directory:
+                return false
+            directory = true
+        else if !scalar(member) || member == 3:
+            return false
+        i += 1
+    return records
+
+pub func inout_binding(id: Int) -> Bool:
+    return access[id] == 2
+
+func moved(id: Int, t: Int) -> Int
+uses io:
+    let name = ids[id]
+    let sink = places.recipient(id)
+    if sink != 0 && sink <= live && types[65536 + sink] == types[id] && carrier(types[id]):
+        return lex.disjoint(t, ids[65536 + sink])
+    var p = dependents[id - 65536] as Int
+    var loan = false
+    while p != 0:
+        let source = 65536 + borrowed_slot[p] as Int
+        let token0 = borrowed_token[p]
+        let ty = types[source]
+        let collection0 = ty == 13 || nested_slice(ty)
+        if source > 65536 + live || ids[source] != token0:
+            if collection0:
+                return lex.named_owner(t, token0, token0,
+                    "use after move: collection element borrow cannot leave the scope of '", "'")
+        else if collection0 && record(types[id]):
+            return lex.named_owner(t, name, name, "use after move: '",
+                "' borrows a collection element")
+        else if collection0 || record(ty) && carries_view(ty, 0):
+            loan = true
+        p = next_loan[p] as Int
+    if loan && !places.consumed(id - 65536):
+        return lex.disjoint(t, name)
+    return lex.named_owner(t, name, name, "use after move: cannot use consumed value '", "'")
+
+pub func require_live(id: Int, t: Int) -> Int
+uses io:
+    if id > 65536 + live:
+        return lex.ownership(t, "use after move")
+    if id > 65536:
+        if places.read(id - 65536, t) == 0:
+            return moved(id, t)
+        if id <= 65536 + size(active) && access[id] != 3 && nested_slice(types[id]):
+            var arg = 65537
+            while arg <= 65536 + size(active):
+                if arg != id && types[id] == types[arg] && places.incomplete(arg - 65536):
+                    return lex.ownership(t, "cannot observe a potentially aliased empty slot")
+                arg += 1
+    return id
+
+pub func suspend(id: Int, t: Int) -> Int
+uses io:
+    return places.suspend(id - 65536, t)
+
+pub func consume_field(id: Int, t: Int) -> Int
+uses io:
+    if id <= 65536 || access[id] == 1 || access[id] == 2:
+        return lex.ownership(t, "cannot move borrowed or global storage")
+    places.consume(id - 65536, t, t)
+    return id
+
+pub func consume(id: Int, t: Int) -> Int
+uses io:
+    consume_field(id, t)
+    return revoke_views(id, t)
+
+// A move or replacement invalidates every outstanding view of the old
+// payload. A view whose last use preceded the mutation remains legal.
+pub func revoke_views(id: Int, t: Int) -> Int
+uses io:
+    if loans != 0 && (types[id] == 3 || !scalar(plain(types[id]))):
+        var i = dependent(id, 0)
+        while i != 0:
+            places.consume(i, 0, t)
+            i = dependent(id, i)
+    return id
+
+func add_loan(slot0: Int, owner0: Int) -> Int
+uses io:
+    if slot0 == owner0:
+        return slot0
+    var p = dependents[slot0] as Int
+    while p != 0:
+        if borrowed_slot[p] as Int == owner0 && borrowed_token[p] == ids[65536 + owner0]:
+            return slot0
+        p = next_loan[p] as Int
+    if loans == 16383:
+        return lex.error(ids[65536 + slot0], "view dependency limit")
+    loans += 1
+    places.lent(owner0, ids[65536 + slot0])
+    next_loan[loans] = dependents[slot0]
+    borrowed_slot[loans] = owner0 as u16
+    borrowed_token[loans] = ids[65536 + owner0]
+    dependents[slot0] = loans as u16
+    return slot0
+
+pub func aliases_storage(id: Int) -> Bool:
+    return id > 65536 && dependents[id - 65536] != 0
+
+pub func derived(id: Int, source: Int) -> Bool:
+    if id == source:
+        return true
+    if id <= 65536 || source <= 65536:
+        return false
+    var p = dependents[id - 65536] as Int
+    while p != 0:
+        if borrowed_slot[p] as Int == source - 65536 && borrowed_token[p] == ids[source]:
+            return true
+        p = next_loan[p] as Int
+    return false
+
+pub func aliased(id: Int) -> Bool:
+    return dependent(id, 0) != 0
+
+pub func dependent(id: Int, after: Int) -> Int:
+    if id <= 65536 || loans == 0:
+        return 0
+    var i = after + 1
+    while i <= live:
+        if 65536 + i != id && derived(65536 + i, id) && !places.gone(i):
+            return i
+        i += 1
+    return 0
+
+pub func depend(id: Int, source: Int) -> Int
+uses io:
+    if id == source || source <= 65536 || source > live + 65536:
+        return id
+    if places.gone(source - 65536):
+        return id
+    let dest = id - 65536
+    let owner0 = source - 65536
+    add_loan(dest, owner0)
+    var p = dependents[owner0] as Int
+    while p != 0:
+        let original = borrowed_slot[p] as Int
+        if borrowed_token[p] == ids[65536 + original]:
+            add_loan(dest, original)
+        p = next_loan[p] as Int
+    return id
+
+pub func argtype(id: Int, i: Int) -> Int:
+    return argtypes[key(id, i)]
+
+pub func argname(id: Int, i: Int) -> Int:
+    return arguments[key(id, i)]
+
+pub func field_index(id: Int, t: Int) -> Int:
+    if kind(id) == OPAQUE:
+        return -1
+    if vector(id + 32):
+        if lex.eq(t, "x"):
+            return 0
+        if lex.eq(t, "y") && lengths[id] >= 2:
+            return 1
+        if lex.eq(t, "z") && lengths[id] >= 3:
+            return 2
+        if lex.eq(t, "w") && lengths[id] >= 4:
+            return 3
+        return -1
+    if fixed(id + 32):
+        return -1
+    var i: Int = 0
+    while i < lengths[id]:
+        if lex.name(argname(id, i)) == lex.name(t):
+            return i
+        i += 1
+    return -1
+
+pub func editor(unit: Int) -> Int:
+    editor_module = unit
+    return unit
+
+pub func editor_private(id: Int) -> Bool:
+    return editor_module != 0 && owners[id] == editor_module && !exported(id)
+
+pub func affine_editor(ty: Int) -> Bool:
+    if editor_module == 0 || !record(ty) || owners[ty - 32] != editor_module:
+        return false
+    let name = ids[ty - 32]
+    if !exported(ty - 32):
+        return lex.eq(name, "Document") || lex.eq(name, "LayoutRequest") ||
+            lex.eq(name, "InputEvent") || lex.eq(name, "Gesture")
+    return lex.eq(name, "TextOpenResult") || lex.eq(name, "TextLayoutStartResult") ||
+        lex.eq(name, "TextLayoutPollResult")
+
+pub func field(id: Int, t: Int) -> Int
+uses io:
+    if vector(id + 32):
+        let lane = field_index(id, t)
+        if lane < 0:
+            return lex.error(t, "invalid vector lane")
+        return lane
+    if editor_private(id) && owners[active] != editor_module:
+        return lex.ownership(t, "opaque Surface Text owner")
+    if kind(id) == 17:
+        return lex.error(t, "thread handle is opaque")
+    if kind(id) == OPAQUE:
+        return lex.error(t, "actor and task handles are opaque")
+    if kind(id) == TUPLE:
+        let index = lex.number(t)
+        let first = lex.begin(t)
+        if index >= size(id) || lex.end(t) > first + 1 && host.byte_at(first) == 48:
+            return lex.error(t, "invalid tuple index")
+        var pos = first
+        while pos < lex.end(t):
+            let digit = host.byte_at(pos)
+            if digit < 48 || digit > 57:
+                return lex.error(t, "invalid tuple index")
+            pos += 1
+        return index
+    let i = field_index(id, t)
+    if i >= 0:
+        return lex.reference(t, argname(id, i), i)
+    return lex.error(t, "unknown field")
+
+pub func signature(id: Int, ty: Int, mask: Int, first: Int) -> Int
+uses io:
+    types[id] = ty
+    actions[id] = mask
+    bodies[id] = first
+    if owners[id] == 1 && lex.eq(ids[id], "main") && table[bucket(1, ids[id])] == id:
+        if kinds[id] != 3 || ty != 1 || lengths[id] != 0:
+            return lex.syntax(ids[id], "expected main() -> Int")
+        root = id
+    return id
+
+pub func origin(id: Int) -> Int:
+    if id <= 65536:
+        return 0
+    return region_masks[id - 65536]
+
+pub func attach(id: Int, mask: Int) -> Int:
+    region_masks[id - 65536] = mask
+    return id
+
+pub func direct_only(id: Int) -> Bool:
+    return id > 65536 && direct[id - 65536] != 0u8
+
+pub func borrow_result(id: Int) -> Int:
+    returns_view[id] = 1u8
+    return id
+
+pub func borrowed_result(id: Int) -> Bool:
+    return returns_view[id] != 0u8
+
+// Borrowing the backing does not extend the life of a callee's local
+// descriptor. Give its length and data pointer a home in the caller.
+pub func view_result(id: Int) -> Bool:
+    // TOBJ consumers share the producer's fixed one-word wire ABI,
+    // including indirect calls whose target can come from either side.
+    return borrowed_result(id) && slice(typ(id)) && kind(id) != 18 && kind(id) != C_CALLBACK &&
+        host.managed_memory() && host.external_files() == 0
+
+pub func parameter_base(id: Int) -> Int:
+    var base = size(id) + 1
+    if record(typ(id)) || view_result(id):
+        base += 1
+    if island_result(id):
+        base += 1
+    return base
+
+pub func view(id: Int) -> Int:
+    if id <= 65536:
+        return 0
+    return view_state[id - 65536]
+
+pub func set_view(id: Int, state: Int) -> Int:
+    view_state[id - 65536] = state
+    return id
+
+pub func source_flags(id: Int) -> Int:
+    if id <= 65536:
+        return 0
+    return provenance[id - 65536] as Int
+
+pub func track_source(id: Int, state: Int) -> Int:
+    provenance[id - 65536] = (source_flags(id) | state) as u16
+    return id
+
+pub func producer(id: Int) -> Int:
+    if id <= 65536:
+        return 0
+    return producers[id - 65536]
+
+pub func track_producer(id: Int, origin0: Int) -> Int
+uses io:
+    producers[id - 65536] = environments.join(producer(id), origin0)
+    return id
+
+pub func restrict(id: Int) -> Int:
+    direct[id - 65536] = 1u8
+    return id
+
+pub func reference_slot(id: Int) -> Int:
+    access[id] = 2
+    return id
+
+pub func slot(t: Int, ty: Int, mutable: Bool, at: Int) -> Int
+uses io:
+    if has_roots && owners[active] == 1 && ordinal(table[bucket(1, t)]) != 0:
+        return lex.ownership(t, "binding shadows process-root storage")
+    live += 1
+    if live >= 4096:
+        return lex.error(t, "local symbol limit")
+    let id = 65536 + live
+    places.declare(live, t)
+    attach(id, 0)
+    direct[live] = 0u8
+    view_state[live] = 0
+    provenance[live] = 0u16
+    callback_targets[live] = 0
+    producers[live] = 0
+    dependents[live] = 0u16
+    access[id] = 0
+    ids[id] = t
+    types[id] = ty
+    owners[id] = owners[active]
+    kinds[id] = 4u8
+    if mutable:
+        kinds[id] = 5u8
+    lex.declaration(t, kind(id))
+    if at == 0:
+        frame += 8
+        values[id] = -frame
+    else:
+        values[id] = at
+    return id
+
+pub func local_constant(t: Int, ty: Int, n: Int) -> Int
+uses io:
+    let id = slot(t, ty, false, 1)
+    kinds[id] = 1u8
+    bind(id, n)
+    return id
+
+pub func reserve(bytes: Int) -> Int
+uses io:
+    if bytes < 0 || bytes > 1048576 - frame:
+        return lex.error(ids[active], "stack arena limit")
+    frame += bytes + 7 & -8
+    return -frame
+
+// Alternatives sharing a payload column need just one caller-owned header.
+// Saturate above the frame limit, including during a recursive lookup.
+pub func island_fields(ty: Int) -> Int:
+    if ty == 25:
+        return 1
+    if !record(ty):
+        return 0
+    let id = ty - 32
+    if island_shapes[id] == 0:
+        island_shapes[id] = 32770u16
+        var fields = 0
+        var i = 0
+        while i < size(id):
+            fields += island_fields(argtype(id, i))
+            if fields > 32768:
+                return 32769
+            i += 1
+        island_shapes[id] = (fields + 1) as u16
+    return island_shapes[id] as Int - 1
+
+// A throwing call gets the same hidden destination plus its usual
+// aggregate result pointer. Errors cannot claim the success header.
+pub func result_headers(id: Int) -> Int:
+    var ty = types[id]
+    if record(ty) && kind(ty - 32) == OUTCOME:
+        ty = argtype(ty - 32, 1)
+    return island_fields(ty)
+
+pub func island_result(id: Int) -> Bool:
+    return result_headers(id) != 0
+
+pub func island_header(t: Int) -> Int
+uses io:
+    if headers == 65535:
+        return lex.error(t, "too many island headers")
+    headers += 1
+    let slot0 = reserve(32)
+    header_slots[headers] = slot0
+    link_header[headers] = island_headers[active]
+    island_headers[active] = headers
+    return slot0
+
+pub func first_header(id: Int) -> Int:
+    return island_headers[id]
+
+pub func next_header(index: Int) -> Int:
+    return link_header[index]
+
+pub func header_offset(index: Int) -> Int:
+    return header_slots[index]
+
+pub func enter(id: Int) -> Int
+uses io:
+    local_epoch += 1
+    live = 0
+    loans = 0
+    places.enter()
+    frame = 0
+    active = id
+    let base = parameter_base(id)
+    var i: Int = 0
+    while i < lengths[id]:
+        let k = key(id, i)
+        let offset = (base - i) * 8
+        let local = slot(arguments[k], argtypes[k], modes[k] == 2, offset)
+        access[local] = modes[k] as Int
+        i += 1
+    return lex.seek(bodies[id])
+
+pub func int32_like(ty: Int) -> Bool:
+    return ty == 1 || ty == 4 || ty == 7 || widths.c_integer(ty)
+
+pub func compatible(t: Int, expected: Int, actual: Int) -> Int
+uses io:
+    if expected == 19 && actual > RAW_VIEW + 65536 && actual < RAW_VIEW + 69632:
+        return actual
+    if expected == 19 && pointer(actual) && actual & 1 != 0 && pointed(actual) != 0:
+        return actual
+    if pointer(expected) && expected & 1 == 0 && actual == expected + 1:
+        return actual
+    if callable(expected) && callable(actual):
+        let a = expected - 65568
+        let b = actual - 65568
+        if (kind(a) == C_CALLBACK) == (kind(b) == C_CALLBACK) && same_signature(a, b):
+            return actual
+        if size(a) == size(b):
+            var i: Int = 0
+            while i < size(a):
+                if mode(a, i) != mode(b, i):
+                    return lex.ownership(t, "function signature mismatch: parameter ownership")
+                i += 1
+            if returns_view[a] != returns_view[b]:
+                return lex.lifetime(t, "function signature mismatch: borrowed return")
+            if same_abi(a, b) && effect(a) & effect(b) != effect(b):
+                return lex.effects(t, "function signature mismatch: incompatible effects")
+        return lex.error(t, "function signature mismatch")
+    if expected == 19 && callable(actual):
+        return lex.lifetime(t, "type mismatch: a function value cannot escape as a raw pointer")
+    if expected == widths.REF && actual == 1:
+        return lex.error(t, "type mismatch: expected 'ref', got 'i32'")
+    if plain(expected) == plain(actual):
+        return actual
+    if int32_like(expected) && int32_like(actual):
+        return expected
+    return lex.error(t, "type mismatch")
+
+pub func require(t: Int, mask: Int) -> Int
+uses io:
+    if actions[active] & mask != mask:
+        if analysis.active() && mask == 1 && budgets[active] == 0:
+            let name = ids[active]
+            let colon = bodies[active] - 1
+            if colon > name && lex.eq(colon, ":"):
+                let insert = lex.begin(colon)
+                analysis.missing_io(lex.begin(name), lex.end(name), insert, actions[active] != 0)
+        return lex.effects(t, "missing uses effect")
+    return mask

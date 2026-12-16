@@ -1,0 +1,40 @@
+module actor_owner
+
+func leaf() -> Int
+uses actors:
+    return core.recv()
+
+func parent() -> Int
+uses actors:
+    let watching = core.actor_monitor(core.self())
+    let child = core.spawn("leaf")
+    unsafe:
+        let id = core.actor_ref_slot(child)
+        if core.send(core.sender(), id) != id:
+            return 11
+    return 0
+
+func replacement() -> Int
+uses actors:
+    unsafe:
+        let child = core.actor_ref_local(core.recv(), 0x10000000)
+        if core.actor_stop(child, 5) != -1:
+            return 12
+    return 0
+
+func main() -> Int
+uses actors, runtime:
+    let first = core.spawn("parent")
+    let id = core.recv()
+    if core.actor_wait(first).reason != 0:
+        return 1
+    let second = core.spawn("replacement")
+    if first == second || core.send(first, 10) != -3:
+        return 2
+    if core.send(second, id) != id || core.actor_wait(second).reason != 0:
+        return 3
+    unsafe:
+        let child = core.actor_ref_local(id, 0x10000000)
+        if core.send(child, 42) != 42 || core.actor_wait(child).reason != 42:
+            return 4
+    return 0

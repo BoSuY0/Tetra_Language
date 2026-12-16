@@ -1,0 +1,192 @@
+module codegen.i386_linux
+
+import codegen.i386_ops as ops
+import codegen.x86_path as path_check
+import ir.code as ir
+import link.image as bin
+import runtime.host as host
+
+const REGS: [6]i32 = [3, 1, 2, 6, 7, 5]
+
+pub func syscall(n: Int) -> Int:
+    ops.move(0, n)
+    return bin.pair(0xcd, 0x80)
+
+pub func exit() -> Int:
+    bin.pair(0x89, 0xc3)
+    syscall(252)
+    return bin.pair(0xf, 0xb)
+
+func fiber_number(n: Int) -> Int
+uses io:
+    if n == 0 || n == 1:
+        return n + 3
+    if n == 3:
+        return 6
+    if n == 8:
+        return 19
+    if n == 319:
+        return 356
+    if n == 7:
+        return 168
+    if n == 9:
+        // The scheduler only maps anonymous pages, with file offset zero.
+        return 192
+    if n == 10:
+        return 125
+    if n == 11:
+        return 91
+    if n == 55:
+        return 365
+    if n == 72:
+        return 55
+    if n == 107:
+        return 201
+    if n == 110:
+        return 64
+    if n == 231:
+        return 252
+    return host.fail("unsupported Linux i386 system call")
+
+func system(number: Int, count: Int) -> Int
+uses io:
+    if number < 0 || count > 6:
+        return host.fail("x64 syscall assembly is not available on i386")
+    bin.byte0(0x55)
+    var i: Int = 0
+    while i < count:
+        bin.triple(0x8b, 0x44 + REGS[i] * 8, 0x24)
+        bin.byte0(4 + (count - 1 - i) * 8)
+        i += 1
+    syscall(fiber_number(number))
+    bin.byte0(0x5d)
+    ops.adjust(count * 8)
+    // Extend only -4095..-1 as errors. Valid mappings can be above 2 GiB.
+    bin.byte0(0x3d)
+    bin.word(-4095)
+    bin.pair(0x19, 0xd2)
+    bin.pair(0xf7, 0xd2)
+    return ops.push()
+
+pub func switch_context(external: Bool) -> Int:
+    ops.take(1)
+    ops.take(2)
+    if !external:
+        bin.byte0(0x55)
+    let base = ops.anchor()
+    let resume = bin.word(0)
+    bin.byte0(0x50)
+    if external:
+        bin.triple(0x53, 0x55, 0x56)
+        bin.byte0(0x57)
+    bin.pair(0x89, 0x22)
+    bin.pair(0x8b, 0x21)
+    if external:
+        bin.triple(0x5f, 0x5e, 0x5d)
+        bin.byte0(0x5b)
+    bin.byte0(0xc3)
+    bin.patch(resume, bin.pos() - base)
+    if !external:
+        bin.byte0(0x5d)
+    return ops.zero()
+
+func test_selector(fail: Int) -> Int:
+    ops.adjust(-8)
+    bin.pair(0x31, 0xdb)
+    bin.pair(0x89, 0xe1)
+    ops.move(2, 8)
+    syscall(3)
+    bin.triple(0x83, 0xf8, 8)
+    ops.guard(0x85, fail)
+    bin.byte0(0x58)
+    bin.byte0(0x59)
+    return ops.word(0)
+
+func exists() -> Int:
+    ops.take(6)
+    let invalid = path_check.prepare(false)
+    ops.adjust(-4096)
+    bin.pair(0x89, 0xe7)
+    bin.pair(0xf3, 0xa4)
+    bin.triple(0xc6, 7, 0)
+    bin.pair(0x89, 0xe3)
+    syscall(33)
+    ops.adjust(4096)
+    bin.pair(0x85, 0xc0)
+    bin.triple(0xf, 0x94, 0xc0)
+    ops.bind(invalid)
+    return ops.narrow(4)
+
+func now(fail: Int) -> Int:
+    ops.adjust(-8)
+    ops.move(3, 1)
+    bin.pair(0x89, 0xe1)
+    syscall(265)
+    bin.pair(0x85, 0xc0)
+    ops.guard(0x88, fail)
+    bin.pair(0x5e, 0x58)
+    bin.pair(0x69, 0xf6)
+    bin.word(1000)
+    bin.pair(0x31, 0xd2)
+    ops.move(1, 1000000)
+    bin.pair(0xf7, 0xf1)
+    return bin.pair(1, 0xf0)
+
+func wait_fd(fail: Int) -> Int:
+    ops.take(0)
+    bin.triple(0x83, 0xf8, 1)
+    ops.guard(0x85, fail)
+    ops.take(0)
+    ops.take(1)
+    ops.take(2)
+    bin.triple(0xf, 0xb7, 0xc9)
+    bin.triple(0x50, 0x51, 0x52)
+    let retry = bin.pos()
+    now(fail)
+    bin.triple(0x8b, 0x54, 0x24)
+    bin.byte0(8)
+    bin.pair(0x29, 0xc2)
+    let expired = ops.branch(0x8e)
+    bin.pair(0x89, 0xe3)
+    ops.move(1, 1)
+    syscall(168)
+    bin.triple(0x83, 0xf8, -4)
+    ops.guard(0x84, retry)
+    bin.pair(0x85, 0xc0)
+    let failed = ops.branch(0x88)
+    let timeout = ops.branch(0x84)
+    bin.triple(0xf, 0xb7, 0x44)
+    bin.pair(0x24, 6)
+    let ready = ops.jump()
+    ops.bind(expired)
+    ops.bind(timeout)
+    ops.move(0, -110)
+    ops.bind(ready)
+    ops.bind(failed)
+    ops.adjust(12)
+    return ops.narrow(1)
+
+pub func generate(tag: Int, a: Int, b: Int, trap: Int) -> Int
+uses io:
+    if tag == ir.SYSTEM:
+        return system(a, b)
+    if ir.output(tag):
+        ops.take(1)
+        bin.triple(0x8b, 0x51, -8)
+        if tag == ir.SLICE_OUTPUT:
+            bin.pair(0x8b, 0x09)
+        ops.move(3, 1)
+        syscall(4)
+        return ops.narrow(1)
+    if tag == ir.RUN_TEST:
+        return test_selector(trap)
+    if tag == ir.EXISTS:
+        return exists()
+    if tag == ir.NOW:
+        now(trap)
+        ops.take(1)
+        bin.pair(1, 0xc8)
+        return ops.narrow(1)
+    if tag == ir.WAIT_FD:
+        return wait_fd(trap)
+    return host.fail("unsupported i386 Linux operation")

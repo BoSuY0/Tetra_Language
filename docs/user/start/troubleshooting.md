@@ -72,7 +72,7 @@ Typical diagnostic:
 planned feature
 ```
 
-Fix: confirm the feature status in `compiler/driver/compiler_facade.go` and
+Fix: confirm the feature status with `./tetra features` and
 `docs/spec/core/current_supported_surface.md`. Features listed as `experimental`, `planned`, or
 `post-v1` need a promotion checklist before being treated as current support.
 
@@ -118,8 +118,7 @@ Command:
 
 ```sh
 ./tetra project sync --check .
-./tetra project sync .
-go run ./tools/cmd/repo validate-eco-lock --lock Tetra.lock
+./tetra project deps check .
 ```
 
 Typical diagnostic:
@@ -128,25 +127,16 @@ Typical diagnostic:
 graph_sha256 mismatch
 ```
 
-Fix: run `tetra project sync .` from the project root to refresh `Tetra.lock` and any generated
-local dependency artifacts in the same branch state, then rerun the validator. If the mismatch came
-from a dependency permission or target change, review the capsule graph before accepting the new
-lock. For explicit capsule graph work, the lower-level
-`tetra eco verify --lock Tetra.lock Capsule.t4` path is still available.
+Fix: first review changes to dependency permissions and targets. To accept them, run
+`tetra project sync .` from the project root. This updates `Tetra.lock` and local dependency
+artifacts. Run `tetra project sync --check .` again. Neither step requires Go.
 
 ## Example Index Mismatch
 
-Command:
+Compare the native smoke list with `docs/user/reference/examples_index.md`:
 
 ```sh
-go run ./tools/cmd/validate-example-index --smoke-list reports/smoke-list-linux-x64.json --index \
-  docs/user/reference/examples_index.md
-```
-
-Typical diagnostic:
-
-```text
-example index missing examples/...
+./tetra smoke --list --target linux-x64 --format=json
 ```
 
 Fix: add or correct the row in `docs/user/reference/examples_index.md` so the example path, target
@@ -154,7 +144,7 @@ group, and expected behavior match the smoke-list case or documented exclusion.
 
 ## Smoke List Coverage Gap
 
-Command:
+Optional Go release validator:
 
 ```sh
 go run ./tools/cmd/repo validate-smoke-list --report reports/smoke-list-linux-x64.json --examples-root \
@@ -172,7 +162,7 @@ reason. Keep paths portable (`examples/...`, forward slashes, no absolute paths)
 
 ## Test Report Shape Mismatch
 
-Command:
+Optional Go release validator:
 
 ```sh
 go run ./tools/cmd/repo validate-test-report --report reports/examples-test-report.json

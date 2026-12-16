@@ -1,0 +1,209 @@
+// Explain decisions made for this executable. No benchmark corpus or static
+// ranking is substituted for actual assignments, copies or storage decisions.
+module driver.explain_report
+
+import driver.allocation_report as allocation
+import driver.bounds_report as bounds
+import driver.layout_report as layout
+import driver.memory_sites as sites
+import driver.report_file as out
+import driver.ram_reports as ram
+import driver.routines as routines
+import driver.spelling as str
+import driver.structured as doc
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import ir.allocator as allocator
+import ir.code as ir
+import link.image as bin
+import link.json as json
+import opt.linear as linear
+import runtime.host as host
+import runtime.targets as targets
+import sema.symbols as sym
+
+func feature_set(key: borrow String) -> Int:
+    json.key(key)
+    json.array()
+    if allocator.enabled():
+        out.item("heap_runtime")
+    if catalog.actor_unit() != 0:
+        out.item("actor_runtime")
+    if host.parallel_actors() && catalog.actor_unit() != 0:
+        out.item("actor_workers")
+    if catalog.headless() != 0:
+        out.item("surface_runtime")
+    if host.training():
+        out.item("profile_counters")
+    return json.close()
+
+func backend() -> Int
+uses io:
+    out.envelope(2, "backend")
+    json.field("backend", targets.cpu(host.target_id()))
+    if host.optimize() && !host.debug() && targets.x64(host.target_id()) && !host.kernel():
+        json.field("mode", "stack-ir-linear-scan")
+    else:
+        json.field("mode", "stack-ir")
+    json.key("functions")
+    json.array()
+    var n = 0
+    var i = 0
+    while i < routines.count():
+        let head = routines.head(i)
+        let id = ir.aux(head)
+        json.item()
+        json.object()
+        doc.property("function", routines.name(id))
+        if linear.colored(id) > 0:
+            n += 1
+            json.field("backend_path", "register")
+            json.field("category", "register_path")
+        else:
+            json.field("backend_path", "stack")
+            json.field("category", "stack_fallback")
+        let start = bin.pos()
+        bin.raw("frame_bytes=")
+        bin.number(ir.arg(head))
+        bin.raw(" register_intervals=")
+        bin.number(linear.colored(id))
+        doc.property("detail", str.capture(start))
+        json.close()
+        out.flush()
+        i += 1
+    json.close()
+    json.key("summary")
+    json.object()
+    json.number("function_count", routines.count())
+    json.number("register_path", n)
+    json.number("stack_fallback", routines.count() - n)
+    json.field("runtime_feature_evidence_class", "lowered_ir_static_plan")
+    json.field("runtime_feature_evidence_method", "native_link_selection")
+    feature_set("runtime_features_linked")
+    json.close()
+    return out.close()
+
+func transfer(id: Int, site: Int) -> Int
+uses io:
+    let target = ir.arg(site)
+    if sym.owner(target) != catalog.actor_unit():
+        return 0
+    let t = sym.token(target)
+    var bytes = 4
+    if lex.eq(t, "send_typed"):
+        // send_typed receives eight payload words. Active words depend
+        // on the selected variant, so report the static ABI upper bound.
+        bytes = 64
+    else if !lex.eq(t, "send") && !lex.eq(t, "send_msg"):
+        return 0
+    json.item()
+    json.object()
+    doc.property("function", routines.name(id))
+    let mark = bin.pos()
+    bin.raw("op:")
+    bin.number(site)
+    doc.property("site", str.capture(mark))
+    doc.property("runtime_path", routines.name(target))
+    json.field("transfer_mode", "copy")
+    json.number("bytes_copied", bytes)
+    json.boolean("zero_copy", false)
+    json.field("claim_level", "static_payload_bound")
+    json.field("boundary_scope", "mailbox")
+    json.boolean("production_runtime_validated", false)
+    json.field("reason", "maximum inline payload per send; excludes referenced objects")
+    json.close()
+    out.flush()
+    return bytes
+
+func actors() -> Int
+uses io:
+    out.envelope(1, "actor_transfer")
+    json.key("sends")
+    json.array()
+    var count = 0
+    var total = 0
+    var k = 0
+    while k < routines.count() && catalog.actor_unit() != 0:
+        let head = routines.head(k)
+        let id = ir.aux(head)
+        if sym.owner(id) != catalog.actor_unit():
+            var i = head + 1
+            while i < routines.end(id):
+                if ir.op(i) == ir.CALL:
+                    let n = transfer(id, i)
+                    if n > 0:
+                        count += 1
+                        total += n
+                i += 1
+        k += 1
+    json.close()
+    json.key("totals")
+    json.object()
+    json.number("copy", count)
+    json.number("move", 0)
+    json.number("zero_copy_move", 0)
+    json.number("bytes_copied", total)
+    json.close()
+    return out.close()
+
+func blocker(code: borrow String, message: borrow String, site: Int) -> Int
+uses io:
+    json.item()
+    json.object()
+    json.field("code", code)
+    json.field("component", "memory")
+    json.field("message", message)
+    json.field("cost_class", "conservative_fallback")
+    doc.property("evidence", sites.key("allocsite", site))
+    json.field("next_step", "check the lifetime and the allocation plan before changing storage")
+    json.close()
+    return out.flush()
+
+func performance() -> Int
+uses io:
+    out.envelope(3, "perf")
+    out.list("claims", "Static cost evidence only; no speed claim is made.")
+    json.key("blockers")
+    json.array()
+    var i = 0
+    while i < sites.count():
+        if sites.heap(i):
+            blocker("allocation.heap", sites.reason(i), i)
+        if sites.copy(i):
+            blocker("allocation.copy", "preserving value semantics requires a copy", i)
+        if sites.grade(i) == 6:
+            blocker("allocation.external", "external memory costs are unknown", i)
+        i += 1
+    json.close()
+    return out.close()
+
+func explain() -> Int
+uses io:
+    bin.raw("target: ")
+    bin.raw(host.triple())
+    bin.byte0(10)
+    bounds.text()
+    let s = sites.summary(0, sites.count())
+    bin.raw("planned heap allocations: ")
+    bin.number(s.heap)
+    bin.raw("\nstatic copy sites: ")
+    bin.number(s.copies)
+    bin.raw("\n\n")
+    allocation.text()
+    bin.byte0(10)
+    ram.text()
+    return out.finish()
+
+pub func emit(check: Bool) -> Int
+uses io:
+    if out.open(".backend.json", check):
+        backend()
+    if out.open(".actor-transfer.json", check):
+        actors()
+    if out.open(".layout.json", check):
+        layout.emit()
+    if out.open(".perf.json", check):
+        performance()
+    if out.open(".explain.txt", check):
+        explain()
+    return 0

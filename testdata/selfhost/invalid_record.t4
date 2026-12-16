@@ -1,0 +1,9 @@
+module invalid_record
+
+struct Point:
+    x: Int
+    y: Int
+
+func main() -> Int:
+    let point = Point(y: 7, y: 8)
+    return point.x

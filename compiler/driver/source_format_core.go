@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -67,6 +68,27 @@ func (p *sourcePrinter) driverAttributes(indent int, d frontend.DriverAttributes
 			p.line(indent, "@"+attr.name)
 		}
 	}
+}
+
+func (p *sourcePrinter) shaderAttributes(indent int, attrs frontend.ShaderAttributes) {
+	if attrs.Stage != "" {
+		p.line(indent, "@shader("+attrs.Stage+")")
+	}
+	if w := attrs.WorkgroupSize; w != [3]uint32{} {
+		p.line(indent, fmt.Sprintf("@workgroup_size(%d, %d, %d)", w[0], w[1], w[2]))
+	}
+}
+
+func shaderParameterPrefix(attrs frontend.ShaderParamAttributes) string {
+	switch attrs.Kind {
+	case "location":
+		return fmt.Sprintf("@location(%d) ", attrs.Slot)
+	case "binding":
+		return fmt.Sprintf("@binding(%d, %d) ", attrs.Set, attrs.Slot)
+	case "builtin":
+		return "@builtin(" + attrs.Builtin + ") "
+	}
+	return ""
 }
 
 func formatRepresentation(repr string) string {

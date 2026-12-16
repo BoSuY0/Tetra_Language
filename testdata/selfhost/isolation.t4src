@@ -1,0 +1,16 @@
+module isolation
+
+var state: Int
+
+test "write":
+    state = 42
+    expect state == 42
+
+test "fresh":
+    expect state == 0
+
+test "mismatch":
+    expect state == 1
+
+test "last":
+    expect state == 0

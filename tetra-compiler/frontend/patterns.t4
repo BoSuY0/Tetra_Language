@@ -1,0 +1,388 @@
+// Match tests branch to the next alternative on failure. A successful
+// path reaches the guard and body with one common set of locals.
+module frontend.patterns
+
+import frontend.catalog as catalog
+import frontend.expression as expr
+import frontend.lexer as lex
+import ir.code as ir
+import ir.raw_owners as owners
+import ir.strings as strings
+import runtime.host as host
+import sema.generic as gen
+import sema.places as places
+import sema.raw as raw
+import sema.regions as regions
+import sema.resources as leases
+import sema.symbols as sym
+import sema.variants as variants
+import sema.views as views
+import sema.widths as widths
+
+// Nonnegative results are whole enum cases.
+pub const ANY: Int = -1
+const PARTIAL: Int = -2
+const NUMBER: Int = -3
+pub const YES: Int = -4
+pub const NO: Int = -5
+
+var failures: Int
+var branches: Int
+var retrying: Bool
+var boundary: Int
+var equality: Int
+var minimum: Int
+var maximum: Int
+var exclusive: Int
+var lows: [4096]Int
+var keys: [4096]Int
+var count: Int
+
+pub func mark() -> Int:
+    return count
+
+pub func leave(n: Int) -> Int:
+    count = n
+    return n
+
+// Only simple, unguarded tags and integer literals have duplicate keys.
+// Ranges and OR alternatives are ordered tests, and may overlap.
+pub func remember(base: Int, tag: Int, token: Int) -> Int
+uses io:
+    if tag < 0 && tag != NUMBER:
+        return tag
+    var low = tag
+    var high: Int = 0
+    var suffix: Int = 0
+    if tag == NUMBER:
+        low = lex.wide(token, 8)
+        high = lex.high_word()
+        suffix = lex.literal_suffix(token)
+    var i = base
+    while i < count:
+        if lows[i] == low:
+            if tag == NUMBER:
+                lex.wide(keys[i], 8)
+            if tag != NUMBER || lex.high_word() == high && lex.literal_suffix(keys[i]) == suffix:
+                return lex.error(token, "duplicate match pattern")
+        i += 1
+    if count >= 4096:
+        return lex.error(token, "too many match patterns")
+    lows[count] = low
+    keys[count] = token
+    count += 1
+    return tag
+
+// Failure jumps point to the next alternative. Independently keep
+// their lexical join, including guards and nested pattern tests.
+pub func controls() -> Int:
+    return branches
+
+pub func guard(target: Int) -> Int
+uses io:
+    branches = ir.emit(ir.FALSE, target, branches)
+    return branches
+
+pub func join(mark: Int) -> Int:
+    while branches != mark:
+        let site = branches
+        branches = ir.aux(site)
+        ir.controlled_by(site)
+    return mark
+
+func reject() -> Int
+uses io:
+    failures = guard(failures)
+    return failures
+
+pub func rejected() -> Int:
+    let first = failures
+    failures = 0
+    return first
+
+pub func patch(first: Int, stop: Int) -> Int:
+    var site = first
+    while site != stop:
+        let previous = ir.arg(site)
+        ir.patch(site, ir.pc())
+        site = previous
+    return stop
+
+pub func tuple(ty: Int) -> Bool:
+    return sym.record(ty) && sym.kind(ty - 32) == sym.TUPLE
+
+pub func scalar(ty: Int) -> Bool:
+    return sym.integer(ty) || ty == 2 || ty == 3 || sym.floating(ty) || ty == sym.CHAR
+
+// Rich alternatives can copy a binding to a shared slot only when it
+// carries neither a loan nor any ownership or destruction obligations.
+func plain(ty: Int, depth: Int) -> Bool
+uses io:
+    if !sym.record(ty):
+        return scalar(ty) && ty != 3
+    if depth > 32 || sym.affine_editor(ty) || raw.pending(ty) || gen.destructor(ty) != 0:
+        return false
+    let id = ty - 32
+    if sym.kind(id) != 6 && !tuple(ty) && !variants.tagged(ty):
+        return false
+    var i: Int = 0
+    while i < sym.size(id):
+        if !plain(sym.argtype(id, i), depth + 1):
+            return false
+        i += 1
+    return true
+
+func binding(t: Int) -> Bool:
+    if lex.kind(t) != 1 || lex.eq(t, "none") || lex.eq(t, "true") || lex.eq(t, "false"):
+        return false
+    return !lex.eq(t + 1, ".") && !lex.eq(t + 1, "<") && !lex.eq(t + 1, "(")
+
+func declare(name: Int, ty: Int) -> Int
+uses io:
+    if !retrying && !lex.eq(name, "_"):
+        sym.pattern_name(name, ty, boundary)
+    return sym.slot(name, ty, false, 0)
+
+pub func optional(id: Int, slot: Int, name: Int) -> Int
+uses io:
+    boundary = sym.depth()
+    return capture(id, slot, 1, name)
+
+func capture(id: Int, slot: Int, i: Int, name: Int) -> Int
+uses io:
+    let ty = sym.argtype(id, i)
+    let local = declare(name, ty)
+    if raw.pending(id + 32) && ty == raw.OWNER:
+        owners.capture(local, slot)
+    let prior = leases.value()
+    leases.project(prior, i, name)
+    leases.bind(local, ty)
+    regions.bind(local, ty)
+    leases.set(prior)
+    if sym.slice(ty) || ty == 3 || sym.callable(ty):
+        places.capture(local, slot, sym.offset(id, i))
+    views.bind(local, ty)
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.FIELD, sym.offset(id, i), sym.returned(ty))
+    return ir.emit(ir.SAVE, sym.value(local), 0)
+
+// Test the parent tag before loading a field: an inactive case may have
+// null storage. Keep the selected lease tree on each nested projection.
+func payload(id: Int, slot: Int, index: Int, rich: Bool) -> Bool
+uses io:
+    let t = lex.at()
+    let ty = sym.argtype(id, index)
+    if binding(t) && !lex.eq(t + 1, "|"):
+        if lex.accept("_"):
+            if sym.affine_editor(ty):
+                capture(id, slot, index, t)
+            return false
+        if rich && !plain(ty, 0):
+            return lex.ownership(t, "nested binding requires a plain value") != 0
+        capture(id, slot, index, lex.ident())
+        return true
+    let part = sym.reserve(8)
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.FIELD, sym.offset(id, index), sym.returned(ty))
+    ir.emit(ir.SAVE, part, 0)
+    let prior = leases.value()
+    leases.project(prior, index, t)
+    choice(part, ty, false)
+    leases.set(prior)
+    return false
+
+func variant(id: Int, slot: Int, top: Bool) -> Int
+uses io:
+    if sym.kind(id) != 15:
+        let t = lex.ident()
+        if lex.eq(lex.at(), "<") || lex.eq(t, "FutureResult") && sym.owner(id) == 0:
+            lex.seek(t)
+            sym.compatible(t, id + 32, catalog.type_id())
+        else if lex.eq(t, "raw") && sym.owner(id) == 0:
+            lex.need(".")
+            sym.compatible(t, id + 32, raw.resolve(lex.ident()))
+        else if lex.eq(t, "actor") && sym.owner(id) == catalog.actor_unit():
+            lex.need(".")
+            lex.need("status")
+        else if catalog.resolve(sym.owner(sym.current()), t) != 0:
+            let unit = catalog.resolve(sym.owner(sym.current()), t)
+            lex.need(".")
+            let member = lex.ident()
+            if sym.lookup_from(sym.owner(sym.current()), unit, member) != id:
+                return lex.error(member, "case belongs to another enum")
+        else if lex.name(t) != lex.name(sym.token(id)):
+            return lex.error(t, "case belongs to another enum")
+        lex.need(".")
+    let tag = variants.lookup(id, lex.case_name())
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.TAG, tag, 0)
+    reject()
+    let n = variants.size(id, tag)
+    var simple = true
+    if n > 0:
+        if sym.kind(id) != 15:
+            leases.select(tag, lex.at() - 1)
+        lex.need("(")
+        var i: Int = 1
+        while i <= n:
+            if i > 1:
+                lex.need(",")
+            if !payload(id, slot, variants.column(id, tag, i), !top):
+                simple = false
+            i += 1
+        lex.need(")")
+    if simple:
+        return tag
+    return PARTIAL
+
+// Reuse ordinary numeric parsing so the two halves of a wide literal,
+// negative endpoints, char escapes and float rounding survive lowering.
+func operand(slot: Int, ty: Int, contextual: Bool, bound: Bool) -> Int
+uses io:
+    let t = lex.at()
+    var last = t
+    if lex.eq(t, "-"):
+        last += 1
+    let kind = lex.kind(last)
+    if bound && kind != 2 && kind != 5:
+        return lex.syntax(t, "range bound must be an integer or character literal")
+    if kind == 1 && last == t:
+        while lex.eq(last + 1, ".") && lex.kind(last + 2) == 1:
+            last += 2
+    else if kind < 2 || kind > 5:
+        return lex.syntax(t, "expected a pattern literal")
+    var expected: Int = 0
+    if contextual || kind == 4 || lex.eq(t, "-"):
+        expected = ty
+    ir.emit(ir.LOCAL, slot, 0)
+    expr.callback_type(expected)
+    let actual = expr.parse(11)
+    if lex.at() != last + 1:
+        return lex.syntax(t, "invalid match operand")
+    sym.compatible(t, ty, actual)
+    if sym.int32_like(ty):
+        return 1
+    return ty
+
+func literal(slot: Int, ty: Int, rich: Bool) -> Int
+uses io:
+    if equality == 0:
+        equality = lex.span(host.append("=="), 2, 0)
+        minimum = lex.span(host.append(">="), 2, 0)
+        maximum = lex.span(host.append("<="), 2, 0)
+        exclusive = lex.span(host.append("<"), 1, 0)
+    let token = lex.at()
+    var next = token + 1
+    if lex.eq(token, "-"):
+        next += 1
+    let interval = lex.eq(next, "..=") || lex.eq(next, "..<")
+    if interval:
+        if ty != sym.CHAR && (!sym.integer(ty) || widths.c_integer(ty)):
+            return lex.error(token, "range pattern requires an integer or character")
+        let lane = operand(slot, ty, true, true)
+        ir.emit(ir.BINARY, minimum, lane)
+        reject()
+        var op = maximum
+        if lex.eq(lex.take(), "..<"):
+            op = exclusive
+        operand(slot, ty, true, true)
+        ir.emit(ir.BINARY, op, lane)
+        reject()
+        return PARTIAL
+    let kind = operand(slot, ty, rich || lex.eq(next, "|"), false)
+    if ty == 3:
+        strings.equal()
+    else:
+        ir.emit(ir.BINARY, equality, kind)
+    reject()
+    if lex.kind(token) == 2:
+        return NUMBER
+    if lex.eq(token, "true"):
+        return YES
+    if lex.eq(token, "false"):
+        return NO
+    return PARTIAL
+
+func atom(slot: Int, ty: Int, top: Bool) -> Int
+uses io:
+    if lex.accept("_"):
+        return ANY
+    let t = lex.at()
+    if (!top || retrying || lex.eq(t + 1, "|")) && binding(t):
+        if !plain(ty, 0):
+            return lex.ownership(t, "nested binding requires a plain value")
+        let local = declare(lex.ident(), ty)
+        ir.emit(ir.LOCAL, slot, 0)
+        ir.emit(ir.SAVE, sym.value(local), 0)
+        return PARTIAL
+    if variants.tagged(ty):
+        return variant(ty - 32, slot, top)
+    if tuple(ty):
+        lex.need("(")
+        var i: Int = 0
+        while i < sym.size(ty - 32):
+            if i != 0:
+                lex.need(",")
+            payload(ty - 32, slot, i, true)
+            i += 1
+        lex.need(")")
+        return PARTIAL
+    if scalar(ty):
+        return literal(slot, ty, !top || retrying)
+    return lex.syntax(t, "invalid match pattern")
+
+// The first path owns the body slots. Other paths may permute the
+// names. Check a bijection before copying, then remove their locals.
+func align(t: Int, base: Int, limit: Int) -> Int
+uses io:
+    if sym.depth() - limit != limit - base:
+        return lex.error(t, "OR alternatives must bind the same names and types")
+    var i = base + 1
+    while i <= limit:
+        let dest = 65536 + i
+        var j = limit + 1
+        while j <= sym.depth() && lex.name(sym.token(65536 + j)) != lex.name(sym.token(dest)):
+            j += 1
+        let src = 65536 + j
+        if j > sym.depth() || sym.typ(dest) != sym.typ(src):
+            return lex.error(t, "OR alternatives must bind the same names and types")
+        if !plain(sym.typ(src), 0):
+            return lex.ownership(t, "OR binding requires a plain value")
+        ir.emit(ir.LOCAL, sym.value(src), 0)
+        ir.emit(ir.SAVE, sym.value(dest), 0)
+        i += 1
+    return sym.scope(limit)
+
+pub func choice(slot: Int, ty: Int, top: Bool) -> Int
+uses io:
+    let base = sym.depth()
+    if top:
+        boundary = base
+    let stop = failures
+    let source = leases.value()
+    let outer = retrying
+    var limit = base
+    var done: Int = 0
+    var tag = ANY
+    while true:
+        let t = lex.at()
+        tag = atom(slot, ty, top)
+        if done != 0:
+            align(t, base, limit)
+        leases.set(source)
+        if !lex.accept("|"):
+            break
+        if top && done == 0 && tag == ANY:
+            return lex.syntax(t, "match default must be last")
+        if sym.affine_editor(ty) || raw.pending(ty):
+            return lex.ownership(t, "OR pattern cannot move an owner")
+        if done == 0:
+            limit = sym.depth()
+        done = ir.emit(ir.JUMP, done, 0)
+        failures = patch(failures, stop)
+        retrying = true
+    if done != 0:
+        patch(done, 0)
+        tag = PARTIAL
+    retrying = outer
+    return tag

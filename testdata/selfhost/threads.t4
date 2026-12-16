@@ -1,0 +1,22 @@
+module threads
+
+import lib.sys.linux as linux
+
+func worker(add: Int) -> Int
+uses io, mem:
+    unsafe:
+        return linux.syscall0(186u64) as Int + add
+
+func main() -> Int
+uses alloc, io, mem, tasks:
+    let owner = worker(0)
+    let scope = core.task_scope_open(-1)
+    let first = core.start_thread(scope, worker(1))
+    let second = core.start_thread(scope, worker(2))
+    let a = core.join_thread(scope, first)
+    let b = core.join_thread(scope, second)
+    if core.task_scope_close(scope) != 0 || a.error != 0 || b.error != 0:
+        return 1
+    if owner == a.value - 1 || owner == b.value - 2 || a.value - 1 == b.value - 2:
+        return 2
+    return 0

@@ -1,0 +1,78 @@
+// Hosted Linux x64 entry for a signed scalar program. Install its declared
+// syscall allowlist before the first application instruction, or exit 125.
+module codegen.sandbox
+
+import ir.decoder as decoder
+import link.fixups as links
+import link.image as bin
+
+const LOAD: Int = 32
+const EQUAL: Int = 21
+const RETURN: Int = 6
+const PERMIT: Int = 0x7fff0000
+
+func rule(op: Int, yes: Int, no: Int, value: Int) -> Int:
+    bin.word(op | yes << 16 | no << 24)
+    return bin.word(value)
+
+func filter() -> Int:
+    let deny = 0x80000000u32 as Int
+    rule(LOAD, 0, 0, 4)
+    rule(EQUAL, 1, 0, 0xc000003eu32 as Int)
+    rule(RETURN, 0, 0, deny)
+    rule(LOAD, 0, 0, 0)
+    rule(EQUAL, 0, 1, 60)
+    rule(RETURN, 0, 0, PERMIT)
+    rule(EQUAL, 0, 1, 231)
+    rule(RETURN, 0, 0, PERMIT)
+    if decoder.stdout():
+        rule(EQUAL, 0, 3, 1)
+        rule(LOAD, 0, 0, 16)
+        rule(EQUAL, 0, 1, 1)
+        rule(RETURN, 0, 0, PERMIT)
+    return rule(RETURN, 0, 0, deny)
+
+func check(failure: Int) -> Int:
+    bin.pair(0xf, 0x5)
+    bin.triple(0x48, 0x85, 0xc0)
+    bin.pair(0xf, 0x85)
+    return links.relative(failure)
+
+pub func enter() -> Int:
+    bin.byte0(0xe9)
+    let skip = bin.word(0)
+    let failure = bin.pos()
+    bin.byte0(0xbf)
+    bin.word(125)
+    bin.byte0(0xb8)
+    bin.word(231)
+    bin.pair(0xf, 0x5)
+    bin.pair(0xf, 0xb)
+    bin.align(8)
+    let start = bin.pos()
+    filter()
+    let count = (bin.pos() - start) / 8
+    bin.patch(skip, bin.pos() - skip - 4)
+    // Push the filter pointer and instruction count as a sock_fprog.
+    bin.triple(0x48, 0x8d, 5)
+    links.relative(start)
+    bin.triple(0x50, 0x6a, count)
+    bin.byte0(0xb8)
+    bin.word(157)
+    bin.byte0(0xbf)
+    bin.word(38)
+    bin.byte0(0xbe)
+    bin.word(1)
+    bin.pair(0x31, 0xd2)
+    bin.triple(0x45, 0x31, 0xd2)
+    bin.triple(0x45, 0x31, 0xc0)
+    check(failure)
+    bin.byte0(0xb8)
+    bin.word(317)
+    bin.byte0(0xbf)
+    bin.word(1)
+    bin.pair(0x31, 0xf6)
+    bin.triple(0x48, 0x89, 0xe2)
+    check(failure)
+    bin.triple(0x48, 0x83, 0xc4)
+    return bin.byte0(16)

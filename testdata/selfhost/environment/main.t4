@@ -1,0 +1,20 @@
+module main
+
+import lib.core.os.environment as config
+import lib.core.wire as wire
+
+func main() -> Int
+uses io, link:
+    var bytes = wire.allocate(16)
+    if bytes.status != 0:
+        return 1
+    defer:
+        wire.close(bytes)
+    if config.set_env("TETRA_SAMPLE", "ok") != 0:
+        return 2
+    if config.env("TETRA_SAMPLE", bytes, 0, 16) != 2:
+        return 3
+    if !wire.equals_text(bytes, 0, "ok"):
+        return 4
+    print("checked environment\n")
+    return 0

@@ -1,0 +1,194 @@
+// The native value stack holds IEEE bits. XMM registers are scratch for each
+// operation, so calls keep the same single-slot ABI as integer code.
+module codegen.float
+
+import frontend.lexer as lex
+import link.image as bin
+import sema.symbols as sym
+
+func prefix(ty: Int) -> Int:
+    if ty == sym.F32:
+        return bin.byte0(0xf3)
+    return bin.byte0(0xf2)
+
+func load(ty: Int, reg: Int) -> Int:
+    bin.byte0(0x66)
+    if ty == sym.F64:
+        bin.byte0(0x48)
+    return bin.triple(0xf, 0x6e, 0xc0 + 9 * reg)
+
+func finish(ty: Int) -> Int:
+    bin.byte0(0x66)
+    if ty == sym.F64:
+        bin.byte0(0x48)
+    bin.triple(0xf, 0x7e, 0xc0)
+    return bin.byte0(0x50)
+
+pub func negate(ty: Int) -> Int:
+    bin.byte0(0x58)
+    if ty == sym.F64:
+        bin.byte0(0x48)
+    bin.triple(0xf, 0xba, 0xf8)
+    if ty == sym.F64:
+        bin.byte0(63)
+    else:
+        bin.byte0(31)
+    return bin.byte0(0x50)
+
+func compare(t: Int, ty: Int) -> Int:
+    if ty == sym.F64:
+        bin.byte0(0x66)
+    // Reverse the operands for < and <=. Above and above-or-equal both
+    // exclude unordered comparisons. For equality, also test the parity flag.
+    if lex.eq(t, "<") || lex.eq(t, "<="):
+        bin.triple(0xf, 0x2e, 0xc8)
+    else:
+        bin.triple(0xf, 0x2e, 0xc1)
+    if lex.eq(t, "=="):
+        bin.triple(0xf, 0x94, 0xc0)
+        bin.triple(0xf, 0x9b, 0xc1)
+        bin.pair(0x20, 0xc8)
+    else if lex.eq(t, "!="):
+        bin.triple(0xf, 0x95, 0xc0)
+        bin.triple(0xf, 0x9a, 0xc1)
+        bin.pair(0x8, 0xc8)
+    else if lex.eq(t, ">") || lex.eq(t, "<"):
+        bin.triple(0xf, 0x97, 0xc0)
+    else:
+        bin.triple(0xf, 0x93, 0xc0)
+    bin.triple(0xf, 0xb6, 0xc0)
+    return bin.byte0(0x50)
+
+pub func binary(t: Int, ty: Int) -> Int:
+    bin.pair(0x59, 0x58)
+    load(ty, 0)
+    load(ty, 1)
+    if lex.precedence(t) <= 4:
+        return compare(t, ty)
+    prefix(ty)
+    if lex.eq(t, "+"):
+        bin.triple(0xf, 0x58, 0xc1)
+    else if lex.eq(t, "-"):
+        bin.triple(0xf, 0x5c, 0xc1)
+    else if lex.eq(t, "*"):
+        bin.triple(0xf, 0x59, 0xc1)
+    else:
+        bin.triple(0xf, 0x5e, 0xc1)
+    return finish(ty)
+
+func jump(cc: Int) -> Int:
+    if cc == 0:
+        bin.byte0(0xe9)
+    else:
+        bin.pair(0xf, cc)
+    return bin.word(0)
+
+func patch(at: Int) -> Int:
+    return bin.patch(at, bin.pos() - at - 4)
+
+func signed_real(ty: Int) -> Int:
+    prefix(ty)
+    bin.byte0(0x48)
+    return bin.triple(0xf, 0x2a, 0xc0)
+
+func from_integer(ty: Int, unsigned: Bool) -> Int:
+    if unsigned:
+        bin.triple(0x48, 0x85, 0xc0)
+        let small = jump(0x89)
+        // Halve with a sticky low bit, round once, then scale by two.
+        bin.triple(0x48, 0x89, 0xc1)
+        bin.triple(0x83, 0xe1, 1)
+        bin.triple(0x48, 0xd1, 0xe8)
+        bin.triple(0x48, 0x9, 0xc8)
+        signed_real(ty)
+        prefix(ty)
+        bin.triple(0xf, 0x58, 0xc0)
+        let done = jump(0)
+        patch(small)
+        signed_real(ty)
+        patch(done)
+    else:
+        signed_real(ty)
+    return finish(ty)
+
+func truncate() -> Int:
+    bin.pair(0xf2, 0x48)
+    return bin.triple(0xf, 0x2c, 0xc0)
+
+func clamp(value: Int, high: Int, condition: Int) -> Int:
+    bin.pair(0x48, 0xb9)
+    bin.word(value)
+    bin.word(high)
+    bin.triple(0x48, 0x39, 0xc8)
+    bin.triple(0x48, 0xf, condition)
+    return bin.byte0(0xc1)
+
+func integer(ty: Int) -> Int:
+    // CVTTSD2SI returns the minimum i64 for every out-of-range input.
+    // Deal with NaN and values >= 2^63 first. Negative overflow then saturates.
+    bin.triple(0x66, 0xf, 0x2e)
+    bin.byte0(0xc0)
+    let unordered = jump(0x8a)
+    bin.pair(0x48, 0xb9)
+    bin.word(0)
+    bin.word(0x43e00000)
+    load(sym.F64, 1)
+    bin.triple(0x66, 0xf, 0x2e)
+    bin.byte0(0xc1)
+    let small = jump(0x82)
+    if ty == 8:
+        bin.triple(0xf2, 0xf, 0x5c)
+        bin.byte0(0xc1)
+        truncate()
+        bin.triple(0x48, 0x85, 0xc0)
+        let in_range = jump(0x89)
+        bin.triple(0x48, 0x83, 0xc8)
+        bin.byte0(0xff)
+        patch(in_range)
+        bin.triple(0x48, 0xf, 0xba)
+        bin.pair(0xe8, 63)
+    else:
+        bin.pair(0x48, 0xb8)
+        bin.word(-1)
+        bin.word(2147483647)
+    let high = jump(0)
+    patch(unordered)
+    bin.pair(0x31, 0xc0)
+    let zero = jump(0)
+    patch(small)
+    truncate()
+    if ty == 8:
+        clamp(0, 0, 0x4c)
+    patch(high)
+    patch(zero)
+    if ty == 1 || ty == 15 || ty == sym.I8:
+        var upper: Int = 2147483647
+        if ty == 15:
+            upper = 32767
+        if ty == sym.I8:
+            upper = 127
+        clamp(upper, 0, 0x4f)
+        clamp(~upper, -1, 0x4c)
+    if ty == 4 || ty == 6 || ty == 7:
+        var maximum: Int = -1
+        if ty == 4:
+            maximum = 255
+        else if ty == 7:
+            maximum = 65535
+        clamp(maximum, 0, 0x4f)
+        clamp(0, 0, 0x4c)
+    return bin.byte0(0x50)
+
+pub func cast(source: Int, target: Int) -> Int:
+    if source == target:
+        return 0
+    bin.byte0(0x58)
+    if !sym.floating(source):
+        return from_integer(target, source == 8)
+    load(source, 0)
+    if source == sym.F32 || target == sym.F32:
+        prefix(source)
+        bin.triple(0xf, 0x5a, 0xc0)
+    if sym.floating(target):
+        return finish(target)
+    return integer(target)

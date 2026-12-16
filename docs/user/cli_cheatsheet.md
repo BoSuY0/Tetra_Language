@@ -1,7 +1,7 @@
 # Tetra CLI Cheatsheet
 
-Status: user-facing quick reference. The normative command contract lives in
-`docs/spec/policy/cli_contracts.md`.
+This page describes the older layout. See the [current CLI guide](start/cli_cheatsheet.md)
+for the native compiler and the current example paths.
 
 Run commands from the repository root unless a project path is shown.
 

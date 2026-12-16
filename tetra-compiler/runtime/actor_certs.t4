@@ -1,0 +1,380 @@
+// Private part of lib.core.tls in the sealed, single-session actor transport.
+// No handles, key bytes or verified chain leave this process. OpenSSL owns
+// the chain. Lists and decoded extensions live until this worker exits.
+module lib.core.tls
+
+extern "C":
+    func BIO_new_mem_buf(data: *const u8, n: c_int) -> ptr
+
+extern "C":
+    func BIO_ctrl_pending(bio: ptr) -> usize
+
+extern "C":
+    func d2i_X509_CRL_bio(bio: ptr, out: ptr) -> ptr
+
+extern "C":
+    func X509_CRL_get0_lastUpdate(crl: ptr) -> ptr
+
+extern "C":
+    func X509_CRL_get0_nextUpdate(crl: ptr) -> ptr
+
+extern "C":
+    func X509_CRL_get_ext_by_critical(crl: ptr, crit: c_int, last: c_int) -> c_int
+
+extern "C":
+    func X509_CRL_get_ext_by_NID(crl: ptr, id: c_int, last: c_int) -> c_int
+
+extern "C":
+    func X509_CRL_get_ext_d2i(crl: ptr, id: c_int, crit: ptr, index: ptr) -> ptr
+
+extern "C":
+    func X509_CRL_get_REVOKED(crl: ptr) -> ptr
+
+extern "C":
+    func X509_REVOKED_get_ext_by_critical(item: ptr, crit: c_int, last: c_int) -> c_int
+
+extern "C":
+    func X509_REVOKED_get_ext_by_NID(item: ptr, id: c_int, last: c_int) -> c_int
+
+extern "C":
+    func X509_CRL_get_issuer(crl: ptr) -> ptr
+
+extern "C":
+    func X509_CRL_match(a: ptr, b: ptr) -> c_int
+
+extern "C":
+    func X509_CRL_verify(crl: ptr, key: ptr) -> c_int
+
+extern "C":
+    func X509_CRL_get0_by_cert(crl: ptr, result: ptr, cert: ptr) -> c_int
+
+extern "C":
+    func X509_get0_pubkey(cert: ptr) -> ptr
+
+extern "C":
+    func X509_get_key_usage(cert: ptr) -> u32
+
+extern "C":
+    func X509_get0_subject_key_id(cert: ptr) -> ptr
+
+extern "C":
+    func X509_get_subject_name(cert: ptr) -> ptr
+
+extern "C":
+    func X509_NAME_cmp(left: ptr, right: ptr) -> c_int
+
+extern "C":
+    func X509_get0_notAfter(cert: ptr) -> ptr
+
+extern "C":
+    func X509_cmp_current_time(when: ptr) -> c_int
+
+extern "C":
+    func ASN1_TIME_compare(left: ptr, right: ptr) -> c_int
+
+extern "C":
+    func ASN1_INTEGER_cmp(left: ptr, right: ptr) -> c_int
+
+extern "C":
+    func ASN1_STRING_cmp(left: ptr, right: ptr) -> c_int
+
+extern "C":
+    func ASN1_STRING_type(value: ptr) -> c_int
+
+extern "C":
+    func ASN1_STRING_length(value: ptr) -> c_int
+
+extern "C":
+    func ASN1_STRING_get0_data(value: ptr) -> *const u8
+
+extern "C":
+    func OPENSSL_sk_num(stack: ptr) -> c_int
+
+extern "C":
+    func OPENSSL_sk_value(stack: ptr, i: c_int) -> ptr
+
+extern "C":
+    func OPENSSL_sk_new_null() -> ptr
+
+extern "C":
+    func OPENSSL_sk_push(stack: ptr, item: ptr) -> c_int
+
+extern "C":
+    func SSL_get0_verified_chain(ssl: ptr) -> ptr
+
+extern "C":
+    func SSL_CTX_get0_certificate(ctx: ptr) -> ptr
+
+extern "C":
+    func X509_check_ca(cert: ptr) -> c_int
+
+extern "C":
+    func X509_get_ext_by_NID(cert: ptr, id: c_int, last: c_int) -> c_int
+
+extern "C":
+    func X509_get_ext_d2i(cert: ptr, id: c_int, crit: ptr, index: ptr) -> ptr
+
+extern "C":
+    func X509_NAME_get_index_by_NID(name: ptr, id: c_int, last: c_int) -> c_int
+
+extern "C":
+    func X509_NAME_get_entry(name: ptr, i: c_int) -> ptr
+
+extern "C":
+    func X509_NAME_ENTRY_get_data(entry: ptr) -> ptr
+
+extern "C":
+    func GENERAL_NAME_get0_value(name: ptr, kind: *mut i32) -> ptr
+
+var crls: ptr
+var numbers: ptr
+var expiry: ptr
+var name_type: [1]Int
+
+// Require a numbered direct CRL for the entire issuer. Delta, scoped,
+// indirect and unrecognized critical extensions are not supported.
+func add_crl(list: ptr) -> Bool
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        if list == nil || OPENSSL_sk_num(crls) >= 512:
+            return false
+        let start = X509_CRL_get0_lastUpdate(list)
+        let end = X509_CRL_get0_nextUpdate(list)
+        if start == nil || end == nil || ASN1_TIME_compare(start, end) != -1:
+            return false
+        if X509_CRL_get_ext_by_critical(list, 1, -1) >= 0 ||
+           X509_CRL_get_ext_by_NID(list, 140, -1) >= 0 ||
+           X509_CRL_get_ext_by_NID(list, 770, -1) >= 0:
+            return false
+        let number = X509_CRL_get_ext_d2i(list, 88, nil, nil)
+        if number == nil || ASN1_STRING_type(number) != 2:
+            return false
+        let revoked = X509_CRL_get_REVOKED(list)
+        var i: Int = 0
+        while i < OPENSSL_sk_num(revoked):
+            let item = OPENSSL_sk_value(revoked, i)
+            if X509_REVOKED_get_ext_by_critical(item, 1, -1) >= 0 ||
+               X509_REVOKED_get_ext_by_NID(item, 771, -1) >= 0:
+                return false
+            i += 1
+        return OPENSSL_sk_push(crls, list) > 0 && OPENSSL_sk_push(numbers, number) > 0
+
+func parse_crl(src: *const u8, n: Int, pem: Bool) -> Bool
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        let bio = BIO_new_mem_buf(src, n)
+        if bio == nil:
+            return false
+        var list: ptr = 0
+        if pem:
+            list = PEM_read_bio_X509_CRL(bio, nil, nil, nil)
+        else:
+            list = d2i_X509_CRL_bio(bio, nil)
+        let exact = BIO_ctrl_pending(bio) == 0usize
+        BIO_free(bio)
+        return exact && add_crl(list)
+
+func blank(c: Int) -> Bool:
+    return c == 32 || c >= 9 && c <= 13
+
+func read_lists(buffer: borrow wire.Buffer, n: Int) -> Bool
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        crls = OPENSSL_sk_new_null()
+        numbers = OPENSSL_sk_new_null()
+    if crls == nil || numbers == nil || n == 0:
+        return false
+    if wire.byte_at(buffer, 0) == 48:
+        return parse_crl(wire.read_ptr(buffer, 0, n), n, false)
+    let begin = "-----BEGIN X509 CRL-----"
+    let end = "-----END X509 CRL-----"
+    var i: Int = 0
+    while i < n:
+        if blank(wire.byte_at(buffer, i)):
+            i += 1
+            continue
+        if !wire.equals_text(buffer, i, begin):
+            return false
+        let at = i
+        i += begin.len
+        while i < n && wire.byte_at(buffer, i) != 45:
+            let c = wire.byte_at(buffer, i)
+            if c == 58 || c == 0:
+                return false
+            i += 1
+        if !wire.equals_text(buffer, i, end):
+            return false
+        i += end.len
+        if i > n || !parse_crl(wire.read_ptr(buffer, at, i - at), i - at, true):
+            return false
+    unsafe:
+        return OPENSSL_sk_num(crls) > 0
+
+func issued(list: ptr, issuer: ptr) -> Bool
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        if X509_NAME_cmp(X509_CRL_get_issuer(list), X509_get_subject_name(issuer)) != 0 ||
+           X509_get_key_usage(issuer) & 2u32 == 0u32:
+            return false
+        let id = X509_get0_subject_key_id(issuer)
+        let authority = X509_CRL_get_ext_d2i(list, 90, nil, nil)
+        if authority == nil:
+            if id != nil || X509_CRL_get_ext_by_NID(list, 90, -1) >= 0:
+                return false
+        else:
+            // AUTHORITY_KEYID.keyid is the public structure's first field.
+            let key = __method.read(authority as *const u64) as ptr
+            if key == nil || id == nil || ASN1_STRING_cmp(id, key) != 0:
+                return false
+        let public_key = X509_get0_pubkey(issuer)
+        return public_key != nil && X509_CRL_verify(list, public_key) == 1
+
+func latest(issuer: ptr) -> ptr
+uses link:
+    let nil: ptr = 0
+    var number: ptr = 0
+    var result: ptr = 0
+    var i: Int = 0
+    unsafe:
+        while i < OPENSSL_sk_num(crls):
+            let list = OPENSSL_sk_value(crls, i)
+            let seq = OPENSSL_sk_value(numbers, i)
+            i += 1
+            if issued(list, issuer):
+                if number == nil || ASN1_INTEGER_cmp(seq, number) > 0:
+                    number = seq
+                    result = list
+                else if ASN1_INTEGER_cmp(seq, number) == 0 && X509_CRL_match(list, result) != 0:
+                    return nil
+    return result
+
+func expires(at: ptr) -> Bool
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        if at == nil || X509_cmp_current_time(at) != 1:
+            return false
+        if expiry == nil || ASN1_TIME_compare(at, expiry) == -1:
+            expiry = at
+        return true
+
+pub func actor_current() -> Bool
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        return expiry != nil && X509_cmp_current_time(expiry) == 1
+
+// OpenSSL checked the chain, EKU, signatures, validity and broker name
+// during the handshake. Apply the latest signed CRL at every issuer.
+pub func actor_verified(stream: borrow Stream) -> Bool
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        if stream.handle == nil || stream.pending != 0 || stream.status != 0:
+            return false
+        let mode: Int = SSL_get_verify_mode(stream.handle)
+        if mode & 1 == 0 || SSL_get_verify_result(stream.handle) != 0isize:
+            return false
+        let chain = SSL_get0_verified_chain(stream.handle)
+        let n: Int = OPENSSL_sk_num(chain)
+        if n < 2 || !expires(X509_get0_notAfter(OPENSSL_sk_value(chain, n - 1))):
+            return false
+        var i: Int = 0
+        while i < n - 1:
+            let cert = OPENSSL_sk_value(chain, i)
+            let list = latest(OPENSSL_sk_value(chain, i + 1))
+            if list == nil || X509_cmp_current_time(X509_CRL_get0_lastUpdate(list)) != -1 ||
+               !expires(X509_CRL_get0_nextUpdate(list)) || !expires(X509_get0_notAfter(cert)) ||
+               X509_CRL_get0_by_cert(list, nil, cert) != 0:
+                return false
+            i += 1
+    return true
+
+func identifier(value: ptr, prefix0: borrow String, fold: Bool, current: Int) -> Int
+uses link:
+    let nil: ptr = 0
+    unsafe:
+        if value == nil:
+            return -1
+        let s = wire.View(data: ASN1_STRING_get0_data(value), len: ASN1_STRING_length(value))
+        var i: Int = 0
+        while i < prefix0.len:
+            var c = wire.view_byte(s, i)
+            if fold && c >= 65 && c <= 90:
+                c += 32
+            if c != prefix0[i] as Int:
+                return current
+            i += 1
+        if wire.view_byte(s, i) == 48 || i == s.len:
+            return -1
+        var id: Int = 0
+        while i < s.len:
+            let d = wire.view_byte(s, i) - 48
+            if d < 0 || d > 9:
+                return -1
+            id = id * 10 + d
+            if id > 127:
+                return -1
+            i += 1
+        if current != 0 && current != id:
+            return -1
+        return id
+
+func identity(cert: ptr) -> Int
+uses link:
+    let nil: ptr = 0
+    let dns = "tetra-node-"
+    unsafe:
+        if cert == nil || X509_check_ca(cert) != 0:
+            return -1
+        if X509_get_ext_by_NID(cert, 85, -1) < 0:
+            let name = X509_get_subject_name(cert)
+            let first: Int = X509_NAME_get_index_by_NID(name, 13, -1)
+            if first < 0 || X509_NAME_get_index_by_NID(name, 13, first) >= 0:
+                return -1
+            let cn = X509_NAME_ENTRY_get_data(X509_NAME_get_entry(name, first))
+            return identifier(cn, dns, false, 0)
+        let names = X509_get_ext_d2i(cert, 85, nil, nil)
+        var id: Int = 0
+        var i: Int = 0
+        while id >= 0 && i < OPENSSL_sk_num(names):
+            let entry = OPENSSL_sk_value(names, i)
+            let value = GENERAL_NAME_get0_value(entry, name_type.ptr as *mut i32)
+            if name_type[0] == 2:
+                id = identifier(value, dns, true, id)
+            else if name_type[0] == 6:
+                id = identifier(value, "urn:tetra:actor-node:", false, id)
+            i += 1
+        return id
+
+pub func actor_client(ctx: borrow Context) -> Int
+uses link:
+    unsafe:
+        return identity(SSL_CTX_get0_certificate(ctx.handle))
+
+pub func actor_peer(stream: borrow Stream) -> Int
+uses link:
+    unsafe:
+        return identity(SSL_get0_peer_certificate(stream.handle))
+
+pub func actor_context(server: Bool, lists: borrow wire.Buffer, n: Int) -> Context
+uses io, link:
+    let nil: ptr = 0
+    if !read_lists(lists, n):
+        return Context(handle: nil, server: server, status: CONFIGURATION)
+    let ctx = new_context(server)
+    if ctx.status != 0:
+        return ctx
+    let ca = "/proc/self/fd/7\x00"
+    unsafe:
+        if !install_identity(ctx, "/proc/self/fd/5\x00", "/proc/self/fd/6\x00") ||
+           SSL_CTX_load_verify_locations(ctx.handle, ca.ptr as *const u8, nil) != 1 ||
+           SSL_CTX_set_num_tickets(ctx.handle, 0usize) != 1:
+            SSL_CTX_free(ctx.handle)
+            return Context(handle: nil, server: server, status: CONFIGURATION)
+        SSL_CTX_set_verify(ctx.handle, 3, nil)
+    return ctx

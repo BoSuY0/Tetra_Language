@@ -385,7 +385,8 @@ func runEcoSeedValidator(t *testing.T, seed string) ([]byte, error) {
 	if err := os.WriteFile(path, []byte(seed), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--seed", path)
+	cmd := exec.Command("go", "run", "tetra_language/tools/cmd/repo",
+		"validate-eco-seed", "--seed", path)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

@@ -1,0 +1,70 @@
+// Two non-overlapping load segments. Put the entry image at the board's reset
+// address, with the ELF header outside the mapped flash and no stack in the file.
+module link.elf32
+
+import link.elf as elf
+import link.fixups as links
+import link.image as bin
+import link.product as product
+import runtime.host as host
+
+const OFFSET: Int = 4096
+
+pub func address() -> Int:
+    if host.thumb():
+        return bin.pos() - OFFSET
+    return 0x7ffff000 + bin.pos()
+
+pub func stack() -> Int:
+    if host.thumb():
+        return 0x20400000
+    return 0x84000000u32 as Int
+
+pub func header(memory: Int) -> Int
+uses io:
+    var limit: Int = 16777216
+    if host.thumb():
+        limit = 2097152
+    if memory > limit:
+        return host.fail("firmware static storage overlaps the stack reservation")
+    bin.fill_to(OFFSET)
+    bin.patch(0, 0x464c457f)
+    bin.patch(4, 0x10101)
+    bin.patch(16, 0xf30002)
+    bin.patch(20, 1)
+    bin.patch(24, address())
+    bin.patch(28, 52)
+    bin.patch(40, 0x200034)
+    bin.patch(44, 2)
+    bin.patch(52, 1)
+    bin.patch(56, OFFSET)
+    bin.patch(60, address())
+    bin.patch(64, address())
+    bin.patch(76, 5)
+    bin.patch(80, 4096)
+    bin.patch(84, 1)
+    bin.patch(92, elf.writable())
+    bin.patch(96, elf.writable())
+    bin.patch(104, memory + 4096)
+    bin.patch(108, 6)
+    bin.patch(112, 4096)
+    if host.thumb():
+        bin.patch(16, 0x280002)
+        bin.patch(36, 0x5000000)
+        bin.patch(24, 515)
+        // Initial MSP, Thumb Reset_Handler, then 126 default exception vectors.
+        bin.word(stack())
+        bin.word(515)
+        while bin.pos() < OFFSET + 512:
+            bin.word(513)
+        bin.pair(0xfe, 0xe7)
+    return bin.pos()
+
+pub func save() -> Int
+uses io:
+    if host.thumb() && bin.pos() - OFFSET > 4194304:
+        return host.fail("firmware exceeds four MiB of flash")
+    links.resolve(0)
+    bin.patch(68, bin.pos() - OFFSET)
+    bin.patch(72, bin.pos() - OFFSET)
+    return product.save()

@@ -1,0 +1,177 @@
+// Use the baseline x87 instructions. Round each arithmetic result to
+// its declared storage precision instead of keeping an extended temporary.
+module codegen.i386_float
+
+import codegen.i386_ops as ops
+import frontend.lexer as lex
+import ir.code as ir
+import link.image as bin
+import opt.layout as layout
+import sema.symbols as sym
+
+pub func real(ty: Int) -> Int:
+    if ty == sym.F32:
+        return 0xd9
+    return 0xdd
+
+func save(ty: Int) -> Int:
+    bin.triple(real(ty), 0x1c, 0x24)
+    if ty == sym.F32:
+        bin.triple(0xc7, 0x44, 0x24)
+        bin.byte0(4)
+        bin.word(0)
+    return bin.pos()
+
+func compare(t: Int, ty: Int) -> Int:
+    bin.triple(real(ty), 4, 0x24)
+    bin.triple(real(ty), 0x44, 0x24)
+    bin.byte0(8)
+    if lex.eq(t, "<") || lex.eq(t, "<="):
+        bin.pair(0xd9, 0xc9)
+    bin.pair(0xda, 0xe9)
+    ops.adjust(16)
+    bin.triple(0xdf, 0xe0, 0x9e)
+    if lex.eq(t, "=="):
+        bin.triple(0xf, 0x94, 0xc0)
+        bin.triple(0xf, 0x9b, 0xc1)
+        bin.pair(0x20, 0xc8)
+    else if lex.eq(t, "!="):
+        bin.triple(0xf, 0x95, 0xc0)
+        bin.triple(0xf, 0x9a, 0xc1)
+        bin.pair(8, 0xc8)
+    else if lex.eq(t, ">") || lex.eq(t, "<"):
+        bin.triple(0xf, 0x97, 0xc0)
+    else:
+        bin.triple(0xf, 0x93, 0xc0)
+    return ops.narrow(4)
+
+func binary(t: Int, ty: Int) -> Int:
+    if lex.precedence(t) <= 4:
+        return compare(t, ty)
+    bin.triple(real(ty), 0x44, 0x24)
+    bin.byte0(8)
+    var op: Int = 0x34
+    if lex.eq(t, "+"):
+        op = 4
+    else if lex.eq(t, "-"):
+        op = 0x24
+    else if lex.eq(t, "*"):
+        op = 0xc
+    bin.triple(real(ty) - 1, op, 0x24)
+    ops.adjust(8)
+    return save(ty)
+
+func from_integer(source: Int, ty: Int) -> Int:
+    bin.triple(0xdf, 0x2c, 0x24)
+    if source == 8:
+        bin.triple(0x83, 0x7c, 0x24)
+        bin.pair(4, 0)
+        let small = ops.branch(0x89)
+        // FILD is signed. Add 2^64 exactly before rounding to f32 or f64.
+        ops.immediate(0x43f00000)
+        ops.immediate(0)
+        bin.triple(0xdc, 4, 0x24)
+        ops.adjust(8)
+        ops.bind(small)
+    return save(ty)
+
+func truncate() -> Int:
+    // Use round-toward-zero only around FISTP; restore the caller's mode.
+    ops.immediate(0)
+    bin.triple(0xd9, 0x3c, 0x24)
+    bin.triple(0x8b, 4, 0x24)
+    bin.byte0(0xd)
+    bin.word(0xc00)
+    bin.byte0(0x50)
+    bin.triple(0xd9, 0x2c, 0x24)
+    bin.triple(0xdf, 0x7c, 0x24)
+    bin.byte0(8)
+    bin.triple(0xd9, 0x6c, 0x24)
+    bin.byte0(4)
+    return ops.adjust(8)
+
+func to_integer(source: Int, ty: Int) -> Int
+uses io:
+    let unsigned = ty == 4 || ty == 6 || ty == 7 || ty == 8
+    var bits = layout.size(ty) * 8
+    if !unsigned:
+        bits -= 1
+    bin.triple(real(source), 4, 0x24)
+    bin.pair(0xdd, 0xe0)
+    save(sym.F64)
+    bin.triple(0xdf, 0xe0, 0x9e)
+    let nan = ops.branch(0x8a)
+    bin.triple(0x8b, 0x44, 0x24)
+    bin.byte0(4)
+    bin.pair(0x89, 0xc2)
+    bin.byte0(0x25)
+    bin.word(2147483647)
+    // Saturate before conversion by comparing the absolute exponent.
+    bin.pair(0x85, 0xd2)
+    var negative: Int = 0
+    if unsigned:
+        negative = ops.branch(0x88)
+    bin.byte0(0x3d)
+    bin.word((1023 + bits) << 20)
+    let outside = ops.branch(0x83)
+    bin.triple(0xdd, 4, 0x24)
+    if ty == 8:
+        bin.byte0(0x3d)
+        bin.word(0x43e00000)
+        let low = ops.branch(0x82)
+        ops.immediate(0x43e00000)
+        ops.immediate(0)
+        bin.triple(0xdc, 0x24, 0x24)
+        ops.adjust(8)
+        truncate()
+        bin.triple(0x80, 0x4c, 0x24)
+        bin.pair(7, 0x80)
+        let high = ops.jump()
+        ops.bind(low)
+        truncate()
+        ops.bind(high)
+    else:
+        truncate()
+    let valid = ops.jump()
+    ops.bind(outside)
+    var upper = (1 << (bits & 31)) - 1
+    if bits >= 32:
+        upper = -1
+    if bits == 63:
+        ops.move(1, 2147483647)
+    else if bits == 64:
+        ops.move(1, -1)
+    else:
+        ops.move(1, 0)
+    ops.move(0, upper)
+    if !unsigned:
+        bin.triple(0xc1, 0xfa, 31)
+        bin.pair(0x31, 0xd0)
+        bin.pair(0x31, 0xd1)
+    bin.triple(0x89, 4, 0x24)
+    bin.triple(0x89, 0x4c, 0x24)
+    bin.byte0(4)
+    let saturated = ops.jump()
+    ops.bind(nan)
+    if unsigned:
+        ops.bind(negative)
+    ops.adjust(8)
+    ops.zero()
+    ops.bind(saturated)
+    return ops.bind(valid)
+
+pub func generate(tag: Int, a: Int, b: Int) -> Int
+uses io:
+    if tag == ir.NEG:
+        bin.triple(0x80, 0x74, 0x24)
+        if b == sym.F64:
+            return bin.pair(7, 0x80)
+        return bin.pair(3, 0x80)
+    if tag == ir.BINARY:
+        return binary(a, b)
+    if !sym.floating(b):
+        return from_integer(b, a)
+    if !sym.floating(a):
+        return to_integer(b, a)
+    bin.triple(real(b), 4, 0x24)
+    return save(a)

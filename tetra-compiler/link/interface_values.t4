@@ -1,0 +1,186 @@
+// Resolve the public parts of checked expressions. Keep a parameter index
+// and a structural path; the two survive local renaming and ABI flattening.
+module link.interface_values
+
+import driver.spelling as str
+import frontend.lexer as lex
+import link.image as bin
+import link.interface_rules as rules
+import sema.symbols as sym
+import sema.variants as variants
+
+pub struct Source:
+    index: Int
+    path: Int
+    ty: Int
+
+// Map a callee's formal parameter back to an actual argument before
+// appending projections in the callee. Nested throws use the same mapping.
+var callers: [32]Int
+var opens: [32]Int
+var stops: [32]Int
+var frames: Int
+
+pub func field(prefix: Int, name: Int) -> Int
+uses io:
+    if prefix == 0:
+        return name
+    if name == 0:
+        return prefix
+    return str.join(prefix, ".", name)
+
+pub func element(prefix: Int) -> Int
+uses io:
+    return field(prefix, str.literal("$elem"))
+
+pub func payload(prefix: Int, tag: Int, ordinal: Int) -> Int
+uses io:
+    let start = bin.pos()
+    bin.raw("$case")
+    bin.number(tag)
+    bin.raw(".payload")
+    bin.number(ordinal)
+    return field(prefix, str.capture(start))
+
+pub func next_arg(first: Int, stop: Int) -> Int:
+    var t = first
+    while t < stop && !lex.eq(t, ","):
+        if lex.eq(t, "(") || lex.eq(t, "["):
+            t = rules.closing(t, stop)
+        t += 1
+    if t < stop:
+        return t + 1
+    return stop
+
+pub func argument(open: Int, stop: Int, position: Int) -> Int:
+    var t = open + 1
+    var i = 0
+    while t < stop && i < position:
+        t = next_arg(t, stop)
+        i += 1
+    if t < stop && lex.eq(t + 1, ":"):
+        return t + 2
+    return t
+
+// A branch can change literal lengths without changing the supplying region.
+// Compare the operators and names rather than the bytes of the expressions.
+func same_inputs(a: Int, b: Int) -> Bool:
+    var i = 0
+    while lex.kind(a + i) != 0 && lex.kind(b + i) != 0:
+        if lex.line(a + i) != lex.line(a) || lex.line(b + i) != lex.line(b):
+            break
+        if !(lex.kind(a + i) == 2 && lex.kind(b + i) == 2) && !lex.same(a + i, b + i):
+            return false
+        i += 1
+    return lex.line(a + i) != lex.line(a) && lex.line(b + i) != lex.line(b)
+
+func binding(id: Int, use: Int, strict: Bool) -> Int
+uses io:
+    let begin = sym.body(id)
+    var t = use
+    var assigned = 0
+    while t > begin:
+        t -= 1
+        if assigned != 0 && strict && lex.eq(t, "match"):
+            return lex.ownership(use, "ambiguous region for return")
+        if !lex.same(t, use) || lex.eq(t - 1, "."):
+            continue
+        if t >= begin + 3 && lex.eq(t - 3, "case") && lex.eq(t - 2, "some") &&
+           lex.eq(t - 1, "(") && lex.eq(t + 1, ")"):
+            var subject = t - 3
+            while subject > begin && !lex.eq(subject, "match"):
+                subject -= 1
+            if lex.eq(subject, "match"):
+                return subject + 1
+        if lex.eq(t - 1, "let") || lex.eq(t - 1, "var"):
+            if assigned != 0:
+                return assigned
+            var value = t + 1
+            while value < use && lex.line(value) == lex.line(t) && !lex.eq(value, "="):
+                value += 1
+            if value < use && lex.eq(value, "="):
+                return value + 1
+            return use
+        if lex.eq(t + 1, "=") && !lex.eq(t + 2, "none"):
+            if assigned != 0 && strict && !same_inputs(t + 2, assigned):
+                return lex.ownership(use, "ambiguous region for return")
+            if assigned == 0:
+                assigned = t + 2
+    if assigned != 0:
+        return assigned
+    return use
+
+pub func concrete(id: Int, expr: Int, strict: Bool) -> Int
+uses io:
+    var t = expr
+    while lex.kind(t) == 1 && !lex.eq(t + 1, "(") && !lex.eq(t + 1, "."):
+        if rules.parameter(id, t) >= 0 || lex.eq(t, "none") || lex.eq(t, "try"):
+            break
+        let prior = binding(id, t, strict)
+        if prior >= t:
+            break
+        t = prior
+    return t
+
+pub func enter(caller: Int, open: Int, stop: Int) -> Int
+uses io:
+    if frames >= 32:
+        return lex.error(open, "recursive interface return")
+    callers[frames] = caller
+    opens[frames] = open
+    stops[frames] = stop
+    frames += 1
+    return frames
+
+pub func leave() -> Int:
+    frames -= 1
+    return frames
+
+pub func absent() -> Source:
+    return Source(index: -1, path: 0, ty: 0)
+
+func resolve(id: Int, expr: Int, frame: Int, depth: Int) -> Source
+uses io:
+    if depth >= 64 || lex.kind(expr) != 1 || lex.eq(expr + 1, "("):
+        return absent()
+    let index = rules.parameter(id, expr)
+    var base = absent()
+    if index >= 0:
+        if frame == 0:
+            base = Source(index: index, path: 0, ty: sym.argtype(id, index))
+        else:
+            let actual = argument(opens[frame - 1], stops[frame - 1], index)
+            base = resolve(callers[frame - 1], actual, frame - 1, depth + 1)
+    else:
+        let prior = binding(id, expr, false)
+        if prior >= expr:
+            return absent()
+        base = resolve(id, prior, frame, depth + 1)
+    if base.index < 0:
+        return base
+    var path = base.path
+    var ty = base.ty
+    var t = expr + 1
+    while lex.eq(t, "."):
+        if lex.eq(t + 2, "("):
+            if lex.eq(t + 1, "borrow") || lex.eq(t + 1, "view"):
+                break
+            return absent()
+        if !sym.record(ty) || variants.tagged(ty):
+            return absent()
+        let n = sym.field_index(ty - 32, t + 1)
+        if n < 0:
+            return absent()
+        path = field(path, str.token(t + 1))
+        ty = sym.argtype(ty - 32, n)
+        t += 2
+    return Source(index: base.index, path: path, ty: ty)
+
+pub func source(id: Int, expr: Int) -> Source
+uses io:
+    return resolve(id, expr, frames, 0)
+
+pub func spelling(id: Int, ref0: Source) -> Int
+uses io:
+    let name = str.token(sym.argname(id, ref0.index))
+    return field(name, ref0.path)

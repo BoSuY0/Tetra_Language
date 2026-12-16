@@ -1,0 +1,349 @@
+module driver.lsp
+
+import driver.documents as docs
+import driver.flags as flags
+import driver.lsp_report as report
+import driver.navigation as nav
+import driver.output as output
+import driver.paths as paths
+import driver.rpc as rpc
+import driver.spelling as str
+import driver.document as data
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import link.image as bin
+import runtime.analysis as analysis
+import runtime.diagnostic as diagnostic
+import runtime.host as host
+
+var state: Int
+
+func analyze(uri: wire.View, doc: wire.View, cursor: Int, operation: Int) -> Int
+uses io:
+    let status = analysis.start(cursor, doc.len, operation)
+    if status == 0:
+        host.overlay(uri, doc)
+    return status
+
+func function_name(doc: wire.View) -> Int:
+    return docs.name(doc, analysis.effect_start(), analysis.effect_end())
+
+func message(doc: wire.View) -> Int:
+    if analysis.insert() != 0:
+        bin.raw("function '")
+        function_name(doc)
+        return bin.raw("' uses effect 'io' but does not declare it")
+    var i: Int = 0
+    while i < analysis.length():
+        let c = analysis.byte_at(i)
+        if c == 92 || c == 34:
+            bin.byte0(92)
+        if c >= 32 && c < 127:
+            bin.byte0(c)
+        i += 1
+    return i
+
+func diagnostics(req: borrow data.Document, uri: Int, doc: wire.View, id: Int, status: Int) -> Int
+uses io:
+    rpc.begin()
+    bin.raw("\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":")
+    data.raw(req, uri)
+    if id != 0:
+        bin.raw(",\"version\":")
+        bin.number(docs.version(id))
+    bin.raw(",\"diagnostics\":[")
+    if status < 0 || status > 0 && analysis.length() > 0:
+        bin.raw("{\"severity\":1,\"source\":\"tetra\",\"range\":")
+        if status < 0:
+            docs.span(doc, 0, 0)
+            bin.raw(",\"message\":\"analysis worker failed")
+        else:
+            docs.span(doc, analysis.first(), analysis.last())
+            bin.raw(",\"code\":\"")
+            bin.raw(diagnostic.code(analysis.code()))
+            bin.byte0(34)
+            bin.raw(",\"message\":\"")
+            message(doc)
+        bin.raw("\"}")
+    bin.raw("]}")
+    return rpc.send()
+
+func point(req: borrow data.Document, position: Int, doc: wire.View) -> Int:
+    let row = data.integer(req, position, "line")
+    let col = data.integer(req, position, "character")
+    return docs.offset(doc, row, col)
+
+func matches_live(req: borrow data.Document, index: Int, doc: wire.View) -> Bool:
+    let target = data.token(req, index)
+    if target.kind != json.STRING:
+        return false
+    let first = bin.pos()
+    message(doc)
+    let actual = bin.view()
+    bin.rewind(first)
+    if target.end - target.start - 2 != actual.len - first:
+        return false
+    var i = first
+    while i < actual.len:
+        let c = wire.byte_at(req.body, target.start + 1 + i - first)
+        if c != wire.view_byte(actual, i):
+            return false
+        i += 1
+    return true
+
+func selected(req: borrow data.Document, params: Int, doc: wire.View) -> Bool:
+    let range0 = data.field(req, params, "range")
+    let first = point(req, data.field(req, range0, "start"), doc)
+    let last = point(req, data.field(req, range0, "end"), doc)
+    if first < 0 || last < first || first > analysis.last() || last < analysis.first():
+        return false
+    let context = data.field(req, params, "context")
+    let list = data.field(req, context, "diagnostics")
+    let array = data.token(req, list)
+    if array.kind != json.ARRAY:
+        return false
+    var i = list + 1
+    if i == array.next:
+        return true
+    while i < array.next:
+        let range1 = data.field(req, i, "range")
+        let start = point(req, data.field(req, range1, "start"), doc)
+        let msg = data.field(req, i, "message")
+        if start == analysis.first() && matches_live(req, msg, doc):
+            return true
+        let item = data.token(req, i)
+        i = item.next
+    return false
+
+func actions(req: borrow data.Document, params: Int, uri: Int, doc: wire.View) -> Int:
+    bin.byte0(91)
+    let insert = analysis.insert()
+    if (insert > 0 || analysis.edit_end() > analysis.edit()) && selected(req, params, doc):
+        bin.raw("{\"title\":\"")
+        if insert > 0:
+            bin.raw("Add uses io to function ")
+            function_name(doc)
+        else:
+            bin.raw("Set literal to ")
+            bin.number(analysis.value())
+            bin.raw(" to satisfy where")
+        bin.raw("\",\"kind\":\"quickfix\",\"edit\":{\"changes\":{")
+        data.raw(req, uri)
+        bin.raw(":[{\"range\":")
+        if insert > 0:
+            docs.span(doc, insert, insert)
+            bin.raw(",\"newText\":\"")
+            if analysis.has_uses():
+                bin.raw(", io")
+            else:
+                bin.raw(" uses io")
+        else:
+            docs.span(doc, analysis.edit(), analysis.edit_end())
+            bin.raw(",\"newText\":\"")
+            bin.number(analysis.value())
+        bin.raw("\"}]}}}")
+    return bin.byte0(93)
+
+func query(
+    req: borrow data.Document,
+    params: Int,
+    method: Int,
+    id: Int,
+    key: Int,
+    uri: wire.View,
+    doc: wire.View
+) -> Int
+uses io:
+    let action = data.matches(req, method, "textDocument/codeAction")
+    let operation = nav.mode(req, method)
+    var offset: Int = -1
+    if !action && operation != analysis.FORMAT && operation != analysis.SYMBOLS:
+        offset = point(req, data.field(req, params, "position"), doc)
+        if offset < 0:
+            return rpc.error(req, id, -32602, "Invalid UTF-16 position")
+    let status = analyze(uri, doc, offset, operation)
+    if status == 0:
+        return 1
+    if status < 0:
+        return rpc.error(req, id, -32603, "Analysis failed")
+    if operation != 0:
+        return nav.respond(req, params, method, id, key, doc, operation)
+    rpc.result(req, id)
+    if action:
+        actions(req, params, key, doc)
+    else if analysis.definition_end() <= analysis.definition():
+        bin.raw("null")
+    else if data.matches(req, method, "textDocument/definition"):
+        bin.raw("{\"uri\":")
+        data.raw(req, key)
+        bin.raw(",\"range\":")
+        docs.span(doc, analysis.definition(), analysis.definition_end())
+        bin.byte0(125)
+    else:
+        bin.raw("{\"contents\":{\"kind\":\"plaintext\",\"value\":\"")
+        docs.declaration(doc, analysis.definition())
+        bin.raw("\"}}")
+    return rpc.send()
+
+func document(
+    req: borrow data.Document,
+    method: Int,
+    id: Int,
+    pool: inout wire.Buffer,
+    temp: inout wire.Buffer
+) -> Int
+uses io:
+    let params = data.field(req, 0, "params")
+    docs.reset()
+    let header = data.field(req, params, "textDocument")
+    let key = data.field(req, header, "uri")
+    let n = data.decode(req, key, temp, 0)
+    if n <= 0 || n > 4095:
+        if id >= 0:
+            return rpc.error(req, id, -32602, "Invalid document URI")
+        return 0
+    let uri = wire.view(temp, 0, n)
+    let found = docs.lookup(pool, uri)
+    if id >= 0:
+        if found == 0:
+            return rpc.error(req, id, -32602, "Document is not open")
+        return query(req, params, method, id, key, uri, docs.document(pool, found))
+    if data.matches(req, method, "textDocument/didClose"):
+        docs.close(pool, found)
+        return diagnostics(req, key, uri, 0, 0)
+    let version = data.integer(req, header, "version")
+    var change = header
+    if data.matches(req, method, "textDocument/didChange"):
+        let changes = data.field(req, params, "contentChanges")
+        let list = data.token(req, changes)
+        if found == 0 || list.kind != json.ARRAY || list.next == changes + 1:
+            return 0
+        change = changes + 1
+        while change < list.next:
+            let value = data.token(req, change)
+            if value.kind != json.OBJECT || data.field(req, change, "range") != -1:
+                return 0
+            if value.next == list.next:
+                break
+            change = value.next
+    let bytes = data.decode(req, data.field(req, change, "text"), temp, n)
+    if bytes < 0 || version < 0:
+        return 0
+    let saved = docs.update(pool, found, uri, wire.view(temp, n, bytes), version)
+    if saved < 0:
+        return host.fail("editor document storage exhausted")
+    if saved == 0:
+        return 0
+    let doc = docs.document(pool, saved)
+    let status = analyze(uri, doc, -1, 0)
+    if status == 0:
+        return 1
+    return diagnostics(req, key, doc, saved, status)
+
+func dispatch(req: borrow data.Document, pool: inout wire.Buffer, temp: inout wire.Buffer) -> Int
+uses io:
+    let method = data.field(req, 0, "method")
+    let id = data.field(req, 0, "id")
+    let ident = data.token(req, id)
+    let name = data.token(req, method)
+    if !data.matches(req, data.field(req, 0, "jsonrpc"), "2.0") || name.kind != json.STRING:
+        return rpc.error(req, -1, -32600, "Invalid request")
+    if id != -1 && ident.kind != json.NUMBER && ident.kind != json.STRING:
+        return rpc.error(req, -1, -32600, "Invalid request id")
+    if id == -1 && data.matches(req, method, "exit"):
+        return 1
+    if state == 0 && id >= 0 && data.matches(req, method, "initialize"):
+        state = 1
+        rpc.result(req, id)
+        bin.raw("{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1},")
+        bin.raw("\"documentSymbolProvider\":true,\"completionProvider\":{},")
+        bin.raw("\"referencesProvider\":true,\"renameProvider\":true,")
+        bin.raw("\"documentFormattingProvider\":true,")
+        bin.raw("\"definitionProvider\":true,\"hoverProvider\":true,\"codeActionProvider\":true,")
+        bin.raw("\"positionEncoding\":\"utf-16\"}}")
+        return rpc.send()
+    if state != 1:
+        if id >= 0:
+            return rpc.error(req, id, -32002, "Server is not running")
+        return 0
+    if id >= 0:
+        if data.matches(req, method, "shutdown"):
+            state = 2
+            rpc.result(req, id)
+            bin.raw("null")
+            return rpc.send()
+        if nav.mode(req, method) == 0 &&
+           !data.matches(req, method, "textDocument/definition") &&
+           !data.matches(req, method, "textDocument/hover") &&
+           !data.matches(req, method, "textDocument/codeAction"):
+            return rpc.error(req, id, -32601, "Method not found")
+    else if !data.matches(req, method, "textDocument/didOpen") &&
+       !data.matches(req, method, "textDocument/didChange") &&
+       !data.matches(req, method, "textDocument/didClose"):
+        return 0
+    return document(req, method, id, pool, temp)
+
+func file_report(file: Int, format: Int) -> Int
+uses io:
+    diagnostic.set(1)
+    host.select_input(str.text(file))
+    let size = paths.load(file)
+    let status = analysis.start(-1, size, 0)
+    if status == 0:
+        // The child continues through the normal loader and type checker.
+        return 0
+    if status < 0:
+        return host.fail("analysis worker failed")
+    let at = bin.pos()
+    if analysis.length() > 0:
+        message(host.view(0, size))
+    return report.write(file, format, str.capture(at))
+
+pub func serve() -> Int
+uses io:
+    if flags.parse(host.next_arg(host.next_arg(0)), "stdio stdio-smoke: format:") != 0:
+        return 2
+    if flags.size() != 0:
+        return output.invalid("lsp does not accept positional arguments")
+    var format = output.JSON
+    if flags.has("format"):
+        format = output.value(flags.position("format"))
+    if flags.has("stdio"):
+        if format != output.JSON:
+            return output.invalid(
+                "lsp --stdio only supports --format=json because stdio uses framed JSON-RPC")
+        return session()
+    if !flags.has("stdio-smoke"):
+        return output.invalid("lsp requires --stdio or --stdio-smoke <file>")
+    if format != output.JSON && format != output.TOON:
+        return output.invalid("unsupported lsp smoke report format")
+    return file_report(flags.value("stdio-smoke"), format)
+
+func session() -> Int
+uses io:
+    var req = data.allocate(rpc.MAX_BODY)
+    var temp = wire.allocate(rpc.MAX_BODY)
+    var pool = wire.allocate(docs.CAPACITY)
+    if req.body.status != 0 || req.tokens.status != 0 || temp.status != 0 || pool.status != 0:
+        return host.fail("cannot allocate editor buffers")
+    defer:
+        wire.close(pool)
+        wire.close(temp)
+        data.close(req)
+    while true:
+        let n = rpc.read(req.body)
+        if n < 0:
+            return host.fail("invalid Content-Length framing")
+        if n == 0:
+            break
+        if data.parse(req, n) != 0:
+            rpc.error(req, -1, -32700, "Invalid JSON")
+            continue
+        if dispatch(req, pool, temp) != 0:
+            // An analysis child returns to the same loader and type checker as tetra check.
+            if analysis.active():
+                return 0
+            if state != 2:
+                return 1
+            break
+    return 0

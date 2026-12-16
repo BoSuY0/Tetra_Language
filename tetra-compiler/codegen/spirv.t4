@@ -1,0 +1,209 @@
+// Lower one checked RenderIR kernel directly to SPIR-V 1.3. Each conditional
+// has its own merge point; no app code or platform handles enter the module.
+module codegen.spirv
+
+import codegen.spv_words as out
+import codegen.spv_signature as iface
+import codegen.spv_math as math
+import ir.device as d
+import ir.kernel as sig
+import ir.render as graph
+import ir.spirv_ops as sp
+import link.image as bin
+import link.product as product
+import runtime.host as host
+
+var kernel: Int
+var values: [65536]Int
+var glsl: Int
+var sampled: Int
+var derivatives: Bool
+
+func input(row: Int, i: Int) -> Int:
+    if i >= graph.count(row):
+        return 0
+    return values[graph.arg(row, i)]
+
+func operand_type(row: Int, i: Int) -> Int:
+    return graph.typ(graph.definition(kernel, graph.arg(row, i)))
+
+func sample(ty: Int, tex: Int, filter: Int, uv: Int) -> Int
+uses io:
+    if sampled == 0:
+        sampled = out.id()
+        out.emit(out.TYPE, sp.OpTypeSampledImage, 2, sampled, out.typ(d.TEX2D))
+    let pair = out.result(sp.OpSampledImage, sampled, 2, tex, filter)
+    let lod = out.literal(d.F32, 0)
+    return out.result(sp.OpImageSampleExplicitLOD, ty, 4, pair, uv, sp.ImageOperandsLOD, lod)
+
+func operation(row: Int, ty: Int) -> Int
+uses io:
+    let op = graph.op(row)
+    let t = operand_type(row, 0)
+    let a = input(row, 0)
+    let b = input(row, 1)
+    let c = input(row, 2)
+    let n = graph.count(row)
+    if op == d.COMPOSE:
+        return out.result(sp.OpCompositeConstruct, ty, n, a, b, c, input(row, 3))
+    if op == d.EXTRACT:
+        return out.result(sp.OpCompositeExtract, ty, 2, a, graph.imm(row))
+    if op == d.CAST:
+        return math.cast(a, t, graph.typ(row))
+    if op == d.MUL:
+        if t == d.MAT4:
+            if graph.typ(row) == d.MAT4:
+                return out.result(sp.OpMatrixTimesMatrix, ty, 2, a, b)
+            return out.result(sp.OpMatrixTimesVector, ty, 2, a, b)
+        if operand_type(row, 1) == d.MAT4:
+            return out.result(sp.OpVectorTimesMatrix, ty, 2, a, b)
+    if op == d.FWIDTH:
+        if !derivatives:
+            out.emit(out.CAP, sp.OpCapability, 1, sp.CapDerivativeControl)
+            derivatives = true
+        return out.result(sp.OpFwidthFine, ty, 1, a)
+    if op == d.SAMPLE:
+        return sample(ty, a, b, c)
+    if op == d.DIV || op == d.REM:
+        if t == d.I32 || d.element(t) == d.U32:
+            return math.division(op, t, a, b)
+    if op == d.ABS && t == d.I32:
+        let negative = out.result(sp.OpSLessThan, out.typ(d.BOOL), 2, a, out.zero(t))
+        return out.result(sp.OpSelect, ty, 3, negative, out.result(sp.OpSNegate, ty, 1, a), a)
+    let ext = math.extended(op, t)
+    if ext != 0:
+        if glsl == 0:
+            glsl = out.id()
+            // Null-terminated "GLSL.std.450" in little-endian words.
+            out.emit(out.EXT, sp.OpExtInstImport, 5, glsl, 0x4c534c47, 0x6474732e, 0x3035342e, 0)
+        return out.result(sp.OpExtInst, ty, 2 + n, glsl, ext, a, b, c)
+    return out.result(math.opcode(op, t), ty, n, a, b, c)
+
+// An out-of-range read is zero. An out-of-range write does nothing.
+// AccessChain itself must be dominated by the successful bounds test.
+func storage(row: Int, binding: Int) -> Int
+uses io:
+    let resource = iface.resource(binding)
+    let t = sig.typ(sig.param(kernel, sig.BINDINGS, binding))
+    let ty = out.typ(t)
+    let index = input(row, 0)
+    let n = out.result(sp.OpArrayLength, out.typ(d.U32), 2, resource, 0)
+    let valid = out.result(sp.OpULessThan, out.typ(d.BOOL), 2, index, n)
+    let start = out.block()
+    let inside = out.id()
+    let merge = out.id()
+    out.emit(out.BODY, sp.OpSelectionMerge, 2, merge, 0)
+    out.emit(out.BODY, sp.OpBranchConditional, 3, valid, inside, merge)
+    out.label(inside)
+    let first = out.literal(d.U32, 0)
+    let address = out.pointer(sp.ClassStorageBuffer, ty)
+    let element = out.result(sp.OpAccessChain, address, 3, resource, first, index)
+    var loaded: Int = 0
+    if graph.op(row) == d.LOAD:
+        loaded = out.result(sp.OpLoad, ty, 1, element)
+    else:
+        out.emit(out.BODY, sp.OpStore, 2, element, input(row, 1))
+    out.emit(out.BODY, sp.OpBranch, 1, merge)
+    out.label(merge)
+    if loaded != 0:
+        return out.result(sp.OpPhi, ty, 4, loaded, inside, out.zero(t), start)
+    return 0
+
+func load(class: Int, resource: Int, ty: Int, offset: Int) -> Int
+uses io:
+    let first = out.literal(d.U32, offset)
+    let address = out.pointer(class, ty)
+    let field = out.result(sp.OpAccessChain, address, 2, resource, first)
+    return out.result(sp.OpLoad, ty, 1, field)
+
+func instruction(row: Int) -> Int
+uses io:
+    let op = graph.op(row)
+    let ty = out.typ(graph.typ(row))
+    let imm = graph.imm(row)
+    if op == d.LITERAL:
+        return out.literal(graph.typ(row), imm)
+    if op == d.INPUT:
+        return out.result(sp.OpLoad, ty, 1, iface.input(imm))
+    if op == d.PUSH:
+        return load(sp.ClassPushConstant, iface.constants(), ty, imm)
+    if op == d.STORE:
+        return storage(row, imm)
+    if op == d.LOAD:
+        let kind = sig.role(sig.param(kernel, sig.BINDINGS, imm))
+        if kind == d.UNIFORM:
+            return load(sp.ClassUniform, iface.resource(imm), ty, 0)
+        if kind == d.STORAGE:
+            return storage(row, imm)
+        return out.result(sp.OpLoad, ty, 1, iface.resource(imm))
+    return operation(row, ty)
+
+func selection(row: Int) -> Bool
+uses io:
+    let yes = out.id()
+    let no = out.id()
+    let merge = out.id()
+    out.emit(out.BODY, sp.OpSelectionMerge, 2, merge, 0)
+    out.emit(out.BODY, sp.OpBranchConditional, 3, input(row, 0), yes, no)
+    out.label(yes)
+    let left = block(graph.arg(row, 1))
+    if !left:
+        out.emit(out.BODY, sp.OpBranch, 1, merge)
+    out.label(no)
+    let right = block(graph.arg(row, 2))
+    if !right:
+        out.emit(out.BODY, sp.OpBranch, 1, merge)
+    out.label(merge)
+    if left && right:
+        out.emit(out.BODY, sp.OpUnreachable, 0)
+        return true
+    return false
+
+func block(id: Int) -> Bool
+uses io:
+    var row = graph.first(id)
+    while row != 0:
+        if graph.op(row) == d.SELECT:
+            if selection(row):
+                return true
+        else:
+            values[graph.number(row)] = instruction(row)
+        row = graph.next(row)
+    if !graph.has_return(id):
+        return false
+    var i: Int = 0
+    while i < sig.returns(kernel):
+        let value = values[graph.result(id, i)]
+        out.emit(out.BODY, sp.OpStore, 2, iface.output(i), value)
+        i += 1
+    out.emit(out.BODY, sp.OpReturn, 0)
+    return true
+
+pub func emit(k: Int) -> Int
+uses io:
+    kernel = k
+    glsl = 0
+    sampled = 0
+    derivatives = false
+    out.begin()
+    defer:
+        out.close()
+    out.emit(out.CAP, sp.OpCapability, 1, sp.CapShader)
+    out.emit(out.MEMORY, sp.OpMemoryModel, 2, 0, 1)
+    iface.declare(k)
+    let fn0 = out.id()
+    iface.entry(k, fn0)
+    let nothing = out.typ(0)
+    let signature = out.id()
+    out.emit(out.TYPE, sp.OpTypeFunction, 2, signature, nothing)
+    out.emit(out.BODY, sp.OpFunction, 4, nothing, fn0, 0, signature)
+    out.label(out.id())
+    if !block(graph.root(k)):
+        return host.fail("missing shader return")
+    out.emit(out.BODY, sp.OpFunctionEnd, 0)
+    return out.finish()
+
+pub func save(k: Int) -> Int
+uses io:
+    emit(k)
+    return product.save()

@@ -1,0 +1,521 @@
+// Linux x64 Surface Text fallback. Compile it only as a pinned part of the
+// standard editor module. Its private storage never crosses a C or actor ABI.
+module lib.core.widgets.text_editor
+
+import lib.core.text as unicode
+
+pub func open(
+    window: borrow surface.Surface,
+    initial_utf8: borrow []u8,
+    config: TextEditorConfig,
+    accessibility_name: borrow String
+) -> TextOpenResult
+uses effects.memory, privacy
+privacy:
+    if window.handle < 0:
+        return TextOpenResult.failed(TextFailure.host_dead)
+    if initial_utf8.len > 1000000:
+        return TextOpenResult.failed(TextFailure.process_limit(TextDiagnostic.document_limit))
+    if !unicode.validate_utf8(initial_utf8):
+        return TextOpenResult.failed(TextFailure.invalid(TextDiagnostic.invalid_utf8))
+    let admission = check_input(initial_utf8, config.multiline)
+    if admission > 0:
+        return TextOpenResult.failed(limit_failure(admission))
+    // Unwritten history slots are anonymous demand-zero pages, not copied
+    // documents. The active prefix of each snapshot stays private to its owner.
+    let history: Int = 8
+    let capacity: Int = 1000000
+    let data = core.make_u8(capacity * (2 + 2 * history))
+    let words = core.make_i32(65536 + history * 8 + unicode.model_header_words())
+    var model = unicode.model_init(data, words, capacity, 65536, 0, history)
+    var at: Int = 0
+    while at < initial_utf8.len:
+        model.bytes[at] = initial_utf8[at]
+        at += 1
+    model.words[unicode.model_field_len()] = at
+    model.words[unicode.model_field_caret()] = at
+    unicode.model_refresh_lines(model)
+    var editor = Document(
+        model: model, config: config, focused: false,
+        generation: 1i64, snapshot: 1i64, request: 0i64, pending: false
+    )
+    let initial = snapshot(editor)
+    return TextOpenResult.opened(editor, initial)
+
+pub func close(editor: consume text.editor) -> TextCloseResult
+uses effects.memory, capability, io, privacy
+privacy:
+    return TextCloseResult.closed
+
+pub func state(editor: borrow text.editor) -> TextStateResult
+uses privacy
+privacy:
+    return TextStateResult.value(snapshot(editor))
+
+pub func set_focus(editor: inout text.editor, focused: Bool) -> TextMutationResult
+uses effects.memory, capability, io, privacy
+privacy:
+    if focused == editor.focused:
+        return TextMutationResult.unchanged(snapshot(editor))
+    editor.focused = focused
+    return changed(editor)
+
+pub func set_selection(editor: inout text.editor, selection: TextSelection) -> TextMutationResult
+uses effects.memory, privacy
+privacy:
+    let range = select_bytes(editor, selection)
+    if !range.valid:
+        return TextMutationResult.failed(TextFailure.stale_generation)
+    unicode.model_select(editor.model, range.start, range.end)
+    return changed(editor)
+
+pub func move(editor: inout text.editor, motion: TextMotion, extend: Bool) -> TextMutationResult
+uses effects.memory, privacy
+privacy:
+    let buf = buffer(editor)
+    let caret = editor.model.words[unicode.model_field_caret()]
+    let to = destination(buf, caret, motion)
+    if to == caret:
+        return TextMutationResult.unchanged(snapshot(editor))
+    var anchor = to
+    if extend:
+        let prior = unicode.model_selection(editor.model)
+        anchor = caret
+        if prior.active:
+            anchor = prior.anchor
+    unicode.model_select(editor.model, anchor, to)
+    return changed(editor)
+
+pub func insert(editor: inout text.editor, utf8: borrow []u8) -> TextMutationResult
+uses effects.memory, privacy
+privacy:
+    let prior = current_selection(editor)
+    return replace(editor, prior, utf8)
+
+pub func replace(
+    editor: inout text.editor,
+    selection: TextSelection,
+    utf8: borrow []u8
+) -> TextMutationResult
+uses effects.memory, privacy
+privacy:
+    if editor.config.read_only:
+        return TextMutationResult.failed(TextFailure.privacy_denied)
+    if !unicode.validate_utf8(utf8):
+        return TextMutationResult.failed(TextFailure.invalid(TextDiagnostic.invalid_utf8))
+    let range = select_bytes(editor, selection)
+    if !range.valid:
+        return TextMutationResult.failed(TextFailure.stale_generation)
+    let admission = check_input(utf8, editor.config.multiline)
+    if admission > 0:
+        return TextMutationResult.failed(limit_failure(admission))
+    let span = distance(range)
+    if utf8.len > 1000000 - unicode.model_len(editor.model) + span:
+        return TextMutationResult.failed(limit_failure(1))
+    if utf8.len == 0 && span == 0:
+        return TextMutationResult.unchanged(snapshot(editor))
+    let saved = unicode.model_selection(editor.model)
+    let caret = editor.model.words[unicode.model_field_caret()]
+    unicode.model_select(editor.model, range.start, range.end)
+    let result = unicode.model_insert_bytes(editor.model, utf8)
+    if !result.ok:
+        unicode.model_set_selection(editor.model, saved)
+        editor.model.words[unicode.model_field_caret()] = caret
+        return TextMutationResult.failed(limit_failure(1))
+    return committed(editor)
+
+pub func delete_backward(editor: inout text.editor) -> TextMutationResult
+uses effects.memory, privacy
+privacy:
+    return erase_selection(editor, true)
+
+pub func delete_forward(editor: inout text.editor) -> TextMutationResult
+uses effects.memory, privacy
+privacy:
+    return erase_selection(editor, false)
+
+pub func undo(editor: inout text.editor) -> TextMutationResult
+uses effects.memory, privacy
+privacy:
+    if editor.config.read_only:
+        return TextMutationResult.failed(TextFailure.privacy_denied)
+    if !unicode.model_undo(editor.model).ok:
+        return TextMutationResult.unchanged(snapshot(editor))
+    return committed(editor)
+
+pub func redo(editor: inout text.editor) -> TextMutationResult
+uses effects.memory, privacy
+privacy:
+    if editor.config.read_only:
+        return TextMutationResult.failed(TextFailure.privacy_denied)
+    if !unicode.model_redo(editor.model).ok:
+        return TextMutationResult.unchanged(snapshot(editor))
+    return committed(editor)
+
+pub func copy_utf8(
+    editor: borrow text.editor,
+    selection: TextSelection,
+    out: inout []u8
+) -> TextReadResult
+uses effects.memory, privacy
+privacy:
+    if editor.config.password:
+        return TextReadResult.failed(TextFailure.privacy_denied)
+    let range = select_bytes(editor, selection)
+    if !range.valid:
+        return TextReadResult.failed(TextFailure.stale_generation)
+    var first = range.start
+    if range.end < first:
+        first = range.end
+    let count = unicode.model_copy_range(editor.model, first, first + distance(range), out)
+    if count < 0:
+        return TextReadResult.failed(limit_failure(1))
+    return TextReadResult.copied(count)
+
+pub func layout_start(editor: inout text.editor, spec: TextLayoutSpec) -> TextLayoutStartResult
+uses effects.memory, privacy
+privacy:
+    if editor.pending:
+        return TextLayoutStartResult.failed(TextFailure.busy)
+    if spec.font_size_px <= 0 || spec.line_height_px <= 0 || spec.device_pixel_ratio <= 0:
+        return TextLayoutStartResult.failed(TextFailure.invalid(TextDiagnostic.unsupported_font))
+    if spec.available_inline_px <= 0 || spec.available_block_px <= 0:
+        return TextLayoutStartResult.failed(TextFailure.invalid(TextDiagnostic.invalid_boundary))
+    editor.request += 1i64
+    editor.pending = true
+    let job = LayoutRequest(
+        owner: owner_key(editor), request: editor.request, snapshot: editor.snapshot, spec: spec
+    )
+    return TextLayoutStartResult.scheduled(job)
+
+pub func layout_poll(
+    editor: inout text.editor,
+    job: consume text.layout_job
+) -> TextLayoutPollResult
+uses effects.memory, privacy
+privacy:
+    if !current_job(editor, job):
+        return TextLayoutPollResult.failed(TextFailure.stale_generation)
+    editor.pending = false
+    return TextLayoutPollResult.ready(layout(editor, job))
+
+pub func layout_cancel(
+    editor: inout text.editor,
+    job: consume text.layout_job
+) -> TextMutationResult
+uses effects.memory, privacy
+privacy:
+    if !current_job(editor, job):
+        return TextMutationResult.failed(TextFailure.stale_generation)
+    editor.pending = false
+    return TextMutationResult.state_changed(snapshot(editor))
+
+func apply_input(editor: inout text.editor, event: consume text.input_event) -> TextInputResult
+uses effects.memory, capability, io, privacy
+privacy:
+    return TextInputResult.failed(TextFailure.unsupported(TextDiagnostic.host_capability))
+
+pub func clipboard_copy(
+    editor: inout text.editor,
+    gesture: consume surface.user_gesture
+) -> TextMutationResult
+uses effects.memory, capability, io, privacy
+privacy:
+    return TextMutationResult.failed(TextFailure.privacy_denied)
+
+pub func clipboard_cut(
+    editor: inout text.editor,
+    gesture: consume surface.user_gesture
+) -> TextMutationResult
+uses effects.memory, capability, io, privacy
+privacy:
+    return TextMutationResult.failed(TextFailure.privacy_denied)
+
+pub func clipboard_paste(
+    editor: inout text.editor,
+    gesture: consume surface.user_gesture
+) -> TextMutationResult
+uses effects.memory, capability, io, privacy
+privacy:
+    return TextMutationResult.failed(TextFailure.privacy_denied)
+
+// No host gesture is synthesized from source data. This backend has no IME
+// or OS clipboard broker. The corresponding operations above fail closed.
+struct InputEvent:
+    id: i64
+
+struct Gesture:
+    id: i64
+
+struct Document:
+    model: unicode.TextModel
+    config: TextEditorConfig
+    focused: Bool
+    generation: i64
+    snapshot: i64
+    request: i64
+    pending: Bool
+
+struct LayoutRequest:
+    owner: usize
+    request: i64
+    snapshot: i64
+    spec: TextLayoutSpec
+
+struct ByteRange:
+    start: Int
+    end: Int
+    valid: Bool
+
+extension Document:
+    func drop(self: inout Document) -> void:
+        // The native collection drop releases the entire mapping, including
+        // every historical revision. No text is reflected into diagnostics.
+        let bytes = self.model.bytes
+        let words = self.model.words
+        drop(bytes)
+        drop(words)
+
+impl Document: Drop
+
+extension TextOpenResult:
+    func drop(self: inout TextOpenResult) -> void:
+        match self:
+        case TextOpenResult.opened(doc, _):
+            drop(doc)
+        case TextOpenResult.failed(_):
+            return
+
+impl TextOpenResult: Drop
+
+func owner_key(doc: borrow Document) -> usize
+uses mem:
+    unsafe:
+        return doc.model.bytes.ptr as usize
+
+func current_job(doc: borrow Document, job: borrow LayoutRequest) -> Bool
+uses mem:
+    return doc.pending && doc.request == job.request &&
+        doc.snapshot == job.snapshot && owner_key(doc) == job.owner
+
+func check_input(utf8: borrow []u8, multi: Bool) -> Int:
+    var at: Int = 0
+    var line: Int = 0
+    var lines: Int = 1
+    while at < utf8.len:
+        let byte = utf8[at]
+        if byte == 10:
+            lines += 1
+            if !multi || lines > 65536:
+                return 2
+            line = at + 1
+        if at - line >= 262144:
+            return 2
+        at += 1
+    let buf = unicode.TextBuffer(bytes: utf8, len: utf8.len, capacity: utf8.len)
+    at = 0
+    while at < utf8.len:
+        let stop = unicode.next_grapheme_start(buf, at)
+        if stop <= at || stop - at > 4096:
+            return 3
+        at = stop
+    return 0
+
+func limit_failure(reason: Int) -> TextFailure:
+    if reason == 2:
+        return TextFailure.process_limit(TextDiagnostic.paragraph_limit)
+    if reason == 3:
+        return TextFailure.process_limit(TextDiagnostic.grapheme_limit)
+    return TextFailure.process_limit(TextDiagnostic.document_limit)
+
+func buffer(doc: borrow Document) -> borrow unicode.TextBuffer:
+    let n = unicode.model_len(doc.model)
+    return unicode.TextBuffer(bytes: doc.model.bytes, len: n, capacity: doc.model.text_capacity)
+
+func distance(range: ByteRange) -> Int:
+    if range.start < range.end:
+        return range.end - range.start
+    return range.start - range.end
+
+func ordinal(buf: borrow unicode.TextBuffer, offset: Int) -> Int:
+    var index: Int = 0
+    var at: Int = 0
+    while at < offset && at < buf.len:
+        at = unicode.next_grapheme_start(buf, at)
+        index += 1
+    return index
+
+func offset_at(buf: borrow unicode.TextBuffer, index: Int) -> Int:
+    var at: Int = 0
+    var n: Int = 0
+    while at < buf.len && n < index:
+        at = unicode.next_grapheme_start(buf, at)
+        n += 1
+    if index != n:
+        return -1
+    return at
+
+func select_bytes(doc: borrow Document, selection: TextSelection) -> ByteRange:
+    let generation = doc.generation
+    let buf = buffer(doc)
+    let current = selection.generation == generation && selection.anchor.generation == generation &&
+        selection.focus.generation == generation
+    let a = offset_at(buf, selection.anchor.grapheme_ordinal)
+    let b = offset_at(buf, selection.focus.grapheme_ordinal)
+    return ByteRange(start: a, end: b, valid: current && a >= 0 && b >= 0)
+
+func position(generation: i64, cluster: Int) -> TextPosition:
+    return TextPosition(
+        generation: generation, grapheme_ordinal: cluster, affinity: TextAffinity.downstream
+    )
+
+func current_selection(doc: borrow Document) -> TextSelection:
+    let buf = buffer(doc)
+    let selected = unicode.model_selection(doc.model)
+    var anchor = doc.model.words[unicode.model_field_caret()]
+    var focus = anchor
+    if selected.active:
+        anchor = selected.anchor
+        focus = selected.focus
+    return TextSelection(
+        generation: doc.generation,
+        anchor: position(doc.generation, ordinal(buf, anchor)),
+        focus: position(doc.generation, ordinal(buf, focus))
+    )
+
+func snapshot(doc: borrow Document) -> TextState:
+    let buf = buffer(doc)
+    var at: Int = 0
+    var scalars: Int = 0
+    while at < buf.len:
+        at = unicode.next_codepoint_start(buf, at)
+        scalars += 1
+    let lines = unicode.model_line_count(doc.model)
+    return TextState(
+        document_generation: doc.generation,
+        snapshot_generation: doc.snapshot,
+        utf8_bytes: buf.len, scalars: scalars, graphemes: ordinal(buf, buf.len),
+        hard_lines: lines, paragraphs: lines, selection: current_selection(doc),
+        composing: false,
+        can_undo: doc.model.words[unicode.model_field_undo_count()] > 0,
+        can_redo: doc.model.words[unicode.model_field_redo_count()] > 0
+    )
+
+func changed(doc: inout Document) -> TextMutationResult:
+    doc.snapshot += 1i64
+    doc.pending = false
+    return TextMutationResult.state_changed(snapshot(doc))
+
+func committed(doc: inout Document) -> TextMutationResult:
+    doc.snapshot += 1i64
+    doc.generation += 1i64
+    doc.pending = false
+    return TextMutationResult.committed(snapshot(doc))
+
+func erase_selection(doc: inout Document, backward: Bool) -> TextMutationResult:
+    if doc.config.read_only:
+        return TextMutationResult.failed(TextFailure.privacy_denied)
+    let at = doc.model.words[unicode.model_field_caret()]
+    if !unicode.model_selection(doc.model).active:
+        if backward && at == 0 || !backward && at == unicode.model_len(doc.model):
+            return TextMutationResult.unchanged(snapshot(doc))
+    if backward:
+        if !unicode.model_backspace(doc.model).ok:
+            return TextMutationResult.failed(limit_failure(1))
+    else:
+        if !unicode.model_delete(doc.model).ok:
+            return TextMutationResult.failed(limit_failure(1))
+    return committed(doc)
+
+func line_start(buf: borrow unicode.TextBuffer, caret: Int) -> Int:
+    var at = caret
+    while at > 0 && buf.bytes[at - 1] != 10:
+        at -= 1
+    return at
+
+func line_end(buf: borrow unicode.TextBuffer, caret: Int) -> Int:
+    var at = caret
+    while at < buf.len && buf.bytes[at] != 10:
+        at += 1
+    return at
+
+func vertical(buf: borrow unicode.TextBuffer, caret: Int, up: Bool) -> Int:
+    let start = line_start(buf, caret)
+    let column = ordinal(buf, caret) - ordinal(buf, start)
+    var target = line_end(buf, caret) + 1
+    if up:
+        if start == 0:
+            return 0
+        target = line_start(buf, start - 1)
+    if target >= buf.len:
+        return buf.len
+    let end = line_end(buf, target)
+    var i: Int = 0
+    while i < column && target < end:
+        target = unicode.next_grapheme_start(buf, target)
+        i += 1
+    return target
+
+func destination(buf: borrow unicode.TextBuffer, caret: Int, motion: TextMotion) -> Int:
+    match motion:
+    case TextMotion.visual_left:
+        return unicode.previous_grapheme_start(buf, caret)
+    case TextMotion.visual_right:
+        return unicode.next_grapheme_start(buf, caret)
+    case TextMotion.visual_up:
+        return vertical(buf, caret, true)
+    case TextMotion.visual_down:
+        return vertical(buf, caret, false)
+    case TextMotion.line_home:
+        return line_start(buf, caret)
+    case TextMotion.line_end:
+        return line_end(buf, caret)
+    case TextMotion.document_home:
+        return 0
+    case TextMotion.document_end:
+        return buf.len
+    case TextMotion.word_previous:
+        var prev = caret
+        while prev > 0 && buf.bytes[prev - 1] <= 32:
+            prev = unicode.previous_grapheme_start(buf, prev)
+        while prev > 0 && buf.bytes[prev - 1] > 32:
+            prev = unicode.previous_grapheme_start(buf, prev)
+        return prev
+    case TextMotion.word_next:
+        var next = caret
+        while next < buf.len && buf.bytes[next] > 32:
+            next = unicode.next_grapheme_start(buf, next)
+        while next < buf.len && buf.bytes[next] <= 32:
+            next = unicode.next_grapheme_start(buf, next)
+        return next
+
+// Headless fixed-cell layout. A grapheme consumes one cell; hard breaks
+// and automatic wraps terminate a run without splitting a cluster.
+func layout(doc: borrow Document, job: borrow LayoutRequest) -> TextLayoutState:
+    let buf = buffer(doc)
+    let width = job.spec.available_inline_px / job.spec.font_size_px
+    var glyphs: Int = 0
+    var runs: Int = 0
+    var lines: Int = 1
+    var column: Int = 0
+    var i: Int = 0
+    while i < buf.len:
+        let next = unicode.next_grapheme_start(buf, i)
+        if buf.bytes[i] == 10 || buf.bytes[i] == 13:
+            column = 0
+            lines += 1
+        else:
+            if job.spec.soft_wrap && column > 0 && column >= width:
+                lines += 1
+                column = 0
+            if column == 0:
+                runs += 1
+            column += 1
+            glyphs += 1
+        i = next
+    return TextLayoutState(
+        request_generation: job.request, document_generation: doc.generation,
+        snapshot_generation: doc.snapshot, visual_lines: lines, glyph_runs: runs,
+        glyphs: glyphs, caret_stops: ordinal(buf, buf.len) + 1,
+        display_list_generation: job.request
+    )

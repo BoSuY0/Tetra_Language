@@ -1,0 +1,353 @@
+// Local CLI files. Descriptor-relative I/O does not follow a final symbolic link.
+module runtime.files
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.host as host
+import runtime.input_log as inputs
+import runtime.stream as stream
+
+var filename: [4096]u8
+var data0: [72]Int
+var cwd: [4096]u8
+var executable_path: [4096]u8
+var temporary: [32]u8
+
+pub func executable() -> wire.View
+uses io:
+    let exe = "/proc/self/exe\x00"
+    unsafe:
+        let file = exe.ptr as *const u8
+        let dst = executable_path.ptr as *mut u8
+        let n = linux.syscall3(89u64, file as u64, dst as u64, 4096u64) as Int
+        if n <= 0 || n >= 4096:
+            host.fail("cannot determine compiler path")
+        executable_path[n] = 0
+        return wire.View(data: dst as *const u8, len: n)
+
+func copy_name(path: wire.View) -> Bool:
+    if path.len <= 0 || path.len >= 4096 || !wire.no_nul(path):
+        return false
+    var i: Int = 0
+    while i < path.len:
+        filename[i] = wire.view_byte(path, i) as u8
+        i += 1
+    filename[i] = 0
+    return true
+
+pub func open(parent: Int, path: wire.View, flags: Int) -> Int
+uses io:
+    return open_mode(parent, path, flags, 384)
+
+pub func open_mode(parent: Int, path: wire.View, flags: Int, mode: Int) -> Int
+uses io:
+    if !copy_name(path):
+        return -1
+    unsafe:
+        let name = filename.ptr as *const u8
+        return linux.openat(parent as i64, name, (flags | 655360) as u64, mode as u32) as Int
+
+// O_PATH follows an input symlink but never reads a device or FIFO.
+pub func input(path: wire.View) -> Int
+uses io:
+    if !copy_name(path):
+        return -1
+    unsafe:
+        let name = filename.ptr as *const u8
+        return linux.openat(-100i64, name, 2621440u64, 0u32) as Int
+
+// Only an explicitly selected source may be a symlink. Reopen the checked
+// regular file, never a second resolution of a mutable path. Directory
+// walks, manifests, credentials and writable outputs still refuse links.
+pub func source(path: wire.View) -> Int
+uses io:
+    let fd = input(path)
+    if fd < 0:
+        return fd
+    defer:
+        linux.close(fd as i64)
+    if kind(fd) != 8:
+        return -1
+    return linux.openat(-100i64, inputs.descriptor(fd), 524288u64, 0u32) as Int
+
+pub func private_file(path: wire.View) -> Int
+uses io:
+    let fd = open(-100, path, 2048)
+    if fd < 0 || snapshot(fd) & 63 != 0:
+        return host.fail("expected a private, owner-only credential file")
+    return fd
+
+// Leave a byte of headroom to distinguish a full read from truncation.
+pub func read(parent: Int, name: wire.View, buffer: inout wire.Buffer) -> Int
+uses io:
+    let fd = open(parent, name, 2048)
+    if fd < 0:
+        return fd
+    defer:
+        linux.close(fd as i64)
+    if kind(fd) != 8:
+        return -1
+    return contents(fd, buffer)
+
+pub func contents(fd: Int, buffer: inout wire.Buffer) -> Int
+uses io:
+    let size = wire.capacity(buffer)
+    var n: Int = 0
+    while n < size:
+        let target = wire.write_ptr(buffer, n, size - n)
+        let got = linux.read(fd as i64, target, (size - n) as usize) as Int
+        if got == -4:
+            continue
+        if got < 0:
+            return -1
+        if got == 0:
+            return n
+        n += got
+    return -1
+
+pub func directory(parent: Int, name: wire.View, create: Bool) -> Int
+uses io:
+    let fd = open(parent, name, 65536)
+    if fd != -2 || !create:
+        return fd
+    unsafe:
+        let target = filename.ptr as *const u8
+        let rc = linux.syscall3(258u64, parent as u64, target as u64, 448u64)
+        if rc != 0i64 && rc != -17i64:
+            return rc as Int
+    return open(parent, name, 65536)
+
+pub func create_dir(parent: Int, name: wire.View) -> Int
+uses io:
+    if !copy_name(name):
+        return host.fail("invalid directory name")
+    unsafe:
+        let target = filename.ptr as *const u8
+        if linux.syscall3(258u64, parent as u64, target as u64, 493u64) != 0i64:
+            return host.fail("cannot create directory; destination must not exist")
+    let fd = directory(parent, name, false)
+    if fd < 0:
+        return host.fail("cannot open new directory")
+    return fd
+
+pub func root(name: wire.View) -> wire.View
+uses io:
+    let fd = directory(-100, name, false)
+    if fd < 0 || linux.syscall1(81u64, fd as u64) != 0i64:
+        host.fail("cannot open project root")
+    linux.close(fd as i64)
+    return current_dir()
+
+pub func current_dir() -> wire.View
+uses io:
+    unsafe:
+        let dst = cwd.ptr as *mut u8
+        let n = linux.syscall2(79u64, dst as u64, 4096u64) as Int
+        if n <= 1:
+            host.fail("cannot determine project root")
+        return wire.View(data: dst as *const u8, len: n - 1)
+
+pub func suffix(s: wire.View, from: Int) -> wire.View:
+    if from < 0 || from > s.len:
+        return wire.text_view("")
+    unsafe:
+        return wire.View(data: s.data.offset(from as isize), len: s.len - from)
+
+pub func equal(s: wire.View, expected: borrow String) -> Bool:
+    if s.len != expected.len:
+        return false
+    var i: Int = 0
+    while i < s.len:
+        if wire.view_byte(s, i) != expected[i] as Int:
+            return false
+        i += 1
+    return true
+
+pub func ends(s: wire.View, tail: borrow String) -> Bool:
+    return s.len >= tail.len && equal(suffix(s, s.len - tail.len), tail)
+
+pub func basename(s: wire.View) -> wire.View:
+    var n = s.len
+    while n > 0 && wire.view_byte(s, n - 1) != 47:
+        n -= 1
+    return suffix(s, n)
+
+pub func parent_dir(s: wire.View) -> Int
+uses io:
+    let leaf = basename(s)
+    if leaf.len == s.len:
+        return directory(-100, wire.text_view("."), false)
+    var end = s.len - leaf.len
+    while end > 1 && wire.view_byte(s, end - 1) == 47:
+        end -= 1
+    return directory(-100, wire.View(data: s.data, len: end), false)
+
+func stat(fd: Int, base: Int) -> Bool
+uses io:
+    unsafe:
+        let dst = __method.offset(data0.ptr as *mut i32, base as isize)
+        return linux.syscall2(5u64, fd as u64, dst as u64) == 0i64
+
+pub func kind(fd: Int) -> Int
+uses io:
+    if !stat(fd, 0):
+        return 0
+    return data0[6] >> 12 & 15
+
+pub func owned_directory(fd: Int, private0: Bool) -> Bool
+uses io:
+    if kind(fd) != 4 || data0[7] != linux.syscall0(107u64) as Int:
+        return false
+    if private0:
+        return data0[6] & 63 == 0
+    return data0[6] & 18 == 0
+
+pub func owned_file(fd: Int) -> Bool
+uses io:
+    if kind(fd) != 8 || data0[7] != linux.syscall0(107u64) as Int:
+        return false
+    return data0[4] == 1 && data0[5] == 0 && data0[6] & 3647 == 0
+
+// Snapshot a regular generated file that belongs to this user. Do not
+// replace links, protected files or files with special permission bits.
+pub func output_mode(fd: Int) -> Int
+uses io:
+    if kind(fd) != 8 || data0[7] != linux.syscall0(107u64) as Int:
+        return -1
+    if data0[4] != 1 || data0[5] != 0 || data0[6] & 3584 != 0 || data0[6] & 128 == 0:
+        return -1
+    return data0[6] & 511
+
+pub func permissions(fd: Int) -> Int
+uses io:
+    if kind(fd) != 8:
+        return host.fail("expected a regular file")
+    return data0[6] & 511
+
+pub func same(a: Int, b: Int) -> Bool
+uses io:
+    return stat(a, 0) && stat(b, 36) && data0[0] == data0[36] && data0[1] == data0[37] &&
+        data0[2] == data0[38] && data0[3] == data0[39]
+
+// Capture identity before reading, check it again immediately before replacement.
+pub func snapshot(fd: Int) -> Int
+uses io:
+    if kind(fd) != 8 || data0[4] != 1 || data0[5] != 0 || data0[6] & 3584 != 0:
+        return host.fail("expected a regular file with a single link and no special mode bits")
+    return data0[6] & 511
+
+pub func current(parent: Int, leaf: *const u8) -> Bool
+uses io:
+    let fd = linux.openat(parent as i64, leaf, 0xa0800u64, 0u32)
+    if fd < 0i64:
+        return false
+    let ok = stat(fd as Int, 36)
+    linux.close(fd)
+    var i: Int = 0
+    while i < 30:
+        // Reading the file may itself have changed atime.
+        if (i < 18 || i >= 22) && data0[i] != data0[i + 36]:
+            return false
+        i += 1
+    return ok
+
+pub func write(fd: Int, data: wire.View) -> Bool
+uses io:
+    return stream.send(fd, data) && linux.fsync(fd as i64) == 0i64
+
+// Only publish complete, durable files. renameat2 with NOREPLACE also prevents two
+// imports from overwriting a concurrently published content-addressed object.
+func install(
+    parent: Int,
+    tmp: wire.View,
+    name: *const u8,
+    data: wire.View,
+    replace: Bool,
+    mode: Int
+) -> Int
+uses io:
+    if !wire.c_string(tmp):
+        return -1
+    let fd = open(parent, wire.View(data: tmp.data, len: tmp.len - 1), 193)
+    if fd < 0:
+        return fd
+    var ok = true
+    if mode >= 0:
+        ok = linux.syscall2(91u64, fd as u64, mode as u64) == 0i64
+    ok = ok && write(fd, data)
+    let rc = linux.close(fd as i64)
+    let checked = !replace || mode < 0 || current(parent, name)
+    return finish(parent, tmp, name, replace, ok && rc == 0i64 && checked)
+
+pub func finish(
+    parent: Int,
+    tmp: wire.View,
+    name: *const u8,
+    replace: Bool,
+    ready: Bool
+) -> Int
+uses io:
+    var flags: u64 = 1u64
+    if replace:
+        flags = 0u64
+    unsafe:
+        let dir = parent as u64
+        let slot = tmp.data
+        if ready:
+            let out = linux.syscall5(316u64, dir, slot as u64, dir, name as u64, flags)
+            if out == 0i64:
+                return linux.fsync(parent as i64) as Int
+        linux.syscall3(263u64, dir, slot as u64, 0u64)
+    return -1
+
+pub func publish(
+    parent: Int,
+    tmp: borrow String,
+    name: *const u8,
+    data: wire.View,
+    replace: Bool
+) -> Int
+uses io:
+    return install(parent, wire.text_view(tmp), name, data, replace, -1)
+
+// Serialize only writers for the same leaf, not unrelated outputs of
+// concurrent builds. A hash collision can only cause a busy result.
+pub func edit_lock(leaf: wire.View) -> wire.View:
+    let letters = "0123456789abcdef"
+    let prefix = ".tetra-edit-"
+    var h: Int = 0
+    var i: Int = 0
+    while i < leaf.len - 1:
+        h = h * 16777619 ^ wire.view_byte(leaf, i)
+        i += 1
+    i = 0
+    while i < prefix.len:
+        temporary[i] = prefix[i]
+        i += 1
+    while i < prefix.len + 8:
+        temporary[i] = letters[h & 15]
+        h = h >> 4
+        i += 1
+    temporary[i] = 0
+    unsafe:
+        return wire.View(data: temporary.ptr as *const u8, len: i + 1)
+
+pub func replace(parent: Int, leaf: wire.View, data: wire.View, mode: Int) -> Int
+uses io:
+    if !wire.c_string(leaf) || mode < 0 || mode > 511:
+        return host.fail("invalid file update")
+    if install(parent, edit_lock(leaf), leaf.data, data, true, mode) != 0:
+        return host.fail("cannot update file; check for concurrent edits")
+    return 0
+
+pub func create(parent: Int, leaf: wire.View, data: wire.View) -> Int
+uses io:
+    return create_mode(parent, leaf, data, -1)
+
+pub func create_mode(parent: Int, leaf: wire.View, data: wire.View, mode: Int) -> Int
+uses io:
+    if !wire.c_string(leaf) || mode < -1 || mode > 511:
+        return host.fail("invalid new file path")
+    if install(parent, edit_lock(leaf), leaf.data, data, false, mode) != 0:
+        return host.fail("cannot create file; destination must not exist")
+    return 0

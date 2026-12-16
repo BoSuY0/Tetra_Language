@@ -1,0 +1,162 @@
+// Integer proof endpoints are signed magnitudes, not machine values. Keep
+// -2^63 and 2^64-1 exact even when a predicate exceeds its operand's range.
+module sema.intervals
+
+import frontend.lexer as lex
+import link.image as bin
+import sema.symbols as sym
+import sema.widths as widths
+
+pub struct Endpoint:
+    magnitude: u64
+    negative: Bool
+
+pub struct Span:
+    low: Endpoint
+    high: Endpoint
+
+pub const GT: Int = 1
+pub const GE: Int = 2
+pub const LT: Int = 3
+pub const LE: Int = 4
+pub const EQ: Int = 5
+pub const NE: Int = 6
+
+pub func comparison(t: Int, truth: Bool) -> Int:
+    var op = 0
+    if lex.eq(t, ">"):
+        op = GT
+    else if lex.eq(t, ">="):
+        op = GE
+    else if lex.eq(t, "<"):
+        op = LT
+    else if lex.eq(t, "<="):
+        op = LE
+    else if lex.eq(t, "=="):
+        op = EQ
+    else if lex.eq(t, "!="):
+        op = NE
+    if truth || op == 0:
+        return op
+    if op >= EQ:
+        return EQ + NE - op
+    return GT + LE - op
+
+pub func value(n: u64, negative: Bool) -> Endpoint:
+    return Endpoint(magnitude: n, negative: negative && n != 0u64)
+
+pub func read(t: Int, negative: Bool) -> Endpoint
+uses io:
+    let low = lex.wide(t, 8) as u32 as u64
+    let high = lex.high_word() as u32 as u64
+    return value(high << 32 | low, negative)
+
+pub func point(n: Endpoint) -> Span:
+    return Span(low: n, high: n)
+
+pub func unknown() -> Span:
+    return Span(low: value(1u64, false), high: value(0u64, false))
+
+pub func less(a: Endpoint, b: Endpoint) -> Bool:
+    if a.negative != b.negative:
+        return a.negative
+    if a.negative:
+        return a.magnitude > b.magnitude
+    return a.magnitude < b.magnitude
+
+pub func known(r: Span) -> Bool:
+    return !less(r.high, r.low)
+
+pub func contains(outer: Span, item: Span) -> Bool:
+    return known(item) && !less(item.low, outer.low) && !less(outer.high, item.high)
+
+pub func domain(ty: Int) -> Span:
+    let lane = widths.machine(sym.plain(ty))
+    if !sym.integer(lane):
+        return unknown()
+    var bits = 32
+    if lane == 4 || lane == sym.I8:
+        bits = 8
+    else if lane == 7 || lane == 15:
+        bits = 16
+    else if lane == 5 || lane == 8:
+        bits = 64
+    if lane == 4 || lane == 6 || lane == 7 || lane == 8:
+        let limit = 18446744073709551615u64 >> (64 - bits)
+        return Span(low: value(0u64, false), high: value(limit, false))
+    let end = 1u64 << (bits - 1)
+    return Span(low: value(end, true), high: value(end - 1u64, false))
+
+func opposite(x: Endpoint) -> Endpoint:
+    return value(x.magnitude, !x.negative)
+
+func overflow(a: Endpoint, b: Endpoint) -> Bool:
+    return a.negative == b.negative && a.magnitude > ~b.magnitude
+
+func sum(a: Endpoint, b: Endpoint) -> Endpoint:
+    if a.negative == b.negative:
+        return value(a.magnitude + b.magnitude, a.negative)
+    if a.magnitude < b.magnitude:
+        return value(b.magnitude - a.magnitude, b.negative)
+    return value(a.magnitude - b.magnitude, a.negative)
+
+// Only add or subtract one after proving the new bound is representable.
+pub func restrict(r: Span, op: Int, n: Endpoint) -> Span:
+    var result = r
+    if op == NE:
+        if n.magnitude != 0u64 || r.low.negative:
+            return r
+        return restrict(r, GT, n)
+    if op == GT:
+        if !less(n, r.high):
+            return unknown()
+        if !less(n, r.low):
+            result.low = sum(n, value(1u64, false))
+    if op == LT:
+        if !less(r.low, n):
+            return unknown()
+        if !less(r.high, n):
+            result.high = sum(n, value(1u64, true))
+    if (op == GE || op == EQ) && less(r.low, n):
+        result.low = n
+    if (op == LE || op == EQ) && less(n, r.high):
+        result.high = n
+    return result
+
+pub func intersect(a: Span, b: Span) -> Span:
+    return restrict(restrict(a, GE, b.low), LE, b.high)
+
+pub func arithmetic(ty: Int, a: Span, b: Span, subtract: Bool) -> Span:
+    if !known(a) || !known(b):
+        return unknown()
+    var right = b
+    if subtract:
+        right.low = opposite(b.high)
+        right.high = opposite(b.low)
+    if overflow(a.low, right.low) || overflow(a.high, right.high):
+        return unknown()
+    let result = Span(low: sum(a.low, right.low), high: sum(a.high, right.high))
+    if !contains(domain(ty), result):
+        return unknown()
+    return result
+
+pub func number(n: u64) -> Int:
+    if n >= 10u64:
+        number(n / 10u64)
+    return bin.byte0(48 + (n % 10u64) as Int)
+
+func write(n: Endpoint) -> Int:
+    if n.negative:
+        bin.byte0(45)
+    return number(n.magnitude)
+
+pub func describe(r: Span) -> Int:
+    if !known(r):
+        return bin.raw("unknown")
+    if !less(r.low, r.high):
+        return write(r.low)
+    bin.byte0(91)
+    write(r.low)
+    bin.pair(44, 32)
+    write(r.high)
+    return bin.byte0(93)

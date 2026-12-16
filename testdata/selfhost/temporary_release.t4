@@ -1,0 +1,54 @@
+module temporary_release
+
+func fail(count: Int) -> Int throws []u8
+uses alloc, mem:
+    if count <= 0:
+        return 42
+    var bytes = core.make_u8(count)
+    bytes[count - 1] = 11
+    throw bytes
+
+func relay(count: Int) -> Int throws []u8
+uses alloc, mem:
+    return try fail(count)
+
+func allocate() -> []u16 throws Int
+uses alloc, mem:
+    return core.make_u16(524288)
+
+func release() -> Int throws Int
+uses alloc, mem:
+    drop(try allocate())
+    return 0
+
+async func task() -> []u8
+uses alloc, mem:
+    return core.make_u8(1048576)
+
+async func main() -> Int
+uses alloc, mem:
+    var value = core.make_u8(1024)
+    value[0] = 42
+    value = value
+    for i in 0..<64:
+        drop(core.make_u8(1048576))
+        drop(core.slice_copy_u8(value))
+        drop(await task())
+        let status = catch release():
+        case _:
+            1
+        let first = catch fail(1048576):
+        case _:
+            21
+        let second = catch relay(1048576):
+        case _:
+            21
+        if status != 0 || first + second != value[0]:
+            return 1
+    drop(value)
+    let ok = catch relay(0):
+    case _:
+        0
+    if ok != 42:
+        return 2
+    return 0

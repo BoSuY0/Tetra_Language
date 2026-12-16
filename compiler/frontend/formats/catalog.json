@@ -1,0 +1,64 @@
+[
+  {
+    "name": "T4 Source Format",
+    "extension": ".t4",
+    "role": "source",
+    "description": "Tetra source file for capsules, apps, kernels, drivers, UI, games, and tests.",
+    "primary": true
+  },
+  {
+    "name": "Legacy Tetra Source Format",
+    "extension": ".tetra",
+    "role": "source",
+    "description": "Legacy Tetra source file kept for backward compatibility.",
+    "legacy": true
+  },
+  {
+    "name": "Todex Fragment",
+    "extension": ".tdx",
+    "role": "todex-fragment",
+    "description": "Todex encrypted semantic fragment."
+  },
+  {
+    "name": "T4 Seed",
+    "extension": ".t4s",
+    "role": "offline-seed",
+    "description": "Tetra Seed offline bundle."
+  },
+  {
+    "name": "T4 Interface",
+    "extension": ".t4i",
+    "role": "interface",
+    "description": "T4 interface file for fast type-checking without full source."
+  },
+  {
+    "name": "T4 Proof",
+    "extension": ".t4p",
+    "role": "proof",
+    "description": "T4 proof and verification file."
+  },
+  {
+    "name": "T4 Replay",
+    "extension": ".t4r",
+    "role": "replay",
+    "description": "T4 replay file for reproducible bugs and desync reports."
+  },
+  {
+    "name": "T4 Quest",
+    "extension": ".t4q",
+    "role": "quest",
+    "description": "T4 executable quest file."
+  },
+  {
+    "name": "Tetra NeedMap",
+    "extension": ".tneed",
+    "role": "needmap",
+    "description": "NeedMap file describing missing Todex fragments for offline builds."
+  },
+  {
+    "name": "Tetra Semantic Lock",
+    "file_name": "Tetra.lock",
+    "role": "semantic-lock",
+    "description": "Tetra semantic lockfile for versions, policies, and reproducibility guarantees."
+  }
+]

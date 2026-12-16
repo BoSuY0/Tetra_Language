@@ -1,0 +1,19 @@
+module local_message
+
+struct Point:
+    x: Int
+    y: Int
+
+enum Mail:
+    case pair(Point)
+    case empty
+
+func main() -> Int
+uses actors:
+    if core.send_typed(core.self(), Mail.pair(Point(x: 11, y: 31))) != 0:
+        return 1
+    match core.recv_typed<Mail>():
+    case Mail.pair(point):
+        return point.x + point.y - 42
+    case Mail.empty:
+        return 2

@@ -1,0 +1,184 @@
+// The standalone heap retains only authority, workers, optional domains
+// and the root. Direct allocations and empty spans are not cached. The
+// plan names the usable mappings; their two guard pages follow the same
+// ownership and have no separate entries.
+module runtime.heap
+
+var tls_pages: usize
+var clock_words: [2]usize
+var compare_row: [16]usize
+var target_digest: [4]usize
+
+func all_zero(base: usize, bytes: Int) -> Bool
+uses mem:
+    for i in 0..<(bytes / 8):
+        if load(base, i * 8) != 0usize:
+            return false
+    return true
+
+func quiescent() -> Bool
+uses mem:
+    return load(root, WORKER_COUNT) == 0usize && load(root, LIVE) == 0usize &&
+        load(root, LOGICAL) == 0usize && load(root, NONPROCESS) == 0usize &&
+        load(root, 152) == 0usize && load(root, 160) == 0usize &&
+        load(root, DIRECTORY + 24) == 0usize && pending_head == 0usize && pending_tail == 0usize
+
+func coordinator() -> Bool
+uses io, mem:
+    let tid = core.heap_syscall(186)
+    return tid > 0i64 && tid == core.heap_syscall(39) &&
+        load(lifecycle, 24) == pair(1, tid as Int) &&
+        load(lifecycle, 8) == lifecycle + MUTABLE && load(lifecycle, 16) == 192usize &&
+        load(lifecycle, 32) == 0usize && load(lifecycle, 40) == 1usize
+
+func tick_clock() -> usize
+uses io, mem:
+    unsafe:
+        let dest = clock_words.ptr as usize
+        if core.heap_syscall(228, 1, dest) != 0i64:
+            fault(2013)
+    if clock_words[0] > (~0usize / 1000000000usize) - 1usize || clock_words[1] >= 1000000000usize:
+        fault(2013)
+    let value = clock_words[0] * 1000000000usize + clock_words[1]
+    if value < load(lifecycle, 232):
+        fault(2013)
+    put(lifecycle, 232, value)
+    return value
+
+func plan_row(index: Int) -> usize:
+    return lifecycle + PLAN + (64 + index * 128) as usize
+
+func disjoint(a: usize, size: usize, b: usize, length: usize) -> Bool:
+    return a + size + 2usize * PAGE <= b || b + length + 2usize * PAGE <= a
+
+func target_row(row: usize, stage: Int) -> Bool
+uses mem:
+    var base = root
+    var length = ROOT_BYTES
+    var epoch = 1usize
+    var leaf = 11864
+    var identity = 1usize
+    if stage == 1:
+        base = authority_pages
+        length = AUTH_BYTES
+        leaf = 11832
+        identity = DOMAINS as usize
+        if load(root, AUTH_ARENA) != base || load(root, 11760) != epoch:
+            return false
+    else if stage == 3:
+        base = tls_pages
+        length = TLS_BYTES
+        leaf = 11800
+        identity = 0usize
+        epoch = load(root, TLS_ISSUED)
+        if load(root, TLS_ARENA) != base || epoch == 0usize || epoch > TLS_BYTES / TLS_SLOT:
+            return false
+    else if stage == 4:
+        base = domain_pages
+        length = DOMAIN_BYTES
+        leaf = 11976
+        identity = DOMAINS as usize
+        if load(root, ARENA) != base || load(root, 208) != epoch:
+            return false
+    else if stage != 8 || load(root, EPOCH) != epoch:
+        return false
+    if base < PAGE || base % PAGE != 0usize || base > ~0usize - length - 2usize * PAGE ||
+       !disjoint(base, length, lifecycle, CONTROL_BYTES):
+        return false
+    put(row, 0, pair(1, 128))
+    put(row, 8, stage as usize)
+    put(row, 16, base)
+    put(row, 24, length)
+    put(row, 32, epoch)
+    put(row, 40, (stage + 1) as usize)
+    copy_digest(root + 11800usize, row + 48usize)
+    copy_digest(root + leaf as usize, row + 80usize)
+    put(row, 112, identity)
+    put(row, 120, 0usize)
+    return true
+
+func append_target(index: Int, stage: Int) -> Int
+uses io, mem:
+    let row = plan_row(index)
+    if !target_row(row, stage):
+        return fault(2011)
+    for i in 0..<index:
+        let other = plan_row(i)
+        if !disjoint(load(row, 16), load(row, 24), load(other, 16), load(other, 24)):
+            return fault(2011)
+    return index + 1
+
+func seal_manifest(live: Bool) -> Int
+uses io, mem:
+    let m = lifecycle + MUTABLE
+    let generation = add(m, 16, 1usize)
+    if generation == 0usize:
+        return fault(2013)
+    hash_record(m, 160, m + 160usize)
+    copy_digest(m + 160usize, lifecycle + 48usize)
+    if live:
+        copy_digest(m + 160usize, root + 424usize)
+        put(root, 11960, generation)
+        put(root, 11768, load(m, 80))
+        put(root, 11776, load(m, 88))
+        put(root, 11784, load(m, 96))
+        put(root, 11792, low(load(m, 104)) as usize)
+        put(root, 416, pair(high(load(m, 104)), low(load(m, 112))))
+    return 1
+
+func freeze_plan() -> Int
+uses io, mem:
+    let plan = lifecycle + PLAN
+    let m = lifecycle + MUTABLE
+    if !coordinator() || !bound_contract() || !registry_valid() || !quiescent() ||
+       load(root, 8) != pair(2, 40) || load(root, DIRECTORY + 8) != pair(1, 1) ||
+       !all_zero(m, 192) || !all_zero(plan, PLAN_EXTENT as Int) ||
+       !all_zero(lifecycle + PAGE, 4096) || !all_zero(lifecycle + 48usize, 152):
+        return fault(2011)
+    let now = tick_clock()
+    if now > ~0usize - 30000000000u64 as usize:
+        return fault(2011)
+    put(lifecycle, 208, now + 30000000000u64 as usize)
+    put(lifecycle, 224, load(lifecycle, 208))
+    put(root, 8, pair(3, 40))
+    put(root, DIRECTORY + 8, pair(2, 1))
+    transition(4, 5)
+    var n = append_target(0, 1)
+    if tls_pages != 0usize:
+        n = append_target(n, 3)
+    else if load(root, TLS_ARENA) != 0usize || load(root, TLS_ISSUED) != 0usize:
+        return fault(2011)
+    if domain_pages != 0usize:
+        n = append_target(n, 4)
+    n = append_target(n, 8)
+    put(plan, 0, pair(5, 525376))
+    put(plan, 8, pair(n, 64 + 128 * n))
+    put(plan, 16, 1usize)
+    put(plan, 24, 1usize)
+    copy_digest(root + 11800usize, plan + 32usize)
+    if core.heap_syscall(10, plan, PLAN_EXTENT, 1) != 0i64:
+        return fault(2011)
+    hash_record(plan, PLAN_BYTES as Int, m + 48usize)
+    copy_digest(m + 48usize, root + 11896usize)
+    put(root, 11944, load(plan, 8))
+    put(m, 0, pair(5, 160))
+    put(m, 8, 1usize)
+    put(m, 24, pair(load(root, 12200) as Int, 1))
+    put(m, 40, 1usize)
+    put(m, 112, pair(0, n))
+    copy_digest(root + 296usize, m + 120usize)
+    seal_manifest(true)
+    put(root, 8, pair(3, 56))
+    return n
+
+// Compare the entire target identity freshly derived from the surviving
+// root with its immutable row. Never follow a mutable manifest pointer.
+func target_matches(row: usize, stage: Int) -> Bool
+uses mem:
+    unsafe:
+        let candidate = compare_row.ptr as usize
+        let expected = target_digest.ptr as usize
+        if !target_row(candidate, stage):
+            return false
+        hash_record(row, 128, expected)
+        return digest_matches(candidate, 128, expected)

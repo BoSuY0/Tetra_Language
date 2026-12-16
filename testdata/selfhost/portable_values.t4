@@ -1,0 +1,18 @@
+module portable_values
+
+func pair(x: Int) -> ((Int, Bool), u8):
+    return ((x + 2, true), 129u8)
+
+func main() -> Int:
+    const count = (7 * 2) % 5
+    let item = pair(count)
+    let inner = item.0
+    if !inner.1 || inner.0 != 6:
+        return 1
+    if core.rotl(item.1, 9) != 3u8 || core.rotr(3u8, 1) != item.1:
+        return 2
+    if core.rotr(1u16, 1) != 32768u16 || core.rotl(1u32, 33) != 2u32:
+        return 3
+    if core.rotl(1u64, 63) != 0x8000000000000000u64:
+        return 4
+    return 0

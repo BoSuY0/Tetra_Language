@@ -1,0 +1,291 @@
+module driver.cli
+
+import driver.actor_net as actor_net
+import driver.command_flags as command_flags
+import driver.context as context
+import driver.metadata as metadata
+import driver.eco as eco
+import driver.dependency as dependency
+import driver.doc as doc
+import driver.doctor as doctor
+import driver.flags as flags
+import driver.fmt as fmt
+import driver.inspect as inspect
+import driver.output as output
+import driver.platforms as platforms
+import driver.project as project
+import driver.workspace as workspace
+import driver.scaffold as scaffold
+import driver.smoke as smoke
+import driver.surface as surface
+import driver.temporary as temporary
+import link.image as bin
+import link.json as json
+import runtime.commands as commands
+import runtime.host as host
+import runtime.targets as platforms0
+
+func usage(fd: Int) -> Int
+uses io:
+    bin.raw("usage: tetra <command> [options]\n\n")
+    bin.raw("core workflow:\n")
+    bin.raw("  check    validate source without emitting artifacts\n")
+    bin.raw("  prove    verify where contracts and nonzero divisors in a module\n")
+    bin.raw("  build    validate source and emit or link artifacts\n")
+    bin.raw("  materialize    compile a signed Todex for a target\n\n")
+    bin.raw("tooling commands:\n")
+    bin.raw("  version targets features formats doctor actor-net project workspace new\n")
+    bin.raw("  run smoke surface fmt test bench doc inspect interface clean eco lsp\n")
+    bin.raw("  add remove update net\n")
+    bin.send(fd)
+    if fd == 2:
+        return 2
+    return 0
+
+func unknown(op: Int) -> Int
+uses io:
+    bin.rewind(0)
+    bin.raw("unknown command ")
+    json.quoted(host.argument_view(op))
+    bin.byte0(10)
+    return usage(2)
+
+func describe(op: Int, core: Bool) -> Int
+uses io:
+    if host.argument(op, commands.actor_net_name()):
+        return actor_net.usage(false)
+    if host.argument(op, "surface"):
+        return surface.usage()
+    bin.raw("usage: tetra ")
+    if op != host.next_arg(0):
+        bin.raw("surface ")
+    bin.append(host.argument_view(op))
+    // Standalone usage goes to stdout. Flag help goes to stderr even on success.
+    if host.argument(op, commands.version_name()):
+        bin.byte0(10)
+        return bin.send(1)
+    else if host.argument(op, commands.new_name()):
+        bin.raw(" TEMPLATE [options] <NameOrPath>\n")
+        bin.raw("templates: app lib workspace driver-linux driver-freestanding surface-app\n")
+        return bin.send(1)
+    else if host.argument(op, commands.project_name()):
+        bin.raw(" <info|sync|deps> [options] [path]\n")
+        return bin.send(1)
+    else if host.argument(op, "workspace"):
+        bin.raw(" <init|add|remove|list|check|graph|sync|build|test|run> [options] [path]\n")
+        return bin.send(1)
+    else if host.argument(op, commands.targets_name()):
+        bin.raw(" [--experimental] [--format text|json|toon]\n")
+    else if host.argument(op, "features") || host.argument(op, commands.formats_name()):
+        bin.raw(" [--format text|json|toon]\n")
+    else if host.argument(op, commands.doc_name()):
+        bin.raw(" [-o FILE] [--html FILE] [--diagnostics text|json|toon] [PATH...]\n")
+    else if host.argument(op, commands.interface_name()):
+        bin.raw(" [--check] [-o FILE] [--diagnostics text|json|toon] INPUT\n")
+    else if host.argument(op, commands.clean_name()):
+        bin.raw(" [--target TRIPLE]\n")
+    else if host.argument(op, commands.doctor_name()):
+        bin.raw(" [--format text|json|toon] [PATH]\n")
+    else if host.argument(op, commands.smoke_name()):
+        bin.raw(" [--target TRIPLE] [--list --format text|json|toon] [--run=false]\n")
+        bin.raw("  --report FILE [--report-format=json|toon|both] [--islands-debug]\n")
+        bin.raw("  --runtime auto|builtin|selfhost [--jobs 1..4]\n")
+    else if host.argument(op, "inspect"):
+        bin.raw(" symbols [PATH...] [--root PATH] [--format=json]\n")
+        return bin.send(1)
+    else if host.argument(op, commands.fmt_name()):
+        bin.raw(" [--check|--write] [--diagnostics text|json|toon] PATH...\n")
+    else if host.argument(op, commands.lsp_name()):
+        bin.raw(" --stdio [--format=json] | --stdio-smoke FILE [--format=json|toon]\n")
+    else if host.argument(op, commands.test_name()) || host.argument(op, "bench"):
+        bin.raw(" [--run REGEXP] [--jobs 1..4] [--timeout DURATION] [PATH...]\n")
+        bin.raw("  --report, --format text|json|toon   choose a test result format\n")
+        if host.argument(op, commands.test_name()):
+            bin.raw("  --target TRIPLE [--abi | --atomic-stress | --fuzz]\n")
+            bin.raw("  --all-targets [--brutal]   run ABI or all target suites\n")
+        else:
+            bin.raw("  --iterations N   run each benchmark N times (default 1000)\n")
+    else if host.argument(op, "net"):
+        bin.raw(" <up|status|trace|call|deploy> [--workspace dir] [--topology mode]\n")
+        bin.raw("Modes: local (default), cluster. Call: tetra net call METHOD [INT ...]\n")
+        return bin.send(1)
+    else if host.argument(op, commands.eco_name()):
+        bin.raw(" pin|commit|log|branch|diff|merge|push|pull|mirror [options]\n")
+        bin.raw("  verify artifacts seed needmap vault trust pack unpack materialize\n")
+        bin.raw("  login publish download tetrahub\n")
+        bin.raw("Write the project lock with tetra eco verify --lock Tetra.lock Capsule.t4\n")
+        return bin.send(1)
+    else if host.argument(op, "add"):
+        bin.raw(" [--project PATH] [--version REQUIREMENT] [--git URL#REF] ID[@VERSION]\n")
+    else if host.argument(op, "remove"):
+        bin.raw(" [--project PATH] ID\n")
+    else if host.argument(op, "update"):
+        bin.raw(" [--project PATH]\n")
+    else if host.argument(op, "materialize"):
+        bin.raw(" app.tdx --target triple -o output [options]\n")
+        bin.raw("  --render BACKEND   auto, none, spirv, vulkan or cpu\n")
+    else if !core:
+        return unknown(op)
+    else:
+        bin.raw(" [options] <source or Capsule directory>\n")
+        bin.raw("  --target TRIPLE  select the output platform\n")
+        bin.raw("  -I DIR           add a module search root\n")
+        if host.argument(op, commands.build_name()) || host.argument(op, commands.run_name()):
+            bin.raw("  --islands-debug  protect released Linux island pages\n")
+        if host.argument(op, commands.run_name()):
+            bin.raw("  -o PATH                also keep the compiled source program\n")
+            bin.raw("  -g                     generate Linux x64 debug information\n")
+            bin.raw("  --trust-signer SHA256  pin the signer of a foreign Todex\n")
+            bin.raw("  --sandbox MODE         auto, on, or off (local Todex only)\n")
+            bin.raw("  --adaptive-opt         profile a local Todex and cache an -O3 build\n")
+            bin.raw("  --watch                restart after a successful Linux x64 rebuild\n")
+        if host.argument(op, commands.build_name()):
+            bin.raw("  -o PATH          write the artifact to PATH\n")
+            bin.raw("  --emit FORMAT    exe, obj, tobj, staticlib, sharedlib, tsir, todex,\n")
+            bin.raw("                   render-ir, spirv, shader-c, shader-obj or bin\n")
+            bin.raw("  -O0|-O1|-O2|-O3|-Os    select speed or code size\n")
+            bin.raw("  --release              alias for -O2\n")
+            bin.raw("  --cpu TIER             baseline, native, sse4.1, avx2 or avx512f\n")
+            bin.raw("  --pgo-gen PATH         collect branch and function counts on exit\n")
+            bin.raw("  --pgo-use PATH         use counts from a matching -O2 or -O3 build\n")
+            bin.raw("  --all-targets          build every target in Capsule.t4\n")
+            bin.raw("  --jobs N               up to four dependency or target builds at once\n")
+            bin.raw("  --artifacts MODE       strict (default) or auto (sync dependencies)\n")
+            bin.raw("  --sign-key FILE        private 32-byte Ed25519 seed for --emit todex\n")
+            bin.raw("  --code-model MODEL     small, kernel or large for freestanding x86\n")
+            bin.raw("  --kernel-return-thunk  external Linux return thunk for kernel objects\n")
+    if core:
+        bin.raw("Use one or two dashes. Boolean flags also accept =true or =false.\n")
+        flags.describe()
+    return bin.send(2)
+
+pub func finished(status: Int) -> Int
+uses io:
+    if status != 0 || host.supervising() ||
+       host.kind() != 1 && host.kind() != 2 && host.kind() != 6:
+        return status
+    bin.rewind(0)
+    if host.kind() == 6 || host.todex():
+        bin.append(host.destination())
+    else if host.kind() == 2:
+        bin.raw("Checked: ")
+        bin.append(context.checked_input())
+    else if host.check_only():
+        bin.raw("Interface-only build checked: ")
+        bin.append(context.checked_input())
+        if host.multiple():
+            bin.raw(" (")
+            bin.raw(host.triple())
+            bin.byte0(41)
+    else:
+        bin.raw("Built: ")
+        bin.append(host.destination())
+    bin.byte0(10)
+    return bin.send(1)
+
+// Return -1 for commands that need the compiler driver.
+pub func dispatch() -> Int
+uses io:
+    let size = host.read_args()
+    var op = host.next_arg(0)
+    if op >= size:
+        return usage(2)
+    var arg = host.next_arg(op)
+    if flags.help(op) && arg == size:
+        return usage(1)
+    // These two subcommands have the check/run grammar. Keep their prefix
+    // in argv so the compiler still selects the Surface host.
+    if host.argument(op, "surface") &&
+       (host.argument(arg, commands.check_name()) || host.argument(arg, commands.run_name())):
+        op = arg
+        arg = host.next_arg(op)
+    if host.argument(op, "prove"):
+        if arg >= size || host.next_arg(arg) != size || flags.help(arg):
+            bin.raw("usage: tetra prove <module>\n")
+            bin.send(2)
+            if arg < size && host.next_arg(arg) == size:
+                return 0
+            return 2
+        return -1
+    let core_flags = command_flags.prepare(op, arg)
+    if core_flags == 1:
+        return describe(op, true)
+    if core_flags == 0:
+        return -1
+    if flags.help(arg) && host.next_arg(arg) == size:
+        return describe(op, false)
+    if host.argument(op, commands.version_name()):
+        if arg != size:
+            return output.invalid("version does not accept arguments")
+        bin.raw(output.version())
+        bin.byte0(10)
+        return bin.send(1)
+    if host.argument(op, commands.doc_name()):
+        return doc.run(arg)
+    if host.argument(op, commands.actor_net_name()):
+        return actor_net.run(arg)
+    if host.argument(op, "surface"):
+        return surface.run(arg)
+    if host.argument(op, commands.doctor_name()):
+        return doctor.run(arg)
+    if host.argument(op, commands.smoke_name()):
+        return smoke.run(arg)
+    if host.argument(op, commands.clean_name()):
+        if flags.parse(arg, "target:") != 0:
+            return 2
+        if flags.size() != 0:
+            return output.invalid("clean does not accept positional arguments")
+        var platform: Int = 0
+        if flags.has("target"):
+            platform = platforms0.parse(host.argument_view(flags.position("target")))
+            if platform == 0:
+                return output.invalid("invalid cache target")
+        return temporary.clean(platform)
+    if host.argument(op, "inspect"):
+        if host.argument(arg, "symbols") && flags.help(host.next_arg(arg)):
+            return describe(op, false)
+        return inspect.run(arg)
+    if host.argument(op, commands.eco_name()):
+        return eco.run(arg)
+    if host.argument(op, "add") || host.argument(op, "remove") || host.argument(op, "update"):
+        return dependency.edit(op)
+    if host.argument(op, commands.project_name()):
+        return project.run(arg)
+    if host.argument(op, "workspace"):
+        return workspace.run(arg)
+    if host.argument(op, commands.new_name()):
+        return scaffold.run(arg)
+    if host.argument(op, commands.fmt_name()):
+        return fmt.run(arg)
+    let features = host.argument(op, "features")
+    let targets = host.argument(op, commands.targets_name())
+    if features || targets || host.argument(op, commands.formats_name()):
+        flags.reset()
+        flags.declare("format:")
+        if targets:
+            flags.declare("experimental")
+        if flags.scan(arg) != 0:
+            return 2
+        if flags.size() != 0:
+            return output.invalid("unexpected positional argument")
+        var format: Int = 0
+        if flags.has("format"):
+            format = output.value(flags.position("format"))
+            if format < 0:
+                return output.invalid("unsupported --format")
+        if targets:
+            return platforms.show(format, flags.has("experimental"))
+        return metadata.show(features, format)
+    if host.argument(op, "net"):
+        let first = host.next_arg(arg)
+        if flags.help(first):
+            flags.reset()
+            flags.declare("workspace:")
+            if host.argument(arg, "up"):
+                flags.declare("topology:")
+            flags.usage(first, "Select a workspace. Use net up to start the mesh.", 2)
+            return 2
+        return -1
+    if host.argument(op, commands.lsp_name()):
+        return -1
+    return unknown(op)

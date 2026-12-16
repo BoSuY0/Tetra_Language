@@ -1,0 +1,42 @@
+module abi_records
+
+pub struct Point:
+    x: Int
+    y: Int
+
+pub struct Span:
+    a: Point
+    b: Point
+    c: Point
+    d: Point
+
+pub struct Extent:
+    first: Span
+    last: Span
+
+var calls: Int = 0
+
+pub func reverse(s: Span) -> Span:
+    return Span(a: s.d, b: s.c, c: s.b, d: s.a)
+
+pub func pair(first: Span, last: Span) -> Extent:
+    return Extent(first: last, last: first)
+
+pub func offset(x: i64, y: i64) -> i64:
+    return x + y
+
+pub func ready(x: Int, y: Int) -> Bool:
+    return x != 0 && y != 0
+
+pub func scale(x: f64, y: f64) -> f64:
+    return x * y
+
+pub func increment(delta: Int) -> Int:
+    calls += delta
+    return calls
+
+pub func echo(text: String) -> String:
+    return text
+
+pub func first(input: borrow []u8) -> u8:
+    return input[0]

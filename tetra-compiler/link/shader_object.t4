@@ -1,0 +1,26 @@
+// Shader object emission uses the same C11 policy as the bootstrap compiler.
+module link.shader_object
+
+import link.product as product
+import link.tool as tool
+
+pub func save() -> Int
+uses io:
+    compile()
+    return product.save()
+
+pub func compile() -> Int
+uses io:
+    tool.reset()
+    tool.arg("/usr/bin/cc")
+    tool.arg("-std=c11")
+    tool.arg("-O2")
+    tool.arg("-ffp-contract=off")
+    tool.arg("-pipe")
+    tool.arg("-x")
+    tool.arg("c")
+    tool.arg("-c")
+    tool.arg("-")
+    tool.arg("-o")
+    tool.arg("/proc/self/fd/3")
+    return tool.compile(0, 3, 1)

@@ -5,35 +5,36 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"golang.org/x/mod/modfile"
-	"golang.org/x/mod/semver"
 )
 
-func TestContainerBuilderSatisfiesWorkspaceGoVersion(t *testing.T) {
-	root := repoRoot(t)
-	raw, err := os.ReadFile(filepath.Join(root, "go.work"))
+func TestContainerBuilderUsesNativeBootstrap(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "Dockerfile"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	work, err := modfile.ParseWork("go.work", raw, nil)
-	if err != nil || work.Go == nil {
-		t.Fatalf("workspace Go version: %v", err)
-	}
-	raw, err = os.ReadFile(filepath.Join(root, "Dockerfile"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var builder string
-	for _, line := range strings.Split(string(raw), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) >= 2 && fields[0] == "FROM" && strings.HasPrefix(fields[1], "golang:") {
-			builder = strings.Split(strings.TrimPrefix(fields[1], "golang:"), "-")[0]
-			break
+	for _, need := range []string{
+		"binutils", "diffutils", "gzip", "util-linux",
+		"COPY tetra-compiler/ tetra-compiler/",
+		"RUN --network=none bash scripts/dev/bootstrap.sh",
+		"COPY --from=build /src/tetra /usr/local/bin/tetra",
+		"COPY --from=build /src/t /usr/local/bin/t",
+		"cmp /usr/local/bin/tetra /usr/local/bin/t && t doctor",
+	} {
+		if !strings.Contains(string(raw), need) {
+			t.Errorf("missing native builder requirement: %s", need)
 		}
 	}
-	if !semver.IsValid("v"+builder) || semver.Compare("v"+builder, "v"+work.Go.Version) < 0 {
-		t.Fatalf("container Go %q is older than workspace Go %s", builder, work.Go.Version)
+	for _, forbidden := range []string{"golang", "go build", "go run", "./cli/cmd/tetra"} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Errorf("container depends on Go: %s", forbidden)
+		}
+	}
+	ignore, err := os.ReadFile(filepath.Join(repoRoot(t), ".dockerignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains("\n"+string(ignore)+"\n", "\n**/.tetra_cache/\n") {
+		t.Error("the build context must exclude nested compiler caches")
 	}
 }
 

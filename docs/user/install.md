@@ -1,5 +1,8 @@
 # Installing Tetra
 
+For a source checkout, use the [native installation instructions](start/install.md).
+The instructions below refer to the older release.
+
 Tetra's current installable release channel is scoped to the checked `v0.4.0`
 local compiler/tooling profile. The binary release baseline is `linux-x64`.
 Other targets remain governed by the target evidence in the release docs.
@@ -62,6 +65,6 @@ brew install tetra
 tetra version
 ```
 
-The formula builds Tetra from the release source archive with Go. The workflow
+The older formula builds Tetra from the release source archive with Go. The workflow
 can also push `Formula/tetra.rb` to the tap when `HOMEBREW_TAP_TOKEN` is
 configured and `update_homebrew_tap` is enabled.

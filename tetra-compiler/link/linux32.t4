@@ -1,0 +1,80 @@
+// Both Linux ILP32 ABIs use ELFCLASS32. Their machines and calling
+// conventions differ: x32 executes long-mode code, i386 does not.
+module link.linux32
+
+import link.fixups as links
+import link.image as bin
+import link.product as product
+import runtime.host as host
+
+func base(x32: Bool) -> Int:
+    if x32:
+        return 0x400000
+    return links.I386_BASE
+
+pub func machine() -> Int:
+    if host.x32():
+        return 62
+    return 3
+
+pub func header(memory: Int) -> Int:
+    return begin(memory, host.x32())
+
+func begin(memory: Int, x32: Bool) -> Int:
+    var kind: Int = 3
+    if x32:
+        kind = 62
+    bin.fill_to(148)
+    bin.patch(0, 0x464c457f)
+    bin.patch(4, 0x10101)
+    bin.patch(16, kind << 16 | 2)
+    bin.patch(20, 1)
+    bin.patch(24, base(x32) + 148)
+    bin.patch(28, 52)
+    bin.patch(40, 0x200034)
+    bin.patch(44, 3)
+    bin.patch(52, 1)
+    bin.patch(60, base(x32))
+    bin.patch(64, base(x32))
+    bin.patch(76, 5)
+    bin.patch(80, 4096)
+    bin.patch(84, 1)
+    bin.patch(104, memory + 4096)
+    bin.patch(108, 6)
+    bin.patch(112, 4096)
+    bin.patch(116, 0x6474e551)
+    bin.patch(140, 6)
+    bin.patch(144, 16)
+    return bin.pos()
+
+func finish(data: Int, x32: Bool) -> Int:
+    bin.patch(68, bin.pos())
+    bin.patch(72, bin.pos())
+    bin.patch(92, base(x32) + data)
+    return bin.patch(96, base(x32) + data)
+
+pub func save() -> Int
+uses io:
+    let data = bin.pos() + 4095 & -4096
+    links.resolve(data)
+    finish(data, host.x32())
+    return product.save()
+
+// The kernel, rather than an architecture string, decides if it accepts
+// this ABI. A probe may only exit with its designated sentinel.
+pub func probe(x32: Bool, code: Int) -> Int:
+    begin(0, x32)
+    if x32:
+        bin.byte0(0xbf)
+        bin.word(code)
+        bin.byte0(0xb8)
+        bin.word(0x4000003c)
+        bin.pair(0xf, 5)
+    else:
+        bin.byte0(0xbb)
+        bin.word(code)
+        bin.byte0(0xb8)
+        bin.word(1)
+        bin.pair(0xcd, 0x80)
+    bin.pair(0xf, 0xb)
+    return finish(4096, x32)

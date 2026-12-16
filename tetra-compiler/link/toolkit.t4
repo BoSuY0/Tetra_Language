@@ -1,0 +1,222 @@
+// Deterministic UI toolkit lowering. Widget order is independent of the host.
+module link.toolkit
+
+import frontend.lexer as lex
+import ir.ui as ui
+import link.json as json
+import link.ui as bundle
+import link.image as bin
+import runtime.host as host
+
+func words(values: borrow String) -> Int:
+    var i: Int = 0
+    while i < values.len:
+        json.item()
+        bin.byte0(34)
+        while i < values.len && values[i] != 32:
+            bin.byte0(values[i] as Int)
+            i += 1
+        bin.byte0(34)
+        i += 1
+    return bin.pos()
+
+func kinds(field: borrow String, values: borrow String) -> Int:
+    json.key(field)
+    json.array()
+    words(values)
+    return json.close()
+
+func capabilities() -> Int:
+    json.key("widget_kinds")
+    json.array()
+    words("window root panel text label button input checkbox select list table")
+    words("dialog menu menu-item spacer divider")
+    json.close()
+    kinds("layout_kinds", "stack row column grid flex overflow-scroll")
+    kinds("style_states", "enabled disabled visible focused selected error")
+    kinds(
+        "accessibility_fields",
+        "role label description focus_order state_metadata keyboard_activation"
+    )
+    kinds(
+        "event_kinds",
+        "activate blur change click error_recovery focus input key redraw select submit timer"
+    )
+    let bindings = "scalar list table two-way-input deterministic-update-order"
+    return kinds("state_binding_kinds", bindings)
+
+func layout(kind: borrow String, order: Int, gap: Int, sizing: Int, mode: borrow String) -> Int:
+    json.object()
+    json.field("kind", kind)
+    if mode.len > 0:
+        json.field("mode", mode)
+    if order != 0:
+        json.number("order", order)
+    if gap > 0:
+        json.number("gap", gap)
+    if sizing == 3:
+        json.field("overflow", "scroll")
+    else if sizing != 0:
+        json.number("min", 1)
+        if sizing == 2:
+            json.number("max", 1)
+        json.number("preferred", 1)
+    return json.close()
+
+func layouts() -> Int:
+    json.key("layouts")
+    json.array()
+    json.item()
+    layout("stack", 0, 0, 0, "root")
+    json.item()
+    layout("row", 0, 8, 0, "")
+    json.item()
+    layout("column", 0, 8, 0, "")
+    json.item()
+    layout("grid", 0, 8, 0, "")
+    json.item()
+    layout("flex", 0, 0, 2, "")
+    json.item()
+    layout("overflow-scroll", 0, 0, 3, "")
+    return json.close()
+
+func path(key: borrow String, view: Int, prefix: borrow String, item: Int) -> Int:
+    json.key(key)
+    let start = bin.pos()
+    bundle.name(view)
+    bin.byte0(46)
+    bin.raw(prefix)
+    if item != 0:
+        bundle.name(item)
+    return json.quote(start)
+
+func finish(focus: Bool, role: borrow String) -> Int:
+    json.boolean("focusable", focus)
+    json.field("accessibility", role)
+    return json.close()
+
+func container(
+    view: Int, id: borrow String, parent: borrow String, slot: borrow String,
+    mode: borrow String, order: Int, role: borrow String
+) -> Int:
+    json.item()
+    json.object()
+    path("id", view, id, 0)
+    json.field("kind", id)
+    if parent.len != 0:
+        path("parent", view, parent, 0)
+        json.field("binding", slot)
+    json.key("layout")
+    if parent.len == 0:
+        layout(mode, 0, 0, 0, "window")
+    else if order != 0:
+        layout(mode, order, 0, 0, "")
+    else:
+        layout(mode, 0, 8, 0, "")
+    return finish(false, role)
+
+func contains(i: Int, text: borrow String) -> Bool:
+    let t = ui.label(i)
+    var at = lex.begin(t)
+    while at + text.len <= lex.end(t):
+        var k: Int = 0
+        while k < text.len && (host.byte_at(at + k) | 32) == text[k] as Int:
+            k += 1
+        if k == text.len:
+            return true
+        at += 1
+    return false
+
+func binding(
+    view: Int, i: Int, order: Int, kind: borrow String, role: borrow String, focus: Bool
+) -> Int
+uses io:
+    json.field("kind", kind)
+    path("parent", view, "panel", 0)
+    bundle.value("binding", i)
+    json.key("layout")
+    layout("grid", order, 0, 1, "")
+    return finish(focus, role)
+
+func field(view: Int, i: Int, order: Int) -> Int
+uses io:
+    json.item()
+    json.object()
+    path("id", view, "binding.", i)
+    if contains(i, "input"):
+        return binding(view, i, order, "input", "textbox", true)
+    if contains(i, "label"):
+        return binding(view, i, order, "label", "label", false)
+    if contains(i, "list") || contains(i, "items"):
+        return binding(view, i, order, "list", "listbox", true)
+    if contains(i, "table") || contains(i, "rows"):
+        return binding(view, i, order, "table", "grid", true)
+    if contains(i, "select") || contains(i, "mode"):
+        return binding(view, i, order, "select", "combobox", true)
+    if ui.ty(i) == 2:
+        return binding(view, i, order, "checkbox", "checkbox", true)
+    return binding(view, i, order, "text", "text", false)
+
+func event(view: Int, i: Int, order: Int) -> Int:
+    json.item()
+    json.object()
+    path("id", view, "event.", i)
+    var kind = "button"
+    if lex.eq(ui.label(i), "submit"):
+        kind = "dialog"
+    if lex.eq(ui.label(i), "activate"):
+        kind = "menu-item"
+    json.field("kind", kind)
+    path("parent", view, "panel", 0)
+    json.key("binding")
+    let at = bin.pos()
+    bin.raw("command.")
+    bundle.name(ui.detail(i))
+    json.quote(at)
+    bundle.named("event", i)
+    bundle.named("command", ui.detail(i))
+    json.key("layout")
+    layout("row", order, 0, 0, "")
+    return finish(true, "button")
+
+func widgets(view: Int) -> Int
+uses io:
+    json.key("widgets")
+    json.array()
+    container(view, "window", "", "", "stack", 0, "application")
+    container(view, "root", "window", "layout.root", "column", 0, "group")
+    container(view, "panel", "root", "layout.content", "grid", 0, "group")
+    container(view, "spacer", "panel", "layout.spacer", "flex", 900, "presentation")
+    container(view, "divider", "panel", "layout.divider", "row", 901, "separator")
+    var i = bundle.select(view, ui.BIND, true)
+    var order: Int = 1
+    while i != 0:
+        field(view, i, order)
+        order += 1
+        i = bundle.after(i)
+    order = 100
+    i = bundle.select(view, ui.EVENT, true)
+    while i != 0:
+        event(view, i, order)
+        order += 1
+        i = bundle.after(i)
+    return json.close()
+
+pub func encode() -> Int
+uses io:
+    var i = bundle.begin(true)
+    while i != 0:
+        json.item()
+        json.object()
+        bundle.identity(i)
+        capabilities()
+        widgets(i)
+        layouts()
+        bundle.members("styles", i, ui.STYLE, true)
+        bundle.members("accessibility", i, ui.ACCESS, true)
+        bundle.members("events", i, ui.EVENT, true)
+        bundle.members("commands", i, ui.COMMAND, true)
+        json.close()
+        i = bundle.after(i)
+    json.close()
+    return json.close()

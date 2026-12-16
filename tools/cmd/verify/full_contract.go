@@ -211,10 +211,11 @@ func readFullContract(ctx context.Context, root, approved string) (fullContract,
 			}
 			contract.Entrypoint = []string{"bash", fullWrapper, "--full"}
 		case "merge.linux-native-validator":
-			if contract.NativePending != nil || leg.Owner != fullRepoGate || len(leg.Cases) == 0 {
-				return fullContract{}, fmt.Errorf("invalid native suite pending inventory")
+			if contract.NativePending != nil || leg.Owner != fullRepoGate ||
+				!slices.Equal(leg.Cases, verifyfull.NativeValidatorCases()) {
+				return fullContract{}, fmt.Errorf("invalid native suite inventory")
 			}
-			contract.NativePending = leg.Cases
+			contract.NativePending = []string{}
 		}
 	}
 	if contract.Entrypoint == nil || contract.NativePending == nil {
@@ -442,6 +443,7 @@ func fullGoPackage(ctx context.Context, root, name, oid string) (string, error) 
 
 var fullRequiredInputs = []string{
 	fullTierSource, fullWrapper, fullRepoGate, "scripts/dev/bootstrap.sh",
+	"scripts/dev/selfhost.sh", "tetra-compiler/driver/target_matrix.t4",
 	"cli/internal/cmd/tetra_lsp_smoke.go", "compiler/driver/compiler_evidence_gates.go",
 	"examples/cli/smoke/basic/hello.tetra", "go.work", "go.mod", "compiler/go.mod", "cli/go.mod",
 	"tools/go.mod", "tools/internal/repocmd/validate-test-all-summary/main.go",
@@ -474,9 +476,10 @@ func fullInputRole(name string) string {
 	switch name {
 	case fullTierSource:
 		return "disposition"
-	case "tools/internal/verify/testallplan/model.go":
+	case "tools/internal/verify/testallplan/model.go", "tools/internal/verify/auditfacts/cmd/main.go":
 		return "adapter"
-	case fullWrapper, fullRepoGate, "scripts/dev/bootstrap.sh", "scripts/ci/authority_lock_seed.py",
+	case fullWrapper, fullRepoGate, "scripts/dev/bootstrap.sh", "scripts/dev/selfhost.sh",
+		"scripts/ci/authority_lock_seed.py",
 		"scripts/tools/test_todium_scope.sh", "cli/internal/cmd/tetra_lsp_smoke.go":
 		return "adapter"
 	case "docs/spec/core/current_supported_surface.md", "docs/spec/runtime/ownership_v1.md",
@@ -499,6 +502,9 @@ func fullInputRole(name string) string {
 	case slices.Contains([]string{"go.work", "go.work.sum", "go.mod", "go.sum"}, path.Base(name)):
 		return "discovery"
 	case strings.HasPrefix(name, "tools/cmd/validate-"),
+		strings.HasPrefix(name, "tools/internal/repocmd/validate-linux-native-targets/"),
+		strings.HasPrefix(name, "tools/internal/repocmd/validate-ownership-audit/"),
+		strings.HasPrefix(name, "tetra-compiler/driver/target_"),
 		strings.HasPrefix(name, "tools/internal/repocmd/verify-docs/"),
 		strings.HasPrefix(name, "tools/validators/"),
 		strings.HasPrefix(name, "tools/knowledge_graph/"),

@@ -1,0 +1,77 @@
+// A radix tree over sorted C names. Each edge at a node starts with a
+// distinct byte. Resolve child positions with a padded four-byte ULEB;
+// every possible image offset fits in 24 bits.
+module link.dyld_exports
+
+import lib.core.wire as wire
+import link.image as bin
+import link.reloc as rel
+
+func next(first: Int, stop: Int, depth: Int) -> Int:
+    let key = wire.view_byte(rel.name(first), depth)
+    var i = first + 1
+    while i < stop && wire.view_byte(rel.name(i), depth) == key:
+        i += 1
+    return i
+
+func prefix(first: Int, stop: Int, depth: Int) -> Int:
+    let a = rel.name(first)
+    let b = rel.name(stop - 1)
+    var i = depth + 1
+    while i < a.len && i < b.len && wire.view_byte(a, i) == wire.view_byte(b, i):
+        i += 1
+    return i
+
+func child(at: Int, offset: Int) -> Int:
+    bin.put(at, 128 | (offset & 127))
+    bin.put(at + 1, 128 | (offset >> 7 & 127))
+    bin.put(at + 2, 128 | (offset >> 14 & 127))
+    return bin.put(at + 3, offset >> 21)
+
+func node(start: Int, first: Int, stop: Int, depth: Int) -> Int:
+    var lo = first
+    let size = bin.pos()
+    bin.byte0(0)
+    if rel.name(lo).len == depth:
+        bin.byte0(0)
+        bin.uleb(rel.position(lo))
+        bin.put(size, bin.pos() - size - 1)
+        lo += 1
+    let children = bin.pos()
+    bin.byte0(0)
+    var count: Int = 0
+    var i = lo
+    while i < stop:
+        let end = next(i, stop, depth)
+        let n = prefix(i, end, depth)
+        let text = rel.name(i)
+        var j = depth
+        while j < n:
+            bin.byte0(wire.view_byte(text, j))
+            j += 1
+        bin.byte0(0)
+        bin.word(0)
+        i = end
+        count += 1
+    bin.put(children, count)
+    var at = children + 1
+    i = lo
+    while i < stop:
+        let limit = next(i, stop, depth)
+        let width = prefix(i, limit, depth)
+        at += width - depth + 1
+        child(at, bin.pos() - start)
+        node(start, i, limit, width)
+        at += 4
+        i = limit
+    return bin.pos()
+
+pub func emit() -> Int:
+    let start = bin.pos()
+    if rel.exports() == 0:
+        bin.pair(0, 0)
+    else:
+        bin.triple(0, 1, 95)
+        bin.pair(0, 5)
+        node(start, 0, rel.exports(), 0)
+    return bin.align(8) - start

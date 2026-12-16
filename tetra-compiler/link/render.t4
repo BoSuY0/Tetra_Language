@@ -1,0 +1,225 @@
+// Canonical JSON and TSIR traverse the same typed kernels, including both
+// arms of selections. Target bindings are deliberately absent at this layer.
+module link.render
+
+import frontend.lexer as lex
+import ir.device as d
+import ir.kernel as sig
+import ir.render as graph
+import link.image as bin
+import link.product as product
+import link.json as json
+import runtime.host as host
+
+var order: [1024]Int
+var binary: Bool
+
+func name(field: borrow String, t: Int) -> Int:
+    if binary:
+        return product.identifier(t)
+    json.key(field)
+    return json.quoted(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+
+func text(field: borrow String, value: borrow String) -> Int:
+    if binary:
+        return bin.text(value)
+    return json.field(field, value)
+
+func number(field: borrow String, value: Int, required: Bool) -> Int:
+    if binary:
+        return bin.uleb(value)
+    if value == 0 && !required:
+        return 0
+    json.key(field)
+    return bin.unsigned(value)
+
+func begin(field: borrow String, n: Int) -> Int:
+    if binary:
+        return bin.uleb(n)
+    if n > 0:
+        json.key(field)
+        return json.array()
+    return 0
+
+func close(n: Int) -> Int:
+    if !binary && n > 0:
+        return json.close()
+    return 0
+
+func value(n: Int) -> Int:
+    if binary:
+        return bin.uleb(n)
+    json.item()
+    return bin.number(n)
+
+func instruction(k: Int, row: Int) -> Int:
+    if !binary:
+        json.item()
+        json.object()
+    let op = graph.op(row)
+    text("Op", d.opcode(op))
+    number("ID", graph.number(row), false)
+    if binary || graph.typ(row) != 0:
+        text("Type", d.type_name(graph.typ(row)))
+    let n = graph.count(row)
+    begin("Args", n)
+    var i: Int = 0
+    while i < n:
+        value(graph.arg(row, i))
+        i += 1
+    close(n)
+    number("Imm", graph.imm(row), false)
+    if op == d.SELECT:
+        if binary:
+            bin.uleb(1)
+        else:
+            json.key("Selection")
+            json.object()
+            json.key("Then")
+        body(k, graph.arg(row, 1))
+        if !binary:
+            json.key("Else")
+        body(k, graph.arg(row, 2))
+        close(1)
+    else if binary:
+        bin.uleb(0)
+    return close(1)
+
+func body(k: Int, b: Int) -> Int:
+    if !binary:
+        json.object()
+    begin("Instructions", graph.length(b))
+    var row = graph.first(b)
+    while row != 0:
+        instruction(k, row)
+        row = graph.next(row)
+    close(graph.length(b))
+    if graph.has_return(b):
+        if binary:
+            bin.uleb(1)
+        else:
+            json.key("Return")
+            json.object()
+        begin("Values", sig.returns(k))
+        var i: Int = 0
+        while i < sig.returns(k):
+            value(graph.result(b, i))
+            i += 1
+        close(sig.returns(k))
+        close(1)
+    else if binary:
+        bin.uleb(0)
+    return close(1)
+
+func parameters(k: Int, section: Int, field: borrow String) -> Int:
+    let n = sig.arity(k, section)
+    begin(field, n)
+    var i: Int = 0
+    while i < n:
+        let p = sig.param(k, section, i)
+        if !binary:
+            json.item()
+            json.object()
+        name("Name", sig.name(p))
+        if section == sig.BINDINGS:
+            text("Kind", d.kind_name(sig.role(p)))
+        text("Type", d.type_name(sig.typ(p)))
+        if section == sig.INPUTS:
+            number("Location", sig.slot(p), false)
+            if binary || sig.role(p) != 0:
+                text("Builtin", d.kind_name(sig.role(p)))
+        if section == sig.BINDINGS:
+            number("Set", sig.binding_set(p), true)
+            number("Slot", sig.slot(p), true)
+        if section == sig.PUSHES:
+            number("Offset", sig.slot(p), true)
+        close(1)
+        i += 1
+    return close(n)
+
+func kernel(k: Int) -> Int:
+    if !binary:
+        json.item()
+        json.object()
+    name("Name", sig.token(k))
+    name("Stage", sig.stage(k))
+    parameters(k, sig.INPUTS, "Inputs")
+    begin("Outputs", sig.returns(k))
+    var i: Int = 0
+    while i < sig.returns(k):
+        let ty = d.type_name(sig.result(k, i))
+        if binary:
+            bin.text(ty)
+        else:
+            json.item()
+            json.string(ty)
+        i += 1
+    close(sig.returns(k))
+    parameters(k, sig.BINDINGS, "Bindings")
+    parameters(k, sig.PUSHES, "PushConstants")
+    if binary || sig.kind(k) == sig.COMPUTE:
+        if !binary:
+            begin("WorkgroupSize", 3)
+        value(sig.dim(k, 0))
+        value(sig.dim(k, 1))
+        value(sig.dim(k, 2))
+        close(3)
+    if !binary:
+        json.key("Body")
+    body(k, graph.root(k))
+    return close(1)
+
+pub func selected(k: Int) -> Bool:
+    let token = sig.token(k)
+    return host.selected_shader(lex.begin(token), lex.end(token))
+
+pub func single() -> Int
+uses io:
+    var found: Int = -1
+    var i: Int = 0
+    while i < sig.size():
+        if selected(i):
+            if found >= 0:
+                return host.fail("--shader-entry is required for several kernels")
+            found = i
+        i += 1
+    if found < 0:
+        return host.fail("missing shader entry")
+    return found
+
+pub func save() -> Int
+uses io:
+    binary = false
+    json.object()
+    json.key("Kernels")
+    json.array()
+    var i: Int = 0
+    var n: Int = 0
+    while i < sig.size():
+        if selected(i):
+            kernel(i)
+            n += 1
+        i += 1
+    if n == 0:
+        return host.fail("missing shader entry")
+    json.close()
+    json.close()
+    return product.save()
+
+pub func wire() -> Int:
+    binary = true
+    bin.uleb(sig.size())
+    var i: Int = 0
+    while i < sig.size():
+        var j = i
+        while j > 0 && lex.before(sig.token(i), sig.token(order[j - 1])):
+            order[j] = order[j - 1]
+            j -= 1
+        order[j] = i
+        i += 1
+    i = 0
+    while i < sig.size():
+        kernel(order[i])
+        i += 1
+    binary = false
+    return bin.uleb(0)

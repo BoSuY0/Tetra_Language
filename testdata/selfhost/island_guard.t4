@@ -1,0 +1,28 @@
+module island_guard
+
+import lib.core.net as net
+import lib.core.capability as capability
+
+func gate() -> Int
+uses io, alloc, capability, mem:
+    var byte = core.make_u8(1)
+    print("ready")
+    return net.read(0, byte, 0, 1, capability.io())
+
+func main() -> Int
+uses alloc, capability, io, islands, mem:
+    if gate() != 1:
+        return 1
+    island(65536) as outer:
+        var bytes = core.island_make_u8(outer, 65536)
+        bytes[65535] = 42
+        unsafe:
+            let object = core.island_new(4096)
+            var words = core.island_make_i32(object, 1024)
+            words[1023] = 11
+            if words[1023] != 11:
+                return 2
+            drop(object)
+        if bytes[65535] != 42:
+            return 3
+    return gate() - 1

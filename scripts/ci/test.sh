@@ -240,10 +240,8 @@ go run -buildvcs=false ./tools/cmd/validate/line-length \
 # themselves happily reported a shorter list. --suites-only skips the runner,
 # brutal and artifact-hash evidence a real release still needs.
 #
-# Every --pending entry is evidence that is required but not yet buildable.
-# Adding one is a promotion decision and belongs in a reviewed diff, not in a
-# silently shorter suite. Removing one is what finishing the capability looks
-# like.
+# All required cases must run. In particular the two ILP32 targets must
+# demonstrate both island release and actor state.
 check_linux_native_evidence() {
   local report_dir="$repo_root/.cache/ci-linux-native"
   local tetra_bin="${TETRA_CI_NATIVE_CLI:-}"
@@ -266,7 +264,7 @@ check_linux_native_evidence() {
 
   if [[ -z "$tetra_bin" ]]; then
     tetra_bin="$report_dir/tetra"
-    go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
+    env -u TETRA_STAGE0 bash scripts/dev/bootstrap.sh --self-host -o "$tetra_bin"
   fi
 
   "$tetra_bin" targets --format=json >"$report_dir/targets.json"
@@ -294,11 +292,7 @@ check_linux_native_evidence() {
   go run -buildvcs=false ./tools/cmd/repo validate-linux-native-targets \
     --suites-only \
     --targets "$report_dir/targets.json" \
-    "${target_args[@]}" \
-    --pending "x86 island free executable smoke" \
-    --pending "x86 actor-state self-host runtime smoke" \
-    --pending "x32 island free executable smoke" \
-    --pending "x32 actor-state self-host runtime smoke" || return "$?"
+    "${target_args[@]}" || return "$?"
 }
 
 run_linux_native_report() {

@@ -1,0 +1,133 @@
+// One deterministic archive member. Each format has a different symbol index:
+// GNU uses big-endian member offsets, COFF adds a sorted little-endian index,
+// and Darwin pairs offsets into its string table with archive member offsets.
+module link.archive
+
+import lib.core.wire as wire
+import link.image as bin
+import link.product as product
+import link.reloc as rel
+import runtime.host as host
+
+func spaces(end: Int) -> Int:
+    while bin.pos() < end:
+        bin.byte0(32)
+    return bin.pos()
+
+func header(name: borrow String, size: Int) -> Int:
+    let at = bin.pos()
+    if host.macos():
+        bin.raw("#1/12")
+    else:
+        bin.raw(name)
+    spaces(at + 16)
+    bin.byte0(48)
+    spaces(at + 28)
+    bin.byte0(48)
+    spaces(at + 34)
+    bin.byte0(48)
+    spaces(at + 40)
+    bin.raw("644")
+    spaces(at + 48)
+    bin.number(size)
+    spaces(at + 58)
+    bin.pair(96, 10)
+    if host.macos():
+        bin.raw(name)
+        bin.fill_to(at + 72)
+    return at
+
+func big(n: Int) -> Int:
+    bin.pair(n >> 24, n >> 16)
+    return bin.pair(n >> 8, n)
+
+func names(prefix: Bool) -> Int:
+    var i: Int = 0
+    while i < rel.exports():
+        if prefix:
+            bin.byte0(95)
+        bin.append(rel.name(i))
+        bin.byte0(0)
+        i += 1
+    return bin.pos()
+
+func indexes(strings: Int) -> Int:
+    let n = rel.exports()
+    let first = 4 + 4 * n + strings + 1 & -2
+    let second = 12 + 2 * n + strings + 1 & -2
+    var at = 68 + first
+    if host.windows():
+        at += 60 + second
+    header("/", first)
+    big(n)
+    var i: Int = 0
+    while i < n:
+        big(at)
+        i += 1
+    names(false)
+    bin.align(2)
+    if host.windows():
+        header("/", second)
+        bin.word(1)
+        bin.word(at)
+        bin.word(n)
+        i = 0
+        while i < n:
+            bin.pair(1, 0)
+            i += 1
+        names(false)
+        bin.align(2)
+    return at
+
+func darwin(strings: Int) -> Int:
+    let n = rel.exports()
+    let size = 8 + 8 * n + strings + n + 7 & -8
+    let at = 80 + size
+    header("__.SYMDEF", size + 12)
+    bin.word(8 * n)
+    var i: Int = 0
+    var offset: Int = 0
+    while i < n:
+        bin.word(offset)
+        bin.word(at)
+        offset += rel.name(i).len + 2
+        i += 1
+    bin.word(offset)
+    names(true)
+    bin.align(8)
+    return at
+
+pub func save() -> Int
+uses io:
+    let size = bin.pos()
+    var data = wire.allocate(size)
+    defer:
+        wire.close(data)
+    var i: Int = 0
+    var strings: Int = 0
+    while i < rel.exports():
+        strings += rel.name(i).len + 1
+        i += 1
+    if size + 256 + 2 * strings + 10 * i > 16777216 || !wire.put_view(data, 0, bin.view()):
+        return host.fail("native archive exceeds capacity")
+    bin.rewind(0)
+    bin.raw("!<arch>\n")
+    var start: Int = 0
+    if host.macos():
+        start = darwin(strings)
+    else:
+        start = indexes(strings)
+    if start != bin.pos():
+        return host.fail("invalid archive symbol index")
+    if host.macos():
+        header("module.o", 12 + (size + 7 & -8))
+    else if host.windows():
+        header("module.obj/", size)
+    else:
+        header("module.o/", size)
+    bin.append(wire.view(data, 0, size))
+    if host.macos():
+        bin.align(8)
+    else if size & 1 != 0:
+        bin.byte0(10)
+    return product.save()

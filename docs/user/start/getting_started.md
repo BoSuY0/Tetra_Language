@@ -8,7 +8,9 @@ root.
 If you are new to this repository, first read `docs/user/reference/status.md` and follow the ordered
 path in `docs/user/start/tutorial_path.md`.
 
-Build the CLI pair:
+On Linux x86-64, build or rebuild the CLI from the repository's verified Tetra seed.
+The compiler, test runner and rebuild need no Go installation. See the
+[compiler guide](../../../tetra-compiler/README.md) for required host utilities and recovery.
 
 ```sh
 bash scripts/dev/bootstrap.sh
@@ -43,13 +45,17 @@ convenience command when you want build plus host execution in one step.
 For a compact command reference, see `docs/user/start/cli_cheatsheet.md`.
 
 ```sh
-./tetra fmt --check examples lib __rt runtime/selfhost
+./tetra fmt --check examples/cli/flow/flow_hello.tetra
 ./tetra test examples
 ./tetra targets
 ./tetra doctor
 ```
 
-For repository-level confidence, use:
+To test compiler changes without installing another binary, run
+`bash scripts/dev/bootstrap.sh --self-host-check`. The compiler guide lists the extra test tools.
+
+The following optional repository checks include the Go reference and release validators.
+They require a Go development environment:
 
 ```sh
 bash scripts/ci/test-all.sh --full --keep-going

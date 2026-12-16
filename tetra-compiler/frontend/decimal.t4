@@ -1,0 +1,252 @@
+// Convert decimal text to IEEE bits without using host floating point. Two
+// little-endian, base-2^24 integers hold the exact numerator and denominator.
+module frontend.decimal
+
+import frontend.lexer as lex
+import ir.code as ir
+import runtime.host as host
+import sema.symbols as sym
+
+var digits: [512]Int
+var sizes: [257]Int
+var lower: Int
+var upper: Int
+const DEN: Int = 256
+const MASK: Int = 16777215
+
+pub func supported(t: Int) -> Int
+uses io:
+    if !host.numeric():
+        return lex.error(t, "floating point is unavailable for this target")
+    return t
+
+func numeric(ty: Int) -> Bool:
+    return sym.floating(ty) || sym.integer(ty)
+
+pub func conversion(t: Int, from: Int, to: Int) -> Int
+uses io:
+    if !numeric(from) || !numeric(to):
+        return lex.syntax(t, "expected a numeric cast")
+    return supported(t)
+
+func scale(base: Int, factor: Int, carry0: Int) -> Int:
+    var carry = carry0
+    var i: Int = 0
+    while i < sizes[base]:
+        let value = digits[base + i] * factor + carry
+        digits[base + i] = value & MASK
+        carry = value >> 24
+        i += 1
+    if carry > 0:
+        digits[base + i] = carry
+        sizes[base] = i + 1
+    return 0
+
+func compare() -> Int:
+    if sizes[0] != sizes[DEN]:
+        return sizes[0] - sizes[DEN]
+    var i = sizes[0]
+    while i > 0:
+        i -= 1
+        if digits[i] != digits[DEN + i]:
+            return digits[i] - digits[DEN + i]
+    return 0
+
+func subtract() -> Int:
+    var carry: Int = 0
+    var i: Int = 0
+    while i < sizes[0]:
+        var n = digits[i] - carry
+        if i < sizes[DEN]:
+            n -= digits[DEN + i]
+        digits[i] = n & MASK
+        carry = n >> 31 & 1
+        i += 1
+    while i > 0 && digits[i - 1] == 0:
+        i -= 1
+    sizes[0] = i
+    return 0
+
+func encode(t: Int, ty: Int) -> u64
+uses io:
+    var fraction: Int = 52
+    var bias: Int = 1023
+    if ty == sym.F32:
+        fraction = 23
+        bias = 127
+    var exponent = bias - 1
+    while compare() < 0:
+        scale(0, 2, 0)
+        exponent -= 1
+    while compare() >= 0:
+        scale(DEN, 2, 0)
+        exponent += 1
+    var remaining = fraction + 1
+    if exponent <= 0:
+        remaining += exponent - 1
+        exponent = 1
+    if remaining < 0:
+        return 0u64
+    var result: u64 = 0u64
+    while remaining > 0:
+        result = result << 1
+        scale(0, 2, 0)
+        if compare() >= 0:
+            subtract()
+            result += 1u64
+        remaining -= 1
+    // Adding the leading bit of a normal significand completes the exponent.
+    result += (exponent - 1) as u64 << fraction
+    scale(0, 2, 0)
+    let midpoint = compare()
+    if midpoint > 0 || midpoint == 0 && result & 1u64 != 0u64:
+        result += 1u64
+    if result >= (bias * 2 + 1) as u64 << fraction:
+        lex.error(t, "floating point literal out of range")
+    return result
+
+// Implicit TSIR decimals carry the nearest f64. Narrow its significand once,
+// rounding ties to an even f32, including at the normal/subnormal boundary.
+func single(t: Int, bits: u64) -> Int
+uses io:
+    let exponent = (bits >> 52) as Int - 1023
+    if exponent < -150:
+        return 0
+    if exponent > 127:
+        return lex.error(t, "floating point literal out of range")
+    let mantissa = bits & 0xfffffffffffffu64 | 0x10000000000000u64
+    var shift: Int = 29
+    var bias = (exponent + 126) << 23
+    if exponent < -126:
+        shift += -126 - exponent
+        bias = 0
+    let half = 1u64 << (shift - 1)
+    let rounding = half - 1u64 + (mantissa >> shift & 1u64)
+    let result = bias + ((mantissa + rounding) >> shift) as Int
+    if result >= 0x7f800000:
+        return lex.error(t, "floating point literal out of range")
+    return result
+
+func exact(t: Int, expected: Int) -> Int
+uses io:
+    let start = lex.begin(t)
+    var bits: u64 = 0u64
+    var i: Int = 8
+    while i > 0:
+        i -= 1
+        bits = bits << 8 | host.byte_at(start + i) as u64
+    lower = bits as Int
+    upper = (bits >> 32) as Int
+    if lex.exact(t) == 2:
+        return sym.F32
+    if lex.exact(t) == 1 && expected == sym.F32:
+        lower = single(t, bits)
+        upper = 0
+        return sym.F32
+    return sym.F64
+
+func parse(t: Int, expected: Int) -> Int
+uses io:
+    if lex.exact(t) != 0:
+        return exact(t, expected)
+    sizes[0] = 0
+    sizes[DEN] = 1
+    digits[DEN] = 1
+    var cursor = lex.begin(t)
+    let stop = lex.end(t)
+    var after = false
+    var places: Int = 0
+    var significant: Int = 0
+    while cursor < stop:
+        let c = host.byte_at(cursor)
+        if c == 95:
+            cursor += 1
+            continue
+        if c == 46 && !after:
+            after = true
+        else if c >= 48 && c <= 57:
+            if significant > 0 || c != 48:
+                significant += 1
+                if significant > 1024:
+                    return lex.error(t, "decimal literal exceeds 1024 significant digits")
+                scale(0, 10, c - 48)
+            if after:
+                places += 1
+        else:
+            break
+        cursor += 1
+    var power: Int = 0
+    if cursor < stop && (host.byte_at(cursor) == 101 || host.byte_at(cursor) == 69):
+        cursor += 1
+        let negative = host.byte_at(cursor) == 45
+        if negative || host.byte_at(cursor) == 43:
+            cursor += 1
+        let first = cursor
+        while cursor < stop:
+            let exponent_digit = host.byte_at(cursor)
+            if exponent_digit == 95:
+                cursor += 1
+                continue
+            if exponent_digit < 48 || exponent_digit > 57:
+                break
+            if power < 100000000:
+                power = power * 10 + exponent_digit - 48
+            cursor += 1
+        if cursor == first:
+            return lex.error(t, "missing exponent")
+        if negative:
+            power = -power
+    var ty = sym.F64
+    if cursor == stop && expected == sym.F32:
+        ty = sym.F32
+    if cursor < stop:
+        if stop - cursor != 3 || host.byte_at(cursor) != 102:
+            return lex.error(t, "unknown floating point suffix")
+        let tens = host.byte_at(cursor + 1)
+        let ones = host.byte_at(cursor + 2)
+        if tens == 51 && ones == 50:
+            ty = sym.F32
+        else if tens != 54 || ones != 52:
+            return lex.error(t, "unknown floating point suffix")
+    power -= places
+    var bits: u64 = 0u64
+    if significant > 0 && significant + power >= -324:
+        if significant + power > 309:
+            return lex.error(t, "floating point literal out of range")
+        while power > 0:
+            scale(0, 10, 0)
+            power -= 1
+        while power < 0:
+            scale(DEN, 10, 0)
+            power += 1
+        bits = encode(t, ty)
+    lower = bits as Int
+    upper = (bits >> 32) as Int
+    return ty
+
+pub func portable(t: Int) -> Int
+uses io:
+    return parse(t, sym.F64)
+
+pub func low() -> Int:
+    return lower
+
+pub func high() -> Int:
+    return upper
+
+pub func shader_bits(t: Int) -> Int
+uses io:
+    if parse(t, sym.F32) != sym.F32:
+        return lex.error(t, "shader literals require f32")
+    return lower
+
+pub func type_of(t: Int) -> Int
+uses io:
+    return parse(t, 0)
+
+pub func literal(t: Int, expected: Int) -> Int
+uses io:
+    supported(t)
+    let ty = parse(t, expected)
+    ir.emit(ir.WIDE, lower, upper)
+    return ty

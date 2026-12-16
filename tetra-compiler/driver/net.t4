@@ -1,0 +1,76 @@
+// Resolve the control endpoint once. Each candidate generation then reads
+// its own workspace and selects the only service without an incoming edge.
+module driver.net
+
+import driver.capsule as cap
+import driver.generation as generation
+import driver.members as members
+import driver.paths as paths
+import driver.spelling as str
+import frontend.services as services
+import runtime.control as control
+import runtime.host as host
+
+var incoming: [512]Bool
+
+func find(id: Int) -> Int
+uses io:
+    var i = 1
+    while i <= members.size():
+        if members.id(i) == id:
+            return i
+        i += 1
+    return host.failure("missing workspace service: ", str.text(id))
+
+func ingress(root: Int) -> Int
+uses io:
+    members.load(root)
+    if members.root() != root || members.size() == 0 || members.size() >= 512:
+        return host.fail("expected 1 to 511 workspace services")
+    members.resolve(true)
+    if !members.valid():
+        return host.fail("missing or duplicate workspace service")
+    var i = 1
+    while i <= members.size():
+        let doc = members.doc(i)
+        let entry = cap.value(doc, cap.ENTRY)
+        if entry == 0 || paths.kind(paths.join(members.dir(i), entry)) != 8:
+            return host.fail("service requires a regular entry file")
+        services.register(members.id(i), members.dir(i), entry)
+        var p = cap.first(doc, cap.SERVICE)
+        while p != 0:
+            incoming[find(cap.key(p))] = true
+            p = cap.next(p)
+        i += 1
+    var selected = 0
+    i = 1
+    while i <= members.size():
+        if !incoming[i]:
+            if selected != 0:
+                return host.fail("workspace must have one ingress service")
+            selected = i
+        i += 1
+    if selected == 0:
+        return host.fail("workspace is not one closed service graph")
+    if host.named_input() &&
+       paths.absolute(paths.clean(host.input_path())) != members.dir(selected):
+        return host.fail("explicit service does not match the workspace ingress")
+    services.ingress(members.id(selected))
+    return members.dir(selected)
+
+pub func start() -> Int
+uses io:
+    str.start()
+    let file = paths.discover(paths.clean(host.workspace_path()), "Tetra.workspace")
+    if file == 0:
+        return host.fail("net: workspace not found")
+    let root = paths.parent(file)
+    if !host.supervising():
+        return control.client(str.text(root))
+    host.configure(1)
+    if !generation.serve(str.text(root)):
+        return 1
+    let dir = ingress(root)
+    host.reset_document()
+    host.select_input(str.text(dir))
+    return -1

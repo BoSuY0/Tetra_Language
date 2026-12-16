@@ -1,0 +1,111 @@
+// Four words per token: byte offset, tag and length, source coordinates,
+// and interned identity. Extended lengths and coordinates occupy sparse
+// storage only when needed. Eight trailing records support lexer lookahead.
+module frontend.token_data
+
+import runtime.column as col0
+import runtime.host as host
+
+pub const LIMIT: Int = 2097144
+
+var records: ptr
+var wide: ptr
+
+pub func prepare() -> Int
+uses io:
+    let nil: ptr = 0
+    if records == nil:
+        records = col0.reserve(8388608)
+    return 0
+
+func extended() -> Int
+uses io:
+    let nil: ptr = 0
+    if wide == nil:
+        wide = col0.reserve(6291456)
+    return 0
+
+func read(table: ptr, index: Int) -> Int:
+    let nil: ptr = 0
+    if table == nil || index < 0:
+        return 0
+    unsafe:
+        let base = table as *const Int
+        if index >= base.read():
+            return 0
+        return __method.read(base.offset((index + 1) as isize))
+
+func write(t: Int, field: Int, value: Int) -> Int:
+    let nil: ptr = 0
+    if records == nil || t < 0 || t >= LIMIT + 8:
+        return 0
+    unsafe:
+        let base = records as *mut Int
+        let slot = base.offset((t * 4 + field + 1) as isize)
+        slot.write(value)
+    return value
+
+pub func clear(t: Int) -> Int:
+    // Preserve the byte range and coordinates of a failed preview token.
+    write(t, 1, 0)
+    return write(t, 3, 0)
+
+pub func position(t: Int, row: Int, column: Int) -> Int
+uses io:
+    if row >= 0 && row < 524288 && column >= 0 && column < 4096:
+        return write(t, 2, row << 12 | column)
+    extended()
+    col0.write(wide, t * 3 + 1, row)
+    col0.write(wide, t * 3 + 2, column)
+    return write(t, 2, -1)
+
+pub func init(t: Int, start: Int, row: Int, column: Int) -> Int
+uses io:
+    if t <= 0 || t >= LIMIT:
+        return host.fail("token arena exhausted")
+    write(t, 0, start)
+    write(t, 1, 0)
+    write(t, 3, 0)
+    return position(t, row, column)
+
+pub func set_size(t: Int, n: Int) -> Int
+uses io:
+    var len = n
+    if n >= 65535:
+        extended()
+        col0.write(wide, t * 3, n)
+        len = 65535
+    return write(t, 1, kind(t) | len << 16)
+
+pub func set_kind(t: Int, value: Int) -> Int:
+    return write(t, 1, value & 65535)
+
+pub func set_name(t: Int, value: Int) -> Int:
+    return write(t, 3, value)
+
+pub func begin(t: Int) -> Int:
+    return read(records, t * 4)
+
+pub func kind(t: Int) -> Int:
+    return read(records, t * 4 + 1) & 65535
+
+pub func size(t: Int) -> Int:
+    let n = read(records, t * 4 + 1) >> 16 & 65535
+    if n == 65535:
+        return read(wide, t * 3)
+    return n
+
+pub func line(t: Int) -> Int:
+    let code = read(records, t * 4 + 2)
+    if code < 0:
+        return read(wide, t * 3 + 1)
+    return code >> 12
+
+pub func col(t: Int) -> Int:
+    let code = read(records, t * 4 + 2)
+    if code < 0:
+        return read(wide, t * 3 + 2)
+    return code & 4095
+
+pub func name(t: Int) -> Int:
+    return read(records, t * 4 + 3)

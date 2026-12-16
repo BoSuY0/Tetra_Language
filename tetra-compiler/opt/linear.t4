@@ -1,0 +1,268 @@
+// Allocate short local intervals to caller-saved registers. Keep the stack slot for
+// address-taken locals, intervals across calls or joins and victims of register pressure.
+module opt.linear
+
+import ir.code as ir
+import opt.stack as stack
+import opt.scalar_leaf as leaf
+import opt.vector as vector
+import runtime.host as host
+import runtime.reports as flags
+import sema.symbols as sym
+
+const LIMIT: Int = 4096
+const REGISTERS: Int = 4
+pub const PINNED: Int = 8
+var starts: [4097]Int
+var ends: [4097]Int
+var regions: [4097]Int
+var colors: [4097]Int
+var order: [4096]Int
+var active: [4]Int
+var homes: [8]Int
+var last_back: Int
+var view_start: Int
+var view_end: Int
+var weight: [4097]Int
+var count: Int
+var assigned: [65536]Int
+
+pub func colored(id: Int) -> Int:
+    return assigned[id]
+
+func slot(offset: Int) -> Int:
+    if offset >= 0 || offset < -8 * LIMIT || offset % 8 != 0:
+        return 0
+    return -offset / 8
+
+// The x64 emitter uses r8..r11 for helpers and the syscall ABI. No live interval
+// may cross an operation that can change those registers.
+func barrier(tag: Int) -> Bool:
+    if tag == ir.CALL || tag == ir.DYNAMIC || tag == ir.SYSTEM || ir.output(tag):
+        return true
+    return tag >= ir.NEW
+
+func touch(pc0: Int, tag: Int, region: Int) -> Int:
+    let index = slot(ir.arg(pc0))
+    if index == 0:
+        return 0
+    if starts[index] == 0:
+        starts[index] = pc0
+        order[count] = index
+        count += 1
+        weight[index] = 0
+        if tag == ir.SAVE:
+            regions[index] = region
+        else:
+            weight[index] = -1
+    if tag == ir.REF:
+        weight[index] = -1
+    if weight[index] >= 0:
+        weight[index] += 1
+        if tag == ir.INC:
+            weight[index] += 2
+    if regions[index] != region || tag == ir.REF:
+        regions[index] = 0
+    ends[index] = pc0
+    return index
+
+func assign(index: Int) -> Int:
+    if regions[index] == 0 || starts[index] == ends[index]:
+        return 0
+    var reg: Int = 0
+    var victim: Int = 0
+    while reg < REGISTERS:
+        if ends[active[reg]] < starts[index]:
+            victim = reg
+            break
+        if ends[active[reg]] > ends[active[victim]]:
+            victim = reg
+        reg += 1
+    let previous = active[victim]
+    if reg == REGISTERS:
+        if ends[previous] <= ends[index]:
+            return 0
+        // Decide all spills before emitting the first instruction of the function.
+        colors[previous] = 0
+    active[victim] = index
+    colors[index] = victim + 1
+    return 0
+
+// A loop can use a register across joins if it owns that register for the
+// entire function. Keep the original frame homes so direct calls can save
+// and reload the values without shifting any arguments on the operand stack.
+pub func home(reg: Int) -> Int:
+    return homes[reg]
+
+pub func spill(tag: Int) -> Bool:
+    return homes[0] != 0 && (tag == ir.CALL || tag == ir.NEW || tag == ir.COLLECTION)
+
+// Keep the whole bank across a loop call. Once past every back edge,
+// a later instruction cannot reach an earlier use of a register.
+pub func preserve(reg: Int, pc: Int) -> Bool:
+    let index = slot(homes[reg])
+    return pc <= last_back || ends[index] > pc
+
+func simple(i: Int, tag: Int) -> Bool:
+    if tag == ir.LOCAL && ir.aux(i) < 0:
+        return false
+    if (tag == ir.INDEX || tag == ir.PUT) && ir.arg(i) >= 700000:
+        return false
+    if tag == ir.CAST && sym.floating(ir.arg(i)):
+        return false
+    if tag == ir.CAST || tag == ir.BINARY || tag == ir.NEG:
+        return !sym.floating(ir.aux(i))
+    if tag <= ir.BINARY || tag == ir.RECORD || tag == ir.FIELD || tag == ir.ROTATE:
+        return true
+    if tag == ir.INC || tag == ir.LESS || tag == ir.REF || tag == ir.DEREF || tag == ir.WIDE:
+        return true
+    if tag == ir.NEW || tag == ir.COLLECTION || tag == ir.COPY && ir.aux(i) > 0:
+        return true
+    return tag == ir.SWAP || tag == ir.COMPLEMENT || tag == ir.COUNT_BITS
+
+// An inout slice is passed as a pointer to its descriptor slot. Cache
+// the descriptor in RSI only after its first, unconditional dereference.
+// Element stores cannot rebind that slot. Stop before any other write,
+// call or use of the string registers, including a path back into the loop.
+func view(entry: Int, last: Int, back: Int) -> Int:
+    let id = ir.aux(entry)
+    var first = 0
+    var offset = 0
+    var uses0 = 0
+    var i = entry + 1
+    while i < last:
+        let tag = ir.op(i)
+        if tag == ir.CALL || tag == ir.NEW || tag == ir.COLLECTION || tag == ir.RECORD ||
+           tag == ir.COPY || tag == ir.STORE:
+            break
+        if first == 0 && (tag == ir.JUMP || tag == ir.TRUE || tag == ir.FALSE || tag == ir.RET):
+            return 0
+        if tag == ir.LOCAL && ir.arg(i) > 0 && i + 1 < last &&
+           ir.op(i + 1) == ir.DEREF && !stack.targeted(i + 1):
+            if first == 0:
+                offset = ir.arg(i)
+                let index = sym.parameter_base(id) - offset / 8
+                if index < 0 || index >= sym.size(id) || sym.mode(id, index) != 2:
+                    return 0
+                let ty = sym.argtype(id, index)
+                if ty != 11 && ty != 13 && ty != 14:
+                    return 0
+                first = i
+            if ir.arg(i) == offset:
+                uses0 += 1
+        if first != 0 && (tag == ir.SAVE || tag == ir.INC || tag == ir.REF) &&
+           ir.arg(i) == offset:
+            return 0
+        i += 1
+    if i > back && uses0 >= 3:
+        view_start = first
+        view_end = i
+    return first
+
+pub func cached(pc: Int) -> Int:
+    if view_start == 0 || pc < view_start || pc >= view_end || ir.arg(pc) != ir.arg(view_start):
+        return 0
+    if pc == view_start:
+        return 1
+    return 2
+
+func pin(entry: Int, last: Int) -> Bool:
+    // TOBJ binds the heap in r12..r15. Only standalone Linux executables
+    // have the full bank available to the private calling convention.
+    if !host.level_three() || host.target_id() != 1 || host.large_model() || host.object() ||
+       host.native_object() || host.system_link() || host.has_provider() || last - entry > 2048 ||
+       sym.first_header(ir.aux(entry)) != 0:
+        return false
+    var backward = 0
+    var loop_start = last
+    var capacity = PINNED
+    var spills = 0
+    var call = 0
+    var i = entry + 1
+    let packed = host.vectorize()
+    while i < last:
+        let tag = ir.op(i)
+        if !simple(i, tag):
+            return false
+        if tag == ir.CALL && !leaf.matches(i) || tag == ir.NEW || tag == ir.COLLECTION:
+            call = i
+            spills += 1
+            if spills > 6:
+                return false
+        if tag >= ir.JUMP && tag <= ir.TRUE && ir.arg(i) < i:
+            backward = i
+            if ir.arg(i) < loop_start:
+                loop_start = ir.arg(i)
+            if call >= ir.arg(i):
+                capacity = REGISTERS
+        // Existing SIMD kernels use frame-relative descriptors and counters.
+        if packed && (tag == ir.JUMP || tag == ir.LOCAL && stack.targeted(i)) &&
+           vector.match_loop(i) != 0:
+            return false
+        i += 1
+    if backward == 0:
+        return false
+    last_back = backward
+    view(entry, last, backward)
+    var reg = 0
+    while reg < capacity:
+        var best = 0
+        i = 0
+        while i < count:
+            let index = order[i]
+            // A saved element read once per trip is still a useful
+            // register candidate in a call-free loop.
+            let inside = starts[index] >= loop_start && ends[index] < backward
+            let hot = ends[index] >= loop_start && ends[best] < loop_start
+            let better = weight[index] > weight[best] || weight[index] == weight[best] && hot
+            if colors[index] == 0 && better &&
+               (weight[index] >= 3 || weight[index] == 2 && inside && capacity == PINNED):
+                best = index
+            i += 1
+        if best == 0:
+            break
+        homes[reg] = -best * 8
+        colors[best] = reg + 1
+        reg += 1
+    return reg > 0
+
+pub func plan(entry: Int, across: Bool) -> Int:
+    view_start = 0
+    while count > 0:
+        count -= 1
+        let index = order[count]
+        starts[index] = 0
+        regions[index] = 0
+        colors[index] = 0
+    var i: Int = 0
+    while i < PINNED:
+        if i < REGISTERS:
+            active[i] = 0
+        homes[i] = 0
+        i += 1
+    var region: Int = 1
+    i = entry + 1
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        let tag = ir.op(i)
+        if stack.leader(i) || barrier(tag):
+            region += 1
+        if tag == ir.SAVE || tag == ir.LOCAL || tag == ir.INC || tag == ir.REF:
+            touch(i, tag, region)
+        i += 1
+    if !across || !pin(entry, i):
+        i = 0
+        while i < count:
+            assign(order[i])
+            i += 1
+    if flags.enabled(flags.EXPLAIN):
+        i = 0
+        var used = 0
+        while i < count:
+            if colors[order[i]] != 0:
+                used += 1
+            i += 1
+        assigned[ir.aux(entry)] = used
+    return count
+
+pub func register(offset: Int) -> Int:
+    return colors[slot(offset)] - 1

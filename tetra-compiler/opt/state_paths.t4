@@ -1,0 +1,287 @@
+// Carry a private integer literal in control flow. A version retains
+// every read, store and trap except the proven constant tests themselves.
+// This pass only clones verified scalar IR for the Linux x64 emitter.
+module opt.state_paths
+
+import frontend.lexer as lex
+import ir.code as ir
+import opt.stack as stack
+import runtime.host as host
+
+const LIMIT: Int = 512
+const WIDTH: Int = 9
+var entry: Int
+var end: Int
+var slot: Int
+var count: Int
+var literals: [9]Int
+var live: [513]u8
+var targets: [4608]Int
+var tasks: [4608]Int
+var pending: Int
+
+func literal(pc: Int) -> Int:
+    if stack.targeted(pc) || ir.op(pc - 1) != ir.IMM:
+        return 0
+    let value = ir.arg(pc - 1)
+    var k = 1
+    while k <= count:
+        if literals[k] == value:
+            return k
+        k += 1
+    if count == WIDTH - 1:
+        return 0
+    count += 1
+    literals[count] = value
+    return count
+
+func score(offset: Int) -> Int:
+    count = 0
+    var reads = 0
+    var i = entry + 1
+    while i < end:
+        if ir.arg(i) == offset:
+            let tag = ir.op(i)
+            if tag == ir.INC:
+                return 0
+            if tag == ir.SAVE:
+                literal(i)
+            if tag == ir.LOCAL && i + 3 < end && ir.op(i + 1) == ir.IMM &&
+               ir.op(i + 2) == ir.BINARY && ir.aux(i + 2) == 1:
+                reads += 1
+        i += 1
+    if count < 2:
+        return 0
+    return reads
+
+func choose() -> Bool:
+    slot = 0
+    var best = 0
+    var budget = 16
+    var i = entry + 1
+    while i < end:
+        if ir.op(i) == ir.SAVE && ir.arg(i) < 0 && ir.arg(i) != slot &&
+           ir.op(i - 1) == ir.IMM:
+            let reads = score(ir.arg(i))
+            if reads > best:
+                slot = ir.arg(i)
+                best = reads
+            budget -= 1
+            if budget == 0:
+                break
+        i += 1
+    count = 0
+    return slot != 0
+
+// Join the paths again as soon as the next assignment kills the
+// old value. In particular, a return may still observe the last state.
+func liveness() -> Bool:
+    var i = 0
+    while i <= end - entry:
+        live[i] = 0u8
+        i += 1
+    var changed = true
+    var passes = 0
+    while changed:
+        passes += 1
+        if passes > 32:
+            return false
+        changed = false
+        i = end - 1
+        while i > entry:
+            let tag = ir.op(i)
+            let index = i - entry
+            if live[index] == 0 && tag != ir.RET && (tag != ir.SAVE || ir.arg(i) != slot):
+                if tag == ir.LOCAL && ir.arg(i) == slot ||
+                   tag != ir.JUMP && live[index + 1] != 0 ||
+                   tag >= ir.JUMP && tag <= ir.TRUE && live[ir.arg(i) - entry] != 0:
+                    live[index] = 1u8
+                    changed = true
+            i -= 1
+    return true
+
+func key(pc: Int, state: Int) -> Int:
+    let index = pc - entry
+    if live[index] == 0:
+        return index * WIDTH
+    return index * WIDTH + state
+
+func queue(path: Int) -> Int:
+    if targets[path] == 0:
+        tasks[pending] = path
+        pending += 1
+        targets[path] = -1
+    return path
+
+func taken(pc: Int, yes: Bool) -> Int:
+    var at = pc
+    while at < end && ir.op(at) == ir.JUMP && ir.arg(at) > at:
+        at = ir.arg(at)
+    if at >= end || ir.op(at) != ir.FALSE && ir.op(at) != ir.TRUE:
+        return 0
+    if (ir.op(at) == ir.TRUE) == yes:
+        return ir.arg(at)
+    return at + 1
+
+func fold(pc: Int, state: Int) -> Int:
+    if ir.op(pc) == ir.IMM:
+        return taken(pc + 1, ir.arg(pc) != 0)
+    if state == 0 || ir.op(pc) != ir.LOCAL || ir.arg(pc) != slot || pc + 3 >= end ||
+       ir.op(pc + 1) != ir.IMM || ir.op(pc + 2) != ir.BINARY || ir.aux(pc + 2) != 1:
+        return 0
+    let a = literals[state]
+    let b = ir.arg(pc + 1)
+    let op = ir.arg(pc + 2)
+    if lex.eq(op, "=="):
+        return taken(pc + 3, a == b)
+    if lex.eq(op, "!="):
+        return taken(pc + 3, a != b)
+    if lex.eq(op, "<"):
+        return taken(pc + 3, a < b)
+    if lex.eq(op, ">"):
+        return taken(pc + 3, a > b)
+    if lex.eq(op, "<="):
+        return taken(pc + 3, a <= b)
+    if lex.eq(op, ">="):
+        return taken(pc + 3, a >= b)
+    return 0
+
+// Keep the straight-line part of an iteration together. A branch that
+// merely skips an early return should not split the hot path in two.
+func exits(start: Int, stop: Int) -> Bool:
+    if stop <= start || stop - start > 16 || ir.op(stop - 1) != ir.RET:
+        return false
+    var i = start
+    while i < stop - 1:
+        if ir.op(i) >= ir.RET && ir.op(i) <= ir.TRUE && ir.op(i) != ir.POP:
+            return false
+        i += 1
+    return true
+
+func finish(base: Int) -> Int:
+    var read = false
+    var i = base + 1
+    while i < ir.pc():
+        let tag = ir.op(i)
+        if tag == ir.LOCAL && ir.arg(i) == slot:
+            read = true
+        if tag >= ir.JUMP && tag <= ir.TRUE:
+            var dest = ir.arg(i)
+            var hops = 0
+            while ir.op(dest) == ir.JUMP && hops < 16:
+                dest = ir.arg(dest)
+                hops += 1
+            ir.patch(i, dest)
+            stack.mark_target(dest)
+        i += 1
+    // Only an unobservable state can leave the register file. Unknown
+    // inputs and values read outside the loop still have real storage.
+    if !read:
+        i = base + 1
+        while i + 1 < ir.pc():
+            if ir.op(i) == ir.IMM && ir.op(i + 1) == ir.SAVE && ir.arg(i + 1) == slot &&
+               !stack.targeted(i + 1):
+                stack.remove(i, i + 2)
+            i += 1
+    return base
+
+// Lay out a fall-through trace, scheduling the other successor. Reuse
+// an earlier trace on a back edge. A target names (original PC, state)
+// until all the corresponding instruction positions have been assigned.
+func trace(start: Int, limit: Int) -> Bool
+uses io:
+    var pc = entry + start / WIDTH
+    var state = start % WIDTH
+    while pc < end && ir.pc() < limit:
+        let path = key(pc, state)
+        if targets[path] > 0:
+            let jump = ir.emit(ir.JUMP, path, 0)
+            stack.copy_height(jump, pc)
+            return true
+        targets[path] = ir.pc()
+        let tag = ir.op(pc)
+        if tag == ir.JUMP:
+            pc = ir.arg(pc)
+            continue
+        let next = fold(pc, state)
+        if next != 0:
+            pc = next
+            continue
+        if (tag == ir.TRUE || tag == ir.FALSE) && exits(pc + 1, ir.arg(pc)):
+            let edge = queue(key(pc + 1, state))
+            let inverse = ir.emit(ir.TRUE + ir.FALSE - tag, edge, 0)
+            stack.copy_height(inverse, pc)
+            pc = ir.arg(pc)
+            continue
+        let dest = ir.emit(0, 0, 0)
+        stack.copy_height(dest, pc)
+        ir.copy_instruction(dest, pc)
+        if tag == ir.RET:
+            return true
+        if tag == ir.SAVE && ir.arg(pc) == slot:
+            state = literal(pc)
+        if tag == ir.TRUE || tag == ir.FALSE:
+            ir.patch(dest, queue(key(ir.arg(pc), state)))
+        pc += 1
+    return false
+
+func expand(limit: Int) -> Bool
+uses io:
+    let base = ir.pc()
+    var i = 0
+    while i < (end - entry) * WIDTH:
+        targets[i] = 0
+        i += 1
+    pending = 0
+    queue(key(entry + 1, 0))
+    // An ENTER sentinel separates the scratch instructions from the
+    // final source function. Only the source prologue runs.
+    ir.copy_instruction(ir.emit(0, 0, 0), entry)
+    i = 0
+    while i < pending:
+        let path = tasks[i]
+        if targets[path] < 0 && !trace(path, limit):
+            return false
+        i += 1
+    i = base + 1
+    while i < ir.pc():
+        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE:
+            let dest = targets[ir.arg(i)]
+            if dest <= base || dest >= ir.pc():
+                return false
+            ir.patch(i, dest)
+        i += 1
+    finish(base)
+    return true
+
+// Reject calls, implicit writes and aliases. No operation can reach an
+// interior instruction from outside the validated function. Bound both
+// specialization work and growth; otherwise leave the original unchanged.
+pub func plan(first: Int, stop: Int) -> Int
+uses io:
+    if host.profiling():
+        return 0
+    entry = first
+    end = first + 1
+    while end < stop && ir.op(end) != ir.ENTER:
+        let tag = ir.op(end)
+        if end - entry >= LIMIT || tag == ir.CALL || tag == ir.PUT || tag == ir.STORE ||
+           tag > ir.BINARY && tag != ir.RECORD && tag != ir.FIELD && tag != ir.WIDE &&
+           tag != ir.INC && tag != ir.LESS && tag != ir.COMPLEMENT && tag != ir.ROTATE:
+            return 0
+        if tag >= ir.JUMP && tag <= ir.TRUE && ir.arg(end) <= entry:
+            return 0
+        end += 1
+    var i = entry + 1
+    while i < end:
+        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE && ir.arg(i) >= end:
+            return 0
+        i += 1
+    let base = ir.pc()
+    let limit = base + (end - entry) * 3
+    if limit > 1048576 || !choose() || !liveness():
+        return 0
+    if !expand(limit):
+        ir.rewind(base)
+        return 0
+    return end

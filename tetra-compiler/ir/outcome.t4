@@ -1,0 +1,130 @@
+// A throwing function returns one inline record through the ordinary result ABI.
+// No exception unwinder, hidden global state or heap allocation is required.
+module ir.outcome
+
+import frontend.lexer as lex
+import ir.cleanup as cleanup
+import ir.code as ir
+import runtime.host as host
+import sema.places as places
+import sema.removal as removal
+import sema.symbols as sym
+import sema.variants as variants
+
+var signatures: [4096]Int
+var count: Int
+
+pub func declare(t: Int, value: Int, error_type: Int) -> Int
+uses io:
+    let formal = sym.open_type(error_type)
+    let shape = error_type - 32
+    let aggregate = sym.record(error_type) && (variants.tagged(error_type) ||
+        sym.kind(shape) == 6 || sym.kind(shape) == sym.TUPLE)
+    let data = aggregate || sym.pointer(error_type) || sym.slice(error_type) ||
+        sym.callable(error_type) || error_type == sym.FNPTR || error_type == sym.ACTOR ||
+        error_type == 25 || error_type == 19
+    let scalar = error_type >= 0 && sym.scalar(error_type) && error_type != 9
+    if !formal && !data && !scalar:
+        return lex.error(t, "throws requires a value error type")
+    var i: Int = 0
+    while i < count:
+        let current = signatures[i]
+        if sym.argtype(current, 1) == value && sym.argtype(current, 2) == error_type:
+            return current + 32
+        i += 1
+    if count >= 4096:
+        return lex.error(t, "throwing signature limit")
+    let id = sym.fresh(0, t, sym.OUTCOME, false)
+    signatures[count] = id
+    count += 1
+    sym.parameter(id, t, 1)
+    sym.parameter(id, t, value)
+    sym.parameter(id, t, error_type)
+    return id + 32
+
+pub func checked(ty: Int) -> Bool:
+    return sym.record(ty) && sym.kind(ty - 32) == sym.OUTCOME
+
+pub func result(ty: Int) -> Int:
+    if checked(ty):
+        return sym.argtype(ty - 32, 1)
+    return ty
+
+pub func project(slot: Int, ty: Int, index: Int) -> Int
+uses io:
+    let item = sym.argtype(ty - 32, index)
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.FIELD, sym.offset(ty - 32, index), sym.returned(item))
+    return item
+
+pub func zero(ty: Int) -> Int
+uses io:
+    if !sym.record(ty):
+        return ir.emit(ir.IMM, 0, 0)
+    let bytes = sym.returned(ty) * 8
+    let slot = sym.reserve(bytes + 16)
+    ir.emit(ir.BUFFER, slot, bytes)
+    ir.emit(ir.POP, 0, 0)
+    return ir.emit(ir.REF, slot + 16, 0)
+
+pub func finish(failed: Bool) -> Int
+uses io:
+    places.stable(0, sym.depth(), 0, lex.at() - 1)
+    var i = 0
+    while i < sym.size(sym.current()):
+        if sym.mode(sym.current(), i) == 2 && places.incomplete(i + 1) &&
+           (failed || !removal.proven(i + 1)):
+            return lex.ownership(lex.at() - 1,
+                "inout collection element must be restored on every exit")
+        i += 1
+    let ty = sym.typ(sym.current())
+    var words = sym.returned(ty)
+    if sym.view_result(sym.current()):
+        let last = ir.pc() - 1
+        if ir.op(last) == ir.WINDOW && ir.aux(last) == 0:
+            ir.place_view(last, sym.reserve(16))
+        ir.emit(ir.FIELD, -1, 1)
+        words = 2
+    else if checked(ty):
+        let saved = sym.reserve(8)
+        ir.emit(ir.SAVE, saved, 0)
+        if failed:
+            ir.emit(ir.IMM, 1, 0)
+            zero(result(ty))
+            ir.emit(ir.LOCAL, saved, 0)
+        else:
+            ir.emit(ir.IMM, 0, 0)
+            ir.emit(ir.LOCAL, saved, 0)
+            zero(sym.argtype(ty - 32, 2))
+        ir.emit(ir.RECORD, sym.reserve(words * 8), ty - 32)
+    // Keep the stack producer separate from arbitrary user defers. The
+    // ownership pass needs to check every return, including forward calls.
+    var produced = 0
+    if (ty == 3 || sym.slice(ty) || sym.callable(ty) || sym.record(ty)) && !host.tsir():
+        produced = ir.pc()
+    cleanup.emit(0)
+    ir.emit(ir.RET, words, produced)
+    return 1
+
+pub func propagate(t: Int, error_type: Int) -> Int
+uses io:
+    let ty = sym.typ(sym.current())
+    if !checked(ty):
+        return lex.error(t, "error does not match the enclosing throws declaration")
+    let expected = sym.argtype(ty - 32, 2)
+    if variants.optional(expected) && sym.argtype(expected - 32, 1) == error_type:
+        // The same lifting applies to a direct throw and the error edge
+        // of a nested try, including multi-word enum or record values.
+        let saved = sym.reserve(8)
+        ir.emit(ir.SAVE, saved, 0)
+        ir.emit(ir.IMM, 1, 0)
+        ir.emit(ir.LOCAL, saved, 0)
+        ir.emit(ir.RECORD, sym.reserve(sym.returned(expected) * 8), expected - 32)
+    else if variants.optional(expected) && error_type == 9:
+        ir.emit(ir.POP, 0, 0)
+        zero(expected)
+    else if sym.callable(expected) && sym.callable(error_type):
+        sym.compatible(t, expected, error_type)
+    else if expected != error_type:
+        return lex.error(t, "error does not match the enclosing throws declaration")
+    return finish(true)

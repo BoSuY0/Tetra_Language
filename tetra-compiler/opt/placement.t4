@@ -1,0 +1,850 @@
+// Turn bounded, private slices into zeroed frame storage. The length expression
+// still executes. No stack slot can outlive its frame or serve two live instances.
+module opt.placement
+
+import ir.code as ir
+import ir.members as members
+import opt.stack as stack
+import runtime.host as host
+import sema.symbols as sym
+import sema.views as views
+
+const MAX_BYTES: Int = 16384
+const MAX_SITES: Int = 32
+
+var invoked: [65536]u8
+var independent: [65536]u8
+
+pub func owned_result(id: Int) -> Int:
+    independent[id] = 1u8
+    return id
+
+func previous(i: Int) -> Int:
+    var k = i
+    while k > 0 && !stack.targeted(k):
+        k -= 1
+        if ir.op(k) != 0:
+            return k
+    return -1
+
+pub func length(site: Int) -> Int:
+    let value = literal_at(previous(site))
+    if value < 0:
+        return -1
+    return ir.arg(value)
+
+// A literal, or a direct read of a scalar initialized in this basic block.
+// Reject any intervening instruction that could change it through an alias.
+pub func literal_at(i: Int) -> Int:
+    if i < 0:
+        return -1
+    if ir.op(i) == ir.IMM:
+        return i
+    if ir.op(i) != ir.LOCAL || ir.arg(i) >= 0:
+        return -1
+    let offset = ir.arg(i)
+    var k = i
+    while k > 0 && i - k < 256:
+        k = previous(k)
+        if k < 0:
+            return -1
+        let tag = ir.op(k)
+        if tag == ir.SAVE && ir.arg(k) == offset:
+            let origin = previous(k)
+            if origin >= 0 && ir.op(origin) == ir.IMM:
+                return origin
+            return -1
+        if tag != ir.IMM && tag != ir.SAVE && tag != ir.LOCAL && tag != ir.NEW &&
+           tag != ir.FRAME_SLICE && tag != ir.LENGTH && tag != ir.INDEX && tag != ir.BINARY &&
+           tag != ir.FUNCTION && tag != ir.RECORD && tag != ir.COPY:
+            return -1
+    return -1
+
+// A private descriptor may be inspected, indexed or deep-copied. Stop at
+// the first use of its operand stack slot. No alias or branch may bypass it.
+func consumer(i: Int, end: Int) -> Int:
+    return use(i, end, stack.height(i) + 1)
+
+pub func use(i: Int, end: Int, base: Int) -> Int:
+    let at = terminal(i, end, base)
+    if at < 0:
+        return 0
+    return at
+
+// Negative results are potential loans, not proof of locality. The
+// ownership pass must check the specific callee and parameter.
+pub func terminal(i: Int, end: Int, base: Int) -> Int:
+    var k = i + 1
+    while k < end && !stack.targeted(k):
+        let op = ir.op(k)
+        let above = stack.height(k) - base
+        if op == 0 || op == ir.IMM || op == ir.LOCAL || op == ir.GLOBAL || op == ir.WIDE ||
+           op == ir.REF || op == ir.ARRAY || op == ir.TEXT || op == ir.FUNCTION:
+            k += 1
+            continue
+        if op == ir.LENGTH || op == ir.SLICE_COPY:
+            if above == 0:
+                return k
+        else if op == ir.COPY_INTO:
+            if above == 0 || above == 1:
+                return k
+        else if op == ir.COLLECTION && (ir.arg(k) / 16 == 1 || ir.arg(k) / 16 == 3 ||
+           ir.arg(k) / 16 == 4):
+            // A swap or range clear uses elements, never the allocation.
+            if above < ir.aux(k):
+                if above == ir.aux(k) - 1:
+                    return k
+                return 0
+        else if op == ir.STRING_COPY:
+            if above == 0 || above == 1 && ir.arg(k) == ir.CONCAT:
+                return k
+        else if op == ir.PUT || op == ir.INDEX:
+            let n = 1 + (op - ir.INDEX)
+            if above <= n:
+                if above == n:
+                    return k
+                return 0
+        else if op == ir.BINARY || op == ir.LESS:
+            if above < 2:
+                return 0
+        else if op == ir.CAST || op == ir.NEG || op == ir.COMPLEMENT || op == ir.NOT ||
+           op == ir.DEREF || op == ir.FIELD:
+            if above < 1:
+                return 0
+        else if op == ir.RECORD:
+            // Borrowed closure fields can only be called in this lexical
+            // scope. The closure never retires a borrowed field.
+            let record = ir.aux(k)
+            let field = sym.size(record) - 1 - above
+            if field >= 0 && field < sym.size(record):
+                if k + 1 < end && ir.op(k + 1) == ir.ENCLOSE && sym.mode(record, field) == 1:
+                    return k
+                return 0
+        else if op == ir.WINDOW || op == ir.TEXT_WINDOW:
+            if above <= 2:
+                if above == 2:
+                    if op == ir.TEXT_WINDOW:
+                        return k
+                    return -k
+                return 0
+        else if op == ir.CALL || op == ir.DYNAMIC:
+            if above < ir.aux(k):
+                return -k
+            if op == ir.DYNAMIC && above == ir.aux(k):
+                return 0
+        else if op >= ir.CHANNEL_OPEN && op <= ir.CHANNEL_RECEIVE:
+            if above < ir.aux(k):
+                return -k
+        else if op == ir.POP:
+            if above == 0:
+                return 0
+        else if op == ir.SAVE && ir.aux(k) == ir.BORROW_SPAN:
+            if above == 0:
+                return -k
+        else if op == ir.SAVE && ir.aux(k) < 0:
+            if above == 0:
+                let window = k - ir.aux(k)
+                if window < end && ir.op(window) == ir.WINDOW && ir.local_view(window):
+                    return -window
+                return 0
+        else:
+            return 0
+        k += 1
+    return 0
+
+// A constant index must still be the second operand at the access. For a
+// store, each operation computing its value leaves a result above the index.
+// The consumer proof excludes joins, multiple results and mutable aliases.
+func constant_index(i: Int, end: Int, count: Int) -> Int:
+    if i + 2 >= end || ir.op(i + 1) != ir.IMM:
+        return 0
+    let index = ir.arg(i + 1)
+    if index < 0 || index >= count:
+        return 0
+    let site = consumer(i, end)
+    if site <= i + 1 || ir.op(site) != ir.INDEX && ir.op(site) != ir.PUT:
+        return 0
+    if ir.op(site) == ir.INDEX && site != i + 2:
+        return 0
+    var k = i + 2
+    while k < site:
+        if ir.op(k) == 0 || stack.height(k + 1) < stack.height(i) + 3:
+            return 0
+        k += 1
+    return ir.prove_index(site, count, index)
+
+func bounds(site: Int, end: Int, count: Int) -> Int:
+    let slot = ir.arg(site + 1)
+    var i = site + 2
+    while i < end:
+        if ir.op(i) == ir.LOCAL && ir.arg(i) == slot:
+            constant_index(i, end, count)
+        i += 1
+    return site
+
+// Follow a borrow only while every derived result stays in this frame.
+// The hidden result cell contains two words. The FIELD after the call
+// recovers the descriptor pointer from its length-prefixed storage.
+pub func borrowed(i: Int, call: Int, depth: Int) -> Bool:
+    if depth > 32 || ir.op(i) != ir.LOCAL || ir.op(call) != ir.CALL && ir.op(call) != ir.DYNAMIC:
+        return false
+    let id = ir.arg(call)
+    if id <= 0 || !sym.borrowed_result(id) || ir.aux(call) != sym.parameter_base(id) - 1:
+        return false
+    let param = stack.height(i) + ir.aux(call) - stack.height(call)
+    if param < 0 || param >= sym.size(id) || sym.mode(id, param) != 1:
+        return false
+    var result = call
+    if sym.view_result(id):
+        result += 1
+        if result >= ir.pc() || ir.op(result) != ir.FIELD || ir.arg(result) != 1 ||
+           ir.aux(result) != 1 || stack.targeted(result):
+            return false
+    else if sym.typ(id) != 3:
+        return false
+    var head = i
+    while head > 0 && ir.op(head) != ir.ENTER:
+        head -= 1
+    var end = result + 1
+    while end < ir.pc() && ir.op(end) != ir.ENTER:
+        end += 1
+    return bound(head, end, result, depth + 1) || use(result, end, stack.height(result)) != 0
+
+func local(head: Int, end: Int, site: Int) -> Bool:
+    return bound(head, end, site, 0)
+
+// A whole-record move need not read the destination's previous value.
+// Recognize the guard setup, disarm and provisional retirements. No jump
+// or second use of the destination can repeat the overwrite in this call.
+pub func overwritten(head: Int, slot: Int) -> Bool:
+    let id = ir.aux(head)
+    let dest = sym.parameter_base(id) - slot / 8
+    if slot <= 0 || dest < 0 || dest >= sym.size(id) || sym.mode(id, dest) != 2 ||
+       !sym.record(sym.argtype(id, dest)):
+        return false
+    var i = head + 1
+    while i + 1 < ir.pc() && ir.op(i) == ir.IMM && ir.op(i + 1) == ir.SAVE:
+        i += 2
+    if i + 4 >= ir.pc() || ir.op(i) != ir.LOCAL || ir.arg(i) != slot ||
+       ir.op(i + 1) != ir.LOCAL || ir.op(i + 2) != ir.IMM || ir.arg(i + 2) != 0 ||
+       ir.op(i + 3) != ir.SAVE || ir.aux(i + 3) != ir.DISARM:
+        return false
+    let source = sym.parameter_base(id) - ir.arg(i + 1) / 8
+    if source < 0 || source >= sym.size(id) || sym.mode(id, source) != 3 ||
+       sym.argtype(id, source) != sym.argtype(id, dest):
+        return false
+    i += 4
+    while i + 3 < ir.pc() && ir.op(i) == ir.LOCAL && ir.arg(i) == slot &&
+       ir.op(i + 1) == ir.FIELD && members.site(i + 2) &&
+       ir.arg(i + 2) & ~members.OMIT == members.REPLACE && ir.op(i + 3) == ir.POP:
+        i += 4
+    if i >= ir.pc() || ir.op(i) != ir.SETFIELD || ir.arg(i) != 0 || ir.aux(i) == 0:
+        return false
+    let store = i
+    i += 1
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        let op = ir.op(i)
+        if op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) <= store:
+            return false
+        if ir.arg(i) == slot && (op == ir.LOCAL || op == ir.REF || op == ir.SAVE):
+            return false
+        i += 1
+    return true
+
+func discarded(i: Int, call: Int) -> Bool:
+    if ir.op(call) != ir.CALL:
+        return false
+    let id = ir.arg(call)
+    let head = sym.value(id)
+    if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
+        return false
+    let param = stack.height(i) + ir.aux(call) - stack.height(call)
+    return overwritten(head, (sym.parameter_base(id) - param) * 8)
+
+// An explicit synchronous borrow may not be stored, sent, captured
+// or forwarded to an owning parameter. A scalar result cannot extend
+// that loan, even for a typed indirect call with multiple targets.
+pub func temporary_loan(site: Int, call: Int) -> Bool:
+    return ir.op(site) != ir.REF && local_argument(site, call) || confined(site, call, false)
+
+func local_argument(site: Int, call: Int) -> Bool:
+    if ir.op(call) != ir.CALL && ir.op(call) != ir.DYNAMIC:
+        return false
+    let id = ir.arg(call)
+    if id <= 0 || sym.asynchronous(id) ||
+       sym.borrowed_result(id) && !views.plain_result(sym.typ(id)) ||
+       views.carries(sym.typ(id)) && !views.plain_result(sym.typ(id)) &&
+       (ir.op(call) != ir.CALL || independent[id] == 0u8) ||
+       ir.aux(call) != sym.parameter_base(id) - 1:
+        return false
+    let arg = stack.height(site + 1) - 1 + ir.aux(call) - stack.height(call)
+    if arg < 0 || arg >= sym.size(id):
+        return false
+    if ir.op(site) == ir.REF:
+        // The inout dependency check has excluded replacement of a
+        // borrowed descriptor, including through forwarding functions.
+        return sym.mode(id, arg) == 2 && sym.slice(sym.argtype(id, arg))
+    return sym.mode(id, arg) == 1
+
+func immediate(site: Int, end: Int) -> Bool:
+    if site + 1 >= end || stack.targeted(site + 1):
+        return false
+    let at = terminal(site, end, stack.height(site + 1))
+    if at < 0:
+        return temporary_loan(site, -at)
+    return at > 0 && ir.op(at) != ir.RECORD
+
+pub func cleanup(i: Int, end: Int) -> Bool:
+    return i + 2 < end && ir.op(i) == ir.REF && ir.op(i + 1) == ir.COLLECTION &&
+        ir.arg(i + 1) == ir.PRIVATE_RELEASE && ir.op(i + 2) == ir.POP
+
+// The ownership pass retains a normal release for an owner that was
+// lent out. Remove it only after verifying every use of this exact slot
+// and the lifetime of every call or window derived from that owner.
+func owner_release(site: Int, i: Int, end: Int) -> Bool:
+    if ir.op(site) != ir.NEW && ir.op(site) != ir.SLICE_COPY ||
+       i <= site + 1 || i + 2 >= end:
+        return false
+    return ir.op(i) == ir.REF && ir.op(i + 1) == ir.COLLECTION && ir.aux(i + 1) == 1 &&
+        ir.arg(i + 1) == members.LEAVE && ir.op(i + 2) == ir.POP &&
+        !stack.targeted(i + 1) && !stack.targeted(i + 2)
+
+func promoted(site: Int, end: Int) -> Int:
+    let offset = ir.arg(site + 1)
+    var i = site + 2
+    while i < end:
+        if ir.arg(i) == offset && (cleanup(i, end) || owner_release(site, i, end)):
+            stack.remove(i, i + 3)
+        i += 1
+    return site
+
+// A synchronous routine may read a descriptor or update scalar elements
+// without taking ownership. An address argument must be dereferenced or
+// forwarded to the same formal. Verify that formal's entire body, so even
+// recursive calls cannot publish the descriptor or replace the caller's slot.
+func confined(i: Int, call: Int, descriptor: Bool) -> Bool:
+    if ir.op(call) != ir.CALL:
+        return false
+    let id = ir.arg(call)
+    if id <= 0 || sym.asynchronous(id) || ir.aux(call) != sym.parameter_base(id) - 1 ||
+       !views.plain_result(sym.typ(id)):
+        return false
+    let index = stack.height(i + 1) - 1 + ir.aux(call) - stack.height(call)
+    if index < 0 || index >= sym.size(id) || !sym.slice(sym.argtype(id, index)):
+        return false
+    let address = ir.op(i) == ir.REF
+    let mode = sym.mode(id, index)
+    if mode > 2 || (mode == 2) != address:
+        return false
+    let first = sym.value(id)
+    if first < 0 || first >= ir.pc() || ir.op(first) != ir.ENTER || ir.aux(first) != id:
+        return false
+    let slot = (sym.parameter_base(id) - index) * 8
+    let flat = ir.scalar_width(sym.item(sym.argtype(id, index))) != 0
+    if address && !flat:
+        return false
+    var stop = first + 1
+    while stop < ir.pc() && ir.op(stop) != ir.ENTER:
+        if stop - first > 2048:
+            return false
+        stop += 1
+    var alias = false
+    var pc = first + 1
+    while pc < stop:
+        let op = ir.op(pc)
+        if op == ir.ASSEMBLY || op == ir.X86_TEMPLATE || op == ir.IMPORT:
+            return false
+        if ir.arg(pc) == slot:
+            if op == ir.REF || op == ir.INC || op == ir.SAVE:
+                return false
+            if op == ir.LOCAL:
+                var receiver = pc
+                if address:
+                    if pc + 1 < ir.pc() && ir.op(pc + 1) == ir.DEREF && !stack.targeted(pc + 1):
+                        receiver += 1
+                    else:
+                        let forwarded = terminal(pc, ir.pc(), stack.height(pc) + 1)
+                        if forwarded >= 0 || ir.op(-forwarded) != ir.CALL ||
+                           ir.arg(-forwarded) != id ||
+                           ir.aux(-forwarded) != ir.aux(call) ||
+                           stack.height(pc) + ir.aux(call) - stack.height(-forwarded) != index:
+                            return false
+                        pc += 1
+                        continue
+                let at = terminal(receiver, stop, stack.height(pc) + 1)
+                // Prove that both the descriptor and its backing stay
+                // local. Check a derived subwindow before following it;
+                // it must itself be consumed by a synchronous borrow.
+                if descriptor && flat && !address:
+                    if at < 0 && (local_argument(receiver, -at) || subview(first, stop, -at)):
+                        pc += 1
+                        continue
+                    if at == 0 && embedded(first, stop, receiver):
+                        pc += 1
+                        continue
+                if at == 0 && flat && !alias && receiver + 1 < ir.pc() &&
+                   ir.op(receiver + 1) == ir.SAVE && ir.aux(receiver + 1) == 0:
+                    // A collection loop gives its descriptor a private temporary.
+                    alias = true
+                    if !local_alias(first, stop, receiver, true):
+                        return false
+                else if at <= 0 || ir.op(at) != ir.INDEX && ir.op(at) != ir.LENGTH &&
+                   ir.op(at) != ir.SLICE_COPY && (!flat || ir.op(at) != ir.PUT):
+                    return false
+        pc += 1
+    return true
+
+func subview(head: Int, end: Int, site: Int) -> Bool:
+    if ir.op(site) != ir.WINDOW || site + 1 >= end || stack.targeted(site + 1):
+        return false
+    if ir.op(site + 1) == ir.SAVE && ir.aux(site + 1) == 0:
+        return observed(head, end, ir.arg(site + 1), 0)
+    let sink = terminal(site, end, stack.height(site + 1))
+    return sink < 0 && local_argument(site, -sink)
+
+// Follow a single local alias only through direct, non-escaping uses.
+// A parameter lives throughout the call. A new local descriptor must
+// not be reused by a later iteration while an earlier alias survives.
+func local_alias(head: Int, end: Int, site: Int, parameter: Bool) -> Bool:
+    if site + 1 >= end || ir.op(site + 1) != ir.SAVE || stack.targeted(site + 1):
+        return false
+    let slot = ir.arg(site + 1)
+    if slot >= 0:
+        return false
+    var i = head + 1
+    while i < end:
+        let op = ir.op(i)
+        if !parameter && op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) <= i:
+            return false
+        if ir.arg(i) == slot:
+            if op == ir.SAVE && i != site + 1 || op == ir.INC || op == ir.REF:
+                return false
+            if op == ir.LOCAL:
+                let at = consumer(i, end)
+                if i <= site || at == 0 || ir.op(at) == ir.RECORD:
+                    return false
+        i += 1
+    return true
+
+// An identity assignment does not transfer the old descriptor. A distinct
+// local may read it only before any possible replacement of the original.
+pub func identity(site: Int, end: Int) -> Bool:
+    return site + 1 < end && ir.op(site) == ir.LOCAL && ir.op(site + 1) == ir.SAVE &&
+        ir.arg(site) == ir.arg(site + 1) && ir.aux(site + 1) == 0 && !stack.targeted(site + 1)
+
+pub func borrowed_alias(head: Int, end: Int, site: Int) -> Bool:
+    if !local_alias(head, end, site, false) || ir.aux(site + 1) != 0:
+        return false
+    let source = ir.arg(site)
+    let target = ir.arg(site + 1)
+    var i = end - 1
+    while i > site + 1 && (ir.op(i) != ir.LOCAL || ir.arg(i) != target):
+        i -= 1
+    while i > site + 1:
+        if ir.arg(i) == source:
+            let tag = ir.op(i)
+            if tag == ir.REF || tag == ir.INC || tag == ir.SAVE && !identity(i - 1, end):
+                return false
+        i -= 1
+    return true
+
+func frame_loan(head: Int, end: Int, i: Int, call: Int) -> Bool:
+    if ir.op(call) == ir.WINDOW && ir.local_view(call) && call + 1 < end:
+        let at = terminal(call, end, stack.height(call + 1))
+        if at < 0 && temporary_loan(call, -at):
+            return true
+        if at > 0 && ir.op(at) != ir.RECORD:
+            return true
+        return local_alias(head, end, call, false)
+    return confined(i, call, false)
+
+func bound(head: Int, end: Int, site: Int, depth: Int) -> Bool:
+    if depth > 32 || site + 1 >= end || ir.op(site + 1) != ir.SAVE || stack.targeted(site + 1):
+        return false
+    let offset = ir.arg(site + 1)
+    if offset >= 0:
+        return false
+    // A loop may revisit this allocation after every use has consumed its
+    // descriptor. A branch around the allocation must never reach a use.
+    var skipped = end
+    var i = head + 1
+    while i < end:
+        let op = ir.op(i)
+        if op >= ir.JUMP && op <= ir.TRUE && i < site:
+            let target = ir.arg(i)
+            if target > site && target < skipped:
+                skipped = target
+        if op >= ir.JUMP && op <= ir.TRUE && i >= skipped:
+            if ir.arg(i) > site && ir.arg(i) < skipped && ir.op(site) != ir.WINDOW:
+                return false
+        if ir.arg(i) == offset:
+            // A provisional cleanup observes the result locally and
+            // disappears if it proves to be an identity borrow.
+            if op == ir.REF && i + 2 < end && members.local_site(i + 1) && ir.op(i + 2) == ir.POP:
+                i += 3
+                continue
+            if owner_release(site, i, end):
+                i += 3
+                continue
+            if ir.op(site) == ir.WINDOW:
+                // All descriptors of this binding stay in the frame.
+                // Check every use, including uses of its earlier value.
+                if op == ir.SAVE && ir.op(i - 1) == ir.WINDOW && !stack.targeted(i):
+                    i += 1
+                    continue
+                if op == ir.REF:
+                    let call = terminal(i, end, stack.height(i) + 1)
+                    if call < 0 && local_argument(i, -call):
+                        i += 1
+                        continue
+            if op == ir.REF && ir.op(site) == ir.NEW && i > site && i < skipped:
+                let target_call = terminal(i, end, stack.height(i) + 1)
+                if target_call < 0 && confined(i, -target_call, false):
+                    i += 1
+                    continue
+            if op == ir.REF || op == ir.INC || op == ir.SAVE && i != site + 1:
+                return false
+            if op == ir.LOCAL:
+                if (i <= site || i >= skipped) && ir.op(site) != ir.WINDOW:
+                    return false
+                let at = terminal(i, end, stack.height(i) + 1)
+                if at == 0 && ir.op(site) == ir.RAW_SLICE && embedded(head, end, i):
+                    i += 1
+                    continue
+                if at < 0 && ir.op(site) == ir.NEW && frame_loan(head, end, i, -at):
+                    i += 1
+                    continue
+                if at < 0 && ir.op(site) == ir.WINDOW && (local_argument(i, -at) ||
+                   confined(i, -at, true) ||
+                   ir.op(-at) == ir.WINDOW && bound(head, end, -at, depth + 1)):
+                    i += 1
+                    continue
+                if at == 0 && ir.op(site) == ir.SLICE_COPY:
+                    if !local_alias(head, end, i, false):
+                        return false
+                    i += 1
+                    continue
+                if at == 0 && ir.op(site) != ir.NEW && bound(head, end, i, depth + 1):
+                    i += 1
+                    continue
+                if at == 0 || at < 0 && (ir.op(site) == ir.NEW || !borrowed(i, -at, depth)):
+                    return false
+        i += 1
+    return true
+
+// Pattern bindings copy the address of an inline record, or its payload
+// descriptor, to a new local. Follow only single-assignment temporaries.
+// No field may be replaced or handed out while such a projection exists.
+pub func observed(head: Int, limit: Int, offset: Int, depth: Int) -> Bool:
+    return inspect(head, limit, offset, depth, 0)
+
+// A direct numeric field load ends the loan, irrespective of where the
+// number goes. Check offsets only in the known flat prefix of a wrapper.
+func number(ty: Int, at: Int) -> Bool:
+    if !sym.record(ty) || sym.overlay(ty - 32) || ir.aux(at) != 0:
+        return false
+    var i = 0
+    while i < sym.size(ty - 32):
+        let field = sym.argtype(ty - 32, i)
+        if sym.record(field):
+            return false
+        if i == ir.arg(at):
+            return sym.scalar(field) && field != 3
+        i += 1
+    return false
+
+pub func inspect(head: Int, limit: Int, offset: Int, depth: Int, ty: Int) -> Bool:
+    if depth > 12 || offset >= 0:
+        return false
+    var assigned = false
+    var i = head + 1
+    while i < limit:
+        if ir.arg(i) == offset:
+            if ir.op(i) == ir.SAVE:
+                if assigned || stack.targeted(i):
+                    return false
+                assigned = true
+            else if ir.op(i) == ir.REF && i + 2 < limit && members.local_site(i + 1):
+                i += 3
+                continue
+            else if ir.op(i) == ir.REF || ir.op(i) == ir.INC:
+                return false
+            else if ir.op(i) == ir.LOCAL:
+                if !assigned:
+                    return false
+                if i + 2 < limit && members.site(i + 2):
+                    let action = ir.arg(i + 2) & ~members.OMIT
+                    if action != members.LEAVE && action != members.CAUGHT:
+                        return false
+                    i += 4
+                    continue
+                var at = i + 1
+                while at < limit && ir.op(at) == ir.FIELD && !stack.targeted(at):
+                    at += 1
+                if at == i + 1 && at < limit && ty == -1 && discarded(i, at):
+                    i = at
+                    continue
+                if at == i + 2 && number(ty, i + 1):
+                    i = at
+                    continue
+                if at >= limit || stack.targeted(at):
+                    return false
+                if ir.op(at) == ir.SAVE:
+                    if !observed(head, limit, ir.arg(at), depth + 1):
+                        return false
+                else if ir.op(at) != ir.TAG:
+                    let sink = terminal(at - 1, limit, stack.height(i) + 1)
+                    // Equality and synchronous host calls may evaluate
+                    // another operand before saving this read-only span.
+                    if sink < 0 && ir.op(-sink) == ir.SAVE && ir.aux(-sink) == ir.BORROW_SPAN:
+                        i += 1
+                        continue
+                    if sink == 0 || sink < 0 && !local_argument(at - 1, -sink):
+                        return false
+        i += 1
+    return assigned
+
+// The last operand can be a descriptor embedded directly in one or
+// more records. Only a copy to a single, observed local may use the
+// caller's stack for that descriptor. Escaping records need stable storage.
+func embedded(head: Int, end: Int, site: Int) -> Bool:
+    var at = site + 1
+    var above = 0
+    while at < end && !stack.targeted(at) && (ir.op(at) == ir.LOCAL ||
+       ir.op(at) == ir.IMM || ir.share_site(at)):
+        if ir.op(at) != 0:
+            above += 1
+        at += 1
+    if at >= end || ir.op(at) != ir.RECORD || sym.size(ir.aux(at)) <= above:
+        return false
+    while at < end && ir.op(at) == ir.RECORD && !stack.targeted(at):
+        if sym.size(ir.aux(at)) == 0:
+            return false
+        at += 1
+    return at > site + 1 && at + 1 < end && ir.op(at) == ir.COPY &&
+        ir.op(at + 1) == ir.SAVE && !stack.targeted(at) &&
+        inspect(head, end, ir.arg(at + 1), 0, -1)
+
+// Slice descriptors are two words, including at -O0. A borrowed value
+// confined to one binding needs no heap allocation. Run before the owner
+// pass so it can follow this loan while proving the backing's last use.
+pub func descriptors() -> Int:
+    if !host.managed_memory():
+        return 0
+    var head = 0
+    while head < ir.pc():
+        var end = head + 1
+        while end < ir.pc() && ir.op(end) != ir.ENTER:
+            end += 1
+        var frame = ir.arg(head)
+        var sites = 0
+        var i = head + 1
+        while i < end && sites < MAX_SITES && frame + 16 <= 32768:
+            if ir.op(i) == ir.WINDOW && ir.aux(i) == 0 ||
+               ir.op(i) == ir.RAW_SLICE && ir.aux(i) == 2:
+                sites += 1
+                if immediate(i, end) || local(head, end, i) || embedded(head, end, i):
+                    frame += 16
+                    ir.place_view(i, -frame)
+            i += 1
+        ir.patch(head, frame)
+        head = end
+    return head
+
+// A scratch reset needs the length on the otherwise empty operand stack.
+// This is valid only for an allocation with no surviving view or other alias.
+pub func repeated(head: Int, end: Int, site: Int) -> Bool:
+    if stack.height(site) != 1:
+        return false
+    var i = site + 2
+    while i < end:
+        let op = ir.op(i)
+        if op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) <= site:
+            return local(head, end, site)
+        i += 1
+    return false
+
+func view(i: Int) -> Bool:
+    if host.target_id() != 1:
+        return false
+    if ir.op(i) == ir.WINDOW:
+        return ir.aux(i) == 0
+    // Retain the owner lookup and range proof for bounded raw allocations.
+    return ir.op(i) == ir.RAW_SLICE && ir.aux(i) == 3
+
+// A mutable local can still have a known size at this allocation. Keep
+// its runtime index checks: the binding is not a range certificate.
+func immutable_length(site: Int) -> Bool
+uses io:
+    let source = previous(site)
+    if source < 0:
+        return false
+    if ir.op(source) == ir.IMM:
+        return true
+    let literal = literal_at(source)
+    return literal >= 0 && ir.declaration(literal + 1) & 3 == 2
+
+// Identify a descriptor from an earlier allocation in this block. Refuse
+// even a local descriptor if it has since been passed by address.
+func origin(head: Int, at: Int) -> Int:
+    if ir.op(at) != ir.LOCAL || ir.arg(at) >= 0 || stack.targeted(at):
+        return 0
+    let slot = ir.arg(at)
+    var k = at
+    while k > head + 2 && at - k < 256:
+        k -= 1
+        if stack.targeted(k) || ir.op(k) >= ir.JUMP && ir.op(k) <= ir.TRUE:
+            return 0
+        if ir.arg(k) == slot:
+            if ir.op(k) == ir.REF || ir.op(k) == ir.INC:
+                return 0
+            if ir.op(k) == ir.SAVE:
+                return k - 1
+    return 0
+
+func copy_size(head: Int, site: Int) -> Int
+uses io:
+    if stack.targeted(site) || ir.aux(site) != 0:
+        return -1
+    let width = ir.arg(site)
+    if width != 1 && width != 2 && width != 4 && width != 8:
+        return -1
+    let source = site - 1
+    let birth = origin(head, source)
+    if birth > 0 && ir.op(birth) == ir.FRAME_SLICE:
+        let detail = ir.aux(birth)
+        if ir.scalar_width(detail % 16) == width:
+            return detail / 16
+    if ir.op(source) == ir.WINDOW && ir.local_view(source) && !stack.targeted(source) &&
+       ir.scalar_width(ir.arg(source)) == width:
+        let n = length(source)
+        if n >= 0:
+            return n
+        // An immutable integer may precede stores into the source slice.
+        let value = origin(head, source - 1)
+        if value > head && ir.op(value) == ir.IMM && ir.declaration(value + 1) & 3 == 2:
+            return ir.arg(value)
+    return -1
+
+// Folding a copy is different from fitting it on the stack. All remaining
+// reads must be direct; no intervening store, call, branch or rebind may
+// change either descriptor or the bytes observed by the copy.
+func readonly_copy(head: Int, site: Int, end: Int, count: Int) -> Bool:
+    var input = site - 1
+    if ir.op(input) == ir.WINDOW:
+        if input < head + 4 || ir.op(input - 2) != ir.IMM || ir.op(input - 1) != ir.IMM:
+            return false
+        input -= 3
+    let original = origin(head, input)
+    if original == 0 || ir.op(original) != ir.FRAME_SLICE:
+        return false
+    let saved = ir.arg(site + 1)
+    var i = site + 2
+    while i < end:
+        let op = ir.op(i)
+        if stack.targeted(i):
+            return false
+        if cleanup(i, end):
+            i += 3
+            continue
+        if op == ir.LOCAL && ir.arg(i) == saved:
+            if i + 1 >= end:
+                return false
+            if ir.op(i + 1) != ir.LENGTH:
+                if i + 2 >= end || ir.op(i + 1) != ir.IMM || ir.op(i + 2) != ir.INDEX ||
+                   ir.arg(i + 1) < 0 || ir.arg(i + 1) >= count:
+                    return false
+        else if op == ir.RET:
+            return i + 1 == end
+        else if op != 0 && op != ir.LOCAL && op != ir.IMM && op != ir.WIDE && op != ir.BINARY &&
+           op != ir.LENGTH && op != ir.INDEX && op != ir.CAST:
+            return false
+        i += 1
+    return false
+
+func place_copy(head: Int, end: Int, site: Int, frame: Int) -> Int
+uses io:
+    let n = copy_size(head, site)
+    if n < 0 || n > MAX_BYTES / ir.arg(site) || !local(head, end, site):
+        return frame
+    if readonly_copy(head, site, end, n):
+        promoted(site, end)
+        ir.erase(site)
+        return frame
+    let extent = n * ir.arg(site) + 23 & -8
+    let next = frame + extent
+    if next > 32768 || next - ir.arg(head) > MAX_BYTES + 16:
+        return frame
+    promoted(site, end)
+    ir.place_copy(site, -next, n)
+    bounds(site, end, n)
+    return next
+
+func place(head: Int, end: Int) -> Int
+uses io:
+    let start = ir.arg(head)
+    var frame = start
+    var attempts = 0
+    var i = head + 1
+    while i < end && attempts < MAX_SITES:
+        if ir.op(i) == ir.NEW:
+            attempts += 1
+            let width = ir.scalar_width(ir.arg(i))
+            let count = length(i)
+            if width != 0 && count >= 0 && count <= MAX_BYTES / width:
+                let extent = count * width + 23 & -8
+                if frame + extent <= 32768 && frame + extent - start <= MAX_BYTES + 16:
+                    if local(head, end, i):
+                        frame += extent
+                        promoted(i, end)
+                        ir.frame_slice(i, -frame, count)
+                        if immutable_length(i):
+                            bounds(i, end, count)
+        else if ir.op(i) == ir.SLICE_COPY && host.target_id() == 1:
+            attempts += 1
+            frame = place_copy(head, end, i, frame)
+        else if view(i):
+            attempts += 1
+            if frame + 16 <= 32768 && frame - start <= MAX_BYTES && local(head, end, i):
+                frame += 16
+                ir.place_view(i, -frame)
+        i += 1
+    ir.patch(head, frame)
+    return frame - start
+
+// A leaf can run at any call depth. Grow a non-leaf only if it is never
+// called or address-taken, so recursion cannot multiply the additional space.
+pub func plan() -> Int
+uses io:
+    if host.check_only() || host.tsir() || host.materializing() && host.structured() == 0:
+        return 0
+    if host.kernel() || host.bare() || host.riscv() || host.thumb() || host.object():
+        return 0
+    if host.native_object() || host.system_link() || !host.optimize() || host.debug():
+        return 0
+    var i = 0
+    while i < ir.pc():
+        let tag = ir.op(i)
+        if tag == ir.CALL || tag == ir.THREAD || tag == ir.FUNCTION || tag == ir.C_ENTRY:
+            invoked[ir.arg(i)] = 1u8
+        i += 1
+    i = 0
+    var total = 0
+    while i < ir.pc():
+        if ir.op(i) != ir.ENTER:
+            i += 1
+            continue
+        let head = i
+        var leaf = true
+        var owns = false
+        i += 1
+        while i < ir.pc() && ir.op(i) != ir.ENTER:
+            let op = ir.op(i)
+            if op == ir.CALL || op == ir.DYNAMIC || op == ir.C_INDIRECT || op == ir.FOREIGN:
+                leaf = false
+            if op == ir.NEW || op == ir.SLICE_COPY || view(i):
+                owns = true
+            i += 1
+        if owns && (leaf || invoked[ir.aux(head)] == 0u8):
+            total += place(head, i)
+    return total

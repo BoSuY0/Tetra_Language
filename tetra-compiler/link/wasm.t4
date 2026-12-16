@@ -1,0 +1,638 @@
+// WebAssembly layout for browser modules and WASI Preview 1 commands.
+module link.wasm
+
+import frontend.closures as closures
+import frontend.constants as constants
+import frontend.lexer as lex
+import ir.code as ir
+import ir.device as d
+import ir.kernel as sig
+import ir.render as render
+import ir.scalar_trap as scalar
+import link.image as bin
+import link.product as product
+import link.tables as tables
+import link.web_exports as api
+import link.web_imports as web
+import link.wgsl as wgsl
+import runtime.host as host
+import sema.symbols as sym
+
+var indices: [65536]Int
+var functions: [65536]Int
+var count: Int
+var imports: Int
+var data_start: Int
+var data_size: Int
+var constant_size: Int
+var cursor: Int
+var stack_bytes: Int
+const STACK_LIMIT: Int = 1048576
+var code_size: Int
+var callbacks: Int
+var captures: Bool
+var arities: Int
+var writes: Int
+var trap_import: Int
+var trap_body: Int
+var trap_data: Int
+var preview: Int
+var scratch: Int
+var persistent: Bool
+var setup: Int
+var selector: Int
+
+// WebAssembly does not require stdin. Use a fixed-width signed LEB for
+// the case number. All 4096 possible indices fit without changing layout.
+pub func test_selector() -> Int:
+    bin.byte0(0x42)
+    selector = bin.pos()
+    return bin.pair(128, 0)
+
+pub func select_test(index: Int) -> Int
+uses io:
+    if selector == 0 || selector + 1 >= bin.pos() || index < 0 || index > 4095:
+        return host.fail("invalid WebAssembly test selector")
+    bin.put(selector, 128 | (index & 127))
+    return bin.put(selector + 1, index >> 7)
+
+pub func browser_import(id: Int) -> Int:
+    return writes + trap_import + web.binding(id)
+
+pub func heap_base() -> Int:
+    return cursor + stack_bytes
+
+pub func preview_base() -> Int:
+    return scratch
+
+pub func preview_index() -> Int:
+    return count + imports
+
+pub func index(id: Int) -> Int:
+    return indices[id]
+
+pub func u(n: Int) -> Int:
+    return bin.uleb(n)
+
+pub func i32(n: Int) -> Int:
+    bin.byte0(0x41)
+    return bin.sleb(n)
+
+pub func i64(n: Int) -> Int:
+    bin.byte0(0x42)
+    return bin.sleb(n)
+
+func name(value: borrow String) -> Int:
+    return bin.text(value)
+
+// Fixed-width u32 LEB fields let the linker patch a length without moving the payload.
+pub func reserve() -> Int:
+    let p = bin.word(0)
+    bin.byte0(0)
+    return p
+
+pub func finish(p: Int) -> Int:
+    let length = bin.pos() - p - 5
+    let low = length & 127 | (length >> 7 & 127) << 8
+    let high = length >> 14 & 127 | (length >> 21 & 127) << 8
+    return bin.patch(p, low | high << 16 | -2139062144)
+
+func section(n: Int) -> Int:
+    bin.byte0(n)
+    return reserve()
+
+func signature(params: Int, arg: Int, result: Int) -> Int:
+    bin.byte0(0x60)
+    u(params)
+    var i: Int = 0
+    while i < params:
+        bin.byte0(arg)
+        i += 1
+    if result == 0:
+        return bin.byte0(0)
+    return bin.pair(1, result)
+
+func imported(group: borrow String, text: borrow String, id: Int) -> Int:
+    name(group)
+    name(text)
+    bin.byte0(0)
+    return u(id)
+
+func host_function(text: borrow String, id: Int) -> Int:
+    return imported("wasi_snapshot_preview1", text, id)
+
+func host_signatures() -> Int:
+    if imports == 0:
+        return 0
+    if host.wasi():
+        signature(4, 0x7f, 0x7f)
+    else if writes != 0:
+        signature(2, 0x7f, 0)
+        signature(3, 0x7f, 0)
+    if trap_import != 0:
+        signature(1, 0x7f, 0)
+    var i: Int = 0
+    while i < web.count():
+        signature(web.arity(i), 0x7f, 0x7f)
+        i += 1
+    if host.wasi():
+        signature(1, 0x7f, 0)
+    if preview != 0:
+        signature(2, 0x7f, 0x7f)
+        // path_open(dir, flags, path, length, oflags, rights, inheriting, fdflags, fd).
+        bin.triple(0x60, 9, 0x7f)
+        bin.triple(0x7f, 0x7f, 0x7f)
+        bin.triple(0x7f, 0x7e, 0x7e)
+        bin.pair(0x7f, 0x7f)
+        bin.pair(1, 0x7f)
+        signature(1, 0x7f, 0x7f)
+        bin.triple(0x60, 3, 0x7f)
+        bin.pair(0x7e, 0x7f)
+        bin.pair(1, 0x7f)
+        signature(5, 0x7f, 0x7f)
+    return 0
+
+func host_imports(base: Int) -> Int:
+    if imports == 0:
+        return 0
+    let header = section(2)
+    u(imports)
+    if host.wasi() && writes != 0:
+        host_function("fd_write", base)
+    else if writes != 0:
+        imported("tetra_web_v0.4.0", "console_log", base)
+        imported("tetra_web_v0.4.0", "panic", base + 1)
+    if trap_import != 0:
+        imported("tetra.runtime", "scalar_trap_v1", base + writes)
+    var i: Int = 0
+    while i < web.count():
+        name(web.group(i))
+        let t = web.symbol(i)
+        let len = lex.end(t) - lex.begin(t)
+        u(len)
+        bin.append(host.view(lex.begin(t), len))
+        bin.byte0(0)
+        u(base + writes + trap_import + i)
+        i += 1
+    if host.wasi():
+        host_function("proc_exit", base + 1)
+    if preview != 0:
+        host_function("args_sizes_get", base + 2)
+        host_function("args_get", base + 2)
+        host_function("environ_sizes_get", base + 2)
+        host_function("environ_get", base + 2)
+        host_function("path_open", base + 3)
+        host_function("fd_read", base)
+        host_function("fd_close", base + 4)
+        host_function("clock_time_get", base + 5)
+    return finish(header)
+
+pub func tagged() -> Bool:
+    return captures
+
+pub func parameters(id: Int) -> Int:
+    var n = sym.size(id)
+    if closures.captured(id):
+        n += 1
+    if sym.record(sym.typ(id)):
+        n += 1
+    return n
+
+// Before declarations assign Wasm indices, reuse the index table for a bounded
+// walk of the direct call graph. An entry is head + 1, zero while visiting, or
+// the negative byte bound once complete. Keep the full checked stack for cycles,
+// indirect calls and paths too deep to analyze. Include every public entry point.
+func stack_path(id: Int, depth: Int) -> Int:
+    let start = indices[id]
+    if start < 0:
+        return -start
+    if start == 0 || depth >= 128:
+        return STACK_LIMIT
+    indices[id] = 0
+    let own = ir.arg(start - 1) + 16 + parameters(id) * 8
+    var nested = 0
+    var i = start
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        if ir.op(i) == ir.DYNAMIC:
+            return STACK_LIMIT
+        if ir.op(i) == ir.CALL:
+            let child = stack_path(ir.arg(i), depth + 1)
+            if child > nested:
+                nested = child
+        i += 1
+    if own >= STACK_LIMIT - nested:
+        return STACK_LIMIT
+    indices[id] = -(own + nested)
+    return own + nested
+
+func stack_bound() -> Int:
+    var size = 0
+    var i = 0
+    while i < count:
+        let n = stack_path(functions[i], 0)
+        if n >= STACK_LIMIT:
+            return STACK_LIMIT
+        if n > size:
+            size = n
+        i += 1
+    if size >= STACK_LIMIT - api.maximum_frame():
+        return STACK_LIMIT
+    return (size + api.maximum_frame() + 15) & -16
+
+func body_count() -> Int:
+    return count + preview + 1 + render.export_count() + api.count() + setup + trap_body
+
+func declarations() -> Int:
+    let types = section(1)
+    let public_types = arities + 1 + render.export_count()
+    let base = public_types + api.count() + setup
+    if host.wasi():
+        u(base + 2 + preview * 5)
+    else:
+        u(base + imports)
+    var n: Int = 0
+    while n < arities:
+        signature(n, 0x7e, 0x7e)
+        n += 1
+    if host.wasi():
+        signature(0, 0x7f, 0)
+    else:
+        signature(0, 0x7f, 0x7f)
+    var k: Int = 0
+    while k < render.export_count():
+        bin.byte0(0x60)
+        u(sig.arity(render.export_id(k), sig.INPUTS))
+        var p: Int = 0
+        while p < sig.arity(render.export_id(k), sig.INPUTS):
+            bin.byte0(0x7d)
+            p += 1
+        bin.triple(4, 0x7d, 0x7d)
+        bin.pair(0x7d, 0x7d)
+        k += 1
+    var exposed: Int = 0
+    while exposed < api.count():
+        api.signature(exposed)
+        exposed += 1
+    if setup != 0:
+        signature(0, 0, 0)
+    host_signatures()
+    finish(types)
+    host_imports(base)
+    let decls = section(3)
+    u(body_count())
+    var f: Int = 0
+    while f < count:
+        let id = functions[f]
+        indices[id] = f + imports
+        u(parameters(id))
+        f += 1
+    if preview != 0:
+        u(base + 6)
+    u(arities)
+    k = 0
+    while k < render.export_count():
+        u(arities + 1 + k)
+        k += 1
+    exposed = 0
+    while exposed < api.count() + setup:
+        u(public_types + exposed)
+        exposed += 1
+    if trap_body != 0:
+        u(base + 1) // same (i32) -> void type as proc_exit
+    return finish(decls)
+
+func memory() -> Int:
+    if callbacks != 0:
+        let table = section(4)
+        bin.triple(1, 0x70, 0)
+        u(count + imports)
+        finish(table)
+    let memory0 = section(5)
+    bin.pair(1, 0)
+    u((heap_base() + 65535) / 65536)
+    finish(memory0)
+    let global0 = section(6)
+    // Two independent cursors. Stack frames grow up to heap_base(), never into
+    // storage returned to the caller by another function.
+    bin.triple(2, 0x7f, 1)
+    i32(heap_base())
+    bin.byte0(0xb)
+    bin.pair(0x7f, 1)
+    i32(cursor)
+    bin.byte0(0xb)
+    finish(global0)
+    let exports = section(7)
+    u(3 + render.export_count() + api.count())
+    name("memory")
+    bin.pair(2, 0)
+    if host.wasi():
+        name("_start")
+    else:
+        name("tetra_main")
+    bin.byte0(0)
+    u(count + imports + preview)
+    name("__tetra_heap_cursor")
+    bin.pair(3, 0)
+    var k: Int = 0
+    while k < render.export_count():
+        product.identifier(sig.token(render.export_id(k)))
+        bin.byte0(0)
+        u(count + imports + preview + 1 + k)
+        k += 1
+    let first = count + imports + preview + 1 + render.export_count()
+    var exposed: Int = 0
+    while exposed < api.count():
+        api.publish(exposed, first + exposed)
+        exposed += 1
+    finish(exports)
+    if setup != 0:
+        let start = section(8)
+        u(first + api.count())
+        finish(start)
+    if callbacks != 0:
+        let elements = section(9)
+        bin.pair(1, 0)
+        i32(imports)
+        bin.byte0(0xb)
+        u(count)
+        var f: Int = 0
+        while f < count:
+            u(f + imports)
+            f += 1
+        finish(elements)
+    return 0
+
+pub func literal(t: Int) -> Int
+uses io:
+    let p = bin.pos()
+    let n = product.string_data(t)
+    bin.rewind(p)
+    let pointer = data_start + data_size + 8
+    data_size += n + 8
+    return pointer
+
+pub func begin() -> Int
+uses io:
+    var k: Int = 0
+    while k < render.export_count():
+        let t = sig.token(render.export_id(k))
+        if lex.eq(t, "tetra_main") || lex.eq(t, "_start") || lex.eq(t, "memory") ||
+           lex.eq(t, "__tetra_heap_cursor"):
+            return lex.error(t, "shader name conflicts with a WebAssembly export")
+        k += 1
+    data_start = 1024 + sym.storage()
+    var i: Int = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.ENTER:
+            functions[count] = ir.aux(i)
+            indices[ir.aux(i)] = i + 1
+            api.expose(ir.aux(i))
+            let arity = parameters(ir.aux(i))
+            if arity >= arities:
+                arities = arity + 1
+            count += 1
+        if ir.op(i) == ir.CALL && ir.aux(i) != parameters(ir.arg(i)):
+            return host.fail("WebAssembly call ABI mismatch")
+        if ir.op(i) == ir.DYNAMIC && ir.aux(i) + 1 >= arities:
+            arities = ir.aux(i) + 2
+        if ir.op(i) == ir.ENCLOSE:
+            captures = true
+        if ir.op(i) == ir.TEXT:
+            literal(ir.arg(i))
+        if ir.op(i) == ir.TABLE:
+            sym.bind(ir.aux(i), 1)
+        if ir.output(ir.op(i)):
+            writes = 1
+        if ir.op(i) == ir.NOW || ir.op(i) == ir.WAIT_FD || ir.op(i) == ir.SWITCH ||
+           ir.op(i) == ir.INVOKE:
+            return host.fail("actor and time runtime not supported on wasm32")
+        if ir.op(i) == ir.FOREIGN && web.binding(ir.arg(i)) >= web.count():
+            return host.fail("unsupported WebAssembly import")
+        if ir.op(i) == ir.WASI:
+            if !host.wasi():
+                return host.fail("WASI Preview 1 requires wasm32-wasi")
+            writes = 1
+            preview = 1
+        if ir.op(i) == ir.FUNCTION || ir.op(i) == ir.DYNAMIC:
+            callbacks = 1
+        i += 1
+    var id: Int = 1
+    if constants.initializer_id() != 0:
+        setup = 1
+    while id <= sym.count():
+        if sym.kind(id) == 2 && sym.size(id) > 0:
+            setup = 1
+        if sym.kind(id) == 2 && sym.size(id) == 0:
+            let ty = sym.typ(id)
+            if ty == 3 || sym.pointer(ty) || sym.slice(ty) || sym.record(ty) || sym.callable(ty):
+                persistent = true
+        if sym.kind(id) == 19 && sym.value(id) != 0:
+            sym.bind(id, data_start + constant_size + 8)
+            constant_size += 16 + sym.stride(sym.typ(id)) * sym.size(id)
+        id += 1
+    cursor = data_start + constant_size + data_size
+    if scalar.required():
+        if host.wasi():
+            writes = 1
+            trap_body = 1
+            trap_data = cursor
+            cursor += scalar.diagnostic().len + scalar.mismatch().len
+        else:
+            trap_import = 1
+    // Pure numeric modules can still be instantiated with no host. Browser
+    // programs that use the runtime bind the Web ABI, never a WASI namespace.
+    if !host.wasi() && (writes != 0 || web.count() != 0 || trap_import != 0):
+        writes = 2
+    cursor = (cursor + 15) & -16
+    stack_bytes = stack_bound()
+    imports = writes + trap_import + web.count()
+    if host.wasi():
+        imports += 1 + 8 * preview
+    if preview != 0:
+        scratch = cursor
+        cursor += 16 + 32768 + 2048 * 4
+    data_size = constant_size
+    bin.word(0x6d736100)
+    bin.word(1)
+    declarations()
+    memory()
+    code_size = section(10)
+    return u(body_count())
+
+func scalar_index() -> Int:
+    if trap_body != 0:
+        return imports + body_count() - 1
+    return writes
+
+// Do not resume the failed operation even if a nonconforming host returns.
+pub func zero_guard() -> Int:
+    bin.triple(0x50, 4, 0x40)
+    i32(scalar.DIVIDE_BY_ZERO)
+    bin.byte0(0x10)
+    u(scalar_index())
+    return bin.pair(0, 0xb)
+
+pub func write_vector(fd: Int) -> Int:
+    i32(fd)
+    i32(16)
+    i32(1)
+    i32(24)
+    return bin.pair(0x10, 0)
+
+func message(at: Int, size: Int) -> Int:
+    i32(16)
+    i32(at)
+    bin.triple(0x36, 2, 0)
+    i32(20)
+    i32(size)
+    return bin.triple(0x36, 2, 0)
+
+func wasi_trap() -> Int:
+    let size = reserve()
+    bin.byte0(0)
+    bin.pair(0x20, 0)
+    i32(scalar.DIVIDE_BY_ZERO)
+    bin.triple(0x46, 4, 0x40)
+    message(trap_data, scalar.diagnostic().len)
+    bin.byte0(5)
+    message(trap_data + scalar.diagnostic().len, scalar.mismatch().len)
+    bin.byte0(0xb)
+    write_vector(2)
+    bin.byte0(0x1a)
+    i32(scalar.EXIT)
+    bin.byte0(0x10)
+    u(writes)
+    bin.pair(0, 0xb)
+    return finish(size)
+
+// Initialize once at instantiation, even when an explicit export is called
+// before tetra_main or the host calls tetra_main on every animation frame.
+func initialize() -> Int:
+    let size = reserve()
+    bin.byte0(0)
+    var id: Int = 1
+    while id <= sym.count():
+        if sym.kind(id) == 2 && sym.size(id) > 0:
+            i32(1024 + sym.value(id))
+            i64(sym.size(id))
+            bin.triple(0x37, 3, 0)
+            i32(1024 + sym.value(id))
+            i64(1040 + sym.value(id))
+            bin.triple(0x37, 3, 8)
+        id += 1
+    if constants.initializer_id() != 0:
+        bin.byte0(0x10)
+        u(index(constants.initializer_id()))
+        bin.byte0(0x1a)
+    bin.byte0(0x0b)
+    return finish(size)
+
+func entry() -> Int:
+    let size = reserve()
+    bin.byte0(0)
+    bin.byte0(0x10)
+    u(index(sym.entry()))
+    bin.byte0(0xa7)
+    if !persistent:
+        i32(heap_base())
+        bin.pair(0x24, 0)
+    if host.wasi():
+        bin.byte0(0x10)
+        u(writes)
+    bin.byte0(0xb)
+    return finish(size)
+
+func shader(k: Int) -> Int:
+    let body = render.root(render.export_id(k))
+    let size = reserve()
+    let params = sig.arity(render.export_id(k), sig.INPUTS)
+    u(1)
+    u(render.length(body) - 1)
+    bin.byte0(0x7d)
+    var i = render.first(body)
+    while i != 0:
+        let op = render.op(i)
+        var j: Int = 0
+        while j < render.count(i):
+            bin.byte0(0x20)
+            u(params + render.arg(i, j) - 1)
+            j += 1
+        if op == d.LITERAL:
+            bin.byte0(0x43)
+            bin.word(render.imm(i))
+        else if op == d.INPUT:
+            bin.byte0(0x20)
+            u(render.imm(i))
+        else if op == d.NEG:
+            bin.byte0(0x8c)
+        else if op >= d.ADD && op <= d.DIV:
+            bin.byte0(0x92 + op - d.ADD)
+        if op != d.COMPOSE:
+            bin.byte0(0x21)
+            u(params + render.number(i) - 1)
+        i = render.next(i)
+    bin.byte0(0xb)
+    return finish(size)
+
+pub func save() -> Int
+uses io:
+    entry()
+    var k: Int = 0
+    while k < render.export_count():
+        shader(k)
+        k += 1
+    var exposed: Int = 0
+    while exposed < api.count():
+        let wrapper_start = reserve()
+        api.wrapper(exposed, index(api.function(exposed)), heap_base())
+        finish(wrapper_start)
+        exposed += 1
+    if setup != 0:
+        initialize()
+    if trap_body != 0:
+        wasi_trap()
+        data_size += scalar.diagnostic().len + scalar.mismatch().len
+    finish(code_size)
+    if data_size > 0:
+        let data = section(11)
+        bin.pair(1, 0)
+        i32(data_start)
+        bin.byte0(0xb)
+        u(data_size)
+        var id: Int = 1
+        while id <= sym.count():
+            if sym.kind(id) == 19 && sym.value(id) != 0:
+                bin.word(sym.size(id))
+                bin.word(0)
+                bin.word(sym.value(id) + 8)
+                bin.word(0)
+                tables.values(id)
+            id += 1
+        var i: Int = 0
+        while i < ir.pc():
+            if ir.op(i) == ir.TEXT:
+                let p = bin.word(0)
+                bin.word(0)
+                bin.patch(p, product.string_data(ir.arg(i)))
+            i += 1
+        if trap_body != 0:
+            bin.raw(scalar.diagnostic())
+            bin.raw(scalar.mismatch())
+        finish(data)
+    if trap_body != 0:
+        let names = section(0)
+        name("name")
+        let map = section(1)
+        u(1)
+        u(scalar_index())
+        name("__tetra_scalar_trap_v1")
+        finish(map)
+        finish(names)
+    if !host.wasi() && host.embedded_shaders() && sig.size() != 0:
+        let custom = section(0)
+        name("tetra.wgsl.v1")
+        wgsl.emit()
+        finish(custom)
+    if host.running() && !host.saving():
+        return 0
+    return product.save()

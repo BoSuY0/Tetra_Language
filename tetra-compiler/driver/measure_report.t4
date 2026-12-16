@@ -1,0 +1,213 @@
+// Canonical, non-promotable raw Linux evidence. The verifier reuses the
+// writer so unknown fields, duplicate keys and stale bindings are rejected.
+module driver.measure_report
+
+import driver.action_trace as trace
+import driver.build_record as record
+import driver.content as content
+import driver.document as data
+import driver.flags as flags
+import driver.lines as lines
+import driver.paths as paths
+import driver.release_package as pkg
+import driver.samples as samples
+import driver.sampling as sampling
+import driver.spelling as str
+import driver.structured as doc
+import driver.measure_spec as spec
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.files as files
+import runtime.host as host
+
+pub struct Identity:
+    pub compiler: Int
+    pub sampler: Int
+    pub requested: Int
+    pub resolved: Int
+    pub runtime_path: Int
+    pub build: Int
+    pub kernel: Int
+    pub cpu: Int
+    pub page: Int
+    pub ticks: Int
+
+var args: [2048]Int
+var argc: Int
+var claims: [64]Int
+var count: Int
+
+func clock_info(id: inout Identity) -> Int
+uses io:
+    var buf = wire.allocate(65537)
+    defer:
+        wire.close(buf)
+    let n = files.read(-100, wire.text_view("/proc/self/auxv"), buf)
+    if n <= 0 || n % 16 != 0:
+        return host.fail("missing Linux auxiliary vector")
+    unsafe:
+        let words = wire.read_ptr(buf, 0, n) as *const u64
+        var i: Int = 0
+        while i < n / 8:
+            let key = __method.read(words.offset(i as isize))
+            let value = __method.read(words.offset((i + 1) as isize))
+            if key == 0u64:
+                break
+            if key == 17u64 && value <= 1000000u64:
+                id.ticks = value as Int
+            if key == 6u64 && value <= 1073741824u64:
+                id.page = value as Int
+            i += 2
+    if id.page <= 0 || id.ticks <= 0:
+        return host.fail("missing Linux AT_PAGESZ or AT_CLKTCK")
+    return 0
+
+pub func identify(exe: Int, build: Int) -> Identity
+uses io:
+    let name = str.intern(files.executable())
+    let sampler = content.file(name)
+    let cpu = content.file(str.literal("/proc/cpuinfo"))
+    let release = paths.bounded(str.literal("/proc/sys/kernel/osrelease"), 255)
+    let kernel = str.intern(lines.trim(str.text(release)))
+    var id = Identity(compiler: name, sampler: sampler.hash, requested: flags.value("executable"),
+        resolved: exe, runtime_path: exe, build: content.hash(str.text(build)), kernel: kernel,
+        cpu: cpu.hash, page: 0, ticks: 0)
+    clock_info(id)
+    argc = flags.size()
+    var i: Int = 0
+    while i < argc:
+        args[i] = flags.at(i)
+        i += 1
+    if argc == 0:
+        argc = -1
+    count = 4
+    claims[0] = str.literal("allocation counts require runtime metrics channel")
+    claims[1] = str.literal(
+        "input-to-present and presentation timestamps require canonical trace correlation")
+    claims[2] = str.literal(
+        "procfs sampling overhead is present and must be measured by the pinned runner")
+    claims[3] = str.literal(
+        "Electron comparison and threshold verdict require paired pinned-runner samples")
+    return id
+
+pub func environment(id: borrow Identity) -> Int
+uses io:
+    json.object()
+    json.field("goos", "linux")
+    json.field("goarch", "amd64")
+    doc.property("kernel_release", id.kernel)
+    doc.property("cpuinfo_sha256", id.cpu)
+    json.number("page_size", id.page)
+    json.number("clock_ticks_per_second", id.ticks)
+    json.field("clock_ticks_method", "linux_auxv_at_clktck_v1")
+    return json.close()
+
+pub func read_lists(d: borrow data.Document) -> Int
+uses io:
+    let list = data.field(d, 0, "args")
+    let token = data.token(d, list)
+    argc = -1
+    if token.kind == codec.ARRAY:
+        argc = 0
+        var i = list + 1
+        while i < token.next:
+            if argc == 2048:
+                return host.fail("too many recorded arguments")
+            args[argc] = doc.text(d, i)
+            argc += 1
+            i = data.token(d, i).next
+    else if token.kind != codec.NULL:
+        return host.fail("invalid recorded arguments")
+    count = 0
+    let notes = doc.array(d, 0, "nonclaims")
+    let end = data.token(d, notes).next
+    var j = notes + 1
+    while j < end:
+        if count == 64:
+            return host.fail("too many nonclaims")
+        claims[count] = doc.text(d, j)
+        count += 1
+        j = data.token(d, j).next
+    if count == 0:
+        return host.fail("missing measurement nonclaims")
+    return count
+
+pub func arguments() -> Int
+uses io:
+    if argc < 0:
+        return bin.raw("null")
+    json.array()
+    var i: Int = 0
+    while i < argc:
+        json.item()
+        json.quoted(str.text(args[i]))
+        i += 1
+    return json.close()
+
+pub func emit(
+    id: borrow Identity, release: borrow pkg.Package, build: borrow record.Build,
+    r: borrow sampling.Run, w: borrow spec.Work
+) -> Int
+uses io:
+    json.object()
+    json.field("schema", "tetra.surface2.performance.raw.v2")
+    json.key("sampler")
+    json.object()
+    json.field("schema", "tetra.surface2.performance.sampler.v1")
+    doc.property("resolved_path", id.compiler)
+    doc.property("sha256", id.sampler)
+    json.close()
+    json.key("executable")
+    json.object()
+    doc.property("requested_path", id.requested)
+    doc.property("resolved_path", id.resolved)
+    doc.property("sha256", record.binary())
+    doc.property("runtime_path", id.runtime_path)
+    doc.property("runtime_sha256", record.binary())
+    json.close()
+    json.key("package")
+    pkg.emit(release)
+    json.key("build_manifest")
+    record.emit(build)
+    doc.property("build_manifest_sha256", id.build)
+    json.key("args")
+    arguments()
+    json.number("pid", r.pid)
+    json.number("process_group_id", r.pid)
+    doc.number("started_unix_nano", r.start)
+    doc.number("finished_unix_nano", r.finish)
+    doc.number("sample_interval_micros", r.interval)
+    doc.number("warmup_duration_micros", r.warmup)
+    doc.number("max_duration_micros", r.limit)
+    json.key("samples")
+    samples.emit()
+    doc.number("peak_rss_bytes", r.peak)
+    doc.number("wait4_peak_rss_bytes", r.wait4)
+    json.field("peak_rss_method", "linux_process_group_procfs_plus_root_wait4_v1")
+    if r.termination == sampling.SIGNAL:
+        json.number("exit_status", -1)
+        json.field("termination", "sampler_sigterm")
+    else:
+        json.number("exit_status", 0)
+        if r.termination == sampling.GRACEFUL:
+            json.field("termination", "sampler_sigterm_graceful")
+        else:
+            json.field("termination", "natural_exit")
+    json.key("environment")
+    environment(id)
+    json.key("workload")
+    spec.emit(w)
+    json.key("action_trace")
+    trace.emit(w)
+    json.boolean("promotion_eligible", false)
+    json.key("nonclaims")
+    json.array()
+    var i: Int = 0
+    while i < count:
+        json.item()
+        json.quoted(str.text(claims[i]))
+        i += 1
+    json.close()
+    return json.close()

@@ -1,0 +1,146 @@
+// CPU fragments run in 2x2 quads so fwidth sees the same neighbors as on
+// the device. A returned lane cannot rejoin its parent branch's active mask.
+module codegen.cpu_shader
+
+import codegen.cpu_math as math
+import codegen.cpu_source as out
+import codegen.cpu_signature as iface
+import ir.device as d
+import ir.kernel as sig
+import ir.render as graph
+import link.image as bin
+
+var branches: Int
+
+func lanes(mask: Int) -> Int:
+    out.open("for (unsigned q = 0; q < @nu; ++q)", out.lanes())
+    return out.line("if (!(@m & (1u << q))) continue;", mask)
+
+func selection(row: Int, mask: Int) -> Int
+uses io:
+    branches += 1
+    let yes = branches
+    let no = -branches
+    out.line("unsigned @m = 0u;", yes)
+    lanes(mask)
+    out.line("if (@v) @m |= 1u << q;", graph.arg(row, 0), yes)
+    out.close()
+    out.line("unsigned @m = @m & ~@m;", no, mask, yes)
+    out.open("if (@m)", yes)
+    block(graph.arg(row, 1), yes)
+    out.close()
+    out.open("if (@m)", no)
+    block(graph.arg(row, 2), no)
+    out.close()
+    return out.line("@m = @m | @m;", mask, yes, no)
+
+func coordinates() -> Int:
+    return out.line("size_t px = (size_t)(x + (q & 1u)), py = (size_t)(y + (q >> 1));")
+
+func result(id: Int, mask: Int) -> Int:
+    if out.stage() == sig.FRAGMENT:
+        lanes(mask)
+        coordinates()
+        out.line("if (px >= frame->width || py >= frame->height) continue;")
+        let dest = "memcpy(frame->pixels + py * frame->stride + px * 4, @v.lane,"
+        out.line(dest, graph.result(id, 0))
+        out.line("       4 * sizeof(float));")
+        out.close()
+    else if out.stage() == sig.VERTEX:
+        out.open("if (@m)", mask)
+        var offset: Int = 0
+        var i: Int = 0
+        while i < sig.returns(out.kernel()):
+            let size = d.width(sig.result(out.kernel(), i))
+            let copy = "memcpy((unsigned char *)output + @nu, &v@n[0], @nu);"
+            out.line(copy, offset, graph.result(id, i), size)
+            offset += size
+            i += 1
+        out.close()
+    return out.line("@m = 0u;", mask)
+
+func input(id: Int, index: Int) -> Int:
+    let param = sig.param(out.kernel(), sig.INPUTS, index)
+    let role = sig.role(param)
+    if role == d.FRAGMENT_COORD:
+        out.line("@v = (tetra_shader_vec4){{(float)(x + (q & 1u)) + 0.5f,", id)
+        return out.line("    (float)(y + (q >> 1)) + 0.5f, 0.0f, 1.0f}};")
+    if role == d.VERTEX_INDEX:
+        return out.line("@v = vertex;", id)
+    if role == d.INSTANCE_INDEX:
+        return out.line("@v = instance;", id)
+    if role == d.GLOBAL_ID:
+        return out.line("@v = (tetra_shader_uvec3){{x, y, z}};", id)
+    let n = d.width(sig.typ(param))
+    let start = out.offset(index)
+    if out.stage() == sig.FRAGMENT:
+        coordinates()
+        out.line("if (px >= frame->width) px = frame->width - 1;")
+        out.line("if (py >= frame->height) py = frame->height - 1;")
+        out.line("memcpy(&@v, (const unsigned char *)varyings->data + py * varyings->stride", id)
+        return out.line("       + px * @nu + @nu, @nu);", out.input_size(), start, n)
+    return out.line("memcpy(&@v, (const unsigned char *)input + @nu, @nu);", id, start, n)
+
+func storage(row: Int, id: Int, index: Int, ty: Int) -> Int:
+    let size = d.width(ty)
+    let stride = out.stride(ty)
+    let idx = graph.arg(row, 0)
+    out.line("const tetra_shader_binding *b = &@b;", index)
+    if graph.op(row) == d.LOAD:
+        out.line("@v = (@t){0};", id, ty)
+    out.open("if (@v < b->size / @nu)", idx, stride)
+    let ptr0 = "unsigned char *element = (unsigned char *)b->data + (size_t)@v * @nu;"
+    out.line(ptr0, idx, stride)
+    if graph.op(row) == d.LOAD:
+        out.line("memcpy(&@v, element, @nu);", id, size)
+    else:
+        out.line("memcpy(element, &@v, @nu);", graph.arg(row, 1), size)
+    return out.close()
+
+func instruction(row: Int, id: Int) -> Int
+uses io:
+    let op = graph.op(row)
+    let index = graph.imm(row)
+    if op == d.LITERAL:
+        return out.literal(id, graph.typ(row), index)
+    if op == d.INPUT:
+        return input(id, index)
+    if op == d.PUSH:
+        let p = sig.param(out.kernel(), sig.PUSHES, index)
+        let copy = "memcpy(&@v, (const unsigned char *)r->push + @nu, @nu);"
+        return out.line(copy, id, sig.slot(p), d.width(sig.typ(p)))
+    if op == d.LOAD || op == d.STORE:
+        let param = sig.param(out.kernel(), sig.BINDINGS, index)
+        let ty = sig.typ(param)
+        if sig.role(param) == d.UNIFORM:
+            return out.line("memcpy(&@v, @b.data, @nu);", id, index, d.width(ty))
+        if sig.role(param) == d.STORAGE:
+            return storage(row, id, index, ty)
+        return out.line("@v = &@b;", id, index)
+    return math.operation(row, id)
+
+func block(id: Int, mask: Int) -> Int
+uses io:
+    var row = graph.first(id)
+    while row != 0:
+        if graph.op(row) == d.SELECT:
+            selection(row, mask)
+        else:
+            let n = graph.number(row)
+            if n != 0:
+                out.line("@t v@n[@n];", graph.typ(row), n, out.lanes())
+            lanes(mask)
+            instruction(row, n)
+            out.close()
+        row = graph.next(row)
+    if graph.has_return(id):
+        result(id, mask)
+    return id
+
+pub func emit(k: Int) -> Int
+uses io:
+    branches = 0
+    iface.begin(k)
+    block(graph.root(k), 0)
+    iface.end()
+    return bin.pos()

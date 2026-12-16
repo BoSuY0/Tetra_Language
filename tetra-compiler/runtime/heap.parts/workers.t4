@@ -1,0 +1,160 @@
+// Standalone Linux x64 workers. The heap lock covers admission and
+// publication. Never recycle a slot: its ordinal plus one is its generation.
+// A prepared clone cannot allocate before the kernel installs its FS base.
+module runtime.heap
+
+const TLS_ISSUED: Int = 192
+const TLS_ARENA: Int = 200
+const TLS_BYTES: usize = 8388608usize
+const TLS_SLOT: usize = 512usize
+const TLS_CONTROL: Int = 56
+const TLS_COUNTERS: Int = 128
+
+// Only the lock holder can sample or replace the current binding.
+var fs: [1]usize
+
+func os_status(result: i64) -> usize:
+    return pair(16, (0i64 - result) as Int)
+
+func fs_value() -> usize
+uses io, mem:
+    unsafe:
+        if core.heap_syscall(158, 0x1003, fs.ptr) < 0i64:
+            return ~0usize
+    return fs[0]
+
+func tls_state(slot: usize) -> Int
+uses io, mem:
+    let arena = load(root, TLS_ARENA)
+    if arena == 0usize || slot < arena || (slot - arena) % TLS_SLOT != 0usize:
+        return 0
+    let index = (slot - arena) / TLS_SLOT
+    if index >= load(root, TLS_ISSUED) || index >= TLS_BYTES / TLS_SLOT:
+        return 0
+    let control = load(slot, TLS_CONTROL)
+    let state = control as u32 as Int
+    if state < 1 || state > 3 || control >> 32usize != index + 1usize ||
+       load(slot, 0) != slot || load(slot, 8) != slot + 64usize ||
+       load(slot, 40) != slot + TLS_COUNTERS as usize || load(slot, 24) != load(root, HANDLE):
+        return fault(2008)
+    return state
+
+// A dynamic loader owns FS, including the negative offsets used by libc.
+// Keep that TLS live across host calls and callbacks. Only the original
+// thread may use this binding. A clone must install and activate its own.
+func resume_host() -> Int
+uses io, mem:
+    let saved = load(main_tls, 48)
+    if saved != 0usize && core.heap_syscall(158, 0x1002, saved) != 0i64:
+        return fault(2009)
+    return 1
+
+func worker_base() -> usize
+uses io, mem:
+    let installed = fs_value()
+    if main_tls != 0usize && installed != 0usize && installed == load(main_tls, 48) &&
+       core.heap_syscall(186) as usize == load(root, 12200) && tls_state(main_tls) == 2:
+        return main_tls
+    return installed
+
+func current_slot() -> usize
+uses io, mem:
+    let slot = worker_base()
+    if tls_state(slot) != 2:
+        return 0usize
+    return slot
+
+func publish(slot: usize, state: Int) -> Int
+uses mem:
+    let epoch = (load(slot, TLS_CONTROL) >> 32usize) as Int
+    return put(slot, TLS_CONTROL, pair(state, epoch))
+
+func worker_count(delta: usize) -> Int
+uses mem:
+    let value = add(root, WORKER_COUNT, delta)
+    return put(root, COUNTERS + 176, value)
+
+// The adapter supplies a private destination for the second return word.
+pub func worker_attach_v2(worker: usize, domain: usize, scheduler: usize,
+                          previous: usize, mode: usize, output: usize) -> usize
+uses io, mem:
+    let status = admission()
+    put(output, 0, 0usize)
+    if status != 0usize:
+        return status
+    if worker == 0usize || mode < 1usize || mode > 3usize:
+        return 1usize
+    if domain != load(root, HANDLE):
+        return 13usize
+    if mode == 3usize:
+        if previous == 0usize:
+            return 1usize
+        if tls_state(previous) != 1 || fs_value() != previous:
+            return 9usize
+        if load(previous, 16) != worker || load(previous, 32) != scheduler:
+            return 1usize
+        publish(previous, 2)
+        put(output, 0, previous)
+        return 0usize
+    if previous != 0usize:
+        return 1usize
+    var saved = 0usize
+    if mode == 1usize:
+        saved = worker_base()
+        if saved == ~0usize:
+            return pair(16, 22)
+        if tls_state(saved) != 0:
+            return 8usize
+    let index = load(root, TLS_ISSUED)
+    if index >= TLS_BYTES / TLS_SLOT:
+        return 4usize
+    var arena = load(root, TLS_ARENA)
+    if arena == 0usize:
+        arena = guarded(TLS_BYTES)
+        if arena == 0usize:
+            return 4usize
+        tls_pages = arena
+        put(root, TLS_ARENA, arena)
+    let slot = arena + index * TLS_SLOT
+    if load(slot, TLS_CONTROL) != 0usize:
+        fatal()
+    put(slot, 0, slot)
+    put(slot, 8, slot + 64usize)
+    put(slot, 16, worker)
+    put(slot, 24, domain)
+    put(slot, 32, scheduler)
+    put(slot, 40, slot + TLS_COUNTERS as usize)
+    put(slot, 48, saved)
+    put(slot, TLS_CONTROL, pair(1, index as Int + 1))
+    put(root, TLS_ISSUED, index + 1usize)
+    if mode == 1usize:
+        let installed = core.heap_syscall(158, 0x1002, slot)
+        if installed != 0i64:
+            publish(slot, 3)
+            return os_status(installed)
+        publish(slot, 2)
+    worker_count(1usize)
+    put(output, 0, slot)
+    return 0usize
+
+pub func worker_detach_v2(slot: usize, mode: usize) -> usize
+uses io, mem:
+    let status = admission()
+    if status != 0usize:
+        return status
+    if slot == 0usize || mode < 1usize || mode > 2usize:
+        return 1usize
+    if tls_state(slot) != 3 - mode as Int:
+        return 9usize
+    if mode == 1usize:
+        if worker_base() != slot:
+            return 9usize
+        if pending_head != 0usize:
+            drain_remote(slot, 2147483647)
+        let prior = load(slot, 48)
+        let result = core.heap_syscall(158, 0x1002, prior)
+        if result != 0i64:
+            fault(2009)
+    publish(slot, 3)
+    worker_count(~0usize)
+    return 0usize

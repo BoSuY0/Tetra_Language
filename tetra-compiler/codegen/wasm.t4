@@ -1,0 +1,899 @@
+// Each basic block lowers to WebAssembly. Branches select structured block labels;
+// operand values survive joins in typed locals, without an interpreter or host compiler.
+module codegen.wasm
+
+import frontend.lexer as lex
+import codegen.wasi as wasi
+import codegen.wasm_numbers as numbers
+import ir.code as ir
+import ir.scalar_trap as scalar
+import link.fixups as labels
+import link.image as bin
+import link.wasm as out
+import opt.layout as layout
+import opt.lifetime as lifetime
+import opt.stack as stack
+import runtime.host as host
+import sema.symbols as sym
+
+var frame: Int
+var slots: Int
+var scoped: Bool
+var scratch: Int
+
+func get(i: Int) -> Int:
+    bin.byte0(0x20)
+    return out.u(i)
+
+func put(i: Int) -> Int:
+    bin.byte0(0x21)
+    return out.u(i)
+
+func value(i: Int) -> Int:
+    return get(frame + 2 + i)
+
+func address(i: Int) -> Int:
+    value(i)
+    return bin.byte0(0xa7)
+
+func local(offset: Int) -> Int:
+    get(frame)
+    out.i32(offset)
+    return bin.byte0(0x6a)
+
+func narrow(ty: Int) -> Int:
+    if ty == sym.I8:
+        return bin.byte0(0xc2)
+    if ty == sym.CHAR:
+        return numbers.character()
+    if ty == 1:
+        return bin.pair(0xa7, 0xac)
+    if ty == 6:
+        return bin.pair(0xa7, 0xad)
+    if ty == 15:
+        return bin.byte0(0xc3)
+    if ty == 4 || ty == 7:
+        if ty == 4:
+            out.i64(255)
+        else:
+            out.i64(65535)
+        return bin.byte0(0x83)
+    return 0
+
+func opcode(t: Int) -> Int
+uses io:
+    if lex.eq(t, "=="):
+        return 0x51
+    if lex.eq(t, "!="):
+        return 0x52
+    if lex.eq(t, "<"):
+        return 0x53
+    if lex.eq(t, ">"):
+        return 0x55
+    if lex.eq(t, "<="):
+        return 0x57
+    if lex.eq(t, ">="):
+        return 0x59
+    if lex.eq(t, "+") || lex.eq(t, "+="):
+        return 0x7c
+    if lex.eq(t, "-") || lex.eq(t, "-="):
+        return 0x7d
+    if lex.eq(t, "*") || lex.eq(t, "*="):
+        return 0x7e
+    if lex.eq(t, "/"):
+        return 0x7f
+    if lex.eq(t, "%"):
+        return 0x81
+    if lex.eq(t, "&"):
+        return 0x83
+    if lex.eq(t, "|"):
+        return 0x84
+    if lex.eq(t, "^"):
+        return 0x85
+    if lex.eq(t, "<<"):
+        return 0x86
+    if lex.eq(t, ">>"):
+        return 0x87
+    return lex.error(t, "unknown WebAssembly operator")
+
+func binary(t: Int, ty: Int) -> Int
+uses io:
+    var op = opcode(t)
+    if ty == 8 && (op >= 0x53 && op <= 0x59 || op == 0x7f || op == 0x81 || op == 0x87):
+        op += 1
+    bin.byte0(op)
+    if op < 0x7c:
+        return bin.byte0(0xad)
+    return narrow(ty)
+
+func length(i: Int) -> Int:
+    address(i)
+    out.i32(8)
+    bin.byte0(0x6b)
+    return bin.triple(0x29, 3, 0)
+
+func element(ty: Int, i: Int, check: Bool) -> Int:
+    if check:
+        value(i + 1)
+        length(i)
+        bin.triple(0x5a, 0x4, 0x40)
+        bin.pair(0, 0xb)
+    address(i)
+    if ty != 3:
+        bin.triple(0x28, 2, 0)
+    address(i + 1)
+    if ty != 3 && sym.stride(ty) > 1:
+        out.i32(sym.stride(ty))
+        bin.byte0(0x6c)
+    return bin.byte0(0x6a)
+
+func load(ty: Int) -> Int
+uses io:
+    let width = layout.size(ty)
+    if ty == sym.I8:
+        return bin.triple(0x30, 0, 0)
+    if ty == 15:
+        return bin.triple(0x32, 1, 0)
+    if ty == 1:
+        return bin.triple(0x34, 2, 0)
+    if width == 1:
+        return bin.triple(0x31, 0, 0)
+    if width == 2:
+        return bin.triple(0x33, 1, 0)
+    if width == 4:
+        return bin.triple(0x35, 2, 0)
+    return bin.triple(0x29, 3, 0)
+
+func store(ty: Int) -> Int
+uses io:
+    let width = layout.size(ty)
+    if width == 1:
+        return bin.triple(0x3c, 0, 0)
+    if width == 2:
+        return bin.triple(0x3d, 1, 0)
+    if width == 4:
+        return bin.triple(0x3e, 2, 0)
+    return bin.triple(0x37, 3, 0)
+
+func output(i: Int, slice: Bool) -> Int:
+    if host.wasi():
+        out.i32(16)
+    address(i)
+    if slice:
+        bin.triple(0x28, 2, 0)
+    if host.wasi():
+        bin.triple(0x36, 2, 0)
+        out.i32(20)
+    length(i)
+    bin.byte0(0xa7)
+    if !host.wasi():
+        bin.pair(0x10, 0)
+        return out.i64(0)
+    bin.triple(0x36, 2, 0)
+    out.write_vector(1)
+    return bin.byte0(0xad)
+
+func copy_words(words: Int) -> Int:
+    out.i32(words * 8)
+    bin.pair(0xfc, 10)
+    return bin.pair(0, 0)
+
+func restore_cursor() -> Int:
+    get(frame)
+    bin.triple(0x28, 2, 0)
+    return bin.pair(0x24, 0)
+
+func result(i: Int, words: Int) -> Int:
+    if scoped:
+        restore_cursor()
+    get(frame)
+    out.i32(slots)
+    bin.triple(0x6b, 0x24, 1)
+    if words > 0:
+        get(frame - 1)
+        bin.byte0(0xa7)
+        address(i)
+        copy_words(words)
+        get(frame - 1)
+    else:
+        value(i)
+    return bin.byte0(0xf)
+
+func trap_if() -> Int:
+    bin.pair(4, 0x40)
+    return bin.pair(0, 0xb)
+
+func missing_pages() -> Int:
+    get(frame + 1)
+    out.i32(65535)
+    bin.byte0(0x6a)
+    out.i32(16)
+    bin.triple(0x76, 0x3f, 0)
+    return bin.byte0(0x6b)
+
+// A validated TSIR count cannot exceed 16 MiB after scaling. The dispatch
+// local is free between block entry and the next branch.
+func acquire(i: Int, shift: Int, header: Int, clear: Bool) -> Int:
+    bin.pair(0x23, 0)
+    out.i32(out.heap_base() + 67108864)
+    bin.byte0(0x4b)
+    trap_if()
+    bin.pair(0x23, 0)
+    if shift >= 0:
+        address(i)
+        out.i32(shift)
+        bin.pair(0x74, 0x6a)
+    out.i32(header + 7)
+    bin.byte0(0x6a)
+    out.i32(-8)
+    bin.byte0(0x71)
+    put(frame + 1)
+    get(frame + 1)
+    out.i32(out.heap_base() + 67108864)
+    bin.byte0(0x4b)
+    trap_if()
+    missing_pages()
+    out.i32(0)
+    bin.triple(0x4a, 4, 0x40)
+    missing_pages()
+    bin.pair(0x40, 0)
+    out.i32(-1)
+    bin.byte0(0x46)
+    trap_if()
+    bin.byte0(0xb)
+    if clear:
+        bin.pair(0x23, 0)
+        out.i32(header)
+        bin.byte0(0x6a)
+        out.i32(0)
+        address(i)
+        out.i32(shift)
+        bin.byte0(0x74)
+        bin.triple(0xfc, 11, 0)
+    bin.triple(0x23, 0, 0xad)
+    get(frame + 1)
+    return bin.pair(0x24, 0)
+
+// Only a verified presenter can borrow a host framebuffer. Check the whole
+// byte range before growing memory for a descriptor. The mapping is not owned.
+func frame_view(i: Int, item: Int, mode: Int) -> Int
+uses io:
+    if mode != 3 && (mode != 0 || host.wasi()):
+        return host.fail("WebAssembly raw views require a Surface frame lease")
+    let stride = sym.stride(sym.collection(item))
+    value(i)
+    bin.byte0(0x50)
+    trap_if()
+    value(i)
+    out.i64(stride - 1)
+    bin.pair(0x83, 0x50)
+    bin.byte0(0x45)
+    trap_if()
+    value(i + 1)
+    out.i64(2147483647 / stride)
+    bin.byte0(0x56)
+    trap_if()
+    value(i)
+    out.i64(-1)
+    bin.pair(0xa7, 0xad)
+    bin.byte0(0x56)
+    trap_if()
+    value(i)
+    value(i + 1)
+    out.i64(stride)
+    bin.pair(0x7e, 0x7c)
+    bin.triple(0x3f, 0, 0xad)
+    out.i64(16)
+    bin.pair(0x86, 0x56)
+    trap_if()
+    acquire(i, -1, 16, false)
+    bin.byte0(0xa7)
+    put(frame + 1)
+    get(frame + 1)
+    value(i + 1)
+    bin.triple(0x37, 3, 0)
+    get(frame + 1)
+    value(i)
+    bin.triple(0x37, 3, 8)
+    get(frame + 1)
+    out.i32(8)
+    return bin.pair(0x6a, 0xad)
+
+// A descriptor can outlive its creator. Keep guest allocations off the call stack.
+// String values point directly at bytes; other views carry a backing pointer.
+func slice_value(op: Int, ty: Int, i: Int) -> Int
+uses io:
+    let view = op == ir.WINDOW || op == ir.TEXT_WINDOW
+    let text = op == ir.TEXT_WINDOW || op == ir.STRING_COPY
+    var shift: Int = 0
+    var header: Int = 16
+    if text:
+        header = 8
+    else:
+        var stride = sym.stride(sym.collection(ty))
+        if op == ir.SLICE_COPY:
+            stride = ty
+        while 1 << shift < stride:
+            shift += 1
+    var size = i
+    if view:
+        size += 2
+        value(i + 1)
+        length(i)
+        bin.byte0(0x56)
+        trap_if()
+        value(size)
+        length(i)
+        value(i + 1)
+        bin.pair(0x7d, 0x56)
+        trap_if()
+    else if op != ir.NEW:
+        size = scratch
+        length(i)
+        put(frame + 2 + size)
+    if op == ir.WINDOW:
+        acquire(i, -1, header, false)
+    else:
+        value(size)
+        out.i64(67108864 >> shift)
+        bin.byte0(0x56)
+        trap_if()
+        acquire(size, shift, header, op == ir.NEW)
+    bin.byte0(0xa7)
+    put(frame + 1)
+    get(frame + 1)
+    value(size)
+    bin.triple(0x37, 3, 0)
+    if !text:
+        get(frame + 1)
+        if op == ir.WINDOW:
+            address(i)
+            bin.triple(0x28, 2, 0)
+            address(i + 1)
+            out.i32(shift)
+            bin.byte0(0x74)
+        else:
+            get(frame + 1)
+            out.i32(header)
+        bin.pair(0x6a, 0xad)
+        bin.triple(0x37, 3, 8)
+    if text || op == ir.SLICE_COPY:
+        get(frame + 1)
+        out.i32(header)
+        bin.byte0(0x6a)
+        address(i)
+        if op == ir.TEXT_WINDOW:
+            address(i + 1)
+            bin.byte0(0x6a)
+        else if op == ir.SLICE_COPY || ty != 3:
+            bin.triple(0x28, 2, 0)
+        address(size)
+        out.i32(shift)
+        bin.triple(0x74, 0xfc, 10)
+        bin.pair(0, 0)
+    get(frame + 1)
+    out.i32(8)
+    return bin.pair(0x6a, 0xad)
+
+// A direct function value is an index into the function table. A tagged value
+// names a non-executable environment whose first slot contains that same index.
+func enclose(i: Int, words: Int, escape: Bool) -> Int:
+    if escape:
+        out.i64(words)
+        put(frame + 2 + scratch)
+        acquire(scratch, 3, 0, false)
+        bin.byte0(0xa7)
+        put(frame + 1)
+        get(frame + 1)
+        address(i)
+        copy_words(words)
+        get(frame + 1)
+        bin.byte0(0xad)
+    else:
+        value(i)
+    out.i64(1)
+    out.i64(63)
+    return bin.pair(0x86, 0x84)
+
+func arguments(first: Int, end: Int) -> Int:
+    var i = first
+    while i < end:
+        value(i)
+        i += 1
+    return end
+
+func invoke(i: Int, n: Int) -> Int:
+    if out.tagged():
+        value(i)
+        out.i64(0)
+        bin.triple(0x53, 4, 0x7e)
+        address(i)
+        bin.byte0(0xad)
+        arguments(i + 1, i + 1 + n)
+        address(i)
+        bin.triple(0x28, 2, 0)
+        bin.byte0(0x11)
+        out.u(n + 1)
+        bin.pair(0, 5)
+    arguments(i + 1, i + 1 + n)
+    address(i)
+    bin.byte0(0x11)
+    out.u(n)
+    bin.byte0(0)
+    if out.tagged():
+        bin.byte0(0xb)
+    return n
+
+func operation(i: Int) -> Int
+uses io:
+    let op = ir.op(i)
+    let a = ir.arg(i)
+    let b = ir.aux(i)
+    let h = stack.height(i)
+    var dest = h
+    let copied = op == ir.SLICE_COPY || op == ir.STRING_COPY || op == ir.TEXT_WINDOW
+    if op == 0 || op == ir.POP || op == ir.UNWIND:
+        return 0
+    if op == ir.RET:
+        return result(h - 1, a)
+    if op == ir.BINARY && scalar.division(i):
+        value(h - 1)
+        out.zero_guard()
+    if op == ir.BOUND:
+        value(h - 2)
+        value(h - 1)
+        if a == 0:
+            bin.byte0(0x56)
+        else:
+            bin.byte0(0x5a)
+        return trap_if()
+    if op == ir.RELEASE:
+        address(h - 1)
+        return bin.pair(0x24, 0)
+    if op == ir.ZERO:
+        address(h - 1)
+        out.i32(0)
+        out.i32(a * 8)
+        return bin.triple(0xfc, 11, 0)
+    if op == ir.IMM:
+        out.i64(a)
+    else if op == ir.RUN_TEST:
+        out.test_selector()
+    else if op == ir.RAW_SLICE:
+        dest -= 2
+        frame_view(dest, a, b)
+    else if op == ir.ACQUIRE:
+        dest -= 1
+        acquire(dest, a, 0, true)
+    else if op == ir.NEW || op == ir.WINDOW || copied:
+        dest -= 1
+        if op == ir.WINDOW || op == ir.TEXT_WINDOW:
+            dest -= 2
+        slice_value(op, a, dest)
+    else if op == ir.WIDE:
+        out.i64(b)
+        out.i64(32)
+        bin.byte0(0x86)
+        out.i32(a)
+        bin.pair(0xad, 0x84)
+    else if op == ir.ARRAY:
+        out.i64(1024 + a)
+    else if op == ir.ROW_BASE:
+        out.i64(1024 + sym.value(a))
+    else if op == ir.TABLE:
+        out.i64(sym.value(b))
+    else if op == ir.TEXT:
+        out.i64(out.literal(a))
+    else if op == ir.REF:
+        local(a)
+        bin.byte0(0xad)
+    else if op == ir.LOCAL || op == ir.SAVE || op == ir.GLOBAL || op == ir.STORE:
+        if op == ir.LOCAL || op == ir.SAVE:
+            local(a)
+        else:
+            out.i32(1024 + a)
+        if op == ir.SAVE || op == ir.STORE:
+            value(h - 1)
+            return bin.triple(0x37, 3, 0)
+        bin.triple(0x29, 3, 0)
+    else if op == ir.EQUAL_TAG:
+        dest -= 2
+        address(dest)
+        bin.triple(0x29, 3, 0)
+        address(dest + 1)
+        bin.triple(0x29, 3, 0)
+        binary(a, 1)
+    else if op == ir.TAG:
+        dest -= 1
+        address(dest)
+        bin.triple(0x29, 3, 0)
+        out.i64(a)
+        bin.pair(0x51, 0xad)
+    else if op == ir.READPTR:
+        if sym.record(a):
+            return host.fail("record pointer reads require a native storage layout")
+        dest -= 1
+        address(dest)
+        load(a)
+    else if op == ir.WRITEPTR:
+        if sym.record(a):
+            return host.fail("record pointer writes require a native storage layout")
+        dest -= 2
+        address(dest)
+        value(dest + 1)
+        store(a)
+        if b == 3:
+            value(dest + 1)
+        else:
+            out.i64(0)
+    else if op == ir.DEREF || op == ir.FIELD || op == ir.DATA:
+        dest -= 1
+        address(dest)
+        if b != 0:
+            out.i32(a * 8)
+            bin.pair(0x6a, 0xad)
+        else:
+            bin.pair(0x29, 3)
+            out.u(a * 8)
+    else if op == ir.WRITE || op == ir.SETFIELD:
+        address(h - 2)
+        if b > 0:
+            out.i32(a * 8)
+            bin.byte0(0x6a)
+            address(h - 1)
+            return copy_words(b)
+        value(h - 1)
+        bin.pair(0x37, 3)
+        return out.u(a * 8)
+    else if op == ir.INDEX:
+        dest -= 2
+        element(a, dest, b >= 0)
+        if a == 3:
+            load(4)
+        else if a == 13 || sym.record(sym.item(a)):
+            load(8)
+        else:
+            load(sym.item(a))
+    else if op == ir.PUT:
+        element(a, h - 3, b >= 0)
+        value(h - 1)
+        if a == 13 || sym.record(sym.item(a)):
+            return store(8)
+        return store(sym.item(a))
+    else if op == ir.REPLACE_SLICE:
+        // Replace both length and address, including on a forwarded call.
+        address(h - 2)
+        out.i32(8)
+        bin.byte0(0x6b)
+        address(h - 1)
+        out.i32(8)
+        bin.byte0(0x6b)
+        return copy_words(2)
+    else if op == ir.COPY_INTO:
+        dest -= 2
+        length(dest)
+        length(dest + 1)
+        bin.byte0(0x56)
+        trap_if()
+        address(dest + 1)
+        bin.triple(0x28, 2, 0)
+        address(dest)
+        if a > 0:
+            bin.triple(0x28, 2, 0)
+        length(dest)
+        bin.byte0(0xa7)
+        if a > 1:
+            out.i32(a)
+            bin.byte0(0x6c)
+        bin.pair(0xfc, 10)
+        bin.pair(0, 0)
+        length(dest)
+    else if op == ir.LENGTH:
+        dest -= 1
+        length(dest)
+    else if ir.output(op):
+        dest -= 1
+        output(dest, op == ir.SLICE_OUTPUT)
+    else if op == ir.WASI:
+        dest -= 4
+        address(dest)
+        address(dest + 1)
+        address(dest + 2)
+        address(dest + 3)
+        length(dest + 3)
+        bin.pair(0xa7, 0x10)
+        out.u(out.preview_index())
+        bin.byte0(0xac)
+    else if op == ir.INC:
+        local(a)
+        local(a)
+        bin.triple(0x29, 3, 0)
+        out.i64(1)
+        bin.byte0(0x7c)
+        return bin.triple(0x37, 3, 0)
+    else if op == ir.BINARY && sym.floating(b):
+        dest -= 2
+        value(dest)
+        numbers.decode(b)
+        value(dest + 1)
+        numbers.decode(b)
+        numbers.binary(a, b)
+    else if op == ir.BINARY && b == 5 && lex.eq(a, "/"):
+        // i64.div_s traps on MIN / -1. Select wrapping negation instead.
+        dest -= 2
+        value(dest + 1)
+        out.i64(-1)
+        bin.triple(0x51, 0x04, 0x7e)
+        out.i64(0)
+        value(dest)
+        bin.pair(0x7d, 0x05)
+        value(dest)
+        value(dest + 1)
+        bin.pair(0x7f, 0x0b)
+    else if op == ir.BINARY || op == ir.LESS || op == ir.OFFSET:
+        dest -= 2
+        value(dest)
+        value(dest + 1)
+        if op == ir.BINARY:
+            binary(a, b)
+        else if op == ir.LESS:
+            bin.pair(0x53, 0xad)
+        else:
+            let stride = layout.size(a)
+            if stride != 1:
+                out.i64(stride)
+                bin.byte0(0x7e)
+            bin.byte0(0x7c)
+    else if op == ir.ROTATE:
+        dest -= 2
+        value(dest)
+        if a == 5 || a == 8:
+            value(dest + 1)
+            bin.byte0(0x89 + b)
+        else:
+            bin.byte0(0xa7)
+            if a == 4 || a == sym.I8 || a == 7 || a == 15:
+                var copies: Int = 65537
+                if a == 4 || a == sym.I8:
+                    copies = 0x1010101
+                    out.i32(255)
+                else:
+                    out.i32(65535)
+                bin.byte0(0x71)
+                out.i32(copies)
+                bin.byte0(0x6c)
+            value(dest + 1)
+            bin.triple(0xa7, 0x77 + b, 0xad)
+            narrow(a)
+    else if op == ir.ALIGN_WORD:
+        dest -= 1
+        value(dest)
+        out.i64(a - 1)
+        bin.byte0(0x7c)
+        out.i64(-a)
+        bin.byte0(0x83)
+    else if op == ir.COMPLEMENT:
+        dest -= 1
+        value(dest)
+        out.i64(-1)
+        bin.byte0(0x85)
+        narrow(a)
+    else if op == ir.COUNT_BITS:
+        dest -= 1
+        value(dest)
+        numbers.count(a, b)
+    else if op == ir.SWAP:
+        dest -= 1
+        var width: Int = 4
+        if a == 7:
+            width = 2
+        if a == 8:
+            width = 8
+        out.i64(0)
+        var byte: Int = 0
+        while byte < width:
+            out.i64(8)
+            bin.byte0(0x86)
+            value(dest)
+            out.i64(byte * 8)
+            bin.byte0(0x88)
+            out.i64(255)
+            bin.pair(0x83, 0x84)
+            byte += 1
+    else if op == ir.CAST && (sym.floating(a) || sym.floating(b)):
+        dest -= 1
+        value(dest)
+        numbers.cast(b, a)
+    else if op == ir.NEG && sym.floating(b):
+        dest -= 1
+        value(dest)
+        numbers.negative(b)
+    else if op == ir.NOT || op == ir.CAST || op == ir.NEG:
+        dest -= 1
+        if op == ir.NEG:
+            out.i64(0)
+        value(dest)
+        if op == ir.CAST:
+            narrow(a)
+        else if op == ir.NOT:
+            bin.pair(0x50, 0xad)
+        else:
+            bin.byte0(0x7d)
+            narrow(b)
+    else if op == ir.FUNCTION:
+        out.i64(out.index(a))
+    else if op == ir.ENCLOSE:
+        dest -= 1
+        enclose(dest, a, b != 0)
+    else if op == ir.CALL:
+        dest -= b
+        arguments(dest, h)
+        bin.byte0(0x10)
+        out.u(out.index(a))
+    else if op == ir.FOREIGN:
+        dest -= b
+        var arg = dest
+        while arg < h:
+            address(arg)
+            arg += 1
+        bin.byte0(0x10)
+        out.u(out.browser_import(a))
+        if sym.pointer(sym.typ(a)):
+            bin.byte0(0xad)
+        else:
+            bin.byte0(0xac)
+    else if op == ir.DYNAMIC:
+        dest -= b + 1
+        invoke(dest, b)
+    else if op == ir.COPY:
+        dest -= 1
+        local(a)
+        address(dest)
+        copy_words(b)
+        local(a)
+        bin.byte0(0xad)
+    else if op == ir.RECORD:
+        dest -= sym.size(b)
+        var field: Int = 0
+        while field < sym.size(b):
+            local(a + sym.offset(b, field) * 8)
+            let nested = sym.returned(sym.argtype(b, field))
+            if nested == 0:
+                value(dest + field)
+                bin.triple(0x37, 3, 0)
+            else:
+                address(dest + field)
+                copy_words(nested)
+            field += 1
+        local(a)
+        bin.byte0(0xad)
+    else if op == ir.BUFFER || op == ir.FRAME_SLICE:
+        var frame_bytes = b
+        var frame_length = b
+        if op == ir.FRAME_SLICE:
+            dest -= 1
+            frame_bytes = ir.frame_bytes(b)
+            frame_length = b / 16
+        local(a)
+        out.i64(frame_length)
+        bin.triple(0x37, 3, 0)
+        local(a + 8)
+        local(a + 16)
+        bin.byte0(0xad)
+        bin.triple(0x37, 3, 0)
+        local(a + 16)
+        out.i32(0)
+        out.i32(frame_bytes)
+        bin.triple(0xfc, 11, 0)
+        local(a + 8)
+        bin.byte0(0xad)
+    else:
+        return host.fail("operation unavailable for wasm32")
+    return put(frame + 2 + dest)
+
+func branch(i: Int, current: Int, blocks: Int) -> Int:
+    let op = ir.op(i)
+    out.i32(labels.offset(ir.arg(i)))
+    if op != ir.JUMP:
+        out.i32(current + 1)
+        value(stack.height(i) - 1)
+        if op == ir.FALSE:
+            bin.byte0(0x50)
+        else:
+            bin.byte0(0xa7)
+        bin.byte0(0x1b)
+    put(frame + 1)
+    bin.byte0(0xc)
+    return out.u(blocks - current - 1)
+
+func prologue(maximum: Int) -> Int:
+    scratch = maximum
+    numbers.scratch(frame + 2 + maximum)
+    bin.triple(2, 2, 0x7f)
+    out.u(maximum + 1)
+    bin.byte0(0x7e)
+    bin.pair(0x23, 1)
+    out.i32(slots)
+    bin.byte0(0x6a)
+    put(frame)
+    local(16 + frame * 8)
+    out.i32(out.heap_base())
+    bin.byte0(0x4b)
+    trap_if()
+    local(16 + frame * 8)
+    bin.pair(0x24, 1)
+    if scoped:
+        get(frame)
+        bin.pair(0x23, 0)
+        bin.triple(0x36, 2, 0)
+    var i: Int = 0
+    while i < frame:
+        local(8 + 8 * (frame - i))
+        get(i)
+        bin.triple(0x37, 3, 0)
+        i += 1
+    return frame
+
+func body(head: Int, end: Int) -> Int
+uses io:
+    let id = ir.aux(head)
+    scoped = lifetime.scoped(head)
+    let restart = lifetime.restart(head)
+    slots = ir.arg(head)
+    frame = out.parameters(id)
+    var blocks: Int = 0
+    var maximum: Int = 0
+    var i = head + 1
+    while i < end:
+        if i == head + 1 || stack.leader(i):
+            labels.define(i, blocks)
+            blocks += 1
+        if stack.height(i) > maximum:
+            maximum = stack.height(i)
+        i += 1
+    let size = out.reserve()
+    prologue(maximum)
+    bin.pair(0x3, 0x40)
+    var n: Int = 0
+    while n < blocks:
+        bin.pair(0x2, 0x40)
+        n += 1
+    get(frame + 1)
+    bin.byte0(0xe)
+    out.u(blocks)
+    n = 0
+    while n < blocks:
+        out.u(n)
+        n += 1
+    out.u(0)
+    i = head + 1
+    var current: Int = 0
+    while i < end:
+        if i == head + 1 || stack.leader(i):
+            current = labels.offset(i)
+            bin.byte0(0xb)
+        let op = ir.op(i)
+        if op >= ir.JUMP && op <= ir.TRUE:
+            branch(i, current, blocks)
+        else:
+            if i == restart:
+                restore_cursor()
+            operation(i)
+        i += 1
+    bin.triple(0xb, 0, 0xb)
+    return out.finish(size)
+
+pub func generate() -> Int
+uses io:
+    out.begin()
+    var i: Int = 0
+    while i < ir.pc() && ir.op(i) == 0:
+        i += 1
+    while i < ir.pc():
+        let head = i
+        i += 1
+        while i < ir.pc() && ir.op(i) != ir.ENTER:
+            i += 1
+        body(head, i)
+    wasi.emit()
+    return out.save()

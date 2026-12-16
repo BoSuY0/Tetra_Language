@@ -1,0 +1,160 @@
+// Every Tetra value uses an i64 slot. Decode floating values only at an operation.
+module codegen.wasm_numbers
+
+import frontend.lexer as lex
+import link.image as bin
+import link.wasm as out
+import sema.symbols as sym
+
+var temp: Int
+
+pub func scratch(index: Int) -> Int:
+    temp = index
+    return index
+
+func recall() -> Int:
+    bin.byte0(0x20)
+    return out.u(temp)
+
+func remember() -> Int:
+    bin.byte0(0x22)
+    return out.u(temp)
+
+pub func decode(ty: Int) -> Int:
+    if ty == sym.F32:
+        return bin.pair(0xa7, 0xbe)
+    return bin.byte0(0xbf)
+
+func encode(ty: Int) -> Int:
+    if ty == sym.F32:
+        return bin.pair(0xbc, 0xad)
+    return bin.byte0(0xbd)
+
+pub func negative(ty: Int) -> Int:
+    decode(ty)
+    if ty == sym.F32:
+        bin.byte0(0x8c)
+    else:
+        bin.byte0(0x9a)
+    return encode(ty)
+
+pub func binary(t: Int, ty: Int) -> Int
+uses io:
+    var relation: Int = -1
+    if lex.eq(t, "=="):
+        relation = 0
+    if lex.eq(t, "!="):
+        relation = 1
+    if lex.eq(t, "<"):
+        relation = 2
+    if lex.eq(t, ">"):
+        relation = 3
+    if lex.eq(t, "<="):
+        relation = 4
+    if lex.eq(t, ">="):
+        relation = 5
+    if relation >= 0:
+        if ty == sym.F32:
+            return bin.pair(0x5b + relation, 0xad)
+        return bin.pair(0x61 + relation, 0xad)
+    var op: Int = 0x92
+    if ty == sym.F64:
+        op = 0xa0
+    if lex.eq(t, "-") || lex.eq(t, "-="):
+        op += 1
+    else if lex.eq(t, "*") || lex.eq(t, "*="):
+        op += 2
+    else if lex.eq(t, "/"):
+        op += 3
+    else if !lex.eq(t, "+") && !lex.eq(t, "+="):
+        return lex.error(t, "unknown floating point operator")
+    bin.byte0(op)
+    return encode(ty)
+
+func clamp(bound: Int, condition: Int) -> Int:
+    remember()
+    out.i64(bound)
+    recall()
+    out.i64(bound)
+    return bin.pair(condition, 0x1b)
+
+pub func cast(source: Int, target: Int) -> Int:
+    if source == target:
+        return 0
+    if !sym.floating(source):
+        var op: Int = 0xb4
+        if target == sym.F64:
+            op = 0xb9
+        if source == 8:
+            op += 1
+        bin.byte0(op)
+        return encode(target)
+    decode(source)
+    if sym.floating(target):
+        if target == sym.F32:
+            bin.byte0(0xb6)
+        else:
+            bin.byte0(0xbb)
+        return encode(target)
+    // Nontrapping truncation saturates overflows and returns zero for NaN.
+    var mode: Int = 0
+    if source == sym.F64:
+        mode += 2
+    if target == 5 || target == 8:
+        mode += 4
+    let unsigned = target == 4 || target == 6 || target == 7 || target == 8
+    if unsigned:
+        mode += 1
+    bin.pair(0xfc, mode)
+    if mode < 4:
+        if unsigned:
+            bin.byte0(0xad)
+        else:
+            bin.byte0(0xac)
+    if target == 4:
+        clamp(255, 0x57)
+    if target == 7:
+        clamp(65535, 0x57)
+    if target == sym.I8:
+        clamp(-128, 0x59)
+        clamp(127, 0x57)
+    if target == 15:
+        clamp(-32768, 0x59)
+        clamp(32767, 0x57)
+    return 0
+
+pub func character() -> Int:
+    remember()
+    out.i64(65533)
+    recall()
+    out.i64(1114111)
+    bin.byte0(0x58)
+    recall()
+    out.i64(55296)
+    bin.byte0(0x7d)
+    out.i64(2048)
+    return bin.triple(0x5a, 0x71, 0x1b)
+
+pub func count(ty: Int, t: Int) -> Int:
+    var width: Int = 64
+    if ty == 1 || ty == 6:
+        width = 32
+    if ty == 7 || ty == 15:
+        width = 16
+    if ty == 4 || ty == sym.I8:
+        width = 8
+    if width < 64:
+        out.i64(-1)
+        out.i64(64 - width)
+        bin.pair(0x88, 0x83)
+    if lex.eq(t, "popcnt"):
+        return bin.byte0(0x7b)
+    if lex.eq(t, "ctz"):
+        if width < 64:
+            out.i64(1)
+            out.i64(width)
+            bin.pair(0x86, 0x84)
+        return bin.byte0(0x7a)
+    bin.byte0(0x79)
+    out.i64(64 - width)
+    return bin.byte0(0x7d)

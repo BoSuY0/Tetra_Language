@@ -1,0 +1,44 @@
+module closures
+
+struct Cell:
+    offset: Int
+    scale: Int
+
+enum Failed:
+    case invalid
+
+struct Holder:
+    cb: fn(Int) -> Int
+
+func use_callback<T>(cb: fn(T) -> T, x: T) -> T:
+    return cb(x)
+
+func build(factor: Int) -> fn(Int) -> Int throws Failed:
+    let cell = Cell(offset: 2, scale: factor)
+    return fn(value: Int) -> Int throws Failed:
+        if value < 0:
+            throw Failed.invalid
+        return cell.offset + value * cell.scale
+
+func invoke(cb: fn(Int) -> Int throws Failed, value: Int) -> Int:
+    return catch cb(value):
+    case Failed.invalid:
+        -1
+
+func main() -> Int:
+    let a = build(2)
+    let b = build(4)
+    if invoke(a, 20) != 42 || invoke(b, 10) != 42 || invoke(a, -5) != -1:
+        return 1
+    var total = 2
+    let plus: fn(Int) -> Int = fn(value: Int) -> Int:
+        total += value
+        return total
+    if plus(21) != 23 || plus(19) != 42:
+        return 2
+    var base = 1
+    let holder = Holder(cb: fn(x: Int) -> Int = x + base)
+    base = 100
+    if use_callback(holder.cb, 41) != 42 || base != 100:
+        return 3
+    return total - 42

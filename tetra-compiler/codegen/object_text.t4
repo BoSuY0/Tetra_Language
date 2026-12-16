@@ -1,0 +1,60 @@
+// External strings are (data, length) pairs. Never read a prefix before
+// somebody else's buffer. Create a private, length-prefixed binding, then
+// rebase a borrowed result and release the binding on return.
+module codegen.object_text
+
+import codegen.abi as abi
+import codegen.linux_call as syscall
+import link.image as bin
+
+func checked(condition: Int) -> Int:
+    bin.pair(condition, 12)
+    bin.byte0(0xbf)
+    bin.word(1)
+    bin.byte0(0xb8)
+    syscall.immediate(60)
+    return bin.pair(0x0f, 5)
+
+pub func prepare(arg: Int, slot: Int) -> Int:
+    abi.mem(0x8b, 6, 5, arg + 8)
+    bin.triple(0x48, 0x81, 0xfe)
+    bin.word(2147483639)
+    checked(0x76)
+    bin.triple(0x48, 0x83, 0xc6)
+    bin.byte0(8)
+    bin.pair(0x31, 0xff)
+    bin.byte0(0xba)
+    bin.word(3)
+    bin.pair(0x41, 0xba)
+    bin.word(34)
+    bin.pair(0x41, 0xb8)
+    bin.word(-1)
+    bin.triple(0x45, 0x31, 0xc9)
+    bin.byte0(0xb8)
+    syscall.immediate(9)
+    bin.pair(0x0f, 5)
+    bin.triple(0x48, 0x85, 0xc0)
+    checked(0x79)
+    abi.mem(0x8b, 1, 5, arg + 8)
+    bin.triple(0x48, 0x89, 8)
+    bin.triple(0x48, 0x8d, 0x78)
+    bin.byte0(8)
+    abi.mem(0x89, 7, 5, slot)
+    abi.mem(0x8b, 6, 5, arg)
+    return bin.pair(0xf3, 0xa4)
+
+pub func release(arg: Int, slot: Int, result: Int) -> Int:
+    abi.mem(0x8b, 7, 5, slot)
+    if result != 0:
+        abi.mem(0x3b, 7, 5, result)
+        bin.pair(0x75, 14)
+        abi.mem(0x8b, 0, 5, arg)
+        abi.mem(0x89, 0, 5, result)
+    bin.triple(0x48, 0x83, 0xef)
+    bin.byte0(8)
+    abi.mem(0x8b, 6, 5, arg + 8)
+    bin.triple(0x48, 0x83, 0xc6)
+    bin.byte0(8)
+    bin.byte0(0xb8)
+    syscall.immediate(11)
+    return bin.pair(0x0f, 5)

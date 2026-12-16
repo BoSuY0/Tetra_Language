@@ -1,0 +1,27 @@
+module checked_numbers
+
+const base: Int = 7 * 6
+const valid: Bool = (base == 42) && (base >= 42 || !true)
+var enabled: Bool = valid && !false
+
+func ratio(x: i64, y: i64) -> i64:
+    return x / y + x % y
+
+func main() -> Int:
+    let minimum = -9223372036854775808i64
+    if !enabled || ratio(minimum, -1i64) != minimum || ratio(84i64, 2i64) != 42i64:
+        return 1
+    let limit = 4294967295u32
+    if core.i64_from_u32(limit) != 4294967295i64 || core.i64_from_i32(-1) != -1i64:
+        return 2
+    if core.i32_from_u32(limit) != none || core.u32_from_i32(-1) != none:
+        return 3
+    if core.i32_from_i64(2147483648i64) != none || core.i32_from_i64(-2147483649i64) != none:
+        return 4
+    if core.u32_from_i64(4294967296i64) != none || core.u32_from_i64(minimum) != none:
+        return 5
+    let lo = core.i32_from_i64(-2147483648i64) ?? 0
+    let hi = core.u32_from_i64(4294967295i64) ?? 0u32
+    if lo != -2147483648 || hi != limit:
+        return 6
+    return 0

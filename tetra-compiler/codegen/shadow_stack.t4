@@ -1,0 +1,53 @@
+// Linux x64 schedulers that switch protected return stacks require SHSTK
+// before the first call. Lock the feature set with WRSS off. Fail closed
+// before entering the provider on a kernel that cannot enforce the contract.
+module codegen.shadow_stack
+
+import link.image as bin
+import link.fixups as links
+
+func require(condition: Int, failure: Int) -> Int:
+    bin.pair(0xf, condition)
+    return links.relative(failure)
+
+func operation(command: Int, mask: Int, failure: Int) -> Int:
+    bin.byte0(0xbf)
+    bin.word(command)
+    if command == 0x5005:
+        bin.triple(0x48, 0x89, 0xe6)
+    else:
+        bin.byte0(0xbe)
+        bin.word(mask)
+    bin.byte0(0xb8)
+    bin.word(158)
+    bin.pair(0x0f, 5)
+    bin.triple(0x48, 0x85, 0xc0)
+    require(0x85, failure)
+    if command == 0x5005:
+        bin.triple(0x48, 0x83, 0x3c)
+        bin.pair(0x24, mask)
+        require(0x85, failure)
+    return bin.pos()
+
+pub func enable() -> Int:
+    bin.pair(0xeb, 12)
+    let failure = bin.pos()
+    bin.byte0(0xbf)
+    bin.word(70)
+    bin.byte0(0xb8)
+    bin.word(231)
+    bin.pair(0x0f, 5)
+    bin.pair(0x6a, 0)
+    operation(0x5005, 0, failure)
+    operation(0x5001, 1, failure)
+    operation(0x5003, 3, failure)
+    operation(0x5005, 1, failure)
+    bin.pair(0x31, 0xc0)
+    bin.triple(0xf3, 0x48, 0x0f)
+    bin.pair(0x1e, 0xc8)
+    bin.pair(0xa8, 7)
+    require(0x85, failure)
+    bin.triple(0x48, 0xc1, 0xe8)
+    bin.byte0(32)
+    require(0x84, failure)
+    return bin.byte0(0x58)

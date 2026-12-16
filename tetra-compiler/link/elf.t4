@@ -1,0 +1,107 @@
+// ELF64 with distinct RX code, RW zero-fill and a non-executable stack.
+module link.elf
+
+import link.image as bin
+import link.product as product
+import link.fixups as links
+import link.dynamic as dynamic
+import link.toolchain as toolchain
+import runtime.host as host
+
+var origin: Int
+
+pub func start_at(offset: Int) -> Int:
+    origin = offset
+    return origin
+
+func base() -> Int:
+    if host.riscv() && host.bare():
+        return 0x7ffff000
+    if host.kernel():
+        return origin
+    if host.bare():
+        return 0x40080000
+    return dynamic.base()
+
+pub func writable() -> Int:
+    if host.thumb():
+        return 0x20000000
+    if host.riscv() && host.bare():
+        return 0x82000000u32 as Int
+    if host.bare():
+        return 0x42000000
+    return 33554432
+
+pub func address() -> Int:
+    return base() + bin.pos()
+
+pub func location(i: Int) -> Int:
+    return base() + links.offset(i)
+
+pub func header(memory: Int) -> Int
+uses io:
+    if !host.bare() && !host.arm64() && !host.riscv() && dynamic.prepare(memory):
+        return bin.pos()
+    bin.fill_to(240)
+    bin.patch(0, 0x464c457f)
+    bin.patch(4, 0x10102)
+    var alignment: Int = 4096
+    if host.riscv():
+        bin.patch(16, 0xf30002)
+        if host.bare():
+            bin.fill_to(4096)
+            bin.patch(72, 4096)
+    else if host.arm64():
+        alignment = 65536
+        bin.patch(16, 0xb70002)
+    else if host.pie():
+        bin.patch(16, 0x3e0003)
+    else:
+        bin.patch(16, 0x3e0002)
+    bin.patch(20, 1)
+    bin.patch(24, address())
+    bin.patch(32, 64)
+    bin.patch(52, 0x380040)
+    bin.patch(56, 3)
+    bin.patch(64, 1)
+    bin.patch(68, 5)
+    bin.patch(80, base())
+    bin.patch(88, base())
+    if host.riscv() && host.bare():
+        bin.patch(80, address())
+        bin.patch(88, address())
+    bin.patch(112, alignment)
+    bin.patch(120, 1)
+    bin.patch(124, 6)
+    bin.patch(136, writable())
+    bin.patch(144, writable())
+    bin.patch(160, memory + 4096)
+    bin.patch(168, alignment)
+    bin.patch(176, 0x6474e551)
+    bin.patch(180, 6)
+    bin.patch(224, 16)
+    return bin.pos()
+
+pub func save() -> Int
+uses io:
+    if dynamic.active():
+        if host.bundling():
+            return host.fail("cannot bundle the toolchain in a dynamic executable")
+        links.resolve(writable() - base())
+        return dynamic.finish()
+    var storage = writable()
+    // Linux reserves the whole span of a PIE while loading it. Keep zero-fill
+    // next to the last RX page, including under a small address-space limit.
+    if host.pie():
+        storage = bin.pos() + 4095 & -4096
+        bin.patch(136, storage)
+        bin.patch(144, storage)
+    links.resolve(storage - base())
+    var n = bin.pos()
+    if host.riscv() && host.bare():
+        n -= 4096
+    bin.patch(96, n)
+    bin.patch(104, n)
+    if host.bundling():
+        toolchain.append()
+    return product.save()

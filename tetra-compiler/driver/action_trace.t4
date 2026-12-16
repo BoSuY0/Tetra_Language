@@ -1,0 +1,281 @@
+// A launch alone is never reported as a presentation. For interaction,
+// each step after launch must have a target receipt in sequence.
+module driver.action_trace
+
+import driver.content as content
+import driver.document as data
+import driver.fields as fields
+import driver.measure_spec as spec
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.clock as clock
+import runtime.column as col
+import runtime.host as host
+
+var kinds: [4097]Int
+var targets: [4097]Int
+var values: [4097]Int
+var count: Int
+var driver: Int
+var receipts: ptr
+
+pub func size() -> Int:
+    return count
+
+pub func kind(i: Int) -> Int
+uses io:
+    if str.is(kinds[i], "focus"):
+        return 1
+    if str.is(kinds[i], "key"):
+        return 2
+    if str.is(kinds[i], "text"):
+        return 3
+    if str.is(kinds[i], "composition"):
+        return 4
+    if str.is(kinds[i], "close"):
+        return 5
+    if str.is(kinds[i], "launch") || str.is(kinds[i], "wait-ready") ||
+       str.is(kinds[i], "wait-idle"):
+        return 0
+    return host.fail("unknown performance action")
+
+func steps() -> Int
+uses io:
+    json.array()
+    var i: Int = 1
+    while i <= count:
+        json.item()
+        json.object()
+        json.number("sequence", i)
+        doc.property("kind", kinds[i])
+        doc.property("target", targets[i])
+        json.key("value")
+        json.quoted(str.text(values[i]))
+        json.close()
+        i += 1
+    return json.close()
+
+func canonical(w: borrow spec.Work) -> Int
+uses io:
+    let at = bin.pos()
+    json.object()
+    json.field("schema", "tetra.surface2.performance.action-trace.v1")
+    doc.property("workload_id", w.id)
+    json.key("steps")
+    steps()
+    json.close()
+    return str.capture(at)
+
+func load(d: borrow data.Document, root: Int, w: borrow spec.Work) -> Int
+uses io:
+    count = 0
+    driver = 0
+    let list = doc.array(d, root, "steps")
+    let end = data.token(d, list).next
+    var i = list + 1
+    while i < end:
+        count += 1
+        if count > 4096 || doc.members(d, i) != 4 ||
+           data.integer(d, i, "sequence") != count:
+            return host.fail("invalid action sequence")
+        kinds[count] = doc.required(d, i, "kind")
+        targets[count] = doc.required(d, i, "target")
+        values[count] = doc.text(d, data.field(d, i, "value"))
+        let value = str.text(values[count])
+        kind(count)
+        if !spec.identity(targets[count]) || value.len > 4096 || !wire.no_nul(value):
+            return host.fail("invalid action target or value")
+        i = data.token(d, i).next
+    if count == 0 || !str.is(kinds[1], "launch"):
+        return host.fail("action trace must start with launch")
+    if spec.interactive(w) || spec.idle(w):
+        if count < 3 || !str.is(kinds[2], "wait-ready"):
+            return host.fail("missing target readiness action")
+    if spec.interactive(w):
+        if kind(count) != 5:
+            return host.fail("interaction must end with close")
+        var j: Int = 3
+        while j < count:
+            if kind(j) < 1 || kind(j) > 4:
+                return host.fail("non-interactive intermediate action")
+            j += 1
+    return canonical(w)
+
+pub func plan(raw: Int, w: borrow spec.Work, plan0: borrow spec.Schedule) -> Int
+uses io:
+    var d = doc.parse(raw)
+    let id = load(d, 0, w)
+    data.close(d)
+    if id != raw:
+        return host.fail("expected a canonical action trace for this workload")
+    if spec.idle(w):
+        if !plan0.stop || plan0.warmup < 1000000000i64 || count != 3 ||
+           !str.is(kinds[3], "wait-idle") || clock.duration(str.text(values[3])) != plan0.warmup:
+            return host.fail("idle action trace does not match measurement schedule")
+    if spec.interactive(w):
+        if plan0.stop || plan0.warmup != 0i64:
+            return host.fail("interaction requires natural exit without warmup")
+        receipts = col.shared(4097 * 4 + 161)
+    return id
+
+func valid_driver(id: Int) -> Int
+uses io:
+    if !spec.identity(id) || fields.starts(id, "runner-"):
+        return host.fail("invalid target driver")
+    return id
+
+pub func ready(file: Int, w: borrow spec.Work) -> Int
+uses io:
+    let raw = paths.bounded(file, 4096)
+    var d = doc.parse(raw)
+    driver = valid_driver(doc.required(d, 0, "driver"))
+    data.close(d)
+    let at = bin.pos()
+    json.object()
+    json.field("schema", "tetra.surface2.performance.target-action-ack.v1")
+    doc.property("action_trace_sha256", w.trace)
+    doc.property("workload_id", w.id)
+    json.number("completed_steps", 2)
+    doc.property("driver", driver)
+    json.close()
+    if str.capture(at) != raw:
+        return host.fail("target acknowledgement is not bound to the workload")
+    return driver
+
+pub func command(i: Int) -> Int
+uses io:
+    bin.rewind(0)
+    bin.word(0x41325354)
+    bin.word(1)
+    bin.word(i)
+    bin.word(kind(i))
+    bin.word(str.text(targets[i]).len)
+    bin.word(str.text(values[i]).len)
+    bin.word(0)
+    str.emit(targets[i])
+    return str.emit(values[i])
+
+pub func completion(i: Int) -> Int:
+    if i == 2:
+        return 1
+    if i == count:
+        return 3
+    return 2
+
+func status(i: Int) -> String:
+    if i == 2:
+        return "ready"
+    if i == count:
+        return "closed"
+    return "presented"
+
+pub func record(i: Int, generation: i64, micros: i64) -> Int
+uses io:
+    let previous = col.load(receipts, i * 2 - 2)
+    if micros <= col.load(receipts, i * 2 - 1) ||
+       i == count && generation != previous || i < count && generation <= previous:
+        return host.fail("target receipt time or generation is out of order")
+    col.store(receipts, i * 2, generation)
+    return col.store(receipts, i * 2 + 1, micros)
+
+pub func identify(name: wire.View) -> Int
+uses io:
+    valid_driver(str.intern(name))
+    var i: Int = 0
+    while i < name.len:
+        col.write(receipts, 4097 * 4 + 1 + i, wire.view_byte(name, i))
+        i += 1
+    return col.write(receipts, 4097 * 4, name.len)
+
+pub func confirmed() -> Int
+uses io:
+    let n = col.read(receipts, 4097 * 4)
+    let at = bin.pos()
+    var i: Int = 0
+    while i < n:
+        bin.byte0(col.read(receipts, 4097 * 4 + 1 + i))
+        i += 1
+    driver = valid_driver(str.capture(at))
+    return driver
+
+func acknowledgements() -> Int
+uses io:
+    json.key("target_receipts")
+    json.array()
+    var i: Int = 2
+    while i <= count:
+        json.item()
+        json.object()
+        json.number("sequence", i)
+        doc.property("kind", kinds[i])
+        doc.property("target", targets[i])
+        doc.property("value_sha256", content.hash(str.text(values[i])))
+        json.field("completion", status(i))
+        doc.number("generation", col.load(receipts, i * 2))
+        doc.number("target_monotonic_micros", col.load(receipts, i * 2 + 1))
+        json.close()
+        i += 1
+    return json.close()
+
+pub func decode(
+    d: borrow data.Document, root: Int, w: borrow spec.Work, warmup: i64, natural: Bool
+) -> Int
+uses io:
+    let canonical0 = load(d, root, w)
+    if content.hash(str.text(canonical0)) != w.trace:
+        return host.fail("action trace does not match workload")
+    if spec.idle(w) || spec.interactive(w):
+        driver = valid_driver(doc.required(d, root, "target_driver"))
+    if spec.idle(w):
+        if natural || warmup < 1000000i64:
+            return host.fail("incomplete raw idle trace")
+    if spec.interactive(w):
+        if !natural || warmup != 0i64:
+            return host.fail("invalid raw interaction schedule")
+        receipts = col.release(receipts)
+        receipts = col.wide(4097 * 2)
+        let list = doc.array(d, root, "target_receipts")
+        let end = data.token(d, list).next
+        var i = list + 1
+        var step = 2
+        while i < end:
+            if step > count:
+                return host.fail("extra target receipts")
+            record(step, doc.natural(d, i, "generation"),
+                doc.natural(d, i, "target_monotonic_micros"))
+            i = data.token(d, i).next
+            step += 1
+        if step != count + 1:
+            return host.fail("missing target receipts")
+    return driver
+
+pub func emit(w: borrow spec.Work) -> Int
+uses io:
+    var completed: Int = 1
+    var target: Int = 0
+    var mode = "runner-process-v1"
+    if spec.idle(w):
+        completed = count
+        target = 2
+        mode = "runner-process+target-ready-v1"
+    else if spec.interactive(w):
+        completed = count
+        target = count
+        mode = "runner-action-channel+target-present-v1"
+    json.object()
+    doc.property("sha256", w.trace)
+    json.number("step_count", count)
+    json.key("steps")
+    steps()
+    json.number("completed_steps", completed)
+    json.field("driver", mode)
+    json.number("target_completed_steps", target)
+    json.key("target_driver")
+    json.quoted(str.text(driver))
+    if spec.interactive(w):
+        acknowledgements()
+    return json.close()

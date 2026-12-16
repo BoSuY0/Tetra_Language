@@ -1,0 +1,21 @@
+// Test-only issuer for a single synthetic grant. Never a production provider.
+module __rt.consent_issuer
+
+repr(C) struct Grant:
+    a: i32
+    b: i32
+    c: i32
+    d: i32
+
+@export("__tetra_privacy_token_current_v1")
+func current() -> Grant:
+    return Grant(a: 21, b: 34, c: 55, d: 89)
+
+@export("__tetra_privacy_token_consume_v1")
+func consume(a: i32, b: i32, c: i32, d: i32) -> i32:
+    if a == 21 && b == 34 && c == 55 && d == 89:
+        return 0
+    return 0x5201
+
+func main() -> Int:
+    return 0

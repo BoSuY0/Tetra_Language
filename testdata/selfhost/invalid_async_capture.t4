@@ -1,0 +1,17 @@
+module invalid_async_capture
+
+var shared: Int
+
+func bump() -> Int:
+    shared += 1
+    return shared
+
+async func callback() -> Int:
+    return bump()
+
+async func main() -> Int
+uses tasks:
+    let scope = core.task_scope_open(-1)
+    let job = core.start_async(scope, callback())
+    let result = await job
+    return core.task_scope_close(scope)

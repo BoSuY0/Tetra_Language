@@ -1,0 +1,310 @@
+// Compatibility bundle and shared UI encoders. Declaration order is significant
+// for command execution. Only the toolkit's public lookup lists are sorted.
+module link.ui
+
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import ir.ui as ui
+import lib.core.wire as wire
+import link.image as bin
+import link.product as product
+import link.json as json
+import runtime.host as host
+import sema.signature as sig
+import sema.symbols as sym
+
+var next: [8192]Int
+
+pub func after(i: Int) -> Int:
+    return next[i]
+
+pub func module_name(i: Int) -> wire.View:
+    let unit = ui.detail(i)
+    let at = catalog.name_start(unit)
+    return host.view(at, catalog.name_end(unit) - at)
+
+func before(a: Int, b: Int) -> Bool:
+    if ui.kind(a) <= ui.VIEW && ui.detail(a) != ui.detail(b):
+        let x = module_name(a)
+        let y = module_name(b)
+        var k: Int = 0
+        while k < x.len && k < y.len:
+            if wire.view_byte(x, k) != wire.view_byte(y, k):
+                return wire.view_byte(x, k) < wire.view_byte(y, k)
+            k += 1
+        if x.len != y.len:
+            return x.len < y.len
+    return lex.before(ui.label(a), ui.label(b))
+
+pub func select(parent: Int, tag: Int, sorted: Bool) -> Int:
+    var head: Int = 0
+    var last: Int = 0
+    var i = parent + 1
+    var end = ui.limit()
+    if parent > 0:
+        end = ui.stop(parent)
+    while i < end:
+        if ui.kind(i) == tag:
+            next[i] = 0
+            if !sorted || head == 0 || !before(i, last):
+                if head == 0:
+                    head = i
+                else:
+                    next[last] = i
+                last = i
+            else if before(i, head):
+                next[i] = head
+                head = i
+            else:
+                var p = head
+                while next[p] != 0 && !before(i, next[p]):
+                    p = next[p]
+                next[i] = next[p]
+                next[p] = i
+        if parent == 0:
+            i = ui.stop(i)
+        else:
+            i += 1
+    return head
+
+pub func token(t: Int) -> wire.View:
+    return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+
+pub func name(i: Int) -> Int:
+    if ui.kind(i) <= ui.VIEW:
+        let prefix = module_name(i)
+        if prefix.len > 0:
+            bin.append(prefix)
+            bin.byte0(46)
+    return bin.append(token(ui.label(i)))
+
+pub func named(key: borrow String, i: Int) -> Int:
+    json.key(key)
+    let at = bin.pos()
+    name(i)
+    return json.quote(at)
+
+pub func type_name(i: Int) -> Int
+uses io:
+    let ty = ui.ty(i)
+    if sig.supported(ty):
+        return sig.spelling(ty, ui.label(i) + 2, wire.text_view(""))
+    return bin.raw("ptr")
+
+pub func typed(i: Int) -> Int
+uses io:
+    json.key("type")
+    let at = bin.pos()
+    type_name(i)
+    return json.quote(at)
+
+// UI integer literals retain their radix and suffix. Emit the magnitude
+// in canonical form without narrowing an unsigned or pointer-sized value.
+func integer(t: Int) -> Int:
+    let data = token(t)
+    var offset = 0
+    if lex.prefix(t, "0x") || lex.prefix(t, "0b"):
+        bin.pair(48, wire.view_byte(data, 1))
+        offset = 2
+    let start = bin.pos()
+    while offset < data.len:
+        var c = wire.view_byte(data, offset)
+        if c == 105 || c == 117:
+            break
+        if c >= 65 && c <= 70:
+            c += 32
+        if c != 95 && (c != 48 || bin.pos() != start):
+            bin.byte0(c)
+        offset += 1
+    if bin.pos() == start:
+        bin.byte0(48)
+    while offset < data.len:
+        bin.byte0(wire.view_byte(data, offset))
+        offset += 1
+    return bin.pos()
+
+pub func expression(i: Int, quoted: Bool) -> Int
+uses io:
+    let first = ui.inner(ui.start(i), ui.stop(i))
+    let end = ui.stop(i) - (first - ui.start(i))
+    if ui.compound(i):
+        target(i)
+        bin.byte0(32)
+        let op = token(ui.label(i) + 1)
+        for k in 0..<(op.len - 1):
+            bin.byte0(wire.view_byte(op, k))
+        bin.byte0(32)
+    var t = first
+    var term = bin.pos()
+    var operand = false
+    while t < end:
+        if lex.kind(t) == 3:
+            let delimit = quoted || end != first + 1
+            if delimit:
+                bin.byte0(34)
+            product.string_data(t)
+            if delimit:
+                bin.byte0(34)
+        else if lex.kind(t) == 2:
+            integer(t)
+        else if lex.kind(t) == 4 || lex.kind(t) == 5:
+            bin.raw("<expr>")
+        else if lex.eq(t, "as"):
+            bin.rewind(term)
+            bin.raw("<as>(...)")
+            t += 1
+        else if operand && (lex.eq(t, "(") || lex.eq(t, "[") || lex.eq(t, "{")):
+            let ty = ui.ty(i)
+            let record = sym.record(ty) && sym.kind(ty - 32) == 6
+            if lex.eq(t, "["):
+                bin.raw("[...]")
+            else if lex.eq(t, "{") || record && lex.same(t - 1, sym.token(ty - 32)):
+                bin.raw("{...}")
+            else:
+                bin.raw("(...)")
+            t = ui.after_group(t, end) - 1
+        else if lex.eq(t, "("):
+            // A cast summarizes the whole grouped operand as a call.
+            let next_token = ui.after_group(t, end)
+            if next_token < end && lex.eq(next_token, "as"):
+                t = next_token
+                continue
+            t += 1
+            continue
+        else if lex.precedence(t) > 0 || lex.eq(t, "!") || lex.eq(t, "~"):
+            if operand:
+                bin.byte0(32)
+            bin.append(token(t))
+            bin.byte0(32)
+            term = bin.pos()
+            operand = false
+            t += 1
+            continue
+        else if !lex.eq(t, ")"):
+            bin.append(token(t))
+        operand = true
+        t += 1
+    return bin.pos()
+
+pub func value(key: borrow String, i: Int) -> Int
+uses io:
+    json.key(key)
+    let at = bin.pos()
+    expression(i, true)
+    return json.quote(at)
+
+pub func operation(i: Int) -> Int:
+    if ui.kind(i) == ui.ADD:
+        return bin.raw("state_add")
+    if ui.kind(i) == ui.SUB:
+        return bin.raw("state_sub")
+    return bin.raw("state_set")
+
+pub func target(i: Int) -> Int:
+    bin.raw("state.")
+    return name(i)
+
+pub func action(i: Int) -> Int:
+    json.key("kind")
+    let pos = bin.pos()
+    operation(i)
+    json.quote(pos)
+    json.key("target")
+    let place = bin.pos()
+    target(i)
+    return json.quote(place)
+
+func command(i: Int) -> Int
+uses io:
+    json.number("statement_count", ui.detail(i))
+    if ui.first(i) == ui.last(i):
+        return 0
+    json.key("operations")
+    json.array()
+    var op = ui.first(i)
+    while op < ui.last(i):
+        json.item()
+        json.object()
+        action(op)
+        value("value", op)
+        json.close()
+        op += 1
+    return json.close()
+
+pub func members(key: borrow String, parent: Int, tag: Int, sorted: Bool) -> Int
+uses io:
+    var i = select(parent, tag, sorted)
+    if sorted && i == 0:
+        return 0
+    json.key(key)
+    json.array()
+    while i != 0:
+        json.item()
+        json.object()
+        named("name", i)
+        if tag == ui.EVENT:
+            named("command", ui.detail(i))
+        else if tag == ui.COMMAND:
+            command(i)
+        else:
+            typed(i)
+            if tag == ui.FIELD:
+                json.boolean("mutable", ui.detail(i) == 1)
+                json.boolean("const", ui.detail(i) == 2)
+                value("init", i)
+            else if tag == ui.BIND:
+                value("source", i)
+            else:
+                value("value", i)
+        json.close()
+        i = next[i]
+    return json.close()
+
+pub func identity(i: Int) -> Int:
+    named("name", i)
+    json.key("module")
+    json.quoted(module_name(i))
+    if ui.kind(i) == ui.VIEW:
+        named("state_type", ui.state(ui.ty(i)))
+    return i
+
+pub func begin(toolkit: Bool) -> Int
+uses io:
+    bin.rewind(0)
+    json.object()
+    if toolkit:
+        json.field("schema", "tetra.ui.toolkit.v1")
+        json.field("compatibility_schema", "tetra.ui.v0.4.0")
+    else:
+        json.field("schema", "tetra.ui.v0.4.0")
+    json.key("states")
+    json.array()
+    var i = select(0, ui.STATE, toolkit)
+    while i != 0:
+        json.item()
+        json.object()
+        identity(i)
+        members("fields", i, ui.FIELD, toolkit)
+        json.close()
+        i = next[i]
+    json.close()
+    json.key("views")
+    json.array()
+    return select(0, ui.VIEW, toolkit)
+
+pub func bundle() -> Int
+uses io:
+    var i = begin(false)
+    while i != 0:
+        json.item()
+        json.object()
+        identity(i)
+        members("bindings", i, ui.BIND, false)
+        members("events", i, ui.EVENT, false)
+        members("commands", i, ui.COMMAND, false)
+        members("styles", i, ui.STYLE, false)
+        members("accessibility", i, ui.ACCESS, false)
+        json.close()
+        i = next[i]
+    json.close()
+    return json.close()

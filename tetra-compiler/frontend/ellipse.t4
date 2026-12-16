@@ -1,0 +1,148 @@
+// Convert SVG endpoint arcs to cubic segments of at most a quarter turn.
+// The last endpoint comes directly from the input, avoiding roundoff drift.
+module frontend.ellipse
+
+import frontend.path_blob as path
+import lib.core.math.real as math
+import runtime.host as host
+
+struct Ellipse:
+    cx: f64
+    cy: f64
+    rx: f64
+    ry: f64
+    cosine: f64
+    sine: f64
+
+struct Tangent:
+    x: f64
+    y: f64
+    dx: f64
+    dy: f64
+
+func pi() -> f64:
+    return 3.14159265358979323846
+
+// Reduce to |x| <= tan(pi/8). The alternating series then has an
+// absolute truncation error below one binary64 unit at this scale.
+func acute(input: f64) -> f64:
+    var x = input
+    var base: f64 = 0.0
+    if x > 0.414213562373095:
+        base = pi() / 4.0
+        x = (x - 1.0) / (x + 1.0)
+    var i: Int = 49
+    var p: f64 = 0.0
+    while i > 0:
+        p = 1.0 / i as f64 - x * x * p
+        i -= 2
+    return base + x * p
+
+func angle(y: f64, x: f64) -> f64:
+    let ax = math.abs_f64(x)
+    let ay = math.abs_f64(y)
+    var t: f64 = 0.0
+    if ax < ay:
+        t = pi() / 2.0 - acute(ax / ay)
+    else if ax > 0.0:
+        t = acute(ay / ax)
+    if x < 0.0:
+        t = pi() - t
+    if y < 0.0:
+        return -t
+    return t
+
+func sample(e: Ellipse, theta: f64) -> Tangent:
+    let c = math.cos_f64(theta)
+    let s = math.sin_f64(theta)
+    return Tangent(
+        x: e.cx + e.rx * e.cosine * c - e.ry * e.sine * s,
+        y: e.cy + e.rx * e.sine * c + e.ry * e.cosine * s,
+        dx: -e.rx * e.cosine * s - e.ry * e.sine * c,
+        dy: -e.rx * e.sine * s + e.ry * e.cosine * c
+    )
+
+func cubics(e: Ellipse, start: f64, delta: f64, end: path.Point) -> Int
+uses io:
+    var n = math.ceil_f64(math.abs_f64(delta) / (pi() / 2.0)) as Int
+    if n < 1:
+        n = 1
+    if n > 4:
+        return host.fail("surface SVG arc is outside the angular range")
+    let step = delta / n as f64
+    let alpha = 4.0 / 3.0 * math.tan_f64(step / 4.0)
+    var i: Int = 0
+    while i < n:
+        let theta = start + i as f64 * step
+        let a = sample(e, theta)
+        let b = sample(e, theta + step)
+        path.begin(4, 6)
+        path.segment(a.x + alpha * a.dx, a.y + alpha * a.dy)
+        path.segment(b.x - alpha * b.dx, b.y - alpha * b.dy)
+        if i + 1 == n:
+            path.segment(end.x, end.y)
+        else:
+            path.segment(b.x, b.y)
+        i += 1
+    return n
+
+pub func emit(
+    current: path.Point,
+    endpoint: path.Point,
+    radius: path.Point,
+    rotation: f64,
+    large: Bool,
+    sweep: Bool
+) -> Int
+uses io:
+    if radius.x == 0.0 || radius.y == 0.0:
+        path.begin(2, 2)
+        return path.write(endpoint)
+    var rx = path.fixed(math.abs_f64(radius.x)) as f64 / 64.0
+    var ry = path.fixed(math.abs_f64(radius.y)) as f64 / 64.0
+    let degrees = path.fixed(rotation) % 23040
+    let phi = degrees as f64 / 64.0 * pi() / 180.0
+    let a = path.aligned(current)
+    let b = path.aligned(endpoint)
+    if a.x == b.x && a.y == b.y:
+        return 0
+    if rx == 0.0 || ry == 0.0:
+        path.begin(2, 2)
+        return path.write(endpoint)
+    let c = math.cos_f64(phi)
+    let s = math.sin_f64(phi)
+    let dx = (a.x - b.x) / 2.0
+    let dy = (a.y - b.y) / 2.0
+    let x = c * dx + s * dy
+    let y = -s * dx + c * dy
+    let scale = x * x / (rx * rx) + y * y / (ry * ry)
+    if scale > 1.0:
+        let factor = math.sqrt_f64(scale)
+        rx = rx * factor
+        ry = ry * factor
+    let xx = rx * rx
+    let yy = ry * ry
+    let numerator = xx * yy - xx * y * y - yy * x * x
+    let denominator = xx * y * y + yy * x * x
+    var h: f64 = 0.0
+    if numerator > 0.0 && denominator > 0.0:
+        h = math.sqrt_f64(numerator / denominator)
+    if large == sweep:
+        h = -h
+    let cx = h * rx * y / ry
+    let cy = -h * ry * x / rx
+    let e = Ellipse(
+        cx: c * cx - s * cy + (a.x + b.x) / 2.0,
+        cy: s * cx + c * cy + (a.y + b.y) / 2.0,
+        rx: rx, ry: ry, cosine: c, sine: s
+    )
+    let ux = (x - cx) / rx
+    let uy = (y - cy) / ry
+    let vx = (-x - cx) / rx
+    let vy = (-y - cy) / ry
+    var delta = angle(ux * vy - uy * vx, ux * vx + uy * vy)
+    if !sweep && delta > 0.0:
+        delta = delta - 2.0 * pi()
+    else if sweep && delta < 0.0:
+        delta = delta + 2.0 * pi()
+    return cubics(e, angle(uy, ux), delta, b)

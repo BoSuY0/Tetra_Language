@@ -18,7 +18,11 @@ import (
 	"tetra_language/tools/internal/verify/testallplan"
 )
 
-const sharedNestedLeaf = "./compiler/TestAutoIslandStandaloneRunsNatively"
+const sharedNestedLeaf = canonicalGoFixtureCase
+
+func summaryCommand(consumer string, args ...string) *exec.Cmd {
+	return exec.Command(consumer, append([]string{"validate-test-all-summary"}, args...)...)
+}
 
 type nestedBridgeComparison struct {
 	testallplan.Identity
@@ -53,8 +57,8 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 		return path
 	}
 	verify := build("verify", "./tools/cmd/verify")
-	consumer := build("consumer", "./tools/internal/repocmd/validate-test-all-summary")
-	audit := build(answer.TestAllAuditExecutable, "./tools/internal/repocmd/validate-ownership-audit")
+	consumer := build("consumer", "./tools/cmd/repo")
+	audit := build(answer.TestAllAuditExecutable, "./tools/internal/verify/auditfacts/cmd")
 	goBin, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +144,7 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 			}
 			consume := func(t *testing.T, report string, want int) nestedBridgeComparison {
 				t.Helper()
-				cmd := exec.Command(consumer, "compare-nested", "--report-dir", report,
+				cmd := summaryCommand(consumer, "compare-nested", "--report-dir", report,
 					"--plan", planPath, "--plan-sha256", pin,
 					"--contract", contractPath, "--contract-sha256", plan.ContractSHA256)
 				raw, err := cmd.CombinedOutput()
@@ -261,12 +265,16 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 					}
 				}
 			}
-			result.check(t, nestedNativeFixture, "x86 island free executable smoke", "pending")
+			for _, row := range result.Children {
+				if row.Family == nestedNativeFixture && row.Status != "pass" {
+					t.Fatalf("unexpected unverified native result: %+v", row)
+				}
+			}
 			nestedBridgeControls(t, report, consume)
 			for _, path := range []string{planPath, contractPath} {
 				raw := captureFixtureRead(t, path)
 				captureFixtureWrite(t, path, append(append([]byte{}, raw...), '\n'), 0o600)
-				cmd := exec.Command(consumer, "compare-nested", "--report-dir", report,
+				cmd := summaryCommand(consumer, "compare-nested", "--report-dir", report,
 					"--plan", planPath, "--plan-sha256", pin,
 					"--contract", contractPath, "--contract-sha256", plan.ContractSHA256)
 				out, err := cmd.Output()
@@ -276,7 +284,7 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 					t.Fatalf("reformatted but unpinned input qualified: %s", out)
 				}
 			}
-			legacy := exec.Command(consumer, "--summary", filepath.Join(report, "summary.json"),
+			legacy := summaryCommand(consumer, "--summary", filepath.Join(report, "summary.json"),
 				"--shadow-plan", planPath, "--shadow-contract-sha256", plan.ContractSHA256,
 				"--shadow-observation", filepath.Join(report, "shadow-capture", "shadow-observation.json"))
 			if raw, err := legacy.CombinedOutput(); err == nil ||
@@ -289,14 +297,15 @@ func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 
 func testPinnedAuditAlternatives(t *testing.T, verify, consumer, audit string) {
 	t.Helper()
-	const fallback = `if [[ "${1-} ${2-}" == "run ./tools/internal/repocmd/validate-ownership-audit" ]]; then
-  test "$#" -eq 6
-  test "$3" = --audit
-  test "$4" = docs/release/production/ownership_production_audit.md
-  test "$5" = --expected-status
-  test "$6" = achieved
+	const fallback = `if [[ "${1-} ${2-} ${3-}" == \
+  "run ./tools/cmd/repo validate-ownership-audit" ]]; then
+  test "$#" -eq 7
+  test "$4" = --audit
+  test "$5" = docs/release/production/ownership_production_audit.md
+  test "$6" = --expected-status
+  test "$7" = achieved
   printf 'fallback\n' >"$TETRA_FIXTURE_AUDIT_ROUTE"
-  exec "$TETRA_FIXTURE_AUDIT" "${@:3}"
+  exec "$TETRA_FIXTURE_AUDIT" "${@:4}"
 fi
 `
 	for _, tc := range []struct {
@@ -400,7 +409,7 @@ fi
 			if err := os.Remove(summary); err != nil {
 				t.Fatal(err)
 			}
-			legacy := exec.Command(consumer, "--summary", summary, "--report-dir", report,
+			legacy := summaryCommand(consumer, "--summary", summary, "--report-dir", report,
 				"--shadow-plan", planPath, "--shadow-contract-sha256", expected.ContractSHA256,
 				"--shadow-observation", filepath.Join(report, "shadow-observation.json"))
 			raw, err := legacy.CombinedOutput()
@@ -416,6 +425,11 @@ fi
 func nestedBridgeApproval(t *testing.T, root string) (string, string, testallplan.GoRoster) {
 	t.Helper()
 	const assertion = "compiler/driver/memory_runtime_auto_test.go"
+	for _, name := range []string{
+		"scripts/dev/selfhost.sh", "tetra-compiler/driver/target_matrix.t4",
+	} {
+		captureFixtureWrite(t, filepath.Join(root, name), []byte("# fixture only\n"), 0o644)
+	}
 	for _, path := range []string{
 		"cli/internal/cmd/tetra_commands.go", "cli/internal/cmd/tetra_lsp_smoke.go",
 		"compiler/driver/compiler_evidence_gates.go", "compiler/driver/abisuite/fixture.go",
@@ -469,7 +483,7 @@ func nestedBridgeApproval(t *testing.T, root string) (string, string, testallpla
 		},
 		Assertions: []testallplan.GoRosterInput{},
 		Packages: []testallplan.GoRosterPackage{{
-			ImportPath: "tetra_language/compiler", Directory: "compiler",
+			ImportPath: canonicalGoFixturePackage, Directory: "compiler/driver",
 			Files: []testallplan.GoRosterInput{{
 				Revision: testallplan.Revision{Path: assertion, OID: strings.TrimSpace(string(oid))},
 				Mode:     "100644",

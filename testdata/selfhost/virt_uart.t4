@@ -1,0 +1,16 @@
+module virt_uart
+
+func main() -> Int
+uses mmio:
+    var hart = 1usize
+    var isa = 0usize
+    unsafe:
+        asm("csrr a0, mhartid", out("a0", hart), options(nostack, volatile))
+        asm("csrr a0, misa", out("a0", isa), options(nostack, volatile))
+        if hart != 0usize || isa & 4096usize == 0usize:
+            return 1
+        for byte in "RISC-V virt UART passed\n":
+            while core.mmio_read_u8(0x10000005usize) & 32u8 == 0u8:
+                core.cpu_relax()
+            core.mmio_write_u8(0x10000000usize, byte)
+    return 0

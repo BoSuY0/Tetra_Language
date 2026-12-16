@@ -1,0 +1,379 @@
+// C ABI checks inspect artifacts from the user-facing build path. The
+// expected register banks and stack slots are independent of the backend.
+module driver.target_ffi
+
+import driver.spelling as str
+import driver.target_atomic as atomic
+import driver.target_fuzz as layout
+import driver.target_object as object
+import driver.target_probe as probe
+import link.image as bin
+import runtime.targets as targets
+
+pub func shape(name: borrow String, bytes: Int, align: Int) -> Int:
+    bin.raw("    if sizeof(")
+    bin.raw(name)
+    layout.require(bytes)
+    bin.raw("    if alignof(")
+    bin.raw(name)
+    return layout.require(align)
+
+func definition(
+    cpu: borrow String, abi: borrow String, model: borrow String,
+    format: borrow String, pointer: Int, registers: Int
+) -> Bool:
+    let id = probe.id()
+    return probe.same(targets.cpu(id), cpu) && probe.same(targets.abi(id), abi) &&
+        probe.same(targets.model(id), model) && probe.same(targets.format(id), format) &&
+        targets.pointer_bits(id) == pointer && targets.register_bits(id) == registers &&
+        targets.atomic_bits(id) == registers
+
+func model(id: Int) -> Int
+uses io:
+    var valid = false
+    if id == 14:
+        valid = definition("x86", "i386-sysv", "ilp32", "elf", 32, 32)
+    else if id == 15:
+        valid = definition("x64", "x32-sysv", "x32", "elf", 32, 64)
+    else if id == 1:
+        valid = definition("x64", "sysv", "lp64", "elf", 64, 64)
+    else if id == 6:
+        valid = definition("x64", "win64", "llp64", "pe", 64, 64)
+    else if id == 7:
+        valid = definition("x64", "sysv", "lp64", "macho", 64, 64)
+    if !valid:
+        return str.literal("inconsistent target data model")
+    let at = layout.begin_layout()
+    bin.raw("repr(C) struct View:\n    address: ptr\n    count: usize\n\n")
+    bin.raw("func main() -> Int:\n")
+    let width = targets.pointer_bits(id) / 8
+    shape("ptr", width, width)
+    shape("usize", width, width)
+    shape("isize", width, width)
+    shape("i64", 8, targets.register_bits(id) / 8)
+    shape("View", 2 * width, width)
+    shape("c_int", 4, 4)
+    if width == 4:
+        shape("size_t", 4, 4)
+        shape("c_long", 4, 4)
+    return layout.finish_layout(at)
+
+func classify(id: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("@export(\"classify\")\n")
+    bin.raw("func sample(p: ptr, d: i64, f: f32, x: i32, n: ptr, y: i64, m: i32, r: i32) -> i64:\n")
+    bin.raw("    return d\n")
+    bin.raw("\n")
+    bin.raw("@export(\"echo_fp\")\n")
+    bin.raw("func twice(d: f64) -> f64:\n")
+    bin.raw("    return d\n")
+    let issue = object.native(str.capture(at))
+    if issue != 0:
+        return issue
+    if !probe.contains("classify") || !probe.contains("echo_fp"):
+        return str.literal("missing scalar ABI exports")
+    if id == 14:
+        if !object.contains("\x8b\x85\x08\x00\x00\x00") ||
+           !object.contains("\x8b\x85\x0c\x00\x00\x00\x8b\x95\x10\x00\x00\x00") ||
+           !object.contains("\x8b\x85\x14\x00\x00\x00") || !object.contains("\xdd\x04\x24"):
+            return str.literal("incorrect i386 argument widths or x87 return")
+    else if id == 6:
+        if !object.contains("\x48\x89\x8d\x10\x00\x00\x00") ||
+           !object.contains("\x48\x89\x95\x18\x00\x00\x00") ||
+           !object.contains("\x66\x0f\xd6\x95\x20\x00\x00\x00") ||
+           !object.contains("\x4c\x89\x8d\x28\x00\x00\x00") ||
+           !object.contains("\x48\x8d\x8d\x30\x00\x00\x00"):
+            return str.literal("incorrect Win64 argument registers or shadow space")
+    else:
+        if !object.contains("\x48\x89\xbb\x08\x00\x00\x00") ||
+           !object.contains("\x48\x89\xb3\x10\x00\x00\x00") ||
+           !object.contains("\x66\x0f\xd6\x83\x18\x00\x00\x00") ||
+           !object.contains("\x4c\x89\x8b\x38\x00\x00\x00") ||
+           !object.contains("\x48\x8d\x8d\x10\x00\x00\x00") ||
+           !object.contains("\x66\x48\x0f\x6e\xc0"):
+            return str.literal("incorrect SysV integer, SSE, stack or return lane")
+    return 0
+
+func aggregates(id: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("repr(C) struct Pair:\n")
+    bin.raw("    n: i32\n")
+    bin.raw("    v: i32\n")
+    bin.raw("\n")
+    bin.raw("repr(C) struct Large:\n")
+    bin.raw("    x: i64\n")
+    bin.raw("    y: i64\n")
+    bin.raw("    z: i64\n")
+    bin.raw("\n")
+    bin.raw("@export(\"pair\")\n")
+    bin.raw("func small(value: Pair) -> Pair:\n")
+    bin.raw("    return value\n")
+    bin.raw("\n")
+    bin.raw("@export(\"large\")\n")
+    bin.raw("func echo(value: Large) -> Large:\n")
+    bin.raw("    return value\n")
+    let body = str.capture(at)
+    if id == 14:
+        // Native C aggregate exports are gated on i386. Also exercise a
+        // real private aggregate call: the sret slot precedes the argument.
+        let rejected = probe.reject(body, "obj", "i386 foreign boundary")
+        if rejected != 0:
+            return rejected
+        let first = bin.pos()
+        bin.raw("repr(C) struct Pair:\n    n: i32\n    v: i32\n\n")
+        bin.raw("func pair(n: i32) -> Pair:\n    return Pair(n: n, v: n + 1)\n\n")
+        bin.raw("@export(\"echo_pair\")\nfunc check(n: i32) -> i32:\n    return pair(n).v\n")
+        let failed = object.native(str.capture(first))
+        if failed != 0:
+            return failed
+        if !object.contains("\x8b\x7d\x08\x89\xf8\xb9\x04\x00\x00\x00\xf3\xa5"):
+            return str.literal("missing i386 hidden result destination")
+        return 0
+    let issue = object.native(body)
+    if issue != 0:
+        return issue
+    if !probe.contains("pair") || !probe.contains("large"):
+        return str.literal("missing C aggregate symbol")
+    if id == 6:
+        if !object.contains("\x48\x8b\x8d\x18\x00\x00\x00") ||
+           !object.contains("\x48\x8b\x85\x10\x00\x00\x00"):
+            return str.literal("missing indirect Win64 aggregate or sret")
+    else if !object.contains("\x48\x89\xbb\x00\x00\x00\x00") ||
+       !object.contains("\x48\x89\xbb\x18\x00\x00\x00") ||
+       !object.contains("\x48\x8d\x8d\x10\x00\x00\x00"):
+        return str.literal("incorrect SysV register or memory aggregate return")
+    return 0
+
+func varargs(id: Int) -> Int
+uses io:
+    let first = str.literal("extern \"C\":\n    func invalid(...) -> Int\n")
+    let invalid = probe.reject(first, "obj", "fixed parameter")
+    if invalid != 0:
+        return invalid
+    let at = bin.pos()
+    bin.raw("extern \"C\":\n")
+    bin.raw("    func consume_values(kind: c_int, ...) -> f64\n")
+    bin.raw("\n")
+    bin.raw("@export(\"invoke\")\n")
+    bin.raw("func sample(d: f32) -> f64\n")
+    bin.raw("uses link:\n")
+    bin.raw("    unsafe:\n")
+    bin.raw("        return consume_values(42, d, 3u8, 9.0)\n")
+    let issue = object.native(str.capture(at))
+    if issue != 0:
+        return issue
+    if !probe.contains("consume_values"):
+        return str.literal("missing variadic reference")
+    if id == 14:
+        if !object.contains("\xd9\x04\x24") || !object.contains("\xdd\x1c\x24") ||
+           !object.contains("\xff\xb6\x14\x00\x00\x00\xff\xb6\x10\x00\x00\x00") ||
+           !object.contains("\x89\xf4"):
+            return str.literal("incorrect i386 vararg promotion or caller cleanup")
+    else if !object.contains("\xf3\x0f\x5a\xc0"):
+        return str.literal("floating vararg was not promoted to double")
+    else if id == 6:
+        if !object.contains("\xf3\x0f\x7e\x8c\x24\x08\x00\x00\x00") ||
+           !object.contains("\x48\x8b\x94\x24\x08\x00\x00\x00") ||
+           !object.contains("\xf3\x0f\x7e\x9c\x24\x18\x00\x00\x00") ||
+           !object.contains("\x4c\x8b\x8c\x24\x18\x00\x00\x00"):
+            return str.literal("Win64 variadic float mirror missing")
+    else if !object.contains("\xb8\x02\x00\x00\x00\xe8") ||
+       !object.contains("\xf3\x0f\x7e\x8c\x24\x18\x00\x00\x00"):
+        return str.literal("wrong SysV SSE vararg count or register")
+    return aggregates(id)
+
+func identity(ty: borrow String) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("@export(\"ffi_")
+    bin.raw(ty)
+    bin.raw("_c\")\nfunc identity(v: ")
+    bin.raw(ty)
+    bin.raw(") -> ")
+    bin.raw(ty)
+    bin.raw(":\n    return v\n")
+    let issue = object.build(str.capture(at))
+    if issue != 0:
+        return issue
+    let name = str.join(str.literal("ffi_"), ty, str.literal("_c"))
+    if !object.signature(name, 1, 1, !targets.word32(probe.id())):
+        return str.literal("incorrect FFI identity signature")
+    return 0
+
+func integers() -> Int
+uses io:
+    var issue = identity("usize")
+    if issue == 0:
+        issue = identity("isize")
+    if issue == 0:
+        issue = identity("size_t")
+    if issue == 0:
+        issue = identity("ssize_t")
+    if issue == 0:
+        issue = identity("native_int")
+    if issue == 0:
+        issue = identity("native_uint")
+    if issue == 0:
+        issue = identity("c_long")
+    if issue == 0:
+        issue = identity("c_ulong")
+    return issue
+
+func pointers() -> Int
+uses io:
+    var issue = identity("ptr")
+    if issue == 0:
+        issue = identity("rawptr")
+    if issue == 0:
+        issue = identity("nullable_ptr")
+    if issue == 0:
+        issue = identity("ref")
+    if issue != 0:
+        return issue
+    let start = bin.pos()
+    bin.raw("@export(\"ffi_null_c\")\nfunc null_value() -> nullable_ptr:\n    return 0\n")
+    let err = object.build(str.capture(start))
+    if err != 0:
+        return err
+    if !object.exported("ffi_null_c", 0, 1):
+        return str.literal("missing nullable pointer export")
+    return 0
+
+func scalar(ty: borrow String, result: Bool) -> Int
+uses io:
+    let at = bin.pos()
+    if result:
+        bin.raw("func native_probe() -> ")
+        bin.raw(ty)
+    else:
+        bin.raw("func native_probe(v: ")
+        bin.raw(ty)
+        bin.raw(") -> Int")
+    bin.raw(":\n    return 0\n")
+    return probe.reject(str.capture(at), "tobj", "target-layout scalar type not supported")
+
+func unsupported() -> Int
+uses io:
+    let issue = scalar("uint", false)
+    if issue != 0:
+        return issue
+    if targets.word32(probe.id()):
+        return scalar("uint", true)
+    let param = scalar("size_t", false)
+    if param != 0:
+        return param
+    let result = scalar("native_int", true)
+    if result != 0:
+        return result
+    return scalar("c_long", true)
+
+func reference() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("@export(\"ffi_ref_null_c\")\n")
+    bin.raw("func ffi_ref_null() -> ref:\n")
+    bin.raw("    return 0\n")
+    return probe.reject(str.capture(at), "tobj", "type mismatch: expected 'ref', got 'i32'")
+
+func callbacks() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("@export(\"ffi_fnptr_param_c\")\n")
+    bin.raw("func ffi_fnptr_param(cb: fn(Int) -> Int) -> Int:\n")
+    bin.raw("    return 0\n")
+    let issue = probe.reject(str.capture(at), "tobj", "parameter 'cb' type 'fnptr' requires")
+    if issue != 0:
+        return issue
+    bin.raw("func identity(x: Int) -> Int:\n    return x\n\n")
+    bin.raw("@export(\"ffi_return_c\")\nfunc callback() -> fn(Int) -> Int:\n    return identity\n")
+    return probe.reject(str.capture(at), "tobj", "return type 'fnptr' requires")
+
+pub func context() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func swap() -> Int\n")
+    bin.raw("uses alloc, capability, control, mem, runtime:\n")
+    bin.raw("    unsafe:\n")
+    bin.raw("        let mem = core.cap_mem()\n")
+    bin.raw("        let a = core.__alloc_bytes_internal(64)\n")
+    bin.raw("        let b = core.__alloc_bytes_internal(64)\n")
+    bin.raw("        return core.ctx_switch(a, b, mem)\n")
+    bin.raw("    return 0\n")
+    let issue = object.build(str.capture(at))
+    if issue != 0:
+        return issue
+    if probe.id() == 14:
+        if !object.contains("\x53\x55\x56\x57\x89\x22\x8b\x21\x5f\x5e\x5d\x5b\xc3") ||
+           !object.contains("\xc3\x6a\x00\x6a\x00"):
+            return str.literal("missing i386 context exchange or continuation")
+    else if !object.contains("\x41\x54\x41\x55\x41\x56\x41\x57\x49\x89\x21\x49\x8b\x20") ||
+       !object.contains("\x41\x5f\x41\x5e\x41\x5d\x41\x5c\x5d\x5b\xc3\x6a\x00"):
+        return str.literal("missing x32 context exchange or continuation")
+    return 0
+
+pub func owners() -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("func relay(value: consume []u8) -> []u8:\n    return value\n")
+    return probe.reject(str.capture(at), "tobj",
+        "no physical adapter for hidden Memory or owner-token")
+
+pub func console(id: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("@export(\"ffi_say_i32\")\nfun say(): i32 uses io {\n    print(\"")
+    bin.raw(targets.name(id))
+    bin.raw(" abi\\n\")\n    return 0\n}\n")
+    let issue = object.build(str.capture(at))
+    if issue != 0:
+        return issue
+    if !object.exported("ffi_say_i32", 0, 1):
+        return str.literal("missing console export")
+    if id == 6 || id == 7:
+        if !object.literal(" abi\n") || !object.has(7, ""):
+            return str.literal("missing console literal or displacement")
+        if id == 6:
+            if !object.has(2, "kernel32.GetStdHandle") || !object.has(2, "kernel32.WriteFile"):
+                return str.literal("missing Windows console imports")
+        else if !object.has(22, "_write"):
+            return str.literal("missing Darwin console import")
+    else if id == 14:
+        if !object.contains("\xb8\x04\x00\x00\x00\xcd\x80"):
+            return str.literal("missing i386 write system call")
+    else if object.contains("\xb8\x01\x00\x00\x40\x0f\x05") != (id == 15) ||
+       object.contains("\xb8\x01\x00\x00\x00\x0f\x05") != (id == 1):
+        return str.literal("incorrect Linux write system call number")
+    return 0
+
+pub func run(id: Int) -> Int
+uses io:
+    probe.begin(id, "abi")
+    probe.record("target model", model(id))
+    if id == 14:
+        probe.record("i386 SysV classifier", classify(id))
+        probe.record("varargs and sret ABI", varargs(id))
+    else if id == 6:
+        probe.record("Win64 classifier", classify(id))
+        probe.record("Win64 varargs and aggregates", varargs(id))
+    else:
+        probe.record("SysV classifier", classify(id))
+        probe.record("SysV varargs and aggregates", varargs(id))
+    if id == 6 || id == 7:
+        probe.record("object ABI smoke", console(id))
+        probe.record("source native scalar diagnostics", unsupported())
+        return probe.record("hidden Memory CallABI v3 unsupported diagnostic", atomic.unsupported())
+    if id == 1:
+        probe.record("source native scalar diagnostics", unsupported())
+        probe.record("pointer FFI regression smoke", identity("ptr"))
+    else:
+        probe.record("pointer FFI object smoke", pointers())
+    probe.record("c_int FFI object smoke", identity("c_int"))
+    probe.record("c_uint FFI object smoke", identity("c_uint"))
+    if id != 1:
+        probe.record("ILP32 native/libc FFI object smoke", integers())
+        probe.record("ref FFI null-return diagnostics", reference())
+        probe.record("function-pointer FFI diagnostics", callbacks())
+        probe.record("source native scalar diagnostics", unsupported())
+    return 0

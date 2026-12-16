@@ -1,0 +1,113 @@
+// Store fixed-width points, not serialized documents. Only pages containing
+// live samples become resident. The reader shares the same consistency checks.
+module driver.samples
+
+import driver.document as data
+import driver.spool as spool
+import driver.structured as doc
+import link.json as json
+import runtime.column as col
+import runtime.host as host
+
+pub struct Point:
+    pub time: i64
+    pub processes: Int
+    pub rss: i64
+    pub pss: i64
+    pub user: i64
+    pub system: i64
+
+var series: ptr
+var count: Int
+var maximum: Int
+
+pub func open(capacity: Int) -> Int
+uses io:
+    if capacity < 1 || capacity > 500004:
+        return host.fail("invalid sample capacity")
+    count = 0
+    maximum = capacity
+    series = col.release(series)
+    series = col.wide(capacity * 6)
+    return capacity
+
+pub func size() -> Int:
+    return count
+
+pub func point(i: Int) -> Point
+uses io:
+    let k = i * 6
+    return Point(time: col.load(series, k), processes: col.load(series, k + 1) as Int,
+        rss: col.load(series, k + 2), pss: col.load(series, k + 3),
+        user: col.load(series, k + 4), system: col.load(series, k + 5))
+
+pub func add(p: borrow Point) -> Int
+uses io:
+    if count == maximum || p.time <= 0i64 || p.rss <= 0i64 || p.pss < 0i64 || p.processes <= 0 ||
+       p.user < 0i64 || p.system < 0i64 || p.user > 9223372036854775807i64 - p.system:
+        return host.fail("invalid raw performance point or sample count")
+    if count > 0:
+        let last = point(count - 1)
+        if p.time < last.time || p.user < last.user || p.system < last.system:
+            return host.fail("nonmonotonic performance samples")
+    let k = count * 6
+    col.store(series, k, p.time)
+    col.store(series, k + 1, p.processes as i64)
+    col.store(series, k + 2, p.rss)
+    col.store(series, k + 3, p.pss)
+    col.store(series, k + 4, p.user)
+    col.store(series, k + 5, p.system)
+    count += 1
+    return count
+
+pub func peak(wait4: i64, start: i64, finish: i64) -> i64
+uses io:
+    if count == 0 || wait4 <= 0i64 || point(0).time < start || point(count - 1).time > finish:
+        host.fail("missing live sample, peak, or invalid measurement bounds")
+    var result = wait4
+    var i: Int = 0
+    while i < count:
+        let rss = col.load(series, i * 6 + 2)
+        if rss > result:
+            result = rss
+        i += 1
+    return result
+
+pub func decode(d: borrow data.Document, root: Int) -> Int
+uses io:
+    open(500004)
+    let index = doc.array(d, root, "samples")
+    let end = data.token(d, index).next
+    var i = index + 1
+    while i < end:
+        var pss = 0i64
+        if data.field(d, i, "pss_bytes") >= 0:
+            pss = doc.natural(d, i, "pss_bytes")
+        let p = Point(time: doc.natural(d, i, "unix_nano"),
+            processes: data.integer(d, i, "process_count"),
+            rss: doc.natural(d, i, "rss_bytes"), pss: pss,
+            user: doc.natural(d, i, "user_cpu_ticks"),
+            system: doc.natural(d, i, "system_cpu_ticks"))
+        add(p)
+        i = data.token(d, i).next
+    return count
+
+pub func emit() -> Int
+uses io:
+    json.array()
+    var i: Int = 0
+    while i < count:
+        let p = point(i)
+        json.item()
+        json.object()
+        doc.number("unix_nano", p.time)
+        json.number("process_count", p.processes)
+        doc.number("rss_bytes", p.rss)
+        if p.pss > 0i64:
+            doc.number("pss_bytes", p.pss)
+        doc.number("user_cpu_ticks", p.user)
+        doc.number("system_cpu_ticks", p.system)
+        json.close()
+        spool.flush(false)
+        i += 1
+    return json.close()

@@ -1,0 +1,273 @@
+// Linux x64 bridge to the pinned Tetra reporter. Every address in the table
+// is image- or index-relative, including the frame rules for compact builds.
+module codegen.fault_abi
+
+import codegen.abi as abi
+import frontend.faults as faults
+import frontend.lexer as lex
+import ir.code as ir
+import link.dynamic as dynamic
+import link.fixups as links
+import link.image as bin
+import runtime.column as column
+import runtime.host as host
+import sema.symbols as sym
+
+const HEADER: Int = 136
+const STRIDE: Int = 32
+var lookup: Int
+var address_slot: Int
+var trap: Int
+var leaves: ptr
+var count: Int
+
+pub func active() -> Bool:
+    return faults.handler() != 0
+
+func routine(id: Int) -> Int:
+    bin.byte0(0xe8)
+    return links.fix(sym.value(id))
+
+func address(pc: Int) -> Int:
+    bin.triple(0x48, 0x8d, 5)
+    links.relative(pc)
+    return bin.byte0(0x50)
+
+func table(id: Int, words: Int) -> Int:
+    if id == 0:
+        bin.pair(0x6a, 0)
+        return bin.pair(0x6a, 0)
+    bin.triple(0x48, 0x8d, 5)
+    links.data(sym.value(id) + 16)
+    bin.pair(0x50, 0x68)
+    return bin.word(sym.size(id) / words)
+
+// The kernel enters on the thread's alternate stack. Save all three
+// SA_SIGINFO arguments before calling into the ordinary Tetra stack ABI.
+pub func start(reactor: Bool) -> Int:
+    if faults.initialize() == 0:
+        return 0
+    bin.byte0(0xe9)
+    let skip = bin.word(0)
+    let entry = bin.pos()
+    abi.reserve(112)
+    bin.triple(0x48, 0x89, 0xe0)
+    bin.triple(0x57, 0x56, 0x52)
+    bin.byte0(0x50)
+    routine(faults.signal_entry())
+    bin.pair(0xf, 0xb)
+    let restorer = bin.pos()
+    bin.byte0(0xb8)
+    bin.word(15)
+    bin.pair(0xf, 5)
+    abi.bind(skip)
+    abi.reserve(32)
+    bin.byte0(0x54)
+    address(entry)
+    address(restorer)
+    var debug = 0
+    if host.debug():
+        debug = 1
+        if reactor:
+            debug = 2
+    bin.pair(0x6a, debug)
+    table(faults.actor_table(), 2)
+    table(faults.pool_table(), 1)
+    routine(faults.initialize())
+    return abi.reserve(-96)
+
+// Keep actor slots small. The main thread can call shared libraries with
+// much deeper stacks (including the Vulkan loader). Reserve those pages
+// on demand and use the same extent when classifying guard faults.
+pub func main_stack(reactor: Int) -> Int:
+    if reactor == 0 && faults.main_entry() == 0:
+        return 0
+    var bytes = 131072
+    if dynamic.active():
+        bytes = 8388608
+    bin.byte0(0x68)
+    bin.word(bytes)
+    if reactor != 0:
+        routine(reactor)
+    if faults.main_entry() != 0:
+        if reactor != 0:
+            bin.byte0(0x50)
+        else:
+            bin.pair(0x6a, 0)
+        routine(faults.main_entry())
+    return bin.triple(0x48, 0x89, 0xc4)
+
+pub func thread_bytes() -> Int:
+    if faults.child_entry() != 0:
+        return 65536
+    return 0
+
+pub func child(scoped: Bool) -> Int:
+    if faults.child_entry() == 0:
+        return 0
+    if !scoped:
+        bin.pair(0x41, 0x50)
+    abi.reserve(32)
+    bin.byte0(0x54)
+    if scoped:
+        // rbx holds the new thread's ticket until the first Tetra call.
+        bin.triple(0xff, 0x73, 16)
+    else:
+        bin.pair(0x6a, 0)
+    routine(faults.child_entry())
+    abi.reserve(-48)
+    if !scoped:
+        bin.pair(0x41, 0x58)
+    return bin.pos()
+
+pub func index() -> Int:
+    bin.byte0(0xe8)
+    links.relative(lookup)
+    return bin.byte0(0x50)
+
+// The saved return address belongs to the faulting instruction. Use its
+// previous byte for the lookup, even if the next instruction is a new routine.
+pub func raise(reason: Int) -> Int:
+    bin.pair(0x6a, reason)
+    bin.byte0(0xe8)
+    return links.relative(trap)
+
+pub func require(cc: Int, reason: Int) -> Int:
+    bin.pair(cc, 7)
+    return raise(reason)
+
+func report() -> Int:
+    // rdi: reason, rsi: pc, rdx: sp, rcx: bp, r8/r9: optional panic text.
+    let start = bin.pos()
+    bin.triple(0x48, 0x83, 0xe4)
+    bin.byte0(0xf0)
+    abi.reserve(112)
+    abi.mem(0x89, 7, 4, 0)
+    abi.mem(0x89, 6, 4, 8)
+    abi.mem(0x89, 2, 4, 16)
+    abi.mem(0x89, 1, 4, 24)
+    abi.mem(0x89, 8, 4, 32)
+    abi.mem(0x89, 9, 4, 40)
+    bin.pair(0x54, 0xe8)
+    links.fix(sym.value(faults.handler()))
+    bin.pair(0xf, 0xb)
+    return start
+
+pub func emit() -> Int
+uses io:
+    if !active():
+        return 0
+    leaves = column.reserve(1048576)
+    lookup = bin.pos()
+    bin.triple(0x48, 0x8d, 5)
+    address_slot = bin.word(0)
+    bin.byte0(0xc3)
+    let destination = report()
+    trap = bin.pos()
+    bin.pair(0x5e, 0x5f)
+    bin.triple(0x48, 0xff, 0xce)
+    bin.triple(0x45, 0x31, 0xc0)
+    bin.triple(0x45, 0x31, 0xc9)
+    bin.triple(0x83, 0xff, 3)
+    let plain = abi.branch(0x85)
+    bin.pair(0x41, 0x58)
+    bin.triple(0x4d, 0x8b, 0x48)
+    bin.byte0(0xf8)
+    abi.bind(plain)
+    bin.triple(0x48, 0x89, 0xe2)
+    bin.triple(0x48, 0x89, 0xe9)
+    bin.byte0(0xe9)
+    return links.relative(destination)
+
+// LEAVE has restored the caller's base pointer by the time RET or a tail
+// branch executes. Retain those exact intervals, including specialized paths.
+pub func leave(width: Int) -> Int
+uses io:
+    bin.byte0(0xc9)
+    if active():
+        column.write(leaves, count, bin.pos() * 8 + width)
+        count += 1
+    return bin.pos()
+
+func label(base: Int, n: Int, value: borrow String) -> Int:
+    let at = base + 24 + n * 8
+    bin.patch(at, bin.pos() - base)
+    bin.patch(at + 4, value.len)
+    return bin.raw(value)
+
+func labels(base: Int) -> Int:
+    label(base, 0, "tetra: bounds trap\n")
+    label(base, 1, "tetra: out of memory\n")
+    label(base, 2, "tetra: panic: ")
+    label(base, 3, "tetra: actor stack guard page fault\n")
+    label(base, 4, "tetra: worker stack guard page fault\n")
+    label(base, 5, "tetra: invalid memory access (SIGSEGV)\n")
+    label(base, 6, "tetra: bus error (SIGBUS)\n")
+    label(base, 7, "tetra: abort (SIGABRT)\n")
+    label(base, 8, "tetra: interrupt (SIGINT)\n")
+    label(base, 9, "tetra: termination (SIGTERM)\n")
+    label(base, 10, "  at ")
+    label(base, 11, " +0x")
+    label(base, 12, "\n")
+    return label(base, 13, "tetra: allocation rejected\n")
+
+pub func finish() -> Int
+uses io:
+    if !active():
+        return 0
+    var i = 0
+    var rows = 1
+    while i < ir.pc():
+        if ir.op(i) == ir.ENTER:
+            rows += 1
+        i += 1
+    let base = bin.align(8)
+    bin.patch(address_slot, base - address_slot - 4)
+    bin.word(0x54465254)
+    bin.word(rows)
+    bin.word(base)
+    bin.word(0)
+    bin.word(base)
+    var row = base + HEADER
+    bin.fill_to(row + rows * STRIDE)
+    labels(base)
+    bin.patch(row + 8, bin.pos() - base)
+    bin.patch(row + 12, 6)
+    bin.raw("_start")
+    var previous = 0
+    var n = 0
+    i = 0
+    while i < ir.pc():
+        let first = i
+        let start = links.offset(first)
+        let token = sym.token(ir.aux(first))
+        bin.patch(row + 4, start - previous)
+        previous = start
+        row += STRIDE
+        bin.patch(row, start)
+        bin.patch(row + 8, bin.pos() - base)
+        let length = lex.end(token) - lex.begin(token)
+        bin.patch(row + 12, length)
+        bin.append(host.view(lex.begin(token), length))
+        var saved = 1
+        if host.compact() && ir.arg(first) >= 0 && ir.arg(first) < 4096:
+            saved = 4
+        bin.patch(row + 16, saved)
+        bin.patch(row + 20, 4)
+        i += 1
+        while i < ir.pc() && ir.op(i) != ir.ENTER:
+            i += 1
+        let begin = n
+        bin.patch(row + 24, bin.pos() - base)
+        while n < count:
+            let point = column.read(leaves, n)
+            if point / 8 >= links.offset(i):
+                break
+            let at = point / 8 - start
+            bin.word(at)
+            bin.word(at + (point & 7))
+            n += 1
+        bin.patch(row + 28, n - begin)
+    bin.patch(row + 4, links.offset(ir.pc()) - previous)
+    leaves = column.release(leaves)
+    return bin.pos()

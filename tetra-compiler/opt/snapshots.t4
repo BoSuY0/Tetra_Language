@@ -1,0 +1,232 @@
+// A shared scalar callback can use its existing inline record if no
+// alias survives the producing frame. Follow synchronous calls, including
+// helpers that return their callback argument. Never infer confinement
+// from a call's result alone: a callee may also publish an argument.
+module opt.snapshots
+
+import frontend.attributes as attrs
+import frontend.closures as closures
+import ir.code as ir
+import ir.members as members
+import opt.placement as placement
+import opt.stack as stack
+import runtime.column as column
+import runtime.host as host
+import sema.symbols as sym
+import sema.views as views
+
+var proofs: [65536]u8
+var references: [65536]u8
+
+// A literal snapshot needs neither an environment nor a release. Copy
+// the original typed instructions to the capture prologue. Only fold
+// a unique literal site: deferred expressions can have several copies.
+func constant(pc: Int) -> Bool:
+    if pc < 4 || ir.op(pc - 1) != ir.RECORD || stack.targeted(pc) || stack.targeted(pc - 1):
+        return false
+    let record = ir.aux(pc - 1)
+    let count = sym.size(record)
+    let site = pc - 1 - count
+    if site < 0 || count < 2 || ir.op(site) != ir.FUNCTION:
+        return false
+    let id = ir.arg(site)
+    if references[id] != 1u8:
+        return false
+    let head = sym.value(id)
+    var fields = count
+    if sym.argname(record, count - 1) == 0:
+        if ir.op(pc - 2) != ir.IMM || ir.arg(pc - 2) != 0 || stack.targeted(pc - 2):
+            return false
+        fields -= 1
+    if head < 0 || head + 3 * (fields - 1) >= ir.pc() || ir.op(head) != ir.ENTER ||
+       ir.aux(head) != id:
+        return false
+    let base = 8 + sym.parameter_base(id) * 8
+    var i = 1
+    while i < fields:
+        let load = head + 3 * i - 2
+        if sym.mode(record, i) != 0 || !sym.scalar(sym.argtype(record, i)) ||
+           sym.argname(record, i) == 0 || stack.targeted(site + i) ||
+           placement.literal_at(site + i) < 0:
+            return false
+        if ir.op(load) != ir.LOCAL || ir.arg(load) != base || ir.op(load + 1) != ir.FIELD ||
+           ir.arg(load + 1) != i || ir.aux(load + 1) != 0 || ir.op(load + 2) != ir.SAVE ||
+           stack.targeted(load) || stack.targeted(load + 1) || stack.targeted(load + 2):
+            return false
+        i += 1
+    i = 1
+    while i < fields:
+        let target = head + 3 * i - 2
+        ir.copy_instruction(target, placement.literal_at(site + i))
+        ir.erase(target + 1)
+        i += 1
+    stack.remove(site + 1, pc + 1)
+    closures.rematerialized(id)
+    return true
+
+pub func plain(id: Int) -> Bool:
+    if id <= 0 || !views.plain_result(sym.typ(id)):
+        return false
+    var i = 0
+    while i < sym.size(id):
+        if !sym.scalar(sym.argtype(id, i)):
+            return false
+        i += 1
+    return true
+
+func local(op: Int) -> Bool:
+    if op <= ir.SAVE || op >= ir.TEXT && op <= ir.BINARY:
+        return true
+    if op >= ir.RECORD && op <= ir.FUNCTION || op >= ir.COMPLEMENT && op <= ir.TAG:
+        return true
+    return op == ir.ZERO || op == ir.UNWIND || op == ir.OUTPUT || op == ir.BUFFER
+
+pub func helper(id: Int, depth: Int) -> Bool:
+    if depth > 32 || id <= 0 || sym.asynchronous(id):
+        return false
+    if proofs[id] != 0:
+        return proofs[id] == 2u8
+    proofs[id] = 1u8
+    let head = sym.value(id)
+    if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
+        return false
+    if !confined(head, depth + 1):
+        return false
+    proofs[id] = 2u8
+    return true
+
+func confined(head: Int, depth: Int) -> Bool:
+    var pc = head + 1
+    while pc < ir.pc() && ir.op(pc) != ir.ENTER:
+        let op = ir.op(pc)
+        if op == ir.CALL:
+            if !helper(ir.arg(pc), depth):
+                return false
+        else if op == ir.DYNAMIC:
+            if !plain(ir.arg(pc)):
+                return false
+        else if op == ir.ENCLOSE:
+            if depth != 0 || ir.aux(pc) == 2:
+                return false
+        else if op == ir.JUMP || op == ir.TRUE || op == ir.FALSE:
+            // Another iteration may overwrite an earlier live snapshot.
+            if depth == 0 && ir.arg(pc) <= pc:
+                return false
+        else if op == ir.COLLECTION:
+            if ir.arg(pc) < members.LEAVE || ir.arg(pc) > members.ENVIRONMENT:
+                return false
+        else if !local(op):
+            return false
+        pc += 1
+    return true
+
+// Positive edges name the only caller. Address-taken, exported, repeated
+// and cyclic activations have no single process lifetime. Bound the walk
+// without treating a long or unresolved chain as proof.
+func once(edges: ptr, id: Int) -> Bool
+uses io:
+    var current = id
+    var depth = 0
+    while current > 0 && depth < 64:
+        let parent = column.read(edges, current)
+        if current == sym.entry():
+            return parent == 0
+        current = parent
+        depth += 1
+    return false
+
+// A published callback can outlive its creator. For an executable with
+// exactly one activation, its immutable record can live beside globals.
+// Never reuse that address for a second capture, even in a loop.
+func persistent() -> Int
+uses io:
+    if !host.managed_memory() || host.testing() || host.system_link() ||
+       host.external_files() != 0 || sym.entry() == 0:
+        return 0
+    var edges = column.reserve(sym.count() + 1)
+    var owner = 0
+    var pc = 0
+    while pc < ir.pc():
+        let op = ir.op(pc)
+        if op == ir.ENTER:
+            owner = ir.aux(pc)
+            if references[owner] != 0u8 || attrs.exported(owner).len != 0 ||
+               sym.asynchronous(owner):
+                column.write(edges, owner, -1)
+        else if op == ir.CALL:
+            let target = ir.arg(pc)
+            if column.read(edges, target) == 0 && owner != 0:
+                column.write(edges, target, owner)
+            else:
+                column.write(edges, target, -1)
+        else if op == ir.C_ENTRY || op == ir.THREAD:
+            column.write(edges, ir.arg(pc), -1)
+        else if op >= ir.JUMP && op <= ir.TRUE && ir.arg(pc) <= pc:
+            column.write(edges, owner, -1)
+        else if op == ir.SWITCH || op == ir.ASSEMBLY || op == ir.X86_TEMPLATE ||
+           op == ir.SYSTEM || op == ir.FOREIGN || op == ir.C_INDIRECT:
+            edges = column.release(edges)
+            return 0
+        pc += 1
+    var n = 0
+    pc = 0
+    while pc < ir.pc():
+        if ir.op(pc) == ir.ENTER:
+            owner = ir.aux(pc)
+        else if ir.op(pc) == ir.ENCLOSE && ir.aux(pc) == 1 && once(edges, owner):
+            let address = sym.place_snapshot(ir.arg(pc))
+            if address >= 0:
+                ir.detail(pc, -address - 1)
+                n += 1
+        pc += 1
+    edges = column.release(edges)
+    return n
+
+// Roots cannot return a callback or receive any nonlocal record storage.
+// Their helpers may forward local records, but cannot access globals,
+// external memory, collections, other threads or new environments.
+pub func place() -> Int
+uses io:
+    var head = -1
+    var allowed = false
+    var checked = false
+    var shared = false
+    var pc = 0
+    var count = 0
+    var any = false
+    while pc < ir.pc():
+        if ir.op(pc) == ir.FUNCTION:
+            let id = ir.arg(pc)
+            if references[id] < 2u8:
+                references[id] += 1u8
+        if ir.op(pc) == ir.ENCLOSE:
+            any = true
+        pc += 1
+    if !any:
+        return 0
+    pc = 0
+    while pc < ir.pc():
+        // A WebAssembly host can observe retained allocations through
+        // the exported heap cursor, including across reentry.
+        if ir.op(pc) == ir.ENCLOSE && (!host.wasm() || ir.aux(pc) == 0) && constant(pc):
+            count += 1
+        pc += 1
+    pc = 0
+    while pc < ir.pc():
+        if ir.op(pc) == ir.ENTER:
+            head = pc
+            checked = false
+        if ir.op(pc) == ir.ENCLOSE && ir.aux(pc) == 1 && head >= 0:
+            if !checked:
+                let root = ir.aux(head)
+                allowed = plain(root) && !sym.asynchronous(root) && confined(head, 0)
+                checked = true
+            if allowed:
+                ir.detail(pc, 0)
+                count += 1
+            else:
+                shared = true
+        pc += 1
+    if shared:
+        count += persistent()
+    return count

@@ -1,0 +1,386 @@
+// Select the Linux allocator from the reachable IR, before adding its own
+// syscalls. Enabling the heap cannot disqualify a proven private scope.
+module ir.allocator
+
+import frontend.interfaces as interfaces
+import frontend.lexer as lex
+import ir.code as ir
+import ir.members as members
+import opt.callback_cells as cells
+import opt.lifetime as lifetime
+import opt.snapshots as snapshots
+import opt.stack as stack
+import runtime.host as host
+import runtime.memory_symbols as api
+import sema.symbols as sym
+
+var pooled: Bool
+var private_pages: Bool
+var dynamic: Bool
+var released: Bool
+var shared: Bool
+var exposed: Bool
+var cache_lines: Bool
+var serial: Bool
+var validate_id: Int
+var locate_id: Int
+var grow_id: Int
+var owned_id: Int
+var process_id: Int
+var shutdown_id: Int
+var acquire_id: Int
+var extended_id: Int
+var region_mark: Int
+var region_leave: Int
+var extended: Bool
+var nested: Bool
+var implicit: Bool
+var regional: Bool
+var boxes: Bool
+var release_id: Int
+var retire_id: Int
+var retain_id: Int
+var retained: Bool
+var closure_id: Int
+var closures: Bool
+var aggregates: Bool
+var channels: Bool
+var handles: Bool
+var joins: Bool
+var handle_id: Int
+var scope_id: Int
+var worker_id: Int
+var finish_id: Int
+var open_id: Int
+var find_id: Int
+var drain_id: Int
+var temporary_id: Int
+var checkpoint_id: Int
+var reset_id: Int
+var byte_scopes: Bool
+var byte_id: Int
+var mark_id: Int
+var leave_id: Int
+var reporter: Int
+var operations: [20]Int
+var binding: Int
+
+pub func process_pair() -> Int:
+    return binding
+
+pub func bridge(i: Int) -> Int:
+    return operations[i]
+
+pub func linked() -> Bool:
+    return operations[0] != 0
+
+pub func enabled() -> Bool:
+    return dynamic || pooled || private_pages
+
+pub func sequential() -> Bool:
+    return serial
+
+pub func process_heap() -> Bool:
+    return pooled && released && !host.legacy() && host.standalone_linux()
+
+pub func startup() -> Int:
+    return process_id
+
+pub func shutdown() -> Int:
+    return shutdown_id
+
+pub func region_scope(head: Int) -> Bool:
+    regional = region_mark != 0 && lifetime.region_scope(head)
+    return regional
+
+pub func site(i: Int) -> Bool:
+    implicit = extended_id != 0 && lifetime.extended(i)
+    return implicit
+
+pub func allocation(local: Bool, internal: Bool) -> Int:
+    if !local && !internal && acquire_id != 0:
+        if implicit:
+            return extended_id
+        return acquire_id
+    return allocate(true, local)
+
+pub func register_queue() -> Int:
+    return open_id
+
+pub func find_queue() -> Int:
+    return find_id
+
+pub func drain_queues() -> Int:
+    return drain_id
+
+pub func new_handle() -> Int:
+    return handle_id
+
+pub func find_scope() -> Int:
+    return scope_id
+
+pub func find_worker() -> Int:
+    return worker_id
+
+pub func end_handle() -> Int:
+    return finish_id
+
+pub func allocate(own: Bool, scoped: Bool) -> Int:
+    if scoped:
+        return temporary_id
+    if own && released:
+        return owned_id
+    return grow_id
+
+pub func release() -> Int:
+    return release_id
+
+pub func retire() -> Int:
+    return retire_id
+
+pub func retain() -> Int:
+    return retain_id
+
+pub func retire_closure() -> Int:
+    return closure_id
+
+pub func owned_text() -> Bool:
+    return aggregates && enabled()
+
+pub func validate() -> Int:
+    return validate_id
+
+pub func locate() -> Int:
+    return locate_id
+
+pub func byte_owner() -> Int:
+    return byte_id
+
+pub func reset(bytes: Bool) -> Int:
+    if regional:
+        return region_leave
+    if bytes:
+        return leave_id
+    return reset_id
+
+pub func checkpoint(bytes: Bool) -> Int:
+    if regional:
+        return region_mark
+    if bytes:
+        return mark_id
+    return checkpoint_id
+
+pub func observe(id: Int) -> Int:
+    reporter = ir.request(id)
+    return reporter
+
+pub func flush() -> Int:
+    return reporter
+
+pub func required(i: Int) -> Bool:
+    let tag = ir.op(i)
+    if tag == ir.IMPORT:
+        let ty = sym.typ(ir.arg(i))
+        return ty == 3 || sym.slice(ty)
+    if tag == ir.NEW || tag == ir.WINDOW || tag == ir.RAW_SLICE:
+        return !ir.local_view(i)
+    if tag == ir.STRING_COPY || tag == ir.SLICE_COPY || tag == ir.TEXT_WINDOW:
+        return !ir.local_copy(i)
+    if tag == ir.SCOPE && ir.arg(i) != ir.SCOPE_LOOKUP || tag == ir.ACQUIRE || tag == ir.THREAD:
+        return true
+    if tag == ir.ENCLOSE && ir.aux(i) > 0:
+        return true
+    if tag == ir.PUT && ir.arg(i) >= 700000:
+        return sym.record(sym.item(ir.arg(i)))
+    return false
+
+pub func aligned_records() -> Bool:
+    return cache_lines
+
+pub func plan(execution: Bool) -> Bool
+uses io:
+    cache_lines = execution
+    if !host.check_only() && !host.tsir():
+        snapshots.place()
+        cells.place()
+        serial = lifetime.sequential()
+        byte_scopes = lifetime.analyze(serial && host.managed_memory())
+    if !host.native_scalars() || host.object():
+        return false
+    if host.check_only() || host.tsir():
+        return false
+    if host.legacy() && !host.standalone_linux() || host.windows() || host.macos():
+        return false
+    if host.materializing() && host.structured() == 0:
+        return false
+    if interfaces.memory() || host.explicit_memory_v2() && host.standalone_linux():
+        pooled = true
+        released = true
+        dynamic = interfaces.memory()
+    var scoped = false
+    var i: Int = 0
+    while i < ir.pc():
+        let tag = ir.op(i)
+        if tag == ir.ENTER:
+            scoped = serial && lifetime.scoped(i)
+            nested = nested || lifetime.region_scope(i)
+        if !extended && !scoped && lifetime.extended(i):
+            extended = true
+        // A raw pointer can escape every frame. Its allocation belongs to
+        // the outer process scope unless a narrower scope pops it first.
+        if tag == ir.DATA && ir.arg(i) == ir.INTERNAL_BYTES &&
+           (byte_scopes || host.standalone_linux() && !host.legacy()):
+            byte_scopes = true
+            ir.register_bytes(i)
+        if tag == ir.COLLECTION && ir.arg(i) == ir.PRIVATE_RELEASE:
+            if scoped:
+                stack.remove(i - 1, i + 2)
+                i += 2
+                continue
+            ir.patch(i, members.LEAVE)
+        if tag == ir.COLLECTION && ir.arg(i) / 16 == 7 && !host.legacy():
+            released = true
+        if tag == ir.COLLECTION && ir.arg(i) == members.ENVIRONMENT ||
+           tag == ir.ENCLOSE && ir.aux(i) == 2:
+            closures = true
+            aggregates = true
+            released = true
+            pooled = true
+        if tag == ir.COLLECTION && ir.arg(i) == ir.RETAIN:
+            retained = true
+        if tag == ir.NEW && ir.aux(i) == ir.CELL_BOX:
+            boxes = true
+        let retiring = tag == ir.STRING_COPY && ir.arg(i) == ir.CONCAT && ir.aux(i) != 0
+        if retiring || tag == ir.COLLECTION &&
+           (ir.arg(i) == members.LEAVE || ir.arg(i) == ir.RETIRE || ir.arg(i) == ir.RETIRE_TEXT):
+            aggregates = true
+            released = true
+            pooled = true
+        if tag == ir.SHARED_RANGE:
+            shared = true
+            released = true
+        if tag >= ir.SCOPE && tag <= ir.CLOSE && !host.ilp32():
+            handles = true
+            dynamic = true
+            if tag == ir.JOIN:
+                joins = true
+        if tag >= ir.CHANNEL_OPEN && tag <= ir.CHANNEL_RECEIVE:
+            channels = true
+            dynamic = true
+            released = true
+        if tag == ir.RAW_LOOKUP || tag == ir.RAW_SLICE && ir.checked_view(ir.aux(i)):
+            exposed = true
+        if required(i):
+            if scoped:
+                private_pages = true
+            else if tag == ir.NEW || tag == ir.SLICE_COPY:
+                pooled = true
+            else:
+                dynamic = true
+        i += 1
+    // Execution records require aligned payloads even without an explicit
+    // drop. The generic bump allocator guarantees only word alignment.
+    if extended && host.standalone_linux() && !host.legacy():
+        pooled = true
+        released = true
+        aggregates = true
+    if pooled && (exposed || cache_lines):
+        released = true
+    if pooled && !released:
+        dynamic = true
+    return enabled()
+
+func root(unit: Int, name: borrow String) -> Int
+uses io:
+    var id = sym.count()
+    while id > 0 && sym.owner(id) == unit:
+        if sym.kind(id) == 3 && sym.exported(id) && lex.eq(sym.token(id), name):
+            return ir.request(id)
+        id -= 1
+    return host.fail("allocator entry missing")
+
+// Authenticate even a reduced, reachability-selected provider. A request
+// for the entire v2 ABI must retain every callable entry and its adapter.
+func bind_provider(unit: Int, complete: Bool) -> Int
+uses io:
+    if !api.valid():
+        return host.fail("MEMRT1008 invalid memory provider registry")
+    for i in 0..<api.COUNT:
+        var id = sym.count()
+        while id > 0 && sym.owner(id) == unit:
+            if sym.kind(id) == 3 && sym.exported(id) && api.implementation(sym.token(id), i):
+                break
+            id -= 1
+        if id == 0 || sym.owner(id) != unit || sym.size(id) != api.parameters(i) + api.extra(i):
+            return host.fail("MEMRT1008 missing or incompatible memory provider entry")
+        if complete:
+            operations[i] = ir.request(id)
+    return unit
+
+pub func bind(unit: Int) -> Int
+uses io:
+    if process_heap():
+        bind_provider(unit, host.explicit_memory_v2() || interfaces.memory())
+    if interfaces.memory():
+        if !process_heap():
+            return host.fail("linked memory needs the Linux v2 provider")
+        var id = sym.count()
+        while id > 0 && sym.owner(id) == unit:
+            if sym.kind(id) == 2 && sym.size(id) == 2 && lex.eq(sym.token(id), "process_pair"):
+                binding = sym.value(id) + 16
+                break
+            id -= 1
+        if binding == 0:
+            return host.fail("allocator process pair missing")
+        operations[18] = root(unit, "issue")
+        operations[19] = root(unit, "receive")
+    if dynamic:
+        if host.legacy():
+            grow_id = root(unit, "process_grow")
+        else:
+            grow_id = root(unit, "grow")
+    if shared:
+        validate_id = root(unit, "contains")
+    if exposed && pooled:
+        locate_id = root(unit, "locate")
+    if released:
+        if process_heap():
+            process_id = root(unit, "start_process")
+            shutdown_id = root(unit, "stop_process")
+            acquire_id = root(unit, "acquire")
+            if extended:
+                extended_id = root(unit, "region_acquire")
+                if nested:
+                    region_mark = root(unit, "region_mark")
+                    region_leave = root(unit, "region_leave")
+        if pooled && (acquire_id == 0 || boxes || closures):
+            owned_id = root(unit, "owned")
+        release_id = root(unit, "release")
+    if aggregates:
+        retire_id = root(unit, "retire")
+    if retained:
+        retain_id = root(unit, "retain")
+    if handles:
+        handle_id = root(unit, "handle_open")
+        scope_id = root(unit, "scope_find")
+        finish_id = root(unit, "handle_end")
+        if joins:
+            worker_id = root(unit, "worker_find")
+    if channels:
+        open_id = root(unit, "channel_open")
+        find_id = root(unit, "channel_find")
+        drain_id = root(unit, "channel_drain")
+    if closures:
+        closure_id = root(unit, "retire_closure")
+    if private_pages:
+        checkpoint_id = root(unit, "checkpoint")
+        if host.legacy():
+            temporary_id = root(unit, "process_temporary")
+        else:
+            temporary_id = root(unit, "temporary")
+        reset_id = root(unit, "reset")
+    if byte_scopes:
+        byte_id = root(unit, "byte_owner")
+        mark_id = root(unit, "byte_mark")
+        leave_id = root(unit, "byte_leave")
+    return unit

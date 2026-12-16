@@ -1,0 +1,1796 @@
+// Retire a record's slices when every leaf has a private origin and all
+// its uses are local. Any unclassified alias suppresses the physical
+// release. Static use-after-move checking remains independent of this pass.
+module opt.aggregates
+
+import frontend.attributes as attrs
+import ir.code as ir
+import ir.members as members
+import ir.strings as strings
+import opt.address_loans as addresses
+import opt.placement as placement
+import opt.stack as stack
+import sema.roots as roots
+import frontend.lexer as lex
+import sema.symbols as sym
+import sema.variants as variants
+import sema.views as views
+
+var results: [65536]u8
+var indirect: [65536]u8
+var payloads: [131072]u8
+var allowed: [132096]u8
+var epochs: [132096]Int
+var epoch: Int
+var checking: [65536]u8
+var forwarding: [524288]u8
+var inspection_budget: Int
+var captures: Bool
+
+// Keep the original replacement markers visible until every caller and
+// callee has been checked. No proof may depend on function emission order.
+const PRIVATE: Int = 3
+const SHARED: Int = 4
+const MUTABLE_TEXT: Int = 5
+const ADOPTED: Int = 6
+
+func end(head: Int) -> Int:
+    var i = head + 1
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        i += 1
+    return i
+
+// Skip other cleanups while inspecting the value immediately below them.
+func previous(i: Int, head: Int) -> Int:
+    var k = i
+    while k > head:
+        if ir.op(k) == ir.POP && ir.aux(k) == ir.HANDOFF:
+            return k
+        if k > head + 3 && ir.op(k) == ir.POP && members.site(k - 1):
+            if stack.targeted(k - 3):
+                return head
+            k -= 4
+        else if k > head + 2 && ir.op(k) == ir.POP && members.local_site(k - 1):
+            if stack.targeted(k - 2):
+                return head
+            k -= 3
+        else if ir.op(k) == 0:
+            if stack.targeted(k):
+                return head
+            k -= 1
+        else:
+            return k
+    return head
+
+// A try failure unwinds the operand prefix and returns. The successful
+// projection preserves that prefix exactly. No other join is transparent.
+func before_try(head: Int, resume: Int) -> Int:
+    if resume <= head + 6 || ir.op(resume - 1) != ir.RET || ir.op(resume) != ir.LOCAL:
+        return head
+    var i = resume - 2
+    while i > head + 4:
+        if ir.op(i) == ir.TRUE && ir.arg(i) == resume && ir.op(i + 1) == ir.UNWIND:
+            let call = i - 4
+            if (ir.op(call) == ir.CALL || ir.op(call) == ir.DYNAMIC) &&
+               ir.op(call + 1) == ir.SAVE && ir.arg(call + 1) == ir.arg(resume) &&
+               ir.op(call + 2) == ir.LOCAL && ir.arg(call + 2) == ir.arg(resume) &&
+               ir.op(call + 3) == ir.TAG:
+                return call
+            return head
+        i -= 1
+    return head
+
+// Return the producer of a stack argument. Folded constants can
+// leave holes in the instruction stream.
+func input(call: Int, base: Int, ordinal: Int, head: Int) -> Int:
+    var i = call
+    let depth = base + ordinal + 1
+    while i > head + 1:
+        if stack.targeted(i):
+            if stack.height(i) < depth:
+                return head
+            i = before_try(head, i)
+            if i <= head + 1 || stack.targeted(i):
+                return head
+        i -= 1
+        // A zeroed payload (BUFFER, POP, REF) and an argument saved
+        // for an unwind both expose, but do not produce, a prior value.
+        if ir.op(i) == 0 || ir.op(i) == ir.POP && stack.height(i + 1) == depth:
+            continue
+        if ir.op(i) == ir.SAVE && ir.op(i + 1) == ir.LOCAL && ir.aux(i + 1) == ir.PENDING &&
+           ir.arg(i + 1) == ir.arg(i) && stack.height(i + 1) == depth:
+            continue
+        if stack.height(i + 1) == depth:
+            return i
+        if stack.height(i + 1) < depth:
+            return head
+    return head
+
+func projection(i: Int, limit: Int) -> Bool:
+    var at = i + 1
+    while at < limit && ir.op(at) == ir.FIELD && !stack.targeted(at):
+        if ir.aux(at) == 0:
+            return placement.use(at, limit, stack.height(i) + 1) != 0
+        at += 1
+    return false
+
+// Unlike a shared field, a private field can lend its descriptor cell
+// to a mutator that cannot publish it and restores a fresh owner.
+func projected_loan(i: Int, limit: Int, depth: Int) -> Bool
+uses io:
+    var at = i
+    while at + 1 < limit && ir.op(at + 1) == ir.FIELD && !stack.targeted(at + 1):
+        at += 1
+        if ir.aux(at) == 0:
+            break
+    if at == i:
+        return false
+    if ir.aux(at) == 0 && addresses.confined(i, limit, at):
+        return true
+    if ir.aux(at) == 0 && at + 1 < limit && ir.op(at + 1) == ir.SAVE &&
+       !stack.targeted(at + 1) && ir.aux(at + 1) == 0:
+        var head = i
+        while head > 0 && ir.op(head) != ir.ENTER:
+            head -= 1
+        if placement.observed(head, limit, ir.arg(at + 1), depth + 1):
+            return true
+    let terminal = placement.terminal(at, limit, stack.height(i) + 1)
+    if terminal >= 0:
+        return false
+    if ir.aux(at) == 0 && ir.op(-terminal) == ir.WINDOW:
+        return ir.local_view(-terminal)
+    if ir.op(-terminal) != ir.CALL:
+        return false
+    let id = ir.arg(-terminal)
+    let param = stack.height(i) + ir.aux(-terminal) - stack.height(-terminal)
+    if param >= 0 && param < sym.size(id) && sym.record(sym.argtype(id, param)):
+        return passed(at, limit, depth + 1)
+    return loan(at, -terminal, depth)
+
+// A record constructor or projection can pass a descriptor along a
+// chain of direct calls. Do not infer read-only access from the declared
+// mode: inspect all bodies for writes, publication and unknown callees.
+func reader(id: Int, depth: Int) -> Bool:
+    if depth > 16 || id <= 0 || sym.asynchronous(id):
+        return false
+    var p = 0
+    while p < sym.size(id):
+        if sym.mode(id, p) == 3:
+            return false
+        p += 1
+    var k = sym.value(id)
+    if k < 0 || k >= ir.pc() || ir.op(k) != ir.ENTER || ir.aux(k) != id:
+        return false
+    k += 1
+    while k < ir.pc() && ir.op(k) != ir.ENTER:
+        inspection_budget -= 1
+        if inspection_budget <= 0:
+            return false
+        let op = ir.op(k)
+        if op == ir.CALL:
+            if !reader(ir.arg(k), depth + 1):
+                return false
+        else if op == ir.COLLECTION:
+            if !members.local_site(k) && (!members.site(k) ||
+               ir.arg(k) & ~members.OMIT != members.LEAVE):
+                return false
+        else if op > ir.SAVE && (op < ir.RET || op > ir.BINARY) &&
+           op != ir.INDEX && op != ir.LENGTH && op != ir.FIELD && op != ir.RECORD &&
+           op != ir.COPY && op != ir.TAG && op != ir.REF && op != ir.DEREF &&
+           op != ir.WIDE && op != ir.TEXT:
+            return false
+        k += 1
+    return true
+
+func read_call(i: Int, call: Int) -> Bool:
+    let id = ir.arg(call)
+    inspection_budget = 1024
+    if !reader(id, 0):
+        return false
+    if views.plain_result(sym.typ(id)):
+        return true
+    // A wrapper may carry the loan back into the caller. Require one
+    // observed result and a stable owner for the rest of this frame.
+    if !sym.record(sym.typ(id)) || ir.op(i) != ir.LOCAL || ir.arg(i) >= 0:
+        return false
+    var head = i
+    while head > 0 && ir.op(head) != ir.ENTER:
+        head -= 1
+    let limit = end(call)
+    var saved = call + 1
+    if saved < limit && ir.op(saved) == ir.COPY && !stack.targeted(saved):
+        saved += 1
+    if saved >= limit || ir.op(saved) != ir.SAVE || stack.targeted(saved) ||
+       !placement.inspect(head, limit, ir.arg(saved), 0, sym.typ(id)):
+        return false
+    var k = call + 1
+    while k < limit:
+        if ir.op(k) >= ir.JUMP && ir.op(k) <= ir.TRUE && ir.arg(k) <= call:
+            return false
+        if ir.arg(k) == ir.arg(i):
+            if ir.op(k) == ir.REF && members.local_site(k + 1):
+                k += 3
+                continue
+            if ir.op(k) == ir.LOCAL && k + 2 < limit && members.site(k + 2):
+                if ir.arg(k + 2) & ~members.OMIT != members.LEAVE:
+                    return false
+                k += 4
+                continue
+            if ir.op(k) == ir.LOCAL || ir.op(k) == ir.REF || ir.op(k) == ir.SAVE:
+                return false
+        k += 1
+    return true
+
+// Inspect the actual parameter slot. Access mode alone does not rule
+// out a borrowed return, a forwarded alias or an inout replacement.
+func loan(i: Int, call: Int, depth: Int) -> Bool
+uses io:
+    // The runtime pins registered backings until the owning scope
+    // joins. The staging slice itself never leaves a queue operation.
+    let tag = ir.op(call)
+    if tag == ir.CHANNEL_OPEN || tag == ir.CHANNEL_SEND || tag == ir.CHANNEL_RECEIVE:
+        let above = stack.height(call) - stack.height(i) - 1
+        return ir.op(i) == ir.LOCAL && (above == 0 || tag == ir.CHANNEL_OPEN && above == 1)
+    if ir.op(call) == ir.SAVE:
+        return ir.aux(call) == ir.BORROW_SPAN
+    if tag == ir.WINDOW:
+        return ir.op(i) == ir.LOCAL && ir.local_view(call)
+    if depth > 32 || tag != ir.CALL && tag != ir.DYNAMIC:
+        return false
+    let id = ir.arg(call)
+    if id <= 0:
+        return false
+    let param = stack.height(i + 1) - 1 + ir.aux(call) - stack.height(call)
+    if param < 0 || param >= sym.size(id) || ir.aux(call) != sym.parameter_base(id) - 1:
+        return false
+    let ty = sym.argtype(id, param)
+    let cell = ir.op(i) == ir.REF || ir.op(i) == ir.FIELD && ir.aux(i) != 0
+    if cell && (sym.mode(id, param) != 2 || !members.by_cell(ty) && ty != 3):
+        return false
+    if !sym.slice(ty) && ty != 3 || sym.mode(id, param) == 3:
+        return false
+    if sym.borrowed_result(id) && placement.borrowed(i, call, depth):
+        return true
+    // A synchronous explicit borrow with a scalar result is already
+    // confined, even if its body inspects nested records and sum cases.
+    if placement.temporary_loan(i, call):
+        return true
+    if tag == ir.DYNAMIC:
+        return false
+    // Index, length and other input parameters do not extend a loan.
+    // A replacement updates the same cell, which the caller retires.
+    // Never use this proof to put the backing on the stack.
+    if cell && sym.slice(ty) && single_output(id, param):
+        return true
+    // A synchronous borrow cannot escape in an independent owning slice.
+    // Verify the producer on all returns, including empty results.
+    if sym.mode(id, param) == 1 && (sym.slice(sym.typ(id)) || sym.record(sym.typ(id))) &&
+       !sym.asynchronous(id) && members.leaves(sym.typ(id), 0) > 0 &&
+       !sym.borrowed_result(id) && maker(id, depth + 1):
+        return true
+    if read_call(i, call):
+        return true
+    let key = sym.key(id, param)
+    if forwarding[key] != 0:
+        return forwarding[key] == 2u8
+    forwarding[key] = 1u8
+    let head = sym.value(id)
+    if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
+        return false
+    let slot = (sym.parameter_base(id) - param) * 8
+    if private_buffer(head, end(head), slot, depth + 1, false) == 0:
+        return false
+    forwarding[key] = 2u8
+    return true
+
+// Distinct flat element types cannot exchange backing stores. Do not
+// infer this for opaque cells, pointers, nested slices or callback types.
+func separate(ty: Int, source: Int, depth: Int) -> Bool:
+    if depth > 24:
+        return false
+    if views.plain_result(ty):
+        return true
+    if sym.slice(ty):
+        return ty != source && ir.scalar_width(sym.item(ty)) != 0 &&
+            ir.scalar_width(sym.item(source)) != 0
+    if !sym.record(ty) || sym.fixed(ty) || sym.overlay(ty - 32):
+        return false
+    var n = 0
+    while n < sym.size(ty - 32):
+        if !separate(sym.argtype(ty - 32, n), source, depth + 1):
+            return false
+        n += 1
+    return true
+
+func single_output(id: Int, param: Int) -> Bool:
+    if sym.body(id) == 0 || sym.asynchronous(id) || !views.plain_result(sym.typ(id)):
+        return false
+    var i = 0
+    while i < sym.size(id):
+        if i != param && sym.mode(id, i) == 2 &&
+           !separate(sym.argtype(id, i), sym.argtype(id, param), 0):
+            return false
+        i += 1
+    return true
+
+// Only a consuming argument can supply the previous owner for an in-place
+// renewal. The callee retires that argument or hands it back, never both.
+func renews(i: Int, call: Int, limit: Int) -> Bool:
+    if call + 1 >= limit || ir.op(call) != ir.CALL || ir.op(call + 1) != ir.SAVE ||
+       ir.arg(call + 1) != ir.arg(i) || stack.targeted(call + 1):
+        return false
+    let id = ir.arg(call)
+    let param = stack.height(i) + ir.aux(call) - stack.height(call)
+    if param < 0 || param >= sym.size(id) || sym.mode(id, param) != 3:
+        return false
+    let ty = sym.typ(id)
+    return sym.slice(ty) && ty == sym.argtype(id, param) && !sym.borrowed_result(id) &&
+        ir.scalar_width(sym.item(ty)) != 0
+
+func released(i: Int, limit: Int, slot: Int) -> Bool:
+    if i + 5 >= limit || ir.op(i + 1) != ir.LOCAL || ir.arg(i + 1) != slot ||
+       ir.op(i + 2) != ir.LENGTH || ir.op(i + 3) != ir.COLLECTION ||
+       ir.arg(i + 3) / 16 != 7 || ir.op(i + 4) != ir.IMM || ir.arg(i + 4) != 0 ||
+       ir.op(i + 5) != ir.SAVE || ir.arg(i + 5) != slot || ir.aux(i + 5) != ir.HANDOFF:
+        return false
+    var k = i + 1
+    while k <= i + 5:
+        if stack.targeted(k):
+            return false
+        k += 1
+    return true
+
+// A borrowed field can have an independent lifetime only if its record
+// remains local. Check all writes and forwarded loans without recursing
+// back into the record's initial value. No throw can split construction.
+func field_loan(head: Int, limit: Int, i: Int, depth: Int) -> Bool
+uses io:
+    if depth > 24:
+        return false
+    var at = i + 1
+    while at < limit && !stack.targeted(at):
+        let op = ir.op(at)
+        if op == ir.RECORD:
+            break
+        if op != ir.LOCAL && op != ir.IMM && op != ir.TEXT && op != ir.WIDE &&
+           op != ir.NEW && op != ir.SLICE_COPY && !ir.share_site(at):
+            return false
+        at += 1
+    if at + 2 >= limit || stack.targeted(at) || stack.targeted(at + 1) ||
+       stack.targeted(at + 2) || ir.op(at) != ir.RECORD || ir.op(at + 1) != ir.COPY ||
+       ir.op(at + 2) != ir.SAVE || ir.arg(at + 2) >= 0:
+        return false
+    let shape = ir.aux(at)
+    let base = stack.height(at) - sym.size(shape)
+    let index = stack.height(i) - base
+    if sym.kind(shape) != 6 || index < 0 || index >= sym.size(shape) ||
+       !sym.slice(sym.argtype(shape, index)) || input(at, base, index, head) != i:
+        return false
+    let slot = ir.arg(at + 2)
+    if ir.share_site(i + 1):
+        return record_uses(head, limit, slot, depth + 1, at + 2)
+    var k = head + 1
+    while k < limit:
+        if ir.arg(k) == slot:
+            let tag = ir.op(k)
+            if tag == ir.SAVE && k != at + 2 || tag == ir.REF || tag == ir.INC:
+                return false
+            if tag == ir.LOCAL:
+                if k <= at + 2:
+                    return false
+                if k + 2 < limit && members.site(k + 2):
+                    let action = ir.arg(k + 2) & ~members.OMIT
+                    if action != members.LEAVE && action != members.DROP:
+                        return false
+                else if !projection(k, limit):
+                    return false
+        k += 1
+    return true
+
+// An inout replacement consumes the old descriptor, then writes a fresh
+// one through the same cell. Check the complete sequence before treating
+// the call as a loan. An ordinary store may still publish an alias.
+func refilled(head: Int, i: Int, limit: Int, depth: Int) -> Bool
+uses io:
+    if i <= head + 2 || i + 5 >= limit:
+        return false
+    let release = ir.arg(i + 1) & ~members.OMIT
+    if ir.op(i - 1) != ir.SAVE || ir.op(i + 1) != ir.COLLECTION ||
+       release != ir.RETIRE && release != members.TEXT_REPLACE ||
+       ir.op(i + 2) != ir.POP || ir.op(i + 3) != ir.LOCAL || ir.arg(i + 3) != ir.arg(i) ||
+       ir.op(i + 4) != ir.LOCAL || ir.arg(i + 4) != ir.arg(i - 1) ||
+       ir.op(i + 5) != ir.SETFIELD || ir.arg(i + 5) != 0 || ir.aux(i + 5) != 0:
+        return false
+    var at = i - 1
+    while at <= i + 5:
+        if stack.targeted(at):
+            return false
+        at += 1
+    if release == members.TEXT_REPLACE && ir.op(i - 2) == ir.TEXT:
+        return true
+    return fresh(head, i - 2, depth + 1)
+
+// A guarded assignment evaluates the RHS, retires the old value if
+// live, arms the same guard and stores the result. A disarmed assignment
+// might be an alias and cannot prove ownership for the next mutator.
+func text_store(head: Int, i: Int, slot: Int, depth: Int) -> Bool
+uses io:
+    if i <= head + 8 || ir.op(i - 1) != ir.SAVE || ir.op(i - 2) != ir.IMM ||
+       ir.arg(i - 2) != 1 || ir.op(i - 3) != ir.POP || ir.op(i - 4) != ir.COLLECTION ||
+       ir.arg(i - 4) != ir.RETIRE_TEXT || ir.op(i - 5) != ir.REF || ir.arg(i - 5) != slot ||
+       ir.op(i - 6) != ir.FALSE || ir.arg(i - 6) != i - 2 || ir.op(i - 7) != ir.LOCAL ||
+       ir.arg(i - 7) != ir.arg(i - 1):
+        return false
+    var k = i - 7
+    while k <= i:
+        if k != i - 2 && stack.targeted(k):
+            return false
+        k += 1
+    return ir.op(i - 8) == ir.TEXT || fresh(head, i - 8, depth + 1)
+
+func private_buffer(head: Int, limit: Int, slot: Int, depth: Int, guarded: Bool) -> Int
+uses io:
+    return buffer_region(head, limit, slot, depth, guarded, 0, 0)
+
+// An immutable snapshot can rotate several private descriptors without
+// changing the number of owners. Each move fills the preceding vacancy.
+// Prove the entire cycle before accepting any of its loads or stores.
+func rotation(head: Int, limit: Int, slot: Int, start: Int, depth: Int) -> Int
+uses io:
+    if depth > 24 || start + 5 >= limit || ir.op(start + 1) != ir.SAVE ||
+       ir.arg(start + 3) != ir.arg(start) || stack.height(start) != 0:
+        return 0
+    let temporary = ir.arg(start + 1)
+    if temporary >= 0:
+        return 0
+    var vacant = temporary
+    var next = start
+    var found = false
+    while next + 1 < limit:
+        if ir.op(next) != ir.LOCAL || ir.op(next + 1) != ir.SAVE ||
+           ir.arg(next + 1) != vacant || ir.aux(next + 1) != 0 || stack.targeted(next + 1) ||
+           next > start && stack.targeted(next):
+            return 0
+        vacant = ir.arg(next)
+        next += 2
+        if vacant == temporary:
+            break
+        if vacant <= temporary || vacant >= 0 || next > start + 128:
+            return 0
+        var prior = start
+        while prior < next - 2:
+            if ir.arg(prior) == vacant:
+                return 0
+            prior += 2
+        if vacant == slot:
+            found = true
+    if !found || vacant != temporary || next < start + 6:
+        return 0
+    var k = head + 1
+    while k < limit:
+        if k < start || k >= next:
+            let tag = ir.op(k)
+            if ir.arg(k) == temporary && (tag == ir.LOCAL || tag == ir.SAVE ||
+               tag == ir.INC || tag == ir.REF):
+                return 0
+        k += 1
+    k = start
+    while k < next - 2:
+        let owner = ir.arg(k)
+        if buffer_region(head, limit, owner, depth + 1, false, start, next) != 1:
+            return 0
+        k += 2
+    return next
+
+// The checked raw constructor consumes the address and length of the
+// same binding. Only lend to a descriptor already proved frame-local.
+func raw_descriptor(i: Int, limit: Int) -> Bool:
+    if i + 6 >= limit || ir.op(i + 1) != ir.DATA || ir.op(i + 2) != ir.LOCAL ||
+       ir.arg(i + 2) != ir.arg(i) || ir.op(i + 3) != ir.LENGTH ||
+       ir.op(i + 4) != ir.LOCAL || ir.op(i + 5) != ir.POP ||
+       ir.op(i + 6) != ir.RAW_SLICE || !ir.local_view(i + 6) ||
+       !ir.checked_view(ir.aux(i + 6)):
+        return false
+    var k = i + 1
+    while k <= i + 6:
+        if stack.targeted(k):
+            return false
+        k += 1
+    return true
+
+// An owning local needs a fresh producer. A parameter is only on loan.
+// Keep plain indexed locals eligible for frame placement and scratch reuse.
+func buffer_region(head: Int, limit: Int, slot: Int, depth: Int, guarded: Bool,
+                   start: Int, stop: Int) -> Int
+uses io:
+    var initialized = slot > 0
+    var lent = false
+    var in_island = false
+    var adopted = false
+    var exposed = false
+    var literal = false
+    var dynamic_text = false
+    var named = false
+    var renewal = 0
+    var cleanup = false
+    var i = head + 1
+    while i < limit:
+        let tag = ir.op(i)
+        if in_island && stack.leader(i):
+            return 0
+        if i == start:
+            if !initialized:
+                return 0
+            lent = true
+            i = stop
+            continue
+        if start == 0 && initialized && slot < 0 && tag == ir.LOCAL:
+            let after = rotation(head, limit, slot, i, depth)
+            if after != 0:
+                lent = true
+                i = after
+                continue
+        if ir.arg(i) == slot:
+            if tag == ir.REF && i + 2 < limit && (members.local_site(i + 1) ||
+               guarded && ir.op(i + 1) == ir.COLLECTION &&
+               (ir.arg(i + 1) == ir.RETIRE || ir.arg(i + 1) == ir.RETIRE_TEXT) &&
+               ir.op(i + 2) == ir.POP):
+                if i > stop:
+                    cleanup = true
+                if in_island && (i + 3 >= limit || ir.op(i + 3) != ir.SAVE ||
+                   ir.arg(i + 3) != slot):
+                    return 0
+                i += 3
+                continue
+            if tag == ir.REF:
+                if in_island || exposed:
+                    return 0
+                let call = placement.terminal(i, limit, stack.height(i) + 1)
+                if !initialized || call >= 0 || !loan(i, -call, depth):
+                    return 0
+                lent = true
+                dynamic_text = true
+            if tag == ir.INC:
+                return 0
+            if tag == ir.SAVE:
+                if exposed:
+                    return 0
+                if i == renewal || guarded && initialized && slot < 0 &&
+                   text_store(head, i, slot, depth):
+                    i += 1
+                    continue
+                let replaced = i > head + 4 && ir.op(i - 1) == ir.POP &&
+                    members.local_site(i - 2) &&
+                    ir.op(i - 3) == ir.REF && ir.arg(i - 3) == slot
+                let producer = previous(i - 1, head)
+                if !initialized && ir.op(producer) == ir.ISLAND_TAKE && !stack.targeted(i):
+                    in_island = true
+                    adopted = true
+                    initialized = true
+                    i += 1
+                    continue
+                if !initialized && ir.op(producer) == ir.TEXT:
+                    literal = true
+                if initialized != replaced || stack.targeted(i) ||
+                   !(literal && ir.op(producer) == ir.TEXT) && !fresh(head, i - 1, depth):
+                    return 0
+                if replaced && ir.op(producer) != ir.TEXT:
+                    dynamic_text = true
+                in_island = false
+                initialized = true
+                lent = lent || replaced || ir.op(i - 1) == ir.CALL || ir.op(i - 1) == ir.DYNAMIC
+            if tag == ir.LOCAL:
+                if in_island:
+                    return 0
+                if initialized && slot < 0 && raw_descriptor(i, limit):
+                    exposed = true
+                    lent = true
+                    i += 7
+                    continue
+                if initialized && slot < 0 && addresses.confined(head, limit, i):
+                    exposed = true
+                    lent = true
+                    i += 1
+                    continue
+                if initialized && slot < 0 && (placement.identity(i, limit) ||
+                   placement.borrowed_alias(head, limit, i)):
+                    lent = true
+                    i += 2
+                    continue
+                if slot > 0 && ir.share_site(i + 1) && ir.arg(i + 1) == ir.RETAIN:
+                    lent = true
+                    i += 2
+                    continue
+                if slot > 0 && refilled(head, i, limit, depth):
+                    lent = true
+                    i += 6
+                    continue
+                if initialized && slot < 0 && released(i, limit, slot):
+                    lent = true
+                    i += 6
+                    continue
+                if initialized && i + 2 < limit && ir.op(i + 1) == ir.IMM &&
+                   ir.arg(i + 1) == 0 && ir.op(i + 2) == ir.SAVE &&
+                   ir.arg(i + 2) == slot && ir.aux(i + 2) == ir.HANDOFF &&
+                   !stack.targeted(i + 1) && !stack.targeted(i + 2):
+                    lent = true
+                    i += 3
+                    continue
+                var receiver = i
+                if slot > 0 && i + 1 < limit && ir.op(i + 1) == ir.DEREF &&
+                   !stack.targeted(i + 1):
+                    receiver += 1
+                let at = placement.terminal(receiver, limit, stack.height(i) + 1)
+                if initialized && slot < 0 && at == 0 && field_loan(head, limit, i, depth):
+                    named = true
+                    i += 1
+                    continue
+                if initialized && slot < 0 && at < 0 && renews(i, -at, limit):
+                    renewal = 1 - at
+                    lent = true
+                    i += 1
+                    continue
+                if !initialized || at == 0 || at < 0 && !loan(i, -at, depth):
+                    return 0
+                if at < 0 || ir.op(at) == ir.RECORD:
+                    lent = true
+        i += 1
+    if !initialized || in_island || adopted && named || start != 0 && !cleanup:
+        return 0
+    if adopted:
+        return ADOPTED
+    if literal:
+        if dynamic_text:
+            return MUTABLE_TEXT
+        return 0
+    if named:
+        return SHARED
+    if slot > 0 || lent:
+        return 1
+    return PRIVATE
+
+// A by-value slice may be installed in a caller's inout record while
+// that caller still reads the original. Require a complete descriptor,
+// a single private definition and its own lexical cleanup at every call.
+func install_source(head: Int, actual: Int, id: Int, param: Int) -> Bool
+uses io:
+    if actual <= head || ir.op(actual) != ir.LOCAL || ir.arg(actual) >= 0:
+        return false
+    let slot = ir.arg(actual)
+    let limit = end(head)
+    var saved = head
+    var exits = false
+    var i = head + 1
+    while i < limit:
+        let op = ir.op(i)
+        if ir.arg(i) == slot:
+            if op == ir.SAVE:
+                if saved != head || stack.targeted(i):
+                    return false
+                saved = i
+            else if op == ir.REF && i + 2 < limit && members.local_site(i + 1):
+                exits = true
+                i += 3
+                continue
+            else if op == ir.REF || op == ir.INC:
+                return false
+            else if op == ir.LOCAL:
+                if saved == head:
+                    return false
+                let use = placement.terminal(i, limit, stack.height(i) + 1)
+                if use == 0 || use > 0 && ir.op(use) == ir.RECORD:
+                    return false
+                if use < 0 && (ir.op(-use) != ir.CALL || ir.arg(-use) != id ||
+                   stack.height(i) + ir.aux(-use) - stack.height(-use) != param):
+                    return false
+        i += 1
+    return exits && saved > head && fresh(head, saved - 1, 0)
+
+func installed(head: Int, site: Int) -> Bool
+uses io:
+    let id = ir.aux(head)
+    let slot = ir.arg(site - 1)
+    let param = sym.parameter_base(id) - slot / 8
+    if slot <= 0 || param < 0 || param >= sym.size(id) || sym.mode(id, param) != 0 ||
+       !sym.slice(sym.argtype(id, param)) || attrs.exported(id).len != 0:
+        return false
+    var seen = false
+    var origin = 0
+    var k = 0
+    while k < ir.pc():
+        let op = ir.op(k)
+        if op == ir.ENTER:
+            origin = k
+        if origin == head && ir.arg(k) == slot && (op == ir.REF || op == ir.SAVE):
+            return false
+        if ir.arg(k) == id:
+            if op == ir.FUNCTION || op == ir.C_ENTRY || op == ir.THREAD:
+                return false
+            if op == ir.CALL:
+                let from = input(k, stack.height(k) - ir.aux(k), param, origin)
+                if !install_source(origin, from, id, param):
+                    return false
+                seen = true
+        k += 1
+    return seen
+
+func installations() -> Int
+uses io:
+    var head = 0
+    var i = 0
+    while i + 5 < ir.pc():
+        if ir.op(i) == ir.ENTER:
+            head = i
+        if i > head + 2 && ir.share_site(i) && ir.op(i - 1) == ir.LOCAL &&
+           ir.arg(i - 1) > 0 && ir.op(i + 1) == ir.LOCAL && ir.op(i + 2) == ir.FIELD &&
+           members.site(i + 3) && ir.arg(i + 3) == members.REPLACE &&
+           ir.op(i + 4) == ir.POP && ir.op(i + 5) == ir.SETFIELD &&
+           !stack.targeted(i) && installed(head, i):
+            ir.patch(i, ir.RETAIN)
+        i += 1
+    return i
+
+// A total overwrite only needs the incoming value to be private. A
+// replacement may consist of borrowed island fields. In that case the
+// caller must not retire them after the old heap storage has been released.
+func prior_owner(head: Int, actual: Int, call: Int, depth: Int) -> Bool
+uses io:
+    if actual <= head || ir.op(actual) != ir.LOCAL || ir.arg(actual) >= 0:
+        return false
+    let slot = ir.arg(actual)
+    var saved = head
+    var i = head + 1
+    let limit = end(head)
+    while i < limit:
+        let op = ir.op(i)
+        if i < call && ir.arg(i) == slot:
+            if op == ir.SAVE:
+                if saved != head || stack.targeted(i):
+                    return false
+                saved = i
+            else if op == ir.REF || op == ir.LOCAL && i != actual:
+                return false
+        if op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) <= call:
+            return false
+        i += 1
+    return saved > head && saved < actual && ir.op(saved - 1) == ir.COPY &&
+        fresh(head, saved - 1, depth + 1)
+
+// Inspect every call before claiming backing storage. A consume argument
+// transfers a fresh owner. An inout argument only lends a private record.
+func incoming(head: Int, offset: Int, depth: Int, mutable: Bool) -> Bool
+uses io:
+    let id = ir.aux(head)
+    if depth > 32 || checking[id] != 0 || attrs.exported(id).len != 0:
+        return false
+    let param = sym.parameter_base(id) - offset / 8
+    if param < 0 || param >= sym.size(id):
+        return false
+    let mode = sym.mode(id, param)
+    let temporary = mode == 0 && !mutable && sym.record(sym.argtype(id, param))
+    let replaced = mutable && placement.overwritten(head, offset)
+    if mode != 3 && !temporary && (!mutable || mode != 2):
+        return false
+    checking[id] = 1u8
+    var seen = false
+    var origin = 0
+    var k = 0
+    while k < ir.pc():
+        let op = ir.op(k)
+        if op == ir.ENTER:
+            origin = k
+        if ir.arg(k) == id:
+            if op == ir.FUNCTION || op == ir.C_ENTRY || op == ir.THREAD:
+                seen = false
+                break
+            if op == ir.CALL:
+                let first = stack.height(k) - ir.aux(k)
+                let actual = input(k, first, param, origin)
+                if mode == 2 && sym.argtype(id, param) == 3:
+                    if actual <= origin:
+                        seen = false
+                        break
+                    let cell = ir.arg(actual)
+                    if ir.op(actual) == ir.LOCAL && cell > 0:
+                        if !incoming(origin, cell, depth + 1, true):
+                            seen = false
+                            break
+                    else if ir.op(actual) != ir.REF || cell >= 0 ||
+                       private_buffer(origin, end(origin), cell, depth + 1, true) == 0:
+                        seen = false
+                        break
+                else if mode == 2:
+                    var parent = actual
+                    while parent > origin && ir.op(parent) == ir.FIELD &&
+                       ir.aux(parent) != 0 && !stack.targeted(parent):
+                        parent -= 1
+                    if parent <= origin || ir.op(parent) != ir.LOCAL ||
+                       !(replaced && prior_owner(origin, actual, k, depth)) &&
+                       !confined(origin, end(origin), ir.arg(parent), depth + 1):
+                        seen = false
+                        break
+                else if temporary && (actual <= origin || ir.op(actual) != ir.RECORD):
+                    // A named by-value argument can still be observed
+                    // by the caller. Only adopt an anonymous constructor.
+                    seen = false
+                    break
+                else if !fresh(origin, actual, depth + 1):
+                    seen = false
+                    break
+                seen = true
+        k += 1
+    checking[id] = 0u8
+    return seen
+
+// An early return does not reach the handoff. Every other edge in
+// this region stays inside it. No path may enter after the store or
+// jump back to repeat the handoff. Parameters are born at entry.
+func closed_initialization(head: Int, saved: Int, last: Int, limit: Int) -> Bool:
+    var i = head + 1
+    while i < limit:
+        let op = ir.op(i)
+        let inside = i > saved && i < last
+        if op >= ir.JUMP && op <= ir.TRUE:
+            let target = ir.arg(i)
+            if inside != (target > saved && target <= last):
+                return false
+        i += 1
+    return true
+
+// A local returned or moved into a constructor must have a single
+// producer and no other aliases. Direct indexing does not create one.
+func source(head: Int, i: Int, depth: Int) -> Bool
+uses io:
+    let offset = ir.arg(i)
+    var saved = head
+    let limit = end(head)
+    var checked = false
+    var k = head + 1
+    while k < limit:
+        if !checked && k <= i && (saved > head || offset > 0) && stack.leader(k):
+            if !closed_initialization(head, saved, i, limit):
+                return false
+            checked = true
+        if ir.op(k) == ir.LOCAL && k + 2 < limit && members.site(k + 2):
+            k += 4
+            continue
+        if ir.arg(k) == offset:
+            if ir.op(k) == ir.REF:
+                if k + 1 < limit && members.local_site(k + 1):
+                    k += 3
+                    continue
+                let call = placement.terminal(k, limit, stack.height(k) + 1)
+                if k >= i || call >= 0 || !loan(k, -call, depth):
+                    return false
+            if ir.op(k) == ir.SAVE:
+                if saved != head || k >= i || offset > 0 || stack.targeted(k):
+                    return false
+                saved = k
+            if ir.op(k) == ir.LOCAL && k != i:
+                let use = placement.terminal(k, limit, stack.height(k) + 1)
+                let ty = record_type(head, offset, saved)
+                if k > i || !projection(k, limit) && !independent(ty, k, limit) &&
+                   !projected_loan(k, limit, depth) && !assignment(head, k, limit, depth) &&
+                   (use == 0 || use < 0 && !loan(k, -use, depth)):
+                    return false
+        k += 1
+    if offset > 0:
+        return incoming(head, offset, depth, false)
+    return saved > head && fresh(head, saved - 1, depth + 1)
+
+// Several exits can transfer the same local. No exit can reach another
+// one. Require a single dominating allocation, with no other alias or
+// alternate definition, rather than treating the first return as a use
+// on a path to the last return.
+func returned_buffer(head: Int, slot: Int, depth: Int, wrapped: Bool) -> Bool
+uses io:
+    if depth > 24 || slot >= 0:
+        return false
+    let limit = end(head)
+    var saved = head
+    var last = head
+    var skipped = head
+    var i = head + 1
+    while i < limit:
+        let op = ir.op(i)
+        if op >= ir.JUMP && op <= ir.TRUE:
+            if saved == head && ir.arg(i) > skipped:
+                skipped = ir.arg(i)
+            if saved != head && ir.arg(i) <= saved:
+                return false
+        if op == ir.RET && saved != head:
+            let returned = ir.aux(i) - 1
+            if returned <= saved || returned >= i || returned != last:
+                return false
+        if op == ir.LOCAL && i + 2 < limit && members.site(i + 2):
+            i += 4
+            continue
+        if ir.arg(i) == slot:
+            if op == ir.SAVE:
+                if saved != head || i <= skipped || stack.targeted(i) ||
+                   !fresh(head, i - 1, depth + 1):
+                    return false
+                saved = i
+            else if op == ir.REF && i + 2 < limit && members.local_site(i + 1):
+                i += 3
+                continue
+            else if op == ir.INC || op == ir.REF:
+                return false
+            else if op == ir.LOCAL:
+                if saved == head:
+                    return false
+                if wrapped && passed(i, limit, depth + 1):
+                    i += 1
+                    continue
+                let at = placement.use(i, limit, stack.height(i) + 1)
+                if at == 0 || ir.op(at) == ir.RECORD:
+                    var value = i
+                    if wrapped:
+                        value += 1
+                        if value >= limit || ir.op(value) != ir.RECORD ||
+                           ir.aux(value) + 32 != sym.typ(ir.aux(head)) || stack.targeted(value):
+                            return false
+                    var exit = value + 1
+                    while exit < limit && ir.op(exit) != ir.RET && !stack.targeted(exit):
+                        if ir.op(exit) >= ir.JUMP && ir.op(exit) <= ir.TRUE:
+                            return false
+                        exit += 1
+                    if exit == limit || stack.targeted(exit) || ir.aux(exit) != value + 1:
+                        return false
+                    last = value
+        i += 1
+    return saved > head && last > saved
+
+// A path can hand back one consume parameter and retire all the others.
+// The flag store marks a real transfer. A load alone could be a loan.
+func slice_result(head: Int, ret: Int, depth: Int) -> Bool
+uses io:
+    let stop = ir.aux(ret)
+    if stop <= head || stop > ret || stack.targeted(stop):
+        return false
+    // A slot take clears the cell after loading it. The caller inherits
+    // the obligation even when the enclosing record is about to retire.
+    if stop >= head + 5 && ir.op(stop - 4) == ir.DEREF && ir.aux(stop - 4) == ir.HANDOFF &&
+       ir.op(stop - 3) == ir.LOCAL && ir.op(stop - 2) == ir.IMM && ir.arg(stop - 2) == 0 &&
+       ir.op(stop - 1) == ir.SETFIELD && ir.arg(stop - 1) == 0 && ir.aux(stop - 1) == 0:
+        return !stack.targeted(stop - 3) && !stack.targeted(stop - 2) && !stack.targeted(stop - 1)
+    if stop >= head + 5 && ir.op(stop - 4) == ir.LOCAL && ir.op(stop - 3) == ir.LOCAL &&
+       ir.aux(stop - 3) == ir.HANDOFF && ir.op(stop - 2) == ir.IMM && ir.arg(stop - 2) == 0 &&
+       ir.op(stop - 1) == ir.SETFIELD && ir.aux(stop - 1) == 0:
+        return !stack.targeted(stop - 3) && !stack.targeted(stop - 2) && !stack.targeted(stop - 1)
+    if stop >= head + 4 && ir.op(stop - 1) == ir.SAVE && ir.aux(stop - 1) == ir.DISARM &&
+       ir.op(stop - 2) == ir.IMM && ir.arg(stop - 2) == 0 && ir.op(stop - 3) == ir.LOCAL:
+        if stack.targeted(stop - 1) || stack.targeted(stop - 2):
+            return false
+        let slot = ir.arg(stop - 3)
+        if slot > 0:
+            return incoming(head, slot, depth, false)
+        return slot < 0
+    if sym.typ(ir.aux(head)) == 3:
+        return owned_text(stop - 1, depth)
+    if ir.op(stop - 1) == ir.LOCAL && returned_buffer(head, ir.arg(stop - 1), depth, false):
+        return true
+    return fresh(head, stop - 1, depth)
+
+func maker(id: Int, depth: Int) -> Bool
+uses io:
+    if depth > 32 || sym.borrowed_result(id) && sym.typ(id) != 3:
+        return false
+    if results[id] != 0:
+        return results[id] == 2u8
+    results[id] = 1u8
+    let head = sym.value(id)
+    if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
+        return false
+    var seen = false
+    var i = head + 1
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        if ir.op(i) == ir.RET:
+            if sym.typ(id) == 3 || sym.slice(sym.typ(id)):
+                if !slice_result(head, i, depth + 1):
+                    return false
+            else if sym.record(sym.typ(id)) && ir.aux(i) > head:
+                // A take can be followed by a complete walk of the
+                // consumed collection. Inspect the producer before it.
+                let stop = ir.aux(i)
+                if stop > i || stack.targeted(stop) || !fresh(head, stop - 1, depth + 1):
+                    return false
+            else if stack.targeted(i) || !fresh(head, i - 1, depth + 1):
+                return false
+            seen = true
+        i += 1
+    if seen:
+        results[id] = 2u8
+    return seen
+
+// A typed indirect call can use any address taken with this signature.
+// Establish ownership across all such targets, including forward calls.
+// An untyped address, external body or recursive proof is insufficient.
+func factory(i: Int, depth: Int) -> Bool
+uses io:
+    let id = ir.arg(i)
+    if ir.op(i) == ir.CALL:
+        return maker(id, depth)
+    if ir.op(i) != ir.DYNAMIC || id <= 0 || depth > 32 ||
+       sym.typ(id) != 3 && (!sym.slice(sym.typ(id)) || sym.borrowed_result(id)):
+        return false
+    if indirect[id] != 0:
+        return indirect[id] == 2u8
+    indirect[id] = 1u8
+    if owned_targets(id, 0, depth):
+        indirect[id] = 2u8
+        return true
+    return false
+
+func owned_targets(id: Int, column: Int, depth: Int) -> Bool
+uses io:
+    var seen = false
+    var at = 0
+    while at < ir.pc():
+        if ir.op(at) == ir.FUNCTION && sym.same_abi(id, ir.arg(at)):
+            if column == 0 && !maker(ir.arg(at), depth + 1) ||
+               column != 0 && !private_payload(ir.arg(at), column, depth + 1):
+                return false
+            seen = true
+        at += 1
+    return seen
+
+// A text window needs its own contiguous length prefix, even when the
+// source type promises only a borrow. An identity borrow does not allocate.
+func owned_text(i: Int, depth: Int) -> Bool
+uses io:
+    if ir.op(i) == ir.POP && ir.aux(i) == ir.HANDOFF:
+        return members.text(i)
+    if ir.op(i) == ir.TEXT_WINDOW:
+        return true
+    if ir.op(i) == ir.STRING_COPY:
+        return ir.arg(i) == 3 || ir.arg(i) == 14 || strings.concat(i)
+    return ir.op(i) == ir.CALL && sym.typ(ir.arg(i)) == 3 && maker(ir.arg(i), depth)
+
+// A byte view needs a length prefix on this target. When its only use is
+// an immediate deep copy, give that copy the fresh storage directly.
+func copy_view(head: Int, limit: Int, i: Int) -> Int:
+    if i + 3 >= limit || ir.op(i + 1) != ir.SAVE || ir.arg(i + 1) >= 0 ||
+       ir.op(i + 2) != ir.LOCAL || ir.arg(i + 2) != ir.arg(i + 1) ||
+       ir.op(i + 3) != ir.STRING_COPY || ir.arg(i + 3) != 3 || ir.aux(i + 3) != 0 ||
+       stack.targeted(i + 1) || stack.targeted(i + 2) || stack.targeted(i + 3):
+        return i
+    let temp = ir.arg(i + 1)
+    var p = head + 1
+    while p < limit:
+        if (p < i || p > i + 3) && ir.arg(p) == temp &&
+           (ir.op(p) == ir.LOCAL || ir.op(p) == ir.SAVE || ir.op(p) == ir.REF):
+            return i
+        p += 1
+    stack.remove(i, i + 3)
+    return ir.patch(i + 3, 14)
+
+func operands(head: Int, i: Int) -> Int
+uses io:
+    let base = stack.height(i) - 2
+    var mask = 0
+    if owned_text(input(i, base, 0, head), 0):
+        mask = 1
+    if owned_text(input(i, base, 1, head), 0):
+        mask = mask | 2
+    return ir.detail(i, mask)
+
+// Only a compiler-generated try edge can forward an outcome payload.
+// Match the saved result and both projections; do not infer freshness
+// from a field of an ordinary record. Check every typed indirect target.
+func propagated(head: Int, field: Int, depth: Int) -> Bool
+uses io:
+    var call = field - 7
+    var column = 2
+    if field > head + 2 && ir.op(field - 2) == ir.RET:
+        column = 1
+        call = before_try(head, field - 1)
+    if call <= head || ir.op(call) != ir.CALL && ir.op(call) != ir.DYNAMIC ||
+       ir.op(call + 1) != ir.SAVE:
+        return false
+    let slot = ir.arg(call + 1)
+    if ir.op(call + 2) != ir.LOCAL || ir.arg(call + 2) != slot || ir.op(call + 3) != ir.TAG:
+        return false
+    if ir.op(call + 4) != ir.TRUE || ir.op(call + 5) != ir.UNWIND:
+        return false
+    if ir.op(field - 1) != ir.LOCAL || ir.arg(field - 1) != slot || stack.targeted(field):
+        return false
+    let id = ir.arg(call)
+    let ty = sym.typ(id)
+    if !sym.record(ty) || sym.kind(ty - 32) != sym.OUTCOME:
+        return false
+    return ir.arg(field) == sym.offset(ty - 32, column) && payload(call, column, depth + 1)
+
+func payload(call: Int, column: Int, depth: Int) -> Bool
+uses io:
+    let id = ir.arg(call)
+    if id <= 0 || depth > 32:
+        return false
+    if ir.op(call) == ir.CALL:
+        return private_payload(id, column, depth)
+    return ir.op(call) == ir.DYNAMIC && owned_targets(id, column, depth)
+
+func private_payload(id: Int, column: Int, depth: Int) -> Bool
+uses io:
+    if depth > 32 || column == 1 && sym.borrowed_result(id):
+        return false
+    let key = id * 2 + column - 1
+    if payloads[key] != 0:
+        return payloads[key] == 2u8
+    payloads[key] = 1u8
+    let ty = sym.typ(id)
+    if !sym.record(ty) || sym.kind(ty - 32) != sym.OUTCOME:
+        return false
+    let item = sym.argtype(ty - 32, column)
+    if item != 3 && !sym.slice(item) && !sym.record(item) && !sym.callable(item):
+        return false
+    let head = sym.value(id)
+    if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
+        return false
+    var seen = false
+    var i = head + 1
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        if ir.op(i) == ir.RET:
+            let stop = ir.aux(i)
+            if stop <= head || stop > i || stack.targeted(stop):
+                return false
+            let record = previous(stop - 1, head)
+            if ir.op(record) != ir.RECORD || ir.aux(record) != ty - 32:
+                return false
+            let value = input(record, stack.height(record) - 3, column, head)
+            if !zero_value(value, item):
+                if !fresh(head, value, depth + 1):
+                    return false
+                seen = true
+        i += 1
+    if seen:
+        payloads[key] = 2u8
+    return seen
+
+// outcome.zero encodes an inactive inline record as a reference into
+// a newly cleared frame buffer, not as a scalar null descriptor.
+func zero_value(i: Int, ty: Int) -> Bool
+uses io:
+    if ir.op(i) == ir.IMM:
+        return ir.arg(i) == 0
+    return i >= 2 && sym.record(ty) && ir.op(i) == ir.REF && ir.op(i - 1) == ir.POP &&
+        ir.op(i - 2) == ir.BUFFER && ir.arg(i - 2) + 16 == ir.arg(i) &&
+        ir.aux(i - 2) == 8 * sym.returned(ty) && !stack.targeted(i - 1) && !stack.targeted(i)
+
+func stored_at(head: Int, i: Int, slot: Int) -> Int:
+    var saved = i - 3
+    while saved > head && !(ir.op(saved) == ir.SAVE && ir.arg(saved) == slot):
+        saved -= 1
+    return saved
+
+// A mutable field and the original cell may be detached independently.
+// Retain the field's copy once if both cells have proven cleanup. Keep
+// markers stack neutral until every mutator has inspected its callers.
+func canonical_cell(head: Int, i: Int) -> Int
+uses io:
+    let action = ir.arg(i) & ~members.OMIT
+    if action != members.LEAVE && action != members.DROP || ir.op(i - 1) != ir.FIELD ||
+       ir.op(i - 2) != ir.LOCAL:
+        return i
+    let origin = stored_at(head, i, ir.arg(i - 2)) - 2
+    if origin <= head || ir.op(origin) != ir.RECORD || ir.op(origin + 1) != ir.COPY:
+        return i
+    let shape = ir.aux(origin)
+    let base = stack.height(origin) - sym.size(shape)
+    var index = 0
+    while index < sym.size(shape):
+        if sym.offset(shape, index) == ir.arg(i - 1) && sym.slice(sym.argtype(shape, index)):
+            let from = input(origin, base, index, head)
+            if from <= head || ir.op(from) != ir.LOCAL || ir.arg(from) >= 0:
+                return i
+            let key = 131072 + ir.arg(from) / 8
+            if epochs[key] != epoch || allowed[key] != SHARED as u8:
+                return i
+            let owner = 131072 + ir.arg(i - 2) / 8
+            if allowed[owner] == 1u8 && epochs[owner] == epoch && ir.share_site(from + 1):
+                ir.patch(from + 1, ir.RETAIN)
+                return i
+            if action == members.LEAVE:
+                return ir.patch(i, members.LEAVE | members.OMIT)
+            ir.reference(i - 2, ir.arg(from))
+            ir.erase(i - 1)
+            return ir.patch(i, ir.RETIRE)
+        index += 1
+    return i
+
+func caught(head: Int, limit: Int, i: Int) -> Bool
+uses io:
+    let slot = ir.arg(i - 2)
+    if !placement.observed(head, limit, slot, 0):
+        return false
+    let saved = stored_at(head, i, slot)
+    let call = saved - 7
+    if call <= head || ir.op(call + 1) != ir.SAVE ||
+       ir.op(saved - 1) != ir.FIELD || ir.op(saved - 2) != ir.LOCAL ||
+       ir.arg(saved - 2) != ir.arg(call + 1) || ir.op(call + 4) != ir.TRUE:
+        return false
+    return payload(call, 2, 0) &&
+        ir.arg(saved - 1) == sym.offset(sym.typ(ir.arg(call)) - 32, 2)
+
+// Converting a moved value to an optional puts the payload in a
+// temporary before constructing the record. The transfer disarms its
+// original binding, not that temporary. Match both cells and the guard
+// so a borrowed or unrelated value cannot confer ownership.
+func wrapped_move(head: Int, disarm: Int) -> Bool
+uses io:
+    let record = disarm - 2
+    if record <= head + 4 || ir.op(record) != ir.RECORD ||
+       !variants.optional(ir.aux(record) + 32) || ir.op(record - 1) != ir.LOCAL ||
+       ir.op(record - 2) != ir.IMM || ir.arg(record - 2) != 1 ||
+       ir.op(record - 3) != ir.SAVE || ir.arg(record - 3) != ir.arg(record - 1) ||
+       ir.op(record - 4) != ir.LOCAL || ir.arg(record - 4) >= 0:
+        return false
+    var i = record - 3
+    while i <= disarm:
+        if stack.targeted(i):
+            return false
+        i += 1
+    let slot = ir.arg(record - 4)
+    let saved = stored_at(head, record - 4, slot)
+    return saved > head && saved + 2 < record - 4 && ir.op(saved + 1) == ir.IMM &&
+        ir.arg(saved + 1) == 1 && ir.op(saved + 2) == ir.SAVE &&
+        ir.arg(saved + 2) == ir.arg(disarm) && !stack.targeted(saved + 1) &&
+        !stack.targeted(saved + 2)
+
+func fresh(head: Int, last: Int, depth: Int) -> Bool
+uses io:
+    if depth > 32:
+        return false
+    let i = previous(last, head)
+    if i <= head:
+        return false
+    let op = ir.op(i)
+    if op == ir.NEW || op == ir.SLICE_COPY || members.literal(i) || op == ir.TEXT_WINDOW ||
+       op == ir.STRING_COPY && owned_text(i, depth):
+        return true
+    if op == ir.ENCLOSE && ir.aux(i) == 2:
+        return true
+    if op == ir.POP && ir.aux(i) == ir.HANDOFF:
+        return !stack.targeted(i)
+    if op == ir.SAVE && ir.aux(i) == ir.HANDOFF && i > head + 2 &&
+       ir.op(i - 1) == ir.IMM && ir.arg(i - 1) == 0 && ir.op(i - 2) == ir.LOCAL &&
+       ir.arg(i) < 0 && ir.arg(i) == ir.arg(i - 2) &&
+       !stack.targeted(i - 1) && !stack.targeted(i):
+        return private_buffer(head, end(head), ir.arg(i), depth + 1, false) == 1
+    // A zero written to an ownership guard transfers the value beneath
+    // it. Do not confuse an arbitrary flag update with this handoff.
+    if op == ir.SAVE && ir.aux(i) == ir.DISARM && ir.op(i - 1) == ir.IMM &&
+       ir.arg(i - 1) == 0 && wrapped_move(head, i):
+        return true
+    if op == ir.SAVE && ir.aux(i) == ir.DISARM && i > head + 2 &&
+       ir.op(i - 1) == ir.IMM && ir.arg(i - 1) == 0 && ir.op(i - 2) == ir.LOCAL &&
+       !stack.targeted(i - 1) && !stack.targeted(i):
+        let owner = ir.arg(i - 2)
+        return owner < 0 || owner > 0 && incoming(head, owner, depth, false)
+    if op == ir.COPY && !stack.targeted(i):
+        return fresh(head, i - 1, depth + 1)
+    if op == ir.LOCAL:
+        if i + 1 < ir.pc() && ir.op(i + 1) == ir.RECORD &&
+           returned_buffer(head, ir.arg(i), depth, true):
+            return true
+        return source(head, i, depth)
+    if op == ir.CALL || op == ir.DYNAMIC:
+        return factory(i, depth + 1)
+    if op == ir.FIELD:
+        return propagated(head, i, depth)
+    if op != ir.RECORD:
+        return false
+    let id = ir.aux(i)
+    let base = stack.height(i) - sym.size(id)
+    var field = 0
+    while field < sym.size(id):
+        let item = sym.argtype(id, field)
+        // Without any closure construction function references are pure
+        // code addresses. They cannot own or retain another field.
+        if (captures || !sym.callable(item)) && members.leaves(item, 0) > 0:
+            let from = input(i, base, field, head)
+            // Absent and inactive columns are zero. They do not carry a
+            // release obligation and retire() skips the empty cell.
+            let empty = zero_value(from, sym.argtype(id, field))
+            if !empty && !fresh(head, from, depth + 1):
+                return false
+        field += 1
+    return true
+
+func assignment(head: Int, i: Int, limit: Int, depth: Int) -> Bool
+uses io:
+    if depth > 32:
+        return false
+    let base = stack.height(i) + 1
+    var k = i + 1
+    while k < limit && !stack.targeted(k) && stack.height(k) >= base:
+        // On a try RHS the error arm unwinds the destination and
+        // returns. Only the success projection can reach the store.
+        if ir.op(k) == ir.TRUE && k + 1 < limit && ir.op(k + 1) == ir.UNWIND:
+            let resume = ir.arg(k)
+            if resume <= k + 2 || resume + 1 >= limit || ir.op(resume - 1) != ir.RET ||
+               ir.op(resume) != ir.LOCAL || ir.op(resume + 1) != ir.FIELD ||
+               stack.height(resume) != base || !propagated(head, resume + 1, depth):
+                return false
+            k = resume + 2
+            continue
+        if ir.op(k) == ir.SETFIELD && stack.height(k) == base + 1:
+            // The overwrite sites follow evaluation of the entire RHS.
+            return k >= i + 5 && members.site(k - 2) &&
+                (ir.arg(k - 2) & ~members.OMIT) == members.REPLACE &&
+                ir.arg(k - 4) == ir.arg(i) &&
+                (ir.share_site(k - 5) && ir.arg(k - 5) == ir.RETAIN ||
+                 fresh(head, k - 1, depth + 1))
+        if ir.op(k) == ir.FIELD && stack.height(k) == base:
+            return false
+        if ir.op(k) != ir.IMM && ir.op(k) != ir.LOCAL && ir.op(k) != ir.REF &&
+           ir.op(k) != ir.TEXT && ir.op(k) != ir.WIDE && stack.height(k) <= base:
+            return false
+        k += 1
+    return false
+
+// Follow an inout call only when its operand is the whole local record.
+// A scalar projection, an address escape or a callback has no such proof.
+func passed(i: Int, limit: Int, depth: Int) -> Bool
+uses io:
+    if depth > 32:
+        return false
+    let base = stack.height(i + 1)
+    let k = -placement.terminal(i, limit, base)
+    if k <= i || ir.op(k) != ir.CALL:
+        return false
+    let id = ir.arg(k)
+    let param = base - 1 + ir.aux(k) - stack.height(k)
+    if param < 0 || param >= sym.size(id) || !sym.record(sym.argtype(id, param)) ||
+       ir.aux(k) != sym.parameter_base(id) - 1:
+        return false
+    if read_call(i, k) || placement.temporary_loan(i, k) || placement.borrowed(i, k, depth):
+        return true
+    if sym.mode(id, param) == 1 && !sym.asynchronous(id) &&
+       members.leaves(sym.typ(id), 0) > 0 && maker(id, depth + 1):
+        return true
+    if sym.mode(id, param) != 2:
+        return false
+    let key = sym.key(id, param)
+    if forwarding[key] != 0:
+        return forwarding[key] == 2u8
+    forwarding[key] = 1u8
+    let head = sym.value(id)
+    if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
+        return false
+    let slot = (sym.parameter_base(id) - param) * 8
+    if !uses_only(head, end(head), slot, depth + 1):
+        return false
+    forwarding[key] = 2u8
+    return true
+
+// Every owning field must either be freshly created or come from a
+// known local with independent, proven retirement. An unknown projection,
+// borrowed parameter or unobserved escape rejects the whole construction.
+func record_birth(head: Int, limit: Int, saved: Int, depth: Int) -> Bool
+uses io:
+    if depth > 24:
+        return false
+    if ir.op(saved - 1) == ir.LOCAL && ir.aux(saved - 1) == ir.COPIED_MAIL:
+        return !stack.targeted(saved)
+    if fresh(head, saved - 1, depth):
+        return true
+    let at = saved - 2
+    if at <= head || ir.op(at) != ir.RECORD || ir.op(at + 1) != ir.COPY ||
+       stack.targeted(at + 1) || stack.targeted(saved):
+        return false
+    let shape = ir.aux(at)
+    let base = stack.height(at) - sym.size(shape)
+    var field = 0
+    while field < sym.size(shape):
+        let ty = sym.argtype(shape, field)
+        if members.leaves(ty, 0) > 0:
+            let from = input(at, base, field, head)
+            if from <= head:
+                return false
+            if ir.op(from) == ir.LOCAL:
+                if !sym.slice(ty) || !ir.share_site(from + 1) || ir.arg(from) >= 0 ||
+                   private_buffer(head, limit, ir.arg(from), depth + 1, false) != SHARED:
+                    return false
+            else if !fresh(head, from, depth + 1):
+                return false
+        field += 1
+    return true
+
+func uses_only(head: Int, limit: Int, offset: Int, depth: Int) -> Bool
+uses io:
+    return record_uses(head, limit, offset, depth, 0)
+
+// A plain field snapshot can survive detaching its source. Prove that
+// every use of the copy is local before allowing the source to retire.
+func snapshot(head: Int, limit: Int, i: Int, depth: Int) -> Bool:
+    if i + 3 >= limit || ir.arg(i) >= 0 || ir.op(i + 1) != ir.FIELD ||
+       !ir.share_site(i + 2) || ir.op(i + 3) != ir.SAVE || stack.targeted(i + 1) ||
+       stack.targeted(i + 2) || stack.targeted(i + 3):
+        return false
+    return placement.observed(head, limit, ir.arg(i + 3), depth + 1)
+
+// A numeric field of an owning aggregate carries no descriptor. Resolve
+// its logical offset within the exact type, including nested records.
+func part(ty: Int, word: Int) -> Int
+uses io:
+    if !sym.record(ty) || sym.fixed(ty) || sym.overlay(ty - 32):
+        return -1
+    var n = 0
+    var offset = 0
+    while n < sym.size(ty - 32):
+        let field = sym.argtype(ty - 32, n)
+        if offset == word:
+            return field
+        if sym.record(field):
+            let width = sym.returned(field)
+            if offset < word && word < offset + width:
+                return part(field, word - offset)
+            offset += width
+        else:
+            offset += 1
+        n += 1
+    return -1
+
+func independent(ty: Int, i: Int, limit: Int) -> Bool
+uses io:
+    if ty < 32 || i + 1 >= limit:
+        return false
+    var at = i + 1
+    var field = ty
+    while at < limit && ir.op(at) == ir.FIELD && !stack.targeted(at):
+        field = part(field, ir.arg(at))
+        if field == -1:
+            return false
+        if views.plain_result(field) || !captures && sym.callable(field):
+            return ir.aux(at) == 0 || sym.record(field)
+        if ir.aux(at) == 0:
+            return false
+        at += 1
+    // A scalar field assignment consumes the destination itself. Stop
+    // if any earlier op consumes it or a join supplies a different one.
+    let base = stack.height(i) + 1
+    while at < limit && !stack.targeted(at) && stack.height(at) >= base:
+        let op = ir.op(at)
+        if op == ir.SETFIELD && stack.height(at) == base + 1:
+            let target = part(field, ir.arg(at))
+            return target != -1 && views.plain_result(target)
+        if op == ir.IMM || op == ir.WIDE || op == ir.LOCAL || op == ir.REF:
+            at += 1
+            continue
+        if stack.height(at) == base || op == ir.CALL &&
+           stack.height(at) - ir.aux(at) < base || op == ir.DYNAMIC:
+            return false
+        if op != ir.FIELD && op != ir.CAST && op != ir.NEG && op != ir.BINARY && op != ir.CALL &&
+           op != ir.LENGTH && op != ir.DEREF:
+            return false
+        if op == ir.BINARY && stack.height(at) < base + 2:
+            return false
+        at += 1
+    return false
+
+func record_type(head: Int, offset: Int, saved: Int) -> Int:
+    if offset > 0:
+        let id = ir.aux(head)
+        let param = sym.parameter_base(id) - offset / 8
+        if param >= 0 && param < sym.size(id):
+            return sym.argtype(id, param)
+    if saved > head + 1:
+        var producer = saved - 1
+        if ir.op(producer) == ir.COPY:
+            producer -= 1
+        if ir.op(producer) == ir.CALL:
+            return sym.typ(ir.arg(producer))
+        if ir.op(producer) == ir.RECORD:
+            return ir.aux(producer) + 32
+    return 0
+
+func record_uses(head: Int, limit: Int, offset: Int, depth: Int, birth: Int) -> Bool
+uses io:
+    if depth > 32:
+        return false
+    var initialized = offset > 0
+    var ty = record_type(head, offset, head)
+    var i = head + 1
+    while i < limit:
+        let op = ir.op(i)
+        if op == ir.LOCAL && i + 2 < limit && members.site(i + 2):
+            i += 4
+            continue
+        if ir.arg(i) == offset:
+            if op == ir.REF:
+                return false
+            if op == ir.SAVE:
+                if initialized || stack.targeted(i) || i != birth &&
+                   !record_birth(head, limit, i, depth):
+                    return false
+                initialized = true
+                ty = record_type(head, offset, i)
+            if op == ir.LOCAL && (!initialized || !independent(ty, i, limit) &&
+               !projection(i, limit) &&
+               !snapshot(head, limit, i, depth) && !projected_loan(i, limit, depth) &&
+               !assignment(head, i, limit, depth) &&
+               !passed(i, limit, depth)):
+                return false
+        i += 1
+    return initialized
+
+// Prove the inverse edge as well. Every call of a mutator must supply a
+// private, non-aliased binding. Reject recursion and unknown callers.
+func confined(head: Int, limit: Int, offset: Int, depth: Int) -> Bool
+uses io:
+    if offset > 0 && placement.overwritten(head, offset):
+        return incoming(head, offset, depth, true)
+    if offset < 0 && placement.observed(head, limit, offset, depth):
+        var i = head + 1
+        while i < limit:
+            if ir.op(i) == ir.SAVE && ir.arg(i) == offset:
+                return record_birth(head, limit, i, depth)
+            i += 1
+    return uses_only(head, limit, offset, depth) &&
+        (offset < 0 || incoming(head, offset, depth, true))
+
+// A final whole-record move passes the replacement to its new owner.
+// Retire only the values overwritten before that move. source proves
+// exclusive initialization, a straight-line transfer and no later uses.
+func moved_record(head: Int, limit: Int, offset: Int) -> Bool
+uses io:
+    if offset >= 0:
+        return false
+    var i = head + 1
+    while i + 2 < limit:
+        if ir.op(i) == ir.LOCAL && ir.arg(i) == offset && ir.op(i + 1) == ir.COPY &&
+           ir.op(i + 2) == ir.SAVE && ir.arg(i + 2) < 0 && !stack.targeted(i + 1) &&
+           !stack.targeted(i + 2):
+            return source(head, i, 0)
+        i += 1
+    return false
+
+// A sum can mix an owned operand and a borrowed one. For a read-only
+// binding, an independently proved pending operand still needs retirement
+// after a successful construction. The unwind already owns the other path.
+func pending_field(head: Int, limit: Int, offset: Int, site: Int) -> Bool
+uses io:
+    if offset >= 0 || !placement.observed(head, limit, offset, 0):
+        return false
+    let record = stored_at(head, site, offset) - 2
+    if record <= head || ir.op(record) != ir.RECORD || ir.op(record + 1) != ir.COPY ||
+       stack.targeted(record + 1):
+        return false
+    let id = ir.aux(record)
+    let base = stack.height(record) - sym.size(id)
+    var field = 0
+    while field < sym.size(id):
+        let ty = sym.argtype(id, field)
+        let relative = ir.arg(site - 1) - sym.offset(id, field)
+        if (ty == 3 || sym.slice(ty)) && relative == 0 ||
+           sym.record(ty) && relative >= 0 && relative < sym.returned(ty):
+            let from = input(record, base, field, head)
+            return from > head + 2 && ir.op(from) == ir.LOCAL && ir.aux(from) == ir.PENDING &&
+                ir.op(from - 1) == ir.SAVE && ir.arg(from) == ir.arg(from - 1) &&
+                !stack.targeted(from) && !stack.targeted(from - 1) && fresh(head, from - 2, 0)
+        field += 1
+    return false
+
+// The initial owner can be unwound before the load that transfers it
+// on another arm. Require a return-only cleanup sequence and an intact
+// descriptor at that point. A back edge may not re-enter the prefix.
+func early_exit(head: Int, limit: Int, offset: Int, site: Int) -> Bool
+uses io:
+    var after = site + 2
+    while after < limit && ir.op(after) != ir.RET:
+        if after + 2 < limit && ir.op(after) == ir.REF && members.local_site(after + 1):
+            after += 3
+        else if after + 3 < limit && ir.op(after) == ir.LOCAL && members.site(after + 2):
+            after += 4
+        else:
+            return false
+    if after >= limit:
+        return false
+    var stop = site - 2
+    if members.local_site(site):
+        stop += 1
+    var saved = head
+    var i = head + 1
+    while i < limit:
+        let op = ir.op(i)
+        if i > after && op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) < after:
+            return false
+        if i < stop && ir.arg(i) == offset:
+            if op == ir.SAVE:
+                if offset > 0 || saved != head || stack.targeted(i):
+                    return false
+                saved = i
+            else if op == ir.REF && members.local_site(i + 1):
+                i += 3
+                continue
+            else if op == ir.LOCAL && members.site(i + 2):
+                i += 4
+                continue
+            else if op == ir.LOCAL || op == ir.REF || op == ir.INC:
+                return false
+        i += 1
+    if offset > 0:
+        return incoming(head, offset, 0, false)
+    if saved <= head:
+        return false
+    i = head + 1
+    while i < saved:
+        if ir.op(i) >= ir.JUMP && ir.op(i) <= ir.TRUE &&
+           ir.arg(i) > saved && ir.arg(i) <= stop:
+            return false
+        i += 1
+    return fresh(head, saved - 1, 0)
+
+// A non-borrowed String result can still be an image literal. Create a
+// private owner only if every return is static. Mixed provenance needs a
+// stronger proof; silently adopting it would free immutable program data.
+func static_result(id: Int) -> Bool:
+    let head = sym.value(id)
+    if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
+        return false
+    var i = head + 1
+    var seen = false
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        if ir.op(i) == ir.RET:
+            let stop = ir.aux(i)
+            if stop <= head || stop > i || stack.targeted(stop) || ir.op(stop - 1) != ir.TEXT:
+                return false
+            seen = true
+        i += 1
+    return seen
+
+pub func plan() -> Int
+uses io:
+    var pc = 0
+    while pc < ir.pc():
+        if ir.op(pc) == ir.ENCLOSE:
+            captures = true
+            break
+        pc += 1
+    if roots.needs_proof():
+        var site0 = 0
+        while site0 < ir.pc():
+            if ir.op(site0) == ir.STRING_COPY && ir.arg(site0) == 3 && ir.aux(site0) < 0:
+                let producer = -ir.aux(site0)
+                if maker(producer, 0):
+                    stack.remove(site0, site0 + 1)
+                else if static_result(producer):
+                    ir.detail(site0, 0)
+                else:
+                    let owner = roots.proof(producer)
+                    return lex.ownership(owner, "global String ownership not proved")
+            site0 += 1
+        roots.checked()
+    if !members.requested():
+        return 0
+    installations()
+    // A window can be confined even if a borrower returns an aggregate.
+    // Publish a result proof only for direct calls whose every exit has
+    // independently owned leaves. Then place the remaining descriptors.
+    var scan = 0
+    var pending = false
+    var learned = false
+    while scan < ir.pc():
+        if ir.op(scan) == ir.ENTER:
+            pending = false
+        if ir.op(scan) == ir.WINDOW && !ir.local_view(scan):
+            pending = true
+        if pending && ir.op(scan) == ir.CALL:
+            let id = ir.arg(scan)
+            let ty = sym.typ(id)
+            if sym.record(ty) && members.leaves(ty, 0) > 0 && maker(id, 0):
+                placement.owned_result(id)
+                learned = true
+        scan += 1
+    if learned:
+        placement.descriptors()
+    var head = 0
+    while head < ir.pc():
+        let limit = end(head)
+        epoch += 1
+        var aliases = false
+        var i = head + 1
+        while i < limit:
+            if strings.concat(i):
+                operands(head, i)
+            else if ir.op(i) == ir.STRING_COPY && ir.arg(i) == 14:
+                copy_view(head, limit, i)
+            else if ir.op(i) == ir.COLLECTION && ir.arg(i) == members.TEXT_REPLACE:
+                if !incoming(head, ir.arg(i - 1), 0, true):
+                    ir.patch(i, members.TEXT_REPLACE | members.OMIT)
+            else if ir.op(i) == ir.COLLECTION && ir.arg(i) == members.RESULT:
+                if i < head + 6 || !factory(i - 5, 0):
+                    stack.remove(i - 1, i + 2)
+                else:
+                    ir.patch(i, members.LEAVE)
+            else if members.site(i) &&
+               (ir.arg(i) == members.ERROR || ir.arg(i) == members.CALLBACK_ERROR):
+                let call = stored_at(head, i, ir.arg(i - 2)) - 1
+                if call <= head || !payload(call, 2, 0):
+                    ir.patch(i, ir.arg(i) | members.OMIT)
+            else if members.site(i) && ir.arg(i) == members.CAUGHT:
+                if !caught(head, limit, i):
+                    ir.patch(i, members.CAUGHT | members.OMIT)
+            else if members.site(i) && ir.arg(i) == members.SENT:
+                let saved = stored_at(head, i, ir.arg(i - 2))
+                if saved <= head || stack.targeted(saved) || !fresh(head, saved - 1, 0):
+                    ir.patch(i, members.SENT | members.OMIT)
+            else if members.site(i) || members.local_site(i):
+                var offset = ir.arg(i - 2)
+                if members.local_site(i):
+                    offset = ir.arg(i - 1)
+                let key = 131072 + offset / 8
+                if epochs[key] != epoch:
+                    epochs[key] = epoch
+                    allowed[key] = 0u8
+                    if members.local_site(i):
+                        if offset < 0 || incoming(head, offset, 0, false):
+                            allowed[key] = private_buffer(head, limit, offset, 0, false) as u8
+                        if allowed[key] == SHARED as u8:
+                            aliases = true
+                    else if confined(head, limit, offset, 0):
+                        allowed[key] = 1u8
+                    else if moved_record(head, limit, offset):
+                        allowed[key] = 2u8
+                let unwind = allowed[key] == 0 && (members.local_site(i) ||
+                    ir.arg(i) == members.LEAVE) && early_exit(head, limit, offset, i)
+                let field = allowed[key] == 0 && ir.arg(i) == members.LEAVE &&
+                    pending_field(head, limit, offset, i)
+                // The island, not the local, owns storage before the
+                // unconditional transition to the first heap allocation.
+                var external = false
+                if members.local_site(i) && allowed[key] == ADOPTED as u8:
+                    let prior = stored_at(head, i + 1, offset)
+                    external = prior > head && ir.op(prior - 1) == ir.ISLAND_TAKE
+                if external || allowed[key] == 0 && !unwind && !field || allowed[key] == 2u8 &&
+                   ir.arg(i) != members.REPLACE:
+                    ir.patch(i, ir.arg(i) | members.OMIT)
+                else if allowed[key] == PRIVATE as u8 && members.local_site(i):
+                    ir.patch(i, ir.PRIVATE_RELEASE)
+                else if allowed[key] == MUTABLE_TEXT as u8 && members.local_site(i):
+                    ir.patch(i, ir.RETIRE_TEXT)
+            i += 1
+        if aliases:
+            var at = head + 1
+            while at < limit:
+                if members.site(at):
+                    canonical_cell(head, at)
+                at += 1
+        // A projection uses the same retain operation as a field made
+        // from a local. Its source must have an independent cleanup.
+        i = head + 1
+        while i + 3 < limit:
+            if ir.op(i) == ir.LOCAL && ir.share_site(i + 2) && snapshot(head, limit, i, 0):
+                let record_key = 131072 + ir.arg(i) / 8
+                if epochs[record_key] == epoch && allowed[record_key] == 1u8:
+                    let slot = ir.arg(i + 3)
+                    var k = i + 4
+                    while k + 2 < limit:
+                        if ir.op(k) == ir.REF && ir.arg(k) == slot && members.local_site(k + 1):
+                            ir.patch(i + 2, ir.RETAIN)
+                            ir.patch(k + 1, members.LOCAL_SLICE)
+                        k += 1
+            i += 1
+        head = limit
+    var pos = 0
+    while pos < ir.pc():
+        if ir.share_site(pos) && ir.arg(pos) == ir.RETAIN:
+            ir.retain(pos)
+        else if members.local_site(pos) || ir.op(pos) == ir.COLLECTION &&
+           ir.arg(pos) & ~members.OMIT == members.TEXT_REPLACE:
+            if ir.arg(pos) & members.OMIT != 0:
+                stack.remove(pos - 1, pos + 2)
+            else if ir.arg(pos) == members.TEXT_REPLACE:
+                ir.patch(pos, ir.RETIRE_TEXT)
+            else if ir.arg(pos) != ir.PRIVATE_RELEASE:
+                ir.patch(pos, members.LEAVE)
+        else if members.site(pos):
+            if ir.arg(pos) & members.OMIT != 0:
+                stack.remove(pos - 2, pos + 2)
+            else if ir.arg(pos) == members.CALLBACK_ERROR:
+                ir.patch(pos, members.ENVIRONMENT)
+            else:
+                ir.patch(pos, members.LEAVE)
+        pos += 1
+    return epoch

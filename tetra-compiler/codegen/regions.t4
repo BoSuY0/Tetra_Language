@@ -1,0 +1,201 @@
+// Linux x64. An island is a frame-local [base, capacity, cursor, pages] header.
+// Views made through borrowed handles can outlive the callee. Only those views
+// need descriptor storage in the island. Their pages never reduce user capacity.
+module codegen.regions
+
+import codegen.island_faults as faults
+import codegen.linux_call as linux_call
+import codegen.owner as owner
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import runtime.host as host
+
+func guard(cc: Int, fail: Int) -> Int:
+    bin.pair(0xf, cc)
+    return links.relative(fail)
+
+func branch(cc: Int) -> Int:
+    bin.pair(0xf, cc)
+    return bin.word(0)
+
+func bind(pc: Int) -> Int:
+    return bin.patch(pc, bin.pos() - pc - 4)
+
+// mmap and munmap require a positive length, even for an empty owner.
+// CMP sets carry only for zero, then ADC adds it to the physical size.
+func physical_size() -> Int:
+    bin.triple(0x83, 0xfe, 1)
+    return bin.triple(0x83, 0xd6, 0)
+
+func begin(offset: Int, scoped: Bool) -> Int:
+    if scoped:
+        bin.byte0(0x5a)
+        bin.triple(0x48, 0x8b, 0x72)
+        bin.byte0(0xf8)
+        bin.triple(0x48, 0x8b, 2)
+    else:
+        bin.triple(0x5e, 0x48, 0x81)
+        bin.byte0(0xfe)
+        bin.word(ir.ISLAND_CAPACITY)
+        guard(0x87, faults.invalid_new())
+        bin.byte0(0x56)
+        physical_size()
+        owner.mapping()
+        bin.byte0(0x5e)
+        bin.triple(0x48, 0x85, 0xc0)
+        guard(0x8e, faults.exhausted())
+    bin.triple(0x48, 0x8d, 0x95)
+    bin.word(offset)
+    bin.triple(0x48, 0x89, 2)
+    bin.triple(0x48, 0x89, 0x72)
+    bin.byte0(8)
+    bin.pair(0x31, 0xc0)
+    bin.triple(0x48, 0x89, 0x42)
+    bin.byte0(16)
+    bin.triple(0x48, 0x89, 0x42)
+    return bin.pair(24, 0x52)
+
+// Allocate one stable 16-byte descriptor in rdi. Keep rsi (length),
+// rax (data) and rdx (header) intact across the slow path.
+func descriptor(fail: Int) -> Int:
+    bin.triple(0x48, 0x8b, 0x7a)
+    bin.byte0(24)
+    bin.triple(0x48, 0x85, 0xff)
+    let first = branch(0x84)
+    bin.triple(0x48, 0x81, 0x7f)
+    bin.byte0(8)
+    bin.word(4096)
+    let space = branch(0x82)
+    bind(first)
+    bin.triple(0x52, 0x56, 0x50)
+    bin.byte0(0xbe)
+    bin.word(4096)
+    owner.mapping()
+    bin.triple(0x48, 0x85, 0xc0)
+    guard(0x8e, fail)
+    bin.triple(0x48, 0x89, 0xc7)
+    bin.triple(0x58, 0x5e, 0x5a)
+    bin.triple(0x48, 0x8b, 0x4a)
+    bin.byte0(24)
+    bin.triple(0x48, 0x89, 0x0f)
+    bin.triple(0x48, 0x89, 0x7a)
+    bin.byte0(24)
+    bin.triple(0x48, 0xc7, 0x47)
+    bin.byte0(8)
+    bin.word(16)
+    bind(space)
+    bin.triple(0x48, 0x8b, 0x4f)
+    bin.byte0(8)
+    bin.triple(0x48, 0x83, 0x47)
+    bin.pair(8, 16)
+    return bin.triple(0x48, 1, 0xcf)
+
+func take(width: Int, offset: Int) -> Int:
+    let fail = faults.exhausted()
+    bin.pair(0x5e, 0x5a)
+    bin.triple(0x48, 0x83, 0x3a)
+    bin.byte0(0)
+    guard(0x84, faults.invalid_make())
+    bin.triple(0x48, 0x3b, 0x72)
+    bin.byte0(8)
+    guard(0x87, fail)
+    bin.triple(0x48, 0x8b, 0x42)
+    bin.byte0(16)
+    if width > 1:
+        bin.triple(0x48, 0x83, 0xc0)
+        bin.byte0(width - 1)
+        bin.triple(0x48, 0x83, 0xe0)
+        bin.byte0(-width)
+    bin.triple(0x48, 0x6b, 0xce)
+    bin.byte0(width)
+    bin.triple(0x48, 1, 0xc1)
+    bin.triple(0x48, 0x3b, 0x4a)
+    bin.byte0(8)
+    guard(0x87, fail)
+    bin.triple(0x48, 0x89, 0x4a)
+    bin.byte0(16)
+    bin.triple(0x48, 3, 2)
+    if offset == 0:
+        descriptor(fail)
+    else:
+        bin.triple(0x48, 0x8d, 0xbd)
+        bin.word(offset)
+    bin.triple(0x48, 0x89, 0x37)
+    bin.triple(0x48, 0x89, 0x47)
+    bin.byte0(8)
+    bin.triple(0x48, 0x83, 0xc7)
+    return bin.pair(8, 0x57)
+
+// Retain the address range as an inaccessible tombstone, without retaining
+// the resident payload. Preserve rdx, which holds the frame-local header.
+func protect(fail: Int) -> Int:
+    bin.triple(0x52, 0x31, 0xd2)
+    bin.byte0(0xb8)
+    linux_call.immediate(10) // mprotect(PROT_NONE)
+    bin.pair(0x0f, 5)
+    bin.triple(0x48, 0x85, 0xc0)
+    guard(0x85, fail)
+    bin.byte0(0xba)
+    bin.word(4)
+    bin.byte0(0xb8)
+    linux_call.immediate(28) // madvise(MADV_DONTNEED)
+    bin.triple(0x0f, 5, 0x5a)
+    bin.triple(0x48, 0x85, 0xc0)
+    return guard(0x85, fail)
+
+func close(mode: Int, fail: Int) -> Int:
+    bin.byte0(0x5a)
+    bin.triple(0x48, 0x83, 0x3a)
+    bin.byte0(0)
+    if mode == 1 && host.islands_debug():
+        let valid = branch(0x85)
+        bin.byte0(0xbf)
+        bin.word(2)
+        bin.byte0(0xb8)
+        linux_call.immediate(231)
+        bin.pair(0x0f, 5)
+        bin.pair(0x0f, 0x0b)
+        bind(valid)
+    else if mode == 1:
+        guard(0x84, fail)
+    let cleared = branch(0x84)
+    let next = bin.pos()
+    bin.triple(0x48, 0x8b, 0x7a)
+    bin.byte0(24)
+    bin.triple(0x48, 0x85, 0xff)
+    let done = branch(0x84)
+    bin.triple(0x48, 0x8b, 7)
+    bin.triple(0x48, 0x89, 0x42)
+    bin.byte0(24)
+    bin.byte0(0xbe)
+    bin.word(4096)
+    owner.unmap(fail)
+    bin.byte0(0xe9)
+    links.relative(next)
+    bind(done)
+    bin.triple(0x48, 0x8b, 0x72)
+    bin.byte0(8)
+    var local = 0
+    if mode == 0 && !host.islands_debug():
+        bin.pair(0x81, 0xfe)
+        bin.word(ir.ISLAND_STACK)
+        local = branch(0x86)
+    bin.triple(0x48, 0x8b, 0x3a)
+    physical_size()
+    if host.islands_debug():
+        protect(fail)
+    else:
+        owner.unmap(fail)
+    if local != 0:
+        bind(local)
+    bin.pair(0x31, 0xc0)
+    bin.triple(0x48, 0x89, 2)
+    return bind(cleared)
+
+pub func generate(tag: Int, a: Int, b: Int, fail: Int) -> Int:
+    if tag == ir.ISLAND_OPEN:
+        return begin(a, b != 0)
+    if tag == ir.ISLAND_TAKE:
+        return take(a, b)
+    return close(a, fail)

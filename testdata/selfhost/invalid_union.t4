@@ -1,0 +1,12 @@
+module invalid_union
+
+union Word:
+    low: u8
+    bits: u16
+
+func project(word: Word) -> u8:
+    return word.low
+
+func main() -> Int:
+    unsafe:
+        return project(Word(bits: 0u16)) as Int

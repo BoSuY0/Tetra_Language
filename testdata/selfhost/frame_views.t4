@@ -1,0 +1,18 @@
+// A view needs a descriptor, not another owner of the backing array.
+module frame_views
+
+var values: [32]Int
+
+func main() -> Int:
+    unsafe:
+        let first = values.ptr as *mut i32
+        for i in 0..<30:
+            let start = first.offset(i)
+            var lane = start.slice(3)
+            lane[2] = i
+            if lane.len != 3 || lane[2] != i || values[i + 2] != i:
+                return 1
+        let tail = values.window(30, 2)
+        if tail[0] != 28 || tail[1] != 29:
+            return 2
+    return 0

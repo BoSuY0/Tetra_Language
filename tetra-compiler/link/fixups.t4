@@ -1,0 +1,285 @@
+// Machine code and data use image-relative positions. File formats choose the data RVA.
+module link.fixups
+
+import link.image as bin
+import link.product as product
+import runtime.host as host
+import runtime.memory_symbols as memory_api
+
+var labels: [1048577]Int
+var fixes: [524288]Int
+var destinations: [524288]Int
+var pending: Int
+
+// External names live outside every possible BSS (limited to 512 MiB).
+pub const EXTERNAL: Int = 536870912
+pub const AWAIT: Int = 3
+const PLATFORM: Int = 536870916
+const LITERAL: Int = 536870920
+const WIDE: Int = 1073741824
+pub const I386_BASE: Int = 0x8048000
+const IMAGE_SIZE: Int = 1048577
+
+// A String literal can reside anywhere in the linked text, including
+// after the caller that drops it. Patch the exact extent, not the gap
+// up to writable globals. The size is independent of the load address.
+pub func image_size() -> Int:
+    return fix(IMAGE_SIZE)
+
+// A large-model data or external address occupies a full 64-bit immediate.
+// Keep the marker in the high bit of the displacement's positive encoding.
+pub func absolute(addend: Int) -> Int:
+    fix(-1 - WIDE - addend)
+    return bin.word(0)
+
+pub func wide(i: Int) -> Bool:
+    return destinations[i] < -WIDE
+
+pub func imported(id: Int) -> Int:
+    return fix(-1 - EXTERNAL - id)
+
+pub func platform_call(slot: Int) -> Int:
+    bin.pair(0xff, 0x15)
+    return fix(-1 - PLATFORM - slot)
+
+func platform_name(slot: Int) -> String:
+    if host.macos():
+        if slot == 0:
+            return "_write"
+        return "_exit"
+    if slot == 0:
+        return "kernel32.GetStdHandle"
+    if slot == 1:
+        return "kernel32.WriteFile"
+    return "kernel32.ExitProcess"
+
+pub func literal(token: Int) -> Int:
+    return fix(-1 - LITERAL - token)
+
+// The desktop TOBJ linkers place read-only data independently of text.
+// Replace each deferred token with the offset after its length prefix.
+pub func object_constants() -> Int
+uses io:
+    let size = bin.word(0)
+    let base = bin.pos()
+    var i: Int = 0
+    while i < pending:
+        if destinations[i] < -LITERAL:
+            let token = -1 - LITERAL - destinations[i]
+            while (bin.pos() - base) & 7 != 0:
+                bin.byte0(0)
+            let length = bin.word(0)
+            bin.word(0)
+            destinations[i] = -1 - LITERAL - (bin.pos() - base)
+            bin.patch(length, product.string_data(token))
+            // Even an empty string must point inside the section.
+            bin.byte0(0)
+        i += 1
+    return bin.patch(size, bin.pos() - base)
+
+pub func runtime_symbol(id: Int) -> String:
+    if id == AWAIT:
+        return "__tetra_actor_await_turn"
+    return memory_api.name(memory_api.ALLOCATE + id)
+
+pub func count() -> Int:
+    return pending
+
+pub func site(i: Int) -> Int:
+    return fixes[i]
+
+pub func target_at(i: Int) -> Int:
+    if wide(i):
+        return -1 - destinations[i] - WIDE
+    return -1 - destinations[i]
+
+// Each backend owns this table for the duration of one link. WebAssembly
+// labels are block ordinals; native labels are byte positions in the image.
+pub func define(i: Int, value: Int) -> Int:
+    labels[i] = value
+    return value
+
+pub func label(i: Int) -> Int:
+    return define(i, bin.pos())
+
+pub func offset(i: Int) -> Int:
+    return labels[i]
+
+pub func relative(target: Int) -> Int:
+    return bin.word(target - bin.pos() - 4)
+
+func record(at: Int, id: Int) -> Int:
+    if pending < 524288:
+        fixes[pending] = at
+        destinations[pending] = id
+    pending += 1
+    return at
+
+pub func data_at(at: Int, displacement: Int) -> Int:
+    if host.macos() && !host.relocatable() && !host.object():
+        return record(at, -1 - 4096 - displacement)
+    return record(at, -1 - displacement)
+
+pub func i386_address(at: Int, displacement: Int) -> Int:
+    return record(at, -1 - WIDE - displacement)
+
+pub func got_at(at: Int, slot: Int) -> Int:
+    return record(at, -1 - slot * 8)
+
+func reference_entry(offset: Int, kind: Int, name: borrow String) -> Int:
+    bin.byte0(kind)
+    bin.word(offset)
+    bin.pair(name.len, name.len >> 8)
+    bin.raw(name)
+    return bin.word(0)
+
+// Local branches are final within a single object. Writable addresses are
+// relative to its eventual NOBITS placement, which only the linker knows.
+pub func object_relocations(start: Int, memory: Int) -> Int
+uses io:
+    let total = bin.word(0)
+    var n: Int = 0
+    var i: Int = 0
+    while i < pending:
+        if destinations[i] < 0:
+            let addend = -1 - destinations[i]
+            if fixes[i] < start || fixes[i] > total - 4:
+                return host.fail("TOBJ fixup exceeds section")
+            if addend >= LITERAL:
+                bin.byte0(7)
+                bin.word(fixes[i] - start)
+                bin.pair(0, 0)
+                bin.word(addend - LITERAL)
+                n += 1
+                i += 1
+                continue
+            if addend >= EXTERNAL:
+                let offset = fixes[i] - start
+                if addend >= PLATFORM:
+                    var kind = 22
+                    if host.windows():
+                        kind = 2
+                    reference_entry(offset, kind, platform_name(addend - PLATFORM))
+                else:
+                    reference_entry(offset, 1, runtime_symbol(addend - EXTERNAL))
+                n += 1
+                i += 1
+                continue
+            if addend >= memory:
+                return host.fail("TOBJ data fixup exceeds section")
+            if host.i386():
+                bin.byte0(5)
+            else:
+                bin.byte0(13)
+            bin.word(fixes[i] - start)
+            bin.pair(0, 0)
+            bin.word(addend)
+            n += 1
+        i += 1
+    return bin.patch(total, n)
+
+pub func fix(id: Int) -> Int:
+    record(bin.pos(), id)
+    return bin.word(0)
+
+pub func call_link(id: Int) -> Int:
+    return fix(-id - 1)
+
+// A signed PC-relative pair avoids the short JAL range. t3 is reserved for fixups.
+pub func rv_pair(at: Int, target: Int, link: Int) -> Int:
+    let delta = target - at
+    bin.patch(at, delta + 2048 & -4096 | 0xe17)
+    return bin.patch(at + 4, delta << 20 | 0xe0067 | link << 7)
+
+pub func data(displacement: Int) -> Int:
+    // Negative destinations on x64 encode RIP-relative writable data instead of labels.
+    data_at(bin.pos(), displacement)
+    return bin.word(0)
+
+pub func got(index: Int) -> Int:
+    return fix(-1 - index * 8)
+
+// For Mach-O use a PC-relative ADRP and a 12-bit page offset. The instruction
+// encoding uses 4 KiB pages regardless of the segment alignment chosen by dyld.
+pub func arm_pair(at: Int, target: Int, reg: Int, load: Bool) -> Int:
+    let pages = (target >> 12) - (at >> 12)
+    let lo = (pages & 3) << 29
+    let hi = ((pages >> 2) & 524287) << 5
+    let offset = target & 4095
+    bin.patch(at, 0x90000000u32 as Int | lo | hi | reg)
+    if load:
+        return bin.patch(at + 4, 0xf9400000u32 as Int | offset << 7 | reg * 33)
+    return bin.patch(at + 4, 0x91000000u32 as Int | offset << 10 | reg * 33)
+
+pub func arm_data(displacement: Int) -> Int:
+    // IDs above the instruction arena never denote branch labels.
+    fix(2000000 + displacement)
+    return bin.word(0)
+
+pub func function_pair(id: Int) -> Int:
+    fix(200000000 + id)
+    return bin.word(0)
+
+pub func resolve(data_start: Int) -> Int
+uses io:
+    if pending > 524288:
+        return host.fail("too many machine code fixups")
+    var i: Int = 0
+    while i < pending:
+        let at = fixes[i]
+        var id = destinations[i]
+        i += 1
+        if id == IMAGE_SIZE:
+            bin.patch(at, bin.pos())
+            continue
+        if (host.arm64() || host.riscv()) && id >= 200000000:
+            let symbol = id - 200000000
+            if symbol > 1048576 || labels[symbol] < 240 || labels[symbol] > bin.pos():
+                return host.fail("unresolved function reference")
+            if host.riscv():
+                let delta = labels[symbol] - at
+                bin.patch(at, delta + 2048 & -4096 | 0x517)
+                bin.patch(at + 4, delta << 20 | 0x50513)
+            else:
+                arm_pair(at, labels[symbol], 0, false)
+            continue
+        if host.arm64() && host.macos() && id >= 2000000:
+            let offset0 = id - 2000000
+            if offset0 < 16384:
+                arm_pair(at, data_start + offset0, 16, true)
+            else:
+                arm_pair(at, data_start + offset0, 2, false)
+            continue
+        var branch: Int = 0x14000000
+        var link: Int = 0
+        if id < 0:
+            id = -1 - id
+            link = 1
+            if !host.arm64() && !host.riscv():
+                if host.object() || host.relocatable():
+                    bin.patch(at, 0)
+                else if host.i386() && id >= WIDE:
+                    bin.patch(at, I386_BASE + data_start + (id - WIDE))
+                else if host.i386():
+                    bin.patch(at, data_start + id - at + 2)
+                else:
+                    bin.patch(at, data_start + id - at - 4)
+                continue
+            branch = 0x94000000u32 as Int
+        var minimum = 240
+        if host.ilp32():
+            minimum = 148
+        if id > 1048576 || labels[id] < minimum || labels[id] > bin.pos():
+            return host.fail("undefined machine code label")
+        let target = labels[id]
+        if host.riscv():
+            rv_pair(at, target, link)
+        else if host.thumb():
+            bin.patch(at, target - 4096 | 1)
+        else if host.arm64():
+            if target - at & 3 != 0:
+                return host.fail("unaligned AArch64 branch")
+            bin.patch(at, branch | (target - at) / 4 & 0x3ffffff)
+        else:
+            bin.patch(at, target - at - 4)
+    return 0

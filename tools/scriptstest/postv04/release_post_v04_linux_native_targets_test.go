@@ -98,6 +98,11 @@ func TestReleasePostV04LinuxNativeTargetScriptsUsePersistentGoCache(t *testing.T
 
 func TestReleasePostV04LinuxNativeTargetScriptsDefaultToCurrentSourceCLI(t *testing.T) {
 	root := repoRoot(t)
+	helper := filepath.Join(root, "scripts", "release", "post_v0_4", "native-compiler.sh")
+	setup, err := os.ReadFile(helper)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{
 		"linux-native-targets-smoke.sh",
 		"linux-x86-smoke.sh",
@@ -109,17 +114,23 @@ func TestReleasePostV04LinuxNativeTargetScriptsDefaultToCurrentSourceCLI(t *test
 			if err != nil {
 				t.Fatalf("read %s: %v", name, err)
 			}
-			text := string(raw)
+			if !strings.Contains(string(raw), `source "$script_dir/native-compiler.sh"`) {
+				t.Fatal("missing source compiler setup")
+			}
+			text := string(raw) + string(setup)
 			for _, want := range []string{
 				`if [[ -n "${TETRA_CMD:-}" ]]; then`,
 				`read -r -a tetra_cmd <<<"$TETRA_CMD"`,
-				`tetra_cmd=(go run ./cli/cmd/tetra)`,
+				`bash "$repo_root/scripts/dev/bootstrap.sh" --self-host -o "$native_work/tetra"`,
+				`tetra_cmd=("$native_work/tetra")`,
 			} {
 				if !strings.Contains(text, want) {
 					t.Fatalf("%s missing source CLI command setup %q", name, want)
 				}
 			}
 			for _, forbidden := range []string{
+				`go run ./cli/cmd/tetra`,
+				`go build`,
 				`tetra_cmd=(./tetra)`,
 				`elif [[ -x ./tetra ]]`,
 			} {

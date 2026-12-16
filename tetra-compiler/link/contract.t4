@@ -1,0 +1,299 @@
+// Encode the EcoNet public wire contract in the same canonical JSON order as the
+// development CLI. The hash includes field visibility, argument bounds and effects.
+module link.contract
+
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import frontend.manifest as manifest
+import frontend.services as links
+import lib.core.crypto.sha256 as sha
+import lib.core.wire as wire
+import link.image as bin
+import runtime.host as host
+import sema.scopes as scopes
+import sema.signature as sig
+import sema.symbols as sym
+
+var methods: [1024]Int
+var records: [1024]Int
+var method_count: Int
+var record_count: Int
+var digest: [32]u8
+var pins: [16384]u8
+
+func before(t: Int, word: borrow String) -> Bool:
+    var i: Int = 0
+    while i < word.len && lex.begin(t) + i < lex.end(t):
+        let c = host.byte_at(lex.begin(t) + i)
+        if c != word[i] as Int:
+            return c < word[i] as Int
+        i += 1
+    return i < word.len
+
+func collect(unit: Int) -> Int
+uses io:
+    method_count = 0
+    record_count = 0
+    var id: Int = 1
+    while id <= sym.count():
+        if sym.owner(id) == unit && sym.exported(id):
+            let t = sym.token(id)
+            let method = catalog.endpoint(id) != 0 || host.writing()
+            if sym.kind(id) == 6 && record_count < 1024 && sym.margin(id) == 0:
+                var j = record_count
+                while j > 0 && lex.before(t, sym.token(records[j - 1])):
+                    records[j] = records[j - 1]
+                    j -= 1
+                records[j] = id
+                record_count += 1
+            else if method && sym.kind(id) == 3 && method_count < 1024:
+                var k = method_count
+                while k > 0 && lex.before(t, sym.token(methods[k - 1])):
+                    methods[k] = methods[k - 1]
+                    k -= 1
+                methods[k] = id
+                method_count += 1
+            else:
+                return lex.error(t, "unsupported public service declaration")
+        id += 1
+    if method_count == 0 && !host.writing():
+        return host.fail("no public service methods")
+    return method_count
+
+func token(t: Int) -> Int:
+    return sig.escaped(t)
+
+func key(id: Int) -> Int:
+    bin.byte0(34)
+    token(links.module_token(sym.owner(id)))
+    bin.byte0(46)
+    token(sym.token(id))
+    return bin.raw("\":")
+
+func fields(id: Int) -> Int
+uses io:
+    bin.raw("\"struct ")
+    token(sym.token(id))
+    bin.raw("\":\"pub struct ")
+    token(sym.token(id))
+    bin.raw(":\\n")
+    var i: Int = 0
+    while i < sym.size(id):
+        let t = sym.argname(id, i)
+        let ty = sym.argtype(id, i)
+        let exported = lex.eq(t - 1, "pub")
+        // History and pins must distinguish an incompatible field width
+        // before a consumer can use it. Transport still accepts only Int.
+        if host.mesh() && (ty != 1 || !exported || !lex.eq(t + 2, "Int")):
+            return lex.error(t, "wire records require public Int fields")
+        if !sym.integer(ty) && !sym.floating(ty) && ty != 2 && ty != sym.CHAR:
+            return lex.error(t, "unsupported service field")
+        bin.raw("    ")
+        if exported:
+            bin.raw("pub ")
+        token(t)
+        bin.raw(": ")
+        token(t + 2)
+        bin.raw("\\n")
+        i += 1
+    return bin.byte0(34)
+
+func signature(id: Int) -> Int
+uses io:
+    key(id)
+    bin.byte0(34)
+    if catalog.endpoint(id) != 0:
+        token(catalog.endpoint(id))
+    bin.raw(":func ")
+    token(sym.token(id))
+    bin.byte0(40)
+    var i: Int = 0
+    var words: Int = 0
+    while i < sym.size(id):
+        if i > 0:
+            bin.raw(", ")
+        let t = sym.argname(id, i)
+        let ty = sym.argtype(id, i)
+        token(t)
+        bin.raw(": ")
+        if sym.mode(id, i) != 0:
+            return lex.error(t, "expected a wire value")
+        if ty == 1:
+            bin.raw("i32")
+            sig.predicates(id, i, true)
+            words += 1
+        else if sym.record(ty) && sym.exported(ty - 32) && sym.owner(ty - 32) == sym.owner(id):
+            token(sym.token(ty - 32))
+            words += sym.size(ty - 32)
+        else:
+            return lex.error(t, "unsupported service argument")
+        i += 1
+    if words > 12 || sym.typ(id) != 1:
+        return lex.error(sym.token(id), "expected at most twelve words and an Int reply")
+    bin.raw(") -\\u003e i32")
+    if sym.effect(id) & 16 != 0:
+        bin.raw(" budget(")
+        bin.number(sym.budget_limit(id))
+        bin.byte0(41)
+    return bin.byte0(34)
+
+func permission(mask: Int, bit: Int, name: borrow String, prior: Int) -> Int:
+    if mask & bit == 0:
+        return prior
+    if prior != 0:
+        bin.byte0(44)
+    bin.byte0(34)
+    bin.raw(name)
+    bin.byte0(34)
+    return 1
+
+func scoped(id: Int, low: Int, high: Int, prior: Int) -> Int:
+    var n = prior
+    var i = scopes.first(id)
+    while i != 0:
+        let op = scopes.operation(i)
+        let t = scopes.target(i)
+        if op >= low && op <= high:
+            if n != 0:
+                bin.byte0(44)
+            bin.byte0(34)
+            bin.raw(scopes.name(op))
+            if t != 0:
+                bin.triple(40, 92, 34)
+                var j = lex.begin(t) + 1
+                while j < lex.end(t) - 1:
+                    sig.json_byte(scopes.character(op, j))
+                    j += 1
+                bin.triple(92, 34, 41)
+            bin.byte0(34)
+            n = 1
+        i = scopes.after(i)
+    return n
+
+func effects(mask: Int, id: Int) -> Int:
+    if mask == 0 && scopes.first(id) == 0:
+        return bin.raw("null")
+    bin.byte0(91)
+    var n = permission(mask, 32, "actors", 0)
+    n = permission(mask, 2, "alloc", n)
+    n = permission(mask, 16, "budget", n)
+    n = permission(mask, 512, "capability", n)
+    n = scoped(id, scopes.ENV_READ, scopes.FOREIGN, n)
+    n = permission(mask, 2048, "ffi.deny", n)
+    n = scoped(id, scopes.FS_READ, scopes.FS_WRITE, n)
+    n = permission(mask, 1, "io", n)
+    n = permission(mask, 4, "islands", n)
+    n = permission(mask, 128, "link", n)
+    n = permission(mask, 8, "mem", n)
+    n = permission(mask, 1024, "mmio", n)
+    n = scoped(id, scopes.CONNECT, scopes.CONNECT, n)
+    n = permission(mask, 64, "runtime", n)
+    permission(mask, 256, "tasks", n)
+    return bin.byte0(93)
+
+pub func encode(id: Int) -> Int
+uses io:
+    let module_name = links.module_token(id)
+    if links.capsule_id(id) == 0:
+        return host.fail("expected a service Capsule")
+    // The signed service contract carries normalized scopes. The TSIR
+    // payload has no corresponding host grants. Standalone builds must
+    // still reject these scopes in manifest.portable.
+    let standalone = host.structured() & 32 == 0
+    if host.writing() && (manifest.allowance(id) & -2 != 0 || standalone && scopes.first(id) != 0):
+        return host.fail("unsupported standalone Todex permission")
+    collect(id)
+    bin.raw("{\"ID\":\"tetra://")
+    token(module_name)
+    bin.raw("\",\"API\":{")
+    let methods_first = before(module_name, "struct ")
+    var i: Int = 0
+    while i < method_count + record_count:
+        if i != 0:
+            bin.byte0(44)
+        if methods_first:
+            if i < method_count:
+                signature(methods[i])
+            else:
+                fields(records[i - method_count])
+        else if i < record_count:
+            fields(records[i])
+        else:
+            signature(methods[i - record_count])
+        i += 1
+    bin.raw("},\"Allow\":")
+    var grants = manifest.allowance(id)
+    if manifest.denied(id):
+        grants = grants | 2048
+    effects(grants, id)
+    bin.raw(",\"Effects\":{")
+    let capsule_first = method_count > 0 && !before(module_name, "capsule")
+    if capsule_first:
+        bin.raw("\"capsule\":null,")
+    i = 0
+    while i < method_count:
+        if i != 0:
+            bin.byte0(44)
+        key(methods[i])
+        effects(sym.effect(methods[i]), 0)
+        i += 1
+    if !capsule_first:
+        if method_count > 0:
+            bin.byte0(44)
+        bin.raw("\"capsule\":null")
+    return bin.raw("}}")
+
+func hash(id: Int) -> Int
+uses io:
+    bin.rewind(0)
+    encode(id)
+    var work = wire.allocate(sha.WORK_BYTES)
+    defer:
+        wire.close(work)
+    let data = bin.view()
+    unsafe:
+        if work.status != 0 || !sha.digest(data.data, data.len, digest.ptr as *mut u8, work):
+            return host.fail("service contract hash failed")
+    return bin.rewind(0)
+
+pub func verify() -> Int
+uses io:
+    if host.mesh():
+        hash(1)
+        save_pin(1)
+    var id: Int = 2
+    while id <= catalog.module_count():
+        if links.member(id):
+            hash(id)
+            if host.mesh():
+                save_pin(id)
+            unsafe:
+                links.verify(id, digest.ptr as *const u8)
+        id += 1
+    return 0
+
+func save_pin(id: Int) -> Int:
+    var i: Int = 0
+    while i < 32:
+        pins[32 * id + i] = digest[i]
+        i += 1
+    return id
+
+pub func pin(id: Int) -> wire.View:
+    unsafe:
+        let start = __method.offset(pins.ptr as *const u8, (32 * id) as isize)
+        return wire.View(data: start, len: 32)
+
+pub func print_pin() -> Int
+uses io:
+    hash(1)
+    let digits = "0123456789abcdef"
+    bin.raw("sha256:")
+    var i: Int = 0
+    while i < 32:
+        let n = digest[i] as Int
+        bin.byte0(digits[n >> 4] as Int)
+        bin.byte0(digits[n & 15] as Int)
+        i += 1
+    bin.byte0(10)
+    return bin.send(1)

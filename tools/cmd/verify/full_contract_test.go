@@ -29,8 +29,7 @@ func fullContractRepo(t *testing.T) (string, string) {
 		fmt.Fprintf(&wrapper, "run_step %q true\n", step)
 	}
 	writeAcceptFile(t, root, fullWrapper, wrapper.String())
-	const pending = "x86 island free executable smoke"
-	repoGate := fmt.Sprintf("native-validator \\\n  --pending %q\n", pending)
+	repoGate := "native-validator --suites-only\n"
 	writeAcceptFile(t, root, fullRepoGate, repoGate)
 	writeAcceptFile(t, root, fullTierSource, fmt.Sprintf(`{
 		"schema":"tetra.verify.test-tiers.v1", "state":"complete",
@@ -40,10 +39,12 @@ func fullContractRepo(t *testing.T) (string, string) {
 		"legs":[
 			{"id":"separate.test-all-full","kind":"command","class":"separate",
 				"owner":%q,"command_lines":["bash scripts/ci/test-all.sh --full"]},
-			{"id":"merge.linux-native-validator","owner":%q,"cases":[%q]}
+			{"id":"merge.linux-native-validator","owner":%q,"cases":[
+				"x86 island free executable smoke","x86 actor-state self-host runtime smoke",
+				"x32 island free executable smoke","x32 actor-state self-host runtime smoke"]}
 		]
 	}`, fullRepoGate, sha256.Sum256([]byte(repoGate)),
-		fullWrapper, sha256.Sum256([]byte(wrapper.String())), fullWrapper, fullRepoGate, pending))
+		fullWrapper, sha256.Sum256([]byte(wrapper.String())), fullWrapper, fullRepoGate))
 	writeAcceptFile(t, root, "lib/arithmetic.go", "package lib\nconst result = 42\n")
 	writeAcceptFile(t, root, "lib/arithmetic_test.go", "package lib\nfunc TestResult() {}\n")
 	return root, quickCommit(t, root, "")
@@ -66,6 +67,11 @@ func TestFullContractPlanBindsExternalApproval(t *testing.T) {
 	var plan testallplan.Plan
 	if err := json.Unmarshal(out.Bytes(), &plan); err != nil {
 		t.Fatal(err)
+	}
+	var actual fullContract
+	if err := json.Unmarshal(contract.Bytes(), &actual); err != nil ||
+		actual.NativePending == nil || len(actual.NativePending) != 0 {
+		t.Fatalf("native suite must not waive any ILP32 checks: %s", &contract)
 	}
 	tree := quickGit(t, root, "rev-parse", head+"^{tree}")
 	if plan.Schema != testallplan.SchemaV2 || plan.Profile != testallplan.FullProfile ||

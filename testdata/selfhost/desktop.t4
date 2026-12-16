@@ -1,0 +1,19 @@
+module desktop
+
+const order: [4]i32 = [3, 1, 0, 2]
+var values: [4]i32
+var total: Int
+
+func main() -> Int
+uses alloc, io, mem:
+    var bytes = core.make_u8(16)
+    for i in 0..<4:
+        values[i] = order[i] + 9
+        bytes[i + 4] = values[i] as u8
+    let window = core.slice_window_u8(bytes, 4, 4)
+    for j in 0..<4:
+        total += window[order[j]] as Int
+    if total != 42 || values[0] != 12 || window[1] != 10u8:
+        return 1
+    print("desktop storage passed\n")
+    return 0

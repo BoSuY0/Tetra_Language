@@ -1,0 +1,146 @@
+// Monotonic millisecond deadlines for immediately awaited Linux descriptor operations.
+module codegen.reactor
+
+import ir.code as ir
+import codegen.linux_call as linux_call
+import link.fixups as links
+import link.image as bin
+
+// A real deadline is an i32 offset from process startup. Subtract the
+// nanosecond origin before rounding, including across a second boundary.
+var origin: Int
+var enabled: Bool
+var initialize: Int
+var elapsed: Int
+
+pub func reserve(size: Int, external: Bool) -> Int:
+    if external:
+        return size
+    var i = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.NOW || ir.op(i) == ir.WAIT_FD:
+            enabled = true
+            origin = size + 7 & -8
+            return origin + 8
+        i += 1
+    return size
+
+pub func start() -> Int:
+    if enabled:
+        bin.byte0(0xe8)
+        initialize = bin.word(0)
+        bin.triple(0x48, 0x89, 5)
+        links.data(origin)
+    return bin.pos()
+
+func call(at: Int) -> Int:
+    bin.byte0(0xe8)
+    return links.relative(at)
+
+pub func emit(fail: Int) -> Int:
+    if !enabled:
+        return bin.pos()
+    let sample = bin.pos()
+    if initialize != 0:
+        bin.patch(initialize, sample - initialize - 4)
+    bin.triple(0x48, 0x83, 0xec)
+    bin.pair(16, 0xbf)
+    bin.word(1)
+    bin.triple(0x48, 0x89, 0xe6)
+    bin.byte0(0xb8)
+    linux_call.immediate(228)
+    bin.pair(0xf, 5)
+    bin.triple(0x48, 0x85, 0xc0)
+    bin.pair(0xf, 0x88)
+    links.relative(fail)
+    bin.pair(0x5e, 0x58)
+    bin.triple(0x48, 0x69, 0xf6)
+    bin.word(1000000000)
+    bin.triple(0x48, 0x01, 0xf0)
+    bin.byte0(0xc3)
+    elapsed = bin.pos()
+    if initialize == 0:
+        // A library has no process entry. Publish once, before sampling
+        // elapsed time, even if two callers race to initialize the origin.
+        bin.triple(0x48, 0x8b, 5)
+        links.data(origin)
+        bin.triple(0x48, 0x85, 0xc0)
+        bin.pair(0xf, 0x85)
+        let ready = bin.word(0)
+        call(sample)
+        bin.triple(0x48, 0x89, 0xc6)
+        bin.pair(0x31, 0xc0)
+        bin.triple(0xf0, 0x48, 0xf)
+        bin.pair(0xb1, 0x35)
+        links.data(origin)
+        bin.patch(ready, bin.pos() - ready - 4)
+    call(sample)
+    bin.triple(0x48, 0x2b, 5)
+    links.data(origin)
+    bin.triple(0x31, 0xd2, 0xb9)
+    bin.word(1000000)
+    bin.triple(0x48, 0xf7, 0xf1)
+    bin.pair(0x48, 0x3d)
+    bin.word(2147483646)
+    bin.pair(0xf, 0x87)
+    links.relative(fail)
+    return bin.byte0(0xc3)
+
+pub func generate(tag: Int, fail: Int) -> Int:
+    if tag == ir.NOW:
+        call(elapsed)
+        // Nonpositive delays return now. A positive relative sleep must
+        // last the requested time even when the first sample rounded down.
+        bin.triple(0x59, 0x85, 0xc9)
+        bin.pair(0xf, 0x8e)
+        let immediate = bin.word(0)
+        bin.triple(0x8d, 0x44, 8)
+        bin.pair(1, 0xba)
+        bin.word(2147483646)
+        bin.pair(0x39, 0xd0)
+        bin.triple(0xf, 0x47, 0xc2)
+        bin.patch(immediate, bin.pos() - immediate - 4)
+        return bin.byte0(0x50)
+    // Pop the capability. Keep the absolute deadline and an eight-byte pollfd on stack.
+    bin.byte0(0x58)
+    bin.triple(0x48, 0x83, 0xf8)
+    bin.triple(1, 0xf, 0x85)
+    links.relative(fail)
+    bin.triple(0x58, 0x59, 0x5a)
+    bin.triple(0x50, 0x31, 0xff)
+    bin.triple(0x57, 0x89, 0x14)
+    bin.byte0(0x24)
+    bin.triple(0x66, 0x89, 0x4c)
+    bin.pair(0x24, 4)
+    let retry = bin.pos()
+    call(elapsed)
+    bin.triple(0x48, 0x8b, 0x54)
+    bin.pair(0x24, 8)
+    bin.pair(0x29, 0xc2)
+    bin.pair(0xf, 0x8e)
+    let expired = bin.word(0)
+    bin.triple(0x48, 0x89, 0xe7)
+    bin.byte0(0xbe)
+    bin.word(1)
+    bin.byte0(0xb8)
+    linux_call.immediate(7)
+    bin.pair(0xf, 5)
+    bin.triple(0x48, 0x83, 0xf8)
+    bin.triple(0xfc, 0xf, 0x84)
+    links.relative(retry)
+    bin.triple(0x48, 0x85, 0xc0)
+    bin.pair(0xf, 0x88)
+    let error0 = bin.word(0)
+    bin.pair(0xf, 0x84)
+    let timeout = bin.word(0)
+    bin.triple(0xf, 0xb7, 0x44)
+    bin.triple(0x24, 6, 0xe9)
+    let ready = bin.word(0)
+    bin.patch(timeout, bin.pos() - timeout - 4)
+    bin.patch(expired, bin.pos() - expired - 4)
+    bin.triple(0x48, 0xc7, 0xc0)
+    bin.word(-110)
+    bin.patch(ready, bin.pos() - ready - 4)
+    bin.patch(error0, bin.pos() - error0 - 4)
+    bin.triple(0x48, 0x83, 0xc4)
+    return bin.pair(16, 0x50)

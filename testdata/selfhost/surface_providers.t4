@@ -1,0 +1,44 @@
+module surface_providers
+
+@cfg(target_os = "linux")
+const VULKAN: Int = 1
+
+@cfg(target_os = "web")
+const VULKAN: Int = 0
+
+// Exercise all four providers in one image, including C stack arguments.
+func main() -> Int
+uses alloc, mem, surface:
+    if core.surface_v2_abi_version() != 2 || core.surface_host_v2_abi_version() != 2:
+        return 1
+    if core.surface_v2_vulkan_abi_version() != VULKAN || core.surface_v2_text_capabilities() != 7:
+        return 2
+    var empty = core.make_i32(0)
+    if core.surface_v2_register_font_pack(1, empty) == 0:
+        return 3
+    var handle = core.make_i32(1)
+    if core.surface_v2_register_font_pack(1, handle) != 0 || handle[0] == 0:
+        return 4
+    var text = core.make_u8(3)
+    text[0] = 97u8
+    text[1] = 98u8
+    text[2] = 99u8
+    var words = core.make_i32(32)
+    var needed = core.make_i32(1)
+    if core.surface_v2_shape_utf8(handle[0], text, 1024, words, needed, 0) != 0:
+        return 5
+    if needed[0] != 18 || words[0] <= 0:
+        return 6
+    var pixels = core.make_u8(4096)
+    var metrics = core.make_i32(8)
+    if core.surface_v2_raster_glyph(handle[0], words[0], 1024, pixels, metrics, needed) != 0:
+        return 7
+    if needed[0] <= 0 || core.surface_v2_release_font(handle[0]) != 0:
+        return 8
+    if core.surface_v2_asset_sha256(text, words) != 0:
+        return 9
+    if words[0] != 0xba7816bfu32 as Int || words[7] != 0xf20015adu32 as Int:
+        return 10
+    if core.surface_v2_allocation_snapshot(words) != 0:
+        return 11
+    return 0

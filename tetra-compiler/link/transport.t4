@@ -1,0 +1,254 @@
+// Host-side code generation. Only the transport module receives host privileges.
+// Service signatures and bodies keep their original Capsule grants.
+module link.transport
+
+import frontend.lexer as lex
+import frontend.services as links
+import link.image as bin
+import runtime.host as host
+import sema.symbols as sym
+
+pub func token(t: Int) -> Int:
+    return bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+
+pub func module_ref(id: Int) -> Int:
+    bin.raw("service")
+    return bin.number(id)
+
+pub func imports(node: Int, units: Int) -> Int:
+    bin.raw("module mesh_host\n")
+    var i: Int = 1
+    while i <= units:
+        if i == node || host.cluster() && links.calls(node, i):
+            bin.raw("import ")
+            token(links.module_token(i))
+            bin.raw(" as ")
+            module_ref(i)
+            bin.byte0(10)
+        i += 1
+    if host.cluster():
+        if host.supervising():
+            bin.raw("import lib.sys.linux as linux\n")
+        bin.raw("import lib.core.econet.mesh as mesh\n")
+        bin.raw("import lib.core.net.socket as net\n")
+        bin.raw("import lib.core.tls as tls\n")
+        return bin.raw("import lib.core.wire as wire\n")
+    bin.raw("import lib.core.econet.channel as mesh\n")
+    return bin.raw("import lib.sys.linux as linux\n")
+
+func effects(budget0: Int) -> Int:
+    if host.cluster():
+        bin.raw("uses io, link")
+    else:
+        bin.raw("uses alloc, io, islands, mem")
+    if budget0 >= 0:
+        bin.raw(", budget\nbudget(")
+        bin.number(budget0)
+        bin.byte0(41)
+    return bin.raw(":\n")
+
+pub func reject() -> Int:
+    if host.cluster():
+        return bin.raw("return false\n")
+    return bin.raw("return mesh.reject()\n")
+
+pub func reply() -> Int:
+    if host.cluster():
+        return bin.raw("return mesh.result(frame, ")
+    return bin.raw("return mesh.result(")
+
+pub func dispatch(budget0: Int) -> Int:
+    if host.cluster():
+        bin.raw("func dispatch(frame: inout wire.Buffer) -> Bool\n")
+    else:
+        bin.raw("func dispatch(frame: borrow []u8) -> mesh.Reply\n")
+    effects(budget0)
+    bin.raw("    let tag = mesh.word(frame, 1)\n")
+    bin.raw("    let words = mesh.word(frame, 2)\n")
+    bin.raw("    if mesh.word(frame, 0) != 0x544d5301 || mesh.word(frame, 3) != 0:\n        ")
+    reject()
+    bin.raw("    if tag == 0 && words == 0:\n        ")
+    reply()
+    return bin.raw("0)\n")
+
+func local(budget0: Int) -> Int:
+    bin.raw("func main() -> Int\n")
+    effects(budget0)
+    bin.raw("    while true:\n")
+    bin.raw("        island(128) as arena:\n")
+    bin.raw("            var frame: []u8 = core.island_make_u8(arena, 64)\n")
+    bin.raw("            var offset: Int = 0\n")
+    bin.raw("            unsafe:\n")
+    bin.raw("                while offset < 64:\n")
+    bin.raw("                    let start = frame.ptr as *mut u8\n")
+    bin.raw("                    let dst = __method.offset(start, offset as isize)\n")
+    bin.raw("                    let n = linux.read(0i64, dst, (64 - offset) as usize)\n")
+    bin.raw("                    if n == 0i64 && offset == 0:\n")
+    bin.raw("                        return 0\n")
+    bin.raw("                    if n == -4i64:\n")
+    bin.raw("                        continue\n")
+    bin.raw("                    if n <= 0i64:\n")
+    bin.raw("                        return 1\n")
+    bin.raw("                    offset += n as Int\n")
+    bin.raw("            let reply = dispatch(frame)\n")
+    bin.raw("            frame[15] = reply.status as u8\n")
+    bin.raw("            frame[16] = (reply.value >> 24) as u8\n")
+    bin.raw("            frame[17] = (reply.value >> 16) as u8\n")
+    bin.raw("            frame[18] = (reply.value >> 8) as u8\n")
+    bin.raw("            frame[19] = reply.value as u8\n")
+    bin.raw("            unsafe:\n")
+    bin.raw("                let data = frame.ptr as *const u8\n")
+    bin.raw("                if linux.write(1i64, data, 64usize) != 64i64:\n")
+    bin.raw("                    return 1\n")
+    return bin.raw("    return 0\n")
+
+pub func server(node: Int, units: Int, port: Int, budget0: Int) -> Int:
+    bin.raw("    ")
+    reject()
+    if !host.cluster():
+        return local(budget0)
+    bin.raw("func allowed(session: borrow tls.Stream) -> Bool\nuses link:\n")
+    bin.raw("    if tls.peer_dns_is(session, \"control.mesh\"):\n        return true\n")
+    var i: Int = 1
+    while i <= units:
+        if links.calls(i, node):
+            bin.raw("    if tls.peer_dns_is(session, \"")
+            token(links.module_token(i))
+            bin.raw(".mesh\"):\n        return true\n")
+        i += 1
+    bin.raw("    return false\n")
+    bin.raw("func main() -> Int\n")
+    effects(budget0)
+    if host.supervising():
+        bin.raw("    var ctx = mesh.inherited_identity(true)\n")
+    else:
+        bin.raw("    var ctx = mesh.identity(true)\n")
+    bin.raw("    if ctx.status != 0:\n        return 11\n")
+    bin.raw("    var listener = net.tcp_listen(net.loopback4(")
+    bin.number(port)
+    bin.raw("), 8, 0)\n")
+    bin.raw("    if net.local_port(listener) != ")
+    bin.number(port)
+    bin.raw(":\n        return 12\n")
+    bin.raw("    var frame = wire.allocate(64)\n")
+    bin.raw("    if frame.status != 0:\n        return 13\n")
+    if host.supervising():
+        bin.raw("    mesh.put(frame, 0, 0)\n")
+        bin.raw("    let ready = wire.read_ptr(frame, 0, 4)\n")
+        bin.raw("    if linux.write(1i64, ready, 4usize) != 4i64:\n        return 15\n")
+    bin.raw("    while true:\n")
+    bin.raw("        var socket = net.accept(listener)\n")
+    bin.raw("        let fd = net.descriptor(socket)\n")
+    bin.raw("        if fd < 0:\n            return 14\n")
+    bin.raw("        if mesh.deadline(fd, frame):\n")
+    bin.raw("            var session = tls.accept(ctx, fd)\n")
+    bin.raw("            if allowed(session) && mesh.receive(session, frame) && dispatch(frame):\n")
+    bin.raw("                mesh.reply(session, frame)\n")
+    bin.raw("            tls.close(session)\n")
+    bin.raw("        net.close(socket)\n")
+    return bin.raw("    return 0\n")
+
+func argument(i: Int) -> Int:
+    bin.raw("arg")
+    return bin.number(i)
+
+pub func proxy(id: Int, tag: Int, port: Int) -> Int:
+    bin.raw("func ")
+    let name = bin.pos()
+    bin.raw("remote")
+    bin.number(id)
+    bin.byte0(40)
+    var i: Int = 0
+    while i < sym.size(id):
+        if i > 0:
+            bin.raw(", ")
+        argument(i)
+        bin.raw(": ")
+        let param = sym.argtype(id, i)
+        if param == 1:
+            bin.raw("Int")
+        else:
+            module_ref(sym.owner(id))
+            bin.byte0(46)
+            token(sym.token(param - 32))
+        i += 1
+    bin.raw(") -> Int\nuses io, link:\n")
+    bin.raw("    var frame = wire.allocate(64)\n")
+    var slot: Int = 4
+    i = 0
+    while i < sym.size(id):
+        let ty = sym.argtype(id, i)
+        var fields: Int = 1
+        if ty != 1:
+            fields = sym.size(ty - 32)
+        var j: Int = 0
+        while j < fields:
+            bin.raw("    mesh.put(frame, ")
+            bin.number(slot)
+            bin.raw(", ")
+            argument(i)
+            if ty != 1:
+                bin.byte0(46)
+                token(sym.argname(ty - 32, j))
+            bin.raw(")\n")
+            slot += 1
+            j += 1
+        i += 1
+    if host.supervising():
+        bin.raw("    var ctx = mesh.inherited_identity(false)\n")
+        bin.raw("    defer:\n        tls.close_context(ctx)\n")
+        bin.raw("    let value = mesh.request(ctx, frame, \"")
+    else:
+        bin.raw("    let value = mesh.call(frame, \"")
+    token(links.module_token(sym.owner(id)))
+    bin.raw(".mesh\\x00\", ")
+    bin.number(port)
+    bin.raw(", ")
+    bin.number(tag)
+    bin.raw(", ")
+    bin.number(slot - 4)
+    bin.raw(")\n    wire.close(frame)\n")
+    bin.raw("    return value\n")
+    return name
+
+// The compiler itself remains static. This worker holds the control identity and
+// uses the same mTLS path as an ordinary caller, including the ingress health probe.
+pub func client() -> Int:
+    bin.raw("module mesh_control\n")
+    bin.raw("import lib.core.econet.mesh as mesh\n")
+    bin.raw("import lib.core.wire as wire\n")
+    bin.raw("import lib.sys.linux as linux\n")
+    bin.raw("func main() -> Int\nuses io, link:\n")
+    bin.raw("    var ctx = mesh.inherited_identity(false)\n")
+    bin.raw("    if ctx.status != 0:\n        return 11\n")
+    bin.raw("    var frame = wire.allocate(64)\n")
+    bin.raw("    if frame.status != 0:\n        return 13\n")
+    bin.raw("    while true:\n")
+    bin.raw("        var offset: Int = 0\n")
+    bin.raw("        while offset < 64:\n")
+    bin.raw("            let start = wire.write_ptr(frame, offset, 64 - offset)\n")
+    bin.raw("            let n = linux.read(0i64, start, (64 - offset) as usize)\n")
+    bin.raw("            if n <= 0i64:\n                return 0\n")
+    bin.raw("            offset += n as Int\n")
+    bin.raw("        let tag = mesh.word(frame, 1)\n")
+    bin.raw("        let words = mesh.word(frame, 2)\n")
+    return bin.raw("        let destination = mesh.word(frame, 3)\n")
+
+pub func destination(node: Int, port: Int) -> Int:
+    if node == 1:
+        bin.raw("        if destination == 1:\n")
+    else:
+        bin.raw("        else if tag == 0 && words == 0 && destination == ")
+        bin.number(node)
+        bin.raw(":\n")
+    bin.raw("            mesh.request(ctx, frame, \"")
+    token(links.module_token(node))
+    bin.raw(".mesh\\x00\", ")
+    bin.number(port)
+    return bin.raw(", tag, words)\n")
+
+pub func finish_client() -> Int:
+    bin.raw("        else:\n            return 16\n")
+    bin.raw("        let packet = wire.read_ptr(frame, 0, 64)\n")
+    bin.raw("        if linux.write(1i64, packet, 64usize) != 64i64:\n            return 1\n")
+    return bin.raw("    return 0\n")

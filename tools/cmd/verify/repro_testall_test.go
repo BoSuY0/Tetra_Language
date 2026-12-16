@@ -24,7 +24,7 @@ func TestTestAllAuditRecordsAndReplaysBoundFailure(t *testing.T) {
 	root, control := t.TempDir(), t.TempDir()
 	executable := filepath.Join(root, auditExecutable)
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", executable,
-		"./tools/internal/repocmd/validate-ownership-audit")
+		"./tools/internal/verify/auditfacts/cmd")
 	build.Dir = repo
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH=amd64", "GOAMD64=v1",
 		"GOTOOLCHAIN=go1.26.5", "GOEXPERIMENT=nodwarf5")

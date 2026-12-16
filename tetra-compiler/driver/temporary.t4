@@ -1,0 +1,161 @@
+// Staging directories are private children of an already resolved cache.
+// Publish complete trees without replacing another invocation's output.
+module driver.temporary
+
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.targets as targets
+
+pub struct Owner:
+    pub id: Int
+    pub dir: Int
+    pub name: Int
+
+var parent: Int
+var leaf: Int
+var active: Int
+var how: [6]Int
+
+// Preserve the owner while staging subdirectories inside a private tree.
+pub func suspend() -> Owner:
+    let result = Owner(id: active, dir: parent, name: leaf)
+    active = 0
+    parent = 0
+    leaf = 0
+    return result
+
+pub func finish(owner: borrow Owner) -> Int
+uses io:
+    if active != 0:
+        return host.fail("cannot close an outer staging area before its child")
+    active = owner.id
+    parent = owner.dir
+    leaf = owner.name
+    return close(active)
+
+pub func create(root: Int) -> Int
+uses io:
+    if active != 0:
+        return host.fail("staging area already in use")
+    let fd = paths.directories(root, false)
+    defer:
+        linux.close(fd as i64)
+    let first = bin.pos()
+    bin.raw(".tetra-stage-")
+    bin.number(linux.syscall0(39u64) as Int)
+    leaf = str.capture(first)
+    let name = str.terminated(leaf)
+    unsafe:
+        if linux.syscall3(258u64, fd as u64, name.data as u64, 448u64) != 0i64:
+            return host.fail("cannot reserve a private staging directory")
+    parent = root
+    active = paths.join(root, leaf)
+    return active
+
+// A cache can contain arbitrary user-created links and mount points.
+// openat2: NO_XDEV | NO_SYMLINKS | BENEATH. Reject an unsupported host
+// rather than falling back to pathname recursion for a user cache.
+func descend(fd: Int, name: wire.View, cache: Bool) -> Int
+uses io:
+    if !cache:
+        return files.directory(fd, name, false)
+    how[0] = 0xb0000
+    how[4] = 13
+    unsafe:
+        let options = how.ptr as *const Int
+        return linux.syscall4(437u64, fd as u64, name.data as u64, options as u64, 24u64) as Int
+
+func discard(dir: Int, depth: Int, cache: Bool) -> Int
+uses io:
+    entries.start(depth)
+    while entries.advance(dir, depth):
+        let name = entries.name(depth)
+        var flags: u64 = 0u64
+        if entries.kind(depth) == 4:
+            let sub = descend(dir, name, cache)
+            if sub < 0:
+                return host.fail("cannot safely descend into directory")
+            discard(sub, depth + 1, cache)
+            linux.close(sub as i64)
+            flags = 512u64
+        unsafe:
+            if linux.syscall3(263u64, dir as u64, name.data as u64, flags) != 0i64:
+                return host.fail("cannot remove directory entry")
+    return 0
+
+pub func close(root: Int) -> Int
+uses io:
+    if active == 0 || root != active:
+        return host.fail("invalid staging handle")
+    let fd = files.directory(-100, str.text(parent), false)
+    let child = files.directory(fd, str.text(leaf), false)
+    if fd < 0 || child < 0:
+        return host.fail("missing staging area")
+    defer:
+        linux.close(child as i64)
+        linux.close(fd as i64)
+    discard(child, 0, false)
+    let name = str.terminated(leaf)
+    unsafe:
+        if linux.syscall3(263u64, fd as u64, name.data as u64, 512u64) != 0i64:
+            return host.fail("cannot release staging directory")
+    active = 0
+    return 0
+
+func purge(parent0: Int, id: Int, target: Int) -> Int
+uses io:
+    let name = str.terminated(id)
+    let dir = descend(parent0, name, true)
+    if dir == -2:
+        return 0
+    if dir < 0:
+        return host.fail("cannot open cache directory safely")
+    if target != 0:
+        purge(dir, target, 0)
+        linux.close(dir as i64)
+        return 0
+    discard(dir, 0, true)
+    linux.close(dir as i64)
+    unsafe:
+        if linux.syscall3(263u64, parent0 as u64, name.data as u64, 512u64) != 0i64:
+            return host.fail("cannot remove cache directory")
+    return 0
+
+pub func clean(platform: Int) -> Int
+uses io:
+    var target: Int = 0
+    if platform != 0:
+        target = str.literal(targets.name(platform))
+    purge(-100, str.literal(".tetra_cache"), target)
+    purge(-100, str.literal("tetra_cache"), target)
+    bin.raw("Cleaned Tetra cache")
+    if target != 0:
+        bin.raw(" for ")
+        str.emit(target)
+    bin.byte0(10)
+    return bin.send(1)
+
+pub func publish(root: Int, target: Int) -> Bool
+uses io:
+    if active == 0 || root != active || paths.leaf(target) != target:
+        host.fail("invalid staging handle or destination")
+    let fd = files.directory(-100, str.text(parent), false)
+    if fd < 0:
+        host.fail("missing staging directory")
+    defer:
+        linux.close(fd as i64)
+    let a = str.terminated(leaf)
+    let b = str.terminated(target)
+    unsafe:
+        let dir = fd as u64
+        if linux.syscall5(316u64, dir, a.data as u64, dir, b.data as u64, 1u64) == 0i64:
+            active = 0
+            return true
+    close(root)
+    return false

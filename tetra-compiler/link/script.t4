@@ -1,0 +1,224 @@
+// Checked subset of ELF linker scripts: two load segments, ordered input globs,
+// explicit alignment, reserved NOLOAD ranges and upper-bound assertions.
+module link.script
+
+import frontend.lexer as lex
+import lib.core.wire as wire
+import runtime.host as host
+
+pub const INPUT: Int = 1
+pub const ALIGN: Int = 2
+pub const LIMIT: Int = 3
+pub const RESERVE: Int = 4
+var entry_name: Int
+var origin: Int
+var text_segment: Int
+var data_segment: Int
+var commands: [1024]Int
+var tokens: [1024]Int
+var starts: [1024]Int
+var ends: [1024]Int
+var segments: [1024]Int
+var count: Int
+
+pub func base() -> Int:
+    return origin
+
+pub func entry() -> wire.View:
+    let start = lex.begin(entry_name)
+    return host.view(start, lex.end(entry_name) - start)
+
+pub func length() -> Int:
+    return count
+
+pub func op(i: Int) -> Int:
+    return commands[i]
+
+pub func arg(i: Int) -> Int:
+    return starts[i]
+
+pub func size(i: Int) -> Int:
+    return ends[i]
+
+pub func writable(i: Int) -> Bool:
+    return segments[i] == data_segment
+
+pub func location(i: Int) -> Int:
+    return tokens[i]
+
+func action(kind: Int, t: Int, a: Int, b: Int) -> Int
+uses io:
+    if count >= 1023:
+        return lex.error(t, "linker script command limit")
+    count += 1
+    commands[count] = kind
+    tokens[count] = t
+    starts[count] = a
+    ends[count] = b
+    return count
+
+func number() -> Int
+uses io:
+    let t = lex.take()
+    if lex.kind(t) != 2:
+        return lex.error(t, "expected a linker constant")
+    let suffix = host.byte_at(lex.end(t) - 1)
+    if suffix != 75 && suffix != 77:
+        return lex.number(t)
+    var factor: Int = 1024
+    if suffix == 77:
+        factor = 1048576
+    let digits = lex.end(t) - lex.begin(t) - 1
+    if digits <= 0:
+        return lex.error(t, "invalid size")
+    var n: Int = 0
+    var i: Int = 0
+    while i < digits:
+        let d = host.byte_at(lex.begin(t) + i) - 48
+        if d < 0 || d > 9 || n > (2147483647 / factor - d) / 10:
+            return lex.error(t, "linker size overflow")
+        n = n * 10 + d
+        i += 1
+    return n * factor
+
+func segment(flags: Int) -> Int
+uses io:
+    let name = lex.ident()
+    lex.need("PT_LOAD")
+    lex.need("FLAGS")
+    lex.need("(")
+    if number() != flags:
+        return lex.error(name, "expected RX text followed by RW data")
+    lex.need(")")
+    lex.need(";")
+    return lex.name(name)
+
+func selector() -> Int
+uses io:
+    let keep = lex.accept("KEEP")
+    if keep:
+        lex.need("(")
+    lex.need("*")
+    lex.need("(")
+    while !lex.accept(")"):
+        let t = lex.need(".")
+        lex.ident()
+        while lex.begin(lex.at()) == lex.end(lex.at() - 1) && lex.accept("."):
+            if lex.accept("*"):
+                break
+            lex.ident()
+        action(INPUT, t, lex.begin(t), lex.end(lex.at() - 1))
+    if keep:
+        lex.need(")")
+    return count
+
+func section() -> Int
+uses io:
+    let t = lex.need(".")
+    if lex.accept("="):
+        lex.need("ALIGN")
+        lex.need("(")
+        let align = number()
+        if align <= 0 || align > 1048576 || align & align - 1 != 0:
+            return lex.error(t, "expected a power-of-two alignment")
+        lex.need(")")
+        lex.need(";")
+        return action(ALIGN, t, align, 0)
+    lex.ident()
+    let mark = count
+    if lex.kind(lex.at()) == 2:
+        let address = number()
+        lex.need("(")
+        lex.need("NOLOAD")
+        lex.need(")")
+        lex.need(":")
+        lex.need("{")
+        lex.need(".")
+        lex.need("+=")
+        action(RESERVE, t, address, number())
+        lex.need(";")
+        lex.need("}")
+    else:
+        lex.need(":")
+        lex.need("{")
+        while !lex.accept("}"):
+            selector()
+    lex.need(":")
+    let part = lex.name(lex.ident())
+    if part != text_segment && part != data_segment:
+        return lex.error(t, "unknown program header")
+    var i = mark + 1
+    while i <= count:
+        segments[i] = part
+        i += 1
+    return count
+
+func assertion(t: Int) -> Int
+uses io:
+    lex.need("(")
+    lex.need(".")
+    lex.need("<")
+    let bound = number()
+    lex.need(",")
+    let message = lex.take()
+    if lex.kind(message) != 3:
+        return lex.error(t, "expected an assertion message")
+    lex.need(")")
+    lex.accept(";")
+    return action(LIMIT, t, bound, 0)
+
+pub func load() -> Int
+uses io:
+    let offset = host.link_input(true)
+    lex.seek(lex.scan(offset))
+    lex.need("ENTRY")
+    lex.need("(")
+    entry_name = lex.ident()
+    lex.need(")")
+    lex.need("PHDRS")
+    lex.need("{")
+    text_segment = segment(5)
+    data_segment = segment(6)
+    if text_segment == data_segment:
+        return lex.error(lex.at(), "duplicate program header")
+    lex.need("}")
+    lex.need("SECTIONS")
+    lex.need("{")
+    lex.need(".")
+    lex.need("=")
+    origin = number()
+    if origin < 4096 || origin > 0x70000000 || origin & 4095 != 0:
+        return lex.error(lex.at() - 1, "expected a page-aligned low image base")
+    lex.need(";")
+    while !lex.accept("}"):
+        if lex.accept("ASSERT"):
+            assertion(lex.at() - 1)
+        else:
+            section()
+    if lex.kind(lex.at()) != 0:
+        return lex.error(lex.at(), "unexpected linker script content")
+    return count
+
+func matches(i: Int, name: wire.View) -> Bool:
+    var n = ends[i] - starts[i]
+    if host.byte_at(ends[i] - 1) == 42:
+        n -= 1
+    else if name.len != n:
+        return false
+    if name.len < n:
+        return false
+    var j: Int = 0
+    while j < n:
+        if wire.view_byte(name, j) != host.byte_at(starts[i] + j):
+            return false
+        j += 1
+    return true
+
+pub func group(name: wire.View) -> Int
+uses io:
+    var i: Int = 1
+    while i <= count:
+        if commands[i] == INPUT && matches(i, name):
+            return i
+        i += 1
+    return host.fail("unmapped input section in linker script")

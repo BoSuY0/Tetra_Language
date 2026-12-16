@@ -1,0 +1,29 @@
+module initialization
+
+var countdown: Int = 3
+var offset: Int = -7
+var first: Bool = true
+
+enum Outcome:
+    case value(Pair)
+    case empty
+
+struct Pair:
+    x: Int
+    y: Int
+
+func pair(x: Int, y: Int = 7) -> Outcome:
+    return Outcome.value(Pair(x: x, y: y))
+
+func main() -> Int:
+    if countdown > 0:
+        countdown -= 1
+        first = false
+        return main()
+    if first:
+        return 1
+    match pair(offset):
+    case Outcome.value(point):
+        return point.x + point.y
+    case Outcome.empty:
+        return 2

@@ -1,0 +1,147 @@
+// Line-oriented metadata has quoted fields as well as bare package IDs and
+// platform names. Preserve byte offsets for precise dependency edits.
+module driver.fields
+
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import link.image as bin
+import runtime.host as host
+
+var input: Int
+var cursor: Int
+var row: Int
+var begin: Int
+var indent: Int
+var values: [64]Int
+var count: Int
+
+pub func start(source: Int) -> Int:
+    input = source
+    cursor = 0
+    row = 0
+    return source
+
+pub func index() -> Int:
+    return row
+
+pub func first() -> Int:
+    return begin
+
+pub func end() -> Int:
+    return cursor
+
+pub func margin() -> Int:
+    return indent
+
+pub func size() -> Int:
+    return count
+
+pub func get(i: Int) -> Int:
+    if i < 0 || i >= count:
+        return 0
+    return values[i]
+
+pub func fail(message: borrow String) -> Int
+uses io:
+    bin.rewind(0)
+    bin.raw("line ")
+    bin.number(row)
+    bin.raw(": ")
+    bin.send(2)
+    return host.fail(message)
+
+func space(c: Int) -> Bool:
+    return c == 32 || c == 9 || c == 13
+
+func quoted(s: wire.View, at: Int) -> Int
+uses io:
+    let first0 = bin.pos()
+    var i = at + 1
+    while i < s.len:
+        var c = wire.view_byte(s, i)
+        i += 1
+        if c == 34:
+            values[count] = str.capture(first0)
+            return i
+        if c == 92:
+            c = wire.view_byte(s, i)
+            i += 1
+            if c == 110:
+                c = 10
+            else if c == 114:
+                c = 13
+            else if c == 116:
+                c = 9
+            else if c != 34 && c != 92 && c != 47:
+                return fail("invalid metadata escape")
+        else if c < 32:
+            return fail("invalid byte in quoted value")
+        bin.byte0(c)
+    return fail("unterminated quoted value")
+
+func bare(s: wire.View, at: Int) -> Int
+uses io:
+    var i = at
+    var quote = false
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        if space(c) && !quote:
+            break
+        if c == 34:
+            quote = !quote
+        i += 1
+    if quote:
+        return fail("unterminated quoted argument")
+    values[count] = str.intern(paths.slice(s, at, i))
+    return i
+
+pub func next() -> Bool
+uses io:
+    let body = str.text(input)
+    while cursor < body.len:
+        row += 1
+        begin = cursor
+        while cursor < body.len && wire.view_byte(body, cursor) != 10:
+            cursor += 1
+        let s = paths.slice(body, begin, cursor)
+        if cursor < body.len:
+            cursor += 1
+        count = 0
+        var i: Int = 0
+        while i < s.len:
+            let c = wire.view_byte(s, i)
+            if space(c):
+                i += 1
+                continue
+            if c == 35 || c == 47 && wire.view_byte(s, i + 1) == 47:
+                break
+            if count == 64:
+                fail("too many metadata fields")
+            if count == 0:
+                indent = i
+            if c == 34:
+                i = quoted(s, i)
+                if i < s.len && !space(wire.view_byte(s, i)):
+                    fail("expected space after quoted value")
+            else:
+                i = bare(s, i)
+            count += 1
+        if count != 0:
+            return true
+    return false
+
+pub func trim(id: Int, suffix: Int) -> Int
+uses io:
+    let data = str.text(id)
+    if wire.view_byte(data, data.len - 1) != suffix:
+        return id
+    return str.intern(paths.slice(data, 0, data.len - 1))
+
+pub func starts(id: Int, prefix: borrow String) -> Bool
+uses io:
+    let data = str.text(id)
+    if prefix.len > data.len:
+        return false
+    let part = paths.slice(data, 0, prefix.len)
+    return bin.compare(part, wire.text_view(prefix)) == 0

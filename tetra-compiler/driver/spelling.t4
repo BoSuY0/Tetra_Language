@@ -1,0 +1,134 @@
+// Intern bytes independently of any one source arena. IDs survive switching
+// files and compare by content, including inputs with the same hash.
+module driver.spelling
+
+import frontend.lexer as lex
+import lib.core.wire as wire
+import link.image as bin
+import runtime.column as col
+import runtime.host as host
+
+var offsets: ptr
+var storage: ptr
+var slots: ptr
+var count: Int
+
+pub func start() -> Int
+uses io:
+    if active():
+        return 0
+    offsets = col.reserve(1048577)
+    slots = col.reserve(2097152)
+    storage = col.reserve(8388608)
+    return 0
+
+func active() -> Bool:
+    let nil: ptr = 0
+    return offsets != nil
+
+pub func text(id: Int) -> wire.View
+uses io:
+    if id == 0:
+        return wire.text_view("")
+    let base = col.read(offsets, id - 1)
+    let n = col.read(offsets, id) - base - 1
+    unsafe:
+        let p = col.bytes(storage).offset(base as isize)
+        return wire.View(data: p as *const u8, len: n)
+
+pub func compare(a: Int, b: Int) -> Int
+uses io:
+    if a == b:
+        return 0
+    return bin.compare(text(a), text(b))
+
+pub func terminated(id: Int) -> wire.View
+uses io:
+    let name = text(id)
+    if name.len == 0 || !wire.no_nul(name):
+        host.fail("expected a nonempty name without embedded NULs")
+    return wire.View(data: name.data, len: name.len + 1)
+
+pub func intern(name: wire.View) -> Int
+uses io:
+    if name.len == 0:
+        return 0
+    var h: Int = 0
+    var i: Int = 0
+    while i < name.len:
+        h = h * 127 + wire.view_byte(name, i) & 2097151
+        i += 1
+    while col.read(slots, h) != 0:
+        let id = col.read(slots, h)
+        let stored = text(id)
+        if stored.len == name.len && bin.compare(stored, name) == 0:
+            return id
+        h = h + 1 & 2097151
+    let at = col.read(offsets, count)
+    if count == 1048576 || name.len >= 33554432 - at:
+        return host.fail("tooling string pool exhausted")
+    unsafe:
+        let dest = col.bytes(storage)
+        i = 0
+        while i < name.len:
+            dest.offset((at + i) as isize).write(wire.view_byte(name, i) as u8)
+            i += 1
+    count += 1
+    // Keep the mapping's zero after each length-delimited string. Path
+    // operations can validate the terminator without a second copy.
+    col.write(offsets, count, at + name.len + 1)
+    return col.write(slots, h, count)
+
+pub func literal(s: borrow String) -> Int
+uses io:
+    return intern(wire.text_view(s))
+
+pub func is(id: Int, expected: borrow String) -> Bool
+uses io:
+    return bin.compare(text(id), wire.text_view(expected)) == 0
+
+pub func emit(id: Int) -> Int
+uses io:
+    return bin.append(text(id))
+
+pub func capture(position: Int) -> Int
+uses io:
+    let name = intern(bin.tail(position))
+    bin.rewind(position)
+    return name
+
+pub func join(a: Int, separator: borrow String, b: Int) -> Int
+uses io:
+    let pos = bin.pos()
+    bin.append(text(a))
+    bin.raw(separator)
+    bin.append(text(b))
+    return capture(pos)
+
+pub func token(t: Int) -> Int
+uses io:
+    if lex.kind(t) == 3:
+        return intern(host.view(lex.begin(t) + 1, lex.end(t) - lex.begin(t) - 2))
+    return intern(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+
+pub func path(t: Int, end: Int) -> Int
+uses io:
+    if end <= t + 1:
+        return token(t)
+    let pos = bin.pos()
+    var i = t
+    while i < end:
+        bin.append(host.view(lex.begin(i), lex.end(i) - lex.begin(i)))
+        i += 1
+    return capture(pos)
+
+pub func qualified(owner: Int, name: Int) -> Int
+uses io:
+    if owner == 0:
+        return name
+    let a = text(owner)
+    let b = text(name)
+    if b.len > a.len && wire.view_byte(b, a.len) == 46:
+        if bin.compare(a, wire.View(data: b.data, len: a.len)) == 0:
+            return name
+    return join(owner, ".", name)

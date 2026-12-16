@@ -1,0 +1,771 @@
+// Compiler-injected Linux heap. The calling convention serializes the
+// mutable lists if the program can start threads. None of these functions
+// allocate through the language heap or call back into user code.
+module runtime.heap
+
+const SPAN: usize = 65536usize
+const DIRECT: usize = 4096usize
+const HEADER: usize = 32usize
+// Direct slice data follows the private row and the two-word descriptor.
+// Align the payload for cache-line-aligned native packet and worker ABIs.
+const DIRECT_PAD: usize = 16usize
+// Slab bases are page aligned and direct allocations use a zero base.
+// Count extra, compiler-proved descriptor owners in the unused low bits.
+// A normal allocation has no extra owners and pays no storage overhead.
+const SHARES: usize = 4095usize
+
+// Bit 63 is outside the Linux userspace address range. A claim follows
+// the allocation, not any individual descriptor. Scratch pages, boxes,
+// empty values and the worker registry are private allocator storage.
+func claim_mask() -> usize:
+    return 0x8000000000000000u64 as usize
+
+var cursor: usize
+var remaining: usize
+var scratch: usize
+var byte_head: usize
+var region_head: usize
+var region_ticket: usize
+const LINKS: usize = 24usize
+var classes: [7]usize
+var active: [128]usize
+var issued: usize
+var handles: [128]usize
+
+func mapping(bytes: usize) -> usize
+uses io:
+    let base = core.heap_syscall(9, 0, bytes, 3, 34, -1, 0)
+    if base <= 0i64:
+        return 0usize
+    core.heap_event(5, bytes)
+    return base as usize
+
+func aligned(bytes: usize) -> usize:
+    return (bytes + 7usize) & (0usize - 8usize)
+
+// Exported physical blocks honor the v2 usable-size promise. Keep the
+// logical size separate so a native slice never exposes class slack.
+func usable_bytes(n: usize) -> usize:
+    if n == 0usize:
+        return 0usize
+    if n <= 16usize:
+        return 16usize
+    var step = 16usize
+    if n <= 32768usize:
+        step = 4usize
+        while step * 8usize < n:
+            step += step
+    return (n + step - 1usize) & (0usize - step)
+
+func physical_bytes(total: usize, storage: usize) -> usize:
+    if storage & (claim_mask() >> 2usize) != 0usize:
+        return aligned(usable_bytes(total - 16usize)) + 16usize
+    return aligned(total)
+
+// Shared descriptors, copied strings and escaping environments live until
+// process exit. Suballocate small values from zero-filled, demand-paged spans.
+pub func grow(bytes: usize) -> usize
+uses io:
+    let size = aligned(bytes)
+    if size > SPAN / 2usize:
+        let page = mapping(size)
+        if page != 0usize:
+            core.heap_event(1, bytes)
+        return page
+    if remaining < size:
+        cursor = mapping(SPAN)
+        if cursor == 0usize:
+            return 0usize
+        remaining = SPAN
+    let result = cursor
+    cursor += size
+    remaining -= size
+    core.heap_event(1, bytes)
+    return result
+
+// The caller keeps the previous head in its own frame, below the operand
+// stack. Even recursive calls then own disjoint, zero-initialized mappings.
+pub func checkpoint() -> usize:
+    let previous = scratch
+    scratch = 0usize
+    return previous
+
+pub func temporary(bytes: usize) -> usize
+uses io, mem:
+    let size = aligned(bytes)
+    unsafe:
+        if scratch != 0usize:
+            let prior = scratch as *mut usize
+            let used = prior.offset(2isize).read()
+            if prior.offset(1isize).read() - used >= size:
+                prior.offset(2isize).write(used + size)
+                let charged = prior.offset(3isize)
+                charged.write(charged.read() + bytes)
+                core.heap_event(2, bytes)
+                return scratch + used
+        var extent = size + HEADER
+        if extent < SPAN:
+            extent = SPAN
+        let base = mapping(extent)
+        if base == 0usize:
+            return 0usize
+        let block = base as *mut usize
+        block.write(scratch)
+        block.offset(1isize).write(extent)
+        block.offset(2isize).write(size + HEADER)
+        block.offset(3isize).write(bytes)
+        scratch = base
+        core.heap_event(2, bytes)
+        return base + HEADER
+
+pub func reset(previous: usize) -> Int
+uses io, mem:
+    unsafe:
+        while scratch != 0usize:
+            let base = scratch
+            let block = base as *mut usize
+            scratch = block.read()
+            let extent = block.offset(1isize).read()
+            let charged = block.offset(3isize).read()
+            if core.heap_syscall(11, base, extent) != 0i64:
+                return 0
+            core.heap_event(3, charged)
+            core.heap_event(6, extent)
+    scratch = previous
+    return 1
+
+// The Linux process arena has a distinct failure contract. Share the
+// demand-paged spans and scoped checkpoints, without adding reference counts
+// or a release list to ordinary process-lifetime allocations.
+func process_result(address: usize) -> usize
+uses io:
+    if address == 0usize:
+        let message = "tetra: process heap mmap allocation failed\n"
+        unsafe:
+            core.heap_syscall(1, 2, message.ptr, message.len)
+        core.heap_syscall(231, 2)
+    return address
+
+pub func process_grow(bytes: usize) -> usize
+uses io:
+    return process_result(grow(bytes))
+
+pub func process_temporary(bytes: usize) -> usize
+uses io, mem:
+    return process_result(temporary(bytes))
+
+func bucket(address: usize) -> Int:
+    return ((address >> 6usize ^ address >> 12usize) & 127usize) as Int
+
+// Non-full spans are doubly linked within each size class. A span contains
+// a page-aligned header followed by slots, each with a private ownership row.
+// Header: next, previous, free-list head, high water mark, live slots.
+func prepend(index: Int, base: usize) -> Int
+uses mem:
+    unsafe:
+        let span = base as *mut usize
+        let next = classes[index]
+        if next != 0usize:
+            let head = next as *mut usize
+            head.offset(1isize).write(base)
+        span.write(next)
+        span.offset(1isize).write(0usize)
+        classes[index] = base
+    return 1
+
+func unlink(index: Int, base: usize) -> Int
+uses mem:
+    unsafe:
+        let span = base as *mut usize
+        let next = span.read()
+        let previous = span.offset(1isize).read()
+        if previous == 0usize:
+            classes[index] = next
+        else:
+            let left = previous as *mut usize
+            left.write(next)
+        if next != 0usize:
+            let right = next as *mut usize
+            right.offset(1isize).write(previous)
+    return 1
+
+func full(base: usize, size: usize) -> Bool
+uses mem:
+    unsafe:
+        let span = base as *mut usize
+        return span.offset(2isize).read() == 0usize &&
+            span.offset(3isize).read() + size > SPAN
+
+func small(index: Int, size: usize) -> usize
+uses io, mem:
+    var base = classes[index]
+    unsafe:
+        if base == 0usize:
+            base = mapping(SPAN)
+            if base == 0usize:
+                return 0usize
+            let fresh = base as *mut usize
+            fresh.offset(3isize).write(64usize)
+            prepend(index, base)
+        let span = base as *mut usize
+        var at = span.offset(2isize).read()
+        if at != 0usize:
+            let slot = at as *mut usize
+            span.offset(2isize).write(slot.read())
+        else:
+            let top = span.offset(3isize).read()
+            at = base + top
+            span.offset(3isize).write(top + size)
+        span.offset(4isize).write(span.offset(4isize).read() + 1usize)
+        if full(base, size):
+            unlink(index, base)
+        let header = at as *mut usize
+        header.offset(2isize).write(base)
+        header.offset(3isize).write(index as usize)
+        return at
+
+// An exact address lookup precedes every owned drop. Never infer a header by
+// reading memory before an arbitrary slice, e.g. a window or a static array.
+pub func owned(bytes: usize) -> usize
+uses io, mem:
+    return reserve_payload(bytes, 0usize)
+
+func reserve_payload(bytes: usize, padding: usize) -> usize
+uses io, mem:
+    var address: usize = 0usize
+    let required = aligned(bytes) + HEADER + padding
+    if required < bytes:
+        return 0usize
+    if required <= DIRECT:
+        var size = 64usize
+        var index: Int = 0
+        while size < required:
+            size += size
+            index += 1
+        address = small(index, size)
+    else:
+        let page = mapping(required + DIRECT_PAD)
+        if page != 0usize:
+            address = page + DIRECT_PAD
+    if address == 0usize:
+        return 0usize
+    unsafe:
+        let row = address as *mut usize
+        let key = bucket(address)
+        row.write(active[key])
+        row.offset(1isize).write(bytes)
+        active[key] = address
+    core.heap_event(1, bytes)
+    return address + HEADER
+
+func recycle(address: usize, base: usize, index: Int) -> Int
+uses io, mem:
+    let size = 64usize << (index as usize)
+    unsafe:
+        let span = base as *mut usize
+        let count = span.offset(4isize).read() - 1usize
+        span.offset(4isize).write(count)
+        if count == 0usize:
+            unlink(index, base)
+            if core.heap_syscall(11, base, SPAN) != 0i64:
+                return 0
+            core.heap_event(6, SPAN)
+            return 1
+        if full(base, size):
+            prepend(index, base)
+        let slot = address as *mut usize
+        var i = 4isize
+        while i < (size / sizeof(usize)) as isize:
+            slot.offset(i).write(0usize)
+            i += 1isize
+        slot.write(span.offset(2isize).read())
+        span.offset(2isize).write(address)
+    return 1
+
+// A shared pointer may refer to an interior word. Verify the whole range
+// against one live payload, excluding the allocator and descriptor headers.
+pub func contains(start: usize, bytes: usize) -> Int
+uses mem:
+    var key: Int = 0
+    unsafe:
+        while key < 128:
+            var at = active[key]
+            while at != 0usize:
+                let row = at as *mut usize
+                let base = at + HEADER + 16usize
+                if start >= base:
+                    let extent = row.offset(1isize).read() - 16usize
+                    if bytes <= extent && start - base <= extent - bytes:
+                        return 1
+                at = row.read()
+            key += 1
+    return 0
+
+// A displaced pointer must stay within its original payload, even if
+// another live allocation happens to contain its destination. A zero-width
+// access permits a one-past result; a load or store always checks its width.
+pub func locate(start: usize, bytes: usize, delta: isize) -> usize
+uses mem:
+    if delta < 0isize:
+        let back = 0usize - (delta as usize)
+        if back > start || contains(start - back, back) == 0:
+            return 0usize
+        return start - back
+    let distance = delta as usize
+    if distance + bytes < distance || contains(start, distance + bytes) == 0:
+        return 0usize
+    return start + distance
+
+pub func release(data: usize, bytes: usize) -> Int
+uses io, mem:
+    let address = data - HEADER - 16usize
+    let key = bucket(address)
+    var at = active[key]
+    var previous: usize = 0usize
+    unsafe:
+        while at != 0usize:
+            let row = at as *mut usize
+            if at == address:
+                let total = row.offset(1isize).read()
+                // Neither a scope loan nor a pending ABI handoff may
+                // be destroyed by a local release.
+                let state = row.offset(3isize).read()
+                if total != bytes + 16usize || state >= 8usize:
+                    return 0
+                let storage = row.offset(2isize).read()
+                let registered = storage & (claim_mask() >> 1usize) != 0usize
+                let claimed = storage & claim_mask() != 0usize
+                let wide = storage & (claim_mask() >> 2usize) != 0usize
+                let base = storage & ~(7usize * (claim_mask() >> 2usize))
+                if base & SHARES != 0usize:
+                    row.offset(2isize).write(storage - 1usize)
+                    return 1
+                var padding = 0usize
+                if registered:
+                    if unlink_member(at) == 0:
+                        return 0
+                if registered || wide:
+                    padding = LINKS
+                if claimed && wide:
+                    core.owner_event(5, bytes)
+                else if claimed:
+                    core.owner_event(1, bytes)
+                if previous == 0usize:
+                    active[key] = row.read()
+                else:
+                    let prior = previous as *mut usize
+                    prior.write(row.read())
+                if base == 0usize:
+                    let size = DIRECT_PAD + HEADER + physical_bytes(total, storage) + padding
+                    if core.heap_syscall(11, at - DIRECT_PAD, size) != 0i64:
+                        return 0
+                    core.heap_event(6, size)
+                else if recycle(at, base, (state & 7usize) as Int) == 0:
+                    return 0
+                if claimed && wide:
+                    core.owner_event(6, bytes)
+                else if claimed:
+                    core.owner_event(2, bytes)
+                core.heap_event(4, total)
+                return 1
+            previous = at
+            at = row.read()
+    return 0
+
+// An implicit value can be shared by several non-owning projections. Its
+// region outlives them all. Only those allocations have a trailer, outside
+// the checked payload. An earlier explicit retirement removes it in O(1).
+// A serial, rather than a pointer, survives retirement of the saved head.
+func trailer(at: usize) -> *mut usize
+uses mem:
+    unsafe:
+        let row = at as *mut usize
+        let n = physical_bytes(row.offset(1isize).read(), row.offset(2isize).read())
+        return (at + HEADER + n) as *mut usize
+
+func link_member(at: usize) -> Int
+uses mem:
+    unsafe:
+        let entry = trailer(at)
+        region_ticket += 1usize
+        entry.write(region_head)
+        entry.offset(1isize).write(0usize)
+        entry.offset(2isize).write(region_ticket)
+        if region_head != 0usize:
+            trailer(region_head).offset(1isize).write(at)
+        region_head = at
+    return 1
+
+func unlink_member(at: usize) -> Int
+uses mem:
+    unsafe:
+        let entry = trailer(at)
+        let older = entry.read()
+        let newer = entry.offset(1isize).read()
+        if newer == 0usize:
+            if region_head != at:
+                return 0
+            region_head = older
+        else:
+            trailer(newer).write(older)
+        if older != 0usize:
+            trailer(older).offset(1isize).write(newer)
+    return 1
+
+pub func region_mark() -> usize:
+    return region_ticket
+
+pub func region_leave(mark: usize) -> Int
+uses io, mem:
+    if mark > region_ticket:
+        return 0
+    unsafe:
+        while region_head != 0usize:
+            let head = region_head
+            if trailer(head).offset(2isize).read() <= mark:
+                break
+            let row = head as *mut usize
+            let total = row.offset(1isize).read()
+            // Loans, unbalanced shares and outstanding exported tokens
+            // cannot be destroyed by a region exit.
+            if total < 16usize || row.offset(2isize).read() & SHARES != 0usize ||
+               row.offset(3isize).read() >= 8usize ||
+               release(head + HEADER + 16usize, total - 16usize) == 0 || region_head == head:
+                return 0
+    return 1
+
+// A checked internal byte allocation exposes the data, never its slice
+// descriptor. In a closed synchronous call tree that private word links
+// the allocation to the nearest frame with no outgoing pointer path.
+pub func byte_mark() -> usize:
+    return byte_head
+
+pub func byte_owner(descriptor: usize) -> usize
+uses mem:
+    let data = descriptor + 8usize
+    if lookup(data) == 0usize:
+        return 0usize
+    unsafe:
+        let link = descriptor as *mut usize
+        if link.read() != data:
+            return 0usize
+        link.write(byte_head)
+    byte_head = descriptor
+    return data
+
+pub func byte_leave(mark: usize) -> Int
+uses io, mem:
+    while byte_head != mark:
+        let data = byte_head + 8usize
+        let at = lookup(data)
+        if at == 0usize:
+            return 0
+        unsafe:
+            let total = (at as *mut usize).offset(1isize).read()
+            byte_head = (byte_head as *mut usize).read()
+            if total < 16usize || release(data, total - 16usize) == 0:
+                return 0
+    return 1
+
+// An exact live payload, never a descriptor or an interior pointer.
+func lookup(data: usize) -> usize
+uses mem:
+    let address = data - HEADER - 16usize
+    var at = active[bucket(address)]
+    unsafe:
+        while at != 0usize && at != address:
+            at = (at as *mut usize).read()
+    return at
+
+// A scope and its worker tickets are not addresses. Tokens are never
+// reissued even when a new worker occupies the very same heap block.
+// The allocator lock covers each lookup, publication and removal.
+func handle_at(token: usize) -> usize
+uses mem:
+    if token == 0usize:
+        return 0usize
+    var at = handles[(token >> 1usize & 127usize) as Int]
+    unsafe:
+        while at != 0usize:
+            let row = at as *mut usize
+            if row.offset(8isize).read() == token:
+                return at
+            at = row.offset(9isize).read()
+    return 0usize
+
+pub func scope_find(token: usize) -> usize
+uses mem:
+    if token & 1usize != 0usize:
+        return 0usize
+    let at = handle_at(token)
+    unsafe:
+        if at != 0usize && (at as *mut usize).offset(1isize).read() == 0usize:
+            return at
+    return 0usize
+
+pub func worker_find(scope: usize, ticket: usize) -> usize
+uses mem:
+    if ticket & 1usize == 0usize:
+        return 0usize
+    let parent = scope_find(scope)
+    let at = handle_at(ticket)
+    unsafe:
+        if at != 0usize && parent != 0usize:
+            let row = at as *mut usize
+            if row.offset(1isize).read() == parent && row.offset(6isize).read() == 0usize:
+                return at
+    return 0usize
+
+// A scope stores its deadline (-1 for unbounded, 0 after cancel) in word
+// two and its future group in word seven. A ticket uses these words for
+// its stack and incoming list link, so joins can unlink in any order.
+pub func handle_open(scope: usize, worker: usize) -> usize
+uses io, mem:
+    var parent = 0usize
+    if worker != 0usize:
+        parent = scope_find(scope)
+        if parent == 0usize:
+            return 0usize
+        unsafe:
+            if (parent as *mut usize).offset(2isize).read() as Int != -1:
+                return 0usize
+    let next = issued + 2usize
+    if next == 0usize:
+        return 0usize
+    let at = owned(80usize)
+    if at == 0usize:
+        return 0usize
+    issued = next
+    let token = next | worker
+    let key = (next >> 1usize & 127usize) as Int
+    unsafe:
+        let row = at as *mut usize
+        var i = 0
+        while i < 8:
+            row.offset(i as isize).write(0usize)
+            i += 1
+        if parent != 0usize:
+            let head = parent as *mut usize
+            let first = head.read()
+            row.offset(1isize).write(parent)
+            row.offset(5isize).write(first)
+            row.offset(7isize).write(parent)
+            if first != 0usize:
+                let prior = first as *mut usize
+                prior.offset(7isize).write(at + 40usize)
+            head.write(at)
+        else:
+            row.offset(2isize).write(~0usize)
+        row.offset(8isize).write(token)
+        row.offset(9isize).write(handles[key])
+        handles[key] = at
+    return at
+
+// A joined ticket no longer supplies result storage: the caller has a
+// frame copy. Retire a scope only after draining every worker and loan.
+pub func handle_end(at: usize) -> Int
+uses io, mem:
+    unsafe:
+        let row = at as *mut usize
+        let token = row.offset(8isize).read()
+        let key = (token >> 1usize & 127usize) as Int
+        var current = handles[key]
+        var prior = 0usize
+        while current != at:
+            if current == 0usize:
+                return 0
+            prior = current
+            current = (current as *mut usize).offset(9isize).read()
+        if token & 1usize != 0usize:
+            if row.offset(6isize).read() == 0usize:
+                return 0
+            let incoming = row.offset(7isize).read()
+            let next = row.offset(5isize).read()
+            if next != 0usize:
+                let after = next as *mut usize
+                after.offset(7isize).write(incoming)
+            let link = incoming as *mut usize
+            link.write(next)
+        else if row.read() != 0usize || row.offset(1isize).read() != 1usize:
+            return 0
+        let tail = row.offset(9isize).read()
+        if prior == 0usize:
+            handles[key] = tail
+        else:
+            let before = prior as *mut usize
+            before.offset(9isize).write(tail)
+    return release(at + 16usize, 64usize)
+
+// Channel control and slot buffers are lent together until the last
+// worker has joined. Never register a view, an object token or an
+// allocation already on loan. Only touch a header found in the live set.
+func backing(descriptor: usize, stride: usize) -> usize
+uses mem:
+    let at = lookup(descriptor + 8usize)
+    if at == 0usize || stride == 0usize:
+        return 0usize
+    unsafe:
+        let view = descriptor as *mut usize
+        let count = view.offset(-1isize).read()
+        let row = at as *mut usize
+        if count == 0usize || count > 2147483647usize / stride ||
+           view.read() != descriptor + 8usize || row.offset(3isize).read() >= 8usize ||
+           row.offset(2isize).read() & SHARES != 0usize ||
+           row.offset(1isize).read() != count * stride + 16usize:
+            return 0usize
+    return at
+
+// The first three words hold the sequence and a readable empty slice.
+// Each of the 64 reusable rows holds ticket, scope, control, data and type.
+// The allocator lock covers the entire operation, including publication.
+pub func channel_open(token: usize, control: usize, slots: usize, kind: usize,
+                      stride: usize, table: usize) -> usize
+uses mem:
+    let scope = scope_find(token)
+    if scope == 0usize:
+        return 0usize
+    unsafe:
+        if (scope as *mut usize).offset(2isize).read() == 0usize:
+            return 0usize
+    let left = backing(control, 4usize)
+    let right = backing(slots, stride)
+    if left == 0usize || right == 0usize || left == right:
+        return 0usize
+    unsafe:
+        if (control as *mut usize).offset(-1isize).read() != 9usize:
+            return 0usize
+        let base = table as *mut usize
+        let next = base.read() + 64usize
+        if next == 0usize:
+            return 0usize
+        var i = 0
+        while i < 64:
+            let row = base.offset((3 + i * 5) as isize)
+            if row.read() == 0usize:
+                let first = (left as *mut usize).offset(3isize)
+                let second = (right as *mut usize).offset(3isize)
+                first.write(first.read() | 8usize)
+                second.write(second.read() | 8usize)
+                let ticket = next | i as usize
+                row.offset(1isize).write(scope)
+                row.offset(2isize).write(control)
+                row.offset(3isize).write(slots)
+                row.offset(4isize).write(kind)
+                base.write(next)
+                row.write(ticket)
+                return ticket
+            i += 1
+    return 0usize
+
+pub func channel_find(ticket: usize, kind: usize, table: usize) -> usize
+uses mem:
+    unsafe:
+        let slot = (ticket & 63usize) as isize
+        let row = (table as *mut usize).offset(3isize + slot * 5isize)
+        if ticket == 0usize || row.read() != ticket || row.offset(4isize).read() != kind:
+            return 0usize
+        return row as usize
+
+// A close attempt must not invalidate a ticket or block a sender
+// before the library finishes its gate. Return the loans only after
+// joining. The caller still owns every unconsumed element in the slots.
+pub func channel_drain(scope: usize, finish: Int, table: usize) -> Int
+uses mem:
+    unsafe:
+        var i = 0
+        while i < 64:
+            let row = (table as *mut usize).offset((3 + i * 5) as isize)
+            if row.read() != 0usize && row.offset(1isize).read() == scope:
+                if finish == 0:
+                    let control = row.offset(2isize).read() as *mut usize
+                    if (control.read() as *mut i32).offset(7isize).read() != 2:
+                        return 0
+                else:
+                    var j = 2isize
+                    while j <= 3isize:
+                        let at = lookup(row.offset(j).read() + 8usize)
+                        if at == 0usize:
+                            return 0
+                        let state = (at as *mut usize).offset(3isize)
+                        state.write(state.read() & 7usize)
+                        j += 1isize
+                    row.write(0usize)
+            i += 1
+    return 1
+
+// Duplicate an exact, live descriptor, never a subview, scope loan or
+// object handle. The allocator lock also covers this update in threaded code.
+pub func retain(descriptor: usize) -> usize
+uses mem:
+    let data = descriptor + 8usize
+    let at = lookup(data)
+    if at == 0usize:
+        return 0usize
+    unsafe:
+        let row = at as *mut usize
+        let base = row.offset(2isize).read()
+        if base & SHARES == SHARES || row.offset(3isize).read() >= 8usize ||
+           row.offset(1isize).read() < 16usize || (descriptor as *mut usize).read() != data:
+            return 0usize
+        row.offset(2isize).write(base + 1usize)
+    return descriptor
+
+// The compiler supplies an exclusive local, record field or collection cell.
+// Empty the field before releasing the payload: a later lexical cleanup
+// may follow an explicit drop on only one of the incoming paths.
+pub func retire(cell: usize) -> Int
+uses io, mem:
+    unsafe:
+        let field = cell as *mut usize
+        let descriptor = field.read()
+        if descriptor == 0usize:
+            return 1
+        let data = descriptor + 8usize
+        let address = lookup(data)
+        if address == 0usize:
+            return 0
+        let header = address as *mut usize
+        let bytes = header.offset(1isize).read()
+        if bytes < 16usize:
+            return 0
+        field.write(0usize)
+        return release(data, bytes - 16usize)
+
+// Only a managed closure carries both high bits. A scalar snapshot
+// contains a code address, captured words and a zero-length trailer.
+// Validate the exact allocation and its trailer before following offsets.
+pub func retire_closure(cell: usize) -> Int
+uses io, mem:
+    unsafe:
+        let field = cell as *mut u64
+        let value = field.read()
+        if value >> 62u64 != 3u64:
+            field.write(0u64)
+            return 1
+        let data = (value & 0x3fffffffffffffffu64) as usize
+        let address = lookup(data)
+        if address == 0usize:
+            return 0
+        let total = (address as *mut usize).offset(1isize).read()
+        if total < 40usize || total & 7usize != 0usize:
+            return 0
+        let words = (total - 16usize) / 8usize
+        let record = data as *mut u64
+        let count = record.offset((words - 1usize) as isize).read() as usize
+        if count >= words - 1usize:
+            return 0
+        field.write(0u64)
+        var i = words - 1usize - count
+        while i < words - 1usize:
+            let item = record.offset(i as isize).read() as usize
+            let offset = item >> 1usize
+            if offset == 0usize || offset >= words - 1usize - count:
+                return 0
+            let slot = data + offset * 8usize
+            if item & 1usize != 0usize:
+                if retire_closure(slot) == 0:
+                    return 0
+            else if retire(slot) == 0:
+                return 0
+            i += 1usize
+        return release(data, total - 16usize)

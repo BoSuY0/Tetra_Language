@@ -1,0 +1,169 @@
+// A borrowed island can return a view. Link its descriptors to the island
+// so the caller never sees an address inside the callee's stack frame.
+module codegen.i386_regions
+
+import codegen.i386_linux as linux
+import codegen.i386_ops as ops
+import codegen.island_faults as faults
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import runtime.host as host
+
+// mmap2 takes its sixth argument in EBP. Preserve the frame across the syscall.
+pub func map() -> Int:
+    bin.byte0(0x55)
+    bin.pair(0x31, 0xdb)
+    ops.move(2, 3)
+    ops.move(6, 34)
+    ops.move(7, -1)
+    bin.pair(0x31, 0xed)
+    linux.syscall(192)
+    bin.byte0(0x5d)
+    bin.byte0(0x3d)
+    return bin.word(-4095)
+
+pub func unmap(fail: Int) -> Int:
+    linux.syscall(91)
+    bin.pair(0x85, 0xc0)
+    return ops.guard(0x85, fail)
+
+func physical_size() -> Int:
+    bin.triple(0x83, 0xf9, 1)
+    return bin.triple(0x83, 0xd1, 0)
+
+func begin(offset: Int, scoped: Bool) -> Int:
+    if scoped:
+        ops.take(2)
+        bin.triple(0x8b, 0x4a, -8)
+        bin.pair(0x8b, 2)
+    else:
+        ops.take(1)
+        bin.pair(0x81, 0xf9)
+        bin.word(ir.ISLAND_CAPACITY)
+        ops.guard(0x87, faults.invalid_new())
+        bin.byte0(0x51)
+        physical_size()
+        map()
+        bin.byte0(0x59)
+        ops.guard(0x83, faults.exhausted())
+    ops.local(2, offset)
+    bin.pair(0x89, 2)
+    bin.triple(0x89, 0x4a, 8)
+    bin.pair(0x31, 0xc0)
+    bin.triple(0x89, 0x42, 16)
+    bin.triple(0x89, 0x42, 24)
+    return ops.word(2)
+
+func descriptor(fail: Int) -> Int:
+    bin.triple(0x8b, 0x7a, 24)
+    bin.pair(0x85, 0xff)
+    let first = ops.branch(0x84)
+    bin.triple(0x81, 0x7f, 8)
+    bin.word(4096)
+    let available = ops.branch(0x82)
+    ops.bind(first)
+    bin.triple(0x52, 0x56, 0x50)
+    ops.move(1, 4096)
+    map()
+    ops.guard(0x83, fail)
+    bin.pair(0x89, 0xc7)
+    bin.triple(0x58, 0x5e, 0x5a)
+    bin.triple(0x8b, 0x4a, 24)
+    bin.pair(0x89, 0xf)
+    bin.triple(0x89, 0x7a, 24)
+    bin.triple(0xc7, 0x47, 8)
+    bin.word(16)
+    ops.bind(available)
+    bin.triple(0x8b, 0x4f, 8)
+    bin.triple(0x83, 0x47, 8)
+    bin.byte0(16)
+    return bin.pair(1, 0xcf)
+
+func take(width: Int, offset: Int) -> Int:
+    let fail = faults.exhausted()
+    ops.take(6)
+    ops.take(2)
+    bin.triple(0x83, 0x3a, 0)
+    ops.guard(0x84, faults.invalid_make())
+    bin.pair(0x81, 0xfe)
+    bin.word(2147483647 / width)
+    ops.guard(0x87, fail)
+    bin.triple(0x8b, 0x42, 16)
+    if width > 1:
+        bin.triple(0x83, 0xc0, width - 1)
+        bin.triple(0x83, 0xe0, -width)
+    bin.triple(0x6b, 0xce, width)
+    bin.pair(1, 0xc1)
+    bin.triple(0x3b, 0x4a, 8)
+    ops.guard(0x87, fail)
+    bin.triple(0x89, 0x4a, 16)
+    bin.pair(3, 2)
+    if offset == 0:
+        descriptor(fail)
+    else:
+        ops.local(7, offset)
+    bin.pair(0x89, 0x37)
+    bin.triple(0x89, 0x47, 8)
+    bin.pair(0x31, 0xc0)
+    bin.triple(0x89, 0x47, 4)
+    bin.triple(0x89, 0x47, 12)
+    bin.triple(0x83, 0xc7, 8)
+    return ops.word(7)
+
+func protect(fail: Int) -> Int:
+    bin.triple(0x52, 0x31, 0xd2)
+    linux.syscall(125) // mprotect(PROT_NONE)
+    bin.pair(0x85, 0xc0)
+    ops.guard(0x85, fail)
+    ops.move(2, 4)
+    linux.syscall(219) // madvise(MADV_DONTNEED)
+    bin.triple(0x5a, 0x85, 0xc0)
+    return ops.guard(0x85, fail)
+
+func close(mode: Int, fail: Int) -> Int:
+    ops.take(2)
+    bin.triple(0x83, 0x3a, 0)
+    if mode == 1 && host.islands_debug():
+        let valid = ops.branch(0x85)
+        ops.move(0, 2)
+        linux.exit()
+        ops.bind(valid)
+    else if mode == 1:
+        ops.guard(0x84, fail)
+    let cleared = ops.branch(0x84)
+    let next = bin.pos()
+    bin.triple(0x8b, 0x5a, 24)
+    bin.pair(0x85, 0xdb)
+    let done = ops.branch(0x84)
+    bin.pair(0x8b, 3)
+    bin.triple(0x89, 0x42, 24)
+    ops.move(1, 4096)
+    unmap(fail)
+    bin.byte0(0xe9)
+    links.relative(next)
+    ops.bind(done)
+    bin.triple(0x8b, 0x4a, 8)
+    var local = 0
+    if mode == 0 && !host.islands_debug():
+        bin.pair(0x81, 0xf9)
+        bin.word(ir.ISLAND_STACK)
+        local = ops.branch(0x86)
+    bin.pair(0x8b, 0x1a)
+    physical_size()
+    if host.islands_debug():
+        protect(fail)
+    else:
+        unmap(fail)
+    if local != 0:
+        ops.bind(local)
+    bin.pair(0x31, 0xc0)
+    bin.pair(0x89, 2)
+    return ops.bind(cleared)
+
+pub func generate(tag: Int, a: Int, b: Int, fail: Int) -> Int:
+    if tag == ir.ISLAND_OPEN:
+        return begin(a, b != 0)
+    if tag == ir.ISLAND_TAKE:
+        return take(a, b)
+    return close(a, fail)

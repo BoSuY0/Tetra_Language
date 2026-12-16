@@ -1,0 +1,353 @@
+// Compute the greatest closed set of calls, including recursive components.
+// Scratch cannot be used by a caller of an escaping function. An internal
+// byte allocation can cross direct calls inside a proved region.
+module opt.lifetime
+
+import ir.code as ir
+import ir.members as members
+import opt.placement as placement
+import opt.stack as stack
+import runtime.column as column
+import runtime.host as host
+import sema.symbols as sym
+
+// 0: unknown, 1: helper, 2: scratch, 3: checked bytes, 4: implicit owners.
+var state: [65536]u8
+const NO_SCRATCH: Int = 16
+const BIRTH: Int = 4
+const ESCAPE: Int = 8
+const REGION: Int = 32
+
+// An allocation without a straight-line lexical owner can cross a call
+// or survive in a copied field. Give it a region unless another mechanism
+// owns it. In particular a raw byte pointer has a separate scope chain.
+// The scan limit only increases the lifetime of an ambiguous value.
+pub func extended(i: Int) -> Bool:
+    let op = ir.op(i)
+    // A foreign string has no writable length prefix. The caller copies
+    // even a borrowed result into a native descriptor of its own.
+    if op == ir.IMPORT:
+        return sym.typ(ir.arg(i)) == 3
+    if op == ir.NEW:
+        if ir.aux(i) == ir.CELL_BOX || ir.scalar_width(ir.arg(i)) == 0:
+            return false
+        if i + 1 < ir.pc() && ir.arg(i + 1) == ir.INTERNAL_BYTES &&
+           (ir.op(i + 1) == ir.DATA || ir.op(i + 1) == ir.COLLECTION):
+            return false
+    else if op != ir.SLICE_COPY && op != ir.TEXT_WINDOW && op != ir.STRING_COPY:
+        return false
+    else if ir.local_copy(i):
+        return false
+    if i + 1 >= ir.pc() || ir.op(i + 1) != ir.SAVE || ir.arg(i + 1) >= 0:
+        return true
+    let slot = ir.arg(i + 1)
+    var at = i + 2
+    while at + 1 < ir.pc() && at - i < 256:
+        let tag = ir.op(at)
+        if tag == ir.ENTER || tag == ir.RET || tag == ir.JUMP || tag == ir.FALSE ||
+           tag == ir.TRUE || tag == ir.SAVE && ir.arg(at) == slot:
+            break
+        if tag == ir.REF && ir.arg(at) == slot && ir.op(at + 1) == ir.COLLECTION:
+            let drop = ir.arg(at + 1)
+            if drop == ir.RETIRE || drop == ir.RETIRE_TEXT || drop == ir.PRIVATE_RELEASE ||
+               drop == members.LEAVE:
+                return false
+        at += 1
+    return true
+
+pub func primitive(ty: Int) -> Bool:
+    return ty == 0 || ty == 2 || sym.integer(ty) || sym.floating(ty) || ty == sym.CHAR
+
+func signature(id: Int) -> Bool:
+    if !primitive(sym.typ(id)):
+        return false
+    var i = 0
+    while i < sym.size(id):
+        let ty = sym.argtype(id, i)
+        if sym.mode(id, i) == 2:
+            return false
+        if !primitive(ty) && (!sym.slice(ty) || ir.scalar_width(sym.item(ty)) == 0):
+            return false
+        i += 1
+    return true
+
+func local_op(tag: Int) -> Bool:
+    if tag <= ir.SAVE || tag >= ir.INDEX && tag <= ir.BINARY:
+        return true
+    if tag == ir.INC || tag == ir.LESS || tag == ir.WIDE || tag == ir.COMPLEMENT:
+        return true
+    if tag == ir.FRAME_SLICE || tag == ir.BUFFER:
+        return true
+    return ir.output(tag)
+
+pub func sequential() -> Bool:
+    var i: Int = 0
+    while i < ir.pc():
+        let op = ir.op(i)
+        if op == ir.THREAD || op == ir.SYSTEM || op == ir.FOREIGN || op == ir.SWITCH:
+            return false
+        i += 1
+    return true
+
+func classify(head: Int) -> Int:
+    let id = ir.aux(head)
+    if !signature(id):
+        return 0
+    var kind = 1
+    var i = head + 1
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        let tag = ir.op(i)
+        if tag == ir.REF && placement.cleanup(i, ir.pc()):
+            i += 3
+            continue
+        if ir.local_copy(i) || tag == ir.WINDOW && ir.local_view(i):
+            i += 1
+            continue
+        if tag == ir.NEW || tag == ir.WINDOW:
+            if ir.scalar_width(ir.arg(i)) == 0:
+                return 0
+            kind = 2
+        else if tag == ir.SLICE_COPY || tag == ir.TEXT_WINDOW || tag == ir.STRING_COPY:
+            if tag == ir.STRING_COPY && ir.arg(i) == ir.CONCAT && ir.aux(i) != 0:
+                // This operation retires an input individually. Neither
+                // input can be backed by the shared scratch cursor.
+                return 0
+            kind = 2
+        else if !local_op(tag):
+            return 0
+        i += 1
+    return kind
+
+// A pointer inside a returned record or an error belongs to the caller.
+// Pop byte allocations only at a frame whose inputs and output cannot
+// convey an address. Reject global writes, callbacks, integer erasure
+// and unclassified operations throughout the transitive call tree.
+func byte_effect(i: Int) -> Int:
+    let op = ir.op(i)
+    if op == ir.DATA && ir.arg(i) == ir.INTERNAL_BYTES:
+        return BIRTH
+    if op == ir.CAST:
+        if primitive(ir.arg(i)) && primitive(ir.aux(i)):
+            return 0
+        return ESCAPE
+    if local_op(op) || op >= ir.RECORD && op <= ir.WIDE ||
+       op >= ir.COMPLEMENT && op <= ir.STRING_COPY || op == ir.OFFSET ||
+       op == ir.EQUAL_TAG || op == ir.UNWIND || op == ir.RAW_LOOKUP ||
+       op == ir.RAW_SLICE || op == ir.READPTR || op == ir.ZERO || op == ir.BOUND ||
+       op == ir.COLLECTION || op == ir.SLICE_COPY || op == ir.TEXT_WINDOW ||
+       op == ir.WRITEPTR && (ir.arg(i) == 4 || ir.arg(i) == 1):
+        return 0
+    return ESCAPE
+
+func byte_boundary(id: Int) -> Bool:
+    if !primitive(sym.typ(id)):
+        return false
+    var index = 0
+    while index < sym.size(id):
+        if sym.mode(id, index) == 2 || !primitive(sym.argtype(id, index)):
+            return false
+        index += 1
+    return true
+
+// Private TOBJ bytes must not be published, returned or passed to an
+// unknown callee. Atomic accesses are confined to the same extent index.
+pub func object_scope(head: Int) -> Bool:
+    if !byte_boundary(ir.aux(head)):
+        return false
+    var allocated = false
+    var i = head + 1
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        let op = ir.op(i)
+        if op == ir.RAW_ALLOC && ir.aux(i) != 0 ||
+           op == ir.DATA && ir.arg(i) == ir.INTERNAL_BYTES:
+            allocated = true
+        else if op == ir.CALL:
+            // Unlike analyze(), this proof has no call graph. Even a
+            // scalar-returning callee could save the address in a global.
+            return false
+        else if op == ir.SWITCH && ir.arg(i) == 1 && host.ilp32():
+            // The explicit context exchange saves only a stack pointer.
+            // Resumption continues in this frame before its owner cleanup.
+            i += 1
+            continue
+        else if op != ir.RAW_DROP && op != ir.ATOMIC && byte_effect(i) != 0:
+            return false
+        i += 1
+    return allocated
+
+func propagate(heads: ptr, edges: ptr, work: ptr, bit: Int) -> Int
+uses io:
+    var top = 0
+    var i = sym.count()
+    while i > 0:
+        if state[i] as Int & bit != 0:
+            column.write(work, top, i)
+            top += 1
+        i -= 1
+    while top > 0:
+        top -= 1
+        var e = column.read(heads, column.read(work, top))
+        while e != 0:
+            let parent = column.read(edges, e - 2)
+            if state[parent] as Int & bit == 0:
+                state[parent] = (state[parent] as Int | bit) as u8
+                column.write(work, top, parent)
+                top += 1
+            e = column.read(edges, e - 1)
+    return bit
+
+pub func analyze(serial: Bool) -> Bool
+uses io:
+    var calls = 0
+    var owned = false
+    var bytes = false
+    var regions = false
+    let nested = serial && host.standalone_linux()
+    var i = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.ENTER:
+            let kind = classify(i)
+            state[ir.aux(i)] = kind as u8
+            if kind == 2:
+                owned = true
+            else if kind == 0:
+                state[ir.aux(i)] = NO_SCRATCH as u8
+        else if ir.op(i) == ir.CALL:
+            calls += 1
+        else if serial && ir.op(i) == ir.DATA && ir.arg(i) == ir.INTERNAL_BYTES:
+            bytes = true
+        else if nested && !regions && extended(i):
+            regions = true
+        i += 1
+    if !regions && !bytes && (!owned || calls == 0):
+        return false
+    var heads = column.reserve(sym.count() + 1)
+    var edges = column.reserve(1 + calls * 2)
+    var work = column.reserve(sym.count() + 1)
+    var n = 0
+    var caller = 0
+    i = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.ENTER:
+            caller = ir.aux(i)
+        else if ir.op(i) == ir.CALL:
+            let callee = ir.arg(i)
+            if state[callee] == 0u8:
+                state[caller] = (state[caller] as Int | NO_SCRATCH | ESCAPE) as u8
+            else:
+                column.write(edges, n, caller)
+                column.write(edges, n + 1, column.read(heads, callee))
+                n += 2
+                column.write(heads, callee, n)
+        else if bytes || regions:
+            state[caller] = (state[caller] as Int | byte_effect(i)) as u8
+            if regions && extended(i):
+                state[caller] = (state[caller] as Int | REGION) as u8
+        i += 1
+    if owned:
+        propagate(heads, edges, work, NO_SCRATCH)
+    if regions:
+        propagate(heads, edges, work, REGION)
+    if bytes || regions:
+        propagate(heads, edges, work, BIRTH)
+        propagate(heads, edges, work, ESCAPE)
+    work = column.release(work)
+    edges = column.release(edges)
+    heads = column.release(heads)
+    var found = false
+    i = sym.count()
+    while i > 0:
+        let flags = state[i] as Int
+        state[i] = 0u8
+        if flags & NO_SCRATCH == 0:
+            state[i] = (flags & 3) as u8
+        if flags & (BIRTH | ESCAPE) == BIRTH && byte_boundary(i):
+            state[i] = 3u8
+            found = true
+        else if flags & (REGION | ESCAPE) == REGION && state[i] != 2u8 && byte_boundary(i):
+            state[i] = 4u8
+        i -= 1
+    return found
+
+pub func byte_scope(head: Int) -> Bool:
+    return state[ir.aux(head)] == 3u8
+
+pub func region_scope(head: Int) -> Bool:
+    return state[ir.aux(head)] == 4u8
+
+pub func scoped(head: Int) -> Bool:
+    return state[ir.aux(head)] == 2u8
+
+// Allow an earlier byte owner to be released on the next iteration
+// only if the pointer never leaves its local. A positive-width lookup
+// before a scalar load or store consumes the pointer, unlike ptr_add.
+func scalar_access(i: Int, end: Int) -> Bool:
+    if i + 1 >= end || ir.op(i + 1) != ir.RAW_LOOKUP ||
+       ir.aux(i + 1) != 0 || ir.arg(i + 1) <= 0 || stack.targeted(i + 1):
+        return false
+    var at = i + 2
+    let base = stack.height(i) + 1
+    while at < end && !stack.targeted(at):
+        let op = ir.op(at)
+        let above = stack.height(at) - base
+        if op == ir.READPTR && above == 0 || op == ir.WRITEPTR && above == 1:
+            return ir.arg(at) == 1 || ir.arg(at) == 4
+        if op != ir.IMM && op != ir.LOCAL && op != ir.WIDE &&
+           !(op == ir.POP && above > 0) && !(op == ir.BINARY && above > 1):
+            return false
+        at += 1
+    return false
+
+func byte_restart(head: Int) -> Int:
+    var at = head + 1
+    var site = -1
+    while at < ir.pc() && ir.op(at) != ir.ENTER:
+        if ir.op(at) == ir.CALL:
+            return -1
+        if ir.op(at) == ir.COLLECTION && ir.arg(at) == ir.INTERNAL_BYTES:
+            if site >= 0 || ir.op(at - 1) != ir.NEW || stack.height(at - 1) != 1 ||
+               at + 2 >= ir.pc() || ir.op(at + 1) != ir.RAW_LOOKUP ||
+               ir.op(at + 2) != ir.SAVE || ir.arg(at + 2) >= 0 || stack.targeted(at) ||
+               stack.targeted(at + 1) || stack.targeted(at + 2):
+                return -1
+            site = at - 1
+        at += 1
+    if site < 0:
+        return -1
+    let slot = ir.arg(site + 3)
+    var repeated = false
+    var i = head + 1
+    while i < at:
+        let op = ir.op(i)
+        if op >= ir.JUMP && op <= ir.TRUE && i > site && ir.arg(i) <= site:
+            repeated = true
+        if ir.arg(i) == slot:
+            if op == ir.REF || op == ir.INC || op == ir.SAVE && i != site + 3:
+                return -1
+            if op == ir.LOCAL && (i <= site + 3 || !scalar_access(i, at)):
+                return -1
+        i += 1
+    if repeated:
+        return site
+    return -1
+
+// A repeated allocation is the sole owner of this function's scratch.
+// Called functions have independent scopes. Never reset another live object.
+pub func restart(head: Int) -> Int:
+    if byte_scope(head):
+        return byte_restart(head)
+    if !scoped(head):
+        return -1
+    var site = -1
+    var i = head + 1
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        let tag = ir.op(i)
+        if tag == ir.NEW && site < 0:
+            site = i
+        else if tag == ir.NEW || tag == ir.WINDOW || tag == ir.SLICE_COPY ||
+           tag == ir.TEXT_WINDOW || tag == ir.STRING_COPY:
+            return -1
+        i += 1
+    if site >= 0 && placement.repeated(head, i, site):
+        return site
+    return -1

@@ -2,7 +2,7 @@
   "schema": "tetra.verify.test-tiers.v1",
   "state": "complete",
   "script": "scripts/ci/test.sh",
-  "script_sha256": "3242e43c1fb4ea084a31622376ae9ae45aad1007c5af44658c0684da58234250",
+  "script_sha256": "70626549b54f5d58a3a5e434b803b1985e2af979866cd8b5acc517397e0a00de",
   "quick_script": "scripts/ci/test-all.sh",
   "quick_script_sha256": "ed3d6c28959e4ac1dfe1f124fbf9a0890073789192c0e30197580a7872c9cac4",
   "cold_estimate": "one sharded pass beside the other legs; measured on 2026-11-10",
@@ -3038,9 +3038,9 @@
       "validator": "file:<report-dir>/tetra",
       "owner": "scripts/ci/test.sh",
       "command_lines": [
-        "go build -buildvcs=false -o <report-dir>/tetra ./cli/cmd/tetra"
+        "env -u TETRA_STAGE0 bash scripts/dev/bootstrap.sh --self-host -o <report-dir>/tetra"
       ],
-      "proof": "build exits 0 and the binary exists",
+      "proof": "native stages agree and the compiler exists",
       "cost": "measured estimate",
       "cost_basis": "Cache-free build 32.8 wall/154.4 CPU s; +30% beside the suite.",
       "class": "merge"
@@ -3115,11 +3115,7 @@
         "  targets+=(--target \"linux-$triple:$reports\")",
         "done",
         "go run -buildvcs=false ./tools/cmd/repo validate-linux-native-targets \\",
-        "  --suites-only --targets \"$report/targets.json\" \"${targets[@]}\" \\",
-        "  --pending 'x86 island free executable smoke' \\",
-        "  --pending 'x86 actor-state self-host runtime smoke' \\",
-        "  --pending 'x32 island free executable smoke' \\",
-        "  --pending 'x32 actor-state self-host runtime smoke'"
+        "  --suites-only --targets \"$report/targets.json\" \"${targets[@]}\""
       ],
       "cases": [
         "x86 island free executable smoke",
@@ -3127,7 +3123,7 @@
         "x32 island free executable smoke",
         "x32 actor-state self-host runtime smoke"
       ],
-      "proof": "validator exits 0 with all four named pending rows",
+      "proof": "validator requires all cases, including the four ILP32 rows; none pending",
       "cost": "measured estimate",
       "cost_basis": "Measured 0.2 wall s warm; cold tool build allowed.",
       "class": "merge"
@@ -3227,9 +3223,10 @@
       "owner": "verify full --cold",
       "command_lines": [
         "GOCACHE=<new-empty-cache> go build -buildvcs=false \\",
-        "  -o <run-dir>/tetra ./cli/cmd/tetra"
+        "  -o <run-dir>/reference-tetra ./cli/cmd/tetra",
+        "env -u TETRA_STAGE0 bash scripts/dev/bootstrap.sh --self-host -o <run-dir>/tetra"
       ],
-      "proof": "build exits 0 from a new empty Go cache",
+      "proof": "reference builds from an empty Go cache; native stages agree independently",
       "cost": "measured estimate",
       "cost_basis": "Measured 111.0 wall/286.5 CPU s beside the suite in cold run 9 of 2026-11-10 (32.8/154.4 alone).",
       "class": "cold"

@@ -1,0 +1,1443 @@
+module codegen.x64
+
+import frontend.attributes as attrs
+import frontend.actor as actors
+import frontend.lexer as lex
+import codegen.x86_test as compare
+import codegen.x86_atomic as atomic
+import codegen.x64_fast as fast
+import codegen.scan as scan
+import codegen.profile as profile
+import codegen.storage as storage
+import codegen.heap as heap
+import ir.allocator as plan
+import codegen.abi as abi
+import codegen.fault_abi as fault
+import codegen.actor_calls as scheduler
+import codegen.addressing as addressing
+import codegen.library as library
+import codegen.object_abi as imported
+import codegen.descriptor as descriptor
+import codegen.x86_path as path_check
+import codegen.owner as owner
+import codegen.regions as regions
+import codegen.island_faults as island_faults
+import codegen.sse as sse
+import codegen.column_lanes as column_lanes
+import codegen.x64_lanes as packed
+import opt.lanes as lanes
+import codegen.sandbox as sandbox
+import codegen.shadow_stack as shadow
+import codegen.threads as threads
+import codegen.channels as channels
+import codegen.confidential as confidential
+import codegen.reactor as reactor
+import codegen.foreign as foreign
+import codegen.sysv as sysv
+import codegen.rows as rows
+import codegen.win64 as win
+import ir.code as ir
+import ir.scalar_trap as scalar
+import ir.assembly_data as assembly_data
+import lib.core.wire as wire
+import link.elf as elf
+import link.linux32 as elf32
+import codegen.linux_call as linux_call
+import codegen.telemetry as telemetry
+import codegen.linked_heap as bridge
+import codegen.float as floating
+import codegen.collections as collections
+import link.fixups as links
+import link.actor_provider as provider
+import link.dwarf as dwarf
+import link.image as bin
+import link.objects as objects
+import link.tobj as tobj
+import link.kernel as kernel
+import link.pe as pe
+import link.macho as macho
+import link.reloc as rel
+import opt.layout as layout
+import opt.lifetime as lifetime
+import opt.linear as linear
+import opt.profile as guidance
+import opt.stack as stack
+import opt.state_paths as paths
+import runtime.host as host
+import sema.symbols as sym
+import sema.sensitive as sensitive
+
+var bounds: Int
+var scalar_fail: Int
+var memory_fail: Int
+
+func immediate(n: Int) -> Int:
+    if n >= -128 && n <= 127 && host.optimize():
+        return bin.pair(0x6a, n)
+    bin.byte0(0x68)
+    return bin.word(n)
+
+func narrow(ty: Int) -> Int:
+    abi.normalize(ty)
+    return bin.byte0(0x50)
+
+func count_bits(ty: Int, t: Int) -> Int:
+    bin.byte0(0x58)
+    var width: Int = 64
+    if ty == 4 || ty == sym.I8:
+        bin.triple(0xf, 0xb6, 0xc0)
+        width = 8
+    else if ty == 7 || ty == 15:
+        bin.triple(0xf, 0xb7, 0xc0)
+        width = 16
+    else if ty == 1 || ty == 6:
+        bin.pair(0x89, 0xc0)
+        width = 32
+    if lex.eq(t, "popcnt"):
+        // Baseline x64 does not require the POPCNT extension.
+        bin.pair(0x31, 0xd2)
+        bin.triple(0x48, 0x85, 0xc0)
+        bin.pair(0xf, 0x84)
+        let empty = bin.word(0)
+        let loop_at = bin.pos()
+        bin.triple(0x48, 0x8d, 0x48)
+        bin.byte0(0xff)
+        bin.pair(0xff, 0xc2)
+        bin.triple(0x48, 0x21, 0xc8)
+        bin.pair(0x75, loop_at - bin.pos() - 2)
+        bin.patch(empty, bin.pos() - empty - 4)
+        return bin.byte0(0x52)
+    let leading = lex.eq(t, "clz")
+    if leading:
+        bin.triple(0x48, 0xf, 0xbd)
+    else:
+        bin.triple(0x48, 0xf, 0xbc)
+    bin.byte0(0xc8)
+    bin.byte0(0xb8)
+    bin.word(width)
+    if leading:
+        bin.pair(0x74, 4)
+        bin.pair(0xff, 0xc8)
+        bin.pair(0x29, 0xc8)
+    else:
+        bin.triple(0xf, 0x45, 0xc1)
+    return bin.byte0(0x50)
+
+func binary(t: Int, ty: Int) -> Int
+uses io:
+    // Right operand in rcx, left in rax. All virtual stack slots are 64 bits.
+    bin.pair(0x59, 0x58)
+    var cc = compare.condition(t)
+    if cc != 0:
+        if ty == 8:
+            cc = compare.unsigned(cc)
+        bin.triple(0x48, 0x39, 0xc8)
+        bin.triple(0xf, cc, 0xc0)
+        return narrow(4)
+    if lex.eq(t, "+") || lex.eq(t, "+="):
+        bin.triple(0x48, 0x1, 0xc8)
+        return narrow(ty)
+    if lex.eq(t, "-") || lex.eq(t, "-="):
+        bin.triple(0x48, 0x29, 0xc8)
+        return narrow(ty)
+    if lex.eq(t, "*") || lex.eq(t, "*="):
+        bin.byte0(0x48)
+        bin.triple(0xf, 0xaf, 0xc1)
+        return narrow(ty)
+    if lex.eq(t, "/") || lex.eq(t, "%"):
+        if !host.kernel():
+            bin.triple(0x48, 0x85, 0xc9)
+            bin.pair(0x0f, 0x84)
+            links.relative(scalar_fail)
+        if ty == 8:
+            bin.pair(0x31, 0xd2)
+            bin.triple(0x48, 0xf7, 0xf1)
+        else:
+            if ty == 5:
+                // IDIV traps on MIN / -1. Negation wraps, with a zero remainder.
+                bin.triple(0x48, 0x83, 0xf9)
+                bin.triple(0xff, 0x75, 7)
+                bin.triple(0x48, 0xf7, 0xd8)
+                bin.pair(0x31, 0xd2)
+                bin.pair(0xeb, 5)
+            bin.pair(0x48, 0x99)
+            bin.triple(0x48, 0xf7, 0xf9)
+        if lex.eq(t, "%"):
+            bin.triple(0x48, 0x89, 0xd0)
+        return narrow(ty)
+    if lex.eq(t, "|"):
+        bin.triple(0x48, 0x9, 0xc8)
+        return narrow(ty)
+    if lex.eq(t, "&"):
+        bin.triple(0x48, 0x21, 0xc8)
+        return narrow(ty)
+    if lex.eq(t, "^"):
+        bin.triple(0x48, 0x31, 0xc8)
+        return narrow(ty)
+    if lex.eq(t, "<<"):
+        bin.triple(0x48, 0xd3, 0xe0)
+        return narrow(ty)
+    if lex.eq(t, ">>"):
+        if ty == 8:
+            bin.triple(0x48, 0xd3, 0xe8)
+        else:
+            bin.triple(0x48, 0xd3, 0xf8)
+        return narrow(ty)
+    return lex.error(t, "unknown binary operator")
+
+func text(t: Int) -> Int
+uses io:
+    if host.object() && (host.windows() || host.macos()):
+        bin.triple(0x48, 0x8d, 5)
+        links.literal(t)
+        return bin.byte0(0x50)
+    let start = storage.literal(t)
+    bin.triple(0x48, 0x8d, 5)
+    links.relative(start)
+    return bin.byte0(0x50)
+
+// The kernel places the initial restore token at the end of the mapping.
+// A failed mapping must stop the process before a context can use it.
+func shadow_token() -> Int:
+    bin.triple(0x5e, 0x31, 0xff)
+    bin.byte0(0xba)
+    bin.word(1)
+    bin.byte0(0xb8)
+    linux_call.immediate(453)
+    bin.pair(0x0f, 5)
+    bin.pair(0x48, 0x3d)
+    bin.word(-4095)
+    bin.pair(0x0f, 0x82)
+    let ready = bin.word(0)
+    bin.byte0(0xbf)
+    bin.word(1)
+    bin.byte0(0xb8)
+    linux_call.immediate(231)
+    bin.pair(0x0f, 5)
+    bin.pair(0x0f, 0x0b)
+    bin.patch(ready, bin.pos() - ready - 4)
+    bin.triple(0x48, 0x8d, 0x44)
+    return bin.triple(0x30, 0xf8, 0x50)
+
+func system(number: Int, count: Int) -> Int:
+    if number == ir.TRACE_TABLE:
+        return fault.index()
+    if number == ir.SHADOW_TOKEN:
+        return shadow_token()
+    var parameters = count
+    if number < 0:
+        parameters -= 1
+    if parameters >= 6:
+        bin.pair(0x41, 0x59)
+    if parameters >= 5:
+        bin.pair(0x41, 0x58)
+    if parameters >= 4:
+        bin.pair(0x41, 0x5a)
+    if parameters >= 3:
+        bin.byte0(0x5a)
+    if parameters >= 2:
+        bin.byte0(0x5e)
+    if parameters >= 1:
+        bin.byte0(0x5f)
+    if number < 0:
+        bin.byte0(0x58)
+        linux_call.dynamic()
+    else:
+        bin.byte0(0xb8)
+        linux_call.immediate(number)
+    return bin.triple(0xf, 0x5, 0x50)
+
+func indexed(store: Bool, ty: Int, mode: Int) -> Int
+uses io:
+    if store:
+        bin.byte0(0x5a)
+    bin.pair(0x59, 0x58)
+    if mode == ir.FIXED_CHECK && ty == 700005 && fault.active():
+        bin.triple(0x48, 0x3b, 0x48)
+        bin.byte0(0xf8)
+        fault.require(0x72, 1)
+        bin.triple(0x48, 0x8b, 0)
+    else:
+        fast.guard(ty, mode >= 0, bounds)
+    if ty >= 700000:
+        let width = sym.stride(ty)
+        if width == 2:
+            if store:
+                bin.triple(0x66, 0x89, 0x14)
+                return bin.byte0(0x48)
+            bin.triple(0xf, 0xb7, 4)
+            return bin.pair(0x48, 0x50)
+        if width == 4:
+            if store:
+                return bin.triple(0x89, 0x14, 0x88)
+            bin.triple(0x8b, 4, 0x88)
+            return bin.byte0(0x50)
+        if width == 8:
+            let item = sym.item(ty)
+            if store && sym.record(item):
+                let words = sym.returned(item)
+                bin.triple(0x48, 0x8d, 4)
+                bin.pair(0xc8, 0x50)
+                bin.triple(0x48, 0x89, 0xd6)
+                bin.byte0(0xba)
+                bin.word(words * 8)
+                storage.reserve(bounds)
+                bin.byte0(0x58)
+                bin.triple(0x48, 0x89, 0x38)
+                return copy_words(words)
+            if store:
+                bin.triple(0x48, 0x89, 0x14)
+                return bin.byte0(0xc8)
+            bin.triple(0x48, 0x8b, 4)
+            bin.byte0(0xc8)
+            if sym.record(item):
+                bin.triple(0x48, 0x85, 0xc0)
+                bin.pair(0xf, 0x84)
+                links.relative(bounds)
+            return bin.byte0(0x50)
+    if store:
+        return fast.store_index(ty)
+    if ty == 13:
+        return bin.triple(0xff, 0x34, 0xc8)
+    if ty == 11:
+        bin.triple(0x48, 0x63, 0x4)
+        bin.byte0(0x88)
+    else:
+        bin.triple(0xf, 0xb6, 0x4)
+        bin.byte0(0x8)
+    return bin.byte0(0x50)
+
+func buffer_header(offset: Int, length: Int, bytes: Int) -> Int:
+    bin.triple(0x48, 0xc7, 0x85)
+    bin.word(offset)
+    bin.word(length)
+    bin.triple(0x48, 0x8d, 0xbd)
+    bin.word(offset + 8)
+    bin.byte0(0x57)
+    bin.triple(0x48, 0x83, 0xc7)
+    bin.byte0(8)
+    bin.triple(0x48, 0x89, 0x7f)
+    bin.pair(0xf8, 0xb9)
+    return bin.word(bytes)
+
+func buffer(offset: Int, length: Int, bytes: Int) -> Int:
+    buffer_header(offset, length, bytes)
+    bin.pair(0x31, 0xc0)
+    return bin.pair(0xf3, 0xaa)
+
+func frame_copy(offset: Int, detail: Int) -> Int:
+    // Keep the source length check even when the size is static.
+    bin.byte0(0x5e)
+    bin.triple(0x48, 0x81, 0x7e)
+    bin.byte0(0xf8)
+    bin.word(detail / 16)
+    bin.pair(0xf, 0x85)
+    links.relative(bounds)
+    bin.triple(0x48, 0x8b, 0x36)
+    buffer_header(offset, detail / 16, ir.copy_bytes(detail))
+    return bin.pair(0xf3, 0xa4)
+
+func copy_words(words: Int) -> Int:
+    bin.byte0(0xb9)
+    bin.word(words)
+    return bin.triple(0xf3, 0x48, 0xa5)
+
+func snapshot(slot: Int, words: Int) -> Int:
+    bin.byte0(0x58)
+    bin.triple(0x48, 0x85, 0xc0)
+    bin.pair(0x0f, 0x89)
+    let plain = bin.word(0)
+    bin.triple(0x48, 0x0f, 0xba)
+    bin.pair(0xf0, 63) // btr rax, 63
+    bin.triple(0x48, 0x89, 0xc6)
+    bin.triple(0x48, 0x8d, 0xbd)
+    bin.word(slot)
+    bin.triple(0x48, 0x89, 0xf8)
+    copy_words(words)
+    bin.triple(0x48, 0x0f, 0xba)
+    bin.pair(0xe8, 63)
+    bin.patch(plain, bin.pos() - plain - 4)
+    return bin.byte0(0x50)
+
+func static_value(tag: Int, offset: Int) -> Int
+uses io:
+    if host.kernel() && !host.relocatable():
+        if tag == ir.ARRAY:
+            bin.byte0(0x68)
+        else if tag == ir.GLOBAL:
+            bin.triple(0xff, 0x34, 0x25)
+        else:
+            bin.triple(0x8f, 4, 0x25)
+        return kernel.reference(offset)
+    if tag == ir.ARRAY:
+        addressing.address(offset, 0)
+        return bin.byte0(0x50)
+    if host.large_model():
+        addressing.base(offset)
+        if tag == ir.GLOBAL:
+            return bin.triple(0x41, 0xff, 0x33)
+        return bin.triple(0x41, 0x8f, 3)
+    if tag == ir.GLOBAL:
+        bin.pair(0xff, 0x35)
+    else:
+        bin.pair(0x8f, 5)
+    return links.data(offset)
+
+func port(ty: Int, write: Bool) -> Int:
+    if write:
+        bin.byte0(0x58)
+    bin.byte0(0x5a)
+    if ty == 7:
+        bin.byte0(0x66)
+    var op: Int = 0xec
+    if ty != 4:
+        op += 1
+    if write:
+        bin.byte0(op + 2)
+        return bin.pair(0x6a, 0)
+    bin.byte0(op)
+    return narrow(ty)
+
+func exists() -> Int:
+    // access(path, F_OK) requires a terminated path, unlike the Tetra string view.
+    bin.byte0(0x5e)
+    let invalid = path_check.prepare(true)
+    bin.triple(0x48, 0x81, 0xec)
+    bin.word(4096)
+    bin.triple(0x48, 0x89, 0xe7)
+    bin.pair(0xf3, 0xa4)
+    bin.triple(0xc6, 0x7, 0)
+    bin.triple(0x48, 0x89, 0xe7)
+    bin.triple(0x31, 0xf6, 0xb8)
+    linux_call.immediate(21)
+    bin.pair(0xf, 5)
+    bin.triple(0x48, 0x81, 0xc4)
+    bin.word(4096)
+    bin.triple(0x48, 0x85, 0xc0)
+    bin.triple(0xf, 0x94, 0xc0)
+    abi.bind(invalid)
+    return narrow(4)
+
+// A slice points at a data pointer with the length one word before it.
+// A start outside the slice fails. A count past the end gives a short transfer.
+func transfer(write: Int, socket: Int) -> Int:
+    bin.triple(0x5a, 0x59, 0x5e)
+    bin.byte0(0x5f)
+    bin.triple(0x48, 0x8b, 0x46)
+    bin.byte0(0xf8)
+    bin.triple(0x48, 0x29, 0xc8)
+    bin.pair(0xf, 0x82)
+    let invalid_start = bin.word(0)
+    bin.pair(0x85, 0xd2)
+    bin.pair(0xf, 0x88)
+    let invalid_count = bin.word(0)
+    bin.triple(0x48, 0x39, 0xc2)
+    bin.triple(0x48, 0xf, 0x47)
+    bin.byte0(0xd0)
+    bin.triple(0x48, 0x8b, 0x36)
+    bin.triple(0x48, 0x1, 0xce)
+    var number = write
+    if socket != 0:
+        // sendto/recvfrom on a connected descriptor: no flags or address.
+        number = 45 - write
+        bin.triple(0x45, 0x31, 0xd2)
+        bin.triple(0x45, 0x31, 0xc0)
+        bin.triple(0x45, 0x31, 0xc9)
+    bin.byte0(0xb8)
+    linux_call.immediate(number)
+    bin.pair(0xf, 5)
+    bin.pair(0xeb, 5)
+    bin.patch(invalid_start, bin.pos() - invalid_start - 4)
+    bin.patch(invalid_count, bin.pos() - invalid_count - 4)
+    bin.byte0(0xb8)
+    bin.word(-1)
+    return narrow(1)
+
+func darwin(symbol: Int) -> Int:
+    bin.triple(0x49, 0x89, 0xe4)
+    bin.triple(0x48, 0x83, 0xe4)
+    bin.byte0(0xf0)
+    if host.object():
+        links.platform_call(symbol)
+    else if host.relocatable():
+        rel.system_call(symbol)
+    else:
+        bin.pair(0xff, 0x15)
+        links.got(symbol)
+    if symbol == macho.EXIT:
+        return bin.pair(0xf, 0xb)
+    bin.triple(0x4c, 0x89, 0xe4)
+    return bin.byte0(0x50)
+
+func output(slice: Bool, fd: Int) -> Int:
+    if host.windows():
+        return win.output(slice, fd == 2)
+    bin.byte0(0x5e)
+    bin.triple(0x48, 0x8b, 0x56)
+    bin.byte0(0xf8)
+    if slice:
+        bin.triple(0x48, 0x8b, 0x36)
+    bin.byte0(0xbf)
+    bin.word(fd)
+    if host.macos():
+        return darwin(macho.WRITE)
+    bin.byte0(0xb8)
+    linux_call.immediate(1)
+    return bin.triple(0xf, 0x5, 0x50)
+
+func terminate() -> Int:
+    if host.windows():
+        return win.exit()
+    bin.pair(0x89, 0xc7)
+    if host.macos():
+        return darwin(macho.EXIT)
+    bin.byte0(0xb8)
+    if host.x32():
+        linux_call.immediate(60)
+    else:
+        linux_call.immediate(231)
+    return bin.pair(0xf, 0x5)
+
+func scalar_failure(object_output: Bool) -> Int:
+    if host.kernel() || !scalar.required():
+        return bounds
+    var shutdown = bounds
+    if object_output:
+        // C callers have no language entry stub to handle a fatal exit.
+        shutdown = bin.pos()
+        bin.byte0(0xb8)
+        bin.word(scalar.EXIT)
+        terminate()
+        bin.pair(0xf, 0xb)
+    let message = scalar.diagnostic()
+    if !host.windows() && !host.macos():
+        return island_faults.report(message, shutdown)
+    bin.word(message.len)
+    bin.word(0)
+    let data = bin.pos()
+    bin.raw(message)
+    let start = bin.pos()
+    bin.triple(0x48, 0x8d, 5)
+    links.relative(data)
+    bin.byte0(0x50)
+    output(false, 2)
+    bin.pair(0x58, 0xe9)
+    links.relative(shutdown)
+    return start
+
+// fork isolates globals, process exit and traps without writing test binaries.
+// The host runs one clean process per case. Read its eight-byte selection
+// record from stdin before calling any test body. Only the low word is an ID.
+func test_selector() -> Int:
+    bin.pair(0x6a, 0)
+    bin.triple(0x48, 0x89, 0xe6)
+    bin.pair(0x31, 0xff)
+    bin.byte0(0xba)
+    bin.word(8)
+    bin.byte0(0xb8)
+    linux_call.immediate(0)
+    bin.pair(0x0f, 0x05)
+    bin.triple(0x83, 0xf8, 8)
+    bin.pair(0x0f, 0x85)
+    links.relative(bounds)
+    bin.byte0(0x58)
+    return narrow(1)
+
+// The public context operation uses the platform's preserved integer
+// registers. Its stack layout differs from the scheduler's private frames.
+func context_switch() -> Int:
+    bin.pair(0x41, 0x58)
+    bin.pair(0x41, 0x59)
+    bin.triple(0x48, 0x8d, 5)
+    let resume = bin.word(0)
+    bin.triple(0x50, 0x53, 0x55)
+    if host.windows():
+        bin.pair(0x57, 0x56)
+    bin.pair(0x41, 0x54)
+    bin.pair(0x41, 0x55)
+    bin.pair(0x41, 0x56)
+    bin.pair(0x41, 0x57)
+    bin.triple(0x49, 0x89, 0x21)
+    bin.triple(0x49, 0x8b, 0x20)
+    bin.pair(0x41, 0x5f)
+    bin.pair(0x41, 0x5e)
+    bin.pair(0x41, 0x5d)
+    bin.pair(0x41, 0x5c)
+    if host.windows():
+        bin.pair(0x5e, 0x5f)
+    bin.triple(0x5d, 0x5b, 0xc3)
+    bin.patch(resume, bin.pos() - resume - 4)
+    return bin.pair(0x6a, 0)
+
+func instruction(tag: Int, a: Int, b: Int) -> Int
+uses io:
+    if tag == 0:
+        return 0
+    if host.no_sse():
+        let math = tag == ir.CAST || tag == ir.NEG || tag == ir.BINARY
+        if tag == ir.CAST && sym.floating(a) || math && sym.floating(b):
+            return host.fail("floating-point operations conflict with --no-sse")
+    if tag == ir.RUN_TEST:
+        return test_selector()
+    if tag == ir.IMPORT:
+        return imported.invoke(a, bounds)
+    if tag == ir.AWAIT_TURN:
+        return tobj.await_turn()
+    if tag == ir.BARRIER:
+        return atomic.barrier(a)
+    if tag == ir.X86_TEMPLATE:
+        return bin.append(assembly_data.load(a))
+    if tag == ir.ASSEMBLY && b == 0 && (a == 0xf3 || a == 0x90):
+        return bin.byte0(a)
+    if tag >= ir.BROKER && tag <= ir.WIPE:
+        return confidential.generate(tag, a, b, bounds)
+    if tag == ir.RAW_LOOKUP:
+        return owner.lookup(a, b != 0, memory_fail)
+    if tag == ir.RAW_SLICE:
+        return owner.slice(a, b, memory_fail)
+    if tag >= ir.ISLAND_OPEN && tag <= ir.ISLAND_CLOSE:
+        return regions.generate(tag, a, b, bounds)
+    if tag == ir.RAW_ALLOC || tag == ir.RAW_DROP || tag == ir.RAW_RANGE:
+        if host.windows() || host.macos() || host.kernel():
+            return host.fail("raw ownership requires Linux x64")
+        if tag == ir.RAW_ALLOC:
+            owner.allocate(a)
+            if b != 0:
+                bin.triple(0x48, 0x83, 0xbd)
+                bin.word(a)
+                bin.triple(0, 0x0f, 0x85)
+                links.relative(memory_fail)
+            return bin.pos()
+        if tag == ir.RAW_RANGE:
+            return owner.check(a, memory_fail)
+        return owner.release(bounds)
+    if (tag == ir.DESCRIPTOR || tag == ir.NOW) && provider.active():
+        return scheduler.direct(tag, a, b)
+    if tag == ir.EXISTS || tag == ir.DESCRIPTOR || tag == ir.TRANSFER:
+        if host.windows() || host.macos() || host.kernel():
+            return host.fail("scoped I/O requires Linux")
+        if tag == ir.TRANSFER:
+            return transfer(a, b)
+        if tag == ir.EXISTS:
+            return exists()
+        descriptor.generate(a)
+        return narrow(1)
+    if host.windows() || host.macos():
+        if tag == ir.SYSTEM || tag >= ir.SCOPE && tag <= ir.WAIT_FD && tag != ir.FOREIGN:
+            return host.fail("operation requires the Linux runtime")
+    if tag == ir.ENTER:
+        if host.compact() && !host.windows() && a >= 0 && a < 4096:
+            // ENTER trades throughput for a four-byte frame prologue.
+            bin.triple(0xc8, a, a >> 8)
+            bin.byte0(0)
+        else:
+            bin.triple(0x55, 0x48, 0x89)
+            bin.byte0(0xe5)
+            abi.reserve(a)
+        // A branch can skip the allocation and still reach lexical cleanup.
+        var header = sym.first_header(b)
+        while header != 0:
+            bin.triple(0x48, 0xc7, 0x85)
+            bin.word(sym.header_offset(header))
+            bin.word(0)
+            header = sym.next_header(header)
+        return 0
+    if tag == ir.RET:
+        if a > 0:
+            bin.byte0(0x5e)
+            bin.triple(0x48, 0x8b, 0x7d)
+            bin.byte0(16)
+            bin.triple(0x48, 0x89, 0xf8)
+            copy_words(a)
+        else:
+            bin.byte0(0x58)
+        fault.leave(1)
+        return addressing.finish()
+    if tag == ir.REF:
+        bin.byte0(0x48)
+        fast.frame(0x8d, 0x85, a)
+        return bin.byte0(0x50)
+    if tag == ir.DEREF || tag == ir.DATA:
+        return bin.triple(0x58, 0xff, 0x30)
+    if tag == ir.NEW || tag == ir.WINDOW || tag == ir.STRING_COPY:
+        return storage.at(tag, a, b, bounds)
+    if tag == ir.SLICE_COPY && b < 0:
+        return frame_copy(b, a)
+    if tag == ir.SLICE_COPY || tag == ir.TEXT_WINDOW:
+        return storage.generate(tag, a, bounds)
+    if tag == ir.BOUND && b == ir.CELL && fault.active():
+        bin.pair(0x59, 0x58)
+        bin.triple(0x48, 0x39, 0xc8)
+        return fault.require(0x76, 1)
+    if tag >= ir.BOUND && tag <= ir.RELEASE:
+        return storage.portable(tag, a, bounds)
+    if tag == ir.C_ENTRY:
+        if host.windows():
+            return win.callback(a)
+        return sysv.callback(a)
+    if tag == ir.FOREIGN || tag == ir.C_INDIRECT:
+        if sym.kind(a) == sym.C_STATIC:
+            return sysv.variable(a)
+        if host.windows():
+            win.call(a, b, tag == ir.C_INDIRECT)
+        else:
+            sysv.call(a, b, tag == ir.C_INDIRECT)
+        return narrow(sym.typ(a))
+    if tag == ir.SWITCH:
+        if a == 2:
+            return threads.actor_worker()
+        if a != 0:
+            return context_switch()
+        // The native ABI keeps temporaries on the stack. Save the frame pointer and
+        // a continuation before selecting the next actor's private stack.
+        bin.triple(0x5e, 0x5f, 0x55)
+        bin.triple(0x48, 0x8d, 0x5)
+        bin.word(8)
+        bin.byte0(0x50)
+        bin.triple(0x48, 0x89, 0x27)
+        bin.triple(0x48, 0x8b, 0x26)
+        bin.pair(0xc3, 0x5d)
+        return bin.pair(0x6a, 0)
+    if tag == ir.INVOKE:
+        bin.triple(0x58, 0xff, 0xd0)
+        return bin.byte0(0x50)
+    if tag == ir.EQUAL_TAG:
+        bin.pair(0x59, 0x58)
+        bin.triple(0x48, 0x8b, 0x0)
+        bin.triple(0x48, 0x3b, 0x1)
+        bin.triple(0xf, compare.condition(a), 0xc0)
+        return narrow(4)
+    if tag == ir.NOW || tag == ir.WAIT_FD:
+        return reactor.generate(tag, bounds)
+    if tag == ir.TABLE:
+        return static_value(ir.ARRAY, sym.value(b))
+    if tag == ir.ROW_BASE:
+        return static_value(ir.ARRAY, sym.value(a))
+    if tag == ir.ROW || tag == ir.ROW_STORE || tag == ir.PROJECT:
+        return rows.emit(tag, a, b, bounds)
+    if tag >= ir.SCOPE && tag <= ir.CLOSE:
+        return threads.generate(tag, a, b, bounds)
+    if tag == ir.ATOMIC || tag == ir.SHARED_RANGE:
+        return channels.generate(tag, a, memory_fail)
+    if tag > ir.ATOMIC && tag < ir.SHARED_RANGE:
+        return channels.generate(tag, a, bounds)
+    if tag == ir.TAG:
+        bin.byte0(0x58)
+        bin.triple(0x48, 0x83, 0x38)
+        bin.byte0(a)
+        bin.triple(0xf, 0x94, 0xc0)
+        return narrow(4)
+    if tag == ir.ZERO:
+        bin.pair(0x5f, 0x57)
+        bin.triple(0x31, 0xc0, 0xb9)
+        bin.word(a)
+        return bin.triple(0xf3, 0x48, 0xab)
+    if tag == ir.READPTR:
+        if b == 2:
+            return port(a, false)
+        if sym.record(a):
+            return foreign.load(a - 32, b)
+        bin.byte0(0x58)
+        if a == 4 || a == sym.I8 || a == 2:
+            bin.triple(0xf, 0xb6, 0x0)
+        else if a == 7 || a == 15:
+            bin.triple(0xf, 0xb7, 0x0)
+        else if a == 6 || a == 1 || a == sym.F32 || a == sym.CHAR || host.x32() && sym.pointer(a):
+            bin.pair(0x8b, 0x0)
+        else:
+            bin.triple(0x48, 0x8b, 0x0)
+        return narrow(a)
+    if tag == ir.WRITEPTR:
+        if b == 2:
+            return port(a, true)
+        bin.pair(0x59, 0x58)
+        if sym.record(a):
+            return foreign.store(a - 32)
+        if a == 4 || a == sym.I8 || a == 2:
+            bin.pair(0x88, 0x8)
+        else if a == 7 || a == 15:
+            bin.triple(0x66, 0x89, 0x8)
+        else if a == 6 || a == 1 || a == sym.F32 || a == sym.CHAR || host.x32() && sym.pointer(a):
+            bin.pair(0x89, 0x8)
+        else:
+            bin.triple(0x48, 0x89, 0x8)
+        if b == 3:
+            bin.triple(0x48, 0x89, 0xc8)
+            return narrow(a)
+        return bin.pair(0x6a, 0)
+    if tag == ir.WRITE || tag == ir.SETFIELD:
+        if b > 0:
+            bin.pair(0x5e, 0x5f)
+            bin.triple(0x48, 0x81, 0xc7)
+            bin.word(a * 8)
+            return copy_words(b)
+        bin.pair(0x59, 0x58)
+        bin.triple(0x48, 0x89, 0x88)
+        return bin.word(a * 8)
+    if tag == ir.ARRAY || tag == ir.GLOBAL || tag == ir.STORE:
+        return static_value(tag, a)
+    if tag == ir.IMM:
+        return immediate(a)
+    if tag == ir.WIDE:
+        bin.pair(0x48, 0xb8)
+        bin.word(a)
+        bin.word(b)
+        return bin.byte0(0x50)
+    if tag == ir.LOCAL:
+        let source = linear.register(a)
+        if source >= 0:
+            return bin.pair(0x41, 0x50 + source)
+        return fast.frame(0xff, 0xb5, a)
+    if tag == ir.SAVE:
+        let dest = linear.register(a)
+        if dest >= 0:
+            return bin.pair(0x41, 0x58 + dest)
+        return fast.frame(0x8f, 0x85, a)
+    if tag == ir.COLLECTION || tag == ir.REPLACE_SLICE || tag == ir.COPY_INTO:
+        return collections.generate(tag, a, bounds)
+    if tag == ir.INDEX || tag == ir.PUT:
+        return indexed(tag == ir.PUT, a, b)
+    if tag == ir.LENGTH:
+        bin.byte0(0x58)
+        return bin.triple(0xff, 0x70, 0xf8)
+    if tag == ir.TEXT:
+        return text(a)
+    if tag == ir.CAST:
+        if sym.floating(b) || sym.floating(a):
+            return floating.cast(b, a)
+        bin.byte0(0x58)
+        return narrow(a)
+    if tag == ir.ENCLOSE:
+        // Tag data addresses in the high bit. Code addresses stay untouched.
+        // The environment is ordinary data, never an executable trampoline.
+        if b != 0:
+            bin.byte0(0x5e)
+            if b < 0:
+                addressing.address(-b - 1, 7)
+            else if b == 2:
+                // Owned environments use the allocator's exact payload
+                // address. Bit 62 distinguishes them from stack captures.
+                bin.byte0(0xba)
+                bin.word(a * 8 + 16)
+                heap.reserve(true, bounds)
+                bin.triple(0x48, 0x83, 0xc7)
+                bin.byte0(16)
+            else:
+                bin.byte0(0xba)
+                bin.word(a * 8)
+                storage.reserve(bounds)
+            bin.triple(0x48, 0x89, 0xf8)
+            copy_words(a)
+            if b == 2:
+                bin.triple(0x48, 0xf, 0xba)
+                bin.pair(0xe8, 62)
+        else:
+            bin.byte0(0x58)
+        bin.triple(0x48, 0xf, 0xba)
+        return bin.triple(0xe8, 63, 0x50)
+    if tag == ir.FUNCTION:
+        if b != 0 && provider.active():
+            bin.byte0(0x68)
+            return bin.word(provider.entry_key(a, b))
+        bin.triple(0x48, 0x8d, 0x5)
+        links.fix(sym.value(a))
+        return bin.byte0(0x50)
+    if tag == ir.CALL || tag == ir.DYNAMIC:
+        var words = b
+        if tag == ir.CALL:
+            bin.byte0(0xe8)
+            links.fix(sym.value(a))
+        else if storage.closures():
+            // Reuse the caller's function-value slot for the untagged
+            // environment. User arguments keep the normal native ABI.
+            bin.triple(0x48, 0x8b, 0x84)
+            bin.byte0(0x24)
+            bin.word(b * 8)
+            bin.triple(0x48, 0x85, 0xc0)
+            bin.pair(0x79, 21)
+            bin.triple(0x48, 0xf, 0xba)
+            bin.pair(0xf0, 63)
+            bin.triple(0x48, 0xf, 0xba)
+            bin.pair(0xf0, 62)
+            bin.triple(0x48, 0x89, 0x84)
+            bin.byte0(0x24)
+            bin.word(b * 8)
+            bin.triple(0x48, 0x8b, 0)
+            bin.pair(0xff, 0xd0)
+            words += 1
+        else:
+            bin.triple(0xff, 0x94, 0x24)
+            bin.word(b * 8)
+            words += 1
+        if words > 0 && words <= 15 && host.optimize():
+            bin.triple(0x48, 0x83, 0xc4)
+            bin.byte0(words * 8)
+        else if words > 0:
+            bin.triple(0x48, 0x81, 0xc4)
+            bin.word(words * 8)
+        return bin.byte0(0x50)
+    if tag == ir.POP:
+        return bin.byte0(0x58)
+    if tag == ir.UNWIND:
+        if a == 0:
+            return 0
+        bin.triple(0x48, 0x81, 0xc4)
+        return bin.word(a * 8)
+    if tag == ir.JUMP:
+        bin.byte0(0xe9)
+        return links.fix(a)
+    if tag == ir.FALSE || tag == ir.TRUE:
+        bin.byte0(0x58)
+        bin.triple(0x48, 0x85, 0xc0)
+        if tag == ir.FALSE:
+            bin.pair(0xf, 0x84)
+        else:
+            bin.pair(0xf, 0x85)
+        return links.fix(a)
+    if tag == ir.NEG:
+        if sym.floating(b):
+            return floating.negate(b)
+        bin.byte0(0x58)
+        bin.triple(0x48, 0xf7, 0xd8)
+        return narrow(b)
+    if tag == ir.COMPLEMENT:
+        bin.byte0(0x58)
+        bin.triple(0x48, 0xf7, 0xd0)
+        return narrow(a)
+    if tag == ir.ALIGN_WORD:
+        bin.byte0(0x58)
+        bin.triple(0x48, 0x83, 0xc0)
+        bin.byte0(a - 1)
+        bin.triple(0x48, 0x83, 0xe0)
+        return bin.pair(-a, 0x50)
+    if tag == ir.COUNT_BITS:
+        return count_bits(a, b)
+    if tag == ir.ROTATE:
+        bin.pair(0x59, 0x58)
+        if a == 5 || a == 8:
+            bin.byte0(0x48)
+        if a == 7 || a == 15:
+            bin.byte0(0x66)
+        if a == 4 || a == sym.I8:
+            bin.byte0(0xd2)
+        else:
+            bin.byte0(0xd3)
+        bin.byte0(0xc0 + b * 8)
+        return narrow(a)
+    if tag == ir.SWAP:
+        bin.byte0(0x58)
+        if a == 7:
+            bin.triple(0x66, 0xc1, 0xc8)
+            bin.byte0(8)
+            return narrow(a)
+        if a == 8:
+            bin.byte0(0x48)
+        bin.pair(0xf, 0xc8)
+        return bin.byte0(0x50)
+    if tag == ir.NOT:
+        bin.byte0(0x58)
+        bin.triple(0x83, 0xf0, 1)
+        return bin.byte0(0x50)
+    if tag == ir.BINARY:
+        if sym.floating(b):
+            return floating.binary(a, b)
+        return binary(a, b)
+    if tag == ir.INC:
+        let reg = linear.register(a)
+        if reg >= 0:
+            return bin.triple(0x49, 0xff, 0xc0 + reg)
+        bin.byte0(0x48)
+        return fast.frame(0xff, 0x85, a)
+    if tag == ir.LESS:
+        bin.pair(0x59, 0x58)
+        bin.triple(0x48, 0x39, 0xc8)
+        bin.triple(0xf, 0x9c, 0xc0)
+        return narrow(4)
+    if tag == ir.BUFFER:
+        return buffer(a, b, b)
+    if tag == ir.FRAME_SLICE:
+        bin.byte0(0x58)
+        return buffer(a, b / 16, ir.frame_bytes(b))
+    if tag == ir.COPY:
+        if b < 0:
+            return snapshot(a, -b)
+        bin.byte0(0x5e)
+        bin.triple(0x48, 0x8d, 0xbd)
+        bin.word(a)
+        bin.byte0(0x57)
+        return copy_words(b)
+    if tag == ir.RECORD:
+        var i = sym.size(b)
+        while i > 0:
+            i -= 1
+            let at = a + sym.offset(b, i) * 8
+            let nested = sym.returned(sym.argtype(b, i))
+            if nested == 0:
+                bin.pair(0x8f, 0x85)
+                bin.word(at)
+            else:
+                bin.byte0(0x5e)
+                bin.triple(0x48, 0x8d, 0xbd)
+                bin.word(at)
+                copy_words(nested)
+        bin.triple(0x48, 0x8d, 0x85)
+        bin.word(a)
+        return bin.byte0(0x50)
+    if tag == ir.FIELD:
+        bin.byte0(0x58)
+        if b != 0:
+            bin.triple(0x48, 0x8d, 0x80)
+            bin.word(a * 8)
+            return bin.byte0(0x50)
+        bin.pair(0xff, 0xb0)
+        return bin.word(a * 8)
+    if tag == ir.SYSTEM:
+        return system(a, b)
+    if ir.output(tag):
+        if host.relocatable() && (host.windows() || host.macos()):
+            return host.fail("this library needs a target console provider")
+        return output(tag == ir.SLICE_OUTPUT, 1)
+    if tag == ir.OFFSET:
+        bin.pair(0x59, 0x58)
+        if sym.record(a):
+            bin.triple(0x48, 0x69, 0xc9)
+            bin.word(layout.size(a))
+        else if a != 4 && a != sym.I8 && a != 2:
+            bin.triple(0x48, 0xc1, 0xe1)
+            if a == 7 || a == 15:
+                bin.byte0(1)
+            else if a == 6 || a == 1 || a == sym.F32 || a == sym.CHAR ||
+               host.x32() && sym.pointer(a):
+                bin.byte0(2)
+            else:
+                bin.byte0(3)
+        bin.triple(0x48, 0x1, 0xc8)
+        return bin.byte0(0x50)
+    return host.fail("unknown instruction")
+
+func interrupt_entry() -> Int:
+    // Save all GPRs except rsp, then pass the hardware frame using the native ABI.
+    var reg: Int = 0
+    while reg < 16:
+        if reg >= 8:
+            bin.byte0(0x41)
+        if reg != 4:
+            bin.byte0(0x50 + (reg & 7))
+        reg += 1
+    bin.triple(0xfc, 0x48, 0x8d)
+    bin.triple(0x44, 0x24, 120)
+    return bin.triple(0x50, 0x6a, 0)
+
+func interrupt_exit() -> Int:
+    bin.pair(0x58, 0xc9)
+    bin.triple(0x48, 0x83, 0xc4)
+    bin.byte0(16)
+    var reg: Int = 16
+    while reg > 0:
+        reg -= 1
+        if reg >= 8:
+            bin.byte0(0x41)
+        if reg != 4:
+            bin.byte0(0x58 + (reg & 7))
+    return bin.pair(0x48, 0xcf)
+
+func bare_function(id: Int) -> Int
+uses io:
+    let first = sym.value(id)
+    let naked = attrs.naked(id)
+    let irq = attrs.interrupt(id)
+    var last: Int = 0
+    var i = first
+    while i < ir.pc() && (i == first || ir.op(i) != ir.ENTER):
+        links.label(i)
+        let tag = ir.op(i)
+        if tag == ir.ASSEMBLY:
+            last = ir.arg(i)
+            if last == 0xc3:
+                addressing.finish()
+            else:
+                bin.byte0(last)
+        else if naked && tag == ir.X86_TEMPLATE:
+            if last != 0:
+                return lex.error(sym.token(id), "naked functions accept one assembly template")
+            let body = assembly_data.load(ir.arg(i))
+            last = wire.view_byte(body, body.len - 1)
+            if last != 0xc3:
+                return lex.error(sym.token(id), "naked function must end with ret")
+            bin.append(wire.View(data: body.data, len: body.len - 1))
+            addressing.finish()
+        else if naked:
+            if tag != 0 && tag != ir.ENTER && tag != ir.POP && tag != ir.IMM && tag != ir.RET:
+                return lex.error(sym.token(id), "naked functions require raw assembly")
+        else if irq && tag == ir.RET:
+            interrupt_exit()
+        else:
+            let service = tag >= ir.NEW && tag <= ir.TABLE && tag != ir.FOREIGN
+            if tag == ir.SYSTEM || ir.output(tag) || service:
+                return lex.error(sym.token(id), "operation requires a hosted runtime")
+            if irq && tag == ir.ENTER:
+                interrupt_entry()
+            instruction(tag, ir.arg(i), ir.aux(i))
+        i += 1
+    if naked && last != 0xc3:
+        return lex.error(sym.token(id), "naked function must end with ret")
+    return i
+
+func bare_image() -> Int
+uses io:
+    kernel.start()
+    var id = kernel.next_function()
+    while id != 0:
+        bare_function(id)
+        id = kernel.next_function()
+    return kernel.finish()
+
+// Array descriptors sit beside sparse zero-fill storage. Under transparent huge
+// pages, initializing one descriptor can otherwise fault in 2 MiB per array.
+// This Linux hint is local to the static segment; the kernel may ignore it.
+func sparse_storage() -> Int:
+    if sym.storage() < 2097152:
+        return 0
+    bin.triple(0x48, 0x8d, 0x3d)
+    links.data(0)
+    bin.byte0(0xbe)
+    bin.word(sym.storage())
+    bin.byte0(0xba)
+    bin.word(15)
+    bin.byte0(0xb8)
+    linux_call.immediate(28)
+    return bin.pair(0xf, 0x5)
+
+// A hot scalar leaf can read its arguments from the existing call-site
+// stack. Forbid local storage, branches, nested calls and observable effects.
+func leaf_start(id: Int, arity: Int) -> Int:
+    if sym.effect(id) != 0 || arity > 8 || sym.size(id) != arity || !sym.integer(sym.typ(id)):
+        return 0
+    var i = 0
+    while i < arity:
+        if sym.mode(id, i) != 0 || !sym.integer(sym.argtype(id, i)):
+            return 0
+        i += 1
+    let first = sym.value(id) + 1
+    i = first
+    while i < ir.pc() && i < first + 32:
+        let tag = ir.op(i)
+        if tag == ir.RET && ir.arg(i) == 0:
+            return first
+        if tag == ir.LOCAL:
+            let offset = ir.arg(i) - 16
+            if offset < 0 || offset % 8 != 0 || offset >= arity * 8:
+                return 0
+        else if tag != 0 && tag != ir.IMM && tag != ir.WIDE && tag != ir.BINARY &&
+           tag != ir.CAST && tag != ir.NEG && tag != ir.NOT && tag != ir.COMPLEMENT:
+            return 0
+        i += 1
+    return 0
+
+func inline_leaf(pc: Int, caller: Int) -> Bool
+uses io:
+    let id = ir.arg(pc)
+    let arity = ir.aux(pc)
+    if attrs.outline(id) || !guidance.hot(caller, id):
+        return false
+    var i = leaf_start(id, arity)
+    if i == 0:
+        return false
+    while ir.op(i) != ir.RET:
+        if ir.op(i) == ir.LOCAL:
+            let offset = ir.arg(i) - 16 + stack.height(i) * 8
+            bin.triple(0xff, 0xb4, 0x24)
+            bin.word(offset)
+        else:
+            instruction(ir.op(i), ir.arg(i), ir.aux(i))
+        i += 1
+    if arity > 0:
+        bin.byte0(0x58)
+        bin.triple(0x48, 0x83, 0xc4)
+        bin.byte0(arity * 8)
+        bin.byte0(0x50)
+    return true
+
+// A self call can reuse the caller's argument area if no reference to
+// its private frame can survive. An inout argument must then be a
+// forwarded pointer. Hidden results, explicit local addresses and
+// cleanup code all use the ordinary call path.
+func tail_call(pc: Int, id: Int, direct: Bool) -> Bool
+uses io:
+    if ir.arg(pc) != id || !host.level_three() || host.target_id() != 1:
+        return false
+    let words = ir.aux(pc)
+    if words != sym.size(id) || words != stack.height(pc) || words > 32 ||
+       sym.first_header(id) != 0 || !lifetime.primitive(sym.typ(id)) ||
+       sym.parameter_base(id) != words + 1 || sym.kind(id) != 3:
+        return false
+    var end = pc + 1
+    if sym.typ(id) == 0 && end + 2 < ir.pc() && ir.op(end) == ir.POP &&
+       ir.op(end + 1) == ir.IMM && ir.arg(end + 1) == 0:
+        end += 2
+    if end >= ir.pc() || ir.op(end) != ir.RET || ir.arg(end) != 0:
+        return false
+    var i = 0
+    while i < words:
+        let mode = sym.mode(id, i)
+        let ty = sym.argtype(id, i)
+        if mode != 0 && mode != 2:
+            return false
+        if !lifetime.primitive(ty) && (mode != 2 || !sym.slice(ty) ||
+           ir.scalar_width(sym.item(ty)) == 0):
+            return false
+        i += 1
+    let entry = sym.value(id)
+    i = entry + 1
+    while i < ir.pc() && ir.op(i) != ir.ENTER:
+        let tag = ir.op(i)
+        if tag > ir.BINARY && tag != ir.DEREF && tag != ir.INC && tag != ir.LESS &&
+           tag != ir.WIDE && tag != ir.COMPLEMENT && tag != ir.ROTATE && tag != ir.COUNT_BITS:
+            return false
+        i += 1
+    // The top of the expression stack is the last argument, at rbp+16
+    // on entry. A general permutation must read every argument first.
+    i = 0
+    while i < words:
+        let offset = 16 + i * 8
+        if !direct:
+            fast.frame(0x8f, 0x85, offset)
+        else:
+            let source = ir.arg(pc - i - 1)
+            if source != offset:
+                let reg = linear.register(source)
+                if reg < 0:
+                    fast.load(source)
+                    bin.byte0(0x48)
+                    fast.frame(0x89, 0x85, offset)
+                else:
+                    bin.byte0(0x4c)
+                    fast.frame(0x89, 0x85 + reg * 8, offset)
+        i += 1
+    fault.leave(5)
+    bin.byte0(0xe9)
+    links.fix(entry)
+    return true
+
+// Already forwarded parameters stay in place. A replacement comes
+// only from a private local, never from another argument being moved.
+func forward(first: Int, id: Int) -> Int
+uses io:
+    let words = sym.size(id)
+    let call = first + words
+    if words == 0 || words > 32 || call >= ir.pc() || ir.op(call) != ir.CALL ||
+       ir.arg(call) != id || stack.targeted(call) || stack.height(first) != 0:
+        return first
+    var i = first
+    while i < call:
+        if ir.op(i) != ir.LOCAL || ir.aux(i) < 0 || i != first && stack.targeted(i):
+            return first
+        let src = ir.arg(i)
+        if src >= 0 && src != 8 + (call - i) * 8:
+            return first
+        i += 1
+    if tail_call(call, id, true):
+        return call + 1
+    return first
+
+// Only functions with a single register assignment across all joins
+// can use specialized scalar paths. Every cloned access still uses the
+// original guard or its proof, and every copied return keeps its ABI.
+func specialize(entry: Int, stop: Int) -> Int
+uses io:
+    let first = ir.pc() + 1
+    let next = paths.plan(entry, stop)
+    if next == 0:
+        return entry + 1
+    linear.plan(first - 1, true)
+    var i = first
+    while i < ir.pc():
+        links.label(i)
+        let after = scan.fuse(i, bounds)
+        if after > i:
+            i = after
+        else:
+            instruction(ir.op(i), ir.arg(i), ir.aux(i))
+            i += 1
+    return next
+
+pub func generate() -> Int
+uses io:
+    if host.kernel() && !host.relocatable():
+        return bare_image()
+    let ordinary = objects.prepare(owner.prepare(storage.bytes()), sensitive.required())
+    var memory = profile.allocate(reactor.reserve(ordinary, provider.active()))
+    let object_output = host.native_object() || host.system_link()
+    if object_output:
+        memory = library.begin(memory)
+    else if host.object():
+        tobj.begin()
+    else:
+        if host.windows():
+            pe.header()
+        else if host.macos():
+            macho.header()
+        else if host.x32():
+            elf32.header(memory)
+        else:
+            elf.header(memory)
+            sparse_storage()
+            if provider.active():
+                shadow.enable()
+        storage.initialize()
+        owner.initialize()
+        objects.initialize()
+        fault.start(actors.reactor_entry() != 0)
+        heap.lifecycle(plan.startup())
+        reactor.start()
+        fault.main_stack(actors.reactor_entry())
+        if host.sandboxed():
+            sandbox.enter()
+        bin.byte0(0xe8)
+        if provider.active():
+            provider.start()
+        else:
+            links.fix(sym.value(sym.entry()))
+        if host.training():
+            profile.flush()
+        if threads.observed():
+            threads.checkpoint()
+        heap.lifecycle(plan.shutdown())
+    let exit_at = bin.pos()
+    telemetry.flush()
+    if object_output:
+        // Object code has no process exit stub. A failed bounds check traps.
+        bin.pair(0xf, 0x0b)
+    else:
+        terminate()
+    bounds = bin.pos()
+    foreign.trap(bounds)
+    bin.byte0(0xb8)
+    bin.word(70)
+    bin.byte0(0xe9)
+    links.relative(exit_at)
+    // The Linux v2 provider distinguishes a failed address or alignment
+    // check from a general language trap. Other modes keep the trap ABI.
+    memory_fail = bounds
+    if host.standalone_linux() && host.explicit_memory_v2():
+        memory_fail = bin.pos()
+        bin.byte0(0xb8)
+        bin.word(2)
+        bin.byte0(0xe9)
+        links.relative(exit_at)
+    island_faults.emit(bounds)
+    scalar_fail = scalar_failure(object_output)
+    fault.emit()
+    reactor.emit(bounds)
+    bridge.emit(bounds)
+    objects.emit()
+    if provider.active():
+        scheduler.adapters(bounds)
+    let allocate = host.optimize() && !host.debug()
+    let vectorize = host.vectorize()
+    // Object allocations belong to the consumer's heap. There is no private
+    // arena cursor to save or restore around an internal scalar function.
+    let sequential = plan.sequential() && !host.object()
+    let guided = host.profiling() && !host.training()
+    var caller = 0
+    var scoped = false
+    var byte_scope = false
+    var restart = -1
+    var i: Int = 0
+    let stop = ir.pc()
+    while i < stop:
+        if guided:
+            i = profile.position(i)
+        // Back edges and failed guards resume at the scalar test, never
+        // inside the vector prefix. Only initial fallthrough uses it.
+        if vectorize && ir.op(i) == ir.LOCAL:
+            sse.prefix(i)
+        links.label(i)
+        if host.kernel() && ir.op(i) == ir.ENTER:
+            let routine = ir.aux(i)
+            let start = bin.pos()
+            i = bare_function(routine)
+            library.raw_entry(routine, start)
+            continue
+        if ir.op(i) == ir.ENTER:
+            caller = ir.aux(i)
+            if provider.replaces(caller):
+                i = scheduler.wrapper(caller, i, bounds)
+                continue
+            if host.training():
+                profile.enter(i)
+            scoped = heap.scope(sequential && lifetime.scoped(i))
+            byte_scope = plan.region_scope(i) || sequential && lifetime.byte_scope(i)
+            if scoped || byte_scope:
+                restart = lifetime.restart(i)
+            if allocate:
+                linear.plan(i, !scoped && !byte_scope)
+        plan.site(i)
+        if (scoped || byte_scope) && (ir.op(i) == ir.RET || i == restart):
+            storage.restore(bounds, byte_scope || i != restart, byte_scope)
+        if vectorize && ir.op(i) == ir.JUMP:
+            column_lanes.prefix(i)
+            sse.prefix(i)
+        if ir.op(i) == ir.LOCAL && ir.aux(i) < 0 && !host.no_sse():
+            let count = lanes.group(i, true)
+            if count != 0:
+                instruction(ir.LOCAL, ir.arg(i), 0)
+                instruction(ir.LOCAL, ir.arg(i + 2), 0)
+                packed.generate(i, count)
+                i += count * lanes.STRIDE
+                continue
+        if allocate:
+            // A scalar row is already a fresh snapshot. Gather into its
+            // final local instead of copying an intermediate record.
+            if ir.op(i) == ir.ROW && i + 1 < ir.pc() && ir.op(i + 1) == ir.COPY &&
+               !stack.targeted(i + 1) && ir.aux(i + 1) == sym.size(sym.element(ir.arg(i)) - 32):
+                instruction(ir.ROW, ir.arg(i), ir.arg(i + 1))
+                i += 2
+                continue
+            if ir.op(i) == ir.LOCAL && linear.home(0) != 0 && !scoped && !byte_scope:
+                let after = forward(i, caller)
+                if after > i:
+                    i = after
+                    continue
+            let next = scan.fuse(i, bounds)
+            if next > i:
+                i = next
+                continue
+        if ir.op(i) == ir.CALL && !scoped && !byte_scope && tail_call(i, caller, false):
+            i += 1
+            continue
+        if guided && ir.op(i) == ir.CALL && inline_leaf(i, caller):
+            i += 1
+            continue
+        if host.profiling() && (ir.op(i) == ir.FALSE || ir.op(i) == ir.TRUE):
+            profile.test_branch(i)
+        else if allocate && linear.spill(ir.op(i)):
+            fast.transfer(false, i)
+            instruction(ir.op(i), ir.arg(i), ir.aux(i))
+            fast.transfer(true, i)
+        else:
+            instruction(ir.op(i), ir.arg(i), ir.aux(i))
+        if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
+            storage.checkpoint(byte_scope)
+        else if allocate && ir.op(i) == ir.ENTER && linear.home(0) != 0:
+            i = specialize(i, stop)
+            continue
+        i += 1
+    ir.rewind(stop)
+    links.label(ir.pc())
+    fault.finish()
+    if object_output:
+        return library.finish(memory)
+    if host.object():
+        return tobj.save(memory)
+    if host.windows():
+        win.exports()
+        return pe.save(memory)
+    if host.macos():
+        return macho.save(memory)
+    if host.x32():
+        return elf32.save()
+    elf.save()
+    if host.debug() && host.saving():
+        return dwarf.save()
+    return 0

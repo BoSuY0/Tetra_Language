@@ -1,0 +1,84 @@
+// A blocking kernel read does not yield a fiber. All four threads must
+// therefore be live at once before the parent can open the barrier.
+module worker_pool
+
+import lib.sys.linux as linux
+
+var arrival: [2]Int
+var release: [2]Int
+var tids: [3]Int
+
+func worker() -> Int
+uses actors, io, runtime:
+    let request = core.recv_msg()
+    let parent = core.sender()
+    let page = linux.mmap(0usize, 4096usize, 3u64, 34u64, -1i64, 0u64)
+    if page < 0i64:
+        return 10
+    unsafe:
+        let data = page as usize as *mut i32
+        data.write(linux.syscall0(186u64) as Int)
+        let ptr = data as *mut u8
+        if linux.write(request.value as i64, ptr as *const u8, 4usize) != 4i64:
+            return 11
+        if linux.read(request.tag as i64, ptr, 1usize) != 1i64:
+            return 12
+    if linux.munmap(page as usize, 4096usize) != 0i64:
+        return 15
+    var n = 0
+    while n < 64:
+        let me = core.self()
+        let yielded = core.yield()
+        if yielded != 0 || me != core.self() || parent != core.sender():
+            return 13
+        n += 1
+    if core.send(parent, n) != n:
+        return 14
+    return 0
+
+func start() -> actor
+uses actors:
+    let child = core.spawn("worker")
+    let sent = core.send_msg(child, arrival[1], release[0])
+    return child
+
+func main() -> Int
+uses actors, io, runtime:
+    unsafe:
+        let ready = arrival.ptr as *mut u8
+        let gate = release.ptr as *mut u8
+        if linux.syscall1(22u64, ready as u64) != 0i64 ||
+           linux.syscall1(22u64, gate as u64) != 0i64:
+            return 1
+    let parent = linux.syscall0(186u64) as Int
+    let a = start()
+    let b = start()
+    let c = start()
+    var i = 0
+    while i < 3:
+        unsafe:
+            let dest = tid_address(i)
+            if linux.read(arrival[0] as i64, dest, 4usize) != 4i64:
+                return 2
+        if tids[i] == parent || tids[i] <= 0:
+            return 3
+        var j = 0
+        while j < i:
+            if tids[i] == tids[j]:
+                return 4
+            j += 1
+        i += 1
+    unsafe:
+        let token = "go!"
+        if linux.write(release[1] as i64, token.ptr as *const u8, 3usize) != 3i64:
+            return 5
+    if core.recv() + core.recv() + core.recv() != 192:
+        return 6
+    if core.actor_wait(a).reason != 0 || core.actor_wait(b).reason != 0 ||
+       core.actor_wait(c).reason != 0 || linux.syscall0(186u64) as Int != parent:
+        return 7
+    return 0
+
+func tid_address(index: Int) -> *mut u8:
+    unsafe:
+        return __method.offset(tids.ptr as *mut i32, index as isize) as *mut u8

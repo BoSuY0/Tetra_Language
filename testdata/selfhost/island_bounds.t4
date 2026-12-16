@@ -1,0 +1,13 @@
+module island_bounds
+
+func fill(n: Int) -> Int
+uses alloc, islands, mem:
+    island(32) as scope:
+        let first = core.island_make_u8(scope, n)
+        let second = core.island_make_i32(scope, n)
+        return first.len + second.len
+    return 0
+
+func main() -> Int
+uses alloc, islands, mem:
+    return fill(7)

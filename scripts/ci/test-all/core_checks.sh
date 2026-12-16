@@ -34,7 +34,7 @@ check_short_alias_version() {
 
 check_bootstrap() {
   if [[ -f "$tmp_dir/shared-cli-ready" && -x ./tetra && -x ./t ]]; then
-    echo "Using the CLI built by the canonical Go stage."
+    echo "Using the self-hosted CLI built by the repository test script."
     return 0
   fi
   bash scripts/dev/bootstrap.sh

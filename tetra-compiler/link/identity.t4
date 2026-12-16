@@ -1,0 +1,252 @@
+// One short-lived Ed25519 trust root per local cluster. Emit just the X.509 and
+// PKCS#8 forms used by the mesh. No CA key is stored or passed to a worker.
+module link.identity
+
+import frontend.services as links
+import lib.core.base64 as base64
+import lib.core.crypto.ed25519 as ed
+import lib.core.time.calendar as calendar
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.transport as transport
+import runtime.host as host
+import runtime.process as process
+
+var certs: [128]Int
+var keys: [128]Int
+var ca: Int
+var crl: Int
+var now: [16]u8
+
+// Prepend a minimal DER tag and length to a completed field.
+func wrap(start: Int, tag: Int) -> Int:
+    let data = bin.view()
+    let n = data.len - start
+    var size: Int = 2
+    if n >= 128:
+        size = 3
+    if n >= 256:
+        size = 4
+    var i = data.len
+    while i > start:
+        i -= 1
+        bin.put(i + size, wire.view_byte(data, i))
+    bin.rewind(start)
+    bin.byte0(tag)
+    if size > 2:
+        bin.byte0(128 + size - 2)
+    if size == 4:
+        bin.byte0(n >> 8)
+    bin.byte0(n)
+    return bin.rewind(data.len + size)
+
+func two(n: Int) -> Int:
+    return bin.pair(48 + n / 10, 48 + n % 10)
+
+func time(seconds: i64) -> Int
+uses io:
+    let date = calendar.from_unix(seconds)
+    if !date.valid || date.year < 2000:
+        return host.fail("invalid certificate clock")
+    if date.year < 2050:
+        bin.pair(23, 13)
+    else:
+        bin.pair(24, 15)
+        two(date.year / 100)
+    two(date.year % 100)
+    two(date.month)
+    two(date.day)
+    two(date.hour)
+    two(date.minute)
+    two(date.second)
+    return bin.byte0(90)
+
+func validity() -> Int
+uses io:
+    unsafe:
+        let clock = now.ptr as *const i64
+        time(clock.read() - 60i64)
+        return time(clock.read() + 7140i64)
+
+func dns(node: Int) -> Int:
+    if node == 0:
+        bin.raw("control")
+    else:
+        transport.token(links.module_token(node))
+    return bin.raw(".mesh")
+
+func name(node: Int) -> Int:
+    let start = bin.pos()
+    bin.raw("\x06\x03U\x04\x03")
+    let at = bin.pos()
+    if node < 0:
+        bin.raw("Tetra local mesh")
+    else:
+        dns(node)
+    wrap(at, 12)
+    wrap(start, 48)
+    wrap(start, 49)
+    return wrap(start, 48)
+
+func extension(node: Int) -> Int:
+    let start = bin.pos()
+    if node < 0:
+        // Critical basicConstraints CA:TRUE and keyCertSign | cRLSign.
+        bin.raw("0\x0f\x06\x03U\x1d\x13\x01\x01\xff\x04\x050\x03\x01\x01\xff")
+        bin.raw("0\x0e\x06\x03U\x1d\x0f\x01\x01\xff\x04\x04\x03\x02\x01\x06")
+    else:
+        // Digital signature only; both client and server TLS authentication.
+        bin.raw("0\x0e\x06\x03U\x1d\x0f\x01\x01\xff\x04\x04\x03\x02\x07\x80")
+        bin.raw("0\x1d\x06\x03U\x1d%\x04\x160\x14")
+        bin.raw("\x06\x08+\x06\x01\x05\x05\x07\x03\x01")
+        bin.raw("\x06\x08+\x06\x01\x05\x05\x07\x03\x02")
+        let alt = bin.pos()
+        bin.raw("\x06\x03U\x1d\x11")
+        let names = bin.pos()
+        dns(node)
+        wrap(names, 130)
+        wrap(names, 48)
+        wrap(names, 4)
+        wrap(alt, 48)
+    wrap(start, 48)
+    return wrap(start, 163)
+
+func algorithm() -> Int:
+    return bin.raw("0\x05\x06\x03+ep")
+
+func certificate(node: Int, public: wire.View) -> Int
+uses io:
+    bin.rewind(0)
+    bin.raw("\xa0\x03\x02\x01\x02")
+    bin.triple(2, 1, node + 2)
+    algorithm()
+    name(-1)
+    let start = bin.pos()
+    validity()
+    wrap(start, 48)
+    name(node)
+    bin.raw("0*")
+    algorithm()
+    bin.triple(3, 33, 0)
+    bin.append(public)
+    extension(node)
+    return wrap(0, 48)
+
+func revocations() -> Int
+uses io:
+    bin.rewind(0)
+    bin.triple(2, 1, 1)
+    algorithm()
+    name(-1)
+    validity()
+    // Empty v2 CRL, number 1.
+    bin.raw("\xa0\x0e0\x0c0\n\x06\x03U\x1d\x14\x04\x03\x02\x01\x01")
+    return wrap(0, 48)
+
+func label(kind: Int) -> Int:
+    if kind == 1:
+        return bin.raw("CERTIFICATE")
+    if kind == 2:
+        return bin.raw("X509 CRL")
+    return bin.raw("PRIVATE KEY")
+
+func pem(kind: Int, scratch: inout wire.Buffer) -> Int
+uses io:
+    defer:
+        wire.clear(scratch, 0, 4096)
+    let data = bin.view()
+    let n = base64.encode(data.data, data.len, wire.write_ptr(scratch, 0, 4096), 4096)
+    if scratch.status != 0 || n <= 0:
+        return host.fail("cannot encode mesh identity")
+    bin.rewind(0)
+    bin.raw("-----BEGIN ")
+    label(kind)
+    bin.raw("-----\n")
+    var i: Int = 0
+    while i < n:
+        bin.byte0(wire.byte_at(scratch, i))
+        i += 1
+        if i % 64 == 0 || i == n:
+            bin.byte0(10)
+    bin.raw("-----END ")
+    label(kind)
+    bin.raw("-----\n")
+    let fd = process.memory()
+    bin.send(fd)
+    i = bin.pos()
+    while i > 0:
+        i -= 1
+        bin.put(i, 0)
+    bin.rewind(0)
+    return process.seal(fd)
+
+func signed(root: wire.View, work: inout ed.Workspace, signature: inout wire.Buffer) -> Int
+uses io:
+    if !ed.sign(root, bin.view(), signature, 0, work):
+        return host.fail("cannot sign mesh identity")
+    algorithm()
+    bin.triple(3, 65, 0)
+    bin.append(wire.view(signature, 0, 64))
+    return wrap(0, 48)
+
+pub func issue(count: Int) -> Int
+uses io:
+    if count < 1 || count > 125:
+        return host.fail("cluster limit: 125 services")
+    unsafe:
+        if linux.clock_gettime(0u64, now.ptr as *mut u8) != 0i64:
+            return host.fail("cannot read certificate clock")
+    var work = ed.workspace()
+    var secret = wire.allocate(64)
+    var public = wire.allocate(32)
+    var proof = wire.allocate(64)
+    var scratch = wire.allocate(4096)
+    defer:
+        wire.clear(secret, 0, 64)
+        wire.close(secret)
+        wire.close(public)
+        wire.close(proof)
+        wire.close(scratch)
+        ed.close(work)
+    if work.status != 0 || scratch.status != 0 || secret.status != 0:
+        return host.fail("cannot allocate certificate workspace")
+    if public.status != 0 || proof.status != 0:
+        return host.fail("cannot allocate certificate workspace")
+    var node: Int = -1
+    while node <= count:
+        var offset: Int = 0
+        if node >= 0:
+            offset = 32
+        if !ed.generate_seed(secret, offset):
+            return host.fail("cannot generate mesh identity")
+        let key = wire.view(secret, offset, 32)
+        if !ed.public_key(key, public, 0, work):
+            return host.fail("cannot derive mesh public key")
+        certificate(node, wire.view(public, 0, 32))
+        signed(wire.view(secret, 0, 32), work, proof)
+        let fd = pem(1, scratch)
+        if node < 0:
+            ca = fd
+            revocations()
+            signed(key, work, proof)
+            crl = pem(2, scratch)
+        else:
+            certs[node] = fd
+            bin.raw("0.\x02\x01\x000\x05\x06\x03+ep\x04\"\x04 ")
+            bin.append(key)
+            keys[node] = pem(3, scratch)
+            wire.clear(secret, 32, 32)
+        node += 1
+    return 0
+
+pub func install(node: Int) -> Int
+uses io:
+    let certificate_fd = process.copy(certs[node])
+    let key_fd = process.copy(keys[node])
+    let issuer_fd = process.copy(ca)
+    let list_fd = process.copy(crl)
+    process.redirect(certificate_fd, 3)
+    process.redirect(key_fd, 4)
+    process.redirect(issuer_fd, 5)
+    return process.redirect(list_fd, 6)

@@ -1,0 +1,11 @@
+module frame_view_bounds
+
+var values: [4]Int
+
+func main() -> Int:
+    unsafe:
+        let bytes = values.ptr as *mut u8
+        let address = bytes.offset(1) as *mut i32
+        let lane = address.slice(1)
+        return lane.len
+    return 0

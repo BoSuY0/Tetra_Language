@@ -330,7 +330,8 @@ func runEcoLockValidator(t *testing.T, lock string) ([]byte, error) {
 	if err := os.WriteFile(path, []byte(lock), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--lock", path)
+	cmd := exec.Command("go", "run", "tetra_language/tools/cmd/repo",
+		"validate-eco-lock", "--lock", path)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

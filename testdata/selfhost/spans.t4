@@ -1,0 +1,22 @@
+module spans
+
+func sample(n: Int) -> Int
+uses alloc, mem:
+    var bytes = core.make_u8(n)
+    var words = core.make_i32(3)
+    if bytes[n - 1] != 0 || words[2] != 0:
+        return -1
+    bytes[n - 1] = 107
+    words[2] = -65
+    let tail = core.slice_window_u8(bytes, 1, n - 1)
+    return tail[tail.len - 1] as Int + words[2]
+
+func main() -> Int
+uses alloc, io, mem:
+    var i: Int = 0
+    while i < 40:
+        if sample(2097152) != 42:
+            return 1
+        i += 1
+    print("bounded buffers")
+    return 0

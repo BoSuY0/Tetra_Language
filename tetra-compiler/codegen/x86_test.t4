@@ -1,0 +1,26 @@
+module codegen.x86_test
+
+import frontend.lexer as lex
+
+pub func condition(t: Int) -> Int:
+    if lex.eq(t, "=="):
+        return 0x94
+    if lex.eq(t, "!="):
+        return 0x95
+    if lex.eq(t, "<"):
+        return 0x9c
+    if lex.eq(t, ">="):
+        return 0x9d
+    if lex.eq(t, "<="):
+        return 0x9e
+    if lex.eq(t, ">"):
+        return 0x9f
+    return 0
+
+
+pub func unsigned(cc: Int) -> Int:
+    if cc == 0x9c || cc == 0x9d:
+        return cc - 10
+    if cc == 0x9e || cc == 0x9f:
+        return cc - 8
+    return cc

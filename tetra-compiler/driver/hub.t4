@@ -1,0 +1,252 @@
+// TetraHub: at most four short-lived request workers. Reader processes
+// observe either a complete immutable version directory or no version.
+module driver.hub
+
+import driver.archive as archive
+import driver.document as data
+import driver.endpoint as endpoint
+import driver.environment as env
+import driver.fields as fields
+import driver.flags as flags
+import driver.httpd as http
+import driver.origins as origins
+import driver.output as output
+import driver.paths as paths
+import driver.tls_worker as tls
+import driver.release as rel
+import driver.spelling as str
+import driver.structured as doc
+import driver.temporary as stage
+import lib.core.json.codec as codec
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.control as control
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.process as process
+import runtime.version as version
+
+var store: Int
+var token: Int
+var codes: [4096]Int
+var workers: [4]Int
+
+func nibble(c: Int) -> Int:
+    if c >= 48 && c <= 57:
+        return c - 48
+    if c >= 97 && c <= 102:
+        return c - 87
+    return -1
+
+func identity(text: wire.View) -> Int
+uses io:
+    if text.len == 0 || text.len > 256 || text.len & 1 != 0:
+        return 0
+    var i: Int = 0
+    let start = bin.pos()
+    while i < text.len:
+        let a = nibble(wire.view_byte(text, i))
+        let b = nibble(wire.view_byte(text, i + 1))
+        if a < 0 || b < 0:
+            return 0
+        bin.byte0(a * 16 + b)
+        i += 2
+    return str.capture(start)
+
+func index(dir: Int, id: Int) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(dir), false)
+    if fd < 0:
+        return http.status(404)
+    entries.start(0)
+    var count: Int = 0
+    while entries.advance(fd, 0):
+        let name = entries.name(0)
+        if entries.kind(0) == 4 && version.valid(name):
+            if count == 4096:
+                return http.status(500)
+            let tag = str.intern(name)
+            var pos = count
+            while pos > 0 && str.compare(codes[pos - 1], tag) > 0:
+                codes[pos] = codes[pos - 1]
+                pos -= 1
+            codes[pos] = tag
+            count += 1
+    linux.close(fd as i64)
+    bin.rewind(0)
+    json.reset()
+    json.compact(true)
+    json.array()
+    var i: Int = 0
+    while i < count:
+        let path = paths.child(paths.join(dir, codes[i]), "release.json")
+        var d = doc.parse(paths.read(path))
+        let record = rel.read(d, 0, 0)
+        data.close(d)
+        if rel.name(record) != id || rel.revision(record) != codes[i]:
+            return http.status(500)
+        json.item()
+        rel.encode_record(record)
+        if bin.pos() > 1048574:
+            return http.status(500)
+        i += 1
+    json.close()
+    bin.byte0(10)
+    return http.send(200, "application/json", bin.view())
+
+func archive_file(path: Int) -> Int
+uses io:
+    var buf = wire.allocate(archive.MAX_FILE + 1)
+    defer:
+        wire.close(buf)
+    let size = files.read(-100, str.text(paths.child(path, "package.tdx")), buf)
+    if size <= 0:
+        return http.status(404)
+    return http.send(200, "application/octet-stream", wire.view(buf, 0, size))
+
+func upload(
+    dir: Int, id: Int, tag: Int, raw: wire.View, keys: borrow data.Document
+) -> Int
+uses io:
+    if !http.authorized(token):
+        return http.status(401)
+    fields.start(http.claim())
+    if !fields.next() || fields.size() != 3:
+        return http.status(400)
+    let checksum = fields.get(0)
+    let publisher = fields.get(1)
+    let signature = fields.get(2)
+    let key = data.find(keys, 0, str.text(id))
+    if key < 0 || doc.text(keys, key) != publisher:
+        return http.status(403)
+    if rel.digest(raw) != checksum:
+        return http.status(400)
+    let verifier = process.fork()
+    if verifier == 0:
+        rel.signed(id, tag, 0, checksum, publisher, signature)
+        linux.syscall1(231u64, 0u64)
+    if process.wait(verifier, true) != 0:
+        return http.status(400)
+    if paths.kind(paths.join(dir, tag)) != 0:
+        return http.status(409)
+    bin.rewind(0)
+    json.reset()
+    json.compact(true)
+    json.object()
+    doc.property("id", id)
+    doc.property("version", tag)
+    doc.property("sha256", checksum)
+    doc.property("public_key", publisher)
+    doc.property("signature", signature)
+    json.close()
+    let record = str.capture(0)
+    let root = stage.create(dir)
+    paths.install(paths.child(root, "package.tdx"), -1, raw)
+    paths.install(paths.child(root, "release.json"), -1, str.text(record))
+    if !stage.publish(root, tag):
+        return http.status(409)
+    return http.status(201)
+
+func serve(fd: Int, keys: borrow data.Document) -> Int
+uses io:
+    var request = wire.allocate(archive.MAX_FILE + 32768)
+    if !http.read(fd, request, archive.MAX_FILE):
+        return http.status(400)
+    let path = http.route()
+    if http.is("POST") && str.is(path, "/v1/login"):
+        if http.authorized(token):
+            return http.status(204)
+        return http.status(401)
+    let prefix = "/v1/packages/"
+    if !fields.starts(path, prefix):
+        return http.status(404)
+    let s = str.text(path)
+    var i = prefix.len
+    while i < s.len && wire.view_byte(s, i) != 47:
+        i += 1
+    if i == s.len:
+        return http.status(404)
+    let encoded = paths.slice(s, prefix.len, i)
+    let id = identity(encoded)
+    if !origins.valid(id):
+        return http.status(404)
+    let dir = paths.join(store, str.intern(encoded))
+    let suffix = str.intern(files.suffix(s, i + 1))
+    rel.reset()
+    if str.is(suffix, "index") && http.is("GET"):
+        return index(dir, id)
+    if version.valid(str.text(suffix)):
+        if http.is("PUT"):
+            return upload(dir, id, suffix, http.body(request), keys)
+        if http.is("GET"):
+            return archive_file(paths.join(dir, suffix))
+    return http.status(404)
+
+func loop(listener: borrow net.TcpListener, keys: borrow data.Document) -> Int
+uses io:
+    let shared = net.listener_descriptor(listener)
+    while true:
+        var available: Int = -1
+        var active: Int = 0
+        var i: Int = 0
+        while i < 4:
+            if workers[i] != 0 && process.wait(workers[i], false) != -1:
+                workers[i] = 0
+            if workers[i] == 0:
+                available = i
+            else:
+                active += 1
+            i += 1
+        if available < 0:
+            process.wait(workers[0], true)
+            workers[0] = 0
+            continue
+        if active > 0 && !control.poll(shared, 200):
+            continue
+        let client = net.accept(listener)
+        let fd = net.descriptor(client)
+        if fd < 0:
+            return host.fail("could not accept registry connection")
+        let worker = process.fork()
+        if worker == 0:
+            linux.close(shared as i64)
+            let status = serve(fd, keys)
+            linux.syscall1(231u64, status as u64)
+        workers[available] = worker
+        linux.close(fd as i64)
+    return 0
+
+pub func run(at: Int) -> Int
+uses io:
+    let spec = "listen: store: publishers: tls-cert: tls-key:"
+    let result = flags.command(at, spec,
+        "Serve a TetraHub store. Supply --publishers FILE and set TETRA_HUB_TOKEN.")
+    if result >= 0:
+        return result
+    let secure = flags.has("tls-cert")
+    token = env.value("TETRA_HUB_TOKEN")
+    if !flags.has("publishers") || secure != flags.has("tls-key") || token == 0 ||
+       flags.size() != 0:
+        return output.invalid("expected --publishers, TETRA_HUB_TOKEN and a TLS pair or neither")
+    store = paths.clean(str.text(flags.option("store", ".tetra_cache/hub")))
+    var keys = doc.parse(paths.read(flags.path("publishers")))
+    if data.token(keys, 0).kind != codec.OBJECT:
+        return host.fail("expected a publisher key map")
+    if secure:
+        tls.prepare(flags.path("tls-cert"), flags.path("tls-key"))
+    let bind = flags.option("listen", "127.0.0.1:8080")
+    let listener = net.tcp_listen(endpoint.parse(bind, secure), 32, 0)
+    let actual = net.local_port(listener)
+    if actual <= 0:
+        return host.fail("cannot listen on registry address")
+    bin.rewind(0)
+    bin.raw("TetraHub listening on ")
+    str.emit(endpoint.prefix())
+    bin.number(actual)
+    bin.byte0(10)
+    bin.send(1)
+    return loop(listener, keys)

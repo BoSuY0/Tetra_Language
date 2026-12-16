@@ -1,0 +1,214 @@
+// Linux SysV integer and pointer argument lane. Native frames may have arbitrary spill
+// depths, so save the exact caller stack in a callee-preserved register before alignment.
+module codegen.foreign
+
+import frontend.lexer as lex
+import link.image as bin
+import link.fixups as links
+import opt.layout as layout
+import sema.symbols as sym
+import sema.variants as variants
+
+var invalid: Int
+
+// Load the physical field at rcx + offset into its widened rdx value.
+pub func read_scalar(ty: Int, offset: Int) -> Int
+uses io:
+    let width = layout.size(ty)
+    if ty == sym.I8:
+        bin.triple(0x48, 0xf, 0xbe)
+        bin.byte0(0x91)
+    else if width == 1:
+        bin.triple(0xf, 0xb6, 0x91)
+    else if ty == 15:
+        bin.triple(0x48, 0xf, 0xbf)
+        bin.byte0(0x91)
+    else if width == 2:
+        bin.triple(0xf, 0xb7, 0x91)
+    else if ty == 1:
+        bin.triple(0x48, 0x63, 0x91)
+    else:
+        if width == 8:
+            bin.byte0(0x48)
+        bin.pair(0x8b, 0x91)
+    return bin.word(offset)
+
+// Store the low field-width bytes of rdx at rax + offset.
+pub func write_scalar(ty: Int, offset: Int) -> Int
+uses io:
+    let width = layout.size(ty)
+    if width == 1:
+        bin.pair(0x88, 0x90)
+    else:
+        if width == 2:
+            bin.byte0(0x66)
+        if width == 8:
+            bin.byte0(0x48)
+        bin.pair(0x89, 0x90)
+    return bin.word(offset)
+
+pub func trap(at: Int) -> Int:
+    invalid = at
+    return at
+
+// Logical and physical buffers are distinct. Clear inactive payload slots and
+// trailing bytes so that a later value copy cannot expose uninitialized data.
+func clear(offset: Int, words: Int) -> Int:
+    bin.pair(0x50, 0x51)
+    bin.triple(0x48, 0x8d, 0xb8)
+    bin.word(offset)
+    bin.triple(0x31, 0xc0, 0xb9)
+    bin.word(words)
+    bin.triple(0xf3, 0x48, 0xab)
+    return bin.pair(0x59, 0x58)
+
+func overlay(id: Int, storage: Int, logical: Int, read: Bool) -> Int
+uses io:
+    var src = logical
+    var dst = storage
+    if read:
+        clear(logical, sym.returned(id + 32))
+        src = storage
+        dst = logical
+    bin.byte0(0x51)
+    bin.triple(0x48, 0x8d, 0xb8)
+    bin.word(dst)
+    bin.triple(0x48, 0x8d, 0xb1)
+    bin.word(src)
+    bin.byte0(0xb9)
+    bin.word(sym.value(id))
+    return bin.triple(0xf3, 0xa4, 0x59)
+
+func check_range(count: Int) -> Int:
+    bin.triple(0x48, 0x81, 0xfa)
+    bin.word(count)
+    bin.pair(0xf, 0x83)
+    return links.relative(invalid)
+
+func bool_sum(encoding: Int, storage: Int, logical: Int, read: Bool) -> Int
+uses io:
+    if read:
+        read_scalar(4, storage)
+        check_range(3)
+        // r8..r11 may hold live locals across an ordinary pointer read.
+        bin.pair(0x31, 0xf6)
+        if encoding == 1:
+            bin.pair(0x85, 0xd2)
+            bin.triple(0x40, 0xf, 0x95)
+            bin.byte0(0xc6)
+            bin.triple(0x83, 0xfa, 2)
+        else:
+            bin.triple(0x83, 0xfa, 2)
+            bin.triple(0x40, 0xf, 0x94)
+            bin.byte0(0xc6)
+            bin.triple(0x83, 0xfa, 1)
+        bin.triple(0xf, 0x94, 0xc2)
+        bin.triple(0x48, 0x89, 0xb0)
+        bin.word(logical)
+        bin.triple(0x48, 0x89, 0x90)
+        return bin.word(logical + 8)
+    bin.pair(0x8b, 0x91)
+    bin.word(logical)
+    if encoding == 1:
+        bin.pair(0x85, 0xd2)
+        bin.pair(0x74, 6)
+        bin.pair(3, 0x91)
+        bin.word(logical + 8)
+    else:
+        bin.pair(0x85, 0xd2)
+        bin.triple(0x75, 8, 0x8b)
+        bin.byte0(0x91)
+        bin.word(logical + 8)
+        bin.triple(0xeb, 5, 0xba)
+        bin.word(2)
+    return write_scalar(4, storage)
+
+func sum(id: Int, storage: Int, logical: Int, read: Bool, stable: Bool) -> Int
+uses io:
+    let encoding = layout.bool_sum(id, stable)
+    if encoding != 0:
+        return bool_sum(encoding, storage, logical, read)
+    let tag = layout.tag_type(id)
+    if read:
+        clear(logical, sym.returned(id + 32))
+        read_scalar(tag, storage)
+        check_range(variants.count(id))
+        bin.triple(0x48, 0x89, 0x90)
+        bin.word(logical)
+    else:
+        bin.triple(0x48, 0x8b, 0x91)
+        bin.word(logical)
+        check_range(variants.count(id))
+        write_scalar(tag, storage)
+    var arm: Int = 0
+    while arm < variants.count(id):
+        let n = variants.size(id, arm)
+        if n != 0:
+            if read:
+                bin.pair(0x81, 0xb8)
+            else:
+                bin.pair(0x81, 0xb9)
+            bin.word(logical)
+            bin.word(arm)
+            bin.pair(0xf, 0x85)
+            let skip = bin.word(0)
+            var j: Int = 1
+            while j <= n:
+                let column = variants.column(id, arm, j)
+                let offset = storage + layout.payload(id, arm, j, stable)
+                member(id, column, offset, logical, read, stable)
+                j += 1
+            bin.patch(skip, bin.pos() - skip - 4)
+        arm += 1
+    return 0
+
+func member(id: Int, i: Int, offset: Int, logical: Int, read: Bool, stable: Bool) -> Int
+uses io:
+    let ty = sym.plain(sym.argtype(id, i))
+    let slot = logical + sym.offset(id, i) * 8
+    if sym.record(ty):
+        return move_value(ty - 32, offset, slot, read, stable)
+    if ty == 3 || sym.slice(ty):
+        return lex.error(sym.argname(id, i), "pointer transfer requires scalar storage")
+    if read:
+        read_scalar(ty, offset)
+        if ty == 2:
+            check_range(2)
+        bin.triple(0x48, 0x89, 0x90)
+        return bin.word(slot)
+    bin.triple(0x48, 0x8b, 0x91)
+    bin.word(slot)
+    return write_scalar(ty, offset)
+
+// Both directions transfer rcx -> rax. A logical slot contains one widened scalar.
+// The byte layout may reorder fields, omit padding, or keep nested C alignment.
+func move_value(id: Int, storage: Int, logical: Int, read: Bool, parent: Bool) -> Int
+uses io:
+    if sym.overlay(id):
+        return overlay(id, storage, logical, read)
+    let stable = layout.locked(id, parent)
+    if variants.tagged(id + 32):
+        return sum(id, storage, logical, read, stable)
+    var i: Int = 0
+    while i < sym.size(id):
+        let offset = storage + layout.nested(id, i, stable)
+        member(id, i, offset, logical, read, stable)
+        i += 1
+    return i
+
+pub func transfer(id: Int, storage: Int, logical: Int, read: Bool) -> Int
+uses io:
+    return move_value(id, storage, logical, read, false)
+
+pub func load(id: Int, frame: Int) -> Int
+uses io:
+    bin.byte0(0x59)
+    bin.triple(0x48, 0x8d, 0x85)
+    bin.word(frame)
+    transfer(id, 0, 0, true)
+    return bin.byte0(0x50)
+
+pub func store(id: Int) -> Int
+uses io:
+    transfer(id, 0, 0, false)
+    return bin.pair(0x6a, 0)

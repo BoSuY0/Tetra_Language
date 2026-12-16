@@ -1,0 +1,93 @@
+// Linux x64 object adapters for the process heap. Arguments are validated
+// before any owner metadata is read. Only the compiler can bind these entries.
+module codegen.linked_heap
+
+import codegen.abi as abi
+import codegen.heap as heap
+import ir.allocator as plan
+import link.fixups as links
+import link.image as bin
+import runtime.memory_symbols as api
+
+var addresses: [18]Int
+
+pub func entry(op: Int) -> Int:
+    return addresses[op]
+
+// Pass the actual handles published by init_v2, not addresses of cells.
+pub func domain(sret: Bool) -> Int:
+    if sret:
+        bin.triple(0x48, 0x8b, 0x35)
+        links.data(plan.process_pair())
+        bin.triple(0x48, 0x8b, 0x15)
+    else:
+        bin.triple(0x48, 0x8b, 0x3d)
+        links.data(plan.process_pair())
+        bin.triple(0x48, 0x8b, 0x35)
+    return links.data(plan.process_pair() + 8)
+
+func stage_argument(position: Int, extra: Int) -> Int:
+    if position == 0:
+        return bin.byte0(0x57)
+    if position == 1:
+        return bin.byte0(0x56)
+    if position == 2:
+        return bin.byte0(0x52)
+    if position == 3:
+        return bin.byte0(0x51)
+    if position < 6:
+        return bin.pair(0x41, 0x50 + position - 4)
+    // Return PC, five callee saves and six staged arguments. Each push
+    // moves the next incoming stack slot to the same displacement.
+    bin.triple(0xff, 0x74, 0x24)
+    return bin.byte0(96 + 8 * extra)
+
+pub func emit(fail: Int) -> Int:
+    if !plan.linked():
+        return 0
+    for i in 0..<api.COUNT:
+        addresses[i] = bin.align(16)
+        abi.preserve()
+        let args = api.parameters(i)
+        let extra = api.extra(i)
+        if extra != 0:
+            bin.pair(0x6a, 0)
+            bin.triple(0x49, 0x89, 0xe3)
+        for j in 0..<args:
+            stage_argument(j, extra)
+        if extra != 0:
+            bin.pair(0x41, 0x53)
+        heap.call(plan.bridge(i), args + extra, fail)
+        if extra != 0:
+            bin.byte0(0x5a)
+        abi.restore()
+        bin.byte0(0xc3)
+    return bin.pos()
+
+func checked_bytes(width: Int, fail: Int) -> Int:
+    bin.triple(0x48, 0x81, 0xf9)
+    bin.word(2147483576 / width)
+    bin.pair(0xf, 0x87)
+    links.relative(fail)
+    bin.triple(0x48, 0x6b, 0xc9)
+    return bin.byte0(width)
+
+pub func issue(offset: Int, width: Int, temp: Int, fail: Int) -> Int:
+    abi.mem(0x8b, 0, 5, offset)
+    abi.mem(0x8b, 1, 0, -8)
+    checked_bytes(width, fail)
+    bin.triple(0xff, 0x30, 0x51)
+    heap.invoke(plan.bridge(18), 2, fail)
+    return abi.mem(0x89, 0, 4, temp)
+
+// The caller passes (data, count, token) in (rsi, rcx, rdx). The physical
+// slot order is independent of which registers the actual call used.
+pub func receive(width: Int, fail: Int) -> Int:
+    bin.triple(0x48, 0x89, 0xec)
+    bin.byte0(0x51)
+    checked_bytes(width, fail)
+    bin.triple(0x56, 0x51, 0x52)
+    heap.invoke(plan.bridge(19), 3, fail)
+    bin.byte0(0x59)
+    abi.mem(0x89, 1, 0, -8)
+    return bin.byte0(0x50)

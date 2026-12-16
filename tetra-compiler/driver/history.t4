@@ -1,0 +1,366 @@
+// Bounded breadth-first walk of the signed revision DAG. Work buffers live for one command.
+module driver.history
+
+import driver.diff as diff
+import driver.document as data
+import driver.pack as pack
+import driver.record as record
+import driver.revision as revision
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import link.image as bin
+import runtime.history as store
+import runtime.host as host
+
+var queue: [262144]u8
+var buckets: [8192]Int
+var total: Int
+
+func branch(name: wire.View) -> Bool:
+    if name.len < 1 || name.len > 48 || data.compare(name, wire.text_view("HEAD")) == 0:
+        return false
+    var i: Int = 0
+    while i < name.len:
+        let c = wire.view_byte(name, i)
+        if (c < 65 || c > 90) && (c < 97 || c > 122):
+            if i == 0 || c != 95 && c != 46 && c != 45 && (c < 48 || c > 57):
+                return false
+        i += 1
+    return true
+
+func branches(refs: borrow data.Document) -> Int
+uses io:
+    let root = data.token(refs, 0)
+    let at = data.field(refs, 0, "Branches")
+    let items = data.token(refs, at)
+    let head = data.string(refs, data.field(refs, 0, "Head"))
+    if root.kind != json.OBJECT || root.start != 0 || root.end != refs.size:
+        return host.fail("invalid history refs")
+    if at != 4 || items.kind != json.OBJECT || items.next != root.next || !branch(head):
+        return host.fail("invalid history branches")
+    var i = at + 1
+    while i < items.next:
+        let name = data.string(refs, i)
+        let id = data.string(refs, i + 1)
+        if !branch(name) || id.len != 0 && !store.object_id(id):
+            return host.fail("invalid branch or object id")
+        if i > at + 1 && data.compare(data.string(refs, i - 2), name) >= 0:
+            return host.fail("unsorted or duplicate branch")
+        i += 2
+    if data.find(refs, at, head) < 0:
+        return host.fail("unknown HEAD")
+    return at
+
+func resolve(refs: borrow data.Document, at: Int, name: wire.View) -> wire.View:
+    if name.len == 0 || data.compare(name, wire.text_view("HEAD")) == 0:
+        let head = data.string(refs, data.field(refs, 0, "Head"))
+        return data.string(refs, data.find(refs, at, head))
+    if store.object_id(name):
+        return name
+    return data.string(refs, data.find(refs, at, name))
+
+func quoted(text: wire.View) -> Int:
+    bin.byte0(34)
+    bin.append(text)
+    return bin.byte0(34)
+
+func entry(name: wire.View, id: wire.View, comma: Bool) -> Int:
+    if comma:
+        bin.byte0(44)
+    quoted(name)
+    bin.byte0(58)
+    return quoted(id)
+
+func point(
+    refs: borrow data.Document,
+    at: Int,
+    name: wire.View,
+    id: wire.View,
+    scratch: inout wire.Buffer
+) -> Int
+uses io:
+    let items = data.token(refs, at)
+    bin.rewind(0)
+    bin.raw("{\"Head\":")
+    quoted(name)
+    bin.raw(",\"Branches\":{")
+    var i = at + 1
+    var added = false
+    while i < items.next:
+        let key = data.string(refs, i)
+        let cmp = data.compare(name, key)
+        if !added && cmp <= 0:
+            entry(name, id, i > at + 1)
+            added = true
+        if cmp != 0:
+            entry(key, data.string(refs, i + 1), added || i > at + 1)
+        i += 2
+    if !added:
+        entry(name, id, true)
+    bin.raw("}}")
+    let before = wire.view(refs.body, 0, refs.size)
+    if bin.pos() > 1048576 || !store.point(before, bin.view(), scratch):
+        return host.fail("could not atomically update refs; check the branch and lock")
+    return 0
+
+func queued(index: Int) -> wire.View:
+    unsafe:
+        let base = __method.offset(queue.ptr as *const u8, (index * 64) as isize)
+        return wire.View(data: base, len: 64)
+
+func enqueue(id: wire.View) -> Int
+uses io:
+    if !store.object_id(id):
+        return host.fail("unknown or empty revision")
+    var i: Int = 0
+    var h: Int = 0
+    while i < 64:
+        h = h * 31 + wire.view_byte(id, i) & 8191
+        i += 1
+    while buckets[h] != 0:
+        if data.compare(queued(buckets[h] - 1), id) == 0:
+            return 0
+        h = h + 1 & 8191
+    if total == 4096:
+        return host.fail("revision graph exceeds 4096 entries")
+    i = 0
+    while i < 64:
+        queue[total * 64 + i] = wire.view_byte(id, i) as u8
+        i += 1
+    total += 1
+    buckets[h] = total
+    return total
+
+func read(
+    id: wire.View,
+    doc: inout data.Document,
+    source: borrow data.Document,
+    scratch: inout wire.Buffer
+) -> Int
+uses io:
+    let n = pack.object(source, id, doc.body)
+    if data.parse(doc, n) != 0:
+        return host.fail("invalid revision JSON")
+    return revision.verify(doc, source, scratch)
+
+// Go quotes log messages as text, while signed JSON escapes HTML delimiters.
+// Consume escape pairs together so a literal backslash never introduces an escape.
+func log_message(doc: borrow data.Document) -> Int:
+    let message = data.string(doc, data.field(doc, 0, "Message"))
+    bin.byte0(34)
+    var i: Int = 0
+    while i < message.len:
+        let c = wire.view_byte(message, i)
+        if c != 92:
+            bin.byte0(c)
+            i += 1
+            continue
+        let next = wire.view_byte(message, i + 1)
+        if next == 117 &&
+           wire.view_byte(message, i + 2) == 48 &&
+           wire.view_byte(message, i + 3) == 48:
+            let hi = wire.view_byte(message, i + 4)
+            let lo = wire.view_byte(message, i + 5)
+            if hi == 51 && (lo == 99 || lo == 101):
+                bin.byte0(lo - 39)
+            else if hi == 50 && lo == 54:
+                bin.byte0(38)
+            else:
+                bin.pair(92, 120)
+                bin.pair(hi, lo)
+            i += 6
+        else:
+            bin.pair(c, next)
+            i += 2
+    return bin.byte0(34)
+
+func walk(
+    tip: wire.View,
+    find: wire.View,
+    show: Bool,
+    source: borrow data.Document,
+    scratch: inout wire.Buffer
+) -> Bool
+uses io:
+    var doc = data.allocate(1048577)
+    defer:
+        data.close(doc)
+    total = 0
+    var i: Int = 0
+    while i < 8192:
+        buckets[i] = 0
+        i += 1
+    enqueue(tip)
+    var found = false
+    i = 0
+    while i < total:
+        let id = queued(i)
+        if data.compare(id, find) == 0:
+            found = true
+        read(id, doc, source, scratch)
+        let parents = data.token(doc, 2)
+        if show:
+            bin.rewind(0)
+            bin.append(id)
+            bin.byte0(32)
+            log_message(doc)
+            bin.raw(" parents=")
+        var j: Int = 3
+        while j < parents.next:
+            let parent = data.string(doc, j)
+            enqueue(parent)
+            if show:
+                if j > 3:
+                    bin.byte0(44)
+                bin.append(parent)
+            j += 1
+        if show:
+            bin.byte0(10)
+            bin.send(1)
+        i += 1
+    return found
+
+func compatible(
+    a: wire.View,
+    b: wire.View,
+    show: Bool,
+    source: borrow data.Document,
+    scratch: inout wire.Buffer
+) -> Bool
+uses io:
+    var before = data.allocate(1048577)
+    var after = data.allocate(1048577)
+    defer:
+        data.close(after)
+        data.close(before)
+    read(a, before, source, scratch)
+    read(b, after, source, scratch)
+    return diff.compatible(before, after, show)
+
+func switch_branch(refs: borrow data.Document, at: Int, scratch: inout wire.Buffer) -> Int
+uses io:
+    let name = host.revision(0)
+    let base = host.revision(1)
+    if !branch(name):
+        return host.fail("invalid branch name")
+    let current = data.find(refs, at, name)
+    if current >= 0 && base.len != 0:
+        return host.fail("branch already exists")
+    var id = resolve(refs, at, base)
+    if current >= 0:
+        id = data.string(refs, current)
+    walk(id, id, false, refs, scratch)
+    point(refs, at, name, id, scratch)
+    bin.rewind(0)
+    bin.append(name)
+    bin.byte0(32)
+    bin.append(id)
+    bin.byte0(10)
+    return bin.send(1)
+
+func commit(
+    refs: borrow data.Document,
+    at: Int,
+    other: wire.View,
+    scratch: inout wire.Buffer
+) -> Int
+uses io:
+    let name = data.string(refs, data.field(refs, 0, "Head"))
+    let head = resolve(refs, at, name)
+    var result = wire.allocate(128)
+    defer:
+        wire.close(result)
+    record.seal(head, other, result, scratch)
+    let id = wire.view(result, 0, 64)
+    point(refs, at, name, id, scratch)
+    bin.rewind(0)
+    bin.append(id)
+    if other.len == 0:
+        bin.raw(" sha256:")
+        bin.append(wire.view(result, 64, 64))
+    bin.byte0(10)
+    return bin.send(1)
+
+func merge(refs: borrow data.Document, at: Int, tip: wire.View, scratch: inout wire.Buffer) -> Int
+uses io:
+    let name = data.string(refs, data.field(refs, 0, "Head"))
+    let head = resolve(refs, at, name)
+    let forward = walk(tip, head, false, refs, scratch)
+    var id = head
+    if head.len == 0:
+        id = tip
+        point(refs, at, name, id, scratch)
+    else if !walk(head, tip, false, refs, scratch):
+        if !forward:
+            if host.resolving():
+                return commit(refs, at, tip, scratch)
+            return host.fail("diverged history requires a resolved source merge")
+        if !compatible(head, tip, false, refs, scratch):
+            return host.fail("unsafe merge")
+        id = tip
+        point(refs, at, name, id, scratch)
+    bin.rewind(0)
+    bin.append(id)
+    bin.byte0(10)
+    return bin.send(1)
+
+func transfer(refs: borrow data.Document, at: Int, scratch: inout wire.Buffer) -> Int
+uses io:
+    // Allow room for the HTTP status suffix and one truncation sentinel.
+    var doc = data.allocate(pack.LIMIT + 4)
+    defer:
+        data.close(doc)
+    if doc.body.status != 0 || doc.tokens.status != 0:
+        return host.fail("unavailable pack buffer")
+    let name = data.string(refs, data.field(refs, 0, "Head"))
+    let head = resolve(refs, at, name)
+    let other = pack.load(doc)
+    var tip = head
+    if host.pulling():
+        let forward = walk(other, head, false, doc, scratch)
+        if head.len != 0:
+            if !forward:
+                return host.fail("non-fast-forward pull")
+            if !compatible(head, other, false, doc, scratch):
+                return host.fail("unsafe pull")
+        tip = other
+        pack.install(doc, scratch)
+        point(refs, at, name, tip, scratch)
+    else:
+        if !walk(head, other, false, doc, scratch) && other.len != 0:
+            return host.fail("refusing to replace unrelated history")
+        pack.save(doc.body, head, scratch)
+    bin.rewind(0)
+    bin.append(tip)
+    bin.byte0(10)
+    return bin.send(1)
+
+pub func run(op: Int) -> Int
+uses io:
+    store.start()
+    var refs = data.allocate(1048577)
+    var scratch = wire.allocate(16777217)
+    defer:
+        wire.close(scratch)
+        data.close(refs)
+        store.close()
+    let n = store.snapshot(refs.body)
+    if n <= 0 || scratch.status != 0 || data.parse(refs, n) != 0:
+        return host.fail("unavailable history refs or buffers")
+    let at = branches(refs)
+    if host.syncing():
+        return transfer(refs, at, scratch)
+    if op == host.COMMIT:
+        return commit(refs, at, wire.text_view(""), scratch)
+    if op == host.BRANCH:
+        return switch_branch(refs, at, scratch)
+    let tip = resolve(refs, at, host.revision(0))
+    if op == host.LOG:
+        walk(tip, tip, true, refs, scratch)
+        return 0
+    if op == host.MERGE || host.resolving():
+        return merge(refs, at, tip, scratch)
+    let other = resolve(refs, at, host.revision(1))
+    if !compatible(tip, other, true, refs, scratch):
+        return host.fail("incompatible revision")
+    return 0

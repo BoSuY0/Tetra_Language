@@ -21,6 +21,10 @@ CI fan-in:
 
 Manual target-host evidence:
 
+- Prepare the request on Linux x86-64. It uses the local CLI or, on a fresh
+  checkout, builds a temporary native CLI. A failed version query stops the
+  request. Pass the request's expected version to hosts without a local CLI.
+  The target-host probes and report validators are separate Go release tools.
 - To prepare a request bundle with the exact commit, version, and target-host
   commands, run `bash scripts/release/full_platform/target-host-evidence-request.sh
   --out-dir reports/full-platform-ui-runtime/target-host-request`. The bundle is

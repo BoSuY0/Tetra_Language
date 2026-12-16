@@ -1,0 +1,9 @@
+module invalid_guard
+
+func unwrap(input: Int?) -> Int:
+    guard let present = input else:
+        let ignored = 1
+    return present
+
+func main() -> Int:
+    return unwrap(none)

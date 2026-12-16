@@ -1,0 +1,32 @@
+module raw_slices
+
+struct Container:
+    bytes: ptr
+
+func indirect(c: Container, mem: cap.mem) -> Int
+uses mem:
+    unsafe:
+        let halves = core.raw_slice_u16_from_parts(c.bytes, 4, mem)
+        return halves[2] as Int
+
+func exercise() -> Int throws raw.AllocateError
+uses capability, mem:
+    unsafe:
+        let mem = core.cap_mem()
+        let provider = core.memrt_allocator(mem)
+        let owner = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 4), provider, mem)
+        let p = core.borrow_raw(owner)
+        var words = core.raw_slice_i32_from_parts(p, 2, mem)
+        words[1] = 1234
+        var bytes = core.raw_slice_u8_from_parts(p, 8, mem)
+        bytes[0] = 1u8
+        let flags = core.raw_slice_bool_from_parts(p, 8, mem)
+        if !flags[0] || words[0] != 1:
+            return 1
+        return indirect(Container(bytes: p), mem) - 1234
+
+func main() -> Int
+uses capability, mem:
+    return catch exercise():
+    case _:
+        2

@@ -1,0 +1,25 @@
+module score
+
+pub func plus(x: Int, y: Int) -> Int:
+    return x + y
+
+pub func answer() -> Int:
+    return plus(15, 27)
+
+pub func price(amount: Int, discount: Int where discount >= -5 && discount < 10) -> Int:
+    if discount > 0:
+        return amount - discount
+    return amount
+
+pub func total(limit: Int) -> Int:
+    var n: Int = 0
+    var result: Int = 0
+    while n < limit:
+        result += n
+        n += 1
+    return result
+
+func main() -> Int:
+    if price(answer(), 2) != 40 || total(5) != 10:
+        return 1
+    return answer() - 42

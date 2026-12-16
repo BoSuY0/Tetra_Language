@@ -1,0 +1,148 @@
+// actorwire v1: fixed little-endian records. Never forward trailing
+// payload bytes, borrowed descriptors or a partial sequenced packet.
+module driver.actor_wire
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.control as control
+
+const MAGIC: Int = 0x52444154
+const MASK: Int = 65535
+var frame: [15]Int
+var message: [14]Int
+var vector: [4]Int
+
+pub func kind() -> Int:
+    return frame[1] >> 16 & MASK
+
+pub func source() -> Int:
+    return frame[2] & MASK
+
+pub func target() -> Int:
+    return frame[2] >> 16 & MASK
+
+pub func tag() -> Int:
+    return frame[5]
+
+pub func epoch() -> Int:
+    return frame[6] >> 16 & MASK
+
+func slots() -> Int:
+    return frame[4] >> 16 & MASK
+
+pub func monitor() -> Bool:
+    return kind() >= 12 && kind() <= 14
+
+pub func bound() -> Bool:
+    return monitor() || kind() >= 5 && kind() <= 7
+
+pub func peer() -> Bool:
+    return kind() == 3 || kind() == 4 || bound()
+
+func valid() -> Bool:
+    if frame[0] != MAGIC || frame[1] & MASK != 1 || kind() < 1 || kind() > 14 ||
+       source() == 0 || source() > 127 || target() == 0 || target() > 127 || slots() > 8:
+        return false
+    if !monitor():
+        return true
+    if source() == target() || frame[4] & MASK >= 128 || frame[3] <= 0 ||
+       epoch() == 0 || frame[6] & MASK == 0:
+        return false
+    if kind() != 14:
+        return tag() == 0 && slots() == 0
+    return slots() == 1 && (tag() == 0 || tag() == 7 && (frame[7] == 1 || frame[7] == 2))
+
+pub func send(fd: Int) -> Bool
+uses io:
+    unsafe:
+        return control.send(fd, wire.View(data: frame.ptr as *const u8, len: 60))
+
+// recvmsg without control storage sets MSG_CTRUNC if any ancillary data
+// was offered. MSG_TRUNC reports the original length of oversized packets.
+pub func read(fd: Int) -> Int
+uses io:
+    unsafe:
+        let data = frame.ptr as *mut i32
+        let base = vector.ptr as *mut u64
+        base.write(data as u64)
+        vector[2] = 60
+        let msg = message.ptr as *mut u64
+        let iov = msg.offset(2isize)
+        iov.write(base as u64)
+        message[6] = 1
+        message[12] = 0
+        let n = linux.syscall3(47u64, fd as u64, msg as u64, 96u64)
+        if n == -11i64 || n == -4i64:
+            return -1
+        if n == 0i64 && message[12] == 0:
+            return 0
+        if n != 60i64 || message[12] & 40 != 0 || !valid():
+            return -2
+    var i = 7 + slots()
+    while i < 15:
+        frame[i] = 0
+        i += 1
+    return kind()
+
+pub func certified(fd: Int) -> Int
+uses io:
+    unsafe:
+        if control.packet(fd, frame.ptr as *mut u8, 1) != 1:
+            return 0
+    return frame[0] & 255
+
+func set(code: Int, from: Int, dest: Int, sequence: Int, actor_id: Int, status: Int) -> Int:
+    frame[0] = MAGIC
+    frame[1] = code << 16 | 1
+    frame[2] = dest << 16 | from
+    frame[3] = sequence
+    frame[4] = actor_id & MASK
+    frame[5] = 0
+    frame[6] = status
+    var i: Int = 7
+    while i < 15:
+        frame[i] = 0
+        i += 1
+    return code
+
+pub func hello(node: Int) -> Int:
+    set(1, node, node, 1, 0, 0)
+    frame[5] = 1
+    return 0
+
+pub func welcome(node: Int) -> Int:
+    if kind() != 2 || source() != node || target() != node || frame[3] != 1 ||
+       frame[6] != 0 || frame[4] != 65536 || frame[7] < 1 || frame[7] > MASK:
+        return 0
+    return frame[7]
+
+pub func member(code: Int, from: Int, dest: Int, generation: Int) -> Int:
+    var sequence: Int = 0
+    if code == 2:
+        sequence = frame[3]
+    set(code, from, dest, sequence, 0, 0)
+    frame[4] = 1 << 16
+    frame[7] = generation
+    return generation
+
+pub func reject(node: Int, duplicate: Bool) -> Int:
+    if duplicate:
+        return set(9, node, node, 0, 0, 2)
+    return set(9, node, node, frame[3], frame[4], 3)
+
+pub func unavailable(relay: Bool) -> Int:
+    let code = kind()
+    set(8, target(), source(), frame[3], frame[4], 1)
+    if relay:
+        frame[5] = code
+    return code
+
+pub func lost(node: Int) -> Int:
+    return set(8, node, node, 0, 0, 1)
+
+pub func authenticate(generation: Int) -> Int:
+    if bound():
+        frame[6] = generation << 16 | frame[6] & MASK
+    else if kind() == 4 && slots() == 2:
+        frame[8] = generation
+    return generation

@@ -1,0 +1,131 @@
+// A library has no process entry point. C callers can enter concurrently, so
+// publish initialized storage exactly once before executing any Tetra body.
+module codegen.library
+
+import codegen.abi as abi
+import codegen.addressing as addressing
+import codegen.owner as owner
+import codegen.storage as storage
+import codegen.sysv as sysv
+import codegen.win64 as win
+import frontend.attributes as attrs
+import frontend.constants as constants
+import ir.code as ir
+import link.elf_object as elf
+import link.ilp32_object as elf32
+import link.archive as archive
+import link.coff_object as coff
+import link.mach_object as macho
+import link.fixups as links
+import link.image as bin
+import link.product as product
+import link.dynamic as dynamic
+import link.elf as executable
+import link.pe as pe
+import link.macho as darwin
+import link.reloc as rel
+import link.system as system
+import runtime.host as host
+import sema.symbols as sym
+
+func initialize(state: Int) -> Int
+uses io:
+    let loop_at = abi.bind_initializer(bin.pos())
+    addressing.accumulator(state, 0x8b, false)
+    bin.triple(0x83, 0xf8, 2)
+    bin.pair(0x0f, 0x84)
+    let done = bin.word(0)
+    // Acquire 0 -> 1. Losing threads retry until the release store of 2.
+    bin.pair(0x31, 0xc0)
+    bin.byte0(0xb9)
+    bin.word(1)
+    addressing.compare_exchange(state)
+    bin.pair(0xf, 0x85)
+    links.relative(loop_at)
+    storage.initialize()
+    owner.initialize()
+    let init = constants.initializer_id()
+    if init != 0:
+        bin.byte0(0xe8)
+        links.fix(sym.value(init))
+    bin.byte0(0xb8)
+    bin.word(2)
+    addressing.accumulator(state, 0x89, false)
+    bin.patch(done, bin.pos() - done - 4)
+    return addressing.finish()
+
+func entry_point() -> Int
+uses io:
+    let start = bin.align(16)
+    if host.start_symbol():
+        abi.initialize()
+        bin.byte0(0xe8)
+        links.fix(sym.value(sym.entry()))
+        bin.triple(0x89, 0xc7, 0xb8)
+        bin.word(231)
+        bin.pair(0xf, 5)
+    else:
+        sysv.thunk(sym.entry())
+    return rel.expose(0, start, bin.pos())
+
+pub func begin(memory: Int) -> Int
+uses io:
+    if host.relocatable():
+        bin.fill_to(rel.START)
+    else if host.windows():
+        pe.header()
+    else if host.macos():
+        darwin.header()
+    else:
+        dynamic.prepare(memory + 16)
+    var size = memory
+    if size > 0 || constants.initializer_id() != 0:
+        size = size + 7 & -8
+        initialize(size)
+        size += 8
+    if host.system_link() && !host.sharedlib() && !host.kernel():
+        entry_point()
+    var id: Int = 1
+    while id <= sym.count():
+        if attrs.naked(id) || attrs.interrupt(id):
+            id += 1
+            continue
+        if sym.kind(id) == 3 && ir.needed(id) && attrs.exported(id).len != 0:
+            let start = bin.align(16)
+            if host.windows():
+                win.thunk(id)
+                if host.sharedlib():
+                    pe.expose(id, start)
+            else:
+                sysv.thunk(id)
+            rel.expose(id, start, bin.pos())
+        id += 1
+    return size
+
+pub func raw_entry(id: Int, start: Int) -> Int
+uses io:
+    if (attrs.naked(id) || attrs.interrupt(id)) && attrs.exported(id).len > 0:
+        return rel.expose(id, start, bin.pos())
+    return 0
+
+pub func finish(memory: Int) -> Int
+uses io:
+    if host.sharedlib() && !host.system_link():
+        if host.windows():
+            return pe.save(memory)
+        if host.macos():
+            return darwin.save(memory)
+        return executable.save()
+    if host.windows():
+        coff.emit(memory)
+    else if host.macos():
+        macho.emit(memory)
+    else if host.ilp32():
+        elf32.emit(memory)
+    else:
+        elf.emit(memory)
+    if host.archive():
+        return archive.save()
+    if host.system_link():
+        return system.save()
+    return product.save()

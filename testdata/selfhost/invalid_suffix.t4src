@@ -1,0 +1,4 @@
+module invalid_suffix
+
+func main() -> Int:
+    return 3u32oops as Int

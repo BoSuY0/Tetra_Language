@@ -1,0 +1,71 @@
+module nested_try
+
+enum Failure:
+    case invalid(Int)
+
+struct Grant:
+    units: Int
+
+extension Grant:
+    func drop(self: inout Grant) -> void:
+        released += self.units
+
+impl Grant: Drop
+
+var released: Int
+var calls: Int
+var deferred: Int
+
+func consume_pair(owner: consume Grant, amount: Int) -> Int:
+    calls += 1
+    return owner.units + amount
+
+func read(amount: Int) -> Int throws Failure:
+    if amount < 0:
+        throw Failure.invalid(-amount)
+    return amount
+
+func total(amount: Int) -> Int throws Failure:
+    defer:
+        deferred += 1
+    let owner = Grant(units: 20)
+    return 1 + consume_pair(owner, try read(amount))
+
+func attempt(amount: Int) -> Int:
+    return catch total(amount):
+    case Failure.invalid(value):
+        value
+
+func parse(flag: Bool) -> Int throws String:
+    if flag:
+        return 42
+    throw "input"
+
+func relay(flag: Bool) -> Int throws String?:
+    return 2 + try parse(flag)
+
+func handle(flag: Bool) -> Int:
+    return catch relay(flag):
+        case some(text):
+            text.len
+        case none:
+            -1
+
+func missing() -> Int throws Int:
+    throw 42
+
+func status() -> Int:
+    return catch missing():
+        case 42:
+            7
+        case _:
+            -1
+
+func main() -> Int:
+    if attempt(21) != 42 || released != 20 || calls != 1 || deferred != 1:
+        return 1
+    if attempt(-9) != 9 || released != 40 || calls != 1 || deferred != 2:
+        return 2
+    if handle(true) != 44 || handle(false) != 5 || status() != 7:
+        return 3
+    return 0

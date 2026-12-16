@@ -1,0 +1,311 @@
+// Run one compiler per workspace member. Scope and lock state are never
+// shared across members. argv is passed directly, including paths with spaces.
+module driver.workspace
+
+import driver.artifacts as artifacts
+import driver.flags as flags
+import driver.members as members
+import driver.output as output
+import driver.paths as paths
+import driver.projects as graph
+import driver.spelling as str
+import driver.workspace_report as report
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.tool as tool
+import runtime.host as host
+import runtime.process as process
+import runtime.targets as targets
+
+var verb: Int
+var start: Int
+var member: Int
+var format: Int
+var target: Int
+var jobs: Int = 1
+var root: Int
+var all: Bool
+var fail_fast: Bool
+var check: Bool
+var auto: Bool
+var interface_only: Bool
+var arguments: [128]Int
+var size: Int
+
+func command(name: borrow String) -> Bool:
+    return host.argument(verb, name)
+
+func usage(first: Int) -> Int
+uses io:
+    if command("init"):
+        bin.raw("usage: tetra workspace init [DIR]\n")
+        return bin.send(1)
+    flags.reset()
+    flags.declare("workspace:")
+    if command("sync"):
+        flags.declare("target: check all-targets jobs:")
+        return flags.usage(first, "Synchronize all members or use --check to verify them.", 2)
+    flags.declare("format:")
+    if command("build") || command("test"):
+        flags.declare("target: jobs: diagnostics:")
+        if command("build"):
+            flags.declare("out-dir: o: all-targets interface-only artifacts: emit:")
+            flags.declare("O0 O1 O2 O3 Os release islands-debug runtime: runtime-object:")
+            flags.declare("link-object* I* allocator: g")
+        else:
+            flags.declare("run: timeout: fail-fast")
+    return flags.usage(first, "Use the workspace at [PATH] or discover it from this directory.", 2)
+
+func forward(at: Int) -> Int
+uses io:
+    if size >= 128:
+        return host.fail("too many workspace arguments")
+    arguments[size] = at
+    size += 1
+    return at
+
+func setting(at: Int) -> Int:
+    if command("test"):
+        return host.setting(at, "--run") + host.setting(at, "-run") +
+            host.setting(at, "--timeout") + host.setting(at, "--diagnostics")
+    if command("run") || command("build"):
+        let common = host.setting(at, "--runtime") + host.setting(at, "--runtime-object") +
+            host.setting(at, "--diagnostics") + host.setting(at, "--allocator") +
+            host.setting(at, "-I")
+        if command("build"):
+            return common + host.setting(at, "--emit") + host.setting(at, "--link-object")
+        return common
+    return 0
+
+func options() -> Int
+uses io:
+    let named = command("add") || command("remove") || command("run")
+    let execute = command("build") || command("run") || command("test")
+    let sync = command("sync")
+    var i = host.next_arg(verb)
+    while i < host.end_args():
+        let flag = host.argument_view(i)
+        let workspace = host.setting(i, "--workspace")
+        let mode = output.format_arg(i)
+        let platform = host.setting(i, "--target")
+        let dir = host.setting(i, "--out-dir") + host.setting(i, "-o")
+        let count = host.setting(i, "--jobs")
+        let handling = host.setting(i, "--artifacts")
+        let value = setting(i)
+        if workspace != 0 && start == 0:
+            i = workspace
+            start = paths.clean(host.argument_view(i))
+        else if !named && !sync && mode != 0:
+            i = mode
+            format = output.value(i)
+            if format < 0:
+                return output.invalid("invalid workspace format")
+        else if (execute || sync) && platform != 0:
+            i = platform
+            target = targets.parse(host.argument_view(i))
+            if target == 0:
+                return output.invalid("unsupported workspace target")
+        else if command("build") && dir != 0:
+            i = dir
+            root = paths.absolute(paths.clean(host.argument_view(i)))
+        else if (sync || execute) && count != 0:
+            i = count
+            jobs = host.positive(i)
+            if jobs > 4:
+                return output.invalid("at most four parallel builds")
+        else if (command("build") || command("run")) && handling != 0:
+            i = handling
+            auto = host.argument(i, "auto")
+            if !auto && !host.argument(i, "strict"):
+                return output.invalid("--artifacts must be strict or auto")
+        else if command("test") && host.argument(i, "--fail-fast"):
+            fail_fast = true
+        else if sync && host.argument(i, "--check"):
+            check = true
+        else if (sync || command("build")) && host.argument(i, "--all-targets"):
+            all = true
+        else if command("build") && host.argument(i, "--interface-only"):
+            interface_only = true
+        else if value != 0:
+            forward(i)
+            if host.next_arg(i) == value:
+                forward(value)
+            i = value
+        else if execute && (host.argument(i, "-O0") || host.argument(i, "-O1") ||
+           host.argument(i, "-O2") || host.argument(i, "-O3") || host.argument(i, "-Os") ||
+           host.argument(i, "--release") || host.argument(i, "--islands-debug") ||
+           host.argument(i, "-g")):
+            forward(i)
+        else if wire.view_byte(flag, 0) == 45:
+            return output.invalid("unknown workspace option")
+        else if named && member == 0:
+            member = str.intern(flag)
+        else if !named && start == 0:
+            start = paths.clean(flag)
+        else:
+            return output.invalid("expected one workspace path")
+        if i >= host.end_args() || host.argument_view(i).len == 0:
+            return output.invalid("missing workspace option value")
+        i = host.next_arg(i)
+    if named && member == 0:
+        return output.invalid("expected a workspace member")
+    if all && target != 0:
+        return output.invalid("choose --target or --all-targets")
+    if command("test") && target == 0:
+        target = 1
+    return 0
+
+func synchronize(i: Int) -> Bool
+uses io:
+    let worker = process.fork()
+    if worker == 0:
+        bin.rewind(0)
+        let doc = graph.require(members.doc(i))
+        if artifacts.sync(doc, target, all, jobs, check):
+            linux.syscall1(231u64, 0u64)
+        linux.syscall1(231u64, 1u64)
+    return process.wait(worker, true) == 0
+
+func sync_all() -> Int
+uses io:
+    var k: Int = 0
+    while k < members.size():
+        let i = members.at(k)
+        if !synchronize(i):
+            if check:
+                bin.raw("would generate or update project artifacts: ")
+            else:
+                bin.raw("workspace sync failed: ")
+            str.emit(members.name(i))
+            bin.byte0(10)
+            bin.send(2)
+            return 1
+        if !check:
+            bin.raw("Workspace synced: ")
+            str.emit(members.name(i))
+            bin.byte0(10)
+        k += 1
+    if check:
+        bin.raw("Workspace current: ")
+        str.emit(members.root())
+        bin.byte0(10)
+    return bin.send(1)
+
+func invoke(i: Int) -> Int
+uses io:
+    tool.arg("/proc/self/exe")
+    tool.option("", host.argument_view(verb))
+    if target != 0:
+        tool.option("--target=", wire.text_view(targets.name(target)))
+    if all:
+        tool.arg("--all-targets")
+    if command("build") && !interface_only:
+        var dir = members.dir(i)
+        if root != 0:
+            dir = paths.join(root, members.name(i))
+        let handle = paths.directories(dir, false)
+        linux.close(handle as i64)
+        let mark = bin.pos()
+        str.emit(dir)
+        bin.byte0(47)
+        tool.arg("-o")
+        tool.option("", bin.tail(mark))
+        bin.rewind(mark)
+    else if interface_only:
+        tool.arg("--interface-only")
+    else if command("test"):
+        let first = bin.pos()
+        bin.number(jobs)
+        tool.option("--jobs=", bin.tail(first))
+        bin.rewind(first)
+    var j: Int = 0
+    while j < size:
+        tool.option("", host.argument_view(arguments[j]))
+        j += 1
+    tool.option("", str.text(members.dir(i)))
+    return tool.exec(false)
+
+func execute(i: Int) -> Int
+uses io:
+    if auto && !synchronize(i):
+        return report.record(i, 1, str.literal("could not synchronize artifacts"))
+    let capture = process.memory()
+    let pid = process.fork()
+    if pid == 0:
+        process.redirect(capture, 1)
+        process.redirect(capture, 2)
+        return invoke(i)
+    let status = process.wait(pid, true)
+    if linux.lseek(capture as i64, 0i64, 0) != 0i64:
+        return host.fail("cannot read member output")
+    var n = host.read_document(capture)
+    while n > 0 && host.byte_at(n - 1) <= 32:
+        n -= 1
+    let detail = str.intern(host.view(0, n))
+    if status & 127 != 0:
+        return report.record(i, 128 + (status & 127), detail)
+    return report.record(i, status >> 8, detail)
+
+func skip(i: Int, reason: borrow String, other: Int) -> Int
+uses io:
+    let first = bin.pos()
+    bin.raw(reason)
+    str.emit(members.name(other))
+    return report.record(i, -1, str.capture(first))
+
+func drivers() -> Int
+uses io:
+    var failed: Int = 0
+    var k: Int = 0
+    while k < members.size():
+        let i = members.at(k)
+        let dep = report.blocker(i)
+        if fail_fast && failed != 0:
+            skip(i, "fail-fast after ", failed)
+        else if dep != 0:
+            skip(i, "blocked by failed dependency ", dep)
+        else if execute(i) != 0:
+            failed = i
+        k += 1
+    var label: Int = 0
+    if target != 0:
+        label = str.literal(targets.name(target))
+    if all:
+        label = str.literal("all-targets")
+    return report.summary(str.intern(host.argument_view(verb)), label, format)
+
+pub func run(op: Int) -> Int
+uses io:
+    verb = op
+    let inspect = command("list") || command("graph") || command("check")
+    let driving = command("sync") || command("build") || command("run") || command("test")
+    let mutation = command("init") || command("add") || command("remove")
+    if !inspect && !driving && !mutation:
+        return output.invalid("workspace init|add|remove|list|check|graph|sync|build|run|test")
+    let first = host.next_arg(op)
+    if flags.help(first) && !command("add") && !command("remove") && !command("run"):
+        return usage(first)
+    str.start()
+    if options() != 0:
+        return 2
+    if command("init"):
+        return members.init(start)
+    members.load(start)
+    if mutation:
+        return members.edit(member, command("add"))
+    members.resolve(command("list"))
+    if inspect:
+        return report.show(command("list"), command("graph"), format)
+    if !members.valid():
+        return report.issues()
+    if command("sync"):
+        return sync_all()
+    if command("run"):
+        let i = members.find(members.argument(member))
+        if i == 0:
+            return output.invalid("workspace member not found")
+        if auto && !synchronize(i):
+            return 1
+        return invoke(i)
+    return drivers()

@@ -1,0 +1,188 @@
+// One bounded HTTP/1.1 exchange per connection. Metadata and body limits
+// apply to both transports. Do not accept ambiguous transfer framing.
+module driver.httpd
+
+import driver.paths as paths
+import driver.port as port
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.files as files
+
+var method: Int
+var path: Int
+var authorization: Int
+var release: Int
+var length: Int
+var payload: Int
+
+pub func is(name: borrow String) -> Bool
+uses io:
+    return str.is(method, name)
+
+pub func route() -> Int:
+    return path
+
+pub func claim() -> Int:
+    return release
+
+pub func authorized(token: Int) -> Bool
+uses io:
+    let expected = str.text(token)
+    let actual = str.text(authorization)
+    if expected.len == 0 || actual.len != expected.len + 7 ||
+       !files.equal(paths.slice(actual, 0, 7), "Bearer "):
+        return false
+    var difference: Int = 0
+    var i: Int = 0
+    while i < expected.len:
+        let a = wire.view_byte(actual, i + 7)
+        let b = wire.view_byte(expected, i)
+        difference = difference | (a ^ b)
+        i += 1
+    return difference == 0
+
+func matches(s: wire.View, key: borrow String) -> Bool:
+    if s.len != key.len:
+        return false
+    var i: Int = 0
+    while i < s.len:
+        var c = wire.view_byte(s, i)
+        if c >= 65 && c <= 90:
+            c += 32
+        if c != key[i] as Int:
+            return false
+        i += 1
+    return true
+
+func header(s: wire.View, limit: Int) -> Bool
+uses io:
+    var i: Int = 0
+    while i < s.len && wire.view_byte(s, i) != 58:
+        if wire.view_byte(s, i) <= 32:
+            return false
+        i += 1
+    if i == 0 || i == s.len:
+        return false
+    let key = paths.slice(s, 0, i)
+    i += 1
+    while i < s.len && wire.view_byte(s, i) == 32:
+        i += 1
+    if matches(key, "content-length"):
+        if length >= 0 || i == s.len:
+            return false
+        length = 0
+        while i < s.len:
+            let n = wire.view_byte(s, i) - 48
+            if n < 0 || n > 9 || length > (limit - n) / 10:
+                return false
+            length = length * 10 + n
+            i += 1
+    else if matches(key, "transfer-encoding") || matches(key, "expect"):
+        return false
+    else if matches(key, "authorization"):
+        if authorization != 0:
+            return false
+        authorization = str.intern(files.suffix(s, i))
+    else if matches(key, "tetra-release"):
+        if release != 0:
+            return false
+        release = str.intern(files.suffix(s, i))
+    return true
+
+func first(s: wire.View) -> Bool
+uses io:
+    var i: Int = 0
+    while i < s.len && wire.view_byte(s, i) != 32:
+        i += 1
+    method = str.intern(paths.slice(s, 0, i))
+    i += 1
+    let start = i
+    while i < s.len && wire.view_byte(s, i) != 32:
+        i += 1
+    if i >= s.len || i <= start || wire.view_byte(s, start) != 47:
+        return false
+    path = str.intern(paths.slice(s, start, i))
+    let protocol = files.suffix(s, i + 1)
+    return files.equal(protocol, "HTTP/1.1") || files.equal(protocol, "HTTP/1.0")
+
+pub func read(fd: Int, input: inout wire.Buffer, limit: Int) -> Bool
+uses io:
+    port.connect(fd)
+    linux.syscall1(37u64, 5u64)
+    var used: Int = 0
+    var i: Int = 0
+    var begin: Int = 0
+    length = -1
+    authorization = 0
+    release = 0
+    while true:
+        if i >= 16384:
+            return false
+        if i == used:
+            let got = port.read(input, used)
+            if got <= 0:
+                return false
+            used += got
+        let c = wire.byte_at(input, i)
+        i += 1
+        if c == 10:
+            if i < begin + 2 || wire.byte_at(input, i - 2) != 13:
+                return false
+            let line = wire.view(input, begin, i - begin - 2)
+            if begin == 0:
+                if !first(line):
+                    return false
+            else if line.len == 0:
+                break
+            else if !header(line, limit):
+                return false
+            begin = i
+        else if c < 32 && c != 13 && c != 9 || c == 127:
+            return false
+    linux.syscall1(37u64, 30u64)
+    if length < 0:
+        length = 0
+    if length > limit:
+        return false
+    payload = i
+    while used < payload + length:
+        let n = port.read(input, used)
+        if n <= 0:
+            return false
+        used += n
+    return used == payload + length
+
+pub func body(input: borrow wire.Buffer) -> wire.View:
+    return wire.view(input, payload, length)
+
+pub func send(status: Int, kind: borrow String, bytes: wire.View) -> Int
+uses io:
+    return response(status, kind, bytes, false)
+
+pub func response(status: Int, kind: borrow String, bytes: wire.View, fresh: Bool) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("HTTP/1.1 ")
+    bin.number(status)
+    if status == 200:
+        bin.raw(" OK")
+    else if status == 201:
+        bin.raw(" Created")
+    else if status == 204:
+        bin.raw(" No Content")
+    else:
+        bin.raw(" Rejected")
+    if fresh:
+        bin.raw("\r\nCache-Control: no-store")
+    bin.raw("\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nContent-Type: ")
+    bin.raw(kind)
+    bin.raw("\r\nContent-Length: ")
+    bin.number(bytes.len)
+    bin.raw("\r\n\r\n")
+    return port.respond(bin.tail(at), bytes)
+
+pub func status(code: Int) -> Int
+uses io:
+    return send(code, "text/plain", wire.text_view(""))

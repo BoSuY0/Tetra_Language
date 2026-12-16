@@ -1,0 +1,10 @@
+module invalid_unhandled
+
+enum Failure:
+    case missing
+
+func lookup() -> Int throws Failure:
+    throw Failure.missing
+
+func main() -> Int:
+    return lookup()

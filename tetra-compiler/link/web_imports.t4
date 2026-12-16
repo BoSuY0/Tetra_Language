@@ -1,0 +1,92 @@
+// Derive the import section and its browser support files from the same set
+// of calls, after dead-code elimination. Never import an arbitrary C symbol.
+module link.web_imports
+
+import frontend.lexer as lex
+import ir.code as ir
+import ir.surface as surface
+import runtime.host as host
+import sema.symbols as sym
+
+var functions: [66]Int
+var groups: [66]Int
+var uses_host: Bool
+var uses_headless: Bool
+var uses_adapter: Bool
+var uses_runtime: Bool
+var uses_text: Bool
+var n: Int
+
+pub func count() -> Int:
+    return n
+
+pub func symbol(i: Int) -> Int:
+    return sym.body(functions[i])
+
+pub func arity(i: Int) -> Int:
+    return sym.size(functions[i])
+
+pub func group(i: Int) -> String:
+    if groups[i] <= 2:
+        return "tetra_surface_web_v1"
+    if groups[i] == 3:
+        return "tetra_surface_host_v2"
+    if groups[i] == 6:
+        return "tetra_surface_host_v1"
+    return "tetra_surface_runtime_v2"
+
+pub func binding(id: Int) -> Int:
+    var i: Int = 0
+    while i < n:
+        if lex.same(symbol(i), sym.body(id)):
+            return i
+        i += 1
+    return n
+
+pub func adapter() -> Bool:
+    return uses_adapter
+
+pub func bridge() -> Bool:
+    return uses_host
+
+pub func headless() -> Bool:
+    return uses_headless
+
+pub func runtime() -> Bool:
+    return uses_runtime
+
+pub func text() -> Bool:
+    return uses_text
+
+func record(id: Int, args: Int) -> Int
+uses io:
+    let kind = surface.web_import(id)
+    if kind == 0 || args != sym.size(id):
+        return lex.error(sym.token(id), "unsupported WebAssembly import")
+    if binding(id) < n:
+        return n
+    if n == 66:
+        return host.fail("too many Surface host imports")
+    if kind <= 2:
+        uses_adapter = true
+    else if kind == 3:
+        uses_host = true
+    else if kind == 6:
+        uses_headless = true
+    else:
+        uses_runtime = true
+        if kind == 5:
+            uses_text = true
+    functions[n] = id
+    groups[n] = kind
+    n += 1
+    return n
+
+pub func collect() -> Int
+uses io:
+    var i: Int = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.FOREIGN:
+            record(ir.arg(i), ir.aux(i))
+        i += 1
+    return n

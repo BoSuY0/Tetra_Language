@@ -1,0 +1,444 @@
+// Resolve where contracts once, then prove call, let and return sites in
+// the declaring scope. A branch fact never outlives its immutable binding.
+module sema.constraints
+
+import frontend.lexer as lex
+import frontend.token_data as tape
+import link.image as bin
+import runtime.analysis as analysis
+import runtime.column as column
+import runtime.host as host
+import sema.intervals as spans
+import sema.symbols as sym
+
+var endpoints: ptr
+const FACTS: Int = 524288
+var constrained: [528384]u8
+var variables: [4096]Int
+var literal_names: [4096]Int
+var literals: [4096]Int
+var depth: Int
+var obligations: Int
+var checking: Bool
+var resolved: ptr
+
+pub func report() -> Int
+uses io:
+    if host.proving():
+        if obligations == 0:
+            return host.fail("no where or divisor obligations in the requested module")
+        bin.rewind(0)
+        bin.raw("Proved ")
+        bin.number(obligations)
+        bin.raw(" obligations: ")
+        bin.append(host.input_path())
+        bin.byte0(10)
+        return bin.send(1)
+    return 0
+
+pub func active(key: Int) -> Bool:
+    return constrained[key] != 0
+
+pub func callback(key: Int, t: Int) -> Int
+uses io:
+    if active(key):
+        return lex.error(t, "call the function directly to check its where contract")
+    return 0
+
+func flags(r: spans.Span) -> u8:
+    var bits = 1
+    if r.low.negative:
+        bits += 2
+    if r.high.negative:
+        bits += 4
+    return bits as u8
+
+func unpack(lo: u64, hi: u64, bits: u8) -> spans.Span:
+    return spans.Span(low: spans.value(lo, bits as Int & 2 != 0),
+        high: spans.value(hi, bits as Int & 4 != 0))
+
+func save(key: Int, r: spans.Span) -> Int
+uses io:
+    let nil: ptr = 0
+    if endpoints == nil:
+        endpoints = column.wide(1056768)
+    constrained[key] = flags(r)
+    column.store(endpoints, key * 2, r.low.magnitude as i64)
+    column.store(endpoints, key * 2 + 1, r.high.magnitude as i64)
+    return key
+
+func saved(key: Int) -> spans.Span
+uses io:
+    return unpack(column.load(endpoints, key * 2) as u64,
+        column.load(endpoints, key * 2 + 1) as u64, constrained[key])
+
+func limits(ty: Int) -> spans.Span
+uses io:
+    if sym.refined(ty) && active(ty - 131072):
+        return saved(ty - 131072)
+    return spans.domain(ty)
+
+pub func copy(key: Int, source: Int, ty: Int) -> Int
+uses io:
+    var base = source
+    if !active(source) && sym.refined(ty):
+        base = ty - 131072
+    if active(base):
+        return save(key, saved(base))
+    constrained[key] = 0
+    return key
+
+func contract(key: Int, name: Int, ty: Int) -> Int
+uses io:
+    copy(key, 0, ty)
+    if !lex.accept("where"):
+        return key
+    if !sym.integer(sym.plain(ty)):
+        return lex.error(lex.at() - 1, "where requires an integer type")
+    checking = true
+    var range0 = limits(ty)
+    while true:
+        let subject = lex.ident()
+        let op = lex.take()
+        if name != 0 && lex.name(subject) != lex.name(name) ||
+           name == 0 && !lex.eq(subject, "value"):
+            bin.rewind(0)
+            if name == 0:
+                bin.raw("value")
+            else:
+                bin.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+            bin.raw("' to an integer")
+            return lex.detail(subject, "where must compare '", bin.view())
+        let op_kind = spans.comparison(op, true)
+        if op_kind == 0 || op_kind == spans.NE:
+            return lex.syntax(op, "where expects <, <=, ==, >= or >")
+        let negative = lex.accept("-")
+        if lex.kind(lex.at()) != 2:
+            return lex.syntax(lex.at(), "where expects an integer bound")
+        let n = spans.read(lex.take(), negative)
+        range0 = spans.restrict(range0, op_kind, n)
+        if !spans.known(range0):
+            return lex.error(op, "empty where range")
+        if !lex.accept("&&"):
+            break
+    return save(key, range0)
+
+pub func alias(id: Int, ty: Int) -> Int
+uses io:
+    let predicate = lex.at()
+    contract(id, 0, ty)
+    // Preserve the declaration chain for the public contract, even when
+    // the effective range drops redundant or overlapping predicates.
+    sym.bind(id, ty)
+    return sym.signature(id, sym.plain(ty), 0, predicate)
+
+pub func alias_type(id: Int) -> Int:
+    if active(id):
+        return id + 131072
+    return sym.typ(id)
+
+pub func parameter(id: Int, i: Int, exported: Bool) -> Int
+uses io:
+    let name = sym.argname(id, i)
+    let key = contract(sym.key(id, i), name, sym.argtype(id, i))
+    if active(key):
+        if lex.eq(lex.at(), "="):
+            return lex.error(name,
+                "where requires a checked value parameter; a default does not prove where")
+        if exported || sym.mode(id, i) == 2:
+            return lex.error(name, "where requires a checked value parameter")
+    return key
+
+func fact(id: Int, r: spans.Span) -> Int
+uses io:
+    depth += 1
+    if depth >= 4096:
+        return lex.error(sym.token(id), "too many nested conditions")
+    variables[depth] = id
+    save(FACTS + depth, r)
+    return depth
+
+pub func enter(id: Int) -> Int
+uses io:
+    depth = 0
+    if !checking:
+        return 0
+    var i: Int = 0
+    while i < sym.size(id):
+        let key = sym.key(id, i)
+        if active(key):
+            fact(65537 + i, saved(key))
+        i += 1
+    return depth
+
+// Attach resolved types to closing call and cast tokens only. A proof
+// must use the selected overload, including an imported or generic call.
+pub func remember(ty: Int) -> Int
+uses io:
+    if (checking || host.proving()) && sym.integer(sym.plain(ty)):
+        let nil: ptr = 0
+        if resolved == nil:
+            resolved = column.reserve(tape.LIMIT)
+        column.write(resolved, lex.at() - 1, ty)
+    return ty
+
+pub func finish() -> Int
+uses io:
+    resolved = column.release(resolved)
+    endpoints = column.release(endpoints)
+    return obligations
+
+func type_at(t: Int) -> Int
+uses io:
+    let nil: ptr = 0
+    if resolved == nil:
+        return 0
+    return column.read(resolved, t)
+
+func grouped(start: Int, end: Int) -> Bool:
+    if start + 2 >= end || !lex.eq(start, "(") || !lex.eq(end - 1, ")"):
+        return false
+    var level = 1
+    var i = start + 1
+    while i < end - 1:
+        if lex.eq(i, "("):
+            level += 1
+        else if lex.eq(i, ")"):
+            level -= 1
+            if level == 0:
+                return false
+        i += 1
+    return level == 1
+
+pub func binding(id: Int, first: Int) -> Int:
+    if checking || host.proving():
+        let slot = id - 65536
+        literal_names[slot] = 0
+        if sym.kind(id) != 5 && !sym.refined(sym.typ(id)) && sym.integer(sym.typ(id)):
+            var start = first
+            var end = lex.at()
+            while grouped(start, end):
+                start += 1
+                end -= 1
+            if start + 1 == end && lex.kind(start) == 2:
+                literal_names[slot] = sym.token(id)
+                literals[slot] = start
+    return id
+
+func variable(id: Int) -> spans.Span
+uses io:
+    if id <= 65536:
+        return spans.unknown()
+    let slot = id - 65536
+    if literal_names[slot] == sym.token(id) && literals[slot] != 0:
+        return spans.point(spans.read(literals[slot], false))
+    var r = limits(sym.typ(id))
+    var i = depth
+    while i > 0:
+        if variables[i] == id:
+            r = spans.intersect(r, saved(FACTS + i))
+        i -= 1
+    return r
+
+// Split only at the outermost boolean operator. Conjunctions give facts
+// on their true arm, disjunctions on the false arm. An unknown sibling
+// cannot invalidate a fact that the selected arm necessarily implies.
+func refine(start: Int, end: Int, truth: Bool, nesting: Int) -> Int
+uses io:
+    if nesting > 128 || end < start + 3:
+        return depth
+    if grouped(start, end):
+        return refine(start + 1, end - 1, truth, nesting + 1)
+    var level = 0
+    var first = start
+    var i = start
+    let prior = depth
+    while i < end:
+        if lex.eq(i, "(") || lex.eq(i, "["):
+            level += 1
+        else if lex.eq(i, ")") || lex.eq(i, "]"):
+            level -= 1
+        else if level == 0:
+            if truth && lex.eq(i, "||"):
+                depth = prior
+                return depth
+            if truth && lex.eq(i, "&&") || !truth && lex.eq(i, "||"):
+                refine(first, i, truth, nesting + 1)
+                first = i + 1
+        i += 1
+    if first != start:
+        return refine(first, end, truth, nesting + 1)
+    var name = start
+    while name < end && lex.eq(name, "("):
+        name += 1
+    if name >= end || lex.kind(name) != 1:
+        return depth
+    var operator = name + 1
+    while operator < end && operator <= name + name - start && lex.eq(operator, ")"):
+        operator += 1
+    if operator != name + name - start + 1 || operator + 1 >= end:
+        return depth
+    let op = spans.comparison(operator, truth)
+    if op == 0:
+        return depth
+    var at = operator + 1
+    var stop = end
+    while grouped(at, stop):
+        at += 1
+        stop -= 1
+    if at + 1 != stop || lex.kind(at) != 2:
+        return depth
+    let id = sym.local_id(name)
+    if sym.kind(id) != 4 || !sym.integer(sym.plain(sym.typ(id))):
+        return depth
+    let ty = sym.plain(sym.typ(id))
+    let full = spans.domain(ty)
+    if op == spans.NE && ty != 4 && ty != 6 && ty != 7 && ty != 8:
+        return depth
+    return fact(id, spans.restrict(full, op, spans.read(at, false)))
+
+pub func guard(start: Int, end: Int, truth: Bool) -> Int
+uses io:
+    let mark = depth
+    if checking || host.proving():
+        refine(start, end, truth, 0)
+    return mark
+
+pub func leave(mark: Int) -> Int:
+    depth = mark
+    return mark
+
+// Find the outermost addition or subtraction. Any lower-precedence
+// operator makes the range unknown. Do not mistake a unary sign for a sum.
+func split(start: Int, end: Int) -> Int:
+    var op = 0
+    var level = 0
+    var i = start
+    while i < end:
+        if lex.eq(i, "(") || lex.eq(i, "["):
+            level += 1
+        else if lex.eq(i, ")") || lex.eq(i, "]"):
+            level -= 1
+        else if level == 0:
+            let rank = lex.precedence(i)
+            if rank > 0 && rank < 9:
+                return -1
+            if rank == 10:
+                return -1
+            if i > start && (lex.eq(i, "+") || lex.eq(i, "-")) && lex.precedence(i - 1) == 0:
+                op = i
+        i += 1
+    return op
+
+func infer(start: Int, end: Int, ty: Int, nesting: Int) -> spans.Span
+uses io:
+    if nesting > 128 || end <= start:
+        return spans.unknown()
+    if grouped(start, end):
+        return infer(start + 1, end - 1, ty, nesting + 1)
+    if end == start + 1:
+        if lex.kind(start) == 2:
+            return spans.point(spans.read(start, false))
+        if lex.kind(start) == 1:
+            return variable(sym.local_id(start))
+        return spans.unknown()
+    if end == start + 2 && lex.eq(start, "-") && lex.kind(start + 1) == 2:
+        return spans.point(spans.read(start + 1, true))
+    let op = split(start, end)
+    if op < 0:
+        return spans.unknown()
+    if op > 0:
+        if ty == 0:
+            return spans.unknown()
+        let left = infer(start, op, ty, nesting + 1)
+        let right = infer(op + 1, end, ty, nesting + 1)
+        return spans.arithmetic(ty, left, right, lex.eq(op, "-"))
+    let resolved_type = type_at(end - 1)
+    if resolved_type == 0:
+        return spans.unknown()
+    if lex.eq(end - 2, "as"):
+        let dest = spans.domain(resolved_type)
+        var first = start
+        var stop = end - 2
+        while grouped(first, stop):
+            first += 1
+            stop -= 1
+        if first + 1 == stop:
+            let origin = infer(first, stop, ty, nesting + 1)
+            if spans.contains(dest, origin):
+                return origin
+        return dest
+    if lex.kind(start) == 1 && lex.eq(end - 1, ")"):
+        var i = start + 1
+        while i + 1 < end && lex.eq(i, ".") && lex.kind(i + 1) == 1:
+            i += 2
+        if grouped(i, end) || i + 2 == end && lex.eq(i, "("):
+            return limits(resolved_type)
+    return spans.unknown()
+
+func suggest(start: Int, end: Int, want: spans.Span, got: spans.Span) -> Int:
+    if !analysis.active() || lex.kind(end - 1) != 2 || !spans.known(got) ||
+       spans.less(got.low, got.high):
+        return 0
+    if end != start + 1 && (end != start + 2 || !lex.eq(start, "-")):
+        return 0
+    let first = lex.begin(start)
+    var last = lex.begin(end - 1)
+    while last < lex.end(end - 1) && host.byte_at(last) >= 48 && host.byte_at(last) <= 57:
+        last += 1
+    if last != lex.end(end - 1) && host.byte_at(last) != 105 && host.byte_at(last) != 117:
+        return 0
+    var bound = want.high
+    if spans.less(got.low, want.low):
+        bound = want.low
+    if !spans.contains(spans.domain(1), spans.point(bound)):
+        return 0
+    var n = bound.magnitude as Int
+    if bound.negative:
+        n = -n
+    return analysis.replacement(first, last, n)
+
+func prove(key: Int, name: Int, start: Int, end: Int, ty: Int) -> Int
+uses io:
+    let want = saved(key)
+    let got = infer(start, end, sym.plain(ty), 0)
+    if !spans.contains(want, got):
+        suggest(start, end, want, got)
+        bin.rewind(0)
+        if name == 0:
+            bin.raw("result")
+        else:
+            bin.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+        bin.raw(" requires ")
+        spans.describe(want)
+        bin.raw("; inferred ")
+        spans.describe(got)
+        return lex.detail(start, "value does not prove where contract for ", bin.view())
+    if sym.owner(sym.current()) == 1:
+        obligations += 1
+    return 0
+
+pub func argument(id: Int, index: Int, start: Int, end: Int) -> Int
+uses io:
+    let key = sym.key(id, index)
+    if !active(key):
+        return 0
+    return prove(key, sym.argname(id, index), start, end, sym.argtype(id, index))
+
+pub func check_alias(ty: Int, name: Int, start: Int, end: Int) -> Int
+uses io:
+    if sym.refined(ty):
+        return prove(ty - 131072, name, start, end, ty)
+    return 0
+
+pub func divisor(start: Int, end: Int) -> Int
+uses io:
+    if host.proving() && sym.owner(sym.current()) == 1:
+        let got = infer(start, end, 0, 0)
+        if !spans.known(got) || spans.contains(got, spans.point(spans.value(0u64, false))):
+            bin.rewind(0)
+            spans.describe(got)
+            return lex.detail(start,
+                "divisor may be zero: cannot prove divisor is nonzero; inferred ", bin.view())
+        obligations += 1
+    return 0

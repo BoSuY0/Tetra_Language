@@ -1,0 +1,234 @@
+// Structured TSIR carries application declarations, not source paths, target
+// code or a host library. Rebuild the reachable closure from these declarations
+// and the compiler's pinned providers. Verify the round trip before lowering.
+module link.units
+
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import frontend.providers as providers
+import frontend.unit_bind as binder
+import frontend.unit_source as source
+import ir.reader as reader
+import ir.render as graph
+import ir.render_wire as shaders
+import ir.unit as g
+import ir.unit_check as check
+import ir.unit_plan as plan
+import lib.core.wire as wire
+import link.image as bin
+import link.product as product
+import link.render as render
+import link.todex as todex
+import link.unit_wire as format
+import runtime.digest as sha
+import runtime.host as host
+
+var labels: [512]Int
+var order: [256]Int
+var slots: [256]Int
+var names: [256]Int
+var heads: [256]Int
+var rows: [8192]u8
+var seal: [88]u8
+var limit: Int
+var count: Int
+
+func module_name(id: Int) -> Int
+uses io:
+    let first = catalog.name_start(id)
+    let n = catalog.name_end(id) - first
+    if n <= 0 || n > 512:
+        return host.fail("TSIR: expected a named module")
+    let name = lex.span(first, n, 4)
+    if !check.name(name, 0, true):
+        return lex.error(name, "TSIR: invalid module name")
+    return name
+
+func collect() -> Int
+uses io:
+    var surface = false
+    var i: Int = 1
+    var n: Int = 0
+    while i <= catalog.module_count():
+        if catalog.runtime_provider(i):
+            i += 1
+            continue
+        let name = module_name(i)
+        labels[i] = name
+        if i != 1:
+            if !lex.same(name, catalog.requested(i)):
+                return lex.error(name, "TSIR: module name differs from import path")
+        if lex.prefix(name, "lib."):
+            if i == 1 || host.structured() & 16 == 0:
+                return lex.error(name, "TSIR: unexpected library provider")
+            catalog.verify_provider(i, name)
+            if lex.eq(name, "lib.engine.host"):
+                surface = true
+        else:
+            if n == 256:
+                return host.fail("TSIR: application unit limit")
+            var j = n
+            while j > 0 && lex.before(name, labels[order[j - 1]]):
+                order[j] = order[j - 1]
+                j -= 1
+            if j != 0 && lex.same(name, labels[order[j - 1]]):
+                return lex.error(name, "TSIR: duplicate module")
+            order[j] = i
+            n += 1
+        i += 1
+    if host.structured() & 16 != 0 && !surface:
+        return host.fail("TSIR: missing Surface library")
+    return n
+
+func unit(i: Int) -> Int
+uses io:
+    let id = order[i]
+    source.compile(id)
+    check.verify(host.structured())
+    let facts = plan.analyze()
+    var j: Int = 0
+    while j < 32:
+        rows[i * 32 + j] = wire.view_byte(facts, j) as u8
+        j += 1
+    product.identifier(labels[id])
+    bin.uleb(67)
+    bin.raw("p1:")
+    slots[i] = bin.pos()
+    bin.fill_to(bin.pos() + 64)
+    return format.write()
+
+// Hash all units with empty digest slots first. Each plan then binds both its
+// local lifetime rows and the complete checked world, including imported types.
+func plans(start: Int, n: Int) -> Int
+uses io:
+    let domain = "tetra.unit-memory.v1"
+    let world = sha.bytes(bin.tail(start))
+    var i: Int = 0
+    while i < domain.len:
+        seal[i] = domain[i]
+        i += 1
+    i = 0
+    while i < 32:
+        seal[20 + i] = wire.view_byte(world, i) as u8
+        i += 1
+    i = 0
+    while i < n:
+        seal[52] = i as u8
+        var j: Int = 0
+        while j < 32:
+            seal[56 + j] = rows[i * 32 + j]
+            j += 1
+        unsafe:
+            let digest = sha.hex(wire.View(data: seal.ptr as *const u8, len: 88))
+            j = 0
+            while j < 64:
+                bin.put(slots[i] + j, wire.view_byte(digest, j))
+                j += 1
+        i += 1
+    return bin.pos()
+
+pub func encode() -> Int
+uses io:
+    let n = collect()
+    if host.todex():
+        todex.header()
+    let start = bin.pos()
+    let a = lex.begin(labels[1])
+    let len0 = lex.end(labels[1]) - a
+    if len0 + 5 > 512:
+        return host.fail("TSIR: entry name too long")
+    bin.uleb(len0 + 5)
+    bin.append(host.view(a, len0))
+    bin.raw(".main")
+    bin.uleb(host.structured())
+    // No mixed scalar graph or specialized TargetCaps.
+    bin.pair(0, 0)
+    bin.triple(0, 0, 0)
+    bin.pair(0, 0)
+    render.wire()
+    bin.uleb(64)
+    bin.append(providers.identity())
+    bin.uleb(n)
+    g.restart()
+    var i: Int = 0
+    while i < n:
+        unit(i)
+        i += 1
+    if bin.pos() > 16777152:
+        return host.fail("payload exceeds Todex size limit")
+    return plans(start, n)
+
+func application(name: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < count:
+        if lex.same(names[i], name):
+            if heads[i] == 0:
+                return lex.error(name, "TSIR: duplicate or cyclic import")
+            let head = heads[i]
+            heads[i] = 0
+            return catalog.bound(head)
+        i += 1
+    return lex.error(name, "TSIR: missing application unit")
+
+func bind(entry: Int) -> Int
+uses io:
+    let n = lex.end(entry) - lex.begin(entry) - 5
+    if n < 1 || !lex.eq(lex.span(lex.end(entry) - 5, 5, 4), ".main"):
+        return host.fail("TSIR: invalid structured entry")
+    application(lex.span(lex.begin(entry), n, 4))
+    while catalog.pending():
+        let id = catalog.next_module()
+        if catalog.runtime_provider(id):
+            let fd = host.open_source(catalog.start(), catalog.finish(), catalog.route())
+            catalog.register(host.read_source(fd))
+        else:
+            let name = catalog.requested(id)
+            if lex.prefix(name, "lib."):
+                if host.structured() & 16 == 0:
+                    return lex.error(name, "TSIR: services cannot load providers")
+                catalog.provider(providers.lookup(name))
+            else:
+                application(name)
+    var i: Int = 0
+    while i < count:
+        if heads[i] != 0:
+            return lex.error(names[i], "TSIR: unreachable module")
+        i += 1
+    return catalog.declare_module(1)
+
+pub func load(entry: Int) -> Int
+uses io:
+    reader.require_word(0)
+    reader.require_word(0)
+    shaders.decode()
+    graph.reset()
+    let library = reader.bytes(64)
+    count = reader.count(256)
+    var i: Int = 0
+    while i < count:
+        let name = reader.identifier()
+        if i > 0 && !lex.before(names[i - 1], name):
+            return host.fail("TSIR: duplicate or unordered modules")
+        let digest = reader.bytes(67)
+        if !lex.prefix(digest, "p1:") || lex.end(digest) - lex.begin(digest) != 67:
+            return host.fail("TSIR: expected a portable p1 memory plan")
+        format.read()
+        names[i] = name
+        heads[i] = binder.bind(name, host.structured())
+        i += 1
+    reader.finish()
+    limit = reader.position()
+    bind(entry)
+    let start = lex.begin(library)
+    let expected = host.view(start, lex.end(library) - start)
+    if bin.compare(expected, providers.identity()) != 0:
+        return host.fail("TSIR: provider content mismatch")
+    return count
+
+pub func verify() -> Int
+uses io:
+    encode()
+    if bin.compare(host.view(41, limit - 41), bin.view()) != 0:
+        return host.fail("TSIR: memory plan, RenderIR or canonical unit differs")
+    return bin.rewind(0)

@@ -1,0 +1,7 @@
+module invalid_divisor
+
+func ratio(n: Int, d: Int) -> Int:
+    return n / d
+
+func main() -> Int:
+    return ratio(1, 0)

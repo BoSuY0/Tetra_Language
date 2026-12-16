@@ -643,7 +643,8 @@ func runSummaryValidator(t *testing.T, reportDir string) ([]byte, error) {
 	cmd := exec.Command(
 		"go",
 		"run",
-		".",
+		"tetra_language/tools/cmd/repo",
+		"validate-test-all-summary",
 		"--summary",
 		filepath.Join(reportDir, "summary.json"),
 		"--report-dir",

@@ -1,0 +1,179 @@
+// Preserve RenderIR's section-local parameter indexes. Vulkan locations and
+// descriptor slots are decorations, never value or pointer IDs.
+module codegen.spv_signature
+
+import codegen.spv_words as out
+import frontend.lexer as lex
+import ir.device as d
+import ir.kernel as sig
+import ir.spirv_ops as sp
+import runtime.host as host
+
+var inputs: [256]Int
+var outputs: [16]Int
+var resources: [256]Int
+var arrays: [12]Int
+var push: Int
+
+pub func input(i: Int) -> Int:
+    return inputs[i]
+
+pub func output(i: Int) -> Int:
+    return outputs[i]
+
+pub func resource(i: Int) -> Int:
+    return resources[i]
+
+pub func constants() -> Int:
+    return push
+
+func member(block: Int, i: Int, offset: Int, ty: Int) -> Int
+uses io:
+    out.emit(out.DECORATE, sp.OpMemberDecorate, 4, block, i, sp.DecOffset, offset)
+    if ty == d.MAT4:
+        out.emit(out.DECORATE, sp.OpMemberDecorate, 3, block, i, sp.DecColMajor)
+        out.emit(out.DECORATE, sp.OpMemberDecorate, 4, block, i, sp.DecMatrixStride, 16)
+    return block
+
+func array(ty: Int) -> Int
+uses io:
+    if arrays[ty] == 0:
+        let id = out.id()
+        out.emit(out.TYPE, sp.OpTypeRuntimeArray, 2, id, out.typ(ty))
+        let stride = d.align(ty, d.width(ty))
+        out.emit(out.DECORATE, sp.OpDecorate, 3, id, sp.DecArrayStride, stride)
+        arrays[ty] = id
+    return arrays[ty]
+
+func binding(k: Int, row: Int) -> Int
+uses io:
+    let ty = sig.typ(row)
+    var t = out.typ(ty)
+    let kind = sig.role(row)
+    if kind == d.TEXTURE || kind == d.FILTER:
+        return out.global(sp.ClassUniformConstant, t)
+    var storage = sp.ClassUniform
+    let block = out.id()
+    out.emit(out.DECORATE, sp.OpDecorate, 2, block, sp.DecBlock)
+    member(block, 0, 0, ty)
+    if kind == d.STORAGE:
+        storage = sp.ClassStorageBuffer
+        t = array(ty)
+        if sig.kind(k) != sig.COMPUTE:
+            out.emit(out.DECORATE, sp.OpMemberDecorate, 3, block, 0, sp.DecNonWritable)
+    out.emit(out.TYPE, sp.OpTypeStruct, 2, block, t)
+    return out.global(storage, block)
+
+func builtin(role: Int) -> Int:
+    if role == d.FRAGMENT_COORD:
+        return sp.BuiltinFragCoord
+    if role == d.VERTEX_INDEX:
+        return sp.BuiltinVertexIndex
+    if role == d.INSTANCE_INDEX:
+        return sp.BuiltinInstanceIndex
+    return sp.BuiltinGlobalID
+
+func attribute(k: Int, row: Int) -> Int
+uses io:
+    let ty = sig.typ(row)
+    let id = out.global(sp.ClassInput, out.typ(ty))
+    if sig.role(row) == 0:
+        out.emit(out.DECORATE, sp.OpDecorate, 3, id, sp.DecLocation, sig.slot(row))
+        if sig.kind(k) == sig.FRAGMENT && (d.element(ty) == d.U32 || ty == d.I32):
+            out.emit(out.DECORATE, sp.OpDecorate, 2, id, sp.DecFlat)
+    else:
+        out.emit(out.DECORATE, sp.OpDecorate, 3, id, sp.DecBuiltin, builtin(sig.role(row)))
+    return id
+
+func target(k: Int, i: Int) -> Int
+uses io:
+    let id = out.global(sp.ClassOutput, out.typ(sig.result(k, i)))
+    if sig.kind(k) == sig.FRAGMENT:
+        out.emit(out.DECORATE, sp.OpDecorate, 3, id, sp.DecLocation, 0)
+    else if i == 0:
+        out.emit(out.DECORATE, sp.OpDecorate, 3, id, sp.DecBuiltin, sp.BuiltinPosition)
+    else:
+        out.emit(out.DECORATE, sp.OpDecorate, 3, id, sp.DecLocation, i - 1)
+    return id
+
+pub func declare(k: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < 12:
+        arrays[i] = 0
+        i += 1
+    i = 0
+    while i < sig.arity(k, sig.INPUTS):
+        inputs[i] = attribute(k, sig.param(k, sig.INPUTS, i))
+        i += 1
+    i = 0
+    while i < sig.returns(k):
+        outputs[i] = target(k, i)
+        i += 1
+    i = 0
+    while i < sig.arity(k, sig.BINDINGS):
+        let row = sig.param(k, sig.BINDINGS, i)
+        let id = binding(k, row)
+        resources[i] = id
+        out.emit(out.DECORATE, sp.OpDecorate, 3, id, sp.DecDescriptorSet, sig.binding_set(row))
+        out.emit(out.DECORATE, sp.OpDecorate, 3, id, sp.DecBinding, sig.slot(row))
+        i += 1
+    let n = sig.arity(k, sig.PUSHES)
+    if n != 0:
+        let block = out.id()
+        out.emit(out.DECORATE, sp.OpDecorate, 2, block, sp.DecBlock)
+        i = 0
+        while i < n:
+            let field = sig.param(k, sig.PUSHES, i)
+            member(block, i, sig.slot(field), sig.typ(field))
+            out.typ(sig.typ(field))
+            i += 1
+        out.head(out.TYPE, sp.OpTypeStruct, n + 1)
+        out.word(block)
+        i = 0
+        while i < n:
+            out.word(out.typ(sig.typ(sig.param(k, sig.PUSHES, i))))
+            i += 1
+        push = out.global(sp.ClassPushConstant, block)
+    return k
+
+func string(t: Int) -> Int
+uses io:
+    var offset = lex.begin(t)
+    var value: Int = 0
+    var shift: Int = 0
+    while offset < lex.end(t):
+        value = value | host.byte_at(offset) << shift
+        shift += 8
+        if shift == 32:
+            out.word(value)
+            shift = 0
+            value = 0
+        offset += 1
+    return out.word(value)
+
+pub func entry(k: Int, fn0: Int) -> Int
+uses io:
+    var model = sp.ModelVertex
+    if sig.kind(k) == sig.FRAGMENT:
+        model = sp.ModelFragment
+        out.emit(out.MODE, sp.OpExecutionMode, 2, fn0, sp.ModeOriginUpperLeft)
+    else if sig.kind(k) == sig.COMPUTE:
+        model = sp.ModelCompute
+        out.emit(out.MODE, sp.OpExecutionMode, 5, fn0, sp.ModeLocalSize,
+            sig.dim(k, 0), sig.dim(k, 1), sig.dim(k, 2))
+    let t = sig.token(k)
+    let words = (lex.end(t) - lex.begin(t)) / 4 + 1
+    out.head(out.ENTRY, sp.OpEntryPoint, 2 + words + sig.arity(k, sig.INPUTS) + sig.returns(k))
+    out.word(model)
+    out.word(fn0)
+    string(t)
+    var i: Int = 0
+    while i < sig.arity(k, sig.INPUTS):
+        out.word(inputs[i])
+        i += 1
+    i = 0
+    while i < sig.returns(k):
+        out.word(outputs[i])
+        i += 1
+    return fn0

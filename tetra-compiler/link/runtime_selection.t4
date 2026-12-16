@@ -1,0 +1,66 @@
+// The explicit selfhost option is the portable scheduler ABI. Auto and builtin
+// can use the full native scheduler. Count source call sites before -O3 removes
+// unreachable branches; the number of runtime loop iterations is immaterial.
+module link.runtime_selection
+
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import ir.code as ir
+import runtime.host as host
+import sema.symbols as sym
+
+pub func validate() -> Int
+uses io:
+    let restricted = host.selfhost_profile()
+    if (!restricted && !host.has_provider()) || host.check_only() || host.tsir() ||
+       host.object() || host.native_object() || host.wasm() || host.kernel():
+        return 0
+    let unit = catalog.actor_unit()
+    var spawns: Int = 0
+    var system_messages = false
+    var distributed = false
+    var groups = false
+    var async_calls = false
+    var internal = false
+    var i: Int = 0
+    while i < ir.pc():
+        let op = ir.op(i)
+        if op == ir.ENTER:
+            internal = unit != 0 && sym.owner(ir.aux(i)) == unit
+        else if !internal && op == ir.WAIT_FD:
+            async_calls = true
+        else if !internal && op == ir.CALL && unit != 0 && sym.owner(ir.arg(i)) == unit:
+            let t = sym.token(ir.arg(i))
+            if lex.prefix(t, "actor_recv_system"):
+                system_messages = true
+            if lex.eq(t, "actor_export") || lex.eq(t, "spawn_remote") ||
+               lex.eq(t, "actor_node_connect") || lex.eq(t, "actor_node_status"):
+                distributed = true
+            if lex.prefix(t, "task_group_") || lex.eq(t, "task_is_canceled") ||
+               lex.eq(t, "task_checkpoint") || lex.eq(t, "task_spawn_group_i32"):
+                groups = true
+            if lex.eq(t, "spawn") || lex.eq(t, "spawn_task") || lex.eq(t, "spawn_typed") ||
+               lex.eq(t, "task_spawn_group_i32") || lex.eq(t, "submit_future"):
+                spawns += 1
+            if lex.eq(t, "submit_future") || lex.eq(t, "before_await") ||
+               lex.eq(t, "wait_descriptor"):
+                async_calls = true
+        i += 1
+    if restricted:
+        if system_messages:
+            return host.fail("self-host runtime does not support actor system-message receive")
+        if catalog.headless() != 0:
+            return host.fail("self-host runtime does not support Tetra Surface")
+        if distributed:
+            return host.fail("self-host runtime does not support distributed actors")
+        if catalog.execution() != 0:
+            return host.fail("self-host runtime cannot replace execution kernel v1")
+        if groups && !host.ilp32():
+            return host.fail("self-host runtime does not support task groups")
+        if spawns > 1 && !host.ilp32():
+            return host.fail("self-host runtime supports at most one spawned actor")
+        if spawns > 2:
+            return host.fail("self-host runtime supports at most two spawned actors")
+    if async_calls:
+        return host.fail("async actors require the standalone Linux or macOS x64 builtin runtime")
+    return spawns

@@ -1,0 +1,30 @@
+module task_contract
+
+enum Failure:
+    case expired(Int)
+
+enum Other:
+    case stale(Int)
+
+struct Ticket:
+    task: task.i32
+
+func worker() -> Int throws Failure:
+    throw Failure.expired(42)
+
+func join(task: task.i32) -> Int
+uses runtime:
+    return catch core.task_join_i32_typed<Failure>(task):
+    case Failure.expired(code):
+        code
+
+func main() -> Int
+uses runtime:
+    let first = Ticket(task: core.task_spawn_i32_typed<Failure>("worker"))
+    if join(first.task) != 42:
+        return 1
+    let second: task.i32 = core.task_spawn_i32_typed<Failure>("worker")
+    // Both enums have the same width. The runtime must refuse the wrong decoder.
+    return catch core.task_join_i32_typed<Other>(second):
+    case Other.stale(code):
+        code

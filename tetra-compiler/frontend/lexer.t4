@@ -1,0 +1,769 @@
+module frontend.lexer
+
+import frontend.token_data as tape
+import frontend.quoted as quoted
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+import runtime.host as host
+import runtime.analysis as analysis
+import runtime.diagnostic as diagnostic
+import sema.widths as widths
+
+// Tokens use byte offsets. Identifier keys compare content, not hash alone.
+var buckets: [131072]Int
+var count: Int
+var cursor: Int
+var half_close: Int
+var preview: Bool
+var scan_error: Int
+var limbs: [4]Int
+
+pub func at() -> Int:
+    return cursor
+
+pub func seek(t: Int) -> Int:
+    half_close = 0
+    cursor = t
+    return cursor
+
+pub func take() -> Int:
+    let t = cursor
+    cursor += 1
+    return t
+
+pub func accept(text: borrow String) -> Bool:
+    if eq(cursor, text):
+        cursor += 1
+        return true
+    return false
+
+pub func need(text: borrow String) -> Int
+uses io:
+    if !accept(text):
+        diagnostic.mark(1)
+        position(cursor)
+        return host.failure("expected ", wire.text_view(text))
+    return cursor - 1
+
+// Legacy headers can use a colon for the result type. Only a colon at
+// the end of the line opens an indented body.
+pub func result_marker() -> Bool:
+    if accept("->"):
+        return true
+    return eq(cursor, ":") && line(cursor + 1) == line(cursor) && accept(":")
+
+// Both legacy braces and Flow indentation delimit lexical scopes. The
+// parser chooses the delimiter at the header and the body must match it.
+pub func open_block() -> Bool
+uses io:
+    if accept("{"):
+        return true
+    let colon = need(":")
+    if line(colon) == line(cursor):
+        syntax(cursor, "expected an indented block after ':'")
+    return false
+
+pub func inside(braces: Bool, parent: Int) -> Bool:
+    if kind(cursor) == 0:
+        return false
+    if braces:
+        return !eq(cursor, "}")
+    return col(cursor) > parent
+
+// The row ending in ':' sets the statement margin. Use token positions:
+// a verified TSIR tree has no contiguous source or physical whitespace.
+pub func body_margin(parent: Int) -> Int:
+    let t = cursor - 1
+    if t <= 0 || !eq(t, ":") || line(t) == 0:
+        return parent
+    var first = t
+    while first > 1 && kind(first - 1) != 0 && line(first - 1) == line(t):
+        first -= 1
+    return col(first)
+
+pub func close_block(braces: Bool) -> Int
+uses io:
+    if braces:
+        return need("}")
+    return cursor
+
+// Cataloging stops at the same boundary that lowering consumes. Count
+// nested braces here, including record constructors and trailing closures.
+pub func skip_block(braces: Bool, parent: Int) -> Int
+uses io:
+    var depth = 0
+    while inside(braces, parent) || depth > 0:
+        if kind(cursor) == 0:
+            return syntax(cursor, "expected }")
+        let t = take()
+        if eq(t, "{"):
+            depth += 1
+        if eq(t, "}"):
+            if depth == 0:
+                return syntax(t, "unexpected }")
+            depth -= 1
+    return close_block(braces)
+
+// In a type list >> is two closing delimiters. Do not rewrite the token:
+// each generic specialization parses the same source again.
+pub func type_close() -> Int
+uses io:
+    if eq(cursor, ">>"):
+        if half_close == cursor:
+            half_close = 0
+            return take()
+        half_close = cursor
+        return cursor
+    return need(">")
+
+// The token tape retains every word, including keywords, for source tools.
+// Only identifier productions can introduce a name into a user scope.
+func reserved(t: Int) -> Bool:
+    let n = tape.size(t)
+    if n == 2:
+        return eq(t, "as") || eq(t, "fn") || eq(t, "if") || eq(t, "in")
+    if n == 3:
+        return eq(t, "for") || eq(t, "fun") || eq(t, "let") || eq(t, "pub") || eq(t, "try") ||
+               eq(t, "val") || eq(t, "var")
+    if n == 4:
+        return eq(t, "case") || eq(t, "else") || eq(t, "enum") || eq(t, "free") || eq(t, "func") ||
+               eq(t, "none") || eq(t, "test") || eq(t, "true") || eq(t, "uses")
+    if n == 5:
+        return eq(t, "async") || eq(t, "await") || eq(t, "break") || eq(t, "catch") ||
+               eq(t, "const") || eq(t, "false") || eq(t, "match") || eq(t, "print") ||
+               eq(t, "throw") || eq(t, "while")
+    if n == 6:
+        return eq(t, "expect") || eq(t, "import") || eq(t, "module") || eq(t, "return") ||
+               eq(t, "struct") || eq(t, "throws") || eq(t, "unsafe")
+    if n == 8:
+        return eq(t, "continue")
+    return false
+
+pub func word() -> Int
+uses io:
+    if tape.kind(cursor) != 1:
+        return syntax(cursor, "expected identifier")
+    return take()
+
+pub func ident() -> Int
+uses io:
+    if reserved(cursor):
+        return syntax(cursor, "expected identifier, got reserved word")
+    return word()
+
+// A qualified enum tag cannot shadow the optional literal.
+pub func case_name() -> Int
+uses io:
+    if eq(cursor, "none"):
+        return take()
+    return ident()
+
+pub func missing_module(t: Int, stop: Int) -> Int
+uses io:
+    diagnostic.mark(1)
+    position(t)
+    return host.failure("cannot open module ", host.view(begin(t), stop - begin(t)))
+
+pub func begin(t: Int) -> Int:
+    return tape.begin(t)
+
+pub func end(t: Int) -> Int:
+    return tape.begin(t) + tape.size(t)
+
+pub func line(t: Int) -> Int:
+    return tape.line(t)
+
+pub func col(t: Int) -> Int:
+    return tape.col(t)
+
+pub func kind(t: Int) -> Int:
+    let tag = tape.kind(t)
+    if tag >= 6 && tag <= 8:
+        return 4
+    return tag
+
+// Tags 6..8 are decoded IEEE numbers. Source scanning never mints them.
+pub func exact(t: Int) -> Int:
+    let tag = tape.kind(t)
+    if tag >= 6 && tag <= 8:
+        return tag - 5
+    return 0
+
+pub func name(t: Int) -> Int:
+    return tape.name(t)
+
+pub func syntax(t: Int, msg: borrow String) -> Int
+uses io:
+    if preview:
+        scan_error = t
+        return 0
+    diagnostic.mark(1)
+    return error(t, msg)
+
+pub func ownership(t: Int, msg: borrow String) -> Int
+uses io:
+    diagnostic.mark(2101)
+    return error(t, msg)
+
+// The borrow and the value that invalidated it can have different names.
+// Keep both in one diagnostic, including in structured and editor output.
+pub func named_owner(t: Int, first: Int, last: Int, prefix: borrow String,
+                     suffix: borrow String) -> Int
+uses io:
+    diagnostic.mark(2101)
+    let start = host.generated(host.view(begin(first), end(last) - begin(first)))
+    host.append(suffix)
+    let size = host.length() - start
+    position(t)
+    return host.failure(prefix, host.view(start, size))
+
+pub func disjoint(t: Int, name: Int) -> Int
+uses io:
+    return named_owner(t, name, name, "use after move: local '", "' has no disjoint-owner proof")
+
+pub func lifetime(t: Int, msg: borrow String) -> Int
+uses io:
+    diagnostic.mark(2102)
+    return error(t, msg)
+
+pub func effects(t: Int, msg: borrow String) -> Int
+uses io:
+    diagnostic.mark(2103)
+    return error(t, msg)
+
+pub func confidential(t: Int, msg: borrow String) -> Int
+uses io:
+    diagnostic.mark(2104)
+    return error(t, msg)
+
+pub func budget_error(t: Int, msg: borrow String) -> Int
+uses io:
+    diagnostic.mark(2105)
+    return error(t, msg)
+
+pub func error(t: Int, msg: borrow String) -> Int
+uses io:
+    position(t)
+    return host.fail(msg)
+
+// The diagnostic renderer reuses the image buffer. Preserve any generated
+// detail before emitting text, structured diagnostics or an editor reply.
+pub func detail(t: Int, msg: borrow String, data: wire.View) -> Int
+uses io:
+    let at0 = host.generated(data)
+    position(t)
+    return host.failure(msg, host.view(at0, data.len))
+
+func position(t: Int) -> Int
+uses io:
+    if analysis.active():
+        return analysis.location(begin(t), end(t), line(t), col(t), diagnostic.number())
+    if diagnostic.enabled():
+        return diagnostic.locate(tape.begin(t), tape.line(t), tape.col(t))
+    host.number(tape.line(t))
+    host.message(":")
+    host.number(tape.col(t))
+    host.message(": '")
+    host.excerpt(tape.begin(t), tape.size(t))
+    return host.message("': ")
+
+pub func reference(t: Int, origin: Int, id: Int) -> Int:
+    if analysis.active():
+        analysis.reference(t, begin(t), end(t), tape.begin(origin), end(origin), 0)
+    return id
+
+pub func declaration(t: Int, category: Int) -> Int:
+    if analysis.active():
+        analysis.reference(t, begin(t), end(t), begin(t), end(t), category)
+    return t
+
+pub func eq(t: Int, text: borrow String) -> Bool:
+    return tape.size(t) == text.len && matches(tape.begin(t), text)
+
+pub func prefix(t: Int, text: borrow String) -> Bool:
+    return tape.size(t) >= text.len && matches(tape.begin(t), text)
+
+pub func part(t: Int, offset: Int, text: borrow String) -> Bool:
+    if offset < 0 || offset > tape.size(t) - text.len:
+        return false
+    return matches(tape.begin(t) + offset, text)
+
+func matches(at0: Int, text: borrow String) -> Bool:
+    var i: Int = 0
+    while i < text.len:
+        if host.byte_at(at0 + i) != text[i] as Int:
+            return false
+        i += 1
+    return true
+
+pub func same(a: Int, b: Int) -> Bool:
+    let n = tape.size(a)
+    if n != tape.size(b):
+        return false
+    let x = tape.begin(a)
+    let y = tape.begin(b)
+    var i: Int = 0
+    while i < n:
+        if host.byte_at(x + i) != host.byte_at(y + i):
+            return false
+        i += 1
+    return true
+
+pub func before(a: Int, b: Int) -> Bool:
+    var i: Int = 0
+    let left = tape.begin(a)
+    let right = tape.begin(b)
+    let n = tape.size(a)
+    let m = tape.size(b)
+    while i < n && i < m:
+        let x = host.byte_at(left + i)
+        let y = host.byte_at(right + i)
+        if x != y:
+            return x < y
+        i += 1
+    return n < m
+
+func intern(t: Int) -> Int
+uses io:
+    var h: Int = 0
+    var i = tape.begin(t)
+    let limit = end(t)
+    while i < limit:
+        h = h * 31 + host.byte_at(i) & 131071
+        i += 1
+    var tries: Int = 0
+    while buckets[h] != 0:
+        if same(buckets[h], t):
+            return buckets[h]
+        h = h + 1 & 131071
+        tries += 1
+        if tries == 131072:
+            return syntax(t, "identifier table exhausted")
+    buckets[h] = t
+    return t
+
+pub func span(start: Int, size: Int, tag: Int) -> Int
+uses io:
+    if count >= tape.LIMIT - 1 || start < 0 || size < 0 || start > host.length() - size:
+        return host.fail("invalid token span")
+    count += 1
+    tape.prepare()
+    tape.init(count, start, 0, start + 1)
+    tape.set_kind(count, tag)
+    tape.set_size(count, size)
+    if tag == 1:
+        tape.set_name(count, intern(count))
+    return count
+
+pub func placed(start: Int, size: Int, tag: Int, row: Int, col0: Int) -> Int
+uses io:
+    let t = span(start, size, tag)
+    tape.position(t, row, col0)
+    return t
+
+func letter(c: Int) -> Bool:
+    return c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122
+
+func decimal(c: Int) -> Bool:
+    return c >= 48 && c <= 57
+
+pub func digit(c: Int) -> Int:
+    return quoted.hex(c)
+
+func suffix_matches(start: Int, stop: Int, s: borrow String) -> Bool:
+    if stop - start != s.len:
+        return false
+    var i: Int = 0
+    while i < s.len:
+        if host.byte_at(start + i) != s[i] as Int:
+            return false
+        i += 1
+    return true
+
+func suffix(t: Int, i: Int) -> Int
+uses io:
+    let stop = end(t)
+    if suffix_matches(i, stop, "i32"):
+        return 1
+    if suffix_matches(i, stop, "u8"):
+        return 4
+    if suffix_matches(i, stop, "isize"):
+        return widths.ISIZE
+    if suffix_matches(i, stop, "usize"):
+        return widths.USIZE
+    if suffix_matches(i, stop, "i64"):
+        return 5
+    if suffix_matches(i, stop, "u32"):
+        return 6
+    if suffix_matches(i, stop, "u16"):
+        return 7
+    if suffix_matches(i, stop, "u64"):
+        return 8
+    if suffix_matches(i, stop, "i16"):
+        return 15
+    if suffix_matches(i, stop, "i8"):
+        return 327629
+    return syntax(t, "unknown integer suffix")
+
+// Keep an explicit i32 distinct from an unsuffixed, contextual integer.
+pub func literal_suffix(t: Int) -> Int
+uses io:
+    var i = tape.begin(t)
+    while i < end(t):
+        let c = host.byte_at(i)
+        if c == 105 || c == 117:
+            return suffix(t, i)
+        i += 1
+    return 0
+
+pub func literal_type(t: Int) -> Int
+uses io:
+    let ty = literal_suffix(t)
+    if ty == 0:
+        return 1
+    return ty
+
+pub func number(t: Int) -> Int
+uses io:
+    if tape.kind(t) != 2:
+        return syntax(t, "integer required")
+    let value = wide(t, 1)
+    if value < 0 || high_word() != 0:
+        return syntax(t, "integer outside i32 range")
+    return value
+
+func radix(start: Int) -> Int:
+    if host.byte_at(start) == 48:
+        let prefix0 = host.byte_at(start + 1)
+        if prefix0 == 120:
+            return 16
+        if prefix0 == 98:
+            return 2
+    return 10
+
+pub func wide(t: Int, ty: Int) -> Int
+uses io:
+    return magnitude(t, ty, false)
+
+pub func magnitude(t: Int, ty: Int, negative: Bool) -> Int
+uses io:
+    var k: Int = 0
+    while k < 4:
+        limbs[k] = 0
+        k += 1
+    var i = tape.begin(t)
+    let base = radix(i)
+    if base != 10:
+        i += 2
+    let start = i
+    while i < end(t):
+        let c = host.byte_at(i)
+        if c == 105 || c == 117:
+            suffix(t, i)
+            break
+        if c == 95:
+            i += 1
+            continue
+        var carry = digit(c)
+        if carry < 0 || carry >= base:
+            return syntax(t, "invalid integer digit")
+        k = 0
+        while k < 4:
+            let n = limbs[k] * base + carry
+            limbs[k] = n & 65535
+            carry = n >> 16
+            k += 1
+        if carry != 0:
+            return syntax(t, "integer outside 64-bit range")
+        i += 1
+    if i == start:
+        return syntax(t, "missing integer digits")
+    let lo = limbs[0] | limbs[1] << 16
+    if ty == 6 && high_word() != 0:
+        return syntax(t, "integer outside u32 range")
+    if ty == 5 && limbs[3] >= 32768:
+        if limbs[3] != 32768 || limbs[2] != 0 || lo != 0 || !negative:
+            return syntax(t, "integer outside i64 range")
+    return lo
+
+pub func high_word() -> Int:
+    return limbs[2] | limbs[3] << 16
+
+func pair(c: Int, d: Int) -> Bool:
+    if d == 61:
+        if c == 37 || c == 47 || c == 38 || c == 124 || c == 94:
+            return true
+        return c == 61 || c == 33 || c == 60 || c == 62 || c == 43 || c == 45 || c == 42
+    if c == 45 && d == 62:
+        return true
+    return c == d && (c == 38 || c == 124 || c == 60 || c == 62)
+
+pub func assignment(t: Int) -> Bool:
+    if eq(t, ">>=") || eq(t, "<<="):
+        return true
+    if eq(t, "&=") || eq(t, "|=") || eq(t, "^="):
+        return true
+    if eq(t, "/=") || eq(t, "%="):
+        return true
+    return eq(t, "+=") || eq(t, "-=") || eq(t, "*=")
+
+pub func precedence(t: Int) -> Int:
+    if eq(t, "||"):
+        return 1
+    if eq(t, "&&"):
+        return 2
+    if eq(t, "==") || eq(t, "!="):
+        return 3
+    if eq(t, ">") || eq(t, ">=") || eq(t, "<=") || eq(t, "<"):
+        return 4
+    if eq(t, "|"):
+        return 5
+    if eq(t, "^"):
+        return 6
+    if eq(t, "&"):
+        return 7
+    if eq(t, "<<") || eq(t, ">>"):
+        return 8
+    if eq(t, "+") || eq(t, "-"):
+        return 9
+    if eq(t, "*") || eq(t, "/") || eq(t, "%"):
+        return 10
+    return 0
+
+// The dot belongs to a decimal only between digits, never in a range or
+// in a chain of tuple projections such as pair.0.1.
+func numeric(t: Int, start: Int, limit: Int) -> Int
+uses io:
+    var i = start
+    tape.set_kind(t, 2)
+    let base = radix(start)
+    if base == 10:
+        while i < limit && (decimal(host.byte_at(i)) || host.byte_at(i) == 95):
+            i += 1
+        if tape.kind(t - 1) != 46 && host.byte_at(i) == 46 && decimal(host.byte_at(i + 1)):
+            tape.set_kind(t, 4)
+            i += 1
+            while i < limit && (decimal(host.byte_at(i)) || host.byte_at(i) == 95):
+                i += 1
+        if host.byte_at(i) == 101 || host.byte_at(i) == 69:
+            tape.set_kind(t, 4)
+            i += 1
+            if host.byte_at(i) == 43 || host.byte_at(i) == 45:
+                i += 1
+        if host.byte_at(i) == 102:
+            tape.set_kind(t, 4)
+    while i < limit && (letter(host.byte_at(i)) || decimal(host.byte_at(i))):
+        i += 1
+    // Keep the spelling for diagnostics. Conversion ignores only checked separators.
+    var j = start
+    if base != 10:
+        j += 2
+    let first = j
+    while j < i:
+        if host.byte_at(j) == 95:
+            let before0 = digit(host.byte_at(j - 1))
+            let after = digit(host.byte_at(j + 1))
+            if j == first || before0 < 0 || before0 >= base || after < 0 || after >= base:
+                tape.set_size(t, i - start)
+                return syntax(t, "digit separator must appear between digits")
+        j += 1
+    return i
+
+// Independent tooling documents need positions and exact bytes, but no
+// cross-module identifier table. Keep a bad document local to that file.
+pub func document() -> Int
+uses io:
+    count = 0
+    cursor = 1
+    half_close = 0
+    scan_error = 0
+    preview = true
+    scan(0)
+    preview = false
+    var i = count
+    while i < count + 8:
+        tape.clear(i)
+        i += 1
+    return scan_error
+
+pub func scan(start: Int) -> Int
+uses io:
+    // The source arena appends one separator between documents. Do not
+    // expose it as a new line or as part of the last token to the editor.
+    var limit = host.length()
+    if limit > start && host.byte_at(limit - 1) == 10:
+        limit -= 1
+    let text = host.view(start, limit - start)
+    let bad = utf8.invalid_at(text.data, text.len)
+    if bad >= 0:
+        var row = 1
+        var margin = start
+        var i = start
+        while i < start + bad:
+            if host.byte_at(i) == 10:
+                row += 1
+                margin = i + 1
+            i += 1
+        tape.prepare()
+        count += 1
+        tape.init(count, i, row, i - margin + 1)
+        return syntax(count, "invalid UTF-8 encoding")
+    return scan_range(start, limit, 1, start)
+
+// Retain the complete literal for formatting and source positions. Each
+// fragment links to the next one through its otherwise unused name slot.
+// Its following expression occupies a separate, EOF-terminated token range.
+pub func expand(t: Int) -> Int
+uses io:
+    if tape.kind(t) != quoted.INTERPOLATION || tape.name(t) != 0:
+        return tape.name(t)
+    let limit = end(t) - 1
+    var start = begin(t)
+    var row = line(t)
+    var margin = start - col(t) + 1
+    var origin = t
+    while start <= limit:
+        var i = start + 1
+        while i < limit:
+            if host.byte_at(i) == 92:
+                if host.byte_at(i + 1) == 40:
+                    break
+                i += 1
+            i += 1
+        let fragment = placed(start, i - start + 1, 3, row, start - margin + 1)
+        tape.set_name(origin, fragment)
+        if i >= limit:
+            break
+        let finish = quoted.hole(i + 2, limit, 0)
+        if finish < 0:
+            return syntax(t, "unterminated string interpolation")
+        var k = start + 1
+        while k < finish:
+            if k == i + 2:
+                let at0 = scan_range(k, finish, row, margin)
+                if kind(at0) == 0:
+                    return syntax(t, "empty string interpolation")
+            if host.byte_at(k) == 10:
+                row += 1
+                margin = k + 1
+            k += 1
+        if finish == i + 2:
+            return syntax(t, "empty string interpolation")
+        origin = fragment
+        start = finish
+    return tape.name(t)
+
+func scan_range(start: Int, limit: Int, line0: Int, base: Int) -> Int
+uses io:
+    tape.prepare()
+    let first = count + 1
+    var i = start
+    var row = line0
+    var margin = base
+    while i <= limit:
+        // The arena may still contain bytes from a longer metadata file.
+        var c: Int = 0
+        if i < limit:
+            c = host.byte_at(i)
+        if c == 10:
+            row += 1
+            i += 1
+            margin = i
+            continue
+        if c == 9:
+            var left = i
+            while left > margin && host.byte_at(left - 1) == 32:
+                left -= 1
+            if left == margin:
+                var right = i + 1
+                while right < limit && (host.byte_at(right) == 32 || host.byte_at(right) == 9):
+                    right += 1
+                let comment = right + 1 < limit && host.byte_at(right) == 47 &&
+                    host.byte_at(right + 1) == 47
+                if !comment && right < limit && host.byte_at(right) != 10 &&
+                   host.byte_at(right) != 13:
+                    if count >= tape.LIMIT - 1:
+                        return host.fail("token arena exhausted")
+                    tape.init(count + 1, i, row, i - margin + 1)
+                    tape.set_size(count + 1, 1)
+                    return syntax(count + 1, "tabs are not supported in Flow indentation")
+        if c == 32 || c == 13 || c == 9:
+            i += 1
+            continue
+        if c == 47 && host.byte_at(i + 1) == 47:
+            while i < limit && host.byte_at(i) != 10:
+                i += 1
+            continue
+        if c == 47 && host.byte_at(i + 1) == 42:
+            let opening = i
+            let opening_line = row
+            let column0 = i - margin + 1
+            i += 2
+            while i + 1 < limit && (host.byte_at(i) != 42 || host.byte_at(i + 1) != 47):
+                if host.byte_at(i) == 10:
+                    row += 1
+                    margin = i + 1
+                i += 1
+            if i + 1 >= limit:
+                if count >= tape.LIMIT - 1:
+                    return host.fail("token arena exhausted")
+                tape.init(count + 1, opening, opening_line, column0)
+                tape.set_size(count + 1, 2)
+                return syntax(count + 1, "unterminated block comment")
+            i += 2
+            continue
+        count += 1
+        if count >= tape.LIMIT:
+            return host.fail("token arena exhausted")
+        let t = count
+        tape.init(t, i, row, i - margin + 1)
+        if i == limit:
+            return first
+        i += 1
+        if decimal(c):
+            i = numeric(t, i - 1, limit)
+            if i == 0:
+                return 0
+        else if c == 34 || c == 39 || c == 96 || c == 114 && i < limit && host.byte_at(i) == 34:
+            let stop = quoted.literal(i - 1, limit, 0)
+            if stop < 0:
+                tape.set_size(t, 1)
+                if stop == -2:
+                    return syntax(t, "unterminated or too deeply nested string interpolation")
+                if stop == -3:
+                    return syntax(t, "unsupported escape in literal")
+                if c == 39:
+                    return syntax(t, "unterminated character")
+                return syntax(t, "unterminated string")
+            if c == 39:
+                tape.set_kind(t, 5)
+            else if quoted.holes():
+                tape.set_kind(t, quoted.INTERPOLATION)
+            else:
+                tape.set_kind(t, 3)
+            while i < stop:
+                if host.byte_at(i) == 10:
+                    row += 1
+                    margin = i + 1
+                i += 1
+        else if letter(c):
+            tape.set_kind(t, 1)
+            while i < limit && (letter(host.byte_at(i)) || decimal(host.byte_at(i))):
+                i += 1
+        else:
+            if c < 33 || c > 126:
+                return syntax(t, "invalid source byte")
+            tape.set_kind(t, c)
+            let range_end = host.byte_at(i + 1)
+            let range = range_end == 60 || range_end == 61 || range_end == 46
+            if c == 46 && host.byte_at(i) == 46 && range:
+                i += 2
+            else if pair(c, host.byte_at(i)):
+                tape.set_kind(t, c * 256 + host.byte_at(i))
+                i += 1
+                if (c == 60 || c == 62) && host.byte_at(i - 1) == c && host.byte_at(i) == 61:
+                    i += 1
+        tape.set_size(t, i - tape.begin(t))
+        if tape.kind(t) == 1 && !preview:
+            tape.set_name(t, intern(t))
+    return host.fail("truncated module")

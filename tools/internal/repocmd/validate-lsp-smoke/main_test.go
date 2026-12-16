@@ -242,7 +242,9 @@ func runLSPValidator(t *testing.T, report string, args ...string) ([]byte, error
 	if err := os.WriteFile(path, []byte(report), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmdArgs := append([]string{"run", ".", "--report", path}, args...)
+	cmdArgs := append([]string{
+		"run", "tetra_language/tools/cmd/repo", "validate-lsp-smoke", "--report", path,
+	}, args...)
 	cmd := exec.Command("go", cmdArgs...)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()

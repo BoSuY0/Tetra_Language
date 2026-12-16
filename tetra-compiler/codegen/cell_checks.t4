@@ -1,0 +1,45 @@
+// Ownership-bearing collection slots are 8 bytes on both x86 ABIs.
+// Validate the complete input before mutating either collection.
+module codegen.cell_checks
+
+import codegen.fault_abi as fault
+import link.fixups as links
+import link.image as bin
+
+pub func reject(cc: Int, fail: Int, wide: Bool) -> Int:
+    if wide && fault.active():
+        return fault.require((cc - 16) ^ 1, 1)
+    bin.pair(0xf, cc)
+    return links.relative(fail)
+
+// Compare [base + dx] to the vacant representation. In ILP32 the high
+// half can carry a callback environment, so inspect both halves.
+func vacant(base: Int, wide: Bool) -> Int:
+    if wide:
+        bin.triple(0x48, 0x83, 0x3c)
+        return bin.pair(base, 0)
+    bin.triple(0x8b, 0x04, base)
+    bin.triple(0x0b, 0x44, base)
+    return bin.byte0(4)
+
+// SI and DI are the validated source and destination. CX is the byte count.
+// A swap needs two occupied slots. A move needs vacant destinations.
+pub func owners(move: Bool, wide: Bool, fail: Int) -> Int:
+    if wide:
+        bin.byte0(0x48)
+    bin.pair(0x89, 0xca)
+    let again = bin.pos()
+    if wide:
+        bin.byte0(0x48)
+    bin.triple(0x83, 0xea, 8)
+    bin.pair(0x0f, 0x82)
+    let end = bin.word(0)
+    vacant(0x16, wide)
+    reject(0x84, fail, wide)
+    vacant(0x17, wide)
+    if move:
+        reject(0x85, fail, wide)
+    else:
+        reject(0x84, fail, wide)
+    bin.pair(0xeb, again - bin.pos() - 2)
+    return bin.patch(end, bin.pos() - end - 4)

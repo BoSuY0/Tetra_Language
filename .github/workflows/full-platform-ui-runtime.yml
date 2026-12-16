@@ -48,7 +48,8 @@ jobs:
             -count=20 \
             -timeout=10m
 
-      - name: Build CLI
+      - name: Build Go reference for target-host verification
+        id: reference
         shell: bash
         run: |
           case "${{ runner.os }}" in
@@ -56,7 +57,9 @@ jobs:
             *) tetra_bin="$RUNNER_TEMP/tetra" ;;
           esac
           go build -o "$tetra_bin" ./cli/cmd/tetra
-          "$tetra_bin" version
+          version="$("$tetra_bin" version)"
+          test -n "$version"
+          printf 'version=%s\n' "$version" >>"$GITHUB_OUTPUT"
 
       - name: Target-host UI runtime smoke
         shell: bash
@@ -67,8 +70,10 @@ jobs:
 
       - name: Validate target-host UI runtime report
         shell: bash
+        env:
+          expected_version: ${{ steps.reference.outputs.version }}
         run: |
-          expected_version="$(go run ./cli/cmd/tetra version)"
+          test -n "$expected_version"
           expected_git_head="$(git rev-parse HEAD)"
           case "${{ matrix.target }}" in
             windows-x64)
@@ -125,7 +130,7 @@ jobs:
       - name: Build CLI for aggregation gate
         shell: bash
         run: |
-          go build -o ./tetra ./cli/cmd/tetra
+          bash scripts/dev/bootstrap.sh
           ./tetra version
 
       - name: Download target-host UI runtime reports

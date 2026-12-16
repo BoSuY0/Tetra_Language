@@ -1,0 +1,63 @@
+// Shared bounds checks for little-endian ELF64 objects and library definitions.
+module link.elf_input
+
+import lib.core.wire as wire
+import runtime.host as host
+
+pub func check(data: wire.View, at: Int, size: Int) -> Int
+uses io:
+    if at < 0 || size < 0 || at > data.len || size > data.len - at:
+        return host.fail("truncated ELF object")
+    return at
+
+pub func half(data: wire.View, at: Int) -> Int
+uses io:
+    check(data, at, 2)
+    return wire.view_byte(data, at) | wire.view_byte(data, at + 1) << 8
+
+pub func word(data: wire.View, at: Int) -> Int
+uses io:
+    return half(data, at) | half(data, at + 2) << 16
+
+pub func offset(data: wire.View, at: Int) -> Int
+uses io:
+    let low = word(data, at)
+    if low < 0 || word(data, at + 4) != 0:
+        return host.fail("ELF offset outside supported address range")
+    return low
+
+pub func sections(data: wire.View, kind: Int) -> Int
+uses io:
+    if word(data, 0) != 0x464c457f || word(data, 4) & 0xffffff != 0x10102 ||
+       word(data, 16) != (0x3e0000 | kind):
+        return host.fail("unexpected ELF type or architecture")
+    let table = offset(data, 40)
+    let count = half(data, 60)
+    if half(data, 58) != 64 || count < 2 || count > 4096:
+        return host.fail("invalid ELF section table")
+    check(data, table, count * 64)
+    return table
+
+pub func header(data: wire.View, table: Int, index: Int) -> Int
+uses io:
+    if index <= 0 || index >= half(data, 60):
+        return host.fail("invalid ELF section index")
+    return table + index * 64
+
+pub func bytes(data: wire.View, h: Int) -> Int
+uses io:
+    return check(data, offset(data, h + 24), offset(data, h + 32))
+
+pub func text(data: wire.View, h: Int, at: Int) -> wire.View
+uses io:
+    let n = offset(data, h + 32)
+    let base = bytes(data, h)
+    if word(data, h + 4) != 3 || at < 0 || at >= n:
+        host.fail("invalid ELF string reference")
+    var end = at
+    while end < n && wire.view_byte(data, base + end) != 0:
+        end += 1
+    if end == n:
+        host.fail("unterminated ELF name")
+    unsafe:
+        return wire.View(data: data.data.offset((base + at) as isize), len: end - at)

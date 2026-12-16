@@ -1,0 +1,257 @@
+// A Linux x64 TOBJ borrows the caller's heap. Keep temporary native
+// descriptors in a per-invocation list, separate from the owner payloads.
+// r12: list head, r13/r14: hidden memory binding, r15: aligned call anchor.
+module codegen.object_heap
+
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import runtime.host as host
+
+var descriptors: Bool
+var owners: Bool
+var drops: Bool
+var append_at: Int
+var drop_at: Int
+var close_at: Int
+var allocate_at: Int
+var fault: Int
+
+pub func configure() -> Int:
+    if !host.object() || host.ilp32():
+        return 0
+    var i: Int = 0
+    while i < ir.pc():
+        let op = ir.op(i)
+        if op == ir.NEW || op == ir.SLICE_COPY:
+            owners = true
+        else if op == ir.WINDOW || op == ir.RAW_SLICE:
+            descriptors = true
+        else if op == ir.COLLECTION && ir.arg(i) / 16 == 7:
+            drops = true
+        i += 1
+    drops = drops || owners
+    descriptors = descriptors || owners
+    return i
+
+pub func reserved(op: Int) -> Bool:
+    return descriptors && (op == ir.NEW || op == ir.SLICE_COPY ||
+        op == ir.WINDOW || op == ir.RAW_SLICE)
+
+pub func active() -> Bool:
+    return descriptors || drops
+
+pub func enter() -> Int:
+    if descriptors:
+        bin.triple(0x45, 0x31, 0xe4)
+    return bin.pos()
+
+pub func leave() -> Int:
+    if descriptors:
+        bin.byte0(0xe8)
+        links.relative(close_at)
+    return bin.pos()
+
+func jump(condition: Int) -> Int:
+    bin.pair(0x0f, condition)
+    return bin.word(0)
+
+func bind(at: Int) -> Int:
+    return bin.patch(at, bin.pos() - at - 4)
+
+func fail(condition: Int) -> Int:
+    bin.pair(0x0f, condition)
+    return links.relative(fault)
+
+func align() -> Int:
+    bin.triple(0x49, 0x89, 0xe7)
+    bin.triple(0x48, 0x83, 0xe4)
+    return bin.byte0(0xf0)
+
+func external(op: Int) -> Int:
+    bin.triple(0x4c, 0x89, 0xea)
+    bin.triple(0x4c, 0x89, 0xf1)
+    bin.byte0(0xe8)
+    links.imported(op)
+    bin.pair(0x85, 0xc0)
+    return fail(0x85)
+
+func offset() -> Int:
+    bin.triple(0x44, 0x89, 0xe0)
+    bin.byte0(0x25)
+    return bin.word(4095)
+
+// Each 4 KiB mapping holds 128 records. The link at -24 also crosses
+// page boundaries. Keep zero tokens on views and moved or dropped owners.
+func append_entry() -> Int:
+    append_at = bin.pos()
+    bin.triple(0x4d, 0x85, 0xe4)
+    let initial = jump(0x84)
+    offset()
+    bin.byte0(0x3d)
+    bin.word(4088)
+    bin.triple(0x49, 0x8d, 0x44)
+    bin.pair(0x24, 32)
+    let room = jump(0x85)
+    bind(initial)
+    bin.triple(0x31, 0xff, 0xbe)
+    bin.word(4096)
+    bin.byte0(0xba)
+    bin.word(3)
+    bin.pair(0x41, 0xba)
+    bin.word(34)
+    bin.pair(0x41, 0xb8)
+    bin.word(-1)
+    bin.triple(0x45, 0x31, 0xc9)
+    bin.byte0(0xb8)
+    bin.word(9)
+    bin.pair(0x0f, 5)
+    bin.triple(0x48, 0x85, 0xc0)
+    fail(0x88)
+    bin.triple(0x48, 0x83, 0xc0)
+    bin.byte0(24)
+    bind(room)
+    bin.triple(0x4c, 0x89, 0x60)
+    bin.byte0(-24)
+    bin.triple(0x49, 0x89, 0xc4)
+    return bin.byte0(0xc3)
+
+// External allocate takes size, alignment, domain, authority and an out40.
+// The descriptor stores the requested count, never the allocator capacity.
+func allocate_entry() -> Int:
+    allocate_at = bin.pos()
+    align()
+    bin.triple(0x48, 0x83, 0xec)
+    bin.byte0(48)
+    bin.triple(0x49, 0x89, 0xe0)
+    external(0)
+    bin.triple(0x48, 0x8b, 4)
+    bin.byte0(0x24)
+    bin.triple(0x49, 0x89, 4)
+    bin.byte0(0x24)
+    bin.triple(0x48, 0x8b, 0x44)
+    bin.pair(0x24, 8)
+    bin.triple(0x49, 0x89, 0x44)
+    bin.pair(0x24, -16)
+    bin.triple(0x4c, 0x89, 0xfc)
+    return bin.byte0(0xc3)
+
+func drop_entry() -> Int:
+    drop_at = bin.pos()
+    bin.byte0(0x57)
+    align()
+    var i: Int = 1
+    while i <= 2:
+        bin.triple(0x49, 0x8b, 7)
+        bin.triple(0x48, 0x8b, 0x38)
+        bin.triple(0x48, 0x8b, 0x70)
+        bin.byte0(-16)
+        external(i)
+        i += 1
+    bin.triple(0x4c, 0x89, 0xfc)
+    bin.byte0(0x5f)
+    bin.triple(0x48, 0xc7, 0x47)
+    bin.byte0(-16)
+    bin.word(0)
+    return bin.byte0(0xc3)
+
+func close_entry() -> Int:
+    close_at = bin.pos()
+    bin.triple(0x4d, 0x85, 0xe4)
+    let done = jump(0x84)
+    if owners:
+        bin.triple(0x49, 0x83, 0x7c)
+        bin.triple(0x24, -16, 0)
+        let released = jump(0x84)
+        bin.triple(0x4c, 0x89, 0xe7)
+        bin.byte0(0xe8)
+        links.relative(drop_at)
+        bind(released)
+    offset()
+    bin.triple(0x83, 0xf8, 24)
+    bin.triple(0x49, 0x8d, 0x7c)
+    bin.pair(0x24, -24)
+    bin.triple(0x4d, 0x8b, 0x64)
+    bin.pair(0x24, -24)
+    bin.pair(0x0f, 0x85)
+    links.relative(close_at)
+    bin.byte0(0xbe)
+    bin.word(4096)
+    bin.byte0(0xb8)
+    bin.word(11)
+    bin.pair(0x0f, 5)
+    bin.triple(0x48, 0x85, 0xc0)
+    fail(0x85)
+    bin.byte0(0xe9)
+    links.relative(close_at)
+    bind(done)
+    return bin.byte0(0xc3)
+
+pub func emit(domain: Bool) -> Int
+uses io:
+    if !active():
+        return 0
+    if host.target_id() != 1:
+        return host.fail("TOBJ heap descriptors require Linux x64")
+    if drops && !domain:
+        return host.fail("TOBJ allocations require a memory contract")
+    fault = bin.pos()
+    bin.byte0(0xbf)
+    bin.word(70)
+    bin.byte0(0xb8)
+    bin.word(231)
+    bin.pair(0x0f, 5)
+    bin.pair(0x0f, 0x0b)
+    if drops:
+        drop_entry()
+    if owners:
+        allocate_entry()
+    if descriptors:
+        append_entry()
+        close_entry()
+    return bin.pos()
+
+pub func view() -> Int:
+    bin.triple(0x56, 0x51, 0xe8)
+    links.relative(append_at)
+    bin.pair(0x59, 0x5e)
+    bin.triple(0x49, 0x8d, 0x7c)
+    return bin.pair(0x24, -8)
+
+pub func allocate(width: Int, copied: Bool) -> Int:
+    if copied:
+        bin.byte0(0x5e)
+        bin.triple(0xff, 0x36, 0xff)
+        bin.pair(0x76, -8)
+    bin.byte0(0xe8)
+    links.relative(append_at)
+    bin.byte0(0x59)
+    bin.triple(0x48, 0x81, 0xf9)
+    bin.word(2147483576 / width)
+    fail(0x87)
+    bin.triple(0x49, 0x89, 0x4c)
+    bin.pair(0x24, -8)
+    bin.triple(0x48, 0x6b, 0xf9)
+    bin.pair(width, 0xbe)
+    bin.word(width)
+    bin.byte0(0xe8)
+    links.relative(allocate_at)
+    if copied:
+        bin.byte0(0x5e)
+        bin.triple(0x49, 0x8b, 0x3c)
+        bin.byte0(0x24)
+        bin.triple(0x49, 0x8b, 0x4c)
+        bin.pair(0x24, -8)
+        bin.triple(0x48, 0x6b, 0xc9)
+        bin.byte0(width)
+        bin.pair(0xf3, 0xa4)
+    return bin.pair(0x41, 0x54)
+
+pub func release() -> Int:
+    bin.pair(0x59, 0x5f)
+    bin.triple(0x48, 0x3b, 0x4f)
+    bin.byte0(-8)
+    fail(0x85)
+    bin.byte0(0xe8)
+    links.relative(drop_at)
+    return bin.pair(0x6a, 0)

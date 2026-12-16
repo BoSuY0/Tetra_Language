@@ -1,0 +1,195 @@
+// SSE2 prefix for complete, independent record updates. Use the same
+// physical field widths and signedness as the scalar tail.
+module codegen.column_lanes
+
+import codegen.addressing as addressing
+import ir.code as ir
+import link.image as bin
+import opt.columns as columns
+import opt.layout as layout
+import opt.linear as linear
+import opt.row_updates as updates
+import runtime.host as host
+import sema.symbols as sym
+
+var constants: [8]Int
+var first: Int
+var limit: Int
+
+func packed(op: Int, dst: Int, src: Int) -> Int:
+    bin.triple(0x66, 0xf, op)
+    return bin.byte0(0xc0 + dst * 8 + src)
+
+// PMULUDQ selects dwords zero and two. Repeat for the odd lanes,
+// then interleave the low halves for wrapping 32-bit multiplication.
+func multiply(a: Int, b: Int) -> Int:
+    packed(0x6f, 4, a)
+    packed(0x6f, 5, b)
+    packed(0x73, 2, 4)
+    bin.byte0(32)
+    packed(0x73, 2, 5)
+    bin.byte0(32)
+    packed(0xf4, a, b)
+    packed(0xf4, 4, 5)
+    packed(0x70, a, a)
+    bin.byte0(0x88)
+    packed(0x70, 4, 4)
+    bin.byte0(0x88)
+    return packed(0x62, a, 4)
+
+func arithmetic(pc: Int, dst: Int, src: Int) -> Int:
+    let op = updates.operation(pc)
+    if op == 6:
+        return multiply(dst, src)
+    var instruction = 0xfe
+    if op == 2:
+        instruction = 0xfa
+    else if op == 3:
+        instruction = 0xdb
+    else if op == 4:
+        instruction = 0xeb
+    else if op == 5:
+        instruction = 0xef
+    return packed(instruction, dst, src)
+
+func broadcast(value: Int, dst: Int) -> Int:
+    bin.byte0(0xb8)
+    bin.word(value)
+    packed(0x6e, dst, 0)
+    packed(0x70, dst, dst)
+    return bin.byte0(0)
+
+func find(value: Int) -> Int:
+    var i = first
+    while i < limit:
+        if constants[i] == value:
+            return i
+        i += 1
+    return -1
+
+// Keep loop-invariant constants out of the inner loop. The Windows ABI
+// preserves XMM6 and XMM7. Multiply also needs XMM4 and XMM5 for scratch.
+func hoist(start: Int, end: Int) -> Int:
+    first = 4
+    var last = 8
+    if host.windows():
+        last = 6
+    var i = start
+    while i < end:
+        if ir.op(i) == ir.BINARY && updates.operation(i) == 6:
+            first = 6
+            break
+        i += 1
+    limit = first
+    i = start
+    while i < end && limit < last:
+        if (ir.op(i) == ir.IMM || ir.op(i) == ir.WIDE) && find(ir.arg(i)) < 0:
+            constants[limit] = ir.arg(i)
+            broadcast(ir.arg(i), limit)
+            limit += 1
+        i += 1
+    return limit
+
+func memory(id: Int, field: Int, reg: Int, scale: Int) -> Int
+uses io:
+    // RSI + RDI * width + column start. All four elements are in bounds.
+    bin.pair(0x84 + reg * 8, 0x3e + scale)
+    return bin.word(columns.displacement(id, field))
+
+func read(id: Int, field: Int, dst: Int) -> Int
+uses io:
+    let ty = columns.physical(id, field)
+    let width = layout.size(ty)
+    if width == 4:
+        bin.triple(0xf3, 0xf, 0x6f)
+        return memory(id, field, dst, 128)
+    if width == 1:
+        bin.triple(0x66, 0xf, 0x6e)
+        memory(id, field, dst, 0)
+        packed(0x60, dst, dst)
+    else:
+        bin.triple(0xf3, 0xf, 0x7e)
+        memory(id, field, dst, 64)
+    // Duplicate each byte/word to fill a lane, then move its top copy
+    // into the low bits with an arithmetic or logical right shift.
+    packed(0x61, dst, dst)
+    if ty == sym.I8 || ty == 15:
+        packed(0x72, 4, dst)
+    else:
+        packed(0x72, 2, dst)
+    return bin.byte0(32 - 8 * width)
+
+func body(id: Int, start: Int, end: Int) -> Int
+uses io:
+    var i = start
+    var recent = -1
+    while i < end:
+        // Skip the assignment destination. The validated expression
+        // consumes at most four registers. XMM4 and XMM5 are scratch.
+        i += 1
+        var depth = 0
+        while ir.op(i) != ir.SETFIELD:
+            var reg = -1
+            if ir.op(i) == ir.LOCAL:
+                i += 1
+                if ir.arg(i) == recent:
+                    reg = 3
+                else:
+                    read(id, ir.arg(i), depth)
+                depth += 1
+            else if ir.op(i) == ir.BINARY:
+                depth -= 1
+                arithmetic(i, depth - 1, depth)
+            else:
+                reg = find(ir.arg(i))
+                if reg < 0:
+                    broadcast(ir.arg(i), depth)
+                depth += 1
+            if depth == 4:
+                recent = -1
+            if reg >= 0:
+                // Use an invariant or the last store as a right operand
+                // directly. Multiply may overwrite a scratch operand.
+                if ir.op(i + 1) == ir.BINARY && updates.operation(i + 1) != 6:
+                    i += 1
+                    depth -= 1
+                    arithmetic(i, depth - 1, reg)
+                else:
+                    packed(0x6f, depth - 1, reg)
+            i += 1
+        // Subsequent assignments see the updated value, as in a scalar row.
+        bin.triple(0xf3, 0xf, 0x7f)
+        memory(id, ir.arg(i), 0, 128)
+        if i + 1 < end:
+            packed(0x6f, 3, 0)
+            recent = ir.arg(i)
+        i += 1
+    return 0
+
+pub func prefix(pc: Int) -> Int
+uses io:
+    if host.profiling() || host.kernel():
+        return 0
+    let store = updates.full_loop(pc)
+    if store == 0:
+        return 0
+    let id = ir.arg(store)
+    let length = sym.size(id) & -4
+    let index = ir.arg(pc + 1)
+    if length == 0 || !columns.columnar(id) || linear.register(index) >= 0:
+        return 0
+    for i in 0..<sym.size(sym.element(id) - 32):
+        if updates.modified(i) && layout.size(columns.physical(id, i)) != 4:
+            return 0
+    addressing.address(sym.value(id), 6)
+    hoist(pc + 11, store - 3)
+    bin.pair(0x31, 0xff)
+    let loop = bin.pos()
+    body(id, pc + 11, store - 3)
+    bin.triple(0x83, 0xc7, 4)
+    bin.pair(0x81, 0xff)
+    bin.word(length)
+    bin.pair(0xf, 0x82)
+    bin.word(loop - bin.pos() - 4)
+    bin.triple(0x48, 0x89, 0xbd)
+    return bin.word(index)

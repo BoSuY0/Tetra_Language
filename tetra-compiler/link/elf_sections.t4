@@ -1,0 +1,28 @@
+module link.elf_sections
+
+import link.image as bin
+
+pub func section_name(start: Int, text: borrow String) -> Int:
+    let index = bin.pos() - start
+    bin.raw(text)
+    bin.byte0(0)
+    return index
+
+pub func table(count: Int, names: Int) -> Int:
+    bin.align(8)
+    bin.patch(40, bin.pos())
+    bin.patch(58, count << 16 | 64)
+    bin.put(62, names)
+    return bin.fill_to(bin.pos() + 64)
+
+pub func section(name: Int, kind: Int, flags: Int, address: Int, at: Int, size: Int) -> Int:
+    let start = bin.pos()
+    bin.fill_to(start + 64)
+    bin.patch(start, name)
+    bin.patch(start + 4, kind)
+    bin.patch(start + 8, flags)
+    bin.patch(start + 16, address)
+    bin.patch(start + 24, at)
+    bin.patch(start + 32, size)
+    bin.patch(start + 48, 1)
+    return start

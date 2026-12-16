@@ -1,0 +1,48 @@
+// Explicit standalone compiler builds only. Append the pinned resources
+// after all load segments. Ordinary Tetra products never link this data.
+module link.toolchain
+
+import lib.core.wire as wire
+import link.image as bin
+import runtime.bundle as bundle
+import runtime.files as files
+import runtime.host as host
+
+func emit(item: borrow bundle.Entry) -> Int
+uses io:
+    var data = wire.allocate(item.length + 1)
+    defer:
+        wire.close(data)
+    let n = files.read(-100, item.path, data)
+    let body = wire.view(data, 0, n)
+    if n != item.length || !bundle.valid(item, body):
+        return host.failure("missing or modified toolchain asset: ", item.path)
+    return bin.append(body)
+
+func resources(index: wire.View) -> Int
+uses io:
+    if !bundle.trusted(index):
+        return host.fail("missing or modified toolchain index; build from the repository root")
+    let limit = 16777216 - index.len - 12
+    if bin.pos() > limit - 4096:
+        return host.fail("no space for toolchain assets")
+    bin.align(4096)
+    var at = 0
+    while at < index.len:
+        let item = bundle.entry(index, at)
+        if item.length > limit - bin.pos():
+            return host.fail("toolchain assets exceed image limit")
+        emit(item)
+        at = item.next
+    bin.append(index)
+    bin.word(index.len)
+    return bin.raw(bundle.magic())
+
+pub func append() -> Int
+uses io:
+    var buffer = wire.allocate(bundle.LIMIT + 1)
+    defer:
+        wire.close(buffer)
+    let path = wire.text_view("tetra-compiler/runtime/toolchain.index")
+    let n = files.read(-100, path, buffer)
+    return resources(wire.view(buffer, 0, n))

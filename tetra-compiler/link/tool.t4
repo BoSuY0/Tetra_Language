@@ -1,0 +1,236 @@
+// Optional platform tools consume and return a sealed image. The compiler
+// owns every executable, switch and descriptor. No command line is evaluated
+// by a shell, and a failing tool cannot leave a partial product on disk.
+module link.tool
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.product as product
+import runtime.files as files
+import runtime.host as host
+import runtime.process as process
+import runtime.stream as stream
+
+var bytes: [32768]u8
+var arguments: [524]Int
+var count: Int
+var used: Int
+var info: [48]Int
+var limits: [4]Int
+var isolated_git: Bool
+
+pub func reset() -> Int:
+    count = 0
+    used = 0
+    isolated_git = false
+    return 0
+
+pub func git() -> Int
+uses io:
+    reset()
+    isolated_git = true
+    return arg("/usr/bin/git")
+
+func append(value: wire.View) -> Int
+uses io:
+    if value.len > 32767 - used:
+        return host.fail("system tool arguments exceed 32 KiB")
+    var i: Int = 0
+    while i < value.len:
+        let c = wire.view_byte(value, i)
+        if c == 0:
+            return host.fail("invalid system tool argument")
+        bytes[used] = c as u8
+        used += 1
+        i += 1
+    return used
+
+pub func option(prefix: borrow String, value: wire.View) -> Int
+uses io:
+    if count >= 256:
+        return host.fail("too many system tool arguments")
+    let start = used
+    append(wire.text_view(prefix))
+    append(value)
+    bytes[used] = 0u8
+    used += 1
+    unsafe:
+        let item = __method.offset(bytes.ptr as *const u8, start as isize)
+        let base = arguments.ptr as *mut u64
+        let slot = __method.offset(base, count as isize)
+        slot.write(item as u64)
+    count += 1
+    return count
+
+pub func arg(value: borrow String) -> Int
+uses io:
+    return option(value, wire.text_view(""))
+
+pub func operand(path: wire.View, directory: Bool) -> Int
+uses io:
+    // The CLI parser gives us a terminated argv field, not a source slice.
+    var kind = 0x8000
+    if directory:
+        kind = 0x4000
+    unsafe:
+        let stat = info.ptr as *mut i32
+        if linux.syscall2(4u64, path.data as u64, stat as u64) != 0i64 || info[6] & 0xf000 != kind:
+            return host.fail("invalid system linker input")
+    if wire.view_byte(path, 0) == 47:
+        return option("", path)
+    // A name beginning with '-' or '@' must stay a filename.
+    return option("./", path)
+
+// Assembly may include data reservations. Bound tool resources in the
+// forked process before the system assembler sees any source text.
+pub func limit(resource: Int, size: u64) -> Int
+uses io:
+    unsafe:
+        let address = limits.ptr as *mut u64
+        if linux.syscall2(97u64, resource as u64, address as u64) != 0i64:
+            return host.fail("cannot read system tool limits")
+        if address.read() > size:
+            address.write(size)
+        let hard = address.offset(1isize)
+        hard.write(address.read())
+        if linux.syscall2(160u64, resource as u64, address as u64) != 0i64:
+            return host.fail("cannot bound system tool")
+    return 0
+
+func child(input: Int, output: Int, src: Int, dst: Int, extra: Int, bounded: Bool) -> Int
+uses io:
+    let first = process.copy(input)
+    let second = process.copy(output)
+    if extra >= 0:
+        process.redirect(process.copy(extra), 5)
+    process.redirect(first, src)
+    process.redirect(second, dst)
+    if bounded:
+        limit(0, 10u64)
+        limit(1, 16777216u64)
+        limit(9, 536870912u64)
+    return exec(true)
+
+// Put the browser's writable state inside the private launch directory.
+// The child receives neither the caller's profile nor ambient credentials.
+pub func exec_browser(profile: wire.View, scratch: wire.View) -> Int
+uses io:
+    let argc = count
+    count += 1
+    option("XDG_CONFIG_HOME=", profile)
+    option("XDG_CACHE_HOME=", profile)
+    option("TMPDIR=", scratch)
+    arg("PATH=/usr/bin:/bin")
+    unsafe:
+        let path = bytes.ptr as *const u8
+        let argv = arguments.ptr as *mut u64
+        argv.offset(argc as isize).write(0u64)
+        argv.offset(count as isize).write(0u64)
+        let vars = argv.offset((argc + 1) as isize)
+        linux.syscall3(59u64, path as u64, argv as u64, vars as u64)
+    return host.fail("cannot start the browser")
+
+pub func exec(search: Bool) -> Int
+uses io:
+    let env = "PATH=/usr/bin:/bin\x00"
+    let config = "GIT_CONFIG_GLOBAL=/dev/null\x00"
+    let system = "GIT_CONFIG_NOSYSTEM=1\x00"
+    let prompt = "GIT_TERMINAL_PROMPT=0\x00"
+    unsafe:
+        let path = bytes.ptr as *const u8
+        let argv = arguments.ptr as *mut u64
+        let end = __method.offset(argv, count as isize)
+        end.write(0u64)
+        let vars = __method.offset(argv, (count + 1) as isize)
+        let value = env.ptr as *const u8
+        if search || isolated_git:
+            vars.write(value as u64)
+        else:
+            vars.write(0u64)
+        let last = __method.offset(vars, 1isize)
+        last.write(0u64)
+        if isolated_git:
+            last.write(config.ptr as u64)
+            let third = __method.offset(vars, 2isize)
+            third.write(system.ptr as u64)
+            let fourth = __method.offset(vars, 3isize)
+            fourth.write(prompt.ptr as u64)
+            let terminator = __method.offset(vars, 4isize)
+            terminator.write(0u64)
+        linux.syscall3(59u64, path as u64, argv as u64, vars as u64)
+    return host.fail("cannot start the requested system tool")
+
+pub func rewind(fd: Int) -> Int
+uses io:
+    if linux.lseek(fd as i64, 0i64, 0) != 0i64:
+        return host.fail("cannot seek system tool descriptor")
+    return fd
+
+pub func execute(src: Int, dst: Int, kind: Int) -> Int
+uses io:
+    compile(src, dst, kind)
+    return product.save()
+
+// Keep tool results out of the source arena. A single Todex can contain
+// multiple kernels and the input is still needed to emit names and debug data.
+pub func compile(src: Int, dst: Int, kind: Int) -> Int
+uses io:
+    return invoke(0, src, dst, kind, -1, false)
+
+pub func link_member(output: Int, kind: Int, member: wire.View) -> Int
+uses io:
+    let extra = process.memory()
+    defer:
+        linux.close(extra as i64)
+    stream.write(extra, member)
+    process.seal(extra)
+    invoke(0, 3, output, kind, rewind(extra), false)
+    return product.save()
+
+// Replace a suffix of the image, preserving any outer compiler output.
+pub func transform(start: Int, src: Int, dst: Int, kind: Int) -> Int
+uses io:
+    return invoke(start, src, dst, kind, -1, true)
+
+func invoke(start: Int, src: Int, dst: Int, kind: Int, extra: Int, bounded: Bool) -> Int
+uses io:
+    let input = process.memory()
+    let output = process.memory()
+    defer:
+        linux.close(input as i64)
+        linux.close(output as i64)
+    bin.send_from(input, start)
+    process.seal(input)
+    rewind(input)
+    let pid = process.fork()
+    if pid == 0:
+        return child(input, output, src, dst, extra, bounded)
+    if process.wait(pid, true) != 0:
+        return host.fail("system tool failed")
+    process.seal(output)
+    var result = wire.allocate(16777217)
+    let n = files.contents(rewind(output), result)
+    if n < 0 || result.status != 0 || n > 16777216 - start:
+        return host.fail("system tool result exceeds image capacity")
+    bin.rewind(start)
+    bin.append(wire.view(result, 0, n))
+    wire.close(result)
+    if kind == 0:
+        if n == 0:
+            return host.fail("empty freestanding image")
+        return n
+    var elf = "\x7fELF\x02\x01\x01"
+    var machine = 62
+    if host.i386():
+        machine = 3
+        elf = "\x7fELF\x01\x01\x01"
+    let data = bin.tail(start)
+    if n < 52 || wire.view_byte(data, 16) != kind || wire.view_byte(data, 18) != machine:
+        return host.fail("expected an x86 ELF image")
+    var j: Int = 0
+    while j < elf.len:
+        if wire.view_byte(data, j) != elf[j] as Int:
+            return host.fail("invalid system tool output header")
+        j += 1
+    return n

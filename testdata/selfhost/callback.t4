@@ -1,0 +1,17 @@
+module callback
+
+struct Transform:
+    apply: fn(Int) -> Int
+
+func double(x: Int) -> Int:
+    return x * 2
+
+func transform(action: fn(Int) -> Int, x: Int) -> Int:
+    return action(x)
+
+func main() -> Int:
+    let f: fn(Int) -> Int = double
+    let record = Transform(apply: f)
+    if record.apply(21) != 42:
+        return 1
+    return transform(double, 10) - 20

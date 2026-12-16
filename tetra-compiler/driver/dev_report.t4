@@ -1,0 +1,154 @@
+// Keep initial evidence and the last 127 watch events. The report is
+// replaced only when it still has the digest this session published.
+module driver.dev_report
+
+import driver.content as content
+import driver.dev_cache as cache
+import driver.dev_diagnostic as diag
+import driver.dev_plan as plan
+import driver.morph_evidence as morph
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import link.image as bin
+import link.json as json
+
+var steps: [128]Int
+var outputs: [128]Int
+var errors: [128]Int
+var elapsed: [128]Int
+var modules: [128]Int
+var slots: [128]Int
+var schemas: [128]Int
+var count: Int
+var previous: Int = -1
+
+func slot(index: Int) -> Int:
+    if index == 0:
+        return 0
+    return 1 + (index - 1) % 127
+
+pub func record(step: Int, output: Int, error0: Int, duration: Int) -> Int:
+    let at = slot(count)
+    steps[at] = step
+    outputs[at] = output
+    errors[at] = error0
+    elapsed[at] = duration
+    modules[at] = cache.modules()
+    slots[at] = cache.slots()
+    schemas[at] = cache.schema()
+    count += 1
+    return count
+
+func step(at: Int, entry: Int) -> Int
+uses io:
+    let id = steps[at]
+    let ok = errors[at] == 0
+    json.item()
+    json.object()
+    if id < 0:
+        if ok:
+            json.field("name", "watch rebuild")
+        else:
+            json.field("name", "watch rebuild rejected")
+        json.field("kind", "watch-change")
+        doc.property("changed_path", entry)
+    else:
+        if id == 0:
+            json.field("name", "initial build")
+        else if id == 1:
+            json.field("name", "warm rebuild")
+        else:
+            json.key("name")
+            bin.byte0(34)
+            bin.raw(plan.kind(id - 2))
+            bin.raw(" rebuild\"")
+        doc.property("kind", plan.folder(id))
+        if id < 2:
+            json.field("changed_path", "")
+        else:
+            doc.property("changed_path", plan.file(id - 2))
+    doc.property("output_path", outputs[at])
+    json.number("duration_ms", elapsed[at])
+    json.key("compiled_modules")
+    if id == 1 || !ok:
+        bin.raw("null")
+    else:
+        str.emit(modules[at])
+    json.key("cache_hits")
+    if id == 1 && ok:
+        str.emit(modules[at])
+    else:
+        bin.raw("null")
+    if ok && slots[at] > 0:
+        json.number("state_slots", slots[at])
+        doc.property("state_schema_sha256", schemas[at])
+    json.boolean("pass", ok)
+    doc.property("error", errors[at])
+    return json.close()
+
+func metadata(p: borrow plan.Plan) -> Int
+uses io:
+    let transactional = p.web && schemas[0] != 0
+    if p.web:
+        json.field("schema", "tetra.surface.dev-workflow.v2")
+        json.field("model", "surface-2-web-incremental-generation")
+        json.field("release_scope", "surface-2-wasm32-web")
+    else:
+        json.field("schema", "tetra.surface.dev-workflow.v1")
+        json.field("model", "surface-dev-workflow-v1")
+        json.field("release_scope", "surface-v1-linux-web")
+    json.field("command", "tetra surface dev")
+    doc.property("source", p.input)
+    doc.property("target", p.target)
+    if transactional:
+        if p.live:
+            json.field("mode", "live-hot-reload")
+        else:
+            json.field("mode", "incremental-generation")
+        json.field("reload_semantics", "candidate-first-frame-transaction")
+    else:
+        json.field("mode", "fast-rebuild")
+        json.field("reload_semantics", "fast-rebuild")
+    json.boolean("process_restart_required", !transactional)
+    json.boolean("hot_reload_claim", p.live && transactional)
+    json.boolean("watch", p.watch)
+    json.key("supported_targets")
+    return bin.raw("[\"headless\", \"linux-x64\", \"wasm32-web\"]")
+
+pub func save(p: borrow plan.Plan) -> Bool
+uses io:
+    let failed = count == 0 || errors[slot(count - 1)] != 0
+    let pass = !failed && plan.complete()
+    if p.report == 0:
+        return pass
+    bin.rewind(0)
+    json.reset()
+    json.object()
+    metadata(p)
+    json.key("steps")
+    json.array()
+    var i = 0
+    while i < count:
+        step(slot(i), p.input)
+        i += 1
+        if i < count - 127:
+            i = count - 127
+    json.close()
+    diag.emit(p, failed)
+    morph.emit()
+    json.key("negative_guards")
+    json.object()
+    json.boolean("no_hot_reload_claim", !p.live || schemas[0] == 0)
+    json.boolean("full_restart_documented_as_fast_rebuild", !p.web || schemas[0] == 0)
+    json.boolean("no_electron_dev_server", true)
+    json.boolean("no_react_fast_refresh", true)
+    json.boolean("no_dom_hot_reload", true)
+    json.close()
+    json.boolean("pass", pass)
+    json.close()
+    let digest = content.hash(bin.view())
+    paths.install_hash(p.report, previous, bin.view())
+    previous = digest
+    bin.rewind(0)
+    return pass

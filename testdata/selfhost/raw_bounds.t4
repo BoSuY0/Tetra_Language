@@ -1,0 +1,16 @@
+module raw_bounds
+
+func read() -> Int throws raw.AllocateError
+uses capability, mem:
+    unsafe:
+        let mem = core.cap_mem()
+        let provider = core.memrt_allocator(mem)
+        let owner = try core.allocate_raw(raw.Layout(bytes: 4, alignment: 4), provider, mem)
+        let start = core.borrow_raw(owner)
+        return core.load_i32(core.ptr_add(start, 1, mem), mem)
+
+func main() -> Int
+uses capability, mem:
+    return catch read():
+    case _:
+        1

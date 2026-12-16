@@ -1,0 +1,96 @@
+// Compile one image per module. The host selects an isolated test process
+// through stdin; each benchmark loops inside that process.
+module ir.suite
+
+import frontend.lexer as lex
+import ir.code as ir
+import link.image as bin
+import link.product as product
+import runtime.cases as cases
+import runtime.host as host
+import runtime.pattern as pattern
+import sema.symbols as sym
+
+pub const TEST: Int = 23
+var tests: [4096]Int
+var ordinals: [4096]Int
+var count: Int
+var total: Int
+
+pub func size() -> Int:
+    return count
+
+pub func label(i: Int) -> Int:
+    return sym.token(tests[i])
+
+pub func ordinal(i: Int) -> Int:
+    return ordinals[i]
+
+pub func register(name: Int, mask: Int, benchmark: Bool) -> Int
+uses io:
+    let index = total
+    total += 1
+    if host.testing():
+        if benchmark != cases.benchmark():
+            return 0
+        let at = bin.pos()
+        product.string_data(name)
+        let keep = pattern.matches(bin.tail(at))
+        bin.rewind(at)
+        if !keep:
+            return 0
+    if count == 4096:
+        return lex.error(name, "test limit reached")
+    let id = sym.fresh(1, name, TEST, false)
+    sym.policy(id, 1, 0)
+    sym.signature(id, 1, mask, lex.at())
+    tests[count] = id
+    ordinals[count] = index
+    count += 1
+    return ir.request(id)
+
+func invoke(id: Int, minus: Int) -> Int
+uses io:
+    if !cases.benchmark():
+        ir.emit(ir.CALL, id, 0)
+        return ir.emit(ir.RET, 0, 0)
+    ir.emit(ir.IMM, cases.iterations(), 1)
+    ir.emit(ir.SAVE, -16, 0)
+    let repeat = ir.pc()
+    ir.emit(ir.CALL, id, 0)
+    let failed = ir.emit(ir.TRUE, 0, 0)
+    ir.emit(ir.LOCAL, -16, 0)
+    ir.emit(ir.IMM, 1, 1)
+    ir.emit(ir.BINARY, minus, 1)
+    ir.emit(ir.SAVE, -16, 0)
+    ir.emit(ir.LOCAL, -16, 0)
+    ir.emit(ir.TRUE, repeat, 0)
+    ir.emit(ir.IMM, 0, 1)
+    ir.emit(ir.RET, 0, 0)
+    ir.patch(failed, ir.pc())
+    ir.emit(ir.IMM, 1, 1)
+    return ir.emit(ir.RET, 0, 0)
+
+pub func runner() -> Int
+uses io:
+    if count == 0:
+        return host.fail("no tests found in entry module")
+    let id = sym.fresh(1, label(0), 3, false)
+    sym.signature(id, 1, 1, 0)
+    sym.select_entry(id)
+    sym.bind(id, ir.emit(ir.ENTER, 16, id))
+    let minus = lex.span(host.append("-"), 1, 0)
+    let equals = lex.span(host.append("=="), 2, 0)
+    ir.emit(ir.RUN_TEST, 0, 0)
+    ir.emit(ir.SAVE, -8, 0)
+    var index: Int = 0
+    while index < count:
+        ir.emit(ir.LOCAL, -8, 0)
+        ir.emit(ir.IMM, index, 1)
+        ir.emit(ir.BINARY, equals, 1)
+        let skip = ir.emit(ir.FALSE, 0, 0)
+        invoke(tests[index], minus)
+        ir.patch(skip, ir.pc())
+        index += 1
+    ir.emit(ir.IMM, 2, 1)
+    return ir.emit(ir.RET, 0, 0)

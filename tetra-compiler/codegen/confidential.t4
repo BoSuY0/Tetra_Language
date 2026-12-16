@@ -1,0 +1,204 @@
+// Private payloads never borrow the caller's bytes. Their storage is independent
+// of the general arena, so restoring an arena cannot bypass the final wipe.
+module codegen.confidential
+
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import link.objects as objects
+import sema.symbols as sym
+
+func guard(cc: Int, fail: Int) -> Int:
+    bin.pair(0x0f, cc)
+    return links.relative(fail)
+
+func call_provider(op: Int) -> Int:
+    if op == 1:
+        bin.triple(0x48, 0x8d, 5)
+        links.data(objects.storage())
+        return bin.byte0(0x50)
+    if op == 3:
+        // Four grant words in rdi, rsi, rdx, rcx.
+        bin.pair(0x59, 0x5a)
+        bin.pair(0x5e, 0x5f)
+    // The provider uses the Tetra Linux x64 register ABI. Preserve the
+    // evaluation stack, including the caller's output pointer, across the call.
+    bin.pair(0x41, 0x54)
+    bin.triple(0x49, 0x89, 0xe4)
+    bin.triple(0x48, 0x83, 0xe4)
+    bin.pair(0xf0, 0xe8)
+    links.relative(objects.address(op))
+    bin.triple(0x4c, 0x89, 0xe4)
+    bin.pair(0x41, 0x5c)
+    if op == 3:
+        return bin.triple(0x48, 0x98, 0x50)
+    // Store the four 32-bit results into the aligned C record.
+    bin.triple(0x5f, 0x89, 7)
+    bin.triple(0x89, 0x57, 4)
+    bin.triple(0x44, 0x89, 0x47)
+    bin.byte0(8)
+    bin.triple(0x44, 0x89, 0x4f)
+    bin.byte0(12)
+    return bin.pair(0x6a, 0)
+
+func token(pack: Bool) -> Int:
+    bin.byte0(0x58)
+    var i: Int = 0
+    while i < 4:
+        if pack:
+            // Collapse four internal 64-bit slots in place into 16 opaque bytes.
+            bin.triple(0x8b, 0x48, i * 8)
+            bin.triple(0x89, 0x48, i * 4)
+        else:
+            bin.triple(0x48, 0x63, 0x48)
+            bin.pair(i * 4, 0x51)
+        i += 1
+    var offset: Int = 0
+    if pack:
+        offset = 16
+    bin.pair(0x31, 0xc9)
+    bin.triple(0x48, 0x89, 0x48)
+    bin.byte0(offset)
+    bin.triple(0x48, 0x89, 0x48)
+    bin.byte0(offset + 8)
+    if pack:
+        return bin.byte0(0x50)
+    return 0
+
+// The evaluation stack holds the base of the widened record. Select a byte
+// extent in rsi. A String points to bytes and a slice points to its data slot.
+func load(offset: Int) -> Int:
+    bin.triple(0x48, 0x8b, 4)
+    bin.byte0(0x24)
+    bin.triple(0x48, 0x8b, 0xb0)
+    bin.word(offset)
+    bin.triple(0x48, 0x8b, 0x4e)
+    return bin.byte0(0xf8)
+
+func clone(offset: Int, slice: Bool, fail: Int) -> Int:
+    load(offset)
+    if slice:
+        bin.triple(0x48, 0x8b, 0x36)
+    // Length is a nonnegative Tetra Int. Keep it and the source over mmap.
+    bin.triple(0x48, 0x81, 0xf9)
+    bin.word(0x7fffffff)
+    guard(0x87, fail)
+    bin.pair(0x56, 0x51)
+    bin.triple(0x48, 0x8d, 0x71)
+    bin.byte0(16)
+    bin.pair(0x31, 0xff)
+    bin.byte0(0xba)
+    bin.word(3)
+    bin.pair(0x41, 0xba)
+    bin.word(34)
+    bin.triple(0x49, 0xc7, 0xc0)
+    bin.word(-1)
+    bin.triple(0x45, 0x31, 0xc9)
+    bin.byte0(0xb8)
+    bin.word(9)
+    bin.pair(0xf, 5)
+    bin.triple(0x48, 0x85, 0xc0)
+    guard(0x88, fail)
+    bin.pair(0x59, 0x5e)
+    bin.triple(0x48, 0x8d, 0x78)
+    bin.byte0(16)
+    if slice:
+        bin.triple(0x48, 0x89, 8)
+        bin.triple(0x48, 0x89, 0x78)
+        bin.byte0(8)
+        bin.triple(0x48, 0x83, 0xc0)
+        bin.byte0(8)
+    else:
+        bin.triple(0x48, 0x89, 0x48)
+        bin.byte0(8)
+        bin.triple(0x48, 0x89, 0xf8)
+    bin.triple(0x48, 0x8b, 0x14)
+    bin.byte0(0x24)
+    bin.triple(0x48, 0x89, 0x82)
+    bin.word(offset)
+    return bin.pair(0xf3, 0xa4)
+
+func erase(offset: Int, slice: Bool, fail: Int) -> Int:
+    load(offset)
+    var header: Int = 16
+    if slice:
+        header = 8
+    bin.triple(0x48, 0x8d, 0x7e)
+    bin.byte0(-header)
+    bin.triple(0x48, 0x83, 0xc1)
+    bin.byte0(16)
+    // Wipe both the metadata and the payload before munmap. The explicit
+    // stores are emitted after all IR optimization, even in release builds.
+    bin.pair(0x57, 0x51)
+    bin.pair(0x31, 0xc0)
+    bin.pair(0xf3, 0xaa)
+    bin.pair(0x5e, 0x5f)
+    bin.byte0(0xb8)
+    bin.word(11)
+    bin.pair(0xf, 5)
+    bin.triple(0x48, 0x85, 0xc0)
+    return guard(0x85, fail)
+
+func traverse(ty: Int, offset: Int, drop0: Bool, fail: Int) -> Int
+uses io:
+    if sym.record(ty):
+        let id = ty - 32
+        var i: Int = 0
+        while i < sym.size(id):
+            let at = offset + sym.offset(id, i) * 8
+            traverse(sym.argtype(id, i), at, drop0, fail)
+            i += 1
+    else if ty == 3 || ty == 14:
+        if drop0:
+            return erase(offset, ty == 14, fail)
+        return clone(offset, ty == 14, fail)
+    return 0
+
+func seal(ty: Int, frame: Int, fail: Int) -> Int
+uses io:
+    bin.byte0(0x5e)
+    bin.triple(0x48, 0x8d, 0xbd)
+    bin.word(frame)
+    bin.byte0(0x57)
+    if sym.record(ty):
+        bin.byte0(0xb9)
+        bin.word(sym.returned(ty))
+        bin.triple(0xf3, 0x48, 0xa5)
+    else:
+        bin.triple(0x48, 0x89, 0x37)
+    return traverse(ty, 0, false, fail)
+
+func wipe(ty: Int, fail: Int) -> Int
+uses io:
+    // Explicit drop clears the saved pointer. The ordinary scope cleanup is
+    // then a no-op, including when drop occurred on only one control path.
+    bin.triple(0x48, 0x83, 0x3c)
+    bin.pair(0x24, 0)
+    bin.pair(0xf, 0x84)
+    let skip = bin.pos()
+    bin.word(0)
+    traverse(ty, 0, true, fail)
+    bin.triple(0x48, 0x8b, 0x3c)
+    bin.byte0(0x24)
+    bin.pair(0x31, 0xc0)
+    bin.byte0(0xb9)
+    var words: Int = 1
+    if sym.record(ty):
+        words = sym.returned(ty)
+    bin.word(words)
+    bin.triple(0xf3, 0x48, 0xab)
+    bin.patch(skip, bin.pos() - skip - 4)
+    return bin.byte0(0x58)
+
+pub func generate(tag: Int, a: Int, b: Int, fail: Int) -> Int
+uses io:
+    if tag == ir.BROKER:
+        return call_provider(a)
+    if tag == ir.PACK_TOKEN || tag == ir.TAKE_TOKEN:
+        return token(tag == ir.PACK_TOKEN)
+    if tag == ir.REQUIRE_CONSENT:
+        bin.triple(0x58, 0x85, 0xc0)
+        return guard(0x85, fail)
+    if tag == ir.SEAL:
+        return seal(a, b, fail)
+    return wipe(a, fail)

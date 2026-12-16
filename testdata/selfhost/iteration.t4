@@ -1,0 +1,31 @@
+module iteration
+
+var result: Int
+
+func digit(n: Int) -> Int:
+    result = result * 10 + n
+    return result
+
+func iterate() -> Int:
+    defer:
+        digit(9)
+    var total: Int = 0
+    for byte in "AB":
+        total += byte as Int
+    for i in 1..<8:
+        defer:
+            digit(i)
+        if i == 2:
+            continue
+        if i == 4:
+            break
+        total += i
+    defer:
+        if total == 135:
+            digit(8)
+    return total
+
+func main() -> Int:
+    if iterate() != 135 || result != 123489:
+        return 1
+    return 0

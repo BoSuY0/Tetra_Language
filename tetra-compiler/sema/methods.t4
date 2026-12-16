@@ -1,0 +1,313 @@
+// Methods live in receiver namespaces. Check each explicit impl against its protocol.
+module sema.methods
+
+import frontend.lexer as lex
+import sema.symbols as sym
+
+var methods: [8192]Int
+var receivers: [8192]Int
+var count: Int
+var protocols: [4096]Int
+var types: [4096]Int
+var pairs: Int
+var providers: [4096]Int
+var associated: [65536]u16
+var type_names: [8192]Int
+var type_links: [8192]u16
+var type_values: [8192]Int
+var type_count: Int
+var defaults: [8192]u16
+var bindings: [4096]Int
+var destructors: [65536]u16
+
+pub func destructor(ty: Int) -> Int:
+    if sym.record(ty):
+        return destructors[ty - 32] as Int
+    return 0
+
+pub func implement_drop(unit: Int, ty: Int, t: Int) -> Int
+uses io:
+    if !sym.record(ty) || destructor(ty) != 0:
+        return lex.error(t, "invalid or duplicate Drop implementation")
+    var i: Int = 0
+    while i < count:
+        let id = methods[i]
+        if receivers[i] == ty && sym.owner(id) == unit && lex.eq(sym.token(id), "drop"):
+            if sym.size(id) != 1 || sym.mode(id, 0) != 2 || sym.argtype(id, 0) != ty:
+                return lex.ownership(t, "drop requires an inout receiver")
+            if sym.typ(id) != 0 || sym.asynchronous(id):
+                return lex.ownership(t, "drop must be synchronous and return void")
+            if sym.effect(id) != 0:
+                return lex.effects(t, "Drop must have no effects")
+            destructors[ty - 32] = id as u16
+            return id
+        i += 1
+    return lex.ownership(t, "missing drop method")
+
+// Protocol declarations and implementation bindings each have a list,
+// keyed by the member name rather than its position in source.
+func locate(list: Int, t: Int) -> Int:
+    var i = list
+    while i != 0:
+        if lex.name(type_names[i]) == lex.name(t):
+            return i
+        i = type_links[i] as Int
+    return 0
+
+func add_type(list: Int, t: Int, ty: Int) -> Int
+uses io:
+    if type_count >= 8191:
+        return lex.error(t, "associated type limit")
+    type_count += 1
+    type_links[type_count] = list as u16
+    type_names[type_count] = t
+    type_values[type_count] = ty
+    return type_count
+
+pub func bind_type(list: Int, t: Int, ty: Int) -> Int
+uses io:
+    if locate(list, t) != 0:
+        return lex.error(t, "duplicate associated type binding")
+    if ty == 0:
+        return lex.error(t, "expected a concrete associated type")
+    return add_type(list, t, ty)
+
+pub func next_type(slot: Int) -> Int:
+    return type_links[slot] as Int
+
+pub func type_token(slot: Int) -> Int:
+    return type_names[slot]
+
+pub func type_value(slot: Int) -> Int:
+    return type_values[slot]
+
+pub func bound_type(list: Int, t: Int) -> Int
+uses io:
+    let slot = locate(list, t)
+    if slot == 0:
+        return lex.error(t, "missing associated type binding")
+    return type_values[slot]
+
+// A requirement can precede the declaration of Self.Member.
+pub func reference(id: Int, member: Int) -> Int
+uses io:
+    let first = associated[id] as Int
+    var slot = locate(first, member)
+    if slot == 0:
+        slot = add_type(first, member, 0)
+        associated[id] = slot as u16
+    return sym.ASSOCIATED_TYPE - slot
+
+pub func associate(id: Int, member: Int) -> Int
+uses io:
+    let slot = sym.ASSOCIATED_TYPE - reference(id, member)
+    if type_values[slot] != 0:
+        return lex.error(member, "duplicate associated type")
+    type_values[slot] = id
+    return id
+
+pub func complete(id: Int) -> Int
+uses io:
+    var slot = associated[id] as Int
+    while slot != 0:
+        if type_values[slot] == 0:
+            return lex.error(type_names[slot], "unknown associated type")
+        slot = type_links[slot] as Int
+    return id
+
+pub func projection(id: Int, member: Int) -> Int
+uses io:
+    let slot = locate(associated[id] as Int, member)
+    if slot == 0:
+        return lex.error(member, "unknown associated type")
+    return slot
+
+func check_bindings(spec: Int, list: Int) -> Int
+uses io:
+    var slot = list
+    while slot != 0:
+        projection(spec, type_names[slot])
+        slot = type_links[slot] as Int
+    slot = associated[spec] as Int
+    while slot != 0:
+        bound_type(list, type_names[slot])
+        slot = type_links[slot] as Int
+    return list
+
+func find(unit: Int, ty: Int, name: Int) -> Int:
+    var i: Int = 0
+    while i < count:
+        let id = methods[i]
+        if receivers[i] == ty && sym.owner(id) == unit:
+            if lex.name(sym.token(id)) == lex.name(name):
+                return id
+        i += 1
+    return 0
+
+pub func install(id: Int, ty: Int) -> Int
+uses io:
+    let name = sym.token(id)
+    if count >= 8192 || find(sym.owner(id), ty, name) != 0:
+        return lex.error(name, "duplicate method or method limit")
+    receivers[count] = ty
+    methods[count] = id
+    count += 1
+    return id
+
+pub func declare(unit: Int, name: Int, ty: Int, exported: Bool) -> Int
+uses io:
+    if ty == 0:
+        return sym.declare(unit, name, 3, exported)
+    var kind: Int = 3
+    if ty < 0:
+        kind = 12
+    return install(sym.fresh(unit, name, kind, exported), ty)
+
+// A provider can be separate from both the type and its conformance.
+// Look only in direct imports, never in every module linked into the program.
+func extension_method(unit: Int, ty: Int, name: Int) -> Int
+uses io:
+    let local = find(unit, ty, name)
+    if local != 0:
+        return local
+    var id = 0
+    var i = 0
+    while i < count:
+        let candidate = methods[i]
+        if receivers[i] == ty && lex.name(sym.token(candidate)) == lex.name(name) &&
+           sym.accessible(candidate) && sym.imported(unit, sym.owner(candidate)):
+            if id != 0:
+                return lex.error(name, "ambiguous imported extension method")
+            id = candidate
+        i += 1
+    return id
+
+pub func resolve(unit: Int, ty: Int, name: Int) -> Int
+uses io:
+    let caller = sym.owner(sym.current())
+    var id = extension_method(caller, ty, name)
+    if id == 0 && caller != unit:
+        id = find(unit, ty, name)
+    if id == 0 && sym.record(ty):
+        let declared = find(sym.owner(ty - 32), ty, name)
+        if declared != 0 && sym.accessible(declared):
+            id = declared
+    if id == 0:
+        var i: Int = 0
+        while i < pairs:
+            if types[i] == ty && find(sym.owner(protocols[i]), -protocols[i], name) != 0:
+                let actual = extension_method(providers[i], ty, name)
+                if id != 0 && id != actual:
+                    return lex.error(name, "ambiguous protocol method")
+                id = actual
+            i += 1
+    if id == 0:
+        return lex.error(name, "unknown method")
+    if caller != sym.owner(id) && !sym.accessible(id):
+        return lex.error(name, "private method")
+    return id
+
+pub func conforms(ty: Int, protocol_id: Int) -> Bool:
+    if protocol_id == 0:
+        return true
+    var i: Int = 0
+    while i < pairs:
+        if types[i] == ty && protocols[i] == protocol_id:
+            return true
+        i += 1
+    return false
+
+pub func requirements(spec: Int, from: Int) -> Int:
+    var i = from
+    while i < count:
+        if receivers[i] == -spec:
+            return i + 1
+        i += 1
+    return 0
+
+pub func requirement(position: Int) -> Int:
+    return methods[position - 1]
+
+// A negative receiver identifies a protocol requirement. A free function
+// has no receiver. Do not infer either from the spelling of parameter zero.
+pub func receiver(id: Int) -> Int:
+    var i = 0
+    while i < count:
+        if methods[i] == id:
+            return receivers[i]
+        i += 1
+    return 0
+
+pub func implementations() -> Int:
+    return pairs
+
+pub func provider(pair: Int) -> Int:
+    return providers[pair - 1]
+
+pub func target_type(pair: Int) -> Int:
+    return types[pair - 1]
+
+pub func witness(ty: Int, spec: Int, name: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < pairs:
+        if types[i] == ty && protocols[i] == spec:
+            let implementation = extension_method(providers[i], ty, name)
+            if implementation != 0:
+                return implementation
+            return find(sym.owner(spec), ty, name)
+        i += 1
+    return lex.error(name, "missing protocol implementation")
+
+pub func binding(ty: Int, slot: Int) -> Int
+uses io:
+    var i = 0
+    while i < pairs:
+        if types[i] == ty && protocols[i] == type_values[slot]:
+            return bound_type(bindings[i], type_names[slot])
+        i += 1
+    return lex.error(type_names[slot], "missing associated type binding")
+
+pub func concrete(pair: Int, ty: Int) -> Int
+uses io:
+    if ty == sym.SELF_TYPE:
+        return types[pair - 1]
+    if ty < sym.ASSOCIATED_TYPE && ty > sym.PROJECTION:
+        return bound_type(bindings[pair - 1], type_names[sym.ASSOCIATED_TYPE - ty])
+    return ty
+
+pub func default_type(id: Int, member: Int) -> Int
+uses io:
+    var i = 0
+    while i < count:
+        if methods[i] == id && defaults[i] != 0:
+            if member == 0:
+                return receivers[i]
+            return bound_type(bindings[(defaults[i] as Int) - 1], member)
+        i += 1
+    return lex.error(sym.token(id), "Self requires a protocol method")
+
+pub func install_default(id: Int, pair: Int) -> Int
+uses io:
+    install(id, types[pair - 1])
+    defaults[count - 1] = pair as u16
+    return id
+
+pub func candidate(pair: Int, t: Int) -> Int
+uses io:
+    return extension_method(providers[pair - 1], types[pair - 1], t)
+
+pub func protocol_id(pair: Int) -> Int:
+    return protocols[pair - 1]
+
+pub func implement(unit: Int, target: Int, ty: Int, t: Int, list: Int) -> Int
+uses io:
+    let spec = sym.lookup_from(unit, target, t)
+    if sym.kind(spec) != 11 || conforms(ty, spec) || pairs >= 4096:
+        return lex.error(t, "invalid or duplicate protocol implementation")
+    types[pairs] = ty
+    providers[pairs] = unit
+    protocols[pairs] = spec
+    bindings[pairs] = check_bindings(spec, list)
+    pairs += 1
+    return pairs

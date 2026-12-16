@@ -1,0 +1,177 @@
+// Rules shared by public stubs and the authenticated release contract.
+// The concrete lowering ABI is not proof that a generic export transfers
+// an owner, or that another compiler can synthesize the same cleanup frame.
+module link.interface_rules
+
+import frontend.lexer as lex
+import link.image as bin
+import link.releases as releases
+import sema.signature as sig
+import sema.symbols as sym
+import sema.variants as variants
+
+const CONTROL: Int = 1
+const CLEANUP: Int = 2
+const TRANSFER: Int = 3
+
+pub func end(id: Int) -> Int
+uses io:
+    let first = sym.body(id)
+    if first == 0:
+        return 0
+    let saved = lex.at()
+    let braces = lex.eq(first - 1, "{")
+    lex.seek(first)
+    lex.skip_block(braces, sym.margin(id))
+    let stop = lex.at()
+    lex.seek(saved)
+    if braces:
+        return stop - 1
+    return stop
+
+pub func closing(first: Int, stop: Int) -> Int:
+    var depth = 0
+    var t = first
+    while t < stop:
+        if lex.eq(t, "(") || lex.eq(t, "["):
+            depth += 1
+        if lex.eq(t, ")") || lex.eq(t, "]"):
+            depth -= 1
+            if depth == 0:
+                return t
+        t += 1
+    return stop
+
+pub func parameter(id: Int, token: Int) -> Int:
+    var i = 0
+    while i < sym.size(id):
+        if lex.same(sym.argname(id, i), token):
+            return i
+        i += 1
+    return -1
+
+pub func function(id: Int, name: Int) -> Int:
+    var i = 1
+    while i <= sym.count():
+        if sym.owner(i) == sym.owner(id) && (sym.kind(i) == 3 || sym.kind(i) == 7) &&
+           lex.same(sym.token(i), name):
+            return i
+        i += 1
+    return 0
+
+func allocation(t: Int) -> Int:
+    if lex.eq(t, "make_u8") || lex.eq(t, "slice_copy_u8"):
+        return 14
+    if lex.eq(t, "make_u16") || lex.eq(t, "slice_copy_u16"):
+        return 700007
+    if lex.eq(t, "make_i32") || lex.eq(t, "slice_copy_i32"):
+        return 11
+    if lex.eq(t, "make_bool") || lex.eq(t, "slice_copy_bool"):
+        return 700002
+    return 0
+
+func proved(id: Int, stop: Int) -> Bool:
+    var t = sym.body(id)
+    if lex.eq(t, "return"):
+        t += 1
+    else if !lex.eq(t - 1, "="):
+        return false
+    while t < stop && (lex.eq(t, "try") || lex.eq(t, "await")):
+        t += 1
+    if lex.eq(t, "core") && lex.eq(t + 1, "."):
+        if parameter(id, t) >= 0:
+            return false
+        t += 2
+    else if parameter(id, t) >= 0 || function(id, t) != 0:
+        return false
+    if allocation(t) != sig.value(id) || !lex.eq(t + 1, "("):
+        return false
+    var after = closing(t + 1, stop) + 1
+    if after < stop && lex.eq(after, ";"):
+        after += 1
+    return after == stop
+
+func aggregate(ty: Int) -> Bool:
+    return sym.record(ty) && releases.tracked(ty)
+
+func consuming_call(callee: Int) -> Bool:
+    var i = 0
+    while i < sym.size(callee):
+        if sym.mode(callee, i) == 3 && aggregate(sym.argtype(callee, i)):
+            return true
+        i += 1
+    return false
+
+// Record a limitation of the portable release ABI, not of the native
+// optimizer. This flag is covered by the function digest.
+pub func lifecycle(id: Int) -> Int
+uses io:
+    let stop = end(id)
+    let result = sig.value(id)
+    if sym.kind(id) == 7 && sym.slice(result) && !sym.borrowed_result(id) && !proved(id, stop):
+        return lex.ownership(sig.result(id), "public generic owned return is not proven")
+    var owned = releases.tracked(result) && !sym.borrowed_result(id)
+    var composite = owned && aggregate(result)
+    var i = 0
+    while i < sym.size(id):
+        if releases.parameter(id, i):
+            owned = true
+            if aggregate(sym.argtype(id, i)):
+                composite = true
+        i += 1
+    var branching = false
+    var dynamic = false
+    var polymorphic = false
+    var created = false
+    var transferred = false
+    var t = sym.body(id)
+    while t < stop:
+        if lex.eq(t, "if") || lex.eq(t, "match") || lex.eq(t, "while") || lex.eq(t, "for"):
+            branching = true
+        if lex.eq(t, "fn"):
+            dynamic = true
+            if lex.eq(t + 1, "<"):
+                polymorphic = true
+        if lex.kind(t) == 1 && lex.eq(t + 1, "("):
+            if allocation(t) != 0:
+                created = true
+            else if !lex.eq(t - 1, "."):
+                let callee = function(id, t)
+                if callee != 0 && consuming_call(callee):
+                    transferred = true
+                let index = parameter(id, t)
+                if index >= 0 && sym.callable(sym.argtype(id, index)):
+                    dynamic = true
+        if lex.eq(t, "=") && lex.eq(t - 2, "."):
+            let parent = parameter(id, t - 3)
+            if parent >= 0 && sym.mode(id, parent) == 2:
+                let ty = sym.argtype(id, parent)
+                if sym.record(ty):
+                    let field = sym.field_index(ty - 32, t - 1)
+                    if field >= 0 && releases.tracked(sym.argtype(ty - 32, field)):
+                        transferred = true
+        t += 1
+    if transferred || composite && (created || variants.optional(result)):
+        return TRANSFER
+    if sym.asynchronous(id) && (owned || created):
+        return CLEANUP
+    if (branching && dynamic || polymorphic) && (owned || created):
+        return CONTROL
+    return 0
+
+pub func restriction(id: Int, digesting: Bool) -> Int
+uses io:
+    let reason = lifecycle(id)
+    if digesting:
+        bin.raw(",\"ReleaseLifecycleUnsupported\":\"")
+    else if reason != 0:
+        bin.raw(",\"release_lifecycle_unsupported\":\"")
+    else:
+        return 0
+    if reason == CONTROL:
+        bin.raw("release lifecycle unsupported: control flow")
+    else if reason == CLEANUP:
+        bin.raw("release lifecycle unsupported: cleanup frame")
+    else if reason == TRANSFER:
+        bin.raw("release lifecycle unsupported: aggregate transfer")
+    return bin.byte0(34)

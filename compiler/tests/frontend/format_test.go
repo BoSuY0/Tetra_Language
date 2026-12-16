@@ -69,6 +69,36 @@ pub actor Worker:
 	}
 }
 
+func TestFormatSourcePreservesShaderSemantics(t *testing.T) {
+	source := []byte(`@shader(compute)
+@workgroup_size(8, 4, 1)
+func fill(@builtin(global_id) id: vec3<u32>, @binding(2, 3) output: storage<vec4>) -> void:
+    if comptime TargetCaps.has_compute:
+        output[id.x] = vec4(1)
+
+@shader(fragment)
+func tint(@location(0) color: vec4) -> vec4:
+    return color
+`)
+	once, err := compiler.FormatSource(source, "kernels.t4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"@shader(compute)", "@workgroup_size(8, 4, 1)", "@builtin(global_id) id:",
+		"@binding(2, 3) output:", "if comptime TargetCaps.has_compute:",
+		"@shader(fragment)", "@location(0) color:",
+	} {
+		if !strings.Contains(string(once), want) {
+			t.Fatalf("lost %q:\n%s", want, once)
+		}
+	}
+	twice, err := compiler.FormatSource(once, "kernels.t4")
+	if err != nil || string(twice) != string(once) {
+		t.Fatalf("shader formatting changed on second pass: %v\n%s", err, twice)
+	}
+}
+
 func TestFormatSourcePreservesMemoryRuntimeGuard(t *testing.T) {
 	source := []byte(`@cfg(memory_runtime="v2")
 func empty() -> Int:

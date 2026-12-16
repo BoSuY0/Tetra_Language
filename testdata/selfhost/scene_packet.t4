@@ -1,0 +1,38 @@
+module main
+
+import lib.core.scene as scene
+
+func main() -> Int
+uses io, alloc, mem:
+    var words = core.make_i32(4096)
+    var text = core.make_u8(2048)
+    var arena = scene.arena_init_for_window(words, text, 7)
+    if scene.begin_scene(arena) != scene.error_ok():
+        return 1
+    let label = scene.draft_text(arena, "Root <Surface> & •")
+    let root = scene.draft_node_resolved(
+        arena, scene.key(1, 1), scene.ref_none(), label, scene.paint_none(),
+        scene.layout_none(), scene.interaction_none(), scene.state_none(), scene.motion_none(),
+        scene.asset_none(), 6, label, scene.text_none(), 0, false
+    )
+    let title = scene.draft_text(arena, "Go")
+    let item = scene.draft_node_resolved(
+        arena, scene.key(1, 2), root, title, scene.paint_none(), scene.layout_none(),
+        scene.interaction_none(), scene.state_none(), scene.motion_none(), scene.asset_none(),
+        7, title, scene.text_none(), 0, false
+    )
+    let path = scene.draft_text(arena, "app/main.t4")
+    if scene.node_ref_is_none(item) ||
+       scene.draft_source_location(arena, scene.key(1, 2), path, 19, 5, 1) != 0 ||
+       scene.draft_token_provenance(arena, scene.key(1, 2), 2, 3, 1, 9, 10, 11, 12) != 0 ||
+       scene.commit_scene(arena) != 0:
+        return 2
+    let resolved = scene.resolved_scene(arena)
+    let n = scene.frame_packet_required_bytes(arena, resolved)
+    if n <= 0:
+        return 3
+    var packet = core.make_u8(n)
+    if scene.write_frame_packet(arena, resolved, 512, 512, 64, packet) != n:
+        return 4
+    print(packet)
+    return 0

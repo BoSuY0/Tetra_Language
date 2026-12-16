@@ -1,0 +1,183 @@
+// One bounded command buffer shared by lib.sys.wasi operations. Only the
+// linker chooses the addresses passed to the host for writing guest memory.
+module codegen.wasi
+
+import link.image as bin
+import link.wasm as out
+
+const CAPACITY: Int = 32768
+const ENTRIES: Int = 2048
+const IO_VECTOR: Int = 16
+const FD_WRITE: Int = 0
+const ARGS: Int = 2
+const ENV: Int = 4
+const OPEN: Int = 6
+const READ: Int = 7
+const CLOSE: Int = 8
+const CLOCK: Int = 9
+
+func param(i: Int) -> Int:
+    return bin.pair(0x20, i)
+
+func load(slot: Int) -> Int:
+    out.i32(out.preview_base() + slot)
+    return bin.triple(0x28, 2, 0)
+
+func store() -> Int:
+    return bin.triple(0x36, 2, 0)
+
+func clear() -> Int:
+    out.i32(out.preview_base() + 8)
+    out.i32(0)
+    return store()
+
+func publish(n: Int) -> Int:
+    out.i32(out.preview_base() + 8)
+    if n < 0:
+        out.i32(8)
+    else:
+        load(n)
+    store()
+    return load(8)
+
+func reject(number: Int) -> Int:
+    bin.pair(4, 0x40)
+    out.i32(-number)
+    return bin.pair(0xf, 0xb)
+
+func invoke(id: Int) -> Int:
+    bin.pair(0x10, id)
+    bin.pair(0x22, 5)
+    bin.pair(4, 0x40)
+    out.i32(0)
+    param(5)
+    return bin.triple(0x6b, 0xf, 0xb)
+
+func limit(n: Int) -> Int:
+    out.i32(n)
+    bin.byte0(0x4b)
+    return reject(42)
+
+func process(id: Int) -> Int:
+    clear()
+    let base = out.preview_base()
+    out.i32(base)
+    out.i32(base + 4)
+    invoke(id)
+    load(0)
+    limit(ENTRIES)
+    load(4)
+    limit(CAPACITY)
+    out.i32(base + 16 + CAPACITY)
+    out.i32(base + 16)
+    invoke(id + 1)
+    return publish(4)
+
+func byte_at() -> Int:
+    param(1)
+    load(8)
+    bin.byte0(0x4f)
+    reject(21)
+    param(1)
+    out.i32(out.preview_base() + 16)
+    bin.byte0(0x6a)
+    return bin.triple(0x2d, 0, 0)
+
+func text_range() -> Int:
+    // Compare in i64 so a wrapping guest offset cannot pass this test.
+    param(3)
+    bin.byte0(0xad)
+    param(4)
+    bin.pair(0xad, 0x7c)
+    bin.triple(0x3f, 0, 0xad)
+    out.i64(16)
+    bin.pair(0x86, 0x56)
+    return reject(21)
+
+func open(write: Bool) -> Int:
+    text_range()
+    param(1)
+    out.i32(0)
+    param(3)
+    param(4)
+    if write:
+        out.i32(5)
+        out.i64(64)
+    else:
+        out.i32(0)
+        out.i64(2)
+    out.i64(0)
+    out.i32(0)
+    out.i32(out.preview_base())
+    invoke(OPEN)
+    return load(0)
+
+func transfer(read: Bool) -> Int:
+    let base = out.preview_base()
+    if read:
+        clear()
+        param(2)
+        limit(CAPACITY)
+        out.i32(IO_VECTOR)
+        out.i32(base + 16)
+        store()
+        out.i32(IO_VECTOR + 4)
+        param(2)
+    else:
+        text_range()
+        out.i32(IO_VECTOR)
+        param(3)
+        store()
+        out.i32(IO_VECTOR + 4)
+        param(4)
+    store()
+    param(1)
+    out.i32(IO_VECTOR)
+    out.i32(1)
+    out.i32(base)
+    if read:
+        invoke(READ)
+        load(0)
+        limit(CAPACITY)
+        return publish(0)
+    invoke(FD_WRITE)
+    return load(0)
+
+func operation(op: Int) -> Int:
+    if op == 0:
+        return process(ARGS)
+    if op == 1:
+        return process(ENV)
+    if op == 2:
+        return byte_at()
+    if op == 3 || op == 4:
+        return open(op == 4)
+    if op == 5 || op == 6:
+        return transfer(op == 5)
+    if op == 7:
+        param(1)
+        invoke(CLOSE)
+        return out.i32(0)
+    clear()
+    param(1)
+    out.i64(1)
+    out.i32(out.preview_base() + 16)
+    invoke(CLOCK)
+    return publish(-1)
+
+pub func emit() -> Int:
+    if out.preview_base() == 0:
+        return 0
+    let body = out.reserve()
+    bin.triple(1, 1, 0x7f)
+    var i: Int = 0
+    while i <= 8:
+        param(0)
+        out.i32(i)
+        bin.triple(0x46, 4, 0x40)
+        operation(i)
+        bin.pair(0xf, 0xb)
+        i += 1
+    out.i32(-52)
+    bin.byte0(0xb)
+    return out.finish(body)

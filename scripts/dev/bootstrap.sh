@@ -5,83 +5,154 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/../.." && pwd)"
 cd "$repo_root"
 
-# Match the build settings accepted by the standalone runtime trust manifest.
-export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
-
 release_artifact="tetra.release.v1_0_0.bootstrap-binaries.v1"
 
 usage() {
   cat << 'USAGE'
-Usage: bash scripts/dev/bootstrap.sh [--compact]
+Usage: bash scripts/dev/bootstrap.sh [OPTION]
 
-Builds local CLI binaries:
-- ./tetra
-- ./t
+Build the Linux x86-64 Tetra compiler from the verified native seed and install
+the same fixed point as ./tetra and ./t. No Go tools are used in this path.
 
---compact  Strip debug data and pack the Linux x64 CLI with UPX.
-           Set TETRA_BOOTSTRAP_UPX to use a local UPX executable.
+--self-host -o FILE   Write a new native executable without changing either launcher.
+--self-host-check     Run the full native bootstrap suite without installing.
+--compact             Pack the verified compiler with UPX before installation.
+                      Override UPX with TETRA_BOOTSTRAP_UPX.
+TETRA_STAGE0 may name a trusted native Tetra executable instead of the bundled seed.
+
+Reference and recovery only:
+--go-seed -o FILE     Build the Go reference CLI at a new, separate path.
+--reference-check FILE
+                      Run the full suite starting with that Go reference CLI.
 USAGE
 }
 
-compact=0
-if [[ $# -eq 1 ]]; then
-  case "$1" in
-    --compact)
-      compact=1
-      ;;
-    -h | --help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "bootstrap: unknown option $1" >&2
-      usage >&2
-      exit 2
-      ;;
-  esac
-elif [[ $# -gt 1 ]]; then
+invalid() {
   usage >&2
   exit 2
-fi
+}
 
-exe=""
-case "$(go env GOOS)" in
-  windows) exe=".exe" ;;
-esac
+# Each rename stays on the destination filesystem. Keep the old directory
+# entries until both new launchers have passed byte-for-byte verification.
+restore_or_clean() {
+  local tool failed=0
+  if (( replacing )); then
+    for tool in tetra t; do
+      if [[ $tool -ef $work/installed-$tool ]]; then
+        if [[ -f $work/previous-$tool ]]; then
+          mv -fT -- "$work/previous-$tool" "$tool" || failed=1
+        else
+          rm -f -- "$tool" || failed=1
+        fi
+      fi
+    done
+  fi
+  if (( failed )); then
+    echo "bootstrap: restore the previous launchers from $work" >&2
+    return 1
+  fi
+  if [[ $work == "$repo_root"/.tetra-install-???????? && ! -L $work ]]; then
+    rm -rf -- "$work"
+  fi
+}
 
-if (( compact )); then
-  if [[ "$(go env GOOS) $(go env GOARCH)" != "linux amd64" ]]; then
-    echo "bootstrap: --compact requires Linux x64" >&2
+check_launcher() {
+  if [[ -L $1 || -e $1 && ! -f $1 ]]; then
+    echo "bootstrap: refusing to replace a link or non-regular file: $1" >&2
     exit 2
   fi
-  if ! upx="$(command -v "${TETRA_BOOTSTRAP_UPX:-upx}")"; then
-    echo "bootstrap: --compact requires UPX on PATH or in TETRA_BOOTSTRAP_UPX" >&2
-    exit 2
+}
+
+install_native() {
+  local tool upx product lock
+  if [[ $1 == compact ]]; then
+    if ! upx="$(command -v "${TETRA_BOOTSTRAP_UPX:-upx}")"; then
+      echo "bootstrap: --compact requires UPX on PATH or in TETRA_BOOTSTRAP_UPX" >&2
+      exit 2
+    fi
   fi
-  if ! command -v strip >/dev/null; then
-    echo "bootstrap: --compact requires strip on PATH" >&2
-    exit 2
-  fi
-  mkdir -p -- .cache
-  work="$(mktemp -d "$repo_root/.cache/compact-bootstrap-XXXXXXXX")"
-  cleanup_compact() {
-    rm -f -- "$work/raw" "$work/packed"
-    rmdir -- "$work"
-  }
-  trap cleanup_compact EXIT
-  # Strip after linking to keep the compiler's verified Go build settings intact.
-  go build -buildvcs=false -o "$work/raw" ./cli/cmd/tetra
-  strip --strip-debug -- "$work/raw"
-  "$upx" --best --lzma -q -o "$work/packed" "$work/raw"
-  "$upx" -tq "$work/packed"
-  if (( $(wc -c < "$work/packed") >= 25000000 )); then
-    echo "bootstrap: compact CLI must be smaller than 25,000,000 bytes" >&2
+  exec {lock}< "$repo_root"
+  if ! flock -n "$lock"; then
+    echo "bootstrap: another installation holds the project lock" >&2
     exit 1
   fi
-  mv -f -- "$work/packed" ./tetra
-else
-  go build -buildvcs=false -o "./tetra${exe}" ./cli/cmd/tetra
+  check_launcher tetra
+  check_launcher t
+  work="$(mktemp -d "$repo_root/.tetra-install-XXXXXXXX")"
+  replacing=0
+  trap restore_or_clean EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  product="$work/native"
+  bash "$script_dir/selfhost.sh" -o "$product"
+  if [[ $1 == compact ]]; then
+    # Native ELF output already has no debug sections.
+    "$upx" --best --lzma -q -o "$work/packed" "$product"
+    "$upx" -tq "$work/packed"
+    product="$work/packed"
+    if (( $(wc -c < "$product") >= 25000000 )); then
+      echo "bootstrap: compact CLI must be smaller than 25,000,000 bytes" >&2
+      exit 1
+    fi
+    mkdir "$work/empty"
+    timeout 30s env PATH="$work/empty" "$product" check -I . tetra-compiler
+  fi
+  for tool in tetra t; do
+    check_launcher "$tool"
+    if [[ -f $tool ]]; then
+      ln -T -- "$tool" "$work/previous-$tool"
+    fi
+    install -m 0755 -- "$product" "$work/new-$tool"
+    cmp "$product" "$work/new-$tool"
+    ln -T -- "$work/new-$tool" "$work/installed-$tool"
+  done
+  replacing=1
+  for tool in tetra t; do
+    if [[ -f $work/previous-$tool ]]; then
+      [[ ! -L $tool && $tool -ef $work/previous-$tool ]] || exit 1
+      mv -fT -- "$work/new-$tool" "$tool"
+    else
+      ln -T -- "$work/new-$tool" "$tool"
+    fi
+    cmp "$product" "$tool"
+  done
+  replacing=0
+  echo "Built: ./tetra ./t"
+  echo "Artifact: $release_artifact"
+}
+
+if (( $# == 0 )); then
+  install_native standard
+  exit 0
 fi
-cp "./tetra${exe}" "./t${exe}"
-echo "Built: ./tetra${exe} ./t${exe}"
-echo "Artifact: $release_artifact"
+
+case "$1" in
+  -h|--help)
+    (( $# == 1 )) || invalid
+    usage
+    ;;
+  --compact)
+    (( $# == 1 )) || invalid
+    install_native compact
+    ;;
+  --self-host-check)
+    (( $# == 1 )) || invalid
+    exec bash "$script_dir/selfhost.sh"
+    ;;
+  --self-host)
+    [[ $# == 3 && $2 == -o && -n $3 ]] || invalid
+    exec bash "$script_dir/selfhost.sh" -o "$3"
+    ;;
+  --go-seed)
+    [[ $# == 3 && $2 == -o && -n $3 ]] || invalid
+    exec bash "$script_dir/go-seed.sh" "$3"
+    ;;
+  --reference-check)
+    [[ $# == 2 && -n $2 ]] || invalid
+    exec bash "$script_dir/selfhost.sh" --reference "$2"
+    ;;
+  *)
+    echo "bootstrap: unknown option $1" >&2
+    invalid
+    ;;
+esac

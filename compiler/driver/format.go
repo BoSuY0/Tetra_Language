@@ -1024,6 +1024,7 @@ func (p *sourcePrinter) funcDeclWithNameAt(
 	indent int,
 ) {
 	p.driverAttributes(indent, fn.Driver)
+	p.shaderAttributes(indent, fn.Shader)
 	if fn.Extern != "" {
 		p.externFunction(fn, indent)
 		return
@@ -1144,6 +1145,9 @@ func (p *sourcePrinter) stmts(stmts []frontend.Stmt, indent int) {
 }
 
 func (p *sourcePrinter) ifStmt(s *frontend.IfStmt, indent int, prefix string) {
+	if s.Comptime {
+		prefix += " comptime"
+	}
 	p.emitExprStatement(indent, prefix+" ", s.Cond, ":")
 	p.stmts(s.Then, indent+1)
 	p.elseStmts(s.Else, indent)
@@ -1598,7 +1602,8 @@ func (p *sourcePrinter) functionHeaderLayout(
 		if param.Ownership != "" {
 			typ = param.Ownership + " " + typ
 		}
-		formattedParams = append(formattedParams, param.Name+": "+typ)
+		name := shaderParameterPrefix(param.Shader) + param.Name
+		formattedParams = append(formattedParams, name+": "+typ)
 	}
 
 	open := keyword

@@ -1,0 +1,116 @@
+module driver.packages
+
+import driver.archive as archive
+import driver.capsule as cap
+import driver.document as data
+import driver.flags as flags
+import driver.output as output
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import driver.toon_reader as reader
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.deflate as deflate
+import runtime.files as files
+import runtime.host as host
+
+pub func pack(at: Int) -> Int
+uses io:
+    if flags.parse(at, "project o: out:") != 0:
+        return 2
+    if flags.size() > 1 || flags.has("o") && flags.has("out"):
+        return output.invalid("expected one Capsule.t4 file and at most one output path")
+    var file = flags.at(0)
+    if file == 0:
+        file = paths.capsule(str.literal("."))
+    let path = paths.absolute(file)
+    let id = cap.load(path)
+    var out = flags.path("o")
+    if out == 0:
+        out = flags.path("out")
+    if out == 0:
+        let name = cap.value(id, cap.NAME)
+        if paths.leaf(name) != name:
+            return host.fail("invalid package name")
+        out = str.join(name, ".tdx", 0)
+    let full = paths.absolute(out)
+    if paths.kind(full) != 0:
+        return host.fail("package destination already exists")
+    var dst = wire.allocate(deflate.bound(archive.LIMIT))
+    defer:
+        wire.close(dst)
+    let length = archive.pack(path, full, flags.has("project"), dst)
+    paths.install(full, -1, wire.view(dst, 0, length))
+    return doc.done("Packed: ", out)
+
+func report(path: Int, dir: Int, raw: wire.View) -> Int
+uses io:
+    let id = archive.manifest(str.literal("Capsule.t4"), raw)
+    let target = flags.value("target")
+    if target != 0 && cap.first(id, cap.TARGET) != 0 && cap.find(id, cap.TARGET, target) == 0:
+        return host.fail("package target mismatch")
+    let trust = flags.path("trust")
+    var digest: Int = 0
+    if trust != 0:
+        var d = doc.parse(reader.input(paths.read(trust), 0))
+        defer:
+            data.close(d)
+        let schema = doc.required(d, 0, "schema")
+        if !str.is(schema, "tetra.eco.trust-snapshot.v1"):
+            return host.fail("expected a trust snapshot")
+        digest = doc.field(d, 0, "lock_sha256")
+        if digest != 0:
+            doc.sha256(digest)
+    bin.rewind(0)
+    json.reset()
+    json.object()
+    json.field("schema", "tetra.eco.materialization.v1")
+    json.key("target")
+    json.quoted(str.text(target))
+    doc.property("package_path", path)
+    doc.property("materialized_dir", dir)
+    doc.property("trust_snapshot", trust)
+    doc.property("lock_sha256", digest)
+    json.close()
+    return str.capture(0)
+
+func reserved(dir: Int, name: borrow String) -> Bool
+uses io:
+    return archive.find(str.literal(name)) >= 0 || paths.kind(paths.child(dir, name)) != 0
+
+pub func unpack(at: Int, materialize: Bool) -> Int
+uses io:
+    if materialize:
+        if flags.parse(at, "C: dir: target: trust: metadata-format:") != 0:
+            return 2
+    else if flags.parse(at, "C: dir:") != 0:
+        return 2
+    if flags.size() != 1 || flags.has("C") && flags.has("dir"):
+        return output.invalid("expected a package and optional output directory")
+    let format = doc.format("metadata-format")
+    var dir = flags.path("C")
+    if dir == 0:
+        dir = paths.clean(str.text(flags.option("dir", ".")))
+    let path = paths.clean(str.text(flags.at(0)))
+    var src = wire.allocate(deflate.bound(archive.LIMIT) + 1)
+    var dst = wire.allocate(archive.LIMIT)
+    defer:
+        wire.close(src)
+        wire.close(dst)
+    let size = files.read(-100, str.text(path), src)
+    if size < 0:
+        return host.fail("cannot read package")
+    let raw = archive.decode(wire.view(src, 0, size), dst)
+    var meta: Int = 0
+    if materialize:
+        if reserved(dir, "tetra.materialization.json") ||
+           reserved(dir, "tetra.materialization.toon"):
+            return host.fail("reserved materialization output path")
+        meta = report(path, dir, raw)
+    archive.extract(dir, raw)
+    if materialize:
+        doc.write(paths.child(dir, "tetra.materialization.json"), meta, format)
+        return doc.done("Materialized: ", dir)
+    return doc.done("Unpacked: ", dir)

@@ -1,0 +1,76 @@
+// Send one 4x4 dirty tile through the real browser bridge. Keep the test
+// independent of framework scheduling so a missing present is observable.
+module testdata.selfhost.dev_present
+
+func put(bytes: inout []u8, index: Int, value: Int) -> void
+uses mem:
+    let i = index * 4
+    bytes[i] = value as u8
+    bytes[i + 1] = (value >> 8) as u8
+    bytes[i + 2] = (value >> 16) as u8
+    bytes[i + 3] = (value >> 24) as u8
+
+func show(version: Int) -> Int
+uses alloc, mem, surface:
+    var spec = core.make_i32(8)
+    spec[0] = 2
+    spec[1] = 256
+    spec[2] = 256
+    spec[3] = 64
+    var out = core.make_i32(1)
+    if core.surface_host_v2_window_create(spec, out) != 0:
+        return 1
+    if version <= 0:
+        return 0 - version
+    let handle = out[0]
+    var lease = core.make_i32(6)
+    if core.surface_host_v2_acquire_frame(handle, 64, lease) != 0:
+        return 2
+    var p = core.make_u8(456)
+    put(p, 0, 843600724)
+    put(p, 1, 2)
+    put(p, 2, 256)
+    put(p, 3, 456)
+    put(p, 5, handle)
+    put(p, 6, version)
+    put(p, 7, 256)
+    put(p, 8, 256)
+    put(p, 9, 64)
+    put(p, 10, version)
+    put(p, 11, 5)
+    put(p, 13, 256)
+    put(p, 14, 76)
+    put(p, 15, 336)
+    put(p, 16, 40)
+    put(p, 17, 376)
+    put(p, 18, 32)
+    put(p, 19, 408)
+    put(p, 20, 48)
+    put(p, 21, 456)
+    // Empty display list; the allocated RGBA frame itself is presented.
+    put(p, 64, 843859028)
+    put(p, 65, 2)
+    put(p, 66, version)
+    put(p, 67, 11)
+    put(p, 68, 2)
+    put(p, 70, 1145850956)
+    put(p, 71, version)
+    put(p, 72, 11)
+    put(p, 81, 1145850956)
+    put(p, 84, 844256084)
+    put(p, 85, 2)
+    put(p, 86, version)
+    put(p, 88, 11)
+    put(p, 90, 15)
+    put(p, 94, 843924564)
+    put(p, 95, 2)
+    put(p, 96, version)
+    put(p, 97, 1)
+    put(p, 98, 64)
+    put(p, 102, 844383565)
+    put(p, 103, 2)
+    put(p, 104, version)
+    put(p, 105, 1)
+    put(p, 106, 1000)
+    put(p, 107, 9000)
+    return core.surface_host_v2_present_damage(handle, p)

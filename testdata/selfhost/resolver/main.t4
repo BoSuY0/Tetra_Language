@@ -1,0 +1,8 @@
+module main
+
+import lib.core.net.resolver as dns
+
+func main() -> Int
+uses io, link:
+    var addresses = dns.resolve("api.example.com", 443, false)
+    return dns.close(addresses)

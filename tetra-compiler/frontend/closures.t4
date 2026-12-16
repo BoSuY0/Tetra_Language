@@ -1,0 +1,568 @@
+// Queue literal bodies like ordinary functions. The code pointer and each
+// captured value occupy one private record, copied on escape. A direct-only
+// local closure can borrow scalar slots from its enclosing frame.
+module frontend.closures
+
+import frontend.catalog as catalog
+import frontend.contextual as contextual
+import frontend.lexer as lex
+import frontend.quoted as quoted
+import ir.code as ir
+import ir.members as members
+import ir.outcome as outcome
+import runtime.column as column
+import runtime.host as host
+import sema.environments as policy
+import sema.generic as gen
+import sema.loans as loans
+import sema.places as places
+import sema.resources as leases
+import sema.sensitive as sensitive
+import sema.symbols as sym
+import sema.views as views
+
+var environments: [65536]u16
+var capture_end: [65536]u16
+var first_load: ptr
+var initializer: Int
+var binding: Int
+var declared: Int
+var direct: Int
+var snapshots: Bool
+
+func pending() -> Bool:
+    let nil: ptr = 0
+    return first_load != nil
+
+pub func captured(id: Int) -> Bool:
+    return environments[id] != 0
+
+// The logical signature includes each capture once, but not the function
+// pointer or any private release trailer in its physical environment.
+pub func capture_count(id: Int) -> Int:
+    if capture_end[id] == 0:
+        return 0
+    return capture_end[id] as Int - 1
+
+pub func environment(id: Int) -> Int:
+    let record = environments[id] as Int
+    if record != 0 || capture_end[id] == 0:
+        return record
+    // Literal folding may already have detached the physical environment.
+    var i = id + 1
+    while i <= sym.count():
+        if sym.kind(i) == 6 && sym.token(i) == sym.token(id):
+            return i
+        i += 1
+    return 0
+
+// After every captured word has become a literal, the function is a
+// plain code address. Its physical ABI no longer has a hidden argument.
+pub func rematerialized(id: Int) -> Int:
+    environments[id] = 0u16
+    return id
+
+// Escaping closures retain scalar snapshots. Only direct closures have
+// authority to write through to the original slot in the enclosing frame.
+pub func readonly(id: Int, t: Int) -> Int
+uses io:
+    let record = environments[sym.current()] as Int
+    if record != 0 && id > 65536:
+        let field = sym.field_index(record, t)
+        if field > 0 && sym.argname(record, field) == sym.token(id):
+            return lex.lifetime(t, "mutable capture requires a direct local typed closure")
+    return lex.error(t, "assignment to read-only binding")
+
+pub func local(t: Int, start: Int, ty: Int, mutable: Bool) -> Int:
+    initializer = start
+    binding = t
+    declared = ty
+    direct = 0
+    if mutable:
+        binding = 0
+    return start
+
+pub func finish(id: Int) -> Int:
+    if direct != 0:
+        sym.restrict(id)
+        if direct == 2:
+            views.capture(id)
+    initializer = 0
+    direct = 0
+    return id
+
+func signature(id: Int, t: Int, indent: Int) -> Int
+uses io:
+    lex.need("(")
+    if !lex.accept(")"):
+        while true:
+            let name = lex.ident()
+            if sym.field_index(id, name) >= 0:
+                return lex.error(name, "duplicate closure parameter")
+            lex.need(":")
+            let mode = catalog.parameter_mode()
+            if mode == sym.MOVE:
+                return lex.ownership(name, "move requires a bare function type parameter")
+            let ty = catalog.type_id()
+            if ty == 0 || !safe_type(ty, 0) && ty != 19:
+                return lex.error(name, "invalid closure parameter")
+            sym.pass(id, sym.parameter(id, name, ty), mode)
+            if lex.accept(")"):
+                break
+            lex.need(",")
+    if !lex.result_marker():
+        return lex.syntax(lex.at(), "expected closure result type")
+    if lex.accept("borrow"):
+        sym.borrow_result(id)
+    var result = catalog.type_id()
+    if lex.accept("throws"):
+        result = outcome.declare(t, result, catalog.type_id())
+    let mask = catalog.effects(id)
+    let budget = sensitive.clauses(id, result, mask)
+    let inline0 = lex.accept("=")
+    let braces = !inline0 && lex.open_block()
+    let first = lex.at()
+    if lex.kind(first) == 0 || !inline0 && !lex.inside(braces, indent):
+        return lex.error(t, "missing closure body")
+    sym.policy(id, indent, budget)
+    sym.signature(id, result, mask, first)
+    return sensitive.exported(id)
+
+func safe_type(ty: Int, depth: Int) -> Bool:
+    if sym.affine_editor(ty):
+        return false
+    if depth > 32 || sensitive.contains(ty, 0) != 0:
+        return false
+    if sym.record(ty):
+        var i: Int = 0
+        while i < sym.size(ty - 32):
+            if !safe_type(sym.argtype(ty - 32, i), depth + 1):
+                return false
+            i += 1
+        return true
+    if sym.slice(ty):
+        return safe_type(sym.item(ty), depth + 1)
+    return sym.scalar(ty) || sym.callable(ty)
+
+func end_of_body(id: Int) -> Int
+uses io:
+    let start = sym.body(id)
+    let inline0 = lex.eq(start - 1, "=")
+    let braces = lex.eq(start - 1, "{")
+    var depth: Int = 0
+    var t = start
+    while lex.kind(t) != 0:
+        if depth == 0:
+            if braces && lex.eq(t, "}"):
+                break
+            if !braces && lex.col(t) <= sym.margin(id) && lex.line(t) != lex.line(start):
+                break
+            if inline0 && (lex.eq(t, ",") || lex.eq(t, ")") || lex.eq(t, "]") || lex.eq(t, "}")):
+                break
+            if inline0 && lex.line(t) != lex.line(start):
+                break
+        if lex.eq(t, "(") || lex.eq(t, "[") || lex.eq(t, "{"):
+            depth += 1
+        if lex.eq(t, ")") || lex.eq(t, "]") || lex.eq(t, "}"):
+            depth -= 1
+        t += 1
+    if t == start || depth != 0 || braces && !lex.eq(t, "}"):
+        return lex.error(start, "invalid closure body")
+    return t
+
+// A local callable only used as the callee cannot cross the enclosing
+// scope. Enforce the same condition on every subsequent semantic read.
+func immediate(t: Int, end: Int) -> Bool:
+    if t != initializer || binding == 0:
+        return false
+    var i = end
+    while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
+        if lex.name(i) == lex.name(binding) && !lex.eq(i + 1, "("):
+            if !lex.eq(i - 2, "drop") || !lex.eq(i - 1, "(") || !lex.eq(i + 1, ")"):
+                return false
+        i += 1
+    return true
+
+// A local that moves out by name needs a cleanup on the other exits.
+// Do not assign unique ownership to an alias or a projected result.
+func returned(t: Int, stop: Int) -> Bool:
+    if initializer != t || binding == 0 || !sym.callable(sym.typ(sym.current())):
+        return false
+    var i = stop
+    var seen = false
+    while lex.kind(i) != 0 && lex.col(i) > sym.margin(sym.current()):
+        if lex.name(i) == lex.name(binding) && !lex.eq(i + 1, "("):
+            if !lex.eq(i - 1, "return") || lex.line(i) == lex.line(i + 1):
+                return false
+            seen = true
+        i += 1
+    return seen
+
+func capture(record: Int, token: Int, stack: Bool, snapshot: Bool) -> Int
+uses io:
+    let outer = sym.lookup(sym.owner(sym.current()), token)
+    let ty = sym.typ(outer)
+    leases.capture(outer, token)
+    if sensitive.borrowed(outer) || !safe_type(ty, 0) || gen.destructor(ty) != 0:
+        return lex.lifetime(token,
+            "cannot capture an island, raw pointer, private value or resource")
+    if sym.direct_only(outer):
+        return lex.lifetime(token, "a borrowed closure cannot escape")
+    let field = sym.parameter(record, sym.token(outer), ty)
+    if sym.view(outer) != 0 || sym.origin(outer) != 0:
+        if !stack || !sym.slice(ty) && ty != 3:
+            return lex.lifetime(token, "borrowed local cannot escape via function capture")
+        sym.pass(record, field, 1)
+        views.borrow_capture(outer)
+        return ir.emit(ir.LOCAL, sym.value(outer), 0)
+    let resource = sym.slice(ty) || views.owns_text(outer) || views.environment(outer) ||
+        sym.record(ty) && sym.carries_view(ty, 0)
+    if resource:
+        if sym.kind(outer) == 5 || sym.aliases_storage(outer):
+            return lex.ownership(token, "capture requires a unique immutable owner")
+        if !members.supported() || members.leaves(ty, 0) <= 0:
+            return lex.ownership(token, "capture has no supported release layout")
+        sym.pass(record, field, 3)
+        ir.emit(ir.LOCAL, sym.value(outer), 0)
+        // Reading a projection in the body transfers the complete binding.
+        return loans.take(outer, sym.token(outer), 3, loans.mark())
+    if sym.kind(outer) == 5:
+        let erased = declared == 19 && initializer == sym.token(record)
+        if erased && !stack:
+            return lex.lifetime(token, "mutable capture cannot escape through ptr")
+        if (snapshot || !stack) && sym.scalar(ty) && !sym.indirect(outer):
+            views.snapshot()
+            return ir.emit(ir.LOCAL, sym.value(outer), 0)
+        if !stack || !sym.scalar(ty):
+            return lex.lifetime(token, "mutable capture requires a direct local typed closure")
+        places.expose(outer, sym.token(outer), sym.depth(), token)
+        sym.pass(record, field, 2)
+        if !pending():
+            first_load = column.reserve(65536)
+        var origin = field
+        if erased:
+            origin = -field
+        if sym.indirect(outer):
+            ir.emit(ir.LOCAL, sym.value(outer), origin)
+            return ir.emit(ir.DEREF, 0, 0)
+        return ir.emit(ir.REF, sym.value(outer), origin)
+    if sym.kind(outer) == 1:
+        if ty == 3:
+            return ir.emit(ir.TEXT, sym.value(outer), 0)
+        return ir.emit(ir.IMM, sym.value(outer), ty)
+    return ir.emit(ir.LOCAL, sym.value(outer), 0)
+
+pub func literal(t: Int, expected: Int) -> Int
+uses io:
+    var line = t
+    while line > 1 && lex.line(line - 1) == lex.line(t):
+        line -= 1
+    let unit = sym.owner(sym.current())
+    var id = sym.fresh(unit, t, 3, false)
+    let generic = lex.eq(lex.at(), "<")
+    if generic:
+        gen.begin(id)
+    signature(id, t, lex.col(line))
+    if generic:
+        gen.finish()
+        if expected != 0:
+            id = gen.contextual(id, expected, t)
+        else if t != initializer || binding == 0 || declared != 19:
+            return lex.lifetime(t, "generic closure needs a function type or let-bound ptr")
+    let result = build(t, id, expected, generic, end_of_body(id))
+    lex.close_block(lex.eq(sym.body(id) - 1, "{"))
+    return result
+
+pub func trailing(t: Int) -> Bool:
+    if !lex.eq(t, "{") || lex.line(t) != lex.line(t - 1) || lex.eq(t + 1, "}"):
+        return false
+    return lex.kind(t + 1) != 1 || !lex.eq(t + 2, ":")
+
+pub func contextual_literal(ty: Int, env: Int) -> Int
+uses io:
+    let t = lex.need("{")
+    if !sym.callable(ty) || sym.kind(ty - 65568) == sym.C_CALLBACK:
+        return lex.error(t, "trailing closure requires a function parameter")
+    let source = ty - 65568
+    if sym.size(source) > 1:
+        return lex.error(t, "trailing closure expects at most one parameter")
+    let id = sym.fresh(sym.owner(sym.current()), t, 3, false)
+    var input: Int = 0
+    if sym.size(source) == 1:
+        let formal = sym.argtype(source, 0)
+        if gen.unbound(formal, env):
+            return lex.error(t, "cannot infer type of 'it' in trailing closure")
+        input = gen.substitute(formal, env)
+        if input <= 0 || !safe_type(input, 0) && input != 19:
+            return lex.error(t, "invalid closure parameter")
+        let it = lex.span(host.append("it"), 2, 1)
+        sym.pass(id, sym.parameter(id, it, input), sym.mode(source, 0))
+    if sym.borrowed_result(source):
+        sym.borrow_result(id)
+    let first = lex.at()
+    sym.signature(id, 0, sym.effect(source), first)
+    let stop = end_of_body(id)
+    let formal_result = sym.typ(source)
+    var output = formal_result
+    if gen.unbound(formal_result, env):
+        output = contextual.result(first, stop, input)
+        if output <= 0 || output == 9:
+            return lex.error(first, "cannot infer the trailing closure return type")
+    else:
+        output = gen.substitute(formal_result, env)
+    sym.signature(id, output, sym.effect(source), first)
+    sensitive.exported(id)
+    let result = build(t, id, source, false, stop)
+    lex.need("}")
+    return result
+
+// Encode only owned leaves. Each trailer entry is (word offset << 1) plus
+// one for a nested callable. The final word counts entries, so erased
+// callbacks with the same signature may have different release layouts.
+func trailer(record: Int, ty: Int, offset: Int) -> Int
+uses io:
+    if sym.record(ty):
+        var i = 0
+        while i < sym.size(ty - 32):
+            let at = offset + sym.offset(ty - 32, i)
+            trailer(record, sym.argtype(ty - 32, i), at)
+            i += 1
+    else if sym.slice(ty) || ty == 3 || sym.callable(ty):
+        var entry = offset * 2
+        if sym.callable(ty):
+            entry += 1
+        sym.parameter(record, 0, 1)
+        ir.emit(ir.IMM, entry, 1)
+    return record
+
+func build(t: Int, id: Int, expected: Int, generic: Bool, stop: Int) -> Int
+uses io:
+    let stack = immediate(t, stop)
+    // An immutable aggregate initializer can hold a callback after
+    // this frame exits. Capture scalar values now, never stack addresses.
+    let snapshot = initializer != 0 && binding != 0 && initializer < t && expected != 0
+    if sym.kind(id) == 7:
+        // This binding names a template. Each direct call selects its own
+        // specialization; the binding never has a callable address.
+        direct = 1
+        ir.emit(ir.IMM, 0, 0)
+    else:
+        ir.emit(ir.FUNCTION, id, 0)
+    let first_capture = ir.pc()
+    let record = captures(id, sym.body(id), stop, 0, generic, stack, snapshot)
+    if record != 0:
+        if !host.numeric():
+            return lex.error(t, "captured environments require a hosted closure ABI")
+        views.closure()
+        environments[id] = record as u16
+        sym.bind(record, first_capture)
+        let fields = sym.size(record)
+        capture_end[id] = fields as u16
+        var field: Int = 1
+        var borrowed = false
+        while field < fields:
+            let mode = sym.mode(record, field)
+            if mode == 3:
+                trailer(record, sym.argtype(record, field), sym.offset(record, field))
+            if mode == 1 || mode == 2:
+                borrowed = true
+            field += 1
+        var copy: Int = 1
+        if fields < sym.size(record):
+            ir.emit(ir.IMM, sym.size(record) - fields, 1)
+            sym.parameter(record, 0, 1)
+            views.owned_environment()
+            copy = 2
+        else if stack:
+            copy = 0
+            direct = 1
+        else if !generic && members.supported() && views.callbacks_only(sym.typ(sym.current())):
+            // A returned snapshot still has an allocation, even with
+            // no owned fields. Reserve its empty trailer until we know
+            // whether a caller needs a shared copy of the environment.
+            ir.emit(ir.IMM, 0, 1)
+            sym.parameter(record, 0, 1)
+            copy = -1
+            if returned(t, stop):
+                views.return_slot()
+                copy = -2
+            snapshots = true
+        if borrowed:
+            direct = 2
+        let words = sym.returned(record + 32)
+        ir.emit(ir.RECORD, sym.reserve(words * 8), record)
+        ir.emit(ir.ENCLOSE, words, copy)
+    lex.seek(stop)
+    return id + 65568
+
+pub func resolve() -> Int
+uses io:
+    if pending():
+        // Literal bodies follow their creators. Resolve nested reads first
+        // so a write through an inner closure preserves every outer loan.
+        var end = ir.pc()
+        var head = end
+        while head > 0:
+            head -= 1
+            if ir.op(head) == ir.ENTER:
+                settle(ir.aux(head), end)
+                end = head
+        first_load = column.release(first_load)
+    if !snapshots:
+        return 0
+    var i = 0
+    var id = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.ENTER:
+            id = ir.aux(i)
+        if ir.op(i) == ir.ENCLOSE && ir.aux(i) == -2:
+            if policy.exclusive(id):
+                ir.detail(i, 2)
+            else:
+                ir.detail(i, 1)
+        if ir.op(i) == ir.RET && views.callbacks_only(sym.typ(id)) && policy.exclusive(id):
+            var value = ir.aux(i) - 1
+            if sym.record(sym.typ(id)):
+                if value < 0:
+                    value = i - 1
+                while value > 0 && ir.op(value) == ir.RECORD:
+                    value -= 1
+            if value > 0 && ir.op(value) == ir.ENCLOSE && ir.aux(value) == -1:
+                ir.detail(value, 2)
+        i += 1
+    i = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.ENCLOSE && ir.aux(i) == -1:
+            ir.detail(i, 1)
+        i += 1
+    snapshots = false
+    return 0
+
+// A declaration in the literal can hide a name in the enclosing function.
+// Only preceding statements in the same block or a parent are visible.
+// Do not acquire (and potentially move) an unrelated outer owner.
+func shadowed(first: Int, use: Int) -> Bool:
+    var i = use
+    var depth = 0
+    var margin = lex.col(use)
+    while i > first:
+        i -= 1
+        if lex.eq(i, "}"):
+            depth += 1
+        else if lex.eq(i, "{") && depth > 0:
+            depth -= 1
+        if depth != 0:
+            continue
+        if lex.line(i) != lex.line(i + 1) && lex.col(i + 1) < margin:
+            margin = lex.col(i + 1)
+        if lex.name(i) != lex.name(use) || i == first:
+            continue
+        if lex.eq(i - 1, "let") || lex.eq(i - 1, "var") || lex.eq(i - 1, "const"):
+            if lex.line(i) < lex.line(use) && lex.col(i - 1) <= margin:
+                return true
+        if lex.eq(i + 1, ":") && (lex.eq(i - 1, "(") || lex.eq(i - 1, ",")):
+            var j = i - 1
+            while j > first && !lex.eq(j, "(") && lex.line(j) == lex.line(i):
+                j -= 1
+            if j > first && lex.eq(j, "(") && lex.eq(j - 1, "fn"):
+                while j > first && lex.line(j - 1) == lex.line(i):
+                    j -= 1
+                if lex.line(i) == lex.line(use) || lex.col(j) < margin:
+                    return true
+    return false
+
+func captures(id: Int, first: Int, stop: Int, initial: Int, generic: Bool,
+       stack: Bool, snapshot: Bool) -> Int
+uses io:
+    var record = initial
+    var i = first
+    while i < stop && lex.kind(i) != 0:
+        if lex.kind(i) == quoted.INTERPOLATION:
+            var fragment = lex.expand(i)
+            while lex.name(fragment) != 0:
+                let next = lex.name(fragment)
+                record = captures(id, fragment + 1, next, record, generic, stack, snapshot)
+                fragment = next
+        else if lex.kind(i) == 1 && !lex.eq(i - 1, ".") && sym.local_name(i):
+            let label = lex.eq(i + 1, ":") && (lex.eq(i - 1, "(") || lex.eq(i - 1, ","))
+            let local_name = lex.eq(i - 1, "let") || lex.eq(i - 1, "var") ||
+                lex.eq(i - 1, "const")
+            if !label && !local_name && sym.field_index(id, i) < 0 &&
+               (record == 0 || sym.field_index(record, i) < 0) && !shadowed(first, i):
+                if generic:
+                    return lex.lifetime(i, "generic closures cannot capture locals")
+                if record == 0:
+                    record = sym.fresh(sym.owner(id), sym.token(id), 6, false)
+                    sym.parameter(record, sym.token(id), 1)
+                capture(record, i, stack, snapshot)
+        i += 1
+    return record
+
+pub func enter(id: Int) -> Int
+uses io:
+    let record = environments[id] as Int
+    if record == 0:
+        return 0
+    let base = 8 + sym.parameter_base(id) * 8
+    if pending():
+        column.write(first_load, id, ir.pc())
+    var i: Int = 1
+    while i < capture_end[id] as Int:
+        let ty = sym.argtype(record, i)
+        let mutable = sym.mode(record, i) == 2
+        let name = sym.argname(record, i)
+        let slot = sym.slot(name, ty, mutable, 0)
+        if mutable:
+            sym.reference_slot(slot)
+        else if sym.mode(record, i) != 0:
+            views.captured_field(slot)
+        ir.emit(ir.LOCAL, base, 0)
+        ir.emit(ir.FIELD, sym.offset(record, i), sym.returned(ty))
+        ir.emit(ir.SAVE, sym.value(slot), 0)
+        i += 1
+    return record
+
+// A read-only use of a mutable scalar observes its value at binding time.
+// Wait for the typed body: an inout argument is a write even without an
+// assignment token. A direct store, loan or forwarded address keeps the
+// original reference. Only the LOCAL; DEREF read pair can discard it.
+func reads(slot: Int, first: Int, end: Int, rewrite: Bool) -> Bool:
+    var pc = first
+    while pc < end:
+        if ir.op(pc) == ir.LOCAL && ir.arg(pc) == slot:
+            if pc + 1 == end || ir.op(pc + 1) != ir.DEREF:
+                return false
+            if rewrite:
+                ir.erase(pc + 1)
+            pc += 1
+        pc += 1
+    return true
+
+func settle(id: Int, end: Int) -> Int
+uses io:
+    let record = environments[id] as Int
+    if record == 0:
+        return 0
+    // Each field has one LOCAL, FIELD, SAVE in enter().
+    let entry = column.read(first_load, id)
+    let body = entry + (capture_end[id] as Int - 1) * 3
+    var pc = sym.value(record)
+    while pc < entry && ir.op(pc) != ir.RECORD:
+        if (ir.op(pc) == ir.REF || ir.op(pc) == ir.LOCAL) && ir.aux(pc) != 0:
+            let origin = ir.aux(pc)
+            var field = origin
+            if origin < 0:
+                field = -origin
+            let slot = ir.arg(entry + 3 * field - 1)
+            ir.detail(pc, 0)
+            if reads(slot, body, end, false):
+                if origin < 0:
+                    return lex.lifetime(sym.argname(record, field),
+                        "mutable capture requires a function-typed snapshot, not ptr")
+                ir.snapshot(pc)
+                sym.pass(record, field, 0)
+                reads(slot, body, end, true)
+            else if ir.op(pc) == ir.LOCAL:
+                ir.erase(pc + 1)
+        pc += 1
+    return record

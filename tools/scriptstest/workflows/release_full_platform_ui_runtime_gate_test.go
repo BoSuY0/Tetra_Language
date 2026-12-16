@@ -25,7 +25,7 @@ func TestReleaseFullPlatformUIRuntimeGateRunsMandatoryEvidence(t *testing.T) {
 	for _, want := range []string{
 		"Usage: bash scripts/release/full_platform/ui-runtime-gate.sh [--report-dir DIR]",
 		"prepare_report_dir",
-		"go build -o ./tetra ./cli/cmd/tetra",
+		"bash scripts/dev/bootstrap.sh",
 		"go test ./compiler/... ./cli/... ./tools/... -count=1",
 		"go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json",
 		"go run ./tools/cmd/repo verify-docs --manifest docs/generated/manifest.json",
@@ -87,6 +87,15 @@ func TestReleaseFullPlatformSmokeScriptsExist(t *testing.T) {
 		}
 		if info.IsDir() || info.Size() == 0 {
 			t.Fatalf("%s must be a non-empty file", rel)
+		}
+		if strings.HasSuffix(rel, ".sh") || strings.HasSuffix(rel, ".ps1") {
+			raw, err := os.ReadFile(filepath.Join(repoRoot(t), filepath.FromSlash(rel)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(raw), "go run ./cli/cmd/tetra") {
+				t.Fatalf("%s must not substitute the Go compiler for a failed CLI", rel)
+			}
 		}
 	}
 }
@@ -481,7 +490,8 @@ func TestReleaseFullPlatformWindowsPowerShellTargetHostHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Windows PowerShell target-host helper: %v", err)
 	}
-	script := string(raw)
+	script := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	script = strings.ReplaceAll(script, " `\n    ", " ")
 	for _, want := range []string{
 		("Usage: pwsh -File scripts/release/full_platform/windows-ui-" +
 			"runtime-smoke.ps1 [-Report FILE] [-ReportDir DIR]"),

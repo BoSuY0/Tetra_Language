@@ -1,0 +1,23 @@
+module ilp32
+
+var calls: i32 = 7
+
+extern "C":
+    func scale(a: i32, b: f64) -> f64 as scale_value
+
+@export("advance_counter")
+func advance(step: i8, mask: u16, base: u64) -> u64:
+    calls += step as i32
+    return base + calls as u64 + mask as u64
+
+@export("weighted_value")
+func weighted(input: f32, factor: f64) -> f64
+uses link:
+    unsafe:
+        return scale(calls, factor) + input as f64
+
+@export("read_next")
+func read_next(p: *const usize) -> usize
+uses mem:
+    unsafe:
+        return p.offset(1isize).read()

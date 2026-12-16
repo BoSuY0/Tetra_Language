@@ -56,21 +56,25 @@ if (![string]::IsNullOrWhiteSpace($reportDirPath)) {
 Push-Location $repoRoot
 try {
   if ([string]::IsNullOrWhiteSpace($ExpectedVersion)) {
-    $ExpectedVersion = (& ./tetra version 2>$null).Trim()
+    if (!(Test-Path -LiteralPath ./tetra.exe -PathType Leaf)) {
+      throw "Pass -ExpectedVersion from the Linux evidence request"
+    }
+    $ExpectedVersion = (& ./tetra.exe version).Trim()
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($ExpectedVersion)) {
-      $ExpectedVersion = (& go run ./cli/cmd/tetra version).Trim()
+      throw "Unable to determine the local compiler version"
     }
   }
   if ([string]::IsNullOrWhiteSpace($ExpectedGitHead)) {
     $ExpectedGitHead = (& git rev-parse HEAD).Trim()
   }
 
-  go run ./tools/cmd/platform-ui-runtime-smoke --target windows-x64 --report $Report
+  go run ./tools/cmd/repo platform-ui-runtime-smoke --target windows-x64 --report $Report
   if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
   }
 
-  go run ./tools/cmd/validate-windows-ui-runtime --report $Report --expected-version $ExpectedVersion --expected-git-head $ExpectedGitHead
+  go run ./tools/cmd/repo validate-windows-ui-runtime --report $Report `
+    --expected-version $ExpectedVersion --expected-git-head $ExpectedGitHead
   if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
   }

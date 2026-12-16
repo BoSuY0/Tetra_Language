@@ -1,0 +1,108 @@
+// Interleave the low halves of two logical slot pairs for 32-bit lanes.
+// A partial pair is duplicated, so no instruction can read past the vector.
+module codegen.x64_lanes
+
+import codegen.abi as abi
+import frontend.lexer as lex
+import ir.code as ir
+import link.image as bin
+import opt.lanes as lanes
+import sema.symbols as sym
+
+func load(base: Int, reg: Int, offset: Int) -> Int:
+    bin.triple(0xf3, 0xf, 0x6f)
+    bin.byte0(0x80 + reg * 8 + base)
+    return bin.word(offset)
+
+func gather(base: Int, offset: Int, n: Int, wide: Bool) -> Int:
+    var i = 0
+    while i < n:
+        var dest = base
+        if i != 0:
+            dest = 3
+        load(base, dest, offset + i * 8)
+        if wide:
+            return 0
+        var upper = dest
+        if n > 2:
+            upper = 2
+            load(base, upper, offset + i * 8 + 16)
+        bin.triple(0xf, 0xc6, 0xc0 + 8 * dest + upper)
+        bin.byte0(0x88)
+        if i > 0:
+            if n == 16:
+                bin.triple(0x62, 0xf3, 0x7d - base * 8)
+                bin.byte0(0x48)
+            else:
+                bin.triple(0xc4, 0xe3, 0x7d - base * 8)
+            bin.triple(0x38, 0xc3 + base * 8, i / 4)
+        i += 4
+    return 0
+
+func calculate(t: Int, lane: Int, n: Int) -> Int:
+    if sym.floating(lane):
+        if lane == sym.F64:
+            bin.byte0(0x66)
+        if lex.eq(t, "+"):
+            return bin.triple(0xf, 0x58, 0xc1)
+        if lex.eq(t, "-"):
+            return bin.triple(0xf, 0x5c, 0xc1)
+        if lex.eq(t, "*"):
+            return bin.triple(0xf, 0x59, 0xc1)
+        return bin.triple(0xf, 0x5e, 0xc1)
+    if lex.eq(t, "*"):
+        if n == 16:
+            bin.triple(0x62, 0xf2, 0x7d)
+            bin.byte0(0x48)
+        else if n == 8:
+            bin.triple(0xc4, 0xe2, 0x7d)
+        else:
+            bin.triple(0x66, 0xf, 0x38)
+        return bin.pair(0x40, 0xc1)
+    var code = 0xfe
+    if lanes.wide(lane):
+        code = 0xd4
+        if lex.eq(t, "-"):
+            code = 0xfb
+    else if lex.eq(t, "-"):
+        code = 0xfa
+    bin.triple(0x66, 0xf, code)
+    return bin.byte0(0xc1)
+
+pub func generate(pc: Int, n: Int) -> Int:
+    let lane = ir.aux(pc + 4)
+    let wide = lanes.wide(lane)
+    let offset = ir.arg(pc + 1) * 8
+    bin.pair(0x59, 0x58)
+    gather(0, offset, n, wide)
+    gather(1, offset, n, wide)
+    calculate(ir.arg(pc + 4), lane, n)
+    var r = 1
+    while r * 4 < n:
+        if n == 16:
+            bin.triple(0x62, 0xf3, 0x7d)
+            bin.byte0(0x48)
+        else:
+            bin.triple(0xc4, 0xe3, 0x7d)
+        bin.triple(0x39, 0xc0 + r, r)
+        r += 1
+    if n >= 8:
+        bin.triple(0xc5, 0xf8, 0x77)
+    var i = 0
+    while i < n:
+        let reg = i / 4
+        if i % 4 != 0:
+            bin.triple(0x66, 0xf, 0x73)
+            if wide:
+                bin.pair(0xd8 + reg, 8)
+            else:
+                bin.pair(0xd8 + reg, 4)
+        bin.byte0(0x66)
+        if wide:
+            bin.byte0(0x48)
+        bin.triple(0xf, 0x7e, 0xc0 + reg * 8)
+        if lane == 1:
+            abi.normalize(1)
+        bin.byte0(0x50)
+        i += 1
+    return 0

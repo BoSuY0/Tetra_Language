@@ -1,0 +1,16 @@
+module invalid_protocol
+
+struct Data:
+    n: Int
+
+protocol Readable:
+    func read(self: Data) -> Int
+
+extension Data:
+    func read(self: Data) -> Bool:
+        return self.n > 0
+
+impl Data: Readable
+
+func main() -> Int:
+    return 0

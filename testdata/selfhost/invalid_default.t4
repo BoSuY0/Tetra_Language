@@ -1,0 +1,7 @@
+module invalid_default
+
+func normalized(value: Int where value >= 0 = -1) -> Int:
+    return value
+
+func main() -> Int:
+    return normalized()

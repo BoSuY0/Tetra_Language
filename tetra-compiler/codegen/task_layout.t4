@@ -1,0 +1,79 @@
+// The source outcome is [status, value, expanded enum]. A task object
+// stores [value, tag, active fields..., status], or [value OR tag, status]
+// when no case has fields. Only active fields may cross a task boundary.
+module codegen.task_layout
+
+import codegen.abi as machine
+import link.image as bin
+import sema.symbols as sym
+import sema.variants as variants
+
+// rdx points to the expanded outcome. The first eight stack words hold the
+// object's rows. Both destinations start cleared, including unused columns.
+func word(column: Int, slot: Int, encode: Bool) -> Int:
+    if encode:
+        machine.mem(0x8b, 0, 2, column * 8)
+        return machine.mem(0x89, 0, 4, slot * 8)
+    machine.mem(0x8b, 0, 4, slot * 8)
+    if column == 1:
+        machine.normalize(1)
+    return machine.mem(0x89, 0, 2, column * 8)
+
+func move(ty: Int, column: Int, slot: Int, encode: Bool, fail: Int) -> Int
+uses io:
+    if !sym.record(ty):
+        word(column, slot, encode)
+        return slot + 1
+    let id = ty - 32
+    let tagged = variants.tagged(ty)
+    var arms = 1
+    var start = slot
+    if tagged:
+        arms = variants.count(id)
+        word(column, slot, encode)
+        bin.byte0(0x3d)
+        bin.word(arms)
+        machine.guard(0x83, fail)
+        start += 1
+    var end = start
+    var tag = 0
+    while tag < arms:
+        var n = sym.size(id)
+        if tagged:
+            n = variants.size(id, tag)
+        var skip = 0
+        if tagged && n > 0:
+            machine.address(0x81, 7, 2, column * 8)
+            bin.word(tag)
+            skip = machine.branch(0x85)
+        var at = start
+        var i = 0
+        while i < n:
+            var field = i
+            if tagged:
+                field = variants.column(id, tag, i + 1)
+            let offset = column + sym.offset(id, field)
+            at = move(sym.argtype(id, field), offset, at, encode, fail)
+            i += 1
+        if skip != 0:
+            machine.bind(skip)
+        if at > end:
+            end = at
+        tag += 1
+    return end
+
+pub func convert(failure: Int, width: Int, encode: Bool, fail: Int) -> Int
+uses io:
+    word(0, width - 1, encode)
+    bin.triple(0x83, 0xf8, 1)
+    machine.guard(0x87, fail)
+    let ok = machine.branch(0x85)
+    var base = 1
+    if width == 2:
+        base = 0
+    move(failure, 2, base, encode, fail)
+    bin.byte0(0xe9)
+    let done = bin.word(0)
+    machine.bind(ok)
+    word(1, 0, encode)
+    return machine.bind(done)

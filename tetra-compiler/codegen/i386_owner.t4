@@ -1,0 +1,217 @@
+// Raw ranges are strict, including on a 32-bit address space. Check the
+// remaining extent before forming an end pointer that might wrap around.
+module codegen.i386_owner
+
+import codegen.i386_heap as heap
+import codegen.i386_ops as ops
+import codegen.i386_regions as pages
+import codegen.i386_storage as arena
+import codegen.owner as owner
+import codegen.storage as storage
+import codegen.x86_atomic as atom
+import ir.allocator as plan
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+
+func lock() -> Int:
+    ops.data(owner.index())
+    bin.pair(0x89, 0xc7)
+    let retry = bin.pos()
+    ops.move(0, 1)
+    bin.triple(0x87, 0x47, 8)
+    bin.pair(0x85, 0xc0)
+    bin.pair(0x74, 4)
+    bin.pair(0xf3, 0x90)
+    return bin.pair(0xeb, retry - bin.pos() - 2)
+
+func unlock() -> Int:
+    bin.triple(0xc7, 0x47, 8)
+    return bin.word(0)
+
+func allocate(offset: Int) -> Int:
+    ops.take(2)
+    ops.local(7, offset)
+    ops.word(7)
+    bin.pair(0x31, 0xc0)
+    ops.move(1, 8)
+    bin.pair(0xf3, 0xab)
+    bin.triple(0xc7, 0x47, -32)
+    bin.word(1)
+    bin.pair(0x8b, 0xa)
+    bin.pair(0x85, 0xc9)
+    let size_bad = ops.branch(0x8e)
+    bin.triple(0x8b, 0x72, 8)
+    bin.triple(0x8d, 0x46, -1)
+    bin.triple(0x83, 0xf8, 15)
+    let align_bad = ops.branch(0x87)
+    bin.pair(0x85, 0xf0)
+    let power_bad = ops.branch(0x85)
+    // The owner travels with the mapping, not with the allocating frame.
+    bin.triple(0x83, 0xc1, 32)
+    pages.map()
+    bin.triple(0x8b, 0x14, 0x24)
+    let error0 = ops.branch(0x83)
+    bin.triple(0x89, 0x42, 8)
+    bin.pair(0xff, 0xa)
+    bin.pair(0x89, 0xc2)
+    bin.triple(0x8d, 0x42, 32)
+    bin.pair(0x89, 2)
+    bin.triple(0x83, 0xe9, 32)
+    bin.triple(0x89, 0x4a, 8)
+    if owner.index() >= 0:
+        lock()
+        bin.pair(0x8b, 7)
+        bin.triple(0x89, 0x42, 16)
+        bin.pair(0x89, 0x17)
+        unlock()
+    let done = ops.jump()
+    ops.bind(error0)
+    bin.triple(0xff, 0x42, 16)
+    bin.triple(0x83, 0xf8, -12)
+    let exhausted = ops.branch(0x84)
+    bin.triple(0xff, 0x42, 16)
+    bin.pair(0xf7, 0xd8)
+    bin.triple(0x89, 0x42, 24)
+    ops.bind(exhausted)
+    ops.bind(done)
+    ops.bind(power_bad)
+    ops.bind(align_bad)
+    return ops.bind(size_bad)
+
+func release(fail: Int) -> Int:
+    ops.take(2)
+    bin.pair(0x85, 0xd2)
+    let cleared = ops.branch(0x84)
+    if owner.index() >= 0:
+        lock()
+        bin.pair(0x89, 0xfe)
+        let retry = bin.pos()
+        bin.pair(0x8b, 6)
+        bin.pair(0x85, 0xc0)
+        ops.guard(0x84, fail)
+        bin.pair(0x39, 0xd0)
+        let found = ops.branch(0x84)
+        bin.triple(0x8d, 0x70, 16)
+        bin.byte0(0xe9)
+        links.relative(retry)
+        ops.bind(found)
+        bin.triple(0x8b, 0x42, 16)
+        bin.pair(0x89, 6)
+        unlock()
+    bin.pair(0x89, 0xd7)
+    bin.triple(0x8b, 0x4a, 8)
+    bin.triple(0x83, 0xc1, 32)
+    bin.pair(0x31, 0xc0)
+    bin.pair(0xf3, 0xaa)
+    bin.pair(0x89, 0xd3)
+    bin.pair(0x89, 0xf9)
+    bin.pair(0x29, 0xd9)
+    pages.unmap(fail)
+    return ops.bind(cleared)
+
+func extent(width: Int, fail: Int) -> Int:
+    bin.pair(0x85, 0xd2)
+    ops.guard(0x84, fail)
+    bin.triple(0x8b, 0x5a, 8)
+    if width < 0:
+        bin.pair(0x29, 0xf3)
+    else:
+        bin.triple(0x83, 0xeb, width)
+    ops.guard(0x82, fail)
+    bin.triple(0x8b, 4, 0x24)
+    bin.pair(0x2b, 2)
+    bin.pair(0x39, 0xd8)
+    return ops.guard(0x87, fail)
+
+func lookup(width: Int, move: Bool, fail: Int) -> Int:
+    if move:
+        ops.pop()
+        bin.pair(0x89, 0xd3)
+        bin.byte0(0x99)
+        bin.pair(0x39, 0xda)
+        ops.guard(0x85, fail)
+        bin.pair(0x89, 0xc6)
+    lock()
+    bin.pair(0x8b, 0x17)
+    let next = bin.pos()
+    bin.pair(0x85, 0xd2)
+    var missing: Int = 0
+    if plan.locate() != 0:
+        missing = ops.branch(0x84)
+    else:
+        ops.guard(0x84, fail)
+    bin.triple(0x8b, 4, 0x24)
+    bin.pair(0x2b, 2)
+    bin.triple(0x3b, 0x42, 8)
+    if move || width < 0:
+        bin.pair(0x76, 5)
+    else:
+        bin.pair(0x72, 5)
+    bin.triple(0x8b, 0x52, 16)
+    bin.pair(0xeb, next - bin.pos() - 2)
+    if move:
+        bin.pair(1, 0xf0)
+        bin.triple(0x3b, 0x42, 8)
+        ops.guard(0x87, fail)
+        bin.triple(1, 0x34, 0x24)
+    else:
+        extent(width, fail)
+    unlock()
+    if missing == 0:
+        return bin.pos()
+    let found = ops.jump()
+    ops.bind(missing)
+    unlock()
+    heap.locate(width, move, fail)
+    return ops.bind(found)
+
+func slice(item: Int, mode: Int, fail: Int) -> Int:
+    if mode == 1:
+        ops.take(2)
+    ops.take(1)
+    let shift = storage.scale(item)
+    bin.pair(0x81, 0xf9)
+    bin.word(2147483647 >> shift)
+    ops.guard(0x87, fail)
+    bin.pair(0x89, 0xce)
+    if shift != 0:
+        bin.triple(0xc1, 0xe6, shift)
+        bin.triple(0xf6, 4, 0x24)
+        bin.byte0((1 << shift) - 1)
+        ops.guard(0x85, fail)
+    if ir.checked_view(mode):
+        lookup(-1, false, fail)
+    else if mode == 1:
+        extent(-1, fail)
+    else:
+        bin.triple(0x03, 0x34, 0x24)
+        ops.guard(0x82, fail)
+    ops.take(6)
+    bin.pair(0x85, 0xf6)
+    ops.guard(0x84, fail)
+    arena.descriptor(ir.view_slot(mode), fail)
+    bin.pair(0x89, 0xf)
+    bin.triple(0x89, 0x77, 8)
+    bin.triple(0x83, 0xc7, 8)
+    return ops.word(7)
+
+pub func generate(tag: Int, a: Int, b: Int, fail: Int) -> Int:
+    if tag == ir.RAW_ALLOC:
+        allocate(a)
+        if b != 0:
+            bin.pair(0x83, 0xbd)
+            bin.word(a)
+            bin.byte0(0)
+            ops.guard(0x85, fail)
+        return bin.pos()
+    if tag == ir.RAW_DROP:
+        return release(fail)
+    if tag == ir.RAW_RANGE:
+        ops.take(2)
+        return extent(a, fail)
+    if tag == ir.RAW_LOOKUP:
+        return lookup(a, b != 0, fail)
+    if tag == ir.RAW_SLICE:
+        return slice(a, b, fail)
+    return atom.generate(a, fail)

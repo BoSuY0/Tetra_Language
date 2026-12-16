@@ -1,0 +1,176 @@
+// Retain the first matching rule per diagnostic code and source line,
+// then sort by column and code. Columns count UTF-8 bytes, not runes.
+module driver.migrate
+
+import driver.flags as flags
+import driver.lines as lines
+import driver.output as output
+import driver.paths as paths
+import driver.sources as sources
+import driver.spelling as str
+import lib.core.wire as wire
+import link.image as bin
+import runtime.files as files
+import runtime.host as host
+
+var needles: [32]Int
+var codes: [32]Int
+var messages: [32]Int
+var labels: [8]Int
+var columns: [8]Int
+var seen: [8]Int
+var rules: Int
+var total: Int
+
+func rule(code: Int, needle: borrow String, detail: borrow String) -> Int
+uses io:
+    rules += 1
+    codes[rules] = code
+    needles[rules] = str.literal(needle)
+    messages[rules] = str.literal(detail)
+    return rules
+
+func catalog() -> Int
+uses io:
+    labels[1] = str.literal("block_v1")
+    rule(1, "import lib.core.block",
+        "replace Block v1 authoring with canonical scene and Morph 2 recipes")
+    rule(1, "LegacyBlock",
+        "replace LegacyBlock with scene.NodeRef")
+    labels[2] = str.literal("morph_v1")
+    rule(2, "morph.Capsule",
+        "replace Morph v1 Capsule with typed Morph 2 TokenTable")
+    rule(2, "morph.capsule_",
+        "replace Morph v1 Capsule helpers with typed Morph 2 tokens")
+    rule(2, "morph.expand_",
+        "replace Morph v1 expansion with morph.recipe_draft")
+    rule(2, "RecipeExpansion",
+        "replace Morph v1 RecipeExpansion with morph.recipe_draft")
+    labels[3] = str.literal("component_tree_v1")
+    rule(3, "ComponentTree",
+        "replace ComponentTree with ResolvedScene")
+    rule(3, "component_tree_",
+        "replace ComponentTree helpers with ResolvedScene")
+    rule(3, "import lib.core.component",
+        "replace ComponentTree with ResolvedScene")
+    labels[4] = str.literal("manual_framebuffer")
+    rule(4, "import lib.core.draw",
+        "replace manual drawing with canonical scene paint records")
+    rule(4, "present_rgba",
+        "remove manual framebuffer presentation and commit a canonical scene")
+    rule(4, "present_bgra",
+        "remove manual framebuffer presentation and commit a canonical scene")
+    rule(4, "drawRect",
+        "replace manual drawing with canonical scene paint records")
+    labels[5] = str.literal("surface_legacy")
+    rule(5, "surface.legacy",
+        "surface.legacy is unavailable to Surface 2 applications")
+    labels[6] = str.literal("widgets_v1")
+    rule(6, "lib.core.widgets",
+        "replace compatibility widgets with Morph 2 recipes")
+    labels[7] = str.literal("template_v1")
+    rule(7, "\"command-palette\"",
+        "replace old template name with minimal, dashboard, settings, or studio")
+    rule(7, "\"editor-shell\"",
+        "replace old template name with studio")
+    rule(7, "\"studio-shell\"",
+        "replace old template name with studio")
+    rule(7, "\"multi-window\"",
+        "replace old template name with studio")
+    rule(7, "\"web-canvas\"",
+        "replace old template name with minimal")
+    return rules
+
+func position(line: wire.View, text: wire.View) -> Int:
+    let n = line.len - text.len
+    let first = wire.view_byte(text, 0)
+    var i: Int = 0
+    while i <= n:
+        if wire.view_byte(line, i) == first:
+            if bin.compare(paths.slice(line, i, i + text.len), text) == 0:
+                return i + 1
+        i += 1
+    return 0
+
+func diagnose(file: Int, line: Int, source: wire.View) -> Int
+uses io:
+    var i: Int = 1
+    while i <= rules:
+        let code = codes[i]
+        if seen[code] == 0:
+            let pos = position(source, str.text(needles[i]))
+            if pos != 0:
+                columns[code] = pos
+                seen[code] = i
+        i += 1
+    while true:
+        var best: Int = 0
+        i = 1
+        while i < 8:
+            if seen[i] != 0 && (best == 0 || columns[i] < columns[best] ||
+               columns[i] == columns[best] && str.compare(labels[i], labels[best]) < 0):
+                best = i
+            i += 1
+        if best == 0:
+            break
+        str.emit(file)
+        bin.byte0(58)
+        bin.number(line)
+        bin.byte0(58)
+        bin.number(columns[best])
+        bin.raw(": surface.migrate.")
+        str.emit(labels[best])
+        bin.raw(": ")
+        str.emit(messages[seen[best]])
+        bin.byte0(10)
+        seen[best] = 0
+        total += 1
+        if bin.pos() >= 32768:
+            bin.send(1)
+            bin.rewind(0)
+    return total
+
+func check(root: Int, name: wire.View) -> Int
+uses io:
+    let fd = files.open(-100, name, 2048)
+    if fd < 0 || files.kind(fd) != 8:
+        return host.fail("surface migration check: cannot open source")
+    let size = host.read_document(fd)
+    let file = paths.relative(root, str.intern(name))
+    let src = host.view(0, size)
+    var i: Int = 0
+    var line: Int = 1
+    while i < size:
+        let end = lines.end(src, i)
+        diagnose(file, line, paths.slice(src, i, end))
+        i = end + 1
+        line += 1
+    return total
+
+pub func run(first: Int) -> Int
+uses io:
+    let result = flags.command(first, "check", "Check PATH for legacy Surface constructs.")
+    if result >= 0:
+        return result
+    if !flags.has("check") || flags.size() > 1:
+        return output.invalid("usage: tetra surface migrate --check [PATH]")
+    var root = str.literal(".")
+    if flags.size() == 1:
+        root = paths.clean(str.text(flags.at(0)))
+    sources.migration()
+    sources.add(str.text(root))
+    if paths.kind(root) == 8:
+        root = paths.parent(root)
+    catalog()
+    let n = sources.finish()
+    var i: Int = 0
+    while i < n:
+        check(root, sources.path(i))
+        i += 1
+    if total == 0:
+        bin.raw("Surface 2 migration check: clean\n")
+        return bin.send(1)
+    bin.number(total)
+    bin.raw(" legacy Surface authoring issue(s) found\n")
+    bin.send(1)
+    return 1

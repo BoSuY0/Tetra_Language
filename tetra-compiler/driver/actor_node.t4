@@ -1,0 +1,235 @@
+// The program receives one authenticated sequenced-packet endpoint at
+// fd 3. The relay owns the TLS session and never retries an ambiguous send.
+module driver.actor_node
+
+import driver.actor_link as link0
+import driver.actor_wire as packet
+import driver.environment as env
+import driver.flags as flags
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.tool as tool
+import runtime.clock as clock
+import runtime.control as control
+import runtime.host as host
+import runtime.process as process
+
+var local: Int
+var remote: Int
+var worker: Int
+var node: Int
+var epoch: Int
+var child: Int
+var flags0: [6]Int
+var result: [1]Int
+
+func now() -> i64
+uses io:
+    return clock.now() / 1000000i64
+
+func close_session() -> Int
+uses io:
+    if worker <= 0:
+        return 0
+    linux.close(remote as i64)
+    remote = -1
+    let status = process.wait(worker, true)
+    worker = 0
+    return status
+
+func dial(name: Int) -> Int
+uses io:
+    remote = link0.open(-1, name)
+    worker = link0.pid()
+    if remote < 0 || !control.poll(remote, 5000):
+        close_session()
+        return 0
+    let id = packet.certified(remote)
+    if id <= 0 || id > 127 || node != 0 && id != node:
+        close_session()
+        return 0
+    node = id
+    packet.hello(node)
+    if !packet.send(remote) || !control.poll(remote, 5000) || packet.read(remote) != 2:
+        close_session()
+        return 0
+    let next = packet.welcome(node)
+    if next <= 0:
+        close_session()
+        return 0
+    if next <= epoch:
+        close_session()
+        return -1
+    epoch = next
+    return node
+
+func executable(name: Int) -> Int
+uses io:
+    let file = str.text(name)
+    var i: Int = 0
+    while i < file.len:
+        if wire.view_byte(file, i) == 47:
+            return name
+        i += 1
+    let path = str.text(env.value("PATH"))
+    i = 0
+    while i < path.len:
+        let start = i
+        while i < path.len && wire.view_byte(path, i) != 58:
+            i += 1
+        if wire.view_byte(path, start) == 47:
+            let dir = str.intern(paths.slice(path, start, i))
+            let full = paths.join(dir, name)
+            let c = str.terminated(full)
+            unsafe:
+                if linux.syscall2(21u64, c.data as u64, 1u64) == 0i64:
+                    return full
+        i += 1
+    return host.fail("actor node: program not found in PATH")
+
+func launch() -> Int
+uses io:
+    local = process.pair(true)
+    let other = process.other()
+    if !packet.send(local):
+        return host.fail("actor node: cannot deliver registration")
+    child = process.fork()
+    if child == 0:
+        link0.restore()
+        process.redirect(process.copy(other), 3)
+        tool.reset()
+        tool.option("", str.text(executable(flags.at(0))))
+        var i: Int = 1
+        while i < flags.size():
+            tool.option("", str.text(flags.at(i)))
+            i += 1
+        return tool.exec(false)
+    linux.close(other as i64)
+    return child
+
+func status() -> Int
+uses io:
+    unsafe:
+        let dst = result.ptr as *mut i32
+        let seen = linux.syscall4(61u64, child as u64, dst as u64, 3u64, 0u64)
+        if seen == 0i64 || seen == -4i64:
+            return -1
+        if seen != child as i64:
+            return host.fail("actor node: cannot wait for program")
+        if result[0] & 255 == 127:
+            // Compiler evidence stops use SIGSTOP. Resume the program.
+            linux.syscall2(62u64, child as u64, 18u64)
+            return -1
+    child = 0
+    if result[0] & 127 != 0:
+        return 1
+    return result[0] >> 8 & 255
+
+func poll() -> Bool
+uses io:
+    flags0[0] = link0.signal_fd()
+    flags0[1] = 1
+    flags0[2] = local
+    flags0[3] = 1
+    flags0[4] = remote
+    flags0[5] = 1
+    unsafe:
+        let set = flags0.ptr as *mut i32
+        let n = linux.syscall3(7u64, set as u64, 3u64, 50u64)
+        return (n >= 0i64 || n == -4i64) && flags0[1] >> 16 == 0
+
+func active() -> Bool
+uses io:
+    if remote < 0 || flags0[5] >> 16 == 0:
+        return true
+    let code = packet.read(remote)
+    if code == -1:
+        return true
+    if code <= 0:
+        close_session()
+        packet.lost(node)
+        return local < 0 || packet.send(local)
+    return packet.target() == node && (local < 0 || packet.send(local))
+
+func outbound() -> Bool
+uses io:
+    if local < 0 || flags0[3] >> 16 == 0:
+        return true
+    let code = packet.read(local)
+    if code == -1:
+        return true
+    if code == 0:
+        linux.close(local as i64)
+        local = -1
+        return true
+    if code < 0 || packet.source() != node || !packet.peer():
+        return false
+    if remote >= 0 && packet.send(remote):
+        return true
+    packet.unavailable(true)
+    if !packet.send(local):
+        return false
+    if remote >= 0:
+        close_session()
+        packet.lost(node)
+        return packet.send(local)
+    return true
+
+func forward(name: Int) -> Int
+uses io:
+    var delay = 100i64
+    var retry = 0i64
+    var deadline = 0i64
+    var exit_code: Int = -1
+    while poll():
+        if exit_code < 0:
+            exit_code = status()
+            if exit_code >= 0:
+                deadline = now() + 2000i64
+        if !outbound():
+            return 1
+        if exit_code >= 0:
+            if local < 0:
+                return exit_code
+            if now() >= deadline:
+                return 1
+            continue
+        if !active():
+            return 1
+        if remote < 0 && local >= 0:
+            if retry == 0i64:
+                retry = now() + delay
+            if now() >= retry:
+                let rc = dial(name)
+                if rc < 0:
+                    return 1
+                if rc > 0:
+                    if !packet.send(local):
+                        return 1
+                    retry = 0i64
+                    delay = 100i64
+                else:
+                    delay *= 2i64
+                    if delay > 5000i64:
+                        delay = 5000i64
+                    retry = now() + delay
+    return 1
+
+pub func run() -> Int
+uses io:
+    let name = flags.value("server-name")
+    if str.text(name).len > 253 || str.text(flags.value("addr")).len > 261 || dial(name) <= 0:
+        return host.fail("actor node: broker registration failed")
+    launch()
+    let code = forward(name)
+    if child > 0:
+        linux.syscall2(62u64, child as u64, 9u64)
+        process.wait(child, true)
+    if local >= 0:
+        linux.close(local as i64)
+    let result0 = close_session()
+    if result0 != 0 && code == 0:
+        return 1
+    return code

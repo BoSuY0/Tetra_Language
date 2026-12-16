@@ -1,0 +1,363 @@
+// i386 uses a pair of dwords for every logical slot. EDX:EAX holds a result,
+// ECX:EBX holds a second operand. Tetra arguments are pushed left to right.
+module codegen.i386_ops
+
+import codegen.x86_test as compare
+import frontend.lexer as lex
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import opt.layout as layout
+import runtime.host as host
+import sema.symbols as sym
+
+pub func push() -> Int:
+    return bin.pair(0x52, 0x50)
+
+pub func pop() -> Int:
+    return bin.pair(0x58, 0x5a)
+
+pub func immediate(n: Int) -> Int:
+    if n >= -128 && n < 128:
+        return bin.pair(0x6a, n)
+    bin.byte0(0x68)
+    return bin.word(n)
+
+pub func adjust(size: Int) -> Int:
+    if size == 0:
+        return 0
+    if size >= -128 && size <= 127:
+        return bin.triple(0x83, 0xc4, size)
+    bin.pair(0x81, 0xc4)
+    return bin.word(size)
+
+pub func take(reg: Int) -> Int:
+    bin.byte0(0x58 + reg)
+    return adjust(4)
+
+pub func word(reg: Int) -> Int:
+    return bin.triple(0x6a, 0, 0x50 + reg)
+
+pub func branch(cc: Int) -> Int:
+    bin.pair(0xf, cc)
+    return bin.word(0)
+
+pub func guard(cc: Int, trap: Int) -> Int:
+    bin.pair(0xf, cc)
+    return links.relative(trap)
+
+pub func zero() -> Int:
+    immediate(0)
+    return immediate(0)
+
+pub func move(reg: Int, n: Int) -> Int:
+    bin.byte0(0xb8 + reg)
+    return bin.word(n)
+
+pub func copy(words: Int) -> Int:
+    move(1, words * 2)
+    return bin.pair(0xf3, 0xa5)
+
+pub func call(id: Int) -> Int:
+    bin.byte0(0xe8)
+    return links.fix(sym.value(id))
+
+pub func jump() -> Int:
+    bin.byte0(0xe9)
+    return bin.word(0)
+
+pub func bind(at: Int) -> Int:
+    return bin.patch(at, bin.pos() - at - 4)
+
+pub func slot(offset: Int) -> Int:
+    // The i386 return address and saved EBP each consume four bytes.
+    if offset > 0:
+        return offset - 8
+    return offset
+
+pub func local(reg: Int, offset: Int) -> Int:
+    bin.pair(0x8d, 0x85 + reg * 8)
+    return bin.word(slot(offset))
+
+pub func anchor() -> Int:
+    bin.byte0(0xe8)
+    bin.word(0)
+    let base = bin.pos()
+    bin.pair(0x58, 5)
+    return base
+
+pub func data(offset: Int) -> Int:
+    if host.object():
+        // Tetra objects expose the i386 absolute-data relocation to other linkers.
+        bin.byte0(0xb8)
+        return links.data(offset)
+    // With no EIP-relative addressing mode, use a local call/pop pair.
+    anchor()
+    return links.data(offset)
+
+pub func constant(start: Int) -> Int:
+    let base = anchor()
+    return bin.word(start - base)
+
+pub func function(id: Int) -> Int:
+    anchor()
+    links.fix(sym.value(id))
+    return bin.triple(0x83, 0xc0, 6)
+
+pub func narrow(ty: Int) -> Int:
+    // A remote actor's upper word carries the node and the epoch even on ILP32.
+    if ty == 5 || ty == 8 || ty == sym.F64 || ty == sym.ACTOR || sym.callable(ty):
+        return push()
+    if ty == sym.I8:
+        bin.triple(0xf, 0xbe, 0xc0)
+    if ty == 15:
+        bin.triple(0xf, 0xbf, 0xc0)
+    if ty == 1 || ty == sym.I8 || ty == 15:
+        return bin.triple(0x99, 0x52, 0x50)
+    if ty == 4 || ty == 2:
+        bin.triple(0xf, 0xb6, 0xc0)
+    if ty == 7:
+        bin.triple(0xf, 0xb7, 0xc0)
+    if ty == sym.CHAR:
+        bin.byte0(0x3d)
+        bin.word(1114111)
+        let large = branch(0x87)
+        bin.pair(0x8d, 0x88)
+        bin.word(-55296)
+        bin.pair(0x81, 0xf9)
+        bin.word(2048)
+        bin.pair(0x73, 5)
+        bind(large)
+        move(0, 65533)
+    return word(0)
+
+func compare_pair(cc: Int) -> Int:
+    bin.pair(0x39, 0xca)
+    let high = branch(0x85)
+    bin.pair(0x39, 0xd8)
+    bin.triple(0xf, compare.unsigned(cc), 0xc0)
+    bin.pair(0xeb, 3)
+    bind(high)
+    bin.triple(0xf, cc, 0xc0)
+    return narrow(4)
+
+func negate() -> Int:
+    bin.pair(0xf7, 0xd8)
+    bin.triple(0x83, 0xd2, 0)
+    return bin.pair(0xf7, 0xda)
+
+func multiply() -> Int:
+    // EDX:EAX * ECX:EBX modulo 2^64. Add both cross-products to EDX.
+    bin.triple(0xf, 0xaf, 0xd3)
+    bin.triple(0xf, 0xaf, 0xc8)
+    bin.pair(1, 0xd1)
+    bin.pair(0xf7, 0xe3)
+    return bin.pair(1, 0xca)
+
+func divide(signed: Bool, remainder: Bool, trap: Int) -> Int:
+    bin.pair(0x89, 0xde)
+    bin.pair(0x09, 0xce)
+    bin.pair(0xf, 0x84)
+    links.relative(trap)
+    if signed:
+        bin.byte0(0x52)
+        if !remainder:
+            bin.triple(0x31, 0x0c, 0x24)
+        bin.pair(0x85, 0xd2)
+        bin.pair(0x79, 7)
+        negate()
+        bin.pair(0x85, 0xc9)
+        bin.pair(0x79, 7)
+        bin.pair(0xf7, 0xdb)
+        bin.triple(0x83, 0xd1, 0)
+        bin.pair(0xf7, 0xd9)
+    // Shift one dividend bit into EDI:ESI per iteration. The quotient
+    // replaces the low end of the original pair as its bits become free.
+    bin.pair(0x31, 0xf6)
+    bin.pair(0x31, 0xff)
+    immediate(64)
+    let again = bin.pos()
+    bin.pair(0xd1, 0xe0)
+    bin.pair(0xd1, 0xd2)
+    bin.pair(0xd1, 0xd6)
+    bin.pair(0xd1, 0xd7)
+    bin.pair(0x39, 0xcf)
+    let below = branch(0x82)
+    let above = branch(0x87)
+    bin.pair(0x39, 0xde)
+    let small = branch(0x82)
+    bind(above)
+    bin.pair(0x29, 0xde)
+    bin.pair(0x19, 0xcf)
+    bin.byte0(0x40)
+    bind(small)
+    bind(below)
+    bin.triple(0xff, 0xc, 0x24)
+    bin.pair(0xf, 0x85)
+    links.relative(again)
+    adjust(4)
+    if remainder:
+        bin.pair(0x89, 0xf0)
+        bin.pair(0x89, 0xfa)
+    if signed:
+        bin.triple(0x59, 0x85, 0xc9)
+        bin.pair(0x79, 7)
+        negate()
+    return bin.pos()
+
+func shift(left: Bool, arithmetic: Bool) -> Int:
+    bin.pair(0x89, 0xd9)
+    bin.triple(0xf6, 0xc1, 32)
+    let low = branch(0x84)
+    if left:
+        bin.pair(0x89, 0xc2)
+        bin.pair(0x31, 0xc0)
+    else:
+        bin.pair(0x89, 0xd0)
+        if arithmetic:
+            bin.byte0(0x99)
+        else:
+            bin.pair(0x31, 0xd2)
+    bind(low)
+    if left:
+        bin.triple(0xf, 0xa5, 0xc2)
+        return bin.pair(0xd3, 0xe0)
+    bin.triple(0xf, 0xad, 0xd0)
+    if arithmetic:
+        return bin.pair(0xd3, 0xfa)
+    return bin.pair(0xd3, 0xea)
+
+func binary(t: Int, ty: Int, trap: Int) -> Int
+uses io:
+    bin.pair(0x5b, 0x59)
+    pop()
+    var cc = compare.condition(t)
+    if cc != 0:
+        if ty == 8:
+            cc = compare.unsigned(cc)
+        return compare_pair(cc)
+    if lex.eq(t, "+") || lex.eq(t, "+="):
+        bin.pair(1, 0xd8)
+        bin.pair(0x11, 0xca)
+    else if lex.eq(t, "-") || lex.eq(t, "-="):
+        bin.pair(0x29, 0xd8)
+        bin.pair(0x19, 0xca)
+    else if lex.eq(t, "*") || lex.eq(t, "*="):
+        multiply()
+    else if lex.eq(t, "/") || lex.eq(t, "%"):
+        divide(ty != 8, lex.eq(t, "%"), trap)
+    else if lex.eq(t, "|"):
+        bin.pair(9, 0xd8)
+        bin.pair(9, 0xca)
+    else if lex.eq(t, "&"):
+        bin.pair(0x21, 0xd8)
+        bin.pair(0x21, 0xca)
+    else if lex.eq(t, "^"):
+        bin.pair(0x31, 0xd8)
+        bin.pair(0x31, 0xca)
+    else if lex.eq(t, "<<") || lex.eq(t, ">>"):
+        shift(lex.eq(t, "<<"), ty != 8)
+    else:
+        return lex.error(t, "unrecognized integer operator")
+    return narrow(ty)
+
+func rotate(ty: Int, right: Int) -> Int:
+    take(1)
+    pop()
+    if ty == 5 || ty == 8:
+        bin.triple(0xf6, 0xc1, 32)
+        bin.triple(0x74, 1, 0x92)
+        bin.pair(0x89, 0xc3)
+        if right == 0:
+            bin.triple(0xf, 0xa5, 0xd0)
+            bin.triple(0xf, 0xa5, 0xda)
+        else:
+            bin.triple(0xf, 0xad, 0xd0)
+            bin.triple(0xf, 0xad, 0xda)
+    else:
+        if ty == 7 || ty == 15:
+            bin.byte0(0x66)
+        if ty == 4 || ty == sym.I8:
+            bin.byte0(0xd2)
+        else:
+            bin.byte0(0xd3)
+        bin.byte0(0xc0 + right * 8)
+    return narrow(ty)
+
+// Scan through carry so the baseline target needs neither POPCNT nor LZCNT.
+func count_bits(ty: Int, t: Int) -> Int
+uses io:
+    let width = layout.size(ty) * 8
+    let leading = lex.eq(t, "clz")
+    let population = lex.eq(t, "popcnt")
+    pop()
+    if leading && width <= 32:
+        bin.pair(0x89, 0xc2)
+        bin.triple(0xc1, 0xe2, 32 - width)
+    move(1, width)
+    bin.pair(0x31, 0xdb)
+    let loop = bin.pos()
+    if leading:
+        bin.pair(0xd1, 0xe0)
+        bin.pair(0xd1, 0xd2)
+    else:
+        bin.pair(0xd1, 0xea)
+        bin.pair(0xd1, 0xd8)
+    if population:
+        bin.triple(0x83, 0xd3, 0)
+    else:
+        bin.triple(0x72, 3, 0x43)
+    bin.pair(0xe2, loop - bin.pos() - 2)
+    return word(3)
+
+pub func lower(tag: Int, a: Int, b: Int, trap: Int) -> Int
+uses io:
+    if tag == ir.ROTATE:
+        return rotate(a, b)
+    if tag == ir.COUNT_BITS:
+        return count_bits(a, b)
+    if tag == ir.IMM:
+        if b == 6:
+            immediate(0)
+        else:
+            immediate(a >> 31)
+        return immediate(a)
+    if tag == ir.WIDE:
+        immediate(b)
+        return immediate(a)
+    if tag == ir.BINARY:
+        return binary(a, b, trap)
+    if tag == ir.LESS:
+        bin.pair(0x5b, 0x59)
+        pop()
+        return compare_pair(0x9c)
+    pop()
+    if tag == ir.NEG:
+        negate()
+        return narrow(b)
+    if tag == ir.COMPLEMENT:
+        bin.pair(0xf7, 0xd0)
+        bin.pair(0xf7, 0xd2)
+    else if tag == ir.NOT:
+        bin.triple(0x83, 0xf0, 1)
+        return word(0)
+    else if tag == ir.ALIGN_WORD:
+        bin.triple(0x83, 0xc0, a - 1)
+        bin.triple(0x83, 0xe0, -a)
+        return word(0)
+    else if tag == ir.SWAP:
+        if a == 7:
+            bin.triple(0x66, 0xc1, 0xc8)
+            bin.byte0(8)
+        else:
+            bin.pair(0xf, 0xc8)
+            if a == 8:
+                bin.pair(0xf, 0xca)
+                bin.byte0(0x92)
+    else if tag != ir.CAST:
+        return host.fail("unsupported i386 integer operation")
+    else if a == sym.CHAR && (b == 5 || b == 8):
+        bin.pair(0x85, 0xd2)
+        bin.pair(0x74, 5)
+        move(0, 65533)
+    return narrow(a)

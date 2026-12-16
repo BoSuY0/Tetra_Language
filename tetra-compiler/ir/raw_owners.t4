@@ -1,0 +1,179 @@
+// A live raw owner is a nullable pointer to its private mapping header.
+// Moves clear the source slot. Cleanup always runs, including on a throw.
+module ir.raw_owners
+
+import frontend.lexer as lex
+import ir.cleanup as cleanup
+import ir.code as ir
+import ir.outcome as outcome
+import runtime.host as host
+import sema.loans as loans
+import sema.raw as raw
+import sema.symbols as sym
+
+var returned: [4096]Int
+var parents: [4096]Int
+var temporary: Int
+
+pub func capture(local: Int, slot: Int) -> Int:
+    returned[local - 65536] = sym.token(local)
+    parents[local - 65536] = slot
+    return local
+
+func clear(slot: Int) -> Int
+uses io:
+    ir.emit(ir.IMM, 0, 0)
+    return ir.emit(ir.SAVE, slot, 0)
+
+// The rejected payload borrows the result's cleanup obligation. A retry
+// consumes it, but cannot transfer it to another binding or another frame.
+pub func move(id: Int, t: Int, retry: Bool, mark: Int) -> Int
+uses io:
+    let ty = sym.typ(id)
+    if id <= 65536 || !raw.handle(ty):
+        return lex.ownership(t, "expected a local raw owner")
+    let index = id - 65536
+    let rejected = returned[index] == sym.token(id)
+    if rejected && !retry:
+        return lex.ownership(t, "a rejected owner may only be dropped or retried")
+    loans.take(id, t, 3, mark)
+    ir.emit(ir.LOCAL, sym.value(id), 0)
+    clear(sym.value(id))
+    if rejected:
+        ir.emit(ir.LOCAL, parents[index], 0)
+        ir.emit(ir.IMM, 0, 0)
+        ir.emit(ir.SETFIELD, 1, 0)
+    return ty
+
+pub func discard_result() -> Int
+uses io:
+    ir.emit(ir.FIELD, 1, 0)
+    return ir.emit(ir.RAW_DROP, 0, 0)
+
+pub func watch(slot: Int, ty: Int) -> Int
+uses io:
+    let mark = ir.pc()
+    if raw.pending(ty):
+        ir.emit(ir.LOCAL, slot, 0)
+        discard_result()
+    else if ty == raw.OWNER:
+        ir.emit(ir.LOCAL, slot, 0)
+        ir.emit(ir.RAW_DROP, 0, 0)
+    clear(slot)
+    return cleanup.capture(mark)
+
+pub func manage(id: Int) -> Int
+uses io:
+    let ty = sym.typ(id)
+    if raw.handle(ty) || raw.pending(ty):
+        if sym.asynchronous(sym.current()):
+            return lex.ownership(sym.token(id), "raw handles require a synchronous local scope")
+        watch(sym.value(id), ty)
+    return id
+
+// A stand-alone object has no process-wide byte arena. Thread its private
+// owners through the spare word of the mapping header. The extent index
+// owns the preceding word, so loops and nested calls can coexist safely.
+func temporary_scope() -> Int
+uses io:
+    temporary = sym.reserve(8)
+    clear(temporary)
+    let start = ir.pc()
+    ir.emit(ir.LOCAL, temporary, 0)
+    let done = ir.emit(ir.FALSE, 0, 0)
+    ir.emit(ir.LOCAL, temporary, 0)
+    ir.emit(ir.LOCAL, temporary, 0)
+    ir.emit(ir.FIELD, 3, 0)
+    ir.emit(ir.SAVE, temporary, 0)
+    ir.emit(ir.RAW_DROP, 0, 1)
+    ir.emit(ir.JUMP, start, 0)
+    ir.patch(done, ir.pc())
+    return cleanup.capture(start)
+
+pub func object_bytes(t: Int) -> Int
+uses io:
+    if temporary == 0:
+        return lex.ownership(t, "byte allocation requires a local object scope")
+    ir.emit(ir.IMM, 16, 0)
+    ir.emit(ir.RECORD, sym.reserve(16), raw.layout_type() - 32)
+    ir.emit(ir.RAW_ALLOC, sym.reserve(32), 1)
+    ir.emit(ir.FIELD, 1, 0)
+    let mapping = sym.reserve(8)
+    ir.emit(ir.SAVE, mapping, 0)
+    ir.emit(ir.LOCAL, mapping, 0)
+    ir.emit(ir.LOCAL, temporary, 0)
+    ir.emit(ir.SETFIELD, 3, 0)
+    ir.emit(ir.LOCAL, mapping, 0)
+    ir.emit(ir.SAVE, temporary, 0)
+    ir.emit(ir.LOCAL, mapping, 0)
+    return ir.emit(ir.FIELD, 0, 0)
+
+pub func parameters(id: Int) -> Int
+uses io:
+    temporary = 0
+    if host.object() && !host.windows() && !host.macos() && sym.effect(id) & 2 != 0:
+        temporary_scope()
+    var i: Int = 0
+    while i < sym.size(id):
+        if raw.handle(sym.argtype(id, i)):
+            if sym.asynchronous(id):
+                return lex.ownership(sym.token(id), "raw handle cannot cross an async boundary")
+            if sym.mode(id, i) == 3:
+                manage(65537 + i)
+        i += 1
+    return id
+
+pub func pending() -> Int
+uses io:
+    let slot = sym.reserve(8)
+    ir.emit(ir.SAVE, slot, 0)
+    ir.emit(ir.LOCAL, slot, 0)
+    let start = ir.pc()
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.RAW_DROP, 0, 0)
+    return cleanup.argument(start)
+
+pub func drop(id: Int, t: Int) -> Int
+uses io:
+    let ty = sym.typ(id)
+    if raw.pending(ty):
+        loans.take(id, t, 3, loans.mark())
+        // Keep a valid, empty result for the lexical cleanup.
+        ir.emit(ir.LOCAL, sym.value(id), 0)
+        discard_result()
+        ir.emit(ir.LOCAL, sym.value(id), 0)
+        ir.emit(ir.IMM, 0, 0)
+        ir.emit(ir.SETFIELD, 1, 0)
+    else:
+        move(id, t, true, loans.mark())
+        if ty == raw.OWNER:
+            ir.emit(ir.RAW_DROP, 0, 0)
+        else:
+            ir.emit(ir.POP, 0, 0)
+    ir.emit(ir.IMM, 0, 0)
+    return 0
+
+// Inspect the capability before committing the release. On denial return
+// the exact owner, still indexed and readable, to the local match arm.
+pub func release(id: Int, t: Int) -> Int
+uses io:
+    let ty = raw.free_result()
+    let token = sym.reserve(8)
+    ir.emit(ir.SAVE, token, 0)
+    let owner = sym.reserve(8)
+    move(id, t, true, loans.mark())
+    ir.emit(ir.SAVE, owner, 0)
+    ir.emit(ir.LOCAL, token, 0)
+    let denied = ir.emit(ir.FALSE, 0, 0)
+    ir.emit(ir.LOCAL, owner, 0)
+    ir.emit(ir.RAW_DROP, 0, 0)
+    ir.emit(ir.IMM, 0, 0)
+    ir.emit(ir.IMM, 0, 0)
+    let done = ir.emit(ir.JUMP, 0, 0)
+    ir.patch(denied, ir.pc())
+    ir.emit(ir.IMM, 1, 0)
+    ir.emit(ir.LOCAL, owner, 0)
+    ir.patch(done, ir.pc())
+    outcome.zero(raw.refusal())
+    ir.emit(ir.RECORD, sym.reserve(sym.returned(ty) * 8), ty - 32)
+    return ty

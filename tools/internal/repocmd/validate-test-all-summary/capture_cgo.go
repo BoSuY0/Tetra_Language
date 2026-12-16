@@ -31,7 +31,8 @@ func cgoChildName(child testallplan.Child) (string, string, bool) {
 		return "", "", false
 	}
 	pkg, name := child.ID[:i], child.ID[i+1:]
-	if (pkg != "./compiler" && pkg != "./compiler/tests/memory") || !cgoTestName.MatchString(name) {
+	if (pkg != "./compiler/driver" && pkg != "./compiler/tests/memory") ||
+		!cgoTestName.MatchString(name) {
 		return "", "", false
 	}
 	return "tetra_language/" + strings.TrimPrefix(pkg, "./"), name, true
@@ -43,7 +44,7 @@ func cgoCaptureArgv(f testallplan.ChildFamily) []string {
 		_, name, _ := cgoChildName(child)
 		names = append(names, name)
 	}
-	return []string{"go", "test", "-json", "./compiler", "./compiler/tests/memory",
+	return []string{"go", "test", "-json", "./compiler/driver", "./compiler/tests/memory",
 		"-run", "^(" + strings.Join(names, "|") + ")$", "-count=1", "-timeout=10m"}
 }
 

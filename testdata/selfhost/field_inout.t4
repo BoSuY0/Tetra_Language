@@ -1,0 +1,49 @@
+// The owner is in main. Both calls below temporarily borrow its whole
+// record. Replacing a private field must retire the old allocation once.
+module field_inout
+
+struct Pair:
+    bytes: []u8
+    words: []i32
+
+func replace(row: inout Pair, alternate: Bool) -> Int
+uses alloc, mem:
+    row.words = core.make_i32(131072)
+    if alternate:
+        row.bytes = core.make_u8(524288)
+    else:
+        row.bytes = core.make_u8(1048576)
+    return 0
+
+func forward(row: inout Pair, alternate: Bool) -> Int
+uses alloc, mem:
+    return replace(row, alternate)
+
+// An escaping view prevents a private-field proof for this function, even
+// when another call site happens to supply a private value.
+func install(row: inout Pair) -> Int
+uses alloc, mem:
+    row.bytes = core.make_u8(17)
+    return 0
+
+func shared() -> Int
+uses alloc, mem:
+    var row = Pair(bytes: core.make_u8(524288), words: core.make_i32(1))
+    row.bytes[0] = 42
+    let original = row.bytes
+    let status = install(row)
+    if status != 0 || original[0] != 42 || row.bytes.len != 17:
+        return 2
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    var row = Pair(bytes: core.make_u8(4), words: core.make_i32(2))
+    for i in 0..<96:
+        if forward(row, i % 2 == 0) != 0:
+            return 1
+        row.bytes[0] = 42
+        row.words[0] = 7
+    if row.bytes.len != 1048576 || row.words.len != 131072 || row.bytes[0] != 42:
+        return 3
+    return shared()

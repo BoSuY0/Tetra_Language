@@ -1,0 +1,233 @@
+// Bridge the Tetra evaluation stack and the Linux actor object ABI. The
+// scheduler owns r14/r15. Keep rbp as the caller's anchor when a call parks.
+module codegen.actor_calls
+
+import codegen.abi as machine
+import codegen.actor_payload as payload
+import codegen.actor_tasks as tasks
+import frontend.lexer as lex
+import ir.code as ir
+import ir.descriptor as net
+import link.actor_provider as provider
+import link.image as bin
+import runtime.actor_symbols as api
+import sema.symbols as sym
+
+const ARGS: [6]i32 = [7, 6, 2, 1, 8, 9]
+
+func begin() -> Int:
+    bin.triple(0x55, 0x48, 0x89)
+    bin.byte0(0xe5)
+    bin.triple(0x48, 0x83, 0xe4)
+    return bin.byte0(0xf0)
+
+func move_argument(slot: Int, offset: Int) -> Int:
+    return machine.mem(0x8b, ARGS[slot], 5, offset)
+
+func paired(op: Int) -> Bool:
+    return op == api.SEND || op == api.MESSAGE || op == api.REAP ||
+           op >= api.STATUS && op <= api.MONITOR
+
+func unpack(slot: Int) -> Int:
+    // The source handle is one word. External code expects two u32 slots.
+    if slot == 0:
+        bin.triple(0x48, 0x89, 0xfe)
+        bin.triple(0x48, 0xc1, 0xee)
+        return bin.triple(32, 0x89, 0xff)
+    bin.triple(0x48, 0x89, 0xf2)
+    bin.triple(0x48, 0xc1, 0xea)
+    return bin.triple(32, 0x89, 0xf6)
+
+// A string's pointer addresses its first byte. A slice's pointer addresses
+// the data pointer. The preceding word stores the length for both views.
+func expand(text: Bool) -> Int:
+    if text:
+        return machine.mem(0x8b, 6, 7, -8)
+    machine.mem(0x8b, 2, 6, -8)
+    return machine.mem(0x8b, 6, 6, 0)
+
+func arguments(id: Int, op: Int) -> Int:
+    if op == api.EXPORT:
+        // The provider dispatches the resolved entry ID, not a pointer.
+        move_argument(0, 16)
+        return 1
+    let n = sym.size(id)
+    var at = 8 + 8 * n
+    if sym.record(sym.typ(id)):
+        at += 8
+    var i: Int = 0
+    var slot: Int = 0
+    while i < n:
+        move_argument(slot, at)
+        if op >= api.SURFACE:
+            let ty = sym.argtype(id, i)
+            if ty == 3 || sym.slice(ty):
+                expand(ty == 3)
+                slot += 1
+        if i == 0 && paired(op) || i == 1 && op == api.SET_CHILD:
+            unpack(slot)
+            slot += 1
+        if i == 0 && op >= api.JOIN && op <= api.TASK_POLL:
+            // The public ticket exposes the slot in bits 16..30. A negative
+            // ticket represents a failed spawn, before any actor was created.
+            bin.pair(0x89, 0xfe)
+            bin.triple(0xc1, 0xee, 31)
+            bin.triple(0xc1, 0xef, 16)
+            slot += 1
+        at -= 8
+        slot += 1
+        i += 1
+    return slot
+
+func pack() -> Int:
+    bin.pair(0x89, 0xc0)
+    bin.triple(0x48, 0xc1, 0xe2)
+    bin.byte0(32)
+    return bin.triple(0x48, 0x09, 0xd0)
+
+func destination() -> Int:
+    return machine.mem(0x8b, 1, 5, 16)
+
+func field(reg: Int, slot: Int) -> Int:
+    return machine.mem(0x89, reg, 1, slot * 8)
+
+func result(id: Int, op: Int) -> Int:
+    if op == api.SPAWN || op == api.SELF || op == api.SENDER || op == api.REMOTE ||
+       op == api.CHILD:
+        return pack()
+    if op == api.TASK || op == api.GROUP_SPAWN:
+        bin.triple(0xc1, 0xe0, 16)
+        bin.byte0(0xb9)
+        bin.word(-1)
+        bin.pair(0x85, 0xd2)
+        bin.triple(0xf, 0x45, 0xc1)
+    if op == api.MONITOR:
+        return bin.pos()
+    bin.pair(0x48, 0x98)
+    if !sym.record(sym.typ(id)):
+        return bin.pos()
+    destination()
+    bin.triple(0x48, 0x63, 0xd2)
+    if op >= api.RECV_MSG && op <= api.MSG_UNTIL:
+        // Delivery(error, value, tag). Poll and untagged receive carry
+        // their error in edx. The deadline variant with a tag uses r8d.
+        if op == api.RECV_MSG:
+            bin.triple(0x45, 0x31, 0xc0)
+        else if op == api.MSG_UNTIL:
+            bin.triple(0x4d, 0x63, 0xc0)
+        else:
+            bin.triple(0x49, 0x89, 0xd0)
+            bin.pair(0x31, 0xd2)
+        field(8, 0)
+        field(0, 1)
+        field(2, 2)
+    else:
+        // State, StatusCode and RawTaskResult all place the status first.
+        field(2, 0)
+        field(0, 1)
+    return bin.triple(0x48, 0x89, 0xc8)
+
+func event(id: Int) -> Int:
+    let name = sym.token(id)
+    var mode: Int = 0
+    if lex.eq(name, "actor_recv_system_poll"):
+        mode = 1
+    if lex.eq(name, "actor_recv_system_until"):
+        mode = 2
+    bin.byte0(0xbf)
+    bin.word(mode)
+    if mode == 2:
+        move_argument(1, 24)
+    else:
+        bin.pair(0x31, 0xf6)
+    provider.invoke(api.SYSTEM)
+    destination()
+    field(0, 0)
+    // The subject is stored as one complete 64-bit reference at slot 1.
+    // Slot 4 (node epoch) is not part of the source Event representation.
+    var i: Int = 0
+    while i < 7:
+        if i != 4:
+            bin.byte0(0xbf)
+            bin.word(i)
+            provider.invoke(api.SYSTEM_SLOT)
+            if i == 6:
+                bin.pair(0x48, 0x98)
+            destination()
+            if i < 4:
+                field(0, i + 1)
+            else:
+                field(0, i)
+        i += 1
+    return bin.triple(0x48, 0x89, 0xc8)
+
+pub func adapters(fail: Int) -> Int
+uses io:
+    return tasks.adapters(fail)
+
+pub func wrapper(id: Int, pc: Int, fail: Int) -> Int
+uses io:
+    let op = provider.operation(id)
+    if op < 0:
+        if op == -2:
+            machine.mem(0x8b, 0, 4, 16)
+            machine.mem(0x8b, 2, 4, 8)
+            pack()
+        else:
+            machine.mem(0x8b, 0, 4, 8)
+            if op == -3:
+                bin.pair(0x48, 0x98)
+        bin.byte0(0xc3)
+    else if op > 0:
+        begin()
+        if op == api.SYSTEM:
+            event(id)
+        else if op == api.SEND_BEGIN:
+            move_argument(0, 120)
+            unpack(0)
+            payload.send(fail)
+        else if op == api.RECV_BEGIN:
+            payload.receive(fail)
+        else if op == provider.SPAWN_TYPED:
+            tasks.spawn(fail)
+        else if op == provider.JOIN_TYPED:
+            tasks.join(fail)
+        else:
+            arguments(id, op)
+            provider.invoke(op)
+            result(id, op)
+        bin.pair(0xc9, 0xc3)
+    var next = pc + 1
+    while next < ir.pc() && ir.op(next) != ir.ENTER:
+        next += 1
+    return next
+
+pub func direct(tag: Int, request: Int, count: Int) -> Int:
+    begin()
+    var n = count
+    if tag == ir.NOW:
+        n = 1
+        move_argument(0, 8)
+        if request != 0:
+            provider.invoke(api.TIME)
+        else:
+            provider.invoke(api.DEADLINE)
+    else:
+        var slot = 0
+        var i = 0
+        while i < n:
+            move_argument(slot, (n - i) * 8)
+            if i == 0 && request == net.EXISTS:
+                expand(true)
+                slot += 1
+            else if i == 1 && request >= net.WAIT_INTO && request <= net.SEND:
+                expand(false)
+                slot += 1
+            slot += 1
+            i += 1
+        provider.invoke(api.descriptor(request))
+    bin.byte0(0xc9)
+    bin.triple(0x48, 0x83, 0xc4)
+    bin.byte0(n * 8)
+    bin.pair(0x48, 0x98)
+    return bin.byte0(0x50)

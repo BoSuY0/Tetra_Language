@@ -1,0 +1,8 @@
+module invalid_arena
+
+func main() -> Int
+uses alloc, islands, mem:
+    island(16) as memory:
+        let bytes: []u8 = core.island_make_u8(memory, 17)
+        return bytes[0] as Int
+    return 1

@@ -1,0 +1,84 @@
+module driver.soak
+
+import driver.flags as flags
+import driver.measure_spec as spec
+import driver.medians as medians
+import driver.performance_input as input
+import driver.raw_input as saved
+import driver.samples as samples
+import driver.spelling as str
+import driver.spool as spool
+import driver.structured as doc
+import link.image as bin
+import link.json as json
+import link.real_text as real
+import runtime.host as host
+
+func validate(report: borrow saved.Report) -> i64
+uses io:
+    if !str.is(report.work.phase, "soak") || spec.electron(report.work):
+        host.fail("soak validation requires a Surface phase=soak raw report")
+    let first = samples.point(0).time
+    let last = samples.point(samples.size() - 1).time
+    if last - first < 1800000000000i64 || report.run.interval > 1000000i64:
+        host.fail("soak requires 30 minutes at intervals of at most one second")
+    var previous = first
+    var i = 1
+    while i < samples.size():
+        let t = samples.point(i).time
+        if t - previous > report.run.interval * 5000i64:
+            host.fail("soak sample gap exceeds five intervals")
+        previous = t
+        i += 1
+    let warm = medians.rss(first + 300000000000i64, first + 600000000000i64)
+    let final0 = medians.rss(last - 300000000000i64, last)
+    var growth = 0i64
+    if final0 > warm:
+        growth = final0 - warm
+    if growth > 2097152i64:
+        host.fail("soak post-warm RSS growth exceeds 2 MiB")
+    input.start()
+    json.object()
+    json.field("schema", "tetra.surface2.performance.soak.v1")
+    doc.property("raw_report_sha256", report.digest)
+    doc.property("pair_id", report.work.pair)
+    real.field("observed_minutes", (last - first) as f64 / 60000000000.0)
+    json.number("sample_count", samples.size())
+    doc.number("post_warm_median_rss_bytes", warm)
+    doc.number("final_median_rss_bytes", final0)
+    doc.number("post_warm_growth_bytes", growth)
+    json.number("growth_budget_bytes", 2097152)
+    json.boolean("growth_budget_pass", true)
+    json.boolean("promotion_eligible", false)
+    json.key("nonclaims")
+    json.array()
+    json.item()
+    json.string("soak analysis alone does not establish pinned-runner provenance")
+    json.item()
+    json.string("pinned low-tier real Studio run and environment approval remain required")
+    json.close()
+    json.close()
+    return last - first
+
+pub func run(first: Int) -> Int
+uses io:
+    let result = flags.command(first, "report: out:", "Analyze a raw Surface soak report.")
+    if result >= 0:
+        return result
+    if flags.value("report") == 0:
+        return 2
+    let out = input.output()
+    let report = saved.read(flags.path("report"), 0)
+    let duration = validate(report)
+    spool.write(out, -1)
+    bin.rewind(0)
+    var tenths = duration / 6000000000i64
+    let tail = duration % 6000000000i64
+    if tail > 3000000000i64 || tail == 3000000000i64 && tenths % 2i64 == 1i64:
+        tenths += 1i64
+    bin.raw("validated ")
+    doc.digits(tenths / 10i64)
+    bin.byte0(46)
+    bin.byte0(48 + (tenths % 10i64) as Int)
+    bin.raw(" minutes of raw Surface soak samples\n")
+    return bin.send(1)

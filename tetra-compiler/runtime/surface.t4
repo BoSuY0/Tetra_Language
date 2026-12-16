@@ -1,0 +1,136 @@
+// Linux headless Surface v1. Each memfd owns its frame bytes and event cursor.
+// The deterministic input stream is the same public contract as the seed runtime.
+// Native windows use the v2 provider instead of this compatibility API.
+module runtime.surface
+
+var empty: [1]u8
+
+func position(fd: Int) -> i64
+uses io:
+    return core.surface_syscall(8, fd, 0, 1)
+
+func seek(fd: Int, offset: i64) -> i64
+uses io:
+    return core.surface_syscall(8, fd, offset, 0)
+
+pub func surface_open(title: borrow String, width: Int, height: Int) -> Int
+uses io:
+    unsafe:
+        return core.surface_syscall(319, empty.ptr, 1) as Int
+
+pub func surface_close(handle: Int) -> Int
+uses io:
+    return core.surface_syscall(3, handle) as Int
+
+pub func surface_present_rgba(
+    handle: Int, pixels: borrow []u8, width: Int, height: Int, stride: Int
+) -> Int
+uses io, mem:
+    let cursor = position(handle)
+    if cursor < 0i64 || seek(handle, 0i64) != 0i64:
+        return 1
+    unsafe:
+        let n = core.surface_syscall(1, handle, pixels.ptr, pixels.len)
+        if seek(handle, cursor) != cursor || n != pixels.len as i64:
+            return 1
+    return 0
+
+pub func surface_begin_frame(handle: Int) -> Int
+uses io:
+    if position(handle) < 0i64:
+        return 1
+    return 0
+
+pub func surface_request_redraw(handle: Int) -> Int
+uses io:
+    return surface_begin_frame(handle)
+
+pub func surface_now_ms() -> Int
+uses runtime:
+    return core.time_now_ms()
+
+pub func surface_poll_event_kind(handle: Int) -> Int:
+    return 5
+
+pub func surface_poll_event_x(handle: Int) -> Int:
+    return 48
+
+pub func surface_poll_event_y(handle: Int) -> Int:
+    return 96
+
+pub func surface_poll_event_button(handle: Int) -> Int:
+    return 1
+
+pub func surface_poll_event_text_len(handle: Int) -> Int:
+    return 2
+
+pub func surface_poll_event_into(handle: Int, target: []i32) -> Int
+uses io, mem:
+    var out = target
+    if out.len < 9:
+        return 0
+    let cursor = position(handle)
+    if cursor < 0i64 || seek(handle, cursor + 1i64) < 0i64:
+        return 0
+    var i: Int = 0
+    while i < 9:
+        out[i] = 0
+        i += 1
+    out[5] = 400
+    out[6] = 240
+    out[7] = 5
+    if cursor < 5i64:
+        out[7] = cursor as Int
+    if cursor < 2i64:
+        out[5] = 320
+        out[6] = 200
+    if cursor == 0i64:
+        out[0] = surface_poll_event_kind(handle)
+        out[1] = surface_poll_event_x(handle)
+        out[2] = surface_poll_event_y(handle)
+        out[3] = surface_poll_event_button(handle)
+    else if cursor == 1i64:
+        out[0] = 6
+        out[4] = 32
+    else if cursor == 2i64:
+        out[0] = 2
+    else if cursor == 3i64:
+        out[0] = 8
+        out[8] = surface_poll_event_text_len(handle)
+    else if cursor == 4i64:
+        out[0] = 1
+    return 9
+
+pub func surface_poll_event_text_into(handle: Int, target: []u8) -> Int
+uses mem:
+    var out = target
+    if out.len < 2:
+        return 0
+    out[0] = 79u8
+    out[1] = 75u8
+    return 2
+
+pub func surface_clipboard_write_text(handle: Int, src: borrow []u8) -> Int
+uses mem:
+    return src.len
+
+pub func surface_clipboard_read_text_into(handle: Int, target: []u8) -> Int
+uses mem:
+    var out = target
+    if out.len < 3:
+        return 0
+    out[0] = 84u8
+    out[1] = 101u8
+    out[2] = 116u8
+    return 3
+
+pub func surface_poll_composition_into(handle: Int, target: []i32) -> Int
+uses mem:
+    var out = target
+    if out.len < 4:
+        return 0
+    var i: Int = 0
+    while i < 4:
+        out[i] = 1
+        i += 1
+    return 4

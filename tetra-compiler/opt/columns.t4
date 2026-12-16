@@ -1,0 +1,100 @@
+// A private fixed array can split into columns only when every use has an index
+// or reads its length. Exposing an address or a whole-array alias preserves rows.
+module opt.columns
+
+import frontend.lexer as lex
+import ir.code as ir
+import opt.column_widths as widths
+import opt.layout as layout
+import opt.row_updates as updates
+import runtime.host as host
+import sema.symbols as sym
+
+var escaped: [65536]u8
+var indexed: [65536]u8
+var projected: [65536]u8
+var split: [65536]u8
+
+pub func columnar(id: Int) -> Bool:
+    return split[id] != 0
+
+pub func physical(id: Int, field: Int) -> Int:
+    if columnar(id):
+        return widths.physical(id, field)
+    return sym.argtype(sym.element(id) - 32, field)
+
+pub func displacement(id: Int, field: Int) -> Int
+uses io:
+    let offset = layout.offset(sym.element(id) - 32, field)
+    if columnar(id):
+        return widths.displacement(id, field, offset) * sym.size(id)
+    return offset
+
+func place(id: Int) -> Int
+uses io:
+    let element = sym.element(id)
+    let record = element - 32
+    let length = sym.size(id)
+    let stride = layout.size(element)
+    if stride <= 0 || length > 134217728 / stride:
+        return lex.error(sym.token(id), "static data exceeds 128 MiB")
+    var packed: Int = 0
+    var i: Int = 0
+    while i < sym.size(record):
+        let ty = sym.argtype(record, i)
+        if ty != 1 && ty != 2 && ty != 15 && (ty < 4 || ty > 8):
+            return lex.error(sym.argname(record, i), "expected scalar array fields")
+        packed += layout.size(widths.physical(id, i))
+        i += 1
+    let private = !sym.exported(id) && sym.margin(record) == 0 && escaped[id] == 0
+    if host.native_scalars() && host.level_two() && private && length > 1 && indexed[id] != 0:
+        if packed < stride || projected[id] != 0:
+            // Place wider columns first so even odd row counts keep alignment.
+            var n = 8
+            var at = 0
+            while n > 0:
+                for field in 0..<sym.size(record):
+                    if layout.size(widths.physical(id, field)) == n:
+                        widths.place(id, field, at)
+                        at += n
+                n = n / 2
+            split[id] = 1u8
+            return sym.place_rows(id, length * packed)
+    return sym.place_rows(id, length * stride)
+
+pub func plan() -> Int
+uses io:
+    let narrow = host.native_scalars() && !host.ilp32() && host.level_two()
+    if narrow:
+        var k = 1
+        while k <= sym.count():
+            if sym.kind(k) == sym.ROWS:
+                widths.prepare(k)
+            k += 1
+    var pc: Int = 0
+    while pc < ir.pc():
+        let tag = ir.op(pc)
+        if narrow && tag == ir.ROW_BASE:
+            let last = updates.match_update(pc)
+            if last > pc:
+                let array = ir.arg(pc)
+                projected[array] = 1u8
+                indexed[array] = 1u8
+                widths.update(array)
+                pc = last + 1
+                continue
+        if narrow && tag == ir.ROW_STORE:
+            widths.store(pc)
+        if tag == ir.ROW_BASE && ir.aux(pc) == 0:
+            escaped[ir.arg(pc)] = 1u8
+        if tag == ir.PROJECT:
+            projected[ir.arg(pc)] = 1u8
+        if tag == ir.ROW || tag == ir.PROJECT || tag == ir.ROW_STORE:
+            indexed[ir.arg(pc)] = 1u8
+        pc += 1
+    var id: Int = 1
+    while id <= sym.count():
+        if sym.kind(id) == sym.ROWS:
+            place(id)
+        id += 1
+    return 0

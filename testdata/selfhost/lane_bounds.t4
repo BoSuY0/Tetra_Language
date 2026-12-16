@@ -1,0 +1,8 @@
+module lane_bounds
+
+var values: [15]Int
+
+func main() -> Int:
+    for i in 0..<16:
+        values[i] = 5
+    return 0

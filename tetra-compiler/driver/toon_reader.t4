@@ -1,0 +1,208 @@
+// Decode the object, list and table forms used for structured CLI files.
+// Preserve quoted JSON escapes for the shared JSON decoder. Every array
+// declaration is checked against its actual number of rows and columns.
+module driver.toon_reader
+
+import driver.paths as paths
+import driver.spelling as str
+import driver.toon as toon
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.files as files
+import runtime.host as host
+
+var cursor: Int
+var end: Int
+var indent: Int
+var after: Int
+var columns: [128]Int
+
+func next(s: wire.View) -> Int:
+    while after < s.len:
+        let begin = after
+        end = begin
+        while end < s.len && wire.view_byte(s, end) != 10:
+            end += 1
+        after = end + 1
+        if end > begin && wire.view_byte(s, end - 1) == 13:
+            end -= 1
+        cursor = begin
+        while cursor < end && wire.view_byte(s, cursor) == 32:
+            cursor += 1
+        if cursor < end:
+            indent = cursor - begin
+            return indent
+    cursor = s.len
+    end = s.len
+    indent = -1
+    return indent
+
+func peek(s: wire.View) -> Int:
+    if cursor >= end:
+        return -1
+    return wire.view_byte(s, cursor)
+
+func require(s: wire.View, code: Int) -> Int
+uses io:
+    if peek(s) != code:
+        return host.fail("invalid TOON delimiter")
+    cursor += 1
+    return cursor
+
+func finish(s: wire.View) -> Int
+uses io:
+    if cursor != end:
+        return host.fail("unexpected trailing TOON input")
+    return next(s)
+
+func cell(s: wire.View, key: Bool) -> Int
+uses io:
+    let start = cursor
+    if peek(s) == 34:
+        cursor += 1
+        while cursor < end && peek(s) != 34:
+            if peek(s) == 92:
+                cursor += 1
+            cursor += 1
+        require(s, 34)
+        return bin.append(paths.slice(s, start, cursor))
+    while cursor < end:
+        let c = peek(s)
+        if c == 44 || c == 125 || key && (c == 91 || c == 58):
+            break
+        cursor += 1
+    if start == cursor:
+        return host.fail("missing TOON value")
+    let part = paths.slice(s, start, cursor)
+    if !key:
+        if files.equal(part, "true") || files.equal(part, "false") || files.equal(part, "null") ||
+           files.equal(part, "[]") || toon.numeric(part):
+            return bin.append(part)
+        if wire.view_byte(part, 0) == 45 && toon.numeric(files.suffix(part, 1)):
+            return bin.append(part)
+    return json.quoted(part)
+
+func header(s: wire.View) -> Int
+uses io:
+    require(s, 123)
+    var count: Int = 0
+    while true:
+        if count == 128:
+            return host.fail("too many TOON columns")
+        let pos = bin.pos()
+        cell(s, true)
+        columns[count] = str.capture(pos)
+        count += 1
+        if peek(s) == 125:
+            cursor += 1
+            return count
+        require(s, 44)
+    return count
+
+func row(s: wire.View, count: Int) -> Int
+uses io:
+    bin.byte0(123)
+    var i: Int = 0
+    while i < count:
+        if i != 0:
+            require(s, 44)
+            bin.byte0(44)
+        str.emit(columns[i])
+        bin.byte0(58)
+        cell(s, false)
+        i += 1
+    bin.byte0(125)
+    return finish(s)
+
+func array(s: wire.View, margin: Int) -> Int
+uses io:
+    require(s, 91)
+    var n: Int = 0
+    let start = cursor
+    while peek(s) >= 48 && peek(s) <= 57:
+        n = n * 10 + peek(s) - 48
+        if n > 65535:
+            return host.fail("too many TOON entries")
+        cursor += 1
+    if cursor == start:
+        return host.fail("missing TOON count")
+    require(s, 93)
+    var width: Int = 0
+    if peek(s) == 123:
+        width = header(s)
+    require(s, 58)
+    let inline = cursor < end && width == 0
+    if inline:
+        require(s, 32)
+    else:
+        finish(s)
+    bin.byte0(91)
+    var i: Int = 0
+    while i < n:
+        if i > 0:
+            bin.byte0(44)
+        if inline:
+            if i > 0:
+                require(s, 44)
+            cell(s, false)
+        else if indent != margin:
+            return host.fail("TOON array count or indentation mismatch")
+        else if width != 0:
+            row(s, width)
+        else:
+            require(s, 45)
+            if cursor == end:
+                bin.raw("{}")
+                next(s)
+            else:
+                require(s, 32)
+                indent += 2
+                object(s, margin + 2)
+        i += 1
+    if inline:
+        finish(s)
+    return bin.byte0(93)
+
+func object(s: wire.View, margin: Int) -> Int
+uses io:
+    if margin > 128:
+        return host.fail("TOON nesting too deep")
+    bin.byte0(123)
+    var first = true
+    while indent >= margin:
+        if indent != margin:
+            return host.fail("invalid TOON object indentation")
+        if !first:
+            bin.byte0(44)
+        first = false
+        cell(s, true)
+        bin.byte0(58)
+        if peek(s) == 91:
+            array(s, margin + 2)
+        else:
+            require(s, 58)
+            if cursor == end:
+                next(s)
+                object(s, margin + 2)
+            else:
+                require(s, 32)
+                cell(s, false)
+                finish(s)
+    return bin.byte0(125)
+
+pub func input(id: Int, format: Int) -> Int
+uses io:
+    let s = str.text(id)
+    after = 0
+    next(s)
+    let auto = format == 0 || str.is(format, "auto")
+    if str.is(format, "json") || auto && (peek(s) == 123 || peek(s) == 91):
+        return id
+    if !auto && !str.is(format, "toon"):
+        return host.fail("expected auto, json or toon input")
+    if indent != 0:
+        return host.fail("expected a TOON object")
+    let start = bin.pos()
+    object(s, 0)
+    return str.capture(start)

@@ -1,0 +1,109 @@
+// The V1 Surface API lends a frame, event or drawing context only for
+// one turn. Match the actual defining module, never a local type's spelling.
+module sema.turns
+
+import frontend.lexer as lex
+import sema.symbols as sym
+
+pub const WINDOW: Int = 1
+pub const FRAME: Int = 2
+pub const EVENT: Int = 4
+pub const DRAW: Int = 8
+var library: Int
+var drawing: Int
+var provider: Int
+var kinds: [65536]u8
+
+pub func register(id: Int, surface: Bool, draw: Bool, host: Bool) -> Int:
+    if surface:
+        library = id
+    if draw:
+        drawing = id
+    if host:
+        provider = id
+    return id
+
+pub func active() -> Bool:
+    return library != 0 || provider != 0
+
+pub func builtin(id: Int) -> Bool:
+    return provider != 0 && sym.owner(id) == provider
+
+pub func begin(id: Int) -> Bool:
+    return library != 0 && sym.owner(id) == library && lex.eq(sym.token(id), "begin_frame")
+
+pub func direct(ty: Int) -> Int:
+    if library == 0 || !sym.record(ty):
+        return 0
+    let id = ty - 32
+    if sym.kind(id) != 6:
+        return 0
+    if sym.owner(id) == library:
+        if lex.eq(sym.token(id), "Surface"):
+            return WINDOW
+        if lex.eq(sym.token(id), "Frame"):
+            return FRAME
+        if lex.eq(sym.token(id), "Event"):
+            return EVENT
+    if drawing != 0 && sym.owner(id) == drawing && lex.eq(sym.token(id), "DrawContext"):
+        return DRAW
+    return 0
+
+pub func content(ty: Int) -> Int:
+    if library == 0:
+        return 0
+    if sym.slice(ty):
+        return content(sym.item(ty))
+    if sym.rows(ty):
+        return content(sym.element(ty - sym.ROW_TYPE))
+    if !sym.record(ty):
+        return 0
+    let id = ty - 32
+    if kinds[id] != 0:
+        return kinds[id] as Int - 1
+    kinds[id] = 1u8
+    var mask = direct(ty)
+    var i = 0
+    while i < sym.size(id):
+        mask = mask | content(sym.argtype(id, i))
+        i += 1
+    kinds[id] = (mask + 1) as u8
+    return mask
+
+pub func ephemeral(ty: Int) -> Bool:
+    return content(ty) & (FRAME | DRAW | EVENT) != 0
+
+pub func validate(id: Int) -> Int
+uses io:
+    if library == 0:
+        return id
+    let kind = sym.kind(id)
+    if kind == 2 || kind == sym.ROWS:
+        if ephemeral(sym.typ(id)):
+            return lex.lifetime(sym.token(id), "cannot store a Surface turn value in a global")
+    if kind != 6 && kind != 14:
+        return id
+    let context = direct(id + 32) == DRAW
+    var i = 0
+    while i < sym.size(id):
+        let field = sym.argname(id, i)
+        let ty = sym.argtype(id, i)
+        let allowed = context && lex.eq(field, "frame") && direct(ty) == FRAME
+        if !allowed && ephemeral(ty):
+            return lex.lifetime(field, "cannot store a Surface turn value in a record or enum")
+        i += 1
+    return id
+
+pub func escape(t: Int, ty: Int, pixels: Bool, returning: Bool) -> Int
+uses io:
+    if returning && library != 0 && sym.owner(sym.current()) == library:
+        let fn_id = sym.current()
+        if direct(ty) == FRAME && begin(fn_id):
+            return ty
+        if direct(ty) == EVENT && lex.eq(sym.token(fn_id), "poll_event"):
+            return ty
+    if ephemeral(ty):
+        return lex.lifetime(t, "Surface turn values must stay in the active turn")
+    if pixels && sym.carries_view(ty, 0):
+        return lex.lifetime(t, "Surface frame pixels cannot escape the active frame")
+    return ty

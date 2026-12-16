@@ -1,0 +1,192 @@
+// Place Tetra symbols and input ELF sections in the same linker-script order.
+module link.kernel
+
+import frontend.attributes as attrs
+import frontend.lexer as lex
+import ir.code as ir
+import link.elf as elf
+import link.elf_sections as sections
+import link.fixups as links
+import link.image as bin
+import link.product as product
+import link.relocatable as obj
+import link.script as script
+import runtime.host as host
+import sema.symbols as sym
+
+var groups: [65536]Int
+var current: Int
+var cursor: Int
+var data_start: Int
+var reserved_end: Int
+var variables: [65536]Int
+var variable_count: Int
+var uses_at: [65536]Int
+var offsets: [65536]Int
+var pending: Int
+
+pub func start() -> Int
+uses io:
+    obj.load()
+    elf.start_at(script.base() - 4096)
+    elf.header(0)
+    bin.fill_to(4096)
+    var id: Int = 1
+    while id <= sym.count():
+        if sym.kind(id) == 2 || sym.kind(id) == 3 && ir.needed(id):
+            let group = script.group(attrs.section(id))
+            groups[id] = group
+            if script.writable(group) != (sym.kind(id) == 2):
+                return lex.error(sym.token(id), "invalid symbol segment")
+            if sym.kind(id) == 2:
+                variables[variable_count] = id
+                variable_count += 1
+        id += 1
+    return bin.pos()
+
+pub func reference(offset: Int) -> Int
+uses io:
+    if pending >= 65536:
+        return host.fail("too many static address relocations")
+    uses_at[pending] = bin.word(0)
+    offsets[pending] = offset
+    pending += 1
+    return pending
+
+func address(offset: Int) -> Int
+uses io:
+    // Static offsets are assigned in declaration order, before section placement.
+    var low: Int = 0
+    var high = variable_count
+    while low < high:
+        let mid = (low + high) / 2
+        let id = variables[mid]
+        let base = sym.value(id)
+        if offset == base || sym.size(id) > 0 && offset == base + 8:
+            return obj.address(id) + (offset - base)
+        if offset < base:
+            high = mid
+        else:
+            low = mid + 1
+    return host.fail("unresolved static address")
+
+func variable(id: Int) -> Int
+uses io:
+    let count = sym.size(id)
+    if count == 0:
+        bin.word(0)
+        return bin.word(0)
+    var size = count
+    if sym.typ(id) == 11:
+        size *= 4
+    if size > 16777216 - bin.pos() - 16:
+        return lex.error(sym.token(id), "static array exceeds kernel image limit")
+    bin.word(count)
+    bin.word(0)
+    bin.word(elf.address() + 8)
+    bin.word(0)
+    return bin.fill_to(bin.pos() + size)
+
+func step() -> Int
+uses io:
+    let op = script.op(current)
+    let value = script.arg(current)
+    let t = script.location(current)
+    var here = elf.address()
+    if reserved_end != 0:
+        here = reserved_end
+    if op == script.LIMIT:
+        if here >= value:
+            return lex.error(t, "linker assertion failed")
+        return 0
+    if op == script.RESERVE:
+        let size = script.size(current)
+        if !script.writable(current) || data_start == 0 || value < here:
+            return lex.error(t, "invalid or overlapping NOLOAD range")
+        if size <= 0 || value > 2147483647 - size:
+            return lex.error(t, "invalid NOLOAD size")
+        reserved_end = value + size
+        return 0
+    if reserved_end != 0:
+        return lex.error(t, "NOLOAD ranges must follow the image")
+    if op == script.ALIGN:
+        return obj.pad(value)
+    if script.writable(current):
+        if data_start == 0:
+            data_start = bin.pos()
+            if data_start <= 4096 || data_start & 4095 != 0:
+                return lex.error(t, "data must start on a new page")
+    else if data_start != 0:
+        return lex.error(t, "executable section follows writable data")
+    obj.section(current)
+    cursor = 1
+    return 0
+
+pub func next_function() -> Int
+uses io:
+    while current <= script.length():
+        while cursor != 0 && cursor <= sym.count():
+            let id = cursor
+            cursor += 1
+            if groups[id] != current:
+                continue
+            let alignment = attrs.alignment(id)
+            if alignment != 0:
+                obj.pad(alignment)
+            else if sym.kind(id) == 2:
+                obj.pad(8)
+            obj.bind(id)
+            if sym.kind(id) == 3:
+                return id
+            variable(id)
+        current += 1
+        if current <= script.length():
+            step()
+    return 0
+
+func section_headers(base: Int, data: Int, end: Int) -> Int:
+    // GRUB passes a section table in the Multiboot2 information structure.
+    let names = bin.pos()
+    let bss = elf.address()
+    bin.byte0(0)
+    let text_name = sections.section_name(names, ".text")
+    let data_name = sections.section_name(names, ".data")
+    let bss_name = sections.section_name(names, ".bss")
+    let strings = sections.section_name(names, ".shstrtab")
+    let size = bin.pos() - names
+    sections.table(5, 4)
+    sections.section(text_name, 1, 6, base, 4096, data - base)
+    sections.section(data_name, 1, 3, data, data_start, names - data_start)
+    sections.section(bss_name, 8, 3, bss, names, end - bss)
+    return sections.section(strings, 3, 0, 0, names, size)
+
+pub func finish() -> Int
+uses io:
+    links.resolve(0)
+    var i: Int = 0
+    while i < pending:
+        bin.patch(uses_at[i], address(offsets[i]))
+        i += 1
+    let entry = obj.resolve()
+    let base = script.base()
+    let data = base + data_start - 4096
+    if data_start == 0 || entry < base || entry >= data:
+        return host.fail("kernel entry outside executable segment")
+    var end = elf.address()
+    if reserved_end > end:
+        end = reserved_end
+    if host.flat():
+        return product.save_from(4096)
+    bin.patch(24, entry)
+    bin.patch(72, 4096)
+    bin.patch(80, base)
+    bin.patch(88, base)
+    bin.patch(96, data_start - 4096)
+    bin.patch(104, data_start - 4096)
+    bin.patch(128, data_start)
+    bin.patch(136, data)
+    bin.patch(144, data)
+    bin.patch(152, bin.pos() - data_start)
+    bin.patch(160, end - data)
+    section_headers(base, data, end)
+    return product.save()

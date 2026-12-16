@@ -1,0 +1,298 @@
+// Surface ABI v2. Each source argument is evaluated once. A slice is passed as
+// (data, element count), except O: one output word, invalid for an empty slice.
+module ir.surface
+
+import frontend.lexer as lex
+import ir.code as ir
+import runtime.host as host
+import sema.symbols as sym
+
+var functions: [64]Int
+var count: Int
+var dispatcher: Int
+var poller: Int
+
+// The renderer dispatches only the three authenticated lane implementations.
+// Each descriptor repeats the digest of its entry in this registry.
+pub func registry() -> Int
+uses io:
+    let start = host.append("tetra.exec.program-dispatch-registry.v1\nentry_count|3\n")
+    for i in 1..=3:
+        host.append("entry|0000000")
+        if i == 1:
+            host.append("1")
+        else if i == 2:
+            host.append("2")
+        else:
+            host.append("3")
+        host.append("|1|58ec85cdab3a7c347fc25de04c6ccfbaf12eed085e6a15bf0e74e2f2bccab3a2|lanes=4\n")
+    let token = lex.span(start, host.length() - start, 4)
+    ir.emit(ir.TEXT, token, 0)
+    return 3
+
+// Only these two fixed C signatures can cross the browser boundary. Validate
+// the link symbol, not its local alias. The caller still checks unsafe and link.
+pub func web_import(id: Int) -> Int:
+    if !host.wasm() || host.wasi() || sym.kind(id) != 18:
+        return 0
+    var i: Int = 0
+    while i < count:
+        if functions[i] == id:
+            let t = sym.token(id)
+            if lex.prefix(t, "surface_host_v2_"):
+                return 3
+            if lex.prefix(t, "surface_v2_vulkan_"):
+                return 4
+            if !lex.prefix(t, "surface_v2_"):
+                return 6
+            return 5
+        i += 1
+    if sym.typ(id) != 1:
+        return 0
+    let name = sym.body(id)
+    if lex.eq(name, "tetra_surface_web_poll_frame"):
+        if sym.size(id) == 1 && sym.argtype(id, 0) == 1:
+            return 2
+    if lex.eq(name, "tetra_surface_web") && sym.size(id) == 6:
+        if sym.argtype(id, 0) == 28 && sym.argtype(id, 1) == 1 &&
+           sym.argtype(id, 2) == 20 && sym.argtype(id, 3) == 1 &&
+           sym.argtype(id, 4) == 21 && sym.argtype(id, 5) == 1:
+            return 1
+    return 0
+
+pub func packet(t: Int) -> Bool:
+    return lex.eq(t, "surface_exchange") || lex.eq(t, "surface_exchange_text") ||
+        lex.eq(t, "surface_wait_frame")
+
+// i: Int; w/b: borrowed word/byte slice; W/B: mutable word/byte slice.
+pub func signature(t: Int) -> String
+uses io:
+    if lex.eq(t, "surface_exchange"):
+        return "wbB"
+    if lex.eq(t, "surface_exchange_text"):
+        return "wtB"
+    if lex.eq(t, "surface_wait_frame"):
+        return "w"
+    if lex.eq(t, "surface_now_ms"):
+        return ""
+    if lex.eq(t, "surface_open"):
+        return "tii"
+    if lex.eq(t, "surface_close") || lex.eq(t, "surface_begin_frame") ||
+       lex.eq(t, "surface_request_redraw") || lex.eq(t, "surface_poll_event_kind") ||
+       lex.eq(t, "surface_poll_event_x") || lex.eq(t, "surface_poll_event_y") ||
+       lex.eq(t, "surface_poll_event_button") || lex.eq(t, "surface_poll_event_text_len"):
+        return "i"
+    if lex.eq(t, "surface_poll_event_into") || lex.eq(t, "surface_poll_composition_into"):
+        return "iW"
+    if lex.eq(t, "surface_poll_event_text_into") || lex.eq(t, "surface_clipboard_read_text_into"):
+        return "iB"
+    if lex.eq(t, "surface_clipboard_write_text"):
+        return "ib"
+    if lex.eq(t, "surface_present_rgba"):
+        return "ibiii"
+    if lex.eq(t, "surface_v2_text_capabilities"):
+        return ""
+    if lex.eq(t, "surface_host_v2_abi_version") || lex.eq(t, "surface_v2_vulkan_abi_version"):
+        return ""
+    if lex.eq(t, "surface_host_v2_window_create"):
+        return "wO"
+    if lex.eq(t, "surface_host_v2_window_destroy") ||
+       lex.eq(t, "surface_host_v2_release_swapchain"):
+        return "i"
+    if lex.eq(t, "surface_host_v2_wait_events"):
+        return "WOi"
+    if lex.eq(t, "surface_host_v2_acquire_frame") || lex.eq(t, "surface_host_v2_metrics"):
+        return "iiW"
+    if lex.eq(t, "surface_host_v2_frame_mapping") || lex.eq(t, "surface_host_v2_cancel_frame"):
+        return "ii"
+    if lex.eq(t, "surface_host_v2_resource_release") || lex.eq(t, "surface_host_v2_set_cursor"):
+        return "ii"
+    if lex.eq(t, "surface_host_v2_resource_upload"):
+        return "iwbO"
+    if lex.eq(t, "surface_host_v2_present_damage"):
+        return "ib"
+    if lex.eq(t, "surface_host_v2_present_scene"):
+        return "ibw"
+    if lex.eq(t, "surface_host_v2_clipboard"):
+        return "iiBO"
+    if lex.eq(t, "surface_host_v2_settings"):
+        return "iibBO"
+    if lex.eq(t, "surface_host_v2_ime"):
+        return "iiwb"
+    if lex.eq(t, "surface_host_v2_accessibility"):
+        return "iib"
+    if lex.eq(t, "surface_v2_allocation_snapshot") || lex.eq(t, "surface_v2_vulkan_probe"):
+        return "W"
+    if lex.eq(t, "surface_v2_vulkan_device_create") ||
+       lex.eq(t, "surface_v2_vulkan_device_destroy"):
+        return "W"
+    if lex.eq(t, "surface_v2_vulkan_submit_empty") || lex.eq(t, "surface_v2_vulkan_shader_probe"):
+        return "W"
+    if lex.eq(t, "surface_v2_vulkan_compute_probe") || lex.eq(t, "surface_v2_vulkan_stats"):
+        return "WW"
+    if lex.eq(t, "surface_v2_vulkan_fill_bgra") || lex.eq(t, "surface_v2_vulkan_fill_bgra_batch"):
+        return "WwW"
+    if lex.eq(t, "surface_v2_register_font"):
+        return "biiO"
+    if lex.eq(t, "surface_v2_register_font_pack"):
+        return "iO"
+    if lex.eq(t, "surface_v2_release_font"):
+        sym.require(t, 8)
+        return "i"
+    if lex.eq(t, "surface_v2_shape_utf8"):
+        return "ibiWOi"
+    if lex.eq(t, "surface_v2_raster_glyph"):
+        return "iiiBWO"
+    if lex.eq(t, "surface_v2_asset_capabilities"):
+        return ""
+    if lex.eq(t, "surface_v2_asset_sha256"):
+        return "bW"
+    if lex.eq(t, "surface_v2_asset_probe"):
+        return "biiiiiiW"
+    if lex.eq(t, "surface_v2_asset_decode"):
+        return "biiiiiiBWW"
+    lex.error(t, "unknown Surface operation")
+    return ""
+
+pub func argument(k: u8) -> Int:
+    if k == 116u8:
+        return 3
+    if k == 105u8:
+        return 1
+    if k == 98u8 || k == 66u8:
+        return 14
+    return 11
+
+pub func mutable(k: u8) -> Bool:
+    return k >= 65u8 && k <= 90u8
+
+// The packet imports have a fixed C ABI. Browser frame waits alone need
+// the asynchronous poll import. Other packets always pass three spans.
+func packet_entry(t: Int, poll: Bool) -> Int
+uses io:
+    if poll:
+        if poller == 0:
+            poller = sym.fresh(0, t, 18, false)
+            let label = "tetra_surface_web_poll_frame"
+            sym.parameter(poller, t, 1)
+            sym.signature(poller, 1, 2056, lex.span(host.append(label), label.len, 1))
+        return poller
+    if dispatcher == 0:
+        dispatcher = sym.fresh(0, t, 18, false)
+        var name = "tetra_surface_linux"
+        if host.wasm():
+            name = "tetra_surface_web"
+        sym.parameter(dispatcher, t, 28)
+        sym.parameter(dispatcher, t, 1)
+        sym.parameter(dispatcher, t, 20)
+        sym.parameter(dispatcher, t, 1)
+        sym.parameter(dispatcher, t, 21)
+        sym.parameter(dispatcher, t, 1)
+        sym.signature(dispatcher, 1, 2056, lex.span(host.append(name), name.len, 1))
+    return dispatcher
+
+func word(slot: Int, index: Int) -> Int
+uses io:
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.IMM, index, 1)
+    return ir.emit(ir.INDEX, 11, 0)
+
+func guard(wait: Bool, exact: Int, upper: Int) -> Int
+uses io:
+    if wait:
+        ir.emit(ir.IMM, exact, 1)
+        ir.emit(ir.BINARY, lex.span(host.append("=="), 2, 0), 1)
+    else:
+        // Unsigned (value - 1) <= (upper - 1) excludes zero and negatives.
+        ir.emit(ir.IMM, 1, 6)
+        ir.emit(ir.BINARY, lex.span(host.append("-"), 1, 0), 6)
+        ir.emit(ir.IMM, upper - 1, 6)
+        ir.emit(ir.BINARY, lex.span(host.append("<="), 2, 0), 6)
+    return ir.emit(ir.FALSE, 0, 0)
+
+pub func exchange(t: Int, args: borrow String, slot: Int) -> Int
+uses io:
+    if host.target_id() != 1 && (!host.wasm() || host.wasi()):
+        return lex.error(t, "Surface exchange requires Linux x64 or wasm32-web")
+    let wait = args.len == 1
+    let poll = wait && host.wasm()
+    let id = packet_entry(t, poll)
+    ir.emit(ir.LOCAL, slot, 0)
+    ir.emit(ir.LENGTH, 0, 0)
+    let size = guard(wait, 3, 9)
+    word(slot, 0)
+    let op = guard(wait, 4, 6)
+    if poll:
+        word(slot, 1)
+    else:
+        for i in 0..=2:
+            if i < args.len:
+                ir.emit(ir.LOCAL, slot + i * 8, 0)
+                expand(args[i])
+            else:
+                ir.emit(ir.IMM, 0, 19)
+                ir.emit(ir.IMM, 0, 1)
+    ir.emit(ir.FOREIGN, id, sym.size(id))
+    let done = ir.emit(ir.JUMP, 0, 0)
+    ir.patch(size, ir.pc())
+    ir.patch(op, ir.pc())
+    ir.emit(ir.IMM, -1, 1)
+    ir.patch(done, ir.pc())
+    ir.controlled_by(op)
+    ir.controlled_by(size)
+    return 1
+
+pub func expand(k: u8) -> Int
+uses io:
+    let slot = sym.reserve(8)
+    // The provider consumes the length and address before returning. This
+    // does not apply to arbitrary user declarations of foreign functions.
+    var mode = 0
+    if !host.tsir():
+        mode = ir.BORROW_SPAN
+    ir.emit(ir.SAVE, slot, mode)
+    ir.emit(ir.LOCAL, slot, 0)
+    if k == 79u8:
+        ir.emit(ir.LENGTH, 0, 0)
+        let empty = ir.emit(ir.FALSE, 0, 0)
+        ir.emit(ir.LOCAL, slot, 0)
+        ir.emit(ir.DATA, 0, 0)
+        let stop = ir.emit(ir.JUMP, 0, 0)
+        ir.patch(empty, ir.pc())
+        // Zero is a valid offset into WebAssembly memory. Pass an invalid
+        // offset to the bounded JS adapter and a null pointer to C providers.
+        var missing: Int = 0
+        if host.wasm():
+            missing = -1
+        ir.emit(ir.IMM, missing, 19)
+        ir.patch(stop, ir.pc())
+        return ir.controlled_by(empty)
+    if k != 116u8:
+        ir.emit(ir.DATA, 0, 0)
+    ir.emit(ir.LOCAL, slot, 0)
+    return ir.emit(ir.LENGTH, 0, 0)
+
+pub func provider(t: Int, args: borrow String, result: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < count:
+        if lex.same(t, sym.token(functions[i])):
+            return functions[i]
+        i += 1
+    if count == 64:
+        return lex.error(t, "too many Surface operations")
+    let name = host.append("__tetra_")
+    host.generated(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    let symbol = lex.span(name, host.length() - name, 1)
+    let id = sym.fresh(0, t, 18, false)
+    functions[count] = id
+    count += 1
+    i = 0
+    while i < args.len:
+        let k = args[i]
+        if argument(k) != 1:
+            sym.parameter(id, t, 19)
+        if k != 79u8:
+            sym.parameter(id, t, 1)
+        i += 1
+    return sym.signature(id, result, 2048, symbol)

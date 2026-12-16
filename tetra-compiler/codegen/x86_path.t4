@@ -1,0 +1,28 @@
+// Linux access(2) consumes a terminated path. A Tetra String can contain
+// zero bytes. Never check a truncated prefix, or copy more than PATH_MAX.
+module codegen.x86_path
+
+import link.image as bin
+
+// Input: (r)si points at the bytes. Success: ecx is the validated length.
+// Invalid strings skip the syscall and reuse the false result in eax.
+pub func prepare(wide: Bool) -> Int:
+    bin.pair(0x31, 0xc0)
+    if wide:
+        bin.byte0(0x48)
+    bin.triple(0x8b, 0x4e, -8)
+    if wide:
+        bin.byte0(0x48)
+    bin.pair(0x81, 0xf9)
+    bin.word(4095)
+    bin.triple(0x0f, 0x47, 0xc8)
+    if wide:
+        bin.byte0(0x48)
+    bin.pair(0x89, 0xf7)
+    // Zero length, including an overlong input, retains ZF from xor.
+    bin.pair(0x31, 0xc0)
+    bin.pair(0xf2, 0xae)
+    bin.pair(0x0f, 0x84)
+    let reject = bin.word(0)
+    bin.triple(0x8b, 0x4e, -8)
+    return reject

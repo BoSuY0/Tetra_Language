@@ -1,0 +1,34 @@
+module stopped_scope
+
+async func child(observer: actor) -> Int
+uses actors, runtime, tasks:
+    let sent = core.send(observer, 17)
+    let ignored = core.recv()
+    if core.task_is_canceled() == 1:
+        return core.send(observer, 18)
+    return sent + ignored
+
+func owner() -> Int
+uses actors, runtime, tasks:
+    let sent = core.recv()
+    let scope = core.task_scope_open(-1)
+    let pending = core.start_async(scope, child(core.sender()))
+    return core.recv() + sent
+
+func main() -> Int
+uses actors, runtime:
+    let target = core.spawn("owner")
+    let until = core.deadline_ms(2000)
+    if core.send(target, 1) != 1:
+        return 1
+    let started = core.recv_until(until)
+    if started.error != 0 || started.value != 17:
+        return 2
+    if core.actor_stop(target, 73) != 0:
+        return 3
+    if core.actor_wait_until(target, until).reason != 73:
+        return 4
+    let canceled = core.recv_poll()
+    if canceled.error != 0 || canceled.value != 18:
+        return 5
+    return 0

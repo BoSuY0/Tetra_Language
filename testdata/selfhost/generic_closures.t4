@@ -1,0 +1,25 @@
+module generic_closures
+
+struct Holder:
+    callback: fn(Int) -> Int
+
+func run(cb: fn(Int) -> Int, x: Int) -> Int:
+    return cb(x)
+
+func pick() -> fn(Int) -> Int:
+    return fn<T>(n: T) -> T = n
+
+func main() -> Int
+realtime
+noalloc
+noblock
+nothrow:
+    let first: ptr = fn<T, U>(x: T, y: U) -> T:
+        return x
+    var holder = Holder(callback: fn<T>(n: T) -> T = n)
+    if !first(true, 0) || holder.callback(first(21, false)) != 21:
+        return 1
+    holder.callback = fn<R>(x: R) -> R = x
+    let answer = run(fn<T>(x: T) -> T = x, 42)
+    let selected = pick()
+    return selected(holder.callback(answer)) - 42

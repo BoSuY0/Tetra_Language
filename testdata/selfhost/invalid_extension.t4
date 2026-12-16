@@ -1,0 +1,19 @@
+module invalid_extension
+
+protocol Counted:
+    func count(self: Self) -> Int
+
+struct Box<T>:
+    value: T
+
+extension<T: Counted> Box<T>:
+    func count(self: Box<T>) -> Int:
+        return T.count(self.value)
+
+impl<T: Counted> Box<T>: Counted
+
+func read<T: Counted>(value: T) -> Int:
+    return T.count(value)
+
+func main() -> Int:
+    return read<Box<Int>>(Box<Int>(value: 7))

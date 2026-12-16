@@ -1,0 +1,23 @@
+module fixed_width
+
+var counts: [4]u16
+var masks: [4]u32
+var small: [4]Bool
+var high: [4]i64
+var wide: [4]u64
+
+func main() -> Int:
+    for i in 0..<4:
+        counts[i] = (65535 - i) as u16
+        masks[i] = 0xff000001u32 + i as u32
+        small[i] = i != 2
+        high[i] = -1099511627776i64 - i as i64
+        wide[i] = 1099511627776u64 + i as u64
+    for n in 0..<4:
+        if counts[n] as Int != 65535 - n:
+            return 1
+        if masks[n] as u64 != 4278190081u64 + n as u64 || small[n] != (n != 2):
+            return 2
+        if high[n] != -1099511627776i64 - n as i64 || wide[n] != 1099511627776u64 + n as u64:
+            return 3
+    return 0

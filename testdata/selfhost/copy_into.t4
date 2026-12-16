@@ -1,0 +1,52 @@
+module copy_into
+
+var calls: Int
+
+func first() -> Int:
+    calls += 1
+    return 1
+
+func main() -> Int
+uses alloc, mem:
+    var data = make_u8(7)
+    if "012345".suffix(first()).copy_into(data) != 5 || calls != 1:
+        return 1
+    if data[0] != 49 || data[4] != 53 || data[5] != 0:
+        return 2
+    var later = data.suffix(1)
+    if data.prefix(5).copy_into(later) != 5:
+        return 3
+    if data[1] != 49 || data[2] != 50 || data[5] != 53:
+        return 4
+    if later.copy_into(data) != 6 || data[0] != 49 || data[1] != 50 || data[4] != 53:
+        return 5
+    if data.suffix(7).copy_into(data) != 0 || data[0] != 49:
+        return 6
+    var wide = make_u16(4)
+    wide[0] = 43000u16
+    wide[1] = 50000u16
+    var tail = wide.suffix(1)
+    if wide.prefix(2).copy_into(tail) != 2 || wide[1] != 43000u16 || wide[2] != 50000u16:
+        return 7
+    var words = make_i32(3)
+    words[1] = -10345000
+    var first_two = words.prefix(2)
+    if core.slice_copy_into_i32(words.suffix(1), first_two) != 2 || words[0] != -10345000:
+        return 8
+    var bits = make_bool(3)
+    bits[0] = true
+    if bits.suffix(1).copy_into(bits) != 2 || bits[0]:
+        return 9
+    let text = core.string_borrow("abcdef")
+    let end = core.string_suffix(core.string_prefix(text, 5), first())
+    if core.string_window(end, 1, 2) != "cd" || calls != 2:
+        return 10
+    let copied = core.slice_copy_u16(core.slice_window_u16(wide, 1, 2))
+    wide[1] = 0u16
+    if copied.len != 2 || copied[0] != 43000u16 || copied[1] != 50000u16:
+        return 11
+    if core.slice_prefix_bool(core.slice_borrow_bool(bits), 0).len != 0:
+        return 12
+    if core.slice_suffix_i32(words, 3).len != 0 || core.slice_borrow_u8(data)[4] != 53:
+        return 13
+    return 0

@@ -1,0 +1,501 @@
+// Linux x64 worker pool. The scheduler lock protects scheduler state only.
+// Each worker has its own guarded dispatch stack. A saved actor stack
+// always resumes on the worker where its first turn ran.
+module runtime.actors
+
+const WORKERS: Int = core.fiber_workers()
+const WAIT_PRIVATE: Int = 128
+const WAKE_PRIVATE: Int = 129
+var tids: [WORKERS]Int
+var contexts: [WORKERS]u64
+var ends: [WORKERS]u64
+var selected: [WORKERS]Int
+var sleeps: [WORKERS * 2]u64
+var claimed: [SLOTS]u8
+var mutex: [1]Int
+var epoch: [WORKERS]Int
+var sleeping: [WORKERS]u8
+var check_waits: Bool
+var sleepers: Int
+var owner_index: Int
+var pool_size: Int
+var ready_head: [WORKERS * 2]Int
+var ready_tail: [WORKERS * 2]Int
+var prefer_fresh: [WORKERS]Bool
+var residents: [WORKERS]Int
+var occupied: Int
+var listed: [SLOTS]u8
+var predecessor: [SLOTS]Int
+var successor: [SLOTS]Int
+var fresh: Int
+var queued: Int
+var executing: Int
+var closing: Bool
+var delay_ms: Int
+var relay_poll: [6]Int
+var relay_word: [1]u64
+var relay_wait: Bool
+var relay_pending: Bool
+
+func acquire_lock() -> Int
+uses io:
+    unsafe:
+        let lock = mutex.ptr as *mut i32
+        if core.fiber_swap(lock, 1) == 0:
+            return 0
+        while core.fiber_swap(lock, 2) != 0:
+            core.fiber_syscall(202, lock, WAIT_PRIVATE, 2, 0)
+    return 0
+
+func release_lock() -> Int
+uses io:
+    unsafe:
+        let lock = mutex.ptr as *mut i32
+        if core.fiber_swap(lock, 0) == 2:
+            core.fiber_syscall(202, lock, WAKE_PRIVATE, 1)
+    return 0
+
+// Signal the owner of a saved stack. Wake only as many extra workers as
+// can take new actors. The relay sleeps in poll instead of on its futex.
+func notify_worker(worker: Int) -> Int
+uses io:
+    let mode = sleeping[worker]
+    sleeping[worker] = 0u8
+    if mode == 2u8 && !relay_pending:
+        relay_word[0] = 1u64
+        unsafe:
+            let word64 = relay_word.ptr as *mut u64
+            var n = core.fiber_syscall(1, relay_poll[2], word64, 8)
+            while n == -EINTR as i64:
+                n = core.fiber_syscall(1, relay_poll[2], word64, 8)
+            if n != 8i64:
+                return abort()
+        relay_pending = true
+    else if mode == 1u8:
+        epoch[worker] = (epoch[worker] + 1) & 2147483647
+        unsafe:
+            let word = __method.offset(epoch.ptr as *mut i32, worker as isize)
+            core.fiber_syscall(202, word, WAKE_PRIVATE, 1)
+    return 0
+
+// Parked actors still own their dispatchers. If there is an unused thread,
+// give it the next new stack before pinning two stacks to one thread. An
+// actor can block inside a syscall and prevent all its peers from resuming.
+func accepts_new(worker: Int) -> Bool:
+    return residents[worker] == 0 || occupied == pool_size
+
+func signal_work() -> Int
+uses io:
+    let primary = states[0] == RUNNING && claimed[0] == 0u8
+    var spare = fresh
+    if check_waits:
+        spare += 1
+        check_waits = false
+    if sleepers == 0 || !closing && !primary && spare == 0 && queued == 0:
+        return 0
+    var i = 0
+    while i < pool_size:
+        if sleeping[i] != 0u8:
+            if closing || primary && i == 0 || ready_head[WORKERS + i] != 0:
+                notify_worker(i)
+            else if spare > 0 && accepts_new(i):
+                notify_worker(i)
+                spare -= 1
+        i += 1
+    return 0
+
+// Match the process affinity mask at execution time. Keep this independent
+// of both the build host and the configured upper bound.
+var cpu_mask: [16]u64
+var capacity: Int
+
+func available_workers() -> Int
+uses io:
+    unsafe:
+        let length = core.fiber_syscall(204, 0, 128, cpu_mask.ptr)
+        if length <= 0i64 || length > 128i64 || length % 8i64 != 0i64:
+            return 1
+        var count0 = 0
+        var index = 0
+        while index < length as Int / 8 && count0 < WORKERS:
+            var bits = cpu_mask[index]
+            while bits != 0u64 && count0 < WORKERS:
+                bits = bits & (bits - 1u64)
+                count0 += 1
+            index += 1
+        if count0 > 0:
+            return count0
+    return 1
+
+func start_pool(tid: Int) -> Int
+uses io:
+    init()
+    let top = stack_end()
+    if top == 0u64:
+        return abort()
+    tids[0] = tid
+    claimed[0] = 1u8
+    residents[0] = 1
+    occupied = 1
+    executing = 1
+    ends[0] = top
+    contexts[0] = top - 8u64
+    unsafe:
+        let target = (top - 8u64) as usize as *mut u64
+        target.write(core.fiber_entry(dispatch))
+    pool_size = 1
+    capacity = available_workers()
+    return pool_size
+
+// Do not reserve a stack for every CPU at startup. A failed secondary
+// launch reduces capacity without invalidating an already admitted actor.
+func grow_pool() -> Int
+uses io:
+    while pool_size < extent && pool_size < capacity:
+        let i = pool_size
+        let top = stack_end()
+        if top == 0u64:
+            capacity = i
+            break
+        ends[i] = top
+        selected[i] = -1
+        unsafe:
+            let word = __method.offset(tids.ptr as *mut i32, i as isize)
+            let worker = core.fiber_worker(core.fiber_entry(start_worker), top, word)
+            if worker <= 0:
+                let base = top - (STACK_BYTES + 4096) as u64
+                core.fiber_syscall(11, base, STACK_BYTES + 8192)
+                ends[i] = 0u64
+                capacity = i
+                break
+            if tids[i] != worker:
+                return abort()
+        pool_size += 1
+    return pool_size
+
+// No thread-local register or libc TLS is required. CLONE_PARENT_SETTID
+// publishes the worker identity before the new thread can acquire mutex.
+pub func enter_scheduler() -> Int
+uses io, runtime:
+    acquire_lock()
+    let tid = core.fiber_syscall(186) as Int
+    if pool_size == 0:
+        start_pool(tid)
+    var i = 0
+    while i < pool_size && tids[i] != tid:
+        i += 1
+    if i == pool_size:
+        return abort()
+    owner_index = i
+    current = selected[i]
+    if current > 0 && states[current] == STOPPING:
+        terminate(current, reasons[current])
+        schedule()
+        return abort()
+    return 0
+
+pub func leave_scheduler() -> Int
+uses io:
+    if !closing && pool_size < extent && pool_size < capacity:
+        grow_pool()
+    signal_work()
+    return release_lock()
+
+// Exactly one idle dispatcher watches the relay. Poll a private eventfd
+// alongside it so local work and shutdown can wake that thread as well.
+// Do not reuse pump's pollfd: other dispatchers can receive concurrently.
+func wait_relay(ms: Int) -> Int
+uses io:
+    if relay_poll[0] == 0:
+        let fd = core.fiber_syscall(290, 0, 0x80800)
+        if fd < 0i64:
+            return abort()
+        relay_poll[2] = fd as Int
+    let worker = owner_index
+    relay_poll[0] = -1
+    if connected != 0:
+        relay_poll[0] = 3
+    relay_poll[4] = -1
+    if reactor_running:
+        relay_poll[4] = io_queue
+    relay_poll[1] = 1
+    relay_poll[3] = 1
+    relay_poll[5] = 1
+    relay_wait = true
+    sleeping[worker] = 2u8
+    sleepers += 1
+    unsafe:
+        let slots = relay_poll.ptr as *mut i32
+        release_lock()
+        let ready = core.fiber_syscall(7, slots, 3, ms)
+        acquire_lock()
+        if ready < 0i64 && ready != -EINTR as i64:
+            return abort()
+        if relay_pending:
+            let word64 = relay_word.ptr as *mut u64
+            var n = core.fiber_syscall(0, relay_poll[2], word64, 8)
+            while n == -EINTR as i64:
+                n = core.fiber_syscall(0, relay_poll[2], word64, 8)
+            if n != 8i64:
+                return abort()
+            relay_pending = false
+    relay_wait = false
+    sleeping[worker] = 0u8
+    sleepers -= 1
+    owner_index = worker
+    current = -1
+    return 0
+
+// The wait word is checked by the kernel after unlocking. A publication
+// in between is visible as EAGAIN, so there is no check-to-sleep race.
+func idle(ms: Int) -> Int
+uses io:
+    check_waits = false
+    signal_work()
+    if (connected != 0 || io_waits != 0) && !relay_wait:
+        return wait_relay(ms)
+    let worker = owner_index
+    let stamp = epoch[worker]
+    sleeping[worker] = 1u8
+    sleepers += 1
+    unsafe:
+        let word = __method.offset(epoch.ptr as *mut i32, worker as isize)
+        let delay = __method.offset(sleeps.ptr as *mut u64, (worker * 2) as isize)
+        delay.write(0u64)
+        delay.offset(1isize).write(ms as u64 * 1000000u64)
+        release_lock()
+        core.fiber_syscall(202, word, WAIT_PRIVATE, stamp, delay)
+        acquire_lock()
+    sleeping[worker] = 0u8
+    sleepers -= 1
+    owner_index = worker
+    current = -1
+    return 0
+
+// Each slot can have one pending turn. New actors go to the tail of a
+// worker's local queue. An idle peer can steal from that end only until the
+// first switch; saved stacks and worker-local state never migrate.
+func publish_turn(slot: Int) -> Int:
+    if slot == 0 || claimed[slot] != 0u8 || listed[slot] != 0u8:
+        return slot
+    var list = slot % pool_size
+    if started[slot] == 0u8:
+        fresh += 1
+    else:
+        list = WORKERS + started[slot] as Int - 1
+    let last = ready_tail[list]
+    if last == 0:
+        ready_head[list] = slot
+    else:
+        successor[last] = slot
+    predecessor[slot] = last
+    ready_tail[list] = slot
+    listed[slot] = 1u8
+    queued += 1
+    return slot
+
+func finished(slot: Int) -> Int
+uses io:
+    if started[slot] != 0u8:
+        let worker = started[slot] as Int - 1
+        residents[worker] -= 1
+        if residents[worker] == 0:
+            occupied -= 1
+    return release_stack(slot)
+
+func take_from(list: Int, steal: Bool) -> Int
+uses io:
+    while ready_head[list] != 0:
+        var slot = ready_head[list]
+        if steal:
+            slot = ready_tail[list]
+        let before = predecessor[slot]
+        let after = successor[slot]
+        if before == 0:
+            ready_head[list] = after
+        else:
+            successor[before] = after
+        if after == 0:
+            ready_tail[list] = before
+        else:
+            predecessor[after] = before
+        successor[slot] = 0
+        listed[slot] = 0u8
+        queued -= 1
+        if list < WORKERS:
+            fresh -= 1
+        if states[slot] == RUNNING:
+            return slot
+        if states[slot] == STOPPING && draining[slot] == 0u8:
+            terminate(slot, reasons[slot])
+            if states[slot] == EXITED:
+                finished(slot)
+    return -1
+
+func take_turn() -> Int
+uses io:
+    if queued == 0:
+        return -1
+    if !accepts_new(owner_index):
+        return take_from(WORKERS + owner_index, false)
+    var first = WORKERS + owner_index
+    var second = owner_index
+    if prefer_fresh[owner_index]:
+        first = owner_index
+        second = WORKERS + owner_index
+    prefer_fresh[owner_index] = !prefer_fresh[owner_index]
+    let local0 = take_from(first, false)
+    if local0 > 0:
+        return local0
+    let other = take_from(second, false)
+    if other > 0:
+        return other
+    var step = 1
+    while fresh != 0 && step < pool_size:
+        let donor = (owner_index + step) % pool_size
+        let slot = take_from(donor, true)
+        if slot > 0:
+            return slot
+        step += 1
+    return -1
+
+func expiration() -> Int
+uses runtime:
+    if bounded_scopes == 0 && timers == 0:
+        return -1
+    let now = core.time_now_ms()
+    var timeout = next_expiration(now)
+    var slot = 0
+    while timers > 0 && slot < extent:
+        if timed[slot] != 0:
+            let left = deadlines[slot] - now
+            if left <= 0:
+                runnable(slot)
+            else if timeout < 0 || left < timeout:
+                timeout = left
+        slot += 1
+    return timeout
+
+func choose(last: Int) -> Int
+uses io, runtime:
+    if connected != 0 || io_waits != 0:
+        pump(0)
+    let timeout = expiration()
+    if owner_index == 0 && last != 0 && states[0] == RUNNING:
+        return 0
+    let next = take_turn()
+    if next > 0:
+        return next
+    // Retiring a canceled actor can wake a waiter on a list already visited.
+    if fresh != 0 && accepts_new(owner_index) || ready_head[WORKERS + owner_index] != 0:
+        return -2
+    if states[0] == RUNNING:
+        if owner_index == 0:
+            return 0
+    else if executing == 0 && queued == 0 && timeout < 0:
+        if states[0] == DRAIN:
+            states[0] = RUNNING
+            signal_work()
+            return -2
+        if connected == 0 && io_waits == 0:
+            return abort()
+    delay_ms = timeout
+    if timeout < 0 || timeout > 50:
+        delay_ms = 50
+    return -1
+
+func dispatch() -> Int
+uses io, runtime:
+    while !closing:
+        let last = current
+        if last >= 0:
+            claimed[last] = 0u8
+            executing -= 1
+            selected[owner_index] = -1
+            current = -1
+            if states[last] == EXITED:
+                finished(last)
+            else if states[last] == RUNNING || states[last] == STOPPING && draining[last] == 0u8:
+                publish_turn(last)
+            else if timed[last] != 0 || states[last] == DESCRIPTOR_WAIT || bounded_scopes > 0:
+                check_waits = true
+        let next = choose(last)
+        if next >= 0:
+            claimed[next] = 1u8
+            if started[next] == 0u8:
+                if residents[owner_index] == 0:
+                    occupied += 1
+                residents[owner_index] += 1
+            started[next] = (owner_index + 1) as u8
+            current = next
+            selected[owner_index] = next
+            executing += 1
+            unsafe:
+                let src = __method.offset(contexts.ptr as *mut u64, owner_index as isize)
+                let dst = __method.offset(stacks.ptr as *mut u64, next as isize)
+                core.fiber_switch(src, dst)
+        else if next == -1:
+            idle(delay_ms)
+    release_lock()
+    return 0
+
+func start_worker() -> Int
+uses io, runtime:
+    enter_scheduler()
+    return dispatch()
+
+func schedule() -> Int:
+    unsafe:
+        let src = __method.offset(stacks.ptr as *mut u64, current as isize)
+        let dst = __method.offset(contexts.ptr as *mut u64, owner_index as isize)
+        core.fiber_switch(src, dst)
+    return 0
+
+func run_entry() -> Int
+uses io, runtime:
+    let slot = current
+    let entry = entries[slot]
+    let width = typed_width[slot]
+    leave_scheduler()
+    let code = invoke_entry(entry, slot, width)
+    enter_scheduler()
+    return code
+
+func execute_job(job: Job) -> u64
+uses io, runtime:
+    leave_scheduler()
+    let result = call_job(job)
+    enter_scheduler()
+    return result
+
+func future_worker() -> Int
+uses io, runtime:
+    enter_scheduler()
+    return run_futures()
+
+pub func finish_node(code: Int) -> Int
+uses io, runtime:
+    if pool_size == 0:
+        return code
+    enter_scheduler()
+    finish_root(code)
+    closing = true
+    leave_scheduler()
+    // The kernel clears each tid with a shared futex wake after thread exit.
+    // Only then can the parent unmap the corresponding scheduler stack.
+    var i = 0
+    while i < pool_size:
+        unsafe:
+            let ptr = __method.offset(tids.ptr as *mut i32, i as isize)
+            if i > 0:
+                var active = ptr.read()
+                while active != 0:
+                    core.fiber_syscall(202, ptr, 0, active, 0)
+                    active = ptr.read()
+        let base = ends[i] - (STACK_BYTES + 4096) as u64
+        if core.fiber_syscall(11, base, STACK_BYTES + 8192) != 0i64:
+            return abort()
+        i += 1
+    if relay_poll[0] != 0:
+        core.fiber_syscall(3, relay_poll[2])
+    return code

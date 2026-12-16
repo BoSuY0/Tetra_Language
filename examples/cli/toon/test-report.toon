@@ -4,6 +4,6 @@ failed: 0
 target: linux-x64
 duration_ms: 1
 files[1]{filename,total,passed,failed,duration_ms}:
-  examples/toon/toon_report.tetra,1,1,0,1
+  examples/cli/toon/toon_report.tetra,1,1,0,1
 results[1]{name,filename,index,function_name,exit_code,passed,duration_ms}:
-  toon report,examples/toon/toon_report.tetra,0,__tetra_test_0_toon_report,0,true,1
+  toon report,examples/cli/toon/toon_report.tetra,0,__tetra_test_0_toon_report,0,true,1

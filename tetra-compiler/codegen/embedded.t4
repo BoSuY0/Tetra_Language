@@ -1,0 +1,431 @@
+// Common lowering for register-based integer targets. The internal call ABI
+// keeps each logical scalar in an eight-byte slot on both 32- and 64-bit machines.
+module codegen.embedded
+
+import codegen.riscv as rv
+import codegen.thumb as arm
+import frontend.lexer as lex
+import ir.code as ir
+import link.elf as elf
+import link.elf32 as elf32
+import link.fixups as links
+import link.image as bin
+import link.product as product
+import link.tables as tables
+import runtime.host as host
+import sema.symbols as sym
+
+func push(src: Int) -> Int:
+    if host.thumb():
+        return arm.push(src)
+    return rv.push(src)
+
+func pop(dst: Int) -> Int:
+    if host.thumb():
+        return arm.pop(dst)
+    return rv.pop(dst)
+
+func number(dst: Int, n: Int) -> Int:
+    if host.thumb():
+        return arm.constant(dst, n)
+    return rv.constant(dst, n)
+
+func address(dst: Int, n: Int) -> Int:
+    if host.thumb():
+        return arm.constant(dst, n)
+    return rv.address(dst, n)
+
+func read(dst: Int, base: Int, offset: Int, size: Int) -> Int:
+    if host.thumb():
+        return arm.read(dst, base, offset, size)
+    return rv.read(dst, base, offset, size)
+
+func write(src: Int, base: Int, offset: Int, size: Int) -> Int:
+    if host.thumb():
+        return arm.write(src, base, offset, size)
+    return rv.write(src, base, offset, size)
+
+func slot(offset: Int) -> Int:
+    if host.thumb():
+        return arm.slot(offset)
+    return rv.slot(offset)
+
+func advance(dst: Int, src: Int, offset: Int) -> Int:
+    if host.thumb():
+        return arm.advance(dst, src, offset)
+    return rv.advance(dst, src, offset)
+
+func copy(n: Int) -> Int:
+    if host.thumb():
+        return arm.copy(n)
+    return rv.copy(n)
+
+func narrow(ty: Int) -> Int:
+    if host.thumb():
+        return arm.narrow(ty)
+    return rv.narrow(ty)
+
+func jump(id: Int, call: Bool) -> Int:
+    if host.thumb():
+        return arm.jump(id, call)
+    return rv.jump(id, call)
+
+func label() -> Int:
+    if host.small():
+        return elf32.address()
+    return elf.address()
+
+func literal(t: Int, id: Int) -> Int
+uses io:
+    var skip = bin.pos()
+    if host.thumb():
+        skip = arm.literal()
+        bin.word(0)
+        arm.emit(0x4720)
+    else:
+        bin.word(0)
+        bin.word(0)
+    bin.align(8)
+    var pointer = label()
+    if id != 0:
+        tables.values(id)
+    else:
+        let length = bin.word(0)
+        bin.word(0)
+        pointer = label()
+        bin.patch(length, product.string_data(t))
+    bin.align(4)
+    if host.thumb():
+        bin.patch(skip, label() | 1)
+    else:
+        links.rv_pair(skip, bin.pos(), 0)
+    return pointer
+
+func table(id: Int) -> Int
+uses io:
+    let data = literal(0, id)
+    address(2, elf.writable() + sym.value(id) - 8)
+    number(0, sym.size(id))
+    write(0, 2, 0, -1)
+    address(1, data)
+    return write(1, 2, 8, -1)
+
+func record(offset: Int, id: Int) -> Int
+uses io:
+    var i = sym.size(id)
+    while i > 0:
+        i -= 1
+        slot(offset + sym.offset(id, i) * 8)
+        let n = sym.returned(sym.argtype(id, i))
+        pop(0)
+        if n == 0:
+            write(0, 2, 0, -1)
+        else:
+            copy(n)
+    slot(offset)
+    return push(2)
+
+func descriptor(size: Int) -> Int:
+    number(0, size)
+    write(0, 2, 0, -1)
+    advance(1, 2, 16)
+    return write(1, 2, 8, -1)
+
+func buffer(offset: Int, size: Int) -> Int:
+    slot(offset)
+    descriptor(size)
+    if host.thumb():
+        arm.clear(size)
+    else:
+        rv.clear(size)
+    slot(offset + 8)
+    return push(2)
+
+func width(ty: Int) -> Int:
+    if ty == 4 || ty == 2:
+        return 0
+    if ty == 7 || ty == 15:
+        return 1
+    if ty == 1 || ty == 6 || host.small():
+        return 2
+    return 3
+
+func indexed(shift: Int) -> Int:
+    if host.thumb():
+        return arm.indexed(shift)
+    return rv.indexed(shift)
+
+func bounds(inclusive: Bool) -> Int:
+    if host.thumb():
+        return arm.bounds(inclusive)
+    return rv.bounds(inclusive)
+
+func index(store: Bool, ty: Int) -> Int:
+    if store:
+        pop(3)
+    pop(1)
+    pop(0)
+    read(2, 0, -8, 2)
+    bounds(false)
+    if ty != 3:
+        read(0, 0, 0, -1)
+    var shift: Int = 0
+    if ty != 3:
+        shift = width(sym.item(ty))
+    indexed(shift)
+    if store:
+        return write(3, 0, 0, shift)
+    var size = shift
+    if shift < 2 || !host.small() && sym.item(ty) == 6:
+        size += 4
+    read(0, 0, 0, size)
+    return push(0)
+
+func fence() -> Int:
+    if host.thumb():
+        return arm.fence()
+    return rv.fence()
+
+func pointer(store: Bool, ty: Int, ordered: Bool) -> Int
+uses io:
+    if sym.record(ty) || ty == 12:
+        return host.fail("expected a scalar pointer operation")
+    if store:
+        pop(1)
+    pop(0)
+    if ordered:
+        fence()
+    let size = width(ty)
+    if store:
+        write(1, 0, 0, size)
+    else:
+        read(0, 0, 0, size)
+    if ordered:
+        fence()
+    if store:
+        return push(number(0, 0))
+    return narrow(ty)
+
+func instruction(tag: Int, a: Int, b: Int) -> Int
+uses io:
+    if tag == 0:
+        return 0
+    if tag == ir.ENTER:
+        if host.thumb():
+            return arm.enter(a)
+        return rv.enter(a)
+    if tag == ir.RET:
+        pop(0)
+        if a > 0:
+            slot(16)
+            read(2, 2, 0, -1)
+            copy(a)
+        if host.thumb():
+            return arm.leave()
+        return rv.leave()
+    if tag == ir.FUNCTION:
+        if host.thumb():
+            arm.literal()
+            links.fix(sym.value(a))
+            return push(4)
+        links.function_pair(sym.value(a))
+        return push(0)
+    if tag == ir.DYNAMIC:
+        if host.thumb():
+            return arm.invoke(b)
+        return rv.invoke(b)
+    if tag == ir.CALL:
+        jump(sym.value(a), true)
+        if host.thumb():
+            return arm.finish_call(b)
+        return rv.finish_call(b)
+    if tag == ir.JUMP:
+        return jump(a, false)
+    if tag == ir.TRUE || tag == ir.FALSE:
+        pop(0)
+        if host.thumb():
+            return arm.condition(a, tag == ir.TRUE)
+        return rv.condition(a, tag == ir.TRUE)
+    if tag == ir.IMM:
+        return push(number(0, a))
+    if tag == ir.BARRIER:
+        if a != 0:
+            return fence()
+        return bin.pos()
+    if tag == ir.ASSEMBLY:
+        if host.thumb():
+            return arm.emit(a)
+        bin.word(a)
+        if b != 0:
+            return push(0)
+        return 0
+    if tag == ir.WIDE:
+        if host.small():
+            if b != 0:
+                return host.fail("literal exceeds target word size")
+            return push(number(0, a))
+        return rv.wide(a, b)
+    if tag == ir.TEXT:
+        return push(address(0, literal(a, 0)))
+    if tag == ir.TABLE:
+        return push(address(0, elf.writable() + sym.value(b)))
+    if tag == ir.POP:
+        return pop(0)
+    if tag == ir.UNWIND:
+        var n = a
+        while n > 0:
+            pop(0)
+            n -= 1
+        return 0
+    if tag == ir.LOCAL || tag == ir.SAVE || tag == ir.INC || tag == ir.REF:
+        slot(a)
+        if tag == ir.REF:
+            return push(2)
+        if tag == ir.SAVE:
+            pop(0)
+            return write(0, 2, 0, -1)
+        read(0, 2, 0, -1)
+        if tag == ir.INC:
+            advance(0, 0, 1)
+            return write(0, 2, 0, -1)
+        return push(0)
+    if tag == ir.ROW_BASE:
+        return push(address(0, elf.writable() + sym.value(a)))
+    if tag == ir.ZERO:
+        pop(1)
+        push(1)
+        if host.thumb():
+            return arm.clear(a * 8)
+        return rv.clear(a * 8)
+    if tag == ir.BOUND:
+        pop(2)
+        pop(1)
+        return bounds(a == 0)
+    if tag == ir.GLOBAL || tag == ir.STORE || tag == ir.ARRAY:
+        address(2, elf.writable() + a)
+        if tag == ir.ARRAY:
+            return push(2)
+        if tag == ir.STORE:
+            pop(0)
+            return write(0, 2, 0, -1)
+        read(0, 2, 0, -1)
+        return push(0)
+    if tag == ir.CAST:
+        pop(0)
+        return narrow(a)
+    if tag == ir.NEG || tag == ir.COMPLEMENT || tag == ir.NOT:
+        pop(0)
+        var ty = a
+        if tag == ir.NEG:
+            ty = b
+        if host.thumb():
+            return arm.unary(tag == ir.NEG, tag == ir.NOT, ty)
+        return rv.unary(tag == ir.NEG, tag == ir.NOT, ty)
+    if tag == ir.TAG || tag == ir.EQUAL_TAG:
+        var operation = a
+        if tag == ir.TAG:
+            operation = lex.span(host.append("=="), 2, 5)
+            number(1, a)
+        else:
+            pop(1)
+            read(1, 1, 0, -1)
+        pop(0)
+        read(0, 0, 0, -1)
+        if host.thumb():
+            return arm.binary(operation, 1)
+        return rv.binary(operation, 1)
+    if tag == ir.BINARY || tag == ir.LESS:
+        pop(1)
+        pop(0)
+        if tag == ir.LESS:
+            if host.thumb():
+                return arm.less()
+            return rv.less()
+        if host.thumb():
+            return arm.binary(a, b)
+        return rv.binary(a, b)
+    if tag == ir.READPTR || tag == ir.WRITEPTR:
+        return pointer(tag == ir.WRITEPTR, a, b != 0)
+    if tag == ir.DEREF || tag == ir.DATA:
+        pop(0)
+        read(0, 0, 0, -1)
+        return push(0)
+    if tag == ir.INDEX || tag == ir.PUT:
+        return index(tag == ir.PUT, a)
+    if tag == ir.LENGTH:
+        pop(0)
+        read(0, 0, -8, 2)
+        return push(0)
+    if tag == ir.BUFFER:
+        return buffer(a, b)
+    if tag == ir.RECORD:
+        return record(a, b)
+    if tag == ir.COPY:
+        pop(0)
+        slot(a)
+        copy(b)
+        return push(0)
+    if tag == ir.FIELD:
+        pop(0)
+        if a != 0:
+            advance(0, 0, a * 8)
+        if b == 0:
+            read(0, 0, 0, -1)
+        return push(0)
+    if tag == ir.WRITE || tag == ir.SETFIELD:
+        pop(0)
+        pop(2)
+        if a != 0:
+            advance(2, 2, a * 8)
+        if b > 0:
+            return copy(b)
+        return write(0, 2, 0, -1)
+    if tag == ir.OFFSET && !sym.record(a):
+        pop(1)
+        pop(0)
+        indexed(width(a))
+        return push(0)
+    if ir.output(tag):
+        if host.thumb():
+            return arm.output(tag == ir.SLICE_OUTPUT)
+        return rv.output(tag == ir.SLICE_OUTPUT)
+    return host.fail("unsupported operation for the embedded integer backend")
+
+pub func generate() -> Int
+uses io:
+    var storage = sym.storage()
+    var entry: Int = 0
+    while entry < ir.pc():
+        if ir.op(entry) == ir.TABLE:
+            storage = tables.descriptor(ir.aux(entry), storage)
+        entry += 1
+    if host.small():
+        elf32.header(storage)
+    else:
+        if host.bare() && storage > 16777216:
+            return host.fail("firmware static storage exceeds sixteen MiB")
+        elf.header(storage)
+    if host.riscv() && host.bare():
+        rv.align_frame()
+    var id: Int = 1
+    while id <= sym.count():
+        if sym.kind(id) == 19 && sym.value(id) != 0:
+            table(id)
+        if sym.kind(id) == 2 && sym.size(id) > 0:
+            address(2, elf.writable() + sym.value(id))
+            descriptor(sym.size(id))
+        id += 1
+    jump(sym.value(sym.entry()), true)
+    if host.thumb():
+        arm.finish()
+    else:
+        rv.finish()
+    var i: Int = 0
+    while i < ir.pc():
+        links.label(i)
+        instruction(ir.op(i), ir.arg(i), ir.aux(i))
+        i += 1
+    links.label(ir.pc())
+    if host.small():
+        return elf32.save()
+    return elf.save()

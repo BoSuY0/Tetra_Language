@@ -1,0 +1,50 @@
+// Linux run inherits only root env.read grants and the display settings
+// required by the checked native Surface presenter. The sandbox gets none.
+module driver.program_environment
+
+import driver.environment as env
+import driver.spelling as str
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import lib.core.wire as wire
+import runtime.host as host
+import sema.scopes as scopes
+
+func display() -> Bool:
+    if host.structured() & 16 != 0:
+        return true
+    var unit = 1
+    while unit <= catalog.module_count():
+        if catalog.presenter(unit):
+            return true
+        unit += 1
+    return false
+
+pub func prepare() -> Int
+uses io:
+    let presenter = display()
+    if !presenter && scopes.first(1) == 0:
+        return 0
+    str.start()
+    if presenter:
+        env.allow(wire.text_view("WAYLAND_DISPLAY"))
+        env.allow(wire.text_view("XDG_RUNTIME_DIR"))
+        env.allow(wire.text_view("DISPLAY"))
+        env.allow(wire.text_view("XAUTHORITY"))
+        env.allow(wire.text_view("LANG"))
+        env.allow(wire.text_view("LC_ALL"))
+        env.allow(wire.text_view("LC_CTYPE"))
+        // Respect the requested Vulkan driver on multi-GPU hosts. Do not
+        // silently load every installed driver when launching a Todex.
+        env.allow(wire.text_view("VK_DRIVER_FILES"))
+        env.allow(wire.text_view("VK_ICD_FILENAMES"))
+        env.allow(wire.text_view("MESA_SHADER_CACHE_DISABLE"))
+        env.allow(wire.text_view("__GL_SHADER_DISK_CACHE"))
+    if !host.materializing():
+        var i = scopes.first(1)
+        while i != 0:
+            if scopes.operation(i) == scopes.ENV_READ:
+                let t = scopes.target(i)
+                env.allow(host.view(lex.begin(t) + 1, lex.end(t) - lex.begin(t) - 2))
+            i = scopes.after(i)
+    return env.forward()

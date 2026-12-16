@@ -1,0 +1,113 @@
+// Bind the certified Surface Text declarations to the in-process Tetra provider.
+// Neither a module name nor an attribute alone authorizes a private handle.
+module frontend.editor
+
+import frontend.lexer as lex
+import runtime.host as host
+import sema.symbols as sym
+
+var unit: Int
+var implementation: Int
+var handles: [4]Int
+var verified: Int
+
+// The text model receives private buffers. An earlier -I root must not be
+// able to replace any code that operates on those buffers.
+pub func codec(valid: Bool) -> Int:
+    if !valid:
+        verified = -4
+    else:
+        verified += 1
+    return verified
+
+pub func trusted(id: Int) -> Bool:
+    return unit != 0 && unit == id
+
+pub func begin(id: Int, source: Int) -> Int
+uses io:
+    if unit != 0:
+        return host.fail("duplicate Surface Text module")
+    unit = id
+    sym.editor(id)
+    lex.seek(lex.scan(source))
+    lex.need("module")
+    lex.need("lib")
+    lex.need(".")
+    lex.need("core")
+    lex.need(".")
+    lex.need("widgets")
+    lex.need(".")
+    return lex.need("text_editor")
+
+pub func register() -> Int
+uses io:
+    implementation = lex.at()
+    var t = implementation
+    while lex.kind(t) != 0:
+        if lex.eq(t, "struct"):
+            if lex.eq(t + 1, "Document"):
+                handles[0] = t + 1
+            if lex.eq(t + 1, "LayoutRequest"):
+                handles[1] = t + 1
+            if lex.eq(t + 1, "InputEvent"):
+                handles[2] = t + 1
+            if lex.eq(t + 1, "Gesture"):
+                handles[3] = t + 1
+        t += 1
+    return t
+
+pub func handle(id: Int, name: Int) -> Int
+uses io:
+    if !trusted(id) || !lex.eq(lex.at(), "."):
+        return 0
+    var k: Int = -1
+    let t = lex.at() + 1
+    if lex.eq(name, "text"):
+        if lex.eq(t, "editor"):
+            k = 0
+        else if lex.eq(t, "layout_job"):
+            k = 1
+        else if lex.eq(t, "input_event"):
+            k = 2
+    if lex.eq(name, "surface") && lex.eq(t, "user_gesture"):
+        k = 3
+    if k < 0:
+        return 0
+    if handles[k] == 0:
+        return lex.ownership(t, "missing Surface Text owner type")
+    lex.seek(t + 1)
+    return 32 + sym.named_type(id, id, handles[k])
+
+// The source ABI includes argument labels, ownership, visibility and effects.
+// Compare each declaration token, excluding only the intrinsic registry key.
+pub func bind(id: Int) -> Int
+uses io:
+    if !trusted(id) || implementation == 0:
+        return lex.error(lex.at(), "reserved Surface Text intrinsic")
+    if verified != 3:
+        return host.fail("unverified Surface Text codec")
+    var t = implementation
+    var n: Int = 0
+    while true:
+        lex.need("surface_text_intrinsic")
+        lex.need("(")
+        lex.take()
+        lex.need(")")
+        while lex.kind(lex.at()) != 0 && !lex.eq(lex.at(), "@"):
+            if !lex.same(t, lex.at()):
+                return lex.error(lex.at(), "Surface Text provider signature mismatch")
+            t += 1
+            lex.take()
+        if !lex.eq(t, ":"):
+            return lex.error(t, "missing Surface Text provider body")
+        t += 1
+        while lex.kind(t) != 0 && lex.col(t) > 1:
+            t += 1
+        n += 1
+        if !lex.accept("@"):
+            break
+    if n != 20:
+        return host.fail("incomplete Surface Text registry")
+    lex.seek(implementation)
+    implementation = 0
+    return n

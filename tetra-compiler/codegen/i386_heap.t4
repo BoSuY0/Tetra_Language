@@ -1,0 +1,98 @@
+module codegen.i386_heap
+
+import codegen.i386_ops as ops
+import ir.allocator as plan
+import link.image as bin
+import sema.symbols as sym
+
+var scoped: Bool
+
+pub func scope(local: Bool) -> Bool:
+    scoped = local
+    return local
+
+func invoke(id: Int, args: Int, fail: Int) -> Int:
+    if !plan.sequential():
+        ops.data(sym.storage())
+        bin.pair(0x89, 0xc7)
+        let retry = bin.pos()
+        ops.move(0, 1)
+        bin.pair(0x87, 7)
+        bin.pair(0x85, 0xc0)
+        bin.pair(0x74, 4)
+        bin.pair(0xf3, 0x90)
+        bin.pair(0xeb, retry - bin.pos() - 2)
+    ops.call(id)
+    ops.adjust(args * 8)
+    if !plan.sequential():
+        bin.pair(0x89, 0xc7)
+        ops.data(sym.storage())
+        bin.pair(0xc7, 0)
+        bin.word(0)
+        bin.pair(0x89, 0xf8)
+    bin.pair(0x85, 0xc0)
+    return ops.guard(0x84, fail)
+
+pub func reserve(owned: Bool, fail: Int) -> Int:
+    bin.triple(0x56, 0x51, 0x53)
+    ops.word(2)
+    invoke(plan.allocate(owned, scoped), 1, fail)
+    bin.triple(0x5b, 0x59, 0x5e)
+    return bin.pair(0x89, 0xc7)
+
+pub func reset(fail: Int, returning: Bool, bytes: Bool) -> Int:
+    if returning:
+        bin.triple(0x8b, 0x44, 0x24)
+        bin.byte0(8)
+        ops.word(0)
+    else:
+        ops.zero()
+    return invoke(plan.reset(bytes), 1, fail)
+
+pub func check(width: Int, fail: Int) -> Int:
+    bin.triple(0x8b, 4, 0x24)
+    ops.word(0)
+    ops.immediate(0)
+    ops.immediate(width)
+    return invoke(plan.validate(), 2, fail)
+
+pub func locate(width: Int, move: Bool, fail: Int) -> Int:
+    bin.byte0(0x51)
+    bin.triple(0x8b, 0x44, 0x24)
+    bin.byte0(4)
+    ops.word(0)
+    if width < 0:
+        ops.word(6)
+    else:
+        ops.immediate(0)
+        ops.immediate(width)
+    if move:
+        // Pass isize with its canonical signed upper half.
+        bin.triple(0x89, 0xf0, 0x99)
+        ops.push()
+    else:
+        ops.zero()
+    invoke(plan.locate(), 3, fail)
+    bin.byte0(0x59)
+    return bin.triple(0x89, 4, 0x24)
+
+pub func descriptor(id: Int, fail: Int) -> Int:
+    invoke(id, 1, fail)
+    return ops.word(0)
+
+pub func retire(op: Int, fail: Int) -> Int:
+    if op == 9:
+        invoke(plan.retire_closure(), 1, fail)
+    else:
+        invoke(plan.retire(), 1, fail)
+    return ops.zero()
+
+pub func release(width: Int, fail: Int) -> Int:
+    ops.take(1)
+    ops.take(0)
+    bin.triple(0x6b, 0xc9, width)
+    bin.pair(0x8b, 0)
+    ops.word(0)
+    ops.word(1)
+    invoke(plan.release(), 2, fail)
+    return ops.zero()

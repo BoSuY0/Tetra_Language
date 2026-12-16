@@ -1,0 +1,10 @@
+manifest "tetra.capsule.v1"
+capsule Scoped:
+    id "tetra://examples/scoped"
+    version "1.0.0"
+    entry "main.t4"
+    allow:
+        fs.read("./testdata/selfhost")
+        net.connect("127.0.0.1:443")
+        io
+        capability

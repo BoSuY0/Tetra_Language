@@ -35,8 +35,7 @@ run_tetra() {
   else
     if [[ -z "$tetra_bin" ]]; then
       tetra_bin="$tmp_dir/tetra"
-      GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 \
-        go build -buildvcs=false -o "$tetra_bin" ./cli/cmd/tetra
+      bash scripts/dev/bootstrap.sh --self-host -o "$tetra_bin" >&2
     fi
     "$tetra_bin" "$@"
   fi
@@ -58,14 +57,14 @@ check_pair() {
   run_tetra "$@" --format=json >"$json_path"
   run_tetra "$@" --format=toon >"$toon_path"
 
-  go run "$validator" --report "$json_path"
-  go run "$validator" --report "$toon_path"
+  go run ./tools/cmd/repo "$validator" --report "$json_path"
+  go run ./tools/cmd/repo "$validator" --report "$toon_path"
 }
 
-check_pair targets ./tools/internal/repocmd/validate-targets targets
-check_pair features ./tools/internal/repocmd/validate-features features
-check_pair formats ./tools/internal/repocmd/validate-formats formats
-check_pair doctor ./tools/internal/repocmd/validate-doctor doctor
+check_pair targets validate-targets targets
+check_pair features validate-features features
+check_pair formats validate-formats formats
+check_pair doctor validate-doctor doctor
 
 diagnostic_json="$tmp_dir/diagnostic.json"
 diagnostic_toon="$tmp_dir/diagnostic.toon"
@@ -108,9 +107,7 @@ run_tetra lsp --stdio-smoke examples/cli/flow/flow_hello.tetra --format=toon \
   >"$tmp_dir/lsp-smoke.toon"
 go run ./tools/cmd/repo validate-lsp-smoke --report "$tmp_dir/lsp-smoke.json" --format=json
 go run ./tools/cmd/repo validate-lsp-smoke --report "$tmp_dir/lsp-smoke.toon" --format=toon
-if run_tetra lsp \
-  --stdio \
-  --format=toon \
+if run_tetra lsp --stdio --format=toon \
   >"$tmp_dir/lsp-stdio-format.stdout" \
   2>"$tmp_dir/lsp-stdio-format.stderr"; then
   echo "expected lsp --stdio --format=toon to fail" >&2
@@ -245,7 +242,7 @@ cli_pattern='TestLSPCommandSmokeTOONFormat'
 cli_pattern+='|TestLSPStdioRejectsTOONFormat'
 cli_pattern+='|TestSmokeCommandWritesTOONReportMirror'
 cli_pattern+='|TestSmokeCommandListsCasesAsTOON'
-go_test ./cli/cmd/tetra -run "$cli_pattern" -count=1
+go_test ./cli/internal/cmd -run "$cli_pattern" -count=1
 
 toon_tool_packages=(
   ./tools/cmd/json-to-toon

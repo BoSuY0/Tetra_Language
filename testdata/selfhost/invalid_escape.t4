@@ -1,0 +1,14 @@
+module invalid_escape
+
+struct Window:
+    bytes: []u8
+
+func replace(out: inout Window) -> Int
+uses alloc, islands, mem:
+    island(64) as memory:
+        let temporary: []u8 = core.island_make_u8(memory, 8)
+        out.bytes = temporary
+    return 0
+
+func main() -> Int:
+    return 0

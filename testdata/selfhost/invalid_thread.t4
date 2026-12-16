@@ -1,0 +1,17 @@
+module invalid_thread
+
+var shared: Int
+
+func read_value() -> Int:
+    return shared
+
+func worker() -> Int
+uses mem:
+    return read_value()
+
+func main() -> Int
+uses alloc, mem, tasks:
+    let scope = core.task_scope_open(-1)
+    let child = core.start_thread(scope, worker())
+    let outcome = core.join_thread(scope, child)
+    return core.task_scope_close(scope) + outcome.error

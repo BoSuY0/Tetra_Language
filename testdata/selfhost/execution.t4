@@ -1,0 +1,238 @@
+// Exercise the public Surface batch ABI without a window server. The plan
+// assigns two 16x16 transparent tiles per worker to test descriptor reuse.
+module execution
+
+import lib.core.scene as scene
+import lib.core.surface_frame as frame
+import lib.core.surface_renderer as cpu
+
+func at(base: ptr, offset: Int) -> ptr:
+    unsafe:
+        let data = base as *mut u8
+        return data.offset(offset) as ptr
+    return 0
+
+func put(base: ptr, offset: Int, value: Int) -> Int:
+    unsafe:
+        let item = at(base, offset) as *mut i32
+        item.write(value)
+    return 0
+
+func get(base: ptr, offset: Int) -> Int:
+    unsafe:
+        let item = at(base, offset) as *const i32
+        return item.read()
+    return 0
+
+func store(base: ptr, offset: Int, value: ptr) -> Int:
+    unsafe:
+        let item = at(base, offset) as *mut ptr
+        item.write(value)
+    return 0
+
+func load(base: ptr, offset: Int) -> ptr:
+    unsafe:
+        let item = at(base, offset) as *const ptr
+        return item.read()
+    return 0
+
+func descriptor(row: ptr, offset: Int) -> Int:
+    put(row, offset, -846861224)
+    put(row, offset + 4, 880556715)
+    put(row, offset + 8, -530726273)
+    put(row, offset + 12, -1160811444)
+    put(row, offset + 16, 149761777)
+    put(row, offset + 20, -1089115554)
+    put(row, offset + 24, -220040178)
+    return put(row, offset + 28, -1565275460)
+
+func configure(
+    base: ptr, lanes: Int, list: borrow scene.DisplayList, plan: borrow frame.FramePlan
+) -> Int:
+    put(base, 0, cpu.persistent_context_magic())
+    put(base, 4, cpu.persistent_context_bytes())
+    put(base, 8, 1)
+    put(base, 12, 32 * lanes)
+    put(base, 16, 16)
+    put(base, 20, 16)
+    put(base, 24, 2 * lanes)
+    put(base, 28, lanes)
+    put(base, 32, 64)
+    put(base, 36, list.active_bank)
+    put(base, 40, list.active_words_len)
+    put(base, 44, list.active_span_len)
+    put(base, 48, plan.active_bank)
+    put(base, 52, 2 * lanes)
+    put(base, 64, 4096)
+    put(base, 68, 128)
+    unsafe:
+        store(base, 72, list.words.ptr)
+        put(base, 80, list.words.len)
+        store(base, 88, list.spans.ptr)
+        put(base, 96, list.spans.len)
+        store(base, 104, plan.tiles.ptr)
+        put(base, 112, plan.tiles.len)
+    // All resource tables are empty, with a non-null backing address.
+    for i in 0..<4:
+        store(base, 120 + i * 16, base)
+    put(base, 184, 1)
+    put(base, 188, 1)
+    let config = at(base, 320)
+    put(config, 0, 1)
+    put(config, 4, 80)
+    put(config, 8, 1)
+    put(config, 12, 7)
+    put(config, 16, 1)
+    put(config, 20, lanes)
+    put(config, 24, cpu.persistent_scratch_bytes())
+    put(config, 32, 1)
+    return descriptor(config, 40)
+
+func packet(base: ptr, lanes: Int, entry: Int, domain: ptr) -> Int:
+    let header = at(base, 512)
+    let job = at(base, 640)
+    put(header, 0, 1)
+    put(header, 4, 96)
+    put(header, 8, entry)
+    store(header, 16, domain)
+    put(header, 24, 1)
+    descriptor(header, 32)
+    store(header, 64, job)
+    put(header, 72, 256)
+    store(header, 80, at(base, 1920))
+    put(header, 88, lanes)
+    put(job, 0, 1)
+    put(job, 4, 256)
+    put(job, 8, 1)
+    descriptor(job, 16)
+    store(job, 88, domain)
+    put(job, 96, 1)
+    put(job, 104, entry)
+    put(job, 108, lanes)
+    store(job, 112, base)
+    put(job, 120, 320)
+    store(job, 128, at(base, 896))
+    put(job, 136, lanes * 128)
+    store(job, 144, at(base, 1408))
+    put(job, 152, lanes * 128)
+    store(job, 160, at(base, 1992))
+    put(job, 168, 1)
+    for i in 0..<lanes:
+        let row = at(base, 896 + 128 * i)
+        put(row, 0, 1)
+        put(row, 4, 128)
+        put(row, 8, 1)
+        put(row, 16, 1)
+        put(row, 20, i)
+        put(row, 24, i)
+        put(row, 28, 2)
+        store(row, 32, base)
+        put(row, 40, 320)
+        store(row, 48, base)
+        put(row, 56, 320)
+        store(row, 80, 0)
+        put(row, 88, 4608)
+        store(row, 96, 0)
+        put(row, 104, 2048)
+        store(row, 112, at(base, 1408 + 128 * i))
+        put(row, 120, i + 1)
+    return 0
+
+func render(base: ptr, lanes: Int, domain: ptr, mode: Int) -> Int
+uses mem, surface:
+    let header = at(base, 512)
+    let out = at(base, 1984)
+    let result = at(base, 1920)
+    packet(base, lanes, mode % 3 + 1, domain)
+    if mode == 0:
+        put(base, 896 + 88, 8388608)
+        if core.exec_v1_prepare_batch(domain, header, 96, out) != 1:
+            return 11
+        put(base, 896 + 88, 4608)
+        if core.exec_v1_prepare_batch(domain, at(header, 1), 96, out) != 1:
+            return 12
+    if mode == 1:
+        put(base, 0, 0)
+    if core.exec_v1_prepare_batch(domain, header, 96, out) != 0:
+        return 13
+    let ticket = load(out, 0)
+    if core.exec_v1_domain_close(domain) != 13 || core.exec_v1_join(ticket, 0, result) != 2:
+        return 14
+    put(result, 60, -1)
+    if mode == 0:
+        if core.exec_v1_cancel(ticket, 0) != 1 || core.exec_v1_cancel(ticket, 1) != 0 ||
+           core.exec_v1_cancel(ticket, 1) != 2 || core.exec_v1_submit(ticket) != 2:
+            return 15
+    else:
+        if core.exec_v1_submit(ticket) != 0 || core.exec_v1_submit(ticket) != 2:
+            return 16
+    if core.exec_v1_join(ticket, 0, result) != 0 || core.exec_v1_join(ticket, 0, result) != 3:
+        return 17
+    if get(result, 24) != lanes || load(result, 32) != ticket || get(result, 60) != 0:
+        return 18
+    if mode == 0:
+        if get(result, 8) != 5 || get(result, 28) != lanes || get(base, 1992) != 1:
+            return 19
+        return 0
+    if mode == 1:
+        put(base, 0, cpu.persistent_context_magic())
+        if get(result, 8) != 8 || get(result, 16) != 0 || get(base, 1408 + 24) != 4:
+            return 20
+        return 0
+    if get(result, 8) != 0 || get(result, 16) != -1 || get(result, 20) != lanes:
+        return 21
+    for i in 0..<lanes:
+        let done = at(base, 1408 + 128 * i)
+        if get(done, 24) != 3 || get(done, 40) != 2 || get(done, 56) != 2048 ||
+           get(done, 100) != i + 1:
+            return 22
+        // First and last little-endian words of SHA-256 over 2048 zero bytes.
+        if get(done, 64) != -1458921243 || get(done, 92) != -1383878346:
+            return 23
+    return 0
+
+func run_lanes(lanes: Int) -> Int
+uses alloc, mem, surface:
+    var words = core.make_i32(64)
+    var spans = core.make_i32(16)
+    var list = scene.display_list_init(words, spans)
+    var tiles = core.make_i32(64)
+    var plan = frame.init(tiles)
+    if scene.display_list_begin(list, 1) != 0 || scene.display_list_commit(list) != 0 ||
+       frame.begin(plan, 1, lanes * 32, 16, 16) != 0:
+        return 1
+    for i in 0..<lanes * 2:
+        if frame.mark_tile(plan, i, 0) != 0:
+            return 2
+    if frame.commit(plan, 1, lanes * 32, 16, 16) != 0:
+        return 3
+    var storage = core.make_u8(8192)
+    unsafe:
+        let base = storage.ptr
+        if (base as usize & 63usize) != 0usize:
+            return 4
+        configure(base, lanes, list, plan)
+        let config = at(base, 320)
+        let out = at(base, 448)
+        put(config, 40, 0)
+        if core.exec_v1_domain_open(1, config, 80, out) != 10:
+            return 5
+        descriptor(config, 40)
+        if core.exec_v1_domain_open(1, config, 80, out) != 0:
+            return 6
+        let domain = load(out, 0)
+        for mode in 0..<8:
+            let status = render(base, lanes, domain, mode)
+            if status != 0:
+                return status
+        if core.exec_v1_domain_close(domain) != 0 || core.exec_v1_domain_close(domain) != 3:
+            return 7
+    return 0
+
+func main() -> Int
+uses alloc, mem, surface:
+    for n in 1..=4:
+        let code = run_lanes(n)
+        if code != 0:
+            return code
+    return 0

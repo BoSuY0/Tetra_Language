@@ -1,0 +1,272 @@
+// Hash the semantic layout, not target pointer sizes or process addresses.
+// A change in a nested field or payload invalidates a pending generation.
+module link.state_schema
+
+import frontend.lexer as lex
+import frontend.surface_app as app
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.digest as sha
+import runtime.host as host
+import sema.signature as sig
+import sema.symbols as sym
+import sema.variants as cases
+
+var visited: [8192]Int
+var starts: [8192]Int
+var lengths: [8192]Int
+
+func payload(id: Int, tag: Int, n: Int) -> Int:
+    return sym.argtype(id, cases.column(id, tag, n))
+
+func width(ty: Int, depth: Int) -> Int
+uses io:
+    if depth > 32:
+        return host.fail("recursive Surface state layout")
+    if ty == 3 || sym.slice(ty):
+        return 2
+    if !sym.record(ty):
+        return 1
+    let id = ty - 32
+    if cases.optional(ty):
+        return 1 + width(sym.argtype(id, 1), depth + 1)
+    var size = 0
+    var i = 0
+    if cases.tagged(ty):
+        while i < cases.count(id):
+            let words = payload_slots(id, i, depth)
+            if words > size:
+                size = words
+            i += 1
+        return size + 1
+    while i < sym.size(id):
+        size += width(sym.argtype(id, i), depth + 1)
+        i += 1
+    return size
+
+func payload_slots(id: Int, tag: Int, depth: Int) -> Int
+uses io:
+    var n = 0
+    var i = 1
+    while i <= cases.size(id, tag):
+        n += width(payload(id, tag, i), depth + 1)
+        i += 1
+    return n
+
+func kind(ty: Int) -> Int:
+    if ty == 1:
+        return 0
+    if ty == 5:
+        return 1
+    if ty == 4:
+        return 2
+    if ty == 2:
+        return 3
+    if sym.pointer(ty):
+        return 4
+    if sym.slice(ty):
+        return 5
+    if ty == 3:
+        return 6
+    if cases.optional(ty):
+        return 13
+    if cases.tagged(ty):
+        return 12
+    if sym.record(ty):
+        if sym.overlay(ty - 32):
+            return 24
+        return 7
+    if ty == 6:
+        return 14
+    if ty == sym.I8:
+        return 16
+    if ty == 15:
+        return 17
+    if ty == 7:
+        return 18
+    if ty == 8:
+        return 19
+    if ty == sym.F32:
+        return 20
+    if ty == sym.F64:
+        return 21
+    if ty == sym.CHAR:
+        return 22
+    return 15
+
+func repr(ty: Int) -> String:
+    if !sym.record(ty) || cases.tagged(ty):
+        return ""
+    let r = sym.margin(ty - 32)
+    if r == 1:
+        return "C"
+    if r == 2:
+        return "packed"
+    if r == sym.TRANSPARENT:
+        return "transparent"
+    return "tetra"
+
+func spelling(ty: Int, token: Int) -> Int
+uses io:
+    if cases.optional(ty):
+        spelling(sym.argtype(ty - 32, 1), token)
+        return bin.byte0(63)
+    if sym.slice(ty):
+        bin.raw("[]")
+        return spelling(sym.item(ty), token + 2)
+    if sym.record(ty):
+        return sig.spelling(ty, token, app.module_name(sym.owner(ty - 32)))
+    return sig.spelling(ty, token, wire.text_view(""))
+
+func named(ty: Int, token: Int) -> Int
+uses io:
+    let begin = bin.pos()
+    spelling(ty, token)
+    let length = bin.pos() - begin
+    bin.rewind(begin)
+    bin.number(length)
+    bin.byte0(58)
+    let at = bin.pos()
+    spelling(ty, token)
+    return at
+
+func known(at: Int) -> Bool
+uses io:
+    let name = bin.tail(at)
+    var code = 0
+    var i = 0
+    while i < name.len:
+        code = (code * 31 + wire.view_byte(name, i)) & 8191
+        i += 1
+    var tries = 0
+    while visited[code] != 0:
+        let old = bin.tail(starts[code])
+        if lengths[code] == name.len &&
+           bin.compare(wire.View(data: old.data, len: name.len), name) == 0:
+            return true
+        code = (code + 1) & 8191
+        tries += 1
+        if tries == 8192:
+            host.fail("too many Surface state types")
+    visited[code] = 1
+    starts[code] = at
+    lengths[code] = name.len
+    return false
+
+func field(t: Int, index: Int, slots: Int) -> Int:
+    bin.number(lex.end(t) - lex.begin(t))
+    bin.byte0(58)
+    sig.token(t)
+    bin.byte0(58)
+    bin.number(index)
+    bin.byte0(58)
+    bin.number(slots)
+    return bin.byte0(59)
+
+func enumeration(id: Int, actions: Bool, depth: Int) -> Int
+uses io:
+    var tag = 0
+    while tag < cases.count(id):
+        let t = cases.name(id, tag)
+        bin.raw("case:")
+        field(t, tag, payload_slots(id, tag, 0))
+        var n = 1
+        while n <= cases.size(id, tag):
+            let ty = payload(id, tag, n)
+            if actions:
+                bin.raw("payload:")
+                named(ty, t + 2 * n)
+                bin.byte0(59)
+            else:
+                describe(ty, t + 2 * n, depth + 1)
+            n += 1
+        tag += 1
+    return tag
+
+func describe(ty: Int, token: Int, depth: Int) -> Int
+uses io:
+    if depth > 64 || bin.pos() >= 8388608:
+        return host.fail("Surface state schema exceeds the layout budget")
+    bin.raw("type:")
+    let seen = known(named(ty, token))
+    if seen:
+        return bin.raw(";ref;")
+    bin.raw(";kind:")
+    bin.number(kind(sym.plain(ty)))
+    bin.raw(";slots:")
+    bin.number(width(ty, 0))
+    bin.raw(";repr:")
+    let representation = repr(ty)
+    bin.number(representation.len)
+    bin.byte0(58)
+    bin.raw(representation)
+    bin.byte0(59)
+    if ty == 3 || sym.slice(ty):
+        bin.raw("field:3:ptr:0:1;")
+        describe(19, 0, depth + 1)
+        bin.raw("field:3:len:1:1;")
+        describe(1, 0, depth + 1)
+        bin.raw("array:0;")
+        if ty == 3:
+            return describe(4, 0, depth + 1)
+        return describe(sym.item(ty), token + 2, depth + 1)
+    if !sym.record(ty):
+        return 0
+    let id = ty - 32
+    if cases.optional(ty):
+        bin.raw("array:0;")
+        return describe(sym.argtype(id, 1), token, depth + 1)
+    if cases.tagged(ty):
+        return enumeration(id, false, depth)
+    var i = 0
+    var offset = 0
+    while i < sym.size(id):
+        let name = sym.argname(id, i)
+        let item = sym.argtype(id, i)
+        let n = width(item, 0)
+        bin.raw("field:")
+        field(name, offset, n)
+        describe(item, name + 2, depth + 1)
+        offset += n
+        i += 1
+    return offset
+
+func end(at: Int) -> Int
+uses io:
+    let digest = sha.hex(bin.tail(at))
+    bin.rewind(at)
+    return json.quoted(digest)
+
+pub func emit(web: Bool) -> Int
+uses io:
+    let state = app.state()
+    if state == 0:
+        return 0
+    var i = 0
+    while i < 8192:
+        visited[i] = 0
+        i += 1
+    let n = width(state, 0)
+    if web:
+        json.number("surface_state_slots", n)
+        json.key("surface_state_schema_sha256")
+    else:
+        json.number("state_slots", n)
+        json.key("state_schema_sha256")
+    let at = bin.pos()
+    describe(state, sym.token(state - 32), 0)
+    end(at)
+    if web:
+        let action = app.action()
+        let id = action - 32
+        if cases.count(id) > 0:
+            json.number("surface_action_count", cases.count(id))
+        json.key("surface_action_schema_sha256")
+        let from = bin.pos()
+        bin.raw("surface-actions-v2:")
+        named(action, sym.token(id))
+        bin.byte0(59)
+        enumeration(id, true, 0)
+        end(from)
+    return n

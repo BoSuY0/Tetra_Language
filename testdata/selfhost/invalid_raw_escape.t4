@@ -1,0 +1,12 @@
+module invalid_raw_escape
+
+func bad() -> ptr throws raw.AllocateError
+uses capability, mem:
+    unsafe:
+        let mem = core.cap_mem()
+        let provider = core.memrt_allocator(mem)
+        let owner = try core.allocate_raw(raw.Layout(bytes: 4, alignment: 4), provider, mem)
+        return core.borrow_raw(owner)
+
+func main() -> Int:
+    return 0

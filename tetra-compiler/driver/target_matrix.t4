@@ -1,0 +1,124 @@
+// Suite selection is separate from file discovery: an unsupported suite
+// must not silently run the current directory's tests.
+module driver.target_matrix
+
+import driver.capabilities as caps
+import driver.paths as paths
+import driver.platforms as platforms
+import driver.results as results
+import driver.spelling as str
+import driver.target_atomic as atomic
+import driver.target_ffi as ffi
+import driver.target_fuzz as fuzz
+import driver.target_linux as linux
+import driver.target_probe as probe
+import driver.target_wasm as wasm
+import link.image as bin
+import runtime.cases as cases
+import runtime.diagnostic as diagnostic
+import runtime.host as host
+
+const SUITE_ORDER: [5]Int = [14, 1, 7, 6, 15]
+
+func names(mask: Int, flags: Bool) -> Int:
+    let at = bin.pos()
+    if mask & host.ABI_SUITE != 0:
+        if flags:
+            bin.raw("--abi")
+        else:
+            bin.raw("ABI torture")
+    if mask & host.ATOMIC_SUITE != 0:
+        if bin.pos() != at:
+            bin.raw(", ")
+        if flags:
+            bin.raw("--atomic-stress")
+        else:
+            bin.raw("atomic stress")
+    if mask & host.FUZZ_SUITE != 0:
+        if bin.pos() != at:
+            bin.raw(", ")
+        if flags:
+            bin.raw("--fuzz")
+        else:
+            bin.raw("fuzz")
+    return bin.pos()
+
+func unsupported(mask: Int) -> Int
+uses io:
+    let at = bin.pos()
+    names(mask, false)
+    bin.raw(" (")
+    names(mask, true)
+    bin.raw(") for target ")
+    bin.raw(host.triple())
+    bin.raw(" is not implemented yet: no real target runner or oracle is wired; ")
+    bin.raw("no fake or skipped tests will be emitted")
+    return host.error_status(2, "test suite ", str.text(str.capture(at)))
+
+func selection(id: Int) -> Int
+uses io:
+    let explicit = host.test_option(7)
+    if explicit != 0:
+        return explicit
+    if cases.benchmark() || !host.selected() || host.test_paths() > 0:
+        return 0
+    if host.test_option(1) != 0 && !host.argument(host.test_option(1), ""):
+        return 0
+    if (id == 1 || id == 14 || id == 15) && paths.discover(str.literal("."), "Capsule.t4") == 0:
+        return host.ABI_SUITE
+    return 0
+
+func abi(id: Int) -> Int
+uses io:
+    if id == 2 || id == 12:
+        return wasm.run(id)
+    ffi.run(id)
+    if id == 6 || id == 7:
+        return 0
+    return linux.run(id)
+
+func matrix(brutal: Bool) -> Int
+uses io:
+    var i = 0
+    while i < 5:
+        abi(SUITE_ORDER[i])
+        i += 1
+    if brutal:
+        i = 0
+        while i < 5:
+            atomic.run(SUITE_ORDER[i])
+            i += 1
+        i = 0
+        while i < 5:
+            fuzz.run(SUITE_ORDER[i])
+            i += 1
+    return 0
+
+pub func run() -> Int
+uses io:
+    str.start()
+    let id = host.target_id()
+    let mask = selection(id)
+    if mask == 0:
+        if !host.wasm() && !platforms.probe(id):
+            diagnostic.mark(3003)
+            let detail = str.join(str.literal(host.triple()), ": ", caps.unavailable(id))
+            return host.error_status(2, "cannot run tests for target ", str.text(detail))
+        return -1
+    let hosted = id == 14 || id == 15 || id == 1 || id == 6 || id == 7
+    let all = mask & (host.ALL_SUITES | host.BRUTAL) != 0
+    let single = mask == host.FUZZ_SUITE || mask == host.ATOMIC_SUITE || mask == host.ABI_SUITE
+    let portable = mask == host.ABI_SUITE && (id == 2 || id == 12)
+    if !all && !portable && (!single || !hosted):
+        return unsupported(mask)
+    probe.open(all)
+    if all:
+        matrix(mask & host.BRUTAL != 0)
+    else if mask == host.FUZZ_SUITE:
+        fuzz.run(id)
+    else if mask == host.ABI_SUITE:
+        abi(id)
+    else:
+        atomic.run(id)
+    probe.close()
+    return results.finish()

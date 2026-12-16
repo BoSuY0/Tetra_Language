@@ -1,0 +1,221 @@
+// An owning global has one birth and a process-exit cleanup. Check the
+// direct call graph before any optimization or unreachable-code removal.
+module sema.roots
+
+import frontend.lexer as lex
+import ir.code as ir
+import runtime.column as column
+import sema.generic as gen
+import sema.loans as loans
+import sema.places as places
+import sema.symbols as sym
+import sema.views as views
+
+var count: Int
+var bindings: ptr
+var starts: ptr
+var limits: ptr
+var constructors: ptr
+var access: ptr
+var callbacks: ptr
+var text_proofs: ptr
+var proofs: Int
+
+pub func declare(id: Int, start: Int, limit: Int, immutable: Bool) -> Int
+uses io:
+    if sym.owner(id) != 1 || sym.exported(id):
+        return lex.ownership(sym.token(id), "owned globals require private entry-module storage")
+    if count == 0:
+        bindings = column.reserve(65536)
+        starts = column.reserve(65536)
+        limits = column.reserve(65536)
+        constructors = column.reserve(65536)
+        access = column.reserve(65536)
+        callbacks = column.reserve(65536)
+    count += 1
+    column.write(bindings, count, id)
+    column.write(starts, count, start)
+    column.write(limits, count, limit)
+    if immutable:
+        return sym.process_root(id, -count)
+    return sym.process_root(id, count)
+
+pub func size() -> Int:
+    return count
+
+pub func binding(i: Int) -> Int
+uses io:
+    return column.read(bindings, i)
+
+pub func first(i: Int) -> Int
+uses io:
+    return column.read(starts, i)
+
+pub func limit(i: Int) -> Int
+uses io:
+    return column.read(limits, i)
+
+pub func constructor(i: Int, id: Int) -> Int
+uses io:
+    return column.write(constructors, i, ir.defined(id))
+
+// A String returned by a call can refer to program data. Defer its
+// freshness proof until every return and control-flow edge is available.
+pub func needs_proof() -> Bool:
+    return proofs != 0
+
+pub func proof(id: Int) -> Int
+uses io:
+    return column.read(text_proofs, id)
+
+pub func checked() -> Int
+uses io:
+    text_proofs = column.release(text_proofs)
+    proofs = 0
+    return 0
+
+pub func producer(t: Int, ty: Int) -> Int
+uses io:
+    var at = ir.pc() - 1
+    if ir.op(at) == ir.DYNAMIC:
+        return lex.ownership(t, "owned global requires a direct producer")
+    if ty == 3 && ir.op(at) == ir.LOCAL && lex.at() == t + 1 && sym.local_name(t):
+        let id = sym.lookup(sym.owner(sym.current()), t)
+        if places.guard_slot(id) != 0:
+            return id
+        if sym.kind(id) != 4 || sym.view(id) != 0 || sym.value(id) >= 0:
+            return lex.ownership(t, "global String replacement requires an owned local")
+        while at > 0 && ir.op(at) != ir.ENTER:
+            if ir.op(at) == ir.SAVE && ir.arg(at) == sym.value(id):
+                break
+            at -= 1
+        if at == 0 || ir.op(at - 1) != ir.CALL:
+            return lex.ownership(t, "global String replacement requires a direct producer")
+        at -= 1
+        loans.take(id, t, 3, loans.mark())
+        views.transferred()
+    if ir.op(at) != ir.CALL:
+        return t
+    let factory = ir.arg(at)
+    if sym.borrowed_result(factory):
+        return lex.ownership(t, "borrowed result cannot initialize an owned global")
+    var i = 0
+    while i < sym.size(factory):
+        let item = sym.argtype(factory, i)
+        if !sym.scalar(item) || item == 3 && sym.mode(factory, i) != 1:
+            return lex.ownership(t, "global producer requires scalar or borrowed String inputs")
+        i += 1
+    if ty == 3:
+        if proofs == 0:
+            text_proofs = column.reserve(65536)
+        column.write(text_proofs, factory, t)
+        proofs += 1
+        // The post-typecheck pass removes this conversion for producers
+        // that already transfer an allocation.
+        ir.emit(ir.STRING_COPY, 3, -factory)
+    return t
+
+pub func index(t: Int, first_op: Int, compound: Bool) -> Int
+uses io:
+    if !compound:
+        if count == 0 || sym.local_name(t):
+            return t
+        let id = sym.lookup(sym.owner(sym.current()), t)
+        if sym.ordinal(id) == 0:
+            return t
+    var i = first_op
+    while i < ir.pc():
+        let op = ir.op(i)
+        let call = op == ir.CALL || op == ir.DYNAMIC || op == ir.INVOKE || op == ir.C_INDIRECT
+        let system = op == ir.SYSTEM || op == ir.FOREIGN || op == ir.WAIT_FD || op == ir.NOW
+        if call || system || op == ir.ATOMIC || op >= ir.SCOPE && op <= ir.CLOSE:
+            if compound:
+                return lex.error(t, "compound index assignment target with side effects")
+            return lex.ownership(t, "owned global index requires a pure expression")
+        i += 1
+    return t
+
+pub func finish() -> Int
+uses io:
+    bindings = column.release(bindings)
+    starts = column.release(starts)
+    limits = column.release(limits)
+    constructors = column.release(constructors)
+    access = column.release(access)
+    callbacks = column.release(callbacks)
+    count = 0
+    return sym.finish_roots()
+
+pub func initialize() -> Int
+uses io:
+    var i = 1
+    while i <= count:
+        ir.emit(ir.CALL, column.read(constructors, i), 0)
+        ir.emit(ir.POP, 0, 0)
+        i += 1
+    return count
+
+pub func use(id: Int, t: Int, write: Bool) -> Int
+uses io:
+    var order = sym.ordinal(id)
+    if order < 0:
+        if write:
+            return lex.ownership(t, "owned global is immutable")
+        order = -order
+    if order > column.read(access, sym.current()):
+        column.write(access, sym.current(), order)
+    return id
+
+pub func address(id: Int) -> Int
+uses io:
+    if count != 0:
+        column.write(callbacks, id, 1)
+    return id
+
+// The highest declaration a callee can read also constrains every caller.
+// Reject cycles through main and access through exported or indirect entry
+// points, including tasks, actors and callback constants.
+pub func verify() -> Int
+uses io:
+    if count == 0:
+        return 0
+    let main_id = sym.entry()
+    if main_id == 0:
+        return lex.ownership(sym.token(binding(1)), "owned globals require an executable entry")
+    var caller = 0
+    var changed = true
+    while changed:
+        changed = false
+        var pc = 0
+        while pc < ir.pc():
+            let op = ir.op(pc)
+            let target = ir.arg(pc)
+            if op == ir.ENTER:
+                caller = ir.aux(pc)
+            else if op == ir.FUNCTION || op == ir.THREAD || op == ir.C_ENTRY:
+                address(target)
+            else if op == ir.CALL:
+                if target == main_id:
+                    return lex.ownership(sym.token(caller), "recursive entry cannot own globals")
+                let required = column.read(access, target)
+                if required > column.read(access, caller):
+                    column.write(access, caller, required)
+                    changed = true
+            pc += 1
+    var i = 1
+    while i <= count:
+        if column.read(access, column.read(constructors, i)) >= i:
+            return lex.ownership(sym.token(binding(i)), "global read before initialization")
+        i += 1
+    var id = 1
+    while id <= sym.count():
+        if sym.owner(id) == 1 && lex.prefix(sym.token(id), "__tetra_global_replace_"):
+            return lex.ownership(sym.token(id), "reserved global replacement name")
+        if column.read(access, id) != 0:
+            if column.read(callbacks, id) != 0 || sym.asynchronous(id) || sym.exported(id) ||
+               gen.template_id(id) != 0 || sym.owner(id) != 1:
+                return lex.ownership(sym.token(id), "indirect or exported access to owned global")
+            if sym.typ(id) != 0 && (!sym.scalar(sym.typ(id)) || sym.typ(id) == 3):
+                return lex.ownership(sym.token(id), "global access requires a scalar result")
+        id += 1
+    return count

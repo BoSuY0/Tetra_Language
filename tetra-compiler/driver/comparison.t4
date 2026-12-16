@@ -1,0 +1,161 @@
+module driver.comparison
+
+import driver.flags as flags
+import driver.medians as medians
+import driver.pair_files as refs
+import driver.pairs as pairs
+import driver.paths as paths
+import driver.performance_input as input
+import driver.spool as spool
+import driver.structured as doc
+import link.image as bin
+import link.json as json
+import link.real_text as real
+import runtime.host as host
+
+func ratio(left: borrow pairs.Stats, right: borrow pairs.Stats, kind: Int) -> f64
+uses io:
+    if kind == 0:
+        return left.rss as f64 / right.rss as f64
+    if kind == 1:
+        return left.peak as f64 / right.peak as f64
+    if kind == 2:
+        if right.ticks == 0i64:
+            host.fail("missing comparable Electron CPU activity")
+        return (left.ticks as f64 / left.elapsed as f64) /
+            (right.ticks as f64 / right.elapsed as f64)
+    return left.fraction
+
+func median(kind: Int) -> f64
+uses io:
+    medians.start(refs.N)
+    var i = 0
+    while i < refs.N:
+        let n = pairs.index(i)
+        let left = pairs.stats(n, 0)
+        let right = pairs.stats(n, 1)
+        medians.ratio(ratio(left, right, kind))
+        i += 1
+    return medians.middle()
+
+func absolute(peak: Bool) -> i64
+uses io:
+    medians.start(refs.N)
+    var i = 0
+    while i < refs.N:
+        let left = pairs.stats(pairs.index(i), 0)
+        if peak:
+            medians.add(left.peak)
+        else:
+            medians.add(left.rss)
+        i += 1
+    return medians.integer()
+
+func pair(n: Int) -> Int
+uses io:
+    let left = pairs.stats(n, 0)
+    let right = pairs.stats(n, 1)
+    json.item()
+    json.object()
+    doc.property("pair_id", pairs.id(n))
+    json.number("run_index", n)
+    doc.number("surface_median_rss_bytes", left.rss)
+    doc.number("electron_median_rss_bytes", right.rss)
+    real.field("rss_ratio", ratio(left, right, 0))
+    doc.number("surface_peak_rss_bytes", left.peak)
+    doc.number("electron_peak_rss_bytes", right.peak)
+    real.field("peak_rss_ratio", ratio(left, right, 1))
+    doc.number("surface_cpu_ticks", left.ticks)
+    doc.number("electron_cpu_ticks", right.ticks)
+    real.field("cpu_rate_ratio", ratio(left, right, 2))
+    real.field("surface_cpu_core_fraction", left.fraction)
+    real.field("electron_cpu_core_fraction", right.fraction)
+    return json.close()
+
+func budget(key: borrow String, pass: Bool) -> Int
+uses io:
+    if !pass:
+        bin.rewind(0)
+        bin.raw("paired performance budget failure: ")
+        bin.raw(key)
+        bin.byte0(10)
+        bin.send(2)
+        return host.fail("paired evidence did not meet performance thresholds")
+    return json.boolean(key, true)
+
+func summary(hash: Int) -> Int
+uses io:
+    input.start()
+    json.object()
+    json.field("schema", "tetra.surface2.performance.comparison.v1")
+    doc.property("manifest_sha256", hash)
+    json.number("pair_count", refs.N)
+    json.key("pairs")
+    json.array()
+    var n = 1
+    while n <= 1000:
+        if pairs.id(n) != 0:
+            pair(n)
+        n += 1
+    json.close()
+    let rss = median(0)
+    let peak = median(1)
+    let cpu = median(2)
+    let fraction = median(3)
+    let steady = absolute(false)
+    let high = absolute(true)
+    real.field("median_rss_ratio", rss)
+    real.field("median_peak_rss_ratio", peak)
+    doc.number("median_surface_rss_bytes", steady)
+    doc.number("median_surface_peak_rss_bytes", high)
+    real.field("median_cpu_ratio", cpu)
+    real.field("median_surface_cpu_core_fraction", fraction)
+    budget("rss_budget_pass", rss <= 0.40)
+    budget("peak_rss_budget_pass", peak <= 0.40)
+    budget("steady_rss_absolute_budget_pass", steady <= 41943040i64)
+    budget("peak_rss_absolute_budget_pass", high <= 67108864i64)
+    budget("idle_cpu_budget_pass", cpu <= 0.50)
+    budget("absolute_idle_cpu_budget_pass", fraction <= 0.003)
+    let size = pairs.bytes(0) as f64 / pairs.bytes(1) as f64
+    doc.number("surface_package_bytes", pairs.bytes(0))
+    doc.number("electron_package_bytes", pairs.bytes(1))
+    real.field("package_ratio", size)
+    budget("package_budget_pass", size <= 0.25)
+    json.boolean("promotion_eligible", false)
+    json.key("nonclaims")
+    json.array()
+    json.item()
+    json.string("startup and input-to-present latency are not present")
+    json.item()
+    json.string("presentation timestamps and 30-minute soak are not present")
+    json.close()
+    return json.close()
+
+pub func compare(first: Int) -> Int
+uses io:
+    let result = flags.command(first, "manifest: out:", "Compare the pairs in --manifest FILE.")
+    if result >= 0:
+        return result
+    if flags.value("manifest") == 0:
+        return 2
+    let out = input.output()
+    let hash = refs.manifest(paths.absolute(flags.path("manifest")))
+    pairs.load()
+    summary(hash)
+    spool.write(out, -1)
+    bin.rewind(0)
+    bin.raw("compared 30 paired Surface/Electron raw runs\n")
+    return bin.send(1)
+
+pub func freeze(first: Int) -> Int
+uses io:
+    let result = flags.command(first, "root: surface-dir: electron-dir: out:",
+        "Freeze a manifest of matching Surface and Electron samples.")
+    if result >= 0:
+        return result
+    let out = input.output()
+    refs.collect(out)
+    pairs.load()
+    refs.emit()
+    spool.write(out, -1)
+    return doc.done("froze 30+30 hash-bound raw reports in ", flags.value("out"))

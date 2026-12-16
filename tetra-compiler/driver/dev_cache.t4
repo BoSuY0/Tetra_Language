@@ -1,0 +1,287 @@
+// One process-local generation. A warm hit requires the complete input
+// closure and every cached artifact to still match the recorded digests.
+module driver.dev_cache
+
+import driver.content as content
+import driver.document as data
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.digest as sha
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+
+var inputs: [4096]Int
+var digests: [4096]Int
+var count: Int
+var names: [16]Int
+var hashes: [16]Int
+var modes: [16]Int
+var total: Int
+var cache: Int
+var modules0: Int
+var slots0: Int
+var schema0: Int
+var notify: Int = -1
+var recheck: Bool
+var notified: Bool
+
+// Directory watches also cover editors which replace a file by rename.
+// Missing inotify support falls back to comparing content at each tick.
+pub func monitor() -> Int
+uses io:
+    // Close the interval between validating the source and adding watches.
+    recheck = true
+    if notify >= 0:
+        linux.close(notify as i64)
+    notify = linux.syscall1(294u64, 526336u64) as Int
+    var i = 0
+    while notify >= 0 && i < count:
+        let dir = str.terminated(paths.parent(inputs[i]))
+        unsafe:
+            let rc = linux.syscall3(254u64, notify as u64, dir.data as u64, 0x0fceu64)
+            if rc < 0i64:
+                linux.close(notify as i64)
+                notify = -1
+        i += 1
+    return notify
+
+pub func events(buffer: inout wire.Buffer) -> Bool
+uses io:
+    notified = false
+    if notify < 0:
+        return true
+    let data0 = wire.write_ptr(buffer, 0, 32768)
+    var found = recheck
+    recheck = false
+    var i = 0
+    while i < 32:
+        let n = linux.read(notify as i64, data0, 32768usize)
+        if n == -11i64:
+            break
+        if n <= 0i64:
+            return true
+        found = true
+        notified = true
+        i += 1
+    return found
+
+pub func received() -> Bool:
+    return notified
+
+pub func modules() -> Int:
+    return modules0
+
+pub func slots() -> Int:
+    return slots0
+
+pub func schema() -> Int:
+    return schema0
+
+pub func directory() -> Int:
+    return cache
+
+func index(name: Int) -> Int:
+    var i = 0
+    while i < total:
+        if name == names[i]:
+            return i
+        i += 1
+    return -1
+
+pub func hash(name: Int) -> Int:
+    let i = index(name)
+    if i < 0:
+        return 0
+    return hashes[i]
+
+pub func observe(record: Int, require_same: Bool) -> Int
+uses io:
+    var d = doc.parse(record)
+    let candidate = doc.field(d, 0, "state_schema_sha256")
+    if require_same && schema0 != candidate:
+        data.close(d)
+        return -1
+    let list = doc.array(d, 0, "inputs")
+    let end = data.token(d, list).next
+    var i = list + 1
+    var pending = 2048
+    while i < end:
+        if i + 1 >= end || pending >= 4096:
+            return host.fail("invalid dependency closure")
+        inputs[pending] = doc.text(d, i)
+        digests[pending] = doc.text(d, i + 1)
+        pending += 1
+        i += 2
+    if pending == 2048:
+        return host.fail("empty dependency closure")
+    if compare(2048, pending):
+        // A save raced compilation. Retry against the previous closure.
+        recheck = true
+        data.close(d)
+        return -2
+    modules0 = str.intern(data.bytes(d, doc.array(d, 0, "modules")))
+    slots0 = data.integer(d, 0, "state_slots")
+    schema0 = candidate
+    data.close(d)
+    return activate(pending)
+
+func activate(pending: Int) -> Int:
+    count = pending - 2048
+    var i = 0
+    while i < count:
+        inputs[i] = inputs[i + 2048]
+        digests[i] = digests[i + 2048]
+        i += 1
+    return count
+
+func add(pending: Int, name: Int, hash0: Int) -> Int
+uses io:
+    var i = 2048
+    while i < pending:
+        if inputs[i] == name:
+            return pending
+        i += 1
+    if pending >= 4096:
+        return host.fail("too many watched files")
+    inputs[pending] = name
+    digests[pending] = hash0
+    return pending + 1
+
+// A failed worker may not have reached all imports. Retain the previous
+// closure in that case, replacing hashes for files that were read again.
+pub func track(bytes: wire.View, root: Int, success: Bool) -> Int
+uses io:
+    var pending = 2048
+    var i = 0
+    while i < bytes.len:
+        let start = i
+        while i < bytes.len && wire.view_byte(bytes, i) != 0:
+            i += 1
+        if i == start || i > bytes.len - 65:
+            if success:
+                return host.fail("incomplete dependency journal")
+            break
+        let name = str.intern(paths.slice(bytes, start, i))
+        let h = str.intern(paths.slice(bytes, i + 1, i + 65))
+        pending = add(pending, name, h)
+        i += 65
+    if !success:
+        i = 0
+        while i < count:
+            pending = add(pending, inputs[i], digests[i])
+            i += 1
+        pending = add(pending, root, 0)
+    if pending == 2048:
+        return host.fail("missing watch inputs")
+    return activate(pending)
+
+func compare(start: Int, end: Int) -> Bool
+uses io:
+    var buffer = wire.allocate(16777217)
+    var i = start
+    var dirty = false
+    while i < end:
+        let n = files.read(-100, str.text(inputs[i]), buffer)
+        var actual = 0
+        if n >= 0:
+            actual = str.intern(sha.hex(wire.view(buffer, 0, n)))
+        if actual != digests[i]:
+            dirty = true
+            digests[i] = actual
+        i += 1
+    wire.close(buffer)
+    return dirty
+
+pub func changed() -> Bool
+uses io:
+    return compare(0, count)
+
+// Only the compiler's private staging directory supplies names and hashes.
+// Never learn new routes from a previous live directory.
+pub func adopt(dir: Int, dest: Int) -> Int
+uses io:
+    cache = dest
+    total = 0
+    let fd = files.directory(-100, str.text(dir), false)
+    if fd < 0:
+        return host.fail("missing Surface artifacts")
+    entries.start(0)
+    while entries.advance(fd, 0):
+        let leaf = entries.name(0)
+        if total == 16 || entries.kind(0) != 8 ||
+           !files.equal(leaf, "app") && !files.equal(paths.slice(leaf, 0, 4), "app."):
+            return host.fail("unexpected staged Surface artifact")
+        let file = content.inspect(fd, leaf)
+        names[total] = str.intern(leaf)
+        hashes[total] = file.hash
+        modes[total] = file.mode
+        total += 1
+    linux.close(fd as i64)
+    if total == 0:
+        return host.fail("missing staged Surface build")
+    return total
+
+func current(fd: Int, i: Int) -> Int
+uses io:
+    let f = files.open(fd, str.text(names[i]), 2048)
+    if f < 0:
+        return host.fail("missing live generation artifact")
+    let mode = files.snapshot(f)
+    let item = content.consume(f)
+    linux.close(f as i64)
+    if item.hash != hashes[i] || mode != modes[i]:
+        return host.fail("live generation changed outside surface dev")
+    return mode
+
+func copy(
+    src: Int, dst: Int, name: Int, data0: inout wire.Buffer, live: Bool
+) -> Int
+uses io:
+    let leaf = str.text(name)
+    let f = files.open(src, leaf, 2048)
+    if f < 0:
+        return host.fail("missing candidate generation artifact")
+    let mode = files.permissions(f)
+    let n = files.contents(f, data0)
+    linux.close(f as i64)
+    if n < 0:
+        return host.fail("cannot read candidate generation artifact")
+    let bytes = wire.view(data0, 0, n)
+    let item = index(name)
+    let dest = str.terminated(name)
+    if live && item >= 0:
+        current(dst, item)
+        return files.replace(dst, dest, bytes, mode)
+    if !live && (item < 0 || modes[item] != mode || hashes[item] != content.hash(bytes)):
+        return host.fail("warm generation cache changed")
+    return files.create_mode(dst, dest, bytes, mode)
+
+pub func transfer(from: Int, into: Int, live: Bool) -> Int
+uses io:
+    let src = files.directory(-100, str.text(from), false)
+    let dst = files.directory(-100, str.text(into), false)
+    if src < 0 || dst < 0:
+        return host.fail("cannot open Surface generation directories")
+    var buffer = wire.allocate(67108865)
+    if live:
+        // Publish the manifest last. HTTP requests see only complete builds.
+        let manifest = str.literal("app.wasm-web-generation.json")
+        entries.start(0)
+        while entries.advance(src, 0):
+            let name = str.intern(entries.name(0))
+            if name != manifest:
+                copy(src, dst, name, buffer, true)
+        copy(src, dst, manifest, buffer, true)
+    else:
+        var i = 0
+        while i < total:
+            copy(src, dst, names[i], buffer, false)
+            i += 1
+    wire.close(buffer)
+    linux.close(src as i64)
+    linux.close(dst as i64)
+    return total

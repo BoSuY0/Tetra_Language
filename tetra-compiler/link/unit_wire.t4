@@ -1,0 +1,77 @@
+// Both binding and publishing use exactly the same canonical postorder tree.
+module link.unit_wire
+
+import frontend.lexer as lex
+import ir.reader as reader
+import ir.unit as g
+import link.image as bin
+import link.product as product
+import runtime.host as host
+
+func wide(low: Int, high: Int) -> Int:
+    var n = (high as u32 as u64 << 32) | (low as u32 as u64)
+    while n > 127u64:
+        bin.byte0(n as Int & 127 | 128)
+        n = n >> 7
+    return bin.byte0(n as Int)
+
+func literal(t: Int) -> Int
+uses io:
+    let count = product.string_size(t)
+    if count > 65536:
+        return lex.error(t, "TSIR: literal exceeds 64 KiB")
+    bin.uleb(count)
+    return product.string_data(t)
+
+pub func write() -> Int
+uses io:
+    bin.uleb(g.size())
+    var i: Int = 1
+    while i <= g.size():
+        let kind = g.op(i)
+        bin.text(g.spelling(kind))
+        if kind == g.BYTES:
+            literal(g.name(i))
+        else:
+            product.identifier(g.name(i))
+        product.identifier(g.typ(i))
+        wide(g.lo(i), g.hi(i))
+        bin.uleb(g.arity(i))
+        var j: Int = 0
+        while j < g.arity(i):
+            product.identifier(g.label(i, j))
+            j += 1
+        bin.uleb(g.count(i))
+        j = 0
+        while j < g.count(i):
+            bin.uleb(g.arg(i, j))
+            j += 1
+        i += 1
+    return bin.pos()
+
+pub func read() -> Int
+uses io:
+    g.reset()
+    let n = reader.count(250000)
+    var i: Int = 0
+    while i < n:
+        let kind = g.opcode(reader.bytes(32))
+        var limit: Int = 512
+        if kind == g.BYTES:
+            limit = 65536
+        let t = reader.optional(limit)
+        let ty = reader.optional(512)
+        let immediate = reader.wide()
+        let annotations = reader.count(4096)
+        var j: Int = 0
+        while j < annotations:
+            g.tag(reader.optional(512))
+            j += 1
+        let args = reader.count(4096)
+        j = 0
+        while j < args:
+            g.push(reader.count(i))
+            j += 1
+        g.define(kind, t, ty, immediate as Int, (immediate >> 32) as Int, 0, 0)
+        i += 1
+    return g.finish()

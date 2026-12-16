@@ -1,0 +1,16 @@
+module models
+
+var count: i32 = 2
+var buckets: [8]Int
+
+extern "C":
+    func project(number: i32) -> i32
+    static delta: i32
+
+@export("apply")
+func apply(n: Int) -> Int
+uses link:
+    unsafe:
+        count += delta
+        buckets[2] = n + count
+        return project(buckets[2])

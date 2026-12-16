@@ -1,0 +1,34 @@
+// Leaf I/O for the compiler. Errors here cannot rely on the failing encoder.
+module runtime.stream
+
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub func fail(text: borrow String) -> Int
+uses io:
+    let newline = "\n"
+    unsafe:
+        linux.write(2i64, text.ptr as *const u8, text.len as usize)
+        linux.write(2i64, newline.ptr as *const u8, 1usize)
+    linux.syscall1(231u64, 1u64)
+    return 1
+
+pub func send(fd: Int, data: wire.View) -> Bool
+uses io:
+    var sent: Int = 0
+    while sent < data.len:
+        unsafe:
+            let start = data.data.offset(sent as isize)
+            let n = linux.write(fd as i64, start, (data.len - sent) as usize) as Int
+            if n == -4:
+                continue
+            if n <= 0:
+                return false
+            sent += n
+    return true
+
+pub func write(fd: Int, data: wire.View) -> Int
+uses io:
+    if !send(fd, data):
+        return fail("output write failed")
+    return 0

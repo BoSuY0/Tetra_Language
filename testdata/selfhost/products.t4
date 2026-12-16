@@ -1,0 +1,68 @@
+// A reverse traversal is an independent scalar reference. Products and
+// sums must have the same low 32 bits even when signed values overflow.
+module products
+
+var a: [172]Int
+var b: [172]Int
+
+func reverse(left: Int, right: Int, first: Int, last: Int) -> Int:
+    var sum = -55
+    var i = last
+    while i > first:
+        i -= 1
+        sum += b[right + i] * a[left + i]
+    return sum
+
+func row(left: Int, right: Int, first: Int, last: Int) -> Int:
+    var sum = -55
+    var k = first
+    while k < last:
+        sum = sum + a[left + k] * b[k + right]
+        k = k + 1
+    if last > first && k != last || last <= first && k != first:
+        return 0
+    return sum
+
+func plain(first: Int, end: Int) -> Int:
+    var sum = -55
+    for i in first..<end:
+        sum += a[i] * b[i]
+    return sum
+
+func translated(input: borrow []Int, left: Int) -> Int:
+    var sum = -55
+    for i in 2..<160:
+        sum += input[i + left] * b[i + 1]
+    return sum
+
+func dependent() -> Int:
+    var sum = 0
+    var k = 0
+    while k < 64:
+        sum += a[k + k] * b[k]
+        k += 1
+    var reference = 0
+    for i in 0..<64:
+        reference += a[i * 2] * b[i]
+    if sum != reference:
+        return 5
+    return 0
+
+func main() -> Int
+uses alloc, mem:
+    var data = core.make_i32(172)
+    for i in 0..<172:
+        a[i] = (i - 87) * 81231191
+        b[i] = (i - 34) * 199037013
+        data[i] = a[i]
+    for size in 0..<135:
+        if row(2, 1, 3, size) != reverse(2, 1, 3, size):
+            return 1
+        if row(-1, 1, 1, size) != reverse(-1, 1, 1, size):
+            return 2
+        if plain(0, size) != reverse(0, 0, 0, size):
+            return 3
+    if translated(data, 12) != reverse(12, 1, 2, 160):
+        return 4
+    drop(data)
+    return dependent()

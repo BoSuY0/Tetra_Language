@@ -1,0 +1,58 @@
+module atomic_heap
+
+capsule Test:
+    id: "tetra://tests/atomic-heap"
+    permissions.mem: true
+
+func main() -> Int
+uses effects.cap.mem, effects.memory:
+    let words = core.make_i32(3)
+    unsafe:
+        let mem = core.cap_mem()
+        let end = core.ptr_add(words.ptr, 12, mem)
+        let last = core.ptr_add(end, -4, mem)
+        if core.atomic_store_i32_release(last, 41, mem) != 41:
+            return 1
+        if core.atomic_fetch_add_i32_relaxed(last, 1, mem) != 41 || words[2] != 42:
+            return 2
+        let window = core.raw_slice_i32_from_parts(last, 1, mem)
+        if window.len != 1 || window[0] != 42:
+            return 3
+        let p = core.__alloc_bytes_internal(32)
+        let big = 8589934591i64
+        if core.atomic_store_i64_seq_cst(p, big, mem) != big:
+            return 4
+        if core.atomic_fetch_add_i64_acq_rel(p, 2i64, mem) != big:
+            return 5
+        if core.atomic_fetch_sub_i64_seq_cst(p, 3i64, mem) != big + 2i64:
+            return 6
+        if core.atomic_compare_exchange_weak_i64_acquire(p, big, 33i64, mem) != big - 1i64:
+            return 7
+        if core.atomic_compare_exchange_i64_release(p, big - 1i64, big, mem) != big - 1i64:
+            return 8
+        if core.atomic_fetch_and_i64_relaxed(p, 4294967297i64, mem) != big:
+            return 9
+        if core.atomic_fetch_or_i64_acquire(p, 2i64, mem) != 4294967297i64:
+            return 10
+        if core.atomic_fetch_xor_i64_release(p, 1i64, mem) != 4294967299i64:
+            return 11
+        if core.atomic_exchange_i64_acq_rel(p, -1i64, mem) != 4294967298i64:
+            return 12
+        core.atomic_fence_seq_cst(mem)
+        if core.atomic_load_i64_acquire(p, mem) != -1i64:
+            return 13
+        if core.atomic_fetch_or_u16_seq_cst(p, 7u16, mem) != 65535u16:
+            return 14
+        if core.atomic_fetch_add_u8_relaxed(p, 1u8, mem) != 255u8:
+            return 15
+        if core.atomic_load_u16_acquire(p, mem) != 65280u16:
+            return 16
+        let second = core.ptr_add(p, 8, mem)
+        if core.atomic_store_ptr_release(second, p, mem) != p:
+            return 17
+        if core.atomic_compare_exchange_ptr_acq_rel(second, p, second, mem) != p:
+            return 18
+        if core.atomic_load_ptr_acquire(second, mem) != second:
+            return 19
+    drop(words)
+    return 0

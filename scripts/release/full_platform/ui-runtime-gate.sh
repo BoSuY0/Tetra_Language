@@ -132,7 +132,7 @@ write_gate_report() {
 
 prepare_report_dir
 
-run_step build-cli go build -o ./tetra ./cli/cmd/tetra
+run_step build-cli bash scripts/dev/bootstrap.sh
 run_step baseline-tests env TETRA_MEMORY_SOAK_TIER=full \
   go test ./compiler/... ./cli/... ./tools/... -count=1 -timeout=30m
 run_step manifest-gen go run ./tools/cmd/repo gen-manifest -o docs/generated/manifest.json

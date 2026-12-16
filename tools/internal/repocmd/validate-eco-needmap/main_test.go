@@ -205,7 +205,8 @@ func runEcoNeedMapValidator(t *testing.T, report string) ([]byte, error) {
 	if err := os.WriteFile(path, []byte(report), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--needmap", path)
+	cmd := exec.Command("go", "run", "tetra_language/tools/cmd/repo",
+		"validate-eco-needmap", "--needmap", path)
 	cmd.Dir = "."
 	return cmd.CombinedOutput()
 }

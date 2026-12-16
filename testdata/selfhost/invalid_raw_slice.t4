@@ -1,0 +1,12 @@
+module invalid_raw_slice
+
+func escape() -> []u8 throws raw.AllocateError
+uses capability, mem:
+    unsafe:
+        let mem = core.cap_mem()
+        let provider = core.memrt_allocator(mem)
+        let owner = try core.allocate_raw(raw.Layout(bytes: 8, alignment: 4), provider, mem)
+        return core.raw_slice_u8_from_parts(core.borrow_raw(owner), 8, mem)
+
+func main() -> Int:
+    return 0

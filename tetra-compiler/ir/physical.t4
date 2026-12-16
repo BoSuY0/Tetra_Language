@@ -1,0 +1,215 @@
+// Convert between a byte representation and logical eight-byte slots in ordinary IR.
+// This lets the small targets share checked record, sum and union pointer semantics.
+module ir.physical
+
+import frontend.lexer as lex
+import ir.code as ir
+import opt.layout as layout
+import runtime.host as host
+import sema.symbols as sym
+import sema.variants as variants
+
+var base: Int
+var data: Int
+var reading: Bool
+var equals: Int
+var times: Int
+var plus: Int
+
+func operators() -> Int
+uses io:
+    if equals == 0:
+        equals = lex.span(host.append("=="), 2, 5)
+        times = lex.span(host.append("*"), 1, 5)
+        plus = lex.span(host.append("+"), 1, 5)
+    return equals
+
+pub func offset(ty: Int) -> Int
+uses io:
+    if !sym.record(ty):
+        return ir.emit(ir.OFFSET, ty, 0)
+    operators()
+    ir.emit(ir.IMM, layout.size(ty), 1)
+    var word: Int = 5
+    if host.word32():
+        word = 1
+    ir.emit(ir.BINARY, times, word)
+    return ir.emit(ir.OFFSET, 4, 0)
+
+func address(slot: Int, displacement: Int) -> Int
+uses io:
+    ir.emit(ir.LOCAL, slot, 0)
+    if displacement != 0:
+        ir.emit(ir.IMM, displacement, 1)
+        ir.emit(ir.OFFSET, 4, 0)
+    return 0
+
+func load(slot: Int) -> Int
+uses io:
+    ir.emit(ir.LOCAL, data, 0)
+    return ir.emit(ir.FIELD, slot, 0)
+
+func check(count: Int) -> Int
+uses io:
+    let temp = sym.reserve(8)
+    ir.emit(ir.SAVE, temp, 0)
+    ir.emit(ir.LOCAL, temp, 0)
+    ir.emit(ir.IMM, count, 1)
+    ir.emit(ir.BOUND, 1, 0)
+    return ir.emit(ir.LOCAL, temp, 0)
+
+func scalar(ty: Int, at: Int, slot: Int, count: Int) -> Int
+uses io:
+    if reading:
+        ir.emit(ir.LOCAL, data, 0)
+        address(base, at)
+        ir.emit(ir.READPTR, ty, 0)
+        if count > 0:
+            check(count)
+        return ir.emit(ir.SETFIELD, slot, 0)
+    address(base, at)
+    load(slot)
+    if count > 0:
+        check(count)
+    ir.emit(ir.WRITEPTR, ty, 0)
+    return ir.emit(ir.POP, 0, 0)
+
+// If the empty arm is first, the byte is 0, 1 or 2 for empty, false or true.
+// Otherwise the order is false, true, empty. Reject every other input value.
+func bool_sum(encoding: Int, at: Int, slot: Int) -> Int
+uses io:
+    address(base, at)
+    if reading:
+        ir.emit(ir.READPTR, 4, 0)
+        check(3)
+        let temp = sym.reserve(8)
+        ir.emit(ir.SAVE, temp, 0)
+        ir.emit(ir.LOCAL, data, 0)
+        ir.emit(ir.IMM, encoding - 1, 1)
+        ir.emit(ir.LOCAL, temp, 0)
+        ir.emit(ir.LESS, 0, 0)
+        ir.emit(ir.SETFIELD, slot, 0)
+        ir.emit(ir.LOCAL, data, 0)
+        ir.emit(ir.LOCAL, temp, 0)
+        ir.emit(ir.IMM, 3 - encoding, 1)
+        ir.emit(ir.BINARY, equals, 1)
+        return ir.emit(ir.SETFIELD, slot + 1, 0)
+    load(slot)
+    check(2)
+    let alternate = ir.emit(ir.FALSE, 0, 0)
+    if encoding == 1:
+        load(slot + 1)
+        ir.emit(ir.IMM, 1, 1)
+        ir.emit(ir.BINARY, plus, 1)
+    else:
+        ir.emit(ir.IMM, 2, 1)
+    let join = ir.emit(ir.JUMP, 0, 0)
+    ir.patch(alternate, ir.pc())
+    if encoding == 1:
+        ir.emit(ir.IMM, 0, 1)
+    else:
+        load(slot + 1)
+    ir.patch(join, ir.pc())
+    ir.emit(ir.WRITEPTR, 4, 0)
+    return ir.emit(ir.POP, 0, 0)
+
+func member(id: Int, i: Int, at: Int, slot: Int, stable: Bool) -> Int
+uses io:
+    let ty = sym.plain(sym.argtype(id, i))
+    let dest = slot + sym.offset(id, i)
+    if sym.record(ty):
+        return transfer(ty - 32, at, dest, stable)
+    if ty == 3 || sym.slice(ty):
+        return lex.error(sym.argname(id, i), "pointer transfer requires scalar storage")
+    if ty == 2:
+        return scalar(4, at, dest, 2)
+    return scalar(ty, at, dest, 0)
+
+func sum(id: Int, at: Int, slot: Int, stable: Bool) -> Int
+uses io:
+    let encoding = layout.bool_sum(id, stable)
+    if encoding != 0:
+        return bool_sum(encoding, at, slot)
+    let count = variants.count(id)
+    scalar(layout.tag_type(id), at, slot, count)
+    var arm: Int = 0
+    while arm < count:
+        let n = variants.size(id, arm)
+        if n != 0:
+            load(slot)
+            ir.emit(ir.IMM, arm, 1)
+            ir.emit(ir.BINARY, equals, 1)
+            let skip = ir.emit(ir.FALSE, 0, 0)
+            var j: Int = 1
+            while j <= n:
+                let column = variants.column(id, arm, j)
+                member(id, column, at + layout.payload(id, arm, j, stable), slot, stable)
+                j += 1
+            ir.patch(skip, ir.pc())
+        arm += 1
+    return 0
+
+func transfer(id: Int, at: Int, slot: Int, parent: Bool) -> Int
+uses io:
+    if sym.overlay(id):
+        var i: Int = 0
+        while i < sym.value(id):
+            if reading:
+                address(data, slot * 8 + i)
+                address(base, at + i)
+            else:
+                address(base, at + i)
+                address(data, slot * 8 + i)
+            ir.emit(ir.READPTR, 4, 0)
+            ir.emit(ir.WRITEPTR, 4, 0)
+            ir.emit(ir.POP, 0, 0)
+            i += 1
+        return 0
+    let stable = layout.locked(id, parent)
+    if variants.tagged(id + 32):
+        return sum(id, at, slot, stable)
+    var field: Int = 0
+    while field < sym.size(id):
+        member(id, field, at + layout.nested(id, field, stable), slot, stable)
+        field += 1
+    return 0
+
+pub func pointer(op: Int, ty: Int, frame: Int) -> Int
+uses io:
+    if !sym.record(ty) || !host.ilp32() && (host.native_scalars() || host.kernel()):
+        return ir.emit(op, ty, frame)
+    operators()
+    data = sym.reserve(8)
+    base = sym.reserve(8)
+    reading = op == ir.READPTR
+    if reading:
+        ir.emit(ir.REF, frame, 0)
+        ir.emit(ir.ZERO, sym.returned(ty), 0)
+    ir.emit(ir.SAVE, data, 0)
+    ir.emit(ir.SAVE, base, 0)
+    transfer(ty - 32, 0, 0, false)
+    if reading:
+        return ir.emit(ir.LOCAL, data, 0)
+    return ir.emit(ir.IMM, 0, 1)
+
+pub func row(op: Int, array: Int, detail: Int) -> Int
+uses io:
+    if host.native_scalars() && !host.ilp32():
+        return ir.emit(op, array, detail)
+    let ty = sym.element(array)
+    var record: Int = 0
+    if op == ir.ROW_STORE:
+        record = sym.reserve(8)
+        ir.emit(ir.SAVE, record, 0)
+    check(sym.size(array))
+    offset(ty)
+    if op == ir.PROJECT:
+        let field = sym.argtype(ty - 32, detail)
+        ir.emit(ir.IMM, layout.offset(ty - 32, detail), 1)
+        ir.emit(ir.OFFSET, 4, 0)
+        return ir.emit(ir.READPTR, field, 0)
+    if op == ir.ROW_STORE:
+        ir.emit(ir.LOCAL, record, 0)
+        pointer(ir.WRITEPTR, ty, 0)
+        return ir.emit(ir.POP, 0, 0)
+    return pointer(ir.READPTR, ty, detail)

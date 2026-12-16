@@ -42,11 +42,7 @@ cd "$repo_root"
 export GOCACHE
 mkdir -p "$report_dir"
 
-if [[ -n "${TETRA_CMD:-}" ]]; then
-  read -r -a tetra_cmd <<<"$TETRA_CMD"
-else
-  tetra_cmd=(go run ./cli/cmd/tetra)
-fi
+source "$script_dir/native-compiler.sh"
 
 targets_json="$report_dir/targets.json"
 "${tetra_cmd[@]}" targets --format=json >"$targets_json"
@@ -127,13 +123,15 @@ run_runner_smoke() {
   local stem="$2"
   local report="$report_dir/$stem-runner.json"
   local err_report="$report_dir/$stem-runner.err.json"
+  local code
 
   if "${tetra_cmd[@]}" test --diagnostics=json --target "$raw_target" --format=json "$runner_src" \
     >"$report" 2>"$err_report"; then
     rm -f "$err_report"
     return 0
+  else
+    code=$?
   fi
-  local code=$?
   if [[ "$code" -eq 2 ]] && grep -q 'no host fallback' "$err_report"; then
     mv "$err_report" "$report"
     return 0

@@ -27,12 +27,8 @@ const nativeTargetsRecordFile = "nested-native-targets.json"
 const nativeValidationFile = "nested-native-validation.json"
 const nativeValidationSchema = "tetra.test-all.native-validation.v1"
 
-var nativeValidatorPending = []string{
-	"x86 island free executable smoke",
-	"x86 actor-state self-host runtime smoke",
-	"x32 island free executable smoke",
-	"x32 actor-state self-host runtime smoke",
-}
+// Do not accept older receipts that waived required ILP32 checks.
+var nativeValidatorPending = []string{}
 
 type nativeTargetsRecord struct {
 	captureIdentity
@@ -95,9 +91,6 @@ func nativeValidatorArgv(paths map[string]string) []string {
 		argv = append(argv, "--target", strings.Join([]string{
 			target, paths[id+"abi"], paths[id+"atomic-stress"], paths[id+"fuzz"],
 		}, ":"))
-	}
-	for _, name := range nativeValidatorPending {
-		argv = append(argv, "--pending", name)
 	}
 	return argv
 }

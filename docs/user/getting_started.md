@@ -1,7 +1,8 @@
 # Getting Started With Tetra
 
-Status: user guide for the current development baseline. Commands should be run
-from the repository root.
+This page describes the older layout. For the current source tree, use
+[Getting started](start/getting_started.md). The native build, tests and compiler
+rebuild run without Go on Linux x86-64.
 
 ## Bootstrap
 

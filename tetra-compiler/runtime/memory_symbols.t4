@@ -1,0 +1,141 @@
+// Linux x64, in the exact order of the V3 full-provider envelope in
+// docs/architecture/execution_kernel_memrt_binding_v1.md. TOBJ encodes
+// only the three ownership operations, numbered relative to ALLOCATE.
+module runtime.memory_symbols
+
+import frontend.lexer as lex
+import lib.core.wire as wire
+import runtime.digest as digest
+import link.image as bin
+import runtime.host as host
+
+pub const COUNT: Int = 18
+pub const ALLOCATE: Int = 10
+
+pub func name(op: Int) -> String:
+    if op == 0:
+        return "__tetra_memory_reserve_v1"
+    if op == 1:
+        return "__tetra_memory_commit_v1"
+    if op == 2:
+        return "__tetra_memory_decommit_v1"
+    if op == 3:
+        return "__tetra_memory_release_v1"
+    if op == 4:
+        return "__tetra_memory_trim_v1"
+    if op == 5:
+        return "__tetra_memory_footprint_v1"
+    if op == 6:
+        return "__tetra_memory_init_v2"
+    if op == 7:
+        return "__tetra_memory_shutdown_v2"
+    if op == 8:
+        return "__tetra_memory_worker_attach_v2"
+    if op == 9:
+        return "__tetra_memory_worker_detach_v2"
+    if op == 10:
+        return "__tetra_memory_allocate_v2"
+    if op == 11:
+        return "__tetra_memory_drop_begin_v2"
+    if op == 12:
+        return "__tetra_memory_drop_finish_v2"
+    if op == 13:
+        return "__tetra_memory_domain_open_v2"
+    if op == 14:
+        return "__tetra_memory_domain_move_v2"
+    if op == 15:
+        return "__tetra_memory_domain_close_v2"
+    if op == 16:
+        return "__tetra_memory_trim_v2"
+    if op == 17:
+        return "__tetra_memory_telemetry_snapshot_v2"
+    return ""
+
+pub func operation(label: Int) -> Int:
+    if lex.end(label) - lex.begin(label) < 20:
+        return -1
+    for i in 0..<COUNT:
+        if lex.eq(label, name(i)):
+            return i
+    return -1
+
+pub func implementation(token: Int, op: Int) -> Bool:
+    let label = name(op)
+    let start = lex.begin(token)
+    if lex.end(token) - start != label.len - 15:
+        return false
+    for i in 15..<label.len:
+        if host.byte_at(start + i - 15) != label[i] as Int:
+            return false
+    return true
+
+pub func parameters(op: Int) -> Int:
+    let slots = "122200105254487503"
+    return slots[op] as Int - 48
+
+pub func extra(op: Int) -> Int:
+    if op == 5 || op == 8 || op == 17:
+        return 1
+    return 0
+
+// Each leaf binds schema, target, module, name, arity, result slots and
+// semantics. Changing the registry must fail before emitting a provider.
+func contract(op: Int) -> String:
+    if op == 0:
+        return "f05acdec46f4c8ac65de443177422dd1f9b3195faa4ee1bc0818bfd051c5a5d9"
+    if op == 1:
+        return "5db85405821f40762538339a11b263c903b649b551391e5246fc2262050c84ba"
+    if op == 2:
+        return "706a5c85e9e5529820aa6e89654eda903df49b05df7f4d8c3359ded5d2740dd3"
+    if op == 3:
+        return "bce22d2fbb3bba7a33c32fa2e400397b766c98d79ffabc405e6d71502f980b62"
+    if op == 4:
+        return "2e7d2c66640583b1bd24479dd5ef92a2e3d5439c505ce3a1fea9a016227e9a9c"
+    if op == 5:
+        return "83c7a813e4fec6542323a1bd266aa47884dcd308de21192c5716ec94b540347f"
+    if op == 6:
+        return "fbf11399b2c958f2efc5c62fcd4f56bbff9cb54e3a3ab17a07eae09dbc0449e7"
+    if op == 7:
+        return "58a45303b75c3a1130dedd09f3dfa4bd0d9fe6f65df0435999956d051d76fcd9"
+    if op == 8:
+        return "e947f9d158651645fcfbbb815e1ced3a88f743aea2c972779a9ff1ec86d6bb86"
+    if op == 9:
+        return "4ed8b7c10415bd6dd6a4987e5ac2954b03677eceac530807945917639baae27b"
+    if op == 10:
+        return "c2f0746b3dd8bb166f2dcaa45f23947e90c3efca9aec63b2388f3abc56628f97"
+    if op == 11:
+        return "41d492f671c837735279a41a62c920de89978c771ff454983d6b8e3a7359c423"
+    if op == 12:
+        return "de3fbc2eba183460570e0e8ac7b74d6190a5d87f076e2ebac76a7d9eb53323ec"
+    if op == 13:
+        return "0b134adf1d5af73426588b95d77dc8d9f552c703f91a010239fa1698095f5dbb"
+    if op == 14:
+        return "0ee78c3f5c1b13442bffd4b2ef173ff5420177244fb1f39ebda429282d907688"
+    if op == 15:
+        return "dab602fe857c984f5d851d638a44d9df845c10ca57e0d21a9bfd9ffe96c8c741"
+    if op == 16:
+        return "a6a320e2587d665fe0fd8326c37fcb35b9cab9486f6cb295935dde6890930cd4"
+    if op == 17:
+        return "f4325ddb22b7908d0291f11445ec83eb0b023f04bcce752fe8de68f8d1531cdf"
+    return ""
+
+pub func valid() -> Bool
+uses io:
+    let start = bin.pos()
+    bin.raw("schema=tetra.memrt.full-provider-contract.v3\n")
+    bin.raw("target=linux-x64\nmodule=__memrt\nsymbol_count=")
+    bin.number(COUNT)
+    bin.raw("\nstatus_abi_sha256=")
+    bin.raw("422e7d3a6716ee4d5de577473226a9d9cda99490bc95ebcc570f000de263bf4e")
+    bin.raw("\nlifecycle_binding_sha256=")
+    bin.raw("8732b91f5bdbbeb2bb5ed82ae86d5355139fc76729b5d0713bcd7dde0b834b4a")
+    for i in 0..<COUNT:
+        bin.raw("\nsymbol=")
+        bin.raw(name(i))
+        bin.raw("|sha256:")
+        bin.raw(contract(i))
+    bin.byte0(10)
+    let id = digest.hex(bin.tail(start))
+    bin.rewind(start)
+    let pin = "7388830e6fa9f9604bf27fcd935db87bb25f2e93cbc1f536717709b7d8a05c61"
+    return bin.compare(id, wire.text_view(pin)) == 0

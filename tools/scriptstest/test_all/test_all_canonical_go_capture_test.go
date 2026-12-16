@@ -17,15 +17,15 @@ import (
 	"tetra_language/tools/internal/verify/testallplan"
 )
 
-const canonicalGoFixturePackage = "tetra_language/compiler"
+const canonicalGoFixturePackage = "tetra_language/compiler/driver"
 const canonicalGoFixtureName = "TestAutoIslandStandaloneRunsNatively"
-const canonicalGoFixtureCase = "./compiler/" + canonicalGoFixtureName
+const canonicalGoFixtureCase = "./compiler/driver/" + canonicalGoFixtureName
 
 func TestTestAllCanonicalGoCapture(t *testing.T) {
 	t.Parallel()
 	producer := filepath.Join(t.TempDir(), "observe-test-all")
 	build := exec.Command("go", "build", "-buildvcs=false", "-o", producer,
-		"./tools/internal/repocmd/validate-test-all-summary")
+		"./tools/cmd/repo")
 	build.Dir = repoRoot(t)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build canonical Go collector: %v\n%s", err, out)

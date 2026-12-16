@@ -1,0 +1,10 @@
+manifest "tetra.capsule.v1"
+capsule Sample:
+    id "tetra://examples/environment"
+    version "1.0.0"
+    entry "main.t4"
+    allow:
+        env.read("TETRA_SAMPLE")
+        env.write("TETRA_SAMPLE")
+        io
+        link

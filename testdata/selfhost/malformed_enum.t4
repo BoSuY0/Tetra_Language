@@ -1,0 +1,19 @@
+module malformed_enum
+
+enum Item:
+    case none
+    case flag(Bool)
+
+var buffer: [4]u8
+
+func main() -> Int:
+    unsafe:
+        buffer[0] = 3u8
+        let address = buffer.ptr as *const Item
+        let item = address.read()
+        match item:
+        case Item.flag(f):
+            return 1
+        case Item.none:
+            return 2
+    return 0

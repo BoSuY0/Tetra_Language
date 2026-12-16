@@ -1,0 +1,337 @@
+// Load ELF64 little-endian ET_REL sections. Resolve only checked, in-range RELA sites.
+module link.relocatable
+
+import frontend.attributes as attrs
+import frontend.lexer as lex
+import lib.core.wire as wire
+import link.elf_input as elf
+import link.image as bin
+import link.script as script
+import runtime.digest as digest
+import runtime.host as host
+import sema.symbols as sym
+
+var start: Int
+var length: Int
+var table: Int
+var count: Int
+var symbols: Int
+var groups: [4096]Int
+var placed: [4096]Int
+var addresses: [65536]Int
+var mapped: [4096]Int
+var imports: [4096]Int
+var import_sizes: [4096]Int
+var stubs: [65536]Int
+var hosted: Int
+var origin: Int
+var data: [65536]u8
+var used: Int
+var bss_end: Int
+
+func input_bytes() -> wire.View:
+    return host.view(start, length)
+
+func half(at: Int) -> Int
+uses io:
+    return elf.half(input_bytes(), at)
+
+func word(at: Int) -> Int
+uses io:
+    return elf.word(input_bytes(), at)
+
+func offset(at: Int) -> Int
+uses io:
+    return elf.offset(input_bytes(), at)
+
+func header(index: Int) -> Int
+uses io:
+    return elf.header(input_bytes(), table, index)
+
+func bytes(index: Int) -> Int
+uses io:
+    return elf.bytes(input_bytes(), header(index))
+
+func text(index: Int, at: Int) -> wire.View
+uses io:
+    return elf.text(input_bytes(), header(index), at)
+
+func same(a: wire.View, b: wire.View) -> Bool:
+    if a.len <= 0 || a.len != b.len:
+        return false
+    var i: Int = 0
+    while i < a.len:
+        if wire.view_byte(a, i) != wire.view_byte(b, i):
+            return false
+        i += 1
+    return true
+
+pub func load() -> Int
+uses io:
+    return parse(host.link_input(false))
+
+func parse(input: Int) -> Int
+uses io:
+    symbols = 0
+    start = input
+    length = host.length() - start - 1
+    table = elf.sections(input_bytes(), 1)
+    count = half(60)
+    let names = half(62)
+    if hosted == 0:
+        script.load()
+        origin = script.base() - 4096
+    var i: Int = 1
+    while i < count:
+        let h = header(i)
+        groups[i] = 0
+        placed[i] = 0
+        mapped[i] = 0
+        let kind = word(h + 4)
+        let flags = word(h + 8)
+        let size = offset(h + 32)
+        if kind == 2:
+            if symbols != 0 || offset(h + 56) != 24 || size % 24 != 0:
+                return host.fail("invalid ELF symbol table")
+            symbols = i
+        if flags & 2 != 0 && size > 0 && kind != 7:
+            if kind != 1 && kind != 8 || flags & 5 == 5:
+                return host.fail("unsupported allocated ELF section")
+            if hosted != 0:
+                groups[i] = 1 + (flags & 1)
+                if kind == 8:
+                    groups[i] = 3
+            else:
+                let name = text(names, word(h))
+                let group = script.group(name)
+                let writable = script.writable(group)
+                if flags & 1 != 0 && !writable || flags & 4 != 0 && writable:
+                    return host.fail("section flags conflict with program header")
+                groups[i] = group
+        i += 1
+    if symbols == 0:
+        return host.fail("missing ELF symbol table")
+    return count
+
+pub func pad(alignment: Int) -> Int
+uses io:
+    if alignment < 1 || alignment > 1048576 || alignment & alignment - 1 != 0:
+        return host.fail("invalid section alignment")
+    while (origin + bin.pos()) & (alignment - 1) != 0:
+        bin.byte0(0)
+    return bin.pos()
+
+pub func section(group: Int) -> Int
+uses io:
+    var i: Int = 1
+    while i < count:
+        if groups[i] == group:
+            let h = header(i)
+            let size = offset(h + 32)
+            pad(offset(h + 48))
+            if size > 16777216 - bin.pos():
+                return host.fail("boot object section exceeds image limit")
+            placed[i] = bin.pos()
+            mapped[i] = origin + bin.pos()
+            if word(h + 4) == 8:
+                bin.fill_to(bin.pos() + size)
+            else:
+                bin.append(host.view(start + bytes(i), size))
+        i += 1
+    return bin.pos()
+
+pub func bind(id: Int) -> Int:
+    addresses[id] = origin + bin.pos()
+    return addresses[id]
+
+pub func address(id: Int) -> Int:
+    return addresses[id]
+
+func external(name: wire.View) -> Int
+uses io:
+    var i: Int = 1
+    var selected: Int = 0
+    while i <= sym.count():
+        if addresses[i] != 0 && same(attrs.exported(i), name):
+            if selected != 0 && !attrs.weak(selected) && !attrs.weak(i):
+                return lex.error(sym.token(i), "duplicate export")
+            if selected == 0 || !attrs.weak(i):
+                selected = i
+        i += 1
+    if selected == 0:
+        return host.fail("unresolved external boot symbol")
+    return addresses[selected]
+
+func name(at: Int) -> wire.View
+uses io:
+    return text(word(header(symbols) + 40), word(at))
+
+func symbol(at: Int) -> Int
+uses io:
+    let section_id = half(at + 6)
+    if section_id == 0:
+        if hosted != 0:
+            let index = (at - bytes(symbols)) / 24
+            if index < 1 || index >= 65536 || stubs[index] == 0:
+                return host.fail("unresolved provider symbol")
+            return stubs[index]
+        return external(name(at))
+    let h = header(section_id)
+    let value = offset(at + 8)
+    if mapped[section_id] == 0 || value > offset(h + 32):
+        return host.fail("invalid ELF symbol address")
+    return mapped[section_id] + value
+
+func relocate(h: Int, symtab: Int, n: Int) -> Int
+uses io:
+    let index = word(h + 44)
+    let target = header(index)
+    if placed[index] == 0:
+        return 0
+    let size = offset(h + 32)
+    if word(h + 40) != symbols || offset(h + 56) != 24 || size % 24 != 0:
+        return host.fail("invalid RELA section")
+    var i = offset(h + 24)
+    elf.check(input_bytes(), i, size)
+    let end = i + size
+    while i < end:
+        let relative = offset(i)
+        let kind = word(i + 8)
+        let key = word(i + 12)
+        var width: Int = 4
+        if kind == 1:
+            width = 8
+        else if kind != 2 && kind != 4 && kind != 10 && kind != 11:
+            return host.fail("unsupported x64 ELF relocation")
+        if key < 0 || key >= n || relative > offset(target + 32) - width:
+            return host.fail("ELF relocation out of bounds")
+        let at = placed[index] + relative
+        let addend = word(i + 16)
+        if word(i + 20) != addend >> 31:
+            return host.fail("unsupported ELF addend")
+        let value = symbol(symtab + key * 24)
+        if addend > 2147483647 - value || addend < -value:
+            return host.fail("ELF relocation overflow")
+        var result = value + addend
+        if kind == 2 || kind == 4:
+            result -= mapped[index] + relative
+        bin.patch(at, result)
+        if width == 8:
+            bin.patch(at + 4, 0)
+        i += 24
+    return size
+
+// Link the compiler-owned provider into the executable. Its undefined functions
+// use read-only GOT slots populated by the loader, just like native C calls.
+pub func surface(base: Int, got: Int, first: Int, provider: Int, rw: Int) -> Int
+uses io:
+    let input = host.surface_object(provider)
+    let view = host.view(input, host.length() - input - 1)
+    var pin = "800182dd9a0791c7fd7e21314597017db61d3c6f84897b28b75651062c107acf"
+    if provider == 2:
+        pin = "f399569f5e3a2def6e3007fa8bebe59cba178cb0a824015c6daf83238c84f849"
+    if provider == 3:
+        pin = "d96613051b3883acd23f116e3f9957b18770d4eb337e65c4a1c95a8c2e0be5c7"
+    if provider == 4:
+        pin = "a239e9fc5890197640caf1651f85509aaacbeef0150a82b5242a70444a91bb32"
+    if !same(digest.hex(view), wire.text_view(pin)):
+        return host.fail("unexpected Surface host object digest")
+    hosted = 1
+    origin = base
+    parse(input)
+    let symtab = bytes(symbols)
+    let n = offset(header(symbols) + 32) / 24
+    if n > 65536:
+        return host.fail("too many provider symbols")
+    var total = first
+    var i: Int = 1
+    while i < n:
+        let at = symtab + i * 24
+        if half(at + 6) == 0:
+            if total >= 4095:
+                return host.fail("too many imports")
+            stubs[i] = origin + bin.pos()
+            bin.pair(0xff, 0x25)
+            bin.word(got + total * 8 - stubs[i] - 6)
+            total += 1
+            imports[total] = start + bytes(word(header(symbols) + 40)) + word(at)
+            import_sizes[total] = name(at).len
+        i += 1
+    section(1)
+    stage_writable(rw)
+    return total
+
+pub func imported(i: Int) -> wire.View
+uses io:
+    return host.view(imports[i], import_sizes[i])
+
+pub func exported(t: Int) -> Int
+uses io:
+    let requested = host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+    let symtab = bytes(symbols)
+    let end = symtab + offset(header(symbols) + 32)
+    var at = symtab + 24
+    while at < end:
+        if half(at + 6) != 0 && same(name(at), requested):
+            return symbol(at)
+        at += 24
+    return lex.error(t, "missing Surface host export")
+
+// Keep one writable segment for all providers. Relocate the current image while
+// its section table is still active, and retain only initialized bytes on disk.
+func stage_writable(address0: Int) -> Int
+uses io:
+    let scratch = bin.pos()
+    origin = address0 + used - scratch
+    section(2)
+    if used + bin.pos() - scratch > 65536:
+        return host.fail("provider writable data limit")
+    if bss_end == 0:
+        bss_end = address0 + 65536
+    var i: Int = 1
+    while i < count:
+        if groups[i] == 3:
+            let h = header(i)
+            let alignment = offset(h + 48)
+            bss_end = (bss_end + alignment - 1) & -alignment
+            mapped[i] = bss_end
+            bss_end += offset(h + 32)
+        i += 1
+    if bss_end > 33554432:
+        return host.fail("Surface host overlaps program globals")
+    resolve()
+    let block0 = bin.tail(scratch)
+    i = 0
+    while i < block0.len:
+        data[used] = wire.view_byte(block0, i) as u8
+        used += 1
+        i += 1
+    return bin.rewind(scratch)
+
+pub func writable() -> Int:
+    var i: Int = 0
+    while i < used:
+        bin.byte0(data[i] as Int)
+        i += 1
+    return used
+
+pub func resolve() -> Int
+uses io:
+    let symtab = bytes(symbols)
+    let n = offset(header(symbols) + 32) / 24
+    var i: Int = 1
+    while i < count:
+        let h = header(i)
+        if word(h + 4) == 4:
+            relocate(h, symtab, n)
+        i += 1
+    if hosted != 0:
+        return 0
+    let entry = script.entry()
+    i = 1
+    while i < n:
+        let at = symtab + i * 24
+        if same(name(at), entry):
+            return symbol(at)
+        i += 1
+    return external(entry)

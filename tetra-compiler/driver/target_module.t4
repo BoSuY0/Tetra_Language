@@ -1,0 +1,163 @@
+// Decode the type, function and export sections of the small ABI fixtures.
+// Finding a signature somewhere in the image would not check the public API.
+module driver.target_module
+
+import driver.spelling as str
+import driver.target_probe as probe
+import lib.core.wire as wire
+
+var pos: Int
+var limit: Int
+var types: Int
+var imports: Int
+var functions: Int
+var formats: [256]Int
+var index: [256]Int
+var memory_export: Bool
+var entry: Bool
+var found: Bool
+
+func take(n: Int) -> Int:
+    let at = pos
+    if n < 0 || n > limit - pos:
+        pos = limit + 1
+        return -1
+    pos += n
+    return at
+
+func byte0() -> Int:
+    return probe.byte_at(take(1))
+
+func number() -> Int:
+    var shift = 0
+    var n = 0
+    while shift <= 28:
+        let digit = byte0()
+        if digit < 0 || shift == 28 && digit > 7:
+            pos = limit + 1
+            return -1
+        n = n | (digit & 127) << shift
+        if digit < 128:
+            return n
+        shift += 7
+    return -1
+
+func signatures(count: Int) -> Bool:
+    if count <= 0 || count > 256:
+        return false
+    types = count
+    var i = 0
+    while i < count:
+        formats[i] = pos
+        if byte0() != 0x60 || take(number()) < 0 || take(number()) < 0:
+            return false
+        i += 1
+    return true
+
+func declarations(count: Int, external: Bool) -> Bool:
+    if types == 0 || count <= 0 || count > 256 - functions:
+        return false
+    if external:
+        imports = count
+    var i = 0
+    while i < count:
+        if external && (take(number()) < 0 || take(number()) < 0 || byte0() != 0):
+            return false
+        let code = number()
+        if code < 0 || code >= types:
+            return false
+        index[functions] = formats[code]
+        functions += 1
+        i += 1
+    return true
+
+func named(at: Int, n: Int, name: borrow String) -> Bool:
+    return n == name.len && probe.matches(at, wire.text_view(name))
+
+func exports(count: Int, name: borrow String, expected: borrow String) -> Bool:
+    if count <= 0 || count > 256:
+        return false
+    var i = 0
+    while i < count:
+        let n = number()
+        let at = take(n)
+        let kind = byte0()
+        let id = number()
+        if at < 0 || id < 0:
+            return false
+        if named(at, n, "memory"):
+            memory_export = kind == 2 && id == 0
+        if kind == 0:
+            if id < imports || id >= functions:
+                return false
+            let start = index[id]
+            if probe.id() == 12 && named(at, n, "_start"):
+                entry = probe.matches(start, wire.text_view("\x60\x00\x00"))
+            if probe.id() == 2 && named(at, n, "tetra_main"):
+                entry = probe.matches(start, wire.text_view("\x60\x00\x01\x7f"))
+            if named(at, n, name):
+                if found || !probe.matches(start, wire.text_view(expected)):
+                    return false
+                found = true
+        i += 1
+    return true
+
+func bodies(count: Int) -> Bool:
+    if count <= 0 || count != functions - imports:
+        return false
+    var i = 0
+    while i < count:
+        let width = number()
+        if width < 2 || take(width) < 0 || probe.byte_at(pos - 1) != 0xb:
+            return false
+        i += 1
+    return true
+
+func verify(name: borrow String, expected: borrow String) -> Bool:
+    if probe.dword(0) != 0x6d736100 || probe.dword(4) != 1:
+        return false
+    types = 0
+    imports = 0
+    functions = 0
+    entry = false
+    found = false
+    memory_export = false
+    pos = 8
+    var previous = 0
+    var code = false
+    while pos < probe.size():
+        limit = probe.size()
+        let section = byte0()
+        let n = number()
+        if section < 0 || n < 0 || n > limit - pos:
+            return false
+        limit = pos + n
+        if section > 0:
+            if section <= previous:
+                return false
+            previous = section
+        var ok = true
+        if section == 1:
+            ok = signatures(number())
+        else if section == 2 || section == 3:
+            ok = declarations(number(), section == 2)
+        else if section == 7:
+            ok = exports(number(), name, expected)
+        else if section == 10:
+            code = bodies(number())
+        else:
+            pos = limit
+        if !ok || pos != limit:
+            return false
+    return entry && memory_export && code && (name.len == 0 || found)
+
+pub func check(source: Int, name: borrow String, signature: borrow String) -> Int
+uses io:
+    let issue = probe.build(source, "exe")
+    if issue != 0:
+        return issue
+    if !verify(name, signature):
+        return str.literal("invalid WebAssembly module, entry or exported slot signature")
+    if probe.can_run():
+        return probe.run(0, "")
+    return 0

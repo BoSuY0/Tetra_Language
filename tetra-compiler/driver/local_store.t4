@@ -1,0 +1,222 @@
+module driver.local_store
+
+import driver.archive as archive
+import driver.capsule as cap
+import driver.document as data
+import driver.environment as env
+import driver.fields as fields
+import driver.flags as flags
+import driver.locks as locks
+import driver.origins as origins
+import driver.output as output
+import driver.paths as paths
+import driver.publication as entry
+import driver.publisher as publisher
+import driver.spelling as str
+import driver.structured as doc
+import driver.temporary as stage
+import driver.transport as http
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.deflate as deflate
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+
+func location(hub: Bool) -> Int
+uses io:
+    if hub:
+        return paths.clean(str.text(flags.option("store", ".tetra/tetrahub-beta")))
+    return paths.clean(str.text(flags.option("registry", ".tetra/registry-beta")))
+
+func install(dir: Int, item: entry.Item, raw: wire.View, metadata: Int) -> Int
+uses io:
+    let relative = entry.relative(item.id, item.revision, item.target)
+    let target = paths.join(dir, relative)
+    let root = stage.create(paths.parent(target))
+    paths.install(paths.child(root, "package.todex"), -1, raw)
+    paths.install(paths.child(root, "metadata.json"), -1, str.text(metadata))
+    if item.trust != 0:
+        paths.install(paths.child(root, "trust.snapshot.json"), -1, str.text(item.trust))
+    if !stage.publish(root, item.target):
+        return host.fail("package version and target already published")
+    return paths.child(target, "metadata.json")
+
+func capsule(raw: wire.View) -> Int
+uses io:
+    var dst = wire.allocate(archive.LIMIT)
+    defer:
+        wire.close(dst)
+    return archive.manifest(str.literal("Capsule.t4"), archive.decode(raw, dst))
+
+func label(hub: Bool, channel: Int) -> Int
+uses io:
+    if !hub:
+        return flags.option("hub", "local-beta")
+    return str.join(0, "tetrahub-", channel)
+
+pub func publish(at: Int, hub: Bool) -> Int
+uses io:
+    let result = flags.variant(at, hub,
+        "package: registry: key: target: trust: channel: hub:",
+        "package: store: target: trust: channel:",
+        "Publish the archive selected with --package FILE.")
+    if result >= 0:
+        return result
+    if !hub:
+        let origin = flags.value("registry")
+        if origin == 0:
+            let base = env.value("TETRA_REGISTRY")
+            if base != 0:
+                return publisher.publish(origins.registry(base))
+        else if fields.starts(origin, "https://") || fields.starts(origin, "http://"):
+            return publisher.publish(origins.registry(origin))
+        if flags.has("key"):
+            return output.invalid("expected a registry origin for signed publication")
+    let file = publisher.package_path()
+    let store = location(hub)
+    let channel = flags.option("channel", "beta")
+    var src = wire.allocate(deflate.bound(archive.LIMIT) + 1)
+    defer:
+        wire.close(src)
+    let n = files.read(-100, str.text(file), src)
+    if n < 1:
+        return host.fail("cannot read package")
+    let raw = wire.view(src, 0, n)
+    let m = capsule(raw)
+    let target = entry.choose(m, flags.value("target"))
+    var trust: Int = 0
+    if flags.has("trust"):
+        trust = paths.read(flags.path("trust"))
+    let item = entry.Item(id: cap.value(m, cap.ID), revision: cap.value(m, cap.VERSION),
+        target: target, channel: channel, hub: label(hub, channel), trust: trust)
+    let path = install(store, item, raw, entry.metadata(item, m, raw))
+    if hub:
+        bin.raw("TetraHub ")
+        str.emit(channel)
+        bin.raw(" published: ")
+    else:
+        bin.raw("Published (")
+        str.emit(channel)
+        bin.raw("): ")
+    str.emit(path)
+    bin.byte0(10)
+    return bin.send(1)
+
+func available(path: Int) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(path), false)
+    if fd < 0:
+        return host.fail("cannot open package index")
+    defer:
+        linux.close(fd as i64)
+    entries.start(0)
+    var first: Int = 0
+    while entries.advance(fd, 0):
+        let id = str.intern(entries.name(0))
+        if entries.kind(0) == 4 && !fields.starts(id, ".") &&
+           (first == 0 || str.compare(id, first) < 0):
+            first = id
+    if first == 0:
+        return host.fail("no targets available")
+    return first
+
+func bytes(dir: Int, file: borrow String, network: Bool, dst: inout wire.Buffer) -> Int
+uses io:
+    if network:
+        return http.get(str.join(dir, "/", str.literal(file)), dst)
+    let path = paths.child(dir, file)
+    return files.read(-100, str.text(path), dst)
+
+func document(dir: Int, file: borrow String, network: Bool) -> Int
+uses io:
+    var buf = wire.allocate(1048580)
+    let n = bytes(dir, file, network, buf)
+    if n <= 0:
+        wire.close(buf)
+        return host.fail("missing package metadata or trust record")
+    let id = str.intern(wire.view(buf, 0, n))
+    wire.close(buf)
+    return id
+
+func deliver(
+    source: Int, dest: Int, network: Bool, hub: Bool, format: Int
+) -> Int
+uses io:
+    let id = flags.value("id")
+    let revision = flags.value("version")
+    let base = entry.base(id, revision)
+    var target = flags.value("target")
+    if target == 0:
+        if dest != 0:
+            return output.invalid("expected --target")
+        target = available(paths.join(source, base))
+    let relative = entry.relative(id, revision, target)
+    var dir: Int = 0
+    if network:
+        dir = str.join(source, "/", relative)
+    else:
+        dir = paths.join(source, relative)
+    let metadata = document(dir, "metadata.json", network)
+    var d = doc.parse(metadata)
+    var src = wire.allocate(deflate.bound(archive.LIMIT) + 4)
+    defer:
+        data.close(d)
+        wire.close(src)
+    var trust: Int = 0
+    if doc.collection(d, 0, "trust", codec.OBJECT) >= 0:
+        trust = document(dir, "trust.snapshot.json", network)
+    let channel = doc.required(d, 0, "channel")
+    let item = entry.Item(id: id, revision: revision, target: target, channel: channel,
+        hub: doc.required(d, 0, "hub"), trust: trust)
+    let n = bytes(dir, "package.todex", network, src)
+    if n <= 0:
+        return host.fail("missing published package")
+    let raw = wire.view(src, 0, n)
+    if !locks.same(d, entry.metadata(item, capsule(raw), raw)):
+        return host.fail("package identity, metadata or checksum mismatch")
+    var out = flags.path("o")
+    if dest != 0:
+        if out == 0:
+            out = str.literal("tetra.eco.mirror.json")
+        install(dest, item, raw, metadata)
+        doc.write(out, entry.report(item, source, dest, raw, metadata), format)
+        if network:
+            return doc.done("TetraHub fetched: ", out)
+        return doc.done("TetraHub mirrored: ", out)
+    if out == 0:
+        let stem = str.join(entry.directory(id), "-", revision)
+        out = str.join(str.join(stem, "-", target), ".tdx", 0)
+    paths.install(out, -1, raw)
+    if hub:
+        return doc.done("TetraHub beta downloaded: ", out)
+    return doc.done("Downloaded: ", out)
+
+pub func download(at: Int, hub: Bool) -> Int
+uses io:
+    let result = flags.variant(at, hub,
+        "id: version: target: registry: o:", "id: version: target: store: o:",
+        "Download a package by --id and --version.")
+    if result >= 0:
+        return result
+    if flags.size() != 0:
+        return output.invalid("expected --id, --version and optional --target")
+    return deliver(location(hub), 0, false, hub, output.JSON)
+
+pub func mirror(at: Int, network: Bool) -> Int
+uses io:
+    let result = flags.variant(at, network,
+        "id: version: target: from: to: o: format:", "id: version: target: url: to: o: format:",
+        "Copy a package and its metadata into --to DIR.")
+    if result >= 0:
+        return result
+    if flags.size() != 0 || !flags.has("to") || !flags.has("url") && !flags.has("from"):
+        return output.invalid("expected exactly one store source and --to")
+    var source: Int = 0
+    if network:
+        source = origins.store(flags.value("url"))
+    else:
+        source = flags.path("from")
+    return deliver(source, flags.path("to"), network, true, doc.format("format"))

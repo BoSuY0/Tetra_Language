@@ -1,0 +1,175 @@
+// i386 System V cdecl: stack arguments in ascending order, integer returns
+// in EDX:EAX and floating-point returns in ST(0). Tetra uses eight-byte slots.
+module codegen.i386_abi
+
+import codegen.i386_ops as ops
+import codegen.i386_float as floating
+import codegen.i386_storage as arena
+import frontend.attributes as attrs
+import frontend.constants as constants
+import frontend.interfaces as interfaces
+import frontend.lexer as lex
+import ir.code as ir
+import link.fixups as links
+import link.image as bin
+import link.reloc as rel
+import runtime.host as host
+import sema.symbols as sym
+
+var startup: Int
+
+func wide(ty: Int) -> Bool:
+    return ty == 5 || ty == 8 || ty == sym.ACTOR || ty == sym.F64
+
+func scalar(id: Int, ty: Int) -> Int
+uses io:
+    if sym.record(ty) || sym.slice(ty) || ty == 3 || sym.callable(ty) && !sym.pointer(ty):
+        return lex.error(sym.token(id), "i386 foreign boundary requires plain scalar types")
+    return ty
+
+pub func thunk(id: Int, init: Int) -> Int
+uses io:
+    let at = bin.align(16)
+    bin.triple(0x55, 0x89, 0xe5)
+    bin.triple(0x53, 0x56, 0x57)
+    if init != 0:
+        bin.byte0(0xe8)
+        links.relative(init)
+    var offset: Int = 8
+    var i: Int = 0
+    while i < sym.size(id):
+        let ty = scalar(id, sym.argtype(id, i))
+        bin.pair(0x8b, 0x85)
+        bin.word(offset)
+        offset += 4
+        if wide(ty):
+            bin.pair(0x8b, 0x95)
+            bin.word(offset)
+            offset += 4
+        ops.narrow(ty)
+        i += 1
+    ops.call(id)
+    ops.adjust(i * 8)
+    let result = scalar(id, sym.typ(id))
+    if sym.floating(result):
+        ops.push()
+        bin.triple(floating.real(result), 4, 0x24)
+        ops.adjust(8)
+    bin.triple(0x5f, 0x5e, 0x5b)
+    bin.pair(0xc9, 0xc3)
+    return at
+
+pub func callback(id: Int) -> Int
+uses io:
+    let next = ops.jump()
+    let at = thunk(id, 0)
+    ops.bind(next)
+    ops.constant(at)
+    return ops.word(0)
+
+// ESI points at the last argument, in the private eight-byte slot layout.
+func push_arguments(id: Int, count: Int, imported: Bool) -> Int
+uses io:
+    bin.triple(0x83, 0xe4, -16)
+    var bytes: Int = 0
+    var i: Int = 0
+    while i < count:
+        if imported && sym.mode(id, i) == 2:
+            return lex.error(sym.token(id), "unsupported i386 TOBJ inout parameter")
+        if wide(scalar(id, sym.argtype(id, i))):
+            bytes += 4
+        bytes += 4
+        i += 1
+    ops.adjust(bytes - (bytes + 15 & -16))
+    while i > 0:
+        i -= 1
+        let offset = (count - i - 1) * 8
+        if wide(sym.argtype(id, i)):
+            bin.pair(0xff, 0xb6)
+            bin.word(offset + 4)
+        bin.pair(0xff, 0xb6)
+        bin.word(offset)
+    return bytes
+
+func receive(result: Int) -> Int:
+    if sym.floating(result):
+        ops.zero()
+        return bin.triple(floating.real(result), 0x1c, 0x24)
+    return ops.narrow(result)
+
+pub func invoke(id: Int, count: Int, indirect: Bool) -> Int
+uses io:
+    if sym.kind(id) == sym.C_STATIC:
+        ops.anchor()
+        links.imported(id)
+        return ops.word(0)
+    let result = scalar(id, sym.typ(id))
+    // ESI is callee-saved. Anchor arguments before aligning the outgoing stack.
+    bin.pair(0x89, 0xe6)
+    push_arguments(id, count, false)
+    var cleanup = count
+    if indirect:
+        bin.pair(0xff, 0x96)
+        bin.word(count * 8)
+        cleanup += 1
+    else:
+        bin.byte0(0xe8)
+        links.imported(id)
+    bin.pair(0x89, 0xf4)
+    ops.adjust(cleanup * 8)
+    return receive(result)
+
+// A T4I entry has an ordinary Tetra frame. Marshal its eight-byte values
+// onto the cdecl stack in reverse order, then discard the call frame.
+pub func imported(id: Int) -> Int
+uses io:
+    let target = interfaces.target(id)
+    if target == 0:
+        return lex.error(sym.token(id), "TOBJ implementation not linked")
+    let result = scalar(id, sym.typ(id))
+    bin.triple(0x8d, 0x75, 8)
+    push_arguments(id, sym.size(id), true)
+    bin.byte0(0xe8)
+    links.relative(target)
+    bin.pair(0x89, 0xec)
+    return receive(result)
+
+func initialize(state: Int) -> Int
+uses io:
+    startup = bin.pos()
+    ops.data(state)
+    bin.pair(0x89, 0xc7)
+    let spin = bin.pos()
+    bin.triple(0x83, 0x3f, 2)
+    let done = ops.branch(0x84)
+    bin.pair(0x31, 0xc0)
+    ops.move(1, 1)
+    bin.triple(0xf0, 0xf, 0xb1)
+    bin.byte0(0xf)
+    ops.guard(0x85, spin)
+    arena.initialize()
+    let id = constants.initializer_id()
+    if id != 0:
+        ops.call(id)
+    ops.data(state)
+    bin.pair(0xc7, 0)
+    bin.word(2)
+    ops.bind(done)
+    return bin.byte0(0xc3)
+
+pub func begin(memory: Int) -> Int
+uses io:
+    bin.fill_to(rel.START)
+    var size = memory
+    if memory > 0 || constants.initializer_id() != 0:
+        size = size + 7 & -8
+        initialize(size)
+        size += 8
+    var id: Int = 1
+    while id <= sym.count():
+        if sym.kind(id) == 3 && ir.needed(id) && attrs.exported(id).len != 0:
+            if !attrs.naked(id) && !attrs.interrupt(id):
+                let at = thunk(id, startup)
+                rel.expose(id, at, bin.pos())
+        id += 1
+    return size

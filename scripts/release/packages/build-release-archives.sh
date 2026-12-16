@@ -12,9 +12,9 @@ usage() {
   cat <<'USAGE'
 Usage: bash scripts/release/packages/build-release-archives.sh [--version vX.Y.Z] [--out DIR]
 
-Builds the installable linux-x64 release archive:
-- tetra-<version>-linux-x64.tar.gz
-- tetra-<version>-linux-x64.sha256
+Builds the native linux-x64 compiler and matching sources from Git HEAD:
+- tetra-<version>-linux-x64.tar.gz and its .sha256
+- tetra-<version>-source.tar.gz and its .sha256
 - install.sh
 - checksums.txt
 USAGE
@@ -51,22 +51,47 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-if [[ -z "$version" ]]; then
-  version="$(sed -n 's/^const CompilerVersion = "\(.*\)"$/\1/p' compiler/driver/version/\
-version.go)"
+valid_version() {
+  [[ $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] || {
+    echo "build-release-archives: version must look like vX.Y.Z, got $1" >&2
+    exit 2
+  }
+}
+
+if [[ -n "$version" ]]; then
+  valid_version "$version"
 fi
-if [[ -z "$version" ]]; then
-  echo "build-release-archives: could not determine compiler version" >&2
+# Never mix a working-tree binary with a different revision's source archive.
+revision="$(git rev-parse --verify HEAD)"
+if ! git cat-file -e "$revision:tetra-compiler/seed/linux-x64.gz"; then
+  echo "build-release-archives: HEAD does not contain the native compiler seed" >&2
   exit 1
 fi
-case "$version" in
-  v[0-9]*.[0-9]*.[0-9]*) ;;
-  *)
-    echo "build-release-archives: version must look like vX.Y.Z, got $version" >&2
-    exit 2
-    ;;
-esac
-
+mkdir -p .cache
+build_root="$(mktemp -d "$repo_root/.cache/release-packages-XXXXXXXX")"
+cleanup() {
+  if [[ $build_root == "$repo_root"/.cache/release-packages-???????? && ! -L $build_root ]]; then
+    rm -rf -- "$build_root"
+  fi
+}
+trap cleanup EXIT
+source_root="$build_root/source"
+mkdir "$source_root"
+git archive --format=tar "$revision" \
+  README.md LICENSE install.sh scripts/dev/{bootstrap,selfhost}.sh \
+  scripts/tools/wasi_run_module.mjs \
+  tetra-compiler lib runtime/selfhost cli/internal/cmd/{scaffold/templates,smoke.list} \
+  compiler/codegen/{backend/wasm32_web,cpuraster} compiler/driver/feature_catalog.json \
+  compiler/frontend/{formats/catalog.json,module/interpolation.t4} \
+  packages/tetra-surface/{lib,objects,web} packages/tetra-ui/lib \
+  examples/cli/smoke/basic/tooling_tests.tetra testdata/selfhost/recursive.t4 \
+  ':(exclude)*.go' | tar -xf - -C "$source_root"
+env -u TETRA_STAGE0 bash "$source_root/scripts/dev/bootstrap.sh" \
+  --self-host -o "$build_root/tetra"
+if [[ -z "$version" ]]; then
+  version="$("$build_root/tetra" version)"
+  valid_version "$version"
+fi
 if [[ -z "$out_dir" ]]; then
   out_dir="dist/releases/$version"
 fi
@@ -75,27 +100,13 @@ target="linux-x64"
 archive_name="tetra-${version}-${target}.tar.gz"
 source_archive_name="tetra-${version}-source.tar.gz"
 package_root_name="tetra-${version}-${target}"
-build_root="$out_dir/.build"
 package_root="$build_root/$package_root_name"
 
-rm -rf "$build_root"
-mkdir -p "$package_root/bin" "$out_dir"
-install -m 0755 install.sh "$out_dir/install.sh"
-
-if [[ -z "${GOCACHE:-}" ]]; then
-  export GOCACHE="${XDG_CACHE_HOME:-$HOME/.cache}/tetra-language/go-build-release-packages"
-fi
-mkdir -p "$GOCACHE"
-
-echo "Building Tetra $version for $target"
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o \
-  "$package_root/bin/tetra" ./cli/cmd/tetra
-cp "$package_root/bin/tetra" "$package_root/bin/t"
-
-cp README.md "$package_root/README.md"
-if [[ -f LICENSE ]]; then
-  cp LICENSE "$package_root/LICENSE"
-fi
+echo "Packaging Tetra $version for $target"
+mkdir -p "$package_root/bin"
+install -m 0755 "$build_root/tetra" "$package_root/bin/tetra"
+install -m 0755 "$build_root/tetra" "$package_root/bin/t"
+cp "$source_root/README.md" "$source_root/LICENSE" "$package_root/"
 
 cat >"$package_root/MANIFEST.txt" <<EOF
 Tetra Language $version
@@ -107,21 +118,20 @@ Contents:
 - LICENSE
 EOF
 
+git archive --format=tar.gz --prefix="tetra-${version}-source/" -o \
+  "$build_root/$source_archive_name" "$revision"
 (
   cd "$build_root"
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="UTC 2026-06-06" -czf \
-    "../$archive_name" "$package_root_name"
-)
-
-git archive --format=tar.gz --prefix="tetra-${version}-source/" -o \
-  "$out_dir/$source_archive_name" HEAD
-
-(
-  cd "$out_dir"
+    "$archive_name" "$package_root_name"
   sha256sum "$archive_name" >"${archive_name}.sha256"
   sha256sum "$source_archive_name" >"${source_archive_name}.sha256"
   sha256sum "$archive_name" "$source_archive_name" >checksums.txt
 )
+mkdir -p -- "$out_dir"
+install -m 0755 -- "$source_root/install.sh" "$out_dir/install.sh"
+install -m 0644 -- "$build_root/$archive_name"{,.sha256} \
+  "$build_root/$source_archive_name"{,.sha256} "$build_root/checksums.txt" "$out_dir/"
 
 echo "Archive: $out_dir/$archive_name"
 echo "Source: $out_dir/$source_archive_name"

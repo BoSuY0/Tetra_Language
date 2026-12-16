@@ -1,0 +1,71 @@
+module driver.actor_net
+
+import driver.actor_broker as broker
+import driver.actor_link as link0
+import driver.actor_node as relay
+import driver.endpoint as endpoint
+import driver.flags as flags
+import driver.output as output
+import driver.paths as paths
+import link.image as bin
+import runtime.host as host
+
+pub func usage(node: Bool) -> Int
+uses io:
+    if !node:
+        bin.raw("Usage of actor-net:\n")
+        bin.raw("  --addr HOST:PORT   TLS listener (default 127.0.0.1:0)\n")
+        bin.raw("  --tls-cert FILE    server certificate chain (PEM)\n")
+        bin.raw("  --tls-key FILE     server private key (PEM)\n")
+        bin.raw("  --client-ca FILE   trusted client CA bundle (PEM)\n")
+        bin.raw("  --client-crl FILE  signed client revocation list (PEM or DER)\n")
+        bin.raw("  --report FILE      optional JSON runtime report\n")
+        bin.send(2)
+        bin.rewind(0)
+    bin.raw("usage: tetra actor-net ")
+    if node:
+        bin.raw("node --addr HOST:PORT --tls-cert PATH --tls-key PATH ")
+        bin.raw("--broker-ca PATH --broker-crl PATH --server-name NAME -- EXECUTABLE [ARGS...]\n")
+        return bin.send(2)
+    bin.raw("--tls-cert PATH --tls-key PATH --client-ca PATH --client-crl PATH ")
+    bin.raw("[--addr HOST:PORT] [--report PATH]\n       tetra actor-net node --help\n")
+    return bin.send(1)
+
+pub func run(at: Int) -> Int
+uses io:
+    let node = host.argument(at, "node")
+    var first = at
+    flags.reset()
+    if node:
+        first = host.next_arg(at)
+        if flags.help(first):
+            return usage(true)
+        flags.declare("addr: tls-cert: tls-key: broker-ca: broker-crl: server-name:")
+    else:
+        flags.declare("addr: report: tls-cert: tls-key: client-ca: client-crl:")
+    if flags.scan(first) != 0:
+        return 2
+    if !flags.has("tls-cert") || !flags.has("tls-key"):
+        return output.invalid("actor-net requires --tls-cert and --tls-key")
+    var ca = flags.path("client-ca")
+    var crl = flags.path("client-crl")
+    if node:
+        if !flags.has("addr") || !flags.has("server-name") || flags.size() == 0:
+            return output.invalid("actor node requires --addr, --server-name and an executable")
+        ca = flags.path("broker-ca")
+        crl = flags.path("broker-crl")
+    else if flags.size() != 0:
+        return output.invalid("actor-net does not accept positional arguments")
+    if ca == 0 || crl == 0:
+        return output.invalid("actor-net requires a trusted CA and a signed CRL")
+    if flags.has("report"):
+        let file = paths.absolute(flags.path("report"))
+        if file == paths.absolute(ca) || file == paths.absolute(crl) ||
+           file == paths.absolute(flags.path("tls-cert")) ||
+           file == paths.absolute(flags.path("tls-key")):
+            return output.invalid("actor-net: report path conflicts with TLS input")
+    if !link0.prepare(ca, crl):
+        return output.invalid("actor-net: invalid TLS identity, CA or revocation list")
+    if node:
+        return relay.run()
+    return broker.run(endpoint.parse(flags.option("addr", "127.0.0.1:0"), true))

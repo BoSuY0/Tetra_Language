@@ -1,0 +1,91 @@
+module raw_storage
+
+enum ValueFirst:
+    case value(Bool)
+    case empty
+
+enum EmptyFirst:
+    case empty
+    case value(Bool)
+
+repr(u8) enum Stable:
+    case empty
+    case value(Bool)
+    case pair(u8, u16)
+
+struct Record:
+    flag: Bool?
+    next: u8
+
+repr(C) struct Locked:
+    record: Record
+
+repr(C, packed) struct Pair:
+    low: u8
+    high: u8
+
+union Word:
+    bits: u16
+    pair: Pair
+
+var memory: [24]u8
+
+func pack_field(n: u64) -> u64:
+    return pack_bits(0x1200000000000034u64, n, 8, 48)
+
+func main() -> Int:
+    if sizeof(ValueFirst) != 1usize || sizeof(EmptyFirst) != 1usize:
+        return 1
+    if sizeof(Stable) != 6usize || sizeof(Record) != 2usize || sizeof(Locked) != 3usize:
+        return 2
+    if pack_field(0xffffabcdef123456u64) != 0x12abcdef12345634u64:
+        return 3
+    if pack_bits(0u64, 0xfedcba9876543210u64, 0, 64) != 0xfedcba9876543210u64:
+        return 4
+    unsafe:
+        var word = Word(bits: 0x1234u16)
+        if word.pair.high != 0x12u8:
+            return 5
+        word.pair = Pair(low: 6u8, high: 7u8)
+        if word.bits != 0x706u16:
+            return 6
+        let p = memory.ptr as *mut ValueFirst
+        p.write(ValueFirst.value(true))
+        if memory[0] != 1:
+            return 7
+        p.write(ValueFirst.empty)
+        if memory[0] != 2:
+            return 8
+        let q = memory.ptr as *mut EmptyFirst
+        q.write(EmptyFirst.value(true))
+        if memory[0] != 2:
+            return 9
+        match q.read():
+        case EmptyFirst.empty:
+            return 10
+        case EmptyFirst.value(v):
+            if !v:
+                return 11
+        let r = memory.ptr as *mut Stable
+        r.write(Stable.pair(77u8, 99u16))
+        if memory[0] != 2 || memory[2] != 77 || memory[4] != 99:
+            return 12
+        match r.read():
+        case Stable.empty:
+            return 13
+        case Stable.value(flag):
+            return 14
+        case Stable.pair(a, b):
+            if a != 77u8 || b != 99u16:
+                return 15
+        let plain = memory.ptr as *mut Record
+        let item: Bool? = true
+        plain.write(Record(flag: item, next: 42u8))
+        if memory[0] != 2 || memory[1] != 42:
+            return 16
+        let locked = memory.ptr as *mut Locked
+        let value = plain.read()
+        locked.write(Locked(record: value))
+        if memory[0] != 1 || memory[1] != 1 || memory[2] != 42:
+            return 17
+    return 0

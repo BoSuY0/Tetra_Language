@@ -1,0 +1,14 @@
+module invalid_raw_use
+
+func stale() -> Int throws raw.AllocateError
+uses capability, mem:
+    unsafe:
+        let mem = core.cap_mem()
+        let provider = core.memrt_allocator(mem)
+        let owner = try core.allocate_raw(raw.Layout(bytes: 4, alignment: 4), provider, mem)
+        let pointer: ptr = core.borrow_raw(owner)
+        drop(owner)
+        return core.load_i32(pointer, mem)
+
+func main() -> Int:
+    return 0

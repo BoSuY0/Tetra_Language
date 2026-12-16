@@ -1,0 +1,5 @@
+module invalid_number
+
+func main() -> Int:
+    let x = 1.3e+
+    return x as Int

@@ -1,0 +1,7 @@
+module invalid_bound
+
+func positive(n: Int where n > 0) -> Int:
+    return n
+
+func main() -> Int:
+    return positive(0)

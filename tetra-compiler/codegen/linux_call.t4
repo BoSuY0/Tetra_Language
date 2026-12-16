@@ -1,0 +1,36 @@
+// The x32 ABI uses the x64 register convention and a distinct syscall tag.
+// Calls that pass pointer-containing structures have separate compat slots.
+module codegen.linux_call
+
+import link.image as bin
+import runtime.host as host
+
+func compat(n: Int) -> Int:
+    if n == 13:
+        return 512
+    if n == 15:
+        return 513
+    if n == 16:
+        return 514
+    if n == 19 || n == 20:
+        return 496 + n
+    if n >= 45 && n <= 47:
+        return 472 + n
+    if n == 59:
+        return 520
+    if n == 54 || n == 55:
+        return 487 + n
+    if n == 322:
+        return 545
+    return n
+
+pub func immediate(id: Int) -> Int:
+    if host.x32():
+        return bin.word(0x40000000 | compat(id))
+    return bin.word(id)
+
+pub func dynamic() -> Int:
+    if host.x32():
+        bin.byte0(0x0d)
+        return bin.word(0x40000000)
+    return bin.pos()

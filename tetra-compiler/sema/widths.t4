@@ -1,0 +1,49 @@
+// Keep source types distinct until arithmetic and ABI checks are complete.
+// Backends use the existing scalar codes for the target machine.
+module sema.widths
+
+import runtime.host as host
+
+pub const ISIZE: Int = 327638
+pub const USIZE: Int = 327639
+pub const C_INT: Int = 327640
+pub const C_UINT: Int = 327641
+// Untyped ILP32 addresses do not form mutable/const pairs.
+pub const RAWPTR: Int = 327660
+pub const NULLABLE: Int = 327662
+pub const REF: Int = 327664
+
+pub func address(ty: Int) -> Bool:
+    return ty == RAWPTR || ty == NULLABLE || ty == REF
+
+pub func nominal(ty: Int) -> Bool:
+    return ty >= ISIZE && ty <= C_UINT
+
+pub func c_integer(ty: Int) -> Bool:
+    return ty == C_INT || ty == C_UINT
+
+pub func machine(ty: Int) -> Int:
+    if ty == ISIZE:
+        if host.word32():
+            return 1
+        return 5
+    if ty == USIZE:
+        if host.word32():
+            return 6
+        return 8
+    if c_integer(ty):
+        return 1
+    if address(ty):
+        return 19
+    return ty
+
+pub func slice(ty: Int) -> Bool:
+    return ty >= 700009 && ty <= 700012
+
+pub func storage(ty: Int) -> Int:
+    if slice(ty):
+        let item = machine(ty - 700009 + ISIZE)
+        if item == 1:
+            return 11
+        return 700000 + item
+    return machine(ty)

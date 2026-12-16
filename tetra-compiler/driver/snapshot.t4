@@ -1,0 +1,208 @@
+// Reconstruct only the public view of the canonical packet. Retain all
+// record words in order, including fields the inspector does not interpret.
+module driver.snapshot
+
+import driver.paths as paths
+import driver.scene_data as scene
+import driver.spool as spool
+import driver.surface_packet as packet
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.digest as sha
+
+func quoted(s: wire.View) -> Int
+uses io:
+    bin.byte0(34)
+    var at: Int = 0
+    while at < s.len:
+        var end = at + 524288
+        if end > s.len:
+            end = s.len
+        while end < s.len && wire.view_byte(s, end) & 192 == 128:
+            end += 1
+        json.part(paths.slice(s, at, end))
+        spool.flush(false)
+        at = end
+    return bin.byte0(34)
+
+func label(code: Int) -> String:
+    if code == 1:
+        return "text"
+    if code == 2:
+        return "paint"
+    if code == 3:
+        return "node"
+    if code == 4:
+        return "layout"
+    if code == 5:
+        return "interaction"
+    if code == 6:
+        return "state"
+    if code == 7:
+        return "motion"
+    if code == 8:
+        return "asset"
+    if code == 9:
+        return "paint-style"
+    if code == 10:
+        return "accessibility"
+    if code == 11:
+        return "layout-constraints"
+    if code == 12:
+        return "source-location"
+    if code == 13:
+        return "token-provenance"
+    return "text-style"
+
+func words(data: wire.View, start: Int, n: Int) -> Int
+uses io:
+    json.array()
+    var i: Int = 0
+    while i < n:
+        json.item()
+        bin.number(packet.word(data, start + i))
+        i += 1
+    return json.close()
+
+func node(src: wire.View, at: Int) -> Int
+uses io:
+    let parent = scene.word(src, at + 3)
+    var hi: Int = -1
+    var lo: Int = -1
+    if parent >= 0:
+        hi = scene.word(src, parent + 1)
+        lo = scene.word(src, parent + 2)
+    json.number("parent_key_hi", hi)
+    json.number("parent_key_lo", lo)
+    json.key("text")
+    quoted(scene.text(src, scene.word(src, at + 5)))
+    json.number("paint_record_offset", scene.word(src, at + 6))
+    json.number("layout_record_offset", scene.word(src, at + 7))
+    json.number("event_record_offset", scene.word(src, at + 8))
+    json.number("state_record_offset", scene.word(src, at + 9))
+    json.number("motion_record_offset", scene.word(src, at + 10))
+    json.number("asset_record_offset", scene.word(src, at + 11))
+    json.number("accessibility_record_offset", scene.word(src, at + 12))
+    return json.number("text_style_record_offset", scene.word(src, at + 13))
+
+func item(src: wire.View, i: Int, filter: Int) -> Int
+uses io:
+    let at = scene.offset(i)
+    json.item()
+    json.object()
+    if filter == 0:
+        json.field("kind", label(scene.tag(i)))
+        json.number("word_offset", at)
+        json.key("words")
+        words(src, at + 16, scene.stride(scene.tag(i)))
+        return json.close()
+    json.number("key_hi", scene.word(src, at + 1))
+    json.number("key_lo", scene.word(src, at + 2))
+    if filter == 3:
+        node(src, at)
+    else if filter == 12:
+        json.key("path")
+        quoted(scene.text(src, scene.word(src, at + 3)))
+        json.number("line", scene.word(src, at + 4))
+        json.number("column", scene.word(src, at + 5))
+        json.number("kind", scene.word(src, at + 6))
+    else:
+        json.number("token_id", scene.word(src, at + 3))
+        json.number("layer", scene.word(src, at + 4))
+        json.number("kind", scene.word(src, at + 5))
+        json.key("value")
+        words(src, at + 22, 4)
+    return json.close()
+
+func records(s: wire.View, key: borrow String, filter: Int) -> Int
+uses io:
+    json.key(key)
+    json.array()
+    var i: Int = 0
+    while i < scene.size():
+        if filter == 0 || scene.tag(i) == filter:
+            item(s, i, filter)
+            spool.flush(false)
+        i += 1
+    return json.close()
+
+func commands(list: wire.View) -> Int
+uses io:
+    json.key("display_commands")
+    json.array()
+    var i: Int = 11
+    while i < list.len / 4:
+        let n = packet.word(list, i + 1)
+        json.item()
+        json.object()
+        json.number("opcode", packet.word(list, i))
+        json.number("record_words", n)
+        json.number("node_slot", packet.word(list, i + 2))
+        json.number("node_epoch", packet.word(list, i + 3))
+        json.number("hash_hi", packet.word(list, i + 4))
+        json.number("hash_lo", packet.word(list, i + 5))
+        json.number("x_26_6", packet.word(list, i + 6))
+        json.number("y_26_6", packet.word(list, i + 7))
+        json.number("width_26_6", packet.word(list, i + 8))
+        json.number("height_26_6", packet.word(list, i + 9))
+        json.close()
+        spool.flush(false)
+        i += n
+    return json.close()
+
+func details(raw: wire.View) -> Int
+uses io:
+    json.key("host")
+    json.object()
+    json.number("accessibility_generation", packet.word(raw, 10))
+    commands(packet.display(raw))
+    json.number("damage_tile_count", packet.word(packet.section(raw, 2), 3))
+    json.key("section_sha256")
+    json.array()
+    var i: Int = 0
+    while i < 5:
+        json.item()
+        json.quoted(sha.hex(packet.section(raw, i)))
+        i += 1
+    json.close()
+    json.key("provenance_hashes")
+    json.array()
+    i = 0
+    while i < 3:
+        json.item()
+        words(raw, 24 + i * 8, 8)
+        i += 1
+    json.close()
+    return json.close()
+
+pub func render(src: wire.View, raw: wire.View, name: wire.View) -> Int
+uses io:
+    bin.rewind(0)
+    json.object()
+    json.field("schema", "tetra.surface.inspector-snapshot.v2")
+    json.field("release_scope", "surface-2-linux-web-headless")
+    json.key("generated_from")
+    json.quoted(name)
+    json.key("packet_sha256")
+    json.quoted(sha.hex(src))
+    json.number("window_id", packet.word(src, 5))
+    json.number("generation", packet.word(src, 6))
+    json.number("width_26_6", packet.word(src, 7))
+    json.number("height_26_6", packet.word(src, 8))
+    json.number("scale_26_6", packet.word(src, 9))
+    json.number("node_count", packet.word(src, 14))
+    json.number("text_bytes", packet.word(src, 13))
+    records(src, "records", 0)
+    records(src, "nodes", 3)
+    records(src, "source_locations", 12)
+    records(src, "token_provenance", 13)
+    if raw.len != 0:
+        details(raw)
+    json.key("negative_guards")
+    json.object()
+    json.boolean("canonical_packet_validated", true)
+    json.boolean("report_reconstruction_used", false)
+    json.boolean("filename_branching_used", false)
+    json.close()
+    return json.close()

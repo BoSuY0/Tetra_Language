@@ -1,0 +1,44 @@
+// Bit lengths and checksums shared by the gzip reader and writer.
+module runtime.gzip
+
+import lib.core.wire as wire
+
+var table: [256]Int
+var ready: Bool
+
+pub func checksum(s: wire.View) -> Int:
+    if !ready:
+        var n: Int = 0
+        while n < 256:
+            var x = n as u32
+            var b: Int = 0
+            while b < 8:
+                if x & 1u32 != 0u32:
+                    x = x >> 1 ^ 0xedb88320u32
+                else:
+                    x = x >> 1
+                b += 1
+            table[n] = x as Int
+            n += 1
+        ready = true
+    var crc = 0xffffffffu32
+    var i: Int = 0
+    while i < s.len:
+        let key = (crc as Int ^ wire.view_byte(s, i)) & 255
+        crc = crc >> 8 ^ table[key] as u32
+        i += 1
+    return (~crc) as Int
+
+pub func width(index: Int, shift: Int) -> Int:
+    if index < (2 << shift) || shift == 2 && index == 28:
+        return 0
+    return (index >> shift) - 1
+
+pub func base(index: Int, shift: Int) -> Int:
+    let group = 1 << shift
+    if shift == 2 && index == 28:
+        return 258
+    let bits = width(index, shift)
+    if bits == 0:
+        return group - 1 + index
+    return group - 1 + ((group + (index & (group - 1))) << bits)

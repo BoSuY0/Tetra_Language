@@ -1,0 +1,23 @@
+module raw_indirect_bounds
+
+struct Handle:
+    bytes: ptr
+
+func read(view: Handle, token: cap.mem) -> Int
+uses mem:
+    unsafe:
+        return core.load_i32(view.bytes, token)
+
+func check() -> Int throws raw.AllocateError
+uses capability, mem:
+    unsafe:
+        let mem = core.cap_mem()
+        let provider = core.memrt_allocator(mem)
+        let owner = try core.allocate_raw(raw.Layout(bytes: 3, alignment: 4), provider, mem)
+        return read(Handle(bytes: core.borrow_raw(owner)), mem)
+
+func main() -> Int
+uses capability, mem:
+    return catch check():
+    case _:
+        1

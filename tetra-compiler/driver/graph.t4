@@ -1,0 +1,304 @@
+// Global identities are independent of a file's tokens. References are resolved
+// only after all declarations have been collected, including partial modules.
+module driver.graph
+
+import driver.spelling as names
+import frontend.lexer as lex
+import link.image as bin
+import runtime.column as table
+import runtime.host as host
+
+pub const FILE: Int = 1
+pub const MODULE: Int = 2
+pub const CAPSULE: Int = 3
+pub const STRUCT: Int = 4
+pub const ENUM: Int = 5
+pub const ACTOR: Int = 6
+pub const PROTOCOL: Int = 7
+pub const EXTENSION: Int = 8
+pub const IMPL: Int = 9
+pub const GLOBAL: Int = 10
+pub const FUNCTION: Int = 11
+pub const TEST: Int = 12
+pub const EFFECT: Int = 13
+pub const BUILTIN: Int = 14
+
+// Relation numbers are in the canonical sort order.
+pub const CALLS: Int = 1
+pub const CONTAINS: Int = 2
+pub const EXTENDS: Int = 3
+pub const IMPLEMENTS: Int = 4
+pub const IMPORTS: Int = 5
+pub const READS: Int = 6
+pub const SENDS: Int = 7
+pub const SPAWNS: Int = 8
+pub const USES: Int = 9
+pub const WRITES: Int = 10
+
+var nodes: ptr
+var edges: ptr
+var diagnostics: ptr
+var by_id: ptr
+var by_name: ptr
+var by_short: ptr
+var effects: ptr
+var effect_count: Int
+var node_count: Int
+var edge_count: Int
+var issue_count: Int
+var document: Int
+var unit: Int
+
+pub func start() -> Int
+uses io:
+    names.start()
+    nodes = table.reserve(16 * 262144)
+    edges = table.reserve(8 * 2097152)
+    diagnostics = table.reserve(4 * 32768)
+    by_id = table.reserve(1048577)
+    by_name = table.reserve(1048577)
+    by_short = table.reserve(1048577)
+    effects = table.reserve(1048576)
+    return 0
+
+pub func kind(tag: Int) -> String:
+    if tag == FILE:
+        return "file"
+    if tag == MODULE:
+        return "module"
+    if tag == CAPSULE:
+        return "capsule"
+    if tag == STRUCT:
+        return "struct"
+    if tag == ENUM:
+        return "enum"
+    if tag == ACTOR:
+        return "actor"
+    if tag == PROTOCOL:
+        return "protocol"
+    if tag == EXTENSION:
+        return "extension"
+    if tag == IMPL:
+        return "implementation"
+    if tag == GLOBAL:
+        return "global"
+    if tag == TEST:
+        return "test"
+    if tag == EFFECT:
+        return "effect"
+    return "function"
+
+pub func relation(tag: Int) -> String:
+    if tag == CALLS:
+        return "calls"
+    if tag == CONTAINS:
+        return "contains"
+    if tag == EXTENDS:
+        return "extends"
+    if tag == IMPLEMENTS:
+        return "implements"
+    if tag == IMPORTS:
+        return "imports"
+    if tag == READS:
+        return "reads"
+    if tag == SENDS:
+        return "sends"
+    if tag == SPAWNS:
+        return "spawns"
+    if tag == USES:
+        return "uses_effect"
+    return "writes"
+
+pub func number(flag: Bool) -> Int:
+    if flag:
+        return 1
+    return 0
+
+pub func size(group: Int) -> Int:
+    if group == 0:
+        return node_count
+    if group == 1:
+        return edge_count
+    return issue_count
+
+pub func node(id: Int, field: Int) -> Int
+uses io:
+    return table.read(nodes, id * 16 + field)
+
+pub func rank(id: Int, index: Int) -> Int
+uses io:
+    return table.write(nodes, id * 16 + 11, index)
+
+pub func edge(id: Int, field: Int) -> Int
+uses io:
+    return table.read(edges, id * 8 + field)
+
+pub func issue(index: Int, field: Int) -> Int
+uses io:
+    return table.read(diagnostics, index * 4 + field)
+
+pub func effect(index: Int) -> Int
+uses io:
+    return table.read(effects, index)
+
+pub func problem(t: Int, message: borrow String) -> Int
+uses io:
+    let first = issue_count * 4
+    table.write(diagnostics, first, document)
+    table.write(diagnostics, first + 1, lex.line(t))
+    table.write(diagnostics, first + 2, lex.col(t))
+    table.write(diagnostics, first + 3, names.literal(message))
+    issue_count += 1
+    return 0
+
+pub func connect(src: Int, rel: Int, target: Int, at: Int, fallback: Int) -> Int
+uses io:
+    let first = edge_count * 8
+    table.write(edges, first, src)
+    table.write(edges, first + 1, rel)
+    table.write(edges, first + 2, target)
+    table.write(edges, first + 3, document)
+    table.write(edges, first + 4, lex.line(at) + number(at == 0))
+    table.write(edges, first + 5, lex.col(at) + number(at == 0))
+    table.write(edges, first + 6, fallback)
+    table.write(edges, first + 7, unit)
+    edge_count += 1
+    return edge_count
+
+func identity(tag: Int, qualified: Int) -> Int
+uses io:
+    let saved = bin.pos()
+    if tag >= CAPSULE && tag <= TEST:
+        bin.append(names.text(document))
+        bin.pair(58, 58)
+    if tag == BUILTIN:
+        bin.raw("builtin")
+    else:
+        bin.raw(kind(tag))
+    bin.pair(58, 58)
+    bin.append(names.text(qualified))
+    return names.capture(saved)
+
+pub func add(owner: Int, tag: Int, name: Int, local: Int, at: Int, flags: Int) -> Int
+uses io:
+    var qualified = local
+    if tag >= CAPSULE && tag <= TEST:
+        qualified = names.qualified(unit, local)
+    let key = identity(tag, qualified)
+    let existing = table.read(by_id, key)
+    if existing != 0:
+        if owner != 0:
+            connect(owner, CONTAINS, existing, at, 0)
+        return existing
+    if node_count >= 262143:
+        return host.fail("symbol graph node limit")
+    node_count += 1
+    let id = node_count
+    let first = id * 16
+    table.write(by_id, key, id)
+    table.write(nodes, first, key)
+    table.write(nodes, first + 1, tag)
+    table.write(nodes, first + 2, name)
+    table.write(nodes, first + 3, qualified)
+    if tag == BUILTIN:
+        table.write(nodes, first + 4, names.literal("core"))
+    if tag < EFFECT:
+        table.write(nodes, first + 4, unit)
+        table.write(nodes, first + 5, document)
+        table.write(nodes, first + 6, lex.line(at) + number(at == 0))
+        table.write(nodes, first + 7, lex.col(at) + number(at == 0))
+        table.write(nodes, first + 8, flags)
+    if tag >= MODULE && tag <= FUNCTION:
+        table.write(nodes, first + 12, table.read(by_name, qualified))
+        table.write(by_name, qualified, id)
+        table.write(nodes, first + 13, table.read(by_short, name))
+        table.write(by_short, name, id)
+    if owner != 0:
+        connect(owner, CONTAINS, id, at, 0)
+    return id
+
+pub func file(path: Int, base: Int) -> Int
+uses io:
+    document = path
+    unit = 0
+    return add(0, FILE, base, path, 0, 0)
+
+pub func namespace(file_id: Int, name: Int) -> Int
+uses io:
+    unit = name
+    return add(file_id, MODULE, name, name, 0, 0)
+
+pub func uses_effect(id: Int, name: Int, at: Int) -> Int
+uses io:
+    let index = id * 16
+    let n = node(id, 10)
+    var base = node(id, 9)
+    if n == 0:
+        base = table.write(nodes, index + 9, effect_count)
+    var i: Int = 0
+    while i < n && names.compare(effect(base + i), name) < 0:
+        i += 1
+    if i < n && effect(base + i) == name:
+        return id
+    if base + n != effect_count:
+        return host.fail("non-contiguous symbol effects")
+    var j = effect_count
+    while j > base + i:
+        table.write(effects, j, effect(j - 1))
+        j -= 1
+    table.write(effects, j, name)
+    table.write(nodes, index + 10, n + 1)
+    effect_count += 1
+    let target = add(0, EFFECT, name, name, 0, 0)
+    return connect(id, USES, target, at, 0)
+
+pub func reference(src: Int, rel: Int, name: Int, dotted: Bool, t: Int, fallback: Int) -> Int
+uses io:
+    var target = name
+    if unit != 0 && !dotted && rel != IMPORTS:
+        target = names.qualified(unit, name)
+    return connect(src, rel, -target, t, fallback)
+
+func accepts(rel: Int, tag: Int) -> Bool:
+    if rel == IMPORTS:
+        return tag == MODULE
+    if rel == EXTENDS:
+        return tag == STRUCT || tag == ACTOR || tag == ENUM
+    if rel == IMPLEMENTS:
+        return tag == PROTOCOL
+    if rel == READS || rel == WRITES:
+        return tag == GLOBAL
+    return tag == FUNCTION
+
+func resolve(rel: Int, target: Int, short_name: Bool) -> Int
+uses io:
+    var candidate = table.read(by_name, target)
+    var next: Int = 12
+    if short_name:
+        candidate = table.read(by_short, target)
+        next = 13
+    var result: Int = 0
+    while candidate != 0:
+        if accepts(rel, node(candidate, 1)):
+            if result != 0:
+                return -1
+            result = candidate
+        candidate = node(candidate, next)
+    return result
+
+// Local unqualified references must never resolve into an unimported module.
+pub func resolve_all() -> Int
+uses io:
+    var i: Int = 0
+    while i < edge_count:
+        let name = -edge(i, 2)
+        if name > 0:
+            let rel = edge(i, 1)
+            var dst = resolve(rel, name, false)
+            if dst == 0 && edge(i, 7) == 0 && rel != IMPORTS:
+                dst = resolve(rel, name, true)
+            if dst <= 0:
+                dst = edge(i, 6)
+            table.write(edges, i * 8 + 2, dst)
+        i += 1
+    return edge_count

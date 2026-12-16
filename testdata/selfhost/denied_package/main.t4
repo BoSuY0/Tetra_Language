@@ -1,0 +1,6 @@
+module main
+
+import lib.platform.linux.runtime as backend
+
+func main() -> Int:
+    return backend.button(272)

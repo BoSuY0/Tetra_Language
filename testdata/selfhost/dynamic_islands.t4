@@ -1,0 +1,18 @@
+module dynamic_islands
+
+func check(n: Int) -> Int
+uses alloc, islands, mem:
+    island(64) as scope:
+        var prefix = core.island_make_u8(scope, n)
+        prefix[n - 1] = 42u8
+        var data = core.island_make_i32(scope, n + 1)
+        if data.len != n + 1 || data[n] != 0:
+            return 1
+        data[n] = 17
+        if prefix[n - 1] != 42u8 || data[n] != 17:
+            return 2
+    return 0
+
+func main() -> Int
+uses alloc, islands, mem:
+    return check(5) + check(5)

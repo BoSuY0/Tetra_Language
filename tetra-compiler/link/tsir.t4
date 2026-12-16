@@ -1,0 +1,234 @@
+// Canonical TSIR v1 payload. Signing and trust are outside the wire encoder.
+module link.tsir
+
+import frontend.lexer as lex
+import ir.code as ir
+import ir.kernel as kernels
+import ir.memory as graph
+import ir.ssa as ssa
+import link.image as bin
+import link.product as product
+import link.render as render
+import link.todex as todex
+import link.units as units
+import runtime.host as host
+import sema.generic as gen
+import sema.symbols as sym
+
+var names: [2097152]u8
+var offsets: [65536]Int
+var lengths: [65536]Int
+var order: [4096]Int
+var functions: Int
+var allow: Int
+
+func append_token(t: Int, at: Int) -> Int
+uses io:
+    var i = lex.begin(t)
+    var p = at
+    while i < lex.end(t):
+        if p >= (functions + 1) * 512:
+            return lex.error(t, "TSIR name too long")
+        names[p] = host.byte_at(i) as u8
+        p += 1
+        i += 1
+    return p
+
+func parameters(id: Int) -> Int:
+    return sym.arity(gen.template_id(id))
+
+func make_name(id: Int) -> Int
+uses io:
+    let start = functions * 512
+    let t = sym.token(id)
+    var at = append_token(t, start)
+    var i: Int = 0
+    while i < parameters(id):
+        if at - start > 505 || gen.argument(id, i) != 1:
+            return lex.error(t, "TSIR specialization requires Int")
+        names[at] = 95
+        names[at + 1] = 95
+        at = append_token(gen.formal(id, i), at + 2)
+        if at - start > 508:
+            return lex.error(t, "TSIR generic name too long")
+        names[at] = 95
+        names[at + 1] = 105
+        names[at + 2] = 51
+        names[at + 3] = 50
+        at += 4
+        i += 1
+    offsets[id] = start
+    lengths[id] = at - start
+    return at
+
+func compare(a: Int, b: Int) -> Int:
+    var i: Int = 0
+    while i < lengths[a] && i < lengths[b]:
+        let x = names[offsets[a] + i] as Int
+        let y = names[offsets[b] + i] as Int
+        if x != y:
+            return x - y
+        i += 1
+    return lengths[a] - lengths[b]
+
+func add(id: Int) -> Int
+uses io:
+    let t = sym.token(id)
+    if functions >= 4096 || sym.effect(id) & -12 != 0:
+        return lex.error(t, "unsupported TSIR function or effect")
+    if sym.typ(id) != 1 && sym.typ(id) != 2:
+        return lex.error(t, "expected a portable scalar result")
+    var i: Int = 0
+    while i < sym.size(id):
+        let ty = sym.argtype(id, i)
+        if ty != 1 && ty != 2 || sym.mode(id, i) == 2:
+            return lex.error(t, "expected a portable scalar argument")
+        i += 1
+    make_name(id)
+    allow = allow | sym.effect(id) & 1
+    i = functions
+    while i > 0 && compare(order[i - 1], id) > 0:
+        order[i] = order[i - 1]
+        i -= 1
+    if i > 0 && compare(order[i - 1], id) == 0:
+        return lex.error(t, "ambiguous portable function name")
+    order[i] = id
+    functions += 1
+    return id
+
+func name(id: Int) -> Int:
+    bin.uleb(lengths[id])
+    var i: Int = 0
+    while i < lengths[id]:
+        bin.byte0(names[offsets[id] + i] as Int)
+        i += 1
+    return i
+
+func carriers(n: Int) -> Int:
+    bin.uleb(n)
+    var i: Int = 0
+    while i < n:
+        bin.uleb(1)
+        i += 1
+    return n
+
+func literal(fn0: Int, block: Int, index: Int, t: Int) -> Int
+uses io:
+    let n = product.string_size(t)
+    if n > 65536:
+        return lex.error(t, "TSIR literal limit")
+    graph.record(fn0, block, index, n)
+    bin.uleb(n)
+    return product.string_data(t)
+
+func edge(b: Int, zero: Bool) -> Int:
+    bin.uleb(ssa.target(b, zero))
+    bin.uleb(ssa.outgoing())
+    var i: Int = 0
+    while i < ssa.outgoing():
+        bin.uleb(ssa.argument(i))
+        i += 1
+    return i
+
+func emit_block(f: Int, b: Int) -> Int
+uses io:
+    ssa.build(b)
+    bin.uleb(ssa.inputs())
+    var i: Int = 0
+    while i < ssa.inputs():
+        bin.uleb(graph.lane(b, i))
+        i += 1
+    bin.uleb(ssa.length())
+    i = 1
+    while i <= ssa.length():
+        let op = ssa.op(i)
+        let data = ssa.imm(i)
+        bin.uleb(op)
+        if op == 1:
+            bin.uleb(data << 1 ^ data >> 31)
+        if op == 14:
+            name(data)
+        if op == 15 || op == graph.LITERAL:
+            literal(f, b, i - 1, data)
+        if op == 18:
+            bin.triple(25, 3, data)
+        if op == graph.NEW:
+            graph.record(f, b, i - 1, graph.MAX_BYTES)
+            bin.uleb(data)
+        bin.uleb(ssa.operands(i))
+        var j: Int = 0
+        while j < ssa.operands(i):
+            bin.uleb(ssa.operand(i, j))
+            j += 1
+        i += 1
+    bin.uleb(ssa.exit_kind())
+    bin.uleb(ssa.result())
+    if ssa.exit_kind() != 1:
+        edge(b, false)
+    if ssa.exit_kind() == 3:
+        edge(b, true)
+    return b
+
+func emit_function(f: Int) -> Int
+uses io:
+    let id = order[f]
+    name(id)
+    carriers(sym.size(id))
+    bin.uleb(1)
+    let mask = sym.effect(id)
+    bin.uleb(mask & 1 | (mask & 8) >> 2 | (mask & 2) << 1)
+    if parameters(id) > 0:
+        bin.uleb(1)
+        product.identifier(sym.token(id))
+        carriers(parameters(id))
+    else:
+        bin.uleb(0)
+    bin.uleb(ssa.prepare(id))
+    var b: Int = 0
+    while b < ssa.block_count():
+        emit_block(f, b)
+        b += 1
+    return id
+
+pub func encode() -> Int
+uses io:
+    if host.structured() != 0:
+        return units.encode()
+    var id: Int = 1
+    while id <= sym.count():
+        if sym.kind(id) == 3 && ir.needed(id):
+            add(id)
+        id += 1
+    if host.todex():
+        todex.header()
+    name(sym.entry())
+    bin.uleb(allow)
+    bin.uleb(functions)
+    var i: Int = 0
+    while i < functions:
+        emit_function(i)
+        i += 1
+    bin.uleb(graph.facts())
+    i = 0
+    while i < graph.facts() * 4:
+        bin.uleb(graph.word(i))
+        i += 1
+    // The capability set used for comptime selection travels with the graph.
+    if kernels.size() == 0:
+        bin.triple(0, 0, 0)
+        bin.pair(0, 0)
+    else:
+        bin.triple(0, 1, 0)
+        bin.text("rgba32f")
+        bin.uleb(0)
+    render.wire()
+    if bin.pos() > 16777152:
+        return host.fail("payload exceeds Todex size limit")
+    return bin.pos()
+
+pub func save(directory: Int) -> Int
+uses io:
+    encode()
+    if host.todex() && !todex.seal(directory):
+        return host.fail("could not sign and verify the development Todex")
+    return product.save()

@@ -1,0 +1,106 @@
+// The actor object transports a typed message in three steps. No call may
+// suspend between begin and commit, or while reading the receive scratch area.
+module codegen.actor_payload
+
+import codegen.abi as machine
+import link.actor_provider as provider
+import link.image as bin
+import runtime.actor_symbols as api
+
+func compare(at: Int, value: Int) -> Int:
+    bin.triple(0x83, 0x7d, at)
+    return bin.byte0(value)
+
+// edi:esi already hold the object's two-word actor reference. The schema
+// contains the enum fingerprint (high bits) and padded slot count (low byte).
+pub func send(fail: Int) -> Int:
+    compare(96, 1)
+    let portable = machine.branch(0x84)
+    bin.pair(0x81, 0xfe)
+    bin.word(0x10000000)
+    let remote = machine.branch(0x85)
+    machine.bind(portable)
+    machine.mem(0x8b, 2, 5, 104)
+    bin.triple(0x0f, 0xb6, 0xca)
+    bin.pair(0x30, 0xd2)
+    bin.triple(0x0b, 0x55, 80)
+    provider.invoke(api.SEND_BEGIN)
+    bin.pair(0x85, 0xc0)
+    let rejected = machine.branch(0x85)
+    var i = 0
+    while i < 8:
+        bin.triple(0x80, 0x7d, 104)
+        bin.byte0(i)
+        let skip = machine.branch(0x86)
+        bin.byte0(0xbf)
+        bin.word(i)
+        machine.mem(0x8b, 6, 5, 72 - i * 8)
+        provider.invoke(api.SEND_SLOT)
+        bin.pair(0x85, 0xc0)
+        machine.guard(0x85, fail)
+        machine.bind(skip)
+        i += 1
+    provider.invoke(api.SEND_COMMIT)
+    machine.bind(rejected)
+    bin.pair(0x48, 0x98)
+    bin.pair(0xc9, 0xc3)
+    machine.bind(remote)
+    bin.byte0(0xb8)
+    bin.word(-3)
+    return bin.pair(0x48, 0x98)
+
+func save(slot: Int) -> Int:
+    machine.mem(0x8b, 1, 5, 16)
+    return machine.mem(0x89, 0, 1, slot * 8)
+
+// Validate the type, ordinal and width before requesting even the first slot.
+// The active width is one less than the ordinal's nibble in the shape. Reuse
+// the shape argument for that width after parsing it.
+pub func receive(fail: Int) -> Int:
+    provider.invoke(api.RECV_BEGIN)
+    machine.mem(0x8b, 2, 5, 32)
+    bin.pair(0x30, 0xd2)
+    bin.pair(0x29, 0xd0)
+    bin.triple(0x83, 0xf8, 16)
+    machine.guard(0x83, fail)
+    save(0)
+    bin.pair(0x89, 0xc1)
+    bin.triple(0xc1, 0xe1, 2)
+    machine.mem(0x8b, 2, 5, 40)
+    bin.triple(0x48, 0xd3, 0xea)
+    bin.triple(0x83, 0xe2, 15)
+    bin.pair(0xff, 0xca)
+    bin.triple(0x83, 0xfa, 8)
+    machine.guard(0x87, fail)
+    machine.mem(0x89, 2, 5, 40)
+    provider.invoke(api.RECV_COUNT)
+    bin.triple(0x0f, 0xb6, 0x55)
+    bin.byte0(32)
+    bin.pair(0x39, 0xd0)
+    machine.guard(0x85, fail)
+    bin.triple(0x3b, 0x45, 40)
+    machine.guard(0x82, fail)
+    compare(24, 1)
+    let portable = machine.branch(0x84)
+    provider.invoke(api.SENDER)
+    bin.pair(0x81, 0xfa)
+    bin.word(0x10000000)
+    machine.guard(0x85, fail)
+    machine.bind(portable)
+    var i = 0
+    while i < 8:
+        bin.pair(0x31, 0xc0)
+        compare(40, i)
+        let skip = machine.branch(0x86)
+        bin.byte0(0xbf)
+        bin.word(i)
+        provider.invoke(api.RECV_SLOT)
+        bin.triple(0x83, 0x7d, 24)
+        bin.triple(0, 0x7c, 2)
+        bin.pair(0x48, 0x98)
+        machine.bind(skip)
+        save(i + 1)
+        i += 1
+    bin.pair(0x31, 0xc0)
+    save(9)
+    return bin.triple(0x48, 0x89, 0xc8)

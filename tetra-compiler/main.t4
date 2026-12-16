@@ -1,0 +1,61 @@
+module main
+
+import driver.pipeline as pipeline
+import driver.context as context
+import driver.cli as cli
+import driver.format as format
+import driver.net as net
+import driver.history as history
+import driver.lsp as lsp
+import driver.tests as tests
+import driver.watch as watch
+import frontend.catalog as catalog
+import ir.suite as suite
+import runtime.analysis as analysis
+import runtime.host as host
+
+func main() -> Int
+uses alloc, io, islands, mem:
+    let early = cli.dispatch()
+    if early >= 0:
+        return early
+    let command = host.options()
+    if command == 0:
+        return 0
+    if host.watching():
+        let status = watch.start()
+        if status >= 0:
+            return status
+    if host.testing():
+        let completed = tests.prepare()
+        if completed >= 0:
+            return completed
+    if host.control() > 0:
+        let service = net.start()
+        if service >= 0:
+            return service
+    var capsule: Int = -1
+    if command == 8:
+        let session = lsp.serve()
+        if !analysis.active():
+            return session
+        if analysis.formatting():
+            return format.source()
+        catalog.register(0)
+    else:
+        if !context.prepare():
+            capsule = host.manifest()
+        if host.history() && capsule < 0:
+            return host.fail("eco requires a Capsule directory")
+        if host.mesh() && capsule < 0:
+            return host.fail("service builds require a Capsule directory")
+        if capsule < 0 && !pipeline.configure():
+            return 0
+    let result = pipeline.compile(capsule)
+    if host.testing() && result == 0 && suite.size() != 0:
+        return tests.execute()
+    if host.writing():
+        return history.run(command)
+    if analysis.active():
+        return analysis.finish("")
+    return cli.finished(result)

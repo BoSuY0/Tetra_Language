@@ -1,0 +1,125 @@
+// The Go seed embeds these catalogs. The native reader verifies their bytes
+// before decoding, joins prose fragments and emits the same public fields.
+module driver.metadata
+
+import driver.document as data
+import driver.output as output
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.host as host
+
+pub func load(features: Bool) -> Int
+uses io:
+    if features:
+        let key = "a753d847a2f8891887cd7025a699db7c16f6aed0d1aa33622a3fe8f6d47a7b6a"
+        return host.verified("compiler/driver/feature_catalog.json", key)
+    let formats = "21dac82b1698b18dd9a158bbcd8c2488745a5f253e45e6d340de2cb6672710c1"
+    return host.verified("compiler/frontend/formats/catalog.json", formats)
+
+func text(doc: borrow data.Document, row: Int, name: borrow String) -> Int:
+    return bin.append(data.string(doc, data.field(doc, row, name)))
+
+func plain(doc: borrow data.Document, row: Int, features: Bool) -> Int:
+    bin.pair(32, 32)
+    if features:
+        text(doc, row, "id")
+        bin.raw(" [")
+        text(doc, row, "status")
+        bin.raw("] - ")
+        text(doc, row, "name")
+    else:
+        if data.field(doc, row, "extension") >= 0:
+            text(doc, row, "extension")
+        else:
+            text(doc, row, "file_name")
+        bin.raw(" - ")
+        text(doc, row, "name")
+        bin.pair(32, 40)
+        text(doc, row, "role")
+        if data.field(doc, row, "primary") >= 0:
+            bin.raw(", primary")
+        if data.field(doc, row, "legacy") >= 0:
+            bin.raw(", legacy")
+        bin.byte0(41)
+    return bin.byte0(10)
+
+func emit(doc: borrow data.Document, row: Int, scratch: inout wire.Buffer) -> Int
+uses io:
+    json.item()
+    json.object()
+    var i = row + 1
+    let end = data.token(doc, row).next
+    while i < end:
+        json.item()
+        json.quoted(data.string(doc, i))
+        bin.pair(58, 32)
+        let field = data.token(doc, i + 1)
+        if field.kind == codec.ARRAY:
+            let docs = data.matches(doc, i, "docs")
+            if docs:
+                json.array()
+            else:
+                bin.byte0(34)
+            var j = i + 2
+            while j < field.next:
+                let n = data.decode(doc, j, scratch, 0)
+                if n < 0:
+                    return host.fail("invalid feature description")
+                if docs:
+                    json.item()
+                    json.quoted(wire.view(scratch, 0, n))
+                else:
+                    json.part(wire.view(scratch, 0, n))
+                j += 1
+            if docs:
+                json.close()
+            else:
+                bin.byte0(34)
+        else:
+            data.raw(doc, i + 1)
+        i = field.next
+    return json.close()
+
+func header(features: Bool, format: Int) -> Int:
+    if format != output.TEXT:
+        json.object()
+        if features:
+            json.field("schema", "tetra.features.v1")
+            json.field("version", output.version())
+            json.key("features")
+        else:
+            json.key("formats")
+        json.array()
+    else if features:
+        bin.raw("Tetra features (")
+        bin.raw(output.version())
+        bin.raw("):\n")
+    else:
+        bin.raw("T4 formats:\n")
+    return bin.pos()
+
+pub func show(features: Bool, format: Int) -> Int
+uses io:
+    let start = load(features)
+    let size = host.length() - start - 1
+    var doc = data.allocate(size)
+    var scratch = wire.allocate(256)
+    defer:
+        wire.close(scratch)
+        data.close(doc)
+    if !wire.put_view(doc.body, 0, host.view(start, size)) || data.parse(doc, size) != 0:
+        return host.fail("invalid compiler metadata")
+    header(features, format)
+    var row: Int = 1
+    while row < doc.count:
+        if format == output.TEXT:
+            plain(doc, row, features)
+        else:
+            emit(doc, row, scratch)
+        row = data.token(doc, row).next
+    if format != output.TEXT:
+        json.close()
+        json.close()
+    return output.send(format)

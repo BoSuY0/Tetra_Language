@@ -1,0 +1,202 @@
+// Build portable expression nodes before selecting a host layout. References
+// are in evaluation order; a cast and a named argument retain their type/name.
+module frontend.unit_values
+
+import frontend.decimal as decimal
+import frontend.lexer as lex
+import ir.unit as g
+import runtime.host as host
+
+var depth: Int
+var cast_token: Int
+
+pub func fixed(text: borrow String) -> Int
+uses io:
+    return lex.span(host.append(text), text.len, 4)
+
+pub func joined(first: Int, last: Int) -> Int
+uses io:
+    if first == last:
+        return first
+    var t = first
+    let start = host.length()
+    while t <= last:
+        host.generated(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+        t += 1
+    return lex.span(start, host.length() - start, 4)
+
+pub func path() -> Int
+uses io:
+    let first = lex.ident()
+    while lex.accept("."):
+        lex.ident()
+    return joined(first, lex.at() - 1)
+
+pub func type_name() -> Int
+uses io:
+    let t = lex.at()
+    if lex.accept("["):
+        lex.need("]")
+    else:
+        lex.accept("?")
+    lex.ident()
+    while lex.accept("."):
+        lex.ident()
+    return joined(t, lex.at() - 1)
+
+func suffix(t: Int, decimal0: Bool) -> Int
+uses io:
+    if lex.exact(t) == 1:
+        return 0
+    if lex.exact(t) == 2:
+        return fixed("f32")
+    if lex.exact(t) == 3:
+        return fixed("f64")
+    var i = lex.begin(t)
+    while i < lex.end(t):
+        let c = host.byte_at(i)
+        if decimal0 && c == 102 || !decimal0 && (c == 117 || c == 105):
+            return lex.span(i, lex.end(t) - i, 4)
+        i += 1
+    return 0
+
+func number(t: Int) -> Int
+uses io:
+    if lex.kind(t) == 4:
+        decimal.portable(t)
+        return g.define(g.FLOAT, 0, suffix(t, true), decimal.low(), decimal.high(),
+            g.mark(), g.annotation())
+    let lo = lex.wide(t, 8)
+    return g.define(g.INTEGER, 0, suffix(t, false), lo, lex.high_word(), g.mark(), g.annotation())
+
+func call(first: Int, last: Int) -> Int
+uses io:
+    let t = joined(first, last)
+    let c = host.byte_at(lex.begin(last))
+    let record = c >= 65 && c <= 90 && lex.kind(lex.at()) == 1 && lex.eq(lex.at() + 1, ":")
+    let base = g.mark()
+    let labels = g.annotation()
+    var named = false
+    while !lex.accept(")"):
+        if lex.kind(lex.at()) == 1 && lex.eq(lex.at() + 1, ":"):
+            g.tag(lex.take())
+            lex.need(":")
+            named = true
+        else:
+            if record:
+                return lex.error(t, "TSIR: missing field name")
+            g.tag(0)
+        g.push(parse(1))
+        if !lex.accept(","):
+            lex.need(")")
+            break
+    if record:
+        return g.define(g.CONSTRUCT, 0, t, 0, 0, base, labels)
+    if !named:
+        g.trim(labels)
+    return g.define(g.INVOKE, t, 0, 0, 0, base, labels)
+
+func named_value() -> Int
+uses io:
+    let t = lex.ident()
+    var last = t
+    while lex.accept("."):
+        last = lex.ident()
+    if lex.accept("("):
+        return call(t, last)
+    var value = g.leaf(g.LOAD, t, 0, 0)
+    var item = t + 2
+    while item <= last:
+        let base = g.mark()
+        g.push(value)
+        value = g.node(g.MEMBER, item, 0, 0, base)
+        item += 2
+    return value
+
+func selection() -> Int
+uses io:
+    let base = g.mark()
+    g.push(parse(1))
+    lex.need(":")
+    lex.need("case")
+    let indent = lex.col(lex.at() - 1)
+    while true:
+        if lex.accept("_"):
+            g.push(0)
+        else:
+            g.push(parse(1))
+        lex.need(":")
+        g.push(parse(1))
+        if lex.col(lex.at()) != indent || !lex.accept("case"):
+            break
+    return g.node(g.SELECT, 0, 0, 0, base)
+
+func atom() -> Int
+uses io:
+    let t = lex.at()
+    if lex.accept("match"):
+        return selection()
+    if lex.accept("("):
+        if lex.accept(")"):
+            return g.leaf(g.VOID, 0, 0, 0)
+        let result = parse(1)
+        lex.need(")")
+        return result
+    if lex.accept("true"):
+        return g.leaf(g.BOOL, 0, 0, 1)
+    if lex.accept("false"):
+        return g.leaf(g.BOOL, 0, 0, 0)
+    if lex.kind(t) == 3:
+        return g.leaf(g.BYTES, lex.take(), 0, 0)
+    if lex.kind(t) == 2 || lex.kind(t) == 4:
+        return number(lex.take())
+    return named_value()
+
+func primary() -> Int
+uses io:
+    let t = lex.at()
+    let base = g.mark()
+    if lex.accept("-") || lex.accept("!") || lex.accept("~"):
+        if depth > 128:
+            return lex.error(t, "TSIR: expression nesting")
+        depth += 1
+        g.push(primary())
+        depth -= 1
+        return g.node(g.UNARY, t, 0, 0, base)
+    var result = atom()
+    while true:
+        if lex.accept("["):
+            g.push(result)
+            g.push(parse(1))
+            lex.need("]")
+            result = g.node(g.INDEX, 0, 0, 0, base)
+        else if lex.accept("."):
+            g.push(result)
+            result = g.node(g.MEMBER, lex.ident(), 0, 0, base)
+        else:
+            break
+    return result
+
+pub func parse(level: Int) -> Int
+uses io:
+    if depth > 128:
+        return lex.error(lex.at(), "TSIR: expression nesting")
+    depth += 1
+    let base = g.mark()
+    var result = primary()
+    while lex.accept("as"):
+        if cast_token == 0:
+            cast_token = fixed("<as>")
+        g.push(result)
+        result = g.node(g.INVOKE, cast_token, type_name(), 0, base)
+    while true:
+        let op = lex.at()
+        let precedence = lex.precedence(op)
+        if precedence < level:
+            break
+        lex.take()
+        g.push(result)
+        g.push(parse(precedence + 1))
+        result = g.node(g.BINARY, op, 0, 0, base)
+    depth -= 1
+    return result

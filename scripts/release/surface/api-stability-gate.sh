@@ -49,7 +49,7 @@ report_dir="$(cd "$report_dir" && pwd)"
 artifacts_dir="$report_dir/artifacts"
 
 if [[ ! -x "./tetra" ]]; then
-  go build -o ./tetra ./cli/cmd/tetra
+  bash scripts/dev/bootstrap.sh
 fi
 
 stable_modules=(

@@ -1,0 +1,583 @@
+// Checked .t4i encoder. Emit declarations in language order and the
+// v6 contract block in symbol order. Never infer a release ABI for unknown types.
+module link.t4i
+
+import frontend.catalog as catalog
+import frontend.lexer as lex
+import ir.provenance as flows
+import lib.core.base64 as base64
+import lib.core.wire as wire
+import link.api_surface as surface
+import link.image as bin
+import link.interface_callbacks as callbacks
+import link.interface_claims as claims
+import link.interface_closures as funcs
+import link.interface_paths as paths
+import link.interface_rules as rules
+import link.interface_summary as summary
+import link.releases as releases
+import runtime.digest as sha
+import runtime.host as host
+import sema.callback_contract as callable
+import sema.effects as grants
+import sema.generic as gen
+import sema.methods as methods
+import sema.physical as physical
+import sema.signature as sig
+import sema.symbols as sym
+
+var order: [1024]Int
+var count: Int
+var explicit: Bool
+
+func module_name() -> wire.View:
+    let start = catalog.name_start(1)
+    return host.view(start, catalog.name_end(1) - start)
+
+func qualified(id: Int) -> Int
+uses io:
+    if module_name().len != 0:
+        bin.append(module_name())
+        bin.byte0(46)
+    let ty = methods.receiver(id)
+    if sym.record(ty):
+        sig.token(sym.token(ty - 32))
+        bin.byte0(46)
+    return funcs.name(id)
+
+func boolean(value: Bool) -> Int:
+    if value:
+        return bin.raw("true")
+    return bin.raw("false")
+
+func property(canonical: Bool, key: borrow String, label: borrow String) -> Int:
+    bin.byte0(34)
+    if canonical:
+        bin.raw(key)
+    else:
+        bin.raw(label)
+    return bin.pair(34, 58)
+
+func provenance(id: Int, role: borrow String, index: Int, mask: Int) -> Int
+uses io:
+    if index < 0 && flows.unknown(id):
+        bin.raw("{\"class\":\"Credential\",\"flags\":[\"DYNAMIC\"],\"purpose_mask\":\"")
+        bin.raw("0000000000000000000000000000000000000000000000000000000000000000")
+        bin.raw("\",\"provenance_sha256\":\"sha256:")
+        bin.raw("7ce34b99284ba7788d143511699e2465cda439c76f5a985b84383b2fab4537f6")
+        return bin.raw("\",\"parameter_sources\":[]}")
+    bin.raw("{\"class\":\"Public\",\"flags\":[")
+    if mask & flows.IMPLICIT != 0:
+        bin.raw("\"IMPLICIT_FLOW\"")
+    bin.raw("],\"purpose_mask\":\"")
+    bin.raw("00000000007fffff000000000000000000000000000000000000000000000000")
+    bin.raw("\",\"provenance_sha256\":\"sha256:")
+    let at = bin.pos()
+    bin.raw("tetra.semantic.privacy.provenance-summary.v1\x00")
+    qualified(id)
+    bin.byte0(0)
+    bin.raw(role)
+    if index >= 0:
+        bin.number(index)
+    let hash = sha.hex(bin.tail(at))
+    bin.rewind(at)
+    bin.append(hash)
+    bin.raw("\",\"parameter_sources\":[")
+    var i: Int = 0
+    var comma = false
+    while i < funcs.arity(id):
+        if mask & 1 << i != 0:
+            if comma:
+                bin.byte0(44)
+            bin.number(i)
+            comma = true
+        i += 1
+    return bin.pair(93, 125)
+
+func privacy(id: Int) -> Int
+uses io:
+    // Bind public flows to the current purpose registry and sink policy.
+    let prefix = bin.pos()
+    bin.raw("tetra.semantic.function-privacy-summary.v1\x00")
+    let start = bin.pos()
+    bin.raw("{\"schema\":\"tetra.semantic.function-privacy-summary.v1\",")
+    bin.raw("\"purpose_registry_sha256\":\"")
+    bin.raw("222774298b18a64bff8e4967efb566ef7d58a375ebcdab49ffce3a2960822017")
+    bin.raw("\",\"sink_policy_sha256\":\"")
+    bin.raw("99e49daf23f892152ea1e776a34cd1c9380dbc2566a874cdfa98a2e171ae9db3")
+    bin.raw("\",\"parameters\":")
+    let params = bin.pos()
+    if funcs.arity(id) == 0:
+        // The v1 preimage clones an empty parameter list into a nil slice.
+        // The serialized contract retains the original empty array.
+        bin.raw("null")
+    else:
+        bin.byte0(91)
+    var i: Int = 0
+    while i < funcs.arity(id):
+        if i > 0:
+            bin.byte0(44)
+        provenance(id, "param:", i, 0)
+        i += 1
+    if funcs.arity(id) > 0:
+        bin.byte0(93)
+    bin.raw(",\"result\":")
+    provenance(id, "result", -1, flows.sources(id))
+    bin.raw(",\"throws\":")
+    provenance(id, "throws", -1, flows.errors(id))
+    bin.raw(",\"has_observable_effects\":")
+    boolean(flows.output(id))
+    bin.raw(",\"observable_effects\":")
+    provenance(id, "observable-effects", -1, flows.effects(id))
+    bin.raw(",\"unknown_dispatch\":")
+    boolean(flows.unknown(id))
+    bin.raw(",\"digest\":\"\"}")
+    let hash = sha.hex(bin.tail(prefix))
+    bin.rewind(bin.pos() - 2)
+    let payload = bin.tail(start)
+    bin.rewind(prefix)
+    if funcs.arity(id) == 0:
+        bin.append(wire.View(data: payload.data, len: params - start))
+        bin.raw("[]")
+        unsafe:
+            let skip = params - start + 4
+            let rest = __method.offset(payload.data, skip as isize)
+            bin.append(wire.View(data: rest, len: payload.len - skip))
+    else:
+        bin.append(payload)
+    bin.raw("sha256:")
+    bin.append(hash)
+    return bin.pair(34, 125)
+
+// Go's digest preimage uses exported field names at the top level. The stored
+// contract instead uses JSON tags and omits absent lifecycle and actor fields.
+func contract(id: Int, digesting: Bool) -> Int
+uses io:
+    bin.byte0(123)
+    property(digesting, "Schema", "schema")
+    bin.raw("\"tetra.semantic.function-contract.v4\",")
+    property(digesting, "Name", "name")
+    bin.byte0(34)
+    qualified(id)
+    bin.pair(34, 44)
+    property(digesting, "Generic", "generic")
+    boolean(sym.kind(id) == 7)
+    bin.byte0(44)
+    property(digesting, "GenericArity", "generic_arity")
+    bin.number(sym.method_arity(id))
+    bin.byte0(44)
+    property(digesting, "Public", "public")
+    // Generic source declarations are not linkable exports until specialized.
+    boolean(sym.kind(id) != 7 && (!explicit || sym.exported(id) || funcs.synthetic(id)))
+    bin.byte0(44)
+    property(digesting, "Params", "params")
+    bin.byte0(91)
+    var i: Int = 0
+    while i < funcs.arity(id):
+        if i > 0:
+            bin.byte0(44)
+        bin.byte0(123)
+        let arg = funcs.parameter(id, i)
+        let arg_type = funcs.param_type(id, i)
+        var mode = 0
+        var token = arg + 2
+        if i < sym.size(id):
+            sig.bounds(id, i, true)
+            mode = sym.mode(id, i)
+            token = sig.argument(id, i)
+        bin.raw("\"name\":\"")
+        sig.token(arg)
+        bin.raw("\",\"type\":\"")
+        sig.spelling(arg_type, token, module_name())
+        bin.raw("\",\"ownership\":\"")
+        bin.raw(sig.qualifier(mode))
+        bin.raw("\",\"callable\":")
+        callable.argument(arg_type, module_name())
+        if i < sym.size(id) && releases.parameter(id, i):
+            releases.reference(sym.argtype(id, i), sig.argument(id, i))
+        bin.byte0(125)
+        i += 1
+    bin.pair(93, 44)
+    property(digesting, "Result", "result")
+    bin.byte0(123)
+    sig.bounds(id, -1, true)
+    bin.raw("\"type\":\"")
+    let ty = sig.value(id)
+    sig.spelling(ty, sig.result(id), module_name())
+    bin.raw("\",\"ownership\":\"")
+    let borrowed = surface.borrowed(id)
+    paths.prepare(id, borrowed)
+    if borrowed:
+        bin.raw("borrow")
+    else:
+        bin.raw("owned")
+    bin.raw("\",\"callable\":")
+    callbacks.result(module_name())
+    bin.raw(",\"region_unknown\":false,\"region_summary\":")
+    let source = surface.source(id)
+    if summary.has(summary.REGION):
+        summary.emit(summary.REGION)
+    else if source >= 0 && (borrowed || sym.slice(ty) && sym.mode(id, source) == 3):
+        bin.raw("{\"\":")
+        bin.number(source)
+        bin.byte0(125)
+    else:
+        bin.raw("null")
+    bin.raw(",\"resource_unknown\":false,\"resource_summary\":")
+    summary.emit(summary.RESOURCE)
+    bin.raw(",\"owner_summary\":")
+    if summary.has(summary.OWNER):
+        summary.emit(summary.OWNER)
+    else if borrowed && source >= 0 && sym.slice(ty):
+        bin.raw("{\"\":[{\"param_index\":")
+        bin.number(source)
+        bin.raw(",\"param_path\":\"\"}]}")
+    else:
+        bin.raw("null")
+    if !borrowed && releases.tracked(ty):
+        releases.reference(ty, sig.result(id))
+    bin.pair(125, 44)
+    property(digesting, "Throws", "throws")
+    let error_type = sig.raised(id)
+    if error_type == 0:
+        bin.raw("null,")
+    else:
+        bin.raw("{\"type\":\"")
+        sig.spelling(error_type, sig.error_at(id), module_name())
+        bin.raw("\",\"resource_summary\":")
+        summary.emit(summary.THROWN)
+        if releases.tracked(error_type):
+            releases.reference(error_type, sig.error_at(id))
+        bin.pair(125, 44)
+    property(digesting, "Async", "async")
+    boolean(sym.asynchronous(id))
+    bin.byte0(44)
+    property(digesting, "Effects", "effects")
+    grants.emit(sym.effect(id), true)
+    bin.byte0(44)
+    property(digesting, "Policy", "policy")
+    bin.raw("{\"no_alloc\":")
+    boolean(surface.has(id, "noalloc"))
+    bin.raw(",\"no_block\":")
+    boolean(surface.has(id, "noblock"))
+    bin.raw(",\"realtime\":")
+    boolean(surface.has(id, "realtime"))
+    bin.raw(",\"has_budget\":")
+    boolean(sym.effect(id) & 16 != 0)
+    bin.raw(",\"budget\":")
+    bin.number(sym.budget_limit(id))
+    bin.pair(125, 44)
+    property(digesting, "TouchesMutableGlobals", "touches_mutable_globals")
+    boolean(flows.touches(id))
+    bin.byte0(44)
+    if digesting:
+        bin.raw("\"ActorTask\":null,")
+    property(digesting, "Privacy", "privacy")
+    privacy(id)
+    rules.restriction(id, digesting)
+    summary.changes(digesting)
+    if digesting:
+        bin.byte0(125)
+    return bin.pos()
+
+pub func contract_hash(id: Int) -> wire.View
+uses io:
+    let start = bin.pos()
+    contract(id, true)
+    let digest = sha.hex(bin.tail(start))
+    bin.rewind(start)
+    return digest
+
+func entry(id: Int) -> Int
+uses io:
+    bin.raw("{\"name\":\"")
+    qualified(id)
+    bin.raw("\",\"digest\":\"sha256:")
+    let start = bin.pos()
+    bin.append(contract_hash(id))
+    let saved = bin.tail(start)
+    bin.raw("\",\"requires_mem_domain\":")
+    let domain = sym.effect(id) & 8 != 0
+    boolean(domain)
+    if domain:
+        claims.logical(saved)
+    bin.raw(",\"contract\":")
+    contract(id, false)
+    bin.raw(",\"digest\":\"sha256:")
+    bin.append(saved)
+    return bin.triple(34, 125, 125)
+
+func block() -> Int
+uses io:
+    claims.header(module_name())
+    releases.pool()
+    if count == 0:
+        return bin.raw(",\"functions\":null}")
+    bin.raw(",\"functions\":[")
+    var i: Int = 0
+    while i < count:
+        if i != 0:
+            bin.byte0(44)
+        if bin.pos() >= 4194304:
+            return host.fail("interface contract too large")
+        entry(order[i])
+        i += 1
+    return bin.pair(93, 125)
+
+func visible(id: Int) -> Bool:
+    if sym.kind(id) == 13 || lex.eq(sym.token(id), "fn"):
+        return false
+    return sym.owner(id) == 1 && (!explicit || sym.exported(id)) && gen.template_id(id) == 0
+
+func routine(id: Int) -> Bool:
+    let kind = sym.kind(id)
+    return (kind == 3 || kind == 7) && methods.receiver(id) >= 0
+
+func accepted(ty: Int, objects: Bool) -> Bool:
+    if !objects && sym.callable(ty):
+        return sym.kind(ty - 65568) == 13
+    if !objects && (sym.type_parameter(ty) || ty == 25 || ty == sym.LEGACY_TASK):
+        return true
+    if !objects && sym.record(ty) && sym.kind(ty - 32) == 15:
+        return accepted(sym.argtype(ty - 32, 1), false)
+    return sig.supported(ty)
+
+func signatures(objects: Bool) -> Bool:
+    var id: Int = 1
+    explicit = false
+    while id <= sym.count():
+        if sym.owner(id) == 1 && sym.exported(id):
+            explicit = true
+        id += 1
+    id = 1
+    var size: Int = 0
+    while id <= sym.count():
+        if !objects && !visible(id):
+            id += 1
+            continue
+        if sym.owner(id) == 1 && routine(id):
+            if sym.size(id) > 30:
+                return false
+            let method = catalog.endpoint(id) != 0
+            let extension = methods.receiver(id) > 0
+            if sym.body(id) == 0 || !method && !extension && sym.margin(id) > 1:
+                return false
+            if !accepted(sig.value(id), objects) || sym.effect(id) & 4096 != 0:
+                return false
+            if sig.raised(id) != 0 && (objects || !accepted(sig.raised(id), false)):
+                return false
+            if objects && (method || extension || sym.kind(id) == 7 || !physical.supported(id)):
+                return false
+            var p: Int = 0
+            while p < sym.size(id):
+                if !accepted(sym.argtype(id, p), objects):
+                    return false
+                p += 1
+            if visible(id):
+                size += 1
+        else if visible(id):
+            let kind = sym.kind(id)
+            let signature = kind == 11 || kind == 12 || kind == 7 && methods.receiver(id) < 0
+            let template = kind == 9 || kind == sym.ENUM_TEMPLATE
+            let plain = kind == 6 || kind == 14 || kind == 1 || kind == 2
+            if !plain && (objects || !signature && !template):
+                return false
+        id += 1
+    return size <= 1024
+
+pub func supported() -> Bool:
+    return catalog.module_count() == 1 && signatures(true)
+
+func earlier(left: Int, right: Int) -> Bool
+uses io:
+    let start = bin.pos()
+    qualified(left)
+    let a = bin.tail(start)
+    let mid = bin.pos()
+    qualified(right)
+    let delta = bin.compare(a, bin.tail(mid))
+    bin.rewind(start)
+    return delta < 0
+
+func register(id: Int) -> Int
+uses io:
+    if count >= 1024 || funcs.arity(id) > 30:
+        return host.fail("interface: function or parameter limit")
+    var i = count
+    while i > 0 && earlier(id, order[i - 1]):
+        order[i] = order[i - 1]
+        i -= 1
+    order[i] = id
+    count += 1
+    // Register descriptors before serializing the pool that precedes functions.
+    var j: Int = 0
+    while j < sym.size(id):
+        if releases.parameter(id, j):
+            releases.register(sym.argtype(id, j), sig.argument(id, j))
+        j += 1
+    if !surface.borrowed(id) && releases.tracked(sig.value(id)):
+        releases.register(sig.value(id), sig.result(id))
+    if sig.raised(id) != 0 && releases.tracked(sig.raised(id)):
+        releases.register(sig.raised(id), sig.error_at(id))
+    return count
+
+func declarations() -> Int
+uses io:
+    if module_name().len != 0:
+        bin.raw("module ")
+        bin.append(module_name())
+        bin.raw("\n\n")
+    count = 0
+    var id: Int = 1
+    while id <= sym.count():
+        if visible(id) && (sym.kind(id) == 14 || sym.kind(id) == sym.ENUM_TEMPLATE):
+            surface.enumeration(id)
+        id += 1
+    id = 1
+    while id <= sym.count():
+        if visible(id) && (sym.kind(id) == 6 || sym.kind(id) == 9):
+            surface.record(id)
+        id += 1
+    id = 1
+    while id <= sym.count():
+        if visible(id) && sym.kind(id) == 11:
+            surface.protocol_decl(id)
+        id += 1
+    id = 1
+    var receiver = 0
+    while id <= sym.count():
+        if visible(id) && routine(id) && methods.receiver(id) > 0:
+            let ty = methods.receiver(id)
+            if receiver != 0 && receiver != ty:
+                bin.byte0(10)
+            surface.extension_member(id, ty, ty != receiver)
+            receiver = ty
+            register(id)
+        id += 1
+    if receiver != 0:
+        bin.byte0(10)
+    surface.implementations(1)
+    id = 1
+    var service = 0
+    while id <= sym.count():
+        if visible(id) && routine(id) && methods.receiver(id) == 0:
+            let name = catalog.endpoint(id)
+            if name != 0 && name != service:
+                bin.raw("pub service ")
+                sig.token(name)
+                bin.raw(":\n")
+            service = name
+            register(id)
+            if name != 0 && host.writing():
+                surface.declaration(id, true, module_name())
+            else:
+                surface.declaration(id, name != 0, wire.text_view(""))
+        id += 1
+    // The contract also covers callable symbols that cross a public
+    // boundary. They have no independent source declaration in the stub.
+    id = 1
+    while id <= sym.count():
+        if sym.owner(id) == 1 && funcs.synthetic(id) &&
+           (!explicit || callbacks.exported_literal(id)):
+            register(id)
+        id += 1
+    var first = true
+    id = 1
+    while id <= sym.count():
+        if visible(id) && (sym.kind(id) == 1 || sym.kind(id) == 2):
+            if first:
+                bin.raw("// hash-only public surface:\n")
+                first = false
+            let t = sym.token(id)
+            bin.raw("// global ")
+            sig.token(t - 1)
+            bin.byte0(32)
+            sig.token(t)
+            if lex.eq(t + 1, ":"):
+                bin.raw(": ")
+                sig.spelling(sym.typ(id), t + 2, wire.text_view(""))
+            bin.byte0(10)
+        id += 1
+    var i: Int = 0
+    while i < count:
+        if surface.extra(order[i], first):
+            first = false
+        i += 1
+    if !first:
+        bin.byte0(10)
+    return count
+
+// An unnamed compilation unit cannot be imported as a T4I. Its object
+// fingerprint covers the declarations followed by ordered contract digests.
+pub func object_hash() -> wire.View
+uses io:
+    if module_name().len != 0:
+        encode()
+        return bin.tail(20)
+    releases.reset(0, 0)
+    flows.analyze()
+    bin.rewind(0)
+    declarations()
+    bin.raw("// tetra-interface-contract-digests-v1\n")
+    var i: Int = 0
+    while i < count:
+        bin.raw("// ")
+        qualified(order[i])
+        bin.raw(" sha256:")
+        bin.append(contract_hash(order[i]))
+        bin.byte0(10)
+        i += 1
+    return sha.hex(bin.view())
+
+pub func encode() -> Int
+uses io:
+    // A service graph embeds its checked dependencies in TSIR. The
+    // interface and its contract block describe only the root module.
+    let graph = host.writing() && host.structured() & 32 != 0
+    if catalog.module_count() != 1 && !graph || module_name().len == 0 || !signatures(false):
+        return host.fail("interface: unsupported public module or lifecycle")
+    releases.reset(catalog.name_start(1), catalog.name_end(1))
+    flows.analyze()
+    bin.rewind(0)
+    bin.raw("// t4i-hash: sha256:")
+    let header = bin.pos()
+    bin.fill_to(header + 64)
+    bin.byte0(10)
+    declarations()
+    let start = bin.pos()
+    block()
+    let raw = bin.tail(start)
+    let length = base64.encoded_length(raw.len)
+    if raw.len > 4194304 || length < 0:
+        return host.fail("interface contract too large")
+    var data = wire.allocate(length)
+    defer:
+        wire.close(data)
+    let dest = wire.write_ptr(data, 0, length)
+    if data.status != 0 || base64.encode(raw.data, raw.len, dest, length) != length:
+        return host.fail("could not encode interface")
+    bin.rewind(start)
+    bin.raw("// tetra-interface-contracts-v6-begin\n")
+    var i: Int = 0
+    while i < length && wire.byte_at(data, i) != 61:
+        if i % 76 == 0:
+            bin.raw("// ")
+        let c = wire.byte_at(data, i)
+        if c == 43:
+            bin.byte0(45)
+        else if c == 47:
+            bin.byte0(95)
+        else:
+            bin.byte0(c)
+        i += 1
+        if i % 76 == 0:
+            bin.byte0(10)
+    if i % 76 != 0:
+        bin.byte0(10)
+    bin.raw("// tetra-interface-contracts-v6-end\n")
+    let hash = sha.hex(bin.tail(header + 65))
+    i = 0
+    while i < 64:
+        bin.put(header + i, wire.view_byte(hash, i))
+        i += 1
+    return bin.pos()

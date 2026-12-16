@@ -2,6 +2,7 @@
 .git/
 .gocache/
 .tetra_cache/
+**/.tetra_cache/
 .workflow/
 .codex/
 bin/

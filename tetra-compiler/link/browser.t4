@@ -1,0 +1,365 @@
+// Emit WebAssembly companion files from the finalized module. Both paths and
+// digests are derived from the bytes being written, including for materializations.
+module link.browser
+
+import ir.scalar_trap as scalar
+import lib.core.wire as wire
+import link.artifact as artifact
+import link.image as bin
+import link.json as json
+import link.state_schema as schema
+import link.web_assets as assets
+import link.web_imports as web
+import runtime.digest as sha
+import runtime.host as host
+
+var checksums: [128]u8
+var sizes: [4]Int
+
+pub func prepare(views: Bool) -> Int
+uses io:
+    artifact.check(".mjs")
+    artifact.check(".wasm-web-generation.json")
+    web.collect()
+    if web.text():
+        artifact.check(".surface-v2-text.wasm")
+    if web.adapter():
+        artifact.check(".surface.html")
+    if views:
+        artifact.check(".ui.web.mjs")
+        artifact.check(".ui.html")
+    return assets.load(views)
+
+// Encode the basename as a URL path component, not as script or markup.
+func url(suffix: borrow String) -> Int:
+    path_url(artifact.filename(suffix.len != 0))
+    return bin.raw(suffix)
+
+pub func path_url(text: wire.View) -> Int:
+    let hex = "0123456789ABCDEF"
+    var i: Int = 0
+    while i < text.len:
+        let c = wire.view_byte(text, i)
+        let alpha = c >= 65 && c <= 90 || c >= 97 && c <= 122
+        if alpha || c >= 48 && c <= 57 || c == 45 || c == 46 || c == 47 || c == 95 || c == 126:
+            bin.byte0(c)
+        else:
+            bin.triple(37, hex[c >> 4] as Int, hex[c & 15] as Int)
+        i += 1
+    return bin.pos()
+
+func browser_providers() -> Int:
+    if web.runtime():
+        bin.raw("const TETRA_TEXT_RUNTIME_SHA256 = \"")
+        bin.raw(assets.text_digest())
+        bin.raw("\";\n")
+    if web.runtime() || web.headless():
+        bin.raw("function memoryView(instance) {\n")
+        bin.raw("  return new Uint8Array(instance.exports.memory.buffer);\n")
+        bin.raw("}\n")
+    assets.support()
+    if !web.adapter():
+        bin.raw("export function readTetraWGSL(module) {\n")
+        bin.raw("  const data = WebAssembly.Module.customSections(module,")
+        bin.raw(" \"tetra.wgsl.v1\");\n")
+        bin.raw("  if (data.length === 0) return [];\n")
+        bin.raw("  if (data.length !== 1 || data[0].byteLength > 16 << 20")
+        bin.raw(") throw Error(\"WGSL bundle size\");\n")
+        bin.raw("  const bytes = new TextDecoder(\"utf-8\", {fatal: true, i")
+        bin.raw("gnoreBOM: true});\n")
+        bin.raw("  const shaders = JSON.parse(bytes.decode(data[0]));\n")
+        bin.raw("  const stages = [\"vertex\", \"fragment\", \"compute\"];\n")
+        bin.raw("  if (!Array.isArray(shaders) || shaders.some(s => !s ||")
+        bin.raw(" typeof s.Name !== \"string\" ||\n")
+        bin.raw("      typeof s.Source !== \"string\" || !stages.includes(s")
+        bin.raw(".Stage))) throw Error(\"invalid WGSL bundle\");\n")
+        bin.raw("  if (new Set(shaders.map(s => s.Name)).size !== shaders")
+        bin.raw(".length) throw Error(\"duplicate WGSL entry\");\n")
+        bin.raw("  return shaders;\n")
+        bin.raw("}\n")
+        bin.raw("\n")
+    return bin.byte0(10)
+
+func browser_bindings() -> Int:
+    bin.raw("  const ref = { instance: null };\n")
+    bin.raw("  let surfaceWeb = null, textRuntime = null;\n")
+    if web.headless():
+        bin.raw("  imports.tetra_surface_host_v1 = surface || createSurfaceHost(ref);\n")
+    if web.runtime():
+        if web.text():
+            bin.raw("  const textSource = textURL || new URL(\"./")
+            url(".surface-v2-text.wasm")
+            bin.raw("\", new URL(moduleURL, import.meta.url));\n")
+            bin.raw("  textRuntime = await loadSurfaceV2TextRuntime(textSource);\n")
+        bin.raw("  imports.tetra_surface_runtime_v2 = createSurfaceRuntim")
+        bin.raw("eV2(ref, textRuntime);\n")
+    if web.bridge():
+        bin.raw("  if (!bridge) bridge = createDefaultSurfaceHostV2Options(options);\n")
+
+        bin.raw("  if (!bridge) throw Error(\"tetra Surface: missing host ")
+        bin.raw("v2 bridge\");\n")
+        bin.raw("  imports.tetra_surface_host_v2 = resolveSurfaceHostV2(r")
+        bin.raw("ef, bridge);\n")
+    if web.adapter():
+        bin.raw("  const framePolling = WebAssembly.Module.imports(module")
+        bin.raw(").some(entry =>\n")
+        bin.raw("    entry.module === \"tetra_surface_web_v1\" && entry.nam")
+        bin.raw("e === \"tetra_surface_web_poll_frame\");\n")
+        bin.raw("  surfaceWeb = await createSurfaceWebHost(ref, readTetra")
+        bin.raw("WGSL(module), {\n")
+        bin.raw("    ...options, framePolling, textRuntime: textRuntime?.")
+        bin.raw("exports,\n")
+        bin.raw("    textMemoryLimit: 64 * 1024 * 1024,\n")
+        bin.raw("  });\n")
+        bin.raw("  imports.tetra_surface_web_v1 = surfaceWeb.imports;\n")
+    bin.raw("  let instance;\n")
+    bin.raw("  try {\n")
+    bin.raw("    instance = await WebAssembly.instantiate(module, imp")
+    bin.raw("orts);\n")
+    bin.raw("    ref.instance = instance;\n")
+    bin.raw("  } catch (error) {\n")
+    bin.raw("    surfaceWeb?.dispose();\n")
+    bin.raw("    throw error;\n")
+    bin.raw("  }\n")
+    bin.raw("  return { instance, module, surfaceWeb, get memoryMiB()")
+    bin.raw(" {\n")
+    bin.raw("    return instance.exports.memory.buffer.byteLength / 1")
+    bin.raw("048576;\n")
+    bin.raw("  } };\n")
+    bin.raw("}\n")
+    return bin.byte0(10)
+
+func scalar_runtime() -> Int:
+    bin.raw("const TETRA_SCALAR_TRAP_EXIT_EQUIVALENT = ")
+    bin.number(scalar.EXIT)
+    bin.raw(";\nconst divideByZero = ")
+    json.string(scalar.diagnostic())
+    bin.raw(";\nconst badScalarCode = ")
+    json.string(scalar.mismatch())
+    bin.raw(";\n")
+    bin.raw("class TetraScalarTrapV1 extends Error {\n")
+    bin.raw("  constructor(code) {\n")
+    bin.raw("    super(code === ")
+    bin.number(scalar.DIVIDE_BY_ZERO)
+    bin.raw(" ? divideByZero : badScalarCode);\n")
+    bin.raw("    this.name = \"TetraScalarTrapV1\";\n")
+    bin.raw("    this.trapCode = code;\n")
+    bin.raw("    this.diagnosticUTF8 = this.message;\n")
+    bin.raw("    this.exitEquivalent = TETRA_SCALAR_TRAP_EXIT_EQUIVALENT;\n")
+    bin.raw("  }\n")
+    bin.raw("}\n")
+    bin.raw("function createScalarRuntimeV1() {\n")
+    bin.raw("  return {\n")
+    bin.raw("    scalar_trap_v1(code) { throw new TetraScalarTrapV1(code >>> 0); },\n")
+    bin.raw("  };\n")
+    bin.raw("}\n")
+    return bin.byte0(10)
+
+pub func loader() -> Int:
+    bin.raw("const TETRA_WASM_URL = new URL(\"")
+    url("")
+    bin.raw("\", import.meta.url);\n")
+    browser_providers()
+
+    scalar_runtime()
+    bin.raw("export async function instantiateTetra(\n")
+    bin.raw("  moduleURL = TETRA_WASM_URL, textURL = null, surface = null,\n")
+    bin.raw("  bridge = null, verifiedModuleBytes = null, options = null,\n")
+    bin.raw(") {\n")
+    bin.raw("  let bytes = verifiedModuleBytes;\n")
+    bin.raw("  if (!bytes) {\n")
+    bin.raw("    const response = await fetch(new URL(moduleURL, import.meta.url));\n")
+    bin.raw("    if (!response.ok) throw Error(\"tetra: fetch failed: \" + response.status);\n")
+    bin.raw("    bytes = await response.arrayBuffer();\n")
+    bin.raw("  }\n")
+    bin.raw("  const module = await WebAssembly.compile(bytes);\n")
+    bin.raw("  const stdout = options?.stdout ?? (text => console.log(text));\n")
+    bin.raw("  const decoder = new TextDecoder();\n")
+    bin.raw("  function guestBytes(ptr, len) {\n")
+    bin.raw("    if (!instance) throw Error(\"tetra_web_v0.4.0: instance is not ready\");\n")
+    bin.raw("    const memory = instance.exports.memory.buffer;\n")
+    bin.raw("    return new Uint8Array(memory, ptr >>> 0, len >>> 0);\n")
+    bin.raw("  }\n")
+    bin.raw("  const imports = {\n")
+    bin.raw("    \"tetra_web_v0.4.0\": {\n")
+    bin.raw("      console_log(ptr, len) {\n")
+    bin.raw("        const text = decoder.decode(guestBytes(ptr, len), { stream: true });\n")
+    bin.raw("        if (text) stdout(text);\n")
+    bin.raw("      },\n")
+    bin.raw("      panic(code, ptr, len) {\n")
+    bin.raw("        const text = new TextDecoder().decode(guestBytes(ptr, len));\n")
+    bin.raw("        throw Error(\"tetra panic(\" + (code | 0) + \"): \" + text);\n")
+    bin.raw("      },\n")
+    bin.raw("    },\n")
+    bin.raw("    \"tetra.runtime\": createScalarRuntimeV1(),\n")
+    bin.raw("  };\n")
+    browser_bindings()
+    bin.raw("export async function runTetra(moduleURL = TETRA_WASM_UR")
+    bin.raw("L, options = null) {\n")
+    bin.raw("  const app = await instantiateTetra(\n")
+    bin.raw("    moduleURL, options?.textRuntimeURL, null, options?.s")
+    bin.raw("urfaceHostV2,\n")
+    bin.raw("    options?.verifiedModuleBytes, {\n")
+    bin.raw("      ...options, root: options?.surfaceRoot, ...options")
+    bin.raw("?.surfaceWeb,\n")
+    bin.raw("    },\n")
+    bin.raw("  );\n")
+    bin.raw("  try {\n")
+    bin.raw("    options?.onInstance?.(app);\n")
+    bin.raw("    const start = app.instance.exports.tetra_main;\n")
+    bin.raw("    const status = (app.surfaceWeb?.framePolling\n")
+    bin.raw("      ? await WebAssembly.promising(start)() : start()) ")
+    bin.raw("| 0;\n")
+    bin.raw("    if (status || app.surfaceWeb?.framePolling) app.surf")
+    bin.raw("aceWeb?.dispose();\n")
+    bin.raw("    return status;\n")
+    bin.raw("  } catch (error) {\n")
+    bin.raw("    app.surfaceWeb?.dispose();\n")
+    bin.raw("    throw error;\n")
+    bin.raw("  }\n")
+    bin.raw("}\n")
+    return bin.pos()
+
+func surface_page() -> Int:
+    bin.raw("<!doctype html>\n")
+    bin.raw("<html lang=\"en\">\n")
+    bin.raw("<head>\n")
+    bin.raw("  <meta charset=\"utf-8\">\n")
+    bin.raw("  <meta name=\"viewport\" content=\"width=device-width, ini")
+    bin.raw("tial-scale=1\">\n")
+    bin.raw("  <title>Tetra Surface</title>\n")
+    bin.raw("  <style>\n")
+    bin.raw("    html,body,#tetra-surface-root{margin:0;width:100%;he")
+    bin.raw("ight:100%;overflow:hidden}\n")
+    bin.raw("    body{background:#131520;color:#efeffb;font:16px syst")
+    bin.raw("em-ui}\n")
+    bin.raw("  </style>\n")
+    bin.raw("</head>\n")
+    bin.raw("<body>\n")
+    bin.raw("  <main id=\"tetra-surface-root\" aria-label=\"Tetra Surfac")
+    bin.raw("e\"></main>\n")
+    bin.raw("  <script type=\"module\">\n")
+    bin.raw("    import { runTetra } from \"./")
+    url(".mjs")
+    bin.raw("\";\n")
+    bin.raw("    const root = document.getElementById(\"tetra-surface-")
+    bin.raw("root\");\n")
+    bin.raw("    try {\n")
+    bin.raw("      const options = { surfaceRoot: root, surfaceWeb: {")
+    bin.raw(" fillRoot: true } };\n")
+    bin.raw("      const status = await runTetra(undefined, options);\n")
+    bin.raw("      if (status) throw Error(\"tetra_main exit=\" + statu")
+    bin.raw("s);\n")
+    bin.raw("    } catch (error) {\n")
+    bin.raw("      root.textContent = String(error);\n")
+    bin.raw("      root.setAttribute(\"role\", \"alert\");\n")
+    bin.raw("    }\n")
+    bin.raw("  </script>\n")
+    bin.raw("</body>\n")
+    bin.raw("</html>\n")
+    return bin.pos()
+
+func page() -> Int:
+    bin.raw("<!doctype html>\n")
+    bin.raw("<html lang=\"en\">\n")
+    bin.raw("<head>\n")
+    bin.raw("  <meta charset=\"utf-8\">\n")
+    bin.raw("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+    bin.raw("  <title>Tetra UI Preview</title>\n")
+    bin.raw("</head>\n")
+    bin.raw("<body>\n")
+    bin.raw("  <main id=\"app\">Loading...</main>\n")
+    bin.raw("  <script type=\"module\">\n")
+    bin.raw("    import { runTetra } from \"./")
+    url(".mjs")
+    bin.raw("\";\n    import { mountTetraUI } from \"./")
+    url(".ui.web.mjs")
+    bin.raw("\";\n")
+    bin.raw("    const root = document.getElementById(\"app\");\n")
+    bin.raw("    try {\n")
+    bin.raw("      await mountTetraUI(root);\n")
+    bin.raw("      const exitCode = await runTetra(new URL(\"./")
+    url("")
+    bin.raw("\", import.meta.url), { surfaceRoot: root });\n")
+    bin.raw("      const done = document.createElement(\"div\");\n")
+    bin.raw("      done.textContent = \"tetra_main exit=\" + (exitCode | 0);\n")
+    bin.raw("      root.appendChild(done);\n")
+    bin.raw("    } catch (err) {\n")
+    bin.raw("      root.textContent = String(err);\n")
+    bin.raw("    }\n")
+    bin.raw("  </script>\n")
+    bin.raw("</body>\n")
+    bin.raw("</html>\n")
+    return bin.pos()
+
+func remember(i: Int) -> Int
+uses io:
+    sizes[i] = bin.pos()
+    let hash = sha.bytes(bin.view())
+    var k: Int = 0
+    while k < 32:
+        checksums[i * 32 + k] = wire.view_byte(hash, k) as u8
+        k += 1
+    return sizes[i]
+
+func manifest_entry(i: Int, key: borrow String, suffix: borrow String) -> Int:
+    json.key(key)
+    json.object()
+    json.key("file")
+    bin.byte0(34)
+    json.part(artifact.filename(suffix.len != 0))
+    bin.raw(suffix)
+    bin.byte0(34)
+    json.key("sha256")
+    let hex = "0123456789abcdef"
+    bin.byte0(34)
+    var k: Int = 0
+    while k < 32:
+        let n = checksums[i * 32 + k] as Int
+        bin.pair(hex[n >> 4] as Int, hex[n & 15] as Int)
+        k += 1
+    bin.byte0(34)
+    json.number("bytes", sizes[i])
+    return json.close()
+
+pub func finish(views: Bool) -> Int
+uses io:
+    remember(0)
+    bin.rewind(0)
+    loader()
+    remember(1)
+    artifact.save(".mjs")
+    var count: Int = 2
+    if web.text():
+        assets.text_runtime()
+        remember(count)
+        artifact.save(".surface-v2-text.wasm")
+        count += 1
+    if web.adapter():
+        surface_page()
+        remember(count)
+        artifact.save(".surface.html")
+        count += 1
+    if views:
+        bin.raw("const TETRA_UI_URL = new URL(\"")
+        url(".ui.json")
+        bin.raw("\", import.meta.url);\n\n")
+        assets.ui_runtime()
+        artifact.save(".ui.web.mjs")
+        page()
+        artifact.save(".ui.html")
+    json.object()
+    json.field("schema", "tetra.wasm-web-generation.v1")
+    json.key("generation_sha256")
+    unsafe:
+        let data = wire.View(data: checksums.ptr as *const u8, len: count * 32)
+        json.quoted(sha.hex(data))
+    manifest_entry(0, "app", "")
+    manifest_entry(1, "loader", ".mjs")
+    if web.text():
+        manifest_entry(2, "text_runtime", ".surface-v2-text.wasm")
+    if web.adapter():
+        manifest_entry(count - 1, "surface_page", ".surface.html")
+    schema.emit(true)
+    json.close()
+    return artifact.save(".wasm-web-generation.json")

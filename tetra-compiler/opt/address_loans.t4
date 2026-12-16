@@ -1,0 +1,146 @@
+// A scalar slice can supply a temporary address to low-level I/O without
+// giving up ownership. Prove the fate of every copy, even after an integer
+// cast. Unknown calls, pointer stores, returns and joins fail the proof.
+module opt.address_loans
+
+import frontend.lexer as lex
+import ir.code as ir
+import opt.stack as stack
+import runtime.host as host
+import sema.symbols as sym
+
+var budget: Int
+
+// Accept the actual forwarding body, not a function name. The first
+// argument of a generic Linux syscall is the number, followed by the
+// machine operands in order. Only synchronous kernel operations whose
+// address does not survive the return are local uses.
+func synchronous(call: Int, head: Int, limit: Int, arg: Int) -> Bool:
+    if !host.standalone_linux():
+        return false
+    let count = ir.aux(call)
+    let base = stack.height(call) - count
+    var first = call - 1
+    while first > 0 && stack.height(first) > base && !stack.targeted(first) &&
+       ir.op(first) != ir.ENTER:
+        first -= 1
+    if first <= 0 || first + 1 >= call || stack.height(first) != base || ir.op(first) != ir.WIDE ||
+       ir.aux(first) != 0:
+        return false
+    // An immediate followed by arithmetic need not be the final syscall
+    // number. Allow only independent scalar arguments above the literal.
+    var at = first + 1
+    while at < call:
+        let op = ir.op(at)
+        if op != ir.LOCAL && op != ir.WIDE && op != ir.IMM &&
+           (stack.height(at) <= base + 1 || op != ir.FIELD && op != ir.DATA && op != ir.CAST):
+            return false
+        at += 1
+    let number = ir.arg(first)
+    let read_write = (number == 0 || number == 1) && arg == 2 && count == 4
+    let time = (number == 228 && arg == 2 || number == 35 && arg >= 1) && count == 3
+    let stat = number == 332 && (arg == 2 || arg == 5) && count == 6
+    if !read_write && !time && !stat:
+        return false
+    var i = head + 1
+    if limit - head != count + 9 || ir.op(i) != ir.WIDE || ir.op(i + 1) != ir.SAVE:
+        return false
+    let answer = ir.arg(i + 1)
+    if answer >= 0:
+        return false
+    i += 2
+    var p = 0
+    while p < count:
+        if ir.op(i) != ir.LOCAL || ir.arg(i) != (count + 1 - p) * 8:
+            return false
+        p += 1
+        i += 1
+    return ir.op(i) == ir.SYSTEM && ir.arg(i) == -1 && ir.aux(i) == count &&
+        ir.op(i + 1) == ir.SAVE && ir.arg(i + 1) == answer &&
+        ir.op(i + 2) == ir.IMM && ir.op(i + 3) == ir.POP &&
+        ir.op(i + 4) == ir.LOCAL && ir.arg(i + 4) == answer && ir.op(i + 5) == ir.RET
+
+func forwarded(site: Int, call: Int, depth: Int) -> Bool:
+    let id = ir.arg(call)
+    let count = ir.aux(call)
+    let arg = stack.height(site + 1) - 1 + count - stack.height(call)
+    if id <= 0 || arg < 0 || arg >= sym.size(id) || count != sym.parameter_base(id) - 1 ||
+       sym.asynchronous(id) || sym.mode(id, arg) == 2:
+        return false
+    let head = sym.value(id)
+    if head < 0 || head >= ir.pc() || ir.op(head) != ir.ENTER || ir.aux(head) != id:
+        return false
+    var limit = head + 1
+    while limit < ir.pc() && ir.op(limit) != ir.ENTER:
+        limit += 1
+    if synchronous(call, head, limit, arg):
+        return true
+    let slot = (sym.parameter_base(id) - arg) * 8
+    return local(head, limit, slot, head, depth + 1)
+
+func local(head: Int, end: Int, slot: Int, saved: Int, depth: Int) -> Bool:
+    if depth > 12 || end - head > budget:
+        return false
+    budget -= end - head
+    var skipped = end
+    var i = head + 1
+    while i < end:
+        let op = ir.op(i)
+        if op == ir.ASSEMBLY || op == ir.X86_TEMPLATE:
+            return false
+        if saved != head && op >= ir.JUMP && op <= ir.TRUE:
+            let target = ir.arg(i)
+            if i < saved && target > saved && target < skipped:
+                skipped = target
+            if i >= skipped && target > saved && target < skipped:
+                return false
+        if ir.arg(i) == slot:
+            if op == ir.INC || op == ir.REF || op == ir.SAVE && i != saved:
+                return false
+            if op == ir.LOCAL && (i <= saved || i >= skipped || !consumed(head, end, i, depth)):
+                return false
+        i += 1
+    return true
+
+func consumed(head: Int, end: Int, site: Int, depth: Int) -> Bool:
+    let base = stack.height(site + 1)
+    var i = site + 1
+    while i < end && !stack.targeted(i) && budget > 0:
+        budget -= 1
+        let op = ir.op(i)
+        let above = stack.height(i) - base
+        if above < 0:
+            return false
+        if op == ir.LOCAL || op == ir.IMM || op == ir.WIDE || op == ir.CAST ||
+           op == ir.REF || op == 0:
+            i += 1
+            continue
+        if op == ir.SAVE && above == 0:
+            return ir.arg(i) < 0 && local(head, end, ir.arg(i), i, depth + 1)
+        if op == ir.READPTR:
+            if above == 0:
+                return true
+        else if op == ir.WRITEPTR:
+            return above == 1
+        else if op == ir.OFFSET:
+            if above < 1:
+                return false
+        else if op == ir.BINARY:
+            if above < 2:
+                return above == 1 && (lex.eq(ir.arg(i), "==") || lex.eq(ir.arg(i), "!="))
+        else if op == ir.FIELD || op == ir.LENGTH || op == ir.DEREF || op == ir.NEG:
+            if above == 0:
+                return false
+        else if op == ir.CALL:
+            if above < ir.aux(i):
+                return forwarded(site, i, depth)
+        else:
+            return false
+        i += 1
+    return false
+
+pub func confined(head: Int, end: Int, site: Int) -> Bool:
+    if site + 1 >= end || ir.op(site + 1) != ir.DATA || stack.targeted(site + 1):
+        return false
+    budget = 8192
+    return consumed(head, end, site + 1, 0)

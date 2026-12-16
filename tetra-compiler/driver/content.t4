@@ -1,0 +1,38 @@
+// Hash input as it is read. Large executables, SDKs and packages must
+// not become resident in the compiler just to identify a build.
+module driver.content
+
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.digest as digest
+import runtime.files as files
+import runtime.host as host
+
+pub struct File:
+    pub hash: Int
+    pub bytes: i64
+    pub mode: Int
+
+pub func hash(data: wire.View) -> Int
+uses io:
+    return str.intern(digest.hex(data))
+
+pub func consume(fd: Int) -> File
+uses io:
+    let mode = files.permissions(fd)
+    let file = digest.measure(fd)
+    return File(hash: str.intern(file.hash), bytes: file.bytes, mode: mode)
+
+pub func inspect(parent: Int, name: wire.View) -> File
+uses io:
+    let fd = files.open(parent, name, 2048)
+    if fd < 0:
+        host.fail("cannot open artifact")
+    let result = consume(fd)
+    linux.close(fd as i64)
+    return result
+
+pub func file(id: Int) -> File
+uses io:
+    return inspect(-100, str.text(id))

@@ -158,6 +158,11 @@ var requiredCases = map[string][]string{
 	},
 }
 
+// NativeValidatorCases are mandatory results, not permission to omit them.
+func NativeValidatorCases() []string {
+	return append([]string(nil), requiredCases["merge.linux-native-validator"]...)
+}
+
 func checkInventory(root string) error {
 	_, _, err := loadInventory(root)
 	return err

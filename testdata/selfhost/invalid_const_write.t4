@@ -1,0 +1,9 @@
+module invalid_const_write
+
+func main() -> Int
+uses alloc, mem:
+    let bytes = core.make_u8(4)
+    unsafe:
+        let immutable = bytes.ptr as *const u8
+        immutable.write(2u8)
+    return 0

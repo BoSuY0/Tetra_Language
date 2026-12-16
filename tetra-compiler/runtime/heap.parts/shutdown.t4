@@ -1,0 +1,124 @@
+// With no cached mappings the standalone profile has at most four
+// productive rows, one per populated stage. Reseal on every step, also
+// on empty stages and on a failed unmap. Never transfer a partial plan.
+module runtime.heap
+
+func manifest_valid() -> Bool
+uses mem:
+    let m = lifecycle + MUTABLE
+    let plan = lifecycle + PLAN
+    return load(m, 0) == pair(5, 160) && load(m, 8) == 1usize &&
+        load(m, 16) != 0usize && load(m, 24) == pair(high(load(lifecycle, 24)), 1) &&
+        load(m, 32) == 0usize && load(m, 40) == 1usize &&
+        same_digest(m + 48usize, lifecycle + PAGE + 32usize) &&
+        high(load(m, 112)) == low(load(plan, 8)) && load(m, 152) == 0usize &&
+        digest_matches(m, 160, m + 160usize) &&
+        same_digest(m + 160usize, lifecycle + 48usize)
+
+func mirrors_valid(stage: Int, completed: Int) -> Bool
+uses io, mem:
+    let m = lifecycle + MUTABLE
+    var state = 3
+    if completed > 0:
+        state = 4
+    return coordinator() && manifest_valid() && quiescent() &&
+        load(lifecycle, 0) == control_word(7) && load(root, 8) == pair(state, 56) &&
+        load(root, DIRECTORY + 8) == pair(2, 1) && load(root, 11960) == load(m, 16) &&
+        load(root, 11944) == load(lifecycle + PLAN, 8) &&
+        load(m, 80) == (1usize << stage) - 1usize && load(root, 11768) == load(m, 80) &&
+        load(m, 88) == 0usize && load(root, 11776) == 0usize &&
+        load(m, 96) == completed as usize && load(root, 11784) == load(m, 96) &&
+        high(load(m, 104)) == stage && low(load(m, 104)) as usize == load(root, 11792) &&
+        load(root, 416) == pair(stage, low(load(m, 112))) &&
+        same_digest(m + 48usize, root + 11896usize) &&
+        same_digest(m + 120usize, root + 296usize) &&
+        same_digest(m + 160usize, root + 424usize)
+
+func retry_unmap(result: i64, stage: Int) -> Int
+uses io, mem:
+    let m = lifecycle + MUTABLE
+    let retries = load(lifecycle, 200)
+    if result >= 0i64 || result < -4095i64 || high(retries) != 64 ||
+       low(retries) < 0 || low(retries) >= 64 || tick_clock() >= load(lifecycle, 208):
+        return fault(2013)
+    put(lifecycle, 200, retries + 1usize)
+    put(m, 104, pair((0i64 - result) as Int, stage))
+    var kind = 2
+    if stage == 8:
+        kind = 3
+    put(m, 112, pair(kind, high(load(m, 112))))
+    seal_manifest(true)
+    if !bound_contract() || !digest_matches(lifecycle + PLAN, PLAN_BYTES as Int, m + 48usize):
+        return fault(2013)
+    return 1
+
+func release_target(stage: Int, completed: Int) -> Bool
+uses io, mem:
+    let row = plan_row(completed)
+    if !target_matches(row, stage):
+        fault(2013)
+    let base = load(row, 16)
+    let length = load(row, 24)
+    let result = release_v1(base - PAGE, length + PAGE + PAGE)
+    if result != 0i64:
+        retry_unmap(result, stage)
+        return false
+    if stage == 8:
+        return true
+    put(root, 8, pair(4, 56))
+    if stage == 1:
+        put(root, AUTH_ARENA, 0usize)
+        authority_pages = 0usize
+    else if stage == 3:
+        put(root, TLS_ARENA, 0usize)
+        tls_pages = 0usize
+    else if stage == 4:
+        put(root, ARENA, 0usize)
+        domain_pages = 0usize
+    return true
+
+pub func shutdown_v2() -> usize
+uses io, mem:
+    if phase == 0:
+        return 6usize
+    if phase == 12 || phase == 13:
+        return 7usize
+    if phase != 6:
+        return fault(2013) as usize
+    transition(6, 7)
+    let m = lifecycle + MUTABLE
+    let plan = lifecycle + PLAN
+    let n = low(load(plan, 8))
+    if n < 2 || n > 4 || load(plan, 0) != pair(5, 525376) ||
+       high(load(plan, 8)) != 64 + 128 * n || load(m, 16) != 1usize ||
+       load(plan, 16) != 1usize || load(plan, 24) != 1usize ||
+       !bound_contract() || !same_digest(plan + 32usize, root + 11800usize) ||
+       !digest_matches(plan, PLAN_BYTES as Int, m + 48usize) ||
+       load(plan_row(0), 8) != 1usize || load(plan_row(n - 1), 8) != 8usize:
+        return fault(2013) as usize
+    var stage = 0
+    var completed = 0
+    while stage <= 8:
+        if !mirrors_valid(stage, completed) || completed >= n:
+            return fault(2013) as usize
+        let next = load(plan_row(completed), 8)
+        if next < stage as usize || next > 8usize:
+            return fault(2013) as usize
+        if stage as usize == next:
+            if !release_target(stage, completed):
+                continue
+            completed += 1
+        put(m, 80, (1usize << (stage + 1)) - 1usize)
+        put(m, 96, completed as usize)
+        put(m, 112, pair(0, n))
+        if stage == 8:
+            // The root no longer exists. Publish only to lifecycle storage.
+            put(m, 104, pair(0, 8))
+            seal_manifest(false)
+            transition(7, 8)
+            transition(8, 9)
+            return 0usize
+        stage += 1
+        put(m, 104, pair(0, stage))
+        seal_manifest(true)
+    return fault(2013) as usize

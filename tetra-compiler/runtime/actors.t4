@@ -1,0 +1,1716 @@
+// Local actor scheduler. Parallel builds add one verified worker module part.
+// Slot zero belongs to the application. A recycled slot always gets a new generation.
+module runtime.actors
+
+enum Status:
+    case starting
+    case ready
+    case running
+    case blocked
+    case sleeping
+    case waiting
+    case stopping
+    case exited_normal
+    case exited_error
+    case canceled
+    case restarting
+    case dead
+
+struct StatusCode:
+    result: Int
+    status_code: Int
+
+struct Delivery:
+    error: Int
+    value: Int
+    tag: Int
+
+struct RawTaskResult:
+    error: Int
+    value: Int
+
+struct Event:
+    status: Int
+    kind: Int
+    subject: actor
+    monitor: actor.monitor
+    node: actor.node
+    reason_kind: Int
+    reason_code: Int
+
+struct State:
+    status: Status
+    reason: Int
+
+struct Payload:
+    tag: Int
+    a: i64
+    b: i64
+    c: i64
+    d: i64
+    e: i64
+    f: i64
+    g: i64
+    h: i64
+    backing: i64
+
+const RUNNING: Int = 1
+const EINTR: Int = 4
+const MESSAGE: Int = 2
+const SYSTEM: Int = 3
+const EXITED: Int = 4
+const TIMER: Int = 5
+const CHILD: Int = 6
+const DRAIN: Int = 8
+const STOPPING: Int = 9
+const FUTURE: Int = 10
+const DESCRIPTOR_WAIT: Int = 11
+const STACK_BYTES: Int = 131072
+const WARM_STACKS: Int = 8
+const MASK: Int = 65535
+const FRAME_BYTES: Int = 60
+const MAGIC: Int = 0x52444154
+const MAX_WATCH: Int = 32
+const WATCH_LIMIT: Int = 16
+const EVENTS: Int = 4096
+const SLOTS: Int = core.fiber_limit()
+const DEPTH: Int = core.fiber_depth()
+const CAPACITY: Int = core.fiber_messages()
+var extent: Int
+var next_slot: Int
+var watch_end: Int
+var waiters: Int
+var bounded_scopes: Int
+var reusable: [SLOTS]Int
+var current: Int
+var initialized: Int
+var states: [SLOTS]Int
+var started: [SLOTS]u8
+var generations: [SLOTS]Int
+var reasons: [SLOTS]Int
+var parents: [SLOTS]Int
+var task_groups: [SLOTS]Int
+var canceled: [SLOTS]Int
+var collected: [SLOTS]Int
+var typed_width: [SLOTS]Int
+// Each completed typed task owns up to 32 widened result slots until join.
+var task_data: [SLOTS * 64]Int
+var group_ids: [8]Int
+var group_states: [8]Int
+var group_closed: [8]Int
+var group_owners: [8]Int
+var next_group: Int
+var links: [SLOTS]Int
+var link_target: [SLOTS]Int
+var link_route: [SLOTS]Int
+var traps: [SLOTS]Int
+var children: [SLOTS * 8]Int
+var deadlines: [SLOTS]Int
+var timed: [SLOTS]Int
+var timers: Int
+var draining: [SLOTS]u8
+var waiting: [SLOTS]Int
+var stacks: [SLOTS * 2]Int
+// A PIE may be loaded above 4 GiB. Only actor identities fit in a 32-bit slot.
+var entries: [SLOTS]u64
+var tops: [SLOTS * 2]Int
+var exported: [128]Int
+var factories: [128]u64
+var count: Int
+var sender_low: [SLOTS]Int
+var sender_high: [SLOTS]Int
+var heads: [SLOTS * 2]Int
+var lengths: [SLOTS * 2]Int
+var tails: [SLOTS * 2]Int
+var recycled: [2]Int
+var used: [2]Int
+var messages: [(CAPACITY + EVENTS) * 8]Int
+// Widen local payloads without serializing pointers in the wire frame.
+var payload: [(CAPACITY + EVENTS) * 8]i64
+
+var sequence: Int
+var watches: [SLOTS * MAX_WATCH]Int
+var targets: [SLOTS * MAX_WATCH]Int
+var routes: [SLOTS * MAX_WATCH]Int
+var incoming: [2048]Int
+var watched: [2048]Int
+var frame: [16]Int
+var pollfd: [4]Int
+var io_waits: Int
+var io_queue: Int
+var reactor_running: Bool
+var credentials: [3]Int
+var option_bytes: [1]Int
+var session_epoch: Int
+var connected: Int
+var logical_time: Int
+var node: Int
+var epochs: [128]Int
+
+func abort() -> Int
+uses io:
+    core.fiber_syscall(231, 70)
+    return 70
+
+func init() -> Int:
+    if initialized == 0:
+        initialized = 1
+        extent = 1
+        next_slot = 1
+        states[0] = RUNNING
+        core.actor_event(0, 1, 0)
+        started[0] = 1u8
+        generations[0] = 1
+        waiting[0] = -1
+    return current
+
+func identity(slot: Int) -> Int:
+    return slot << 16 | generations[slot]
+
+func ref(low: Int, high: Int) -> actor:
+    return (high as u64 << 32 | low as u32 as u64) as actor
+
+func address(peer: actor) -> Int:
+    return (peer as u64 >> 32) as Int
+
+func local(peer: actor) -> Int:
+    let slot = peer as Int >> 16 & MASK
+    if address(peer) != 0 || slot >= extent || identity(slot) != peer as Int:
+        return -1
+    if states[slot] == 0:
+        return -1
+    return slot
+
+pub func self() -> actor:
+    return ref(identity(init()), 0)
+
+// Local ABI v1 stores the slot and generation in the low word. Do not
+// reinterpret a remote or malformed high word as a local reference.
+pub func actor_ref_local(low: Int, high: Int) -> actor:
+    init()
+    if high != 0x10000000 || low & MASK == 0:
+        return ref(0, 0)
+    return ref(low, 0)
+
+pub func actor_ref_slot(peer: actor) -> Int:
+    return peer as Int
+
+pub func sender() -> actor:
+    return ref(sender_low[current], sender_high[current])
+
+// The serial scheduler visits the table directly. An SMP worker instead
+// publishes a runnable fiber to the shared queue while holding the lock.
+@cfg(scheduler = "serial")
+func publish_turn(slot: Int) -> Int:
+    return slot
+
+func clear_timer(slot: Int) -> Int:
+    if timed[slot] != 0:
+        timed[slot] = 0
+        timers -= 1
+    return slot
+
+func runnable(slot: Int) -> Int:
+    clear_timer(slot)
+    states[slot] = RUNNING
+    return publish_turn(slot)
+
+func wake(slot: Int, reason: Int) -> Int:
+    if states[slot] == reason:
+        return runnable(slot)
+    return slot
+
+// Two FIFO lists per actor share demand-paged pools. Count the 32-byte
+// header plus the 64-byte payload once, regardless of the number of actors.
+// Reserve independent system nodes so a full inbox cannot suppress exits.
+func allocate(channel: Int) -> Int:
+    let head = recycled[channel]
+    if head != 0:
+        let old = head - 1
+        recycled[channel] = messages[old + 7]
+        return old
+    var index = used[channel]
+    if channel == 0:
+        if index >= CAPACITY:
+            return -1
+    else:
+        if index >= EVENTS:
+            return -1
+        index += CAPACITY
+    used[channel] = used[channel] + 1
+    return index * 8
+
+func reserve(slot: Int, channel: Int) -> Int:
+    let index = slot + channel * SLOTS
+    if states[slot] == 0:
+        return -3
+    if states[slot] == EXITED || states[slot] == STOPPING || channel == 0 && canceled[slot] != 0:
+        return -4
+    if channel == 0 && lengths[index] >= DEPTH:
+        return -2
+    return allocate(channel)
+
+func enqueue(slot: Int, channel: Int, source: actor, kind: Int, tag: Int, words: Int) -> Int:
+    let row = reserve(slot, channel)
+    if row < 0:
+        return row
+    messages[row + 5] = 0
+    messages[row + 6] = 0
+    return publish(row, slot, channel, source, kind, tag, words)
+
+func publish(row: Int, slot: Int, channel: Int, source: actor, kind: Int, tag: Int,
+             words: Int) -> Int:
+    let index = slot + channel * SLOTS
+    messages[row] = source as Int
+    messages[row + 1] = address(source)
+    messages[row + 2] = kind
+    messages[row + 3] = tag
+    messages[row + 4] = words
+    messages[row + 7] = 0
+    if lengths[index] == 0:
+        heads[index] = row
+    else:
+        messages[tails[index] + 7] = row
+    tails[index] = row
+    lengths[index] = lengths[index] + 1
+    core.actor_event(slot, 2, 32 + words * 8)
+    wake(slot, channel + MESSAGE)
+    return row
+
+// The scheduler owns the queue until the caller copies out the result.
+func remove(slot: Int, channel: Int) -> Int:
+    let index = slot + channel * SLOTS
+    if lengths[index] == 0:
+        return -1
+    let row = heads[index]
+    heads[index] = messages[row + 7]
+    lengths[index] = lengths[index] - 1
+    core.actor_event(slot, 3, 32 + messages[row + 4] * 8)
+    return recycle(row, channel)
+
+func recycle(row: Int, channel: Int) -> Int:
+    messages[row + 7] = recycled[channel]
+    recycled[channel] = row + 1
+    return row
+
+func clear_payload(row: Int) -> Int:
+    var i = row
+    while i < row + 8:
+        payload[i] = 0i64
+        i += 1
+    return row
+
+// Private layouts describe the active arm, one nibble per widened word.
+// 15 denotes an island header. A byte width denotes a [count, data] pair.
+// An admitted row owns either one moved mapping or one immutable snapshot.
+func island_word(layout: Int, n: Int) -> Int:
+    var i = 0
+    while i < n:
+        if (layout >> (i * 4) & 15) == 15:
+            return i
+        i += 1
+    return -1
+
+func transfer_island(row: Int, layout: Int, n: Int, owner: Int) -> Int:
+    let at = row + owner
+    let source = payload[at] as usize
+    if source == 0usize || owner + 4 > n:
+        return 0
+    unsafe:
+        let address0 = source as *mut usize
+        let base = address0.read()
+        let limit = (source + 8usize) as *mut usize
+        let used0 = (source + 16usize) as *mut usize
+        let descriptors = (source + 24usize) as *mut usize
+        let bytes = used0.read()
+        if base == 0usize || bytes > limit.read():
+            return 0
+        var i = 0
+        while i < n:
+            let width = layout >> (i * 4) & 15
+            if width != 0 && i != owner:
+                if i + 1 >= n:
+                    return 0
+                let count0 = payload[row + i] as usize
+                let offset = payload[row + i + 1] as usize - base
+                if offset > bytes || count0 > (bytes - offset) / width as usize:
+                    return 0
+            i += 1
+        payload[at] = base as i64
+        payload[at + 1] = limit.read() as i64
+        payload[at + 2] = bytes as i64
+        payload[at + 3] = descriptors.read() as i64
+        // Only clear the source once admission and every range check succeeded.
+        address0.write(0usize)
+    return -owner - 1
+
+func snapshot(row: Int, layout: Int, n: Int) -> Int
+uses io:
+    let owner = island_word(layout, n)
+    if owner >= 0:
+        return transfer_island(row, layout, n, owner)
+    var bytes = 8
+    var first = 0
+    var i = 0
+    while i < n:
+        let width = layout >> (i * 4) & 15
+        if width != 0:
+            let count0 = payload[row + i]
+            if i + 1 >= n || count0 < 0i64 || count0 > ((2147483647 - bytes) / width) as i64:
+                return 0
+            if first == 0:
+                first = i + 2
+            bytes += count0 as Int * width
+        i += 1
+    if first == 0:
+        return 0
+    let base = core.fiber_syscall(9, 0, bytes, 3, 34, -1, 0)
+    if base <= 0i64:
+        return 0
+    unsafe:
+        let header = base as usize as *mut usize
+        header.write(bytes as usize)
+        var write_address = base + 8i64
+        i = 0
+        while i < n:
+            let stride = layout >> (i * 4) & 15
+            if stride != 0:
+                let size = payload[row + i] as Int * stride
+                let source = payload[row + i + 1] as usize as *const u8
+                let dest = write_address as usize as *mut u8
+                var j = 0
+                while j < size:
+                    dest.offset(j as isize).write(source.offset(j as isize).read())
+                    j += 1
+                payload[row + i + 1] = write_address
+                write_address += size as i64
+            i += 1
+    return first
+
+func snapshot_base(row: Int) -> i64:
+    let marker = messages[row + 6]
+    if marker <= 0:
+        return 0i64
+    return payload[row + marker - 1] - 8i64
+
+pub func release_snapshot(base: i64) -> Int
+uses io:
+    if base != 0i64:
+        unsafe:
+            let header = base as usize as *const usize
+            if core.fiber_syscall(11, base, header.read()) != 0i64:
+                return abort()
+    return 0
+
+@cfg(actor_host = "relay")
+func release_payload(row: Int, marker: Int) -> Int
+uses io:
+    if marker < 0:
+        unsafe:
+            let header = __method.offset(payload.ptr as *mut u64, (row - marker - 1) as isize)
+            return core.fiber_release(header)
+    return release_snapshot(snapshot_base(row))
+
+func abandon(row: Int) -> Int
+uses io:
+    let marker = messages[row + 6]
+    if marker != 0:
+        release_payload(row, marker)
+    messages[row + 6] = 0
+    return clear_payload(row)
+
+func discard(slot: Int, channel: Int) -> Int
+uses io:
+    var row = remove(slot, channel)
+    while row >= 0:
+        abandon(row)
+        row = remove(slot, channel)
+    return 0
+
+func pop(channel: Int) -> Int:
+    let row = remove(current, channel)
+    if row >= 0 && channel == 0:
+        sender_low[current] = messages[row]
+        sender_high[current] = messages[row + 1]
+    return row
+
+func event(slot: Int, kind: Int, peer: actor, reference: Int, reason: Int, code: Int) -> Int
+uses io:
+    if states[slot] == STOPPING || states[slot] == EXITED:
+        return 0
+    let row = enqueue(slot, 1, peer, kind, reference, 0)
+    if row < 0:
+        return abort()
+    payload[row] = reason as i64
+    payload[row + 1] = code as i64
+    return 0
+
+func header(kind: Int, dest: Int, peer: actor, serial: Int, tag: Int, words: Int) -> Int:
+    var i: Int = 7
+    while i < 15:
+        frame[i] = 0
+        i += 1
+    frame[0] = MAGIC
+    frame[1] = kind << 16 | 1
+    frame[2] = dest << 16 | node
+    frame[3] = serial
+    frame[4] = words << 16 | peer as Int >> 16 & MASK
+    frame[5] = tag
+    frame[6] = epochs[dest] << 16 | peer as Int & MASK
+    return 0
+
+@cfg(actor_host = "relay")
+func transmit() -> Bool
+uses io:
+    unsafe:
+        let data = frame.ptr as *const u8
+        var n = core.fiber_syscall(1, 3, data, FRAME_BYTES)
+        while n == -EINTR as i64:
+            n = core.fiber_syscall(1, 3, data, FRAME_BYTES)
+        return n == FRAME_BYTES as i64
+
+func remote(peer: actor) -> Int:
+    let high = address(peer)
+    let id = high >> 16
+    if connected == 0 || id < 1 || id >= 128 || epochs[id] == 0 || high & MASK != epochs[id]:
+        return 0
+    return id
+
+func outbound(kind: Int, peer: actor, serial: Int) -> Bool
+uses io:
+    let id = remote(peer)
+    if id == 0:
+        return false
+    header(kind, id, peer, serial, 0, 0)
+    return transmit()
+
+func monitor_down(dest: Int, peer: actor, serial: Int, reason: Int, code: Int) -> Int
+uses io:
+    header(14, dest, peer, serial, reason, 1)
+    frame[7] = code
+    if !transmit():
+        return abort()
+    return 0
+
+func deliver_local(peer: actor, kind: Int, tag: Int, words: Int) -> Int:
+    let slot = local(peer)
+    if slot < 0 || words < 0:
+        return -3
+    let row = enqueue(slot, 0, self(), kind, tag, words)
+    if row < 0:
+        return row
+    var i: Int = 0
+    while i < words:
+        payload[row + i] = frame[7 + i] as i64
+        i += 1
+    return 0
+
+func deliver(peer: actor, kind: Int, tag: Int, words: Int) -> Int
+uses io:
+    var i: Int = 0
+    if address(peer) == 0:
+        return deliver_local(peer, kind, tag, words)
+    let dest = remote(peer)
+    if dest == 0:
+        return -1
+    frame[0] = MAGIC
+    frame[1] = kind << 16 | 1
+    frame[2] = dest << 16 | node
+    frame[3] = identity(current)
+    frame[4] = words << 16 | peer as Int >> 16 & MASK
+    frame[5] = tag
+    frame[6] = epochs[dest] << 16 | peer as Int & MASK
+    while i < 8:
+        if i >= words:
+            frame[7 + i] = 0
+        i += 1
+    if !transmit():
+        return -1
+    return 0
+
+func scalar(peer: actor, kind: Int, value: Int, tag: Int) -> Int
+uses io:
+    frame[7] = value
+    let result = deliver(peer, kind, tag, 1)
+    if result < 0:
+        return result
+    return value
+
+pub func send(peer: actor, value: Int) -> Int
+uses io:
+    return scalar(peer, 5, value, 0)
+
+pub func send_msg(peer: actor, value: Int, tag: Int) -> Int
+uses io:
+    return scalar(peer, 6, value, tag)
+
+func arity(shape: u64, tag: Int) -> Int:
+    if tag < 0 || tag >= 16:
+        return -1
+    return (shape >> (tag * 4) as u64 & 15u64) as Int - 1
+
+pub func send_typed(
+    peer: actor,
+    shape: u64,
+    schema: Int,
+    transport: Int,
+    layout: Int,
+    tag: Int,
+    a: i64,
+    b: i64,
+    c: i64,
+    d: i64,
+    e: i64,
+    f: i64,
+    g: i64,
+    h: i64
+) -> Int
+uses io:
+    if peer as Int == 0 || transport != 1 && address(peer) != 0:
+        return -3
+    let n = arity(shape, tag)
+    let wire_tag = (schema & -256) | tag
+    if transport < 0:
+        let target = local(peer)
+        if target < 0 || n < 0:
+            return -3
+        let row = reserve(target, 0)
+        if row < 0:
+            return row
+        messages[row + 5] = transport
+        payload[row] = a
+        payload[row + 1] = b
+        payload[row + 2] = c
+        payload[row + 3] = d
+        payload[row + 4] = e
+        payload[row + 5] = f
+        payload[row + 6] = g
+        payload[row + 7] = h
+        var marker = 0
+        if layout != 0:
+            marker = snapshot(row, layout, n)
+            if marker == 0:
+                clear_payload(row)
+                recycle(row, 0)
+                return -1
+        messages[row + 6] = marker
+        publish(row, target, 0, self(), 7, wire_tag, n)
+        return 0
+    if n < 0:
+        return -1
+    frame[7] = a as Int
+    frame[8] = b as Int
+    frame[9] = c as Int
+    frame[10] = d as Int
+    frame[11] = e as Int
+    frame[12] = f as Int
+    frame[13] = g as Int
+    frame[14] = h as Int
+    // Scalar messages use the widest case. Lowering zeroes inactive fields.
+    return deliver(peer, 7, wire_tag, schema & 255)
+
+func notify(peer: actor, kind: Int, serial: Int, reason: Int, code: Int) -> Int
+uses io:
+    var i: Int = 0
+    while i < watch_end:
+        if watches[i] != 0 && targets[i] == peer as Int && routes[i] == address(peer):
+            if serial == 0 || watches[i] == serial:
+                event(i / MAX_WATCH, kind, peer, watches[i], reason, code)
+                watches[i] = 0
+        i += 1
+    return 0
+
+func watch_request(from: Int, kind: Int, peer: actor, serial: Int) -> Int
+uses io:
+    let base = from * WATCH_LIMIT
+    var available: Int = -1
+    var i = base
+    while i < base + WATCH_LIMIT:
+        if incoming[i] == serial && watched[i] == peer as Int:
+            if kind == 13:
+                incoming[i] = 0
+            return 0
+        if incoming[i] == 0:
+            available = i
+        i += 1
+    if kind == 13:
+        return 0
+    let slot = local(peer)
+    if slot < 0:
+        return monitor_down(from, peer, serial, 7, 1)
+    if states[slot] == EXITED:
+        return monitor_down(from, peer, serial, 0, reasons[slot])
+    if available < 0:
+        return monitor_down(from, peer, serial, 7, 2)
+    incoming[available] = serial
+    watched[available] = peer as Int
+    return 0
+
+pub func actor_monitor(peer: actor) -> actor.monitor
+uses io:
+    init()
+    sequence += 1
+    let end = (current + 1) * MAX_WATCH
+    var i = current * MAX_WATCH
+    while i < end && watches[i] != 0:
+        i += 1
+    if i == end:
+        event(current, 2, peer, sequence, 7, 2)
+        return sequence as actor.monitor
+    if address(peer) == 0:
+        let slot = local(peer)
+        if slot < 0:
+            event(current, 2, peer, sequence, 7, 1)
+            return sequence as actor.monitor
+        if states[slot] == EXITED:
+            event(current, 2, peer, sequence, 0, reasons[slot])
+            return sequence as actor.monitor
+    else if !outbound(12, peer, sequence):
+        event(current, 3, peer, sequence, 7, 1)
+        return sequence as actor.monitor
+    if i >= watch_end:
+        watch_end = i + 1
+    watches[i] = sequence
+    targets[i] = peer as Int
+    routes[i] = address(peer)
+    return sequence as actor.monitor
+
+pub func actor_demonitor(reference: actor.monitor) -> Int
+uses io:
+    var i = current * MAX_WATCH
+    while i < (current + 1) * MAX_WATCH:
+        if watches[i] == reference as Int && watches[i] != 0:
+            watches[i] = 0
+            if routes[i] != 0 && !outbound(13, ref(targets[i], routes[i]), reference as Int):
+                return -1
+            return 0
+        i += 1
+    return -1
+
+func stopping(slot: Int, code: Int) -> Int:
+    if waiting[slot] >= 0:
+        waiting[slot] = -1
+        waiters -= 1
+    clear_timer(slot)
+    states[slot] = STOPPING
+    reasons[slot] = code
+    publish_turn(slot)
+    return 0
+
+func linked_exit(owner: Int, peer: actor, code: Int) -> Int
+uses io:
+    if owner < 0 || states[owner] == EXITED || states[owner] == STOPPING:
+        return 0
+    if traps[owner] != 0:
+        return event(owner, 1, peer, 0, 0, code)
+    if code == 0:
+        return 0
+    if owner == 0:
+        core.fiber_syscall(231, code)
+    return stopping(owner, code)
+
+@cfg(reactor = "off")
+func retire_wait(slot: Int) -> Int:
+    clear_timer(slot)
+    return 0
+
+func terminate(slot: Int, code: Int) -> Int
+uses io:
+    retire_wait(slot)
+    if !drain_scopes(slot, 0):
+        reasons[slot] = code
+        states[slot] = STOPPING
+        draining[slot] = 1u8
+        return 0
+    let peer = ref(identity(slot), 0)
+    link_route[slot] = 0
+    states[slot] = EXITED
+    reasons[slot] = code
+    discard(slot, 0)
+    discard(slot, 1)
+    core.actor_event(slot, 4, 0)
+    if links[slot] != 0:
+        let owner = local(ref(links[slot], 0))
+        linked_exit(owner, peer, code)
+        links[slot] = 0
+    notify(peer, 2, 0, 0, code)
+    var i: Int = 0
+    while connected != 0 && i < 2048:
+        if incoming[i] != 0 && watched[i] == peer as Int:
+            monitor_down(i / WATCH_LIMIT, peer, incoming[i], 0, code)
+            incoming[i] = 0
+        i += 1
+    i = slot * MAX_WATCH
+    while i < (slot + 1) * MAX_WATCH && i < watch_end:
+        watches[i] = 0
+        i += 1
+    i = 0
+    while waiters > 0 && i < extent:
+        if states[i] == CHILD && waiting[i] == slot:
+            runnable(i)
+        i += 1
+    return 0
+
+func result_area(slot: Int) -> *mut u64:
+    unsafe:
+        return __method.offset(task_data.ptr as *mut u64, (slot * 32) as isize)
+
+func invoke_entry(entry: u64, slot: Int, width: Int) -> Int:
+    if width == 0:
+        return core.fiber_invoke(entry)
+    let address0 = result_area(slot)
+    unsafe:
+        if width < 0:
+            let code0 = core.fiber_invoke(entry)
+            address0.write(0u64)
+            address0.offset(1isize).write(code0 as u64)
+            return code0
+        core.fiber_call(entry, address0 as usize as u64)
+        return address0.offset(1isize).read() as Int
+
+@cfg(scheduler = "serial")
+func run_entry() -> Int:
+    return invoke_entry(entries[current], current, typed_width[current])
+
+func trampoline() -> Int
+uses io, runtime:
+    let code = run_entry()
+    if states[current] == STOPPING:
+        terminate(current, reasons[current])
+    else:
+        terminate(current, code)
+    schedule()
+    return abort()
+
+func guarded_stack(bytes: Int) -> u64
+uses io:
+    let start = core.fiber_syscall(9, 0, bytes + 8192, 0, 34, -1, 0)
+    if start < 0i64:
+        return 0u64
+    let area = start as u64 + 4096u64
+    if core.fiber_syscall(10, area, bytes, 3) != 0i64:
+        core.fiber_syscall(11, start, bytes + 8192)
+        return 0u64
+    return area + bytes as u64
+
+func stack_end() -> u64 uses io:
+    return guarded_stack(STACK_BYTES)
+
+// A slot whose generation is exhausted must never alias an old handle.
+// Reserve the two negative scalar-task sentinels in the last slot.
+func exhausted(slot: Int) -> Bool:
+    return generations[slot] == MASK || slot == MASK && generations[slot] >= MASK - 2
+
+func abandoned(slot: Int) -> Bool:
+    if states[slot] != EXITED || exhausted(slot):
+        return false
+    let owner = local(ref(parents[slot], 0))
+    return owner < 0 || states[owner] == EXITED
+
+func launch(entry: u64, parent: Int) -> Int
+uses io:
+    init()
+    var slot = next_slot
+    while slot < extent && (states[slot] != 0 && reusable[slot] == 0 || exhausted(slot)):
+        slot += 1
+    if slot == SLOTS:
+        slot = 1
+        while slot < extent && !abandoned(slot):
+            slot += 1
+        if slot == extent:
+            return -1
+    unsafe:
+        let saved = __method.offset(stacks.ptr as *mut u64, slot as isize)
+        let stack = __method.offset(tops.ptr as *mut u64, slot as isize)
+        var base = stack.read()
+        if base == 0u64:
+            let end = stack_end()
+            if end == 0u64:
+                return -1
+            base = end - 8u64
+            stack.write(base)
+        saved.write(base)
+        let address0 = base as usize as *mut u64
+        address0.write(core.fiber_entry(trampoline))
+    if slot == extent:
+        extent += 1
+    next_slot = slot + 1
+    reusable[slot] = 0
+    generations[slot] = generations[slot] + 1
+    started[slot] = 0u8
+    runnable(slot)
+    core.actor_event(slot, 1, STACK_BYTES)
+    waiting[slot] = -1
+    entries[slot] = entry
+    parents[slot] = 0
+    task_groups[slot] = 0
+    if parent >= 0:
+        parents[slot] = identity(parent)
+        task_groups[slot] = task_groups[parent]
+    canceled[slot] = 0
+    collected[slot] = 0
+    typed_width[slot] = 0
+    traps[slot] = 0
+    lengths[slot] = 0
+    lengths[slot + SLOTS] = 0
+    sender_low[slot] = 0
+    if parent >= 0:
+        sender_low[slot] = identity(parent)
+    sender_high[slot] = 0
+    var i: Int = 0
+    while i < 8:
+        children[slot * 8 + i] = 0
+        i += 1
+    return slot
+
+pub func spawn(entry: u64) -> actor
+uses io:
+    let slot = launch(entry, current)
+    if slot < 0:
+        return ref(0, 0)
+    return ref(identity(slot), 0)
+
+pub func actor_export(key: Int, entry: u64) -> Int:
+    if count >= 128:
+        return -1
+    var i: Int = 0
+    while i < count:
+        if exported[i] == key:
+            return -1
+        i += 1
+    exported[count] = key
+    factories[count] = entry
+    count += 1
+    return 0
+
+pub func actor_supervisor_child(ordinal: Int) -> actor:
+    if ordinal < 0 || ordinal >= 8 || children[current * 8 + ordinal] == 0:
+        return self()
+    return ref(children[current * 8 + ordinal], 0)
+
+pub func actor_supervisor_set(ordinal: Int, peer: actor) -> Int:
+    if ordinal < 0 || ordinal >= 8 || local(peer) < 0:
+        return -1
+    let index = current * 8 + ordinal
+    if peer == self():
+        children[index] = 0
+    else:
+        children[index] = peer as Int
+    return 0
+
+pub func actor_set_trap_exit(flag: Int) -> Int:
+    if flag != 0 && flag != 1:
+        return -1
+    traps[current] = flag
+    return 0
+
+pub func actor_link(peer: actor) -> Int
+uses io:
+    if address(peer) != 0:
+        if remote(peer) == 0 || link_route[current] != 0:
+            return -1
+        link_route[current] = address(peer)
+        link_target[current] = peer as Int
+        return 0
+    let slot = local(peer)
+    if slot < 0 || slot == current:
+        return -1
+    if states[slot] == EXITED:
+        return linked_exit(current, peer, reasons[slot])
+    if links[slot] != 0:
+        return -2
+    links[slot] = identity(current)
+    return 0
+
+pub func actor_unlink(peer: actor) -> Int:
+    if address(peer) != 0:
+        if link_route[current] != address(peer) || link_target[current] != peer as Int:
+            return -1
+        link_route[current] = 0
+        return 0
+    let slot = local(peer)
+    if slot < 0 || links[slot] != identity(current):
+        return -1
+    links[slot] = 0
+    return 0
+
+pub func actor_exit_reason(peer: actor) -> Int:
+    let slot = local(peer)
+    if slot < 0 || states[slot] != EXITED:
+        return 0
+    return reasons[slot]
+
+func missing(peer: actor) -> Int:
+    if address(peer) != 0:
+        return -6
+    if peer as Int & MASK == 0 || peer as Int >> 16 & MASK >= extent:
+        return -3
+    return -5
+
+pub func actor_status_raw(peer: actor) -> StatusCode:
+    let slot = local(peer)
+    if slot < 0:
+        return StatusCode(result: missing(peer), status_code: 11)
+    var code = 2
+    if canceled[slot] != 0:
+        code = 9
+    else if states[slot] == STOPPING:
+        code = 6
+    else if states[slot] == EXITED:
+        code = 7
+        if reasons[slot] != 0:
+            code = 8
+    else if states[slot] == TIMER:
+        code = 4
+    else if states[slot] == CHILD:
+        code = 5
+    else if states[slot] != RUNNING:
+        code = 3
+    else if started[slot] == 0u8:
+        code = 0
+    else if slot != current:
+        code = 1
+    return StatusCode(result: 0, status_code: code)
+
+pub func actor_status(peer: actor) -> Status:
+    let code = actor_status_raw(peer).status_code
+    if code == 0:
+        return Status.starting
+    if code == 1:
+        return Status.ready
+    if code == 2:
+        return Status.running
+    if code == 3:
+        return Status.blocked
+    if code == 4:
+        return Status.sleeping
+    if code == 5:
+        return Status.waiting
+    if code == 6:
+        return Status.stopping
+    if code == 7:
+        return Status.exited_normal
+    if code == 8:
+        return Status.exited_error
+    if code == 9:
+        return Status.canceled
+    return Status.dead
+
+func release_stack(slot: Int) -> Int
+uses io:
+    // Only a caller on another stack may release this mapping. Keep a
+    // bounded hot set for repeated spawns, not the high-water population.
+    if slot > WARM_STACKS:
+        unsafe:
+            let top = __method.offset(tops.ptr as *mut u64, slot as isize)
+            if top.read() == 0u64:
+                return slot
+            let bytes = STACK_BYTES + 8192
+            let base = top.read() + 8u64 - (STACK_BYTES + 4096) as u64
+            if core.fiber_syscall(11, base, bytes) == 0i64:
+                top.write(0u64)
+                core.actor_event(slot, 5, STACK_BYTES)
+    return slot
+
+func release_slot(slot: Int) -> Int
+uses io:
+    release_stack(slot)
+    reusable[slot] = 1
+    if slot < next_slot:
+        next_slot = slot
+    return slot
+
+func wait_state(peer: actor) -> State
+uses io:
+    let slot = local(peer)
+    if slot < 0:
+        return State(status: Status.dead, reason: missing(peer))
+    if states[slot] != EXITED:
+        return State(status: actor_status(peer), reason: 0)
+    if parents[slot] == identity(current):
+        release_slot(slot)
+    return State(status: actor_status(peer), reason: reasons[slot])
+
+pub func actor_stop(peer: actor, code: Int) -> Int
+uses io:
+    let slot = local(peer)
+    if slot <= 0 || slot == current || parents[slot] != identity(current):
+        return -1
+    if states[slot] == EXITED:
+        return 0
+    return stopping(slot, code)
+
+pub func actor_reap(peer: actor) -> Int
+uses io:
+    let slot = local(peer)
+    if slot <= 0 || states[slot] != EXITED || parents[slot] != identity(current):
+        return -1
+    // A reclaimed generation remains observable until a new actor replaces it.
+    release_slot(slot)
+    return 0
+
+func disconnect(id: Int) -> Int
+uses io:
+    if epochs[id] == 0:
+        return 0
+    epochs[id] = 0
+    var i = id * WATCH_LIMIT
+    while i < (id + 1) * WATCH_LIMIT:
+        incoming[i] = 0
+        i += 1
+    i = 0
+    while i < watch_end:
+        if watches[i] != 0 && routes[i] >> 16 == id:
+            event(i / MAX_WATCH, 3, ref(targets[i], routes[i]), watches[i], 7, 1)
+            watches[i] = 0
+        i += 1
+    i = 0
+    while i < extent:
+        if link_route[i] >> 16 == id:
+            let subject = ref(link_target[i], link_route[i])
+            link_route[i] = 0
+            if traps[i] == 0:
+                return abort()
+            event(i, 1, subject, 0, 5, 0)
+        i += 1
+    return 0
+
+func request_spawn(from: Int, serial: Int, key: Int) -> Int
+uses io:
+    var slot: Int = -1
+    var i: Int = 0
+    while i < count:
+        if exported[i] == key:
+            slot = launch(factories[i], -1)
+            break
+        i += 1
+    // A spawn response comes from the node, including on an idle
+    // dispatcher with no current actor. Only success names a new slot.
+    header(4, from, ref(0, 0), serial, 0, 2)
+    frame[6] = 0
+    if slot < 0:
+        frame[6] = 1
+    else:
+        frame[4] = 2 << 16 | slot
+        frame[7] = generations[slot]
+    if !transmit():
+        return abort()
+    return 0
+
+func packet() -> Int
+uses io:
+    let from = frame[2] & MASK
+    let kind = frame[1] >> 16
+    let word = frame[7]
+    let serial = frame[3]
+    let slot = frame[4] & MASK
+    let n = frame[4] >> 16
+    if frame[0] != MAGIC ||
+       frame[1] & MASK != 1 ||
+       frame[2] >> 16 != node ||
+       from < 1 ||
+       from >= 128 ||
+       n < 0 ||
+       n > 8:
+        return abort()
+    if kind == 2:
+        if !welcome(node):
+            return abort()
+        session_epoch = word
+        epochs[node] = word
+        return kind
+    if kind == 10:
+        if n != 1 || word < 1 || word > MASK || from == node:
+            return abort()
+        if word > epochs[from]:
+            disconnect(from)
+            epochs[from] = word
+        return kind
+    if kind == 11 || kind == 8:
+        if from == node:
+            var i: Int = 1
+            while i < 128:
+                disconnect(i)
+                i += 1
+        else if kind == 8 || epochs[from] == word:
+            disconnect(from)
+        return kind
+    if from == node || epochs[from] == 0:
+        return 0
+    if kind == 3:
+        return request_spawn(from, serial, frame[5])
+    if kind == 4:
+        return kind
+    if frame[6] >> 16 & MASK != epochs[from]:
+        return 0
+    let route = from << 16 | epochs[from]
+    let low = slot << 16 | frame[6] & MASK
+    if kind == 12 || kind == 13:
+        if serial < 1 || n != 0:
+            return abort()
+        return watch_request(from, kind, ref(low, 0), serial)
+    if kind == 14:
+        if serial < 1 || n != 1:
+            return abort()
+        return notify(ref(low, route), 2, serial, frame[5], word)
+    if kind < 5 || kind > 7 || slot >= extent || low != identity(slot) || serial & MASK == 0:
+        return 0
+    let row = enqueue(slot, 0, ref(serial, route), kind, frame[5], n)
+    if row < 0:
+        return -1
+    var pos: Int = 0
+    while pos < n:
+        payload[row + pos] = frame[7 + pos] as i64
+        pos += 1
+    return kind
+
+@cfg(actor_host = "relay", reactor = "off")
+func poll_node(timeout: Int) -> Int
+uses io:
+    unsafe:
+        let ready = core.fiber_syscall(7, pollfd.ptr, connected, timeout)
+        if ready == 0i64 || ready == -EINTR as i64:
+            return 0
+        if ready < 0i64:
+            return abort()
+    return 1
+
+// fd 3 is a connected SOCK_SEQPACKET inherited from the local TLS relay. Epoch and
+// membership records come from that relay, never from the application message payload.
+@cfg(actor_host = "relay")
+func pump(timeout: Int) -> Int
+uses io:
+    pollfd[0] = 3
+    pollfd[1] = 1
+    if poll_node(timeout) == 0:
+        return 0
+    unsafe:
+        let data = frame.ptr as *mut u8
+        let n = core.fiber_syscall(0, 3, data, 61)
+        if n == -EINTR as i64:
+            return 0
+        if n != FRAME_BYTES as i64:
+            return abort()
+    return packet()
+
+func option(which: Int, count: Int) -> Bool
+uses io:
+    option_bytes[0] = count
+    unsafe:
+        let data = credentials.ptr as *mut i32
+        let size = option_bytes.ptr as *mut i32
+        let rc = core.fiber_syscall(55, 3, 1, which, data, size)
+        return rc == 0i64 && option_bytes[0] == count
+
+func welcome(id: Int) -> Bool:
+    return frame[0] == MAGIC && frame[1] == 0x20001 && frame[2] == (id << 16 | id) &&
+        frame[3] == 1 && frame[4] == 0x10000 && frame[6] == 0 &&
+        frame[7] > session_epoch && frame[7] <= MASK
+
+// Only adopt a Unix packet socket created by our direct parent with the
+// same effective UID. The relay queues a complete welcome before exec.
+func adopt(id: Int) -> Bool
+uses io:
+    if !option(3, 4) || credentials[0] != 5 || !option(39, 4) || credentials[0] != 1:
+        return false
+    if !option(17, 12) || credentials[0] <= 0 ||
+       credentials[0] as i64 != core.fiber_syscall(110) ||
+       credentials[1] as u32 as i64 != core.fiber_syscall(107):
+        return false
+    let flags = core.fiber_syscall(72, 3, 3, 0)
+    if flags < 0i64 || core.fiber_syscall(72, 3, 4, flags as Int | 2048) != 0i64 ||
+       core.fiber_syscall(72, 3, 2, 1) != 0i64:
+        return false
+    unsafe:
+        let data = frame.ptr as *mut u8
+        var n = core.fiber_syscall(0, 3, data, 61)
+        while n == -EINTR as i64:
+            n = core.fiber_syscall(0, 3, data, 61)
+        return n == FRAME_BYTES as i64 && welcome(id)
+
+pub func actor_node_connect(id: Int, port: Int) -> Int
+uses io:
+    init()
+    if connected != 0 || id <= 0 || id >= 128 || port != 0 || !adopt(id):
+        return -1
+    node = id
+    connected = 1
+    session_epoch = frame[7]
+    epochs[id] = session_epoch
+    return 0
+
+// A local root has no exit notification, but it still owns any unread
+// snapshots or island headers. Run only after the other actors drain.
+func finish_root(code: Int) -> Int
+uses io, runtime:
+    finish_scopes()
+    if extent > 1:
+        park(DRAIN, 0, false)
+    if connected != 0:
+        terminate(0, code)
+    else:
+        discard(0, 0)
+        discard(0, 1)
+    return code
+
+@cfg(scheduler = "serial")
+pub func finish_node(code: Int) -> Int
+uses io, runtime:
+    return finish_root(code)
+
+pub func actor_node_status(id: Int) -> Int
+uses io:
+    if id <= 0 || id >= 128 || connected == 0:
+        return -1
+    pump(0)
+    if epochs[id] != 0:
+        return 0
+    return 1
+
+pub func spawn_remote(id: Int, key: Int) -> actor
+uses io, runtime:
+    if id <= 0 || id >= 128 || id == node || epochs[id] == 0:
+        return ref(0, 0)
+    sequence += 1
+    let request = sequence
+    header(3, id, self(), request, key, 0)
+    frame[4] = 0
+    frame[6] = 0
+    if !transmit():
+        return ref(0, 0)
+    let limit = core.deadline_ms(2000)
+    while epochs[id] != 0:
+        let remaining = limit - core.time_now_ms()
+        if remaining <= 0:
+            break
+        if pump(remaining) == 4 && frame[2] & MASK == id && frame[3] == request:
+            if frame[6] != 0 || frame[7] <= 0 || frame[7] > MASK || frame[8] != epochs[id]:
+                break
+            let slot = frame[4] & MASK
+            return ref(slot << 16 | frame[7], id << 16 | epochs[id])
+    return ref(0, 0)
+
+pub func logical_deadline(delay: Int) -> Int:
+    if delay <= 0:
+        return logical_time
+    if delay > 2147483647 - logical_time:
+        return 2147483647
+    return logical_time + delay
+
+@cfg(scheduler = "serial")
+func schedule() -> Int
+uses io, runtime:
+    let old = current
+    while true:
+        if connected != 0 || io_waits != 0:
+            pump(0)
+        // A runnable fiber without a deadline needs no clock syscall.
+        // Take at most one sample per pass, shared by scopes and timers.
+        var now = 0
+        var timeout = -1
+        var measured = bounded_scopes != 0
+        if measured:
+            now = core.time_now_ms()
+            timeout = next_expiration(now)
+        var slot = old
+        let limit = extent
+        var retired = false
+        var remaining = limit
+        while remaining > 0:
+            slot += 1
+            if slot >= limit:
+                slot = 0
+            if states[slot] == STOPPING && draining[slot] == 0u8:
+                terminate(slot, reasons[slot])
+                retired = true
+            else if states[slot] != EXITED && timed[slot] != 0:
+                if !measured:
+                    now = core.time_now_ms()
+                    measured = true
+                let left = deadlines[slot] - now
+                if left <= 0:
+                    states[slot] = RUNNING
+                else if timeout < 0 || timeout > left:
+                    timeout = left
+            if states[slot] == RUNNING:
+                current = slot
+                started[slot] = 1u8
+                clear_timer(slot)
+                if slot != old:
+                    unsafe:
+                        let base = stacks.ptr as *mut u64
+                        core.fiber_switch(base.offset(old as isize), base.offset(slot as isize))
+                return 0
+            remaining -= 1
+        if retired:
+            continue
+        if timeout < 0 && states[0] == DRAIN:
+            states[0] = RUNNING
+            continue
+        if timeout < 0 && connected == 0 && io_waits == 0:
+            return abort()
+        if core.fiber_logical_clock() && timeout >= 0:
+            logical_time = logical_deadline(timeout)
+        else:
+            pump(timeout)
+    return 0
+
+func park(reason: Int, until: Int, bounded: Bool) -> Int
+uses io, runtime:
+    init()
+    if canceled[current] != 0 && reason != CHILD && reason != FUTURE:
+        return 1
+    states[current] = reason
+    if reason == CHILD:
+        waiters += 1
+    if bounded:
+        deadlines[current] = until
+        timed[current] = 1
+        timers += 1
+    let result = schedule()
+    if reason == CHILD:
+        waiting[current] = -1
+        waiters -= 1
+    return result
+
+pub func sleep_ms(delay: Int) -> Int
+uses io, runtime:
+    if delay <= 0:
+        return 0
+    return park(TIMER, core.deadline_ms(delay), true)
+
+pub func sleep_until(deadline: Int) -> Int
+uses io, runtime:
+    if deadline <= 0 || core.time_now_ms() >= deadline:
+        return 0
+    return park(TIMER, deadline, true)
+
+pub func timer_ready(deadline: Int) -> Bool
+uses runtime:
+    return deadline <= 0 || core.time_now_ms() >= deadline
+
+pub func actor_wait_until(peer: actor, deadline: Int) -> State
+uses io, runtime:
+    let slot = local(peer)
+    if slot >= 0 && states[slot] != EXITED:
+        waiting[current] = slot
+        park(CHILD, deadline, true)
+    return wait_state(peer)
+
+pub func actor_wait(peer: actor) -> State
+uses io, runtime:
+    let slot = local(peer)
+    if slot == current:
+        return State(status: Status.dead, reason: -3)
+    if slot >= 0 && states[slot] != EXITED:
+        waiting[current] = slot
+        park(CHILD, 0, false)
+    return wait_state(peer)
+
+func receive(deadline: Int, bounded: Bool) -> Delivery
+uses io, runtime:
+    if lengths[current] == 0:
+        park(MESSAGE, deadline, bounded)
+    return recv_poll()
+
+pub func recv_poll() -> Delivery
+uses io:
+    if canceled[current] != 0:
+        return Delivery(error: 1, value: 0, tag: 0)
+    let row = pop(0)
+    if row < 0:
+        return Delivery(error: 2, value: 0, tag: 0)
+    if messages[row + 5] != 0:
+        abandon(row)
+        return Delivery(error: 3, value: 0, tag: 0)
+    let value = payload[row] as Int
+    clear_payload(row)
+    return Delivery(error: 0, value: value, tag: messages[row + 3])
+
+pub func recv() -> Int
+uses io, runtime:
+    return receive(0, false).value
+
+pub func recv_msg() -> Delivery
+uses io, runtime:
+    return receive(0, false)
+
+pub func recv_until(deadline: Int) -> Delivery
+uses io, runtime:
+    return receive(deadline, true)
+
+pub func recv_msg_until(deadline: Int) -> Delivery
+uses io, runtime:
+    return receive(deadline, true)
+
+func message_word(row: Int, i: Int) -> i64:
+    let value = payload[row + i]
+    payload[row + i] = 0i64
+    return value
+
+pub func recv_typed(shape: u64, schema: Int, transport: Int) -> Payload
+uses io, runtime:
+    if lengths[current] == 0:
+        park(MESSAGE, 0, false)
+    let row = pop(0)
+    if row < 0 || messages[row + 2] != 7 || transport != 1 && messages[row + 1] != 0:
+        abort()
+    if transport < 0 && messages[row + 5] != transport:
+        abort()
+    if transport >= 0 && messages[row + 5] != 0:
+        abort()
+    let tag = messages[row + 3] - (schema & -256)
+    let n = arity(shape, tag)
+    var expected = schema & 255
+    if transport < 0:
+        expected = n
+    if n < 0 || expected != messages[row + 4]:
+        abort()
+    let backing = snapshot_base(row)
+    messages[row + 6] = 0
+    var i = n
+    while i < 8:
+        payload[row + i] = 0i64
+        i += 1
+    return Payload(
+        tag: tag,
+        a: message_word(row, 0),
+        b: message_word(row, 1),
+        c: message_word(row, 2),
+        d: message_word(row, 3),
+        e: message_word(row, 4),
+        f: message_word(row, 5),
+        g: message_word(row, 6),
+        h: message_word(row, 7),
+        backing: backing,
+    )
+
+func system_result(empty: Int) -> Event:
+    var row: Int = -1
+    var status = empty
+    if canceled[current] != 0:
+        status = 3
+    else:
+        row = pop(1)
+    if row < 0:
+        return Event(
+            status: status,
+            kind: 0,
+            subject: self(),
+            monitor: 0 as actor.monitor,
+            node: 0 as actor.node,
+            reason_kind: 0,
+            reason_code: 0,
+        )
+    return Event(
+        status: 0,
+        kind: messages[row + 2],
+        subject: ref(messages[row], messages[row + 1]),
+        monitor: messages[row + 3] as actor.monitor,
+        node: messages[row + 1] as actor.node,
+        reason_kind: message_word(row, 0) as Int,
+        reason_code: message_word(row, 1) as Int,
+    )
+
+pub func actor_recv_system_poll() -> Event:
+    return system_result(1)
+
+pub func actor_recv_system() -> Event
+uses io, runtime:
+    if lengths[current + SLOTS] == 0:
+        park(SYSTEM, 0, false)
+    return actor_recv_system_poll()
+
+pub func actor_recv_system_until(deadline: Int) -> Event
+uses io, runtime:
+    if lengths[current + SLOTS] == 0:
+        park(SYSTEM, deadline, true)
+    return system_result(2)
+
+// The original scalar task API shares the actor stacks. Joining consumes the
+// generation so a stale ticket cannot name the next task in the same slot.
+pub func spawn_task(entry: u64) -> Int
+uses io:
+    let slot = launch(entry, current)
+    if slot <= 0:
+        return -1
+    return identity(slot)
+
+func task_result(ticket: Int, deadline: Int, mode: Int) -> RawTaskResult
+uses io, runtime:
+    if ticket == -2:
+        return RawTaskResult(error: 1, value: 0)
+    let slot = local(ref(ticket, 0))
+    if slot <= 0 || parents[slot] != identity(current) && collected[slot] != identity(current):
+        return RawTaskResult(error: 3, value: 0)
+    if states[slot] != EXITED && mode != 2:
+        waiting[current] = slot
+        park(CHILD, deadline, mode == 1)
+    if states[slot] != EXITED:
+        return RawTaskResult(error: 2, value: 0)
+    if mode == 0:
+        parents[slot] = 0
+        release_slot(slot)
+        collected[slot] = 0
+    if canceled[slot] == 1:
+        return RawTaskResult(error: 1, value: 0)
+    return RawTaskResult(error: 0, value: reasons[slot])
+
+pub func join_task(ticket: Int) -> Int
+uses io, runtime:
+    let result = task_result(ticket, 0, 0)
+    if result.error != 0:
+        return -1
+    return result.value
+
+pub func task_join_result_i32(ticket: Int) -> RawTaskResult
+uses io, runtime:
+    return task_result(ticket, 0, 0)
+
+pub func task_join_until_i32(ticket: Int, deadline: Int) -> RawTaskResult
+uses io, runtime:
+    return task_result(ticket, deadline, 1)
+
+pub func select2_i32(ticket: Int, deadline: Int) -> RawTaskResult
+uses io, runtime:
+    return task_result(ticket, deadline, 1)
+
+pub func task_poll_i32(ticket: Int) -> RawTaskResult
+uses io, runtime:
+    return task_result(ticket, 0, 2)
+
+pub func task_is_canceled() -> Int:
+    if canceled[current] != 0:
+        return 1
+    return 0
+
+pub func task_checkpoint() -> Int:
+    // Observing cancellation never changes the parent's join result. Only
+    // the worker which canceled its own group can still finish normally.
+    return task_is_canceled()
+
+pub func task_group_current() -> Int:
+    return task_groups[current]
+
+pub func task_group_open() -> Int:
+    init()
+    var count0: Int = 0
+    while count0 < 8 && next_group < 2147483647:
+        next_group += 1
+        let index = next_group & 7
+        if group_states[index] == 0 || group_closed[index] != 0:
+            group_ids[index] = next_group
+            group_states[index] = 1
+            group_closed[index] = 0
+            group_owners[index] = identity(current)
+            return next_group
+        count0 += 1
+    return 0
+
+pub func task_group_status(group: Int) -> Int:
+    let index = group & 7
+    if group <= 0 || group_ids[index] != group:
+        return 0
+    if task_groups[current] != group && group_owners[index] != identity(current):
+        return 0
+    return group_states[index]
+
+pub func task_spawn_group_i32(group: Int, entry: u64) -> Int
+uses io:
+    if task_group_status(group) == 2:
+        return -2
+    if task_group_status(group) != 1:
+        return -1
+    let slot = launch(entry, current)
+    if slot <= 0:
+        return -1
+    task_groups[slot] = group
+    return identity(slot)
+
+pub func spawn_typed(group: Int, entry: u64, contract: Int) -> Int
+uses io:
+    var ticket: Int = 0
+    if group != 0:
+        ticket = task_spawn_group_i32(group, entry)
+    else:
+        ticket = spawn_task(entry)
+    if ticket != -1 && ticket != -2:
+        typed_width[ticket >> 16 & MASK] = contract
+    return ticket
+
+pub func join_typed(ticket: Int, contract: Int, stopped: Int) -> u64
+uses io, runtime:
+    let slot = local(ref(ticket, 0))
+    let words = contract & 63
+    if words < 3 || words > 32 || slot == 0:
+        abort()
+    if slot > 0:
+        let width = typed_width[slot]
+        if width != contract && width != -contract:
+            abort()
+        let result = task_result(ticket, 0, 0)
+        if result.error == 0:
+            unsafe:
+                return result_area(slot) as usize as u64
+        if result.error != 1:
+            abort()
+    else if ticket != -2:
+        abort()
+    if stopped < 0:
+        abort()
+    // Slot zero is the root, never a worker. A canceled join without a
+    // launched worker still has a complete outcome with no stale payload.
+    unsafe:
+        let response = result_area(0)
+        response.write(1u64)
+        response.offset(2isize).write(stopped as u64)
+        return response as usize as u64
+
+pub func task_group_cancel(group: Int) -> Int:
+    if task_group_status(group) != 1:
+        return group
+    group_states[group & 7] = 2
+    var slot: Int = 1
+    while slot < extent:
+        if task_groups[slot] == group && states[slot] != EXITED:
+            canceled[slot] = 1
+            if slot == current:
+                canceled[slot] = 2
+            if slot != current && states[slot] != CHILD && states[slot] != FUTURE:
+                runnable(slot)
+        slot += 1
+    return group
+
+pub func task_group_close(group: Int) -> Int
+uses io, runtime:
+    if task_group_status(group) == 0 || group_owners[group & 7] != identity(current):
+        return 1
+    var slot: Int = 1
+    while slot < extent:
+        if task_groups[slot] == group && parents[slot] == identity(current):
+            task_join_result_i32(identity(slot))
+            // A closed group's final result remains pollable until the ticket
+            // is consumed or the slot generation changes.
+            collected[slot] = identity(current)
+        slot += 1
+    group_closed[group & 7] = 1
+    if group_states[group & 7] != 2:
+        group_states[group & 7] = 3
+    return 0
+
+pub func cooperate() -> Int
+uses io, runtime:
+    init()
+    return schedule()
+
+@cfg(futures = "disabled")
+func next_expiration(now: Int) -> Int:
+    return -1
+
+@cfg(futures = "disabled")
+func drain_scopes(owner: Int, parent: Int) -> Bool:
+    return true
+
+@cfg(futures = "disabled")
+func finish_scopes() -> Int:
+    return 0

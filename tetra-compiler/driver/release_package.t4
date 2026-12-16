@@ -1,0 +1,192 @@
+// Verify the same release package before and after measurement. Walk
+// directory entries in lexical order and never follow links inside a tree.
+module driver.release_package
+
+import driver.content as content
+import driver.fields as fields
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.crypto.sha256 as sha
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.column as col
+import runtime.digest as digest
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.input_log as log
+
+pub struct Package:
+    pub requested: Int
+    pub resolved: Int
+    pub directory: Bool
+    pub hash: Int
+    pub bytes: i64
+    pub count: Int
+
+var names: ptr
+
+pub func resolve(file: Int) -> Int
+uses io:
+    let name = str.terminated(file)
+    let fd = linux.openat(-100i64, name.data, 0x280000u64, 0u32)
+    if fd < 0i64:
+        return host.fail("cannot resolve measurement input")
+    defer:
+        linux.close(fd)
+    return str.intern(log.resolve(fd as Int))
+
+func id(i: Int) -> Int
+uses io:
+    let n = col.read(names, i)
+    if n < 0:
+        return -n
+    return n
+
+func swap(i: Int, j: Int) -> Int
+uses io:
+    let value = col.read(names, i)
+    col.write(names, i, col.read(names, j))
+    return col.write(names, j, value)
+
+func sift(first: Int, size: Int, index: Int) -> Int
+uses io:
+    var at = index
+    while at * 2 + 1 < size:
+        var child = at * 2 + 1
+        if child + 1 < size && str.compare(id(first + child), id(first + child + 1)) < 0:
+            child += 1
+        if str.compare(id(first + at), id(first + child)) >= 0:
+            break
+        swap(first + at, first + child)
+        at = child
+    return at
+
+func sorted(fd: Int, depth: Int, first: Int) -> Int
+uses io:
+    entries.start(depth)
+    var end = first
+    while entries.advance(fd, depth):
+        let kind = entries.kind(depth)
+        if end >= 1000064 || kind != 4 && kind != 8:
+            return host.fail("package is too large or contains a link or special file")
+        var leaf = str.intern(entries.name(depth))
+        if kind == 4:
+            leaf = -leaf
+        col.write(names, end, leaf)
+        end += 1
+    var n = end - first
+    var i = n / 2
+    while i > 0:
+        i -= 1
+        sift(first, n, i)
+    while n > 1:
+        n -= 1
+        swap(first, first + n)
+        sift(first, n, 0)
+    return end
+
+func octal(mode: Int) -> Int:
+    if mode >= 8:
+        octal(mode >> 3)
+    return bin.byte0(48 + (mode & 7))
+
+func visit(
+    fd: Int, depth: Int, first: Int, parent: Int, p: inout Package,
+    state: inout sha.Stream, work: inout wire.Buffer
+) -> Int
+uses io:
+    let end = sorted(fd, depth, first)
+    var i = first
+    while i < end:
+        let name = id(i)
+        let path = paths.join(parent, name)
+        if col.read(names, i) < 0:
+            let child = files.directory(fd, str.text(name), false)
+            if child < 0:
+                return host.fail("release directory changed")
+            visit(child, depth + 1, end, path, p, state, work)
+            linux.close(child as i64)
+        else:
+            let f = content.inspect(fd, str.text(name))
+            if p.count >= 1000000 || f.bytes > 9223372036854775807i64 - p.bytes:
+                return host.fail("package size or file count overflow")
+            let at = bin.pos()
+            bin.number(str.text(path).len)
+            bin.byte0(58)
+            str.emit(path)
+            bin.byte0(58)
+            octal(f.mode)
+            bin.byte0(58)
+            doc.digits(f.bytes)
+            bin.byte0(58)
+            str.emit(f.hash)
+            bin.byte0(0)
+            if !sha.update(state, bin.tail(at), work):
+                return host.fail("cannot hash release package")
+            bin.rewind(at)
+            p.bytes += f.bytes
+            p.count += 1
+        i += 1
+    return p.count
+
+pub func belongs(root: Int, exe: Int) -> Bool
+uses io:
+    let relative = paths.relative(root, exe)
+    return !str.is(relative, ".") && !str.is(relative, "..") && !fields.starts(relative, "../")
+
+pub func inspect(path: Int, exe: Int) -> Package
+uses io:
+    let root = resolve(path)
+    let kind = paths.kind(root)
+    var p = Package(requested: path, resolved: root, directory: kind == 4, hash: 0,
+        bytes: 0i64, count: 0)
+    if kind == 8 && root == exe:
+        let file = content.file(root)
+        p.hash = file.hash
+        p.bytes = file.bytes
+        p.count = 1
+    else if kind == 4 && belongs(root, exe):
+        let fd = files.directory(-100, str.text(root), false)
+        if fd < 0:
+            host.fail("cannot open package directory")
+        names = col.reserve(1000064)
+        var work = wire.allocate(sha.WORK_BYTES)
+        var state = sha.stream()
+        if !sha.update(state, wire.text_view("tetra.surface2.package-tree.v1\x00"), work):
+            host.fail("cannot initialize package hash")
+        visit(fd, 0, 0, 0, p, state, work)
+        linux.close(fd as i64)
+        p.hash = str.intern(digest.finish(state, work))
+        wire.close(work)
+        names = col.release(names)
+    else:
+        host.fail("executable is outside the release package")
+    if p.bytes <= 0i64:
+        host.fail("empty release package")
+    return p
+
+pub func verify(p: borrow Package, exe: Int) -> Int
+uses io:
+    let final = inspect(p.requested, exe)
+    if p.hash != final.hash || p.bytes != final.bytes || p.directory != final.directory ||
+       p.resolved != final.resolved || p.count != final.count:
+        return host.fail("release package changed during measurement")
+    return p.hash
+
+pub func emit(p: borrow Package) -> Int
+uses io:
+    json.object()
+    doc.property("requested_path", p.requested)
+    doc.property("resolved_path", p.resolved)
+    if p.directory:
+        json.field("kind", "directory")
+    else:
+        json.field("kind", "file")
+    doc.property("sha256", p.hash)
+    doc.number("bytes", p.bytes)
+    json.number("file_count", p.count)
+    return json.close()

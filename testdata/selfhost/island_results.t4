@@ -1,0 +1,80 @@
+enum Owner:
+    case empty
+    case held(island)
+
+struct Parcel:
+    value: Owner
+    code: Int
+
+enum Failure:
+    case closed
+
+func create(active: Bool) -> Owner
+uses alloc, islands, mem:
+    unsafe:
+        if active:
+            let owner = core.island_new(8388608)
+            var bytes = core.island_make_u8(owner, 8)
+            bytes[0] = 7
+            return Owner.held(owner)
+        return Owner.empty
+
+func deliver(active: Bool, fail: Bool) -> Parcel throws Failure
+uses alloc, islands, mem:
+    let parcel = Parcel(value: create(active), code: 41)
+    if fail:
+        throw Failure.closed
+    return parcel
+
+func maybe(active: Bool) -> island?
+uses alloc, islands, mem:
+    unsafe:
+        if active:
+            return core.island_new(8388608)
+        return none
+
+func forward(owner: consume island) -> island?:
+    return owner
+
+func verify(active: Bool, fail: Bool) -> Int throws Failure
+uses alloc, islands, mem:
+    unsafe:
+        let parcel = try deliver(active, fail)
+        match parcel.value:
+            case Owner.empty:
+                if active:
+                    return 1
+            case Owner.held(owner):
+                var data = core.island_make_u8(owner, 8)
+                data[0] = 1
+                if !active || data[0] + parcel.code != 42:
+                    return 2
+        drop(parcel)
+        let result = maybe(active)
+        if let value = result:
+            var part = core.island_make_u8(value, 8)
+            part[7] = 3
+            if part[7] != 3:
+                return 3
+        drop(result)
+        let pass: fn(consume island) -> island? = forward
+        let owner = core.island_new(8388608)
+        drop(pass(owner))
+    return 0
+
+func test_owner(active: Bool, fail: Bool) -> Int
+uses alloc, islands, mem:
+    return catch verify(active, fail):
+        case Failure.closed:
+            4
+
+func main() -> Int
+uses alloc, islands, mem:
+    for i in 0..<12:
+        if test_owner(false, false) != 0:
+            return 1
+        if test_owner(true, false) != 0:
+            return 2
+        if test_owner(true, true) != 4:
+            return 3
+    return 0

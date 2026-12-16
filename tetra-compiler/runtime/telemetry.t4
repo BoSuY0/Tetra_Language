@@ -1,0 +1,177 @@
+// Optional Linux x64 counters. The allocator lock protects heap events and
+// the scheduler lock protects actor events. The process exit stub is the
+// only reader and writes a new file, never an existing path or symlink.
+module runtime.telemetry
+
+const STRIDE: Int = 8
+const LIVE: Int = 1
+var active: usize
+var peak: usize
+var requested: usize
+var allocations: usize
+var mapped: usize
+var rows: [65536 * STRIDE]usize
+var high: Int
+var records: Int
+var alive: Int
+var buffer: [8192]u8
+var used: Int
+var fd: Int
+
+// Charges include the descriptor in a slice allocation. Mapping statistics
+// include page rounding but exclude actor stacks and the executable itself.
+pub func heap_event(kind: Int, bytes: usize) -> Int:
+    if kind == 1 || kind == 2:
+        allocations += 1usize
+        active += bytes
+        requested += bytes
+        if peak < active:
+            peak = active
+    else if kind == 3 || kind == 4:
+        active -= bytes
+    else:
+        let pages = (bytes + 4095usize) & (0usize - 4096usize)
+        if kind == 5:
+            mapped += pages
+        else:
+            mapped -= pages
+    return 0
+
+// One row per slot, preserving cumulative traffic through generation changes:
+// state, stack, mailbox, peak, copies, bytes copied, stack released, mailbox peak.
+pub func actor_event(slot: Int, kind: Int, bytes: Int) -> Int:
+    let row = slot * STRIDE
+    let n = bytes as usize
+    if kind == 1:
+        if rows[row] == 0usize:
+            records += 1
+        if slot >= high:
+            high = slot + 1
+        rows[row] = LIVE as usize
+        rows[row + 1] = n
+        alive += 1
+    else if kind == 2:
+        rows[row + 2] += n
+        rows[row + 4] += 1usize
+        rows[row + 5] += n
+        if rows[row + 7] < rows[row + 2]:
+            rows[row + 7] = rows[row + 2]
+    else if kind == 3:
+        rows[row + 2] -= n
+    else if kind == 4:
+        if rows[row] == LIVE as usize:
+            alive -= 1
+        rows[row] = 2usize
+    else:
+        rows[row + 6] += rows[row + 1]
+        rows[row + 1] = 0usize
+    let current = rows[row + 1] + rows[row + 2]
+    if rows[row + 3] < current:
+        rows[row + 3] = current
+    return 0
+
+func submit() -> Bool
+uses io, mem:
+    var done = 0
+    unsafe:
+        while done < used:
+            let data = buffer.ptr as usize + done as usize
+            let n = core.heap_syscall(1, fd, data, used - done)
+            if n == -4i64:
+                continue
+            if n <= 0i64:
+                return false
+            done += n as Int
+    used = 0
+    return true
+
+func append(s: borrow String) -> Int:
+    var i = 0
+    while i < s.len:
+        buffer[used] = s[i]
+        used += 1
+        i += 1
+    return used
+
+func decimal(n: usize) -> Int:
+    if n >= 10usize:
+        decimal(n / 10usize)
+    buffer[used] = (48 + (n % 10usize) as Int) as u8
+    used += 1
+    return used
+
+func field(name: borrow String, n: usize) -> Int:
+    append(",\"")
+    append(name)
+    append("\":")
+    return decimal(n)
+
+func process() -> Int:
+    field("heap_current_bytes", active)
+    field("heap_peak_bytes", peak)
+    field("heap_total_alloc_bytes", requested)
+    field("heap_allocation_count", allocations)
+    field("bytes_requested", requested)
+    field("bytes_reserved", mapped)
+    field("actor_snapshot_record_count", records as usize)
+    field("actor_live_count", alive as usize)
+    append(",\"domain_bytes\":[{\"domain_id\":\"process\",\"kind\":\"process\"")
+    field("requested_bytes", requested)
+    field("reserved_bytes", mapped)
+    field("current_bytes", active)
+    field("peak_bytes", peak)
+    return append("}")
+
+func actor_row(slot: Int) -> Int:
+    let row = slot * STRIDE
+    var live = 0usize
+    let stack = rows[row + 1]
+    if rows[row] == LIVE as usize:
+        live = stack
+    append(",{\"kind\":\"actor\",\"domain_id\":\"domain:actor:")
+    decimal(slot as usize)
+    append("\"")
+    field("current_bytes", live + rows[row + 2])
+    field("peak_bytes", rows[row + 3])
+    field("mailbox_current_bytes", rows[row + 2])
+    field("mailbox_peak_bytes", rows[row + 7])
+    field("copy_count", rows[row + 4])
+    field("bytes_copied", rows[row + 5])
+    field("stack_live_bytes", live)
+    field("stack_reserved_bytes", stack)
+    field("stack_retained_bytes", stack - live)
+    field("stack_released_bytes", rows[row + 6])
+    return append("}")
+
+func encode(code: Int, program: borrow String) -> Bool
+uses io, mem:
+    append("{\"schema\":\"tetra.runtime.heap_telemetry.v1\",\"target\":\"linux-x64\"")
+    append(",\"method\":\"tetra_linux_x64_heap_telemetry_v1\",\"program\":")
+    append(program)
+    field("exit_status", (code & 255) as usize)
+    process()
+    var slot = 0
+    while slot < high:
+        if rows[slot * STRIDE] != 0usize:
+            if used > 7168 && !submit():
+                return false
+            actor_row(slot)
+        slot += 1
+    append("],\"notes\":[\"Heap charges include allocation descriptors.\",")
+    append("\"Reserved bytes count live heap mappings, not resident pages.\",")
+    append("\"Actor rows aggregate logical mailbox traffic by slot.\"]}\n")
+    return submit()
+
+pub func flush(code: Int, path: usize, program: borrow String) -> Int
+uses io, mem:
+    // openat(AT_FDCWD, path, WRONLY|CREAT|EXCL|NOFOLLOW|CLOEXEC, 0600)
+    fd = core.heap_syscall(257, -100, path, 655553, 384) as Int
+    if fd >= 0:
+        let written = encode(code, program)
+        let closed = core.heap_syscall(3, fd)
+        if written && closed == 0i64:
+            return code
+    let message = "runtime heap telemetry: cannot create or write sidecar\n"
+    unsafe:
+        core.heap_syscall(1, 2, message.ptr, message.len)
+    return 125

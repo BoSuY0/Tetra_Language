@@ -85,7 +85,21 @@ fi
 
 mkdir -p "$out_dir"
 
-version="$("./tetra" version 2>/dev/null || go run ./cli/cmd/tetra version)"
+if [[ -e ./tetra || -L ./tetra ]]; then
+  version="$(./tetra version)"
+else
+  # Some release checks run before installation. Build a private native CLI
+  # rather than changing the launchers or querying a different compiler.
+  mkdir -p .cache
+  work="$(mktemp -d "$repo_root/.cache/host-version-XXXXXXXX")"
+  cleanup_version() {
+    rm -f -- "$work/tetra"
+    rmdir -- "$work"
+  }
+  trap cleanup_version EXIT
+  bash scripts/dev/bootstrap.sh --self-host -o "$work/tetra"
+  version="$("$work/tetra" version)"
+fi
 git_head="$(git rev-parse HEAD)"
 request_json="$out_dir/target-host-evidence-request.json"
 request_readme="$out_dir/README.md"

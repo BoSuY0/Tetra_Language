@@ -1,0 +1,383 @@
+// Linux x64 memory runtime. The heap lock covers the process domain, the
+// owner directory and transitions of every published allocation. Physical
+// descriptor storage and logical ownership have different lifetimes.
+module runtime.heap
+
+const ROOT_BYTES: usize = 16384usize
+const PAGE: usize = 4096usize
+const ACTIVE: usize = 2usize
+const HANDLE: Int = 16
+const EPOCH: Int = 120
+const WORKER_COUNT: Int = 128
+const LIVE: Int = 136
+const LOGICAL: Int = 144
+const NONPROCESS: Int = 168
+const MAX_OWNERS: Int = 392
+const MAX_BYTES: Int = 400
+const COUNTERS: Int = 456
+const AUTHORITY: Int = 11968
+const DIRECTORY: Int = 12288
+const RECORD: Int = 12992
+const COUNT: Int = 30
+const CLASS_COUNT: Int = 46
+const STRIDE: Int = COUNT * 8
+
+var root: usize
+var phase: Int
+var lifecycle: usize
+var main_tls: usize
+var process_pair: [2]usize
+var attached: [1]usize
+
+func load(base: usize, offset: Int) -> usize
+uses mem:
+    unsafe:
+        return ((base + offset as usize) as *mut usize).read()
+
+func put(base: usize, offset: Int, n: usize) -> Int
+uses mem:
+    unsafe:
+        let field = (base + offset as usize) as *mut usize
+        field.write(n)
+    return offset
+
+func pair(a: Int, b: Int) -> usize:
+    return (b as usize << 32usize) | (a as u32 as usize)
+
+func fatal() -> Int
+uses io:
+    return fault(2010)
+
+// The standalone provider reserves writable regions independently. Guard
+// pages keep user mappings and private runtime metadata disjoint.
+pub func reserve_v1(n: usize) -> i64
+uses io:
+    return core.heap_syscall(9, 0, n, 0, 34, -1, 0)
+
+pub func commit_v1(base: usize, n: usize) -> i64
+uses io:
+    return core.heap_syscall(10, base, n, 3)
+
+pub func decommit_v1(base: usize, n: usize) -> i64
+uses io:
+    let first = core.heap_syscall(28, base, n, 4)
+    let second = core.heap_syscall(10, base, n, 0)
+    if first != 0i64:
+        return first
+    return second
+
+pub func release_v1(base: usize, n: usize) -> i64
+uses io:
+    return core.heap_syscall(11, base, n)
+
+func guarded(n: usize) -> usize
+uses io:
+    let mapping0 = reserve_v1(n + PAGE + PAGE)
+    if mapping0 <= 0i64:
+        return 0usize
+    let base = mapping0 as usize + PAGE
+    if commit_v1(base, n) != 0i64:
+        release_v1(base - PAGE, n + PAGE + PAGE)
+        return 0usize
+    return base
+
+func valid_process() -> Bool
+uses mem:
+    return phase == 3 && lifecycle != 0usize && load(lifecycle, 0) == 65539usize &&
+        root != 0usize && load(root, 0) == pair(2, 16384) &&
+        load(root, 8) as u32 == 2u32 && load(root, EPOCH) == 1usize &&
+        load(root, HANDLE) == pair(1, 1) && load(root, AUTHORITY) == pair(1, 1) &&
+        load(root, RECORD) == pair(2, 1) && load(root, RECORD + 8) == pair(1, 1) &&
+        load(root, RECORD + 16) == pair(2, 2) && load(root, RECORD + 24) == 1usize
+
+func admission() -> usize
+uses io, mem:
+    if phase == 0:
+        return 6usize
+    if phase >= 4:
+        return 7usize
+    if !valid_process() || !same_digest(root + 24usize, lifecycle + PROFILE + 48usize) ||
+       !same_digest(root + (RECORD + 32) as usize, root + 24usize):
+        fatal()
+    return 0usize
+
+func control_word(state: Int) -> usize:
+    if state == 0:
+        return 0usize
+    var writer = 0
+    if state == 1 || state >= 4 && state <= 6 || state == 9 || state == 10:
+        writer = 1
+    if state == 2 || state == 7 || state == 8:
+        writer = 2
+    if state == 11:
+        writer = 3
+    return (65536 + writer * 256 + state) as usize
+
+func transition(before: Int, after: Int) -> Int
+uses io, mem:
+    if phase != before || lifecycle == 0usize:
+        return fatal()
+    let expected = control_word(before)
+    let desired = control_word(after)
+    let actual = core.heap_cas(lifecycle, expected as i64, desired as i64)
+    if actual as usize != expected:
+        return fatal()
+    phase = after
+    return after
+
+func directory() -> Int
+uses mem:
+    put(root, DIRECTORY, pair(2, 704))
+    put(root, DIRECTORY + 16, pair(6, 96))
+    var i = 0
+    while i < 6:
+        put(root, DIRECTORY + 128 + i * 96, pair(0, 1))
+        i += 1
+    put(root, DIRECTORY + 8, pair(1, 1))
+    put(root, RECORD + 8, pair(1, 1))
+    put(root, RECORD + 16, pair(2, 2))
+    put(root, RECORD + 24, 1usize)
+    put(root, RECORD, pair(2, 1))
+    return put(root, AUTHORITY, pair(1, 1))
+
+func abort_init(status: usize) -> usize
+uses io, mem:
+    if authority_pages != 0usize && !unmap_guarded(authority_pages, AUTH_BYTES):
+        fatal()
+    if root != 0usize && !unmap_guarded(root, ROOT_BYTES):
+        fatal()
+    root = 0usize
+    authority_pages = 0usize
+    transition(2, 1)
+    put(lifecycle, 240, status)
+    transition(1, 13)
+    return status
+
+// Zero-filled mappings start with no live authority. Publish the process
+// binding only after the directory and its generation are complete.
+func initialize() -> usize
+uses io, mem:
+    let tid = core.heap_syscall(186)
+    if tid <= 0i64 || tid != core.heap_syscall(39):
+        return 1usize
+    lifecycle = guarded(CONTROL_BYTES)
+    if lifecycle == 0usize:
+        phase = 13
+        return 4usize
+    transition(0, 1)
+    put(lifecycle, 8, lifecycle + 256usize)
+    put(lifecycle, 16, 192usize)
+    put(lifecycle, 24, pair(1, tid as Int))
+    put(lifecycle, 40, 1usize)
+    put(lifecycle, 200, pair(0, 64))
+    put(lifecycle, 216, pair(0, 64))
+    transition(1, 2)
+    root = guarded(ROOT_BYTES)
+    if root == 0usize:
+        return abort_init(4usize)
+    authority_pages = guarded(AUTH_BYTES)
+    if authority_pages == 0usize:
+        return abort_init(4usize)
+    put(root, 0, pair(2, 16384))
+    put(root, 8, 1usize)
+    put(root, HANDLE, pair(1, 1))
+    put(root, EPOCH, 1usize)
+    put(root, 288, 17825792usize)
+    put(root, MAX_OWNERS, 16842752usize)
+    put(root, MAX_BYTES, pair(0, 1))
+    put(root, AUTH_ARENA, authority_pages)
+    put(root, 11744, AUTH_BYTES)
+    put(root, 11752, 65536usize)
+    put(root, 11760, 1usize)
+    put(root, 11952, 1usize)
+    put(root, 12008, 8392704usize)
+    put(root, 12016, lifecycle)
+    put(root, 12024, pair(256, 192))
+    put(root, 12200, tid as usize)
+    put(root, 13088, pair(0, 1))
+    put(root, 13096, 4096usize)
+    if !bind_profile():
+        return abort_init(4usize)
+    directory()
+    put(root, 8, pair(2, 40))
+    transition(2, 3)
+    return 0usize
+
+pub func init_v2(output: usize) -> usize
+uses io, mem:
+    if phase == 1 || phase == 2:
+        fatal()
+    if output == 0usize || output & 7usize != 0usize:
+        return 1usize
+    put(output, 0, 0usize)
+    put(output, 8, 0usize)
+    if phase == 0:
+        let created = initialize()
+        if created != 0usize:
+            return created
+    let status = admission()
+    if status != 0usize:
+        return status
+    if !bound_contract() || load(root, 12200) != core.heap_syscall(186) as usize:
+        fatal()
+    put(output, 0, load(root, HANDLE))
+    put(output, 8, load(root, AUTHORITY))
+    return 0usize
+
+pub func start_process() -> Int
+uses io, mem:
+    unsafe:
+        if init_v2(process_pair.ptr as usize) != 0usize:
+            return 0
+        let output = attached.ptr as usize
+        if worker_attach_v2(1usize, process_pair[0], 0usize, 0usize, 1usize, output) != 0usize:
+            return 0
+    main_tls = attached[0]
+    return resume_host()
+
+// Each doubling after 16 has four evenly spaced sizes. Class 45 holds
+// direct mappings. The wire counters are indexed from one.
+func size_class(n: usize) -> Int:
+    if n > 32768usize:
+        return 45
+    if n <= 16usize:
+        return 0
+    var base = 16usize
+    var first = 0
+    while n > base + base:
+        base += base
+        first += 4
+    return first + 1 + ((n - base - 1usize) / (base >> 2usize)) as Int
+
+func add(base: usize, offset: Int, n: usize) -> usize
+uses mem:
+    let next = load(base, offset) + n
+    put(base, offset, next)
+    return next
+
+func counter(base: usize, id: Int, n: usize) -> usize
+uses mem:
+    return add(base, (id - 1) * 8, n)
+
+func record_event(base: usize, op: Int, n: usize, usable: usize) -> Int
+uses mem:
+    if op == 0:
+        counter(base, 1, n)
+        counter(base, 2, usable)
+        let live = counter(base, 3, usable)
+        if live > load(base, 24):
+            put(base, 24, live)
+        counter(base, 5, 1usize)
+        counter(base, 6, 1usize)
+    else if op == 1:
+        counter(base, 19, 1usize)
+    else if op == 3:
+        counter(base, 9, 1usize)
+        counter(base, 11, 1usize)
+        counter(base, 22, 1usize)
+        counter(base, 20, 1usize)
+    else:
+        if op == 4:
+            counter(base, 10, 1usize)
+            counter(base, 11, ~0usize)
+            counter(base, 22, ~0usize)
+        else:
+            counter(base, 20, 1usize)
+            counter(base, 8, 1usize)
+        counter(base, 7, 1usize)
+        counter(base, 5, 0usize - 1usize)
+        counter(base, 1, 0usize - n)
+        counter(base, 2, 0usize - usable)
+        counter(base, 3, 0usize - usable)
+    return 1
+
+// A drop starts after the exact address, size, loan state and last share
+// have been checked. Completion follows successful recycling or munmap.
+pub func owner_event(op: Int, bytes: usize) -> Int
+uses io, mem:
+    // Imported blocks retain the exporting allocator's class padding.
+    if op >= 5:
+        return account(main_tls, op - 4, bytes, usable_bytes(bytes))
+    return account(main_tls, op, bytes, bytes)
+
+func account(worker: usize, op: Int, bytes: usize, usable: usize) -> Int
+uses io, mem:
+    if op == 0:
+        add(root, LIVE, 1usize)
+        add(root, LOGICAL, bytes)
+    else:
+        if load(root, LIVE) == 0usize || load(root, LOGICAL) < bytes:
+            return fatal()
+        if op == 2 || op == 4:
+            add(root, LIVE, 0usize - 1usize)
+            add(root, LOGICAL, 0usize - bytes)
+        if op == 3:
+            add(root, 152, 1usize)
+            add(root, 160, bytes)
+        if op == 4:
+            if load(root, 152) == 0usize || load(root, 160) < bytes:
+                return fault(2008)
+            add(root, 152, ~0usize)
+            add(root, 160, 0usize - bytes)
+    let base = root + COUNTERS as usize
+    record_event(base, op, bytes, usable)
+    if worker != 0usize:
+        record_event(worker + TLS_COUNTERS as usize, op, bytes, usable)
+    let bucket0 = base + ((size_class(bytes) + 1) * STRIDE) as usize
+    return record_event(bucket0, op, bytes, usable)
+
+pub func acquire(total: usize) -> usize
+uses io, mem:
+    return claim(total, 0usize)
+
+pub func region_acquire(total: usize) -> usize
+uses io, mem:
+    if region_ticket == ~0usize:
+        return 0usize
+    return claim(total, LINKS)
+
+func claim(total: usize, padding: usize) -> usize
+uses io, mem:
+    if total < 16usize || !valid_process():
+        return 0usize
+    let bytes = total - 16usize
+    if bytes != 0usize && (load(root, LIVE) >= load(root, MAX_OWNERS) ||
+       bytes > load(root, MAX_BYTES) - load(root, LOGICAL)):
+        return 0usize
+    let descriptor = reserve_payload(total, padding)
+    if descriptor != 0usize:
+        let at = descriptor - HEADER
+        if padding != 0usize:
+            put(at, 16, load(at, 16) | (claim_mask() >> 1usize))
+            link_member(at)
+        if bytes != 0usize:
+            put(at, 16, load(at, 16) | claim_mask())
+            owner_event(0, bytes)
+    return descriptor
+
+pub func stop_process() -> Int
+uses io, mem:
+    if !valid_process() || load(root, NONPROCESS) != 0usize:
+        return 0
+    if byte_head != 0usize && byte_leave(0usize) == 0:
+        return fatal()
+    if trim_v1() != 0i64 || load(root, 152) != 0usize || load(root, 160) != 0usize:
+        return fault(2011)
+    if region_leave(0usize) == 0:
+        return fault(2011)
+    if load(root, LIVE) != 0usize || load(root, LOGICAL) != 0usize:
+        return fault(2011)
+    let data = root + COUNTERS as usize
+    if load(root, LIVE) != load(data, 32) || load(root, LOGICAL) != load(data, 0) ||
+       load(data, 8) != load(data, 16) || load(data, 16) != 0usize ||
+       load(data, 144) != load(data, 152) || load(data, 152) != load(data, 48):
+        return 0
+    if worker_detach_v2(main_tls, 1usize) != 0usize || load(root, WORKER_COUNT) != 0usize:
+        return 0
+    main_tls = 0usize
+    transition(3, 4)
+    let n = freeze_plan()
+    freeze_evidence(n)
+    if shutdown_v2() != 0usize:
+        return fault(2013)
+    return seal_control()

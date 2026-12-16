@@ -1,0 +1,122 @@
+// JSON-RPC over LSP Content-Length frames. All offsets refer to validated input.
+module driver.rpc
+
+import driver.document as data
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+
+pub const MAX_BODY: Int = 1048576
+
+func receive(input: inout wire.Buffer, at: Int, bytes: Int) -> Int
+uses io:
+    let dest = wire.write_ptr(input, at, bytes)
+    var n = linux.read(0i64, dest, bytes as usize)
+    while n == -4i64:
+        n = linux.read(0i64, dest, bytes as usize)
+    return n as Int
+
+func header(input: borrow wire.Buffer, at: Int, end: Int) -> Int:
+    let key = "content-length:"
+    var i = at
+    while i < end && i - at < key.len:
+        var c = wire.byte_at(input, i)
+        if c >= 65 && c <= 90:
+            c += 32
+        if c != key[i - at] as Int:
+            return 0
+        i += 1
+    if i - at != key.len:
+        return 0
+    while i < end && (wire.byte_at(input, i) == 32 || wire.byte_at(input, i) == 9):
+        i += 1
+    var n: Int = 0
+    while i < end:
+        let d = wire.byte_at(input, i) - 48
+        if d < 0 || d > 9 || n > (MAX_BODY - d) / 10:
+            return -1
+        n = n * 10 + d
+        i += 1
+    if n == 0:
+        return -1
+    return n
+
+pub func read(input: inout wire.Buffer) -> Int
+uses io:
+    var offset: Int = 0
+    var line: Int = 0
+    var length: Int = 0
+    while true:
+        if offset == 4096:
+            return -1
+        let count = receive(input, offset, 1)
+        if count == 0 && offset == 0:
+            return 0
+        if count != 1:
+            return -1
+        offset += 1
+        if wire.byte_at(input, offset - 1) != 10:
+            continue
+        if offset - line < 2 || wire.byte_at(input, offset - 2) != 13:
+            return -1
+        if offset - line == 2:
+            break
+        let size = header(input, line, offset - 2)
+        if size < 0 || size > 0 && length != 0:
+            return -1
+        if size > 0:
+            length = size
+        line = offset
+    if length == 0:
+        return -1
+    offset = 0
+    while offset < length:
+        let n = receive(input, offset, length - offset)
+        if n <= 0:
+            return -1
+        offset += n
+    return length
+
+pub func begin() -> Int:
+    bin.rewind(32)
+    return bin.raw("{\"jsonrpc\":\"2.0\",")
+
+func reply(req: borrow data.Document, id: Int) -> Int:
+    begin()
+    bin.raw("\"id\":")
+    return data.raw(req, id)
+
+pub func result(req: borrow data.Document, id: Int) -> Int:
+    reply(req, id)
+    return bin.raw(",\"result\":")
+
+pub func send() -> Int
+uses io:
+    bin.byte0(125)
+    let prefix = "Content-Length: "
+    var n = bin.pos() - 32
+    var i: Int = 28
+    bin.put(28, 13)
+    bin.put(29, 10)
+    bin.put(30, 13)
+    bin.put(31, 10)
+    while n > 0:
+        i -= 1
+        bin.put(i, 48 + n % 10)
+        n = n / 10
+    i -= prefix.len
+    var j: Int = 0
+    while j < prefix.len:
+        bin.put(i + j, prefix[j] as Int)
+        j += 1
+    return bin.send_from(1, i)
+
+pub func error(req: borrow data.Document, id: Int, code: Int, msg: borrow String) -> Int
+uses io:
+    reply(req, id)
+    bin.raw(",\"error\":{\"code\":")
+    bin.number(code)
+    bin.raw(",\"message\":\"")
+    bin.raw(msg)
+    bin.raw("\"}")
+    return send()

@@ -1,0 +1,138 @@
+// Shared x64 ABI encodings for an unaligned native stack and C call frames.
+module codegen.abi
+
+import link.image as bin
+import link.fixups as links
+import runtime.host as host
+import frontend.faults as faults
+import sema.symbols as sym
+
+var thunks: [65536]Int
+var initializer: Int
+
+pub func guard(cc: Int, fail: Int) -> Int:
+    bin.pair(0xf, cc)
+    return links.relative(fail)
+
+pub func branch(cc: Int) -> Int:
+    bin.pair(0xf, cc)
+    return bin.word(0)
+
+pub func bind(at: Int) -> Int:
+    return bin.patch(at, bin.pos() - at - 4)
+
+pub func thunk(id: Int) -> Int:
+    return thunks[id]
+
+pub func begin_thunk(id: Int) -> Int:
+    thunks[id] = bin.pos()
+    return thunks[id]
+
+pub func bind_initializer(at: Int) -> Int:
+    initializer = at
+    return initializer
+
+// Both C bridges have already spilled incoming registers here. The private
+// calling convention does not preserve rbx, which anchors the spill area.
+pub func initialize() -> Int:
+    if initializer != 0:
+        bin.pair(0x53, 0xe8)
+        links.relative(initializer)
+        bin.byte0(0x5b)
+    return initializer
+
+pub func normalize(ty: Int) -> Int:
+    if ty == sym.I8:
+        bin.triple(0x48, 0xf, 0xbe)
+        bin.byte0(0xc0)
+    if ty == sym.CHAR:
+        // Replace surrogate code points and values outside the Unicode range.
+        bin.byte0(0xb9)
+        bin.word(65533)
+        bin.triple(0x48, 0x8d, 0x90)
+        bin.word(-55296)
+        bin.triple(0x48, 0x81, 0xfa)
+        bin.word(2048)
+        bin.triple(0x48, 0xf, 0x42)
+        bin.byte0(0xc1)
+        bin.pair(0x48, 0x3d)
+        bin.word(1114111)
+        bin.triple(0x48, 0xf, 0x47)
+        bin.byte0(0xc1)
+    if ty == 1:
+        bin.triple(0x48, 0x63, 0xc0)
+    if ty == 4 || ty == 2:
+        bin.triple(0xf, 0xb6, 0xc0)
+    if ty == 6:
+        bin.pair(0x89, 0xc0)
+    if ty == 7:
+        bin.triple(0xf, 0xb7, 0xc0)
+    if ty == 15:
+        bin.triple(0x48, 0xf, 0xbf)
+        bin.byte0(0xc0)
+    return bin.pos()
+
+pub func address(op: Int, reg: Int, base: Int, offset: Int) -> Int:
+    bin.pair(op, 128 + (reg & 7) * 8 + base)
+    if base == 4:
+        bin.byte0(0x24)
+    return bin.word(offset)
+
+pub func mem(op: Int, reg: Int, base: Int, offset: Int) -> Int:
+    bin.byte0(0x48 + (reg >> 3) * 4)
+    return address(op, reg, base, offset)
+
+pub func clear(at: Int, bytes: Int) -> Int:
+    mem(0x8d, 7, 4, at)
+    bin.byte0(0xb9)
+    bin.word(bytes)
+    bin.pair(0x31, 0xc0)
+    return bin.pair(0xf3, 0xaa)
+
+pub func reserve(bytes: Int) -> Int:
+    // Grow Windows stacks a page at a time. A large Linux frame must also
+    // touch each page so it cannot jump over an actor or thread guard.
+    var left = bytes
+    if host.windows() || faults.guarded():
+        while left >= 4096:
+            bin.triple(0x48, 0x81, 0xec)
+            bin.word(4096)
+            bin.triple(0x84, 4, 0x24)
+            left -= 4096
+    if left == 0:
+        return bin.pos()
+    if left > 0 && left <= 127:
+        bin.triple(0x48, 0x83, 0xec)
+        return bin.byte0(left)
+    bin.triple(0x48, 0x81, 0xec)
+    return bin.word(left)
+
+// Preserve rbx and r12-r15 across a call between the Tetra evaluation
+// stack and the Linux x64 object ABI. The callee retains rbp separately.
+pub func preserve() -> Int:
+    bin.byte0(0x53)
+    var reg = 4
+    while reg < 8:
+        bin.pair(0x41, 0x50 + reg)
+        reg += 1
+    return bin.pos()
+
+pub func restore() -> Int:
+    var reg = 8
+    while reg > 4:
+        reg -= 1
+        bin.pair(0x41, 0x58 + reg)
+    return bin.byte0(0x5b)
+
+pub func enter(scratch: Int) -> Int:
+    bin.byte0(0x53)
+    bin.triple(0x48, 0x89, 0xe3)
+    bin.triple(0x48, 0x83, 0xe4)
+    bin.byte0(0xf0)
+    return reserve(scratch)
+
+pub func leave(count: Int) -> Int:
+    bin.triple(0x48, 0x89, 0xdc)
+    bin.byte0(0x5b)
+    bin.triple(0x48, 0x81, 0xc4)
+    return bin.word(count * 8)

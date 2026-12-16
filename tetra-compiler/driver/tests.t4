@@ -1,0 +1,74 @@
+// A file is compiled once, in a private worker. Every test starts from
+// a new process image, even with --jobs=1 and after a previous failure.
+module driver.tests
+
+import driver.case_host as workers
+import driver.results as results
+import driver.sources as sources
+import driver.target_matrix as matrix
+import frontend.parts as parts
+import lib.core.wire as wire
+import runtime.cases as cases
+import runtime.files as files
+import runtime.host as host
+import runtime.process as process
+
+func contains(name: wire.View, keyword: borrow String) -> Bool
+uses io:
+    let fd = files.source(name)
+    if fd < 0 || files.kind(fd) != 8:
+        host.fail("cannot read test file")
+    let length = host.read_document(fd)
+    var i: Int = 0
+    while i + keyword.len < length:
+        while i < length && (host.byte_at(i) == 32 || host.byte_at(i) == 9):
+            i += 1
+        var n: Int = 0
+        while n < keyword.len && i < length && host.byte_at(i) == keyword[n] as Int:
+            i += 1
+            n += 1
+        if n == keyword.len && (host.byte_at(i) == 32 || host.byte_at(i) == 9):
+            return true
+        while i < length && host.byte_at(i) != 10:
+            i += 1
+        i += 1
+    return false
+
+pub func prepare() -> Int
+uses io:
+    cases.parse()
+    let status = matrix.run()
+    if status >= 0:
+        return status
+    sources.testing()
+    if host.test_paths() == 0:
+        sources.add(wire.text_view("."))
+    var i: Int = 0
+    while i < host.test_paths():
+        sources.add(host.test_input(i))
+        i += 1
+    let count = sources.finish()
+    results.start()
+    var keyword = "test"
+    if cases.benchmark():
+        keyword = "bench"
+    i = 0
+    while i < count:
+        let name = sources.path(i)
+        if contains(name, keyword):
+            let worker = process.fork()
+            if worker == 0:
+                host.reset_document()
+                parts.test_input(name)
+                results.select_file(i)
+                if !host.wasm():
+                    host.image(process.memory())
+                return -1
+            if process.wait(worker, true) != 0:
+                return 1
+        i += 1
+    return results.finish()
+
+pub func execute() -> Int
+uses io:
+    return workers.execute()

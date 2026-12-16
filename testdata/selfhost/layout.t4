@@ -1,0 +1,47 @@
+module layout
+
+import lib.core.wire as wire
+
+struct Natural:
+    start: u8
+    number: u64
+    value: i32
+    end: u8
+
+repr(C) struct Native:
+    start: u8
+    number: u64
+    value: i32
+    end: u8
+
+repr(C, packed) struct Packed:
+    first: u8
+    delta: i16
+    last: i32
+
+func main() -> Int
+uses io:
+    if sizeof(Natural) as Int != 16 || alignof(Natural) as Int != 8:
+        return 1
+    if offsetof(Natural, start) as Int != 12 || offsetof(Natural, end) as Int != 13:
+        return 2
+    if sizeof(Native) as Int != 24 || offsetof(Native, number) as Int != 8:
+        return 3
+    if sizeof(Packed) as Int != 7 || alignof(Packed) as Int != 1:
+        return 4
+    var bytes = wire.allocate(32)
+    if bytes.status != 0:
+        return 5
+    defer:
+        wire.close(bytes)
+    unsafe:
+        let p = wire.write_ptr(bytes, 0, 32) as *mut Packed
+        p.write(Packed(first: 44u8, delta: -2i16, last: -16))
+        let copy = p.read()
+        p.write(Packed(first: 0u8, delta: 1i16, last: 2))
+        if copy.first != 44u8 || copy.delta != -2i16 || copy.last != -16:
+            return 6
+        if wire.byte_at(bytes, 1) != 1 || wire.byte_at(bytes, 3) != 2:
+            return 7
+    print("storage layout passed\n")
+    return 0

@@ -1,0 +1,43 @@
+// Shared x86 lowering of copy_into. The caller checks destination capacity
+// and saves the element count before entering with SI, DI and CX.
+module codegen.copy_bytes
+
+import link.image as bin
+
+func prefix(wide: Bool) -> Int:
+    if wide:
+        return bin.byte0(0x48)
+    return 0
+
+pub func move_bytes(width: Int, wide: Bool) -> Int:
+    prefix(wide)
+    bin.pair(0x8b, 0x3f)
+    if width == 0:
+        return bin.pair(0xf3, 0xa4)
+    prefix(wide)
+    bin.pair(0x8b, 0x36)
+    if width > 1:
+        prefix(wide)
+        bin.triple(0x6b, 0xc9, width)
+    // Unsigned DI - SI >= size includes DI < SI and zero-length copies.
+    prefix(wide)
+    bin.pair(0x89, 0xfa)
+    prefix(wide)
+    bin.pair(0x29, 0xf2)
+    prefix(wide)
+    bin.pair(0x39, 0xca)
+    if wide:
+        bin.pair(0x73, 16)
+    else:
+        bin.pair(0x73, 14)
+    // Overlap to the right: copy backwards. Restore the direction flag
+    // before leaving this instruction sequence on every architecture.
+    prefix(wide)
+    bin.triple(0x8d, 0x74, 0x0e)
+    bin.byte0(0xff)
+    prefix(wide)
+    bin.triple(0x8d, 0x7c, 0x0f)
+    bin.byte0(0xff)
+    bin.triple(0xfd, 0xf3, 0xa4)
+    bin.triple(0xfc, 0xeb, 2)
+    return bin.pair(0xf3, 0xa4)

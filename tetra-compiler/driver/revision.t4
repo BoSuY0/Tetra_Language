@@ -1,0 +1,145 @@
+// Verify object identities, revision signatures, and the associated Todex signer
+// before reading history metadata. Execution also requires the TSIR verifier.
+module driver.revision
+
+import driver.document as data
+import driver.pack as pack
+import lib.core.base64 as base64
+import lib.core.crypto.ed25519 as ed
+import lib.core.json.codec as json
+import lib.core.wire as wire
+import link.image as bin
+import link.todex as todex
+import runtime.history as store
+import runtime.host as host
+
+func list(doc: borrow data.Document, at: Int, parents: Bool) -> Bool:
+    let items = data.token(doc, at)
+    if items.kind == json.NULL:
+        return true
+    if items.kind != json.ARRAY || parents && items.next > at + 3:
+        return false
+    var i = at + 1
+    while i < items.next:
+        let name = data.string(doc, i)
+        if name.len <= 0 || parents && !store.object_id(name):
+            return false
+        i += 1
+    return true
+
+func entries(doc: borrow data.Document, at: Int, effects: Bool) -> Bool:
+    let table = data.token(doc, at)
+    if table.kind != json.OBJECT:
+        return false
+    var i = at + 1
+    var previous: Int = 0
+    while i < table.next:
+        let key = data.string(doc, i)
+        if key.len == 0 || previous > 0 && data.compare(data.string(doc, previous), key) >= 0:
+            return false
+        var k: Int = 0
+        while k < key.len:
+            let c = wire.view_byte(key, k)
+            if c == 92 || c < 32 || c >= 127:
+                return false
+            k += 1
+        previous = i
+        let item = data.token(doc, i + 1)
+        if effects:
+            if !list(doc, i + 1, false):
+                return false
+        else if item.kind != json.STRING:
+            return false
+        i = item.next
+    return true
+
+func contract(doc: borrow data.Document, at: Int) -> Bool:
+    let object = data.token(doc, at)
+    let id = data.field(doc, at, "ID")
+    let api = data.field(doc, at, "API")
+    let allow = data.field(doc, at, "Allow")
+    let effects = data.field(doc, at, "Effects")
+    let methods = data.token(doc, api)
+    let grants = data.token(doc, allow)
+    let last = data.token(doc, effects)
+    if object.kind != json.OBJECT || id != at + 2 || api != id + 2:
+        return false
+    if allow != methods.next + 1 || effects != grants.next + 1 || last.next != object.next:
+        return false
+    let text = data.string(doc, id)
+    return text.len > 0 &&
+        entries(doc, api, false) &&
+        list(doc, allow, false) &&
+        entries(doc, effects, true)
+
+func shape(doc: borrow data.Document) -> Bool:
+    let root = data.token(doc, 0)
+    if root.kind != json.OBJECT || root.start != 0 || root.end != doc.size:
+        return false
+    let parents = data.field(doc, 0, "Parents")
+    if parents != 2 || !list(doc, parents, true):
+        return false
+    let links = data.token(doc, parents)
+    let msg = data.field(doc, 0, "Message")
+    let message = data.token(doc, msg)
+    if msg != links.next + 1 || message.kind != json.STRING:
+        return false
+    let image = data.field(doc, 0, "Todex")
+    let api = data.field(doc, 0, "Interface")
+    let schema = data.field(doc, 0, "Contract")
+    if image != msg + 2 || api != image + 2 || schema != api + 2 || !contract(doc, schema):
+        return false
+    let envelope = data.token(doc, schema)
+    let author = data.field(doc, 0, "Author")
+    let signature = data.field(doc, 0, "Signature")
+    let sig = data.token(doc, signature)
+    return author == envelope.next + 1 &&
+        signature == author + 2 &&
+        signature + 1 == root.next &&
+        sig.end == root.end - 1
+
+func signed(doc: borrow data.Document, bytes: inout wire.Buffer) -> Bool
+uses io:
+    let author = data.string(doc, data.field(doc, 0, "Author"))
+    let index = data.field(doc, 0, "Signature")
+    let signature = data.string(doc, index)
+    let public = wire.write_ptr(bytes, 0, 32)
+    let proof = wire.write_ptr(bytes, 32, 64)
+    if author.len != 44 || base64.decode(author.data, author.len, public, 32) != 32:
+        return false
+    if signature.len != 88 || base64.decode(signature.data, signature.len, proof, 64) != 64:
+        return false
+    let sig = data.token(doc, index)
+    bin.rewind(0)
+    bin.raw("tetra.eco.commit.v1\x00")
+    bin.append(wire.view(doc.body, 0, sig.start))
+    bin.raw("null}")
+    var work = ed.workspace()
+    defer:
+        ed.close(work)
+    let key = wire.view(bytes, 0, 32)
+    let value = wire.view(bytes, 32, 64)
+    return work.status == 0 && ed.verify(key, bin.view(), value, work)
+
+pub func verify(
+    doc: borrow data.Document,
+    source: borrow data.Document,
+    scratch: inout wire.Buffer
+) -> Int
+uses io:
+    var signer = wire.allocate(96)
+    defer:
+        wire.close(signer)
+    if signer.status != 0 || !shape(doc) || !signed(doc, signer):
+        return host.fail("invalid signed revision")
+    let api = data.string(doc, data.field(doc, 0, "Interface"))
+    let bundle = data.string(doc, data.field(doc, 0, "Todex"))
+    if host.syncing() && !store.matches(host.signer(), wire.view(signer, 0, 32)):
+        return host.fail("untrusted history signer")
+    pack.object(source, api, scratch)
+    let n = pack.object(source, bundle, scratch)
+    if !todex.authentic(wire.view(scratch, 0, n)):
+        return host.fail("invalid history Todex signature")
+    if data.compare(wire.view(signer, 0, 32), wire.view(scratch, 9, 32)) != 0:
+        return host.fail("Todex signer mismatch")
+    return 0

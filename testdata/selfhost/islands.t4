@@ -1,0 +1,16 @@
+module islands
+
+func main() -> Int
+uses alloc, islands, mem:
+    var sum: Int = 0
+    island(64) as outer:
+        var bytes: []u8 = core.island_make_u8(outer, 8)
+        bytes[4] = 20u8
+        island(32) as inner:
+            var middle: []u8 = core.island_make_u8(inner, 8)
+            middle[2] = 11u8
+            sum = bytes[4] as Int + middle[2] as Int
+        var rest: []u8 = core.island_make_u8(outer, 8)
+        rest[7] = 11u8
+        sum += rest[7] as Int
+    return sum - 42

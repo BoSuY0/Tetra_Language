@@ -1,0 +1,9 @@
+module invalid_borrow
+
+func update(x: inout Int, y: inout Int) -> Int:
+    x += 1
+    return y
+
+func main() -> Int:
+    var n: Int = 0
+    return update(n, n)

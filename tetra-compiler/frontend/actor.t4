@@ -1,0 +1,437 @@
+module frontend.actor
+
+import frontend.constants as constants
+import frontend.actor_state as state
+import frontend.lexer as lex
+import ir.code as ir
+import ir.outcome as outcome
+import runtime.host as host
+import sema.symbols as sym
+import sema.threads as threads
+import sema.turns as turns
+import sema.variants as variants
+
+var fields: [8192]Int
+var types: [8192]Int
+var initial: [8192]Int
+var writable: [8192]u8
+var bases: [8192]Int
+var limits: [8192]Int
+var methods: [8192]Int
+var field_count: Int
+var method_count: Int
+var external_turn: Int
+var startup: Int
+pub const GROUPED: Int = 8388608
+
+pub func state_used() -> Bool:
+    return method_count != 0
+
+pub func state_start() -> Int:
+    state.begin()
+    return field_count
+
+pub func state_field(first: Int, name: Int, ty: Int, unit: Int, mutable: Bool) -> Int
+uses io:
+    if field_count == 8192 || first + 512 == field_count:
+        return lex.error(name, "actor state limit")
+    var i = first
+    while i < field_count:
+        if lex.name(fields[i]) == lex.name(name):
+            return lex.error(name, "duplicate actor state field")
+        i += 1
+    fields[i] = name
+    initial[i] = state.read(unit, name, ty)
+    types[i] = ty
+    if mutable:
+        writable[i] = 1u8
+    field_count += 1
+    return i
+
+pub func state_method(first: Int, id: Int) -> Int
+uses io:
+    if first == field_count:
+        return id
+    if method_count == 8192:
+        return lex.error(sym.token(id), "actor method limit")
+    methods[method_count] = id
+    bases[method_count] = first
+    limits[method_count] = field_count
+    method_count += 1
+    return id
+
+// Each spawn starts a distinct invocation on its own stack. Locals remain
+// alive across parking, receives and cooperative context switches.
+pub func initialize(id: Int) -> Int
+uses io:
+    var m: Int = 0
+    while m < method_count:
+        if methods[m] == id:
+            var i = bases[m]
+            while i < limits[m]:
+                if sym.local_name(fields[i]):
+                    return lex.error(fields[i], "parameter shadows actor state")
+                let slot = sym.slot(fields[i], types[i], writable[i] != 0, 0)
+                state.emit(initial[i], types[i])
+                ir.emit(ir.SAVE, sym.value(slot), 0)
+                i += 1
+            break
+        m += 1
+    return id
+
+pub func handle(ty: Int) -> Bool:
+    return ty == sym.ACTOR || ty == 327618 || ty == 327626
+
+// A scalar ticket includes a generation to invalidate stale joins. Expose
+// just the legacy slot and error fields, keeping that generation private.
+pub func ticket_field(t: Int) -> Int
+uses io:
+    let value = lex.eq(t, "value")
+    if !value && !lex.eq(t, "error"):
+        return lex.error(t, "unknown task field")
+    let saved = sym.reserve(8)
+    ir.emit(ir.CAST, 6, 0)
+    ir.emit(ir.SAVE, saved, 0)
+    ir.emit(ir.LOCAL, saved, 0)
+    ir.emit(ir.WIDE, -2, 0)
+    ir.emit(ir.BINARY, lex.span(host.append(">="), 2, 0), 6)
+    if value:
+        let ok = ir.emit(ir.FALSE, 0, 0)
+        ir.emit(ir.IMM, 0, 1)
+        let done = ir.emit(ir.JUMP, 0, 0)
+        ir.patch(ok, ir.pc())
+        ir.emit(ir.LOCAL, saved, 0)
+        ir.emit(ir.IMM, 16, 1)
+        ir.emit(ir.BINARY, lex.span(host.append(">>"), 2, 0), 6)
+        ir.patch(done, ir.pc())
+    return 1
+
+pub func timer(t: Int) -> Bool:
+    return lex.eq(t, "sleep_ms") || lex.eq(t, "sleep_until") || lex.eq(t, "timer_ready")
+
+pub func effects(t: Int) -> Int:
+    if timer(t):
+        return 64
+    // Polling only reads the mailbox. Waiting on system events or a deadline
+    // also enters the scheduler, even if the caller supplied a literal deadline.
+    if lex.eq(t, "recv_until") || lex.eq(t, "recv_msg_until") ||
+       lex.eq(t, "actor_recv_system") || lex.eq(t, "actor_recv_system_until") ||
+       lex.eq(t, "actor_node_connect") || lex.eq(t, "actor_export") ||
+       lex.eq(t, "actor_node_status") || lex.eq(t, "spawn_remote"):
+        return 96
+    return 32
+
+pub func task(t: Int) -> Bool:
+    if lex.eq(t, "task_group_current") || lex.eq(t, "task_is_canceled"):
+        return true
+    if lex.eq(t, "task_group_open") || lex.eq(t, "task_group_cancel"):
+        return true
+    if lex.eq(t, "task_group_status") || lex.eq(t, "task_group_close"):
+        return true
+    if lex.eq(t, "task_join_result_i32") || lex.eq(t, "task_join_until_i32"):
+        return true
+    if lex.eq(t, "task_poll_i32") || lex.eq(t, "select2_i32"):
+        return true
+    return lex.eq(t, "task_checkpoint") || lex.eq(t, "task_spawn_group_i32")
+
+pub func builtin(t: Int) -> Bool:
+    if lex.eq(t, "fiber_entry") ||
+       lex.eq(t, "fiber_wait") ||
+       lex.eq(t, "fiber_worker") ||
+       lex.eq(t, "fiber_release") ||
+       lex.eq(t, "fiber_swap") ||
+       lex.eq(t, "fiber_syscall") ||
+       lex.eq(t, "fiber_switch") ||
+       lex.eq(t, "fiber_invoke") ||
+       lex.eq(t, "fiber_logical_clock"):
+        return true
+    if lex.eq(t, "sender") || lex.eq(t, "self") || timer(t) || lex.eq(t, "recv_msg"):
+        return true
+    if lex.eq(t, "spawn") || lex.eq(t, "spawn_remote") || lex.eq(t, "send_typed"):
+        return true
+    if lex.eq(t, "send") || lex.eq(t, "send_msg") || lex.eq(t, "recv") || lex.eq(t, "recv_typed"):
+        return true
+    if lex.eq(t, "recv_until") || lex.eq(t, "recv_poll") || lex.eq(t, "recv_msg_until"):
+        return true
+    let prefix = "actor_"
+    if lex.begin(t) + 6 > lex.end(t):
+        return false
+    var i: Int = 0
+    while i < 6:
+        if host.byte_at(lex.begin(t) + i) != prefix[i] as Int:
+            return false
+        i += 1
+    return true
+
+// Resolve the literal in its caller's scope. An unqualified name belongs
+// to that module, not necessarily to the root application.
+pub func resolve(name: Int) -> Int
+uses io:
+    if lex.kind(name) != 3 || lex.end(name) - lex.begin(name) < 3:
+        return lex.syntax(name, "expected an actor entry literal")
+    let caller = sym.owner(sym.current())
+    var target = caller
+    var first = lex.begin(name) + 1
+    let stop = lex.end(name) - 1
+    var at = first
+    while at < stop && host.byte_at(at) != 46:
+        at += 1
+    if at < stop:
+        let owner = sym.namespace(caller, lex.span(first, at - first, 1))
+        if owner > 0:
+            target = owner
+            first = at + 1
+    let column = lex.col(name) + first - lex.begin(name)
+    let key = lex.placed(first, stop - first, 1, lex.line(name), column)
+    let id = sym.lookup_from(caller, target, key)
+    if sym.kind(id) != 3 || sym.size(id) != 0 || sym.asynchronous(id):
+        return lex.syntax(name, "expected a synchronous entry with no parameters")
+    return id
+
+// An actor or task gets an independent frame. Shared mutable globals and
+// indirect callees are checked over the complete call graph after lowering.
+func register(id: Int, name: Int, unit: Int) -> Int
+uses io:
+    sym.call_budget(id, name)
+    let forbidden = 2 | 4 | 8 | 128 | 512 | 1024 | 4096 | 8192
+    if sym.effect(id) & forbidden != 0:
+        return lex.effects(name, "worker effects cannot cross actor boundary")
+    return threads.task(id, unit)
+
+pub func entry_hash(start: Int, end: Int, initial_hash: Int) -> Int:
+    var hash = initial_hash
+    var i = start
+    while i < end:
+        hash = (hash ^ host.byte_at(i)) * 16777619
+        i += 1
+    return hash
+
+pub func entry(t: Int, name: Int, unit: Int) -> Int
+uses io:
+    if lex.kind(name) != 3 || lex.end(name) - lex.begin(name) < 3:
+        return lex.syntax(name, "expected an actor entry literal")
+    let start = lex.begin(name) + 1
+    let end = lex.end(name) - 1
+    if !lex.eq(t, "spawn") && !lex.eq(t, "task_spawn_i32") && !lex.eq(t, "task_spawn_group_i32"):
+        ir.emit(ir.IMM, entry_hash(start, end, -2128831035), 1)
+    if !lex.eq(t, "spawn_remote"):
+        let id = resolve(name)
+        if sym.typ(id) != 1:
+            return lex.error(name, "actor entry requires a synchronous () -> Int")
+        register(id, name, unit)
+        // An external scheduler dispatches by the resolved qualified spelling.
+        // Keep the actual function reference alive until after reachability.
+        var literal: Int = 0
+        if host.has_provider():
+            literal = name
+        ir.emit(ir.FUNCTION, id, literal)
+    return 0
+
+pub func routine(unit: Int, name: borrow String) -> Int
+uses io:
+    return selected(0, unit, name)
+
+pub func adapter(unit: Int, name: borrow String) -> Int
+uses io:
+    return selected(unit, unit, name)
+
+func selected(caller: Int, unit: Int, name: borrow String) -> Int
+uses io:
+    let t = lex.span(host.append(name), name.len, 1)
+    let id = sym.lookup_from(caller, unit, t)
+    if sym.kind(id) != 3:
+        return lex.syntax(t, "expected scheduler routine")
+    return id
+
+// The shared scheduler owns actor tables, never user code. Copy result
+// slots under its lock before a different worker can reuse the ticket.
+pub func invoke_with_copy(id: Int, words: Int) -> Int
+uses io:
+    var n = sym.size(id)
+    let unit = sym.owner(id)
+    let external = host.parallel_actors() && unit != sym.owner(sym.current())
+    if external:
+        constants.finalizer(routine(unit, "finish_node"))
+        ir.emit(ir.CALL, routine(unit, "enter_scheduler"), 0)
+        ir.emit(ir.POP, 0, 0)
+    let result = sym.typ(id)
+    if sym.record(result):
+        ir.emit(ir.REF, sym.reserve(sym.returned(result) * 8), 0)
+        n += 1
+    ir.emit(ir.CALL, id, n)
+    if words > 0:
+        ir.emit(ir.COPY, sym.reserve(words * 8), words)
+    if external:
+        ir.emit(ir.CALL, routine(unit, "leave_scheduler"), 0)
+        ir.emit(ir.POP, 0, 0)
+    return result
+
+pub func invoke(id: Int) -> Int
+uses io:
+    return invoke_with_copy(id, 0)
+
+pub func await_turn(unit: Int, futures: Bool) -> Int
+uses io:
+    if futures:
+        return routine(unit, "before_await")
+    return routine(unit, "cooperate")
+
+pub func linked_turn() -> Int:
+    return external_turn
+
+pub func reactor_entry() -> Int:
+    return startup
+
+// A reachable timer or descriptor wait owns the process reactor. Do not
+// create a thread because a library imports an unused scheduler wrapper.
+pub func prepare_clock(unit: Int) -> Int
+uses io:
+    if !host.linux_reactor() || unit == 0:
+        return 0
+    var i = 0
+    var internal = false
+    while i < ir.pc():
+        let tag = ir.op(i)
+        if tag == ir.ENTER:
+            internal = sym.owner(ir.aux(i)) == unit
+        else if !internal:
+            var active = tag == ir.NOW
+            if tag == ir.CALL && sym.owner(ir.arg(i)) == unit:
+                let t = sym.token(ir.arg(i))
+                active = timer(t) || lex.eq(t, "wait_descriptor") || lex.eq(t, "actor_node_connect")
+            if active:
+                startup = ir.request(routine(unit, "start_reactor"))
+                return startup
+        i += 1
+    return 0
+
+// An incoming TOBJ call has no source-level caller. Reuse the ordinary
+// scheduler call path, including worker locking and shutdown on SMP builds.
+pub func bind_turn(unit: Int, futures: Bool) -> Int
+uses io:
+    let target = await_turn(unit, futures)
+    if !host.parallel_actors():
+        external_turn = ir.request(target)
+        return target
+    let id = sym.fresh(unit, sym.token(target), 3, false)
+    sym.signature(id, 1, sym.effect(target), 0)
+    sym.bind(id, ir.emit(ir.ENTER, 0, id))
+    invoke(target)
+    ir.emit(ir.RET, 0, 0)
+    external_turn = ir.defined(id)
+    return id
+
+// Map the scheduler's fixed page and process operations to pinned
+// platform functions. Arbitrary system calls never cross this boundary.
+pub func desktop(unit: Int, number: Int, count: Int) -> Int
+uses io:
+    var name = ""
+    if number == 9:
+        name = "desktop_map"
+    else if number == 10:
+        name = "desktop_protect"
+    else if number == 11:
+        name = "desktop_unmap"
+    else if number == 3 && host.macos():
+        name = "desktop_close"
+    else if number == 231:
+        name = "desktop_exit"
+    else:
+        return host.fail("scheduler operation requires Linux")
+    let target = adapter(unit, name)
+    if sym.size(target) != count || sym.typ(target) != 5:
+        return host.fail("invalid scheduler adapter")
+    return invoke(target)
+
+pub func typed(t: Int) -> Bool:
+    if lex.eq(t, "task_spawn_i32_typed") || lex.eq(t, "task_spawn_group_i32_typed"):
+        return true
+    return lex.eq(t, "task_join_i32_typed") || lex.eq(t, "task_join_group_i32_typed")
+
+// The public task ABI counts the tag and the largest *active* payload.
+// Internal enum columns can reserve additional slots for inactive types.
+func task_slots(ty: Int, depth: Int) -> Int:
+    if !sym.record(ty):
+        if sym.scalar(ty) && ty != 0 && ty != 3 && ty != 9:
+            return 1
+        return -1
+    let id = ty - 32
+    let tagged = variants.tagged(ty)
+    if depth > 32 || sym.overlay(id) || sym.kind(id) != 6 && !tagged:
+        return -1
+    var arms = 1
+    if tagged:
+        arms = variants.count(id)
+    var tag = 0
+    var largest = 0
+    while tag < arms:
+        var width = 0
+        var arity = sym.size(id)
+        if tagged:
+            width = 1
+            arity = variants.size(id, tag)
+        var i = 0
+        while i < arity:
+            var field = i
+            if tagged:
+                field = variants.column(id, tag, i + 1)
+            let words = task_slots(sym.argtype(id, field), depth + 1)
+            if words < 0:
+                return -1
+            width += words
+            if width > 6:
+                return 7
+            i += 1
+        if width > largest:
+            largest = width
+        tag += 1
+    return largest
+
+pub func result(t: Int, failure: Int) -> Int
+uses io:
+    if turns.content(failure) != 0:
+        return lex.ownership(t, "Surface values cannot cross a task boundary")
+    if !sym.record(failure) || sym.kind(failure - 32) != 14:
+        return lex.error(t, "typed task error argument must be an enum")
+    let width = task_slots(failure, 0)
+    if width < 0:
+        return lex.error(t, "typed task error payload must be transferable")
+    if width + 2 > 8:
+        return lex.error(t, "typed task supports at most 8 slots")
+    if sym.returned(failure) > 30:
+        return lex.error(t, "typed task error exceeds internal result storage")
+    return outcome.declare(t, 1, failure)
+
+pub func task_width(failure: Int) -> Int:
+    let slots = task_slots(failure, 0)
+    if slots == 1:
+        return 2
+    return slots + 2
+
+pub func typed_entry(name: Int, unit: Int, failure: Int, words: Int, group: Bool) -> Int
+uses io:
+    let id = resolve(name)
+    let ty = sym.typ(id)
+    // The public task.i32 handle erases the type. Retain the identity of
+    // the error enum beside the width in the existing scheduler word.
+    var size = failure << 6 | words
+    if outcome.checked(ty):
+        if outcome.result(ty) != 1 || sym.argtype(ty - 32, 2) != failure:
+            return lex.error(name, "typed task requires the declared error and an Int result")
+    else if ty == 1 && task_slots(failure, 0) + 2 > 4:
+        size = -size
+    else:
+        return lex.error(name, "typed task worker must throw the declared error type")
+    register(id, name, unit)
+    var marker = 0
+    if host.has_provider():
+        // Negative references identify external typed adapters. The source
+        // scheduler instead uses the sign of size to select the worker ABI.
+        size = failure << 6 | words
+        marker = -size
+        if group:
+            marker -= GROUPED
+    ir.emit(ir.FUNCTION, id, marker)
+    ir.emit(ir.IMM, size, 1)
+    invoke(routine(unit, "spawn_typed"))
+    return sym.TICKET + failure

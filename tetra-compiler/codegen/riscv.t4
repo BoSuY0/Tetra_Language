@@ -1,0 +1,303 @@
+// RV32IM and RV64IM share instruction fields. a0-a5 carry temporary values,
+// s0 anchors the frame, t0-t2 are scratch, and t3 is reserved for long branches.
+module codegen.riscv
+
+import frontend.lexer as lex
+import link.fixups as links
+import link.image as bin
+import runtime.host as host
+
+func imm(op: Int, dst: Int, src: Int, n: Int) -> Int:
+    return bin.word(n << 20 | src << 15 | dst << 7 | op)
+
+func reg(op: Int, dst: Int, a: Int, b: Int) -> Int:
+    return bin.word(b << 20 | a << 15 | dst << 7 | op)
+
+func store(width: Int, src: Int, base: Int, n: Int) -> Int:
+    let parts = (n & 4064) << 20 | (n & 31) << 7
+    return bin.word(parts | src << 20 | base << 15 | width << 12 | 35)
+
+func branch(cond: Int, a: Int, b: Int, distance: Int) -> Int:
+    let hi = (distance & 4096) << 19 | (distance & 2016) << 20
+    let lo = (distance & 2048) >> 4 | (distance & 30) << 7
+    return reg(hi | lo | cond << 12 | 99, 0, a, b)
+
+func xlen() -> Int:
+    if host.small():
+        return 2
+    return 3
+
+func integer(rd: Int, n: Int) -> Int:
+    if n >= -2048 && n < 2048:
+        return imm(19, rd, 0, n)
+    bin.word(n + 2048 & -4096 | rd << 7 | 55)
+    if !host.small():
+        return imm(27, rd, rd, n)
+    return imm(19, rd, rd, n)
+
+func extend(rd: Int, bits: Int, signed: Bool) -> Int:
+    var shift = 64 - bits
+    if host.small():
+        shift = 32 - bits
+    if shift > 0:
+        imm(0x1013, rd, rd, shift)
+        if signed:
+            shift += 1024
+        imm(0x5013, rd, rd, shift)
+    return rd
+
+pub func constant(dst: Int, n: Int) -> Int:
+    integer(10 + dst, n)
+    return dst
+
+pub func address(dst: Int, n: Int) -> Int:
+    integer(10 + dst, n)
+    if n < 0:
+        extend(10 + dst, 32, false)
+    return dst
+
+pub func wide(lo: Int, hi: Int) -> Int:
+    address(0, lo)
+    if hi != 0:
+        integer(5, hi)
+        imm(0x1013, 5, 5, 32)
+        reg(0x6033, 10, 10, 5)
+    return push(0)
+
+pub func push(src: Int) -> Int:
+    imm(19, 2, 2, -16)
+    return store(xlen(), src + 10, 2, 0)
+
+pub func pop(dst: Int) -> Int:
+    imm(3 | xlen() << 12, dst + 10, 2, 0)
+    return imm(19, 2, 2, 16)
+
+pub func enter(n: Int) -> Int:
+    imm(19, 2, 2, -16)
+    store(xlen(), 1, 2, 8)
+    store(xlen(), 8, 2, 0)
+    imm(19, 8, 2, 0)
+    integer(5, -(n + 15 & -16))
+    return reg(51, 2, 2, 5)
+
+pub func leave() -> Int:
+    imm(19, 2, 8, 0)
+    imm(3 | xlen() << 12, 8, 2, 0)
+    imm(3 | xlen() << 12, 1, 2, 8)
+    imm(19, 2, 2, 16)
+    return imm(103, 0, 1, 0)
+
+pub func slot(n: Int) -> Int:
+    var offset = n
+    if offset > 0:
+        offset = (offset - 8) * 2
+    integer(12, offset)
+    return reg(51, 12, 8, 12)
+
+pub func read(dst: Int, base: Int, offset: Int, size: Int) -> Int:
+    var width = size
+    if width < 0:
+        width = xlen()
+    return imm(3 | width << 12, 10 + dst, 10 + base, offset)
+
+pub func write(src: Int, base: Int, offset: Int, size: Int) -> Int:
+    var width = size
+    if width < 0:
+        width = xlen()
+    return store(width, 10 + src, 10 + base, offset)
+
+pub func advance(dst: Int, src: Int, n: Int) -> Int:
+    if n >= -2048 && n < 2048:
+        return imm(19, 10 + dst, 10 + src, n)
+    integer(5, n)
+    return reg(51, 10 + dst, 10 + src, 5)
+
+pub func indexed(scale: Int) -> Int:
+    if scale > 0:
+        imm(0x1013, 11, 11, scale)
+    return reg(51, 10, 10, 11)
+
+pub func bounds(inclusive: Bool) -> Int:
+    if inclusive:
+        branch(7, 12, 11, 8)
+    else:
+        branch(6, 11, 12, 8)
+    return bin.word(0x100073)
+
+pub func fence() -> Int:
+    return bin.word(0xff0000f)
+
+pub func jump(id: Int, call: Bool) -> Int:
+    if call:
+        links.call_link(id)
+    else:
+        links.fix(id)
+    return bin.word(0)
+
+pub func condition(id: Int, when: Bool) -> Int:
+    if when:
+        branch(0, 10, 0, 12)
+    else:
+        branch(1, 10, 0, 12)
+    return jump(id, false)
+
+pub func invoke(count: Int) -> Int:
+    integer(5, count * 16)
+    reg(51, 5, 2, 5)
+    imm(3 | xlen() << 12, 10, 5, 0)
+    imm(103, 1, 10, 0)
+    return finish_call(count + 1)
+
+pub func finish_call(count: Int) -> Int:
+    if count > 0:
+        integer(5, count * 16)
+        reg(51, 2, 2, 5)
+    return push(0)
+
+pub func narrow(ty: Int) -> Int:
+    if ty == 1 && !host.small():
+        imm(27, 10, 10, 0)
+    if ty == 6:
+        extend(10, 32, false)
+    if ty == 7 || ty == 15:
+        extend(10, 16, ty == 15)
+    if ty == 4:
+        imm(0x7013, 10, 10, 255)
+    return push(0)
+
+pub func unary(negative: Bool, logical: Bool, ty: Int) -> Int:
+    if negative:
+        reg(0x40000033, 10, 0, 10)
+    else if logical:
+        imm(0x3013, 10, 10, 1)
+    else:
+        imm(0x4013, 10, 10, -1)
+    return narrow(ty)
+
+pub func less() -> Int:
+    reg(0x2033, 10, 10, 11)
+    return push(0)
+
+pub func binary(t: Int, ty: Int) -> Int
+uses io:
+    let unsigned = ty == 4 || ty == 6 || ty == 7 || ty == 8
+    var op = 0x33
+    if !host.small() && ty != 5 && ty != 8:
+        op = 0x3b
+    if lex.eq(t, "==") || lex.eq(t, "!="):
+        reg(0x4033, 10, 10, 11)
+        if lex.eq(t, "=="):
+            imm(0x3013, 10, 10, 1)
+        else:
+            reg(0x3033, 10, 0, 10)
+        return push(0)
+    if lex.eq(t, "<") || lex.eq(t, ">") || lex.eq(t, "<=") || lex.eq(t, ">="):
+        var compare = 0x2033
+        if unsigned:
+            compare = 0x3033
+        if lex.eq(t, ">") || lex.eq(t, "<="):
+            reg(compare, 10, 11, 10)
+        else:
+            reg(compare, 10, 10, 11)
+        if lex.eq(t, "<=") || lex.eq(t, ">="):
+            imm(0x4013, 10, 10, 1)
+        return push(0)
+    if lex.eq(t, "+") || lex.eq(t, "+="):
+        reg(op, 10, 10, 11)
+    else if lex.eq(t, "-") || lex.eq(t, "-="):
+        reg(0x40000000 | op, 10, 10, 11)
+    else if lex.eq(t, "*") || lex.eq(t, "*="):
+        reg(0x2000000 | op, 10, 10, 11)
+    else if lex.eq(t, "/") || lex.eq(t, "%"):
+        branch(1, 11, 0, 8)
+        bin.word(0x100073)
+        if unsigned:
+            op = op | 0x1000
+        if lex.eq(t, "%"):
+            op = op | 0x2000
+        reg(0x2004000 | op, 10, 10, 11)
+    else if lex.eq(t, "<<"):
+        reg(0x1000 | op, 10, 10, 11)
+    else if lex.eq(t, ">>"):
+        if !unsigned:
+            op = op | 0x40000000
+        reg(0x5000 | op, 10, 10, 11)
+    else if lex.eq(t, "&"):
+        reg(0x7033, 10, 10, 11)
+    else if lex.eq(t, "|"):
+        reg(0x6033, 10, 10, 11)
+    else if lex.eq(t, "^"):
+        reg(0x4033, 10, 10, 11)
+    else:
+        return lex.error(t, "unsupported RISC-V binary operation")
+    return narrow(ty)
+
+pub func copy(words: Int) -> Int:
+    advance(4, 2, 0)
+    integer(13, words)
+    let begin = bin.pos()
+    read(1, 0, 0, -1)
+    write(1, 2, 0, -1)
+    advance(0, 0, 8)
+    advance(2, 2, 8)
+    advance(3, 3, -1)
+    branch(1, 13, 0, begin - bin.pos())
+    return advance(0, 4, 0)
+
+pub func clear(size: Int) -> Int:
+    integer(13, size)
+    let top = bin.pos()
+    store(0, 0, 11, 0)
+    advance(1, 1, 1)
+    advance(3, 3, -1)
+    return branch(1, 13, 0, top - bin.pos())
+
+pub func align_frame() -> Int:
+    address(0, 0x84000000u32 as Int)
+    return imm(19, 2, 10, 0)
+
+// The three instructions are the RISC-V semihosting marker, not a Linux syscall.
+func debug_call() -> Int:
+    bin.word(0x1f01013)
+    bin.word(0x100073)
+    return bin.word(0x40705013)
+
+pub func output(slice: Bool) -> Int
+uses io:
+    pop(1)
+    read(2, 1, -8, 2)
+    if slice:
+        read(1, 1, 0, -1)
+    if !host.bare():
+        integer(10, 1)
+        integer(17, 64)
+        bin.word(0x73)
+        return push(0)
+    if !host.semihosting():
+        return host.fail("firmware print requires --semihosting")
+    let top = bin.pos()
+    branch(0, 12, 0, 32)
+    integer(10, 3)
+    debug_call()
+    advance(1, 1, 1)
+    advance(2, 2, -1)
+    branch(1, 12, 0, top - bin.pos())
+    return push(constant(0, 0))
+
+pub func finish() -> Int:
+    if !host.bare():
+        integer(17, 93)
+        return bin.word(0x73)
+    if host.semihosting():
+        imm(19, 2, 2, -16)
+        if host.small():
+            store(2, 10, 2, 4)
+        else:
+            store(3, 10, 2, 8)
+        integer(10, 0x20026)
+        store(xlen(), 10, 2, 0)
+        imm(19, 11, 2, 0)
+        integer(10, 32)
+        debug_call()
+    bin.word(0x10500073)
+    return bin.word(0xffdff06fu32 as Int)

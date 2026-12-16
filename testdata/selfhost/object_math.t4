@@ -1,0 +1,7 @@
+module object_math
+
+pub func packed(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int) -> Int:
+    return a - b + 2 * c - d + 3 * e - f + 4 * g - h
+
+pub func difference(a: Int, b: Int) -> Int:
+    return a - b

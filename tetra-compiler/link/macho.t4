@@ -1,0 +1,271 @@
+// Position-independent Mach-O for x86-64 and ARM64. dyld seals the GOT after binding.
+module link.macho
+
+import frontend.lexer as lex
+import ir.code as ir
+import lib.core.wire as wire
+import link.adhoc as adhoc
+import link.dyld_exports as trie
+import link.reloc as rel
+import link.fixups as links
+import link.image as bin
+import link.product as product
+import runtime.host as host
+import sema.symbols as sym
+
+var page: Int
+pub const WRITE: Int = 0
+pub const EXIT: Int = 1
+var cursor: Int
+var count: Int
+var slots_used: Int
+var ids: [64]Int
+
+func imported(t: Int) -> Int
+uses io:
+    if lex.eq(t, "write"):
+        return WRITE
+    if lex.eq(t, "exit"):
+        return EXIT
+    let file = lex.eq(t, "read") || lex.eq(t, "close") || lex.eq(t, "puts")
+    let process = lex.eq(t, "getpid") || lex.eq(t, "clock_gettime") || lex.eq(t, "_exit") ||
+        lex.eq(t, "clock_gettime_nsec_np") || lex.eq(t, "poll")
+    let heap = lex.eq(t, "malloc") || lex.eq(t, "calloc") || lex.eq(t, "realloc") ||
+        lex.eq(t, "free")
+    let memory = lex.eq(t, "mmap") || lex.eq(t, "munmap") || lex.eq(t, "madvise") ||
+        lex.eq(t, "mprotect")
+    let descriptor = lex.eq(t, "fcntl") || lex.eq(t, "kqueue") || lex.eq(t, "kevent") ||
+        lex.eq(t, "__error")
+    if !file && !process && !heap && !memory && !descriptor:
+        return lex.error(t, "unresolved libSystem import")
+    var i: Int = 2
+    while i < slots_used:
+        if lex.name(ids[i]) == lex.name(t):
+            return i
+        i += 1
+    ids[slots_used] = t
+    slots_used += 1
+    return slots_used - 1
+
+func name_at(i: Int) -> Int:
+    bin.byte0(95)
+    if i == WRITE || i == EXIT:
+        bin.raw(rel.system_name(i))
+    else:
+        let t = ids[i]
+        bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+    return bin.byte0(0)
+
+pub func header() -> Int
+uses io:
+    cursor = 32
+    page = 4096
+    if host.arm64():
+        page = 16384
+    slots_used = 2
+    var i: Int = 0
+    while i < ir.pc():
+        if ir.op(i) == ir.FOREIGN:
+            let id = ir.arg(i)
+            sym.bind(id, imported(sym.body(id)))
+        i += 1
+    return bin.fill_to(page)
+
+pub func writable(displacement: Int) -> Int:
+    return links.arm_data(page + displacement)
+
+func command(tag: Int, size: Int) -> Int:
+    let at = cursor
+    bin.patch(at, tag)
+    bin.patch(at + 4, size)
+    count += 1
+    cursor += size
+    return at
+
+func segment(name: borrow String, vm: Int, size: Int, at: Int, n: Int, prot: Int, num: Int) -> Int:
+    let p = command(0x19, 72 + num * 80)
+    bin.name(p + 8, name)
+    bin.patch(p + 24, vm)
+    if prot == 0:
+        bin.patch(p + 36, 1)
+    else if !host.sharedlib():
+        bin.patch(p + 28, 1)
+    bin.patch(p + 32, size)
+    bin.patch(p + 40, at)
+    bin.patch(p + 48, n)
+    bin.patch(p + 56, prot)
+    bin.patch(p + 60, prot)
+    bin.patch(p + 64, num)
+    return p
+
+func section(at: Int, name: borrow String, seg: borrow String, vm: Int, n: Int, flags: Int) -> Int:
+    let p = at + 72
+    bin.name(p, name)
+    bin.name(p + 16, seg)
+    bin.patch(p + 32, vm)
+    if !host.sharedlib():
+        bin.patch(p + 36, 1)
+    bin.patch(p + 40, n)
+    if flags != 1:
+        bin.patch(p + 48, vm)
+    bin.patch(p + 52, 4)
+    return bin.patch(p + 64, flags)
+
+func data_command(tag: Int, at: Int, n: Int) -> Int:
+    let p = command(tag, 16)
+    bin.patch(p + 8, at)
+    return bin.patch(p + 12, n)
+
+func chained(got: Int) -> Int:
+    // The executable's page-zero segment is absent in a dylib. The
+    // DYLD_CHAINED_PTR_64_OFFSET next field counts four-byte units.
+    let start = bin.pos()
+    bin.fill_to(start + 76)
+    bin.patch(start + 4, 28)
+    bin.patch(start + 8, 76)
+    bin.patch(start + 12, 76 + slots_used * 4)
+    bin.patch(start + 16, slots_used)
+    bin.patch(start + 20, 1)
+    if host.sharedlib():
+        bin.patch(start + 28, 4)
+        bin.patch(start + 36, 24)
+    else:
+        bin.patch(start + 28, 5)
+        bin.patch(start + 40, 24)
+    bin.patch(start + 52, 24)
+    bin.patch(start + 56, 6 << 16 | page)
+    bin.patch(start + 60, got)
+    bin.patch(start + 72, 1)
+    let names = start + 76 + slots_used * 4
+    bin.fill_to(names)
+    var i: Int = 0
+    while i < slots_used:
+        bin.patch(start + 76 + i * 4, (bin.pos() - names) << 9 | 1)
+        name_at(i)
+        i += 1
+    bin.align(8)
+    data_command(0x80000034u32 as Int, start, bin.pos() - start)
+    let exports = bin.pos()
+    return data_command(0x80000033u32 as Int, exports, trie.emit())
+
+func symbols() -> Int:
+    let table = command(2, 24)
+    let at = bin.pos()
+    bin.patch(table + 8, at)
+    let n = rel.exports()
+    bin.patch(table + 12, slots_used + n)
+    bin.fill_to(at + 16 * (slots_used + n))
+    let dynamic = command(0xb, 80)
+    bin.patch(dynamic + 20, n)
+    bin.patch(dynamic + 24, n)
+    bin.patch(dynamic + 28, slots_used)
+    bin.patch(dynamic + 56, bin.pos())
+    bin.patch(dynamic + 60, slots_used)
+    var i: Int = 0
+    while i < slots_used:
+        bin.word(i + n)
+        i += 1
+    let strings = bin.pos()
+    bin.patch(table + 16, strings)
+    bin.byte0(0)
+    rel.strings(strings, true)
+    i = 0
+    while i < n:
+        bin.patch(at + i * 16, rel.offset(i))
+        bin.patch(at + i * 16 + 4, 0x10f)
+        bin.patch(at + i * 16 + 8, rel.position(i))
+        i += 1
+    let imports = at + 16 * n
+    i = 0
+    while i < slots_used:
+        bin.patch(imports + i * 16, bin.pos() - strings)
+        bin.patch(imports + i * 16 + 4, 0x1000001)
+        name_at(i)
+        i += 1
+    bin.align(16)
+    return bin.patch(table + 20, bin.pos() - strings)
+
+func install_name() -> Int:
+    let path = host.destination()
+    var from = path.len
+    while from > 0 && wire.view_byte(path, from - 1) != 47:
+        from -= 1
+    let id = command(0xd, 32 + path.len - from + 7 & -8)
+    bin.patch(id + 8, 24)
+    bin.patch(id + 16, 65536)
+    bin.patch(id + 20, 65536)
+    let start = bin.name(id + 24, "@rpath/")
+    var i = from
+    while i < path.len:
+        bin.put(start + i - from, wire.view_byte(path, i))
+        i += 1
+    return id
+
+func loader() -> Int:
+    if host.sharedlib():
+        install_name()
+    else:
+        let dylinker = command(0xe, 32)
+        bin.patch(dylinker + 8, 12)
+        bin.name(dylinker + 12, "/usr/lib/dyld")
+    let build = command(0x32, 24)
+    bin.patch(build + 8, 1)
+    bin.patch(build + 12, 12 << 16)
+    bin.patch(build + 16, 12 << 16)
+    if !host.sharedlib():
+        let entry = command(0x80000028u32 as Int, 24)
+        bin.patch(entry + 8, page)
+    let library = command(0xc, 56)
+    bin.patch(library + 8, 24)
+    bin.patch(library + 16, 65536)
+    bin.patch(library + 20, 65536)
+    return bin.name(library + 24, "/usr/lib/libSystem.B.dylib")
+
+pub func save(memory: Int) -> Int
+uses io:
+    if bin.pos() > 16777216 - 3 * page:
+        return host.fail("Mach-O image too large")
+    let length = bin.pos() - page
+    let got = bin.align(page)
+    links.resolve(got)
+    var i: Int = 0
+    while i < slots_used:
+        bin.word(i)
+        i += 1
+        if i < slots_used:
+            bin.word(0x80100000u32 as Int)
+        else:
+            bin.word(0x80000000u32 as Int)
+    let end = bin.align(page)
+    let data_size = memory + 4096 + page - 1 & -page
+    if !host.sharedlib():
+        segment("__PAGEZERO", 0, 0, 0, 0, 0, 0)
+    let code = segment("__TEXT", 0, got, 0, got, 5, 1)
+    section(code, "__text", "__TEXT", page, length, 0x80000400u32 as Int)
+    let slots = segment("__DATA_CONST", got, page, got, page, 3, 1)
+    bin.patch(slots + 68, 0x10)
+    section(slots, "__got", "__DATA_CONST", got, slots_used * 8, 6)
+    let data = segment("__DATA", end, data_size, end, 0, 3, 1)
+    section(data, "__bss", "__DATA", end, data_size, 1)
+    let link = segment("__LINKEDIT", end + data_size, 0, end, 0, 1, 0)
+    chained(got)
+    symbols()
+    loader()
+    let signature = command(0x1d, 16)
+    if cursor > page:
+        return host.fail("Mach-O commands exceed header")
+    bin.patch(0, 0xfeedfacfu32 as Int)
+    if host.arm64():
+        bin.patch(4, 0x100000c)
+    else:
+        bin.patch(4, 0x1000007)
+        bin.patch(8, 3)
+    bin.patch(12, 2)
+    bin.patch(16, count)
+    bin.patch(20, cursor - 32)
+    bin.patch(24, 0x200085)
+    if host.sharedlib():
+        bin.patch(12, 6)
+        bin.patch(24, 0x100085)
+    adhoc.seal(signature, link, got, bin.pos())
+    return product.save()

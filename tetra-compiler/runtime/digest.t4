@@ -1,0 +1,71 @@
+// The returned view is valid until the next call. Copy it into its owner immediately.
+module runtime.digest
+
+import lib.core.crypto.sha256 as sha
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.stream as stream
+
+pub struct File:
+    pub hash: wire.View
+    pub bytes: i64
+
+var result: [32]u8
+var name: [64]u8
+
+pub func bytes(input: wire.View) -> wire.View
+uses io:
+    var work = wire.allocate(sha.WORK_BYTES)
+    defer:
+        wire.close(work)
+    unsafe:
+        let bytes = result.ptr as *mut u8
+        if !wire.valid_view(input) ||
+           work.status != 0 ||
+           !sha.digest(input.data, input.len, bytes, work):
+            stream.fail("cannot hash input")
+        return wire.View(data: result.ptr as *const u8, len: 32)
+
+pub func hex(input: wire.View) -> wire.View
+uses io:
+    bytes(input)
+    return encode()
+
+pub func finish(state: inout sha.Stream, work: inout wire.Buffer) -> wire.View
+uses io:
+    unsafe:
+        if !sha.sum(state, result.ptr as *mut u8, work):
+            stream.fail("cannot finish SHA-256 stream")
+    return encode()
+
+pub func measure(fd: Int) -> File
+uses io:
+    var buffer = wire.allocate(65536)
+    var work = wire.allocate(sha.WORK_BYTES)
+    var state = sha.stream()
+    var size = 0i64
+    let dst = wire.write_ptr(buffer, 0, 65536)
+    while true:
+        let n = linux.read(fd as i64, dst, 65536usize) as Int
+        if n == -4:
+            continue
+        if n == 0:
+            break
+        if n < 0 || !sha.update(state, wire.view(buffer, 0, n), work):
+            stream.fail("cannot read or hash artifact")
+        size += n as i64
+    let value = finish(state, work)
+    wire.close(buffer)
+    wire.close(work)
+    return File(hash: value, bytes: size)
+
+func encode() -> wire.View:
+    unsafe:
+        let digits = "0123456789abcdef"
+        var i: Int = 0
+        while i < 32:
+            let n = result[i] as Int
+            name[i * 2] = digits[n >> 4]
+            name[i * 2 + 1] = digits[n & 15]
+            i += 1
+        return wire.View(data: name.ptr as *const u8, len: 64)

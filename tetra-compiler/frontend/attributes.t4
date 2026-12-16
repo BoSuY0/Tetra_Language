@@ -1,0 +1,288 @@
+// Low-level declaration attributes are opt-in and never change the ordinary calling convention.
+module frontend.attributes
+
+import frontend.lexer as lex
+import ir.outcome as outcome
+import lib.core.wire as wire
+import link.image as bin
+import runtime.host as host
+import sema.symbols as sym
+import sema.sensitive as sensitive
+
+var flags: [65536]Int
+var names: [65536]Int
+var sections: [65536]Int
+var alignments: [65536]Int
+const INTERRUPT: Int = 1
+const NAKED: Int = 2
+const EXPOSED: Int = 4
+const WEAK: Int = 8
+const INLINE: Int = 16
+const USED: Int = 32
+const COLD: Int = 64
+const OUTLINE: Int = 128
+const EXPORT: Int = 256
+var first_export: Int
+var following: [65536]Int
+
+func mark(t: Int, mask: Int) -> Int
+uses io:
+    if flags[0] & mask != 0:
+        return lex.error(t, "duplicate declaration attribute")
+    flags[0] = flags[0] | mask
+    return mask
+
+func text(t: Int) -> Int
+uses io:
+    lex.need("(")
+    let value = lex.take()
+    if lex.kind(value) != 3 || lex.end(value) - lex.begin(value) <= 2:
+        return lex.syntax(t, "expected a nonempty linker name")
+    lex.need(")")
+    return value
+
+pub func read() -> Int
+uses io:
+    let t = lex.ident()
+    if lex.eq(t, "interrupt"):
+        return mark(t, INTERRUPT)
+    if lex.eq(t, "naked"):
+        return mark(t, NAKED)
+    if lex.eq(t, "weak"):
+        return mark(t, WEAK | EXPOSED)
+    if lex.eq(t, "no_mangle"):
+        return mark(t, EXPOSED)
+    if lex.eq(t, "used"):
+        return mark(t, USED)
+    if lex.eq(t, "cold"):
+        return mark(t, COLD)
+    if lex.eq(t, "export") || lex.eq(t, "link_name"):
+        names[0] = text(t)
+        if lex.eq(t, "export"):
+            return mark(t, EXPOSED | EXPORT)
+        return mark(t, EXPOSED)
+    if lex.eq(t, "section") && sections[0] == 0:
+        sections[0] = text(t)
+        return t
+    if lex.eq(t, "align") && alignments[0] == 0:
+        lex.need("(")
+        let n = lex.number(lex.take())
+        if n <= 0 || n > 65536 || n & n - 1 != 0:
+            return lex.syntax(t, "expected power-of-two alignment up to 65536")
+        lex.need(")")
+        alignments[0] = n
+        return n
+    if lex.eq(t, "inline") && flags[0] & (INLINE | OUTLINE) == 0:
+        lex.need("(")
+        if lex.accept("always"):
+            mark(t, INLINE)
+        else:
+            lex.need("never")
+            mark(t, OUTLINE)
+        return lex.need(")")
+    return lex.error(t, "unsupported or repeated declaration attribute")
+
+pub func pending() -> Bool:
+    return flags[0] != 0 || sections[0] != 0 || alignments[0] != 0
+
+pub func pending_export() -> Bool:
+    return flags[0] & EXPOSED != 0
+
+pub func attach(id: Int) -> Int
+uses io:
+    let bits = flags[0]
+    let t = sym.token(id)
+    if sym.kind(id) != 3 && (sym.kind(id) != 2 ||
+       bits & (NAKED | INTERRUPT | INLINE | OUTLINE) != 0):
+        return lex.error(t, "attribute does not apply to this declaration")
+    if bits & INTERRUPT != 0:
+        if bits & NAKED != 0 || sym.typ(id) != 0 || sym.size(id) != 1:
+            return lex.syntax(t, "expected an interrupt frame parameter and void result")
+        let ty = sym.argtype(id, 0)
+        if !sym.pointer(ty) || ty & 1 != 0 || !sym.record(sym.pointed(ty)):
+            return lex.syntax(t, "expected a read-only interrupt frame pointer")
+        let frame = sym.pointed(ty) - 32
+        if sym.size(frame) != 5 || sym.margin(frame) != 1:
+            return lex.syntax(t, "expected a five-word repr(C) interrupt frame")
+        var i: Int = 0
+        while i < 5:
+            if sym.argtype(frame, i) != 8:
+                return lex.error(t, "interrupt frame fields must be u64")
+            i += 1
+    if bits & NAKED != 0 && (sym.size(id) != 0 || sym.typ(id) != 0):
+        return lex.error(t, "naked functions must have no arguments or result")
+    if bits & EXPOSED != 0 && sym.kind(id) == 3:
+        sensitive.exported(id)
+    if bits & EXPOSED != 0 && host.wasm() && sym.kind(id) != 3:
+        return lex.error(t, "WebAssembly exports must be functions")
+    flags[id] = bits
+    names[id] = names[0]
+    sections[id] = sections[0]
+    alignments[id] = alignments[0]
+    flags[0] = 0
+    names[0] = 0
+    sections[0] = 0
+    alignments[0] = 0
+    return id
+
+// Validate every declaration, including exports unreachable from main.
+// An untyped caller cannot construct a Tetra ownership token or certify a tag.
+func exposed_type(t: Int, ty: Int, trusted: Bool, depth: Int) -> Int
+uses io:
+    if depth > 32:
+        return lex.effects(t, "recursive value in export")
+    if ty == 0 || sym.integer(ty) || sym.floating(ty) || sym.pointer(ty):
+        return ty
+    if ty == 2:
+        if trusted || !host.check_only() && host.native_abi():
+            return ty
+        return lex.effects(t, "export cannot expose unnormalized Bool")
+    if ty == 18 || ty == sym.CAP_MEM:
+        return lex.effects(t, "export cannot expose a capability token")
+    if ty == 25:
+        return lex.effects(t, "export cannot expose an island handle")
+    if ty == sym.ACTOR || ty == sym.LEGACY_TASK || ty == sym.TASK_GROUP || sym.future(ty):
+        if !trusted:
+            return lex.effects(t, "export cannot expose an opaque runtime handle")
+        return ty
+    if sym.callable(ty) && sym.kind(ty - 65568) == sym.C_CALLBACK && host.native_abi():
+        return ty
+    if sym.record(ty):
+        let shape = ty - 32
+        if sym.kind(shape) == 14 || sym.kind(shape) == 15:
+            return lex.effects(t, "export cannot expose enum or optional tags")
+        if outcome.checked(ty):
+            return lex.effects(t, "export cannot throw a typed error")
+        if sym.kind(shape) != 6 || sym.margin(shape) == 0 || sym.fixed(ty):
+            return lex.effects(t, "exported records require explicit repr(C)")
+        var i: Int = 0
+        while i < sym.size(shape):
+            exposed_type(t, sym.argtype(shape, i), trusted, depth + 1)
+            i += 1
+        return ty
+    return lex.effects(t, "unsupported C export: expected a scalar, pointer or repr(C) value")
+
+func boundary(id: Int, t: Int, arg: Int, ty: Int, trusted: Bool) -> Int
+uses io:
+    if host.ilp32() && sym.callable(ty) && sym.kind(ty - 65568) != sym.C_CALLBACK:
+        let name = sym.token(id)
+        let start = bin.pos()
+        bin.raw("exported function '")
+        bin.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+        if arg >= 0:
+            bin.raw("' parameter '")
+            bin.append(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+            bin.byte0(39)
+        else:
+            bin.raw("' return")
+        bin.raw(" type 'fnptr' requires the ")
+        if host.i386():
+            bin.raw("i386")
+        else:
+            bin.raw("x32")
+        bin.raw(" pointer C ABI boundary")
+        return lex.detail(t, "unsupported C export: ", bin.tail(start))
+    return exposed_type(t, ty, trusted, 0)
+
+pub func runtime_export(id: Int) -> Bool:
+    return names[id] != 0 && lex.prefix(names[id], "\"__tetra_")
+
+pub func validate(id: Int, head: Int) -> Int
+uses io:
+    if flags[id] & EXPORT == 0:
+        return id
+    let t = names[id]
+    if lex.eq(t, "\"core\"") || lex.prefix(t, "\"core."):
+        return lex.error(t, "reserved core export namespace")
+    let runtime_name = runtime_export(id)
+    let named = lex.eq(head, "module")
+    if runtime_name && (!named || !lex.prefix(head + 1, "__")):
+        return lex.error(t, "reserved internal runtime export")
+    let trusted = runtime_name && named && lex.eq(head + 1, "__rt")
+    var prior = first_export
+    while prior != 0:
+        if lex.same(t, names[prior]):
+            if host.wasm():
+                return lex.error(t, "duplicate WebAssembly export")
+            return lex.error(t, "duplicate native export")
+        prior = following[prior]
+    following[id] = first_export
+    first_export = id
+    if sym.kind(id) != 3:
+        if !host.kernel():
+            return lex.error(t, "expected a function export")
+        return id
+    if sym.borrowed_result(id) || sym.asynchronous(id):
+        return lex.effects(t, "export cannot be async or return a borrow")
+    var i: Int = 0
+    while i < sym.size(id):
+        let arg = sym.argname(id, i)
+        if sym.mode(id, i) != 0:
+            return lex.effects(arg, "export cannot expose an ownership marker")
+        boundary(id, arg, i, sym.argtype(id, i), trusted)
+        i += 1
+    boundary(id, t, -1, sym.typ(id), trusted)
+    if sym.effect(id) & 4096 != 0:
+        return lex.confidential(t, "export cannot declare privacy")
+    if sym.effect(id) & 8 != 0 && host.native_scalars() && !host.ilp32():
+        return lex.effects(t, "export with normalized 'uses mem' is forbidden by CallABI v3")
+    return id
+
+pub func naked(id: Int) -> Bool:
+    return flags[id] & NAKED != 0
+
+pub func interrupt(id: Int) -> Bool:
+    return flags[id] & INTERRUPT != 0
+
+pub func weak(id: Int) -> Bool:
+    return flags[id] & WEAK != 0
+
+pub func inline_hint(id: Int) -> Bool:
+    return flags[id] & INLINE != 0
+
+pub func outline(id: Int) -> Bool:
+    return flags[id] & OUTLINE != 0
+
+pub func alignment(id: Int) -> Int:
+    return alignments[id]
+
+func literal(t: Int) -> wire.View:
+    let start = lex.begin(t) + 1
+    return host.view(start, lex.end(t) - start - 1)
+
+pub func exported(id: Int) -> wire.View:
+    if names[id] != 0:
+        return literal(names[id])
+    if flags[id] & EXPOSED != 0:
+        let t = sym.token(id)
+        return host.view(lex.begin(t), lex.end(t) - lex.begin(t))
+    return wire.text_view("")
+
+// Only a definition in the declaring module can satisfy a local C import.
+pub func implementation(id: Int) -> Int
+uses io:
+    let t = sym.body(id)
+    var found: Int = 0
+    var i: Int = 1
+    while i <= sym.count():
+        if names[i] != 0 && sym.owner(id) == sym.owner(i) && sym.kind(i) == 3:
+            let start = lex.begin(names[i]) + 1
+            let size = lex.end(names[i]) - start - 1
+            var j: Int = 0
+            while j < size && host.byte_at(start + j) == host.byte_at(lex.begin(t) + j):
+                j += 1
+            if j == size && lex.end(t) - lex.begin(t) == size:
+                if found != 0 || !sym.same_signature(id, i) || sym.asynchronous(i):
+                    return lex.error(t, "conflicting C definition or signature")
+                found = i
+        i += 1
+    return found
+
+pub func section(id: Int) -> wire.View:
+    if sections[id] != 0:
+        return literal(sections[id])
+    if sym.kind(id) == 2:
+        return wire.text_view(".data")
+    if flags[id] & COLD != 0:
+        return wire.text_view(".text.unlikely")
+    return wire.text_view(".text")

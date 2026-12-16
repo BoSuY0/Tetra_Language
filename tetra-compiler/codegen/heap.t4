@@ -1,0 +1,138 @@
+// Native stack ABI adapters for the Tetra heap. Only the threads-capable
+// path needs a lock. The word at +0 is disjoint from the worker counters.
+module codegen.heap
+
+import ir.allocator as plan
+import codegen.fault_abi as fault
+import link.fixups as links
+import link.image as bin
+import sema.symbols as sym
+
+var scoped: Bool
+
+pub func scope(local: Bool) -> Bool:
+    scoped = local
+    return local
+
+func lock() -> Int:
+    if plan.sequential():
+        return 0
+    let loop = bin.pos()
+    bin.byte0(0xb8)
+    bin.word(1)
+    bin.pair(0x87, 5)
+    links.data(sym.storage())
+    bin.pair(0x85, 0xc0)
+    bin.pair(0x74, 4)
+    bin.pair(0xf3, 0x90)
+    return bin.pair(0xeb, loop - bin.pos() - 2)
+
+pub func call(id: Int, n: Int, fail: Int) -> Int:
+    if id == 0:
+        bin.byte0(0xe9)
+        return links.relative(fail)
+    lock()
+    bin.byte0(0xe8)
+    links.fix(sym.value(id))
+    if n != 0:
+        bin.triple(0x48, 0x83, 0xc4)
+        bin.byte0(n * 8)
+    if !plan.sequential():
+        bin.pair(0x31, 0xd2)
+        bin.pair(0x89, 0x15)
+        links.data(sym.storage())
+    return id
+
+pub func invoke(id: Int, n: Int, fail: Int) -> Int:
+    call(id, n, fail)
+    bin.triple(0x48, 0x85, 0xc0)
+    bin.pair(0xf, 0x84)
+    return links.relative(fail)
+
+// rdx = byte count, rdi = allocation. Preserve length, source and the
+// interval registers even for allocations implicit in a record element store.
+pub func reserve(own: Bool, fail: Int) -> Int:
+    return storage(own, false, fail)
+
+pub func storage(own: Bool, internal: Bool, fail: Int) -> Int:
+    bin.triple(0x56, 0x51, 0x53)
+    bin.pair(0x41, 0x50)
+    bin.pair(0x41, 0x51)
+    bin.pair(0x41, 0x52)
+    bin.pair(0x41, 0x53)
+    bin.byte0(0x52)
+    var allocator = plan.allocate(false, scoped)
+    if own:
+        allocator = plan.allocation(scoped, internal)
+    if fault.active():
+        call(allocator, 1, fail)
+        bin.triple(0x48, 0x85, 0xc0)
+        fault.require(0x75, 2)
+    else:
+        invoke(allocator, 1, fail)
+    bin.pair(0x41, 0x5b)
+    bin.pair(0x41, 0x5a)
+    bin.pair(0x41, 0x59)
+    bin.pair(0x41, 0x58)
+    bin.triple(0x5b, 0x59, 0x5e)
+    return bin.triple(0x48, 0x89, 0xc7)
+
+// On a normal exit, keep the program's status across provider teardown.
+// Failure during startup or teardown is never a successful application exit.
+pub func lifecycle(id: Int) -> Int:
+    if id == 0:
+        return bin.pos()
+    bin.pair(0x50, 0xe8)
+    links.fix(sym.value(id))
+    bin.triple(0x48, 0x85, 0xc0)
+    bin.pair(0x75, 12)
+    bin.byte0(0xbf)
+    bin.word(70)
+    bin.byte0(0xb8)
+    bin.word(231)
+    bin.pair(0x0f, 0x05)
+    return bin.byte0(0x58)
+
+pub func reset(fail: Int, returning: Bool, bytes: Bool) -> Int:
+    // Push the caller's saved scratch head without disturbing the result.
+    if returning:
+        bin.triple(0xff, 0x74, 0x24)
+        bin.byte0(8)
+    else:
+        bin.pair(0x6a, 0)
+    return invoke(plan.reset(bytes), 1, fail)
+
+pub func check(width: Int, fail: Int) -> Int:
+    // Keep the address on the operand stack for the following load or store.
+    bin.triple(0xff, 0x34, 0x24)
+    bin.pair(0x6a, width)
+    return invoke(plan.validate(), 2, fail)
+
+// A raw slice holds its element count in rcx and byte extent in rsi.
+// A displacement instead keeps a signed offset in rsi. Preserve the count.
+pub func locate(width: Int, move: Bool, fail: Int) -> Int:
+    bin.byte0(0x51)
+    bin.triple(0xff, 0x74, 0x24)
+    bin.byte0(8)
+    if width < 0:
+        bin.byte0(0x56)
+    else:
+        bin.pair(0x6a, width)
+    if move:
+        bin.byte0(0x56)
+    else:
+        bin.pair(0x6a, 0)
+    invoke(plan.locate(), 3, fail)
+    bin.byte0(0x59)
+    bin.triple(0x48, 0x89, 4)
+    return bin.byte0(0x24)
+
+pub func release(width: Int, fail: Int) -> Int:
+    // The stack contains descriptor and length. Pass the payload address
+    // and checked byte count. A non-owner cannot unmap an arbitrary range.
+    bin.pair(0x59, 0x58)
+    bin.triple(0x48, 0x6b, 0xc9)
+    bin.byte0(width)
+    bin.triple(0xff, 0x30, 0x51)
+    invoke(plan.release(), 2, fail)
+    return bin.pair(0x6a, 0)

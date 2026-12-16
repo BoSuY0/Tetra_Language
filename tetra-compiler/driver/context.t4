@@ -1,0 +1,214 @@
+// Resolve a complete project before opening any application module. Service
+// transport and portable history commands have their own pinned world readers.
+module driver.context
+
+import driver.capsule as cap
+import driver.fields as fields
+import driver.inventory as modules
+import driver.invoke as invoke
+import driver.locks as locks
+import driver.paths as paths
+import driver.projects as graph
+import driver.spelling as str
+import frontend.manifest as manifest
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import link.tool as tool
+import runtime.files as files
+import runtime.host as host
+import runtime.process as process
+import runtime.targets as targets
+
+// Imports reuse the host path buffer. Retain the selected Capsule entry for
+// the success message without changing the original command or report paths.
+var checked: Int
+
+pub func remember_entry() -> Int
+uses io:
+    if host.check_only() && (host.kind() == 1 || host.kind() == 2):
+        checked = paths.absolute(str.intern(host.source_input()))
+    return checked
+
+pub func checked_input() -> wire.View
+uses io:
+    if checked != 0:
+        return str.text(checked)
+    return host.input_path()
+
+// The lightweight single-file Capsule syntax has no project identity.
+// Its original source positions are used by the language diagnostic path.
+func full(body: Int) -> Bool
+uses io:
+    fields.start(body)
+    var identity = false
+    var revision = false
+    while fields.next():
+        let key = fields.get(0)
+        if str.is(key, "services:"):
+            return false
+        if str.is(key, "id"):
+            identity = true
+        if str.is(key, "version"):
+            revision = true
+    return identity && revision
+
+func sources(doc: Int, index: Int) -> Int
+uses io:
+    let dir = cap.root(doc)
+    let fd = files.open(-100, str.text(dir), 2162688)
+    if fd < 0:
+        return host.fail("cannot open Capsule root")
+    host.project_root(index, fd)
+    linux.close(fd as i64)
+    var item = cap.first(doc, cap.SOURCE)
+    if item == 0:
+        var j: Int = 0
+        while j < 7:
+            let id = paths.join(dir, graph.default_root(j))
+            if paths.kind(id) == 4:
+                host.project_source(index, str.text(id))
+            j += 1
+    while item != 0:
+        host.project_source(index, str.text(paths.join(dir, cap.key(item))))
+        item = cap.next(item)
+    return doc
+
+func bind(doc: Int, index: Int) -> Int
+uses io:
+    sources(doc, index)
+    let unsafe_row = cap.find(doc, cap.POLICY, str.literal("unsafe"))
+    let deny = unsafe_row != 0 && str.is(cap.get(unsafe_row, 1), "deny")
+    let marker = bin.pos()
+    json.quoted(str.text(cap.value(doc, cap.ID)))
+    bin.byte0(32)
+    json.quoted(str.text(cap.value(doc, cap.VERSION)))
+    bin.byte0(10)
+    var p = cap.first(doc, cap.PERMISSION)
+    while p != 0:
+        // Eco distribution metadata participates in graph and lock checks.
+        // Neither permission grants general file access or a Surface effect.
+        let key = cap.key(p)
+        if !str.is(key, "ui") && !str.is(key, "fs.readWrite.userData"):
+            str.emit(key)
+            bin.byte0(10)
+        p = cap.next(p)
+    let offset = host.generated(bin.tail(marker))
+    bin.rewind(marker)
+    return manifest.project(index, offset, cap.strict(doc), deny)
+
+// The first declared target is the application default, even when the lock
+// uses a sorted list. Preserve declaration order for --all-targets as well.
+func platforms(doc: Int) -> Int
+uses io:
+    var after: Int = -1
+    while true:
+        let best = graph.platform(doc, after)
+        if best == 0:
+            break
+        manifest.platform(targets.parse(str.text(cap.key(best))))
+        after = cap.get(best, 4)
+    return 0
+
+func validate(doc: Int) -> Int
+uses io:
+    if paths.kind(graph.lock_path(doc)) == 0:
+        return doc
+    // The object and interface decoders use compilation arenas. Keep the
+    // application independent of tokens or imports found inside artifacts.
+    let worker = process.fork()
+    if worker == 0:
+        if locks.sync(doc, true):
+            if graph.size() > 1 && cap.first(doc, cap.ARTIFACT) != 0:
+                modules.collect(doc)
+                if !modules.current(doc, false, -1):
+                    linux.syscall1(231u64, 1u64)
+            linux.syscall1(231u64, 0u64)
+        linux.syscall1(231u64, 1u64)
+    if process.wait(worker, true) != 0:
+        return host.fail("missing or stale project lock; repair with project sync")
+    return doc
+
+// Keep the dependency build separate: its workers must not inherit the root's
+// output path, PGO settings, telemetry, or application-specific linker options.
+func repair(doc: Int) -> Int
+uses io:
+    invoke.compiler("project")
+    tool.arg("sync")
+    if host.multiple():
+        tool.arg("--all-targets")
+    else if host.selected():
+        tool.option("--target=", wire.text_view(host.triple()))
+    let mark = bin.pos()
+    bin.number(host.jobs())
+    tool.option("--jobs=", bin.tail(mark))
+    bin.rewind(mark)
+    tool.option("", str.text(cap.root(doc)))
+    if invoke.execute(0, 0) != 0:
+        str.emit(invoke.text())
+        bin.byte0(10)
+        bin.send(2)
+        return host.fail("dependency artifact repair failed")
+    bin.raw("Artifacts repaired: ")
+    str.emit(cap.file(doc))
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(mark)
+    // Sync can add artifact declarations. Validate the new manifest and lock.
+    return cap.load(cap.file(doc))
+
+pub func prepare() -> Bool
+uses io:
+    if host.materializing() || host.history() || host.mesh() || host.pinning():
+        return false
+    let raw = host.source_input()
+    if raw.len == 0:
+        return false
+    str.start()
+    let input = paths.absolute(paths.clean(raw))
+    let kind = paths.source_kind(input)
+    if host.listing() && kind == 4:
+        host.failure("interface requires a source file, not a directory: ", raw)
+    if kind != 4 && kind != 8:
+        return false
+    var dir = input
+    if kind == 8:
+        dir = paths.parent(input)
+    let file = paths.discover(dir, "Capsule.t4")
+    if file == 0 || kind == 4 && paths.parent(file) != input:
+        return false
+    let body = paths.read(file)
+    if !full(body):
+        host.reset_document()
+        return false
+    var doc = cap.parse(file, body)
+    let selected = kind == 8 && file != input
+    if selected && graph.entry_path(doc) != input && !modules.member(doc, input):
+        host.reset_document()
+        return false
+    if host.automatic():
+        doc = repair(doc)
+    graph.require(doc)
+    validate(doc)
+    if selected:
+        return mount(doc, input)
+    return mount(doc, graph.entry(doc))
+
+pub func mount(doc: Int, source: Int) -> Bool
+uses io:
+    host.reset_document()
+    host.project_input(str.text(source))
+    remember_entry()
+    platforms(doc)
+    bind(doc, 0)
+    var n: Int = 0
+    var index: Int = 0
+    while n < graph.size():
+        let child = graph.at(n)
+        if child != doc:
+            index += 1
+            bind(child, index)
+        n += 1
+    manifest.activate(1)
+    return true

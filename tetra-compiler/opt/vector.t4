@@ -1,0 +1,209 @@
+// Prove that the complete counted loop is a single unit-stride operation. The
+// backend must guard descriptor bounds and overlapping ranges before using lanes.
+module opt.vector
+
+import frontend.lexer as lex
+import ir.code as ir
+import opt.stack as stack
+
+pub const SUM: Int = 1
+pub const ADD: Int = 2
+pub const COPY: Int = 3
+pub const FILL: Int = 4
+pub const DOT: Int = 5
+var input: Int
+var right_input: Int
+var displacement: [2]Int
+var counter: Int
+var bound_pc: Int
+var tail_pc: Int
+var output: Int
+var constant: Int
+var step: Int
+
+pub func source() -> Int:
+    return input
+
+pub func destination() -> Int:
+    return output
+
+pub func immediate() -> Int:
+    return constant
+
+pub func lanes() -> Int:
+    return step
+
+pub func index() -> Int:
+    return counter
+
+pub func limit() -> Int:
+    return bound_pc
+
+pub func tail() -> Int:
+    return tail_pc
+
+pub func second() -> Int:
+    return right_input
+
+pub func base(side: Int) -> Int:
+    return displacement[side]
+
+func local(pc: Int, slot: Int) -> Bool:
+    return ir.op(pc) == ir.LOCAL && ir.arg(pc) == slot
+
+func descriptor(pc: Int) -> Bool:
+    return ir.op(pc) == ir.LOCAL || ir.op(pc) == ir.ARRAY
+
+func plus(pc: Int) -> Bool:
+    if ir.op(pc) != ir.BINARY || ir.aux(pc) != 1:
+        return false
+    return lex.eq(ir.arg(pc), "+") || lex.eq(ir.arg(pc), "+=")
+
+func sum(at: Int, size: Int, index: Int, collection: Int) -> Int:
+    if !plus(at + size - 2) || ir.op(at + size - 1) != ir.SAVE:
+        return 0
+    let dst = ir.arg(at + size - 1)
+    if size == 6 && local(at, dst) && descriptor(at + 1) && local(at + 2, index):
+        if ir.op(at + 3) != ir.INDEX || ir.arg(at + 3) != 11:
+            return 0
+        input = at + 1
+    else if size == 8 && collection != 0 && local(at, collection) && local(at + 1, index):
+        if ir.op(at + 2) != ir.INDEX || ir.arg(at + 2) != 11:
+            return 0
+        if ir.op(at + 3) != ir.SAVE || !local(at + 4, dst) || !local(at + 5, ir.arg(at + 3)):
+            return 0
+        input = at
+    else:
+        return 0
+    output = at + size - 1
+    return SUM
+
+func stores(at: Int, size: Int, index: Int) -> Int:
+    let last = at + size - 1
+    if ir.op(last) != ir.PUT || !descriptor(at) || !local(at + 1, index):
+        return 0
+    let ty = ir.arg(last)
+    if ty == 14:
+        step = 16
+    else if ty != 11:
+        return 0
+    output = at
+    if size == 4 && ir.op(at + 2) == ir.IMM:
+        constant = ir.arg(at + 2)
+        if step == 16:
+            constant = (constant & 255) * 16843009
+        return FILL
+    if !descriptor(at + 2) || !local(at + 3, index):
+        return 0
+    if ir.op(at + 4) != ir.INDEX || ir.arg(at + 4) != ty:
+        return 0
+    input = at + 2
+    if size == 6:
+        return COPY
+    if size == 8 && ty == 11 && ir.op(at + 5) == ir.IMM && plus(at + 6):
+        constant = ir.arg(at + 5)
+        return ADD
+    return 0
+
+func invariant(pc: Int, dst: Int) -> Bool:
+    if ir.op(pc) == ir.IMM:
+        return true
+    return ir.op(pc) == ir.LOCAL && ir.arg(pc) != counter && ir.arg(pc) != dst
+
+// Match a single indexed read, optionally translated by a loop-invariant
+// Int. The accumulator and counter are the only writes in a dot product.
+func factor(at: Int, side: Int, dst: Int) -> Int:
+    if !descriptor(at):
+        return 0
+    var i = at + 1
+    displacement[side] = -1
+    if plus(i + 2):
+        if local(i, counter) && invariant(i + 1, dst):
+            displacement[side] = i + 1
+        else if local(i + 1, counter) && invariant(i, dst):
+            displacement[side] = i
+        else:
+            return 0
+        i += 3
+    else if local(i, counter):
+        i += 1
+    else:
+        return 0
+    if ir.op(i) != ir.INDEX || ir.arg(i) != 11:
+        return 0
+    return i + 1
+
+func dot(start: Int, size: Int) -> Int:
+    let last = start + size - 1
+    if ir.op(last) != ir.SAVE || !plus(last - 1):
+        return 0
+    let dst = ir.arg(last)
+    if dst == counter || !local(start, dst) || !invariant(bound_pc, dst):
+        return 0
+    let times = last - 2
+    if ir.op(times) != ir.BINARY || ir.aux(times) != 1 || !lex.eq(ir.arg(times), "*"):
+        return 0
+    input = start + 1
+    right_input = factor(input, 0, dst)
+    if right_input == 0 || factor(right_input, 1, dst) != times:
+        return 0
+    output = last
+    return DOT
+
+// A while loop has an observable induction variable. Require exactly
+// i < end, a straight-line dot product, and a final i = i + 1.
+func counted(pc: Int) -> Int:
+    if !stack.targeted(pc) || ir.op(pc + 3) != ir.FALSE:
+        return 0
+    if ir.op(pc + 2) != ir.BINARY || ir.aux(pc + 2) != 1 || !lex.eq(ir.arg(pc + 2), "<"):
+        return 0
+    let back = ir.arg(pc + 3) - 1
+    let size = back - pc - 8
+    if back >= ir.pc() || size < 10 || size > 14 || ir.op(back) != ir.JUMP || ir.arg(back) != pc:
+        return 0
+    counter = ir.arg(pc)
+    if ir.op(back - 1) != ir.SAVE || ir.arg(back - 1) != counter || !plus(back - 2) ||
+       ir.op(back - 3) != ir.IMM || ir.arg(back - 3) != 1 || !local(back - 4, counter):
+        return 0
+    var i = pc + 5
+    while i <= back:
+        if stack.leader(i):
+            return 0
+        i += 1
+    bound_pc = pc + 1
+    tail_pc = pc
+    return dot(pc + 4, size)
+
+pub func match_loop(pc: Int) -> Int:
+    if pc + 10 >= ir.pc():
+        return 0
+    step = 4
+    if ir.op(pc) == ir.LOCAL:
+        return counted(pc)
+    if pc < 1 || ir.arg(pc) != pc + 2 || ir.op(pc + 1) != ir.INC:
+        return 0
+    let index = ir.arg(pc + 1)
+    if ir.op(pc - 1) != ir.SAVE || !local(pc + 2, index) || !local(pc + 3, ir.arg(pc - 1)):
+        return 0
+    if ir.op(pc + 4) != ir.LESS || ir.op(pc + 5) != ir.FALSE:
+        return 0
+    let start = pc + 6
+    let back = ir.arg(pc + 5) - 1
+    let size = back - start
+    if size < 4 || size > 14 || size % 2 != 0:
+        return 0
+    if ir.op(back) != ir.JUMP || ir.arg(back) != pc + 1:
+        return 0
+    var i = start + 1
+    while i <= back:
+        if stack.leader(i):
+            return 0
+        i += 1
+    counter = index
+    bound_pc = pc + 3
+    tail_pc = pc + 2
+    if size >= 10:
+        return dot(start, size)
+    if ir.op(back - 1) == ir.SAVE:
+        return sum(start, size, index, ir.aux(pc + 1))
+    return stores(start, size, index)

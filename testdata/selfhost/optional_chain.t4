@@ -1,0 +1,41 @@
+struct Server:
+    port: i64
+
+struct Config:
+    server: Server?
+
+extension Server:
+    func shifted(self: borrow Server, delta: i64) -> i64:
+        return self.port + delta
+
+var calls: Int
+
+func next() -> i64:
+    calls += 1
+    return calls as i64
+
+func lookup(mode: Int) -> Config?:
+    calls += 1
+    if mode == 0:
+        return none
+    if mode == 1:
+        return Config(server: none)
+    return Config(server: Server(port: 10i64))
+
+func main() -> Int:
+    let first = lookup(2)?.server?.shifted(next()) ?? next()
+    if calls != 2 || first != 12i64:
+        return 1
+    for mode in 0..=1:
+        let prior = calls
+        let value = lookup(mode)?.server?.shifted(next()) ?? next()
+        if calls != prior + 2 || value != calls as i64:
+            return 2
+    let fallback = lookup(0)?.server?.port ?? 8080
+    if fallback != 8080i64:
+        return 3
+    guard let server = lookup(2)?.server else:
+        return 4
+    if server.port != 10i64 || calls != 8:
+        return 5
+    return none ?? 0

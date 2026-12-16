@@ -1,0 +1,165 @@
+// All writes to a private array are known before choosing column widths.
+// Include the zero initializer, and intersect the storage options across
+// every constructor, including error paths and code outside the hot loop.
+module opt.column_widths
+
+import frontend.lexer as lex
+import ir.code as ir
+import opt.stack as stack
+import opt.row_updates as updates
+import sema.symbols as sym
+
+const CAP: Int = 65536
+var base: [65536]Int
+var options: [65536]u8
+var offset: [65536]Int
+var used: Int
+var low: Int
+var high: Int
+
+pub func prepare(id: Int) -> Int:
+    let n = sym.size(sym.element(id) - 32)
+    if n > updates.FIELDS || used + n >= CAP:
+        return 0
+    base[id] = used + 1
+    used += n
+    return n
+
+pub func place(id: Int, field: Int, bytes: Int) -> Int:
+    if base[id] != 0:
+        offset[base[id] + field] = bytes
+    return bytes
+
+pub func displacement(id: Int, field: Int, natural: Int) -> Int:
+    if base[id] == 0:
+        return natural
+    return offset[base[id] + field]
+
+pub func physical(id: Int, field: Int) -> Int:
+    let declared = sym.argtype(sym.element(id) - 32, field)
+    if base[id] == 0 || (declared != 1 && declared != 6):
+        return declared
+    let value = options[base[id] + field] as Int
+    if value & 1 != 0:
+        return sym.I8
+    if value & 2 != 0:
+        return 4
+    if value & 4 != 0:
+        return 15
+    if value & 8 != 0:
+        return 7
+    return declared
+
+func forbid(id: Int) -> Int:
+    for i in 0..<sym.size(sym.element(id) - 32):
+        options[base[id] + i] = 16u8
+    return 0
+
+pub func update(id: Int) -> Int:
+    if base[id] != 0:
+        for i in 0..<sym.size(sym.element(id) - 32):
+            // SIMD stores and scalar updates use the full destination width.
+            if updates.modified(i):
+                options[base[id] + i] = 16u8
+    return 0
+
+func literal(pc: Int) -> Bool:
+    return ir.op(pc) == ir.IMM || ir.op(pc) == ir.WIDE && ir.aux(pc) == 0 && ir.arg(pc) >= 0
+
+// Compute a small interval only if none of the intermediate operations can
+// wrap. A mask bounds an arbitrary input; a signed right shift does not.
+func interval(pc: Int, first: Int) -> Bool:
+    if pc < first:
+        return false
+    let value = ir.arg(pc)
+    if literal(pc) && pc == first && value >= -65535 && value <= 65535:
+        low = value
+        high = value
+        return true
+    if ir.op(pc) == ir.CAST && (value == 1 || value == 6):
+        return interval(pc - 1, first) && (value == 1 || low >= 0)
+    if ir.op(pc) == ir.NEG && ir.aux(pc) == 1 && interval(pc - 1, first):
+        let bottom = -high
+        high = -low
+        low = bottom
+        return true
+    let ty = ir.aux(pc)
+    if ir.op(pc) != ir.BINARY || pc < first + 2 || !literal(pc - 1) || ty != 1 && ty != 6:
+        return false
+    let n = ir.arg(pc - 1)
+    if n < 0 || n > 65535:
+        return false
+    if lex.eq(value, "&"):
+        low = 0
+        high = n
+        return true
+    if ty == 6 && lex.eq(value, ">>") && n >= 16 && n < 32:
+        low = 0
+        high = 65535 >> (n - 16)
+        return true
+    if !interval(pc - 2, first):
+        return false
+    if lex.eq(value, "-"):
+        low -= n
+        high -= n
+    else if lex.eq(value, "+"):
+        low += n
+        high += n
+    else:
+        return false
+    return (ty != 6 || low >= 0) && low >= -65535 && high <= 65535
+
+func record_range(slot: Int, pc: Int, first: Int) -> Int:
+    var mask = 16
+    if interval(pc, first):
+        if low >= -128 && high < 128:
+            mask = mask | 1
+        if low >= 0 && high < 256:
+            mask = mask | 2
+        if low >= -32768 && high < 32768:
+            mask = mask | 4
+        if low >= 0 && high < 65536:
+            mask = mask | 8
+    if options[slot] != 0u8:
+        mask = mask & options[slot] as Int
+    options[slot] = mask as u8
+    return mask
+
+// Each scalar constructor argument must be an independent expression.
+func start(last: Int) -> Int:
+    var need = 1
+    var pc = last
+    while pc > 0 && last - pc < 96 && !stack.targeted(pc):
+        let op = ir.op(pc)
+        if op == ir.BINARY:
+            need += 1
+        else if op == ir.IMM || op == ir.WIDE || op == ir.LOCAL || op == ir.GLOBAL:
+            need -= 1
+        else if op != ir.CAST && op != ir.NEG && op != 0:
+            return 0
+        if need == 0:
+            return pc
+        pc -= 1
+    return 0
+
+pub func store(pc: Int) -> Int:
+    let id = ir.arg(pc)
+    if base[id] == 0:
+        return 0
+    if pc < 2 || stack.targeted(pc):
+        return forbid(id)
+    if ir.op(pc - 1) == ir.ROW && ir.arg(pc - 1) == id:
+        return 0
+    let record = sym.element(id) - 32
+    if ir.op(pc - 1) != ir.RECORD || ir.aux(pc - 1) != record || stack.targeted(pc - 1):
+        return forbid(id)
+    var field = sym.size(record)
+    var last = pc - 2
+    while field > 0:
+        field -= 1
+        let first = start(last)
+        if first == 0:
+            return forbid(id)
+        record_range(base[id] + field, last, first)
+        last = first - 1
+    return pc

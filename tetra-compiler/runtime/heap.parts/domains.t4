@@ -1,0 +1,299 @@
+// Linux MemoryDomainSlotV2 and its same-ordinal allocator authority.
+// All public entries, including imported object calls, hold the heap lock.
+module runtime.heap
+
+const ARENA: Int = 216
+const AUTH_ARENA: Int = 11736
+const DOMAIN_BYTES: usize = 8392704usize
+const AUTH_BYTES: usize = 4194304usize
+const DOMAINS: Int = 65536
+const PINS: Int = 64
+const BLOCKS: Int = 72
+const IN_USE: Int = 80
+const PENDING: Int = 88
+const CHILDREN: Int = 96
+var domain_pages: usize
+var authority_pages: usize
+
+func zero_words(base: usize, bytes: Int) -> Int
+uses mem:
+    var i = 0
+    while i < bytes:
+        put(base, i, 0usize)
+        i += 8
+    return i
+
+func copy_digest(from: usize, to: usize) -> Int
+uses mem:
+    for i in 0..<4:
+        put(to, i * 8, load(from, i * 8))
+    return 1
+
+func same_digest(a: usize, b: usize) -> Bool
+uses mem:
+    var difference = 0usize
+    for i in 0..<4:
+        difference = difference | (load(a, i * 8) ^ load(b, i * 8))
+    return difference == 0usize
+
+func unmap_guarded(at: usize, n: usize) -> Bool
+uses io:
+    return at >= PAGE && release_v1(at - PAGE, n + PAGE + PAGE) == 0i64
+
+func ensure_domains() -> usize
+uses io, mem:
+    if domain_pages != 0usize:
+        return 0usize
+    let arena = guarded(DOMAIN_BYTES)
+    if arena == 0usize:
+        return 4usize
+    put(arena, 0, pair(2, 4096))
+    put(arena, 8, pair(128, DOMAINS))
+    put(arena, 40, 1usize)
+    put(arena, 48, 1usize)
+    copy_digest(root + 11976usize, arena + 56usize)
+    domain_pages = arena
+    put(root, 208, 1usize)
+    put(root, ARENA, arena)
+    return 0usize
+
+func registry_valid() -> Bool
+uses mem:
+    let arena = domain_pages
+    if load(root, ARENA) != arena || load(root, AUTH_ARENA) != authority_pages ||
+       load(root, 11744) != AUTH_BYTES || load(root, 12008) != DOMAIN_BYTES ||
+       load(root, 11752) != DOMAINS as usize || load(root, 11760) != 1usize:
+        return false
+    if authority_pages == 0usize:
+        return false
+    if arena == 0usize:
+        return load(root, 208) == 0usize && load(root, NONPROCESS) == 0usize
+    if load(arena, 0) != pair(2, 4096) ||
+       load(arena, 8) != pair(128, DOMAINS) || load(arena, 48) != load(root, 208) ||
+       !same_digest(arena + 56usize, root + 11976usize):
+        return false
+    let virgin = low(load(arena, 16))
+    let first = high(load(arena, 16))
+    let available = low(load(arena, 24))
+    let retired = high(load(arena, 24))
+    let live = load(arena, 32)
+    return virgin >= 0 && virgin <= DOMAINS && first >= 0 && first <= virgin &&
+        available >= 0 && available <= virgin && retired >= 0 && retired <= virgin &&
+        (first == 0) == (available == 0) && live == load(root, NONPROCESS) &&
+        live <= virgin as usize && live as Int + available + retired == virgin
+
+func domain_at(index: Int) -> usize:
+    return domain_pages + PAGE + (index * 128) as usize
+
+func authority_at(index: Int) -> usize:
+    return authority_pages + (index * 64) as usize
+
+func active_authority(record: usize, domain: usize, auth: usize) -> Bool
+uses mem:
+    return low(auth) == low(domain) && load(record, 0) == pair(2, high(auth)) &&
+        load(record, 8) == domain && load(record, 16) == pair(2, 2) &&
+        load(record, 24) == load(root, EPOCH) && same_digest(record + 32usize, root + 24usize)
+
+// Return either a checked record address or a status below PAGE. A
+// closing domain may finish a drop but cannot admit fresh allocations.
+func resolve_domain(domain: usize, auth: usize, closing: Bool) -> usize
+uses io, mem:
+    if domain == load(root, HANDLE):
+        if auth != load(root, AUTHORITY) ||
+           !active_authority(root + RECORD as usize, domain, auth):
+            return 10usize
+        return root
+    let ordinal = low(domain)
+    if ordinal < 1 || ordinal > DOMAINS || high(domain) == 0 || domain_pages == 0usize:
+        return 10usize
+    if !registry_valid():
+        return fault(2008) as usize
+    if ordinal > low(load(domain_pages, 16)):
+        return 10usize
+    let slot = domain_at(ordinal - 1)
+    let control = load(slot, 0)
+    if high(control) != high(domain) || load(slot, 8) != domain:
+        return 10usize
+    let state = low(control)
+    if state == 4 || state == 3 && !closing:
+        return 11usize
+    if state != 2 && state != 3:
+        return 15usize
+    if !active_authority(authority_at(ordinal - 1), domain, auth):
+        return 10usize
+    return slot
+
+func parent_slot(parent: usize, auth: usize, kind: usize, row: usize) -> usize
+uses io, mem:
+    var owner = 1usize
+    if kind == 4usize:
+        owner = load(row, 16)
+    if parent == load(root, HANDLE):
+        if owner != 1usize && owner != 6usize:
+            return 13usize
+        return resolve_domain(parent, auth, false)
+    if owner != 2usize && owner != 3usize:
+        return 13usize
+    let slot = resolve_domain(parent, auth, false)
+    if slot < PAGE:
+        return slot
+    if high(load(slot, 32)) != owner as Int || load(slot, 40) != load(row, 24) ||
+       load(slot, 48) != load(row, 32):
+        return 13usize
+    if load(slot, PINS) & claim_mask() != 0usize:
+        return 15usize
+    if load(slot, CHILDREN) == ~0usize || load(slot, PINS) == claim_mask() - 1usize:
+        return 4usize
+    return slot
+
+// Consume a free ordinal before extending the virgin prefix. Generation
+// never wraps. All recoverable admission checks precede the first mutation.
+func reserve_domain() -> usize
+uses io, mem:
+    let err = ensure_domains()
+    if err != 0usize:
+        return err
+    let arena = domain_pages
+    if !registry_valid():
+        return fault(2008) as usize
+    let sequence = load(arena, 40)
+    if sequence >= 0xffffffffu64 as usize:
+        return 4usize
+    var index = low(load(arena, 16))
+    let head = high(load(arena, 16))
+    if head == 0:
+        if index == DOMAINS:
+            return 4usize
+        put(arena, 16, (index + 1) as usize)
+    else:
+        index = head - 1
+        let recycled = domain_at(index)
+        let link = load(recycled, 16)
+        if low(load(recycled, 0)) != 4 || link > low(load(arena, 16)) as usize ||
+           link == head as usize || (link == 0usize) != (low(load(arena, 24)) == 1):
+            return fault(2017) as usize
+        put(arena, 16, pair(low(load(arena, 16)), link as Int))
+        add(arena, 24, ~0usize)
+    put(arena, 40, sequence + 1usize)
+    return pair(index + 1, (sequence + 1usize) as Int)
+
+func open_domain(parent: usize, auth: usize, kind: usize, owner: usize,
+                 handle: usize, epoch: usize, budget: usize, output: usize) -> usize
+uses io, mem:
+    let row = resolve_owner(owner, handle, epoch, false)
+    if row < PAGE:
+        return row
+    if kind == 4usize && load(row, 24) != budget:
+        return 1usize
+    let ancestor = parent_slot(parent, auth, owner, row)
+    if ancestor < PAGE:
+        return ancestor
+    if ancestor != root:
+        add(ancestor, PINS, 1usize)
+    let domain = reserve_domain()
+    if ancestor != root:
+        add(ancestor, PINS, ~0usize)
+    if domain < PAGE:
+        return domain
+    let index = low(domain) - 1
+    let slot = domain_at(index)
+    let record = authority_at(index)
+    let version = high(domain)
+    zero_words(slot, 128)
+    put(slot, 0, pair(1, version))
+    put(slot, 8, domain)
+    put(slot, 16, parent)
+    put(slot, 24, auth)
+    put(slot, 32, pair(kind as Int, owner as Int))
+    put(slot, 40, handle)
+    put(slot, 48, epoch)
+    put(slot, 56, budget)
+    put(record, 0, pair(1, version))
+    put(record, 8, domain)
+    put(record, 16, pair(2, 2))
+    put(record, 24, load(root, EPOCH))
+    copy_digest(root + 24usize, record + 32usize)
+    put(record, 0, pair(2, version))
+    if ancestor != root:
+        add(ancestor, CHILDREN, 1usize)
+    add(root, NONPROCESS, 1usize)
+    add(domain_pages, 32, 1usize)
+    let field = owner_pair_offset(owner)
+    put(row, field, domain)
+    put(row, field + 8, domain)
+    put(slot, 0, pair(2, version))
+    put(output, 0, domain)
+    put(output, 8, domain)
+    return 0usize
+
+pub func domain_open_v2(parent: usize, auth: usize, kind: usize, owner: usize,
+                        handle: usize, epoch: usize, budget: usize, output: usize) -> usize
+uses io, mem:
+    let status = admission()
+    if status == 6usize:
+        return status
+    if output == 0usize || output & 7usize != 0usize:
+        return 1usize
+    put(output, 0, 0usize)
+    put(output, 8, 0usize)
+    if status != 0usize:
+        return status
+    if parent == 0usize || auth == 0usize || handle == 0usize || epoch == 0usize ||
+       owner != expected_owner(kind) || !valid_budget(kind, handle, budget):
+        return 1usize
+    let entered = enter_directory()
+    if entered != 0usize:
+        return entered
+    return leave_directory(open_domain(parent, auth, kind, owner, handle, epoch, budget, output))
+
+func close_domain(domain: usize, auth: usize, owner: usize, handle: usize, epoch: usize) -> usize
+uses io, mem:
+    let row = resolve_owner(owner, handle, epoch, true)
+    if row < PAGE:
+        return row
+    let slot = resolve_domain(domain, auth, true)
+    if slot < PAGE:
+        return slot
+    let field = owner_pair_offset(owner)
+    if load(row, field) != domain || load(row, field + 8) != auth ||
+       high(load(slot, 32)) != owner as Int || load(slot, 40) != handle || load(slot, 48) != epoch:
+        return fault(2016) as usize
+    let version = high(domain)
+    put(slot, 0, pair(3, version))
+    if load(slot, PINS) != 0usize:
+        return 15usize
+    if load(slot, PENDING) != 0usize:
+        drain_queue(0usize, domain, 4096)
+    if load(slot, BLOCKS) != 0usize || load(slot, IN_USE) != 0usize ||
+       load(slot, PENDING) != 0usize || load(slot, CHILDREN) != 0usize:
+        return 12usize
+    let parent = resolve_domain(load(slot, 16), load(slot, 24), true)
+    if parent < PAGE || parent == slot || parent != root && load(parent, CHILDREN) == 0usize ||
+       load(root, NONPROCESS) == 0usize:
+        return fault(2017) as usize
+    let record = authority_at(low(domain) - 1)
+    put(record, 0, pair(3, version))
+    if parent != root:
+        add(parent, CHILDREN, ~0usize)
+    add(root, NONPROCESS, ~0usize)
+    add(domain_pages, 32, ~0usize)
+    let prior = load(domain_pages, 16)
+    put(slot, 16, high(prior) as usize)
+    put(domain_pages, 16, pair(low(prior), low(domain)))
+    add(domain_pages, 24, 1usize)
+    put(record, 0, pair(4, version))
+    put(slot, 0, pair(4, version))
+    put(row, field, 0usize)
+    put(row, field + 8, 0usize)
+    return 0usize
+
+pub func domain_close_v2(domain: usize, auth: usize, owner: usize,
+                         handle: usize, epoch: usize) -> usize
+uses io, mem:
+    let entered = enter_directory()
+    if entered != 0usize:
+        return entered
+    if domain == 0usize || auth == 0usize || domain == pair(1, 1) ||
+       handle == 0usize || epoch == 0usize:
+        return leave_directory(1usize)
+    return leave_directory(close_domain(domain, auth, owner, handle, epoch))

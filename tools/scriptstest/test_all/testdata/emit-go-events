@@ -13,8 +13,8 @@ emit() {
   printf '}\n'
 }
 while IFS=$'\t' read -r package test_name; do
-  if [[ "$mode" == compiler-cases && "$package" != compiler ||
-    "$mode" == other-packages && "$package" == compiler ]]; then
+  if [[ "$mode" == compiler-cases && "$package" != compiler/driver ||
+    "$mode" == other-packages && "$package" == compiler/driver ]]; then
     continue
   fi
   if [[ "$mode" != compiler-cases && -z "${packages[$package]:-}" ]]; then

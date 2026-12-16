@@ -1,0 +1,97 @@
+// Explicit freestanding assembly is a second ELF member. Keep labels and
+// relocations intact so references can cross between the two languages.
+module link.global_assembly
+
+import frontend.asm_check as checks
+import frontend.lexer as lex
+import ir.assembly_data as data
+import ir.x86_registers as regs
+import lib.core.wire as wire
+import link.assembly as assembler
+import link.elf_input as elf
+import link.image as bin
+import link.product as product
+import runtime.host as host
+
+var tokens: [4096]Int
+var count: Int
+var bytes: Int
+
+func directive(text: wire.View, at: Int, name: borrow String) -> Bool:
+    var i = 0
+    while i < name.len:
+        let c = wire.view_byte(text, at + i)
+        if (c | 32) != name[i] as Int:
+            return false
+        i += 1
+    return true
+
+// Like inline asm, module assembly cannot read another file. Also reject
+// computed directives, line continuations and splicing via block comments.
+func inspect(t: Int, text: wire.View) -> Int
+uses io:
+    var i = 0
+    while i < text.len:
+        let c = wire.view_byte(text, i)
+        if c == 0 || c == 92 || c == 47 && wire.view_byte(text, i + 1) == 42:
+            return lex.error(t, "global_asm cannot splice assembler directives")
+        if c == 46:
+            if directive(text, i + 1, "include") || directive(text, i + 1, "incbin"):
+                return lex.error(t, "global_asm cannot include files")
+            if directive(text, i + 1, "macro") || directive(text, i + 1, "altmacro") ||
+               directive(text, i + 1, "irp"):
+                return lex.error(t, "global_asm cannot generate directives with macros")
+        i += 1
+    return text.len
+
+pub func declare(t: Int) -> Int
+uses io:
+    if lex.kind(t) != 3 || count >= 4096:
+        return lex.syntax(t, "expected a global_asm string literal")
+    if !host.check_only():
+        host.assembly_link()
+    if lex.end(t) - lex.begin(t) > 1048576 - bytes:
+        return lex.error(t, "assembly must fit in 1 MiB")
+    let at = bin.pos()
+    product.string_data(t)
+    bytes += inspect(t, bin.tail(at)) + 1
+    bin.rewind(at)
+    tokens[count] = t
+    count += 1
+    return t
+
+func verify(t: Int, obj: wire.View) -> Int
+uses io:
+    let table = assembler.table_offset(t, obj)
+    let count0 = assembler.section_count(obj)
+    var i = 1
+    while i < count0:
+        let h = table + i * assembler.section_size()
+        if elf.word(obj, h + 8) & 4 != 0 && elf.word(obj, h + 4) == 1:
+            let body = assembler.section_data(obj, h)
+            if body.len > 0:
+                checks.verify(t, body, regs.NAKED | regs.MODULE, 0)
+        i += 1
+    return 0
+
+pub func present() -> Bool:
+    return count > 0
+
+pub func member() -> Int
+uses io:
+    if !present():
+        return 0
+    let mark = bin.pos()
+    if mark > 16777215 - bytes:
+        return host.fail("assembly exceeds image capacity")
+    var i = 0
+    while i < count:
+        product.string_data(tokens[i])
+        bin.byte0(10)
+        i += 1
+    assembler.assemble(tokens[0], mark)
+    let handle = data.store(bin.tail(mark))
+    bin.rewind(mark)
+    if host.no_sse() || host.no_red_zone():
+        verify(tokens[0], data.load(handle))
+    return handle

@@ -1,0 +1,9 @@
+manifest "tetra.capsule.v1"
+capsule Resolver:
+    id "tetra://examples/resolver"
+    version "1.0.0"
+    entry "main.t4"
+    allow:
+        net.connect("API.EXAMPLE.COM:443")
+        io
+        link

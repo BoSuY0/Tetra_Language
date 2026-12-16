@@ -1,0 +1,167 @@
+// Verify signed programs before authorizing execution. The default development
+// identity belongs to the local user; isolated callers can omit the cache.
+module link.todex
+
+import lib.core.crypto.ed25519 as ed
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as sha
+import runtime.files as files
+import runtime.host as host
+
+const IDENTITY: String = "todex-signing.seed"
+
+func read_seed(fd: Int, seed: inout wire.Buffer) -> Bool
+uses io:
+    if fd < 0:
+        return false
+    let ok = files.owned_file(fd) && files.contents(fd, seed) == ed.SEED_BYTES
+    linux.close(fd as i64)
+    return ok
+
+func matches(key: wire.View) -> Bool
+uses io:
+    var public = wire.allocate(ed.PUBLIC_BYTES)
+    var work = ed.workspace()
+    defer:
+        wire.close(public)
+        ed.close(work)
+    if public.status != 0 || work.status != 0:
+        return false
+    if !ed.public_key(key, public, 0, work):
+        return false
+    return bin.compare(wire.view(public, 0, ed.PUBLIC_BYTES), host.view(9, ed.PUBLIC_BYTES)) == 0
+
+// A supplied signer pin never grants the local, unsandboxed execution policy.
+func local_signer(dir: Int) -> Bool
+uses io:
+    var seed = wire.allocate(ed.SEED_BYTES + 1)
+    let fd = files.open(dir, wire.text_view(IDENTITY), 2048)
+    let loaded = read_seed(fd, seed)
+    let trusted = loaded && seed.status == 0 && matches(wire.view(seed, 0, ed.SEED_BYTES))
+    wire.clear(seed, 0, ed.SEED_BYTES + 1)
+    wire.close(seed)
+    return trusted
+
+func card(digest: wire.View, stdout: Bool) -> Int
+uses io:
+    let start = bin.pos()
+    bin.raw("Todex permission card\n  signer: sha256:")
+    bin.append(digest)
+    bin.raw("\n  allow: ")
+    if stdout:
+        bin.raw("io (write to stdout)")
+    if host.structured() & 16 != 0:
+        if stdout:
+            bin.raw(", ")
+        bin.raw("surface (window and input), link (bundled Surface and UI providers)")
+    else if !stdout:
+        bin.raw("none")
+    bin.byte0(10)
+    bin.send_from(2, start)
+    return bin.rewind(start)
+
+pub func authorize(dir: Int, stdout: Bool) -> Int
+uses io:
+    var local = false
+    if dir >= 0:
+        local = local_signer(dir)
+        linux.close(dir as i64)
+    let pin = host.signer()
+    let digest = sha.hex(host.view(9, ed.PUBLIC_BYTES))
+    if host.running() && !local:
+        card(digest, stdout)
+        if pin.len == 0:
+            return host.fail("untrusted Todex signer; supply the expected --trust-signer")
+    if pin.len != 0 && bin.compare(pin, digest) != 0:
+        return host.fail("untrusted Todex signer: supplied signer pin does not match")
+    if host.running():
+        return host.authorize(local)
+    return 0
+
+pub func authentic(data: wire.View) -> Bool
+uses io:
+    let end = data.len
+    if end <= 105 || end > 16777216:
+        return false
+    let magic = "TETRATDX\x01"
+    var i: Int = 0
+    while i < magic.len:
+        if wire.view_byte(data, i) != magic[i] as Int:
+            return false
+        i += 1
+    var work = ed.workspace()
+    defer:
+        ed.close(work)
+    unsafe:
+        let signer = __method.offset(data.data, 9isize)
+        let sig = __method.offset(data.data, (end - ed.SIGNATURE_BYTES) as isize)
+        let public = wire.View(data: signer, len: ed.PUBLIC_BYTES)
+        let body = wire.View(data: data.data, len: end - ed.SIGNATURE_BYTES)
+        let signature = wire.View(data: sig, len: ed.SIGNATURE_BYTES)
+        return work.status == 0 && ed.verify(public, body, signature, work)
+
+pub func header() -> Int:
+    bin.raw("TETRATDX\x01")
+    var i: Int = 0
+    while i < ed.PUBLIC_BYTES:
+        bin.byte0(0)
+        i += 1
+    return bin.pos()
+
+pub func identity(dir: Int, seed: inout wire.Buffer) -> Bool
+uses io:
+    let path = host.key_path()
+    if path.len > 0:
+        return read_seed(files.private_file(path), seed)
+    if dir < 0:
+        return ed.generate_seed(seed, 0)
+    let fd = files.open(dir, wire.text_view(IDENTITY), 2048)
+    if fd != -2:
+        return read_seed(fd, seed)
+    if !ed.generate_seed(seed, 0):
+        return false
+    let leaf = wire.text_view("todex-signing.seed\x00")
+    let body = wire.view(seed, 0, ed.SEED_BYTES)
+    return files.create_mode(dir, leaf, body, 384) == 0
+
+pub func seal(dir: Int) -> Bool
+uses io:
+    var seed = wire.allocate(ed.SEED_BYTES + 1)
+    defer:
+        wire.clear(seed, 0, ed.SEED_BYTES + 1)
+        wire.close(seed)
+        if dir >= 0:
+            linux.close(dir as i64)
+    if seed.status != 0 || !identity(dir, seed):
+        return false
+    return sign(wire.view(seed, 0, ed.SEED_BYTES))
+
+pub func sign(key: wire.View) -> Bool
+uses io:
+    var work = ed.workspace()
+    var result = wire.allocate(ed.PUBLIC_BYTES + ed.SIGNATURE_BYTES)
+    defer:
+        wire.close(result)
+        ed.close(work)
+    if work.status != 0 || result.status != 0:
+        return false
+    if !ed.public_key(key, result, 0, work):
+        return false
+    var i: Int = 0
+    while i < ed.PUBLIC_BYTES:
+        bin.put(9 + i, wire.byte_at(result, i))
+        i += 1
+    let message = bin.view()
+    if !ed.sign(key, message, result, ed.PUBLIC_BYTES, work):
+        return false
+    let public = wire.view(result, 0, ed.PUBLIC_BYTES)
+    let signature = wire.view(result, ed.PUBLIC_BYTES, ed.SIGNATURE_BYTES)
+    if !ed.verify(public, message, signature, work):
+        return false
+    i = 0
+    while i < ed.SIGNATURE_BYTES:
+        bin.byte0(wire.byte_at(result, ed.PUBLIC_BYTES + i))
+        i += 1
+    return true

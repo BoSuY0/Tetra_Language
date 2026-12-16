@@ -328,7 +328,7 @@ func TestTestAllRunsBoundsProofBlockerSuite(t *testing.T) {
 		`TestCheckBoundsProofsWithPLIRRejectsUnknownLiveProof`,
 		`TestValidateMemoryReportRejectsBareBoundsCheckEliminatedWithoutProofID`,
 		`TestMemoryFuzzOracleReportCoversV12ReleaseEvidence`,
-		`require_bounds_go_test_names ./compiler 'Bounds|MemoryFuzzOracle'`,
+		`require_bounds_go_test_names ./compiler/driver 'Bounds|MemoryFuzzOracle'`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf(
@@ -431,8 +431,8 @@ func TestTestAllRunsMemoryFuzzOracleGate(t *testing.T) {
 		`go run ./tools/cmd/repo memory-fuzz-short --tier 1 --report-dir "$fuzz_dir"`,
 		("go run ./tools/cmd/repo validate-memory-fuzz-oracle --report \"$fuz" +
 			"z_dir/memory-fuzz-oracle.json\" --artifact-dir \"$fuzz_dir\""),
-		("require_memory_fuzz_go_test_names ./tools/cmd/memory-fuzz-shor" +
-			"t 'MemoryFuzzShort|Tier|ReportDir'"),
+		"require_memory_fuzz_go_test_names ./tools/internal/repocmd/memory-fuzz-short " +
+			"'MemoryFuzzShort|Tier|ReportDir'",
 		`TestRunMemoryFuzzShortWritesValidatedArtifacts`,
 		`TestRunMemoryFuzzShortRejectsStaleReportDir`,
 		`TestValidateMemoryFuzzOracleReportFileAcceptsTier1ArtifactBundle`,

@@ -1,0 +1,294 @@
+// Canonical declaration text for a checked T4I. Stubs preserve parameter
+// paths used for lifetime analysis, but never contain executable method bodies.
+module link.api_surface
+
+import frontend.lexer as lex
+import ir.provenance as flows
+import lib.core.wire as wire
+import link.image as bin
+import link.interface_paths as paths
+import link.interface_rules as rules
+import runtime.host as host
+import sema.effects as grants
+import sema.methods as methods
+import sema.signature as sig
+import sema.symbols as sym
+import sema.variants as cases
+
+pub func has(id: Int, word: borrow String) -> Bool:
+    var t = sig.result(id) + 1
+    while t < sym.body(id) - 1:
+        if lex.eq(t, word):
+            return true
+        t += 1
+    return false
+
+pub func source(id: Int) -> Int:
+    let mask = flows.sources(id) & (flows.IMPLICIT - 1)
+    var i: Int = 0
+    while i < sym.size(id):
+        if mask == 1 << i && sig.value(id) == sym.argtype(id, i):
+            return i
+        i += 1
+    return -1
+
+pub func borrowed(id: Int) -> Bool:
+    if sym.borrowed_result(id):
+        return true
+    return sig.value(id) == 3 && source(id) >= 0 && !has(id, "copy")
+
+func type_name(ty: Int, t: Int) -> Int
+uses io:
+    return sig.spelling(ty, t, wire.text_view(""))
+
+pub func record(id: Int) -> Int
+uses io:
+    if sym.exported(id):
+        bin.raw("pub ")
+    bin.raw("struct ")
+    sig.token(sym.token(id))
+    sig.type_params(id)
+    bin.raw(":\n")
+    if sym.size(id) == 0:
+        bin.raw("    _empty: Int\n")
+    var i: Int = 0
+    while i < sym.size(id):
+        let t = sym.argname(id, i)
+        bin.raw("    ")
+        sig.token(t)
+        bin.raw(": ")
+        type_name(sym.argtype(id, i), t + 2)
+        bin.byte0(10)
+        i += 1
+    return bin.byte0(10)
+
+pub func enumeration(id: Int) -> Int
+uses io:
+    if sym.exported(id):
+        bin.raw("pub ")
+    bin.raw("enum ")
+    sig.token(sym.token(id))
+    sig.type_params(id)
+    bin.raw(":\n")
+    var i: Int = 0
+    while i < cases.count(id):
+        bin.raw("    case ")
+        let name = cases.name(id, i)
+        sig.token(name)
+        let n = cases.size(id, i)
+        if n > 0:
+            bin.byte0(40)
+            var j: Int = 1
+            while j <= n:
+                if j > 1:
+                    bin.raw(", ")
+                type_name(sym.argtype(id, cases.column(id, i, j)), name + j * 2)
+                j += 1
+            bin.byte0(41)
+        bin.byte0(10)
+        i += 1
+    return bin.byte0(10)
+
+func aggregate(id: Int, t: Int) -> Bool:
+    let start = bin.pos()
+    if lex.eq(t + 1, "as") && rules.parameter(id, t) >= 0 && lex.line(t + 3) != lex.line(t):
+        bin.raw("<as>(")
+        sig.token(t)
+        bin.byte0(41)
+        return true
+    let method = lex.eq(t + 1, ".") && lex.eq(t + 3, "(")
+    if lex.kind(t) != 1 || !lex.eq(t + 1, "(") && !method:
+        return false
+    var i = t
+    var depth: Int = 0
+    var ref0 = false
+    while lex.kind(i) != 0:
+        if lex.eq(i, "("):
+            depth += 1
+        else if lex.eq(i, ")"):
+            depth -= 1
+            if depth == 0:
+                if !ref0 || lex.line(i + 1) == lex.line(i):
+                    break
+                bin.byte0(41)
+                return true
+        else if lex.eq(i, ",") || lex.eq(i, ":"):
+            sig.token(i)
+            bin.byte0(32)
+            i += 1
+            continue
+        else if lex.kind(i) == 1:
+            if i > t && rules.parameter(id, i) >= 0 && !lex.eq(i + 1, ":"):
+                ref0 = true
+        else if lex.kind(i) != 2 && !lex.eq(i, "."):
+            break
+        sig.token(i)
+        i += 1
+    bin.rewind(start)
+    return false
+
+func returned(id: Int) -> Int:
+    if annotation(id):
+        return sig.token(sym.argname(id, source(id)))
+    let first = sym.body(id)
+    let depth = lex.col(first)
+    var t = first
+    while lex.kind(t) != 0 && lex.col(t) >= depth:
+        if lex.col(t) == depth && lex.eq(t, "return"):
+            if aggregate(id, t + 1):
+                return bin.pos()
+            if lex.line(t + 1) == lex.line(t) && lex.line(t + 2) != lex.line(t):
+                var name = t + 1
+                var prior = first
+                while prior < t:
+                    if lex.col(prior) == depth && lex.eq(prior, "let") &&
+                       lex.name(prior + 1) == lex.name(name):
+                        var value = prior + 3
+                        if lex.eq(prior + 2, ":"):
+                            value += 2
+                        if lex.eq(value - 1, "=") && lex.line(value + 1) != lex.line(value):
+                            name = value
+                    prior += 1
+                let index = rules.parameter(id, name)
+                if index >= 0 && sym.typ(id) == sym.argtype(id, index):
+                    return sig.token(sym.argname(id, index))
+        t += 1
+    if sym.typ(id) == 2:
+        return bin.raw("false")
+    if sym.typ(id) == 3:
+        return bin.pair(34, 34)
+    return bin.byte0(48)
+
+func detail(id: Int, qualifier: wire.View) -> Int
+uses io:
+    if sym.asynchronous(id):
+        bin.raw("async ")
+    bin.raw("func ")
+    sig.token(sym.token(id))
+    sig.type_params(id)
+    bin.byte0(40)
+    var i: Int = 0
+    while i < sym.size(id):
+        let arg = sym.argname(id, i)
+        if i != 0:
+            bin.raw(", ")
+        sig.token(arg)
+        bin.raw(": ")
+        if sym.mode(id, i) != 0:
+            bin.raw(sig.qualifier(sym.mode(id, i)))
+            bin.byte0(32)
+        sig.spelling(sym.argtype(id, i), sig.argument(id, i), qualifier)
+        sig.predicates(id, i, false)
+        i += 1
+    bin.raw(") -> ")
+    if borrowed(id):
+        bin.raw("borrow ")
+    sig.spelling(sig.value(id), sig.result(id), qualifier)
+    if sig.raised(id) != 0:
+        bin.raw(" throws ")
+        sig.spelling(sig.raised(id), sig.error_at(id), qualifier)
+    return grants.emit(sym.effect(id), false)
+
+pub func protocol_decl(id: Int) -> Int
+uses io:
+    if sym.exported(id):
+        bin.raw("pub ")
+    bin.raw("protocol ")
+    sig.token(sym.token(id))
+    bin.raw(":\n")
+    var pos = methods.requirements(id, 0)
+    while pos > 0:
+        bin.raw("    ")
+        detail(methods.requirement(pos), wire.text_view(""))
+        bin.byte0(10)
+        pos = methods.requirements(id, pos)
+    return bin.byte0(10)
+
+pub func extension_member(id: Int, ty: Int, first: Bool) -> Int
+uses io:
+    if first:
+        if sym.exported(id):
+            bin.raw("pub ")
+        bin.raw("extension ")
+        type_name(ty, sym.token(id))
+        bin.raw(":\n")
+    bin.raw("    ")
+    detail(id, wire.text_view(""))
+    bin.raw(":\n        return ")
+    returned(id)
+    return bin.byte0(10)
+
+pub func implementations(unit: Int) -> Int
+uses io:
+    var i = 1
+    while i <= methods.implementations():
+        let ty = methods.target_type(i)
+        let spec = methods.protocol_id(i)
+        if methods.provider(i) == unit && sym.accessible(spec) &&
+           (!sym.record(ty) || sym.accessible(ty - 32)):
+            bin.raw("impl ")
+            type_name(ty, sym.token(spec))
+            bin.raw(": ")
+            sig.token(sym.token(spec))
+            bin.raw("\n\n")
+        i += 1
+    return bin.pos()
+
+func lifetime(id: Int) -> Int:
+    bin.raw("return=borrow source=")
+    sig.token(sym.argname(id, source(id)))
+    return bin.raw(" provenance=param lifetime=call\n")
+
+func annotation(id: Int) -> Bool:
+    return sym.borrowed_result(id) && source(id) >= 0
+
+pub func extra(id: Int, first: Bool) -> Bool
+uses io:
+    if !annotation(id):
+        return false
+    if first:
+        bin.raw("// hash-only public surface:\n")
+    bin.raw("// func ")
+    detail(id, wire.text_view(""))
+    bin.raw(" lifetime ")
+    lifetime(id)
+    return true
+
+// Service methods use qualified record names. Their policy clauses follow
+// the effect list in source order; "uses budget" is not itself a clause.
+func clauses(id: Int) -> Int:
+    var t = sig.result(id) + 1
+    while t < sym.body(id) - 1:
+        if lex.eq(t, "noalloc") || lex.eq(t, "noblock") || lex.eq(t, "realtime") ||
+           lex.eq(t, "nothrow"):
+            bin.byte0(32)
+            sig.token(t)
+        else if lex.eq(t, "budget") && lex.eq(t + 1, "("):
+            bin.raw(" budget(")
+            bin.number(sym.budget_limit(id))
+            bin.byte0(41)
+        t += 1
+    return bin.pos()
+
+pub func declaration(id: Int, method: Bool, qualifier: wire.View) -> Int
+uses io:
+    if method:
+        bin.raw("    ")
+    else if sym.exported(id):
+        bin.raw("pub ")
+    detail(id, qualifier)
+    if method:
+        clauses(id)
+    bin.raw(":\n")
+    if method:
+        bin.raw("    ")
+    if annotation(id):
+        bin.raw("    // tetra-interface-lifetime: ")
+        lifetime(id)
+        if method:
+            bin.raw("    ")
+    bin.raw("    ")
+    if annotation(id) || !paths.statement(id, borrowed(id)):
+        bin.raw("return ")
+        returned(id)
+    return bin.raw("\n\n")

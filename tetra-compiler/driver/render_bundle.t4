@@ -1,0 +1,132 @@
+// RenderIR stays target-independent. A materializer picks an explicit backend
+// only after signature, typed graph and target capability validation.
+module driver.render_bundle
+
+import codegen.cpu_shader as cpu
+import codegen.spirv as spv
+import driver.paths as paths
+import driver.spelling as str
+import driver.temporary as temp
+import frontend.lexer as lex
+import ir.kernel as sig
+import ir.render as graph
+import ir.render_wire as caps
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import link.shader_object as object
+import runtime.files as files
+import runtime.host as host
+import runtime.process as process
+
+var names: [1024]Int
+
+func filename(i: Int, native: Bool) -> Int
+uses io:
+    let start = bin.pos()
+    if i < 1000:
+        bin.byte0(48)
+    if i < 100:
+        bin.byte0(48)
+    if i < 10:
+        bin.byte0(48)
+    bin.number(i)
+    if native:
+        bin.raw(".o")
+    else:
+        bin.raw(".spv")
+    return str.capture(start)
+
+func symbol(t: Int) -> Int:
+    return json.quoted(host.view(lex.begin(t), lex.end(t) - lex.begin(t)))
+
+func manifest(native: Bool) -> Int
+uses io:
+    json.reset()
+    json.object()
+    if native:
+        json.field("backend", "cpu")
+    else:
+        json.field("backend", "spirv")
+    json.key("kernels")
+    json.object()
+    var i: Int = 0
+    while i < sig.size():
+        json.item()
+        symbol(sig.token(i))
+        bin.pair(58, 32)
+        json.quoted(str.text(names[i]))
+        i += 1
+    json.close()
+    json.key("passes")
+    bin.raw("null")
+    json.key("target_caps")
+    json.object()
+    json.boolean("HasGPU", caps.caps() & 1 != 0)
+    json.boolean("HasCompute", caps.caps() & 2 != 0)
+    json.boolean("HasSIMD", caps.caps() & 4 != 0)
+    json.key("PixelFormat")
+    symbol(caps.pixel_format())
+    json.key("MemoryLimit")
+    bin.unsigned(caps.limit_bytes())
+    json.close()
+    json.close()
+    return bin.byte0(10)
+
+func emit(root: Int, native: Bool) -> Int
+uses io:
+    let dir = files.directory(-100, str.text(root), false)
+    if dir < 0:
+        return host.fail("cannot open private shader directory")
+    var i: Int = 0
+    while i < sig.size():
+        names[i] = filename(i, native)
+        bin.rewind(0)
+        if native:
+            cpu.emit(i)
+            object.compile()
+        else:
+            spv.emit(i)
+        files.create_mode(dir, str.terminated(names[i]), bin.view(), 420)
+        i += 1
+    bin.rewind(0)
+    manifest(native)
+    files.create_mode(dir, wire.text_view("render.json\x00"), bin.view(), 420)
+    linux.close(dir as i64)
+    json.reset()
+    return bin.rewind(0)
+
+// The child builds both outputs. On any failure the parent drops the complete
+// private staging tree. No shader directory is visible during compilation.
+pub func begin() -> Bool
+uses io:
+    let mode = host.rendering()
+    let web = host.wasm() && !host.wasi()
+    if web && host.structured() & 16 != 0 && mode > 2:
+        host.fail("TSIR: use --render auto or none for browser Surface")
+    if !host.embedded_shaders():
+        graph.omit_exports()
+    if host.running() || sig.size() == 0 || mode == 2 || web && mode < 2:
+        return true
+    let native = mode == 4
+    if native && (host.target_id() != 1 || caps.caps() & 5 != 0):
+        host.fail("TSIR: CPU rendering needs a compatible host target")
+    str.start()
+    let dest = paths.absolute(str.intern(host.destination()))
+    let parent = paths.parent(dest)
+    let leaf = str.join(paths.leaf(dest), "", str.literal(".render"))
+    if paths.kind(parent) != 4 || paths.kind(dest) != 0 ||
+       paths.kind(paths.join(parent, leaf)) != 0:
+        host.fail("TSIR: render output already exists or is inaccessible")
+    let root = temp.create(parent)
+    let child = process.fork()
+    if child == 0:
+        emit(root, native)
+        return true
+    if process.wait(child, true) != 0:
+        temp.close(root)
+        host.fail("TSIR: could not materialize program and shaders")
+    if !temp.publish(root, leaf):
+        host.fail("TSIR: could not publish shader directory")
+    return false

@@ -6,15 +6,21 @@ class Tetra < Formula
   license "Apache-2.0"
   head "https://github.com/BoSuY0/Tetra_Language.git", branch: "main"
 
-  depends_on "go" => :build
+  depends_on "binutils" => :build
+  depends_on "util-linux" => :build
+  depends_on arch: :x86_64
+  depends_on :linux
 
   def install
-    ENV["CGO_ENABLED"] = "0"
-    system "go", "build", "-trimpath", "-ldflags", "-s -w", "-o", bin/"tetra", "./cli/cmd/tetra"
-    bin.install_symlink "tetra" => "t"
+    ENV.delete "TETRA_STAGE0"
+    system "bash", "scripts/dev/bootstrap.sh"
+    bin.install "tetra", "t"
   end
 
   test do
     assert_match "__VERSION__", shell_output("#{bin}/tetra version")
+    assert_equal shell_output("#{bin}/tetra version"), shell_output("#{bin}/t version")
+    (testpath/"hello.t4").write "func main() -> Int:\n    return 0\n"
+    system bin/"t", "run", "hello.t4"
   end
 end

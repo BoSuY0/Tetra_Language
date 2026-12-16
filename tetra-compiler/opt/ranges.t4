@@ -1,0 +1,717 @@
+// Prove bounds over lowered slots and branch targets. A private helper
+// may use a relationship between its inputs only after checking every
+// call site. A source span is never proof that a check can be removed.
+module opt.ranges
+
+import frontend.attributes as attrs
+import frontend.lexer as lex
+import ir.code as ir
+import ir.members as members
+import opt.range_facts as facts
+import opt.stack as stack
+import runtime.host as host
+import sema.symbols as sym
+
+var head: Int
+var end: Int
+
+func local(pc: Int, offset: Int) -> Bool:
+    return ir.op(pc) == ir.LOCAL && ir.arg(pc) == offset
+
+func binary(pc: Int, name: borrow String) -> Bool:
+    return ir.op(pc) == ir.BINARY && ir.aux(pc) == 1 && lex.eq(ir.arg(pc), name)
+
+func literal(pc: Int, value: Int) -> Bool:
+    return ir.op(pc) == ir.IMM && ir.arg(pc) == value
+
+func formal(offset: Int) -> Int:
+    let id = ir.aux(head)
+    let index = sym.parameter_base(id) - offset / 8
+    if offset > 0 && index >= 0 && index < sym.size(id):
+        return index
+    return -1
+
+func write(pc: Int, offset: Int) -> Bool:
+    let tag = ir.op(pc)
+    return (tag == ir.SAVE || tag == ir.INC || tag == ir.REF) && ir.arg(pc) == offset
+
+func definition(before: Int, offset: Int) -> Int:
+    var i = before - 1
+    while i > head:
+        if ir.op(i) == ir.SAVE && ir.arg(i) == offset:
+            return i
+        i -= 1
+    return 0
+
+func label(offset: Int) -> Int
+uses io:
+    if offset > 0:
+        let i = formal(offset)
+        if i >= 0:
+            return sym.argname(ir.aux(head), i)
+        return 0
+    return first_binding(offset) / 4
+
+// A store first evaluates the descriptor and index, then its value. Only
+// consume operations whose entire operand list is above those two values.
+func store_value(pc: Int, floor: Int) -> Bool:
+    let op = ir.op(pc)
+    let n = stack.height(pc) - floor
+    if op == ir.LOCAL || op == ir.IMM || op == ir.GLOBAL || op == ir.WIDE:
+        return n >= 0
+    if op == ir.NEG || op == ir.CAST || op == ir.LENGTH || op == ir.DEREF:
+        return n >= 1
+    return n >= 2 && (op == ir.BINARY || op == ir.INDEX)
+
+func index_end(site: Int) -> Int:
+    if ir.op(site) == ir.INDEX:
+        return site - 1
+    let floor = stack.height(site) - 1
+    var i = site
+    while i > head + 1 && site - i < 64:
+        i -= 1
+        if stack.targeted(i) || !store_value(i, floor):
+            return 0
+        if stack.height(i) == floor:
+            return i - 1
+    return 0
+
+// Require a single descriptor load followed by an independent i32
+// expression. Do not assume that a folded instruction still has a result.
+func descriptor(first: Int, last: Int) -> Int:
+    let floor = stack.height(last + 1) - 1
+    var i = last
+    while i > first + 1 && last - i < 32:
+        if stack.targeted(i):
+            return 0
+        let op = ir.op(i)
+        if op == ir.BINARY:
+            if stack.height(i) < floor + 2 || ir.aux(i) != 1:
+                return 0
+        else if op != ir.LOCAL && op != ir.IMM:
+            return 0
+        if stack.height(i) == floor:
+            if ir.op(i - 1) == ir.LOCAL && stack.height(i - 1) == floor - 1:
+                return i - 1
+            return 0
+        i -= 1
+    return 0
+
+func first_binding(offset: Int) -> Int
+uses io:
+    var i = head + 1
+    while i < end:
+        if ir.op(i) == ir.SAVE && ir.arg(i) == offset:
+            return ir.declaration(i)
+        i += 1
+    return 0
+
+func mutable(offset: Int) -> Bool
+uses io:
+    if offset > 0:
+        let index = formal(offset)
+        return index < 0 || sym.mode(ir.aux(head), index) == 2
+    let code = first_binding(offset)
+    return code == 0 || code & 1 != 0
+
+// A completed return may release one or more local buffers. None of
+// those references can flow back into a subsequent iteration.
+func teardown(at: Int) -> Bool:
+    var i = at
+    while i + 2 < end && ir.op(i) == ir.REF && ir.op(i + 1) == ir.COLLECTION &&
+       ir.arg(i + 1) == members.LEAVE && ir.op(i + 2) == ir.POP:
+        i += 3
+    return i > at && i < end && ir.op(i) == ir.RET
+
+// Match the single assignment of a local, including captures by address.
+// A second assignment reachable by a backedge invalidates the proof too.
+func stable_until(offset: Int, before: Int, stop: Int) -> Int:
+    var found = 0
+    var i = head + 1
+    while i < stop:
+        if write(i, offset):
+            if i >= before && teardown(i):
+                i += 2
+                continue
+            if i >= before || found != 0 || ir.op(i) != ir.SAVE:
+                return -1
+            found = i
+        i += 1
+    if offset > 0:
+        let index = formal(offset)
+        if found != 0 || index < 0 || sym.mode(ir.aux(head), index) == 2:
+            return -1
+    else if found == 0 || stack.targeted(found):
+        return -1
+    return found
+
+func stable(offset: Int, before: Int) -> Int:
+    return stable_until(offset, before, end)
+
+func constant(pc: Int) -> Int
+uses io:
+    if pc <= head:
+        return -1
+    if ir.op(pc) == ir.IMM:
+        return ir.arg(pc)
+    if ir.op(pc) == ir.LOCAL:
+        let offset = ir.arg(pc)
+        if offset >= 0 || mutable(offset):
+            return -1
+        let origin = stable(offset, pc)
+        if origin > head + 1 && ir.op(origin - 1) == ir.IMM:
+            return ir.arg(origin - 1)
+    return -1
+
+func capacity(slot: Int) -> Int
+uses io:
+    if slot <= head + 2 || stack.targeted(slot - 1):
+        return -1
+    let tag = ir.op(slot - 1)
+    if tag != ir.NEW && tag != ir.FRAME_SLICE:
+        return -1
+    return constant(slot - 2)
+
+func straight(first: Int, stop: Int) -> Bool:
+    var i = first + 1
+    while i < stop:
+        if stack.targeted(i):
+            return false
+        i += 1
+    return true
+
+// Check that every path from outside this interval executes its guard.
+// In particular a short-circuit path may not join midway through a test.
+func enclosed(first: Int, stop: Int) -> Bool:
+    var i = head + 1
+    while i < end:
+        if i == first:
+            i = stop
+            continue
+        let op = ir.op(i)
+        if op >= ir.JUMP && op <= ir.TRUE && ir.arg(i) > first && ir.arg(i) < stop:
+            return false
+        i += 1
+    return true
+
+func parameter(ty: Int, offset: Int) -> Bool:
+    let i = formal(offset)
+    return i >= 0 && sym.argtype(ir.aux(head), i) == ty && sym.mode(ir.aux(head), i) != 2
+
+func integer(offset: Int) -> Bool
+uses io:
+    if offset > 0:
+        return parameter(1, offset)
+    return first_binding(offset) & 2 != 0
+
+// Require an exact zero initial value, one signed unit step and no
+// reference through which a callee or a closure could change the counter.
+func induction(test_at: Int, back: Int, offset: Int) -> Bool
+uses io:
+    if offset >= 0 || back <= test_at + 4 || !integer(offset):
+        return false
+    let setup = definition(test_at, offset)
+    if setup <= head + 1 || constant(setup - 1) != 0 || !straight(setup - 1, test_at):
+        return false
+    if ir.op(back - 1) != ir.SAVE || ir.arg(back - 1) != offset ||
+       !binary(back - 2, "+") || !straight(back - 4, back):
+        return false
+    let a = back - 4
+    let forward = local(a, offset) && constant(a + 1) == 1
+    if !forward && !(local(a + 1, offset) && constant(a) == 1):
+        return false
+    var i = head + 1
+    while i < end:
+        if ir.op(i) == ir.REF && ir.arg(i) == offset:
+            return false
+        if i >= test_at && i < back - 1 && write(i, offset):
+            return false
+        i += 1
+    return enclosed(setup - 1, back + 1)
+
+// A private direct call can relate a bound parameter to another
+// parameter's length. Every caller must establish the relation. Reject
+// callbacks, cross-module calls and unspecialized/foreign entry points.
+func arguments_fit(pc: Int, id: Int, count: Int, add: Int) -> Bool
+uses io:
+    let first = pc - sym.size(id)
+    if ir.aux(pc) != sym.size(id) || first <= head || !straight(first, pc + 1):
+        return false
+    var i = first
+    while i < pc:
+        if ir.op(i) != ir.LOCAL && ir.op(i) != ir.IMM:
+            return false
+        i += 1
+    var n = constant(first + count)
+    if add > 0 && n < 0 && ir.op(first + count) == ir.LOCAL:
+        let pos = ir.arg(first + count)
+        let init = stable(pos, first)
+        if init > head + 1 && integer(pos) && ir.op(init - 1) == ir.IMM:
+            n = ir.arg(init - 1)
+    if n < 0 || n > 2147483647 - add:
+        return false
+    n += add
+    i = 0
+    while i < sym.size(id):
+        if sym.slice(sym.argtype(id, i)):
+            if sym.mode(id, i) == 2 || ir.op(first + i) != ir.LOCAL ||
+               capacity(stable(ir.arg(first + i), first)) < n:
+                return false
+        i += 1
+    return true
+
+func private(id: Int) -> Bool:
+    if sym.exported(id) || sym.token(id) < 1 || !lex.eq(sym.token(id) - 1, "func"):
+        return false
+    // If there are no pub declarations, every declaration is public.
+    var i = 1
+    while i <= sym.count():
+        if sym.owner(id) == sym.owner(i) && sym.exported(i):
+            return true
+        i += 1
+    return false
+
+func analyzable(op: Int) -> Bool:
+    return op != ir.ASSEMBLY && op != ir.X86_TEMPLATE && op != ir.WRITEPTR &&
+        op != ir.FOREIGN && op != ir.C_INDIRECT && op != ir.RAW_SLICE
+
+func all_calls(base: Int, limit: Int, add: Int) -> Bool
+uses io:
+    let id = ir.aux(head)
+    let array = formal(base)
+    let count = formal(limit)
+    if array < 0 || count < 0 || !parameter(1, limit) || sym.kind(id) != 3 ||
+       id == sym.entry() || !private(id) || sym.asynchronous(id) ||
+       !sym.slice(sym.argtype(id, array)) || attrs.exported(id).len > 0 ||
+       stable(limit, end) != 0:
+        return false
+    let original = head
+    let stop = end
+    var i = 0
+    var calls = 0
+    while i < ir.pc():
+        if ir.op(i) != ir.ENTER:
+            i += 1
+            continue
+        head = i
+        end = i + 1
+        var safe = true
+        while end < ir.pc() && ir.op(end) != ir.ENTER:
+            if !analyzable(ir.op(end)):
+                safe = false
+            end += 1
+        i += 1
+        while i < end:
+            let tag = ir.op(i)
+            if ir.arg(i) == id && (tag == ir.CALL || tag == ir.FUNCTION ||
+               tag == ir.THREAD || tag == ir.C_ENTRY):
+                if !safe || tag != ir.CALL || sym.owner(ir.aux(head)) != sym.owner(id) ||
+                   !arguments_fit(i, id, count, add):
+                    head = original
+                    end = stop
+                    return false
+                calls += 1
+            i += 1
+    head = original
+    end = stop
+    return calls > 0
+
+func matches_length(base: Int, pc: Int) -> Bool
+uses io:
+    if ir.op(pc) == ir.LENGTH:
+        return pc > head + 1 && local(pc - 1, base)
+    if ir.op(pc) == ir.LOCAL && !mutable(ir.arg(pc)):
+        let saved = stable(ir.arg(pc), pc)
+        return saved > head + 2 && ir.op(saved - 1) == ir.LENGTH &&
+            local(saved - 2, base) && !stack.targeted(saved - 1)
+    return false
+
+// Recognize (counter * factor) % divisor and counter % divisor, including
+// an immutable local initialized on every iteration. A negative numerator
+// or an overflowing intermediate would invalidate the nonnegative result.
+func modulo(first: Int, last: Int, counter: Int, limit: Int, capacity: Int) -> Bool
+uses io:
+    var a = first
+    var b = last
+    if first == last && ir.op(first) == ir.LOCAL && !mutable(ir.arg(first)):
+        let saved = stable(ir.arg(first), first)
+        if saved <= head + 3 || !straight(saved - 1, first + 1):
+            return false
+        b = saved - 1
+        a = b - 2
+        if binary(b - 2, "*"):
+            a -= 2
+    if a <= head || !local(a, counter) || !binary(b, "%") || !straight(a, b + 1):
+        return false
+    let divisor = constant(b - 1)
+    if divisor <= 0 || divisor != capacity:
+        return false
+    if b == a + 2:
+        return true
+    if b != a + 4 || !binary(a + 2, "*"):
+        return false
+    let factor = constant(a + 1)
+    return factor >= 0 && (limit - 1) as i64 * factor as i64 <= 2147483647i64
+
+func loop(site: Int, descriptor_at: Int, last: Int, branch: Int) -> Int
+uses io:
+    let back = ir.arg(branch) - 1
+    if back <= site || back >= end || ir.op(back) != ir.JUMP:
+        return 0
+    let start = ir.arg(back)
+    if start <= head + 2 || branch < start + 3 || ir.op(start) != ir.LOCAL ||
+       !straight(start, branch + 1):
+        return 0
+    let counter = ir.arg(start)
+    let base = ir.arg(descriptor_at)
+    if !induction(start, back, counter):
+        return 0
+    // A later mutation cannot reach this loop if every path back into
+    // the interval re-executes the original allocation.
+    var origin = stable(base, start)
+    if origin < 0:
+        origin = stable_until(base, start, back + 1)
+        if origin <= head + 1 || !enclosed(origin - 1, back + 1):
+            return facts.retain(site, facts.MUTATION)
+    if origin > 0 && ir.op(origin - 1) != ir.NEW && ir.op(origin - 1) != ir.FRAME_SLICE &&
+       collection(origin - 1, 0) == 0:
+        return 0
+    let simple = last == descriptor_at + 1 && local(last, counter)
+    let op = branch - 1
+    let strict = binary(op, "<")
+    if simple:
+        var length = op - 1
+        if binary(op, "<=") && binary(op - 1, "-") && literal(op - 2, 1):
+            length -= 2
+        else if !strict && !binary(op, "!="):
+            return 0
+        let direct = length == start + 2 && ir.op(length) == ir.LENGTH
+        let alias = length == start + 1 && ir.op(length) == ir.LOCAL
+        if (direct || alias) && matches_length(base, length):
+            return facts.prove(site, facts.LOOP, label(counter), label(base), start)
+    if !strict || op != start + 2:
+        return 0
+    let cap = capacity(origin)
+    let n = constant(start + 1)
+    if n > 0 && cap > 0:
+        if simple && n <= cap:
+            return facts.prove(site, facts.LOOP, label(counter), label(base), start)
+        if modulo(descriptor_at + 1, last, counter, n, cap):
+            return facts.prove(site, facts.MODULO, label(counter), label(base), start)
+    if simple && base > 0 && ir.op(start + 1) == ir.LOCAL && ir.arg(start + 1) > 0 &&
+       all_calls(base, ir.arg(start + 1), 0):
+        return facts.prove(site, facts.CALLER, label(counter), label(base), start)
+    return 0
+
+// Short-circuit && is a diamond. The failure path must synthesize false,
+// and the success path must test the length of the very same descriptor.
+func guarded(site: Int, slot: Int, index: Int, branch: Int) -> Int
+uses io:
+    let first = branch - 10
+    if first <= head || ir.op(first + 8) != ir.JUMP ||
+       ir.arg(first + 8) != branch || !literal(first + 9, 0):
+        return 0
+    var lower = first
+    var upper = first + 4
+    var middle = first + 3
+    if ir.op(middle) != ir.FALSE:
+        upper = first
+        middle = first + 4
+        lower = first + 5
+    if !local(lower, index) || !literal(lower + 1, 0) || !binary(lower + 2, ">=") ||
+       ir.op(middle) != ir.FALSE || ir.arg(middle) != branch - 1 || !local(upper, index) ||
+       !local(upper + 1, slot) || ir.op(upper + 2) != ir.LENGTH || !binary(upper + 3, "<"):
+        return 0
+    let stop = ir.arg(branch)
+    if site >= stop:
+        return facts.retain(site, facts.DOMINANCE)
+    if !enclosed(first, stop) || !straight(first, branch - 1) || !integer(index):
+        return 0
+    if stable(slot, first) < 0 || stable(index, first) < 0:
+        return facts.retain(site, facts.MUTATION)
+    return facts.prove(site, facts.BRANCH, label(index), label(slot), first)
+
+func window(pc: Int) -> Bool:
+    return ir.op(pc) == ir.WINDOW || ir.op(pc) == ir.TEXT_WINDOW
+
+func collection(pc: Int, depth: Int) -> Int
+uses io:
+    if pc <= head || depth > 8:
+        return 0
+    let op = ir.op(pc)
+    if op == ir.LOCAL:
+        let origin = stable(ir.arg(pc), pc)
+        if origin == 0:
+            return facts.COUNTED
+        if origin < 0:
+            return 0
+        return collection(origin - 1, depth + 1)
+    if op == ir.NEW || op == ir.FRAME_SLICE:
+        if constant(pc - 1) >= 0:
+            return facts.COUNTED
+        return 0
+    if op == ir.SLICE_COPY || op == ir.STRING_COPY:
+        return facts.COPIED
+    if window(pc) && pc > head + 3:
+        // A prefix followed by suffix uses the same saved view for its
+        // length and data. Never certify malformed literal constructors.
+        if ir.op(pc - 3) == ir.LOCAL && constant(pc - 2) >= 0 && constant(pc - 1) >= 0:
+            return facts.VIEW
+        if pc > head + 6 && binary(pc - 1, "-") && ir.op(pc - 3) == ir.LENGTH &&
+           ir.op(pc - 6) == ir.LOCAL && local(pc - 4, ir.arg(pc - 6)) &&
+           ir.op(pc - 5) == ir.LOCAL && local(pc - 2, ir.arg(pc - 5)):
+            let saved = stable(ir.arg(pc - 6), pc - 6)
+            if saved > head + 1 && window(saved - 1) && collection(saved - 1, depth + 1) != 0:
+                return facts.CHAIN
+    return 0
+
+// for-in snapshots both the collection and its length. The compiler's
+// private counter starts at zero. The first access follows the guard
+// immediately and every backedge goes through the private INC instruction.
+func iteration(site: Int, base: Int, index: Int) -> Int
+uses io:
+    let inc = site - 7
+    let save = inc - 7
+    if save <= head + 1 || ir.op(inc) != ir.INC || ir.arg(inc) != index ||
+       ir.aux(inc) != base || ir.op(save) != ir.SAVE || ir.arg(save) != base ||
+       !literal(save + 1, 0) || ir.op(save + 2) != ir.SAVE || ir.arg(save + 2) != index ||
+       !local(save + 3, base) || ir.op(save + 4) != ir.LENGTH ||
+       ir.op(save + 5) != ir.SAVE || ir.op(save + 6) != ir.JUMP || ir.arg(save + 6) != inc + 1:
+        return 0
+    let bound = ir.arg(save + 5)
+    if !local(inc + 1, index) || !local(inc + 2, bound) || ir.op(inc + 3) != ir.LESS ||
+       ir.op(inc + 4) != ir.FALSE:
+        return 0
+    let back = ir.arg(inc + 4) - 1
+    if back <= site || back >= end || ir.op(back) != ir.JUMP || ir.arg(back) != inc ||
+       !enclosed(save, back + 1) || !straight(save, inc) || !straight(inc + 1, site + 1):
+        return 0
+    var pc = site + 1
+    while pc < back:
+        let op = ir.op(pc)
+        if write(pc, index) || write(pc, bound) || write(pc, base) || op == ir.REF ||
+           op == ir.WRITE || op == ir.REPLACE_SLICE || op == ir.CALL || op == ir.DYNAMIC ||
+           op == ir.THREAD || op == ir.COLLECTION:
+            return 0
+        // A continue edge targets the same private increment as the
+        // latch. It cannot reach the read without another length test.
+        if op >= ir.JUMP && op <= ir.TRUE && ir.arg(pc) != inc &&
+           ir.arg(pc) > save && ir.arg(pc) <= site:
+            return 0
+        pc += 1
+    let reason = collection(save - 1, 0)
+    if reason == 0:
+        return 0
+    var name = 0
+    if ir.op(save - 1) == ir.LOCAL:
+        name = label(ir.arg(save - 1))
+    return facts.prove(site, reason, 0, name, inc + 1)
+
+// A subsequent inout call cannot invalidate an earlier first-element
+// access in the allocation's own basic block.
+func fresh(slot: Int, start: Int) -> Int
+uses io:
+    if slot >= 0 || stack.targeted(start):
+        return 0
+    var i = start - 1
+    while i > head + 2 && !stack.targeted(i):
+        let op = ir.op(i)
+        if write(i, slot):
+            let kind = ir.op(i - 1)
+            if op == ir.SAVE && !stack.targeted(i - 1) && constant(i - 2) > 0 &&
+               (kind == ir.NEW || kind == ir.FRAME_SLICE || kind == ir.ISLAND_TAKE):
+                return i
+            return 0
+        if op != ir.SAVE && op != ir.IMM && op != ir.LOCAL && op != ir.NEW &&
+           op != ir.FRAME_SLICE && op != ir.PUT && op != ir.INDEX:
+            return 0
+        i -= 1
+    return 0
+
+// Recover an enclosing counted loop, not just a nearby comparison.
+// Nested loops may change their own counters but never this one.
+func counted(site: Int, counter: Int) -> Int
+uses io:
+    var guard = site - 1
+    while guard > head + 3:
+        let first = guard - 3
+        if ir.op(guard) == ir.FALSE && ir.arg(guard) > site && local(first, counter) &&
+           binary(guard - 1, "<") && ir.op(guard - 2) == ir.IMM:
+            let back = ir.arg(guard) - 1
+            if back > site && back < end && ir.op(back) == ir.JUMP && ir.arg(back) == first &&
+               straight(first, guard + 1) && induction(first, back, counter):
+                return first
+        guard -= 1
+    return 0
+
+func affine(site: Int, base: Int) -> Int
+uses io:
+    if ir.op(base + 1) != ir.LOCAL || ir.op(base + 2) != ir.IMM ||
+       !binary(base + 3, "*") || ir.op(base + 4) != ir.LOCAL || !binary(base + 5, "+"):
+        return 0
+    let row = ir.arg(base + 1)
+    let col = ir.arg(base + 4)
+    let stride = ir.arg(base + 2)
+    if row == col || stride <= 0:
+        return 0
+    let a = counted(base, row)
+    let b = counted(base, col)
+    if a == 0 || b == 0:
+        return 0
+    let rows = ir.arg(a + 1)
+    let cols = ir.arg(b + 1)
+    if rows <= 0 || cols <= 0:
+        return 0
+    var first = a
+    if b < a:
+        first = b
+    let slot = ir.arg(base)
+    let size = capacity(stable(slot, first))
+    // Since both terms are nonnegative, this also excludes i32 overflow
+    // in the multiplication and addition performed by the compiled code.
+    if (rows - 1) as i64 * stride as i64 + cols as i64 > size as i64:
+        return 0
+    return facts.affine(site, label(row), label(col), label(slot), base + 2)
+
+// A successful read of xs[i] guards later accesses to the same element.
+// At a join, check every incoming edge. An update immediately followed
+// by a jump back through the guard cannot carry a new index past it.
+// No call, reference or aggregate write may intervene.
+func checked_access(site: Int, index: Int) -> Int
+uses io:
+    let ty = ir.arg(site)
+    if ty != 11 && ty != 13 && ty != 14 || ir.op(index) != ir.LOCAL:
+        return 0
+    // A non-rebinding inout argument can be lowered to a direct
+    // descriptor. Do not mix direct and indirect loads.
+    let indirect = ir.op(index - 1) == ir.DEREF
+    var base = index - 1
+    if indirect:
+        base -= 1
+    var operands = 2
+    if ir.op(site) == ir.PUT:
+        operands = 3
+    if base <= head || ir.op(base) != ir.LOCAL ||
+       stack.height(base) != stack.height(site) - operands || !straight(base, site):
+        return 0
+    let slot = ir.arg(base)
+    let counter = ir.arg(index)
+    let n = formal(slot)
+    let id = ir.aux(head)
+    if n < 0 || sym.argtype(id, n) != ty || indirect && sym.mode(id, n) != 2:
+        return 0
+    var join = false
+    var restart = head + 1
+    var i = site - 1
+    while i > head && site - i <= 48:
+        let tag = ir.op(i)
+        if write(i, slot):
+            return 0
+        if write(i, counter):
+            if tag != ir.SAVE || ir.op(i + 1) != ir.JUMP || ir.arg(i + 1) >= i:
+                return 0
+            if ir.arg(i + 1) > restart:
+                restart = ir.arg(i + 1)
+        if tag == ir.INDEX && ir.arg(i) == ty && ir.aux(i) >= 0 && local(i - 1, counter):
+            let from = i - 1 - (index - base)
+            if from >= restart && local(from, slot) && (!indirect || ir.op(i - 2) == ir.DEREF) &&
+               straight(from, i + 1) && (!join || enclosed(i, site + 1)):
+                return facts.prove(site, facts.CHECKED, label(counter), label(slot), i)
+        if stack.targeted(i):
+            join = true
+        if tag == ir.INDEX || tag == ir.PUT:
+            let item = ir.arg(i)
+            if item != 11 && item != 13 && item != 14:
+                return 0
+        else if tag != ir.DEREF && tag != ir.LOCAL && tag != ir.SAVE && tag != ir.IMM &&
+           tag != ir.WIDE && tag != ir.BINARY && tag != ir.CAST &&
+           (tag < ir.JUMP || tag > ir.TRUE):
+            return 0
+        i -= 1
+    return 0
+
+func access(site: Int) -> Int
+uses io:
+    if ir.aux(site) != 0 || stack.targeted(site) || site <= head + 2:
+        return 0
+    let last = index_end(site)
+    if last <= head + 1:
+        return 0
+    if host.level_three() && checked_access(site, last) != 0:
+        return site
+    let start = descriptor(head, last)
+    if start == 0:
+        if ir.op(last - 1) == ir.DEREF:
+            return facts.retain(site, facts.MUTATION)
+        return 0
+    let slot = ir.arg(start)
+    if last == start + 5 && affine(site, start) != 0:
+        return site
+    if last == start + 1 && literal(last, 0):
+        let origin = fresh(slot, start)
+        if origin != 0:
+            return facts.prove(site, facts.FIRST, 0, label(slot), origin)
+        return 0
+    if last == start + 3 && slot > 0 && ir.op(start + 1) == ir.LOCAL &&
+       ir.op(start + 2) == ir.IMM && binary(last, "+"):
+        let pos = ir.arg(start + 1)
+        let extra = ir.arg(start + 2)
+        if extra >= 0 && extra < 2147483647 && all_calls(slot, pos, extra + 1):
+            return facts.prove(site, facts.OFFSET, label(pos), label(slot), last)
+    let simple = last == start + 1 && ir.op(last) == ir.LOCAL
+    let index = ir.arg(last)
+    if simple && ir.op(site) == ir.INDEX && iteration(site, slot, index) != 0:
+        return site
+    var branch = start - 1
+    while branch > head:
+        if ir.op(branch) == ir.FALSE:
+            if ir.arg(branch) > site && loop(site, start, last, branch) != 0:
+                return site
+            if simple:
+                if guarded(site, slot, index, branch) != 0:
+                    return site
+                if ir.aux(site) == 0 && ir.arg(branch) > site && branch > head + 4 &&
+                   local(branch - 4, index) && local(branch - 3, slot) &&
+                   ir.op(branch - 2) == ir.LENGTH && binary(branch - 1, "<"):
+                    let init = stable(index, branch - 4)
+                    if init > head + 1 && literal(init - 1, 0) && integer(index) &&
+                       stable(slot, branch - 4) >= 0 && straight(branch - 4, branch + 1) &&
+                       enclosed(branch - 4, ir.arg(branch)):
+                        return facts.prove(site, facts.BRANCH, label(index), label(slot),
+                            branch - 4)
+                    facts.retain(site, facts.LOWER)
+        branch -= 1
+    return 0
+
+func analyze() -> Int
+uses io:
+    if host.check_only() || host.tsir() || host.materializing() && host.structured() == 0 ||
+       host.kernel() || host.bare() || host.riscv() || host.thumb() || host.object() ||
+       host.native_object() || host.system_link() || !host.optimize() || host.debug():
+        return 0
+    facts.start()
+    var pc = 0
+    while pc < ir.pc():
+        if ir.op(pc) != ir.ENTER:
+            pc += 1
+            continue
+        head = pc
+        end = pc + 1
+        var safe = true
+        while end < ir.pc() && ir.op(end) != ir.ENTER:
+            if !analyzable(ir.op(end)):
+                safe = false
+            end += 1
+        if safe && end - head <= 8192:
+            var i = head + 1
+            while i < end:
+                if ir.op(i) == ir.INDEX || ir.op(i) == ir.PUT:
+                    access(i)
+                i += 1
+        pc = end
+    return 0
+
+pub func plan() -> Int
+uses io:
+    analyze()
+    return ir.release_declarations()

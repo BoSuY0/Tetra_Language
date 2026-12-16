@@ -1,0 +1,307 @@
+// A document owns sorted lists of fields. Content and locations are kept
+// separately so graph traversal never depends on the current input buffer.
+module driver.capsule
+
+import driver.fields as line
+import driver.grants as grants
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import runtime.column as table
+import runtime.files as files
+import runtime.host as host
+import runtime.targets as targets
+import runtime.version as version
+
+pub const NAME: Int = 1
+pub const ID: Int = 2
+pub const VERSION: Int = 3
+pub const ENTRY: Int = 4
+pub const SOURCE: Int = 5
+pub const TARGET: Int = 6
+pub const EFFECT: Int = 7
+pub const PERMISSION: Int = 8
+pub const POLICY: Int = 9
+pub const DEP: Int = 10
+pub const ARTIFACT: Int = 11
+pub const SERVICE: Int = 12
+pub const NATIVE: Int = 13
+
+var rows: ptr
+var heads: ptr
+var locations: [1024]Int
+var documents: [1024]Int
+var policies: [1024]Bool
+var count: Int
+var size: Int
+
+pub func file(doc: Int) -> Int:
+    return locations[doc]
+
+pub func root(doc: Int) -> Int
+uses io:
+    return paths.parent(locations[doc])
+
+pub func source(doc: Int) -> Int:
+    return documents[doc]
+
+pub func strict(doc: Int) -> Bool:
+    return policies[doc]
+
+pub func first(doc: Int, kind: Int) -> Int
+uses io:
+    return table.read(heads, doc * 16 + kind)
+
+pub func get(row: Int, field: Int) -> Int
+uses io:
+    return table.read(rows, row * 12 + field)
+
+pub func set(row: Int, field: Int, value: Int) -> Int
+uses io:
+    return table.write(rows, row * 12 + field, value)
+
+pub func next(row: Int) -> Int
+uses io:
+    return get(row, 3)
+
+pub func key(row: Int) -> Int
+uses io:
+    return get(row, 0)
+
+pub func value(doc: Int, kind: Int) -> Int
+uses io:
+    return key(first(doc, kind))
+
+pub func find(doc: Int, kind: Int, name: Int) -> Int
+uses io:
+    var i = first(doc, kind)
+    while i != 0 && key(i) != name:
+        i = next(i)
+    return i
+
+func compare(i: Int, kind: Int, a: Int, b: Int, c: Int) -> Int
+uses io:
+    var cmp = str.compare(key(i), a)
+    if kind == ARTIFACT || kind == NATIVE:
+        if cmp == 0:
+            cmp = str.compare(get(i, 1), b)
+        if cmp == 0:
+            cmp = str.compare(get(i, 2), c)
+    return cmp
+
+func insert(doc: Int, kind: Int, a: Int, b: Int, c: Int) -> Int
+uses io:
+    if a == 0 || size >= 65535:
+        return line.fail("empty value or too many Capsule fields")
+    var i = first(doc, kind)
+    if kind <= ENTRY && i != 0:
+        return line.fail("duplicate Capsule field")
+    var prev: Int = 0
+    while i != 0:
+        let order = compare(i, kind, a, b, c)
+        if order == 0:
+            if kind == SOURCE:
+                return i
+            return line.fail("duplicate Capsule value")
+        if order > 0:
+            break
+        prev = i
+        i = next(i)
+    size += 1
+    set(size, 0, a)
+    set(size, 1, b)
+    set(size, 2, c)
+    set(size, 3, i)
+    set(size, 4, line.first())
+    set(size, 5, line.end())
+    if prev == 0:
+        table.write(heads, doc * 16 + kind, size)
+    else:
+        set(prev, 3, size)
+    return size
+
+pub func local(id: Int) -> Int
+uses io:
+    let name = paths.clean(str.text(id))
+    if id == 0 || fields_external(name):
+        return line.fail("expected a relative path within the project")
+    return name
+
+pub func fields_external(id: Int) -> Bool
+uses io:
+    return str.is(id, "..") || line.starts(id, "../") || line.starts(id, "/")
+
+func platform(id: Int) -> Int
+uses io:
+    let target = targets.parse(str.text(id))
+    if target == 0:
+        return line.fail("unsupported target in Capsule")
+    return str.literal(targets.name(target))
+
+func artifact(doc: Int, a: Int, b: Int, c: Int) -> Int
+uses io:
+    var kind = a
+    if str.is(kind, "t4i"):
+        kind = str.literal("interface")
+    if str.is(kind, "tobj"):
+        kind = str.literal("object")
+    if str.is(kind, "t4s"):
+        kind = str.literal("seed")
+    var name = b
+    var target: Int = 0
+    if c != 0:
+        if !str.is(kind, "object"):
+            return line.fail("only object artifacts have a target")
+        target = platform(b)
+        name = c
+    let out = local(name)
+    let path = str.text(out)
+    if str.is(kind, "interface") && files.ends(path, ".t4i") ||
+       str.is(kind, "object") && files.ends(path, ".tobj") ||
+       str.is(kind, "seed") && files.ends(path, ".t4s"):
+        return insert(doc, ARTIFACT, kind, target, out)
+    return line.fail("invalid artifact kind or extension")
+
+func policy(doc: Int, a: Int, b: Int) -> Int
+uses io:
+    if str.is(a, "unsafe") && (str.is(b, "deny") || str.is(b, "allow")):
+        return insert(doc, POLICY, a, b, 0)
+    if str.is(a, "reproducible"):
+        if str.is(b, "required") || str.is(b, "preferred") || str.is(b, "off"):
+            return insert(doc, POLICY, a, b, 0)
+    return line.fail("invalid Capsule policy")
+
+func field(name: Int) -> Int
+uses io:
+    if str.is(name, "capsule"):
+        return NAME
+    if str.is(name, "id"):
+        return ID
+    if str.is(name, "version"):
+        return VERSION
+    if str.is(name, "entry"):
+        return ENTRY
+    if str.is(name, "source") || str.is(name, "sources"):
+        return SOURCE
+    if str.is(name, "target") || str.is(name, "targets"):
+        return TARGET
+    if str.is(name, "effect"):
+        return EFFECT
+    if str.is(name, "allow") || str.is(name, "permission"):
+        return PERMISSION
+    if str.is(name, "policy"):
+        return POLICY
+    if str.is(name, "deps") || str.is(name, "dependency"):
+        return DEP
+    if str.is(name, "artifact") || str.is(name, "artifacts"):
+        return ARTIFACT
+    if str.is(name, "services"):
+        return SERVICE
+    if str.is(name, "native") || str.is(name, "[native]"):
+        return NATIVE
+    return 0
+
+func item(doc: Int, kind: Int, index: Int) -> Int
+uses io:
+    let n = line.size() - index
+    let a = line.get(index)
+    let b = line.get(index + 1)
+    let c = line.get(index + 2)
+    if a == 0 || n < 1 || kind < POLICY && n > 1:
+        return line.fail("expected a single nonempty value")
+    if kind == NAME:
+        return insert(doc, kind, line.trim(a, 58), 0, 0)
+    if kind == ID:
+        if !line.starts(a, "tetra://") || str.text(a).len == 8:
+            return line.fail("invalid Capsule ID")
+    else if kind == VERSION:
+        if !version.valid(str.text(a)):
+            return line.fail("invalid semantic version")
+    else if kind == ENTRY || kind == SOURCE:
+        let name = local(a)
+        // The default search roots already include the project directory.
+        // A dot must not add a fallback to an explicit list of other roots.
+        if kind == SOURCE && str.is(name, "."):
+            return 0
+        return insert(doc, kind, name, 0, 0)
+    else if kind == TARGET:
+        return insert(doc, kind, platform(a), 0, 0)
+    else if kind == EFFECT || kind == PERMISSION:
+        return insert(doc, kind, grants.normalize(a, kind == EFFECT), 0, 0)
+    else if kind == DEP && n >= 2 && n <= 3:
+        if !line.starts(a, "tetra://") || !version.constraint(str.text(b)):
+            return line.fail("invalid dependency ID or constraint")
+        var path = c
+        if c != 0 && !line.starts(c, "git+"):
+            path = paths.clean(str.text(c))
+        return insert(doc, kind, a, b, path)
+    else if kind == POLICY && n == 2:
+        return policy(doc, a, b)
+    else if kind == ARTIFACT && n >= 2 && n <= 3:
+        return artifact(doc, a, b, c)
+    else if kind == SERVICE && n == 3:
+        return insert(doc, kind, a, b, c)
+    else if kind == NATIVE && n >= 2:
+        var i = index + 1
+        while i < line.size():
+            insert(doc, kind, line.trim(a, 58), line.get(i), 0)
+            i += 1
+        return 0
+    else:
+        return line.fail("unknown Capsule field or missing value")
+    return insert(doc, kind, a, b, c)
+
+func complete(doc: Int) -> Int
+uses io:
+    if value(doc, NAME) == 0 || value(doc, ID) == 0 || value(doc, VERSION) == 0:
+        return host.fail("Capsule must declare a name, ID and version")
+    var i = first(doc, EFFECT)
+    while i != 0:
+        if find(doc, PERMISSION, key(i)) == 0:
+            insert(doc, PERMISSION, key(i), 0, 0)
+        i = next(i)
+    if find(doc, PERMISSION, str.literal("ffi.deny")) != 0:
+        i = first(doc, PERMISSION)
+        while i != 0:
+            if line.starts(key(i), "ffi.allow("):
+                return host.fail("ffi.deny conflicts with delegated foreign access")
+            i = next(i)
+    return doc
+
+pub func parse(path: Int, body: Int) -> Int
+uses io:
+    if count == 0:
+        rows = table.reserve(65536 * 12)
+        heads = table.reserve(1024 * 16)
+    if count == 1023:
+        return host.fail("too many project manifests")
+    count += 1
+    locations[count] = path
+    documents[count] = body
+    line.start(body)
+    var section: Int = 0
+    var schema = false
+    while line.next():
+        let name = line.trim(line.get(0), 58)
+        let kind = field(name)
+        if str.is(name, "allow"):
+            policies[count] = true
+        if line.size() == 1 && kind >= SOURCE:
+            section = kind
+        else if str.is(name, "manifest"):
+            if schema || line.size() != 2 || !str.is(line.get(1), "tetra.capsule.v1"):
+                return line.fail("invalid or duplicate manifest schema")
+            schema = true
+            section = 0
+        else if kind != 0:
+            section = 0
+            item(count, kind, 1)
+        else if section != 0:
+            item(count, section, 0)
+        else:
+            return line.fail("unknown Capsule field")
+    return complete(count)
+
+pub func load(path: Int) -> Int
+uses io:
+    return parse(path, paths.read(path))

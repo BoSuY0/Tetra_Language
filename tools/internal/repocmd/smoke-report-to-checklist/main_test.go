@@ -765,7 +765,8 @@ func TestSmokeReportToChecklistValidateOnly(t *testing.T) {
 	if err := os.WriteFile(report, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "run", ".", "--validate-only", "--report", report)
+	cmd := exec.Command("go", "run", "tetra_language/tools/cmd/repo",
+		"smoke-report-to-checklist", "--validate-only", "--report", report)
 	cmd.Dir = smokeReportToolDir(t)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("validate-only failed: %v\n%s", err, out)

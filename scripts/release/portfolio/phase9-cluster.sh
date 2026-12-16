@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 if [[ $# != 3 ]]; then
-    echo 'Usage: bash scripts/release/portfolio/phase9-cluster.sh COMPILER ENTRY FRESH_REPORT_DIR' >&2
+    echo "Usage: bash ${BASH_SOURCE[0]} COMPILER ENTRY FRESH_REPORT_DIR" >&2
     exit 2
 fi
 compiler=$(realpath -- "$1")
@@ -37,7 +37,12 @@ command -v socat >/dev/null || {
 }
 "$compiler" build --target linux-x64 --memory-runtime-v2 --runtime builtin \
     --actor-workers 3 --actor-limit 32 -O2 -o "$work/cluster" "$entry"
-"$compiler" build --target linux-x64 --linker cc -l ssl -l crypto -O2 \
+# The native linker resolves system libraries directly, without a C compiler driver.
+linker=(--linker cc)
+if [[ ${TETRA_NATIVE_LINKER:-0} == 1 ]]; then
+    linker=()
+fi
+"$compiler" build --target linux-x64 "${linker[@]}" -l ssl -l crypto -O2 \
     -o "$work/transport" "${entry%/*}/transport.t4"
 
 mkdir -- certdb

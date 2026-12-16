@@ -1,0 +1,42 @@
+module inline_records
+
+struct Point:
+    x: Int
+    y: Int
+
+struct Item:
+    tag: Int
+    at: Point
+    size: i64
+
+var calls: Int
+
+func index() -> Int:
+    calls += 1
+    return 1
+
+func shift(source: [2]Item) -> [2]Item:
+    var rows = source
+    rows[0] = rows[1]
+    rows[index()].at.y += 7
+    return rows
+
+func main() -> Int:
+    let start = Point(x: 4, y: 12)
+    let a = Item(tag: 1, at: start, size: 0i64)
+    let b = Item(tag: 2, at: start, size: 4294967297i64)
+    let items: [2]Item = [a, b]
+    var rows = shift(items)
+    if calls != 1 || rows[0].tag != 2 || rows[1].at.y != 19 || items[1].at.y != 12:
+        return 1
+    var sum = 0
+    for item in rows:
+        if item.size != 4294967297i64:
+            return 2
+        sum += item.at.y
+    if sum != 31:
+        return 3
+    rows[1].at = Point(x: 10, y: 20)
+    if rows[1].at.x != 10 || rows[0].at.x != 4:
+        return 4
+    return 0

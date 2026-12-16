@@ -1,0 +1,9 @@
+module color
+
+@shader(fragment)
+func tint(red: f32, green: f32) -> vec4:
+    let brightness = red * green
+    return vec4(red, green, brightness, 1)
+
+func main() -> Int:
+    return 0

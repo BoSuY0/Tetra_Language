@@ -38,7 +38,7 @@ func joinRetainedCGO(plan testallplan.NestedPlan, binding retainedIndexBinding,
 	}
 	family := nestedFamily(captureState{Nested: &plan.NestedInventory}, nestedCGOFamily)
 	ids := []string{
-		"./compiler/TestAutoIslandStandaloneRunsNatively",
+		"./compiler/driver/TestAutoIslandStandaloneRunsNatively",
 		"./compiler/tests/memory/TestAutoIslandClosedSourceRouteV2Native",
 		"./compiler/tests/memory/TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal",
 		"./compiler/tests/memory/TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal",

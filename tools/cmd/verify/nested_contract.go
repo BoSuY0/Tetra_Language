@@ -11,13 +11,14 @@ import (
 	"strings"
 
 	"tetra_language/internal/strictjson"
+	verifyfull "tetra_language/tools/internal/verify/full"
 	"tetra_language/tools/internal/verify/skips"
 	"tetra_language/tools/internal/verify/testallplan"
 )
 
 const (
 	nativeReportsLeg = "merge.linux-native-reports"
-	nativePendingLeg = "merge.linux-native-validator"
+	nativeChecksLeg  = "merge.linux-native-validator"
 	cgoRefusalLeg    = "merge.cgo-refusals"
 	unicodeSwitch    = "TETRA_SURFACE2_EXHAUSTIVE_UNICODE"
 	soakSwitch       = "TETRA_MEMORY_SOAK_TIER"
@@ -193,7 +194,7 @@ func nestedProfile(tier nestedTier, profile string) (testallplan.NestedInventory
 		}
 		legs[leg.ID] = leg.Cases
 		switch leg.ID {
-		case nativeReportsLeg, nativePendingLeg:
+		case nativeReportsLeg, nativeChecksLeg:
 			if profile == testallplan.FullProfile &&
 				(leg.Kind != "command" || leg.Class != "merge" || leg.Owner != fullRepoGate) {
 				return empty, fmt.Errorf("unexpected native leg declaration for %q", leg.ID)
@@ -212,7 +213,7 @@ func nestedProfile(tier nestedTier, profile string) (testallplan.NestedInventory
 	}
 	switch profile {
 	case testallplan.FullProfile:
-		native, err := nativeReportFamily(legs[nativeReportsLeg], legs[nativePendingLeg])
+		native, err := nativeReportFamily(legs[nativeReportsLeg], legs[nativeChecksLeg])
 		if err != nil {
 			return empty, err
 		}
@@ -261,16 +262,17 @@ func revisionInputs(paths ...string) []testallplan.Revision {
 	return result
 }
 
-func nativeReportFamily(cases, pending []string) (testallplan.ChildFamily, error) {
+func nativeReportFamily(cases, checks []string) (testallplan.ChildFamily, error) {
 	family := testallplan.ChildFamily{
 		ID: nativeReportsLeg, ParentStep: "repo test script",
 		Protocol: "native-suites-only.v1",
-		Inputs: revisionInputs(fullRepoGate, "cli/internal/cmd/tetra_commands.go",
+		Inputs: revisionInputs(fullRepoGate, "scripts/dev/bootstrap.sh", "scripts/dev/selfhost.sh",
+			"tetra-compiler/driver/target_matrix.t4", "cli/internal/cmd/tetra_commands.go",
 			"compiler/driver/compiler_evidence_gates.go", "compiler/driver/abisuite",
 			"tools/internal/repocmd/validate-linux-native-targets/main.go"),
 	}
-	if len(cases) != 9 || len(pending) != 4 {
-		return family, fmt.Errorf("expected nine native reports and four explicit pending cases")
+	if len(cases) != 9 || !slices.Equal(checks, verifyfull.NativeValidatorCases()) {
+		return family, fmt.Errorf("expected nine native reports and all required ILP32 checks")
 	}
 	seen := make(map[string]bool)
 	for _, entry := range cases {
@@ -286,13 +288,6 @@ func nativeReportFamily(cases, pending []string) (testallplan.ChildFamily, error
 			ID: "native/" + target + "/" + suite, Target: target,
 			ResultMode: testallplan.ChildNativeReport, Artifact: artifact,
 		})
-	}
-	for _, name := range pending {
-		if seen[name] || strings.TrimSpace(name) == "" {
-			return family, fmt.Errorf("invalid or duplicate native pending name %q", name)
-		}
-		seen[name] = true
-		family.Pending = append(family.Pending, name)
 	}
 	return family, nil
 }
@@ -314,7 +309,7 @@ func cgoRefusalFamily(cases []string) (testallplan.ChildFamily, error) {
 		pkg := goMemoryPrefix
 		switch name {
 		case "TestAutoIslandStandaloneRunsNatively":
-			pkg = "./compiler/"
+			pkg = "./compiler/driver/"
 		case "TestAutoIslandClosedSourceRouteV2Native",
 			"TestStandaloneStaticV2AutoClosedIslandCGO1PreWriteRefusal",
 			"TestExplicitIslandStaticRouteV2CGO1PreWriteRefusal":

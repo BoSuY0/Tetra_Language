@@ -1,0 +1,7 @@
+module invalid_generic
+
+func first<T>(x: T, y: T) -> T:
+    return x
+
+func main() -> Int:
+    return first(42, false)

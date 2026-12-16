@@ -1,0 +1,81 @@
+enum Failure:
+    case stopped
+
+struct Pair:
+    left: []u8
+    right: []u8
+
+enum Selection:
+    case left([]u8)
+    case right([]u8)
+
+func reverse(p: borrow Pair) -> borrow Pair:
+    return Pair(left: p.right.borrow(), right: p.left.borrow())
+
+func choose(flag: Bool, a: borrow []u8, b: borrow []u8) -> borrow Selection:
+    if flag:
+        return Selection.left(a.borrow())
+    return Selection.right(b.borrow())
+
+func forward(owner: consume island) -> island:
+    return owner
+
+func create(fail: Bool) -> island throws Failure
+uses alloc, islands, mem:
+    unsafe:
+        let owner: island = core.island_new(8388608)
+        if fail:
+            throw Failure.stopped
+        return owner
+
+func reset(owner: consume island) -> island
+uses islands, mem:
+    unsafe:
+        return core.island_reset(owner)
+
+func check(fail: Bool) -> Int throws Failure
+uses alloc, islands, mem:
+    let first = try create(false)
+    let pass: fn(consume island) -> island = forward
+    let next = pass(first)
+    unsafe:
+        if !fail:
+            var before = core.island_make_u8(next, 4)
+            before[3] = 99
+    var owner = reset(next)
+    let prior = owner
+    unsafe:
+        owner = try create(fail)
+        var a = core.island_make_u8(prior, 4)
+        if a[3] != 0:
+            return 11
+        var b = core.island_make_u8(owner, 4)
+        b[3] = 42
+        let pair = reverse(Pair(left: a, right: b))
+        let selected = choose(false, a, b)
+        drop(prior)
+        if pair.left[3] != 42:
+            return 12
+        match selected:
+            case Selection.left(unused):
+                return 13
+            case Selection.right(view):
+                return view[3] - 42
+    return 14
+
+func attempt(fail: Bool) -> Int
+uses alloc, islands, mem:
+    return catch check(fail):
+        case Failure.stopped:
+            1
+
+func main() -> Int
+uses alloc, islands, mem:
+    var i = 0
+    while i < 16:
+        if attempt(false) != 0:
+            return 1
+        if attempt(true) != 1:
+            return 2
+        i += 1
+    return 0

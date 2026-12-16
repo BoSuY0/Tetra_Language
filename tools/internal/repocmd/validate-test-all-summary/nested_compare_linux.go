@@ -178,7 +178,7 @@ func validExpectedNestedFamily(f testallplan.ChildFamily, nativePending []string
 			}
 		}
 		if f.ID == nestedNativeFamily {
-			return len(f.Pending) == 4 && slices.Equal(f.Pending, nativePending)
+			return len(f.Pending) == 0 && slices.Equal(f.Pending, nativePending)
 		}
 		return len(f.Pending) == 0
 	case testallplan.GoRosterFamily:

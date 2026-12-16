@@ -1,7 +1,12 @@
 # Developer tools
 
-These workflows use a local Linux x86-64 build of `tetra`. Run `bash scripts/dev/bootstrap.sh`
-from the repository to build it.
+On Linux x86-64, run `bash scripts/dev/bootstrap.sh` from the repository root. This verifies the
+native seed, builds the compiler three times, and installs the identical second and third stage
+result as `./tetra` and `./t`. These steps, including rebuilding after a compiler change, need
+no Go toolchain. See [the compiler guide](../../tetra-compiler/README.md) for prerequisites.
+
+Run `./t doctor` to check the installation. The commands below assume the directory that contains
+`tetra` is on your PATH. For a local checkout, use the absolute path to that binary instead.
 
 ## Editor
 
@@ -23,8 +28,7 @@ tetra new app example
 cd example
 tetra run --release -- one 'two words'
 tetra run -O0 -g
-tetra test -run 'parse' --jobs 4 --timeout 5s
-tetra bench -run 'parse' --iterations 5000
+tetra test -run 'main' --jobs 4 --timeout 5s
 tetra doc -o API.md --html API.html
 ```
 
@@ -32,11 +36,11 @@ The additional templates are `lib`, `workspace`, `driver-linux`, and `driver-fre
 `tetra workspace build` accepts the same optimization flags as `tetra build`. Use
 `tetra workspace test -run PATTERN` to filter each member's tests.
 
-`tetra test` builds one runner per selected package under `.tetra_cache/test` and runs each test
-in a separate process. It shows captured output on failure. Use `--nocapture` to show output
-from successful tests. If you request a JSON or TOON report, program output goes to stderr.
-Multi-case source runners use Linux x86-64. A `bench "name":` block uses the same syntax as a
-test block. The benchmark reports the average time per iteration, including process startup.
+`tetra test` runs each selected test in a separate process. It shows captured output on failure.
+Use `--nocapture` to show output from successful tests. With a JSON or TOON report, program
+output goes to stderr.
+To run benchmarks, add a `bench "parse":` block with the same syntax as a test block, then run
+`tetra bench -run 'parse' --iterations 5000`. The generated app includes a test but no benchmark.
 
 Write documentation with `///` above a declaration. A fenced `tetra` example can contain
 statements that use declarations from the documented file, or a complete program with `main`.
@@ -106,10 +110,15 @@ libraries. `include_dirs` and `c_sources` are relative to the capsule. Registry 
 cannot add native build steps. The package manager verifies source integrity; it does not certify
 the behavior of package code.
 
-## Validate reports
+## Optional repository CI checks
 
-`go run ./tools/cmd/tetra-verify --contract lsp-smoke --report FILE` validates a report against a
-built-in contract. The other built-in contracts are `formats` and `eco-materialization`. Use
-`--schema FILE` for another standalone JSON Schema. The validator accepts JSON and TOON input.
-It does not load external schema references. Existing CI command names still accept their
-original flags.
+Use `tetra lsp --stdio-smoke FILE` to test the language server and produce a JSON report.
+The separate Go reference and release checks validate JSON and TOON reports with these commands:
+
+```sh
+go run ./tools/cmd/repo validate-lsp-smoke --report FILE
+go run ./tools/cmd/repo validate-formats --report FILE
+go run ./tools/cmd/repo validate-eco-materialization --materialization FILE
+```
+
+The native build and test runner do not invoke these validators.

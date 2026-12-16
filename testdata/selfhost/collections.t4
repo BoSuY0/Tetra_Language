@@ -1,0 +1,31 @@
+module collections
+
+import lib.core.collections.hash as hash
+import lib.core.collections.vector as vector
+import lib.core.os as os
+import lib.core.string as text
+
+func main() -> Int
+uses alloc, io, mem:
+    let args = os.args()
+    if args.len != 2 || args[1].len != 5 || args[1][4] != 97:
+        return 1
+    var message = text.with_capacity(8)
+    if !text.push_str(message, args[1]):
+        return 2
+    let bytes = text.to_bytes(message)
+    let middle = core.slice_window_u8(bytes, 1, 3)
+    var values = vector.new<Int>()
+    for byte in middle:
+        if !vector.push(values, byte as Int):
+            return 3
+    let prefix = vector.as_slice(values)
+    if prefix.len != 3 || prefix[0] != 101 || prefix[2] != 114:
+        return 4
+    var results = hash.new_keyed<Int, Bool>()
+    for i in 0..<100:
+        if !hash.insert(results, i, true):
+            return 5
+    if !hash.contains(results, 17) || hash.contains(results, 101):
+        return 6
+    return 0

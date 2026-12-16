@@ -1,0 +1,262 @@
+// Preserve the user's spelling, comments, indentation and end-of-line style
+// outside the edited dependency. Check the new document before replacing it.
+module driver.dependency
+
+import driver.capsule as cap
+import driver.fields as line
+import driver.flags as flags
+import driver.locks as locks
+import driver.origins as origins
+import driver.output as output
+import driver.paths as paths
+import driver.projects as graph
+import driver.resolution as pins
+import driver.solver as solver
+import driver.spelling as str
+import driver.structured as docio
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.host as host
+import runtime.process as process
+import runtime.version as version
+
+var name: Int
+var revision: Int
+var location: Int
+
+func token(id: Int) -> Int
+uses io:
+    let s = str.text(id)
+    if id == 0:
+        return host.fail("missing dependency argument")
+    var i: Int = 0
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        if c <= 32 || c == 127 || c == 34 || c == 35 || c == 92:
+            return host.fail("unsupported character in dependency argument")
+        i += 1
+    return id
+
+func normalize(id: Int) -> Int
+uses io:
+    if line.starts(id, "tetra://"):
+        if str.text(id).len == 8:
+            return host.fail("empty dependency ID")
+        return token(id)
+    let mark = bin.pos()
+    bin.raw("tetra://")
+    str.emit(token(id))
+    return str.capture(mark)
+
+func describe() -> Int
+uses io:
+    str.emit(name)
+    bin.byte0(32)
+    str.emit(revision)
+    if location != 0:
+        bin.byte0(32)
+        str.emit(location)
+    return bin.pos()
+
+func newline(cr: Bool) -> Int:
+    if cr:
+        bin.byte0(13)
+    return bin.byte0(10)
+
+func append(doc: Int) -> Int
+uses io:
+    let body = str.text(cap.source(doc))
+    line.start(cap.source(doc))
+    var at = body.len
+    var width: Int = -1
+    var indent: Int = 0
+    var cr = false
+    while line.next():
+        if wire.view_byte(body, line.end() - 2) == 13:
+            cr = true
+        if width >= 0 && line.margin() <= width:
+            at = line.first()
+            break
+        if line.size() == 1 && str.is(line.get(0), "deps:"):
+            width = line.margin()
+            indent = line.first()
+    bin.append(paths.slice(body, 0, at))
+    let terminated = wire.view_byte(body, at - 1) == 10
+    if !terminated:
+        newline(cr)
+    if width < 0:
+        if wire.view_byte(body, at - 2) != 10:
+            newline(cr)
+        bin.raw("    deps:")
+        newline(cr)
+        bin.raw("    ")
+    else:
+        bin.append(paths.slice(body, indent, indent + width))
+    bin.raw("    ")
+    describe()
+    if terminated || width < 0:
+        newline(cr)
+    bin.append(paths.slice(body, at, body.len))
+    return str.capture(0)
+
+func change(doc: Int, add: Bool) -> Int
+uses io:
+    if add:
+        let dep = graph.open(paths.join(cap.root(doc), location))
+        if dep == 0 || cap.root(dep) == cap.root(doc):
+            return host.fail("expected a different project at --path")
+        location = token(paths.relative(cap.root(doc), cap.root(dep)))
+        if name == 0:
+            name = normalize(cap.value(dep, cap.ID))
+        if revision == 0:
+            revision = cap.value(dep, cap.VERSION)
+    let old = cap.find(doc, cap.DEP, name)
+    if add:
+        if old != 0:
+            return host.fail("duplicate dependency")
+        return append(doc)
+    if old == 0 || revision != 0 && cap.get(old, 1) != revision:
+        return host.fail("dependency not found")
+    revision = cap.get(old, 1)
+    let body = str.text(cap.source(doc))
+    bin.append(paths.slice(body, 0, cap.get(old, 4)))
+    bin.append(paths.slice(body, cap.get(old, 5), body.len))
+    return str.capture(0)
+
+func request(add: Bool) -> Int
+uses io:
+    if flags.size() != 1:
+        if add:
+            return output.invalid("tetra add requires one package ID")
+        return output.invalid("tetra remove requires one package ID")
+    let arg = str.text(flags.at(0))
+    var end = arg.len
+    if add:
+        revision = flags.option("version", ">=0.0.0")
+        end = 0
+        while end < arg.len && wire.view_byte(arg, end) != 64:
+            end += 1
+        if end < arg.len:
+            revision = str.intern(paths.slice(arg, end + 1, arg.len))
+        if !version.constraint(str.text(revision)):
+            return output.invalid("invalid capsule ID or SemVer constraint")
+        location = flags.value("git")
+        if location != 0:
+            origins.git(location)
+    name = normalize(str.intern(paths.slice(arg, 0, end)))
+    if !origins.valid(name):
+        return output.invalid("invalid capsule ID or SemVer constraint")
+    return 0
+
+func external(doc: Int, add: Bool) -> Int
+uses io:
+    if name == cap.value(doc, cap.ID):
+        return host.fail("invalid dependency identity")
+    if !add:
+        return change(doc, false)
+    if cap.find(doc, cap.DEP, name) != 0:
+        return host.fail("dependency already exists")
+    return append(doc)
+
+func publish(doc: Int, next: Int, lock: Int, old: Int, bytes: Int) -> Int
+uses io:
+    let file = cap.file(doc)
+    let prior = cap.source(doc)
+    if prior == next:
+        return paths.install(lock, old, str.text(bytes))
+    paths.install(file, prior, str.text(next))
+    let worker = process.fork()
+    if worker == 0:
+        paths.install(lock, old, str.text(bytes))
+        linux.syscall1(231u64, 0u64)
+    if process.wait(worker, true) != 0:
+        paths.install(file, next, str.text(prior))
+        return host.fail("cannot publish lock; restored previous Capsule")
+    return 0
+
+pub func edit(op: Int) -> Int
+uses io:
+    let add = host.argument(op, "add")
+    let at = host.next_arg(op)
+    if add:
+        if flags.parse(at, "project: version: git:") != 0:
+            return 2
+    else if flags.parse(at, "project:") != 0:
+        return 2
+    let update = host.argument(op, "update")
+    if update:
+        if flags.size() != 0:
+            return output.invalid("tetra update accepts no package arguments")
+    else if request(add) != 0:
+        return 2
+    let doc = graph.open(flags.path("project"))
+    if doc == 0:
+        return host.fail("no Capsule.t4 found for project")
+    var next = cap.source(doc)
+    if !update:
+        next = external(doc, add)
+    let parsed = cap.parse(cap.file(doc), next)
+    let path = graph.lock_path(doc)
+    let old = docio.previous(path)
+    if old >= 0 && pins.read(old) == 0:
+        locks.legacy(old)
+    solver.update()
+    graph.require(parsed)
+    let bytes = locks.resolved()
+    publish(doc, next, path, old, bytes)
+    return docio.done("Wrote ", path)
+
+pub func run(op: Int) -> Int
+uses io:
+    let add = host.argument(op, "add")
+    var index = host.next_arg(op)
+    if flags.help(index):
+        flags.reset()
+        flags.declare("id: version:")
+        if add:
+            flags.declare("path:")
+            return flags.usage(index, "Add a local project with --path DIR.", 2)
+        return flags.usage(index, "Remove a dependency by --id ID.", 2)
+    var dir: Int = 0
+    while index < host.end_args():
+        let file = host.setting(index, "--path")
+        let id = host.setting(index, "--id")
+        let rev = host.setting(index, "--version")
+        if file != 0 && add && location == 0:
+            index = file
+            location = token(str.intern(host.argument_view(file)))
+        else if id != 0 && name == 0:
+            index = id
+            name = normalize(str.intern(host.argument_view(id)))
+        else if rev != 0 && revision == 0:
+            index = rev
+            revision = str.intern(host.argument_view(rev))
+            if !version.valid(str.text(revision)):
+                return output.invalid("dependency version must use semver x.y.z")
+        else:
+            let arg = host.argument_view(index)
+            if dir != 0 || wire.view_byte(arg, 0) == 45:
+                return output.invalid("expected at most one project path")
+            dir = paths.clean(arg)
+        index = host.next_arg(index)
+    if add && location == 0 || !add && name == 0:
+        return output.invalid("project deps add requires --path and remove requires --id")
+    let doc = graph.open(dir)
+    if doc == 0:
+        return host.fail("project capsule not found")
+    let updated = change(doc, add)
+    let file0 = cap.file(doc)
+    let parsed = cap.parse(file0, updated)
+    if add != (cap.find(parsed, cap.DEP, name) != 0):
+        return host.fail("invalid dependency edit")
+    paths.install(file0, cap.source(doc), str.text(updated))
+    if add:
+        bin.raw("Added dependency: ")
+    else:
+        bin.raw("Removed dependency: ")
+    describe()
+    bin.raw("\nrun: tetra project sync ")
+    str.emit(cap.root(doc))
+    bin.byte0(10)
+    return bin.send(1)

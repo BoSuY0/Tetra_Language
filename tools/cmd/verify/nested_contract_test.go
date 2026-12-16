@@ -21,10 +21,18 @@ func TestNestedNativeReportInventory(t *testing.T) {
 			reports = append(reports, arch+" --"+flag)
 		}
 	}
-	pending := []string{"pending-1", "pending-2", "pending-3", "pending-4"}
-	family, err := nativeReportFamily(reports, pending)
-	if err != nil || len(family.Required) != 9 || !slices.Equal(family.Pending, pending) {
+	checks := []string{
+		"x86 island free executable smoke", "x86 actor-state self-host runtime smoke",
+		"x32 island free executable smoke", "x32 actor-state self-host runtime smoke",
+	}
+	family, err := nativeReportFamily(reports, checks)
+	if err != nil || len(family.Required) != 9 || len(family.Pending) != 0 {
 		t.Fatalf("complete family: %+v, %v", family, err)
+	}
+	for _, wrong := range [][]string{checks[:3], append(slices.Clone(checks[:3]), checks[0])} {
+		if _, err := nativeReportFamily(reports, wrong); err == nil {
+			t.Fatalf("accepted invalid ILP32 coverage: %+v", wrong)
+		}
 	}
 	want := testallplan.Child{
 		ID: "native/linux-x86/atomic-stress", Target: "linux-x86",
@@ -43,7 +51,7 @@ func TestNestedNativeReportInventory(t *testing.T) {
 		{"duplicate", append(slices.Clone(reports[1:]), reports[1])},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := nativeReportFamily(tc.reports, pending); err == nil {
+			if _, err := nativeReportFamily(tc.reports, checks); err == nil {
 				t.Fatal("accepted an incomplete or unknown native report declaration")
 			}
 		})

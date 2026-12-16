@@ -1,0 +1,364 @@
+// The package index contains sorted relative names and payload ranges.
+// Validate every record and the entire index before installing any file.
+module driver.archive
+
+import driver.capsule as cap
+import driver.document as data
+import driver.fields as fields
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import driver.tar as tar
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.deflate as deflate
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.inflate as inflate
+
+pub const LIMIT: Int = 301989888
+pub const MAX_FILE: Int = 67108864
+const TOTAL: Int = 268435456
+
+var count: Int
+var names: [4096]Int
+var digests: [4096]Int
+var starts: [4096]Int
+var sizes: [4096]Int
+var total: Int
+var info: Int
+var metadata: Int
+
+func reset() -> Int
+uses io:
+    count = 0
+    total = 0
+    info = str.literal("tetra.package.json")
+    metadata = 0
+    return 0
+
+func account(n: Int) -> Int
+uses io:
+    if n < 0 || n > MAX_FILE || n > TOTAL - total:
+        return host.fail("package file or total size exceeds limit")
+    total += n
+    return n
+
+func position(path: Int) -> Int
+uses io:
+    var left: Int = 0
+    var right = count
+    while left < right:
+        let mid = (left + right) >> 1
+        if str.compare(names[mid], path) < 0:
+            left = mid + 1
+        else:
+            right = mid
+    return left
+
+pub func find(path: Int) -> Int
+uses io:
+    let i = position(path)
+    if i == count || names[i] != path:
+        return -1
+    return i
+
+pub func body(raw: wire.View, index: Int) -> wire.View
+uses io:
+    if index < 0 || index >= count:
+        host.fail("missing file in package")
+    return paths.slice(raw, starts[index], starts[index] + sizes[index])
+
+func register(path: Int, start: Int, n: Int) -> Int
+uses io:
+    if count == 4095:
+        return host.fail("too many package entries")
+    if path == 0 || path == info || path != cap.local(path) || str.is(path, ".") ||
+       fields.starts(path, "..") || fields.starts(path, ".git/"):
+        return host.fail("invalid or reserved package name")
+    let text = str.text(path)
+    var j: Int = 0
+    while j < text.len:
+        let c = wire.view_byte(text, j)
+        if c == 92 || c < 32:
+            return host.fail("invalid byte in package name")
+        j += 1
+    let index = position(path)
+    if index < count && names[index] == path:
+        return host.fail("duplicate package entry")
+    var i = count
+    while i > index:
+        starts[i] = starts[i - 1]
+        sizes[i] = sizes[i - 1]
+        names[i] = names[i - 1]
+        i -= 1
+    names[index] = path
+    starts[index] = start
+    sizes[index] = n
+    count += 1
+    return index
+
+func parents() -> Int
+uses io:
+    var i: Int = 0
+    while i < count:
+        let path = str.text(names[i])
+        var j: Int = 0
+        while j < path.len:
+            if wire.view_byte(path, j) == 47:
+                let parent = str.intern(paths.slice(path, 0, j))
+                if parent == info || find(parent) >= 0:
+                    return host.fail("package path is both a file and a directory")
+            j += 1
+        i += 1
+    if find(str.literal("Capsule.t4")) < 0 && find(str.literal("Tetra.capsule")) < 0:
+        return host.fail("package has no Capsule manifest")
+    return count
+
+func fingerprint() -> Int
+uses io:
+    let start = bin.pos()
+    var i: Int = 0
+    while i < count:
+        str.emit(names[i])
+        bin.byte0(124)
+        str.emit(digests[i])
+        bin.byte0(124)
+        bin.number(sizes[i])
+        bin.byte0(10)
+        i += 1
+    let digest = doc.digest(bin.tail(start))
+    bin.rewind(start)
+    return digest
+
+func describe() -> Int
+uses io:
+    bin.rewind(0)
+    json.reset()
+    json.object()
+    json.field("schema", "tetra.eco.package.v1")
+    json.field("compression", "gzip")
+    json.number("mtime_unix", 0)
+    json.boolean("reproducible", true)
+    doc.property("build_inputs_sha256", fingerprint())
+    json.field("manifest_schema", "tetra.capsule.v1")
+    json.field("permissions_model", "tetra.eco.permissions.v1")
+    json.number("file_count", count)
+    json.key("files")
+    json.array()
+    var i: Int = 0
+    while i < count:
+        json.item()
+        json.object()
+        doc.property("path", names[i])
+        doc.property("sha256", digests[i])
+        json.number("size", sizes[i])
+        json.close()
+        i += 1
+    json.close()
+    json.close()
+    return str.capture(0)
+
+func visit(dir: Int, level: Int, base: Int, exclude: Int) -> Int
+uses io:
+    entries.start(level)
+    while entries.advance(dir, level):
+        let name = entries.name(level)
+        let id = paths.join(base, str.intern(name))
+        if id == exclude:
+            continue
+        let kind = entries.kind(level)
+        if kind == 4:
+            if files.equal(name, ".git") || files.equal(name, ".cache") ||
+               files.equal(name, ".tetra_cache") || files.equal(name, "tetra_cache") ||
+               str.is(id, "docs/contracts/release"):
+                continue
+            let child = files.directory(dir, name, false)
+            if child < 0:
+                return host.fail("cannot open package subdirectory")
+            visit(child, level + 1, id, exclude)
+            linux.close(child as i64)
+        else if kind == 8 && !files.ends(name, ".todex") && !files.ends(name, ".tdx"):
+            register(id, 0, 0)
+    return count
+
+func read(dir: Int, path: Int, dst: inout wire.Buffer) -> Int
+uses io:
+    let s = str.text(path)
+    var current = dir
+    var start: Int = 0
+    var i: Int = 0
+    while i < s.len:
+        if wire.view_byte(s, i) == 47:
+            let child = files.directory(current, paths.slice(s, start, i), false)
+            if child < 0:
+                return host.fail("cannot reopen package subdirectory")
+            if current != dir:
+                linux.close(current as i64)
+            current = child
+            start = i + 1
+        i += 1
+    let n = files.read(current, files.suffix(s, start), dst)
+    if current != dir:
+        linux.close(current as i64)
+    if n < 0:
+        return host.fail("cannot read regular package file")
+    return account(n)
+
+pub func pack(capsule: Int, out: Int, project: Bool, dst: inout wire.Buffer) -> Int
+uses io:
+    reset()
+    let root = paths.parent(capsule)
+    let dir = files.directory(-100, str.text(root), false)
+    if dir < 0:
+        return host.fail("cannot open project directory")
+    defer:
+        linux.close(dir as i64)
+    if project:
+        visit(dir, 0, 0, paths.relative(root, out))
+    else:
+        register(paths.leaf(capsule), 0, 0)
+    parents()
+    var scratch = wire.allocate(MAX_FILE + 1)
+    var tape = wire.allocate(LIMIT)
+    defer:
+        wire.close(scratch)
+        wire.close(tape)
+    var at: Int = 0
+    var i: Int = 0
+    while i < count:
+        let n = read(dir, names[i], scratch)
+        let data0 = wire.view(scratch, 0, n)
+        sizes[i] = n
+        digests[i] = doc.digest(data0)
+        at = tar.append(tape, at, names[i], data0)
+        i += 1
+    let extra = str.text(describe())
+    account(extra.len)
+    at = tar.append(tape, at, info, extra)
+    return deflate.compress(tar.finish(tape, at), dst)
+
+func validate(raw: wire.View) -> Int
+uses io:
+    if metadata == 0:
+        return host.fail("package metadata missing")
+    parents()
+    var d = doc.parse(metadata)
+    defer:
+        data.close(d)
+    let schema = doc.field(d, 0, "manifest_schema")
+    let permissions = doc.field(d, 0, "permissions_model")
+    if !str.is(doc.required(d, 0, "schema"), "tetra.eco.package.v1") ||
+       !str.is(doc.required(d, 0, "compression"), "gzip") ||
+       schema != 0 && !str.is(schema, "tetra.capsule.v1") ||
+       permissions != 0 && !str.is(permissions, "tetra.eco.permissions.v1") ||
+       data.integer(d, 0, "mtime_unix") != 0 || data.integer(d, 0, "file_count") != count:
+        return host.fail("invalid package metadata")
+    let entries0 = doc.array(d, 0, "files")
+    if entries0 < 0:
+        return host.fail("missing package file list")
+    var item = entries0 + 1
+    var i: Int = 0
+    while item < data.token(d, entries0).next:
+        if i >= count || doc.required(d, item, "path") != names[i]:
+            return host.fail("unsorted or inconsistent package file list")
+        digests[i] = doc.digest(body(raw, i))
+        if data.integer(d, item, "size") != sizes[i] ||
+           doc.required(d, item, "sha256") != digests[i]:
+            return host.fail("package payload mismatch")
+        item = data.token(d, item).next
+        i += 1
+    let expected = doc.field(d, 0, "build_inputs_sha256")
+    if i != count || expected != 0 && fingerprint() != expected:
+        return host.fail("inconsistent package inputs")
+    return count
+
+pub func decode(input: wire.View, dst: inout wire.Buffer) -> wire.View
+uses io:
+    reset()
+    let n = inflate.decompress(input, dst)
+    let raw = wire.view(dst, 0, n)
+    var at: Int = 0
+    while at < n:
+        let e = tar.read(raw, at)
+        at = e.next
+        if e.name == 0:
+            validate(raw)
+            return raw
+        account(e.length)
+        if e.name == info:
+            if metadata != 0 || e.length == 0:
+                host.fail("duplicate or empty package index")
+            metadata = str.intern(paths.slice(raw, e.start, e.start + e.length))
+        else:
+            register(e.name, e.start, e.length)
+    host.fail("missing tar footer")
+    return raw
+
+pub func extract(root: Int, raw: wire.View) -> Int
+uses io:
+    var i: Int = 0
+    while i < count:
+        if paths.kind(paths.join(root, names[i])) != 0:
+            return host.fail("refusing to replace a file during package extraction")
+        i += 1
+    if paths.kind(paths.join(root, info)) != 0:
+        return host.fail("package metadata already exists")
+    i = 0
+    while i < count:
+        paths.install(paths.join(root, names[i]), -1, body(raw, i))
+        i += 1
+    return paths.install(paths.join(root, info), -1, str.text(metadata))
+
+func compare_tree(
+    dir: Int, level: Int, base: Int, raw: wire.View, temp: inout wire.Buffer
+) -> Int
+uses io:
+    entries.start(level)
+    var visited: Int = 0
+    while entries.advance(dir, level):
+        let name = entries.name(level)
+        let path = paths.join(base, str.intern(name))
+        if entries.kind(level) == 4:
+            let child = files.directory(dir, name, false)
+            if child < 0:
+                return host.fail("invalid package cache directory")
+            visited += compare_tree(child, level + 1, path, raw, temp)
+            linux.close(child as i64)
+        else:
+            let i = find(path)
+            if entries.kind(level) != 8 || i < 0 && path != info:
+                return host.fail("unexpected file in package cache")
+            let length = files.read(dir, name, temp)
+            let bytes = wire.view(temp, 0, length)
+            if length < 0 || path == info && bin.compare(bytes, str.text(metadata)) != 0 ||
+               path != info && bin.compare(bytes, body(raw, i)) != 0:
+                return host.fail("cached package content changed")
+            visited += 1
+    return visited
+
+pub func compare(root: Int, raw: wire.View) -> Int
+uses io:
+    let dir = files.directory(-100, str.text(root), false)
+    if dir < 0:
+        return host.fail("missing package cache directory")
+    var temp = wire.allocate(MAX_FILE + 1)
+    defer:
+        wire.close(temp)
+        linux.close(dir as i64)
+    if compare_tree(dir, 0, 0, raw, temp) != count + 1:
+        return host.fail("cached package is missing files")
+    return count
+
+pub func manifest(path: Int, raw: wire.View) -> Int
+uses io:
+    var i = find(str.literal("Capsule.t4"))
+    if i < 0:
+        i = find(str.literal("Tetra.capsule"))
+        if i < 0:
+            return host.fail("package has no Capsule manifest")
+        return cap.parse(paths.join(paths.parent(path), names[i]), str.intern(body(raw, i)))
+    return cap.parse(path, str.intern(body(raw, i)))

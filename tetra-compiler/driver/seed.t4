@@ -1,0 +1,190 @@
+// A seed can supply a lock, or just the portable Capsule list. Recover
+// manifests through the same validator used for source projects. No path
+// from the seed is opened: only the requested destinations are writable.
+module driver.seed
+
+import driver.capsule as cap
+import driver.document as data
+import driver.inventory as modules
+import driver.locks as locks
+import driver.paths as paths
+import driver.projects as graph
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.json.codec as codec
+import lib.core.wire as wire
+import link.image as bin
+import runtime.host as host
+
+func safe_name(id: Int) -> Int
+uses io:
+    let s = str.text(id)
+    var i: Int = 0
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        if !(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 ||
+           c == 95 || i > 0 && (c == 45 || c == 46)):
+            return host.fail("invalid Capsule name in lock")
+        i += 1
+    return id
+
+func quote(id: Int) -> Int
+uses io:
+    let s = str.text(id)
+    if s.len == 0 || !wire.no_nul(s):
+        return host.fail("expected a nonempty Capsule value")
+    bin.pair(32, 34)
+    var i: Int = 0
+    while i < s.len:
+        let c = wire.view_byte(s, i)
+        if c < 32:
+            return host.fail("control byte in imported Capsule value")
+        if c == 34 || c == 92:
+            bin.byte0(92)
+        bin.byte0(c)
+        i += 1
+    return bin.byte0(34)
+
+func line(label: borrow String, id: Int) -> Int
+uses io:
+    bin.raw("    ")
+    bin.raw(label)
+    quote(id)
+    return bin.byte0(10)
+
+func list(d: borrow data.Document, row: Int, key: borrow String, label: borrow String) -> Int
+uses io:
+    let index = doc.array(d, row, key)
+    if index < 0:
+        return 0
+    var i = index + 1
+    while i < data.token(d, index).next:
+        line(label, doc.text(d, i))
+        i = data.token(d, i).next
+    return i
+
+func entries(d: borrow data.Document, index: Int, artifacts: Bool) -> Int
+uses io:
+    if index < 0:
+        return 0
+    var i = index + 1
+    while i < data.token(d, index).next:
+        let path = doc.field(d, i, "path")
+        if artifacts:
+            bin.raw("    artifact")
+            quote(doc.required(d, i, "kind"))
+            let target = doc.field(d, i, "target")
+            if target != 0:
+                quote(target)
+            quote(path)
+        else:
+            bin.raw("    dependency")
+            quote(doc.required(d, i, "id"))
+            quote(doc.required(d, i, "version"))
+            if path != 0:
+                quote(path)
+        bin.byte0(10)
+        i = data.token(d, i).next
+    return i
+
+func claims(d: borrow data.Document, index: Int, capsule: Int) -> Int
+uses io:
+    if index < 0:
+        return 0
+    var i = index + 1
+    while i < data.token(d, index).next:
+        let path = doc.required(d, i, "path")
+        let record = modules.declaration(capsule, path)
+        if record == 0 || cap.key(record) != doc.required(d, i, "kind") ||
+           cap.get(record, 1) != doc.field(d, i, "target"):
+            return host.fail("invalid artifact path or target in lock")
+        let digest = doc.field(d, i, "sha256")
+        let api = doc.field(d, i, "public_api_hash")
+        if digest != 0:
+            doc.sha256(digest)
+        if api != 0:
+            doc.sha256(api)
+        cap.set(record, 6, digest)
+        cap.set(record, 7, doc.field(d, i, "module"))
+        cap.set(record, 8, api)
+        i = data.token(d, i).next
+    return i
+
+func manifest(d: borrow data.Document, row: Int, simple: Bool) -> Int
+uses io:
+    let name = safe_name(doc.required(d, row, "name"))
+    var path = doc.field(d, row, "path")
+    if path == 0:
+        path = str.join(name, ".t4", 0)
+    let start = bin.pos()
+    bin.raw("manifest \"tetra.capsule.v1\"\ncapsule ")
+    str.emit(name)
+    bin.pair(58, 10)
+    line("id", doc.required(d, row, "id"))
+    line("version", doc.required(d, row, "version"))
+    list(d, row, "targets", "target")
+    list(d, row, "effects", "effect")
+    list(d, row, "permissions", "permission")
+    let policy = doc.collection(d, row, "policy", codec.OBJECT)
+    if policy >= 0:
+        bin.raw("    policy:\n")
+        var i = policy + 1
+        while i < data.token(d, policy).next:
+            bin.raw("       ")
+            quote(doc.text(d, i))
+            quote(doc.text(d, i + 1))
+            bin.byte0(10)
+            i += 2
+    if simple:
+        entries(d, doc.array(d, row, "depends_on"), false)
+    else:
+        entries(d, doc.array(d, row, "dependencies"), false)
+    let artifacts = doc.array(d, row, "artifacts")
+    entries(d, artifacts, true)
+    let capsule = cap.parse(path, str.capture(start))
+    claims(d, artifacts, capsule)
+    return graph.register(capsule)
+
+pub func decode(input: Int, seed: Bool) -> Int
+uses io:
+    var d = doc.parse(input)
+    defer:
+        data.close(d)
+    var root: Int = 0
+    var simple = false
+    if seed:
+        if !str.is(doc.required(d, 0, "schema"), "tetra.eco.seed.v1"):
+            return host.fail("unsupported seed schema")
+        root = doc.collection(d, 0, "lock", codec.OBJECT)
+        if root < 0 || doc.array(d, root, "capsules") < 0:
+            root = 0
+            simple = true
+    if !simple:
+        if !str.is(doc.required(d, root, "schema"), "tetra.eco.lock.v1") ||
+           !str.is(doc.required(d, root, "manifest_schema"), "tetra.capsule.v1") ||
+           !str.is(doc.required(d, root, "permissions_model"), "tetra.eco.permissions.v1"):
+            return host.fail("unsupported lock format")
+    let capsules = doc.array(d, root, "capsules")
+    if capsules < 0:
+        return host.fail("missing capsules in lock")
+    var i = capsules + 1
+    while i < data.token(d, capsules).next:
+        manifest(d, i, simple)
+        i = data.token(d, i).next
+    graph.validate(0)
+    let actual = locks.digest_graph(0, false)
+    let expected = doc.field(d, root, "graph_sha256")
+    if expected != 0 && actual != expected:
+        return host.fail("lock graph_sha256 mismatch")
+    return actual
+
+pub func extract(dir: Int) -> Int
+uses io:
+    var n: Int = 0
+    while n < graph.size():
+        let id = graph.at(n)
+        let name = str.join(cap.value(id, cap.NAME), ".t4", 0)
+        let file = paths.join(dir, name)
+        paths.install(file, -1, str.text(cap.source(id)))
+        n += 1
+    return n

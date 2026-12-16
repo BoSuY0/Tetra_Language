@@ -1,0 +1,184 @@
+// One process owns one TLS connection. The compiler passes a private
+// sequenced-packet channel (3), TCP stream (4) and sealed PEM/CRL inputs
+// (5..8). Only authenticated frames cross the private channel.
+module main
+
+import lib.core.net.resolver as resolver
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const SIZE: Int = 60
+var events: [4]Int
+var network: Int
+
+// The caller supplies HOST:PORT separately from the expected TLS name.
+// Resolution, TCP setup and authentication share the handshake deadline.
+func dial(data: inout wire.Buffer, at: Int, n: Int) -> Int
+uses io, link:
+    var colon = n - 2
+    while colon > at && wire.byte_at(data, colon) != 58:
+        colon -= 1
+    if colon <= at || colon + 1 >= n - 1:
+        return -1
+    var port: Int = 0
+    var i = colon + 1
+    while i < n - 1:
+        let c = wire.byte_at(data, i) - 48
+        if c < 0 || c > 9 || port > 6553:
+            return -1
+        port = port * 10 + c
+        i += 1
+    var first = at
+    var end = colon
+    if wire.byte_at(data, at) == 91 && wire.byte_at(data, end - 1) == 93:
+        first += 1
+        end -= 1
+    wire.put_byte(data, end, 0u8)
+    let name = wire.view(data, first, end - first + 1)
+    var list = resolver.resolve_bytes(name, port, false)
+    if list.status != 0:
+        return -1
+    defer:
+        resolver.close(list)
+    i = 0
+    while i < list.len:
+        let stream = net.tcp_connect(resolver.at(list, i), 2000)
+        if net.descriptor(stream) >= 0:
+            return net.descriptor(stream)
+        i += 1
+    return -1
+
+func wait(mode: Int, local: Bool, limit: Int) -> Int
+uses io:
+    events[0] = network
+    events[1] = mode
+    events[2] = -1
+    if local:
+        events[2] = 3
+    events[3] = 1
+    unsafe:
+        let p = events.ptr as *mut i32
+        return linux.syscall3(7u64, p as u64, 2u64, limit as u64) as Int
+
+func push(session: borrow tls.Stream, data: borrow wire.Buffer) -> Bool
+uses io, link:
+    var written: Int = 0
+    var blocked: Int = 0
+    while written < SIZE && tls.actor_current():
+        let src = wire.read_ptr(data, SIZE + written, SIZE - written)
+        let n = tls.write_raw(session, src, SIZE - written)
+        if n > 0:
+            written += n
+            continue
+        if n != tls.WANT_READ && n != tls.WANT_WRITE || blocked != 0:
+            return false
+        blocked = 4
+        if n == tls.WANT_READ:
+            blocked = 1
+        if wait(blocked, false, 2000) <= 0:
+            return false
+    return written == SIZE
+
+func bridge(session: borrow tls.Stream, data: inout wire.Buffer) -> Int
+uses io, link:
+    var received: Int = 0
+    var mode: Int = 1
+    while tls.actor_current():
+        var timeout: Int = 500
+        if tls.pending_bytes(session) != 0:
+            timeout = 0
+        if wait(mode, true, timeout) < 0 || !tls.actor_current():
+            return 0
+        if events[3] >> 16 != 0:
+            let src = wire.write_ptr(data, SIZE, SIZE + 1)
+            let count = linux.read(3i64, src, 61usize)
+            if count == 0i64:
+                tls.shutdown(session)
+                return 0
+            if count != 60i64 || !push(session, data):
+                return 1
+        if timeout == 0 || events[1] >> 16 != 0:
+            let dst = wire.write_ptr(data, received, SIZE - received)
+            let n = tls.read_raw(session, dst, SIZE - received)
+            mode = 1
+            if n == tls.WANT_WRITE:
+                mode = 4
+            else if n != tls.WANT_READ:
+                if n <= 0:
+                    if received != 0:
+                        return 3
+                    return 0
+                received += n
+                if received == SIZE:
+                    linux.syscall1(37u64, 0u64)
+                    let payload = wire.read_ptr(data, 0, SIZE)
+                    unsafe:
+                        let rc = linux.syscall6(44u64, 3u64, payload as u64, 60u64,
+                            0x4040u64, 0u64, 0u64)
+                        if rc != 60i64:
+                            return 1
+                    received = 0
+    return 0
+
+func exchange(ctx: borrow tls.Context, data: inout wire.Buffer, n: Int) -> Int
+uses io, link:
+    let mode = wire.byte_at(data, 0)
+    if mode == 0:
+        return 0
+    var session = tls.closed_stream()
+    var id: Int = 0
+    if mode == 1:
+        network = 4
+        session = tls.accept(ctx, network)
+    else:
+        id = tls.actor_client(ctx)
+        var end: Int = 1
+        while end < n && wire.byte_at(data, end) != 0:
+            end += 1
+        if id <= 0 || end == n:
+            return 2
+        network = dial(data, end + 1, n)
+        if network < 0:
+            return 2
+        session = tls.connect_bytes(ctx, network, wire.view(data, 1, end))
+    if session.status != 0 || !tls.actor_verified(session):
+        return 2
+    defer:
+        tls.close(session)
+    if mode == 1:
+        id = tls.actor_peer(session)
+    if id < 1 || id > 127 || !wire.put_byte(data, 0, id as u8):
+        return 2
+    if linux.syscall3(72u64, network as u64, 4u64, 2048u64) != 0i64:
+        return 2
+    if linux.write(3i64, wire.read_ptr(data, 0, 1), 1usize) != 1i64:
+        return 1
+    return bridge(session, data)
+
+func main() -> Int
+uses io, link:
+    var data = wire.allocate(520)
+    var lists = wire.allocate(8388609)
+    defer:
+        wire.close(data)
+        wire.close(lists)
+    if data.status != 0 || lists.status != 0:
+        return 2
+    let n = linux.read(3i64, wire.write_ptr(data, 0, 520), 520usize)
+    if n <= 0i64:
+        return 2
+    let dst = wire.write_ptr(lists, 0, 8388609)
+    var size: Int = 0
+    unsafe:
+        size = linux.syscall4(17u64, 8u64, dst as u64, 8388609u64, 0u64) as Int
+    if size < 1 || size > 8388608:
+        return 2
+    let server = wire.byte_at(data, 0) != 2
+    var ctx = tls.actor_context(server, lists, size)
+    if ctx.status != 0:
+        return 2
+    defer:
+        tls.close_context(ctx)
+    return exchange(ctx, data, n as Int)

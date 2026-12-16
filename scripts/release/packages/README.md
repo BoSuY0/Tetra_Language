@@ -2,10 +2,13 @@
 
 Release packaging helpers for installable Tetra distributions.
 
-- `build-release-archives.sh` builds the `linux-x64` binary archive, source
-  archive, and checksums for GitHub Releases.
-- `render-homebrew-formula.sh` renders a Homebrew formula from a release source
-  archive URL and SHA256.
+- `build-release-archives.sh` takes both archives from Git HEAD. It builds
+  the Linux x86-64 binaries from that tree's native seed in a private directory,
+  ignores `TETRA_STAGE0` and reads the version from the resulting compiler
+  unless given `--version`. It never installs the binaries in the checkout.
+  Use `bash scripts/dev/bootstrap.sh --self-host -o FILE` for uncommitted code.
+- `render-homebrew-formula.sh` renders a Linux x86-64 Homebrew formula from a
+  release source archive URL and SHA256. The formula runs the native bootstrap.
 
 The GitHub Actions workflow `.github/workflows/release-packages.yml` wires these
 helpers into GitHub Releases, GHCR image publishing, and optional Homebrew tap

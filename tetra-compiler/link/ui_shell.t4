@@ -1,0 +1,410 @@
+// The native shell dispatches events in declaration order. Evaluate each
+// operation before reading the next; state copies are snapshots, never aliases.
+module link.ui_shell
+
+import ir.ui as ui
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import link.ui as bundle
+import runtime.column as column
+
+var sources: [8192]Int
+var numbers: ptr
+var structured: Bool
+var model: Int
+
+// The native shell reads the emitted scalar expression, not the source
+// tokens. A state path absent from this view resolves to an empty value.
+func reference(i: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bundle.expression(i, true)
+    let text = bin.tail(at)
+    let prefix = "state."
+    var k = 0
+    while k < prefix.len && k < text.len && wire.view_byte(text, k) == prefix[k] as Int:
+        k += 1
+    if k == prefix.len && k < text.len:
+        let name = bin.tail(at + k)
+        var field = model + 1
+        while field < ui.stop(model):
+            if bin.compare(name, bundle.token(ui.label(field))) == 0:
+                bin.rewind(at)
+                return field
+            field += 1
+        bin.rewind(at)
+        return -1
+    bin.rewind(at)
+    return 0
+
+// Shell deltas are decimal text. The legacy preview treats any other
+// spelling (including a radix or type suffix) as a nonnumeric field.
+func decimal(i: Int) -> i64
+uses io:
+    if i <= 0:
+        return 0i64
+    let at = bin.pos()
+    bundle.expression(i, false)
+    let text = bin.tail(at)
+    var n = 0i64
+    for k in 0..<text.len:
+        let digit = (wire.view_byte(text, k) - 48) as i64
+        if digit < 0i64 || digit > 9i64:
+            n = 0i64
+            break
+        if n > (9223372036854775807i64 - digit) / 10i64:
+            n = 9223372036854775807i64
+        else:
+            n = n * 10i64 + digit
+    bin.rewind(at)
+    return n
+
+func apply(i: Int) -> Int
+uses io:
+    let field = ui.detail(i)
+    if ui.kind(i) == ui.SET:
+        let src = reference(i)
+        if src > 0:
+            sources[field] = sources[src]
+            column.store(numbers, field, column.load(numbers, src))
+        else if src < 0:
+            sources[field] = -1
+        else:
+            sources[field] = i
+    else:
+        var n = column.load(numbers, field)
+        if sources[field] != 0:
+            n = decimal(sources[field])
+            sources[field] = 0
+        let delta = decimal(i)
+        if ui.kind(i) == ui.ADD:
+            n += delta
+        else:
+            n -= delta
+        column.store(numbers, field, n)
+    return field
+
+func current(field: Int) -> Int
+uses io:
+    if field < 0:
+        return bin.pos()
+    let value = sources[field]
+    if value < 0:
+        return bin.pos()
+    if value == 0:
+        let n = column.load(numbers, field)
+        if n < 0i64:
+            bin.byte0(45)
+            return bin.decimal64(0u64 - n as u64)
+        return bin.decimal64(n as u64)
+    return bundle.expression(value, false)
+
+func declaration(i: Int) -> Int
+uses io:
+    bundle.name(i)
+    bin.raw(": ")
+    bundle.type_name(i)
+    return bin.raw(" = ")
+
+func identity(i: Int) -> Int:
+    json.item()
+    json.object()
+    bundle.named("name", i)
+    let prefix = bundle.module_name(i)
+    if prefix.len > 0:
+        json.key("module")
+        json.quoted(prefix)
+    return i
+
+func states() -> Int
+uses io:
+    if structured:
+        json.key("states")
+        json.array()
+    var s = bundle.select(0, ui.STATE, false)
+    while s != 0:
+        if structured:
+            identity(s)
+            json.key("fields")
+            json.array()
+        else:
+            bin.raw("\nstate ")
+            bundle.name(s)
+            bin.byte0(10)
+        var f = s + 1
+        while f < ui.stop(s):
+            sources[f] = f
+            if structured:
+                json.item()
+                json.object()
+                bundle.named("name", f)
+                bundle.typed(f)
+                if ui.detail(f) == 1:
+                    json.boolean("mutable", true)
+                if ui.detail(f) == 2:
+                    json.boolean("const", true)
+                json.key("value")
+                let at = bin.pos()
+                current(f)
+                json.quote(at)
+                json.close()
+            else:
+                if ui.detail(f) == 1:
+                    bin.raw("  var ")
+                else if ui.detail(f) == 2:
+                    bin.raw("  const ")
+                else:
+                    bin.raw("  val ")
+                declaration(f)
+                bundle.expression(f, true)
+                bin.byte0(10)
+            f += 1
+        if structured:
+            json.close()
+            json.close()
+        s = bundle.after(s)
+    if structured:
+        json.close()
+    return s
+
+func metadata(view: Int, tag: Int, key: borrow String) -> Int
+uses io:
+    var i = bundle.select(view, tag, false)
+    if i == 0:
+        return 0
+    if structured:
+        return bundle.members(key, view, tag, false)
+    while i != 0:
+        if tag == ui.STYLE:
+            bin.raw("  style ")
+        else:
+            bin.raw("  accessibility ")
+        declaration(i)
+        bundle.expression(i, true)
+        bin.byte0(10)
+        i = bundle.after(i)
+    return i
+
+func styles(view: Int) -> Int
+uses io:
+    metadata(view, ui.STYLE, "styles")
+    return metadata(view, ui.ACCESS, "accessibility")
+
+func binding(i: Int) -> Int
+uses io:
+    let at = bin.pos()
+    let field = reference(i)
+    if field != 0:
+        current(field)
+    else:
+        bundle.expression(i, true)
+    if structured:
+        json.quote(at)
+    else:
+        bin.byte0(10)
+    return i
+
+func bindings(view: Int) -> Int
+uses io:
+    var i = bundle.select(view, ui.BIND, false)
+    if i == 0:
+        return 0
+    if structured:
+        json.key("bindings")
+        json.array()
+    while i != 0:
+        if structured:
+            json.item()
+            json.object()
+            bundle.named("name", i)
+            bundle.typed(i)
+            json.key("value")
+        else:
+            bin.raw("  bind ")
+            declaration(i)
+        binding(i)
+        if structured:
+            json.close()
+        i = bundle.after(i)
+    if structured:
+        json.close()
+    return i
+
+func widgets(view: Int) -> Int
+uses io:
+    let fields = bundle.select(view, ui.BIND, false)
+    let events = bundle.select(view, ui.EVENT, false)
+    if fields == 0 && events == 0:
+        return 0
+    json.key("widgets")
+    json.array()
+    var i = fields
+    var phase: Int = 0
+    while phase < 2:
+        while i != 0:
+            json.item()
+            json.object()
+            json.key("id")
+            let at = bin.pos()
+            bundle.name(view)
+            bin.byte0(46)
+            bundle.name(i)
+            json.quote(at)
+            if phase == 0:
+                if ui.ty(i) == 3:
+                    json.field("kind", "text")
+                else:
+                    json.field("kind", "value")
+                bundle.named("binding", i)
+                bundle.typed(i)
+                let before = bin.pos()
+                json.key("value")
+                let data = bin.pos()
+                binding(i)
+                if bin.pos() == data + 2:
+                    bin.rewind(before)
+                styles(view)
+            else:
+                json.field("kind", "action")
+                bundle.named("event", i)
+                bundle.named("command", ui.detail(i))
+            json.close()
+            i = bundle.after(i)
+        i = events
+        phase += 1
+    return json.close()
+
+func edge(i: Int) -> Int:
+    bundle.name(i)
+    bin.raw(" -> ")
+    bundle.name(ui.detail(i))
+    return bin.byte0(10)
+
+func commands(view: Int) -> Int
+uses io:
+    var i = bundle.select(view, ui.EVENT, false)
+    while i != 0:
+        bin.raw("  event ")
+        edge(i)
+        i = bundle.after(i)
+    i = bundle.select(view, ui.COMMAND, false)
+    while i != 0:
+        bin.raw("  command ")
+        bundle.name(i)
+        bin.raw(" (")
+        bin.number(ui.detail(i))
+        bin.raw(" stmt)\n")
+        var op = ui.first(i)
+        while op < ui.last(i):
+            bin.raw("    op ")
+            bundle.operation(op)
+            bin.byte0(32)
+            bundle.target(op)
+            bin.byte0(32)
+            bundle.expression(op, true)
+            bin.byte0(10)
+            op += 1
+        i = bundle.after(i)
+    return i
+
+func dispatch(view: Int) -> Int
+uses io:
+    var i = bundle.select(view, ui.EVENT, false)
+    if i == 0:
+        return 0
+    if structured:
+        json.key("events")
+        json.array()
+    while i != 0:
+        let command = ui.detail(i)
+        if structured:
+            json.item()
+            json.object()
+            bundle.named("name", i)
+            bundle.named("command", command)
+            if ui.first(command) != ui.last(command):
+                json.key("operations")
+                json.array()
+        else:
+            bin.raw("  dispatch ")
+            edge(i)
+        var op = ui.first(command)
+        while op < ui.last(command):
+            let field = apply(op)
+            if structured:
+                json.item()
+                json.object()
+                bundle.action(op)
+                bundle.value("value", op)
+                bundle.named("state_field", field)
+                let before = bin.pos()
+                json.key("state_value")
+                let at = bin.pos()
+                current(field)
+                if at == bin.pos():
+                    bin.rewind(before)
+                else:
+                    json.quote(at)
+                json.close()
+            else:
+                bin.raw("    ")
+                bundle.target(op)
+                bin.raw(" = ")
+                current(field)
+                bin.byte0(10)
+            op += 1
+        if structured && ui.first(command) != ui.last(command):
+            json.close()
+        bindings(view)
+        if structured:
+            json.close()
+        i = bundle.after(i)
+    if structured:
+        json.close()
+    return i
+
+pub func encode(report: Bool) -> Int
+uses io:
+    structured = report
+    numbers = column.wide(ui.limit())
+    bin.rewind(0)
+    if structured:
+        json.object()
+        json.field("schema", "tetra.ui.native-shell.v1")
+        json.field("ui_schema", "tetra.ui.v0.4.0")
+        json.field("runtime", "native shell command dispatch")
+    else:
+        bin.raw("Tetra Native UI Shell\nschema: tetra.ui.v0.4.0\n")
+        bin.raw("runtime: native shell command dispatch\n")
+    states()
+    if structured:
+        json.key("views")
+        json.array()
+    var i = bundle.select(0, ui.VIEW, false)
+    while i != 0:
+        model = ui.state(ui.ty(i))
+        if structured:
+            identity(i)
+            bundle.named("state_type", model)
+        else:
+            bin.raw("\nview ")
+            bundle.name(i)
+            bin.raw(" (state: ")
+            bundle.name(model)
+            bin.raw(")\n")
+        bindings(i)
+        if structured:
+            widgets(i)
+        else:
+            commands(i)
+        dispatch(i)
+        styles(i)
+        if structured:
+            json.close()
+        i = bundle.after(i)
+    if structured:
+        json.close()
+        json.close()
+    numbers = column.release(numbers)
+    return bin.pos()

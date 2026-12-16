@@ -1,0 +1,180 @@
+// The owner directory is the only path from an owner identity to its
+// storage. A caller cannot supply the address, geometry or owner budget.
+module runtime.heap
+
+func low(n: usize) -> Int:
+    return n as u32 as Int
+
+func high(n: usize) -> Int:
+    return (n >> 32usize) as Int
+
+func enter_directory() -> usize
+uses io, mem:
+    let status = admission()
+    if status != 0usize:
+        return status
+    let control = load(root, DIRECTORY + 8)
+    if control & 3usize != 1usize:
+        return 7usize
+    if load(root, DIRECTORY) != pair(2, 704) || load(root, DIRECTORY + 16) != pair(6, 96) ||
+       control >> 32usize == 0usize || low(control) & ~1023 != 0:
+        return fault(2018) as usize
+    if control & 1020usize == 1020usize:
+        return 15usize
+    add(root, DIRECTORY + 8, 4usize)
+    return 0usize
+
+func leave_directory(status: usize) -> usize
+uses io, mem:
+    let control = load(root, DIRECTORY + 8)
+    if control & 3usize != 1usize || control & 1020usize == 0usize:
+        return fault(2018) as usize
+    put(root, DIRECTORY + 8, control - 4usize)
+    return status
+
+func expected_owner(kind: usize) -> usize:
+    if kind == 4usize:
+        return 5usize
+    if kind == 5usize:
+        return 4usize
+    return kind
+
+func valid_budget(kind: usize, owner: usize, budget: usize) -> Bool:
+    if kind == 2usize:
+        return budget == 16777216usize
+    if kind == 3usize:
+        return budget == 8650752usize
+    if kind == 4usize:
+        return budget <= 2147483631usize
+    if kind == 5usize:
+        return budget == 1048576usize
+    if kind == 6usize:
+        if owner == 1usize:
+            return budget == 67108864usize
+        if owner == 2usize || owner == 4usize:
+            return budget == 268435456usize
+        return (owner == 3usize || owner == 5usize) && budget == 536870912usize
+    if kind == 7usize:
+        return budget == 176160768usize
+    return kind == 8usize && budget == 100663296usize
+
+// Immutable ABI layout identifiers for the two resolver row families.
+func actor_layout(word: Int) -> usize:
+    if word == 0:
+        return 0xecdffc00e15519ffu64 as usize
+    if word == 1:
+        return 0x0caad654613ce5afu64 as usize
+    if word == 2:
+        return 0xab32ccc200f4adddu64 as usize
+    return 0x2749eabed2c55660u64 as usize
+
+func owner_layout(word: Int) -> usize:
+    if word == 0:
+        return 0x8e1ea9e834bac42du64 as usize
+    if word == 1:
+        return 0x57082ea77637bde9u64 as usize
+    if word == 2:
+        return 0x25ed88ee5cee9676u64 as usize
+    return 0xd844c07ea5657a44u64 as usize
+
+func owner_pair_offset(kind: usize) -> Int:
+    if kind <= 3usize:
+        return 464
+    if kind == 4usize:
+        return 48
+    if kind == 5usize || kind == 8usize:
+        return 32
+    return 16
+
+func owner_rows(kind: usize) -> Int:
+    if kind <= 3usize:
+        return 4096
+    if kind <= 5usize:
+        return 65536
+    if kind == 6usize:
+        return 5
+    return 14
+
+func owner_width(kind: usize) -> Int:
+    if kind <= 3usize:
+        return 896
+    if kind == 5usize:
+        return 128
+    return 64
+
+func owner_entry(kind: usize) -> usize
+uses mem:
+    var ordinal = kind as Int - 3
+    var mask = 1 << (kind as Int - 1)
+    var state = 0
+    if kind <= 3usize:
+        ordinal = 0
+        mask = 6
+        state = 8
+    let offset = owner_pair_offset(kind)
+    let bytes = owner_width(kind)
+    let count = owner_rows(kind)
+    let entry = root + (DIRECTORY + 128 + ordinal * 96) as usize
+    let control = load(root, DIRECTORY + 8)
+    if load(root, DIRECTORY + 24) & (1usize << ordinal as usize) == 0usize ||
+       load(entry, 0) != pair(2, high(control)) || load(entry, 8) != pair(ordinal + 1, mask) ||
+       load(entry, 32) != pair(count * bytes, bytes) || load(entry, 40) != pair(count, state) ||
+       load(entry, 48) != pair(8 - state, offset) ||
+       load(entry, 56) != pair(offset + 8, ordinal + 1):
+        return 0usize
+    let rows = load(entry, 16)
+    if rows < PAGE || rows & 7usize != 0usize || load(entry, 24) == 0usize ||
+       rows + (count * bytes) as usize < rows:
+        return 0usize
+    for i in 0..<4:
+        var word = owner_layout(i)
+        if ordinal == 0:
+            word = actor_layout(i)
+        if load(entry, 64 + 8 * i) != word:
+            return 0usize
+    if kind == 4usize || kind == 5usize:
+        if rows & (PAGE - 1usize) != 0usize || load(rows - PAGE, 56) != load(entry, 24):
+            return 0usize
+    return rows
+
+// A valid row is always above the first page; smaller results are statuses.
+// The external owner publishes OPENING before opening its domain and can
+// roll it back without first publishing ACTIVE.
+func resolve_owner(kind: usize, handle: usize, epoch: usize, closing: Bool) -> usize
+uses io, mem:
+    if kind < 2usize || kind > 8usize || handle == 0usize || epoch == 0usize:
+        return 1usize
+    let rows = owner_entry(kind)
+    if rows == 0usize:
+        return 10usize
+    if handle > owner_rows(kind) as usize:
+        return 1usize
+    let row = rows + (handle - 1usize) * owner_width(kind) as usize
+    var offset = 0
+    if kind <= 3usize:
+        offset = 8
+    let state = low(load(row, offset))
+    if state != 1:
+        if !closing:
+            return 10usize
+        if state == 2:
+            return 15usize
+        if kind == 5usize && state != 4 || kind != 5usize && state != 3:
+            return 10usize
+    if load(row, 8 - offset) != epoch:
+        if closing:
+            return fault(2016) as usize
+        return 10usize
+    if kind == 5usize:
+        var gate = 0usize
+        if state == 4:
+            gate = claim_mask()
+        let ticket = load(row, 16)
+        if high(load(row, 0)) != handle as Int - 1 || ticket == 0usize ||
+           ticket >> 48usize != 0usize || load(row, 24) > 2147483631usize ||
+           load(row, 80) != gate || load(row, 96) != 0usize || load(row, 104) != 0usize:
+            return 10usize
+    let field = owner_pair_offset(kind)
+    if !closing && (load(row, field) != 0usize || load(row, field + 8) != 0usize):
+        return 10usize
+    return row
