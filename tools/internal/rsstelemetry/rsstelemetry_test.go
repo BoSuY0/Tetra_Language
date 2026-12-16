@@ -9,6 +9,44 @@ import (
 	"testing"
 )
 
+func TestExitRSSPreservesPeakAndSeparatesSharedPages(t *testing.T) {
+	s := Sample{Schema: Schema, Method: MethodLinuxExitRSS, TargetOS: "linux", Program: "tiny"}
+	status := []byte("VmHWM: 64 kB\nVmRSS: 40 kB\n")
+	rollup := []byte("Shared_Clean: 8 kB\nShared_Dirty: 4 kB\nPrivate_Clean: 4 kB\n" +
+		"Private_Dirty: 24 kB\nPss: 36 kB\n")
+	if err := RecordExit(&s, status, rollup); err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(s); err != nil {
+		t.Fatal(err)
+	}
+	want := ExitMemory{28 * 1024, 12 * 1024, 36 * 1024}
+	if s.RSSPeakBytes != 65536 || s.RSSCurrentBytes != 40960 ||
+		s.ExitMemory == nil || *s.ExitMemory != want {
+		t.Fatalf("unexpected exit RSS: %+v, snapshot: %+v", s, s.ExitMemory)
+	}
+	s.RSSPeakSource = PeakSourceWait4RusageMaxRSS
+	if Validate(s) == nil {
+		t.Fatal("accepted a launcher peak as post-exec evidence")
+	}
+}
+
+func TestExitRSSRequiresPeakButToleratesMissingRollup(t *testing.T) {
+	var s Sample
+	for _, status := range []string{
+		"VmRSS: 4 kB", "VmHWM: 4 kB", "VmHWM: 1 kB\nVmRSS: 4 kB",
+		"VmHWM: 4 MB\nVmRSS: 4 kB", "VmHWM: 18014398509481984 kB\nVmRSS: 4 kB",
+	} {
+		if RecordExit(&s, []byte(status), nil) == nil {
+			t.Fatalf("accepted invalid status %q", status)
+		}
+	}
+	if err := RecordExit(&s, []byte("VmRSS: 4 kB\nVmHWM: 4 kB"), nil); err != nil ||
+		s.ExitMemory != nil || len(s.Notes) == 0 {
+		t.Fatalf("expected unavailable breakdown, got %+v: %v", s, err)
+	}
+}
+
 func TestReadFileAcceptsValidLinuxRSSSidecar(t *testing.T) {
 	dir := t.TempDir()
 	path := writeRSSSidecar(t, dir, "rss.json", validRSSSampleMap())

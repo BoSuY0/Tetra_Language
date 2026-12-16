@@ -17,8 +17,6 @@ import (
 	"time"
 )
 
-const rssSampleInterval = 500 * time.Microsecond
-
 func Run(opt Options) error {
 	return run(opt)
 }
@@ -406,13 +404,7 @@ func runIterationsWithHeapTelemetry(
 	sourceSidecar := filepath.Join(telemetryDir, filepath.Base(argv[0])+".heap.json")
 	for i := 0; i < iterations; i++ {
 		_ = os.Remove(sourceSidecar)
-		stdout, stderr, exitCode, elapsed, rssSample, err := runCommandWithRSS(
-			timeout,
-			argv,
-			env,
-			benchmarkName,
-			rssSampleInterval,
-		)
+		stdout, stderr, exitCode, elapsed, err := runCommand(timeout, argv, env)
 		fmt.Fprintf(
 			&stdoutAll,
 			"== iteration %d exit=%d elapsed_ms=%.3f ==\n",
@@ -486,6 +478,23 @@ func runIterationsWithHeapTelemetry(
 			}
 		}
 
+		// Measure resident pages in a separate, untimed execution of this fixture.
+		// Keep the timed run and its heap sidecar free of observer overhead.
+		if err != nil {
+			continue
+		}
+		observed, diagnostic, _, _, rssSample, rssErr := runCommandWithRSS(
+			timeout, argv, env, benchmarkName,
+		)
+		if rssErr == nil && !bytes.Equal(observed, stdout) {
+			rssErr = fmt.Errorf("output differs from the timed iteration")
+		}
+		if rssErr != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("RSS for %s: %w: %s", benchmarkName, rssErr, diagnostic)
+			}
+			continue
+		}
 		rssArtifact := filepath.Join(
 			outDir,
 			"artifacts",
@@ -642,13 +651,15 @@ func writeRSSTelemetrySummary(
 		"summary.json",
 	)
 	selectedArtifact := ""
+	method := rsstelemetry.MethodLinuxExitRSS
 	if selected != nil {
 		selectedArtifact = selected.SourceArtifact
+		method = selected.Sample.Method
 	}
 	data := map[string]any{
 		"schema":            "tetra.local_benchmark.process_rss_summary.v1",
 		"benchmark":         benchmarkName,
-		"method":            rsstelemetry.MethodLinuxProcfsWait4RSSSamplerV1,
+		"method":            method,
 		"selected_artifact": selectedArtifact,
 		"samples":           samples,
 	}
@@ -708,130 +719,6 @@ func runCommand(
 		return stdout.Bytes(), stderr.Bytes(), exit.ExitCode(), elapsed, err
 	}
 	return stdout.Bytes(), stderr.Bytes(), -1, elapsed, err
-}
-
-func runCommandWithRSS(
-	timeout time.Duration,
-	argv []string,
-	env []string,
-	program string,
-	sampleInterval time.Duration,
-) ([]byte, []byte, int, time.Duration, rsstelemetry.Sample, error) {
-	if sampleInterval <= 0 {
-		sampleInterval = rssSampleInterval
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Env = env
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	start := time.Now()
-	sample := rsstelemetry.Sample{
-		Schema:               rsstelemetry.Schema,
-		Method:               rsstelemetry.MethodLinuxProcfsWait4RSSSamplerV1,
-		Program:              program,
-		TargetOS:             runtime.GOOS,
-		TargetArch:           runtime.GOARCH,
-		StartedUnixNano:      start.UnixNano(),
-		SampleIntervalMicros: uint64(sampleInterval / time.Microsecond),
-	}
-	if err := cmd.Start(); err != nil {
-		elapsed := time.Since(start)
-		sample.FinishedUnixNano = time.Now().UnixNano()
-		sample.ExitStatus = 255
-		return stdout.Bytes(), stderr.Bytes(), -1, elapsed, sample, err
-	}
-	stopEvidenceContinues := evidencestop.Continue(cmd)
-	defer stopEvidenceContinues()
-	if cmd.Process != nil {
-		sample.PID = cmd.Process.Pid
-	}
-
-	recordRSS := func() {
-		rssBytes, ok := rsstelemetry.ReadProcessRSSBytes(sample.PID)
-		if !ok || rssBytes == 0 {
-			return
-		}
-		sample.RSSCurrentBytes = rssBytes
-		sample.SampleCount++
-		if len(sample.Samples) < 64 {
-			sample.Samples = append(sample.Samples, rsstelemetry.RSSSample{
-				UnixNano: time.Now().UnixNano(),
-				RSSBytes: rssBytes,
-			})
-		}
-	}
-	recordRSS()
-
-	waitCh := make(chan error, 1)
-	go func() {
-		waitCh <- cmd.Wait()
-	}()
-	ticker := time.NewTicker(sampleInterval)
-	defer ticker.Stop()
-
-	var waitErr error
-	done := false
-	for !done {
-		select {
-		case waitErr = <-waitCh:
-			done = true
-		case <-ticker.C:
-			recordRSS()
-		case <-ctx.Done():
-			if cmd.Process != nil {
-				_ = cmd.Process.Kill()
-			}
-			waitErr = <-waitCh
-			done = true
-		}
-	}
-
-	elapsed := time.Since(start)
-	sample.FinishedUnixNano = time.Now().UnixNano()
-	rawMaxRSS, peakBytes, peakUnit, ok := rsstelemetry.ProcessStateMaxRSS(
-		cmd.ProcessState,
-	)
-	if ok {
-		sample.RUMaxRSSRaw = rawMaxRSS
-		sample.RUMaxRSSUnit = peakUnit
-		sample.RSSPeakBytes = peakBytes
-		sample.RSSPeakSource = rsstelemetry.PeakSourceWait4RusageMaxRSS
-	}
-	if sample.RSSPeakBytes < sample.RSSCurrentBytes {
-		sample.Notes = append(
-			sample.Notes,
-			"wait4 peak RSS was below live current RSS; peak adjusted to current sample",
-		)
-		sample.RSSPeakBytes = sample.RSSCurrentBytes
-		if sample.RSSPeakSource == "" {
-			sample.RSSPeakSource = "procfs_vmrss_current_fallback"
-		}
-	}
-
-	exitCode := 0
-	err := waitErr
-	if ctx.Err() == context.DeadlineExceeded {
-		exitCode = -1
-		err = ctx.Err()
-		sample.ExitStatus = 124
-	} else if waitErr == nil {
-		sample.ExitStatus = 0
-	} else if exit, ok := waitErr.(*exec.ExitError); ok {
-		exitCode = exit.ExitCode()
-		if exitCode >= 0 {
-			sample.ExitStatus = exitCode
-		} else {
-			sample.ExitStatus = 255
-		}
-	} else {
-		exitCode = -1
-		sample.ExitStatus = 255
-	}
-	return stdout.Bytes(), stderr.Bytes(), exitCode, elapsed, sample, err
 }
 
 func commandOutput(timeout time.Duration, argv []string, env []string) string {
@@ -895,6 +782,9 @@ func detectTargetCPU() string {
 
 func commandEnv(root string) []string {
 	env := os.Environ()
+	if os.Getenv("GOCACHE") != "" {
+		return env
+	}
 	env = append(env, "GOCACHE="+filepath.Join(root, ".cache", "go-build-p25-tier1"))
 	return env
 }

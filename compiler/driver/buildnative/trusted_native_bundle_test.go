@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"tetra_language/compiler/ir/format/tobj"
+	selfhostrt "tetra_language/runtime/selfhost"
 )
 
 func TestLoadTrustedNativeBundleReadsVerifiedELFObjectAndArchive(t *testing.T) {
@@ -458,7 +459,9 @@ func TestSurfaceV2TrustedNativeInputsPinBuildLicenseAndSBOM(t *testing.T) {
 			hash: input.License.SHA256,
 		},
 		"source": {
-			path: filepath.Join("..", "..", filepath.FromSlash(input.Source.Path)),
+			// The pinned policy still uses the logical selfhostrt/ prefix.
+			path: filepath.Join("..", "..", "..", "runtime", "selfhost",
+				filepath.Base(input.Source.Path)),
 			hash: input.Source.SHA256,
 		},
 		"text bridge": {
@@ -505,10 +508,7 @@ func TestSurfaceV2TrustedNativeInputsPinBuildLicenseAndSBOM(t *testing.T) {
 			t.Fatalf("%s license hash = %s, want %s", dependency.Name, got, dependency.LicenseSHA256)
 		}
 	}
-	sourceRaw, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(input.Source.Path)))
-	if err != nil {
-		t.Fatalf("read compiler-owned Surface v2 source: %v", err)
-	}
+	sourceRaw := selfhostrt.SurfaceV2LinuxX64()
 	if err := ValidateCompilerOwnedSurfaceV2Inputs(raw, sourceRaw); err != nil {
 		t.Fatalf("validate compiler-owned Surface v2 inputs: %v", err)
 	}

@@ -39,6 +39,44 @@ func main() -> Int uses alloc, mem:
 	}
 }
 
+func TestCopyIntoScratchFollowsDisjointOperandLifetimes(t *testing.T) {
+	slots := func(count int) int {
+		t.Helper()
+		body := strings.Repeat("    n = n + src.copy_into(dst)\n", count)
+		source := `
+func copy_count(src: []u8, dst: inout []u8) -> Int uses mem:
+    var n: Int = 0
+` + body + `    return n
+func main() -> Int:
+    return 0
+`
+		prog, err := lowerTestProgramWithOptions(checkCallableProgram(t, source),
+			Options{Target: "linux-x64"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fn := findIRFunc(t, prog, "copy_count")
+		if err := VerifyFunc(fn); err != nil {
+			t.Fatal(err)
+		}
+		matched := 0
+		for i := range fn.Instrs {
+			if _, ok := ir.MatchCopyBulkV1(fn, i); ok {
+				matched++
+			}
+		}
+		if matched != count || countInstrKind(fn, ir.IRSlicePrefix) != count {
+			t.Fatalf("expected %d guarded primitive copies, matched %d", count, matched)
+		}
+		return fn.LocalSlots
+	}
+	// Only the per-loop proof index and value need distinct identities.
+	first, many := slots(1), slots(12)
+	if many > first+11*2 {
+		t.Fatalf("copy_into frame grew from %d to %d slots for 11 more copies", first, many)
+	}
+}
+
 func TestCopyBulkV1LowerPrimitivePairs(t *testing.T) {
 	for _, tc := range []struct {
 		elem  string

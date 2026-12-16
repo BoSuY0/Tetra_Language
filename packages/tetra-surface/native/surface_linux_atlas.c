@@ -24,8 +24,9 @@ typedef struct {
 
 struct SurfaceAtlas {
     SurfaceGraph *graph;
-    int resource, width, height, x, y, line_height;
-    uint8_t *pixels;
+    SurfaceBatch *batch;
+    SurfaceGlyphMap map;
+    int resource, x, y, line_height;
     Glyph *glyphs;
     size_t table_size, capacity, used;
     FT_Library ft;
@@ -33,29 +34,31 @@ struct SurfaceAtlas {
     Font fonts[MAX_FONTS];
     int font_count;
     int dirty_left, dirty_top, dirty_right, dirty_bottom;
-    uint64_t revision, proposed_revision, proposed_epoch;
+    uint64_t proposed_revision, proposed_epoch;
 };
 
-int surface_atlas_create(SurfaceGraph *g, int resource, int entries, SurfaceAtlas **out) {
-    int w, h;
-    if (!out || entries < 1 || entries > 65536 || !surface_graph_import_size(g, resource, &w, &h) ||
+static size_t tile_count(const SurfaceGlyphMap *map) {
+    return (size_t)map->columns * ((map->height + GLYPH_SIDE - 1) / GLYPH_SIDE);
+}
+
+static int create_atlas(int w, int h, int entries, SurfaceAtlas **out) {
+    if (!out || entries < 1 || entries > 65536 || w < 1 || h < 1 || w > 16384 || h > 16384 ||
         (uint64_t)w * (uint64_t)h * 4u > 64u * 1024u * 1024u)
         return SURFACE_INVALID;
     SurfaceAtlas *a = calloc(1, sizeof(*a));
     if (!a) return SURFACE_LIMIT;
-    a->graph = g;
-    a->resource = resource;
-    a->width = w;
-    a->height = h;
+    a->map.width = w;
+    a->map.height = h;
+    a->map.columns = (w + GLYPH_SIDE - 1) / GLYPH_SIDE;
     a->x = a->y = 1;
     a->capacity = (size_t)entries;
     a->table_size = 2;
     while (a->table_size < a->capacity * 2u) a->table_size *= 2;
     a->glyphs = calloc(a->table_size, sizeof(*a->glyphs));
-    a->pixels = calloc((size_t)w * (size_t)h, 4);
+    a->map.tiles = calloc(tile_count(&a->map), sizeof(*a->map.tiles));
     a->buffer = hb_buffer_create();
-    if (!a->glyphs || !a->pixels || !hb_buffer_allocation_successful(a->buffer) ||
-        FT_Init_FreeType(&a->ft) != 0 || !surface_graph_attach_atlas(g, a, resource)) {
+    if (!a->glyphs || !a->map.tiles || !hb_buffer_allocation_successful(a->buffer) ||
+        FT_Init_FreeType(&a->ft) != 0) {
         surface_atlas_destroy(a);
         return SURFACE_UNAVAILABLE;
     }
@@ -63,16 +66,51 @@ int surface_atlas_create(SurfaceGraph *g, int resource, int entries, SurfaceAtla
     return SURFACE_OK;
 }
 
+int surface_atlas_create(SurfaceGraph *g, int resource, int entries, SurfaceAtlas **out) {
+    int w, h;
+    if (!surface_graph_import_size(g, resource, &w, &h)) return SURFACE_INVALID;
+    int result = create_atlas(w, h, entries, out);
+    if (result != SURFACE_OK) return result;
+    SurfaceAtlas *a = *out;
+    if (!surface_graph_attach_atlas(g, a, resource)) {
+        surface_atlas_destroy(a);
+        return SURFACE_UNAVAILABLE;
+    }
+    a->graph = g;
+    a->resource = resource;
+    return SURFACE_OK;
+}
+
+int surface_batch_atlas(SurfaceLinux *host, int w, int h, int entries, SurfaceAtlas **out) {
+    if (!surface_use_batch(host)) return SURFACE_UNAVAILABLE;
+    int result = create_atlas(w, h, entries, out);
+    if (result != SURFACE_OK) return result;
+    SurfaceAtlas *a = *out;
+    a->batch = surface_batch_create(&host->window);
+    if (a->batch) return SURFACE_OK;
+    surface_atlas_destroy(a);
+    return SURFACE_UNAVAILABLE;
+}
+
+int surface_atlas_present(SurfaceAtlas *a, uint32_t bg, const uint8_t *input, size_t size) {
+    if (!a->batch) return SURFACE_INVALID;
+    return surface_batch_draw(a->batch, &a->map, bg, input, size);
+}
+
 void surface_atlas_destroy(SurfaceAtlas *a) {
     if (!a) return;
-    surface_graph_detach_atlas(a->graph, a);
+    if (a->graph) surface_graph_detach_atlas(a->graph, a);
+    if (a->batch) surface_batch_destroy(a->batch);
     for (int i = 0; i < a->font_count; i++) {
         hb_font_destroy(a->fonts[i].hb);
         FT_Done_Face(a->fonts[i].face);
     }
     if (a->ft) FT_Done_FreeType(a->ft);
     if (a->buffer) hb_buffer_destroy(a->buffer);
-    free(a->pixels);
+    if (a->map.tiles) {
+        for (size_t i = 0; i < tile_count(&a->map); i++) free(a->map.tiles[i].pixels);
+        free(a->map.tiles);
+    }
     free(a->glyphs);
     free(a);
 }
@@ -131,7 +169,24 @@ static void mark_dirty(SurfaceAtlas *a, const Glyph *g) {
         if (g->x + g->w > a->dirty_right) a->dirty_right = g->x + g->w;
         if (g->y + g->h > a->dirty_bottom) a->dirty_bottom = g->y + g->h;
     }
-    a->revision++;
+    a->map.revision++;
+}
+
+static bool prepare_tile(SurfaceGlyphTile *tile, bool color) {
+    if (tile->pixels && (!color || tile->color)) return true;
+    if (!color) {
+        tile->pixels = calloc(GLYPH_AREA, 1);
+        return tile->pixels != NULL;
+    }
+    uint32_t *rgba = calloc(GLYPH_AREA, sizeof(*rgba));
+    if (!rgba) return false;
+    if (tile->pixels) {
+        for (int i = 0; i < GLYPH_AREA; i++) rgba[i] = tile->pixels[i] * 0x01010101u;
+        free(tile->pixels);
+    }
+    tile->color = true;
+    tile->pixels = (uint8_t *)rgba;
+    return true;
 }
 
 static bool pixels_from_bitmap(SurfaceAtlas *a, Glyph *g, const FT_Bitmap *bitmap) {
@@ -139,13 +194,21 @@ static bool pixels_from_bitmap(SurfaceAtlas *a, Glyph *g, const FT_Bitmap *bitma
     if (!g->color && bitmap->pixel_mode != FT_PIXEL_MODE_GRAY &&
         bitmap->pixel_mode != FT_PIXEL_MODE_MONO)
         return false;
+    // Reserve before writing: a failed glyph must not leave ink at the next free UV.
+    for (int y = g->y - g->y % GLYPH_SIDE; y < g->y + g->h; y += GLYPH_SIDE) {
+        for (int x = g->x - g->x % GLYPH_SIDE; x < g->x + g->w; x += GLYPH_SIDE) {
+            if (!prepare_tile(glyph_tile(&a->map, x, y), g->color)) return false;
+        }
+    }
     size_t pitch = (size_t)(bitmap->pitch < 0 ? -(int64_t)bitmap->pitch : bitmap->pitch);
     for (int row = 0; row < g->h; row++) {
         const uint8_t *src =
             bitmap->buffer + (size_t)(bitmap->pitch < 0 ? g->h - row - 1 : row) * pitch;
-        uint8_t *dst = a->pixels + ((size_t)(g->y + row) * (size_t)a->width + (size_t)g->x) * 4u;
-        for (int x = 0; x < g->w; x++, dst += 4) {
+        for (int x = 0; x < g->w; x++) {
+            SurfaceGlyphTile *tile = glyph_tile(&a->map, g->x + x, g->y + row);
+            int i = glyph_index(g->x + x, g->y + row);
             if (g->color) {
+                uint8_t *dst = tile->pixels + i * 4;
                 dst[0] = src[x * 4 + 2];
                 dst[1] = src[x * 4 + 1];
                 dst[2] = src[x * 4];
@@ -154,7 +217,8 @@ static bool pixels_from_bitmap(SurfaceAtlas *a, Glyph *g, const FT_Bitmap *bitma
                 uint8_t c = bitmap->pixel_mode == FT_PIXEL_MODE_MONO
                                 ? ((src[x / 8] & (0x80u >> (x % 8))) ? 255 : 0)
                                 : src[x];
-                dst[0] = dst[1] = dst[2] = dst[3] = c;
+                if (tile->color) ((uint32_t *)tile->pixels)[i] = c * 0x01010101u;
+                else tile->pixels[i] = c;
             }
         }
     }
@@ -180,18 +244,18 @@ static int load_glyph(SurfaceAtlas *a, int font, uint32_t id, Glyph **out) {
     FT_GlyphSlot slot = f->face->glyph;
     if (slot->format != FT_GLYPH_FORMAT_BITMAP && FT_Render_Glyph(slot, FT_RENDER_MODE_NORMAL) != 0)
         return SURFACE_UNAVAILABLE;
-    if (slot->bitmap.width > (unsigned)a->width || slot->bitmap.rows > (unsigned)a->height)
+    if (slot->bitmap.width > (unsigned)a->map.width || slot->bitmap.rows > (unsigned)a->map.height)
         return SURFACE_LIMIT;
     Glyph g = {
         .glyph = id, .font = font + 1, .w = (int)slot->bitmap.width, .h = (int)slot->bitmap.rows};
     if (g.w && g.h) {
         int x = a->x, y = a->y, line_height = a->line_height;
-        if (x + g.w + 1 >= a->width) {
+        if (x + g.w + 1 >= a->map.width) {
             x = 1;
             y += line_height;
             line_height = 0;
         }
-        if (x + g.w >= a->width || y + g.h >= a->height) return SURFACE_LIMIT;
+        if (x + g.w >= a->map.width || y + g.h >= a->map.height) return SURFACE_LIMIT;
         g.x = x;
         g.y = y;
         if (!pixels_from_bitmap(a, &g, &slot->bitmap)) return SURFACE_UNAVAILABLE;
@@ -258,6 +322,7 @@ int surface_atlas_shape(SurfaceAtlas *a, int id, const uint8_t *text, size_t byt
 }
 
 int surface_atlas_flush(SurfaceAtlas *a) {
+    if (!a->graph) return SURFACE_INVALID;
     uint64_t epoch, committed;
     surface_graph_build_state(a->graph, &epoch, &committed);
     if (!epoch) return SURFACE_INVALID;
@@ -265,20 +330,18 @@ int surface_atlas_flush(SurfaceAtlas *a) {
     int status = surface_graph_clear_atlas(a->graph, a->resource);
     if (status != SURFACE_OK) return status;
     if (a->proposed_epoch && a->proposed_epoch == committed &&
-        a->proposed_revision == a->revision) {
+        a->proposed_revision == a->map.revision) {
         a->dirty_left = a->dirty_top = a->dirty_right = a->dirty_bottom = 0;
     }
     if (a->dirty_right <= a->dirty_left ||
-        (a->proposed_epoch == epoch && a->proposed_revision == a->revision))
+        (a->proposed_epoch == epoch && a->proposed_revision == a->map.revision))
         return SURFACE_OK;
     int x = a->dirty_left, y = a->dirty_top;
-    size_t stride = (size_t)a->width * 4u, offset = (size_t)y * stride + (size_t)x * 4u;
-    status = surface_graph_upload(a->graph, a->resource, x, y, a->dirty_right - x,
-                                  a->dirty_bottom - y, SURFACE_RGBA8, stride,
-                                  a->pixels + offset, (size_t)a->height * stride - offset);
+    status = surface_graph_upload_glyphs(a->graph, a->resource, x, y, a->dirty_right - x,
+                                         a->dirty_bottom - y, &a->map);
     if (status == SURFACE_OK) {
         a->proposed_epoch = epoch;
-        a->proposed_revision = a->revision;
+        a->proposed_revision = a->map.revision;
     }
     return status;
 }

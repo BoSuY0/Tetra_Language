@@ -1,125 +1,237 @@
 module main
 
-func stat(canvas: inout ui.Canvas, window: inout host.Host, x: f64, key: ui.Caption) -> void
+func stat(canvas: inout ui.Canvas, window: inout host.Host, x: f64, key: Int) -> void
 uses io, link, mem, surface:
     let p = canvas.palette
-    draw.fill(canvas.batch, r(x - 10.0, 25.0, 1.0, 28.0), p.line)
-    ui.caption_text(canvas, window, key, x, 34.0, p.muted)
+    draw.fill(canvas.batch, r(x - 12.0, 24.0, 1.0, 33.0), p.line)
+    var label = chrome.stats(key)
+    if key == 2 && canvas.batch.width < 354:
+        label = chrome.wasm()
+    ui.caption_text(canvas, window, label, x, 34.0, p.muted)
 
-func header(canvas: inout ui.Canvas, window: inout host.Host, width: f64) -> void
-uses alloc, io, link, mem, surface:
-    let p = canvas.palette
-    draw.fill(canvas.batch, r(0.0, 0.0, width, 81.0), p.panel)
-    draw.fill(canvas.batch, r(0.0, 80.0, width, 1.0), p.line)
-    draw.fill(canvas.batch, r(24.0, 20.0, 42.0, 42.0), p.accent, 13.0)
-    draw.fill(canvas.batch, r(33.0, 31.0, 24.0, 5.0), p.accent_ink, 2.0)
-    draw.fill(canvas.batch, r(42.0, 35.0, 6.0, 17.0), p.accent_ink, 2.0)
-    ui.text(canvas, window, "Tetra Studio", 80.0, 44.0, p.ink, heading: true)
-    ui.text(canvas, window, "INTERFACE WORKBENCH", 81.0, 64.0, p.muted)
-    let telemetry = host.telemetry(window)
-    if width < 730.0:
-        if width >= 450.0:
-            stat(canvas, window, width - 165.0, ui.caption("RENDER BACKEND"))
-            ui.caption_text(canvas, window, telemetry.backend_name, width - 165.0, 56.0, p.ink)
-        return
-    let x = width - 455.0
-    let tenths = (telemetry.frametime_ms * 10.0) as Int
-    let kib = telemetry.rss_kib
-    stat(canvas, window, x, ui.caption("FPS"))
+func memory_stat(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    telemetry: host.Telemetry,
+    x: f64
+) -> void
+uses io, link, mem, surface:
     var label = ui.format(canvas)
-    ui.number(label, telemetry.fps as Int)
-    ui.paint_label(label, canvas, window, x, 56.0, p.ink)
-    stat(canvas, window, x + 84.0, ui.caption("FRAME"))
-    label = ui.format(canvas)
-    ui.number(label, tenths / 10)
-    ui.append(label, ".")
-    ui.number(label, tenths % 10)
-    ui.append(label, " ms")
-    ui.paint_label(label, canvas, window, x + 84.0, 56.0, p.ink)
-    label = ui.format(canvas)
     if telemetry.heap_bytes > 0u64:
-        stat(canvas, window, x + 181.0, ui.caption("WASM MEMORY"))
-        let mib_tenths = (telemetry.heap_bytes * 10u64 / 1048576u64) as Int
-        ui.number(label, mib_tenths / 10)
+        stat(canvas, window, x, 2)
+        let tenths = (telemetry.heap_bytes * 10u64 / 1048576u64) as Int
+        ui.number(label, tenths / 10)
         ui.append(label, ".")
-        ui.number(label, mib_tenths % 10)
+        ui.number(label, tenths % 10)
         ui.append(label, " MiB")
-    else if kib >= 0:
-        stat(canvas, window, x + 181.0, ui.caption("RSS"))
-        ui.number(label, kib)
-        ui.append(label, " KiB")
     else:
-        stat(canvas, window, x + 181.0, ui.caption("RSS"))
-        ui.append(label, "Unavailable")
-    ui.paint_label(label, canvas, window, x + 181.0, 56.0, p.ink)
-    stat(canvas, window, x + 290.0, ui.caption("RENDER BACKEND"))
-    ui.caption_text(canvas, window, telemetry.backend_name, x + 290.0, 56.0, p.ink)
+        stat(canvas, window, x, 3)
+        if telemetry.rss_kib < 0:
+            ui.caption_text(canvas, window, chrome.unavailable(), x, 56.0, canvas.palette.ink)
+            return
+        ui.number(label, telemetry.rss_kib)
+        ui.append(label, " KiB")
+    ui.paint_label(label, canvas, window, x, 56.0, canvas.palette.ink)
 
-func tab_label(index: Int, compact: Bool) -> ui.Caption:
-    if compact:
-        return match index:
-        case 0:
-            ui.caption("Controls")
-        case 1:
-            ui.caption("Layouts")
-        case 2:
-            ui.caption("Motion")
-        case _:
-            ui.caption("Glass")
-    return match index:
-    case 0:
-        ui.caption("01   Controls")
-    case 1:
-        ui.caption("02   Layouts")
-    case 2:
-        ui.caption("03   Motion")
-    case _:
-        ui.caption("04   Liquid Glass")
+func stats(canvas: inout ui.Canvas, window: inout host.Host, width: f64, idle: Bool) -> void
+uses io, link, mem, surface:
+    let p = canvas.palette
+    let data = host.telemetry(window)
+    if width >= 730.0:
+        let x = width - 455.0
+        let tenths = (data.frametime_ms * 10.0) as Int
+        stat(canvas, window, x, 0)
+        stat(canvas, window, x + 73.0, 1)
+        if idle:
+            ui.caption_text(canvas, window, chrome.idle(), x, 56.0, p.ink)
+        else if data.fps > 0.0:
+            var rate = ui.format(canvas)
+            ui.number(rate, data.fps as Int)
+            ui.paint_label(rate, canvas, window, x, 56.0, p.ink)
+        else:
+            ui.caption_text(canvas, window, chrome.no_sample(), x, 56.0, p.ink)
+        if !idle && tenths > 0:
+            var label = ui.format(canvas)
+            ui.number(label, tenths / 10)
+            ui.append(label, ".")
+            ui.number(label, tenths % 10)
+            ui.append(label, " ms")
+            ui.paint_label(label, canvas, window, x + 73.0, 56.0, p.ink)
+        else:
+            ui.caption_text(canvas, window, chrome.no_sample(), x + 73.0, 56.0, p.ink)
+    if width >= 526.0:
+        memory_stat(canvas, window, data, width - 277.0)
+        stat(canvas, window, width - 151.0, 4)
+        ui.caption_text(canvas, window, data.backend_name, width - 151.0, 56.0, p.ink)
+    else if width >= 354.0:
+        memory_stat(canvas, window, data, width - 114.0)
+    else if width >= 316.0:
+        memory_stat(canvas, window, data, width - 82.0)
 
-func theme_label(index: Int) -> ui.Caption:
-    return match index:
-    case 0:
-        ui.caption("Light")
-    case 1:
-        ui.caption("Dark")
-    case _:
-        ui.caption("Glass")
+func header(canvas: inout ui.Canvas, window: inout host.Host, width: f64, idle: Bool) -> void
+uses io, link, mem, surface:
+    let p = canvas.palette
+    let x = gutter(width)
+    var h = 81.0
+    if narrow(width):
+        h = 60.0
+    let full = canvas.batch.width as f64
+    let left = (width - full) * 0.5
+    draw.fill(canvas.batch, r(left, 0.0, full, h), p.panel)
+    draw.fill(canvas.batch, r(left, h - 1.0, full, 1.0), p.line)
+    draw.translate(canvas.batch, 0.0, h * 0.5 - 40.5)
+    draw.fill(canvas.batch, r(x, 20.0, 42.0, 42.0), p.accent, 13.0)
+    draw.fill(canvas.batch, r(x + 9.0, 31.0, 24.0, 5.0), p.accent_ink, 2.0)
+    draw.fill(canvas.batch, r(x + 18.0, 35.0, 6.0, 17.0), p.accent_ink, 2.0)
+    if narrow(width):
+        ui.caption_text(canvas, window, chrome.brand(), x + 52.0, 49.0, p.ink, heading: true)
+    else:
+        ui.caption_text(canvas, window, chrome.brand(), x + 56.0, 44.0, p.ink, heading: true)
+        ui.caption_text(canvas, window, chrome.product(), x + 57.0, 64.0, p.muted)
+    stats(canvas, window, width, idle)
+    draw.translate(canvas.batch, 0.0, 40.5 - h * 0.5)
+
+func tab_icon(canvas: inout ui.Canvas, index: Int, box: geom.Rect, color: u32) -> void
+uses mem:
+    let x = box.x + 21.0
+    let y = box.y + 10.0
+    if index == 0:
+        for i in 0..<2:
+            let dy = y + 2.0 + 8.0 * i as f64
+            draw.fill(canvas.batch, r(x, dy, 16.0, 2.0), color, 1.0)
+            draw.fill(canvas.batch, r(x + 3.0 + i as f64 * 6.0, dy - 2.0, 4.0, 6.0), color, 2.0)
+    else if index == 1:
+        for j in 0..<4:
+            let b = ui.grid(r(x, y, 14.0, 14.0), j, 2, 2, 2.0)
+            draw.fill(canvas.batch, b, color, 1.5)
+    else if index == 2:
+        for k in 0..<3:
+            let size = 3.0 + 2.0 * k as f64
+            let dx = x + k as f64 * 5.0 + (k * k) as f64
+            draw.fill(canvas.batch, r(dx, y + 7.0 - size * 0.5, size, size), color, size * 0.5)
+    else:
+        draw.fill(canvas.batch, r(x - 5.0, y + 1.0, 13.0, 13.0), color, 6.5)
+        draw.fill(canvas.batch, r(x - 2.0, y + 4.0, 3.0, 3.0), canvas.palette.panel, 1.5)
+
+func themes(canvas: inout ui.Canvas, window: inout host.Host, box: geom.Rect, theme: Int) -> void
+uses io, link, mem, surface:
+    draw.fill(canvas.batch, box, canvas.palette.panel, 10.0)
+    ax.add(canvas.access, THEME_GROUP, ax.RADIO_GROUP, chrome.themes())
+    for j in 0..<3:
+        let button = ui.row(ui.inset(box, 3.0), j, 3, 4.0)
+        ui.caption_button(
+            canvas,
+            window,
+            button,
+            THEME + j,
+            chrome.theme(j),
+            ui.GHOST,
+            theme == j,
+            role: ax.RADIO,
+            parent: THEME_GROUP
+        )
+
+func small_bar(area: WorkArea) -> Bool:
+    return narrow(area.width) || area.height < 420.0
 
 func tabs(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
 uses io, link, mem, surface:
     let p = canvas.palette
-    let width = s.area.window_width
-    let step = geom.min(145.0, geom.max(16.0, (width - 2.0 * padding()) / 4.0))
-    for i in 0..<4:
-        let box = r(padding() + i as f64 * step, 90.0, step - 8.0, 33.0)
-        let label = tab_label(i, step < 126.0)
-        ui.caption_button(canvas, window, box, TAB + i, label, ui.GHOST, s.tab == i)
-    draw.fill(
-        canvas.batch,
-        r(32.0 + s.indicator.position * step, 126.0, geom.max(1.0, step - 24.0), 2.0),
-        p.accent,
-        1.0
-    )
-    var x = width - padding() - 215.0
+    let width = geom.min(s.area.window_width, s.area.width)
+    let x = gutter(width)
+    let step = geom.min(145.0, geom.max(16.0, (width - 2.0 * x) / 4.0))
     var y = 90.0
+    var height = 33.0
+    var gap = 8.0
+    if small_bar(s.area):
+        y = body_top(s.area) - 50.0
+        height = 40.0
+        gap = 4.0
+    ax.add(canvas.access, TAB_GROUP, ax.TAB_LIST, chrome.sections())
+    for i in 0..<4:
+        let box = r(x + i as f64 * step, y, step - gap, height)
+        var label = chrome.tabs(i)
+        var leading = 0.0
+        if step >= 138.0:
+            leading = 22.0
+        else if i == 3 && step < 102.0:
+            label = chrome.short_glass()
+        ui.caption_button(
+            canvas,
+            window,
+            box,
+            TAB + i,
+            label,
+            ui.GHOST,
+            s.tab == i,
+            leading,
+            ax.TAB,
+            TAB_GROUP
+        )
+        if leading > 0.0:
+            var ink = p.muted
+            if s.tab == i:
+                ink = p.accent
+            tab_icon(canvas, i, box, ink)
+    let left = x + 8.0 + s.indicator.position * step
+    let marker = r(left, y + height + 3.0, geom.max(1.0, step - 16.0 - gap), 2.0)
+    draw.fill(canvas.batch, marker, p.accent, 1.0)
+    if small_bar(s.area):
+        return
     if s.area.stacked:
-        x = padding()
-        y = 136.0
-    draw.fill(canvas.batch, r(x, y, 215.0, 34.0), p.panel, 9.0)
-    for j in 0..<3:
-        let b = r(x + 3.0 + j as f64 * 70.0, y + 3.0, 67.0, 28.0)
-        ui.caption_button(canvas, window, b, THEME + j, theme_label(j), ui.GHOST, s.theme == j)
+        ui.caption_text(canvas, window, chrome.themes(), x, 158.0, p.muted)
+        themes(canvas, window, r(x + 65.0, 136.0, 215.0, 35.0), s.theme)
+    else:
+        themes(canvas, window, r(width - x - 215.0, y, 215.0, 35.0), s.theme)
 
-func heading(
-    canvas: inout ui.Canvas,
-    window: inout host.Host,
-    title: ui.Caption,
-    detail: ui.Caption
-) -> void
+func heading(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
 uses io, link, mem, surface:
     let p = canvas.palette
-    ui.caption_text(canvas, window, title, 24.0, 169.0, p.ink, heading: true)
-    ui.caption_text(canvas, window, detail, 25.0, 192.0, p.muted)
+    let x = gutter(s.area.width)
+    ax.add(canvas.access, PAGE_TITLE, ax.HEADING, chrome.titles(s.tab))
+    ui.caption_text(canvas, window, chrome.titles(s.tab), x, 169.0, p.ink, heading: true)
+    var detail = chrome.detail(s.tab)
+    if narrow(s.area.width):
+        detail = chrome.compact_detail(s.tab)
+    ui.caption_text(canvas, window, detail, x + 1.0, 192.0, p.muted)
+
+func shortcut_hint(id: Int) -> ui.Caption:
+    if is_editor(id):
+        return chrome.edit_keys()
+    if id == RANGE:
+        return chrome.range_keys()
+    if id == LIST:
+        return chrome.list_keys()
+    if id == SPLIT || id == GLASS_FRONT || id == GLASS_BACK || id == SPRING || id == DROPLET:
+        return chrome.move_keys()
+    if is_slider(id):
+        return chrome.slider_keys()
+    return chrome.keys()
+
+func footer(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
+uses io, link, mem, surface:
+    let p = canvas.palette
+    let width = geom.min(s.area.window_width, s.area.width)
+    let x = gutter(width)
+    let y = s.area.height - footer_height()
+    draw.fill(canvas.batch, r(x, y, width - 2.0 * x, 1.0), p.line)
+    var w = 124.0
+    if small_bar(s.area):
+        w = 102.0
+        let available = geom.min(215.0, width - 2.0 * x - w - 6.0)
+        themes(canvas, window, r(x, y + 3.0, available, 38.0), s.theme)
+    else:
+        let hint = shortcut_hint(canvas.focus)
+        if width >= 775.0:
+            ui.caption_text(canvas, window, chrome.kit(), x, y + 28.0, p.muted)
+            ui.caption_text(canvas, window, hint, 257.0, y + 28.0, p.muted)
+        else:
+            ui.caption_text(canvas, window, hint, x, y + 28.0, p.muted)
+    let button = r(width - x - w, y + 6.0, w, 34.0)
+    var label = chrome.motion(0)
+    if s.reduced:
+        label = chrome.motion(1)
+    ui.caption_button(canvas, window, button, REDUCED, label, ui.GHOST, s.reduced, role: ax.TOGGLE)
 
 func frame(
     canvas: inout ui.Canvas,
@@ -127,23 +239,44 @@ func frame(
     s: inout Studio,
     line: borrow []u8,
     source: borrow []u8,
+    display: borrow []u8,
+    spans: borrow []i32,
     backdrop: compositor.View,
     batch_only: Bool
 ) -> void
 uses alloc, io, link, mem, surface:
-    ui.reset(canvas, s.theme)
-    if batch_only:
+    ui.reset(canvas, s.theme, s.controls.profile)
+    if s.blocks.modal || s.blocks.menu || s.controls.select_open:
+        ax.pause(canvas.access)
+    if batch_only && !host.supports_batch_images(window):
         compositor.paint_fallback(canvas.batch, backdrop)
+    // Occlude the full-size stage behind fixed navigation on every backend.
+    let bounds = backdrop.bounds
+    if backdrop.intensity > 0.0 && bounds.y < backdrop.clip_top:
+        let top = r(0.0, 0.0, s.area.window_width, backdrop.clip_top)
+        draw.fill(canvas.batch, top, backdrop.color)
+    if backdrop.intensity > 0.0 && bounds.y + bounds.height > backdrop.clip_bottom:
+        let y = backdrop.clip_bottom
+        draw.fill(canvas.batch, r(0.0, y, s.area.window_width, s.area.height - y), backdrop.color)
     canvas.hover_amount = s.hover.position
     canvas.press_amount = s.press.position
-    header(canvas, window, s.area.window_width)
+    if s.reduced:
+        canvas.hover_amount = 0.0
+        canvas.press_amount = 0.0
+    let margin = geom.max(0.0, -s.area.x)
+    draw.translate(canvas.batch, margin, 0.0)
+    if s.area.height >= 420.0:
+        header(canvas, window, geom.min(s.area.window_width, s.area.width), s.idle)
     tabs(canvas, window, s)
+    draw.translate(canvas.batch, -margin, 0.0)
     let saved = canvas.batch.clip
     let shift_y = body_y(s.area)
     canvas.batch.clip = draw.intersect(saved, body_clip(s.area))
     draw.translate(canvas.batch, -s.area.x, shift_y)
+    canvas.scrollable = true
+    heading(canvas, window, s)
     if s.tab == 0:
-        paint_controls(canvas, window, s, line, source)
+        paint_controls(canvas, window, s, line, source, display, spans)
     else if s.tab == 1:
         paint_blocks(canvas, window, s)
     else if s.tab == 2:
@@ -151,26 +284,13 @@ uses alloc, io, link, mem, surface:
     else:
         paint_glass(canvas, window, s)
     draw.translate(canvas.batch, s.area.x, -shift_y)
+    canvas.scrollable = false
     canvas.batch.clip = saved
-    let p = canvas.palette
-    let width = s.area.window_width
-    let y = s.area.height - footer_height()
-    draw.fill(canvas.batch, r(padding(), y, width - 2.0 * padding(), 1.0), p.line)
-    if width >= 380.0:
-        ui.text(canvas, window, "TETRA SURFACE  /  UI KIT", padding(), y + 28.0, p.muted)
-    if width >= 775.0:
-        ui.text(
-            canvas,
-            window,
-            "Tab to focus  •  Enter to activate  •  Esc to close",
-            278.0,
-            y + 28.0,
-            p.muted
-        )
-    let button = r(width - padding() - 124.0, y + 8.0, 124.0, 30.0)
-    if s.reduced:
-        ui.button(canvas, window, button, REDUCED, "Motion: Off", ui.GHOST, selected: true)
-    else:
-        ui.button(canvas, window, button, REDUCED, "Motion: On", ui.GHOST)
+    page_bar(canvas, s)
+    draw.translate(canvas.batch, margin, 0.0)
+    footer(canvas, window, s)
+    draw.translate(canvas.batch, -margin, 0.0)
+    if s.tab == 0 && s.controls.select_open:
+        profile_menu(canvas, window, s)
     if s.tab == 1:
         block_overlays(canvas, window, s)

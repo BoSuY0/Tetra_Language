@@ -1,0 +1,95 @@
+module localization.layouts
+
+import lib.ui.controls as ui
+
+pub func split() -> ui.Caption:
+    return ui.caption("Split pane")
+
+pub func dismiss() -> ui.Caption:
+    return ui.caption("Dismiss message")
+
+pub func panels() -> ui.Caption:
+    return ui.caption("Layout")
+
+pub func group(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Stacks")
+    case _:
+        ui.caption("Grid")
+
+pub func example(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Vertical and horizontal stacks")
+    case _:
+        ui.caption("3 columns × 2 rows")
+
+pub func expand() -> ui.Caption:
+    return ui.caption("Accordion")
+
+pub func hint(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Drag the divider to resize.")
+    case _:
+        ui.caption("Scroll down to see the list.")
+
+pub func actions(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Dialog")
+    case 1:
+        ui.caption("Toast")
+    case _:
+        ui.caption("Menu")
+
+pub func list() -> ui.Caption:
+    return ui.caption("Virtual list  /  100,000 items")
+
+pub func item() -> ui.Caption:
+    return ui.caption("Item  ")
+
+pub func selected() -> ui.Caption:
+    return ui.caption("Selected")
+
+pub func rows() -> ui.Caption:
+    return ui.caption("Rows ")
+
+pub func row_hint() -> ui.Caption:
+    return ui.caption("   /   Drag or scroll")
+
+pub func menu_tip() -> ui.Caption:
+    return ui.caption("Right-click to open this menu.")
+
+pub func notice(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Toast shown.")
+    case 1:
+        ui.caption("Dialog confirmed.")
+    case 2:
+        ui.caption("Moved to the first row.")
+    case _:
+        ui.caption("Moved to the last row.")
+
+pub func menu(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Go to first row")
+    case 1:
+        ui.caption("Go to last row")
+    case _:
+        ui.caption("Close")
+
+pub func confirm() -> ui.Caption:
+    return ui.caption("Confirm action")
+
+pub func confirm_hint() -> ui.Caption:
+    return ui.caption("The list will stay in place.")
+
+pub func cancel() -> ui.Caption:
+    return ui.caption("Cancel")
+
+pub func accept() -> ui.Caption:
+    return ui.caption("Confirm")

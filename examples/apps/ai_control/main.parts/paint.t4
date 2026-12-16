@@ -1,0 +1,151 @@
+module main
+
+func dot(b: inout draw.Batch, x: f64, y: f64, r: f64, color: u32) -> void
+uses mem:
+    draw.fill(b, geom.rect(x - r, y - r, r * 2.0, r * 2.0), color, r)
+
+func label(
+    win: inout host.Host,
+    b: inout draw.Batch,
+    caption: text.Text,
+    x: f64,
+    y: f64,
+    color: u32
+) -> void
+uses io, link, mem, surface:
+    let n = draw.shape_bytes(b, win, caption.bytes, caption.size)
+    if n < 0:
+        b.overflow = true
+        return
+    let width = draw.advance(b, n)
+    draw.paint_run(b, n, x - width * 0.5, y, color)
+
+func inset(box: geom.Rect, d: f64) -> geom.Rect:
+    return geom.rect(box.x + d, box.y + d, box.width - 2.0 * d, box.height - 2.0 * d)
+
+func header(
+    win: inout host.Host,
+    b: inout draw.Batch,
+    fonts: Renderer,
+    l: Layout,
+    s: Control
+) -> void
+uses io, link, mem, surface:
+    let u = l.unit
+    draw.translate(b, 38.0 * u, 37.0 * u)
+    for i in 0..<3:
+        let h = (24.0 - 6.0 * i as f64) * u
+        let x = (i as f64 * 7.0 - 9.5) * u
+        let y = (i as f64 * 3.0 - 12.0) * u
+        var color = mint()
+        if i == 1:
+            color = 0x37cfffffu32
+        if i == 2:
+            color = 0x4386ffffu32
+        draw.fill(b, geom.rect(x, y, 5.0 * u, h), color, 2.0 * u)
+    draw.translate(b, -38.0 * u, -37.0 * u)
+    b.body = fonts.normal
+    label(win, b, en.brand(), 81.0 * u, 43.0 * u, white())
+
+    let box = button(l, MOTION)
+    var edge = 0x213849ffu32
+    if s.hover == MOTION:
+        edge = 0x407686ffu32
+    if s.focus == MOTION:
+        edge = mint()
+    draw.fill(b, box, edge, box.height * 0.5)
+    draw.fill(b, inset(box, 1.0), 0x0a1b2affu32, box.height * 0.5)
+    let x0 = box.x + 22.0 * u
+    b.body = fonts.small
+    if s.paused:
+        for j in 0..<9:
+            let half = (6.0 - j as f64 * 0.65) * u
+            let left = x0 + (j as f64 - 3.0) * u
+            draw.fill(b, geom.rect(left, 37.0 * u - half, u, 2.0 * half), mint())
+        label(win, b, en.resume(), x0 + 56.0 * u, 42.0 * u, white())
+    else:
+        draw.fill(b, geom.rect(x0 - 4.0 * u, 31.5 * u, 2.5 * u, 11.0 * u), mint(), u)
+        draw.fill(b, geom.rect(x0 + 1.5 * u, 31.5 * u, 2.5 * u, 11.0 * u), mint(), u)
+        label(win, b, en.pause(), x0 + 56.0 * u, 42.0 * u, white())
+
+func dial(b: inout draw.Batch, l: Layout, s: Control) -> void
+uses mem:
+    let r = l.radius * 1.16
+    let u = l.unit
+    for i in 0..<121:
+        let f = i as f64 / 120.0
+        let a = angle(f)
+        let x = math.sin_f64(a)
+        let y = -math.cos_f64(a)
+        var color = 0x39566effu32
+        if s.hover == DIAL || s.focus == DIAL:
+            color = 0x7599baffu32
+        if f <= s.intensity + 0.001:
+            let green = (135.0 + 120.0 * f) as u32
+            let blue = (255.0 - 72.0 * f) as u32
+            color = 0x390000ffu32 | (green << 16u32) | (blue << 8u32)
+        var length = 1
+        if i % 6 == 0:
+            length = 6
+        for j in 0..<length:
+            let d = r + j as f64 * 1.3 * u
+            dot(b, l.x + d * x, l.y + d * y, 1.15 * u, color)
+    let position = angle(s.intensity)
+    let px = l.x + r * math.sin_f64(position)
+    let py = l.y - r * math.cos_f64(position)
+    var size = 8.0 * u
+    if s.hover == DIAL || s.pressed == DIAL:
+        size = 10.0 * u
+    dot(b, px, py, size * 2.5, 0x43faff15u32)
+    dot(b, px, py, size * 1.65, 0x43faff33u32)
+    dot(b, px, py, size, mint())
+    dot(b, px, py, size * 0.67, white())
+    if s.focus == DIAL:
+        dot(b, px, py, size * 0.42, ink())
+
+func waveform(b: inout draw.Batch, l: Layout, s: Control) -> void
+uses mem:
+    let scale = geom.min(l.unit, l.radius / 172.0)
+    let y = l.y - 51.0 * scale
+    for i in 0..<9:
+        let t = i as f64 - 4.0
+        let pulse = math.sin_f64(t * 1.9 + s.phase * 5.4)
+        let amplitude = (1.0 - math.abs_f64(t) / 4.5) * (13.0 + 14.0 * s.intensity)
+        let h = (6.0 + amplitude * (1.0 + pulse * 0.54)) * scale
+        let x = l.x + (t * 7.5 - 2.1) * scale
+        let color = 0x4400ffffu32 + (((i * 13 + 146) as u32) << 16u32)
+        draw.fill(b, geom.rect(x, y - h * 0.5, 4.2 * scale, h), color, 2.1 * scale)
+
+func paint(
+    win: inout host.Host,
+    b: inout draw.Batch,
+    fonts: Renderer,
+    l: Layout,
+    s: Control,
+    scratch: inout []u8
+) -> void
+uses io, link, mem, surface:
+    if fonts.flat:
+        fallback(b, l, s)
+    dial(b, l, s)
+    waveform(b, l, s)
+    let size = geom.min(l.unit, l.radius / 172.0)
+    b.body = fonts.title
+    label(win, b, en.title(), l.x, l.y + 16.0 * size, white())
+    b.body = fonts.normal
+    let caption = en.profile(s.mode)
+    let n = draw.shape_bytes(b, win, caption.bytes, caption.size)
+    let width = draw.advance(b, n)
+    let x = l.x - width * 0.5 + 7.0 * l.unit
+    let y = l.y + 50.0 * size
+    dot(b, x - 11.0 * l.unit, y - 5.5 * l.unit, 3.0 * l.unit, mint())
+    draw.paint_run(b, n, x, y, mint())
+    if s.focus == ORB:
+        draw.fill(b, geom.rect(l.x - width * 0.5, y + 6.0, width, 1.5), mint())
+    let bytes = en.intensity(level(s) * 100 / STEPS, scratch)
+    b.body = fonts.small
+    unsafe:
+        let value = text.Text(bytes: scratch.ptr as *const u8, size: bytes)
+        label(win, b, value, l.x, l.y + l.radius * 1.175 + 5.0 * l.unit, 0xc2e5f5ffu32)
+    header(win, b, fonts, l, s)
+    profiles(win, b, fonts, l, s)

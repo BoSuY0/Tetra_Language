@@ -101,6 +101,72 @@ uses mem:
 	}
 }
 
+func TestCallABIV3WideRecordLoadsSkipStaging(t *testing.T) {
+	checked := checkCallableProgram(t, `
+struct Frame:
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+
+func read(frame: Frame, flag: Bool) -> Int
+uses mem:
+    if flag:
+        return frame.a
+    return frame.e
+
+func forward(frame: Frame, flag: Bool) -> Int
+uses mem:
+    return read(frame, flag)
+
+func branch(frame: Frame, flag: Bool) -> Int
+uses mem:
+    return read(frame, flag || frame.b == 5)
+
+func main() -> Int
+uses mem:
+    let row = Frame(a: 1, b: 5, c: 6, d: 7, e: 9)
+    return forward(row, false) + branch(row, false) - 10
+`)
+	prog, err := lowerTestProgramWithOptions(checked, Options{Target: "linux-x64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyProgram(prog); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"forward", "branch"} {
+		fn := findIRFuncByName(t, prog.Funcs, name)
+		at := -1
+		for i, op := range fn.Instrs {
+			if op.Kind == ir.IRCall && op.Name == "read" {
+				at = i
+				break
+			}
+		}
+		if at < 8 || fn.Instrs[at].ArgSlots != 8 || !fn.Instrs[at].RequiresMemDomain {
+			t.Fatalf("%s lost the two hidden words or the six source words", name)
+		}
+		for i := 0; i < 8; i++ {
+			op := fn.Instrs[at-8+i]
+			if op.Kind != ir.IRLoadLocal {
+				t.Fatalf("%s call word %d is not a local load", name, i)
+			}
+			if i < 2 || name == "forward" {
+				if op.Local != i {
+					t.Fatalf("%s word %d loaded local %d", name, i, op.Local)
+				}
+			} else if op.Local < fn.ParamSlots {
+				t.Fatalf("%s did not stage argument word %d across a branch", name, i)
+			}
+		}
+		if name == "forward" && fn.LocalSlots != fn.ParamSlots {
+			t.Fatalf("forward allocated %d extra slots", fn.LocalSlots-fn.ParamSlots)
+		}
+	}
+}
+
 func TestCallABIV3TransportsBorrowedRawPointerBoundsAcrossDirectCall(t *testing.T) {
 	checked := checkCallableProgram(t, `
 func score_cell(base: borrow ptr, memory_cap: cap.mem) -> Int

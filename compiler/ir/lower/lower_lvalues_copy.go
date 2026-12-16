@@ -648,10 +648,14 @@ func (l *lowerer) lowerCopyIntoBuiltinFromStack(
 			elem,
 		)
 	}
-	dstLen := l.allocScratchSlots(1)
-	dstPtr := l.allocScratchSlots(1)
-	srcLen := l.allocScratchSlots(1)
-	srcPtr := l.allocScratchSlots(1)
+	// All operand expressions have finished. No expression is lowered between
+	// these stores and the final count load, so no other copy can use the views.
+	// Keep loop proof locals distinct and never reuse a user-visible backing.
+	if l.copyViewBase < 0 {
+		l.copyViewBase = l.allocScratchSlots(4)
+	}
+	dstLen, dstPtr := l.copyViewBase, l.copyViewBase+1
+	srcLen, srcPtr := l.copyViewBase+2, l.copyViewBase+3
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: dstLen, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: dstPtr, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: srcLen, Pos: pos})
@@ -661,16 +665,15 @@ func (l *lowerer) lowerCopyIntoBuiltinFromStack(
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: dstLen, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: srcLen, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRSlicePrefix, Imm: shift, Pos: pos})
-	checkedDstLen := l.allocScratchSlots(1)
-	checkedDstPtr := l.allocScratchSlots(1)
-	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: checkedDstLen, Pos: pos})
-	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: checkedDstPtr, Pos: pos})
+	// The full destination is dead after the prefix check.
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: dstLen, Pos: pos})
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: dstPtr, Pos: pos})
 
 	l.emitCopyLoop(
 		srcPtr,
 		srcLen,
-		checkedDstPtr,
-		checkedDstLen,
+		dstPtr,
+		dstLen,
 		loadKind,
 		storeKind,
 		copyLoopBoundsProofID(name, pos),
@@ -749,9 +752,17 @@ func copyBuiltinElement(name string) (string, bool) {
 	return "", false
 }
 
+func copyIntoBuiltin(name string) bool {
+	switch name {
+	case "core.slice_copy_into_u8", "core.slice_copy_into_u16", "core.slice_copy_into_i32",
+		"core.slice_copy_into_bool", "core.string_copy_into":
+		return true
+	}
+	return false
+}
+
 func freshCopyBuiltinElement(name string) (string, bool) {
-	if name == "core.string_copy_into" ||
-		strings.HasPrefix(name, "core.slice_copy_into_") {
+	if copyIntoBuiltin(name) {
 		return "", false
 	}
 	return copyBuiltinElement(name)

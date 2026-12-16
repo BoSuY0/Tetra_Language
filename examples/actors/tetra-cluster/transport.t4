@@ -44,6 +44,7 @@ const ACTIVE: Int = -1
 const LINK_LOST: Int = -2
 const RETRY_EXPIRED: Int = 29
 const STALE_EPOCH: Int = 30
+const ECONNRESET: Int = 104
 
 extern "C":
     func signal(number: c_int, handler: ptr) -> ptr
@@ -463,12 +464,17 @@ uses io:
 func local_read(fd: Int, frame: inout wire.Buffer) -> Int
 uses io:
     let data = wire.write_ptr(frame, 0, FRAME + 1)
-    return linux.read(fd as i64, data, (FRAME + 1) as usize) as Int
+    let size = linux.read(fd as i64, data, (FRAME + 1) as usize) as Int
+    // If the actor exits with unread packets, SOCK_SEQPACKET can report
+    // a reset instead of EOF. Let observe_child report the actual exit.
+    if size == -ECONNRESET || size == -linux.EINTR || size == -linux.EAGAIN:
+        return 0
+    return size
 
 func reject_local(actor: ActorProcess, id: Int, frame: inout wire.Buffer) -> Int
 uses io:
     let size = local_read(actor.fd, frame)
-    if size == 0 || size == -linux.EINTR || size == -linux.EAGAIN:
+    if size == 0:
         return ACTIVE
     if size != FRAME || !routable(frame, id):
         return 28
@@ -512,7 +518,7 @@ uses io, link:
                 return 27
         if poll_ready(scratch, 1):
             let size = local_read(actor.fd, frame)
-            if size == 0 || size == -linux.EINTR || size == -linux.EAGAIN:
+            if size == 0:
                 continue
             if size != FRAME || !routable(frame, id):
                 return 28

@@ -1,41 +1,9 @@
 module main
 
-func profile_name(profile: Int) -> ui.Caption:
-    return match profile:
-    case 1:
-        ui.caption("Soft focus")
-    case 2:
-        ui.caption("High contrast")
-    case _:
-        ui.caption("Balanced")
-
-func button_name(id: Int) -> ui.Caption:
-    return match id:
-    case PRIMARY:
-        ui.caption("Primary activated")
-    case SECONDARY:
-        ui.caption("Secondary activated")
-    case GHOST:
-        ui.caption("Ghost activated")
-    case DANGER:
-        ui.caption("Danger activated")
-    case ICON:
-        ui.caption("Icon activated")
-    case PILL:
-        ui.caption("Pill activated")
-    case SEGMENT:
-        ui.caption("Segment A selected")
-    case 37:
-        ui.caption("Segment B selected")
-    case FAB:
-        ui.caption("Action added")
-    case _:
-        ui.caption("Ready")
-
 func text_panel_width(area: WorkArea) -> f64:
     if area.stacked:
-        return area.width - 2.0 * padding()
-    return 346.0
+        return area.width - 2.0 * gutter(area.width)
+    return 346.0 + aside_growth(area)
 
 func field_local(area: WorkArea, id: Int) -> geom.Rect:
     let width = text_panel_width(area) - 37.0
@@ -45,169 +13,263 @@ func field_local(area: WorkArea, id: Int) -> geom.Rect:
 
 func field_box(area: WorkArea, id: Int) -> geom.Rect:
     let box = field_local(area, id)
-    return screen_rect(
-        area,
-        r(box.x + aside_x(area, 550.0), box.y + aside_y(area), box.width, box.height)
-    )
+    let x = box.x + aside_x(area, 550.0)
+    let y = box.y + aside_y(area, 0)
+    return screen_rect(area, r(x, y, box.width, box.height))
+
+func icon_button(canvas: inout ui.Canvas, box: geom.Rect, id: Int, kind: Int) -> void
+uses mem:
+    let face = ui.button_face(canvas, box, id, kind)
+    ax.add(canvas.access, id, ax.BUTTON, labels.action(id - PRIMARY))
+    let x = box.x + box.width * 0.5
+    let y = box.y + box.height * 0.5
+    if id == FAB:
+        draw.fill(canvas.batch, r(x - 7.0, y - 1.0, 14.0, 2.0), face.ink, 1.0)
+        draw.fill(canvas.batch, r(x - 1.0, y - 7.0, 2.0, 14.0), face.ink, 1.0)
+    else:
+        for i in 0..<4:
+            let dot = ui.grid(r(x - 7.0, y - 7.0, 14.0, 14.0), i, 2, 2, 2.0)
+            draw.fill(canvas.batch, dot, face.ink, 2.0)
+
+func buttons(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    box: geom.Rect,
+    controls: borrow Controls
+) -> void
+uses io, link, mem, surface:
+    let x = box.x
+    let w = box.width
+    let p = canvas.palette
+    let compact = box.height > panel_height()
+    ui.caption_text(canvas, window, labels.buttons(), x, 235.0, p.muted)
+    let status = labels.status(controls.last)
+    var row = r(x, 245.0, w - 50.0, 37.0)
+    var right = ui.row(row, 3, 4, 8.0)
+    var ghost = ui.row(row, 2, 4, 8.0)
+    var primary = ui.row(row, 0, 4, 8.0)
+    var secondary = ui.row(row, 1, 4, 8.0)
+    var icon = r(x + w - 42.0, row.y, 42.0, row.height)
+    var pill = r(x, 291.0, 78.0, 34.0)
+    var segment = r(x + 88.0, 291.0, 153.0, 34.0)
+    var add = r(x + 252.0, 290.0, 36.0, 36.0)
+    if compact:
+        row = r(x, 249.0, w, 40.0)
+        primary = ui.row(row, 0, 2, 8.0)
+        secondary = ui.row(row, 1, 2, 8.0)
+        row = r(x, 297.0, w - 50.0, 40.0)
+        ghost = ui.row(row, 0, 2, 8.0)
+        right = ui.row(row, 1, 2, 8.0)
+        icon = r(x + w - 42.0, row.y, 42.0, row.height)
+        pill = r(x, 345.0, 70.0, 40.0)
+        segment = r(x + 78.0, 345.0, w - 126.0, 40.0)
+        add = r(x + w - 40.0, 345.0, 40.0, 40.0)
+        ui.badge(canvas, window, status, x + w, 219.0, align_end: true)
+    else:
+        ui.badge(canvas, window, status, x + w, 296.0, align_end: true)
+    ui.caption_button(canvas, window, primary, PRIMARY, labels.action(0), ui.PRIMARY)
+    ui.caption_button(canvas, window, secondary, SECONDARY, labels.action(1))
+    ui.caption_button(canvas, window, ghost, GHOST, labels.action(2), ui.GHOST)
+    ui.caption_button(canvas, window, right, DANGER, labels.action(3), ui.DANGER)
+    icon_button(canvas, icon, ICON, ui.ICON)
+    ui.caption_button(canvas, window, pill, PILL, labels.action(5), ui.PILL)
+    draw.fill(canvas.batch, segment, p.raise, 9.0)
+    ax.add(canvas.access, SEGMENT_GROUP, ax.RADIO_GROUP, labels.segment())
+    for i in 0..<2:
+        let b = ui.row(ui.inset(segment, 3.0), i, 2, 5.0)
+        let selected = controls.segment == i
+        ui.caption_button(
+            canvas,
+            window,
+            b,
+            SEGMENT + i,
+            labels.action(6 + i),
+            ui.GHOST,
+            selected,
+            role: ax.RADIO,
+            parent: SEGMENT_GROUP
+        )
+    icon_button(canvas, add, FAB, ui.FLOATING)
+    ax.add(canvas.access, FEEDBACK, ax.STATUS, status)
+
+func choices(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    box: geom.Rect,
+    controls: borrow Controls
+) -> void
+uses io, link, mem, surface:
+    var row = r(box.x, 343.0, box.width, 37.0)
+    var columns = 4
+    if box.height > panel_height():
+        row = r(box.x, 404.0, box.width, 81.0)
+        columns = 2
+    draw.fill(canvas.batch, r(box.x, row.y - 6.0, box.width, 1.0), canvas.palette.line)
+    for i in 0..<4:
+        let b = ui.grid(row, i, columns, 4 / columns, 5.0)
+        var on = controls.radio == i - 2
+        var kind = ui.RADIO
+        var parent = RADIO_GROUP
+        if i == 0:
+            kind = ui.SWITCH
+            on = controls.toggled
+            parent = 0
+        else if i == 1:
+            kind = ui.CHECKBOX
+            on = controls.checked
+            parent = 0
+        else if i == 2:
+            ax.add(canvas.access, RADIO_GROUP, ax.RADIO_GROUP, labels.radios())
+        ui.caption_choice(canvas, window, b, SWITCH + i, labels.choice(i), kind, on, parent)
 
 func control_levels(
     canvas: inout ui.Canvas,
     window: inout host.Host,
+    box: geom.Rect,
     controls: borrow Controls
 ) -> void
 uses io, link, mem, surface:
-    let level = (controls.value * 100.0) as Int
-    let low = (controls.low * 100.0) as Int
-    let high = (controls.high * 100.0) as Int
-    var label = ui.format(canvas)
-    ui.append(label, "Level  ")
-    ui.number(label, level)
-    ui.append(label, "%")
-    ui.paint_label(label, canvas, window, 40.0, 401.0, canvas.palette.ink)
-    label = ui.format(canvas)
-    ui.append(label, "Range  ")
-    ui.number(label, low)
-    ui.append(label, "–")
-    ui.number(label, high)
-    ui.append(label, "%")
-    ui.paint_label(label, canvas, window, 40.0, 458.0, canvas.palette.ink)
-    ui.slider(canvas, r(40.0, 406.0, 228.0, 30.0), LEVEL, controls.value)
-    ui.slider(canvas, r(40.0, 465.0, 228.0, 30.0), RANGE, controls.high, controls.low)
+    let x = box.x
+    let ink = canvas.palette.ink
+    var level = r(x, 406.0, 228.0, 30.0)
+    var interval = r(x, 465.0, 228.0, 30.0)
+    var profile = r(x + 256.0, 406.0, box.width - 256.0, 34.0)
+    var bar = r(profile.x, 486.0, profile.width, 8.0)
+    var progress_y = 475.0
+    if box.height > panel_height():
+        level = r(x, 513.0, box.width, 36.0)
+        interval = r(x, 576.0, box.width, 36.0)
+        profile = r(x, 644.0, geom.max(154.0, box.width * 0.56), 40.0)
+        bar = r(x + profile.width + 14.0, 660.0, box.width - profile.width - 14.0, 8.0)
+        progress_y = 636.0
+    ui.parameter(canvas, window, level, LEVEL, labels.level(), controls.value)
+    ui.parameter(
+        canvas,
+        window,
+        interval,
+        RANGE,
+        labels.interval(),
+        controls.high,
+        controls.low,
+        controls.range_left
+    )
+    ui.caption_text(canvas, window, labels.profile_title(), profile.x, profile.y - 6.0, ink)
+    let active = labels.profile(controls.profile)
+    ui.caption_button(canvas, window, profile, SELECT, active, leading: -12.0, role: ax.SELECT)
+    let top = profile.y + profile.height * 0.5 - 3.0
+    ui.chevron(canvas, profile.x + profile.width - 23.0, top, controls.select_open, ink)
+    ui.caption_text(canvas, window, labels.progress(), bar.x, progress_y, ink)
+    ui.progress(canvas, bar, controls.value)
+    let percent = ui.percent(controls.value)
+    ax.add(canvas.access, METER, ax.PROGRESS, labels.progress(), value: percent, maximum: 100)
+
+func profile_menu(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
+uses io, link, mem, surface:
+    let anchor = ui.bounds(canvas, SELECT)
+    let height = 134.0
+    let width = geom.max(anchor.width, 185.0)
+    let x = real.clamp_f64(anchor.x, 4.0, s.area.window_width - width - 4.0)
+    var y = anchor.y + anchor.height + 6.0
+    if y + height > body_bottom(s.area):
+        y = anchor.y - height - 6.0
+    y = real.clamp_f64(y, 4.0, geom.max(4.0, s.area.height - height - 4.0))
+    let box = r(x, y, width, height)
+    ui.clear_regions(canvas)
+    ui.panel(canvas, box, 11.0)
+    ax.add(canvas.access, POPUP, ax.LISTBOX, labels.profile_title())
+    for i in 0..<3:
+        let b = ui.stack(ui.inset(box, 6.0), i, 3, 5.0)
+        let on = i == s.controls.profile
+        ui.caption_button(
+            canvas,
+            window,
+            b,
+            OPTION + i,
+            labels.profile(i),
+            ui.GHOST,
+            on,
+            role: ax.OPTION,
+            parent: POPUP
+        )
+        if on:
+            ui.check_mark(canvas, b.x + 12.0, b.y + 14.0, canvas.palette.accent)
 
 func paint_controls(
     canvas: inout ui.Canvas,
     window: inout host.Host,
     s: inout Studio,
     line: borrow []u8,
-    source: borrow []u8
+    source: borrow []u8,
+    display: borrow []u8,
+    spans: borrow []i32
 ) -> void
 uses alloc, io, link, mem, surface:
-    heading(
-        canvas,
-        window,
-        ui.caption("Controls & inputs"),
-        ui.caption("Try a control, then edit, select and copy text.")
-    )
-    let p = canvas.palette
-    let wide = s.area.width - 2.0 * padding()
-    let left = wide - text_panel_width(s.area) - 18.0
-    var panel_width = left
-    if s.area.stacked:
-        panel_width = wide
-    ui.panel(canvas, r(padding(), panel_top(), panel_width, panel_height()))
-    ui.text(canvas, window, "BUTTON STYLES", 40.0, 235.0, p.muted)
-    ui.button(canvas, window, r(40.0, 245.0, 84.0, 37.0), PRIMARY, "Primary", ui.PRIMARY)
-    ui.button(canvas, window, r(133.0, 245.0, 95.0, 37.0), SECONDARY, "Secondary")
-    ui.button(canvas, window, r(236.0, 245.0, 71.0, 37.0), GHOST, "Ghost", ui.GHOST)
-    ui.button(canvas, window, r(315.0, 245.0, 82.0, 37.0), DANGER, "Danger", ui.DANGER)
-    ui.button(canvas, window, r(406.0, 245.0, 42.0, 37.0), ICON, "#", ui.ICON)
-    ui.button(canvas, window, r(40.0, 291.0, 74.0, 34.0), PILL, "Pill", ui.PILL)
-    draw.fill(canvas.batch, r(133.0, 291.0, 153.0, 34.0), p.raise, 8.0)
-    ui.button(
-        canvas,
-        window,
-        r(137.0, 294.0, 72.0, 28.0),
-        SEGMENT,
-        "A",
-        ui.GHOST,
-        s.controls.segment == 0
-    )
-    ui.button(
-        canvas,
-        window,
-        r(211.0, 294.0, 71.0, 28.0),
-        SEGMENT + 1,
-        "B",
-        ui.GHOST,
-        s.controls.segment == 1
-    )
-    ui.button(canvas, window, r(299.0, 290.0, 38.0, 36.0), FAB, "+", ui.FLOATING)
-    ui.badge(canvas, window, button_name(s.controls.last), 349.0, 296.0)
-    draw.fill(canvas.batch, r(40.0, 337.0, panel_width - 32.0, 1.0), p.line)
-    ui.choice(
-        canvas,
-        window,
-        r(41.0, 347.0, 109.0, 29.0),
-        SWITCH,
-        "Switch",
-        ui.SWITCH,
-        s.controls.toggled
-    )
-    ui.choice(
-        canvas,
-        window,
-        r(157.0, 347.0, 124.0, 29.0),
-        CHECK,
-        "Checkbox",
-        ui.CHECKBOX,
-        s.controls.checked
-    )
-    ui.choice(
-        canvas,
-        window,
-        r(291.0, 347.0, 104.0, 29.0),
-        RADIO,
-        "Radio A",
-        ui.RADIO,
-        s.controls.radio == 0
-    )
-    ui.choice(
-        canvas,
-        window,
-        r(404.0, 347.0, 112.0, 29.0),
-        RADIO + 1,
-        "Radio B",
-        ui.RADIO,
-        s.controls.radio == 1
-    )
-    control_levels(canvas, window, s.controls)
-    ui.text(canvas, window, "Profile", 296.0, 401.0, p.ink)
-    ui.caption_button(
-        canvas,
-        window,
-        r(296.0, 406.0, 219.0, 34.0),
-        SELECT,
-        profile_name(s.controls.profile)
-    )
-    ui.text(canvas, window, "v", 495.0, 427.0, p.muted)
-    ui.text(canvas, window, "Progress", 296.0, 475.0, p.ink)
-    ui.progress(canvas, r(296.0, 486.0, 219.0, 8.0), s.controls.value)
-    if s.controls.select_open:
-        ui.panel(canvas, r(295.0, 442.0, 221.0, 78.0), 9.0)
-        for i in 0..<3:
-            let b = r(299.0, 445.0 + i as f64 * 24.0, 213.0, 23.0)
-            ui.caption_button(
-                canvas,
-                window,
-                b,
-                OPTION + i,
-                profile_name(i),
-                ui.GHOST,
-                i == s.controls.profile
-            )
-    paint_editors(canvas, window, s, line, source)
+    let x = gutter(s.area.width)
+    var w = s.area.width - 2.0 * x
+    if !s.area.stacked:
+        w -= text_panel_width(s.area) + 18.0
+    let panel = r(x, panel_top(), w, pane_height(s.area, 0))
+    ui.panel(canvas, panel)
+    let box = ui.inset(panel, 16.0)
+    buttons(canvas, window, box, s.controls)
+    choices(canvas, window, box, s.controls)
+    control_levels(canvas, window, box, s.controls)
+    paint_editors(canvas, window, s, line, source, display, spans)
+
+func history_buttons(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    entry: borrow editor.Editor,
+    width: f64
+) -> void
+uses io, link, mem, surface:
+    let right = 550.0 + width - 13.0
+    let undo = r(right - 115.0, 214.0, 55.0, 30.0)
+    let redo = r(right - 55.0, 214.0, 55.0, 30.0)
+    if editor.can_undo(entry):
+        ui.caption_button(canvas, window, undo, UNDO, labels.undo())
+    else:
+        ui.disabled_button(canvas, window, undo, UNDO, labels.undo())
+    if editor.can_redo(entry):
+        ui.caption_button(canvas, window, redo, REDO, labels.redo())
+    else:
+        ui.disabled_button(canvas, window, redo, REDO, labels.redo())
 
 func paint_editors(
     canvas: inout ui.Canvas,
     window: inout host.Host,
     s: inout Studio,
     line: borrow []u8,
-    source: borrow []u8
+    source: borrow []u8,
+    display: borrow []u8,
+    spans: borrow []i32
 ) -> void
 uses alloc, io, link, mem, surface:
     let dx = aside_x(s.area, 550.0)
-    let dy = aside_y(s.area)
+    let dy = aside_y(s.area, 0)
     draw.translate(canvas.batch, dx, dy)
     let p = canvas.palette
     let width = text_panel_width(s.area)
     ui.panel(canvas, r(550.0, panel_top(), width, panel_height()))
-    ui.text(canvas, window, "TEXT & CLIPBOARD", 569.0, 235.0, p.muted)
-    ui.text(canvas, window, "Text input", 569.0, 267.0, p.ink)
+    ui.caption_text(canvas, window, labels.text_title(), 569.0, 235.0, p.muted)
+    if s.edit.field == LINE:
+        history_buttons(canvas, window, s.line, width)
+    else:
+        history_buttons(canvas, window, s.source, width)
+    ui.caption_text(canvas, window, labels.input(), 569.0, 267.0, p.ink)
     editor.field(s.line, line, canvas, window, LINE, field_local(s.area, LINE))
-    ui.text(canvas, window, "Rich text  /  Markdown source", 569.0, 345.0, p.ink)
+    ax.add(canvas.access, LINE, ax.TEXTBOX, labels.input())
+    ui.caption_text(canvas, window, labels.source(), 569.0, 345.0, p.ink)
     editor.field(s.source, source, canvas, window, SOURCE, field_local(s.area, SOURCE))
+    ax.add(canvas.access, SOURCE, ax.TEXTBOX, labels.source())
     draw.fill(canvas.batch, r(569.0, 414.0, width - 37.0, 67.0), p.raise, 8.0)
-    ui.text(canvas, window, "LIVE PREVIEW", 579.0, 436.0, p.muted)
-    editor.preview(s.source, source, canvas, window, r(579.0, 444.0, width - 57.0, 29.0))
-    ui.text(canvas, window, "Drag to select  /  Ctrl+C  /  Ctrl+V", 569.0, 508.0, p.muted)
+    ui.caption_text(canvas, window, labels.preview(), 579.0, 436.0, p.muted)
+    let preview = r(579.0, 444.0, width - 57.0, 29.0)
+    editor.paint_preview(canvas, window, preview, display, spans, s.preview)
+    if s.edit.remaining > 0.0:
+        let message = labels.notice(s.edit.notice)
+        ax.add(canvas.access, EDIT_STATUS, ax.STATUS, message)
+        ui.caption_text(canvas, window, message, 569.0, 508.0, p.ink)
+    else:
+        ui.caption_text(canvas, window, labels.clipboard(), 569.0, 508.0, p.muted)
     draw.translate(canvas.batch, -dx, -dy)

@@ -1,0 +1,64 @@
+module localization.labs
+
+import lib.ui.controls as ui
+
+pub func shape(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Button")
+    case 1:
+        ui.caption("Card")
+    case _:
+        ui.caption("Island")
+
+pub func field() -> ui.Caption:
+    return ui.caption("Shape")
+
+pub func drag() -> ui.Caption:
+    return ui.caption("Drag")
+
+pub func merge() -> ui.Caption:
+    return ui.caption("Merge droplet")
+
+pub func flip() -> ui.Caption:
+    return ui.caption("Shared card")
+
+pub func move() -> ui.Caption:
+    return ui.caption("Move")
+
+pub func spring() -> ui.Caption:
+    return ui.caption("Spring")
+
+pub func stiffness() -> ui.Caption:
+    return ui.caption("Stiffness")
+
+pub func damping() -> ui.Caption:
+    return ui.caption("Damping")
+
+pub func retarget() -> ui.Caption:
+    return ui.caption("Click or drag to move the dot.")
+
+pub func front() -> ui.Caption:
+    return ui.caption("Front")
+
+pub func back() -> ui.Caption:
+    return ui.caption("Back")
+
+pub func optics() -> ui.Caption:
+    return ui.caption("Optics")
+
+pub func lens(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Blur radius")
+    case 1:
+        ui.caption("Refraction index")
+    case 2:
+        ui.caption("Chromatic aberration")
+    case 3:
+        ui.caption("Fresnel rim glow")
+    case _:
+        ui.caption("Corner radius")
+
+pub func reset() -> ui.Caption:
+    return ui.caption("Reset optics")

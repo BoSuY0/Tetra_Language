@@ -1,0 +1,201 @@
+// Portable backdrop for a host that can blit pixels but cannot run a graph.
+// Only the light field is sampled at a bounded resolution. Text, controls,
+// hit testing and focus rings stay at the window's physical resolution.
+module lib.ui.compositor
+
+pub func workspace_bytes(renderer: borrow host.Host) -> Int:
+    if host.supports_batch_images(renderer):
+        return LAYER * 2
+    return PUSH_BYTES
+
+// Smoothly attenuate each light in normalized stage coordinates.
+func light(dx: f64, dy: f64) -> f64:
+    let falloff = geom.max(0.0, 1.0 - (dx * dx + dy * dy) * 2.3)
+    return falloff * falloff
+
+func grid(value: f64) -> f64:
+    let delta = real.abs_f64(value - real.round_f64(value))
+    return geom.max(0.0, 1.0 - delta * 12.0)
+
+func illuminate(data: inout []u8, view: borrow View) -> void
+uses mem:
+    let t = view.time
+    let ax = 0.22 + 0.13 * real.sin_f64(t * 0.72)
+    let ay = 0.48 + 0.19 * real.cos_f64(t * 0.90)
+    let bx = 0.76 + 0.10 * real.cos_f64(t * 0.83)
+    let by = 0.30 + 0.13 * real.sin_f64(t * 0.79)
+    let cx = 0.82 + 0.12 * real.sin_f64(t * 0.57)
+    let cy = 0.91 + 0.09 * real.cos_f64(t)
+    let intensity = real.clamp_f64(view.intensity, 0.0, 1.0)
+    let red = channel(view.color, 24u32) * (1.0 - intensity)
+    let green = channel(view.color, 16u32) * (1.0 - intensity)
+    let blue = channel(view.color, 8u32) * (1.0 - intensity)
+    for row in 0..<ROWS:
+        let y = (row as f64 + 0.5) / ROWS as f64
+        let line = grid(y * 18.0)
+        let sy = (y - 0.09) * 5.2
+        let phase = t * 1.3 - y * 16.0
+        // Advance the stripe with a rotation instead of one sine per pixel.
+        var sine = real.sin_f64(phase)
+        var cosine = real.cos_f64(phase)
+        let step = 20.8 / COLS as f64
+        let a = real.cos_f64(step)
+        let b = real.sin_f64(step)
+        for col in 0..<COLS:
+            let x = (col as f64 + 0.5) / COLS as f64
+            let violet = light(x - ax, y - ay)
+            let cyan = light(x - bx, y - by)
+            let rose = light(x - cx, y - cy)
+            let stroke = line + grid(x * 24.0)
+            let stripe = 0.5 + 0.5 * sine
+            let next = a * sine + b * cosine
+            cosine = a * cosine - b * sine
+            sine = next
+            var r = 0.073 + 0.43 * violet + 0.03 * cyan + 0.69 * rose + 0.06 * stripe
+            var g = 0.086 + 0.13 * violet + 0.62 * cyan + 0.19 * rose + 0.07 * stripe
+            var u = 0.18 + 0.59 * violet + 0.56 * cyan + 0.30 * rose + 0.105 * stripe
+            r += stroke * 0.034
+            g += stroke * 0.040
+            u += stroke * 0.063
+            let sx = (x - 0.06) * 6.6
+            if sx >= 0.0 && sx < 1.0 && sy >= 0.0 && sy < 1.0:
+                let tx = (sx * SWATCH_SIZE as f64) as Int
+                let ty = (sy * SWATCH_SIZE as f64) as Int
+                let tile = swatch_pixel(tx, ty)
+                r = channel(tile, 24u32)
+                g = channel(tile, 16u32)
+                u = channel(tile, 8u32)
+            let i = LAYER + (row * COLS + col) * 4
+            data[i] = byte(red + intensity * r) as u8
+            data[i + 1] = byte(green + intensity * g) as u8
+            data[i + 2] = byte(blue + intensity * u) as u8
+            data[i + 3] = 255u8
+
+// This is the rounded-box distance and smooth union from the composite shader.
+func distance(x: f64, y: f64, shape: borrow glass.Shape) -> f64:
+    let hw = shape.bounds.width * 0.5
+    let hh = shape.bounds.height * 0.5
+    let r = real.clamp_f64(shape.radius, 0.0, geom.min(hw, hh))
+    let dx = real.abs_f64(x) - hw + r
+    let dy = real.abs_f64(y) - hh + r
+    if dx <= 0.0 || dy <= 0.0:
+        return geom.max(dx, dy) - r
+    return real.sqrt_f64(dx * dx + dy * dy) - r
+
+func sample_index(x: f64, y: f64) -> Int:
+    let col = real.clamp_f64(x + 0.5, 0.0, (COLS - 1) as f64) as Int
+    let row = real.clamp_f64(y + 0.5, 0.0, (ROWS - 1) as f64) as Int
+    return LAYER + (row * COLS + col) * 4
+
+// Five taps with the center weighted like the four corners together.
+func filtered(data: borrow []u8, c: Int, x: f64, y: f64, dx: f64, dy: f64) -> f64
+uses mem:
+    let center = data[sample_index(x, y) + c] as Int * 4
+    let tl = data[sample_index(x - dx, y - dy) + c] as Int
+    let tr = data[sample_index(x + dx, y - dy) + c] as Int
+    let bl = data[sample_index(x - dx, y + dy) + c] as Int
+    let br = data[sample_index(x + dx, y + dy) + c] as Int
+    return (center + tl + tr + bl + br) as f64 / 2040.0
+
+func refract(
+    data: inout []u8,
+    view: borrow View,
+    col: Int,
+    row: Int,
+    step_x: f64,
+    step_y: f64
+) -> void
+uses mem:
+    let x = view.bounds.x + (col as f64 + 0.5) * step_x
+    let y = view.bounds.y + (row as f64 + 0.5) * step_y
+    let first = view.first.bounds
+    if first.width <= 0.0 || first.height <= 0.0:
+        return
+    if view.clip_bottom > view.clip_top && (y < view.clip_top || y >= view.clip_bottom):
+        return
+    var px = x - first.x - first.width * 0.5
+    var py = y - first.y - first.height * 0.5
+    let second = view.second.bounds
+    let pair = second.width > 0.0 && second.height > 0.0
+    let qx = x - second.x - second.width * 0.5
+    let qy = y - second.y - second.height * 0.5
+    let merge = geom.max(0.01, view.material.smoothness)
+    let edge = geom.max(0.5, (step_x + step_y) * 0.25)
+    // Smooth union can extend the nearer shape by at most merge / 4.
+    let pad = edge + merge * 0.25
+    if real.abs_f64(px) > first.width * 0.5 + pad || real.abs_f64(py) > first.height * 0.5 + pad:
+        if !pair ||
+           real.abs_f64(qx) > second.width * 0.5 + pad ||
+           real.abs_f64(qy) > second.height * 0.5 + pad:
+            return
+    var d = distance(px, py, view.first)
+    if pair:
+        let db = distance(qx, qy, view.second)
+        let h = real.clamp_f64(0.5 + 0.5 * (db - d) / merge, 0.0, 1.0)
+        d = db + h * (d - db) - merge * h * (1.0 - h)
+        px = qx + h * (px - qx)
+        py = qy + h * (py - qy)
+    if d >= edge:
+        return
+    let coverage = geom.min(1.0, 0.5 - 0.5 * d / edge)
+    let length = geom.max(0.001, real.sqrt_f64(px * px + py * py))
+    let nx = px / length
+    let ny = py / length
+    let depth = real.clamp_f64(real.abs_f64(d) / 24.0, 0.0, 1.0)
+    let roll = 1.0 - depth * depth * (3.0 - 2.0 * depth)
+    let lightness = real.clamp_f64(0.62 - 0.31 * nx - 0.39 * ny, 0.0, 1.0)
+    var fresnel = roll * roll * roll
+    if view.material.fresnel_power != 3.0:
+        fresnel = real.pow_f64(roll, view.material.fresnel_power)
+    let rim = lightness * view.material.rim * fresnel
+    let blur_x = 3.0 * view.material.blur_offset / step_x
+    let blur_y = 3.0 * view.material.blur_offset / step_y
+    let i = (row * COLS + col) * 4
+    for c in 0..<3:
+        let spread = view.material.dispersion * (1 - c) as f64
+        let bend = roll * (view.material.refraction + spread)
+        let u = col as f64 + bend * nx / step_x
+        let v = row as f64 + bend * ny / step_y
+        let blurred = filtered(data, c, u, v, blur_x, blur_y)
+        var tint = view.material.tint_g
+        if c == 0:
+            tint = view.material.tint_r
+        else if c == 2:
+            tint = view.material.tint_b
+        let lens = blurred + view.material.tint_mix * (tint - blurred) + rim
+        let base = data[i + c] as f64 / 255.0
+        data[i + c] = byte(base + coverage * (lens - base)) as u8
+
+func background(
+    batch: borrow draw.Batch,
+    renderer: inout host.Host,
+    view: borrow View,
+    data: inout []u8,
+    reuse: Bool
+) -> Int
+uses io, link, mem, surface:
+    let box = view.bounds
+    if view.intensity <= 0.0 || box.width <= 0.0 || box.height <= 0.0:
+        return host.OK
+    if data.len < LAYER * 2 || !geom.valid_rect(box):
+        return host.LIMIT
+    let x = real.round_f64(box.x * batch.scale) as Int
+    let y = real.round_f64(box.y * batch.scale) as Int
+    let w = real.round_f64((box.x + box.width) * batch.scale) as Int - x
+    let h = real.round_f64((box.y + box.height) * batch.scale) as Int - y
+    if w <= 0 || h <= 0:
+        return host.OK
+    if reuse:
+        return host.batch_background(renderer, batch.atlas, data, COLS, ROWS, x, y, w, h)
+    illuminate(data, view)
+    let step_x = box.width / COLS as f64
+    let step_y = box.height / ROWS as f64
+    for row in 0..<ROWS:
+        for col in 0..<COLS:
+            let i = (row * COLS + col) * 4
+            data[i] = data[LAYER + i]
+            data[i + 1] = data[LAYER + i + 1]
+            data[i + 2] = data[LAYER + i + 2]
+            data[i + 3] = 255u8
+            refract(data, view, col, row, step_x, step_y)
+    return host.batch_background(renderer, batch.atlas, data, COLS, ROWS, x, y, w, h)

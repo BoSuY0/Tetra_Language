@@ -1,0 +1,85 @@
+// Selection runs are whitespace, punctuation, words, or a single pictograph.
+// Always walk graphemes, including combining marks and emoji join sequences.
+module lib.engine.text_metrics
+
+func run_class(scalar: Int) -> Int:
+    if scalar <= 32 ||
+       scalar == 0x85 ||
+       scalar == 0xa0 ||
+       scalar == 0x1680 ||
+       scalar >= 0x2000 && scalar <= 0x200a ||
+       scalar == 0x2028 ||
+       scalar == 0x2029 ||
+       scalar == 0x202f ||
+       scalar == 0x205f ||
+       scalar == 0x3000:
+        return 0
+    if scalar >= 0x1f000 || scalar >= 0x2600 && scalar <= 0x27bf:
+        return 3
+    if scalar >= 48 && scalar <= 57 ||
+       scalar >= 65 && scalar <= 90 ||
+       scalar >= 97 && scalar <= 122 ||
+       scalar == 95:
+        return 1
+    if scalar <= 0xbf ||
+       scalar >= 0x200b && scalar <= 0x206f ||
+       scalar >= 0x3001 && scalar <= 0x303f:
+        return 2
+    return 1
+
+// The offset may point into a grapheme (for example a glyph cluster from a font).
+pub func snap_grapheme(bytes: borrow []u8, offset: Int, forward: Bool) -> Int
+uses mem:
+    if offset < 0 || offset > bytes.len:
+        return -1
+    var at = 0
+    while at < offset:
+        let next = next_grapheme(bytes, at)
+        if next <= at:
+            return -1
+        if offset < next && !forward:
+            return at
+        at = next
+    return at
+
+// Find the beginning of the current run. With skip_spaces, cross any spaces
+// immediately before the caret first, as for a backward word deletion.
+pub func word_before(bytes: borrow []u8, caret: Int, skip_spaces: Bool = true) -> Int
+uses mem:
+    if caret < 0 || caret > bytes.len:
+        return -1
+    var at = 0
+    var start = 0
+    var previous = 0
+    var kind = -1
+    while at < caret:
+        let cluster = scan_grapheme(bytes, at)
+        if cluster.end <= at || cluster.end > caret:
+            return -1
+        let here = run_class(cluster.first)
+        if here != kind || here == 3:
+            previous = start
+            start = at
+            kind = here
+        at = cluster.end
+    if kind == 0 && skip_spaces:
+        return previous
+    return start
+
+// Return the start of the next word, or just the end of this run for selection.
+pub func word_after(bytes: borrow []u8, caret: Int, skip_spaces: Bool = true) -> Int
+uses mem:
+    if caret < 0 || caret > bytes.len:
+        return -1
+    var at = caret
+    var kind = -1
+    while at < bytes.len:
+        let cluster = scan_grapheme(bytes, at)
+        if cluster.end <= at:
+            return -1
+        let here = run_class(cluster.first)
+        if kind >= 0 && (here != kind || here == 3) && (!skip_spaces || here != 0):
+            return at
+        at = cluster.end
+        kind = here
+    return at

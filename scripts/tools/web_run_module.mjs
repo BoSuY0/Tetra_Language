@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 
 let wasmPath = "";
 let surfaceTracePath = "";
-let surfaceIMEText = "";
+const surfaceInputs = [];
 let surfaceDefaultBootstrap = false;
 let surfaceEditorKeys = false;
 let surfaceClipboard = false;
@@ -45,7 +45,7 @@ for (let i = 2; i < process.argv.length; i++) {
       );
       process.exit(2);
     }
-    surfaceIMEText = process.argv[++i];
+    surfaceInputs.push(process.argv[++i]);
     continue;
   }
   if (arg === "--surface-default-bootstrap") {
@@ -218,8 +218,26 @@ const surfaceClipboardAPI = {
   },
 };
 const monotonicMS = () => Number(process.hrtime.bigint()) / 1_000_000;
+// MET2 presentation uses performance.now(). Synthetic event times in a measured
+// run would include the cost of starting Node and compiling Wasm in every input.
+const eventTime = fixture => surfaceRunIndex > 0 ? performance.now() : fixture;
+// Give fetch the exact file bytes. A base64 data URL would charge its decode
+// and transient string allocations to Wasm startup on every cold run.
+const moduleURLs = [];
+function moduleURL(bytes) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/wasm" }));
+  moduleURLs.push(url);
+  return url;
+}
+process.once("exit", () => {
+  for (const url of moduleURLs) URL.revokeObjectURL(url);
+});
 function flushSurfaceTrace(stage) {
   surfaceTrace.stage = stage;
+  // Do not serialize a growing trace on the input-to-present critical path.
+  // Keep each sample in memory and write it as soon as the frame is visible.
+  if (surfaceRunIndex && (stage === "interaction_queued" ||
+      stage === "application_step_returned")) return;
   surfaceTrace.settings = Array.from(surfaceSettings, ([key, value]) => ({
     key,
     encoded_bytes: typeof value === "string" ? value.length : 0,
@@ -571,12 +589,12 @@ try {
 	}
 	const supportPath = `${outputBase}.surface-v2-text.wasm`;
 	const generationManifestPath = `${outputBase}.wasm-web-generation.json`;
-	const appURL = `data:application/wasm;base64,${bytes.toString("base64")}`;
+	const appURL = moduleURL(bytes);
 	let supportURL = null;
 	let support = null;
 	if (fs.existsSync(supportPath)) {
 		support = fs.readFileSync(supportPath);
-		supportURL = `data:application/wasm;base64,${support.toString("base64")}`;
+		supportURL = moduleURL(support);
 	}
 	const loaderBytes = fs.readFileSync(loaderPath);
 	const manifestBytes = fs.existsSync(generationManifestPath) ? fs.readFileSync(generationManifestPath) : null;
@@ -725,7 +743,7 @@ try {
     if (typeof keydown !== "function") throw new Error("Surface locale cycle requires a keydown listener");
     for (let cycle = 0; cycle < surfaceLocaleCycles; cycle++) {
       keydown({ keyCode: 76, shiftKey: true, ctrlKey: true, altKey: false, metaKey: false,
-        repeat: false, timeStamp: 30 + cycle, preventDefault() {} });
+        repeat: false, timeStamp: eventTime(30 + cycle), preventDefault() {} });
       await Promise.resolve();
       await Promise.resolve();
       while (pendingAnimationFrames.length > 0) pendingAnimationFrames.shift()();
@@ -746,7 +764,11 @@ try {
     surfaceTrace.timings_ms.resize_present = monotonicMS() - resizePresentStarted;
     flushSurfaceTrace("resize_frame_flushed");
   }
-  if (surfaceIMEText) {
+  // Each measured commit must reach the application and the presenter before
+  // dispatching the next one. Keep every MET2 sample and the slowest phases.
+  // Ordinary fixture invocations retain their single, last --surface-ime value.
+  for (const text of surfaceRunIndex ? surfaceInputs : surfaceInputs.slice(-1)) {
+    if (!text) continue;
     const target = surfaceCanvases[0];
     if (!target) throw new Error("Surface IME trace requested without a created canvas");
     const start = target.listeners.get("compositionstart");
@@ -755,18 +777,21 @@ try {
     if (typeof start !== "function" || typeof update !== "function" || typeof end !== "function") {
       throw new Error("Surface IME listeners were not registered");
     }
-    start({ data: "", timeStamp: 1 });
-    update({ data: surfaceIMEText, timeStamp: 2 });
-    end({ data: surfaceIMEText, timeStamp: 3 });
+    start({ data: "", timeStamp: eventTime(1) });
+    update({ data: text, timeStamp: eventTime(2) });
+    end({ data: text, timeStamp: eventTime(3) });
     flushSurfaceTrace("interaction_queued");
     const interactionStarted = monotonicMS();
     await Promise.resolve();
     await Promise.resolve();
-    surfaceTrace.timings_ms.interaction_step = monotonicMS() - interactionStarted;
+    const timings = surfaceTrace.timings_ms;
+    timings.interaction_step = Math.max(timings.interaction_step || 0,
+      monotonicMS() - interactionStarted);
     flushSurfaceTrace("application_step_returned");
     const interactionPresentStarted = monotonicMS();
     while (pendingAnimationFrames.length > 0) pendingAnimationFrames.shift()();
-    surfaceTrace.timings_ms.interaction_present = monotonicMS() - interactionPresentStarted;
+    timings.interaction_present = Math.max(timings.interaction_present || 0,
+      monotonicMS() - interactionPresentStarted);
     flushSurfaceTrace("interaction_frame_flushed");
   }
   if (surfaceReloadPath) {
@@ -797,9 +822,9 @@ try {
     let candidateSupportURL = null;
     if (fs.existsSync(candidateSupportPath)) {
       const candidateSupport = fs.readFileSync(candidateSupportPath);
-      candidateSupportURL = `data:application/wasm;base64,${candidateSupport.toString("base64")}`;
+      candidateSupportURL = moduleURL(candidateSupport);
     }
-    const candidateURL = `data:application/wasm;base64,${candidateBytes.toString("base64")}`;
+    const candidateURL = moduleURL(candidateBytes);
     const reloadStarted = monotonicMS();
     const frameBoundaryStart = surfaceTrace.frame_boundaries.length;
     const result = await devSession.reload(candidateURL, candidateManifest, { textRuntimeURL: candidateSupportURL });
@@ -839,7 +864,7 @@ try {
       };
       const schemaMismatch = { ...candidateManifest, surface_state_schema_sha256: "0".repeat(64) };
       await verifyRejected("schema", candidateURL, schemaMismatch);
-      const corruptCandidateURL = `data:application/wasm;base64,${Buffer.from([0, 97, 115, 109, 1]).toString("base64")}`;
+      const corruptCandidateURL = moduleURL(Buffer.from([0, 97, 115, 109, 1]));
       await verifyRejected("instantiate", corruptCandidateURL, candidateManifest);
       flushSurfaceTrace("reload_rejections_verified");
     }
@@ -857,7 +882,7 @@ try {
       altKey: false,
       metaKey: Boolean(modifiers.metaKey),
       repeat: false,
-      timeStamp: 10 + surfaceTrace.application_steps.length,
+      timeStamp: eventTime(10 + surfaceTrace.application_steps.length),
       preventDefault() {},
     });
     sendKey(36);
@@ -891,7 +916,7 @@ try {
       altKey: false,
       metaKey: false,
       repeat: false,
-      timeStamp: 50 + surfaceTrace.application_steps.length,
+      timeStamp: eventTime(50 + surfaceTrace.application_steps.length),
       preventDefault() {},
     });
     const finishClipboardStep = async stage => {
@@ -922,7 +947,7 @@ try {
     const inspectorButton = findAccessibilityElement(defaultSurfaceRoot, "12:1");
     const click = inspectorButton && inspectorButton.listeners.get("click");
     if (typeof click !== "function") throw new Error("Surface Inspector accessibility action was not registered");
-    click({ timeStamp: 90, preventDefault() {} });
+    click({ timeStamp: eventTime(90), preventDefault() {} });
     flushSurfaceTrace("inspector_queued");
     await Promise.resolve();
     await Promise.resolve();
@@ -945,8 +970,8 @@ try {
     } else {
     const pagehide = lifecycleListeners.get("pagehide");
     if (typeof pagehide !== "function") throw new Error("Surface pagehide listener was not registered");
-    pagehide({ timeStamp: 100 });
-    pagehide({ timeStamp: 101 });
+    pagehide({ timeStamp: eventTime(100) });
+    pagehide({ timeStamp: eventTime(101) });
     flushSurfaceTrace("close_queued");
     const closeStarted = monotonicMS();
     await Promise.resolve();

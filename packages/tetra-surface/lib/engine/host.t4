@@ -19,6 +19,13 @@ pub struct Host:
     frametime_ms: f64
     rss_kib: Int
     heap_bytes: u64
+    reduced_motion: Bool
+    accepts_semantics: Bool
+    clipboard_tickets: Bool
+    batch_images: Bool
+    caption_cache: Bool
+    prefers_batch: Bool
+    software: Bool
 
 pub struct View:
     // Layout and input use logical units. Render targets use physical pixels.
@@ -66,9 +73,16 @@ pub const TEXT: Int = 8
 pub const PREEDIT: Int = 9
 pub const DELETE_TEXT: Int = 10
 pub const CLIPBOARD: Int = 11
+pub const TRANSFER_FAILED: Int = 13
 pub const OVERFLOW: Int = 14
+pub const CANCEL: Int = 15
+pub const ACCESS: Int = 16
+pub const COPIED: Int = 17
 pub const SHIFT: Int = 1
 pub const CONTROL: Int = 2
+pub const ALT: Int = 4
+pub const META: Int = 8
+pub const TOUCH: Int = 16
 pub const BACKSPACE: Int = 8
 pub const TAB: Int = 9
 pub const ENTER: Int = 13
@@ -80,6 +94,16 @@ pub const UP: Int = 258
 pub const RIGHT: Int = 259
 pub const DOWN: Int = 260
 pub const END: Int = 261
+pub const PAGE_UP: Int = 262
+pub const PAGE_DOWN: Int = 263
+pub const MENU: Int = 264
+pub const CURSOR_DEFAULT: Int = 0
+pub const CURSOR_TEXT: Int = 1
+pub const CURSOR_HAND: Int = 2
+pub const CURSOR_CROSSHAIR: Int = 3
+pub const CURSOR_MOVE: Int = 4
+pub const CURSOR_EW: Int = 5
+pub const CURSOR_NS: Int = 6
 pub const VERTEX: Int = 0
 pub const FRAGMENT: Int = 1
 pub const COMPUTE: Int = 2
@@ -90,7 +114,7 @@ pub const GLYPH_WORDS: Int = 16
 const EVENT_HEADER: Int = 32
 const MAX_EVENT_BYTES: Int = 4 * 1024 * 1024
 const INFO: Int = 36
-const INFO_BYTES: Int = 80
+const INFO_BYTES: Int = 84
 const PAYLOAD: Int = INFO + INFO_BYTES
 const PAYLOAD_BYTES: Int = 4128
 pub const WORK_BYTES: Int = PAYLOAD + PAYLOAD_BYTES
@@ -174,6 +198,13 @@ uses mem:
             frametime_ms: 0.0,
             rss_kib: -1,
             heap_bytes: 0u64,
+            reduced_motion: false,
+            accepts_semantics: false,
+            clipboard_tickets: false,
+            batch_images: false,
+            caption_cache: false,
+            prefers_batch: false,
+            software: false,
         )
 
 pub func open(
@@ -218,17 +249,30 @@ uses io, link, mem, surface:
 pub func view(host: inout Host) -> View
 uses io, link, mem, surface:
     command(host, 3, host.handle)
-    // Base-only providers write 16 words. Clear the extension marker on reused storage.
+    // Base-only providers write 16 words. Clear extension flags on reused storage.
     arg(host, INFO / 4 + 19, 0)
+    arg(host, INFO / 4 + 20, 0)
     var result = INVALID
     unsafe:
         result = exchange(host, 2, 0usize as *const u8, 0, address(host, INFO), INFO_BYTES)
     if result != OK:
         return View(
-            width: 0, height: 0, pixel_width: 0, pixel_height: 0,
-            scale: 1.0, now_ns: 0u64, closed: true,
+            width: 0,
+            height: 0,
+            pixel_width: 0,
+            pixel_height: 0,
+            scale: 1.0,
+            now_ns: 0u64,
+            closed: true,
         )
     host.backend_id = load(host, INFO, 0)
+    host.reduced_motion = load(host, INFO, 20) & 1 != 0
+    host.accepts_semantics = load(host, INFO, 20) & 2 != 0
+    host.clipboard_tickets = load(host, INFO, 20) & 4 != 0
+    host.batch_images = load(host, INFO, 20) & 8 != 0
+    host.caption_cache = load(host, INFO, 20) & 16 != 0
+    host.prefers_batch = load(host, INFO, 20) & 32 != 0
+    host.software = load(host, INFO, 20) & 64 != 0
     // The base packet uses units of 1/120. The extended packet carries 16.16 scale.
     var scale = load(host, INFO, 5) as f64 / 120.0
     let fractional = load(host, INFO, 19)
@@ -245,6 +289,28 @@ uses io, link, mem, surface:
         now_ns: wide(host, INFO, 7),
         closed: load(host, INFO, 13) != 0,
     )
+
+pub func prefers_reduced_motion(host: borrow Host) -> Bool:
+    return host.reduced_motion
+
+pub func accepts_semantics(host: borrow Host) -> Bool:
+    return host.accepts_semantics
+
+pub func supports_batch_images(host: borrow Host) -> Bool:
+    return host.batch_images
+
+// The provider can start with a batch and create a graph only for scene effects.
+pub func prefers_batch(host: borrow Host) -> Bool:
+    return host.prefers_batch
+
+pub func describe(host: inout Host, focus: Int, data: *const u8, size: Int) -> Int
+uses io, link, mem, surface:
+    if !host.accepts_semantics:
+        return UNAVAILABLE
+    command(host, 10, host.handle)
+    arg(host, 2, focus)
+    unsafe:
+        return exchange(host, 3, data, size, 0usize as *mut u8, 0)
 
 @cfg(target_os = "linux", target_arch = "x64")
 pub func poll(host: inout Host, timeout_ms: Int) -> Int
@@ -265,7 +331,7 @@ uses mem:
         frametime_ms: host.frametime_ms,
         rss_kib: host.rss_kib,
         heap_bytes: host.heap_bytes,
-        backend_name: platform_backend_name(host.backend_id),
+        backend_name: platform_backend_name(host.backend_id, host.software),
     )
 
 // A renderer must release its resources when the window changes backend.
@@ -273,8 +339,16 @@ pub func backend_token(host: borrow Host) -> Int:
     return host.backend_id
 
 // Call only after a successful presentation. Use frame intervals, not CPU draw time.
-pub func presented(host: inout Host, now_ns: u64) -> void
+pub func presented(host: inout Host, now_ns: u64, idle: Bool = false) -> void
 uses io, mem:
+    // A deliberate pause between frames is not rendering time.
+    if idle:
+        host.last_frame = 0u64
+        host.frames = 0
+        host.fps = 0.0
+        host.frametime_ms = 0.0
+        host.rss_kib = backend.resident_kib(address(host, INFO), INFO_BYTES)
+        return
     if now_ns == 0u64 || now_ns <= host.last_frame:
         return
     if host.last_frame == 0u64:
@@ -316,11 +390,13 @@ uses io, link, surface:
     return browser.dispatch(request, words, input, count, output, capacity)
 
 @cfg(target_os = "linux", target_arch = "x64")
-func platform_backend_name(id: Int) -> text.Text:
+func platform_backend_name(id: Int, software: Bool) -> text.Text:
+    if software:
+        return text.view("2D / Wayland")
     return backend.backend_name(id)
 
 @cfg(target_os = "web")
-func platform_backend_name(id: Int) -> text.Text:
+func platform_backend_name(id: Int, software: Bool) -> text.Text:
     return text.view(browser.backend_name(id))
 
 @cfg(target_os = "linux", target_arch = "x64")

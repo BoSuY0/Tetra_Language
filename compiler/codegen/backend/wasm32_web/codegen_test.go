@@ -265,8 +265,10 @@ func TestLoaderRunTetraCreatesDefaultBrowserSurfaceHostV2(t *testing.T) {
 		"removeCanvasOnDestroy: true",
 		"documentRef.createElement(\"canvas\")",
 		"canvas.setAttribute(\"data-tetra-surface-window\"",
-		"canvas.style.width = options && options.fitSurfaceRoot === false ? spec.width26_6 / 64 + \"px\" : \"100%\"",
-		"canvas.style.height = options && options.fitSurfaceRoot === false ? spec.height26_6 / 64 + \"px\" : \"100%\"",
+		"canvas.style.width = options && options.fitSurfaceRoot === false\n" +
+			"          ? spec.width26_6 / 64 + \"px\" : \"100%\"",
+		"canvas.style.height = options && options.fitSurfaceRoot === false\n" +
+			"          ? spec.height26_6 / 64 + \"px\" : \"100%\"",
 		"root.appendChild(canvas)",
 		"export async function runTetra(moduleURL = TETRA_WASM_URL, options = null)",
 		"createDefaultSurfaceHostV2Options(options)",

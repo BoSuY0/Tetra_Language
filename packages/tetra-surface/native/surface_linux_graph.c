@@ -1,3 +1,4 @@
+#include "surface_linux_vulkan.h"
 #include "surface_linux_graph.h"
 
 #include <limits.h>
@@ -51,8 +52,20 @@ typedef struct {
     bool linear;
 } Binding;
 
+typedef struct Chunk {
+    SurfaceBuffer buffer;
+    struct Chunk *next;
+    VkDeviceSize used;
+    unsigned quiet;
+} Chunk;
+
 typedef struct {
-    VkDeviceSize vertices, uniform[MAX_BINDINGS];
+    VkBuffer buffer;
+    VkDeviceSize offset;
+} Slice;
+
+typedef struct {
+    Slice vertices, uniform[MAX_BINDINGS];
     uint8_t push[MAX_PUSH];
     uint64_t epoch;
     uint32_t vertex_count;
@@ -83,12 +96,13 @@ struct SurfaceGraph {
     Resource *resources;
     Image *images;
     Pass *passes;
-    SurfaceBuffer scratch[SURFACE_FLIGHTS], readback;
+    Chunk *scratch[SURFACE_FLIGHTS];
+    SurfaceBuffer readback;
     VkDescriptorPool descriptors;
     unsigned pass_count, resource_count, image_count;
     int present;
     VkFilter blit_filter;
-    VkDeviceSize used;
+    VkDeviceSize used, limit;
     uint64_t epoch, submitted, committed_epoch;
     bool sealed, broken;
 };
@@ -176,6 +190,13 @@ static void destroy_pass(VkDevice d, Pass *pass) {
     }
 }
 
+static void free_chunk(SurfaceLinux *h, Chunk **link) {
+    Chunk *chunk = *link;
+    *link = chunk->next;
+    surface_buffer_destroy(h, &chunk->buffer);
+    free(chunk);
+}
+
 void surface_graph_destroy(SurfaceGraph *g) {
     if (!g) return;
     SurfaceLinux *h = g->host;
@@ -198,7 +219,8 @@ void surface_graph_destroy(SurfaceGraph *g) {
         if (im->image) vkDestroyImage(h->device, im->image, NULL);
         if (im->memory) vkFreeMemory(h->device, im->memory, NULL);
     }
-    for (unsigned i = 0; i < SURFACE_FLIGHTS; i++) surface_buffer_destroy(h, &g->scratch[i]);
+    for (unsigned i = 0; i < SURFACE_FLIGHTS; i++)
+        while (g->scratch[i]) free_chunk(h, &g->scratch[i]);
     surface_buffer_destroy(h, &g->readback);
     free(g->passes);
     free(g->images);
@@ -332,6 +354,7 @@ int surface_graph_create(SurfaceLinux *h, const int32_t *p, size_t n, size_t scr
         n != 6u + (size_t)p[2] * 6u + (size_t)p[4] * 4u || !scratch ||
         scratch > 128u * 1024u * 1024u)
         return SURFACE_INVALID;
+    if (!surface_require_device(h)) return SURFACE_UNAVAILABLE;
     SurfaceGraph *g = calloc(1, sizeof(*g));
     if (!g) return SURFACE_LIMIT;
     g->host = h;
@@ -375,13 +398,7 @@ int surface_graph_create(SurfaceLinux *h, const int32_t *p, size_t n, size_t scr
     for (unsigned i = 0; i < g->image_count; i++) {
         if (!create_image(h, &g->images[i], usage[i])) goto fail;
     }
-    status = SURFACE_LIMIT;
-    for (unsigned i = 0; i < SURFACE_FLIGHTS; i++) {
-        const VkBufferUsageFlags uses = VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                                        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
-                                        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-        if (!surface_buffer_create(h, scratch, uses, &g->scratch[i])) goto fail;
-    }
+    g->limit = scratch;
     free(owner);
     free(usage);
     g->next = h->graphs;
@@ -431,8 +448,8 @@ int surface_graph_shader(SurfaceGraph *g, int id, int stage, const void *code, s
 int surface_graph_pass(SurfaceGraph *g, int id, int flags, int x, int y, int z, int push) {
     Pass *p = pass_at(g, id);
     unsigned topologies = (unsigned)flags & (SURFACE_LINES | SURFACE_POINTS | SURFACE_STRIP);
-    if (!p || g->sealed || g->broken || (flags & ~127) || (topologies & (topologies - 1)) || x < 1 ||
-        y < 1 || z < 0 || push < 0 || push % 4 || push > MAX_PUSH ||
+    if (!p || g->sealed || g->broken || (flags & ~127) || (topologies & (topologies - 1)) ||
+        x < 1 || y < 1 || z < 0 || push < 0 || push % 4 || push > MAX_PUSH ||
         (unsigned)push > g->host->properties.limits.maxPushConstantsSize)
         return SURFACE_INVALID;
     p->flags = flags;
@@ -797,6 +814,19 @@ int surface_graph_begin(SurfaceGraph *g) {
     h->recording = g;
     g->epoch++;
     g->used = 0;
+    // Only this flight's fence has completed. Retire cold buffers without
+    // stopping other flights or freeing storage a recorded command references.
+    Chunk **link = &g->scratch[h->frame];
+    while (*link) {
+        Chunk *c = *link;
+        c->quiet = c->used * 4 < c->buffer.size ? c->quiet + 1 : 0;
+        if (c->quiet >= 8 && (!c->used || c->buffer.size > 65536)) {
+            free_chunk(h, link);
+        } else {
+            c->used = 0;
+            link = &c->next;
+        }
+    }
     return SURFACE_OK;
 }
 
@@ -804,13 +834,44 @@ void surface_graph_cancel(SurfaceGraph *g) {
     if (g->host->recording == g) g->host->recording = NULL;
 }
 
-static bool reserve(SurfaceGraph *g, size_t bytes, VkDeviceSize alignment, VkDeviceSize *offset) {
-    SurfaceBuffer *b = &g->scratch[g->host->frame];
+static uint8_t *reserve(SurfaceGraph *g, size_t bytes, VkDeviceSize alignment, Slice *slice) {
+    // Charge the original single-buffer layout, including alignment, against
+    // the graph's declared limit even when a transfer needs a separate buffer.
     VkDeviceSize start = (g->used + alignment - 1) & ~(alignment - 1);
-    if (start > b->size || bytes > b->size - start) return false;
-    *offset = start;
+    if (start > g->limit || bytes > g->limit - start) return NULL;
+    Chunk **link = &g->scratch[g->host->frame];
+    VkDeviceSize size = 65536, offset = 0;
+    while (*link) {
+        Chunk *c = *link;
+        offset = (c->used + alignment - 1) & ~(alignment - 1);
+        if (offset <= c->buffer.size && bytes <= c->buffer.size - offset) break;
+        if (!c->used) {
+            free_chunk(g->host, link);
+            continue;
+        }
+        if (c->buffer.size < 524288) size = c->buffer.size * 2;
+        link = &c->next;
+    }
+    if (!*link) {
+        if (size > g->limit - start) size = g->limit - start;
+        if (size < bytes) size = bytes;
+        VkBufferUsageFlags uses = VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                                  VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+                                  VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        Chunk *c = calloc(1, sizeof(*c));
+        if (!c) return NULL;
+        if (!surface_buffer_create(g->host, size, uses, &c->buffer)) {
+            free(c);
+            return NULL;
+        }
+        *link = c;
+        offset = 0;
+    }
+    Chunk *c = *link;
+    c->used = offset + bytes;
+    *slice = (Slice){c->buffer.buffer, offset};
     g->used = start + bytes;
-    return true;
+    return (uint8_t *)c->buffer.data + offset;
 }
 
 static void image_barrier(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect_mask,
@@ -878,10 +939,11 @@ int surface_graph_clear_atlas(SurfaceGraph *g, int id) {
     return SURFACE_OK;
 }
 
-int surface_graph_upload(SurfaceGraph *g, int id, int x, int y, int w, int h, int format,
-                         size_t stride, const uint8_t *source, size_t bytes) {
+static int upload_region(SurfaceGraph *g, int id, int x, int y, int w, int h, int format,
+                         size_t stride, const uint8_t *source, size_t bytes,
+                         const SurfaceGlyphMap *glyphs) {
     if (g->host->recording != g || id < 0 || (unsigned)id >= g->resource_count || x < 0 || y < 0 ||
-        w < 1 || h < 1 || !source || !rgba_format(format))
+        w < 1 || h < 1 || (!source && !glyphs) || (!rgba_format(format) && format != SURFACE_R8))
         return SURFACE_INVALID;
     Resource *r = &g->resources[id];
     if (!r->imported) return SURFACE_INVALID;
@@ -891,18 +953,36 @@ int surface_graph_upload(SurfaceGraph *g, int id, int x, int y, int w, int h, in
         !rgba_format(desc.format) || desc.samples != 1)
         return SURFACE_INVALID;
     size_t row = (size_t)w * 4;
-    if (stride < row || bytes < row || (size_t)(h - 1) > (bytes - row) / stride)
+    if (format == SURFACE_R8 && !r->atlas) return SURFACE_INVALID;
+    size_t input_row = format == SURFACE_R8 ? (size_t)w : row;
+    if (glyphs) {
+        if (!r->atlas || glyphs->width != desc.width || glyphs->height != desc.height)
+            return SURFACE_INVALID;
+    } else if (stride < input_row || bytes < input_row ||
+               (size_t)(h - 1) > (bytes - input_row) / stride)
         return SURFACE_INVALID;
     if (!state(g, im).ready && (x || y || w != desc.width || h != desc.height))
         return SURFACE_INVALID;
-    VkDeviceSize offset;
-    if (!reserve(g, row * (size_t)h, 4, &offset)) return SURFACE_LIMIT;
-    SurfaceBuffer *b = &g->scratch[g->host->frame];
-    uint8_t *dst = (uint8_t *)b->data + offset;
+    Slice upload;
+    uint8_t *dst = reserve(g, row * (size_t)h, 4, &upload);
+    if (!dst) return SURFACE_LIMIT;
     const bool swap = bgra(format) != bgra(desc.format);
     for (int i = 0; i < h; i++, dst += row) {
+        if (glyphs) {
+            uint32_t *rgba = (uint32_t *)dst;
+            for (int col = 0; col < w; col++) {
+                uint32_t c = glyph_rgba(glyphs, x + col, y + i);
+                if (swap)
+                    c = (c & 0xff00ff00u) | ((c & 255u) << 16) | ((c >> 16) & 255u);
+                rgba[col] = c;
+            }
+            continue;
+        }
         const uint8_t *src = source + (size_t)i * stride;
-        if (!swap)
+        if (format == SURFACE_R8) {
+            uint32_t *rgba = (uint32_t *)dst;
+            for (int col = 0; col < w; col++) rgba[col] = src[col] * 0x01010101u;
+        } else if (!swap)
             memcpy(dst, src, row);
         else
             for (size_t col = 0; col < row; col += 4) {
@@ -915,23 +995,33 @@ int surface_graph_upload(SurfaceGraph *g, int id, int x, int y, int w, int h, in
     transition(g, im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
                VK_ACCESS_2_TRANSFER_WRITE_BIT, true);
     VkBufferImageCopy copy = {
-        .bufferOffset = offset,
+        .bufferOffset = upload.offset,
         .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
         .imageOffset = {x, y, 0},
         .imageExtent = {(uint32_t)w, (uint32_t)h, 1},
     };
-    vkCmdCopyBufferToImage(flight(g)->command, b->buffer, im->image,
+    vkCmdCopyBufferToImage(flight(g)->command, upload.buffer, im->image,
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
     return SURFACE_OK;
+}
+
+int surface_graph_upload(SurfaceGraph *g, int id, int x, int y, int w, int h, int format,
+                         size_t stride, const uint8_t *source, size_t bytes) {
+    return upload_region(g, id, x, y, w, h, format, stride, source, bytes, NULL);
+}
+
+int surface_graph_upload_glyphs(SurfaceGraph *g, int id, int x, int y, int w, int h,
+                                const SurfaceGlyphMap *glyphs) {
+    return upload_region(g, id, x, y, w, h, SURFACE_RGBA8, 0, NULL, 0, glyphs);
 }
 
 static PassData *pass_data(SurfaceGraph *g, Pass *p) {
     PassData *d = &p->data;
     if (d->epoch != g->epoch) {
         d->epoch = g->epoch;
-        d->vertices = VK_WHOLE_SIZE;
+        d->vertices = (Slice){.offset = VK_WHOLE_SIZE};
         d->vertex_count = (uint32_t)p->x;
-        memset(d->uniform, 0xff, sizeof(d->uniform));
+        memset(d->uniform, 0, sizeof(d->uniform));
         d->pushed = false;
     }
     return d;
@@ -951,10 +1041,9 @@ int surface_graph_data(SurfaceGraph *g, int id, int binding, const void *bytes, 
     if (!b || b->type != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER || size != b->size)
         return SURFACE_INVALID;
     VkDeviceSize alignment = g->host->properties.limits.minUniformBufferOffsetAlignment;
-    VkDeviceSize offset;
-    if (!reserve(g, size, alignment, &offset)) return SURFACE_LIMIT;
-    memcpy((uint8_t *)g->scratch[g->host->frame].data + offset, bytes, size);
-    d->uniform[b - p->bindings] = offset;
+    uint8_t *dst = reserve(g, size, alignment, &d->uniform[b - p->bindings]);
+    if (!dst) return SURFACE_LIMIT;
+    memcpy(dst, bytes, size);
     return SURFACE_OK;
 }
 
@@ -965,13 +1054,14 @@ int surface_graph_vertices(SurfaceGraph *g, int id, const void *bytes, size_t si
     uint64_t bound = (uint64_t)stride * (uint64_t)p->x;
     bool dynamic = p->flags & SURFACE_DYNAMIC_VERTICES;
     if (dynamic ? (size > bound || size % stride) : size < bound) return SURFACE_INVALID;
-    VkDeviceSize offset = 0;
+    Slice vertices = {0};
     if (size) {
-        if (!reserve(g, size, 4, &offset)) return SURFACE_LIMIT;
-        memcpy((uint8_t *)g->scratch[g->host->frame].data + offset, bytes, size);
+        uint8_t *dst = reserve(g, size, 4, &vertices);
+        if (!dst) return SURFACE_LIMIT;
+        memcpy(dst, bytes, size);
     }
     PassData *d = pass_data(g, p);
-    d->vertices = offset;
+    d->vertices = vertices;
     if (dynamic) d->vertex_count = (uint32_t)(size / stride);
     return SURFACE_OK;
 }
@@ -985,8 +1075,8 @@ static void bind_uniforms(SurfaceGraph *g, Pass *p, PassData *d) {
         Binding *b = &p->bindings[i];
         if (b->type != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) continue;
         buffers[n] = (VkDescriptorBufferInfo){
-            .buffer = g->scratch[frame].buffer,
-            .offset = d->uniform[i],
+            .buffer = d->uniform[i].buffer,
+            .offset = d->uniform[i].offset,
             .range = b->size,
         };
         writes[n] = (VkWriteDescriptorSet){
@@ -1048,14 +1138,12 @@ static void draw(SurfaceGraph *g, Pass *p, PassData *data) {
         .pDepthAttachment = p->depth ? &depth : NULL,
     };
     VkCommandBuffer cmd = flight(g)->command;
-    if (p->stride) {
-        const VkBuffer *buffer = &g->scratch[g->host->frame].buffer;
-        vkCmdBindVertexBuffers(cmd, 0, 1, buffer, &data->vertices);
-    }
+    if (p->stride && data->vertex_count)
+        vkCmdBindVertexBuffers(cmd, 0, 1, &data->vertices.buffer, &data->vertices.offset);
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &extent);
     vkCmdBeginRendering(cmd, &render);
-    vkCmdDraw(cmd, data->vertex_count, (uint32_t)p->y, 0, 0);
+    if (data->vertex_count) vkCmdDraw(cmd, data->vertex_count, (uint32_t)p->y, 0, 0);
     vkCmdEndRendering(cmd);
 }
 
@@ -1067,11 +1155,10 @@ static bool ready(SurfaceGraph *g) {
     for (unsigned i = 0; i < g->pass_count; i++) {
         Pass *p = &g->passes[i];
         PassData *d = pass_data(g, p);
-        if ((p->push_size && !d->pushed) || (p->stride && d->vertices == VK_WHOLE_SIZE))
+        if ((p->push_size && !d->pushed) || (p->stride && d->vertices.offset == VK_WHOLE_SIZE))
             return false;
         for (unsigned j = 0; j < p->binding_count; j++) {
-            if (p->bindings[j].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER &&
-                d->uniform[j] == VK_WHOLE_SIZE)
+            if (p->bindings[j].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER && !d->uniform[j].buffer)
                 return false;
         }
     }
@@ -1178,9 +1265,11 @@ int surface_graph_submit(SurfaceGraph *g) {
     bool present = h->surface != VK_NULL_HANDLE;
     uint32_t index = 0;
     int status = SURFACE_OK;
-    if (g->used && !surface_buffer_sync(h, &g->scratch[h->frame], false)) {
-        status = SURFACE_DEVICE_ERROR;
-        goto finish;
+    for (Chunk *c = g->scratch[h->frame]; c; c = c->next) {
+        if (c->used && !surface_buffer_sync(h, &c->buffer, false)) {
+            status = SURFACE_DEVICE_ERROR;
+            goto finish;
+        }
     }
     if (present) {
         status = surface_swapchain_acquire(h, flight(g), &index);

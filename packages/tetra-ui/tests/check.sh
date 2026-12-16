@@ -35,9 +35,14 @@ capsule TetraUIIntegration:
     target "linux-x64"
     permission "io"
     permission "link"
+    allow:
+        ffi.allow("tetra://packages/tetra-surface")
+        ffi.allow("tetra://packages/tetra-ui")
     dependency "tetra://packages/tetra-ui" "0.1.0" "../../../packages/tetra-ui"
 CAPSULE
-ln -s "$root/examples/apps/tetragram_core_demo.t4" "$project/examples/apps/"
+# The external demo is the consumer's entry, outside both dependency roots.
+# Stage its bytes inside the consumer. Keep the package test links below.
+cp "$root/examples/apps/tetragram_core_demo.t4" "$project/examples/apps/"
 
 check() {
     local name="$1" status

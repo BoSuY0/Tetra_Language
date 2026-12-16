@@ -2,6 +2,7 @@ module main
 
 func choose_tab(s: inout Studio, canvas: inout ui.Canvas, tab: Int) -> void
 uses mem:
+    canvas.focus = TAB + tab
     if tab != s.tab:
         s.tab = tab
         s.area.y = 0.0
@@ -9,12 +10,15 @@ uses mem:
         s.blocks.menu = false
         s.blocks.modal = false
         s.pointer.drag = 0
-        s.paste_target = 0
-        canvas.focus = TAB + tab
+        s.edit.target = 0
         motion.retarget(s.indicator, tab as f64)
 
 func show_menu(s: inout Studio, canvas: inout ui.Canvas, x: f64, y: f64) -> void
 uses mem:
+    if !s.blocks.menu:
+        s.blocks.menu_origin = MENU
+        if canvas.focus == LIST || ui.hit(canvas, x, y) == LIST:
+            s.blocks.menu_origin = LIST
     s.blocks.menu = true
     s.blocks.menu_x = real.clamp_f64(x, 0.0, geom.max(0.0, s.area.window_width - 204.0))
     let top = body_top(s.area)
@@ -33,16 +37,21 @@ uses mem:
         return
     if s.blocks.menu:
         s.blocks.menu = false
+        canvas.focus = s.blocks.menu_origin
         if id >= MENU_START && id <= MENU_CLOSE:
-            canvas.focus = MENU
             if id != MENU_CLOSE:
                 var where = 0.0
                 s.blocks.notice = 2
+                s.blocks.selected = 0
                 if id == MENU_END:
                     where = scroll_max(s.blocks)
                     s.blocks.notice = 3
+                    s.blocks.selected = s.blocks.content.count - 1
                 s.blocks.scroll = motion.scroll(where)
                 s.blocks.toast = 2.7
+                if canvas.show_focus || stacked_list(s.blocks):
+                    canvas.focus = LIST
+                    s.focus_pending = true
             return
         if id == 0:
             return
@@ -52,6 +61,7 @@ uses mem:
         s.theme = id - THEME
     else if id == REDUCED:
         s.reduced = !s.reduced
+        s.motion_override = true
         if s.reduced:
             s.blocks.scroll.velocity = 0.0
     else if s.tab == 0:
@@ -62,6 +72,7 @@ uses mem:
         lab_action(s.lab, id)
     else if s.tab == 3 && id == GLASS_RESET:
         s.optics = optics()
+        fit_lenses(s.optics, work_area(START_WIDTH, START_HEIGHT), s.area)
 
 func control_action(s: inout Studio, canvas: inout ui.Canvas, id: Int) -> void
 uses mem:
@@ -71,6 +82,8 @@ uses mem:
         canvas.focus = SELECT
         return
     if id != SELECT:
+        if s.controls.select_open && id == 0:
+            canvas.focus = SELECT
         s.controls.select_open = false
     if id >= PRIMARY && id <= FAB:
         s.controls.last = id
@@ -84,6 +97,12 @@ uses mem:
         s.controls.radio = id - RADIO
     else if id == SELECT:
         s.controls.select_open = !s.controls.select_open
+        if s.controls.select_open:
+            canvas.focus = OPTION + s.controls.profile
+    else if id == UNDO || id == REDO:
+        s.edit.command = id
+        canvas.focus = s.edit.field
+        s.focus_pending = true
 
 func layout_action(s: inout Studio, canvas: inout ui.Canvas, id: Int, y: f64) -> void
 uses mem:
@@ -100,11 +119,12 @@ uses mem:
         s.blocks.notice = 0
     else if id == DISMISS:
         s.blocks.toast = 0.0
+        canvas.focus = TOAST
     else if id == MENU:
         let box = ui.bounds(canvas, id)
         show_menu(s, canvas, box.x, box.y - 118.0)
     else if id == LIST:
-        let dy = y - body_y(s.area) - LIST_TOP as f64 + s.blocks.scroll.offset
+        let dy = y - body_y(s.area) - viewport(s.blocks).y + s.blocks.scroll.offset
         let index = (dy / s.blocks.content.height as f64) as Int
         if index >= 0 && index < s.blocks.content.count:
             s.blocks.selected = index
@@ -207,15 +227,20 @@ uses mem:
             if elapsed < 0.15:
                 let speed = real.clamp_f64((y_before - y) / elapsed, -6800.0, 6800.0)
                 s.blocks.scroll.velocity = speed
+    else if id == PAGE_TRACK:
+        let track = page_rail(s.area)
+        s.area.y = ui.scroll_drag(track, page_thumb(s), y, s.pointer.dy, page_limit(s))
     else if id == SCROLLBAR:
         let box = rail(s.blocks)
-        let fraction = real.clamp_f64((local_y - box.y) / box.height, 0.0, 1.0)
-        s.blocks.scroll = motion.scroll(scroll_max(s.blocks) * fraction)
+        let max = scroll_max(s.blocks)
+        let scroll = ui.scroll_drag(box, list_thumb(s.blocks), local_y, s.pointer.dy, max)
+        s.blocks.scroll = motion.scroll(scroll)
     else if id == SPRING:
-        let b = ui.inset(spring_box(), 12.0)
+        let b = ui.inset(spring_box(s.area), 12.0)
         let xx = local_x - aside_x(s.area, 550.0)
-        let yy = local_y - aside_y(s.area)
-        motion.retarget(s.lab.spring_x, real.clamp_f64(xx, b.x, b.x + b.width))
+        let yy = local_y - aside_y(s.area, 2)
+        let fraction = real.clamp_f64((xx - b.x) / b.width, 0.0, 1.0)
+        motion.retarget(s.lab.spring_x, 580.0 + fraction * 287.0)
         motion.retarget(s.lab.spring_y, real.clamp_f64(yy, b.y, b.y + b.height))
     else if id == DROPLET:
         let morph_bounds = morph_stage(s.area)

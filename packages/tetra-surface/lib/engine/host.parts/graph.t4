@@ -145,10 +145,14 @@ pub func shape(
     text: *const u8,
     bytes: Int,
     glyphs: *mut i32,
-    capacity: Int
+    capacity: Int,
+    caption: Bool = false
 ) -> Int
 uses io, link, mem, surface:
-    command(host, 34, atlas)
+    var op = 34
+    if caption && host.caption_cache:
+        op = 40
+    command(host, op, atlas)
     arg(host, 2, font)
     arg(host, 3, 1)
     unsafe:
@@ -167,6 +171,35 @@ uses io, link, mem, surface:
     arg(host, 3, height)
     arg(host, 4, capacity)
     return action(host, 5)
+
+// Place one RGBA8 image behind the next batch, in physical pixels. The host
+// copies the pixels now; a later frame never inherits the image by accident.
+pub func batch_background(
+    host: inout Host,
+    atlas: Int,
+    pixels: borrow []u8,
+    width: Int,
+    height: Int,
+    x: Int,
+    y: Int,
+    w: Int,
+    h: Int
+) -> Int
+uses io, link, mem, surface:
+    if width < 1 || height < 1 || width > 4096 || height > 4096 || w < 1 || h < 1:
+        return INVALID
+    let size = width * height * 4
+    if size > pixels.len:
+        return LIMIT
+    command(host, 39, atlas)
+    arg(host, 2, width)
+    arg(host, 3, height)
+    arg(host, 4, x)
+    arg(host, 5, y)
+    arg(host, 6, w)
+    arg(host, 7, h)
+    unsafe:
+        return exchange(host, 8, pixels.ptr as *const u8, size, 0usize as *mut u8, 0)
 
 pub func present_batch(
     host: inout Host,

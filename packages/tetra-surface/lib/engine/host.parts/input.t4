@@ -59,6 +59,9 @@ uses alloc, io, link, mem, surface:
         event.x = c as f64 / 256.0
         event.y = d as f64 / 256.0
         event.button = backend.button(a)
+        if a == 330:
+            event.button = 1
+            event.modifiers = TOUCH
         event.down = b != 0
     else if kind == SCROLL:
         event.x = backend.scroll(a, c, d)
@@ -68,6 +71,12 @@ uses alloc, io, link, mem, surface:
         event.down = c != 0
         event.modifiers = d
     return event
+
+pub func cursor(host: inout Host, shape: Int) -> Int
+uses io, link, mem, surface:
+    command(host, 6, host.handle)
+    arg(host, 2, shape)
+    return action(host, 3)
 
 // Copy or consume this view before next_event overwrites the payload.
 pub func event_text(host: borrow Host, size: Int) -> text.Text:
@@ -81,14 +90,25 @@ uses io, link, mem, surface:
     unsafe:
         return copy_bytes(host, text.ptr as *const u8, text.len)
 
-pub func copy_bytes(host: inout Host, text: *const u8, bytes: Int) -> Int
+// With a positive ticket, asynchronous providers return RETRY until COPIED or
+// TRANSFER_FAILED. Synchronous providers return OK once the transfer is accepted.
+pub func copy_bytes(host: inout Host, text: *const u8, bytes: Int, ticket: Int = 0) -> Int
 uses io, link, mem, surface:
+    if ticket > 0 && host.clipboard_tickets:
+        command(host, 11, host.handle)
+        arg(host, 2, ticket)
+        unsafe:
+            return exchange(host, 3, text, bytes, 0usize as *mut u8, 0)
     command(host, 7, host.handle)
     unsafe:
         return exchange(host, 2, text, bytes, 0usize as *mut u8, 0)
 
-pub func paste(host: inout Host) -> Int
+pub func paste(host: inout Host, ticket: Int = 0) -> Int
 uses io, link, mem, surface:
+    if ticket > 0 && host.clipboard_tickets:
+        command(host, 12, host.handle)
+        arg(host, 2, ticket)
+        return action(host, 3)
     command(host, 8, host.handle)
     return action(host, 2)
 

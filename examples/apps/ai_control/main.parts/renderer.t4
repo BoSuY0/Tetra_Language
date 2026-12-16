@@ -1,0 +1,114 @@
+module main
+
+func texture(w: Int, h: Int, usage: Int) -> target.TextureDesc:
+    return target.TextureDesc(width: w, height: h, format: target.RGBA8, samples: 1, usage: usage)
+
+// Pass 0 draws the UI into transparent pixels. Pass 1 shades the orb behind it.
+func plan(w: Int, h: Int) -> []i32
+uses alloc, mem:
+    var r = graph.new_resources(3)
+    let atlas = texture(draw.ATLAS_WIDTH, draw.ATLAS_HEIGHT, target.SAMPLE)
+    graph.set_resource(r, ATLAS, atlas, true)
+    graph.set_resource(r, LABELS, texture(w, h, target.COLOR | target.SAMPLE), false)
+    graph.set_resource(r, OUTPUT, texture(w, h, target.COLOR), false)
+    var a = graph.new_accesses(4)
+    let read = graph.READ_SAMPLE
+    let write = graph.WRITE_COLOR
+    graph.set_access(a, 0, graph.Access(pass_id: 0, resource_id: ATLAS, kind: read))
+    graph.set_access(a, 1, graph.Access(pass_id: 0, resource_id: LABELS, kind: write))
+    graph.set_access(a, 2, graph.Access(pass_id: 1, resource_id: LABELS, kind: read))
+    graph.set_access(a, 3, graph.Access(pass_id: 1, resource_id: OUTPUT, kind: write))
+    let schedule = graph.compile(2, r, a, OUTPUT)
+    if schedule.status != graph.OK:
+        return core.make_i32(0)
+    let bindings = core.make_i32(4)
+    return graph.host_packet(schedule, r, a, bindings, OUTPUT)
+
+func configure(win: inout host.Host, id: Int, code: borrow []u8) -> Bool
+uses alloc, io, link, mem, surface:
+    let vert = assets.batch_vertex()
+    let frag = assets.batch_pixel()
+    let full = assets.fullscreen()
+    let name = orb.entry()
+    var attrs = core.make_i32(12)
+    // draw.Batch: position, UV, color, rounded box.
+    attrs[1] = 2
+    attrs[3] = 1
+    attrs[4] = 2
+    attrs[5] = 8
+    attrs[6] = 2
+    attrs[7] = 4
+    attrs[8] = 16
+    attrs[9] = 3
+    attrs[10] = 4
+    attrs[11] = 32
+    let flags = host.BLEND | host.DYNAMIC_VERTICES
+    return code.len >= name.len &&
+        host.install_shader(win, id, 0, host.VERTEX, 12, vert) == host.OK &&
+        host.install_shader(win, id, 0, host.FRAGMENT, 11, frag) == host.OK &&
+        host.linear(win, id, 0, 0) == host.OK &&
+        host.vertex_layout(win, id, 0, draw.STRIDE, attrs) == host.OK &&
+        host.draw_pass(win, id, 0, draw.VERTICES, flags: flags) == host.OK &&
+        host.install_shader(win, id, 1, host.VERTEX, 10, full) == host.OK &&
+        host.install_shader(win, id, 1, host.FRAGMENT, name.len, code) == host.OK &&
+        host.draw_pass(win, id, 1, 3, push_bytes: PUSH) == host.OK &&
+        host.seal(win, id) == host.OK
+
+func font(win: inout host.Host, b: borrow draw.Batch, size: f64) -> Int
+uses io, link, mem, surface:
+    return host.open_default_font(win, b.atlas, geom.max(1.0, size * b.scale + 0.5) as Int)
+
+func setup(
+    win: inout host.Host,
+    b: inout draw.Batch,
+    code: borrow []u8,
+    layout: Layout
+) -> Renderer
+uses alloc, io, link, mem, surface:
+    let packet = plan(b.pixel_width, b.pixel_height)
+    let budget = draw.VERTEX_BYTES + draw.ATLAS_WIDTH * draw.ATLAS_HEIGHT * 4 + 65536
+    var id = host.install_graph(win, packet, budget)
+    let flat = id == host.UNAVAILABLE
+    b.atlas = -1
+    if flat:
+        id = host.new_batch_atlas(win, draw.ATLAS_WIDTH, draw.ATLAS_HEIGHT, 1024)
+        b.atlas = id
+    else if id > 0 && configure(win, id, code):
+        b.atlas = host.new_atlas(win, id, ATLAS, 1024)
+    var result = Renderer(
+        id: id, backend: host.backend_token(win), flat: flat, small: -1, normal: -1, title: -1,
+    )
+    if b.atlas > 0:
+        result.small = font(win, b, 13.0 * layout.unit)
+        result.normal = font(win, b, 16.0 * layout.unit)
+        result.title = font(win, b, geom.min(39.0, layout.radius * 0.22))
+    if result.small < 0 || result.normal < 0 || result.title < 0:
+        host.release(win, id)
+        result.id = -1
+    return result
+
+func put(data: inout []u8, i: Int, value: f64) -> void
+uses mem:
+    unsafe:
+        let ptr = data.ptr as *mut f32
+        __method.write(ptr.offset(i as isize), value as f32)
+
+func present(
+    win: inout host.Host,
+    b: borrow draw.Batch,
+    renderer: Renderer,
+    data: borrow []u8
+) -> Int
+uses io, link, mem, surface:
+    if renderer.flat:
+        return draw.present_2d(b, win, 0x040d19ffu32)
+    let id = renderer.id
+    let start = host.begin_frame(win, id)
+    if start != host.OK:
+        return start
+    if draw.write_active(b, win, id, 0) != host.OK ||
+       host.flush_atlas(win, b.atlas) != host.OK ||
+       host.push(win, id, 1, data, PUSH) != host.OK:
+        host.cancel(win, id)
+        return host.DEVICE_ERROR
+    return host.submit(win, id)

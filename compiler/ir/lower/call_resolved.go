@@ -61,20 +61,38 @@ func (l *lowerer) lowerResolvedCall(
 	if err != nil {
 		return 0, err
 	}
-	spillArguments := physicalCallABI != nil &&
-		(physicalCallABI.contract.RequiresMemDomain ||
-			physicalCallABI.contract.RequiresPrivacyContext)
+	// copy_into consumes the views directly in an inline loop. There is no
+	// physical call to rearrange. Branching and staged arguments still spill.
+	inlineCopy := copyIntoBuiltin(e.Name)
+	needsBinding := physicalCallABI != nil && (physicalCallABI.contract.RequiresMemDomain ||
+		physicalCallABI.contract.RequiresPrivacyContext)
+	spillArguments := false
 	for _, arg := range e.Args {
 		if expressionMayBranch(arg) || l.isStagedConsumeArgTemporaryV2(arg) {
 			spillArguments = true
 			break
 		}
 	}
+	// For a direct, token-free call with plain inputs, the hidden pair
+	// can go straight below the arguments. Never spill an entire record
+	// just to put these two words in front of it.
+	plainCall := needsBinding && !guardedConsume && plainMemoryCall(e, physicalCallABI)
+	direct := plainCall && !spillArguments && l.directMemoryArguments(e)
+	if direct {
+		if err := l.emitMemoryCallABIV3Binding(e, physicalCallABI); err != nil {
+			return 0, err
+		}
+	} else if needsBinding && (!inlineCopy || guardedConsume) {
+		spillArguments = true
+	}
 	type spilledArgument struct {
 		base  int
 		slots int
 	}
-	spilled := make([]spilledArgument, 0, len(e.Args))
+	var spilled []spilledArgument
+	if spillArguments {
+		spilled = make([]spilledArgument, 0, len(e.Args))
+	}
 	for i, arg := range e.Args {
 		if err := l.stageConsumeArgTemporaryV2(arg); err != nil {
 			return 0, err
@@ -128,7 +146,9 @@ func (l *lowerer) lowerResolvedCall(
 		}
 		total += slots
 	}
-	if spillArguments {
+	// A staged plain call reloads its arguments once, after the hidden
+	// pair. Intrinsics still expect the source arguments on the stack.
+	if spillArguments && !plainCall {
 		for _, arg := range spilled {
 			for slot := 0; slot < arg.slots; slot++ {
 				l.emit(ir.IRInstr{Kind: ir.IRLoadLocal, Local: arg.base + slot, Pos: e.At})
@@ -137,6 +157,9 @@ func (l *lowerer) lowerResolvedCall(
 	}
 	if hasCallSig {
 		l.invalidateWhileRangeProofsForInoutArgs(e.Args, callSig.ParamOwnership)
+	}
+	if inlineCopy {
+		return l.lowerCopyIntoBuiltinFromStack(e.Name, total, e.At)
 	}
 	switch e.Name {
 	case "core.collection_new":
@@ -553,12 +576,6 @@ func (l *lowerer) lowerResolvedCall(
 		"core.slice_copy_bool",
 		"core.string_copy":
 		return l.lowerCopyBuiltinFromStack(e, total)
-	case "core.slice_copy_into_u8",
-		"core.slice_copy_into_u16",
-		"core.slice_copy_into_i32",
-		"core.slice_copy_into_bool",
-		"core.string_copy_into":
-		return l.lowerCopyIntoBuiltinFromStack(e.Name, total, e.At)
 	case "core.slice_window_u8",
 		"core.slice_window_u16",
 		"core.slice_window_i32",
@@ -1633,19 +1650,19 @@ func (l *lowerer) lowerResolvedCall(
 			}
 		}
 		physicalOwnerTokenABI := physicalCallABI
-		if physicalOwnerTokenABI != nil &&
-			(physicalOwnerTokenABI.contract.RequiresMemDomain ||
-				physicalOwnerTokenABI.contract.RequiresPrivacyContext) {
+		if needsBinding && !direct {
 			// Argument lowering happens before intrinsic dispatch. Keep intrinsic
 			// calls free of the hidden Memory CallABI pair, and reorder only the
 			// semantic direct call that actually consumes the pair.
-			for arg := len(spilled) - 1; arg >= 0; arg-- {
-				for slot := spilled[arg].slots - 1; slot >= 0; slot-- {
-					l.emit(ir.IRInstr{
-						Kind:  ir.IRStoreLocal,
-						Local: spilled[arg].base + slot,
-						Pos:   e.At,
-					})
+			if !plainCall {
+				for arg := len(spilled) - 1; arg >= 0; arg-- {
+					for slot := spilled[arg].slots - 1; slot >= 0; slot-- {
+						l.emit(ir.IRInstr{
+							Kind:  ir.IRStoreLocal,
+							Local: spilled[arg].base + slot,
+							Pos:   e.At,
+						})
+					}
 				}
 			}
 			if err := l.emitMemoryCallABIV3Binding(e, physicalOwnerTokenABI); err != nil {

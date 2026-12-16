@@ -891,7 +891,7 @@ func stepExplicitIslandLifetimeState(
 	islandCollectionSlotsV12 := cloneIslandCollectionSlotsV12(cur.islandCollectionSlotsV12)
 	branchConst := int32(0)
 	branchConstKnown := false
-	pop, push, ok := validationStackEffect(instr)
+	pop, push, ok := lifetimeStackEffect(fn.Instrs, cur.idx)
 	if !ok {
 		return nil, fmt.Errorf(
 			"allocation lowering validation: %s instruction %d has unknown IR kind %d",

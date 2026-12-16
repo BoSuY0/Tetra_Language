@@ -37,6 +37,7 @@ func TestStudioTodex(t *testing.T) {
 	}
 	t.Run("Firefox", func(t *testing.T) { checkStudioFirefox(t, root) })
 	t.Run("Chromium", func(t *testing.T) { checkStudioChromium(t, root) })
+	t.Run("Interaction", func(t *testing.T) { checkStudioInteraction(t, root) })
 }
 
 func todexDigest(t *testing.T, path string) [sha256.Size]byte {

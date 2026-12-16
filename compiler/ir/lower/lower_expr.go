@@ -319,7 +319,7 @@ func (l *lowerer) lowerExpr(expr frontend.Expr) (int, error) {
 			})
 			return slots, nil
 		}
-		if proofID, ok := l.activeWhileProofForIndex(e); ok {
+		if proofID, ok := l.activeWhileProofForIndex(e, false); ok {
 			l.emit(ir.IRInstr{Kind: uncheckedIndexLoadKind(loadKind), ProofID: proofID, Pos: e.At})
 		} else {
 			l.emit(ir.IRInstr{Kind: loadKind, Pos: e.At})

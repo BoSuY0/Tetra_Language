@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"tetra_language/cli/internal/econet"
@@ -12,11 +11,8 @@ import (
 
 func (cli cliInvocation) compileImage(ctx context.Context, root string, key ed25519.PrivateKey,
 ) (*econet.Image, error) {
-	m, err := parseCapsule(filepath.Join(root, "Capsule.t4"))
-	if err != nil {
-		return nil, err
-	}
-	src, err := cli.resolveTodexInput(root)
+	var m capsuleManifest
+	src, err := cli.resolveBundleInput(root, &m)
 	if err != nil {
 		return nil, err
 	}

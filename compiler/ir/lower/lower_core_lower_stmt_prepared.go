@@ -850,7 +850,7 @@ func (l *lowerer) lowerStmtPrepared(stmt frontend.Stmt) error {
 				return lowerUnsupportedError(s.At, "unsupported index element type '%s'", elemType)
 			}
 			store := ir.IRInstr{Kind: targetKind, Pos: s.At}
-			if proofID, ok := l.activeWhileProofForIndex(idx); ok {
+			if proofID, ok := l.activeWhileProofForIndex(idx, true); ok {
 				store.ProofID = proofID
 			}
 			l.emit(store)

@@ -1,0 +1,199 @@
+module main
+
+func editing() -> Editing:
+    return Editing(
+        field: SOURCE,
+        command: 0,
+        ticket: 0,
+        target: 0,
+        transfer: 0,
+        revision: 0u64,
+        anchor: 0,
+        caret: 0,
+        notice: 0,
+        remaining: 0.0,
+    )
+
+func edit_notice(edit: inout Editing, kind: Int) -> void
+uses mem:
+    edit.notice = kind
+    edit.remaining = 3.0
+
+func history_action(edit: inout Editing, entry: inout editor.Editor, buffer: inout []u8) -> void
+uses mem:
+    if edit.command == UNDO:
+        editor.undo(entry, buffer)
+    else if edit.command == REDO:
+        editor.redo(entry, buffer)
+    edit.command = 0
+    edit.target = 0
+    edit.remaining = 0.0
+
+func still_current(edit: borrow Editing, entry: borrow editor.Editor) -> Bool:
+    return entry.revision == edit.revision &&
+        entry.anchor == edit.anchor &&
+        entry.caret == edit.caret &&
+        entry.composing == 0
+
+func sync_edit(
+    s: inout Studio,
+    canvas: borrow ui.Canvas,
+    window: inout host.Host,
+    line: inout []u8,
+    source: inout []u8
+) -> void
+uses io, link, mem, surface:
+    let id = canvas.focus
+    if id != LINE:
+        s.line.composing = 0
+    if id != SOURCE:
+        s.source.composing = 0
+    if id != s.edit.field && is_editor(id):
+        s.edit.field = id
+        s.edit.target = 0
+        s.edit.remaining = 0.0
+    // Moving away and back to the same selection cannot revive a late transfer.
+    if s.edit.target != 0:
+        if id != s.edit.target ||
+           id == LINE && !still_current(s.edit, s.line) ||
+           id == SOURCE && !still_current(s.edit, s.source):
+            s.edit.target = 0
+    if s.edit.command != 0:
+        if s.edit.field == LINE:
+            history_action(s.edit, s.line, line)
+        else:
+            history_action(s.edit, s.source, source)
+    focus_ime(s, window, id, line, source)
+
+func copy_done(edit: inout Editing, entry: inout editor.Editor, buffer: inout []u8) -> void
+uses mem:
+    if edit.transfer == CUT:
+        editor.erase(entry, buffer, true)
+    edit_notice(edit, edit.transfer)
+    edit.target = 0
+
+func clipboard_key(
+    edit: inout Editing,
+    entry: inout editor.Editor,
+    buffer: inout []u8,
+    window: inout host.Host,
+    key: Int
+) -> void
+uses io, link, mem, surface:
+    edit.ticket = 1 + edit.ticket % 2147483646
+    edit.revision = entry.revision
+    edit.anchor = entry.anchor
+    edit.caret = entry.caret
+    edit.target = edit.field
+    if key == 118:
+        edit.transfer = PASTED
+        if host.paste(window, edit.ticket) != host.OK:
+            edit.target = 0
+            edit_notice(edit, NO_CLIPBOARD)
+        return
+    if entry.caret == entry.anchor:
+        edit.target = 0
+        edit_notice(edit, NO_SELECTION)
+        return
+    edit.transfer = COPIED
+    if key == 120:
+        edit.transfer = CUT
+    let status = editor.copy(entry, buffer, window, edit.ticket)
+    if status == host.OK:
+        copy_done(edit, entry, buffer)
+    else if status != host.RETRY:
+        edit.target = 0
+        edit_notice(edit, NO_CLIPBOARD)
+
+func editor_key(
+    edit: inout Editing,
+    entry: inout editor.Editor,
+    buffer: inout []u8,
+    window: inout host.Host,
+    key: Int,
+    modifiers: Int
+) -> void
+uses io, link, mem, surface:
+    let ctrl = modifiers & (host.CONTROL | host.META) != 0
+    let shift = modifiers & host.SHIFT != 0
+    if key == 0:
+        return
+    if ctrl && (key == 99 || key == 120 || key == 118):
+        clipboard_key(edit, entry, buffer, window, key)
+    else if ctrl && key == 97:
+        editor.select_all(entry)
+    else if ctrl && (key == 122 || key == 121):
+        edit.command = UNDO
+        if key == 121 || shift:
+            edit.command = REDO
+        history_action(edit, entry, buffer)
+    else if key == host.BACKSPACE || key == host.DELETE:
+        editor.erase(entry, buffer, key == host.BACKSPACE, word: ctrl)
+        edit.remaining = 0.0
+    else:
+        editor.move(entry, buffer, key, shift, word: ctrl)
+
+func transfer_ready(
+    edit: inout Editing,
+    entry: inout editor.Editor,
+    buffer: inout []u8,
+    event: host.Event
+) -> Bool
+uses mem:
+    if edit.target != edit.field || event.x != 0.0 && event.x as Int != edit.ticket:
+        return false
+    edit.target = 0
+    if !still_current(edit, entry):
+        return false
+    if event.kind == host.TRANSFER_FAILED:
+        edit_notice(edit, NO_CLIPBOARD)
+    else if event.kind == host.COPIED && edit.transfer != PASTED:
+        copy_done(edit, entry, buffer)
+    return event.kind == host.CLIPBOARD && edit.transfer == PASTED
+
+func edit_event(
+    edit: inout Editing,
+    entry: inout editor.Editor,
+    buffer: inout []u8,
+    window: inout host.Host,
+    event: host.Event
+) -> void
+uses mem:
+    let kind = event.kind
+    if kind == host.COPIED || kind == host.CLIPBOARD || kind == host.TRANSFER_FAILED:
+        if !transfer_ready(edit, entry, buffer, event):
+            return
+    if kind == host.DELETE_TEXT:
+        editor.delete_surrounding(entry, buffer, event.x as Int, event.y as Int)
+        return
+    if kind == host.OVERFLOW:
+        edit.target = 0
+        entry.composing = 0
+        edit_notice(edit, TOO_LONG)
+        return
+    let text = host.event_text(window, event.bytes)
+    let size = entry.length - real.abs_f64((entry.anchor - entry.caret) as f64) as Int
+    if event.bytes > editor.CAPACITY - size:
+        entry.composing = 0
+        edit_notice(edit, TOO_LONG)
+        return
+    if kind == host.PREEDIT:
+        if !editor.preedit(entry, buffer, text.bytes, text.size):
+            edit_notice(edit, INVALID_TEXT)
+    else if event.bytes > 0:
+        let typing = kind == host.TEXT
+        if !editor.replace_bytes(entry, buffer, text.bytes, text.size, typing):
+            edit_notice(edit, INVALID_TEXT)
+        else if kind == host.CLIPBOARD:
+            edit_notice(edit, PASTED)
+        else:
+            edit.remaining = 0.0
+
+func is_text_event(kind: Int) -> Bool:
+    return kind == host.TEXT ||
+        kind == host.CLIPBOARD ||
+        kind == host.COPIED ||
+        kind == host.PREEDIT ||
+        kind == host.DELETE_TEXT ||
+        kind == host.OVERFLOW ||
+        kind == host.TRANSFER_FAILED

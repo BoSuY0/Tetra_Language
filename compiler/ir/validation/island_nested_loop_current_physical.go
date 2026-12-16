@@ -834,7 +834,7 @@ func loopCurrentControlForFuncV1(fn ir.IRFunc) (loopCurrentControlV1, error) {
 		work = work[:len(work)-1]
 		control.reachable[index] = true
 		instr := fn.Instrs[index]
-		pop, push, known := validationStackEffect(instr)
+		pop, push, known := lifetimeStackEffect(fn.Instrs, index)
 		if !known || control.stackHeight[index] < pop {
 			return loopCurrentControlV1{}, fmt.Errorf(
 				"loop current owner: %s instruction %d has invalid stack effect",

@@ -20,12 +20,12 @@ const linuxDispatch = "tetra_surface_linux"
 var graphSources = []string{
 	"surface_linux_device.c", "surface_linux_graph.c", "surface_linux_window.c",
 	"surface_linux_wayland.c", "surface_linux_x11.c", "surface_linux_atlas.c",
-	"surface_linux_dispatch.c",
+	"surface_linux_dispatch.c", "surface_linux_batch.c", "surface_linux_vulkan.c",
 }
 
 var graphHeaders = []string{
 	"surface_linux.h", "surface_linux_device.h", "surface_linux_graph.h",
-	"surface_linux_window.h", "surface_linux_wayland_wire.h",
+	"surface_linux_window.h", "surface_linux_wayland_wire.h", "surface_linux_vulkan.h",
 }
 
 var exports = []string{
@@ -119,7 +119,12 @@ func compile(dir string, managed bool, sources ...string) []byte {
 	compiled := make([]string, 0, len(sources))
 	for i, source := range sources {
 		output := filepath.Join(dir, fmt.Sprintf("host-%t-%d.o", managed, i))
-		run("clang", append(args, "-c", source, "-o", output)...)
+		flags := args
+		if strings.HasSuffix(source, "surface_linux_batch.c") {
+			// The distance calculation only takes square roots of sums of squares.
+			flags = append(flags, "-fno-math-errno")
+		}
+		run("clang", append(flags, "-c", source, "-o", output)...)
 		compiled = append(compiled, output)
 	}
 	objectPath := filepath.Join(dir, fmt.Sprintf("host-%t.o", managed))

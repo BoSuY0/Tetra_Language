@@ -34,6 +34,33 @@ func sha_case(
         let input = message.ptr as *const u8
         return sha.digest(input, message.len, output, work) && equals_hex(data, 0, hex)
 
+func chunks(data: inout wire.Buffer, work: inout wire.Buffer) -> Bool:
+    let input = wire.read_ptr(data, 64, 192)
+    let output = wire.write_ptr(data, 0, 32)
+    let reference = wire.write_ptr(data, 32, 32)
+    var i: Int = 0
+    while i < 192:
+        wire.put_byte(data, 64 + i, (i * 137) as u8)
+        i += 1
+    var state = sha.stream()
+    var n: Int = 0
+    while n <= 192:
+        if !sha.digest(input, n, reference, work):
+            return false
+        let split = n / 3
+        if !sha.update(state, wire.view(data, 64, split), work) ||
+           !sha.update(state, wire.view(data, 64 + split, n - split), work) ||
+           sha.sum(state, wire.write_ptr(work, 0, 32), work) ||
+           !sha.sum(state, output, work):
+            return false
+        var j: Int = 0
+        while j < 32:
+            if wire.byte_at(data, j) != wire.byte_at(data, j + 32):
+                return false
+            j += 1
+        n += 1
+    return true
+
 func main() -> Int
 uses io:
     var data = wire.allocate(256)
@@ -86,4 +113,6 @@ uses io:
         let invalid = wire.write_ptr(work, 1, sha.DIGEST_BYTES)
         if sha.digest(salt_bytes, salt.len, invalid, work):
             return 11
+        if !chunks(data, work):
+            return 12
     return 0

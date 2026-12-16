@@ -18,6 +18,12 @@ struct Pads:
     inner: State
     outer: State
 
+// Keep one exclusive WORK_BYTES workspace with each live stream. The span
+// normally used for HMAC pads holds at most one incomplete input block.
+pub struct Stream:
+    state: State
+    length: u64
+
 pub const DIGEST_BYTES: Int = 32
 pub const MAX_PBKDF2_SALT: Int = 64
 pub const WORK_BYTES: Int = 708
@@ -166,7 +172,7 @@ func store_word(output: *mut u8, at: Int, word: u32) -> void:
 
 func finish(
     state: inout State,
-    prefix_bytes: Int,
+    prefix_bytes: u64,
     input: *const u8,
     bytes: Int,
     output: *mut u8,
@@ -190,7 +196,7 @@ func finish(
         if remaining >= 56:
             transform(state, last as *const u8, work)
             scratch.clear(last, 64)
-        let bit_len = prefix_bytes as u64 + bytes as u64 << 3
+        let bit_len = prefix_bytes + bytes as u64 << 3
         store_word(last, 56, (bit_len >> 32) as u32)
         store_word(last, 60, bit_len as u32)
         transform(state, last as *const u8, work)
@@ -210,7 +216,7 @@ func seed(key: *const u8, key_len: Int, work: *mut u8) -> Pads:
         if key_len > 64:
             let temp = work.offset(INNER as isize)
             var h = initial()
-            finish(h, 0, key, key_len, temp, work)
+            finish(h, 0u64, key, key_len, temp, work)
             normalized = temp as *const u8
             length = DIGEST_BYTES
         var ipad = initial()
@@ -238,11 +244,60 @@ func mac(pads: borrow Pads, input: *const u8, bytes: Int, output: *mut u8, work:
         var inner = pads.inner
         var outer = pads.outer
         let digest = work.offset(INNER as isize)
-        finish(inner, 64, input, bytes, digest, work)
-        finish(outer, 64, digest as *const u8, DIGEST_BYTES, output, work)
+        finish(inner, 64u64, input, bytes, digest, work)
+        finish(outer, 64u64, digest as *const u8, DIGEST_BYTES, output, work)
 
 func valid_span(address: usize, length: Int, work: usize) -> Bool:
     return scratch.separate(address, length, work, WORK_BYTES)
+
+pub func stream() -> Stream:
+    return Stream(state: initial(), length: 0u64)
+
+// A rejected chunk leaves the stream unchanged. Bytes are consumed here;
+// the caller can immediately reuse the input storage.
+pub func update(s: inout Stream, chunk: wire.View, workspace: inout wire.Buffer) -> Bool:
+    unsafe:
+        let work = wire.write_ptr(workspace, 0, WORK_BYTES)
+        if work as usize == 0usize || !valid_span(chunk.data as usize, chunk.len, work as usize):
+            return false
+        if s.length > 0x1fffffffffffffffu64 - chunk.len as u64:
+            return false
+        if s.length == 0u64:
+            prepare(work)
+        let partial = work.offset(INNER as isize)
+        let pending = (s.length & 63u64) as Int
+        var at: Int = 0
+        s.length += chunk.len as u64
+        if pending != 0:
+            at = 64 - pending
+            let next = partial.offset(pending as isize)
+            if chunk.len < at:
+                scratch.copy(next, chunk.data, chunk.len)
+                return true
+            scratch.copy(next, chunk.data, at)
+            transform(s.state, partial as *const u8, work)
+        while chunk.len - at >= 64:
+            transform(s.state, chunk.data.offset(at as isize), work)
+            at += 64
+        if at < chunk.len:
+            scratch.copy(partial, chunk.data.offset(at as isize), chunk.len - at)
+    return true
+
+// Finalize and rewind the stream. An invalid output does not consume it.
+pub func sum(s: inout Stream, output: *mut u8, workspace: inout wire.Buffer) -> Bool:
+    unsafe:
+        let work = wire.write_ptr(workspace, 0, WORK_BYTES)
+        let base = work as usize
+        if base == 0usize || !valid_span(output as usize, DIGEST_BYTES, base):
+            return false
+        if s.length == 0u64:
+            prepare(work)
+        let tail = work.offset(INNER as isize) as *const u8
+        let pending = s.length & 63u64
+        finish(s.state, s.length - pending, tail, pending as Int, output, work)
+        scratch.clear(work, WORK_BYTES)
+        s = stream()
+    return true
 
 // Inputs and the 32-byte output must be valid for the call and outside the work buffer.
 // The output may overlap the input. A failure writes no output.
@@ -261,7 +316,7 @@ pub func digest(
             return false
         prepare(work)
         var state = initial()
-        finish(state, 0, input, length, output, work)
+        finish(state, 0u64, input, length, output, work)
         scratch.clear(work, WORK_BYTES)
     return true
 

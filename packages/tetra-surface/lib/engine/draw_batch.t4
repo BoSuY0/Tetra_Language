@@ -228,7 +228,11 @@ fn batch_pixel(
     @binding(0, 8) filtered: sampler
 ) -> vec4 {
     if uv.x >= 0.0 {
-        let alpha = color.a * sample(atlas, filtered, uv).a
+        let texel = sample(atlas, filtered, uv)
+        if box.z < 0.0 {
+            return texel * color.a
+        }
+        let alpha = color.a * texel.a
         return vec4(color.rgb * alpha, alpha)
     } else {
         let radius = -uv.x - 1.0

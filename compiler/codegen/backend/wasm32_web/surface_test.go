@@ -271,13 +271,18 @@ func TestLoaderModuleProvidesHonestSurfaceV2Handshake(t *testing.T) {
 		"__tetra_surface_v2_text_capabilities()",
 		"__tetra_surface_v2_register_font(fontPtr, fontLen, faceIndex, flags, outHandlePtr)",
 		"__tetra_surface_v2_release_font(handle)",
-		"__tetra_surface_v2_shape_utf8(handle, textPtr, textLen, styleWord, outPtr, outWordCap, requiredPtr, flags)",
-		"__tetra_surface_v2_raster_glyph(handle, glyphID, size26_6, pixelsPtr, pixelCap, metricsPtr, metricCap, requiredPtr)",
+		"__tetra_surface_v2_shape_utf8(handle, textPtr, textLen, styleWord, outPtr, outWordCap," +
+			"\n      requiredPtr, flags)",
+		"__tetra_surface_v2_raster_glyph(handle, glyphID, size26_6, pixelsPtr, pixelCap, metricsPtr," +
+			"\n      metricCap, requiredPtr)",
 		"__tetra_surface_v2_allocation_snapshot(outPtr, outWordCap)",
 		"__tetra_surface_v2_asset_capabilities()",
 		"__tetra_surface_v2_asset_sha256(bytesPtr, bytesLen, outPtr, outWordCap)",
-		"__tetra_surface_v2_asset_probe(bytesPtr, bytesLen, format, maxInput, maxWidth, maxHeight, maxDecoded, maxMillis, infoPtr, infoWordCap)",
-		"__tetra_surface_v2_asset_decode(bytesPtr, bytesLen, format, maxInput, maxWidth, maxHeight, maxDecoded, maxMillis, pixelsPtr, pixelCap, infoPtr, infoWordCap, requiredPtr, requiredWordCap)",
+		"__tetra_surface_v2_asset_probe(bytesPtr, bytesLen, format, maxInput, maxWidth, maxHeight," +
+			"\n      maxDecoded, maxMillis, infoPtr, infoWordCap)",
+		"__tetra_surface_v2_asset_decode(bytesPtr, bytesLen, format, maxInput, maxWidth, maxHeight," +
+			"\n      maxDecoded, maxMillis, pixelsPtr, pixelCap, infoPtr, infoWordCap, requiredPtr," +
+			"\n      requiredWordCap)",
 		"surfaceV2TextImportUsed(module)",
 		"loadSurfaceV2TextRuntime(runtimeURL)",
 		"app.surface-v2-text.wasm",

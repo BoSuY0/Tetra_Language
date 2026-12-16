@@ -27,9 +27,14 @@ func checkStudioChromium(t *testing.T, root string) {
 
 func buildStudioWeb(t *testing.T) string {
 	t.Helper()
+	return buildSurfaceApp(t, "tetra_studio")
+}
+
+func buildSurfaceApp(t *testing.T, app string) string {
+	t.Helper()
 	repo := findRealWebGPURepoRoot(t)
 	root := t.TempDir()
-	source := filepath.Join(repo, "examples", "apps", "tetra_studio", "main.t4")
+	source := filepath.Join(repo, "examples", "apps", app, "main.t4")
 	options := compiler.BuildOptions{
 		Jobs:         1,
 		Optimization: optlevel.O2,
@@ -47,7 +52,7 @@ func buildStudioWeb(t *testing.T) string {
 	page := filepath.Join(root, "index.html")
 	launch, err := os.ReadFile(page)
 	if err != nil || !strings.Contains(string(launch), "fillRoot: true") {
-		t.Fatalf("missing responsive Studio launch page: %v", err)
+		t.Fatalf("missing responsive %s launch page: %v", app, err)
 	}
 	return root
 }

@@ -29,6 +29,7 @@ typedef struct {
 
 struct SurfaceLinux {
     SurfaceWindow window;
+    bool adaptive;
     VkInstance instance;
     VkSurfaceKHR surface;
     VkPhysicalDevice gpu;
@@ -52,6 +53,8 @@ struct SurfaceLinux {
     SurfaceGraph *graphs, *recording;
 };
 
+bool surface_require_device(SurfaceLinux *);
+bool surface_use_batch(SurfaceLinux *);
 VkFormat surface_vk_format(int format);
 uint32_t surface_memory_type(const SurfaceLinux *, uint32_t, VkMemoryPropertyFlags,
                              VkMemoryPropertyFlags);

@@ -1,0 +1,141 @@
+module main
+
+func arrange(w: f64, h: f64) -> Layout:
+    let u = geom.min(1.0, geom.min(w / 350.0, h / 530.0))
+    var columns = 4
+    if w < 668.0 * u:
+        columns = 2
+    let cell = geom.min(158.0 * u, (w - 36.0 * u) / columns as f64)
+    let rows = 4 / columns
+    let bottom = (76.0 + 54.0 * rows as f64) * u
+    let top = 76.0 * u
+    let y = (h + top - bottom) * 0.5
+    let radius = geom.min(265.0, geom.min(w / 2.66, (y - top) / 1.32))
+    let dock = geom.min(h - bottom + 10.0 * u, y + radius * 1.25 + 68.0 * u)
+    return Layout(
+        x: w * 0.5, y: y, radius: radius, unit: u, dock: dock, cell: cell, columns: columns,
+    )
+
+func button(l: Layout, id: Int) -> geom.Rect:
+    let u = l.unit
+    if id == MOTION:
+        return geom.rect(l.x * 2.0 - 156.0 * u, 16.0 * u, 136.0 * u, 42.0 * u)
+    let col = (id % l.columns) as f64 - l.columns as f64 * 0.5
+    let row = (id / l.columns) as f64
+    return geom.rect(l.x + col * l.cell, l.dock + row * 54.0 * u, l.cell, 54.0 * u)
+
+func hit(l: Layout, x: f64, y: f64) -> Int:
+    if draw.contains(button(l, MOTION), x, y):
+        return MOTION
+    for i in 0..<4:
+        if draw.contains(button(l, i), x, y):
+            return i
+    let dx = (x - l.x) / l.radius
+    let dy = (y - l.y) / l.radius
+    let r = math.sqrt_f64(dx * dx + dy * dy)
+    if r <= 1.0:
+        return ORB
+    if r <= 1.32 && dy < 0.79 * r:
+        return DIAL
+    return -1
+
+func angle(amount: f64) -> f64:
+    return (amount - 0.5) * 4.71238898
+
+func adjust(s: inout Control, n: Int) -> void
+uses mem:
+    s.custom = math.clamp_f64(n as f64, 0.0, STEPS as f64) as Int
+    s.mode = 3
+
+// Choose the closest detent on the 270-degree arc. Ignore the dial's center.
+func turn(s: inout Control, x: f64, y: f64) -> void
+uses mem:
+    if x * x + y * y < 0.09:
+        return
+    var best = -100000.0
+    var step = 0
+    for i in 0..<(STEPS + 1):
+        let a = angle(i as f64 / STEPS as f64)
+        let score = x * math.sin_f64(a) - y * math.cos_f64(a)
+        if score > best:
+            step = i
+            best = score
+    adjust(s, step)
+
+func activate(s: inout Control, id: Int) -> void
+uses mem:
+    if id >= 0 && id < 4:
+        s.mode = id
+    else if id == MOTION:
+        s.paused = !s.paused
+    else if id == ORB:
+        s.mode = (s.mode + 1) % 4
+
+func keyboard(s: inout Control, key: Int, shift: Bool) -> Bool
+uses mem:
+    if key == host.ESCAPE:
+        return false
+    var delta = 1
+    if key == host.TAB:
+        if shift:
+            delta = 6
+        if s.focus < 0:
+            s.focus = ORB
+        else:
+            s.focus = (s.focus + delta) % 7
+    else if key == host.LEFT || key == host.RIGHT:
+        if key == host.LEFT:
+            delta = -1
+        activate(s, (s.mode + 4 + delta) % 4)
+        s.focus = s.mode
+    else if key == host.UP || key == host.DOWN:
+        if key == host.DOWN:
+            delta = -1
+        adjust(s, level(s) + delta)
+        s.focus = DIAL
+    else if key == 32 || key == host.ENTER:
+        if s.focus < 0:
+            s.focus = ORB
+        if s.focus == DIAL:
+            adjust(s, (level(s) + 1) % (STEPS + 1))
+        else:
+            activate(s, s.focus)
+    else if key >= 49 && key <= 52:
+        activate(s, key - 49)
+        s.focus = s.mode
+    else if key == 109:
+        activate(s, MOTION)
+    return true
+
+func handle(s: inout Control, l: Layout, e: host.Event) -> Bool
+uses mem:
+    if e.kind == host.CLOSE:
+        return false
+    if e.kind == host.KEY && e.down:
+        return keyboard(s, e.key, e.modifiers & host.SHIFT != 0)
+    if e.kind == host.FOCUS && !e.down:
+        s.pressed = -1
+        s.hover = -1
+        s.pointer_x = 0.0
+        s.pointer_y = 0.0
+    if e.kind == host.POINTER || e.kind == host.BUTTON:
+        let x = (e.x - l.x) / l.radius
+        let y = (e.y - l.y) / l.radius
+        s.hover = hit(l, e.x, e.y)
+        s.pointer_x = math.clamp_f64(x, -1.0, 1.0)
+        s.pointer_y = math.clamp_f64(y, -1.0, 1.0)
+        if e.kind == host.POINTER && !e.down:
+            s.hover = -1
+            s.pointer_x = 0.0
+            s.pointer_y = 0.0
+        if e.kind == host.BUTTON && e.button == 1:
+            if e.down:
+                s.focus = -1
+                s.pressed = s.hover
+            else:
+                if s.hover == s.pressed:
+                    activate(s, s.hover)
+                s.pressed = -1
+        if s.pressed == DIAL && e.down:
+            turn(s, x, y)
+    return true

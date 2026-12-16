@@ -275,10 +275,11 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 		}
 		opt.RuntimeHeapTelemetryActorDomains = actorDomains
 	}
-	opt.NativeFaultDiagnostics = native.triple == "linux-x64" && !opt.UsesSystemLinker() &&
+	ordinaryNative := native.triple == "linux-x64" && !opt.UsesSystemLinker() &&
 		build.autoMemoryRuntimeRoute != autoMemoryRuntimeIslandClosedV2 &&
 		build.autoMemoryRuntimeRoute != autoMemoryRuntimeIslandStandalone &&
 		build.closedIslandSourceSnapshot == nil && build.explicitIslandStaticSourceSnapshot == nil
+	opt.NativeFaultDiagnostics = ordinaryNative
 	if err := configureNativeBuildTargetCodegen(&native, opt); err != nil {
 		return nil, err
 	}
@@ -294,24 +295,35 @@ func buildFileWithStatsOptAndSingleMemoryRouteV8(
 	if checkedLoopCurrentOwnerFacadeShapeV1(build.checked) && len(linkedObjects) != 0 {
 		return nil, fmt.Errorf("compiler: loop current owner cannot use linked objects")
 	}
-	memoryState, err = buildMemoryStateForTarget(build.checked, native.triple, opt)
-	if err != nil {
-		return nil, err
-	}
-	if profileRequested(opt) && len(memoryState.Plan.GuardedConsumeViewCFGV3) != 0 {
-		return nil, fmt.Errorf("PGO: unavailable for the sealed guarded-consume route")
-	}
-	if loweringResult == nil {
-		loweringResult, err = lowerMemoryStateForBuild(
-			build.checked,
-			memoryState,
-			native.triple,
-			opt,
-			nil,
-		)
+	// Keep explicit allocator events, heap traces and sealed Island plan digests intact.
+	tryLeaf := ordinaryNative && publicationV10 != nil && requestedExplicitMemoryRuntimeV2 &&
+		opt.Emit == EmitExe && !opt.EmitRuntimeHeapTelemetry &&
+		!opt.DebugInfo && len(linkedObjects) == 0 && opt.RuntimeObjectPath == ""
+	for {
+		options := allocationPlanOptionsForBuild(native.triple, opt)
+		options.EnableLeafStack = tryLeaf
+		memoryState, err = memorypipeline.Build(build.checked, memorypipeline.Options{
+			Target: native.triple, AllocPlan: options,
+		})
 		if err != nil {
 			return nil, err
 		}
+		if profileRequested(opt) && len(memoryState.Plan.GuardedConsumeViewCFGV3) != 0 {
+			return nil, fmt.Errorf("PGO: unavailable for the sealed guarded-consume route")
+		}
+		loweringResult, err = lowerMemoryStateForBuild(
+			build.checked, memoryState, native.triple, opt, nil,
+		)
+		// A physical shape outside the leaf proof needs a new plan and
+		// fresh digests. Never retry a failed verifier or reuse its state.
+		if tryLeaf && err == lower.ErrLeafStackUnavailable {
+			tryLeaf = false
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		break
 	}
 	if native.profile, err = prepareNativeProfile(
 		build.world, loweringResult.Program, native.triple, opt,

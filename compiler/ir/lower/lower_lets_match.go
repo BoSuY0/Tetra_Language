@@ -61,10 +61,10 @@ func (l *lowerer) lowerUnusedCopyLet(
 			call.Name,
 		)
 	}
-	srcLen := l.allocScratchSlots(1)
-	srcPtr := l.allocScratchSlots(1)
-	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: srcLen, Pos: pos})
-	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: srcPtr, Pos: pos})
+	// Preserve effects and bounds checks on the source but retain neither word.
+	discard := l.ensureDiscardLocal()
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: pos})
+	l.emit(ir.IRInstr{Kind: ir.IRStoreLocal, Local: discard, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
 	l.emit(ir.IRInstr{Kind: ir.IRConstI32, Imm: 0, Pos: pos})
 	return true, 2, nil

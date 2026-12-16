@@ -228,7 +228,7 @@ uses alloc, io, link, mem:
     let face = web.input_text(req, 4, font.common())
     if face < 0:
         return false
-    req[0] = web.SHAPE
+    req[0] = web.SHAPE_CAPTION
     req[2] = face
     req[3] = 1
     let sample = "Ж"
@@ -238,7 +238,29 @@ uses alloc, io, link, mem:
             req.ptr as *const i32, 4, sample.ptr as *const u8, sample.len,
             glyphs.ptr as *mut u8, glyphs.len * 4
         )
-        return count == 1 && glyphs[0] > 0 && glyphs[2] > 0 && glyphs[8] > 0
+        if count != 1 || glyphs[0] <= 0 || glyphs[2] <= 0 || glyphs[8] <= 0:
+            return false
+        let id = glyphs[0]
+        glyphs[0] = 0
+        let again = web.dispatch(
+            req.ptr as *const i32, 4, sample.ptr as *const u8, sample.len,
+            glyphs.ptr as *mut u8, glyphs.len * 4
+        )
+        if again != 1 || glyphs[0] != id:
+            return false
+        let other = "Я"
+        let changed = web.dispatch(
+            req.ptr as *const i32, 4, other.ptr as *const u8, other.len,
+            glyphs.ptr as *mut u8, glyphs.len * 4
+        )
+        if changed != 1 || glyphs[0] == id:
+            return false
+        req[0] = web.SHAPE
+        let plain = web.dispatch(
+            req.ptr as *const i32, 4, sample.ptr as *const u8, sample.len,
+            glyphs.ptr as *mut u8, glyphs.len * 4
+        )
+        return plain == 1 && glyphs[0] == id
 
 func draw(req: inout []i32, submit: Bool) -> Bool
 uses io, link, mem:

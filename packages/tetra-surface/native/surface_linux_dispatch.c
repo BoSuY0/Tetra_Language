@@ -1,5 +1,5 @@
 #define _GNU_SOURCE
-#include "surface_linux.h"
+#include "surface_linux_device.h"
 
 #include <stdatomic.h>
 #include <string.h>
@@ -34,6 +34,8 @@ enum {
     FONT,
     SHAPE,
     FLUSH,
+    BATCH_ATLAS = 37,
+    PRESENT_BATCH,
 };
 enum { HOST = 1, RENDER_GRAPH, ATLAS_HANDLE, HANDLE_LIMIT = 256 };
 typedef struct {
@@ -95,10 +97,25 @@ static int host_call(int op, const int32_t *r, int n, SurfaceLinux *h, const uin
     switch (op) {
     case INFO:
         if (n != 2 || capacity < SURFACE_INFO_WORDS * 4) return SURFACE_INVALID;
+        // The original 16-word query requests actual GPU capabilities.
+        if (capacity < 84 && !surface_require_device(h)) return SURFACE_UNAVAILABLE;
         int32_t info[SURFACE_INFO_WORDS];
         surface_linux_info(h, info);
         memcpy(out, info, sizeof(info));
+        if (capacity >= 84 && h->adaptive) {
+            int32_t flags = 32 | (h->device ? 0 : 64);
+            memcpy(out + 80, &flags, sizeof(flags));
+        }
         return SURFACE_OK;
+    case BATCH_ATLAS: {
+        if (n != 5) return SURFACE_INVALID;
+        SurfaceAtlas *a;
+        int result = surface_batch_atlas(h, r[2], r[3], r[4], &a);
+        if (result != SURFACE_OK) return result;
+        result = insert(a, ATLAS_HANDLE, r[1]);
+        if (result < 0) surface_atlas_destroy(a);
+        return result;
+    }
     case POLL:
         if (n == 3) return surface_linux_poll(h, r[2]);
         break;
@@ -208,6 +225,8 @@ static int graph_call(int op, const int32_t *r, int n, SurfaceGraph *g, const ui
 static int atlas_call(int op, const int32_t *r, int n, SurfaceAtlas *a, const uint8_t *in,
                       int bytes, uint8_t *out, int capacity) {
     if (op == FLUSH && n == 2) return surface_atlas_flush(a);
+    if (op == PRESENT_BATCH && n == 3)
+        return surface_atlas_present(a, (uint32_t)r[2], in, (size_t)bytes);
     if (op == SHAPE && n == 4 && word_span(out, capacity) &&
         capacity % (4 * SURFACE_GLYPH_WORDS) == 0)
         return surface_atlas_shape(a, r[2], in, (size_t)bytes, r[3],

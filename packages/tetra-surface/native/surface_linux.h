@@ -131,6 +131,8 @@ int surface_graph_read(SurfaceGraph *graph, uint8_t *bytes, size_t capacity);
 uint64_t surface_graph_submissions(const SurfaceGraph *graph);
 
 enum { SURFACE_GLYPH_WORDS = 16 };
+int surface_batch_atlas(SurfaceLinux *, int width, int height, int entries, SurfaceAtlas **);
+int surface_atlas_present(SurfaceAtlas *, uint32_t background, const uint8_t *, size_t bytes);
 // Each atlas packs into one imported RGBA8 texture. Supply one font per shaped run.
 int surface_atlas_create(SurfaceGraph *graph, int resource, int entries, SurfaceAtlas **out);
 void surface_atlas_destroy(SurfaceAtlas *atlas);

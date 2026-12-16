@@ -1,0 +1,15 @@
+module localization.labels
+
+import lib.ui.controls as ui
+
+pub func title() -> String:
+    return "Levels"
+
+pub func heading() -> ui.Caption:
+    return ui.caption("Channel levels")
+
+pub func gain() -> ui.Caption:
+    return ui.caption("Input gain")
+
+pub func mix() -> ui.Caption:
+    return ui.caption("Wet mix")

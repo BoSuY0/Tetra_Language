@@ -1,0 +1,56 @@
+module localization.en
+
+import lib.engine.text_view as text
+
+pub func window() -> String:
+    return "Tetra · AI Control"
+
+pub func title() -> text.Text:
+    return text.view("AI Control")
+
+pub func brand() -> text.Text:
+    return text.view("Tetra")
+
+pub func pause() -> text.Text:
+    return text.view("Pause motion")
+
+pub func resume() -> text.Text:
+    return text.view("Play motion")
+
+pub func hint() -> text.Text:
+    return text.view("Click the orb to switch profiles or drag the dial to customize.")
+
+pub func short_hint() -> text.Text:
+    return text.view("Tap to switch. Drag the dial to customize.")
+
+pub func window_error() -> String:
+    return "AI Control: Surface could not open a window.\n"
+
+pub func draw_error() -> String:
+    return "AI Control: check the shader build, graphics device and fonts.\n"
+
+pub func profile(id: Int) -> text.Text:
+    if id == 0:
+        return text.view("Balance")
+    if id == 1:
+        return text.view("Performance")
+    if id == 2:
+        return text.view("Eco")
+    return text.view("Custom")
+
+// The caller lends the frame buffer before it is filled with shader parameters.
+pub func intensity(value: Int, buf: inout []u8) -> Int
+uses mem:
+    var n = 0
+    for byte in "Intensity  ":
+        buf[n] = byte
+        n += 1
+    if value >= 100:
+        buf[n] = 49u8
+        n += 1
+    if value >= 10:
+        buf[n] = (48 + value / 10 % 10) as u8
+        n += 1
+    buf[n] = (48 + value % 10) as u8
+    buf[n + 1] = 37u8
+    return n + 2

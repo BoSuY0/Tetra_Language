@@ -286,11 +286,15 @@ func runtimeRSSCurrentMetric(evidence *runtimeRSSEvidence) memoryMetric {
 
 func runtimeRSSPeakMetric(evidence *runtimeRSSEvidence) memoryMetric {
 	sample := evidence.Sample
+	method := rsstelemetry.MethodLinuxWait4RusageMaxRSSV1
+	if sample.Method == rsstelemetry.MethodLinuxExitRSS {
+		method = rsstelemetry.MethodLinuxVmHWM
+	}
 	return memoryMetric{
 		Bytes:          sample.RSSPeakBytes,
 		PeakBytes:      sample.RSSPeakBytes,
 		EvidenceClass:  "runtime_measured",
-		Method:         rsstelemetry.MethodLinuxWait4RusageMaxRSSV1,
+		Method:         method,
 		SourceArtifact: evidence.SourceArtifact,
 	}
 }

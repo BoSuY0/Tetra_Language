@@ -29,7 +29,7 @@ static int run(const char *limit, char **argv) {
     while (wait4(pid, &status, 0, &usage) < 0) {
         if (errno != EINTR) return 2;
     }
-    printf("Peak RSS: %ld KiB (limit: %d KiB)\n", usage.ru_maxrss, budget);
+    printf("Raw wait4 high-water mark: %ld KiB (limit: %d KiB)\n", usage.ru_maxrss, budget);
     if (!WIFEXITED(status)) return 128 + WTERMSIG(status);
     if (WEXITSTATUS(status)) return WEXITSTATUS(status);
     return usage.ru_maxrss >= budget;
@@ -78,6 +78,28 @@ static int ink_edges(char **argv) {
     fclose(file);
     if (solid >= 40 && gray >= 40) return 0;
     fprintf(stderr, "Font crop has %d solid pixels and %d antialiased pixels\n", solid, gray);
+    return 1;
+}
+
+static int glyphs(const char *path) {
+    int w, h;
+    FILE *file = image(path, &w, &h);
+    if (w < 350 || h < 140) return 2;
+    int yellow = 0, faded = 0, outside = 0;
+    for (int y = 0; y < 140; y++) {
+        for (int x = 0; x < w; x++) {
+            int r = fgetc(file), g = fgetc(file), b = fgetc(file);
+            if (b < 0) return 2;
+            if (x < 140 || x >= 350 || b > 80 || r < 95 || g < 60) continue;
+            if (y < 30 || y >= 100 || (x >= 210 && x < 250) || x >= 310) outside++;
+            else if (x < 210 && r > 190 && g > 120) yellow++;
+            else if (x >= 250 && r <= 129 && g <= 129 && b <= 40) faded++;
+        }
+    }
+    fclose(file);
+    if (yellow >= 100 && faded >= 100 && outside == 0) return 0;
+    fprintf(stderr, "Emoji pixels: %d yellow, %d half opacity, %d outside\n", yellow, faded,
+            outside);
     return 1;
 }
 
@@ -190,6 +212,7 @@ int main(int argc, char **argv) {
     if ((argc == 5 || argc == 7) && !strcmp(argv[1], "pixel")) return golden(argc, argv);
     if (argc == 7 && !strcmp(argv[1], "delta")) return difference(argv);
     if (argc == 7 && !strcmp(argv[1], "ink")) return ink_edges(argv);
+    if (argc == 3 && !strcmp(argv[1], "glyphs")) return glyphs(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "size")) {
         int w, h;
         fclose(image(argv[2], &w, &h));

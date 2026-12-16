@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,7 +22,6 @@ import (
 	todex "tetra_language/cli/internal/cmd/materialize"
 	"tetra_language/cli/internal/cmd/run"
 	"tetra_language/compiler"
-	materializer "tetra_language/compiler/driver/materialize"
 	"tetra_language/compiler/ir/tsir"
 	ctarget "tetra_language/compiler/target"
 	"tetra_language/internal/strictjson"
@@ -715,56 +713,6 @@ func parseMemoryBudgetBytes(raw string) (int64, error) {
 		)
 	}
 	return n * multiplier, nil
-}
-
-func (cli cliInvocation) resolveTodexInput(
-	input string,
-) (todex.Source, error) {
-	entry, world, project, err := cli.resolveCLIInput(input)
-	source := todex.Source{Entry: entry, Options: materializer.SourceOptions{
-		World: world, ImplicitAllow: project == nil || !project.Found,
-	}}
-	if entry != "" {
-		source.Inputs = []string{entry}
-	}
-	if err != nil || source.Options.ImplicitAllow {
-		return source, err
-	}
-	source.Inputs = append(source.Inputs, project.CapsulePath)
-	if project.LockPath != "" {
-		source.Inputs = append(source.Inputs, project.LockPath)
-	}
-	if err := validateDiscoveredProjectLock(project, ""); err != nil {
-		return source, err
-	}
-	for _, manifest := range project.Manifests {
-		if !manifest.Native.Empty() {
-			return source, fmt.Errorf("Todex: native inputs are not portable")
-		}
-	}
-	for _, permission := range project.Manifest.Permissions {
-		switch permission {
-		case "io":
-			source.Options.Allow |= tsir.IO
-		case "surface":
-			source.Options.Allow |= tsir.Surface
-		case "ffi.deny":
-			continue
-		case `ffi.allow("tetra://packages/tetra-ui")`,
-			`ffi.allow("tetra://packages/tetra-surface")`:
-			if !slices.Contains(project.Manifest.Permissions, "surface") {
-				return source, fmt.Errorf("Todex: provider delegation requires surface")
-			}
-		case "link":
-			if !slices.Contains(project.Manifest.Permissions, "surface") {
-				return source, fmt.Errorf("Todex: arbitrary native linking is unavailable")
-			}
-			source.Options.Allow |= tsir.SurfaceLibrary
-		default:
-			return source, fmt.Errorf("Todex: unsupported Capsule permission %q", permission)
-		}
-	}
-	return source, nil
 }
 
 func (cli cliInvocation) runTodexBuild(

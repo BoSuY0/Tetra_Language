@@ -549,6 +549,7 @@ func lowerCheckedFuncWithOptions(
 		budgetEnabled:              policy.hasBudget,
 		budgetLocal:                budgetLocal,
 		discardLocal:               -1,
+		copyViewBase:               -1,
 		budgetScratchBase:          -1,
 		stagedTaskTarget:           stagedTarget,
 		callableParamTargets:       callableParamTargets,

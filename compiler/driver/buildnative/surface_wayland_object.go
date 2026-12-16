@@ -25,6 +25,8 @@ func buildSurfaceWaylandObject() (*tobj.Object, error) {
 		{"native/surface_linux.h", compilerOwnedSurfaceLinuxH},
 		{"native/surface_linux_device.h", compilerOwnedSurfaceLinuxDeviceH},
 		{"native/surface_linux_graph.h", compilerOwnedSurfaceLinuxGraphH},
+		{"native/surface_linux_vulkan.h", compilerOwnedSurfaceLinuxVulkanH},
+		{"native/surface_linux_vulkan.c", compilerOwnedSurfaceLinuxVulkanC},
 		{"native/surface_linux_window.h", compilerOwnedSurfaceLinuxWindowH},
 		{"native/surface_linux_wayland_wire.h", compilerOwnedSurfaceLinuxWaylandWireH},
 		{"native/surface_linux_device.c", compilerOwnedSurfaceLinuxDeviceC},
@@ -34,6 +36,7 @@ func buildSurfaceWaylandObject() (*tobj.Object, error) {
 		{"native/surface_linux_x11.c", compilerOwnedSurfaceLinuxX11C},
 		{"native/surface_linux_atlas.c", compilerOwnedSurfaceLinuxAtlasC},
 		{"native/surface_linux_dispatch.c", compilerOwnedSurfaceLinuxDispatchC},
+		{"native/surface_linux_batch.c", compilerOwnedSurfaceLinuxBatchC},
 	} {
 		if _, err := surfacebundle.Read(input.name, input.digest); err != nil {
 			return nil, err
@@ -62,28 +65,6 @@ func surfaceWaylandImports() map[string]string {
 		"wl_proxy_destroy", "wl_proxy_get_id", "wl_proxy_get_version", "wl_proxy_marshal_array_flags",
 	} {
 		imports[name] = "libwayland-client.so.0"
-	}
-	for _, name := range []string{
-		"vkAcquireNextImageKHR", "vkAllocateCommandBuffers", "vkAllocateDescriptorSets",
-		"vkAllocateMemory", "vkBeginCommandBuffer", "vkBindBufferMemory", "vkCmdBindDescriptorSets",
-		"vkCmdBindPipeline", "vkCmdClearColorImage", "vkCmdCopyBufferToImage", "vkCmdDispatch",
-		"vkCmdFillBuffer", "vkCmdPipelineBarrier", "vkCmdPushConstants", "vkCreateBuffer",
-		"vkCreateCommandPool", "vkCreateComputePipelines", "vkCreateDescriptorPool",
-		"vkCreateDescriptorSetLayout", "vkCreateDevice", "vkCreateFence", "vkCreateInstance",
-		"vkCreatePipelineLayout", "vkCreateSemaphore", "vkCreateShaderModule", "vkCreateSwapchainKHR",
-		"vkCreateWaylandSurfaceKHR", "vkDestroyBuffer", "vkDestroyCommandPool",
-		"vkDestroyDescriptorPool", "vkDestroyDescriptorSetLayout", "vkDestroyDevice",
-		"vkDestroyFence", "vkDestroyInstance", "vkDestroyPipeline", "vkDestroyPipelineLayout",
-		"vkDestroySemaphore", "vkDestroyShaderModule", "vkDestroySurfaceKHR",
-		"vkDestroySwapchainKHR", "vkDeviceWaitIdle", "vkEndCommandBuffer", "vkEnumeratePhysicalDevices",
-		"vkFreeMemory", "vkGetBufferMemoryRequirements", "vkGetDeviceQueue",
-		"vkGetPhysicalDeviceMemoryProperties", "vkGetPhysicalDeviceQueueFamilyProperties",
-		"vkGetPhysicalDeviceSurfaceCapabilitiesKHR", "vkGetPhysicalDeviceSurfaceFormatsKHR",
-		"vkGetPhysicalDeviceSurfaceSupportKHR", "vkGetSwapchainImagesKHR", "vkMapMemory",
-		"vkQueuePresentKHR", "vkQueueSubmit", "vkResetCommandBuffer", "vkResetFences", "vkUnmapMemory",
-		"vkUpdateDescriptorSets", "vkWaitForFences",
-	} {
-		imports[name] = "libvulkan.so.1"
 	}
 	addLinuxSurfaceImports(imports)
 	return imports

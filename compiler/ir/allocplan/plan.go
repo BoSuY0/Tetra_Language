@@ -75,6 +75,7 @@ type RegionReportSummary struct {
 }
 
 type Options struct {
+	EnableLeafStack        bool `json:",omitempty"`
 	EnableStackLowering    bool
 	EnableSmallHeapRuntime bool
 	EnableRegionPlanning   bool

@@ -2,17 +2,42 @@ module main
 
 func stage_width(area: WorkArea, width: f64) -> f64:
     if area.stacked:
-        return area.width - 2.0 * padding()
-    return width + area.width - START_WIDTH as f64
+        return area.width - 2.0 * gutter(area.width)
+    return width + aside_growth(area)
 
 func morph_stage(area: WorkArea) -> geom.Rect:
-    return r(padding(), panel_top(), stage_width(area, 510.0), 237.0)
+    return r(gutter(area.width), panel_top(), stage_width(area, 510.0), 237.0)
 
 func glass_stage(area: WorkArea) -> geom.Rect:
-    return r(padding(), panel_top(), stage_width(area, 548.0), panel_height())
+    return r(gutter(area.width), panel_top(), stage_width(area, 548.0), panel_height())
 
-func spring_box() -> geom.Rect:
-    return r(568.0, 343.0, 311.0, 72.0)
+func fit_shape(box: geom.Rect, prior: geom.Rect, next: geom.Rect) -> geom.Rect:
+    let travel = geom.max(1.0, prior.width - box.width - 10.0)
+    let left = (box.x - prior.x - 5.0) / travel
+    let x = next.x + 5.0 + left * (next.width - box.width - 10.0)
+    return move_shape(box, next, x, box.y)
+
+func fit_lenses(lens: inout Optics, prior: WorkArea, next: WorkArea) -> void
+uses mem:
+    let before = glass_stage(prior)
+    let after = glass_stage(next)
+    lens.front = fit_shape(lens.front, before, after)
+    lens.back = fit_shape(lens.back, before, after)
+
+func spring_box(area: WorkArea) -> geom.Rect:
+    return r(568.0, 343.0, text_panel_width(area) - 35.0, 72.0)
+
+// Keep the spring's simulation independent of the pane width.
+func spring_position(box: geom.Rect, x: f64) -> f64:
+    return box.x + 12.0 + (x - 580.0) * (box.width - 24.0) / 287.0
+
+func morph_rect(s: borrow Studio) -> geom.Rect:
+    let box = motion.rect(s.lab.morph)
+    let stage = morph_stage(s.area)
+    let width = geom.min(box.width, stage.width - 26.0)
+    let dx = (stage.width - 510.0) * 0.5 + stage.x - padding()
+    let x = real.clamp_f64(box.x + dx, stage.x + 13.0, stage.x + stage.width - width - 13.0)
+    return r(x, box.y, width, box.height)
 
 func morph_target(shape: Int) -> geom.Rect:
     if shape == 1:
@@ -20,15 +45,6 @@ func morph_target(shape: Int) -> geom.Rect:
     if shape == 2:
         return r(118.0, 276.0, 296.0, 92.0)
     return r(152.0, 301.0, 160.0, 55.0)
-
-func morph_label(shape: Int) -> ui.Caption:
-    return match shape:
-    case 1:
-        ui.caption("Card")
-    case 2:
-        ui.caption("Island")
-    case _:
-        ui.caption("Button")
 
 func shared_target(moved: Bool) -> geom.Rect:
     if moved:
@@ -39,21 +55,8 @@ func refractive_index(fraction: f64) -> f64:
     return 1.0 + 0.75 * fraction
 
 func material_view(s: borrow Studio, color: u32, now: f64) -> compositor.View:
-    let empty = glass.rounded_rect(r(0.0, 0.0, 0.0, 0.0))
-    let clip = body_clip(s.area)
-    var frame = compositor.View(
-        bounds: clip,
-        first: empty,
-        second: empty,
-        material: glass.clear(),
-        time: now,
-        intensity: 0.0,
-        color: color,
-        clip_top: clip.y,
-        clip_bottom: clip.y + clip.height,
-    )
-    if s.reduced:
-        frame.time = 0.0
+    var frame = compositor.scene(body_clip(s.area), color, now)
+    let clip = frame.bounds
     if s.tab == 3:
         frame.bounds = screen_rect(s.area, glass_stage(s.area))
         frame.intensity = 1.0
@@ -70,7 +73,7 @@ func material_view(s: borrow Studio, color: u32, now: f64) -> compositor.View:
     else if s.tab == 2:
         frame.bounds = screen_rect(s.area, morph_stage(s.area))
         frame.intensity = 0.84
-        let shape = screen_rect(s.area, motion.rect(s.lab.morph))
+        let shape = screen_rect(s.area, morph_rect(s))
         frame.first = glass.rounded_rect(shape, radius: s.lab.radius.position)
         if s.lab.merge:
             frame.second = glass.rounded_rect(screen_rect(s.area, s.lab.droplet), radius: 39.0)
@@ -80,122 +83,154 @@ func material_view(s: borrow Studio, color: u32, now: f64) -> compositor.View:
     else if s.theme == ui.GLASS:
         frame.bounds = r(14.0, clip.y + 1.0, s.area.window_width - 28.0, clip.height + 5.0)
         frame.intensity = 0.38
-        let width = s.area.width - 2.0 * padding()
-        let box = r(padding(), panel_top(), width, panel_height() + aside_y(s.area))
+        let x = gutter(s.area.width)
+        let width = s.area.width - 2.0 * x
+        let box = r(x, panel_top(), width, panel_height() + aside_y(s.area, s.tab))
         frame.first = glass.rounded_rect(screen_rect(s.area, box), radius: 18.0)
         frame.material.tint_mix = 0.14
-    frame.bounds = draw.intersect(frame.bounds, clip)
+    // Cropping the stage itself would rescale its light field as the user scrolls.
+    let visible = draw.intersect(frame.bounds, clip)
+    if visible.width <= 0.0 || visible.height <= 0.0:
+        return compositor.scene(clip, color)
     return frame
 
-func lab_shared(canvas: inout ui.Canvas, window: inout host.Host, lab: borrow Lab) -> void
+func lab_shared(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    lab: borrow Lab,
+    width: f64
+) -> void
 uses io, link, mem, surface:
     let p = canvas.palette
-    ui.text(canvas, window, "FLIP  /  SHARED CARD", 568.0, 235.0, p.muted)
-    ui.target(canvas, SWAP, r(568.0, 242.0, 311.0, 74.0))
-    draw.fill(canvas.batch, r(570.0, 249.0, 122.0, 60.0), p.raise, 8.0)
-    draw.fill(canvas.batch, r(745.0, 242.0, 125.0, 74.0), p.raise, 8.0)
-    if canvas.focus == SWAP:
-        draw.fill(canvas.batch, r(568.0, 318.0, 311.0, 1.0), p.accent)
-    let transform = motion.transform(lab.shared)
-    let to = lab.shared.last
-    let card = r(
-        to.x + transform.dx,
-        to.y + transform.dy,
-        to.width * transform.scale_x,
-        to.height * transform.scale_y
-    )
+    ui.caption_text(canvas, window, labs.flip(), 568.0, 232.0, p.muted)
+    let box = r(568.0, 242.0, width, 74.0)
+    ui.target(canvas, SWAP, box)
+    ax.add(canvas.access, SWAP, ax.BUTTON, labs.move())
+    let left = r(570.0, 249.0, geom.min(122.0, width * 0.44), 60.0)
+    let right = r(745.0 + width - 311.0, 242.0, 125.0, 74.0)
+    draw.fill(canvas.batch, left, p.raise, 8.0)
+    draw.fill(canvas.batch, right, p.raise, 8.0)
+    let shape = motion.rect(lab.shared)
+    let dx = (shape.x - 579.0) * (width - 311.0) / 172.0
+    let card = r(shape.x + dx, shape.y, shape.width, shape.height)
+    if ui.focused(canvas, SWAP):
+        ui.focus_ring(canvas, card, 8.0)
     draw.fill(canvas.batch, card, p.accent, 8.0)
-    ui.text(canvas, window, "Move", card.x + 11.0, card.y + card.height * 0.5 + 5.0, p.accent_ink)
+    let y = card.y + card.height * 0.5 + 5.0
+    ui.caption_text(canvas, window, labs.move(), card.x + 11.0, y, p.accent_ink)
 
-func paint_lab(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
+func spring_controls(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    lab: borrow Lab,
+    box: geom.Rect
+) -> void
 uses io, link, mem, surface:
-    let lab = s.lab
-    heading(
-        canvas,
-        window,
-        ui.caption("Morphs & motion"),
-        ui.caption("Change shapes, merge a droplet, or catch the spring while it moves.")
-    )
     let p = canvas.palette
-    draw.fill(canvas.batch, r(36.0, 220.0, 156.0, 30.0), 0x121125bcu32, 8.0)
-    ui.text(canvas, window, "SDF MORPH FIELD", 46.0, 241.0, 0xf7f3ffffu32)
-    let morph = motion.rect(lab.morph)
-    ui.caption_text(
-        canvas,
-        window,
-        morph_label(lab.shape),
-        morph.x + 19.0,
-        morph.y + morph.height * 0.5 + 5.0,
-        0xffffffffu32
-    )
-    if lab.merge:
-        ui.target(canvas, DROPLET, lab.droplet)
-        ui.text(
-            canvas,
-            window,
-            "Drag",
-            lab.droplet.x + 24.0,
-            lab.droplet.y + lab.droplet.height * 0.5 + 5.0,
-            0xffffffffu32
-        )
-    ui.panel(canvas, r(padding(), 453.0, stage_width(s.area, 510.0), 73.0))
-    let buttons = r(39.0, 472.0, 296.0, 34.0)
-    for i in 0..<3:
-        ui.caption_button(
-            canvas,
-            window,
-            ui.row(buttons, i, 3, 5.0),
-            SHAPE + i,
-            morph_label(i),
-            ui.SEGMENT,
-            lab.shape == i
-        )
-    ui.choice(
-        canvas,
-        window,
-        r(351.0, 475.0, 166.0, 28.0),
-        MERGE,
-        "Merge droplet",
-        ui.SWITCH,
-        lab.merge
-    )
-    let dx = aside_x(s.area, 550.0)
-    let dy = aside_y(s.area)
-    draw.translate(canvas.batch, dx, dy)
-    ui.panel(canvas, r(550.0, panel_top(), text_panel_width(s.area), panel_height()))
-    lab_shared(canvas, window, lab)
-    draw.fill(canvas.batch, r(568.0, 322.0, 311.0, 1.0), p.line)
-    ui.text(canvas, window, "INTERRUPTIBLE SPRING", 568.0, 338.0, p.muted)
-    let box = spring_box()
+    ui.caption_text(canvas, window, labs.spring(), box.x, 336.0, p.muted)
     ui.target(canvas, SPRING, box)
+    ax.add(canvas.access, SPRING, ax.BUTTON, labs.spring())
+    if ui.focused(canvas, SPRING):
+        ui.focus_ring(canvas, box, 8.0)
     draw.fill(canvas.batch, box, p.raise, 8.0)
     draw.fill(canvas.batch, r(box.x + 9.0, box.y + 34.0, box.width - 18.0, 2.0), p.line, 1.0)
-    let aim = r(lab.spring_x.target - 6.0, lab.spring_y.target - 6.0, 12.0, 12.0)
+    let target = spring_position(box, lab.spring_x.target)
+    let current = spring_position(box, lab.spring_x.position)
+    let aim = r(target - 6.0, lab.spring_y.target - 6.0, 12.0, 12.0)
     draw.fill(canvas.batch, aim, p.muted, 6.0)
-    let mass = r(lab.spring_x.position - 12.0, lab.spring_y.position - 12.0, 24.0, 24.0)
+    let mass = r(current - 12.0, lab.spring_y.position - 12.0, 24.0, 24.0)
     let clip = canvas.batch.clip
     canvas.batch.clip = draw.intersect(clip, box)
     draw.fill(canvas.batch, mass, p.accent, 12.0)
     canvas.batch.clip = clip
-    ui.text(canvas, window, "Stiffness", 568.0, 444.0, p.ink)
-    ui.text(canvas, window, "Damping", 568.0, 489.0, p.ink)
-    ui.slider(canvas, r(680.0, 426.0, 199.0, 27.0), STIFFNESS, lab.stiffness)
-    ui.slider(canvas, r(680.0, 471.0, 199.0, 27.0), DAMPING, lab.damping)
-    ui.text(canvas, window, "Click or drag the dot to retarget it.", 568.0, 510.0, p.muted)
-    draw.translate(canvas.batch, -dx, -dy)
+    ui.caption_text(canvas, window, labs.stiffness(), box.x, 444.0, p.ink)
+    ui.caption_text(canvas, window, labs.damping(), box.x, 489.0, p.ink)
+    let x = box.x + geom.min(112.0, box.width * 0.34)
+    let w = box.x + box.width - x
+    ui.slider(canvas, r(x, 421.0, w, 37.0), STIFFNESS, lab.stiffness)
+    ui.slider(canvas, r(x, 466.0, w, 37.0), DAMPING, lab.damping)
+    let stiffness = ui.percent(lab.stiffness)
+    let damping = ui.percent(lab.damping)
+    ax.add(canvas.access, STIFFNESS, ax.SLIDER, labs.stiffness(), value: stiffness, maximum: 100)
+    ax.add(canvas.access, DAMPING, ax.SLIDER, labs.damping(), value: damping, maximum: 100)
+    ui.caption_text(canvas, window, labs.retarget(), box.x, 512.0, p.muted)
 
-func lens_name(index: Int) -> ui.Caption:
-    return match index:
-    case 0:
-        ui.caption("Blur radius")
-    case 1:
-        ui.caption("Refraction index")
-    case 2:
-        ui.caption("Chromatic aberration")
-    case 3:
-        ui.caption("Fresnel rim glow")
-    case _:
-        ui.caption("Corner radius")
+func stage_tag(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    label: ui.Caption,
+    box: geom.Rect,
+    grip: Bool
+) -> void
+uses io, link, mem, surface:
+    draw.fill(canvas.batch, box, 0x14142dddu32, 8.0)
+    var x = box.x + 10.0
+    if grip:
+        for i in 0..<6:
+            let dot = ui.grid(r(box.x + 9.0, box.y + 8.0, 6.0, 10.0), i, 2, 3, 2.0)
+            draw.fill(canvas.batch, dot, 0xdad1ffffu32, 1.0)
+        x += 12.0
+    ui.caption_text(canvas, window, label, x, box.y + 18.0, 0xffffffffu32)
+
+func movable(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    id: Int,
+    box: geom.Rect,
+    label: ui.Caption
+) -> void
+uses io, link, mem, surface:
+    ui.target(canvas, id, box)
+    ax.add(canvas.access, id, ax.BUTTON, label)
+    var tag = r(box.x + 18.0, box.y + 16.0, 70.0, 26.0)
+    if id == DROPLET:
+        tag = r(box.x + 6.0, box.y + 26.0, 66.0, 26.0)
+    if ui.focused(canvas, id):
+        draw.fill(canvas.batch, ui.inset(tag, -4.0), 0x111324ffu32, 12.0)
+        draw.fill(canvas.batch, ui.inset(tag, -3.0), 0xffffffffu32, 11.0)
+    stage_tag(canvas, window, label, tag, true)
+
+func paint_lab(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
+uses io, link, mem, surface:
+    let lab = s.lab
+    let p = canvas.palette
+    let morph = morph_rect(s)
+    let label = labs.shape(lab.shape)
+    let x = morph.x + (morph.width - 69.0) * 0.5
+    let y = morph.y + (morph.height - 26.0) * 0.5
+    stage_tag(canvas, window, label, r(x, y, 69.0, 26.0), false)
+    if lab.merge:
+        movable(canvas, window, DROPLET, lab.droplet, labs.drag())
+    let stage = morph_stage(s.area)
+    ui.panel(canvas, r(stage.x, 453.0, stage.width, pane_height(s.area, 2) - 244.0))
+    var buttons = r(stage.x + 15.0, 472.0, stage.width - 214.0, 34.0)
+    var merge = r(stage.x + stage.width - 183.0, 470.0, 166.0, 38.0)
+    if narrow(s.area.width):
+        buttons = r(stage.x + 14.0, 464.0, stage.width - 28.0, 40.0)
+        merge = r(stage.x + 15.0, 513.0, stage.width - 30.0, 40.0)
+    ax.add(canvas.access, SHAPE_GROUP, ax.RADIO_GROUP, labs.field())
+    for i in 0..<3:
+        let b = ui.row(buttons, i, 3, 6.0)
+        ui.caption_button(
+            canvas,
+            window,
+            b,
+            SHAPE + i,
+            labs.shape(i),
+            ui.SEGMENT,
+            lab.shape == i,
+            role: ax.RADIO,
+            parent: SHAPE_GROUP
+        )
+    ui.caption_choice(canvas, window, merge, MERGE, labs.merge(), ui.SWITCH, lab.merge)
+    let dx = aside_x(s.area, 550.0)
+    let dy = aside_y(s.area, 2)
+    draw.translate(canvas.batch, dx, dy)
+    ui.panel(canvas, r(550.0, panel_top(), text_panel_width(s.area), panel_height()))
+    let box = spring_box(s.area)
+    lab_shared(canvas, window, lab, box.width)
+    spring_controls(canvas, window, lab, box)
+    draw.translate(canvas.batch, -dx, -dy)
 
 func lens_value(lens: Optics, index: Int) -> f64:
     return match index:
@@ -210,51 +245,44 @@ func lens_value(lens: Optics, index: Int) -> f64:
     case _:
         lens.corner
 
-func lens_row(canvas: inout ui.Canvas, window: inout host.Host, lens: Optics, index: Int) -> void
+func lens_row(
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    lens: Optics,
+    index: Int,
+    width: f64
+) -> void
 uses alloc, io, link, mem, surface:
-    let y = 251.0 + index as f64 * 45.0
+    let y = 258.0 + index as f64 * 45.0
     let v = lens_value(lens, index)
-    let rounded = (v * 100.0) as Int
-    ui.caption_text(canvas, window, lens_name(index), 607.0, y, canvas.palette.ink)
+    let box = r(606.0, y + 0.5, width, 32.0)
+    let id = GLASS_PARAMETER + index
+    if index != 1:
+        ui.parameter(canvas, window, box, id, labs.lens(index), v)
+        return
     var label = ui.format(canvas)
-    if index == 1:
-        let hundredths = (100.0 * refractive_index(v)) as Int
-        ui.number(label, hundredths / 100)
-        ui.append(label, ".")
-        ui.number(label, hundredths / 10 % 10)
-        ui.number(label, hundredths % 10)
-    else:
-        ui.number(label, rounded)
-        ui.append(label, "%")
-    ui.paint_label(label, canvas, window, 847.0, y, canvas.palette.muted)
-    ui.slider(canvas, r(605.0, y + 3.0, 274.0, 27.0), GLASS_PARAMETER + index, v)
+    let hundredths = (100.0 * refractive_index(v) + 0.5) as Int
+    ui.number(label, hundredths / 100)
+    ui.append(label, ".")
+    ui.number(label, hundredths / 10 % 10)
+    ui.number(label, hundredths % 10)
+    ui.parameter(canvas, window, box, id, labs.lens(index), v, display: ui.label_text(label))
 
 func paint_glass(canvas: inout ui.Canvas, window: inout host.Host, s: borrow Studio) -> void
 uses alloc, io, link, mem, surface:
     let lens = s.optics
-    heading(
-        canvas,
-        window,
-        ui.caption("Liquid Glass & shaders"),
-        ui.caption("Drag either lens across the light field. Change its optics in real time.")
-    )
-    draw.fill(canvas.batch, r(36.0, 220.0, 132.0, 29.0), 0x19172abeu32, 8.0)
-    ui.text(canvas, window, "LIVE BACKDROP", 46.0, 240.0, 0xfff5ffffu32)
-    draw.fill(canvas.batch, r(36.0, 490.0, 247.0, 25.0), 0x19172abeu32, 8.0)
-    ui.text(canvas, window, "UPLOAD  /  CAPTURE  /  BLUR  /  LENS", 45.0, 508.0, 0xfff5ffffu32)
-    ui.target(canvas, GLASS_BACK, lens.back)
-    ui.target(canvas, GLASS_FRONT, lens.front)
-    ui.text(canvas, window, "02   Lens", lens.back.x + 18.0, lens.back.y + 28.0, 0xffffffffu32)
-    ui.text(canvas, window, "01   Lens", lens.front.x + 18.0, lens.front.y + 28.0, 0xffffffffu32)
+    movable(canvas, window, GLASS_BACK, lens.back, labs.back())
+    movable(canvas, window, GLASS_FRONT, lens.front, labs.front())
     let dx = aside_x(s.area, 589.0)
-    let dy = aside_y(s.area)
+    let dy = aside_y(s.area, 3)
     draw.translate(canvas.batch, dx, dy)
-    var width = 307.0
+    var width = 307.0 + aside_growth(s.area)
     if s.area.stacked:
-        width = s.area.width - 2.0 * padding()
+        width = text_panel_width(s.area)
     ui.panel(canvas, r(589.0, panel_top(), width, panel_height()))
-    ui.text(canvas, window, "OPTICAL PARAMETERS", 607.0, 233.0, canvas.palette.muted)
+    ui.caption_text(canvas, window, labs.optics(), 606.0, 231.0, canvas.palette.muted)
     for i in 0..<5:
-        lens_row(canvas, window, lens, i)
-    ui.button(canvas, window, r(607.0, 480.0, 273.0, 32.0), GLASS_RESET, "Reset optics")
+        lens_row(canvas, window, lens, i, width - 34.0)
+    let reset = r(606.0, 477.0, width - 34.0, 36.0)
+    ui.caption_button(canvas, window, reset, GLASS_RESET, labs.reset())
     draw.translate(canvas.batch, -dx, -dy)

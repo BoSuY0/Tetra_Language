@@ -15,6 +15,9 @@ const (
 	MethodLinuxProcfsPhaseRSSSamplerV2 = "linux_procfs_phase_rss_sampler_v2"
 	MethodLinuxProcfsStatusVmRSSV1     = "linux_procfs_status_vmrss_v1"
 	MethodLinuxWait4RusageMaxRSSV1     = "linux_wait4_rusage_maxrss_v1"
+	MethodLinuxExitRSS                 = "linux_procfs_exit_rss"
+	MethodLinuxVmHWM                   = "linux_procfs_status_vmhwm"
+	PeakSourceVmHWM                    = "procfs_vmhwm_at_exit"
 	TargetOSLinux                      = "linux"
 	PeakSourceWait4RusageMaxRSS        = "wait4_rusage_maxrss"
 	UnitKilobytes                      = "kilobytes"
@@ -38,9 +41,17 @@ type Sample struct {
 	RSSPeakSource        string      `json:"rss_peak_source,omitempty"`
 	RUMaxRSSRaw          uint64      `json:"ru_maxrss_raw,omitempty"`
 	RUMaxRSSUnit         string      `json:"ru_maxrss_unit,omitempty"`
+	ExitMemory           *ExitMemory `json:"exit_memory,omitempty"`
 	MappingCount         *uint64     `json:"mapping_count,omitempty"`
 	Samples              []RSSSample `json:"samples,omitempty"`
 	Notes                []string    `json:"notes,omitempty"`
+}
+
+// A snapshot at the exit checkpoint. These values are not high-water marks.
+type ExitMemory struct {
+	PrivateBytes      uint64 `json:"private_bytes"`
+	SharedBytes       uint64 `json:"shared_bytes"`
+	ProportionalBytes uint64 `json:"proportional_bytes"`
 }
 
 type RSSSample struct {
@@ -71,7 +82,14 @@ func ReadFile(path string, artifactRoot string) (Sample, error) {
 func Validate(sample Sample) error {
 	switch sample.Schema {
 	case Schema:
-		if sample.Method != MethodLinuxProcfsWait4RSSSamplerV1 {
+		if sample.Method == MethodLinuxExitRSS {
+			if sample.RSSPeakSource != PeakSourceVmHWM || sample.RSSPeakBytes == 0 ||
+				sample.SampleCount != 1 || len(sample.Samples) != 1 ||
+				sample.Samples[0].Phase != "exit" ||
+				sample.Samples[0].RSSBytes != sample.RSSCurrentBytes {
+				return fmt.Errorf("expected one exit RSS sample with a VmHWM peak")
+			}
+		} else if sample.Method != MethodLinuxProcfsWait4RSSSamplerV1 {
 			return fmt.Errorf(
 				"RSS telemetry method = %q, want %q",
 				sample.Method,

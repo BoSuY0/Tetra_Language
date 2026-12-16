@@ -255,15 +255,6 @@ func (p Program) checkUnits(seal bool) (renderir.Module, error) {
 	if err != nil {
 		return render, fmt.Errorf("TSIR: memory identities: %w", err)
 	}
-	for i, u := range p.Units {
-		digest := strings.TrimPrefix(plans[u.Name], "memory-plan:sha256:")
-		if seal {
-			p.Units[i].MemoryPlan = digest
-		}
-		if len(digest) != 64 || p.Units[i].MemoryPlan != digest {
-			return render, fmt.Errorf("TSIR: memory plan differs for %q", u.Name)
-		}
-	}
 	if checked.RenderIR != nil {
 		render = *checked.RenderIR
 		slices.SortFunc(render.Kernels, func(a, b renderir.Kernel) int {
@@ -272,6 +263,26 @@ func (p Program) checkUnits(seal bool) (renderir.Module, error) {
 		slices.SortFunc(render.Passes, func(a, b renderir.PassSignature) int {
 			return strings.Compare(a.Name, b.Name)
 		})
+	}
+	// A single plan scheme covers the entire closure. Retain verification of
+	// previously signed legacy bundles against the original pipeline digests.
+	expected := 64
+	if seal || strings.HasPrefix(p.Units[0].MemoryPlan, planPrefix) {
+		p.Render = render
+		plans, err = portablePlans(p)
+		if err != nil {
+			return render, err
+		}
+		expected += len(planPrefix)
+	}
+	for i, u := range p.Units {
+		digest := strings.TrimPrefix(plans[u.Name], "memory-plan:sha256:")
+		if seal {
+			p.Units[i].MemoryPlan = digest
+		}
+		if len(digest) != expected || p.Units[i].MemoryPlan != digest {
+			return render, fmt.Errorf("TSIR: memory plan differs for %q", u.Name)
+		}
 	}
 	return render, nil
 }

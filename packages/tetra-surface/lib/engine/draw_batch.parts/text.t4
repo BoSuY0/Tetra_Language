@@ -15,7 +15,8 @@ pub func shape_bytes(
     renderer: inout host.Host,
     text: *const u8,
     bytes: Int,
-    heading: Bool = false
+    heading: Bool = false,
+    caption: Bool = false
 ) -> Int
 uses io, link, mem, surface:
     var font = batch.body
@@ -23,7 +24,7 @@ uses io, link, mem, surface:
         font = batch.title
     if batch.overflow:
         return 0
-    return host.shape(renderer, batch.atlas, font, text, bytes, batch.glyphs, GLYPHS)
+    return host.shape(renderer, batch.atlas, font, text, bytes, batch.glyphs, GLYPHS, caption)
 
 func glyph(batch: borrow Batch, row: Int, field: Int) -> Int:
     unsafe:
@@ -51,6 +52,16 @@ pub func text_index(batch: borrow Batch, count: Int, x: f64, length: Int) -> Int
         pen += width
     return length
 
+// Snap in screen space so fractional scrolling does not blur text decorations.
+pub func text_edge(batch: borrow Batch, x: f64) -> f64:
+    return real.round_f64((x + batch.origin_x) * batch.scale) / batch.scale - batch.origin_x
+
+pub func text_baseline(batch: borrow Batch, y: f64) -> f64:
+    return real.round_f64((y + batch.origin_y) * batch.scale) / batch.scale - batch.origin_y
+
+pub func stroke_width(batch: borrow Batch, width: f64 = 1.0) -> f64:
+    return geom.max(1.0, real.round_f64(width * batch.scale)) / batch.scale
+
 pub func paint_run(batch: inout Batch, count: Int, x: f64, baseline: f64, rgba: u32) -> void
 uses mem:
     let scale = batch.scale
@@ -63,7 +74,16 @@ uses mem:
         let dy = real.round_f64(yy) / scale - batch.origin_y
         let width = glyph(batch, i, 8) as f64
         let height = glyph(batch, i, 9) as f64
-        let bounds = geom.rect(dx, dy, width / scale, height / scale)
+        var bounds = geom.rect(dx, dy, width / scale, height / scale)
+        var shape = bounds
+        if glyph(batch, i, 14) != 0:
+            // Fixed-size emoji strikes can be much larger than the requested font.
+            let w = (glyph(batch, i, 12) - glyph(batch, i, 10)) as f64 / 64.0
+            let h = (glyph(batch, i, 13) - glyph(batch, i, 11)) as f64 / 64.0
+            bounds.width = geom.max(1.0, real.round_f64(w)) / scale
+            bounds.height = geom.max(1.0, real.round_f64(h)) / scale
+            // Textured quads have no SDF box. Its width sign selects premultiplied ink.
+            shape.width = -1.0
         let uv = geom.rect(
             glyph(batch, i, 6) as f64 / ATLAS_WIDTH as f64,
             glyph(batch, i, 7) as f64 / ATLAS_HEIGHT as f64,
@@ -72,6 +92,6 @@ uses mem:
         )
         emit(
             batch,
-            Quad(bounds: bounds, uv: uv, shape: bounds, rgba: rgba, radius: 0.0, textured: true)
+            Quad(bounds: bounds, uv: uv, shape: shape, rgba: rgba, radius: 0.0, textured: true)
         )
         pen += glyph(batch, i, 2) as f64 / 64.0

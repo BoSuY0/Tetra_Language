@@ -1,0 +1,124 @@
+module localization.chrome
+
+import lib.ui.controls as ui
+
+pub func brand() -> ui.Caption:
+    return ui.caption("Tetra Studio")
+
+pub func product() -> ui.Caption:
+    return ui.caption("Interface workbench")
+
+pub func sections() -> ui.Caption:
+    return ui.caption("Workbench sections")
+
+pub func unavailable() -> ui.Caption:
+    return ui.caption("Unavailable")
+
+pub func wasm() -> ui.Caption:
+    return ui.caption("Wasm")
+
+pub func idle() -> ui.Caption:
+    return ui.caption("Idle")
+
+pub func no_sample() -> ui.Caption:
+    return ui.caption("—")
+
+pub func stats(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("FPS")
+    case 1:
+        ui.caption("Frame")
+    case 2:
+        ui.caption("Wasm memory")
+    case 3:
+        ui.caption("RSS")
+    case _:
+        ui.caption("Renderer")
+
+pub func theme(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Light")
+    case 1:
+        ui.caption("Dark")
+    case _:
+        ui.caption("Glass")
+
+pub func tabs(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Controls")
+    case 1:
+        ui.caption("Layouts")
+    case 2:
+        ui.caption("Motion")
+    case _:
+        ui.caption("Liquid Glass")
+
+pub func short_glass() -> ui.Caption:
+    return ui.caption("Glass")
+
+pub func titles(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Controls & inputs")
+    case 1:
+        ui.caption("Layouts & lists")
+    case 2:
+        ui.caption("Morphs & motion")
+    case _:
+        ui.caption("Liquid Glass")
+
+pub func detail(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Try the controls, then edit text and preview Markdown.")
+    case 1:
+        ui.caption("Resize the panes or explore a list of 100,000 rows.")
+    case 2:
+        ui.caption("Change the shape, merge a droplet or catch the moving dot.")
+    case _:
+        ui.caption("Drag either lens and adjust how it bends light.")
+
+pub func compact_detail(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Edit text and preview Markdown.")
+    case 1:
+        ui.caption("Explore a list of 100,000 rows.")
+    case 2:
+        ui.caption("Change shapes and move the dot.")
+    case _:
+        ui.caption("Drag a lens to move it.")
+
+pub func kit() -> ui.Caption:
+    return ui.caption("Tetra Surface  /  UI kit")
+
+pub func keys() -> ui.Caption:
+    return ui.caption("Tab to focus   ·   Enter to activate   ·   Esc to close")
+
+pub func edit_keys() -> ui.Caption:
+    return ui.caption("Ctrl+Z undo   ·   Ctrl+Y redo   ·   Ctrl+X cut")
+
+pub func list_keys() -> ui.Caption:
+    return ui.caption("Arrows to select   ·   Home or End to jump")
+
+pub func slider_keys() -> ui.Caption:
+    return ui.caption("Arrows to adjust   ·   Home or End for limits")
+
+pub func range_keys() -> ui.Caption:
+    return ui.caption("Arrows: upper limit   ·   Shift+arrows: lower limit")
+
+pub func move_keys() -> ui.Caption:
+    return ui.caption("Arrows to move   ·   Hold Shift for 1 px steps")
+
+pub func themes() -> ui.Caption:
+    return ui.caption("Theme")
+
+pub func motion(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Motion: On")
+    case _:
+        ui.caption("Motion: Off")

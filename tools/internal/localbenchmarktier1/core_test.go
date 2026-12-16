@@ -135,7 +135,8 @@ func TestWriteAuditKeepsLinesWithinLimit(t *testing.T) {
 	}
 }
 
-func TestExecuteActorPingPongTetraCollectsBuiltinRuntimeActorDomainBytes(t *testing.T) {
+func buildTestCLI(t *testing.T) (string, string, []string) {
+	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("linux/amd64 only")
 	}
@@ -177,6 +178,11 @@ func TestExecuteActorPingPongTetraCollectsBuiltinRuntimeActorDomainBytes(t *test
 		)
 	}
 
+	return outDir, tetraTool, env
+}
+
+func TestExecuteActorPingPongTetraCollectsBuiltinRuntimeActorDomainBytes(t *testing.T) {
+	outDir, tetraTool, env := buildTestCLI(t)
 	optimizerArtifact, err := writeOptimizerArtifact(outDir)
 	if err != nil {
 		t.Fatalf("write optimizer artifact: %v", err)
@@ -1193,14 +1199,13 @@ func TestCollectTetraMetadataAttachesRuntimeFeatureEvidence(t *testing.T) {
 
 func TestRunCommandWithRSSCollectsLiveSampleAndPeak(t *testing.T) {
 	if runtime.GOOS != "linux" {
-		t.Skip("linux procfs/wait4 RSS sampler")
+		t.Skip("linux procfs exit RSS sampler")
 	}
 	stdout, stderr, exitCode, elapsed, sample, err := runCommandWithRSS(
 		2*time.Second,
 		[]string{"/bin/sh", "-c", "printf rss-ok; sleep 0.05"},
 		os.Environ(),
 		"rss_probe_tetra",
-		500*time.Microsecond,
 	)
 	if err != nil {
 		t.Fatalf("runCommandWithRSS: %v stderr=%s", err, string(stderr))

@@ -23,14 +23,51 @@ uses io, link, mem, surface:
 func hover(s: inout Studio, canvas: inout ui.Canvas) -> void
 uses mem:
     var id = 0
-    if s.pointer.over:
+    if s.pointer.over && !s.pointer.touch:
         id = ui.hit(canvas, s.pointer.x, s.pointer.y)
     if id == 0:
+        canvas.hover = 0
         motion.retarget(s.hover, 0.0)
     else if id != canvas.hover || s.hover.target == 0.0:
         s.hover_age = 0.0
         canvas.hover = id
         s.hover = motion.spring(0.0, 1.0)
+
+func cursor_for(id: Int) -> Int:
+    if id <= 0:
+        return host.CURSOR_DEFAULT
+    if is_editor(id):
+        return host.CURSOR_TEXT
+    if is_slider(id) || id == SPLIT:
+        return host.CURSOR_EW
+    if id == SCROLLBAR || id == PAGE_TRACK:
+        return host.CURSOR_NS
+    if id == GLASS_FRONT || id == GLASS_BACK || id == DROPLET:
+        return host.CURSOR_MOVE
+    if id == SPRING:
+        return host.CURSOR_CROSSHAIR
+    return host.CURSOR_HAND
+
+func pointer_feedback(s: inout Studio, canvas: inout ui.Canvas, window: inout host.Host) -> void
+uses io, link, mem, surface:
+    hover(s, canvas)
+    var cursor = cursor_for(canvas.hover)
+    if s.pointer.drag > 0 && !s.pointer.touch:
+        cursor = cursor_for(s.pointer.drag)
+    if s.pointer.cursor != cursor:
+        host.cursor(window, cursor)
+        s.pointer.cursor = cursor
+
+func cancel_pointer(s: inout Studio, canvas: inout ui.Canvas) -> void
+uses mem:
+    if s.pointer.touch && s.pointer.drag != 0:
+        canvas.focus = s.pointer.before
+    s.pointer.touch = false
+    s.pointer.drag = 0
+    s.pointer.over = false
+    canvas.press = 0
+    motion.retarget(s.press, 0.0)
+    hover(s, canvas)
 
 func select_text(
     s: inout Studio,
@@ -47,17 +84,42 @@ uses io, link, mem, surface:
         editor.pointer(s.line, line, canvas, window, s.pointer.x, box, extend)
     else if id == SOURCE:
         editor.pointer(s.source, source, canvas, window, s.pointer.x, box, extend)
+    if !extend && s.pointer.taps > 1:
+        if id == LINE:
+            if s.pointer.taps == 2:
+                editor.select_word(s.line, line)
+            else:
+                editor.select_all(s.line)
+        else if id == SOURCE:
+            if s.pointer.taps == 2:
+                editor.select_word(s.source, source)
+            else:
+                editor.select_all(s.source)
 
 func press_at(s: inout Studio, canvas: inout ui.Canvas, id: Int, now: u64) -> void
 uses mem:
-    if canvas.focus != id:
-        s.paste_target = 0
+    if canvas.focus != id || is_editor(id):
+        s.edit.target = 0
     let x = s.pointer.x
     let y = s.pointer.y
-    canvas.focus = id
+    canvas.show_focus = false
+    s.pointer.before = canvas.focus
+    if id != 0 || !s.blocks.modal:
+        canvas.focus = id
     canvas.press = id
     s.press = motion.spring(0.0, 1.0, stiffness: 420.0, damping: 31.0)
     s.pointer.drag = id
+    if id == 0 && s.pointer.touch && draw.contains(body_clip(s.area), x, y):
+        if !s.blocks.modal && !s.blocks.menu && !s.controls.select_open:
+            s.pointer.drag = PAGE_PAN
+    let previous = s.pointer.clicked
+    let nearby = real.abs_f64(x - s.pointer.start_x) + real.abs_f64(y - s.pointer.start_y)
+    if id == s.pointer.last && now >= previous && now - previous < 360000000u64 && nearby < 6.0:
+        s.pointer.taps = 1 + s.pointer.taps % 3
+    else:
+        s.pointer.taps = 1
+    s.pointer.last = id
+    s.pointer.clicked = now
     s.pointer.start_x = x
     s.pointer.start_y = y
     s.pointer.time = now
@@ -69,20 +131,41 @@ uses mem:
         s.blocks.scroll.velocity = 0.0
     if id == RANGE:
         let hit = ui.fraction(box, x)
-        s.controls.range_left = real.abs_f64(hit - s.controls.low) <
-            real.abs_f64(hit - s.controls.high)
-    if is_slider(id) || id == SCROLLBAR || id == SPRING:
+        s.controls.range_left = ui.lower_thumb(s.controls.low, s.controls.high, hit)
+    if id == SCROLLBAR:
+        s.pointer.dy = ui.scroll_grab(list_thumb(s.blocks), y - body_y(s.area))
+    if id == PAGE_TRACK:
+        s.pointer.dy = ui.scroll_grab(page_thumb(s), y)
+    if is_slider(id) && !s.pointer.touch || id == SCROLLBAR || id == SPRING || id == PAGE_TRACK:
         drag_control(s, canvas, y, now)
 
 func release_at(s: inout Studio, canvas: inout ui.Canvas, id: Int, time: u64) -> void
 uses mem:
     let original = s.pointer.drag
+    if s.pointer.touch && is_slider(original) && !s.pointer.moved:
+        drag_control(s, canvas, s.pointer.y, time)
     s.pointer.drag = 0
+    s.pointer.touch = false
     motion.retarget(s.press, 0.0)
     if original == LIST && time > s.pointer.time + 100000000u64:
         s.blocks.scroll.velocity = 0.0
     if id == original && !s.pointer.moved:
         activate(s, canvas, id, s.pointer.y)
+
+func pan_gesture(s: borrow Studio, dx: f64, dy: f64, before: f64) -> Bool:
+    if !s.pointer.touch || !s.pointer.moved || dy <= dx || page_limit(s) == 0.0:
+        return false
+    let id = s.pointer.drag
+    if id == SCROLLBAR || id == PAGE_TRACK || id == GLASS_FRONT || id == GLASS_BACK:
+        return false
+    if id == SPRING || id == DROPLET || s.blocks.modal || s.blocks.menu || s.controls.select_open:
+        return false
+    if id == LIST:
+        let current = s.blocks.scroll.offset
+        if s.pointer.y > before:
+            return current <= 0.0 && s.area.y > 0.0
+        return current >= scroll_max(s.blocks) && s.area.y < page_limit(s)
+    return draw.contains(body_clip(s.area), s.pointer.start_x, s.pointer.start_y)
 
 func pointer_event(
     s: inout Studio,
@@ -102,10 +185,23 @@ uses io, link, mem, surface:
         if s.pointer.drag > 0:
             let dx = real.abs_f64(s.pointer.x - s.pointer.start_x)
             let dy = real.abs_f64(s.pointer.y - s.pointer.start_y)
-            s.pointer.moved = s.pointer.moved || dx + dy >= 4.0
-            if is_editor(s.pointer.drag):
+            let started = s.pointer.moved
+            var threshold = 4.0
+            if s.pointer.touch:
+                threshold = 7.0
+            s.pointer.moved = started || dx + dy >= threshold
+            if !started && pan_gesture(s, dx, dy, y_before):
+                s.pointer.drag = PAGE_PAN
+                canvas.focus = s.pointer.before
+                canvas.press = 0
+            if s.pointer.drag == PAGE_PAN && s.pointer.moved:
+                let top = s.area.y + y_before - s.pointer.y
+                s.area.y = real.clamp_f64(top, 0.0, page_limit(s))
+            else if is_editor(s.pointer.drag) && !s.pointer.touch && s.pointer.moved:
                 select_text(s, canvas, window, line, source, true)
             else if s.pointer.moved:
+                if !started && s.pointer.drag == RANGE && s.controls.low == s.controls.high:
+                    s.controls.range_left = s.pointer.x < s.pointer.start_x
                 drag_control(s, canvas, y_before, event.now_ns)
             s.pointer.time = event.now_ns
         return
@@ -117,21 +213,30 @@ uses io, link, mem, surface:
         return
     let id = ui.hit(canvas, s.pointer.x, s.pointer.y)
     if event.down:
+        s.pointer.touch = event.modifiers & host.TOUCH != 0
         press_at(s, canvas, id, event.now_ns)
+        if s.pointer.touch:
+            return
         select_text(s, canvas, window, line, source, false)
     else:
+        if s.pointer.touch && !s.pointer.moved && id == s.pointer.drag:
+            select_text(s, canvas, window, line, source, false)
         release_at(s, canvas, id, event.now_ns)
-    focus_ime(s, window, canvas.focus, line, source)
 
 func wheel(s: inout Studio, dx: f64, delta: f64) -> Bool
 uses mem:
     let p = s.pointer
     let clip = body_clip(s.area)
-    if s.blocks.modal || p.y < clip.y || p.y >= clip.y + clip.height:
+    if s.blocks.modal || s.blocks.menu || s.controls.select_open || !draw.contains(clip, p.x, p.y):
         return false
     let box = screen_rect(s.area, viewport(s.blocks))
-    if s.tab != 1 || !draw.contains(box, p.x, p.y):
-        let x = real.clamp_f64(s.area.x + dx, 0.0, s.area.width - s.area.window_width)
+    let current = s.blocks.scroll.offset
+    let top = delta < 0.0 && current <= 0.0 && s.area.y > 0.0
+    let bottom = delta > 0.0 && current >= scroll_max(s.blocks) && s.area.y < page_limit(s)
+    if s.tab != 1 || !draw.contains(box, p.x, p.y) || top || bottom:
+        var x = s.area.x
+        if s.area.width > s.area.window_width:
+            x = real.clamp_f64(s.area.x + dx, 0.0, s.area.width - s.area.window_width)
         let y = real.clamp_f64(s.area.y + delta, 0.0, page_limit(s))
         let changed = x != s.area.x || y != s.area.y
         s.area.x = x
@@ -152,29 +257,6 @@ uses mem:
         )
     return false
 
-func editor_key(
-    entry: inout editor.Editor,
-    buffer: inout []u8,
-    window: inout host.Host,
-    key: Int,
-    modifiers: Int
-) -> Bool
-uses alloc, io, link, mem, surface:
-    if modifiers & host.CONTROL != 0:
-        if key == 97:
-            editor.select_all(entry)
-        else if key == 99 || key == 120:
-            let copied = editor.copy(entry, buffer, window)
-            if key == 120 && copied == host.OK:
-                editor.erase(entry, buffer, true)
-        else if key == 118:
-            return host.paste(window) == host.OK
-    else if key == host.BACKSPACE || key == host.DELETE:
-        editor.erase(entry, buffer, key == host.BACKSPACE)
-    else:
-        editor.move(entry, buffer, key, modifiers & host.SHIFT != 0)
-    return false
-
 func key_event(
     s: inout Studio,
     canvas: inout ui.Canvas,
@@ -185,76 +267,62 @@ func key_event(
 ) -> Bool
 uses alloc, io, link, mem, surface:
     let key = event.key
-    if key == 113 && event.modifiers & host.CONTROL != 0:
+    let shortcut = event.modifiers & (host.CONTROL | host.META) != 0
+    if key == 113 && shortcut:
         return false
+    if event.modifiers & host.ALT != 0 || shortcut && key == host.TAB:
+        return true
     let id = canvas.focus
+    let old_y = s.area.y
+    canvas.show_focus = true
     if key == host.ESCAPE:
-        if s.blocks.modal:
-            s.blocks.modal = false
-            canvas.focus = DIALOG
-        else if s.blocks.menu:
-            s.blocks.menu = false
-            canvas.focus = MENU
-        else if s.controls.select_open:
-            s.controls.select_open = false
-            canvas.focus = SELECT
-        else:
-            canvas.focus = 0
+        close_overlay(s, canvas)
     else if key == host.TAB:
-        canvas.focus = ui.next(canvas, id, event.modifiers & host.SHIFT != 0)
-    else if s.tab == 0 && is_editor(id):
-        var paste = false
-        if id == LINE:
-            paste = editor_key(s.line, line, window, key, event.modifiers)
+        if s.blocks.menu || s.controls.select_open:
+            close_overlay(s, canvas)
         else:
-            paste = editor_key(s.source, source, window, key, event.modifiers)
-        if paste:
-            s.paste_target = id
-    else if !s.blocks.modal && key >= 49 && key <= 52:
-        choose_tab(s, canvas, key - 49)
-    else if is_slider(id) && (key == host.LEFT || key == host.RIGHT):
-        if id == RANGE:
-            s.controls.range_left = event.modifiers & host.SHIFT != 0
-        var delta = 0.025
-        if key == host.LEFT:
-            delta = -delta
-        set_slider(s, id, get_slider(s, id) + delta)
-    else if key == host.ENTER || key == 32:
-        let box = ui.bounds(canvas, id)
-        activate(s, canvas, id, box.y + box.height * 0.5)
-    else if id == LIST && (key == host.UP || key == host.DOWN):
-        var distance = 48.0
-        if key == host.UP:
-            distance = -distance
-        let end = scroll_max(s.blocks)
-        s.blocks.scroll = motion.scroll(real.clamp_f64(s.blocks.scroll.offset + distance, 0.0, end))
+            canvas.focus = tab_stop(s, canvas, event.modifiers & host.SHIFT != 0)
+    else if s.tab == 0 && is_editor(id):
+        s.edit.field = id
+        if id == LINE:
+            editor_key(s.edit, s.line, line, window, key, event.modifiers)
+        else:
+            editor_key(s.edit, s.source, source, window, key, event.modifiers)
+    else if !shortcut:
+        navigation(s, canvas, event)
     if canvas.focus != id:
-        s.paste_target = 0
-    focus_ime(s, window, canvas.focus, line, source)
+        s.edit.target = 0
+    if s.area.y == old_y:
+        s.focus_pending = true
+    sync_edit(s, canvas, window, line, source)
     return true
 
-func insert_event(
-    s: inout Studio,
-    window: inout host.Host,
-    event: host.Event,
-    id: Int,
-    line: inout []u8,
-    source: inout []u8
-) -> void
-uses alloc, io, link, mem, surface:
-    if event.kind == host.CLIPBOARD:
-        let destination = s.paste_target
-        s.paste_target = 0
-        if id != destination:
+// Resolve assistive actions against the current hit tree so stale controls,
+// including those behind a popup, cannot activate anything.
+func access_event(s: inout Studio, canvas: inout ui.Canvas, event: host.Event) -> void
+uses mem:
+    let requested = event.x as Int
+    let row = requested - LIST_ITEM
+    var id = requested
+    if row >= 0:
+        if s.tab != 1 || row >= s.blocks.content.count:
             return
-    if s.tab != 0 || !is_editor(id) || event.bytes <= 0 || event.bytes > editor.CAPACITY:
+        id = LIST
+    let box = ui.bounds(canvas, id)
+    if box.height <= 0.0 || box.width <= 0.0:
         return
-    let text = host.event_text(window, event.bytes)
-    if id == LINE:
-        editor.replace_bytes(s.line, line, text.bytes, text.size)
-    else:
-        editor.replace_bytes(s.source, source, text.bytes, text.size)
-    focus_ime(s, window, id, line, source)
+    if canvas.focus != id:
+        s.edit.target = 0
+    canvas.focus = id
+    canvas.show_focus = true
+    s.focus_pending = true
+    if row >= 0:
+        let offset = s.blocks.scroll.offset as i64
+        let visible = list.fixed_window(s.blocks.content, offset, s.blocks.list_height, 0)
+        if row >= visible.first && row < visible.end:
+            s.blocks.selected = row
+    else if event.y == 1.0 && id != LIST:
+        activate(s, canvas, id, box.y + box.height * 0.5)
 
 func events(
     s: inout Studio,
@@ -267,28 +335,37 @@ uses alloc, io, link, mem, surface:
     for _ in 0..<128:
         guard let event = host.next_event(window) else:
             return true
+        s.refresh_at = 0u64
         if event.kind == host.CLOSE:
             return false
+        if event.kind == host.ACCESS:
+            access_event(s, canvas, event)
+            sync_edit(s, canvas, window, line, source)
+            return true
         if event.kind == host.POINTER || event.kind == host.BUTTON:
             pointer_event(s, canvas, window, event, line, source)
+            if event.kind == host.BUTTON && !s.pointer.touch:
+                sync_edit(s, canvas, window, line, source)
+                if !event.down || event.button == 2:
+                    return true
         else if event.kind == host.SCROLL:
             if wheel(s, event.x, event.y):
-                focus_ime(s, window, canvas.focus, line, source)
+                sync_edit(s, canvas, window, line, source)
         else if event.kind == host.KEY && event.down:
             if !key_event(s, canvas, window, event, line, source):
                 return false
-        else if event.kind == host.TEXT || event.kind == host.CLIPBOARD:
-            insert_event(s, window, event, canvas.focus, line, source)
-        else if event.kind == host.DELETE_TEXT && s.tab == 0:
+            if s.focus_pending:
+                return true
+        else if is_text_event(event.kind) && s.tab == 0 && is_editor(canvas.focus):
+            s.edit.field = canvas.focus
             if canvas.focus == LINE:
-                editor.delete_surrounding(s.line, line, event.x as Int, event.y as Int)
-            else if canvas.focus == SOURCE:
-                editor.delete_surrounding(s.source, source, event.x as Int, event.y as Int)
-            focus_ime(s, window, canvas.focus, line, source)
-        else if event.kind == host.FOCUS && !event.down:
-            s.pointer.over = false
-            s.pointer.drag = 0
-            s.paste_target = 0
-            motion.retarget(s.press, 0.0)
-            hover(s, canvas)
+                edit_event(s.edit, s.line, line, window, event)
+            else:
+                edit_event(s.edit, s.source, source, window, event)
+            sync_edit(s, canvas, window, line, source)
+        else if event.kind == host.CANCEL || event.kind == host.FOCUS && !event.down:
+            cancel_pointer(s, canvas)
+            s.line.composing = 0
+            s.source.composing = 0
+            s.edit.target = 0
     return true

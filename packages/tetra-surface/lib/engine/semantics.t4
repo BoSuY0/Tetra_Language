@@ -1,0 +1,174 @@
+// A bounded semantic tree for immediate-mode surfaces. No text pointers escape a frame.
+module lib.engine.semantics
+
+import lib.engine.host as host
+import lib.engine.text_view as text
+
+pub struct Tree:
+    data: *mut u8
+    used: Int
+    count: Int
+    previous: Int
+    focus: Int
+    previous_focus: Int
+    active: Int
+    changed: Bool
+    valid: Bool
+
+// Keep the common roles in sync with the scene accessibility vocabulary.
+pub const GROUP: Int = 2
+pub const TAB_LIST: Int = 5
+pub const BUTTON: Int = 7
+pub const TEXTBOX: Int = 8
+pub const SELECT: Int = 9
+pub const MENU: Int = 10
+pub const DIALOG: Int = 11
+pub const PROGRESS: Int = 12
+pub const STATUS: Int = 13
+pub const ALERT: Int = 17
+pub const TAB: Int = 18
+pub const CHECKBOX: Int = 19
+pub const SWITCH: Int = 20
+pub const RADIO_GROUP: Int = 21
+pub const RADIO: Int = 22
+pub const SLIDER: Int = 23
+pub const RANGE: Int = 24
+pub const SPLITTER: Int = 25
+pub const LISTBOX: Int = 26
+pub const OPTION: Int = 27
+pub const MENU_ITEM: Int = 28
+pub const TOGGLE: Int = 29
+pub const DISCLOSURE: Int = 30
+pub const MENU_BUTTON: Int = 31
+pub const HEADING: Int = 32
+pub const DISABLED_BUTTON: Int = 33
+pub const WORK_BYTES: Int = 8192
+const HEADER: Int = 32
+const MAX_NODES: Int = 128
+
+pub func empty() -> Tree:
+    unsafe:
+        return Tree(
+            data: 0usize as *mut u8,
+            used: 0,
+            count: 0,
+            previous: -1,
+            focus: 0,
+            previous_focus: 0,
+            active: 0,
+            changed: false,
+            valid: false,
+        )
+
+// Keep this scratch space private and alive while the tree is attached.
+pub func attach(work: inout []u8, offset: Int = 0) -> Tree
+uses mem:
+    var tree = empty()
+    if offset >= 0 && offset <= work.len - WORK_BYTES:
+        unsafe:
+            tree.data = __method.offset(work.ptr as *mut u8, offset as isize)
+        tree.valid = true
+    return tree
+
+pub func begin(tree: inout Tree, focus: Int) -> void
+uses mem:
+    unsafe:
+        tree.valid = tree.data as usize != 0usize
+    tree.focus = focus
+    tree.active = 0
+    tree.used = 0
+    tree.count = 0
+
+// A popup can omit the covered controls until begin starts its own subtree.
+pub func pause(tree: inout Tree) -> void
+uses mem:
+    tree.valid = false
+
+func byte(tree: inout Tree, value: u8) -> void
+uses mem:
+    unsafe:
+        let out = tree.data.offset(tree.used as isize)
+        if tree.used >= tree.previous || out.read() != value:
+            tree.changed = true
+            out.write(value)
+    tree.used += 1
+
+func word(tree: inout Tree, value: Int) -> void
+uses mem:
+    let v = value as u32
+    byte(tree, v as u8)
+    byte(tree, (v >> 8u32) as u8)
+    byte(tree, (v >> 16u32) as u8)
+    byte(tree, (v >> 24u32) as u8)
+
+// Parents precede children. Names are explicit: never copy editable text or clipboard data.
+pub func add(
+    tree: inout Tree,
+    id: Int,
+    role: Int,
+    label: text.Text,
+    selected: Bool = false,
+    parent: Int = 0,
+    value: Int = 0,
+    minimum: Int = 0,
+    maximum: Int = 0,
+    value_text: text.Text? = none
+) -> void
+uses mem:
+    if !tree.valid:
+        return
+    var extra = 0
+    if let display = value_text:
+        extra = display.size
+    if id <= 0 ||
+       parent < 0 ||
+       parent == id ||
+       tree.count >= MAX_NODES ||
+       label.size <= 0 ||
+       label.size > WORK_BYTES - tree.used - HEADER ||
+       extra < 0 ||
+       extra > WORK_BYTES - tree.used - HEADER - label.size:
+        tree.valid = false
+        return
+    if id == tree.focus:
+        tree.active = id
+    // Bit zero is selection. Upper bits count UTF-8 value bytes after the name.
+    var state = extra * 2
+    if selected:
+        state += 1
+    word(tree, id)
+    word(tree, role)
+    word(tree, parent)
+    word(tree, state)
+    word(tree, value)
+    word(tree, minimum)
+    word(tree, maximum)
+    word(tree, label.size)
+    unsafe:
+        for i in 0..<label.size:
+            byte(tree, __method.read(label.bytes.offset(i as isize)))
+    if let display = value_text:
+        unsafe:
+            for j in 0..<extra:
+                byte(tree, __method.read(display.bytes.offset(j as isize)))
+    tree.count += 1
+
+pub func dirty(tree: borrow Tree) -> Bool:
+    return tree.changed || tree.used != tree.previous || tree.active != tree.previous_focus
+
+pub func publish(tree: inout Tree, window: inout host.Host) -> Int
+uses io, link, mem, surface:
+    if !host.accepts_semantics(window):
+        return host.UNAVAILABLE
+    if !tree.valid:
+        return host.LIMIT
+    if !dirty(tree):
+        return host.OK
+    var status = host.INVALID
+    unsafe:
+        status = host.describe(window, tree.active, tree.data as *const u8, tree.used)
+    if status == host.OK:
+        tree.previous = tree.used
+        tree.previous_focus = tree.active
+        tree.changed = false
+    return status

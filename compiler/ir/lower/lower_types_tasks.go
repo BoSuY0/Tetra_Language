@@ -49,6 +49,7 @@ type lowerer struct {
 	budgetEnabled              bool
 	budgetLocal                int
 	discardLocal               int
+	copyViewBase               int
 	budgetScratchBase          int
 	budgetScratchSlots         int
 	stagedTaskTarget           typedTaskStagedTarget

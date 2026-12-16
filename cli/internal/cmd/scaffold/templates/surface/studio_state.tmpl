@@ -759,7 +759,35 @@ func open_studio_window(spec_words: inout []i32, out_handle: inout []i32, width_
 uses mem, surface:
     return host_runtime.window_create_configured(spec_words, out_handle, width_26_6, height_26_6, scale_26_6, 0, 0, "Tetra Studio")
 
-func present_studio_frame(handle: Int, width_26_6: Int, height_26_6: Int, scale_26_6: Int, accessibility_generation: Int, list: borrow scene.DisplayList, resources: borrow cpu.FrameResources, plan: borrow frame.FramePlan, hashes: borrow []i32, runtime_metrics: inout []i32, allocation_before: borrow []i32, allocation_after: inout []i32, policy: borrow gpu.GpuPolicy, device: inout []i32, gpu_command_scratch: inout []i32, gpu_resource_packet: inout []i32, gpu_backend: inout []i32, gpu_probe_metrics: inout []i32, shadow_cache: cpu.ShadowCache, scratch: inout []u8, clips: inout []i32, display_storage: inout []u8, resource_storage: inout []u8, damage_storage: inout []u8, metrics_storage: inout []u8, packet_storage: inout []u8, lease_words: inout []i32) -> Int
+func present_studio_frame(
+    handle: Int,
+    width_26_6: Int,
+    height_26_6: Int,
+    scale_26_6: Int,
+    accessibility_generation: Int,
+    list: borrow scene.DisplayList,
+    resources: borrow cpu.FrameResources,
+    plan: borrow frame.FramePlan,
+    hashes: borrow []i32,
+    runtime_metrics: inout []i32,
+    allocation_before: borrow []i32,
+    allocation_after: inout []i32,
+    policy: borrow gpu.GpuPolicy,
+    device: inout []i32,
+    gpu_command_scratch: inout []i32,
+    gpu_resource_packet: inout []i32,
+    gpu_backend: inout []i32,
+    gpu_probe_metrics: inout []i32,
+    shadow_cache: inout cpu.ShadowCache,
+    scratch: inout []u8,
+    clips: inout []i32,
+    display_storage: inout []u8,
+    resource_storage: inout []u8,
+    damage_storage: inout []u8,
+    metrics_storage: inout []u8,
+    packet_storage: inout []u8,
+    lease_words: inout []i32
+) -> Int
 uses capability, mem, surface:
     let probe_ready: Bool = policy.state == gpu.state_probe_pending() && device.len > 0 && device[0] > 0
     return presenter.render_and_present_auto(

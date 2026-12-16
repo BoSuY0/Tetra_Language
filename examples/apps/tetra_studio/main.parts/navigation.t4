@@ -1,0 +1,221 @@
+module main
+
+// Composite controls occupy one Tab stop. Arrow keys move within the group.
+func active_member(s: borrow Studio, id: Int) -> Bool:
+    if id >= TAB && id < TAB + 4:
+        return id == TAB + s.tab
+    if id >= THEME && id < THEME + 3:
+        return id == THEME + s.theme
+    if id == SEGMENT || id == SEGMENT + 1:
+        return id == SEGMENT + s.controls.segment
+    if id == RADIO || id == RADIO + 1:
+        return id == RADIO + s.controls.radio
+    if id == GROUP || id == GROUP + 1:
+        return id == GROUP + s.blocks.group
+    if id >= SHAPE && id < SHAPE + 3:
+        return id == SHAPE + s.lab.shape
+    return id != PAGE_TRACK && id != SCROLLBAR
+
+func tab_stop(s: borrow Studio, canvas: borrow ui.Canvas, reverse: Bool) -> Int:
+    var id = canvas.focus
+    for _ in 0..<32:
+        id = ui.next(canvas, id, reverse)
+        if active_member(s, id):
+            return id
+    return 0
+
+func group_for(id: Int) -> Int:
+    if id >= TAB && id < TAB + 4:
+        return TAB
+    if id >= THEME && id < THEME + 3:
+        return THEME
+    if id == SEGMENT || id == SEGMENT + 1:
+        return SEGMENT
+    if id == RADIO || id == RADIO + 1:
+        return RADIO
+    if id == GROUP || id == GROUP + 1:
+        return GROUP
+    if id >= SHAPE && id < SHAPE + 3:
+        return SHAPE
+    if id >= MENU_START && id <= MENU_CLOSE:
+        return MENU_START
+    if id >= OPTION && id < OPTION + 3:
+        return OPTION
+    return 0
+
+func move_group(s: inout Studio, canvas: inout ui.Canvas, group: Int, key: Int) -> void
+uses mem:
+    var count = 3
+    if group == TAB:
+        count = 4
+    else if group == RADIO || group == SEGMENT || group == GROUP:
+        count = 2
+    var index = canvas.focus - group
+    if key == host.HOME:
+        index = 0
+    else if key == host.END:
+        index = count - 1
+    else if key == host.UP || key == host.LEFT:
+        index = (index + count - 1) % count
+    else:
+        index = (index + 1) % count
+    canvas.focus = group + index
+    if group != MENU_START && group != OPTION:
+        activate(s, canvas, group + index, 0.0)
+
+func list_key(blocks: inout Blocks, key: Int) -> void
+uses mem:
+    let height = blocks.content.height
+    let count = blocks.content.count
+    let offset = blocks.scroll.offset
+    let view = list.fixed_window(blocks.content, offset as i64, blocks.list_height, 0)
+    var index = blocks.selected
+    let page = blocks.list_height / height
+    if key == host.HOME:
+        index = 0
+    else if key == host.END:
+        index = count - 1
+    else if key == host.PAGE_DOWN:
+        if index < view.first || index >= view.end:
+            index = view.first
+        index += page
+    else if key == host.PAGE_UP:
+        if index < view.first || index >= view.end:
+            index = view.first
+        index -= page
+    else if index < view.first || index >= view.end:
+        index = view.first
+        if key == host.UP:
+            index = view.end - 1
+    else if key == host.UP:
+        index -= 1
+    else if key == host.DOWN:
+        index += 1
+    blocks.selected = real.clamp_f64(index as f64, 0.0, (count - 1) as f64) as Int
+    let box = viewport(blocks)
+    let y = box.y + (height * blocks.selected) as f64 - offset
+    let row = r(box.x, y, box.width, height as f64)
+    let target = offset + ui.reveal(box, row, 0.0)
+    blocks.scroll = motion.scroll(real.clamp_f64(target, 0.0, scroll_max(blocks)))
+
+func page_key(s: inout Studio, key: Int) -> void
+uses mem:
+    let maximum = page_limit(s)
+    let page = geom.max(30.0, body_clip(s.area).height - 32.0)
+    var y = s.area.y
+    if key == host.PAGE_UP:
+        y -= page
+    else if key == host.PAGE_DOWN:
+        y += page
+    else if key == host.HOME:
+        y = 0.0
+    else if key == host.END:
+        y = maximum
+    else if key == host.UP:
+        y -= 40.0
+    else if key == host.DOWN:
+        y += 40.0
+    s.area.y = real.clamp_f64(y, 0.0, maximum)
+
+func slider_key(s: inout Studio, id: Int, key: Int, shift: Bool) -> void
+uses mem:
+    if id == RANGE:
+        s.controls.range_left = shift
+    set_slider(s, id, ui.adjust_slider(get_slider(s, id), key))
+
+func nudge(s: inout Studio, id: Int, key: Int, fine: Bool) -> void
+uses mem:
+    var step = 12.0
+    if fine:
+        step = 1.0
+    var dx = 0.0
+    var dy = 0.0
+    if key == host.LEFT:
+        dx = -step
+    else if key == host.RIGHT:
+        dx = step
+    else if key == host.UP:
+        dy = -step
+    else if key == host.DOWN:
+        dy = step
+    if id == SPLIT:
+        var x = s.blocks.split + dx
+        if key == host.HOME:
+            x = 0.0
+        else if key == host.END:
+            x = s.blocks.width
+        s.blocks.split = split_at(s.blocks, x)
+    else if id == SPRING:
+        let xx = s.lab.spring_x.target + dx * 287.0 / (spring_box(s.area).width - 24.0)
+        let yy = s.lab.spring_y.target + dy
+        motion.retarget(s.lab.spring_x, real.clamp_f64(xx, 580.0, 867.0))
+        motion.retarget(s.lab.spring_y, real.clamp_f64(yy, 355.0, 403.0))
+    else:
+        let stage = glass_stage(s.area)
+        if id == GLASS_FRONT:
+            let front = s.optics.front
+            s.optics.front = move_shape(front, stage, front.x + dx, front.y + dy)
+        else if id == GLASS_BACK:
+            let back = s.optics.back
+            s.optics.back = move_shape(back, stage, back.x + dx, back.y + dy)
+        else if id == DROPLET:
+            let dot = s.lab.droplet
+            s.lab.droplet = move_shape(dot, morph_stage(s.area), dot.x + dx, dot.y + dy)
+
+func close_overlay(s: inout Studio, canvas: inout ui.Canvas) -> void
+uses mem:
+    if s.blocks.modal:
+        s.blocks.modal = false
+        canvas.focus = DIALOG
+    else if s.blocks.menu:
+        s.blocks.menu = false
+        canvas.focus = s.blocks.menu_origin
+    else if s.controls.select_open:
+        s.controls.select_open = false
+        canvas.focus = SELECT
+    else if s.blocks.toast > 0.0 && s.tab == 1:
+        s.blocks.toast = 0.0
+        if canvas.focus == DISMISS:
+            canvas.focus = TOAST
+    else:
+        canvas.focus = 0
+
+func navigation(s: inout Studio, canvas: inout ui.Canvas, event: host.Event) -> void
+uses mem:
+    let key = event.key
+    let id = canvas.focus
+    let shift = event.modifiers & host.SHIFT != 0
+    let arrows = key >= host.LEFT && key <= host.DOWN
+    let direction = arrows || key == host.HOME || key == host.END
+    let paging = key == host.PAGE_UP || key == host.PAGE_DOWN
+    let group = group_for(id)
+    let accept = key == host.ENTER || key == 32
+    if s.blocks.modal:
+        if accept:
+            activate(s, canvas, id, 0.0)
+        else if arrows:
+            canvas.focus = ui.next(canvas, id, false)
+    else if direction && group > 0:
+        move_group(s, canvas, group, key)
+    else if s.blocks.menu || s.controls.select_open:
+        if accept:
+            activate(s, canvas, id, 0.0)
+    else if key >= 49 && key <= 52:
+        choose_tab(s, canvas, key - 49)
+    else if s.tab == 1 && key == host.MENU:
+        let box = ui.bounds(canvas, LIST)
+        show_menu(s, canvas, box.x + 8.0, box.y + 8.0)
+    else if id == SELECT && arrows:
+        activate(s, canvas, SELECT, 0.0)
+    else if is_slider(id) && (direction || paging):
+        slider_key(s, id, key, shift)
+    else if (id == LIST || id == SCROLLBAR) && (direction || paging || accept):
+        list_key(s.blocks, key)
+    else if id == SPLIT && direction:
+        nudge(s, id, key, shift)
+    else if arrows && (id == DROPLET || id == GLASS_FRONT || id == GLASS_BACK || id == SPRING):
+        nudge(s, id, key, shift)
+    else if accept:
+        activate(s, canvas, id, 0.0)
+    else if direction || paging:
+        page_key(s, key)

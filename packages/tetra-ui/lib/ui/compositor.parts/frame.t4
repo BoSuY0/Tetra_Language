@@ -13,16 +13,23 @@ uses mem:
     put(data, i + 2, box.width * scale)
     put(data, i + 3, box.height * scale)
 
+func swatch_pixel(x: Int, y: Int) -> u32:
+    let check = (x / 6 + y / 6) % 2 * 44
+    let r = (54 + y * 3 + check) as u32
+    let g = (76 + x * 3 - check) as u32
+    let b = (235 - x * 2) as u32
+    return r << 24u32 | g << 16u32 | b << 8u32 | 255u32
+
 func swatch() -> []u8
 uses alloc, mem:
     var data = core.make_u8(SWATCH_SIZE * SWATCH_SIZE * 4)
     for y in 0..<SWATCH_SIZE:
         for x in 0..<SWATCH_SIZE:
             let at = (y * SWATCH_SIZE + x) * 4
-            let check = (x / 6 + y / 6) % 2 * 44
-            data[at] = (54 + y * 3 + check) as u8
-            data[at + 1] = (76 + x * 3 - check) as u8
-            data[at + 2] = (235 - x * 2) as u8
+            let pixel = swatch_pixel(x, y)
+            data[at] = (pixel >> 24u32) as u8
+            data[at + 1] = (pixel >> 16u32) as u8
+            data[at + 2] = (pixel >> 8u32) as u8
             data[at + 3] = 255u8
     return data
 
@@ -154,15 +161,55 @@ uses io, link, mem, surface:
     put(data, 23, view.clip_bottom * scale)
     return host.push(renderer, id, compositor.composite, data, PUSH_BYTES) == host.OK
 
+func prepare(
+    comp: inout Renderer,
+    renderer: inout host.Host,
+    batch: inout draw.Batch,
+    view: borrow View
+) -> Int
+uses alloc, io, link, mem, surface:
+    if !host.prefers_batch(renderer) || comp.fallback:
+        return host.OK
+    let effects = view.intensity > 0.0 ||
+        view.first.bounds.width > 0.0 && view.first.bounds.height > 0.0 ||
+        view.second.bounds.width > 0.0 && view.second.bounds.height > 0.0
+    if effects:
+        comp.plain_since = 0u64
+        if !comp.batch_only:
+            return host.OK
+    else:
+        if comp.batch_only:
+            return host.OK
+        // Do not recreate a device when an animated lens briefly leaves the viewport.
+        let now = host.view(renderer).now_ns
+        if comp.plain_since == 0u64 || now < comp.plain_since:
+            comp.plain_since = now
+        if now - comp.plain_since < 500000000u64:
+            return host.OK
+    replace(comp, renderer, batch, effects)
+    if comp.handle <= 0:
+        return comp.handle
+    return host.RETRY
+
+// Reuse only after a successful present with an identical scene and untouched workspace.
+// Foreground geometry, text and accessibility updates are independent of the backdrop.
 pub func present(
     compositor: inout Renderer,
     renderer: inout host.Host,
     batch: inout draw.Batch,
     view: View,
-    data: inout []u8
+    data: inout []u8,
+    reuse_background: Bool = false
 ) -> Int
 uses alloc, io, link, mem, surface:
+    let ready = prepare(compositor, renderer, batch, view)
+    if ready != host.OK:
+        return ready
     if compositor.batch_only:
+        if host.supports_batch_images(renderer) && data.len >= LAYER * 2 && !batch.overflow:
+            let placed = background(batch, renderer, view, data, reuse_background)
+            if placed != host.OK:
+                return placed
         return draw.present_2d(batch, renderer, view.color)
     if data.len < PUSH_BYTES:
         return host.LIMIT

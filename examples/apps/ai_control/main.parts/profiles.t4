@@ -1,0 +1,95 @@
+module main
+
+func stroke(
+    b: inout draw.Batch,
+    x: f64,
+    y: f64,
+    dx: f64,
+    dy: f64,
+    u: f64,
+    color: u32
+) -> void
+uses mem:
+    let steps = math.ceil_f64(geom.max(math.abs_f64(dx), math.abs_f64(dy))) as Int
+    for i in 0..<(steps + 1):
+        let t = i as f64 / steps as f64
+        dot(b, (x + dx * t) * u, (y + dy * t) * u, u, color)
+
+func symbol(b: inout draw.Batch, id: Int, u: f64, color: u32) -> void
+uses mem:
+    if id == 0:
+        // Two waves in phase.
+        for i in 0..<19:
+            let x = i as f64 - 9.0
+            let y = math.sin_f64(x * 0.32) * 2.0
+            dot(b, x * u, (y - 3.0) * u, u, color)
+            dot(b, x * u, (y + 3.0) * u, u, color)
+    else if id == 1:
+        stroke(b, 2.0, -10.0, -9.0, 11.0, u, color)
+        stroke(b, -7.0, 1.0, 6.0, 0.0, u, color)
+        stroke(b, -1.0, 1.0, -1.0, 9.0, u, color)
+        stroke(b, -2.0, 10.0, 9.0, -11.0, u, color)
+        stroke(b, 7.0, -1.0, -6.0, 0.0, u, color)
+        stroke(b, 1.0, -1.0, 1.0, -9.0, u, color)
+    else if id == 2:
+        for j in 0..<23:
+            let f = j as f64 / 22.0
+            let along = (-5.0 + 13.0 * f) * u
+            let curve = (1.0 - f) * f * u
+            dot(b, along - curve * 19.0, -along - curve * 19.0, u, color)
+            dot(b, along + curve * 16.0, -along + curve * 16.0, u, color)
+        stroke(b, -9.0, 9.0, 10.0, -10.0, u, color)
+    else:
+        for k in 0..<3:
+            let row = (k as f64 - 1.0) * 6.0 * u
+            let knob = (k % 2 * 8 - 4) as f64 * u
+            draw.fill(b, geom.rect(-9.0 * u, row - u, 18.0 * u, 2.0 * u), color, u)
+            dot(b, knob, row, 2.6 * u, color)
+
+func profiles(
+    win: inout host.Host,
+    b: inout draw.Batch,
+    fonts: Renderer,
+    l: Layout,
+    s: Control
+) -> void
+uses io, link, mem, surface:
+    let u = l.unit
+    let width = l.columns as f64 * l.cell
+    let height = (4 / l.columns) as f64 * 54.0 * u
+    let dock = geom.rect(l.x - width * 0.5, l.dock, width, height)
+    draw.fill(b, inset(dock, -5.0 * u), 0x223c50ffu32, 21.0 * u)
+    draw.fill(b, inset(dock, -4.0 * u), 0x091725ffu32, 20.0 * u)
+    b.body = fonts.normal
+    for id in 0..<4:
+        let box = button(l, id)
+        let x = box.x + box.width * 0.5
+        let y = box.y + box.height * 0.5
+        var fg = 0xb1cadbffu32
+        var fill = 0x091725ffu32
+        if s.hover == id:
+            fill = 0x162e40ffu32
+            fg = white()
+        if s.mode == id:
+            fill = mint()
+            fg = ink()
+        if s.pressed == id:
+            fill = 0x39bfbaffu32
+            fg = ink()
+        if s.focus == id:
+            draw.fill(b, box, white(), 16.0 * u)
+        draw.fill(b, inset(box, 2.0 * u), fill, 14.0 * u)
+        let title = en.profile(id)
+        let n = draw.shape_bytes(b, win, title.bytes, title.size)
+        let w = draw.advance(b, n)
+        let left = x - (w + 29.0 * u) * 0.5
+        draw.translate(b, left + 9.0 * u, y)
+        symbol(b, id, u, fg)
+        draw.translate(b, -left - 9.0 * u, -y)
+        draw.paint_run(b, n, left + 29.0 * u, y + 5.5 * u, fg)
+    b.body = fonts.small
+    let baseline = l.dock + height + 36.0 * u
+    if l.columns == 2:
+        label(win, b, en.short_hint(), l.x, baseline, muted())
+    else:
+        label(win, b, en.hint(), l.x, baseline, muted())

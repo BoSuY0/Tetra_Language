@@ -47,10 +47,23 @@ pub func spring(
         mass: mass,
     )
 
+// Interactive animations pause without a jump after a long frame or suspended tab.
+// Use elapsed wall time separately for deadlines and notifications.
+pub func frame_delta(elapsed: f64, reduced: Bool) -> f64:
+    if reduced:
+        return 0.0
+    return real.clamp_f64(elapsed, 0.0, 0.05)
+
 pub func retarget(value: inout Spring, target: f64) -> void
 uses mem:
     if geom.coordinate(target):
         value.target = target
+
+// A motion preference is a hard stop, including on underdamped springs.
+pub func finish(value: inout Spring) -> void
+uses mem:
+    value.position = value.target
+    value.velocity = 0.0
 
 pub func settled(value: borrow Spring, tolerance: f64 = 0.01) -> Bool:
     return real.abs_f64(value.position - value.target) <= tolerance &&
@@ -96,6 +109,12 @@ uses mem:
 
 pub func scroll(offset: f64 = 0.0, velocity: f64 = 0.0) -> Scroll:
     return Scroll(offset: offset, velocity: velocity, bouncing: false, edge: 0.0)
+
+pub func settled_scroll(value: borrow Scroll, maximum: f64) -> Bool:
+    return !value.bouncing &&
+        value.offset >= 0.0 &&
+        value.offset <= maximum &&
+        real.abs_f64(value.velocity) < 0.01
 
 // Map an unclamped drag coordinate into a bounded overshoot. The limit is a viewport length.
 pub func rubber_band(offset: f64, maximum: f64, limit: f64 = 96.0) -> f64:
@@ -173,6 +192,16 @@ uses mem:
     step(value.y, seconds)
     step(value.width, seconds)
     step(value.height, seconds)
+
+pub func finish_flip(value: inout Flip) -> void
+uses mem:
+    finish(value.x)
+    finish(value.y)
+    finish(value.width)
+    finish(value.height)
+
+pub func settled_flip(value: borrow Flip) -> Bool:
+    return settled(value.x) && settled(value.y) && settled(value.width) && settled(value.height)
 
 pub func rect(value: borrow Flip) -> geom.Rect:
     return geom.rect(

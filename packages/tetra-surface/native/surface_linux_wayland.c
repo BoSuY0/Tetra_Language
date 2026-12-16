@@ -1187,5 +1187,6 @@ bool surface_wayland_window(SurfaceWindow *w, const char *title) {
     if (!await(s, &s->configured)) return false;
     w->display = s->display;
     w->wayland_surface = s->surface;
+    w->wayland_shm = s->shm;
     return true;
 }

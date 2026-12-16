@@ -2,6 +2,7 @@ const webAtlasWords = 16;
 const webTextShapeWords = 6;
 const webTextMetricsBytes = 32;
 const webTextInsufficient = 4;
+const webCaptionLimit = 128 * 1024;
 const webBuiltinFont = "tetra://fonts/common";
 
 // The atlas uses the same authenticated HarfBuzz and FreeType sidecar as Surface text.
@@ -15,6 +16,8 @@ class WebSurfaceTextAtlas {
     this.memoryLimit = memoryLimit;
     this.fonts = [];
     this.glyphs = new Map();
+    this.captions = new Map();
+    this.captionBytes = 0;
     this.pending = [];
     this.x = 1;
     this.y = 1;
@@ -51,13 +54,27 @@ class WebSurfaceTextAtlas {
     });
   }
 
-  shape(id, direction, bytes, output) {
+  shape(id, direction, bytes, output, caption = false) {
     const font = this.fonts[id];
     const rowBytes = webAtlasWords * 4;
     const rows = Math.min(4096, output.length / rowBytes);
     webSurfaceCheck(font && direction >= 0 && direction <= 2 && bytes.length <= 262144 &&
       output.length % rowBytes === 0 && output.byteOffset % 4 === 0, "atlas shape request");
     if (!bytes.length) return 0;
+    // Atlas tiles are append-only. Cache only short, explicitly public labels.
+    // Use exact bytes (including a potential BOM), not decoded or normalized text.
+    let key;
+    if (caption && rows && bytes.length <= 96) {
+      key = id + ":" + direction + ":" + String.fromCharCode(...bytes);
+      const run = this.captions.get(key);
+      if (run) {
+        if (run.length > output.length) return webSurfaceStatus.limit;
+        this.captions.delete(key);
+        this.captions.set(key, run);
+        output.set(run);
+        return run.length / rowBytes;
+      }
+    }
     const inputBytes = (bytes.length + 3) & ~3;
     const shapeWords = rows * webTextShapeWords;
     return this.using(inputBytes + 4 * (1 + shapeWords), ptr => {
@@ -85,7 +102,20 @@ class WebSurfaceTextAtlas {
         const offset = i / webTextShapeWords * rowBytes;
         for (const [field, value] of row.entries()) view.setInt32(offset + field * 4, value, true);
       }
-      return words / webTextShapeWords;
+      const count = words / webTextShapeWords;
+      if (key && count > 0 && count <= 64) {
+        // Never retain a view into application memory across frames or memory growth.
+        const run = new Uint8Array(output.subarray(0, count * rowBytes));
+        const cost = run.length + 2 * key.length;
+        while (this.captions.size >= 128 || this.captionBytes + cost > webCaptionLimit) {
+          const oldest = this.captions.keys().next().value;
+          this.captionBytes -= this.captions.get(oldest).length + 2 * oldest.length;
+          this.captions.delete(oldest);
+        }
+        this.captions.set(key, run);
+        this.captionBytes += cost;
+      }
+      return count;
     });
   }
 
@@ -157,5 +187,7 @@ class WebSurfaceTextAtlas {
     this.fonts.length = 0;
     this.pending.length = 0;
     this.glyphs.clear();
+    this.captions.clear();
+    this.captionBytes = 0;
   }
 }

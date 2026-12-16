@@ -24,11 +24,24 @@ type Image struct {
 	Budgets        map[string]int32
 }
 
+// ServiceScope is policy recorded in the signed service contract. Standalone Todex
+// programs have no policy envelope, so they cannot carry this metadata.
+func ServiceScope(permission string) bool {
+	if strings.HasPrefix(permission, "ffi.") {
+		return false
+	}
+	canonical, err := compiler.ScopedPermission(permission)
+	return err == nil && canonical == permission
+}
+
 func Compile(ctx context.Context, path string, opt native.SourceOptions,
 	m capsule.Manifest, key ed25519.PrivateKey) (*Image, error) {
 	p, _, err := native.Compile(ctx, path, opt)
 	if err != nil {
 		return nil, err
+	}
+	if p.Allow&tsir.ServiceLibrary == 0 && slices.ContainsFunc(m.Permissions, ServiceScope) {
+		return nil, fmt.Errorf("EcoNet: scoped permissions require a closed service")
 	}
 	raw, err := tsir.Sign(p, key)
 	if err != nil {

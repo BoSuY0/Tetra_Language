@@ -440,42 +440,25 @@ func TestSurfaceMigrationExamplesBuildAndRunLinuxX64(t *testing.T) {
 		t.Skip("linux/amd64 only")
 	}
 
+	migration := filepath.Join("..", "examples", "apps", "surface", "migration")
 	cases := []struct {
 		name         string
 		src          string
 		expectedExit int
 	}{
 		{
-			name: "ui_web_smoke",
-			src: filepath.Join(
-				"..",
-				"examples",
-				"surface",
-				"migration",
-				"surface_migration_ui_web_smoke.tetra",
-			),
+			name:         "ui_web_smoke",
+			src:          filepath.Join(migration, "surface_migration_ui_web_smoke.tetra"),
 			expectedExit: 26,
 		},
 		{
-			name: "ui_native_shell_smoke",
-			src: filepath.Join(
-				"..",
-				"examples",
-				"surface",
-				"migration",
-				"surface_migration_ui_native_shell_smoke.tetra",
-			),
+			name:         "ui_native_shell_smoke",
+			src:          filepath.Join(migration, "surface_migration_ui_native_shell_smoke.tetra"),
 			expectedExit: 27,
 		},
 		{
-			name: "dogfood_web_ui",
-			src: filepath.Join(
-				"..",
-				"examples",
-				"surface",
-				"migration",
-				"surface_migration_dogfood_web_ui.tetra",
-			),
+			name:         "dogfood_web_ui",
+			src:          filepath.Join(migration, "surface_migration_dogfood_web_ui.tetra"),
 			expectedExit: 43,
 		},
 	}
@@ -519,6 +502,7 @@ func TestSurfaceMigrationTetraControlCenterRejectsRemovedMorphV1LinuxX64(t *test
 	src := filepath.Join(
 		"..",
 		"examples",
+		"apps",
 		"surface",
 		"migration",
 		"surface_migration_tetra_control_center.tetra",

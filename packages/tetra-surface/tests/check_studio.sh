@@ -13,7 +13,20 @@ drive() {
     trap 'finish "$?"' EXIT
     trap 'printf "Studio check at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
     export DISPLAY="$STUDIO_TEST_DISPLAY"
-    "$work/probe" resize 920 584
+    local -a app_env=(env -u DISPLAY)
+    if [[ "$window_title" == Glyphs ]]; then
+        cd "$work"
+        ln -s "$(fc-match -f '%{file}' 'emoji:color=true')" emoji.ttf
+        # An eager Vulkan dependency would fail before main. Confine this to the test app.
+        mkdir no-vulkan
+        : >no-vulkan/libvulkan.so.1
+        app_env+=("LD_LIBRARY_PATH=$work/no-vulkan${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}")
+    fi
+    if [[ "$window_title" == Levels || "$window_title" == Glyphs ]]; then
+        "$work/probe" resize 640 420
+    else
+        "$work/probe" resize 920 584
+    fi
     exec {stream}< <(niri msg --json event-stream 2>"$work/events.log")
     # Wait for the initial event so the client cannot open before we subscribe.
     IFS= read -r -t 5 -u "$stream" event
@@ -22,18 +35,18 @@ drive() {
         # Measure the application separately from the compiler and CLI.
         timeout=40
         env -u DISPLAY XDG_CACHE_HOME="$STUDIO_TODEX_CACHE" \
-            "$root/tetra" run "$binary" >"$work/app.log" 2>&1 &
+            "${STUDIO_TETRA_BIN:-$root/tetra}" run "$binary" >"$work/app.log" 2>&1 &
     else
-        env -u DISPLAY "$work/probe" run 40960 "$binary" >"$work/app.log" 2>&1 &
+        "${app_env[@]}" "$work/probe" run 40960 "$binary" >"$work/app.log" 2>&1 &
     fi
     app=$!
     check_app="$app"
     while IFS= read -r -t "$timeout" -u "$stream" event; do
-        if [[ "$event" == *'"Tetra Studio"'* ]]; then ready=1; break; fi
+        if [[ "$event" == *"\"$window_title\""* ]]; then ready=1; break; fi
     done
     exec {stream}<&-
     if (( ! ready )); then
-        printf 'Tetra Studio did not open a window.\n' >&2
+        printf '%s did not open a window.\n' "$window_title" >&2
         niri msg --json windows >&2 || true
         cat "$work/app.log" >&2
         return 1
@@ -82,8 +95,33 @@ drive() {
         return 1
     }
 
-    # Verify the first swapchain image, button state, and all three palettes.
+    memory() {
+        niri msg --json windows | python3 "$root/packages/tetra-surface/tests/window_memory.py" \
+            "$window_title" "$app" "$1" >>"$work/memory.log"
+    }
+    if [[ "$window_title" == Glyphs ]]; then
+        golden glyphs 10 10 000000
+        "$work/probe" ink "$work/glyphs.ppm" 20 30 110 60
+        "$work/probe" glyphs "$work/glyphs.ppm"
+        memory adjusted
+        key Escape
+        wait "$app"
+        return
+    fi
+    if [[ "$window_title" == Levels ]]; then
+        snapshot start
+        key Tab
+        key End
+        golden adjusted 460 198 b6aaff 4
+        "$work/probe" delta "$work/start.ppm" "$work/adjusted.ppm" 460 198 12
+        memory adjusted
+        key Escape
+        wait "$app"
+        return
+    fi
+    # Verify the first frame, button state, and all three palettes.
     golden controls 60 256 b6aaff
+    memory controls
     test "$("$work/probe" size "$work/controls.ppm")" = 920x584
     pixel controls 523 508 1c1e2d
     click 716 106
@@ -144,6 +182,7 @@ drive() {
     pixel glass 890 489 1c1e2d
     # This pixel is inside the uploaded swatch between texels (7, 21) and (8, 22).
     golden glass 70 265 7762dc
+    memory glass
     click 853 268
     drag 268 333 137 348
     changed glass moved_glass 398 322 18
@@ -161,20 +200,13 @@ drive() {
     click 72 527
     golden hidpi_slider 614 611 3b3d55
 
-    if [[ "$binary" == *.tdx ]]; then
-        niri msg --json windows | python3 -c '
-import json, pathlib, sys
-window, = [w for w in json.load(sys.stdin) if w["title"] == "Tetra Studio"]
-proc = pathlib.Path("/proc") / str(window["pid"])
-status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
-if int(status["PPid"]) != int(sys.argv[1]):
-    sys.exit("The Studio window does not belong to this tetra run")
-peak = int(status["VmHWM"].split()[0])
-print(f"Studio peak RSS before close: {peak} KiB (limit: 40960 KiB)")
-if peak >= 40960:
-    sys.exit("Studio exceeded the RSS budget")
-' "$app" >>"$work/app.log"
-    fi
+    memory hidpi
+    memory idle
+    golden idle 94 158 b6aaff
+    "$work/probe" ink "$work/idle.ppm" 100 28 218 29
+    click 656 132
+    golden resumed 590 132 393354
+    memory glass
     niri msg action close-window
     wait "$app"
 }
@@ -208,12 +240,23 @@ export TETRA_VERIFY_IMAGE_ROOT="$root" TETRA_VERIFY_CACHE_ROOT="$work/compiler"
 export MESA_SHADER_CACHE_DISABLE=true __GL_SHADER_DISK_CACHE=0 RUST_LOG=niri=info NO_COLOR=1
 unset WAYLAND_DISPLAY WAYLAND_SOCKET NIRI_SOCKET
 
+export window_title="Tetra Studio"
+source=examples/apps/tetra_studio/main.t4
+if [[ "${1:-}" == --levels ]]; then
+    export window_title=Levels
+    source=examples/apps/surface_levels/main.t4
+    shift
+elif [[ "${1:-}" == --glyphs ]]; then
+    export window_title=Glyphs
+    source=packages/tetra-surface/tests/linux_batch_glyphs.t4
+    shift
+fi
 if [[ $# -gt 0 ]]; then
     binary="$(realpath -- "$1")"
 else
     binary="$work/studio"
-    ./tetra build -O2 --target linux-x64 --allocator=global -o "$binary" \
-        examples/apps/tetra_studio/main.t4 >"$work/build.log" 2>&1 || {
+    "${STUDIO_TETRA_BIN:-$root/tetra}" build -O2 --target linux-x64 --allocator=global \
+        -o "$binary" "$source" >"$work/build.log" 2>&1 || {
         cat "$work/build.log" >&2
         exit 1
     }
@@ -221,13 +264,13 @@ fi
 read -r -a xlibs <<<"$(pkg-config --cflags --libs x11 xtst)"
 "${CC:-cc}" -O2 -Wall -Wextra -Werror packages/tetra-surface/tests/studio_probe.c \
     "${xlibs[@]}" -o "$work/probe"
-cat >"$work/niri.kdl" <<'CONFIG'
+cat >"$work/niri.kdl" <<CONFIG
 animations { off; }
 hotkey-overlay { skip-at-startup; }
 layout { gaps 0; }
 prefer-no-csd
 window-rule {
-    match title="^Tetra Studio$"
+    match title="^$window_title$"
     open-fullscreen true
 }
 CONFIG
@@ -239,7 +282,8 @@ if (( status != 0 )) || [[ ! -f "$work/result" || "$(cat "$work/result")" != 0 ]
     tail -40 "$work/niri.log" >&2
     if [[ -f "$work/drive.log" ]]; then tail -60 "$work/drive.log" >&2; fi
     if [[ -f "$work/app.log" ]]; then cat "$work/app.log" >&2; fi
+    if [[ -f "$work/memory.log" ]]; then cat "$work/memory.log" >&2; fi
     exit 1
 fi
-cat "$work/app.log"
-printf 'Passed: nested Wayland/Vulkan, fractional resize, four tabs, pointer and clipboard input.\n'
+cat "$work/app.log" "$work/memory.log"
+printf 'Passed: %s on nested Wayland.\n' "$window_title"

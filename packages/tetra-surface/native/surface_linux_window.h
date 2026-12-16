@@ -26,6 +26,7 @@ struct SurfaceWindow {
     void *state;
     void *display;
     void *wayland_surface;
+    void *wayland_shm;
     unsigned long x11_window;
     SurfaceEvent events[SURFACE_EVENTS];
     size_t text_bytes;

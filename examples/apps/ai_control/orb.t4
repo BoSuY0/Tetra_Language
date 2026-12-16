@@ -1,0 +1,65 @@
+module orb
+
+pub func entry() -> String:
+    return "aurora"
+
+// frame: pixel center, radius and phase. light: pointer offset, intensity and press.
+@shader(fragment)
+fn aurora(
+    @builtin(frag_coord) position: vec4,
+    @binding(0, 0) overlay: texture2d,
+    @binding(0, 8) filtered: sampler,
+    frame: push<vec4>,
+    light: push<vec4>,
+    screen: push<vec4>
+) -> vec4 {
+    let ui = sample(overlay, filtered, position.xy / screen.xy)
+    let p = (position.xy - frame.xy) / frame.z
+    let t = frame.w
+    let r = length(p)
+    let blue = vec3(0.045, 0.39, 1.0)
+    let mint = vec3(0.03, 1.0, 0.59)
+    let tint = mix(blue, mint, smoothstep(-0.95, 0.95, p.x - p.y * 0.35))
+    let haze = exp(-0.94 * r * r)
+    let halo = exp(-5.2 * abs(r - 0.98))
+    let ink = vec3(0.012, 0.034, 0.064)
+    let sky = ink + tint * (0.135 * haze + 0.13 * halo)
+    let wave = p.y + 0.21 * sin(2.3 * p.x - t * 0.45) + 0.08 * cos(3.0 * p.x + t)
+    let ripple = wave + 0.17 * sin(1.9 * p.x + wave * 4.0 + t * 0.7)
+    let silk = pow(0.5 + 0.5 * cos(94.0 * ripple), 5.0)
+    let field = exp(-4.4 * abs(wave)) * smoothstep(0.94, 1.7, r)
+    let air = sky + tint * field * (0.064 + 0.16 * silk)
+
+    // Refract the bands at the edge of a hemisphere; the center stays quiet for type.
+    let q = p - light.xy * 0.08
+    let z = sqrt(max(0.0, 1.0 - dot(q, q)))
+    let spin = vec2(cos(t * 0.36), sin(t * 0.36))
+    let u = dot(q, spin)
+    let v = dot(q, vec2(-spin.y, spin.x))
+    let fold = sin(3.5 * u + 2.6 * z - t) + 0.5 * cos(5.0 * v + 1.6 * t)
+    let f = r + 0.09 * fold + 0.045 * sin(8.0 * v + fold + t)
+    let g = r - 0.073 * fold + 0.085 * sin(4.1 * u - 1.7 * v + t + z)
+    let a = exp(-13.0 * abs(f - 0.81))
+    let b = exp(-15.0 * abs(g - 0.86))
+    let threads = pow(0.5 + 0.5 * cos(156.0 * f + 4.0 * z), 5.0)
+    let threads2 = pow(0.5 + 0.5 * cos(122.0 * g - 3.0 * z), 6.0)
+    let bias = 0.74 - light.z * 1.42
+    let side = p.x * 0.75 - p.y * 0.53 + 0.28 * fold + bias
+    let neon = mix(blue, mint, smoothstep(-0.62, 0.62, side))
+    let aqua = vec3(0.16, 0.89, 1.0)
+    let fibers = neon * a * (0.64 + threads * 0.78) + aqua * b * (0.34 + threads2 * 0.62)
+    let core = ink + vec3(0.005, 0.04, 0.086) + tint * 0.17 * r * r
+    let depth = smoothstep(0.36, 0.82, r)
+    let glint = pow(max(0.0, 1.0 - abs(0.64 * q.x + 0.77 * q.y + 0.89)), 28.0)
+    let edge = exp(-8.0 * abs(1.0 - r))
+    let gloss = vec3(0.54, 0.92, 1.0) * glint * depth
+    let lens = q + vec2(0.22, 0.28)
+    let reflection = exp(-8.0 * dot(lens, lens)) * vec3(0.014, 0.05, 0.085)
+    let glass = core + reflection + neon * edge * 0.58 + gloss * 0.45 + fibers * depth
+    let scene = mix(air, glass, 1.0 - smoothstep(0.99, 1.01, r))
+    let rim = exp(-135.0 * abs(r - 0.998))
+    let specular = pow(abs(0.72 * p.x - 0.69 * p.y) / max(0.001, r), 10.0)
+    let shell = (tint + vec3(0.29, 0.45, 0.51)) * rim * (0.4 + specular)
+    let flash = light.w * (0.04 + edge * 0.3) * aqua
+    return vec4(ui.rgb + (scene + shell + flash) * (1.0 - ui.a), 1.0)
+}

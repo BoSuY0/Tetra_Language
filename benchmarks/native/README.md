@@ -17,10 +17,48 @@ before resuming it. This avoids counting memory inherited from the Python proces
 before `exec`. If Tetra stops again during runtime teardown, the runner keeps the
 higher reading. Peak RSS covers the child process, including its threads.
 
+For a Linux x64 comparison with an unmodified `tetra build`, Clang C++20, Zig 0.13 and Go:
+
+```sh
+python3 benchmarks/native/run.py matrix --matrix-peers --json .cache/matrix-peers.json
+```
+
+`tetra-default` uses no optimization, allocator or CPU options. The usual `tetra` row uses
+`-O3 --cpu=baseline`. The extra peers use `clang++ -O3`, `zig build-exe -O ReleaseFast
+-mcpu=baseline` and `go build`. Set `CXX`, `ZIG` or `GO` to select the compiler. They implement only
+this matrix case. All builds use the same seed, three 96 × 96 arrays, work count and checksum.
+The runner rotates execution order, checks every digest and removes the temporary compiler caches.
+Results include the chosen toolchains' normal link and runtime costs. They apply to this case
+and machine only.
+
+Local matrix run: Linux 7.3.0-4-cachyos, Core i9-14900HX, Tetra v1.0.0, Clang 23.1.4,
+Rust 1.97.1, Zig 0.13.0, Go 1.26.5. Medians of three samples per build, 20,039 rounds each,
+checksum `0499a9eb19fd29eb`. The runner calibrates the rounds for each run.
+
+| Build | Peak RSS (KiB) | CPU seconds |
+| --- | ---: | ---: |
+| Tetra default | 872 | 33.758 |
+| Tetra -O3 | 800 | 2.743 |
+| C -O2 | 2,004 | 2.591 |
+| C -O3 | 2,004 | 2.417 |
+| C++ -O3 | 3,988 | 2.404 |
+| Rust -O | 2,732 | 2.448 |
+| Zig ReleaseFast | 316 | 2.524 |
+| Go | 5,732 | 6.029 |
+
 For the current Intel CPU tier, pass `--cpu native`. The runner passes this option
 to `tetra build`. The default is `baseline`, which builds for portable x86-64.
 See the [Phase 10 results](phase10.md) for the sustained native matrix and its
 remaining throughput gaps.
+
+For a small allocation workload, run the named Go test `TestLeafBurstRSS` in
+`./tools/internal/localbenchmarktier1` on Linux x64. It builds `burst.t4` twice,
+with default settings and with the explicit global allocator. Each program calls
+a leaf function 100,000 times and checks that its 4 KiB array starts zeroed.
+The test takes five process peaks at exit and five separate CPU samples without tracing.
+On the machine above, the default build used 32 KiB and 2.28 ms (medians).
+The explicit allocator used 304 KiB and 251.84 ms. This measures repeated frame reuse;
+the matrix arrays exceed the limit for that optimization.
 
 Use `--quick` to check results without measuring throughput. The runner
 compares all eight bytes of each compute result, checks the JSON digest

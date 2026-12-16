@@ -1,5 +1,4 @@
-#define VK_USE_PLATFORM_WAYLAND_KHR
-#define VK_USE_PLATFORM_XLIB_KHR
+#include "surface_linux_vulkan.h"
 #include "surface_linux_device.h"
 
 #include <stdlib.h>
@@ -200,6 +199,10 @@ static bool create_flight(SurfaceLinux *h, SurfaceFlight *f) {
 }
 
 static bool create_device(SurfaceLinux *h) {
+    if (!surface_vulkan_load(true) ||
+        (h->window.backend == SURFACE_WAYLAND && !vkCreateWaylandSurfaceKHR) ||
+        (h->window.backend == SURFACE_X11 && !vkCreateXlibSurfaceKHR))
+        return false;
     const char *extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME,
                                 h->window.backend == SURFACE_WAYLAND
                                     ? VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME
@@ -441,18 +444,16 @@ int surface_swapchain_present(SurfaceLinux *h, uint32_t index) {
     return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR ? SURFACE_OK : SURFACE_DEVICE_ERROR;
 }
 
-static SurfaceLinux *open_backend(int backend, int width, int height, const char *title) {
+static SurfaceLinux *open_backend(int mode, int width, int height, const char *title) {
+    int backend = mode == SURFACE_AUTO ? SURFACE_WAYLAND : mode;
     SurfaceLinux *h = calloc(1, sizeof(*h));
     if (!h) return NULL;
     h->window = (SurfaceWindow){.backend = backend, .width = width, .height = height, .scale = 120};
     bool opened = backend == SURFACE_HEADLESS ||
                   (backend == SURFACE_WAYLAND ? surface_wayland_window(&h->window, title)
                                               : surface_x11_window(&h->window, title));
-    if (opened && create_device(h)) {
-        if (!h->surface ||
-            create_swapchain(h, window_width(&h->window), window_height(&h->window)) >= 0)
-            return h;
-    }
+    h->adaptive = mode == SURFACE_AUTO && h->window.wayland_shm;
+    if (opened && (h->adaptive || surface_require_device(h))) return h;
     surface_linux_close(h);
     return NULL;
 }
@@ -466,13 +467,12 @@ int surface_linux_open(int mode, int w, int h, const uint8_t *title, size_t byte
     char name[4097];
     if (bytes) memcpy(name, title, bytes);
     name[bytes] = 0;
-    *out = open_backend(mode == SURFACE_AUTO ? SURFACE_WAYLAND : mode, w, h, name);
+    *out = open_backend(mode, w, h, name);
     if (!*out && mode == SURFACE_AUTO) *out = open_backend(SURFACE_X11, w, h, name);
     return *out ? SURFACE_OK : SURFACE_UNAVAILABLE;
 }
 
-void surface_linux_close(SurfaceLinux *h) {
-    if (!h) return;
+static void release_device(SurfaceLinux *h) {
     if (h->device) {
         while (h->graphs) surface_graph_destroy(h->graphs);
         vkDeviceWaitIdle(h->device);
@@ -489,6 +489,29 @@ void surface_linux_close(SurfaceLinux *h) {
     }
     if (h->surface) vkDestroySurfaceKHR(h->instance, h->surface, NULL);
     if (h->instance) vkDestroyInstance(h->instance, NULL);
+    // Keep the configured window, input state and outstanding clipboard transfers.
+    memset(&h->instance, 0, sizeof(*h) - offsetof(SurfaceLinux, instance));
+}
+
+bool surface_require_device(SurfaceLinux *h) {
+    if (h->device) return !h->failed;
+    if (create_device(h) &&
+        (!h->surface ||
+         create_swapchain(h, window_width(&h->window), window_height(&h->window)) >= 0))
+        return true;
+    release_device(h);
+    return false;
+}
+
+bool surface_use_batch(SurfaceLinux *h) {
+    if (!h->adaptive || h->graphs) return false;
+    if (h->instance) release_device(h);
+    return true;
+}
+
+void surface_linux_close(SurfaceLinux *h) {
+    if (!h) return;
+    release_device(h);
     surface_window_close(&h->window);
     free(h);
 }

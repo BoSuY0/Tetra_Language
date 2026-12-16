@@ -5,7 +5,9 @@ use `--allocator=global` to build a program that imports `lib.platform.linux`. T
 compiler links a pinned native object into the executable. Keep the package next to
 the source tree or under `share/tetra` next to an installed compiler.
 
-The host needs Vulkan 1.3 with dynamic rendering and synchronization2. Windowed
+With `AUTO` on Wayland, a plain UI can use shared memory without a Vulkan loader or GPU.
+The Linux host loads Vulkan on first use. Render graphs, X11 and offscreen
+rendering need Vulkan 1.3 with dynamic rendering and synchronization2. Windowed Vulkan
 mode also needs a graphics/compute queue with presentation support and a swapchain
 that accepts image transfers. `AUTO` first opens Wayland and then tries X11.
 `HEADLESS` uses the same Vulkan executor without a window. A software Vulkan device
@@ -20,7 +22,9 @@ Surface package.
    same response into `target_caps.TargetCaps`.
 2. Use `render_graph.compile` and `render_graph.host_packet` with the same resource
    and access tables. Send the packet with `GRAPH` and a byte budget for each of
-   the three frame buffers. The host checks texture formats and usage on the device.
+   the three flights. Each flight allocates mapped chunks on demand up to the logical
+   byte limit. A large upload does not move buffers referenced by recorded commands.
+   The host retires cold chunks only after the corresponding fence has completed.
 3. Use the schedule position to configure each pass. `pass_at` maps that position
    to the original pass ID. Supply SPIR-V stages, draw or dispatch counts, any
    uniform sizes, and the push constant size. Call `SEAL` once.
@@ -65,7 +69,7 @@ releases its graphs. No borrowed span remains in use after the call returns.
 | `CURSOR` | Cursor shape | — |
 | `COPY`, `PASTE` | — | Copy takes UTF-8. Paste reports a clipboard event. |
 | `IME` | Enabled, cursor, anchor, rectangle (4) | UTF-8 surrounding text |
-| `GRAPH` | Scratch bytes per frame | Compiled plan packet; returns a graph handle |
+| `GRAPH` | Scratch byte limit per frame | Compiled plan packet; returns a graph handle |
 | `SHADER` | Pass, stage, entry byte count | Entry name then SPIR-V; empty means `main` |
 | `PASS` | Pass, flags, x, y, z, push bytes | Vertices and instances, or compute group counts |
 | `UNIFORM` | Pass, binding, uniform bytes | — |
@@ -75,6 +79,8 @@ releases its graphs. No borrowed span remains in use after the call returns.
 | `DATA` | Pass, binding | Uniform bytes, or push constants if binding is -1 |
 | `VERTICES` | Pass | Vertex bytes |
 | `ATLAS` | Imported texture, entry capacity | Returns an atlas handle |
+| `BATCH_ATLAS` | Width, height, entry capacity | Returns a 2D atlas for an adaptive window |
+| `PRESENT_BATCH` | Background RGBA | Six vertices per clipped quad, in draw order |
 | `FONT` | Face index, pixel size | Font path; returns a font ID |
 | `SHAPE` | Font ID and direction | UTF-8 input and a glyph buffer |
 | `FLUSH` | — | — |
@@ -99,16 +105,21 @@ coverage and premultiplied color glyphs. HarfBuzz returns visual glyphs, UTF-8 c
 offsets, advances, bearings, and atlas rectangles. Use `linux_text.visual_metrics`
 and `caret_advances` with `text_metrics` for ink bounds, wrapping, and hit testing.
 Choose run boundaries and fallback fonts in the caller. `FLUSH` uploads only the
-changed atlas region before submission. Replace the atlas when it fills.
+changed atlas region before submission. Linux allocates CPU tiles of 32 × 32 texels
+on demand. Each texel uses one coverage byte. Only tiles touched by color glyphs
+switch to premultiplied RGBA. Glyph locations stay fixed. The GPU import stays RGBA8.
+Replace the atlas when it fills.
 
 ## Checks
 
 ```sh
 bash scripts/dev/bootstrap.sh
 bash packages/tetra-surface/tests/check_wayland.sh
+VK_DRIVER_FILES=/dev/null bash packages/tetra-surface/tests/check_studio.sh --glyphs
 ```
 
-The check compiles SPIR-V fixtures and a Tetra executable with
+The glyph check runs a Wayland batch with an unusable Vulkan loader. It checks text coverage,
+emoji size, color and opacity. The graph check compiles SPIR-V fixtures and a Tetra executable with
 `--allocator=global`. It checks a headless Vulkan device, X11 fallback, and a nested
 Wayland swapchain across a fractional scale change. The golden pixels cover an image
 upload, backdrop reads, a blur chain, and color glyphs. The Wayland client presents 10,000

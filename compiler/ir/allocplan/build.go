@@ -536,6 +536,9 @@ func chooseStorageFromEvidence(
 				"lifetime and can ") +
 				"be planned for a temp region")
 		}
+		if opt.EnableLeafStack && leafStackOwner(fn, value, evidence) {
+			return StorageStack, "fixed local slice with one implicit release at leaf return"
+		}
 		if !opt.EnableStackLowering {
 			return StorageHeap, ("target allocation plan disables stack lowering; heap fallback " +
 				"keeps no-escape allocation portable")
@@ -598,6 +601,47 @@ func chooseStorageFromEvidence(
 	default:
 		return StorageHeap, "unknown escape state requires conservative heap fallback"
 	}
+}
+
+// Only one allocation at entry and one unconditional cleanup at return.
+// Physical lowering checks the actual pointer uses and token chain as well.
+func leafStackOwner(
+	fn plir.Function, value plir.Value, evidence memoryfacts.AllocationEvidence,
+) bool {
+	size := constantByteSize(value.Alloc)
+	if size <= 0 || size > smallStackAllocationBytes ||
+		value.Alloc.LengthExpr != fmt.Sprint(value.Alloc.LengthConst) ||
+		evidence.DomainKind != "" && evidence.DomainKind != memoryfacts.DomainProcess ||
+		evidence.IslandID != "" || fn.ReleaseUnsupported != nil ||
+		len(fn.ReleaseBindings) != 1 || len(fn.CleanupPlan) != 1 || len(fn.Ops) < 2 {
+		return false
+	}
+	switch value.Alloc.Builtin {
+	case "core.make_u8", "core.make_u16", "core.make_i32":
+	default:
+		return false
+	}
+	binding, cleanup := fn.ReleaseBindings[0], fn.CleanupPlan[0]
+	first, last := fn.Ops[0], fn.Ops[len(fn.Ops)-1]
+	if binding.ValueID != value.ID || cleanup.ReleaseBindingID != binding.ID ||
+		cleanup.Kind != "owned_value" || cleanup.OwnerPath != allocationName(value.ID) ||
+		len(cleanup.GuardIDs) != 0 || cleanup.Source != "return@"+last.Source ||
+		first.Kind != plir.OpAllocIntent || first.Block != "entry" ||
+		len(first.Outputs) != 1 || first.Outputs[0] != value.ID || last.Kind != plir.OpReturn {
+		return false
+	}
+	for _, op := range fn.Ops[1 : len(fn.Ops)-1] {
+		switch op.Kind {
+		case plir.OpAssign, plir.OpGuard, plir.OpIndexLoad, plir.OpIndexStore:
+		case plir.OpCall:
+			if op.CallTarget != "<as>" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func applyBoundaryStorageValidationStatus(alloc *Allocation) {

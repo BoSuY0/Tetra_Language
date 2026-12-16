@@ -7,21 +7,11 @@ func addLinuxSurfaceImports(imports map[string]string) {
 		}
 	}
 	add("libc.so.6",
+		"dlopen", "dlsym", "pthread_once",
+		"memfd_create", "ftruncate",
 		"clock_gettime", "fcntl", "getenv", "gettid", "memcmp", "memset", "mmap", "munmap",
 		"pipe2", "pthread_sigmask", "read", "realloc", "sigaddset", "sigemptyset",
 		"sigismember", "sigpending", "sigtimedwait", "strtod", "write",
-	)
-	add("libvulkan.so.1",
-		"vkBindImageMemory", "vkCmdBeginRendering", "vkCmdBindVertexBuffers", "vkCmdBlitImage",
-		"vkCmdCopyImageToBuffer", "vkCmdDraw", "vkCmdEndRendering", "vkCmdPipelineBarrier2",
-		"vkCmdSetScissor", "vkCmdSetViewport", "vkCreateDescriptorSetLayout",
-		"vkCreateGraphicsPipelines", "vkCreateImage", "vkCreateImageView", "vkCreateSampler",
-		"vkCreateXlibSurfaceKHR", "vkDestroyImage", "vkDestroyImageView", "vkDestroySampler",
-		"vkEnumerateDeviceExtensionProperties", "vkFlushMappedMemoryRanges",
-		"vkGetImageMemoryRequirements", "vkGetPhysicalDeviceFeatures2",
-		"vkGetPhysicalDeviceFormatProperties", "vkGetPhysicalDeviceImageFormatProperties",
-		"vkGetPhysicalDeviceProperties", "vkInvalidateMappedMemoryRanges",
-		"vkQueueSubmit2", "vkResetCommandPool",
 	)
 	add("libwayland-client.so.0", "wl_display_connect", "wl_proxy_add_listener",
 		"wl_proxy_marshal_flags")

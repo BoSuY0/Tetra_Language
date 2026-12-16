@@ -21,6 +21,14 @@ uses mem:
     for byte in value:
         push_byte(label, byte)
 
+pub func append_caption(label: inout Label, value: Caption) -> void
+uses mem:
+    if value.size > FORMAT_BYTES - label.length:
+        return
+    unsafe:
+        for i in 0..<value.size:
+            push_byte(label, __method.read(value.bytes.offset(i as isize)))
+
 pub func number(label: inout Label, value: Int) -> void
 uses mem:
     var n = value as i64
@@ -34,6 +42,11 @@ uses mem:
         push_byte(label, (48i64 + n / place % 10i64) as u8)
         place /= 10i64
 
+// Consume this view before calling format on the same canvas again.
+pub func label_text(label: borrow Label) -> Caption:
+    unsafe:
+        return Caption(bytes: label.ptr as *const u8, size: label.length)
+
 pub func paint_label(
     label: borrow Label,
     canvas: inout Canvas,
@@ -43,5 +56,4 @@ pub func paint_label(
     color: u32
 ) -> void
 uses io, link, mem, surface:
-    unsafe:
-        text_bytes(canvas, window, label.ptr as *const u8, label.length, x, y, color)
+    caption_text(canvas, window, label_text(label), x, y, color)

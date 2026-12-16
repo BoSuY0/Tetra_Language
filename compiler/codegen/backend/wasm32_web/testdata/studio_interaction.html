@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Studio interaction</title>
+<style>body{margin:0}main{width:320px;height:640px}</style>
+<main></main>
+<pre hidden id="result">Loading Studio</pre>
+<script type="module">
+import { runTetra } from "./studio.mjs";
+
+const result = document.querySelector("#result");
+const root = document.querySelector("main");
+const screen = () => document.querySelector("canvas[data-tetra-surface-web-window]");
+const field = () => document.querySelector("textarea:not([hidden])");
+const role = (name, label) => document.querySelector('[role="' + name + '"]' +
+  (label ? '[aria-label="' + label + '"]' : ""));
+const focused = () => document.getElementById(screen()?.getAttribute("aria-activedescendant"));
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+const check = (ok, message) => { if (!ok) throw Error(message); };
+let diagnostic = "";
+let clipboardRequest;
+let paints = 0, masks = 0;
+
+// Observe the public canvas operations instead of inspecting the app's state.
+const canvasFill = CanvasRenderingContext2D.prototype.fillRect;
+CanvasRenderingContext2D.prototype.fillRect = function (...args) {
+  if (this.globalCompositeOperation === "copy" && this.canvas === screen()) paints++;
+  if (this.globalCompositeOperation === "source-in") masks++;
+  return canvasFill.apply(this, args);
+};
+
+const clipboard = {
+  writeText(text) {
+    return new Promise((accept, reject) => { clipboardRequest = { text, accept, reject }; });
+  },
+  readText() {
+    return new Promise(accept => { clipboardRequest = { accept }; });
+  },
+};
+
+async function wait(message, condition) {
+  result.textContent = message;
+  const deadline = performance.now() + 4500;
+  while (performance.now() < deadline) {
+    if (diagnostic) throw Error(diagnostic);
+    if (condition()) return;
+    await frame();
+  }
+  const active = document.activeElement.tagName;
+  throw Error(message + "; " + active + " / " + focused()?.getAttribute("aria-label"));
+}
+
+function key(key, options = {}) {
+  const target = field() || screen();
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
+  const pass = target.dispatchEvent(event);
+  if (key === "Tab") check(!pass, "Tab left the Surface");
+}
+
+function touch(phase, x, y) {
+  screen().dispatchEvent(new PointerEvent("pointer" + phase, {
+    pointerType: "touch", isPrimary: true, pointerId: 3, clientX: x, clientY: y,
+    button: phase === "cancel" ? -1 : 0, buttons: phase === "down" || phase === "move" ? 1 : 0,
+    bubbles: true, cancelable: true,
+  }));
+}
+
+function tap(x, y) {
+  touch("down", x, y);
+  touch("up", x, y);
+}
+
+function assistiveFocus(element) {
+  // A background headless tab changes activeElement without sending focusin.
+  if (document.hasFocus()) element.focus();
+  else element.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+}
+
+function type(text) {
+  field().dispatchEvent(new InputEvent("beforeinput", {
+    inputType: "insertText", data: text, bubbles: true, cancelable: true,
+  }));
+}
+
+async function editing() {
+  const ctrl = { ctrlKey: true };
+  const original = field().value;
+  key("a", ctrl);
+  type("слово test");
+  await wait("typed replacement", () => field().value === "слово test");
+  key("ArrowLeft", { ctrlKey: true, shiftKey: true });
+  await wait("word selection", () => field().selectionStart === 6 && field().selectionEnd === 10);
+  key("x", ctrl);
+  await wait("cut request", () => clipboardRequest?.text === "test");
+  check(field().value === "слово test", "cut erased text before clipboard confirmation");
+  clipboardRequest.reject(Error("blocked"));
+  clipboardRequest = null;
+  const notice = text => Array.from(document.querySelectorAll('[role="status"]'))
+    .some(el => el.textContent === text);
+  await wait("cut refusal", () => notice("Clipboard unavailable."));
+  check(field().value === "слово test", "cut erased text on refusal");
+  key("x", ctrl);
+  await wait("retry cut", () => clipboardRequest?.text === "test");
+  clipboardRequest.accept();
+  clipboardRequest = null;
+  await wait("confirmed cut", () => field().value === "слово ");
+  key("z", ctrl);
+  await wait("undo cut", () => field().value === "слово test" && field().selectionStart === 6);
+  role("button", "Redo").click();
+  await wait("redo cut", () => field().value === "слово ");
+  key("v", ctrl);
+  await wait("pending paste", () => !!clipboardRequest);
+  type("x");
+  await wait("intervening edit", () => field().value === "слово x");
+  clipboardRequest.accept("stale");
+  clipboardRequest = null;
+  await frame();
+  await frame();
+  check(field().value === "слово x", "late paste modified a different revision");
+  key("v", ctrl);
+  await wait("paste awaiting selection", () => !!clipboardRequest);
+  key("ArrowLeft");
+  await wait("moved left", () => field().selectionStart === 6);
+  key("ArrowRight");
+  await wait("restored caret", () => field().selectionStart === 7);
+  clipboardRequest.accept("old location");
+  clipboardRequest = null;
+  await frame();
+  await frame();
+  check(field().value === "слово x", "returning to the same caret revived a stale paste");
+  key("a", ctrl);
+  type("ї".repeat(129));
+  await wait("capacity feedback", () => notice("Text limit: 256 UTF-8 bytes."));
+  check(field().value === "слово x", "oversized edit changed text");
+  key("z", ctrl);
+  key("z", ctrl);
+  key("z", ctrl);
+  await wait("restore original", () => field().value === original);
+}
+
+function pixel(x, y) {
+  return screen().getContext("2d").getImageData(x, y, 1, 1).data.join();
+}
+
+async function controls() {
+  const accent = "182,170,255,255";
+  await wait("phone layout", () => role("tab", "Controls") && screen().width === 320);
+  check(pixel(60, 240) === accent, "primary button is outside the mobile viewport");
+  check(role("button", "Motion: Off"), "reduced motion preference was not honored");
+  check(role("checkbox", "Checkbox")?.getAttribute("aria-checked") === "false", "checkbox");
+  touch("down", 191, 405);
+  touch("cancel", 191, 405);
+  touch("up", 191, 405);
+  await frame();
+  await frame();
+  check(role("checkbox").getAttribute("aria-checked") === "false", "cancel activated button");
+  tap(191, 405);
+  await wait("touch toggle", () => role("checkbox").getAttribute("aria-checked") === "true");
+
+  // A vertical pan over a slider must scroll, not set the slider or click on release.
+  touch("down", 129, 571);
+  touch("move", 125, 90);
+  touch("up", 125, 90);
+  await wait("scrolled editor visible", () => pixel(35, 351) === "40,42,60,255");
+  check(role("slider", "Range").getAttribute("aria-valuetext") === "23–73%", "pan changed range");
+  tap(95, 351);
+  await wait("touch text focus", () => field()?.value.startsWith("Привіт"));
+  key("Tab");
+  await wait("second editor", () => field()?.getAttribute("aria-label") === "Markdown source");
+  key("Tab", { shiftKey: true });
+  await wait("first editor", () => field()?.getAttribute("aria-label") === "Text input");
+  key("Tab", { shiftKey: true });
+  await wait("profile focus", () => focused()?.getAttribute("aria-haspopup") === "listbox");
+  key("Enter");
+  await wait("profile popup", () => role("listbox", "Profile"));
+  check(!role("tab"), "profile popup exposed covered controls");
+  key("ArrowDown");
+  key("Enter");
+  await wait("profile selected", () => focused() && focused() === role("button", "Soft focus"));
+  assistiveFocus(role("slider", "Level"));
+  await wait("semantic focus", () => focused() === role("slider", "Level"));
+  key("End");
+  await wait("keyboard level", () => role("progressbar").getAttribute("aria-valuenow") === "100");
+  check(focused().getAttribute("aria-valuetext") === "100%", "level units");
+  role("textbox", "Text input").click();
+  await wait("semantic edit", () => field() && document.activeElement === field());
+  await editing();
+  key("Escape");
+  key("Home");
+  await wait("return to top", () => pixel(60, 240) === accent);
+
+  const range = () => role("slider", "Range");
+  assistiveFocus(range());
+  await wait("range focus", () => focused() === range());
+  key("End", { shiftKey: true });
+  await wait("collapsed interval", () => range().getAttribute("aria-valuetext") === "73–73%");
+  tap(37, 563);
+  await wait("touch reopens lower end", () => range().getAttribute("aria-valuetext") === "0–73%");
+  key("PageUp");
+  await wait("upper page step", () => range().getAttribute("aria-valuetext") === "0–83%");
+}
+
+async function layouts() {
+  role("tab", "Layouts").click();
+  await wait("layouts tab", () => role("tab", "Layouts")?.getAttribute("aria-selected") === "true");
+  check(!role("separator"), "mobile layout kept an unusable split");
+  tap(66, 462);
+  await wait("dialog", () => role("dialog", "Confirm action"));
+  check(!role("listbox") && !role("tab"), "modal did not isolate the focus tree");
+  key("Tab");
+  await wait("cancel focus", () => focused() === role("button", "Cancel"));
+  key("Escape");
+  await wait("dialog focus restored", () => focused() === role("button", "Dialog"));
+  role("button", "Menu").click();
+  await wait("menu", () => role("menu"));
+  key("ArrowDown");
+  key("Enter");
+  await wait("last virtual row", () => role("option") &&
+    document.querySelector('[aria-posinset="100000"][aria-selected="true"]'));
+  check(document.querySelectorAll('[role="option"]').length <= 11, "unbounded list tree");
+  key("Home");
+  await wait("first virtual row", () =>
+    document.querySelector('[aria-posinset="1"][aria-selected="true"]'));
+  root.style.width = "920px";
+  root.style.height = "584px";
+  await wait("desktop layout", () => role("separator") && screen().width === 920);
+  assistiveFocus(role("separator"));
+  await wait("split focus", () => focused() === role("separator"));
+  const x = Number(focused().getAttribute("aria-valuenow"));
+  key("ArrowRight");
+  await wait("keyboard split", () => Number(focused().getAttribute("aria-valuenow")) > x);
+  key("3");
+  await wait("motion tab", () => role("slider", "Stiffness"));
+  key("ArrowRight");
+  await wait("glass tab", () => role("button", "Reset optics"));
+  check(role("tab", "Liquid Glass").getAttribute("aria-selected") === "true", "tab navigation");
+}
+
+function lensPixels() {
+  return screen().getContext("2d").getImageData(189, 285, 230, 112).data;
+}
+
+async function optics() {
+  const still = lensPixels();
+  const before = paints, start = performance.now(), tinted = masks;
+  await wait("idle telemetry", () => paints >= before + 2);
+  check(performance.now() - start >= 160, "idle Studio is continuously repainting");
+  check(masks === tinted, "steady text masks were rebuilt");
+  const stationary = lensPixels();
+  check(still.every((v, i) => v === stationary[i]), "reduced motion animated the lens");
+
+  for (const label of ["Blur radius", "Refraction index", "Chromatic aberration",
+    "Fresnel rim glow", "Corner radius"]) {
+    const slider = () => role("slider", label);
+    assistiveFocus(slider());
+    await wait(label + " focus", () => focused() === slider());
+    const initial = slider().getAttribute("aria-valuenow");
+    key("End");
+    await wait(label + " adjustment", () => slider().getAttribute("aria-valuenow") === "100");
+    const units = label === "Refraction index" ? "1.75" : "100%";
+    check(slider().getAttribute("aria-valuetext") === units, label + " readout");
+    const after = lensPixels();
+    const changed = after.reduce((sum, v, i) => sum + (Math.abs(v - still[i]) > 2), 0);
+    check(changed > 100, label + " did not change the rendered lens");
+    role("button", "Reset optics").click();
+    await wait(label + " reset", () => slider().getAttribute("aria-valuenow") === initial);
+    const reset = lensPixels();
+    check(reset.every((v, i) => v === still[i]), label + " retained stale pixels");
+  }
+  motion.matches = false;
+  await wait("enable motion", () => role("button", "Motion: On"));
+  await wait("live lighting", () => lensPixels().some((v, i) => Math.abs(v - still[i]) > 12));
+  const last = lensPixels();
+  motion.matches = true;
+  await wait("pause motion", () => role("button", "Motion: Off"));
+  check(lensPixels().every((v, i) => v === last[i]), "motion reset instead of pausing");
+  role("tab", "Controls").click();
+  await wait("remove backdrop", () => role("button", "Soft focus"));
+  check(pixel(540, 360) === "19,21,32,255", "last frame's backdrop leaked onto Controls");
+  check(pixel(45, 330) === "32,35,52,255", "soft focus did not persist");
+  role("button", "Soft focus").click();
+  await wait("profile options", () => role("option", "High contrast"));
+  role("option", "High contrast").click();
+  await wait("high contrast", () => pixel(45, 330) === "9,10,19,255");
+  check(pixel(581, 277) === "255,255,255,255", "contrast profile did not outline text entry");
+  role("radio", "Light").click();
+  await wait("light contrast", () => pixel(45, 330) === "255,255,255,255");
+  check(pixel(581, 277) === "8,8,17,255", "light profile did not outline text entry");
+}
+
+const motion = { matches: true };
+try {
+  const match = window.matchMedia.bind(window);
+  window.matchMedia = q => q.includes("prefers-reduced-motion") ? motion : match(q);
+  Object.defineProperty(window, "devicePixelRatio", { value: 1, configurable: true });
+  const options = {
+    root, fillRoot: true, enableWebGPU: false, enableWebGL2: false, clipboard,
+    onDiagnostic: text => { diagnostic = text; },
+  };
+  const done = runTetra(new URL("./studio.wasm", location.href), {
+    surfaceRoot: root, surfaceWeb: options,
+  });
+  done.catch(error => { diagnostic = String(error); });
+  await controls();
+  await layouts();
+  await optics();
+  key("q", { ctrlKey: true, code: "KeyQ" });
+  check(await done === 0 && !screen() && !role("tablist"), "surface retained closed controls");
+  result.textContent = "exit:0";
+} catch (error) {
+  result.textContent = "error: " + result.textContent + ": " + error.stack;
+}
+</script>
+</html>

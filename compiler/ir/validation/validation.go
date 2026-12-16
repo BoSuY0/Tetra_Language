@@ -9,6 +9,7 @@ import (
 	"tetra_language/compiler/ir/model"
 	"tetra_language/compiler/ir/plir"
 	"tetra_language/compiler/runtime/islandkernel"
+	"tetra_language/compiler/runtime/runtimeabi"
 )
 
 type Stage string
@@ -577,6 +578,41 @@ func islandKernelProofKind(term plir.ProofTerm) memoryfacts.ProofKind {
 
 func validationStackEffect(instr ir.IRInstr) (pop int, push int, known bool) {
 	return validationStackEffectAt(&instr)
+}
+
+// Lifetime walks track values, not aliases to their storage. An untracked
+// address could survive an overwrite and invalidate a no-escape proof.
+// Accept only direct scratch consumers emitted by the compiler.
+func lifetimeStackEffect(code []ir.IRInstr, index int) (int, int, bool) {
+	if code[index].Kind == ir.IRLocalAddr && !localScratchConsumer(code[index+1:]) {
+		return 0, 0, false
+	}
+	return validationStackEffectAt(&code[index])
+}
+
+func localScratchConsumer(rest []ir.IRInstr) bool {
+	if len(rest) == 0 {
+		return false
+	}
+	call := func(i int, name string, slots int) bool {
+		return len(rest) > i && rest[i].Kind == ir.IRCall &&
+			rest[i].Name == name && rest[i].ArgSlots == slots
+	}
+	switch rest[0].Kind {
+	case ir.IRConstI32:
+		return len(rest) >= 2 && rest[0].Imm == 8 && rest[1].Kind == ir.IRZeroize ||
+			call(1, runtimeabi.ActorFutureWaitSymbol, 3) ||
+			call(1, runtimeabi.ActorFutureCompleteSymbol, 2)
+	case ir.IRLoadLocal:
+		return len(rest) >= 3 && rest[1].Kind == ir.IRLoadLocal &&
+			call(2, runtimeabi.ActorThreadStartSymbol, 3)
+	case ir.IRCall:
+		return call(0, runtimeabi.ActorChannelOpenSymbol, 1) ||
+			call(0, runtimeabi.ActorFutureSelectSymbol, 1) ||
+			call(0, runtimeabi.ActorFutureStartSymbol, 1) ||
+			rest[0].ArgSlots == 1 && strings.HasPrefix(rest[0].Name, "__tetra_future_start.")
+	}
+	return false
 }
 
 // validationStackEffectAt reads the instruction in place: an instruction is

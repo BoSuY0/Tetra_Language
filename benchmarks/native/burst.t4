@@ -1,0 +1,17 @@
+module burst
+
+func step(k: Int) -> Int
+uses alloc, mem:
+    var data = core.make_i32(1024)
+    let old: Int = data[1023]
+    data[1023] = k
+    return old + data[1023]
+
+func main() -> Int
+uses alloc, mem:
+    var i: Int = 0
+    var sum: Int = 0
+    while i < 100000:
+        sum = sum + step(13)
+        i = i + 1
+    return sum - 1300000

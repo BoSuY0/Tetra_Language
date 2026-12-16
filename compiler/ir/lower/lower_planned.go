@@ -528,6 +528,19 @@ func lowerWithVerifiedPlanIncrementalCore(
 		} else if releaseFn != nil && releaseFn.guardedViewV3 != nil {
 			return nil, fmt.Errorf("lower: guarded view has no checked source row in %q", fn.Name)
 		}
+		if nativeIslandCapability && !opt.StackAllocationLowering {
+			allocs := allocationsByFunction[fn.Name]
+			for _, alloc := range allocs {
+				if alloc.PlannedStorage != allocplan.StorageStack {
+					continue
+				}
+				local, ok := lowerLeafStack(irFunc, alloc)
+				if releaseFn == nil || len(allocs) != 1 || !ok {
+					return nil, ErrLeafStackUnavailable
+				}
+				irFunc = local
+			}
+		}
 		recordFunc(fn.Module, irFunc)
 	}
 	for _, wrapper := range wrappers {

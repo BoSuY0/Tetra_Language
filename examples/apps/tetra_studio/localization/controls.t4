@@ -1,0 +1,126 @@
+module localization.controls
+
+import lib.ui.controls as ui
+
+pub func profile(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Balanced")
+    case 1:
+        ui.caption("Soft focus")
+    case _:
+        ui.caption("High contrast")
+
+pub func status(index: Int) -> ui.Caption:
+    return match index:
+    case 30:
+        ui.caption("Primary pressed")
+    case 31:
+        ui.caption("Secondary pressed")
+    case 32:
+        ui.caption("Ghost pressed")
+    case 33:
+        ui.caption("Danger pressed")
+    case 34:
+        ui.caption("Icon pressed")
+    case 35:
+        ui.caption("Pill pressed")
+    case 36:
+        ui.caption("Selected A")
+    case 37:
+        ui.caption("Selected B")
+    case 38:
+        ui.caption("Action added")
+    case _:
+        ui.caption("Ready")
+
+pub func buttons() -> ui.Caption:
+    return ui.caption("Buttons")
+
+pub func segment() -> ui.Caption:
+    return ui.caption("Segment")
+
+pub func radios() -> ui.Caption:
+    return ui.caption("Radio options")
+
+pub func action(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Primary")
+    case 1:
+        ui.caption("Secondary")
+    case 2:
+        ui.caption("Ghost")
+    case 3:
+        ui.caption("Danger")
+    case 4:
+        ui.caption("Icon")
+    case 5:
+        ui.caption("Pill")
+    case 6:
+        ui.caption("A")
+    case 7:
+        ui.caption("B")
+    case _:
+        ui.caption("Add")
+
+pub func choice(index: Int) -> ui.Caption:
+    return match index:
+    case 0:
+        ui.caption("Switch")
+    case 1:
+        ui.caption("Checkbox")
+    case 2:
+        ui.caption("Radio A")
+    case _:
+        ui.caption("Radio B")
+
+pub func profile_title() -> ui.Caption:
+    return ui.caption("Profile")
+
+pub func level() -> ui.Caption:
+    return ui.caption("Level")
+
+pub func interval() -> ui.Caption:
+    return ui.caption("Range")
+
+pub func progress() -> ui.Caption:
+    return ui.caption("Progress")
+
+pub func text_title() -> ui.Caption:
+    return ui.caption("Text & clipboard")
+
+pub func input() -> ui.Caption:
+    return ui.caption("Text input")
+
+pub func source() -> ui.Caption:
+    return ui.caption("Markdown source")
+
+pub func preview() -> ui.Caption:
+    return ui.caption("Live preview")
+
+pub func clipboard() -> ui.Caption:
+    return ui.caption("Ctrl+C to copy  ·  Ctrl+V to paste")
+
+pub func undo() -> ui.Caption:
+    return ui.caption("Undo")
+
+pub func redo() -> ui.Caption:
+    return ui.caption("Redo")
+
+pub func notice(kind: Int) -> ui.Caption:
+    return match kind:
+    case 1:
+        ui.caption("Text limit: 256 UTF-8 bytes.")
+    case 2:
+        ui.caption("Clipboard unavailable.")
+    case 3:
+        ui.caption("Copied.")
+    case 4:
+        ui.caption("Pasted.")
+    case 5:
+        ui.caption("Select text first.")
+    case 6:
+        ui.caption("Unsupported text.")
+    case _:
+        ui.caption("Cut to clipboard.")

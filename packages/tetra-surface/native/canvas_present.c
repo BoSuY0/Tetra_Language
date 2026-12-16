@@ -1,7 +1,6 @@
-#define VK_USE_PLATFORM_WAYLAND_KHR
+#include "surface_linux_vulkan.h"
 #include "surface_vulkan_wayland.h"
 
-#include <vulkan/vulkan.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -99,6 +98,7 @@ static bool select_queue(Canvas *c, VkPhysicalDevice device) {
 }
 
 static bool open_device(Canvas *c) {
+    if (!surface_vulkan_load(false)) return false;
     const char *extensions[] = {
         VK_KHR_SURFACE_EXTENSION_NAME,
         VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,

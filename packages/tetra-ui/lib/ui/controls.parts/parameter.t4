@@ -1,0 +1,88 @@
+module lib.ui.controls
+
+// A normalized adjustment shared by pointer-driven and keyboard-only applications.
+pub func adjust_slider(value: f64, key: Int, step: f64 = 0.025) -> f64:
+    var next = value
+    if key == host.HOME:
+        return 0.0
+    if key == host.END:
+        return 1.0
+    if key == host.PAGE_UP:
+        next += 0.1
+    else if key == host.PAGE_DOWN:
+        next -= 0.1
+    else if key == host.RIGHT || key == host.UP:
+        next += step
+    else if key == host.LEFT || key == host.DOWN:
+        next -= step
+    return real.clamp_f64(next, 0.0, 1.0)
+
+// A press to the left can reopen a collapsed interval.
+pub func lower_thumb(low: f64, high: f64, hit: f64) -> Bool:
+    return hit < (low + high) * 0.5
+
+pub func percent(value: f64) -> Int:
+    return (real.clamp_f64(value, 0.0, 1.0) * 100.0 + 0.5) as Int
+
+func readout(canvas: borrow Canvas, high: Int, low: Int, display: Caption?) -> Caption
+uses mem:
+    if let supplied = display:
+        return supplied
+    var label = format(canvas)
+    unsafe:
+        if label.ptr as usize != 0usize:
+            label.ptr = label.ptr.offset(FORMAT_BYTES as isize)
+    if low >= 0:
+        number(label, low)
+        append(label, "–")
+    number(label, high)
+    append(label, "%")
+    return label_text(label)
+
+// The rectangle locates the track. Reserve 20 logical pixels above it for the title.
+pub func parameter(
+    canvas: inout Canvas,
+    window: inout host.Host,
+    box: geom.Rect,
+    id: Int,
+    title: Caption,
+    value: f64,
+    low: f64 = -1.0,
+    focus_low: Bool = false,
+    display: Caption? = none
+) -> void
+uses io, link, mem, surface:
+    if box.width <= 18.0 || box.height <= 0.0:
+        return
+    let end = real.clamp_f64(value, 0.0, 1.0)
+    let high = percent(end)
+    var start = -1
+    var role = ax.SLIDER
+    if low >= 0.0:
+        start = percent(geom.min(low, end))
+        role = ax.RANGE
+    let label = readout(canvas, high, start, display)
+    let minimum = percent(geom.min(low, end))
+    ax.add(
+        canvas.access,
+        id,
+        role,
+        title,
+        value: high,
+        minimum: minimum,
+        maximum: 100,
+        value_text: label
+    )
+    let clip = canvas.batch.clip
+    let y = box.y - 4.0
+    let area = geom.rect(box.x, box.y - 22.0, box.width, 24.0)
+    canvas.batch.clip = draw.intersect(clip, area)
+    let count = shape_caption(canvas, window, label)
+    let x = box.x + box.width - draw.advance(canvas.batch, count)
+    draw.paint_run(canvas.batch, count, x, y, canvas.palette.muted)
+    let width = geom.max(0.0, x - box.x - 8.0)
+    let name = geom.rect(box.x, area.y, width, area.height)
+    canvas.batch.clip = draw.intersect(clip, name)
+    caption_text(canvas, window, title, box.x, y, canvas.palette.ink)
+    canvas.batch.clip = clip
+    slider(canvas, box, id, end, low, focus_low, geom.min(20.0, 44.0 - box.height))

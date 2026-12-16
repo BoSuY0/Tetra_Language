@@ -1,0 +1,117 @@
+module lib.ui.editor
+
+func blank_history() -> History:
+    return History(start: 0, count: 0, cursor: 0, typing: false)
+
+func slot(history: History, index: Int) -> Int:
+    return HISTORY_START + (history.start + index) % STEPS * SLOT
+
+func save_short(buffer: inout []u8, at: Int, value: Int) -> void
+uses mem:
+    buffer[at] = (value & 255) as u8
+    buffer[at + 1] = (value / 256) as u8
+
+func load_short(buffer: borrow []u8, at: Int) -> Int
+uses mem:
+    return buffer[at] as Int + 256 * buffer[at + 1] as Int
+
+func save_cursor(editor: borrow Editor, buffer: inout []u8, at: Int) -> void
+uses mem:
+    save_short(buffer, at, editor.length)
+    save_short(buffer, at + 2, editor.anchor)
+    save_short(buffer, at + 4, editor.caret)
+
+// The prefix before cursor holds undo points. A new edit replaces any redo suffix.
+func remember(editor: inout Editor, buffer: inout []u8, typing: Bool) -> void
+uses mem:
+    if !editor.session || buffer.len < SESSION_BYTES:
+        return
+    if editor.history.typing && typing:
+        return
+    let at = slot(editor.history, editor.history.cursor)
+    save_cursor(editor, buffer, at)
+    for i in 0..<editor.length:
+        buffer[at + 6 + i] = buffer[i]
+    if editor.history.cursor == STEPS:
+        editor.history.start = (editor.history.start + 1) % STEPS
+    else:
+        editor.history.cursor += 1
+    editor.history.count = editor.history.cursor
+    editor.history.typing = typing
+
+pub func can_undo(editor: borrow Editor) -> Bool:
+    return editor.history.cursor > 0
+
+pub func can_redo(editor: borrow Editor) -> Bool:
+    return editor.history.cursor < editor.history.count
+
+// Swapping the current line with a slot makes undo its own inverse.
+// Restore both ends of the selection, including backward selections.
+func exchange(editor: inout Editor, buffer: inout []u8, index: Int) -> Bool
+uses mem:
+    if !editor.session || buffer.len < SESSION_BYTES || index < 0 || index >= editor.history.count:
+        return false
+    let at = slot(editor.history, index)
+    let length = load_short(buffer, at)
+    let anchor = load_short(buffer, at + 2)
+    let caret = load_short(buffer, at + 4)
+    if length > CAPACITY || caret > length || anchor > length:
+        return false
+    save_cursor(editor, buffer, at)
+    for i in 0..<math.max_i32(length, editor.length):
+        let old = buffer[i]
+        buffer[i] = buffer[at + 6 + i]
+        buffer[at + 6 + i] = old
+    editor.length = length
+    editor.anchor = anchor
+    editor.caret = caret
+    editor.composing = 0
+    editor.history.typing = false
+    editor.revision += 1u64
+    return true
+
+pub func undo(editor: inout Editor, buffer: inout []u8) -> Bool
+uses mem:
+    let index = editor.history.cursor - 1
+    if !exchange(editor, buffer, index):
+        return false
+    editor.history.cursor = index
+    return true
+
+pub func redo(editor: inout Editor, buffer: inout []u8) -> Bool
+uses mem:
+    let index = editor.history.cursor
+    if !exchange(editor, buffer, index):
+        return false
+    editor.history.cursor = index + 1
+    return true
+
+// Composition is a projection of the line into separate scratch space. The text,
+// selection, and undo history do not change until the host sends a commit.
+pub func preedit(editor: inout Editor, buffer: inout []u8, bytes: *const u8, count: Int) -> Bool
+uses mem:
+    editor.composing = 0
+    if count == 0:
+        return true
+    let start = first(editor)
+    let end = past(editor)
+    let size = editor.length - (end - start)
+    if !editor.session ||
+       buffer.len < SESSION_BYTES ||
+       count < 0 ||
+       count > CAPACITY - size ||
+       unicode.invalid_at(bytes, count) >= 0:
+        return false
+    for i in 0..<start:
+        buffer[CAPACITY + i] = buffer[i]
+    unsafe:
+        for k in 0..<count:
+            let value = __method.read(bytes.offset(k as isize))
+            buffer[CAPACITY + start + k] = value
+            if value < 32u8 || value == 127u8:
+                buffer[CAPACITY + start + k] = 32u8
+    for j in end..<editor.length:
+        buffer[CAPACITY + start + count + j - end] = buffer[j]
+    editor.composing = count
+    editor.history.typing = false
+    return true

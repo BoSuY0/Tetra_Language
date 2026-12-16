@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"runtime/debug"
 	"slices"
+	"time"
 
 	"tetra_language/internal/evidencestop"
 )
@@ -16,7 +18,14 @@ func SplitArgs(args []string) (flags, program []string) {
 	return args, nil
 }
 
+// After a build the CLI waits with no more use for compiler scratch space.
+// Release it once, off the launch path. Short commands skip the forced collection.
+func releaseAfterLaunch() *time.Timer {
+	return time.AfterFunc(150*time.Millisecond, debug.FreeOSMemory)
+}
+
 func Native(path, dir string, stdout, stderr io.Writer, args ...string) int {
+	defer releaseAfterLaunch().Stop()
 	err := evidencestop.RunRetryLaunch(func() *exec.Cmd {
 		cmd := exec.Command(path, args...)
 		cmd.Dir, cmd.Stdout, cmd.Stderr = dir, stdout, stderr
@@ -45,6 +54,7 @@ func WASI(
 		return 0, fmt.Errorf("unsupported WASI runner %q", name)
 	}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
+	defer releaseAfterLaunch().Stop()
 	if err := cmd.Run(); err != nil {
 		if exit, ok := err.(*exec.ExitError); ok {
 			return exit.ExitCode(), nil

@@ -24,6 +24,8 @@ pub struct View:
 pub struct Renderer:
     pub handle: Int
     pub batch_only: Bool
+    fallback: Bool
+    plain_since: u64
     backend: Int
     width: Int
     height: Int
@@ -48,7 +50,25 @@ const OVERLAY: Int = 7
 const PRESENT: Int = 8
 const PASSES: Int = 7
 const SWATCH_SIZE: Int = 48
+const COLS: Int = 256
+const ROWS: Int = 144
+const LAYER: Int = COLS * ROWS * 4
 pub const PUSH_BYTES: Int = 96
+
+// Start with a solid background. Applications can opt into lighting and lenses.
+pub func scene(bounds: geom.Rect, color: u32, time: f64 = 0.0) -> View:
+    let empty = glass.rounded_rect(geom.rect(0.0, 0.0, 0.0, 0.0))
+    return View(
+        bounds: bounds,
+        first: empty,
+        second: empty,
+        material: glass.clear(),
+        time: time,
+        intensity: 0.0,
+        color: color,
+        clip_top: bounds.y,
+        clip_bottom: bounds.y + bounds.height,
+    )
 
 func texture(w: Int, h: Int, usage: Int) -> target.TextureDesc:
     return target.TextureDesc(width: w, height: h, format: target.RGBA8, samples: 1, usage: usage)
@@ -170,11 +190,17 @@ uses alloc, io, link, mem, surface:
 
 pub func open(renderer: inout host.Host, batch: inout draw.Batch) -> Renderer
 uses alloc, io, link, mem, surface:
+    return configure(renderer, batch, false)
+
+func configure(renderer: inout host.Host, batch: inout draw.Batch, effects: Bool) -> Renderer
+uses alloc, io, link, mem, surface:
     var order = core.make_i32(PASSES)
-    let data = packet(batch.pixel_width, batch.pixel_height, order)
-    // The initial atlas upload and vertex data share one frame buffer.
-    let bytes = draw.VERTEX_BYTES + draw.ATLAS_WIDTH * draw.ATLAS_HEIGHT * 4 + 65536
-    var id = host.install_graph(renderer, data, bytes)
+    var id = host.UNAVAILABLE
+    let simple = !effects && host.prefers_batch(renderer)
+    if !simple:
+        let data = packet(batch.pixel_width, batch.pixel_height, order)
+        let bytes = draw.VERTEX_BYTES + draw.ATLAS_WIDTH * draw.ATLAS_HEIGHT * 4 + 65536
+        id = host.install_graph(renderer, data, bytes)
     var batch_only = false
     if id == host.UNAVAILABLE:
         id = host.new_batch_atlas(renderer, draw.ATLAS_WIDTH, draw.ATLAS_HEIGHT, 1024)
@@ -198,6 +224,8 @@ uses alloc, io, link, mem, surface:
     return Renderer(
         handle: id,
         batch_only: batch_only,
+        fallback: batch_only && !simple,
+        plain_since: 0u64,
         backend: host.backend_token(renderer),
         width: batch.pixel_width,
         height: batch.pixel_height,
@@ -211,6 +239,20 @@ uses alloc, io, link, mem, surface:
         composite: order[6],
         uploaded: false,
     )
+
+func replace(
+    comp: inout Renderer,
+    renderer: inout host.Host,
+    batch: inout draw.Batch,
+    effects: Bool
+) -> void
+uses alloc, io, link, mem, surface:
+    // Text vertices refer to this atlas. Always rebuild them after replacing it.
+    host.release(renderer, comp.handle)
+    batch.atlas = -1
+    batch.body = -1
+    batch.title = -1
+    comp = configure(renderer, batch, effects)
 
 pub func resize(
     comp: inout Renderer,
@@ -235,12 +277,8 @@ uses alloc, io, link, mem, surface:
        comp.height != view.pixel_height ||
        comp.scale != view.scale ||
        comp.backend != host.backend_token(renderer):
-        // Releasing the graph also releases its atlas. Keep only one graph resident.
-        host.release(renderer, comp.handle)
-        batch.atlas = -1
-        batch.body = -1
-        batch.title = -1
-        comp = open(renderer, batch)
+        let effects = !comp.batch_only && comp.backend == host.backend_token(renderer)
+        replace(comp, renderer, batch, effects)
     if comp.handle <= 0:
         return comp.handle
     return host.OK

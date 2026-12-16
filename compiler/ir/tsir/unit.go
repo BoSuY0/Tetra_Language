@@ -46,7 +46,7 @@ func (e *encoder) unit(u Unit) {
 }
 
 func (d *decoder) unit() Unit {
-	u := Unit{Name: d.text(512), MemoryPlan: d.text(64)}
+	u := Unit{Name: d.text(512), MemoryPlan: d.text(uint32(len(planPrefix)) + 64)}
 	u.Code = getList(d, maxWireNodes, func() Definition {
 		v := Definition{Op: d.text(32)}
 		if v.Op == "bytes" {

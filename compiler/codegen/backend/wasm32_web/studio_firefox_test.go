@@ -188,6 +188,12 @@ async function check() {
   click(700, 296);
   const editor = () => document.querySelector("textarea:not([hidden])");
   await wait(() => editor()?.value.startsWith("Привіт"), "Cyrillic editor did not receive focus");
+  click(531, 106);
+  await wait(() => pixel(524, 126) === accent, "Liquid Glass tab did not activate");
+  const top = sample(61, 243), bottom = sample(61, 294);
+  if (bottom[0] - top[0] < 50 || pixel(90, 369) === pixel(459, 275)) {
+    throw Error("Liquid Glass backdrop was not rendered");
+  }
   click(235, 106);
   await wait(() => pixel(230, 126) === accent, "Layouts tab did not activate");
   geometry(1031, 617, 1.25);

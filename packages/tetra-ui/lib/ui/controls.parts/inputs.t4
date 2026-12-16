@@ -10,7 +10,29 @@ pub func choice(
     on: Bool
 ) -> void
 uses io, link, mem, surface:
+    unsafe:
+        let value = Caption(bytes: label.ptr as *const u8, size: label.len)
+        caption_choice(canvas, window, box, id, value, kind, on)
+
+pub func caption_choice(
+    canvas: inout Canvas,
+    window: inout host.Host,
+    box: geom.Rect,
+    id: Int,
+    label: Caption,
+    kind: Int,
+    on: Bool,
+    parent: Int = 0
+) -> void
+uses io, link, mem, surface:
     target(canvas, id, box)
+    var role = ax.CHECKBOX
+    if kind == SWITCH:
+        role = ax.SWITCH
+    else if kind == RADIO:
+        role = ax.RADIO
+    if id > 0:
+        ax.add(canvas.access, id, role, label, on, parent)
     let p = canvas.palette
     let y = box.y + (box.height - 20.0) * 0.5
     var w = 20.0
@@ -21,68 +43,91 @@ uses io, link, mem, surface:
     else if kind == RADIO:
         radius = 10.0
     let marker = geom.rect(box.x, y, w, 20.0)
-    var track = p.line
+    var track = p.edge
     if on:
         track = p.accent
-    if canvas.focus == id:
-        draw.fill(canvas.batch, inset(marker, -2.0), p.accent, radius + 2.0)
-        draw.fill(canvas.batch, inset(marker, -1.0), p.panel, radius + 1.0)
+    if focused(canvas, id):
+        focus_ring(canvas, marker, radius)
     draw.fill(canvas.batch, marker, track, radius)
     if kind == SWITCH:
         var x = box.x + 3.0
         if on:
             x += 16.0
-        var thumb = p.ink
+        var thumb = p.base
         if on:
             thumb = p.accent_ink
         draw.fill(canvas.batch, geom.rect(x, y + 3.0, 14.0, 14.0), thumb, 7.0)
     else if kind == CHECKBOX:
         if on:
-            text(canvas, window, "+", box.x + 6.0, y + 15.0, p.accent_ink)
+            check_mark(canvas, box.x + 4.0, y + 6.0, p.accent_ink)
         else:
-            draw.fill(canvas.batch, inset(marker, 1.0), p.panel, radius - 1.0)
+            draw.fill(canvas.batch, inset(marker, 2.0), p.panel, radius - 2.0)
     else:
         draw.fill(canvas.batch, inset(marker, 2.0), p.panel, 8.0)
         if on:
             draw.fill(canvas.batch, inset(marker, 5.0), p.accent, 5.0)
-    unsafe:
-        text_bytes(
-            canvas,
-            window,
-            label.ptr as *const u8,
-            label.len,
-            box.x + w + 7.0,
-            y + 15.0,
-            p.ink
-        )
+    caption_text(canvas, window, label, box.x + w + 7.0, y + 15.0, p.ink)
+
+pub func check_mark(canvas: inout Canvas, x: f64, y: f64, color: u32) -> void
+uses mem:
+    for i in 0..<11:
+        let dy = 7.0 - real.abs_f64(i as f64 - 3.0)
+        draw.fill(canvas.batch, geom.rect(x + i as f64, y + dy, 2.0, 2.0), color)
+
+pub func chevron(canvas: inout Canvas, x: f64, y: f64, open: Bool, color: u32) -> void
+uses mem:
+    for i in 0..<9:
+        var dy = 4.0 - real.abs_f64(i as f64 - 4.0)
+        if open:
+            dy = 4.0 - dy
+        draw.fill(canvas.batch, geom.rect(x + i as f64, y + dy, 2.0, 2.0), color)
 
 pub func fraction(box: geom.Rect, x: f64) -> f64:
     if box.width <= 18.0:
         return 0.0
     return real.clamp_f64((x - box.x - 9.0) / (box.width - 18.0), 0.0, 1.0)
 
-pub func slider(canvas: inout Canvas, box: geom.Rect, id: Int, value: f64, low: f64 = -1.0) -> void
+pub func slider(
+    canvas: inout Canvas,
+    box: geom.Rect,
+    id: Int,
+    value: f64,
+    low: f64 = -1.0,
+    focus_low: Bool = false,
+    extra_top: f64 = 0.0
+) -> void
 uses mem:
-    target(canvas, id, box)
+    if box.width <= 18.0 || box.height <= 0.0:
+        return
+    let pad = geom.max(0.0, extra_top)
+    target(canvas, id, geom.rect(box.x, box.y - pad, box.width, box.height + pad))
     let p = canvas.palette
     let x = box.x + 9.0
     let w = box.width - 18.0
     let y = box.y + box.height * 0.5
-    let start = geom.max(0.0, low)
-    draw.fill(canvas.batch, geom.rect(x, y - 2.0, w, 4.0), p.line, 2.0)
+    let end = real.clamp_f64(value, 0.0, 1.0)
+    let start = real.clamp_f64(low, 0.0, end)
+    var track = p.edge
+    if canvas.high_contrast:
+        track = p.line
+    draw.fill(canvas.batch, geom.rect(x, y - 2.0, w, 4.0), track, 2.0)
     draw.fill(
         canvas.batch,
-        geom.rect(x + w * start, y - 2.0, w * (value - start), 4.0),
+        geom.rect(x + w * start, y - 2.0, w * (end - start), 4.0),
         p.accent,
         2.0
     )
-    let thumb = geom.rect(x + w * value - 7.0, y - 7.0, 14.0, 14.0)
-    if id == canvas.focus:
-        draw.fill(canvas.batch, inset(thumb, -3.0), p.accent, 10.0)
-        draw.fill(canvas.batch, inset(thumb, -2.0), p.panel, 9.0)
-    draw.fill(canvas.batch, thumb, p.accent, 7.0)
+    var thumb = geom.rect(x + w * end - 7.0, y - 7.0, 14.0, 14.0)
     if low >= 0.0:
-        draw.fill(canvas.batch, geom.rect(x + w * low - 7.0, y - 7.0, 14.0, 14.0), p.accent, 7.0)
+        let other = geom.rect(x + w * start - 7.0, y - 7.0, 14.0, 14.0)
+        if focus_low:
+            draw.fill(canvas.batch, thumb, p.accent, 7.0)
+            thumb = other
+        else:
+            draw.fill(canvas.batch, other, p.accent, 7.0)
+    if focused(canvas, id):
+        focus_ring(canvas, thumb, 7.0)
+    draw.fill(canvas.batch, thumb, p.accent, 7.0)
 
 pub func progress(canvas: inout Canvas, box: geom.Rect, value: f64) -> void
 uses mem:
@@ -100,11 +145,15 @@ pub func badge(
     window: inout host.Host,
     label: Caption,
     x: f64,
-    y: f64
+    y: f64,
+    align_end: Bool = false
 ) -> void
 uses io, link, mem, surface:
-    let count = draw.shape_bytes(canvas.batch, window, label.bytes, label.size)
+    let count = shape_caption(canvas, window, label)
     let p = canvas.palette
     let width = draw.advance(canvas.batch, count) + 24.0
-    draw.fill(canvas.batch, geom.rect(x, y, width, 24.0), p.soft, 12.0)
-    draw.paint_run(canvas.batch, count, x + 12.0, y + 17.0, p.ink)
+    var left = x
+    if align_end:
+        left -= width
+    draw.fill(canvas.batch, geom.rect(left, y, width, 24.0), p.soft, 12.0)
+    draw.paint_run(canvas.batch, count, left + 12.0, y + 17.0, p.ink)

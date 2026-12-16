@@ -1,0 +1,113 @@
+module main
+
+import lib.engine.draw_batch as draw
+import lib.engine.geometry as geom
+import lib.engine.host as host
+import lib.engine.semantics as ax
+import lib.ui.compositor as compositor
+import lib.ui.controls as ui
+import localization.labels as labels
+
+struct Levels:
+    gain: f64
+    mix: f64
+
+func paint(canvas: inout ui.Canvas, window: inout host.Host, levels: Levels) -> void
+uses alloc, io, link, mem, surface:
+    ui.reset(canvas, ui.DARK)
+    let area = canvas.batch.clip
+    let width = geom.min(376.0, area.width - 48.0)
+    let x = (area.width - width) * 0.5
+    let y = geom.max(0.0, (area.height - 212.0) * 0.5)
+    ui.caption_text(canvas, window, labels.heading(), x, y + 30.0, canvas.palette.ink, true)
+    let gain = geom.rect(x, y + 76.0, width, 36.0)
+    let mix = geom.rect(x, y + 152.0, width, 36.0)
+    ui.parameter(canvas, window, gain, 1, labels.gain(), levels.gain)
+    ui.parameter(canvas, window, mix, 2, labels.mix(), levels.mix)
+
+func input(canvas: inout ui.Canvas, levels: inout Levels, event: host.Event) -> Bool
+uses mem:
+    if event.kind == host.CANCEL || event.kind == host.FOCUS && !event.down:
+        canvas.press = 0
+    else if event.kind == host.ACCESS:
+        canvas.focus = event.x as Int
+        canvas.show_focus = true
+    else if event.kind == host.KEY && event.down:
+        canvas.show_focus = true
+        if event.key == host.TAB:
+            canvas.focus = ui.next(canvas, canvas.focus, event.modifiers & host.SHIFT != 0)
+        else if canvas.focus == 1:
+            levels.gain = ui.adjust_slider(levels.gain, event.key)
+        else if canvas.focus == 2:
+            levels.mix = ui.adjust_slider(levels.mix, event.key)
+    else if event.kind == host.BUTTON || event.kind == host.POINTER:
+        if event.kind == host.BUTTON && event.button == 1:
+            if !event.down:
+                canvas.press = 0
+                return true
+            canvas.press = ui.hit(canvas, event.x, event.y)
+            canvas.focus = canvas.press
+            canvas.show_focus = false
+        if canvas.press == 0:
+            return false
+        let fraction = ui.fraction(ui.bounds(canvas, canvas.press), event.x)
+        if canvas.press == 1:
+            levels.gain = fraction
+        else:
+            levels.mix = fraction
+    return true
+
+func run(window: inout host.Host, vertices: inout []u8, regions: inout []u8) -> Int
+uses alloc, io, link, mem, surface:
+    let initial = host.view(window)
+    var canvas = ui.attach_window(vertices, regions, window, initial)
+    var renderer = compositor.open(window, canvas.batch)
+    if renderer.handle <= 0:
+        return 2
+    var data = core.make_u8(compositor.PUSH_BYTES)
+    var levels = Levels(gain: 0.65, mix: 0.25)
+    var dirty = true
+    while true:
+        let view = host.view(window)
+        if view.closed:
+            return 0
+        let previous = renderer.handle
+        let status = compositor.resize(renderer, window, canvas.batch, view)
+        if status < 0:
+            return 3
+        if status == host.OK && (dirty || previous != renderer.handle):
+            paint(canvas, window, levels)
+            let scene = compositor.scene(canvas.batch.clip, canvas.palette.base)
+            let result = compositor.present(renderer, window, canvas.batch, scene, data)
+            if result == host.CLOSED:
+                return 0
+            if result < 0:
+                return 4
+            dirty = result == host.RETRY
+            if !dirty && host.accepts_semantics(window):
+                ax.publish(canvas.access, window)
+        let polled = host.poll(window, 200)
+        if polled == host.CLOSED:
+            return 0
+        if polled < 0:
+            return 5
+        for _ in 0..<128:
+            guard let event = host.next_event(window) else:
+                break
+            if event.kind == host.CLOSE || event.kind == host.KEY && event.key == host.ESCAPE:
+                return 0
+            dirty = input(canvas, levels, event) || dirty
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem, surface:
+    var work = core.make_u8(host.WORK_BYTES)
+    var vertices = core.make_u8(draw.WORK_BYTES)
+    var regions = core.make_u8(ui.window_bytes())
+    var window = host.attach(work)
+    let title = labels.title()
+    if host.open(window, title, 400, 300) <= 0:
+        return 1
+    let status = run(window, vertices, regions)
+    host.close(window)
+    return status

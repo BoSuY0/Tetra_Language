@@ -320,7 +320,7 @@ func surfaceAppCapsule(name string, target string) string {
 func SurfaceSource(spec SurfaceTemplate) string {
 	childKind := "recipe_kind_button"
 	title := "Tetra Surface"
-	childLabel := "Готово"
+	childLabel := strings.TrimSpace(scaffold.Embedded("surface/labels.uk.tmpl"))
 	childAction := 1
 	extraNodes := ""
 	extraImport := ""
@@ -351,13 +351,7 @@ func SurfaceSource(spec SurfaceTemplate) string {
 		extraImport = scaffold.Embedded("surface/extra_import.tmpl")
 		expectedNodes = 12
 		childAction = 0
-		expectedRevision = 6
 		stateModel = scaffold.Embedded("surface/studio_state.tmpl")
-		mainReducerTrace = scaffold.Embedded("surface/studio_reducer_trace.tmpl")
-		stateGuard = scaffold.Embedded("surface/state_guard.tmpl")
-		sceneGuard = scaffold.Embedded("surface/scene_guard.tmpl")
-		mainViewTrace = scaffold.Embedded("surface/studio_view_trace.tmpl")
-		viewGuard = scaffold.Embedded("surface/view_guard.tmpl")
 		mainReducerTrace = scaffold.Embedded("surface/studio_run_trace.tmpl")
 		mainViewTrace = "    let node_count: Int = 12"
 		expectedRevision = 0
@@ -391,38 +385,18 @@ func surfaceAppReadmeV2(name string, spec SurfaceTemplate) string {
 		allocator = " --allocator=arena"
 		allocatorNote = "\n\nOn Linux, Studio uses the arena for its native Host and Vulkan adapters."
 	}
-	return fmt.Sprintf(`# %s
-
-Surface 2 template: %s
-
-This project uses static `+"`init/update/view`"+`, canonical `+"`ResolvedScene`"+`
-and typed `+"`Morph 2`"+` recipes.%s
-
-`+"```bash"+`
-tetra check .
-tetra build --target linux-x64%s .
-tetra run --target linux-x64%s .
-tetra build --target wasm32-web .
-`+"```"+`
-`, name, spec.Kind, allocatorNote, allocator, allocator)
+	return fmt.Sprintf(scaffold.Embedded("surface/readme.tmpl"),
+		name, spec.Kind, allocatorNote, allocator, allocator)
 }
 
 func surfaceAppTemplateTestSource() string {
-	return `test "surface template math sanity":
-    expect 40 + 2 == 42
-`
+	return scaffold.Embedded("surface/tests.tmpl")
 }
 
 func surfaceAppDesignRecipesSource(spec SurfaceTemplate) string {
-	return fmt.Sprintf(`// Recipe catalog marker for the %s Surface template.
-func template_recipe_count() -> Int:
-    return 4
-`, spec.Kind)
+	return fmt.Sprintf(scaffold.Embedded("surface/recipes.tmpl"), spec.Kind)
 }
 
 func surfaceAppDesignTokensSource() string {
-	return `// Token catalog marker consumed by Surface template smoke evidence.
-func template_token_count() -> Int:
-    return 3
-`
+	return scaffold.Embedded("surface/tokens.tmpl")
 }

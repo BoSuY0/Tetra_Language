@@ -110,7 +110,8 @@ When the policy applies:
 - the row must be `measured`;
 - the row must have Tetra memory evidence;
 - `rss_peak.evidence_class` must be `runtime_measured`;
-- `rss_peak.method` must be `linux_wait4_rusage_maxrss_v1`;
+- `rss_peak.method` must be `linux_procfs_status_vmhwm` for exit samples or
+  `linux_wait4_rusage_maxrss_v1` for historical wait4 samples;
 - `rss_peak.source_artifact` must point to a valid process RSS sidecar;
 - the sidecar `rss_peak_bytes` must be less than or equal to the budget plus allowed variance.
 

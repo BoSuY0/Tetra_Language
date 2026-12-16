@@ -1,7 +1,12 @@
 module tests.studio_controls
 
+import lib.engine.draw_batch as draw
+import lib.engine.geometry as geom
 import lib.engine.host as host
+import lib.engine.text_metrics as metrics
+import lib.ui.controls as ui
 import lib.ui.editor as editor
+import lib.ui.motion as motion
 import lib.ui.rich_text as rich
 import lib.ui.virtual_list as list
 
@@ -39,6 +44,95 @@ uses mem:
         code.start == 10 &&
         code.end == 12
 
+func type_text(entry: inout editor.Editor, bytes: inout []u8, text: borrow String) -> Bool
+uses mem:
+    unsafe:
+        return editor.replace_bytes(entry, bytes, text.ptr as *const u8, text.len, typing: true)
+
+func history_test() -> Bool
+uses alloc, mem:
+    var entry = editor.session()
+    var bytes = core.make_u8(editor.SESSION_BYTES)
+    editor.seed(entry, bytes, "áb тест")
+    editor.move(entry, bytes, host.LEFT, true, word: true)
+    if entry.anchor != 13 || entry.caret != 5:
+        return false
+    if !type_text(entry, bytes, "x") || entry.length != 6:
+        return false
+    if !editor.undo(entry, bytes) || entry.anchor != 13 || entry.caret != 5:
+        return false
+    if bytes[5] != 209u8 || bytes[12] != 130u8 || !editor.redo(entry, bytes):
+        return false
+    if bytes[5] != 120u8 || entry.caret != 6 || !editor.undo(entry, bytes):
+        return false
+    editor.erase(entry, bytes, true)
+    if entry.length != 5 || editor.can_redo(entry):
+        return false
+    if !type_text(entry, bytes, "y") || !type_text(entry, bytes, "z"):
+        return false
+    if !editor.undo(entry, bytes) || entry.length != 5 || !editor.redo(entry, bytes):
+        return false
+    editor.move(entry, bytes, host.HOME, false)
+    editor.select_word(entry, bytes)
+    if entry.anchor != 0 || entry.caret != 4:
+        return false
+    editor.move(entry, bytes, host.HOME, false)
+    editor.move(entry, bytes, host.RIGHT, false, word: true)
+    if entry.caret != 5:
+        return false
+    editor.erase(entry, bytes, true, word: true)
+    if entry.length != 2 || bytes[0] != 121u8 || bytes[1] != 122u8:
+        return false
+    editor.seed(entry, bytes, "")
+    var digit = core.make_u8(1)
+    for i in 0..<21:
+        digit[0] = (65 + i) as u8
+        if !editor.replace(entry, bytes, digit):
+            return false
+    for back in 0..<16:
+        if !editor.undo(entry, bytes) || entry.length != 20 - back:
+            return false
+    if editor.undo(entry, bytes) || entry.length != 5:
+        return false
+    for forward in 0..<16:
+        if !editor.redo(entry, bytes) || entry.length != 6 + forward:
+            return false
+    if editor.redo(entry, bytes) || entry.length != 21 || bytes[20] != 85u8:
+        return false
+    var over = core.make_u8(editor.CAPACITY)
+    let revision = entry.revision
+    if editor.replace(entry, bytes, over) || entry.revision != revision:
+        return false
+    return editor.undo(entry, bytes) && entry.length == 20
+
+func composition_test() -> Bool
+uses alloc, mem:
+    var entry = editor.session()
+    var bytes = core.make_u8(editor.SESSION_BYTES)
+    editor.seed(entry, bytes, "áb")
+    let text = core.slice_prefix_u8(bytes, entry.length)
+    if metrics.snap_grapheme(text, 1, false) != 0 || metrics.snap_grapheme(text, 1, true) != 3:
+        return false
+    editor.move(entry, bytes, host.LEFT, true)
+    let revision = entry.revision
+    let pending = "字"
+    unsafe:
+        let ptr = pending.ptr as *const u8
+        if !editor.preedit(entry, bytes, ptr, pending.len):
+            return false
+        if entry.revision != revision || entry.length != 4 || entry.composing != 3:
+            return false
+        if bytes[3] != 98u8 || bytes[editor.CAPACITY + 3] != 229u8 || editor.can_undo(entry):
+            return false
+        if !editor.preedit(entry, bytes, ptr, 0) || entry.composing != 0:
+            return false
+    // A partial code point is invalid. A whole combining mark deletes its full grapheme.
+    editor.delete_surrounding(entry, bytes, 1, 0)
+    if entry.length != 4:
+        return false
+    editor.delete_surrounding(entry, bytes, 2, 0)
+    return entry.length == 1 && bytes[0] == 98u8 && editor.undo(entry, bytes) && entry.length == 4
+
 func list_test() -> Bool:
     let rows = list.fixed(100000, 24)
     let end = list.fixed_extent(rows)
@@ -54,6 +148,89 @@ func list_test() -> Bool:
         last.end == 100000 &&
         last.scroll == end - 224i64
 
+func navigation_test() -> Bool
+uses alloc, mem:
+    var data = core.make_u8(draw.WORK_BYTES)
+    var regions = core.make_u8(ui.REGION_BYTES)
+    var canvas = ui.attach(data, regions, 320, 480)
+    let view = geom.rect(0.0, 80.0, 320.0, 320.0)
+    ui.target(canvas, 1, geom.rect(0.0, 0.0, 320.0, 80.0))
+    canvas.batch.clip = view
+    draw.translate(canvas.batch, 10.0, -20.0)
+    canvas.scrollable = true
+    ui.target(canvas, 2, geom.rect(0.0, 80.0, 100.0, 40.0))
+    ui.target(canvas, 3, geom.rect(0.0, 140.0, 100.0, 40.0))
+    ui.target(canvas, 4, geom.rect(0.0, 500.0, 100.0, 40.0))
+    canvas.scrollable = false
+    ui.target(canvas, 5, geom.rect(0.0, 500.0, 100.0, 40.0))
+    if ui.hit(canvas, 20.0, 70.0) != 1 || ui.hit(canvas, 20.0, 80.0) != 2:
+        return false
+    if ui.hit(canvas, 20.0, 500.0) != 0 || ui.next(canvas, 3, false) != 4:
+        return false
+    if ui.next(canvas, 1, true) != 4 || ui.next(canvas, 4, false) != 1:
+        return false
+    let top = ui.bounds(canvas, 2)
+    if top.x != 10.0 || top.y != 60.0 || top.height != 40.0:
+        return false
+    if ui.reveal(view, top) != -24.0 || ui.reveal(view, ui.bounds(canvas, 3)) != 0.0:
+        return false
+    if ui.reveal(view, ui.bounds(canvas, 4)) != 124.0:
+        return false
+    let tall = geom.rect(0.0, 30.0, 100.0, 410.0)
+    if ui.reveal(view, tall) != 0.0 || ui.reveal(view, ui.bounds(canvas, 5)) != 0.0:
+        return false
+    ui.clear_regions(canvas)
+    ui.target(canvas, 6, geom.rect(0.0, 500.0, 100.0, 40.0))
+    if ui.next(canvas, 1, false) != 0:
+        return false
+    let track = geom.rect(3.0, 10.0, 4.0, 400.0)
+    let thumb = ui.scroll_thumb(track, 400.0, 1200.0, 600.0)
+    if thumb.y != 160.0 || thumb.height != 100.0:
+        return false
+    let grab = ui.scroll_grab(thumb, 179.0)
+    if grab != 19.0 || ui.scroll_drag(track, thumb, 179.0, grab, 1200.0) != 600.0:
+        return false
+    var spring = motion.spring(2.0, 64.0, damping: 0.001)
+    motion.step(spring, 0.25)
+    motion.finish(spring)
+    if spring.position != 64.0 || spring.velocity != 0.0:
+        return false
+    if motion.settled_scroll(motion.scroll(4.0, 42.0), 80.0):
+        return false
+    if motion.settled_scroll(motion.scroll(-1.0), 80.0):
+        return false
+    var flip = motion.flip(1i64, view, geom.rect(0.0, 0.0, 20.0, 30.0))
+    if motion.settled_flip(flip):
+        return false
+    motion.finish_flip(flip)
+    return motion.settled_flip(flip) && motion.settled_scroll(motion.scroll(80.0), 80.0)
+
+func parameter_test() -> Bool
+uses alloc, mem:
+    var data = core.make_u8(draw.WORK_BYTES)
+    var regions = core.make_u8(ui.window_bytes())
+    var canvas = ui.attach(data, regions, 320, 480)
+    canvas.batch.scale = 1.25
+    draw.translate(canvas.batch, 0.5, -1.5)
+    let x = draw.text_edge(canvas.batch, 17.25)
+    let y = draw.text_baseline(canvas.batch, 22.0)
+    if (x + 0.5) * 1.25 != 22.0 || (y - 1.5) * 1.25 != 26.0:
+        return false
+    if draw.stroke_width(canvas.batch) * 1.25 != 1.0:
+        return false
+    canvas.batch.scale = 1.5
+    if draw.stroke_width(canvas.batch) * 1.5 != 2.0:
+        return false
+    if !ui.lower_thumb(0.7, 0.7, 0.3) || ui.lower_thumb(0.7, 0.7, 0.8):
+        return false
+    if ui.adjust_slider(0.5, host.TAB) != 0.5 || ui.adjust_slider(0.98, host.UP) != 1.0:
+        return false
+    if ui.adjust_slider(0.02, host.PAGE_DOWN) != 0.0:
+        return false
+    return motion.frame_delta(1.0, true) == 0.0 &&
+        motion.frame_delta(1.0, false) == 0.05 &&
+        motion.frame_delta(0.01, false) == 0.01
+
 func main() -> Int
 uses alloc, mem:
     var buffer = core.make_u8(editor.CAPACITY)
@@ -64,4 +241,12 @@ uses alloc, mem:
         return 1
     if !list_test():
         return 2
+    if !navigation_test():
+        return 3
+    if !history_test():
+        return 4
+    if !composition_test():
+        return 5
+    if !parameter_test():
+        return 6
     return 0

@@ -1,0 +1,42 @@
+module lib.ui.controls
+
+// Pass scroll offsets in content units. Never let the thumb leave its rail,
+// even when a touch gesture has pulled the content past an edge.
+pub func scroll_thumb(
+    track: geom.Rect,
+    view_height: f64,
+    maximum: f64,
+    offset: f64,
+    minimum: f64 = 32.0
+) -> geom.Rect:
+    if maximum <= 0.0 || track.height <= 0.0 || view_height <= 0.0:
+        return track
+    let fraction = real.clamp_f64(offset / maximum, 0.0, 1.0)
+    let size = track.height * view_height / (maximum + view_height)
+    let height = geom.min(track.height, geom.max(minimum, size))
+    return geom.rect(track.x, track.y + (track.height - height) * fraction, track.width, height)
+
+// Preserve the grab point on a thumb. Clicking elsewhere centers it at the pointer.
+pub func scroll_grab(thumb: geom.Rect, y: f64) -> f64:
+    if y >= thumb.y && y < thumb.y + thumb.height:
+        return y - thumb.y
+    return thumb.height * 0.5
+
+pub func scroll_drag(track: geom.Rect, thumb: geom.Rect, y: f64, grab: f64, maximum: f64) -> f64:
+    let travel = track.height - thumb.height
+    if travel <= 0.0 || maximum <= 0.0:
+        return 0.0
+    return maximum * real.clamp_f64((y - grab - track.y) / travel, 0.0, 1.0)
+
+// Unlike focus_ring this leaves the content intact, including live material previews.
+pub func outline(canvas: inout Canvas, box: geom.Rect, color: u32, width: f64 = 2.0) -> void
+uses mem:
+    if box.width < 2.0 * width || box.height < 2.0 * width:
+        return
+    let x = box.x
+    let y = box.y
+    let h = box.height - 2.0 * width
+    draw.fill(canvas.batch, geom.rect(x, y, box.width, width), color)
+    draw.fill(canvas.batch, geom.rect(x, y + box.height - width, box.width, width), color)
+    draw.fill(canvas.batch, geom.rect(x, y + width, width, h), color)
+    draw.fill(canvas.batch, geom.rect(x + box.width - width, y + width, width, h), color)

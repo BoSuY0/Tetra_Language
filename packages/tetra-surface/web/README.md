@@ -41,7 +41,10 @@ texture axis, format mask, GPU memory budget (two words), closed flag, and
 swapchain size. The browser reports an unknown GPU memory budget as zero.
 If the buffer has room for 19 words, the host adds frame time in µs and
 allocated Wasm memory bytes (two words). The *telemetry* function reads
-that extension. Use *dispatch* to pass an existing engine packet directly.
+that extension. Word 20 contains scale in 16.16 format. Word 21 contains flags for
+reduced motion (1), the accessibility tree (2), clipboard tickets (4), batch
+images (8) and caption caching (16). These word numbers start at 1. Use *dispatch*
+to pass an engine packet.
 Rebuild a graph if its offscreen targets must change size after a resize.
 
 Events use eight words, then a UTF-8 payload. The header contains the kind, four
@@ -59,6 +62,16 @@ fields, payload size, and monotonic ns (two words). If the buffer is too small,
   events. Browser permission rules still apply. If a native paste is already queued,
   *PASTE* uses that text without an extra clipboard read. If the app does not request
   it, the native paste arrives as text input.
+- A ticketed copy returns *RETRY* while the browser checks the clipboard request.
+  Wait for *COPIED_EVENT* with the same ticket before removing cut text. Cancel
+  pending edits when focus, selection or the text revision changes.
+- To publish accessible controls, attach *lib.engine.semantics* to a private
+  *WORK_BYTES* buffer and start a tree with *begin* each frame. Add parents before
+  children and publish after presentation. Use labels, not editable content.
+  For a slider, pass *value_text* to announce the displayed units. In the 32-byte
+  record, bit 0 of the state word holds selection. The upper bits count UTF-8
+  value bytes immediately after the label. Both strings count toward the 8 KiB limit.
+  *ACCESS_EVENT* carries the control ID and action (0 focus, 1 activate).
 
 ## Render graph
 
@@ -85,6 +98,8 @@ Pass word counts include the operation and handle.
 | *PRESENT_LINEAR* | Width, height, format, stride | Top-down RGBA8 or BGRA8 pixels |
 | *BATCH_ATLAS* | Width, height, glyph capacity | None; create a 2D batch atlas for the window |
 | *PRESENT_BATCH* | Background RGBA | 2D batch vertices; the handle selects the batch atlas |
+| *BATCH_BACKGROUND* | Width, height, x, y, w, h | RGBA8 pixels for the next batch only |
+| *SHAPE_CAPTION* | Font handle, text direction | Like *SHAPE*, for reusable public labels |
 
 Call *SEAL* after configuring the passes. Each frame starts with *BEGIN*. Upload
 textures and data, then call *SUBMIT* or *CANCEL*. The host copies data before it
@@ -114,11 +129,20 @@ sidecar. *font.common()* selects its built-in font. *SHAPE* preserves HarfBuzz
 clusters and writes FreeType coverage into the atlas. If a frame is canceled,
 the next *FLUSH* can upload its glyphs again.
 
+With flag 16, the host can reuse shaped captions up to 96 input bytes and 64 glyphs.
+Each atlas holds at most 128 runs and 128 KiB of key and glyph data, excluding JS object
+overhead. Keys include the exact bytes, font and direction. Recreating the atlas after
+a scale or backend change discards the runs. Keep using *SHAPE* for editable or private
+text and on hosts without this flag.
+
 If WebGPU is unavailable, *PRESENT_LINEAR* shows the app's CPU framebuffer through
 WebGL2 or Canvas2D. Custom graph passes require WebGPU. A 2D client can also use
 *host.new_batch_atlas* and *draw_batch.present_2d*. Both use the same physical-pixel
 quad and glyph layout as the graph overlay. This path rasterizes with Canvas2D and
 can present the canvas through WebGL2 without reading pixels back to the CPU.
+Use *host.batch_background* with the same atlas before presenting the batch.
+The image is at most 4096 pixels on each axis. Its destination is in physical
+pixels. Only that image scales; foreground quads retain their original resolution.
 The host also accepts a linear framebuffer on WebGPU.
 
 ## Check

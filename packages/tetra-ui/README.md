@@ -43,6 +43,52 @@ replacement and carries the next revision for the frame.
   `Flip` by message or widget ID and apply `transform` to the final layout about its top-left
   corner. A host can skip the transition and paint the final rect for reduced motion.
 
+## Interactive controls
+
+Keep the buffers passed to `controls.attach` alive for the window. Call `controls.reset`
+before each paint. The optional third argument selects `BALANCED`, `SOFT_FOCUS`, or
+`HIGH_CONTRAST` for any theme. Inside a scrolling pane, set `canvas.scrollable` while
+registering targets. Hit testing uses the clipped rectangle. Use `controls.bounds`
+and `controls.reveal` to bring a keyboard target into view.
+
+For a window, use `ui.attach_window(vertices, regions, window, view)`. Allocate
+`draw.WORK_BYTES` for vertices and `ui.window_bytes()` for regions. This sets the physical
+scale and attaches the accessibility tree if the host supports it. Publish the tree after
+a successful present. [Levels](../../examples/apps/surface_levels/main.t4) is a complete
+example of the same parameter controls as Studio. From the repository root:
+
+```sh
+mkdir -p .cache/levels
+./tetra build -O2 --target linux-x64 --allocator=global -o .cache/levels/app \
+  examples/apps/surface_levels/main.t4
+.cache/levels/app
+```
+
+With `lib.ui.controls` imported as `ui`, draw a parameter once per frame:
+
+```t4
+let box = geom.rect(24.0, 76.0, 280.0, 36.0)
+ui.parameter(canvas, window, box, 1, labels.gain(), levels.gain)
+```
+
+The rectangle places the track. Reserve 22 logical pixels above it for the title and
+right-aligned value. Tracks 24–44 pixels high also use part of this space to reach a
+44-pixel touch target. Keep IDs positive and stable. Keep the normalized value in the app:
+use `ui.adjust_slider(value, key)` for arrows, Page Up/Down and Home/End. Use
+`ui.fraction(ui.bounds(canvas, id), x)` on a pointer drag. For a range, pass the upper
+value first, then `low` and `focus_low`. Pick the endpoint with `ui.lower_thumb(low, high, hit)`.
+
+For custom units, pass `display: ui.label_text(label)` before reusing the formatter.
+The control paints that text and reports it to assistive technology. By default it
+formats percentages. Only use caption and label helpers for public display strings.
+Use `ui.text_bytes` or an editor for private text so the host does not cache the run.
+
+For a text field with composition and 16 undo steps, use `editor.session()` with a
+separate `editor.SESSION_BYTES` buffer per field. Keep `editor.empty()` for a single line
+without history. Use `editor.preedit` for uncommitted input. Apply committed text with
+`editor.replace_bytes`. To reuse a Markdown preview, call `rich_text.render_inline` only
+when the editor revision changes and pass the same buffers to `editor.paint_preview`.
+
 ## Liquid Glass
 
 `lib.ui.compositor` runs the pure Tetra shaders in `liquid_glass.t4`. It uploads a
@@ -51,6 +97,25 @@ two downsample and two upsample passes. The render graph reuses the half-size
 target. The composite uses the original scene, the blur, and a premultiplied UI
 layer. It applies refraction, color dispersion, and Fresnel rim light inside a
 rounded signed-distance shape. A second shape can join it with a smooth minimum.
+
+After opening the window, allocate `compositor.workspace_bytes(window)` once for
+`compositor.present`. Graph-only hosts need only the push constants. On hosts with
+batch images, the workspace includes two 256 × 144 RGBA8 planes. Without a graph, the
+compositor computes the light field and refracted image there. The host scales only this
+backdrop. If the host also lacks batch images, call `paint_fallback` before the controls.
+
+On a host that advertises an adaptive batch, plain windows start without a render graph.
+The first lit scene or lens requests a graph. After half a second of plain frames the
+compositor releases the graph and goes back to 2D. A change of renderer also replaces the
+font atlas. When `present` returns `host.RETRY`, repaint from application state before
+presenting again. If the device is unavailable, the host can stay in 2D.
+
+Start with `compositor.scene(bounds, color)` for a plain background. A plain scene only
+needs `compositor.PUSH_BYTES` of workspace. For animated scenes, accumulate
+`motion.frame_delta(elapsed, reduced)` in seconds. This pauses lighting without resetting
+its phase and limits a long frame to 50 ms. Use elapsed wall time for deadlines.
+Set `reuse_background: true` only after a successful frame with an unchanged scene,
+viewport and workspace. This skips resampling the fallback image during a telemetry refresh.
 
 The package includes the compiled shader bytes. To regenerate them, bootstrap
 `./tetra` and run `bash packages/tetra-ui/shaders/rebuild.sh` with SPIRV-Tools.

@@ -25,11 +25,22 @@ P0 phase-aligned sidecars use:
 tetra.local_benchmark.process_rss_telemetry.v2
 ```
 
-The current sidecar method is:
+The current Tier 1 sidecar method is:
 
 ```text
-linux_procfs_wait4_rss_sampler_v1
+linux_procfs_exit_rss
 ```
+
+For each successful timed iteration, the runner starts the same fixture again, untimed.
+It requires the same standard output. At the Linux exit stop, before the kernel releases the
+address space, it reads `VmRSS` and `VmHWM` from the child's `/proc/<pid>/status`. This works even
+when the program returns before a timer could sample it. Only the child started for this
+measurement is traced. If that operation fails, the row cannot claim measured RSS.
+
+These counters cover the executable after exec. They exclude the compiler and the launcher.
+Linux `wait4` can include the launcher before exec. Its raw value is diagnostic only.
+Historical sidecars using `linux_procfs_wait4_rss_sampler_v1` retain their original meaning.
+Do not compare those peaks directly with new measurements.
 
 The P0 v2 sidecar method is:
 
@@ -41,7 +52,7 @@ Metric-level methods are:
 
 ```text
 linux_procfs_status_vmrss_v1
-linux_wait4_rusage_maxrss_v1
+linux_procfs_status_vmhwm
 ```
 
 The first supported OS is:
@@ -53,7 +64,7 @@ linux
 ## Required Fields
 
 - `schema`: must be `tetra.local_benchmark.process_rss_telemetry.v1`.
-- `method`: must be `linux_procfs_wait4_rss_sampler_v1`.
+- `method`: `linux_procfs_exit_rss` for new measurements.
 - `program`: benchmark/program identity.
 - `pid`: process id of the benchmarked child process when available.
 - `target_os`: must be `linux` for this implementation.
@@ -61,14 +72,17 @@ linux
 - `started_unix_nano`: wall-clock start timestamp captured by the runner.
 - `finished_unix_nano`: wall-clock finish timestamp captured by the runner.
 - `exit_status`: child process exit status.
-- `sample_interval_micros`: live RSS sampler interval.
+- `sample_interval_micros`: zero for an exit checkpoint.
 - `sample_count`: number of live RSS samples observed before process exit.
 - `rss_current_bytes`: last live RSS sample in bytes.
 - `rss_peak_bytes`: peak RSS in bytes from OS process accounting when available.
 - `rss_peak_source`: source for `rss_peak_bytes`.
 - `ru_maxrss_raw`: raw `ru_maxrss` value from Linux `wait4`/`getrusage` semantics when available.
 - `ru_maxrss_unit`: unit used by `ru_maxrss_raw`; Linux uses `kilobytes`.
-- `samples`: optional capped live RSS samples.
+- `samples`: one `exit` point with current RSS for the exit method.
+- `exit_memory`: optional `smaps_rollup` snapshot in bytes. `private_bytes` and `shared_bytes`
+  each sum clean and dirty pages. `proportional_bytes` is PSS. These are current counters, not
+  peaks. Do not add PSS, GPU allocations or the compiler's RSS to the application's RSS.
 - `notes`: optional limitations or implementation notes.
 
 ## V2 Phase-Aligned Fields
@@ -98,7 +112,8 @@ pre_exit
 ## Invariants
 
 - `target_os == linux`.
-- v1 `method == linux_procfs_wait4_rss_sampler_v1`.
+- v1 `method == linux_procfs_exit_rss` requires `rss_peak_source == procfs_vmhwm_at_exit`.
+  Readers also accept historical `linux_procfs_wait4_rss_sampler_v1` evidence.
 - v2 `method == linux_procfs_phase_rss_sampler_v2`.
 - `program` must be non-empty.
 - `pid` must be non-negative.
@@ -356,7 +371,8 @@ In local Tier 1 benchmark memory evidence:
 
 - `rss_peak.evidence_class == runtime_measured` means the value came from a valid
   `tetra.local_benchmark.process_rss_telemetry.v1` sidecar for the benchmarked child process.
-- `rss_peak.method` must be `linux_wait4_rusage_maxrss_v1`.
+- `rss_peak.method` must be `linux_procfs_status_vmhwm` for the exit method, or
+  `linux_wait4_rusage_maxrss_v1` for historical wait4 samples.
 - `rss_peak.source_artifact` must point to the raw RSS sidecar inside the report directory.
 - if the legacy `bytes` field is present for `rss_peak`, it means `rss_peak_bytes`.
 - `rss_current.evidence_class == runtime_measured` means the runner observed at least one live

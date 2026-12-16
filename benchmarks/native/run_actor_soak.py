@@ -110,7 +110,9 @@ def finish_workload(proc):
     previous = signal.signal(signal.SIGALRM, shutdown_timeout)
     signal.setitimer(signal.ITIMER_REAL, 45)
     try:
-        wait_child(proc, "tetra", require_evidence_stop=True)
+        sample = wait_child(proc, "tetra", time.monotonic())
+        if sample["peak_rss_kib"] is None:
+            raise RuntimeError("actor runtime did not stop for teardown evidence")
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)

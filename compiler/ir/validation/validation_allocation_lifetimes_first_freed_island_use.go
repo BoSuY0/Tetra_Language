@@ -279,7 +279,7 @@ func stepStackCallSummaryState(
 	instr := &fn.Instrs[cur.idx]
 	stack := cur.stack
 	locals := cur.locals
-	pop, push, ok := validationStackEffectAt(instr)
+	pop, push, ok := lifetimeStackEffect(fn.Instrs, cur.idx)
 	if !ok {
 		return nil, nil, false
 	}
@@ -416,7 +416,7 @@ func stepStackEscapeState(
 	instr := fn.Instrs[cur.idx]
 	stack := cur.stack
 	locals := cur.locals
-	pop, push, ok := validationStackEffect(instr)
+	pop, push, ok := lifetimeStackEffect(fn.Instrs, cur.idx)
 	if !ok {
 		return nil, fmt.Errorf(
 			"allocation lowering validation: %s instruction %d has unknown IR kind %d",

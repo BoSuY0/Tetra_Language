@@ -4,6 +4,7 @@ module lib.ui.controls
 import lib.engine.draw_batch as draw
 import lib.engine.geometry as geom
 import lib.engine.host as host
+import lib.engine.semantics as ax
 import lib.engine.text_view as engine_text
 import lib.core.math.real as real
 
@@ -14,6 +15,7 @@ pub struct Palette:
     pub panel: u32
     pub raise: u32
     pub line: u32
+    pub edge: u32
     pub ink: u32
     pub muted: u32
     pub accent: u32
@@ -25,11 +27,16 @@ pub struct Palette:
 pub struct Canvas:
     pub batch: draw.Batch
     pub palette: Palette
+    pub high_contrast: Bool
+    pub access: ax.Tree
     pub hover: Int
     pub press: Int
     pub focus: Int
+    pub show_focus: Bool
     pub hover_amount: f64
     pub press_amount: f64
+    // Within a scrolling pane retain the unclipped bounds for keyboard navigation.
+    pub scrollable: Bool
     regions: *mut f64
     format_space: *mut u8
     count: Int
@@ -38,9 +45,16 @@ pub struct Label:
     ptr: *mut u8
     length: Int
 
+pub struct Face:
+    pub bounds: geom.Rect
+    pub ink: u32
+
 pub const LIGHT: Int = 0
 pub const DARK: Int = 1
 pub const GLASS: Int = 2
+pub const BALANCED: Int = 0
+pub const SOFT_FOCUS: Int = 1
+pub const HIGH_CONTRAST: Int = 2
 pub const PRIMARY: Int = 1
 pub const SECONDARY: Int = 2
 pub const GHOST: Int = 3
@@ -53,10 +67,11 @@ pub const SWITCH: Int = 1
 pub const CHECKBOX: Int = 2
 pub const RADIO: Int = 3
 const MAX_REGIONS: Int = 96
-const FIELDS: Int = 5
+const FIELDS: Int = 9
 const HIT_BYTES: Int = MAX_REGIONS * FIELDS * 8
 const FORMAT_BYTES: Int = 128
-pub const REGION_BYTES: Int = HIT_BYTES + FORMAT_BYTES
+// Keep parameter readouts separate from a caller-formatted title.
+pub const REGION_BYTES: Int = HIT_BYTES + 2 * FORMAT_BYTES
 
 pub func colors(theme: Int) -> Palette:
     if theme == LIGHT:
@@ -65,6 +80,7 @@ pub func colors(theme: Int) -> Palette:
             panel: 0xfbfbffffu32,
             raise: 0xe8e6f2ffu32,
             line: 0xd4cedeffu32,
+            edge: 0x807891ffu32,
             ink: 0x23213affu32,
             muted: 0x625c75ffu32,
             accent: 0x5b46b7ffu32,
@@ -79,6 +95,7 @@ pub func colors(theme: Int) -> Palette:
             panel: 0x181a30cau32,
             raise: 0x7266a642u32,
             line: 0xad9ac960u32,
+            edge: 0xb3a8cbffu32,
             ink: 0xf3f0ffffu32,
             muted: 0xc1b8d8ffu32,
             accent: 0xbeb2fdffu32,
@@ -92,6 +109,7 @@ pub func colors(theme: Int) -> Palette:
         panel: 0x1c1e2dffu32,
         raise: 0x282a3cffu32,
         line: 0x3b3d55ffu32,
+        edge: 0x797c9effu32,
         ink: 0xefeffbffu32,
         muted: 0xadafcbffu32,
         accent: 0xb6aaffffu32,
@@ -113,30 +131,106 @@ uses mem:
         return Canvas(
             batch: draw.attach(vertices, width, height),
             palette: colors(DARK),
+            high_contrast: false,
+            access: ax.empty(),
             hover: 0,
             press: 0,
             focus: 0,
+            show_focus: true,
             hover_amount: 0.0,
             press_amount: 0.0,
+            scrollable: false,
             count: 0,
             regions: base,
             format_space: format_space,
         )
 
+pub func window_bytes() -> Int:
+    return REGION_BYTES + ax.WORK_BYTES
+
+// The caller owns both buffers. Use window_bytes() for hit targets and semantics.
+pub func attach_window(
+    vertices: inout []u8,
+    regions: inout []u8,
+    window: borrow host.Host,
+    view: host.View
+) -> Canvas
+uses mem:
+    var canvas = attach(vertices, regions, view.width, view.height)
+    if host.accepts_semantics(window):
+        canvas.access = ax.attach(regions, REGION_BYTES)
+    draw.viewport(canvas.batch, view)
+    return canvas
+
 pub func clear_regions(canvas: inout Canvas) -> void
 uses mem:
     canvas.count = 0
+    canvas.scrollable = false
+    ax.begin(canvas.access, canvas.focus)
 
-pub func reset(canvas: inout Canvas, theme: Int) -> void
+pub func focused(canvas: borrow Canvas, id: Int) -> Bool:
+    return id > 0 && canvas.focus == id && canvas.show_focus
+
+// A presentation profile is independent of the background theme. Keep the
+// base color stable so a client can clear before it starts the control batch.
+pub func palette(theme: Int, profile: Int) -> Palette
+uses mem:
+    var p = colors(theme)
+    if profile == HIGH_CONTRAST:
+        // Labels need a predictable backing even over animated glass.
+        if theme == LIGHT:
+            p.panel = 0xffffffffu32
+            p.raise = 0xe4e4edffu32
+            p.ink = 0x80811ffu32
+            p.muted = 0x302d42ffu32
+            p.accent = 0x341990ffu32
+            p.soft = 0xd4c8ffffu32
+            p.good = 0x5744ffu32
+            p.danger = 0x861333ffu32
+            p.line = 0x837f94ffu32
+        else:
+            p.panel = 0x90a13ffu32
+            p.raise = 0x202238ffu32
+            p.ink = 0xffffffffu32
+            p.muted = 0xe6e5ffffu32
+            p.accent = 0xd3ccffffu32
+            p.accent_ink = 0xa0720ffu32
+            p.soft = 0x443574ffu32
+            p.good = 0x88ffdeffu32
+            p.danger = 0x941b3dffu32
+            p.line = 0x727590ffu32
+        p.edge = p.ink
+    else if profile == SOFT_FOCUS:
+        if theme == LIGHT:
+            p.panel = 0xf6f5fbffu32
+            p.raise = 0xe5e6f0ffu32
+            p.ink = 0x33374dffu32
+            p.soft = 0xd9dff3ffu32
+            p.accent = 0x455397ffu32
+        else:
+            p.panel = 0x202334ffu32
+            p.raise = 0x303448ffu32
+            p.ink = 0xe1e5f6ffu32
+            p.soft = 0x3a425effu32
+            p.muted = 0xb3bed8ffu32
+    return p
+
+pub func reset(canvas: inout Canvas, theme: Int, profile: Int = BALANCED) -> void
 uses mem:
     draw.reset(canvas.batch)
     clear_regions(canvas)
-    canvas.palette = colors(theme)
+    canvas.palette = palette(theme, profile)
+    canvas.high_contrast = profile == HIGH_CONTRAST
 
 pub func target(canvas: inout Canvas, id: Int, rect: geom.Rect) -> void
 uses mem:
+    if id <= 0 || canvas.count >= MAX_REGIONS || !geom.valid_rect(rect):
+        return
     let box = draw.intersect(canvas.batch.clip, rect)
-    if id <= 0 || canvas.count >= MAX_REGIONS || box.width <= 0.0 || box.height <= 0.0:
+    var focus = box
+    if canvas.scrollable:
+        focus = rect
+    if focus.width <= 0.0 || focus.height <= 0.0:
         return
     unsafe:
         if canvas.regions as usize == 0usize:
@@ -147,6 +241,10 @@ uses mem:
         __method.write(row.offset(2isize), box.y + canvas.batch.origin_y)
         __method.write(row.offset(3isize), box.width)
         __method.write(row.offset(4isize), box.height)
+        __method.write(row.offset(5isize), focus.x + canvas.batch.origin_x)
+        __method.write(row.offset(6isize), focus.y + canvas.batch.origin_y)
+        __method.write(row.offset(7isize), focus.width)
+        __method.write(row.offset(8isize), focus.height)
     canvas.count += 1
 
 func field(canvas: borrow Canvas, i: Int, offset: Int) -> f64:
@@ -171,12 +269,24 @@ pub func bounds(canvas: borrow Canvas, id: Int) -> geom.Rect:
     for i in 0..<canvas.count:
         if field(canvas, i, 0) as Int == id:
             return geom.rect(
-                field(canvas, i, 1),
-                field(canvas, i, 2),
-                field(canvas, i, 3),
-                field(canvas, i, 4)
+                field(canvas, i, 5),
+                field(canvas, i, 6),
+                field(canvas, i, 7),
+                field(canvas, i, 8)
             )
     return geom.rect(0.0, 0.0, 0.0, 0.0)
+
+// Return the smallest vertical scroll that reveals a target and its focus ring.
+// A larger target stays put while it covers the viewport.
+pub func reveal(view: geom.Rect, box: geom.Rect, margin: f64 = 4.0) -> f64:
+    if view.height <= 0.0 || box.height <= 0.0:
+        return 0.0
+    let pad = real.clamp_f64(margin, 0.0, view.height * 0.25)
+    let top = box.y - view.y - pad
+    let bottom = box.y + box.height - view.y - view.height + pad
+    if top < 0.0:
+        return geom.min(0.0, geom.max(top, bottom))
+    return geom.max(0.0, geom.min(top, bottom))
 
 pub func next(canvas: borrow Canvas, id: Int, reverse: Bool) -> Int:
     if canvas.count == 0:
@@ -245,7 +355,17 @@ pub func caption_text(
     heading: Bool = false
 ) -> void
 uses io, link, mem, surface:
-    text_bytes(canvas, window, label.bytes, label.size, x, y, color, heading)
+    let count = shape_caption(canvas, window, label, heading)
+    draw.paint_run(canvas.batch, count, x, y, color)
+
+func shape_caption(
+    canvas: borrow Canvas,
+    window: inout host.Host,
+    label: Caption,
+    heading: Bool = false
+) -> Int
+uses io, link, mem, surface:
+    return draw.shape_bytes(canvas.batch, window, label.bytes, label.size, heading, true)
 
 func scaled(box: geom.Rect, factor: f64) -> geom.Rect:
     let w = box.width * factor
@@ -273,13 +393,59 @@ pub func caption_button(
     id: Int,
     label: Caption,
     kind: Int = SECONDARY,
-    selected: Bool = false
+    selected: Bool = false,
+    leading: f64 = 0.0,
+    role: Int = ax.BUTTON,
+    parent: Int = 0
 ) -> void
 uses io, link, mem, surface:
+    let face = button_face(canvas, box, id, kind, selected)
+    if id > 0:
+        ax.add(canvas.access, id, role, label, selected, parent)
+    let b = face.bounds
+    let count = shape_caption(canvas, window, label)
+    let width = draw.advance(canvas.batch, count)
+    let clip = canvas.batch.clip
+    canvas.batch.clip = draw.intersect(clip, b)
+    draw.paint_run(
+        canvas.batch,
+        count,
+        b.x + (b.width - width + leading) * 0.5,
+        b.y + b.height * 0.5 + 5.0,
+        face.ink
+    )
+    canvas.batch.clip = clip
+
+// Keep disabled actions readable but out of both pointer and keyboard navigation.
+pub func disabled_button(
+    canvas: inout Canvas,
+    window: inout host.Host,
+    box: geom.Rect,
+    id: Int,
+    label: Caption
+) -> void
+uses io, link, mem, surface:
+    ax.add(canvas.access, id, ax.DISABLED_BUTTON, label)
+    let count = shape_caption(canvas, window, label)
+    let x = box.x + (box.width - draw.advance(canvas.batch, count)) * 0.5
+    let clip = canvas.batch.clip
+    canvas.batch.clip = draw.intersect(clip, box)
+    draw.paint_run(canvas.batch, count, x, box.y + box.height * 0.5 + 5.0, canvas.palette.muted)
+    canvas.batch.clip = clip
+
+// Custom icons use the same hit area, press feedback and focus as text buttons.
+pub func button_face(
+    canvas: inout Canvas,
+    box: geom.Rect,
+    id: Int,
+    kind: Int = ICON,
+    selected: Bool = false
+) -> Face
+uses mem:
     target(canvas, id, box)
     var size = 1.0
     if id == canvas.hover:
-        size += canvas.hover_amount * 0.035
+        size += canvas.hover_amount * geom.min(0.035, 4.0 / geom.max(1.0, box.width))
     if id == canvas.press:
         size -= canvas.press_amount * 0.064
     let b = scaled(box, size)
@@ -297,24 +463,24 @@ uses io, link, mem, surface:
         ink = 0xffffffffu32
     else if kind == GHOST:
         color = 0u32
+        if id > 0 && id == canvas.focus:
+            color = p.panel
         if id == canvas.hover:
             color = p.soft
     if kind == PILL || kind == FLOATING:
         radius = b.height * 0.5
-    if canvas.focus == id:
-        draw.fill(canvas.batch, inset(b, -2.0), p.accent, radius + 2.0)
-        if kind == GHOST || kind == PRIMARY || kind == FLOATING:
-            draw.fill(canvas.batch, inset(b, -1.0), p.panel, radius + 1.0)
+    if focused(canvas, id):
+        focus_ring(canvas, b, radius)
+    if canvas.high_contrast && selected:
+        draw.fill(canvas.batch, inset(b, -1.0), p.ink, radius + 1.0)
     draw.fill(canvas.batch, b, color, radius)
-    let count = draw.shape_bytes(canvas.batch, window, label.bytes, label.size)
-    let width = draw.advance(canvas.batch, count)
-    draw.paint_run(
-        canvas.batch,
-        count,
-        b.x + (b.width - width) * 0.5,
-        b.y + b.height * 0.5 + 5.0,
-        ink
-    )
+    return Face(bounds: b, ink: ink)
+
+// Paint behind the control so its content remains clear even on an accent fill.
+pub func focus_ring(canvas: inout Canvas, box: geom.Rect, radius: f64) -> void
+uses mem:
+    draw.fill(canvas.batch, inset(box, -3.0), canvas.palette.accent, radius + 3.0)
+    draw.fill(canvas.batch, inset(box, -1.0), canvas.palette.base, radius + 1.0)
 
 pub func row(box: geom.Rect, index: Int, count: Int, gap: f64) -> geom.Rect:
     let w = (box.width - (count - 1) as f64 * gap) / count as f64

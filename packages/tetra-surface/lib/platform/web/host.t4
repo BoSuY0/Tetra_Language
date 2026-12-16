@@ -20,7 +20,6 @@ pub const INVALID: Int = -1
 pub const LIMIT: Int = -2
 pub const UNAVAILABLE: Int = -3
 pub const DEVICE_ERROR: Int = -4
-
 pub const WEBGPU: Int = 1
 pub const WEBGL2: Int = 2
 pub const CANVAS2D: Int = 3
@@ -38,6 +37,9 @@ pub const CURSOR: Int = 6
 pub const COPY: Int = 7
 pub const PASTE: Int = 8
 pub const IME: Int = 9
+pub const SEMANTICS: Int = 10
+pub const COPY_TICKET: Int = 11
+pub const PASTE_TICKET: Int = 12
 pub const GRAPH: Int = 16
 pub const SHADER: Int = 17
 pub const PASS: Int = 18
@@ -57,7 +59,10 @@ pub const FONT: Int = 33
 pub const SHAPE: Int = 34
 pub const FLUSH: Int = 35
 pub const PRESENT_LINEAR: Int = 36
-
+pub const BATCH_ATLAS: Int = 37
+pub const PRESENT_BATCH: Int = 38
+pub const BATCH_BACKGROUND: Int = 39
+pub const SHAPE_CAPTION: Int = 40
 pub const RESIZE_EVENT: Int = 1
 pub const CLOSE_EVENT: Int = 2
 pub const FOCUS_EVENT: Int = 3
@@ -71,7 +76,9 @@ pub const DELETE_EVENT: Int = 10
 pub const CLIPBOARD_EVENT: Int = 11
 pub const TRANSFER_FAILED_EVENT: Int = 13
 pub const OVERFLOW_EVENT: Int = 14
-
+pub const CANCEL_EVENT: Int = 15
+pub const ACCESS_EVENT: Int = 16
+pub const COPIED_EVENT: Int = 17
 pub const VERTEX: Int = 0
 pub const FRAGMENT: Int = 1
 pub const COMPUTE: Int = 2
@@ -113,8 +120,8 @@ uses mem:
     if info.len < INFO_WORDS:
         return Telemetry(fps: 0.0, frametime_ms: 0.0, heap_bytes: 0u64, backend_name: "")
     return Telemetry(
-        fps: (info[6] as f64) / 1000.0,
-        frametime_ms: (info[16] as f64) / 1000.0,
+        fps: info[6] as f64 / 1000.0,
+        frametime_ms: info[16] as f64 / 1000.0,
         heap_bytes: storage.read_u64(info, 17),
         backend_name: backend_name(info[0]),
     )
@@ -123,14 +130,22 @@ pub func capabilities(info: borrow []i32) -> target.TargetCaps
 uses mem:
     if info.len < INFO_HEADER_WORDS:
         return target.TargetCaps(
-            has_gpu: false, has_compute: false, has_backdrop_read: false,
-            max_texture_dim: 0, pixel_formats: 0, memory_budget_bytes: 0u64,
+            has_gpu: false,
+            has_compute: false,
+            has_backdrop_read: false,
+            max_texture_dim: 0,
+            pixel_formats: 0,
+            memory_budget_bytes: 0u64,
             refresh_millihz: 0,
         )
     let gpu = info[0] == WEBGPU
     return target.TargetCaps(
-        has_gpu: gpu, has_compute: gpu, has_backdrop_read: gpu,
-        max_texture_dim: info[9], pixel_formats: info[10], memory_budget_bytes: 0u64,
+        has_gpu: gpu,
+        has_compute: gpu,
+        has_backdrop_read: gpu,
+        max_texture_dim: info[9],
+        pixel_formats: info[10],
+        memory_budget_bytes: 0u64,
         refresh_millihz: info[6],
     )
 
@@ -161,19 +176,18 @@ uses io, link:
 
 // The host copies data before it returns. No request borrows survive this call.
 @cfg(target_os = "web")
-pub func command(
-    request: borrow []i32,
-    words: Int,
-    input: borrow []u8,
-    output: inout []u8
-) -> Int
+pub func command(request: borrow []i32, words: Int, input: borrow []u8, output: inout []u8) -> Int
 uses io, link, mem:
     if !valid_request(request, words):
         return INVALID
     unsafe:
         return dispatch(
-            request.ptr as *const i32, words, input.ptr as *const u8, input.len,
-            output.ptr as *mut u8, output.len
+            request.ptr as *const i32,
+            words,
+            input.ptr as *const u8,
+            input.len,
+            output.ptr as *mut u8,
+            output.len
         )
 
 @cfg(target_os = "web")
@@ -183,7 +197,12 @@ uses io, link, mem:
         return INVALID
     unsafe:
         return dispatch(
-            request.ptr as *const i32, words, 0usize as *const u8, 0, 0usize as *mut u8, 0
+            request.ptr as *const i32,
+            words,
+            0usize as *const u8,
+            0,
+            0usize as *mut u8,
+            0
         )
 
 @cfg(target_os = "web")
@@ -193,8 +212,12 @@ uses io, link, mem:
         return INVALID
     unsafe:
         return dispatch(
-            request.ptr as *const i32, words, input.ptr as *const u8, input.len,
-            0usize as *mut u8, 0
+            request.ptr as *const i32,
+            words,
+            input.ptr as *const u8,
+            input.len,
+            0usize as *mut u8,
+            0
         )
 
 @cfg(target_os = "web")
@@ -204,8 +227,12 @@ uses io, link, mem:
         return INVALID
     unsafe:
         return dispatch(
-            request.ptr as *const i32, words, input.ptr as *const u8, input.len,
-            0usize as *mut u8, 0
+            request.ptr as *const i32,
+            words,
+            input.ptr as *const u8,
+            input.len,
+            0usize as *mut u8,
+            0
         )
 
 @cfg(target_os = "web")
@@ -215,8 +242,12 @@ uses io, link, mem:
         return INVALID
     unsafe:
         return dispatch(
-            request.ptr as *const i32, words, input.ptr as *const u8, input.len * 4,
-            0usize as *mut u8, 0
+            request.ptr as *const i32,
+            words,
+            input.ptr as *const u8,
+            input.len * 4,
+            0usize as *mut u8,
+            0
         )
 
 @cfg(target_os = "web")
@@ -226,8 +257,12 @@ uses io, link, mem:
         return INVALID
     unsafe:
         return dispatch(
-            request.ptr as *const i32, words, 0usize as *const u8, 0,
-            output.ptr as *mut u8, output.len * 4
+            request.ptr as *const i32,
+            words,
+            0usize as *const u8,
+            0,
+            output.ptr as *mut u8,
+            output.len * 4
         )
 
 @cfg(target_os = "web")

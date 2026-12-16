@@ -1,0 +1,197 @@
+module main
+
+import native_shader as native_shader
+import lib.core.math.real as math
+import lib.engine.draw_batch as draw
+import lib.engine.geometry as geom
+import lib.engine.host as host
+import lib.engine.render_graph as graph
+import lib.engine.target_caps as target
+import lib.ui.shader_assets as assets
+import lib.engine.text_view as text
+import localization.en as en
+import orb as orb
+
+struct Control:
+    mode: Int
+    custom: Int
+    paused: Bool
+    hover: Int
+    pressed: Int
+    focus: Int
+    pointer_x: f64
+    pointer_y: f64
+    tilt_x: f64
+    tilt_y: f64
+    phase: f64
+    intensity: f64
+    press: f64
+
+struct Layout:
+    x: f64
+    y: f64
+    radius: f64
+    unit: f64
+    dock: f64
+    cell: f64
+    columns: Int
+
+struct Renderer:
+    id: Int
+    backend: Int
+    flat: Bool
+    small: Int
+    normal: Int
+    title: Int
+
+const ATLAS: Int = 0
+const LABELS: Int = 1
+const OUTPUT: Int = 2
+const PUSH: Int = 48
+
+const ORB: Int = 4
+const DIAL: Int = 5
+const MOTION: Int = 6
+const STEPS: Int = 20
+
+func white() -> u32:
+    return 0xf0fbffffu32
+
+func mint() -> u32:
+    return 0x63ffdbffu32
+
+func muted() -> u32:
+    return 0x98b3caffu32
+
+func ink() -> u32:
+    return 0x051825ffu32
+
+func initial() -> Control:
+    return Control(
+        mode: 0, custom: 14, paused: false, hover: -1, pressed: -1, focus: -1,
+        pointer_x: 0.0, pointer_y: 0.0, tilt_x: 0.0, tilt_y: 0.0,
+        phase: 0.0, intensity: 0.5, press: 0.0,
+    )
+
+func level(s: Control) -> Int:
+    if s.mode == 0:
+        return 10
+    if s.mode == 1:
+        return STEPS
+    if s.mode == 2:
+        return 4
+    return s.custom
+
+func animate(s: inout Control, elapsed: f64) -> void
+uses mem:
+    let target_level = level(s) as f64 / STEPS as f64
+    if s.paused:
+        s.intensity = target_level
+        s.press = 0.0
+        s.tilt_x = 0.0
+        s.tilt_y = 0.0
+        return
+    let dt = geom.min(elapsed, 0.08)
+    let blend = 1.0 - math.exp_f64(-14.0 * dt)
+    s.intensity += (target_level - s.intensity) * blend
+    s.tilt_x += (s.pointer_x - s.tilt_x) * blend
+    s.tilt_y += (s.pointer_y - s.tilt_y) * blend
+    s.phase += dt * (0.12 + s.intensity * 0.83)
+    var press = 0.0
+    if s.pressed == ORB || s.pressed == DIAL:
+        press = 1.0
+    else if s.hover == ORB:
+        press = 0.28
+    s.press += (press - s.press) * blend
+
+func render(
+    win: inout host.Host,
+    b: inout draw.Batch,
+    renderer: Renderer,
+    layout: Layout,
+    s: Control,
+    data: inout []u8
+) -> Int
+uses io, link, mem, surface:
+    draw.reset(b)
+    paint(win, b, renderer, layout, s, data)
+    put(data, 0, layout.x * b.scale)
+    put(data, 1, layout.y * b.scale)
+    put(data, 2, layout.radius * b.scale * (1.0 - s.press * 0.025))
+    put(data, 3, s.phase)
+    put(data, 4, s.tilt_x)
+    put(data, 5, s.tilt_y)
+    put(data, 6, s.intensity)
+    put(data, 7, s.press)
+    put(data, 8, b.pixel_width as f64)
+    put(data, 9, b.pixel_height as f64)
+    return present(win, b, renderer, data)
+
+func loop(win: inout host.Host, b: inout draw.Batch, code: borrow []u8) -> Int
+uses alloc, io, link, mem, surface:
+    var data = core.make_u8(PUSH)
+    var s = initial()
+    var renderer = Renderer(id: 0, backend: 0, flat: false, small: 0, normal: 0, title: 0)
+    var previous = 0u64
+    var dirty = true
+    while true:
+        let view = host.view(win)
+        if view.closed:
+            return 0
+        if view.width < 1 || view.height < 1 || view.pixel_width < 1 || view.pixel_height < 1:
+            if host.poll(win, 50) < 0:
+                return 2
+            continue
+        let layout = arrange(view.width as f64, view.height as f64)
+        if renderer.id == 0 || renderer.backend != host.backend_token(win) ||
+           view.width != b.width || view.height != b.height || view.scale != b.scale ||
+           view.pixel_width != b.pixel_width || view.pixel_height != b.pixel_height:
+            host.release(win, renderer.id)
+            draw.viewport(b, view)
+            renderer = setup(win, b, code, layout)
+            if renderer.id <= 0:
+                return 2
+            dirty = true
+        for _ in 0..<128:
+            guard let event = host.next_event(win) else:
+                break
+            if !handle(s, layout, event):
+                return 0
+            dirty = true
+        if previous == 0u64:
+            previous = view.now_ns
+        animate(s, (view.now_ns - previous) as f64 / 1000000000.0)
+        previous = view.now_ns
+        var delay = 8
+        if dirty || !s.paused:
+            let status = render(win, b, renderer, layout, s, data)
+            if status == host.CLOSED:
+                return 0
+            if status != host.OK && status != host.RETRY:
+                return 3
+            dirty = status == host.RETRY
+        if s.paused && !dirty:
+            delay = 100
+        let polled = host.poll(win, delay)
+        if polled == host.CLOSED:
+            return 0
+        if polled < host.OK:
+            return 4
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem, surface:
+    var work = core.make_u8(host.WORK_BYTES)
+    var vertices = core.make_u8(draw.WORK_BYTES)
+    var win = host.attach(work)
+    let code = native_shader.aurora()
+    let title = en.window()
+    if host.open(win, title, 1000, 760) <= 0:
+        print(en.window_error())
+        return 1
+    var b = draw.attach(vertices, 1000, 760)
+    let status = loop(win, b, code)
+    host.close(win)
+    if status != 0:
+        print(en.draw_error())
+    return status

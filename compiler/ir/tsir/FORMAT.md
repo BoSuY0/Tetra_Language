@@ -98,13 +98,17 @@ facts from the exact literals and allocations. The format cannot express raw
 memory addresses, imported functions, or host symbols outside its declared graph.
 CPU, OS, and renderer selection occur after verification.
 
-## Structured Surface units
+## Structured Surface and service units
 
 Bit four requires bit three. It binds the bundled Surface providers, not
 arbitrary native inputs. The flat function and memory lists must be empty
 and TargetCaps must be unset. The library identity is the SHA-256 of the
 sorted transitive library entries, each encoded as module name, colon,
 lowercase hex source SHA-256 and newline.
+
+Bit five selects a closed service graph instead. It cannot be combined with
+bits three or four. Every unit must declare a service and no unit may import
+a provider. Both graph forms may additionally grant IO (bit zero).
 
 Each unit contains its module name, memory plan SHA-256 and definitions.
 A definition contains an operation, name or literal, type, wide immediate,
@@ -117,3 +121,25 @@ The verifier reconstructs the reachable modules, checks canonical encoding,
 types and effects, then compares the memory plans and RenderIR to the signed
 values. The bundle contains neither application source nor native objects.
 If a provider changes, rebuild the bundle with the matching compiler.
+
+### Portable unit memory plans
+
+New unit plans contain `p1:` and 64 lowercase hexadecimal digits. All units
+use the same scheme. The bootstrap compiler can still verify old unprefixed
+plans against its private memory pipeline. Rebuild old bundles from source
+to use them with the native compiler.
+
+Compute the world hash as SHA-256 of the canonical payload (no envelope),
+with each plan set to `p1:` followed by 64 zero bytes. For each unit, hash
+one 13-byte row per definition in order. A row contains a one-byte role and
+three little-endian u32 indexes: first definition of its subtree, consuming
+definition, and closest enclosing region or function. Zero means absent.
+Roles are value parameter (1), borrow (2), inout (3), consume (4), local,
+bind or range (5), load, member or index (6), store (7), construct (8),
+`core.make_u8` (9), other invocation (10), return (11), or other (0).
+
+The plan digest is SHA-256 of the ASCII domain `tetra.unit-memory.v1`, the
+32-byte world hash, the zero-based little-endian u32 unit ordinal and the
+32-byte row hash. This binds the evaluation order, lifetime boundaries and
+ownership modes to all imported code. A plan never authorizes an allocation
+or a release. Each compiler derives and checks its own physical storage plan.

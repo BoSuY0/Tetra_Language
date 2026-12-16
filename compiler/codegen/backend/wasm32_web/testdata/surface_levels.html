@@ -1,0 +1,63 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body{margin:0}main{width:360px;height:420px}</style>
+<main></main>
+<pre hidden id="result">Loading Levels</pre>
+<script type="module">
+import { runTetra } from "./studio.mjs";
+
+const result = document.querySelector("#result");
+const root = document.querySelector("main");
+const screen = () => root.querySelector("canvas");
+const value = label => document.querySelector('[aria-label="' + label + '"]')
+  ?.getAttribute("aria-valuetext");
+
+async function wait(label, condition) {
+  result.textContent = label;
+  const deadline = performance.now() + 4000;
+  while (!condition()) {
+    if (performance.now() > deadline) throw Error(label);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  }
+}
+
+function key(key, shiftKey = false) {
+  screen().dispatchEvent(new KeyboardEvent("keydown", {
+    key, shiftKey, bubbles: true, cancelable: true,
+  }));
+}
+
+try {
+  Object.defineProperty(window, "devicePixelRatio", { value: 1.25, configurable: true });
+  const done = runTetra(new URL("./studio.wasm", location.href), {
+    surfaceRoot: root,
+    surfaceWeb: { root, fillRoot: true, enableWebGPU: false, enableWebGL2: false },
+  });
+  await wait("initial levels", () => value("Input gain") === "65%" && value("Wet mix") === "25%");
+  if (screen().width !== 450) throw Error("physical width");
+  key("Tab");
+  key("End");
+  await wait("gain keyboard", () => value("Input gain") === "100%");
+  key("Tab", true);
+  key("PageDown");
+  await wait("reverse tab to mix", () => value("Wet mix") === "15%");
+  // The upper part of the 44-pixel target reaches above the track.
+  for (const phase of ["down", "up"]) {
+    screen().dispatchEvent(new PointerEvent("pointer" + phase, {
+      pointerType: "touch", pointerId: 3, isPrimary: true, clientX: 180, clientY: 174,
+      bubbles: true, button: 0, buttons: phase === "down" ? 1 : 0,
+    }));
+  }
+  await wait("gain touch", () => value("Input gain") === "50%");
+  const ctx = screen().getContext("2d");
+  const track = x => ctx.getImageData(x, 247, 1, 1).data.join();
+  if (track(90) !== "182,170,255,255" || track(350) === track(90)) {
+    throw Error("gain is not at half width");
+  }
+  key("Escape");
+  if (await done !== 0 || screen()) throw Error("close");
+  result.textContent = "exit:0";
+} catch (error) {
+  result.textContent = "error: " + error.stack;
+}
+</script>

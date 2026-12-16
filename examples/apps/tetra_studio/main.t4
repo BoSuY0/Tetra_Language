@@ -3,13 +3,20 @@ module main
 import lib.engine.draw_batch as draw
 import lib.engine.geometry as geom
 import lib.engine.host as host
+import lib.engine.semantics as ax
+import lib.engine.storage as storage
 import lib.core.math.real as real
 import lib.ui.compositor as compositor
 import lib.ui.controls as ui
 import lib.ui.editor as editor
 import lib.ui.liquid_glass as glass
 import lib.ui.motion as motion
+import lib.ui.rich_text as rich
 import lib.ui.virtual_list as list
+import localization.chrome as chrome
+import localization.controls as labels
+import localization.labs as labs
+import localization.layouts as layouts
 import localization.samples as samples
 
 struct Pointer:
@@ -19,8 +26,14 @@ struct Pointer:
     start_y: f64
     time: u64
     drag: Int
+    cursor: Int
+    before: Int
     moved: Bool
     over: Bool
+    touch: Bool
+    taps: Int
+    last: Int
+    clicked: u64
     dx: f64
     dy: f64
 
@@ -49,6 +62,7 @@ struct Blocks:
     content: list.Fixed
     modal: Bool
     menu: Bool
+    menu_origin: Int
     menu_x: f64
     menu_y: f64
     notice: Int
@@ -84,18 +98,34 @@ struct WorkArea:
     y: f64
     stacked: Bool
 
+struct Editing:
+    field: Int
+    command: Int
+    ticket: Int
+    target: Int
+    transfer: Int
+    revision: u64
+    anchor: Int
+    caret: Int
+    notice: Int
+    remaining: f64
+
 struct Studio:
     area: WorkArea
     tab: Int
     theme: Int
     reduced: Bool
+    motion_override: Bool
+    focus_pending: Bool
     indicator: motion.Spring
     hover: motion.Spring
     press: motion.Spring
     hover_age: f64
-    paste_target: Int
-    started_at: u64
+    edit: Editing
+    scene_time: f64
     previous_at: u64
+    refresh_at: u64
+    idle: Bool
     pointer: Pointer
     controls: Controls
     blocks: Blocks
@@ -103,12 +133,15 @@ struct Studio:
     optics: Optics
     line: editor.Editor
     source: editor.Editor
+    preview: rich.Inline
 
 const START_WIDTH: Int = 920
 const START_HEIGHT: Int = 584
 const TAB: Int = 10
 const THEME: Int = 20
 const REDUCED: Int = 23
+const PAGE_TRACK: Int = 24
+const PAGE_PAN: Int = 25
 const PRIMARY: Int = 30
 const SECONDARY: Int = 31
 const GHOST: Int = 32
@@ -126,6 +159,8 @@ const SELECT: Int = 52
 const OPTION: Int = 55
 const LINE: Int = 60
 const SOURCE: Int = 61
+const UNDO: Int = 62
+const REDO: Int = 63
 const SPLIT: Int = 65
 const GROUP: Int = 66
 const ACCORDION: Int = 68
@@ -134,7 +169,6 @@ const TOAST: Int = 70
 const MENU: Int = 71
 const LIST: Int = 72
 const SCROLLBAR: Int = 73
-const LIST_TOP: Int = 258
 const LIST_HEIGHT: Int = 224
 const MODAL_CLOSE: Int = 74
 const MODAL_ACCEPT: Int = 75
@@ -153,6 +187,25 @@ const GLASS_PARAMETER: Int = 110
 const GLASS_FRONT: Int = 116
 const GLASS_BACK: Int = 117
 const GLASS_RESET: Int = 118
+const TAB_GROUP: Int = 130
+const THEME_GROUP: Int = 131
+const SEGMENT_GROUP: Int = 132
+const RADIO_GROUP: Int = 133
+const SHAPE_GROUP: Int = 134
+const LAYOUT_GROUP: Int = 135
+const PAGE_TITLE: Int = 136
+const FEEDBACK: Int = 137
+const METER: Int = 138
+const POPUP: Int = 139
+const LIST_ITEM: Int = 1000
+const EDIT_STATUS: Int = 141
+const TOO_LONG: Int = 1
+const NO_CLIPBOARD: Int = 2
+const COPIED: Int = 3
+const PASTED: Int = 4
+const NO_SELECTION: Int = 5
+const INVALID_TEXT: Int = 6
+const CUT: Int = 7
 
 func r(x: f64, y: f64, w: f64, h: f64) -> geom.Rect:
     return geom.rect(x, y, w, h)
@@ -168,7 +221,8 @@ func optics() -> Optics:
         corner: 0.65,
     )
 
-func start() -> Studio:
+func start() -> Studio
+uses mem:
     let shape = morph_target(0)
     let shared = shared_target(false)
     return Studio(
@@ -176,13 +230,17 @@ func start() -> Studio:
         tab: 0,
         theme: ui.DARK,
         reduced: false,
+        motion_override: false,
+        focus_pending: false,
         indicator: motion.spring(0.0, 0.0),
         hover: motion.spring(0.0, 0.0),
         press: motion.spring(0.0, 0.0, stiffness: 360.0, damping: 28.0),
         hover_age: 0.0,
-        paste_target: 0,
-        started_at: 0u64,
+        edit: editing(),
+        scene_time: 0.0,
         previous_at: 0u64,
+        refresh_at: 0u64,
+        idle: false,
         pointer: Pointer(
             x: -1.0,
             y: -1.0,
@@ -190,8 +248,14 @@ func start() -> Studio:
             start_y: 0.0,
             time: 0u64,
             drag: 0,
+            cursor: host.CURSOR_DEFAULT,
+            before: 0,
             moved: false,
             over: false,
+            touch: false,
+            taps: 0,
+            last: 0,
+            clicked: 0u64,
             dx: 0.0,
             dy: 0.0,
         ),
@@ -220,6 +284,7 @@ func start() -> Studio:
             content: list.fixed(100000, 24),
             modal: false,
             menu: false,
+            menu_origin: MENU,
             menu_x: 0.0,
             menu_y: 0.0,
             notice: 0,
@@ -239,17 +304,53 @@ func start() -> Studio:
             damping: 0.52,
         ),
         optics: optics(),
-        line: editor.empty(),
-        source: editor.empty(),
+        line: editor.session(),
+        source: editor.session(),
+        preview: rich.Inline(bytes: 0, spans: 0),
     )
+
+func needs_motion(s: borrow Studio) -> Bool:
+    if s.reduced:
+        return false
+    if s.tab >= 2 || s.theme == ui.GLASS:
+        // Keep an animated backdrop live only while it is on screen.
+        let scene = material_view(s, 0u32, 0.0)
+        if scene.intensity > 0.0:
+            return true
+    if !motion.settled(s.indicator) || !motion.settled(s.hover) || !motion.settled(s.press):
+        return true
+    if s.tab == 1:
+        return !motion.settled(s.blocks.underline) ||
+            !motion.settled_scroll(s.blocks.scroll, scroll_max(s.blocks))
+    if s.tab == 2:
+        return !motion.settled_flip(s.lab.morph) ||
+            !motion.settled_flip(s.lab.shared) ||
+            !motion.settled(s.lab.radius) ||
+            !motion.settled(s.lab.spring_x) ||
+            !motion.settled(s.lab.spring_y)
+    return false
 
 func animate(s: inout Studio, elapsed: f64) -> void
 uses mem:
-    var dt = real.clamp_f64(elapsed, 0.0, 0.05)
-    s.hover_age += dt
-    s.blocks.toast = geom.max(0.0, s.blocks.toast - dt)
+    let dt = motion.frame_delta(elapsed, s.reduced)
+    if !s.idle:
+        s.scene_time += dt
+    s.hover_age += elapsed
+    s.blocks.toast = geom.max(0.0, s.blocks.toast - elapsed)
+    s.edit.remaining = geom.max(0.0, s.edit.remaining - elapsed)
     if s.reduced:
-        dt = 1.0
+        motion.finish(s.indicator)
+        motion.finish(s.hover)
+        motion.finish(s.press)
+        motion.finish(s.blocks.underline)
+        motion.finish_flip(s.lab.morph)
+        motion.finish(s.lab.radius)
+        motion.finish_flip(s.lab.shared)
+        motion.finish(s.lab.spring_x)
+        motion.finish(s.lab.spring_y)
+        let offset = real.clamp_f64(s.blocks.scroll.offset, 0.0, scroll_max(s.blocks))
+        s.blocks.scroll = motion.scroll(offset)
+        return
     motion.step(s.indicator, dt)
     motion.step(s.hover, dt)
     motion.step(s.press, dt)
@@ -266,7 +367,6 @@ func run(
     work: inout []u8,
     vertices: inout []u8,
     regions: inout []u8,
-    data: inout []u8,
     line: inout []u8,
     source: inout []u8
 ) -> Int
@@ -275,13 +375,13 @@ uses alloc, io, link, mem, surface:
     if host.open(window, "Tetra Studio", START_WIDTH, START_HEIGHT) <= 0:
         return 1
     let view = host.view(window)
-    var canvas = ui.attach(vertices, regions, view.width, view.height)
-    draw.viewport(canvas.batch, view)
+    var canvas = ui.attach_window(vertices, regions, window, view)
     var comp = compositor.open(window, canvas.batch)
     if comp.handle <= 0:
         host.close(window)
         return 2
     var s = start()
+    var data = core.make_u8(compositor.workspace_bytes(window))
     samples.text_input(s.line, line)
     samples.rich_text(s.source, source)
     let status = loop(s, canvas, window, comp, data, line, source)
@@ -298,9 +398,16 @@ func loop(
     source: inout []u8
 ) -> Int
 uses alloc, io, link, mem, surface:
+    var display = core.make_u8(editor.CAPACITY)
+    var spans = storage.allocate(1, rich.inline_span_words(editor.CAPACITY))
+    var scratch = storage.allocate(1, rich.INLINE_WORK_WORDS)
+    var revision = 0u64
     var status = 0
     while status == 0:
-        status = tick(s, canvas, window, comp, data, line, source)
+        if s.tab == 0 && s.source.revision != revision:
+            s.preview = rich.render_inline(source, s.source.length, display, spans, scratch)
+            revision = s.source.revision
+        status = tick(s, canvas, window, comp, data, line, source, display, spans)
     if status < 0:
         return 0
     return status
@@ -312,38 +419,75 @@ func tick(
     comp: inout compositor.Renderer,
     data: inout []u8,
     line: inout []u8,
-    source: inout []u8
+    source: inout []u8,
+    display: borrow []u8,
+    spans: borrow []i32
 ) -> Int
 uses alloc, io, link, mem, surface:
     let view = host.view(window)
     if view.closed:
         return -1
+    let prior = comp.handle
     let resized = compositor.resize(comp, window, canvas.batch, view)
     if resized == host.RETRY:
         host.poll(window, 5)
         return 0
     if resized != host.OK:
         return 2
-    if relayout(s, view):
-        focus_ime(s, window, canvas.focus, line, source)
-    if s.started_at == 0u64:
-        s.started_at = view.now_ns
+    let layout_changed = relayout(s, view)
+    let was_reduced = s.reduced
+    if !s.motion_override:
+        s.reduced = host.prefers_reduced_motion(window)
+    let changed = layout_changed || prior != comp.handle || was_reduced != s.reduced
+    if !changed && view.now_ns >= s.previous_at && view.now_ns < s.refresh_at:
+        return read_input(s, canvas, window, line, source, 200)
+    // Only a successful idle presentation schedules refresh_at. All input clears it.
+    let telemetry_only = !changed && s.refresh_at > 0u64 && view.now_ns >= s.previous_at
+    if s.previous_at == 0u64 || view.now_ns < s.previous_at:
         s.previous_at = view.now_ns
     let elapsed = (view.now_ns - s.previous_at) as f64 / 1000000000.0
     s.previous_at = view.now_ns
+    s.refresh_at = 0u64
     animate(s, elapsed)
-    let time = (view.now_ns - s.started_at) as f64 / 1000000000.0
-    let glass_view = material_view(s, ui.colors(s.theme).base, time)
-    frame(canvas, window, s, line, source, glass_view, comp.batch_only)
-    let result = compositor.present(comp, window, canvas.batch, glass_view, data)
+    s.idle = !needs_motion(s) && !changed
+    let glass_view = material_view(s, ui.colors(s.theme).base, s.scene_time)
+    frame(canvas, window, s, line, source, display, spans, glass_view, comp.batch_only)
+    if layout_changed || s.focus_pending:
+        s.focus_pending = false
+        let reveal = canvas.show_focus || is_editor(canvas.focus)
+        if reveal && reveal_control(s, canvas, canvas.focus):
+            focus_ime(s, window, canvas.focus, line, source)
+            return 0
+        focus_ime(s, window, canvas.focus, line, source)
+    let prior_hover = canvas.hover
+    pointer_feedback(s, canvas, window)
+    let result = compositor.present(comp, window, canvas.batch, glass_view, data, telemetry_only)
+    var timeout = 5
     if result == host.OK:
+        if host.accepts_semantics(window):
+            ax.publish(canvas.access, window)
         let ready = host.view(window)
-        host.presented(window, ready.now_ns)
+        host.presented(window, ready.now_ns, idle: s.idle)
+        if s.idle && prior_hover == canvas.hover:
+            // Keep telemetry live without running the renderer on every refresh.
+            s.refresh_at = view.now_ns + 200000000u64
+            timeout = 200
     else if result == host.CLOSED:
         return -1
     else if result != host.RETRY:
         return 3
-    let polled = host.poll(window, 5)
+    return read_input(s, canvas, window, line, source, timeout)
+
+func read_input(
+    s: inout Studio,
+    canvas: inout ui.Canvas,
+    window: inout host.Host,
+    line: inout []u8,
+    source: inout []u8,
+    timeout: Int
+) -> Int
+uses alloc, io, link, mem, surface:
+    let polled = host.poll(window, timeout)
     if polled == host.CLOSED:
         return -1
     if polled < host.OK:
@@ -356,11 +500,10 @@ func main() -> Int
 uses alloc, io, link, mem, surface:
     var work = core.make_u8(host.WORK_BYTES)
     var vertices = core.make_u8(draw.WORK_BYTES)
-    var regions = core.make_u8(ui.REGION_BYTES)
-    var data = core.make_u8(compositor.PUSH_BYTES)
-    var line = core.make_u8(editor.CAPACITY)
-    var source = core.make_u8(editor.CAPACITY)
-    let status = run(work, vertices, regions, data, line, source)
+    var regions = core.make_u8(ui.window_bytes())
+    var line = core.make_u8(editor.SESSION_BYTES)
+    var source = core.make_u8(editor.SESSION_BYTES)
+    let status = run(work, vertices, regions, line, source)
     report(status)
     return status
 

@@ -14,6 +14,18 @@ pub func identity(server: Bool) -> tls.Context
 uses io, link:
     return tls.mutual_context(server, "node.pem\x00", "node.key\x00", "ca.pem\x00", "crl.pem\x00")
 
+// A native supervisor passes only this node's sealed identity, CA and CRL.
+// Never fall back to ambient credentials when an inherited descriptor is invalid.
+pub func inherited_identity(server: Bool) -> tls.Context
+uses io, link:
+    return tls.mutual_context(
+        server,
+        "/proc/self/fd/3\x00",
+        "/proc/self/fd/4\x00",
+        "/proc/self/fd/5\x00",
+        "/proc/self/fd/6\x00"
+    )
+
 pub func word(frame: borrow wire.Buffer, slot: Int) -> Int:
     return wire.u32be_at(frame, slot * 4) as Int
 
@@ -61,13 +73,16 @@ uses io:
         return linux.syscall5(54u64, fd as u64, 1u64, 20u64, time as u64, 16u64) == 0i64 &&
             linux.syscall5(54u64, fd as u64, 1u64, 21u64, time as u64, 16u64) == 0i64
 
-func transfer(frame: inout wire.Buffer, host: borrow String, port: Int, method: Int) -> Bool
+func transfer(
+    ctx: borrow tls.Context,
+    frame: inout wire.Buffer,
+    host: borrow String,
+    port: Int,
+    method: Int
+) -> Bool
 uses io, link:
-    var ctx = identity(false)
     if ctx.status != 0:
         return false
-    defer:
-        tls.close_context(ctx)
     var socket = net.tcp_connect(net.loopback4(port), 1500)
     let fd = net.descriptor(socket)
     if fd < 0:
@@ -89,12 +104,26 @@ pub func call(
     words: Int
 ) -> Int
 uses io, link:
+    var ctx = identity(false)
+    defer:
+        tls.close_context(ctx)
+    return request(ctx, frame, host, port, method, words)
+
+pub func request(
+    ctx: borrow tls.Context,
+    frame: inout wire.Buffer,
+    host: borrow String,
+    port: Int,
+    method: Int,
+    words: Int
+) -> Int
+uses io, link:
     if wire.capacity(frame) == FRAME:
         put(frame, 0, MAGIC)
         put(frame, 1, method)
         put(frame, 2, words)
         put(frame, 3, 0)
-        if transfer(frame, host, port, method):
+        if transfer(ctx, frame, host, port, method):
             return word(frame, 4)
     // A transport error cannot be represented by any business result. Abort
     // this actor's request without replaying a possibly committed operation.

@@ -42,6 +42,30 @@ func historyRun(t *testing.T, dir string, pass bool, args ...string) string {
 	return out.String()
 }
 
+func TestServiceScopeHistory(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	dir := filepath.Join(copyMesh(t), "auth")
+	manifest := filepath.Join(dir, "Capsule.t4")
+	commit := func(message string) string {
+		out := historyRun(t, dir, true, "eco", "commit", "-m", message)
+		return strings.Fields(out)[0]
+	}
+	base := commit("initial")
+	editMesh(t, manifest, "ffi.deny", "ffi.deny\n        fs.read(\"./data\")")
+	read := commit("read data")
+	diff := historyRun(t, dir, false, "eco", "diff", base, read)
+	if !strings.Contains(diff, `allow escalation: fs.read("./data")`) {
+		t.Fatal(diff)
+	}
+	editMesh(t, manifest, "./data", "./data/store")
+	narrow := commit("narrow scope")
+	historyRun(t, dir, true, "eco", "diff", read, narrow)
+	if _, err := defaultCLI().resolveTodexInput(dir); err == nil ||
+		!strings.Contains(err.Error(), "unsupported Capsule permission") {
+		t.Fatalf("standalone Todex dropped a service scope: %v", err)
+	}
+}
+
 func TestServiceHistory(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	root := copyMesh(t)

@@ -118,6 +118,27 @@ uses alloc, mem:
 	}
 }
 
+func TestBuildCopyIntoConsecutiveViewsKeepIndependentResults(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("linux/amd64 only")
+	}
+	src := `func main() -> Int
+uses alloc, mem:
+    var left = make_u8(4)
+    var right = make_u8(5)
+    let n = "ab".copy_into(left) + "wxyz".copy_into(right)
+    let m = right.window(1, 3).copy_into(left)
+    if n != 6 || m != 3 || left[0] != 120 || left[2] != 122 || left[3] != 0:
+        return 1
+    if right[0] != 119 || right[3] != 122 || right[4] != 0:
+        return 2
+    return 42
+`
+	if stdout, code := buildAndRun(t, src); stdout != "" || code != 42 {
+		t.Fatalf("consecutive copies: stdout=%q exit=%d", stdout, code)
+	}
+}
+
 func TestBuildStringCopyIntoMutatesDestinationAndReturnsCount(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {

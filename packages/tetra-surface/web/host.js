@@ -3,9 +3,11 @@ const webSurfaceStatus = Object.freeze({
 });
 const webSurfaceOps = new Map([
   [1, 4], [2, 2], [3, 2], [4, 3], [5, 2], [6, 3], [7, 2], [8, 2], [9, 9],
+  [10, 3], [11, 3], [12, 3],
   [16, 3], [17, 5], [18, 8], [19, 5], [20, 4], [21, 4], [22, 2], [23, 2],
   [24, 9], [25, 4], [26, 3], [27, 2], [28, 2], [30, 2],
-  [32, 4], [33, 4], [34, 4], [35, 2], [36, 6], [37, 5], [38, 3],
+  [32, 4], [33, 4], [34, 4], [35, 2], [36, 6], [37, 5], [38, 3], [39, 8],
+  [40, 4],
 ]);
 const webSurfaceNames = ["", "WebGPU", "WebGL2", "Canvas2D"];
 const webSurfaceUTF8 = new TextEncoder();
@@ -17,6 +19,7 @@ const webSurfaceGraphemes = typeof Intl.Segmenter === "function" ?
 const webSurfaceButtonCodes = [272, 274, 273, 275, 276];
 const webSurfaceShortcutScans = new Map([
   ["KeyA", 30], ["KeyC", 46], ["KeyV", 47], ["KeyX", 45], ["KeyQ", 16],
+  ["KeyZ", 44], ["KeyY", 21],
 ]);
 const webSurfaceInfoWords = 16;
 const webSurfaceTelemetryWords = 19;
@@ -60,14 +63,24 @@ const webSurfaceKeySyms = new Map([
   ["Backspace", 0xff08], ["Tab", 0xff09], ["Enter", 0xff0d], ["Escape", 0xff1b],
   ["Home", 0xff50], ["ArrowLeft", 0xff51], ["ArrowUp", 0xff52], ["ArrowRight", 0xff53],
   ["ArrowDown", 0xff54], ["PageUp", 0xff55], ["PageDown", 0xff56], ["End", 0xff57],
-  ["Insert", 0xff63], ["Delete", 0xffff],
+  ["Insert", 0xff63], ["Delete", 0xffff], ["ContextMenu", 0xff67],
 ]);
 
 function webSurfaceKey(window, event, pressed, editable) {
   const key = event.key || "", text = [...key].length === 1;
   if (editable && (event.isComposing || window.composing)) return;
-  // The engine handles a physical delete key. Stop the textarea from also deleting.
-  if (editable && pressed && (key === "Backspace" || key === "Delete")) event.preventDefault();
+  if (pressed && event.cancelable) {
+    const shortcut = event.ctrlKey || event.metaKey;
+    // Standalone surfaces own focus navigation. Embedded canvases must allow Tab out.
+    const tab = key === "Tab" && window.standalone && !shortcut && !event.altKey;
+    const editing = editable && (key === "Backspace" || key === "Delete" ||
+      key === "Enter" || shortcut && ["KeyA", "KeyZ", "KeyY"].includes(event.code));
+    const motion = (editable || window.standalone) && !event.altKey &&
+      (key.startsWith("Arrow") || ["Home", "End", "PageUp", "PageDown"].includes(key));
+    if (tab || editing || motion || (key === " " && !editable && window.standalone)) {
+      event.preventDefault();
+    }
+  }
   const code = text ? key.codePointAt(0) : webSurfaceKeySyms.get(key) || 0;
   const sym = text && code > 255 ? code | 0x01000000 : code;
   const scan = webSurfaceShortcutScans.get(event.code) || 0;
@@ -88,6 +101,9 @@ function webSurfaceEdit(window, words, bytes) {
   const caretText = webSurfaceDecode.decode(bytes.subarray(0, cursor));
   const anchorText = webSurfaceDecode.decode(bytes.subarray(0, anchor));
   const { canvas, input } = window;
+  const active = canvas.ownerDocument.activeElement;
+  if (!enabled && active === input) canvas.focus({ preventScroll: true });
+  const visibilityChanged = input.hidden === !!enabled;
   input.hidden = !enabled;
   if (enabled) {
     const rect = canvas.getBoundingClientRect();
@@ -107,7 +123,8 @@ function webSurfaceEdit(window, words, bytes) {
     window.edit = null;
     input.value = "";
   }
-  (enabled ? input : canvas).focus({ preventScroll: true });
+  if (visibilityChanged) window.semantics?.syncEditor();
+  if (enabled && (active === canvas || active === input)) input.focus({ preventScroll: true });
 }
 
 function webSurfaceDelete(window, backward) {
@@ -137,25 +154,44 @@ function webSurfaceInput(window) {
     const rect = canvas.getBoundingClientRect();
     return [Math.round((e.clientX - rect.left) * 256), Math.round((e.clientY - rect.top) * 256)];
   };
-  const pointer = (e, inside, coordinates = point(e)) =>
+  const pointer = (e, inside, coordinates = point(e)) => {
+    if (e.isPrimary === false && e.pointerType === "touch") return;
     window.event(4, [...coordinates, inside, e.buttons]);
+  };
   const button = (e, down) => {
     const coordinates = point(e);
-    pointer(e, Number(e.type !== "pointercancel"), coordinates);
-    const code = webSurfaceButtonCodes[e.button];
+    pointer(e, 1, coordinates);
+    const code = e.pointerType === "touch" ? 330 : webSurfaceButtonCodes[e.button];
     if (code !== undefined) window.event(5, [code, down, ...coordinates]);
+  };
+  let captured;
+  const cancel = e => {
+    if (captured === undefined || captured !== e.pointerId) return;
+    captured = undefined;
+    window.event(15, []);
   };
   add(canvas, "pointerenter", e => pointer(e, 1));
   add(canvas, "pointermove", e => pointer(e, 1));
   add(canvas, "pointerleave", e => pointer(e, 0));
   add(canvas, "pointerdown", e => {
+    if (e.isPrimary === false && e.pointerType === "touch") return;
+    if (captured !== undefined && captured !== e.pointerId) return;
+    captured = e.pointerId;
     (input.hidden ? canvas : input).focus({ preventScroll: true });
     if (canvas.setPointerCapture && e.isTrusted) canvas.setPointerCapture(e.pointerId);
     button(e, 1);
   });
-  add(canvas, "pointerup", e => button(e, 0));
-  add(canvas, "pointercancel", e => button(e, 0));
+  add(canvas, "pointerup", e => {
+    if (captured !== e.pointerId) return;
+    captured = undefined;
+    button(e, 0);
+  });
+  add(canvas, "pointercancel", cancel);
+  add(canvas, "lostpointercapture", cancel);
+  if (window.standalone) add(canvas, "contextmenu", e => e.preventDefault());
   add(canvas, "wheel", e => {
+    if (e.ctrlKey) return; // Keep browser zoom available.
+    if (e.isTrusted || e.clientX || e.clientY) pointer(e, 1);
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.logicalHeight : 1;
     window.event(6, [Math.round(e.deltaX * unit * 256), Math.round(e.deltaY * unit * 256), 0, -1]);
     if (e.cancelable) e.preventDefault();
@@ -170,7 +206,11 @@ function webSurfaceInput(window) {
     add(target, "paste", e => {
       if (!e.clipboardData) return;
       // Let an engine PASTE request consume this event. Otherwise insert the text directly.
-      window.event(8, [], e.clipboardData.getData("text/plain"), true);
+      const text = e.clipboardData.getData("text/plain");
+      if (window.reading) {
+        window.event(11, [window.reading.ticket], text);
+        window.reading = null;
+      } else window.event(8, [], text, true);
       e.preventDefault();
     });
   }
@@ -198,6 +238,7 @@ function webSurfaceInput(window) {
 
 export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
   const browser = options.browser || globalThis;
+  const reducedMotion = browser.matchMedia?.("(prefers-reduced-motion: reduce)");
   const framePolling = options.framePolling === true;
   if (framePolling && (typeof WebAssembly.Suspending !== "function" ||
       typeof WebAssembly.promising !== "function")) {
@@ -363,6 +404,8 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     suppliedCanvas = null;
     if (owned) {
       canvas.style.display = "block";
+      canvas.style.touchAction = "pinch-zoom";
+      canvas.style.userSelect = "none";
       canvas.style.width = options.fillRoot ? "100%" : width + "px";
       canvas.style.height = options.fillRoot ? "100%" : height + "px";
       if (options.fillRoot && title) documentRef.title = title;
@@ -381,6 +424,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     (canvas.parentNode || documentRef.body).appendChild(input);
     const window = {
       canvas, input, width, height, owned, queue: [], bytes: 0, overflow: false, closed: false,
+      standalone: owned && options.fillRoot === true,
       event(kind, fields, text = "", paste = false) {
         if (text.length > webSurfaceEventBytes) {
           this.overflow = true;
@@ -406,6 +450,9 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
       throw error;
     }
     windows.set(handle, window);
+    if (window.standalone && documentRef.activeElement === documentRef.body) {
+      window.canvas.focus({ preventScroll: true });
+    }
     requestFrame();
     return handle;
   }
@@ -434,6 +481,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     closeWindowRendering(window);
     window.listeners.abort();
     window.presenter?.close();
+    window.semantics?.close();
     window.input.remove();
     if (window.owned) window.canvas.remove();
     windows.delete(handle);
@@ -447,6 +495,7 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
 
   function changePresenter(window, tryGL) {
     const focused = window.canvas.ownerDocument.activeElement === window.canvas;
+    window.event(15, []);
     closeWindowRendering(window);
     window.listeners.abort();
     window.presenter.close();
@@ -499,6 +548,10 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     if (output.length >= (webSurfaceTelemetryWords + 1) * 4) {
       words.push(Math.round(window.dpr * 65536));
     }
+    if (output.length >= (webSurfaceTelemetryWords + 2) * 4) {
+      const semantic = canvas.parentNode?.insertBefore && canvas.ownerDocument ? 2 : 0;
+      words.push(16 | 8 | 4 | semantic | (reducedMotion?.matches ? 1 : 0));
+    }
     webSurfaceWriteWords(output, words.slice(0, output.length >>> 2));
     return ok;
   }
@@ -520,24 +573,40 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
     return ok;
   }
 
-  function clipboard(window, copy, bytes) {
+  function clipboard(window, copy, bytes, ticket = 0) {
     if (!copy) {
+      window.reading = null;
       const native = window.queue.find(entry => entry.paste);
       if (native) {
         native.paste = false;
         native.kind = 11;
+        native.fields = [ticket];
         return ok;
       }
     }
     const clip = options.clipboard || browser.navigator?.clipboard;
     if (copy ? !clip?.writeText : !clip?.readText) return unavailable;
-    const pending = copy ? clip.writeText(webSurfaceDecode.decode(bytes)) : clip.readText();
+    let pending;
+    try {
+      pending = copy ? clip.writeText(webSurfaceDecode.decode(bytes)) : clip.readText();
+    } catch {
+      return unavailable;
+    }
+    const request = { ticket };
+    if (!copy) window.reading = request;
+    const current = () => !window.listeners.signal.aborted && (copy || window.reading === request);
     Promise.resolve(pending).then(text => {
-      if (!copy && !window.listeners.signal.aborted) window.event(11, [], text);
+      if (!current()) return;
+      if (!copy) {
+        window.reading = null;
+        window.event(11, [ticket], text);
+      } else if (ticket) window.event(17, [ticket]);
     }, error => {
-      if (!window.listeners.signal.aborted) window.event(13, [], error?.message || "");
+      if (!current()) return;
+      if (!copy) window.reading = null;
+      window.event(13, [ticket], error?.message || "");
     });
-    return ok;
+    return copy && ticket ? retry : ok;
   }
 
   function graphCommand(op, words, input, output) {
@@ -601,17 +670,18 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
       atlases.set(id, atlas);
       return id;
     }
-    if (op >= 33 && op <= 35) {
+    if ((op >= 33 && op <= 35) || op === 40) {
       const atlas = atlases.get(handle);
       if (!atlas || atlas.graph?.failed) return invalid;
       if (op === 33) return atlas.font(words[2], words[3], input);
-      if (op === 34) return atlas.shape(words[2], words[3], input, output);
-      return atlas.flush();
+      if (op === 35) return atlas.flush();
+      return atlas.shape(words[2], words[3], input, output, op === 40);
     }
-    if (op === 38) {
+    if (op === 38 || op === 39) {
       const atlas = atlases.get(handle);
       if (!atlas?.batch) return invalid;
       if (atlas.batch.window.closed) return closed;
+      if (op === 39) return atlas.batch.background(words, input);
       return atlas.batch.present(atlas, words[2], input);
     }
     const window = windows.get(handle);
@@ -630,6 +700,15 @@ export async function createSurfaceWebHost(instanceRef, bundle, options = {}) {
       case 9:
         webSurfaceEdit(window, words, input);
         return ok;
+      case 10: {
+        const nodes = webSurfaceReadTree(input, words[2]);
+        window.semantics ??= new WebSurfaceSemantics(window);
+        window.semantics.update(nodes, words[2]);
+        return ok;
+      }
+      case 11: case 12:
+        if (words[2] <= 0 || (op === 12 && input.length)) return invalid;
+        return clipboard(window, op === 11, input, words[2]);
       case 16: {
         if (window.presenter.name !== "WebGPU") return unavailable;
         if (graphs.size >= 128) return limit;

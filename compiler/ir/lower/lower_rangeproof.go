@@ -408,7 +408,7 @@ func lowerProofPathMatchesMutation(proofPath string, mutatedPath string) bool {
 	return lowerrangeproof.PathMatchesMutation(proofPath, mutatedPath)
 }
 
-func (l *lowerer) activeWhileProofForIndex(index *frontend.IndexExpr) (string, bool) {
+func (l *lowerer) activeWhileProofForIndex(index *frontend.IndexExpr, store bool) (string, bool) {
 	baseName := simpleExprPath(index.Base)
 	if baseName == "" {
 		return "", false
@@ -443,6 +443,11 @@ func (l *lowerer) activeWhileProofForIndex(index *frontend.IndexExpr) (string, b
 						baseName,
 						index.Pos(),
 					), true
+				}
+				// PLIR issues while-const guards for stores only. A read in
+				// buf[i] = buf[i] + k needs its own proof or a runtime check.
+				if !store {
+					continue
 				}
 				if proofID, ok := l.activeConstLoopAllocationLengthProofForIndex(
 					proof,

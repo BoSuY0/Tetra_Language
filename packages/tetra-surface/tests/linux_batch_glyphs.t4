@@ -1,0 +1,68 @@
+module tests.linux_batch_glyphs
+
+import lib.engine.draw_batch as draw
+import lib.engine.host as host
+import lib.platform.linux as linux
+
+func emoji_font(atlas: Int) -> Int
+uses alloc, io, link, mem:
+    var request = core.make_i32(linux.REQUEST_WORDS)
+    request[0] = linux.FONT
+    request[1] = atlas
+    request[2] = 0
+    request[3] = 40
+    let path = "emoji.ttf"
+    var bytes = core.make_u8(path.len)
+    unsafe:
+        let ptr = path.ptr as *const u8
+        for i in 0..<bytes.len:
+            bytes[i] = __method.read(ptr.offset(i as isize))
+    return linux.input_bytes(request, 4, bytes, bytes.len)
+
+func present(window: inout host.Host, vertices: inout []u8) -> Int
+uses alloc, io, link, mem, surface:
+    let size = host.view(window)
+    var batch = draw.attach(vertices, size.pixel_width, size.pixel_height)
+    batch.atlas = host.new_batch_atlas(window, draw.ATLAS_WIDTH, draw.ATLAS_HEIGHT, 256)
+    if batch.atlas < 1:
+        return 2
+    batch.body = host.open_default_font(window, batch.atlas, 36)
+    batch.title = emoji_font(batch.atlas)
+    if batch.body < 0 || batch.title < 0:
+        return 3
+    let regular = draw.shape(batch, window, "Tetra")
+    if regular != 5:
+        return 4
+    draw.paint_run(batch, regular, 20.0, 80.0, 0xffffffffu32)
+    let color = draw.shape(batch, window, "🙂", true)
+    if color != 1:
+        return 5
+    // Deliberately use blue ink: it must not tint the emoji.
+    draw.paint_run(batch, color, 150.0, 80.0, 0x0000ffffu32)
+    draw.paint_run(batch, color, 250.0, 80.0, 0x0000ff80u32)
+    if draw.present_2d(batch, window, 0x000000ffu32) != host.OK:
+        return 6
+    while true:
+        let status = host.poll(window, 200)
+        if status == host.CLOSED:
+            return 0
+        if status < 0:
+            return 7
+        for _ in 0..<128:
+            guard let event = host.next_event(window) else:
+                break
+            if event.kind == host.CLOSE || event.kind == host.KEY && event.key == host.ESCAPE:
+                return 0
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem, surface:
+    var work = core.make_u8(host.WORK_BYTES)
+    var vertices = core.make_u8(draw.WORK_BYTES)
+    var window = host.attach(work)
+    let title = "Glyphs"
+    if host.open(window, title, 640, 420) <= 0:
+        return 1
+    let status = present(window, vertices)
+    host.close(window)
+    return status

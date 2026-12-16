@@ -86,7 +86,7 @@ def ecs_digest(repeats):
     return digest
 
 
-def build(directory, cpu, cases):
+def build(directory, cpu, cases, matrix_peers=False):
     outputs = {language: directory / language for language in LANGUAGES}
     cc, rustc = os.environ.get("CLANG", "clang"), os.environ.get("RUSTC", "rustc")
     object_cache = directory / "objects"
@@ -132,6 +132,27 @@ def build(directory, cpu, cases):
              "--manifest-path", str(SOURCE / "tokio_async" / "Cargo.toml"),
              "--target-dir", str(target_dir)],
         ])
+    if matrix_peers:
+        cxx, zig = os.environ.get("CXX", "clang++"), os.environ.get("ZIG", "zig")
+        go = os.environ.get("GO", "go")
+        for name in ("tetra-default", "cpp", "zig", "go"):
+            outputs[name] = directory / name
+        for key in ("GOCACHE", "GOTMPDIR"):
+            folder = directory / key.lower()
+            folder.mkdir(mode=0o700)
+            env[key] = str(folder)
+        env["ZIG_GLOBAL_CACHE_DIR"] = str(directory / "zig-global")
+        env["ZIG_LOCAL_CACHE_DIR"] = str(directory / "zig-local")
+        commands.extend([
+            [str(ROOT / "tetra"), "build", "-o", str(outputs["tetra-default"]),
+             str(SOURCE / "main.t4")],
+            [cxx, "-O3", "-std=c++20", "-Wall", "-Wextra", "-Werror",
+             "-o", str(outputs["cpp"]), str(SOURCE / "matrix.cpp")],
+            [zig, "build-exe", "-O", "ReleaseFast", "-mcpu=baseline",
+             f"-femit-bin={outputs['zig']}", str(SOURCE / "matrix.zig")],
+            [go, "build", "-p=4", "-o", str(outputs["go"]),
+             str(SOURCE / "go_matrix" / "main_linux.go")],
+        ])
     for command in commands:
         result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True,
                                 text=True, check=False)
@@ -143,6 +164,10 @@ def build(directory, cpu, cases):
         "clang": subprocess.check_output([cc, "--version"], text=True).splitlines()[0],
         "rust": subprocess.check_output([rustc, "--version"], text=True).splitlines()[0],
     }
+    if matrix_peers:
+        versions["cpp"] = subprocess.check_output([cxx, "--version"], text=True).splitlines()[0]
+        versions["zig"] = subprocess.check_output([zig, "version"], text=True).strip()
+        versions["go"] = subprocess.check_output([go, "version"], env=env, text=True).strip()
     return outputs, versions
 
 
@@ -182,7 +207,8 @@ def wait_child(proc, language, start):
                 "elapsed_s": time.monotonic() - start,
                 "peak_rss_kib": peak,
             }
-        if os.WSTOPSIG(status) != signal.SIGSTOP or stops >= (2 if language == "tetra" else 1):
+        limit = 2 if language in ("tetra", "tetra-default") else 1
+        if os.WSTOPSIG(status) != signal.SIGSTOP or stops >= limit:
             raise RuntimeError(f"{language} stopped with signal {os.WSTOPSIG(status)}")
         # Tetra's memory runtime can also stop during teardown. Include that peak.
         peak = max(peak or 0, peak_rss_kib(proc.pid))
@@ -352,13 +378,13 @@ def validate_invalid_http(binaries, seconds):
                         raise RuntimeError(f"{name} accepted an invalid HTTP request")
 
 
-def calibrate(directory, binaries, case, data, minimum, seconds):
+def calibrate(directory, binaries, case, data, minimum, seconds, languages):
     # Measure the comparison binaries first. A slower compiler should not
     # increase the count. The final run enforces the floor on all compilers.
     repeats = PILOTS[case]
     while True:
         times = []
-        for name in LANGUAGES[1:]:
+        for name in languages[1:]:
             code, _, sample = measure(directory, binaries[name], name, case, repeats, data, seconds)
             if code != 0:
                 raise RuntimeError(f"{case}: {name} calibration exited {code}")
@@ -370,19 +396,20 @@ def calibrate(directory, binaries, case, data, minimum, seconds):
 
 
 def run_case(directory, binaries, case, options, seconds):
+    languages = tuple(binaries) if options.matrix_peers else LANGUAGES
     if case == "island_http":
         data, quick_repeats = http_requests(), HTTP_BODY_COUNT
     else:
         data, quick_repeats = (json_input() if case == "json" else b""), 2
     repeats = quick_repeats if options.quick else calibrate(
-        directory, binaries, case, data, options.min_cpu, seconds)
+        directory, binaries, case, data, options.min_cpu, seconds, languages)
     while True:
         if repeats >= 1 << 31:
             raise RuntimeError(f"{case}: calibration exceeded the input limit")
         runs = []
         for i in range(1 if options.quick else options.samples):
-            offset = i % len(LANGUAGES)
-            order = LANGUAGES[offset:] + LANGUAGES[:offset]
+            offset = i % len(languages)
+            order = languages[offset:] + languages[:offset]
             samples, checksum = apply_sample(
                 directory, binaries, case, repeats, data, seconds, order
             )
@@ -410,7 +437,7 @@ def print_case(result, quick):
     if case == "echo":
         scale /= 1024 ** 2
     clang_rate = 0
-    for name in (*LANGUAGES[1:], "tetra"):
+    for name in (*tuple(result["samples"][0])[1:], "tetra"):
         seconds = statistics.median(run[name]["cpu_s"] for run in result["samples"])
         peak = statistics.median(run[name]["peak_rss_kib"] for run in result["samples"])
         rate = repeats * scale / seconds
@@ -434,9 +461,13 @@ def main():
     parser.add_argument("--timeout", type=float,
                         help="wall seconds per sample (default 300, or 900 for async_tasks)")
     parser.add_argument("--quick", action="store_true", help="check parity without reporting speed")
+    parser.add_argument("--matrix-peers", action="store_true",
+                        help="also check default Tetra, C++, Zig and Go on the matrix case")
     parser.add_argument("--json", type=Path, help="write separate machine-readable results")
     options = parser.parse_args()
     cases = options.cases or list(CASES)
+    if options.matrix_peers and (cases != ["matrix"] or options.cpu != "baseline"):
+        parser.error("--matrix-peers requires just matrix on the baseline CPU tier")
     if any(case not in CASES for case in cases):
         parser.error("unknown benchmark case")
     timeouts = {case: CASE_TIMEOUTS.get(case, DEFAULT_TIMEOUT) if options.timeout is None
@@ -450,7 +481,7 @@ def main():
     signal.signal(signal.SIGALRM, timeout)
     with tempfile.TemporaryDirectory(prefix="native-bench-", dir=cache) as work:
         directory = Path(work)
-        binaries, versions = build(directory, options.cpu, cases)
+        binaries, versions = build(directory, options.cpu, cases, options.matrix_peers)
         if options.quick and "json" in cases:
             validate_invalid_json(directory, binaries, timeouts["json"])
         results = []

@@ -2,7 +2,6 @@
 module lib.ui.editor
 
 import lib.core.math as math
-import lib.core.string as utf8
 import lib.core.string.utf8 as unicode
 import lib.engine.draw_batch as draw
 import lib.engine.geometry as geom
@@ -11,16 +10,54 @@ import lib.engine.text_metrics as metrics
 import lib.ui.controls as ui
 import lib.ui.rich_text as rich
 
+struct History:
+    start: Int
+    count: Int
+    cursor: Int
+    typing: Bool
+
 pub struct Editor:
     pub length: Int
     pub caret: Int
     pub anchor: Int
+    pub revision: u64
+    pub composing: Int
     offset: f64
+    ime_x: f64
+    session: Bool
+    history: History
 
 pub const CAPACITY: Int = 256
+const STEPS: Int = 16
+const SLOT: Int = CAPACITY + 6
+const HISTORY_START: Int = 2 * CAPACITY
+pub const SESSION_BYTES: Int = HISTORY_START + STEPS * SLOT
 
 pub func empty() -> Editor:
-    return Editor(length: 0, caret: 0, anchor: 0, offset: 0.0)
+    return Editor(
+        length: 0,
+        caret: 0,
+        anchor: 0,
+        revision: 0u64,
+        composing: 0,
+        offset: 0.0,
+        ime_x: 10.0,
+        session: false,
+        history: blank_history(),
+    )
+
+// Use SESSION_BYTES instead of CAPACITY to opt into composition and bounded undo.
+pub func session() -> Editor:
+    var value = empty()
+    value.session = true
+    return value
+
+func capacity(editor: borrow Editor, size: Int) -> Int:
+    if editor.session:
+        if size < SESSION_BYTES:
+            return 0
+        return CAPACITY
+    return size
 
 func first(editor: borrow Editor) -> Int:
     return math.min_i32(editor.caret, editor.anchor)
@@ -33,7 +70,7 @@ uses mem:
     let start = first(editor)
     let end = past(editor)
     let size = editor.length - (end - start)
-    if length > buffer.len - size:
+    if length > capacity(editor, buffer.len) - size:
         return -1
     let delta = length - (end - start)
     if delta > 0:
@@ -47,6 +84,8 @@ uses mem:
     editor.length += delta
     editor.anchor = start + length
     editor.caret = editor.anchor
+    editor.composing = 0
+    editor.revision += 1u64
     return start
 
 // Store a single UTF-8 line. A pasted line break or tab becomes a space.
@@ -59,11 +98,20 @@ pub func replace_bytes(
     editor: inout Editor,
     buffer: inout []u8,
     input: *const u8,
-    length: Int
+    length: Int,
+    typing: Bool = false
 ) -> Bool
 uses mem:
-    if length < 0 || unicode.invalid_at(input, length) >= 0:
+    let remaining = capacity(editor, buffer.len) - editor.length + past(editor) - first(editor)
+    if length < 0 || length > remaining || unicode.invalid_at(input, length) >= 0:
         return false
+    if length == 0 && editor.anchor == editor.caret:
+        return true
+    var merge = false
+    if typing && length > 0 && editor.anchor == editor.caret:
+        unsafe:
+            merge = __method.read(input) > 32u8 && unicode.width(input, length, 0) == length
+    remember(editor, buffer, merge)
     let start = reserve_selection(editor, buffer, length)
     if start < 0:
         return false
@@ -77,7 +125,7 @@ uses mem:
 
 pub func seed(editor: inout Editor, buffer: inout []u8, value: borrow String) -> void
 uses mem:
-    if value.len > buffer.len:
+    if value.len > capacity(editor, buffer.len):
         return
     unsafe:
         let bytes = value.ptr as *const u8
@@ -92,18 +140,31 @@ uses mem:
     editor.anchor = value.len
     editor.caret = value.len
     editor.offset = 0.0
+    editor.composing = 0
+    editor.history = blank_history()
+    editor.revision += 1u64
 
-pub func move(editor: inout Editor, buffer: borrow []u8, key: Int, extend: Bool) -> void
+pub func move(
+    editor: inout Editor,
+    buffer: borrow []u8,
+    key: Int,
+    extend: Bool,
+    word: Bool = false
+) -> void
 uses mem:
     let text = core.slice_prefix_u8(buffer, editor.length)
     var next = editor.caret
     if key == host.LEFT:
         next = metrics.previous_grapheme(text, editor.caret)
-        if !extend && editor.anchor != editor.caret:
+        if word:
+            next = metrics.word_before(text, editor.caret)
+        else if !extend && editor.anchor != editor.caret:
             next = first(editor)
     else if key == host.RIGHT:
         next = metrics.next_grapheme(text, editor.caret)
-        if !extend && editor.anchor != editor.caret:
+        if word:
+            next = metrics.word_after(text, editor.caret)
+        else if !extend && editor.anchor != editor.caret:
             next = past(editor)
     else if key == host.HOME:
         next = 0
@@ -111,23 +172,48 @@ uses mem:
         next = editor.length
     else:
         return
+    editor.history.typing = false
+    editor.composing = 0
     editor.caret = math.clamp_i32(next, 0, editor.length)
     if !extend:
         editor.anchor = editor.caret
 
-pub func erase(editor: inout Editor, buffer: inout []u8, backward: Bool) -> void
+pub func erase(editor: inout Editor, buffer: inout []u8, backward: Bool, word: Bool = false) -> void
 uses mem:
+    if editor.anchor == editor.caret:
+        if backward && editor.caret == 0 || !backward && editor.caret == editor.length:
+            return
+    remember(editor, buffer, false)
     if editor.anchor == editor.caret:
         var key = host.RIGHT
         if backward:
             key = host.LEFT
-        move(editor, buffer, key, true)
+        move(editor, buffer, key, true, word)
     reserve_selection(editor, buffer, 0)
 
 pub func select_all(editor: inout Editor) -> void
 uses mem:
+    editor.history.typing = false
+    editor.composing = 0
     editor.anchor = 0
     editor.caret = editor.length
+
+pub func select_word(editor: inout Editor, buffer: borrow []u8) -> void
+uses mem:
+    if editor.length == 0:
+        return
+    let text = core.slice_prefix_u8(buffer, editor.length)
+    var at = editor.caret
+    if at == editor.length:
+        at = metrics.previous_grapheme(text, at)
+    let next = metrics.next_grapheme(text, at)
+    let start = metrics.word_before(text, next, false)
+    let end = metrics.word_after(text, at, false)
+    if start >= 0 && end > start:
+        editor.history.typing = false
+        editor.composing = 0
+        editor.anchor = start
+        editor.caret = end
 
 pub func delete_surrounding(
     editor: inout Editor,
@@ -143,19 +229,32 @@ uses mem:
     if lo < editor.length && buffer[lo] & 192u8 == 128u8 ||
        hi < editor.length && buffer[hi] & 192u8 == 128u8:
         return
-    editor.anchor = lo
-    editor.caret = hi
+    if lo == hi:
+        return
+    let text = core.slice_prefix_u8(buffer, editor.length)
+    let start = metrics.snap_grapheme(text, lo, false)
+    let end = metrics.snap_grapheme(text, hi, true)
+    if start < 0 || end <= start:
+        return
+    remember(editor, buffer, false)
+    editor.anchor = start
+    editor.caret = end
     reserve_selection(editor, buffer, 0)
 
-pub func copy(editor: borrow Editor, buffer: borrow []u8, window: inout host.Host) -> Int
+pub func copy(
+    editor: borrow Editor,
+    buffer: borrow []u8,
+    window: inout host.Host,
+    ticket: Int = 0
+) -> Int
 uses io, link, mem, surface:
     let start = first(editor)
     let end = past(editor)
-    if end <= start:
+    if end <= start || start < 0 || end > editor.length || end > buffer.len:
         return host.INVALID
     unsafe:
         let bytes = buffer.ptr as *const u8
-        return host.copy_bytes(window, bytes.offset(start as isize), end - start)
+        return host.copy_bytes(window, bytes.offset(start as isize), end - start, ticket)
 
 pub func ime(
     editor: borrow Editor,
@@ -174,9 +273,9 @@ uses io, link, mem, surface:
             editor.length,
             editor.caret,
             editor.anchor,
-            (box.x * width_ratio) as Int,
+            ((box.x + editor.ime_x) * width_ratio) as Int,
             (box.y * height_ratio) as Int,
-            (box.width * width_ratio) as Int,
+            geom.max(1.0, width_ratio) as Int,
             (box.height * height_ratio) as Int
         )
 
@@ -192,12 +291,16 @@ pub func pointer(
 uses io, link, mem, surface:
     unsafe:
         let count = draw.shape_bytes(canvas.batch, window, buffer.ptr as *const u8, editor.length)
-        editor.caret = draw.text_index(
+        let point = draw.text_index(
             canvas.batch,
             count,
             x - box.x - 10.0 + editor.offset,
             editor.length
         )
+        let text = core.slice_prefix_u8(buffer, editor.length)
+        editor.caret = math.max_i32(0, metrics.snap_grapheme(text, point, false))
+    editor.history.typing = false
+    editor.composing = 0
     if !extend:
         editor.anchor = editor.caret
 
@@ -211,19 +314,32 @@ pub func field(
 ) -> void
 uses io, link, mem, surface:
     ui.target(canvas, id, box)
+    let visible = draw.intersect(canvas.batch.clip, box)
+    if visible.width <= 0.0 || visible.height <= 0.0:
+        return
     let color = canvas.palette
     let focused = id == canvas.focus
-    var border = color.line
+    var border = color.edge
+    var thickness = 1.0
     if focused:
         border = color.accent
+        thickness = 2.0
     draw.fill(canvas.batch, box, border, 8.0)
-    draw.fill(canvas.batch, ui.inset(box, 1.0), color.raise, 7.0)
+    draw.fill(canvas.batch, ui.inset(box, thickness), color.raise, 8.0 - thickness)
     let clip = canvas.batch.clip
     let space = geom.rect(box.x + 10.0, box.y + 2.0, box.width - 20.0, box.height - 4.0)
     canvas.batch.clip = draw.intersect(clip, space)
     unsafe:
-        let count = draw.shape_bytes(canvas.batch, window, buffer.ptr as *const u8, editor.length)
-        let caret = draw.advance(canvas.batch, count, editor.caret)
+        var data = buffer.ptr as *const u8
+        var length = editor.length
+        var cursor = editor.caret
+        let composing = focused && editor.composing > 0 && buffer.len >= SESSION_BYTES
+        if composing:
+            data = data.offset(CAPACITY as isize)
+            length += editor.composing - (past(editor) - first(editor))
+            cursor = first(editor) + editor.composing
+        let count = draw.shape_bytes(canvas.batch, window, data, length)
+        let caret = draw.advance(canvas.batch, count, cursor)
         let width = draw.advance(canvas.batch, count)
         if focused:
             editor.offset = geom.min(editor.offset, geom.max(0.0, width - space.width + 2.0))
@@ -231,18 +347,34 @@ uses io, link, mem, surface:
                 editor.offset = caret
             if caret > editor.offset + space.width - 2.0:
                 editor.offset = caret - space.width + 2.0
+        else:
+            editor.offset = 0.0
         let x = space.x - editor.offset
-        let y = box.y + box.height * 0.5 + 5.0
-        if focused && editor.anchor != editor.caret:
-            let a = draw.advance(canvas.batch, count, first(editor))
-            let b = draw.advance(canvas.batch, count, past(editor))
-            draw.fill(canvas.batch, geom.rect(x + a, y - 15.0, b - a, 20.0), color.soft, 2.0)
+        let cursor_x = draw.text_edge(canvas.batch, x + caret)
+        editor.ime_x = cursor_x - box.x
+        let y = draw.text_baseline(canvas.batch, box.y + box.height * 0.5 + 5.0)
+        let top = draw.text_baseline(canvas.batch, y - 15.0)
+        let height = draw.stroke_width(canvas.batch, 20.0)
+        if composing:
+            let start = draw.advance(canvas.batch, count, first(editor))
+            let left = draw.text_edge(canvas.batch, x + start)
+            let bottom = draw.text_baseline(canvas.batch, y + 3.0)
+            let weight = draw.stroke_width(canvas.batch, 2.0)
+            let line = geom.rect(left, bottom, cursor_x - left, weight)
+            draw.fill(canvas.batch, line, color.accent, 1.0)
+        else if focused && editor.anchor != editor.caret:
+            let first_x = x + draw.advance(canvas.batch, count, first(editor))
+            let past_x = x + draw.advance(canvas.batch, count, past(editor))
+            let a = draw.text_edge(canvas.batch, first_x)
+            let b = draw.text_edge(canvas.batch, past_x)
+            draw.fill(canvas.batch, geom.rect(a, top, b - a, height), color.soft, 2.0)
         draw.paint_run(canvas.batch, count, x, y, color.ink)
         if focused:
-            draw.fill(canvas.batch, geom.rect(x + caret, y - 15.0, 1.0, 20.0), color.accent)
+            let bar = geom.rect(cursor_x, top, draw.stroke_width(canvas.batch), height)
+            draw.fill(canvas.batch, bar, color.accent)
     canvas.batch.clip = clip
 
-// The Markdown source stays editable. Show the parsed display text and its styled spans.
+// For one-off previews callers need not manage a workspace.
 pub func preview(
     editor: borrow Editor,
     buffer: borrow []u8,
@@ -257,7 +389,8 @@ uses alloc, io, link, mem, surface:
     let parsed = rich.render_inline(buffer, editor.length, display, spans, work)
     paint_preview(canvas, window, box, display, spans, parsed)
 
-func paint_preview(
+// Keep render_inline's buffers and Inline together to paint again without parsing.
+pub func paint_preview(
     canvas: inout ui.Canvas,
     window: inout host.Host,
     box: geom.Rect,
@@ -266,9 +399,14 @@ func paint_preview(
     line: rich.Inline
 ) -> void
 uses io, link, mem, surface:
+    if line.bytes <= 0 || line.bytes > display.len:
+        return
+    let visible = draw.intersect(canvas.batch.clip, box)
+    if visible.width <= 0.0 || visible.height <= 0.0:
+        return
     unsafe:
         let clip = canvas.batch.clip
-        canvas.batch.clip = draw.intersect(clip, box)
+        canvas.batch.clip = visible
         let count = draw.shape_bytes(canvas.batch, window, display.ptr as *const u8, line.bytes)
         let y = box.y + 18.0
         for i in 0..<line.spans:

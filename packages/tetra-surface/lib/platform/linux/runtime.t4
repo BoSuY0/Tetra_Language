@@ -117,7 +117,7 @@ pub func key(symbol: Int, scan: Int, modifiers: Int) -> Int:
         return symbol + 32
     if symbol < 128:
         return symbol
-    if modifiers & 2 != 0:
+    if modifiers & 10 != 0:
         // Keep the standard editing shortcuts available in non-Latin layouts.
         if scan == 30:
             return 97
@@ -129,10 +129,16 @@ pub func key(symbol: Int, scan: Int, modifiers: Int) -> Int:
             return 120
         if scan == 16:
             return 113
+        if scan == 44:
+            return 122
+        if scan == 21:
+            return 121
     return match symbol:
     case 0xff08:
         8
     case 0xff09:
+        9
+    case 0xfe20:
         9
     case 0xff0d:
         13
@@ -150,8 +156,14 @@ pub func key(symbol: Int, scan: Int, modifiers: Int) -> Int:
         259
     case 0xff54:
         260
+    case 0xff55:
+        262
+    case 0xff56:
+        263
     case 0xff57:
         261
+    case 0xff67:
+        264
     case _:
         0
 

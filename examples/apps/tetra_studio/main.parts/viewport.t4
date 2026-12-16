@@ -3,6 +3,14 @@ module main
 func padding() -> f64:
     return 24.0
 
+func narrow(width: f64) -> Bool:
+    return width < 544.0
+
+func gutter(width: f64) -> f64:
+    if narrow(width):
+        return 12.0
+    return padding()
+
 func panel_top() -> f64:
     return 209.0
 
@@ -19,16 +27,21 @@ func footer_height() -> f64:
     return 44.0
 
 func work_area(width: Int, height: Int) -> WorkArea:
+    let content = real.clamp_f64(width as f64, 300.0, 1240.0)
     return WorkArea(
         window_width: width as f64,
-        width: geom.max(544.0, width as f64),
+        width: content,
         height: height as f64,
-        x: 0.0,
+        x: geom.min(0.0, (content - width as f64) * 0.5),
         y: 0.0,
         stacked: width < START_WIDTH,
     )
 
 func body_top(area: WorkArea) -> f64:
+    if area.height < 420.0:
+        return 54.0
+    if narrow(area.width):
+        return 116.0
     if area.stacked:
         return tab_bottom() + 41.0
     return tab_bottom()
@@ -45,24 +58,37 @@ func body_clip(area: WorkArea) -> geom.Rect:
 
 func aside_x(area: WorkArea, start_x: f64) -> f64:
     if area.stacked:
-        return padding() - start_x
-    return area.width - START_WIDTH as f64
+        return gutter(area.width) - start_x
+    return area.width - START_WIDTH as f64 - aside_growth(area)
 
-func aside_y(area: WorkArea) -> f64:
+func aside_growth(area: WorkArea) -> f64:
+    return geom.max(0.0, area.width - START_WIDTH as f64) * 0.5
+
+func pane_height(area: WorkArea, tab: Int) -> f64:
+    if narrow(area.width):
+        if tab == 0:
+            return 492.0
+        if tab == 2:
+            return 354.0
+    return panel_height()
+
+func aside_y(area: WorkArea, tab: Int) -> f64:
+    if tab == 1 && area.width >= 620.0:
+        return 0.0
     if area.stacked:
-        return panel_height() + panel_gap()
+        return pane_height(area, tab) + panel_gap()
     return 0.0
 
 func page_limit(s: borrow Studio) -> f64:
-    var end = panel_top() + panel_height()
+    var end = panel_top() + panel_height() + aside_y(s.area, s.tab)
     if s.tab == 1:
         end += s.blocks.list_height as f64 - LIST_HEIGHT as f64
-    else:
-        end += aside_y(s.area)
     return geom.max(0.0, end + body_top(s.area) - tab_bottom() + 14.0 - body_bottom(s.area))
 
 func split_at(blocks: borrow Blocks, x: f64) -> f64:
-    return real.clamp_f64(x, geom.min(301.0, blocks.width * 0.40), blocks.width - 280.0)
+    if blocks.width < 620.0:
+        return blocks.width * 0.45
+    return real.clamp_f64(x, 301.0, blocks.width - 280.0)
 
 func relayout(s: inout Studio, view: host.View) -> Bool
 uses mem:
@@ -71,22 +97,76 @@ uses mem:
        s.blocks.width == s.area.width:
         return false
     var next = work_area(view.width, view.height)
-    next.x = real.clamp_f64(s.area.x, 0.0, next.width - next.window_width)
+    if next.window_width < next.width:
+        next.x = real.clamp_f64(s.area.x, 0.0, next.width - next.window_width)
     next.y = s.area.y
     let x = s.blocks.split + (next.width - s.blocks.width) * 0.45
     s.blocks.width = next.width
     s.blocks.split = split_at(s.blocks, x)
     // The virtual list grows on tall displays. Bound the number of visible glyphs.
-    let extra = geom.max(0.0, next.height - START_HEIGHT as f64) as Int
+    let space = body_bottom(next) - body_top(next) - aside_y(next, 1)
+    let extra = geom.max(0.0, space - 404.0) as Int
     s.blocks.list_height = LIST_HEIGHT + geom.min(864.0, extra as f64) as Int
+    if s.blocks.scroll.offset > scroll_max(s.blocks):
+        s.blocks.scroll = motion.scroll(scroll_max(s.blocks))
+    let prior = s.area
     s.area = next
     s.area.y = real.clamp_f64(next.y, 0.0, page_limit(s))
-    let stage = glass_stage(next)
-    s.optics.front = move_shape(s.optics.front, stage, s.optics.front.x, s.optics.front.y)
-    s.optics.back = move_shape(s.optics.back, stage, s.optics.back.x, s.optics.back.y)
-    let motion = morph_stage(next)
-    s.lab.droplet = move_shape(s.lab.droplet, motion, s.lab.droplet.x, s.lab.droplet.y)
+    fit_lenses(s.optics, prior, next)
+    s.lab.droplet = fit_shape(s.lab.droplet, morph_stage(prior), morph_stage(next))
     return true
 
 func screen_rect(area: WorkArea, box: geom.Rect) -> geom.Rect:
     return r(box.x - area.x, box.y + body_y(area), box.width, box.height)
+
+func page_rail(area: WorkArea) -> geom.Rect:
+    let view = body_clip(area)
+    return r(area.window_width - 9.0, view.y + 4.0, 5.0, geom.max(0.0, view.height - 8.0))
+
+func page_thumb(s: borrow Studio) -> geom.Rect:
+    let track = page_rail(s.area)
+    return ui.scroll_thumb(track, body_clip(s.area).height, page_limit(s), s.area.y)
+
+func page_bar(canvas: inout ui.Canvas, s: borrow Studio) -> void
+uses mem:
+    if page_limit(s) <= 0.0:
+        return
+    let rail = page_rail(s.area)
+    let margin = gutter(s.area.width)
+    ui.target(canvas, PAGE_TRACK, r(s.area.window_width - margin, rail.y, margin, rail.height))
+    draw.fill(canvas.batch, rail, canvas.palette.line, 2.5)
+    var color = canvas.palette.muted
+    if canvas.hover == PAGE_TRACK || canvas.focus == PAGE_TRACK:
+        color = canvas.palette.accent
+    draw.fill(canvas.batch, page_thumb(s), color, 2.5)
+
+func reveal_control(s: inout Studio, canvas: borrow ui.Canvas, id: Int) -> Bool
+uses mem:
+    if id < PRIMARY || id >= MODAL_CLOSE && id <= DISMISS || id >= OPTION && id < LINE:
+        return false
+    let view = body_clip(s.area)
+    var box = ui.bounds(canvas, id)
+    if box.height <= 0.0:
+        return false
+    if is_editor(id) && view.height >= panel_height() + 20.0:
+        box.y = panel_top() + aside_y(s.area, 0) + body_y(s.area)
+        box.height = panel_height()
+    else if is_editor(id) || id == SELECT:
+        box.y -= 26.0
+        box.height += 26.0
+    else if is_slider(id):
+        // A parameter already includes the lower part of its title in the hit area.
+        box.y -= 14.0
+        box.height += 14.0
+    if id == LIST && s.blocks.selected >= 0 && box.height > 0.0:
+        let height = s.blocks.content.height as f64
+        let top = box.y + s.blocks.selected as f64 * height - s.blocks.scroll.offset
+        let row = r(box.x, top, box.width, height)
+        if draw.intersect(box, row).height > 0.0:
+            box = row
+    let delta = ui.reveal(view, box, 10.0)
+    let y = real.clamp_f64(s.area.y + delta, 0.0, page_limit(s))
+    if s.area.y == y:
+        return false
+    s.area.y = y
+    return true
