@@ -139,6 +139,41 @@ def graphify_state(**overrides) -> GraphifyState:
 
 
 class KnowledgeGraphStateTest(unittest.TestCase):
+    def test_compiler_references_keep_case_and_parallel_sites(self) -> None:
+        names = ("TOTAL", "FIELDS", "PENDING", "LANES", "RESOLVED", "TABLE")
+        symbols = [
+            knowledge_graph._tetra_id("tetra", "a.t4::global::" + name)
+            for upper in names for name in (upper, upper.lower())
+        ]
+        self.assertEqual(len(set(symbols)), 12)
+        batch = {
+            "nodes": [{"id": key, "language": "tetra"} for key in symbols],
+            "edges": [
+                {"source": symbols[0], "target": symbols[1], "source_location": location}
+                for location in ("L1", "L2")
+            ],
+        }
+        graph = {"nodes": batch["nodes"][:1], "links": batch["edges"][:1]}
+        knowledge_graph._pack_graph(graph, batch)
+        self.assertEqual([node["id"] for node in graph["nodes"]], symbols)
+        self.assertEqual(graph["links"], batch["edges"])
+
+    def test_compact_references_agree_across_patches(self) -> None:
+        key = "long_module_" * 10
+        graph = {"nodes": [{"id": key}], "links": []}
+        patch = {
+            "nodes": [{"id": "caller"}],
+            "links": [{"source": "caller", "target": key, "weight": 0.5}],
+            "hyperedges": [{"members": [key]}],
+        }
+        knowledge_graph._pack_graph(graph, {})
+        knowledge_graph._pack_graph(patch, {})
+        short = graph["nodes"][0]["id"]
+        self.assertLess(len(short), len(key))
+        self.assertEqual(short, patch["links"][0]["target"])
+        self.assertEqual([short], patch["hyperedges"][0]["members"])
+        self.assertEqual(0.5, patch["links"][0]["weight"])
+
     def test_separates_freshness_renames_and_coverage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
