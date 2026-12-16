@@ -22,7 +22,7 @@ func releaseV10GateFakeRepo(t *testing.T) string {
 		"scripts/ci",
 		"scripts/dev",
 		"scripts/release/v1_0",
-		"scripts/release/v1_0/gate",
+		"scripts/release/gate",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
 			t.Fatal(err)
@@ -37,8 +37,8 @@ func releaseV10GateFakeRepo(t *testing.T) string {
 	}
 	for _, name := range []string{"helpers.sh", "reporting.sh", "checks.sh"} {
 		if err := copyFile(
-			filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "gate", name),
-			filepath.Join(root, "scripts", "release", "v1_0", "gate", name),
+			filepath.Join(repoRoot(t), "scripts", "release", "gate", name),
+			filepath.Join(root, "scripts", "release", "gate", name),
 			0o644,
 		); err != nil {
 			t.Fatal(err)
@@ -172,8 +172,8 @@ printf '{"status":"pass","ui_schema":"tetra.ui.v0.4.0","cases":[]}\n' >"$report"
 		"w\":{\"status\":\"clean\"},\"diff\":{\"added\":[],\"removed\":" +
 		"[],\"changed\":[]}}\\n' >\"$report_dir/api-diff.json\"\n"))
 	for _, script := range []string{
-		"release/v1_0/binary-size.sh",
-		"release/v1_0/reproducible-build.sh",
+		"release/binary-size.sh",
+		"release/reproducible-build.sh",
 	} {
 		writeScript("scripts/"+script, `#!/usr/bin/env bash
 set -euo pipefail
@@ -239,60 +239,11 @@ case "${1:-}" in
     ;;
 esac
 `)
-	writeScript("bin/go", ("#!/usr/bin/env bash\nset -euo pipefail\nif [[ \"${1:-}\" == \"" +
-		"run\" ]]; then\n  shift\n  tool=\"${1:-}\"\n  shift || true\n " +
-		" case \"$tool\" in\n    ./tools/internal/repocmd/gen-manifest)\n      out=" +
-		"\"\"\n      while [[ $# -gt 0 ]]; do\n        case \"$1\" in\n" +
-		"          -o)\n            out=\"$2\"\n            shift 2\n  " +
-		"          ;;\n          *)\n            shift\n            ;;" +
-		"\n        esac\n      done\n      mkdir -p \"$(dirname \"$out" +
-		"\")\"\n      printf '{}\\n' >\"$out\"\n      ;;\n    ./tools/c" +
-		"md/gen-docs)\n      printf '# API Docs\\n'\n      ;;\n    ./to" +
-		"ols/cmd/validate-release-state)\n      format=\"text\"\n      " +
-		"report_dir=\"\"\n      while [[ $# -gt 0 ]]; do\n        case " +
-		"\"$1\" in\n          --format=*)\n            format=\"${1#--f" +
-		"ormat=}\"\n            shift\n            ;;\n          --form" +
-		"at)\n            format=\"$2\"\n            shift 2\n         " +
-		"   ;;\n          --report-dir)\n            report_dir=\"$2\"" +
-		"\n            shift 2\n            ;;\n          *)\n         " +
-		"   shift\n            ;;\n        esac\n      done\n      summ" +
-		"ary=\"$report_dir/summary.json\"\n      if [[ ! -s \"$summary" +
-		"\" ]]; then\n        echo \"validate-release-state: missing cu" +
-		"rrent summary $summary\" >&2\n        exit 1\n      fi\n      " +
-		"status=\"$(sed -n 's/.*\"status\": \"\\([^\"]*\\)\".*/\\1/p' " +
-		"\"$summary\" | head -n 1)\"\n      step_count=\"$(sed -n 's/.*" +
-		"\"step_count\": \\([0-9][0-9]*\\).*/\\1/p' \"$summary\" | head" +
-		" -n 1)\"\n      failed_count=\"$(sed -n 's/.*\"failed_count\":" +
-		" \\([0-9][0-9]*\\).*/\\1/p' \"$summary\" | head -n 1)\"\n     " +
-		" if [[ \"$format\" == \"json\" ]]; then\n        printf '{\"sc" +
-		"hema\":\"tetra.release-state.v1alpha1\",\"status\":\"pass\",\"" +
-		"last_gate_evidence\":{\"status\":\"%s\",\"step_count\":%s,\"fa" +
-		"iled_count\":%s}}\\n' \"$status\" \"$step_count\" \"$failed_co" +
-		"unt\"\n      else\n        printf 'status: pass\\nlast gate ev" +
-		"idence: %s (%s failed of %s steps)\\n' \"$status\" \"$failed_c" +
-		"ount\" \"$step_count\"\n      fi\n      ;;\n    ./tools/cmd/va" +
-		"lidate-artifact-hashes)\n      out=\"\"\n      root=\"\"\n    " +
-		"  while [[ $# -gt 0 ]]; do\n        case \"$1\" in\n          " +
-		"--root)\n            root=\"$2\"\n            shift 2\n       " +
-		"     ;;\n          --out)\n            out=\"$2\"\n           " +
-		" shift 2\n            ;;\n          *)\n            shift\n   " +
-		"         ;;\n        esac\n      done\n      if [[ -n \"$out\"" +
-		" ]]; then\n        if [[ -z \"$root\" ]]; then\n          root" +
-		"=\"$(dirname \"$out\")\"\n        fi\n        mkdir -p \"$(dir" +
-		"name \"$out\")\"\n        {\n          printf '{\"schema\":\"t" +
-		"etra.release-artifact-hashes.v1alpha1\",\"root\":\".\",\"artif" +
-		"acts\":['\n          first=\"true\"\n          while IFS= read" +
-		" -r file; do\n            rel=\"${file#\"$root\"/}\"\n        " +
-		"    if [[ \"$rel\" == \"artifact-hashes.json\" ]]; then\n     " +
-		"         continue\n            fi\n            if [[ \"$first" +
-		"\" == \"true\" ]]; then\n              first=\"false\"\n      " +
-		"      else\n              printf ','\n            fi\n        " +
-		"    size=\"$(wc -c <\"$file\" | tr -d ' ')\"\n            prin" +
-		"tf '{\"path\":\"%s\",\"sha256\":\"sha256:000000000000000000000" +
-		"0000000000000000000000000000000000000000000\",\"size\":%s}' \"" +
-		"$rel\" \"$size\"\n          done < <(find \"$root\" -type f | " +
-		"sort)\n          printf ']}\\n'\n        } >\"$out\"\n      fi" +
-		"\n      ;;\n  esac\nfi\nexit 0\n"))
+	goStub, err := os.ReadFile("testdata/gate-go.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeScript("bin/go", string(goStub))
 
 	return root
 }
@@ -437,7 +388,7 @@ func releaseV10WebSmokeFakeRepo(t *testing.T) string {
 		"bin",
 		"examples/cli/flow",
 		"scripts/release/v1_0",
-		"scripts/release/v1_0/web-smoke",
+		"scripts/release/web-smoke",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
 			t.Fatal(err)
@@ -452,8 +403,8 @@ func releaseV10WebSmokeFakeRepo(t *testing.T) string {
 	}
 	for _, name := range []string{"helpers.sh", "html.sh"} {
 		if err := copyFile(
-			filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "web-smoke", name),
-			filepath.Join(root, "scripts", "release", "v1_0", "web-smoke", name),
+			filepath.Join(repoRoot(t), "scripts", "release", "web-smoke", name),
+			filepath.Join(root, "scripts", "release", "web-smoke", name),
 			0o644,
 		); err != nil {
 			t.Fatal(err)

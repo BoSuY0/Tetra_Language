@@ -434,7 +434,8 @@ func Test_release_v1_0_web_smokeValidateWASMImportsFailureWritesStructuredFailRe
 	root := releaseV10WebSmokeFakeRepo(t)
 	writeReleaseV10FakeBrowser(t, root, "google-chrome")
 	if err := os.WriteFile(filepath.Join(root, "bin", "go"), []byte(`#!/bin/sh
-if [ "${1:-}" = "run" ] && [ "${2:-}" = "./tools/internal/repocmd/validate-wasm-imports" ]; then
+if [ "${1:-}" = "run" ] && [ "${2:-}" = "./tools/cmd/repo" ] &&
+   [ "${3:-}" = "validate-wasm-imports" ]; then
   echo "validate-wasm-imports: disallowed import tetra_web_v0.4.0.fetch" >&2
   exit 1
 fi

@@ -166,7 +166,7 @@ func TestReleaseV030GateValidatesGateSummaryArtifacts(t *testing.T) {
 		t.Fatalf("read v0.3.0 release gate: %v", err)
 	}
 	text := string(raw)
-	wantFunction := ("validate_summary() {\n  go run ./tools/cmd/validate-release-ga" +
+	wantFunction := ("validate_summary() {\n  go run ./tools/cmd/repo validate-release-ga" +
 		"te-summary --summary \"$summary_json\" --report-dir \"$report_" +
 		"dir\"\n}")
 	if !containsNormalizedRepresentation(text, wantFunction) {

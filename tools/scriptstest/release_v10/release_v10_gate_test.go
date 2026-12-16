@@ -59,7 +59,8 @@ func TestReleaseV10GateUsesRealV1Boundary(t *testing.T) {
 		`run_step "build-only smoke windows-x64"`,
 		`run_step "backend summary artifact" check_backend_summary`,
 		`run_step "API diff gate" check_api_diff`,
-		`go run ./tools/cmd/repo validate-performance-report --report "$dst" --stamp-git-head "$current_head"`,
+		`go run ./tools/cmd/repo validate-performance-report --report "$dst" --stamp-git-head \
+    "$current_head"`,
 		`run_step "reproducible build proof" check_repro_build`,
 		`run_step "release state audit" check_release_state`,
 	} {
@@ -687,7 +688,7 @@ func releaseV10MinimalGateRoot(t *testing.T) string {
 	for _, dir := range []string{
 		"scripts/dev",
 		"scripts/release/v1_0",
-		"scripts/release/v1_0/gate",
+		"scripts/release/gate",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
 			t.Fatal(err)
@@ -702,8 +703,8 @@ func releaseV10MinimalGateRoot(t *testing.T) string {
 	}
 	for _, name := range []string{"helpers.sh", "checks.sh", "reporting.sh"} {
 		if err := copyFile(
-			filepath.Join(repoRoot(t), "scripts", "release", "v1_0", "gate", name),
-			filepath.Join(root, "scripts", "release", "v1_0", "gate", name),
+			filepath.Join(repoRoot(t), "scripts", "release", "gate", name),
+			filepath.Join(root, "scripts", "release", "gate", name),
 			0o755,
 		); err != nil {
 			t.Fatal(err)

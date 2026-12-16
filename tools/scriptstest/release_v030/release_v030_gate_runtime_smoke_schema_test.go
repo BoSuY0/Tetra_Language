@@ -198,9 +198,12 @@ func TestReleaseV030GateRejectsMissingRequiredRuntimeSmokeCase(t *testing.T) {
 	}
 	text := string(raw)
 	missingCase := `,` + "\n" + ("    {\"name\":\"wait_composition_smoke\",\"src_path\":\"exampl" +
-		"es/async/wait_composition_smoke.tetra\",\"out_path\":\"/tmp/wa" +
+		"es/actors/async/wait_composition_smoke.tetra\",\"out_path\":\"/tmp/wa" +
 		"it_composition_smoke\",\"expected_exit\":0,\"actual_exit\":0," +
 		"\"ran\":true,\"pass\":true}")
+	if strings.Count(text, missingCase) != 1 {
+		t.Fatal("expected one wait composition case")
+	}
 	text = strings.Replace(text, missingCase, "", 1)
 	text = strings.Replace(text, `"total": 8`, `"total": 7`, 1)
 	text = strings.Replace(text, `"passed": 8`, `"passed": 7`, 1)

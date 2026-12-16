@@ -172,7 +172,6 @@ exit 0
 		root,
 		"scripts",
 		"release",
-		"v1_0",
 		"security-review.sh",
 	), []byte(`#!/usr/bin/env bash
 set -euo pipefail
@@ -315,69 +314,29 @@ func writeReleaseV030RuntimeSmokeReports(t *testing.T, root string) (string, str
 
 func installReleaseV030SummaryEchoingGo(t *testing.T, root string) {
 	t.Helper()
-	goScript := ("#!/usr/bin/env bash\nset -euo pipefail\n\nif [[ \"${1:-}\" != " +
-		"\"run\" || \"${2:-}\" != \"./tools/internal/repocmd/validate-release-state" +
-		"\" ]]; then\n  exit 0\nfi\n\nformat=\"text\"\nreport_dir=\"\"" +
-		"\nshift 2\nwhile [[ $# -gt 0 ]]; do\n  case \"$1\" in\n    --f" +
-		"ormat=*)\n      format=\"${1#--format=}\"\n      shift\n      " +
-		";;\n    --format)\n      format=\"$2\"\n      shift 2\n      ;" +
-		";\n    --report-dir)\n      report_dir=\"$2\"\n      shift 2\n" +
-		"      ;;\n    *)\n      shift\n      ;;\n  esac\ndone\n\nif [[" +
-		" -z \"$report_dir\" ]]; then\n  echo \"missing --report-dir\" " +
-		">&2\n  exit 2\nfi\n\nsummary=\"$report_dir/summary.json\"\nsta" +
-		"tus=\"$(sed -n 's/.*\"status\": \"\\([^\"]*\\)\".*/\\1/p' \"$s" +
-		"ummary\" | head -n 1)\"\nstep_count=\"$(sed -n 's/.*\"step_cou" +
-		"nt\": \\([0-9][0-9]*\\).*/\\1/p' \"$summary\" | head -n 1)\"\n" +
-		"failed_count=\"$(sed -n 's/.*\"failed_count\": \\([0-9][0-9]*" +
-		"\\).*/\\1/p' \"$summary\" | head -n 1)\"\n\nif [[ \"$format\" " +
-		"== \"json\" ]]; then\n  printf '{\"status\":\"pass\",\"last_ga" +
-		"te_evidence\":{\"status\":\"%s\",\"step_count\":%s,\"failed_co" +
-		"unt\":%s}}\\n' \"$status\" \"$step_count\" \"$failed_count\"\n" +
-		"else\n  printf 'status: pass\\n'\n  printf 'last gate evidence" +
-		": %s (%s failed of %s steps, %s)\\n' \"$status\" \"$failed_cou" +
-		"nt\" \"$step_count\" \"$summary\"\nfi\n")
-	if err := os.WriteFile(filepath.Join(root, "bin", "go"), []byte(goScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	installGateGo(t, root, "summary")
 }
 
 func installReleaseV030CanonicalArtifactGo(t *testing.T, root string) {
 	t.Helper()
-	goScript := ("#!/usr/bin/env bash\nset -euo pipefail\n\nif [[ \"${1:-}\" != " +
-		"\"run\" ]]; then\n  exit 0\nfi\n\ntool=\"${2:-}\"\nshift 2\nca" +
-		"se \"$tool\" in\n  \"./tools/internal/repocmd/validate-release-state\")\n  " +
-		"  format=\"text\"\n    report_dir=\"\"\n    while [[ $# -gt 0 " +
-		"]]; do\n      case \"$1\" in\n        --format=*)\n          f" +
-		"ormat=\"${1#--format=}\"\n          shift\n          ;;\n     " +
-		"   --format)\n          format=\"$2\"\n          shift 2\n    " +
-		"      ;;\n        --report-dir)\n          report_dir=\"$2\"\n" +
-		"          shift 2\n          ;;\n        *)\n          shift\n" +
-		"          ;;\n      esac\n    done\n    if [[ \"$format\" == " +
-		"\"json\" ]]; then\n      printf '{\"schema\":\"tetra.release-s" +
-		"tate.v1alpha1\",\"status\":\"pass\",\"report_dir\":\"%s\",\"se" +
-		"curity_review\":{\"status\":\"deferred\"}}\\n' \"$report_dir\"" +
-		"\n    else\n      printf 'status: pass\\nreport_dir: %s\\n' \"" +
-		"$report_dir\"\n      printf 'security review evidence: deferre" +
-		"d (%s/artifacts/security-review.md)\\n' \"$report_dir\"\n    f" +
-		"i\n    ;;\n  \"./tools/internal/repocmd/validate-artifact-hashes\")\n    ro" +
-		"ot=\"\"\n    out=\"\"\n    while [[ $# -gt 0 ]]; do\n      cas" +
-		"e \"$1\" in\n        --root)\n          root=\"$2\"\n         " +
-		" shift 2\n          ;;\n        --out)\n          out=\"$2\"\n" +
-		"          shift 2\n          ;;\n        *)\n          shift\n" +
-		"          ;;\n      esac\n    done\n    if [[ -n \"$out\" ]]; " +
-		"then\n      mkdir -p \"$(dirname \"$out\")\"\n      {\n       " +
-		" printf '{\"schema\":\"tetra.release-artifact-hashes.v1alpha1" +
-		"\",\"root\":\".\",\"artifacts\":['\n        first=1\n        w" +
-		"hile IFS= read -r file; do\n          rel=\"${file#\"$root\"/}" +
-		"\"\n          rel=\"${rel#./}\"\n          if [[ \"$rel\" == " +
-		"\"$(basename \"$out\")\" ]]; then\n            continue\n     " +
-		"     fi\n          if [[ \"$first\" -eq 0 ]]; then\n          " +
-		"  printf ','\n          fi\n          first=0\n          print" +
-		"f '{\"path\":\"%s\",\"sha256\":\"sha256:aaaaaaaaaaaaaaaaaaaaaa" +
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":1}' \"$r" +
-		"el\"\n        done < <(find \"$root\" -type f | sort)\n       " +
-		" printf ']}\\n'\n      } >\"$out\"\n    fi\n    ;;\nesac\n")
-	if err := os.WriteFile(filepath.Join(root, "bin", "go"), []byte(goScript), 0o755); err != nil {
+	installGateGo(t, root, "canonical")
+}
+
+func installGateGo(t *testing.T, root, mode string) {
+	t.Helper()
+	const scriptPath = "tools/scriptstest/release_v030/testdata/gate-go.sh"
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), scriptPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	realGo, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/usr/bin/env bash\nmode=" + shellSingleQuote(mode) +
+		"\nreal_go=" + shellSingleQuote(realGo) +
+		"\ncounter=" + shellSingleQuote(filepath.Join(root, "artifact-hashes-count")) + "\n" + string(raw)
+	if err := os.WriteFile(filepath.Join(root, "bin", "go"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }

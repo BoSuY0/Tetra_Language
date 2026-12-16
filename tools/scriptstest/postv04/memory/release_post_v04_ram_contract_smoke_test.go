@@ -420,7 +420,8 @@ func writeRAMContractGateStubGo(t *testing.T, root string) {
 	t.Helper()
 	stub := `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "${1:-}" == "run" && "${2:-}" == "./tools/internal/repocmd/run-gate" && "$*" == *"--dry-run"* ]]; then
+if [[ "${1:-}" == "run" && "${2:-}" == "./tools/cmd/repo" &&
+      "${3:-}" == run-gate && "$*" == *"--dry-run"* ]]; then
   exit 0
 fi
 echo "unexpected go invocation in RAM stale-dir fake root: $*" >&2
