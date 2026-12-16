@@ -15,7 +15,7 @@ func TestSourceProjectionV3PreservesAllOtherSourceBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, source := range []string{"generated_linux_x64_v1.go", "generated_denials_v1.go"} {
+	for _, source := range []string{"generated_linux_x64.go", "generated_denials.go"} {
 		t.Run(source, func(t *testing.T) {
 			identity := "repo/compiler/runtime/runtimeobjecttrust/" + source
 			raw, err := os.ReadFile(filepath.Join(root, identity[5:]))

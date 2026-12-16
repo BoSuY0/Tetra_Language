@@ -19,14 +19,14 @@ func TestCanonicalSelfHostRuntimeSources(t *testing.T) {
 		path       string
 		wantModule string
 	}{
-		{filepath.Join("selfhostrt", "actors_sysv.tetra"), "runtime/selfhost.actors_sysv"},
-		{filepath.Join("selfhostrt", "actors_i386.tetra"), "runtime/selfhost.actors_i386"},
-		{filepath.Join("selfhostrt", "actors_win64.tetra"), "runtime/selfhost.actors_win64"},
+		{"actors_sysv.tetra", "__rt.actors_sysv"},
+		{"actors_i386.tetra", "__rt.actors_i386"},
+		{"actors_win64.tetra", "__rt.actors_win64"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
-			raw, err := os.ReadFile(tt.path)
+			raw, err := os.ReadFile(filepath.Join(projectRoot(t), "runtime/selfhost", tt.path))
 			if err != nil {
 				t.Fatalf("read runtime source: %v", err)
 			}
@@ -59,13 +59,13 @@ func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tmp := t.TempDir()
 			objPath := filepath.Join(tmp, "runtime.tobj")
-			raw, err := os.ReadFile(filepath.Join("selfhostrt", tt.src))
+			raw, err := os.ReadFile(filepath.Join(projectRoot(t), "runtime/selfhost", tt.src))
 			if err != nil {
 				t.Fatal(err)
 			}
-			writeTestFiles(t, tmp, map[string]string{filepath.Join("runtime/selfhost", tt.src): string(raw)})
+			writeTestFiles(t, tmp, map[string]string{filepath.Join("__rt", tt.src): string(raw)})
 			_, err = BuildFileWithStatsOpt(
-				filepath.Join(tmp, "runtime/selfhost", tt.src),
+				filepath.Join(tmp, "__rt", tt.src),
 				objPath,
 				tt.target,
 				BuildOptions{Emit: EmitLibrary},
@@ -83,12 +83,32 @@ func TestSelfHostRuntimeObjectsExportRequiredSymbols(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("build runtime object: %v", err)
-			}
-			obj, err := ReadObject(objPath)
-			if err != nil {
-				t.Fatalf("read runtime object: %v", err)
+			var obj *Object
+			if tt.target == "linux-x32" {
+				// actor.msg is an internal aggregate, not an x32 C export.
+				const want = "aggregate C ABI is not supported on linux-x32"
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("x32 library export error = %v, want %q", err, want)
+				}
+				native, err := normalizeNativeBuildTargetForLink(
+					nativeBuildTarget{triple: tt.target}, BuildOptions{},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				embedded, buildErr := buildEmbeddedSelfHostActorsRuntimeObject(native)
+				if buildErr != nil {
+					t.Fatal(buildErr)
+				}
+				obj = embedded
+			} else {
+				if err != nil {
+					t.Fatalf("build runtime object: %v", err)
+				}
+				obj, err = ReadObject(objPath)
+				if err != nil {
+					t.Fatalf("read runtime object: %v", err)
+				}
 			}
 			required := append(requiredActorRuntimeSymbols(), requiredTimeRuntimeSymbols()...)
 			required = append(required, requiredActorStateRuntimeSymbols()...)

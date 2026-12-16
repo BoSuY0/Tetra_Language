@@ -23,7 +23,7 @@ func projectionRepositoryFixtureV3(t *testing.T) (string, []sourceInputV2) {
 	}
 	root := t.TempDir()
 	var records []sourceInputV2
-	for _, name := range []string{"generated_linux_x64_v1.go", "generated_denials_v1.go"} {
+	for _, name := range []string{"generated_linux_x64.go", "generated_denials.go"} {
 		identity := "repo/compiler/runtime/runtimeobjecttrust/" + name
 		raw, err := os.ReadFile(filepath.Join(repository, identity[5:]))
 		if err != nil {
