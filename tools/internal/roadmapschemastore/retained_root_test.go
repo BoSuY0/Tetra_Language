@@ -3,11 +3,13 @@ package roadmapschemastore
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 const (
@@ -15,15 +17,6 @@ const (
 	historicalManifestTestPath = "docs/contracts/release/archive/" +
 		"v1-roadmap-historical-schema-store.v5.json"
 )
-
-func packageRepoRoot(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
 
 func manifestAt(t *testing.T, root, relative string) []byte {
 	t.Helper()
@@ -84,14 +77,25 @@ func descriptorCount(t *testing.T) int {
 }
 
 func TestConstructorsRetainRootBeforeCallerCloseAndFDReuse(t *testing.T) {
-	rootPath := packageRepoRoot(t)
+	rootPath, historicalRaw := releasefixture.RoadmapStore(t)
 	currentRaw := manifestAt(t, rootPath, currentManifestTestPath)
-	historicalRaw := manifestAt(t, rootPath, historicalManifestTestPath)
+	var binding struct {
+		StoreID               string `json:"store_id"`
+		ControllerSourceSetID string `json:"controller_source_set_id"`
+		EntrypointSHA256      string `json:"entrypoint_authority_sha256"`
+	}
+	if err := json.Unmarshal(historicalRaw, &binding); err != nil {
+		t.Fatal(err)
+	}
+	authority := historicalAuthorityFor(historicalRaw)
+	authority.StoreID = binding.StoreID
+	authority.ControllerSourceSetID = binding.ControllerSourceSetID
+	authority.EntrypointSHA256 = binding.EntrypointSHA256
 
 	for _, test := range []struct {
-		name                  string
-		portableCheckoutError string
-		run                   func(*os.File, func(*os.File)) constructorResult
+		name string
+
+		run func(*os.File, func(*os.File)) constructorResult
 	}{
 		{
 			name: "CurrentV2",
@@ -103,11 +107,11 @@ func TestConstructorsRetainRootBeforeCallerCloseAndFDReuse(t *testing.T) {
 			},
 		},
 		{
-			name:                  "HistoricalV1",
-			portableCheckoutError: "mode mismatch for " + casPrefix,
+			name: "HistoricalV1",
+
 			run: func(root *os.File, afterRetain func(*os.File)) constructorResult {
 				store, err := newHistoricalV1(
-					root, historicalRaw, historicalAuthorityFor(historicalRaw),
+					root, historicalRaw, authority,
 					afterRetain,
 				)
 				return constructorResult{historical: store, err: err}
@@ -153,8 +157,7 @@ func TestConstructorsRetainRootBeforeCallerCloseAndFDReuse(t *testing.T) {
 			if !<-retainedIdentity {
 				t.Fatal("constructor did not retain the original root descriptor")
 			}
-			if constructed.err != nil && (test.portableCheckoutError == "" ||
-				!strings.Contains(constructed.err.Error(), test.portableCheckoutError)) {
+			if constructed.err != nil {
 				t.Fatalf("constructor followed reused caller descriptor: %v", constructed.err)
 			}
 			if constructed.current != nil {
@@ -172,7 +175,7 @@ func TestConstructorsRetainRootBeforeCallerCloseAndFDReuse(t *testing.T) {
 }
 
 func TestConstructorsCloseRetainedRootOnAuthorityFailureAfterFDReuse(t *testing.T) {
-	rootPath := packageRepoRoot(t)
+	rootPath := releasefixture.Root(t, "roadmap")
 	currentRaw := manifestAt(t, rootPath, currentManifestTestPath)
 	historicalRaw := manifestAt(t, rootPath, historicalManifestTestPath)
 

@@ -14,13 +14,22 @@ import (
 	"syscall"
 	"testing"
 	"unsafe"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func stagedValidatorPath(t *testing.T) string {
 	t.Helper()
-	return filepath.Join(
-		repoRoot(t), "scripts", "release", "v1_0", "validate-v1-roadmap.py",
-	)
+	root := releasefixture.Root(t, "roadmap")
+	dir := filepath.Join(root, "scripts/release/v1_0")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "validate-v1-roadmap.py")
+	if err := copyFile("testdata/roadmap/validate-v1-roadmap.py", path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func runValidatorPython(t *testing.T, program string, args ...string) []byte {
@@ -944,7 +953,7 @@ print(json.dumps({"substitution_rejected":rejected}))
 
 func TestRoadmapStagedValidatorAuthoringProfileIsNonPromotional(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(
-		repoRoot(t), "docs", "contracts", "release",
+		releasefixture.Root(t, "roadmap"), "docs", "contracts", "release",
 		"v1-roadmap-execution-receipts.v1.schema.json",
 	))
 	if err != nil {

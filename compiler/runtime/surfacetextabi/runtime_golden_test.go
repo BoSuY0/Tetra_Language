@@ -8,7 +8,7 @@ import (
 )
 
 // TestCheckedInRuntimeABIMatchesGeneratedSource keeps the checked-in
-// runtimeabi/surface_text_v1.go equal to the generator output. Set
+// runtimeabi/surface_text.go equal to the generator output. Set
 // TETRA_UPDATE_SURFACE_TEXT_RUNTIME_V1=1 to rewrite the checked-in file.
 func TestCheckedInRuntimeABIMatchesGeneratedSource(t *testing.T) {
 	textDocument, webDocument, successorDocument, privacyDocument := repositoryAuthorities(t)
@@ -18,7 +18,7 @@ func TestCheckedInRuntimeABIMatchesGeneratedSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join("..", "runtimeabi", "surface_text_v1.go")
+	path := filepath.Join("..", "runtimeabi", "surface_text.go")
 	if os.Getenv("TETRA_UPDATE_SURFACE_TEXT_RUNTIME_V1") == "1" {
 		if err := os.WriteFile(path, contracts.RuntimeGo, 0o644); err != nil {
 			t.Fatal(err)
@@ -29,7 +29,7 @@ func TestCheckedInRuntimeABIMatchesGeneratedSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(checkedIn, contracts.RuntimeGo) {
-		t.Fatal("runtimeabi/surface_text_v1.go differs from the generator output")
+		t.Fatal("runtimeabi/surface_text.go differs from the generator output")
 	}
 	for index, line := range bytes.Split(contracts.RuntimeGo, []byte("\n")) {
 		if len([]rune(string(line))) > 100 {

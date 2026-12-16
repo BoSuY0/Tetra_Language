@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"tetra_language/tools/internal/roadmapschemastore"
+
+	"tetra_language/tools/internal/releasefixture"
 )
 
 const currentSchemaStorePath = "docs/contracts/release/v1-roadmap-current-schema-store.v1.json"
@@ -71,7 +73,7 @@ func roadmapManifest(t *testing.T, rootPath, relative string) []byte {
 
 func materializeCurrentRoadmapStoreFixture(t *testing.T) string {
 	t.Helper()
-	sourceRoot := repoRoot(t)
+	sourceRoot := releasefixture.Root(t, "roadmap")
 	destinationRoot := t.TempDir()
 	paths := []string{
 		"docs/contracts/release/v1-roadmap-execution-kernel.v2.schema.json",
@@ -94,6 +96,9 @@ func materializeCurrentRoadmapStoreFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(destination, payload, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(destination, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -196,7 +201,7 @@ func swapFirstTwoArrayObjects(t *testing.T, raw []byte, key string) []byte {
 }
 
 func TestRoadmapCurrentV2ReconstructsCanonicalStoreAndClosure(t *testing.T) {
-	rootPath := repoRoot(t)
+	rootPath := releasefixture.Root(t, "roadmap")
 	root := openRoadmapRoot(t, rootPath)
 	raw := roadmapManifest(t, rootPath, currentSchemaStorePath)
 	store, err := roadmapschemastore.NewCurrentV2(root, raw, currentTestAuthority(raw))
@@ -339,7 +344,7 @@ func TestRoadmapCurrentV2HasNoHistoricalModeSurface(t *testing.T) {
 }
 
 func TestRoadmapCurrentV2RejectsMixedGenerationDigestPathCountAndOrder(t *testing.T) {
-	rootPath := repoRoot(t)
+	rootPath := releasefixture.Root(t, "roadmap")
 	raw := roadmapManifest(t, rootPath, currentSchemaStorePath)
 	digest := string(raw[bytes.Index(raw, []byte(`"sha256": "`))+11:])
 	digest = digest[:64]
@@ -381,7 +386,7 @@ func TestRoadmapCurrentV2RejectsMixedGenerationDigestPathCountAndOrder(t *testin
 }
 
 func TestRoadmapCurrentV2RejectsMalformedJSON(t *testing.T) {
-	root := openRoadmapRoot(t, repoRoot(t))
+	root := openRoadmapRoot(t, releasefixture.Root(t, "roadmap"))
 	for name, raw := range map[string][]byte{
 		"duplicate": []byte(`{"schema":1,"schema":2}`),
 		"bom":       append([]byte{0xef, 0xbb, 0xbf}, []byte(`{}`)...),

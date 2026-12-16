@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"tetra_language/internal/contractpath"
 )
 
 func repositoryAuthorities(t *testing.T) ([]byte, []byte, []byte, []byte) {
@@ -48,7 +50,9 @@ func repositoryAuthorities(t *testing.T) ([]byte, []byte, []byte, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return textDocument, webDocument, successorDocument, privacySuccessorDocument
+	return contractpath.Legacy("surface_text_editing_v1.md", textDocument),
+		contractpath.Legacy("surface_web_semantic_mirror_v1.md", webDocument),
+		successorDocument, privacySuccessorDocument
 }
 
 func TestGenerateContractsReproducesFrozenAuthority(t *testing.T) {
