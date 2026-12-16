@@ -5,8 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"os"
 	"testing"
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestCSE3001CaptureContractV13BindsReceiptReadbackCallsites(t *testing.T) {
@@ -86,8 +86,8 @@ func captureContractV13RuntimeFixture(
 	currentExecutable []byte,
 ) []byte {
 	t.Helper()
-	schemaRaw, err := os.ReadFile(
-		"../../../docs/contracts/release/control-seal-capture-contract.v13.schema.json",
+	schemaRaw, err := releasefixture.Read(
+		"control-seal-capture-contract.v13.schema.json",
 	)
 	if err != nil {
 		t.Fatal(err)

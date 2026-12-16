@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestResolveManifestRoleBytesUsesExactProvidedELF(t *testing.T) {
@@ -13,8 +14,7 @@ func TestResolveManifestRoleBytesUsesExactProvidedELF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schemaRaw := readSeccompRuntimeFixture(t,
-		"..", "..", "..", "docs", "contracts", "release",
+	schemaRaw := releasefixture.MustRead(t,
 		"seccomp-policy-template.v3.schema.json",
 	)
 	bundle, err := Compile(templateRaw, CompileOptions{SchemaSHA256: sha256.Sum256(schemaRaw)})
@@ -25,8 +25,7 @@ func TestResolveManifestRoleBytesUsesExactProvidedELF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifestRaw := readSeccompRuntimeFixture(t,
-		"..", "..", "..", "docs", "contracts", "release",
+	manifestRaw := releasefixture.MustRead(t,
 		"control-seal-seccomp-callsite-manifest.v1.json",
 	)
 	manifest, _, err := ParseCallsiteManifest(manifestRaw)
@@ -65,8 +64,7 @@ func TestResolveManifestRoleBytesRejectsELFAndCallsiteSubstitution(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	schemaRaw := readSeccompRuntimeFixture(t,
-		"..", "..", "..", "docs", "contracts", "release",
+	schemaRaw := releasefixture.MustRead(t,
 		"seccomp-policy-template.v3.schema.json",
 	)
 	bundle, err := Compile(templateRaw, CompileOptions{SchemaSHA256: sha256.Sum256(schemaRaw)})
@@ -77,8 +75,7 @@ func TestResolveManifestRoleBytesRejectsELFAndCallsiteSubstitution(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifestRaw := readSeccompRuntimeFixture(t,
-		"..", "..", "..", "docs", "contracts", "release",
+	manifestRaw := releasefixture.MustRead(t,
 		"control-seal-seccomp-callsite-manifest.v1.json",
 	)
 	manifest, _, err := ParseCallsiteManifest(manifestRaw)

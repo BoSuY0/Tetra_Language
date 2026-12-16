@@ -6,9 +6,9 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"os"
 	"strconv"
 	"testing"
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestCSE3001CaptureContractV7BindsRawOutputEnvelopeProjection(t *testing.T) {
@@ -242,8 +242,8 @@ func captureContractV7RuntimeFixture(
 	inputs RuntimeInputBytesV6,
 ) []byte {
 	t.Helper()
-	schemaRaw, err := os.ReadFile(
-		"../../../docs/contracts/release/control-seal-capture-contract.v7.schema.json",
+	schemaRaw, err := releasefixture.Read(
+		"control-seal-capture-contract.v7.schema.json",
 	)
 	if err != nil {
 		t.Fatal(err)

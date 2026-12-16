@@ -4,9 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
+	"tetra_language/tools/internal/releasefixture"
 )
 
 func TestCSE3009LaunchReceiptV10ReplaysC14ReservationAndReadback(t *testing.T) {
@@ -200,8 +200,8 @@ func launchReceiptV10ReservationFixture(
 
 func launchReceiptV10ProfileFixture(t *testing.T) any {
 	t.Helper()
-	raw, err := os.ReadFile(
-		"../../../docs/contracts/release/control-seal-evidence-launch-receipt.v10.schema.json",
+	raw, err := releasefixture.Read(
+		"control-seal-evidence-launch-receipt.v10.schema.json",
 	)
 	if err != nil {
 		t.Fatal(err)
