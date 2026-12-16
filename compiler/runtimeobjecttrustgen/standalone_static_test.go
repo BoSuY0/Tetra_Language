@@ -429,7 +429,7 @@ func TestStandaloneStaticV2SourceViewRejectsMutationAndSuppressesPriorInit(t *te
 		command.Dir = fixture
 		command.Env = []string{
 			"PATH=/usr/bin:/bin", "GOENV=off", "GOWORK=off", "GO111MODULE=on",
-			"GOTOOLCHAIN=local", "GOEXPERIMENT=nodwarf5", "GOFLAGS=-p=1",
+			"GOTOOLCHAIN=local", "GOEXPERIMENT=nodwarf5", "GOFLAGS=-p=1 -buildvcs=false",
 			"GOPROXY=off", "GOSUMDB=off", "CGO_ENABLED=0",
 			"GOCACHE=" + filepath.Join(directory, "fixture-gocache"),
 			"GOTMPDIR=" + filepath.Join(directory, "fixture-gotmp"),

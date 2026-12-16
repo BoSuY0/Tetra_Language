@@ -1025,7 +1025,14 @@ func standaloneStaticPackageRecordsV2(
 				} else {
 					id = "module/" + module.Path + "@" + module.Version + "/" + relative
 				}
-				record, err := standaloneStaticReadAbsoluteV2(absolute, id, set.kind)
+				kind := set.kind
+				// Go lists embedded headers in both HFiles and EmbedFiles. Read
+				// both and require identical bytes under the embed identity.
+				if kind == 2 && slices.Contains(pkg.HFiles, name) &&
+					slices.Contains(pkg.EmbedFiles, name) {
+					kind = 3
+				}
+				record, err := standaloneStaticReadAbsoluteV2(absolute, id, kind)
 				if err != nil {
 					return nil, err
 				}
