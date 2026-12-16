@@ -283,7 +283,7 @@ if [[ "$mode" == "stabilization" ]]; then
   lowering_ir_pattern='Lower|IR|Verify|Unsupported|Loop|Task|Actor|UI'
   lowering_ir_pattern+='|Unsafe|Runtime|Island|Budget'
   run_step "lowering ir focused gate" \
-    require_go_results require-scope "$lowering_ir_pattern" ./compiler/ir/lower ./compiler
+    require_go_results require-scope "$lowering_ir_pattern" ./compiler/ir/lower ./compiler/...
 
   run_step "wasm ui focused gate" \
     require_go_results require-scope \

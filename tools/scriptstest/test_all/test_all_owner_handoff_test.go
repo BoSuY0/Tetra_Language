@@ -27,10 +27,11 @@ func TestTestAllOwnerHandoffAfterFinalWriter(t *testing.T) {
 		}
 		return bin
 	}
-	producer, converter := build("validate-test-all-summary"), build("json-to-toon")
+	producer, converter := build("repo"), build("json-to-toon")
 	helper := filepath.Join(control, "runner-capture")
 	captureFixtureWrite(t, helper, shellScript(
 		"#!/usr/bin/env bash", "set -euo pipefail",
+		`[[ "$1" == validate-test-all-summary ]] || exit 2; shift`,
 		`if [[ "$1 $2" == "capture-test-all seal-originals" ]]; then`,
 		"  [[ \"$3\" == \"--closed-report\" && \"$(cat "+
 			"\"$TETRA_FIXTURE_WRITER_ORDER\")\" == \"converter returned\" ]]",
@@ -39,7 +40,7 @@ func TestTestAllOwnerHandoffAfterFinalWriter(t *testing.T) {
 		`  test -s "$4/shadow-capture/nested-observation.json"`,
 		`  printf '%s\n' 'owner called' >>"$TETRA_FIXTURE_WRITER_ORDER"`,
 		`fi`,
-		`exec "$TETRA_FIXTURE_HANDOFF_PRODUCER" "$@"`,
+		`exec "$TETRA_FIXTURE_HANDOFF_PRODUCER" validate-test-all-summary "$@"`,
 	), 0o755)
 	for _, scenario := range []string{"sealed", "seal-refused", "opt-out"} {
 		t.Run(scenario, func(t *testing.T) {
