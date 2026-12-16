@@ -1668,7 +1668,20 @@ func TestBuildOptionsExposeNoBackendSemanticMode(t *testing.T) {
 	t.Parallel()
 	buildOptionsType := reflect.TypeOf(BuildOptions{})
 	for i := 0; i < buildOptionsType.NumField(); i++ {
-		fieldName := strings.ToLower(buildOptionsType.Field(i).Name)
+		field := buildOptionsType.Field(i)
+		// Profile files carry counts. Neither path selects a backend semantic mode.
+		if field.Name == "PGOGenerate" || field.Name == "PGOUse" {
+			if field.Type != reflect.TypeOf("") {
+				t.Fatalf("%s must be a profile file path", field.Name)
+			}
+			var opt BuildOptions
+			reflect.ValueOf(&opt).Elem().Field(i).SetString("counts.pgo")
+			if !reflect.DeepEqual(nativeCodegenOptions(opt), nativeCodegenOptions(BuildOptions{})) {
+				t.Fatalf("%s changed native codegen options", field.Name)
+			}
+			continue
+		}
+		fieldName := strings.ToLower(field.Name)
 		for _, forbidden := range []string{
 			"backend",
 			"machine",
