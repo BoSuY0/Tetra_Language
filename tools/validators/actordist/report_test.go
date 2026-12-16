@@ -13,6 +13,15 @@ func TestValidateReportAcceptsExecutableLinuxX64Evidence(t *testing.T) {
 	}
 }
 
+func TestValidateReportRejectsPlaintextBroker(t *testing.T) {
+	raw := validDistributedActorRuntimeReportFrom(t, func(report *Report) {
+		report.Broker.Transport = "loopback-tcp"
+	})
+	if err := ValidateReport(raw); err == nil || !strings.Contains(err.Error(), "broker transport") {
+		t.Fatalf("expected plaintext broker rejection, got %v", err)
+	}
+}
+
 func TestValidateReportRejectsThinPaperEvidence(t *testing.T) {
 	raw := []byte(
 		("{\"schema\":\"tetra.actors.distributed-runtime.v1\",\"status\"" +
@@ -240,11 +249,11 @@ func validDistributedActorRuntimeReportFrom(t *testing.T, mutate func(*Report)) 
 		Target:         "linux-x64",
 		Host:           "linux-x64",
 		Runtime:        "actornet",
-		Transport:      "loopback-tcp",
+		Transport:      "mtls-tls13",
 		GitHead:        "e2c19b8ee276158f8eb2c54cf61e11bd84952893",
 		ArtifactHashes: "artifact-hashes.json",
 		Claims: []string{
-			"linux-x64 loopback tcp distributed actor runtime evidence",
+			"linux-x64 loopback mTLS distributed actor runtime evidence",
 		},
 		NonClaims: []string{
 			"no cluster membership",
@@ -253,7 +262,7 @@ func validDistributedActorRuntimeReportFrom(t *testing.T, mutate func(*Report)) 
 		},
 		Broker: BrokerReport{
 			Runtime:              "actornet",
-			Transport:            "loopback-tcp",
+			Transport:            "mtls-tls13",
 			ListenAddr:           "127.0.0.1:47777",
 			AcceptedConnections:  8,
 			RoutedFrames:         5,
