@@ -653,11 +653,11 @@ func buildP24RuntimeHardeningOverflowWitness() (RuntimeHardeningV1Witness, error
 		return RuntimeHardeningV1Witness{}, err
 	}
 	checkedNeg := p24RuntimeHardeningFileContains(
-		"compiler/opt/passes/opt_core.go",
+		"compiler/opt/passes/scalar.go",
 		"checkedNegI32",
 	)
 	foldConst := p24RuntimeHardeningFileContains(
-		"compiler/opt/passes/opt_core.go",
+		"compiler/opt/passes/scalar.go",
 		"foldConstBinaryI32",
 	)
 	constOverflow := p24RuntimeHardeningFileContains(
@@ -668,8 +668,7 @@ func buildP24RuntimeHardeningOverflowWitness() (RuntimeHardeningV1Witness, error
 		ID:   p24RuntimeHardeningOverflowWitnessID,
 		Kind: "integer_overflow_semantics",
 		Paths: []string{
-			"compiler/opt/passes/opt_core.go",
-			"compiler/opt/passes/opt_core.go",
+			"compiler/opt/passes/scalar.go",
 			"compiler/sema/semantics/global_constants.go",
 			"compiler/ir/allocplan/plan.go",
 			"compiler/runtime/runtimeabi/allocation_contract.go",

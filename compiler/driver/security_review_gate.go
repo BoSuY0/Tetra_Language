@@ -370,7 +370,7 @@ func BuildP24SecurityReviewGateV1Report() (SecurityReviewGateV1Report, error) {
 					("go test ./tools/internal/repocmd/validate-eco-lock " +
 						"./tools/internal/repocmd/validate-eco-publish " +
 						"./tools/internal/repocmd/validate-eco-vault " +
-						"./tools/cmd/validate-eco-mirror " +
+						"./tools/cmd/repo validate-eco-mirror " +
 						"./tools/internal/repocmd/validate-eco-unpack -count=1"),
 					"go test ./compiler -run 'P24SecurityReviewGate' -count=1",
 				},
@@ -663,7 +663,7 @@ func buildP24EcoWitness() SecurityReviewGateV1Witness {
 		"tools/internal/repocmd/validate-eco-lock/main.go",
 		"tools/internal/repocmd/validate-eco-publish/main.go",
 		"tools/internal/repocmd/validate-eco-vault/main.go",
-		"tools/cmd/validate-eco-mirror/main.go",
+		"tools/internal/repocmd/validate-eco-mirror/main.go",
 		"tools/internal/repocmd/validate-eco-unpack/main.go",
 	}
 	return SecurityReviewGateV1Witness{
@@ -971,7 +971,7 @@ func p24RepoPath(rel string) string {
 	if !ok {
 		return filepath.FromSlash(rel)
 	}
-	return filepath.Join(filepath.Dir(filepath.Dir(file)), filepath.FromSlash(rel))
+	return filepath.Join(filepath.Dir(file), "..", "..", filepath.FromSlash(rel))
 }
 
 func p24SecurityReviewHasString(values []string, want string) bool {
