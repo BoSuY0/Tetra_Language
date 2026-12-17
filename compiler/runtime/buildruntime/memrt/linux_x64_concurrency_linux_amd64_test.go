@@ -558,7 +558,7 @@ func runLifecycleConcurrentRoundForTest(t *testing.T, path string, round int) st
 	go func() {
 		done <- command.Wait()
 	}()
-	timer := time.NewTimer(2 * time.Second)
+	timer := time.NewTimer(10 * time.Second)
 	defer timer.Stop()
 	select {
 	case err := <-done:

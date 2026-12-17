@@ -1718,39 +1718,13 @@ function present(unbalanced=false,rounded=false,invalidRounded=false,border=fals
 		t.Fatal(err)
 	}
 	defer func() { _ = browser.Process.Kill(); _, _ = browser.Process.Wait() }()
-	type target struct {
-		Type                 string `json:"type"`
-		URL                  string `json:"url"`
-		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
-	}
-	endpoint := ""
-	client := &http.Client{Timeout: 250 * time.Millisecond}
-	deadline := time.Now().Add(5 * time.Second)
-	for endpoint == "" && time.Now().Before(deadline) {
-		response, requestErr := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", debugPort))
-		if requestErr == nil {
-			var targets []target
-			decodeErr := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&targets)
-			_ = response.Body.Close()
-			if decodeErr == nil {
-				for _, candidate := range targets {
-					if candidate.Type == "page" && candidate.URL == "about:blank" {
-						endpoint = candidate.WebSocketDebuggerURL
-						break
-					}
-				}
-			}
-		}
-		if endpoint == "" {
-			time.Sleep(25 * time.Millisecond)
-		}
-	}
+	endpoint := ChromiumEndpoint(debugPort)
 	if endpoint == "" {
 		output, _ := os.ReadFile(browserLog.Name())
 		t.Fatalf("real Chromium CDP endpoint did not become ready:\n%s", output)
 	}
 	helper := filepath.Join(repoRoot, "scripts", "tools", "chromium_wait_result.mjs")
-	output, err := exec.Command(node, helper, endpoint, "15000", "", pageURL).CombinedOutput()
+	output, err := exec.Command(node, helper, endpoint, "60000", "", pageURL).CombinedOutput()
 	if err != nil || strings.TrimSpace(string(output)) != "exit:0" {
 		t.Fatalf("real WebGPU canonical DisplayList promotion failed: err=%v output=%q", err, output)
 	}
@@ -1770,4 +1744,36 @@ func ChromiumProfile(t *testing.T) string {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(profile) })
 	return profile
+}
+
+// ChromiumEndpoint waits for the initial tab, including software GPU startup.
+func ChromiumEndpoint(debugPort int) string {
+	type target struct {
+		Type                 string `json:"type"`
+		URL                  string `json:"url"`
+		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+	}
+	endpoint := ""
+	client := &http.Client{Timeout: 250 * time.Millisecond}
+	deadline := time.Now().Add(20 * time.Second)
+	for endpoint == "" && time.Now().Before(deadline) {
+		response, requestErr := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", debugPort))
+		if requestErr == nil {
+			var targets []target
+			decodeErr := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&targets)
+			_ = response.Body.Close()
+			if decodeErr == nil {
+				for _, candidate := range targets {
+					if candidate.Type == "page" && candidate.URL == "about:blank" {
+						endpoint = candidate.WebSocketDebuggerURL
+						break
+					}
+				}
+			}
+		}
+		if endpoint == "" {
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	return endpoint
 }

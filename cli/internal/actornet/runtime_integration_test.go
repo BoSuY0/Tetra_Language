@@ -236,26 +236,32 @@ func startSecureNativeNode(
 	child := exec.CommandContext(ctx, output)
 	var diagnostics bytes.Buffer
 	child.Stderr = &diagnostics
-	stdout, err := child.StdoutPipe()
+	// RunNode waits for the child concurrently. Own the pipe so Wait cannot
+	// close the reader before we receive the readiness line.
+	stdout, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = stdout.Close() })
+	child.Stdout = writer
 	finished := make(chan error, 1)
-	go func() { finished <- RunNode(ctx, node, broker.Addr(), child) }()
-	// RunNode can fail before Start, in which case it has no child to close stdout.
+	go func() {
+		defer writer.Close()
+		finished <- RunNode(ctx, node, broker.Addr(), child)
+	}()
 	ready := make(chan string, 1)
 	go func() {
 		line, _ := bufio.NewReader(stdout).ReadString('\n')
 		ready <- line
 	}()
-	t.Cleanup(func() { _ = stdout.Close() })
 	select {
 	case line := <-ready:
+		if line == "" {
+			t.Fatalf("node exited before readiness: %v (%q)", <-finished, &diagnostics)
+		}
 		if line != "ready\n" {
 			t.Fatalf("node readiness = %q", line)
 		}
-	case err := <-finished:
-		t.Fatalf("node exited before readiness: %v (%q)", err, &diagnostics)
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
@@ -526,6 +532,16 @@ uses actors, runtime:
 		done <- nil
 	}()
 
+	// If a frame fails to arrive, report an early child failure as well.
+	defer func() {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("runtime smoke failed before exchange completed: %v", err)
+			}
+		default:
+		}
+	}()
 	spawn := readTestFrame(t, peer)
 	if spawn.Type != actorwire.FrameSpawnReq || spawn.SourceNodeID != 1 ||
 		spawn.DestNodeID != 2 {

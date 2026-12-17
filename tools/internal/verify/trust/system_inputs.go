@@ -19,6 +19,25 @@ import (
 	"tetra_language/tools/internal/verify/filehash"
 )
 
+func digestSystemLink(ctx context.Context, mode, target, resolved string,
+	hashes *filehash.Cache) (string, []byte, bool, error) {
+	info, err := os.Lstat(resolved)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", nil, false, errCacheUnavailable
+	}
+	fileMode, data, regular, err := digestPath(ctx, filepath.Dir(resolved),
+		filepath.Base(resolved), "system-file", hashes)
+	if err != nil || !regular {
+		return "", nil, false, errCacheUnavailable
+	}
+	h := sha256.New()
+	for _, part := range []string{target, resolved, fileMode} {
+		writePart(h, []byte(part))
+	}
+	writePart(h, data)
+	return mode, h.Sum(nil), true, nil
+}
+
 // systemInputs binds the dynamic loader and libraries used by the known tools.
 // An unresolvable executable or loader override disables trust reuse.
 func systemInputs(ctx context.Context, slot string, env, tools []string,

@@ -171,6 +171,11 @@ func resolveObservedPath(root, path string, excluded []string) (string, string, 
 			continue
 		}
 		current = filepath.Join(current, part)
+		// /dev itself is excluded, but it is also the parent of ordinary
+		// shared-memory files. Check the next component before pruning it.
+		if current == "/dev" && len(queue) > 0 && queue[0] == "shm" {
+			continue
+		}
 		if ExcludedPath(root, current, excluded) {
 			return "", links.String(), "excluded", nil
 		}

@@ -52,17 +52,33 @@ func TestTerminalControlSealCallsiteELFIsExactlyReproducible(t *testing.T) {
 		root, "tools", "scriptstest", "release_v10", "testdata",
 		"control_seal_v3_runtime",
 	)
-	assertControlSealExactFile(
+	assembly := assertControlSealExactFile(
 		t,
 		generatedAssembly,
 		filepath.Join(fixtureRoot, "control-seal-callsites.S"),
 		controlSealAssemblySHA256,
 	)
+	// GNU as versions order alignment NOPs differently. Split the padding
+	// explicitly: _start is 11 bytes; subsequent functions are 19 bytes.
+	// Keep the original alignment directives and both frozen hashes.
+	const align = ".p2align 5\n"
+	entry, calls, ok := bytes.Cut(assembly, []byte(".size _start, .-_start\n"))
+	if !ok {
+		t.Fatal("missing entry point extent")
+	}
+	padded := append(bytes.Clone(entry), ".size _start, .-_start\n.nops 10\n.nops 11\n"...)
+	padded = append(padded, bytes.ReplaceAll(calls, []byte("\n"+align),
+		[]byte("\n.nops 2\n.nops 11\n"+align))...)
+	input := filepath.Join(temporary, "aligned.S")
+	if err := os.WriteFile(input, padded, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	generatedELF := filepath.Join(temporary, "control-seal-callsites.elf")
 	command = exec.Command(
 		"cc", "-nostdlib", "-static", "-no-pie", "-Wl,--build-id=none",
+		"-Wa,-mx86-used-note=yes",
 		"-Wl,-z,noexecstack", "-Wl,-Ttext=0x400000", "-o", generatedELF,
-		generatedAssembly,
+		input,
 	)
 	command.Dir = root
 	command.Env = os.Environ()
@@ -175,7 +191,7 @@ func TestTerminalControlSealProductionManifestResolvesExactPolicies(t *testing.T
 	}
 }
 
-func assertControlSealExactFile(t *testing.T, gotPath, wantPath, wantSHA string) {
+func assertControlSealExactFile(t *testing.T, gotPath, wantPath, wantSHA string) []byte {
 	t.Helper()
 	got, err := os.ReadFile(gotPath)
 	if err != nil {
@@ -193,4 +209,5 @@ func assertControlSealExactFile(t *testing.T, gotPath, wantPath, wantSHA string)
 			gotSHA, wantFileSHA, wantSHA,
 		)
 	}
+	return got
 }

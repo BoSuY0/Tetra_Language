@@ -160,7 +160,9 @@ uses runtime:
         return 80 + result.error
     return result.value
 `
-	stdout, exitCode := buildAndRunWithOptions(t, src, compiler.BuildOptions{})
+	// Let the worker finish its checkpoint and cleanup before the joining
+	// actor can observe the group's cancellation instead of the return value.
+	stdout, exitCode := buildAndRunWithOptions(t, src, compiler.BuildOptions{ActorWorkers: 1})
 	if stdout != "cleanup" {
 		t.Fatalf("stdout mismatch: %q", stdout)
 	}

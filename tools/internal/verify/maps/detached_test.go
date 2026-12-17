@@ -64,6 +64,11 @@ func TestDetachedInputFingerprint(t *testing.T) {
 }
 
 func TestSharedMemoryIsNotADeviceInput(t *testing.T) {
+	// Walking the path must not stop at /dev before seeing the shm component.
+	_, _, state, err := resolveObservedPath(t.TempDir(), "/dev/shm/a-normal-file", nil)
+	if err != nil || state == "excluded" {
+		t.Fatalf("shared memory lookup: state=%q err=%v", state, err)
+	}
 	if ignoredObservedPath("/dev/shm/a-normal-file") {
 		t.Fatal("ordinary shared-memory files cannot be marked as ignored")
 	}

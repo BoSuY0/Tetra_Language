@@ -69,11 +69,21 @@ type Options struct {
 	// Omit names already proven by the caller, keyed by Go import path.
 	Omit         map[string][]string
 	memoryState  func() (memoryState, error)
+	exactCores   func() ([]*cpuCore, error)
 	swapState    func() (swapCounters, error)
 	soakExecutor verifyexec.Executor
 	exactCapture *exactMemoryCapture
 	// noSwap asks the executor to keep the job's memory out of swap.
 	noSwap bool
+}
+
+// SetMemoryProbe supplies the executor's available bytes and PSI some avg10.
+// The same reserve and pressure checks apply to every probe.
+func (o *Options) SetMemoryProbe(probe func() (uint64, float64, error)) {
+	o.memoryState = func() (memoryState, error) {
+		available, pressure, err := probe()
+		return memoryState{Available: available, Pressure: pressure}, err
+	}
 }
 
 func (opts Options) standalone() bool {
@@ -99,6 +109,7 @@ type selectionPackage struct {
 }
 
 type configFile struct {
+	exactCores   func() ([]*cpuCore, error)
 	exactCPUIdle map[int]float64
 	exactCPUSet  []int
 	Schema       string `json:"schema"`

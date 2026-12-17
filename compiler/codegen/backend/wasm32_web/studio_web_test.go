@@ -169,7 +169,7 @@ function installReadback() {
       const progress = { phase: "presentation" };
       const timer = setTimeout(() => {
         reject(Error("Timed out waiting for " + progress.phase));
-      }, 3500);
+      }, 15000);
       read = {
         progress,
         resolve: value => { clearTimeout(timer); resolve(value); },

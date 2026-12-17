@@ -37,6 +37,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 cd "$repo_root"
+export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
 
 check_report_dir_fresh() {
   local find_report_dir="$report_dir"
@@ -73,10 +74,18 @@ json_escape() {
 
 check_report_dir_fresh
 mkdir -p -- "$report_dir/pprof" "$report_dir/logs"
+mkdir -p "$repo_root/.cache"
+scratch=$(mktemp -d "$repo_root/.cache/leak-soak.XXXXXXXX")
+cleanup() {
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+export TMPDIR="$scratch"
 
 leak_command="go test ./cli/internal/actornet -run 'Leak|CloseWithoutCancel|Broker' -count=1"
 leak_log="$report_dir/logs/actornet-leak-soak.log"
-go test ./cli/internal/actornet -run 'Leak|CloseWithoutCancel|Broker' -count=1 >"$leak_log" 2>&1
+go test ./cli/internal/actornet -run 'Leak|CloseWithoutCancel|Broker' -count=1 2>&1 |
+  tee "$leak_log"
 
 pprof_path="$report_dir/pprof/goroutine-pprof.txt"
 cat >"$pprof_path" <<PPROF
@@ -105,6 +114,7 @@ cat >"$report_dir/rss-summary.json" <<RSS
 RSS
 
 report_path="$report_dir/memory-leak-soak.json"
+validate="go run ./tools/cmd/repo validate-memory-gates --kind leak"
 cat >"$report_path" <<REPORT
 {
   "schema": "tetra.memory.leak-soak.v1",
@@ -114,7 +124,7 @@ cat >"$report_path" <<REPORT
   "blocks_release": true,
   "commands": [
     "$leak_command",
-    "go run ./tools/cmd/repo validate-memory-gates --kind leak --report $(json_escape "$report_path") --report-dir $(json_escape "$report_dir")"
+    "$validate --report $(json_escape "$report_path") --report-dir $(json_escape "$report_dir")"
   ],
   "artifacts": {
     "pprof_report": "pprof/goroutine-pprof.txt",

@@ -351,6 +351,11 @@ func digestPath(ctx context.Context, root, rel, kind string,
 		}
 		inside, err := filepath.Rel(root, resolved)
 		if err != nil || inside == ".." || strings.HasPrefix(inside, "../") {
+			// Distribution locale trees can link to a system file such as
+			// /etc/locale.alias. Bind its identity and contents, not just the link.
+			if kind == "system" && err == nil {
+				return digestSystemLink(ctx, mode, target, resolved, hashes)
+			}
 			return "", nil, false, errCacheUnavailable
 		}
 		if kind == "slot" && (inside == ".cache" || strings.HasPrefix(inside, ".cache/") ||

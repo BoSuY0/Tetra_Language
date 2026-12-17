@@ -155,8 +155,7 @@ func TestOptionalRootV17ReleasesExactly(t *testing.T) {
 }
 
 // The long run multiplies the births and keeps the peak RSS flat under the
-// 1,600,000 KiB address-space cap. The String row stops at 4000 iterations, so
-// its traced run stays inside the 30 s trace timer.
+// 1,600,000 KiB address-space cap. The String row runs 4000 iterations.
 func TestOptionalRootV17KeepsRSSFlat(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -381,8 +380,7 @@ func TestOptionalRootV18BuiltinMakeReleasesExactly(t *testing.T) {
 }
 
 // The long run multiplies the births and keeps the peak RSS flat under the
-// 1,600,000 KiB address-space cap. The loop row stops at 5000 iterations, so
-// its 20000 traced births stay inside the 30 s trace timer.
+// 1,600,000 KiB address-space cap. The loop row traces 20000 births.
 func TestOptionalRootV18BuiltinMakeKeepsRSSFlat(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {

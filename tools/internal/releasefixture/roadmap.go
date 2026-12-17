@@ -252,7 +252,7 @@ func RoadmapStore(t *testing.T) (string, []byte) {
 	}
 	v5Digest := sha256.Sum256(v5Raw)
 	v5Command := exec.Command(
-		"/usr/bin/python3.14", "-I", "-S", "-B", v5Path,
+		"python3", "-I", "-S", "-B", v5Path,
 		"--root", destinationRoot,
 		"--entrypoint-sha256", hex.EncodeToString(v5Digest[:]), "--write",
 	)

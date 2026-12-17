@@ -101,6 +101,10 @@ func checkInputs(root string, opts options) (
 			return nil, m, nil, nil, fmt.Errorf("read live-only inventory: %w", err)
 		}
 		runnable, _ = excludeLiveOnly(tests, liveOnly)
+		// Live-only selections do not build a slot or launch a Go process.
+		if len(runnable) == 0 && len(tests) != 0 && opts.QuickRun == nil {
+			return tests, m, liveOnly, nil, nil
+		}
 		if opts.QuickRun != nil && len(runnable) != len(tests) {
 			return nil, m, nil, nil, &refused{"an inferred test requires live-only inputs"}
 		}

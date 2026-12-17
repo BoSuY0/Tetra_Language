@@ -28,6 +28,7 @@ func TestTraceNamedRefusals(t *testing.T) {
 		{sysSeccomp, "seccomp was used by the test"},
 		{syscall.SYS_UNSHARE, "namespace change was attempted"},
 		{syscall.SYS_SETUID, "credential change was attempted"},
+		{syscall.SYS_STATFS, "unsupported path syscall statfs"},
 		{179, "unsupported path syscall quotactl"},
 		{321, "unsupported path syscall bpf"},
 		{468, "unobservable syscall unknown (468) was used"},

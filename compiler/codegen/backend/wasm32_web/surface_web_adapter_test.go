@@ -108,7 +108,11 @@ func runSurfaceWebPage(t *testing.T, root string) string {
 		// The headless adapter suite exercises WebGPU, WebGL2 and Canvas2D.
 		// Select Chromium's Vulkan driver as well as ANGLE: otherwise Dawn
 		// can pick an unavailable host GPU even when ANGLE uses SwiftShader.
-		const icd = "/usr/lib/chromium/vk_swiftshader_icd.json"
+		icd := "/usr/lib/chromium/vk_swiftshader_icd.json"
+		if _, err := os.Stat(icd); os.IsNotExist(err) {
+			// The hosted chromium launcher points at the Google Chrome package.
+			icd = "/opt/google/chrome/vk_swiftshader_icd.json"
+		}
 		software := os.Getenv("TETRA_REAL_WEBGPU_SOFTWARE")
 		_, err := os.Stat(icd)
 		headless := os.Getenv("TETRA_REAL_WEBGPU_HEADED") != "1"
@@ -380,6 +384,7 @@ async function run(backend) {
   canvas.style.cssText = "width:8px;height:8px;display:block";
   document.body.appendChild(canvas);
   let loaded, wrote = "", firstFrame = false, sentInput = false, captured = false, count = 0;
+  let inputFrames = 0;
   try {
     await new Promise(async (resolve, reject) => {
       try {
@@ -420,7 +425,10 @@ async function run(backend) {
                 assert(app.web_adapter_frames() >= 3 && wrote === "Ж", "frame/clipboard callback");
                 resolve();
               }
-              assert(count < 20, "missing input: " + app.web_adapter_observed());
+              // Frames continue while the first asynchronous readback is in flight.
+              if (sentInput && !captured) {
+                assert(++inputFrames < 20, "missing input: " + app.web_adapter_observed());
+              }
             } catch (error) {
               reject(error);
             }

@@ -50,8 +50,8 @@ const (
 		"1d4c950c26"
 	standaloneStaticZipHashFilesSHA256V2 = "af8b3536a219efee88b0e42fa070746b18613139a69b5d269815bb" +
 		"6d1f73de33"
-	standaloneStaticWorkspaceFilesSHA256V2 = "9474ccf9f6008da9a1c118c2c66f092c43dc0ccb798566a1979e2b" +
-		"99c1dd325d"
+	standaloneStaticWorkspaceFilesSHA256V2 = "fac11faf49331cca28609d8128bd03d5d2d7bf46e0ec983df51a11" +
+		"cc8a86b7c9"
 	standaloneStaticDecoderFilesSHA256V2 = "938fd412959e34b5497fbd7056abf0e6c26cdec9d333ec8a4de0337b" +
 		"f0fe6682"
 )
@@ -434,7 +434,8 @@ func prepareStandaloneStaticWorkspaceV2(root string) (standaloneStaticWorkspaceV
 			err,
 		)
 	}
-	wantWork := "go 1.26.0\n\nuse (\n\t.\n\t./compiler\n\t./cli\n\t./tools\n)\n"
+	wantWork := "go 1.26.0\n\ntoolchain go1.26.12\n\n" +
+		"use (\n\t.\n\t./compiler\n\t./cli\n\t./tools\n)\n"
 	raw, err := os.ReadFile(filepath.Join(root, "go.work"))
 	if err != nil || string(raw) != wantWork {
 		return standaloneStaticWorkspaceV2{}, fmt.Errorf(

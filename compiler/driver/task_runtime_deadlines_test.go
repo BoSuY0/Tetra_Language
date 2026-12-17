@@ -175,6 +175,10 @@ uses runtime:
 	}
 }
 
+// This process watchdog includes Memory teardown. The programs themselves
+// check the scheduler's deadlines and logical time.
+const taskProcessTimeout = 2 * time.Second
+
 func TestActorRuntimeWallClockReachesDeadlineBuildAndRun(t *testing.T) {
 	src := `
 func main() -> Int
@@ -195,7 +199,7 @@ uses runtime:
 	}{{"builtin", RuntimeBuiltin}, {"selfhost", RuntimeSelfHost}} {
 		t.Run(rt.name, func(t *testing.T) {
 			out, exit, timedOut := buildAndRunWithOptionsTimeout(
-				t, src, BuildOptions{Runtime: rt.mode}, 250*time.Millisecond,
+				t, src, BuildOptions{Runtime: rt.mode}, taskProcessTimeout,
 			)
 			if timedOut || exit != 0 || out != "" {
 				t.Fatalf("deadline did not expire: exit=%d timed_out=%t out=%q", exit, timedOut, out)
@@ -297,7 +301,7 @@ uses runtime:
 		t,
 		src,
 		BuildOptions{DeterministicClock: true},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; task_join_until_i32 should wake on timeout deadline")
@@ -329,7 +333,7 @@ uses runtime:
 		t,
 		src,
 		BuildOptions{DeterministicClock: true},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; task_join_until_i32 should wake when task completes")
@@ -370,7 +374,7 @@ uses runtime:
 		t,
 		src,
 		BuildOptions{DeterministicClock: true},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; task_poll_i32 must not block")
@@ -408,7 +412,7 @@ uses actors, runtime:
 		t,
 		src,
 		BuildOptions{ActorWorkers: 1},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; yield should resume after another ready actor runs")
@@ -448,7 +452,7 @@ uses runtime:
 		t,
 		src,
 		BuildOptions{DeterministicClock: true},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; select2_i32 should wake on timer deadline")
@@ -575,7 +579,7 @@ uses runtime:
 						t,
 						tt.src,
 						BuildOptions{Runtime: rt.mode, DeterministicClock: true},
-						250*time.Millisecond,
+						taskProcessTimeout,
 					)
 					if timedOut {
 						t.Fatalf("program timed out for runtime %s", rt.name)
@@ -645,7 +649,7 @@ uses actors, runtime:
 		t,
 		src,
 		BuildOptions{Runtime: RuntimeSelfHost, DeterministicClock: true},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; selfhost wait composition should wake on message/task events")
@@ -681,7 +685,7 @@ uses runtime:
 		t,
 		src,
 		BuildOptions{Runtime: RuntimeSelfHost, DeterministicClock: true},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; selfhost deadline-aware waits should advance logical time")
@@ -710,7 +714,7 @@ uses runtime:
 		t,
 		src,
 		BuildOptions{DeterministicClock: true},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf(
@@ -741,7 +745,7 @@ uses runtime:
 		t,
 		src,
 		BuildOptions{Runtime: RuntimeSelfHost, DeterministicClock: true},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; selfhost task_join_i32 should park while child sleeps")
@@ -786,7 +790,7 @@ uses runtime:
 				t,
 				src,
 				BuildOptions{Runtime: tc.rt, DeterministicClock: true},
-				250*time.Millisecond,
+				taskProcessTimeout,
 			)
 			if timedOut {
 				t.Fatalf("program timed out; deadline join should complete under runtime %d", tc.rt)
@@ -829,7 +833,7 @@ uses runtime:
 		t,
 		src,
 		BuildOptions{DeterministicClock: true},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf(
@@ -868,7 +872,7 @@ uses runtime:
 		t,
 		src,
 		BuildOptions{DeterministicClock: true},
-		250*time.Millisecond,
+		taskProcessTimeout,
 	)
 	if timedOut {
 		t.Fatalf(

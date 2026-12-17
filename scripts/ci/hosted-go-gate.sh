@@ -8,7 +8,8 @@ set -euo pipefail
 
 sudo apt-get update
 sudo apt-get install -y weston xvfb xauth ripgrep libvulkan-dev mesa-vulkan-drivers \
-  spirv-tools qemu-user python3-venv
+  libxkbcommon-x11-0 libx11-xcb1 libxi6 libxrandr2 libxcursor1 libwayland-cursor0 \
+  spirv-tools qemu-user python3-venv bubblewrap
 work=$(mktemp -d "$RUNNER_TEMP/hosted-go.XXXXXXXX")
 keep_work=0
 cleanup() {
@@ -17,6 +18,20 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+# Keep fixtures under the checkout for library discovery and replay scratch policy.
+# Large test trees in /dev/shm also compete with the native memory probes.
+export TETRA_CI_NO_SHM=1
+# Seed the file proxy used by the closed generator, including transitive .info
+# files. Keep any sums written by the Go command out of the pinned workspace.
+(
+  export GOTOOLCHAIN=go1.26.5 GOWORK="$work/go.work"
+  go -C "$work" work init "$PWD" "$PWD/compiler" "$PWD/cli" "$PWD/tools"
+  cp go.work.sum "$work/go.work.sum"
+  # The closed generator needs the decoder archive and metadata for the
+  # entire workspace, not the source archives of every transitive dependency.
+  go mod download golang.org/x/arch
+  go list -mod=readonly -m all >/dev/null
+)
 python3 -m venv "$work/graph"
 # The upstream PR retains the compiler extractor even when the contributor fork is private.
 archive=https://codeload.github.com/Graphify-Labs/graphify/tar.gz
@@ -44,8 +59,9 @@ export MOZ_ENABLE_WAYLAND=0 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1
 export TETRA_GO_SHARDS="${TETRA_GO_SHARDS:-0}"
 if [[ $1 == --prepare ]]; then
   echo "$work/graph/bin" >> "$GITHUB_PATH"
-  for name in TETRA_SURFACE_TEST_CLI TETRA_STUDIO_TODEX TETRA_STUDIO_FIREFOX_HEADED \
-    TETRA_SHADER_VULKAN_TEST MOZ_ENABLE_WAYLAND GDK_BACKEND LIBGL_ALWAYS_SOFTWARE; do
+  for name in TETRA_CI_NO_SHM TETRA_SURFACE_TEST_CLI TETRA_STUDIO_TODEX \
+    TETRA_STUDIO_FIREFOX_HEADED TETRA_SHADER_VULKAN_TEST MOZ_ENABLE_WAYLAND GDK_BACKEND \
+    LIBGL_ALWAYS_SOFTWARE; do
     printf '%s=%s\n' "$name" "${!name}" >> "$GITHUB_ENV"
   done
   keep_work=1

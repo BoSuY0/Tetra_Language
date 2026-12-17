@@ -330,7 +330,8 @@ func traceWalkBounded(base, raw, root string) (string, []string, error) {
 			continue
 		}
 		next := filepath.Join(current, part)
-		if next == "/proc" || next == "/sys" || next == "/dev" {
+		device := next == "/dev" && (len(queue) == 0 || queue[0] != "shm")
+		if next == "/proc" || next == "/sys" || device {
 			return filepath.Clean(filepath.Join(next, filepath.Join(queue...))), links, nil
 		}
 		info, err := os.Lstat(next)

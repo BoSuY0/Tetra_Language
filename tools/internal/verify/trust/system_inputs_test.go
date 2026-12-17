@@ -11,6 +11,31 @@ import (
 	"testing"
 )
 
+func TestSystemInputsBindExternalLocaleFile(t *testing.T) {
+	tree := t.TempDir()
+	file := filepath.Join(t.TempDir(), "locale.alias")
+	if err := os.Symlink(file, filepath.Join(tree, "locale.alias")); err != nil {
+		t.Fatal(err)
+	}
+	digest := func(value string) []byte {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sum, err := digestTree(t.Context(), tree, "system", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	if bytes.Equal(digest("one"), digest("two")) {
+		t.Fatal("changed locale data kept its fingerprint")
+	}
+	if _, err := digestTree(t.Context(), tree, "slot", nil); !errors.Is(err, errCacheUnavailable) {
+		t.Fatalf("slot accepted external data: %v", err)
+	}
+}
+
 func TestSystemInputsBindLibrariesAndRejectLoaderOverrides(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {

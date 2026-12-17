@@ -15,6 +15,11 @@ import (
 
 type auditExecutor func(context.Context, verifyexec.Job) (verifyexec.Outcome, error)
 
+// Simulated jobs share a simulated machine, independent of concurrent host tests.
+func (auditExecutor) shardMemory() (uint64, float64, error) {
+	return 16 << 30, 0, nil
+}
+
 func (f auditExecutor) Run(ctx context.Context, job verifyexec.Job) (verifyexec.Outcome, error) {
 	return f(ctx, job)
 }

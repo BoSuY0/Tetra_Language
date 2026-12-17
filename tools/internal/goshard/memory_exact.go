@@ -33,6 +33,7 @@ func configureExactMemory(root string, opts Options, cfg *configFile) error {
 		return fmt.Errorf("exact Tetra memory tests require Linux amd64")
 	}
 	limit := min(exactAutoSlots, max(1, runtime.NumCPU()/4))
+	cfg.exactCores = opts.exactCores
 	if opts.SealedPlacement != nil {
 		limit = exactAutoSlots
 	} else if opts.ExactMemoryMask != "" {
