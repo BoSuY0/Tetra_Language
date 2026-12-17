@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Provision the manual Linux jobs. Keep the two canonical invocations identical.
 set -euo pipefail
+# Provision the manual Linux jobs. Keep the two canonical invocations identical.
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux ]]
 [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]
 [[ $# == 2 && $1 == bash && $2 == scripts/ci/test.sh ||
@@ -10,6 +10,13 @@ sudo apt-get update
 sudo apt-get install -y weston xvfb xauth ripgrep libvulkan-dev mesa-vulkan-drivers \
   spirv-tools qemu-user python3-venv
 work=$(mktemp -d "$RUNNER_TEMP/hosted-go.XXXXXXXX")
+keep_work=0
+cleanup() {
+  if [[ "$keep_work" == 0 ]]; then
+    rm -rf -- "$work"
+  fi
+}
+trap cleanup EXIT
 python3 -m venv "$work/graph"
 # The upstream PR retains the compiler extractor even when the contributor fork is private.
 archive=https://codeload.github.com/Graphify-Labs/graphify/tar.gz
@@ -41,6 +48,7 @@ if [[ $1 == --prepare ]]; then
     TETRA_SHADER_VULKAN_TEST MOZ_ENABLE_WAYLAND GDK_BACKEND LIBGL_ALWAYS_SOFTWARE; do
     printf '%s=%s\n' "$name" "${!name}" >> "$GITHUB_ENV"
   done
+  keep_work=1
   exit 0
 fi
 bash scripts/ci/with-headless-wayland.sh --socket wayland-go-gate -- xvfb-run -a "$@"
