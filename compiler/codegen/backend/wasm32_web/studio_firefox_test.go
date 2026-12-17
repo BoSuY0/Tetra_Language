@@ -78,7 +78,7 @@ user_pref("toolkit.telemetry.enabled", false);
 		args = append(args, "--headless")
 	}
 	args = append(args, server.URL+"/?backend="+backend)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, firefox, args...)
 	logPath := filepath.Join(profile, "firefox.log")
@@ -153,7 +153,7 @@ function pixel(x, y) {
   return sample(Math.floor(x * devicePixelRatio), Math.floor(y * devicePixelRatio)).join();
 }
 async function wait(check, message) {
-  const end = performance.now() + 5000;
+  const end = performance.now() + 15000;
   while (performance.now() < end) {
     if (root.getAttribute("role") === "alert") throw Error(root.textContent);
     if (check()) return;

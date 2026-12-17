@@ -10,8 +10,27 @@ const pageURL = process.argv[5] || "";
 const screenshotPath = process.env.TETRA_SURFACE_SCREENSHOT_PATH || "";
 const viewportWidth = Number.parseInt(process.env.TETRA_SURFACE_VIEWPORT_WIDTH || "800", 10);
 const viewportHeight = Number.parseInt(process.env.TETRA_SURFACE_VIEWPORT_HEIGHT || "600", 10);
-if (!endpoint || !pageURL || !Number.isInteger(timeoutMS) || timeoutMS < 100 || timeoutMS > 60000 || (scenario && scenario !== "studio-ime" && scenario !== "studio-ime-profile" && scenario !== "studio-text-scale" && scenario !== "studio-keyboard" && scenario !== "studio-workspace" && scenario !== "studio-webgpu-controlled" && scenario !== "studio-webgpu-real" && scenario !== "real-webgpu-presentation")) {
-  console.error("usage: node chromium_wait_result.mjs PAGE_WEBSOCKET_URL TIMEOUT_MS SCENARIO PAGE_URL");
+const validScenarios = new Set([
+  "studio-ime",
+  "studio-ime-profile",
+  "studio-text-scale",
+  "studio-keyboard",
+  "studio-workspace",
+  "studio-webgpu-controlled",
+  "studio-webgpu-real",
+  "real-webgpu-presentation",
+]);
+if (
+  !endpoint ||
+  !pageURL ||
+  !Number.isInteger(timeoutMS) ||
+  timeoutMS < 100 ||
+  timeoutMS > 180000 ||
+  (scenario && !validScenarios.has(scenario))
+) {
+  console.error(
+    "usage: node chromium_wait_result.mjs PAGE_WEBSOCKET_URL TIMEOUT_MS SCENARIO PAGE_URL"
+  );
   process.exit(2);
 }
 

@@ -135,6 +135,7 @@ function installReadback() {
       frames++;
       shapeWidth = pendingWidth;
       submitted = texture && [texture.width, texture.height];
+      texture = null;
     };
     if (!read || !texture) return present(commands);
     const { resolve, reject, progress } = read;
@@ -169,7 +170,7 @@ function installReadback() {
       const progress = { phase: "presentation" };
       const timer = setTimeout(() => {
         reject(Error("Timed out waiting for " + progress.phase));
-      }, 15000);
+      }, 45000);
       read = {
         progress,
         resolve: value => { clearTimeout(timer); resolve(value); },

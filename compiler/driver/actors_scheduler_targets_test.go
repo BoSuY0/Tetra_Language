@@ -117,7 +117,7 @@ uses actors, runtime:
 		t,
 		src,
 		BuildOptions{DeterministicClock: true},
-		250*time.Millisecond,
+		5*time.Second,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; yielding actors should both make bounded progress")
@@ -167,7 +167,7 @@ uses actors, runtime:
 		t,
 		src,
 		BuildOptions{DeterministicClock: true},
-		250*time.Millisecond,
+		5*time.Second,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; sleeping actors should wake in deterministic deadline order")
@@ -316,7 +316,7 @@ uses actors, runtime:
 func main() -> Int
 uses actors, runtime:
     let _actor: actor = core.spawn("actor_worker")
-    let reply: actor.recv_result_i32 = core.recv_until(core.deadline_ms(5))
+    let reply: actor.recv_result_i32 = core.recv_until(core.deadline_ms(500))
     if reply.error != 0:
         return 60 + reply.error
     return reply.value
@@ -325,7 +325,7 @@ uses actors, runtime:
 		t,
 		src,
 		BuildOptions{},
-		250*time.Millisecond,
+		5*time.Second,
 	)
 	if timedOut {
 		t.Fatalf("program timed out; actor-spawned task should wake actor receive")

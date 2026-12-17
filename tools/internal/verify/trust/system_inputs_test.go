@@ -36,6 +36,39 @@ func TestSystemInputsBindExternalLocaleFile(t *testing.T) {
 	}
 }
 
+func TestSystemInputsBindExternalDirAndDanglingLocaleLinks(t *testing.T) {
+	tree := t.TempDir()
+	extDir := t.TempDir()
+	payload := filepath.Join(extDir, "messages.mo")
+	if err := os.WriteFile(payload, []byte("v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(extDir, filepath.Join(tree, "langpack")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(extDir, "missing.mo"),
+		filepath.Join(tree, "dangling.mo")); err != nil {
+		t.Fatal(err)
+	}
+	first, err := digestTree(t.Context(), tree, "system", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(payload, []byte("v2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second, err := digestTree(t.Context(), tree, "system", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(first, second) {
+		t.Fatal("changed external locale directory kept its fingerprint")
+	}
+	if _, err := digestTree(t.Context(), tree, "slot", nil); !errors.Is(err, errCacheUnavailable) {
+		t.Fatalf("slot accepted external/dangling symlinks: %v", err)
+	}
+}
+
 func TestSystemInputsBindLibrariesAndRejectLoaderOverrides(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {

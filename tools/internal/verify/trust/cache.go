@@ -347,16 +347,21 @@ func digestPath(ctx context.Context, root, rel, kind string,
 		}
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			return "", nil, false, errCacheUnavailable
+			if (kind == "system" || kind == "system-dir") && errors.Is(err, os.ErrNotExist) {
+				return mode, []byte("dangling:" + target), true, nil
+			}
+			return "", nil, false, fmt.Errorf("%w: eval symlink %s -> %s: %v",
+				errCacheUnavailable, path, target, err)
 		}
 		inside, err := filepath.Rel(root, resolved)
 		if err != nil || inside == ".." || strings.HasPrefix(inside, "../") {
-			// Distribution locale trees can link to a system file such as
+			// Distribution locale trees can link to a system file or directory such as
 			// /etc/locale.alias. Bind its identity and contents, not just the link.
 			if kind == "system" && err == nil {
 				return digestSystemLink(ctx, mode, target, resolved, hashes)
 			}
-			return "", nil, false, errCacheUnavailable
+			return "", nil, false, fmt.Errorf("%w: external symlink %s -> %s",
+				errCacheUnavailable, path, resolved)
 		}
 		if kind == "slot" && (inside == ".cache" || strings.HasPrefix(inside, ".cache/") ||
 			inside == ".tetra_cache" || strings.HasPrefix(inside, ".tetra_cache/")) ||

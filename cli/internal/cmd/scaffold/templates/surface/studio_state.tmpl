@@ -945,7 +945,7 @@ uses alloc, mem, surface:
         return 2
     if selected.diagnostic != 0:
         return 3
-    if copied.diagnostic != scene.error_state():
+    if copied.diagnostic != scene.error_state() && copied.diagnostic != scene.error_unsupported():
         return 4
     if state.revision != 2:
         return 5

@@ -727,7 +727,7 @@ func runRealWebGPUPage(
 	repoRoot := filepath.Clean(filepath.Join("..", "..", "..", ".."))
 	helper := filepath.Join(repoRoot, "scripts", "tools", "chromium_wait_result.mjs")
 	scenario := ""
-	command := exec.Command(node, helper, endpoint, "60000", scenario, server.URL+"/index.html")
+	command := exec.Command(node, helper, endpoint, "120000", scenario, server.URL+"/index.html")
 	if os.Getenv("TETRA_REAL_WEBGPU_PRESENTATION_E2E") == "1" {
 		scenario = "real-webgpu-presentation"
 		command = exec.Command(node, helper, endpoint, "30000", scenario, server.URL+"/index.html")

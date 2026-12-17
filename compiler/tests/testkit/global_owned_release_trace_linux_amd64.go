@@ -351,7 +351,7 @@ func runGlobalNativeSyscallTraceV7(t *testing.T, path string, wantRSS bool,
 	// Long RSS runs can take hundreds of thousands of ptrace stops. Allow
 	// progress to extend the watchdog, but bound even a busy syscall loop.
 	var stops int
-	limit := time.Now().Add(2 * time.Minute)
+	limit := time.Now().Add(5 * time.Minute)
 	signal := 0
 	for {
 		if err := syscall.PtraceSyscall(pid, signal); err != nil {
@@ -400,9 +400,11 @@ func runGlobalNativeSyscallTraceV7(t *testing.T, path string, wantRSS bool,
 				}
 			}
 			trace.sampleSyscallRSS(regs, false)
-			stops++
-			if stops%4096 == 0 && time.Until(limit) > 30*time.Second {
-				child.timer.Reset(30 * time.Second)
+		}
+		stops++
+		if stops%4096 == 0 {
+			if remaining := time.Until(limit); remaining > 0 {
+				child.timer.Reset(min(30*time.Second, remaining))
 			}
 		}
 		if _, decreased := trace.sampleRoot(); decreased {

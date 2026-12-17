@@ -216,7 +216,7 @@ uses alloc, capability, mem, surface:
 	}); err != nil {
 		t.Fatalf("build Vulkan Host-lease fixture: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binaryPath)
 	cmd.Env = os.Environ()

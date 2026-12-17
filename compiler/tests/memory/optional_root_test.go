@@ -398,10 +398,13 @@ func TestOptionalRootV18BuiltinMakeKeepsRSSFlat(t *testing.T) {
 			if err != nil {
 				t.Fatalf("explicit v2 build: %v", err)
 			}
-			runIsolatedNativeRSSV1(t, row.name+"-1000", short, 1600000, 16384)
-			runIsolatedNativeRSSV1(t, row.name+"-"+row.bound, long, 1600000, 16384)
-			shortPeak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, short, row.births)
-			longPeak := testkit.RequireGlobalOwnedNativePeakRSSV8(t, long, row.long)
+			const residentLimit = 16_384
+			shortPeak := testkit.RequireNativeReleaseAndRSS(t, short, row.births, false).RSS
+			longPeak := testkit.RequireNativeReleaseAndRSS(t, long, row.long, false).RSS
+			if shortPeak > residentLimit || longPeak > residentLimit {
+				t.Fatalf("peak RSS %d and %d KiB, want at most %d KiB",
+					shortPeak, longPeak, residentLimit)
+			}
 			if longPeak-shortPeak > 512 {
 				t.Fatalf("peak RSS grew %d KiB from 1000 to %s iterations",
 					longPeak-shortPeak, row.bound)

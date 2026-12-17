@@ -73,11 +73,36 @@ func TestTerminalControlSealCallsiteELFIsExactlyReproducible(t *testing.T) {
 	if err := os.WriteFile(input, padded, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// GNU ld versions place .note.gnu.property differently under their default
+	// scripts. Pin the section layout explicitly so the frozen ELF reproduces
+	// byte-for-byte across GNU ld 2.42 and newer linkers.
+	const linkerScript = `OUTPUT_FORMAT("elf64-x86-64", "elf64-x86-64", "elf64-x86-64")
+OUTPUT_ARCH(i386:x86-64)
+ENTRY(_start)
+SECTIONS
+{
+  PROVIDE (__executable_start = 0x3ff000);
+  . = 0x3ff000 + SIZEOF_HEADERS;
+  . = ALIGN(0x1000);
+  .text 0x400000 : { *(.text .text.*) }
+  . = ALIGN(0x1000);
+  .note.gnu.property : { *(.note.gnu.property) }
+  . = ALIGN(0x1000);
+  _edata = .; PROVIDE (edata = .);
+  __bss_start = .;
+  _end = .; PROVIDE (end = .);
+}
+`
+	scriptPath := filepath.Join(temporary, "callsites.ld")
+	if err := os.WriteFile(scriptPath, []byte(linkerScript), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	generatedELF := filepath.Join(temporary, "control-seal-callsites.elf")
 	command = exec.Command(
 		"cc", "-nostdlib", "-static", "-no-pie", "-Wl,--build-id=none",
 		"-Wa,-mx86-used-note=yes",
-		"-Wl,-z,noexecstack", "-Wl,-Ttext=0x400000", "-o", generatedELF,
+		"-Wl,-z,noexecstack", "-Wl,-z,separate-code", "-Wl,-T,"+scriptPath,
+		"-o", generatedELF,
 		input,
 	)
 	command.Dir = root

@@ -10,6 +10,9 @@ sudo apt-get update
 sudo apt-get install -y weston xvfb xauth ripgrep libvulkan-dev mesa-vulkan-drivers \
   libxkbcommon-x11-0 libx11-xcb1 libxi6 libxrandr2 libxcursor1 libwayland-cursor0 \
   spirv-tools qemu-user python3-venv bubblewrap
+if [[ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+  sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+fi
 work=$(mktemp -d "$RUNNER_TEMP/hosted-go.XXXXXXXX")
 keep_work=0
 cleanup() {
