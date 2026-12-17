@@ -87,6 +87,22 @@ func TestDiscoverFilesSkipsConfiguredDirsAndPaths(t *testing.T) {
 	}
 }
 
+func TestDiscoverFilesSkipsDirectoryLinksButKeepsFileLinks(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "source"), []byte("ok"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{"loop": ".", "alias": "source"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files, err := DiscoverFiles(dir, DiscoverConfig{Roots: []string{"."}})
+	if err != nil || len(files) != 2 || files[0].RelPath != "alias" || files[1].RelPath != "source" {
+		t.Fatalf("files = %v, err = %v", files, err)
+	}
+}
+
 func TestDiscoverFilesReportsMissingRoot(t *testing.T) {
 	_, err := DiscoverFiles(t.TempDir(), DiscoverConfig{Roots: []string{"missing"}})
 	if err == nil {
@@ -100,6 +116,10 @@ func TestClassifyPathCoversRepositorySourceFormats(t *testing.T) {
 		want FileClass
 	}{
 		{"compiler/driver/compiler_facade.go", ClassProduction},
+		{"compiler/runtime/actorbroker/native/entry.S", ClassProduction},
+		{"cli/internal/cmd/scaffold/templates/app/main.t4.tmpl", ClassProduction},
+		{"cli/internal/cmd/smoke.list", ClassWorkflowOrConfig},
+		{"examples/drivers/tetra-linux-drv/module/Kbuild", ClassWorkflowOrConfig},
 		{"compiler/driver/compiler_suite_test.go", ClassTest},
 		{"examples/cli/projects/hello_t4/src/main.t4", ClassProduction},
 		{"examples/cli/projects/hello_t4/Tetra.capsule", ClassProduction},
@@ -132,6 +152,10 @@ func TestClassifyPathCoversNonBlockingClasses(t *testing.T) {
 		want FileClass
 	}{
 		{"dumps/tetra-dump.txt", ClassDump},
+		{"tetra-compiler/runtime/toolchain.index", ClassGenerated},
+		{"packages/tetra-surface/objects/host.o", ClassGenerated},
+		{"testdata/selfhost/program.t4src", ClassFixture},
+		{"unrecognized.unknown", ClassUnknown},
 		{"reports/repo-health/current.json", ClassEvidence},
 		{".tmp/reports/full/summary.md", ClassEvidence},
 		{"docs/generated/v1_0/web-ui-smoke.json", ClassGenerated},

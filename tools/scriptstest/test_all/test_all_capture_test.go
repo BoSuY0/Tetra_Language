@@ -16,15 +16,14 @@ import (
 	"tetra_language/tools/internal/verify/testallplan"
 )
 
-func TestTestAllCaptureProducesBoundAuditAndTerminalResults(t *testing.T) {
-	t.Parallel()
-	control := t.TempDir()
-	repo := repoRoot(t)
-	build := func(name, pkg string) string {
+// Capture verifies the audit executable's build metadata as well as its digest.
+func captureToolBuilder(t *testing.T, dir string) func(string, string) string {
+	t.Helper()
+	return func(name, pkg string) string {
 		t.Helper()
-		path := filepath.Join(control, name)
-		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", path, pkg)
-		cmd.Dir = repo
+		path := filepath.Join(dir, name)
+		cmd := exec.Command("go", "build", "-p=2", "-buildvcs=false", "-o", path, pkg)
+		cmd.Dir = repoRoot(t)
 		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=go1.26.5", "GOEXPERIMENT=nodwarf5",
 			"GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0")
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -32,6 +31,13 @@ func TestTestAllCaptureProducesBoundAuditAndTerminalResults(t *testing.T) {
 		}
 		return path
 	}
+}
+
+func TestTestAllCaptureProducesBoundAuditAndTerminalResults(t *testing.T) {
+	t.Parallel()
+	control := t.TempDir()
+	repo := repoRoot(t)
+	build := captureToolBuilder(t, control)
 	producer := build("producer", "./tools/cmd/repo")
 	audit := build(answer.TestAllAuditExecutable, "./tools/internal/verify/auditfacts/cmd")
 	repro := build("verify", "./tools/cmd/verify")

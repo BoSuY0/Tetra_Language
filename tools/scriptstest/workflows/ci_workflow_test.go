@@ -46,7 +46,14 @@ func TestWorkflowToolchainPinsAreExact(t *testing.T) {
 				t.Fatalf("workflow %s contains forbidden identity %q", path, forbidden)
 			}
 		}
+		wantGo := `go-version: "1.26.5"`
 		for _, line := range strings.Split(text, "\n") {
+			if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") {
+				wantGo = `go-version: "1.26.5"`
+				if filepath.Base(path) == "ci.yml" && line == "  supply-chain-vulnerability-scan-linux:" {
+					wantGo = `go-version: "1.26.12"`
+				}
+			}
 			trimmed := strings.TrimSpace(line)
 			if strings.HasPrefix(trimmed, "uses: ") {
 				ref := strings.TrimSpace(strings.TrimPrefix(trimmed, "uses: "))
@@ -54,8 +61,7 @@ func TestWorkflowToolchainPinsAreExact(t *testing.T) {
 					t.Fatalf("workflow %s contains unbound action %q", path, ref)
 				}
 			}
-			if strings.HasPrefix(trimmed, "go-version:") &&
-				trimmed != `go-version: "1.26.5"` {
+			if strings.HasPrefix(trimmed, "go-version:") && trimmed != wantGo {
 				t.Fatalf("workflow %s contains nonfrozen Go version %q", path, trimmed)
 			}
 		}
@@ -69,6 +75,22 @@ func TestWorkflowToolchainPinsAreExact(t *testing.T) {
 		"go run -buildvcs=false ./tools/cmd/repo validate-toolchain-lock --workflow-only",
 	) {
 		t.Fatal("ci workflow does not run the repository-owned workflow pin validator")
+	}
+}
+
+func TestGoJobDirectoriesExistBeforeSetup(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range []string{"fast-smoke-linux:", "fast-go-linux:", "nightly-full-linux:"} {
+		section := workflowJobSection(string(raw), job)
+		checkout := strings.Index(section, "uses: actions/checkout@")
+		mkdir := strings.Index(section, `mkdir -p "$GOCACHE" "$GOTMPDIR"`)
+		setup := strings.Index(section, "uses: actions/setup-go@")
+		if checkout < 0 || mkdir <= checkout || setup <= mkdir {
+			t.Errorf("%s create Go directories after checkout and before setup-go", job)
+		}
 	}
 }
 
@@ -658,7 +680,7 @@ func TestCIWorkflowIncludesSupplyChainVulnerabilityScan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read ci workflow: %v", err)
 	}
-	text := string(raw)
+	text := workflowJobSection(string(raw), "supply-chain-vulnerability-scan-linux:")
 	for _, want := range []string{
 		"supply-chain-vulnerability-scan-linux:",
 		"supply-chain-vulnerability-scan-linux:\n    if: github.event_name == 'workflow_dispatch'",
@@ -666,7 +688,7 @@ func TestCIWorkflowIncludesSupplyChainVulnerabilityScan(t *testing.T) {
 		"timeout-minutes: 20",
 		"actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0",
 		"actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16",
-		"go-version: \"1.26.5\"",
+		"go-version: \"1.26.12\"",
 		"name: Install govulncheck",
 		"go install golang.org/x/vuln/cmd/govulncheck@v1.3.0",
 		"name: govulncheck",

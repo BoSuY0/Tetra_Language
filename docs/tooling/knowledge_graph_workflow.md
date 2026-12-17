@@ -80,9 +80,9 @@ The entry point enforces the local boundary instead of relying on command names:
 - If a required local tool is missing or has the wrong version, it fails or reports
   the tool unavailable. It does not install or download anything.
 
-The supported Graphify fork is
-`BoSuY0/graphify@fb20a642fba01ca2a5dc9bed5c3e8d6181db78e1` until
-[upstream PR #2491](https://github.com/Graphify-Labs/graphify/pull/2491) is released.
+The hosted gate verifies the public source archive for
+`Graphify-Labs/graphify@fb20a642fba01ca2a5dc9bed5c3e8d6181db78e1` from
+[upstream PR #2491](https://github.com/Graphify-Labs/graphify/pull/2491).
 During fork development, set `GRAPHIFY_TETRA_BIN` to a verified compiler binary.
 
 Tetra edits require a full compiler batch because references can cross files.

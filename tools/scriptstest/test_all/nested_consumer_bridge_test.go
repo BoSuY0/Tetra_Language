@@ -43,19 +43,7 @@ type nestedBridgeRow struct {
 
 func TestTestAllNestedPlannerCaptureConsumer(t *testing.T) {
 	t.Parallel()
-	bin := t.TempDir()
-	build := func(name, pkg string) string {
-		t.Helper()
-		path := filepath.Join(bin, name)
-		cmd := exec.Command("go", "build", "-p=2", "-buildvcs=false", "-o", path, pkg)
-		cmd.Dir = repoRoot(t)
-		// The pinned audit tool must be static, including under go test -race.
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-		if raw, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build %s: %v\n%s", pkg, err, raw)
-		}
-		return path
-	}
+	build := captureToolBuilder(t, t.TempDir())
 	verify := build("verify", "./tools/cmd/verify")
 	consumer := build("consumer", "./tools/cmd/repo")
 	audit := build(answer.TestAllAuditExecutable, "./tools/internal/verify/auditfacts/cmd")
