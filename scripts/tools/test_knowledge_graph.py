@@ -499,7 +499,20 @@ class KnowledgeGraphStateTest(unittest.TestCase):
                 cwd=root,
                 check=True,
             )
-            subprocess.run(("git", "commit", "-qm", "fixture"), cwd=root, check=True)
+            subprocess.run(
+                (
+                    "git",
+                    "-c",
+                    "maintenance.auto=false",
+                    "-c",
+                    "gc.auto=0",
+                    "commit",
+                    "-qm",
+                    "fixture",
+                ),
+                cwd=root,
+                check=True,
+            )
             (root / "untracked.md").write_text("untracked\n", encoding="utf-8")
 
             def classify(path: Path):

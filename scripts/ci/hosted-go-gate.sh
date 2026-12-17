@@ -33,6 +33,8 @@ GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1 \
 export TETRA_STUDIO_TODEX="$PWD/examples/apps/tetra_studio/tetra_studio.tdx"
 export TETRA_STUDIO_FIREFOX_HEADED=1 TETRA_SHADER_VULKAN_TEST=1
 export MOZ_ENABLE_WAYLAND=0 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1
+# Hosted runners have limited RAM below go-shard's 5120 MiB single-shard cap.
+export TETRA_GO_SHARDS="${TETRA_GO_SHARDS:-0}"
 if [[ $1 == --prepare ]]; then
   echo "$work/graph/bin" >> "$GITHUB_PATH"
   for name in TETRA_SURFACE_TEST_CLI TETRA_STUDIO_TODEX TETRA_STUDIO_FIREFOX_HEADED \

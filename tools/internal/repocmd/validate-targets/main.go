@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
 	"os"
@@ -72,7 +73,14 @@ var runTargetsCommand = func() ([]byte, error) {
 	}
 	cmd := exec.Command("go", "run", "./cli/cmd/tetra", "targets", "--format=json")
 	cmd.Dir = root
-	return cmd.CombinedOutput()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		combined := append(stdout.Bytes(), stderr.Bytes()...)
+		return combined, err
+	}
+	return stdout.Bytes(), nil
 }
 
 func gitRoot() (string, error) {
