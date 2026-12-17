@@ -410,6 +410,16 @@ func testNewSurfaceAppSurface2Template(t *testing.T, kind string) {
 					t.Fatal("studio shutdown was not replaceable for the settings check")
 				}
 				testSource = withSave
+				// Headless Weston has no wl_seat, so clipboard write rejects with
+				// error_unsupported instead of error_state. Accept both rejections.
+				clipBefore := "if copied.diagnostic != scene.error_state():"
+				clipAfter := "if copied.diagnostic != scene.error_state() && " +
+					"copied.diagnostic != scene.error_unsupported():"
+				withClip := strings.Replace(testSource, clipBefore, clipAfter, 1)
+				if withClip == testSource {
+					t.Fatal("studio clipboard check was not replaceable")
+				}
+				testSource = withClip
 			}
 			mainPath := filepath.Join(appDir, "src", "main.tetra")
 			if err := os.WriteFile(mainPath, []byte(testSource), 0o644); err != nil {
