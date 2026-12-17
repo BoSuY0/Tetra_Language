@@ -456,18 +456,16 @@ shift || true
       if [[ "$arg" == "--diagnostics=json" ]]; then
         case "$*" in
           *missing-effect-diagnostic.tetra*)
-            emit_diag "TETRA2001" "function main uses effect 'io' but does not declare it"
+            emit_diag "TETRA2103" "missing uses effect"
             ;;
           *tabs-diagnostic.tetra*)
             emit_diag "TETRA0001" "tabs are not supported in Flow indentation"
             ;;
           *planned-actor-diagnostic.tetra*)
-            actor_msg="actor declarations currently support state fields"
-            actor_msg="$actor_msg and func methods only"
-            emit_diag "TETRA0001" "$actor_msg"
+            emit_diag "TETRA0001" "expected const"
             ;;
           *)
-            emit_diag "TETRA2001" "unknown function missing_call"
+            emit_diag "TETRA2001" "unknown identifier"
             ;;
         esac
         exit 1

@@ -125,9 +125,15 @@ func TestReleaseV10WebSmokeScript_bindHTTPServerToLoopback(t *testing.T) {
 		t.Fatalf("read web smoke script: %v", err)
 	}
 	text := string(raw)
-	want := `python3 -u -m http.server "$port" --bind 127.0.0.1 --directory "$tmp_dir"`
-	if !strings.Contains(text, want) {
-		t.Fatalf("web smoke script must bind http.server to loopback, missing %q", want)
+	for _, want := range []string{
+		`python3 -B -u - "$port" "$tmp_dir"`,
+		`partial(SmokeHandler, directory=sys.argv[2])`,
+		`ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), handler)`,
+		`finished.wait(30)`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("web smoke missing loopback server contract %q", want)
+		}
 	}
 }
 

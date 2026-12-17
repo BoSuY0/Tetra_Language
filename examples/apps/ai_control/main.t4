@@ -64,13 +64,23 @@ func muted() -> u32:
     return 0x98b3caffu32
 
 func ink() -> u32:
-    return 0x051825ffu32
+    return 0x51825ffu32
 
 func initial() -> Control:
     return Control(
-        mode: 0, custom: 14, paused: false, hover: -1, pressed: -1, focus: -1,
-        pointer_x: 0.0, pointer_y: 0.0, tilt_x: 0.0, tilt_y: 0.0,
-        phase: 0.0, intensity: 0.5, press: 0.0,
+        mode: 0,
+        custom: 14,
+        paused: false,
+        hover: -1,
+        pressed: -1,
+        focus: -1,
+        pointer_x: 0.0,
+        pointer_y: 0.0,
+        tilt_x: 0.0,
+        tilt_y: 0.0,
+        phase: 0.0,
+        intensity: 0.5,
+        press: 0.0,
     )
 
 func level(s: Control) -> Int:

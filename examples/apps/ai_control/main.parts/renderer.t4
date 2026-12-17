@@ -76,7 +76,12 @@ uses alloc, io, link, mem, surface:
     else if id > 0 && configure(win, id, code):
         b.atlas = host.new_atlas(win, id, ATLAS, 1024)
     var result = Renderer(
-        id: id, backend: host.backend_token(win), flat: flat, small: -1, normal: -1, title: -1,
+        id: id,
+        backend: host.backend_token(win),
+        flat: flat,
+        small: -1,
+        normal: -1,
+        title: -1,
     )
     if b.atlas > 0:
         result.small = font(win, b, 13.0 * layout.unit)
@@ -101,7 +106,7 @@ func present(
 ) -> Int
 uses io, link, mem, surface:
     if renderer.flat:
-        return draw.present_2d(b, win, 0x040d19ffu32)
+        return draw.present_2d(b, win, 0x40d19ffu32)
     let id = renderer.id
     let start = host.begin_frame(win, id)
     if start != host.OK:

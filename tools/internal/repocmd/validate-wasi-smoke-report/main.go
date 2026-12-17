@@ -32,9 +32,7 @@ var wasiSmokeCases = []struct {
 	{
 		name:         "core_slices_smoke",
 		src:          "examples/cli/core/data/core_slices_smoke.tetra",
-		expectedExit: 0,
-		expectedDiagnostic: ("target \"wasm32-wasi\" has no physical adapter for hidden " +
-			"Memory or owner-token CallABI v3"),
+		expectedExit: 42,
 	},
 	{
 		name:         "wasm_globals_smoke",

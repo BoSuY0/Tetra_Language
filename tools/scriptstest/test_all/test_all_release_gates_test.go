@@ -639,12 +639,11 @@ func TestTestAllValidatesJSONDiagnosticShape(t *testing.T) {
 	text := normalizedStaticText(raw)
 	for _, want := range []string{
 		`run_step "json diagnostic shape" check_json_diagnostic`,
-		`check_json_diagnostic_case "invalid-diagnostic" "unknown function"`,
-		`check_json_diagnostic_case "missing-effect-diagnostic" "uses effect 'io'"`,
-		`check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported"`,
-		("check_json_diagnostic_case \"planned-actor-diagnostic\" \"acto" +
-			"r declarations currently support state fields and func methods" +
-			" only\""),
+		`check_json_diagnostic_case "invalid-diagnostic" "unknown identifier" TETRA2001`,
+		`check_json_diagnostic_case "missing-effect-diagnostic" "missing uses effect" TETRA2103`,
+		`check_json_diagnostic_case "tabs-diagnostic" "tabs are not supported" TETRA0001`,
+		`check_json_diagnostic_case "planned-actor-diagnostic" "expected const" TETRA0001`,
+		`--code "$code"`,
 		`--require-position`,
 		`./tetra build --target wasm32-wasi -o "$wasm_out" examples/cli/smoke/basic/hello.tetra`,
 		`test "$(od -An -tx1 -N4 "$wasm_out" | tr -d ' \n')" = "0061736d"`,

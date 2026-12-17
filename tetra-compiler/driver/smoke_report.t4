@@ -43,7 +43,14 @@ uses io:
         json.number("total", n)
     else:
         if t == 2 || t == 12:
-            json.field("runner", "node")
+            var i: Int = 0
+            while i < n && actuals[i] < 0:
+                i += 1
+            if i < n:
+                if t == 12:
+                    json.field("runner", "node-wasi")
+                else:
+                    json.field("runner", "node")
         json.field("host", "linux-x64")
         json.field("version", output.version())
     return json.boolean("islands_debug", debug)
@@ -135,7 +142,7 @@ func static_check(name: borrow String, evidence: borrow String) -> Int:
     json.field("name", name)
     json.field("status", "static_only_nonclaim")
     json.field("evidence", evidence)
-    json.field("reason", "smoke does not execute a validation bypass")
+    json.field("reason", "static check only; no live validation bypass is claimed")
     return json.close()
 
 func scope(n: Int) -> Int

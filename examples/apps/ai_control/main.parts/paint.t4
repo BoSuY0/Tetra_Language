@@ -54,7 +54,7 @@ uses io, link, mem, surface:
     if s.focus == MOTION:
         edge = mint()
     draw.fill(b, box, edge, box.height * 0.5)
-    draw.fill(b, inset(box, 1.0), 0x0a1b2affu32, box.height * 0.5)
+    draw.fill(b, inset(box, 1.0), 0xa1b2affu32, box.height * 0.5)
     let x0 = box.x + 22.0 * u
     b.body = fonts.small
     if s.paused:

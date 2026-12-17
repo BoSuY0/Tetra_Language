@@ -13,7 +13,13 @@ func arrange(w: f64, h: f64) -> Layout:
     let radius = geom.min(265.0, geom.min(w / 2.66, (y - top) / 1.32))
     let dock = geom.min(h - bottom + 10.0 * u, y + radius * 1.25 + 68.0 * u)
     return Layout(
-        x: w * 0.5, y: y, radius: radius, unit: u, dock: dock, cell: cell, columns: columns,
+        x: w * 0.5,
+        y: y,
+        radius: radius,
+        unit: u,
+        dock: dock,
+        cell: cell,
+        columns: columns,
     )
 
 func button(l: Layout, id: Int) -> geom.Rect:

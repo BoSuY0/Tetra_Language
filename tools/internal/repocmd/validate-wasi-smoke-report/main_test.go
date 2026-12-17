@@ -161,12 +161,12 @@ func runtimeCases(ran bool, includeActualExit bool) string {
 			ranLiteral,
 			actual,
 		) + "," +
-		unsupportedCaseJSON(
+		caseJSON(
 			"core_slices_smoke",
 			"examples/cli/core/data/core_slices_smoke.tetra",
-			0,
-			("target \"wasm32-wasi\" has no physical adapter for hidden "+
-				"Memory or owner-token CallABI v3"),
+			42,
+			ranLiteral,
+			actualForExpected(includeActualExit, 42),
 		) + "," +
 		caseJSON(
 			"wasm_globals_smoke",
