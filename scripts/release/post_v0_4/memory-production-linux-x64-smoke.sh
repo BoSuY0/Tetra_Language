@@ -38,6 +38,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 cd "$repo_root"
+export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
 source "$script_dir/memory-production-linux-x64-smoke/helpers.sh"
 if [[ -z "${GOCACHE:-}" ]]; then
   export GOCACHE="$repo_root/.cache/go-build-memory-production-release"

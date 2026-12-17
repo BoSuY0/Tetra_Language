@@ -92,7 +92,7 @@ join_command() {
 }
 
 bash "$script_dir/memory-production-linux-x64-smoke.sh" --report-dir "$memory_report_dir"
-go run ./cli/cmd/tetra smoke \
+./tetra smoke \
   --target linux-x64 \
   --run=true \
   --islands-debug \
@@ -117,7 +117,7 @@ memory_production_command="$(
 )"
 islands_debug_command="$(
   join_command \
-    go run ./cli/cmd/tetra smoke \
+    ./tetra smoke \
     --target linux-x64 \
     --run=true \
     --islands-debug \

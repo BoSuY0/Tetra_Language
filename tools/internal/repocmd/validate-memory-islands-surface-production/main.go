@@ -205,7 +205,7 @@ var requiredHashArtifacts = []string{
 
 var requiredCommands = map[string]string{
 	"memory-production-gate": "memory-production-linux-x64-smoke.sh",
-	"islands-debug-smoke": ("go run ./cli/cmd/tetra smoke --target linux-" +
+	"islands-debug-smoke": ("./tetra smoke --target linux-" +
 		"x64 --run=true --islands-debug"),
 	"validate-islands-debug-smoke": ("go run ./tools/cmd/repo smoke-report-to-checklist --" +
 		"validate-only"),

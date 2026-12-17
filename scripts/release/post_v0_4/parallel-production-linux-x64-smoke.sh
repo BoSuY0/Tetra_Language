@@ -38,6 +38,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 cd "$repo_root"
+export GOTOOLCHAIN=go1.26.5 GOEXPERIMENT=nodwarf5 CGO_ENABLED=0 GOAMD64=v1
 mkdir -p "$report_dir"
 report_path="$report_dir/parallel-production-linux-x64.json"
 

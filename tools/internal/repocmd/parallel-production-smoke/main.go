@@ -12,9 +12,10 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
-	"tetra_language/internal/strictjson"
 	"time"
 
+	"tetra_language/compiler/runtime/parallelrt"
+	"tetra_language/internal/strictjson"
 	"tetra_language/tools/validators/parallelprod"
 )
 
@@ -51,11 +52,23 @@ func main() {
 	flag.StringVar(
 		&opt.TetraPath,
 		"tetra",
-		"",
-		"tetra CLI path; defaults to a fresh temp build from ./cli/cmd/tetra",
+		"./tetra",
+		"path to the bootstrapped release compiler",
 	)
+	scheduler := flag.Bool("scheduler-evidence", false, "emit scheduler evidence only")
 	flag.BoolVar(&opt.KeepWork, "keep-work", false, "keep temporary build directory")
 	flag.Parse()
+	if *scheduler {
+		data, err := parallelrt.CollectPrototypeEvidence()
+		if err == nil {
+			err = json.NewEncoder(os.Stdout).Encode(data)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if opt.ReportPath == "" {
 		fmt.Fprintln(os.Stderr, "error: --report is required")
 		os.Exit(2)
@@ -85,24 +98,7 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 	if err := os.MkdirAll(filepath.Dir(opt.ReportPath), 0o755); err != nil {
 		return err
 	}
-	if opt.TetraPath == "" {
-		r.tetraPath = filepath.Join(workDir, "tetra")
-		res := runCommand(
-			ctx,
-			30*time.Second,
-			"go",
-			"build",
-			"-o",
-			r.tetraPath,
-			"./cli/cmd/tetra",
-		)
-		r.recordProcess("tetra build", "build", "go build ./cli/cmd/tetra", res)
-		if res.err != nil {
-			return fmt.Errorf("build smoke tetra CLI: %s", res.output)
-		}
-	} else {
-		r.tetraPath = opt.TetraPath
-	}
+	r.tetraPath = opt.TetraPath
 
 	if err := r.runExecutableEvidence(ctx); err != nil {
 		return err
@@ -122,6 +118,7 @@ func runSmoke(ctx context.Context, opt smokeOptions) error {
 func (r *smokeRunner) runExecutableEvidence(ctx context.Context) error {
 	if err := r.runExample(ctx, executableCase{
 		name:          "wait composition",
+		deterministic: true,
 		sourcePath:    filepath.Join("examples", "actors", "async", "wait_composition_smoke.tetra"),
 		expectedExit:  0,
 		processName:   "parallel smoke app",
@@ -136,6 +133,7 @@ func (r *smokeRunner) runExecutableEvidence(ctx context.Context) error {
 	if err := r.runExample(ctx, executableCase{
 		name:          "deadline aware waits",
 		sourcePath:    filepath.Join("examples", "actors", "async", "deadline_aware_waits_smoke.tetra"),
+		deterministic: true,
 		expectedExit:  0,
 		processName:   "deadline aware waits",
 		processKind:   "app",
@@ -187,6 +185,7 @@ func (r *smokeRunner) runExecutableEvidence(ctx context.Context) error {
 	}
 	if err := r.runExample(ctx, executableCase{
 		name:          "task group cancel",
+		deterministic: true,
 		sourcePath:    filepath.Join("examples", "actors", "tasks", "task_group_cancel_smoke.tetra"),
 		expectedExit:  1,
 		recordProcess: false,
@@ -225,6 +224,7 @@ type executableCase struct {
 	sourcePath    string
 	expectedExit  int
 	runtimeMode   string
+	deterministic bool
 	processName   string
 	processKind   string
 	recordProcess bool
@@ -234,11 +234,15 @@ type executableCase struct {
 func (r *smokeRunner) runExample(ctx context.Context, tc executableCase) error {
 	outPath := filepath.Join(r.workDir, strings.ReplaceAll(tc.name, " ", "-"))
 	args := []string{"build", "--target", "linux-x64", "-o", outPath}
+	if tc.deterministic {
+		args = append(args, "--deterministic-clock")
+	}
 	if tc.runtimeMode != "" {
 		args = append(args, "--runtime", tc.runtimeMode)
 	}
 	args = append(args, tc.sourcePath)
 	build := runCommand(ctx, 30*time.Second, r.tetraPath, args...)
+	r.recordProcess(tc.name+" build", "build", r.tetraPath+" "+strings.Join(args, " "), build)
 	if build.err != nil {
 		r.appendFailedCases(tc.cases, fmt.Sprintf("build failed: %s", build.output))
 		return fmt.Errorf("build %s: %s", tc.name, build.output)
@@ -278,77 +282,77 @@ func (r *smokeRunner) runCompilerEvidence(ctx context.Context) error {
 		{
 			name:          "actor mailbox backpressure",
 			kind:          "negative",
-			pkg:           "./compiler",
+			pkg:           "./compiler/driver",
 			pattern:       "TestActorMailboxFullReturnsCheckedBackpressure",
 			expectedError: "mailbox full/backpressure",
 		},
 		{
 			name:          "message pool exhaustion",
 			kind:          "negative",
-			pkg:           "./compiler",
+			pkg:           "./compiler/driver",
 			pattern:       "TestActorMessagePoolExhaustionReturnsCheckedFailure",
 			expectedError: "message pool exhausted",
 		},
 		{
 			name:          "invalid actor handle send",
 			kind:          "negative",
-			pkg:           "./compiler",
+			pkg:           "./compiler/driver",
 			pattern:       "TestActorInvalidHandleSendReturnsCheckedFailure",
 			expectedError: "invalid actor handle",
 		},
 		{
 			name:          "done actor send",
 			kind:          "negative",
-			pkg:           "./compiler",
+			pkg:           "./compiler/driver",
 			pattern:       "TestActorSendToDoneActorReturnsCheckedFailure",
 			expectedError: "done actor",
 		},
 		{
 			name:          "actor failure handling",
 			kind:          "negative",
-			pkg:           "./tools/internal/repocmd/distributed-actor-runtime-smoke",
-			pattern:       "TestBuildReportProducesValidDistributedActorRuntimeEvidence",
+			pkg:           "./cli/internal/actornet",
+			pattern:       "TestBrokerReportsNodeDownForMissingDestination",
 			expectedError: "missing-node failure",
 		},
 		{
 			name:          "invalid handle diagnostics",
 			kind:          "negative",
-			pkg:           "./compiler/tests/ownership",
+			pkg:           "./compiler/tests/ownership/actor_task",
 			pattern:       "TestReleaseTraceabilityLifetimeAndRaceSafetyNegativeActorTaskOwnership",
 			expectedError: "invalid handle",
 		},
 		{
 			name:          "resource double join diagnostic",
 			kind:          "negative",
-			pkg:           "./cli/cmd/tetra",
+			pkg:           "./cli/internal/cmd",
 			pattern:       "TestCheckCommandJSONDiagnosticsForResourceDoubleJoinCode",
 			expectedError: "joined",
 		},
 		{
 			name:          "task group use-after-close diagnostic",
 			kind:          "negative",
-			pkg:           "./cli/cmd/tetra",
+			pkg:           "./cli/internal/cmd",
 			pattern:       "TestCheckCommandJSONDiagnosticsForTaskGroupUseAfterCloseCode",
 			expectedError: "closed",
 		},
 		{
 			name:          "ownership transfer across task boundary",
 			kind:          "negative",
-			pkg:           "./compiler/tests/ownership",
+			pkg:           "./compiler/tests/ownership/actor_task",
 			pattern:       "TestReleaseTraceabilityLifetimeAndRaceSafetyNegativeActorTaskOwnership",
 			expectedError: "transfer",
 		},
 		{
 			name:          "ownership transfer across actor boundary",
 			kind:          "negative",
-			pkg:           "./compiler/tests/ownership",
+			pkg:           "./compiler/tests/ownership/actor_task",
 			pattern:       "TestReleaseTraceabilityLifetimeAndRaceSafetyNegativeActorTaskOwnership",
 			expectedError: "transfer",
 		},
 		{
 			name:          "race-safety shared mutable rejection",
 			kind:          "negative",
-			pkg:           "./compiler/tests/ownership",
+			pkg:           "./compiler/tests/ownership/actor_task",
 			pattern:       "TestReleaseTraceabilityLifetimeAndRaceSafetyNegativeActorTaskOwnership",
 			expectedError: "shared mutable",
 		},
@@ -362,7 +366,7 @@ func (r *smokeRunner) runCompilerEvidence(ctx context.Context) error {
 			name:    "actor island boundary proof",
 			kind:    "positive",
 			pkg:     "./compiler/sema/semantics",
-			pattern: "TestMemoryBoundaryHandoffCoverageRecordsActorTaskIslandFacts",
+			pattern: "TestMemoryBoundaryHandoffAuditCoversP10PlanRows",
 		},
 		{
 			name:    "actor broker leak cleanup",
@@ -373,33 +377,33 @@ func (r *smokeRunner) runCompilerEvidence(ctx context.Context) error {
 		{
 			name:          "task group cancel wakes deadline join",
 			kind:          "negative",
-			pkg:           "./compiler",
+			pkg:           "./compiler/driver",
 			pattern:       "TestTaskGroupCancelWakesJoinUntilBeforeDeadlineBuildAndRun",
 			expectedError: "cancelled before deadline",
 		},
 		{
 			name:          "actor recv cancel wake",
 			kind:          "negative",
-			pkg:           "./compiler",
+			pkg:           "./compiler/driver",
 			pattern:       "TestTaskGroupCancelWakesActorRecvUntilBeforeDeadlineBuildAndRun",
 			expectedError: "actor recv cancel wake",
 		},
 		{
 			name:    "nested cancellation propagation",
 			kind:    "positive",
-			pkg:     "./compiler",
+			pkg:     "./compiler/driver",
 			pattern: "TestTaskCancellationCheckpointInheritedByNestedChildBuildAndRun",
 		},
 		{
 			name:    "task actor mailbox handoff",
 			kind:    "positive",
-			pkg:     "./compiler",
+			pkg:     "./compiler/driver",
 			pattern: "TestTaskSpawnsActorAndReceivesMailboxReplyBuildAndRun",
 		},
 		{
 			name:          "actor fanout mailbox drain soak",
 			kind:          "stress",
-			pkg:           "./compiler",
+			pkg:           "./compiler/driver",
 			pattern:       "TestActorFanoutMailboxDrainSoakBuildAndRun",
 			iterations:    512,
 			seed:          "actor-fanout-mailbox-drain-v1",
@@ -407,17 +411,8 @@ func (r *smokeRunner) runCompilerEvidence(ctx context.Context) error {
 		},
 	}
 	for _, tc := range tests {
-		res := runCommand(
-			ctx,
-			90*time.Second,
-			"go",
-			"test",
-			tc.pkg,
-			"-run",
-			tc.pattern,
-			"-count=1",
-		)
-		if res.err != nil || res.exitCode != 0 {
+		res := runEvidenceTests(ctx, tc.pkg, tc.pattern)
+		if res.err != nil {
 			r.cases = append(
 				r.cases,
 				failedCase(tc.name, tc.kind, tc.expectedError, res.output),
@@ -445,35 +440,50 @@ func (r *smokeRunner) runCompilerEvidence(ctx context.Context) error {
 	return nil
 }
 
+func runEvidenceTests(ctx context.Context, pkg string, names ...string) processResult {
+	pattern := "^(" + strings.Join(names, "|") + ")$"
+	res := runCommand(ctx, 90*time.Second, "go", "test", pkg, "-run", pattern, "-v", "-count=1")
+	if res.err != nil {
+		return res
+	}
+	// A missing or skipped test is not evidence, even when go test exits successfully.
+	for _, name := range names {
+		if !strings.Contains(res.output, "--- PASS: "+name+" (") {
+			res.err = fmt.Errorf("no pass recorded for %s in %s", name, pkg)
+			res.output = res.err.Error() + "\n" + res.output
+			break
+		}
+	}
+	return res
+}
+
 func (r *smokeRunner) runBoundaryCoverageEvidence(ctx context.Context) error {
 	tests := []struct {
-		pkg     string
-		pattern string
+		pkg   string
+		names []string
 	}{
 		{
 			pkg: "./compiler/tests/semantics",
-			pattern: ("^(TestTaskSpawnRequiresRuntimeUse|TestTaskSpawnRejectsMutableGlo" +
-				"balTarget|TestActorSpawnRejectsMutableGlobalTarget|TestTaskSpawnAllowsIm" +
-				"mutableGlobalTarget|TestTaskSpawnGroupTypedRejectsMutableGlobalTarget)$"),
+			names: []string{
+				"TestTaskSpawnRequiresRuntimeUse",
+				"TestTaskSpawnRejectsMutableGlobalTarget",
+				"TestActorSpawnRejectsMutableGlobalTarget",
+				"TestTaskSpawnAllowsImmutableGlobalTarget",
+				"TestTaskSpawnGroupTypedRejectsMutableGlobalTarget",
+			},
 		},
 		{
 			pkg: "./compiler/tests/safety/effects",
-			pattern: ("^(TestEffectsAliasesAndUnsafeRemainSeparate|TestEffectsRequireAc" +
-				"torsUse|TestUnsafeStillRequiredWithEffectGroups)$"),
+			names: []string{
+				"TestEffectsAliasesAndUnsafeRemainSeparate",
+				"TestEffectsRequireActorsUse",
+				"TestUnsafeStillRequiredWithEffectGroups",
+			},
 		},
 	}
 	for _, tc := range tests {
-		res := runCommand(
-			ctx,
-			90*time.Second,
-			"go",
-			"test",
-			tc.pkg,
-			"-run",
-			tc.pattern,
-			"-count=1",
-		)
-		if res.err != nil || res.exitCode != 0 {
+		res := runEvidenceTests(ctx, tc.pkg, tc.names...)
+		if res.err != nil {
 			r.cases = append(
 				r.cases,
 				failedCase(
@@ -770,12 +780,12 @@ func (r *smokeRunner) runSchedulerPrototypeEvidence(ctx context.Context) error {
 		90*time.Second,
 		"go",
 		"run",
-		"./compiler/cmd/parallelrt-evidence",
+		"./tools/cmd/repo", "parallel-production-smoke", "--scheduler-evidence",
 	)
 	r.recordProcess(
 		"parallel scheduler prototype evidence",
 		"benchmark",
-		"go run ./compiler/cmd/parallelrt-evidence",
+		"go run ./tools/cmd/repo parallel-production-smoke --scheduler-evidence",
 		evidence,
 	)
 	if evidence.err != nil || evidence.exitCode != 0 {

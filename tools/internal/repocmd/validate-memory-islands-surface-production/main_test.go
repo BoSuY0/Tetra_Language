@@ -322,7 +322,7 @@ func writeIntegratedFixture(t *testing.T) string {
 				},
 				map[string]any{
 					"name": "islands-debug-smoke",
-					"command": ("go run ./cli/cmd/tetra smoke --target linux-x64 --run=true --" +
+					"command": ("./tetra smoke --target linux-x64 --run=true --" +
 						"islands-debug --report reports/integrated/islands-debug-smoke.json"),
 				},
 				map[string]any{
