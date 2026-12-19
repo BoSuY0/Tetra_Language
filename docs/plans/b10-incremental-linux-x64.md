@@ -229,6 +229,19 @@ in that module are the quote and the single reachable rate.
   temporary PostgreSQL database. It verified health and authenticated jobs responses.
   The eight runs took 87.629–90.202 ms each, excluding database setup.
 
+## Bootstrap seed
+
+The first native gate on `a0471e12b` failed in `text_literals.mjs`. The original
+unbundled seed still pinned the old standard library catalog. It independently
+reproduced `unexpected compiler asset digest` on the greeting program. Its first
+unbundled rebuild predates the new lowering. The next two unbundled rebuilds and
+the measured compiler's unbundled build agreed at `a406b5b7`. Each used
+`build --memory-runtime-v2 -I . -o NEW tetra-compiler`. The new seed passed the
+literal test and produced the measured candidate byte for byte with
+`build --bundle-toolchain -I . -o NEW tetra-compiler`. The repository seed is the
+fixed point compressed with `gzip -n -9`. The original and its receipt remain in
+`839ec7b45`. No launcher or bootstrap assertion changed.
+
 ## Reading the raw log
 
 `sample` lines give a workload, sample number, seven baseline microsecond values,
