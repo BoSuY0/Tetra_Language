@@ -1869,4 +1869,33 @@ Counts below describe live cases, not a sum of potentially overlapping checks.
   run both required gates on that tree. B12 remains open. No performance
   budget change, load run, soak or production readiness claim.
 
+### Gate repairs on 3a2d8bc9d
+
+- The staged scope had 167 additions, 84 modifications and the reviewed
+  B6 deletion. The isolated checkout matched tree 6785dbb9. pre-index6,
+  index6 and both cached whitespace checks passed before the local commit.
+- gate6-selfhost reproduced an old standard catalog pin in the unbundled
+  n97c seed at text_literals.mjs. That seed still built the new compiler.
+  Reproduced with the original seed separately. Regenerated the tracked
+  Linux x64 seed from the committed Tetra sources using that verified seed,
+  `build --memory-runtime-v2 -I . tetra-compiler` and deterministic
+  `gzip -n -9`. Four unbundled builds (original seed, two successive
+  rebuilds and inc6) matched at 991d9d19. The new seed built the identical
+  bundled inc6; the failed literal suite passed. Kept the original seed
+  and receipt under the private bootstrap directory and in 3a2d8bc9d.
+  No installed compiler, launcher, bootstrap check or asset rule changed.
+- gate6-ci initially missed the Graphify interpreter link in the private
+  sandbox. Included its installed target and the resolved local Todium
+  executable. The skipped scope contract then ran and passed. The cold
+  Graphify export failed one of twelve queries. The converter folds case;
+  the corpus includes three distinct pairs of global identifiers that
+  collide after normalization. Kept this cold graph for diagnosis.
+  Resumed from the previous graph and manifest as incremental inputs,
+  without its receipt or CodeGraph database. The scoped scan identified
+  111 stale paths before refresh. Require current source validation and
+  all twelve unmodified baseline queries. Cold indexing remains a tooling
+  limitation. Neither initial gate is a pass.
+- Next: repeat preflight, refresh and commit the reproducible seed and
+  receipt before running both gates again in the detached checkout.
+
 <!-- next-check -->
