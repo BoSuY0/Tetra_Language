@@ -1,0 +1,358 @@
+// Pair both compilers on the same files. Warm and edited paths have independent
+// generations. Each cache is primed at revision 30; edited inputs never repeat.
+module backend_builds
+
+import backend_tool as t
+import backend_workspace as workspace
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as str
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.clock as clock
+import runtime.entries as entries
+import runtime.files as files
+import runtime.stream as stream
+
+var compiler: [2]Int
+var roots: Int
+var scenario: Int
+var service: Bool
+var entry: Int
+var leaf: Int
+var original: Int
+var row: [16]Int
+var sorted: [640]Int
+var compare_us: Int
+var execute_us: Int
+var paired: Int
+var missed: Int
+
+func key(c: Int, lane: Int, i: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.raw("case-")
+    str.emit(scenario)
+    bin.byte0(45)
+    bin.number(c)
+    bin.byte0(45)
+    bin.number(lane)
+    if lane == 2 && i >= 0:
+        bin.byte0(45)
+        bin.number(i)
+    return paths.join(t.root(), str.capture(mark))
+
+func output(c: Int, lane: Int) -> Int
+uses io:
+    return str.join(key(c, lane, -1), ".out", 0)
+
+func compile(c: Int, lane: Int, i: Int) -> Int
+uses io, link:
+    var cmd = t.command(compiler[c])
+    t.arg(cmd, "build")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    if service:
+        t.arg(cmd, "-I")
+        t.path(cmd, roots)
+        t.arg(cmd, "-l")
+        t.arg(cmd, "ssl")
+        t.arg(cmd, "-l")
+        t.arg(cmd, "crypto")
+    if lane == 2 || lane == 3 || lane == 6:
+        t.arg(cmd, "--incremental")
+        t.path(cmd, key(c, lane, i))
+    t.arg(cmd, "-o")
+    t.path(cmd, output(c, lane))
+    t.path(cmd, entry)
+    t.run(cmd, 0)
+    row[c * 8 + lane] = t.micros()
+    return t.micros()
+
+func verify(c: Int, first: Int, stop: Int, expected: Int) -> Int
+uses io, link:
+    let start = clock.now()
+    let digest = content.file(output(c, first)).hash
+    for lane in (first + 1)..<stop:
+        t.require(content.file(output(c, lane)).hash == digest, "different incremental output")
+    compare_us += t.since(start)
+    if !service:
+        let execute = clock.now()
+        for lane in first..<stop:
+            var cmd = t.command(output(c, lane))
+            t.run(cmd, expected)
+        execute_us += t.since(execute)
+    return digest
+
+func bytes(dir: Int) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(dir), false)
+    t.require(fd >= 0, "missing incremental generation")
+    defer:
+        files.close(fd)
+    var total = 0
+    entries.start(0)
+    while entries.advance(fd, 0):
+        let file = files.open(fd, entries.name(0), 2048)
+        t.require(file >= 0 && files.owned_file(file), "unexpected cache file")
+        total += linux.lseek(file as i64, 0i64, 2) as Int
+        files.close(file)
+    return total
+
+func number(n: Int) -> Int:
+    bin.byte0(32)
+    if n < 0:
+        bin.byte0(45)
+        return bin.number(-n)
+    return bin.number(n)
+
+func flush() -> Int
+uses io:
+    bin.byte0(10)
+    bin.send(1)
+    return bin.rewind(0)
+
+func insert(col: Int, i: Int, value: Int) -> Int:
+    let base = col * 20
+    var j = base + i
+    while j > base && sorted[j - 1] > value:
+        sorted[j] = sorted[j - 1]
+        j -= 1
+    sorted[j] = value
+    return value
+
+func record(i: Int) -> Int
+uses io:
+    bin.raw("sample ")
+    str.emit(scenario)
+    number(i + 1)
+    for c in 0..<2:
+        let base = c * 8
+        for lane in 0..<7:
+            number(insert(base + lane, i, row[base + lane]))
+        for k in 0..<2:
+            let p = base + k * 4
+            var delta = row[p] - row[p + 1]
+            if delta < 0:
+                delta = -delta
+            insert(16 + c * 4 + k * 2, i, delta)
+            insert(17 + c * 4 + k * 2, i, row[p] - row[base + 3 + 3 * k])
+    for lane in 0..<7:
+        insert(24 + lane, i, row[lane] - row[8 + lane])
+    number(insert(7, i, compare_us))
+    number(insert(15, i, execute_us))
+    return flush()
+
+func summary() -> Int
+uses io:
+    for col in 0..<31:
+        bin.raw("p50/p95 ")
+        str.emit(scenario)
+        number(col)
+        number(sorted[col * 20 + 9])
+        number(sorted[col * 20 + 18])
+        flush()
+    // Require a margin over same-rank repeat jitter and the observed
+    // displacement of the same quantile in an independent plain run.
+    for k in 0..<2:
+        for q in 0..<2:
+            let r = 9 + q * 9
+            let j = (8 + 4 * k) * 20 + r
+            let p = sorted[j]
+            let other = sorted[j + 20]
+            var noise = p - other
+            if noise < 0:
+                noise = -noise
+            let jitter = sorted[(20 + 2 * k) * 20 + r]
+            if noise < jitter:
+                noise = jitter
+            var plain = p
+            if other < plain:
+                plain = other
+            let gain = plain - sorted[(11 + 3 * k) * 20 + r]
+            bin.raw("gain/noise ")
+            str.emit(scenario)
+            number(k)
+            number(50 + q * 45)
+            number(gain)
+            number(noise)
+            if gain <= noise:
+                bin.raw(" MISS")
+                missed += 1
+            flush()
+    return 0
+
+func edit(n: Int) -> Int
+uses io:
+    var next = original
+    if n != 30:
+        if service:
+            let upper = "SELECT"
+            let lower = "select"
+            for i in 0..<6:
+                if (n - 30) & (1 << i) != 0:
+                    bin.byte0(lower[i] as Int)
+                else:
+                    bin.byte0(upper[i] as Int)
+            bin.raw(" * FROM jobs.claim()")
+            next = t.replace(original, "SELECT * FROM jobs.claim()", str.capture(0))
+        else if str.is(scenario, "client"):
+            next = t.replace(original, "return 30\n", str.join(str.literal("return "), "",
+                str.join(t.numeric(n), "\n", 0)))
+        else:
+            next = t.replace(original, "+ 30", str.join(str.literal("+ "), "", t.numeric(n)))
+    return paths.install(leaf, paths.prior(leaf), str.text(next))
+
+func pair(i: Int, edited: Bool) -> Int
+uses io, link:
+    var first = 0
+    var stop = 4
+    var revision = 30
+    if edited:
+        first = 4
+        stop = 7
+        revision = i + 31
+    edit(revision)
+    for j in 0..<2:
+        let c = (i + j) & 1
+        let reverse = (i + c) & 1
+        for k in first..<stop:
+            var lane = k
+            if reverse == 1:
+                lane = first + stop - k - 1
+            compile(c, lane, i)
+    let left = verify(0, first, stop, revision)
+    let right = verify(1, first, stop, revision)
+    t.require(left == right, "compilers disagree on image")
+    if edited:
+        t.require(right != paired, "edit did not change executable")
+    else:
+        paired = right
+    return 0
+
+func benchmark(
+    label: borrow String,
+    main_file: borrow String,
+    source: borrow String,
+    groups: Int
+) -> Int
+uses io, link:
+    scenario = str.literal(label)
+    entry = str.literal(main_file)
+    leaf = str.literal(source)
+    original = paths.read(leaf)
+    service = str.is(scenario, "api")
+    for c in 0..<2:
+        for k in 0..<7:
+            if k != 2:
+                compile(c, k, -1)
+    var samples = 20
+    if compiler[0] == compiler[1]:
+        print("SMOKE ONLY: same compiler, two pairs; no gate result\n")
+        samples = 2
+    for i in 0..<samples:
+        compare_us = 0
+        execute_us = 0
+        pair(i, false)
+        pair(i, true)
+        record(i)
+        let hit = paths.read(t.nth(key(1, 3, i), ".stats", 0))
+        t.require(t.occurrences(hit, "path=unchanged") == 1, "missing unchanged link")
+        let cache = key(1, 6, i)
+        let path = paths.read(t.nth(cache, ".stats", 0))
+        t.require(t.occurrences(path, "path=relink") == 1 &&
+            t.occurrences(path, "ir_reused=1 ") == 1 &&
+            t.occurrences(path, " code_reused=") > t.occurrences(path, " code_reused=0\n"),
+            "no edited unit or machine-code reuse")
+        if groups != 0:
+            t.require(t.occurrences(path, "code_reused=129\n") == groups,
+                "expected all reachable transform and sum functions")
+        if str.is(scenario, "client"):
+            let rates = "rates checked=0 ir_reused=1 codegen=0 code_reused=2"
+            t.require(t.occurrences(path, rates) == 1, "expected quote and exactly one rate")
+        if i == 0:
+            for c in 0..<2:
+                let folder = key(c, 6, i)
+                let report = paths.read(t.nth(folder, ".stats", 0))
+                stream.write(1, str.text(report))
+    if samples < 20:
+        return 0
+    for c in 0..<2:
+        bin.raw("cache bytes empty/warm/edit ")
+        str.emit(scenario)
+        number(c)
+        number(bytes(key(c, 2, 19)))
+        number(bytes(key(c, 3, 19)))
+        number(bytes(key(c, 6, 19)))
+        flush()
+    return summary()
+
+func group(i: Int) -> Int
+uses io:
+    let prefix = str.join(str.literal("group"), "", t.numeric(i))
+    let at = bin.pos()
+    bin.raw("module ")
+    str.emit(prefix)
+    bin.raw("\n\n")
+    for j in 0..<128:
+        bin.raw("func transform")
+        bin.number(j)
+        bin.raw("(x: Int) -> Int:\n    let a = x + ")
+        bin.number(i * 128 + j)
+        bin.raw("\n    let b = a * 3\n    return b - x\n\n")
+    bin.raw("pub func sum(n: Int) -> Int:\n    var result = 0\n")
+    for j in 0..<128:
+        bin.raw("    result += transform")
+        bin.number(j)
+        bin.raw("(n)\n")
+    bin.raw("    return result\n")
+    let data = str.capture(at)
+    let file = str.join(prefix, ".t4", 0)
+    return paths.install(file, paths.prior(file), str.text(data))
+
+func scalable(label: borrow String, count: Int) -> Int
+uses io, link:
+    let dir = paths.child(t.root(), label)
+    files.close(paths.directories(dir, true))
+    t.enter(dir)
+    for i in 0..<count:
+        group(i)
+    bin.raw("module main\nimport delta as d\n")
+    for i in 0..<count:
+        bin.raw("import group")
+        bin.number(i)
+        bin.raw(" as m")
+        bin.number(i)
+        bin.byte0(10)
+    bin.raw("\nfunc main() -> Int:\n    var n = 0\n")
+    for i in 0..<count:
+        bin.raw("    n += m")
+        bin.number(i)
+        bin.raw(".sum(5)\n")
+    let n = count * 128
+    bin.raw("    return n - ")
+    bin.number(10 * n + 3 * n * (n - 1) / 2)
+    bin.raw(" + d.offset()\n")
+    let main0 = str.capture(0)
+    paths.install(str.literal("main.t4"), -1, str.text(main0))
+    bin.raw("module delta\nfunc step(x: Int) -> Int:\n    return x + 30\n")
+    bin.raw("pub func offset() -> Int:\n    return step(0)\n")
+    let source = str.capture(0)
+    paths.install(str.literal("delta.t4"), -1, str.text(source))
+    return benchmark(label, "main.t4", "delta.t4", count)
+
+func main() -> Int
+uses io, link:
+    t.open("builds", 4)
+    defer:
+        t.close()
+    compiler[0] = t.cc()
+    compiler[1] = t.parameter(2)
+    roots = t.parameter(3)
+    workspace.generate()
+    benchmark("client", "client0/main.t4", "client0/rates.t4", 0)
+    benchmark("api", "api/main.t4", "api/main.t4", 0)
+    scalable("small", 4)
+    scalable("medium", 12)
+    scalable("large", 32)
+    return missed

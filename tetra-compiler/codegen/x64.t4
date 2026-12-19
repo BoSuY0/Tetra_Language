@@ -1264,6 +1264,7 @@ uses io:
 
 pub func generate() -> Int
 uses io:
+    let started = host.tick()
     if host.kernel() && !host.relocatable():
         return bare_image()
     let ordinary = objects.prepare(owner.prepare(storage.bytes()), sensitive.required())
@@ -1423,6 +1424,8 @@ uses io:
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
             fast.transfer(true, i)
         else:
+            if ir.op(i) == ir.IMM || ir.op(i) == ir.TEXT:
+                incremental.operand(caller, i, bin.pos())
             instruction(ir.op(i), ir.arg(i), ir.aux(i))
         if (scoped || byte_scope) && ir.op(i) == ir.ENTER:
             storage.checkpoint(byte_scope)
@@ -1434,6 +1437,10 @@ uses io:
     ir.rewind(stop)
     links.label(ir.pc())
     fault.finish()
+    host.took(8, started)
+    let linking = host.tick()
+    defer:
+        host.took(9, linking)
     if object_output:
         return library.finish(memory)
     if host.object():

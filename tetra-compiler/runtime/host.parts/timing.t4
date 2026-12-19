@@ -1,0 +1,106 @@
+module runtime.host
+
+var identity_page: i64
+
+// Hash every byte of the actual running image, including the trailer. A
+// single supervised worker overlaps this read with source discovery. There
+// is no persistent metadata hint or path-based shortcut to authenticate.
+pub func start_identity() -> Bool
+uses io:
+    if incremental_at == 0 || !link_cache() || mesh() || analysis.active() || kernel() ||
+       debug() || profiling() || reports.requested():
+        return false
+    identity_page = linux.mmap(0usize, 4096usize, 3u64, 33u64, -1i64, 0u64)
+    return identity_page > 0i64
+
+pub func hash_image() -> Int
+uses io:
+    let start = sha.now()
+    let file = bundle.identity()
+    unsafe:
+        let words = identity_page as *mut i64
+        words.write(file.bytes)
+        words.offset(1isize).write(sha.now() - start)
+        let p = identity_page as *mut u8
+        for i in 0..<64:
+            p.offset((16 + i) as isize).write(wire.view_byte(file.hash, i) as u8)
+        linux.syscall1(231u64, 0u64)
+    return 0
+
+pub func finish_identity(status: Int) -> Int
+uses io:
+    unsafe:
+        let words = identity_page as *const i64
+        if status != 0 || words.read() <= 0i64:
+            return fail("cannot hash incremental compiler")
+        sha.count(11, words.read() as Int)
+        sha.count(12, words.read() as Int)
+        sha.worker_time(words.offset(1isize).read())
+    return 0
+
+pub func image_digest() -> wire.View
+uses io:
+    if identity_page <= 0i64:
+        let start = sha.now()
+        let exe = bundle.identity()
+        sha.elapsed(0, start)
+        return exe.hash
+    unsafe:
+        let p = identity_page as *const u8
+        return wire.View(data: p.offset(16isize), len: 64)
+
+pub func force_units() -> Bool:
+    return incremental_force
+
+pub func link_cache() -> Bool:
+    return command == 1 && saving() && standalone_linux() && !bundling() &&
+        !multiple() && !project_paths && !force_units() && external_count == 0 &&
+        !cpu_receipt() && build_manifest() == 0 && !evidence() && !training()
+
+pub func bypass() -> Int
+uses io:
+    if incremental_profile:
+        message("incremental bypass: unsupported target, mode or incomplete inputs\n")
+    return 0
+
+pub func profile_counters(data: wire.View) -> Int
+uses io:
+    if incremental_profile:
+        stream.write(2, data)
+    return 0
+
+pub func tick() -> i64
+uses io:
+    return sha.now()
+
+pub func took(slot: Int, start: i64) -> Int
+uses io:
+    return sha.elapsed(slot, start)
+
+func metric(label: borrow String, value: i64) -> Int
+uses io:
+    message(label)
+    number(value as Int)
+    return 0
+
+// Inclusive times: parsing includes source reads and input hashes, analysis
+// includes body replay. Compiler hashing can run concurrently with parsing.
+pub func timings() -> Int
+uses io:
+    if !incremental_profile:
+        return 0
+    metric("incremental us compiler_hash=", sha.total(0) / 1000i64)
+    metric(" input_hash=", sha.total(1) / 1000i64)
+    metric(" parse=", sha.total(2) / 1000i64)
+    metric(" invalidate=", sha.total(3) / 1000i64)
+    metric(" cache_read=", sha.total(4) / 1000i64)
+    metric(" validate=", sha.total(5) / 1000i64)
+    metric(" ir_replay=", sha.total(6) / 1000i64)
+    metric(" analysis=", sha.total(7) / 1000i64)
+    metric(" x64=", sha.total(8) / 1000i64)
+    metric(" link_output=", sha.total(9) / 1000i64)
+    metric(" cache_write=", sha.total(10) / 1000i64)
+    metric(" bytes_read=", sha.total(11))
+    metric(" hashed=", sha.total(12))
+    metric(" written=", sha.total(13))
+    return message("\n")

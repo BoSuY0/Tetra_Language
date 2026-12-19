@@ -12,6 +12,7 @@ import runtime.stream as stream
 
 const ATTRIBUTE: String = "user.tetra.generated.sha256\x00"
 var stamp: [64]u8
+var wanted: [64]u8
 var target: [4096]u8
 var length: Int
 var parent: Int
@@ -83,6 +84,10 @@ func staging() -> wire.View:
 
 pub func begin(path: wire.View, permissions: Int, companion: Bool) -> Int
 uses io:
+    return prepare(path, permissions, companion, wire.text_view(""))
+
+func prepare(path: wire.View, permissions: Int, companion: Bool, expected: wire.View) -> Int
+uses io:
     let name = files.basename(path)
     if pending != 0 || name.len <= 0 || name.len >= 4096 || !wire.no_nul(path):
         return host.fail("invalid compiler output path")
@@ -98,13 +103,27 @@ uses io:
     prior = existing(parent, leaf(), companion)
     var mode = permissions
     if prior >= 0:
-        mode &= files.permissions(prior)
+        let before = files.permissions(prior)
+        mode &= before
+        // existing verified the entire prior file against its ownership
+        // stamp. Reuse it only while the checked inode is still current.
+        if expected.len == 64 && mode == before && matches(expected) &&
+           files.current(parent, leaf().data):
+            files.close(prior)
+            files.close(parent)
+            return -1
     let tmp = staging()
     let slot = wire.View(data: tmp.data, len: tmp.len - 1)
     pending = files.open_mode(parent, slot, 194, mode)
     if pending < 0:
         return host.fail("cannot create output; check for concurrent builds")
     return pending
+
+func matches(expected: wire.View) -> Bool:
+    for i in 0..<64:
+        if wire.view_byte(expected, i) != stamp[i] as Int:
+            return false
+    return true
 
 func mark(fd: Int, hash: wire.View) -> Bool
 uses io:
@@ -136,6 +155,7 @@ uses io:
         return host.fail("unmatched compiler output")
     if !stream.send(fd, data):
         return commit(fd, wire.text_view(""))
+    digest.count(13, data.len)
     return 0
 
 pub func finish(fd: Int) -> Int
@@ -147,6 +167,18 @@ uses io:
 
 pub func save(path: wire.View, data: wire.View, mode: Int, companion: Bool) -> Int
 uses io:
+    if host.incremental().len != 0 && host.kind() == 1 && !companion:
+        // digest.hex returns shared storage, also used while checking prior.
+        let hash = digest.hex(data)
+        for i in 0..<64:
+            wanted[i] = wire.view_byte(hash, i) as u8
+        unsafe:
+            let expected = wire.View(data: wanted.ptr as *const u8, len: 64)
+            let output = prepare(path, mode, false, expected)
+            if output < 0:
+                return 0
+            append(output, data)
+            return commit(output, expected)
     let fd = begin(path, mode, companion)
     append(fd, data)
     return commit(fd, digest.hex(data))

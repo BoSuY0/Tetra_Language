@@ -1,0 +1,284 @@
+// Reuse a validated link only after import resolution, ordered-part discovery,
+// permissions and contract checks. A typed operand can change
+// without moving any other instruction. All other edits use ordinary units.
+module frontend.flow
+
+const SLOT: Int = 32
+var sources: Int
+var modules: Int
+var layout_key: Int
+var image_size: Int
+var operands: Int
+var functions: [4096]Int
+var operand_tokens: [4096]Int
+var offsets: [4096]Int
+var instructions: [4096]Int
+var entries: [512]Int
+var changed: [2048]Int
+
+func layout() -> Int
+uses io:
+    let start = bin.pos()
+    bin.word(modules)
+    for m in 1..<(modules + 1):
+        key_field(catalog.module_request(m))
+        bin.word(catalog.files(m))
+        for i in 0..<catalog.files(m):
+            let data = catalog.unit_source(m, i)
+            bin.word(catalog.unit_offset(m, i))
+            bin.word(data.len)
+            key_field(inputs.origin(data))
+    return snapshot(start)
+
+func relocatable_leaf(id: Int) -> Bool:
+    if layout_key == 0 || sym.typ(id) != 1 || host.level_three():
+        return false
+    let t = sym.body(id)
+    let end = catalog.function_end(id)
+    if !lex.eq(t, "return") || lex.kind(end - 1) != 2:
+        return false
+    // At O3, scalar_leaf can also embed this immediate into callers.
+    return end == t + 2 || end == t + 4 && lex.kind(t + 1) == 1 &&
+        (lex.eq(t + 2, "+") || lex.eq(t + 2, "-") || lex.eq(t + 2, "*"))
+
+// Only canonical nonnegative Int tokens. Exclude prefixes, separators,
+// overflow, signs, and any transition that changes the push encoding.
+func decimal(start: Int, n: Int) -> Int:
+    if n <= 0 || n > 9 || n > 1 && host.byte_at(start) == 48:
+        return -1
+    var v = 0
+    for i in 0..<n:
+        let d = host.byte_at(start + i) - 48
+        if d < 0 || d > 9:
+            return -1
+        v = v * 10 + d
+    return v
+
+func plain_text(start: Int, n: Int) -> Bool:
+    if n < 3 || host.byte_at(start) != 34 || host.byte_at(start + n - 1) != 34:
+        return false
+    for i in 1..<(n - 1):
+        let c = host.byte_at(start + i)
+        if c < 32 || c > 126 || c == 34 || c == 92 || c == 123 || c == 125:
+            return false
+    return true
+
+// Called only for instructions actually emitted by the ordinary x64 path.
+// Bind the operand to the producer in the checked IR, not to a byte pattern
+// found by scanning the executable.
+pub func operand(id: Int, pc: Int, location: Int) -> Int:
+    if layout_key == 0 || id <= 0 || id > declarations_end || !published[id] ||
+       operands >= 4096:
+        return 0
+    let head = sym.value(id)
+    let tag = ir.op(pc)
+    var t = ir.arg(pc)
+    if tag == ir.IMM:
+        if !relocatable_leaf(id):
+            return 0
+        t = catalog.function_end(id) - 1
+        if t == sym.body(id) + 1:
+            if pc != head + 1 || ir.op(pc + 1) != ir.RET:
+                return 0
+        else:
+            if pc != head + 2 || ir.op(pc - 1) != ir.LOCAL || ir.op(pc + 1) != ir.BINARY ||
+               ir.arg(pc + 1) != t - 1 || ir.op(pc + 2) != ir.RET:
+                return 0
+        if decimal(lex.begin(t), lex.end(t) - lex.begin(t)) != ir.arg(pc):
+            return 0
+    else:
+        if tag != ir.TEXT || sym.typ(id) != 3 || t < sym.body(id) ||
+           t >= catalog.function_end(id) || ir.op(pc + 1) != ir.RET ||
+           !lex.eq(t - 1, "return") || !plain_text(lex.begin(t), lex.end(t) - lex.begin(t)):
+            return 0
+    if pc <= head || pc - head > MAX_OPS || lex.end(t) > sources:
+        return 0
+    functions[operands] = id
+    operand_tokens[operands] = t
+    instructions[operands] = pc - head - 1
+    offsets[operands] = location
+    if recording == id:
+        native_slot = location - code_start
+    operands += 1
+    return 0
+
+func save_link() -> Int
+uses io:
+    if layout_key == 0 || bin.pos() < 240 || ui.present() || catalog.telemetry_unit() != 0:
+        return 0
+    let count = catalog.module_count()
+    let size = 16 + count * 4 + operands * SLOT + sources + bin.pos()
+    let begin = unit_record(modules, size, 3, catalog.late_modules(), layout_key)
+    if begin == 0:
+        return 0
+    write_word(begin, sources)
+    write_word(begin + 4, bin.pos())
+    write_word(begin + 8, operands)
+    write_word(begin + 12, count)
+    var at = begin + 16
+    for m in 1..<(count + 1):
+        write_word(at, emitted[m] + restored[m])
+        at += 4
+    for i in 0..<operands:
+        let t = operand_tokens[i]
+        write_word(at, functions[i])
+        write_word(at + 4, t)
+        write_word(at + 8, instructions[i])
+        write_word(at + 12, offsets[i])
+        write_word(at + 16, lex.begin(t))
+        write_word(at + 20, lex.end(t) - lex.begin(t))
+        write_word(at + 24, sym.owner(functions[i]))
+        write_word(at + 28, sym.body(functions[i]))
+        at += SLOT
+    wire.put_view(fresh, at, host.view(0, sources))
+    wire.put_view(fresh, at + sources, bin.view())
+    return 0
+
+// Check each saved offset before accessing the typed body, source or image.
+// Never mutate the original on-disk generation, even after a successful link.
+func relocate(at: Int, raw: Int, image: Int, size: Int) -> Bool
+uses io:
+    let id = read_word(at)
+    let t = read_word(at + 4)
+    let op = read_word(at + 8)
+    let dest = read_word(at + 12)
+    let start = read_word(at + 16)
+    let m = read_word(at + 24)
+    let body = read_word(at + 28)
+    if id <= 0 || id >= 65536 || locations[id] == 0 || m < 1 || m > modules ||
+       !lex.recorded(t) || body <= 0 || body >= t || lex.begin(t) != start ||
+       lex.end(t) > sources || dest < 240 || dest >= size || op < 0 ||
+       op >= read_word(locations[id] + 4) / 16:
+        return false
+    let n = lex.end(t) - start
+    let data = host.view(start, n)
+    if n != read_word(at + 20):
+        return false
+    if bin.compare(data, wire.view(old_units, raw + start, n)) == 0:
+        return true
+    let record = locations[id] + HEADER + op * 16
+    let tag = read_word(record)
+    let pc = image + dest
+    // operand() only records checked, non-inlined scalar returns. Both
+    // the position in that body and the rest of the input must still match.
+    if tag == ir.IMM && lex.kind(t) == 2 && lex.eq(body, "return") &&
+       (t == body + 1 || t == body + 3):
+        let v = decimal(start, n)
+        if v < 0 || !immediate(pc, size - dest, read_word(record + 4), v, t - 1):
+            return false
+    else if tag == ir.TEXT && read_word(record + 4) == t - body:
+        if lex.kind(t) != 3 || !plain_text(start, n) || size - dest < 13 + n - 2 ||
+           wire.byte_at(old_units, pc) != 233 || !same_length(pc + 5, n - 2):
+            return false
+        wire.put_view(old_units, pc + 13, host.view(start + 1, n - 2))
+    else:
+        return false
+    wire.put_view(old_units, raw + start, data)
+    let bit = 1 << (id & 31)
+    if changed[id >> 5] & bit == 0:
+        changed[id >> 5] |= bit
+        entries[m] += 1
+    return true
+
+func same_length(at: Int, n: Int) -> Bool:
+    for i in 0..<4:
+        if wire.byte_at(old_units, at + i) != (n >> (8 * i) & 255):
+            return false
+    return true
+
+// x64 emits either a push or a fused arithmetic instruction. Check its
+// opcode and old operand before changing exactly the immediate field.
+func immediate(at: Int, room: Int, old: Int, value: Int, token: Int) -> Bool:
+    if room < 2 || old < 0 || host.optimize() && (old <= 127) != (value <= 127):
+        return false
+    let short = value <= 127 && host.optimize()
+    let op = wire.byte_at(old_units, at)
+    var prefix = 1
+    if !(short && op == 0x6a || !short && op == 0x68):
+        if !host.optimize():
+            return false
+        let mode = wire.byte_at(old_units, at + 1)
+        if lex.eq(token, "*") && mode == 0xc0 && (short && op == 0x6b || !short && op == 0x69):
+            prefix = 2
+        else if lex.eq(token, "+") || lex.eq(token, "-"):
+            var group = 0
+            if lex.eq(token, "-"):
+                group = 40
+            if short && op == 0x83 && mode == 0xc0 + group:
+                prefix = 2
+            else if short || op != 5 + group:
+                return false
+        else:
+            return false
+    let field = at + prefix
+    if short:
+        return room > prefix && wire.byte_at(old_units, field) == old &&
+            wire.put_byte(old_units, field, value as u8)
+    if room < prefix + 4 || !same_length(field, old):
+        return false
+    for i in 0..<4:
+        wire.put_byte(old_units, field + i, (value >> (8 * i) & 255) as u8)
+    return true
+
+func prepare_link() -> Bool
+uses io:
+    if !host.link_cache() || analysis.active() || ui.present() || bin.pos() != 0:
+        return false
+    let start = sha.now()
+    sources = host.length()
+    modules = catalog.module_count()
+    layout_key = layout()
+    sha.elapsed(3, start)
+    if plan_at == 0 || read_word(plan_at) != modules || !matches(plan_at, layout_key):
+        return false
+    let validating = sha.now()
+    let begin = plan_at + HEADER
+    if old_size - begin < 16 || read_word(begin) != sources:
+        return false
+    let size = read_word(begin + 4)
+    let slots = read_word(begin + 8)
+    let count = read_word(begin + 12)
+    let mask = read_word(plan_at + 12)
+    if size < 240 || size > LIMIT || count < modules || count > 511 || mask < 0 || mask > 15 ||
+       slots < 0 || slots > 4096:
+        return false
+    let table = begin + 16 + count * 4
+    let raw = table + slots * SLOT
+    let image = raw + sources
+    if image + size != old_size:
+        return false
+    let current = str.intern(sha.bytes(host.view(0, sources)))
+    sha.elapsed(5, validating)
+    let replaying = sha.now()
+    var state = 4
+    if !same_sources(raw, current):
+        state = 5
+        for i in 0..<slots:
+            if !relocate(table + i * SLOT, raw, image, size):
+                sha.elapsed(3, replaying)
+                return false
+        if !same_sources(raw, current):
+            sha.elapsed(3, replaying)
+            return false
+    sha.elapsed(6, replaying)
+    let linking = sha.now()
+    catalog.revalidate(mask)
+    if catalog.module_count() != count:
+        host.fail("inconsistent incremental module count")
+    for m in 1..<(count + 1):
+        let linked = read_word(begin + 12 + m * 4)
+        restored[m] = linked - entries[m]
+        reused[m] = entries[m]
+    image_size = size
+    sha.elapsed(9, linking)
+    cache_state = state
+    return true
+
+// Borrow the verified tail until finish_incremental closes the generation.
+pub func linked_image() -> wire.View:
+    return wire.view(old_units, old_size - image_size, image_size)
+
+func same_sources(raw: Int, current: Int) -> Bool
+uses io:
+    let prior = sha.bytes(wire.view(old_units, raw, sources))
+    return bin.compare(prior, str.text(current)) == 0

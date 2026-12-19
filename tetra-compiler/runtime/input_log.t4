@@ -147,7 +147,9 @@ uses io:
     let index = store(name)
     unsafe:
         addresses[index] = source.data as u64
+    let start = sha.now()
     store(sha.hex(source))
+    sha.elapsed(1, start)
     if journal_fd > 0:
         // A path cannot contain NUL. Digests are exactly 64 ASCII bytes.
         stream.write(journal_fd, value(count - 2))

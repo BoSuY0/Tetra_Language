@@ -6,6 +6,7 @@ import driver.history as history
 import driver.supervisor as supervisor
 import frontend.actor as actors
 import frontend.catalog as catalog
+import frontend.flow as flow
 import frontend.manifest as manifest
 import frontend.services as links
 import frontend.shader as shader
@@ -16,6 +17,12 @@ import runtime.host as host
 import runtime.process as process
 
 var builders: [4]Int
+
+func local_graph() -> Bool:
+    for m in 1..<(catalog.module_count() + 1):
+        if links.member(m):
+            return false
+    return true
 
 // Fork only after resolving and authorizing the root. Siblings get independent
 // copies of every compiler arena, including the target-specific symbol tables.
@@ -51,6 +58,12 @@ uses io:
 
 pub func compile(initial: Int) -> Int
 uses io:
+    var started = host.tick()
+    var hashing = 0
+    if initial < 0 && host.start_identity():
+        hashing = process.fork()
+        if hashing == 0:
+            return host.hash_image()
     var capsule = initial
     var injected = false
     var source: Int = -1
@@ -64,6 +77,15 @@ uses io:
                 catalog.require_scheduler()
                 if catalog.pending():
                     continue
+            // All sources have been opened through the ordinary resolver.
+            // A closed graph can now prove its declarations are unchanged.
+            if hashing > 0 && !turns && local_graph():
+                host.took(2, started)
+                host.finish_identity(process.wait(hashing, true))
+                hashing = 0
+                if flow.reuse_declarations():
+                    return driver.publish_link()
+                started = host.tick()
             catalog.declare_module(1)
             if turns:
                 actors.bind_turn(catalog.actor_unit(), catalog.futures())
@@ -118,4 +140,7 @@ uses io:
             capsule = -1
         else:
             catalog.register(start)
+    host.took(2, started)
+    if hashing > 0:
+        host.finish_identity(process.wait(hashing, true))
     return driver.compile()

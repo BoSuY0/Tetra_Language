@@ -21,6 +21,9 @@ var limbs: [4]Int
 pub func at() -> Int:
     return cursor
 
+pub func recorded(t: Int) -> Bool:
+    return t > 0 && t <= count
+
 pub func seek(t: Int) -> Int:
     half_close = 0
     cursor = t

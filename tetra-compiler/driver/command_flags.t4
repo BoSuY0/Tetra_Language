@@ -39,6 +39,7 @@ uses io:
         flags.declare("I* diagnostics: memory-runtime-v2 legacy-memory-runtime")
     if check || build:
         flags.declare("interface-only incremental: incremental-context:")
+        flags.declare("incremental-profile incremental-force")
     if check:
         flags.declare("check-inputs")
     if !check:

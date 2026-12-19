@@ -38,6 +38,7 @@ uses io, link:
     else:
         t.arg(cmd, "check")
     if cached:
+        t.arg(cmd, "--incremental-force")
         t.arg(cmd, "--incremental")
         if build:
             t.arg(cmd, "objects")

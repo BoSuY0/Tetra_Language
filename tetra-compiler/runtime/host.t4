@@ -48,6 +48,8 @@ var build_manifest_path: Int
 var check_inputs: Bool
 var incremental_at: Int
 var incremental_context: Int
+var incremental_profile: Bool
+var incremental_force: Bool
 var arena: Bool
 var allocator_flag: Bool
 var interface_only: Bool
@@ -1537,6 +1539,16 @@ uses io:
             compare_interface = true
             index = next_arg(index)
             continue
+        if argument(index, "--incremental-profile") || argument(index, "--incremental-force"):
+            if command != 1 && command != 2:
+                return fail("incremental options require build or check")
+            if argument(index, "--incremental-profile"):
+                incremental_profile = true
+                sha.profile()
+            else:
+                incremental_force = true
+            index = next_arg(index)
+            continue
         // Workspace drivers include their control-file digest in the command
         // identity. It can only invalidate, never replace actual compiler inputs.
         let controls = setting(index, "--incremental-context")
@@ -2421,6 +2433,7 @@ uses io:
             if count == 0:
                 break
             used += count
+    sha.count(11, used - start)
     if embedded_file == fd + 1:
         embedded_file = 0
     else if log.active():

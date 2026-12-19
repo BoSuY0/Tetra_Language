@@ -172,7 +172,7 @@ lib/core/crypto/random.tetra
 lib/core/crypto/scalar25519.tetra
 00002309 0a25a456a9fddb6680a85ee5984c971a1a267b97a67fdf5752f43e16bf6fafff
 lib/core/crypto/scratch.tetra
-00015029 75697cf49a7bbf96cc07154f9a45e8c2aad1bd1ebc57144f306e633a76c18fd5
+00016596 e71a7007f75983a3b8ca121e0809810b2df79c7cab321de3374d44e54faa08e5
 lib/core/crypto/sha256.tetra
 00014982 bdcb27452ad1f24238995b606d4c5b51fd942a94fad639bca014c752ea3e185b
 lib/core/crypto/sha512.tetra
@@ -680,7 +680,7 @@ tetra-compiler/runtime/heap.parts/workers.t4
 tetra-compiler/runtime/heap.t4
 00009696 aeea219b9332714ebfed9075458bfbfceed5335ee90a535846cd389dac8032b5
 tetra-compiler/runtime/library.index
-00024665 cfa0b28135ceea34dcb15df2a474915511bc765ae45c8b601d893effa3114fcf
+00024665 cde67bf4d511b599da81d35f1e39428cf4cb22f84423c2e7f170590edca247f1
 tetra-compiler/runtime/standard.index
 00003499 e18c3b4ac3c9c58fdf2343c5a640d8f69a8f2e3467dd0932d92f1de95bdddc0e
 tetra-compiler/runtime/surface.t4

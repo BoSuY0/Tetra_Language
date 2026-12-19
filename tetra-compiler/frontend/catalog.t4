@@ -78,6 +78,7 @@ var signal_part: Bool
 var presenters: [512]u8
 var async_tasks: Int
 var thread_scopes: Bool
+var digest_module: Int
 var actor_prefix: Int
 var services: [65536]Int
 var injected: Int
@@ -85,6 +86,13 @@ var root_start: Int
 var root_bytes: Int
 
 var c_repr: [65536]u8
+
+// The compressor writes the caller's scratch buffer. Never select it by
+// spelling alone, or for a caller added by an unverified module part.
+pub func native_blocks(id: Int) -> Bool:
+    return digest_module != 0 && sym.owner(id) == digest_module &&
+        sym.owner(sym.current()) == digest_module && files(digest_module) == 1 &&
+        lex.eq(sym.token(id), "native_blocks")
 
 pub func c_representation(id: Int) -> Bool:
     return c_repr[id] != 0
@@ -162,6 +170,28 @@ pub func telemetry_unit() -> Int:
 
 pub func trace_unit() -> Int:
     return fault_unit
+
+// A cached link still resolves and authenticates late-selected providers.
+// The bits describe the exact lanes used by the successful live analysis.
+pub func late_modules() -> Int:
+    var mask = 0
+    if heap_unit != 0:
+        mask |= 1
+    if process_heap:
+        mask |= 2
+    if fault_unit != 0:
+        mask |= 4
+    if signal_part:
+        mask |= 8
+    return mask
+
+pub func revalidate(mask: Int) -> Int
+uses io:
+    if mask & 1 != 0:
+        allocator(mask & 2 != 0)
+    if mask & 4 != 0:
+        faults(mask & 8 != 0)
+    return 0
 
 pub func gate() -> Int:
     return token_gate
@@ -1473,6 +1503,10 @@ uses io:
         if !pin_source(offset, pin):
             return host.fail("runtime source does not match its digest")
         manifest.generated(unit)
+    if host.standalone_linux() && imported(unit, "lib.core.crypto.sha256"):
+        let pin = "e71a7007f75983a3b8ca121e0809810b2df79c7cab321de3374d44e54faa08e5"
+        if pin_source(offset, pin):
+            digest_module = unit
     // A mapped frame belongs to the host, not to the raw allocator. Only the
     // checked presenter implementations can turn that lease into slice views.
     if imported(unit, "lib.core.surface_presenter_v2"):

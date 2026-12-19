@@ -170,6 +170,42 @@ func store_word(output: *mut u8, at: Int, word: u32) -> void:
         let address = output.offset(at as isize) as *mut u32
         address.write(bswap32(word))
 
+// The native compiler can lower this private call to its existing SHA-256
+// block compressor. Zero leaves every block to the portable loop below.
+func native_blocks(input: usize, length: Int, state: usize, table: usize) -> Int:
+    return 0
+
+func complete(state: inout State, source: *const u8, bytes: Int, work: *mut u8) -> Int:
+    unsafe:
+        var at: Int = 0
+        if bytes >= 1024:
+            // The schedule is dead between transforms. Pack the record into
+            // eight consecutive u32s there, independent of record layout.
+            let words = work as *mut u32
+            words.write(state.a)
+            words.offset(1isize).write(state.b)
+            words.offset(2isize).write(state.c)
+            words.offset(3isize).write(state.d)
+            words.offset(4isize).write(state.e)
+            words.offset(5isize).write(state.f)
+            words.offset(6isize).write(state.g)
+            words.offset(7isize).write(state.h)
+            let table = work.offset(ROUND_WORDS as isize)
+            at = native_blocks(source as usize, bytes, work as usize, table as usize)
+            if at != 0:
+                state.a = words.read()
+                state.b = words.offset(1isize).read()
+                state.c = words.offset(2isize).read()
+                state.d = words.offset(3isize).read()
+                state.e = words.offset(4isize).read()
+                state.f = words.offset(5isize).read()
+                state.g = words.offset(6isize).read()
+                state.h = words.offset(7isize).read()
+        while bytes - at >= 64:
+            transform(state, source.offset(at as isize), work)
+            at += 64
+        return at
+
 func finish(
     state: inout State,
     prefix_bytes: u64,
@@ -179,10 +215,7 @@ func finish(
     work: *mut u8
 ) -> void:
     unsafe:
-        var offset: Int = 0
-        while bytes - offset >= 64:
-            transform(state, input.offset(offset as isize), work)
-            offset = offset + 64
+        let offset = complete(state, input, bytes, work)
         let last = work.offset(BLOCK as isize)
         scratch.clear(last, 64)
         let remaining = bytes - offset
@@ -276,9 +309,8 @@ pub func update(s: inout Stream, chunk: wire.View, workspace: inout wire.Buffer)
                 return true
             scratch.copy(next, chunk.data, at)
             transform(s.state, partial as *const u8, work)
-        while chunk.len - at >= 64:
-            transform(s.state, chunk.data.offset(at as isize), work)
-            at += 64
+        if chunk.len - at >= 64:
+            at += complete(s.state, chunk.data.offset(at as isize), chunk.len - at, work)
         if at < chunk.len:
             scratch.copy(partial, chunk.data.offset(at as isize), chunk.len - at)
     return true

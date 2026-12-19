@@ -5,6 +5,7 @@ module codegen.x64_fast
 import codegen.x86_test as compare
 import codegen.abi as abi
 import codegen.profile as profile
+import frontend.flow as incremental
 import frontend.lexer as lex
 import ir.code as ir
 import link.image as bin
@@ -802,6 +803,8 @@ uses io:
         load(ir.arg(first))
     else:
         bin.byte0(0x58)
+    if op - first == 2 && first > 0 && ir.op(first - 1) == ir.ENTER:
+        incremental.operand(ir.aux(first - 1), op - 1, bin.pos())
     immediate(group, ir.arg(op - 1))
     bin.pair(0x48, 0x98)
     if available(next) && ir.op(next) == ir.SAVE:

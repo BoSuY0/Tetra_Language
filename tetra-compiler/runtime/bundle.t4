@@ -15,7 +15,7 @@ pub struct Entry:
     pub next: Int
 
 pub const LIMIT: Int = 65535
-const PIN: String = "ed5ae142ad8fe52baba8ad4e606e9e0e33b6a41bf251303828d176479305be5e"
+const PIN: String = "426d8f99a1d07b2012347aff3143d3ec857d81c8106d99a26707af7ae8b4fa8f"
 
 var address: ptr
 var file_size: Int
@@ -79,11 +79,10 @@ func image() -> wire.View:
 func catalog() -> wire.View:
     return region(image(), index_start, file_size - 12 - index_start)
 
-func load() -> Bool
+func map_image() -> Bool
 uses io:
-    if tried:
-        return count > 0
-    tried = true
+    if file_size > 0:
+        return true
     let name = "/proc/self/exe\x00"
     var fd: i64 = -1i64
     unsafe:
@@ -102,6 +101,31 @@ uses io:
     unsafe:
         address = mapped as ptr
     file_size = length as Int
+    return true
+
+// Hash the running image in place, including any trailer. Do not require a
+// bundle, or use its index as a substitute for the compiler's identity.
+pub func identity() -> digest.File
+uses io:
+    if map_image():
+        digest.count(11, file_size)
+        return digest.File(hash: digest.hex(image()), bytes: file_size as i64)
+    unsafe:
+        let exe = "/proc/self/exe\x00"
+        let fd = linux.openat(-100i64, exe.ptr as *const u8, 524288u64, 0u32)
+        if fd < 0i64:
+            stream.fail("cannot identify incremental compiler")
+        let file = digest.measure(fd as Int)
+        linux.close(fd)
+        return file
+
+func load() -> Bool
+uses io:
+    if tried:
+        return count > 0
+    tried = true
+    if !map_image():
+        return false
     let footer = region(image(), file_size - 12, 12)
     if !same(region(footer, 4, 8), wire.text_view(magic())) ||
        wire.view_byte(footer, 2) != 0 || wire.view_byte(footer, 3) != 0:

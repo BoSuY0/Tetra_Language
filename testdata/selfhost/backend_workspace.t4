@@ -95,7 +95,7 @@ uses io:
     bin.raw("pub func copy_value<T>(x: T) -> T:\n    return x\n")
     return fixture(paths.child(folder, "types.t4"), str.capture(types_start), true)
 
-func generate() -> Int
+pub func generate() -> Int
 uses io:
     source = t.path_in("source")
     proofs = t.path_in("proofs")
@@ -116,6 +116,7 @@ uses io:
     t.log("total lines", lines)
     t.log("synthetic lines", synthetic)
     t.require(synthetic == 51424, "workload changed")
+    t.require(units == 40 && lines == 52097, "fixture changed")
     return t.enter(source)
 
 func checked(label: borrow String, count: Int, legacy: Bool) -> Int
@@ -157,7 +158,7 @@ uses io, link:
     t.require(diagnostic != 0 && diagnostic == clean(2, 1), "different clean diagnostic")
     return stream.write(1, str.text(diagnostic))
 
-func build(i: Int, cached: Bool) -> Int
+func build(i: Int, cached: Bool, forced: Bool) -> Int
 uses io, link:
     var cmd = t.command(t.cc())
     t.arg(cmd, "build")
@@ -165,14 +166,20 @@ uses io, link:
     t.arg(cmd, "linux-x64")
     if cached:
         t.arg(cmd, "--incremental")
-        t.path(cmd, objects)
+        if forced:
+            t.path(cmd, t.path_in("replay"))
+            t.arg(cmd, "--incremental-force")
+        else:
+            t.path(cmd, objects)
     if i == 0:
         t.arg(cmd, "-l")
         t.arg(cmd, "ssl")
         t.arg(cmd, "-l")
         t.arg(cmd, "crypto")
     t.arg(cmd, "-o")
-    if cached:
+    if forced:
+        t.path(cmd, t.path_in("forced"))
+    else if cached:
         t.path(cmd, t.path_in("incremental"))
     else:
         t.path(cmd, t.path_in("clean"))
@@ -188,18 +195,25 @@ uses io, link:
 
 func matched(i: Int) -> Int
 uses io, link:
-    let elapsed = build(i, true)
-    build(i, false)
+    let elapsed = build(i, true, false)
+    let plain = build(i, false, false)
+    let start = clock.now()
     let a = t.path_in("incremental")
     let b = t.path_in("clean")
     t.require(content.file(a).hash == content.file(b).hash, "different Linux x64 bytes")
+    let comparison = t.since(start)
+    t.log("paired clean build us", plain)
+    t.log("paired incremental build us", elapsed)
+    t.log("compare outputs us", comparison)
     return elapsed
 
 func behavior(expected: Int) -> Int
 uses io, link:
     let elapsed = matched(2)
+    let start = clock.now()
     run(t.path_in("incremental"), expected)
     run(t.path_in("clean"), expected)
+    t.log("execute pair us", t.since(start))
     return elapsed
 
 func focused() -> Int
@@ -246,8 +260,13 @@ uses io:
     return n
 
 func counters() -> Int
-uses io:
-    let stats = paths.read(t.nth(objects, ".stats", 0))
+uses io, link:
+    // Independently exercise full unit replay, even when the timed build
+    // could relink an operand without running the whole analysis pipeline.
+    t.log("forced replay us", build(2, true, true))
+    t.require(content.file(t.path_in("forced")).hash == content.file(t.path_in("clean")).hash,
+        "forced replay changed the image")
+    let stats = paths.read(t.nth(t.path_in("replay"), ".stats", 0))
     stream.write(1, str.text(stats))
     t.require(t.occurrences(stats, "rates checked=2 ir_reused=1600") == 1,
         "expected all 1600 unchanged rate bodies to be reused")
@@ -258,11 +277,12 @@ uses io, link:
     checked("cold 10 checks us", 10, false)
     for i in 0..<10:
         clean(i, 0)
-    t.log("clean client build us", build(2, false))
+    t.log("clean client build us", build(2, false, false))
     t.log("cold incremental client build us", behavior(30))
     t.log("cold focused test us", focused())
     checked("warm 10 checks us", 0, false)
     t.log("warm incremental client build us", behavior(30))
+    t.log("forced replay prime us", build(2, true, true))
     for i in 0..<20:
         let revision = i + 31
         let next = t.replace(saved, "return 30", str.join(str.literal("return "), "",
@@ -392,5 +412,6 @@ uses io, link:
     measure(saved)
     dependency(saved)
     controls()
+    t.require(edits[18] < 2000000, "edit-to-check p95 must stay below two seconds")
     print("PASS 20 clean edit comparisons and executions, 21 focused tests, 3 matching failures\n")
     return 0

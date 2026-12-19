@@ -1,0 +1,55 @@
+// Execute the benchmark images after timing, with one disposable database.
+module backend_build_service
+
+import backend_api as api
+import backend_fixture as fx
+import backend_process as service
+import backend_tool as t
+import driver.paths as paths
+import driver.spelling as str
+import runtime.clock as clock
+import runtime.files as files
+
+var page: Int
+var images: Int
+
+func probe(f: inout fx.Fixture, name: borrow String) -> Bool
+uses io, link:
+    let start = clock.now()
+    var child = fx.program(f, name, 0, 2)
+    let port = service.announcement(child)
+    var reply = -1
+    if port > 0 && api.health(port) && service.no_children(child):
+        reply = api.get(port, 7, str.literal("/v1/jobs?limit=1"), 200)
+    let stopped = fx.stopped(child, 15, 2000)
+    t.log("service execution us", t.since(start))
+    if images == 0:
+        page = reply
+    images += 1
+    return stopped && reply > 0 && reply == page
+
+func exercise(f: inout fx.Fixture) -> Int
+uses io, link:
+    t.require(api.start(f), "cannot issue test identity")
+    defer:
+        api.close()
+    if !probe(f, "../../case-api-0-0.out") || !probe(f, "../../case-api-0-3.out") ||
+       !probe(f, "../../case-api-0-4.out") || !probe(f, "../../case-api-0-6.out") ||
+       !probe(f, "../../case-api-1-0.out") || !probe(f, "../../case-api-1-3.out") ||
+       !probe(f, "../../case-api-1-4.out") || !probe(f, "../../case-api-1-6.out"):
+        return 1
+    t.log("matching health and authenticated jobs responses", images)
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    t.open("service", 2)
+    defer:
+        t.close()
+    let migration = "project/api/migrations/001_jobs.sql"
+    let path = paths.child(t.repo(), "examples/services/tetra-api/migrations/001_jobs.sql")
+    t.write(migration, paths.read(path))
+    let dir = t.path_in("fixture")
+    files.close(paths.directories(dir, true))
+    t.enter(dir)
+    return fx.run_local(exercise)

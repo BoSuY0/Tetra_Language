@@ -36,12 +36,13 @@ path to a private bundled compiler and a fresh private work directory:
     -o "$work/service" examples/services/tetra-api/main.t4
 ```
 
-Omit the option for an independent clean compile. The compiler always resolves imports,
-validates locks, rebuilds declarations and runs whole-program checks. It stores validated
-scalar bodies and typed IR by module inside one checksummed `.units` generation per
-entry and command. `.stats` reports actual body checks, IR restores, code generation
-and native code restores per module for the last successful invocation. An unchanged
-entry receipt in the workspace tool does not update these counters.
+Omit the option for an independent clean compile. The compiler resolves imports,
+validates locks and scans the selected sources. It stores validated scalar bodies and
+typed IR by module in a checksummed `.units` generation per entry and command.
+It reads and hashes the running compiler on every incremental invocation. On eligible
+builds a supervised worker overlaps this read with parsing. The bundled x64 compiler
+uses its existing hardware SHA-256 implementation for the pinned standard module
+when supported. A different module or unsupported CPU uses the portable implementation.
 
 The current eligibility rules cover concrete pure functions with Int or Bool arguments,
 scalar locals, arithmetic, branches, scalar calls and direct string literal returns.
@@ -51,10 +52,36 @@ for matching straight-line leaves without relocations or runtime metadata. A cha
 body excludes its old code. Dependent interface keys include imported declarations,
 generic and explicit inline bodies, layouts, effects, parameter modes, ordered parts
 and resolved paths. Other implementations conservatively invalidate importers.
-Complex bodies, debug and report builds, symbol searches and rename checks take the
-ordinary path. For example, the API can reuse its two SQL selection bodies while
-rechecking its effectful handlers. Compare the counters,
-not elapsed time. Full identity hashing can cost more than a clean build.
+Unit replay runs whole-program analysis. Pass `--incremental-force` together with
+`--incremental DIR` to require this path for tests. It rejects unsupported configurations.
+Debug and report builds, symbol searches and rename checks do not use the link cache.
+
+Standalone Linux x64 builds can also save the linked image with its resolved source
+layout and the offsets of eligible operands. The compiler checks all source bytes,
+the command, the compiler and the selected runtime providers. For a closed source
+graph with no external contracts or late providers, it can reuse the declaration checks
+after tokenization (`declarations=reused`). It can return the image
+unchanged or rebind operands of checked, concrete, pure functions. Eligible edits are
+same-width decimal Int literals in simple returns or arithmetic and unescaped printable
+ASCII in direct string returns. The token boundaries, IR producer and encoding must
+agree. The compiler changes the in-memory copy only. It verifies that the entire
+updated source matches before using the result. Other changes go through unit checks
+and fresh linking. Capsule builds and live editor diagnostics still use unit checks.
+An existing executable must pass the usual ownership and full content checks before reuse.
+
+Inspect `.stats` after a successful build. The first line reports a miss (empty, damaged
+or changed context), unit replay, an unchanged link or a relink. `checked` counts checked
+bodies; `ir_reused` counts replayed bodies on the unit path and typed bodies with rebound
+operands on a relink. `codegen` and `code_reused` count emitted and restored reachable
+functions. A rebound function is excluded from the latter. An unchanged entry receipt
+in the workspace tool does not update these counters.
+
+For a separate instrumented run, add `--incremental-profile` to `build` or `check`.
+Standard error reports counters, bypasses, microseconds and byte totals. Parsing includes
+input hashing; analysis includes unit replay. Parallel compiler hashing can overlap parsing.
+Link time includes output validation and publication. Byte totals cover compiler, source,
+cache and output payloads, including repeated digest inputs. They exclude filesystem
+metadata and loader traffic. Omit this flag for performance measurements.
 
 ## Reusing checks across entries
 
@@ -122,6 +149,31 @@ across selection, replay, update and rollback. Numeric loopback downloads use na
 Tetra sockets. This does not change unrelated remote HTTPS publishing or Git commands.
 Fetched native build steps are prohibited. Dependencies
 such as OpenSSL belong in the host's explicit `-l ssl -l crypto` link command.
+
+For the paired build benchmark, set `baseline` to a separate checkout of `839ec7b45`.
+Use a fresh, absolute, mode-0700 `work` directory. Build both compilers privately:
+
+```sh
+(cd "$baseline" && bash scripts/dev/bootstrap.sh --self-host -o "$work/base")
+bash scripts/dev/bootstrap.sh --self-host -o "$work/candidate"
+cc="$work/candidate"
+"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+    -o "$work/relink-test" testdata/selfhost/backend_relink.t4
+"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+    -o "$work/bench" testdata/selfhost/backend_builds.t4
+"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
+    -o "$work/service-test" testdata/selfhost/backend_build_service.t4
+env -i PATH='' "$work/relink-test" "$cc" "$work" "$work/base"
+env -i PATH='' "$work/bench" "$work/base" "$work" "$cc" "$baseline"
+env -i PATH='' "$work/service-test" "$cc" "$work/builds"
+```
+
+The benchmark's last argument fixes the API's library inputs for both compilers. To check
+the application against the new standard library, also run the workspace and editor
+tests above. The benchmark uses the ordinary compiler optimization default for every
+timed build. It prints each sample before computing the gate. See
+[the Linux x64 results](../../docs/plans/b10-incremental-linux-x64.md) for the column
+definitions, noise rule, coverage and measurements.
 
 On the [recorded Linux host](../../docs/plans/2026-12-19-tetra-backend.md#native-acceptance),
 the 52,097-line fixture had 51,424 synthetic lines. Over 20 leaf edits, p95 was 1155.125 ms

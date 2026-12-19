@@ -1,0 +1,211 @@
+// Exercise the public build path independently of forced body replay.
+module backend_relink
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.files as files
+import runtime.stream as stream
+
+var compiler: Int
+var optimized: Bool
+var cross: Bool
+var heap: Bool
+var profile: Bool
+var compared: Int
+var attributes: [18]u64
+var padding: [1]u8
+
+// Change only ELF identification padding. Preserve the inode, file length
+// and nanosecond timestamps so only a content check can see the replacement.
+func replace_image() -> Int
+uses io:
+    let fd = files.open(-100, str.text(compiler), 2)
+    t.require(fd >= 0, "cannot reopen private compiler")
+    defer:
+        files.close(fd)
+    unsafe:
+        let stat = attributes.ptr as *mut u64
+        let data = padding.ptr as *mut u8
+        t.require(linux.syscall2(5u64, fd as u64, stat as u64) == 0i64, "cannot stat compiler")
+        t.require(linux.syscall4(17u64, fd as u64, data as u64, 1u64, 9u64) == 1i64, "read ELF")
+        padding[0] = (padding[0] as Int ^ 1) as u8
+        t.require(linux.syscall4(18u64, fd as u64, data as u64, 1u64, 9u64) == 1i64, "write ELF")
+        let times = stat.offset(9isize)
+        t.require(linux.syscall4(280u64, fd as u64, 0u64, times as u64, 0u64) == 0i64,
+            "cannot restore compiler timestamps")
+    return 0
+
+func swap(source: Int) -> Int
+uses io:
+    let input = files.source(str.text(source))
+    let out = files.open_mode(-100, str.text(compiler), 577, 448)
+    t.require(input >= 0 && out >= 0, "cannot create private compiler")
+    defer:
+        files.close(input)
+        files.close(out)
+    while true:
+        let n = linux.syscall4(40u64, out as u64, input as u64, 0u64, 1048576u64)
+        if n == 0i64:
+            break
+        t.require(n > 0i64, "cannot copy compiler")
+    return 0
+
+func build(cached: Bool, status: Int) -> Int
+uses io, link:
+    var cmd = t.command(compiler)
+    t.arg(cmd, "build")
+    t.arg(cmd, "-I")
+    t.arg(cmd, ".")
+    if optimized:
+        t.arg(cmd, "-O2")
+    if heap:
+        t.arg(cmd, "--memory-runtime-v2")
+    if cross:
+        t.arg(cmd, "--target")
+        t.arg(cmd, "linux-x86")
+    if cached:
+        t.arg(cmd, "--incremental")
+        t.arg(cmd, "cache")
+        if profile:
+            t.arg(cmd, "--incremental-profile")
+    t.arg(cmd, "-o")
+    if cached:
+        t.arg(cmd, "warm")
+    else:
+        t.arg(cmd, "clean")
+    t.arg(cmd, "main.t4")
+    t.run(cmd, status)
+    return t.err()
+
+func contains(data: Int, fragment: borrow String) -> Int
+uses io:
+    if t.occurrences(data, fragment) == 0:
+        stream.write(2, str.text(data))
+        stream.write(2, wire.text_view(fragment))
+        return t.require(false, " missing expected cache path")
+    return 0
+
+func pair(code: Int, path: borrow String) -> Int
+uses io, link:
+    let detail = build(true, 0)
+    build(false, 0)
+    let warm = t.path_in("warm")
+    let clean = t.path_in("clean")
+    t.require(content.file(warm).hash == content.file(clean).hash, "different clean image")
+    compared += 1
+    if cross:
+        return contains(detail, "incremental bypass")
+    var a = t.command(warm)
+    var b = t.command(clean)
+    t.require(t.run(a, code) == t.run(b, code), "different output")
+    if profile:
+        contains(detail, "compiler_hash=")
+        contains(detail, "bytes_read=")
+    let data = paths.read(t.nth(t.path_in("cache"), ".stats", 0))
+    if path.len > 0:
+        contains(data, path)
+    return data
+
+func rejected(fragment: borrow String) -> Int
+uses io, link:
+    let cached = build(true, 1)
+    t.require(cached == build(false, 1), "different clean error")
+    return contains(cached, fragment)
+
+func recovery() -> Int
+uses io, link:
+    let units = t.nth(t.path_in("cache"), ".units", 0)
+    let old = paths.read(units)
+    let bytes = str.text(old)
+    bin.append(wire.View(data: bytes.data, len: bytes.len - 1))
+    bin.byte0(wire.view_byte(bytes, bytes.len - 1) ^ 1)
+    paths.install(units, old, bin.view())
+    bin.rewind(0)
+    t.put("cache/.pending-interrupted", "abandoned")
+    pair(31, "miss=damaged")
+    let current = paths.read(units)
+    paths.install(units, current, wire.text_view("cut short"))
+    pair(31, "miss=damaged")
+    pair(31, "path=unchanged")
+    let output = files.open(-100, wire.text_view("warm"), 2048)
+    t.require(output >= 0, "missing output")
+    profile = true
+    pair(31, "path=unchanged")
+    let same = files.open(-100, wire.text_view("warm"), 2048)
+    t.require(files.same(output, same), "rewrote validated executable")
+    files.close(same)
+    files.close(output)
+    profile = false
+    return 0
+
+func runtime_asset() -> Int
+uses io, link:
+    let start = bin.pos()
+    bin.raw("module main\nfunc main() -> Int\nuses alloc, mem:\n")
+    bin.raw("    var xs = core.make_i32(1)\n    xs[0] = 9\n    return xs[0]\n")
+    t.write("main.t4", str.capture(start))
+    heap = true
+    pair(9, "miss=context")
+    pair(9, "path=unchanged")
+    t.put("tetra-compiler/runtime/heap.t4", "module heap\n")
+    return rejected("unverified heap runtime")
+
+func main() -> Int
+uses io, link:
+    t.enter(t.open("relink", 3))
+    defer:
+        t.close()
+    compiler = t.path_in("compiler")
+    let main0 = "module main\nimport lib0 as l\nfunc main() -> Int:\n    return l.price()\n"
+    t.put("main.t4", main0)
+    bin.raw("module lib0\nfunc rate() -> Int:\n    return 30\n")
+    bin.raw("pub func price() -> Int:\n    return rate()\n")
+    let initial = str.capture(0)
+    let edit = t.replace(initial, "return 30", str.literal("return 31"))
+    t.write("lib0.t4", initial)
+    swap(t.parameter(2))
+    pair(30, "")
+    swap(t.cc())
+    pair(30, "miss=context")
+    pair(30, "path=unchanged")
+    replace_image()
+    pair(30, "miss=context")
+    pair(30, "path=unchanged declarations=reused")
+    t.write("lib0.t4", edit)
+    let linked = pair(31, "path=relink declarations=reused")
+    contains(linked, "lib0 checked=0 ir_reused=1 codegen=0 code_reused=1")
+    optimized = true
+    pair(31, "miss=context")
+    t.write("lib0.t4", initial)
+    pair(30, "path=relink")
+    t.write("lib0.t4", edit)
+    optimized = false
+    pair(31, "miss=context")
+    cross = true
+    profile = true
+    pair(31, "")
+    cross = false
+    profile = false
+    recovery()
+    t.write("lib0.t4", t.replace(edit, "return 31", str.literal("return 32 + 1")))
+    pair(33, "path=units")
+    t.write("lib0.t4", t.replace(edit, "31", str.literal("127")))
+    pair(127, "path=units")
+    t.write("lib0.t4", t.replace(edit, "31", str.literal("128")))
+    pair(128, "path=units")
+    t.write("lib0.t4", t.replace(edit, "31", str.literal("129")))
+    pair(129, "path=relink")
+    t.write("main.t4", paths.read(paths.child(t.repo(), "testdata/selfhost/invalid_borrow.t4")))
+    rejected("overlapping mutable borrow")
+    t.put("main.t4", main0)
+    t.write("lib0.t4", t.replace(edit, "price()", str.literal("other()")))
+    rejected("price")
+    runtime_asset()
+    t.log("matched build pairs", compared)
+    print("PASS replacement, flags, target, recovery, ownership, import and runtime asset\n")
+    return 0
