@@ -175,7 +175,8 @@ func TestLocalBenchmarkArtifactsExist(t *testing.T) {
 		filepath.Join("benchmarks", "techempower", "tetra", "docker-compose.yml"),
 		filepath.Join("benchmarks", "techempower", "tetra", "run-bench.sh"),
 		filepath.Join("benchmarks", "techempower", "tetra", "run-full-local.sh"),
-		filepath.Join("benchmarks", "techempower", "tetra", "run-local.sh"),
+		filepath.Join("benchmarks", "techempower", "tetra", "native", "server.tetra"),
+		filepath.Join("benchmarks", "techempower", "tetra", "native", "settings.tetra"),
 		filepath.Join("benchmarks", "techempower", "tetra", "setup-postgres.sql"),
 	} {
 		if _, err := os.Stat(repoPath(rel)); err != nil {
@@ -246,23 +247,34 @@ func TestDockerComposeWiresAppAndPostgres(t *testing.T) {
 }
 
 func TestLocalRunScriptExportsWorkerCount(t *testing.T) {
-	raw, err := os.ReadFile(
-		repoPath("benchmarks", "techempower", "tetra", "run-local.sh"),
-	)
-	if err != nil {
-		t.Fatalf("ReadFile run-local.sh: %v", err)
-	}
-	script := string(raw)
-	for _, want := range []string{
-		`: "${TETRA_TE_WORKERS:=`,
-		`: "${TETRA_TE_PG_PASSWORD:=}"`,
-		"export TETRA_TE_WORKERS",
-		"export TETRA_TE_PG_PASSWORD",
-		"benchmarks/techempower/tetra/native/server.tetra",
-		"exec .cache/techempower/server",
+	// The local executable now reads its own environment. Keep the contract
+	// for both the documented invocation and the supervisor that starts workers.
+	for file, checks := range map[string][]string{
+		"README.md": {
+			`-o "$work/run-local" benchmarks/techempower/tetra/native/server.tetra`,
+			"TETRA_TE_WORKERS=4",
+			"TETRA_TE_PG_PASSWORD",
+			"\n\"$work/run-local\"\n",
+		},
+		"native/settings.tetra": {
+			`config.workers = number(config.data, "TETRA_TE_WORKERS\x00", 4, 32)`,
+			`env.read("TETRA_TE_PG_PASSWORD\x00", config.data, PASSWORD, 4097)`,
+			"if pass_len == env.MISSING || pass_len == 0:",
+		},
+		"native/server.tetra": {
+			"var config = settings.load()",
+			"if config.status == env.MISSING:",
+			"worker.run(config, listener, started, cap)",
+		},
 	} {
-		if !strings.Contains(script, want) {
-			t.Fatalf("run-local.sh missing %q", want)
+		raw, err := os.ReadFile(repoPath("benchmarks", "techempower", "tetra", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range checks {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s missing %q", file, want)
+			}
 		}
 	}
 }

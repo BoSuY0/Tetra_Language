@@ -3,6 +3,7 @@ module lib.core.service.host
 
 import lib.core.http.encode as encode
 import lib.core.http.message as msg
+import lib.core.http.origin as origin
 import lib.core.http.server as srv
 import lib.core.http.session as http
 import lib.core.net.reactor as r
@@ -589,7 +590,7 @@ uses io, link, runtime:
        service.metrics.status != 0 || service.policy.status != 0 || shutdown < 0 ||
        extension.bytes > 0 && service.state.status != 0:
         return 3
-    if !srv.start_transport(service.server, service.q, transport, driver):
+    if !origin.start(service.server, service.q, transport, driver):
         return 3
     tel.sample(service.metrics, core.live_tasks(cap), 0i64)
     var due = r.now(service.q) + 250i64
@@ -605,7 +606,7 @@ uses io, link, runtime:
         if !announced:
             return 4
     while true:
-        var turn = srv.next_transport(service.server, service.q, transport, driver, cap)
+        var turn = origin.next(service.server, service.q, transport, driver, cap)
         if turn.kind == srv.DRAINED:
             if pool.stats(service.db).leased == 0 && !delivery.busy(service.worker):
                 return 0

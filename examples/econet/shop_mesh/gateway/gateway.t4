@@ -21,7 +21,8 @@ pub struct JobPage:
 
 struct Status:
     position: Int
-    state: String
+    // One count in the pending, done or failed nibble of the reply.
+    tally: Int
 
 func matches(n: Int, high: Int, low: Int, value: borrow String) -> Bool:
     if n != value.len:
@@ -40,19 +41,12 @@ func matches(n: Int, high: Int, low: Int, value: borrow String) -> Bool:
 
 func item(position: Int, n: Int, high: Int, low: Int) -> Status:
     if matches(n, high, low, "pending"):
-        return Status(position: position, state: "pending")
+        return Status(position: position, tally: 1)
     if matches(n, high, low, "done"):
-        return Status(position: position, state: "done")
+        return Status(position: position, tally: 16)
     if matches(n, high, low, "failed"):
-        return Status(position: position, state: "failed")
-    return Status(position: 0, state: "")
-
-func totals(job: borrow Status) -> Int:
-    if job.state == "pending":
-        return 1
-    if job.state == "failed":
-        return 256
-    return 16
+        return Status(position: position, tally: 256)
+    return Status(position: 0, tally: 0)
 
 pub service Gateway:
     func checkout(customer: Int, count: Int) -> Int
@@ -82,12 +76,12 @@ pub service Gateway:
         let first = item(page.first, page.bytes1, page.text1, page.tail1)
         if first.position <= 0:
             return -2
-        var sum = totals(first)
+        var sum = first.tally
         if page.count == 2:
             let second = item(page.second, page.bytes2, page.text2, page.tail2)
             if second.position <= first.position:
                 return -2
-            sum += totals(second)
+            sum += second.tally
         else if page.second != 0 || page.bytes2 != 0 || page.text2 != 0 || page.tail2 != 0:
             return -2
         return 0x4a530000 + sum

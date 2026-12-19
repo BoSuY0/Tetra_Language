@@ -1,33 +1,5 @@
 module lib.core.http.server
 
-// An optional transport borrows the listener and slots 1..connections on
-// the host queue. State is private to the driver. No handler owns a socket.
-pub struct Bounds:
-    pub connections: Int
-    pub streams: Int
-    pub body: Int
-    pub deadline_ms: Int
-    pub drain_ms: Int
-
-typealias State = wire.Buffer
-typealias Queue = r.Queue
-pub typealias Drive = fn(inout Server, inout Queue, inout State, Bounds, Int) -> Turn uses io, link
-
-pub struct Transport:
-    pub drive: Drive
-    pub bounds: Bounds
-
-pub struct Response:
-    pub code: Int
-    pub data: wire.Buffer
-    pub mime: Int
-    pub more: Bool
-
-pub const START: Int = 1
-pub const POLL: Int = 2
-pub const STOP: Int = 3
-pub const CLOSE: Int = 4
-
 pub func signal(kind: Int) -> Turn:
     return turn(kind, empty_request(), idle_event(-1))
 
@@ -49,16 +21,10 @@ pub func standard() -> Transport:
     let bounds = Bounds(connections: 0, streams: 1, body: 0, deadline_ms: 0, drain_ms: 600)
     return Transport(drive: single, bounds: bounds)
 
-pub func start_transport(
-    server: inout Server,
-    q: inout r.Queue,
-    state: inout State,
-    driver: Transport
-) -> Bool
-uses io, link:
+pub func prepare_transport(server: inout Server, q: inout r.Queue, b: Bounds) -> Bool
+uses io:
     if server.status != 0:
         return false
-    let b = driver.bounds
     if b.connections == 0:
         return true
     if b.connections < 0 || b.streams <= 0 || b.connections > server.options.clients / b.streams ||
@@ -69,8 +35,10 @@ uses io, link:
         return false
     server.listening = 0u64
     server.multiplex = true
-    let result = driver.drive(server, q, state, b, START)
-    return result.kind == 0
+    return true
+
+pub func multiplexed(server: borrow Server) -> Bool:
+    return server.multiplex
 
 pub func listen_fd(server: borrow Server) -> Int:
     return net.listener_descriptor(server.listener)
@@ -78,25 +46,6 @@ pub func listen_fd(server: borrow Server) -> Int:
 pub func accept_stream(server: borrow Server) -> net.TcpStream
 uses io:
     return net.try_accept(server.listener)
-
-pub func next_transport(
-    server: inout Server,
-    q: inout r.Queue,
-    state: inout State,
-    driver: Transport,
-    cap: cap.io
-) -> Turn
-uses io, link, runtime:
-    if !server.multiplex:
-        return next(server, q, cap)
-    while true:
-        let result = driver.drive(server, q, state, driver.bounds, POLL)
-        if result.kind != 0:
-            return result
-        let status = r.suspend(q, result.event, cap)
-        if status < 0 && status != r.TIMEOUT:
-            return signal(ERROR)
-    return signal(ERROR)
 
 // Consume both buffers on success. A slot cannot be reused until its current
 // generation has completed, including cancellation of pending database work.

@@ -1,0 +1,40 @@
+// Keep the optional driver calls out of the HTTP/1.1 server. Only an
+// origin that installs a driver needs the indirect calls and its private state.
+module lib.core.http.origin
+
+import lib.core.http.server as srv
+import lib.core.net.reactor as r
+import lib.core.wire as wire
+
+pub func start(
+    server: inout srv.Server,
+    q: inout r.Queue,
+    state: inout wire.Buffer,
+    driver: srv.Transport
+) -> Bool
+uses io, link:
+    if !srv.prepare_transport(server, q, driver.bounds):
+        return false
+    if !srv.multiplexed(server):
+        return true
+    let result = driver.drive(server, q, state, driver.bounds, srv.START)
+    return result.kind == 0
+
+pub func next(
+    server: inout srv.Server,
+    q: inout r.Queue,
+    state: inout wire.Buffer,
+    driver: srv.Transport,
+    cap: cap.io
+) -> srv.Turn
+uses io, link, runtime:
+    if !srv.multiplexed(server):
+        return srv.next(server, q, cap)
+    while true:
+        let result = driver.drive(server, q, state, driver.bounds, srv.POLL)
+        if result.kind != 0:
+            return result
+        let status = r.suspend(q, result.event, cap)
+        if status < 0 && status != r.TIMEOUT:
+            return srv.signal(srv.ERROR)
+    return srv.signal(srv.ERROR)

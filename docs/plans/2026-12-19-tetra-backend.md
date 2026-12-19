@@ -1898,4 +1898,56 @@ Counts below describe live cases, not a sum of potentially overlapping checks.
 - Next: repeat preflight, refresh and commit the reproducible seed and
   receipt before running both gates again in the detached checkout.
 
+### Gate repairs on 7c2cd1612
+
+- pre-index7, index7 and the 12 baseline queries passed before the second
+  commit. gate7-selfhost failed at surface.mjs:172. The unbundled seed built
+  with the stage **one** memory option failed in a forked golden command
+  (MEMRT2011). Reproduced with repro7-surface. With the same source and
+  default stage two settings the same check passed (plain7-surface).
+- gate7-ci: 43 Python tests, the Todium contract and 12 graph queries
+  passed. The Go run exited 1 with 14611 top-level passes, 685 failures
+  and 153 skips; 83 package failures. The unsharded run used -p=4 and
+  one test per package at a time. The next run uses a short private mount
+  and disk scratch for Chromium socket length and replay path checks.
+- Kept the existing launcher checks in the repository validator. They now
+  verify the documented B6 executable, its settings and worker wiring.
+  The Go frontend needs declarations before functions, an Int constant and
+  a known target for every indirect call, even without an installed driver.
+  Moved the optional calls into lib.core.http.origin. Preserved admission
+  and reactor waits for the host and the independent HTTP/2 origin.
+  compat8d-go: four named tests and five nested cases passed, no skips.
+- The status decoder now accumulates the matching nibble at the point of
+  string validation. It no longer compares decoded strings a second time.
+  mesh8-go: TestServiceHistory and TestServiceTodex passed. TestServiceDeploy
+  and TestServiceMesh still fail: the old Go generator in
+  cli/internal/econet/wire.go emits value1 again in the same function for
+  the next method. Leave that generator unchanged under the Tetra-only rule.
+  c8b-run-mesh passed locally and in cluster mode: three checkouts, six
+  negotiations and ten status calls each, plus renewal and outage recovery.
+- Regenerated the isolated and mixed pins separately. Native and reference
+  checks agree. Isolated standard cfa0b281, toolchain ed5ae142. pre8 and
+  boot8 passed. inc8 stages 2/3 and the independent seed rebuild agree:
+  `db1d7772e5f50fcfd6a8e029242e085b3181e2f76fabdbcb80eedc25f66e95ff`.
+  s8-seed1 uses the original seed and --memory-runtime-v2. Repeated
+  `build -I . tetra-compiler` without bundling for s8-seed2, 3 and 4.
+  These matched at 41b242c2. Verified deterministic gzip, literal tests,
+  surface, modules and workspace. The bootstrap gate still checks stage one.
+- c8-run-* passed 25 drivers, including three million-job retirement
+  modes, all eight TLS combinations, lock and permissions checks, three
+  Landlock consumers (2/2 tests each), three editor sessions and 14 matching
+  incremental builds. An unchanged sibling reused both IR and code. c8-elf:
+  11 images, two static compilers, nine using libc and six using OpenSSL 3.
+  HTTP/2 stream 3 completed while stream 1 had no credit. The stock smoke
+  measured 400 requests. On one worker and two leases, health and peer SQL
+  completed at 14050 and 14732 us before release at 15233 us. Six benchmark
+  routes across four profiles returned 7200 verified responses, zero errors.
+- 52097 lines, 20 edit comparisons and 21 focused tests. Cold and warm
+  builds took 644197 and 639561 us. Check, build and focused test p95
+  were 1499764, 645371 and 37924 us. No change to B12 or its budgets.
+- Next: recheck the scoped pins, preflight and indexes, commit, then run
+  both final gates in the private checkout. Keep the independent Go
+  failures visible, including absent release schemas, absent selfhostrt
+  sources and stale generated filenames already present in the base.
+
 <!-- next-check -->

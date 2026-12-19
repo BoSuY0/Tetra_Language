@@ -9,7 +9,7 @@ pub const BYTES: Int = 192
 pub const BUSY: Int = -4096
 const FIRST: Int = 48
 const END: Int = 52
-const MAGIC: i64 = 0x54344231i64
+const MAGIC: Int = 0x54344231
 
 // The outer supervisor reserves its own process and its file workers.
 // One nested compiler family may occupy the remaining one or two seats.
@@ -24,7 +24,7 @@ uses io:
         let p = scratch as *mut i64
         if linux.syscall2(4u64, exe.ptr as u64, p.offset(2isize) as u64) != 0i64:
             return -linux.EIO
-        p.write(MAGIC)
+        p.write(MAGIC as i64)
         p.offset(1isize).write(slots as i64)
         let fd = linux.memfd_create(name.ptr as *const u8, 3u32)
         if fd < 0i64:
@@ -74,7 +74,7 @@ uses io:
                 var n = linux.syscall4(17u64, fd as u64, p as u64, 32u64, 0u64)
                 while n == -4i64:
                     n = linux.syscall4(17u64, fd as u64, p as u64, 32u64, 0u64)
-                if n == 32i64 && p.read() == MAGIC:
+                if n == 32i64 && p.read() == MAGIC as i64:
                     let slots = p.offset(1isize).read()
                     if slots < 1i64 || slots > 2i64:
                         return -linux.EINVAL

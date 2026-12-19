@@ -3,6 +3,7 @@
 module backend_h2_origin
 
 import lib.core.http.encode as enc
+import lib.core.http.origin as origin
 import lib.core.http.server as srv
 import lib.core.http.session as http
 import lib.core.http2.server as h2
@@ -44,7 +45,7 @@ uses io, link, runtime:
         srv.close(server, q)
         w.close(bytes)
         r.close(q)
-    if stop < 0 || bytes.status != 0 || !srv.start_transport(server, q, state, driver):
+    if stop < 0 || bytes.status != 0 || !origin.start(server, q, state, driver):
         return 2
     let end = r.now(q) + 30000i64
     watch = r.watch(q, 17, stop, r.READ, end).token
@@ -55,7 +56,7 @@ uses io, link, runtime:
         return 4
     var canceled = 0
     while true:
-        let turn = srv.next_transport(server, q, state, driver, cap)
+        let turn = origin.next(server, q, state, driver, cap)
         let req = turn.request
         if turn.kind == srv.DRAINED:
             if srv.active(server) != 0 || r.active(q) != 0:

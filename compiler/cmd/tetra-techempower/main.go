@@ -1,6 +1,6 @@
 // Command tetra-techempower runs the legacy Go benchmark server.
 //
-// Deprecated: use benchmarks/techempower/tetra/run-local.sh for the native server.
+// Deprecated: see benchmarks/techempower/tetra/README.md for the native server.
 package main
 
 import (

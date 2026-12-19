@@ -55,6 +55,34 @@ pub struct Server:
     multiplex: Bool
     pub status: Int
 
+// An optional transport borrows the listener and slots 1..connections on
+// the host queue. State is private to the driver. No handler owns a socket.
+pub struct Bounds:
+    pub connections: Int
+    pub streams: Int
+    pub body: Int
+    pub deadline_ms: Int
+    pub drain_ms: Int
+
+typealias State = wire.Buffer
+typealias Queue = r.Queue
+pub typealias Drive = fn(inout Server, inout Queue, inout State, Bounds, Int) -> Turn uses io, link
+
+pub struct Transport:
+    pub drive: Drive
+    pub bounds: Bounds
+
+pub struct Response:
+    pub code: Int
+    pub data: wire.Buffer
+    pub mime: Int
+    pub more: Bool
+
+pub const START: Int = 1
+pub const POLL: Int = 2
+pub const STOP: Int = 3
+pub const CLOSE: Int = 4
+
 pub const REQUEST: Int = 1
 pub const CANCELED: Int = 2
 pub const EXTERNAL: Int = 3
