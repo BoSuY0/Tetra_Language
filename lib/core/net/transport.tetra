@@ -1,0 +1,158 @@
+// A step never waits. The owner schedules the requested readiness with the
+// operation's original deadline. Read and write at most one TLS record per turn.
+module lib.core.net.transport
+
+import lib.core.net.reactor as reactor
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Step:
+    pub status: Int
+    pub interest: Int
+    pub bytes: Int
+
+pub struct Output:
+    data: wire.Buffer
+    offset: Int
+    used: Int
+    pub status: Int
+
+pub const RECORD: Int = 16384
+pub const FAILED: Int = -5101
+pub const CLOSED: Int = -5102
+
+pub func output(capacity: Int) -> Output
+uses io:
+    var data = wire.empty()
+    if capacity > 0 && capacity <= RECORD:
+        data = wire.allocate(capacity)
+    return Output(data: data, offset: 0, used: 0, status: data.status)
+
+pub func close(out: inout Output) -> Int
+uses io:
+    out.offset = 0
+    out.used = 0
+    out.status = CLOSED
+    return wire.close(out.data)
+
+pub func pending(out: borrow Output) -> Int:
+    return out.used - out.offset
+
+// OpenSSL must see the same bytes and length after either WANT direction.
+// Stage an owned copy once; only a positive write advances the cursor.
+pub func stage(out: inout Output, src: borrow wire.Buffer, at: Int, count: Int) -> Int:
+    if out.status != 0 || count <= 0:
+        return -linux.EINVAL
+    if pending(out) != 0:
+        return reactor.BUSY
+    if !wire.copy(out.data, 0, src, at, count):
+        return -linux.EINVAL
+    out.offset = 0
+    out.used = count
+    return 0
+
+func done(bytes: Int) -> Step:
+    return Step(status: 0, interest: 0, bytes: bytes)
+
+func failed(status: Int) -> Step:
+    return Step(status: status, interest: 0, bytes: 0)
+
+func wait_for(event: Int) -> Step:
+    return Step(status: 0, interest: event, bytes: 0)
+
+func secure_step(status: Int) -> Step:
+    if status >= 0:
+        return done(status)
+    if status == tls.WANT_READ:
+        return wait_for(reactor.READ)
+    if status == tls.WANT_WRITE:
+        return wait_for(reactor.WRITE)
+    if status == tls.VERIFICATION:
+        return failed(status)
+    return failed(FAILED)
+
+pub func handshake(stream: inout tls.Stream) -> Step
+uses io, link:
+    if stream.status != 0:
+        return failed(stream.status)
+    return secure_step(tls.handshake(stream))
+
+// A sent close_notify is sufficient. The owner must enforce a separate
+// cleanup deadline, then free the stream even if the peer never responds.
+pub func shutdown(stream: borrow tls.Stream) -> Step
+uses io, link:
+    return secure_step(tls.shutdown(stream))
+
+pub func read(
+    socket: borrow net.TcpStream,
+    stream: borrow tls.Stream,
+    secure: Bool,
+    data: inout wire.Buffer,
+    at: Int,
+    count: Int
+) -> Step
+uses io, link:
+    if count <= 0 || !wire.fits(data, at, count):
+        return failed(-linux.EINVAL)
+    var size = count
+    if size > RECORD:
+        size = RECORD
+    if secure:
+        // Always try SSL_read before waiting: buffered plaintext need not
+        // generate another descriptor event.
+        return secure_step(tls.read_raw(stream, wire.write_ptr(data, at, size), size))
+    let n = net.read(socket, data, at, size)
+    if n == -linux.EAGAIN:
+        return wait_for(reactor.READ)
+    if n < 0:
+        return failed(n)
+    return done(n)
+
+// Borrow for this call only. The owner must not alter the source range
+// before retrying a TLS write. Use Output when the caller cannot retain it.
+pub func write(
+    socket: borrow net.TcpStream,
+    stream: borrow tls.Stream,
+    secure: Bool,
+    data: borrow wire.Buffer,
+    at: Int,
+    count: Int
+) -> Step
+uses io, link:
+    if count <= 0 || !wire.fits(data, at, count):
+        return failed(-linux.EINVAL)
+    var size = count
+    if size > RECORD:
+        size = RECORD
+    var n = 0
+    if secure:
+        n = tls.write_raw(stream, wire.read_ptr(data, at, size), size)
+        if n < 0:
+            return secure_step(n)
+    else:
+        n = net.write(socket, data, at, size)
+        if n == -linux.EAGAIN:
+            return wait_for(reactor.WRITE)
+        if n < 0:
+            return failed(n)
+    if n == 0:
+        return failed(CLOSED)
+    return done(n)
+
+pub func flush(
+    socket: borrow net.TcpStream,
+    stream: borrow tls.Stream,
+    secure: Bool,
+    out: inout Output
+) -> Step
+uses io, link:
+    if out.status != 0:
+        return failed(out.status)
+    let left = pending(out)
+    if left == 0:
+        return done(0)
+    let step = write(socket, stream, secure, out.data, out.offset, left)
+    out.offset += step.bytes
+    return step

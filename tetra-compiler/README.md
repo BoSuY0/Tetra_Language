@@ -133,6 +133,8 @@ bash scripts/dev/bootstrap.sh --self-host -o "$work/tetra"
 
 Use `-I .` to resolve repository libraries. `run` uses an in-memory Linux executable.
 `fmt FILE` writes to stdout. To start the language server, use `lsp --stdio`.
+For workspace navigation, rename, and optional incremental checks see
+[the service workspace guide](../tools/backend_workspace/README.md).
 
 ## Native language coverage
 

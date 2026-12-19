@@ -1,0 +1,148 @@
+module backend_order
+
+func inode_at(buf: borrow w.Buffer, start: Int, end: Int) -> Int:
+    var at = start
+    while at < end && w.byte_at(buf, at) <= 32:
+        at += 1
+    var n = 0
+    while at < end:
+        let digit = w.byte_at(buf, at) - 48
+        if digit < 0 || digit > 9:
+            break
+        n = n * 10 + digit
+        at += 1
+    return n
+
+func owned(inode: Int) -> Bool
+uses io:
+    let dir = files.directory(-100, str.text(t.proc_file(backend, "fdinfo")), false)
+    if dir < 0:
+        return false
+    defer:
+        files.close(dir)
+    entries.start(0)
+    while entries.advance(dir, 0):
+        let n = files.read(dir, entries.name(0), body)
+        if n > 0:
+            for i in 0..<n:
+                if w.equals_text(body, i, "ino:") && inode_at(body, i + 4, n) == inode:
+                    return true
+    return false
+
+// Verify kernel listener state, not just whether the socket file exists.
+func listener() -> Int
+uses io:
+    var table = w.allocate(2097152)
+    defer:
+        w.close(table)
+    let n = files.read(-100, w.text_view("/proc/net/unix"), table)
+    if n <= 0:
+        return -1
+    var start = 0
+    var found = 0
+    for i in 0..<n:
+        if w.byte_at(table, i) != 10:
+            continue
+        if i >= start + 65 && w.equals_text(table, start + 36, "00010000 ") &&
+           w.equals_text(table, i - 12, "backend.sock"):
+            let id = inode_at(table, start + 53, i)
+            if id > 0 && owned(id):
+                if found != 0:
+                    return -1
+                found = id
+        start = i + 1
+    return found
+
+func otlp(listener0: borrow net.TcpListener) -> Bool
+uses io, link:
+    let limits = http.Limits(head_bytes: 2048, body_bytes: 4096, timeout_ms: 2000)
+    var client = http.accept(listener0, limits)
+    var d = data.allocate(4096)
+    defer:
+        http.close(client)
+        data.close(d)
+    if client.status != 0 || http.receive_request(client) != 0 ||
+       !http.method_is(client, "POST") || !http.path_is(client, "/v1/traces") ||
+       !http.header_is(client, "content-type", "application/json"):
+        return false
+    let n = http.read_all(client, d.body, 0, 4096)
+    if n < 1 || data.parse(d, n) != 0 || t.occurrences(str.intern(w.view(d.body, 0, n)), MARK) > 0:
+        return false
+    let resource = data.field(d, 0, "resourceSpans")
+    let scope = data.field(d, resource + 1, "scopeSpans")
+    let spans = data.field(d, scope + 1, "spans")
+    if !data.is_array(d, resource) || !data.is_array(d, scope) || !data.is_array(d, spans) ||
+       !str.is(doc.field(d, spans + 1, "traceId"), TRACE) ||
+       !str.is(doc.field(d, spans + 1, "name"), "postgres.transaction"):
+        return false
+    w.put_text(body, 0, "{}")
+    return http.respond(client, 200, "application/json", body, 2, false) == 0
+
+func burst() -> Bool
+uses io:
+    let start = clock.now()
+    for i in 0..<256:
+        if !str.is(probe("/health", "", 200), "{\"ok\":true}"):
+            return false
+    let us = t.since(start)
+    t.log("256 replies us", us)
+    return us < 2000000
+
+func export_spans(f: inout fx.Fixture) -> Int
+uses io, link:
+    var receiver = net.tcp_listen(net.loopback4(0), 1, 2000)
+    var cmd = t.command(t.path_in("collector"))
+    t.arg(cmd, "--http-port")
+    t.path(cmd, t.numeric(net.local_port(receiver)))
+    var collector = proc.spawn_group(cmd, proc.PIPE_STDOUT | proc.PIPE_STDERR)
+    defer:
+        proc.close_command(cmd)
+        if proc.identity_descriptor(collector) >= 0:
+            fx.stopped(collector, 15, 2000)
+        net.close_listener(receiver)
+    f.trace_port = service.announcement(collector)
+    if f.trace_port <= 0:
+        return 53
+    // Invalid JSON, an unapproved field and a truncated datagram must not
+    // reach either sink. The first valid SQL span is the positive control.
+    w.clear(body, 0, 513)
+    let destination = net.loopback4(f.trace_port)
+    let injected = "{\"event\":\"drain\",\"private\":\"marker-NEVER-EXPORT\"}"
+    w.put_text(body, 0, injected)
+    if net.udp_send_to(sink, destination, body, 0, 1) != 1 ||
+       net.udp_send_to(sink, destination, body, 0, injected.len) != injected.len ||
+       net.udp_send_to(sink, destination, body, 0, 513) != 513:
+        return 54
+    backend = fx.launch(f, 0, 2)
+    defer:
+        if proc.identity_descriptor(backend) >= 0:
+            fx.stopped(backend, 15, 2000)
+    port = service.announcement(backend)
+    if port < 1 || probe("", MARK, 200) <= 0 || !otlp(receiver):
+        return 55
+    var blocked = net.accept(receiver)
+    defer:
+        net.close(blocked)
+    if !api.exact(blocked, body, 0, 4) || !w.equals_text(body, 0, "POST"):
+        return 56
+    let before = rss(backend)
+    let count = t.descriptors(backend)
+    if !burst() || proc.kill(collector, 15) != 0:
+        return 57
+    let deadline = poll.now_ms(body) + 1000i64
+    if poll.until(body, proc.identity_descriptor(collector), poll.READ, deadline) != 0:
+        return 58
+    let status = proc.wait(collector)
+    let n = files.contents(proc.stdout(collector), body)
+    proc.close_stdout(collector)
+    proc.close_stderr(collector)
+    if status.signal != 15 || n < 1 || !w.equals_text(body, 0, "{\"trace\":") ||
+       t.occurrences(str.intern(w.view(body, 0, n)), MARK) != 0 || !burst():
+        return 59
+    let after = rss(backend)
+    let descriptors = t.descriptors(backend)
+    if !fx.quiet(backend, 15, 0, 2000) || count <= 0 || descriptors <= 0 ||
+       descriptors > count + 1 || before <= 0 || after <= 0 || after >= before + 512:
+        return 68
+    print("PASS OTLP, stalled and absent collector, bounded RSS and descriptors\n")
+    return 0

@@ -62,7 +62,7 @@ func text(
 ) -> Int
 uses io, link:
     let count = env.read(name, output, at, capacity)
-    if count == env.MISSING && wire.put_text(output, at, fallback):
+    if (count == env.MISSING || count == 0) && wire.put_text(output, at, fallback):
         return fallback.len - 1
     return count
 
@@ -112,6 +112,9 @@ uses io, link:
     let db_len = text(config.data, DB, CA - DB, "TETRA_TE_PG_DATABASE\x00", "hello_world\x00")
     let ca_len = text(config.data, CA, PASSWORD - CA, "TETRA_TE_PG_CA_FILE\x00", "\x00")
     let pass_len = env.read("TETRA_TE_PG_PASSWORD\x00", config.data, PASSWORD, 4097)
+    if pass_len == env.MISSING || pass_len == 0:
+        config.status = env.MISSING
+        return config
     if bind_len <= 0 || host_len <= 0 || peer_len < 0 || user_len <= 0 || db_len <= 0:
         return config
     if ca_len < 0 || pass_len <= 0:

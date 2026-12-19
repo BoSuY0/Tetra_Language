@@ -1,0 +1,59 @@
+// Two local TLS peers. The server must require ALPN even on a valid TLS session.
+module backend_alpn
+
+import lib.core.net.socket as net
+import lib.core.tls as tls
+
+func pair(offer: Bool) -> Int
+uses io, link:
+    var client = tls.client_context("edge.pem\x00")
+    var server = tls.server_context("edge.pem\x00", "edge.key\x00")
+    var listener = net.tcp_listen(net.loopback4(0), 2, 1000)
+    defer:
+        net.close_listener(listener)
+        tls.close_context(server)
+        tls.close_context(client)
+    if !tls.enable_h2(server) || offer && !tls.enable_h2(client) || listener.status != 0:
+        return 2
+    var a = net.tcp_connect(net.loopback4(net.local_port(listener)), 1000)
+    defer:
+        net.close(a)
+    if a.status != 0:
+        return 3
+    var b = net.accept(listener)
+    defer:
+        net.close(b)
+    if b.status != 0 || net.nonblocking(a) != 0 || net.nonblocking(b) != 0:
+        return 4
+    var sender = tls.begin_connect(client, net.descriptor(a), "localhost\x00")
+    var receiver = tls.begin_accept(server, net.descriptor(b))
+    defer:
+        tls.close(receiver)
+        tls.close(sender)
+    var step = 0
+    while step < 32:
+        let left = tls.handshake(sender)
+        let right = tls.handshake(receiver)
+        if left == 0 && right == 0:
+            if tls.negotiated_h2(sender) != offer || tls.negotiated_h2(receiver) != offer:
+                return 5
+            return 0
+        if left != 0 && left != tls.WANT_READ && left != tls.WANT_WRITE:
+            return 6
+        if right != 0 && right != tls.WANT_READ && right != tls.WANT_WRITE:
+            return 7
+        step += 1
+    return 8
+
+func main() -> Int
+uses io, link:
+    if !net.ignore_sigpipe():
+        return 1
+    let selected = pair(true)
+    if selected != 0:
+        return selected
+    let omitted = pair(false)
+    if omitted != 0:
+        return 10 + omitted
+    print("TLS 1.3 ALPN: h2 agreed; omitted extension detected on both ends\n")
+    return 0

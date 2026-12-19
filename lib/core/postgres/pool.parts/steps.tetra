@@ -1,0 +1,530 @@
+// Single owner. Queue slots base..base+connections are reserved for the
+// lifetime of the service, including during cancellation and reset.
+module lib.core.postgres.pool
+
+pub func stats(s: borrow Service) -> Counts:
+    return counts(s.pool)
+
+pub func waiting(s: borrow Service) -> Int:
+    return s.waiting
+
+pub func for_request(event: Result) -> Bool:
+    return event.kind == GRANTED || event.kind == ROW || event.kind == COMPLETE ||
+        event.kind == LOST
+
+// Startup barrier on a dedicated queue, before HTTP admission. Do not
+// call this after adding unrelated sources. Use advance to replace sessions.
+pub func prepare(s: inout Service, q: inout r.Queue, secret: wire.View, cap: cap.io) -> Int
+uses io, link, runtime:
+    while s.status == 0 && stats(s).vacant > 0:
+        let event = r.next(q, cap)
+        let ready = advance(s, q, event, secret)
+        if ready.status != 0:
+            return ready.status
+    return s.status
+
+pub func no_ticket() -> Ticket:
+    return rejected(STALE)
+
+pub func no_lease() -> Lease:
+    return unavailable(STALE)
+
+func rejected(status: Int) -> Ticket:
+    return Ticket(owner: 0u64, id: 0u64, index: -1, status: status)
+
+func result(kind: Int, status: Int, tag: Int) -> Result:
+    return Result(kind: kind, status: status, tag: tag, lease: unavailable(status))
+
+func progress() -> Result:
+    return result(PROGRESS, 0, -1)
+
+func waiter(s: borrow Service, index: Int) -> Waiter:
+    let size = sizeof(Waiter) as Int
+    unsafe:
+        let item = wire.read_ptr(s.requests, index * size, size) as *const Waiter
+        return item.read()
+
+func assign(s: inout Service, index: Int, value: Waiter) -> void:
+    let size = sizeof(Waiter) as Int
+    unsafe:
+        let item = wire.write_ptr(s.requests, index * size, size) as *mut Waiter
+        item.write(value)
+
+// A single alarm covers all waiters. Earlier arrivals win even after
+// cancellations leave holes or later requests carry earlier deadlines.
+func notify(s: inout Service, q: inout r.Queue) -> void
+uses io:
+    if s.alarm != 0u64:
+        r.cancel(q, s.alarm)
+        s.alarm = 0u64
+    if s.waiting == 0 || s.status != 0:
+        return
+    var until = 0i64
+    if s.pool.idle < 0 && s.pool.live > 0:
+        var index = 0
+        while index < s.capacity:
+            let item = waiter(s, index)
+            if item.id != 0u64 && (until == 0i64 || item.until < until):
+                until = item.until
+            index += 1
+    let alarm = r.watch(q, s.base + s.pool.capacity, -1, 0, until)
+    s.alarm = alarm.token
+    s.status = alarm.status
+
+pub func acquire(s: inout Service, q: inout r.Queue, tag: Int, until: i64) -> Ticket
+uses io:
+    if s.status != 0 || tag < 0:
+        return rejected(pg.INVALID)
+    if until <= r.now(q):
+        return rejected(WAIT_TIMEOUT)
+    if s.pool.live == 0:
+        return rejected(EMPTY)
+    if s.waiting >= s.capacity:
+        return rejected(OVERLOAD)
+    if s.pool.serial >= 18446744073709551614u64:
+        return rejected(EXHAUSTED)
+    var i = 0
+    while i < s.capacity:
+        if waiter(s, i).id == 0u64:
+            s.pool.serial += 1u64
+            let id = s.pool.serial
+            assign(s, i, Waiter(id: id, tag: tag, until: until))
+            s.waiting += 1
+            notify(s, q)
+            return Ticket(owner: s.pool.owner, id: id, index: i, status: s.status)
+        i += 1
+    return rejected(OVERLOAD)
+
+func remove_waiter(s: inout Service, i: Int) -> void:
+    assign(s, i, Waiter(id: 0u64, tag: -1, until: 0i64))
+    s.waiting -= 1
+
+pub func cancel_wait(s: inout Service, q: inout r.Queue, ticket: Ticket) -> Int
+uses io:
+    if ticket.status != 0 || ticket.owner != s.pool.owner || ticket.id == 0u64:
+        return STALE
+    if ticket.index < 0 || ticket.index >= s.capacity || waiter(s, ticket.index).id != ticket.id:
+        return STALE
+    remove_waiter(s, ticket.index)
+    notify(s, q)
+    return s.status
+
+func disarm(q: inout r.Queue, slot: inout Slot) -> void
+uses io:
+    if slot.watch != 0u64:
+        r.cancel(q, slot.watch)
+        slot.watch = 0u64
+
+func arm(
+    s: inout Service,
+    q: inout r.Queue,
+    pos: Int,
+    slot: inout Slot,
+    interest: Int,
+    until: i64
+) -> Int
+uses io:
+    disarm(q, slot)
+    var fd = -1
+    if interest != 0:
+        fd = pg.descriptor(slot.db)
+    let event = r.watch(q, s.base + pos, fd, interest, until)
+    slot.watch = event.token
+    store_slot(s.pool, pos, slot)
+    if event.status != 0:
+        s.status = event.status
+    return event.status
+
+pub func stop(s: inout Service, q: inout r.Queue) -> void
+uses io, link:
+    if s.alarm != 0u64:
+        r.cancel(q, s.alarm)
+    s.alarm = 0u64
+    var i = 0
+    while i < s.pool.capacity:
+        var slot = read_slot(s.pool, i)
+        disarm(q, slot)
+        i += 1
+    close(s.pool)
+    wire.close(s.requests)
+    s.waiting = 0
+    s.capacity = 0
+    s.status = pg.INVALID
+
+// Own the TLS context. Never retain the password. No network I/O until advance.
+pub func start(
+    q: inout r.Queue,
+    base: Int,
+    capacity: Int,
+    wait_limit: Int,
+    options: pg.Options,
+    context: consume tls.Context,
+    hostname: wire.View,
+    user: wire.View,
+    database: wire.View
+) -> Service
+uses io, link:
+    var s = Service(
+        pool: empty(options),
+        base: base,
+        requests: wire.empty(),
+        capacity: 0,
+        waiting: 0,
+        alarm: 0u64,
+        status: pg.INVALID
+    )
+    s.pool.context = context
+    if base < 0 || base > 1023 || wait_limit < 1 || wait_limit > 1024:
+        stop(s, q)
+        return s
+    let status = configure(s.pool, capacity, hostname, user, database)
+    if status != 0:
+        s.status = status
+        return s
+    s.requests = wire.allocate(wait_limit * sizeof(Waiter) as Int)
+    s.status = s.requests.status
+    s.capacity = wait_limit
+    s.pool.vacant = -1
+    var i = 0
+    while i < capacity && s.status == 0:
+        var slot = vacant_slot(-1)
+        slot.state = SLEEPING
+        arm(s, q, i, slot, 0, 0i64)
+        i += 1
+    if s.status != 0:
+        let error = s.status
+        stop(s, q)
+        s.status = error
+    return s
+
+func dispatch(s: inout Service, q: inout r.Queue, time: i64) -> Result
+uses io:
+    var next = -1
+    var first = 18446744073709551615u64
+    var i = 0
+    while i < s.capacity:
+        let item = waiter(s, i)
+        if item.id != 0u64:
+            if time >= item.until:
+                remove_waiter(s, i)
+                notify(s, q)
+                return result(GRANTED, WAIT_TIMEOUT, item.tag)
+            if item.id < first:
+                next = i
+                first = item.id
+        i += 1
+    if next < 0 || s.pool.idle < 0 && s.pool.live != 0:
+        notify(s, q)
+        return progress()
+    let chosen = waiter(s, next)
+    remove_waiter(s, next)
+    let lease = checkout(s.pool)
+    if lease.status == 0:
+        var slot = read_slot(s.pool, lease.position)
+        slot.tag = chosen.tag
+        slot.until = chosen.until
+        slot.action = BORROWED
+        arm(s, q, lease.position, slot, 0, chosen.until)
+    notify(s, q)
+    return Result(kind: GRANTED, status: lease.status, tag: chosen.tag, lease: lease)
+
+func borrowable(s: inout Service, q: inout r.Queue, pos: Int, slot: inout Slot) -> void
+uses io:
+    slot.action = BORROWED
+    slot.tag = -1
+    slot.backoff = 0
+    put_idle(s.pool, pos, slot)
+    let until = r.now(q) + HEARTBEAT_MS as i64
+    arm(s, q, pos, slot, 0, until)
+    notify(s, q)
+
+func replace(s: inout Service, q: inout r.Queue, pos: Int, slot: inout Slot) -> void
+uses io, link:
+    disarm(q, slot)
+    pg.close(slot.db)
+    if slot.state == LEASED || slot.state == CLEANING:
+        s.pool.live -= 1
+    var retry = vacant_slot(-1)
+    retry.state = SLEEPING
+    retry.backoff = 50
+    if slot.backoff > 0:
+        retry.backoff = slot.backoff * 2
+        if retry.backoff > 2000:
+            retry.backoff = 2000
+    let until = r.now(q) + retry.backoff as i64
+    arm(s, q, pos, retry, 0, until)
+    notify(s, q)
+
+func connect(
+    s: inout Service,
+    q: inout r.Queue,
+    pos: Int,
+    slot: inout Slot,
+    time: i64,
+    secret: wire.View
+) -> Result
+uses io, link:
+    var status = r.TIMEOUT
+    if slot.state == SLEEPING:
+        slot.db = pg.begin_connect(s.pool.options)
+        slot.state = DIALING
+        slot.until = time + s.pool.options.timeout_ms as i64
+    if slot.db.status != 0:
+        status = slot.db.status
+    else if time < slot.until:
+        let host = wire.view(s.pool.names, 0, s.pool.host_size)
+        let user = wire.view(s.pool.names, s.pool.host_size, s.pool.user_size)
+        let start_at = s.pool.host_size + s.pool.user_size
+        let db = wire.view(s.pool.names, start_at, s.pool.db_size)
+        status = pg.connect_step(
+            slot.db, s.pool.context, host, user, db, secret.data, secret.len
+        )
+    if status == pg.AGAIN:
+        arm(s, q, pos, slot, 0, 0i64)
+        return progress()
+    if status == pg.PENDING:
+        arm(s, q, pos, slot, pg.interest(slot.db), slot.until)
+        return progress()
+    if status == 0:
+        s.pool.live += 1
+        borrowable(s, q, pos, slot)
+    else:
+        replace(s, q, pos, slot)
+    return result(CONNECTED, status, -1)
+
+pub func transaction(s: borrow Service, lease: Lease) -> Int:
+    return transaction_status(s.pool, lease)
+
+pub func columns(s: borrow Service, lease: Lease) -> Int:
+    return column_count(s.pool, lease)
+
+pub func column_is(s: borrow Service, lease: Lease, index: Int, label: borrow String) -> Bool:
+    let slot = leased_slot(s.pool, lease)
+    return slot.state == LEASED && pg.column_is(slot.db, index, label)
+
+pub func column(
+    s: borrow Service,
+    lease: Lease,
+    index: Int,
+    output: inout wire.Buffer,
+    at: Int
+) -> pg.Cell:
+    return copy_column(s.pool, lease, index, output, at)
+
+pub func submit(
+    s: inout Service,
+    q: inout r.Queue,
+    lease: Lease,
+    sql: borrow String,
+    values: borrow pg.Parameters,
+    max_rows: Int
+) -> Int
+uses io:
+    var slot = leased_slot(s.pool, lease)
+    if slot.state != LEASED:
+        return STALE
+    if slot.action != BORROWED || max_rows < 0:
+        return pg.INVALID
+    if r.now(q) >= slot.until:
+        return r.TIMEOUT
+    let status = pg.submit(slot.db, sql, values)
+    if status != 0:
+        return status
+    slot.action = QUERY
+    slot.remaining = max_rows
+    return arm(s, q, lease.position, slot, 0, 0i64)
+
+// Resume only after copying the row. Waiting consumers hold one frame at most.
+pub func resume(s: inout Service, q: inout r.Queue, lease: Lease) -> Int
+uses io:
+    var slot = leased_slot(s.pool, lease)
+    if slot.state != LEASED:
+        return STALE
+    if slot.action != PAUSED:
+        return pg.INVALID
+    slot.action = QUERY
+    return arm(s, q, lease.position, slot, 0, 0i64)
+
+func control_sql(state: Int, op: Int) -> String:
+    if state == pg.TRANSACTION_IDLE:
+        if op == BEGIN:
+            return "BEGIN"
+        return ""
+    if state == pg.TRANSACTION_OPEN || state == pg.TRANSACTION_FAILED:
+        if op == ROLLBACK:
+            return "ROLLBACK"
+        if op == RESTORE:
+            return "ROLLBACK TO SAVEPOINT tetra_scope"
+    if state == pg.TRANSACTION_OPEN:
+        if op == COMMIT:
+            return "COMMIT"
+        if op == SAVE:
+            return "SAVEPOINT tetra_scope"
+        if op == FORGET:
+            return "RELEASE SAVEPOINT tetra_scope"
+    return ""
+
+pub func control(s: inout Service, q: inout r.Queue, lease: Lease, op: Int) -> Int
+uses io:
+    var slot = leased_slot(s.pool, lease)
+    if slot.state != LEASED:
+        return STALE
+    if slot.action != BORROWED:
+        return pg.INVALID
+    if r.now(q) >= slot.until:
+        return r.TIMEOUT
+    let sql = control_sql(pg.transaction_status(slot.db), op)
+    let status = pg.command(slot.db, sql)
+    if status != 0:
+        return status
+    slot.action = op
+    slot.remaining = 0
+    return arm(s, q, lease.position, slot, 0, 0i64)
+
+func outcome(slot: borrow Slot, reason: Int) -> Int:
+    if slot.action == COMMIT && pg.submitted(slot.db) && reason != pg.SERVER_ERROR:
+        return UNKNOWN_COMMIT
+    return reason
+
+pub func cancel(s: inout Service, q: inout r.Queue, lease: Lease) -> Int
+uses io, link:
+    var slot = leased_slot(s.pool, lease)
+    if slot.state != LEASED:
+        return STALE
+    let status = outcome(slot, DISCARDED)
+    replace(s, q, lease.position, slot)
+    return status
+
+// Revoke the lease synchronously. The owner observes RELEASED after the
+// bounded rollback/DISCARD ALL or discards immediately on an unread result.
+pub func finish(s: inout Service, q: inout r.Queue, lease: Lease) -> Int
+uses io, link:
+    var slot = leased_slot(s.pool, lease)
+    if slot.state != LEASED:
+        return STALE
+    let state = pg.transaction_status(slot.db)
+    if slot.action != BORROWED || state < 0:
+        return cancel(s, q, lease)
+    slot.state = CLEANING
+    slot.ticket = 0u64
+    slot.until = r.now(q) + CLEANUP_MS as i64
+    var status = 0
+    if state == pg.TRANSACTION_IDLE:
+        slot.action = DISCARD
+        status = pg.command(slot.db, "DISCARD ALL")
+    else:
+        slot.action = REVERT
+        status = pg.command(slot.db, "ROLLBACK")
+    if status != 0:
+        replace(s, q, lease.position, slot)
+        return DISCARDED
+    return arm(s, q, lease.position, slot, 0, 0i64)
+
+// Remove exactly this idle position. No timer can steal an active lease.
+func unlink_idle(pool: inout Pool, pos: Int) -> void:
+    var index = pool.idle
+    var prior = -1
+    while index >= 0:
+        let slot = read_slot(pool, index)
+        if index == pos:
+            if prior < 0:
+                pool.idle = slot.next
+            else:
+                var prev = read_slot(pool, prior)
+                prev.next = slot.next
+                store_slot(pool, prior, prev)
+            pool.idle_count -= 1
+            return
+        prior = index
+        index = slot.next
+
+func clean(
+    s: inout Service,
+    q: inout r.Queue,
+    pos: Int,
+    slot: inout Slot,
+    status: Int
+) -> Result
+uses io, link:
+    let tag = slot.tag
+    if status == 0 && pg.transaction_status(slot.db) == pg.TRANSACTION_IDLE:
+        if slot.action != REVERT:
+            borrowable(s, q, pos, slot)
+            return result(RELEASED, 0, tag)
+        if pg.command(slot.db, "DISCARD ALL") == 0:
+            slot.action = DISCARD
+            arm(s, q, pos, slot, 0, 0i64)
+            return progress()
+    replace(s, q, pos, slot)
+    return result(RELEASED, DISCARDED, tag)
+
+func drive(
+    s: inout Service,
+    q: inout r.Queue,
+    pos: Int,
+    slot: inout Slot,
+    time: i64
+) -> Result
+uses io, link:
+    var status = r.TIMEOUT
+    if time < slot.until:
+        status = pg.AGAIN
+        var budget = 16
+        while status == pg.AGAIN && budget > 0:
+            status = pg.row_step(slot.db)
+            budget -= 1
+    if status == pg.AGAIN:
+        arm(s, q, pos, slot, 0, 0i64)
+        return progress()
+    if status == pg.PENDING:
+        arm(s, q, pos, slot, pg.interest(slot.db), slot.until)
+        return progress()
+    if slot.state == CLEANING:
+        return clean(s, q, pos, slot, status)
+    if status == 1 && slot.remaining <= 0:
+        status = pg.CAPACITY
+    if status < 0 && status != pg.SERVER_ERROR:
+        let failure = outcome(slot, status)
+        replace(s, q, pos, slot)
+        return result(LOST, failure, slot.tag)
+    var kind = COMPLETE
+    slot.action = BORROWED
+    if status == 1:
+        slot.remaining -= 1
+        slot.action = PAUSED
+        kind = ROW
+        status = 0
+    arm(s, q, pos, slot, 0, slot.until)
+    let lease = Lease(owner: s.pool.owner, ticket: slot.ticket, position: pos, status: 0)
+    return Result(kind: kind, status: status, tag: slot.tag, lease: lease)
+
+pub func advance(
+    s: inout Service,
+    q: inout r.Queue,
+    event: r.Event,
+    secret: wire.View
+) -> Result
+uses io, link:
+    let pos = event.slot - s.base
+    if s.status != 0 || event.token == 0u64 || pos < 0 || pos > s.pool.capacity:
+        return result(PROGRESS, STALE, -1)
+    let time = r.now(q)
+    if pos == s.pool.capacity:
+        if event.token != s.alarm:
+            return result(PROGRESS, STALE, -1)
+        s.alarm = 0u64
+        return dispatch(s, q, time)
+    var slot = read_slot(s.pool, pos)
+    if event.token != slot.watch:
+        return result(PROGRESS, STALE, -1)
+    slot.watch = 0u64
+    if slot.state == DIALING || slot.state == SLEEPING:
+        return connect(s, q, pos, slot, time, secret)
+    if slot.state == IDLE:
+        unlink_idle(s.pool, pos)
+        slot.state = CLEANING
+        slot.action = PROBE
+        slot.until = time + CLEANUP_MS as i64
+        if pg.command(slot.db, "DISCARD ALL") != 0:
+            return clean(s, q, pos, slot, DISCARDED)
+    return drive(s, q, pos, slot, time)

@@ -363,12 +363,12 @@ func expiration() -> Int
 uses runtime:
     if bounded_scopes == 0 && timers == 0:
         return -1
-    let now = core.time_now_ms()
+    let now = scheduler_time()
     var timeout = next_expiration(now)
     var slot = 0
     while timers > 0 && slot < extent:
         if timed[slot] != 0:
-            let left = deadlines[slot] - now
+            let left = until_ms(deadlines[slot], now)
             if left <= 0:
                 runnable(slot)
             else if timeout < 0 || left < timeout:

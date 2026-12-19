@@ -98,7 +98,7 @@ uses io:
             else:
                 child = true
                 fd = links.open(id)
-        let start = host.read_source(fd)
+        let start = host.read_module(fd)
         if host.render_ir() && capsule < 0:
             shader.standalone(start)
             return driver.compile()

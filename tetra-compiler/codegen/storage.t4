@@ -51,7 +51,9 @@ pub func bytes() -> Int:
     objects.configure()
     var i: Int = 0
     var space = sym.storage()
-    if plan.linked() || plan.find_queue() != 0:
+    // A callback record can retire its environment without allocating one.
+    // Keep the heap lock separate from the reactor clock on that path too.
+    if plan.linked() || plan.find_queue() != 0 || plan.enabled() && !plan.sequential():
         space += 32
     while i < ir.pc():
         let op = ir.op(i)

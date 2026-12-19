@@ -1,0 +1,57 @@
+module lib.core.http.server
+
+// An upgraded client stays in its original slot. No descriptor changes hands.
+// Do not interpret pipelined HTTP bytes as a message of another protocol.
+pub func can_upgrade(server: borrow Server, request: Request) -> Bool:
+    if !valid(server, request):
+        return false
+    let client = load(server, request.slot)
+    return !http.has_unread(client.session) && client.length == 0 &&
+        client.session.head.keep_alive && client.session.head.framing != msg.CHUNKED
+
+pub func exchange(
+    server: borrow Server,
+    request: Request,
+    data: inout wire.Buffer,
+    offset: Int,
+    bytes: Int,
+    sending: Bool
+) -> flow.Step
+uses io, link:
+    if !valid(server, request):
+        return flow.Step(status: r.STALE, interest: 0, bytes: 0)
+    let client = load(server, request.slot)
+    return http.exchange(client.session, data, offset, bytes, sending)
+
+// Park on readiness or a protocol timer. While awaiting SQL, revert to the
+// ordinary disconnect watch. There is never more than one watch per socket.
+pub func channel_wait(
+    server: inout Server,
+    q: inout r.Queue,
+    request: Request,
+    interest: Int,
+    until: i64
+) -> Int
+uses io:
+    if !valid(server, request) || until > request.until || interest == 0:
+        return r.STALE
+    var client = load(server, request.slot)
+    if client.watch != 0u64 && r.cancel(q, client.watch).status != r.CANCEL:
+        return r.STALE
+    let fd = http.descriptor(client.session)
+    let watch = r.watch(q, request.slot + 1, fd, interest, until)
+    client.watch = watch.token
+    if interest != r.HANGUP:
+        client.phase = DUPLEX
+    save(server, request.slot, client)
+    return watch.status
+
+pub func end_channel(server: inout Server, q: inout r.Queue, request: Request) -> void
+uses io, link:
+    if request.slot < 0 || request.slot >= server.options.clients:
+        return
+    var client = load(server, request.slot)
+    if client.request.id != request.id || client.phase != HANDLER && client.phase != DUPLEX:
+        return
+    retire(server, q, client)
+    save(server, request.slot, client)

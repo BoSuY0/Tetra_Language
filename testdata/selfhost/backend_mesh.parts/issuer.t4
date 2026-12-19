@@ -1,0 +1,138 @@
+// Test keys live only in the fresh private mesh directory. All signing,
+// certificate profiles and revocation lists are handled by system OpenSSL.
+module backend_mesh
+
+var secrets: [24]Int
+var key_count: Int
+
+func private_key(file: Int) -> Int:
+    secrets[key_count] = file
+    key_count += 1
+    return file
+
+func erase_keys() -> Bool
+uses io:
+    var ok = true
+    for i in 0..<key_count:
+        let name = str.terminated(secrets[i])
+        unsafe:
+            if linux.syscall1(87u64, name.data as u64) != 0i64:
+                ok = false
+    return ok
+
+func store(destination: Int, text: Int) -> Int
+uses io:
+    return paths.install(destination, paths.prior(destination), str.text(text))
+
+func field(cmd: inout proc.Command, option: borrow String, value: borrow String) -> Int
+uses io:
+    t.arg(cmd, option)
+    return t.arg(cmd, value)
+
+func request(label: Int, dns: borrow String, issuer: Bool, san: Bool) -> Int
+uses io, link:
+    var cmd = t.command(str.literal("/usr/bin/openssl"))
+    t.arg(cmd, "req")
+    t.arg(cmd, "-nodes")
+    field(cmd, "-newkey", "ed25519")
+    t.arg(cmd, "-keyout")
+    t.path(cmd, private_key(str.join(label, ".key", 0)))
+    t.arg(cmd, "-subj")
+    t.path(cmd, str.join(str.literal("/CN="), dns, 0))
+    if issuer:
+        t.arg(cmd, "-x509")
+        field(cmd, "-days", "1")
+        field(cmd, "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0")
+        field(cmd, "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+        field(cmd, "-out", "ca.pem")
+    else:
+        if san:
+            t.arg(cmd, "-addext")
+            t.path(cmd, str.join(str.literal("subjectAltName=DNS:"), dns, 0))
+        if dns == "gateway.mesh":
+            field(cmd, "-addext", "extendedKeyUsage=serverAuth")
+        else:
+            field(cmd, "-addext", "extendedKeyUsage=clientAuth")
+        field(cmd, "-out", "node.csr")
+    return t.run(cmd, 0)
+
+func authority() -> proc.Command
+uses io:
+    var cmd = t.command(str.literal("/usr/bin/openssl"))
+    t.arg(cmd, "ca")
+    t.arg(cmd, "-batch")
+    field(cmd, "-config", "test.cnf")
+    return cmd
+
+func issue(label: borrow String, dns: borrow String, expired: Bool, san: Bool) -> Int
+uses io, link:
+    let base = paths.absolute(str.literal(label))
+    request(base, dns, false, san)
+    var cmd = authority()
+    t.arg(cmd, "-notext")
+    t.arg(cmd, "-rand_serial")
+    field(cmd, "-in", "node.csr")
+    if expired:
+        field(cmd, "-startdate", "20000101000000Z")
+        field(cmd, "-enddate", "20000102000000Z")
+    t.arg(cmd, "-out")
+    t.path(cmd, str.join(base, ".pem", 0))
+    return t.run(cmd, 0)
+
+func crl(name: borrow String, revoke: borrow String, stale: Bool) -> Int
+uses io, link:
+    if revoke.len > 0:
+        var change = authority()
+        field(change, "-revoke", revoke)
+        t.run(change, 0)
+    var cmd = authority()
+    t.arg(cmd, "-gencrl")
+    if stale:
+        field(cmd, "-crl_lastupdate", "20000101000000Z")
+        field(cmd, "-crl_nextupdate", "20000102000000Z")
+    field(cmd, "-out", name)
+    return t.run(cmd, 0)
+
+func generation(root: Int, next: Bool) -> Int
+uses io, link:
+    let at = bin.pos()
+    bin.raw("[ca]\ndefault_ca=local\n[local]\nnew_certs_dir=.\ndatabase=issued\n")
+    bin.raw("serial=serial\ncertificate=ca.pem\nprivate_key=ca.key\ndefault_md=default\n")
+    bin.raw("copy_extensions=copy\nunique_subject=no\ndefault_days=1\ndefault_crl_days=1\n")
+    bin.raw("x509_extensions=leaf\npolicy=subject\n[subject]\ncommonName=supplied\n")
+    bin.raw("[leaf]\nbasicConstraints=critical,CA:FALSE\n")
+    store(paths.child(root, "test.cnf"), str.capture(at))
+    store(paths.child(root, "serial"), str.literal("01\n"))
+    store(paths.child(root, "issued"), 0)
+    t.enter(root)
+    var title = "generation A"
+    if next:
+        title = "generation B"
+    request(paths.child(root, "ca"), title, true, false)
+    issue("server", "gateway.mesh", false, true)
+    issue("client", "control.mesh", false, true)
+    crl("clean.pem", "", false)
+    if next:
+        issue("restart", "gateway.mesh", false, true)
+    else:
+        issue("renew", "control.mesh", false, true)
+        issue("other", "other.mesh", false, true)
+        issue("late", "control.mesh", true, true)
+        issue("expired", "gateway.mesh", true, true)
+        issue("revoked", "gateway.mesh", false, true)
+        issue("subject", "gateway.mesh", false, false)
+        crl("stale.pem", "", true)
+        crl("servers.pem", "revoked.pem", false)
+        crl("clients.pem", "client.pem", false)
+    return t.enter(t.root())
+
+func snapshot(dst: Int, ca: Int, label: borrow String, list: borrow String) -> Int
+uses io:
+    let base = paths.child(ca, label)
+    let key = paths.child(dst, "node.key")
+    if paths.kind(key) == 0:
+        private_key(key)
+    store(key, paths.read(str.join(base, ".key", 0)))
+    store(paths.child(dst, "node.pem"), paths.read(str.join(base, ".pem", 0)))
+    store(paths.child(dst, "ca.pem"), paths.read(paths.child(ca, "ca.pem")))
+    return store(paths.child(dst, "crl.pem"), paths.read(paths.child(ca, list)))

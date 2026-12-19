@@ -62,6 +62,9 @@ pub func find(doc: borrow Document, parent: Int, key: wire.View) -> Int:
 pub func token(req: borrow Document, index: Int) -> json.JsonValue:
     return json.value_at(req.tokens, index, req.count)
 
+pub func is_array(req: borrow Document, index: Int) -> Bool:
+    return token(req, index).kind == json.ARRAY
+
 pub func matches(req: borrow Document, index: Int, text: borrow String) -> Bool:
     let v = token(req, index)
     if v.kind != json.STRING || v.end - v.start != text.len + 2:

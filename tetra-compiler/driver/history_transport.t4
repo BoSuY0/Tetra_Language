@@ -10,7 +10,6 @@ import driver.spelling as str
 import driver.temporary as temp
 import driver.transport as transport
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import link.image as bin
 import link.tool as tool
 import runtime.files as files
@@ -102,7 +101,7 @@ uses io:
     bin.rewind(mark)
     if n >= 0 && host.pulling():
         n = files.read(fd, str.text(name), dst)
-    linux.close(fd as i64)
+    files.close(fd)
     temp.close(dir)
     if n < 0:
         return host.fail("ssh history transfer failed")

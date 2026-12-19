@@ -12,7 +12,6 @@ import ir.kernel as sig
 import ir.render as graph
 import ir.render_wire as caps
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import link.image as bin
 import link.json as json
 import link.shader_object as object
@@ -93,7 +92,7 @@ uses io:
     bin.rewind(0)
     manifest(native)
     files.create_mode(dir, wire.text_view("render.json\x00"), bin.view(), 420)
-    linux.close(dir as i64)
+    files.close(dir)
     json.reset()
     return bin.rewind(0)
 

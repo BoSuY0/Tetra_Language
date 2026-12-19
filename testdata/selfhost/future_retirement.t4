@@ -1,0 +1,119 @@
+// One open root keeps a wide result observable across the entire workload.
+module future_retirement
+
+struct Pair:
+    left: i64
+    right: Int
+
+var tickets: [16]Future<Int>
+
+async func echo(n: Int) -> Int:
+    return n
+
+async func wide(n: Int) -> Pair:
+    return Pair(left: 4294967296i64 + n as i64, right: n)
+
+func read(result: FutureResult<Int>) -> Int:
+    match result:
+    case FutureResult<Int>.ready(n):
+        return n
+    case FutureResult<Int>.unavailable:
+        return -1
+    case FutureResult<Int>.canceled:
+        return -2
+    case _:
+        return -3
+
+func valid(result: FutureResult<Pair>, n: Int) -> Bool:
+    match result:
+    case FutureResult<Pair>.ready(p):
+        return p.left == 4294967296i64 + n as i64 && p.right == n
+    case _:
+        return false
+
+async func nested(n: Int) -> Int
+uses tasks:
+    let inner = core.task_scope_open(-1)
+    let item = core.start_async(inner, echo(n))
+    let answer = read(await item)
+    if core.task_scope_close(inner) != 0:
+        return -4
+    return answer
+
+async func main() -> Int
+uses io, tasks:
+    let root = core.task_scope_open(-1)
+    let retained = core.start_async(root, wide(42))
+    if !valid(await retained, 42):
+        return 1
+    let first = core.task_scope_open(-1)
+    let stale = core.start_async(first, echo(19))
+    if read(await stale) != 19 || core.task_scope_close(first) != 0:
+        return 2
+    var count = 0
+    while count < 1000000:
+        let scope = core.task_scope_open(-1)
+        var i = 0
+        while i < 16:
+            tickets[i] = core.start_async(scope, echo(count + i))
+            i += 1
+        while i > 0:
+            i -= 1
+            if read(await tickets[i]) != count + i:
+                return 3
+        if read(await stale) != -1 || read(await tickets[0]) != count:
+            return 4
+        if core.task_scope_close(scope) != 0:
+            return 5
+        count += 16
+    print("1000000 validated; 16 per child\n")
+    let second = core.task_scope_open(-1)
+    let child = core.start_async(second, nested(71))
+    let other = core.start_async(second, wide(12))
+    let results = core.join_all(child, other)
+    if read(results.0) != 71 || !valid(results.1, 12) || core.select(other, child) != 0:
+        return 6
+    if core.task_scope_close(second) != 0 || !valid(await retained, 42):
+        return 7
+    let full = core.task_scope_open(-1)
+    var index = 1
+    while index < 131071:
+        let next = core.start_async(full, echo(index))
+        index += 1
+    let boundary = core.start_async(full, echo(index))
+    let refused = core.start_async(full, echo(7))
+    if read(await boundary) != 131071 || read(await refused) != -1 || !valid(await retained, 42):
+        return 8
+    if core.task_scope_cancel(full) != 0 || core.task_scope_close(full) != 0:
+        return 9
+    let last = core.task_scope_open(-1)
+    let fresh = core.start_async(last, echo(7))
+    if read(await fresh) != 7 || read(await stale) != -1 || !valid(await retained, 42):
+        return 10
+    if core.task_scope_close(last) != 0 || core.task_scope_close(root) != 0:
+        return 11
+    let packets = core.task_scope_open(-1)
+    var pages = 0
+    while pages < 16383:
+        let packet = core.start_async(packets, wide(pages))
+        pages += 1
+    let enough = core.start_async(packets, wide(5))
+    let excess = core.start_async(packets, wide(6))
+    if !valid(await enough, 5):
+        return 13
+    match await excess:
+    case FutureResult<Pair>.unavailable:
+        if core.task_scope_close(packets) != 0:
+            return 14
+    case _:
+        return 15
+    let recycled = core.task_scope_open(-1)
+    let replacement = core.start_async(recycled, wide(99))
+    if !valid(await replacement, 99) || core.task_scope_close(recycled) != 0:
+        return 16
+    match await retained:
+    case FutureResult<Pair>.unavailable:
+        print("capacity, recovery and stale handles validated\n")
+        return 0
+    case _:
+        return 12

@@ -84,6 +84,7 @@ uses io:
         if !host.mesh():
             contract.verify()
             app.validate()
+        flow.begin_incremental()
         flow.check()
         if host.check_program() && sym.entry() == 0:
             return host.fail("missing main")
@@ -103,7 +104,10 @@ uses io:
     if host.listing():
         return interface_file.run()
     if host.check_only():
-        return constraints.report()
+        let status = constraints.report()
+        if status == 0:
+            flow.finish_incremental()
+        return status
     if host.tsir():
         var directory: Int = -1
         if host.todex() && host.key_path().len == 0:
@@ -171,6 +175,7 @@ uses io:
         attestation.save()
     if result == 0:
         evidence.emit(false)
+        flow.finish_incremental()
     if result == 0 && host.kind() == 9:
         return host.launch(host.retained())
     return result

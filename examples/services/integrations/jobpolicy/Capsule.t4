@@ -1,0 +1,7 @@
+manifest "tetra.capsule.v1"
+capsule jobpolicy:
+    id "tetra://libs/jobpolicy"
+    version "1.0.0"
+    source "src"
+    target "linux-x64"
+    dependency "tetra://libs/jobwire" "^1.0.0"

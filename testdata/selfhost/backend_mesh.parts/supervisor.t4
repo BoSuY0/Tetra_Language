@@ -1,0 +1,163 @@
+module backend_mesh
+
+const OFFER: Int = 0x4a530201
+const ACCEPT: Int = 0xf02080c
+var pids: [4]Int
+var hosts: Int
+var words: [12]Int
+
+func invoke(method: borrow String, count: Int, malformed: Bool) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    defer:
+        proc.close_command(cmd)
+    t.arg(cmd, "net")
+    if count == 0:
+        t.arg(cmd, "status")
+    else:
+        t.arg(cmd, "call")
+        t.arg(cmd, method)
+        for i in 0..<count:
+            t.path(cmd, t.numeric(words[i]))
+    let run = capture.output_group(cmd, scratch, reply, 6000)
+    if run.status != 0 || run.exit.status != 0 || run.exit.signal != 0:
+        return 0
+    if malformed:
+        let err = str.intern(w.view(reply, 0, run.stderr_len))
+        if run.exit.code > 0 && t.occurrences(err, "argument count") > 0:
+            return 1
+        return 0
+    if run.exit.code != 0:
+        stream.write(2, w.view(reply, 0, run.stderr_len))
+        return 0
+    return str.intern(w.view(scratch, 0, run.stdout_len))
+
+func call(method: borrow String, n: Int, expected: Int) -> Bool
+uses io, link:
+    let actual = invoke(method, n, false)
+    return actual == str.join(t.numeric(expected), "\n", 0)
+
+func status(n: Int) -> Bool
+uses io, link:
+    let text = invoke("", 0, false)
+    if text == 0:
+        return false
+    var d = doc.parse(text)
+    defer:
+        data.close(d)
+    var row = 1
+    let end = data.token(d, 0).next
+    while row < end:
+        let pid = data.integer(d, row, "PID")
+        if hosts >= n || pid <= 1 || !doc.boolean(d, row, "Healthy"):
+            return false
+        let fd = linux.syscall2(434u64, pid as u64, 0u64) as Int
+        if fd < 0:
+            return false
+        pids[hosts] = fd
+        hosts += 1
+        row = data.token(d, row).next
+    return hosts == n
+
+func damaged(index: Int, value: Int) -> Bool
+uses io, link:
+    let prior = words[index]
+    words[index] = value
+    var expected = -2
+    if index < 2:
+        expected = -1
+    let refused = call("job_status", 12, expected)
+    words[index] = prior
+    return refused
+
+func requests() -> Bool
+uses io, link:
+    words[0] = 42
+    words[1] = 4
+    if !call("checkout", 2, 28):
+        return false
+    words[0] = 5
+    if !call("checkout", 2, -1):
+        return false
+    words[0] = 42
+    words[1] = 20
+    if !call("checkout", 2, -2):
+        return false
+    words[0] = OFFER
+    words[1] = 15
+    words[2] = 2
+    words[3] = 8
+    words[4] = 12
+    if !call("status_profile", 5, ACCEPT):
+        return false
+    for i in 0..<5:
+        words[i] -= 1
+        if !call("status_profile", 5, -1):
+            return false
+        words[i] += 1
+    words[1] = ACCEPT
+    words[2] = 7
+    words[3] = 2
+    words[4] = 1
+    words[5] = 4
+    words[6] = 0x646f6e65
+    words[7] = 0
+    words[8] = 2
+    words[9] = 6
+    words[10] = 0x6661696c
+    words[11] = 0x65640000
+    return call("job_status", 12, 0x4a530110) && damaged(0, 1) && damaged(1, 0) &&
+        damaged(2, 0) && damaged(3, 3) && damaged(5, 9) && damaged(7, 1) && damaged(8, 1) &&
+        damaged(11, 0) && invoke("job_status", 11, true) == 1
+
+func exact(fd: Int, at: Int, n: Int, ms: Int) -> Bool
+uses io:
+    let until = poll.now_ms(scratch) + ms as i64
+    var i = 0
+    while i < n:
+        if poll.until(scratch, fd, poll.READ, until) != 0:
+            return false
+        let data0 = w.write_ptr(reply, at + i, n - i)
+        let got = linux.read(fd as i64, data0, (n - i) as usize) as Int
+        if got <= 0:
+            return false
+        i += got
+    return true
+
+func supervise(mode: borrow String, n: Int) -> Bool
+uses io, link:
+    if !children.begin():
+        return false
+    let result = topology(mode, n)
+    return children.finish() && result
+
+func topology(mode: borrow String, n: Int) -> Bool
+uses io, link:
+    var cmd = t.command(t.cc())
+    defer:
+        proc.close_command(cmd)
+    t.arg(cmd, "net")
+    t.arg(cmd, "up")
+    t.path(cmd, str.join(str.literal("--topology="), mode, 0))
+    var supervisor = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    if supervisor.status != 0:
+        return false
+    hosts = 0
+    let ready = str.text(str.join(str.literal("ready "), mode, str.literal(" gateway\n")))
+    var ok = exact(proc.stdout(supervisor), 0, ready.len, 15000) &&
+        bin.compare(w.view(reply, 0, ready.len), ready) == 0 && status(n) && requests()
+    proc.kill(supervisor, 15)
+    let due = poll.now_ms(scratch) + 4000i64
+    if poll.until(scratch, proc.identity_descriptor(supervisor), poll.READ, due) != 0:
+        proc.kill(supervisor, 9)
+        ok = false
+    let result = proc.wait(supervisor)
+    proc.close_stdout(supervisor)
+    for i in 0..<hosts:
+        let limit = poll.now_ms(scratch) + 2000i64
+        if poll.until(scratch, pids[i], poll.READ, limit) != 0:
+            ok = false
+        files.close(pids[i])
+    if ok:
+        t.log("3 checkouts, 6 negotiations, 10 status calls; healthy and reaped nodes", hosts)
+    return ok && result.status == 0 && result.signal == 15

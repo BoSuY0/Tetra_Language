@@ -1,4 +1,4 @@
-// Native HTTP/1.1 client and origin server sessions. Link with cc, ssl, and crypto.
+// Native HTTP/1.1 client and origin server sessions. Link with -l ssl -l crypto.
 // Close each session once. Configure SIGPIPE handling in applications that use TLS.
 module lib.core.http.session
 
@@ -6,6 +6,7 @@ import lib.core.http.encode as enc
 import lib.core.http.message as msg
 import lib.core.http.transport as transport
 import lib.core.net.socket as net
+import lib.core.net.transport as flow
 import lib.core.tls as tls
 import lib.core.wire as wire
 
@@ -34,6 +35,13 @@ pub struct Session:
     send_continue: Bool
     outgoing: enc.Builder
     send_remaining: Int
+    stepping: Bool
+    refill_used: Bool
+    interest: Int
+    queued: Int
+    sent: Int
+    scan: Int
+    information: Int
     keep: Bool
     head_method: Bool
     pub status: Int
@@ -43,6 +51,8 @@ pub const END: Int = -4301
 pub const STATE: Int = -4302
 pub const INCOMPLETE: Int = -4303
 const NO_ROOM: Int = -4304
+pub const PENDING: Int = -4305
+pub const AGAIN: Int = -4306
 const IDLE: Int = 0
 const BUILDING: Int = 1
 const SENDING: Int = 2
@@ -87,6 +97,13 @@ func empty(limits: Limits, server: Bool) -> Session:
         send_continue: false,
         outgoing: enc.empty(),
         send_remaining: 0,
+        stepping: false,
+        refill_used: false,
+        interest: 0,
+        queued: 0,
+        sent: 0,
+        scan: 0,
+        information: 0,
         keep: false,
         head_method: false,
         status: msg.INVALID,
@@ -185,6 +202,8 @@ pub func has_unread(session: borrow Session) -> Bool:
     return session.available > session.consumed
 
 func fail(session: inout Session, status: Int) -> Int:
+    if session.stepping && (status == PENDING || status == AGAIN):
+        return status
     session.status = status
     session.phase = FAILED
     return status
@@ -206,13 +225,26 @@ uses io, link:
     let room = capacity - session.available
     if room <= 0:
         return msg.LIMIT
-    let received = transport.read(
-        session.io,
-        session.input,
-        session.available,
-        room,
-        session.read_until
-    )
+    var received = 0
+    if session.stepping:
+        if session.refill_used:
+            return AGAIN
+        session.refill_used = true
+        let step = transport.read_step(session.io, session.input, session.available, room)
+        if step.status != 0:
+            return transport.IO
+        if step.interest != 0:
+            session.interest = step.interest
+            return PENDING
+        received = step.bytes
+    else:
+        received = transport.read(
+            session.io,
+            session.input,
+            session.available,
+            room,
+            session.read_until
+        )
     if received > 0:
         session.available = session.available + received
     return received
@@ -224,11 +256,11 @@ uses io, link:
         wire.move_within(session.input, 0, session.consumed, unread)
     session.available = unread
     session.consumed = 0
-    var scan: Int = 0
     while true:
         let examined = smaller(session.available, session.limits.head_bytes)
-        let end = msg.head_end(session.input, scan, examined)
+        let end = msg.head_end(session.input, session.scan, examined)
         if end > 0:
+            session.scan = 0
             session.consumed = end
             if session.server:
                 return msg.parse_request(session.input, end)
@@ -238,7 +270,7 @@ uses io, link:
         if examined == session.limits.head_bytes:
             return msg.failed(msg.LIMIT)
         if examined > 3:
-            scan = examined - 3
+            session.scan = examined - 3
         let received = refill(session, 0)
         if received < 0:
             return msg.failed(received)
@@ -343,6 +375,29 @@ pub func copy_header(
         return msg.LIMIT
     return span.size
 
+// Singleton credentials, cursors and operation keys cannot be comma-joined.
+pub func single_header(
+    session: borrow Session,
+    name: borrow String,
+    output: inout wire.Buffer
+) -> Int:
+    var at = session.head.first_header
+    var span = msg.absent()
+    while at < session.head.last_header:
+        let field = msg.header_at(session.input, session.head, at)
+        if field.next <= at:
+            return msg.INVALID
+        if msg.equal_fold(session.input, field.name, name):
+            if span.start >= 0:
+                return msg.INVALID
+            span = field.value
+        at = field.next
+    if span.start < 0:
+        return msg.NOT_FOUND
+    if !wire.copy(output, 0, session.input, span.start, span.size):
+        return msg.LIMIT
+    return span.size
+
 pub func query_parameter(
     session: borrow Session,
     name: borrow String,
@@ -355,6 +410,11 @@ pub func query_parameter(
 func send_info(session: inout Session) -> Int
 uses io, link:
     let text = "HTTP/1.1 100 Continue\r\n\r\n"
+    if session.stepping:
+        if session.queued == 0:
+            wire.put_text(session.output, 0, text)
+            session.queued = text.len
+        return flush_step(session)
     wire.put_text(session.output, 0, text)
     return transport.write_all(session.io, session.output, 0, text.len, session.read_until)
 

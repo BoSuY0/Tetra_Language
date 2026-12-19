@@ -1,0 +1,25 @@
+// Linux single-threaded host tools only. The owner must have no outstanding
+// children. Keep the compiler's own nested case groups inside our scope even
+// if the compiler dies before it can collect them. Do not change the general
+// capture API: library callers may have unrelated children or concurrent waits.
+module runtime.supervised_capture
+
+import lib.core.process as process
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import runtime.children as children
+import runtime.stream as stream
+
+pub func run(
+    command: borrow process.Command,
+    stdout: inout wire.Buffer,
+    stderr: inout wire.Buffer,
+    timeout_ms: Int
+) -> capture.Output
+uses io, link:
+    if !children.begin():
+        stream.fail("cannot supervise compiler descendants")
+    let result = capture.output_group(command, stdout, stderr, timeout_ms)
+    if !children.finish():
+        stream.fail("cannot reclaim compiler descendants")
+    return result

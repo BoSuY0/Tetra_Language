@@ -1,0 +1,123 @@
+// Independent examples from RFC 7541 Appendix C. No shared encoder for input vectors.
+module backend_hpack
+
+import lib.core.http2.hpack as hp
+import lib.core.wire as w
+
+func is_text(bytes: w.View, text: borrow String) -> Bool:
+    let other = w.text_view(text)
+    if bytes.len != other.len:
+        return false
+    var i = 0
+    while i < bytes.len:
+        if w.view_byte(bytes, i) != w.view_byte(other, i):
+            return false
+        i += 1
+    return true
+
+func contains(fields: borrow w.Buffer, end: Int, name: borrow String, value: borrow String)
+-> Bool:
+    var at = 0
+    while at < end:
+        let f = hp.field(fields, at)
+        if is_text(f.name, name) && is_text(f.value, value):
+            return true
+        at = f.next
+    return false
+
+func requests(d: inout hp.Decoder, fields: inout w.Buffer) -> Int:
+    let first = "\x82\x86\x84\x41\x8c\xf1\xe3\xc2\xe5\xf2\x3a\x6b\xa0\xab\x90\xf4\xff"
+    let second = "\x82\x86\x84\xbe\x58\x86\xa8\xeb\x10\x64\x9c\xbf"
+    let third = "\x82\x87\x85\xbf\x40\x88\x25\xa8\x49\xe9\x5b\xa9\x7d\x7f\x89"
+    let tail = "\x25\xa8\x49\xe9\x5b\xb8\xe8\xb4\xbf"
+    var n = hp.decode(d, w.text_view(first), fields)
+    if d.bytes != 57 || !contains(fields, n, ":authority", "www.example.com") ||
+       !contains(fields, n, ":method", "GET") || !contains(fields, n, ":scheme", "http"):
+        return 2
+    n = hp.decode(d, w.text_view(second), fields)
+    if d.bytes != 110 || !contains(fields, n, "cache-control", "no-cache") ||
+       !contains(fields, n, ":authority", "www.example.com"):
+        return 3
+    if !w.put_text(fields, 3000, third) || !w.put_text(fields, 3000 + third.len, tail):
+        return 4
+    let block = w.view(fields, 3000, third.len + tail.len)
+    n = hp.decode(d, block, fields)
+    if d.bytes != 164 || !contains(fields, n, "custom-key", "custom-value") ||
+       !contains(fields, n, ":authority", "www.example.com") ||
+       !contains(fields, n, ":path", "/index.html"):
+        return 5
+    if hp.decode(d, w.text_view("\x3f\x17\xbe"), fields) != 54 || d.bytes != 54:
+        return 6
+    if hp.decode(d, w.text_view("\x20\x82"), fields) != 42 || d.bytes != 0:
+        return 7
+    if hp.decode(d, w.text_view("\x40\x01x\x01y"), fields) != 34 || d.bytes != 0:
+        return 8
+    return 0
+
+func codes(d: borrow hp.Decoder, output: inout w.Buffer) -> Int
+uses io:
+    let text = w.text_view("www.example.com")
+    let expected = "\xf1\xe3\xc2\xe5\xf2\x3a\x6b\xa0\xab\x90\xf4\xff"
+    if hp.compress(d, text, output, 1) != 13 || !w.equals_text(output, 1, expected):
+        return 9
+    var raw = w.allocate(256)
+    defer:
+        w.close(raw)
+    var i = 0
+    while i < 256:
+        w.put_byte(raw, i, i as u8)
+        i += 1
+    let end = hp.compress(d, w.view(raw, 0, 256), output, 0)
+    if end < 0 || hp.expand(d, w.view(output, 0, end), raw, 0) != 256:
+        return 10
+    i = 0
+    while i < 256:
+        if w.byte_at(raw, i) != i:
+            return 11
+        i += 1
+    return 0
+
+func bad(block: borrow String) -> Bool
+uses io:
+    var d = hp.open(4096)
+    var fields = w.allocate(128)
+    defer:
+        hp.close(d)
+        w.close(fields)
+    return d.status == 0 && hp.decode(d, w.text_view(block), fields) == hp.INVALID
+
+func main() -> Int
+uses io:
+    var d = hp.open(4096)
+    var fields = w.allocate(4096)
+    var tiny = w.allocate(35)
+    defer:
+        hp.close(d)
+        w.close(fields)
+        w.close(tiny)
+    if d.status != 0 || fields.status != 0 || tiny.status != 0:
+        return 1
+    let canonical = codes(d, fields)
+    if canonical != 0:
+        return canonical
+    let status = requests(d, fields)
+    if status != 0:
+        return status
+    if !bad("\x80") || !bad("\xbe") || !bad("\x82\x20") || !bad("\x3f\xe2\x1f"):
+        return 12
+    if !bad("\xff\xff\xff\xff\xff\xff\x7f") || !bad("\x01\x03xy") || !bad("\x01\x7f"):
+        return 13
+    if !bad("\x01\x81\xff") || !bad("\x01\x81\x18") || !bad("\x01\x84\xff\xff\xff\xff"):
+        return 14
+    let overflow = w.text_view("\x3f\x03\x82\x40\x01a\x01b")
+    if hp.decode(d, overflow, tiny) != hp.LIMIT || hp.decode(d, w.text_view("\xbe"), tiny) != 34:
+        return 15
+    if !contains(tiny, 34, "a", "b"):
+        return 16
+    if hp.number(fields, 0, 0, 31, 1337) != 3 || !w.equals_text(fields, 0, "\x1f\x9a\x0a"):
+        return 17
+    let n = hp.append(fields, 0, 31, w.text_view("text/plain"))
+    if n != 13 || hp.decode(d, w.view(fields, 0, n), fields) != 54:
+        return 18
+    print("HPACK: 3 RFC requests, 256 octets, 10 invalid blocks, eviction and limits passed\n")
+    return 0

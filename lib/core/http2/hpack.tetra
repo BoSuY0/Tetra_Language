@@ -1,0 +1,233 @@
+// HPACK (RFC 7541). One decoder per direction and connection. Do not continue
+// after INVALID. LIMIT still consumes the block, including dynamic table changes.
+module lib.core.http2.hpack
+
+import lib.core.wire as wire
+
+pub struct Decoder:
+    tree: wire.Buffer
+    entries: wire.Buffer
+    scratch: wire.Buffer
+    bound: Int
+    capacity: Int
+    pub bytes: Int
+    pub status: Int
+
+pub struct Field:
+    pub name: wire.View
+    pub value: wire.View
+    pub next: Int
+
+struct Cursor:
+    block: wire.View
+    pos: Int
+
+pub const INVALID: Int = -1
+pub const LIMIT: Int = -2
+pub const MAX_BLOCK: Int = 16384
+pub const MAX_TABLE: Int = 4096
+
+pub func open(maximum: Int) -> Decoder
+uses io:
+    var d = Decoder(
+        tree: wire.allocate(2305),
+        entries: wire.allocate(MAX_TABLE),
+        scratch: wire.allocate(32768),
+        bound: maximum,
+        capacity: maximum,
+        bytes: 0,
+        status: INVALID
+    )
+    if maximum >= 0 && maximum <= MAX_TABLE && d.entries.status == 0 &&
+       d.scratch.status == 0 && initialize(d.tree):
+        d.status = 0
+    return d
+
+pub func close(d: inout Decoder) -> void
+uses io:
+    wire.close(d.scratch)
+    wire.close(d.entries)
+    wire.close(d.tree)
+    d.status = INVALID
+
+// Entries occupy their exact RFC accounting size in both buffers. Only the
+// four length bytes and the two strings are part of the representation.
+pub func field(data: borrow wire.Buffer, at: Int) -> Field:
+    let n = wire.u16be_at(data, at)
+    let v = wire.u16be_at(data, at + 2)
+    return Field(
+        name: wire.view(data, at + 4, n),
+        value: wire.view(data, at + 4 + n, v),
+        next: at + 32 + n + v
+    )
+
+func find(d: borrow Decoder, index: Int) -> Field:
+    if index >= 1 && index <= 61:
+        return Field(
+            name: wire.text_view(static_name(index)),
+            value: wire.text_view(static_value(index)),
+            next: 0
+        )
+    var at = 0
+    var id = 62
+    while at < d.bytes && id <= index:
+        let f = field(d.entries, at)
+        if id == index:
+            return f
+        at = f.next
+        id += 1
+    return Field(name: wire.text_view(""), value: wire.text_view(""), next: -1)
+
+func retain(d: inout Decoder, available: Int) -> void:
+    var end = 0
+    while end < d.bytes:
+        let next = field(d.entries, end).next
+        if next > available:
+            break
+        end = next
+    d.bytes = end
+
+func insert(d: inout Decoder, size: Int) -> void:
+    retain(d, d.capacity - size)
+    if size <= d.capacity:
+        wire.move_within(d.entries, size, 0, d.bytes)
+        wire.copy(d.entries, 0, d.scratch, 0, size - 28)
+        d.bytes += size
+
+func integer(c: inout Cursor, mask: Int) -> Int:
+    let first = wire.view_byte(c.block, c.pos)
+    if first < 0:
+        return INVALID
+    c.pos += 1
+    if (first & mask) < mask:
+        return first & mask
+    var value = mask as i64
+    var shift = 0
+    while shift <= 28 && c.pos < c.block.len:
+        let b = wire.view_byte(c.block, c.pos)
+        c.pos += 1
+        value += ((b & 127) as i64) << shift
+        if value > 2147483647i64:
+            return INVALID
+        if b < 128:
+            return value as Int
+        shift += 7
+    return INVALID
+
+func literal(d: inout Decoder, c: inout Cursor, start: Int) -> Int:
+    let huffman = wire.view_byte(c.block, c.pos) >= 128
+    let n = integer(c, 127)
+    if n < 0 || n > c.block.len - c.pos:
+        return INVALID
+    unsafe:
+        let bytes = wire.View(data: c.block.data.offset(c.pos as isize), len: n)
+        c.pos += n
+        if huffman:
+            return expand_tree(d.tree, bytes, d.scratch, start)
+        if wire.put_view(d.scratch, start, bytes):
+            return start + n
+    return INVALID
+
+func unpack(d: inout Decoder, c: inout Cursor) -> Int:
+    let b = wire.view_byte(c.block, c.pos)
+    var mask = 15
+    if b >= 128:
+        mask = 127
+    else if b >= 64:
+        mask = 63
+    let index = integer(c, mask)
+    if index < 0 || b >= 128 && index == 0:
+        return INVALID
+    var value_at = 4
+    var end = 0
+    if index == 0:
+        value_at = literal(d, c, 4)
+        if value_at < 0:
+            return INVALID
+    else:
+        let src = find(d, index)
+        if src.next < 0 || !wire.put_view(d.scratch, 4, src.name):
+            return INVALID
+        value_at += src.name.len
+        if b >= 128:
+            if !wire.put_view(d.scratch, value_at, src.value):
+                return INVALID
+            end = value_at + src.value.len
+    if b < 128:
+        end = literal(d, c, value_at)
+        if end < 0:
+            return INVALID
+    wire.put_u16be(d.scratch, 0, (value_at - 4) as u16)
+    wire.put_u16be(d.scratch, 2, (end - value_at) as u16)
+    return end + 28
+
+// Apply a smaller advertised limit only after the peer acknowledges it.
+pub func restrict(d: inout Decoder, maximum: Int) -> Bool:
+    if maximum < 0 || maximum > d.bound:
+        return false
+    d.bound = maximum
+    return true
+
+pub func decode(d: inout Decoder, block: wire.View, fields: inout wire.Buffer) -> Int:
+    if d.status != 0 || !wire.valid_view(block) || block.len > MAX_BLOCK:
+        return INVALID
+    var c = Cursor(block: block, pos: 0)
+    var total = 0
+    var changes = 0
+    while c.pos < block.len:
+        let b = wire.view_byte(block, c.pos)
+        if b >= 32 && b < 64:
+            let size = integer(c, 31)
+            if total != 0 || changes >= 2 || size < 0 || size > d.bound ||
+               changes == 1 && size < d.capacity:
+                return INVALID
+            changes += 1
+            d.capacity = size
+            retain(d, size)
+            continue
+        if d.capacity > d.bound:
+            return INVALID
+        let n = unpack(d, c)
+        if n < 0:
+            return INVALID
+        if b >= 64 && b < 128:
+            insert(d, n)
+        if wire.fits(fields, total, n):
+            wire.copy(fields, total, d.scratch, 0, n - 28)
+        total += n
+    if d.capacity > d.bound:
+        return INVALID
+    if total > wire.capacity(fields):
+        return LIMIT
+    return total
+
+// Emit responses without indexing. A peer table reduction cannot invalidate
+// the encoder because it never stores or references dynamic entries.
+pub func number(out: inout wire.Buffer, at: Int, prefix: Int, mask: Int, n: Int) -> Int:
+    if at < 0 || n < 0 || mask < 1 || mask > 255:
+        return INVALID
+    if n < mask:
+        if !wire.put_byte(out, at, (prefix | n) as u8):
+            return INVALID
+        return at + 1
+    if !wire.put_byte(out, at, (prefix | mask) as u8):
+        return INVALID
+    var rest = n - mask
+    var pos = at + 1
+    while rest >= 128:
+        if !wire.put_byte(out, pos, (128 | (rest & 127)) as u8):
+            return INVALID
+        rest = rest >> 7
+        pos += 1
+    if !wire.put_byte(out, pos, rest as u8):
+        return INVALID
+    return pos + 1
+
+pub func append(out: inout wire.Buffer, at: Int, index: Int, value: wire.View) -> Int:
+    if index < 1 || index > 61:
+        return INVALID
+    let name = number(out, at, 0, 15, index)
+    let start = number(out, name, 0, 127, value.len)
+    if !wire.put_view(out, start, value):
+        return INVALID
+    return start + value.len

@@ -1,0 +1,172 @@
+module backend_mesh
+
+var a: Int
+var b: Int
+var active: Int
+var candidate: Int
+var first: Int
+var second_port: Int
+
+func node_port(cmd: inout proc.Command, name: borrow String, port: Int) -> Int
+uses io:
+    field(cmd, "--port", name)
+    return t.path(cmd, t.numeric(port))
+
+func compile_gateway(folder: Int) -> Int
+uses io, link:
+    var reserve = net.tcp_listen(net.loopback4(0), 1, 100)
+    let port = net.local_port(reserve)
+    net.close_listener(reserve)
+    t.require(port > 0 && port <= 65532, "need four gateway ports")
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--topology=cluster")
+    field(cmd, "--node", "gateway")
+    node_port(cmd, "gateway", port)
+    node_port(cmd, "auth", port + 1)
+    node_port(cmd, "billing", port + 2)
+    node_port(cmd, "inventory", port + 3)
+    t.arg(cmd, "-o")
+    t.path(cmd, paths.child(folder, "gateway"))
+    t.path(cmd, t.path_in("shop/gateway"))
+    t.run(cmd, 0)
+    return port
+
+func gateway(folder: Int) -> proc.Child
+uses io, link:
+    t.enter(folder)
+    var cmd = t.command(paths.child(folder, "gateway"))
+    defer:
+        proc.close_command(cmd)
+        t.enter(t.root())
+    return proc.spawn_group(cmd, proc.PIPE_STDOUT | proc.PIPE_STDERR)
+
+func ready(node: borrow proc.Child, port: Int) -> Bool
+uses io:
+    let end = poll.now_ms(scratch) + 2000i64
+    while node.status == 0 && poll.now_ms(scratch) < end:
+        var socket = net.tcp_connect(net.loopback4(port), 100)
+        let ok = socket.status == 0
+        net.close(socket)
+        if ok:
+            return true
+        let due = poll.now_ms(scratch) + 10i64
+        if poll.until(scratch, proc.identity_descriptor(node), poll.READ, due) == 0:
+            return false
+    return false
+
+func stop(node: inout proc.Child) -> Bool
+uses io:
+    if node.status != 0:
+        return false
+    let alive = proc.kill(node, 15) == 0
+    let due = poll.now_ms(scratch) + 2000i64
+    if poll.until(scratch, proc.identity_descriptor(node), poll.READ, due) != 0:
+        proc.kill(node, 9)
+    let result = proc.wait(node)
+    proc.close_stdout(node)
+    proc.close_stderr(node)
+    return alive && result.status == 0 && result.signal == 15
+
+func switch_to(client: borrow proc.Child, port: Int, expected: Int) -> Bool
+uses io:
+    w.clear(reply, 0, 64)
+    mesh.put(reply, 0, 1)
+    mesh.put(reply, 1, port)
+    return exchange(client, client, false, -1) == expected &&
+        report(client, client, 2, -1, false) == 110
+
+func reject(client: borrow proc.Child, label: borrow String) -> Bool
+uses io, link:
+    snapshot(candidate, a, label, "clean.pem")
+    var node = gateway(candidate)
+    let ok = ready(node, second_port) && switch_to(client, second_port, -1)
+    return stop(node) && ok
+
+func renew(client: borrow proc.Child) -> Int
+uses io, link:
+    if !switch_to(client, first, 0) || !switch_to(client, 0, -1):
+        return 32
+    snapshot(t.root(), a, "renew", "clean.pem")
+    store(t.path_in("node.key"), paths.read(paths.child(a, "client.key")))
+    if !switch_to(client, first, -1):
+        return 33
+    snapshot(t.root(), a, "other", "clean.pem")
+    if !switch_to(client, first, -1):
+        return 34
+    snapshot(t.root(), a, "late", "clean.pem")
+    if !switch_to(client, first, -1):
+        return 35
+    snapshot(t.root(), a, "renew", "stale.pem")
+    if !switch_to(client, first, -1):
+        return 36
+    snapshot(t.root(), a, "renew", "servers.pem")
+    if !switch_to(client, first, 0):
+        return 37
+    if !reject(client, "expired") || !reject(client, "revoked") || !reject(client, "subject"):
+        return 38
+    snapshot(candidate, a, "server", "clients.pem")
+    var node = gateway(candidate)
+    snapshot(t.root(), a, "client", "clean.pem")
+    var ok = ready(node, second_port) && switch_to(client, second_port, -1)
+    snapshot(t.root(), a, "renew", "clean.pem")
+    ok = ok && switch_to(client, second_port, 0)
+    snapshot(t.root(), b, "client", "clean.pem")
+    ok = ok && switch_to(client, first, -1) && switch_to(client, second_port, -1)
+    if !stop(node) || !ok:
+        return 39
+    return 0
+
+func rotate(client: borrow proc.Child) -> Int
+uses io, link:
+    snapshot(active, a, "server", "clean.pem")
+    snapshot(t.root(), a, "client", "clean.pem")
+    var original_node = gateway(active)
+    var result = 31
+    if ready(original_node, first):
+        result = renew(client)
+    if !stop(original_node):
+        return 30
+    if result != 0:
+        return result
+    if report(client, client, 2, -1, false) != -3:
+        return 40
+    snapshot(active, b, "server", "clean.pem")
+    var next = gateway(active)
+    let online = ready(next, first) && switch_to(client, first, 0)
+    if !stop(next) || !online:
+        return 41
+    snapshot(active, a, "server", "clean.pem")
+    var prior = gateway(active)
+    let closed = ready(prior, first) && report(client, client, 2, -1, false) == -3
+    if !stop(prior) || !closed:
+        return 42
+    snapshot(active, b, "restart", "clean.pem")
+    var restart = gateway(active)
+    let again = ready(restart, first) && report(client, client, 2, -1, false) == 110
+    if !stop(restart) || !again:
+        return 43
+    return 0
+
+func rotation() -> Int
+uses io, link:
+    a = t.path_in("issuer-a")
+    b = t.path_in("issuer-b")
+    active = t.path_in("active")
+    candidate = t.path_in("candidate")
+    files.close(paths.directories(active, true))
+    files.close(paths.directories(candidate, true))
+    first = compile_gateway(active)
+    second_port = compile_gateway(candidate)
+    generation(a, false)
+    generation(b, true)
+    var monitor = start("monitor")
+    var result = 29
+    if monitor.status == 0:
+        result = rotate(monitor)
+    let clean = finish(monitor)
+    if !erase_keys() || !clean:
+        return 44
+    if result == 0:
+        print("PASS mutual TLS renewal, two-way revocation, trust change, outage and restart\n")
+    return result

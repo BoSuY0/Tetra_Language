@@ -1,0 +1,137 @@
+module backend_tls
+
+// All high descriptors must be free. F_DUPFD never replaces an existing
+// descriptor. Only the requested read ends survive exec.
+func inherit(fd: Int, slot: Int) -> Int
+uses io:
+    let duplicate = linux.syscall3(72u64, fd as u64, 0u64, slot as u64)
+    return t.require(duplicate == slot as i64, "need unused test descriptors 64..68")
+
+func pipe(slot: Int, blocking: Bool) -> Int
+uses io:
+    let reader = os.pipe()
+    if !blocking:
+        let rc = linux.syscall3(72u64, reader as u64, 4u64, 2048u64)
+        let wr = linux.syscall3(72u64, os.other() as u64, 4u64, 2048u64)
+        t.require(rc == 0i64 && wr == 0i64, "nonblocking pipe")
+    inherit(reader, slot)
+    files.close(reader)
+    return os.other()
+
+func trigger(fd: Int) -> Bool
+uses io:
+    return linux.write(fd as i64, w.read_ptr(scratch, 0, 1), 1usize) == 1i64
+
+func executable(file: borrow String, workers: Int, opt: Int, option: borrow String) -> Int
+uses io, link:
+    var cmd = t.build("child", opt == 3, false)
+    if opt == 0:
+        t.arg(cmd, "-O0")
+    if option.len > 0:
+        t.arg(cmd, option)
+    t.path(cmd, str.join(str.literal("--actor-workers="), "", t.numeric(workers)))
+    return t.compile(cmd, t.fixture(file), "")
+
+func reuse(workers: Int) -> Bool
+uses io, link:
+    executable("backend_cases/reuse.t4", workers, 3, "")
+    let late = pipe(64, false)
+    let current = pipe(65, false)
+    let release = pipe(66, false)
+    inherit(64, 67)
+    defer:
+        for i in 64..<68:
+            files.close(i)
+        files.close(late)
+        files.close(current)
+        files.close(release)
+    var child = t.launch("child")
+    defer:
+        if proc.identity_descriptor(child) >= 0:
+            fx.stopped(child, 9, 1000)
+    if !t.expects(child, "reused\n", 2000) || !trigger(late):
+        return false
+    let due = poll.now_ms(scratch) + 100i64
+    if poll.until(scratch, proc.stdout(child), poll.READ, due) == 0 ||
+       watched_fd(child, 67) != 0 || watched_fd(child, 65) != 1:
+        return false
+    return trigger(current) && t.expects(child, "awake\n", 2000) &&
+        watched_fd(child, 65) == 0 && trigger(release) && t.stopped(child, 0, 4000)
+
+func readiness(workers: Int, opt: Int) -> Bool
+uses io, link:
+    executable("backend_cases/wait.t4", workers, opt, "")
+    let trigger_fd = pipe(64, false)
+    let writer = pipe(65, false)
+    let idle = pipe(66, true)
+    files.close(pipe(67, false))
+    inherit(writer, 68)
+    defer:
+        for i in 64..<69:
+            files.close(i)
+        files.close(trigger_fd)
+        files.close(writer)
+        files.close(idle)
+    var child = t.launch("child")
+    let ok = t.expects(child, "turn\n", 3000) && trigger(trigger_fd)
+    return t.stopped(child, 0, 4000) && ok
+
+func epoch(workers: Int) -> Bool
+uses io, link:
+    var offset = "--clock-offset-ms=2147483146"
+    if workers == 2:
+        offset = "--clock-offset-ms=6442450438"
+    executable("backend_cases/epoch.t4", workers, 3, offset)
+    let writer = pipe(64, false)
+    defer:
+        files.close(64)
+        files.close(writer)
+    let start = clock.now()
+    var child = t.launch("child")
+    if !t.stopped(child, 0, 8000):
+        return false
+    let us = t.since(start)
+    t.log("clock boundary elapsed us", us)
+    return us >= 800000
+
+func exchange_bytes(opt: Int) -> Int
+uses io, link:
+    var listener = net.tcp_listen(net.loopback4(0), 1, 1000)
+    let port = net.local_port(listener)
+    t.require(port > 0, "test port")
+    let src = paths.read(t.fixture("backend_cases/descriptors.t4"))
+    let value = str.join(str.literal("PORT: Int = "), "", t.numeric(port))
+    let revised = t.replace(src, "PORT: Int = 0", value)
+    let at = bin.pos()
+    for i in 0..<4096:
+        bin.byte0(97)
+    t.write("exchange.t4", t.replace(revised, "LONG_PATH", str.capture(at)))
+    var cmd = t.build("child", opt == 3, false)
+    if opt == 0:
+        t.arg(cmd, "-O0")
+    t.compile(cmd, t.path_in("exchange.t4"), "")
+    net.close_listener(listener)
+    var run = t.command(t.path_in("child"))
+    return t.require(t.run(run, 0) == 0 && t.err() == 0, "descriptor exchange output")
+
+func reactor() -> Int
+uses io, link:
+    for i in 0..<2:
+        let workers = i + 1
+        exchange_bytes(3 * i)
+        t.require(readiness(workers, 0) && readiness(workers, 3), "descriptor readiness")
+        t.require(reuse(workers), "stale descriptor watch")
+        t.require(epoch(workers), "wrapped public deadlines")
+        var flag = ""
+        if i == 1:
+            flag = "--deterministic-clock"
+        executable("backend_cases/clock.t4", 1, 3, flag)
+        var cmd = t.command(t.path_in("child"))
+        t.require(t.run(cmd, 0) == 0 && t.err() == 0 && (i == 1 || t.micros() >= 74000),
+            "short timer")
+    var invalid = t.build("bad", true, false)
+    t.arg(invalid, "--clock-offset-ms=1")
+    t.arg(invalid, "--deterministic-clock")
+    t.compile(invalid, t.fixture("backend_cases/epoch.t4"), "standalone Linux x64 reactor")
+    print("PASS 2 exchanges, 4 waits, 2 descriptor reuses, 2 epoch crossings and 2 timers\n")
+    return guards()

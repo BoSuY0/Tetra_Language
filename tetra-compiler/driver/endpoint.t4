@@ -2,6 +2,8 @@ module driver.endpoint
 
 import driver.paths as paths
 import driver.spelling as str
+import lib.core.http.message as msg
+import lib.core.net.poll as poll
 import lib.core.net.socket as net
 import lib.core.wire as wire
 import runtime.files as files

@@ -1,0 +1,111 @@
+module backend_mesh
+
+func start(name: borrow String) -> proc.Child
+uses io, link:
+    var cmd = t.command(t.path_in(name))
+    defer:
+        proc.close_command(cmd)
+    return proc.spawn_group(cmd, proc.PIPE_STDIN | proc.PIPE_STDOUT)
+
+func send(child: borrow proc.Child) -> Bool
+uses io:
+    return stream.send(proc.stdin(child), w.view(reply, 0, 64))
+
+// Never forward a frame when the caller must reject the report locally.
+func exchange(client: borrow proc.Child, peer: borrow proc.Child, forward: Bool, damage: Int)
+-> Int
+uses io:
+    let fd = proc.stdout(client)
+    if !send(client) || !exact(fd, 0, 4, 4000):
+        return -99
+    if mesh.word(reply, 0) == 0x544d5301:
+        if !forward || !exact(fd, 4, 60, 4000):
+            return -98
+        let count = mesh.word(reply, 2)
+        if (count != 5 && count != 12) || !send(peer) || !exact(proc.stdout(peer), 0, 64, 4000):
+            return -97
+        if damage >= 0:
+            let byte = w.byte_at(reply, damage) ^ 1
+            w.put_byte(reply, damage, byte as u8)
+        if !send(client) || !exact(fd, 0, 4, 4000):
+            return -96
+    return mesh.word(reply, 0)
+
+func activate(client: borrow proc.Child, peer: borrow proc.Child) -> Int
+uses io:
+    w.clear(reply, 0, 64)
+    mesh.put(reply, 0, 1)
+    return exchange(client, peer, true, -1)
+
+func status_record(d: borrow data.Document, row: Int, slot: Int, invalid: Bool) -> Bool
+uses io:
+    let position0 = data.integer(d, row, "position")
+    var label = doc.field(d, row, "state")
+    if position0 <= 0 || str.text(label).len > 8:
+        return false
+    if invalid:
+        label = str.literal("unknown")
+    mesh.put(reply, slot, position0)
+    return w.put_view(reply, (slot + 1) * 4, str.text(label))
+
+func report(client: borrow proc.Child, peer: borrow proc.Child, count: Int, damage: Int,
+    forward: Bool) -> Int
+uses io:
+    var d = doc.parse(page)
+    defer:
+        data.close(d)
+    let second = data.token(d, 1).next
+    if second >= data.token(d, 0).next || data.token(d, second).next != data.token(d, 0).next ||
+       !str.is(doc.field(d, 1, "state"), "done") ||
+       !str.is(doc.field(d, second, "state"), "failed"):
+        return -95
+    w.clear(reply, 0, 64)
+    mesh.put(reply, 0, 2)
+    mesh.put(reply, 1, 7)
+    mesh.put(reply, 2, count)
+    var left = 1
+    var right = second
+    if damage == -2:
+        left = second
+        right = 1
+    if count >= 1 && !status_record(d, left, 3, damage == -3):
+        return -94
+    if count >= 2 && !status_record(d, right, 6, false):
+        return -93
+    return exchange(client, peer, forward, damage)
+
+func agreements(client: borrow proc.Child, old: borrow proc.Child, current: borrow proc.Child)
+-> Bool
+uses io:
+    if activate(client, old) != -1 || report(client, current, 2, -1, false) != -3 ||
+       activate(client, current) != 0 || report(client, current, 2, -1, true) != 110 ||
+       report(client, current, 1, -1, true) != 10:
+        return false
+    if report(client, current, 0, -1, false) != -2 || report(client, current, 4, -1, false) != -2 ||
+       report(client, current, 2, -2, false) != -2 || report(client, current, 1, -3, false) != -2:
+        return false
+    if activate(client, old) != -1 || report(client, current, 2, -1, true) != 110:
+        return false
+    for i in 0..<4:
+        if report(client, current, 2, 3 + 4 * i, true) != -3:
+            return false
+    return report(client, current, 2, 17, true) == -4 && report(client, current, 2, 19, true) == -4
+
+func finish(child: inout proc.Child) -> Bool
+uses io:
+    if child.status != 0:
+        return false
+    proc.close_stdin(child)
+    return fx.stopped(child, 0, 2000)
+
+func pipe_checks() -> Bool
+uses io, link:
+    var old = start("legacy")
+    var current = start("current")
+    var client = start("monitor")
+    let ok = old.status == 0 && current.status == 0 && client.status == 0 &&
+        agreements(client, old, current)
+    let clean = finish(client)
+    let legacy_clean = finish(old)
+    let last = finish(current)
+    return ok && clean && legacy_clean && last

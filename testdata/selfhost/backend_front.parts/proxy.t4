@@ -1,0 +1,116 @@
+module backend_front
+
+func round_trip(listener: borrow net.UnixListener) -> Bool
+uses alloc, io, mem:
+    var peer = connected()
+    defer:
+        net.close(peer)
+    if !put(peer, GET):
+        return false
+    var upstream = net.accept(listener)
+    defer:
+        net.close(upstream)
+    if !same(upstream, GET) || !put(upstream, REPLY):
+        return false
+    // The front closes the client first. Keep our read half until both
+    // sockets have reached EOF before sampling its idle descriptor count.
+    if linux.syscall2(48u64, net.descriptor(upstream) as u64, 1u64) != 0i64:
+        return false
+    return same(peer, REPLY) && eof(peer) && eof(upstream)
+
+func congest(listener: borrow net.UnixListener) -> Bool
+uses alloc, io, mem:
+    var slow = connected()
+    defer:
+        net.close(slow)
+    w.clear(buf, 0, 4)
+    w.put_byte(buf, 1, 16u8)
+    unsafe:
+        let addr = w.read_ptr(buf, 0, 4) as u64
+        if linux.syscall5(54u64, net.descriptor(slow) as u64, 1u64, 8u64, addr, 4u64) != 0i64:
+            return false
+    if !put(slow, GET):
+        return false
+    var download = net.accept(listener)
+    defer:
+        net.close(download)
+    let prefix = "HTTP/1.1 200 OK\r\nContent-Length: 16777216\r\n\r\n"
+    if !same(download, GET) || !put(download, prefix):
+        return false
+    if net.nonblocking(download) != 0:
+        return false
+    var count = 0
+    w.clear(buf, 0, 16384)
+    while count < 16777216:
+        let n = net.write(download, buf, 0, 16384)
+        if n == -linux.EAGAIN:
+            break
+        if n <= 0:
+            return false
+        count += n
+    t.log("accepted bytes before backpressure", count)
+    if count <= 0 || count >= 16777216 || !round_trip(listener):
+        return false
+    net.close(slow)
+    let due = poll.now_ms(buf) + 1000i64
+    if poll.until(buf, net.descriptor(download), poll.READ, due) != 0:
+        return false
+    let result = net.read(download, buf, 0, 1)
+    return result == 0 || result == -104
+
+func pipeline(listener: borrow net.UnixListener, partial: borrow net.TcpStream) -> Bool
+uses alloc, io, mem:
+    if !put(partial, "\n" + GET):
+        return false
+    var pair = net.accept(listener)
+    defer:
+        net.close(pair)
+    let second = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK"
+    if !same(pair, GET) || !same(pair, GET) || !put(pair, REPLY) || !put(pair, second):
+        return false
+    net.close(pair)
+    return same(partial, REPLY) && same(partial, second) && eof(partial)
+
+func bad(head: borrow String, n: Int, expected: borrow String) -> Bool
+uses alloc, io, mem:
+    var peer = connected()
+    defer:
+        net.close(peer)
+    return put(peer, head) && (n == 0 || bytes(peer, n)) && same(peer, expected)
+
+func proxy(listener: borrow net.UnixListener) -> Int
+uses alloc, io, mem:
+    if !round_trip(listener):
+        return 21
+    let before = t.descriptors(front)
+    t.log("warm fds", before)
+    t.log("warm RSS KiB", t.measure(front, "VmRSS:"))
+    var partial = connected()
+    var upload = connected()
+    defer:
+        net.close(partial)
+        net.close(upload)
+    let post = "POST /names HTTP/1.1\r\nHost: localhost\r\nContent-Length: 20"
+    let head = post + "\r\n\r\na"
+    if !put(partial, "GET /health HTTP/1.1\r\nHost: localhost\r\n\r") || !put(upload, head):
+        return 22
+    var held = net.accept(listener)
+    defer:
+        net.close(held)
+    if !same(held, head) || !congest(listener):
+        return 23
+    net.close(upload)
+    if !eof(held) || !pipeline(listener, partial):
+        return 24
+    net.close(partial)
+    if !bad(post + "\r\nContent-Length: 21\r\n\r\n", 0, "HTTP/1.1 400") ||
+       !bad("GET /health HTTP/1.1\r\nHost: localhost\r\nX: ", 4060, "HTTP/1.1 431") ||
+       !bad(post + "48\r\n\r\n", 0, "HTTP/1.1 413") || !round_trip(listener):
+        return 25
+    let after = t.descriptors(front)
+    t.log("drained fds", after)
+    t.log("drained RSS KiB", t.measure(front, "VmRSS:"))
+    if before <= 0 || before != after:
+        return 26
+    print("PASS fragmentation, partial upload, backpressure, disconnect, pipeline and errors\n")
+    return 0

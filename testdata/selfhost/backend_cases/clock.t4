@@ -1,0 +1,11 @@
+module main
+
+func main() -> Int
+uses runtime:
+    let start = core.time_now_ms()
+    let after = core.deadline_ms(75)
+    if core.sleep_until(after) != 0:
+        return 1
+    if core.time_now_ms() - start < 75 || !core.timer_ready(after):
+        return 2
+    return 0

@@ -4,7 +4,6 @@ module driver.content
 
 import driver.spelling as str
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import runtime.digest as digest
 import runtime.files as files
 import runtime.host as host
@@ -29,8 +28,8 @@ uses io:
     let fd = files.open(parent, name, 2048)
     if fd < 0:
         host.fail("cannot open artifact")
-    let result = consume(fd)
-    linux.close(fd as i64)
+    let result = consume (fd)
+    files.close(fd)
     return result
 
 pub func file(id: Int) -> File

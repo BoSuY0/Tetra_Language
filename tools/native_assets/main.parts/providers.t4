@@ -1,0 +1,142 @@
+module main
+
+var units: [8192]Int
+var names: [8192]Int
+var used: Int
+var portable: [1048577]Bool
+var chosen: [8192]Int
+var selected: Int
+
+func word(c: Int) -> Bool:
+    return c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 95
+
+func module_name(id: Int, data: wire.View) -> Int
+uses io:
+    var at = 0
+    while at < data.len:
+        let end = lines.end(data, at)
+        let line = paths.slice(data, at, end)
+        if lines.prefix(line, "module "):
+            var i = 7
+            while i < line.len:
+                let c = wire.view_byte(line, i)
+                if !word(c) && c != 46:
+                    break
+                i += 1
+            if i > 7:
+                return str.intern(paths.slice(line, 7, i))
+        at = end + 1
+    return host.failure("missing module declaration in ", str.text(id))
+
+func source(path: Int, first: Bool) -> Int
+uses io:
+    let name = module_name(path, str.text(normalized(path)))
+    if !first && portable[name]:
+        return 0
+    require(used < 8192, "provider file limit")
+    var i = used
+    while i > 0:
+        let cmp = str.compare(names[i - 1], name)
+        if cmp < 0 || cmp == 0 && str.compare(units[i - 1], path) <= 0:
+            break
+        units[i] = units[i - 1]
+        names[i] = names[i - 1]
+        i -= 1
+    units[i] = path
+    names[i] = name
+    portable[name] = first
+    used += 1
+    return 0
+
+func visit(dir: Int, first: Bool, level: Int) -> Int
+uses io:
+    let fd = directory(root, dir, false)
+    entries.start(level)
+    while entries.advance(fd, level):
+        let leaf = entries.name(level)
+        if wire.view_byte(leaf, 0) == 46:
+            continue
+        let path = paths.join(dir, str.intern(leaf))
+        if entries.kind(level) == 4:
+            visit(path, first, level + 1)
+        else if entries.kind(level) != 8:
+            return host.failure("unexpected provider file type: ", str.text(path))
+        else if files.ends(leaf, ".t4") || files.ends(leaf, ".tetra"):
+            source(path, first)
+    return linux.close(fd as i64) as Int
+
+func discover(first: Bool) -> Int
+uses io:
+    used = 0
+    if first:
+        visit(str.literal("packages/tetra-surface/lib/engine"), true, 0)
+        visit(str.literal("packages/tetra-surface/lib/platform"), true, 0)
+        visit(str.literal("packages/tetra-ui/lib/ui"), true, 0)
+        visit(str.literal("packages/tetra-ui/lib/support"), true, 0)
+        visit(str.literal("lib/core/math"), true, 0)
+        visit(str.literal("lib/core/string"), true, 0)
+        source(str.literal("lib/core/base/math.tetra"), true)
+        source(str.literal("lib/core/base64.tetra"), true)
+        source(str.literal("lib/sys/linux.t4"), true)
+    else:
+        visit(str.literal("lib/core"), false, 0)
+        visit(str.literal("lib/experimental"), false, 0)
+        visit(str.literal("lib/sys"), false, 0)
+        visit(str.literal("packages/tetra-surface/lib/core"), false, 0)
+        visit(str.literal("packages/tetra-surface/lib/surface"), false, 0)
+        visit(str.literal("packages/tetra-ui/lib/tdlib"), false, 0)
+    return require(used > 0, "empty provider inventory")
+
+func choose(start: Int, end: Int) -> Int
+uses io:
+    var primary = 0
+    for i in start..<end:
+        if find(str.text(units[i]), wire.text_view(".parts/")) < 0:
+            if primary != 0:
+                return host.failure("expected one primary file for ", str.text(names[start]))
+            primary = units[i]
+    if primary == 0:
+        return host.failure("expected one primary file for ", str.text(names[start]))
+    let path = str.text(primary)
+    var suffix = 3
+    if files.ends(path, ".tetra"):
+        suffix = 6
+    let stem = str.intern(paths.slice(path, 0, path.len - suffix))
+    let parts = str.join(stem, ".parts", 0)
+    chosen[0] = primary
+    selected = 1
+    for i in start..<end:
+        if paths.parent(units[i]) == parts:
+            chosen[selected] = units[i]
+            selected += 1
+    return 0
+
+func catalog(first: Bool) -> Int
+uses io:
+    discover(first)
+    let mark = bin.pos()
+    var start = 0
+    while start < used:
+        let name = names[start]
+        var end = start + 1
+        while end < used && names[end] == name:
+            end += 1
+        choose(start, end)
+        let at = bin.pos()
+        str.emit(name)
+        if first:
+            bin.byte0(32)
+            str.emit(merged(name))
+        require(bin.pos() - at <= 100, "provider index line longer than 100 columns")
+        bin.byte0(10)
+        for i in 0..<selected:
+            let id = chosen[i]
+            require(str.text(id).len < 100, "provider index line longer than 100 columns")
+            included[id] = true
+            bin.byte0(43)
+            str.emit(id)
+            bin.byte0(10)
+            str.emit(hashes[id])
+            bin.byte0(10)
+        start = end
+    return str.capture(mark)

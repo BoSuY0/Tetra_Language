@@ -1,0 +1,59 @@
+module lib.core.service.host
+
+func refuse_upgrade(
+    server: borrow srv.Server,
+    ctx: borrow Context,
+    channel: inout Channel,
+    code: Int,
+    now: i64
+) -> Int
+uses io, link:
+    return 400
+
+pub func serve_events(cap: cap.io, app: Application, protocol: Duplex) -> Int
+uses io, link, runtime:
+    let plain = Extension(filter: ignore, bytes: 0, config: 0)
+    return serve_protocol(cap, app, plain, protocol)
+
+func advance_channel(service: inout Service, work: inout RequestScope, code: Int) -> Int
+uses io, link:
+    let req = work.ctx.request
+    let now = r.now(service.q)
+    var signal = code
+    if service.draining || tel.pressure(service.metrics) || now + 100i64 >= req.until:
+        signal = 503
+    if tel.epoch_ns(service.metrics.work) / 1000000000i64 >= work.ctx.user.expires as i64:
+        signal = 401
+    if !work.sent && signal != 200:
+        let refused = srv.respond(service.server, service.q, req, signal, "", work.ctx.reply, 0)
+        let ended = retire(service, work, signal)
+        save(service.table, req.slot, work)
+        return ended
+    work.sent = true
+    work.phase = DUPLEX
+    let step = service.protocol
+    let result = step(service.server, work.ctx, work.channel, signal, now)
+    if result == NEXT_BATCH && signal == 0:
+        if srv.channel_wait(service.server, service.q, req, r.HANGUP, req.until) == 0:
+            let rebound = catch rebind(work.ctx):
+                case fault.Fault.failed(issue):
+                    503
+            if rebound == 0:
+                let next = acquire(service, work)
+                return reply(service, work, next)
+    else if result == PENDING:
+        let interest = work.channel.interest
+        var due = work.channel.until
+        if due > req.until:
+            due = req.until
+        if interest == r.READ || interest == r.WRITE:
+            if srv.channel_wait(service.server, service.q, req, interest, due) == 0:
+                save(service.table, req.slot, work)
+                return 0
+    srv.end_channel(service.server, service.q, req)
+    var status = 499
+    if result == 200:
+        status = 200
+    let retired = retire(service, work, status)
+    save(service.table, req.slot, work)
+    return retired

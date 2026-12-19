@@ -1,0 +1,86 @@
+// Drive both ends of one HTTP exchange with one owner and no external peer.
+module backend_http
+
+import lib.core.http.client as client
+import lib.core.http.server as srv
+import lib.core.http.session as http
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+func run(cap: cap.io) -> Int
+uses io, link, runtime:
+    var q = r.open(4)
+    let listener = net.tcp_listen(net.loopback4(0), 4, 0)
+    let endpoint = net.loopback4(net.local_port(listener))
+    let origin = client.Origin(endpoint: endpoint, authority: "localhost", tls_name: "")
+    let limits = http.Limits(head_bytes: 512, body_bytes: 1024, timeout_ms: 2000)
+    let options = srv.Options(clients: 2, idle_ms: 1000, limits: limits)
+    var server = srv.open(listener, options, q)
+    var pool = client.open(origin, tls.closed_context(), limits, 1, 2000)
+    var data = wire.allocate(1024)
+    defer:
+        wire.close(data)
+        client.close(pool)
+        srv.close(server, q)
+        r.close(q)
+    if server.status != 0 || pool.status != 0:
+        return 1
+    let now = r.now(q)
+    let call = client.checkout(pool, now, now + 2000i64)
+    if client.low_latency(pool, call, cap) != client.INVALID:
+        return 12
+    var ready = true
+    var code = 0
+    var total = 0
+    while true:
+        if ready:
+            let step = client.step(pool, call, r.now(q), data)
+            if step.state == client.READY:
+                if client.low_latency(pool, call, cap) != 0:
+                    return 13
+                wire.put_text(data, 0, "{\"name\":\"echo\"}")
+                if client.submit(pool, call, "/names", true, data, 15, "") != 0:
+                    return 2
+            else if step.state == client.WAIT:
+                if r.watch(q, 3, step.fd, step.interest, call.until).status != 0:
+                    return 3
+                ready = false
+            else if step.state == client.HEAD:
+                code = step.code
+            else if step.state == client.DATA:
+                if !wire.equals_text(data, 0, "{\"name\":\"echo\"}"):
+                    return 4
+                total += step.bytes
+            else if step.state == client.DONE:
+                if code != 200 || total != 15:
+                    return 5
+                if client.release(pool, call, r.now(q)) != 0:
+                    return 14
+                if client.low_latency(pool, call, cap) != r.STALE:
+                    return 15
+                return 0
+            else if step.state != client.AGAIN:
+                return 6
+        else:
+            let turn = srv.next(server, q, cap)
+            if turn.kind == srv.EXTERNAL && turn.event.slot == 3:
+                ready = true
+            else if turn.kind == srv.REQUEST:
+                let request = turn.request
+                if srv.route(server, request, "GET", "/names", srv.allow) != 405:
+                    return 7
+                if srv.route(server, request, "POST", "/names", srv.json_only) != 0:
+                    return 8
+                let size = srv.copy_body(server, request, data)
+                if srv.respond(server, q, request, 200, "application/json", data, size) != 0:
+                    return 9
+            else:
+                return 10
+    return 11
+
+func main() -> Int
+uses capability, io, link, runtime:
+    unsafe:
+        return run(core.cap_io())

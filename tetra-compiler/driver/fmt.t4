@@ -5,7 +5,6 @@ import driver.format as format
 import driver.sources as sources
 import driver.spelling as str
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import link.image as bin
 import link.product as product
 import runtime.diagnostic as diagnostic
@@ -40,7 +39,7 @@ uses io:
     if parent < 0:
         return host.fail("cannot open source directory")
     defer:
-        linux.close(parent as i64)
+        files.close(parent)
     let leaf = files.basename(name)
     var flags: Int = 2048
     if mode == 2:

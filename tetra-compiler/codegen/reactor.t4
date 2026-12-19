@@ -5,9 +5,10 @@ import ir.code as ir
 import codegen.linux_call as linux_call
 import link.fixups as links
 import link.image as bin
+import runtime.host as host
 
-// A real deadline is an i32 offset from process startup. Subtract the
-// nanosecond origin before rounding, including across a second boundary.
+// Keep the full elapsed count for the reactor. Only public Int timestamps
+// use the cyclic representation. Subtract the origin before rounding.
 var origin: Int
 var enabled: Bool
 var initialize: Int
@@ -29,6 +30,14 @@ pub func start() -> Int:
     if enabled:
         bin.byte0(0xe8)
         initialize = bin.word(0)
+        // Subtract once at startup. Keep subsequent clock_gettime samples,
+        // epoll waits, worker clocks and public projection unchanged.
+        let initial = host.initial_elapsed_ns()
+        if initial != 0i64:
+            bin.pair(0x48, 0xba)
+            bin.word(initial as Int)
+            bin.word((initial >> 32) as Int)
+            bin.triple(0x48, 0x29, 0xd0)
         bin.triple(0x48, 0x89, 5)
         links.data(origin)
     return bin.pos()
@@ -56,7 +65,7 @@ pub func emit(fail: Int) -> Int:
     bin.pair(0x5e, 0x58)
     bin.triple(0x48, 0x69, 0xf6)
     bin.word(1000000000)
-    bin.triple(0x48, 0x01, 0xf0)
+    bin.triple(0x48, 0x1, 0xf0)
     bin.byte0(0xc3)
     elapsed = bin.pos()
     if initialize == 0:
@@ -80,15 +89,55 @@ pub func emit(fail: Int) -> Int:
     bin.triple(0x31, 0xd2, 0xb9)
     bin.word(1000000)
     bin.triple(0x48, 0xf7, 0xf1)
+    if host.linux_reactor():
+        return bin.byte0(0xc3)
     bin.pair(0x48, 0x3d)
     bin.word(2147483646)
     bin.pair(0xf, 0x87)
     links.relative(fail)
     return bin.byte0(0xc3)
 
-pub func generate(tag: Int, fail: Int) -> Int:
+// Project onto [0, 2147483646). Keep zero as immediate, -1 as unbounded
+// and 2147483646 as the existing saturated result. The scheduler resolves
+// a relative deadline within half a cycle, once, when admitting the wait.
+func public_time() -> Int:
+    bin.triple(0x31, 0xd2, 0xb9)
+    bin.word(2147483646)
+    bin.triple(0x48, 0xf7, 0xf1)
+    bin.triple(0x89, 0xd0, 0x59)
+    bin.pair(0x85, 0xc9)
+    bin.pair(0xf, 0x8e)
+    let immediate = bin.word(0)
+    bin.byte0(0xba)
+    bin.word(2147483646)
+    bin.pair(0x81, 0xf9)
+    bin.word(1073741822)
+    bin.pair(0xf, 0x83)
+    let large = bin.word(0)
+    bin.triple(0x8d, 0x44, 8)
+    bin.triple(1, 0x39, 0xd0)
+    bin.pair(0xf, 0x82)
+    let within = bin.word(0)
+    // Subtract the period; advance an exact zero by one tick.
+    bin.pair(0x29, 0xd0)
+    bin.pair(0x83, 0xf8)
+    bin.triple(1, 0x83, 0xd0)
+    bin.pair(0, 0xe9)
+    let wrapped = bin.word(0)
+    bin.patch(large, bin.pos() - large - 4)
+    bin.pair(0x89, 0xd0)
+    bin.patch(immediate, bin.pos() - immediate - 4)
+    bin.patch(within, bin.pos() - within - 4)
+    bin.patch(wrapped, bin.pos() - wrapped - 4)
+    return bin.byte0(0x50)
+
+pub func generate(tag: Int, request: Int, fail: Int) -> Int:
     if tag == ir.NOW:
         call(elapsed)
+        if host.linux_reactor():
+            if request == 2:
+                return bin.pair(0x59, 0x50)
+            return public_time()
         // Nonpositive delays return now. A positive relative sleep must
         // last the requested time even when the first sample rounded down.
         bin.triple(0x59, 0x85, 0xc9)

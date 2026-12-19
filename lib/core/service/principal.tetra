@@ -1,0 +1,243 @@
+// Closed local JWT profile. The issuer never supplies a key or a verification URL.
+// Only the dispatcher owns the two public keys and the bounded verification buffers.
+module lib.core.service.principal
+
+import lib.core.base64 as b64
+import lib.core.http.server as srv
+import lib.core.os.environment as env
+import lib.core.service.fault as fault
+import lib.core.service.record as rec
+import lib.core.service.telemetry as tel
+import lib.core.wire as wire
+
+pub struct Principal:
+    pub tenant: Int
+    pub write: Bool
+    pub expires: Int
+
+pub struct Policy:
+    a: ptr
+    b: ptr
+    token: wire.Buffer
+    encoded: wire.Buffer
+    signature: wire.Buffer
+    store: rec.Store
+    pub status: Int
+
+extern "C":
+    func EVP_PKEY_new_raw_public_key_ex(
+        ctx: ptr,
+        kind: *const u8,
+        options: ptr,
+        data: *const u8,
+        bytes: usize
+    ) -> ptr
+
+extern "C":
+    func EVP_PKEY_free(key: ptr) -> void
+
+extern "C":
+    func EVP_MD_CTX_new() -> ptr
+
+extern "C":
+    func EVP_MD_CTX_free(ctx: ptr) -> void
+
+extern "C":
+    func EVP_DigestVerifyInit(ctx: ptr, op: ptr, md: ptr, impl0: ptr, key: ptr) -> c_int
+
+extern "C":
+    func EVP_DigestVerify(
+        ctx: ptr,
+        sig: *const u8,
+        size: usize,
+        data: *const u8,
+        length: usize
+    ) -> c_int
+
+pub func anonymous() -> Principal:
+    return Principal(tenant: 0, write: false, expires: 0)
+
+// Reject padding, whitespace and the regular base64 alphabet before canonical
+// RFC 4648 decoding. Never modify the signed input.
+func decode(
+    input: borrow wire.Buffer,
+    first: Int,
+    end: Int,
+    temp: inout wire.Buffer,
+    output: inout wire.Buffer
+) -> Int:
+    let n = end - first
+    if n <= 0 || n % 4 == 1 || !wire.fits(input, first, n) || !wire.fits(temp, 0, n + 2):
+        return -1
+    for i in 0..<n:
+        var c = wire.byte_at(input, first + i)
+        if c == 45:
+            c = 43
+        else if c == 95:
+            c = 47
+        else if !(c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122):
+            return -1
+        wire.put_byte(temp, i, c as u8)
+    var bytes = n
+    while bytes % 4 != 0:
+        wire.put_byte(temp, bytes, 61u8)
+        bytes += 1
+    let capacity = wire.capacity(output)
+    let source = wire.read_ptr(temp, 0, bytes)
+    return b64.decode(source, bytes, wire.write_ptr(output, 0, capacity), capacity)
+
+func public_key(policy: inout Policy, variable: borrow String) -> ptr
+uses io, link:
+    let nil: ptr = 0
+    let n = env.read(variable, policy.token, 0, 44)
+    if n == env.MISSING:
+        return nil
+    if n == 43 && decode(policy.token, 0, n, policy.encoded, policy.signature) == 32:
+        let kind = wire.text_view("ED25519\x00")
+        let data = wire.read_ptr(policy.signature, 0, 32)
+        unsafe:
+            let key = EVP_PKEY_new_raw_public_key_ex(nil, kind.data, nil, data, 32usize)
+            if key != nil:
+                return key
+    policy.status = -1
+    return nil
+
+pub func open() -> Policy
+uses io, link:
+    let nil: ptr = 0
+    var p = Policy(
+        a: nil,
+        b: nil,
+        token: wire.allocate(1536),
+        encoded: wire.allocate(1536),
+        signature: wire.allocate(64),
+        store: rec.open(1024),
+        status: 0,
+    )
+    if !rec.ready(p.store) || p.token.status != 0 || p.encoded.status != 0 ||
+       p.signature.status != 0:
+        p.status = -1
+        return p
+    let first = public_key(p, "TETRA_JWT_A\x00")
+    let second = public_key(p, "TETRA_JWT_B\x00")
+    p.a = first
+    p.b = second
+    return p
+
+pub func close(p: inout Policy) -> void
+uses io, link:
+    let nil: ptr = 0
+    unsafe:
+        if p.a != nil:
+            EVP_PKEY_free(p.a)
+        if p.b != nil:
+            EVP_PKEY_free(p.b)
+    p.a = nil
+    p.b = nil
+    rec.close(p.store)
+    wire.close(p.signature)
+    wire.close(p.encoded)
+    wire.close(p.token)
+
+func signed(key: ptr, message: wire.View, sig: wire.View) -> Bool
+uses io, link:
+    let nil: ptr = 0
+    if key == nil || sig.len != 64 || message.len < 1:
+        return false
+    unsafe:
+        let ctx = EVP_MD_CTX_new()
+        if ctx == nil:
+            return false
+        let ok = EVP_DigestVerifyInit(ctx, nil, nil, nil, key) == 1 &&
+            EVP_DigestVerify(ctx, sig.data, 64usize, message.data, message.len as usize) == 1
+        EVP_MD_CTX_free(ctx)
+        return ok
+
+func string(s: inout rec.Store, key: borrow String, field: Int) -> rec.Text throws fault.Fault:
+    let value = try rec.member(s, key, field, false)
+    return try rec.text(s, value, field, 1, 64, false)
+
+func integer(s: inout rec.Store, key: borrow String, field: Int) -> Int throws fault.Fault:
+    let value = try rec.member(s, key, field, true)
+    let result = try rec.integer(s, value, field, 1, 2147483647, false)
+    return result.value
+
+func equal(s: borrow rec.Store, value: rec.Text, expected: borrow String) -> Bool:
+    return value.length == expected.len && wire.equals_text(s.values, value.at, expected)
+
+func header(s: inout rec.Store, length: Int) -> Int throws fault.Fault:
+    let fields = try rec.object(s, length)
+    if fields != 3:
+        return 0
+    let alg = try string(s, "alg", 1)
+    let typ = try string(s, "typ", 2)
+    let kid = try string(s, "kid", 3)
+    if !equal(s, alg, "Ed25519") || !equal(s, typ, "at+jwt"):
+        return 0
+    if equal(s, kid, "a"):
+        return 1
+    if equal(s, kid, "b"):
+        return 2
+    return 0
+
+func claims(s: inout rec.Store, length: Int, now: i64) -> Principal throws fault.Fault:
+    let fields = try rec.object(s, length)
+    if fields != 6:
+        return anonymous()
+    let issuer = try string(s, "iss", 1)
+    let audience = try string(s, "aud", 2)
+    let tenant = try integer(s, "tenant", 3)
+    let scope = try string(s, "scope", 4)
+    let start = try integer(s, "iat", 5)
+    let expiry = try integer(s, "exp", 6)
+    if !equal(s, issuer, "local-fixture") || !equal(s, audience, "tetra-api") ||
+       start as i64 > now || expiry as i64 <= now || expiry - start > 3600:
+        return anonymous()
+    let write = equal(s, scope, "jobs:write")
+    if !write && !equal(s, scope, "jobs:read"):
+        return anonymous()
+    return Principal(tenant: tenant, write: write, expires: expiry)
+
+func verify(p: inout Policy, length: Int) -> Principal throws fault.Fault
+uses io, link:
+    if length < 12 || !wire.equals_text(p.token, 0, "Bearer "):
+        return anonymous()
+    var first = 7
+    while first < length && wire.byte_at(p.token, first) != 46:
+        first += 1
+    var last = first + 1
+    while last < length && wire.byte_at(p.token, last) != 46:
+        last += 1
+    if length - last != 87 || first > 263:
+        return anonymous()
+    let n = decode(p.token, 7, first, p.encoded, p.store.input)
+    let kid = try header(p.store, n)
+    if kid == 0 || decode(p.token, last + 1, length, p.encoded, p.signature) != 64:
+        return anonymous()
+    var key = p.a
+    if kid == 2:
+        key = p.b
+    if !signed(key, wire.view(p.token, 7, last - 7), wire.view(p.signature, 0, 64)):
+        return anonymous()
+    let size = decode(p.token, first + 1, last, p.encoded, p.store.input)
+    let now = tel.epoch_ns(p.encoded) / 1000000000i64
+    return try claims(p.store, size, now)
+
+pub func identify(p: inout Policy, server: borrow srv.Server, request: srv.Request) -> Principal
+uses io, link:
+    let nil: ptr = 0
+    if p.status != 0 || p.a == nil && p.b == nil:
+        return anonymous()
+    let length = srv.single_header(server, request, "Authorization", p.token)
+    if length <= 0:
+        return anonymous()
+    defer:
+        wire.clear(p.token, 0, length)
+        wire.clear(p.encoded, 0, 1536)
+        wire.clear(p.signature, 0, 64)
+        wire.clear(p.store.input, 0, 1024)
+        wire.clear(p.store.values, 0, 1024)
+    let user = catch verify(p, length):
+        case fault.Fault.failed(issue):
+            anonymous()
+    return user

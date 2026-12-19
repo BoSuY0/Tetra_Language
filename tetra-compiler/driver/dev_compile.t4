@@ -19,7 +19,6 @@ import runtime.files as files
 import runtime.host as host
 import runtime.input_log as log
 import runtime.process as process
-import runtime.stream as stream
 
 var names: [512]Int
 var detail: Int
@@ -66,7 +65,7 @@ uses io:
         i += 1
     json.close()
     json.close()
-    return stream.write(fd, bin.view())
+    return bin.send(fd)
 
 func compile(p: borrow plan.Plan, dest: Int, step: Int, fd: Int) -> Int
 uses io:

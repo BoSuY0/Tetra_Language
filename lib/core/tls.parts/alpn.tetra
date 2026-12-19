@@ -1,0 +1,89 @@
+module lib.core.tls
+
+typealias Selector = extern "C" fn(ptr, *mut ptr, *mut u8, *const u8, u32, ptr) -> c_int
+
+extern "C":
+    func SSL_CTX_set_alpn_select_cb(ctx: ptr, callback: Selector, arg: ptr) -> void
+
+extern "C":
+    func SSL_CTX_set_alpn_protos(ctx: ptr, protocols: *const u8, length: u32) -> c_int
+
+extern "C":
+    func SSL_get0_alpn_selected(ssl: ptr, protocol: *mut ptr, length: *mut u32) -> void
+
+// OpenSSL copies the chosen bytes before returning from the handshake. Never
+// choose a fallback or return a pointer to temporary application storage.
+@export("tetra_tls_select_h2")
+func select_h2(
+    ssl: ptr,
+    output: *mut ptr,
+    size: *mut u8,
+    input: *const u8,
+    count: u32,
+    arg: ptr
+) -> c_int:
+    if count > 65535u32:
+        return 2
+    let offered = wire.View(data: input, len: count as Int)
+    var pos = 0
+    while pos < offered.len:
+        let n = wire.view_byte(offered, pos)
+        pos += 1
+        if n <= 0 || n > offered.len - pos:
+            return 2
+        if n == 2 && wire.view_byte(offered, pos) == 104 && wire.view_byte(offered, pos + 1) == 50:
+            unsafe:
+                output.write(input.offset(pos as isize) as ptr)
+                size.write(2u8)
+            return 0
+        pos += n
+    // SSL_TLSEXT_ERR_ALERT_FATAL
+    return 2
+
+// Configure a fresh context. Applications must still call negotiated_h2 after
+// handshake: a client which omits ALPN altogether does not invoke the selector.
+pub func enable_h2(ctx: inout Context) -> Bool
+uses link:
+    if ctx.status != 0:
+        return false
+    unsafe:
+        if ctx.server:
+            let nil: ptr = 0
+            let callback = select_h2 as Selector
+            SSL_CTX_set_alpn_select_cb(ctx.handle, callback, nil)
+            return true
+    return offer_protocols(ctx, wire.text_view("\x02h2"))
+
+// An ALPN vector contains one or more length-prefixed protocol identifiers.
+// OpenSSL copies the vector into the context. Its setter returns zero on success.
+pub func offer_protocols(ctx: inout Context, protocols: wire.View) -> Bool
+uses link:
+    if ctx.server || ctx.status != 0 || !wire.valid_view(protocols) ||
+       protocols.len < 2 || protocols.len > 65533:
+        return false
+    var pos = 0
+    while pos < protocols.len:
+        let n = wire.view_byte(protocols, pos)
+        if n == 0 || n >= protocols.len - pos:
+            return false
+        pos += n + 1
+    unsafe:
+        return SSL_CTX_set_alpn_protos(ctx.handle, protocols.data, protocols.len as u32) == 0
+
+pub func negotiated_h2(stream: borrow Stream) -> Bool
+uses io, link:
+    if stream.status != 0 || stream.pending != 0:
+        return false
+    var data = wire.allocate(16)
+    defer:
+        wire.close(data)
+    if data.status != 0:
+        return false
+    unsafe:
+        let protocol = wire.write_ptr(data, 0, 8) as *mut ptr
+        let length = wire.write_ptr(data, 8, 4) as *mut u32
+        SSL_get0_alpn_selected(stream.handle, protocol, length)
+        if length.read() != 2u32:
+            return false
+        let selected = wire.View(data: protocol.read() as *const u8, len: 2)
+        return wire.view_byte(selected, 0) == 104 && wire.view_byte(selected, 1) == 50

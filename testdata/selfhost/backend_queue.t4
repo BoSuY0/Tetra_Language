@@ -1,0 +1,80 @@
+module backend_queue
+
+import lib.core.net.reactor as reactor
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+func exercise(cap: cap.io) -> Int
+uses io, runtime:
+    var q = reactor.open(3)
+    defer:
+        reactor.close(q)
+    if q.status != 0:
+        return 1
+    let deadline = reactor.now(q) + 3000i64
+    var listener = net.tcp_listen(net.loopback4(0), 2, 0)
+    defer:
+        net.close_listener(listener)
+    if net.try_accept(listener).status != -linux.EAGAIN:
+        return 2
+    let fd = net.listener_descriptor(listener)
+    let accept = reactor.watch(q, 0, fd, reactor.READ, deadline)
+    if accept.status != 0 || reactor.watch(q, 0, fd, reactor.READ, deadline).status != reactor.BUSY:
+        return 3
+    let short = reactor.now(q) + 15i64
+    let timer = reactor.watch(q, 1, -1, 0, short)
+    let expired = reactor.next(q, cap)
+    if expired.token != timer.token || expired.status != reactor.TIMEOUT || reactor.active(q) != 1:
+        return 4
+    let new = reactor.watch(q, 1, -1, 0, deadline)
+    if reactor.cancel(q, timer.token).status != reactor.STALE:
+        return 5
+    if reactor.cancel(q, new.token).status != reactor.CANCEL || reactor.active(q) != 1:
+        return 6
+    let address = net.loopback4(net.local_port(listener))
+    var client = net.begin_connect(address)
+    defer:
+        net.close(client)
+    if client.status != 0 && client.status != net.CONNECTING:
+        return 7
+    let sent = reactor.watch(q, 1, net.descriptor(client), reactor.WRITE, deadline)
+    if sent.status != 0:
+        return 8
+    let first = reactor.next(q, cap)
+    let second = reactor.next(q, cap)
+    if first.status != 0 || second.status != 0 || first.slot + second.slot != 1:
+        return 9
+    if net.finish_connect(client) != 0:
+        return 10
+    var server = net.try_accept(listener)
+    defer:
+        net.close(server)
+    var data = wire.allocate(16)
+    defer:
+        wire.close(data)
+    if net.read(server, data, 0, 1) != -linux.EAGAIN:
+        return 11
+    let token = reactor.watch(q, 0, net.descriptor(server), reactor.READ, deadline)
+    if token.status != 0 || !wire.put_text(data, 0, "A") || net.write(client, data, 0, 1) != 1:
+        return 12
+    if reactor.next(q, cap).token != token.token || net.read(server, data, 1, 1) != 1:
+        return 13
+    if wire.byte_at(data, 1) != 65 || reactor.active(q) != 0:
+        return 14
+    net.close_listener(listener)
+    var refused = net.begin_connect(address)
+    defer:
+        net.close(refused)
+    if refused.status == net.CONNECTING:
+        let pending = reactor.watch(q, 2, net.descriptor(refused), reactor.WRITE, deadline)
+        if pending.status != 0 || reactor.next(q, cap).token != pending.token:
+            return 15
+    if net.finish_connect(refused) != -111 || net.descriptor(refused) != -1:
+        return 16
+    return 0
+
+func main() -> Int
+uses capability, io, runtime:
+    unsafe:
+        return exercise(core.cap_io())

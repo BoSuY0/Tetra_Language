@@ -92,9 +92,32 @@ uses io, link:
     var session = tls.connect(ctx, fd, host)
     defer:
         tls.close(session)
-    if session.status != 0 || !send(session, frame):
+    // The client requires the same exact SAN as the server. The ordinary TLS
+    // hostname check can otherwise accept a common name without a DNS SAN.
+    let name = wire.text_view(host)
+    let dns = wire.View(data: name.data, len: name.len - 1)
+    if session.status != 0 || !tls.peer_dns_is_bytes(session, dns) || !send(session, frame):
         return false
     return receive(session, frame) && word(frame, 1) == method && word(frame, 3) == 1
+
+// Use for read-only probes and callers with an explicit failure variant.
+// Never map a transport failure to a business value or replay the frame.
+pub func try_request(
+    ctx: borrow tls.Context,
+    frame: inout wire.Buffer,
+    host: borrow String,
+    port: Int,
+    method: Int,
+    words: Int
+) -> Bool
+uses io, link:
+    if wire.capacity(frame) != FRAME || words < 0 || words > 12 || method < 0:
+        return false
+    put(frame, 0, MAGIC)
+    put(frame, 1, method)
+    put(frame, 2, words)
+    put(frame, 3, 0)
+    return transfer(ctx, frame, host, port, method) && word(frame, 2) == words
 
 pub func call(
     frame: inout wire.Buffer,
@@ -118,13 +141,8 @@ pub func request(
     words: Int
 ) -> Int
 uses io, link:
-    if wire.capacity(frame) == FRAME:
-        put(frame, 0, MAGIC)
-        put(frame, 1, method)
-        put(frame, 2, words)
-        put(frame, 3, 0)
-        if transfer(ctx, frame, host, port, method):
-            return word(frame, 4)
+    if try_request(ctx, frame, host, port, method, words):
+        return word(frame, 4)
     // A transport error cannot be represented by any business result. Abort
     // this actor's request without replaying a possibly committed operation.
     linux.syscall1(231u64, 75u64)

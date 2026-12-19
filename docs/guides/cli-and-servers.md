@@ -22,18 +22,25 @@ with SIGCONT, as the portfolio smoke test does.
 
 ## Check a service with PostgreSQL
 
-```bash
-mkdir -p .cache/portfolio
-./tetra build --target linux-x64 --linker cc -l ssl -l crypto -O2 \
-  -o .cache/portfolio/tetra-api examples/services/tetra-api/main.t4
-./tetra build --target linux-x64 --runtime builtin -O2 \
-  -o .cache/portfolio/tetra-api-front examples/services/tetra-api/front.t4
-bash scripts/release/portfolio/phase9-api.sh .cache/portfolio/tetra-api \
-  .cache/portfolio/tetra-api-front .cache/portfolio/api-check
+Follow the [native setup](../../examples/services/tetra-api/acceptance.md#native-b0b11)
+to select the compiler and private directory. Run from the repository root:
+
+```sh
+env PATH='' "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
+    -o "$work/order-test" testdata/selfhost/backend_order.t4
+env -i PATH='' "$work/order-test" "$cc" "$work"
 ```
 
-The frontend waits for loopback requests with async/await and epoll. It serves one
-fixed-length request per connection and forwards it over a private Unix socket.
+For Linux x64 reactor waits, use the native linker as shown. It can load OpenSSL 3
+directly. Explicit `--linker cc` supports synchronous calls but uses a blocking poll
+for `core.wait_fd`. With a single worker, other actors cannot run during that poll.
+Keep OpenSSL and the I/O capability on the entry thread. Secondary scheduler workers
+have no independent libc thread-local storage. They cannot acquire the capability or
+call functions with the `link` effect. A direct `await` stays on the owning actor.
+
+The front accepts 32 clients. Each has a private Unix stream to the backend and two
+4096-byte forwarding windows. It closes idle connections after two seconds and limits
+each connection to 30 seconds. Responses to pipelined requests stay in order.
 The backend reads
 `TETRA_DB_PORT` from the environment, `ca.pem` from its working directory, and the
 database password from stdin. Pass only the password bytes, with no trailing newline.
@@ -43,5 +50,20 @@ bound parameter and treats the result as data when it encodes JSON.
 
 `GET /health` returns a health response. Send `POST /names` with
 `Content-Type: application/json` and a short `{"name":"Ada"}` body.
-The service bounds the header, body, and wait times. It serves one request per connection.
-The check rejects invalid JSON and records memory use after a warm-up.
+The backend limits each request to a 4096-byte header, a 1024-byte body and three seconds.
+`TETRA_DB_CONNECTIONS` selects 1–8 database sessions per process (default 2). Up to 16
+requests wait in arrival order. The one-second database deadline includes queueing, query
+and commit. A full queue, no live sessions or a database timeout returns 503. Disconnecting
+discards an active database connection. The owner reconnects without blocking other clients.
+On normal release, rollback if needed and `DISCARD ALL` have a separate 500 ms budget.
+
+The smoke rejects invalid JSON and records memory use after warm-up. The same driver
+then holds a real database lock and checks health and unrelated SQL before releasing
+it. It repeats with one connection and with two workers separately. PostgreSQL must
+include `pg_stat_statements`. Run the pool and generated adapter checks separately:
+
+```sh
+env PATH='' "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
+    -o "$work/database-test" testdata/selfhost/backend_database.t4
+env -i PATH='' "$work/database-test" "$cc" "$work"
+```

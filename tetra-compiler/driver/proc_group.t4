@@ -6,7 +6,6 @@ import driver.lines as lines
 import driver.paths as paths
 import driver.samples as samples
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import runtime.clock as clock
 import runtime.column as col
 import runtime.entries as entries
@@ -150,7 +149,7 @@ uses io:
     if root < 0:
         return host.fail("cannot open procfs")
     defer:
-        linux.close(root as i64)
+        files.close(root)
     var p = samples.Point(time: 0i64, processes: 0, rss: 0i64, pss: 0i64, user: 0i64, system: 0i64)
     if samples.size() > 0:
         let last = samples.point(samples.size() - 1)
@@ -172,7 +171,7 @@ uses io:
                     observe(fd, pid, buf, p)
                     if pid == group:
                         seen = true
-                linux.close(fd as i64)
+                files.close(fd)
     if seen && p.processes > 0:
         p.time = clock.wall()
         samples.add(p)

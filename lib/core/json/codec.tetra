@@ -23,6 +23,7 @@ struct Parser:
 struct TokenTable:
     words: *mut i32
     capacity: Int
+    maximum: Int
 
 pub const ARRAY: Int = 1
 pub const OBJECT: Int = 2
@@ -72,6 +73,17 @@ func disjoint(first: usize, length: Int, second: usize, capacity: Int) -> Bool:
 // Supply live buffers of the specified size. The token table uses four i32s per value.
 // Object keys are string values immediately before their values.
 pub func parse_raw(input: *const u8, length: Int, table: *mut i32, words: Int) -> ParseResult:
+    return parse_depth(input, length, table, words, MAX_DEPTH)
+
+func parse_depth(
+    input: *const u8,
+    length: Int,
+    table: *mut i32,
+    words: Int,
+    maximum: Int
+) -> ParseResult:
+    if maximum < 1 || maximum > 256:
+        return ParseResult(status: DEPTH, offset: 0, count: 0)
     if length <= 0:
         return ParseResult(status: SYNTAX, offset: 0, count: 0)
     unsafe:
@@ -81,7 +93,7 @@ pub func parse_raw(input: *const u8, length: Int, table: *mut i32, words: Int) -
             return ParseResult(status: CAPACITY, offset: 0, count: 0)
         if !disjoint(input as usize, length, table as usize, words * 4):
             return ParseResult(status: CAPACITY, offset: 0, count: 0)
-    let tokens = TokenTable(words: table, capacity: words / 4)
+    let tokens = TokenTable(words: table, capacity: words / 4, maximum: maximum)
     var cursor = Parser(offset: 0, count: 0)
     let status = parse_value(cursor, input, length, tokens, 0)
     if status < 0:
@@ -127,7 +139,7 @@ func parse_value(
     let first = peek(input, cursor.offset)
     if first == 34:
         return parse_string(cursor, input, length, tokens)
-    if (first == 91 || first == 123) && depth == MAX_DEPTH:
+    if (first == 91 || first == 123) && depth == tokens.maximum:
         return DEPTH
     if cursor.count >= tokens.capacity:
         return CAPACITY
@@ -391,11 +403,21 @@ pub func parse(
     length: Int,
     tokens: inout wire.Buffer
 ) -> ParseResult:
+    return parse_bounded(input, start, length, tokens, MAX_DEPTH)
+
+// Set a per-document container depth in 1..256. The default remains MAX_DEPTH.
+pub func parse_bounded(
+    input: borrow wire.Buffer,
+    start: Int,
+    length: Int,
+    tokens: inout wire.Buffer,
+    maximum: Int
+) -> ParseResult:
     let source = wire.read_ptr(input, start, length)
     let bytes = wire.capacity(tokens)
     let table = wire.write_ptr(tokens, 0, bytes)
     unsafe:
-        return parse_raw(source, length, table as *mut i32, bytes / 4)
+        return parse_depth(source, length, table as *mut i32, bytes / 4, maximum)
 
 pub func value_at(tokens: borrow wire.Buffer, index: Int, count: Int) -> JsonValue:
     let bytes = wire.capacity(tokens)

@@ -317,4 +317,6 @@ uses io:
         structured(n, passed, elapsed)
     if n != passed:
         return 1
+    if n == 0 && host.test_option(8) != 0:
+        return host.usage_error("no cases matched the required test selection")
     return 0

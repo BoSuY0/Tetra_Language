@@ -1,0 +1,107 @@
+module tools.backend_telemetry.record
+
+import driver.document as data
+import lib.core.json.codec as json
+import lib.core.wire as w
+import runtime.output as out
+
+func natural(d: borrow data.Document, name: borrow String) -> i64:
+    let t = data.token(d, data.field(d, 0, name))
+    if t.kind != json.NUMBER:
+        return -1i64
+    var n = 0i64
+    for i in t.start..<t.end:
+        let c = (w.byte_at(d.body, i) - 48) as i64
+        if c < 0i64 || c > 9i64 || n > (9223372036854775807i64 - c) / 10i64:
+            return -1i64
+        n = n * 10i64 + c
+    return n
+
+func hex(d: borrow data.Document, name: borrow String, size: Int) -> Bool:
+    let text = data.string(d, data.field(d, 0, name))
+    if text.len != size:
+        return false
+    for i in 0..<size:
+        let byte = w.view_byte(text, i)
+        if !(byte >= 48 && byte <= 57 || byte >= 97 && byte <= 102):
+            return false
+    return true
+
+// Require exactly the known scalar fields, including unique keys. Do not
+// intern UDP input or keep an unbounded vocabulary across datagrams.
+pub func valid(d: borrow data.Document) -> Bool:
+    if data.token(d, 0).kind != json.OBJECT:
+        return false
+    if data.matches(d, data.field(d, 0, "event"), "drain"):
+        let deadline = data.token(d, data.field(d, 0, "deadline")).kind
+        return d.count == 29 && (deadline == json.TRUE || deadline == json.FALSE) &&
+            natural(d, "admitted") >= 0i64 && natural(d, "finished") >= 0i64 &&
+            natural(d, "active") >= 0i64 && natural(d, "canceled") >= 0i64 &&
+            natural(d, "watches") >= 0i64 && natural(d, "resets") >= 0i64 &&
+            natural(d, "discarded") >= 0i64 && natural(d, "grants") >= 0i64 &&
+            natural(d, "returned") >= 0i64 && natural(d, "claims") >= 0i64 &&
+            natural(d, "acknowledged") >= 0i64 && natural(d, "deferred") >= 0i64
+    let kind = data.integer(d, 0, "kind")
+    let end = natural(d, "end_ns")
+    let elapsed = natural(d, "elapsed_ms")
+    return d.count == 17 && kind >= 1 && kind <= 5 && end >= 0i64 &&
+        elapsed >= 0i64 && elapsed <= end / 1000000i64 &&
+        natural(d, "operation") >= 0i64 && natural(d, "status") >= 0i64 &&
+        hex(d, "trace", 32) && hex(d, "span", 16) && hex(d, "parent", 16)
+
+func field(d: borrow data.Document, name: borrow String) -> Int:
+    return out.append(data.bytes(d, data.field(d, 0, name)))
+
+func attribute(d: borrow data.Document, name: borrow String) -> Int:
+    out.raw("{\"key\":\"tetra.")
+    out.raw(name)
+    out.raw("\",\"value\":{\"intValue\":\"")
+    field(d, name)
+    return out.raw("\"}}")
+
+pub func encode(d: borrow data.Document, dst: inout w.Buffer) -> Int:
+    let kind = data.integer(d, 0, "kind")
+    if kind < 1 || !valid(d):
+        return -1
+    let mark = out.pos()
+    defer:
+        out.rewind(mark)
+    out.raw("{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",")
+    out.raw("\"value\":{\"stringValue\":\"tetra-api\"}}]},\"scopeSpans\":[{\"scope\":")
+    out.raw("{\"name\":\"tetra.service\"},\"spans\":[{\"traceId\":")
+    field(d, "trace")
+    out.raw(",\"spanId\":")
+    field(d, "span")
+    if !data.matches(d, data.field(d, 0, "parent"), "0000000000000000"):
+        out.raw(",\"parentSpanId\":")
+        field(d, "parent")
+    out.raw(",\"name\":")
+    if kind == 1:
+        out.raw("\"http.request\",\"kind\":2")
+    else if kind == 2:
+        out.raw("\"postgres.transaction\",\"kind\":3")
+    else if kind == 3:
+        out.raw("\"job\",\"kind\":5")
+    else if kind == 4:
+        out.raw("\"http.client\",\"kind\":3")
+    else:
+        out.raw("\"rpc\",\"kind\":3")
+    out.raw(",\"startTimeUnixNano\":\"")
+    let start = natural(d, "end_ns") - natural(d, "elapsed_ms") * 1000000i64
+    out.decimal64(start as u64)
+    out.raw("\",\"endTimeUnixNano\":\"")
+    field(d, "end_ns")
+    out.raw("\",\"status\":{\"code\":")
+    if natural(d, "status") >= 400i64:
+        out.number(2)
+    else:
+        out.number(0)
+    out.raw("},\"attributes\":[")
+    attribute(d, "operation")
+    out.raw(",")
+    attribute(d, "status")
+    out.raw("]}]}]}]}")
+    let bytes = out.tail(mark)
+    if !w.put_view(dst, 0, bytes):
+        return -1
+    return bytes.len

@@ -1,0 +1,54 @@
+module dns_test
+
+import lib.core.net.dns as dns
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+
+const PORT: Int = 0
+
+func exercise(cap: cap.io) -> Int
+uses io, runtime:
+    var q = r.open(2)
+    defer:
+        r.close(q)
+    let server = net.loopback4(PORT)
+    let now = r.now(q)
+    var slow = dns.start(server, "held.test", 5432, false, now + 500i64)
+    defer:
+        dns.close(slow)
+    let start = dns.step(slow, now)
+    if start.status != dns.PENDING:
+        return 1
+    let timeout = r.watch(q, 0, dns.descriptor(slow), start.interest, slow.until)
+    if timeout.status != 0:
+        return 2
+    var i = 0
+    while i < 4:
+        var lookup = dns.start(server, "address.test", 443, i == 1, now + 1000i64)
+        let sent = dns.step(lookup, r.now(q))
+        if sent.status != dns.PENDING:
+            return 3
+        let token = r.watch(q, 1, dns.descriptor(lookup), sent.interest, lookup.until)
+        if token.status != 0 || r.next(q, cap).token != token.token:
+            return 4
+        let address = dns.step(lookup, r.now(q))
+        if i == 0 && !net.same_address(address.address, net.loopback4(443)):
+            return 5
+        if i == 1 && !net.same_address(address.address, net.loopback6(443)):
+            return 6
+        if i > 1 && address.status != dns.BAD_REPLY:
+            return 7
+        if dns.close(lookup) != 0:
+            return 8
+        i += 1
+    let expired = r.next(q, cap)
+    if expired.status != r.TIMEOUT || expired.token != timeout.token:
+        return 9
+    if dns.step(slow, r.now(q)).status != r.TIMEOUT || r.active(q) != 0:
+        return 10
+    return 0
+
+func main() -> Int
+uses capability, io, runtime:
+    unsafe:
+        return exercise(core.cap_io())

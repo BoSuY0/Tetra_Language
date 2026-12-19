@@ -1,0 +1,210 @@
+module lib.core.http.server
+
+// An optional transport borrows the listener and slots 1..connections on
+// the host queue. State is private to the driver. No handler owns a socket.
+pub struct Bounds:
+    pub connections: Int
+    pub streams: Int
+    pub body: Int
+    pub deadline_ms: Int
+    pub drain_ms: Int
+
+typealias State = wire.Buffer
+typealias Queue = r.Queue
+pub typealias Drive = fn(inout Server, inout Queue, inout State, Bounds, Int) -> Turn uses io, link
+
+pub struct Transport:
+    pub drive: Drive
+    pub bounds: Bounds
+
+pub struct Response:
+    pub code: Int
+    pub data: wire.Buffer
+    pub mime: Int
+    pub more: Bool
+
+pub const START: Int = 1
+pub const POLL: Int = 2
+pub const STOP: Int = 3
+pub const CLOSE: Int = 4
+
+pub func signal(kind: Int) -> Turn:
+    return turn(kind, empty_request(), idle_event(-1))
+
+func single(
+    server: inout Server,
+    q: inout r.Queue,
+    state: inout State,
+    bounds: Bounds,
+    command: Int
+) -> Turn
+uses io, link:
+    if command == POLL:
+        return poll(server, q)
+    if command == STOP:
+        drain(server, q)
+    return signal(0)
+
+pub func standard() -> Transport:
+    let bounds = Bounds(connections: 0, streams: 1, body: 0, deadline_ms: 0, drain_ms: 600)
+    return Transport(drive: single, bounds: bounds)
+
+pub func start_transport(
+    server: inout Server,
+    q: inout r.Queue,
+    state: inout State,
+    driver: Transport
+) -> Bool
+uses io, link:
+    if server.status != 0:
+        return false
+    let b = driver.bounds
+    if b.connections == 0:
+        return true
+    if b.connections < 0 || b.streams <= 0 || b.connections > server.options.clients / b.streams ||
+       b.body < 1 || b.body > server.options.limits.body_bytes ||
+       b.deadline_ms < 1 || b.drain_ms < 1:
+        return false
+    if r.cancel(q, server.listening).status != r.CANCEL:
+        return false
+    server.listening = 0u64
+    server.multiplex = true
+    let result = driver.drive(server, q, state, b, START)
+    return result.kind == 0
+
+pub func listen_fd(server: borrow Server) -> Int:
+    return net.listener_descriptor(server.listener)
+
+pub func accept_stream(server: borrow Server) -> net.TcpStream
+uses io:
+    return net.try_accept(server.listener)
+
+pub func next_transport(
+    server: inout Server,
+    q: inout r.Queue,
+    state: inout State,
+    driver: Transport,
+    cap: cap.io
+) -> Turn
+uses io, link, runtime:
+    if !server.multiplex:
+        return next(server, q, cap)
+    while true:
+        let result = driver.drive(server, q, state, driver.bounds, POLL)
+        if result.kind != 0:
+            return result
+        let status = r.suspend(q, result.event, cap)
+        if status < 0 && status != r.TIMEOUT:
+            return signal(ERROR)
+    return signal(ERROR)
+
+// Consume both buffers on success. A slot cannot be reused until its current
+// generation has completed, including cancellation of pending database work.
+pub func deliver(
+    server: inout Server,
+    slot: Int,
+    until: i64,
+    head: msg.Head,
+    metadata: wire.Buffer,
+    body: wire.Buffer,
+    size: Int
+) -> Turn:
+    if !server.multiplex || slot < 0 || slot >= server.options.clients ||
+       server.serial == 0xffffffffffffffffu64 || load(server, slot).phase != NONE ||
+       head.status != 0 || !wire.fits(metadata, 0, head.end) ||
+       size > server.options.limits.body_bytes || !wire.fits(body, 0, size):
+        return signal(ERROR)
+    server.serial += 1u64
+    server.count += 1
+    let request = Request(slot: slot, id: server.serial, until: until)
+    let client = Client(
+        session: http.decoded(server.options.limits, metadata, head),
+        body: body,
+        extra: wire.empty(),
+        length: size,
+        offset: 0,
+        phase: HANDLER,
+        ready: false,
+        watch: 0u64,
+        request: request,
+        idle: 0i64
+    )
+    save(server, slot, client)
+    return turn(REQUEST, request, idle_event(-1))
+
+pub func no_response() -> Response:
+    return Response(code: 0, data: wire.empty(), mime: 0, more: false)
+
+// Only one output chunk may be outstanding. Its owner must wait for a
+// WRITABLE turn before publishing another. Keep the handler's buffers local.
+func stage(
+    server: inout Server,
+    request: Request,
+    code: Int,
+    mime: borrow String,
+    data: borrow wire.Buffer,
+    size: Int,
+    more: Bool
+) -> Int
+uses io:
+    var c = load(server, request.slot)
+    let n = 2 + mime.len + size
+    if code < 200 || code > 599 || size < 0 || size > 65536 || mime.len > 128 ||
+       size > 0 && !wire.fits(data, 0, size) || n > OUTPUT_BUDGET - server.extra_bytes:
+        c.phase = FINISH
+        save(server, request.slot, c)
+        return msg.LIMIT
+    c.extra = wire.allocate(n)
+    if c.extra.status != 0:
+        c.phase = FINISH
+        save(server, request.slot, c)
+        return msg.LIMIT
+    server.extra_bytes += n
+    wire.put_u16be(c.extra, 0, mime.len as u16)
+    wire.put_text(c.extra, 2, mime)
+    if size > 0:
+        wire.copy(c.extra, 2 + mime.len, data, 0, size)
+    c.offset = code
+    c.phase = REPLY
+    if more:
+        c.phase = STREAM
+    save(server, request.slot, c)
+    return 0
+
+pub func collect(server: inout Server, q: inout r.Queue, request: Request) -> Response
+uses io, link:
+    var result = no_response()
+    if !server.multiplex || request.slot < 0 || request.slot >= server.options.clients:
+        return result
+    var c = load(server, request.slot)
+    if c.request.id != request.id || c.phase == NONE || c.phase == HANDLER:
+        return result
+    if c.phase == FINISH:
+        result.code = -1
+    else:
+        result.data = c.extra
+        result.code = c.offset
+        result.mime = wire.u16be_at(c.extra, 0)
+        result.more = c.phase == STREAM
+        server.extra_bytes -= wire.capacity(c.extra)
+        c.extra = wire.empty()
+    if result.more:
+        c.phase = HANDLER
+    else:
+        retire(server, q, c)
+    save(server, request.slot, c)
+    return result
+
+pub func abort_stream(server: inout Server, q: inout r.Queue, request: Request) -> Turn
+uses io, link:
+    if !server.multiplex || request.slot < 0 || request.slot >= server.options.clients:
+        return signal(0)
+    var c = load(server, request.slot)
+    if c.request.id != request.id || c.phase == NONE:
+        return signal(0)
+    let active = c.phase == HANDLER || c.phase == STREAM
+    retire(server, q, c)
+    save(server, request.slot, c)
+    if active:
+        return turn(CANCELED, request, idle_event(-1))
+    return signal(0)

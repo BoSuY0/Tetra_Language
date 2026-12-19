@@ -1,0 +1,178 @@
+module backend_fixture
+
+// Test-only issuer. Reuse the standard Ed25519 implementation and fresh OS
+// entropy. The service independently verifies the signature with OpenSSL.
+func url(out: inout w.Buffer, at: Int, bytes: w.View) -> Int:
+    let n = b64.encoded_length(bytes.len)
+    if n <= 0 || !w.fits(out, at, n):
+        return -1
+    if b64.encode(bytes.data, bytes.len, w.write_ptr(out, at, n), n) != n:
+        return -1
+    for i in 0..<n:
+        let c = w.byte_at(out, at + i)
+        if c == 61:
+            return at + i
+        if c == 43:
+            w.put_byte(out, at + i, 45u8)
+        if c == 47:
+            w.put_byte(out, at + i, 95u8)
+    return at + n
+
+func identities(keys: inout w.Buffer) -> Bool
+uses io:
+    var work = ed.workspace()
+    var raw = w.allocate(32)
+    defer:
+        ed.close(work)
+        w.close(raw)
+    for i in 0..<2:
+        if !ed.generate_seed(keys, 32 * i):
+            return false
+        let seed = w.view(keys, 32 * i, 32)
+        if !ed.public_key(seed, raw, 0, work):
+            return false
+        let base = 64 + i * 64
+        if url(keys, base, w.view(raw, 0, 32)) != base + 43:
+            return false
+    return true
+
+func append(bytes: inout w.Buffer, at: Int, value: borrow String) -> Int:
+    if !w.put_text(bytes, at, value):
+        return -1
+    return at + value.len
+
+pub func issue(f: inout Fixture, tenant: Int, slot: Int, out: inout w.Buffer) -> Int
+uses io:
+    return principal(f, tenant, slot, 0, out)
+
+// Sign even the invalid claims so the service must check more than a signature.
+pub func principal(f: inout Fixture, tenant: Int, slot: Int, variant: Int,
+    out: inout w.Buffer) -> Int
+uses io:
+    if slot < 0 || slot > 1:
+        return -1
+    let now = (tel.epoch_ns(f.scratch) / 1000000000i64) as Int
+    var start = "{\"iss\":\"local-fixture\",\"aud\":\"tetra-api\",\"tenant\":"
+    if variant == 7:
+        start = "{\"iss\":\"local-fixture\",\"aud\":\"wrong\",\"tenant\":"
+    if variant == 8:
+        start = "{\"iss\":\"wrong\",\"aud\":\"tetra-api\",\"tenant\":"
+    var issued = now
+    var expires = now + 600
+    if variant == 4:
+        expires = now - 1
+    if variant == 5:
+        issued = now + 100
+    if variant == 6:
+        expires = now + 4000
+    var pos = append(f.scratch, 0, start)
+    pos = enc.unsigned(f.scratch, pos, tenant, 10)
+    pos = append(f.scratch, pos, ",\"iat\":")
+    pos = enc.unsigned(f.scratch, pos, issued, 10)
+    pos = append(f.scratch, pos, ",\"exp\":")
+    pos = enc.unsigned(f.scratch, pos, expires, 10)
+    if variant == 9:
+        pos = append(f.scratch, pos, ",\"scope\":\"unrecognized\"}")
+    else if variant == 11:
+        pos = append(f.scratch, pos, ",\"scope\":\"jobs:write\",\"unexpected\":2}")
+    else if variant == 13:
+        pos = append(f.scratch, pos, ",\"scope\":\"jobs:read\"}")
+    else:
+        pos = append(f.scratch, pos, ",\"scope\":\"jobs:write\"}")
+    var header = "{\"typ\":\"at+jwt\",\"alg\":\"Ed25519\",\"kid\":\"a\"}"
+    if slot == 1:
+        header = "{\"typ\":\"at+jwt\",\"alg\":\"Ed25519\",\"kid\":\"b\"}"
+    if variant == 3:
+        header = "{\"typ\":\"at+jwt\",\"alg\":\"EdDSA\",\"kid\":\"a\"}"
+    var end = url(out, 0, w.text_view(header))
+    end = append(out, end, ".")
+    end = url(out, end, w.view(f.scratch, 0, pos))
+    var work = ed.workspace()
+    defer:
+        ed.close(work)
+    var signing = slot
+    if variant == 2:
+        signing = 1 - slot
+    let seed = w.view(f.keys, 32 * signing, 32)
+    if end <= 0 || !ed.sign(seed, w.view(out, 0, end), f.scratch, 0, work):
+        return -1
+    end = append(out, end, ".")
+    return url(out, end, w.view(f.scratch, 0, 64))
+
+pub func launch(f: inout Fixture, peer: Int, connections: Int) -> proc.Child
+uses io, link:
+    return program(f, "../backend", peer, connections)
+
+pub func program(f: inout Fixture, name: borrow String, peer: Int, connections: Int) -> proc.Child
+uses io, link:
+    return configured(f, name, peer, connections, false)
+
+pub func configured(f: inout Fixture, name: borrow String, peer: Int, connections: Int,
+    local: Bool) -> proc.Child
+uses io, link:
+    return monitored(f, name, peer, connections, local, false, false)
+
+pub func monitored(f: inout Fixture, name: borrow String, peer: Int, connections: Int,
+    local: Bool,
+    rotated: Bool,
+    pressure: Bool) -> proc.Child
+uses io, link:
+    var cmd = command(name)
+    defer:
+        proc.close_command(cmd)
+    let port = enc.unsigned(f.scratch, 0, f.port, 10)
+    proc.env_view(cmd, "TETRA_DB_PORT", w.view(f.scratch, 0, port))
+    let count = enc.unsigned(f.scratch, 0, connections, 10)
+    proc.env_view(cmd, "TETRA_DB_CONNECTIONS", w.view(f.scratch, 0, count))
+    if local:
+        proc.env(cmd, "TETRA_API_LOCAL", "1")
+    if pressure:
+        proc.env(cmd, "TETRA_RSS_LIMIT_KIB", "1")
+    if f.cache_port > 0:
+        let cache_port = enc.unsigned(f.scratch, 0, f.cache_port, 10)
+        proc.env_view(cmd, "TETRA_CACHE_PORT", w.view(f.scratch, 0, cache_port))
+    if f.trace_port > 0:
+        let sink = enc.unsigned(f.scratch, 0, f.trace_port, 10)
+        proc.env_view(cmd, "TETRA_TRACE_PORT", w.view(f.scratch, 0, sink))
+    if peer > 0:
+        let peer_port = enc.unsigned(f.scratch, 0, peer, 10)
+        proc.env_view(cmd, "TETRA_PEER_PORT", w.view(f.scratch, 0, peer_port))
+    if !rotated:
+        proc.env_view(cmd, "TETRA_JWT_A", w.view(f.keys, 64, 43))
+    proc.env_view(cmd, "TETRA_JWT_B", w.view(f.keys, 128, 43))
+    var child = proc.spawn_group(cmd, proc.PIPE_STDIN | proc.PIPE_STDOUT | proc.PIPE_STDERR)
+    if child.status == 0:
+        let fd = proc.stdin(child)
+        if linux.write(fd as i64, w.read_ptr(f.secret, 0, 64), 64usize) != 64i64:
+            proc.kill(child, 15)
+        proc.close_stdin(child)
+    return child
+
+// Write one complete initialization record. A mode of -1 omits the final
+// byte. The older compatibility probe reads only the password and EOF.
+pub func probe(f: inout Fixture, name: borrow String, mode: Int) -> proc.Child
+uses io, link:
+    var cmd = command(name)
+    defer:
+        proc.close_command(cmd)
+        w.clear(f.scratch, 0, 67)
+    let end = enc.unsigned(f.scratch, 0, f.port, 10)
+    proc.env_view(cmd, "TETRA_TEST_DB_PORT", w.view(f.scratch, 0, end))
+    if mode == -3:
+        proc.env(cmd, "TETRA_TEST_HTTP_CONNECTIONS", "2")
+    var child = proc.spawn_group(cmd, proc.PIPE_STDIN | proc.PIPE_STDOUT)
+    if child.status == 0:
+        w.copy(f.scratch, 0, f.secret, 0, 64)
+        var size = 64
+        if mode >= -1:
+            w.put_u16be(f.scratch, size, f.port as u16)
+            size += 2
+        if mode >= 0:
+            w.put_byte(f.scratch, size, mode as u8)
+            size += 1
+        let fd = proc.stdin(child)
+        if linux.write(fd as i64, w.read_ptr(f.scratch, 0, size), size as usize) != size as i64:
+            proc.kill(child, 15)
+        if mode < -1:
+            proc.close_stdin(child)
+    return child

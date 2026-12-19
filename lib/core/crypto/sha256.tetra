@@ -353,35 +353,59 @@ pub func pbkdf2(
     output: *mut u8,
     workspace: inout wire.Buffer
 ) -> Bool:
-    if iterations <= 0 || salt_len > MAX_PBKDF2_SALT:
+    let count = pbkdf2_step(key, key_len, salt, salt_len, iterations, output, workspace, 0)
+    if count < 0:
         return false
+    var done = count
+    while done < iterations:
+        done = pbkdf2_step(key, key_len, salt, salt_len, iterations, output, workspace, done)
+        if done < 0:
+            return false
+    return true
+
+// Return the completed iteration count or -1. Start at zero and preserve all
+// buffers and inputs between calls. Clear workspace and output on abandonment.
+pub func pbkdf2_step(
+    key: *const u8,
+    key_len: Int,
+    salt: *const u8,
+    salt_len: Int,
+    iterations: Int,
+    output: *mut u8,
+    workspace: inout wire.Buffer,
+    completed: Int
+) -> Int:
+    if completed < 0 || completed >= iterations || salt_len > MAX_PBKDF2_SALT:
+        return -1
     unsafe:
         let work = wire.write_ptr(workspace, 0, WORK_BYTES)
         let base = work as usize
         if base == 0usize || !valid_span(key as usize, key_len, base):
-            return false
+            return -1
         if !valid_span(salt as usize, salt_len, base):
-            return false
+            return -1
         if !valid_span(output as usize, DIGEST_BYTES, base):
-            return false
+            return -1
         prepare(work)
         let pads = seed(key, key_len, work)
-        let extended_salt = work.offset(SALT as isize)
-        var i: Int = 0
-        while i < salt_len:
-            let salt_byte = extended_salt.offset(i as isize)
-            salt_byte.write(__method.read(salt.offset(i as isize)))
-            i = i + 1
-        store_word(extended_salt, salt_len, 1u32)
         let current = work.offset(ITERATION as isize)
-        mac(pads, extended_salt as *const u8, salt_len + 4, current, work)
-        i = 0
-        while i < DIGEST_BYTES:
-            let initial_byte = output.offset(i as isize)
-            initial_byte.write(__method.read(current.offset(i as isize)))
-            i = i + 1
-        var iteration: Int = 1
-        while iteration < iterations:
+        var iteration = completed
+        var i: Int = 0
+        if completed == 0:
+            let extended_salt = work.offset(SALT as isize)
+            while i < salt_len:
+                let salt_byte = extended_salt.offset(i as isize)
+                salt_byte.write(__method.read(salt.offset(i as isize)))
+                i = i + 1
+            store_word(extended_salt, salt_len, 1u32)
+            mac(pads, extended_salt as *const u8, salt_len + 4, current, work)
+            i = 0
+            while i < DIGEST_BYTES:
+                let initial_byte = output.offset(i as isize)
+                initial_byte.write(__method.read(current.offset(i as isize)))
+                i = i + 1
+            iteration = 1
+        while iteration < iterations && iteration - completed < 64:
             mac(pads, current as *const u8, DIGEST_BYTES, current, work)
             i = 0
             while i < DIGEST_BYTES:
@@ -389,5 +413,6 @@ pub func pbkdf2(
                 mixed.write(mixed.read() ^ __method.read(current.offset(i as isize)))
                 i = i + 1
             iteration = iteration + 1
-        scratch.clear(work, WORK_BYTES)
-    return true
+        if iteration == iterations:
+            scratch.clear(work, WORK_BYTES)
+        return iteration

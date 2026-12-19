@@ -1,0 +1,196 @@
+module backend_order
+
+const APP: String = " FROM pg_stat_activity WHERE backend_type='client backend' "
+const WHO: String = "AND application_name='' AND usename='tetra_api'"
+const QUERY: String = "SELECT $1::text FROM fixture WHERE id=1 FOR UPDATE"
+const HELD: String = "{\"name\":\"held\"}"
+const OTHER: String = "{\"name\":\"independent\"}"
+var low: Int
+var high: Int
+
+func number(f: inout fx.Fixture, sql: borrow String) -> Int
+uses io, link:
+    let n = fx.scalar(f.sql, sql, f.scratch)
+    if n < 1 || n > 9:
+        return -1
+    var result = 0
+    for i in 0..<n:
+        let c = w.byte_at(f.scratch, i) - 48
+        if c < 0 || c > 9:
+            return -1
+        result = result * 10 + c
+    return result
+
+func calls(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    let src = "SELECT coalesce(sum(calls),0) FROM pg_stat_statements "
+    return number(f, src + "WHERE query='SELECT $1::text'")
+
+func registered(f: inout fx.Fixture, pid: Int) -> Bool
+uses alloc, io, link, mem:
+    // The observer already knows the original pair; check both endpoints
+    // after the wait to distinguish replacement from restoration.
+    let first = number(f, "SELECT coalesce(min(pid),0)" + APP + WHO)
+    let last = number(f, "SELECT coalesce(max(pid),0)" + APP + WHO)
+    return first == pid || last == pid
+
+func waiting(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    let first = "SELECT coalesce(max(pid),0)" + APP + WHO + " AND query='" + QUERY
+    let lock = "' AND state='active' AND wait_event_type='Lock' AND "
+    let owner = "(SELECT pid FROM pg_stat_activity WHERE application_name='controller')"
+    return number(f, first + lock + owner + "=ANY(pg_blocking_pids(pid))")
+
+func drain(f: inout fx.Fixture) -> Bool
+uses alloc, io, link, mem:
+    let idle = "SELECT count(*)" + APP + WHO + " AND state='idle' AND xact_start IS NULL"
+    let total = "SELECT count(*)" + APP + WHO
+    let deadline = clock.now() + 650000000i64
+    while clock.now() < deadline:
+        if number(f, idle) == connections && number(f, total) == connections &&
+           t.descriptors(backend) == backend_fds && t.descriptors(front) == front_fds:
+            return clock.now() <= deadline
+    return false
+
+func marker(f: inout fx.Fixture) -> Bool
+uses io, link:
+    let sql = "SELECT set_config('probe.at',clock_timestamp()::text,false) IS NOT NULL"
+    return fx.check(f.sql, sql, "t")
+
+func observed(f: inout fx.Fixture, reset: Bool) -> Int
+uses alloc, io, link, mem:
+    let deadline = clock.now() + 650000000i64
+    let after = " AND query_start >= current_setting('probe.at')::timestamptz"
+    let idle = "SELECT coalesce(max(pid),0)" + APP + WHO + " AND state='idle'"
+    let sql = idle + after + " AND query='DISCARD ALL'"
+    while clock.now() < deadline:
+        var pid = 0
+        if reset:
+            pid = number(f, sql)
+        else:
+            pid = waiting(f)
+        if pid > 0 && clock.now() < deadline:
+            return pid
+    return -1
+
+func lock(f: inout fx.Fixture) -> Bool
+uses io, link:
+    return fx.statement(f.lock, "BEGIN") &&
+        fx.check(f.lock, "SELECT id FROM fixture WHERE id=1 FOR UPDATE", "1")
+
+func original(pid: Int) -> Bool:
+    return pid > 0 && (pid == low || pid == high)
+
+func before(f: inout fx.Fixture, a: borrow net.TcpStream, b: inout net.TcpStream,
+    pid: Int,
+    count: Int) -> Bool
+uses alloc, io, link, mem:
+    if !api.health(port):
+        return false
+    mark("health complete us")
+    if connections == 2:
+        if !str.is(api.finish(b, 200), OTHER):
+            return false
+        let second = observed(f, true)
+        if !original(second) || second == pid || calls(f) != count + 1:
+            return false
+        t.log("independent SQL and reset PID", second)
+        mark("second SQL complete us")
+    else:
+        if !pending(b, 80) || calls(f) != count:
+            return false
+        mark("one-lease waiter still queued us")
+    return pending(a, 0) && waiting(f) == pid
+
+func barrier(f: inout fx.Fixture, mode: Int) -> Int
+uses alloc, io, link, mem:
+    t.log("release/cancel/timeout", mode)
+    if !lock(f):
+        return 11
+    low = number(f, "SELECT min(pid)" + APP + WHO)
+    high = number(f, "SELECT max(pid)" + APP + WHO)
+    var a = names(HELD)
+    defer:
+        net.close(a)
+    let pid = observed(f, false)
+    if !original(pid) || !fx.check(f.sql, "SELECT id FROM fixture WHERE id=2 FOR UPDATE", "2"):
+        return 12
+    t.log("blocked PID", pid)
+    mark("lock confirmed us")
+    let count = calls(f)
+    if count < 0 || !marker(f):
+        return 13
+    var b = names(OTHER)
+    defer:
+        net.close(b)
+    if !before(f, a, b, pid, count):
+        return 14
+    if mode == 0:
+        mark("release us")
+        if !fx.statement(f.lock, "COMMIT") || !str.is(api.finish(a, 200), HELD):
+            return 15
+        if connections == 1 && (!str.is(api.finish(b, 200), OTHER) || calls(f) != count + 1):
+            return 16
+        if !registered(f, low) || !registered(f, high):
+            return 17
+    else:
+        if mode == 1:
+            net.close(a)
+            mark("disconnect us")
+        else if api.finish(a, 503) != 0:
+            return 18
+        if connections == 1 && api.finish(b, 503) != 0:
+            return 19
+        if !drain(f) || registered(f, pid):
+            return 20
+        if connections == 2 && !registered(f, low + high - pid):
+            return 21
+        if !marker(f) || !post("{\"name\":\"clean\"}", 200):
+            return 22
+        let replacement = observed(f, true)
+        if replacement <= 0 || original(replacement) || !registered(f, replacement):
+            return 23
+        t.log("used replacement and reset PID", replacement)
+        mark("release after abort us")
+        if !fx.statement(f.lock, "COMMIT"):
+            return 24
+    if !drain(f):
+        return 25
+    mark("drained us")
+    return 0
+
+func exercise(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    beginning = clock.now()
+    if !fx.statement(f.lock, "SET application_name='controller'") ||
+       !fx.statement(f.sql, "SET application_name='observer'") ||
+       !fx.statement(f.lock, "CREATE EXTENSION pg_stat_statements") ||
+       !fx.statement(f.lock, "CREATE TABLE fixture(id int PRIMARY KEY)") ||
+       !fx.statement(f.lock, "INSERT INTO fixture VALUES(1),(2)"):
+        return 9
+    if !post("{\"name\":\"original\"}", 200) || !api.health(port) || !refusals() ||
+       calls(f) != 1:
+        return 10
+    backend_fds = t.descriptors(backend)
+    front_fds = t.descriptors(front)
+    let server_tasks = t.measure(backend, "Threads:")
+    let front_tasks = t.measure(front, "Threads:")
+    if !drain(f) || backend_fds < 1 || front_fds < 1 || server_tasks < 1 || front_tasks < 1:
+        return 26
+    t.log("origin descriptors", backend_fds)
+    t.log("front descriptors", front_fds)
+    t.log("origin threads", server_tasks)
+    t.log("front threads", front_tasks)
+    for action in 0..<3:
+        let rc = barrier(f, action)
+        if rc != 0:
+            return rc
+    if !overload(f) || !drain(f):
+        return 27
+    if !partial() || !drain(f):
+        return 28
+    if t.measure(backend, "Threads:") != server_tasks ||
+       t.measure(front, "Threads:") != front_tasks:
+        return 29
+    print("PASS release, cancellation, timeout, lease reuse, overload and partial upload\n")
+    return 0

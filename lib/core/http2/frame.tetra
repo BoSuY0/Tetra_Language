@@ -1,0 +1,76 @@
+module lib.core.http2.frame
+
+import lib.core.wire as w
+
+pub struct Header:
+    pub size: Int
+    pub kind: Int
+    pub flags: Int
+    pub stream: Int
+
+pub const DATA: Int = 0
+pub const HEADERS: Int = 1
+pub const PRIORITY: Int = 2
+pub const RESET: Int = 3
+pub const SETTINGS: Int = 4
+pub const PUSH: Int = 5
+pub const PING: Int = 6
+pub const GOAWAY: Int = 7
+pub const WINDOW: Int = 8
+pub const CONTINUATION: Int = 9
+
+pub const PROTOCOL: Int = 1
+pub const INTERNAL: Int = 2
+pub const FLOW: Int = 3
+pub const SETTINGS_TIMEOUT: Int = 4
+pub const CLOSED: Int = 5
+pub const SIZE: Int = 6
+pub const REFUSED: Int = 7
+pub const CANCEL: Int = 8
+pub const COMPRESSION: Int = 9
+pub const CALM: Int = 11
+
+pub func read(bytes: borrow w.Buffer) -> Header:
+    return Header(
+        size: w.u16be_at(bytes, 0) * 256 + w.byte_at(bytes, 2),
+        kind: w.byte_at(bytes, 3),
+        flags: w.byte_at(bytes, 4),
+        stream: (w.u32be_at(bytes, 5) & 2147483647i64) as Int
+    )
+
+pub func put(b: inout w.Buffer, at: Int, n: Int, kind: Int, flags: Int, id: Int) -> Bool:
+    return n >= 0 && n <= 16384 && id >= 0 && w.fits(b, at, 9 + n) &&
+        w.put_u16be(b, at, (n >> 8) as u16) && w.put_byte(b, at + 2, (n & 255) as u8) &&
+        w.put_byte(b, at + 3, kind as u8) && w.put_byte(b, at + 4, flags as u8) &&
+        w.put_u32be(b, at + 5, id as u32)
+
+// Unknown frame types are ignored except while a field block is open.
+pub func validate(h: Header, continuation: Int) -> Int:
+    if h.size < 0 || h.size > 16384:
+        return SIZE
+    if continuation != 0 && (h.kind != CONTINUATION || h.stream != continuation):
+        return PROTOCOL
+    if h.kind == CONTINUATION && continuation == 0 || h.kind == PUSH:
+        return PROTOCOL
+    if h.kind == SETTINGS || h.kind == PING || h.kind == GOAWAY:
+        if h.stream != 0:
+            return PROTOCOL
+    if h.kind <= RESET && h.stream == 0:
+        return PROTOCOL
+    if h.kind == SETTINGS && (h.size % 6 != 0 || (h.flags & 1) != 0 && h.size != 0):
+        return SIZE
+    if (h.kind == RESET || h.kind == WINDOW) && h.size != 4:
+        return SIZE
+    if h.kind == PING && h.size != 8 || h.kind == GOAWAY && h.size < 8:
+        return SIZE
+    if h.kind == HEADERS:
+        var minimum = 0
+        if (h.flags & 8) != 0:
+            minimum = 1
+        if (h.flags & 32) != 0:
+            minimum += 5
+        if h.size < minimum:
+            return SIZE
+    if h.kind == DATA && (h.flags & 8) != 0 && h.size == 0:
+        return SIZE
+    return 0

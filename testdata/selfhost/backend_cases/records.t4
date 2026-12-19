@@ -1,0 +1,54 @@
+// Linked with the application's handlers, replacing only its entry point.
+module main
+
+func echo(ctx: inout host.Context, value: Greeting) -> Int throws fault.Fault:
+    return try encode_Greeting(ctx.data, ctx.reply, value)
+
+func unavailable(ctx: inout host.Context, value: Greeting) -> Int throws fault.Fault:
+    throw fault.Fault.failed(fault.describe(fault.Operation.query, pool.EMPTY))
+
+func attempt(ctx: inout host.Context, body: borrow String, repo: Repository) -> fault.Outcome
+throws fault.Fault:
+    if !wire.put_text(ctx.data.input, 0, body):
+        throw fault.validation(0, rec.LIMIT)
+    ctx.bytes = body.len
+    let count = try greetings(ctx, repo)
+    return fault.success(count)
+
+func bad(ctx: inout host.Context, body: borrow String, field: Int, cause: Int) -> Bool:
+    let result = catch attempt(ctx, body, echo):
+        case fault.Fault.failed(issue):
+            fault.failure(issue)
+    return result.issue.field == field && result.issue.cause == cause
+
+func main() -> Int
+uses io:
+    var ctx = host.start(srv.Request(slot: 0, id: 1u64, until: 0i64))
+    defer:
+        host.close(ctx)
+    let body = "{\"name\":\"Ada\",\"copies\":2,\"note\":null}"
+    let result = catch attempt(ctx, body, echo):
+        case fault.Fault.failed(issue):
+            fault.failure(issue)
+    if result.value != body.len || !wire.equals_text(ctx.reply, 0, body):
+        return 1
+    let failed = catch attempt(ctx, body, unavailable):
+        case fault.Fault.failed(issue):
+            fault.failure(issue)
+    if fault.public_status(failed.issue) != 503:
+        return 2
+    if !bad(ctx, "{\"name\":\"A\",\"copies\":2}", 3, rec.MISSING):
+        return 3
+    if !bad(ctx, "{\"name\":\"A\",\"n\\u0061me\":\"b\"}", 1, rec.DUPLICATE):
+        return 4
+    if !bad(ctx, "{\"name\":\"A\",\"copies\":5,\"note\":null}", 2, rec.RANGE):
+        return 5
+    if !bad(ctx, "{\"name\":\"A\",\"copies\":1,\"note\":null,\"x\":1}", 0, rec.UNKNOWN):
+        return 6
+    if !bad(ctx, "{\"name\":\"A\",\"copies\":\"2\",\"note\":null}", 2, rec.TYPE):
+        return 7
+    if !bad(ctx, "{\"name\":\"\\u0000\"}", 1, rec.MALFORMED):
+        return 8
+    if !bad(ctx, "{\"name\":\"a\",\"copies\":999999999999999999999999}", 2, rec.RANGE):
+        return 9
+    return 0

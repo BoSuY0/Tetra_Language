@@ -1,0 +1,396 @@
+// Same 8 x 1600 rate functions as the previous B10 workload. For each edit
+// compare a clean check, executable bytes, exit status and one real focused test.
+module backend_workspace
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.clock as clock
+import runtime.entries as entries
+import runtime.files as files
+import runtime.stream as stream
+
+var checker: Int
+var generator: Int
+var source: Int
+var proofs: Int
+var objects: Int
+var entry: [10]Int
+var lines: Int
+var synthetic: Int
+var units: Int
+var edits: [20]Int
+var tests: [20]Int
+var builds: [20]Int
+
+func fixture(name: Int, text: Int, generated: Bool) -> Int
+uses io:
+    if files.ends(str.text(name), ".t4"):
+        let n = t.occurrences(text, "\n")
+        lines += n
+        units += 1
+        if generated:
+            synthetic += n
+        str.emit(name)
+        bin.byte0(0)
+        str.emit(text)
+    return paths.install(paths.join(source, name), -1, str.text(text))
+
+func copy_api(base: Int, prefix: Int, level: Int) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(base), false)
+    t.require(fd >= 0, "missing reference service")
+    defer:
+        files.close(fd)
+    entries.start(level)
+    while entries.advance(fd, level):
+        let name = str.intern(entries.name(level))
+        let path = paths.join(base, name)
+        let file = paths.join(prefix, name)
+        if entries.kind(level) == 4:
+            copy_api(path, file, level + 1)
+        else:
+            t.require(entries.kind(level) == 8, "unexpected API input type")
+            fixture(file, paths.read(path), false)
+    return 0
+
+func rates(n: Int) -> Int
+uses io:
+    let start = bin.pos()
+    bin.raw("module rates\nimport types as t\n\n")
+    bin.raw("func adjustment() -> Int:\n    return 30\n\n")
+    bin.raw("pub func quote(code: Int) -> Int:\n")
+    bin.raw("    let price = t.Quote(value: rate1599(code))\n")
+    bin.raw("    return t.copy_value<Int>(price.value)\n\n")
+    for i in 0..<1600:
+        bin.raw("func rate")
+        bin.number(i)
+        bin.raw("(code: Int) -> Int:\n    let base = code + ")
+        bin.number(i + n)
+        bin.raw("\n    let extra = adjustment()\n    return base + extra\n")
+    return str.capture(start)
+
+func client(n: Int) -> Int
+uses io:
+    let folder = str.join(str.literal("client"), "", t.numeric(n))
+    let start = bin.pos()
+    bin.raw("module main\nimport rates as r\n\nfunc main() -> Int\nuses io:\n")
+    bin.raw("    let price = r.quote(1)\n    print(\"quoted\")\n    return price - 1600\n")
+    entry[n + 2] = paths.child(folder, "main.t4")
+    fixture(entry[n + 2], str.capture(start), true)
+    let test_start = bin.pos()
+    bin.raw("module price_test\nimport rates as r\ntest \"quote ")
+    bin.number(n)
+    bin.raw("\":\n    expect r.quote(1) >= ")
+    bin.number(1600 + n)
+    bin.byte0(10)
+    fixture(paths.child(folder, "price_test.t4"), str.capture(test_start), true)
+    fixture(paths.child(folder, "rates.t4"), rates(n), true)
+    let types_start = bin.pos()
+    bin.raw("module types\npub struct Quote:\n    pub value: Int\n\n")
+    bin.raw("pub func copy_value<T>(x: T) -> T:\n    return x\n")
+    return fixture(paths.child(folder, "types.t4"), str.capture(types_start), true)
+
+func generate() -> Int
+uses io:
+    source = t.path_in("source")
+    proofs = t.path_in("proofs")
+    objects = t.path_in("objects")
+    entry[0] = str.literal("api/main.t4")
+    entry[1] = str.literal("api/front.t4")
+    copy_api(paths.child(t.repo(), "examples/services/tetra-api"), str.literal("api"), 0)
+    for i in 0..<8:
+        client(i)
+    let hash = content.hash(bin.view())
+    bin.rewind(0)
+    bin.raw("fixture SHA-256 in generation order: ")
+    str.emit(hash)
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(0)
+    t.log("source files", units)
+    t.log("total lines", lines)
+    t.log("synthetic lines", synthetic)
+    t.require(synthetic == 51424, "workload changed")
+    return t.enter(source)
+
+func checked(label: borrow String, count: Int, legacy: Bool) -> Int
+uses io, link:
+    var cmd = t.command(checker)
+    t.path(cmd, t.cc())
+    t.path(cmd, source)
+    t.path(cmd, proofs)
+    if legacy:
+        t.arg(cmd, "--legacy-memory-runtime")
+    for i in 0..<10:
+        t.path(cmd, entry[i])
+    var status = 0
+    if count < 0:
+        status = 1
+    let data = t.run(cmd, status)
+    let duration = t.micros()
+    t.log(label, duration)
+    if count >= 0:
+        stream.write(1, str.text(data))
+        t.require(t.occurrences(data, "\n") == 10 && t.occurrences(data, "checked ") == count &&
+            t.occurrences(data, "reuse ") == 10 - count, "wrong receipt invalidation")
+    return duration
+
+func clean(i: Int, rc: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    t.path(cmd, paths.join(source, entry[i]))
+    t.run(cmd, rc)
+    return t.err()
+
+func failure(label: borrow String) -> Int
+uses io, link:
+    checked(label, -1, false)
+    let diagnostic = t.err()
+    t.require(diagnostic != 0 && diagnostic == clean(2, 1), "different clean diagnostic")
+    return stream.write(1, str.text(diagnostic))
+
+func build(i: Int, cached: Bool) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    if cached:
+        t.arg(cmd, "--incremental")
+        t.path(cmd, objects)
+    if i == 0:
+        t.arg(cmd, "-l")
+        t.arg(cmd, "ssl")
+        t.arg(cmd, "-l")
+        t.arg(cmd, "crypto")
+    t.arg(cmd, "-o")
+    if cached:
+        t.path(cmd, t.path_in("incremental"))
+    else:
+        t.path(cmd, t.path_in("clean"))
+    t.path(cmd, entry[i])
+    t.run(cmd, 0)
+    return t.micros()
+
+func run(exe: Int, expected: Int) -> Int
+uses io, link:
+    var cmd = t.command(exe)
+    let output = t.run(cmd, expected)
+    return t.require(str.is(output, "quoted"), "unexpected price output")
+
+func matched(i: Int) -> Int
+uses io, link:
+    let elapsed = build(i, true)
+    build(i, false)
+    let a = t.path_in("incremental")
+    let b = t.path_in("clean")
+    t.require(content.file(a).hash == content.file(b).hash, "different Linux x64 bytes")
+    return elapsed
+
+func behavior(expected: Int) -> Int
+uses io, link:
+    let elapsed = matched(2)
+    run(t.path_in("incremental"), expected)
+    run(t.path_in("clean"), expected)
+    return elapsed
+
+func focused() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "test")
+    t.arg(cmd, "--require-tests")
+    t.arg(cmd, "client0/price_test.t4")
+    let output = t.run(cmd, 0)
+    t.require(t.occurrences(output, "PASS quote 0") == 1, "expected one live focused test")
+    return t.micros()
+
+func sample(i: Int, label: borrow String, n: Int) -> Int
+uses io:
+    bin.raw(label)
+    bin.raw(" sample ")
+    bin.number(i + 1)
+    bin.raw(" us ")
+    bin.number(n)
+    bin.byte0(10)
+    bin.send(1)
+    bin.rewind(0)
+    return n
+
+func insert(i: Int, label: borrow String, n: Int, series: Int) -> Int
+uses io:
+    sample(i, label, n)
+    var j = i
+    if series == 0:
+        while j > 0 && edits[j - 1] > n:
+            edits[j] = edits[j - 1]
+            j -= 1
+        edits[j] = n
+    else if series == 1:
+        while j > 0 && builds[j - 1] > n:
+            builds[j] = builds[j - 1]
+            j -= 1
+        builds[j] = n
+    else:
+        while j > 0 && tests[j - 1] > n:
+            tests[j] = tests[j - 1]
+            j -= 1
+        tests[j] = n
+    return n
+
+func counters() -> Int
+uses io:
+    let stats = paths.read(t.nth(objects, ".stats", 0))
+    stream.write(1, str.text(stats))
+    t.require(t.occurrences(stats, "rates checked=2 ir_reused=1600") == 1,
+        "expected all 1600 unchanged rate bodies to be reused")
+    return 0
+
+func measure(saved: Int) -> Int
+uses io, link:
+    checked("cold 10 checks us", 10, false)
+    for i in 0..<10:
+        clean(i, 0)
+    t.log("clean client build us", build(2, false))
+    t.log("cold incremental client build us", behavior(30))
+    t.log("cold focused test us", focused())
+    checked("warm 10 checks us", 0, false)
+    t.log("warm incremental client build us", behavior(30))
+    for i in 0..<20:
+        let revision = i + 31
+        let next = t.replace(saved, "return 30", str.join(str.literal("return "), "",
+            t.numeric(revision)))
+        let start = clock.now()
+        t.write("source/client0/rates.t4", next)
+        checked("one changed entry us", 1, false)
+        insert(i, "write to checked", t.since(start), 0)
+        clean(2, 0)
+        insert(i, "incremental build", behavior(revision), 1)
+        counters()
+        insert(i, "focused test", focused(), 2)
+    t.log("write to checked p50 us", edits[9])
+    t.log("write to checked p95 us", edits[18])
+    t.log("incremental build p50 us", builds[9])
+    t.log("incremental build p95 us", builds[18])
+    t.log("focused test p50 us", tests[9])
+    t.log("focused test p95 us", tests[18])
+    return 0
+
+func move_types() -> Int
+uses io:
+    let before = str.terminated(str.literal("client0/types.t4"))
+    let after = str.terminated(str.literal("client0/money.t4"))
+    unsafe:
+        let wd = -100i64
+        let status = linux.syscall5(316u64, wd as u64, before.data as u64, wd as u64,
+            after.data as u64, 1u64)
+        return t.require(status == 0i64, "cannot move test module")
+
+func dependency(saved: Int) -> Int
+uses io, link:
+    let file = "source/client0/types.t4"
+    let before = t.read(file)
+    t.write(file, t.replace(before, "value: Int", str.literal("value: Bool")))
+    failure("exported type us")
+    t.write(file, t.replace(before, "return x", str.literal("return x + 1")))
+    checked("generic body us", 1, false)
+    clean(2, 0)
+    behavior(51)
+    t.write(file, before)
+    let path = "source/client0/rates.t4"
+    t.write(path, t.replace(t.read(path), "quote(code: Int) -> Int:",
+        str.literal("quote(code: Int) -> Int\nuses runtime:")))
+    failure("effect us")
+    t.write(path, saved)
+    move_types()
+    failure("moved dependency us")
+    let money = t.replace(before, "module types", str.literal("module money"))
+    t.write("source/client0/money.t4", money)
+    t.write(path, t.replace(saved, "import types", str.literal("import money")))
+    checked("rebind remaining entries us", 8, false)
+    clean(2, 0)
+    return behavior(30)
+
+func record_pair(expected: Int) -> Int
+uses io, link:
+    clean(0, 0)
+    matched(0)
+    var a = t.command(t.path_in("incremental"))
+    var b = t.command(t.path_in("clean"))
+    let output = t.run(a, expected)
+    return t.require(output == t.run(b, expected), "different generated adapter behavior")
+
+func boundary() -> Int
+uses io, link:
+    // The repository probe returns 5 if the decoder accepts five copies.
+    let main_file = "source/api/main.t4"
+    t.write(main_file, t.replace(t.read(main_file), "func main()", str.literal("func ordinary()")))
+    let probe = paths.child(t.repo(), "testdata/selfhost/backend_cases/records.t4")
+    t.write("source/api/main.parts/probe.t4", paths.read(probe))
+    record_pair(0)
+    let schema = "source/api/api.schema"
+    let next = t.replace(t.read(schema), "copies int 1 4", str.literal("copies int 1 5"))
+    t.write(schema, next)
+    var cmd = t.command(generator)
+    t.write("source/api/main.parts/records.t4", t.feed(cmd, next, 0))
+    record_pair(5)
+    print("PASS generated adapter: clean and incremental reject five copies, then accept five\n")
+    return 0
+
+func controls() -> Int
+uses io, link:
+    matched(0)
+    let original = content.file(t.path_in("incremental")).hash
+    let schema = "source/api/api.schema"
+    let next = t.replace(t.read(schema), "128", str.literal("129"))
+    t.write(schema, next)
+    checked("schema us", 10, false)
+    var cmd = t.command(generator)
+    let data = t.feed(cmd, next, 0)
+    let file = "source/api/main.parts/records.t4"
+    t.require(data != 0 && data != t.read(file), "schema did not affect code")
+    t.write(file, data)
+    checked("regeneration us", 1, false)
+    clean(0, 0)
+    matched(0)
+    t.require(original != content.file(t.path_in("incremental")).hash, "unchanged service")
+    let fd = files.open(-100, wire.text_view("client0/rates.t4"), 2048)
+    t.require(fd >= 0 && linux.syscall2(91u64, fd as u64, 256u64) == 0i64, "cannot chmod fixture")
+    files.close(fd)
+    checked("permissions us", 10, false)
+    checked("legacy flags us", 10, true)
+    checked("restored flags us", 10, false)
+    let a = t.nth(proofs, ".proof", 0)
+    let b = t.nth(proofs, ".proof", 1)
+    t.require(a != b && t.nth(proofs, ".proof", 9) > 0 &&
+        t.nth(proofs, ".proof", 10) == 0, "expected ten receipts")
+    paths.install(a, paths.read(a), wire.text_view("partial"))
+    let old = paths.read(b)
+    let text = str.text(old)
+    paths.install(b, old, paths.slice(text, 0, text.len - 65))
+    t.put("proofs/.pending-interrupted", "interrupted")
+    checked("corrupt and interrupted us", 2, false)
+    checked("recovery us", 0, false)
+    return boundary()
+
+func main() -> Int
+uses io, link:
+    t.open("workload", 4)
+    defer:
+        t.close()
+    checker = t.parameter(2)
+    generator = t.parameter(3)
+    generate()
+    let saved = t.read("source/client0/rates.t4")
+    measure(saved)
+    dependency(saved)
+    controls()
+    print("PASS 20 clean edit comparisons and executions, 21 focused tests, 3 matching failures\n")
+    return 0

@@ -9,7 +9,6 @@ import lib.sys.linux as linux
 import link.image as bin
 import runtime.host as host
 import runtime.process as process
-import runtime.stream as stream
 
 var input: Int
 var commands: Int
@@ -64,7 +63,7 @@ uses io:
     while i <= trace.size():
         if i > 2:
             trace.command(i)
-            stream.write(commands, bin.view())
+            bin.send(commands)
         receive(0, 40)
         let size = frame[8]
         if frame[0] != 0x52325354 || frame[1] != 1 || frame[2] != i ||

@@ -105,7 +105,7 @@ var link_target: [SLOTS]Int
 var link_route: [SLOTS]Int
 var traps: [SLOTS]Int
 var children: [SLOTS * 8]Int
-var deadlines: [SLOTS]Int
+var deadlines: [SLOTS]i64
 var timed: [SLOTS]Int
 var timers: Int
 var draining: [SLOTS]u8
@@ -793,7 +793,8 @@ uses io:
         return 0u64
     return area + bytes as u64
 
-func stack_end() -> u64 uses io:
+func stack_end() -> u64
+uses io:
     return guarded_stack(STACK_BYTES)
 
 // A slot whose generation is exhausted must never alias an old handle.
@@ -1280,7 +1281,7 @@ uses io, runtime:
         return ref(0, 0)
     let limit = core.deadline_ms(2000)
     while epochs[id] != 0:
-        let remaining = limit - core.time_now_ms()
+        let remaining = remaining_ms(limit)
         if remaining <= 0:
             break
         if pump(remaining) == 4 && frame[2] & MASK == id && frame[3] == request:
@@ -1289,6 +1290,57 @@ uses io, runtime:
             let slot = frame[4] & MASK
             return ref(slot << 16 | frame[7], id << 16 | epochs[id])
     return ref(0, 0)
+
+@cfg(reactor = "epoll")
+func scheduler_time() -> i64
+uses runtime:
+    return core.fiber_time_ms()
+
+@cfg(reactor = "off")
+func scheduler_time() -> i64
+uses runtime:
+    return core.time_now_ms() as i64
+
+@cfg(reactor = "kqueue")
+func scheduler_time() -> i64
+uses runtime:
+    return core.time_now_ms() as i64
+
+// Decode a public deadline only at entry. A timer in the queue never
+// changes epoch, even if its owner is descheduled across a rollover.
+@cfg(reactor = "epoll")
+func absolute_ms(deadline: Int, now: i64) -> i64:
+    if deadline <= 0:
+        return deadline as i64
+    let period = 2147483646i64
+    var delta = deadline as i64 - now % period
+    if deadline < 2147483646:
+        if delta < -1073741823i64:
+            delta += period
+        else if delta > 1073741823i64:
+            delta -= period
+    return now + delta
+
+@cfg(reactor = "off")
+func absolute_ms(deadline: Int, now: i64) -> i64:
+    return deadline as i64
+
+@cfg(reactor = "kqueue")
+func absolute_ms(deadline: Int, now: i64) -> i64:
+    return deadline as i64
+
+func until_ms(deadline: i64, now: i64) -> Int:
+    if deadline <= now:
+        return 0
+    let left = deadline - now
+    if left > 2147483647i64:
+        return 2147483647
+    return left as Int
+
+func remaining_ms(deadline: Int) -> Int
+uses runtime:
+    let now = scheduler_time()
+    return until_ms(absolute_ms(deadline, now), now)
 
 pub func logical_deadline(delay: Int) -> Int:
     if delay <= 0:
@@ -1306,11 +1358,11 @@ uses io, runtime:
             pump(0)
         // A runnable fiber without a deadline needs no clock syscall.
         // Take at most one sample per pass, shared by scopes and timers.
-        var now = 0
+        var now = 0i64
         var timeout = -1
         var measured = bounded_scopes != 0
         if measured:
-            now = core.time_now_ms()
+            now = scheduler_time()
             timeout = next_expiration(now)
         var slot = old
         let limit = extent
@@ -1325,9 +1377,9 @@ uses io, runtime:
                 retired = true
             else if states[slot] != EXITED && timed[slot] != 0:
                 if !measured:
-                    now = core.time_now_ms()
+                    now = scheduler_time()
                     measured = true
-                let left = deadlines[slot] - now
+                let left = until_ms(deadlines[slot], now)
                 if left <= 0:
                     states[slot] = RUNNING
                 else if timeout < 0 || timeout > left:
@@ -1357,6 +1409,12 @@ uses io, runtime:
 
 func park(reason: Int, until: Int, bounded: Bool) -> Int
 uses io, runtime:
+    if bounded:
+        return park_at(reason, absolute_ms(until, scheduler_time()), true)
+    return park_at(reason, 0i64, false)
+
+func park_at(reason: Int, until: i64, bounded: Bool) -> Int
+uses io, runtime:
     init()
     if canceled[current] != 0 && reason != CHILD && reason != FUTURE:
         return 1
@@ -1373,6 +1431,21 @@ uses io, runtime:
         waiters -= 1
     return result
 
+@cfg(reactor = "epoll")
+pub func sleep_ms(delay: Int) -> Int
+uses io, runtime:
+    if delay <= 0:
+        return 0
+    return park_at(TIMER, scheduler_time() + delay as i64 + 1i64, true)
+
+@cfg(reactor = "off")
+pub func sleep_ms(delay: Int) -> Int
+uses io, runtime:
+    if delay <= 0:
+        return 0
+    return park(TIMER, core.deadline_ms(delay), true)
+
+@cfg(reactor = "kqueue")
 pub func sleep_ms(delay: Int) -> Int
 uses io, runtime:
     if delay <= 0:
@@ -1381,13 +1454,15 @@ uses io, runtime:
 
 pub func sleep_until(deadline: Int) -> Int
 uses io, runtime:
-    if deadline <= 0 || core.time_now_ms() >= deadline:
+    let now = scheduler_time()
+    let end = absolute_ms(deadline, now)
+    if end <= now:
         return 0
-    return park(TIMER, deadline, true)
+    return park_at(TIMER, end, true)
 
 pub func timer_ready(deadline: Int) -> Bool
 uses runtime:
-    return deadline <= 0 || core.time_now_ms() >= deadline
+    return deadline <= 0 || remaining_ms(deadline) == 0
 
 pub func actor_wait_until(peer: actor, deadline: Int) -> State
 uses io, runtime:
@@ -1704,7 +1779,7 @@ uses io, runtime:
     return schedule()
 
 @cfg(futures = "disabled")
-func next_expiration(now: Int) -> Int:
+func next_expiration(now: i64) -> Int:
     return -1
 
 @cfg(futures = "disabled")

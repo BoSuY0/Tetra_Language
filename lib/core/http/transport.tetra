@@ -3,6 +3,7 @@ module lib.core.http.transport
 
 import lib.core.net.poll as poll
 import lib.core.net.socket as net
+import lib.core.net.transport as flow
 import lib.core.tls as tls
 import lib.core.wire as wire
 import lib.sys.linux as linux
@@ -30,6 +31,36 @@ pub func empty() -> Connection:
 
 pub func descriptor(connection: borrow Connection) -> Int:
     return net.descriptor(connection.socket)
+
+pub func ready(connection: borrow Connection) -> Bool:
+    return connection.status == 0 && (connection.secure || connection.stream.status != 0)
+
+pub func begin_tls(connection: inout Connection, context: borrow tls.Context, name: borrow String)
+-> Int
+uses link:
+    if connection.status != 0 || connection.stream.status == 0:
+        return IO
+    connection.stream = tls.begin_connect(context, descriptor(connection), name)
+    if connection.stream.status != 0:
+        connection.status = TLS
+    return connection.stream.status
+
+pub func handshake_step(connection: inout Connection) -> flow.Step
+uses io, link:
+    let result = flow.handshake(connection.stream)
+    if result.status == 0 && result.interest == 0:
+        connection.secure = true
+    return result
+
+pub func read_step(connection: borrow Connection, data: inout wire.Buffer, at: Int, count: Int)
+-> flow.Step
+uses io, link:
+    return flow.read(connection.socket, connection.stream, connection.secure, data, at, count)
+
+pub func write_step(connection: borrow Connection, data: borrow wire.Buffer, at: Int, count: Int)
+-> flow.Step
+uses io, link:
+    return flow.write(connection.socket, connection.stream, connection.secure, data, at, count)
 
 pub func close(connection: inout Connection) -> Int
 uses io, link:

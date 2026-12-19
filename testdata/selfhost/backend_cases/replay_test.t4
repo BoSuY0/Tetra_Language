@@ -1,0 +1,19 @@
+// Compile this file as a consumer of the package selected by the application lock.
+module replay_test
+
+import jobwire as events
+
+test "tenant replay isolation":
+    let last = events.Cursor(tenant: 7, sequence: 3)
+    expect events.follows(last, events.Cursor(tenant: 7, sequence: 4))
+    expect !events.follows(last, events.Cursor(tenant: 8, sequence: 4))
+    expect !events.follows(last, last)
+    expect !events.follows(last, events.Cursor(tenant: 7, sequence: 5))
+
+test "tenant replay boundary":
+    let invalid = events.Cursor(tenant: 0, sequence: 0)
+    expect !events.valid(invalid)
+    expect !events.follows(invalid, events.Cursor(tenant: 0, sequence: 1))
+    let end = events.Cursor(tenant: 7, sequence: 2147483647)
+    expect !events.follows(end, events.Cursor(tenant: 7, sequence: 0))
+    expect events.MAX_REPLAY == 128

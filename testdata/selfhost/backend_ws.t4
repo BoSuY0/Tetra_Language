@@ -1,0 +1,377 @@
+// Independent masked client against the composed service and live outbox.
+module backend_ws
+
+import backend_api as api
+import backend_fixture as fx
+import backend_process as service
+import driver.spelling as str
+import lib.core.base64 as b64
+import lib.core.crypto.random as random
+import lib.core.http.message as msg
+import lib.core.http.session as http
+import lib.core.net.socket as net
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+
+extern "C":
+    func SHA1(data: *const u8, n: usize, dest: *mut u8) -> *mut u8
+
+const BODY: String = "{\"message\":\"private-ws-marker\",\"priority\":1}"
+var scratch: w.Buffer
+var job: Int
+
+func header(s: borrow net.TcpStream, expected: Int, accept: w.View) -> Bool
+uses io:
+    var input = w.allocate(4096)
+    defer:
+        w.close(input)
+    var n = 0
+    while n < 4096:
+        if net.read(s, input, n, 1) != 1:
+            return false
+        n += 1
+        if n >= 4 && w.equals_text(input, n - 4, "\r\n\r\n"):
+            let end = msg.line_end(input, 0, n)
+            let code = (w.byte_at(input, 9) - 48) * 100 + (w.byte_at(input, 10) - 48) * 10 +
+                w.byte_at(input, 11) - 48
+            if !w.equals_text(input, 0, "HTTP/1.1 ") || end < 13 || code != expected:
+                return false
+            if code != 101:
+                return true
+            var at = end + 2
+            var seen = 0
+            while at < n - 2:
+                let line = msg.line_end(input, at, n)
+                let h = msg.read_header(input, at, line)
+                if h.next < 0:
+                    return false
+                if msg.equal_fold(input, h.name, "connection") &&
+                   msg.equal_fold(input, h.value, "upgrade"):
+                    seen |= 1
+                if msg.equal_fold(input, h.name, "upgrade") &&
+                   msg.equal_fold(input, h.value, "websocket"):
+                    seen |= 2
+                if msg.equal_fold(input, h.name, "sec-websocket-accept") &&
+                   bin.compare(w.view(input, h.value.start, h.value.size), accept) == 0:
+                    seen |= 4
+                at = line + 2
+            return seen == 7
+    return false
+
+func upgrade(s: borrow net.TcpStream, tenant: Int, expected: Int, cursor: Int, mode: Int) -> Bool
+uses io, link:
+    if s.status != 0 || random.fill_raw(w.write_ptr(scratch, 0, 16), 16) != 16:
+        return false
+    unsafe:
+        let option = w.write_ptr(scratch, 128, 4) as *mut i32
+        option.write(1024)
+        if linux.syscall5(54u64, net.descriptor(s) as u64, 1u64, 8u64, option as u64, 4u64) != 0i64:
+            return false
+    let nonce = w.read_ptr(scratch, 0, 16)
+    if b64.encode(nonce, 16, w.write_ptr(scratch, 16, 24), 24) != 24:
+        return false
+    w.put_text(scratch, 40, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+    let challenge = w.read_ptr(scratch, 16, 60)
+    let hash = w.write_ptr(scratch, 80, 20)
+    unsafe:
+        if SHA1(challenge, 60usize, hash) as usize == 0usize:
+            return false
+    if b64.encode(w.read_ptr(scratch, 80, 20), 20, w.write_ptr(scratch, 100, 28), 28) != 28:
+        return false
+    let mark = bin.pos()
+    bin.raw("GET /v1/events HTTP/1.1\r\nHost: localhost\r\nLast-Event-ID: ")
+    bin.number(cursor)
+    bin.raw("\r\nAuthorization: Bearer ")
+    bin.append(api.token(tenant))
+    bin.raw("\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: ")
+    bin.append(w.view(scratch, 16, 24))
+    bin.raw("\r\nSec-WebSocket-Version: ")
+    if mode == 1:
+        bin.raw("8")
+    else:
+        bin.raw("13")
+    if mode == 2:
+        bin.raw("\r\nSec-WebSocket-Key: x")
+    bin.raw("\r\n\r\n")
+    let ok = api.send(s, bin.tail(mark))
+    bin.rewind(mark)
+    return ok && header(s, expected, w.view(scratch, 100, 28))
+
+func frame(op: Int, data: w.View, last: Bool) -> Bool
+uses io:
+    if random.fill_raw(w.write_ptr(scratch, 4200, 4), 4) != 4:
+        return false
+    var tag = op
+    if last:
+        tag |= 128
+    bin.byte0(tag)
+    if data.len < 126:
+        bin.byte0(128 + data.len)
+    else:
+        bin.triple(254, data.len >> 8, data.len)
+    bin.append(w.view(scratch, 4200, 4))
+    for i in 0..<data.len:
+        bin.byte0(w.view_byte(data, i) ^ w.byte_at(scratch, 4200 + i % 4))
+    return true
+
+func write(s: borrow net.TcpStream, op: Int, data: w.View) -> Bool
+uses io:
+    let mark = bin.pos()
+    let ok = frame(op, data, true) && api.send(s, bin.tail(mark))
+    bin.rewind(mark)
+    return ok
+
+func read(s: borrow net.TcpStream, op: Int) -> Int
+uses io:
+    for i in 0..<8:
+        if !api.exact(s, scratch, 0, 2):
+            return -1
+        let tag = w.byte_at(scratch, 0)
+        var n = w.byte_at(scratch, 1)
+        if n == 126:
+            if !api.exact(s, scratch, 0, 2):
+                return -1
+            n = w.u16be_at(scratch, 0)
+        else if n >= 127:
+            return -1
+        if n > 4096 || !api.exact(s, scratch, 0, n):
+            return -1
+        if tag == 137 && op != 9:
+            if !write(s, 10, w.view(scratch, 0, n)):
+                return -1
+            continue
+        if tag == 128 + op:
+            return n
+        return -1
+    return -1
+
+func closed(s: borrow net.TcpStream, code: Int) -> Bool
+uses io:
+    return read(s, 8) == 2 && w.u16be_at(scratch, 0) == code && net.read(s, scratch, 0, 1) == 0
+
+func event(index: Int, state: borrow String) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("id: ")
+    bin.number(index)
+    bin.raw("\nevent: job\ndata: {\"id\": \"")
+    str.emit(job)
+    bin.raw("\", \"state\": \"")
+    bin.raw(state)
+    bin.raw("\"}\n\n")
+    return str.capture(at)
+
+func message(s: borrow net.TcpStream, op: Int, expected: Int) -> Bool
+uses io:
+    let n = read(s, op)
+    return n >= 0 && bin.compare(w.view(scratch, 0, n), str.text(expected)) == 0
+
+func invalid(s: borrow net.TcpStream, i: Int) -> Bool
+uses io:
+    let start = bin.pos()
+    defer:
+        bin.rewind(start)
+    var code = 1002
+    var ok = true
+    if i == 0:
+        bin.pair(129, 0)
+    else if i == 1:
+        ok = frame(0, w.text_view("x"), true)
+    else if i == 2:
+        bin.pair(9, 128)
+    else if i == 3:
+        code = 1003
+        ok = frame(2, w.text_view("binary"), true)
+    else if i == 4:
+        code = 1007
+        w.put_byte(scratch, 0, 255u8)
+        ok = frame(1, w.view(scratch, 0, 1), true)
+    else if i == 5:
+        ok = frame(8, w.text_view("x"), true)
+    else if i == 6:
+        w.put_u16be(scratch, 0, 1005u16)
+        ok = frame(8, w.view(scratch, 0, 2), true)
+    else if i == 7:
+        code = 1009
+        bin.pair(129, 254)
+        bin.pair(0, 129)
+    else:
+        for j in 0..<128:
+            w.put_byte(scratch, j, 120u8)
+        if i == 8:
+            code = 1009
+            ok = frame(1, w.view(scratch, 0, 80), false)
+            bin.pair(128, 177)
+        else if i == 9:
+            code = 1008
+            ok = frame(1, w.view(scratch, 0, 128), true)
+        else:
+            code = 1008
+            ok = frame(1, w.text_view("tenant=1"), true)
+    return ok && api.send(s, bin.tail(start)) && closed(s, code)
+
+func channel(port: Int) -> net.TcpStream
+uses io:
+    return net.tcp_connect(net.loopback4(port), 3000)
+
+func refusals(port: Int) -> Int
+uses io, link:
+    for i in 0..<15:
+        var s = channel(port)
+        var ok = false
+        if i == 0:
+            ok = upgrade(s, 0, 401, 0, 0)
+        else if i < 3:
+            ok = upgrade(s, 7, 400, 0, i)
+        else if i == 3:
+            ok = upgrade(s, 7, 409, 1, 0)
+        else:
+            ok = upgrade(s, 8, 101, 0, 0) && invalid(s, i - 4)
+        net.close(s)
+        if !ok:
+            return i + 1
+    print("four handshake and eleven frame or policy refusals\n")
+    return 0
+
+func fragment(s: borrow net.TcpStream) -> Bool
+uses io:
+    let at = bin.pos()
+    defer:
+        bin.rewind(at)
+    if !frame(1, w.text_view("pa"), false) || !frame(9, w.text_view("probe"), true) ||
+       !frame(0, w.text_view("use"), true):
+        return false
+    let raw = bin.tail(at)
+    w.put_view(scratch, 0, raw)
+    return api.send(s, w.view(scratch, 0, 1)) && api.send(s, w.view(scratch, 1, 7)) &&
+        api.send(s, w.view(scratch, 8, raw.len - 8)) && message(s, 10, str.literal("probe")) &&
+        message(s, 1, str.literal("paused"))
+
+func live(port: Int, f: inout fx.Fixture, listener: borrow net.TcpListener) -> Int
+uses io, link:
+    var s = channel(port)
+    defer:
+        net.close(s)
+    if !upgrade(s, 7, 101, 0, 0):
+        return 16
+    let pending = api.submit(port, "ws", BODY)
+    job = api.identifier(pending)
+    if job <= 0 || pending != api.expected(job, "pending"):
+        return 17
+    var delivery = api.accept(listener, job, "private-ws-marker", 1)
+    let paused = delivery.valid && message(s, 1, event(1, "pending")) && fragment(s)
+    if !api.reply(delivery, 200) || !paused:
+        return 18
+    if !fx.until(f, "SELECT state FROM jobs.job WHERE tenant=7", "done", 2000):
+        return 19
+    let ping = read(s, 9)
+    if ping != 1 || !write(s, 10, w.view(scratch, 0, ping)) ||
+       !write(s, 1, w.text_view("resume")) || !message(s, 1, str.literal("resumed")):
+        return 20
+    if !message(s, 1, event(2, "done")):
+        return 21
+    w.put_u16be(scratch, 0, 1000u16)
+    if !write(s, 8, w.view(scratch, 0, 2)) || !closed(s, 1000):
+        return 22
+    return 0
+
+func idle(port: Int) -> Bool
+uses io, link:
+    var s = channel(port)
+    defer:
+        net.close(s)
+    return upgrade(s, 8, 101, 0, 0) && message(s, 9, str.literal("?")) && closed(s, 1008)
+
+func slow(port: Int, n: Int) -> Bool
+uses io, link:
+    var s = channel(port)
+    defer:
+        net.close(s)
+    if n == 4:
+        return upgrade(s, 8, 503, 0, 0) &&
+            api.get(port, 8, str.literal("/v1/jobs"), 200) == str.literal("[]") &&
+            api.subscribers(port, 0)
+    return upgrade(s, 7, 101, 0, 0) && slow(port, n + 1)
+
+func sse(port: Int) -> Bool
+uses io, link:
+    var session = http.connect(net.loopback4(port), http.default_limits())
+    defer:
+        http.close(session)
+    let token = api.token(7)
+    w.put_text(scratch, 0, "Bearer ")
+    w.put_view(scratch, 7, token)
+    if http.begin_request(session, "GET", "/v1/events", "localhost", 0, true) != 0 ||
+       http.add_header_bytes(session, "Authorization", scratch, 0, 7 + token.len) != 0 ||
+       http.add_header(session, "Last-Event-ID", "1") != 0 || http.send_head(session) != 0 ||
+       http.finish_body(session) != 0 || http.receive_response(session) != 200:
+        print("SSE request or response failed\n")
+        return false
+    if session.head.framing != msg.CHUNKED ||
+       !http.header_is(session, "content-type", "text/event-stream") ||
+       !http.header_is(session, "cache-control", "no-store"):
+        print("SSE response head mismatch\n")
+        return false
+    let expected = str.text(event(2, "done"))
+    var at = 0
+    while at < expected.len:
+        let n = http.read_body(session, scratch, at, expected.len - at)
+        if n <= 0:
+            return false
+        at += n
+        if at >= 8 && w.equals_text(scratch, 0, ": idle\n\n"):
+            w.move_within(scratch, 0, 8, at - 8)
+            at -= 8
+    return bin.compare(w.view(scratch, 0, at), expected) == 0
+
+func again(port: Int) -> Bool
+uses io, link:
+    var s = channel(port)
+    let ok = upgrade(s, 7, 101, 1, 0) && message(s, 1, event(2, "done"))
+    net.close(s)
+    if !ok:
+        print("WS replay failed\n")
+        return false
+    if !sse(port):
+        print("SSE replay failed\n")
+        return false
+    if api.submit(port, "ws", BODY) != api.expected(job, "done"):
+        print("duplicate did not return the completed job\n")
+        return false
+    return api.subscribers(port, 0)
+
+func suite(f: inout fx.Fixture) -> Int
+uses io, link:
+    var listener = net.tcp_listen(net.loopback4(0), 4, 3000)
+    scratch = w.allocate(8192)
+    defer:
+        net.close_listener(listener)
+        api.close()
+        w.clear(scratch, 0, 8192)
+        w.close(scratch)
+    if !api.start(f) || listener.status != 0:
+        return 30
+    var child = fx.launch(f, net.local_port(listener), 1)
+    let port = service.announcement(child)
+    var rc = refusals(port)
+    if rc == 0:
+        rc = live(port, f, listener)
+    if rc == 0 && (!idle(port) || !slow(port, 0) || !service.no_children(child)):
+        rc = 23
+    if !fx.stopped(child, 15, 2000):
+        return 24
+    if rc != 0:
+        return rc
+    var next = fx.launch(f, 0, 1)
+    let ok = again(service.announcement(next))
+    if !fx.stopped(next, 15, 2000) || !ok:
+        return 25
+    if !fx.check(f.sql, "SELECT count(*) FROM jobs.job", "1"):
+        return 26
+    print("PASS fragmented pause, ping, live resume, idle close, four slow peers, WS/SSE replay\n")
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    return fx.run_local(suite)

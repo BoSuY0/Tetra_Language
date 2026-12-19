@@ -1,0 +1,184 @@
+// Native end-to-end EcoNet compatibility and typed status adapter test.
+module backend_mesh
+
+import backend_api as api
+import backend_fixture as fx
+import backend_process as service
+import backend_tool as t
+import driver.document as data
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.econet.mesh as mesh
+import lib.core.net.poll as poll
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.children as children
+import runtime.files as files
+import runtime.stream as stream
+
+var compose: Int
+var scratch: w.Buffer
+var reply: w.Buffer
+var page: Int
+
+func position(src: w.View, token: borrow String) -> Int
+uses io:
+    for i in 0..<(src.len - token.len + 1):
+        if files.equal(paths.slice(src, i, i + token.len), token):
+            return i
+    return t.require(false, "gateway shape changed")
+
+func original(value: Int) -> Int
+uses io:
+    let s = str.text(value)
+    let start = bin.pos()
+    bin.append(paths.slice(s, 0, position(s, "// Application profile")))
+    let gateway = position(s, "pub service Gateway")
+    bin.append(paths.slice(s, gateway, position(s, "    func status_profile")))
+    bin.append(files.suffix(s, position(s, "func main()")))
+    return str.capture(start)
+
+func member(source: Int, target: Int, name: borrow String, legacy: Bool) -> Int
+uses io:
+    let file = str.join(str.literal(name), ".t4", 0)
+    let from = paths.child(source, name)
+    let to = paths.child(target, name)
+    let capsule = paths.read(paths.child(from, "Capsule.t4"))
+    paths.install(paths.child(to, "Capsule.t4"), -1, str.text(capsule))
+    var text = paths.read(paths.join(from, file))
+    if legacy:
+        text = original(text)
+    return paths.install(paths.join(to, file), -1, str.text(text))
+
+func workspace(folder: borrow String, output: borrow String, legacy: Bool) -> Int
+uses io, link:
+    let source = paths.child(t.repo(), "examples/econet/shop_mesh")
+    let target = t.path_in(folder)
+    let manifest = paths.read(paths.child(source, "Tetra.workspace"))
+    paths.install(paths.child(target, "Tetra.workspace"), -1, str.text(manifest))
+    member(source, target, "gateway", legacy)
+    member(source, target, "auth", false)
+    member(source, target, "billing", false)
+    member(source, target, "inventory", false)
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--topology=local")
+    t.arg(cmd, "-o")
+    t.path(cmd, t.path_in(output))
+    t.path(cmd, paths.child(target, "gateway"))
+    return t.run(cmd, 0)
+
+func negative() -> Int
+uses io, link:
+    let file = "project/api/src/monitor.t4"
+    let saved = t.read(file)
+    let start = bin.pos()
+    bin.raw("module monitor\nimport jobstatus as jobs\nfunc main() -> Int\nuses link:\n")
+    bin.raw("    let client = jobs.open()\n    jobs.close(client)\n    jobs.close(client)\n")
+    bin.raw("    return 0\n")
+    t.write(file, str.capture(start))
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    t.path(cmd, t.path_in("project/api"))
+    t.run(cmd, 1)
+    t.write(file, saved)
+    return t.require(t.occurrences(t.err(), "use after move") > 0, "double close was accepted")
+
+func build() -> Int
+uses io, link:
+    workspace("shop", "current", false)
+    workspace("old", "legacy", true)
+    var cmd = t.command(compose)
+    t.path(cmd, t.cc())
+    t.path(cmd, t.root())
+    t.arg(cmd, "monitor")
+    t.run(cmd, 0)
+    negative()
+    let api_root = paths.child(t.repo(), "examples/services/tetra-api")
+    let migration = paths.read(paths.child(api_root, "migrations/001_jobs.sql"))
+    t.write("project/api/migrations/001_jobs.sql", migration)
+    var app = t.command(t.cc())
+    t.arg(app, "build")
+    t.arg(app, "-O2")
+    t.arg(app, "--actor-workers=1")
+    t.arg(app, "-l")
+    t.arg(app, "ssl")
+    t.arg(app, "-l")
+    t.arg(app, "crypto")
+    t.arg(app, "-o")
+    t.path(app, t.path_in("backend"))
+    t.path(app, paths.child(api_root, "main.t4"))
+    return t.run(app, 0)
+
+func observe(f: inout fx.Fixture, listener: borrow net.TcpListener, port: Int) -> Bool
+uses io, link:
+    for i in 0..<2:
+        var key = "status-0"
+        var status = 200
+        if i == 1:
+            key = "status-1"
+            status = 400
+        let row = api.submit(port, key, "{\"message\":\"private\",\"priority\":2}")
+        let id = api.identifier(row)
+        if id <= 0:
+            return false
+        var connection = api.accept(listener, id, "private", 2)
+        if !api.reply(connection, status):
+            return false
+    let query = "SELECT count(*) FROM jobs.job WHERE state!='pending'"
+    if !fx.until(f, query, "2", 2000) ||
+       api.get(port, 8, str.literal("/v1/jobs"), 200) != str.literal("[]"):
+        return false
+    page = api.get(port, 7, str.literal("/v1/jobs"), 200)
+    return page > 0
+
+func jobs(f: inout fx.Fixture) -> Int
+uses io, link:
+    var listener = net.tcp_listen(net.loopback4(0), 2, 3000)
+    defer:
+        net.close_listener(listener)
+        api.close()
+    if !api.start(f) || listener.status != 0:
+        return 21
+    var child = fx.launch(f, net.local_port(listener), 2)
+    let ok = observe(f, listener, service.announcement(child))
+    if !fx.stopped(child, 15, 2000) || !ok:
+        return 22
+    var restart = fx.launch(f, 0, 2)
+    let result = api.get(service.announcement(restart), 7, str.literal("/v1/jobs"), 200)
+    if !fx.stopped(restart, 15, 2000) || result != page:
+        return 23
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    t.open("mesh", 3)
+    compose = t.parameter(2)
+    scratch = w.allocate(65536)
+    reply = w.allocate(65536)
+    defer:
+        w.close(scratch)
+        w.close(reply)
+        t.close()
+    build()
+    t.enter(t.path_in("shop"))
+    if !supervise("local", 1):
+        return 10
+    if !supervise("cluster", 4):
+        return 11
+    let run = t.path_in("fixture")
+    files.close(paths.directories(run, true))
+    t.enter(run)
+    let status = fx.run_local(jobs)
+    if status != 0:
+        return status
+    t.enter(t.root())
+    if !pipe_checks():
+        return 12
+    print("PASS affine refusal, real done/failed jobs, legacy island and typed caller\n")
+    return rotation()

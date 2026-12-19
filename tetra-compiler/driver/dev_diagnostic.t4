@@ -11,7 +11,6 @@ import driver.toon as toon
 import lib.core.wire as wire
 import link.image as bin
 import link.json as json
-import runtime.stream as stream
 
 var message: Int
 var file: Int
@@ -79,7 +78,7 @@ uses io:
         json.close()
         if p.diagnostics == output.TOON:
             toon.convert()
-    stream.write(2, bin.view())
+    bin.send(2)
     bin.rewind(0)
     return message
 

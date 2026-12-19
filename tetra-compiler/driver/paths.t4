@@ -4,7 +4,6 @@ module driver.paths
 
 import driver.spelling as str
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import link.image as bin
 import runtime.digest as sha
 import runtime.files as files
@@ -124,7 +123,7 @@ uses io:
     if fd < 0:
         return -1
     let result = files.kind(fd)
-    linux.close(fd as i64)
+    files.close(fd)
     return result
 
 pub func source_kind(id: Int) -> Int
@@ -136,7 +135,7 @@ uses io:
     if fd < 0:
         return 0
     let regular = files.kind(fd) == 8
-    linux.close(fd as i64)
+    files.close(fd)
     if regular:
         return 8
     return result
@@ -191,6 +190,8 @@ uses io:
         base = "/"
     let initial = files.directory(-100, wire.text_view(base), false)
     if initial < 0 || exclusive && (id == 0 || str.is(id, ".") || str.is(id, "/")):
+        if initial >= 0:
+            files.close(initial)
         return host.fail("invalid project directory")
     var fd = initial
     var i: Int = 0
@@ -206,8 +207,9 @@ uses io:
             else:
                 next = files.directory(fd, part, true)
             if next < 0:
+                files.close(fd)
                 return host.fail("cannot open directory")
-            linux.close(fd as i64)
+            files.close(fd)
             fd = next
         i += 1
     return fd
@@ -285,5 +287,5 @@ uses io:
             return host.fail("file changed during update")
         if bin.compare(previous, data) != 0:
             files.replace(dir, name, data, mode)
-    linux.close(dir as i64)
+    files.close(dir)
     return 0

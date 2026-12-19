@@ -1,0 +1,296 @@
+// Cache checked bodies, not compiler heaps. Rebuild the symbol tables from the
+// actual resolved sources. Only replay IR with no escaping loans, generated types,
+// capability actions or global flow facts. Re-run all whole-program passes.
+module frontend.flow
+
+const LIMIT: Int = 16777216
+const HEADER: Int = 48
+const MAX_OPS: Int = 2048
+var directory: Int = -1
+var generation: Int
+var stats: Int
+var context: Int
+var old_units: wire.Buffer
+var fresh: wire.Buffer
+var used: Int
+var declarations_end: Int
+var signatures: [512]Int
+var start_fn: [512]Int
+var last_fn: [512]Int
+var following: [65536]Int
+var keys: [65536]Int
+var locations: [65536]Int
+var machines: [65536]Int
+var published: [65536]Bool
+var checked: [512]Int
+var reused: [512]Int
+var restored: [512]Int
+var emitted: [512]Int
+
+func snapshot(start: Int) -> Int
+uses io:
+    let key = str.intern(sha.bytes(bin.tail(start)))
+    bin.rewind(start)
+    return key
+
+func key_field(data: wire.View) -> Int:
+    bin.word(data.len)
+    return bin.append(data)
+
+func scalar(id: Int) -> Bool:
+    if id <= 0 || id > declarations_end || sym.kind(id) != 3 || catalog.function_end(id) == 0 ||
+       sym.arity(id) != 0 || sym.effect(id) != 0 || sym.budget_limit(id) != 0 ||
+       sym.borrowed_result(id) || attrs.inline_hint(id) || sym.typ(id) < 1 || sym.typ(id) > 3:
+        return false
+    for j in 0..<sym.size(id):
+        let ty = sym.argtype(id, j)
+        if (ty != 1 && ty != 2) || sym.mode(id, j) != 0:
+            return false
+    return true
+
+func index_functions() -> Int:
+    for id in 1..<(declarations_end + 1):
+        if !scalar(id):
+            continue
+        let m = sym.owner(id)
+        if m < 1 || m > catalog.module_count() || catalog.runtime_provider(m) ||
+           interfaces.imported(m):
+            continue
+        if start_fn[m] == 0:
+            start_fn[m] = id
+        else:
+            following[last_fn[m]] = id
+        last_fn[m] = id
+    return 0
+
+// Length framing separates declarations and parts, including negative lookups
+// which now resolve to a different file. Keep generic, inline, effectful and
+// ownership-bearing implementations in the dependency identity.
+func interface_key(m: Int) -> Int
+uses io:
+    if signatures[m] != 0:
+        return signatures[m]
+    var edge = sym.first_import(m)
+    while edge != 0:
+        interface_key(sym.import_target(edge))
+        edge = sym.next_import(edge)
+    let begin = bin.pos()
+    bin.append(str.text(context))
+    key_field(catalog.module_request(m))
+    edge = sym.first_import(m)
+    while edge != 0:
+        bin.append(str.text(signatures[sym.import_target(edge)]))
+        edge = sym.next_import(edge)
+    bin.word(catalog.files(m))
+    var id = start_fn[m]
+    for j in 0..<catalog.files(m):
+        let source = catalog.unit_source(m, j)
+        key_field(inputs.origin(source))
+        var at = catalog.unit_offset(m, j)
+        let end = at + source.len
+        while id != 0:
+            let first = lex.end(sym.body(id) - 1)
+            if first >= end:
+                break
+            let last = lex.end(catalog.function_end(id) - 1)
+            if first < at || last <= first || last > end:
+                bin.rewind(begin)
+                return host.fail("invalid incremental function boundary")
+            key_field(host.view(at, first - at))
+            bin.word(id)
+            at = last
+            id = following[id]
+        key_field(host.view(at, end - at))
+    signatures[m] = snapshot(begin)
+    return signatures[m]
+
+func identity(id: Int) -> Int
+uses io:
+    if keys[id] != 0:
+        return keys[id]
+    let begin = bin.pos()
+    bin.append(str.text(signatures[sym.owner(id)]))
+    bin.word(id)
+    let start = lex.end(sym.body(id) - 1)
+    let end = lex.end(catalog.function_end(id) - 1)
+    bin.word(lex.col(sym.body(id) - 1))
+    bin.word(catalog.function_end(id) - sym.body(id))
+    key_field(host.view(start, end - start))
+    keys[id] = snapshot(begin)
+    return keys[id]
+
+func read_word(offset: Int) -> Int:
+    return wire.u32be_at(old_units, offset) as Int
+
+func write_word(offset: Int, value: Int) -> Bool:
+    return wire.put_u32be(fresh, offset, value as u32)
+
+// Never trust lengths from disk. Verify the complete generation first; an
+// incomplete tail, duplicate, unknown record or bad digest invalidates it all.
+func load() -> Bool
+uses io:
+    let fd = files.open(directory, str.text(generation), 2048)
+    if fd < 0:
+        return false
+    defer:
+        linux.close(fd as i64)
+    if !files.owned_file(fd):
+        return false
+    let n = files.contents(fd, old_units)
+    if n < 64 || bin.compare(wire.view(old_units, 32, 32), str.text(context)) != 0:
+        return false
+    if bin.compare(wire.view(old_units, 0, 32), sha.bytes(wire.view(old_units, 32, n - 32))) != 0:
+        return false
+    var at = 64
+    while at < n:
+        if n - at < HEADER:
+            return false
+        let id = read_word(at)
+        let length = read_word(at + 4)
+        let kind = read_word(at + 8)
+        let frame = read_word(at + 12)
+        if id < 1 || id >= 65536 || length <= 0 || length > n - at - HEADER:
+            return false
+        if kind == 1 && locations[id] == 0 && length % 16 == 0 &&
+           length <= 16 * MAX_OPS && frame >= 0 && frame <= 1048576:
+            locations[id] = at
+        else if kind == 2 && machines[id] == 0 && length <= 65536:
+            machines[id] = at
+        else:
+            return false
+        at += HEADER + length
+    return true
+
+func unit_record(id: Int, bytes: Int, kind: Int, frame: Int, key: Int) -> Int
+uses io:
+    if bytes <= 0 || bytes > LIMIT - used - HEADER:
+        return 0
+    let at = used
+    used += HEADER + bytes
+    write_word(at, id)
+    write_word(at + 4, bytes)
+    write_word(at + 8, kind)
+    write_word(at + 12, frame)
+    wire.put_view(fresh, at + 16, str.text(key))
+    return at + HEADER
+
+func matches(at: Int, key: Int) -> Bool
+uses io:
+    return at != 0 && bin.compare(wire.view(old_units, at + 16, 32), str.text(key)) == 0
+
+func names() -> Int
+uses io:
+    let at = bin.pos()
+    key_field(files.current_dir())
+    bin.word(host.kind())
+    if analysis.workspace():
+        key_field(analysis.sheet_uri(analysis.sheet_entry()))
+    else:
+        key_field(host.input_path())
+    let name = str.intern(sha.hex(bin.tail(at)))
+    bin.rewind(at)
+    bin.append(str.text(name))
+    bin.raw(".units")
+    generation = str.capture(at)
+    bin.append(str.text(name))
+    bin.raw(".stats")
+    stats = str.capture(at)
+    return name
+
+func compiler_key() -> Int
+uses io:
+    let fd = files.source(wire.text_view("/proc/self/exe"))
+    if fd < 0:
+        return host.fail("cannot identify incremental compiler")
+    let exe = sha.measure(fd)
+    linux.close(fd as i64)
+    let at = bin.pos()
+    bin.raw("tetra-bodies-v2")
+    bin.append(exe.hash)
+    key_field(files.executable())
+    key_field(files.current_dir())
+    bin.word(host.target_id())
+    var pos = 0
+    while pos < host.end_args():
+        let next = host.next_arg(pos)
+        if host.argument(pos, "-o"):
+            pos = host.next_arg(next)
+            continue
+        key_field(host.argument_view(pos))
+        pos = next
+    var i = inputs.first()
+    while i < inputs.end():
+        let name = inputs.value(i)
+        if !files.ends(name, ".t4") && !files.ends(name, ".tetra") ||
+           files.equal(files.basename(name), "Capsule.t4"):
+            key_field(name)
+            key_field(inputs.value(i + 1))
+        i += 2
+    for m in 1..<(catalog.module_count() + 1):
+        if catalog.runtime_provider(m):
+            for j in 0..<catalog.files(m):
+                bin.append(sha.bytes(catalog.unit_source(m, j)))
+    return snapshot(at)
+
+pub func begin_incremental() -> Int
+uses io:
+    let path = host.incremental()
+    if path.len == 0 || host.target_id() != 1 || host.mesh() || host.kernel() ||
+       host.native_object() || host.object() || host.tsir() || host.materializing() ||
+       host.debug() || host.profiling() || reports.requested() || host.length() > 12000000 ||
+       analysis.active() && !analysis.diagnostics_only() || !inputs.cache_ready():
+        return 0
+    directory = files.directory(-100, path, true)
+    if directory < 0 || !files.owned_directory(directory, true):
+        return host.fail("expected an owner-only incremental cache directory")
+    str.start()
+    declarations_end = sym.count()
+    old_units = wire.allocate(LIMIT + 1)
+    fresh = wire.allocate(LIMIT)
+    if old_units.status != 0 || fresh.status != 0:
+        return host.fail("cannot allocate incremental storage")
+    names()
+    context = compiler_key()
+    index_functions()
+    for m in 1..<(catalog.module_count() + 1):
+        interface_key(m)
+    if !load():
+        for i in 0..<65536:
+            locations[i] = 0
+            machines[i] = 0
+    used = 64
+    wire.put_view(fresh, 32, str.text(context))
+    return 0
+
+func publish(leaf: Int, data: wire.View) -> Bool
+uses io:
+    return files.publish_generation(directory, str.terminated(leaf), data)
+
+pub func finish_incremental() -> Int
+uses io:
+    if directory < 0:
+        return 0
+    let checksum = sha.bytes(wire.view(fresh, 32, used - 32))
+    wire.put_view(fresh, 0, checksum)
+    if !publish(generation, wire.view(fresh, 0, used)):
+        return host.fail("cannot publish incremental units")
+    let at = bin.pos()
+    for m in 1..<(catalog.module_count() + 1):
+        bin.append(catalog.module_request(m))
+        bin.raw(" checked=")
+        bin.number(checked[m])
+        bin.raw(" ir_reused=")
+        bin.number(reused[m])
+        bin.raw(" codegen=")
+        bin.number(emitted[m])
+        bin.raw(" code_reused=")
+        bin.number(restored[m])
+        bin.byte0(10)
+    if !publish(stats, bin.tail(at)):
+        return host.fail("cannot publish incremental counters")
+    bin.rewind(at)
+    wire.close(fresh)
+    wire.close(old_units)
+    linux.close(directory as i64)
+    directory = -1
+    return 0

@@ -3,6 +3,7 @@
 // through sealed input, keep redirects off and bound the response in bytes.
 module driver.transport
 
+import driver.endpoint as endpoint
 import driver.spelling as str
 import lib.core.wire as wire
 import lib.sys.linux as linux
@@ -14,13 +15,21 @@ import runtime.process as process
 import runtime.stream as stream
 
 pub func capture(
-    input: wire.View, headers: wire.View, dst: inout wire.Buffer, timeout: Int
+    input: wire.View,
+    headers: wire.View,
+    dst: inout wire.Buffer,
+    timeout: Int
 ) -> Int
 uses io:
     return capture_in(input, headers, dst, timeout, -1, 0)
 
 pub func capture_in(
-    input: wire.View, headers: wire.View, dst: inout wire.Buffer, timeout: Int, dir: Int, limit: Int
+    input: wire.View,
+    headers: wire.View,
+    dst: inout wire.Buffer,
+    timeout: Int,
+    dir: Int,
+    limit: Int
 ) -> Int
 uses io:
     let source = process.memory()
@@ -55,7 +64,11 @@ uses io:
     return files.contents(tool.rewind(process.seal(sink)), dst)
 
 pub func request(
-    url: Int, method: borrow String, headers: wire.View, body: wire.View, dst: inout wire.Buffer
+    url: Int,
+    method: borrow String,
+    headers: wire.View,
+    body: wire.View,
+    dst: inout wire.Buffer
 ) -> Int
 uses io:
     tool.reset()
@@ -101,3 +114,12 @@ pub func get(url: Int, dst: inout wire.Buffer) -> Int
 uses io:
     let empty = wire.text_view("")
     return request(url, "GET", empty, empty, dst)
+
+// Registry origins have already passed the package policy. Never start
+// another transport after a failed or malformed loopback exchange.
+pub func registry(url: Int, dst: inout wire.Buffer) -> Int
+uses io:
+    let text = str.text(url)
+    if text.len >= 7 && files.equal(wire.View(data: text.data, len: 7), "http://"):
+        return endpoint.download(text, dst)
+    return get(url, dst)

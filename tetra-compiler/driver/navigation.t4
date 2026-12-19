@@ -6,8 +6,117 @@ import driver.rpc as rpc
 import driver.document as data
 import lib.core.json.codec as json
 import lib.core.wire as wire
+import driver.spelling as str
 import link.image as bin
+import link.json as writer
 import runtime.analysis as analysis
+import runtime.host as host
+
+var versioned: Bool
+var libraries: Int
+var primary: Int
+
+pub func emit_uri(value: wire.View) -> Int:
+    return writer.quoted(value)
+
+func main_file(name: wire.View) -> Bool:
+    let suffix = "/main.t4"
+    if name.len < suffix.len:
+        return false
+    for i in 0..<suffix.len:
+        if wire.view_byte(name, name.len - suffix.len + i) != suffix[i] as Int:
+            return false
+    return true
+
+pub func setup(req: borrow data.Document, temp: inout wire.Buffer) -> Int
+uses io:
+    let params = data.field(req, 0, "params")
+    let caps = data.field(req, params, "capabilities")
+    let edit = data.field(req, data.field(req, caps, "workspace"), "workspaceEdit")
+    let support = data.token(req, data.field(req, edit, "documentChanges"))
+    versioned = support.kind == json.TRUE
+    let options = data.field(req, params, "initializationOptions")
+    let uri = data.field(req, options, "entryUri")
+    let n = data.decode(req, uri, temp, 0)
+    if n > 0 && n <= 4095:
+        primary = str.intern(wire.view(temp, 0, n))
+    let names = data.field(req, options, "libraries")
+    let list = data.token(req, names)
+    if list.kind == json.ARRAY:
+        for i in (names + 1)..<list.next:
+            if data.matches(req, i, "ssl"):
+                libraries = libraries | 1
+            if data.matches(req, i, "crypto"):
+                libraries = libraries | 2
+    return primary
+
+pub func analyze(
+    pool: borrow wire.Buffer,
+    focus: Int,
+    cursor: Int,
+    operation: Int,
+    independent: Bool = false
+) -> Int
+uses io:
+    if analysis.sheet_reset() < 0:
+        return -1
+    var root = focus
+    if !independent && primary != 0 && operation != analysis.FORMAT:
+        let id = docs.lookup(pool, str.text(primary))
+        if id > 0:
+            root = id
+    var current = 0
+    var entry = 0
+    for i in 1..<64:
+        let name = docs.uri(pool, i)
+        if name.len == 0:
+            continue
+        if !independent && primary == 0 && operation != analysis.FORMAT && main_file(name):
+            root = i
+        let row = analysis.sheet_add(name, docs.document(pool, i), docs.version(i))
+        if row == 0:
+            return -1
+        if i == focus:
+            current = row
+        if i == root:
+            entry = row
+    analysis.sheet_choose(entry, current)
+    let status = analysis.start(cursor, docs.document(pool, focus).len, operation)
+    if status == 0:
+        host.overlay(libraries)
+    if status == 1 && operation != analysis.FORMAT &&
+       current != entry && analysis.sheet_base(current) < 0:
+        return analyze(pool, focus, cursor, operation, true)
+    return status
+
+// Offer a sibling module only if the compiler accepts the entire proposed workspace.
+pub func import_fix(doc: wire.View) -> Int
+uses io:
+    let key = "module "
+    for i in 0..<key.len:
+        if wire.view_byte(doc, i) != key[i] as Int:
+            return -1
+    var at = key.len
+    while at < doc.len && wire.view_byte(doc, at) != 10:
+        at += 1
+    if at >= doc.len - 1 || analysis.last() - analysis.first() > 120:
+        return -1
+    let start = bin.pos()
+    bin.raw("import ")
+    docs.name(doc, analysis.first(), analysis.last())
+    bin.byte0(10)
+    analysis.sheet_prepare(bin.tail(start))
+    bin.rewind(start)
+    let offset = analysis.sheet_base(analysis.sheet_chosen()) + at + 1
+    if !analysis.sheet_change(offset, offset):
+        return -1
+    let status = analysis.start(-1, doc.len, analysis.FIX)
+    if status == 0:
+        host.overlay(libraries)
+        return 0
+    if status < 0:
+        return -1
+    return at + 1
 
 func symbol_kind(kind: Int, completion: Bool) -> Int:
     if completion:
@@ -52,7 +161,7 @@ func declarations(doc: wire.View, completion: Bool) -> Int:
         i += 1
     return bin.byte0(93)
 
-func identifier(req: borrow data.Document, index: Int, doc: wire.View) -> Bool:
+pub func identifier(req: borrow data.Document, index: Int) -> Bool:
     let value = data.token(req, index)
     let n = value.end - value.start - 2
     if value.kind != json.STRING || n < 1 || n > 128:
@@ -64,63 +173,135 @@ func identifier(req: borrow data.Document, index: Int, doc: wire.View) -> Bool:
             if i == 0 || c < 48 || c > 57:
                 return false
         i += 1
-    i = 0
-    while i < analysis.count():
-        let start = analysis.item(i, 0)
-        if analysis.item(i, 3) != 0 && analysis.item(i, 1) - start == n:
-            var j: Int = 0
-            while j < n:
-                let next = wire.byte_at(req.body, value.start + 1 + j)
-                if next != wire.view_byte(doc, start + j):
-                    break
-                j += 1
-            if j == n:
-                return false
-        i += 1
     return true
 
-func locations(
-    req: borrow data.Document,
-    params: Int,
-    uri: Int,
-    doc: wire.View,
-    rename: Bool
-) -> Int:
-    let name = data.field(req, params, "newName")
-    if rename:
-        bin.raw("{\"changes\":{")
-        data.raw(req, uri)
-        bin.byte0(58)
-    let ctx = data.field(req, params, "context")
-    let include = data.token(req, data.field(req, ctx, "includeDeclaration"))
-    bin.byte0(91)
-    var i: Int = 0
-    var comma = false
-    while i < analysis.count():
+func same(doc: wire.View, start: Int, name: wire.View) -> Bool:
+    for i in 0..<name.len:
+        if wire.view_byte(doc, start + i) != wire.view_byte(name, i):
+            return false
+    return true
+
+func prepare(req: borrow data.Document, params: Int) -> Bool:
+    let key = data.field(req, params, "newName")
+    if data.matches(req, key, "_") || data.matches(req, key, "main"):
+        return false
+    let name = data.string(req, key)
+    analysis.sheet_prepare(name)
+    let first = analysis.definition()
+    let last = analysis.definition_end()
+    let target = analysis.sheet_owner(first)
+    if target == 0 || last <= first:
+        return false
+    let original = analysis.sheet_text(target)
+    let at = first - analysis.sheet_base(target)
+    if last - first == 4 && same(original, at, wire.text_view("main")):
+        return false
+    var bound = false
+    for i in 0..<analysis.count():
         let start = analysis.item(i, 0)
         let end = analysis.item(i, 1)
-        let first = analysis.item(i, 2)
-        i += 1
-        if first != analysis.definition() || analysis.definition_end() <= first:
+        let id = analysis.sheet_owner(start)
+        if id == 0:
+            return false
+        let offset = start - analysis.sheet_base(id)
+        let doc = analysis.sheet_text(id)
+        if analysis.item(i, 3) != 0 && end - start == name.len && same(doc, offset, name):
+            return false
+        if analysis.item(i, 2) != first:
             continue
-        if !rename && start == first && include.kind != json.TRUE:
+        if !analysis.sheet_local(id) || end - start != last - first ||
+           !analysis.sheet_change(start, end):
+            return false
+        for j in 0..<(end - start):
+            if wire.view_byte(doc, offset + j) != wire.view_byte(original, at + j):
+                return false
+        if start == first && analysis.item(i, 3) != 0:
+            bound = true
+    return bound
+
+func begin_file(id: Int) -> Int:
+    if !versioned:
+        writer.quoted(analysis.sheet_uri(id))
+        return bin.raw(":[")
+    bin.raw("{\"textDocument\":{\"uri\":")
+    writer.quoted(analysis.sheet_uri(id))
+    bin.raw(",\"version\":")
+    if analysis.sheet_version(id) < 0:
+        bin.raw("null")
+    else:
+        bin.number(analysis.sheet_version(id))
+    return bin.raw("},\"edits\":[")
+
+func locations(req: borrow data.Document, params: Int, rename: Bool) -> Int:
+    let name = data.field(req, params, "newName")
+    if rename && versioned:
+        bin.raw("{\"documentChanges\":[")
+    else if rename:
+        bin.raw("{\"changes\":{")
+    else:
+        bin.byte0(91)
+    let ctx = data.field(req, params, "context")
+    let include = data.token(req, data.field(req, ctx, "includeDeclaration"))
+    var comma = false
+    for id in 1..<(analysis.sheet_rows() + 1):
+        let base = analysis.sheet_base(id)
+        if base < 0:
             continue
-        if comma:
-            bin.byte0(44)
-        comma = true
-        bin.raw("{\"range\":")
-        docs.span(doc, start, end)
-        if rename:
-            bin.raw(",\"newText\":")
-            data.raw(req, name)
-        else:
-            bin.raw(",\"uri\":")
-            data.raw(req, uri)
-        bin.byte0(125)
+        let doc = analysis.sheet_text(id)
+        var opened = false
+        docs.reset()
+        for i in 0..<analysis.count():
+            let start = analysis.item(i, 0)
+            let end = analysis.item(i, 1)
+            let first = analysis.item(i, 2)
+            if start < base || end > base + doc.len || first != analysis.definition() ||
+               analysis.definition_end() <= first:
+                continue
+            if !rename && start == first && include.kind != json.TRUE:
+                continue
+            if comma:
+                bin.byte0(44)
+            comma = true
+            if rename && !opened:
+                begin_file(id)
+                opened = true
+            bin.raw("{\"range\":")
+            docs.span(doc, start - base, end - base)
+            if rename:
+                bin.raw(",\"newText\":")
+                data.raw(req, name)
+            else:
+                bin.raw(",\"uri\":")
+                writer.quoted(analysis.sheet_uri(id))
+            bin.byte0(125)
+        if opened:
+            bin.byte0(93)
+            if versioned:
+                bin.byte0(125)
+    if rename && !versioned:
+        return bin.raw("}}")
     bin.byte0(93)
     if rename:
-        bin.raw("}}")
+        bin.byte0(125)
     return 0
+
+pub func definition(hover: Bool) -> Int:
+    let start = analysis.definition()
+    let end = analysis.definition_end()
+    let id = analysis.sheet_owner(start)
+    if id == 0 || end <= start:
+        return bin.raw("null")
+    let doc = analysis.sheet_text(id)
+    let base = analysis.sheet_base(id)
+    if hover:
+        bin.raw("{\"contents\":{\"kind\":\"markdown\",\"value\":\"    ")
+        docs.declaration(doc, start - base)
+        return bin.raw("\"}}")
+    bin.raw("[{\"uri\":")
+    writer.quoted(analysis.sheet_uri(id))
+    bin.raw(",\"range\":")
+    docs.span(doc, start - base, end - base)
+    return bin.raw("}]")
 
 pub func mode(req: borrow data.Document, method: Int) -> Int:
     if data.matches(req, method, "textDocument/formatting"):
@@ -140,7 +321,6 @@ pub func respond(
     params: Int,
     method: Int,
     id: Int,
-    key: Int,
     doc: wire.View,
     operation: Int
 ) -> Int
@@ -149,12 +329,25 @@ uses io:
     if operation != analysis.FORMAT && analysis.count() > 8192:
         return rpc.error(req, id, -32603, "Document index too large")
     if operation == analysis.REFERENCES:
-        let uri = data.token(req, key)
-        let cost = uri.end - uri.start + 256
-        if analysis.count() > 15000000 / cost:
-            return rpc.error(req, id, -32603, "Too many locations")
-    if rename && !identifier(req, data.field(req, params, "newName"), doc):
-        return rpc.error(req, id, -32602, "Expected a fresh identifier")
+        var budget = 15000000
+        for i in 0..<analysis.count():
+            let row = analysis.sheet_owner(analysis.item(i, 0))
+            if row == 0:
+                return rpc.error(req, id, -32603, "Invalid reference")
+            budget -= 320 + analysis.sheet_uri(row).len * 6
+            if budget < 0:
+                return rpc.error(req, id, -32603, "Too many locations")
+    if rename && analysis.length() == 0 && analysis.definition_end() > 0:
+        if !prepare(req, params):
+            return rpc.error(req, id, -32602, "Expected a fresh identifier")
+        let status = analysis.start(-1, doc.len, analysis.VALIDATE)
+        if status == 0:
+            host.overlay(libraries)
+            return 1
+        if rpc.canceled(req, id, true):
+            return rpc.error(req, id, -32800, "Request canceled")
+        if status != 1:
+            return rpc.error(req, id, -32602, "Rename would invalidate the workspace")
     rpc.result(req, id)
     if operation == analysis.SYMBOLS:
         declarations(doc, data.matches(req, method, "textDocument/completion"))
@@ -166,5 +359,5 @@ uses io:
     else if rename && (analysis.length() != 0 || analysis.definition_end() == 0):
         bin.raw("null")
     else:
-        locations(req, params, key, doc, rename)
+        locations(req, params, rename)
     return rpc.send()

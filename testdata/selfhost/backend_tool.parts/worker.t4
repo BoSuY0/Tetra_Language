@@ -1,0 +1,123 @@
+module backend_tool
+
+pub func fixture(name: borrow String) -> Int
+uses io:
+    return paths.child(paths.child(repo(), "testdata/selfhost"), name)
+
+pub func build(out_name: borrow String, optimize: Bool, linked: Bool) -> proc.Command
+uses io:
+    var cmd = command(cc())
+    arg(cmd, "build")
+    arg(cmd, "--target")
+    arg(cmd, "linux-x64")
+    if optimize:
+        arg(cmd, "-O3")
+    if linked:
+        arg(cmd, "-l")
+        arg(cmd, "ssl")
+        arg(cmd, "-l")
+        arg(cmd, "crypto")
+    arg(cmd, "-o")
+    path(cmd, path_in(out_name))
+    return cmd
+
+pub func compile(cmd: inout proc.Command, src: Int, diagnostic: borrow String) -> Int
+uses io, link:
+    path(cmd, src)
+    if diagnostic.len == 0:
+        return run(cmd, 0)
+    let result = run(cmd, 1)
+    if occurrences(err(), diagnostic) + occurrences(result, diagnostic) == 0:
+        stream.write(2, str.text(err()))
+        return require(false, diagnostic)
+    return 0
+
+pub func launch(exe: borrow String) -> proc.Child
+uses io, link:
+    var cmd = command(path_in(exe))
+    defer:
+        proc.close_command(cmd)
+    return proc.spawn_group(cmd, proc.PIPE_STDIN | proc.PIPE_STDOUT)
+
+pub func exact(fd: Int, dst: inout wire.Buffer, at: Int, n: Int, ms: Int) -> Bool
+uses io:
+    if fd < 0 || !wire.fits(dst, at, n):
+        return false
+    let until = poll.now_ms(stderr) + ms as i64
+    var i = 0
+    while i < n:
+        if poll.until(stderr, fd, poll.READ, until) != 0:
+            return false
+        let p = wire.write_ptr(dst, at + i, n - i)
+        let got = linux.read(fd as i64, p, (n - i) as usize) as Int
+        if got <= 0:
+            return false
+        i += got
+    return true
+
+pub func expects(child: borrow proc.Child, text: borrow String, ms: Int) -> Bool
+uses io:
+    return exact(proc.stdout(child), stdout, 0, text.len, ms) && wire.equals_text(stdout, 0, text)
+
+pub func byte(child: borrow proc.Child, value: Int) -> Bool
+uses io:
+    wire.put_byte(stdout, 0, value as u8)
+    return stream.send(proc.stdin(child), wire.view(stdout, 0, 1))
+
+pub func stopped(child: inout proc.Child, expected: Int, timeout: Int) -> Bool
+uses io:
+    if child.status != 0:
+        return false
+    let fd = proc.identity_descriptor(child)
+    let due = poll.now_ms(stderr) + timeout as i64
+    let timely = poll.until(stderr, fd, poll.READ, due) == 0
+    if !timely:
+        proc.kill(child, 9)
+    let status = proc.wait(child)
+    proc.close_stdin(child)
+    proc.close_stdout(child)
+    proc.close_stderr(child)
+    if !timely || status.status != 0 || status.signal != 0 || status.code != expected:
+        log("unexpected child signal", status.signal)
+        log("unexpected child exit", status.code)
+        return false
+    return true
+
+pub func proc_file(child: borrow proc.Child, tail: borrow String) -> Int
+uses io:
+    let base = str.join(str.literal("/proc/"), "", numeric(proc.pid(child)))
+    return paths.child(base, tail)
+
+pub func measure(child: borrow proc.Child, field: borrow String) -> Int
+uses io:
+    return counter(child, "status", field)
+
+pub func descriptors(child: borrow proc.Child) -> Int
+uses io:
+    let dir = files.directory(-100, str.text(proc_file(child, "fd")), false)
+    if dir < 0:
+        return -1
+    defer:
+        files.close(dir)
+    entries.start(0)
+    var count = 0
+    while entries.advance(dir, 0):
+        count += 1
+    return count
+
+pub func counter(child: borrow proc.Child, name: borrow String, field: borrow String) -> Int
+uses io:
+    let n = files.read(-100, str.text(proc_file(child, name)), stdout)
+    for i in 0..<(n - field.len):
+        if (i == 0 || wire.byte_at(stdout, i - 1) == 10) && wire.equals_text(stdout, i, field):
+            var j = i + field.len
+            while j < n && (wire.byte_at(stdout, j) == 32 || wire.byte_at(stdout, j) == 9):
+                j += 1
+            let start = j
+            var total = 0
+            while j < n && wire.byte_at(stdout, j) >= 48 && wire.byte_at(stdout, j) <= 57:
+                total = total * 10 + wire.byte_at(stdout, j) - 48
+                j += 1
+            if j > start:
+                return total
+    return -1

@@ -1,0 +1,334 @@
+// One bounded outbox consumer on the origin reactor. No lease crosses a remote call.
+// A committed claim that loses its reply expires in storage. A new attempt must
+// reconcile the stable operation at the peer before issuing a second write.
+module lib.core.service.delivery
+
+import lib.core.http.client as client
+import lib.core.http.encode as enc
+import lib.core.http.session as http
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.postgres.pool as pool
+import lib.core.service.fault as fault
+import lib.core.service.record as rec
+import lib.core.service.telemetry as tel
+import lib.core.service.trace as trace
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+pub typealias Commands = fn(Bool) -> String
+
+pub struct Worker:
+    commands: Commands
+    pub slot: Int
+    phase: Int
+    watch: u64
+    closing: Bool
+    ack: Bool
+    received: Bool
+    ticket: pool.Ticket
+    lease: pool.Lease
+    bind: pg.Parameters
+    record: rec.Store
+    id: rec.Text
+    attempt: Int
+    parent: trace.Context
+    job: trace.Context
+    outbound: trace.Context
+    started: i64
+    sent: i64
+    until: i64
+    context: tls.Context
+    http: client.Pool
+    call: client.Call
+    header: wire.Buffer
+    body: wire.Buffer
+    length: Int
+    code: Int
+    lookup: Bool
+    outcome: Int
+    pub status: Int
+
+const IDLE: Int = 0
+const WAITING: Int = 1
+const QUERY: Int = 2
+const PEER: Int = 3
+const APPLIED: Int = 0
+const RETRY: Int = 1
+const FAILED: Int = 2
+const UNKNOWN: Int = 3
+// A two-second database claim must outlive this entire attempt. Reserve the
+// last 400 ms for cleanup and acknowledgment, but let SQL use unspent time.
+const ATTEMPT_MS: i64 = 1800i64
+const RESERVE_MS: i64 = 400i64
+const PHASE_MS: i64 = 1000i64
+
+func arm(w: inout Worker, q: inout r.Queue, fd: Int, interest: Int, due: i64) -> Int
+uses io:
+    let event = r.watch(q, w.slot, fd, interest, due)
+    w.watch = event.token
+    w.status = event.status
+    return event.status
+
+pub func open(q: inout r.Queue, slot: Int, commands: Commands) -> Worker
+uses io, link:
+    var header = wire.allocate(128)
+    let port = tel.setting("TETRA_PEER_PORT\x00", 0, 65535, header)
+    let origin = client.Origin(
+        endpoint: net.loopback4(port),
+        authority: "localhost",
+        tls_name: "localhost\x00",
+    )
+    var context = tls.closed_context()
+    if port > 0:
+        context = tls.client_context("peer-ca.pem\x00")
+    let limits = http.Limits(head_bytes: 2048, body_bytes: 1024, timeout_ms: 800)
+    var w = Worker(
+        commands: commands,
+        slot: slot,
+        phase: IDLE,
+        watch: 0u64,
+        closing: port == 0,
+        ack: false,
+        received: false,
+        ticket: pool.no_ticket(),
+        lease: pool.no_lease(),
+        bind: pg.parameters(128),
+        record: rec.open(2048),
+        id: rec.Text(at: 0, length: 0, is_null: true),
+        attempt: 0,
+        parent: trace.empty(),
+        job: trace.empty(),
+        outbound: trace.empty(),
+        started: 0i64,
+        sent: 0i64,
+        until: 0i64,
+        context: context,
+        http: client.open(origin, context, limits, 1, 1000),
+        call: client.no_call(),
+        header: header,
+        body: wire.allocate(2048),
+        length: 0,
+        code: 0,
+        lookup: false,
+        outcome: UNKNOWN,
+        status: 0,
+    )
+    if port < 0 || w.header.status != 0 || w.body.status != 0 || !rec.ready(w.record) ||
+       w.bind.status != 0 || port > 0 && w.http.status != 0:
+        w.status = -1
+    else if port > 0:
+        arm(w, q, -1, 0, 0i64)
+    return w
+
+pub func busy(w: borrow Worker) -> Bool:
+    return w.phase != IDLE
+
+pub func drain(w: inout Worker, q: inout r.Queue) -> void
+uses io:
+    w.closing = true
+    if w.phase == IDLE && w.watch != 0u64:
+        r.cancel(q, w.watch)
+        w.watch = 0u64
+
+pub func close(w: inout Worker, db: inout pool.Service, q: inout r.Queue, m: inout tel.Metrics)
+-> void
+uses io, link:
+    if w.watch != 0u64:
+        r.cancel(q, w.watch)
+    if w.phase == WAITING:
+        pool.cancel_wait(db, q, w.ticket)
+    if w.phase == QUERY:
+        pool.cancel(db, q, w.lease)
+        m.returned += 1i64
+        m.discarded += 1i64
+    if w.started != 0i64:
+        tel.span(m, w.job, tel.JOB, w.attempt, 499, r.now(q) - w.started)
+        m.deferred += 1i64
+    client.close(w.http)
+    tls.close_context(w.context)
+    pg.close_parameters(w.bind)
+    rec.close(w.record)
+    wire.close(w.body)
+    wire.close(w.header)
+
+func next(w: inout Worker, q: inout r.Queue, m: inout tel.Metrics, delay: Int) -> Int
+uses io:
+    let now = r.now(q)
+    if w.started != 0i64:
+        var code = 503
+        if w.ack && w.received:
+            if w.outcome == APPLIED:
+                code = 200
+            m.acknowledged += 1i64
+        else:
+            m.deferred += 1i64
+        tel.span(m, w.job, tel.JOB, w.attempt, code, now - w.started)
+        w.started = 0i64
+    w.phase = IDLE
+    w.ack = false
+    w.received = false
+    pg.clear_parameters(w.bind)
+    if w.closing:
+        return 0
+    return arm(w, q, -1, 0, now + delay as i64)
+
+func acquire(w: inout Worker, db: inout pool.Service, q: inout r.Queue, m: inout tel.Metrics)
+-> Int
+uses io:
+    let now = r.now(q)
+    var until = w.until
+    if !w.ack:
+        w.until = now + ATTEMPT_MS
+        until = now + PHASE_MS
+    w.ticket = pool.acquire(db, q, w.slot, until)
+    if w.ticket.status != 0:
+        return next(w, q, m, 200)
+    w.phase = WAITING
+    return 0
+
+func read_claim(w: inout Worker, db: borrow pool.Service) -> Bool throws fault.Fault:
+    let lease = w.lease
+    let count = try rec.row(w.record, db, lease, 4)
+    let id = try rec.column(w.record, db, lease, "id", 1)
+    w.id = try rec.text(w.record, id, 1, 36, 36, false)
+    let n = try rec.column(w.record, db, lease, "attempt", 2)
+    let attempt = try rec.integer(w.record, n, 2, 1, 2147483647, false)
+    w.attempt = attempt.value
+    let parent = try rec.column(w.record, db, lease, "parent", 3)
+    let header = wire.view(w.record.values, parent.at, parent.length)
+    w.parent = trace.parse(header)
+    let data = try rec.column(w.record, db, lease, "body", 4)
+    let body = try rec.text(w.record, data, 4, 1, 1800, false)
+    w.length = body.length
+    return trace.valid(w.parent) && wire.copy(w.body, 0, w.record.values, body.at, body.length)
+
+func bind(w: inout Worker, n: Int) -> Bool:
+    let length = enc.unsigned(w.header, 0, n, 10)
+    return length > 0 && pg.add_text_bytes(w.bind, w.header, 0, length) == 0
+
+func acknowledge(
+    w: inout Worker,
+    db: inout pool.Service,
+    q: inout r.Queue,
+    m: inout tel.Metrics,
+    outcome: Int
+) -> Int
+uses io:
+    w.outcome = outcome
+    w.ack = true
+    w.received = false
+    let attempt = w.attempt
+    if pg.add_text_bytes(w.bind, w.record.values, w.id.at, w.id.length) != 0 ||
+       !bind(w, attempt) || !bind(w, outcome):
+        return next(w, q, m, 200)
+    return acquire(w, db, q, m)
+
+func exchange(w: inout Worker, q: inout r.Queue, lookup: Bool) -> Int
+uses io, link:
+    let now = r.now(q)
+    w.lookup = lookup
+    w.code = 0
+    w.sent = now
+    w.outbound = trace.child(w.job, w.header)
+    w.phase = PEER
+    var deadline = w.until - RESERVE_MS
+    if w.started + PHASE_MS < deadline:
+        deadline = w.started + PHASE_MS
+    w.call = client.checkout(w.http, now, deadline)
+    return arm(w, q, -1, 0, 0i64)
+
+pub func database(
+    w: inout Worker,
+    db: inout pool.Service,
+    q: inout r.Queue,
+    m: inout tel.Metrics,
+    result: pool.Result
+) -> Int
+uses io, link:
+    if result.kind == pool.GRANTED:
+        if result.status != 0:
+            return next(w, q, m, 200)
+        m.grants += 1i64
+        w.phase = QUERY
+        w.lease = result.lease
+        let command = w.commands
+        let sql = command(w.ack)
+        if pool.submit(db, q, w.lease, sql, w.bind, 1) == 0:
+            return 0
+    if result.kind == pool.ROW:
+        if w.ack:
+            let cell = pool.column(db, w.lease, 0, w.header, 0)
+            w.received = cell.status == 0 && cell.length == 1 && wire.byte_at(w.header, 0) == 116
+        else:
+            w.received = catch read_claim(w, db):
+                case fault.Fault.failed(issue):
+                    false
+        if pool.resume(db, q, w.lease) == 0:
+            return 0
+    m.returned += 1i64
+    if result.kind == pool.LOST || pool.finish(db, q, w.lease) != 0:
+        m.discarded += 1i64
+    if result.kind != pool.COMPLETE || result.status != 0:
+        w.received = false
+        return next(w, q, m, 200)
+    if !w.received:
+        return next(w, q, m, 100)
+    if w.ack:
+        return next(w, q, m, 1)
+    w.started = r.now(q)
+    w.job = trace.child(w.parent, w.header)
+    m.claimed += 1i64
+    let reconcile = w.attempt > 1
+    return exchange(w, q, reconcile)
+
+pub func advance(
+    w: inout Worker,
+    db: inout pool.Service,
+    q: inout r.Queue,
+    m: inout tel.Metrics,
+    cap: cap.io
+) -> Int
+uses io, link:
+    w.watch = 0u64
+    if w.phase == IDLE:
+        if tel.pressure(m):
+            return next(w, q, m, 500)
+        client.prune(w.http, r.now(q))
+        return acquire(w, db, q, m)
+    if w.phase != PEER:
+        return r.STALE
+    let now = r.now(q)
+    let step = client.step(w.http, w.call, now, w.record.input)
+    if step.state == client.WAIT:
+        return arm(w, q, step.fd, step.interest, w.call.until)
+    if step.state == client.HEAD:
+        w.code = step.code
+    if step.state == client.AGAIN || step.state == client.DATA || step.state == client.HEAD:
+        return arm(w, q, -1, 0, 0i64)
+    if step.state == client.READY && client.low_latency(w.http, w.call, cap) == 0 &&
+       trace.inject(w.outbound, w.header) == 55:
+        var path = "/apply"
+        if w.lookup:
+            path = "/lookup"
+        let n = w.length
+        let status = client.submit_traced(w.http, w.call, path, true, w.body, n, "", w.header)
+        if status == 0:
+            return arm(w, q, -1, 0, 0i64)
+    client.release(w.http, w.call, now)
+    var code = 503
+    if step.state == client.DONE:
+        code = w.code
+    tel.span(m, w.outbound, tel.OUTBOUND, w.attempt, code, now - w.sent)
+    if code == 200:
+        return acknowledge(w, db, q, m, APPLIED)
+    if code == 404 && w.lookup:
+        if w.attempt > 4:
+            return acknowledge(w, db, q, m, FAILED)
+        return exchange(w, q, false)
+    if !w.lookup && code == 400:
+        return acknowledge(w, db, q, m, FAILED)
+    if !w.lookup && code == 503 && step.state == client.DONE:
+        return acknowledge(w, db, q, m, RETRY)
+    return acknowledge(w, db, q, m, UNKNOWN)

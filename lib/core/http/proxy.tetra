@@ -1,0 +1,305 @@
+// One loopback client owns one private upstream, including pipelined bytes.
+// Never share an upstream between clients or retry after a partial transfer.
+module lib.core.http.proxy
+
+import lib.core.http.message as msg
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Limits:
+    pub clients: Int
+    pub head_bytes: Int
+    pub body_bytes: Int
+    pub idle_ms: Int
+    pub total_ms: Int
+
+struct Channel:
+    socket: net.TcpStream
+    watch: u64
+    bytes: wire.Buffer
+    start: Int
+    end: Int
+
+struct Pair:
+    active: Bool
+    client: Channel
+    server: Channel
+    until: i64
+    idle: i64
+    closing: Bool
+
+func slot(table: inout wire.Buffer, index: Int) -> *mut Pair:
+    let size = sizeof(Pair) as Int
+    unsafe:
+        return wire.write_ptr(table, index * size, size) as *mut Pair
+
+func channel(socket: net.TcpStream, capacity: Int) -> Channel
+uses io:
+    return Channel(socket: socket, watch: 0u64, bytes: wire.allocate(capacity), start: 0, end: 0)
+
+func disarm(q: inout r.Queue, side: inout Channel, delivered: u64) -> void
+uses io:
+    if side.watch != 0u64 && side.watch != delivered:
+        r.cancel(q, side.watch)
+    side.watch = 0u64
+
+func release(q: inout r.Queue, side: inout Channel) -> void
+uses io:
+    disarm(q, side, 0u64)
+    net.close(side.socket)
+    wire.close(side.bytes)
+
+func retire(q: inout r.Queue, pair: inout Pair) -> void
+uses io:
+    if pair.active:
+        release(q, pair.client)
+        release(q, pair.server)
+        pair.active = false
+
+func arm(
+    q: inout r.Queue,
+    side: inout Channel,
+    index: Int,
+    events: Int,
+    until: i64
+) -> Bool
+uses io:
+    if events == 0:
+        return true
+    let item = r.watch(q, index, net.descriptor(side.socket), events, until)
+    side.watch = item.token
+    return item.status == 0
+
+func receive(side: inout Channel) -> Int
+uses io:
+    let room = wire.capacity(side.bytes) - side.end
+    if room == 0:
+        return 0
+    let n = net.read(side.socket, side.bytes, side.end, room)
+    if n > 0:
+        side.end += n
+        return n
+    if n == -linux.EAGAIN:
+        return 0
+    return -1
+
+func send(side: inout Channel, target: borrow net.TcpStream) -> Int
+uses io:
+    if side.end == 0:
+        return 0
+    let n = net.write(target, side.bytes, side.start, side.end - side.start)
+    if n == -linux.EAGAIN:
+        return 0
+    if n <= 0:
+        return -1
+    side.start += n
+    if side.start == side.end:
+        side.start = 0
+        side.end = 0
+    return n
+
+func reject(pair: inout Pair, text: borrow String) -> Bool:
+    pair.closing = true
+    pair.server.end = text.len
+    return wire.put_text(pair.server.bytes, 0, text)
+
+// Do not allocate a backend connection for an incomplete first head. The
+// upstream HTTP session validates each message, including subsequent heads.
+func start(pair: inout Pair, path: borrow String, limits: Limits) -> Bool
+uses io:
+    let n = pair.client.end
+    let end = msg.head_end(pair.client.bytes, 0, n)
+    if end < 0:
+        return reject(pair, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+    if end > limits.head_bytes || end == 0 && n >= limits.head_bytes:
+        return reject(pair, "HTTP/1.1 431 Too Big\r\nContent-Length: 0\r\n\r\n")
+    if end == 0:
+        return true
+    let head = msg.parse_request(pair.client.bytes, end)
+    if head.status != 0:
+        return reject(pair, "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+    if head.length > limits.body_bytes:
+        return reject(pair, "HTTP/1.1 413 Too Big\r\nContent-Length: 0\r\n\r\n")
+    pair.server.socket = net.begin_unix(path)
+    if pair.server.socket.status != 0:
+        let error = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n"
+        return reject(pair, error)
+    return true
+
+func advance(
+    pair: inout Pair,
+    path: borrow String,
+    limits: Limits,
+    time: i64
+) -> Bool
+uses io:
+    if time >= pair.until || time >= pair.idle:
+        return false
+    var moved = 0
+    if !pair.closing:
+        let incoming = receive(pair.client)
+        // A downstream disconnect cancels the corresponding upstream.
+        if incoming < 0:
+            return false
+        moved += incoming
+        if pair.server.socket.status != 0 && !start(pair, path, limits):
+            return false
+        if pair.server.socket.status == 0:
+            let written = send(pair.client, pair.server.socket)
+            if written < 0:
+                return false
+            moved += written
+            let reply = receive(pair.server)
+            if reply < 0:
+                pair.closing = true
+            else:
+                moved += reply
+    let sent = send(pair.server, pair.client.socket)
+    if sent < 0 || pair.closing && pair.server.end == 0:
+        return false
+    if sent > 0 || moved > 0:
+        pair.idle = time + limits.idle_ms as i64
+    return true
+
+func schedule(q: inout r.Queue, pair: inout Pair, index: Int) -> Bool
+uses io:
+    var client = 0
+    var server = 0
+    if pair.server.end != 0:
+        client = r.WRITE
+    if !pair.closing:
+        if pair.client.end < wire.capacity(pair.client.bytes):
+            client = client | r.READ
+        else:
+            client = client | r.HANGUP
+        if pair.server.socket.status == 0:
+            if pair.client.end != 0:
+                server = r.WRITE
+            if pair.server.end < wire.capacity(pair.server.bytes):
+                server = server | r.READ
+    var deadline = pair.idle
+    if pair.until < deadline:
+        deadline = pair.until
+    return arm(q, pair.client, index * 2 + 1, client, deadline) &&
+        arm(q, pair.server, index * 2 + 2, server, deadline)
+
+func cleanup(table: inout wire.Buffer, q: inout r.Queue, size: Int) -> void
+uses io:
+    var i = 0
+    while i < size:
+        unsafe:
+            let address = slot(table, i)
+            var pair = address.read()
+            retire(q, pair)
+        i += 1
+    wire.close(table)
+    r.close(q)
+
+// Pause accepts at capacity. Each turn handles at most one accept or one
+// bounded transfer in each direction. Only the queue owner can suspend.
+pub func serve(listener: borrow net.TcpListener, path: borrow String, limits: Limits, cap: cap.io)
+-> Int
+uses io, runtime:
+    return serve_until(listener, path, limits, cap, -1)
+
+pub func serve_until(
+    listener: borrow net.TcpListener,
+    path: borrow String,
+    limits: Limits,
+    cap: cap.io,
+    shutdown: Int
+) -> Int
+uses io, runtime:
+    if limits.clients < 1 || limits.clients > 256 || limits.head_bytes < 256 ||
+       limits.head_bytes > 65536 || limits.body_bytes < 0 || limits.idle_ms <= 0 ||
+       limits.total_ms < limits.idle_ms:
+        return -linux.EINVAL
+    if net.nonblocking_listener(listener) != 0:
+        return -linux.EIO
+    var table = wire.allocate(limits.clients * sizeof(Pair) as Int)
+    if table.status != 0:
+        return table.status
+    let control = 1 + limits.clients * 2
+    var q = r.open(control + 1)
+    defer:
+        cleanup(table, q, limits.clients)
+    if q.status != 0:
+        return q.status
+    var listening = 0u64
+    var draining = false
+    if shutdown >= 0:
+        let watch = r.watch(q, control, shutdown, r.READ, 9223372036854775807i64)
+        if watch.status != 0:
+            return watch.status
+    var count = 0
+    var vacant = 0
+    let fd = net.listener_descriptor(listener)
+    while true:
+        if draining && count == 0:
+            return 0
+        if !draining && listening == 0u64 && count < limits.clients:
+            let until = r.now(q) + 1000i64
+            let item = r.watch(q, 0, fd, r.READ, until)
+            if item.status != 0:
+                return item.status
+            listening = item.token
+        let event = r.next(q, cap)
+        if event.slot < 0:
+            return event.status
+        let time = r.now(q)
+        if time < 0i64:
+            return -linux.EIO
+        if event.slot == control:
+            if draining:
+                return 0
+            draining = true
+            if listening != 0u64:
+                r.cancel(q, listening)
+                listening = 0u64
+            // Disable new connections without closing a borrowed descriptor.
+            if linux.syscall2(48u64, fd as u64, 2u64) != 0i64:
+                return -linux.EIO
+            let deadline = r.watch(q, control, -1, 0, time + 900i64)
+            if deadline.status != 0:
+                return deadline.status
+            continue
+        var index = (event.slot - 1) / 2
+        if event.slot == 0:
+            listening = 0u64
+            if event.status == r.TIMEOUT:
+                continue
+            let client = net.try_accept(listener)
+            if client.status == -linux.EAGAIN || client.status == -103:
+                continue
+            if client.status != 0:
+                return client.status
+            unsafe:
+                while slot(table, vacant).read().active:
+                    vacant = (vacant + 1) % limits.clients
+                index = vacant
+                let address = slot(table, index)
+                address.write(Pair(
+                    active: true,
+                    client: channel(client, limits.head_bytes),
+                    server: channel(net.closed_stream(), limits.head_bytes),
+                    until: time + limits.total_ms as i64,
+                    idle: time + limits.idle_ms as i64,
+                    closing: false,
+                ))
+            count += 1
+        unsafe:
+            let address = slot(table, index)
+            var pair = address.read()
+            disarm(q, pair.client, event.token)
+            disarm(q, pair.server, event.token)
+            let ready = pair.client.bytes.status == 0 && pair.server.bytes.status == 0
+            let canceled = event.slot % 2 == 1 && event.events & r.HANGUP != 0
+            if !ready || canceled || !advance(pair, path, limits, time) ||
+               !schedule(q, pair, index):
+                retire(q, pair)
+                count -= 1
+                vacant = index
+            address.write(pair)
+    return 0

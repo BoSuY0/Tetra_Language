@@ -128,6 +128,9 @@ uses io:
         linux.syscall1(231u64, 1u64)
     if process.wait(worker, true) != 0:
         return host.fail("missing or stale project lock; repair with project sync")
+    if host.incremental().len != 0:
+        // The validation worker has its own input log after fork.
+        paths.read(graph.lock_path(doc))
     return doc
 
 // Keep the dependency build separate: its workers must not inherit the root's

@@ -217,6 +217,18 @@ uses io:
     position(t)
     return host.failure(prefix, host.view(start, size))
 
+pub func readonly(t: Int, decl: Int) -> Int
+uses io:
+    if analysis.active() && decl > 0 && eq(decl - 1, "let"):
+        analysis.mutable(begin(decl - 1))
+    return error(t, "assignment to read-only binding")
+
+pub func unresolved(t: Int, same_unit: Bool) -> Int
+uses io:
+    if analysis.active() && same_unit && eq(t + 1, "."):
+        analysis.qualifier()
+    return error(t, "unknown identifier")
+
 pub func disjoint(t: Int, name: Int) -> Int
 uses io:
     return named_owner(t, name, name, "use after move: local '", "' has no disjoint-owner proof")
@@ -269,12 +281,12 @@ uses io:
 
 pub func reference(t: Int, origin: Int, id: Int) -> Int:
     if analysis.active():
-        analysis.reference(t, begin(t), end(t), tape.begin(origin), end(origin), 0)
+        analysis.reference(t, origin, begin(t), end(t), tape.begin(origin), end(origin), 0)
     return id
 
 pub func declaration(t: Int, category: Int) -> Int:
     if analysis.active():
-        analysis.reference(t, begin(t), end(t), begin(t), end(t), category)
+        analysis.reference(t, t, begin(t), end(t), begin(t), end(t), category)
     return t
 
 pub func eq(t: Int, text: borrow String) -> Bool:

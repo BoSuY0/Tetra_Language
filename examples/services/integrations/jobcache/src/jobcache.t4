@@ -1,0 +1,268 @@
+// Optional loopback Valkey/Redis accelerator. It never sees a bearer token or job payload.
+module jobcache
+
+import jobwire as protocol
+import lib.core.crypto.sha256 as sha
+import lib.core.http.encode as encode
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.service.host as host
+import lib.core.wire as wire
+
+struct Exchange:
+    tcp: net.TcpStream
+    page: wire.Buffer
+    token: u64
+    until: i64
+    command: Int
+    length: Int
+    sent: Int
+    filled: Int
+    connecting: Bool
+
+const CREATE_JOB: Int = 3
+const READ_JOB: Int = 4
+const INVALIDATE: Int = 1
+const PUBLISH: Int = 2
+const LOOKUP: Int = 3
+const LIMIT: Int = 4
+const CAPACITY: Int = 4
+const MAX_BODY: Int = 128
+const WAIT: Int = -2
+const FAILED: Int = -3
+
+pub func extension(port: Int) -> host.Extension:
+    let bytes = 8192 + 32 * sizeof(Exchange) as Int
+    return host.Extension(filter: step, bytes: bytes, config: port)
+
+func load(state: borrow wire.Buffer, slot: Int) -> Exchange:
+    let n = sizeof(Exchange) as Int
+    unsafe:
+        let p = wire.read_ptr(state, 8192 + slot * n, n) as *const Exchange
+        return p.read()
+
+func save(state: inout wire.Buffer, slot: Int, value: Exchange) -> void:
+    let n = sizeof(Exchange) as Int
+    unsafe:
+        let p = wire.write_ptr(state, 8192 + slot * n, n) as *mut Exchange
+        p.write(value)
+
+func append(b: inout wire.Buffer, pos: Int, s: borrow String) -> Int:
+    if !wire.put_text(b, pos, s):
+        return -1
+    return pos + s.len
+
+func blob(b: inout wire.Buffer, pos: Int, data: wire.View) -> Int:
+    let dollar = append(b, pos, "$")
+    let count = encode.unsigned(b, dollar, data.len, 10)
+    let start = append(b, count, "\r\n")
+    if !wire.put_view(b, start, data):
+        return -1
+    return append(b, start + data.len, "\r\n")
+
+func key(b: inout wire.Buffer, pos: Int, ctx: borrow host.Context, at: Int) -> Int:
+    var n = append(b, 3000, "t4:job:")
+    n = encode.unsigned(b, n, ctx.user.tenant, 10)
+    n = append(b, n, ":")
+    if !wire.copy(b, n, ctx.reply, at, protocol.MAX_ID):
+        return -1
+    n += protocol.MAX_ID
+    return local_blob(b, pos, 3000, n)
+
+func local_blob(b: inout wire.Buffer, pos: Int, start: Int, end: Int) -> Int:
+    let n = end - start
+    let dollar = append(b, pos, "$")
+    let count = encode.unsigned(b, dollar, n, 10)
+    let at = append(b, count, "\r\n")
+    if !wire.move_within(b, at, start, n):
+        return -1
+    return append(b, at + n, "\r\n")
+
+func encode_request(x: inout Exchange, ctx: borrow host.Context) -> Int:
+    var pos = append(x.page, 0, "*2\r\n$5\r\nHELLO\r\n$1\r\n3\r\n")
+    if x.command == INVALIDATE:
+        pos = append(x.page, pos, "*2\r\n$3\r\nDEL\r\n")
+        return key(x.page, pos, ctx, 7)
+    if x.command == PUBLISH:
+        pos = append(x.page, pos, "*5\r\n$3\r\nSET\r\n")
+        pos = key(x.page, pos, ctx, 7)
+        pos = blob(x.page, pos, wire.view(ctx.reply, 0, ctx.response))
+        return append(x.page, pos, "$2\r\nPX\r\n$4\r\n2000\r\n")
+    // One atomic fixed window. NX sets expiry only if there isn't one already.
+    pos = append(x.page, pos, "*1\r\n$5\r\nMULTI\r\n*2\r\n$4\r\nINCR\r\n")
+    let n = append(x.page, 3000, "t4:rate:")
+    let end = encode.unsigned(x.page, n, ctx.user.tenant, 10)
+    pos = local_blob(x.page, pos, 3000, end)
+    pos = append(x.page, pos, "*4\r\n$7\r\nPEXPIRE\r\n")
+    pos = local_blob(x.page, pos, 3000, end)
+    pos = append(x.page, pos, "$4\r\n1000\r\n$2\r\nNX\r\n*1\r\n$4\r\nEXEC\r\n")
+    if x.command == LOOKUP:
+        pos = append(x.page, pos, "*2\r\n$3\r\nGET\r\n")
+        return key(x.page, pos, ctx, 0)
+    return pos
+
+// A terminal status cannot transition again. Store only its digest, tenant, UUID
+// and short validity window. An uncorroborated cache hit must go back to SQL.
+func equal(a: borrow wire.Buffer, at: Int, b: borrow wire.Buffer, from: Int, n: Int) -> Bool:
+    for i in 0..<n:
+        if wire.byte_at(a, at + i) != wire.byte_at(b, from + i):
+            return false
+    return true
+
+func proof(state: borrow wire.Buffer, ctx: borrow host.Context, at: Int) -> Int:
+    for i in 0..<64:
+        let row = 16 + i * 80
+        if wire.u32be_at(state, row) == ctx.user.tenant as i64 &&
+           equal(state, row + 4, ctx.reply, at, protocol.MAX_ID):
+            return row
+    return 0
+
+func committed(state: inout wire.Buffer, ctx: borrow host.Context, now: i64) -> Int
+uses io:
+    if ctx.response < 64 || ctx.response > MAX_BODY ||
+       !wire.equals_text(ctx.reply, 0, "{\"id\":\""):
+        return 0
+    let known = proof(state, ctx, 7)
+    if known != 0:
+        wire.clear(state, known, 80)
+    if ctx.operation == CREATE_JOB || wire.equals_text(ctx.reply, 54, "pending\""):
+        return INVALIDATE
+    if !wire.equals_text(ctx.reply, 54, "done\"") && !wire.equals_text(ctx.reply, 54, "failed\"") &&
+       !wire.equals_text(ctx.reply, 54, "uncertain\""):
+        return 0
+    let next = wire.byte_at(state, 1)
+    let row = 16 + next * 80
+    wire.put_byte(state, 1, ((next + 1) % 64) as u8)
+    wire.clear(state, row, 80)
+    var work = wire.allocate(sha.WORK_BYTES)
+    defer:
+        wire.close(work)
+    let data = wire.read_ptr(ctx.reply, 0, ctx.response)
+    let digest = wire.write_ptr(state, row + 40, 32)
+    if work.status != 0 || !sha.digest(data, ctx.response, digest, work):
+        return 0
+    wire.put_u32be(state, row, ctx.user.tenant as u32)
+    wire.copy(state, row + 4, ctx.reply, 7, protocol.MAX_ID)
+    wire.put_u32be(state, row + 72, (now / 1000i64 + 2i64) as u32)
+    return PUBLISH
+
+func hit(state: borrow wire.Buffer, ctx: inout host.Context, x: inout Exchange,
+    pos: Int,
+    n: Int,
+    now: i64) -> Int
+uses io:
+    let row = proof(state, ctx, 0)
+    if row == 0 || wire.u32be_at(state, row + 72) <= now / 1000i64:
+        return 0
+    var work = wire.allocate(sha.WORK_BYTES)
+    defer:
+        wire.close(work)
+    let data = wire.read_ptr(x.page, pos, n)
+    let out = wire.write_ptr(x.page, 3000, 32)
+    if work.status != 0 || !sha.digest(data, n, out, work) ||
+       !equal(state, row + 40, x.page, 3000, 32):
+        return 0
+    if !wire.copy(ctx.reply, 0, x.page, pos, n):
+        return 0
+    ctx.response = n
+    return 200
+
+func arm(q: inout r.Queue, slot: Int, x: inout Exchange, events: Int) -> Int
+uses io:
+    let watch = r.watch(q, slot, net.descriptor(x.tcp), events, x.until)
+    x.token = watch.token
+    if watch.status != 0:
+        return FAILED
+    return host.PENDING
+
+func advance(
+    q: inout r.Queue,
+    state: borrow wire.Buffer,
+    ctx: inout host.Context,
+    x: inout Exchange,
+    act: host.Action
+) -> Int
+uses io:
+    let now = r.now(q)
+    if act.kind == host.ABORT || now >= x.until || act.status != 0:
+        return 0
+    if x.connecting:
+        if act.kind != host.READY:
+            return arm(q, act.slot, x, r.WRITE)
+        if net.finish_connect(x.tcp) != 0:
+            return 0
+        x.connecting = false
+    if x.sent < x.length:
+        let n = net.write(x.tcp, x.page, x.sent, x.length - x.sent)
+        if n == -11:
+            return arm(q, act.slot, x, r.WRITE)
+        if n <= 0:
+            return 0
+        x.sent += n
+        if x.sent < x.length:
+            return arm(q, act.slot, x, r.WRITE)
+    let bytes = net.read(x.tcp, x.page, x.filled, 2048 - x.filled)
+    if bytes == -11:
+        return arm(q, act.slot, x, r.READ)
+    if bytes <= 0:
+        return 0
+    x.filled += bytes
+    let result = parse(state, ctx, x, now)
+    if result == WAIT && x.filled < 2048:
+        return arm(q, act.slot, x, r.READ)
+    return result
+
+func step(state: inout wire.Buffer, ctx: inout host.Context, q: inout r.Queue, act: host.Action)
+-> Int
+uses io:
+    if ctx.user.tenant <= 0 || ctx.operation != CREATE_JOB && ctx.operation != READ_JOB:
+        return 0
+    let slot = ctx.request.slot
+    var x = load(state, slot)
+    let count = wire.byte_at(state, 0)
+    if act.kind == host.BEFORE || act.kind == host.COMMITTED:
+        var command = LIMIT
+        let now = r.now(q)
+        if act.kind == host.COMMITTED:
+            command = committed(state, ctx, now)
+        else if ctx.operation == READ_JOB:
+            command = LOOKUP
+        if command == 0 || count >= CAPACITY || now >= ctx.request.until:
+            return 0
+        let tcp = net.begin_connect(net.loopback4(act.config))
+        if tcp.status != 0 && tcp.status != net.CONNECTING:
+            return 0
+        var until = now + 45i64
+        if ctx.request.until < until:
+            until = ctx.request.until
+        x = Exchange(
+            tcp: tcp,
+            page: wire.allocate(4096),
+            token: 0u64,
+            until: until,
+            command: command,
+            length: 0,
+            sent: 0,
+            filled: 0,
+            connecting: tcp.status == net.CONNECTING
+        )
+        if x.page.status == 0:
+            x.length = encode_request(x, ctx)
+        wire.put_byte(state, 0, (count + 1) as u8)
+    else if act.kind == host.ABORT:
+        r.cancel(q, x.token)
+    else if act.token != x.token:
+        return host.PENDING
+    x.token = 0u64
+    var result = 0
+    if x.length > 0 && x.length <= 2048:
+        result = advance(q, state, ctx, x, act)
+    if result != host.PENDING:
+        net.close(x.tcp)
+        wire.close(x.page)
+        let live = wire.byte_at(state, 0)
+        wire.put_byte(state, 0, (live - 1) as u8)
+        if result < 0:
+            result = 0
+    save(state, slot, x)
+    return result

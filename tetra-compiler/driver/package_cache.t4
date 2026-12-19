@@ -75,7 +75,8 @@ uses io:
         let bytes = git.fetch(cache, rel.source(pin), rel.commit(pin), src)
         return store(cache, pin, bytes, true)
     if missing && rel.publisher(pin) != 0:
-        n = http.get(hub.url(rel.source(pin), rel.name(pin), rel.revision(pin)), src)
+        let url = hub.url(rel.source(pin), rel.name(pin), rel.revision(pin))
+        n = http.registry(url, src)
     if n < 0 || n > archive.MAX_FILE:
         return host.fail("missing or invalid locked package")
     return store(cache, pin, wire.view(src, 0, n), missing)

@@ -38,7 +38,9 @@ uses io:
     if !materialize:
         flags.declare("I* diagnostics: memory-runtime-v2 legacy-memory-runtime")
     if check || build:
-        flags.declare("interface-only")
+        flags.declare("interface-only incremental: incremental-context:")
+    if check:
+        flags.declare("check-inputs")
     if !check:
         flags.declare("o: O0 O1 O2 O3 Os release")
     if materialize:
@@ -50,7 +52,7 @@ uses io:
         flags.declare("actor-mailbox-bytes: actor-mailbox-depth: actor-limit: actor-workers:")
         flags.declare("link-object* link-obj* l* L* linker: islands-debug")
     if testing:
-        flags.declare("run: timeout: report: format: nocapture")
+        flags.declare("run: timeout: report: format: nocapture require-tests")
         flags.declare("all-targets brutal abi atomic-stress fuzz")
         flags.declare("cpu: pgo-gen: pgo-use: no-pie nostdlib")
         if bench:
@@ -59,6 +61,7 @@ uses io:
         flags.declare("watch sandbox: trust-signer: adaptive-opt wasi-dir* wasi-env*")
         flags.declare("surface-host: surface-host-report:")
     if build:
+        flags.declare("clock-offset-ms:")
         flags.declare("debug all-targets artifacts: build-manifest: emit: sign-key:")
         flags.declare("bundle-toolchain")
         flags.declare("code-model: kernel-return-thunk no-red-zone no-pie no-sse soft-float")

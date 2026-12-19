@@ -1,0 +1,76 @@
+module backend_process
+
+import lib.core.http.encode as enc
+import lib.core.net.poll as poll
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+pub func announcement(child: borrow proc.Child) -> Int
+uses io:
+    var bytes = w.allocate(64)
+    defer:
+        w.close(bytes)
+    let fd = proc.stdout(child)
+    let until = poll.now_ms(bytes) + 3000i64
+    var port = 0
+    for i in 0..<6:
+        if poll.until(bytes, fd, poll.READ, until) != 0 ||
+           linux.read(fd as i64, w.write_ptr(bytes, 32, 1), 1usize) != 1i64:
+            return -1
+        let b = w.byte_at(bytes, 32)
+        if b == 10:
+            return port
+        if b < 48 || b > 57:
+            return -1
+        port = port * 10 + b - 48
+    return -1
+
+// A live snapshot of every thread, not just the process leader. An unreadable
+// task directory is missing evidence, never evidence of zero descendants.
+pub func no_children(child: borrow proc.Child) -> Bool
+uses io:
+    var path = w.allocate(96)
+    var records = w.allocate(8192)
+    defer:
+        w.close(path)
+        w.close(records)
+    if !w.put_text(path, 0, "/proc/") || proc.pid(child) <= 0:
+        return false
+    let end = enc.unsigned(path, 6, proc.pid(child), 10)
+    if !w.put_text(path, end, "/task\x00"):
+        return false
+    let dir = linux.openat(-100i64, w.read_ptr(path, 0, end + 6), 655360u64, 0u32)
+    if dir < 0i64:
+        return false
+    defer:
+        linux.close(dir)
+    var tasks = 0
+    while true:
+        let n = linux.getdents64(dir, w.write_ptr(records, 0, 8192), 8192usize) as Int
+        if n <= 0:
+            return n == 0 && tasks > 0
+        var i = 0
+        while i < n:
+            let size = w.byte_at(records, i + 16) + 256 * w.byte_at(records, i + 17)
+            if size < 20 || i + size > n:
+                return false
+            let start = i + 19
+            i += size
+            if w.byte_at(records, start) == 46:
+                continue
+            var k = start
+            while k < i && w.byte_at(records, k) != 0:
+                k += 1
+            if k == i || !w.copy(path, 0, records, start, k - start) ||
+               !w.put_text(path, k - start, "/children\x00"):
+                return false
+            let fd = linux.openat(dir, w.read_ptr(path, 0, k - start + 10), 655360u64, 0u32)
+            if fd < 0i64:
+                return false
+            let got = linux.read(fd, w.write_ptr(path, 0, 1), 1usize)
+            linux.close(fd)
+            if got != 0i64:
+                return false
+            tasks += 1
+    return false

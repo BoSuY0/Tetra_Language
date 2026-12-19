@@ -101,14 +101,25 @@ pub func next_module() -> Int:
 pub func module_count() -> Int:
     return total
 
+pub func module_request(id: Int) -> wire.View:
+    if id == 1:
+        return wire.text_view("@root")
+    return host.view(first[id], last[id] - first[id])
+
 pub func files(id: Int) -> Int:
     return part_end[id] - part_start[id] + 1
 
-pub func unit_source(id: Int, index: Int) -> wire.View:
+pub func unit_offset(id: Int, index: Int) -> Int:
     if index == 0:
-        return host.view(source_starts[id], source_sizes[id])
+        return source_starts[id]
+    return part_offsets[part_start[id] + index - 1]
+
+pub func unit_source(id: Int, index: Int) -> wire.View:
+    let start = unit_offset(id, index)
+    if index == 0:
+        return host.view(start, source_sizes[id])
     let part = part_start[id] + index - 1
-    return host.view(part_offsets[part], part_sizes[part])
+    return host.view(start, part_sizes[part])
 
 pub func runtime_provider(id: Int) -> Bool:
     return id != 0 && (id == actors || id == token_gate || id == surface_unit ||
@@ -808,6 +819,11 @@ uses io:
         return lex.syntax(t, "expected an integer alias")
     return constraints.alias(id, ty)
 
+var function_ends: [65536]Int
+
+pub func function_end(id: Int) -> Int:
+    return function_ends[id]
+
 func function(exported: Bool, indent: Int, receiver: Int) -> Int
 uses io:
     var name = lex.ident()
@@ -871,6 +887,8 @@ uses io:
     sym.signature(id, result, mask, lex.at())
     gen.finish()
     lex.skip_block(braces, indent)
+    if receiver == 0 && actor_prefix == 0:
+        function_ends[id] = lex.at()
     return id
 
 pub func c_type(ty: Int, output: Bool) -> Bool:
@@ -1432,7 +1450,7 @@ uses io:
     else if tokens0 == 0:
         interfaces.source(unit, offset, host.length() - 1)
     if unit == actors:
-        let actor_pin = "6aac83b025f671c6e7a0af8d04f0874f7f0cc5a580178be5589aa1ce8363ce85"
+        let actor_pin = "3a45b3e5aee9a1ff2b1f4c7ad45e525f353f66fb158a1dd708469e6311758921"
         if !pin_source(offset, actor_pin):
             return host.fail("unverified actor runtime")
         // The scheduler and its verified parts have their own internal I/O.
@@ -1591,22 +1609,22 @@ uses io:
                 let handler_path = "tetra-compiler/runtime/fault_signals.t4"
                 source = host.verified(handler_path, signal_pin)
             else if unit == actors && more == 1:
-                let future_pin = "d4c0c40f7d01fe1ca1099a7d1e8fc6dd96b5fbc527bc380f874e6d6610879930"
+                let future_pin = "73a7df16a4cb308ef901238e848d9b8535c18fba7344a26a45e0ce256a526569"
                 let path0 = "tetra-compiler/runtime/actors.parts/futures.t4"
                 source = host.verified(path0, future_pin)
             else if more == wait_part:
-                let waits_pin = "45bd9a1c1eaefe39918d5dcee983276b2ce0126875901f2a65a07fdb1bec3ec5"
+                let waits_pin = "36cd2c625351a8b35158136fb2c3302778c7cc8860010fe50c09a256d9e87fc0"
                 let waits = "tetra-compiler/runtime/actors.parts/descriptors.t4"
                 source = host.verified(waits, waits_pin)
             else if more == reactor_part:
-                let reactor_pin = "d92650973f534765279d90fc670d3f2231411793184bf92d681a6ea547f3350a"
+                let reactor_pin = "5c7a63804ea97595260fd9fb786dc1390b43bceda8fb1a381cb30a1757c2caf0"
                 let listener = "tetra-compiler/runtime/actors.parts/reactor.t4"
                 source = host.verified(listener, reactor_pin)
             else if unit == actors && host.desktop_scheduler():
                 let os_pin = "2839c4613ec5a30c8e16ceac4018899bb5f47de8725c1b9643347cdc150b4cdc"
                 source = host.verified("tetra-compiler/runtime/actors.parts/desktop.t4", os_pin)
             else if unit == actors:
-                let pool_pin = "f9ea2b55a58cdba8da7bad802b12b2de213cc387ef03d48bb09abfc081b83268"
+                let pool_pin = "464966c600ee915c2ff197f212853516e89360acd2d7db700dec2698b0116ac5"
                 source = host.verified("tetra-compiler/runtime/actors.parts/workers.t4", pool_pin)
             else if pack == 0:
                 source = parts.read()
@@ -1754,6 +1772,8 @@ uses io:
                 if lex.eq(t, "actor_node_connect") || lex.eq(t, "wait_fd"):
                     host.external_clock()
                 if lex.eq(t, "wait_fd") && host.descriptor_reactor():
+                    scheduler = true
+                if (lex.eq(t, "shutdown_fd") || lex.eq(t, "live_tasks")) && host.linux_reactor():
                     scheduler = true
                 if (host.deterministic_clock() || host.desktop_scheduler()) && clock:
                     scheduler = true

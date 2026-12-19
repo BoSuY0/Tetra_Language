@@ -49,6 +49,8 @@ const SO_SNDTIMEO: Int = 21
 const SOCK_STREAM: Int = 1
 const SOCK_DGRAM: Int = 2
 const SOCK_CLOEXEC: Int = 0x80000
+const SOCK_NONBLOCK: Int = 0x800
+pub const CONNECTING: Int = -115
 const MSG_TRUNC: Int = 0x20
 const MSG_NOSIGNAL: Int = 0x4000
 const INET_WORK: Int = 32
@@ -81,8 +83,28 @@ pub func same_address(a: SocketAddr, b: SocketAddr) -> Bool:
 pub func descriptor(stream: borrow TcpStream) -> Int:
     return stream.fd
 
+// Explicit opt-in for standalone network processes using foreign TLS writes.
+// Libraries must not silently change the application's signal dispositions.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func ignore_sigpipe() -> Bool
+uses io:
+    var scratch = wire.allocate(32)
+    defer:
+        wire.close(scratch)
+    if scratch.status != 0:
+        return false
+    unsafe:
+        let action = wire.write_ptr(scratch, 0, 32) as *mut u64
+        action.write(1u64)
+        return linux.syscall4(13u64, 13u64, action as u64, 0u64, 8u64) == 0i64
+
 pub func listener_descriptor(listener: borrow TcpListener) -> Int:
     return listener.fd
+
+pub func take_listener(listener: inout TcpListener) -> TcpListener:
+    let owned = listener
+    listener = TcpListener(fd: -1, status: -linux.EINVAL)
+    return owned
 
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func nonblocking(stream: borrow TcpStream) -> Int
@@ -240,6 +262,17 @@ uses io:
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func tcp_connect(address: SocketAddr, timeout_ms: Int) -> TcpStream
 uses io:
+    return connect_inet(address, timeout_ms, false)
+
+// CONNECTING owns a live descriptor. Wait for writability, then finish_connect.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func begin_connect(address: SocketAddr) -> TcpStream
+uses io:
+    return connect_inet(address, 0, true)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func connect_inet(address: SocketAddr, timeout_ms: Int, pending: Bool) -> TcpStream
+uses io:
     if !valid_address(address) || address.port == 0 || timeout_ms < 0:
         return failed_stream(-linux.EINVAL)
     var scratch = wire.allocate(INET_WORK)
@@ -247,15 +280,50 @@ uses io:
         return failed_stream(scratch.status)
     defer:
         wire.close(scratch)
-    let fd = open_socket(address.family, SOCK_STREAM, scratch, timeout_ms)
+    var flags = SOCK_STREAM
+    if pending:
+        flags = flags | SOCK_NONBLOCK
+    let fd = open_socket(address.family, flags, scratch, timeout_ms)
     if fd < 0:
         return failed_stream(fd)
     let size = encode_address(address, scratch)
     let result = bind_or_connect(fd, wire.view(scratch, 0, size), true)
+    if pending && result == CONNECTING:
+        return TcpStream(fd: fd, status: CONNECTING)
     if result < 0:
         linux.close(fd as i64)
         return failed_stream(result)
     return TcpStream(fd: fd, status: 0)
+
+// SO_ERROR is destructive. Preserve the terminal error and close the failed
+// socket. A premature check can see zero before a peer is actually attached.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func finish_connect(stream: inout TcpStream) -> Int
+uses io:
+    if stream.status != CONNECTING || stream.fd < 0:
+        return stream.status
+    var work = wire.allocate(INET_WORK)
+    defer:
+        wire.close(work)
+    var status = work.status
+    if status == 0:
+        unsafe:
+            let fd = stream.fd as u64
+            let value = wire.write_ptr(work, 0, 28) as *mut i32
+            let size = wire.write_ptr(work, 28, 4) as *mut u32
+            size.write(4u32)
+            status = linux.syscall5(55u64, fd, 1u64, 4u64, value as u64, size as u64) as Int
+            if status == 0:
+                status = -value.read()
+                if status == 0:
+                    size.write(28u32)
+                    status = linux.syscall3(52u64, fd, value as u64, size as u64) as Int
+                    if status == -107:
+                        return CONNECTING
+    if status != 0:
+        close(stream)
+    stream.status = status
+    return status
 
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func tcp_listen(address: SocketAddr, backlog: Int, timeout_ms: Int) -> TcpListener
@@ -284,8 +352,21 @@ uses io:
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func accept(listener: borrow TcpListener) -> TcpStream
 uses io:
+    return accept_flags(listener, SOCK_CLOEXEC as u64)
+
+// Both the accept operation and the returned socket must be nonblocking.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func try_accept(listener: borrow TcpListener) -> TcpStream
+uses io:
+    let status = nonblocking_listener(listener)
+    if status != 0:
+        return failed_stream(status)
+    return accept_flags(listener, (SOCK_CLOEXEC | SOCK_NONBLOCK) as u64)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func accept_flags(listener: borrow TcpListener, flags: u64) -> TcpStream
+uses io:
     unsafe:
-        let flags = SOCK_CLOEXEC as u64
         var fd = linux.syscall4(288u64, listener.fd as u64, 0u64, 0u64, flags)
         while fd == -linux.EINTR as i64:
             fd = linux.syscall4(288u64, listener.fd as u64, 0u64, 0u64, flags)
@@ -378,6 +459,9 @@ uses io:
             )
         return result as Int
 
+pub func closed_udp() -> UdpSocket:
+    return failed_udp(-9)
+
 func failed_udp(status: Int) -> UdpSocket:
     return UdpSocket(fd: -1, family: 0, work: wire.empty(), status: status)
 
@@ -415,6 +499,14 @@ uses io:
     if status != 0:
         return status
     return unmapped
+
+pub func udp_descriptor(socket: borrow UdpSocket) -> Int:
+    return socket.fd
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func udp_nonblocking(socket: borrow UdpSocket) -> Int
+uses io:
+    return set_nonblocking(socket.fd)
 
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func udp_local_address(socket: inout UdpSocket) -> AddressResult
@@ -488,7 +580,7 @@ uses io:
         return Packet(from: parsed.address, copied: copied, length: received as Int, status: 0)
 
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
-func open_unix(name: wire.View, backlog: Int, timeout_ms: Int, listen: Bool) -> Int
+func open_unix(name: wire.View, backlog: Int, timeout_ms: Int, listen: Bool, kind: Int) -> Int
 uses io:
     if name.len > UNIX_PATH_BYTES || !wire.c_string(name) || timeout_ms < 0:
         return -linux.EINVAL
@@ -499,7 +591,7 @@ uses io:
         return scratch.status
     defer:
         wire.close(scratch)
-    let fd = open_socket(AF_UNIX, SOCK_STREAM, scratch, timeout_ms)
+    let fd = open_socket(AF_UNIX, kind, scratch, timeout_ms)
     if fd < 0:
         return fd
     unsafe:
@@ -519,7 +611,7 @@ uses io:
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func unix_listen(path: borrow String, backlog: Int, timeout_ms: Int) -> UnixListener
 uses io:
-    let fd = open_unix(wire.text_view(path), backlog, timeout_ms, true)
+    let fd = open_unix(wire.text_view(path), backlog, timeout_ms, true, SOCK_STREAM)
     if fd < 0:
         return TcpListener(fd: -1, status: fd)
     return TcpListener(fd: fd, status: 0)
@@ -527,7 +619,19 @@ uses io:
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
 pub func unix_connect(path: borrow String, timeout_ms: Int) -> UnixStream
 uses io:
-    let fd = open_unix(wire.text_view(path), 0, timeout_ms, false)
+    return connect_local(path, timeout_ms, SOCK_STREAM)
+
+// On Linux a full Unix listen queue returns EAGAIN, not an in-flight
+// connection. The caller can retry with a new socket inside its budget.
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+pub func begin_unix(path: borrow String) -> UnixStream
+uses io:
+    return connect_local(path, 0, SOCK_STREAM | SOCK_NONBLOCK)
+
+@cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
+func connect_local(path: borrow String, timeout_ms: Int, kind: Int) -> UnixStream
+uses io:
+    let fd = open_unix(wire.text_view(path), 0, timeout_ms, false, kind)
     if fd < 0:
         return failed_stream(fd)
     return TcpStream(fd: fd, status: 0)

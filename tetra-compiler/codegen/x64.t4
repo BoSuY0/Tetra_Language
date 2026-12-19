@@ -3,6 +3,7 @@ module codegen.x64
 import frontend.attributes as attrs
 import frontend.actor as actors
 import frontend.lexer as lex
+import frontend.flow as incremental
 import codegen.x86_test as compare
 import codegen.x86_atomic as atomic
 import codegen.x64_fast as fast
@@ -147,7 +148,7 @@ uses io:
     if lex.eq(t, "/") || lex.eq(t, "%"):
         if !host.kernel():
             bin.triple(0x48, 0x85, 0xc9)
-            bin.pair(0x0f, 0x84)
+            bin.pair(0xf, 0x84)
             links.relative(scalar_fail)
         if ty == 8:
             bin.pair(0x31, 0xd2)
@@ -204,17 +205,17 @@ func shadow_token() -> Int:
     bin.word(1)
     bin.byte0(0xb8)
     linux_call.immediate(453)
-    bin.pair(0x0f, 5)
+    bin.pair(0xf, 5)
     bin.pair(0x48, 0x3d)
     bin.word(-4095)
-    bin.pair(0x0f, 0x82)
+    bin.pair(0xf, 0x82)
     let ready = bin.word(0)
     bin.byte0(0xbf)
     bin.word(1)
     bin.byte0(0xb8)
     linux_call.immediate(231)
-    bin.pair(0x0f, 5)
-    bin.pair(0x0f, 0x0b)
+    bin.pair(0xf, 5)
+    bin.pair(0xf, 0xb)
     bin.patch(ready, bin.pos() - ready - 4)
     bin.triple(0x48, 0x8d, 0x44)
     return bin.triple(0x30, 0xf8, 0x50)
@@ -345,16 +346,16 @@ func copy_words(words: Int) -> Int:
 func snapshot(slot: Int, words: Int) -> Int:
     bin.byte0(0x58)
     bin.triple(0x48, 0x85, 0xc0)
-    bin.pair(0x0f, 0x89)
+    bin.pair(0xf, 0x89)
     let plain = bin.word(0)
-    bin.triple(0x48, 0x0f, 0xba)
+    bin.triple(0x48, 0xf, 0xba)
     bin.pair(0xf0, 63) // btr rax, 63
     bin.triple(0x48, 0x89, 0xc6)
     bin.triple(0x48, 0x8d, 0xbd)
     bin.word(slot)
     bin.triple(0x48, 0x89, 0xf8)
     copy_words(words)
-    bin.triple(0x48, 0x0f, 0xba)
+    bin.triple(0x48, 0xf, 0xba)
     bin.pair(0xe8, 63)
     bin.patch(plain, bin.pos() - plain - 4)
     return bin.byte0(0x50)
@@ -536,9 +537,9 @@ func test_selector() -> Int:
     bin.word(8)
     bin.byte0(0xb8)
     linux_call.immediate(0)
-    bin.pair(0x0f, 0x05)
+    bin.pair(0xf, 0x5)
     bin.triple(0x83, 0xf8, 8)
-    bin.pair(0x0f, 0x85)
+    bin.pair(0xf, 0x85)
     links.relative(bounds)
     bin.byte0(0x58)
     return narrow(1)
@@ -605,7 +606,7 @@ uses io:
             if b != 0:
                 bin.triple(0x48, 0x83, 0xbd)
                 bin.word(a)
-                bin.triple(0, 0x0f, 0x85)
+                bin.triple(0, 0xf, 0x85)
                 links.relative(memory_fail)
             return bin.pos()
         if tag == ir.RAW_RANGE:
@@ -708,7 +709,7 @@ uses io:
         bin.triple(0xf, compare.condition(a), 0xc0)
         return narrow(4)
     if tag == ir.NOW || tag == ir.WAIT_FD:
-        return reactor.generate(tag, bounds)
+        return reactor.generate(tag, a, bounds)
     if tag == ir.TABLE:
         return static_value(ir.ARRAY, sym.value(b))
     if tag == ir.ROW_BASE:
@@ -1307,7 +1308,7 @@ uses io:
     telemetry.flush()
     if object_output:
         // Object code has no process exit stub. A failed bounds check traps.
-        bin.pair(0xf, 0x0b)
+        bin.pair(0xf, 0xb)
     else:
         terminate()
     bounds = bin.pos()
@@ -1360,6 +1361,7 @@ uses io:
             library.raw_entry(routine, start)
             continue
         if ir.op(i) == ir.ENTER:
+            incremental.end_machine(i, links.count())
             caller = ir.aux(i)
             if provider.replaces(caller):
                 i = scheduler.wrapper(caller, i, bounds)
@@ -1372,6 +1374,11 @@ uses io:
                 restart = lifetime.restart(i)
             if allocate:
                 linear.plan(i, !scoped && !byte_scope)
+            let plain = !scoped && !byte_scope && !fault.active() && !host.profiling()
+            let skip = incremental.machine(caller, i, stop, links.count(), plain)
+            if skip != i:
+                i = skip
+                continue
         plan.site(i)
         if (scoped || byte_scope) && (ir.op(i) == ir.RET || i == restart):
             storage.restore(bounds, byte_scope || i != restart, byte_scope)
@@ -1423,6 +1430,7 @@ uses io:
             i = specialize(i, stop)
             continue
         i += 1
+    incremental.end_machine(stop, links.count())
     ir.rewind(stop)
     links.label(ir.pc())
     fault.finish()

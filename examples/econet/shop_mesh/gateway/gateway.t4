@@ -4,6 +4,56 @@ import auth as auth
 import billing as billing
 import inventory as inventory
 
+// Application profile JS 2.1 inside the original twelve-word envelope.
+pub struct JobPage:
+    pub schema: Int
+    pub agreed: Int
+    pub tenant: Int
+    pub count: Int
+    pub first: Int
+    pub bytes1: Int
+    pub text1: Int
+    pub tail1: Int
+    pub second: Int
+    pub bytes2: Int
+    pub text2: Int
+    pub tail2: Int
+
+struct Status:
+    position: Int
+    state: String
+
+func matches(n: Int, high: Int, low: Int, value: borrow String) -> Bool:
+    if n != value.len:
+        return false
+    var a = 0
+    var b = 0
+    for i in 0..<8:
+        var byte = 0
+        if i < n:
+            byte = value[i] as Int
+        if i < 4:
+            a = a * 256 + byte
+        else:
+            b = b * 256 + byte
+    return a == high && b == low
+
+func item(position: Int, n: Int, high: Int, low: Int) -> Status:
+    if matches(n, high, low, "pending"):
+        return Status(position: position, state: "pending")
+    if matches(n, high, low, "done"):
+        return Status(position: position, state: "done")
+    if matches(n, high, low, "failed"):
+        return Status(position: position, state: "failed")
+    return Status(position: 0, state: "")
+
+func totals(job: borrow Status) -> Int:
+    if job.state == "pending":
+        return 1
+    if job.state == "failed":
+        return 256
+    return 16
+
 pub service Gateway:
     func checkout(customer: Int, count: Int) -> Int
     uses budget
@@ -18,6 +68,29 @@ pub service Gateway:
             return -2
         let invoice = billing.Invoice(units: units, price: 7)
         return billing.charge(invoice)
+
+    func status_profile(schema: Int, features: Int, items: Int, bytes: Int, words: Int) -> Int:
+        if schema != 0x4a530201 || features != 15 || items != 2 || bytes != 8 || words != 12:
+            return -1
+        return 0xf02080c
+
+    func job_status(page: JobPage) -> Int:
+        if page.schema != 0x4a530201 || page.agreed != 0xf02080c:
+            return -1
+        if page.tenant <= 0 || page.count < 1 || page.count > 2:
+            return -2
+        let first = item(page.first, page.bytes1, page.text1, page.tail1)
+        if first.position <= 0:
+            return -2
+        var sum = totals(first)
+        if page.count == 2:
+            let second = item(page.second, page.bytes2, page.text2, page.tail2)
+            if second.position <= first.position:
+                return -2
+            sum += totals(second)
+        else if page.second != 0 || page.bytes2 != 0 || page.text2 != 0 || page.tail2 != 0:
+            return -2
+        return 0x4a530000 + sum
 
 func main() -> Int
 uses budget

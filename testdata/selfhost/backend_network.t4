@@ -1,0 +1,201 @@
+// Independent loopback DNS, Unix and TLS peers for the reactor probes.
+module backend_network
+
+import backend_fixture as fx
+import backend_tool as t
+import driver.content as content
+import driver.document as data
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.http.message as msg
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+import runtime.stream as stream
+
+var buf: w.Buffer
+var opts: [2]Int
+var trusted: tls.Context
+
+func option(fd: Int, key: Int, value: Int) -> Bool
+uses io:
+    opts[0] = value
+    var size = 4u64
+    if key == 13:
+        size = 8u64
+    unsafe:
+        return linux.syscall5(54u64, fd as u64, 1u64, key as u64, opts.ptr as u64, size) == 0i64
+
+func configure(src: Int, key: borrow String, n: Int) -> Int
+uses io:
+    t.require(n >= 0 && n < 65536, "invalid fixture setting")
+    let part = str.literal(key)
+    let prefix = str.intern(paths.slice(str.text(part), 0, key.len - 1))
+    return t.replace(src, key, str.join(prefix, "", t.numeric(n)))
+
+func compile(src: Int, optimized: Bool, linked: Bool) -> Int
+uses io, link:
+    t.write("main.t4", src)
+    var cmd = t.build("child", optimized, linked)
+    t.arg(cmd, "--actor-workers=1")
+    if !optimized:
+        t.arg(cmd, "-O2")
+    return t.compile(cmd, t.path_in("main.t4"), "")
+
+func held(dns: inout net.UdpSocket) -> Bool
+uses io:
+    let first = net.udp_recv_from(dns, buf, 0, 512)
+    return first.status == 0 && first.length == 27 &&
+        w.equals_text(buf, 12, "\x04held\x04test\x00\x00\x01\x00\x01")
+
+func lookup(dns: inout net.UdpSocket, n: Int) -> Bool
+uses io:
+    let packet = net.udp_recv_from(dns, buf, 0, 512)
+    var kind = 1
+    var length = 4
+    if n == 1:
+        kind = 28
+        length = 16
+    if packet.status != 0 || packet.length != 30 ||
+       !w.equals_text(buf, 12, "\x07address\x04test\x00") ||
+       w.u16be_at(buf, 26) != kind || w.u16be_at(buf, 28) != 1:
+        return false
+    if n == 2:
+        let bad = w.byte_at(buf, 0) ^ 1
+        w.put_byte(buf, 0, bad as u8)
+    w.put_text(buf, 2, "\x81\x80\x00\x01\x00\x01\x00\x00\x00\x00")
+    w.put_u16be(buf, 30, 0xc00cu16)
+    w.put_u16be(buf, 32, kind as u16)
+    w.put_u16be(buf, 34, 1u16)
+    w.put_u32be(buf, 36, 30u32)
+    w.put_u16be(buf, 40, length as u16)
+    w.clear(buf, 42, length)
+    if kind == 1:
+        w.put_byte(buf, 42, 127u8)
+    w.put_byte(buf, 41 + length, 1u8)
+    if n == 3:
+        length -= 1
+    return net.udp_send_to(dns, packet.from, buf, 0, 42 + length) == 42 + length
+
+func resolve() -> Int
+uses io, link:
+    var dns = net.udp_bind(net.loopback4(0), 2000)
+    defer:
+        net.udp_close(dns)
+    let port = net.port(net.udp_local_address(dns).address)
+    let code = paths.read(t.fixture("backend_cases/dns.t4"))
+    compile(configure(code, "PORT: Int = 0", port), true, false)
+    var child = t.launch("child")
+    var ok = held(dns)
+    for i in 0..<4:
+        ok = ok && lookup(dns, i)
+    t.require(t.stopped(child, 0, 3000) && ok, "DNS peer")
+    print("PASS A, AAAA, wrong ID, short reply and independent DNS timeout\n")
+    return 0
+
+func unix_exchange(listener: borrow net.UnixListener) -> Bool
+uses io:
+    var peer = net.accept(listener)
+    defer:
+        net.close(peer)
+    if peer.status != 0 || !w.put_text(buf, 0, "go") || net.write(peer, buf, 0, 2) != 2 ||
+       linux.syscall2(48u64, net.descriptor(peer) as u64, 1u64) != 0i64:
+        return false
+    return t.exact(net.descriptor(peer), buf, 0, 2, 2000) && w.equals_text(buf, 0, "go") &&
+        net.read(peer, buf, 0, 1) == 0
+
+func transfer(session: borrow tls.Stream, local: borrow net.UnixListener) -> Bool
+uses io, link:
+    if tls.write_text(session, "a") != 1 || tls.write_text(session, "bcd") != 3 ||
+       !unix_exchange(local):
+        return false
+    var count = 0
+    let start = "abcd"
+    while count < 1048576:
+        let n = tls.read_raw(session, w.write_ptr(buf, 0, 4096), 4096)
+        if n <= 0:
+            return false
+        for i in 0..<n:
+            let at = (count + i) % 16384
+            var expected = 0
+            if at < 4:
+                expected = start[at] as Int
+            if w.byte_at(buf, i) != expected:
+                return false
+        count += n
+    return count == 1048576 && tls.read_raw(session, w.write_ptr(buf, 0, 1), 1) == 0 &&
+        tls.shutdown(session) == 1
+
+func transport(local: borrow net.UnixListener, context: borrow tls.Context, mode: Int) -> Int
+uses io, link:
+    var listener = net.tcp_listen(net.loopback4(0), 1, 6000)
+    defer:
+        net.close_listener(listener)
+    t.require(option(net.listener_descriptor(listener), 8, 4096), "receive buffer")
+    var source = paths.read(t.fixture("backend_cases/transport.t4"))
+    source = configure(source, "PORT: Int = 0", net.local_port(listener))
+    source = configure(source, "MODE: Int = 0", mode)
+    if mode == 1:
+        source = t.replace(source, "localhost\\x00", str.literal("wrong.test\\x00"))
+    compile(source, true, true)
+    var child = t.launch("child")
+    var socket = net.accept(listener)
+    defer:
+        net.close(socket)
+    var ok = socket.status == 0
+    if ok && mode != 3:
+        var session = tls.accept(context, net.descriptor(socket))
+        if mode == 1 || mode == 2:
+            ok = session.status != 0
+        else if mode == 4:
+            ok = session.status == 0 && option(net.descriptor(socket), 13, 1)
+        else:
+            ok = session.status == 0 && transfer(session, local)
+        tls.close(session)
+        net.close(socket)
+    t.log("transport mode", mode)
+    return t.require(t.stopped(child, 0, 6000) && ok, "TLS transport")
+
+func identities() -> Int
+uses io, link:
+    t.require(fx.certificate("ca.key", "ca.pem") && fx.certificate("other.key", "other.pem"),
+        "test certificates")
+    trusted = tls.server_context("ca.pem\x00", "ca.key\x00")
+    var other = tls.server_context("other.pem\x00", "other.key\x00")
+    let key = "ca.key\x00"
+    let next = "other.key\x00"
+    let path = "progress.sock\x00"
+    unsafe:
+        t.require(linux.syscall1(87u64, key.ptr as u64) == 0i64 &&
+            linux.syscall1(87u64, next.ptr as u64) == 0i64, "test key retirement")
+    t.require(tls.disable_tickets(trusted) && tls.disable_tickets(other), "TLS contexts")
+    var local = net.unix_listen(path, 1, 4000)
+    defer:
+        net.close_listener(local)
+        tls.close_context(other)
+        unsafe:
+            linux.syscall1(87u64, path.ptr as u64)
+    t.require(local.status == 0, "Unix listener")
+    for i in 0..<5:
+        if i == 2:
+            transport(local, other, i)
+        else:
+            transport(local, trusted, i)
+    print("PASS Unix progress before TLS drain, 1 MiB exact, identity, timeout and reset\n")
+    return 0
+
+func main() -> Int
+uses io, link:
+    t.enter(t.open("network", 2))
+    buf = w.allocate(65536)
+    defer:
+        w.close(buf)
+        tls.close_context(trusted)
+        t.close()
+    resolve()
+    identities()
+    client()
+    return cancellation()

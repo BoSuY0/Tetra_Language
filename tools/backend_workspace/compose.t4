@@ -1,0 +1,204 @@
+// Native offline composition. The compiler owns resolution, permission
+// checks and Tetra.lock. Run from a root containing examples/services.
+module compose
+
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as proc
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+import runtime.supervised_capture as capture
+
+var scratch: wire.Buffer
+var errors: wire.Buffer
+var total: Int
+
+func require(ok: Bool, why: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(why)
+    return 0
+
+func copy_file(source: Int, dest: Int, name: Int) -> Int
+uses io:
+    let n = files.read(source, str.text(name), scratch)
+    require(n > 0, "missing or oversized package input")
+    total += 1
+    require(total <= 1024, "package input limit")
+    return files.create_mode(dest, str.terminated(name), wire.view(scratch, 0, n), 384)
+
+func directory(parent: Int, name: Int) -> Int
+uses io:
+    let fd = files.directory(parent, str.text(name), false)
+    require(fd >= 0, "missing source directory")
+    return fd
+
+func copy_tree(source: Int, dest: Int, name: Int, level: Int) -> Int
+uses io:
+    let src = directory(source, name)
+    let out = files.create_dir(dest, str.text(name))
+    defer:
+        linux.close(src as i64)
+        linux.close(out as i64)
+    entries.start(level)
+    while entries.advance(src, level):
+        let leaf = str.intern(entries.name(level))
+        if entries.kind(level) == 4:
+            copy_tree(src, out, leaf, level + 1)
+        else:
+            require(entries.kind(level) == 8, "refusing special package file")
+            copy_file(src, out, leaf)
+    return 0
+
+func dependency(home: Int, libs: Int, name: Int) -> Int
+uses io:
+    let src = directory(libs, name)
+    let dest = files.create_dir(home, str.text(name))
+    defer:
+        linux.close(src as i64)
+        linux.close(dest as i64)
+    copy_file(src, dest, str.literal("Capsule.t4"))
+    copy_tree(src, dest, str.literal("src"), 0)
+    bin.raw("    dependency \"tetra://libs/")
+    str.emit(name)
+    bin.raw("\" \"^1.0.0\" \"../")
+    str.emit(name)
+    return bin.raw("\"\n")
+
+func assemble(home: Int, name: Int, feature: Int) -> Int
+uses io:
+    let base = directory(-100, str.literal("examples/services"))
+    let api = directory(base, str.literal("tetra-api"))
+    let libs = directory(base, str.literal("integrations"))
+    let app = files.create_dir(home, wire.text_view("api"))
+    let src = files.create_dir(app, wire.text_view("src"))
+    defer:
+        linux.close(base as i64)
+        linux.close(api as i64)
+        linux.close(libs as i64)
+        linux.close(app as i64)
+        linux.close(src as i64)
+    let entry = str.join(name, ".t4", 0)
+    copy_file(api, src, entry)
+    if !str.is(name, "monitor"):
+        copy_file(api, src, str.literal("main.t4"))
+        copy_tree(api, src, str.literal("main.parts"), 0)
+        copy_tree(api, app, str.literal("migrations"), 0)
+    let mark = bin.pos()
+    bin.raw("manifest \"tetra.capsule.v1\"\ncapsule Jobs:\n")
+    bin.raw("    id \"tetra://apps/jobs\"\n    version \"1.0.0\"\n    entry \"src/")
+    str.emit(entry)
+    bin.raw("\"\n    source \"src\"\n    target \"linux-x64\"\n")
+    bin.raw("    permission \"io\"\n    permission \"runtime\"\n    permission \"link\"\n")
+    dependency(home, libs, str.literal("jobwire"))
+    dependency(home, libs, feature)
+    bin.raw("    allow:\n")
+    if str.is(name, "cached"):
+        bin.raw("        env.read(\"TETRA_CACHE_PORT\")\n")
+    bin.raw("        ffi.allow(\"tetra://libs/")
+    str.emit(feature)
+    bin.raw("\")\n")
+    files.create_mode(app, wire.text_view("Capsule.t4\x00"), bin.tail(mark), 384)
+    bin.rewind(mark)
+    return 0
+
+func arg(cmd: inout proc.Command, text: borrow String) -> Int
+uses io:
+    return require(proc.arg(cmd, text) == 0, "invalid compiler argument")
+
+func run(cc: Int, output: Int, stage: Int) -> Int
+uses io, link:
+    var cmd = proc.command_view(str.text(cc))
+    defer:
+        proc.close_command(cmd)
+    require(proc.inherit_environment(cmd, false) == 0, "bad compiler command")
+    require(proc.env(cmd, "PATH", "") == 0, "cannot set empty compiler PATH")
+    if stage == 0:
+        arg(cmd, "eco")
+        arg(cmd, "verify")
+        arg(cmd, "--lock")
+        arg(cmd, "api/Tetra.lock")
+        arg(cmd, "api/Capsule.t4")
+    else:
+        if stage == 1:
+            arg(cmd, "check")
+        else:
+            arg(cmd, "build")
+            arg(cmd, "--target")
+            arg(cmd, "linux-x64")
+            arg(cmd, "-l")
+            arg(cmd, "ssl")
+            arg(cmd, "-l")
+            arg(cmd, "crypto")
+            arg(cmd, "--actor-workers=1")
+            arg(cmd, "-O2")
+            arg(cmd, "-o")
+            require(proc.arg_view(cmd, str.text(output)) == 0, "invalid output")
+        arg(cmd, "api")
+    let result = capture.run(cmd, scratch, errors, 40000)
+    stream.write(1, wire.view(scratch, 0, result.stdout_len))
+    stream.write(2, wire.view(errors, 0, result.stderr_len))
+    return require(result.status == 0 && result.exit.status == 0 && result.exit.signal == 0 &&
+        result.exit.code == 0, "native compiler stage failed")
+
+func lock_hash() -> Int
+uses io:
+    let size = files.read(-100, wire.text_view("api/Tetra.lock"), scratch)
+    require(size > 0, "missing dependency lock")
+    return str.intern(digest.hex(wire.view(scratch, 0, size)))
+
+func integration(name: Int) -> Int
+uses io:
+    if str.is(name, "cached"):
+        return str.literal("jobcache")
+    if str.is(name, "streamed"):
+        return str.literal("jobstream")
+    if str.is(name, "multiplexed"):
+        return str.literal("jobedge")
+    if str.is(name, "monitor"):
+        return str.literal("jobstatus")
+    return host.fail("unknown integration")
+
+func main() -> Int
+uses io, link:
+    str.start()
+    let end = host.read_args()
+    let a = host.next_arg(0)
+    let b = host.next_arg(a)
+    let c = host.next_arg(b)
+    require(c < end && host.next_arg(c) == end, "compose COMPILER PRIVATE_DIR FEATURE")
+    let cc = paths.absolute(str.intern(host.argument_view(a)))
+    let work = paths.absolute(str.intern(host.argument_view(b)))
+    let name = str.intern(host.argument_view(c))
+    let feature = integration(name)
+    let parent = directory(-100, work)
+    require(files.owned_directory(parent, true), "need an owner-only work directory")
+    linux.syscall1(95u64, 63u64)
+    let home = files.create_dir(parent, wire.text_view("project"))
+    scratch = wire.allocate(2097152)
+    errors = wire.allocate(1048576)
+    defer:
+        linux.close(parent as i64)
+        linux.close(home as i64)
+        wire.close(errors)
+        wire.close(scratch)
+    var output = paths.child(work, "backend")
+    if str.is(name, "monitor"):
+        output = paths.child(work, "monitor")
+    require(files.open(-100, str.text(output), 2097152) == -2, "output must be new")
+    assemble(home, name, feature)
+    require(linux.syscall1(81u64, home as u64) == 0i64, "cannot enter project")
+    run(cc, output, 0)
+    let lock = lock_hash()
+    run(cc, output, 1)
+    require(lock_hash() == lock, "check changed lock")
+    run(cc, output, 2)
+    require(lock_hash() == lock, "build changed lock")
+    print("native composition: verified lock, check and build; lock unchanged\n")
+    return 0

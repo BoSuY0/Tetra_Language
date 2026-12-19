@@ -1,0 +1,39 @@
+module epoch
+
+async func parked() -> Int
+uses runtime:
+    return core.sleep_ms(30000)
+
+async func check(cap: cap.io) -> Int
+uses io, runtime, tasks:
+    let before = core.time_now_ms()
+    if before < 2147483000 || before >= 2147483646:
+        return 1
+    let deadline = core.deadline_ms(800)
+    if deadline <= 0 || deadline > 800 || core.timer_ready(deadline):
+        return 2
+    if !core.timer_ready(0) || core.deadline_ms(2147483647) != 2147483646:
+        return 3
+    let scope = core.task_scope_open(deadline)
+    let child = core.start_async(scope, parked())
+    if core.wait_fd(64, 1, deadline, cap) != -110:
+        return 4
+    if core.time_now_ms() >= before || !core.timer_ready(deadline):
+        return 5
+    match await child:
+    case FutureResult<Int>.timed_out:
+        if core.task_scope_close(scope) != 0:
+            return 6
+    case _:
+        return 7
+    if core.wait_fd(64, 1, deadline, cap) != -110:
+        return 8
+    let next = core.deadline_ms(10)
+    if core.sleep_until(next) != 0 || !core.timer_ready(next):
+        return 9
+    return 0
+
+async func main() -> Int
+uses capability, io, runtime, tasks:
+    unsafe:
+        return await check(core.cap_io())

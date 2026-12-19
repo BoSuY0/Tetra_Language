@@ -1,0 +1,179 @@
+// Exercise one interactive native server per session. Apply actual wire edits
+// to disposable files, then compile and run the edited graphs.
+module backend_editor
+
+import backend_api as api
+import backend_fixture as fx
+import backend_process as service
+import backend_tool as t
+import driver.document as data
+import driver.documents as docs
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.net.poll as poll
+import lib.core.process as proc
+import lib.core.string.utf8 as utf8
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.files as files
+import runtime.stream as stream
+
+var file: [3]Int
+var uri: [3]Int
+var version: [3]Int
+var live: [3]Int
+var related: Int
+var request: Int
+var input: Int
+var output: Int
+var scratch: w.Buffer
+var reply: data.Document
+
+func prepare(index: Int, folder: Int, name: borrow String) -> Int
+uses io:
+    file[index] = paths.child(folder, name)
+    version[index] = 0
+    live[index] = paths.read(file[index])
+    let hex = "0123456789ABCDEF"
+    let value = str.text(file[index])
+    let at = bin.pos()
+    bin.raw("file://")
+    for i in 0..<value.len:
+        let c = w.view_byte(value, i)
+        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+           c == 47 || c == 45 || c == 46 || c == 95 || c == 126:
+            bin.byte0(c)
+        else:
+            bin.byte0(37)
+            bin.byte0(hex[c / 16] as Int)
+            bin.byte0(hex[c % 16] as Int)
+    uri[index] = str.capture(at)
+    return 0
+
+func graph() -> Int
+uses io:
+    edit(0, live[0], false)
+    definition("price()", 1)
+    edit(1, t.replace(live[1], "return 7", str.literal("return 9")), false)
+    edit(0, t.replace(live[0], "shadow(7)", str.literal("shadow(9)")), false)
+    let refs = query("references", 1, "price", "", 0, 0)
+    t.require(data.is_array(reply, refs), "missing references")
+    var row = refs + 1
+    var seen = 0
+    while row < data.token(reply, refs).next:
+        let index = identify(row)
+        t.require((seen & (1 << index)) == 0, "duplicate reference")
+        seen = seen | (1 << index)
+        row = data.token(reply, row).next
+    t.require(seen == 7, "expected all three bindings")
+    let hover = query("hover", 0, "price()", "", 0, 0)
+    let info = doc.field(reply, data.field(reply, hover, "contents"), "value")
+    t.require(t.occurrences(info, "price() -> Int") == 1, "wrong hover signature")
+    let entries = query("completion", 0, "price()", "", 0, 0)
+    var found = false
+    row = entries + 1
+    while row < data.token(reply, entries).next:
+        if str.is(doc.field(reply, row, "label"), "shadow"):
+            found = true
+        row = data.token(reply, row).next
+    t.require(found, "missing shadow completion")
+    query("rename", 0, "price()", "shadow", -32602, 0)
+    query("rename", 0, "price()", "func", -32602, 0)
+    query("rename", 1, "price", "cost", -32800, 1)
+    query("rename", 1, "price", "cost", -32800, 2)
+    diagnostics(1, false)
+    apply(query("rename", 1, "price", "cost", 0, 0), 3)
+    t.require(t.occurrences(paths.read(file[0]), "price") == 4, "renamed unrelated identifier")
+    return t.require(t.occurrences(paths.read(file[1]), "return 9") == 1, "lost unsaved edit")
+
+func fixes() -> Int
+uses io:
+    fix("module main\nfunc main() -> Int:\n    print(\"🌐\")\n    return 0\n")
+    fix("module main\nfunc main() -> Int:\n    let x = 2\n    x = 0\n    return x\n")
+    fix("module main\nfunc main() -> Int:\n    return item.cost() - 9\n")
+    print("PASS rechecked effect, mutability and import fixes\n")
+    return 0
+
+func routes() -> Int
+uses io:
+    edit(0, live[0], false)
+    edit(1, t.replace(live[1], "module main", str.literal("module main\n// 🌐")), false)
+    apply(query("rename", 0, "jobs(server", "job_routes", 0, 0), 2)
+    edit(1, paths.read(file[1]), false)
+    t.require(related == 1, "missing caller diagnostic")
+    edit(0, paths.read(file[0]), false)
+    return definition("job_routes", 1)
+
+func probe(f: inout fx.Fixture) -> Int
+uses io, link:
+    var child = fx.launch(f, 0, 2)
+    let port = service.announcement(child)
+    let ok = port > 0 && api.health(port) && service.no_children(child)
+    if !fx.stopped(child, 15, 2000) || !ok:
+        return 11
+    print("PASS renamed service handler across ordered parts and served /health\n")
+    return 0
+
+func copy(name: borrow String) -> Int
+uses io:
+    let src = paths.child(paths.child(t.repo(), "examples/services/tetra-api"), name)
+    let dst = paths.child(t.path_in("project/api"), name)
+    return paths.install(dst, -1, str.text(paths.read(src)))
+
+func application() -> Int
+uses alloc, io, link, mem:
+    copy("main.t4")
+    copy("main.parts/jobs.t4")
+    copy("main.parts/records.t4")
+    copy("migrations/001_jobs.sql")
+    let folder = t.path_in("project/api")
+    prepare(0, folder, "main.t4")
+    prepare(1, folder, "main.parts/jobs.t4")
+    session(folder, 2)
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "-O2")
+    t.arg(cmd, "-l")
+    t.arg(cmd, "ssl")
+    t.arg(cmd, "-l")
+    t.arg(cmd, "crypto")
+    t.arg(cmd, "-o")
+    t.path(cmd, t.path_in("backend"))
+    t.path(cmd, file[0])
+    t.run(cmd, 0)
+    let run = t.path_in("fixture")
+    files.close(paths.directories(run, true))
+    t.enter(run)
+    return fx.run_local(probe)
+
+func main() -> Int
+uses alloc, io, link, mem:
+    t.open("editor 🌐", 2)
+    scratch = w.allocate(128)
+    reply = data.allocate(2097152)
+    defer:
+        data.close(reply)
+        w.close(scratch)
+        t.close()
+    t.put("item.t4", "module item\npub func price() -> Int:\n    return 7\n")
+    t.put("api.t4", "module api\npub import item.{ price }\n")
+    let at = bin.pos()
+    bin.raw("module main\nimport api as service\nfunc shadow(price: Int) -> Int:\n")
+    bin.raw("    return price\nfunc main() -> Int:\n    let note = \"🌐price\"\n")
+    bin.raw("    return service.price() - shadow(7) // price\n")
+    t.write("main.t4", str.capture(at))
+    prepare(0, t.root(), "main.t4")
+    prepare(1, t.root(), "item.t4")
+    prepare(2, t.root(), "api.t4")
+    session(t.root(), 0)
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "run")
+    t.path(cmd, file[0])
+    t.run(cmd, 0)
+    print("PASS 3 files, 3 bindings, 2 rejected and 2 canceled renames; executable exit 0\n")
+    prepare(0, t.root(), "main.t4")
+    session(t.root(), 1)
+    return application()

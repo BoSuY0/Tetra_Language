@@ -1,0 +1,138 @@
+module lib.core.http2.hpack
+
+// RFC 7541 Appendix A. Index zero denotes a literal name, never a table entry.
+func static_name(index: Int) -> String:
+    if index == 1:
+        return ":authority"
+    if index <= 3:
+        return ":method"
+    if index <= 5:
+        return ":path"
+    if index <= 7:
+        return ":scheme"
+    if index <= 14:
+        return ":status"
+    if index == 15:
+        return "accept-charset"
+    if index == 16:
+        return "accept-encoding"
+    if index == 17:
+        return "accept-language"
+    if index == 18:
+        return "accept-ranges"
+    if index == 19:
+        return "accept"
+    if index == 20:
+        return "access-control-allow-origin"
+    if index == 21:
+        return "age"
+    if index == 22:
+        return "allow"
+    if index == 23:
+        return "authorization"
+    if index == 24:
+        return "cache-control"
+    if index == 25:
+        return "content-disposition"
+    if index == 26:
+        return "content-encoding"
+    if index == 27:
+        return "content-language"
+    if index == 28:
+        return "content-length"
+    if index == 29:
+        return "content-location"
+    if index == 30:
+        return "content-range"
+    if index == 31:
+        return "content-type"
+    if index == 32:
+        return "cookie"
+    if index == 33:
+        return "date"
+    if index == 34:
+        return "etag"
+    if index == 35:
+        return "expect"
+    if index == 36:
+        return "expires"
+    if index == 37:
+        return "from"
+    if index == 38:
+        return "host"
+    if index == 39:
+        return "if-match"
+    if index == 40:
+        return "if-modified-since"
+    if index == 41:
+        return "if-none-match"
+    if index == 42:
+        return "if-range"
+    if index == 43:
+        return "if-unmodified-since"
+    if index == 44:
+        return "last-modified"
+    if index == 45:
+        return "link"
+    if index == 46:
+        return "location"
+    if index == 47:
+        return "max-forwards"
+    if index == 48:
+        return "proxy-authenticate"
+    if index == 49:
+        return "proxy-authorization"
+    if index == 50:
+        return "range"
+    if index == 51:
+        return "referer"
+    if index == 52:
+        return "refresh"
+    if index == 53:
+        return "retry-after"
+    if index == 54:
+        return "server"
+    if index == 55:
+        return "set-cookie"
+    if index == 56:
+        return "strict-transport-security"
+    if index == 57:
+        return "transfer-encoding"
+    if index == 58:
+        return "user-agent"
+    if index == 59:
+        return "vary"
+    if index == 60:
+        return "via"
+    return "www-authenticate"
+
+func static_value(index: Int) -> String:
+    if index == 2:
+        return "GET"
+    if index == 3:
+        return "POST"
+    if index == 4:
+        return "/"
+    if index == 5:
+        return "/index.html"
+    if index == 6:
+        return "http"
+    if index == 7:
+        return "https"
+    if index == 8:
+        return "200"
+    if index == 9:
+        return "204"
+    if index == 10:
+        return "206"
+    if index == 11:
+        return "304"
+    if index == 12:
+        return "400"
+    if index == 13:
+        return "404"
+    if index == 14:
+        return "500"
+    if index == 16:
+        return "gzip, deflate"
+    return ""

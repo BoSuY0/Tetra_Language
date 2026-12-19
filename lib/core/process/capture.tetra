@@ -1,4 +1,4 @@
-// Bounded stdout and stderr capture. The child's stdin is closed.
+// Bounded process I/O. Close stdin immediately unless an input was supplied.
 module lib.core.process.capture
 
 import lib.core.net.poll as clock
@@ -18,7 +18,7 @@ struct Capture:
     exited: Bool
 
 const POLL: Int = 24
-const PROBE: Int = 48
+const PROBE: Int = 56
 const WORK_BYTES: Int = 128
 
 func rejected(status: Int) -> Output:
@@ -60,6 +60,7 @@ uses io:
 
 func collect(
     child: inout process.Child,
+    input: wire.View,
     output: inout wire.Buffer,
     error: inout wire.Buffer,
     scratch: inout wire.Buffer,
@@ -68,9 +69,11 @@ func collect(
 ) -> Int
 uses io:
     unsafe:
-        let fds = wire.write_ptr(scratch, POLL, 24) as *mut linux.PollFD
+        let fds = wire.write_ptr(scratch, POLL, 32) as *mut linux.PollFD
         let err_fd = fds.offset(1isize)
         let proc_fd = fds.offset(2isize)
+        let in_fd = fds.offset(3isize)
+        var offset = 0
         while !state.exited || process.stdout(child) >= 0 || process.stderr(child) >= 0:
             let time = clock.now_ms(scratch)
             if time < 0i64:
@@ -83,7 +86,8 @@ uses io:
             fds.write(linux.PollFD(fd: process.stdout(child), events: 1, revents: 0))
             err_fd.write(linux.PollFD(fd: process.stderr(child), events: 1, revents: 0))
             proc_fd.write(linux.PollFD(fd: identity, events: 1, revents: 0))
-            let ready = linux.syscall3(7u64, fds as u64, 3u64, (deadline - time) as u64)
+            in_fd.write(linux.PollFD(fd: process.stdin(child), events: 4, revents: 0))
+            let ready = linux.syscall3(7u64, fds as u64, 4u64, (deadline - time) as u64)
             if ready == -linux.EINTR as i64:
                 continue
             if ready < 0i64:
@@ -92,6 +96,15 @@ uses io:
                 return -linux.ETIMEDOUT
             if proc_fd.read().revents != 0:
                 state.exited = true
+            if in_fd.read().revents != 0:
+                let p = input.data.offset(offset as isize)
+                let n = linux.write(process.stdin(child) as i64, p, (input.len - offset) as usize)
+                if n > 0i64:
+                    offset += n as Int
+                    if offset == input.len:
+                        process.close_stdin(child)
+                else if n != -linux.EAGAIN as i64 && n != -linux.EINTR as i64:
+                    return -linux.EIO
             let sent = take_ready(fds.read(), output, scratch, state.stdout_len)
             if sent == 0:
                 process.close_stdout(child)
@@ -106,6 +119,8 @@ uses io:
                 state.stderr_len = state.stderr_len + errors
             else if errors != -linux.EAGAIN:
                 return errors
+        if offset != input.len:
+            return -linux.EIO
     return 0
 
 // Run and reap the child before returning. A timeout or insufficient space stops it.
@@ -115,6 +130,48 @@ pub func output(
     stdout: inout wire.Buffer,
     stderr: inout wire.Buffer,
     timeout_ms: Int
+) -> Output
+uses io, link:
+    return run(command, wire.text_view(""), stdout, stderr, timeout_ms, false)
+
+// Own the process group until the leader is reaped. Descendants that
+// explicitly leave the group require their own supervisor.
+pub func output_group(
+    command: borrow process.Command,
+    stdout: inout wire.Buffer,
+    stderr: inout wire.Buffer,
+    timeout_ms: Int
+) -> Output
+uses io, link:
+    return run(command, wire.text_view(""), stdout, stderr, timeout_ms, true)
+
+// The application must ignore SIGPIPE. Drain both output pipes while writing;
+// all three pipes and the final child exit share a single deadline.
+pub func exchange_group(
+    command: borrow process.Command,
+    input: wire.View,
+    stdout: inout wire.Buffer,
+    stderr: inout wire.Buffer,
+    timeout_ms: Int
+) -> Output
+uses io, link:
+    if !wire.valid_view(input):
+        return rejected(-linux.EINVAL)
+    return run(command, input, stdout, stderr, timeout_ms, true)
+
+func start(command: borrow process.Command, flags: Int, group: Bool) -> process.Child
+uses io, link:
+    if group:
+        return process.spawn_group(command, flags)
+    return process.spawn(command, flags)
+
+func run(
+    command: borrow process.Command,
+    input: wire.View,
+    stdout: inout wire.Buffer,
+    stderr: inout wire.Buffer,
+    timeout_ms: Int,
+    group: Bool
 ) -> Output
 uses io, link:
     if timeout_ms <= 0:
@@ -128,18 +185,48 @@ uses io, link:
     if now < 0i64:
         return rejected(-linux.EIO)
     let flags = process.PIPE_STDIN | process.PIPE_STDOUT | process.PIPE_STDERR
-    var child = process.spawn(command, flags)
+    let deadline = now + timeout_ms as i64
+    var child = start(command, flags, group)
+    // A queued compiler must consume the same deadline as capture. No child
+    // or pipe from the rejected spawn is live during backoff.
+    while child.status == process.COMPILER_BUSY:
+        let time = clock.now_ms(scratch)
+        if time < 0i64:
+            return rejected(-linux.EIO)
+        if time >= deadline:
+            return rejected(-linux.ETIMEDOUT)
+        var delay = deadline - time
+        if delay > 8i64:
+            delay = 8i64
+        linux.syscall3(7u64, 0u64, 0u64, delay as u64)
+        let resumed = clock.now_ms(scratch)
+        if resumed < 0i64:
+            return rejected(-linux.EIO)
+        if resumed >= deadline:
+            return rejected(-linux.ETIMEDOUT)
+        child = start(command, flags, group)
     if child.status != 0:
         return rejected(child.status)
-    process.close_stdin(child)
+    if input.len == 0:
+        process.close_stdin(child)
     var state = Capture(stdout_len: 0, stderr_len: 0, exited: false)
     var status = set_nonblocking(process.stdout(child))
     if status == 0:
         status = set_nonblocking(process.stderr(child))
     if status == 0:
-        status = collect(child, stdout, stderr, scratch, state, now + timeout_ms as i64)
+        if input.len > 0:
+            status = set_nonblocking(process.stdin(child))
+    if status == 0:
+        status = collect(child, input, stdout, stderr, scratch, state, deadline)
+    if group && process.pid(child) > 1:
+        // The unreaped leader pins this group ID. Do not signal it after wait.
+        let pid = process.pid(child) as i64
+        let stopped = linux.syscall2(62u64, (0i64 - pid) as u64, 9u64)
+        if stopped != 0i64 && stopped != -3i64 && status == 0:
+            status = stopped as Int
     if status != 0:
         process.kill(child, 9)
+    process.close_stdin(child)
     process.close_stdout(child)
     process.close_stderr(child)
     let exit = process.wait_in(child, scratch)

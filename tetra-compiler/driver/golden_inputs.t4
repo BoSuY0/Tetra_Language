@@ -14,7 +14,6 @@ import driver.structured as doc
 import driver.surface_packet as packet
 import lib.core.json.codec as codec
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import link.image as bin
 import link.json as json
 import runtime.files as files
@@ -120,8 +119,11 @@ uses io:
     return str.capture(0)
 
 func bound(
-    d: borrow data.Document, key: borrow String, file: borrow String,
-    bytes: wire.View, hash: Int
+    d: borrow data.Document,
+    key: borrow String,
+    file: borrow String,
+    bytes: wire.View,
+    hash: Int
 ) -> Bool
 uses io:
     let i = data.field(d, 0, key)
@@ -169,7 +171,11 @@ uses io:
     return wire.view(buf, 0, n)
 
 pub func load(
-    root: Int, approved: Bool, a: inout wire.Buffer, b: inout wire.Buffer, rgba: inout wire.Buffer
+    root: Int,
+    approved: Bool,
+    a: inout wire.Buffer,
+    b: inout wire.Buffer,
+    rgba: inout wire.Buffer
 ) -> Capture
 uses io:
     var fd: Int = -100
@@ -190,9 +196,12 @@ uses io:
         captured = read(fd, "capture.json")
         if approved:
             approval = read(fd, "approval.json")
-        linux.close(fd as i64)
+        files.close(fd)
     var c = Capture(name: 0, target: 0, frame: frame, raw: raw, pixels: pixels,
-        digest: content.hash(pixels), proof: proof, manifest: captured, approval: approval)
+        digest: content.hash(pixels),
+        proof: proof,
+        manifest: captured,
+        approval: approval)
     verify(c)
     if root == 0:
         c.name = flags.value("case")

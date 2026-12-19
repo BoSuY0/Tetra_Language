@@ -1,0 +1,240 @@
+// One authorized owner multiplexes a bounded set of descriptors. Only scalar
+// values enter core.wait_fd. A registration borrows the descriptor until it
+// completes or is canceled; remove it before closing the socket.
+module lib.core.net.reactor
+
+import lib.core.net.poll as poll
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Queue:
+    fd: Int
+    storage: wire.Buffer
+    capacity: Int
+    cursor: Int
+    prefer_io: Bool
+    count: Int
+    serial: u64
+    pub status: Int
+
+struct Watch:
+    token: u64
+    until: i64
+    fd: Int
+
+pub struct Event:
+    pub slot: Int
+    pub token: u64
+    pub status: Int
+    pub events: Int
+    pub delay: Int
+
+pub const READ: Int = 1
+pub const WRITE: Int = 4
+pub const CANCEL: Int = -125
+pub const TIMEOUT: Int = -110
+pub const BUSY: Int = -16
+pub const STALE: Int = -116
+pub const IDLE: Int = -11
+pub const HANGUP: Int = 8192
+const MAX_SLOTS: Int = 1024
+
+func empty(status: Int) -> Queue:
+    return Queue(
+        fd: -1,
+        storage: wire.empty(),
+        capacity: 0,
+        cursor: 0,
+        prefer_io: false,
+        count: 0,
+        serial: 0u64,
+        status: status,
+    )
+
+pub func open(capacity: Int) -> Queue
+uses io:
+    if capacity < 1 || capacity > MAX_SLOTS:
+        return empty(-linux.EINVAL)
+    let fd = linux.epoll_create(linux.EPOLL_CLOEXEC as u32)
+    if fd < 0i64:
+        return empty(fd as Int)
+    // Even the nested queue must satisfy the runtime's nonblocking check.
+    let flags = linux.syscall3(72u64, fd as u64, 4u64, 2048u64)
+    if flags < 0i64:
+        linux.close(fd)
+        return empty(flags as Int)
+    var q = empty(0)
+    q.storage = wire.allocate(32 + capacity * sizeof(Watch) as Int)
+    if q.storage.status != 0:
+        linux.close(fd)
+        return empty(q.storage.status)
+    q.capacity = capacity
+    q.fd = fd as Int
+    return q
+
+pub func close(q: inout Queue) -> Int
+uses io:
+    if q.fd < 0:
+        return 0
+    let status = linux.close(q.fd as i64) as Int
+    let released = wire.close(q.storage)
+    q = empty(-9)
+    if status != 0:
+        return status
+    return released
+
+pub func active(q: borrow Queue) -> Int:
+    return q.count
+
+pub func now(q: inout Queue) -> i64
+uses io:
+    return poll.now_ms(q.storage)
+
+func get(q: borrow Queue, slot: Int) -> Watch:
+    let size = sizeof(Watch) as Int
+    unsafe:
+        let address = wire.read_ptr(q.storage, 32 + slot * size, size) as *const Watch
+        return address.read()
+
+func store(q: inout Queue, slot: Int, row: Watch) -> void:
+    let size = sizeof(Watch) as Int
+    unsafe:
+        let address = wire.write_ptr(q.storage, 32 + slot * size, size) as *mut Watch
+        address.write(row)
+
+func empty_event(status: Int, delay: Int) -> Event:
+    return Event(slot: -1, token: 0u64, status: status, events: 0, delay: delay)
+
+// Every operation has a finite absolute monotonic deadline. FD -1 is a timer.
+// A successful registration returns its token, not a completion.
+pub func watch(q: inout Queue, slot: Int, fd: Int, events: Int, until: i64) -> Event
+uses io:
+    if q.status != 0 || slot < 0 || slot >= q.capacity || until < 0i64 || fd < -1:
+        return empty_event(-linux.EINVAL, 0)
+    if fd == -1 && events != 0 || fd >= 0 && (events == 0 || events & ~8197 != 0):
+        return empty_event(-linux.EINVAL, 0)
+    if get(q, slot).token != 0u64:
+        return empty_event(BUSY, 0)
+    if q.serial == 0x3fffffffffffffu64:
+        return empty_event(-75, 0)
+    q.serial += 1u64
+    let token = q.serial << 10 | slot as u64
+    if fd >= 0:
+        let flags = linux.syscall3(72u64, fd as u64, 3u64, 0u64)
+        if flags < 0i64 || flags & 2048i64 == 0i64:
+            return empty_event(-linux.EINVAL, 0)
+        unsafe:
+            let data = wire.write_ptr(q.storage, 16, 16) as *mut linux.EpollEvent
+            data.write(linux.EpollEvent(events: (events | 0x40000000) as u32, data: token))
+            let ptr0 = data as *const linux.EpollEvent
+            let added = linux.epoll_ctl(q.fd as i64, linux.EPOLL_CTL_ADD, fd as i64, ptr0)
+            if added != 0i64:
+                return empty_event(added as Int, 0)
+    store(q, slot, Watch(token: token, until: until, fd: fd))
+    q.count += 1
+    return Event(slot: slot, token: token, status: 0, events: 0, delay: 0)
+
+func complete(q: inout Queue, token: u64, status: Int, events: Int) -> Event
+uses io:
+    let slot = (token & 1023u64) as Int
+    if token == 0u64 || slot >= q.capacity:
+        return empty_event(STALE, 0)
+    let row = get(q, slot)
+    if row.token != token:
+        return empty_event(STALE, 0)
+    if row.fd >= 0:
+        let removed = linux.syscall4(233u64, q.fd as u64, 2u64, row.fd as u64, 0u64)
+        if removed != 0i64:
+            q.status = removed as Int
+            return empty_event(q.status, 0)
+    store(q, slot, Watch(token: 0u64, until: 0i64, fd: -1))
+    q.count -= 1
+    if status == TIMEOUT:
+        q.cursor = (slot + 1) % q.capacity
+    return Event(slot: slot, token: token, status: status, events: events, delay: 0)
+
+pub func cancel(q: inout Queue, token: u64) -> Event
+uses io:
+    return complete(q, token, CANCEL, 0)
+
+// Deadline wins at equality. Return at most one event per turn. epoll rotates
+// ready descriptors; the cursor rotates simultaneous timer expirations.
+pub func poll_one(q: inout Queue) -> Event
+uses io:
+    if q.status != 0:
+        return empty_event(q.status, 0)
+    if q.count == 0:
+        return empty_event(IDLE, 0)
+    let time = now(q)
+    if time < 0i64:
+        return empty_event(time as Int, 0)
+    var delay = 60000i64
+    var due = 0u64
+    var i = 0
+    while i < q.capacity:
+        let slot = (q.cursor + i) % q.capacity
+        let row = get(q, slot)
+        if row.token != 0u64:
+            let left = row.until - time
+            if left <= 0i64:
+                due = row.token
+                break
+            if left < delay:
+                delay = left
+        i += 1
+    // A producer can immediately rearm an expired timer for buffered work.
+    // Alternate it with kernel readiness without relaxing any FD deadline.
+    if due != 0u64 && !q.prefer_io:
+        q.prefer_io = true
+        return complete(q, due, TIMEOUT, 0)
+    unsafe:
+        let data = wire.write_ptr(q.storage, 16, 16) as *mut linux.EpollEvent
+        let count = linux.epoll_wait(q.fd as i64, data, 1, 0)
+        if count == 1i64:
+            let event = data.read()
+            q.prefer_io = false
+            let active_watch = get(q, (event.data & 1023u64) as Int)
+            if time >= active_watch.until:
+                return complete(q, event.data, TIMEOUT, 0)
+            return complete(q, event.data, 0, event.events as Int)
+        if count < 0i64 && count != -linux.EINTR as i64:
+            return empty_event(count as Int, 0)
+    if due != 0u64:
+        q.prefer_io = true
+        return complete(q, due, TIMEOUT, 0)
+    return empty_event(IDLE, delay as Int)
+
+func park(fd: Int, delay: Int, cap: cap.io) -> Int
+uses io, runtime:
+    return core.wait_fd(fd, READ, core.deadline_ms(delay), cap)
+
+// Park only after poll_one reports IDLE. The scheduler remains the owner
+// of all top-level descriptor waits in an actor process.
+pub func suspend(q: borrow Queue, event: Event, cap: cap.io) -> Int
+uses io, runtime:
+    if event.status != IDLE || event.delay <= 0:
+        return -linux.EINVAL
+    return park(q.fd, event.delay, cap)
+
+// For a dedicated process with its own signal supervisor, no actors and
+// no scheduler threads across fork. Wait on the entire ready set, never
+// on an individual connection. This is a synchronous process-level wait.
+pub func wait_process(q: inout Queue, event: Event, cap: cap.io) -> Int
+uses io, runtime:
+    if event.status != IDLE || event.delay <= 0:
+        return -linux.EINVAL
+    let time = now(q)
+    if time < 0i64:
+        return time as Int
+    return poll.until(q.storage, q.fd, poll.READ, time + event.delay as i64)
+
+pub func next(q: inout Queue, cap: cap.io) -> Event
+uses io, runtime:
+    while true:
+        let event = poll_one(q)
+        if event.status != IDLE || event.delay <= 0:
+            return event
+        let status = suspend(q, event, cap)
+        if status < 0 && status != TIMEOUT:
+            return empty_event(status, 0)
+    return empty_event(-linux.EIO, 0)

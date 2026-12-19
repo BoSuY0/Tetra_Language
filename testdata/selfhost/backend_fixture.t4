@@ -1,0 +1,294 @@
+// Disposable Linux fixtures. Run once per fresh 0700 directory under a
+// composed application. All paths are local. Never pass a secret in argv.
+module backend_fixture
+
+import lib.core.base64 as b64
+import lib.core.crypto.ed25519 as ed
+import lib.core.crypto.random as random
+import lib.core.http.encode as enc
+import lib.core.net.poll as clock
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.service.telemetry as tel
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+pub struct Fixture:
+    pub port: Int
+    pub trace_port: Int
+    pub cache_port: Int
+    secret: w.Buffer
+    pub keys: w.Buffer
+    pub tls_client: tls.Context
+    pub sql: pg.Connection
+    pub lock: pg.Connection
+    pub scratch: w.Buffer
+
+pub typealias Suite = fn(inout Fixture) -> Int uses alloc, io, link, mem
+
+// One private cluster at a time. Keep the actual child handle across restarts.
+var cluster: proc.Child
+var running: Bool
+var track_queries: Bool
+
+pub func track() -> Int:
+    track_queries = true
+    return 0
+
+func create(name: borrow String, bytes: w.View) -> Bool
+uses io:
+    if !w.c_string(w.text_view(name)) || !w.valid_view(bytes):
+        return false
+    unsafe:
+        let flags = linux.O_CREAT | linux.O_WRONLY | linux.O_CLOEXEC | linux.O_NOFOLLOW | 128
+        let fd = linux.openat(-100i64, name.ptr as *const u8, flags as u64, 384u32)
+        if fd < 0i64:
+            return false
+        let n = linux.write(fd, bytes.data, bytes.len as usize)
+        return linux.close(fd) == 0i64 && n == bytes.len as i64
+
+func unlink(name: borrow String) -> Bool
+uses io:
+    unsafe:
+        return linux.syscall1(87u64, name.ptr as u64) == 0i64
+
+func command(path: borrow String) -> proc.Command
+uses io:
+    var cmd = proc.command(path)
+    proc.inherit_environment(cmd, false)
+    proc.env(cmd, "LC_ALL", "C")
+    return cmd
+
+func run(cmd: inout proc.Command) -> Bool
+uses io, link:
+    var stdout = w.allocate(65536)
+    var stderr = w.allocate(65536)
+    defer:
+        w.close(stdout)
+        w.close(stderr)
+        proc.close_command(cmd)
+    let result = capture.output_group(cmd, stdout, stderr, 25000)
+    return result.status == 0 && result.exit.status == 0 &&
+        result.exit.code == 0 && result.exit.signal == 0
+
+pub func certificate(key: borrow String, pem: borrow String) -> Bool
+uses io, link:
+    var cmd = command("/usr/bin/openssl")
+    proc.arg(cmd, "req")
+    proc.arg(cmd, "-x509")
+    proc.arg(cmd, "-nodes")
+    proc.arg(cmd, "-newkey")
+    proc.arg(cmd, "rsa:2048")
+    proc.arg(cmd, "-days")
+    proc.arg(cmd, "1")
+    proc.arg(cmd, "-subj")
+    proc.arg(cmd, "/CN=localhost")
+    proc.arg(cmd, "-addext")
+    proc.arg(cmd, "subjectAltName=DNS:localhost")
+    proc.arg(cmd, "-keyout")
+    proc.arg(cmd, key)
+    proc.arg(cmd, "-out")
+    proc.arg(cmd, pem)
+    return run(cmd)
+
+func initialize(f: inout Fixture) -> Bool
+uses io, link:
+    if random.fill_raw(w.write_ptr(f.scratch, 0, 48), 48) != 48:
+        return false
+    let bytes = w.read_ptr(f.scratch, 0, 48)
+    if b64.encode(bytes, 48, w.write_ptr(f.secret, 0, 64), 64) != 64:
+        return false
+    if !create("password\x00", w.view(f.secret, 0, 64)):
+        return false
+    var cmd = command("/usr/bin/initdb")
+    proc.arg(cmd, "-D")
+    proc.arg(cmd, "db")
+    proc.arg(cmd, "-U")
+    proc.arg(cmd, "tetra_api")
+    proc.arg(cmd, "--auth=scram-sha-256")
+    proc.arg(cmd, "--pwfile=password")
+    proc.arg(cmd, "--no-locale")
+    proc.arg(cmd, "-E")
+    proc.arg(cmd, "UTF8")
+    let ok = run(cmd)
+    if !unlink("password\x00") || !ok:
+        return false
+    let policy = "hostssl all all 127.0.0.1/32 scram-sha-256\n"
+    return create("allow.conf\x00", w.text_view(policy))
+
+func set(cmd: inout proc.Command, value: borrow String) -> Int:
+    proc.arg(cmd, "-c")
+    return proc.arg(cmd, value)
+
+func database(f: inout Fixture) -> proc.Child
+uses io, link:
+    var cmd = command("/usr/bin/postgres")
+    defer:
+        proc.close_command(cmd)
+    proc.arg(cmd, "-D")
+    proc.arg(cmd, "db")
+    proc.arg(cmd, "-p")
+    let end = enc.unsigned(f.scratch, 0, f.port, 10)
+    proc.arg_view(cmd, w.view(f.scratch, 0, end))
+    set(cmd, "listen_addresses=127.0.0.1")
+    set(cmd, "unix_socket_directories=")
+    set(cmd, "hba_file=allow.conf")
+    set(cmd, "ssl=on")
+    set(cmd, "ssl_cert_file=../ca.pem")
+    set(cmd, "ssl_key_file=../db.key")
+    set(cmd, "ssl_min_protocol_version=TLSv1.3")
+    set(cmd, "log_min_error_statement=panic")
+    set(cmd, "log_parameter_max_length_on_error=0")
+    set(cmd, "log_min_messages=panic")
+    set(cmd, "client_connection_check_interval=50ms")
+    set(cmd, "statement_timeout=5s")
+    if track_queries:
+        set(cmd, "shared_preload_libraries=pg_stat_statements")
+    set(cmd, "idle_in_transaction_session_timeout=10s")
+    return proc.spawn_group(cmd, 0)
+
+func migrate(f: inout Fixture) -> Bool
+uses io, link:
+    var cmd = command("/usr/bin/psql")
+    proc.env(cmd, "PGHOSTADDR", "127.0.0.1")
+    proc.env(cmd, "PGSSLMODE", "verify-full")
+    proc.env(cmd, "PGSSLROOTCERT", "ca.pem")
+    proc.env(cmd, "PGCONNECT_TIMEOUT", "2")
+    proc.env_view(cmd, "PGPASSWORD", w.view(f.secret, 0, 64))
+    proc.arg(cmd, "-XqAtw")
+    proc.arg(cmd, "-v")
+    proc.arg(cmd, "ON_ERROR_STOP=1")
+    proc.arg(cmd, "-h")
+    proc.arg(cmd, "localhost")
+    proc.arg(cmd, "-p")
+    let end = enc.unsigned(f.scratch, 0, f.port, 10)
+    proc.arg_view(cmd, w.view(f.scratch, 0, end))
+    proc.arg(cmd, "-U")
+    proc.arg(cmd, "tetra_api")
+    proc.arg(cmd, "-d")
+    proc.arg(cmd, "postgres")
+    proc.arg(cmd, "-f")
+    proc.arg(cmd, "../project/api/migrations/001_jobs.sql")
+    return run(cmd)
+
+func connection(f: borrow Fixture) -> pg.Connection
+uses io, link:
+    let options = pg.Options(
+        endpoint: net.loopback4(f.port),
+        timeout_ms: 2000,
+        frame_bytes: 65536
+    )
+    let secret = w.read_ptr(f.secret, 0, 64)
+    return pg.open(options, f.tls_client, "localhost\x00", "tetra_api", "postgres", secret, 64)
+
+func ready(f: inout Fixture, child: borrow proc.Child) -> Bool
+uses io, link:
+    let deadline = clock.now_ms(f.scratch) + 8000i64
+    while clock.now_ms(f.scratch) < deadline:
+        f.sql = connection(f)
+        if f.sql.status == 0:
+            f.lock = connection(f)
+            return f.lock.status == 0
+        pg.close(f.sql)
+        let soon = clock.now_ms(f.scratch) + 20i64
+        if clock.until(f.scratch, proc.identity_descriptor(child), clock.READ, soon) == 0:
+            return false
+    return false
+
+pub func stopped(child: inout proc.Child, signal: Int, timeout: Int) -> Bool
+uses io:
+    var data = w.allocate(64)
+    defer:
+        w.close(data)
+    let fd = proc.identity_descriptor(child)
+    if fd < 0:
+        return false
+    if signal > 0:
+        proc.kill(child, signal)
+    let until = clock.now_ms(data) + timeout as i64
+    let timely = clock.until(data, fd, clock.READ, until) == 0
+    if !timely:
+        proc.kill(child, 9)
+    let status = proc.wait(child)
+    proc.close_stdin(child)
+    proc.close_stdout(child)
+    proc.close_stderr(child)
+    return timely && status.status == 0 && status.code == 0 && status.signal == 0
+
+pub func stop_database(f: inout Fixture) -> Bool
+uses io, link:
+    if !running:
+        return false
+    pg.close(f.lock)
+    pg.close(f.sql)
+    running = false
+    return stopped(cluster, 2, 8000)
+
+pub func start_database(f: inout Fixture) -> Bool
+uses io, link:
+    if running:
+        return false
+    cluster = database(f)
+    running = cluster.status == 0
+    return running && ready(f, cluster)
+
+func exercise(f: inout Fixture, suite: Suite) -> Int
+uses alloc, io, link, mem:
+    var result = 65
+    if start_database(f):
+        result = 66
+        if migrate(f):
+            result = suite(f)
+    if running && !stop_database(f):
+        print("postgres did not shut down cleanly\n")
+        if result == 0:
+            return 67
+    return result
+
+pub func run_local(suite: Suite) -> Int
+uses alloc, io, link, mem:
+    linux.syscall1(95u64, 63u64)
+    if !net.ignore_sigpipe() || !create("fixture.started\x00", w.text_view("local\n")):
+        return 60
+    var f = Fixture(
+        port: 0,
+        trace_port: 0,
+        cache_port: 0,
+        secret: w.allocate(64),
+        keys: w.allocate(256),
+        tls_client: tls.closed_context(),
+        sql: pg.closed_connection(),
+        lock: pg.closed_connection(),
+        scratch: w.allocate(4096)
+    )
+    defer:
+        w.clear(f.secret, 0, 64)
+        w.clear(f.keys, 0, 256)
+        w.close(f.secret)
+        w.close(f.keys)
+        w.close(f.scratch)
+        tls.close_context(f.tls_client)
+    if !initialize(f) || !identities(f.keys):
+        return 61
+    if !certificate("db.key", "ca.pem"):
+        return 62
+    defer:
+        unlink("db.key\x00")
+    if !certificate("edge.key", "edge.pem"):
+        return 62
+    defer:
+        unlink("edge.key\x00")
+    if !certificate("peer.key", "peer-ca.pem"):
+        return 62
+    defer:
+        unlink("peer.key\x00")
+    f.tls_client = tls.client_context("ca.pem\x00")
+    var reserve = net.tcp_listen(net.loopback4(0), 1, 100)
+    f.port = net.local_port(reserve)
+    net.close_listener(reserve)
+    if f.port <= 0 || f.tls_client.status != 0:
+        return 63
+    return exercise(f, suite)

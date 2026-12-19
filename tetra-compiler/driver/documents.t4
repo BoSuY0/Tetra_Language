@@ -71,6 +71,9 @@ pub func update(
     used += text.len
     return id
 
+pub func uri(pool: borrow wire.Buffer, id: Int) -> wire.View:
+    return wire.view(pool, starts[id], names[id])
+
 pub func document(pool: borrow wire.Buffer, id: Int) -> wire.View:
     return wire.view(pool, starts[id] + names[id], lengths[id])
 

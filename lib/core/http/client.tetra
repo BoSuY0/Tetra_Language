@@ -1,0 +1,445 @@
+// One pool per configured origin and trust context. Never retain a request
+// buffer outside a live exchange. No automatic redirects or replay of writes.
+module lib.core.http.client
+
+import lib.core.crypto.random as random
+import lib.core.http.session as http
+import lib.core.http.transport as io_stream
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+pub struct Origin:
+    pub endpoint: net.SocketAddr
+    pub authority: String
+    pub tls_name: String
+
+pub struct Pool:
+    origin: Origin
+    context: tls.Context
+    limits: http.Limits
+    capacity: Int
+    expires_ms: Int
+    slots: wire.Buffer
+    owner: u64
+    serial: u64
+    pub status: Int
+
+pub struct Call:
+    owner: u64
+    slot: Int
+    serial: u64
+    pub until: i64
+    pub status: Int
+
+pub struct Step:
+    pub state: Int
+    pub fd: Int
+    pub interest: Int
+    pub code: Int
+    pub bytes: Int
+
+struct Slot:
+    socket: net.TcpStream
+    transport: io_stream.Connection
+    session: http.Session
+    serial: u64
+    phase: Int
+    expires: i64
+    read_only: Bool
+    reused: Bool
+    retries: Int
+    code: Int
+    body: wire.Buffer
+    sent: Int
+
+pub const READY: Int = 1
+pub const WAIT: Int = 2
+pub const AGAIN: Int = 3
+pub const HEAD: Int = 4
+pub const DATA: Int = 5
+pub const DONE: Int = 6
+pub const BUSY: Int = -5301
+pub const INVALID: Int = -5302
+pub const UNKNOWN_OUTCOME: Int = -5303
+const VACANT: Int = 0
+const CONNECT: Int = 11
+const HANDSHAKE: Int = 12
+const SEND: Int = 13
+const RECEIVE: Int = 14
+const BODY: Int = 15
+const IDLE: Int = 16
+
+func load(pool: borrow Pool, index: Int) -> Slot:
+    let size = sizeof(Slot) as Int
+    unsafe:
+        let address = wire.read_ptr(pool.slots, size * index, size) as *const Slot
+        return address.read()
+
+func save(pool: inout Pool, index: Int, slot: Slot) -> void:
+    let size = sizeof(Slot) as Int
+    unsafe:
+        let address = wire.write_ptr(pool.slots, size * index, size) as *mut Slot
+        address.write(slot)
+
+func dispose(slot: inout Slot) -> void
+uses io, link:
+    if slot.phase != VACANT:
+        net.close(slot.socket)
+        io_stream.close(slot.transport)
+        http.close(slot.session)
+        wire.close(slot.body)
+        slot.phase = VACANT
+        slot.serial = 0u64
+
+pub func close(pool: inout Pool) -> void
+uses io, link:
+    if pool.slots.status == 0:
+        var i = 0
+        while i < pool.capacity:
+            var slot = load(pool, i)
+            dispose(slot)
+            i += 1
+        wire.close(pool.slots)
+    pool.status = INVALID
+
+// Use an empty TLS name only for HTTP. Keep the TLS context open for the
+// lifetime of the pool. Its nonempty verification name must include the NUL.
+pub func open(
+    origin: Origin,
+    context: tls.Context,
+    limits: http.Limits,
+    capacity: Int,
+    expires_ms: Int
+) -> Pool
+uses io:
+    var pool = Pool(
+        origin: origin,
+        context: context,
+        limits: limits,
+        capacity: capacity,
+        expires_ms: expires_ms,
+        slots: wire.empty(),
+        owner: 0u64,
+        serial: 0u64,
+        status: INVALID,
+    )
+    if capacity <= 0 || capacity > 64 || expires_ms < 1 || origin.authority.len == 0 ||
+       limits.body_bytes < 0 || limits.body_bytes > 8388608:
+        return pool
+    if origin.tls_name.len != 0 && (context.status != 0 ||
+       !wire.c_string(wire.text_view(origin.tls_name))):
+        return pool
+    pool.slots = wire.allocate(capacity * sizeof(Slot) as Int)
+    if pool.slots.status != 0:
+        return pool
+    let word = wire.write_ptr(pool.slots, 0, 8)
+    if random.fill_raw(word, 8) == 8:
+        unsafe:
+            let key = word as *const u64
+            pool.owner = key.read()
+    wire.clear(pool.slots, 0, 8)
+    if pool.owner == 0u64:
+        wire.close(pool.slots)
+        return pool
+    pool.status = 0
+    return pool
+
+pub func no_call() -> Call:
+    return failed(INVALID)
+
+func failed(status: Int) -> Call:
+    return Call(owner: 0u64, slot: -1, serial: 0u64, until: 0i64, status: status)
+
+func valid(pool: borrow Pool, call: Call) -> Bool:
+    if pool.status != 0 || call.owner != pool.owner || call.slot < 0 || call.slot >= pool.capacity:
+        return false
+    let slot = load(pool, call.slot)
+    return call.serial != 0u64 && slot.serial == call.serial && slot.expires == call.until
+
+pub func prune(pool: inout Pool, now: i64) -> Int
+uses io, link:
+    var removed = 0
+    if pool.status != 0:
+        return pool.status
+    var i = 0
+    while i < pool.capacity:
+        var slot = load(pool, i)
+        if slot.phase == IDLE && slot.expires <= now:
+            dispose(slot)
+            save(pool, i, slot)
+            removed += 1
+        i += 1
+    return removed
+
+// Fail fast at the per-origin limit. A caller can bound its own wait using
+// the same deadline. A connection is idle only after a verified response end.
+pub func checkout(pool: inout Pool, now: i64, until: i64) -> Call
+uses io, link:
+    if pool.status != 0 || pool.serial == 0xffffffffffffffffu64:
+        return failed(INVALID)
+    if now < 0i64 || now >= until:
+        return failed(r.TIMEOUT)
+    prune(pool, now)
+    var i = 0
+    var index = -1
+    while i < pool.capacity:
+        let phase = load(pool, i).phase
+        if phase == IDLE:
+            index = i
+            break
+        if phase == VACANT && index < 0:
+            index = i
+        i += 1
+    if index < 0:
+        return failed(BUSY)
+    pool.serial += 1u64
+    var slot = load(pool, index)
+    slot.reused = slot.phase == IDLE
+    slot.serial = pool.serial
+    slot.expires = until
+    slot.retries = 0
+    slot.code = 0
+    slot.sent = 0
+    slot.read_only = false
+    if slot.reused:
+        slot.phase = READY
+    else:
+        slot.socket = net.begin_connect(pool.origin.endpoint)
+        slot.transport = io_stream.empty()
+        slot.session = http.closed_client(pool.limits)
+        slot.body = wire.empty()
+        slot.phase = CONNECT
+    save(pool, index, slot)
+    return Call(owner: pool.owner, slot: index, serial: slot.serial, until: until, status: 0)
+
+pub func release(pool: inout Pool, call: Call, now: i64) -> Int
+uses io, link:
+    if !valid(pool, call):
+        return r.STALE
+    var slot = load(pool, call.slot)
+    if slot.phase == DONE && http.reusable(slot.session) && now >= 0i64:
+        slot.serial = 0u64
+        slot.expires = now + pool.expires_ms as i64
+        slot.phase = IDLE
+    else:
+        dispose(slot)
+    save(pool, call.slot, slot)
+    return 0
+
+func state(kind: Int) -> Step:
+    return Step(state: kind, fd: -1, interest: 0, code: 0, bytes: 0)
+
+func waiting(fd: Int, interest: Int) -> Step:
+    return Step(state: WAIT, fd: fd, interest: interest, code: 0, bytes: 0)
+
+func connected(pool: borrow Pool, slot: inout Slot) -> Step
+uses io, link:
+    if slot.phase == CONNECT:
+        let status = net.finish_connect(slot.socket)
+        if status == net.CONNECTING:
+            return waiting(net.descriptor(slot.socket), r.WRITE)
+        if status != 0:
+            return state(status)
+        slot.transport = io_stream.from_socket(slot.socket)
+        slot.socket = net.closed_stream()
+        if slot.transport.status != 0:
+            return state(slot.transport.status)
+        if pool.origin.tls_name.len > 0:
+            let started = io_stream.begin_tls(slot.transport, pool.context, pool.origin.tls_name)
+            if started != 0:
+                return state(started)
+            slot.phase = HANDSHAKE
+    if slot.phase == HANDSHAKE:
+        let handshake = io_stream.handshake_step(slot.transport)
+        if handshake.status != 0:
+            return state(handshake.status)
+        if handshake.interest != 0:
+            return waiting(io_stream.descriptor(slot.transport), handshake.interest)
+    slot.session = http.from_connected(slot.transport, pool.limits)
+    slot.transport = io_stream.empty()
+    if slot.session.status != 0:
+        return state(slot.session.status)
+    slot.phase = READY
+    return state(READY)
+
+// A small TLS request can span the handshake, head and body. Do not wait
+// for a delayed ACK between them. Never expose the pooled descriptor.
+pub func low_latency(pool: borrow Pool, call: Call, cap: cap.io) -> Int
+uses io:
+    if !valid(pool, call):
+        return r.STALE
+    let slot = load(pool, call.slot)
+    if slot.phase != READY:
+        return INVALID
+    return core.net_set_tcp_nodelay(http.descriptor(slot.session), cap)
+
+// A POST is never retried. Even for GET, the only permitted retry is one
+// stale idle connection, before a response head and within the same budget.
+pub func submit(
+    pool: inout Pool,
+    call: Call,
+    target: borrow String,
+    post: Bool,
+    body: borrow wire.Buffer,
+    count: Int,
+    credential: borrow String
+) -> Int
+uses io:
+    return submit_traced(pool, call, target, post, body, count, credential, wire.empty())
+
+// The caller supplies the 55 bytes of a W3C version 00 traceparent.
+// Explicit redirect approval does not forward this header or credentials.
+pub func submit_traced(
+    pool: inout Pool,
+    call: Call,
+    target: borrow String,
+    post: Bool,
+    body: borrow wire.Buffer,
+    count: Int,
+    credential: borrow String,
+    parent: borrow wire.Buffer
+) -> Int
+uses io:
+    if !valid(pool, call):
+        return r.STALE
+    var slot = load(pool, call.slot)
+    if slot.phase != READY || count < 0 || count > pool.limits.body_bytes ||
+       count > 0 && (!post || !wire.fits(body, 0, count)):
+        return INVALID
+    let host = pool.origin.authority
+    var status = 0
+    if post:
+        status = http.begin_request(slot.session, "POST", target, host, count, true)
+        if status == 0:
+            status = http.add_header(slot.session, "Content-Type", "application/json")
+    else:
+        status = http.begin_request(slot.session, "GET", target, host, 0, true)
+    if status == 0 && credential.len > 0:
+        status = http.add_header(slot.session, "Authorization", credential)
+    if status == 0 && parent.status == 0:
+        status = http.add_header_bytes(slot.session, "traceparent", parent, 0, 55)
+    if status == 0 && count > 0:
+        slot.body = wire.allocate(count)
+        if !wire.copy(slot.body, 0, body, 0, count):
+            status = INVALID
+    if status == 0:
+        status = http.queue_head(slot.session)
+    slot.read_only = !post
+    slot.phase = SEND
+    if status != 0:
+        slot.phase = INVALID
+    save(pool, call.slot, slot)
+    return status
+
+func send_step(slot: inout Slot, maximum: Int) -> Int
+uses io, link:
+    let status = http.flush_step(slot.session)
+    if status != 0:
+        return status
+    var count = wire.capacity(slot.body) - slot.sent
+    if count > 0:
+        if count > maximum:
+            count = maximum
+        let queued = http.queue_body(slot.session, slot.body, slot.sent, count)
+        if queued != 0:
+            return queued
+        slot.sent += count
+        return http.AGAIN
+    let finished = http.finish_step(slot.session)
+    if finished == 0:
+        wire.close(slot.body)
+        slot.phase = RECEIVE
+        return http.AGAIN
+    return finished
+
+func advance(pool: borrow Pool, slot: inout Slot, output: inout wire.Buffer) -> Step
+uses io, link:
+    if slot.phase == CONNECT || slot.phase == HANDSHAKE:
+        return connected(pool, slot)
+    if slot.phase == READY || slot.phase == DONE || slot.phase < 0:
+        return state(slot.phase)
+    var status = INVALID
+    if slot.phase == SEND:
+        status = send_step(slot, pool.limits.head_bytes)
+    else if slot.phase == RECEIVE:
+        status = http.receive_step(slot.session)
+        if status > 0:
+            slot.code = status
+            slot.phase = BODY
+            return Step(state: HEAD, fd: -1, interest: 0, code: status, bytes: 0)
+    else if slot.phase == BODY:
+        status = http.read_step(slot.session, output, 0, wire.capacity(output))
+        if status == 0:
+            slot.phase = DONE
+            return state(DONE)
+        if status > 0:
+            return Step(state: DATA, fd: -1, interest: 0, code: slot.code, bytes: status)
+    if status == http.PENDING:
+        return waiting(http.descriptor(slot.session), http.interest(slot.session))
+    if status == http.AGAIN:
+        return state(AGAIN)
+    return state(status)
+
+pub func step(pool: inout Pool, call: Call, now: i64, output: inout wire.Buffer) -> Step
+uses io, link:
+    if !valid(pool, call):
+        return state(r.STALE)
+    var slot = load(pool, call.slot)
+    var result = state(r.TIMEOUT)
+    if now >= 0i64 && now < call.until:
+        result = advance(pool, slot, output)
+    if result.state < 0:
+        if !slot.read_only && (slot.phase == SEND || slot.phase == RECEIVE):
+            result = state(UNKNOWN_OUTCOME)
+        slot.phase = result.state
+    save(pool, call.slot, slot)
+    return result
+
+// On success, wait for READY before resubmitting the original GET.
+pub func retry(pool: inout Pool, call: Call, now: i64) -> Int
+uses io, link:
+    if !valid(pool, call):
+        return r.STALE
+    var slot = load(pool, call.slot)
+    if !slot.read_only || !slot.reused || slot.code != 0 || slot.retries != 0 ||
+       slot.phase != http.END && slot.phase != io_stream.IO || now >= call.until:
+        return INVALID
+    http.close(slot.session)
+    slot.socket = net.begin_connect(pool.origin.endpoint)
+    slot.phase = CONNECT
+    slot.retries = 1
+    save(pool, call.slot, slot)
+    return 0
+
+// Only follow a GET to an exact, preconfigured Location. Build a new request
+// with no credentials; never interpret a server-supplied URL as a destination.
+pub func redirect_allowed(pool: borrow Pool, call: Call, expected: borrow String) -> Bool:
+    if !valid(pool, call):
+        return false
+    let slot = load(pool, call.slot)
+    let code = slot.code
+    if !slot.read_only || slot.phase != BODY || expected.len == 0:
+        return false
+    if code != 301 && code != 302 && code != 303 && code != 307 && code != 308:
+        return false
+    return http.header_is(slot.session, "Location", expected)
+
+// The owner preselects a destination and limits the redirect chain. Reject
+// HTTPS downgrades and late or extended budgets. No origin headers cross.
+pub func follow(
+    source: borrow Pool,
+    original: Call,
+    expected: borrow String,
+    destination: inout Pool,
+    call: Call,
+    target: borrow String
+) -> Int
+uses io:
+    if !redirect_allowed(source, original, expected) || call.until > original.until:
+        return INVALID
+    if source.origin.tls_name.len > 0 && destination.origin.tls_name.len == 0:
+        return INVALID
+    let empty = wire.empty()
+    return submit(destination, call, target, false, empty, 0, "")

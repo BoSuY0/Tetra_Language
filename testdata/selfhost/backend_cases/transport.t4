@@ -1,0 +1,161 @@
+module main
+
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.net.transport as transport
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+const PORT: Int = 0
+const MODE: Int = 0
+
+func wait(q: inout r.Queue, fd: Int, event: Int, limit: i64, cap: cap.io) -> Int
+uses io, runtime:
+    let token = r.watch(q, 0, fd, event, limit)
+    if token.status != 0:
+        return token.status
+    let response = r.next(q, cap)
+    if response.token != token.token:
+        return -1
+    return response.status
+
+// TLS remains registered and stalled. The Unix peer must be served first.
+func progress(q: inout r.Queue, fd: Int, event: Int, limit: i64, cap: cap.io) -> Int
+uses io, runtime:
+    let token = r.watch(q, 0, fd, event, limit)
+    if token.status != 0:
+        return -1
+    var peer = net.begin_unix("progress.sock\x00")
+    defer:
+        net.close(peer)
+    if peer.status != 0:
+        return -2
+    var data = wire.allocate(8)
+    defer:
+        wire.close(data)
+    var count = 0
+    while count < 2:
+        let got = net.read(peer, data, count, 2 - count)
+        if got == -linux.EAGAIN:
+            let pending = r.watch(q, 1, net.descriptor(peer), r.READ, limit)
+            if pending.status != 0:
+                return -3
+            let result = r.next(q, cap)
+            if result.token != pending.token || result.status != 0:
+                return -4
+        else if got <= 0:
+            return -5
+        else:
+            count += got
+    if !wire.equals_text(data, 0, "go") || net.write(peer, data, 0, 2) != 2:
+        return -6
+    if r.cancel(q, token.token).status != r.CANCEL || r.active(q) != 0:
+        return -7
+    return 0
+
+func run(cap: cap.io) -> Int
+uses io, link, runtime:
+    var q = r.open(2)
+    defer:
+        r.close(q)
+    var ctx = tls.client_context("ca.pem\x00")
+    defer:
+        tls.close_context(ctx)
+    if q.status != 0 || ctx.status != 0:
+        return 1
+    var limit = r.now(q) + 5000i64
+    if MODE == 3:
+        limit = r.now(q) + 150i64
+    var socket = net.begin_connect(net.loopback4(PORT))
+    defer:
+        net.close(socket)
+    let fd = net.descriptor(socket)
+    if socket.status == net.CONNECTING:
+        if wait(q, fd, r.WRITE, limit, cap) != 0 || net.finish_connect(socket) != 0:
+            return 2
+    if socket.status != 0:
+        return 3
+    var data = wire.allocate(transport.RECORD)
+    defer:
+        wire.close(data)
+    if data.status != 0:
+        return 4
+    unsafe:
+        let size = wire.write_ptr(data, 0, 4) as *mut i32
+        size.write(4096)
+        if linux.syscall5(54u64, fd as u64, 1u64, 7u64, size as u64, 4u64) != 0i64:
+            return 5
+    var stream = tls.begin_connect(ctx, fd, "localhost\x00")
+    defer:
+        tls.close(stream)
+    var handshake = transport.handshake(stream)
+    while handshake.status == 0 && handshake.interest != 0:
+        let status = wait(q, fd, handshake.interest, limit, cap)
+        if MODE == 3 && status == r.TIMEOUT && r.active(q) == 0:
+            return 0
+        if status != 0:
+            return 6
+        handshake = transport.handshake(stream)
+    if MODE == 1 || MODE == 2:
+        if handshake.status == tls.VERIFICATION:
+            return 0
+        return 7
+    if MODE == 3 || handshake.status != 0 || !tls.peer_dns_is(stream, "localhost"):
+        return 8
+    var used = 0
+    while used < 4:
+        let step = transport.read(socket, stream, true, data, used, 1)
+        if MODE == 4 && step.status == transport.FAILED:
+            return 0
+        if step.status != 0:
+            return 9
+        if step.interest != 0:
+            if wait(q, fd, step.interest, limit, cap) != 0:
+                return 10
+        else if step.bytes == 0:
+            return 11
+        else:
+            used += step.bytes
+    if MODE == 4 || !wire.equals_text(data, 0, "abcd"):
+        return 12
+    var out = transport.output(transport.RECORD)
+    defer:
+        transport.close(out)
+    var records = 0
+    var blocked = false
+    while records < 64:
+        if transport.stage(out, data, 0, transport.RECORD) != 0:
+            return 13
+        while transport.pending(out) > 0:
+            if r.now(q) >= limit:
+                return 14
+            let step = transport.flush(socket, stream, true, out)
+            if step.status != 0:
+                return 15
+            if step.interest != 0:
+                if transport.stage(out, data, 0, 4) != r.BUSY:
+                    return 16
+                if !blocked:
+                    if progress(q, fd, step.interest, limit, cap) != 0:
+                        return 17
+                    blocked = true
+                else if wait(q, fd, step.interest, limit, cap) != 0:
+                    return 18
+        records += 1
+    if !blocked:
+        return 19
+    let cleanup = r.now(q) + 500i64
+    var closing = transport.shutdown(stream)
+    while closing.interest != 0:
+        if wait(q, fd, closing.interest, cleanup, cap) != 0:
+            return 20
+        closing = transport.shutdown(stream)
+    if closing.status != 0 || r.active(q) != 0:
+        return 21
+    return 0
+
+func main() -> Int
+uses capability, io, link, runtime:
+    unsafe:
+        return run(core.cap_io())

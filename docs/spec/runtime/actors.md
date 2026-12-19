@@ -233,6 +233,14 @@ reclamation and false readiness are forbidden.
   reactor also handles SIGINT and SIGTERM, exiting with status 130 or 143 respectively. Use
   `--deterministic-clock` with `tetra build` or `tetra run` to advance a virtual clock
   instead. Tests that check exact logical deadlines use this option.
+- On the standalone Linux x64 reactor, the primary actor can call `core.shutdown_fd(cap)`
+  once to opt into graceful shutdown. The runtime still owns the signal mask and signalfd.
+  The first SIGINT or SIGTERM makes the returned nonblocking eventfd readable. Its counter
+  is the signal number. The caller owns that descriptor. Close it after removing its watch.
+  A second signal exits immediately. A second subscription returns -16. An unrelated program
+  retains the default behavior. `core.live_tasks(cap)` counts live scheduler slots including
+  the primary actor. Both calls require `cap.io` and `uses io, runtime`. System linking and
+  logical clocks cannot select this reactor.
 - Current executable tests check overlapping actor turns on distinct Linux thread IDs, bounded
   cooperative progress, real clock delays, and deterministic deadline order. An actor must yield
   before another actor can use the same worker.
@@ -272,6 +280,27 @@ reclamation and false readiness are forbidden.
   `core.task_scope_close(scope)` waits for its children to exit and releases their result
   storage. When an owner exits or stops, the runtime cancels and drains its open scope.
   An actor cannot await a future from another actor's scope.
+
+On the self-hosted Linux x64 scheduler, each open scope retains its completed results.
+Close short child scopes promptly. Closing one returns its slots without waiting for unrelated
+scopes. The scheduler admits at most 128 scopes and 131072 jobs (queued, executing or retained)
+at once. Wide argument and result packets share a 64 MiB limit, charged in 4 KiB pages.
+Excess starts return unavailable. Runners claim jobs in FIFO order and offer a scheduler turn
+after 64 calls. A call still has to cooperate. Canceling a scope also interrupts its child scopes.
+
+The native Linux x64 reactor stores admitted timers in 64-bit monotonic milliseconds. Public
+`Int` timestamps wrap every 2147483646 ms. Use `core.timer_ready` or a timed wait, not a signed
+comparison of public timestamps. Use `core.deadline_ms` for delays up to 1073741821 ms and
+consume the deadline within half a cycle. Larger requests saturate to 2147483646 (end of
+cycle). For long relative sleeps use `core.sleep_ms`, which takes the full positive Int range.
+Zero remains immediate. Where supported, -1 still means no deadline. The deterministic clock
+does not wrap.
+
+To test a wrap with real descriptor waits, use `build --clock-offset-ms N`.
+This adds N elapsed milliseconds at startup to a standalone Linux x64 reactor.
+It still samples the monotonic clock and does not change the OS clock. The default
+offset is zero. Use one to ten decimal digits. A nonzero offset is incompatible
+with the deterministic clock.
 
 - Task-group cancellation has a scoped cooperative wake matrix: `core.recv_until(deadline)` returns
   `actor.recv_result_i32 { value: 0, error: 1 }`; `core.recv_msg_until(deadline)` returns

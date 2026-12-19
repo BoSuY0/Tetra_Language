@@ -5,7 +5,8 @@ var io_id: [SLOTS]Int
 var io_descriptor: [SLOTS]Int
 var io_result: [SLOTS]Int
 
-func unwatch(slot: Int) -> Int uses io:
+func unwatch(slot: Int) -> Int
+uses io:
     let fd = io_descriptor[slot]
     if fd != 0:
         // Linux epoll tracks the open file description even while an alias
@@ -15,7 +16,8 @@ func unwatch(slot: Int) -> Int uses io:
         io_waits -= 1
     return 0
 
-func retire_wait(slot: Int) -> Int uses io:
+func retire_wait(slot: Int) -> Int
+uses io:
     clear_timer(slot)
     if io_waits > 0:
         unwatch(slot)
@@ -28,7 +30,7 @@ func publish_io(slot: Int, stamp: Int, mask: Int) -> Int:
     return 0
 
 pub func wait_descriptor(fd: Int, interests: Int, deadline: Int, authority: Int) -> Int
-uses io, runtime, link:
+uses io, link, runtime:
     if authority != 1:
         return abort()
     if deadline < -1 || interests != 1 && interests != 4 && interests != 5:
@@ -36,10 +38,16 @@ uses io, runtime, link:
     let slot = init()
     if canceled[slot] != 0:
         return -125
+    var end = -1i64
+    if deadline >= 0:
+        let now = scheduler_time()
+        end = absolute_ms(deadline, now)
+        if end <= now:
+            return -110
+    // The prior watch has been deleted and no event batch survives the
+    // scheduler lock. No simultaneous registration can use this slot.
     if io_id[slot] == 2147483647:
-        return -75
-    if deadline >= 0 && core.time_now_ms() >= deadline:
-        return -110
+        io_id[slot] = 0
     io_id[slot] = io_id[slot] + 1
     let watch = open_watch(fd, interests, slot, io_id[slot])
     if watch < 0:
@@ -47,7 +55,7 @@ uses io, runtime, link:
     io_descriptor[slot] = watch
     io_waits += 1
     io_result[slot] = -110
-    park(DESCRIPTOR_WAIT, deadline, deadline >= 0)
+    park_at(DESCRIPTOR_WAIT, end, deadline >= 0)
     unwatch(slot)
     if canceled[slot] != 0:
         return -125

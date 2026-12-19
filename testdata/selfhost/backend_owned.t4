@@ -1,0 +1,39 @@
+module backend_owned
+
+import lib.core.http.session as http
+import lib.core.net.socket as net
+import lib.core.service.fault as fault
+import lib.core.service.owned as owned
+
+func handler(value: borrow owned.Session) -> Int throws fault.Fault
+uses io, link:
+    if value.status != 0:
+        return 0
+    throw fault.validation(3, -5)
+
+func exercise(listener: borrow owned.Listener) -> Int
+uses io, link:
+    let address = net.loopback4(owned.port(listener))
+    var peer = net.tcp_connect(address, 1000)
+    defer:
+        net.close(peer)
+    let socket = owned.accept(listener)
+    if socket.status != 0:
+        return 1
+    let session = owned.session(socket, http.default_limits())
+    let code = catch owned.with_session(session, handler):
+        case fault.Fault.failed(problem):
+            fault.public_status(problem)
+    if code != 400:
+        return 2
+    return 0
+
+func main() -> Int
+uses io, link:
+    let listener = owned.listen(net.loopback4(0), 8)
+    if listener.status != 0:
+        return 3
+    let status = exercise(listener)
+    if owned.close_listener(listener) != 0:
+        return 4
+    return status

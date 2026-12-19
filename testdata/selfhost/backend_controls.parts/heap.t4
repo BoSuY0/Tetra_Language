@@ -1,0 +1,96 @@
+module backend_controls
+
+var usage: [18]i64
+var user: i64
+var system: i64
+
+func sample() -> Int
+uses io:
+    unsafe:
+        let result = linux.syscall2(98u64, -1i64 as u64, usage.ptr as u64)
+        t.require(result == 0i64, "getrusage")
+    user = usage[0] * 1000000i64 + usage[1]
+    system = usage[2] * 1000000i64 + usage[3]
+    return 0
+
+func checkpoint(child: borrow proc.Child, label: borrow String) -> Int
+uses io:
+    if !t.expects(child, "sample\n", 8000):
+        return -1
+    let size = t.measure(child, "VmSize:")
+    let rss = t.measure(child, "VmRSS:")
+    let threads = t.measure(child, "Threads:")
+    if size <= 0 || rss <= 0 || threads <= 0 || !t.byte(child, 0):
+        return -1
+    t.log(label, size)
+    t.log("RSS KiB", rss)
+    t.log("threads", threads)
+    return size
+
+func handoff(child: borrow proc.Child) -> Bool
+uses io:
+    let empty = checkpoint(child, "empty KiB")
+    let full = checkpoint(child, "full KiB")
+    let half = checkpoint(child, "half KiB")
+    let end = checkpoint(child, "drained KiB")
+    t.log("mapping delta KiB", full - end)
+    return empty > 0 && full > 0 && half > 0 && end > 0
+
+func number(d: borrow data.Document, name: borrow String) -> Int
+uses io:
+    let n = doc.natural(d, 0, name)
+    t.require(n >= 0i64 && n < 2147483648i64, "missing or excessive heap counter")
+    t.log(name, n as Int)
+    return n as Int
+
+func profile(name: borrow String, mode: Int) -> Int
+uses io, link:
+    var cmd = t.build(name, true, false)
+    t.arg(cmd, "--allocator=global")
+    t.arg(cmd, "--emit-runtime-heap-telemetry")
+    t.arg(cmd, "--runtime-heap-telemetry-dir")
+    t.path(cmd, t.root())
+    t.compile(cmd, t.fixture("backend_heap.t4"), "")
+    let checksum = content.file(t.path_in(name)).hash
+    t.log(name, mode)
+    stream.write(1, str.text(str.join(checksum, "\n", 0)))
+    sample()
+    let before_user = user
+    let before_system = system
+    var child = t.launch(name)
+    let ready = t.expects(child, "sample\n", 3000)
+    let start = clock.now()
+    let ok = ready && t.byte(child, mode) && (mode != 2 || handoff(child))
+    t.require(t.stopped(child, 0, 20000) && ok, "missing heap checkpoint")
+    t.log("wall us", t.since(start))
+    sample()
+    t.log("user us", (user - before_user) as Int)
+    t.log("system us", (system - before_system) as Int)
+    let report = str.join(t.path_in(name), ".heap.json", 0)
+    var d = doc.parse(paths.read(report))
+    defer:
+        data.close(d)
+    let count = number(d, "heap_allocation_count")
+    let peak = number(d, "heap_peak_bytes")
+    let current = number(d, "heap_current_bytes")
+    let requested = number(d, "bytes_requested")
+    let reserved = number(d, "bytes_reserved")
+    t.require(current == 0 && reserved == 0, "heap did not drain")
+    if mode == 2:
+        var payload = 0
+        for i in 0..<2048:
+            payload += 2 * (16 + i * 37 % 3800)
+        t.log("remote payload", payload)
+        t.require(count >= 4096 && peak >= payload, "missing remote payload")
+    else:
+        t.require(count >= 40000, "elided allocations")
+    return requested
+
+func heap() -> Int
+uses io, link:
+    let serial = profile("single", 0)
+    let parallel = profile("concurrent", 1)
+    t.require(serial - parallel < 4096 && parallel - serial < 4096, "different heap payloads")
+    profile("remote", 2)
+    print("PASS matched allocation profiles, four remote checkpoints, three drains\n")
+    return 0

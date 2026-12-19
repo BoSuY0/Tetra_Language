@@ -12,7 +12,6 @@ import driver.runner as runner
 import driver.spelling as str
 import driver.temporary as stage
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import link.image as bin
 import link.tool as tool
 import runtime.cases as cases
@@ -54,7 +53,7 @@ uses io:
 pub func close() -> Int
 uses io:
     start = col.release(start)
-    linux.close(folder as i64)
+    files.close(folder)
     return stage.close(dir)
 
 pub func id() -> Int:

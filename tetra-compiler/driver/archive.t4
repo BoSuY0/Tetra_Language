@@ -10,7 +10,6 @@ import driver.spelling as str
 import driver.structured as doc
 import driver.tar as tar
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import link.image as bin
 import link.json as json
 import runtime.deflate as deflate
@@ -180,7 +179,7 @@ uses io:
             if child < 0:
                 return host.fail("cannot open package subdirectory")
             visit(child, level + 1, id, exclude)
-            linux.close(child as i64)
+            files.close(child)
         else if kind == 8 && !files.ends(name, ".todex") && !files.ends(name, ".tdx"):
             register(id, 0, 0)
     return count
@@ -197,13 +196,13 @@ uses io:
             if child < 0:
                 return host.fail("cannot reopen package subdirectory")
             if current != dir:
-                linux.close(current as i64)
+                files.close(current)
             current = child
             start = i + 1
         i += 1
     let n = files.read(current, files.suffix(s, start), dst)
     if current != dir:
-        linux.close(current as i64)
+        files.close(current)
     if n < 0:
         return host.fail("cannot read regular package file")
     return account(n)
@@ -216,7 +215,7 @@ uses io:
     if dir < 0:
         return host.fail("cannot open project directory")
     defer:
-        linux.close(dir as i64)
+        files.close(dir)
     if project:
         visit(dir, 0, 0, paths.relative(root, out))
     else:
@@ -314,7 +313,11 @@ uses io:
     return paths.install(paths.join(root, info), -1, str.text(metadata))
 
 func compare_tree(
-    dir: Int, level: Int, base: Int, raw: wire.View, temp: inout wire.Buffer
+    dir: Int,
+    level: Int,
+    base: Int,
+    raw: wire.View,
+    temp: inout wire.Buffer
 ) -> Int
 uses io:
     entries.start(level)
@@ -327,7 +330,7 @@ uses io:
             if child < 0:
                 return host.fail("invalid package cache directory")
             visited += compare_tree(child, level + 1, path, raw, temp)
-            linux.close(child as i64)
+            files.close(child)
         else:
             let i = find(path)
             if entries.kind(level) != 8 || i < 0 && path != info:
@@ -348,7 +351,7 @@ uses io:
     var temp = wire.allocate(MAX_FILE + 1)
     defer:
         wire.close(temp)
-        linux.close(dir as i64)
+        files.close(dir)
     if compare_tree(dir, 0, 0, raw, temp) != count + 1:
         return host.fail("cached package is missing files")
     return count

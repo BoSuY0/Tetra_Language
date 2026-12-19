@@ -143,6 +143,7 @@ pub func builtin(t: Int) -> Bool:
        lex.eq(t, "fiber_syscall") ||
        lex.eq(t, "fiber_switch") ||
        lex.eq(t, "fiber_invoke") ||
+       lex.eq(t, "fiber_time_ms") ||
        lex.eq(t, "fiber_logical_clock"):
         return true
     if lex.eq(t, "sender") || lex.eq(t, "self") || timer(t) || lex.eq(t, "recv_msg"):
@@ -299,6 +300,7 @@ uses io:
             if tag == ir.CALL && sym.owner(ir.arg(i)) == unit:
                 let t = sym.token(ir.arg(i))
                 active = timer(t) || lex.eq(t, "wait_descriptor") || lex.eq(t, "actor_node_connect")
+                active = active || lex.eq(t, "shutdown_descriptor") || lex.eq(t, "live_tasks")
             if active:
                 startup = ir.request(routine(unit, "start_reactor"))
                 return startup

@@ -1,0 +1,63 @@
+module backend_origin
+
+import lib.core.http.server as srv
+import lib.core.http.session as http
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.wire as wire
+
+func run(cap: cap.io) -> Int
+uses io, link, runtime:
+    var q = r.open(9)
+    defer:
+        r.close(q)
+    let listener = net.unix_listen("backend.sock\x00", 8, 0)
+    let limits = http.Limits(head_bytes: 512, body_bytes: 1024, timeout_ms: 3000)
+    let options = srv.Options(clients: 8, idle_ms: 1500, limits: limits)
+    var server = srv.open(listener, options, q)
+    var data = wire.allocate(1024)
+    defer:
+        srv.close(server, q)
+        wire.close(data)
+    if server.status != 0 || data.status != 0:
+        return 1
+    print("ready\n")
+    var canceled = 0
+    while true:
+        let turn = srv.next(server, q, cap)
+        if turn.kind == srv.DRAINED:
+            if r.active(q) != 0 || canceled != 1:
+                return 2
+            return 0
+        if turn.kind == srv.CANCELED:
+            canceled += 1
+            continue
+        if turn.kind != srv.REQUEST:
+            return 3
+        let request = turn.request
+        var code = 200
+        var count = 0
+        if srv.path_is(server, request, "/echo"):
+            count = srv.copy_body(server, request, data)
+        else if srv.path_is(server, request, "/hold"):
+            print("held\n")
+            continue
+        else if srv.path_is(server, request, "/stop"):
+            srv.stop(server, q)
+        else if srv.path_is(server, request, "/query"):
+            count = srv.parameter(server, request, "name", data)
+        else:
+            count = srv.path_tail(server, request, "/item/", data)
+            if count < 0:
+                code = 404
+                count = 0
+        if srv.respond(server, q, request, code, "text/plain", data, count) != 0:
+            return 4
+        if srv.respond(server, q, request, code, "text/plain", data, count) != r.STALE:
+            return 5
+    return 6
+
+func main() -> Int
+uses capability, io, link, runtime:
+    unsafe:
+        return run(core.cap_io())

@@ -1,0 +1,193 @@
+// Upgrade the existing authenticated event subscription in place. No extra
+// listener, socket owner, worker, queue or SQL session.
+module jobstream
+
+import jobwire as contract
+import lib.core.base64 as b64
+import lib.core.http.message as msg
+import lib.core.http.server as srv
+import lib.core.net.reactor as r
+import lib.core.service.host as host
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+
+// RFC 6455 challenge only. Authentication is the service's bearer check.
+extern "C":
+    func SHA1(data: *const u8, n: usize, dest: *mut u8) -> *mut u8
+
+const OUTPUT: Int = 256
+const INPUT: Int = 4352
+const TEXT: Int = 4608
+const MAX_TEXT: Int = 128
+
+struct State:
+    due: i64
+    beat: i64
+    stalled: i64
+    sent: Int
+    length: Int
+    filled: Int
+    fragments: Int
+    total: Int
+    paused: Bool
+    ping: Bool
+    closing: Bool
+
+func load(b: borrow wire.Buffer) -> State:
+    unsafe:
+        let addr = wire.read_ptr(b, 0, sizeof(State) as Int) as *const State
+        return addr.read()
+
+func save(b: inout wire.Buffer, state: State) -> void:
+    unsafe:
+        let addr = wire.write_ptr(b, 0, sizeof(State) as Int) as *mut State
+        addr.write(state)
+
+func challenge(b: inout wire.Buffer) -> Int
+uses link:
+    let key = wire.read_ptr(b, 0, 24)
+    if b64.decode(key, 24, wire.write_ptr(b, 64, 16), 16) != 16:
+        return 400
+    if !wire.put_text(b, 24, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"):
+        return 400
+    let head = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+    let tail = "Connection: Upgrade\r\nSec-WebSocket-Accept: "
+    let pos = OUTPUT + head.len + tail.len
+    let dest = wire.write_ptr(b, 64, 20)
+    unsafe:
+        if SHA1(wire.read_ptr(b, 0, 60), 60usize, dest) as usize == 0usize:
+            return 400
+    let n = b64.encode(wire.read_ptr(b, 64, 20), 20, wire.write_ptr(b, pos, 28), 28)
+    if n != 28 || !wire.put_text(b, OUTPUT, head) || !wire.put_text(b, OUTPUT + head.len, tail):
+        return 400
+    wire.put_text(b, pos + 28, "\r\n\r\n")
+    return pos + 32 - OUTPUT
+
+func accept(server: borrow srv.Server, ctx: borrow host.Context, b: inout wire.Buffer, now: i64)
+-> Int
+uses link:
+    let req = ctx.request
+    let token = msg.Span(start: 0, size: 7)
+    if srv.single_header(server, req, "Connection", b) != 7 || !msg.equal_fold(b, token, "upgrade"):
+        return 400
+    let kind = msg.Span(start: 0, size: 9)
+    if srv.single_header(server, req, "Upgrade", b) != 9 || !msg.equal_fold(b, kind, "websocket"):
+        return 400
+    if srv.single_header(server, req, "Sec-WebSocket-Version", b) != 2 ||
+       !wire.equals_text(b, 0, "13"):
+        return 400
+    // Machine clients only. No cookies, browser origins, subprotocol or compression.
+    if srv.single_header(server, req, "Origin", b) != msg.NOT_FOUND ||
+       srv.single_header(server, req, "Sec-WebSocket-Key", b) != 24:
+        return 400
+    let length = challenge(b)
+    if length == 400:
+        return 400
+    let state = State(
+        due: now,
+        beat: now + 300i64,
+        stalled: 0i64,
+        sent: 0,
+        length: length,
+        filled: 0,
+        fragments: 0,
+        total: 0,
+        paused: false,
+        ping: false,
+        closing: false
+    )
+    save(b, state)
+    return 101
+
+func tick(b: inout wire.Buffer, x: inout State, now: i64) -> Int:
+    if x.closing:
+        return 200
+    if now >= x.beat:
+        if x.ping:
+            return finish(b, x, 1008)
+        x.beat = now + 350i64
+        x.ping = true
+        return message(b, x, 9, "?")
+    if !x.paused && now >= x.due:
+        return host.NEXT_BATCH
+    return host.PENDING
+
+func advance(
+    server: borrow srv.Server,
+    ctx: borrow host.Context,
+    ch: inout host.Channel,
+    x: inout State,
+    code: Int,
+    now: i64
+) -> Int
+uses io, link:
+    if code == 200:
+        x.due = now + 120i64
+        if ctx.response > 8:
+            if ctx.response > contract.MAX_MESSAGE - 4 || x.length + ctx.response + 4 > 4096:
+                return 499
+            let at = prefix(ch.buffer, x, 1, ctx.response)
+            if !wire.copy(ch.buffer, at, ctx.reply, 0, ctx.response):
+                return 499
+            x.due = now + 5i64
+    else if code != 0 && !x.closing:
+        if x.sent > 0:
+            return 499
+        x.length = 0
+        finish(ch.buffer, x, 1001)
+    if x.length == 0:
+        let event = tick(ch.buffer, x, now)
+        if event != host.PENDING:
+            return event
+    if x.length != 0:
+        if x.stalled == 0i64:
+            x.stalled = now + 300i64
+        if now >= x.stalled:
+            return 499
+        let step0 = srv.exchange(server, ctx.request, ch.buffer, OUTPUT + x.sent,
+                                 x.length - x.sent, true)
+        if step0.status != 0:
+            return 499
+        x.sent += step0.bytes
+        if x.sent < x.length:
+            ch.interest = r.WRITE
+            ch.until = x.stalled
+            return host.PENDING
+        if x.closing:
+            return 200
+        x.sent = 0
+        x.length = 0
+        x.stalled = 0i64
+    let count = wanted(ch.buffer, x)
+    if count <= 0:
+        return 499
+    let input = srv.exchange(server, ctx.request, ch.buffer, INPUT + x.filled, count, false)
+    if input.status != 0 || input.interest == 0 && input.bytes == 0:
+        return 499
+    x.filled += input.bytes
+    if input.bytes == count:
+        consume (ch.buffer, x, now)
+    ch.interest = r.READ
+    ch.until = x.beat
+    if !x.paused && x.due < ch.until:
+        ch.until = x.due
+    if x.length > 0:
+        ch.interest = r.WRITE
+        ch.until = now + 300i64
+        x.stalled = ch.until
+    return host.PENDING
+
+pub func step(
+    server: borrow srv.Server,
+    ctx: borrow host.Context,
+    ch: inout host.Channel,
+    code: Int,
+    now: i64
+) -> Int
+uses io, link:
+    if code == 101:
+        return accept(server, ctx, ch.buffer, now)
+    var state = load(ch.buffer)
+    let next = advance(server, ctx, ch, state, code, now)
+    save(ch.buffer, state)
+    return next

@@ -1,0 +1,22 @@
+module reuse
+import lib.sys.linux as linux
+
+func run(cap: cap.io) -> Int
+uses io, runtime:
+    if core.wait_fd(64, 1, core.deadline_ms(20), cap) != -110:
+        return 1
+    // dup3 closes 64 and reuses its number. Another alias keeps the old pipe alive.
+    if linux.syscall3(292u64, 65u64, 64u64, 0u64) != 64i64:
+        return 2
+    print("reused\n")
+    if core.wait_fd(64, 1, core.deadline_ms(3000), cap) != 1:
+        return 3
+    print("awake\n")
+    if core.wait_fd(66, 1, core.deadline_ms(3000), cap) != 1:
+        return 4
+    return 0
+
+func main() -> Int
+uses capability, io, runtime:
+    unsafe:
+        return run(core.cap_io())

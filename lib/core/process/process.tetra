@@ -2,6 +2,7 @@
 module lib.core.process
 
 import lib.core.wire as wire
+import lib.core.process.admission as admission
 import lib.sys.linux as linux
 
 pub struct Command:
@@ -47,6 +48,8 @@ pub extension Command:
         return spawn(self, flags)
 
 pub const PIPE_STDIN: Int = 1
+// A nonblocking spawn can retry if the test tree already has a nested compiler.
+pub const COMPILER_BUSY: Int = -4096
 pub const PIPE_STDOUT: Int = 2
 pub const PIPE_STDERR: Int = 4
 const DATA_BYTES: Int = 65536
@@ -97,9 +100,12 @@ uses io:
 
 // Append one argument. An empty argument is valid. Reject embedded NUL bytes.
 pub func arg(command: inout Command, value: borrow String) -> Int:
+    return arg_view(command, wire.text_view(value))
+
+// Copy runtime paths without a shell or a temporary NUL-terminated string.
+pub func arg_view(command: inout Command, data: wire.View) -> Int:
     if command.status != 0:
         return command.status
-    let data = wire.text_view(value)
     if !wire.no_nul(data):
         return -linux.EINVAL
     if command.argc >= ARGUMENTS || data.len >= DATA_BYTES - command.used:
@@ -114,7 +120,12 @@ pub func arg(command: inout Command, value: borrow String) -> Int:
 
 pub func command(executable: borrow String) -> Command
 uses io:
-    if executable.len <= 0 || executable.len > 4095:
+    return command_view(wire.text_view(executable))
+
+// Resolve no PATH and copy the caller's bytes before the view expires.
+pub func command_view(executable: wire.View) -> Command
+uses io:
+    if executable.len <= 0 || executable.len > 4095 || !wire.no_nul(executable):
         return failed_command(-linux.EINVAL)
     var result = Command(
         data: wire.allocate(DATA_BYTES),
@@ -128,7 +139,7 @@ uses io:
     if result.data.status != 0 || result.records.status != 0:
         close_command(result)
         return failed_command(-12)
-    let status = arg(result, executable)
+    let status = arg_view(result, executable)
     if status != 0:
         close_command(result)
         return failed_command(status)
@@ -162,10 +173,13 @@ func equal_name(command: borrow Command, entry: Row, label: wire.View) -> Bool:
 
 // Set or replace a variable in the child environment only.
 pub func env(command: inout Command, name: borrow String, value: borrow String) -> Int:
+    return env_view(command, name, wire.text_view(value))
+
+// Copy a bounded value such as a working directory into command-owned storage.
+pub func env_view(command: inout Command, name: borrow String, data: wire.View) -> Int:
     if command.status != 0:
         return command.status
     let key = wire.text_view(name)
-    let data = wire.text_view(value)
     let remaining = DATA_BYTES - command.used
     if key.len > remaining - 2 || data.len > remaining - 2 - key.len:
         return -7
@@ -314,7 +328,8 @@ func exec_child(
     input: Pipe,
     output: Pipe,
     error: Pipe,
-    report: Pipe
+    report: Pipe,
+    supervisor: i64
 ) -> Int
 uses io:
     // After fork, use only syscalls until exec or exit. All temporary FDs are CLOEXEC.
@@ -323,12 +338,22 @@ uses io:
         status = dup(output.target, 1)
     if status == 0:
         status = dup(error.target, 2)
+    if status == 0 && supervisor != 0i64:
+        status = linux.syscall2(109u64, 0u64, 0u64) as Int
+        if status == 0:
+            status = linux.syscall5(157u64, 1u64, 9u64, 0u64, 0u64, 0u64) as Int
+        if status == 0 && linux.syscall0(110u64) != supervisor:
+            status = -linux.EIO
     unsafe:
         if status == 0:
             let argv = wire.read_ptr(launch, ARGV, ENVP - ARGV)
             let envp = wire.read_ptr(launch, ENVP, LAUNCH_BYTES - ENVP)
             let first = argv as *const ptr
-            status = linux.syscall3(59u64, first.read() as u64, argv as u64, envp as u64) as Int
+            let scratch = wire.write_ptr(launch, LAUNCH_BYTES, admission.BYTES)
+            let exe = first.read() as *const u8
+            status = admission.claim(scratch, exe, false)
+            if status >= 0:
+                status = linux.syscall3(59u64, exe as u64, argv as u64, envp as u64) as Int
         let payload = wire.write_ptr(launch, 0, 4) as *mut i32
         payload.write(status)
         let bytes = payload as *const u8
@@ -384,11 +409,21 @@ uses io:
 // Synchronize spawn with environment changes if inheritance is enabled.
 pub func spawn(command: borrow Command, flags: Int) -> Child
 uses io, link:
+    return start(command, flags, 0i64)
+
+// Establish a private process group before exec. If the spawning thread
+// exits, Linux also stops the group leader. The caller must still wait.
+pub func spawn_group(command: borrow Command, flags: Int) -> Child
+uses io, link:
+    return start(command, flags, linux.syscall0(39u64))
+
+func start(command: borrow Command, flags: Int, supervisor: i64) -> Child
+uses io, link:
     if command.status != 0:
         return failed_child(command.status)
     if flags < 0 || flags > 7:
         return failed_child(-linux.EINVAL)
-    var launch = wire.allocate(LAUNCH_BYTES)
+    var launch = wire.allocate(LAUNCH_BYTES + admission.BYTES)
     defer:
         wire.close(launch)
     if launch.status != 0:
@@ -400,14 +435,15 @@ uses io, link:
     let output = pipe(launch, flags & PIPE_STDOUT != 0)
     let error = pipe(launch, flags & PIPE_STDERR != 0)
     let report = pipe(launch, true)
-    return launch_child(launch, input, output, error, report)
+    return launch_child(launch, input, output, error, report, supervisor)
 
 func launch_child(
     launch: inout wire.Buffer,
     input: Pipe,
     output: Pipe,
     error: Pipe,
-    report: Pipe
+    report: Pipe,
+    supervisor: i64
 ) -> Child
 uses io:
     var status = input.status
@@ -425,7 +461,7 @@ uses io:
         return failed_child(status)
     let pid = fork_with_identity(launch)
     if pid == 0:
-        return failed_child(exec_child(launch, input, output, error, report))
+        return failed_child(exec_child(launch, input, output, error, report, supervisor))
     close_fd(input.source)
     close_fd(output.target)
     close_fd(error.target)

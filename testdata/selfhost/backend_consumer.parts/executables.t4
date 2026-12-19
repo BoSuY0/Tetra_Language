@@ -1,0 +1,54 @@
+// Empty PATH alone cannot exclude an absolute executable path. Limit file
+// execution for this test and its descendants, including the compiler workers.
+module backend_consumer
+
+// Linux x64 landlock_ruleset_attr and packed landlock_path_beneath_attr
+// share a leading u64. Handle only LANDLOCK_ACCESS_FS_EXECUTE.
+var rule: [3]Int
+
+func permit(rules: Int, path: w.View, kind: Int) -> Int
+uses io:
+    let fd = files.input(path)
+    t.require(fd >= 0 && files.kind(fd) == kind, "missing consumer executable or directory")
+    defer:
+        files.close(fd)
+    rule[2] = fd
+    unsafe:
+        let added = linux.syscall4(445u64, rules as u64, 1u64, rule.ptr as u64, 0u64)
+        return t.require(added == 0i64, "cannot allow fixture executable")
+
+func restrict_execution() -> Int
+uses io, link:
+    rule[0] = 1
+    var rules = -1
+    unsafe:
+        rules = linux.syscall3(444u64, rule.ptr as u64, 8u64, 0u64) as Int
+    t.require(rules >= 0, "external consumer check requires Linux Landlock")
+    defer:
+        files.close(rules)
+    permit(rules, str.text(t.root()), 4)
+    permit(rules, w.text_view("/lib64/ld-linux-x86-64.so.2"), 8)
+    permit(rules, w.text_view("/usr/bin/openssl"), 8)
+    permit(rules, w.text_view("/usr/bin/initdb"), 8)
+    // PostgreSQL initdb uses popen to start postgres in bootstrap mode.
+    permit(rules, w.text_view("/bin/sh"), 8)
+    permit(rules, w.text_view("/usr/bin/postgres"), 8)
+    permit(rules, w.text_view("/usr/bin/psql"), 8)
+    permit(rules, w.text_view("/usr/bin/valkey-server"), 8)
+    t.require(linux.syscall5(157u64, 38u64, 1u64, 0u64, 0u64, 0u64) == 0i64 &&
+        linux.syscall2(446u64, rules as u64, 0u64) == 0i64, "cannot restrict consumer execution")
+    // The same bytes must execute inside the fresh directory but not at
+    // the original absolute path, even if an accidental fallback uses it.
+    var original = t.command(t.cc())
+    defer:
+        proc.close_command(original)
+    t.arg(original, "version")
+    var child = proc.spawn(original, 0)
+    if child.status == 0:
+        proc.wait(child)
+    t.require(child.status == -13, "outside compiler was not refused with EACCES")
+    var inside = t.command(native)
+    t.arg(inside, "version")
+    t.run(inside, 0)
+    print("PASS execution policy: original compiler denied, private copy ran\n")
+    return 0

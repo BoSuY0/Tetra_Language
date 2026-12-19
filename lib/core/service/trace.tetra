@@ -1,0 +1,94 @@
+// Trace state contains only scalar IDs. It may cross a task or storage boundary.
+module lib.core.service.trace
+
+import lib.core.crypto.random as random
+import lib.core.wire as wire
+
+pub struct Context:
+    pub high: u64
+    pub low: u64
+    pub parent: u64
+    pub span: u64
+    pub sampled: Bool
+
+pub func empty() -> Context:
+    return Context(high: 0u64, low: 0u64, parent: 0u64, span: 0u64, sampled: false)
+
+pub func valid(ctx: Context) -> Bool:
+    return (ctx.high != 0u64 || ctx.low != 0u64) && ctx.span != 0u64
+
+func digit(c: Int) -> Int:
+    if c >= 48 && c <= 57:
+        return c - 48
+    if c >= 97 && c <= 102:
+        return c - 87
+    return -1
+
+func id(source: wire.View, at: Int) -> u64:
+    var value = 0u64
+    for i in 0..<16:
+        value = value << 4 | digit(wire.view_byte(source, at + i)) as u64
+    return value
+
+// A malformed or future version starts a new trace. Never retain opaque baggage.
+pub func parse(source: wire.View) -> Context:
+    if source.len != 55 || wire.view_byte(source, 0) != 48 || wire.view_byte(source, 1) != 48:
+        return empty()
+    for i in 2..<55:
+        let c = wire.view_byte(source, i)
+        if i == 2 || i == 35 || i == 52:
+            if c != 45:
+                return empty()
+        else if digit(c) < 0:
+            return empty()
+    let ctx = Context(
+        high: id(source, 3),
+        low: id(source, 19),
+        parent: 0u64,
+        span: id(source, 36),
+        sampled: digit(wire.view_byte(source, 54)) & 1 == 1,
+    )
+    if !valid(ctx):
+        return empty()
+    return ctx
+
+func word(buf: borrow wire.Buffer, start: Int) -> u64:
+    var value = 0u64
+    for i in 0..<8:
+        value = value << 8 | wire.byte_at(buf, start + i) as u64
+    return value
+
+pub func child(ctx: Context, scratch: inout wire.Buffer) -> Context
+uses io:
+    if !wire.fits(scratch, 0, 24) || random.fill_raw(wire.write_ptr(scratch, 0, 24), 24) != 24:
+        return empty()
+    var result = ctx
+    if !valid(ctx):
+        result.high = word(scratch, 0)
+        result.low = word(scratch, 8)
+        result.sampled = true
+    result.parent = ctx.span
+    result.span = word(scratch, 16)
+    return result
+
+pub func hex(out: inout wire.Buffer, at: Int, value: u64) -> Int:
+    if !wire.fits(out, at, 16):
+        return -1
+    let alphabet = "0123456789abcdef"
+    var bits = value
+    for i in 0..<16:
+        wire.put_byte(out, at + i, alphabet[(bits >> 60) as Int])
+        bits = bits << 4
+    return at + 16
+
+pub func inject(ctx: Context, out: inout wire.Buffer) -> Int:
+    if !valid(ctx) || !wire.put_text(out, 0, "00-00000000000000000000000000000000-"):
+        return -1
+    if hex(out, 3, ctx.high) < 0 || hex(out, 19, ctx.low) < 0 || hex(out, 36, ctx.span) < 0:
+        return -1
+    var flags = "-00"
+    if ctx.sampled:
+        flags = "-01"
+    if !wire.put_text(out, 52, flags):
+        return -1
+    return 55

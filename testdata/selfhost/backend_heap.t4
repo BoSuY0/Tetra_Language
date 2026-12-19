@@ -1,0 +1,102 @@
+// Benchmark the selected allocator without changing its accounting or guard checks.
+module backend_heap
+
+import lib.core.sync.mpsc.scoped as mpsc
+import lib.sys.linux as linux
+
+struct Packet:
+    ordinal: Int
+    bytes: []u8
+
+struct Transfer:
+    each: Int
+
+var data: [1]u8
+
+func checkpoint() -> Int
+uses io:
+    print("sample\n")
+    unsafe:
+        if linux.read(0i64, data.ptr as *mut u8, 1usize) != 1i64:
+            return -1
+    return data[0] as Int
+
+func bytes(i: Int) -> Int:
+    return 16 + (i * 37 % 3800)
+
+func local(count: Int) -> Int
+uses alloc, mem:
+    var anchor = core.make_u8(count / 16)
+    anchor[0] = 1u8
+    for i in 0..<count:
+        let n = bytes(i)
+        var payload = core.make_u8(n)
+        if payload[0] != 0 || payload[n - 1] != 0:
+            return 1
+        payload[n - 1] = i as u8
+        if payload[n - 1] != i as u8:
+            return 2
+        drop(payload)
+    let result = anchor[0] as Int - 1
+    drop(anchor)
+    return result
+
+func produce(sender: mpsc.Sender<Packet>, each: Int) -> Int
+uses alloc, capability, io, mem:
+    var outgoing = mpsc.staging<Packet>()
+    for i in 0..<each:
+        let n = bytes(i)
+        var payload = core.make_u8(n)
+        payload[n - 1] = i as u8
+        outgoing[0] = Packet(ordinal: i, bytes: payload)
+        if mpsc.send<Packet>(sender, outgoing) != 0:
+            return 1
+    return 0
+
+extension Transfer:
+    func run(self: borrow Transfer, scope: TaskScope, queue: mpsc.Channel<Packet>) -> Int
+    uses alloc, capability, io, mem, tasks:
+        var incoming = mpsc.staging<Packet>()
+        if checkpoint() < 0:
+            return 3
+        let a = core.start_thread(scope, produce(queue.sender, self.each))
+        let b = core.start_thread(scope, produce(queue.sender, self.each))
+        let first = core.join_thread(scope, a)
+        let second = core.join_thread(scope, b)
+        if first.error != 0 || second.error != 0 || first.value != 0 || second.value != 0:
+            return 4
+        for i in 0..<self.each * 2:
+            if i % self.each == 0 && checkpoint() < 0:
+                return 5
+            if mpsc.receive<Packet>(queue.receiver, incoming) != 0:
+                return 6
+            let ordinal = incoming[0].ordinal
+            let n = bytes(ordinal)
+            if incoming[0].bytes.len != n || incoming[0].bytes[n - 1] != ordinal as u8:
+                return 7
+            core.__collection_drop_span_internal(incoming, 0, 1)
+        if checkpoint() < 0:
+            return 8
+        return 0
+
+impl Transfer: mpsc.Runner:
+    type Channel = mpsc.Channel<Packet>
+
+func main() -> Int
+uses alloc, capability, io, mem, tasks:
+    let mode = checkpoint()
+    if mode == 2:
+        let runner = Transfer(each: 2048)
+        return mpsc.with_channel<Packet, Transfer>(4096, runner)
+    if mode == 0:
+        return local(20000) + local(20000)
+    if mode != 1:
+        return 10
+    let scope = core.task_scope_open(-1)
+    let x = core.start_thread(scope, local(20000))
+    let y = core.start_thread(scope, local(20000))
+    let a = core.join_thread(scope, x)
+    let b = core.join_thread(scope, y)
+    if a.error != 0 || b.error != 0 || a.value != 0 || b.value != 0:
+        return 11
+    return core.task_scope_close(scope)

@@ -1,238 +1,88 @@
 module main
 
-import lib.core.http.encode as encode
-import lib.core.http.message as message
-import lib.core.http.session as http
-import lib.core.json.codec as json
-import lib.core.net.socket as net
-import lib.core.os.environment as env
-import lib.core.postgres.client as pg
-import lib.core.tls as tls
+import lib.core.http.server as srv
+import lib.core.postgres.pool as pool
+import lib.core.service.fault as fault
+import lib.core.service.host as host
+import lib.core.service.record as rec
 import lib.core.wire as wire
-import lib.sys.linux as linux
 
-struct Work:
-    data: wire.Buffer
-    tokens: wire.Buffer
-    name: wire.Buffer
-    reply: wire.Buffer
-    bind: pg.Parameters
+typealias Repository = fn(inout host.Context, Greeting) -> Int throws fault.Fault
 
-func port_from_environment(work: inout wire.Buffer) -> Int
-uses io, link:
-    let bytes = env.read("TETRA_DB_PORT\x00", work, 0, 7)
-    if bytes < 1 || bytes > 5:
-        return 0
-    var port: Int = 0
-    var at: Int = 0
-    while at < bytes:
-        let digit = wire.byte_at(work, at) - 48
-        if digit < 0 || digit > 9:
-            return 0
-        port = port * 10 + digit
-        at += 1
-    if port > 65535:
-        return 0
-    return port
+const NAMES: Int = 1
+const GREETINGS: Int = 2
+const CREATE_JOB: Int = 3
+const READ_JOB: Int = 4
+const LIST_JOBS: Int = 5
+const EVENTS: Int = 6
 
-func read_secret(work: inout wire.Buffer) -> Int
-uses io:
-    let capacity = wire.capacity(work)
-    var offset: Int = 0
-    while offset < capacity:
-        let dest = wire.write_ptr(work, offset, capacity - offset)
-        let got = linux.read(0i64, dest, (capacity - offset) as usize)
-        if got == 0i64:
-            return offset
-        if got != -linux.EINTR as i64:
-            if got < 0i64:
-                return -1
-            offset += got as Int
-    return -1
+func names(ctx: inout host.Context) -> Int throws fault.Fault:
+    let bytes = ctx.bytes
+    let input = try decode_Name(ctx.data, bytes)
+    let _ = try host.bind_text(ctx, input.name)
+    return host.query(ctx, NAMES)
 
-func announce(port: Int, work: inout wire.Buffer) -> Bool
-uses io:
-    let end = encode.unsigned(work, 0, port, 10)
-    if port <= 0 || end < 0 || !wire.put_text(work, end, "\n"):
-        return false
-    return linux.write(1i64, wire.read_ptr(work, 0, end + 1), (end + 1) as usize) ==
-        (end + 1) as i64
+func store(ctx: inout host.Context, input: Greeting) -> Int throws fault.Fault:
+    let name = try host.bind_text(ctx, input.name)
+    let copies = try host.bind_integer(ctx, input.copies)
+    let note = try host.bind_text(ctx, input.note)
+    return host.query(ctx, GREETINGS)
 
-func reject(session: inout http.Session, code: Int) -> Int
-uses io, link:
-    let empty = wire.empty()
-    return http.respond(session, code, "", empty, 0, false)
+func greetings(ctx: inout host.Context, repository: Repository) -> Int throws fault.Fault:
+    let bytes = ctx.bytes
+    let input = try decode_Greeting(ctx.data, bytes)
+    return try repository(ctx, input)
 
-func read_name(work: inout Work, bytes: Int) -> Int:
-    let document = json.parse(work.data, 0, bytes, work.tokens)
-    if document.status != 0 || document.count != 3:
-        return -1
-    let root = json.value_at(work.tokens, 0, document.count)
-    let key = json.value_at(work.tokens, 1, document.count)
-    let value = json.value_at(work.tokens, 2, document.count)
-    if root.kind != json.OBJECT || value.kind != json.STRING:
-        return -1
-    let decoded = json.read_string(work.data, 0, bytes, key, work.name, 0)
-    if decoded != 4 || !wire.equals_text(work.name, 0, "name"):
-        return -1
-    let length = json.read_string(work.data, 0, bytes, value, work.name, 0)
-    if length < 1 || length > 128:
-        return -1
-    return length
+func route(server: borrow srv.Server, ctx: inout host.Context) -> Int throws fault.Fault:
+    let request = ctx.request
+    let health = srv.route(server, request, "GET", "/health", srv.allow)
+    if health == 0:
+        return host.json(ctx, "{\"ok\":true}")
+    if health != 404:
+        return health
+    let name = srv.route(server, request, "POST", "/names", srv.json_only)
+    if name == 0:
+        return try names(ctx)
+    if name != 404:
+        return name
+    let greeting = srv.route(server, request, "POST", "/greetings", srv.json_only)
+    if greeting == 0:
+        return try greetings(ctx, store)
+    if greeting == 404:
+        return try jobs(server, ctx)
+    return greeting
 
-func from_postgres(db: inout pg.Connection, work: inout Work, length: Int) -> Int
-uses io, link:
-    pg.clear_parameters(work.bind)
-    if pg.add_text_bytes(work.bind, work.name, 0, length) != 0:
-        return -1
-    if pg.query(db, "SELECT $1::text", work.bind) != 0 || pg.next_row(db) != 1:
-        return -1
-    let value = pg.copy_column(db, 0, work.data, 0)
-    if value.status != 0 || value.is_null || pg.next_row(db) != 0:
-        return -1
-    let prefix = "{\"name\":"
-    if !wire.put_text(work.reply, 0, prefix):
-        return -1
-    let written = json.write_string(work.data, 0, value.length, work.reply, prefix.len)
-    if written < 0 || !wire.put_text(work.reply, prefix.len + written, "}"):
-        return -1
-    return prefix.len + written + 1
+func statement(ctx: borrow host.Context) -> String:
+    if ctx.operation == NAMES:
+        return "SELECT $1::text"
+    if ctx.operation == GREETINGS:
+        return "SELECT $1::text AS name, $2::int AS copies, $3::text AS note"
+    return job_statement(ctx.operation)
 
-func route(session: inout http.Session, db: inout pg.Connection, work: inout Work) -> Int
-uses io, link:
-    if http.path_is(session, "/health"):
-        if !http.method_is(session, "GET"):
-            return reject(session, 405)
-        let reply = "{\"ok\":true}"
-        if !wire.put_text(work.reply, 0, reply):
-            return -1
-        return http.respond(session, 200, "application/json", work.reply, reply.len, false)
-    if !http.path_is(session, "/names"):
-        return reject(session, 404)
-    if !http.method_is(session, "POST"):
-        return reject(session, 405)
-    if !http.header_is(session, "Content-Type", "application/json"):
-        return reject(session, 415)
-    let bytes = http.read_all(session, work.data, 0, wire.capacity(work.data))
-    if bytes == message.LIMIT:
-        return reject(session, 413)
-    if bytes < 0:
-        return reject(session, 400)
-    let length = read_name(work, bytes)
-    if length < 0:
-        return reject(session, 400)
-    let response = from_postgres(db, work, length)
-    if response < 0:
-        return reject(session, 503)
-    return http.respond(session, 200, "application/json", work.reply, response, false)
+func read_row(ctx: inout host.Context, db: borrow pool.Service, lease: pool.Lease)
+-> Int throws fault.Fault:
+    if ctx.operation == NAMES:
+        let echo = try row_Echo(ctx.data, db, lease)
+        return try encode_Name(ctx.data, ctx.reply, Name(name: echo.text))
+    if ctx.operation == GREETINGS:
+        let greeting = try row_Greeting(ctx.data, db, lease)
+        return try encode_Greeting(ctx.data, ctx.reply, greeting)
+    return try job_row(ctx, db, lease)
 
-func handle(listener: borrow net.TcpListener, db: inout pg.Connection, work: inout Work) -> Int
-uses io, link:
-    let limits = http.Limits(head_bytes: 4096, body_bytes: 1024, timeout_ms: 1000)
-    var session = http.accept(listener, limits)
-    if session.status != 0:
-        http.close(session)
-        return session.status
-    defer:
-        http.close(session)
-    let status = http.receive_request(session)
-    if status == http.END:
-        return 0
-    if status != 0:
-        if status == message.LIMIT:
-            var code: Int = 431
-            if session.head.status == 0:
-                code = 413
-            return reject(session, code)
-        return reject(session, 400)
-    return route(session, db, work)
+func commands(ack: Bool) -> String:
+    if ack:
+        return "SELECT jobs.finish($1::uuid,$2::int,$3::int)"
+    return "SELECT * FROM jobs.claim()"
 
-func listen(local: Bool) -> net.TcpListener
-uses io:
-    if local:
-        return net.unix_listen("backend.sock\x00", 32, 1000)
-    return net.tcp_listen(net.loopback4(0), 32, 1000)
-
-func run(db: inout pg.Connection, local: Bool) -> Int
-uses io, link:
-    var work = Work(
-        data: wire.allocate(1024),
-        tokens: wire.allocate(1024),
-        name: wire.allocate(512),
-        reply: wire.allocate(1024),
-        bind: pg.parameters(512),
+pub func application() -> host.Application:
+    return host.Application(
+        commands: commands,
+        handler: route,
+        statement: statement,
+        reader: read_row
     )
-    defer:
-        pg.close_parameters(work.bind)
-        wire.close(work.reply)
-        wire.close(work.name)
-        wire.close(work.tokens)
-        wire.close(work.data)
-    if work.data.status != 0 ||
-       work.tokens.status != 0 ||
-       work.name.status != 0 ||
-       work.reply.status != 0 ||
-       work.bind.status != 0:
-        return 3
-    var listener = listen(local)
-    defer:
-        net.close_listener(listener)
-    if net.nonblocking_listener(listener) != 0:
-        return 4
-    if local:
-        print("ready\n")
-    else if !announce(net.local_port(listener), work.reply):
-        return 4
-    let epoll = linux.epoll_create(linux.EPOLL_CLOEXEC as u32)
-    if epoll < 0i64:
-        return 5
-    defer:
-        linux.close(epoll)
-    var registration = wire.allocate(16)
-    defer:
-        wire.close(registration)
-    if registration.status != 0:
-        return 5
-    unsafe:
-        let event = wire.write_ptr(registration, 0, 16) as *mut linux.EpollEvent
-        event.write(linux.EpollEvent(events: linux.EPOLLIN as u32, data: 0u64))
-        let fd = net.listener_descriptor(listener) as i64
-        if linux.epoll_ctl(epoll, linux.EPOLL_CTL_ADD, fd, event as *const linux.EpollEvent) !=
-           0i64:
-            return 5
-        while true:
-            let ready = linux.epoll_wait(epoll, event, 1, 1000) as Int
-            if ready < 0 && ready != -linux.EINTR:
-                return 5
-            if ready > 0:
-                // A client that closes early must not stop the listener.
-                handle(listener, db, work)
-    return 0
 
 func main() -> Int
-uses io, link:
-    var secret = wire.allocate(512)
-    defer:
-        wire.clear(secret, 0, wire.capacity(secret))
-        wire.close(secret)
-    if secret.status != 0:
-        return 1
-    let port = port_from_environment(secret)
-    let local = env.read("TETRA_API_LOCAL\x00", secret, 0, 2) == 1 && wire.byte_at(secret, 0) == 49
-    let length = read_secret(secret)
-    if port <= 0 || length <= 0:
-        return 1
-    var context = tls.client_context("ca.pem\x00")
-    defer:
-        tls.close_context(context)
-    if context.status != 0:
-        return 2
-    let storage = pg.Options(endpoint: net.loopback4(port), timeout_ms: 1000, frame_bytes: 65536)
-    let password = wire.read_ptr(secret, 0, length)
-    var db = pg.open(storage, context, "localhost\x00", "tetra_api", "postgres", password, length)
-    defer:
-        pg.close(db)
-    wire.clear(secret, 0, wire.capacity(secret))
-    if db.status != 0:
-        return 2
-    return run(db, local)
+uses capability, io, link, runtime:
+    unsafe:
+        return host.serve(core.cap_io(), application())

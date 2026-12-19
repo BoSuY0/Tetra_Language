@@ -8,27 +8,37 @@ repr(C) struct Job:
     b: u64
     c: u64
     d: u64
+    scope: u64
     arity: Int
-    scope: Int
     previous: Int
     status: Int
 
 const IDLE: Int = 7
 const JOB_LIMIT: Int = 131072
+const PACKET_LIMIT: u64 = 67108864u64
+const QUEUED: Int = -1
+const EXECUTING: Int = -2
+// Handles use 17 bits for a zero-based index and 47 for the scope generation.
+// The scope owns every slot it issued up to close, including completed jobs.
 var job_area: u64
-var queued_jobs: Int
-var claimed_jobs: Int
-var retired_jobs: Int
-var completed_jobs: Int
+var used_slots: Int
+var free_head: Int
+var packet_bytes: u64
+var completed_jobs: u64
+// One-based links. Cancellation unlinks queued entries before their scope
+// can return slots to the free list. Reuse does not affect dispatch order.
+var fifo_head: Int
+var fifo_tail: Int
+var fifo_next: [JOB_LIMIT]Int
+var fifo_prev: [JOB_LIMIT]Int
 var helping: Bool
-var scope_serial: Int
+var scope_serial: u64
 var live_scopes: Int
-var scope_packets: [128]Bool
-var scope_ids: [128]Int
+var scope_ids: [128]u64
 var scope_owners: [128]Int
 var scope_parents: [128]Int
 var scope_stops: [128]Int
-var scope_deadlines: [128]Int
+var scope_deadlines: [128]i64
 var scope_tails: [128]Int
 var outstanding: [128]Int
 var active_job: [SLOTS]Int
@@ -74,18 +84,38 @@ func copy_words(to: u64, from: u64, count: Int) -> Int:
             index += 1
     return index
 
+func dequeue(item: Int) -> Int:
+    let prev = fifo_prev[item - 1]
+    let after = fifo_next[item - 1]
+    if prev == 0:
+        fifo_head = after
+    else:
+        fifo_next[prev - 1] = after
+    if after == 0:
+        fifo_tail = prev
+    else:
+        fifo_prev[after - 1] = prev
+    return item - 1
+
 func release_scope(slot: Int) -> Int
 uses io:
     if outstanding[slot] != 0:
         return abort()
-    // Scalar arguments and results live entirely in the job area.
-    // Only scopes with at least one wide call own separate mappings.
-    if scope_packets[slot]:
-        release_packets(scope_tails[slot])
-        scope_packets[slot] = false
+    var head = scope_tails[slot]
+    unsafe:
+        while head > 0:
+            let job = job_slot(head - 1).read()
+            if job.arity == 5:
+                let bytes = (job.b + job.c) * 8u64
+                if core.fiber_syscall(11, job.a, bytes) != 0i64:
+                    return abort()
+                packet_bytes -= (bytes + 4095u64) & ~4095u64
+            fifo_next[head - 1] = free_head
+            free_head = head
+            head = job.previous
     scope_tails[slot] = 0
-    scope_ids[slot] = 0
-    if scope_deadlines[slot] != -1:
+    scope_ids[slot] = 0u64
+    if scope_deadlines[slot] != -1i64:
         bounded_scopes -= 1
     live_scopes -= 1
     if live_scopes == 0:
@@ -93,25 +123,15 @@ uses io:
         if core.fiber_syscall(11, job_area, n) != 0i64:
             return abort()
         job_area = 0u64
-        retired_jobs += queued_jobs
-        completed_jobs = 0
-        queued_jobs = 0
-        claimed_jobs = 0
+        completed_jobs = 0u64
+        used_slots = 0
+        free_head = 0
     return 0
 
-func release_packets(tail: Int) -> Int
-uses io:
-    var head = tail
+func parent_scope(item: Int) -> Int:
     unsafe:
-        while head > 0:
-            let row = job_slot(head - 1)
-            let job = row.read()
-            if job.arity == 5:
-                let bytes = (job.b + job.c) * 8u64
-                if core.fiber_syscall(11, job.a, bytes) != 0i64:
-                    return abort()
-            head = job.previous
-    return 0
+        let parent = job_slot(item - 1).read()
+        return parent.scope as Int & 127
 
 // Cancel unclaimed jobs in place. Running calls keep their packet until
 // execute_job returns; interrupt a blocked receive, timer or actor wait.
@@ -121,12 +141,17 @@ func interrupt(slot: Int, reason: Int) -> Int:
     scope_stops[slot] = reason
     var head = scope_tails[slot]
     unsafe:
-        while head > claimed_jobs:
+        while head > 0:
             let row = job_slot(head - 1)
             var job = row.read()
+            // FIFO claim order makes unclaimed jobs a prefix of this
+            // newest-first list, even when unrelated scopes interleave.
+            if job.status != QUEUED:
+                break
+            dequeue(head)
             job.status = reason
-            completed_jobs += 1
-            job.d = completed_jobs as u64
+            completed_jobs += 1u64
+            job.d = completed_jobs
             job.entry = 0u64
             row.write(job)
             outstanding[slot] -= 1
@@ -144,18 +169,26 @@ func interrupt(slot: Int, reason: Int) -> Int:
                     if receiver || state == TIMER || state == CHILD:
                         runnable(actor_slot)
             actor_slot += 1
+    // A child scope can be owned by a different runner, or by this same
+    // runner helping an inline await. Its parent job stays live through drain.
+    var child = 0
+    while child < 128:
+        let parent = scope_parents[child]
+        if scope_ids[child] != 0u64 && parent != 0 && parent_scope(parent) == slot:
+            interrupt(child, reason)
+        child += 1
     return notify_consumers()
 
 @cfg(futures = "enabled")
-func next_expiration(now: Int) -> Int:
+func next_expiration(now: i64) -> Int:
     var nearest = -1
     if bounded_scopes == 0:
         return nearest
     var slot = 0
     while slot < 128:
         let deadline = scope_deadlines[slot]
-        if scope_ids[slot] != 0 && scope_stops[slot] == 0 && deadline != -1:
-            let left = deadline - now
+        if scope_ids[slot] != 0u64 && scope_stops[slot] == 0 && deadline != -1i64:
+            let left = until_ms(deadline, now)
             if left <= 0:
                 interrupt(slot, 2)
             else if nearest < 0 || left < nearest:
@@ -173,7 +206,7 @@ uses io:
     var slot = 0
     var done = true
     while slot < 128:
-        if scope_ids[slot] != 0 && scope_owners[slot] == identity(owner) &&
+        if scope_ids[slot] != 0u64 && scope_owners[slot] == identity(owner) &&
            scope_parents[slot] == parent:
             interrupt(slot, 1)
             if outstanding[slot] == 0:
@@ -192,14 +225,13 @@ uses io, runtime:
 
 func run_next() -> Int
 uses io, runtime:
-    let index = claimed_jobs
-    claimed_jobs += 1
+    let index = dequeue(fifo_head)
     unsafe:
         let address0 = job_slot(index)
         var job = address0.read()
-        if job.entry == 0u64:
-            return 0
-        let slot = job.scope & 127
+        job.status = EXECUTING
+        address0.write(job)
+        let slot = job.scope as Int & 127
         let previous = active_job[current]
         let saved = canceled[current]
         active_job[current] = index + 1
@@ -211,14 +243,16 @@ uses io, runtime:
             finish_scopes()
         active_job[current] = previous
         canceled[current] = saved
-        if scope_deadlines[slot] != -1:
-            next_expiration(core.time_now_ms())
+        if previous != 0 && scope_stops[parent_scope(previous)] != 0:
+            canceled[current] = 1
+        if scope_deadlines[slot] != -1i64:
+            next_expiration(scheduler_time())
         if job.arity != 5:
             job.a = answer
         // The fourth argument is dead. Keep the publication order for
         // inline selection across a nested direct await.
-        completed_jobs += 1
-        job.d = completed_jobs as u64
+        completed_jobs += 1u64
+        job.d = completed_jobs
         job.status = scope_stops[slot]
         job.entry = 0u64
         address0.write(job)
@@ -238,33 +272,44 @@ uses io, runtime:
 func run_futures() -> Int
 uses io, runtime:
     while true:
-        if claimed_jobs == queued_jobs:
+        if fifo_head == 0:
             park(IDLE, 0, false)
-        else:
+        var budget = 64
+        while fifo_head != 0 && budget > 0:
             run_next()
+            budget -= 1
+        if fifo_head != 0:
+            cooperate()
     return 0
 
-pub func open_futures(deadline: Int) -> Int
+pub func open_futures(deadline: Int) -> u64
 uses io, runtime:
     init()
-    if deadline < -1 || deadline == 2147483647 || deadline >= 0 && deadline <= core.time_now_ms():
-        return 0
-    if live_scopes == 128 || scope_serial >= 2147483519:
-        return 0
+    if deadline < -1 || deadline == 2147483647 || canceled[current] != 0:
+        return 0u64
+    var end = -1i64
+    if deadline >= 0:
+        let now = scheduler_time()
+        end = absolute_ms(deadline, now)
+        if end <= now:
+            return 0u64
+    // Reserve room for the complete scan. Never wrap to a stale handle.
+    if live_scopes == 128 || scope_serial > 140737488355199u64:
+        return 0u64
     if live_scopes == 0:
         let n = JOB_LIMIT as usize * sizeof(Job)
         let memory = core.fiber_syscall(9, 0, n, 3, 34, -1, 0)
         if memory < 0i64:
-            return 0
+            return 0u64
         job_area = memory as u64
-    scope_serial += 1
-    while scope_ids[scope_serial & 127] != 0:
-        scope_serial += 1
-    let slot = scope_serial & 127
+    scope_serial += 1u64
+    while scope_ids[scope_serial as Int & 127] != 0u64:
+        scope_serial += 1u64
+    let slot = scope_serial as Int & 127
     scope_ids[slot] = scope_serial
     scope_owners[slot] = identity(current)
     scope_parents[slot] = active_job[current]
-    scope_deadlines[slot] = deadline
+    scope_deadlines[slot] = end
     scope_stops[slot] = 0
     if deadline != -1:
         bounded_scopes += 1
@@ -272,26 +317,33 @@ uses io, runtime:
     return scope_serial
 
 pub func submit_future(
-    scope: Int, a: u64, b: u64, c: u64, d: u64, arity: Int, entry: u64
-) -> Int
+    scope: u64,
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+    arity: Int,
+    entry: u64
+) -> u64
 uses io, runtime:
-    let slot = scope & 127
-    if scope <= 0 || scope_ids[slot] != scope || queued_jobs == JOB_LIMIT:
-        return 0
-    if retired_jobs >= 2147483647 - queued_jobs:
-        return 0
-    if scope_deadlines[slot] != -1:
-        next_expiration(core.time_now_ms())
+    let slot = scope as Int & 127
+    if !owned_scope(scope) || free_head == 0 && used_slots == JOB_LIMIT:
+        return 0u64
+    if bounded_scopes != 0:
+        next_expiration(scheduler_time())
     if scope_stops[slot] != 0:
-        return 0
+        return 0u64
     var first = a
     if arity == 5:
         let bytes = (b + c) * 8u64
+        let mapped = (bytes + 4095u64) & ~4095u64
+        if mapped > PACKET_LIMIT - packet_bytes:
+            return 0u64
         let packet = core.fiber_syscall(9, 0, bytes, 3, 34, -1, 0)
         if packet < 0i64:
-            return 0
+            return 0u64
         first = packet as u64
-        scope_packets[slot] = true
+        packet_bytes += mapped
         copy_words(first, a, b as Int)
     if runner_count == 0:
         while runner_count < 4 && runner_count + 1 < SLOTS:
@@ -300,24 +352,39 @@ uses io, runtime:
                 break
             runners[runner_count] = worker
             runner_count += 1
-    if claimed_jobs == queued_jobs:
+    if fifo_head == 0:
         var i: Int = 0
         while i < runner_count:
             wake(runners[i], IDLE)
             i += 1
+    var item = free_head
+    if item == 0:
+        used_slots += 1
+        item = used_slots
+    else:
+        free_head = fifo_next[item - 1]
+    let index = item - 1
+    fifo_next[index] = 0
+    fifo_prev[index] = fifo_tail
+    if fifo_tail == 0:
+        fifo_head = item
+    else:
+        fifo_next[fifo_tail - 1] = item
+    fifo_tail = item
     unsafe:
-        let dest = job_slot(queued_jobs)
+        let dest = job_slot(index)
         let job = Job(entry: entry, a: first, b: b, c: c, d: d, arity: arity,
-            scope: scope, previous: scope_tails[slot], status: 0)
+            scope: scope,
+            previous: scope_tails[slot],
+            status: QUEUED)
         dest.write(job)
     outstanding[slot] += 1
-    queued_jobs += 1
-    scope_tails[slot] = queued_jobs
-    return retired_jobs + queued_jobs
+    scope_tails[slot] = item
+    return scope << 17 | index as u64
 
 func progress() -> Int
 uses io, runtime:
-    if claimed_jobs < queued_jobs && (runner_count == 0 || active_job[current] != 0):
+    if fifo_head != 0 && (runner_count == 0 || active_job[current] != 0):
         return run_next()
     if pending_end == 0 || current < pending_first:
         pending_first = current
@@ -329,20 +396,23 @@ uses io, runtime:
 // turn before a direct await. Bound the extra stack to one such handoff.
 pub func before_await() -> Int
 uses io, runtime:
-    if runner_count == 0 && !helping && active_job[current] != 0 && claimed_jobs < queued_jobs:
+    if runner_count == 0 && !helping && active_job[current] != 0 && fifo_head != 0:
         helping = true
         run_next()
         helping = false
         return 0
     return cooperate()
 
-func completed(ticket: Int) -> Bool:
-    if ticket <= retired_jobs || ticket > retired_jobs + queued_jobs:
-        return true
+func lookup_job(ticket: u64) -> Int:
+    let scope = ticket >> 17
+    let index = ticket as Int & (JOB_LIMIT - 1)
+    if !owned_scope(scope) || index >= used_slots:
+        return -1
     unsafe:
-        let source = job_slot(ticket - retired_jobs - 1)
-        let job = source.read()
-        return job.entry == 0u64 || scope_ids[job.scope & 127] != job.scope
+        let job = job_slot(index).read()
+        if job.scope != scope:
+            return -1
+    return index
 
 pub func select_future(tickets: u64, count: Int) -> Int
 uses io, runtime:
@@ -354,13 +424,13 @@ uses io, runtime:
             var best = -1
             var earliest = 0u64
             while i < count:
-                let ticket = first.offset(i as isize).read() as Int
-                if completed(ticket):
-                    if !inline_wait || ticket <= retired_jobs ||
-                       ticket > retired_jobs + queued_jobs:
+                let index = lookup_job(first.offset(i as isize).read())
+                if index < 0:
+                    return i
+                let done = job_slot(index).read()
+                if done.status >= 0:
+                    if !inline_wait:
                         return i
-                    let address0 = job_slot(ticket - retired_jobs - 1)
-                    let done = address0.read()
                     if best < 0 || done.d < earliest:
                         best = i
                         earliest = done.d
@@ -373,23 +443,22 @@ uses io, runtime:
 
 // Copy under the scheduler lock: a concurrent close must not retire a
 // packet between the stale-ticket check and the caller's last payload load.
-pub func await_future(ticket: Int, dest: u64, width: Int) -> Int
+pub func await_future(ticket: u64, dest: u64, width: Int) -> Int
 uses io, runtime:
-    while !completed(ticket):
-        progress()
     unsafe:
+        var index = lookup_job(ticket)
+        while index >= 0 && job_slot(index).read().status < 0:
+            progress()
+            index = lookup_job(ticket)
         let row = dest as usize as *mut u64
         row.write(3u64)
         var i = 1
         while i <= width:
             row.offset(i as isize).write(0u64)
             i += 1
-        if ticket <= retired_jobs || ticket > retired_jobs + queued_jobs:
+        if index < 0:
             return 0
-        let source = job_slot(ticket - retired_jobs - 1)
-        let job = source.read()
-        if scope_ids[job.scope & 127] != job.scope:
-            return 0
+        let job = job_slot(index).read()
         if job.status == 0:
             if job.arity == 5:
                 if job.c != width as u64:
@@ -402,25 +471,25 @@ uses io, runtime:
         row.write(job.status as u64)
     return 0
 
-func owned_scope(scope: Int) -> Bool:
-    let slot = scope & 127
-    return scope > 0 && scope_ids[slot] == scope && scope_owners[slot] == identity(current) &&
+func owned_scope(scope: u64) -> Bool:
+    let slot = scope as Int & 127
+    return scope > 0u64 && scope_ids[slot] == scope && scope_owners[slot] == identity(current) &&
            scope_parents[slot] == active_job[current]
 
-pub func cancel_futures(scope: Int) -> Int
+pub func cancel_futures(scope: u64) -> Int
 uses runtime:
     if !owned_scope(scope):
         return 3
-    let slot = scope & 127
-    if scope_deadlines[slot] != -1:
-        next_expiration(core.time_now_ms())
+    let slot = scope as Int & 127
+    if scope_deadlines[slot] != -1i64:
+        next_expiration(scheduler_time())
     return interrupt(slot, 1)
 
-pub func close_futures(scope: Int) -> Int
+pub func close_futures(scope: u64) -> Int
 uses io, runtime:
     if !owned_scope(scope):
         return 3
-    let slot = scope & 127
+    let slot = scope as Int & 127
     while outstanding[slot] != 0:
         progress()
     return release_scope(slot)

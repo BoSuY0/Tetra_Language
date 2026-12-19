@@ -1,0 +1,30 @@
+module backend_signal
+
+import lib.sys.linux as linux
+
+var signal: [1]u64
+
+func wait(cap: cap.io) -> Int
+uses io, runtime:
+    let fd = core.shutdown_fd(cap)
+    defer:
+        linux.close(fd as i64)
+    if fd < 0 || core.shutdown_fd(cap) != -16 || core.live_tasks(cap) != 1:
+        return 1
+    print("ready\n")
+    if core.wait_fd(fd, 1, -1, cap) != 1:
+        return 2
+    unsafe:
+        if linux.read(fd as i64, signal.ptr as *mut u8, 8usize) != 8i64:
+            return 3
+    if signal[0] == 15u64:
+        print("drain\n")
+        return core.sleep_ms(3000)
+    if signal[0] != 2u64:
+        return 4
+    return 0
+
+func main() -> Int
+uses capability, io, runtime:
+    unsafe:
+        return wait(core.cap_io())

@@ -1,6 +1,7 @@
 module benchmarks.techempower.tetra.native.fortunes
 
 import benchmarks.techempower.tetra.native.render as render
+import lib.core.net.reactor as r
 import lib.core.postgres.client as pg
 import lib.core.postgres.pool as pgpool
 import lib.core.wire as wire
@@ -10,7 +11,7 @@ struct Fortune:
     at: Int
     size: Int
 
-struct List:
+pub struct List:
     items: wire.Buffer
     text: wire.Buffer
     count: Int
@@ -66,22 +67,22 @@ uses io:
 
 func read_fortune(
     list: inout List,
-    pool: borrow pgpool.Pool,
+    pool: borrow pgpool.Service,
     lease: pgpool.Lease,
     digits: inout wire.Buffer
 ) -> Bool
 uses io:
-    let key = pgpool.copy_column(pool, lease, 0, digits, 0)
+    let key = pgpool.column(pool, lease, 0, digits, 0)
     if key.status != 0 || key.is_null:
         return false
     let id = render.unsigned(digits, key.length, 2147483647)
     if id < 0:
         return false
-    var message = pgpool.copy_column(pool, lease, 1, list.text, list.used)
+    var message = pgpool.column(pool, lease, 1, list.text, list.used)
     if message.status == pg.CAPACITY:
         if !grow(list.text, list.used, list.used + message.length, MAX_TEXT):
             return false
-        message = pgpool.copy_column(pool, lease, 1, list.text, list.used)
+        message = pgpool.column(pool, lease, 1, list.text, list.used)
     if message.status != 0 || message.is_null:
         return false
     return push(list, Fortune(id: id, at: list.used, size: message.length))
@@ -131,7 +132,32 @@ func sort(list: inout List) -> Int:
         end = end - 1
     return 0
 
-func template(list: borrow List, out: inout wire.Buffer) -> Int:
+pub func open() -> List
+uses io:
+    return List(
+        items: wire.allocate(8 * sizeof(Fortune) as Int),
+        text: wire.allocate(4096),
+        count: 0,
+        used: 0,
+    )
+
+pub func close(list: inout List) -> Int
+uses io:
+    wire.close(list.items)
+    return wire.close(list.text)
+
+pub func add(list: inout List, id: Int, text: borrow String) -> Bool
+uses io:
+    if list.items.status != 0 || list.text.status != 0 || text.len > MAX_TEXT - list.used:
+        return false
+    if !grow(list.text, list.used, list.used + text.len, MAX_TEXT):
+        return false
+    if !wire.put_text(list.text, list.used, text):
+        return false
+    return push(list, Fortune(id: id, at: list.used, size: text.len))
+
+pub func template(list: inout List, out: inout wire.Buffer) -> Int:
+    sort(list)
     let prefix = "<!DOCTYPE html><html><head><title>Fortunes</title></head><body>"
     var at = render.append(out, 0, prefix)
     at = render.append(out, at, "<table><tr><th>id</th><th>message</th></tr>")
@@ -148,43 +174,35 @@ func template(list: borrow List, out: inout wire.Buffer) -> Int:
         n = n + 1
     return render.append(out, at, "</table></body></html>")
 
-pub func serve(pool: inout pgpool.Pool, out: inout wire.Buffer, digits: inout wire.Buffer) -> Int
-uses io, link:
-    let lease = pgpool.checkout(pool)
-    if lease.status != 0:
+pub func fetch(
+    pool: inout pgpool.Service,
+    q: inout r.Queue,
+    lease: pgpool.Lease,
+    list: borrow List
+) -> Int
+uses io:
+    if list.items.status != 0 || list.text.status != 0:
         return -1
-    defer:
-        pgpool.release(pool, lease)
     var empty = pg.parameters(0)
     defer:
         pg.close_parameters(empty)
-    var list = List(
-        items: wire.allocate(8 * sizeof(Fortune) as Int),
-        text: wire.allocate(4096),
-        count: 0,
-        used: 0,
-    )
-    defer:
-        wire.close(list.items)
-        wire.close(list.text)
-    if list.items.status != 0 || list.text.status != 0:
-        return -1
-    if pgpool.query(pool, lease, "SELECT id, message FROM Fortune", empty) != 0:
-        return -1
-    while true:
-        let next = pgpool.next_row(pool, lease)
-        if next < 0:
+    let sql = "SELECT id, message FROM Fortune"
+    return pgpool.submit(pool, q, lease, sql, empty, MAX_ROWS - 1)
+
+pub func step(
+    pool: inout pgpool.Service,
+    q: inout r.Queue,
+    result: pgpool.Result,
+    list: inout List,
+    out: inout wire.Buffer,
+    digits: inout wire.Buffer
+) -> Int
+uses io:
+    if result.kind == pgpool.ROW:
+        let lease = result.lease
+        if pgpool.columns(pool, lease) != 2 || !read_fortune(list, pool, lease, digits):
             return -1
-        if next == 0:
-            break
-        if pgpool.column_count(pool, lease) != 2 || !read_fortune(list, pool, lease, digits):
-            return -1
-    let extra = "Additional fortune added at request time."
-    if !grow(list.text, list.used, list.used + extra.len, MAX_TEXT):
+        return pgpool.resume(pool, q, lease)
+    if result.kind != pgpool.COMPLETE || !add(list, 0, "Additional fortune added at request time."):
         return -1
-    if !wire.put_text(list.text, list.used, extra):
-        return -1
-    if !push(list, Fortune(id: 0, at: list.used, size: extra.len)):
-        return -1
-    sort(list)
     return template(list, out)

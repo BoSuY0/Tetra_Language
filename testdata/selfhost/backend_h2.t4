@@ -1,0 +1,254 @@
+module backend_h2
+
+import backend_process as service
+import h2peer as peer
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.tls as tls
+import lib.core.wire as w
+
+func errors(ctx: borrow tls.Context, port: Int) -> Int
+uses io, link:
+    var bad = peer.open(ctx, port)
+    defer:
+        peer.close(bad)
+    if !peer.hello(bad, 65535):
+        return 10
+    if !peer.frame(bad, 1, 5, 1, "\x80") || !peer.receive(bad, 7, 0) ||
+       w.u32be_at(bad.bytes, 4) != 9i64:
+        return 11
+    var wrong = peer.open(ctx, port)
+    defer:
+        peer.close(wrong)
+    if !peer.hello(wrong, 65535) || !peer.frame(wrong, 6, 0, 0, "1234") ||
+       !peer.receive(wrong, 7, 0) || w.u32be_at(wrong.bytes, 4) != 6i64:
+        return 12
+    var order = peer.open(ctx, port)
+    defer:
+        peer.close(order)
+    if !peer.hello(order, 65535) || !peer.frame(order, 1, 1, 1, "\x20\x82") ||
+       !peer.frame(order, 6, 0, 0, "12345678") || !peer.receive(order, 7, 0) ||
+       w.u32be_at(order.bytes, 4) != 1i64:
+        return 13
+    print("wire: rejected invalid HPACK, PING length and CONTINUATION interleaving\n")
+    return 0
+
+// First use a real dynamic table before the peer's SETTINGS acknowledgment.
+// The no-cache Huffman value is the independent RFC 7541 C.4.2 vector.
+func fields(ctx: borrow tls.Context, port: Int) -> Int
+uses io, link:
+    var p = peer.open(ctx, port)
+    defer:
+        peer.close(p)
+    let first = "\x82\x87\x41\x09localhost\x04\x07/health"
+    let indexed = "\x82\x87\xbe\x04\x07/health\x58\x86\xa8\xeb\x10\x64\x9c\xbf"
+    if !peer.preface(p, 65535) || !peer.frame(p, 1, 5, 1, first) || !peer.status(p, 1, 200) ||
+       !peer.body(p, 1, "{\"ok\":true}") || !peer.frame(p, 1, 5, 3, indexed) ||
+       !peer.status(p, 3, 200) || !peer.body(p, 3, "{\"ok\":true}"):
+        return 60
+    let upload = "\x20\x83\x87\x01\x09localhost\x04\x05/echo\x0f\x0d\x013"
+    if !peer.send(p, 4, 1, 0, 0) || !peer.frame(p, 1, 4, 5, upload) ||
+       !peer.frame(p, 0, 0, 5, "abc") || !peer.frame(p, 1, 1, 5, "\x00\x01x") ||
+       !peer.frame(p, 9, 4, 5, "\x01y") || !peer.status(p, 5, 200) || !peer.body(p, 5, "abc"):
+        return 61
+    for i in 0..<3:
+        let id = 7 + 2 * i
+        var field = "\x84"
+        var flags = 5
+        if i == 1:
+            field = "\x0f\x0d\x013"
+        if i == 2:
+            flags = 4
+            field = "\x00\x01x\x01y"
+        if !peer.frame(p, 1, 4, id, upload) || !peer.frame(p, 0, 0, id, "abc") ||
+           !peer.frame(p, 1, flags, id, field) || !peer.receive(p, 3, id) ||
+           w.u32be_at(p.bytes, 0) != 1i64:
+            return 62
+    let host = "\x82\x87\x04\x07/health\x0f\x17\x09LOCALHOST"
+    if !peer.frame(p, 1, 5, 13, host) || !peer.status(p, 13, 200) ||
+       !peer.body(p, 13, "{\"ok\":true}") || !peer.frame(p, 1, 5, 15, indexed) ||
+       !peer.receive(p, 7, 0) || w.u32be_at(p.bytes, 4) != 9i64:
+        return 63
+    print("wire: dynamic HPACK, Huffman, eviction, Host, trailers and 3 invalid trailers\n")
+    return 0
+
+func protocol(ctx: borrow tls.Context, port: Int) -> Int
+uses io, link:
+    var p = peer.open(ctx, port)
+    defer:
+        peer.close(p)
+    if !peer.hello(p, 65535):
+        return 20
+    if !peer.frame(p, 6, 0, 0, "abcdefgh") || !peer.receive(p, 6, 0) || p.flags != 1 ||
+       !w.equals_text(p.bytes, 0, "abcdefgh"):
+        return 21
+    if !peer.refusals(p):
+        return 22
+    if !peer.frame(p, 1, 0, 7, "\x83\x87\x01\x09local") ||
+       !peer.frame(p, 9, 4, 7, "host\x04\x05/echo") ||
+       !peer.frame(p, 0, 9, 7, "\x02hello\x00\x00"):
+        return 25
+    if !peer.status(p, 7, 200) || !peer.body(p, 7, "hello"):
+        return 26
+    if !peer.ask(p, 9, "/events") || !peer.status(p, 9, 200) ||
+       !peer.receive(p, 0, 9) || p.flags != 0 || !w.equals_text(p.bytes, 0, "data: 1\n\n") ||
+       !peer.body(p, 9, ""):
+        return 27
+    if !peer.ask(p, 11, "/hold") || !peer.ask(p, 13, "/health") ||
+       !peer.status(p, 13, 200) || !peer.body(p, 13, "{\"ok\":true}"):
+        return 28
+    if !peer.word(p, 3, 11, 8) || !peer.ask(p, 15, "/count") ||
+       !peer.status(p, 15, 200) || !peer.body(p, 15, "1"):
+        return 29
+    if !peer.ask(p, 17, "/hold") || !peer.receive(p, 3, 17) ||
+       w.u32be_at(p.bytes, 0) != 8i64:
+        return 30
+    print("wire: PING, 401/413/400, CONTINUATION, padded DATA, SSE, reset and deadline\n")
+    return 0
+
+func flow(ctx: borrow tls.Context, port: Int) -> Int
+uses io, link:
+    var p = peer.open(ctx, port)
+    defer:
+        peer.close(p)
+    if !peer.hello(p, 100000) || !peer.ask(p, 1, "/large") || !peer.status(p, 1, 200):
+        return 31
+    var bytes = 0
+    while bytes < 65535:
+        if !peer.receive(p, 0, 1) || p.flags != 0 || p.size < 1:
+            return 32
+        bytes += p.size
+    if bytes != 65535 || !peer.frame(p, 6, 0, 0, "12345678") || !peer.receive(p, 6, 0):
+        return 33
+    if !peer.word(p, 8, 0, 1) || !peer.body(p, 1, "\x00"):
+        return 34
+    if !peer.word(p, 8, 0, 0) || !peer.receive(p, 7, 0) || w.u32be_at(p.bytes, 4) != 1i64:
+        return 35
+    print("connection window: 65535 bytes, PING while stalled, one credit, zero rejected\n")
+    return 0
+
+func change(ctx: borrow tls.Context, port: Int) -> Int
+uses io, link:
+    var p = peer.open(ctx, port)
+    defer:
+        peer.close(p)
+    if !peer.hello(p, 2) || !peer.ask(p, 1, "/health") || !peer.status(p, 1, 200):
+        return 36
+    if !peer.receive(p, 0, 1) || p.flags != 0 || p.size != 2 || !w.equals_text(p.bytes, 0, "{\""):
+        return 37
+    // A reduction by two puts the send window at -2. Nine credits
+    // permit only seven bytes. A second update releases the last two.
+    if !peer.frame(p, 4, 0, 0, "\x00\x04\x00\x00\x00\x00") ||
+       !peer.receive(p, 4, 0) || p.flags != 1 || !peer.word(p, 8, 1, 9) ||
+       !peer.receive(p, 0, 1) || p.flags != 0 || p.size != 7 ||
+       !w.equals_text(p.bytes, 0, "ok\":tru"):
+        return 38
+    if !peer.word(p, 8, 1, 2) || !peer.body(p, 1, "e}"):
+        return 39
+    let upper = "\x82\x87\x01\x09localhost\x84\x00\x01X\x01a"
+    if !peer.frame(p, 1, 5, 3, upper) || !peer.receive(p, 3, 3) ||
+       w.u32be_at(p.bytes, 0) != 1i64:
+        return 52
+    if !peer.ask(p, 5, "/health") || !peer.status(p, 5, 200) || !peer.word(p, 8, 5, 0) ||
+       !peer.receive(p, 3, 5) || w.u32be_at(p.bytes, 0) != 1i64:
+        return 53
+    if !peer.word(p, 8, 0, 2147483647) || !peer.receive(p, 7, 0) ||
+       w.u32be_at(p.bytes, 4) != 3i64:
+        return 54
+    print("SETTINGS shrink, negative credit, malformed name and stream/connection errors\n")
+    return 0
+
+func limits(ctx: borrow tls.Context, port: Int, child: borrow proc.Child) -> Int
+uses io, link:
+    var a = peer.open(ctx, port)
+    var b = peer.open(ctx, port)
+    var c = peer.open(ctx, port)
+    var d = peer.open(ctx, port)
+    defer:
+        peer.close(a)
+        peer.close(b)
+        peer.close(c)
+        peer.close(d)
+    if !peer.hello(a, 0) || !peer.hello(b, 0) || !peer.hello(c, 0) || !peer.hello(d, 0):
+        return 40
+    var excess = peer.open(ctx, port)
+    defer:
+        peer.close(excess)
+    if excess.ready:
+        return 41
+    for i in 0..<4:
+        let id = i * 2 + 1
+        if !peer.ask(a, id, "/health") || !peer.status(a, id, 200):
+            return 42
+    if !peer.ask(a, 9, "/health") || !peer.receive(a, 3, 9) || w.u32be_at(a.bytes, 0) != 7i64:
+        return 43
+    if !peer.word(a, 8, 3, 11) || !peer.body(a, 3, "{\"ok\":true}"):
+        return 44
+    if !peer.word(a, 3, 5, 8) || !peer.word(a, 3, 7, 8):
+        return 45
+    print("4 sessions and 4 streams, excess refused; stream 3 drained while 1 had zero credit\n")
+    if proc.kill(child, 15) != 0 || !peer.receive(a, 7, 0) ||
+       w.u32be_at(a.bytes, 0) != 7i64 || w.u32be_at(a.bytes, 4) != 0i64:
+        return 46
+    if !peer.word(a, 8, 1, 11) || !peer.body(a, 1, "{\"ok\":true}"):
+        return 47
+    print("GOAWAY before final stream credit and completion\n")
+    return 0
+
+func suite(port: Int, child: borrow proc.Child) -> Int
+uses io, link:
+    var ctx = tls.client_context("edge.pem\x00")
+    defer:
+        tls.close_context(ctx)
+    if port < 1 || ctx.status != 0:
+        return 2
+    var omitted = peer.open(ctx, port)
+    let accepted = !peer.rejected(omitted)
+    peer.close(omitted)
+    if accepted || !tls.offer_protocols(ctx, w.text_view("\x08http/1.1")):
+        return 3
+    var http1 = peer.open(ctx, port)
+    let downgraded = !peer.rejected(http1)
+    peer.close(http1)
+    if downgraded || !tls.offer_protocols(ctx, w.text_view("\x08http/1.1\x02h2")):
+        return 4
+    print("ALPN: rejected missing and HTTP/1.1-only offers; selected h2 from mixed offer\n")
+    let invalid = errors(ctx, port)
+    if invalid != 0:
+        return invalid
+    let basic = protocol(ctx, port)
+    if basic != 0:
+        return basic
+    let blocks = fields(ctx, port)
+    if blocks != 0:
+        return blocks
+    let credit = flow(ctx, port)
+    if credit != 0:
+        return credit
+    let shrink = change(ctx, port)
+    if shrink != 0:
+        return shrink
+    return limits(ctx, port, child)
+
+func main() -> Int
+uses io, link:
+    if !net.ignore_sigpipe():
+        return 1
+    var cmd = proc.command("./h2-origin")
+    proc.inherit_environment(cmd, false)
+    var child = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    proc.close_command(cmd)
+    if child.status != 0:
+        return 50
+    let port = service.announcement(child)
+    let result = suite(port, child)
+    if result != 0:
+        proc.kill(child, 15)
+    proc.close_stdout(child)
+    let done = proc.wait(child)
+    if result != 0:
+        return result
+    if done.status != 0 || done.signal != 0 || done.code != 0:
+        return 51
+    print("HTTP/2 native reactor: child drained, no outstanding requests or watches\n")
+    return 0

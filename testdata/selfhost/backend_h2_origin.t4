@@ -1,0 +1,109 @@
+// Independent test handler, no database or forwarding socket. The service
+// profile is exercised separately with the real application and database.
+module backend_h2_origin
+
+import lib.core.http.encode as enc
+import lib.core.http.server as srv
+import lib.core.http.session as http
+import lib.core.http2.server as h2
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+func run(cap: cap.io) -> Int
+uses io, link, runtime:
+    if !net.ignore_sigpipe() || core.live_tasks(cap) != 1:
+        return 1
+    let b = srv.Bounds(connections: 4, streams: 4, body: 1024, deadline_ms: 1400, drain_ms: 1200)
+    var incompatible = b
+    incompatible.connections = 8
+    incompatible.streams = 8
+    if h2.supported(incompatible):
+        return 13
+    incompatible = b
+    incompatible.body = 1025
+    if h2.supported(incompatible):
+        return 14
+    let driver = h2.transport(b)
+    var q = r.open(18)
+    var state = w.empty()
+    let listener = net.tcp_listen(net.loopback4(0), 8, 1000)
+    let port = net.local_port(listener)
+    let limits = http.Limits(head_bytes: 4096, body_bytes: 1024, timeout_ms: 3000)
+    let options = srv.Options(clients: 16, idle_ms: 2000, limits: limits)
+    var server = srv.open(listener, options, q)
+    var bytes = w.allocate(65536)
+    let stop = core.shutdown_fd(cap)
+    var watch = 0u64
+    defer:
+        if watch != 0u64:
+            r.cancel(q, watch)
+        linux.close(stop as i64)
+        driver.drive(server, q, state, b, srv.CLOSE)
+        srv.close(server, q)
+        w.close(bytes)
+        r.close(q)
+    if stop < 0 || bytes.status != 0 || !srv.start_transport(server, q, state, driver):
+        return 2
+    let end = r.now(q) + 30000i64
+    watch = r.watch(q, 17, stop, r.READ, end).token
+    let n = enc.unsigned(bytes, 0, port, 10)
+    if watch == 0u64 || port <= 0 || !w.put_byte(bytes, n, 10u8):
+        return 3
+    if linux.write(1i64, w.read_ptr(bytes, 0, n + 1), (n + 1) as usize) != (n + 1) as i64:
+        return 4
+    var canceled = 0
+    while true:
+        let turn = srv.next_transport(server, q, state, driver, cap)
+        let req = turn.request
+        if turn.kind == srv.DRAINED:
+            if srv.active(server) != 0 || r.active(q) != 0:
+                return 5
+            return 0
+        if turn.kind == srv.EXTERNAL && turn.event.token == watch:
+            watch = 0u64
+            if turn.event.status != 0:
+                return 6
+            driver.drive(server, q, state, b, srv.STOP)
+            continue
+        if turn.kind == srv.CANCELED:
+            canceled += 1
+            continue
+        if turn.kind == srv.WRITABLE:
+            if srv.stream(server, q, req, "", bytes, 0) != 0:
+                return 7
+            continue
+        if turn.kind != srv.REQUEST:
+            return 8
+        var size = 0
+        var status = 200
+        if srv.path_is(server, req, "/health"):
+            w.put_text(bytes, 0, "{\"ok\":true}")
+            size = 11
+        else if srv.path_is(server, req, "/large"):
+            w.clear(bytes, 0, 65536)
+            size = 65536
+        else if srv.path_is(server, req, "/hold"):
+            continue
+        else if srv.path_is(server, req, "/count"):
+            size = enc.unsigned(bytes, 0, canceled, 10)
+        else if srv.path_is(server, req, "/echo"):
+            size = srv.copy_body(server, req, bytes)
+        else if srv.path_is(server, req, "/events"):
+            w.put_text(bytes, 0, "data: 1\n\n")
+            if srv.stream(server, q, req, "text/event-stream", bytes, 9) != 0:
+                return 9
+            continue
+        else:
+            status = 401
+        if srv.respond(server, q, req, status, "application/json", bytes, size) != 0:
+            return 10
+        if srv.respond(server, q, req, status, "", bytes, 0) != r.STALE:
+            return 11
+    return 12
+
+func main() -> Int
+uses capability, io, link, runtime:
+    unsafe:
+        return run(core.cap_io())

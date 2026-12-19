@@ -11,6 +11,9 @@ var reactor_queue: Int
 var timer_fd: Int
 var timer_ready_fd: Int
 var signal_fd: Int
+var shutdown_target: [1]Int
+var shutdown_claimed: Bool
+var shutdown_number: [1]u64
 var reactor_tid: [1]Int
 var reactor_signal_set: [1]u64
 var reactor_signal_info: [32]Int
@@ -22,20 +25,23 @@ var timer_count: [1]u64
 var io_event: [3]Int
 
 // The kernel's packed x64 epoll event is exactly three little-endian dwords.
-func subscribe(queue: Int, fd: Int, events: Int, id: Int, stamp: Int) -> Int uses io:
+func subscribe(queue: Int, fd: Int, events: Int, id: Int, stamp: Int) -> Int
+uses io:
     io_event[0] = events
     io_event[1] = id
     io_event[2] = stamp
     unsafe:
         return core.fiber_syscall(233, queue, 1, fd, io_event.ptr) as Int
 
-func open_queue() -> Int uses io:
+func open_queue() -> Int
+uses io:
     let fd = core.fiber_syscall(291, 0x80000)
     if fd < 0i64:
         return abort()
     return fd as Int
 
-func count_event(fd: Int, value: *mut u64) -> Bool uses io:
+func count_event(fd: Int, value: *mut u64) -> Bool
+uses io:
     var n = core.fiber_syscall(0, fd, value, 8)
     while n == -EINTR as i64:
         n = core.fiber_syscall(0, fd, value, 8)
@@ -45,7 +51,53 @@ func count_event(fd: Int, value: *mut u64) -> Bool uses io:
         abort()
     return true
 
-func reactor_thread() -> Int uses io:
+// Only the process owner may request a drain. The reactor always owns the
+// signalfd. Publish a private duplicate so user close cannot redirect a wake.
+pub func shutdown_descriptor(authority: Int) -> Int
+uses io, runtime:
+    if authority != 1:
+        return abort()
+    if init() != 0 || shutdown_claimed:
+        return -16
+    let fd = core.fiber_syscall(290, 0, NONBLOCK_CLOEXEC) as Int
+    if fd < 0:
+        return fd
+    let target = core.fiber_syscall(72, fd, 1030, 3) as Int
+    if target < 0:
+        core.fiber_syscall(3, fd)
+        return target
+    shutdown_claimed = true
+    unsafe:
+        core.fiber_swap(shutdown_target.ptr as *mut i32, target)
+    return fd
+
+pub func live_tasks(authority: Int) -> Int
+uses io, runtime:
+    if authority != 1:
+        return abort()
+    init()
+    var live = 0
+    for i in 0..<extent:
+        if states[i] != 0 && states[i] != EXITED:
+            live += 1
+    return live
+
+func notify_shutdown(sig: Int) -> Bool
+uses io:
+    unsafe:
+        let target = core.fiber_swap(shutdown_target.ptr as *mut i32, 0)
+        if target <= 0:
+            return false
+        shutdown_number[0] = sig as u64
+        let data = shutdown_number.ptr as *mut u64
+        var size = core.fiber_syscall(1, target, data, 8)
+        while size == -EINTR as i64:
+            size = core.fiber_syscall(1, target, data, 8)
+        core.fiber_syscall(3, target)
+        return size == 8i64
+
+func reactor_thread() -> Int
+uses io:
     unsafe:
         let event_data = reactor_event.ptr as *mut i32
         let resets = reactor_counter.ptr as *mut u64
@@ -65,6 +117,8 @@ func reactor_thread() -> Int uses io:
                     return abort()
                 let sig = reactor_signal_info[0]
                 if sig == 2 || sig == 15:
+                    if notify_shutdown(sig):
+                        continue
                     core.fiber_syscall(231, sig + 128)
                 return abort()
             if !count_event(timer_fd, resets):
@@ -77,7 +131,8 @@ func reactor_thread() -> Int uses io:
     return 0
 
 // Startup runs before user code and before any other worker inherits the mask.
-pub func start_reactor(main_bytes: Int) -> u64 uses io:
+pub func start_reactor(main_bytes: Int) -> u64
+uses io:
     reactor_signal_set[0] = 0x4002u64
     reactor_increment[0] = 1u64
     unsafe:
@@ -106,7 +161,8 @@ pub func start_reactor(main_bytes: Int) -> u64 uses io:
     reactor_running = true
     return main_top
 
-func arm_timer(ms: Int) -> Int uses io:
+func arm_timer(ms: Int) -> Int
+uses io:
     alarm_time[2] = (ms / 1000) as u64
     alarm_time[3] = (ms % 1000) as u64 * 1000000u64
     unsafe:
@@ -115,11 +171,19 @@ func arm_timer(ms: Int) -> Int uses io:
             return abort()
     return 0
 
-func close_watch(fd: Int) -> Int uses io:
-    core.fiber_syscall(233, io_queue, 2, fd, 0)
+func close_watch(fd: Int) -> Int
+uses io:
+    // Do not recycle the stamp if the kernel could retain a watch through
+    // another open descriptor for the same file description.
+    var removed = core.fiber_syscall(233, io_queue, 2, fd, 0)
+    while removed == -EINTR as i64:
+        removed = core.fiber_syscall(233, io_queue, 2, fd, 0)
+    if removed != 0i64:
+        return abort()
     return core.fiber_syscall(3, fd) as Int
 
-func deliver_events() -> Int uses io:
+func deliver_events() -> Int
+uses io:
     unsafe:
         let data = io_event.ptr as *mut i32
         while true:
@@ -137,7 +201,8 @@ func deliver_events() -> Int uses io:
                 publish_io(slot, io_event[2], io_event[0] & 29)
     return 0
 
-func poll_node(timeout: Int) -> Int uses io:
+func poll_node(timeout: Int) -> Int
+uses io:
     var length = connected
     var wait = timeout
     if reactor_running:
@@ -159,7 +224,8 @@ func poll_node(timeout: Int) -> Int uses io:
         return 1
     return 0
 
-func open_watch(fd: Int, interests: Int, slot: Int, stamp: Int) -> Int uses io:
+func open_watch(fd: Int, interests: Int, slot: Int, stamp: Int) -> Int
+uses io:
     if !reactor_running:
         return abort()
     // Duplicate before checking flags. A second actor may watch the same fd.

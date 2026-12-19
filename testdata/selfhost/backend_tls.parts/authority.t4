@@ -1,0 +1,36 @@
+module backend_tls
+
+func rejected(reason: borrow String) -> Int
+uses io, link:
+    t.write("invalid.t4", str.capture(0))
+    var cmd = t.build("bad", false, true)
+    return t.compile(cmd, t.path_in("invalid.t4"), reason)
+
+func negatives() -> Int
+uses io, link:
+    let boundary = "worker effects cannot cross actor boundary"
+    bin.rewind(0)
+    bin.raw("module main\nfunc child() -> Int uses io, capability, runtime:\n")
+    bin.raw("    unsafe:\n        return core.wait_fd(0, 1, -1, core.cap_io())\n")
+    bin.raw("func main() -> Int uses actors, io, capability, runtime:\n")
+    bin.raw("    let other = core.spawn(\"child\")\n    return 0\n")
+    rejected(boundary)
+    bin.raw("module main\nasync func child(cap: cap.io) -> Int uses io, runtime:\n")
+    bin.raw("    return core.wait_fd(0, 1, -1, cap)\n")
+    bin.raw("async func main() -> Int uses capability, io, runtime, tasks:\n")
+    bin.raw("    let scope = core.task_scope_open(-1)\n    unsafe:\n")
+    bin.raw("        let job = core.start_async(scope, child(core.cap_io()))\n")
+    bin.raw("        return core.task_scope_close(scope)\n")
+    rejected("async worker cannot capture references")
+    bin.raw("module main\nfunc main() -> Int uses alloc, mem, io, runtime, capability:\n")
+    bin.raw("    let source: []u8 = [1, 2]\n    let loan = source.borrow()\n    unsafe:\n")
+    bin.raw("        let event = core.wait_fd(0, 1, -1, core.cap_io())\n")
+    bin.raw("        return event + loan[0] as Int\n")
+    rejected("borrowed value cannot be used after await suspension")
+    bin.raw("module main\nimport lib.core.tls as tls\nfunc child() -> Int uses link:\n")
+    bin.raw("    var stream = tls.closed_stream()\n    return tls.pending_bytes(stream)\n")
+    bin.raw("func main() -> Int uses actors, link:\n")
+    bin.raw("    let other = core.spawn(\"child\")\n    return 0\n")
+    rejected(boundary)
+    print("PASS four capability, actor, loan and foreign call refusals\n")
+    return 0

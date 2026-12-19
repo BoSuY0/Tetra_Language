@@ -1,0 +1,200 @@
+module backend_six
+
+import backend_api as api
+import backend_fixture as fx
+import backend_process as service
+import backend_tool as t
+import driver.document as data
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.http.date as date
+import lib.core.http.message as msg
+import lib.core.net.socket as net
+import lib.core.postgres.client as pg
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import link.image as bin
+import runtime.clock as clock
+import runtime.files as files
+
+var port: Int
+var request: [8]Int
+var buf: w.Buffer
+var body: data.Document
+var samples: [1800]Int
+
+func missing_password(empty: Bool) -> Int
+uses io, link:
+    var cmd = t.command(t.path_in("native"))
+    if empty:
+        t.require(proc.env(cmd, "TETRA_TE_PG_PASSWORD", "") == 0, "empty password fixture")
+    let stdout = t.run(cmd, 2)
+    let reason = "Set TETRA_TE_PG_PASSWORD for PostgreSQL SCRAM authentication.\n"
+    return t.require(stdout == 0 && str.is(t.err(), reason), "missing password refusal")
+
+func default_listener(f: inout fx.Fixture) -> Bool
+uses io, link:
+    var cmd = fx.benchmark(f, "../native", 1, 4)
+    defer:
+        proc.close_command(cmd)
+    var child = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    port = service.announcement(child)
+    var ok = port > 0
+    if ok:
+        var conn = connected()
+        ok = exchange(conn, 1)
+        net.close(conn)
+    return fx.stopped(child, 15, 5000) && ok
+
+func invalid(f: inout fx.Fixture, mode: Int, expected: Int) -> Bool
+uses io, link:
+    var cmd = fx.benchmark(f, "../native", 1, mode)
+    defer:
+        proc.close_command(cmd)
+    let output = capture.output_group(cmd, buf, body.body, 10000)
+    return output.status == 0 && output.exit.status == 0 && output.exit.signal == 0 &&
+        output.exit.code == expected && output.stderr_len > 0 &&
+        fx.redacted(f, buf, output.stdout_len) && fx.redacted(f, body.body, output.stderr_len)
+
+func ordering(f: inout fx.Fixture) -> Bool
+uses alloc, io, link, mem:
+    var a = connected()
+    var b = connected()
+    defer:
+        net.close(a)
+        net.close(b)
+    let prefix = "SELECT count(*) FROM pg_stat_activity WHERE state='active' AND " +
+        "wait_event_type='Lock' AND query LIKE 'SELECT id, randomNumber%' AND "
+    let query = prefix + "pg_backend_pid()=ANY(pg_blocking_pids(pid))"
+    if !fx.statement(f.sql, "BEGIN") ||
+       !fx.statement(f.sql, "LOCK World IN ACCESS EXCLUSIVE MODE"):
+        return false
+    if !api.send(a, str.text(request[2])) || !fx.until(f, query, "1", 2000) ||
+       !exchange(b, 1) || !fx.check(f.sql, query, "1"):
+        return false
+    print("PASS JSON completed while the same controller still blocked /db\n")
+    return fx.statement(f.sql, "COMMIT") && verify(a, 2, false)
+
+func serve(f: inout fx.Fixture, program: borrow String, workers: Int) -> Int
+uses alloc, io, link, mem:
+    var cmd = fx.benchmark(f, program, workers, 0)
+    defer:
+        proc.close_command(cmd)
+    var child = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    defer:
+        if proc.identity_descriptor(child) >= 0:
+            fx.stopped(child, 15, 5000)
+    port = service.announcement(child)
+    if port <= 0 || t.measure(child, "Threads:") != 1:
+        return 11
+    if !profile(f):
+        return 12
+    let sessions = "SELECT count(*) FROM pg_stat_activity WHERE application_name='' " +
+        "AND backend_type='client backend' AND usename='tetra_api' " +
+        "AND pid <> pg_backend_pid()"
+    // The second fixture connection is also a native client.
+    if !fx.check(f.sql, sessions, "3") && workers == 1:
+        return 13
+    if workers == 2 && !fx.check(f.sql, sessions, "5"):
+        return 14
+    if workers == 1 && !ordering(f):
+        return 15
+    let large = "INSERT INTO Fortune SELECT i,repeat('x',2000) FROM generate_series(200,230)i"
+    if !fx.statement(f.sql, large):
+        return 16
+    var conn = connected()
+    defer:
+        net.close(conn)
+    if !api.send(conn, str.text(request[5])) || !verify(conn, 8, false) || !exchange(conn, 1):
+        return 17
+    if !fx.stopped(child, 15, 5000):
+        return 18
+    print("PASS session budget, 31 large rows then JSON and clean supervisor exit\n")
+    if !fx.statement(f.sql, "DELETE FROM Fortune WHERE id>=200") ||
+       !fx.statement(f.sql, "UPDATE World SET randomNumber=id"):
+        return 19
+    return 0
+
+func suite(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    if !fx.check(f.sql, "SELECT count(*) FROM World", "10000") ||
+       !fx.statement(f.sql, "INSERT INTO Fortune SELECT i,repeat('z',1500) " +
+        "FROM generate_series(101,103)i") || !fx.legacy_role(f) ||
+       !fx.statement(f.sql, "GRANT SELECT,UPDATE ON World,Fortune TO tetra_db_probe"):
+        return 1
+    print("finite example\n")
+    var example = fx.probe(f, "../finite", -3)
+    port = service.announcement(example)
+    let valid = port > 0 && profile(f)
+    if !t.stopped(example, 0, 5000) || !valid:
+        return 2
+    if !fx.statement(f.sql, "UPDATE World SET randomNumber=id") ||
+       !invalid(f, 1, 1) || !invalid(f, 2, 1) || !invalid(f, 3, 2):
+        return 3
+    print("PASS finite drain, wrong name, CA, pool capacity, diagnostic redaction\n")
+    if !default_listener(f):
+        return 4
+    print("PASS empty bind address selected the loopback listener and served JSON\n")
+    print("native 1 worker\n")
+    let single = serve(f, "../native", 1)
+    if single != 0:
+        return single
+    print("cc 1 worker\n")
+    let linked = serve(f, "../linked", 1)
+    if linked != 0:
+        return linked
+    print("native 2 workers\n")
+    return serve(f, "../native", 2)
+
+func build(name: borrow String, source: borrow String, system: Bool) -> Int
+uses io, link:
+    var cmd = t.build(name, false, true)
+    t.arg(cmd, "--release")
+    t.arg(cmd, "-I")
+    t.path(cmd, t.repo())
+    if system:
+        t.arg(cmd, "--linker")
+        t.arg(cmd, "cc")
+        t.require(proc.env(cmd, "PATH", "/usr/bin") == 0, "cannot select cc")
+    return t.compile(cmd, paths.child(t.repo(), source), "")
+
+func target(i: Int, path: borrow String) -> Int
+uses io:
+    let p = bin.pos()
+    bin.raw("GET /")
+    bin.raw(path)
+    bin.raw(" HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    request[i] = str.capture(p)
+    return 0
+
+func main() -> Int
+uses alloc, io, link, mem:
+    t.open("six", 2)
+    buf = w.allocate(8192)
+    body = data.allocate(2097152)
+    defer:
+        data.close(body)
+        w.close(buf)
+        t.close()
+    let src = "benchmarks/techempower/tetra/native/server.tetra"
+    build("native", src, false)
+    missing_password(false)
+    missing_password(true)
+    print("PASS missing and empty password refused before binding\n")
+    build("linked", src, true)
+    build("finite", "examples/cli/stdlib/techempower_server.tetra", false)
+    target(0, "plaintext")
+    target(1, "json")
+    target(2, "db")
+    target(3, "queries?queries=4")
+    target(4, "updates?queries=5")
+    target(5, "fortunes")
+    target(6, "queries?queries=-1")
+    target(7, "queries?queries=501")
+    let file = paths.child(t.repo(), "benchmarks/techempower/tetra/setup-postgres.sql")
+    t.write("project/api/migrations/001_jobs.sql", paths.read(file))
+    let dir = t.path_in("profile")
+    files.close(paths.directories(dir, true))
+    t.enter(dir)
+    return fx.run_local(suite)

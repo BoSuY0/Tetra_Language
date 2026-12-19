@@ -1,0 +1,160 @@
+module backend_editor
+
+var items: [64]Int
+
+func find(index: Int, symbol: borrow String) -> Int
+uses io:
+    let bytes = str.text(live[index])
+    for i in 0..<(bytes.len - symbol.len + 1):
+        if files.equal(paths.slice(bytes, i, i + symbol.len), symbol):
+            return i
+    return t.require(false, "missing query anchor")
+
+func position(index: Int, symbol: borrow String) -> Int
+uses io:
+    let bytes = str.text(live[index])
+    let until = find(index, symbol)
+    var line = 0
+    var column = 0
+    var i = 0
+    while i < until:
+        let width = utf8.width(bytes.data, bytes.len, i)
+        t.require(width > 0, "invalid document UTF-8")
+        if w.view_byte(bytes, i) == 10:
+            column = 0
+            line += 1
+        else:
+            column += 1
+            if width == 4:
+                column += 1
+        i += width
+    bin.raw("{\"line\":")
+    bin.number(line)
+    bin.raw(",\"character\":")
+    bin.number(column)
+    return bin.byte0(125)
+
+func query(method: borrow String, index: Int, symbol: borrow String, replacement: borrow String,
+    expected: Int,
+    after: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("{\"textDocument\":{\"uri\":")
+    json.quoted(str.text(uri[index]))
+    bin.raw("},\"position\":")
+    position(index, symbol)
+    bin.raw(",\"context\":{\"includeDeclaration\":true}")
+    if replacement.len > 0:
+        bin.raw(",\"newName\":")
+        json.quoted(w.text_view(replacement))
+    bin.byte0(125)
+    let args = str.capture(at)
+    if method == "completion":
+        frame("textDocument/completion", args, true)
+    else if method == "hover":
+        frame("textDocument/hover", args, true)
+    else if method == "references":
+        frame("textDocument/references", args, true)
+    else if method == "definition":
+        frame("textDocument/definition", args, true)
+    else:
+        t.require(method == "rename", "unknown query")
+        frame("textDocument/rename", args, true)
+    if after == 1:
+        let mark = bin.pos()
+        bin.raw("{\"id\":")
+        bin.number(request)
+        bin.byte0(125)
+        frame("$/cancelRequest", str.capture(mark), false)
+    if after == 2:
+        change(index, str.join(live[index], "\n", 0))
+    return answer(expected)
+
+func definition(symbol: borrow String, target: Int) -> Int
+uses io:
+    let list = query("definition", 0, symbol, "", 0, 0)
+    return t.require(data.is_array(reply, list) && identify(list + 1) == target,
+        "wrong definition")
+
+func offset(source: Int, range: Int, key: borrow String) -> Int
+uses io:
+    let point = data.field(reply, range, key)
+    let row = data.integer(reply, point, "line")
+    let col = data.integer(reply, point, "character")
+    return docs.offset(str.text(source), row, col)
+
+func patch(source: Int, edits: Int) -> Int
+uses io:
+    t.require(data.is_array(reply, edits), "missing edit list")
+    var count = 0
+    var row = edits + 1
+    while row < data.token(reply, edits).next:
+        t.require(count < 64, "too many edits")
+        var at = count
+        let left = offset(source, data.field(reply, row, "range"), "start")
+        while at > 0:
+            let prev = data.field(reply, items[at - 1], "range")
+            if offset(source, prev, "start") < left:
+                break
+            items[at] = items[at - 1]
+            at -= 1
+        items[at] = row
+        count += 1
+        row = data.token(reply, row).next
+    t.require(count > 0, "empty patch")
+    let base = bin.pos()
+    let bytes = str.text(source)
+    var cursor = 0
+    for i in 0..<count:
+        let range = data.field(reply, items[i], "range")
+        let start = offset(source, range, "start")
+        let end = offset(source, range, "end")
+        t.require(start >= cursor && end >= start && end <= bytes.len, "bad edit range")
+        bin.append(paths.slice(bytes, cursor, start))
+        str.emit(doc.field(reply, items[i], "newText"))
+        cursor = end
+    bin.append(files.suffix(bytes, cursor))
+    return str.capture(base)
+
+func apply(result: Int, files0: Int) -> Int
+uses io:
+    let changes = doc.array(reply, result, "documentChanges")
+    t.require(changes > 0, "missing document changes")
+    var row = changes + 1
+    var seen = 0
+    while row < data.token(reply, changes).next:
+        let descriptor = data.field(reply, row, "textDocument")
+        let index = identify(descriptor)
+        t.require(index < files0 && (seen & (1 << index)) == 0, "wrong rename target")
+        seen = seen | (1 << index)
+        if version[index] > 0:
+            t.require(version[index] == data.integer(reply, descriptor, "version"), "stale edit")
+        else:
+            let key = data.field(reply, descriptor, "version")
+            t.require(files.equal(data.bytes(reply, key), "null"), "closed document version")
+        let changed = patch(live[index], doc.array(reply, row, "edits"))
+        paths.install(file[index], paths.read(file[index]), str.text(changed))
+        row = data.token(reply, row).next
+    return t.require(seen == (1 << files0) - 1, "missing rename target")
+
+func fix(source: borrow String) -> Int
+uses io:
+    let original = str.literal(source)
+    let issues = edit(0, original, true)
+    let at = bin.pos()
+    bin.raw("{\"textDocument\":{\"uri\":")
+    json.quoted(str.text(uri[0]))
+    bin.raw("},\"range\":")
+    bin.append(data.bytes(reply, data.field(reply, issues + 1, "range")))
+    bin.raw(",\"context\":{\"diagnostics\":")
+    bin.append(data.bytes(reply, issues))
+    bin.raw("}}")
+    frame("textDocument/codeAction", str.capture(at), true)
+    let selected = answer(0)
+    t.require(data.is_array(reply, selected) &&
+        data.token(reply, selected + 1).next == data.token(reply, selected).next,
+        "expected exactly one quick fix")
+    let action = data.field(reply, selected + 1, "edit")
+    let changes = data.field(reply, action, "changes")
+    let edits = data.find(reply, changes, str.text(uri[0]))
+    return edit(0, patch(original, edits), false)

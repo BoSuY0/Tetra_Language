@@ -1,0 +1,341 @@
+// Disposable, GET-only signed Eco registry. The test itself owns the
+// listener and services it while each real compiler process is running.
+module backend_packages
+
+import backend_tool as t
+import backend_process as service
+import driver.content as content
+import driver.document as data
+import driver.httpd as http
+import driver.paths as paths
+import driver.registry as hub
+import driver.release as rel
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.crypto.ed25519 as ed
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import link.json as json
+import runtime.clock as clock
+import runtime.files as files
+import runtime.stream as stream
+
+var seed: w.Buffer
+var names: [8]Int
+var versions: [8]Int
+var artifacts: [8]Int
+var signed: [8]Int
+var count: Int
+var reverse: Bool
+var requests: Int
+var address: Int
+var client: Int
+var checker: Int
+var project: Int
+
+func pack(name: borrow String, version: borrow String, extra: borrow String) -> Int
+uses io, link:
+    let key = str.literal(name)
+    let tag = str.literal(version)
+    let path = paths.join(t.root(), str.join(key, "", tag))
+    let src = paths.child(t.repo(), "examples/services/integrations")
+    let real = paths.kind(paths.join(src, key)) == 4
+    var spec = paths.read(paths.child(src, "jobwire/Capsule.t4"))
+    let file = str.join(str.literal("src/"), name, str.literal(".t4"))
+    var code = 0
+    if real:
+        let package_dir = paths.join(src, key)
+        spec = paths.read(paths.child(package_dir, "Capsule.t4"))
+        code = paths.read(paths.join(package_dir, file))
+        // Only the disposable signed packages have this observable patch.
+        if str.is(key, "jobwire"):
+            var body = "\npub func revision() -> Int:\n    return 10\n"
+            if version == "1.0.1":
+                body = "\npub func revision() -> Int:\n    return 11\n"
+            code = str.join(code, body, 0)
+    else:
+        spec = t.replace(spec, "jobwire", key)
+        code = str.join(str.literal("module "), name,
+            str.literal("\npub func number() -> Int:\n    return 1\n"))
+    let label = str.join(str.literal("version \""), version, str.literal("\""))
+    let manifest = str.join(t.replace(spec, "version \"1.0.0\"", label), extra, 0)
+    let file_spec = paths.child(path, "Capsule.t4")
+    paths.install(file_spec, -1, str.text(manifest))
+    paths.install(paths.join(path, file), -1, str.text(code))
+    let archive = str.join(path, ".tdx", 0)
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "eco")
+    t.arg(cmd, "pack")
+    t.arg(cmd, "--project")
+    t.arg(cmd, "-o")
+    t.path(cmd, archive)
+    t.path(cmd, file_spec)
+    t.run(cmd, 0)
+    let raw = paths.read(archive)
+    let identity = str.join(str.literal("tetra://libs/"), name, 0)
+    let digest = content.hash(str.text(raw))
+    let pin = rel.sign(identity, tag, address, digest, w.view(seed, 0, 32))
+    signed[count] = pin
+    names[count] = hub.url(0, identity, str.literal("index"))
+    versions[count] = hub.url(0, identity, tag)
+    artifacts[count] = raw
+    count += 1
+    return 0
+
+func lookup(request: Int) -> Int
+uses io:
+    let at = bin.pos()
+    json.reset()
+    json.array()
+    var n = 0
+    for i in 0..<count:
+        var row = count - 1 - i
+        if reverse:
+            row = i
+        if request == versions[row]:
+            bin.rewind(at)
+            return artifacts[row]
+        if request == names[row]:
+            json.item()
+            rel.encode_record(signed[row])
+            n += 1
+    json.close()
+    if n == 0:
+        bin.rewind(at)
+        return 0
+    return str.capture(at)
+
+func peer(listener: borrow net.TcpListener, child: borrow proc.Child) -> Bool
+uses io:
+    let conn = net.accept(listener)
+    if conn.status != 0:
+        return false
+    var input = w.allocate(16384)
+    defer:
+        w.close(input)
+        linux.syscall1(37u64, 0u64)
+    let fd = net.descriptor(conn)
+    if !http.read(fd, input, 0) || !http.is("GET") || !service.no_children(child):
+        http.status(400)
+        return false
+    let response = lookup(http.route())
+    if response == 0:
+        http.status(404)
+        return false
+    let at = bin.pos()
+    let status = http.send(200, "application/octet-stream", str.text(response))
+    bin.rewind(at)
+    requests += 1
+    return status == 0
+
+func serve(listener: borrow net.TcpListener, child: borrow proc.Child) -> Bool
+uses io:
+    let until = clock.now() + 12000000000i64
+    var work = w.allocate(16)
+    defer:
+        w.close(work)
+    unsafe:
+        let watch = w.write_ptr(work, 0, 16) as *mut linux.PollFD
+        let pid = watch.offset(1isize)
+        while clock.now() < until:
+            watch.write(linux.PollFD(fd: net.listener_descriptor(listener), events: 1, revents: 0))
+            let id = proc.identity_descriptor(child)
+            pid.write(linux.PollFD(fd: id, events: 1, revents: 0))
+            let remaining = ((until - clock.now()) / 1000000i64) as Int
+            if remaining <= 0 || linux.poll(watch, 2u32, remaining) <= 0i64:
+                return false
+            if pid.read().revents != 0:
+                return true
+            if watch.read().revents == 0 || !peer(listener, child):
+                return false
+    return false
+
+func online(listener: borrow net.TcpListener, name: borrow String, failure: borrow String) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    defer:
+        proc.close_command(cmd)
+    t.require(proc.env_view(cmd, "TETRA_REGISTRY", str.text(address)) == 0, "registry address")
+    t.require(proc.env_view(cmd, "TMPDIR", str.text(t.root())) == 0, "package scratch")
+    if name.len == 0:
+        t.arg(cmd, "update")
+        t.path(cmd, project)
+    else:
+        t.arg(cmd, "add")
+        t.path(cmd, project)
+        t.arg(cmd, name)
+    var child = proc.spawn(cmd, proc.PIPE_STDERR)
+    t.require(child.status == 0, "package compiler launch failed")
+    let served = serve(listener, child)
+    if !served:
+        proc.kill(child, 9)
+    var errors = w.allocate(65536)
+    defer:
+        w.close(errors)
+    let n = files.contents(proc.stderr(child), errors)
+    let result = proc.wait(child)
+    let details = str.intern(w.view(errors, 0, n))
+    let rejected = failure.len != 0
+    if !served || result.status != 0 || result.signal != 0 || (result.code != 0) != rejected ||
+       rejected && t.occurrences(details, failure) == 0:
+        stream.write(2, str.text(details))
+        return t.require(false, "unexpected package resolution")
+    return 0
+
+func selected(first: borrow String, second: borrow String) -> Int
+uses io:
+    var lock = doc.parse(t.read("Client/Tetra.lock"))
+    defer:
+        data.close(lock)
+    let packages = doc.array(lock, 0, "packages")
+    let end = data.token(lock, packages).next
+    var row = packages + 1
+    t.require(row < end && str.is(doc.field(lock, row, "version"), first), "first version")
+    let digest = doc.field(lock, row, "sha256")
+    if second.len > 0:
+        t.require(str.is(doc.field(lock, row, "id"), "tetra://libs/jobpolicy"), "policy missing")
+        row = data.token(lock, row).next
+        t.require(row < end && str.is(doc.field(lock, row, "version"), second), "wire version")
+    t.require(str.is(doc.field(lock, row, "id"), "tetra://libs/jobwire") &&
+        data.token(lock, row).next == end, "incorrect package selection")
+    return digest
+
+func execute() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "run")
+    t.path(cmd, client)
+    return t.run(cmd, 0)
+
+func image(cached: Bool, expected: Int) -> Int
+uses io, link:
+    var name = "cold"
+    if cached:
+        name = "warm"
+    var cmd = t.build(name, false, false)
+    if cached:
+        t.arg(cmd, "--incremental")
+        t.path(cmd, t.path_in("units"))
+    t.compile(cmd, client, "")
+    let file = t.path_in(name)
+    var run = t.command(file)
+    t.run(run, expected)
+    return content.file(file).hash
+
+func compare(expected: Int, reuse: Bool) -> Int
+uses io, link:
+    let warm = image(true, expected)
+    t.require(warm == image(false, expected), "changed package executable")
+    let stats = paths.read(t.nth(t.path_in("units"), ".stats", 0))
+    let hits = t.occurrences(stats, " checked=") - t.occurrences(stats, "ir_reused=0 ")
+    t.require((hits > 0) == reuse, "package lock invalidation")
+    return t.log("offline package revision", expected)
+
+func check(rc: Int, label: borrow String) -> Int
+uses io, link:
+    var cmd = t.command(checker)
+    t.path(cmd, t.cc())
+    t.path(cmd, client)
+    t.path(cmd, t.path_in("proof"))
+    t.arg(cmd, ".")
+    let out = t.run(cmd, rc)
+    if rc == 0:
+        t.require(t.occurrences(out, label) == 1, "unexpected workspace receipt")
+    return t.err()
+
+func resolve(listener: borrow net.TcpListener) -> Int
+uses io, link:
+    pack("jobwire", "1.0.0", "")
+    pack("jobwire", "2.0.0", "")
+    pack("jobpolicy", "1.0.0", "")
+    pack("incompatible", "1.0.0", "    dependency \"tetra://libs/jobwire\" \"^2.0.0\"\n")
+    pack("nativeinput", "1.0.0", "    native:\n        libs \"ssl\" \"crypto\"\n")
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "new")
+    t.arg(cmd, "app")
+    t.arg(cmd, "--lock")
+    t.path(cmd, client)
+    t.run(cmd, 0)
+    online(listener, "", "")
+    online(listener, "libs/jobwire", "")
+    selected("2.0.0", "")
+    online(listener, "libs/jobpolicy@^1.0.0", "")
+    let fixture = paths.child(t.repo(), "testdata/selfhost/package_client.t4")
+    t.write("Client/src/main.t4", paths.read(fixture))
+    selected("1.0.0", "1.0.0")
+    let first = t.read("Client/Tetra.lock")
+    online(listener, "libs/incompatible", "incompatible package constraints")
+    online(listener, "libs/nativeinput", "may not run native build steps")
+    t.require(first == t.read("Client/Tetra.lock"), "failure changed the lock")
+    execute()
+    pack("jobwire", "1.0.1", "")
+    online(listener, "", "")
+    selected("1.0.0", "1.0.1")
+    let stable = t.read("Client/Tetra.lock")
+    reverse = true
+    online(listener, "", "")
+    t.require(stable == t.read("Client/Tetra.lock"), "index order changed lock")
+    return first
+
+func replay(first: Int) -> Int
+uses io, link:
+    let selected_lock = t.read("Client/Tetra.lock")
+    execute()
+    check(0, "checked ")
+    check(0, "reuse ")
+    let digest = selected("1.0.0", "1.0.1")
+    let folder = paths.join(t.path_in("Client/.tetra_cache/eco/packages"), digest)
+    let cached = paths.child(folder, "source/src/jobpolicy.t4")
+    let pristine = paths.read(cached)
+    let drift = str.join(pristine, "// drift\n", 0)
+    paths.install(cached, pristine, str.text(drift))
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    t.path(cmd, client)
+    t.run(cmd, 1)
+    let exact = t.err()
+    t.require(exact != 0 && exact == check(1, ""), "edited package diagnostic")
+    paths.install(cached, drift, str.text(pristine))
+    t.write("Client/Tetra.lock", first)
+    check(0, "checked ")
+    execute()
+    let path = "Client/src/main.t4"
+    let source = t.read(path)
+    t.write(path, t.replace(source, "return 0", str.literal("return wire.revision()")))
+    compare(10, false)
+    compare(10, true)
+    t.write("Client/Tetra.lock", selected_lock)
+    compare(11, false)
+    t.write("Client/Tetra.lock", first)
+    compare(10, false)
+    t.write(path, source)
+    print("PASS four offline clean/incremental pairs with observable patch and rollback\n")
+    return t.require(first == t.read("Client/Tetra.lock"), "offline execution changed lock")
+
+func main() -> Int
+uses io, link:
+    t.open("packages", 3)
+    checker = t.parameter(2)
+    client = t.path_in("Client")
+    project = str.join(str.literal("--project="), "", client)
+    t.enter(t.root())
+    seed = w.allocate(32)
+    defer:
+        w.clear(seed, 0, 32)
+        w.close(seed)
+        t.close()
+    t.require(ed.generate_seed(seed, 0), "cannot generate local seed")
+    rel.reset()
+    var listener = net.tcp_listen(net.loopback4(0), 8, 3000)
+    t.require(listener.status == 0, "cannot bind test registry")
+    let port = net.local_port(listener)
+    address = str.join(str.literal("http://127.0.0.1:"), "", t.numeric(port))
+    let first = resolve(listener)
+    t.require(net.close_listener(listener) == 0 && requests > 0, "registry shutdown")
+    t.log("signed package GETs without compiler descendants", requests)
+    replay(first)
+    print("PASS two offline locks, deterministic patch, three refusals, 3 runs x 4 policies\n")
+    return 0

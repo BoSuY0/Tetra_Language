@@ -1,0 +1,242 @@
+// Native HTTP/2 server for the bounded Linux reactor. One owner, one watch
+// per connection. Only the protocol and transport own descriptors.
+module lib.core.http2.server
+
+import lib.core.http.encode as enc
+import lib.core.http.message as msg
+import lib.core.http.server as srv
+import lib.core.http2.fields as fields
+import lib.core.http2.frame as f
+import lib.core.http2.hpack as hp
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.net.transport as flow
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+
+struct Hub:
+    ctx: tls.Context
+    listen: u64
+    cursor: Int
+    draining: Bool
+
+// An incomplete field block is connection state, including on a refused
+// stream. HPACK must observe it before any subsequent stream can be accepted.
+struct Peer:
+    socket: net.TcpStream
+    secure: tls.Stream
+    watch: u64
+    phase: Int
+    slot: Int
+    limits: srv.Bounds
+    streams: w.Buffer
+    cursor: Int
+    last: Int
+    accepted: Int
+    refused: Int
+    initial: Int
+    credit: Int
+    receive: Int
+    decoder: hp.Decoder
+    update: Bool
+    ack: Bool
+    settings_due: i64
+    block: w.Buffer
+    decoded: w.Buffer
+    continuation: Int
+    end_stream: Bool
+    block_size: Int
+    fragments: Int
+    block_due: i64
+    input: w.Buffer
+    used: Int
+    need: Int
+    output: w.Buffer
+    queued: Int
+    sent: Int
+    writing: Int
+    completing: Int
+    draining: Bool
+    goaway: Bool
+    idle: i64
+    expires: i64
+
+struct Stream:
+    phase: Int
+    id: Int
+    until: i64
+    head: msg.Head
+    meta: w.Buffer
+    body: w.Buffer
+    length: Int
+    credit: Int
+    receive: Int
+    request: srv.Request
+    reply: srv.Response
+    offset: Int
+    started: Bool
+
+const FREE: Int = 0
+const TLS: Int = 1
+const PREFACE: Int = 2
+const FIRST: Int = 3
+const OPEN: Int = 4
+const SHUTTING: Int = 5
+const DEAD: Int = 6
+
+const RECEIVING: Int = 1
+const SUBMIT: Int = 2
+const HANDLER: Int = 3
+const SEND_HEAD: Int = 4
+const SEND_BODY: Int = 5
+const NOTIFY: Int = 6
+const ABORT: Int = 7
+
+func peer(state: borrow w.Buffer, index: Int) -> Peer:
+    let size = sizeof(Peer) as Int
+    let at = sizeof(Hub) as Int + index * size
+    unsafe:
+        let address = w.read_ptr(state, at, size) as *const Peer
+        return address.read()
+
+func save(state: inout w.Buffer, index: Int, p: Peer) -> void:
+    let size = sizeof(Peer) as Int
+    let at = sizeof(Hub) as Int + index * size
+    unsafe:
+        let address = w.write_ptr(state, at, size) as *mut Peer
+        address.write(p)
+
+func stream(p: borrow Peer, index: Int) -> Stream:
+    let size = sizeof(Stream) as Int
+    unsafe:
+        let address = w.read_ptr(p.streams, index * size, size) as *const Stream
+        return address.read()
+
+func store(p: inout Peer, index: Int, s: Stream) -> void:
+    let size = sizeof(Stream) as Int
+    unsafe:
+        let address = w.write_ptr(p.streams, index * size, size) as *mut Stream
+        address.write(s)
+
+func lookup(p: borrow Peer, id: Int) -> Int:
+    for i in 0..<p.limits.streams:
+        let s = stream(p, i)
+        if s.phase == FREE && id == 0 || s.phase != FREE && s.id == id:
+            return i
+    return -1
+
+func dispose(s: inout Stream) -> void
+uses io:
+    w.close(s.meta)
+    w.close(s.body)
+    w.close(s.reply.data)
+    s.phase = FREE
+
+func discard(p: inout Peer, index: Int) -> void
+uses io:
+    if index >= 0:
+        var s = stream(p, index)
+        if s.request.id != 0u64:
+            s.phase = ABORT
+        else:
+            dispose(s)
+        store(p, index, s)
+
+func begin(p: inout Peer, id: Int, now: i64) -> Stream
+uses io:
+    let request = srv.Request(slot: -1, id: 0u64, until: 0i64)
+    return Stream(
+        phase: RECEIVING,
+        id: id,
+        until: now + p.limits.deadline_ms as i64,
+        head: msg.failed(0),
+        meta: w.allocate(4096),
+        body: w.allocate(p.limits.body),
+        length: 0,
+        credit: p.initial,
+        receive: p.limits.body,
+        request: request,
+        reply: srv.no_response(),
+        offset: 0,
+        started: false
+    )
+
+func attach(
+    ctx: borrow tls.Context,
+    sock: net.TcpStream,
+    b: srv.Bounds,
+    index: Int,
+    now: i64
+) -> Peer
+uses io, link:
+    var p = Peer(
+        socket: sock,
+        secure: tls.begin_accept(ctx, net.descriptor(sock)),
+        watch: 0u64,
+        phase: TLS,
+        slot: index,
+        limits: b,
+        streams: w.allocate(b.streams * sizeof(Stream) as Int),
+        cursor: 0,
+        last: 0,
+        accepted: 0,
+        refused: 0,
+        initial: 65535,
+        credit: 65535,
+        receive: 65535,
+        decoder: hp.open(4096),
+        update: false,
+        ack: false,
+        settings_due: now + 3000i64,
+        block: w.allocate(hp.MAX_BLOCK),
+        decoded: w.allocate(4096),
+        continuation: 0,
+        end_stream: false,
+        block_size: 0,
+        fragments: 0,
+        block_due: 0i64,
+        input: w.allocate(16393),
+        used: 0,
+        need: 24,
+        output: w.allocate(16384),
+        queued: 0,
+        sent: 0,
+        writing: 0,
+        completing: -1,
+        draining: false,
+        goaway: false,
+        idle: now + 1500i64,
+        expires: now + 30000i64
+    )
+    if p.secure.status != 0 || p.streams.status != 0 || p.decoder.status != 0 ||
+       p.block.status != 0 || p.decoded.status != 0 || p.input.status != 0 || p.output.status != 0:
+        p.phase = DEAD
+    return p
+
+func release(p: inout Peer, q: inout r.Queue) -> void
+uses io, link:
+    if p.watch != 0u64:
+        r.cancel(q, p.watch)
+        p.watch = 0u64
+    if p.streams.status == 0:
+        for i in 0..<p.limits.streams:
+            var s = stream(p, i)
+            if s.phase != FREE:
+                dispose(s)
+    w.close(p.streams)
+    hp.close(p.decoder)
+    w.close(p.block)
+    w.close(p.decoded)
+    w.close(p.input)
+    w.close(p.output)
+    tls.close(p.secure)
+    net.close(p.socket)
+    p.phase = FREE
+
+// The local service profile deliberately leaves at least half the handler
+// slots free. The protocol implementation has no dependency on the app.
+pub func supported(b: srv.Bounds) -> Bool:
+    return b.connections >= 1 && b.connections <= 8 && b.streams >= 1 && b.streams <= 8 &&
+        b.connections * b.streams <= 16 && b.body >= 1 && b.body <= 1024 &&
+        b.deadline_ms >= 100 && b.deadline_ms <= 3500 && b.drain_ms >= 100 && b.drain_ms <= 1500

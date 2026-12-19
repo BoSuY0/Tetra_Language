@@ -1,0 +1,6 @@
+module main
+
+func main() -> Int
+uses io, runtime:
+    print("ready\n")
+    return core.sleep_ms(5000)

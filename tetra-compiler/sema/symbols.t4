@@ -734,7 +734,7 @@ pub func lookup_from(caller: Int, unit: Int, t: Int) -> Int
 uses io:
     var id = table[bucket(unit, t)]
     if id == 0:
-        return lex.error(t, "unknown identifier")
+        return lex.unresolved(t, caller == unit)
     if unit != caller && !accessible(id):
         return lex.error(t, "private declaration")
     if kind(id) == SELECTED:
@@ -988,7 +988,7 @@ uses io:
         var width = stride(types[id])
         if future(ty):
             types[id] = ty + FUTURE_ARRAY
-            width = 4
+            width = stride(collection(8))
         if length > (134217728 - space - 16) / width:
             return lex.error(ids[id], "static data exceeds 128 MiB")
         space += length * width + 23 & -8

@@ -1,0 +1,216 @@
+// Nonblocking session API. One owner drives a session. Never mix the blocking
+// helpers into a stepped exchange. Enforce the same absolute deadline on every
+// turn, including buffered work. AGAIN needs another turn, not an FD event.
+module lib.core.http.session
+
+pub func interest(session: borrow Session) -> Int:
+    return session.interest
+
+pub func queued_bytes(session: borrow Session) -> Int:
+    return session.queued - session.sent
+
+pub func body_complete(session: borrow Session) -> Bool:
+    return session.body_done
+
+// Only use after a successful protocol switch. The owner must close this session,
+// never put it back into an HTTP keep-alive pool.
+pub func exchange(
+    session: borrow Session,
+    data: inout wire.Buffer,
+    offset: Int,
+    bytes: Int,
+    sending: Bool
+) -> flow.Step
+uses io, link:
+    if !session.server || !session.body_done || has_unread(session) || session.queued != 0:
+        return flow.Step(status: STATE, interest: 0, bytes: 0)
+    if sending:
+        return transport.write_step(session.io, data, offset, bytes)
+    return transport.read_step(session.io, data, offset, bytes)
+
+pub func closed_client(limits: Limits) -> Session:
+    return empty(limits, false)
+
+pub func from_connected(connection: transport.Connection, limits: Limits) -> Session
+uses io, link:
+    if !valid_limits(limits) || !transport.ready(connection):
+        var owned = connection
+        transport.close(owned)
+        return empty(limits, false)
+    return initialize(connection, limits, false)
+
+func advance_head(session: inout Session) -> Int
+uses io, link:
+    let head = next_head(session)
+    if head.status == PENDING || head.status == AGAIN:
+        return head.status
+    if session.server || head.status != 0:
+        return prepare(session, head)
+    if head.code == 101:
+        return fail(session, msg.UNSUPPORTED)
+    if head.code < 200:
+        session.information += 1
+        if session.information >= 16:
+            return fail(session, msg.LIMIT)
+        return AGAIN
+    session.information = 0
+    let status = prepare(session, head)
+    if status != 0:
+        return status
+    return head.code
+
+// Zero for a complete request, HTTP status for a final response.
+pub func receive_step(session: inout Session) -> Int
+uses io, link:
+    if session.server && !reusable(session) || !session.server && session.phase != WAIT_RESPONSE:
+        return STATE
+    session.stepping = true
+    session.refill_used = false
+    session.interest = 0
+    let status = advance_head(session)
+    session.stepping = false
+    return status
+
+// Return one body fragment or zero at the validated end. Keep the existing
+// framing state, including partial chunk lines, CRLF and trailer budgets.
+pub func read_step(session: inout Session, data: inout wire.Buffer, at: Int, size: Int) -> Int
+uses io, link:
+    session.stepping = true
+    session.refill_used = false
+    session.interest = 0
+    let status = read_body(session, data, at, size)
+    session.stepping = false
+    return status
+
+// Copy a path parameter for a static prefix and one final, nonempty segment.
+// Leave encoded bytes intact; never turn encoded separators into routing syntax.
+pub func path_tail(
+    session: borrow Session,
+    prefix: borrow String,
+    dest: inout wire.Buffer
+) -> Int:
+    let path = session.head.path
+    if session.head.status != 0 || prefix.len <= 0 || prefix.len >= path.size:
+        return msg.NOT_FOUND
+    if !wire.equals_text(session.input, path.start, prefix):
+        return msg.NOT_FOUND
+    let at = path.start + prefix.len
+    let count = path.size - prefix.len
+    var i = 0
+    while i < count:
+        if wire.byte_at(session.input, at + i) == 47:
+            return msg.NOT_FOUND
+        i += 1
+    if !wire.copy(dest, 0, session.input, at, count):
+        return msg.LIMIT
+    return count
+
+pub func queue_head(session: inout Session) -> Int:
+    if session.phase != BUILDING || session.queued != 0:
+        return STATE
+    let length = enc.seal(session.output, session.outgoing)
+    if length <= 0:
+        return fail(session, length)
+    session.queued = length
+    session.phase = SENDING
+    return 0
+
+// Queue a fixed response head and as many initial bytes as fit in the
+// same write. Never change an already queued write after a TLS WANT.
+pub func queue_response(session: inout Session, body: borrow wire.Buffer, size: Int) -> Int:
+    if !session.server || size < 0 || size > 0 && !wire.fits(body, 0, size):
+        return STATE
+    if session.send_remaining != size && !session.head_method && size != 0:
+        return STATE
+    let status = queue_head(session)
+    if status != 0 || session.head_method || size == 0:
+        return status
+    let count = smaller(wire.capacity(session.output) - session.queued, size)
+    if count > 0:
+        if !wire.copy(session.output, session.queued, body, 0, count):
+            return msg.LIMIT
+        session.queued += count
+        session.send_remaining -= count
+    return count
+
+pub func queue_error(session: inout Session, code: Int) -> Int:
+    if !session.server || session.queued != 0 || code < 400 || code > 599:
+        return STATE
+    if session.phase == FAILED:
+        session.phase = REQUEST_BODY
+        session.head_method = false
+    let status = begin_response(session, code, 0, false)
+    if status != 0:
+        return status
+    return queue_head(session)
+
+// The producer can release its source after a successful enqueue. No second
+// fragment may overwrite either the first fragment or a pending TLS write.
+pub func queue_body(session: inout Session, data: borrow wire.Buffer, at: Int, size: Int) -> Int:
+    if session.phase != SENDING || session.queued != 0 || size <= 0 || !wire.fits(data, at, size):
+        return STATE
+    let remaining = session.send_remaining
+    if remaining >= 0 && size > remaining:
+        return msg.LIMIT
+    var offset = 0
+    var trailer = 0
+    if remaining == -1:
+        let digits = enc.unsigned(session.output, 0, size, 16)
+        if digits <= 0 || !wire.put_text(session.output, digits, "\r\n"):
+            return msg.LIMIT
+        offset = digits + 2
+        trailer = 2
+    if size > wire.capacity(session.output) - offset - trailer:
+        return msg.LIMIT
+    if !wire.copy(session.output, offset, data, at, size):
+        return msg.LIMIT
+    if trailer > 0:
+        wire.put_text(session.output, offset + size, "\r\n")
+    else:
+        session.send_remaining -= size
+    session.queued = offset + size + trailer
+    return 0
+
+pub func flush_step(session: inout Session) -> Int
+uses io, link:
+    let left = queued_bytes(session)
+    session.interest = 0
+    if left == 0:
+        return 0
+    let step = transport.write_step(session.io, session.output, session.sent, left)
+    if step.status != 0:
+        return fail(session, transport.IO)
+    if step.interest != 0:
+        session.interest = step.interest
+        return PENDING
+    session.sent += step.bytes
+    if session.sent != session.queued:
+        return AGAIN
+    session.sent = 0
+    session.queued = 0
+    return 0
+
+// Call after the last body fragment drains. The owner closes a non-reusable
+// server session after completion; clients must still receive the response.
+pub func finish_step(session: inout Session) -> Int
+uses io, link:
+    if session.phase != SENDING:
+        return STATE
+    if session.send_remaining > 0:
+        return INCOMPLETE
+    if session.send_remaining == -1 && session.queued == 0:
+        wire.put_text(session.output, 0, "0\r\n\r\n")
+        session.queued = 5
+        session.send_remaining = 0
+    let status = flush_step(session)
+    if status != 0:
+        return status
+    if session.send_remaining == -1:
+        return AGAIN
+    if !session.server:
+        session.phase = WAIT_RESPONSE
+    else if session.keep:
+        session.phase = IDLE
+    else:
+        session.phase = ENDED
+    return 0

@@ -1,0 +1,184 @@
+// Two real service processes. Keep the database barrier in a separate
+// controller connection. A fresh test cluster owns each worker/pool control.
+module backend_order
+
+import backend_api as api
+import backend_fixture as fx
+import backend_process as service
+import backend_tool as t
+import driver.content as content
+import driver.document as data
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.http.message as msg
+import lib.core.http.session as http
+import lib.core.net.poll as poll
+import lib.core.net.socket as net
+import lib.core.os.environment as env
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.clock as clock
+import runtime.entries as entries
+import runtime.files as files
+import runtime.stream as stream
+import tools.backend_telemetry.record as row
+
+var workers: Int
+var connections: Int
+var port: Int
+var backend: proc.Child
+var front: proc.Child
+var backend_fds: Int
+var front_fds: Int
+var body: w.Buffer
+var beginning: i64
+var requests: Int
+
+func mark(label: borrow String) -> Int
+uses io:
+    return t.log(label, t.since(beginning))
+
+func fingerprint(file: Int) -> Int
+uses io:
+    return stream.write(1, str.text(str.join(content.file(file).hash, "\n", 0)))
+
+func build(src: Int, name: borrow String, linked: Bool) -> Int
+uses io, link:
+    var cmd = t.build(name, false, linked)
+    t.arg(cmd, "-O2")
+    if !linked:
+        t.arg(cmd, "--runtime")
+        t.arg(cmd, "builtin")
+    t.path(cmd, str.join(str.literal("--actor-workers="), "", t.numeric(workers)))
+    t.compile(cmd, src, "")
+    fingerprint(src)
+    return fingerprint(t.path_in(name))
+
+func prepare() -> Int
+uses io, link:
+    let app = paths.child(t.repo(), "examples/services/tetra-api")
+    let main_file = paths.child(app, "main.t4")
+    let src = paths.read(main_file)
+    let query = "\"SELECT $1::text\""
+    let special = str.literal("locked(ctx.data.values, rec.size(ctx.data))")
+    t.require(t.occurrences(src, query) == 1, "review fixture SQL")
+    let modified = t.replace(src, query, special)
+    let at = bin.pos()
+    str.emit(modified)
+    bin.raw("\nfunc locked(name: borrow wire.Buffer, length: Int) -> String:\n")
+    bin.raw("    if length == 4 && wire.equals_text(name, 0, \"held\"):\n")
+    bin.raw("        return \"SELECT $1::text FROM fixture WHERE id=1 FOR UPDATE\"\n")
+    bin.raw("    return \"SELECT $1::text\"\n")
+    t.write("main.t4", str.capture(at))
+    t.write("main.parts/jobs.t4", paths.read(paths.child(app, "main.parts/jobs.t4")))
+    t.write("main.parts/records.t4", paths.read(paths.child(app, "main.parts/records.t4")))
+    t.write("project/api/migrations/001_jobs.sql",
+        paths.read(paths.child(app, "migrations/001_jobs.sql")))
+    fingerprint(t.path_in("main.parts/jobs.t4"))
+    fingerprint(t.path_in("main.parts/records.t4"))
+    build(main_file, "stock", true)
+    build(t.path_in("main.t4"), "backend", true)
+    return build(paths.child(app, "front.t4"), "front", false)
+
+func open_front() -> Bool
+uses io, link:
+    var cmd = t.command(t.path_in("front"))
+    defer:
+        proc.close_command(cmd)
+    front = proc.spawn_group(cmd, proc.PIPE_STDOUT | proc.PIPE_STDERR)
+    if front.status != 0:
+        return false
+    port = service.announcement(front)
+    return port > 0
+
+func serve(f: inout fx.Fixture, stock: Bool) -> Int
+uses alloc, io, link, mem:
+    var binary = "../backend"
+    if stock:
+        binary = "../stock"
+    backend = fx.configured(f, binary, 0, connections, true)
+    if backend.status != 0:
+        return 1
+    if !t.expects(backend, "ready\n", 10000) || !open_front():
+        fx.stopped(backend, 15, 3000)
+        return 2
+    var result = 0
+    if stock:
+        result = smoke()
+    else:
+        result = exercise(f)
+    let quiet = service.no_children(backend) && service.no_children(front)
+    let stopped = fx.stopped(front, 15, 3000)
+    let clean = fx.stopped(backend, 15, 3000)
+    if result != 0:
+        return result
+    if !stopped || !clean || !quiet:
+        return 3
+    return 0
+
+func check(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    return serve(f, false)
+
+func stock_test(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    return serve(f, true)
+
+func enter(name: borrow String) -> Int
+uses io:
+    let dir = t.path_in(name)
+    files.close(paths.directories(dir, true))
+    return t.enter(dir)
+
+func run(name: borrow String) -> Int
+uses alloc, io, link, mem:
+    enter(name)
+    t.log("workers per service process", workers)
+    t.log("pool connections", connections)
+    return fx.run_local(check)
+
+func main() -> Int
+uses alloc, io, link, mem:
+    t.open("order", 2)
+    body = w.allocate(65536)
+    defer:
+        w.close(body)
+        t.close()
+    workers = 1
+    connections = 2
+    requests = smoke_count()
+    t.require(requests >= 100 && requests <= 2000, "expected 100 to 2000 serial requests")
+    prepare()
+    enter("portfolio")
+    let stock = fx.run_local(stock_test)
+    if stock != 0:
+        return stock
+    fx.track()
+    let ordinary = run("ordinary")
+    if ordinary != 0:
+        return ordinary
+    connections = 1
+    let single = run("one-connection")
+    if single != 0:
+        return single
+    connections = 2
+    var cmd = t.build("collector", false, true)
+    t.arg(cmd, "-I")
+    t.arg(cmd, "tetra-compiler")
+    t.arg(cmd, "-I")
+    t.arg(cmd, ".")
+    t.arg(cmd, "-O2")
+    t.enter(t.repo())
+    t.compile(cmd, paths.child(t.repo(), "tools/backend_telemetry/collector.t4"), "")
+    enter("telemetry")
+    let observed_run = fx.run_local(telemetry)
+    if observed_run != 0:
+        return observed_run
+    workers = 2
+    build(t.path_in("main.t4"), "backend", true)
+    let app = paths.child(t.repo(), "examples/services/tetra-api")
+    build(paths.child(app, "front.t4"), "front", false)
+    return run("two-workers")

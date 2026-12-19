@@ -1,0 +1,145 @@
+module main
+
+var roster: [8192]Int
+var count: Int
+var hashes: [1048577]Int
+var sizes: [1048577]Int
+var included: [1048577]Bool
+var derived: [1048577]Bool
+
+// Open every component relative to the preceding descriptor. Asset paths
+// must not escape through a symlink in an otherwise ordinary directory.
+func directory(base: Int, id: Int, create: Bool) -> Int
+uses io:
+    let path = str.text(id)
+    require(path.len > 0 && paths.clean(path) == id, "expected a canonical directory")
+    var fd = files.directory(base, wire.text_view("."), false)
+    var at = 0
+    if base == -100 && wire.view_byte(path, 0) == 47:
+        linux.close(fd as i64)
+        fd = files.directory(base, wire.text_view("/"), false)
+        at = 1
+    while at < path.len:
+        var end = at
+        while end < path.len && wire.view_byte(path, end) != 47:
+            end += 1
+        let component = paths.slice(path, at, end)
+        require(fd >= 0 && component.len > 0 && !files.equal(component, ".."),
+            "invalid asset directory")
+        let child = files.directory(fd, component, create)
+        linux.close(fd as i64)
+        fd = child
+        at = end + 1
+    if fd < 0:
+        host.failure("cannot open asset directory: ", path)
+    return fd
+
+func remember(id: Int, data: wire.View) -> Int
+uses io:
+    let pin = hash(data)
+    if hashes[id] != 0:
+        if hashes[id] != pin || sizes[id] != data.len:
+            return host.failure("asset changed during generation: ", str.text(id))
+        return id
+    require(count < 8192, "asset file limit")
+    var i = count
+    while i > 0 && str.compare(roster[i - 1], id) > 0:
+        roster[i] = roster[i - 1]
+        i -= 1
+    roster[i] = id
+    count += 1
+    hashes[id] = pin
+    sizes[id] = data.len
+    return id
+
+func read(id: Int) -> wire.View
+uses io:
+    let path = str.text(id)
+    require(path.len > 0 && path.len <= 100 && wire.view_byte(path, 0) != 47 &&
+        paths.clean(path) == id && !lines.prefix(path, "../"), "invalid asset path")
+    for i in 0..<path.len:
+        let c = wire.view_byte(path, i)
+        require(c >= 32 && c < 127 && c != 92, "unsupported asset path byte")
+    let parent = directory(root, paths.parent(id), false)
+    let leaf = paths.leaf(id)
+    let fd = files.open(parent, str.text(leaf), 2048)
+    if fd < 0 || files.kind(fd) != 8:
+        host.failure("expected regular asset: ", path)
+    let n = files.contents(fd, buffer)
+    if n <= 0 || !files.current(parent, str.terminated(leaf).data):
+        host.failure("empty, changed, unreadable or oversized asset: ", path)
+    linux.close(fd as i64)
+    linux.close(parent as i64)
+    let data = wire.view(buffer, 0, n)
+    remember(id, data)
+    return data
+
+func text_file(id: Int) -> Int
+uses io:
+    let data = read(id)
+    if utf8.invalid_at(data.data, data.len) >= 0:
+        host.failure("invalid UTF-8: ", str.text(id))
+    return str.intern(data)
+
+func store_file(base: Int, id: Int, data: wire.View) -> Int
+uses io:
+    let parent = directory(base, paths.parent(id), true)
+    files.create_mode(parent, str.terminated(paths.leaf(id)), data, 256)
+    return linux.close(parent as i64) as Int
+
+func output(base: Int, name: borrow String, data: Int, verify: Bool) -> Int
+uses io:
+    if verify:
+        let n = files.read(base, wire.text_view(name), buffer)
+        if n <= 0 || bin.compare(wire.view(buffer, 0, n), str.text(data)) != 0:
+            return host.failure("missing or different generated file: ", wire.text_view(name))
+        return 0
+    return store_file(base, str.literal(name), str.text(data))
+
+func row(name: Int, pin: Int) -> Int
+uses io:
+    str.emit(pin)
+    bin.raw("  ")
+    str.emit(name)
+    return bin.byte0(10)
+
+func publish(dest: Int, snapshot: Bool, verify: Bool, summary: Int) -> Int
+uses io:
+    require(dest != 0 && paths.clean(str.text(dest)) == dest, "invalid asset destination")
+    var fd = -1
+    if verify:
+        fd = directory(-100, dest, false)
+    else:
+        require(!str.is(dest, ".") && !str.is(dest, "/"), "invalid destination")
+        let parent = directory(-100, paths.parent(dest), false)
+        fd = files.create_dir(parent, str.text(paths.leaf(dest)))
+        linux.close(parent as i64)
+    let mark = bin.pos()
+    for i in 0..<count:
+        let id = roster[i]
+        if derived[id]:
+            continue
+        let bytes = read(id)
+        if snapshot:
+            store_file(fd, id, bytes)
+        row(id, hashes[id])
+    let inputs = str.capture(mark)
+    output(fd, "inputs.sha256", inputs, verify)
+    output(fd, "pins.txt", summary, verify)
+    if !snapshot:
+        output(fd, "library.index", library, verify)
+        output(fd, "standard.index", standard, verify)
+        output(fd, "toolchain.index", toolchain, verify)
+        row(str.literal("library.index"), hash(str.text(library)))
+        row(str.literal("standard.index"), hash(str.text(standard)))
+        row(str.literal("toolchain.index"), hash(str.text(toolchain)))
+    row(str.literal("inputs.sha256"), hash(str.text(inputs)))
+    row(str.literal("pins.txt"), hash(str.text(summary)))
+    let program = files.source(wire.text_view("/proc/self/exe"))
+    require(program >= 0, "cannot identify generator")
+    row(str.literal("generator"), str.intern(digest.measure(program).hash))
+    linux.close(program as i64)
+    output(fd, "evidence.sha256", str.capture(mark), verify)
+    if !verify:
+        require(linux.fsync(fd as i64) == 0i64, "cannot sync generated assets")
+    return linux.close(fd as i64) as Int

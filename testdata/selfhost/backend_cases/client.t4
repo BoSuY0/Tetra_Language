@@ -1,0 +1,178 @@
+module backend_client
+
+import lib.core.http.client as client
+import lib.core.http.session as http
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.service.telemetry as tel
+import lib.core.service.trace as trace
+import lib.core.tls as tls
+import lib.core.wire as wire
+
+const FIRST_PORT: Int = 0
+const SECOND_PORT: Int = 0
+
+func progress(
+    pool: inout client.Pool,
+    call: client.Call,
+    data: inout wire.Buffer,
+    q: inout r.Queue,
+    cap: cap.io
+) -> client.Step
+uses io, link, runtime:
+    while true:
+        let step = client.step(pool, call, r.now(q), data)
+        if step.state == client.WAIT:
+            let sent = r.watch(q, 0, step.fd, step.interest, call.until)
+            if sent.status != 0 || r.next(q, cap).token != sent.token:
+                return client.Step(state: -99, fd: -1, interest: 0, code: 0, bytes: 0)
+        else if step.state != client.AGAIN:
+            return step
+    return client.Step(state: -98, fd: -1, interest: 0, code: 0, bytes: 0)
+
+func run(cap: cap.io, job: trace.Context, log: inout tel.Metrics) -> Int
+uses io, link, runtime:
+    var q = r.open(1)
+    var ctx = tls.client_context("ca.pem\x00")
+    var data = wire.allocate(512)
+    defer:
+        wire.close(data)
+        tls.close_context(ctx)
+        r.close(q)
+    let first = client.Origin(
+        endpoint: net.loopback4(FIRST_PORT),
+        authority: "first.test",
+        tls_name: "localhost\x00",
+    )
+    let second = client.Origin(
+        endpoint: net.loopback4(SECOND_PORT),
+        authority: "second.test",
+        tls_name: "localhost\x00",
+    )
+    var a = client.open(first, ctx, http.default_limits(), 1, 1000)
+    var b = client.open(second, ctx, http.default_limits(), 1, 1000)
+    defer:
+        client.close(b)
+        client.close(a)
+    if a.status != 0 || b.status != 0:
+        return 1
+    let until = r.now(q) + 4000i64
+    let initial = client.checkout(a, r.now(q), until)
+    if client.checkout(a, r.now(q), until).status != client.BUSY:
+        return 2
+    if progress(a, initial, data, q, cap).state != client.READY:
+        return 3
+    let header = "00-83ad4213418700836d363c4d15ae8640-77277ecb51588b28-01"
+    let parent = trace.parse(wire.text_view(header))
+    let span = trace.child(parent, data)
+    if span.parent != parent.span || trace.inject(span, data) != 55:
+        return 34
+    if client.submit_traced(a, initial, "/first", false, data, 0, "", data) != 0:
+        return 4
+    let head = progress(a, initial, data, q, cap)
+    if head.state != client.HEAD || head.code != 200:
+        return 5
+    let packet = progress(a, initial, data, q, cap)
+    if packet.bytes != 2 || !wire.equals_text(data, 0, "ok"):
+        return 6
+    if progress(a, initial, data, q, cap).state != client.DONE:
+        return 7
+    if client.release(a, initial, r.now(q)) != 0:
+        return 8
+    let from = client.checkout(a, r.now(q), until)
+    if client.release(a, initial, r.now(q)) != r.STALE:
+        return 9
+    if progress(a, from, data, q, cap).state != client.READY:
+        return 10
+    if client.submit(a, from, "/move", false, data, 0, "Bearer fixture-only") != 0:
+        return 11
+    if progress(a, from, data, q, cap).code != 302:
+        return 12
+    let target = client.checkout(b, r.now(q), until)
+    if progress(b, target, data, q, cap).state != client.READY:
+        return 13
+    if client.follow(a, from, "https://bad.test", b, target, "/final") != client.INVALID:
+        return 14
+    if client.follow(a, from, "https://second.test/final", b, target, "/final") != 0:
+        return 15
+    if progress(a, from, data, q, cap).state != client.DONE:
+        return 16
+    if client.release(a, from, r.now(q)) != 0:
+        return 17
+    if progress(b, target, data, q, cap).code != 204:
+        return 18
+    if progress(b, target, data, q, cap).state != client.DONE:
+        return 19
+    if client.release(b, target, r.now(q)) != 0 || client.prune(b, r.now(q) + 1001i64) != 1:
+        return 20
+    let stale = client.checkout(a, r.now(q), until)
+    if progress(a, stale, data, q, cap).state != client.READY:
+        return 25
+    if client.submit(a, stale, "/retry", false, data, 0, "") != 0:
+        return 26
+    if progress(a, stale, data, q, cap).state >= 0:
+        return 27
+    if client.retry(a, stale, r.now(q)) != 0 || client.retry(a, stale, r.now(q)) != client.INVALID:
+        return 28
+    if progress(a, stale, data, q, cap).state != client.READY:
+        return 29
+    if client.submit(a, stale, "/retry", false, data, 0, "") != 0:
+        return 30
+    if progress(a, stale, data, q, cap).code != 204:
+        return 31
+    if progress(a, stale, data, q, cap).state != client.DONE:
+        return 32
+    if client.release(a, stale, r.now(q)) != 0:
+        return 33
+    let post = client.checkout(a, r.now(q), until)
+    if progress(a, post, data, q, cap).state != client.READY:
+        return 21
+    let rpc = trace.child(job, data)
+    let outbound = trace.child(rpc, data)
+    if trace.inject(outbound, log.work) != 55:
+        return 35
+    let body = "{\"jsonrpc\":\"2.0\",\"method\":\"probe\",\"id\":1}"
+    wire.put_text(data, 0, body)
+    let started = r.now(q)
+    if client.submit_traced(a, post, "/write", true, data, body.len, "", log.work) != 0:
+        return 22
+    if progress(a, post, data, q, cap).state != client.UNKNOWN_OUTCOME:
+        return 23
+    if client.retry(a, post, r.now(q)) != client.INVALID:
+        return 24
+    let duration = r.now(q) - started
+    tel.span(log, outbound, tel.OUTBOUND, 1, 503, duration)
+    tel.span(log, rpc, tel.RPC, 1, 503, duration)
+    return client.release(a, post, r.now(q))
+
+async func schedule(parent: trace.Context) -> trace.Context
+uses io:
+    var temp = wire.allocate(24)
+    defer:
+        wire.close(temp)
+    return trace.child(parent, temp)
+
+async func main() -> Int
+uses capability, io, link, runtime, tasks:
+    let header = "00-83ad4213418700836d363c4d15ae8640-77277ecb51588b28-01"
+    let parent = trace.parse(wire.text_view(header))
+    let scope = core.task_scope_open(-1)
+    let ticket = core.start_async(scope, schedule(parent))
+    let result = await ticket
+    if core.task_scope_close(scope) != 0:
+        return 36
+    var job = trace.empty()
+    match result:
+    case FutureResult<trace.Context>.ready(value):
+        job = value
+    case _:
+        return 37
+    var log = tel.open()
+    defer:
+        tel.close(log)
+    let start = core.time_now_ms()
+    var status = 0
+    unsafe:
+        status = run(core.cap_io(), job, log)
+    tel.span(log, job, tel.JOB, 1, 503, (core.time_now_ms() - start) as i64)
+    return status

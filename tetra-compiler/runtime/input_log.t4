@@ -9,11 +9,14 @@ import runtime.digest as sha
 import runtime.stream as stream
 
 var enabled: Bool
+var optional: Bool
+var incomplete: Bool
 var journal_fd: Int
 var location: [4096]u8
 var prefix: [32]u8
 var text: [1048576]u8
 var offsets: [4110]Int
+var addresses: [4110]u64
 var edits: [5]Int
 var used: Int
 var count: Int
@@ -27,6 +30,15 @@ pub func active() -> Bool:
 pub func begin() -> Int:
     enabled = true
     return 0
+
+// A cache is optional. If a path cannot be recorded, compile without reuse
+// instead of turning an otherwise valid test into a tracking error.
+pub func for_cache() -> Int:
+    optional = !enabled
+    return begin()
+
+pub func cache_ready() -> Bool:
+    return enabled && !incomplete
 
 pub func journal(fd: Int) -> Int:
     journal_fd = fd
@@ -49,13 +61,20 @@ pub func descriptor(fd: Int) -> *const u8:
     unsafe:
         return prefix.ptr as *const u8
 
-pub func resolve(fd: Int) -> wire.View
+func resolved(fd: Int) -> wire.View
 uses io:
     unsafe:
         let n = linux.syscall3(89u64, descriptor(fd) as u64, location.ptr as u64, 4096u64) as Int
         if n <= 0 || n >= 4096 || location[0] != 47:
-            stream.fail("cannot resolve compiler input")
+            return wire.text_view("")
         return wire.View(data: location.ptr as *const u8, len: n)
+
+pub func resolve(fd: Int) -> wire.View
+uses io:
+    let path = resolved(fd)
+    if path.len == 0:
+        stream.fail("cannot resolve compiler input")
+    return path
 
 func store(s: wire.View) -> Int
 uses io:
@@ -104,10 +123,30 @@ func same(a: wire.View, b: wire.View) -> Bool:
         i += 1
     return true
 
+// The host keeps each input in a distinct range of the source arena.
+// Equal bytes in different files must not collapse into a single path.
+pub func origin(source: wire.View) -> wire.View:
+    // Project discovery may have reused the arena before loading the root.
+    var i = count
+    while i > files:
+        i -= 2
+        unsafe:
+            if addresses[i] == source.data as u64:
+                return value(i)
+    return wire.text_view("")
+
 pub func observe(fd: Int, source: wire.View) -> Int
 uses io:
-    let name = resolve(fd)
-    store(name)
+    let name = resolved(fd)
+    if optional && (name.len == 0 || used > 1048576 - name.len - 64 || count > 4107):
+        incomplete = true
+        enabled = false
+        return 0
+    if name.len == 0:
+        return stream.fail("cannot resolve compiler input")
+    let index = store(name)
+    unsafe:
+        addresses[index] = source.data as u64
     store(sha.hex(source))
     if journal_fd > 0:
         // A path cannot contain NUL. Digests are exactly 64 ASCII bytes.

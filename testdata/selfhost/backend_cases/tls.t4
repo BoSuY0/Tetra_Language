@@ -1,0 +1,91 @@
+module main
+
+import lib.core.tls as tls
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+// Only this end of the private socket pair is inherited by the probe.
+const FD: Int = 64
+
+func owner() -> Bool
+uses io:
+    return linux.syscall0(186u64) == linux.syscall0(39u64)
+
+func parked() -> Int
+uses actors, runtime:
+    let message = core.recv()
+    if core.send(core.sender(), message) != message:
+        return 1
+    return core.sleep_ms(30000)
+
+func peer() -> Int
+uses io, runtime:
+    if core.sleep_ms(10) != 0:
+        return 1
+    if owner():
+        print("peer local\n")
+    else:
+        print("peer remote\n")
+    return 0
+
+func wait_for(status: Int, limit: Int, cap: cap.io) -> Int
+uses io, runtime:
+    if status == tls.WANT_READ:
+        return core.wait_fd(FD, 1, limit, cap)
+    if status == tls.WANT_WRITE:
+        return core.wait_fd(FD, 4, limit, cap)
+    return -1
+
+func probe(cap: cap.io) -> Int
+uses actors, io, link, runtime:
+    if !owner():
+        return 1
+    var ctx = tls.client_context("ca.pem\x00")
+    defer:
+        tls.close_context(ctx)
+    if ctx.status != 0:
+        return 2
+    var stream = tls.begin_connect(ctx, FD, "localhost\x00")
+    defer:
+        tls.close(stream)
+    if stream.status != 0:
+        return 3
+    let deadline = core.deadline_ms(3000)
+    var status = tls.handshake(stream)
+    while status != 0:
+        if wait_for(status, deadline, cap) <= 0 || !owner():
+            return 4
+        status = tls.handshake(stream)
+    if !tls.peer_dns_is(stream, "localhost"):
+        return 5
+    var data = wire.allocate(8)
+    defer:
+        wire.close(data)
+    if data.status != 0 || tls.write_text(stream, "hello") != 5:
+        return 6
+    if core.wait_fd(FD, 1, core.deadline_ms(15), cap) != -110:
+        return 7
+    let other = core.spawn("peer")
+    print("waiting\n")
+    var count = tls.read_raw(stream, wire.write_ptr(data, 0, 1), 1)
+    if count != tls.WANT_READ:
+        return 8
+    if wait_for(count, deadline, cap) <= 0 || !owner():
+        return 9
+    count = tls.read_raw(stream, wire.write_ptr(data, 0, 1), 1)
+    if count != 1 || wire.byte_at(data, 0) != 42:
+        return 10
+    print("resumed\n")
+    if core.actor_wait_until(other, deadline).reason != 0:
+        return 11
+    let child = core.spawn("parked")
+    if core.send(child, 17) != 17 || core.recv_until(deadline).value != 17:
+        return 12
+    if core.actor_stop(child, 73) != 0 || core.actor_wait_until(child, deadline).reason != 73:
+        return 13
+    return 0
+
+func main() -> Int
+uses actors, capability, io, link, runtime:
+    unsafe:
+        return probe(core.cap_io())

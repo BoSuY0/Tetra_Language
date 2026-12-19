@@ -1,0 +1,167 @@
+module backend_jobs
+
+var seen_events: [8]Int
+var history: [12]Int
+
+func open_stream(s: inout http.Session, token: w.View, after: borrow String, status: Int,
+    slow: Bool) -> Bool
+uses io, link:
+    if s.status != 0:
+        return false
+    if slow:
+        unsafe:
+            let addr = w.write_ptr(buf, 0, 4) as *mut u32
+            addr.write(1024u32)
+            let fd = http.descriptor(s)
+            if linux.syscall5(54u64, fd as u64, 1u64, 8u64, addr as u64, 4u64) != 0i64:
+                return false
+    w.put_text(buf, 0, "Bearer ")
+    w.put_view(buf, 7, token)
+    if http.begin_request(s, "GET", "/v1/events", "localhost", 0, true) != 0 ||
+       http.add_header_bytes(s, "Authorization", buf, 0, 7 + token.len) != 0 ||
+       (after.len > 0 && http.add_header(s, "Last-Event-ID", after) != 0) ||
+       http.send_head(s) != 0 || http.finish_body(s) != 0 || http.receive_response(s) != status:
+        return false
+    w.clear(buf, 0, 7 + token.len)
+    if status != 200:
+        return http.read_all(s, buf, 0, 8192) == 0
+    return s.head.framing == msg.CHUNKED &&
+        http.header_is(s, "content-type", "text/event-stream") &&
+        http.header_is(s, "cache-control", "no-store")
+
+func session() -> http.Session
+uses io, link:
+    let limits = http.Limits(head_bytes: 2048, body_bytes: 65536, timeout_ms: 4000)
+    return http.connect(net.loopback4(port), limits)
+
+func refused(token: w.View, after: borrow String, code: Int) -> Bool
+uses io, link:
+    var conn = session()
+    defer:
+        http.close(conn)
+    return open_stream(conn, token, after, code, false)
+
+func event(s: inout http.Session, seq: Int) -> Int
+uses io, link:
+    let at = bin.pos()
+    defer:
+        bin.rewind(at)
+    bin.raw("id: ")
+    bin.number(seq)
+    bin.raw("\nevent: job\ndata: ")
+    let prefix = bin.tail(at)
+    var n = 0
+    while n < 2048:
+        if http.read_body(s, buf, n, 1) != 1:
+            return -1
+        n += 1
+        if n == 8 && w.equals_text(buf, 0, ": idle\n\n"):
+            n = 0
+        if n >= 2 && w.equals_text(buf, n - 2, "\n\n"):
+            if n <= prefix.len + 2 || bin.compare(prefix, w.view(buf, 0, prefix.len)) != 0:
+                return -1
+            return str.intern(w.view(buf, prefix.len, n - prefix.len - 2))
+    return -1
+
+func check_event(text: Int, right: Bool) -> Bool
+uses io:
+    if text <= 0:
+        return false
+    var d = doc.parse(text)
+    defer:
+        data.close(d)
+    let id = doc.field(d, 0, "id")
+    if doc.members(d, 0) != 2:
+        return false
+    for i in 0..<8:
+        if id != ids[i]:
+            continue
+        if right != (i == 1 || i == 3) || seen_events[i] >= 2:
+            return false
+        var expected = str.literal("pending")
+        if seen_events[i] == 1:
+            expected = state[i]
+        seen_events[i] += 1
+        return doc.field(d, 0, "state") == expected
+    return false
+
+func live() -> Bool
+uses io, link:
+    var s = session()
+    defer:
+        http.close(s)
+    if !open_stream(s, api.token(7), "", 200, false):
+        return false
+    for i in 1..<11:
+        history[i] = event(s, i)
+        if !check_event(history[i], false):
+            return false
+    if !saved(post(7, "live", "{\"message\":\"new\",\"priority\":2}", 200), 7, 11):
+        return false
+    history[11] = event(s, 11)
+    return check_event(history[11], false) && seen_events[7] == 1
+
+func resume(f: inout fx.Fixture) -> Bool
+uses io, link:
+    var s = session()
+    var other = session()
+    var key = w.allocate(1024)
+    defer:
+        http.close(s)
+        http.close(other)
+        w.clear(key, 0, 1024)
+        w.close(key)
+    let n = fx.principal(f, 8, 1, 13, key)
+    if !open_stream(s, api.token(7), "9", 200, false) ||
+       event(s, 10) != history[10] || event(s, 11) != history[11] ||
+       n < 1 || !open_stream(other, w.view(key, 0, n), "", 200, false):
+        return false
+    for i in 1..<5:
+        if !check_event(event(other, i), true):
+            return false
+    for j in 0..<7:
+        if seen_events[j] != 2:
+            return false
+    return true
+
+func unread(token: w.View, n: Int) -> Bool
+uses io, link:
+    if n > 0:
+        var conn = session()
+        defer:
+            http.close(conn)
+        return open_stream(conn, token, "2", 200, true) && unread(token, n - 1)
+    return api.metric(port, "tetra_subscribers") == 4 && refused(api.token(8), "", 503) &&
+        page(list(8), 1, 2, 2) && api.subscribers(port, 0) &&
+        api.metric(port, "tetra_active") == 0 && api.metric(port, "tetra_rejected_total") >= 1
+
+func events(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    if api.get(port, 0, str.literal("/v1/events"), 401) != 0 ||
+       !refused(api.token(7), "-1", 400) || !refused(api.token(7), "4000000", 409) ||
+       !page(list(7), 0, 2, 5) || !page(list(8), 1, 2, 2):
+        return 21
+    if !live():
+        return 22
+    if !resume(f) || !api.subscribers(port, 0):
+        return 23
+    let query = "SELECT count(*) FROM generate_series(1,130) g(i), " +
+        "LATERAL jobs.submit(9,'job'||g.i,'{\"message\":\"private\",\"priority\":1}'::jsonb," +
+        "'00-bc226584864234284049627656972319-1234567890abcdef-01')"
+    if !fx.check(f.sql, query, "130"):
+        return 24
+    var key = w.allocate(1024)
+    var last = http.closed_client(http.default_limits())
+    defer:
+        w.clear(key, 0, 1024)
+        w.close(key)
+        http.close(last)
+    let size = fx.issue(f, 9, 0, key)
+    let token = w.view(key, 0, size)
+    if size < 1 || !refused(token, "", 409) || !unread(token, 4):
+        return 25
+    last = session()
+    if !open_stream(last, token, "129", 200, false) || event(last, 130) <= 0:
+        return 26
+    print("PASS live SSE, tenant order, replay, 128-ID window, four unread subscribers\n")
+    return 0

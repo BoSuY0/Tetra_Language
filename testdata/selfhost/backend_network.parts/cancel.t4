@@ -1,0 +1,86 @@
+module backend_network
+
+func abandoned(listener: borrow net.TcpListener) -> Bool
+uses io:
+    var raw = net.accept(listener)
+    defer:
+        net.close(raw)
+    if raw.status != 0 || net.read(raw, buf, 0, 1) != 1 || w.byte_at(buf, 0) != 22:
+        return false
+    var count = 0
+    while count < 65536:
+        let n = net.read(raw, buf, 0, 16384)
+        if n <= 0:
+            return (n == 0 || n == -104) && count > 0
+        count += n
+    return false
+
+func drained(peer: borrow Peer) -> Int
+uses io, link:
+    var total = 0
+    while total < 8388608:
+        let n = tls.read_raw(peer.session, w.write_ptr(buf, 0, 16384), 16384)
+        if n == 0 || n == -1 || n == -5:
+            return total
+        if n < 0:
+            return -1
+        total += n
+    return -1
+
+func response(listener: borrow net.TcpListener, phase: Int) -> Bool
+uses io, link:
+    var peer = accept(listener)
+    defer:
+        close(peer)
+    if head(peer, "GET /probe", false, false) != 0:
+        return false
+    if phase == 0:
+        return send(peer, "HTTP/1.1 200 OK") && drained(peer) == 0
+    if phase == 1:
+        return send(peer, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\no") && drained(peer) == 0
+    return send(peer, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+
+func fingerprint(path: Int) -> Int
+uses io:
+    return stream.write(1, str.text(str.join(content.file(path).hash, "\n", 0)))
+
+func cancellation() -> Int
+uses io, link:
+    var dns = net.udp_bind(net.loopback4(0), 3000)
+    var full = net.tcp_listen(net.loopback4(0), 1, 3000)
+    var listener = net.tcp_listen(net.loopback4(0), 2, 3000)
+    let port = net.loopback4(net.local_port(full))
+    var one = net.tcp_connect(port, 1000)
+    var two = net.tcp_connect(port, 1000)
+    defer:
+        net.close(one)
+        net.close(two)
+        net.close_listener(full)
+        net.close_listener(listener)
+        net.udp_close(dns)
+    t.require(one.status == 0 && two.status == 0 && dns.status == 0 &&
+        option(net.listener_descriptor(listener), 8, 8192), "connect backlog fixture")
+    let template = t.fixture("backend_cases/cancel.t4")
+    let addr = net.udp_local_address(dns)
+    var src = configure(paths.read(template), "DNS_PORT: Int = 0", net.port(addr.address))
+    src = configure(src, "FULL_PORT: Int = 0", net.local_port(full))
+    src = configure(src, "TLS_PORT: Int = 0", net.local_port(listener))
+    compile(src, false, true)
+    print("cancellation SHA-256: compiler, template, fixture and client\n")
+    fingerprint(t.cc())
+    fingerprint(template)
+    fingerprint(t.path_in("main.t4"))
+    fingerprint(t.path_in("child"))
+    var child = t.launch("child")
+    let started = held(dns) && abandoned(listener)
+    var upload = accept(listener)
+    defer:
+        close(upload)
+    // The upload stays unread through two canceled responses and a fresh request.
+    let ok = started && head(upload, "POST /probe", false, false) == 8388608 &&
+        response(listener, 0) && response(listener, 1) && response(listener, 2)
+    t.require(t.stopped(child, 0, 3000) && ok, "cancellation or descriptor reuse")
+    let count = drained(upload)
+    t.require(count > 0 && count < 8388608, "upload was not interrupted")
+    t.log("PASS cancel DNS/connect/handshake/upload/head/body; fresh 200; bytes sent", count)
+    return 0

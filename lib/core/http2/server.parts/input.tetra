@@ -1,0 +1,235 @@
+module lib.core.http2.server
+
+func apply_window(p: inout Peer, value: i64) -> Int:
+    if value > 2147483647i64:
+        return f.FLOW
+    let delta = value - p.initial as i64
+    for i in 0..<p.limits.streams:
+        var s = stream(p, i)
+        if s.phase != FREE:
+            let available = s.credit as i64 + delta
+            if available > 2147483647i64:
+                return f.FLOW
+            // A SETTINGS decrease can leave existing streams below zero.
+            s.credit = available as Int
+            store(p, i, s)
+    p.initial = value as Int
+    return 0
+
+func settings(p: inout Peer, h: f.Header) -> Int:
+    if (h.flags & 1) != 0:
+        if p.ack || !hp.restrict(p.decoder, 0):
+            return f.PROTOCOL
+        p.ack = true
+        return 0
+    var pos = 9
+    while pos < 9 + h.size:
+        let key = w.u16be_at(p.input, pos)
+        let value = w.u32be_at(p.input, pos + 2)
+        if key == 1 && value < 4096i64:
+            p.update = true
+        if key == 2 && value > 1i64:
+            return f.PROTOCOL
+        if key == 4 && apply_window(p, value) != 0:
+            return f.FLOW
+        if key == 5 && (value < 16384i64 || value > 16777215i64):
+            return f.PROTOCOL
+        pos += 6
+    f.put(p.output, 0, 0, f.SETTINGS, 1, 0)
+    p.queued = 9
+    p.phase = OPEN
+    return 0
+
+func window(p: inout Peer, id: Int) -> Int
+uses io:
+    let n = w.u32be_at(p.input, 9) & 2147483647i64
+    if id == 0:
+        if n == 0i64:
+            return f.PROTOCOL
+        if p.credit as i64 + n > 2147483647i64:
+            return f.FLOW
+        p.credit += n as Int
+        return 0
+    if id > p.last || (id & 1) == 0:
+        return f.PROTOCOL
+    let at = lookup(p, id)
+    if at < 0:
+        return 0
+    var s = stream(p, at)
+    if n == 0i64:
+        reset(p, id, f.PROTOCOL)
+    else if s.credit as i64 + n > 2147483647i64:
+        reset(p, id, f.FLOW)
+    else:
+        s.credit += n as Int
+        store(p, at, s)
+    return 0
+
+func complete(p: inout Peer, index: Int, s: inout Stream) -> void
+uses io:
+    if s.head.length >= 0 && s.head.length != s.length:
+        control(p, f.RESET, s.id, f.PROTOCOL)
+        dispose(s)
+    else if s.length > 0 && msg.equals(s.meta, s.head.method, "GET"):
+        refuse(s, 400)
+    else:
+        s.head.length = s.length
+        s.phase = SUBMIT
+    store(p, index, s)
+
+func finish_block(p: inout Peer, id: Int, now: i64) -> Int
+uses io:
+    p.continuation = 0
+    let block = w.view(p.block, 0, p.block_size)
+    let length = hp.decode(p.decoder, block, p.decoded)
+    if length == hp.INVALID:
+        return f.COMPRESSION
+    if id <= p.last:
+        let slot = lookup(p, id)
+        if slot < 0 || stream(p, slot).phase != RECEIVING:
+            reset(p, id, f.CLOSED)
+        else if !p.end_stream || length == hp.LIMIT || !fields.trailers(p.decoded, length):
+            reset(p, id, f.PROTOCOL)
+        else:
+            var request = stream(p, slot)
+            complete(p, slot, request)
+        return 0
+    p.last = id
+    let index = lookup(p, 0)
+    if p.draining || index < 0:
+        p.refused += 1
+        if p.refused > 8:
+            return f.CALM
+        control(p, f.RESET, id, f.REFUSED)
+        return 0
+    p.accepted = id
+    var s = begin(p, id, now)
+    s.until = p.block_due
+    if s.meta.status != 0 || s.body.status != 0:
+        dispose(s)
+        return f.INTERNAL
+    if length == hp.LIMIT:
+        refuse(s, 431)
+    else:
+        s.head = fields.request(p.decoded, length, s.meta, "localhost", p.limits.body)
+        if s.head.status < 0:
+            control(p, f.RESET, id, f.PROTOCOL)
+            dispose(s)
+            return 0
+        if s.head.status > 0:
+            refuse(s, s.head.status)
+        else if p.end_stream:
+            complete(p, index, s)
+            return 0
+    store(p, index, s)
+    return 0
+
+func headers(p: inout Peer, h: f.Header, now: i64) -> Int
+uses io:
+    if (h.stream & 1) == 0:
+        return f.PROTOCOL
+    var pos = 9
+    var end = 9 + h.size
+    if h.kind == f.HEADERS:
+        if h.stream <= p.last && lookup(p, h.stream) < 0:
+            return f.PROTOCOL
+        p.block_size = 0
+        p.fragments = 0
+        p.block_due = now + p.limits.deadline_ms as i64
+        p.end_stream = (h.flags & 1) != 0
+        if (h.flags & 8) != 0:
+            end -= w.byte_at(p.input, pos)
+            pos += 1
+        if (h.flags & 32) != 0:
+            pos += 5
+    if pos > end:
+        return f.PROTOCOL
+    p.fragments += 1
+    if p.fragments > 32 || !w.copy(p.block, p.block_size, p.input, pos, end - pos):
+        return f.CALM
+    p.block_size += end - pos
+    if (h.flags & 4) == 0:
+        p.continuation = h.stream
+        return 0
+    return finish_block(p, h.stream, now)
+
+func data(p: inout Peer, h: f.Header) -> Int
+uses io:
+    if h.stream > p.last || (h.stream & 1) == 0:
+        return f.PROTOCOL
+    var pos = 9
+    var n = h.size
+    if (h.flags & 8) != 0:
+        n -= w.byte_at(p.input, 9) + 1
+        pos += 1
+        if n < 0:
+            return f.PROTOCOL
+    p.receive -= h.size
+    if p.receive < 0:
+        return f.FLOW
+    // All admitted bytes are copied into reserved stream storage or
+    // discarded. Closing a stream must not consume connection credit.
+    if p.receive <= 32767:
+        control(p, f.WINDOW, 0, 65535 - p.receive)
+        p.receive = 65535
+    let slot = lookup(p, h.stream)
+    if slot < 0:
+        control(p, f.RESET, h.stream, f.CLOSED)
+        return 0
+    var s = stream(p, slot)
+    if s.phase != RECEIVING:
+        if s.phase == SEND_HEAD && s.reply.code >= 400:
+            return 0
+        reset(p, h.stream, f.CLOSED)
+        return 0
+    if h.size > s.receive && p.ack:
+        reset(p, h.stream, f.FLOW)
+        return 0
+    if !w.copy(s.body, s.length, p.input, pos, n):
+        reset(p, h.stream, f.CANCEL)
+        return 0
+    s.length += n
+    s.receive -= n
+    if (h.flags & 1) != 0:
+        complete(p, slot, s)
+    else:
+        // Reimburse padding immediately; only application bytes occupy
+        // the bounded body. No window increase can expand its allocation.
+        if h.size > n:
+            control(p, f.WINDOW, s.id, h.size - n)
+        store(p, slot, s)
+    return 0
+
+func input(p: inout Peer, now: i64) -> Int
+uses io:
+    if p.phase == PREFACE:
+        if !w.equals_text(p.input, 0, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"):
+            p.phase = DEAD
+            return 0
+        p.phase = FIRST
+        advertise(p)
+        return 0
+    let h = f.read(p.input)
+    if p.phase == FIRST && (h.kind != f.SETTINGS || (h.flags & 1) != 0):
+        return f.PROTOCOL
+    if h.kind == f.SETTINGS:
+        return settings(p, h)
+    if h.kind == f.HEADERS || h.kind == f.CONTINUATION:
+        return headers(p, h, now)
+    if h.kind == f.DATA:
+        return data(p, h)
+    if h.kind == f.WINDOW:
+        return window(p, h.stream)
+    if h.kind == f.RESET:
+        if h.stream > p.last || (h.stream & 1) == 0:
+            return f.PROTOCOL
+        discard(p, lookup(p, h.stream))
+    if h.kind == f.PRIORITY && h.size != 5:
+        reset(p, h.stream, f.SIZE)
+    if h.kind == f.GOAWAY:
+        p.draining = true
+    if h.kind == f.PING && (h.flags & 1) == 0:
+        f.put(p.output, 0, 8, f.PING, 1, 0)
+        w.copy(p.output, 9, p.input, 9, 8)
+        p.queued = 17
+    return 0

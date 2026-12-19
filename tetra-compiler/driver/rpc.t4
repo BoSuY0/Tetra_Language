@@ -6,10 +6,23 @@ import lib.core.wire as wire
 import lib.sys.linux as linux
 import link.image as bin
 
+var queued: [2097152]u8
+var readable: [1]Int
+var first: Int
+var end0: Int
 pub const MAX_BODY: Int = 1048576
 
 func receive(input: inout wire.Buffer, at: Int, bytes: Int) -> Int
 uses io:
+    if first < end0:
+        var take = end0 - first
+        if take > bytes:
+            take = bytes
+        unsafe:
+            let p = __method.offset(queued.ptr as *const u8, first as isize)
+            wire.put_view(input, at, wire.View(data: p, len: take))
+        first += take
+        return take
     let dest = wire.write_ptr(input, at, bytes)
     var n = linux.read(0i64, dest, bytes as usize)
     while n == -4i64:
@@ -76,6 +89,84 @@ uses io:
             return -1
         offset += n
     return length
+
+// Preserve lookahead byte for byte. Do not wait for a partial stdin frame to finish.
+func collect() -> Bool
+uses io:
+    if first != 0:
+        for i in 0..<(end0 - first):
+            queued[i] = queued[first + i]
+        end0 -= first
+        first = 0
+    unsafe:
+        if linux.syscall3(16u64, 0u64, 21531u64, readable.ptr as u64) != 0i64:
+            return true
+        let n = readable[0]
+        if n <= 0:
+            return true
+        if n > 2097152 - end0:
+            return false
+        let p = __method.offset(queued.ptr as *mut u8, end0 as isize)
+        let got = linux.read(0i64, p, n as usize) as Int
+        if got > 0:
+            end0 += got
+        return got == n
+
+func ahead(doc: inout data.Document, offset: Int) -> Int:
+    var at = offset
+    var line = offset
+    var length = 0
+    while at < end0 && at - offset < 4096:
+        wire.put_byte(doc.body, at - offset, queued[at])
+        at += 1
+        if queued[at - 1] != 10:
+            continue
+        if at - line == 2:
+            if length <= 0 || length > end0 - at:
+                return -1
+            unsafe:
+                let p = __method.offset(queued.ptr as *const u8, at as isize)
+                wire.put_view(doc.body, 0, wire.View(data: p, len: length))
+            if data.parse(doc, length) != 0:
+                return -1
+            return at + length
+        let n = header(doc.body, line - offset, at - offset - 2)
+        if n > 0:
+            length = n
+        line = at
+    return -1
+
+// The worker never publishes directly. Check again after validating a rename.
+pub func canceled(req: borrow data.Document, id: Int, edit: Bool) -> Bool
+uses io:
+    if !collect():
+        return true
+    if end0 == 0:
+        return false
+    var doc = data.allocate(MAX_BODY)
+    defer:
+        data.close(doc)
+    if doc.body.status != 0 || doc.tokens.status != 0:
+        return true
+    var edits = edit
+    var offset = 0
+    while offset < end0:
+        let next = ahead(doc, offset)
+        if next < 0:
+            break
+        let method = data.field(doc, 0, "method")
+        if data.matches(doc, method, "$/cancelRequest"):
+            let key = data.field(doc, data.field(doc, 0, "params"), "id")
+            if key >= 0 && data.compare(data.bytes(req, id), data.bytes(doc, key)) == 0:
+                return true
+        if edits && (data.matches(doc, method, "textDocument/didChange") ||
+           data.matches(doc, method, "textDocument/didClose") ||
+           data.matches(doc, method, "textDocument/didOpen")):
+            return true
+        if data.field(doc, 0, "id") >= 0:
+            edits = false
+        offset = next
+    return false
 
 pub func begin() -> Int:
     bin.rewind(32)

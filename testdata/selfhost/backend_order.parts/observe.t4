@@ -1,0 +1,210 @@
+module backend_order
+
+const MARK: String = "marker-NEVER-EXPORT"
+const TRACE: String = "bc226584864234284049627656972319"
+const PARENT: String = "1234567890abcdef"
+var sink: net.UdpSocket
+var traces: [64]Int
+
+func begin(path: borrow String, name: borrow String, invalid: Bool) -> net.TcpStream
+uses io:
+    var conn = net.tcp_connect(net.loopback4(port), 3000)
+    let at = bin.pos()
+    defer:
+        bin.rewind(at)
+    if name.len == 0 && !invalid:
+        bin.raw("GET ")
+        bin.raw(path)
+    else:
+        bin.raw("POST /names")
+    bin.raw(" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\ntraceparent: ")
+    if invalid:
+        bin.raw("malformed")
+    else:
+        bin.raw("00-")
+        bin.raw(TRACE)
+        bin.raw("-")
+        bin.raw(PARENT)
+        bin.raw("-01")
+    bin.raw("\r\nAuthorization: Bearer ")
+    bin.raw(MARK)
+    if name.len > 0 || invalid:
+        bin.raw("\r\nContent-Type: application/json\r\nContent-Length: ")
+        bin.number(11 + name.len)
+        bin.raw("\r\n\r\n{\"name\":\"")
+        bin.raw(name)
+        bin.raw("\"}")
+    else:
+        bin.raw("\r\n\r\n")
+    if !api.send(conn, bin.tail(at)):
+        net.close(conn)
+    return conn
+
+func probe(path: borrow String, name: borrow String, status: Int) -> Int
+uses io:
+    var conn = begin(path, name, status == 400)
+    return api.finish(conn, status)
+
+func metrics() -> Int
+uses io:
+    let page = probe("/metrics", "", 200)
+    if page < 1 || t.occurrences(page, MARK) != 0 || t.occurrences(page, TRACE) != 0:
+        return -1
+    return page
+
+func barrier_start(f: inout fx.Fixture) -> net.TcpStream
+uses io, link:
+    if !lock(f):
+        return net.closed_stream()
+    var held = begin("", "held", false)
+    let pending_sql = "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'"
+    if !fx.until(f, pending_sql, "1", 600):
+        net.close(held)
+    return held
+
+func accounted(d: borrow data.Document, expired: Bool) -> Bool
+uses io:
+    let loans = data.integer(d, 0, "grants")
+    let canceled = data.integer(d, 0, "canceled")
+    let completed = data.integer(d, 0, "finished")
+    return data.integer(d, 0, "active") == 0 && data.integer(d, 0, "watches") == 0 &&
+        loans > 0 && loans == data.integer(d, 0, "returned") &&
+        data.integer(d, 0, "admitted") == completed + canceled &&
+        doc.boolean(d, 0, "deadline") == expired &&
+        (expired && canceled == 1 || !expired && canceled == 0)
+
+func matching(total: Int, expired: Bool) -> Bool
+uses io:
+    var status = 200
+    if expired:
+        status = 503
+    var bad = false
+    var pair = false
+    for i in 0..<total:
+        var req = doc.parse(traces[i])
+        let code = data.integer(req, 0, "status")
+        let parent = doc.field(req, 0, "parent")
+        if code == 400 && str.is(parent, "0000000000000000"):
+            bad = true
+        if code == status && str.is(parent, PARENT) && data.integer(req, 0, "kind") == 1 &&
+           str.is(doc.field(req, 0, "trace"), TRACE):
+            for j in 0..<total:
+                var sql = doc.parse(traces[j])
+                if data.integer(sql, 0, "kind") == 2 && data.integer(sql, 0, "status") == code &&
+                   doc.field(req, 0, "span") == doc.field(sql, 0, "parent") &&
+                   str.is(doc.field(sql, 0, "trace"), TRACE):
+                    pair = true
+                data.close(sql)
+        data.close(req)
+    return bad && pair
+
+func report(expired: Bool) -> Bool
+uses io:
+    var d = data.allocate(512)
+    defer:
+        data.close(d)
+    for i in 0..<64:
+        let p = net.udp_recv_from(sink, d.body, 0, 512)
+        if p.status != 0 || p.length > 512 || data.parse(d, p.length) != 0 || !row.valid(d):
+            return false
+        let text = str.intern(w.view(d.body, 0, p.length))
+        if t.occurrences(text, MARK) != 0:
+            return false
+        if data.field(d, 0, "event") >= 0:
+            t.log("spans", i)
+            return accounted(d, expired) && matching(i, expired)
+        traces[i] = text
+    return false
+
+func stop(f: inout fx.Fixture, expired: Bool) -> Int
+uses io, link:
+    if probe("/ready", "", 200) < 0 || probe("", MARK, 200) < 0 || probe("", "", 400) != 0:
+        return 41
+    var held = barrier_start(f)
+    defer:
+        net.close(held)
+    let page = metrics()
+    if api.gauge(page, "tetra_active") != 1 || api.gauge(page, "tetra_pool_held") != 1 ||
+       api.gauge(page, "tetra_live_tasks") != 1 || api.gauge(page, "tetra_rss_kib") < 1 ||
+       api.gauge(page, "tetra_descriptors") < 1 || probe("", MARK, 200) < 0:
+        return 42
+    t.log("fds", api.gauge(page, "tetra_descriptors"))
+    t.log("rss KiB", api.gauge(page, "tetra_rss_kib"))
+    if expired:
+        if api.finish(held, 503) != 0 || !fx.statement(f.lock, "COMMIT"):
+            return 43
+        held = barrier_start(f)
+    let inode = listener()
+    if inode <= 0 || net.descriptor(held) < 0:
+        return 44
+    let start = clock.now()
+    if proc.kill(front, 15) != 0 || proc.kill(backend, 2) != 0:
+        return 45
+    if expired:
+        let got = net.read(held, body, 0, 1)
+        if (got != 0 && got != -104) || !fx.statement(f.lock, "COMMIT"):
+            return 46
+    else:
+        while listener() == inode:
+            if t.since(start) >= 400000:
+                return 47
+        if listener() != 0 || !fx.statement(f.lock, "COMMIT") ||
+           !str.is(api.finish(held, 200), HELD):
+            return 48
+    if !fx.quiet(backend, 0, 0, 2000) || !fx.quiet(front, 0, 0, 2000):
+        return 49
+    let took = t.since(start)
+    t.log("signal to shutdown us", took)
+    if took >= 1400000 || (expired && took < 550000) || !report(expired):
+        return 50
+    return 0
+
+func signals(f: inout fx.Fixture, expired: Bool) -> Int
+uses io, link:
+    backend = fx.configured(f, "../backend", 0, 2, true)
+    defer:
+        if proc.identity_descriptor(backend) >= 0:
+            fx.stopped(backend, 15, 2000)
+        if proc.identity_descriptor(front) >= 0:
+            fx.stopped(front, 15, 2000)
+    if !t.expects(backend, "ready\n", 8000) || !open_front():
+        return 40
+    let result = stop(f, expired)
+    if result == 0:
+        let name = "backend.sock\x00"
+        unsafe:
+            if linux.syscall1(87u64, name.ptr as u64) != 0i64:
+                return 51
+    return result
+
+func pressure(f: inout fx.Fixture) -> Bool
+uses io, link:
+    backend = fx.monitored(f, "../backend", 0, 2, false, false, true)
+    port = service.announcement(backend)
+    let check = port > 0 && probe("/health", "", 200) >= 0 && probe("/ready", "", 503) == 0 &&
+        probe("", MARK, 503) == 0
+    let page = metrics()
+    return fx.quiet(backend, 15, 0, 2000) && check &&
+        api.gauge(page, "tetra_rejected_total") == 1 &&
+        api.gauge(page, "tetra_pool_queued_total") == 0
+
+func telemetry(f: inout fx.Fixture) -> Int
+uses io, link:
+    sink = net.udp_bind(net.loopback4(0), 2000)
+    defer:
+        net.udp_close(sink)
+    f.trace_port = net.port(net.udp_local_address(sink).address)
+    if f.trace_port < 1 || !fx.statement(f.lock, "CREATE TABLE fixture(id int PRIMARY KEY)") ||
+       !fx.statement(f.lock, "INSERT INTO fixture VALUES(1)"):
+        return 39
+    let normal = signals(f, false)
+    if normal != 0:
+        return normal
+    let expired = signals(f, true)
+    if expired != 0:
+        return expired
+    f.trace_port = 0
+    if !pressure(f):
+        return 52
+    print("PASS traces, signal drains, lease accounting, pressure refusal and redaction\n")
+    return export_spans(f)

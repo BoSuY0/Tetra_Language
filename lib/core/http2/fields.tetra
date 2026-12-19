@@ -1,0 +1,228 @@
+// HTTP/2 field validation and dispatch metadata. No request line or HTTP/1
+// parser: method, target and query are independent spans. Regular fields
+// share the bounded header iterator used by the service's typed extractors.
+module lib.core.http2.fields
+
+import lib.core.http.message as msg
+import lib.core.http2.hpack as hp
+import lib.core.wire as w
+
+func equal(x: w.View, y: w.View) -> Bool:
+    if x.len != y.len:
+        return false
+    var pos = 0
+    while pos < x.len:
+        if w.view_byte(x, pos) != w.view_byte(y, pos):
+            return false
+        pos += 1
+    return true
+
+func matches(x: w.View, text: borrow String) -> Bool:
+    return equal(x, w.text_view(text))
+
+func valid(field: hp.Field) -> Bool:
+    if field.name.len < 1:
+        return false
+    var pos = 0
+    if w.view_byte(field.name, 0) == 58:
+        pos = 1
+    while pos < field.name.len:
+        let b = w.view_byte(field.name, pos)
+        if !msg.is_token(b) || b >= 65 && b <= 90:
+            return false
+        pos += 1
+    pos = 0
+    while pos < field.value.len:
+        let b = w.view_byte(field.value, pos)
+        if !msg.is_field_byte(b):
+            return false
+        if (pos == 0 || pos == field.value.len - 1) && (b == 9 || b == 32):
+            return false
+        pos += 1
+    return true
+
+func singleton(name: w.View) -> Int:
+    if matches(name, "authorization"):
+        return 1
+    if matches(name, "content-type"):
+        return 2
+    if matches(name, "traceparent"):
+        return 4
+    if matches(name, "idempotency-key"):
+        return 8
+    if matches(name, "last-event-id"):
+        return 16
+    if matches(name, "content-length"):
+        return 32
+    if matches(name, "host"):
+        return 64
+    return 0
+
+func connection_field(f: hp.Field) -> Bool:
+    return matches(f.name, "connection") || matches(f.name, "transfer-encoding") ||
+        matches(f.name, "keep-alive") || matches(f.name, "proxy-connection") ||
+        matches(f.name, "upgrade") || matches(f.name, "te") && !matches(f.value, "trailers")
+
+func decimal(v: w.View) -> Int:
+    if v.len == 0:
+        return -1
+    var n = 0
+    for i in 0..<v.len:
+        let digit = w.view_byte(v, i) - 48
+        if digit < 0 || digit > 9:
+            return -1
+        if n < 1048576:
+            n = n * 10 + digit
+    return n
+
+// Normalize the configured HTTPS host and default port for Host comparison.
+func authority_port(v: w.View, host: borrow String) -> Int:
+    if v.len < host.len || v.len > host.len + 6:
+        return -1
+    for i in 0..<host.len:
+        var c = w.view_byte(v, i)
+        if c >= 65 && c <= 90:
+            c += 32
+        if c != host[i] as Int:
+            return -1
+    if v.len == host.len:
+        return 443
+    if w.view_byte(v, host.len) != 58:
+        return -1
+    unsafe:
+        let port = w.View(data: v.data.offset((host.len + 1) as isize), len: v.len - host.len - 1)
+        let n = decimal(port)
+        if n > 0 && n <= 65535:
+            return n
+    return -1
+
+// Decode the entire field block before calling this function. Trailers may
+// never change routing, credentials, content framing or the initial fields.
+pub func trailers(data: borrow w.Buffer, end: Int) -> Bool:
+    var at = 0
+    var count = 0
+    while at < end:
+        let f = hp.field(data, at)
+        count += 1
+        if !valid(f) || f.next > end || f.next <= at || count > 32 ||
+           w.view_byte(f.name, 0) == 58 || connection_field(f) || singleton(f.name) != 0 ||
+           matches(f.name, "te") || matches(f.name, "trailer"):
+            return false
+        at = f.next
+    return at == end
+
+func target(out: inout w.Buffer, at: Int, path: w.View, head: inout msg.Head) -> Bool:
+    let span = msg.Span(start: at, size: path.len)
+    if path.len > 1024 || w.view_byte(path, 1) == 47 || !w.put_view(out, at, path) ||
+       !msg.valid_target(out, span, false):
+        return false
+    head.path = span
+    for i in 0..<path.len:
+        if w.view_byte(path, i) == 63:
+            head.path.size = i
+            head.query = msg.Span(start: at + i + 1, size: path.len - i - 1)
+            break
+    return true
+
+// Return a protocol error (-1), an application refusal, or a complete head.
+// No rejected metadata reaches authorization or handler code.
+pub func request(
+    data: borrow w.Buffer,
+    end: Int,
+    out: inout w.Buffer,
+    host: borrow String,
+    limit: Int
+) -> msg.Head:
+    var h = msg.failed(0)
+    h.length = -1
+    var at = 0
+    var pos = 0
+    var count = 0
+    var mask = 0
+    var seen = 0
+    var regular = false
+    var authority = 0
+    var status = 0
+    while at < end:
+        let f = hp.field(data, at)
+        if !valid(f) || f.next > end:
+            return msg.failed(-1)
+        at = f.next
+        count += 1
+        if count > 32:
+            return msg.failed(431)
+        if w.view_byte(f.name, 0) == 58:
+            if regular:
+                return msg.failed(-1)
+            var key = 0
+            if matches(f.name, ":method"):
+                key = 1
+                if f.value.len == 0:
+                    return msg.failed(-1)
+                for j in 0..<f.value.len:
+                    if !msg.is_token(w.view_byte(f.value, j)):
+                        return msg.failed(-1)
+                if !matches(f.value, "GET") && !matches(f.value, "POST"):
+                    status = 405
+                if !w.put_view(out, pos, f.value):
+                    return msg.failed(431)
+                h.method = msg.Span(start: pos, size: f.value.len)
+                pos += f.value.len
+            else if matches(f.name, ":path"):
+                key = 2
+                if f.value.len == 0:
+                    return msg.failed(-1)
+                if !target(out, pos, f.value, h):
+                    status = 400
+                pos += f.value.len
+            else if matches(f.name, ":authority"):
+                key = 4
+                authority = authority_port(f.value, host)
+                if authority < 0:
+                    status = 400
+            else if matches(f.name, ":scheme"):
+                key = 8
+                if !matches(f.value, "https"):
+                    status = 400
+            if key == 0 || (mask & key) != 0:
+                return msg.failed(-1)
+            mask = mask | key
+            h.first_header = pos
+            continue
+        regular = true
+        if connection_field(f):
+            return msg.failed(-1)
+        let flag = singleton(f.name)
+        if (seen & flag) != 0:
+            status = 400
+        seen = seen | flag
+        if flag == 64:
+            let port = authority_port(f.value, host)
+            if port < 0 || authority != 0 && port != authority:
+                status = 400
+            if authority == 0:
+                authority = port
+        if flag == 32:
+            h.length = decimal(f.value)
+            if h.length < 0:
+                return msg.failed(-1)
+            if h.length > limit:
+                status = 413
+        if flag > 0 && flag < 32:
+            for i in 0..<f.value.len:
+                let b = w.view_byte(f.value, i)
+                if b < 32 || b > 126:
+                    status = 400
+        let sep = pos + f.name.len
+        let stop = sep + 1 + f.value.len
+        if !w.put_view(out, pos, f.name) || !w.put_byte(out, sep, 58u8) ||
+           !w.put_view(out, sep + 1, f.value) || !w.put_text(out, stop, "\r\n"):
+            return msg.failed(431)
+        pos = stop + 2
+    if (mask & 11) != 11 || authority == 0:
+        return msg.failed(-1)
+    h.end = pos
+    h.last_header = pos
+    h.status = status
+    h.framing = msg.FIXED
+    return h

@@ -1,0 +1,168 @@
+module lib.core.http2.server
+
+func setting(out: inout w.Buffer, pos: Int, key: Int, value: Int) -> void:
+    w.put_u16be(out, pos, key as u16)
+    w.put_u32be(out, pos + 2, value as u32)
+
+func advertise(p: inout Peer) -> void:
+    f.put(p.output, 0, 24, f.SETTINGS, 0, 0)
+    // Disable cross-request indexing on the tenant endpoint. Until the
+    // settings ACK, peers are entitled to use the initial 4096-byte table.
+    setting(p.output, 9, 1, 0)
+    setting(p.output, 15, 3, p.limits.streams)
+    setting(p.output, 21, 4, p.limits.body)
+    setting(p.output, 27, 6, 4096)
+    p.queued = 33
+
+func goaway(p: inout Peer, code: Int) -> void:
+    if f.put(p.output, p.queued, 8, f.GOAWAY, 0, 0):
+        w.put_u32be(p.output, p.queued + 9, p.accepted as u32)
+        w.put_u32be(p.output, p.queued + 13, code as u32)
+        p.queued += 17
+        p.goaway = true
+        if code != 0:
+            p.phase = SHUTTING
+    else:
+        p.phase = DEAD
+
+func control(p: inout Peer, kind: Int, stream_id: Int, value: Int) -> void:
+    if f.put(p.output, p.queued, 4, kind, 0, stream_id):
+        w.put_u32be(p.output, p.queued + 9, value as u32)
+        p.queued += 13
+    else:
+        p.phase = DEAD
+
+func reset(p: inout Peer, id: Int, code: Int) -> void
+uses io:
+    discard(p, lookup(p, id))
+    control(p, f.RESET, id, code)
+
+func refuse(s: inout Stream, code: Int) -> void:
+    s.reply.code = code
+    s.phase = SEND_HEAD
+
+func status_index(code: Int) -> Int:
+    if code == 200:
+        return 8
+    if code == 204:
+        return 9
+    if code == 206:
+        return 10
+    if code == 304:
+        return 11
+    if code == 400:
+        return 12
+    if code == 404:
+        return 13
+    if code == 500:
+        return 14
+    return 0
+
+func digits(out: inout w.Buffer, pos: Int, index: Int, value: Int) -> Int:
+    let end = enc.unsigned(out, 512, value, 10)
+    if end <= 512:
+        return -1
+    let bytes = w.view(out, 512, end - 512)
+    return hp.append(out, pos, index, bytes)
+
+func remaining(s: borrow Stream) -> Int:
+    if s.reply.data.status != 0:
+        return 0
+    return w.capacity(s.reply.data) - s.reply.mime - 2 - s.offset
+
+func response_head(p: inout Peer, s: inout Stream, index: Int) -> Bool:
+    var pos = 9
+    if p.update:
+        w.put_byte(p.output, pos, 32u8)
+        pos += 1
+        p.update = false
+    let code = s.reply.code
+    let known = status_index(code)
+    if known != 0:
+        w.put_byte(p.output, pos, (128 + known) as u8)
+        pos += 1
+    else:
+        pos = digits(p.output, pos, 8, code)
+    if s.reply.mime > 0:
+        let mime = w.view(s.reply.data, 2, s.reply.mime)
+        pos = hp.append(p.output, pos, 31, mime)
+    let n = remaining(s)
+    if s.reply.more:
+        pos = hp.append(p.output, pos, 24, w.text_view("no-store"))
+    else if code != 204 && code != 304:
+        pos = digits(p.output, pos, 28, n)
+    var flags = 4
+    if n == 0 && !s.reply.more:
+        flags = 5
+        p.completing = index
+    if pos <= 9 || !f.put(p.output, 0, pos - 9, f.HEADERS, flags, s.id):
+        p.phase = DEAD
+        return false
+    s.started = true
+    s.phase = SEND_BODY
+    p.queued = pos
+    return true
+
+// Debit both windows before exposing a frame. Keep the exact output
+// immutable until the TLS write succeeds, including after WANT_READ.
+func response_data(p: inout Peer, s: inout Stream, index: Int) -> Bool:
+    let left = remaining(s)
+    var take = left
+    if take > 4096:
+        take = 4096
+    if take > s.credit:
+        take = s.credit
+    if take > p.credit:
+        take = p.credit
+    if left > 0 && take <= 0:
+        return false
+    var flags = 0
+    if left == 0:
+        take = 0
+    if take == left:
+        if !s.reply.more:
+            flags = 1
+        p.completing = index
+    let at = 2 + s.reply.mime + s.offset
+    if !f.put(p.output, 0, take, f.DATA, flags, s.id) ||
+       take > 0 && !w.copy(p.output, 9, s.reply.data, at, take):
+        p.phase = DEAD
+        return false
+    s.offset += take
+    s.credit -= take
+    p.credit -= take
+    p.queued = 9 + take
+    return true
+
+func schedule(p: inout Peer) -> Bool:
+    var i = 0
+    while i < p.limits.streams:
+        let slot = p.cursor
+        p.cursor = (slot + 1) % p.limits.streams
+        var s = stream(p, slot)
+        var ready = false
+        if s.phase == SEND_HEAD:
+            ready = response_head(p, s, slot)
+        else if s.phase == SEND_BODY:
+            ready = response_data(p, s, slot)
+        if ready || p.phase == DEAD:
+            store(p, slot, s)
+            return ready
+        i += 1
+    return false
+
+func flushed(p: inout Peer) -> void
+uses io:
+    p.queued = 0
+    p.sent = 0
+    let index = p.completing
+    if index >= 0:
+        p.completing = -1
+        var s = stream(p, index)
+        if s.reply.more:
+            w.close(s.reply.data)
+            s.reply = srv.no_response()
+            s.phase = NOTIFY
+        else:
+            dispose(s)
+        store(p, index, s)

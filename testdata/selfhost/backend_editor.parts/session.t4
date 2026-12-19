@@ -1,0 +1,163 @@
+module backend_editor
+
+func frame(name: borrow String, args: Int, ask: Bool) -> Int
+uses io:
+    let start = bin.pos()
+    bin.raw("{\"jsonrpc\":\"2.0\",\"method\":\"")
+    bin.raw(name)
+    bin.byte0(34)
+    if ask:
+        request += 1
+        bin.raw(",\"id\":")
+        bin.number(request)
+    bin.raw(",\"params\":")
+    str.emit(args)
+    bin.byte0(125)
+    let body = str.capture(start)
+    bin.raw("Content-Length: ")
+    bin.number(str.text(body).len)
+    bin.raw("\r\n\r\n")
+    return str.emit(body)
+
+func flush() -> Int
+uses io:
+    t.require(stream.send(input, bin.view()), "LSP write failed")
+    return bin.rewind(0)
+
+func read(at: Int, n: Int, limit: i64) -> Int
+uses io:
+    var pos = 0
+    while pos < n:
+        t.require(poll.until(scratch, output, poll.READ, limit) == 0, "LSP read timeout")
+        let p = w.write_ptr(reply.body, at + pos, n - pos)
+        let got = linux.read(output as i64, p, (n - pos) as usize) as Int
+        t.require(got > 0, "short LSP frame")
+        pos += got
+    return pos
+
+func receive() -> Int
+uses io:
+    let limit = poll.now_ms(scratch) + 12000i64
+    let prefix = "Content-Length: "
+    read(0, prefix.len, limit)
+    t.require(w.equals_text(reply.body, 0, prefix), "wrong frame header")
+    var n = 0
+    while true:
+        read(0, 1, limit)
+        let c = w.byte_at(reply.body, 0)
+        if c == 13:
+            break
+        t.require(c >= 48 && c <= 57 && n <= 209715, "invalid frame size")
+        n = n * 10 + c - 48
+    read(0, 3, limit)
+    t.require(n > 0 && n <= w.capacity(reply.body) && w.equals_text(reply.body, 0, "\n\r\n"),
+        "invalid frame delimiter")
+    read(0, n, limit)
+    return t.require(data.parse(reply, n) == 0, "invalid response JSON")
+
+func answer(expected: Int) -> Int
+uses io:
+    flush()
+    receive()
+    t.require(data.integer(reply, 0, "id") == request, "response ID mismatch")
+    let error = data.field(reply, 0, "error")
+    let result = data.field(reply, 0, "result")
+    if expected == 0:
+        t.require(error == -1 && result > 0, "missing method result")
+    else:
+        t.require(result == -1 && error > 0 &&
+            str.intern(data.bytes(reply, data.field(reply, error, "code"))) == t.numeric(expected),
+            "wrong error code")
+    return result
+
+func change(index: Int, value: Int) -> Int
+uses io:
+    live[index] = value
+    version[index] += 1
+    let at = bin.pos()
+    bin.raw("{\"textDocument\":{\"uri\":")
+    json.quoted(str.text(uri[index]))
+    bin.raw(",\"version\":")
+    bin.number(version[index])
+    if version[index] == 1:
+        bin.raw(",\"text\":")
+        json.quoted(str.text(value))
+        bin.raw("}}")
+        return frame("textDocument/didOpen", str.capture(at), false)
+    bin.raw("},\"contentChanges\":[{\"text\":")
+    json.quoted(str.text(value))
+    bin.raw("}]}")
+    return frame("textDocument/didChange", str.capture(at), false)
+
+func identify(row: Int) -> Int
+uses io:
+    let name = doc.required(reply, row, "uri")
+    for i in 0..<3:
+        if name == uri[i]:
+            return i
+    return t.require(false, "unknown document URI")
+
+func diagnostics(index: Int, invalid: Bool) -> Int
+uses io:
+    while true:
+        receive()
+        let params = data.field(reply, 0, "params")
+        t.require(str.is(doc.field(reply, 0, "method"), "textDocument/publishDiagnostics"),
+            "expected published diagnostics")
+        let target = identify(params)
+        t.require(version[target] == data.integer(reply, params, "version"), "stale diagnostics")
+        let list = doc.array(reply, params, "diagnostics")
+        t.require(list > 0, "missing diagnostics")
+        let issues = data.token(reply, list).next > list + 1
+        if target == index:
+            t.require(issues == invalid, "wrong diagnostic status")
+            return list
+        t.require(target == 0 && issues && related == 0, "unexpected related diagnostic")
+        let range = data.field(reply, list + 1, "range")
+        t.require(offset(live[0], range, "start") == find(0, "jobs(server"),
+            "wrong caller range")
+        related += 1
+    return -1
+
+func edit(index: Int, text: Int, invalid: Bool) -> Int
+uses io:
+    change(index, text)
+    flush()
+    return diagnostics(index, invalid)
+
+func session(folder: Int, mode: Int) -> Int
+uses io, link:
+    t.enter(folder)
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "lsp")
+    t.arg(cmd, "--stdio")
+    t.arg(cmd, "--incremental")
+    t.path(cmd, t.path_in("units"))
+    var child = proc.spawn_group(cmd, proc.PIPE_STDIN | proc.PIPE_STDOUT)
+    proc.close_command(cmd)
+    t.require(child.status == 0, "cannot launch LSP")
+    input = proc.stdin(child)
+    output = proc.stdout(child)
+    request = 0
+    related = 0
+    bin.rewind(0)
+    bin.raw("{\"capabilities\":{\"workspace\":{\"workspaceEdit\":{\"documentChanges\":true}}},")
+    bin.raw("\"initializationOptions\":{\"entryUri\":")
+    json.quoted(str.text(uri[0]))
+    bin.raw(",\"libraries\":[\"ssl\",\"crypto\"]}}")
+    frame("initialize", str.capture(0), true)
+    answer(0)
+    frame("initialized", str.literal("{}"), false)
+    flush()
+    if mode == 0:
+        graph()
+    if mode == 1:
+        fixes()
+    if mode == 2:
+        routes()
+    frame("shutdown", str.literal("{}"), true)
+    answer(0)
+    frame("exit", str.literal("{}"), false)
+    flush()
+    proc.close_stdin(child)
+    return t.require(fx.stopped(child, 0, 4000), "LSP shutdown")

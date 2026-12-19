@@ -1,0 +1,330 @@
+module lib.core.http2.server
+
+func earlier(x: i64, y: i64) -> i64:
+    if x < y:
+        return x
+    return y
+
+func deadline(p: borrow Peer) -> i64:
+    var due = earlier(p.idle, p.expires)
+    if !p.ack:
+        due = earlier(due, p.settings_due)
+    if p.continuation != 0:
+        due = earlier(due, p.block_due)
+    for i in 0..<p.limits.streams:
+        let s = stream(p, i)
+        if s.phase != FREE:
+            due = earlier(due, s.until)
+    return due
+
+func arm(p: inout Peer, q: inout r.Queue, interest: Int) -> void
+uses io:
+    if p.phase == DEAD:
+        return
+    if p.watch != 0u64:
+        r.cancel(q, p.watch)
+    var event = r.Event(slot: -1, token: 0u64, status: 0, events: 0, delay: 0)
+    if interest == 0:
+        // Rotate buffered work through the reactor's existing due/FD arbitration.
+        let due = r.now(q)
+        event = r.watch(q, p.slot + 1, -1, 0, due)
+    else:
+        event = r.watch(q, p.slot + 1, net.descriptor(p.socket), interest, deadline(p))
+    p.watch = event.token
+    if event.status != 0:
+        p.phase = DEAD
+
+func any_stream(p: borrow Peer) -> Bool:
+    for i in 0..<p.limits.streams:
+        if stream(p, i).phase != FREE:
+            return true
+    return false
+
+func expire(p: inout Peer, now: i64) -> Bool
+uses io:
+    if now >= p.expires || now >= p.idle || p.continuation != 0 && now >= p.block_due:
+        p.phase = DEAD
+        return true
+    if p.phase < OPEN && now >= p.settings_due:
+        p.phase = DEAD
+        return true
+    if p.phase == OPEN && !p.ack && now >= p.settings_due:
+        if p.queued > 0:
+            p.phase = DEAD
+        else:
+            goaway(p, f.SETTINGS_TIMEOUT)
+        return true
+    for i in 0..<p.limits.streams:
+        let s = stream(p, i)
+        if s.phase != FREE && now >= s.until:
+            // Preserve already queued bytes across a TLS retry. RST follows
+            // the record; cancel the handler immediately even on a slow peer.
+            if p.completing == i:
+                p.completing = -1
+            reset(p, s.id, f.CANCEL)
+            return true
+    return false
+
+func receive(p: inout Peer, now: i64) -> Int
+uses io, link:
+    let step = flow.read(p.socket, p.secure, true, p.input, p.used, p.need - p.used)
+    if step.status != 0 || step.interest == 0 && step.bytes <= 0:
+        p.phase = DEAD
+        return 0
+    if step.interest != 0:
+        return step.interest
+    p.used += step.bytes
+    p.idle = now + 5000i64
+    if p.used < p.need:
+        return 0
+    if p.phase != PREFACE && p.need == 9:
+        let h = f.read(p.input)
+        let error = f.validate(h, p.continuation)
+        if error != 0:
+            goaway(p, error)
+            return 0
+        p.need += h.size
+        if h.size > 0:
+            return 0
+    let status = input(p, now)
+    p.need = 9
+    p.used = 0
+    if status != 0:
+        goaway(p, status)
+    return 0
+
+func advance(p: inout Peer, now: i64) -> Int
+uses io, link:
+    if expire(p, now):
+        return 0
+    if p.phase == TLS:
+        let hello = flow.handshake(p.secure)
+        if hello.interest != 0:
+            return hello.interest
+        if hello.status != 0:
+            p.phase = DEAD
+            return 0
+        if !tls.negotiated_h2(p.secure):
+            // With no extension the TLS negotiation can still succeed.
+            // End that session with close_notify, without application data.
+            p.phase = SHUTTING
+            return 0
+        p.phase = PREFACE
+    if p.queued > 0:
+        if p.writing == 0:
+            p.writing = p.queued - p.sent
+        let wr = flow.write(p.socket, p.secure, true, p.output, p.sent, p.writing)
+        if wr.status != 0 || wr.interest == 0 && wr.bytes <= 0:
+            p.phase = DEAD
+            return 0
+        if wr.interest != 0:
+            return wr.interest
+        p.writing = 0
+        p.sent += wr.bytes
+        if p.sent == p.queued:
+            flushed(p)
+        return 0
+    if p.draining && p.phase == OPEN && !p.goaway:
+        goaway(p, 0)
+        return 0
+    if p.phase == SHUTTING || p.goaway && !any_stream(p):
+        let stop = flow.shutdown(p.secure)
+        if stop.interest != 0:
+            return stop.interest
+        p.phase = DEAD
+        return 0
+    let interest = receive(p, now)
+    if p.phase == OPEN && p.queued == 0 && interest != r.WRITE && schedule(p):
+        return 0
+    return interest
+
+func deliver(
+    p: inout Peer,
+    web: inout srv.Server,
+    q: inout r.Queue,
+    i: Int,
+    s: inout Stream
+) -> srv.Turn
+uses io, link:
+    if p.phase == DEAD || s.phase == ABORT:
+        let result = srv.abort_stream(web, q, s.request)
+        dispose(s)
+        return result
+    if s.phase == SUBMIT:
+        let slot = p.slot * p.limits.streams + i
+        let result = srv.deliver(web, slot, s.until, s.head, s.meta, s.body, s.length)
+        if result.kind == srv.REQUEST:
+            s.meta = w.empty()
+            s.body = w.empty()
+            s.request = result.request
+            s.phase = HANDLER
+        return result
+    if s.phase == NOTIFY:
+        s.phase = HANDLER
+        var result = srv.signal(srv.WRITABLE)
+        result.request = s.request
+        return result
+    if s.phase == HANDLER:
+        let reply = srv.collect(web, q, s.request)
+        if reply.code != 0:
+            s.reply = reply
+            s.offset = 0
+            s.phase = SEND_HEAD
+            if s.started:
+                s.phase = SEND_BODY
+            if !reply.more:
+                s.request.id = 0u64
+            if reply.code < 0:
+                p.phase = DEAD
+            else:
+                arm(p, q, 0)
+    return srv.signal(0)
+
+func dispatch(p: inout Peer, web: inout srv.Server, q: inout r.Queue) -> srv.Turn
+uses io, link:
+    if p.streams.status == 0:
+        for i in 0..<p.limits.streams:
+            var s = stream(p, i)
+            if s.phase != FREE:
+                let result = deliver(p, web, q, i, s)
+                store(p, i, s)
+                if result.kind != 0:
+                    return result
+    if p.phase == DEAD:
+        release(p, q)
+    return srv.signal(0)
+
+func accept(
+    hub: inout Hub,
+    state: inout w.Buffer,
+    web: borrow srv.Server,
+    q: inout r.Queue,
+    b: srv.Bounds
+) -> Bool
+uses io, link:
+    var sock = srv.accept_stream(web)
+    if sock.status != 0:
+        return sock.status == -linux.EAGAIN || sock.status == -103
+    for i in 0..<b.connections:
+        if peer(state, i).phase == FREE:
+            var p = attach(hub.ctx, sock, b, i, r.now(q))
+            arm(p, q, 0)
+            save(state, i, p)
+            return true
+    // Refuse excess handshakes before allocating any TLS or HPACK state.
+    net.close(sock)
+    return true
+
+func poll(
+    hub: inout Hub,
+    state: inout w.Buffer,
+    web: inout srv.Server,
+    q: inout r.Queue,
+    b: srv.Bounds
+) -> srv.Turn
+uses io, link:
+    while true:
+        var live = false
+        for n in 0..<b.connections:
+            let slot = (hub.cursor + n) % b.connections
+            var p = peer(state, slot)
+            if p.phase != FREE:
+                let turn = dispatch(p, web, q)
+                save(state, slot, p)
+                if turn.kind != 0:
+                    hub.cursor = (slot + 1) % b.connections
+                    return turn
+                if p.phase != FREE:
+                    live = true
+        if !live && hub.draining:
+            return srv.signal(srv.DRAINED)
+        if !hub.draining && hub.listen == 0u64:
+            let due = r.now(q) + 1000i64
+            hub.listen = r.watch(q, 0, srv.listen_fd(web), r.READ, due).token
+            if hub.listen == 0u64:
+                return srv.signal(srv.ERROR)
+        let event = r.poll_one(q)
+        if event.status == r.IDLE && event.delay > 0:
+            var idle = srv.signal(0)
+            idle.event = event
+            return idle
+        if event.slot < 0:
+            return srv.signal(srv.ERROR)
+        if event.slot > b.connections:
+            var turn = srv.signal(srv.EXTERNAL)
+            turn.event = event
+            return turn
+        if event.slot == 0:
+            hub.listen = 0u64
+            if event.status == 0 && !accept(hub, state, web, q, b):
+                return srv.signal(srv.ERROR)
+        else:
+            let slot = event.slot - 1
+            var p = peer(state, slot)
+            if p.phase == FREE || p.watch != event.token:
+                return srv.signal(srv.ERROR)
+            p.watch = 0u64
+            let interest = advance(p, r.now(q))
+            arm(p, q, interest)
+            save(state, slot, p)
+    return srv.signal(srv.ERROR)
+
+func drive(
+    web: inout srv.Server,
+    q: inout r.Queue,
+    state: inout w.Buffer,
+    b: srv.Bounds,
+    command: Int
+) -> srv.Turn
+uses io, link:
+    let size = sizeof(Hub) as Int
+    if command == srv.START:
+        if !supported(b):
+            return srv.signal(srv.ERROR)
+        state = w.allocate(size + b.connections * sizeof(Peer) as Int)
+        if state.status != 0:
+            return srv.signal(srv.ERROR)
+        var ctx = tls.server_context("edge.pem\x00", "edge.key\x00")
+        if !tls.enable_h2(ctx):
+            tls.close_context(ctx)
+            w.close(state)
+            return srv.signal(srv.ERROR)
+        let initial = Hub(ctx: ctx, listen: 0u64, cursor: 0, draining: false)
+        unsafe:
+            let target = w.write_ptr(state, 0, size) as *mut Hub
+            target.write(initial)
+        return srv.signal(0)
+    if state.status != 0:
+        return srv.signal(srv.ERROR)
+    unsafe:
+        let target = w.write_ptr(state, 0, size) as *mut Hub
+        var hub = target.read()
+        if command == srv.POLL:
+            let turn = poll(hub, state, web, q, b)
+            target.write(hub)
+            return turn
+        if hub.listen != 0u64:
+            r.cancel(q, hub.listen)
+            hub.listen = 0u64
+        hub.draining = true
+        srv.stop(web, q)
+        for i in 0..<b.connections:
+            var p = peer(state, i)
+            if p.phase != FREE:
+                if command == srv.CLOSE:
+                    release(p, q)
+                else if p.phase < OPEN:
+                    p.phase = DEAD
+                else:
+                    p.draining = true
+                    arm(p, q, 0)
+                save(state, i, p)
+        if command == srv.CLOSE:
+            tls.close_context(hub.ctx)
+            w.close(state)
+        else:
+            target.write(hub)
+    return srv.signal(0)
+
+pub func transport(bounds: srv.Bounds) -> srv.Transport:
+    return srv.Transport(drive: drive, bounds: bounds)

@@ -3,6 +3,7 @@
 module lib.core.postgres.pool
 
 import lib.core.crypto.random as random
+import lib.core.net.reactor as r
 import lib.core.postgres.client as pg
 import lib.core.tls as tls
 import lib.core.wire as wire
@@ -42,6 +43,38 @@ struct Slot:
     ticket: u64
     next: Int
     state: Int
+    tag: Int
+    action: Int
+    remaining: Int
+    backoff: Int
+    watch: u64
+    until: i64
+
+pub struct Service:
+    pool: Pool
+    base: Int
+    requests: wire.Buffer
+    capacity: Int
+    waiting: Int
+    alarm: u64
+    pub status: Int
+
+pub struct Ticket:
+    owner: u64
+    id: u64
+    index: Int
+    pub status: Int
+
+struct Waiter:
+    id: u64
+    tag: Int
+    until: i64
+
+pub struct Result:
+    pub kind: Int
+    pub status: Int
+    pub tag: Int
+    pub lease: Lease
 
 pub const BUSY: Int = -3101
 pub const EMPTY: Int = -3102
@@ -54,6 +87,33 @@ const IDLE: Int = 1
 const LEASED: Int = 2
 const MAX_CONNECTIONS: Int = 128
 const MAX_FRAME_BUDGET: Int = 268435456
+pub const WAIT_TIMEOUT: Int = -3107
+pub const OVERLOAD: Int = -3108
+pub const UNKNOWN_COMMIT: Int = -3109
+pub const PROGRESS: Int = 0
+pub const CONNECTED: Int = 1
+pub const GRANTED: Int = 2
+pub const ROW: Int = 3
+pub const COMPLETE: Int = 4
+pub const RELEASED: Int = 5
+pub const LOST: Int = 6
+pub const BEGIN: Int = 11
+pub const COMMIT: Int = 12
+pub const ROLLBACK: Int = 13
+pub const SAVE: Int = 14
+pub const RESTORE: Int = 15
+pub const FORGET: Int = 16
+const SLEEPING: Int = 3
+const DIALING: Int = 4
+const CLEANING: Int = 5
+const BORROWED: Int = 0
+const QUERY: Int = 1
+const PAUSED: Int = 2
+const REVERT: Int = 3
+const DISCARD: Int = 4
+const PROBE: Int = 5
+const CLEANUP_MS: Int = 500
+const HEARTBEAT_MS: Int = 15000
 
 func empty(options: pg.Options) -> Pool:
     return Pool(
@@ -88,7 +148,18 @@ func store_slot(pool: inout Pool, position: Int, slot: Slot) -> Int:
     return 0
 
 func vacant_slot(next: Int) -> Slot:
-    return Slot(db: pg.closed_connection(), ticket: 0u64, next: next, state: VACANT)
+    return Slot(
+        db: pg.closed_connection(),
+        ticket: 0u64,
+        next: next,
+        state: VACANT,
+        tag: -1,
+        action: 0,
+        remaining: 0,
+        backoff: 0,
+        watch: 0u64,
+        until: 0i64
+    )
 
 pub func close(pool: inout Pool) -> Int
 uses io, link:
@@ -174,6 +245,22 @@ func initialize(
     password_len: Int
 ) -> Int
 uses io, link:
+    let status = configure(pool, capacity, hostname, user, database)
+    if status != 0:
+        return status
+    let filled = refill(pool, password, password_len)
+    if filled < 0:
+        return fail(pool, filled)
+    return 0
+
+func configure(
+    pool: inout Pool,
+    capacity: Int,
+    hostname: wire.View,
+    user: wire.View,
+    database: wire.View
+) -> Int
+uses io, link:
     if !valid_config(capacity, pool.options) || hostname.len > 254 || !wire.c_string(hostname):
         return fail(pool, pg.INVALID)
     if user.len < 1 || user.len > 1024 || database.len < 1 || database.len > 1024:
@@ -207,9 +294,6 @@ uses io, link:
         position = position - 1
     pool.capacity = capacity
     pool.status = 0
-    let filled = refill(pool, password, password_len)
-    if filled < 0:
-        return fail(pool, filled)
     return 0
 
 func matches(
@@ -264,11 +348,10 @@ uses io, link:
         )
         if connected.status != 0:
             return connected.status
-        let ready = Slot(db: connected, ticket: 0u64, next: pool.idle, state: IDLE)
-        store_slot(pool, position, ready)
+        var ready = vacant_slot(-1)
+        ready.db = connected
+        put_idle(pool, position, ready)
         pool.vacant = slot.next
-        pool.idle = position
-        pool.idle_count = pool.idle_count + 1
         pool.live = pool.live + 1
         filled = filled + 1
     return filled
@@ -330,13 +413,16 @@ uses io, link:
         pool.vacant = position
         pool.live = pool.live - 1
         return DISCARDED
+    put_idle(pool, position, slot)
+    return 0
+
+func put_idle(pool: inout Pool, position: Int, slot: inout Slot) -> void:
     slot.next = pool.idle
     slot.state = IDLE
     slot.ticket = 0u64
     store_slot(pool, position, slot)
     pool.idle = position
     pool.idle_count = pool.idle_count + 1
-    return 0
 
 pub func query(
     pool: inout Pool,

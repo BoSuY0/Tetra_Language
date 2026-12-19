@@ -1,0 +1,225 @@
+// Shared native test driver. Fixed private working directory, explicit argv,
+// bounded pipes, a clean environment and no shell or command search.
+module backend_tool
+
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.net.poll as poll
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.children as children
+import runtime.clock as clock
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+var stdout: wire.Buffer
+var stderr: wire.Buffer
+var output: Int
+var errors: Int
+var elapsed: Int
+var home: Int
+var compiler: Int
+var repository: Int
+
+pub func require(ok: Bool, message: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(message)
+    return 0
+
+pub func root() -> Int:
+    return home
+
+pub func cc() -> Int:
+    return compiler
+
+pub func repo() -> Int:
+    return repository
+
+pub func enter(folder: Int) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(folder), false)
+    require(fd >= 0 && linux.syscall1(81u64, fd as u64) == 0i64, "cannot enter test directory")
+    return files.close(fd)
+
+pub func open(name: borrow String, args: Int) -> Int
+uses io:
+    str.start()
+    let end = host.read_args()
+    var count = 0
+    var at = host.next_arg(0)
+    while at < end:
+        count += 1
+        at = host.next_arg(at)
+    require(count == args && count >= 2, "expected COMPILER PRIVATE_DIR and test inputs")
+    compiler = parameter(0)
+    let parent = parameter(1)
+    repository = str.intern(files.current_dir())
+    let fd = files.directory(-100, str.text(parent), false)
+    require(fd >= 0 && files.owned_directory(fd, true), "need a private test parent")
+    linux.syscall1(95u64, 63u64)
+    let child = files.create_dir(fd, wire.text_view(name))
+    home = paths.child(parent, name)
+    files.close(child)
+    files.close(fd)
+    require(net.ignore_sigpipe(), "cannot configure test pipes")
+    stdout = wire.allocate(2097152)
+    stderr = wire.allocate(2097152)
+    return home
+
+pub func parameter(index: Int) -> Int
+uses io:
+    var at = host.next_arg(0)
+    for i in 0..<index:
+        at = host.next_arg(at)
+    return paths.absolute(str.intern(host.argument_view(at)))
+
+pub func close() -> Int
+uses io:
+    wire.close(stderr)
+    wire.close(stdout)
+    return 0
+
+pub func command(exe: Int) -> proc.Command
+uses io:
+    var cmd = proc.command_view(str.text(exe))
+    require(proc.inherit_environment(cmd, false) == 0 && proc.env(cmd, "PATH", "") == 0,
+        "cannot isolate test environment")
+    return cmd
+
+pub func arg(cmd: inout proc.Command, text: borrow String) -> Int
+uses io:
+    return require(proc.arg(cmd, text) == 0, "invalid argument")
+
+pub func path(cmd: inout proc.Command, value: Int) -> Int
+uses io:
+    return require(proc.arg_view(cmd, str.text(value)) == 0, "invalid path argument")
+
+pub func out() -> Int:
+    return output
+
+pub func err() -> Int:
+    return errors
+
+pub func micros() -> Int:
+    return elapsed
+
+pub func since(start: i64) -> Int
+uses io:
+    return ((clock.now() - start) / 1000i64) as Int
+
+pub func feed(cmd: inout proc.Command, input: Int, expected: Int) -> Int
+uses io, link:
+    defer:
+        proc.close_command(cmd)
+    require(children.begin(), "cannot start test supervisor")
+    let start = clock.now()
+    let run = capture.exchange_group(cmd, str.text(input), stdout, stderr, 60000)
+    elapsed = since(start)
+    require(children.finish(), "orphaned test child")
+    output = str.intern(wire.view(stdout, 0, run.stdout_len))
+    errors = str.intern(wire.view(stderr, 0, run.stderr_len))
+    if run.status != 0 || run.exit.status != 0 || run.exit.signal != 0 || run.exit.code != expected:
+        let at = bin.pos()
+        bin.raw("worker I/O, signal, status, expected: ")
+        bin.number(run.status)
+        bin.byte0(32)
+        bin.number(run.exit.signal)
+        bin.byte0(32)
+        bin.number(run.exit.code)
+        bin.byte0(32)
+        bin.number(expected)
+        bin.byte0(10)
+        bin.send_from(2, at)
+        bin.rewind(at)
+        stream.write(2, str.text(errors))
+        return host.fail("unexpected worker outcome")
+    return output
+
+pub func run(cmd: inout proc.Command, expected: Int) -> Int
+uses io, link:
+    return feed(cmd, 0, expected)
+
+pub func path_in(name: borrow String) -> Int
+uses io:
+    return paths.child(home, name)
+
+pub func read(name: borrow String) -> Int
+uses io:
+    return paths.read(path_in(name))
+
+pub func write(name: borrow String, data: Int) -> Int
+uses io:
+    let file = path_in(name)
+    return paths.install(file, paths.prior(file), str.text(data))
+
+pub func put(name: borrow String, text: borrow String) -> Int
+uses io:
+    return write(name, str.literal(text))
+
+pub func occurrences(text: Int, part: borrow String) -> Int
+uses io:
+    let s = str.text(text)
+    let pattern = wire.text_view(part)
+    var n = 0
+    for i in 0..<(s.len + 1 - part.len):
+        if wire.view_byte(s, i) == part[0] as Int &&
+           bin.compare(paths.slice(s, i, i + part.len), pattern) == 0:
+            n += 1
+    return n
+
+pub func replace(text: Int, part: borrow String, next: Int) -> Int
+uses io:
+    let s = str.text(text)
+    let pattern = wire.text_view(part)
+    let start = bin.pos()
+    var matches = 0
+    var at = 0
+    while at < s.len:
+        if wire.view_byte(s, at) == part[0] as Int &&
+           bin.compare(paths.slice(s, at, at + part.len), pattern) == 0:
+            str.emit(next)
+            at += part.len
+            matches += 1
+        else:
+            bin.byte0(wire.view_byte(s, at))
+            at += 1
+    require(matches != 0, "missing edit anchor")
+    return str.capture(start)
+
+pub func numeric(n: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.number(n)
+    return str.capture(at)
+
+pub func nth(folder: Int, tail: borrow String, index: Int) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(folder), false)
+    require(fd >= 0, "missing test directory")
+    defer:
+        files.close(fd)
+    entries.start(0)
+    var n = 0
+    while entries.advance(fd, 0):
+        if files.ends(entries.name(0), tail):
+            if n == index:
+                return paths.join(folder, str.intern(entries.name(0)))
+            n += 1
+    return 0
+
+pub func log(label: borrow String, n: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw(label)
+    bin.byte0(32)
+    bin.number(n)
+    bin.byte0(10)
+    bin.send_from(1, at)
+    return bin.rewind(at)

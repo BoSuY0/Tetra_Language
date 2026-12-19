@@ -1,0 +1,18 @@
+module jobpolicy
+
+import jobwire as protocol
+
+pub const ACCEPT: Int = 1
+pub const REPLAY: Int = 2
+pub const GAP: Int = 3
+pub const DENIED: Int = 4
+
+pub func decide(tenant: Int, last: protocol.Cursor, next: protocol.Cursor) -> Int:
+    if tenant != last.tenant || tenant != next.tenant ||
+       !protocol.valid(last) || !protocol.valid(next) || next.sequence == 0:
+        return DENIED
+    if next.sequence <= last.sequence:
+        return REPLAY
+    if !protocol.follows(last, next):
+        return GAP
+    return ACCEPT

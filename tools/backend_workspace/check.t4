@@ -1,0 +1,322 @@
+// A receipt filters unrelated entry points. For every affected entry, the
+// compiler itself validates and reuses individual bodies inside that graph.
+module check
+
+import driver.content as content
+import driver.flags as flags
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as proc
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as sha
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.input_log as inputs
+import runtime.stream as stream
+import runtime.supervised_capture as capture
+
+const MAX: Int = 16384
+const CAP: Int = 2097152
+var compiler: Int
+var workspace: Int
+var cache: Int
+var dir: Int
+var target: Int
+var legacy: Bool
+var interface_only: Bool
+var proof: wire.Buffer
+var errors: wire.Buffer
+var items: [16384]Int
+var modes: [16384]Int
+var hashes: [16384]Int
+var source: [16384]Bool
+var order: [16384]Int
+var count: Int
+var shape: Int
+var standard: Int
+var runtime_tree: Int
+var known: Int
+
+func require(ok: Bool, why: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(why)
+    return 0
+
+func below(path: Int, base: Int) -> Bool
+uses io:
+    let a = str.text(path)
+    let b = str.text(base)
+    return base == path || a.len > b.len && wire.view_byte(a, b.len) == 47 &&
+        bin.compare(paths.slice(a, 0, b.len), b) == 0
+
+func walk(fd: Int, path: Int, level: Int, controls: Bool) -> Int
+uses io:
+    entries.start(level)
+    while entries.advance(fd, level):
+        let leaf = entries.name(level)
+        let kind = entries.kind(level)
+        require(count < MAX, "select a smaller source workspace")
+        require(kind == 4 || kind == 8, "refusing link or special file in workspace")
+        let name = paths.join(path, str.intern(leaf))
+        let child = files.open(fd, leaf, 2048)
+        require(child >= 0 && files.kind(child) == kind, "cannot read workspace input")
+        let i = count
+        count += 1
+        order[i] = i
+        items[i] = name
+        modes[i] = files.input_mode(child)
+        if kind == 4:
+            require(!files.equal(leaf, ".cache") && !files.equal(leaf, ".git"),
+                "use a bounded workspace outside Git and caches")
+            walk(child, name, level + 1, controls || files.equal(leaf, ".tetra_cache"))
+        else:
+            source[i] = !controls && !files.equal(leaf, "Capsule.t4") &&
+                (files.ends(leaf, ".t4") || files.ends(leaf, ".tetra"))
+            hashes[i] = str.intern(sha.measure(child).hash)
+        files.close(child)
+    return count
+
+func tree(path: Int, controls: Bool) -> Int
+uses io:
+    let fd = files.directory(-100, str.text(path), false)
+    require(fd >= 0 && str.intern(inputs.resolve(fd)) == path, "missing or linked input root")
+    defer:
+        files.close(fd)
+    return walk(fd, path, 0, controls)
+
+func parents(first: Int, tool: Int) -> Int
+uses io:
+    var at = first
+    while !str.is(at, "/"):
+        if !below(at, workspace):
+            require(paths.kind(paths.child(at, "Capsule.t4")) == 0 &&
+                paths.kind(paths.child(at, "Tetra.capsule")) == 0 &&
+                paths.kind(paths.child(at, "Tetra.workspace")) == 0 &&
+                paths.kind(paths.child(at, "Tetra.lock")) == 0, "give the containing workspace")
+            let lib = paths.child(at, "lib")
+            let rt = paths.child(at, "tetra-compiler/runtime")
+            if paths.kind(lib) == 4:
+                require(at == tool, "undeclared standard library root")
+                standard = lib
+            if paths.kind(rt) == 4:
+                require(at == tool, "undeclared runtime root")
+                runtime_tree = rt
+        at = paths.parent(at)
+    return 0
+
+func sort() -> Int
+uses io:
+    var gap = count / 2
+    while gap > 0:
+        for i in gap..<count:
+            let k = order[i]
+            var j = i
+            while j >= gap && str.compare(items[order[j - gap]], items[k]) > 0:
+                order[j] = order[j - gap]
+                j -= gap
+            order[j] = k
+        gap /= 2
+    return 0
+
+func find(name: Int) -> Int
+uses io:
+    var low = 0
+    var high = count
+    while low < high:
+        let half = (low + high) / 2
+        let i = order[half]
+        if items[i] == name:
+            return i
+        if str.compare(name, items[i]) < 0:
+            high = half
+        else:
+            low = half + 1
+    return -1
+
+func part(id: Int) -> Int
+uses io:
+    bin.word(str.text(id).len)
+    return str.emit(id)
+
+func inventory() -> Int
+uses io:
+    let tool = paths.tool_root()
+    parents(paths.parent(workspace), tool)
+    parents(paths.parent(compiler), tool)
+    tree(workspace, false)
+    if standard != 0:
+        tree(standard, true)
+    if runtime_tree != 0:
+        tree(runtime_tree, true)
+    sort()
+    let start = bin.pos()
+    let exe = content.file(compiler)
+    require(exe.mode & 73 != 0, "compiler must be executable")
+    part(exe.hash)
+    bin.word(exe.mode)
+    part(content.file(str.intern(files.executable())).hash)
+    part(compiler)
+    part(workspace)
+    part(target)
+    if legacy:
+        bin.raw("legacy")
+    if interface_only:
+        bin.raw("interface")
+    for k in 0..<count:
+        let i = order[k]
+        require(bin.pos() <= 16000000, "workspace shape too large")
+        part(items[i])
+        bin.word(modes[i])
+        if !source[i]:
+            part(hashes[i])
+    shape = content.hash(bin.tail(start))
+    bin.rewind(start)
+    return shape
+
+func field_end(start: Int, limit: Int) -> Int:
+    var i = start
+    while i < limit && wire.byte_at(proof, i) != 0:
+        i += 1
+    return i
+
+func validate(start: Int, end: Int, recheck: Bool) -> Bool
+uses io:
+    let magic = "tetra-inputs-v1\x00"
+    if end - start < magic.len + 1 || !wire.equals_text(proof, start, magic):
+        return false
+    var i = start + magic.len
+    known = 0
+    while i < end - 1:
+        let z = field_end(i, end)
+        if z <= i || z - i > 4095 || z + 66 >= end || wire.byte_at(proof, z + 65) != 0:
+            return false
+        let name = str.intern(wire.view(proof, i, z - i))
+        let index = find(name)
+        if index < 0 || hashes[index] == 0 ||
+           bin.compare(str.text(hashes[index]), wire.view(proof, z + 1, 64)) != 0:
+            return false
+        if recheck && content.file(name).hash != hashes[index]:
+            return false
+        known += 1
+        i = z + 66
+    return known > 0 && i == end - 1 && wire.byte_at(proof, i) == 0
+
+func read(leaf: Int, key: Int) -> Bool
+uses io:
+    let fd = files.open(dir, str.text(leaf), 2048)
+    if fd < 0:
+        return false
+    defer:
+        files.close(fd)
+    if !files.owned_file(fd):
+        return false
+    let n = files.contents(fd, proof)
+    return n > 96 && bin.compare(wire.view(proof, 32, 64), str.text(key)) == 0 &&
+        bin.compare(wire.view(proof, 0, 32), sha.bytes(wire.view(proof, 32, n - 32))) == 0 &&
+        validate(96, n, false)
+
+func store(leaf: Int, key: Int, n: Int) -> Int
+uses io:
+    require(n <= CAP - 96 && wire.move_within(proof, 96, 0, n), "receipt too large")
+    wire.put_view(proof, 32, str.text(key))
+    let digest = sha.bytes(wire.view(proof, 32, n + 64))
+    wire.put_view(proof, 0, digest)
+    return require(files.publish_generation(dir, str.terminated(leaf),
+        wire.view(proof, 0, n + 96)), "cannot publish check receipt")
+
+func arg(cmd: inout proc.Command, value: borrow String) -> Int
+uses io:
+    return require(proc.arg(cmd, value) == 0, "invalid compiler argument")
+
+func compile(path: Int, key: Int, leaf: Int) -> Int
+uses io, link:
+    var cmd = proc.command_view(str.text(compiler))
+    defer:
+        proc.close_command(cmd)
+    require(proc.inherit_environment(cmd, false) == 0 && proc.env(cmd, "PATH", "") == 0 &&
+        proc.env(cmd, "LC_ALL", "C") == 0, "invalid compiler environment")
+    arg(cmd, "check")
+    arg(cmd, "--check-inputs")
+    arg(cmd, "--incremental")
+    require(proc.arg_view(cmd, str.text(cache)) == 0, "invalid cache path")
+    arg(cmd, "--incremental-context")
+    require(proc.arg_view(cmd, str.text(shape)) == 0, "invalid workspace digest")
+    arg(cmd, "--target")
+    require(proc.arg_view(cmd, str.text(target)) == 0, "invalid target")
+    if interface_only:
+        arg(cmd, "--interface-only")
+    if legacy:
+        arg(cmd, "--legacy-memory-runtime")
+    require(proc.arg_view(cmd, str.text(path)) == 0, "invalid entry")
+    let run = capture.run(cmd, proof, errors, 45000)
+    stream.write(2, wire.view(errors, 0, run.stderr_len))
+    require(run.status == 0 && run.exit.status == 0 && run.exit.signal == 0,
+        "compiler worker failed")
+    if run.exit.code != 0:
+        stream.write(1, wire.view(proof, 0, run.stdout_len))
+        return run.exit.code
+    require(validate(0, run.stdout_len, true), "untracked or changing compiler input")
+    if run.stderr_len == 0:
+        store(leaf, key, run.stdout_len)
+    return 0
+
+func entry(name: Int) -> Int
+uses io, link:
+    let path = paths.join(workspace, name)
+    require(below(path, workspace) && (path == workspace || find(path) >= 0),
+        "entry outside workspace or missing")
+    let leaf = str.join(content.hash(str.text(path)), ".proof", 0)
+    let start = bin.pos()
+    part(shape)
+    part(path)
+    let key = content.hash(bin.tail(start))
+    bin.rewind(start)
+    if read(leaf, key):
+        bin.raw("reuse ")
+    else:
+        let rc = compile(path, key, leaf)
+        if rc != 0:
+            return rc
+        bin.raw("checked ")
+    str.emit(name)
+    bin.byte0(32)
+    bin.number(known)
+    bin.byte0(10)
+    bin.send_from(1, start)
+    bin.rewind(start)
+    return 0
+
+func main() -> Int
+uses io, link:
+    host.read_args()
+    if flags.parse(host.next_arg(0), "target: interface-only legacy-memory-runtime") != 0:
+        return 2
+    require(flags.size() >= 4 && flags.size() <= 259, "check COMPILER WORKSPACE CACHE ENTRY...")
+    compiler = paths.absolute(flags.at(0))
+    workspace = paths.absolute(flags.at(1))
+    cache = paths.absolute(flags.at(2))
+    require(!below(cache, workspace) && !str.is(workspace, "/"), "expected separate cache")
+    target = flags.option("target", "linux-x64")
+    legacy = flags.has("legacy-memory-runtime")
+    interface_only = flags.has("interface-only")
+    dir = paths.directories(cache, false)
+    require(files.owned_directory(dir, true), "expected owner-only cache")
+    proof = wire.allocate(CAP + 1)
+    errors = wire.allocate(CAP)
+    defer:
+        wire.close(proof)
+        wire.close(errors)
+        files.close(dir)
+    inventory()
+    let home = files.directory(-100, str.text(workspace), false)
+    require(home >= 0 && linux.syscall1(81u64, home as u64) == 0i64, "cannot enter workspace")
+    files.close(home)
+    for i in 3..<flags.size():
+        let status = entry(flags.at(i))
+        if status != 0:
+            return status
+    return 0

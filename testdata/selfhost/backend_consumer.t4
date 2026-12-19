@@ -1,0 +1,239 @@
+// Rebuild three local applications offline, with only the bundled compiler.
+// The checkout supplies the explicit source inputs to each composition.
+module backend_consumer
+
+import backend_tool as t
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.files as files
+import runtime.stream as stream
+
+var native: Int
+var compose: Int
+
+func hash(file: Int) -> Int
+uses io:
+    let fd = files.open(-100, str.text(file), 2048)
+    t.require(fd >= 0 && files.kind(fd) == 8, "missing artifact")
+    defer:
+        files.close(fd)
+    let result = digest.measure(fd)
+    t.require(result.bytes > 0, "empty artifact")
+    return str.intern(result.hash)
+
+func record(name: borrow String, value: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw(name)
+    bin.byte0(32)
+    str.emit(value)
+    bin.byte0(10)
+    bin.send_from(1, at)
+    return bin.rewind(at)
+
+func isolate() -> Int
+uses io:
+    t.enter(t.root())
+    let work = str.intern(files.current_dir())
+    let relative = str.text(paths.relative(t.repo(), work))
+    t.require(work == t.root() && relative.len >= 3 &&
+        files.equal(paths.slice(relative, 0, 3), "../"), "need an external private directory")
+    var image = w.allocate(67108864)
+    defer:
+        w.close(image)
+        t.enter(t.repo())
+    let size = files.read(-100, str.text(t.cc()), image)
+    t.require(size > 0, "cannot read compiler")
+    let directory = files.directory(-100, str.text(work), false)
+    files.create_mode(directory, w.text_view("native\x00"), w.view(image, 0, size), 448)
+    files.close(directory)
+    native = t.path_in("native")
+    let identity = hash(native)
+    t.require(hash(t.cc()) == identity, "different compiler")
+    return record("compiler", identity)
+
+func libraries(cmd: inout proc.Command) -> Int
+uses io:
+    t.arg(cmd, "-l")
+    t.arg(cmd, "ssl")
+    t.arg(cmd, "-l")
+    return t.arg(cmd, "crypto")
+
+func tool(src: borrow String, destination: borrow String, linked: Bool) -> Int
+uses io, link:
+    let binary = t.path_in(destination)
+    var cmd = t.command(native)
+    t.arg(cmd, "build")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "tetra-compiler")
+    t.arg(cmd, "-I")
+    t.arg(cmd, ".")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "testdata/selfhost")
+    if linked:
+        libraries(cmd)
+    t.arg(cmd, "-O2")
+    t.arg(cmd, "-o")
+    t.path(cmd, binary)
+    t.arg(cmd, src)
+    t.run(cmd, 0)
+    return binary
+
+func packages() -> Int
+uses io, link:
+    let check = tool("tools/backend_workspace/check.t4", "check", false)
+    let fixture = tool("testdata/selfhost/backend_packages.t4", "packages-test", false)
+    var cmd = t.command(fixture)
+    t.path(cmd, native)
+    t.path(cmd, t.root())
+    t.path(cmd, check)
+    let result = t.run(cmd, 0)
+    return stream.write(1, str.text(result))
+
+func verify(cmd: inout proc.Command, stale: Bool) -> Int
+uses io, link:
+    if !stale:
+        return t.run(cmd, 0)
+    let output = t.run(cmd, 1)
+    t.require(t.occurrences(t.err(), "missing or stale project lock") == 1 &&
+        t.occurrences(output, "PASS tenant") == 0, "stale lock was not rejected")
+    return 0
+
+func rebuild(dir: Int, app: Int, reuse: Bool, stale: Bool) -> Int
+uses io, link:
+    var cmd = t.command(native)
+    t.arg(cmd, "build")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    libraries(cmd)
+    t.arg(cmd, "--actor-workers=1")
+    t.arg(cmd, "-O2")
+    var destination = paths.child(dir, "offline")
+    if reuse:
+        t.arg(cmd, "--incremental")
+        t.path(cmd, paths.child(dir, "objects"))
+        destination = paths.child(dir, "incremental")
+    t.arg(cmd, "-o")
+    t.path(cmd, destination)
+    t.path(cmd, app)
+    verify(cmd, stale)
+    return hash(destination)
+
+// Resolve jobwire through the consumer's Capsule and lock. Do not add the
+// checkout or package source to the test runner's import search path.
+func replay(app: Int, stale: Bool) -> Int
+uses io, link:
+    let tests = paths.child(app, "src/replay_test.t4")
+    var cmd = t.command(native)
+    t.arg(cmd, "test")
+    t.arg(cmd, "--require-tests")
+    t.path(cmd, tests)
+    let output = verify(cmd, stale)
+    if stale:
+        return 0
+    t.require(t.occurrences(output, "PASS tenant replay isolation") == 1 &&
+        t.occurrences(output, "PASS tenant replay boundary") == 1 &&
+        t.occurrences(output, "Tetra tests: 2/2 passed") == 1, "missing consumer tests")
+    return stream.write(1, str.text(output))
+
+func analyze(dir: Int, app: Int, stale: Bool) -> Int
+uses io, link:
+    var check = t.command(native)
+    t.arg(check, "check")
+    t.arg(check, "--incremental")
+    t.path(check, paths.child(dir, "units"))
+    t.path(check, app)
+    return verify(check, stale)
+
+func refusals(dir: Int, app: Int, image: Int) -> Int
+uses io, link:
+    let file = paths.child(app, "Capsule.t4")
+    let original = paths.read(file)
+    let stale = t.replace(original, "version \"1.0.0\"", str.literal("version \"1.0.1\""))
+    paths.install(file, original, str.text(stale))
+    analyze(dir, app, true)
+    t.require(rebuild(dir, app, true, true) == image, "refused build changed the prior output")
+    replay(app, true)
+    let reduced = t.replace(original, "    permission \"io\"\n", 0)
+    paths.install(file, stale, str.text(reduced))
+    var cmd = t.command(native)
+    t.arg(cmd, "eco")
+    t.arg(cmd, "verify")
+    t.arg(cmd, "--lock")
+    t.arg(cmd, "denied.lock")
+    t.path(cmd, file)
+    t.run(cmd, 1)
+    t.require(t.occurrences(t.err(), "dependency exceeds parent permissions") == 1 &&
+        paths.kind(paths.child(dir, "denied.lock")) == 0, "permission denial failed")
+    paths.install(file, reduced, str.text(original))
+    print("PASS stale lock refused by check, build and test; reduced grant refused\n")
+    return 0
+
+func offline(dir: Int) -> Int
+uses io, link:
+    let app = paths.child(dir, "project/api")
+    let file = paths.child(app, "Tetra.lock")
+    let first = hash(file)
+    analyze(dir, app, false)
+    t.require(hash(file) == first, "check rewrote lock")
+    let image = hash(paths.child(dir, "backend"))
+    t.require(rebuild(dir, app, false, false) == image, "offline executable mismatch")
+    t.require(rebuild(dir, app, true, false) == image, "cold incremental mismatch")
+    let source = paths.child(t.repo(), "testdata/selfhost/backend_cases/replay_test.t4")
+    paths.install(paths.child(app, "src/replay_test.t4"), -1, str.text(paths.read(source)))
+    refusals(dir, app, image)
+    t.require(hash(file) == first, "refused command rewrote lock")
+    analyze(dir, app, false)
+    t.require(rebuild(dir, app, true, false) == image, "warm incremental mismatch")
+    let stats = paths.read(t.nth(paths.child(dir, "objects"), ".stats", 0))
+    t.require(t.occurrences(stats, "ir_reused=0 ") < t.occurrences(stats, " checked="),
+        "no checked bodies reused in application")
+    stream.write(1, str.text(stats))
+    t.require(hash(file) == first, "offline build rewrote lock")
+    replay(app, false)
+    t.require(hash(file) == first, "offline test rewrote lock")
+    record("lock", first)
+    return record("binary", image)
+
+func application(name: borrow String, src: borrow String, driver: borrow String) -> Int
+uses io, link:
+    let dir = t.path_in(name)
+    files.close(paths.directories(dir, true))
+    let executable = tool(src, driver, true)
+    var cmd = t.command(compose)
+    t.path(cmd, native)
+    t.path(cmd, dir)
+    t.arg(cmd, name)
+    t.run(cmd, 0)
+    t.enter(dir)
+    defer:
+        t.enter(t.repo())
+    offline(dir)
+    let work = paths.child(dir, "case")
+    files.close(paths.directories(work, true))
+    t.enter(work)
+    var fixture = t.command(executable)
+    let result = t.run(fixture, 0)
+    return stream.write(1, str.text(result))
+
+func main() -> Int
+uses io, link:
+    t.open("consumer", 2)
+    defer:
+        t.close()
+    isolate()
+    restrict_execution()
+    packages()
+    compose = tool("tools/backend_workspace/compose.t4", "compose", false)
+    application("cached", "testdata/selfhost/backend_cache.t4", "cache")
+    application("streamed", "testdata/selfhost/backend_ws.t4", "ws")
+    application("multiplexed", "testdata/selfhost/backend_h2_jobs.t4", "h2-jobs")
+    print("PASS external consumers: three offline rebuilds and live workflows\n")
+    return 0

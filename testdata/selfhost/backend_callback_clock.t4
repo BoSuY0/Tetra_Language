@@ -1,0 +1,30 @@
+// Retiring plain callbacks and sampling the reactor clock use distinct runtime words.
+module backend_callback_clock
+
+import lib.sys.linux as linux
+
+struct Actions:
+    first: fn(Int) -> Int
+    second: fn(Int) -> Int
+
+func step(x: Int) -> Int:
+    return x + 1
+
+func actions() -> Actions:
+    return Actions(first: step, second: step)
+
+func invoke(pair: Actions, cap: cap.io) -> Int
+uses io, runtime:
+    let fd = core.shutdown_fd(cap)
+    if fd < 0:
+        return 1
+    linux.close(fd as i64)
+    let next = pair.first
+    let again = pair.second
+    let now = core.time_now_ms()
+    return again(next(now)) - now - 2
+
+func main() -> Int
+uses capability, io, runtime:
+    unsafe:
+        return invoke(actions(), core.cap_io())

@@ -1,0 +1,161 @@
+module lib.core.http2.hpack
+
+// RFC 7541 Appendix B. The codes are canonical within each bit length.
+// Store lengths for all octets and EOS. Build the prefix tree once per decoder.
+func widths(row: Int) -> String:
+    if row == 0:
+        return "\x0d\x17\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x18\x1e\x1c\x1c\x1e\x1c\x1c"
+    if row == 1:
+        return "\x1c\x1c\x1c\x1c\x1c\x1c\x1e\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c\x1c"
+    if row == 2:
+        return "\x06\x0a\x0a\x0c\x0d\x06\x08\x0b\x0a\x0a\x08\x0b\x08\x06\x06\x06"
+    if row == 3:
+        return "\x05\x05\x05\x06\x06\x06\x06\x06\x06\x06\x07\x08\x0f\x06\x0c\x0a"
+    if row == 4:
+        return "\x0d\x06\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07"
+    if row == 5:
+        return "\x07\x07\x07\x07\x07\x07\x07\x07\x08\x07\x08\x0d\x13\x0d\x0e\x06"
+    if row == 6:
+        return "\x0f\x05\x06\x05\x06\x05\x06\x06\x06\x05\x07\x07\x06\x06\x06\x05"
+    if row == 7:
+        return "\x06\x07\x06\x05\x05\x06\x07\x07\x07\x07\x07\x0f\x0b\x0e\x0d\x1c"
+    if row == 8:
+        return "\x14\x16\x14\x14\x16\x16\x16\x17\x16\x17\x17\x17\x17\x17\x18\x17"
+    if row == 9:
+        return "\x18\x18\x16\x17\x18\x17\x17\x17\x17\x15\x16\x17\x16\x17\x17\x18"
+    if row == 10:
+        return "\x16\x15\x14\x16\x16\x17\x17\x15\x17\x16\x16\x18\x15\x16\x17\x17"
+    if row == 11:
+        return "\x15\x15\x16\x15\x17\x16\x17\x17\x14\x16\x16\x16\x17\x16\x16\x17"
+    if row == 12:
+        return "\x1a\x1a\x14\x13\x16\x17\x16\x19\x1a\x1a\x1a\x1b\x1b\x1a\x18\x19"
+    if row == 13:
+        return "\x13\x15\x1a\x1b\x1b\x1a\x1b\x18\x15\x15\x1a\x1a\x1c\x1b\x1b\x1b"
+    if row == 14:
+        return "\x14\x18\x14\x15\x16\x15\x15\x17\x16\x16\x19\x19\x18\x18\x1a\x17"
+    if row == 15:
+        return "\x1a\x1b\x1a\x1a\x1b\x1b\x1b\x1b\x1b\x1c\x1b\x1b\x1b\x1b\x1b\x1a"
+    return "\x1e"
+
+// 256 internal nodes, two u16 edges per node. Leaf values are 256 + symbol.
+// The encoder uses the next 1024 bytes for codes and the last 257 for widths.
+func initialize(tree: inout wire.Buffer) -> Bool:
+    var row = 0
+    while row < 17:
+        if !wire.put_text(tree, 2048 + row * 16, widths(row)):
+            return false
+        row += 1
+    var width = 5
+    var code = 0
+    var used = 1
+    while width <= 30:
+        var symbol = 0
+        while symbol <= 256:
+            if wire.byte_at(tree, 2048 + symbol) == width:
+                if symbol < 256:
+                    wire.put_u32be(tree, 1024 + symbol * 4, code as u32)
+                var node = 0
+                var left = width
+                while left > 0:
+                    left -= 1
+                    let edge = node * 4 + ((code >> left) & 1) * 2
+                    var child = wire.u16be_at(tree, edge)
+                    if left == 0:
+                        if child != 0:
+                            return false
+                        child = 256 + symbol
+                    else if child == 0:
+                        if used >= 256:
+                            return false
+                        child = used
+                        used += 1
+                    else if child >= 256:
+                        return false
+                    wire.put_u16be(tree, edge, child as u16)
+                    node = child
+                code += 1
+            symbol += 1
+        if width < 30:
+            code *= 2
+        width += 1
+    return code == 1073741824 && used == 256
+
+pub func expand(
+    table: borrow Decoder,
+    input: wire.View,
+    out: inout wire.Buffer,
+    offset: Int
+) -> Int:
+    if table.status != 0:
+        return -1
+    return expand_tree(table.tree, input, out, offset)
+
+func expand_tree(
+    tree: borrow wire.Buffer,
+    input: wire.View,
+    out: inout wire.Buffer,
+    offset: Int
+) -> Int:
+    if !wire.valid_view(input) || !wire.fits(out, offset, 0):
+        return -1
+    var pos = offset
+    var node = 0
+    var padding = 0
+    var ones = true
+    var i = 0
+    while i < input.len:
+        let octet = wire.view_byte(input, i)
+        var shift = 8
+        while shift > 0:
+            shift -= 1
+            let bit = (octet >> shift) & 1
+            node = wire.u16be_at(tree, node * 4 + bit * 2)
+            padding += 1
+            ones = ones && bit == 1
+            if node >= 256:
+                if node == 512 || !wire.put_byte(out, pos, (node - 256) as u8):
+                    return -1
+                pos += 1
+                node = 0
+                padding = 0
+                ones = true
+        i += 1
+    if padding > 7 || !ones:
+        return -1
+    return pos
+
+pub func compress(
+    table: borrow Decoder,
+    input: wire.View,
+    out: inout wire.Buffer,
+    offset: Int
+) -> Int:
+    if !wire.valid_view(input) || table.status != 0 || !wire.fits(out, offset, 0):
+        return -1
+    var pos = offset
+    var bits = 0
+    var octet = 0
+    var i = 0
+    while i < input.len:
+        let symbol = wire.view_byte(input, i)
+        let code = wire.u32be_at(table.tree, 1024 + symbol * 4) as Int
+        var width = wire.byte_at(table.tree, 2048 + symbol)
+        while width > 0:
+            width -= 1
+            octet = octet * 2 + ((code >> width) & 1)
+            bits += 1
+            if bits == 8:
+                if !wire.put_byte(out, pos, octet as u8):
+                    return -1
+                pos += 1
+                bits = 0
+                octet = 0
+        i += 1
+    if bits > 0:
+        while bits < 8:
+            octet = octet * 2 + 1
+            bits += 1
+        if !wire.put_byte(out, pos, octet as u8):
+            return -1
+        pos += 1
+    return pos

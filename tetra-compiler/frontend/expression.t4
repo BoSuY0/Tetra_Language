@@ -1308,7 +1308,7 @@ uses io:
             lex.need(")")
             ir.emit(ir.SWITCH, 2, 3)
             return 1
-        if lex.eq(t, "fiber_swap") && (kernel || host.parallel_actors()):
+        if lex.eq(t, "fiber_swap") && (kernel || host.parallel_actors() || host.linux_reactor()):
             lex.need("(")
             sym.compatible(t, sym.address(1, true), parse(1))
             lex.need(",")
@@ -1330,6 +1330,13 @@ uses io:
             lex.need(")")
             ir.emit(ir.INVOKE, 0, 0)
             return 1
+        if lex.eq(t, "fiber_time_ms") && host.linux_reactor() && !kernel:
+            sym.require(t, 64)
+            lex.need("(")
+            lex.need(")")
+            ir.emit(ir.IMM, 0, 1)
+            ir.emit(ir.NOW, 2, 0)
+            return 5
         if lex.eq(t, "fiber_logical_clock"):
             lex.need("(")
             lex.need(")")
@@ -2383,6 +2390,16 @@ uses io:
             request = 1
         ir.emit(ir.NOW, request, 0)
         return 1
+    if lex.eq(t, "shutdown_fd") || lex.eq(t, "live_tasks"):
+        if !host.linux_reactor():
+            return lex.error(t, "requires the standalone Linux x64 reactor")
+        sym.require(t, 65)
+        lex.need("(")
+        sym.compatible(t, 18, parse(1))
+        lex.need(")")
+        if lex.eq(t, "live_tasks"):
+            return actors.invoke(actors.routine(catalog.actor_unit(), "live_tasks"))
+        return actors.invoke(actors.routine(catalog.actor_unit(), "shutdown_descriptor"))
     if lex.eq(t, "wait_fd"):
         if host.deterministic_clock():
             return lex.error(t, "descriptor waits require a monotonic clock")
@@ -2997,7 +3014,7 @@ uses io:
             if sym.future(result - sym.FUTURE_ARRAY) && lex.accept("["):
                 sym.compatible(t, 1, parse(1))
                 lex.need("]")
-                ir.emit(ir.INDEX, 11, 0)
+                ir.emit(ir.INDEX, sym.collection(8), 0)
                 ticket -= sym.FUTURE_ARRAY
             if !sym.future(ticket) || catalog.actor_unit() == 0:
                 return lex.syntax(t, "expected an async call or a future")
@@ -3480,7 +3497,7 @@ uses io:
             if sym.future(ty - sym.FUTURE_ARRAY):
                 sym.compatible(t, 1, parse(1))
                 lex.need("]")
-                ir.emit(ir.INDEX, 11, 0)
+                ir.emit(ir.INDEX, sym.collection(8), 0)
                 ty -= sym.FUTURE_ARRAY
                 continue
             let layout = indexed_type(t, ty)

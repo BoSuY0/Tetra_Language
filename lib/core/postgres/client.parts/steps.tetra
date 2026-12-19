@@ -1,0 +1,273 @@
+// Nonblocking protocol engine. Each turn does at most one transport call or
+// one bounded authentication slice. Never resubmit a query after a partial write.
+module lib.core.postgres.client
+
+pub func descriptor(db: borrow Connection) -> Int:
+    return net.descriptor(db.socket)
+
+pub func interest(db: borrow Connection) -> Int:
+    return db.interest
+
+pub func submitted(db: borrow Connection) -> Bool:
+    return db.submitted
+
+func clear_auth(db: inout Connection) -> void
+uses io:
+    wire.clear(db.work, 0, wire.capacity(db.work))
+    wire.clear(db.crypto, 0, wire.capacity(db.crypto))
+    wire.close(db.work)
+    wire.close(db.crypto)
+
+func queue(db: inout Connection, bytes: Int) -> void:
+    db.sending = true
+    db.offset = 0
+    db.limit = bytes
+
+func await_frame(db: inout Connection) -> void:
+    db.sending = false
+    db.offset = 0
+    db.limit = HEADER_BYTES
+    if db.phase == SSL_REQUEST:
+        db.limit = 1
+
+// Return 0 only when the entire inbound frame has arrived.
+func transfer(db: inout Connection) -> Int
+uses io, link:
+    let secure = db.phase != SSL_REQUEST
+    let left = db.limit - db.offset
+    var step = flow.Step(status: 0, interest: 0, bytes: 0)
+    if db.sending:
+        db.submitted = true
+        step = flow.write(db.socket, db.stream, secure, db.frame, db.offset, left)
+    else:
+        step = flow.read(db.socket, db.stream, secure, db.frame, db.offset, left)
+    db.interest = step.interest
+    if step.interest != 0:
+        return PENDING
+    if step.status != 0 || step.bytes <= 0 || step.bytes > left:
+        return IO
+    db.offset += step.bytes
+    if db.offset < db.limit:
+        return AGAIN
+    if db.sending:
+        await_frame(db)
+        return AGAIN
+    if secure && db.limit == HEADER_BYTES:
+        let size = payload_size(db.frame, wire.capacity(db.frame) - HEADER_BYTES)
+        if size < 0:
+            return size
+        if size > 0:
+            db.limit += size
+            return AGAIN
+    return 0
+
+func connect_start(options: Options, stepped: Bool) -> Connection
+uses io, link:
+    var db = closed_connection()
+    if !valid_options(options):
+        return db
+    db.stepped = stepped
+    db.frame = wire.allocate(options.frame_bytes)
+    db.labels = wire.allocate(2048)
+    if db.frame.status != 0 || db.labels.status != 0:
+        unusable(db, CAPACITY)
+        return db
+    if stepped:
+        db.socket = net.begin_connect(options.endpoint)
+    else:
+        db.socket = net.tcp_connect(options.endpoint, options.timeout_ms)
+    if db.socket.status != 0 && db.socket.status != net.CONNECTING:
+        unusable(db, IO)
+        return db
+    db.phase = TCP
+    db.status = 0
+    return db
+
+// Status zero means started. Drive connect_step to completion before use.
+pub func begin_connect(options: Options) -> Connection
+uses io, link:
+    return connect_start(options, true)
+
+func launch(db: inout Connection) -> Int
+uses io:
+    let state = net.finish_connect(db.socket)
+    if state == net.CONNECTING:
+        db.interest = reactor.WRITE
+        return PENDING
+    if state != 0:
+        return IO
+    db.phase = SSL_REQUEST
+    wire.put_u32be(db.frame, 0, 8u32)
+    wire.put_u32be(db.frame, 4, 80877103u32)
+    queue(db, 8)
+    return AGAIN
+
+func authenticate_frame(db: inout Connection, bytes: Int) -> Int
+uses io:
+    if db.phase == OFFER:
+        if auth_code(db, bytes) != 10 || !has_scram(db.frame, bytes):
+            return AUTHENTICATION
+        db.work = wire.allocate(scram.WORK_BYTES)
+        db.crypto = wire.allocate(sha.WORK_BYTES)
+        if db.work.status != 0 || db.crypto.status != 0:
+            return CAPACITY
+        let length_at = write_cstring(db.frame, HEADER_BYTES, "SCRAM-SHA-256")
+        let first_at = length_at + 4
+        if !scram.start(db.work, db.frame, first_at):
+            return IO
+        wire.put_u32be(db.frame, length_at, scram.FIRST_BYTES as u32)
+        let initial_bytes = first_at + scram.FIRST_BYTES
+        header(db.frame, 0, 112u8, initial_bytes)
+        db.phase = CHALLENGE
+        queue(db, initial_bytes)
+        return AGAIN
+    if db.phase == CHALLENGE:
+        if auth_code(db, bytes) != 11:
+            return AUTHENTICATION
+        db.phase = PROOF
+        return AGAIN
+    if db.phase == VERIFY:
+        if auth_code(db, bytes) != 12 ||
+           !scram.verify(db.work, db.frame, HEADER_BYTES + 4, bytes - 4):
+            return AUTHENTICATION
+        clear_auth(db)
+        db.phase = ACCEPTED
+    else if db.phase == ACCEPTED:
+        if bytes != 4 || auth_code(db, bytes) != 0:
+            return AUTHENTICATION
+        db.phase = STARTING
+    else if db.phase == STARTING:
+        let message = wire.byte_at(db.frame, 0)
+        if message == 90:
+            if !update_transaction(db, bytes) || db.transaction != TRANSACTION_IDLE:
+                return PROTOCOL
+            db.phase = READY
+            db.submitted = false
+            return 0
+        if message == 69:
+            return SERVER_ERROR
+        if message != 78 && message != 83 && (message != 75 || bytes != 8):
+            return PROTOCOL
+    else:
+        return PROTOCOL
+    await_frame(db)
+    return AGAIN
+
+func identity_ok(
+    hostname: wire.View,
+    user: wire.View,
+    database: wire.View,
+    password: *const u8,
+    password_len: Int
+) -> Bool:
+    if user.len <= 0 || user.len > 1024 || database.len <= 0 || database.len > 1024:
+        return false
+    unsafe:
+        if password_len <= 0 || password_len > 4096 || password as usize == 0usize:
+            return false
+    return wire.no_nul(user) && wire.no_nul(database) && wire.c_string(hostname)
+
+func startup_step(
+    db: inout Connection,
+    context: borrow tls.Context,
+    hostname: wire.View,
+    user: wire.View,
+    database: wire.View,
+    password: *const u8,
+    password_len: Int
+) -> Int
+uses io, link:
+    db.interest = 0
+    if db.phase == TCP:
+        return launch(db)
+    if db.phase == NEGOTIATE:
+        let next = flow.handshake(db.stream)
+        if next.status != 0:
+            return TLS
+        if next.interest != 0:
+            db.interest = next.interest
+            return PENDING
+        let size = startup(db, user, database)
+        db.phase = OFFER
+        queue(db, size)
+        return AGAIN
+    if db.phase == PROOF:
+        let reply = scram.respond_step(
+            password, password_len, db.work, db.crypto, db.frame,
+            HEADER_BYTES + 4, db.limit - HEADER_BYTES - 4, HEADER_BYTES
+        )
+        if reply < 0:
+            return AUTHENTICATION
+        if reply > 0:
+            header(db.frame, 0, 112u8, HEADER_BYTES + reply)
+            queue(db, HEADER_BYTES + reply)
+            db.phase = VERIFY
+        return AGAIN
+    let status = transfer(db)
+    if status != 0:
+        return status
+    if db.phase == SSL_REQUEST:
+        if wire.byte_at(db.frame, 0) != 83:
+            return TLS
+        db.stream = tls.begin_connect_bytes(context, descriptor(db), hostname)
+        if db.stream.status != 0:
+            return TLS
+        db.phase = NEGOTIATE
+        return AGAIN
+    db.controls += 1
+    if db.controls > MAX_CONTROL_MESSAGES:
+        return PROTOCOL
+    return authenticate_frame(db, db.limit - HEADER_BYTES)
+
+// Keep the same identity and password through startup. No pointer is retained.
+pub func connect_step(
+    db: inout Connection,
+    context: borrow tls.Context,
+    hostname: wire.View,
+    user: wire.View,
+    database: wire.View,
+    password: *const u8,
+    password_len: Int
+) -> Int
+uses io, link:
+    if db.phase >= CLOSED:
+        return INVALID
+    if !identity_ok(hostname, user, database, password, password_len):
+        return unusable(db, INVALID)
+    let status = startup_step(db, context, hostname, user, database, password, password_len)
+    if status != 0 && status != PENDING && status != AGAIN:
+        return unusable(db, status)
+    return status
+
+// Copy both query and values before returning. The statement and portal are
+// unnamed: no server-side cache survives the next Parse or DISCARD ALL.
+pub func submit(db: inout Connection, sql: borrow String, values: borrow Parameters) -> Int:
+    if !db.stepped:
+        return INVALID
+    return stage_query(db, sql, values)
+
+pub func command(db: inout Connection, sql: borrow String) -> Int:
+    let empty = Parameters(bytes: wire.empty(), used: 0, count: 0, status: 0)
+    return submit(db, sql, empty)
+
+// A validated row is available only until the next step. A server error is
+// reported after the terminal ReadyForQuery, including transaction state.
+pub func row_step(db: inout Connection) -> Int
+uses io, link:
+    if db.phase <= READY:
+        return INVALID
+    db.row_end = 0
+    let status = transfer(db)
+    if status == AGAIN || status == PENDING:
+        return status
+    if status < 0:
+        return unusable(db, status)
+    db.controls += 1
+    if db.controls > MAX_CONTROL_MESSAGES:
+        return unusable(db, PROTOCOL)
+    let bytes = db.limit - HEADER_BYTES
+    await_frame(db)
+    let result = result_frame(db, bytes)
+    if result == 1:
+        db.controls = 0
+    return result

@@ -1,0 +1,76 @@
+module main
+
+func submit(server: borrow srv.Server, ctx: inout host.Context) -> Int throws fault.Fault:
+    if !ctx.user.write:
+        return 403
+    if srv.json_only(server, ctx.request) != 0:
+        return 415
+    let bytes = ctx.bytes
+    let input = try decode_Submission(ctx.data, bytes)
+    let key = try host.bind_key(server, ctx)
+    let length = try encode_Submission(ctx.data, ctx.reply, input)
+    let body = try host.bind_encoded(ctx, length)
+    let parent = try host.bind_trace(ctx)
+    return host.query(ctx, CREATE_JOB)
+
+func jobs(server: borrow srv.Server, ctx: inout host.Context) -> Int throws fault.Fault:
+    let req = ctx.request
+    let collection = srv.path_is(server, req, "/v1/jobs")
+    let events = srv.path_is(server, req, "/v1/events")
+    let tail = srv.path_tail(server, req, "/v1/jobs/", ctx.reply)
+    if !collection && !events && tail < 0:
+        return 404
+    let tenant = ctx.user.tenant
+    if tenant == 0:
+        return 401
+    let owner = try host.bind_number(ctx, tenant)
+    if collection && srv.method_is(server, req, "POST"):
+        return try submit(server, ctx)
+    if !srv.method_is(server, req, "GET"):
+        return 405
+    if collection:
+        let after = try host.parameter(server, ctx, "after", 0, 2147483647)
+        let limit = try host.parameter(server, ctx, "limit", 8, 8)
+        if limit == 0:
+            return 400
+        let cursor = try host.bind_number(ctx, after)
+        let count = try host.bind_number(ctx, limit)
+        return host.query(ctx, LIST_JOBS)
+    if events:
+        let last = try host.last_event(server, ctx)
+        let position = try host.bind_number(ctx, last)
+        return host.events(ctx, EVENTS, last)
+    let length = srv.path_tail(server, req, "/v1/jobs/", ctx.reply)
+    let id = try host.bind_uuid(ctx, length)
+    return host.query(ctx, READ_JOB)
+
+func job_statement(op: Int) -> String:
+    if op == CREATE_JOB:
+        return "SELECT * FROM jobs.submit($1::int,$2::text,$3::jsonb,$4::text)"
+    if op == READ_JOB:
+        return "SELECT * FROM jobs.read($1::int,$2::uuid)"
+    if op == LIST_JOBS:
+        return "SELECT * FROM jobs.page($1::int,$2::int,$3::int)"
+    if op == EVENTS:
+        return "SELECT * FROM jobs.events($1::int,$2::int)"
+    return ""
+
+func job_row(ctx: inout host.Context, db: borrow pool.Service, lease: pool.Lease)
+-> Int throws fault.Fault:
+    if ctx.operation == LIST_JOBS:
+        let page = try row_Page(ctx.data, db, lease)
+        return try host.body(ctx, page.body)
+    if ctx.operation == EVENTS:
+        let batch = try row_Events(ctx.data, db, lease)
+        if batch.code.value == 409:
+            ctx.status = 409
+            return 0
+        return try host.batch(ctx, batch.cursor1.value, batch.body)
+    let row = try row_JobResult(ctx.data, db, lease)
+    if row.code.value == 409 || row.code.value == 404:
+        ctx.status = row.code.value
+        return 0
+    if row.code.value != 200 || row.id.is_null || row.state.is_null || row.position.is_null:
+        throw fault.validation(0, rec.COLUMN)
+    let job = Job(id: row.id, state: row.state, position: row.position)
+    return try encode_Job(ctx.data, ctx.reply, job)

@@ -1,265 +1,107 @@
-// One process owns its HTTP sessions, connection pool, and application scratch.
+// A prefork worker owns one bounded HTTP server and its share of the DB pool.
 module benchmarks.techempower.tetra.native.worker
 
 import benchmarks.techempower.tetra.native.app as app
 import benchmarks.techempower.tetra.native.settings as settings
+import lib.core.http.server as srv
 import lib.core.http.session as http
-import lib.core.net.poll as clock
+import lib.core.net.reactor as r
 import lib.core.net.resolver as resolver
 import lib.core.net.socket as net
 import lib.core.postgres.client as pg
-import lib.core.postgres.pool as pgpool
+import lib.core.postgres.pool as pool
 import lib.core.tls as tls
 import lib.core.wire as wire
-import lib.sys.linux as linux
 
-struct Slot:
-    tag: u64
-    expires: i64
-    session: http.Session
-
-struct Loop:
-    slots: wire.Buffer
-    events: wire.Buffer
-    work: wire.Buffer
-    epoll: i64
-    generation: u64
-    free_hint: Int
-    timeout: Int
-
-const CLIENTS: Int = 512
-const BATCH: Int = 64
-const EPOLL_EXCLUSIVE: Int = 0x10000000
-const EPOLL_PEER_CLOSED: Int = 0x2000
-const INDEX_MASK: Int = 1023
-
-func slot_at(loop: inout Loop, index: Int) -> *mut Slot:
-    unsafe:
-        let size = sizeof(Slot) as Int
-        return wire.write_ptr(loop.slots, index * size, size) as *mut Slot
-
-func watch(loop: inout Loop, fd: Int, flags: u32, tag: u64) -> Int
+pub func queue(capacity: Int) -> r.Queue
 uses io:
-    unsafe:
-        let size = sizeof(linux.EpollEvent) as Int
-        let event = wire.write_ptr(loop.events, BATCH * size, size) as *mut linux.EpollEvent
-        event.write(linux.EpollEvent(events: flags, data: tag))
-        let input = event as *const linux.EpollEvent
-        return linux.epoll_ctl(loop.epoll, linux.EPOLL_CTL_ADD, fd as i64, input) as Int
+    return r.open(app.CLIENTS + capacity + 2)
 
-func close_slot(loop: inout Loop, index: Int, slot: inout Slot) -> Int
-uses io, link:
-    // The descriptor has no aliases. Closing it also removes the epoll registration.
-    http.close(slot.session)
-    slot.tag = 0u64
-    loop.free_hint = index
-    return 0
-
-func expire(loop: inout Loop, now: i64) -> Int
-uses io, link:
-    if loop.slots.status != 0:
-        return 0
-    var i: Int = 0
-    while i < CLIENTS:
-        unsafe:
-            let address = slot_at(loop, i)
-            var slot = address.read()
-            if slot.tag != 0u64 && slot.expires <= now:
-                close_slot(loop, i, slot)
-                address.write(slot)
-        i = i + 1
-    return 0
-
-func add_client(loop: inout Loop, socket: net.TcpStream, now: i64) -> Int
-uses io, link:
-    var index = loop.free_hint
-    var scanned: Int = 0
-    let max_generation = 0x3fffffffffffffu64
-    while scanned < CLIENTS && loop.generation < max_generation:
-        unsafe:
-            let address = slot_at(loop, index)
-            let slot = address.read()
-            if slot.tag == 0u64:
-                let limits = http.Limits(head_bytes: 8192, body_bytes: 0, timeout_ms: loop.timeout)
-                var session = http.from_accepted(socket, limits)
-                if session.status != 0:
-                    http.close(session)
-                    return 0
-                loop.generation = loop.generation + 1u64
-                let tag = loop.generation << 10 | (index + 1) as u64
-                let flags = (linux.EPOLLIN | EPOLL_PEER_CLOSED) as u32
-                let result = watch(loop, http.descriptor(session), flags, tag)
-                if result != 0:
-                    http.close(session)
-                    return result
-                let deadline = now + loop.timeout as i64
-                address.write(Slot(tag: tag, expires: deadline, session: session))
-                loop.free_hint = (index + 1) % CLIENTS
-                return 0
-        scanned = scanned + 1
-        index = (index + 1) % CLIENTS
-    var excess = socket
-    net.close(excess)
-    if loop.generation == max_generation:
-        return -linux.EIO
-    return 0
-
-func accept_clients(loop: inout Loop, listener: borrow net.TcpListener, now: i64) -> Int
-uses io, link:
-    var accepted: Int = 0
-    while accepted < BATCH:
-        let stream = net.accept(listener)
-        if stream.status == -linux.EAGAIN:
-            return 0
-        if stream.status == 0:
-            let added = add_client(loop, stream, now)
-            if added != 0:
-                return added
-        else if stream.status != -103:
-            // ECONNABORTED can occur if a client closes before accept.
-            return stream.status
-        accepted = accepted + 1
-    return 0
-
-func process(
-    loop: inout Loop,
-    handler: inout app.App,
-    pool: inout pgpool.Pool,
-    event: linux.EpollEvent
+pub func serve(
+    db: inout pool.Service,
+    q: inout r.Queue,
+    listener: inout net.TcpListener,
+    timeout: Int,
+    secret: wire.View,
+    accepts: Int,
+    cap: cap.io
 ) -> Int
-uses io, link:
-    let index = (event.data & INDEX_MASK as u64) as Int - 1
-    if index < 0 || index >= CLIENTS:
-        return -linux.EIO
-    unsafe:
-        let address = slot_at(loop, index)
-        var slot = address.read()
-        if slot.tag != event.data:
-            return 0
-        var status = app.serve_request(handler, slot.session, pool)
-        while status == 0 && http.reusable(slot.session) && http.has_unread(slot.session):
-            status = app.serve_request(handler, slot.session, pool)
-        if status != 0 || !http.reusable(slot.session):
-            close_slot(loop, index, slot)
-        else:
-            let now = clock.now_ms(loop.work)
-            if now < 0i64:
-                return -linux.EIO
-            slot.expires = now + loop.timeout as i64
-        address.write(slot)
-    return 0
-
-func connect_at(config: borrow settings.Config, capacity: Int, index: Int) -> pgpool.Pool
-uses io, link:
-    let ca = tls.client_context_bytes(config.ca_file)
-    let endpoint = resolver.at(config.upstream, index)
-    let options = pg.Options(endpoint: endpoint, timeout_ms: config.timeout_ms, frame_bytes: 65536)
-    let pool = pgpool.open_bytes(
-        capacity,
-        options,
-        ca,
-        config.peer,
-        config.user,
-        config.database,
-        config.password.data,
-        config.password.len
-    )
-    return pool
-
-func open_pool(config: borrow settings.Config, capacity: Int) -> pgpool.Pool
-uses io, link:
-    var index: Int = 0
-    var pool = connect_at(config, capacity, index)
-    while pool.status == pg.IO && index + 1 < config.upstream.len:
-        index = index + 1
-        pool = connect_at(config, capacity, index)
-    return pool
-
-func events(
-    loop: inout Loop,
-    config: borrow settings.Config,
-    listener: borrow net.TcpListener,
-    handler: inout app.App,
-    pool: inout pgpool.Pool
-) -> Int
-uses io, link:
-    var period: Int = 1000
-    if config.timeout_ms < period:
-        period = config.timeout_ms
-    var now = clock.now_ms(loop.work)
-    if now < 0i64:
-        return -linux.EIO
-    var sweep = now + period as i64
-    var retry = now
-    unsafe:
-        let size = sizeof(linux.EpollEvent) as Int
-        let batch = wire.write_ptr(loop.events, 0, BATCH * size) as *mut linux.EpollEvent
-        while true:
-            let timeout = (sweep - now) as i32
-            let count = linux.epoll_wait(loop.epoll, batch, BATCH as i32, timeout)
-            if count < 0i64 && count != -linux.EINTR as i64:
-                return count as Int
-            now = clock.now_ms(loop.work)
-            if now < 0i64:
-                return -linux.EIO
-            var i: Int = 0
-            while i < count as Int:
-                let event = __method.read(batch.offset(i as isize))
-                var status: Int = 0
-                if event.data == 0u64:
-                    status = accept_clients(loop, listener, now)
-                else:
-                    status = process(loop, handler, pool, event)
-                if status != 0:
-                    return status
-                i = i + 1
-            now = clock.now_ms(loop.work)
-            if now < 0i64:
-                return -linux.EIO
-            if now >= sweep:
-                expire(loop, now)
-                sweep = now + period as i64
-                if now >= retry && pgpool.counts(pool).vacant > 0:
-                    pgpool.refill(pool, config.password.data, config.password.len)
-                    retry = now + 1000i64
-    return -linux.EIO
-
-pub func run(config: borrow settings.Config, listener: borrow net.TcpListener, index: Int) -> Int
-uses io, link:
-    var capacity = config.pool_size / config.workers
-    if index < config.pool_size % config.workers:
-        capacity = capacity + 1
-    var pool = open_pool(config, capacity)
-    defer:
-        pgpool.close(pool)
-    if pool.status != 0:
-        settings.say(2i64, "Could not open the verified PostgreSQL connection pool.\n")
-        return 1
+uses io, link, runtime:
     var handler = app.open()
     defer:
         app.close(handler)
     if handler.status != 0:
         return 1
-    var loop = Loop(
-        slots: wire.allocate(CLIENTS * sizeof(Slot) as Int),
-        events: wire.allocate((BATCH + 1) * sizeof(linux.EpollEvent) as Int),
-        work: wire.allocate(clock.WORK_BYTES),
-        epoll: linux.epoll_create(linux.EPOLL_CLOEXEC as u32),
-        generation: 0u64,
-        free_hint: 0,
-        timeout: config.timeout_ms,
-    )
+    let limits = http.Limits(head_bytes: 8192, body_bytes: 0, timeout_ms: timeout)
+    let options = srv.Options(clients: app.CLIENTS, idle_ms: timeout, limits: limits)
+    var server = srv.open_for(net.take_listener(listener), options, q, accepts)
     defer:
-        expire(loop, 9223372036854775807i64)
-        if loop.epoll >= 0i64:
-            linux.close(loop.epoll)
-        wire.close(loop.work)
-        wire.close(loop.events)
-        wire.close(loop.slots)
-    let buffers_ok = loop.slots.status == 0 && loop.events.status == 0 && loop.work.status == 0
-    if !buffers_ok || loop.epoll < 0i64:
-        return 1
-    let flags = (linux.EPOLLIN | EPOLL_EXCLUSIVE) as u32
-    if watch(loop, net.listener_descriptor(listener), flags, 0u64) != 0:
-        return 1
-    return events(loop, config, listener, handler, pool)
+        srv.close(server, q)
+    while server.status == 0 && db.status == 0:
+        let turn = srv.poll(server, q)
+        if turn.kind == 0:
+            let status = r.wait_process(q, turn.event, cap)
+            if status != 0 && status != r.TIMEOUT:
+                return 1
+        else if turn.kind == srv.REQUEST:
+            app.request(handler, server, q, db, turn.request)
+        else if turn.kind == srv.CANCELED:
+            app.cancel(handler, db, q, turn.request)
+        else if turn.kind == srv.EXTERNAL:
+            let result = pool.advance(db, q, turn.event, secret)
+            app.database(handler, server, q, db, result)
+        else if turn.kind == srv.DRAINED:
+            return 0
+        else:
+            return 1
+    return 1
+
+// The supervisor owns SIGCHLD, SIGTERM and SIGINT. Do not start an actor
+// reactor before fork: the child would inherit the queue without its thread.
+pub func prepare(db: inout pool.Service, q: inout r.Queue, secret: wire.View, cap: cap.io) -> Int
+uses io, link, runtime:
+    while db.status == 0 && pool.stats(db).vacant > 0:
+        let event = r.poll_one(q)
+        if event.status == r.IDLE:
+            let waited = r.wait_process(q, event, cap)
+            if waited != 0 && waited != r.TIMEOUT:
+                return waited
+        else:
+            let result = pool.advance(db, q, event, secret)
+            if result.status != 0:
+                return result.status
+    return db.status
+
+pub func run(
+    config: borrow settings.Config,
+    listener: inout net.TcpListener,
+    index: Int,
+    cap: cap.io
+) -> Int
+uses io, link, runtime:
+    var capacity = config.pool_size / config.workers
+    if index < config.pool_size % config.workers:
+        capacity += 1
+    var q = queue(capacity)
+    defer:
+        r.close(q)
+    var address = 0
+    while address < config.upstream.len:
+        let ca = tls.client_context_bytes(config.ca_file)
+        let endpoint = resolver.at(config.upstream, address)
+        let opts = pg.Options(endpoint: endpoint, timeout_ms: config.timeout_ms, frame_bytes: 65536)
+        var db = pool.start(
+            q, app.CLIENTS + 1, capacity, app.CLIENTS, opts, ca,
+            config.peer, config.user, config.database
+        )
+        let status = prepare(db, q, config.password, cap)
+        if status == 0:
+            let exit = serve(db, q, listener, config.timeout_ms, config.password, -1, cap)
+            pool.stop(db, q)
+            return exit
+        pool.stop(db, q)
+        if status != pg.IO:
+            break
+        address += 1
+    settings.say(2i64, "Could not open the verified PostgreSQL connection pool.\n")
+    return 1

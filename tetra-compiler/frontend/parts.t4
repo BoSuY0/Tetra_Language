@@ -149,7 +149,7 @@ uses io:
             let leaf = wire.View(data: name, len: len0)
             if diagnostic.remember(host.length(), base, leaf) < 0:
                 return host.fail("diagnostic source path limit")
-        start = host.read_source(fd as Int)
+        start = host.read_module(fd as Int)
     current += 1
     if current == count:
         linux.close(directory as i64)

@@ -18,7 +18,6 @@ import driver.temporary as stage
 import driver.transport as http
 import lib.core.json.codec as codec
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import link.image as bin
 import runtime.deflate as deflate
 import runtime.entries as entries
@@ -91,7 +90,10 @@ uses io:
     if flags.has("trust"):
         trust = paths.read(flags.path("trust"))
     let item = entry.Item(id: cap.value(m, cap.ID), revision: cap.value(m, cap.VERSION),
-        target: target, channel: channel, hub: label(hub, channel), trust: trust)
+        target: target,
+        channel: channel,
+        hub: label(hub, channel),
+        trust: trust)
     let path = install(store, item, raw, entry.metadata(item, m, raw))
     if hub:
         bin.raw("TetraHub ")
@@ -111,7 +113,7 @@ uses io:
     if fd < 0:
         return host.fail("cannot open package index")
     defer:
-        linux.close(fd as i64)
+        files.close(fd)
     entries.start(0)
     var first: Int = 0
     while entries.advance(fd, 0):
@@ -142,7 +144,11 @@ uses io:
     return id
 
 func deliver(
-    source: Int, dest: Int, network: Bool, hub: Bool, format: Int
+    source: Int,
+    dest: Int,
+    network: Bool,
+    hub: Bool,
+    format: Int
 ) -> Int
 uses io:
     let id = flags.value("id")
@@ -170,7 +176,8 @@ uses io:
         trust = document(dir, "trust.snapshot.json", network)
     let channel = doc.required(d, 0, "channel")
     let item = entry.Item(id: id, revision: revision, target: target, channel: channel,
-        hub: doc.required(d, 0, "hub"), trust: trust)
+        hub: doc.required(d, 0, "hub"),
+        trust: trust)
     let n = bytes(dir, "package.todex", network, src)
     if n <= 0:
         return host.fail("missing published package")

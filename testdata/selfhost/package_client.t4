@@ -1,0 +1,17 @@
+module main
+import jobwire as wire
+import jobpolicy as gate
+
+func main() -> Int:
+    let head = wire.Cursor(tenant: 7, sequence: 3)
+    let event = wire.Cursor(tenant: 7, sequence: 4)
+    if gate.decide(7, head, event) != gate.ACCEPT:
+        return 1
+    if gate.decide(8, head, event) != gate.DENIED:
+        return 2
+    if gate.decide(7, head, head) != gate.REPLAY:
+        return 3
+    let gap = wire.Cursor(tenant: 7, sequence: 6)
+    if gate.decide(7, head, gap) != gate.GAP:
+        return 4
+    return 0

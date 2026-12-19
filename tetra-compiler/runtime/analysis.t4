@@ -5,9 +5,25 @@ module runtime.analysis
 import lib.sys.linux as linux
 import lib.core.wire as wire
 
+var sheet_table: [24580]Int
+var sheet_arena: ptr
+var sheet_order: [4097]Int
+var sheet_loaded: Int
+var sheet_current: Int
+var sheet_root: Int
+var sheet_starts: [8192]Int
+var sheet_stops: [8192]Int
+var sheet_edits: Int
+var sheet_replacement: [128]u8
+var sheet_width: Int
+var pathname: [4096]u8
+var sheet_scratch: ptr
 var pipefd: [2]Int
-var packet: [144]Int
-var payload: [262144]Int
+var packet: [149]Int
+var payload: [393216]Int
+var verdict: [1]Int
+var expected: Int
+var changed: Bool
 var seen: [65536]Int
 var output: Int
 var selected: Int
@@ -16,6 +32,32 @@ var mode: Int
 pub const SYMBOLS: Int = 1
 pub const REFERENCES: Int = 2
 pub const FORMAT: Int = 3
+pub const VALIDATE: Int = 4
+pub const FIX: Int = 5
+
+pub func qualifier() -> Int:
+    packet[147] = 1
+    return 0
+
+pub func needs_import() -> Bool:
+    return packet[147] != 0 && last() > first()
+
+pub func affected() -> Int:
+    return packet[148]
+
+pub func workspace() -> Bool:
+    return active() && sheet_entry() != 0
+
+pub func validating() -> Bool:
+    return mode == VALIDATE
+
+func relative(at: Int) -> Int:
+    if !workspace():
+        return at
+    let start = sheet_base(sheet_chosen())
+    if start < 0:
+        return -1
+    return at - start
 
 pub func formatting() -> Bool:
     return mode == FORMAT
@@ -23,15 +65,27 @@ pub func formatting() -> Bool:
 pub func active() -> Bool:
     return output != 0
 
+// Symbol requests and rename validation need the complete reference tape.
+pub func diagnostics_only() -> Bool:
+    return active() && mode == 0 && selected < 0
+
 pub func location(start: Int, end: Int, row: Int, col: Int, code: Int) -> Int:
-    if start >= 0 && start <= limit:
-        packet[0] = start
-        packet[1] = end
+    let at = relative(start)
+    if at >= 0 && at <= limit:
+        packet[0] = at
+        packet[1] = relative(end)
         packet[141] = row
         packet[142] = col
         packet[143] = code
-        if end > limit:
+        if packet[1] > limit:
             packet[1] = limit
+    else if workspace():
+        let id = sheet_owner(start)
+        if id > 0:
+            packet[148] = id
+            packet[0] = start - sheet_base(id)
+            packet[1] = end - sheet_base(id)
+            packet[143] = code
     return start
 
 pub func row() -> Int:
@@ -50,44 +104,70 @@ pub func code() -> Int:
         return 2001
     return packet[143]
 
-pub func reference(t: Int, start: Int, end: Int, first: Int, last: Int, kind: Int) -> Int:
-    if first < 0 || last > limit || start < 0 || end > limit || start >= end:
+pub func reference(
+    t: Int,
+    origin: Int,
+    start: Int,
+    end: Int,
+    first: Int,
+    last: Int,
+    kind: Int
+) -> Int:
+    if start < 0 || start >= end || first < 0:
         return start
-    if start <= selected && selected < end:
+    if workspace():
+        if sheet_owner(start) == 0 || sheet_owner(first) == 0:
+            return start
+    else if last > limit || end > limit:
+        return start
+    let local = relative(start)
+    if local >= 0 && local <= selected && selected < local + end - start:
         packet[2] = first
         packet[3] = last
-    if mode != REFERENCES && (mode != SYMBOLS || kind == 0 || kind == 4 || kind == 5):
-        return start
+    if mode != REFERENCES && mode != VALIDATE:
+        if mode != SYMBOLS || kind == 0 || kind == 4 || kind == 5 ||
+           local < 0 || local >= limit:
+            return start
     let mask = 1 << (t & 31)
     if seen[t >> 5] & mask != 0 || packet[136] < 0:
         return start
     seen[t >> 5] = seen[t >> 5] | mask
     let offset = packet[136] / 4
-    if offset >= 262144:
+    if offset >= 393216:
         packet[136] = -1
         return start
-    payload[offset] = start
-    payload[offset + 1] = end
-    payload[offset + 2] = first
-    payload[offset + 3] = kind
-    packet[136] = packet[136] + 16
+    if validating():
+        // Renaming one identifier must preserve every binding in the token tape.
+        if payload[offset + 4] != t || payload[offset + 5] != origin:
+            changed = true
+    else:
+        payload[offset] = start
+        payload[offset + 1] = end
+        if mode == SYMBOLS:
+            payload[offset] = local
+            payload[offset + 1] = local + end - start
+        payload[offset + 2] = first
+        payload[offset + 3] = kind
+        payload[offset + 4] = t
+        payload[offset + 5] = origin
+    packet[136] = packet[136] + 24
     return start
 
 pub func count() -> Int:
-    return packet[136] / 16
+    return packet[136] / 24
 
 pub func item(index: Int, field: Int) -> Int:
-    return payload[index * 4 + field]
+    return payload[index * 6 + field]
 
 pub func text() -> wire.View:
     unsafe:
         return wire.View(data: payload.ptr as *const u8, len: packet[136])
 
 pub func missing_io(first: Int, last: Int, insert: Int, more: Bool) -> Int:
-    if first >= 0 && first < last && insert >= last && insert < limit:
-        packet[137] = first
-        packet[138] = last
-        packet[139] = insert
+    if relative(first) >= 0 && first < last && insert >= last && relative(insert) < limit:
+        packet[137] = relative(first)
+        packet[138] = relative(last)
+        packet[139] = relative(insert)
         if more:
             packet[140] = 1
     return first
@@ -105,11 +185,18 @@ pub func has_uses() -> Bool:
     return packet[140] != 0
 
 pub func replacement(start: Int, end: Int, number: Int) -> Int:
-    if start >= 0 && end <= limit && start < end:
-        packet[4] = start
-        packet[5] = end
+    if relative(start) >= 0 && relative(end) <= limit && start < end:
+        packet[4] = relative(start)
+        packet[5] = relative(end)
         packet[6] = number
     return start
+
+pub func mutable(at: Int) -> Int:
+    packet[146] = 1
+    return replacement(at, at + 3, 0)
+
+pub func make_mutable() -> Bool:
+    return packet[146] == 1
 
 func write_all(data: *const u8, length: Int) -> Int
 uses io:
@@ -135,10 +222,25 @@ uses io:
         packet[n + 8] = wire.view_byte(detail, n - message.len)
         n += 1
     packet[7] = n
+    if validating() || mode == FIX:
+        verdict[0] = 0
+        if n == 0 && (mode == FIX || !changed && packet[136] == expected):
+            verdict[0] = 1
+        unsafe:
+            write_all(verdict.ptr as *const u8, 4)
+            linux.syscall1(231u64, 0u64)
     packet[136] = data.len
+    packet[144] = 0
+    packet[145] = 0
+    if workspace() && (mode == REFERENCES || mode == SYMBOLS || mode == 0):
+        packet[144] = sheet_rows()
+        packet[145] = sheet_size()
     unsafe:
-        if write_all(packet.ptr as *const u8, 576) == 576 && data.len <= 1048576:
+        if write_all(packet.ptr as *const u8, 596) == 596 && data.len <= 1572864:
             write_all(data.data, data.len)
+            if packet[144] > 0:
+                write_all(sheet_metadata() as *const u8, 8 + packet[144] * 24)
+                write_all(sheet_storage() as *const u8, packet[145])
         linux.syscall1(231u64, 0u64)
     return 0
 
@@ -182,8 +284,10 @@ uses io:
         selected = cursor
         limit = bytes
         mode = operation
+        sheet_retry()
+        expected = packet[136]
         var k: Int = 0
-        while k < 144:
+        while k < 149:
             packet[k] = 0
             k += 1
         // Bound a malformed or very expensive request without arming the server's timer.
@@ -195,16 +299,27 @@ uses io:
         return -1
     var ok = false
     unsafe:
-        if receive(packet.ptr as *mut u8, 576) == 576:
+        if operation == VALIDATE || operation == FIX:
+            ok = receive(verdict.ptr as *mut u8, 4) == 4
+        else if receive(packet.ptr as *mut u8, 596) == 596:
             let bytes0 = packet[136]
-            if bytes0 >= 0 && bytes0 <= 1048576:
+            if bytes0 >= 0 && bytes0 <= 1572864:
                 ok = receive(payload.ptr as *mut u8, bytes0) == bytes0
+                if ok && packet[144] > 0:
+                    let n = 8 + packet[144] * 24
+                    let m = packet[145]
+                    ok = packet[144] <= 4096 && m >= 0 && m <= 8388608 &&
+                        receive(sheet_metadata(), n) == n && receive(sheet_storage(), m) == m
+                    if ok:
+                        sheet_restore()
     linux.close(pipefd[0] as i64)
     var status = linux.syscall4(61u64, pid as u64, 0u64, 0u64, 0u64)
     while status == -4i64:
         status = linux.syscall4(61u64, pid as u64, 0u64, 0u64, 0u64)
     if status != pid || !ok:
         return -1
+    if (operation == VALIDATE || operation == FIX) && verdict[0] == 0:
+        return -2
     return 1
 
 pub func first() -> Int:

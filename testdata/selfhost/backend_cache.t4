@@ -1,0 +1,268 @@
+// Real loopback Valkey. Only this test owns the process it pauses or stops.
+// Inspect fixed keys over RESP, independently of the service's RESP3 codec.
+module backend_cache
+
+import backend_api as api
+import backend_fixture as fx
+import backend_process as service
+import driver.spelling as str
+import lib.core.http.message as msg
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.wire as w
+import link.image as bin
+import runtime.clock as clock
+
+const PAYLOAD: String = "{\"message\":\"payload-marker\",\"priority\":2}"
+var cache: Int
+var path: Int
+var key: Int
+var other: Int
+var job: Int
+var limit: Int
+
+func start() -> proc.Child
+uses io, link:
+    var cmd = proc.command("/usr/bin/valkey-server")
+    defer:
+        proc.close_command(cmd)
+    proc.inherit_environment(cmd, false)
+    proc.arg(cmd, "--bind")
+    proc.arg(cmd, "127.0.0.1")
+    proc.arg(cmd, "--port")
+    bin.number(cache)
+    proc.arg_view(cmd, bin.view())
+    bin.rewind(0)
+    proc.arg(cmd, "--save")
+    proc.arg(cmd, "")
+    proc.arg(cmd, "--appendonly")
+    proc.arg(cmd, "no")
+    proc.arg(cmd, "--protected-mode")
+    proc.arg(cmd, "yes")
+    proc.arg(cmd, "--maxclients")
+    proc.arg(cmd, "16")
+    proc.arg(cmd, "--maxmemory")
+    proc.arg(cmd, "16mb")
+    proc.arg(cmd, "--maxmemory-policy")
+    proc.arg(cmd, "allkeys-lru")
+    proc.arg(cmd, "--dir")
+    proc.arg(cmd, ".")
+    proc.arg(cmd, "--loglevel")
+    proc.arg(cmd, "warning")
+    return proc.spawn_group(cmd, 0)
+
+func blob(value: Int) -> Int
+uses io:
+    bin.byte0(36)
+    bin.number(str.text(value).len)
+    bin.raw("\r\n")
+    str.emit(value)
+    return bin.raw("\r\n")
+
+func number(data: borrow w.Buffer, end: Int) -> Int:
+    var n = 0
+    for i in 1..<end:
+        let c = w.byte_at(data, i) - 48
+        if c < 0 || c > 9 || n > 65536:
+            return -1
+        n = n * 10 + c
+    return n
+
+func command(op: borrow String, name: Int, value: Int = 0) -> Int
+uses io:
+    var sock = net.tcp_connect(net.loopback4(cache), 1000)
+    if sock.status != 0:
+        return -1
+    let at = bin.pos()
+    var data = w.allocate(8192)
+    defer:
+        bin.rewind(at)
+        w.close(data)
+        net.close(sock)
+    if value == 0:
+        bin.raw("*2\r\n")
+    else:
+        bin.raw("*3\r\n")
+    blob(str.literal(op))
+    blob(name)
+    if value != 0:
+        blob(value)
+    if !api.send(sock, bin.tail(at)):
+        return -1
+    var n = 0
+    var end = msg.NOT_FOUND
+    while end == msg.NOT_FOUND:
+        let got = net.read(sock, data, n, 8192 - n)
+        if got <= 0:
+            return -1
+        n += got
+        end = msg.line_end(data, 0, n)
+    if end < 2:
+        return -1
+    if w.equals_text(data, 0, "$-1\r\n"):
+        return 0
+    if w.equals_text(data, 0, "+OK\r\n"):
+        return 1
+    if w.byte_at(data, 0) == 58:
+        return number(data, end)
+    let size = number(data, end)
+    if w.byte_at(data, 0) != 36 || size <= 0 || size + end + 4 > 8192 ||
+       !api.exact(sock, data, n, size + end + 4 - n) ||
+       !w.equals_text(data, end + 2 + size, "\r\n"):
+        return -1
+    return str.intern(w.view(data, end + 2, size))
+
+func ready(child: borrow proc.Child) -> Bool
+uses io:
+    let until = clock.now() + 3000000000i64
+    while clock.now() < until:
+        let info = command("INFO", str.literal("server"))
+        if info > 0:
+            let at = bin.pos()
+            bin.raw("process_id:")
+            bin.number(proc.pid(child))
+            bin.raw("\r\n")
+            let id = bin.tail(at)
+            let bytes = str.text(info)
+            var ok = false
+            for i in 0..<(bytes.len - id.len + 1):
+                if w.view_byte(bytes, i) != 112:
+                    continue
+                unsafe:
+                    let ptr0 = bytes.data.offset(i as isize)
+                    ok = ok || bin.compare(w.View(data: ptr0, len: id.len), id) == 0
+            bin.rewind(at)
+            return ok
+        clock.until(clock.now() + 10000000i64)
+    return false
+
+func queued(port: Int) -> Int
+uses io:
+    return api.metric(port, "tetra_pool_queued_total")
+
+func read(port: Int) -> Bool
+uses io:
+    return api.get(port, 7, path, 200) == job
+
+func stalled(port: Int, server: borrow proc.Child) -> Bool
+uses io:
+    if proc.kill(server, 19) != 0:
+        return false
+    defer:
+        proc.kill(server, 18)
+    var first = api.begin(port, 7, path, "", "")
+    var second = api.begin(port, 7, path, "", "")
+    var third = api.begin(port, 7, path, "", "")
+    var fourth = api.begin(port, 7, path, "", "")
+    let ok = api.health(port) && first.status == 0
+    net.close(first)
+    let b = api.finish(second, 200)
+    let c = api.finish(third, 200)
+    let d = api.finish(fourth, 200)
+    return ok && b == job && c == job && d == job
+
+func inspect(port: Int, server: borrow proc.Child) -> Int
+uses io:
+    if !read(port) || command("GET", key) != job:
+        return 4
+    let ttl = command("PTTL", key)
+    let before = queued(port)
+    if ttl <= 0 || ttl > 2000 || before < 0 || !read(port) || queued(port) != before:
+        return 5
+    if command("SET", other, job) != 1 || api.get(port, 8, path, 404) != 0 ||
+       api.get(port, 0, path, 401) != 0:
+        return 6
+    if command("GET", str.literal("t4:rate:8")) != str.literal("1"):
+        return 7
+    let changed = api.expected(api.identifier(job), "failed")
+    let start_count = queued(port)
+    if command("SET", key, changed) != 1 || !read(port) || queued(port) != start_count + 1 ||
+       command("GET", key) != job:
+        return 8
+    if api.submit(port, "cache", PAYLOAD) != job || command("GET", key) != 0:
+        return 9
+    if command("DEL", limit) != 1:
+        return 10
+    for i in 0..<12:
+        if !read(port):
+            return 11
+    if api.get(port, 7, path, 429) != 0 || api.get(port, 8, path, 404) != 0 ||
+       command("GET", limit) != str.literal("13"):
+        return 12
+    let left = command("PTTL", limit)
+    if left <= 0 || left > 1000 || command("DEL", limit) != 1 || !stalled(port, server):
+        return 13
+    print("RESP3 hit without SQL, stale repair, committed invalidation, TTL and tenant limits\n")
+    return 0
+
+func online(port: Int, again: Bool) -> Int
+uses io, link:
+    var server = start()
+    if server.status != 0:
+        return 14
+    var result = 15
+    if ready(server):
+        if again:
+            result = 16
+            if read(port) && command("GET", key) == job:
+                let prior = queued(port)
+                if prior >= 0 && read(port) && queued(port) == prior:
+                    result = 0
+        else:
+            result = inspect(port, server)
+    proc.kill(server, 18)
+    if !fx.stopped(server, 15, 4000):
+        return 17
+    return result
+
+func produce(f: inout fx.Fixture, listener: borrow net.TcpListener) -> Bool
+uses io, link:
+    var child = fx.launch(f, net.local_port(listener), 2)
+    let port = service.announcement(child)
+    let pending = api.submit(port, "cache", PAYLOAD)
+    let id = api.identifier(pending)
+    var ok = id > 0 && pending == api.expected(id, "pending")
+    if ok:
+        path = api.job_path(id)
+        key = str.join(str.literal("t4:job:7:"), "", id)
+        other = str.join(str.literal("t4:job:8:"), "", id)
+        job = api.expected(id, "done")
+        var d = api.accept(listener, id, "payload-marker", 2)
+        ok = d.valid && api.get(port, 7, path, 200) == pending
+        ok = api.reply(d, 200) && ok &&
+            fx.until(f, "SELECT state FROM jobs.job", "done", 2000)
+    return fx.stopped(child, 15, 2000) && ok
+
+func suite(f: inout fx.Fixture) -> Int
+uses io, link:
+    var reserve = net.tcp_listen(net.loopback4(0), 1, 1000)
+    cache = net.local_port(reserve)
+    net.close_listener(reserve)
+    var listener = net.tcp_listen(net.loopback4(0), 2, 3000)
+    defer:
+        net.close_listener(listener)
+        api.close()
+    f.cache_port = cache
+    if !api.start(f) || cache < 1 || listener.status != 0:
+        return 1
+    limit = str.literal("t4:rate:7")
+    if !produce(f, listener):
+        return 2
+    var child = fx.launch(f, 0, 2)
+    let port = service.announcement(child)
+    var result = online(port, false)
+    if result == 0:
+        result = 18
+        if read(port) && service.no_children(child):
+            result = online(port, true)
+    if !fx.stopped(child, 15, 2000):
+        return 19
+    if result == 0 && !fx.check(f.sql, "SELECT count(*) FROM jobs.job", "1"):
+        return 20
+    if result == 0:
+        print("PASS held, canceled, down and restarted Valkey; one durable job\n")
+    return result
+
+func main() -> Int
+uses alloc, io, link, mem:
+    return fx.run_local(suite)

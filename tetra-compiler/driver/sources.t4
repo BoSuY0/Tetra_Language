@@ -3,7 +3,6 @@
 module driver.sources
 
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import link.image as bin
 import runtime.column as column
 import runtime.entries as entries
@@ -123,21 +122,21 @@ uses io:
             visit(fd, entry, append(length, entry), level + 1)
         else if entries.kind(level) == 8 && source(entry):
             record(append(length, entry))
-    linux.close(fd as i64)
+    files.close(fd)
     return count
 
 pub func add(input: wire.View) -> Int
 uses io:
     var fd = files.open(-100, input, 0x200000)
     if cases && fd >= 0 && files.kind(fd) == 10:
-        linux.close(fd as i64)
+        files.close(fd)
         fd = files.source(input)
     if fd == -2:
         return host.fail("no such file or directory")
     if fd < 0:
         return host.fail("cannot open source path")
     let kind = files.kind(fd)
-    linux.close(fd as i64)
+    files.close(fd)
     let n = append(0, input)
     if kind == 8:
         if source(input) || cases:

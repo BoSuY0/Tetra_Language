@@ -35,6 +35,7 @@ const SERVER_SIGNATURE: Int = 4624
 const SERVER_RECEIVED: Int = 4656
 const RAW_NONCE: Int = 4688
 const PHASE: Int = 4706
+const COMPLETED: Int = 4708
 
 // PostgreSQL takes the username from StartupMessage. The SASL username field is empty.
 @cfg(target_os = "linux", target_arch = "x64", target_abi = "sysv")
@@ -137,16 +138,11 @@ func iteration_count(input: borrow wire.Buffer, field: Attribute) -> Int:
     return result
 
 func compute_proof(
-    secret: *const u8,
-    secret_len: Int,
     work: inout wire.Buffer,
     crypto: inout wire.Buffer,
-    transcript_len: Int,
-    salt_len: Int,
-    iterations: Int
+    transcript_len: Int
 ) -> Bool:
     unsafe:
-        let salt = wire.read_ptr(work, SALT, salt_len)
         let salted = wire.write_ptr(work, SALTED, sha.DIGEST_BYTES)
         let client = wire.write_ptr(work, CLIENT_KEY, sha.DIGEST_BYTES)
         let stored = wire.write_ptr(work, STORED_KEY, sha.DIGEST_BYTES)
@@ -154,8 +150,6 @@ func compute_proof(
         let server = wire.write_ptr(work, SERVER_KEY, sha.DIGEST_BYTES)
         let signature = wire.write_ptr(work, SERVER_SIGNATURE, sha.DIGEST_BYTES)
         let transcript = wire.read_ptr(work, 0, transcript_len)
-        if !sha.pbkdf2(secret, secret_len, salt, salt_len, iterations, salted, crypto):
-            return false
         let salted_bytes = salted as *const u8
         let label_client = "Client Key"
         let label_server = "Server Key"
@@ -188,7 +182,30 @@ pub func respond(
     length: Int,
     reply_at: Int
 ) -> Int:
-    if !wire.fits(work, 0, WORK_BYTES) || wire.byte_at(work, PHASE) != 1:
+    var result = 0
+    while result == 0:
+        result = respond_step(secret, secret_len, work, crypto, frame, at, length, reply_at)
+    return result
+
+// Zero means another bounded slice is required. The caller owns all buffers
+// and must not mutate the challenge, secret or workspaces between slices.
+pub func respond_step(
+    secret: *const u8,
+    secret_len: Int,
+    work: inout wire.Buffer,
+    crypto: inout wire.Buffer,
+    frame: inout wire.Buffer,
+    at: Int,
+    length: Int,
+    reply_at: Int
+) -> Int:
+    if !wire.fits(work, 0, WORK_BYTES):
+        return -1
+    let phase = wire.byte_at(work, PHASE)
+    var completed = 0
+    if phase == 3:
+        completed = wire.u32be_at(work, COMPLETED) as Int
+    else if phase != 1:
         return -1
     wire.put_byte(work, PHASE, 0u8)
     if length <= 0 || length > MAX_SERVER_FIRST || !wire.fits(frame, at, length):
@@ -220,6 +237,17 @@ pub func respond(
         salt_len = base64.decode(source, salt.length, target, sha.MAX_PBKDF2_SALT)
     if salt_len <= 0:
         return -1
+    let source_salt = wire.read_ptr(work, SALT, salt_len)
+    let salted = wire.write_ptr(work, SALTED, sha.DIGEST_BYTES)
+    let count = sha.pbkdf2_step(
+        secret, secret_len, source_salt, salt_len, iterations, salted, crypto, completed
+    )
+    if count < 0:
+        return -1
+    if count < iterations:
+        wire.put_u32be(work, COMPLETED, count as u32)
+        wire.put_byte(work, PHASE, 3u8)
+        return 0
     wire.put_byte(work, CLIENT_FIRST_BARE, 44u8)
     wire.copy(work, FIRST_SERVER, frame, at, length)
     let delimiter = FIRST_SERVER + length
@@ -227,7 +255,7 @@ pub func respond(
     let final_at = delimiter + 1
     wire.put_text(work, final_at, "c=biws,r=")
     wire.copy(work, final_at + FINAL_PREFIX, frame, nonce.start, nonce.length)
-    if !compute_proof(secret, secret_len, work, crypto, final_at + final_len, salt_len, iterations):
+    if !compute_proof(work, crypto, final_at + final_len):
         return -1
     wire.copy(frame, reply_at, work, final_at, final_len)
     wire.put_text(frame, reply_at + final_len, ",p=")

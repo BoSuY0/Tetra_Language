@@ -1,0 +1,205 @@
+module frontend.flow
+
+// Rebase both control targets (including lexical joins in the second
+// operand) and references into the lexer. A literal from a default argument
+// or imported constant is outside this body's token range and cannot replay.
+func jump(tag: Int) -> Bool:
+    return tag == ir.JUMP || tag == ir.FALSE || tag == ir.TRUE
+
+func target(tag: Int, a: Int, b: Int, count: Int) -> Bool:
+    if !jump(tag):
+        return true
+    return a > 0 && a <= count + 1 && b >= 0 && b <= count + 1 && (tag != ir.JUMP || b == 0)
+
+func admissible(id: Int, tag: Int, a: Int, b: Int, binding: Int) -> Bool:
+    let tokens = catalog.function_end(id) - sym.body(id)
+    if binding != 0 && (tag != ir.SAVE || binding < 4 || binding / 4 > tokens):
+        return false
+    if tag == ir.BINARY:
+        return a >= 0 && a < tokens && (b == 1 || b == 2)
+    if tag == ir.TEXT:
+        return a >= 0 && a < tokens && b == 0 && lex.kind(sym.body(id) + a) == 3
+    if jump(tag):
+        return true
+    if tag == ir.CALL:
+        return scalar(a) && b == sym.size(a)
+    if tag == ir.RET || tag == ir.NOT:
+        return a == 0 && b == 0
+    if tag == ir.IMM:
+        return b == 1 || b == 0 || b == 2
+    return (tag == ir.LOCAL || tag == ir.SAVE || tag == ir.NEG) && (b == 0 || b == 1)
+
+func valid(id: Int, at: Int) -> Bool:
+    let end = at + HEADER + read_word(at + 4)
+    var i = at + HEADER
+    while i < end:
+        let tag = read_word(i)
+        if !admissible(id, tag, read_word(i + 4), read_word(i + 8), read_word(i + 12)):
+            return false
+        if i + 16 == end && tag != ir.RET:
+            return false
+        if tag == ir.RET && sym.typ(id) == 3 && (i == at + HEADER || read_word(i - 16) != ir.TEXT):
+            return false
+        if !target(tag, read_word(i + 4), read_word(i + 8), read_word(at + 4) / 16):
+            return false
+        i += 16
+    return true
+
+func replay(id: Int, head: Int) -> Bool
+uses io:
+    if directory < 0:
+        return false
+    let m = sym.owner(id)
+    let at = locations[id]
+    if !scalar(id) || start_fn[m] == 0 || !matches(at, identity(id)) || !valid(id, at):
+        checked[m] += 1
+        return false
+    let frame = read_word(at + 12)
+    sym.reserve(frame)
+    ir.patch(head, frame)
+    let n = read_word(at + 4)
+    var i = at + HEADER
+    while i < at + HEADER + n:
+        let tag = read_word(i)
+        var a = read_word(i + 4)
+        var b = read_word(i + 8)
+        if tag == ir.BINARY || tag == ir.TEXT:
+            a += sym.body(id)
+        if jump(tag):
+            a += head
+            if b > 0:
+                b += head
+        if tag == ir.RET && sym.typ(id) == 3:
+            b = ir.pc()
+        let pc = ir.emit(tag, a, b)
+        let d = read_word(i + 12)
+        if d != 0:
+            ir.binding(pc, sym.body(id) - 1 + d / 4, (d & 1) != 0, (d & 2) != 0)
+        i += 16
+    let out = unit_record(id, n, 1, frame, keys[id])
+    if out > 0:
+        wire.copy(fresh, out, old_units, at + HEADER, n)
+        published[id] = true
+    reused[m] += 1
+    lex.seek(catalog.function_end(id))
+    return true
+
+func retain(id: Int, head: Int) -> Int
+uses io:
+    if directory < 0 || !scalar(id) || start_fn[sym.owner(id)] == 0 || published[id] ||
+       sym.first_header(id) != 0 || lex.at() != catalog.function_end(id):
+        return 0
+    let count = ir.pc() - head - 1
+    if count <= 0 || count > MAX_OPS:
+        return 0
+    let undo = used
+    var pos = unit_record(id, count * 16, 1, ir.arg(head), identity(id))
+    if pos == 0:
+        return 0
+    for i in (head + 1)..<ir.pc():
+        let tag = ir.op(i)
+        var a = ir.arg(i)
+        var b = ir.aux(i)
+        if tag == ir.BINARY || tag == ir.TEXT:
+            a -= sym.body(id)
+        if jump(tag):
+            a -= head
+            if b > 0:
+                b -= head
+        // A string result carries a producer PC for ownership analysis. Only
+        // cache direct literal returns with no cleanup between producer and RET.
+        if tag == ir.RET && sym.typ(id) == 3:
+            if b != i || ir.op(i - 1) != ir.TEXT:
+                used = undo
+                return 0
+            b = 0
+        var d = ir.declaration(i)
+        if d != 0:
+            d -= (sym.body(id) - 1) * 4
+        if !admissible(id, tag, a, b, d) || !target(tag, a, b, count) ||
+           i + 1 == ir.pc() && tag != ir.RET:
+            used = undo
+            return 0
+        write_word(pos, tag)
+        write_word(pos + 4, a)
+        write_word(pos + 8, b)
+        write_word(pos + 12, d)
+        pos += 16
+    published[id] = true
+    return 0
+
+var recording: Int
+var native_key: Int
+var code_start: Int
+var fixes: Int
+var stop_pc: Int
+
+// Reuse only position-independent, straight-line code with no fixups or
+// runtime metadata. Also bind the exact post-optimization instruction stream.
+func machine_key(id: Int, head: Int, stop: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    if mark > LIMIT - 65536:
+        return 0
+    bin.append(str.text(keys[id]))
+    bin.word(ir.arg(head))
+    var i = head + 1
+    while i < stop && i - head <= MAX_OPS:
+        let op = ir.op(i)
+        let a = ir.arg(i)
+        if op == ir.CALL || op == ir.ENTER || op == ir.TEXT || jump(op):
+            break
+        bin.word(op)
+        if op == ir.BINARY:
+            if !lex.eq(a, "+") && !lex.eq(a, "-") && !lex.eq(a, "*"):
+                break
+            key_field(host.view(lex.begin(a), lex.end(a) - lex.begin(a)))
+        else:
+            if !admissible(id, op, a, ir.aux(i), 0):
+                break
+            bin.word(a)
+        bin.word(ir.aux(i))
+        if op == ir.RET && (i + 1 == stop || ir.op(i + 1) == ir.ENTER):
+            stop_pc = i + 1
+            return snapshot(mark)
+        i += 1
+    bin.rewind(mark)
+    return 0
+
+func keep_machine(id: Int, key: Int, data: wire.View) -> Int
+uses io:
+    if data.len <= 65536:
+        let at = unit_record(id, data.len, 2, 0, key)
+        if at != 0:
+            wire.put_view(fresh, at, data)
+    return 0
+
+pub func end_machine(pc: Int, relocations: Int) -> Int
+uses io:
+    if recording != 0:
+        if relocations == fixes && pc == stop_pc:
+            keep_machine(recording, native_key, bin.tail(code_start))
+        recording = 0
+    return 0
+
+pub func machine(id: Int, head: Int, limit: Int, relocations: Int, safe: Bool) -> Int
+uses io:
+    if directory < 0:
+        return head
+    let m = sym.owner(id)
+    if safe && published[id]:
+        let key = machine_key(id, head, limit)
+        if key != 0:
+            let at = machines[id]
+            if matches(at, key):
+                let data = wire.view(old_units, at + HEADER, read_word(at + 4))
+                bin.append(data)
+                keep_machine(id, key, data)
+                restored[m] += 1
+                return stop_pc
+            recording = id
+            native_key = key
+            code_start = bin.pos()
+            fixes = relocations
+    emitted[m] += 1
+    return head

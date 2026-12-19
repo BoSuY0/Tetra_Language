@@ -99,6 +99,7 @@ uses io:
         bin.raw(" --stdio [--format=json] | --stdio-smoke FILE [--format=json|toon]\n")
     else if host.argument(op, commands.test_name()) || host.argument(op, "bench"):
         bin.raw(" [--run REGEXP] [--jobs 1..4] [--timeout DURATION] [PATH...]\n")
+        bin.raw("  --require-tests   exit with status 2 if no cases match\n")
         bin.raw("  --report, --format text|json|toon   choose a test result format\n")
         if host.argument(op, commands.test_name()):
             bin.raw("  --target TRIPLE [--abi | --atomic-stress | --fuzz]\n")
@@ -164,6 +165,8 @@ uses io:
     if status != 0 || host.supervising() ||
        host.kind() != 1 && host.kind() != 2 && host.kind() != 6:
         return status
+    if host.checked_inputs():
+        return 0
     bin.rewind(0)
     if host.kind() == 6 || host.todex():
         bin.append(host.destination())

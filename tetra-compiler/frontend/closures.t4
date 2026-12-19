@@ -71,7 +71,7 @@ uses io:
         let field = sym.field_index(record, t)
         if field > 0 && sym.argname(record, field) == sym.token(id):
             return lex.lifetime(t, "mutable capture requires a direct local typed closure")
-    return lex.error(t, "assignment to read-only binding")
+    return lex.readonly(t, sym.token(id))
 
 pub func local(t: Int, start: Int, ty: Int, mutable: Bool) -> Int:
     initializer = start
@@ -472,7 +472,8 @@ func shadowed(first: Int, use: Int) -> Bool:
     return false
 
 func captures(id: Int, first: Int, stop: Int, initial: Int, generic: Bool,
-       stack: Bool, snapshot: Bool) -> Int
+       stack: Bool,
+       snapshot: Bool) -> Int
 uses io:
     var record = initial
     var i = first

@@ -1,0 +1,84 @@
+module lib.core.postgres.value
+
+// One-dimensional PostgreSQL int4[] with the default lower bound and nullable
+// elements. Keep SQL NULL (the cell flag), {} and {NULL} distinct.
+pub func array(s: wire.View, elements: inout wire.Buffer) -> Int throws fault.Fault:
+    if s.len < 2 || byte(s, 0) != 123 || byte(s, s.len - 1) != 125:
+        throw fault.validation(0, INVALID)
+    var pos = 1
+    var count = 0
+    while pos < s.len - 1:
+        if !wire.fits(elements, 5 * count, 5):
+            throw fault.validation(count + 1, LIMIT)
+        let start = pos
+        var value = 0i64
+        if byte(s, pos) == 78:
+            if byte(s, pos + 1) != 85 || byte(s, pos + 2) != 76 || byte(s, pos + 3) != 76:
+                throw fault.validation(count + 1, INVALID)
+            wire.put_byte(elements, count * 5, 0u8)
+            pos += 4
+        else:
+            if byte(s, pos) == 45:
+                pos += 1
+            let first = pos
+            while pos < s.len - 1 && byte(s, pos) >= 48 && byte(s, pos) <= 57:
+                value = value * 10i64 + (byte(s, pos) - 48) as i64
+                if value > 2147483648i64:
+                    throw fault.validation(count + 1, RANGE)
+                pos += 1
+            if pos == first:
+                throw fault.validation(count + 1, INVALID)
+            if first != start:
+                value = -value
+            if value > 2147483647i64:
+                throw fault.validation(count + 1, RANGE)
+            wire.put_byte(elements, count * 5, 1u8)
+        wire.put_u32be(elements, 5 * count + 1, value as u32)
+        count += 1
+        if pos != s.len - 1:
+            if byte(s, pos) != 44 || pos >= s.len - 2:
+                throw fault.validation(count, INVALID)
+            pos += 1
+    return count
+
+pub func element(elements: borrow wire.Buffer, count: Int, index: Int) -> Element
+throws fault.Fault:
+    if index < 0 || index >= count || count > wire.capacity(elements) / 5:
+        throw fault.validation(0, RANGE)
+    let empty = wire.byte_at(elements, 5 * index) == 0
+    return Element(is_null: empty, value: wire.u32be_at(elements, 5 * index + 1) as Int)
+
+pub func write_array(out: inout wire.Buffer, elements: borrow wire.Buffer, count: Int)
+-> Int throws fault.Fault:
+    if count < 0 || count > wire.capacity(elements) / 5 || !wire.put_text(out, 0, "{"):
+        throw fault.validation(0, LIMIT)
+    var pos = 1
+    for i in 0..<count:
+        let item = try element(elements, count, i)
+        if i > 0:
+            if !wire.put_byte(out, pos, 44u8):
+                throw fault.validation(i + 1, LIMIT)
+            pos += 1
+        if item.is_null:
+            if !wire.put_text(out, pos, "NULL"):
+                throw fault.validation(i + 1, LIMIT)
+            pos += 4
+        else:
+            var value = item.value as i64
+            if value < 0i64:
+                if !wire.put_byte(out, pos, 45u8):
+                    throw fault.validation(i + 1, LIMIT)
+                value = -value
+                pos += 1
+            var divisor = 1i64
+            while value / divisor >= 10i64:
+                divisor = divisor * 10i64
+            while divisor > 0i64:
+                let c = 48 + (value / divisor % 10i64) as Int
+                if !wire.put_byte(out, pos, c as u8):
+                    throw fault.validation(i + 1, LIMIT)
+                divisor = divisor / 10i64
+                pos += 1
+    if !wire.put_text(out, pos, "}"):
+        throw fault.validation(0, LIMIT)
+    return pos + 1

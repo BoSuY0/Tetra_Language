@@ -1,0 +1,106 @@
+module backend_tls
+
+func line(child: borrow proc.Child) -> Int
+uses io:
+    for i in 0..<64:
+        if !t.exact(proc.stdout(child), buf, i, 1, 3000):
+            return -1
+        if w.byte_at(buf, i) == 10:
+            if w.equals_text(buf, 0, "peer local\n"):
+                return 1
+            if w.equals_text(buf, 0, "peer remote\n"):
+                return 2
+            if w.equals_text(buf, 0, "resumed\n"):
+                return 3
+            return -1
+    return -1
+
+func digit(c: Int) -> Int:
+    if c >= 48 && c <= 57:
+        return c - 48
+    let low = c | 32
+    if low >= 97 && low <= 102:
+        return low - 87
+    return -1
+
+func number(at: Int, stop: Int, radix: Int) -> Int:
+    var pos = at
+    while pos < stop && w.byte_at(buf, pos) <= 32:
+        pos += 1
+    let start = pos
+    var value = 0
+    while pos < stop:
+        let next = digit(w.byte_at(buf, pos))
+        if next < 0 || next >= radix:
+            break
+        value = value * radix + next
+        pos += 1
+    if pos == start:
+        return -1
+    return value
+
+func blocked(child: borrow proc.Child) -> Int
+uses io:
+    let n = files.read(-100, str.text(t.proc_file(child, "status")), buf)
+    for i in 0..<n:
+        if w.equals_text(buf, i, "SigBlk:"):
+            let value = number(i + 7, n, 16)
+            if value != -1:
+                return value & 65535
+    return -1
+
+func matches(child: borrow proc.Child, reference: Int, n: Int) -> Bool
+uses io:
+    var pos = 0
+    while pos < n:
+        let start = pos
+        while pos < n && w.byte_at(buf, pos) != 10:
+            pos += 1
+        let stop = pos
+        pos += 1
+        if !w.equals_text(buf, start, "tfd:"):
+            continue
+        let target = number(start + 4, stop, 10)
+        let folder = t.proc_file(child, "fd")
+        let path = paths.join(folder, t.numeric(target))
+        let fd = files.input(str.text(path))
+        if fd < 0:
+            continue
+        let same = files.same(fd, reference)
+        files.close(fd)
+        if same:
+            for i in start..<stop:
+                if w.equals_text(buf, i, "events:"):
+                    let flags = number(i + 7, stop, 16)
+                    return flags != -1 && (flags & 1) == 1
+    return false
+
+func watch(child: borrow proc.Child) -> Int
+uses io:
+    return watched_fd(child, 64)
+
+func watched_fd(child: borrow proc.Child, descriptor: Int) -> Int
+uses io:
+    let path = paths.join(t.proc_file(child, "fd"), t.numeric(descriptor))
+    let source = files.input(str.text(path))
+    let info = t.proc_file(child, "fdinfo")
+    let dir = files.directory(-100, str.text(info), false)
+    defer:
+        files.close(source)
+        files.close(dir)
+    if source < 0 || dir < 0:
+        return -1
+    entries.start(0)
+    var scanned = 0
+    while entries.advance(dir, 0):
+        let n = files.read(dir, entries.name(0), buf)
+        if n == -2:
+            continue
+        if n <= 0:
+            return -1
+        scanned += 1
+        if matches(child, source, n):
+            return 1
+    if scanned == 0:
+        return -1
+    return 0

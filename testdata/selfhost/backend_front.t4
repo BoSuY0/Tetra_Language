@@ -1,0 +1,173 @@
+// Exercise the ordinary front separately with a controlled Unix peer and
+// with a real stepped HTTP origin. No service credentials or external client.
+module backend_front
+
+import backend_api as api
+import backend_fixture as fx
+import backend_process as service
+import backend_tool as t
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.http.message as msg
+import lib.core.net.poll as poll
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.wire as w
+import lib.sys.linux as linux
+import runtime.files as files
+
+const GET: String = "GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n"
+const REPLY: String = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+const POST: String = "POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n"
+var port: Int
+var buf: w.Buffer
+var front: proc.Child
+
+func connected() -> net.TcpStream
+uses io:
+    return net.tcp_connect(net.loopback4(port), 2000)
+
+func put(peer: borrow net.TcpStream, text: borrow String) -> Bool
+uses io:
+    return api.send(peer, w.text_view(text))
+
+func same(peer: borrow net.TcpStream, text: borrow String) -> Bool
+uses io:
+    return api.exact(peer, buf, 0, text.len) && w.equals_text(buf, 0, text)
+
+func eof(peer: borrow net.TcpStream) -> Bool
+uses io:
+    return net.read(peer, buf, 0, 1) == 0
+
+func bytes(peer: borrow net.TcpStream, count: Int) -> Bool
+uses io:
+    for i in 0..<count:
+        w.put_byte(buf, i, 120u8)
+    return api.send(peer, w.view(buf, 0, count))
+
+func response(peer: borrow net.TcpStream, status: Int, text: borrow String, count: Int) -> Bool
+uses io:
+    var n = 0
+    while n < 4096:
+        if net.read(peer, buf, n, 1) != 1:
+            return false
+        n += 1
+        if n >= 4 && w.equals_text(buf, n - 4, "\r\n\r\n"):
+            break
+    let header = msg.parse_response(buf, n, false)
+    if header.status != 0 || header.code != status || header.framing != msg.FIXED ||
+       header.length != text.len + count:
+        return false
+    if count == 0:
+        return same(peer, text)
+    if !api.exact(peer, buf, 0, count):
+        return false
+    for i in 0..<count:
+        if w.byte_at(buf, i) != 120:
+            return false
+    return true
+
+func get(peer: borrow net.TcpStream, path: borrow String) -> Bool
+uses io:
+    return put(peer, "GET /") && put(peer, path) &&
+        put(peer, " HTTP/1.1\r\nHost: localhost\r\n\r\n")
+
+func stepped(origin: borrow proc.Child) -> Int
+uses io:
+    var held = connected()
+    defer:
+        net.close(held)
+    if !get(held, "hold") || !t.expects(origin, "held\n", 3000):
+        return 11
+    var partial = connected()
+    var peer = connected()
+    defer:
+        net.close(partial)
+        net.close(peer)
+    if !put(partial, POST) || !put(partial, "\r\n3\r\na") || !get(peer, "item/alpha") ||
+       !response(peer, 200, "alpha", 0):
+        return 12
+    net.close(held)
+    if !get(peer, "query?name=some%20thing") || !response(peer, 200, "some thing", 0) ||
+       !put(partial, "bc\r\n1\r\nd\r\n0\r\nX-Test: x\r\n\r\n") ||
+       !response(partial, 200, "abcd", 0):
+        return 13
+    if !put(partial, POST) || !put(partial, "\r\n0\r\nContent-Length: 1\r\n\r\n") ||
+       !response(partial, 400, "", 0):
+        return 14
+    if !get(peer, "item/first") ||
+       !put(peer, "GET /item/second HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n") ||
+       !response(peer, 200, "first", 0) || !response(peer, 200, "second", 0) || !eof(peer):
+        return 15
+    var limited = connected()
+    var large = connected()
+    defer:
+        net.close(limited)
+        net.close(large)
+    if !put(limited, POST) || !put(limited, "\r\n401\r\n") || !response(limited, 413, "", 0):
+        return 16
+    if !put(large, "GET /item/") || !bytes(large, 520) ||
+       !put(large, " HTTP/1.1\r\nHost: localhost\r\n\r\n") || !response(large, 431, "", 0):
+        return 17
+    var interim = connected()
+    defer:
+        net.close(interim)
+    if !put(interim, POST) || !put(interim, "Expect: 100-continue\r\nConnection: close\r\n\r\n") ||
+       !same(interim, "HTTP/1.1 100 Continue\r\n\r\n") ||
+       !put(interim, "400\r\n") || !bytes(interim, 1024) || !put(interim, "\r\n0\r\n\r\n") ||
+       !response(interim, 200, "", 1024):
+        return 18
+    var stop = connected()
+    defer:
+        net.close(stop)
+    if !get(stop, "stop") || !response(stop, 200, "", 0):
+        return 19
+    return 0
+
+func start() -> Bool
+uses alloc, io, link, mem:
+    front = t.launch("front")
+    port = service.announcement(front)
+    return front.status == 0 && port > 0
+
+func enter(folder: borrow String) -> Int
+uses io:
+    let path = t.path_in(folder)
+    files.close(paths.directories(path, true))
+    return t.enter(path)
+
+func main() -> Int
+uses alloc, io, link, mem:
+    t.open("front", 2)
+    buf = w.allocate(65536)
+    defer:
+        w.close(buf)
+        t.close()
+    var cmd = t.build("front", false, false)
+    t.arg(cmd, "--actor-workers=1")
+    t.arg(cmd, "-O2")
+    t.compile(cmd, paths.child(t.repo(), "examples/services/tetra-api/front.t4"), "")
+    var srv = t.build("origin", false, true)
+    t.arg(srv, "-O2")
+    t.arg(srv, "--actor-workers=1")
+    t.compile(srv, t.fixture("backend_origin.t4"), "")
+    enter("direct")
+    var listener = net.unix_listen("backend.sock\x00", 32, 1000)
+    t.require(listener.status == 0 && start(), "front listener")
+    let status = proxy(listener)
+    let clean = fx.stopped(front, 15, 3000)
+    net.close_listener(listener)
+    if status != 0:
+        return status
+    t.require(clean, "front did not drain")
+    enter("stepped")
+    var origin = t.launch("origin")
+    t.require(t.expects(origin, "ready\n", 3000) && start(), "stepped origin startup")
+    let result = stepped(origin)
+    let drained = t.stopped(origin, 0, 4000)
+    let done = fx.stopped(front, 15, 3000)
+    if result != 0:
+        return result
+    t.require(drained && done, "stepped cancellation or drain")
+    print("PASS held peer, trailers, pipeline, 400/413/431, 100-continue and stop\n")
+    return 0

@@ -1,0 +1,132 @@
+// Generate the installed compiler's provider catalogs without importing
+// installed indexes as a source roster. No compiler subprocess is used.
+module main
+
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.string.utf8 as utf8
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.digest as digest
+import runtime.entries as entries
+import runtime.files as files
+import runtime.host as host
+import runtime.stream as stream
+
+const USAGE: String = "assets [--root DIR] [--emit NAME | snapshot DIR | generate DIR | verify DIR]"
+const LIB: String = "tetra-compiler/runtime/library.index"
+const STD: String = "tetra-compiler/runtime/standard.index"
+const TOOL: String = "tetra-compiler/runtime/toolchain.index"
+const PROVIDERS: String = "tetra-compiler/frontend/providers.t4"
+const BUNDLE: String = "tetra-compiler/runtime/bundle.t4"
+const TEMPLATES: String = "tetra-compiler/driver/templates.t4"
+var root: Int
+var buffer: wire.Buffer
+var library: Int
+var standard: Int
+var toolchain: Int
+var template_hash: Int
+var stale: Int
+
+func require(ok: Bool, reason: borrow String) -> Int
+uses io:
+    if !ok:
+        return host.fail(reason)
+    return 0
+
+func find(data: wire.View, needle: wire.View) -> Int:
+    var i = 0
+    while i <= data.len - needle.len:
+        if wire.view_byte(data, i) == wire.view_byte(needle, 0) &&
+           bin.compare(paths.slice(data, i, i + needle.len), needle) == 0:
+            return i
+        i += 1
+    return -1
+
+func hash(data: wire.View) -> Int
+uses io:
+    return str.intern(digest.hex(data))
+
+func report(name: borrow String, value: Int) -> Int
+uses io:
+    bin.raw(name)
+    bin.raw(": ")
+    str.emit(value)
+    return bin.byte0(10)
+
+func failure(name: Int) -> Int
+uses io:
+    if stale == 0:
+        stale = name
+    else:
+        stale = str.join(stale, ", ", name)
+    return 0
+
+func review(label: borrow String, path: borrow String, owner: Int, content: Int, check: Bool) -> Int
+uses io:
+    let pin = hash(str.text(content))
+    report(label, pin)
+    if find(str.text(owner), str.text(pin)) < 0 ||
+       check && bin.compare(read(str.literal(path)), str.text(content)) != 0:
+        failure(str.literal(label))
+    return 0
+
+func check_pins(check: Bool) -> Int
+uses io:
+    let providers = text_file(str.literal(PROVIDERS))
+    review("library", LIB, providers, library, check)
+    review("standard", STD, providers, standard, check)
+    review("toolchain", TOOL, text_file(str.literal(BUNDLE)), toolchain, check)
+    report("templates", template_hash)
+    let code = str.text(text_file(str.literal(TEMPLATES)))
+    if find(code, str.text(template_hash)) < 0:
+        failure(str.literal("templates"))
+    runtime_pins()
+    if stale != 0:
+        bin.send(1)
+        host.failure("stale native compiler assets: ", str.text(stale))
+    return str.capture(0)
+
+func main() -> Int
+uses io:
+    str.start()
+    let end = host.read_args()
+    var mode = host.next_arg(0)
+    var origin = str.literal(".")
+    if host.argument(mode, "--root"):
+        let arg = host.next_arg(mode)
+        require(arg < end, USAGE)
+        origin = str.intern(host.argument_view(arg))
+        mode = host.next_arg(arg)
+    let operand = host.next_arg(mode)
+    let emit = host.argument(mode, "--emit")
+    let snapshot = host.argument(mode, "snapshot")
+    let generate = host.argument(mode, "generate")
+    let verify = host.argument(mode, "verify")
+    if mode < end:
+        require((emit || snapshot || generate || verify) && operand < end &&
+            host.next_arg(operand) == end, USAGE)
+    root = directory(-100, origin, false)
+    buffer = wire.allocate(16777216)
+    require(buffer.status == 0, "cannot allocate asset buffer")
+    defer:
+        wire.close(buffer)
+        linux.close(root as i64)
+    library = catalog(true)
+    standard = catalog(false)
+    if emit:
+        if host.argument(operand, "library"):
+            return stream.write(1, str.text(library))
+        if host.argument(operand, "standard"):
+            return stream.write(1, str.text(standard))
+        require(host.argument(operand, "toolchain"), USAGE)
+    toolchain = installed(generate)
+    if emit:
+        return stream.write(1, str.text(toolchain))
+    let summary = check_pins(!generate)
+    if snapshot || generate || verify:
+        linux.syscall1(95u64, 63u64)
+        publish(str.intern(host.argument_view(operand)), snapshot, verify, summary)
+    return stream.write(1, str.text(summary))

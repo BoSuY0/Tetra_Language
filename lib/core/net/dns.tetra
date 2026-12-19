@@ -1,0 +1,187 @@
+// Nonblocking direct DNS address lookup against an explicit IPv4 resolver.
+// No libc name-service calls, search domains, recursive alias chasing or retries.
+// Only accept an IN A/AAAA answer for the exact question from the configured peer.
+module lib.core.net.dns
+
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Lookup:
+    socket: net.UdpSocket
+    server: net.SocketAddr
+    data: wire.Buffer
+    length: Int
+    port: Int
+    sent: Bool
+    pub until: i64
+    pub status: Int
+
+pub struct Answer:
+    pub address: net.SocketAddr
+    pub status: Int
+    pub interest: Int
+
+pub const INVALID: Int = -5200
+pub const NO_ADDRESS: Int = -5201
+pub const BAD_REPLY: Int = -5202
+pub const PENDING: Int = -11
+const REPLY: Int = 512
+
+func encode(data: inout wire.Buffer, host: wire.View, ipv6: Bool) -> Int
+uses io:
+    if host.len < 1 || host.len > 253:
+        return INVALID
+    unsafe:
+        let id = wire.write_ptr(data, 0, 2) as u64
+        if linux.syscall3(318u64, id, 2u64, 1u64) != 2i64:
+            return -linux.EIO
+    wire.put_u16be(data, 2, 256u16)
+    wire.put_u16be(data, 4, 1u16)
+    var start = 0
+    var i = 0
+    while i <= host.len:
+        let c = wire.view_byte(host, i)
+        if i == host.len || c == 46:
+            let size = i - start
+            if size < 1 || size > 63 || wire.view_byte(host, i - 1) == 45:
+                return INVALID
+            wire.put_byte(data, 12 + start, size as u8)
+            start = i + 1
+        else:
+            let letter = c >= 65 && c <= 90 || c >= 97 && c <= 122
+            if !letter && !(c >= 48 && c <= 57) && !(c == 45 && i > start):
+                return INVALID
+            wire.put_byte(data, 13 + i, c as u8)
+        i += 1
+    var kind = 1u16
+    if ipv6:
+        kind = 28u16
+    wire.put_u16be(data, 14 + host.len, kind)
+    wire.put_u16be(data, 16 + host.len, 1u16)
+    return 18 + host.len
+
+pub func close(request: inout Lookup) -> Int
+uses io:
+    let status = net.udp_close(request.socket)
+    let released = wire.close(request.data)
+    request.status = INVALID
+    if status != 0:
+        return status
+    return released
+
+pub func start(
+    server: net.SocketAddr,
+    hostname: borrow String,
+    port: Int,
+    ipv6: Bool,
+    until: i64
+) -> Lookup
+uses io:
+    var local = net.ipv4(0u32, 0)
+    if net.same_address(server, net.loopback4(net.port(server))):
+        local = net.loopback4(0)
+    var request = Lookup(
+        socket: net.udp_bind(local, 0),
+        server: server,
+        data: wire.empty(),
+        length: 0,
+        port: port,
+        sent: false,
+        until: until,
+        status: INVALID,
+    )
+    var status = request.socket.status
+    if status == 0:
+        status = net.udp_nonblocking(request.socket)
+    if status == 0:
+        request.data = wire.allocate(1024)
+        status = request.data.status
+    if status == 0:
+        request.length = encode(request.data, wire.text_view(hostname), ipv6)
+        if request.length < 0:
+            status = request.length
+        else if port < 1 || port > 65535 || until < 0i64:
+            status = INVALID
+    if status != 0:
+        close(request)
+    request.status = status
+    return request
+
+pub func descriptor(request: borrow Lookup) -> Int:
+    return net.udp_descriptor(request.socket)
+
+func failed(status: Int, interest: Int) -> Answer:
+    return Answer(address: net.ipv4(0u32, -1), status: status, interest: interest)
+
+func same(data: borrow wire.Buffer, at: Int, to: Int, count: Int) -> Bool:
+    var i = 0
+    while i < count:
+        if wire.byte_at(data, at + i) != wire.byte_at(data, to + i):
+            return false
+        i += 1
+    return true
+
+func answer(request: borrow Lookup, n: Int) -> Answer:
+    let size = request.length
+    if n < size || n > REPLY || !same(request.data, 0, REPLY, 2):
+        return failed(BAD_REPLY, 0)
+    let flags = wire.u16be_at(request.data, REPLY + 2)
+    if flags & 0xfa40 != 0x8000 || wire.u16be_at(request.data, REPLY + 4) != 1:
+        return failed(BAD_REPLY, 0)
+    if !same(request.data, 12, REPLY + 12, size - 12):
+        return failed(BAD_REPLY, 0)
+    if flags & 15 != 0 || wire.u16be_at(request.data, REPLY + 6) == 0:
+        return failed(NO_ADDRESS, 0)
+    var at = REPLY + size
+    let end = REPLY + n
+    if at + 2 <= end && wire.u16be_at(request.data, at) == 0xc00c:
+        at += 2
+    else if at + size - 16 <= end && same(request.data, 12, at, size - 16):
+        at += size - 16
+    else:
+        return failed(BAD_REPLY, 0)
+    if at + 10 > end || !same(request.data, size - 4, at, 4):
+        return failed(BAD_REPLY, 0)
+    let bytes = wire.u16be_at(request.data, at + 8)
+    let kind = wire.u16be_at(request.data, at)
+    at += 10
+    if at + bytes > end || kind == 1 && bytes != 4 || kind == 28 && bytes != 16:
+        return failed(BAD_REPLY, 0)
+    let first = wire.u32be_at(request.data, at) as u32
+    if kind == 1:
+        return Answer(address: net.ipv4(first, request.port), status: 0, interest: 0)
+    let high = first as u64 << 32 | wire.u32be_at(request.data, at + 4) as u64
+    let low = wire.u32be_at(request.data, at + 8) as u64 << 32 |
+        wire.u32be_at(request.data, at + 12) as u64
+    return Answer(address: net.ipv6(high, low, request.port, 0u32), status: 0, interest: 0)
+
+// A call consumes at most one reply. Always register using the original
+// deadline, including after an unrelated packet or a full send buffer.
+pub func step(request: inout Lookup, now: i64) -> Answer
+uses io:
+    if request.status != 0:
+        return failed(request.status, 0)
+    if now < 0i64 || now >= request.until:
+        request.status = r.TIMEOUT
+        return failed(r.TIMEOUT, 0)
+    if !request.sent:
+        let n = net.udp_send_to(request.socket, request.server, request.data, 0, request.length)
+        if n == -linux.EAGAIN:
+            return failed(PENDING, r.WRITE)
+        if n != request.length:
+            request.status = -linux.EIO
+            return failed(request.status, 0)
+        request.sent = true
+    let packet = net.udp_recv_from(request.socket, request.data, REPLY, REPLY)
+    if packet.status == -linux.EAGAIN:
+        return failed(PENDING, r.READ)
+    if packet.status != 0:
+        request.status = packet.status
+        return failed(request.status, 0)
+    if !net.same_address(packet.from, request.server):
+        return failed(PENDING, r.READ)
+    let result = answer(request, packet.length)
+    request.status = INVALID
+    return result

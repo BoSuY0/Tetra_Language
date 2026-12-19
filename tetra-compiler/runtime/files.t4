@@ -13,6 +13,10 @@ var cwd: [4096]u8
 var executable_path: [4096]u8
 var temporary: [32]u8
 
+pub func close(fd: Int) -> Int
+uses io:
+    return linux.close(fd as i64) as Int
+
 pub func executable() -> wire.View
 uses io:
     let exe = "/proc/self/exe\x00"
@@ -224,6 +228,13 @@ uses io:
         return host.fail("expected a regular file")
     return data0[6] & 511
 
+pub func input_mode(fd: Int) -> Int
+uses io:
+    let k = kind(fd)
+    if k != 4 && k != 8:
+        return host.fail("expected a regular file or directory")
+    return data0[6]
+
 pub func same(a: Int, b: Int) -> Bool
 uses io:
     return stat(a, 0) && stat(b, 36) && data0[0] == data0[36] && data0[1] == data0[37] &&
@@ -309,6 +320,54 @@ pub func publish(
 ) -> Int
 uses io:
     return install(parent, wire.text_view(tmp), name, data, replace, -1)
+
+// Only replace a previously inspected private scheduling record.
+pub func publish_costs(
+    parent: Int,
+    tmp: wire.View,
+    leaf: wire.View,
+    data: wire.View,
+    prior: Bool
+) -> Bool
+uses io:
+    return wire.c_string(leaf) && install(parent, tmp, leaf.data, data, prior, 384) == 0
+
+// PID reuse after an interrupted writer must not prevent the next generation.
+// Never truncate or unlink another writer's pending file. install() still uses
+// exclusive creation and verifies the old generation immediately before rename.
+pub func publish_generation(parent: Int, leaf: wire.View, data: wire.View) -> Bool
+uses io:
+    if !wire.c_string(leaf):
+        return false
+    let name = wire.View(data: leaf.data, len: leaf.len - 1)
+    let old = open(parent, name, 2048)
+    if old >= 0:
+        let owned = owned_file(old)
+        close(old)
+        if !owned:
+            return false
+    else if old != -2:
+        return false
+    let prefix = ".pending-"
+    let hex = "0123456789abcdef"
+    for i in 0..<prefix.len:
+        temporary[i] = prefix[i]
+    let pid = linux.syscall0(39u64) as Int
+    for i in 0..<8:
+        temporary[prefix.len + i] = hex[(pid >> (4 * i)) & 15]
+    temporary[prefix.len + 9] = 0
+    for slot in 0..<16:
+        temporary[prefix.len + 8] = hex[slot]
+        unsafe:
+            let p = temporary.ptr as *const u8
+            let fd = open(parent, wire.View(data: p, len: prefix.len + 9), 2097152)
+            if fd == -2:
+                let tmp = wire.View(data: p, len: prefix.len + 10)
+                return publish_costs(parent, tmp, leaf, data, old >= 0)
+            if fd < 0:
+                return false
+            close(fd)
+    return false
 
 // Serialize only writers for the same leaf, not unrelated outputs of
 // concurrent builds. A hash collision can only cause a busy result.

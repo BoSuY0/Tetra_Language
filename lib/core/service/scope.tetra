@@ -1,0 +1,142 @@
+// A standalone transaction scope for a single connection and a dedicated
+// reactor. A multiplexing server instead drives the same operations through
+// its dispatcher. Never consume completions belonging to another request.
+module lib.core.service.scope
+
+import lib.core.net.reactor as r
+import lib.core.postgres.client as pg
+import lib.core.postgres.pool as pool
+import lib.core.service.fault as fault
+import lib.core.service.owned as owned
+import lib.core.wire as wire
+
+pub struct Channel:
+    db: pool.Service
+    q: r.Queue
+    completed: Int
+    pub status: Int
+
+typealias Tx = owned.Transaction
+typealias Error = fault.Fault
+pub typealias Body = fn(inout Channel, borrow Tx, cap.io) -> Int throws Error uses io, link, runtime
+
+extension Channel:
+    func drop(self: inout Channel) -> void:
+        self.status = pool.STALE
+
+impl Channel: Drop
+
+// Transfer the complete owner. Close even if construction fails.
+pub func take(db: consume pool.Service, q: consume r.Queue) -> Channel:
+    var status = pg.INVALID
+    if pool.stats(db).capacity == 1 && pool.stats(db).idle == 1 && pool.waiting(db) == 0 &&
+       r.active(q) == 1:
+        status = 0
+    return Channel(db: db, q: q, completed: 0, status: status)
+
+pub func close(channel: consume Channel) -> Int
+uses io, link:
+    var db = channel.db
+    var q = channel.q
+    pool.stop(db, q)
+    let left = r.active(q)
+    let status = r.close(q)
+    if left != 0:
+        return r.BUSY
+    return status
+
+pub func releases(channel: borrow Channel) -> Int:
+    return channel.completed
+
+func next(channel: inout Channel, cap: cap.io) -> pool.Result
+uses io, link, runtime:
+    while true:
+        let event = r.next(channel.q, cap)
+        let result = pool.advance(channel.db, channel.q, event, wire.text_view(""))
+        if result.kind != pool.PROGRESS || result.status != 0:
+            return result
+    return pool.Result(kind: -1, status: r.STALE, tag: -1, lease: pool.no_lease())
+
+func completion(channel: inout Channel, cap: cap.io) -> Int
+uses io, link, runtime:
+    let result = next(channel, cap)
+    if result.status != 0:
+        return result.status
+    if result.kind != pool.COMPLETE:
+        return pg.PROTOCOL
+    return 0
+
+pub func command(
+    channel: inout Channel,
+    tx: borrow owned.Transaction,
+    sql: borrow String,
+    parameters: borrow pg.Parameters,
+    cap: cap.io
+) -> Int throws fault.Fault
+uses io, link, runtime:
+    let _ = try owned.query(channel.db, channel.q, tx, sql, parameters, 0)
+    let status = completion(channel, cap)
+    return try fault.check(fault.Operation.query, status)
+
+func invoke(channel: inout Channel, tx: borrow owned.Transaction, body: Body, cap: cap.io)
+-> fault.Outcome throws fault.Fault
+uses io, link, runtime:
+    let value = try body(channel, tx, cap)
+    return fault.success(value)
+
+pub async func release(channel: inout Channel, lease: consume owned.Lease, cap: cap.io) -> Int
+uses io, link, runtime:
+    let status = owned.release(channel.db, channel.q, lease)
+    if status != 0:
+        return status
+    let result = next(channel, cap)
+    if result.kind != pool.RELEASED:
+        return pg.PROTOCOL
+    channel.completed += 1
+    return result.status
+
+// Commit only after a normal return. On throw, roll back. Timeouts revoke
+// the lease at the pool, so the finalizer must not attempt a second release.
+pub async func transaction(channel: inout Channel, timeout: Int, body: Body, cap: cap.io)
+-> fault.Outcome
+uses io, link, runtime:
+    if channel.status != 0 || pool.stats(channel.db).idle != 1:
+        return fault.failure(fault.describe(fault.Operation.acquire, pool.EMPTY))
+    let until = r.now(channel.q) + timeout as i64
+    let ticket = pool.acquire(channel.db, channel.q, 0, until)
+    if ticket.status != 0:
+        return fault.failure(fault.describe(fault.Operation.acquire, ticket.status))
+    let granted = next(channel, cap)
+    if granted.status != 0:
+        return fault.failure(fault.describe(fault.Operation.acquire, granted.status))
+    let lease = owned.granted(granted)
+    let tx = owned.begin(channel.db, channel.q, lease)
+    if tx.status != 0:
+        return fault.failure(fault.describe(fault.Operation.begin, tx.status))
+    let started = completion(channel, cap)
+    var outcome = fault.failure(fault.describe(fault.Operation.begin, started))
+    if started == 0:
+        outcome = catch invoke(channel, tx, body, cap):
+            case fault.Fault.failed(problem):
+                fault.failure(problem)
+    if pool.stats(channel.db).vacant != 0:
+        channel.completed += 1
+        return outcome
+    let success = outcome.issue.cause == 0
+    let after = owned.end(channel.db, channel.q, tx, success)
+    var final = after.status
+    if final == 0:
+        final = completion(channel, cap)
+    var cleanup = 0
+    if pool.stats(channel.db).vacant == 0:
+        cleanup = await release(channel, after, cap)
+    else:
+        channel.completed += 1
+    if success && final != 0:
+        outcome = fault.failure(fault.describe(fault.Operation.commit, final))
+    else if final != 0:
+        cleanup = final
+    if outcome.issue.cause == 0 && cleanup != 0:
+        outcome = fault.failure(fault.describe(fault.Operation.release, cleanup))
+    outcome.issue.cleanup = cleanup
+    return outcome

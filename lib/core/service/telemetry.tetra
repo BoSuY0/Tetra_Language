@@ -1,0 +1,287 @@
+// A single owner writes counters and fixed-size JSON events. Never record headers,
+// targets, SQL, bind values or payloads. Export is opt-in, loopback and lossy.
+module lib.core.service.telemetry
+
+import lib.core.net.socket as net
+import lib.core.os.environment as env
+import lib.core.postgres.pool as pool
+import lib.core.service.trace as trace
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Page:
+    pub bytes: wire.Buffer
+    pub end: Int
+
+pub struct Metrics:
+    pub page: Page
+    pub work: wire.Buffer
+    socket: net.UdpSocket
+    port: Int
+    pub budget: Int
+    pub resident: Int
+    pub descriptors: Int
+    pub admitted: i64
+    pub finished: i64
+    pub active: Int
+    pub subscribers: Int
+    pub peak: Int
+    pub queued: i64
+    pub high: Int
+    pub rejected: i64
+    pub canceled: i64
+    pub waits: i64
+    pub wait_ms: i64
+    pub grants: i64
+    pub returned: i64
+    pub claimed: i64
+    pub acknowledged: i64
+    pub deferred: i64
+    pub resets: i64
+    pub discarded: i64
+    pub lag: i64
+    pub tasks: Int
+    pub dropped: i64
+    total: i64
+    fast: i64
+    short: i64
+    medium: i64
+    slow: i64
+    pub status: Int
+
+pub const HTTP: Int = 1
+pub const SQL: Int = 2
+pub const JOB: Int = 3
+pub const OUTBOUND: Int = 4
+pub const RPC: Int = 5
+
+pub func setting(name: borrow String, fallback: Int, limit: Int, work: inout wire.Buffer) -> Int
+uses io, link:
+    let length = env.read(name, work, 0, 10)
+    if length == env.MISSING:
+        return fallback
+    if length <= 0:
+        return -1
+    var value = 0
+    for i in 0..<length:
+        let digit = wire.byte_at(work, i) - 48
+        if digit < 0 || digit > 9:
+            return -1
+        value = value * 10 + digit
+        if value > limit:
+            return -1
+    return value
+
+pub func open() -> Metrics
+uses io, link:
+    var work = wire.allocate(8192)
+    let page = Page(bytes: wire.allocate(8192), end: 0)
+    let port = setting("TETRA_TRACE_PORT\x00", 0, 65535, work)
+    let budget = setting("TETRA_RSS_LIMIT_KIB\x00", 65536, 999999999, work)
+    var socket = net.closed_udp()
+    var status = 0
+    if port < 0 || budget <= 0 || page.bytes.status != 0 || work.status != 0:
+        status = -1
+    else if port > 0:
+        socket = net.udp_bind(net.loopback4(0), 0)
+        if socket.status != 0 || net.udp_nonblocking(socket) != 0:
+            status = -1
+    return Metrics(
+        page: page,
+        work: work,
+        socket: socket,
+        port: port,
+        budget: budget,
+        resident: 0,
+        descriptors: 0,
+        admitted: 0i64,
+        finished: 0i64,
+        active: 0,
+        subscribers: 0,
+        peak: 0,
+        queued: 0i64,
+        high: 0,
+        rejected: 0i64,
+        canceled: 0i64,
+        waits: 0i64,
+        wait_ms: 0i64,
+        grants: 0i64,
+        returned: 0i64,
+        claimed: 0i64,
+        acknowledged: 0i64,
+        deferred: 0i64,
+        resets: 0i64,
+        discarded: 0i64,
+        lag: 0i64,
+        tasks: 0,
+        dropped: 0i64,
+        total: 0i64,
+        fast: 0i64,
+        short: 0i64,
+        medium: 0i64,
+        slow: 0i64,
+        status: status,
+    )
+
+pub func close(m: inout Metrics) -> void
+uses io:
+    net.udp_close(m.socket)
+    wire.close(m.work)
+    wire.close(m.page.bytes)
+
+func put(p: inout Page, text: borrow String) -> void:
+    if p.end < 0 || !wire.put_text(p.bytes, p.end, text):
+        p.end = -1
+    else:
+        p.end += text.len
+
+func number(p: inout Page, n: i64) -> void:
+    if n < 0i64:
+        put(p, "-")
+        number(p, -n)
+        return
+    if n >= 10i64:
+        number(p, n / 10i64)
+    if wire.put_byte(p.bytes, p.end, (48 + (n % 10i64) as Int) as u8):
+        p.end += 1
+    else:
+        p.end = -1
+
+func field(p: inout Page, key: borrow String, n: i64) -> void:
+    put(p, ",\"")
+    put(p, key)
+    put(p, "\":")
+    number(p, n)
+
+func word(p: inout Page, id: u64) -> void:
+    let pos = p.end
+    p.end = trace.hex(p.bytes, pos, id)
+
+func emit(m: inout Metrics) -> void
+uses io:
+    let n = m.page.end
+    if n <= 0 || net.udp_send_to(m.socket, net.loopback4(m.port), m.page.bytes, 0, n) != n:
+        m.dropped += 1i64
+
+pub func span(
+    m: inout Metrics,
+    ctx: trace.Context,
+    kind: Int,
+    operation: Int,
+    status: Int,
+    elapsed: i64
+) -> void
+uses io:
+    if m.port == 0 || !trace.valid(ctx) || !ctx.sampled:
+        return
+    m.page.end = 0
+    put(m.page, "{\"trace\":\"")
+    word(m.page, ctx.high)
+    word(m.page, ctx.low)
+    put(m.page, "\",\"span\":\"")
+    word(m.page, ctx.span)
+    put(m.page, "\",\"parent\":\"")
+    word(m.page, ctx.parent)
+    put(m.page, "\"")
+    field(m.page, "kind", kind as i64)
+    field(m.page, "operation", operation as i64)
+    field(m.page, "status", status as i64)
+    field(m.page, "elapsed_ms", elapsed)
+    field(m.page, "end_ns", epoch_ns(m.work))
+    put(m.page, "}")
+    emit(m)
+
+pub func drain(m: inout Metrics, watches: Int, deadline: Bool) -> void
+uses io:
+    if m.port == 0:
+        return
+    m.page.end = 0
+    put(m.page, "{\"event\":\"drain\"")
+    field(m.page, "admitted", m.admitted)
+    field(m.page, "finished", m.finished)
+    field(m.page, "active", m.active as i64)
+    field(m.page, "canceled", m.canceled)
+    field(m.page, "watches", watches as i64)
+    field(m.page, "grants", m.grants)
+    field(m.page, "returned", m.returned)
+    field(m.page, "claims", m.claimed)
+    field(m.page, "acknowledged", m.acknowledged)
+    field(m.page, "deferred", m.deferred)
+    field(m.page, "resets", m.resets)
+    field(m.page, "discarded", m.discarded)
+    if deadline:
+        put(m.page, ",\"deadline\":true")
+    else:
+        put(m.page, ",\"deadline\":false")
+    put(m.page, "}")
+    emit(m)
+
+pub func start(m: inout Metrics) -> void:
+    m.admitted += 1i64
+    m.active += 1
+    if m.active > m.peak:
+        m.peak = m.active
+
+pub func finish(m: inout Metrics, status: Int, ms: i64) -> void:
+    m.active -= 1
+    if status == 499:
+        m.canceled += 1i64
+    else:
+        m.finished += 1i64
+        if status == 503 || status == 429:
+            m.rejected += 1i64
+    m.total += ms
+    if ms <= 1i64:
+        m.fast += 1i64
+    if ms <= 10i64:
+        m.short += 1i64
+    if ms <= 100i64:
+        m.medium += 1i64
+    if ms <= 1000i64:
+        m.slow += 1i64
+
+func gauge(p: inout Page, key: borrow String, value: i64) -> void:
+    put(p, "tetra_")
+    put(p, key)
+    put(p, " ")
+    number(p, value)
+    put(p, "\n")
+
+pub func render(m: inout Metrics, state: pool.Counts, waiting: Int) -> Int:
+    m.page.end = 0
+    gauge(m.page, "admitted_total", m.admitted)
+    gauge(m.page, "finished_total", m.finished)
+    gauge(m.page, "active", m.active as i64)
+    gauge(m.page, "subscribers", m.subscribers as i64)
+    gauge(m.page, "active_peak", m.peak as i64)
+    gauge(m.page, "rejected_total", m.rejected)
+    gauge(m.page, "canceled_total", m.canceled)
+    gauge(m.page, "pool_queued_total", m.queued)
+    gauge(m.page, "pool_waiters", waiting as i64)
+    gauge(m.page, "pool_queue_peak", m.high as i64)
+    gauge(m.page, "pool_wait_ms_sum", m.wait_ms)
+    gauge(m.page, "pool_wait_ms_count", m.waits)
+    gauge(m.page, "pool_grants_total", m.grants)
+    gauge(m.page, "pool_returns_total", m.returned)
+    gauge(m.page, "job_claims_total", m.claimed)
+    gauge(m.page, "job_acknowledged_total", m.acknowledged)
+    gauge(m.page, "job_deferred_total", m.deferred)
+    gauge(m.page, "pool_resets_total", m.resets)
+    gauge(m.page, "pool_discards_total", m.discarded)
+    gauge(m.page, "pool_idle", state.idle as i64)
+    gauge(m.page, "pool_held", state.leased as i64)
+    gauge(m.page, "pool_vacant", state.vacant as i64)
+    gauge(m.page, "scheduler_lag_ms_max", m.lag)
+    gauge(m.page, "live_tasks", m.tasks as i64)
+    gauge(m.page, "descriptors", m.descriptors as i64)
+    gauge(m.page, "rss_kib", m.resident as i64)
+    gauge(m.page, "export_dropped_total", m.dropped)
+    put(m.page, "# TYPE tetra_duration_ms histogram\n")
+    gauge(m.page, "duration_ms_bucket{le=\"1\"}", m.fast)
+    gauge(m.page, "duration_ms_bucket{le=\"10\"}", m.short)
+    gauge(m.page, "duration_ms_bucket{le=\"100\"}", m.medium)
+    gauge(m.page, "duration_ms_bucket{le=\"1000\"}", m.slow)
+    gauge(m.page, "duration_ms_bucket{le=\"+Inf\"}", m.finished + m.canceled)
+    gauge(m.page, "duration_ms_sum", m.total)
+    gauge(m.page, "duration_ms_count", m.finished + m.canceled)
+    return m.page.end

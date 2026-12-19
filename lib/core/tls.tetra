@@ -1,4 +1,4 @@
-// TLS 1.3 through system OpenSSL. Link with --linker=cc -l ssl -l crypto.
+// TLS 1.3 through system OpenSSL. Use -l ssl -l crypto for the native Linux reactor.
 // Close each successful context or stream once. Do not copy open handles.
 module lib.core.tls
 
@@ -242,6 +242,15 @@ uses io, link:
         return Context(handle: nil, server: true, status: CONFIGURATION)
     return ctx
 
+// Configure a fresh TLS 1.3 server before accepting any connections. Suppress
+// unsolicited post-handshake messages when the next input must be application data.
+pub func disable_tickets(ctx: inout Context) -> Bool
+uses link:
+    if !ctx.server || ctx.status != 0:
+        return false
+    unsafe:
+        return SSL_CTX_set_num_tickets(ctx.handle, 0usize) == 1
+
 func install_identity(ctx: borrow Context, certificate: borrow String, key: borrow String) -> Bool
 uses link:
     unsafe:
@@ -425,12 +434,16 @@ uses io, link:
 // Match an exact DNS SAN on a verified peer. Reject wildcards and common names.
 pub func peer_dns_is(stream: borrow Stream, name: borrow String) -> Bool
 uses link:
+    return peer_dns_is_bytes(stream, wire.text_view(name))
+
+pub func peer_dns_is_bytes(stream: borrow Stream, name: wire.View) -> Bool
+uses link:
     let nil: ptr = 0
     if stream.status != 0 ||
        stream.pending != 0 ||
        stream.handle == nil ||
        name.len < 1 ||
-       name.len > 253:
+       name.len > 253 || !wire.no_nul(name):
         return false
     unsafe:
         let mode: Int = SSL_get_verify_mode(stream.handle)
@@ -438,7 +451,7 @@ uses link:
             return false
         let certificate = SSL_get0_peer_certificate(stream.handle)
         return certificate != nil &&
-            X509_check_host(certificate, name.ptr as *const u8, name.len as usize, 34u32, nil) == 1
+            X509_check_host(certificate, name.data, name.len as usize, 34u32, nil) == 1
 
 // Check for decrypted bytes before waiting on the descriptor again.
 pub func pending_bytes(stream: borrow Stream) -> Int

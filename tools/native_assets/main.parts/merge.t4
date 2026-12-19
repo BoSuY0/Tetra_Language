@@ -1,0 +1,103 @@
+module main
+
+var imported: [4096]Int
+var aliases: [4096]Int
+var imports: Int
+
+// Single-source modules use their raw hash. The original multi-file
+// generator uses universal newlines for declarations and merged bodies.
+func normalized(path: Int) -> Int
+uses io:
+    let id = text_file(path)
+    let data = str.text(id)
+    if find(data, wire.text_view("\r")) < 0:
+        return id
+    let mark = bin.pos()
+    require(data.len < 16777216 - mark, "provider normalization limit")
+    var i = 0
+    while i < data.len:
+        let c = wire.view_byte(data, i)
+        i += 1
+        if c == 13:
+            if i < data.len && wire.view_byte(data, i) == 10:
+                i += 1
+            bin.byte0(10)
+        else:
+            bin.byte0(c)
+    return str.capture(mark)
+
+func add_import(line: wire.View) -> Int
+uses io:
+    var end = 7
+    var leaf = 7
+    while end < line.len && wire.view_byte(line, end) > 32:
+        if wire.view_byte(line, end) == 46:
+            leaf = end + 1
+        end += 1
+    if end == 7:
+        return 0
+    let id = str.intern(paths.slice(line, 7, end))
+    var alias = 0
+    if lines.prefix(paths.slice(line, end, line.len), " as "):
+        var last = end + 4
+        while last < line.len && word(wire.view_byte(line, last)):
+            last += 1
+        alias = str.intern(paths.slice(line, end + 4, last))
+    for i in 0..<imports:
+        if imported[i] == id && aliases[i] == alias:
+            return 0
+    require(imports < 4096, "too many provider imports")
+    imported[imports] = id
+    aliases[imports] = alias
+    imports += 1
+    bin.raw("import ")
+    str.emit(id)
+    if alias != 0 && bin.compare(str.text(alias), paths.slice(line, leaf, end)) != 0:
+        bin.raw(" as ")
+        str.emit(alias)
+    return bin.byte0(10)
+
+func declarations(line: wire.View) -> Bool:
+    let clean = lines.trim(line)
+    return lines.prefix(clean, "module ") || lines.prefix(clean, "import ") ||
+        lines.prefix(clean, "pub import ")
+
+func merge_part(path: Int, header: Bool) -> Int
+uses io:
+    let data = str.text(normalized(path))
+    var at = 0
+    var emitted = false
+    while at <= data.len:
+        let end = lines.end(data, at)
+        let line = paths.slice(data, at, end)
+        require(line.len < 16777000 - bin.pos(), "merged provider size limit")
+        if header:
+            if lines.prefix(line, "import "):
+                add_import(line)
+        else if !declarations(line):
+            if emitted:
+                bin.byte0(10)
+            bin.append(line)
+            emitted = true
+        at = end + 1
+    if !header && wire.view_byte(bin.view(), bin.pos() - 1) != 10:
+        bin.byte0(10)
+    return 0
+
+func merged(name: Int) -> Int
+uses io:
+    if selected == 1:
+        return hashes[chosen[0]]
+    let mark = bin.pos()
+    imports = 0
+    bin.raw("module ")
+    str.emit(name)
+    bin.byte0(10)
+    for i in 0..<selected:
+        merge_part(chosen[i], true)
+    bin.byte0(10)
+    for i in 0..<selected:
+        merge_part(chosen[i], false)
+    let value = hash(bin.tail(mark))
+    bin.rewind(mark)
+    return value

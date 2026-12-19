@@ -1,0 +1,151 @@
+// Run both linkers explicitly. The test client has a fixed descriptor in a
+// private process. Do not send application data until after observing the
+// kernel watch and the output from a second actor.
+module backend_tls
+
+import backend_fixture as fx
+import backend_tool as t
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.net.poll as poll
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.clock as clock
+import runtime.entries as entries
+import runtime.files as files
+import runtime.process as os
+
+var scratch: w.Buffer
+var buf: w.Buffer
+var timeout: [2]i64
+
+func compile(system: Bool, opt: Int, workers: Int) -> Int
+uses io, link:
+    var name = "native"
+    if system:
+        name = "cc"
+    let at = bin.pos()
+    bin.raw(name)
+    bin.raw("-")
+    bin.number(workers)
+    bin.raw("-O")
+    bin.number(opt)
+    let exe = paths.join(t.root(), str.capture(at))
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    t.arg(cmd, "-l")
+    t.arg(cmd, "ssl")
+    t.arg(cmd, "-l")
+    t.arg(cmd, "crypto")
+    if system:
+        t.arg(cmd, "--linker")
+        t.arg(cmd, "cc")
+        t.require(proc.env(cmd, "PATH", "/usr/bin") == 0, "cannot select cc")
+    t.path(cmd, str.join(str.literal("-O"), "", t.numeric(opt)))
+    t.path(cmd, str.join(str.literal("--actor-workers="), "", t.numeric(workers)))
+    t.arg(cmd, "-o")
+    t.path(cmd, exe)
+    t.compile(cmd, t.fixture("backend_cases/tls.t4"), "")
+    let elf = paths.bounded(exe, 8388608)
+    t.require(t.occurrences(elf, "\x00libssl.so.3\x00") > 0 &&
+        t.occurrences(elf, "\x00SSL_connect\x00") > 0 &&
+        t.occurrences(elf, "\x00SSL_read\x00") > 0 &&
+        t.occurrences(elf, "\x00SSL_write\x00") > 0, "TLS imports absent")
+    t.log(name, workers)
+    t.log("optimization", opt)
+    return exe
+
+func exchange(ctx: borrow tls.Context, child: borrow proc.Child, fd: Int, system: Bool,
+    workers: Int) -> Bool
+uses io, link:
+    var stream = tls.accept(ctx, fd)
+    defer:
+        tls.close(stream)
+    if stream.status != 0 || tls.read_raw(stream, w.write_ptr(buf, 0, 16), 16) != 5 ||
+       !w.equals_text(buf, 0, "hello") || !t.expects(child, "waiting\n", 3000):
+        return false
+    var ms = 2000
+    if system:
+        ms = 500
+    let limit = poll.now_ms(scratch) + ms as i64
+    let early = poll.until(scratch, proc.stdout(child), poll.READ, limit) == 0
+    var actor = 0
+    if early:
+        actor = line(child)
+        if actor != 1 && actor != 2:
+            return false
+    let mask = blocked(child)
+    let watched = watch(child)
+    t.log("actor before data (0 absent, 1 local, 2 remote)", actor)
+    t.log("blocked signals (low bits)", mask)
+    t.log("socket read watch", watched)
+    if mask < 0 || watched < 0:
+        return false
+    if system:
+        if watched != 0 || workers == 1 && early:
+            return false
+    else if watched != 1 || (mask & 0x4002) != 0x4002 || !early || workers == 1 && actor != 1:
+        return false
+    if tls.write_text(stream, "*") != 1:
+        return false
+    let resumed = line(child)
+    if early:
+        return resumed == 3
+    let last = line(child)
+    return resumed == 3 && (last == 1 || last == 2) || last == 3 && (resumed == 1 || resumed == 2)
+
+func exercise(ctx: borrow tls.Context, system: Bool, opt: Int, workers: Int) -> Int
+uses io, link:
+    let exe = compile(system, opt, workers)
+    let server = os.pair(false)
+    let client = os.other()
+    defer:
+        files.close(server)
+    timeout[0] = 4i64
+    unsafe:
+        let p = timeout.ptr as u64
+        t.require(linux.syscall5(54u64, server as u64, 1u64, 20u64, p, 16u64) == 0i64 &&
+            linux.syscall5(54u64, server as u64, 1u64, 21u64, p, 16u64) == 0i64,
+            "socket timeout setup")
+    t.require(linux.syscall3(72u64, client as u64, 4u64, 2048u64) == 0i64 &&
+        linux.syscall3(72u64, client as u64, 0u64, 64u64) == 64i64, "need free descriptor 64")
+    files.close(client)
+    var cmd = t.command(exe)
+    var child = proc.spawn_group(cmd, proc.PIPE_STDOUT)
+    files.close(64)
+    proc.close_command(cmd)
+    let ok = child.status == 0 && exchange(ctx, child, server, system, workers)
+    if !ok:
+        proc.kill(child, 9)
+    return t.require(t.stopped(child, 0, 4000) && ok, "TLS suspension or peer progress failed")
+
+func main() -> Int
+uses io, link:
+    t.enter(t.open("tls", 2))
+    scratch = w.allocate(256)
+    buf = w.allocate(65536)
+    defer:
+        w.close(scratch)
+        w.close(buf)
+        t.close()
+    t.require(fx.certificate("key.pem", "ca.pem"), "test certificate")
+    var ctx = tls.server_context("ca.pem\x00", "key.pem\x00")
+    defer:
+        tls.close_context(ctx)
+    let key = "key.pem\x00"
+    unsafe:
+        t.require(linux.syscall1(87u64, key.ptr as u64) == 0i64, "cannot retire test key")
+    t.require(tls.disable_tickets(ctx), "cannot disable post-handshake tickets")
+    for i in 0..<2:
+        for j in 0..<2:
+            for workers in 1..<3:
+                exercise(ctx, i == 1, 3 * j, workers)
+    print("PASS eight TLS exchanges: native and cc, O0/O3, one/two workers\n")
+    negatives()
+    return reactor()

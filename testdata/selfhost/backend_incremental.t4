@@ -1,0 +1,240 @@
+// Exercise independent modules within one entry. The cold compiler is always
+// the oracle, including exact diagnostics and the complete x64 executable.
+module backend_incremental
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import link.image as bin
+import link.json as json
+import runtime.stream as stream
+
+func stats(cache: borrow String) -> Int
+uses io:
+    let name = t.nth(t.path_in(cache), ".stats", 0)
+    t.require(name != 0, "missing compiler counters")
+    let text = paths.read(name)
+    stream.write(1, str.text(text))
+    return text
+
+func contains(text: Int, key: borrow String) -> Int
+uses io:
+    return t.require(t.occurrences(text, key) == 1, "unexpected incremental counters")
+
+func step(build: Bool, cached: Bool, optimize: Bool, rc: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    if build:
+        t.arg(cmd, "build")
+        if optimize:
+            t.arg(cmd, "-O2")
+        t.arg(cmd, "-o")
+        if cached:
+            t.arg(cmd, "warm")
+        else:
+            t.arg(cmd, "clean")
+    else:
+        t.arg(cmd, "check")
+    if cached:
+        t.arg(cmd, "--incremental")
+        if build:
+            t.arg(cmd, "objects")
+        else:
+            t.arg(cmd, "checks")
+    t.arg(cmd, "main.t4")
+    t.run(cmd, rc)
+    return t.err()
+
+func executable(expected: Int, optimize: Bool) -> Int
+uses io, link:
+    step(true, true, optimize, 0)
+    step(true, false, optimize, 0)
+    let warm = t.path_in("warm")
+    let clean = t.path_in("clean")
+    t.require(content.file(clean).hash == content.file(warm).hash, "changed executable bytes")
+    var run = t.command(warm)
+    t.run(run, expected)
+    var reference = t.command(clean)
+    t.run(reference, expected)
+    return stats("objects")
+
+func failure() -> Int
+uses io, link:
+    let a = step(false, true, false, 1)
+    let b = step(false, false, false, 1)
+    t.require(a != 0 && a == b, "different check diagnostics")
+    let c = step(true, true, false, 1)
+    return t.require(c != 0 && c == step(true, false, false, 1), "different build diagnostics")
+
+func frame(at: Int) -> Int
+uses io:
+    let body = str.capture(at)
+    bin.raw("Content-Length: ")
+    bin.number(str.text(body).len)
+    bin.raw("\r\n\r\n")
+    return str.emit(body)
+
+func edit(file: borrow String, value: Int, version: Int) -> Int
+uses io:
+    let at = bin.pos()
+    bin.raw("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/")
+    if version == 1:
+        bin.raw("didOpen")
+    else:
+        bin.raw("didChange")
+    bin.raw("\",\"params\":{\"textDocument\":{\"uri\":")
+    json.quoted(str.text(str.join(str.literal("file://"), "", t.path_in(file))))
+    bin.raw(",\"version\":")
+    bin.number(version)
+    if version == 1:
+        bin.raw(",\"text\":")
+    else:
+        bin.raw("},\"contentChanges\":[{\"text\":")
+    json.quoted(str.text(value))
+    if version == 1:
+        bin.raw("}}}")
+    else:
+        bin.raw("}]}}")
+    return frame(at)
+
+func editor(left: Int) -> Int
+uses io, link:
+    let mark = bin.pos()
+    bin.raw("{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"id\":1,\"params\":{}}")
+    frame(mark)
+    edit("main.t4", t.read("main.t4"), 1)
+    edit("left.t4", left, 1)
+    edit("left.t4", t.replace(left, "return 7", str.literal("return 12 + 1")), 2)
+    var at = bin.pos()
+    bin.raw("{\"jsonrpc\":\"2.0\",\"method\":\"shutdown\",\"id\":2,\"params\":{}}")
+    frame(at)
+    at = bin.pos()
+    bin.raw("{\"jsonrpc\":\"2.0\",\"method\":\"exit\",\"params\":{}}")
+    frame(at)
+    let request = str.capture(mark)
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "lsp")
+    t.arg(cmd, "--stdio")
+    t.arg(cmd, "--incremental")
+    t.arg(cmd, "editor")
+    let reply = t.feed(cmd, request, 0)
+    t.require(t.occurrences(reply, "\"diagnostics\":[]") == 3 &&
+        t.occurrences(reply, "\"error\":") == 0, "editor diagnostics failed")
+    let proof = stats("editor")
+    contains(proof, "left checked=1 ir_reused=1")
+    contains(proof, "right checked=0 ir_reused=1")
+    return t.require(t.read("left.t4") == left, "overlay escaped to disk")
+
+func corrupt() -> Int
+uses io, link:
+    let file = t.nth(t.path_in("checks"), ".units", 0)
+    let old = paths.read(file)
+    paths.install(file, old, wire.text_view("partial unit generation"))
+    t.put("checks/.pending-interrupted", "interrupted")
+    step(false, true, false, 0)
+    contains(stats("checks"), "right checked=1 ir_reused=0")
+    step(false, true, false, 0)
+    return contains(stats("checks"), "right checked=0 ir_reused=1")
+
+// Add instructions and tokens *before* the unchanged branch and its string
+// producers. The result, both branch targets and all ownership PCs must move.
+func branches() -> Int
+uses io, link:
+    let at = bin.pos()
+    bin.raw("module main\nimport left as l\nimport right as r\n")
+    bin.raw("func main() -> Int:\n    let n = l.total(1)\n")
+    bin.raw("    if r.label(r.accept(n)) == \"yes\":\n        return 41\n    return 42\n")
+    t.write("main.t4", str.capture(at))
+    bin.raw("module right\npub func label(ok: Bool) -> String:\n")
+    bin.raw("    if !ok:\n        return \"no\"\n    return \"yes\"\n")
+    bin.raw("pub func accept(n: Int) -> Bool:\n    if n > 20:\n        return true\n")
+    bin.raw("    return false\n")
+    t.write("right.t4", str.capture(at))
+    let left = t.read("left.t4")
+    let longer = t.replace(left, "return 7", str.literal("let bonus = 4\n    return 7 + bonus"))
+    executable(42, true)
+    t.write("left.t4", longer)
+    contains(executable(41, true), "right checked=0 ir_reused=2")
+    let prior = t.read("right.t4")
+    t.write("right.t4", t.replace(prior, "return \"yes\"", str.literal("return \"other\"")))
+    contains(executable(42, true), "right checked=1 ir_reused=1")
+    let inlined = t.replace(longer, "func base()", str.literal("@inline(always)\nfunc base()"))
+    t.write("left.t4", inlined)
+    executable(42, true)
+    t.write("left.t4", t.replace(inlined, "bonus = 4", str.literal("bonus = 3")))
+    let summary = executable(42, true)
+    contains(summary, "left checked=2 ir_reused=0")
+    return contains(summary, "right checked=0 ir_reused=2")
+
+func layout() -> Int
+uses io, link:
+    let start = bin.pos()
+    bin.raw("module main\nimport left as l\nimport right as r\n")
+    bin.raw("func main() -> Int:\n    return l.width() + r.value()\n")
+    t.write("main.t4", str.capture(start))
+    bin.raw("module left\nimport record as t\n")
+    bin.raw("pub func width() -> Int:\n    return sizeof(t.Item) as Int\n")
+    t.write("left.t4", str.capture(start))
+    t.put("right.t4", "module right\npub func value() -> Int:\n    return 3\n")
+    let original = str.literal("module record\npub struct Item:\n    pub field: Int\n")
+    t.write("record.t4", original)
+    executable(7, false)
+    contains(executable(7, false), "right checked=0 ir_reused=1")
+    t.write("record.t4", t.replace(original, "field: Int", str.literal("field: i64")))
+    let update = executable(11, false)
+    contains(update, "left checked=1 ir_reused=0")
+    contains(update, "right checked=0 ir_reused=1")
+    // Change one byte without truncating a machine-code generation.
+    let file = t.nth(t.path_in("objects"), ".units", 0)
+    let old = paths.read(file)
+    let bytes = str.text(old)
+    bin.append(wire.View(data: bytes.data, len: bytes.len - 1))
+    bin.byte0(wire.view_byte(bytes, bytes.len - 1) ^ 1)
+    paths.install(file, old, bin.tail(start))
+    bin.rewind(start)
+    contains(executable(11, false), "right checked=1 ir_reused=0 codegen=1 code_reused=0")
+    return contains(executable(11, false), "right checked=0 ir_reused=1 codegen=0 code_reused=1")
+
+func main() -> Int
+uses io, link:
+    t.enter(t.open("incremental", 2))
+    defer:
+        t.close()
+    bin.raw("module main\nimport left as l\nimport right as r\n")
+    bin.raw("func main() -> Int:\n    return l.total(1) + r.value()\n")
+    t.write("main.t4", str.capture(0))
+    bin.raw("module left\nfunc base() -> Int:\n    return 7\n")
+    bin.raw("pub func total(n: Int) -> Int:\n    let a = n + 11\n")
+    bin.raw("    let b = base()\n    return a + b\n")
+    t.write("left.t4", str.capture(0))
+    t.put("right.t4", "module right\npub func value() -> Int:\n    return 3\n")
+    let left = t.read("left.t4")
+    step(false, true, false, 0)
+    contains(stats("checks"), "right checked=1 ir_reused=0")
+    contains(executable(22, false), "right checked=1 ir_reused=0 codegen=1 code_reused=0")
+    t.write("left.t4", t.replace(left, "return 7", str.literal("return 7 + 4")))
+    step(false, true, false, 0)
+    step(false, false, false, 0)
+    let checks = stats("checks")
+    contains(checks, "@root checked=0 ir_reused=1")
+    contains(checks, "left checked=1 ir_reused=1")
+    contains(checks, "right checked=0 ir_reused=1")
+    contains(executable(26, false), "right checked=0 ir_reused=1 codegen=0 code_reused=1")
+    contains(executable(26, true), "right checked=1 ir_reused=0")
+    contains(executable(26, true), "right checked=0 ir_reused=1")
+    t.write("left.t4", t.replace(left, "n: Int", str.literal("n: Bool")))
+    failure()
+    t.write("left.t4", t.replace(left, "total(n: Int) -> Int:",
+        str.literal("total(n: Int) -> Int\nuses runtime:")))
+    failure()
+    t.write("left.t4", t.replace(left, "n: Int", str.literal("n: inout Int")))
+    failure()
+    t.write("left.t4", left)
+    corrupt()
+    editor(left)
+    branches()
+    layout()
+    print("PASS same graph: 14 identical builds, 3 refused edits, layout, recovery, live LSP\n")
+    return 0

@@ -45,6 +45,9 @@ var capturing: Bool
 var code_model: Int
 var return_thunk: Bool
 var build_manifest_path: Int
+var check_inputs: Bool
+var incremental_at: Int
+var incremental_context: Int
 var arena: Bool
 var allocator_flag: Bool
 var interface_only: Bool
@@ -111,15 +114,17 @@ var slot_limit: Int
 var mailbox_bytes: Int
 var mailbox_depth: Int
 var logical_clock: Int
+var clock_offset: i64
 var realtime_io: Bool
 var resolved: Int
 var opened: Int
+var virtual_input: Int
 var file_count: Int
 var filenames: [513]Int
 var libraries: Int
 var program: Int
 var program_args: Int
-var case_options: [8]Int
+var case_options: [9]Int
 var case_sources: [1024]Int
 var source_count: Int
 var program_fd: Int
@@ -451,6 +456,11 @@ pub func external_clock() -> Bool:
     realtime_io = true
     return realtime_io
 
+// A build-time origin for testing wrapped deadlines with real time and I/O.
+// Only the generated image sees it. No change to the compiler or OS clock.
+pub func initial_elapsed_ns() -> i64:
+    return clock_offset * 1000000i64
+
 pub func actor_slots() -> Int:
     if slot_limit == 0:
         return 65536
@@ -673,6 +683,35 @@ pub func check_only() -> Bool:
 
 pub func check_program() -> Bool:
     return command == 2 && !interface_only
+
+pub func incremental() -> wire.View:
+    if incremental_at == 0:
+        return wire.text_view("")
+    return argument_view(incremental_at)
+
+pub func incremental_directory(index: Int) -> Int
+uses io:
+    if incremental_at != 0 || argument_view(index).len == 0:
+        return fail("expected one incremental directory")
+    incremental_at = index
+    return log.for_cache()
+
+// A complete receipt is emitted only after the normal check succeeds. The last
+// empty path terminates the NUL-delimited path/digest pairs.
+pub func checked_inputs() -> Bool
+uses io:
+    if !check_inputs:
+        return false
+    if !log.cache_ready():
+        fail("incomplete compiler input log")
+    stream.write(1, wire.text_view("tetra-inputs-v1\x00"))
+    var i = log.first()
+    while i < log.end():
+        stream.write(1, log.value(i))
+        stream.write(1, wire.text_view("\x00"))
+        i += 1
+    stream.write(1, wire.text_view("\x00"))
+    return true
 
 pub func kind() -> Int:
     return command
@@ -1356,6 +1395,9 @@ uses io:
 
 func case_option(i: Int) -> Int
 uses io:
+    if argument(i, "--require-tests"):
+        case_options[8] = i
+        return next_arg(i)
     if argument(i, "--nocapture"):
         case_options[6] = i
         return next_arg(i)
@@ -1493,6 +1535,29 @@ uses io:
             continue
         if listing() && argument(index, "--check"):
             compare_interface = true
+            index = next_arg(index)
+            continue
+        // Workspace drivers include their control-file digest in the command
+        // identity. It can only invalidate, never replace actual compiler inputs.
+        let controls = setting(index, "--incremental-context")
+        if controls != 0:
+            if incremental_context != 0 || incremental_at == 0 || argument_view(controls).len != 64:
+                return fail("expected one workspace digest after --incremental")
+            incremental_context = controls
+            index = next_arg(controls)
+            continue
+        let reuse = setting(index, "--incremental")
+        if reuse != 0:
+            if command != 1 && command != 2:
+                return fail("--incremental requires build or check")
+            incremental_directory(reuse)
+            index = next_arg(reuse)
+            continue
+        if argument(index, "--check-inputs"):
+            if command != 2 || check_inputs:
+                return fail("--check-inputs requires one check")
+            check_inputs = true
+            log.begin()
             index = next_arg(index)
             continue
         if argument(index, "--interface-only"):
@@ -1771,6 +1836,20 @@ uses io:
         if argument(index, "--deterministic-clock"):
             logical_clock = 1
             index = next_arg(index)
+            continue
+        let offset_arg = setting(index, "--clock-offset-ms")
+        if offset_arg != 0:
+            if offset_arg >= size || clock_offset != 0i64:
+                return fail("expected one clock offset")
+            let duration = argument_view(offset_arg)
+            if duration.len < 1 || duration.len > 10:
+                return fail("expected 1 to 10 decimal digits for the clock offset")
+            for pos in 0..<duration.len:
+                let c = wire.view_byte(duration, pos) - 48
+                if c < 0 || c > 9:
+                    return fail("expected a nonnegative clock offset in milliseconds")
+                clock_offset = clock_offset * 10i64 + c as i64
+            index = next_arg(offset_arg)
             continue
         let workers_arg = setting(index, "--actor-workers")
         let limit_arg = setting(index, "--actor-limit")
@@ -2147,6 +2226,8 @@ uses io:
         return fail("worker count exceeds the actor limit")
     if worker_limit > 1 && logical_clock != 0:
         return fail("parallel actors require a monotonic clock")
+    if clock_offset != 0i64 && (command != 1 || !linux_reactor() || kernel() || mesh()):
+        return fail("clock offset requires a standalone Linux x64 reactor build")
     if materializing() && (roots != 0 || representation != 0):
         return fail("materialize requires one signed Todex and a target")
     if signer_pin != 0 && !materializing():
@@ -2364,33 +2445,57 @@ uses io:
     used += 1
     return start
 
-// Only imports are read from the filesystem. The open document always comes from the client.
-pub func overlay(uri: wire.View, doc: wire.View) -> Int
+// Application modules and their ordered parts can have live editor versions.
+// Compiler assets always take the original read and digest-verification paths.
+func live_source(id: Int) -> Int
 uses io:
-    if doc.len < 0 || doc.len > 16777216:
-        return fail("document too large")
-    if uri.len > 8 && uri.len < 4096:
-        let scheme = "file:///"
-        var i: Int = 0
-        while i < scheme.len && wire.view_byte(uri, i) == scheme[i] as Int:
-            i += 1
-        if i == scheme.len:
-            i -= 1
-            while i < uri.len:
-                let b = wire.view_byte(uri, i)
-                if b <= 0 || b == 37 || b == 63 || b == 35:
-                    prefix = 0
-                    break
-                path[i - 7] = b as u8
-                if b == 47:
-                    prefix = i - 6
-                i += 1
-    while used < doc.len:
-        source[used] = wire.view_byte(doc, used) as u8
-        used += 1
-    source[used] = 10
-    used += 1
-    return used
+    let doc = analysis.sheet_proposed(id)
+    if doc.len < 0 || used >= 16777216 - doc.len || !analysis.sheet_bind(id, used, doc.len):
+        return fail("editor source limit")
+    let start = used
+    if doc.len > 0:
+        generated(doc)
+    append("\n")
+    return start
+
+pub func read_module(fd: Int) -> Int
+uses io:
+    if !analysis.workspace() || embedded_file == fd + 1:
+        return read_source(fd)
+    if virtual_input != 0:
+        let live = virtual_input
+        virtual_input = 0
+        linux.close(fd as i64)
+        return live_source(live)
+    let name = log.resolve(fd)
+    let id = analysis.sheet_lookup(name)
+    if id > 0 && analysis.sheet_version(id) >= 0:
+        linux.close(fd as i64)
+        return live_source(id)
+    let offset = read_source(fd)
+    let doc = view(offset, used - offset - 1)
+    if analysis.validating():
+        if id == 0 || analysis.sheet_text(id).len != doc.len:
+            return fail("dependency changed during rename")
+        let before = analysis.sheet_text(id)
+        for i in 0..<doc.len:
+            if wire.view_byte(before, i) != wire.view_byte(doc, i):
+                return fail("dependency changed during rename")
+        used = offset
+        return live_source(id)
+    if !analysis.sheet_bind(analysis.sheet_add(name, doc, -1), offset, doc.len):
+        return fail("editor workspace exhausted")
+    return offset
+
+pub func overlay(libs: Int) -> Int
+uses io:
+    let id = analysis.sheet_entry()
+    let name = analysis.sheet_path(id)
+    if name.len > 0:
+        select_input(name)
+        opened = 1
+    libraries = libs
+    return live_source(id)
 
 // Default standard library lookup walks the source ancestors. Explicit -I roots take
 // precedence and restrict this search. Never resolve a relative user import this way.
@@ -2676,6 +2781,13 @@ uses io:
         let fd = linux.openat(-100i64, path.ptr as *const u8, 0u64, 0u32) as Int
         if fd >= 0 || !allow_roots:
             return fd
+        if fd == -2 && analysis.workspace():
+            let id = analysis.sheet_lookup(path_view())
+            if id > 0 && analysis.sheet_version(id) >= 0:
+                let handle = linux.syscall2(319u64, path.ptr as u64, 1u64) as Int
+                if handle >= 0:
+                    virtual_input = id
+                    return handle
     return search_paths()
 
 func extension(i: Int, ending: borrow String, root: Int) -> Int

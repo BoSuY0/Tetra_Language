@@ -1,0 +1,57 @@
+module main
+
+func tick() -> Int
+uses io, runtime:
+    if core.sleep_ms(20) != 0:
+        return 1
+    print("turn\n")
+    return 0
+
+async func child() -> Int
+uses runtime:
+    let _delay = core.sleep_ms(2)
+    return 42
+
+async func probe(cap: cap.io) -> Int
+uses actors, io, runtime, tasks:
+    let other = core.spawn("tick")
+    let first = core.wait_fd(64, 1, core.deadline_ms(2000), cap)
+    if first <= 0 || first & 1 == 0:
+        return 1
+    if core.wait_fd(64, 1, -1, cap) != 1:
+        return 2
+    let start = core.time_now_ms()
+    if core.wait_fd(65, 1, core.deadline_ms(20), cap) != -110:
+        return 3
+    if core.time_now_ms() - start < 20:
+        return 4
+    if core.wait_fd(64, 8, -1, cap) != -22:
+        return 5
+    if core.wait_fd(66, 1, core.deadline_ms(30), cap) != -22:
+        return 6
+    let closed = core.wait_fd(67, 1, core.deadline_ms(1000), cap)
+    if closed <= 0 || closed & 16 == 0:
+        return 7
+    if core.wait_fd(65, 1, -2, cap) != -22:
+        return 8
+    if core.wait_fd(68, 4, -1, cap) != 4:
+        return 9
+    if core.wait_fd(-1, 1, -1, cap) != -9:
+        return 10
+    if core.actor_wait(other).reason != 0:
+        return 11
+    let scope = core.task_scope_open(-1)
+    let job = core.start_async(scope, child())
+    let result = await job
+    if core.task_scope_close(scope) != 0:
+        return 12
+    match result:
+    case FutureResult<Int>.ready(value):
+        return value - 42
+    case _:
+        return 13
+
+async func main() -> Int
+uses actors, capability, io, runtime, tasks:
+    unsafe:
+        return await probe(core.cap_io())

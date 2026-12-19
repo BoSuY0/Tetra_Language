@@ -1,0 +1,132 @@
+// Linux signal policy, affine diagnostics and matched allocator workloads.
+module backend_controls
+
+import backend_tool as t
+import driver.content as content
+import driver.document as data
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.process as proc
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.clock as clock
+import runtime.stream as stream
+
+func signal_exit(signal: Int, subscribed: Bool) -> Int
+uses io, link:
+    var child = t.launch("wait")
+    var ok = t.expects(child, "ready\n", 3000) && proc.kill(child, signal) == 0
+    var expected = 128 + signal
+    if subscribed:
+        expected = 0
+        if signal == 15:
+            ok = ok && t.expects(child, "drain\n", 3000) && proc.kill(child, 2) == 0
+            expected = 130
+    return t.require(t.stopped(child, expected, 1000) && ok, "signal policy")
+
+func signals() -> Int
+uses io, link:
+    let source = t.fixture("backend_signal.t4")
+    for i in 1..<3:
+        var cmd = t.build("wait", true, false)
+        t.path(cmd, str.join(str.literal("--actor-workers="), "", t.numeric(i)))
+        t.compile(cmd, source, "")
+        signal_exit(2, true)
+        signal_exit(15, true)
+    let at = bin.pos()
+    bin.raw("module main\nfunc main() -> Int\nuses io, runtime:\n")
+    bin.raw("    print(\"ready\\n\")\n    return core.sleep_ms(3000)\n")
+    t.write("default.t4", str.capture(at))
+    var plain = t.build("wait", true, false)
+    t.compile(plain, t.path_in("default.t4"), "")
+    signal_exit(2, false)
+    signal_exit(15, false)
+    var cc = t.build("wait", true, false)
+    t.arg(cc, "--linker")
+    t.arg(cc, "cc")
+    t.compile(cc, source, "standalone Linux x64 reactor")
+    var simulated = t.build("wait", true, false)
+    t.arg(simulated, "--deterministic-clock")
+    t.compile(simulated, source, "standalone Linux x64 reactor")
+    let original = paths.read(source)
+    t.write("wrong.t4", t.replace(original, "core.shutdown_fd(cap)",
+        str.literal("core.shutdown_fd(1)")))
+    var capability = t.build("wait", true, false)
+    t.compile(capability, t.path_in("wrong.t4"), "type")
+    t.write("wrong.t4", t.replace(original, "uses io, runtime:", str.literal("uses io:")))
+    var effects = t.build("wait", true, false)
+    t.compile(effects, t.path_in("wrong.t4"), "missing uses")
+    print("PASS signals: 6 exits and 4 refused builds\n")
+    return 0
+
+func misuse(which: Int) -> Int
+uses io, link:
+    let at = bin.pos()
+    bin.raw("module misuse\nimport lib.core.http.session as http\n")
+    bin.raw("import lib.core.net.socket as net\nimport lib.core.service.owned as owned\n")
+    bin.raw("import lib.core.net.reactor as r\nimport lib.core.postgres.pool as pool\n")
+    var expected = "use after move"
+    if which < 4:
+        if which == 3:
+            bin.raw("func bad(listener: borrow owned.Listener) -> owned.Listener:\n")
+            bin.raw("    return listener\n")
+            expected = "cannot move borrowed"
+        bin.raw("func main() -> Int\nuses io, link:\n")
+        bin.raw("    let listener = owned.listen(net.loopback4(0), 8)\n")
+        if which == 0:
+            bin.raw("    owned.close_listener(listener)\n    return owned.close_listener(listener)")
+        else if which == 3:
+            bin.raw("    return owned.close_listener(bad(listener))")
+        else:
+            bin.raw("    let stream = owned.accept(listener)\n")
+            bin.raw("    let session = owned.session(stream, http.default_limits())\n")
+            if which == 1:
+                bin.raw("    return owned.close_stream(stream)")
+            else:
+                bin.raw("    let moved = session\n    return owned.close_session(session)")
+    else:
+        bin.raw("import lib.core.postgres.client as pg\nimport lib.core.tls as tls\n")
+        bin.raw("import lib.core.wire as wire\n")
+        bin.raw("func bad(s: inout pool.Service, q: inout r.Queue, ")
+        if which == 6:
+            bin.raw("tx: consume owned.Transaction) -> Int\nuses io, link:\n")
+            bin.raw("    let after = owned.end(s, q, tx, true)\n    return owned.abort(s, q, tx)\n")
+        else:
+            bin.raw("value: consume owned.Lease) -> Int\nuses io, link:\n")
+            if which == 4:
+                bin.raw("    owned.release(s, q, value)\n")
+            else:
+                bin.raw("    let tx = owned.begin(s, q, value)\n")
+            bin.raw("    return owned.release(s, q, value)\n")
+        bin.raw("func main() -> Int\nuses io, link:\n    var q = r.open(2)\n")
+        bin.raw("    let result = pool.Result(kind: 0, status: -1, ")
+        bin.raw("tag: 0, lease: pool.no_lease())\n    let value = owned.granted(result)\n")
+        bin.raw("    var ctx = tls.client_context(\"bad\\x00\")\n")
+        bin.raw("    let opts = pg.Options(endpoint: net.loopback4(9), timeout_ms: 100, ")
+        bin.raw("frame_bytes: 8192)\n    let name = wire.text_view(\"db\")\n")
+        bin.raw("    var s = pool.start(q, 0, 1, 1, opts, ctx, ")
+        bin.raw("wire.text_view(\"a\\x00\"), name, name)\n")
+        if which == 6:
+            bin.raw("    return bad(s, q, owned.begin(s, q, value))")
+        else:
+            bin.raw("    return bad(s, q, value)")
+    bin.byte0(10)
+    t.write("misuse.t4", str.capture(at))
+    var cmd = t.build("rejected", true, true)
+    return t.compile(cmd, t.path_in("misuse.t4"), expected)
+
+func main() -> Int
+uses io, link:
+    t.enter(t.open("controls", 2))
+    defer:
+        t.close()
+    signals()
+    var cmd = t.build("owned", true, true)
+    t.compile(cmd, t.fixture("backend_owned.t4"), "")
+    var run = t.command(t.path_in("owned"))
+    t.run(run, 0)
+    for i in 0..<7:
+        misuse(i)
+    print("PASS scoped owned session and 7 independent ownership refusals\n")
+    return heap()

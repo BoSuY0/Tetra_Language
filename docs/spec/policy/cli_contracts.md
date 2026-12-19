@@ -14,6 +14,12 @@ artifacts, and `build` applies the same language safety contract while emitting 
 artifacts. The remaining commands are release-covered tooling around that workflow, not optional
 safety levels.
 
+On native Linux x64, `check`, `build` and `lsp --stdio` accept `--incremental DIR`.
+This opts into a private local cache. A check can write cache entries and counters
+but does not emit the program. Only validated bodies are eligible for reuse.
+See [incremental units](../../../tools/backend_workspace/README.md#incremental-units)
+for limits and clean comparison commands.
+
 Command records:
 
 - `version`:
@@ -52,6 +58,8 @@ Command records:
   - Behavior: build one input or discovered project entry.
   - Extra behavior: `--interface-only` validates without emitting an artifact.
   - Extra behavior: `--artifacts=auto` repairs project artifacts first.
+  - Native Linux x64: `--clock-offset-ms N` sets the initial elapsed time for
+    [real reactor boundary tests](../runtime/actors.md). It defaults to zero.
   - Structured output: `--diagnostics=json`; `--diagnostics=toon` on failure.
 - `run`:
   - Behavior: build and execute one host-runnable input or project directory.

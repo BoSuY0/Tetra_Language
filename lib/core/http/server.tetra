@@ -1,0 +1,713 @@
+// Bounded HTTP origin. One owner drives parsing, handler admission and writes.
+// Slots 0..capacity belong to this server. Other queue slots are returned to
+// the owner for database, outbound and shutdown work.
+module lib.core.http.server
+
+import lib.core.http.message as msg
+import lib.core.http.date as date
+import lib.core.http.session as http
+import lib.core.net.reactor as r
+import lib.core.net.socket as net
+import lib.core.net.transport as flow
+import lib.core.wire as wire
+import lib.sys.linux as linux
+
+pub struct Options:
+    pub clients: Int
+    pub idle_ms: Int
+    pub limits: http.Limits
+
+pub struct Request:
+    pub slot: Int
+    pub id: u64
+    pub until: i64
+
+pub struct Turn:
+    pub kind: Int
+    pub request: Request
+    pub event: r.Event
+
+struct Client:
+    session: http.Session
+    body: wire.Buffer
+    extra: wire.Buffer
+    length: Int
+    offset: Int
+    phase: Int
+    ready: Bool
+    watch: u64
+    request: Request
+    idle: i64
+
+pub struct Server:
+    listener: net.TcpListener
+    options: Options
+    table: wire.Buffer
+    count: Int
+    cursor: Int
+    queued: Int
+    listening: u64
+    serial: u64
+    draining: Bool
+    prefer_io: Bool
+    accepts: Int
+    extra_bytes: Int
+    multiplex: Bool
+    pub status: Int
+
+pub const REQUEST: Int = 1
+pub const CANCELED: Int = 2
+pub const EXTERNAL: Int = 3
+pub const DRAINED: Int = 4
+pub const ERROR: Int = 5
+pub const WRITABLE: Int = 6
+pub const CHANNEL: Int = 7
+const NONE: Int = 0
+const HEAD: Int = 1
+const BODY: Int = 2
+const HANDLER: Int = 3
+const REPLY: Int = 4
+const FINISH: Int = 5
+const IDLE: Int = 6
+const STREAM: Int = 7
+const DUPLEX: Int = 8
+const OUTPUT_BUDGET: Int = 67108864
+
+func at(table: inout wire.Buffer, index: Int) -> *mut Client:
+    let size = sizeof(Client) as Int
+    unsafe:
+        return wire.write_ptr(table, index * size, size) as *mut Client
+
+func load(server: borrow Server, index: Int) -> Client:
+    let size = sizeof(Client) as Int
+    unsafe:
+        let address = wire.read_ptr(server.table, index * size, size) as *const Client
+        return address.read()
+
+func save(server: inout Server, index: Int, client: Client) -> void:
+    unsafe:
+        at(server.table, index).write(client)
+
+func empty_request() -> Request:
+    return Request(slot: -1, id: 0u64, until: 0i64)
+
+func turn(kind: Int, request: Request, event: r.Event) -> Turn:
+    return Turn(kind: kind, request: request, event: event)
+
+func idle_event(slot: Int) -> r.Event:
+    return r.Event(slot: slot, token: 0u64, status: 0, events: 0, delay: 0)
+
+func admit(server: inout Server, q: inout r.Queue) -> Int
+uses io:
+    if server.draining || server.listening != 0u64 || server.accepts == 0 ||
+       server.count == server.options.clients:
+        return 0
+    let until = r.now(q) + 1000i64
+    let fd = net.listener_descriptor(server.listener)
+    let watch = r.watch(q, 0, fd, r.READ, until)
+    server.listening = watch.token
+    server.status = watch.status
+    return watch.status
+
+// Take ownership of the listener. Always call close, including after failure.
+pub func open(listener: net.TcpListener, options: Options, q: inout r.Queue) -> Server
+uses io:
+    return open_for(listener, options, q, -1)
+
+// Stop admission after a finite number of connections. Keep accepted
+// connections live through their last pipelined request or deadline.
+pub func open_for(
+    listener: net.TcpListener,
+    options: Options,
+    q: inout r.Queue,
+    accepts: Int
+) -> Server
+uses io:
+    var server = Server(
+        listener: listener,
+        options: options,
+        table: wire.empty(),
+        count: 0,
+        cursor: 0,
+        queued: 0,
+        listening: 0u64,
+        serial: 0u64,
+        draining: false,
+        prefer_io: false,
+        accepts: accepts,
+        extra_bytes: 0,
+        multiplex: false,
+        status: -linux.EINVAL,
+    )
+    let limits = options.limits
+    if options.clients <= 0 || options.clients > 512 || options.idle_ms <= 0 ||
+       limits.body_bytes < 0 || limits.body_bytes > 1048576 || limits.head_bytes < 256 ||
+       limits.head_bytes > 65536 || limits.timeout_ms <= 0:
+        return server
+    if limits.body_bytes as i64 * options.clients as i64 > 268435456i64:
+        return server
+    server.status = net.nonblocking_listener(server.listener)
+    if server.status == 0:
+        server.table = wire.allocate(options.clients * sizeof(Client) as Int)
+        server.status = server.table.status
+    if server.status == 0:
+        admit(server, q)
+    return server
+
+pub func active(server: borrow Server) -> Int:
+    return server.count
+
+pub func stop(server: inout Server, q: inout r.Queue) -> void
+uses io:
+    server.draining = true
+    if server.listening != 0u64:
+        r.cancel(q, server.listening)
+        server.listening = 0u64
+    net.close_listener(server.listener)
+
+func free_extra(server: inout Server, client: inout Client) -> void
+uses io:
+    if client.extra.status == 0:
+        server.extra_bytes -= wire.capacity(client.extra)
+        wire.close(client.extra)
+
+func retire(server: inout Server, q: inout r.Queue, client: inout Client) -> void
+uses io, link:
+    if client.watch != 0u64:
+        r.cancel(q, client.watch)
+    if client.ready:
+        server.queued -= 1
+    http.close(client.session)
+    free_extra(server, client)
+    wire.close(client.body)
+    client.phase = NONE
+    client.watch = 0u64
+    client.ready = false
+    server.count -= 1
+
+// Drain only admitted handlers and queued responses. Do not start an
+// incomplete or pipelined request after the owner has stopped admission.
+pub func drain(server: inout Server, q: inout r.Queue) -> void
+uses io, link:
+    stop(server, q)
+    if server.table.status == 0:
+        for i in 0..<server.options.clients:
+            var client = load(server, i)
+            if client.phase == HEAD || client.phase == BODY || client.phase == IDLE:
+                retire(server, q, client)
+                save(server, i, client)
+
+pub func close(server: inout Server, q: inout r.Queue) -> void
+uses io, link:
+    stop(server, q)
+    if server.table.status == 0:
+        var i = 0
+        while i < server.options.clients:
+            var client = load(server, i)
+            if client.phase != NONE:
+                retire(server, q, client)
+            i += 1
+        wire.close(server.table)
+    server.status = http.END
+
+func enqueue(server: inout Server, client: inout Client) -> void:
+    if !client.ready:
+        server.queued += 1
+        client.ready = true
+
+func begin(server: inout Server, client: inout Client, index: Int, now: i64) -> Bool:
+    if server.serial == 0xffffffffffffffffu64:
+        return false
+    server.serial += 1u64
+    let expires = now + server.options.limits.timeout_ms as i64
+    client.request = Request(slot: index, id: server.serial, until: expires)
+    client.idle = now + server.options.idle_ms as i64
+    client.phase = HEAD
+    client.length = 0
+    client.offset = 0
+    enqueue(server, client)
+    return true
+
+func accept_one(server: inout Server, q: inout r.Queue) -> Int
+uses io, link:
+    let stream = net.try_accept(server.listener)
+    if stream.status == -linux.EAGAIN || stream.status == -103:
+        return 0
+    if stream.status != 0:
+        return stream.status
+    var index = 0
+    while index < server.options.clients:
+        if load(server, index).phase == NONE:
+            let limits = server.options.limits
+            var size = limits.body_bytes
+            if size == 0:
+                size = 1
+            var client = Client(
+                session: http.from_accepted(stream, limits),
+                body: wire.allocate(size),
+                extra: wire.empty(),
+                length: 0,
+                offset: 0,
+                phase: HEAD,
+                ready: false,
+                watch: 0u64,
+                request: empty_request(),
+                idle: 0i64,
+            )
+            server.count += 1
+            if server.accepts > 0:
+                server.accepts -= 1
+            if client.session.status != 0 || client.body.status != 0 ||
+               !begin(server, client, index, r.now(q)):
+                retire(server, q, client)
+            save(server, index, client)
+            return 0
+        index += 1
+    var excess = stream
+    net.close(excess)
+    return r.BUSY
+
+func arm(q: inout r.Queue, client: inout Client, interest: Int) -> Int
+uses io:
+    var until = client.request.until
+    if client.phase != HANDLER && client.idle < until:
+        until = client.idle
+    let fd = http.descriptor(client.session)
+    let watch = r.watch(q, client.request.slot + 1, fd, interest, until)
+    client.watch = watch.token
+    return watch.status
+
+func reject(client: inout Client, status: Int) -> Int:
+    if status == http.END || status == http.INCOMPLETE:
+        return status
+    var code = 400
+    if status == msg.LIMIT:
+        code = 413
+        if client.phase == HEAD && client.session.head.status != 0:
+            code = 431
+    client.length = 0
+    client.phase = FINISH
+    return http.queue_error(client.session, code)
+
+func read(client: inout Client) -> Int
+uses io, link:
+    if client.phase == HEAD:
+        let status = http.receive_step(client.session)
+        if status == http.PENDING || status == http.AGAIN:
+            return status
+        if status != 0:
+            return reject(client, status)
+        client.phase = BODY
+    if !http.body_complete(client.session):
+        let left = wire.capacity(client.body) - client.length
+        let n = http.read_step(client.session, client.body, client.length, left)
+        if n == http.PENDING || n == http.AGAIN:
+            return n
+        if n < 0:
+            return reject(client, n)
+        client.length += n
+    if http.body_complete(client.session):
+        client.phase = HANDLER
+    return 0
+
+func write(client: inout Client, maximum: Int) -> Int
+uses io, link:
+    if client.phase == STREAM:
+        let flushed = http.flush_step(client.session)
+        if flushed != 0:
+            return flushed
+        if client.length > 0:
+            let size = client.length
+            client.length = 0
+            return http.queue_body(client.session, client.body, 0, size)
+        client.phase = HANDLER
+        return 0
+    if client.phase == REPLY:
+        let status = http.flush_step(client.session)
+        if status != 0:
+            return status
+        let left = client.length - client.offset
+        if left > 0:
+            var count = left
+            if count > maximum:
+                count = maximum
+            var queued = 0
+            if client.extra.status == 0:
+                queued = http.queue_body(client.session, client.extra, client.offset, count)
+            else:
+                queued = http.queue_body(client.session, client.body, client.offset, count)
+            if queued != 0:
+                return queued
+            client.offset += count
+            return 0
+        client.phase = FINISH
+    let result = http.finish_step(client.session)
+    if result != 0:
+        return result
+    if http.reusable(client.session):
+        client.phase = IDLE
+        return 0
+    return http.END
+
+func drive(server: inout Server, q: inout r.Queue, event: r.Event) -> Turn
+uses io, link:
+    let index = event.slot - 1
+    var client = load(server, index)
+    var kind = NONE
+    let request = client.request
+    if client.phase == NONE || client.watch != event.token:
+        return turn(NONE, request, event)
+    client.watch = 0u64
+    if client.ready:
+        client.ready = false
+        server.queued -= 1
+    let time = r.now(q)
+    var status = event.status
+    let streaming = client.phase == STREAM
+    if client.phase == DUPLEX:
+        if time < 0i64 || time >= request.until || status != 0 && status != r.TIMEOUT:
+            retire(server, q, client)
+            save(server, index, client)
+            return turn(CANCELED, request, event)
+        client.phase = HANDLER
+        save(server, index, client)
+        return turn(CHANNEL, request, event)
+    if client.phase == HANDLER:
+        // The only watch during handler work is the client disconnect/deadline.
+        kind = CANCELED
+        status = r.CANCEL
+    else if time < 0i64 || time >= request.until || time >= client.idle:
+        status = r.TIMEOUT
+    else if status == 0:
+        if client.phase == HEAD || client.phase == BODY:
+            status = read(client)
+        else:
+            status = write(client, server.options.limits.head_bytes)
+        if status == http.PENDING:
+            status = arm(q, client, http.interest(client.session))
+        else if status == http.AGAIN || status == 0:
+            status = 0
+            client.idle = time + server.options.idle_ms as i64
+            if client.phase == HANDLER:
+                status = arm(q, client, r.HANGUP)
+                if status == 0:
+                    kind = REQUEST
+                    if streaming:
+                        kind = WRITABLE
+            else if client.phase == IDLE:
+                free_extra(server, client)
+                if server.draining || !begin(server, client, index, time):
+                    status = http.END
+            else:
+                enqueue(server, client)
+    if status != 0:
+        if streaming:
+            kind = CANCELED
+        retire(server, q, client)
+    save(server, index, client)
+    return turn(kind, request, event)
+
+// Alternate kernel events and already-buffered work. A pipeline or producer
+// cannot consume another ready connection's turn.
+func ready(server: inout Server, q: inout r.Queue) -> r.Event
+uses io:
+    if server.queued == 0:
+        return r.poll_one(q)
+    if server.prefer_io:
+        server.prefer_io = false
+        let event = r.poll_one(q)
+        if event.status != r.IDLE:
+            return event
+    server.prefer_io = true
+    var i = 0
+    while i < server.options.clients:
+        let index = server.cursor
+        server.cursor = (index + 1) % server.options.clients
+        if load(server, index).ready:
+            return idle_event(index + 1)
+        i += 1
+    return idle_event(-1)
+
+pub func next(server: inout Server, q: inout r.Queue, cap: cap.io) -> Turn
+uses io, link, runtime:
+    while true:
+        let value = poll(server, q)
+        if value.kind != NONE:
+            return value
+        let status = r.suspend(q, value.event, cap)
+        if status < 0 && status != r.TIMEOUT:
+            return turn(ERROR, empty_request(), idle_event(-1))
+    return turn(ERROR, empty_request(), idle_event(-1))
+
+// For process supervisors which own their signal mask. A zero kind
+// carries the idle event for the next queue-wide wait.
+pub func poll(server: inout Server, q: inout r.Queue) -> Turn
+uses io, link:
+    while server.status == 0:
+        if (server.draining || server.accepts == 0) && server.count == 0:
+            return turn(DRAINED, empty_request(), idle_event(-1))
+        if admit(server, q) != 0:
+            break
+        let event = ready(server, q)
+        if event.status == r.IDLE && event.delay > 0:
+            return turn(NONE, empty_request(), event)
+        if event.slot < 0:
+            return turn(ERROR, empty_request(), event)
+        if event.slot > server.options.clients:
+            return turn(EXTERNAL, empty_request(), event)
+        if event.slot == 0:
+            server.listening = 0u64
+            if event.status == 0:
+                let status = accept_one(server, q)
+                server.status = status
+        else:
+            let result = drive(server, q, event)
+            if result.kind != NONE:
+                return result
+    return turn(ERROR, empty_request(), idle_event(-1))
+
+func valid(server: borrow Server, request: Request) -> Bool:
+    if server.status != 0 || request.slot < 0 || request.slot >= server.options.clients:
+        return false
+    let client = load(server, request.slot)
+    return client.phase == HANDLER && client.request.id == request.id
+
+pub func method_is(server: borrow Server, request: Request, method: borrow String) -> Bool:
+    if !valid(server, request):
+        return false
+    let client = load(server, request.slot)
+    return http.method_is(client.session, method)
+
+pub func path_is(server: borrow Server, request: Request, path: borrow String) -> Bool:
+    if !valid(server, request):
+        return false
+    let client = load(server, request.slot)
+    return http.path_is(client.session, path)
+
+pub func header_is(
+    server: borrow Server,
+    request: Request,
+    name: borrow String,
+    value: borrow String
+) -> Bool:
+    if !valid(server, request):
+        return false
+    let client = load(server, request.slot)
+    return http.header_is(client.session, name, value)
+
+pub func copy_header(
+    server: borrow Server,
+    request: Request,
+    name: borrow String,
+    dest: inout wire.Buffer
+) -> Int:
+    if !valid(server, request):
+        return r.STALE
+    let client = load(server, request.slot)
+    return http.copy_header(client.session, name, dest, 0)
+
+pub func single_header(
+    server: borrow Server,
+    request: Request,
+    name: borrow String,
+    dest: inout wire.Buffer
+) -> Int:
+    if !valid(server, request):
+        return r.STALE
+    let client = load(server, request.slot)
+    return http.single_header(client.session, name, dest)
+
+// A static handler can try another route on 404. Middleware runs only after
+// path and method match. It returns zero to continue or a public error code.
+pub func route(
+    server: borrow Server,
+    request: Request,
+    method: borrow String,
+    path: borrow String,
+    before: fn(borrow Server, Request) -> Int
+) -> Int:
+    if !path_is(server, request, path):
+        return 404
+    if !method_is(server, request, method):
+        return 405
+    let status = before(server, request)
+    if status == 0 || status >= 400 && status <= 599:
+        return status
+    return 500
+
+pub func allow(server: borrow Server, request: Request) -> Int:
+    return 0
+
+pub func json_only(server: borrow Server, request: Request) -> Int:
+    if header_is(server, request, "Content-Type", "application/json"):
+        return 0
+    return 415
+
+pub func path_tail(
+    server: borrow Server,
+    request: Request,
+    prefix: borrow String,
+    dest: inout wire.Buffer
+) -> Int:
+    if !valid(server, request):
+        return r.STALE
+    let client = load(server, request.slot)
+    return http.path_tail(client.session, prefix, dest)
+
+pub func parameter(
+    server: borrow Server,
+    request: Request,
+    name: borrow String,
+    dest: inout wire.Buffer
+) -> Int:
+    return query_value(server, request, name, false, dest)
+
+pub func query_value(
+    server: borrow Server,
+    request: Request,
+    name: borrow String,
+    form: Bool,
+    dest: inout wire.Buffer
+) -> Int:
+    if !valid(server, request):
+        return r.STALE
+    let client = load(server, request.slot)
+    return http.query_parameter(client.session, name, form, dest, 0)
+
+pub func chunked(server: borrow Server, request: Request) -> Bool:
+    if !valid(server, request):
+        return false
+    let client = load(server, request.slot)
+    return client.session.head.framing == msg.CHUNKED
+
+pub func copy_body(server: borrow Server, request: Request, dest: inout wire.Buffer) -> Int:
+    if !valid(server, request):
+        return r.STALE
+    let client = load(server, request.slot)
+    if !wire.copy(dest, 0, client.body, 0, client.length):
+        return msg.LIMIT
+    return client.length
+
+// The first chunk supplies a MIME type. Wait for WRITABLE before each
+// subsequent chunk. A zero-length final chunk closes this HTTP/1.1 stream.
+pub func stream(
+    server: inout Server,
+    q: inout r.Queue,
+    request: Request,
+    mime: borrow String,
+    data: borrow wire.Buffer,
+    size: Int
+) -> Int
+uses io, link:
+    if !valid(server, request):
+        return r.STALE
+    if server.multiplex:
+        return stage(server, request, 200, mime, data, size, size != 0)
+    var client = load(server, request.slot)
+    let canceled = r.cancel(q, client.watch)
+    client.watch = 0u64
+    var status = canceled.status
+    if status == r.CANCEL:
+        status = 0
+        if size < 0 || size > server.options.limits.head_bytes - 12 ||
+           size > 0 && !wire.copy(client.body, 0, data, 0, size):
+            status = msg.LIMIT
+    if status == 0 && mime.len != 0:
+        status = http.begin_response(client.session, 200, -1, false)
+        if status == 0:
+            status = http.add_header(client.session, "Content-Type", mime)
+        if status == 0:
+            status = http.add_header(client.session, "Cache-Control", "no-store")
+        if status == 0:
+            status = http.queue_head(client.session)
+    if status == 0:
+        client.phase = STREAM
+        if size == 0:
+            client.phase = FINISH
+        client.length = size
+        client.idle = r.now(q) + server.options.idle_ms as i64
+        enqueue(server, client)
+    else:
+        retire(server, q, client)
+    save(server, request.slot, client)
+    return status
+
+pub func respond(
+    server: inout Server,
+    q: inout r.Queue,
+    request: Request,
+    code: Int,
+    content_type: borrow String,
+    body: borrow wire.Buffer,
+    size: Int
+) -> Int
+uses io, link:
+    let empty = wire.empty()
+    return respond_with(server, q, request, code, content_type, body, size, "", empty, true)
+
+// An optional Server header and an IMF-fixdate produced by http.date.
+// A large fixed response gets only the storage it actually needs.
+pub func respond_with(
+    server: inout Server,
+    q: inout r.Queue,
+    request: Request,
+    code: Int,
+    content_type: borrow String,
+    body: borrow wire.Buffer,
+    size: Int,
+    name: borrow String,
+    clock: borrow wire.Buffer,
+    keep: Bool
+) -> Int
+uses io, link:
+    if !valid(server, request):
+        return r.STALE
+    if server.multiplex:
+        return stage(server, request, code, content_type, body, size, false)
+    var client = load(server, request.slot)
+    if size < 0 || size > 2097152 || size > 0 && !wire.fits(body, 0, size):
+        return msg.LIMIT
+    var length = size
+    if code == 204 || code == 304:
+        if size != 0:
+            return msg.INVALID
+        length = -2
+    let canceled = r.cancel(q, client.watch)
+    client.watch = 0u64
+    var status = canceled.status
+    if status == r.CANCEL:
+        status = http.begin_response(client.session, code, length, keep && !server.draining)
+    if status == 0 && name.len != 0:
+        status = http.add_header(client.session, "Server", name)
+    if status == 0 && clock.status == 0:
+        status = http.add_header_bytes(client.session, "Date", clock, 0, date.LENGTH)
+    if status == 0 && content_type.len != 0:
+        status = http.add_header(client.session, "Content-Type", content_type)
+    if status == 0:
+        let sent = http.queue_response(client.session, body, size)
+        if sent < 0:
+            status = sent
+        else if !http.method_is(client.session, "HEAD"):
+            let left = size - sent
+            client.length = left
+            if left > wire.capacity(client.body):
+                if left > OUTPUT_BUDGET - server.extra_bytes:
+                    status = msg.LIMIT
+                else:
+                    client.extra = wire.allocate(left)
+                    status = client.extra.status
+                    if status == 0:
+                        server.extra_bytes += left
+                        wire.copy(client.extra, 0, body, sent, left)
+            else if left > 0:
+                wire.copy(client.body, 0, body, sent, left)
+        else:
+            client.length = 0
+    if status == 0:
+        client.phase = REPLY
+        client.idle = r.now(q) + server.options.idle_ms as i64
+        enqueue(server, client)
+    else:
+        retire(server, q, client)
+    save(server, request.slot, client)
+    return status

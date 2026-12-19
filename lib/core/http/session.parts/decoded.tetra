@@ -1,0 +1,10 @@
+module lib.core.http.session
+
+// A multiplexed transport owns its socket. Keep only the decoded request
+// metadata here so typed routing, authorization and query decoding are shared.
+pub func decoded(limits: Limits, input: wire.Buffer, head: msg.Head) -> Session:
+    var session = empty(limits, true)
+    session.input = input
+    session.head = head
+    session.status = head.status
+    return session

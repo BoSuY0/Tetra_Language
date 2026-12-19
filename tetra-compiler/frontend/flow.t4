@@ -3,6 +3,14 @@ module frontend.flow
 import frontend.lexer as lex
 import frontend.attributes as attrs
 import frontend.interfaces as interfaces
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.analysis as analysis
+import runtime.digest as sha
+import runtime.files as files
+import runtime.input_log as inputs
+import runtime.output as bin
 import frontend.manifest as manifest
 import frontend.catalog as catalog
 import frontend.closures as closures
@@ -215,7 +223,7 @@ uses io:
     lex.need("=")
     if sym.future(ty - sym.FUTURE_ARRAY):
         sym.compatible(t, ty - sym.FUTURE_ARRAY, expr.parse(1))
-        return ir.emit(ir.PUT, 11, 0)
+        return ir.emit(ir.PUT, sym.collection(8), 0)
     if !sym.slice(layout):
         return lex.error(t, "not a mutable array")
     let origin = sensitive.source()
@@ -1472,6 +1480,10 @@ uses io:
         actors.initialize(id)
         closures.enter(id)
         partial_match = 0
+        if replay(id, head):
+            cleanup.leave(deferred)
+            id = ir.next_function()
+            continue
         var stop: Int = 1
         let trailing = lex.eq(sym.token(id), "{")
         if trailing || lex.eq(sym.body(id) - 1, "="):
@@ -1511,6 +1523,7 @@ uses io:
             outcome.finish(false)
         cleanup.leave(deferred)
         ir.patch(head, sym.stack())
+        retain(id, head)
         id = ir.next_function()
     sym.finish_locals()
     return id

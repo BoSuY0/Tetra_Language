@@ -1,0 +1,240 @@
+// Exercise one real application at a time against the same durable store.
+module backend_jobs
+
+import backend_api as api
+import backend_fixture as fx
+import backend_process as service
+import backend_tool as t
+import driver.document as data
+import driver.paths as paths
+import driver.spelling as str
+import driver.structured as doc
+import lib.core.http.message as msg
+import lib.core.http.session as http
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.service.trace as trace
+import lib.core.tls as tls
+import lib.core.wire as w
+import lib.sys.linux as linux
+import link.image as bin
+import runtime.files as files
+import tools.backend_telemetry.record as row
+
+const MARK: String = "private-job-marker"
+const BODY: String = "{\"message\":\"private-job-marker\",\"priority\":1}"
+const OTHER: String = "{\"message\":\"private-job-marker\",\"priority\":2}"
+const COMPLETE: String = "SELECT count(*) FROM jobs.outbox WHERE finished IS NOT NULL"
+var backend: proc.Child
+var port: Int
+var collection: Int
+var buf: w.Buffer
+var ids: [8]Int
+var state: [8]Int
+
+func start(f: inout fx.Fixture, peer: Int, connections: Int, rotated: Bool) -> Bool
+uses io, link:
+    backend = fx.monitored(f, "../backend", peer, connections, false, rotated, false)
+    port = service.announcement(backend)
+    return port > 0 && service.no_children(backend)
+
+func read(bearer: w.View, duplicate: Bool, expected: Int) -> Int
+uses io:
+    var conn = api.begin_token(port, bearer, collection, "", "", duplicate)
+    return api.finish(conn, expected)
+
+func auth(f: inout fx.Fixture) -> Bool
+uses io:
+    var token = w.allocate(1024)
+    defer:
+        w.clear(token, 0, 1024)
+        w.close(token)
+    if read(w.text_view(""), false, 401) != 0 || read(w.text_view("malformed"), false, 401) != 0:
+        return false
+    for i in 2..<12:
+        var tenant = 7
+        if i == 10:
+            tenant = 0
+        let n = fx.principal(f, tenant, 0, i, token)
+        if n <= 0 || read(w.view(token, 0, n), false, 401) != 0:
+            t.log("failed invalid claim", i)
+            return false
+    if read(api.token(7), true, 401) != 0:
+        return false
+    let size = fx.principal(f, 7, 0, 13, token)
+    if size <= 0 || !str.is(read(w.view(token, 0, size), false, 200), "[]"):
+        return false
+    var denied = api.begin_token(port, w.view(token, 0, size), collection, "key", BODY, false)
+    return api.finish(denied, 403) == 0
+
+func post(tenant: Int, key: borrow String, json: borrow String, status: Int) -> Int
+uses io:
+    var conn = api.begin(port, tenant, collection, key, json)
+    return api.finish(conn, status)
+
+func rejected() -> Bool
+uses io:
+    let long = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    return post(7, "", BODY, 400) == 0 && post(7, "bad key", BODY, 400) == 0 &&
+        post(7, long, BODY, 400) == 0 && post(7, "key", "{\"message\":\"missing\"}", 400) == 0 &&
+        post(7, "key", "{\"message\":\"x\",\"priority\":1,\"tenant\":8}", 400) == 0 &&
+        post(7, "key", "{\"message\":\"x\",\"priority\":10}", 400) == 0
+
+func saved(text: Int, index: Int, position: Int) -> Bool
+uses io:
+    if text <= 0:
+        return false
+    var d = doc.parse(text)
+    defer:
+        data.close(d)
+    if doc.members(d, 0) != 3 || data.integer(d, 0, "position") != position ||
+       !str.is(doc.field(d, 0, "state"), "pending"):
+        return false
+    let id = doc.field(d, 0, "id")
+    if str.text(id).len != 36:
+        return false
+    for i in 0..<index:
+        if ids[i] == id:
+            return false
+    ids[index] = id
+    state[index] = str.literal("pending")
+    return true
+
+func page(text: Int, first: Int, step: Int, size: Int) -> Bool
+uses io:
+    if text <= 0:
+        return false
+    var d = doc.parse(text)
+    defer:
+        data.close(d)
+    if !data.is_array(d, 0):
+        return false
+    var pos = 1
+    for i in 0..<size:
+        var index = first + i * step
+        var position = 1 + i + first / 2
+        if size == 5 && i >= 2:
+            index = i + 2
+            // Final acknowledgments and submissions share the tenant cursor.
+            position = i * 2 + 1
+        if pos >= d.count || doc.members(d, pos) != 3 || doc.field(d, pos, "id") != ids[index] ||
+           doc.field(d, pos, "state") != state[index] ||
+           data.integer(d, pos, "position") != position:
+            return false
+        pos = data.token(d, pos).next
+    return pos == d.count
+
+func list(tenant: Int) -> Int
+uses io:
+    return api.get(port, tenant, collection, 200)
+
+func overlap(f: inout fx.Fixture) -> Bool
+uses io, link:
+    if !fx.statement(f.lock, "INSERT INTO jobs.stream(tenant) VALUES(7)") ||
+       !fx.statement(f.lock, "BEGIN") ||
+       !fx.check(f.lock, "SELECT tenant FROM jobs.stream WHERE tenant=7 FOR UPDATE", "7"):
+        return false
+    var a = api.begin(port, 7, collection, "same", BODY)
+    let right = post(8, "same", BODY, 200)
+    var c = api.begin(port, 7, collection, "same", BODY)
+    defer:
+        net.close(a)
+        net.close(c)
+    let pending = "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type='Lock'"
+    if !fx.until(f, pending, "2", 700) || !fx.statement(f.lock, "COMMIT"):
+        return false
+    let left = api.finish(a, 200)
+    let canonical = "{\"priority\":1,\"message\":\"private-job-marker\"}"
+    if !saved(left, 0, 1) || !saved(right, 1, 1) || api.finish(c, 200) != left ||
+       post(7, "same", canonical, 200) != left || post(7, "same", OTHER, 409) != 0:
+        return false
+    for i in 0..<2:
+        let path = api.job_path(ids[i])
+        if api.get(port, 7 + i, path, 200) != api.expected(ids[i], "pending") ||
+           api.get(port, 8 - i, path, 404) != 0 || !page(list(7 + i), i, 2, 1):
+            return false
+    return fx.check(f.sql, "SELECT count(*) FROM jobs.outbox", "2")
+
+func replay(f: inout fx.Fixture) -> Bool
+uses alloc, io, link, mem:
+    let reject = "CREATE FUNCTION reject_entry() RETURNS trigger LANGUAGE plpgsql AS $$" +
+        " BEGIN RAISE EXCEPTION 'fixture rollback'; END $$"
+    let trigger = "CREATE TRIGGER reject_entry BEFORE INSERT ON jobs.outbox FOR EACH ROW " +
+        "EXECUTE FUNCTION reject_entry()"
+    if !fx.statement(f.sql, reject) || !fx.statement(f.sql, trigger) ||
+       post(7, "retry", BODY, 503) != 0 || !fx.check(f.sql, "SELECT count(*) FROM jobs.job", "2") ||
+       !fx.check(f.sql, "SELECT count(*) FROM jobs.change", "2") ||
+       !fx.statement(f.sql, "DROP TRIGGER reject_entry ON jobs.outbox"):
+        return false
+    if !saved(post(7, "retry", BODY, 200), 2, 2):
+        return false
+    var lost = api.begin(port, 8, collection, "unread", BODY)
+    let count = "SELECT count(*) FROM jobs.job WHERE tenant=8 AND operation='unread'"
+    let ok = fx.until(f, count, "1", 1000)
+    net.close(lost)
+    if !ok || !saved(post(8, "unread", BODY, 200), 3, 2) || !fx.check(f.sql, count, "1"):
+        return false
+    let next = str.literal("/v1/jobs?after=1&limit=1")
+    let first = str.literal("/v1/jobs?limit=1")
+    return page(api.get(port, 7, next, 200), 2, 2, 1) &&
+        page(api.get(port, 7, first, 200), 0, 2, 1) &&
+        api.get(port, 7, str.literal("/v1/jobs?after=-1"), 400) == 0 &&
+        api.get(port, 7, str.literal("/v1/jobs?limit=0"), 400) == 0 &&
+        api.get(port, 7, str.literal("/v1/jobs?limit=9"), 400) == 0 &&
+        api.get(port, 7, str.literal("/v1/jobs?limit=1&limit=1"), 400) == 0
+
+func suite(f: inout fx.Fixture) -> Int
+uses alloc, io, link, mem:
+    if !api.start(f):
+        return 1
+    defer:
+        api.close()
+        if proc.identity_descriptor(backend) >= 0:
+            fx.stopped(backend, 15, 2000)
+    if !start(f, 0, 2, false) || !auth(f) || !rejected():
+        return 2
+    print("PASS 13 authentication refusals, read-only scope, 403 and six input rejections\n")
+    if !overlap(f):
+        return 3
+    if !replay(f) || !fx.quiet(backend, 15, 0, 2000):
+        return 4
+    print("PASS two tenants, three overlapping writes, conflict, rollback, lost reply and pages\n")
+    if !start(f, 0, 2, true) || api.get(port, 7, collection, 401) != 0 || !page(list(8), 1, 2, 2):
+        return 5
+    let n = fx.issue(f, 7, 1, buf)
+    if n <= 0 || !page(read(w.view(buf, 0, n), false, 200), 0, 2, 2) ||
+       !fx.quiet(backend, 15, 0, 2000):
+        return 6
+    w.clear(buf, 0, n)
+    print("PASS rotated signing key and no extra process output\n")
+    let worker = deliveries(f)
+    if worker != 0:
+        return worker
+    f.trace_port = 0
+    if !start(f, 0, 1, false):
+        return 7
+    let rc = events(f)
+    if !fx.quiet(backend, 15, 0, 2000):
+        return 8
+    return rc
+
+func main() -> Int
+uses alloc, io, link, mem:
+    t.open("jobs", 2)
+    buf = w.allocate(8192)
+    defer:
+        w.clear(buf, 0, 8192)
+        w.close(buf)
+        t.close()
+    collection = str.literal("/v1/jobs")
+    let app = paths.child(t.repo(), "examples/services/tetra-api")
+    var cmd = t.build("backend", false, true)
+    t.arg(cmd, "-O2")
+    t.arg(cmd, "--actor-workers=1")
+    t.compile(cmd, paths.child(app, "main.t4"), "")
+    let migration = paths.child(app, "migrations/001_jobs.sql")
+    t.write("project/api/migrations/001_jobs.sql", paths.read(migration))
+    let dir = t.path_in("durable")
+    files.close(paths.directories(dir, true))
+    t.enter(dir)
+    return fx.run_local(suite)

@@ -1,0 +1,9 @@
+manifest "tetra.capsule.v1"
+capsule JobStatus:
+    id "tetra://libs/jobstatus"
+    version "1.0.0"
+    source "src"
+    target "linux-x64"
+    permission "io"
+    permission "link"
+    dependency "tetra://libs/jobwire" "^1.0.0" "../jobwire"

@@ -1,0 +1,38 @@
+module lib.core.service.host
+
+func ignore(state: inout wire.Buffer, ctx: inout Context, q: inout r.Queue, act: Action) -> Int
+uses io:
+    return 0
+
+// The filter and streaming handlers never run on the same request. They share one
+// reserved registration per client. A filter must revoke its watch on ABORT.
+func invoke(service: inout Service, work: inout RequestScope, kind: Int, token: u64, status: Int)
+-> Int
+uses io:
+    let step = service.extension.filter
+    let slot = service.worker.slot + 1 + work.ctx.request.slot
+    let action = Action(
+        kind: kind,
+        slot: slot,
+        config: service.extension.config,
+        token: token,
+        status: status
+    )
+    let code = step(service.state, work.ctx, service.q, action)
+    if kind == ABORT:
+        work.phase = 0
+        return 0
+    let committed = kind == COMMITTED || work.phase == NOTIFYING
+    if code == PENDING:
+        work.phase = FILTERING
+        if committed:
+            work.phase = NOTIFYING
+        return 0
+    work.phase = 0
+    if committed:
+        return work.ctx.status
+    if code == 0:
+        return acquire(service, work)
+    if code == 200 && work.ctx.response > 0 || code >= 400 && code <= 599:
+        return code
+    return 503

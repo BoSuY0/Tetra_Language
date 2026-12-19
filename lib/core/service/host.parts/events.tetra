@@ -1,0 +1,105 @@
+module lib.core.service.host
+
+// Each batch commits and returns the lease before queueing one chunk. Never
+// start the next poll until that chunk drains. The client owns its last ID.
+pub func events(ctx: inout Context, operation: Int, cursor: Int) -> Int:
+    ctx.cursor = cursor
+    return query(ctx, operation)
+
+pub func batch(ctx: inout Context, cursor: Int, data: rec.Text) -> Int throws fault.Fault:
+    if cursor < ctx.cursor || data.is_null:
+        throw fault.validation(0, rec.RANGE)
+    ctx.cursor = cursor
+    if data.length > 0:
+        return try body(ctx, data)
+    let comment = ": idle\n\n"
+    if !wire.put_text(ctx.reply, 0, comment):
+        throw fault.validation(0, rec.LIMIT)
+    return comment.len
+
+func stop_stream(service: inout Service, work: inout RequestScope, code: Int) -> Int
+uses io, link:
+    let req = work.ctx.request
+    let status = srv.stream(service.server, service.q, req, "", work.ctx.reply, 0)
+    if status != 0:
+        return retire(service, work, 499)
+    return retire(service, work, code)
+
+func stream_reply(service: inout Service, work: inout RequestScope, code: Int) -> Int
+uses io, link:
+    if code != 200:
+        return stop_stream(service, work, code)
+    let released = release(service, work, code)
+    if released != 0:
+        return released
+    var mime = ""
+    if !work.sent:
+        mime = "text/event-stream"
+    let req = work.ctx.request
+    let expired = tel.epoch_ns(service.metrics.work) / 1000000000i64 >= work.ctx.user.expires as i64
+    if expired:
+        if work.sent:
+            return stop_stream(service, work, 401)
+        srv.respond(service.server, service.q, req, 401, "", work.ctx.reply, 0)
+        return retire(service, work, 401)
+    let size = work.ctx.response
+    if srv.stream(service.server, service.q, req, mime, work.ctx.reply, size) != 0:
+        return retire(service, work, 499)
+    work.sent = true
+    work.phase = FLUSHING
+    return 0
+
+func writable(service: inout Service, request: srv.Request) -> Int
+uses io, link:
+    var work = load(service.table, request.slot)
+    if work.phase != FLUSHING || work.ctx.request.id != request.id:
+        return 5
+    let now = r.now(service.q)
+    var status = 0
+    if service.draining || now >= work.start + 1800i64 || now + 200i64 >= request.until:
+        status = stop_stream(service, work, 200)
+    else:
+        var due = now + 150i64
+        if work.ctx.response > 8:
+            due = now + 5i64
+        let slot = service.worker.slot + 1 + request.slot
+        let timer = r.watch(service.q, slot, -1, 0, due)
+        work.alarm = timer.token
+        work.phase = PAUSED
+        status = timer.status
+    save(service.table, request.slot, work)
+    return status
+
+func rebind(ctx: inout Context) -> Int throws fault.Fault:
+    pg.clear_parameters(ctx.bind)
+    let tenant = ctx.user.tenant
+    let cursor = ctx.cursor
+    let id = try bind_number(ctx, tenant)
+    let position = try bind_number(ctx, cursor)
+    ctx.response = 0
+    return 0
+
+func refresh(service: inout Service, event: r.Event) -> Int
+uses io, link:
+    let slot = event.slot - service.worker.slot - 1
+    if slot < 0 || slot >= CLIENTS:
+        return 5
+    var work = load(service.table, slot)
+    if work.phase == FILTERING || work.phase == NOTIFYING:
+        let code = invoke(service, work, READY, event.token, event.status)
+        return reply(service, work, code)
+    if work.phase != PAUSED || work.alarm != event.token:
+        return 5
+    work.alarm = 0u64
+    let expired = tel.epoch_ns(service.metrics.work) / 1000000000i64 >= work.ctx.user.expires as i64
+    if expired || service.draining || tel.pressure(service.metrics):
+        let result = stop_stream(service, work, 200)
+        save(service.table, slot, work)
+        return result
+    let status = catch rebind(work.ctx):
+        case fault.Fault.failed(issue):
+            503
+    if status != 0:
+        return reply(service, work, status)
+    let next = acquire(service, work)
+    return reply(service, work, next)

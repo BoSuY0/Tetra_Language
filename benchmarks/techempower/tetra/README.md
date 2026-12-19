@@ -7,7 +7,7 @@ It is not an official upstream TechEmpower submission yet. The upstream
 FrameworkBenchmarks repository was archived in March 2026, and official
 submission/round mechanics may require a fork-specific review path.
 
-The normal launcher and Docker image run all six routes in Tetra on Linux
+The native launcher and Docker image run all six routes in Tetra on Linux
 x86-64. `TestNativeTechEmpowerEndpoints` checks the executable against an
 isolated PostgreSQL cluster with TLS 1.3 and SCRAM. It checks HTTP pipelining,
 persisted updates, HTML escaping, and rejection of untrusted certificates.
@@ -24,17 +24,29 @@ The Go server is deprecated and remains available for historical profiles.
 
 ## Run Locally
 
-Build the compiler with `bash scripts/dev/bootstrap.sh` if `./tetra` is absent.
-Install a C linker and the OpenSSL development libraries. Start PostgreSQL with
-the TechEmpower `hello_world` schema, TLS 1.3, and SCRAM-SHA-256. Set
-`TETRA_TE_PG_PASSWORD`, then run:
+Use the Linux x64 bundled compiler and OpenSSL 3. From the project root, follow
+the [native setup](../../../examples/services/tetra-api/acceptance.md#native-b0b11)
+to set `cc` and `work`. Build once with an empty environment, before setting
+the database password:
 
 ```sh
-benchmarks/techempower/tetra/run-local.sh
+env -i PATH='' "$cc" build --target linux-x64 --release -I . -l ssl -l crypto \
+    -o "$work/run-local" benchmarks/techempower/tetra/native/server.tetra
 ```
 
-For a self-contained Docker Compose run with PostgreSQL, schema initialization,
-the app, and a six-endpoint benchmark report:
+Start disposable PostgreSQL with the `hello_world` schema, TLS 1.3 and
+SCRAM-SHA-256. Provide `TETRA_TE_PG_PASSWORD` only to the executable, through
+its environment. The Tetra supervisor replaces the shell launcher. It owns
+configuration, signals, worker startup and shutdown. No compiler, cc linker
+or shared output directory is needed at launch time. Rebuild after edits.
+
+```sh
+"$work/run-local"
+```
+
+The separate Docker Compose packaging still has its own container tooling.
+For a self-contained run with PostgreSQL, schema initialization, the app and
+a six-endpoint benchmark report:
 
 ```sh
 benchmarks/techempower/tetra/run-full-local.sh
@@ -52,14 +64,38 @@ TETRA_TE_PG_USER=benchmarkdbuser \
 TETRA_TE_PG_DATABASE=hello_world \
 TETRA_TE_PG_CA_FILE=/path/to/ca.pem \
 TETRA_TE_PG_POOL=8 \
-benchmarks/techempower/tetra/run-local.sh
+"$work/run-local"
 ```
 
+Unset or empty host, port, user and database values use the defaults above.
+An unset or empty password causes exit 2 before binding the listener.
 `TETRA_TE_HOST` takes an IPv4 or IPv6 address. The executable prints the bound
 port to stdout; probe `/db` to check readiness. `TETRA_TE_WORKERS` defaults to
 four. Each worker has its own event loop and pool. `TETRA_TE_PG_POOL` is the
 total number of connections. It defaults to two per worker and must be between
 the worker count and 128. `TETRA_TE_TIMEOUT_MS` defaults to 5000.
+
+Each worker admits at most 512 connections and drives the same nonblocking HTTP
+and PostgreSQL steps as tetra-api. It waits on the entire queue only when there
+is no buffered work. Unlike the actor-based service, this prefork supervisor owns
+its signals and must remain single-threaded before fork. Worker wait queues are
+bounded by the client count. Extra queued response storage is limited to 64 MiB
+per worker. Pipelined requests complete in order on each connection.
+
+Use a private directory and the absolute path to the native compiler. From the
+project root run:
+
+```sh
+env PATH='' "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
+    -o "$work/six-test" testdata/selfhost/backend_six.t4
+env -i PATH='' "$work/six-test" "$cc" "$work"
+```
+
+The driver creates a fresh TLS/SCRAM cluster and builds the finite example,
+one-worker native and explicit cc variants and a two-worker pool control.
+Only the cc build gets `/usr/bin` on its search path. Each one-worker server
+must return JSON while a table lock blocks a database request. These loopback
+measurements are not official benchmark results.
 
 The client verifies the PostgreSQL certificate against `TETRA_TE_PG_HOST` by
 default. Set `TETRA_TE_PG_TLS_NAME` if the certificate names a different peer.
