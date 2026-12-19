@@ -233,11 +233,16 @@ in that module are the quote and the single reachable rate.
 
 The first native gate on `a0471e12b` failed in `text_literals.mjs`. The original
 unbundled seed still pinned the old standard library catalog. It independently
-reproduced `unexpected compiler asset digest` on the greeting program. Its first
-unbundled rebuild predates the new lowering. The next two unbundled rebuilds and
-the measured compiler's unbundled build agreed at `a406b5b7`. Each used
-`build --memory-runtime-v2 -I . -o NEW tetra-compiler`. The new seed passed the
-literal test and produced the measured candidate byte for byte with
+reproduced `unexpected compiler asset digest` on the greeting program. The next gate on
+`b6d3f479a` passed that check but hit `MEMRT2011` in a forked Surface golden
+command with the stage-one memory setting. This reproduces the failure and fix
+in [Gate repairs](2026-12-19-tetra-backend.md#gate-repairs-on-7c2cd1612).
+
+Use the original verified seed for `build --memory-runtime-v2 -I . -o NEW tetra-compiler`.
+Then use each successive compiler for `build -I . -o NEW tetra-compiler` without
+bundling. Three successive default builds and the measured compiler's independent
+build agreed at `fcdfb494`. The resulting seed passed the literal and Surface checks
+and produced the measured candidate byte for byte with
 `build --bundle-toolchain -I . -o NEW tetra-compiler`. The repository seed is the
 fixed point compressed with `gzip -n -9`. The original and its receipt remain in
 `839ec7b45`. No launcher or bootstrap assertion changed.
