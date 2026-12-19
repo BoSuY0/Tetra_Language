@@ -19,6 +19,17 @@ var profile: Bool
 var compared: Int
 var attributes: [18]u64
 var padding: [1]u8
+var names: [20000]Int
+
+func interner() -> Int
+uses io:
+    // Cross three growth boundaries, then resolve every old name in reverse.
+    for i in 0..<20000:
+        names[i] = t.numeric(100000 + i)
+    for i in 0..<20000:
+        let j = 19999 - i
+        t.require(names[j] == t.numeric(100000 + j), "string id changed on table growth")
+    return 0
 
 // Change only ELF identification padding. Preserve the inode, file length
 // and nanosecond timestamps so only a content check can see the replacement.
@@ -206,6 +217,7 @@ uses io, link:
     t.write("lib0.t4", t.replace(edit, "price()", str.literal("other()")))
     rejected("price")
     runtime_asset()
+    interner()
     t.log("matched build pairs", compared)
     print("PASS replacement, flags, target, recovery, ownership, import and runtime asset\n")
     return 0

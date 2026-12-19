@@ -11,6 +11,7 @@ import runtime.host as host
 var offsets: ptr
 var storage: ptr
 var slots: ptr
+var mask: Int
 var count: Int
 
 pub func start() -> Int
@@ -18,7 +19,10 @@ uses io:
     if active():
         return 0
     offsets = col.reserve(1048577)
-    slots = col.reserve(2097152)
+    // Small import graphs touch only a few names. Scattering those writes
+    // over the maximum table faults in entire huge pages before a fork.
+    mask = 8191
+    slots = col.reserve(mask + 1)
     storage = col.reserve(8388608)
     return 0
 
@@ -49,27 +53,49 @@ uses io:
         host.fail("expected a nonempty name without embedded NULs")
     return wire.View(data: name.data, len: name.len + 1)
 
-pub func intern(name: wire.View) -> Int
+func bucket(name: wire.View) -> Int
 uses io:
-    if name.len == 0:
-        return 0
     var h: Int = 0
     var i: Int = 0
     while i < name.len:
-        h = h * 127 + wire.view_byte(name, i) & 2097151
+        h = h * 127 + wire.view_byte(name, i) & mask
         i += 1
     while col.read(slots, h) != 0:
         let id = col.read(slots, h)
         let stored = text(id)
         if stored.len == name.len && bin.compare(stored, name) == 0:
-            return id
-        h = h + 1 & 2097151
+            break
+        h = h + 1 & mask
+    return h
+
+// Rehash only the index. Existing IDs, string views and offsets stay valid.
+func grow() -> Int
+uses io:
+    let previous = slots
+    mask = mask * 2 + 1
+    slots = col.reserve(mask + 1)
+    for id in 1..<(count + 1):
+        col.write(slots, bucket(text(id)), id)
+    col.release(previous)
+    return 0
+
+pub func intern(name: wire.View) -> Int
+uses io:
+    if name.len == 0:
+        return 0
+    var h = bucket(name)
+    let existing = col.read(slots, h)
+    if existing != 0:
+        return existing
     let at = col.read(offsets, count)
     if count == 1048576 || name.len >= 33554432 - at:
         return host.fail("tooling string pool exhausted")
+    if count * 2 > mask:
+        grow()
+        h = bucket(name)
     unsafe:
         let dest = col.bytes(storage)
-        i = 0
+        var i = 0
         while i < name.len:
             dest.offset((at + i) as isize).write(wire.view_byte(name, i) as u8)
             i += 1
