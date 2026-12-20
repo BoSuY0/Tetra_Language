@@ -16,7 +16,7 @@ var instructions: [4096]Int
 var entries: [512]Int
 var changed: [2048]Int
 
-func layout() -> Int
+func layout(edit: Int, delta: Int) -> Int
 uses io:
     let start = bin.pos()
     bin.word(modules)
@@ -25,8 +25,15 @@ uses io:
         bin.word(catalog.files(m))
         for i in 0..<catalog.files(m):
             let data = catalog.unit_source(m, i)
-            bin.word(catalog.unit_offset(m, i))
-            bin.word(data.len)
+            let pos = catalog.unit_offset(m, i)
+            var length = data.len
+            if edit >= pos && edit < pos + length:
+                length -= delta
+            if pos > edit:
+                bin.word(pos - delta)
+            else:
+                bin.word(pos)
+            bin.word(length)
             key_field(inputs.origin(data))
     return snapshot(start)
 
@@ -67,7 +74,7 @@ func plain_text(start: Int, n: Int) -> Bool:
 // Bind the operand to the producer in the checked IR, not to a byte pattern
 // found by scanning the executable.
 pub func operand(id: Int, pc: Int, location: Int) -> Int:
-    if layout_key == 0 || id <= 0 || id > declarations_end || !published[id] ||
+    if layout_key == 0 || id <= 0 || id > declarations_end || entry_at(published, id) == 0 ||
        operands >= 4096:
         return 0
     let head = sym.value(id)
@@ -107,6 +114,7 @@ uses io:
     if layout_key == 0 || bin.pos() < 240 || ui.present() || catalog.telemetry_unit() != 0:
         return 0
     let count = catalog.module_count()
+    save_guards()
     let size = 16 + count * 4 + operands * SLOT + sources + bin.pos()
     let begin = unit_record(modules, size, 3, catalog.late_modules(), layout_key)
     if begin == 0:
@@ -145,10 +153,10 @@ uses io:
     let start = read_word(at + 16)
     let m = read_word(at + 24)
     let body = read_word(at + 28)
-    if id <= 0 || id >= 65536 || locations[id] == 0 || m < 1 || m > modules ||
+    if id <= 0 || id >= 65536 || entry_at(locations, id) == 0 || m < 1 || m > modules ||
        !lex.recorded(t) || body <= 0 || body >= t || lex.begin(t) != start ||
        lex.end(t) > sources || dest < 240 || dest >= size || op < 0 ||
-       op >= read_word(locations[id] + 4) / 16:
+       op >= read_word(entry_at(locations, id) + 4) / 16:
         return false
     let n = lex.end(t) - start
     let data = host.view(start, n)
@@ -156,7 +164,7 @@ uses io:
         return false
     if bin.compare(data, wire.view(old_units, raw + start, n)) == 0:
         return true
-    let record = locations[id] + HEADER + op * 16
+    let record = entry_at(locations, id) + HEADER + op * 16
     let tag = read_word(record)
     let pc = image + dest
     // operand() only records checked, non-inlined scalar returns. Both
@@ -227,14 +235,15 @@ uses io:
     let start = sha.now()
     sources = host.length()
     modules = catalog.module_count()
-    layout_key = layout()
+    layout_key = layout(0, 0)
     sha.elapsed(3, start)
-    if plan_at == 0 || read_word(plan_at) != modules || !matches(plan_at, layout_key):
+    if plan_at == 0 || read_word(plan_at) != modules:
         return false
     let validating = sha.now()
     let begin = plan_at + HEADER
-    if old_size - begin < 16 || read_word(begin) != sources:
+    if old_size - begin < 16:
         return false
+    let old_sources = read_word(begin)
     let size = read_word(begin + 4)
     let slots = read_word(begin + 8)
     let count = read_word(begin + 12)
@@ -244,14 +253,27 @@ uses io:
         return false
     let table = begin + 16 + count * 4
     let raw = table + slots * SLOT
-    let image = raw + sources
-    if image + size != old_size:
+    let image = raw + old_sources
+    if old_sources < 0 || old_sources > LIMIT || image + size != old_size:
+        return false
+    let exact = sources == old_sources && matches(plan_at, layout_key)
+    if !exact && guard_table == 0:
         return false
     let current = str.intern(sha.bytes(host.view(0, sources)))
     sha.elapsed(5, validating)
     let replaying = sha.now()
     var state = 4
-    if !same_sources(raw, current):
+    if !exact || !same_sources(raw, current):
+        if guard_table != 0 && prepare_guards(raw, image, size, sources - old_sources):
+            catalog.revalidate(mask)
+            if catalog.module_count() != count:
+                host.fail("inconsistent incremental module count")
+            image_size = size
+            cache_state = 6
+            sha.elapsed(6, replaying)
+            return true
+        if !exact:
+            return false
         state = 5
         for i in 0..<slots:
             if !relocate(table + i * SLOT, raw, image, size):
@@ -276,6 +298,8 @@ uses io:
 
 // Borrow the verified tail until finish_incremental closes the generation.
 pub func linked_image() -> wire.View:
+    if cache_state == 6:
+        return wire.view(fresh, 0, image_size)
     return wire.view(old_units, old_size - image_size, image_size)
 
 func same_sources(raw: Int, current: Int) -> Bool

@@ -47,9 +47,12 @@ when supported. A different module or unsupported CPU uses the portable implemen
 The current eligibility rules cover concrete pure functions with Int or Bool arguments,
 scalar locals, arithmetic, branches, scalar calls and direct string literal returns.
 The compiler remaps branch and join targets, return producers, literal and operator
-tokens and local declarations. It rebuilds call edges. It only restores x64 bytes
-for matching straight-line leaves without relocations or runtime metadata. A changed
-body excludes its old code. Dependent interface keys include imported declarations,
+tokens and local declarations. It rebuilds call edges. The module directory matches
+functions by ordinal within an identical interface. A new declaration or import in
+another branch can move a symbol without invalidating this module. The x64 cache
+keeps unlinked scalar fragments and their local branches and direct calls. It
+resolves the calls against current labels and rebuilds single-exit unwind records.
+A changed body excludes its old code. Dependent interface keys include imported declarations,
 generic and explicit inline bodies, layouts, effects, parameter modes, ordered parts
 and resolved paths. Other implementations conservatively invalidate importers.
 Unit replay runs whole-program analysis. Pass `--incremental-force` together with
@@ -65,16 +68,26 @@ unchanged or rebind operands of checked, concrete, pure functions. Eligible edit
 same-width decimal Int literals in simple returns or arithmetic and unescaped printable
 ASCII in direct string returns. The token boundaries, IR producer and encoding must
 agree. The compiler changes the in-memory copy only. It verifies that the entire
-updated source matches before using the result. Other changes go through unit checks
-and fresh linking. Capsule builds and live editor diagnostics still use unit checks.
+updated source matches before using the result.
+
+For a single early return of the form `if local >= 30:` with a literal return arm,
+the compiler can change the signed Int comparison and its decimal operand together.
+It validates the surrounding source and module layout, rebuilds that typed predicate
+and links the checked branches at their recorded targets. Loops, indexing, changed
+instruction widths and multiple edits fall back to ordinary units. Capsule builds
+and live editor diagnostics still use unit checks.
 An existing executable must pass the usual ownership and full content checks before reuse.
 
 Inspect `.stats` after a successful build. The first line reports a miss (empty, damaged
 or changed context), unit replay, an unchanged link or a relink. `checked` counts checked
 bodies; `ir_reused` counts replayed bodies on the unit path and typed bodies with rebound
 operands on a relink. `codegen` and `code_reused` count emitted and restored reachable
-functions. A rebound function is excluded from the latter. An unchanged entry receipt
-in the workspace tool does not update these counters.
+functions. A rebound function is excluded from the latter. On `path=guards units=blocks`,
+these counters count only predicate blocks. They exclude surrounding image bytes.
+On unit replay, `recheck` reports a new or invalidated transitive interface, changed
+bodies or bindings, and uncached bodies. This last category includes unsupported
+types, effects and storage limits. An unchanged entry receipt in the workspace tool
+does not update these counters.
 
 For a separate instrumented run, add `--incremental-profile` to `build` or `check`.
 Standard error reports counters, bypasses, microseconds and byte totals. Parsing includes
@@ -174,6 +187,25 @@ tests above. The benchmark uses the ordinary compiler optimization default for e
 timed build. It prints each sample before computing the gate. See
 [the Linux x64 results](../../docs/plans/b10-incremental-linux-x64.md) for the column
 definitions, noise rule, coverage and measurements.
+
+For structural edits, use the bundled compiler from `4128e3132` as `$work/base`.
+Run from the candidate checkout. Use the same library directory for both compilers.
+
+```sh
+"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+    -o "$work/changes-test" testdata/selfhost/backend_changes.t4
+"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
+    -o "$work/handler-test" testdata/selfhost/backend_handler.t4
+env -i PATH='' "$work/changes-test" "$work/base" "$work" "$cc" "$PWD"
+env -i PATH='' "$work/handler-test" "$cc" "$work/changes"
+```
+
+The driver alternates calls, local bindings and branches. The service case changes
+the jobs handler's cursor test. The separate handler test checks both responses
+against a disposable database. The final shared layout case measures broad
+invalidation separately. To measure the old compiler before making changes, build
+`backend_before.t4` instead and supply two distinct paths to the same baseline bytes.
+That driver checks parity and reports timing misses without requiring the new counters.
 
 On the [recorded Linux host](../../docs/plans/2026-12-19-tetra-backend.md#native-acceptance),
 the 52,097-line fixture had 51,424 synthetic lines. Over 20 leaf edits, p95 was 1155.125 ms

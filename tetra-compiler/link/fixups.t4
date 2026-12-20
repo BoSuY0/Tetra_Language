@@ -182,6 +182,9 @@ pub func fix(id: Int) -> Int:
     record(bin.pos(), id)
     return bin.word(0)
 
+pub func call_at(at: Int, label_id: Int) -> Int:
+    return record(at, label_id)
+
 pub func call_link(id: Int) -> Int:
     return fix(-id - 1)
 

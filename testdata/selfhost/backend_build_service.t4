@@ -12,6 +12,7 @@ import runtime.files as files
 
 var page: Int
 var images: Int
+var handler: Bool
 
 func probe(f: inout fx.Fixture, name: borrow String) -> Bool
 uses io, link:
@@ -21,6 +22,13 @@ uses io, link:
     var reply = -1
     if port > 0 && api.health(port) && service.no_children(child):
         reply = api.get(port, 7, str.literal("/v1/jobs?limit=1"), 200)
+        if handler:
+            var status = 400
+            if images % 4 >= 2:
+                status = 200
+            let route = str.literal("/v1/jobs?after=41&limit=1")
+            if api.get(port, 7, route, status) < 0:
+                reply = -1
     let stopped = fx.stopped(child, 15, 2000)
     t.log("service execution us", t.since(start))
     if images == 0:
@@ -33,6 +41,14 @@ uses io, link:
     t.require(api.start(f), "cannot issue test identity")
     defer:
         api.close()
+    if handler:
+        if !probe(f, "../../case-handler-0-0.out") || !probe(f, "../../case-handler-0-3.out") ||
+           !probe(f, "../../case-handler-0-4.out") || !probe(f, "../../case-handler-0-6.out") ||
+           !probe(f, "../../case-handler-1-0.out") || !probe(f, "../../case-handler-1-3.out") ||
+           !probe(f, "../../case-handler-1-4.out") || !probe(f, "../../case-handler-1-6.out"):
+            return 1
+        t.log("matching health, jobs and cursor guard responses", images)
+        return 0
     if !probe(f, "../../case-api-0-0.out") || !probe(f, "../../case-api-0-3.out") ||
        !probe(f, "../../case-api-0-4.out") || !probe(f, "../../case-api-0-6.out") ||
        !probe(f, "../../case-api-1-0.out") || !probe(f, "../../case-api-1-3.out") ||
@@ -41,8 +57,9 @@ uses io, link:
     t.log("matching health and authenticated jobs responses", images)
     return 0
 
-func main() -> Int
+pub func run(changed: Bool) -> Int
 uses alloc, io, link, mem:
+    handler = changed
     t.open("service", 2)
     defer:
         t.close()
@@ -53,3 +70,7 @@ uses alloc, io, link, mem:
     files.close(paths.directories(dir, true))
     t.enter(dir)
     return fx.run_local(exercise)
+
+func main() -> Int
+uses alloc, io, link, mem:
+    return run(false)

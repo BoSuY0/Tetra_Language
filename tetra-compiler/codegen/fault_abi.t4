@@ -179,6 +179,14 @@ uses io:
     bin.byte0(0xe9)
     return links.relative(destination)
 
+// A restored single-exit scalar fragment ends in LEAVE; RET. Rebuild
+// the unwind table at the new address, just as leave(1) would do.
+pub func restored_return() -> Int
+uses io:
+    column.write(leaves, count, (bin.pos() - 1) * 8 + 1)
+    count += 1
+    return count
+
 // LEAVE has restored the caller's base pointer by the time RET or a tail
 // branch executes. Retain those exact intervals, including specialized paths.
 pub func leave(width: Int) -> Int

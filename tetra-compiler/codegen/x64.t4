@@ -1262,6 +1262,24 @@ uses io:
             i += 1
     return next
 
+pub func compile_guards() -> Int
+uses io:
+    let start = ir.pc()
+    let count = incremental.guard_blocks()
+    for i in 0..<count:
+        let op = start + i * 4 + 2
+        if incremental.restore_guard(i, op):
+            continue
+        let site = ir.aux(op + 1)
+        let mark = bin.pos()
+        bin.byte0(0x48)
+        fast.immediate(7, ir.arg(op - 1))
+        bin.pair(0xf, (compare.condition(ir.arg(op)) ^ 1) - 16)
+        bin.word(ir.arg(op + 1) - site - (bin.pos() - mark) - 4)
+        incremental.place_guard(site, bin.tail(mark))
+        bin.rewind(mark)
+    return ir.rewind(start)
+
 pub func generate() -> Int
 uses io:
     let started = host.tick()
@@ -1375,9 +1393,11 @@ uses io:
                 restart = lifetime.restart(i)
             if allocate:
                 linear.plan(i, !scoped && !byte_scope)
-            let plain = !scoped && !byte_scope && !fault.active() && !host.profiling()
-            let skip = incremental.machine(caller, i, stop, links.count(), plain)
+            let plain = !scoped && !byte_scope && !host.thunk() && !host.profiling()
+            let skip = incremental.machine(caller, i, stop, links.count(), plain, fault.active())
             if skip != i:
+                if fault.active():
+                    fault.restored_return()
                 i = skip
                 continue
         plan.site(i)

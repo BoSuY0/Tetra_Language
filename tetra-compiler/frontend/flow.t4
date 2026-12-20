@@ -5,12 +5,12 @@ import frontend.attributes as attrs
 import frontend.interfaces as interfaces
 import driver.spelling as str
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import runtime.analysis as analysis
 import runtime.digest as sha
 import runtime.files as files
 import runtime.input_log as inputs
 import runtime.output as bin
+import link.fixups as fixups
 import frontend.manifest as manifest
 import frontend.catalog as catalog
 import frontend.closures as closures

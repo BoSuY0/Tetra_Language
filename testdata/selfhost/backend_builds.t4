@@ -27,6 +27,9 @@ var compare_us: Int
 var execute_us: Int
 var paired: Int
 var missed: Int
+var structural: Bool
+var broad: Bool
+var measuring: Bool
 
 func key(c: Int, lane: Int, i: Int) -> Int
 uses io:
@@ -176,16 +179,62 @@ uses io:
             number(50 + q * 45)
             number(gain)
             number(noise)
-            if gain <= noise:
+            if gain <= noise && !broad:
                 bin.raw(" MISS")
                 missed += 1
             flush()
     return 0
 
+func logic(n: Int) -> Int
+uses io:
+    if service:
+        // Enforce a cursor policy in the live jobs handler. The invalid
+        // request takes the existing typed error return, before binding.
+        bin.raw("if after ")
+        if n == 30:
+            bin.raw(">")
+        else if n % 2 == 0:
+            bin.raw(">=")
+        else:
+            bin.raw("==")
+        bin.byte0(32)
+        bin.number(n)
+        bin.raw(":\n            return 400\n        if limit == 0:")
+        return t.replace(original, "if limit == 0:", str.capture(0))
+    if broad:
+        bin.raw("module shared\npub struct Layout:\n")
+        for i in 0..<(n - 29):
+            bin.raw("    pub v")
+            bin.number(i)
+            bin.raw(": Int\n")
+        return str.capture(0)
+    if n == 30:
+        return original
+    let client = str.is(scenario, "body")
+    if n % 2 == 0:
+        bin.raw("if ")
+        if client:
+            bin.raw("adjust(0)")
+        else:
+            bin.raw("x")
+        bin.raw(" == 0:\n        return adjust(")
+        bin.number(n)
+        bin.raw(")\n    return 1")
+    else:
+        bin.raw("let v = adjust(")
+        bin.number(n - 1)
+        bin.raw(")\n    return v + 1")
+    let body = str.capture(0)
+    if client:
+        return t.replace(original, "return 30", body)
+    return t.replace(original, "return x + 30", body)
+
 func edit(n: Int) -> Int
 uses io:
     var next = original
-    if n != 30:
+    if structural:
+        next = logic(n)
+    else if n != 30:
         if service:
             let upper = "SELECT"
             let lower = "select"
@@ -221,8 +270,12 @@ uses io, link:
             if reverse == 1:
                 lane = first + stop - k - 1
             compile(c, lane, i)
-    let left = verify(0, first, stop, revision)
-    let right = verify(1, first, stop, revision)
+    var expected = revision
+    if broad:
+        expected = 30 + 16 * (revision - 29)
+        expected &= 255
+    let left = verify(0, first, stop, expected)
+    let right = verify(1, first, stop, expected)
     t.require(left == right, "compilers disagree on image")
     if edited:
         t.require(right != paired, "edit did not change executable")
@@ -241,7 +294,8 @@ uses io, link:
     entry = str.literal(main_file)
     leaf = str.literal(source)
     original = paths.read(leaf)
-    service = str.is(scenario, "api")
+    service = str.is(scenario, "api") || str.is(scenario, "handler")
+    edit(30)
     for c in 0..<2:
         for k in 0..<7:
             if k != 2:
@@ -260,11 +314,26 @@ uses io, link:
         t.require(t.occurrences(hit, "path=unchanged") == 1, "missing unchanged link")
         let cache = key(1, 6, i)
         let path = paths.read(t.nth(cache, ".stats", 0))
-        t.require(t.occurrences(path, "path=relink") == 1 &&
-            t.occurrences(path, "ir_reused=1 ") == 1 &&
-            t.occurrences(path, " code_reused=") > t.occurrences(path, " code_reused=0\n"),
-            "no edited unit or machine-code reuse")
-        if groups != 0:
+        if structural:
+            t.require(t.occurrences(path, "path=unchanged") == 0, "unexpected graph hit")
+            if !measuring && !broad:
+                if service:
+                    t.require(t.occurrences(path, "path=guards units=blocks") == 1 &&
+                        t.occurrences(path, "@root checked=1 ir_reused=") == 1,
+                        "missing edited handler block")
+                else:
+                    t.require(t.occurrences(path, "path=units miss=source") == 1,
+                        "missing structural unit replay")
+                t.require(t.occurrences(path, " code_reused=") >
+                    t.occurrences(path, " code_reused=0\n") &&
+                    t.occurrences(path, " ir_reused=") > t.occurrences(path, " ir_reused=0 "),
+                    "missing structural reuse")
+        else:
+            t.require(t.occurrences(path, "path=relink") == 1 &&
+                t.occurrences(path, "ir_reused=1 ") == 1 &&
+                t.occurrences(path, " code_reused=") > t.occurrences(path, " code_reused=0\n"),
+                "no edited unit or machine-code reuse")
+        if groups != 0 && !measuring && !broad:
             t.require(t.occurrences(path, "code_reused=129\n") == groups,
                 "expected all reachable transform and sum functions")
         if str.is(scenario, "client"):
@@ -294,6 +363,8 @@ uses io:
     bin.raw("module ")
     str.emit(prefix)
     bin.raw("\n\n")
+    if broad:
+        bin.raw("import shared as s\n")
     for j in 0..<128:
         bin.raw("func transform")
         bin.number(j)
@@ -305,7 +376,10 @@ uses io:
         bin.raw("    result += transform")
         bin.number(j)
         bin.raw("(n)\n")
-    bin.raw("    return result\n")
+    if broad:
+        bin.raw("    return result + (sizeof(s.Layout) as Int)\n")
+    else:
+        bin.raw("    return result\n")
     let data = str.capture(at)
     let file = str.join(prefix, ".t4", 0)
     return paths.install(file, paths.prior(file), str.text(data))
@@ -337,9 +411,37 @@ uses io, link:
     paths.install(str.literal("main.t4"), -1, str.text(main0))
     bin.raw("module delta\nfunc step(x: Int) -> Int:\n    return x + 30\n")
     bin.raw("pub func offset() -> Int:\n    return step(0)\n")
+    if structural:
+        bin.raw("func adjust(x: Int) -> Int:\n    return x\n")
     let source = str.capture(0)
     paths.install(str.literal("delta.t4"), -1, str.text(source))
+    if broad:
+        paths.install(str.literal("shared.t4"), -1, str.text(logic(30)))
+        return benchmark(label, "main.t4", "shared.t4", count)
     return benchmark(label, "main.t4", "delta.t4", count)
+
+pub func changes(baseline: Bool) -> Int
+uses io, link:
+    t.open("changes", 4)
+    defer:
+        t.close()
+    compiler[0] = t.cc()
+    compiler[1] = t.parameter(2)
+    roots = t.parameter(3)
+    workspace.generate()
+    structural = true
+    measuring = baseline
+    let rates = str.literal("client0/rates.t4")
+    let next = str.join(paths.read(rates), "\nfunc adjust(x: Int) -> Int:\n    return x\n", 0)
+    paths.install(rates, paths.prior(rates), str.text(next))
+    benchmark("body", "client0/main.t4", "client0/rates.t4", 0)
+    benchmark("handler", "api/main.t4", "api/main.parts/jobs.t4", 0)
+    scalable("branch512", 4)
+    scalable("branch1536", 12)
+    scalable("branch4096", 32)
+    broad = true
+    scalable("layout", 4)
+    return missed
 
 func main() -> Int
 uses io, link:

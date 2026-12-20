@@ -171,6 +171,14 @@ pub func telemetry_unit() -> Int:
 pub func trace_unit() -> Int:
     return fault_unit
 
+pub func bind_turn() -> Int
+uses io:
+    return actor_api.bind_turn(actor_unit(), futures())
+
+pub func standalone_shader(offset: Int) -> Int
+uses io:
+    return shader.standalone(offset)
+
 // A cached link still resolves and authenticates late-selected providers.
 // The bits describe the exact lanes used by the successful live analysis.
 pub func late_modules() -> Int:

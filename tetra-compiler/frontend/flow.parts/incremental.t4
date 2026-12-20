@@ -18,19 +18,42 @@ var declarations_end: Int
 var signatures: [512]Int
 var start_fn: [512]Int
 var last_fn: [512]Int
-var following: [65536]Int
-var keys: [65536]Int
-var locations: [65536]Int
-var machines: [65536]Int
-var published: [65536]Bool
+// These columns are only needed by an active cache. Keep them out of the
+// compiler's static storage and fault in only pages for actual declarations.
+const following: Int = 0
+const keys: Int = 1
+const locations: Int = 2
+const machines: Int = 3
+const published: Int = 4
+const old_id: Int = 5
+const current_id: Int = 6
+const reused_body: Int = 7
+const guard_rows: Int = 8
+var columns: wire.Buffer
+var cells: *mut Int
 var checked: [512]Int
+var edited: [512]Int
 var reused: [512]Int
 var restored: [512]Int
 var emitted: [512]Int
 var old_size: Int
+var verified_digest: Bool
 var plan_at: Int
 var cache_state: Int
 var tried_link: Bool
+var directories: [512]Int
+
+func entry_at(field: Int, id: Int) -> Int:
+    if id < 0 || id >= 65536:
+        return 0
+    unsafe:
+        return __method.read(cells.offset((field * 65536 + id) as isize))
+
+func remember(field: Int, id: Int, data: Int) -> Int:
+    if id >= 0 && id < 65536:
+        unsafe:
+            cells.offset((field * 65536 + id) as isize).write(data)
+    return data
 
 func snapshot(start: Int) -> Int
 uses io:
@@ -64,7 +87,7 @@ func index_functions() -> Int:
         if start_fn[m] == 0:
             start_fn[m] = id
         else:
-            following[last_fn[m]] = id
+            remember(following, last_fn[m], id)
         last_fn[m] = id
     return 0
 
@@ -102,9 +125,8 @@ uses io:
                 bin.rewind(begin)
                 return host.fail("invalid incremental function boundary")
             key_field(host.view(at, first - at))
-            bin.word(id)
             at = last
-            id = following[id]
+            id = entry_at(following, id)
         key_field(host.view(at, end - at))
     signatures[m] = snapshot(begin)
     return signatures[m]
@@ -116,13 +138,13 @@ func implementation(id: Int) -> wire.View:
     return host.view(first, lex.end(catalog.function_end(id) - 1) - first)
 
 func identical(id: Int) -> Bool:
-    let at = keys[id]
+    let at = entry_at(keys, entry_at(old_id, id))
     if at == 0 || read_word(at + 12) != lex.col(sym.body(id) - 1) ||
        read_word(at + HEADER) != catalog.function_end(id) - sym.body(id):
         return false
     let source = implementation(id)
     return source.len == read_word(at + 4) - 4 &&
-        bin.compare(source, wire.view(old_units, at + HEADER + 4, source.len)) == 0
+        equal_bytes(source, wire.view(old_units, at + HEADER + 4, source.len))
 
 func save_source(id: Int) -> Bool
 uses io:
@@ -134,10 +156,22 @@ uses io:
     return wire.put_view(fresh, at + 4, source)
 
 func read_word(offset: Int) -> Int:
-    return wire.u32be_at(old_units, offset) as Int
+    if offset < 0 || offset > LIMIT - 4:
+        return -1
+    unsafe:
+        let p = read_base.offset(offset as isize) as *const Int
+        return p.read()
+
+var read_base: *const u8
+var write_base: *mut u8
 
 func write_word(offset: Int, value: Int) -> Bool:
-    return wire.put_u32be(fresh, offset, value as u32)
+    if offset < 0 || offset > LIMIT - 4:
+        return false
+    unsafe:
+        let p = write_base.offset(offset as isize) as *mut Int
+        p.write(value)
+    return true
 
 // Never trust lengths from disk. Verify the complete generation first; an
 // incomplete tail, duplicate, unknown record or bad digest invalidates it all.
@@ -149,7 +183,7 @@ uses io:
         return false
     cache_state = 1
     defer:
-        linux.close(fd as i64)
+        files.close(fd)
     if !files.owned_file(fd):
         return false
     let n = files.contents(fd, old_units)
@@ -163,9 +197,7 @@ uses io:
         return false
     if bin.compare(wire.view(old_units, 0, 32), sha.bytes(wire.view(old_units, 32, n - 32))) != 0:
         return false
-    if bin.compare(wire.view(old_units, 32, 32), str.text(context)) != 0:
-        cache_state = 2
-        return false
+    verified_digest = true
     var at = 64
     while at < n:
         if n - at < HEADER:
@@ -176,15 +208,21 @@ uses io:
         let frame = read_word(at + 12)
         if id < 1 || id >= 65536 || length <= 0 || length > n - at - HEADER:
             return false
-        if kind == 1 && locations[id] == 0 && length % 16 == 0 &&
+        if kind == 1 && entry_at(locations, id) == 0 && length % 16 == 0 &&
            length <= 16 * MAX_OPS && frame >= 0 && frame <= 1048576:
-            locations[id] = at
-        else if kind == 2 && machines[id] == 0 && length <= 65536:
-            machines[id] = at
+            remember(locations, id, at)
+        else if kind == 2 && entry_at(machines, id) == 0 && length > 4 && length <= 98304:
+            remember(machines, id, at)
         else if kind == 3 && length == n - at - HEADER:
             plan_at = at
-        else if kind == 4 && length > 4 && keys[id] == 0:
-            keys[id] = at
+        else if kind == 4 && length > 4 && entry_at(keys, id) == 0:
+            remember(keys, id, at)
+        else if kind == 5 && id < 512 && directories[id] == 0 && length % 4 == 0:
+            directories[id] = at
+        else if kind == 6 && guard_table == 0 && length % GUARD_ROW == 0:
+            if length > 4096 * GUARD_ROW:
+                return false
+            guard_table = at
         else:
             return false
         at += HEADER + length
@@ -208,7 +246,7 @@ uses io:
 
 func matches(at: Int, key: Int) -> Bool
 uses io:
-    return at != 0 && bin.compare(wire.view(old_units, at + 16, 32), str.text(key)) == 0
+    return at != 0 && equal_bytes(wire.view(old_units, at + 16, 32), str.text(key))
 
 func names() -> Int
 uses io:
@@ -232,7 +270,7 @@ uses io:
 func compiler_key() -> Int
 uses io:
     let at = bin.pos()
-    bin.raw("tetra-bodies-v6")
+    bin.raw("tetra-bodies-v8")
     bin.append(host.image_digest())
     key_field(files.executable())
     key_field(files.current_dir())
@@ -282,22 +320,34 @@ uses io:
     str.start()
     old_units = wire.allocate(LIMIT + 1)
     fresh = wire.allocate(LIMIT)
-    if old_units.status != 0 || fresh.status != 0:
+    columns = wire.allocate(9 * 65536 * 4)
+    if old_units.status != 0 || fresh.status != 0 || columns.status != 0:
         return host.fail("cannot allocate incremental storage")
+    unsafe:
+        cells = wire.write_ptr(columns, 0, 9 * 65536 * 4) as *mut Int
+    read_base = wire.view(old_units, 0, LIMIT).data
+    write_base = wire.write_ptr(fresh, 0, LIMIT)
     names()
-    context = compiler_key()
-    if !load() && cache_state == 1:
+    if !load():
         plan_at = 0
-        for i in 0..<65536:
-            locations[i] = 0
-            machines[i] = 0
-            keys[i] = 0
     return 0
 
-// A bare graph with no late providers or external contracts is fully
-// identified once all imports, ordered parts and tokens have been resolved.
-// Other graphs must bind declarations before validating the saved link.
-pub func reuse_declarations() -> Bool
+// Reading and framing the generation can overlap compiler hashing. Nothing
+// from that generation can be bound or replayed until the worker has exited
+// and the full compiler and input identity has been checked.
+func authenticate() -> Int
+uses io:
+    if context == 0:
+        context = compiler_key()
+        if verified_digest && !equal_bytes(wire.view(old_units, 32, 32), str.text(context)):
+            cache_state = 2
+            plan_at = 0
+            old_size = 0
+    return context
+
+// A change of source length without a relocatable guard rules out a
+// link hit. Start binding declarations without waiting for the worker.
+pub func probe_link() -> Bool
 uses io:
     if !host.link_cache() || host.length() > 12000000 || !inputs.cache_ready():
         return false
@@ -305,7 +355,15 @@ uses io:
         if catalog.runtime_provider(m) || interfaces.imported(m):
             return false
     open_cache()
-    if directory < 0 || plan_at == 0 || read_word(plan_at + 12) != 0:
+    if directory < 0 || plan_at == 0 || read_word(plan_at + 12) != 0 ||
+       read_word(plan_at + 4) < 16:
+        return false
+    return guard_table != 0 || read_word(plan_at + HEADER) == host.length()
+
+pub func reuse_declarations() -> Bool
+uses io:
+    authenticate()
+    if plan_at == 0:
         return false
     tried_link = true
     return prepare_link()
@@ -316,6 +374,7 @@ uses io:
         open_cache()
     if directory < 0:
         return 0
+    authenticate()
     declarations_end = sym.count()
     if !tried_link && prepare_link():
         return 1
@@ -326,6 +385,7 @@ uses io:
     sha.elapsed(3, indexing)
     used = 64
     wire.put_view(fresh, 32, str.text(context))
+    bind_units()
     return 0
 
 func publish(leaf: Int, data: wire.View) -> Bool
@@ -382,9 +442,11 @@ uses io:
             bin.raw(" miss=no-link")
     else if cache_state == 4:
         bin.raw("path=unchanged")
+    else if cache_state == 6:
+        bin.raw("path=guards units=blocks")
     else:
         bin.raw("path=relink")
-    if tried_link && cache_state >= 4:
+    if tried_link && cache_state >= 4 && cache_state != 6:
         bin.raw(" declarations=reused")
     bin.byte0(10)
     for m in 1..<(catalog.module_count() + 1):
@@ -398,13 +460,25 @@ uses io:
         bin.raw(" code_reused=")
         bin.number(restored[m])
         bin.byte0(10)
+        if cache_state == 3 && checked[m] != 0:
+            bin.raw("recheck ")
+            bin.append(catalog.module_request(m))
+            if start_fn[m] != 0 && entry_at(old_id, start_fn[m]) == 0:
+                bin.raw(" interface-or-new-module")
+            else:
+                bin.raw(" changed=")
+                bin.number(edited[m])
+                bin.raw(" uncached=")
+                bin.number(checked[m] - edited[m])
+            bin.byte0(10)
     host.profile_counters(bin.tail(at))
     if counters_changed(bin.tail(at)) && !publish(stats, bin.tail(at)):
         return host.fail("cannot publish incremental counters")
     bin.rewind(at)
     wire.close(fresh)
     wire.close(old_units)
-    linux.close(directory as i64)
+    wire.close(columns)
+    files.close(directory)
     directory = -1
     sha.elapsed(10, writing)
     return host.timings()

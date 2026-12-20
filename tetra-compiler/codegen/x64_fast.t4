@@ -791,6 +791,8 @@ uses io:
                 load(ir.arg(first))
             else:
                 bin.byte0(0x58)
+            if op - first == 2 && ty == 1 && ir.op(op - 1) == ir.IMM:
+                incremental.guard_site(op, bin.pos())
             alu(op - 1, 7, true, -1)
         profile.branch(next, condition - 0x10)
         return next + 1

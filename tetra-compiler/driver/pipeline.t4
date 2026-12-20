@@ -4,12 +4,9 @@ import driver.compiler as driver
 import driver.context as context
 import driver.history as history
 import driver.supervisor as supervisor
-import frontend.actor as actors
 import frontend.catalog as catalog
-import frontend.flow as flow
 import frontend.manifest as manifest
 import frontend.services as links
-import frontend.shader as shader
 import ir.suite as suite
 import link.mesh as mesh
 import link.objects as objects
@@ -79,16 +76,16 @@ uses io:
                     continue
             // All sources have been opened through the ordinary resolver.
             // A closed graph can now prove its declarations are unchanged.
-            if hashing > 0 && !turns && local_graph():
+            if hashing > 0 && !turns && local_graph() && driver.probe_link():
                 host.took(2, started)
                 host.finish_identity(process.wait(hashing, true))
                 hashing = 0
-                if flow.reuse_declarations():
+                if driver.reuse_declarations():
                     return driver.publish_link()
                 started = host.tick()
             catalog.declare_module(1)
             if turns:
-                actors.bind_turn(catalog.actor_unit(), catalog.futures())
+                catalog.bind_turn()
             if host.testing() && suite.size() == 0:
                 return 0
             if !host.mesh():
@@ -122,7 +119,7 @@ uses io:
                 fd = links.open(id)
         let start = host.read_module(fd)
         if host.render_ir() && capsule < 0:
-            shader.standalone(start)
+            catalog.standalone_shader(start)
             return driver.compile()
         if host.materializing():
             return driver.compile()

@@ -16,7 +16,7 @@ func admissible(id: Int, tag: Int, a: Int, b: Int, binding: Int) -> Bool:
     if binding != 0 && (tag != ir.SAVE || binding < 4 || binding / 4 > tokens):
         return false
     if tag == ir.BINARY:
-        return a >= 0 && a < tokens && (b == 1 || b == 2)
+        return a >= -tokens && a < tokens && (b == 1 || b == 2)
     if tag == ir.TEXT:
         return a >= 0 && a < tokens && b == 0 && lex.kind(sym.body(id) + a) == 3
     if jump(tag):
@@ -29,19 +29,19 @@ func admissible(id: Int, tag: Int, a: Int, b: Int, binding: Int) -> Bool:
         return b == 1 || b == 0 || b == 2
     return (tag == ir.LOCAL || tag == ir.SAVE || tag == ir.NEG) && (b == 0 || b == 1)
 
-func valid(id: Int, at: Int) -> Bool:
-    let end = at + HEADER + read_word(at + 4)
+func bound_calls(at: Int) -> Bool:
+    let size = read_word(at + 4)
+    let end = at + HEADER + size
     var i = at + HEADER
     while i < end:
         let tag = read_word(i)
-        if !admissible(id, tag, read_word(i + 4), read_word(i + 8), read_word(i + 12)):
-            return false
-        if i + 16 == end && tag != ir.RET:
-            return false
-        if tag == ir.RET && sym.typ(id) == 3 && (i == at + HEADER || read_word(i - 16) != ir.TEXT):
-            return false
-        if !target(tag, read_word(i + 4), read_word(i + 8), read_word(at + 4) / 16):
-            return false
+        // retain already verified the relative operands and control targets.
+        // The file checksum, compiler, interface and body must all agree.
+        // Only references to other units require a new binding.
+        if tag == ir.CALL:
+            let callee = call_id(read_word(i + 4))
+            if !scalar(callee) || sym.size(callee) != read_word(i + 8):
+                return false
         i += 16
     return true
 
@@ -51,10 +51,10 @@ uses io:
         return false
     let checking = sha.now()
     let m = sym.owner(id)
-    let at = locations[id]
-    if !scalar(id) || start_fn[m] == 0 || !matches(at, signatures[m]) ||
-       !identical(id) || !valid(id, at):
-        machines[id] = 0
+    let at = entry_at(locations, entry_at(old_id, id))
+    if at == 0 || !identical(id) || !matches(at, signatures[m]) || !bound_calls(at):
+        if at != 0:
+            edited[m] += 1
         checked[m] += 1
         sha.elapsed(3, checking)
         return false
@@ -64,12 +64,30 @@ uses io:
     sym.reserve(frame)
     ir.patch(head, frame)
     let n = read_word(at + 4)
+    let undo = used
+    let out = unit_record(id, n, 1, frame, signatures[m])
+    let source = entry_at(keys, entry_at(old_id, id))
+    let bytes = read_word(source + 4)
+    if out > 0 && unit_record(id, bytes, 4, read_word(source + 12), 0) != 0:
+        wire.copy(fresh, out, old_units, at + HEADER, n)
+        wire.copy(fresh, out + n + HEADER, old_units, source + HEADER, bytes)
+        remember(published, id, 1)
+    else:
+        used = undo
     var i = at + HEADER
     while i < at + HEADER + n:
         let tag = read_word(i)
         var a = read_word(i + 4)
         var b = read_word(i + 8)
-        if tag == ir.BINARY || tag == ir.TEXT:
+        if tag == ir.CALL:
+            a = call_id(a)
+            if entry_at(published, id) != 0:
+                write_word(out + i - at - HEADER + 4, a)
+        if tag == ir.BINARY && a < 0:
+            let token = sym.body(id) - 1 - a
+            let pos = lex.begin(token)
+            a = lex.span(pos, lex.end(token) - pos - 1, 0)
+        else if tag == ir.BINARY || tag == ir.TEXT:
             a += sym.body(id)
         if jump(tag):
             a += head
@@ -82,13 +100,7 @@ uses io:
         if d != 0:
             ir.binding(pc, sym.body(id) - 1 + d / 4, (d & 1) != 0, (d & 2) != 0)
         i += 16
-    let undo = used
-    let out = unit_record(id, n, 1, frame, signatures[m])
-    if out > 0 && save_source(id):
-        wire.copy(fresh, out, old_units, at + HEADER, n)
-        published[id] = true
-    else:
-        used = undo
+    remember(reused_body, id, 1)
     reused[m] += 1
     lex.seek(catalog.function_end(id))
     sha.elapsed(6, replaying)
@@ -96,8 +108,9 @@ uses io:
 
 func retain(id: Int, head: Int) -> Int
 uses io:
-    if directory < 0 || !scalar(id) || start_fn[sym.owner(id)] == 0 || published[id] ||
-       sym.first_header(id) != 0 || lex.at() != catalog.function_end(id):
+    if directory < 0 || !scalar(id) || start_fn[sym.owner(id)] == 0 ||
+       entry_at(published, id) != 0 || sym.first_header(id) != 0 ||
+       lex.at() != catalog.function_end(id):
         return 0
     let count = ir.pc() - head - 1
     if count <= 0 || count > MAX_OPS:
@@ -106,11 +119,16 @@ uses io:
     var pos = unit_record(id, count * 16, 1, ir.arg(head), signatures[sym.owner(id)])
     if pos == 0:
         return 0
+    var cursor = sym.body(id)
     for i in (head + 1)..<ir.pc():
         let tag = ir.op(i)
         var a = ir.arg(i)
         var b = ir.aux(i)
-        if tag == ir.BINARY || tag == ir.TEXT:
+        if tag == ir.BINARY:
+            a = operator_index(id, a, cursor)
+            if a < 0:
+                cursor = sym.body(id) - a
+        else if tag == ir.TEXT:
             a -= sym.body(id)
         if jump(tag):
             a -= head
@@ -138,7 +156,7 @@ uses io:
     if !save_source(id):
         used = undo
         return 0
-    published[id] = true
+    remember(published, id, 1)
     return 0
 
 var recording: Int
@@ -148,27 +166,35 @@ var code_start: Int
 var fixes: Int
 var stop_pc: Int
 
-// Reuse only position-independent, straight-line code with no fixups or
-// runtime metadata. Also bind the exact post-optimization instruction stream.
+// Only retain instructions whose code depends on the normalized IR below.
+// Resolve local branches in the fragment. Keep direct calls symbolic.
 func machine_key(id: Int, head: Int, stop: Int) -> Int
 uses io:
     let mark = bin.pos()
     if mark > LIMIT - 65536:
         return 0
     bin.append(str.text(signatures[sym.owner(id)]))
-    bin.word(id)
     bin.word(ir.arg(head))
     var i = head + 1
     while i < stop && i - head <= MAX_OPS:
         let op = ir.op(i)
         let a = ir.arg(i)
-        if op == ir.CALL || op == ir.ENTER || op == ir.TEXT || jump(op):
+        if op == ir.ENTER || op == ir.TEXT:
             break
         bin.word(op)
         if op == ir.BINARY:
-            if !lex.eq(a, "+") && !lex.eq(a, "-") && !lex.eq(a, "*"):
+            if lex.eq(a, "/") || lex.eq(a, "%"):
                 break
             key_field(host.view(lex.begin(a), lex.end(a) - lex.begin(a)))
+        else if op == ir.CALL:
+            if host.level_three() || !scalar(a):
+                break
+            bin.word(a)
+        else if jump(op):
+            bin.word(a - head)
+            bin.word(ir.aux(i) - head)
+            i += 1
+            continue
         else:
             if !admissible(id, op, a, ir.aux(i), 0):
                 break
@@ -181,44 +207,55 @@ uses io:
     bin.rewind(mark)
     return 0
 
-func keep_machine(id: Int, key: Int, data: wire.View) -> Int
-uses io:
-    if data.len <= 65536:
-        let at = unit_record(id, data.len, 2, native_slot, key)
-        if at != 0:
-            wire.put_view(fresh, at, data)
-    return 0
-
 pub func end_machine(pc: Int, relocations: Int) -> Int
 uses io:
     if recording != 0:
-        if relocations == fixes && pc == stop_pc:
-            keep_machine(recording, native_key, bin.tail(code_start))
+        if pc == stop_pc:
+            keep_machine(recording, native_key, bin.tail(code_start), relocations)
         recording = 0
     return 0
 
-pub func machine(id: Int, head: Int, limit: Int, relocations: Int, safe: Bool) -> Int
+func single_exit(head: Int, limit: Int) -> Bool:
+    var i = head + 1
+    while i < limit && ir.op(i) != ir.ENTER:
+        if ir.op(i) == ir.RET:
+            return i + 1 == limit || ir.op(i + 1) == ir.ENTER
+        i += 1
+    return false
+
+pub func machine(
+    id: Int, head: Int, limit: Int, relocations: Int, safe: Bool, unwind: Bool
+) -> Int
 uses io:
     if directory < 0:
         return head
     let m = sym.owner(id)
-    if safe && published[id]:
+    block_owner = id
+    block_head = head
+    if safe && entry_at(published, id) != 0 && (!unwind || single_exit(head, limit)):
+        // In the absence of interprocedural inlining, a verified all-scalar
+        // body has no code dependencies other than its typed operators and
+        // direct call targets. Rebind calls at their new labels.
+        let prior = entry_at(machines, entry_at(old_id, id))
+        let replayed = entry_at(reused_body, id) != 0
+        if replayed && !host.level_three() && !sensitive.needs_analysis() &&
+           matches(prior, signatures[m]):
+            stop_pc = head + 1 + read_word(entry_at(locations, entry_at(old_id, id)) + 4) / 16
+            if stop_pc <= limit && (stop_pc == limit || ir.op(stop_pc) == ir.ENTER) &&
+               restore_machine(id, head, prior, signatures[m]):
+                restored[m] += 1
+                return stop_pc
         let key = machine_key(id, head, limit)
         if key != 0:
-            let at = machines[id]
+            let at = entry_at(machines, entry_at(old_id, id))
             native_slot = 0
-            if matches(at, key):
-                let data = wire.view(old_units, at + HEADER, read_word(at + 4))
-                native_slot = read_word(at + 12)
-                if native_slot > 0 && native_slot < data.len && relocatable_leaf(id):
-                    let pc = head + (catalog.function_end(id) - sym.body(id)) / 2
-                    operand(id, pc, bin.pos() + native_slot)
-                bin.append(data)
-                keep_machine(id, key, data)
+            if replayed && matches(at, key) && restore_machine(id, head, at, key):
                 restored[m] += 1
                 return stop_pc
             recording = id
             native_key = key
+            if !host.level_three() && !sensitive.needs_analysis():
+                native_key = signatures[m]
             code_start = bin.pos()
             fixes = relocations
     emitted[m] += 1

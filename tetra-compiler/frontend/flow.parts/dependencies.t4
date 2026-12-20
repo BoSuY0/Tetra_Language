@@ -1,0 +1,76 @@
+module frontend.flow
+
+// The same module can have different symbol numbers after a preceding
+// dependency gains a declaration. Match by the complete transitive interface
+// (including paths and ordered declaration bytes), then bind by ordinal.
+// An unmatched call target makes the containing body ineligible.
+func bind_units() -> Int
+uses io:
+    for m in 1..<(catalog.module_count() + 1):
+        let first = start_fn[m]
+        if first == 0:
+            continue
+        var count = 0
+        var id = first
+        while id != 0:
+            count += 1
+            id = entry_at(following, id)
+        let at = unit_record(m, count * 4, 5, 0, signatures[m])
+        if at == 0:
+            continue
+        var prior = 0
+        if cache_state == 3:
+            for j in 1..<512:
+                let row = directories[j]
+                if row != 0 && read_word(row + 4) == count * 4 && matches(row, signatures[m]):
+                    prior = row + HEADER
+                    break
+        id = first
+        for i in 0..<count:
+            write_word(at + 4 * i, id)
+            if prior != 0:
+                let old = read_word(prior + 4 * i)
+                if old > 0 && old < 65536 && entry_at(current_id, old) == 0:
+                    remember(old_id, id, old)
+                    remember(current_id, old, id)
+            id = entry_at(following, id)
+    return 0
+
+// Unaligned word reads are valid on this native x64 cache path. Never
+// inspect the padding after either slice, even for the last partial word.
+func equal_bytes(a: wire.View, b: wire.View) -> Bool:
+    if a.len != b.len || a.len < 0:
+        return false
+    var i = 0
+    unsafe:
+        while i + 8 <= a.len:
+            let left = a.data.offset(i as isize) as *const i64
+            let right = b.data.offset(i as isize) as *const i64
+            if left.read() != right.read():
+                return false
+            i += 8
+    while i < a.len:
+        if wire.view_byte(a, i) != wire.view_byte(b, i):
+            return false
+        i += 1
+    return true
+
+// A compound assignment has a synthetic operator token. Keep the position
+// of its source token instead, and recreate the same spelling on replay.
+func operator_index(id: Int, token: Int, cursor: Int) -> Int:
+    let first = sym.body(id)
+    let end = catalog.function_end(id)
+    if token >= first && token < end:
+        return token - first
+    var i = cursor
+    while i < end && lex.begin(i) < lex.begin(token):
+        i += 1
+    if i < end && lex.begin(i) == lex.begin(token) && lex.end(i) == lex.end(token) + 1 &&
+       lex.assignment(i):
+        return -1 - (i - first)
+    return end
+
+func call_id(old: Int) -> Int:
+    if old < 1 || old >= 65536:
+        return 0
+    return entry_at(current_id, old)

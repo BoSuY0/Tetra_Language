@@ -185,6 +185,7 @@ uses io, link:
     contains(executable(7, false), "right checked=0 ir_reused=1")
     t.write("record.t4", t.replace(original, "field: Int", str.literal("field: i64")))
     let update = executable(11, false)
+    contains(update, "recheck left interface-or-new-module")
     contains(update, "left checked=1 ir_reused=0")
     contains(update, "right checked=0 ir_reused=1")
     // Change one byte without truncating a machine-code generation.
@@ -197,6 +198,68 @@ uses io, link:
     bin.rewind(start)
     contains(executable(11, false), "right checked=1 ir_reused=0 codegen=1 code_reused=0")
     return contains(executable(11, false), "right checked=0 ir_reused=1 codegen=0 code_reused=1")
+
+// A declaration inserted ahead of the sibling moves its symbol and
+// all of its caller's direct fixups. The sibling includes a local branch.
+func siblings() -> Int
+uses io, link:
+    bin.raw("module main\nimport left as l\nimport right as r\n")
+    bin.raw("func main() -> Int:\n    return l.total() + r.pick(3)\n")
+    t.write("main.t4", str.capture(0))
+    bin.raw("module right\nfunc scale(n: Int) -> Int:\n    return n * 2\n")
+    bin.raw("pub func pick(n: Int) -> Int:\n    var x = n\n")
+    bin.raw("    if n > 2:\n        x += scale(n)\n    return x\n")
+    t.write("right.t4", str.capture(0))
+    let short = str.literal("module left\npub func total() -> Int:\n    return 6\n")
+    t.write("left.t4", short)
+    executable(15, false)
+    bin.raw("module left\nfunc extra() -> Int:\n    return 11\n")
+    bin.raw("pub func total() -> Int:\n    return extra()\n")
+    t.write("left.t4", str.capture(0))
+    let stable = "right checked=0 ir_reused=2 codegen=0 code_reused=2"
+    contains(executable(20, false), stable)
+    t.write("left.t4", short)
+    contains(executable(15, false), stable)
+    let imported = str.literal("module bonus\npub func value() -> Int:\n    return 9\n")
+    t.write("bonus.t4", imported)
+    bin.raw("module left\nimport bonus as b\n")
+    bin.raw("pub func total() -> Int:\n    return b.value()\n")
+    t.write("left.t4", str.capture(0))
+    contains(executable(18, false), stable)
+    t.write("bonus.t4", t.replace(imported, "return 9", str.literal("return 7 + 3")))
+    contains(executable(19, false), stable)
+    t.write("bonus.t4", t.replace(imported, "Int:", str.literal("Int\nuses io:")))
+    failure()
+    t.write("bonus.t4", imported)
+    bin.raw("module bonus\npub func value() -> Int:\n    return identity<Int>(9)\n")
+    bin.raw("func identity<T>(x: T) -> T:\n    return x\n")
+    let generic = str.capture(0)
+    t.write("bonus.t4", generic)
+    contains(executable(18, false), stable)
+    t.write("bonus.t4", t.replace(generic, "return x", str.literal("return x + 1")))
+    let summary = executable(19, false)
+    contains(summary, "left checked=1 ir_reused=0")
+    contains(summary, "@root checked=1 ir_reused=0")
+    return contains(summary, stable)
+
+func worker() -> Int
+uses io, link:
+    bin.raw("module main\nimport right as r\n")
+    bin.raw("async func compute(n: Int) -> Int:\n    return n + 1\n")
+    bin.raw("async func main() -> Int\nuses tasks:\n")
+    bin.raw("    let scope = core.task_scope_open(-1)\n")
+    bin.raw("    let job = core.start_async(scope, compute(4))\n")
+    bin.raw("    let result = await job\n    let status = core.task_scope_close(scope)\n")
+    bin.raw("    match result:\n    case FutureResult<Int>.ready(value):\n")
+    bin.raw("        return value + r.value() + status\n    case _:\n        return 1\n")
+    let original = str.capture(0)
+    t.write("main.t4", original)
+    t.put("right.t4", "module right\npub func value() -> Int:\n    return 3\n")
+    executable(8, false)
+    t.write("main.t4", t.replace(original, "return n + 1", str.literal("return n * 2")))
+    contains(executable(11, false), "right checked=0 ir_reused=1 codegen=0 code_reused=1")
+    t.write("main.t4", paths.read(paths.child(t.repo(), "testdata/selfhost/invalid_move.t4")))
+    return failure()
 
 func main() -> Int
 uses io, link:
@@ -221,6 +284,7 @@ uses io, link:
     let checks = stats("checks")
     contains(checks, "@root checked=0 ir_reused=1")
     contains(checks, "left checked=1 ir_reused=1")
+    contains(checks, "recheck left changed=1 uncached=0")
     contains(checks, "right checked=0 ir_reused=1")
     contains(executable(26, false), "right checked=0 ir_reused=1 codegen=0 code_reused=1")
     contains(executable(26, true), "right checked=1 ir_reused=0")
@@ -238,4 +302,7 @@ uses io, link:
     branches()
     layout()
     print("PASS same graph: 14 identical builds, 3 refused edits, layout, recovery, live LSP\n")
+    siblings()
+    worker()
+    print("PASS declaration moves, calls, branch fixups, transitive generic, async and move\n")
     return 0
