@@ -289,7 +289,8 @@ The actual compiler selects, validates and publishes that cache inside the timer
 Use `backend_default_cache.t4` for that candidate and `backend_project_cache.t4`
 for the opt-in compiler, with the same arguments as the cache test above.
 
-Run `profile changes` separately. The trace columns are case, zero-based edit
+Run `profile changes`, `profile branches` or `profile service` separately.
+The trace columns are case, zero-based edit
 (-1 for priming), compiler, lane, wall microseconds, child CPU microseconds
 including descendants, and involuntary context switches. Lane 4 is clean and
 lane 6 is edited. Profiled builds never contribute to acceptance.

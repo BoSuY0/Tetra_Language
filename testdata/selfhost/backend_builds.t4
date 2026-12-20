@@ -610,8 +610,7 @@ uses io, link:
     project = str.is(mode, "bare")
     tracing = str.is(mode, "profile")
     t.require(project || tracing || str.is(mode, "explicit"), "expected bare, explicit or profile")
-    if tracing:
-        t.require(str.is(suite, "changes"), "profile uses structural workloads")
+    if tracing && str.is(suite, "changes"):
         compiler[0] = t.cc()
         compiler[1] = t.parameter(2)
         roots = t.parameter(3)
@@ -630,5 +629,5 @@ uses io, link:
        str.is(suite, "types") || str.is(suite, "tail"):
         section = suite
         return edits(false)
-    t.require(str.is(suite, "builds"), "expected builds, changes, service, branches, types or tail")
+    t.require(!tracing && str.is(suite, "builds"), "expected builds or a structural group")
     return originals()

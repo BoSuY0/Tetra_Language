@@ -1,0 +1,72 @@
+module backend_operators
+
+import frontend.lexer as lex
+import runtime.host as host
+
+func rank(t: Int) -> Int:
+    if lex.eq(t, "||"):
+        return 1
+    if lex.eq(t, "&&"):
+        return 2
+    if lex.eq(t, "==") || lex.eq(t, "!="):
+        return 3
+    if lex.eq(t, "<") || lex.eq(t, ">") || lex.eq(t, ">=") || lex.eq(t, "<="):
+        return 4
+    if lex.eq(t, "|"):
+        return 5
+    if lex.eq(t, "^"):
+        return 6
+    if lex.eq(t, "&"):
+        return 7
+    if lex.eq(t, "<<") || lex.eq(t, ">>"):
+        return 8
+    if lex.eq(t, "+") || lex.eq(t, "-"):
+        return 9
+    if lex.eq(t, "*") || lex.eq(t, "/") || lex.eq(t, "%"):
+        return 10
+    return 0
+
+func compound(t: Int) -> Bool:
+    return lex.eq(t, ">>=") || lex.eq(t, "<<=") || lex.eq(t, "^=") || lex.eq(t, "|=") ||
+           lex.eq(t, "&=") || lex.eq(t, "%=") || lex.eq(t, "/=") || lex.eq(t, "*=") ||
+           lex.eq(t, "+=") || lex.eq(t, "-=")
+
+// Include prefixes, extensions, invalid pairs and a non-operator byte.
+func spellings(chars: borrow String) -> Int
+uses io:
+    let base = host.append(chars)
+    var limit = 1
+    var n = 0
+    while n <= 3:
+        var i = 0
+        while i < limit:
+            let start = host.length()
+            var k = i
+            var j = 0
+            while j < n:
+                host.generated(host.view(base + k % chars.len, 1))
+                k /= chars.len
+                j += 1
+            let token = lex.span(start, n, 0)
+            if lex.precedence(token) != rank(token) || lex.assignment(token) != compound(token):
+                return host.failure("unexpected operator: ", host.view(start, n))
+            i += 1
+        limit *= chars.len
+        n += 1
+    return 0
+
+func main() -> Int
+uses io:
+    spellings("|&=!<>^+-*/%x")
+    let base = host.append("{}}x")
+    let first = lex.placed(base, 1, 2, 1, 5)
+    lex.placed(base + 1, 1, 2, 2, 1)
+    let last = lex.placed(base + 2, 1, 2, 3, 1)
+    let next = lex.placed(base + 3, 1, 1, 4, 1)
+    lex.seek(first)
+    if lex.skip_block(false, 1) != last || lex.at() != last:
+        return host.fail("dedent within nested braces")
+    lex.seek(first)
+    if lex.skip_block(true, 1) != last || lex.at() != next:
+        return host.fail("wrong closing delimiter")
+    return 0

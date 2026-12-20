@@ -95,16 +95,22 @@ uses io:
 pub func skip_block(braces: Bool, parent: Int) -> Int
 uses io:
     var depth = 0
-    while inside(braces, parent) || depth > 0:
-        if kind(cursor) == 0:
-            return syntax(cursor, "expected }")
-        let t = take()
-        if eq(t, "{"):
-            depth += 1
-        if eq(t, "}"):
-            if depth == 0:
-                return syntax(t, "unexpected }")
-            depth -= 1
+    while tape.kind(cursor) != 0:
+        if depth == 0 && !braces && col(cursor) <= parent:
+            return cursor
+        if tape.size(cursor) == 1:
+            let c = host.byte_at(tape.begin(cursor))
+            if c == 123:
+                depth += 1
+            if c == 125:
+                if depth == 0:
+                    if braces:
+                        return take()
+                    return syntax(take(), "unexpected }")
+                depth -= 1
+        cursor += 1
+    if depth > 0:
+        return syntax(cursor, "expected }")
     return close_block(braces)
 
 // In a type list >> is two closing delimiters. Do not rewrite the token:
@@ -514,34 +520,52 @@ func pair(c: Int, d: Int) -> Bool:
     return c == d && (c == 38 || c == 124 || c == 60 || c == 62)
 
 pub func assignment(t: Int) -> Bool:
-    if eq(t, ">>=") || eq(t, "<<="):
-        return true
-    if eq(t, "&=") || eq(t, "|=") || eq(t, "^="):
-        return true
-    if eq(t, "/=") || eq(t, "%="):
-        return true
-    return eq(t, "+=") || eq(t, "-=") || eq(t, "*=")
+    let n = tape.size(t)
+    if n != 2 && n != 3:
+        return false
+    let start = tape.begin(t)
+    if host.byte_at(start + n - 1) != 61:
+        return false
+    let c = host.byte_at(start)
+    if n == 3:
+        return (c == 60 || c == 62) && host.byte_at(start + 1) == c
+    return c == 38 || c == 124 || c == 94 || c == 47 || c == 37 ||
+           c == 43 || c == 45 || c == 42
 
+// Most expressions end at a delimiter. Read its spelling once, including
+// synthetic tokens for which the scanner tag does not identify an operator.
 pub func precedence(t: Int) -> Int:
-    if eq(t, "||"):
-        return 1
-    if eq(t, "&&"):
-        return 2
-    if eq(t, "==") || eq(t, "!="):
-        return 3
-    if eq(t, ">") || eq(t, ">=") || eq(t, "<=") || eq(t, "<"):
+    let n = tape.size(t)
+    if n != 1 && n != 2:
+        return 0
+    let start = tape.begin(t)
+    let c = host.byte_at(start)
+    if n == 2:
+        let d = host.byte_at(start + 1)
+        if d == 61:
+            if c == 61 || c == 33:
+                return 3
+            if c == 60 || c == 62:
+                return 4
+        if c == d:
+            if c == 124:
+                return 1
+            if c == 38:
+                return 2
+            if c == 60 || c == 62:
+                return 8
+        return 0
+    if c == 60 || c == 62:
         return 4
-    if eq(t, "|"):
+    if c == 124:
         return 5
-    if eq(t, "^"):
+    if c == 94:
         return 6
-    if eq(t, "&"):
+    if c == 38:
         return 7
-    if eq(t, "<<") || eq(t, ">>"):
-        return 8
-    if eq(t, "+") || eq(t, "-"):
+    if c == 43 || c == 45:
         return 9
-    if eq(t, "*") || eq(t, "/") || eq(t, "%"):
+    if c == 42 || c == 47 || c == 37:
         return 10
     return 0
 
