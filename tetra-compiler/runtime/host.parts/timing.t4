@@ -3,6 +3,7 @@ module runtime.host
 var identity_page: i64
 var identity_start: i64
 var worker_cpu: i64
+var worker_queue: i64
 var worker_start: i64
 var trace_start: i64
 
@@ -28,6 +29,7 @@ uses io:
         words.offset(1isize).write(sha.now() - start)
         words.offset(10isize).write(sha.cpu())
         words.offset(11isize).write(start - identity_start)
+        words.offset(12isize).write(sha.runnable())
         let p = identity_page as *mut u8
         for i in 0..<64:
             p.offset((16 + i) as isize).write(wire.view_byte(file.hash, i) as u8)
@@ -45,10 +47,13 @@ uses io:
         sha.worker_time(words.offset(1isize).read())
         worker_cpu = words.offset(10isize).read()
         worker_start = words.offset(11isize).read()
+        worker_queue = words.offset(12isize).read()
     return 0
 
 pub func image_digest() -> wire.View
 uses io:
+    if session_image.len == 64:
+        return session_image
     if identity_page <= 0i64:
         let start = sha.now()
         let exe = bundle.identity()
@@ -100,6 +105,7 @@ uses io:
         return 0
     let interval = sha.now() - trace_start
     let cpu_time = sha.cpu()
+    let queue = sha.runnable()
     metric("incremental us compiler_hash=", sha.total(0) / 1000i64)
     metric(" input_hash=", sha.total(1) / 1000i64)
     metric(" parse=", sha.total(2) / 1000i64)
@@ -113,11 +119,17 @@ uses io:
     metric(" cache_write=", sha.total(10) / 1000i64)
     metric(" worker_start=", worker_start / 1000i64)
     metric(" worker_cpu=", worker_cpu / 1000i64)
+    metric(" worker_queue=", worker_queue / 1000i64)
+    metric(" main_queue=", queue / 1000i64)
     metric(" worker_wait=", sha.total(14) / 1000i64)
     metric(" lock=", sha.total(15) / 1000i64)
     metric(" output=", sha.total(16) / 1000i64)
     metric(" sync=", sha.total(17) / 1000i64)
     metric(" publish=", sha.total(18) / 1000i64)
+    metric(" file_sync=", sha.total(19) / 1000i64)
+    metric(" write=", sha.total(20) / 1000i64)
+    metric(" rename=", sha.total(21) / 1000i64)
+    metric(" dir_sync=", sha.total(22) / 1000i64)
     metric(" main_cpu=", cpu_time / 1000i64)
     metric(" interval=", interval / 1000i64)
     metric(" bytes_read=", sha.total(11))

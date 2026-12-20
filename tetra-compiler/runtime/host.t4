@@ -48,6 +48,8 @@ var build_manifest_path: Int
 var check_inputs: Bool
 var incremental_at: Int
 var uncached: Bool
+var session_requested: Bool
+var session_image: wire.View
 var incremental_context: Int
 var incremental_profile: Bool
 var incremental_force: Bool
@@ -689,6 +691,13 @@ pub func check_program() -> Bool:
 
 pub func project_cache() -> Bool:
     return incremental_at == -1
+
+pub func session_cache() -> Bool:
+    return session_requested
+
+pub func resident(hash: wire.View) -> Int:
+    session_image = hash
+    return hash.len
 
 pub func incremental() -> wire.View:
     if project_cache():
@@ -1545,10 +1554,12 @@ uses io:
             compare_interface = true
             index = next_arg(index)
             continue
-        if argument(index, "--incremental-auto") || argument(index, "--no-incremental"):
+        if argument(index, "--incremental-auto") || argument(index, "--no-incremental") ||
+           argument(index, "--incremental-daemon"):
             if command != 1 && command != 2 || incremental_at != 0 || uncached:
                 return fail("expected a single incremental mode for build or check")
             uncached = argument(index, "--no-incremental")
+            session_requested = argument(index, "--incremental-daemon")
             if !uncached:
                 incremental_at = -1
                 log.for_cache()

@@ -54,10 +54,35 @@ to the project disables automatic selection. The cache directory must be
 private. A failed access check also disables selection on read-only mounts.
 Permissions do not establish the provenance of downloaded code or caches.
 
+For repeated edits, run an optional foreground compiler daemon from a trusted
+project. Use the **same executable and working directory** in both terminals:
+
+```sh
+# Terminal 1
+"$cc" cache-server
+
+# Terminal 2
+"$cc" check --incremental-daemon main.t4
+"$cc" build --incremental-daemon -o "$work/app" main.t4
+"$cc" cache-stop
+```
+
+No service is installed. The daemon stops after 30 seconds without requests.
+Restart it after a crash or a compiler upgrade. A lock protects socket recovery.
+Both peers check the user, executable and working directory. The socket lives in
+the private project cache. The server keeps one build and one check generation,
+plus a staging buffer (16 MiB each). A canceled transfer cannot publish partial
+state. Clients still read the inputs, verify the generation and run compilation.
+The daemon never runs application code. `storage=daemon` identifies the source
+of the generation, including an empty slot; inspect the unit counters for reuse.
+If the server is unavailable, the client tries the ordinary project cache.
+Choose only one cache mode. LSP clients can continue using their own directory.
+
 The compiler resolves imports,
 validates locks and scans the selected sources. It stores validated scalar bodies and
 typed IR by module in a checksummed `.units` generation per entry and command.
-It reads and hashes the running compiler on every incremental invocation. On eligible
+Standalone clients hash the running compiler on every incremental invocation.
+The daemon hashes its running image once and checks each client's live image. On eligible
 builds a supervised worker overlaps this read with parsing. The bundled x64 compiler
 uses its existing hardware SHA-256 implementation for the pinned standard module
 when supported. A different module or unsupported CPU uses the portable implementation.
@@ -139,8 +164,16 @@ it with the parent process's wall time to see startup, reporting and exit overhe
 `main_cpu` and `worker_cpu` are process CPU times. `worker_start` measures launch
 to entry and `worker_wait` measures the exposed wait for the identity worker.
 `output` includes file checks and publication within `link_output`. `sync` counts
-file and directory sync time. `publish` includes `lock` within `cache_write`.
+file and directory sync time. `file_sync`, `write`, `rename` and `dir_sync`
+separate publication costs. `publish` includes `lock` within `cache_write`.
+`main_queue` and `worker_queue` use Linux scheduler accounting for runnable delay.
 Do not add overlapping times.
+
+Clean and incremental builds can preserve a matching executable. The compiler
+checks the ownership stamp against all bytes, compares the intended digest,
+checks permissions and file identity, and syncs the file and its directory.
+This does not reuse any compilation work. Changed outputs still use an exclusive
+temporary file, file sync, atomic rename and directory sync before success.
 
 ## Reusing checks across entries
 

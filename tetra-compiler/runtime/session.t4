@@ -1,0 +1,280 @@
+// A foreground Linux x64 compiler cache service. Only the compiler image
+// and two checked generations survive a request. No client code runs here.
+module runtime.session
+
+import lib.core.net.poll as poll
+import lib.core.net.socket as net
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.digest as sha
+import runtime.files as files
+import runtime.host as host
+
+const LIMIT: Int = 16777216
+const IDLE: i64 = 30000i64
+var header: wire.Buffer
+var work: wire.Buffer
+var bank: wire.Buffer
+var slots: [3]Int
+var sizes: [3]Int
+var credentials: [4]Int
+var link: [64]u8
+var online: Bool
+var until: i64
+
+func setup() -> Bool
+uses io:
+    header = wire.allocate(72)
+    work = wire.allocate(poll.WORK_BYTES)
+    return header.status == 0 && work.status == 0
+
+func trusted(create: Bool) -> Int
+uses io:
+    let root = files.directory(-100, wire.text_view("."), false)
+    if root < 0:
+        return -1
+    defer:
+        files.close(root)
+    if !files.project_access(root, false):
+        return -1
+    let cache = files.directory(root, wire.text_view(".tetra-incremental"), create)
+    if cache < 0:
+        return -1
+    defer:
+        files.close(cache)
+    if !files.project_access(cache, true):
+        return -1
+    let dir = files.directory(cache, wire.text_view("session"), create)
+    if dir >= 0 && !files.project_access(dir, true):
+        files.close(dir)
+        return -1
+    return dir
+
+// Compare live descriptors, not executable names or timestamps. Linux
+// denies writes to the running executable. Replacement gets a new inode.
+func same(peer: Int, own: borrow String, suffix: borrow String) -> Bool
+uses io:
+    let prefix = "/proc/"
+    var n = 0
+    for i in 0..<prefix.len:
+        link[n] = prefix[i]
+        n += 1
+    var scale = 1
+    while scale <= peer / 10:
+        scale *= 10
+    while scale > 0:
+        link[n] = (48 + peer / scale % 10) as u8
+        n += 1
+        scale /= 10
+    for i in 0..<suffix.len:
+        link[n] = suffix[i]
+        n += 1
+    let a = files.input(wire.text_view(own))
+    if a < 0:
+        return false
+    defer:
+        files.close(a)
+    unsafe:
+        let b = files.input(wire.View(data: link.ptr as *const u8, len: n))
+        if b < 0:
+            return false
+        let equal = files.same(a, b)
+        files.close(b)
+        return equal
+
+func peer(fd: Int) -> Bool
+uses io:
+    credentials[3] = 12
+    unsafe:
+        let p = credentials.ptr as *mut Int
+        let n = p.offset(3isize)
+        if linux.syscall5(55u64, fd as u64, 1u64, 17u64, p as u64, n as u64) != 0i64:
+            return false
+    let pid = credentials[0]
+    return credentials[3] == 12 && pid > 0 &&
+        credentials[1] == linux.syscall0(107u64) as Int &&
+        same(pid, "/proc/self/exe", "/exe") && same(pid, ".", "/cwd")
+
+// The whole frame has one monotonic deadline, even on short transfers.
+// MSG_NOSIGNAL and MSG_DONTWAIT let a disconnected client cancel safely.
+func send(fd: Int, data: wire.View) -> Bool
+uses io:
+    var offset = 0
+    while offset < data.len:
+        if poll.until(work, fd, poll.WRITE, until) != 0:
+            return false
+        unsafe:
+            let p = data.data.offset(offset as isize)
+            let n = linux.syscall6(44u64, fd as u64, p as u64, (data.len - offset) as u64,
+                16448u64, 0u64, 0u64) as Int
+            if n <= 0:
+                return false
+            offset += n
+    return true
+
+func receive(fd: Int, dst: inout wire.Buffer, start: Int, length: Int) -> Bool
+uses io:
+    if !wire.fits(dst, start, length):
+        return false
+    var offset = 0
+    while offset < length:
+        if poll.until(work, fd, poll.READ, until) != 0:
+            return false
+        unsafe:
+            let p = wire.write_ptr(dst, start + offset, length - offset)
+            let n = linux.syscall6(45u64, fd as u64, p as u64, (length - offset) as u64,
+                64u64, 0u64, 0u64) as Int
+            if n <= 0:
+                return false
+            offset += n
+    return true
+
+func connect(op: Int, length: Int) -> Int
+uses io:
+    let dir = trusted(false)
+    if dir < 0:
+        return -1
+    defer:
+        files.close(dir)
+    let client = net.begin_unix("./.tetra-incremental/session/units.sock\x00")
+    if client.status != 0:
+        return -1
+    until = poll.now_ms(work) + 500i64
+    wire.put_u32be(header, 0, op as u32)
+    wire.put_u32be(header, 4, length as u32)
+    if !peer(client.fd) || !send(client.fd, wire.view(header, 0, 8)):
+        files.close(client.fd)
+        return -1
+    return client.fd
+
+// A session miss is an empty generation. A transport failure falls back
+// to the ordinary project cache, including hashing the executable.
+pub func load(dst: inout wire.Buffer) -> Int
+uses io:
+    if !setup():
+        return -1
+    let kind = host.kind()
+    let fd = connect(kind, 0)
+    if fd < 0:
+        return -1
+    defer:
+        files.close(fd)
+    if !receive(fd, header, 0, 72) || wire.u32be_at(header, 0) != kind as i64:
+        return -1
+    let n = wire.u32be_at(header, 4)
+    if n > LIMIT as i64 || n < 0i64 || !receive(fd, dst, 0, n as Int):
+        return -1
+    online = true
+    host.resident(wire.view(header, 8, 64))
+    host.profile_counters(wire.text_view("daemon=connected\n"))
+    return n as Int
+
+pub func save(data: wire.View) -> Bool
+uses io:
+    if !online:
+        return false
+    let fd = connect(host.kind() + 2, data.len)
+    if fd < 0:
+        return false
+    defer:
+        files.close(fd)
+    return send(fd, data) && receive(fd, header, 0, 4) && wire.u32be_at(header, 0) == 1i64
+
+// Use the third slot as scratch. Publish only complete, verified frames.
+func request(fd: Int) -> Int
+uses io:
+    until = poll.now_ms(work) + 500i64
+    if !peer(fd) || !receive(fd, header, 0, 8):
+        return 0
+    let op = wire.u32be_at(header, 0)
+    let n = wire.u32be_at(header, 4)
+    if op == 0i64 && n == 0i64:
+        wire.put_u32be(header, 0, 1u32)
+        send(fd, wire.view(header, 0, 4))
+        return -1
+    if op < 1i64 || op > 4i64:
+        return 0
+    let key = (op as Int - 1) & 1
+    if op <= 2i64 && n == 0i64:
+        wire.put_u32be(header, 4, sizes[key] as u32)
+        if send(fd, wire.view(header, 0, 72)):
+            send(fd, wire.view(bank, slots[key], sizes[key]))
+        return 1
+    if op < 3i64 || n < 64i64 || n > LIMIT as i64:
+        return 0
+    let start = slots[2]
+    if !receive(fd, bank, start, n as Int):
+        return 0
+    let sum = sha.bytes(wire.view(bank, start + 32, n as Int - 32))
+    for i in 0..<32:
+        if wire.byte_at(bank, start + i) != wire.view_byte(sum, i):
+            return 0
+    slots[2] = slots[key]
+    slots[key] = start
+    sizes[key] = n as Int
+    wire.put_u32be(header, 0, 1u32)
+    send(fd, wire.view(header, 0, 4))
+    return 1
+
+// The service directory lock lasts for the listener's lifetime. Only a
+// socket at the reserved name can be reclaimed after a crash.
+func clear(dir: Int) -> Bool
+uses io:
+    let name = "units.sock\x00"
+    let fd = files.open(dir, wire.text_view("units.sock"), 2097152)
+    if fd < 0:
+        return fd == -2
+    defer:
+        files.close(fd)
+    unsafe:
+        return files.kind(fd) == 12 &&
+            linux.syscall3(263u64, dir as u64, name.ptr as u64, 0u64) == 0i64
+
+pub func serve(stop: Bool) -> Int
+uses io:
+    if !setup():
+        return host.fail("cannot allocate session buffers")
+    if stop:
+        let fd = connect(0, 0)
+        if fd < 0:
+            return host.fail("no matching compiler session")
+        defer:
+            files.close(fd)
+        if !receive(fd, header, 0, 4) || wire.u32be_at(header, 0) != 1i64:
+            return host.fail("session did not acknowledge stop")
+        return 0
+    let dir = trusted(true)
+    if dir < 0:
+        return host.fail("expected a private project cache")
+    defer:
+        files.close(dir)
+    if linux.syscall2(73u64, dir as u64, 6u64) != 0i64 || !clear(dir):
+        return host.fail("compiler session busy or socket occupied")
+    bank = wire.allocate(3 * LIMIT)
+    if bank.status != 0:
+        return host.fail("cannot allocate session storage")
+    slots[1] = LIMIT
+    slots[2] = 2 * LIMIT
+    let image = host.image_digest()
+    if image.len != 64 || !wire.put_view(header, 8, image):
+        return host.fail("cannot identify session compiler")
+    linux.syscall1(95u64, 63u64)
+    var listener = net.unix_listen(".tetra-incremental/session/units.sock\x00", 8, 500)
+    if listener.status != 0:
+        return host.fail("cannot open compiler session")
+    defer:
+        net.close_listener(listener)
+        clear(dir)
+    print("compiler session ready\n")
+    var deadline = poll.now_ms(work) + IDLE
+    while poll.until(work, listener.fd, poll.READ, deadline) == 0:
+        var client = net.try_accept(listener)
+        if client.status != 0:
+            continue
+        let ok = request(client.fd)
+        net.close(client)
+        if ok < 0:
+            break
+        if ok > 0:
+            deadline = poll.now_ms(work) + IDLE
+    return 0

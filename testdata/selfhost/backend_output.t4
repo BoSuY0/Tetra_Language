@@ -1,0 +1,186 @@
+// Exercise output failures only inside a freshly created private directory.
+module backend_output
+
+import backend_tool as t
+import driver.content as content
+import driver.spelling as str
+import lib.core.process as proc
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.files as files
+import runtime.generated as generated
+import runtime.process as process
+
+func build(cache: Bool, status: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    if cache:
+        t.arg(cmd, "--incremental-auto")
+    else:
+        t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "-o")
+    t.arg(cmd, "program")
+    t.arg(cmd, "main.t4")
+    t.run(cmd, status)
+    return t.err()
+
+func open() -> Int
+uses io:
+    let fd = files.open(-100, wire.text_view("program"), 2048)
+    t.require(fd >= 0, "missing executable")
+    return fd
+
+func unchanged(prior: Int, hash: Int) -> Int
+uses io:
+    let fd = open()
+    t.require(files.same(fd, prior), "unexpected output replacement")
+    files.close(fd)
+    return t.require(content.file(t.path_in("program")).hash == hash, "partial executable")
+
+func remove(name: wire.View) -> Int
+uses io:
+    t.require(wire.c_string(name), "bad fixture name")
+    unsafe:
+        let dir = -100
+        return t.require(linux.syscall3(263u64, dir as u64, name.data as u64, 0u64) == 0i64,
+            "fixture unlink failed")
+
+var action: [4]u64
+var limit: [2]u64
+
+// Limit only this child. Ignore SIGXFSZ so a partial write returns EFBIG.
+func limited() -> Int
+uses io, link:
+    action[0] = 1u64
+    limit[0] = 128u64
+    limit[1] = 128u64
+    unsafe:
+        t.require(linux.syscall4(13u64, 25u64, action.ptr as u64, 0u64, 8u64) == 0i64,
+            "cannot catch file size errors")
+        t.require(linux.syscall2(160u64, 1u64, limit.ptr as u64) == 0i64, "cannot limit file")
+    let report = build(false, 1)
+    return t.require(t.occurrences(report, "cannot publish generated file") == 1,
+        "output write error lost")
+
+func interrupted() -> Int
+uses io:
+    let fd = generated.begin(wire.text_view("program"), 493, false)
+    generated.append(fd, wire.text_view("incomplete"))
+    linux.syscall1(231u64, 0u64)
+    return 1
+
+func failures(fd: Int, hash: Int) -> Int
+uses io, link:
+    let pid = process.fork()
+    if pid == 0:
+        linux.syscall1(231u64, limited() as u64)
+    t.require(process.wait(pid, true) == 0, "short write test failed")
+    unchanged(fd, hash)
+    let abandoned = process.fork()
+    if abandoned == 0:
+        return interrupted()
+    t.require(process.wait(abandoned, true) == 0, "interrupted writer failed")
+    let log = build(true, 1)
+    t.require(t.occurrences(log, "concurrent builds") == 1, "overwrote pending writer")
+    unchanged(fd, hash)
+    remove(files.edit_lock(wire.text_view("program\x00")))
+    // O_PATH supports renameat2, but not fsync. A failed directory sync
+    // must be observable even though the complete new file is visible.
+    t.put("pending", "complete")
+    let dir = files.input(wire.text_view("."))
+    let next = wire.text_view("published\x00")
+    t.require(dir >= 0 && files.finish(dir, wire.text_view("pending\x00"), next.data,
+        false, true) != 0, "directory sync failure was hidden")
+    files.close(dir)
+    return t.require(str.is(t.read("published"), "complete"), "rename did not run")
+
+func contender() -> Int
+uses io, link:
+    // A writer with the same target can lose the exclusive publication
+    // race. It must never succeed with a partial or an unmarked output.
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "-o")
+    t.arg(cmd, "program")
+    t.arg(cmd, "main.t4")
+    var child = proc.spawn(cmd, proc.PIPE_STDOUT | proc.PIPE_STDERR)
+    proc.close_command(cmd)
+    t.require(child.status == 0, "writer did not start")
+    let result = proc.wait(child)
+    t.require(result.status == 0 && result.signal == 0, "writer crashed")
+    var msg = wire.allocate(4096)
+    let n = files.contents(proc.stderr(child), msg)
+    let err = str.intern(wire.view(msg, 0, n))
+    wire.close(msg)
+    proc.close_stdout(child)
+    proc.close_stderr(child)
+    if result.code != 0:
+        t.require(result.code == 1 && t.occurrences(err, "concurrent") == 1, "wrong race error")
+    return result.code
+
+func race() -> Int
+uses io, link:
+    let first = process.fork()
+    if first == 0:
+        let code = contender()
+        linux.syscall1(231u64, (code + 10) as u64)
+    let other = contender()
+    let status = process.wait(first, true)
+    return t.require(status == 2560 || status == 2816 && other == 0, "no writer succeeded")
+
+func main() -> Int
+uses io, link:
+    t.enter(t.open("output", 2))
+    defer:
+        t.close()
+    t.put("main.t4", "module main\nfunc main() -> Int:\n    return 7\n")
+    build(true, 0)
+    let first = open()
+    let output = t.path_in("program")
+    let hash = content.file(output).hash
+    build(false, 0)
+    unchanged(first, hash)
+    build(true, 0)
+    unchanged(first, hash)
+    remove(wire.text_view("program\x00"))
+    build(true, 0)
+    let prior = open()
+    t.require(!files.same(first, prior), "did not recreate missing output")
+    files.close(first)
+    unchanged(prior, hash)
+    // A more restrictive mask must take effect even on a byte match.
+    t.require(linux.syscall2(91u64, prior as u64, 493u64) == 0i64, "chmod fixture failed")
+    let old = linux.syscall1(95u64, 63u64)
+    build(false, 0)
+    linux.syscall1(95u64, old as u64)
+    let restricted = open()
+    t.require(!files.same(prior, restricted) && files.permissions(restricted) == 448,
+        "output bypassed umask")
+    files.close(prior)
+    return edits(restricted, hash, output)
+
+func edits(prior: Int, hash: Int, output: Int) -> Int
+uses io, link:
+    t.require(linux.syscall2(91u64, prior as u64, 320u64) == 0i64, "chmod failed")
+    build(true, 1)
+    unchanged(prior, hash)
+    t.require(linux.syscall2(91u64, prior as u64, 448u64) == 0i64, "chmod restore failed")
+    t.put("main.t4", "module main\nfunc main() -> Int:\n    return 8\n")
+    failures(prior, hash)
+    race()
+    let updated = open()
+    t.require(files.permissions(updated) == 448, "unexpected executable permissions")
+    t.require(!files.same(prior, updated), "edited build was not atomic")
+    files.close(prior)
+    files.close(updated)
+    var run = t.command(output)
+    t.run(run, 8)
+    remove(wire.text_view("program\x00"))
+    t.put("program", "not compiler output")
+    let log = build(true, 1)
+    t.require(t.occurrences(log, "cannot replace output") == 1, "replaced unowned output")
+    t.require(str.is(t.read("program"), "not compiler output"), "unowned file changed")
+    print("PASS durable output, permissions, races, interrupted, short write and sync errors\n")
+    return 0

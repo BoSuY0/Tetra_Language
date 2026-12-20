@@ -63,9 +63,18 @@ pub func init(t: Int, start: Int, row: Int, column: Int) -> Int
 uses io:
     if t <= 0 || t >= LIMIT:
         return host.fail("token arena exhausted")
-    write(t, 0, start)
-    write(t, 1, 0)
-    write(t, 3, 0)
+    // One checked row rather than four independent indexed stores.
+    prepare()
+    unsafe:
+        let base = records as *mut Int
+        let p = base.offset((t * 4 + 1) as isize)
+        p.write(start)
+        p.offset(1isize).write(0)
+        p.offset(3isize).write(0)
+        if row >= 0 && row < 524288 && column >= 0 && column < 4096:
+            let value = row << 12 | column
+            p.offset(2isize).write(value)
+            return value
     return position(t, row, column)
 
 pub func set_size(t: Int, n: Int) -> Int

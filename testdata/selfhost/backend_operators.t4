@@ -1,6 +1,7 @@
 module backend_operators
 
 import frontend.lexer as lex
+import lib.core.string.utf8 as utf8
 import runtime.host as host
 
 func rank(t: Int) -> Int:
@@ -55,8 +56,22 @@ uses io:
         n += 1
     return 0
 
+// The first non-ASCII byte can be at any alignment. Include truncated
+// multibyte characters and invalid continuations after whole ASCII words.
+func boundaries() -> Int
+uses io:
+    let bytes = "abcdefghijklmnopqrstuvwxyzΩ☀\xf0\x90\x80\x80\x80"
+    let base = host.append(bytes)
+    for start in 0..<bytes.len:
+        for end in start..<(bytes.len + 1):
+            let text = host.view(base + start, end - start)
+            if lex.invalid_utf8(text) != utf8.invalid_at(text.data, text.len):
+                return host.fail("incorrect UTF-8 error offset")
+    return 0
+
 func main() -> Int
 uses io:
+    boundaries()
     spellings("|&=!<>^+-*/%x")
     let base = host.append("{}}x")
     let first = lex.placed(base, 1, 2, 1, 5)

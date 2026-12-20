@@ -27,9 +27,9 @@ var formal_counts: [65536]u16
 var visible: [69632]u8
 var import_heads: [512]u16
 var import_tails: [512]u16
-var successors: [4096]u16
-var targets: [4096]u16
-var aliases: [4096]Int
+var successors: [8192]u16
+var targets: [8192]u16
+var aliases: [8192]Int
 var edges: Int
 var table: [131072]Int
 var actions: [65536]Int
@@ -765,7 +765,7 @@ uses io:
     if imported(unit, target):
         return lex.error(t, "duplicate import path")
     edges += 1
-    if edges >= 4096:
+    if edges >= 8192:
         return lex.error(t, "import limit")
     let prior = import_tails[unit] as Int
     if prior == 0:

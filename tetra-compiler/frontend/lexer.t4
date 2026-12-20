@@ -352,6 +352,11 @@ uses io:
     while i < limit:
         h = h * 31 + host.byte_at(i) & 131071
         i += 1
+    return lookup(t, h)
+
+func lookup(t: Int, hash: Int) -> Int
+uses io:
+    var h = hash
     var tries: Int = 0
     while buckets[h] != 0:
         if same(buckets[h], t):
@@ -625,6 +630,23 @@ uses io:
         i += 1
     return scan_error
 
+// Skip complete ASCII words. On the first high bit, hand the entire
+// remaining suffix to the scalar validator at a known character boundary.
+pub func invalid_utf8(text: wire.View) -> Int:
+    if !wire.valid_view(text) || text.len < 8:
+        return utf8.invalid_at(text.data, text.len)
+    var i = 0
+    unsafe:
+        while i + 8 <= text.len:
+            let p = text.data.offset(i as isize) as *const u64
+            if p.read() & 0x8080808080808080u64 != 0u64:
+                break
+            i += 8
+        let bad = utf8.invalid_at(text.data.offset(i as isize), text.len - i)
+        if bad >= 0:
+            return i + bad
+    return -1
+
 pub func scan(start: Int) -> Int
 uses io:
     // The source arena appends one separator between documents. Do not
@@ -633,7 +655,7 @@ uses io:
     if limit > start && host.byte_at(limit - 1) == 10:
         limit -= 1
     let text = host.view(start, limit - start)
-    let bad = utf8.invalid_at(text.data, text.len)
+    let bad = invalid_utf8(text)
     if bad >= 0:
         var row = 1
         var margin = start
@@ -786,9 +808,19 @@ uses io:
                     margin = i + 1
                 i += 1
         else if letter(c):
-            tape.set_kind(t, 1)
-            while i < limit && (letter(host.byte_at(i)) || decimal(host.byte_at(i))):
+            let start0 = i - 1
+            var hash = c
+            while i < limit:
+                let next = host.byte_at(i)
+                if !letter(next) && !decimal(next):
+                    break
+                hash = hash * 31 + next & 131071
                 i += 1
+            tape.set_kind(t, 1)
+            tape.set_size(t, i - start0)
+            if !preview:
+                tape.set_name(t, lookup(t, hash))
+            continue
         else:
             if c < 33 || c > 126:
                 return syntax(t, "invalid source byte")
@@ -803,6 +835,4 @@ uses io:
                 if (c == 60 || c == 62) && host.byte_at(i - 1) == c && host.byte_at(i) == 61:
                     i += 1
         tape.set_size(t, i - tape.begin(t))
-        if tape.kind(t) == 1 && !preview:
-            tape.set_name(t, intern(t))
     return host.fail("truncated module")

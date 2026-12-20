@@ -232,6 +232,31 @@ uses io:
         return -1
     return data0[6] & 511
 
+func absent(fd: Int, key: borrow String) -> Bool
+uses io:
+    unsafe:
+        return linux.syscall4(193u64, fd as u64, key.ptr as u64, 0u64, 0u64) == -61i64
+
+// Keep the original output snapshot intact. Only elide replacement if
+// creation would preserve group and mode, without ACL inheritance.
+pub func reusable(parent: Int, fd: Int, mode: Int) -> Bool
+uses io:
+    if !stat(parent, 36) || data0[42] & 1024 != 0 ||
+       linux.syscall0(108u64) as Int != data0[8]:
+        return false
+    let dot = ".\x00"
+    unsafe:
+        if linux.syscall4(439u64, parent as u64, dot.ptr as u64, 3u64, 512u64) != 0i64:
+            return false
+    // The writer runs in a single-threaded process. Restore the process
+    // mask immediately, before creating anything or starting any child.
+    let mask = linux.syscall1(95u64, 511u64)
+    if mask < 0i64:
+        return false
+    linux.syscall1(95u64, mask as u64)
+    return mode & mask as Int == 0 && absent(parent, "system.posix_acl_default\x00") &&
+        absent(fd, "system.posix_acl_access\x00") && absent(fd, "security.capability\x00")
+
 pub func permissions(fd: Int) -> Int
 uses io:
     if kind(fd) != 8:
@@ -315,10 +340,13 @@ uses io:
         let dir = parent as u64
         let slot = tmp.data
         if ready:
+            let rename_start = host.tick()
             let out = linux.syscall5(316u64, dir, slot as u64, dir, name as u64, flags)
+            host.took(21, rename_start)
             if out == 0i64:
                 let start = host.tick()
                 let status = linux.fsync(parent as i64) as Int
+                host.took(22, start)
                 host.took(17, start)
                 return status
         linux.syscall3(263u64, dir, slot as u64, 0u64)

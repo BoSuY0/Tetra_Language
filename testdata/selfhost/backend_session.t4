@@ -1,0 +1,198 @@
+module backend_session
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.net.poll as poll
+import lib.core.net.socket as net
+import lib.core.process as proc
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.clock as clock
+import runtime.files as files
+import runtime.process as process
+
+var server: proc.Child
+var pid: Int
+
+pub func start() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "cache-server")
+    let started = clock.now()
+    server = proc.spawn(cmd, proc.PIPE_STDOUT)
+    proc.close_command(cmd)
+    t.require(server.status == 0, "server start failed")
+    pid = proc.pid(server)
+    let fd = proc.stdout(server)
+    var data = wire.allocate(64)
+    defer:
+        wire.close(data)
+    let end = poll.now_ms(data) + 5000i64
+    t.require(poll.until(data, fd, poll.READ, end) == 0, "session did not start")
+    let n = linux.read(fd as i64, wire.write_ptr(data, 0, 64), 64usize) as Int
+    t.require(files.equal(wire.view(data, 0, n), "compiler session ready\n"), "not ready")
+    proc.close_stdout(server)
+    return t.since(started)
+
+pub func rss() -> Int
+uses io:
+    let name = str.join(str.literal("/proc/"), "", str.join(t.numeric(pid), "/statm", 0))
+    let fd = files.open(-100, str.text(name), 0)
+    t.require(fd >= 0, "cannot inspect resident memory")
+    var data = wire.allocate(256)
+    defer:
+        wire.close(data)
+        files.close(fd)
+    let n = files.contents(fd, data)
+    var at = 0
+    while at < n && wire.byte_at(data, at) != 32:
+        at += 1
+    at += 1
+    var pages = 0
+    while at < n && wire.byte_at(data, at) != 32:
+        pages = pages * 10 + wire.byte_at(data, at) - 48
+        at += 1
+    t.require(pages > 0, "invalid statm")
+    return pages * 4
+
+pub func stop() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "cache-stop")
+    var client = proc.spawn(cmd, 0)
+    proc.close_command(cmd)
+    let status = proc.wait(client)
+    if status.status != 0 || status.code != 0 || status.signal != 0:
+        proc.kill(server, 9)
+    let done = proc.wait(server)
+    return t.require(done.status == 0 && done.signal == 0 && done.code == 0, "stop failed")
+
+pub func exit(status: Int) -> Int
+uses io:
+    linux.syscall1(231u64, status as u64)
+    return status
+
+func compile(build: Bool, cache: Bool, code: Int, optimize: Bool) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    if build:
+        t.arg(cmd, "build")
+        t.arg(cmd, "-o")
+        if cache:
+            t.arg(cmd, "hot")
+        else:
+            t.arg(cmd, "cold")
+    else:
+        t.arg(cmd, "check")
+    if cache:
+        t.arg(cmd, "--incremental-daemon")
+    else:
+        t.arg(cmd, "--no-incremental")
+    if optimize && build:
+        t.arg(cmd, "-O2")
+    t.arg(cmd, "main.t4")
+    t.run(cmd, code)
+    return t.err()
+
+func compare(code: Int, optimize: Bool) -> Int
+uses io, link:
+    var rc = 0
+    if code < 0:
+        rc = 1
+    for i in 0..<2:
+        let a = compile(i == 1, true, rc, optimize)
+        let b = compile(i == 1, false, rc, optimize)
+        t.require(a == b && (rc == 0 || a != 0), "session changed diagnostics")
+    if code >= 0:
+        let hot = t.path_in("hot")
+        let cold = t.path_in("cold")
+        t.require(content.file(hot).hash == content.file(cold).hash, "session changed bytes")
+        var live = t.command(hot)
+        var clean = t.command(cold)
+        t.require(t.run(live, code) == t.run(clean, code), "session changed behavior")
+    return 0
+
+func client(replacement: Int) -> Int
+uses io, link:
+    compare(7, false)
+    compare(7, false)
+    compare(7, true)
+    let cache = t.path_in(".tetra-incremental")
+    let log = paths.read(t.nth(cache, ".stats", 0))
+    t.require(t.occurrences(log, "storage=daemon") == 1, "daemon did not serve project")
+    t.put("value.t4", "module value\npub func number() -> Int:\n    return 8\n")
+    compare(8, false)
+    t.put("value.t4", "module value\npub func number() -> Int:\n    return true\n")
+    compare(-1, false)
+    let dir = -100
+    let name = "value.t4\x00"
+    unsafe:
+        t.require(linux.syscall3(263u64, dir as u64, name.ptr as u64, 0u64) == 0i64,
+            "cannot delete fixture source")
+    compare(-1, false)
+    t.put("value.t4", "module value\npub func number() -> Int:\n    return 7\n")
+    // The same executable bytes at another inode must not join this session.
+    var other = t.command(replacement)
+    t.arg(other, "check")
+    t.arg(other, "--incremental-daemon")
+    t.arg(other, "--incremental-profile")
+    t.arg(other, "main.t4")
+    t.run(other, 0)
+    t.require(t.occurrences(t.err(), "daemon=unavailable") == 1, "foreign compiler accepted")
+    // Cancel a partial request; the next check must still succeed.
+    var stream = net.unix_connect(".tetra-incremental/session/units.sock\x00", 200)
+    t.require(stream.status == 0, "session missing")
+    net.close(stream)
+    compare(7, false)
+    let peer = process.fork()
+    if peer == 0:
+        compile(false, true, 0, false)
+        return exit(0)
+    let second = process.fork()
+    if second == 0:
+        compile(false, true, 0, false)
+        return exit(0)
+    let one = process.wait(peer, true)
+    let two = process.wait(second, true)
+    return t.require(one == 0 && two == 0, "concurrent checks failed")
+
+func cancel() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    t.arg(cmd, "--incremental-daemon")
+    t.arg(cmd, "main.t4")
+    t.require(proc.kill(server, 19) == 0, "cannot pause test server")
+    var child = proc.spawn(cmd, 0)
+    proc.close_command(cmd)
+    clock.until(clock.now() + 30000000i64)
+    let sent = proc.kill(child, 9)
+    let resumed = proc.kill(server, 18)
+    return t.require(resumed == 0 && sent == 0 && proc.wait(child).signal == 9,
+        "client cancellation failed")
+
+func main() -> Int
+uses io, link:
+    let home = t.open("session", 3)
+    let replacement = t.parameter(2)
+    t.enter(home)
+    t.put("main.t4", "module main\nimport value as v\nfunc main() -> Int:\n    return v.number()\n")
+    t.put("value.t4", "module value\npub func number() -> Int:\n    return 7\n")
+    start()
+    t.require(proc.kill(server, 9) == 0 && proc.wait(server).signal == 9, "crash not injected")
+    compare(7, false)
+    start()
+    cancel()
+    let child = process.fork()
+    if child == 0:
+        return exit(client(replacement))
+    let status = process.wait(child, true)
+    stop()
+    t.require(status == 0, "session client failed")
+    start()
+    let done = proc.wait(server)
+    t.require(done.status == 0 && done.signal == 0 && done.code == 0, "idle shutdown failed")
+    print("PASS restart, crash fallback, edits, deletion, flags, peers and concurrent checks\n")
+    return t.close()

@@ -1,6 +1,7 @@
 module driver.cli
 
 import driver.actor_net as actor_net
+import runtime.session as session
 import driver.command_flags as command_flags
 import driver.context as context
 import driver.metadata as metadata
@@ -134,6 +135,7 @@ uses io:
         if host.argument(op, commands.build_name()) || host.argument(op, commands.check_name()):
             bin.raw("  --incremental DIR    use a trusted private Linux x64 cache\n")
             bin.raw("  --incremental-auto   use a private .tetra-incremental in a trusted cwd\n")
+            bin.raw("  --incremental-daemon use an optional local cache-server for this project\n")
             bin.raw("  --no-incremental     compile without reading or writing this cache\n")
             bin.raw("  --incremental-profile  report hits, worker time, output and cache I/O\n")
         if host.argument(op, commands.build_name()) || host.argument(op, commands.run_name()):
@@ -199,6 +201,10 @@ uses io:
     if op >= size:
         return usage(2)
     var arg = host.next_arg(op)
+    if host.argument(op, "cache-server") || host.argument(op, "cache-stop"):
+        if arg != size:
+            return output.invalid("cache-server and cache-stop take no arguments")
+        return session.serve(host.argument(op, "cache-stop"))
     if flags.help(op) && arg == size:
         return usage(1)
     // These two subcommands have the check/run grammar. Keep their prefix

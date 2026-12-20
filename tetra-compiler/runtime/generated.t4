@@ -17,11 +17,13 @@ var target: [4096]u8
 var length: Int
 var parent: Int
 var prior: Int
+var prior_mode: Int
 var pending: Int
 
 func marked(fd: Int) -> Bool
 uses io:
-    if files.output_mode(fd) < 0 || linux.lseek(fd as i64, 0i64, 0) != 0i64:
+    prior_mode = files.output_mode(fd)
+    if prior_mode < 0 || linux.lseek(fd as i64, 0i64, 0) != 0i64:
         return false
     unsafe:
         let key = ATTRIBUTE.ptr as *const u8
@@ -103,14 +105,25 @@ uses io:
     prior = existing(parent, leaf(), companion)
     var mode = permissions
     if prior >= 0:
-        let before = files.permissions(prior)
+        let before = prior_mode
         mode &= before
         // existing verified the entire prior file against its ownership
         // stamp. Reuse it only while the checked inode is still current.
         if expected.len == 64 && mode == before && matches(expected) &&
-           files.current(parent, leaf().data):
-            files.close(prior)
-            files.close(parent)
+           files.reusable(parent, prior, mode):
+            // Even a matching file may be from an interrupted publication.
+            // Complete both barriers before reporting the build as successful.
+            let start = digest.now()
+            let synced = linux.fsync(prior as i64) == 0i64
+            digest.elapsed(19, start)
+            let dir_start = digest.now()
+            let durable = synced && linux.fsync(parent as i64) == 0i64
+            digest.elapsed(22, dir_start)
+            digest.elapsed(17, start)
+            let current = files.current(parent, leaf().data)
+            let closed = files.close(prior) == 0
+            if files.close(parent) != 0 || !closed || !current || !durable:
+                return host.fail("cannot publish generated file; check for concurrent edits")
             return -1
     let tmp = staging()
     let slot = wire.View(data: tmp.data, len: tmp.len - 1)
@@ -139,6 +152,7 @@ uses io:
     if ok:
         let start = digest.now()
         ok = linux.fsync(fd as i64) == 0i64
+        digest.elapsed(19, start)
         digest.elapsed(17, start)
     if linux.close(fd as i64) != 0i64:
         ok = false
@@ -157,7 +171,10 @@ pub func append(fd: Int, data: wire.View) -> Int
 uses io:
     if fd != pending:
         return host.fail("unmatched compiler output")
-    if !stream.send(fd, data):
+    let start = digest.now()
+    let sent = stream.send(fd, data)
+    digest.elapsed(20, start)
+    if !sent:
         return commit(fd, wire.text_view(""))
     digest.count(13, data.len)
     return 0
@@ -174,7 +191,7 @@ uses io:
     let start = digest.now()
     defer:
         digest.elapsed(16, start)
-    if host.incremental().len != 0 && host.kind() == 1 && !companion:
+    if host.kind() == 1 && !companion:
         // digest.hex returns shared storage, also used while checking prior.
         let hash = digest.hex(data)
         for i in 0..<64:

@@ -9,3 +9,4 @@ capsule TetraCompiler:
         alloc
         mem
         islands
+        fs.write("./.tetra-incremental/session")

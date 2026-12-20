@@ -3,6 +3,9 @@
 module backend_builds
 
 import backend_tool as t
+import backend_session as daemon
+import lib.core.wire as wire
+import runtime.process as process
 import backend_workspace as workspace
 import driver.content as content
 import driver.paths as paths
@@ -36,6 +39,7 @@ var matched: Bool
 var section: Int
 var project: Bool
 var tracing: Bool
+var resident: Bool
 var usage: [18]i64
 
 // Move a private project generation between invocations. Do not change
@@ -349,6 +353,162 @@ uses io, link:
         paired = right
     return 0
 
+// The benchmark supervisor owns the daemon. A fresh child owns the build
+// process group, as in the standalone runner. The command timer never
+// includes the verifier, the supervisor fork or source generation.
+func resident_run(side: Int, lane: Int, i: Int, kind: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    if kind == 0:
+        t.arg(cmd, "build")
+        t.arg(cmd, "-o")
+        t.path(cmd, output(side, lane))
+    else:
+        t.arg(cmd, "check")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    if service:
+        t.arg(cmd, "-I")
+        t.path(cmd, roots)
+        if kind == 0:
+            t.arg(cmd, "-l")
+            t.arg(cmd, "ssl")
+            t.arg(cmd, "-l")
+            t.arg(cmd, "crypto")
+    if lane == 0 || lane == 4 || lane == 5:
+        t.arg(cmd, "--no-incremental")
+    else if side == 1:
+        t.arg(cmd, "--incremental-daemon")
+    else:
+        t.arg(cmd, "--incremental")
+        if lane == 2:
+            t.path(cmd, key(0, 2, i))
+        else:
+            t.path(cmd, key(0, 6, 0))
+    t.path(cmd, entry)
+    t.run(cmd, 0)
+    return t.micros()
+
+func timed(lane: Int, i: Int, kind: Int) -> Int
+uses io, link:
+    var left = 0
+    var right = 0
+    for j in 0..<2:
+        let c = (i + j) & 1
+        let us = resident_run(c, lane, i, kind)
+        if c == 0:
+            left = us
+        else:
+            right = us
+    if kind == 0:
+        let digest = content.file(output(0, lane)).hash
+        var oracle = 0
+        if lane == 6 || lane == 3 && i >= 0:
+            oracle = 4
+        t.require(digest == content.file(output(1, lane)).hash &&
+            digest == content.file(output(0, oracle)).hash, "different daemon image")
+        if !service:
+            var run = t.command(output(1, lane))
+            var expected = 30
+            if oracle == 4:
+                expected = i + 31
+            if broad:
+                expected = (30 + 16 * (expected - 29)) & 255
+            t.run(run, expected)
+    bin.raw("resident ")
+    str.emit(scenario)
+    number(i)
+    number(kind)
+    number(lane)
+    number(left)
+    number(right)
+    return flush()
+
+func receipt(cold: Bool, i: Int) -> Int
+uses io:
+    let dir = str.literal(".tetra-incremental")
+    let cwd = files.current_dir()
+    bin.word(cwd.len)
+    bin.append(cwd)
+    bin.word(1)
+    bin.word(str.text(entry).len)
+    bin.append(str.text(entry))
+    let slot = str.text(content.hash(bin.view()))
+    bin.rewind(0)
+    bin.byte0(wire.view_byte(slot, 0))
+    bin.raw(".stats")
+    let log = paths.read(paths.join(dir, str.capture(0)))
+    t.require(t.occurrences(log, "storage=daemon") == 1, "missing memory state")
+    if cold:
+        return t.require(t.occurrences(log, "miss=empty") == 1, "unexpected warm state")
+    if i == 0:
+        stream.write(1, str.text(log))
+    if global_edit:
+        return t.require(t.occurrences(log, "rebuild=all-layout") == 1, "not a full rebuild")
+    t.require(t.occurrences(log, "path=unchanged") == 0 &&
+        t.occurrences(log, " code_reused=") > t.occurrences(log, " code_reused=0\n") &&
+        t.occurrences(log, " ir_reused=") > t.occurrences(log, " ir_reused=0 "),
+        "no structural state reuse")
+    return 0
+
+func repeated() -> Int
+uses io, link:
+    // Start from revision 30. Keep one server alive through all 20 edits.
+    resident_run(0, 0, 0, 0)
+    resident_run(1, 0, 0, 0)
+    timed(3, -1, 0)
+    timed(3, -1, 1)
+    for i in 0..<20:
+        edit(i + 31)
+        var p = 0
+        var q = 0
+        if i % 2 == 0:
+            p = resident_run(0, 4, i, 0)
+            q = resident_run(0, 5, i, 0)
+        else:
+            q = resident_run(0, 5, i, 0)
+            p = resident_run(0, 4, i, 0)
+        bin.raw("oracle ")
+        str.emit(scenario)
+        number(i)
+        number(p)
+        number(q)
+        flush()
+        timed(6, i, 0)
+        receipt(false, i)
+        timed(3, i, 0)
+        timed(6, i, 1)
+    if service:
+        // The existing service runner expects a pair of revision-30 images.
+        resident_run(1, 4, 0, 0)
+        edit(30)
+        resident_run(0, 3, 0, 0)
+        resident_run(1, 3, 0, 0)
+    return 0
+
+func session_case() -> Int
+uses io, link:
+    resident_run(0, 0, 0, 0)
+    for i in 0..<21:
+        let startup = daemon.start()
+        let child = process.fork()
+        if child == 0:
+            if i == 20:
+                return daemon.exit(repeated())
+            timed(2, i, 0)
+            return daemon.exit(receipt(true, i))
+        let status = process.wait(child, true)
+        let memory = daemon.rss()
+        daemon.stop()
+        t.require(status == 0, "session trial failed")
+        bin.raw("startup ")
+        str.emit(scenario)
+        number(i)
+        number(startup)
+        number(memory)
+        flush()
+    return 0
+
 func benchmark(
     label: borrow String,
     main_file: borrow String,
@@ -362,6 +522,8 @@ uses io, link:
     original = paths.read(leaf)
     service = str.is(scenario, "api") || str.is(scenario, "handler")
     edit(30)
+    if resident:
+        return session_case()
     if tracing:
         for c in 0..<2:
             compile(c, 6, -1)
@@ -609,8 +771,20 @@ uses io, link:
     let suite = str.intern(files.basename(str.text(t.parameter(5))))
     project = str.is(mode, "bare")
     tracing = str.is(mode, "profile")
-    t.require(project || tracing || str.is(mode, "explicit"), "expected bare, explicit or profile")
-    if tracing && str.is(suite, "changes"):
+    resident = str.is(mode, "session")
+    if resident:
+        compiler[0] = t.cc()
+        compiler[1] = t.parameter(2)
+        roots = t.parameter(3)
+        structural = true
+        if str.is(suite, "service"):
+            workspace.generate()
+            return benchmark("handler", "api/main.t4", "api/main.parts/jobs.t4", 0)
+        t.require(str.is(suite, "changes"), "session requires service or changes")
+    else:
+        t.require(project || tracing || str.is(mode, "explicit"),
+            "expected bare, explicit, session or profile")
+    if (tracing || resident) && str.is(suite, "changes"):
         compiler[0] = t.cc()
         compiler[1] = t.parameter(2)
         roots = t.parameter(3)

@@ -280,18 +280,33 @@ func write_word(offset: Int, value: Int) -> Bool:
 
 // Never trust lengths from disk. Verify the complete generation first; an
 // incomplete tail, duplicate, unknown record or bad digest invalidates it all.
-func load() -> Bool
+func disk_generation() -> Int
 uses io:
-    let reading = sha.now()
     let fd = files.open(directory, str.text(generation), 2048)
     if fd < 0:
-        return false
+        return -1
     cache_state = 1
     defer:
         files.close(fd)
     if !files.owned_file(fd):
-        return false
-    let n = files.contents(fd, old_units)
+        return -1
+    return files.contents(fd, old_units)
+
+var memory_generation: Bool
+
+func load() -> Bool
+uses io:
+    let reading = sha.now()
+    var n = -1
+    if host.session_cache():
+        n = session.load(old_units)
+        memory_generation = n >= 0
+        if n > 0:
+            cache_state = 1
+        if n < 0:
+            host.profile_counters(wire.text_view("daemon=unavailable fallback=project\n"))
+    if n < 0:
+        n = disk_generation()
     sha.elapsed(4, reading)
     if n > 0:
         sha.count(11, n)
@@ -577,6 +592,8 @@ uses io:
     if used == old_size && bin.compare(checksum, wire.view(old_units, 0, 32)) == 0:
         return 0
     wire.put_view(fresh, 0, checksum)
+    if memory_generation && session.save(wire.view(fresh, 0, used)):
+        return 0
     if !publish(generation, wire.view(fresh, 0, used)):
         return host.fail("cannot publish incremental units")
     return 0
@@ -627,6 +644,8 @@ uses io:
         bin.raw("path=relink")
     if tried_link && cache_state >= 4 && cache_state != 6:
         bin.raw(" declarations=reused")
+    if memory_generation:
+        bin.raw(" storage=daemon")
     bin.byte0(10)
     for m in 1..<(catalog.module_count() + 1):
         bin.append(catalog.module_request(m))

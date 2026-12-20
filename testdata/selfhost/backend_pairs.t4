@@ -1,0 +1,166 @@
+// Read complete SSD-driver logs after timing, never in the measured child.
+module backend_pairs
+
+import backend_tool as t
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import link.image as bin
+import runtime.host as host
+
+var cursor: Int
+var values: [280]Int
+var sample: [20]Int
+var count: Int
+var label: Int
+
+func word(data: wire.View) -> Int
+uses io:
+    let start = cursor
+    while cursor < data.len && wire.view_byte(data, cursor) > 32:
+        cursor += 1
+    unsafe:
+        let p = data.data.offset(start as isize)
+        let n = cursor - start
+        if cursor < data.len && wire.view_byte(data, cursor) == 32:
+            cursor += 1
+        return str.intern(wire.View(data: p, len: n))
+
+func number(data: wire.View) -> Int
+uses io:
+    let text = str.text(word(data))
+    t.require(text.len > 0 && text.len <= 9, "incomplete time field")
+    var n = 0
+    for i in 0..<text.len:
+        let digit = wire.view_byte(text, i) - 48
+        t.require(digit >= 0 && digit <= 9, "invalid sample")
+        n = 10 * n + digit
+    return n
+
+func emit(n: Int) -> Int:
+    bin.byte0(32)
+    if n < 0:
+        bin.byte0(45)
+        return bin.number(-n)
+    return bin.number(n)
+
+func magnitude(n: Int) -> Int:
+    if n < 0:
+        return -n
+    return n
+
+func least(a: Int, b: Int) -> Int:
+    if a < b:
+        return a
+    return b
+
+// Positive differences favor the right column. In order mode, subtract
+// the second invocation group from the first, regardless of compiler.
+func rank(a: Int, b: Int, mode: Int, at: Int) -> Int:
+    for i in 0..<20:
+        var n = values[i * 14 + a]
+        if b >= 0:
+            n -= values[i * 14 + b]
+        if mode == 1:
+            n = magnitude(n)
+        if mode == 2 && i % 2 == 1:
+            n = -n
+        var j = i
+        while j > 0 && sample[j - 1] > n:
+            sample[j] = sample[j - 1]
+            j -= 1
+        sample[j] = n
+    return sample[at]
+
+func plain(p: Int, q: Int) -> Int:
+    return least(rank(p, -1, 0, q), rank(p + 1, -1, 0, q))
+
+func noise(p: Int, q: Int) -> Int:
+    let drift = magnitude(rank(p, -1, 0, q) - rank(p + 1, -1, 0, q))
+    let jitter = rank(p, p + 1, 1, q)
+    if drift > jitter:
+        return drift
+    return jitter
+
+func begin(kind: borrow String, lane: Int) -> Int
+uses io:
+    bin.raw(kind)
+    bin.byte0(32)
+    str.emit(label)
+    return emit(lane)
+
+func flush() -> Int
+uses io:
+    bin.byte0(10)
+    bin.send(1)
+    return bin.rewind(0)
+
+func compare() -> Int
+uses io:
+    // Distribution-free paired median interval, ranks 6 and 15 of 20.
+    for lane in 0..<7:
+        begin("paired", lane)
+        emit(rank(lane, lane + 7, 0, 9))
+        emit(sample[5])
+        emit(sample[14])
+        emit(rank(lane, lane + 7, 2, 9))
+        emit(sample[5])
+        emit(sample[14])
+        emit(rank(lane, -1, 0, 18))
+        emit(rank(lane + 7, -1, 0, 18))
+        flush()
+    for k in 0..<2:
+        let p = 4 * k
+        let warm = 3 + 3 * k
+        begin("gain", k)
+        emit(rank(p + 7, warm + 7, 0, 9))
+        emit(sample[5])
+        emit(sample[14])
+        flush()
+        for j in 0..<2:
+            let q = 9 + 9 * j
+            begin("rank", k)
+            emit(50 + j * 45)
+            for c in 0..<2:
+                let at = p + 7 * c
+                emit(plain(at, q))
+                emit(rank(warm + c * 7, -1, 0, q))
+                emit(noise(at, q))
+            flush()
+    return 0
+
+func analyze(data: wire.View) -> Int
+uses io:
+    cursor = 0
+    var cases = 0
+    while cursor < data.len:
+        if str.is(word(data), "sample"):
+            let name = word(data)
+            if count == 0:
+                label = name
+            t.require(label == name && number(data) == count + 1, "out of order")
+            for j in 0..<14:
+                values[count * 14 + j] = number(data)
+            number(data)
+            number(data)
+            t.require(cursor < data.len && wire.view_byte(data, cursor) == 10, "bad row")
+            count += 1
+            if count == 20:
+                compare()
+                cases += 1
+                count = 0
+        while cursor < data.len && wire.view_byte(data, cursor) != 10:
+            cursor += 1
+        cursor += 1
+    return t.require(cases > 0 && count == 0, "missing or incomplete pairs")
+
+func main() -> Int
+uses io:
+    str.start()
+    let limit = host.read_args()
+    var at = host.next_arg(0)
+    t.require(at < limit, "expected SSD logs")
+    while at < limit:
+        analyze(str.text(paths.read(str.intern(host.argument_view(at)))))
+        at = host.next_arg(at)
+    return 0
