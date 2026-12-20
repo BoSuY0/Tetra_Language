@@ -2661,7 +2661,7 @@ uses io:
     physical.pointer(ir.WRITEPTR, element, 0)
     return 0
 
-func query(t: Int) -> Int
+pub func query(t: Int) -> Int
 uses io:
     lex.need("(")
     let ty = catalog.type_id()

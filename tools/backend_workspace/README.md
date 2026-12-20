@@ -71,7 +71,11 @@ and resolved paths. A second key identifies changes confined to plain record
 fields. A matching key alone never authorizes replay. Local integer expressions
 without external lookups can survive such edits. Direct size, alignment and
 offset queries on scalar records must also match the exact selected record and
-field types. More complex uses require the full transitive layout and ABI.
+field types. For one such operand in otherwise local scalar arithmetic, the
+compiler can recheck the query against the new declarations, including access
+permissions, then regenerate the function's code. `layout_rechecked` counts
+these functions within `checked`, never as fully reused bodies. More complex
+uses require the full transitive layout and ABI.
 When a layout invalidates every candidate the compiler skips unit serialization
 and can still publish a new link (`rebuild=all-layout`).
 

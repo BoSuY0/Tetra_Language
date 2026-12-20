@@ -81,6 +81,78 @@ uses io:
         return digest != 0 && matches(at, digest)
     return read_word(at + 16) == 1
 
+// Identify a single folded layout operand inside straight-line arithmetic.
+// Require explicit, local scalar calls. No implicit arguments, imported
+// values, member accesses, type-dependent operators or shadowed lookups.
+func layout_operand(id: Int, head: Int) -> Int:
+    if sym.asynchronous(id) || sym.typ(id) != 1:
+        return 0
+    var calls = 0
+    var operand = 0
+    for i in (head + 1)..<ir.pc():
+        if ir.op(i) == ir.IMM && ir.aux(i) == 8:
+            if operand != 0 || i + 1 >= ir.pc() || ir.op(i + 1) != ir.CAST:
+                return 0
+            operand = i
+        if ir.op(i) == ir.CALL:
+            calls += 1
+    if operand == 0:
+        return 0
+    let end = catalog.function_end(id)
+    var t = sym.body(id)
+    var local = 0
+    var query = 0
+    var pc = head + 1
+    while t < end:
+        if lex.kind(t) == 2 || lex.eq(t, "return") || lex.eq(t, "+") || lex.eq(t, "-") ||
+           lex.eq(t, "*") || lex.eq(t, "(") || lex.eq(t, ")") || lex.eq(t, "+=") ||
+           lex.eq(t, "-=") || lex.eq(t, "="):
+            t += 1
+            continue
+        if lex.eq(t, "var") || lex.eq(t, "let"):
+            if local != 0 || t + 3 >= end || !lex.eq(t + 2, "=") || lex.kind(t + 3) != 2:
+                return 0
+            local = t + 1
+            t += 4
+            continue
+        if lex.eq(t, "sizeof") || lex.eq(t, "alignof") || lex.eq(t, "offsetof"):
+            if query != 0 || t + 5 >= end || !lex.eq(t + 1, "("):
+                return 0
+            query = t
+            t += 2
+            if lex.eq(t + 1, "."):
+                t += 2
+            if lex.eq(query, "offsetof"):
+                t += 2
+            if t + 3 >= end || !lex.eq(t + 1, ")") || !lex.eq(t + 2, "as") ||
+               !lex.eq(t + 3, "Int"):
+                return 0
+            t += 4
+            continue
+        if t + 3 < end && lex.eq(t + 1, "(") && lex.eq(t + 3, ")"):
+            while pc < ir.pc() && ir.op(pc) != ir.CALL:
+                pc += 1
+            if pc == ir.pc():
+                return 0
+            let callee = ir.arg(pc)
+            if sym.owner(callee) != sym.owner(id) || !lex.same(t, sym.token(callee)) ||
+               sym.size(callee) != 1 || !scalar(callee):
+                return 0
+            calls -= 1
+            pc += 1
+            t += 2
+            continue
+        var known = local != 0 && lex.same(t, local)
+        for j in 0..<sym.size(id):
+            if lex.same(t, sym.argname(id, j)):
+                known = true
+        if !known:
+            return 0
+        t += 1
+    if calls != 0:
+        return 0
+    return query
+
 // Only the selected concrete record determines a direct layout query.
 // Include field order, visibility, names, declared and resolved types.
 // Aggregates, generics and custom representations keep the full digest.

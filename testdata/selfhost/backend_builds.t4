@@ -359,6 +359,8 @@ uses io, link:
             else:
                 let proof = "checked=1 ir_reused=128 codegen=1 code_reused=128"
                 t.require(t.occurrences(path, proof) == groups, "invalid layout fan-out")
+                t.require(t.occurrences(path, "layout_rechecked=1") == groups,
+                    "missing layout revalidation")
         if str.is(scenario, "client"):
             let rates = "rates checked=0 ir_reused=1 codegen=0 code_reused=2"
             t.require(t.occurrences(path, rates) == 1, "expected quote and exactly one rate")

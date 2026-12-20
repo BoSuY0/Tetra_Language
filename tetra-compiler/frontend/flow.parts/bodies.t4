@@ -65,7 +65,12 @@ uses io:
     let at = entry_at(locations, entry_at(old_id, id))
     let same = matches(at, signatures[m])
     let packet = futures.packet_worker(id) != 0
-    if at == 0 || !packet && !identical(id) || !same && !portable(id, entry_at(old_id, id)) ||
+    let source = entry_at(keys, entry_at(old_id, id))
+    var query = 0
+    if !same && source != 0 && read_word(source + 12) >= 0 && read_word(source + 16) >= 2:
+        query = sym.body(id) + read_word(source + 16) - 2
+    if at == 0 || !packet && !identical(id) ||
+       !same && query == 0 && !portable(id, entry_at(old_id, id)) ||
        !bound_calls(at):
         if at != 0 && same:
             edited[m] += 1
@@ -80,7 +85,6 @@ uses io:
     let n = read_word(at + 4)
     let undo = used
     let out = unit_record(id, n, 1, frame, signatures[m])
-    let source = entry_at(keys, entry_at(old_id, id))
     var bytes = 0
     if !packet:
         bytes = read_word(source + 4)
@@ -96,6 +100,16 @@ uses io:
         let tag = read_word(i)
         var a = read_word(i + 4)
         var b = read_word(i + 8)
+        if query != 0 && tag == ir.IMM && b == 8:
+            // Recompute from the live type table, including field access
+            // checks. Only the surrounding arithmetic was independent.
+            lex.seek(query + 1)
+            let pc = ir.pc()
+            expr.query(query)
+            a = ir.arg(pc)
+            ir.rewind(pc)
+            if entry_at(published, id) != 0:
+                write_word(out + i - at - HEADER + 4, a)
         if tag == ir.CALL:
             a = call_id(a)
             if a == enter_scheduler:
@@ -119,8 +133,12 @@ uses io:
         if d != 0:
             ir.binding(pc, sym.body(id) - 1 + d / 4, (d & 1) != 0, (d & 2) != 0)
         i += 16
-    remember(reused_body, id, 1)
-    reused[m] += 1
+    if query != 0:
+        checked[m] += 1
+        remember(layout_queries, m, entry_at(layout_queries, m) + 1)
+    else:
+        remember(reused_body, id, 1)
+        reused[m] += 1
     if packet:
         remember(packet_hits, m, entry_at(packet_hits, m) + 1)
     else:
@@ -182,7 +200,7 @@ uses io:
         write_word(pos + 8, b)
         write_word(pos + 12, d)
         pos += 16
-    if !packet && !save_source(id):
+    if !packet && !save_source(id, head):
         used = undo
         return 0
     remember(published, id, 1)
@@ -216,35 +234,47 @@ uses io:
     let mark = bin.pos()
     if mark > LIMIT - 65536:
         return 0
-    bin.append(str.text(signatures[sym.owner(id)]))
-    bin.word(ir.arg(head))
+    // A body with no interprocedural transformation uses the module
+    // digest. Validate its operators without constructing an unused hash.
+    let detailed = host.level_three() || sensitive.needs_analysis()
+    if detailed:
+        bin.append(str.text(signatures[sym.owner(id)]))
+        bin.word(ir.arg(head))
     var i = head + 1
     while i < stop && i - head <= MAX_OPS:
         let op = ir.op(i)
         let a = ir.arg(i)
         if op == ir.ENTER || op == ir.TEXT:
             break
-        bin.word(op)
+        if detailed:
+            bin.word(op)
         if op == ir.BINARY:
             if lex.eq(a, "/") || lex.eq(a, "%"):
                 break
-            key_field(host.view(lex.begin(a), lex.end(a) - lex.begin(a)))
+            if detailed:
+                key_field(host.view(lex.begin(a), lex.end(a) - lex.begin(a)))
         else if op == ir.CALL:
             if host.level_three() || !callable(a):
                 break
-            bin.word(a)
+            if detailed:
+                bin.word(a)
         else if jump(op):
-            bin.word(a - head)
-            bin.word(ir.aux(i) - head)
+            if detailed:
+                bin.word(a - head)
+                bin.word(ir.aux(i) - head)
             i += 1
             continue
         else:
             if !valid_op(id, i, op, a, ir.aux(i), 0):
                 break
-            bin.word(a)
-        bin.word(ir.aux(i))
+            if detailed:
+                bin.word(a)
+        if detailed:
+            bin.word(ir.aux(i))
         if op == ir.RET && (i + 1 == stop || ir.op(i + 1) == ir.ENTER):
             stop_pc = i + 1
+            if !detailed:
+                return signatures[sym.owner(id)]
             return snapshot(mark)
         i += 1
     bin.rewind(mark)
@@ -293,13 +323,12 @@ uses io:
         if key != 0:
             let at = entry_at(machines, entry_at(old_id, id))
             native_slot = 0
-            if replayed && matches(at, key) && restore_machine(id, head, at, key):
+            if replayed && (host.level_three() || sensitive.needs_analysis()) &&
+               matches(at, key) && restore_machine(id, head, at, key):
                 restored[m] += 1
                 return stop_pc
             recording = id
             native_key = key
-            if !host.level_three() && !sensitive.needs_analysis():
-                native_key = signatures[m]
             code_start = bin.pos()
             fixes = relocations
     emitted[m] += 1

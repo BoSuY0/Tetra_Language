@@ -267,6 +267,28 @@ uses io, link:
     executable(0, false)
     return 0
 
+func layout_values() -> Int
+uses io, link:
+    let start = str.literal("module abi\npub struct Data:\n    pub a: Int\n    pub b: Int\n")
+    t.write("abi.t4", start)
+    bin.raw("module main\nimport abi as a\n")
+    bin.raw("func double(n: Int) -> Int:\n    return n * 2\n")
+    bin.raw("func width(n: Int) -> Int:\n    return double(n) + (sizeof(a.Data) as Int)\n")
+    bin.raw("func align(n: Int) -> Int:\n    return n + (alignof(a.Data) as Int)\n")
+    bin.raw("func offset(n: Int) -> Int:\n    return n + (offsetof(a.Data, b) as Int)\n")
+    bin.raw("func main() -> Int:\n    return width(2) + align(2) + offset(2)\n")
+    t.write("main.t4", str.capture(0))
+    executable(24, true)
+    let changed = t.replace(start, "a: Int", str.literal("a: i64"))
+    t.write("abi.t4", changed)
+    contains(executable(40, true), "@root layout_rechecked=3")
+    executable(40, true)
+    t.write("abi.t4", t.replace(changed, "pub b:", str.literal("b:")))
+    failure()
+    t.write("abi.t4", start)
+    contains(executable(24, true), "@root layout_rechecked=3")
+    return 0
+
 func packed() -> Int
 uses io, link:
     bin.raw("module main\nasync func convert(n: Int) -> Int:\n    return n + 1\n")
@@ -363,6 +385,7 @@ uses io, link:
     siblings()
     worker()
     fields()
+    layout_values()
     packed()
     print("PASS layout, field errors, nested await, generated adapters and cancellation\n")
     print("PASS declaration moves, calls, branch fixups, transitive generic, async and move\n")

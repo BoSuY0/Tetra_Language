@@ -36,7 +36,8 @@ const adapter_ids: Int = 12
 const async_hits: Int = 13
 const packet_hits: Int = 14
 const layout_change: Int = 15
-const COLUMN_COUNT: Int = 16
+const layout_queries: Int = 16
+const COLUMN_COUNT: Int = 17
 var columns: wire.Buffer
 var cells: *mut Int
 var checked: [512]Int
@@ -218,7 +219,7 @@ func identical(id: Int) -> Bool:
     return source.len == read_word(at + 4) - 4 &&
         equal_bytes(source, wire.view(old_units, at + HEADER + 4, source.len))
 
-func save_source(id: Int) -> Bool
+func save_source(id: Int, head: Int) -> Bool
 uses io:
     let source = implementation(id)
     let at = unit_record(id, 4 + source.len, 4, lex.col(sym.body(id) - 1), 0)
@@ -234,6 +235,10 @@ uses io:
             if digest != 0:
                 write_word(at - HEADER + 12, lex.col(sym.body(id) - 1) | (1 << 31))
                 wire.put_view(fresh, at - HEADER + 16, str.text(digest))
+            else:
+                let query = layout_operand(id, head)
+                if query > 0:
+                    write_word(at - HEADER + 16, query - sym.body(id) + 2)
     write_word(at, catalog.function_end(id) - sym.body(id))
     return wire.put_view(fresh, at + 4, source)
 
@@ -590,6 +595,11 @@ uses io:
         bin.raw(" code_reused=")
         bin.number(restored[m])
         bin.byte0(10)
+        if entry_at(layout_queries, m) != 0:
+            bin.append(catalog.module_request(m))
+            bin.raw(" layout_rechecked=")
+            bin.number(entry_at(layout_queries, m))
+            bin.byte0(10)
         if entry_at(async_hits, m) != 0 || entry_at(packet_hits, m) != 0:
             bin.append(catalog.module_request(m))
             bin.raw(" async_reused=")
