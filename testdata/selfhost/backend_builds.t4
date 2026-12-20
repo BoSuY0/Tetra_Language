@@ -32,6 +32,30 @@ var broad: Bool
 var global_edit: Bool
 var suspends: Bool
 var measuring: Bool
+var matched: Bool
+var section: Int
+var project: Bool
+var tracing: Bool
+var usage: [18]i64
+
+// Move a private project generation between invocations. Do not change
+// the source root, executable, output, or cwd to select a cache lane.
+func exchange(from: Int, to: Int) -> Int
+uses io:
+    let a = str.terminated(from)
+    let b = str.terminated(to)
+    unsafe:
+        let cwd = -100
+        let rc = linux.syscall5(316u64, cwd as u64, a.data as u64, cwd as u64, b.data as u64, 1u64)
+        return t.require(rc == 0i64, "project generation isolation failed")
+
+// Linux x64 getrusage(RUSAGE_CHILDREN) includes the reaped hash worker.
+func resources() -> i64
+uses io:
+    unsafe:
+        let rc = linux.syscall2(98u64, (-1) as u64, usage.ptr as u64)
+        t.require(rc == 0i64, "cannot measure child CPU time")
+    return (usage[0] + usage[2]) * 1000000i64 + usage[1] + usage[3]
 
 func key(c: Int, lane: Int, i: Int) -> Int
 uses io:
@@ -64,16 +88,45 @@ uses io, link:
         t.arg(cmd, "ssl")
         t.arg(cmd, "-l")
         t.arg(cmd, "crypto")
-    if lane == 2 || lane == 3 || lane == 6:
+    let cached = lane == 2 || lane == 3 || lane == 6
+    var path = 0
+    var slot = 0
+    if cached && project:
+        slot = key(c, lane, i)
+        path = str.literal(".tetra-incremental")
+        if lane != 2 && i >= 0:
+            exchange(slot, path)
+        if c == 0:
+            t.arg(cmd, "--incremental-auto")
+    else if cached:
         t.arg(cmd, "--incremental")
         t.path(cmd, key(c, lane, i))
-    else if c == 1 && !measuring:
+    else if matched || c == 1 && !measuring:
         t.arg(cmd, "--no-incremental")
+    var cpu = 0i64
+    if tracing:
+        t.arg(cmd, "--incremental-profile")
+        cpu = resources()
+    let switched = usage[17]
     t.arg(cmd, "-o")
     t.path(cmd, output(c, lane))
     t.path(cmd, entry)
     t.run(cmd, 0)
     row[c * 8 + lane] = t.micros()
+    if path != 0:
+        exchange(path, slot)
+    if tracing:
+        let spent = resources() - cpu
+        bin.raw("trace ")
+        str.emit(scenario)
+        number(i)
+        number(c)
+        number(lane)
+        number(t.micros())
+        number(spent as Int)
+        number((usage[17] - switched) as Int)
+        flush()
+        stream.write(1, str.text(t.err()))
     return t.micros()
 
 func verify(c: Int, first: Int, stop: Int, expected: Int) -> Int
@@ -309,6 +362,18 @@ uses io, link:
     original = paths.read(leaf)
     service = str.is(scenario, "api") || str.is(scenario, "handler")
     edit(30)
+    if tracing:
+        for c in 0..<2:
+            compile(c, 6, -1)
+        for i in 0..<20:
+            edit(i + 31)
+            for j in 0..<2:
+                let side = (i + j) & 1
+                compile(side, 4 + 2 * j, i)
+                compile(side, 6 - 2 * j, i)
+                t.require(content.file(output(side, 4)).hash ==
+                    content.file(output(side, 6)).hash, "profile parity")
+        return 0
     for c in 0..<2:
         for k in 0..<7:
             if k != 2:
@@ -356,6 +421,8 @@ uses io, link:
                 t.require(t.occurrences(path, "rebuild=all-layout") == 1, "expected global miss")
                 t.require(t.occurrences(path, "ir_reused=0 ") ==
                     t.occurrences(path, "ir_reused="), "stale layout")
+                let rebuilt = "checked=129 ir_reused=0 codegen=129 code_reused=0"
+                t.require(t.occurrences(path, rebuilt) == groups, "missing layout consumers")
             else:
                 let proof = "checked=1 ir_reused=128 codegen=1 code_reused=128"
                 t.require(t.occurrences(path, proof) == groups, "invalid layout fan-out")
@@ -480,20 +547,29 @@ uses io, link:
     t.open("changes", 4)
     defer:
         t.close()
+    return edits(baseline)
+
+func edits(baseline: Bool) -> Int
+uses io, link:
     compiler[0] = t.cc()
     compiler[1] = t.parameter(2)
     roots = t.parameter(3)
-    workspace.generate()
     structural = true
     measuring = baseline
-    let rates = str.literal("client0/rates.t4")
-    let next = str.join(paths.read(rates), "\nfunc adjust(x: Int) -> Int:\n    return x\n", 0)
-    paths.install(rates, paths.prior(rates), str.text(next))
-    benchmark("body", "client0/main.t4", "client0/rates.t4", 0)
-    benchmark("handler", "api/main.t4", "api/main.parts/jobs.t4", 0)
-    scalable("branch512", 4)
-    scalable("branch1536", 12)
-    scalable("branch4096", 32)
+    if section == 0 || str.is(section, "service"):
+        workspace.generate()
+        let rates = str.literal("client0/rates.t4")
+        let next = str.join(paths.read(rates), "\nfunc adjust(x: Int) -> Int:\n    return x\n", 0)
+        paths.install(rates, paths.prior(rates), str.text(next))
+        benchmark("body", "client0/main.t4", "client0/rates.t4", 0)
+        benchmark("handler", "api/main.t4", "api/main.parts/jobs.t4", 0)
+    if section == 0 || str.is(section, "branches"):
+        scalable("branch512", 4)
+        scalable("branch1536", 12)
+    if section == 0 || str.is(section, "branches") || str.is(section, "tail"):
+        scalable("branch4096", 32)
+    if section != 0 && !str.is(section, "types") && !str.is(section, "tail"):
+        return missed
     suspends = true
     scalable("suspend", 4)
     suspends = false
@@ -508,6 +584,10 @@ uses io, link:
     t.open("builds", 4)
     defer:
         t.close()
+    return originals()
+
+func originals() -> Int
+uses io, link:
     compiler[0] = t.cc()
     compiler[1] = t.parameter(2)
     roots = t.parameter(3)
@@ -518,3 +598,37 @@ uses io, link:
     scalable("medium", 12)
     scalable("large", 32)
     return missed
+
+pub func ssd() -> Int
+uses io, link:
+    t.open("ssd", 6)
+    defer:
+        t.close()
+    matched = true
+    let mode = str.intern(files.basename(str.text(t.parameter(4))))
+    let suite = str.intern(files.basename(str.text(t.parameter(5))))
+    project = str.is(mode, "bare")
+    tracing = str.is(mode, "profile")
+    t.require(project || tracing || str.is(mode, "explicit"), "expected bare, explicit or profile")
+    if tracing:
+        t.require(str.is(suite, "changes"), "profile uses structural workloads")
+        compiler[0] = t.cc()
+        compiler[1] = t.parameter(2)
+        roots = t.parameter(3)
+        structural = true
+        scalable("branch512", 4)
+        suspends = true
+        scalable("suspend", 4)
+        suspends = false
+        broad = true
+        scalable("layout", 4)
+        global_edit = true
+        return scalable("fanout", 4)
+    if str.is(suite, "changes"):
+        return edits(false)
+    if str.is(suite, "service") || str.is(suite, "branches") ||
+       str.is(suite, "types") || str.is(suite, "tail"):
+        section = suite
+        return edits(false)
+    t.require(str.is(suite, "builds"), "expected builds, changes, service, branches, types or tail")
+    return originals()

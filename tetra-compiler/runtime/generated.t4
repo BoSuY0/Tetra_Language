@@ -135,7 +135,11 @@ uses io:
 
 func commit(fd: Int, hash: wire.View) -> Int
 uses io:
-    var ok = hash.len == 64 && mark(fd, hash) && linux.fsync(fd as i64) == 0i64
+    var ok = hash.len == 64 && mark(fd, hash)
+    if ok:
+        let start = digest.now()
+        ok = linux.fsync(fd as i64) == 0i64
+        digest.elapsed(17, start)
     if linux.close(fd as i64) != 0i64:
         ok = false
     pending = 0
@@ -167,6 +171,9 @@ uses io:
 
 pub func save(path: wire.View, data: wire.View, mode: Int, companion: Bool) -> Int
 uses io:
+    let start = digest.now()
+    defer:
+        digest.elapsed(16, start)
     if host.incremental().len != 0 && host.kind() == 1 && !companion:
         // digest.hex returns shared storage, also used while checking prior.
         let hash = digest.hex(data)

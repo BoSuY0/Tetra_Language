@@ -1,6 +1,10 @@
 module runtime.host
 
 var identity_page: i64
+var identity_start: i64
+var worker_cpu: i64
+var worker_start: i64
+var trace_start: i64
 
 // Hash every byte of the actual running image, including the trailer. A
 // single supervised worker overlaps this read with source discovery. There
@@ -11,6 +15,7 @@ uses io:
        debug() || profiling() || reports.requested():
         return false
     identity_page = linux.mmap(0usize, 4096usize, 3u64, 33u64, -1i64, 0u64)
+    identity_start = sha.now()
     return identity_page > 0i64
 
 pub func hash_image() -> Int
@@ -21,6 +26,8 @@ uses io:
         let words = identity_page as *mut i64
         words.write(file.bytes)
         words.offset(1isize).write(sha.now() - start)
+        words.offset(10isize).write(sha.cpu())
+        words.offset(11isize).write(start - identity_start)
         let p = identity_page as *mut u8
         for i in 0..<64:
             p.offset((16 + i) as isize).write(wire.view_byte(file.hash, i) as u8)
@@ -36,6 +43,8 @@ uses io:
         sha.count(11, words.read() as Int)
         sha.count(12, words.read() as Int)
         sha.worker_time(words.offset(1isize).read())
+        worker_cpu = words.offset(10isize).read()
+        worker_start = words.offset(11isize).read()
     return 0
 
 pub func image_digest() -> wire.View
@@ -89,6 +98,8 @@ pub func timings() -> Int
 uses io:
     if !incremental_profile:
         return 0
+    let interval = sha.now() - trace_start
+    let cpu_time = sha.cpu()
     metric("incremental us compiler_hash=", sha.total(0) / 1000i64)
     metric(" input_hash=", sha.total(1) / 1000i64)
     metric(" parse=", sha.total(2) / 1000i64)
@@ -100,6 +111,15 @@ uses io:
     metric(" x64=", sha.total(8) / 1000i64)
     metric(" link_output=", sha.total(9) / 1000i64)
     metric(" cache_write=", sha.total(10) / 1000i64)
+    metric(" worker_start=", worker_start / 1000i64)
+    metric(" worker_cpu=", worker_cpu / 1000i64)
+    metric(" worker_wait=", sha.total(14) / 1000i64)
+    metric(" lock=", sha.total(15) / 1000i64)
+    metric(" output=", sha.total(16) / 1000i64)
+    metric(" sync=", sha.total(17) / 1000i64)
+    metric(" publish=", sha.total(18) / 1000i64)
+    metric(" main_cpu=", cpu_time / 1000i64)
+    metric(" interval=", interval / 1000i64)
     metric(" bytes_read=", sha.total(11))
     metric(" hashed=", sha.total(12))
     metric(" written=", sha.total(13))

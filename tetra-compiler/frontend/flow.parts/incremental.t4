@@ -240,7 +240,7 @@ uses io:
                 if query > 0:
                     write_word(at - HEADER + 16, query - sym.body(id) + 2)
     write_word(at, catalog.function_end(id) - sym.body(id))
-    return wire.put_view(fresh, at + 4, source)
+    return store_bytes(at + 4, source)
 
 func read_word(offset: Int) -> Int:
     if offset < 0 || offset > LIMIT - 4:
@@ -251,6 +251,24 @@ func read_word(offset: Int) -> Int:
 
 var read_base: *const u8
 var write_base: *mut u8
+
+// The new generation never aliases the previous one, the source arena
+// or the link image. On x64 copy unaligned words, without reading padding.
+func store_bytes(at: Int, data: wire.View) -> Bool:
+    if at < 0 || !wire.valid_view(data) || data.len > LIMIT - at:
+        return false
+    var i = 0
+    unsafe:
+        let target = write_base.offset(at as isize)
+        while i + 8 <= data.len:
+            let src = data.data.offset(i as isize) as *const i64
+            let dst = target.offset(i as isize) as *mut i64
+            dst.write(src.read())
+            i += 8
+        while i < data.len:
+            target.offset(i as isize).write(__method.read(data.data.offset(i as isize)))
+            i += 1
+    return true
 
 func write_word(offset: Int, value: Int) -> Bool:
     if offset < 0 || offset > LIMIT - 4:
@@ -333,7 +351,7 @@ uses io:
     write_word(at + 8, kind)
     write_word(at + 12, frame)
     if key != 0:
-        wire.put_view(fresh, at + 16, str.text(key))
+        store_bytes(at + 16, str.text(key))
     return at + HEADER
 
 func matches(at: Int, key: Int) -> Bool
@@ -399,6 +417,28 @@ uses io:
 
 var unavailable: Bool
 
+// Do not start an image hash worker for an unusable project cache.
+// No creation here. Check permissions again when opening the generation.
+pub func cache_available() -> Bool
+uses io:
+    if !host.project_cache():
+        return true
+    let parent = files.directory(-100, wire.text_view("."), false)
+    if parent >= 0:
+        defer:
+            files.close(parent)
+        if files.project_access(parent, false):
+            let fd = files.directory(parent, host.incremental(), false)
+            if fd == -2:
+                return true
+            if fd >= 0:
+                let ok = files.project_access(fd, true)
+                files.close(fd)
+                if ok:
+                    return true
+    decline_cache()
+    return false
+
 func decline_cache() -> Int
 uses io:
     unavailable = true
@@ -426,12 +466,13 @@ uses io:
         let parent = files.directory(-100, wire.text_view("."), false)
         if parent < 0:
             return decline_cache()
-        let trusted = files.owned_directory(parent, false)
+        let trusted = files.project_access(parent, false)
         files.close(parent)
         if !trusted:
             return decline_cache()
     directory = files.directory(-100, path, true)
-    if directory < 0 || !files.owned_directory(directory, true):
+    if directory < 0 || !files.owned_directory(directory, true) ||
+       host.project_cache() && !files.project_access(directory, true):
         if directory >= 0:
             files.close(directory)
             directory = -1
@@ -518,6 +559,9 @@ uses io:
 
 func publish(leaf: Int, data: wire.View) -> Bool
 uses io:
+    let start = sha.now()
+    defer:
+        sha.elapsed(18, start)
     sha.count(13, data.len)
     if data.len <= LIMIT && files.publish_generation(directory, str.terminated(leaf), data):
         return true

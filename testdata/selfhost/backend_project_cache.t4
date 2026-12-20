@@ -10,6 +10,8 @@ import lib.sys.linux as linux
 import runtime.files as files
 import runtime.process as process
 
+var bare: Bool
+
 func build(entry: Int, output: borrow String, clean: Bool) -> Int
 uses io, link:
     var cmd = t.command(t.cc())
@@ -17,7 +19,8 @@ uses io, link:
     if clean:
         t.arg(cmd, "--no-incremental")
     else:
-        t.arg(cmd, "--incremental-auto")
+        if !bare:
+            t.arg(cmd, "--incremental-auto")
         t.arg(cmd, "--incremental-profile")
     t.arg(cmd, "-o")
     t.arg(cmd, output)
@@ -55,8 +58,37 @@ uses io, link:
     return t.require(content.file(t.path_in("first")).hash == digest &&
         content.file(t.path_in("second")).hash == digest, "writer changed output")
 
-func main() -> Int
+func access(fd: Int, mode: Int) -> Int
+uses io:
+    return t.require(linux.syscall2(91u64, fd as u64, mode as u64) == 0i64, "fixture mode")
+
+func restricted(entry: Int, cache: Int) -> Int
 uses io, link:
+    let cwd = files.directory(-100, wire.text_view("."), false)
+    t.require(cwd >= 0, "missing work directory")
+    defer:
+        access(cwd, 448)
+        access(cache, 448)
+        files.close(cwd)
+    for i in 0..<3:
+        if i == 0:
+            access(cache, 320)
+        else:
+            access(cache, 448)
+            if i == 1:
+                access(cwd, 320)
+            else:
+                access(cwd, 504)
+        let report = build(entry, "../outside", false)
+        t.require(t.occurrences(report, "project cache unavailable") == 1, "expected fallback")
+        t.require(t.occurrences(report, "compiler_hash=0 ") == 1, "unnecessary hash worker")
+        t.require(content.file(t.path_in("../outside")).hash ==
+            content.file(t.path_in("plain")).hash, "wrong fallback executable")
+    return 0
+
+pub func exercise(default_on: Bool) -> Int
+uses io, link:
+    bare = default_on
     t.enter(t.open("automatic", 2))
     defer:
         t.close()
@@ -64,6 +96,15 @@ uses io, link:
     let entry = str.literal("main.t4")
     t.put("main.t4", "module main\nfunc main() -> Int:\n    return 7\n")
     build(entry, "plain", true)
+    if !bare:
+        var command = t.command(t.cc())
+        t.arg(command, "build")
+        t.arg(command, "-o")
+        t.arg(command, "ordinary")
+        t.path(command, entry)
+        t.run(command, 0)
+        t.require(content.file(t.path_in("ordinary")).hash == content.file(t.path_in("plain")).hash,
+            "ordinary build differs")
     t.require(files.directory(-100, str.text(dir), false) == -2, "clean build created cache")
     race(entry)
     let fd = files.directory(-100, str.text(dir), false)
@@ -89,8 +130,13 @@ uses io, link:
     t.require(t.nth(dir, ".units", 16) == 0 && t.nth(dir, ".stats", 16) == 0, "unbounded")
     t.require(t.nth(dir, ".units", 1) != 0, "missing slots")
     t.require(str.is(t.read(".tetra-incremental/keep"), "unrelated"), "unrelated eviction")
+    restricted(entry, fd)
     t.require(linux.syscall2(91u64, fd as u64, 493u64) == 0i64, "cannot change fixture mode")
     let log = pair(entry, 7)
     t.require(t.occurrences(log, "project cache unavailable") == 1, "unsafe permissions")
     print("PASS private project cache, clean flag, collision, damage, fallback and writers\n")
     return 0
+
+func main() -> Int
+uses io, link:
+    return exercise(false)

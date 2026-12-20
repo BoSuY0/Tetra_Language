@@ -50,6 +50,10 @@ import runtime.reports as reports
 import sema.constraints as constraints
 import sema.symbols as sym
 
+pub func cache_available() -> Bool
+uses io:
+    return flow.cache_available()
+
 pub func probe_link() -> Bool
 uses io:
     return flow.probe_link()

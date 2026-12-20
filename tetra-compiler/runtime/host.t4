@@ -1560,6 +1560,7 @@ uses io:
             if argument(index, "--incremental-profile"):
                 incremental_profile = true
                 sha.profile()
+                trace_start = sha.now()
             else:
                 incremental_force = true
             index = next_arg(index)

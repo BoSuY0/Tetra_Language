@@ -13,7 +13,7 @@ pub struct File:
 var result: [32]u8
 var name: [64]u8
 var metering: Bool
-var totals: [16]i64
+var totals: [19]i64
 var stamp: [4]Int
 var scratch: wire.Buffer
 
@@ -23,10 +23,18 @@ pub func profile() -> Int:
 
 pub func now() -> i64
 uses io:
+    return read_clock(1u64)
+
+pub func cpu() -> i64
+uses io:
+    return read_clock(2u64)
+
+func read_clock(which: u64) -> i64
+uses io:
     if !metering:
         return 0i64
     unsafe:
-        if linux.clock_gettime(1u64, stamp.ptr as *mut u8) != 0i64:
+        if linux.clock_gettime(which, stamp.ptr as *mut u8) != 0i64:
             stream.fail("cannot time incremental build")
     let s = stamp[0] as u32 as i64 | stamp[1] as i64 << 32
     return s * 1000000000i64 + stamp[2] as i64

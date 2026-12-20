@@ -1,0 +1,7 @@
+module backend_ssd
+
+import backend_builds as builds
+
+func main() -> Int
+uses io, link:
+    return builds.ssd()

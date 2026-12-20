@@ -206,6 +206,16 @@ uses io:
         return data0[6] & 63 == 0
     return data0[6] & 18 == 0
 
+// Do not read automatic cache entries in a read-only project. Check
+// effective access too: the mount can be read-only despite the mode bits.
+pub func project_access(fd: Int, private0: Bool) -> Bool
+uses io:
+    if !owned_directory(fd, private0) || data0[6] & 448 != 448:
+        return false
+    let dot = ".\x00"
+    unsafe:
+        return linux.syscall4(439u64, fd as u64, dot.ptr as u64, 7u64, 512u64) == 0i64
+
 pub func owned_file(fd: Int) -> Bool
 uses io:
     if kind(fd) != 8 || data0[7] != linux.syscall0(107u64) as Int:
@@ -307,7 +317,10 @@ uses io:
         if ready:
             let out = linux.syscall5(316u64, dir, slot as u64, dir, name as u64, flags)
             if out == 0i64:
-                return linux.fsync(parent as i64) as Int
+                let start = host.tick()
+                let status = linux.fsync(parent as i64) as Int
+                host.took(17, start)
+                return status
         linux.syscall3(263u64, dir, slot as u64, 0u64)
     return -1
 
@@ -364,7 +377,9 @@ uses io:
         return false
     // A competing compiler can populate the cache. Never make its lock
     // part of this build's critical path. Readers use immutable snapshots.
+    let start = host.tick()
     let lock = linux.syscall2(73u64, parent as u64, 6u64)
+    host.took(15, start)
     if lock == -11i64:
         host.profile_counters(wire.text_view("incremental: cache writer busy\n"))
         return true

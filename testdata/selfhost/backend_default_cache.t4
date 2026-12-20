@@ -1,0 +1,8 @@
+// For a compiler built with the project cache enabled by default.
+module backend_default_cache
+
+import backend_project_cache as project
+
+func main() -> Int
+uses io, link:
+    return project.exercise(true)

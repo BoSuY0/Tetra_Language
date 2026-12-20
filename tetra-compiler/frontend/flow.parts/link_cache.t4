@@ -138,8 +138,8 @@ uses io:
         write_word(at + 24, sym.owner(functions[i]))
         write_word(at + 28, sym.body(functions[i]))
         at += SLOT
-    wire.put_view(fresh, at, host.view(0, sources))
-    wire.put_view(fresh, at + sources, bin.view())
+    store_bytes(at, host.view(0, sources))
+    store_bytes(at + sources, bin.view())
     return 0
 
 // Check each saved offset before accessing the typed body, source or image.
@@ -259,11 +259,10 @@ uses io:
     let exact = sources == old_sources && matches(plan_at, layout_key)
     if !exact && guard_table == 0:
         return false
-    let current = str.intern(sha.bytes(host.view(0, sources)))
     sha.elapsed(5, validating)
     let replaying = sha.now()
     var state = 4
-    if !exact || !same_sources(raw, current):
+    if !exact || !same_sources(raw):
         if guard_table != 0 && prepare_guards(raw, image, size, sources - old_sources):
             catalog.revalidate(mask)
             if catalog.module_count() != count:
@@ -279,7 +278,7 @@ uses io:
             if !relocate(table + i * SLOT, raw, image, size):
                 sha.elapsed(3, replaying)
                 return false
-        if !same_sources(raw, current):
+        if !same_sources(raw):
             sha.elapsed(3, replaying)
             return false
     sha.elapsed(6, replaying)
@@ -302,7 +301,7 @@ pub func linked_image() -> wire.View:
         return wire.view(fresh, 0, image_size)
     return wire.view(old_units, old_size - image_size, image_size)
 
-func same_sources(raw: Int, current: Int) -> Bool
-uses io:
-    let prior = sha.bytes(wire.view(old_units, raw, sources))
-    return bin.compare(prior, str.text(current)) == 0
+// load() already authenticated the generation. Compare every byte directly
+// before a hit and again after changing the private copy of the operands.
+func same_sources(raw: Int) -> Bool:
+    return equal_bytes(wire.view(old_units, raw, sources), host.view(0, sources))

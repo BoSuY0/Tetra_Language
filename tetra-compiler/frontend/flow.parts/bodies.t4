@@ -59,9 +59,6 @@ uses io:
         return false
     let checking = sha.now()
     let m = sym.owner(id)
-    if full_invalidation:
-        checked[m] += 1
-        return false
     let at = entry_at(locations, entry_at(old_id, id))
     let same = matches(at, signatures[m])
     let packet = futures.packet_worker(id) != 0
@@ -69,7 +66,9 @@ uses io:
     var query = 0
     if !same && source != 0 && read_word(source + 12) >= 0 && read_word(source + 16) >= 2:
         query = sym.body(id) + read_word(source + 16) - 2
-    if at == 0 || !packet && !identical(id) ||
+    // Even when every function needs new code, a verified scalar
+    // expression can be checked again at its one live layout operand.
+    if full_invalidation && query == 0 || at == 0 || !packet && !identical(id) ||
        !same && query == 0 && !portable(id, entry_at(old_id, id)) ||
        !bound_calls(at):
         if at != 0 && same:
@@ -89,9 +88,9 @@ uses io:
     if !packet:
         bytes = read_word(source + 4)
     if out > 0 && (packet || unit_record(id, bytes, 4, read_word(source + 12), 0) != 0):
-        wire.copy(fresh, out, old_units, at + HEADER, n)
+        store_bytes(out, wire.view(old_units, at + HEADER, n))
         if !packet:
-            wire.copy(fresh, out + n + 16, old_units, source + 16, bytes + 32)
+            store_bytes(out + n + 16, wire.view(old_units, source + 16, bytes + 32))
         remember(published, id, 1)
     else:
         used = undo
@@ -150,7 +149,7 @@ uses io:
 
 func retain(id: Int, head: Int) -> Int
 uses io:
-    // On a full layout miss rebuild once and publish just the fresh link.
+    // On a full layout miss retain only expressions with validated operands.
     if directory < 0 || full_invalidation:
         return 0
     let packet = futures.packet_worker(id) != 0
@@ -305,7 +304,8 @@ uses io:
     let m = sym.owner(id)
     block_owner = id
     block_head = head
-    if safe && entry_at(published, id) != 0 && (!unwind || single_exit(head, limit)):
+    if !full_invalidation && safe && entry_at(published, id) != 0 &&
+       (!unwind || single_exit(head, limit)):
         // In the absence of interprocedural inlining, a verified all-scalar
         // body has no code dependencies other than its typed operators and
         // direct call targets. Rebind calls at their new labels.

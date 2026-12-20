@@ -289,6 +289,34 @@ uses io, link:
     contains(executable(24, true), "@root layout_rechecked=3")
     return 0
 
+// Every body depends on the changed ABI. Re-evaluate even when a previous
+// revision has exactly the same byte length. Never count these as hits.
+func fanout() -> Int
+uses io, link:
+    let original = str.literal("module abi\npub struct Data:\n    pub a: Int\n    pub b: Int\n")
+    t.write("abi.t4", original)
+    bin.raw("module main\nimport abi as a\n")
+    bin.raw("func width(n: Int) -> Int:\n    let first = n + 1\n    let next = first * 3\n")
+    bin.raw("    return next - n + (sizeof(a.Data) as Int)\n")
+    bin.raw("func main() -> Int:\n    return width(2) + (offsetof(a.Data, b) as Int)\n")
+    let source = str.capture(0)
+    t.write("main.t4", source)
+    executable(19, false)
+    let wide = t.replace(original, "a: Int", str.literal("a: i64"))
+    t.write("abi.t4", wide)
+    let first = executable(31, false)
+    contains(first, "rebuild=all-layout")
+    contains(first, "@root checked=2 ir_reused=0 codegen=2 code_reused=0")
+    contains(first, "@root layout_rechecked=2")
+    t.write("abi.t4", t.replace(wide, "pub b:", str.literal("b:")))
+    failure()
+    t.write("abi.t4", original)
+    contains(executable(19, false), "@root layout_rechecked=2")
+    t.write("abi.t4", wide)
+    t.write("main.t4", t.replace(source, "n + 1", str.literal("n + 2")))
+    contains(executable(34, false), "@root layout_rechecked=1")
+    return 0
+
 func packed() -> Int
 uses io, link:
     bin.raw("module main\nasync func convert(n: Int) -> Int:\n    return n + 1\n")
@@ -386,6 +414,7 @@ uses io, link:
     worker()
     fields()
     layout_values()
+    fanout()
     packed()
     print("PASS layout, field errors, nested await, generated adapters and cancellation\n")
     print("PASS declaration moves, calls, branch fixups, transitive generic, async and move\n")

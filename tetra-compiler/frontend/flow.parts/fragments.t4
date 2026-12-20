@@ -36,7 +36,7 @@ uses io:
             destination = -1 - local
         write_word(out + 4 + j * 8, site)
         write_word(out + 8 + j * 8, destination)
-    wire.put_view(fresh, out + 4 + count * 8, data)
+    store_bytes(out + 4 + count * 8, data)
     return 0
 
 func restore_machine(id: Int, head: Int, at: Int, key: Int) -> Bool
@@ -62,7 +62,7 @@ uses io:
     bin.append(data)
     let out = unit_record(id, n, 2, native_slot, key)
     if out != 0:
-        wire.copy(fresh, out, old_units, start, n)
+        store_bytes(out, wire.view(old_units, start, n))
     for i in 0..<count:
         let site = base + read_word(start + 4 + i * 8)
         let dest = read_word(start + 8 + i * 8)

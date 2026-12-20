@@ -53,11 +53,18 @@ uses io:
             host.fail("target build failed")
     return false
 
+func join_hash(pid: Int) -> Int
+uses io:
+    let start = host.tick()
+    let status = process.wait(pid, true)
+    host.took(14, start)
+    return host.finish_identity(status)
+
 pub func compile(initial: Int) -> Int
 uses io:
     var started = host.tick()
     var hashing = 0
-    if initial < 0 && host.start_identity():
+    if initial < 0 && host.start_identity() && driver.cache_available():
         hashing = process.fork()
         if hashing == 0:
             return host.hash_image()
@@ -78,7 +85,7 @@ uses io:
             // A closed graph can now prove its declarations are unchanged.
             if hashing > 0 && !turns && local_graph() && driver.probe_link():
                 host.took(2, started)
-                host.finish_identity(process.wait(hashing, true))
+                join_hash(hashing)
                 hashing = 0
                 if driver.reuse_declarations():
                     return driver.publish_link()
@@ -139,5 +146,5 @@ uses io:
             catalog.register(start)
     host.took(2, started)
     if hashing > 0:
-        host.finish_identity(process.wait(hashing, true))
+        join_hash(hashing)
     return driver.compile()

@@ -48,6 +48,11 @@ exclusive creation, a nonblocking directory lock and atomic rename. The cache is
 disposable after a crash. Normal outputs still use their durable publication path.
 A busy writer skips publication. An unavailable project cache falls back to a
 clean compile. Use `--incremental-profile` to see the reason.
+The project and existing cache directory must belong to the current user and
+allow that user to read, write and search them. Group or public write access
+to the project disables automatic selection. The cache directory must be
+private. A failed access check also disables selection on read-only mounts.
+Permissions do not establish the provenance of downloaded code or caches.
 
 The compiler resolves imports,
 validates locks and scans the selected sources. It stores validated scalar bodies and
@@ -76,8 +81,10 @@ compiler can recheck the query against the new declarations, including access
 permissions, then regenerate the function's code. `layout_rechecked` counts
 these functions within `checked`, never as fully reused bodies. More complex
 uses require the full transitive layout and ABI.
-When a layout invalidates every candidate the compiler skips unit serialization
-and can still publish a new link (`rebuild=all-layout`).
+When a layout invalidates every candidate, the compiler emits all the code
+again (`rebuild=all-layout`). It can recheck a folded operand even after several
+local bindings. It retains the checked expression for later edits, skips saving
+machine fragments on that path and can still publish the new link.
 
 Stackful async functions can reuse checked scalar bodies, including tasks-only
 workers and direct awaits. The compiler rebinds scheduler calls and restores the
@@ -126,6 +133,14 @@ input hashing; analysis includes unit replay. Parallel compiler hashing can over
 Link time includes output validation and publication. Byte totals cover compiler, source,
 cache and output payloads, including repeated digest inputs. They exclude filesystem
 metadata and loader traffic. Omit this flag for performance measurements.
+
+`interval` runs from profile option processing to the final report. Compare
+it with the parent process's wall time to see startup, reporting and exit overhead.
+`main_cpu` and `worker_cpu` are process CPU times. `worker_start` measures launch
+to entry and `worker_wait` measures the exposed wait for the identity worker.
+`output` includes file checks and publication within `link_output`. `sync` counts
+file and directory sync time. `publish` includes `lock` within `cache_write`.
+Do not add overlapping times.
 
 ## Reusing checks across entries
 
@@ -250,6 +265,34 @@ at most ten minutes. The compiler under test must support `--no-incremental`.
 For alternating edit-to-check and focused test pairs, build
 `testdata/selfhost/backend_check_pairs.t4` like the other drivers. Pass the baseline
 compiler, private directory, workspace checker and candidate compiler in that order.
+
+For a baseline with all three incremental flags, build `backend_ssd.t4` like
+`backend_builds.t4`. Choose a fresh private parent for each invocation:
+
+```sh
+taskset -c 0,2,4,6,8,10,12,14 env -i PATH='' TMPDIR="$work/tmp" \
+    "$work/ssd" "$work/base" "$work/parent" "$work/candidate" "$PWD" explicit builds
+```
+
+Run `builds` and `changes`. To keep the worker active for the whole measurement,
+split `changes` into `service`, `branches` and `types` with a fresh worker for each.
+The optional `tail` starts at branch4096 and includes `types`; do not count cases twice.
+The exit code after a complete run is the number of missed gates. Check for 20
+samples and four comparison lines per case. The fanout comparison is separate.
+
+In `explicit` mode both compilers use private `--incremental DIR` lanes. Use
+`bare` instead only to test a compiler with project caching enabled by default.
+It compares a bare candidate build with a baseline using `--incremental-auto`.
+Both modes use `--no-incremental` for the two clean repeats. The driver moves
+each project cache into the same working directory outside the timed interval.
+The actual compiler selects, validates and publishes that cache inside the timer.
+Use `backend_default_cache.t4` for that candidate and `backend_project_cache.t4`
+for the opt-in compiler, with the same arguments as the cache test above.
+
+Run `profile changes` separately. The trace columns are case, zero-based edit
+(-1 for priming), compiler, lane, wall microseconds, child CPU microseconds
+including descendants, and involuntary context switches. Lane 4 is clean and
+lane 6 is edited. Profiled builds never contribute to acceptance.
 
 To measure the old compiler before making changes, build
 `backend_before.t4` instead and supply two distinct paths to the same baseline bytes.
