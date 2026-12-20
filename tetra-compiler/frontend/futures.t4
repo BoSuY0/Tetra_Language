@@ -13,6 +13,9 @@ import sema.variants as variants
 var adapters: [65536]Int
 var workers: [65536]Int
 
+pub func packet_worker(id: Int) -> Int:
+    return workers[id]
+
 func thunk(worker: Int) -> Int
 uses io:
     if adapters[worker] == 0:

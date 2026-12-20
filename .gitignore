@@ -12,6 +12,7 @@ __pycache__/
 *.py[cod]
 
 # Tetra build/cache artifacts
+.tetra-incremental/
 .tetra_cache/
 .tetra/eco/
 tetra_cache/

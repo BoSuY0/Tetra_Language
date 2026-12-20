@@ -40,6 +40,7 @@ uses io:
     if check || build:
         flags.declare("interface-only incremental: incremental-context:")
         flags.declare("incremental-profile incremental-force")
+        flags.declare("incremental-auto no-incremental")
     if check:
         flags.declare("check-inputs")
     if !check:

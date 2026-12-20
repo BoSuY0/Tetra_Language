@@ -47,6 +47,7 @@ var return_thunk: Bool
 var build_manifest_path: Int
 var check_inputs: Bool
 var incremental_at: Int
+var uncached: Bool
 var incremental_context: Int
 var incremental_profile: Bool
 var incremental_force: Bool
@@ -686,14 +687,19 @@ pub func check_only() -> Bool:
 pub func check_program() -> Bool:
     return command == 2 && !interface_only
 
+pub func project_cache() -> Bool:
+    return incremental_at == -1
+
 pub func incremental() -> wire.View:
+    if project_cache():
+        return wire.text_view(".tetra-incremental")
     if incremental_at == 0:
         return wire.text_view("")
     return argument_view(incremental_at)
 
 pub func incremental_directory(index: Int) -> Int
 uses io:
-    if incremental_at != 0 || argument_view(index).len == 0:
+    if uncached || incremental_at != 0 || argument_view(index).len == 0:
         return fail("expected one incremental directory")
     incremental_at = index
     return log.for_cache()
@@ -1537,6 +1543,15 @@ uses io:
             continue
         if listing() && argument(index, "--check"):
             compare_interface = true
+            index = next_arg(index)
+            continue
+        if argument(index, "--incremental-auto") || argument(index, "--no-incremental"):
+            if command != 1 && command != 2 || incremental_at != 0 || uncached:
+                return fail("expected a single incremental mode for build or check")
+            uncached = argument(index, "--no-incremental")
+            if !uncached:
+                incremental_at = -1
+                log.for_cache()
             index = next_arg(index)
             continue
         if argument(index, "--incremental-profile") || argument(index, "--incremental-force"):

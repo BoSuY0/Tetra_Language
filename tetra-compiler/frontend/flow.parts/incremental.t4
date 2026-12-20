@@ -29,6 +29,14 @@ const old_id: Int = 5
 const current_id: Int = 6
 const reused_body: Int = 7
 const guard_rows: Int = 8
+const shapes: Int = 9
+const first_record: Int = 10
+const tail_record: Int = 11
+const adapter_ids: Int = 12
+const async_hits: Int = 13
+const packet_hits: Int = 14
+const layout_change: Int = 15
+const COLUMN_COUNT: Int = 16
 var columns: wire.Buffer
 var cells: *mut Int
 var checked: [512]Int
@@ -67,8 +75,10 @@ func key_field(data: wire.View) -> Int:
 
 func scalar(id: Int) -> Bool:
     if id <= 0 || id > declarations_end || sym.kind(id) != 3 || catalog.function_end(id) == 0 ||
-       sym.arity(id) != 0 || sym.effect(id) != 0 || sym.budget_limit(id) != 0 ||
+       sym.arity(id) != 0 || sym.budget_limit(id) != 0 ||
        sym.borrowed_result(id) || attrs.inline_hint(id) || sym.typ(id) < 1 || sym.typ(id) > 3:
+        return false
+    if sym.effect(id) != 0 && (!sym.asynchronous(id) || sym.effect(id) != 256):
         return false
     for j in 0..<sym.size(id):
         let ty = sym.argtype(id, j)
@@ -78,6 +88,24 @@ func scalar(id: Int) -> Bool:
 
 func index_functions() -> Int:
     for id in 1..<(declarations_end + 1):
+        if catalog.actor_unit() != 0 && sym.owner(id) == catalog.actor_unit() &&
+           sym.kind(id) == 3 && catalog.runtime_provider(sym.owner(id)):
+            let token = sym.token(id)
+            if sym.size(id) == 1 && lex.eq(token, "finish_node"):
+                finish_scheduler = id
+            else if sym.size(id) == 0 && lex.eq(token, "enter_scheduler"):
+                enter_scheduler = id
+            else if sym.size(id) == 0 && lex.eq(token, "leave_scheduler"):
+                leave_scheduler = id
+            else if sym.size(id) == 0 && (catalog.futures() && lex.eq(token, "before_await") ||
+               !catalog.futures() && lex.eq(token, "cooperate")):
+                scheduler = id
+        if catalog.fields_end(id) > 0:
+            let owner = sym.owner(id)
+            if owner > 0 && owner <= catalog.module_count() && !catalog.runtime_provider(owner) &&
+               !interfaces.imported(owner):
+                insert_record(owner, id)
+            continue
         if !scalar(id):
             continue
         let m = sym.owner(id)
@@ -98,38 +126,82 @@ func interface_key(m: Int) -> Int
 uses io:
     if signatures[m] != 0:
         return signatures[m]
+    var layouts = entry_at(first_record, m) != 0
     var edge = sym.first_import(m)
     while edge != 0:
-        interface_key(sym.import_target(edge))
+        let dep = sym.import_target(edge)
+        if interface_key(dep) != entry_at(shapes, dep):
+            layouts = true
         edge = sym.next_import(edge)
+    signatures[m] = declaration_key(m, false)
+    var shape = signatures[m]
+    if layouts:
+        shape = declaration_key(m, true)
+    remember(shapes, m, shape)
+    return signatures[m]
+
+// The second digest is for matching ordinals only. A changed field list
+// still invalidates all code except independently proven local arithmetic.
+func declaration_key(m: Int, reduced: Bool) -> Int
+uses io:
     let begin = bin.pos()
     bin.append(str.text(context))
     key_field(catalog.module_request(m))
-    edge = sym.first_import(m)
+    if catalog.futures():
+        bin.word(1)
+    if catalog.mixed_scopes():
+        bin.word(2)
+    if catalog.actor_unit() != 0:
+        bin.word(3)
+    if actors.linked_turn() != 0:
+        bin.word(4)
+    if host.parallel_actors():
+        bin.word(5)
+    var edge = sym.first_import(m)
     while edge != 0:
-        bin.append(str.text(signatures[sym.import_target(edge)]))
+        let dep = sym.import_target(edge)
+        var digest = signatures[dep]
+        if reduced:
+            digest = entry_at(shapes, dep)
+        bin.append(str.text(digest))
         edge = sym.next_import(edge)
     bin.word(catalog.files(m))
     var id = start_fn[m]
+    var item = 0
+    if reduced:
+        item = entry_at(first_record, m)
     for j in 0..<catalog.files(m):
         let source = catalog.unit_source(m, j)
         key_field(inputs.origin(source))
         var at = catalog.unit_offset(m, j)
         let end = at + source.len
-        while id != 0:
-            let first = lex.end(sym.body(id) - 1)
+        while id != 0 || item != 0:
+            let field_list = item != 0 && (id == 0 ||
+                lex.begin(sym.token(item)) < lex.begin(sym.body(id)))
+            var first = 0
+            var last = 0
+            if field_list:
+                first = lex.end(sym.token(item))
+                last = lex.end(catalog.fields_end(item) - 1)
+            else:
+                first = lex.end(sym.body(id) - 1)
+                last = lex.end(catalog.function_end(id) - 1)
             if first >= end:
                 break
-            let last = lex.end(catalog.function_end(id) - 1)
             if first < at || last <= first || last > end:
                 bin.rewind(begin)
+                if reduced:
+                    return signatures[m]
                 return host.fail("invalid incremental function boundary")
             key_field(host.view(at, first - at))
             at = last
-            id = entry_at(following, id)
+            if field_list:
+                bin.word(-1)
+                item = entry_at(following, item)
+            else:
+                id = entry_at(following, id)
         key_field(host.view(at, end - at))
-    signatures[m] = snapshot(begin)
-    return signatures[m]
+    return snapshot(begin)
 
 // The generation already authenticates the entire payload. Compare each
 // implementation directly instead of hashing thousands of tiny bodies again.
@@ -139,7 +211,7 @@ func implementation(id: Int) -> wire.View:
 
 func identical(id: Int) -> Bool:
     let at = entry_at(keys, entry_at(old_id, id))
-    if at == 0 || read_word(at + 12) != lex.col(sym.body(id) - 1) ||
+    if at == 0 || (read_word(at + 12) & 0x7fffffff) != lex.col(sym.body(id) - 1) ||
        read_word(at + HEADER) != catalog.function_end(id) - sym.body(id):
         return false
     let source = implementation(id)
@@ -152,6 +224,16 @@ uses io:
     let at = unit_record(id, 4 + source.len, 4, lex.col(sym.body(id) - 1), 0)
     if at == 0:
         return false
+    let m = sym.owner(id)
+    write_word(at - HEADER + 16, 0)
+    if entry_at(shapes, m) != signatures[m]:
+        if independent(id):
+            write_word(at - HEADER + 16, 1)
+        else:
+            let digest = query_key(id)
+            if digest != 0:
+                write_word(at - HEADER + 12, lex.col(sym.body(id) - 1) | (1 << 31))
+                wire.put_view(fresh, at - HEADER + 16, str.text(digest))
     write_word(at, catalog.function_end(id) - sym.body(id))
     return wire.put_view(fresh, at + 4, source)
 
@@ -217,8 +299,13 @@ uses io:
             plan_at = at
         else if kind == 4 && length > 4 && entry_at(keys, id) == 0:
             remember(keys, id, at)
-        else if kind == 5 && id < 512 && directories[id] == 0 && length % 4 == 0:
+        else if kind == 5 && id < 512 && directories[id] == 0 && length > 32 && length % 4 == 0:
             directories[id] = at
+        else if kind == 7 && length == 4 && entry_at(adapter_ids, id) == 0:
+            let adapter = read_word(at + HEADER)
+            if adapter <= 0 || adapter >= 65536:
+                return false
+            remember(adapter_ids, id, adapter)
         else if kind == 6 && guard_table == 0 && length % GUARD_ROW == 0:
             if length > 4096 * GUARD_ROW:
                 return false
@@ -259,10 +346,15 @@ uses io:
         key_field(host.input_path())
     let name = str.intern(sha.hex(bin.tail(at)))
     bin.rewind(at)
-    bin.append(str.text(name))
+    // Direct mapping evicts only the selected slot. The complete identity
+    // still guards the payload, even if two entries share a slot.
+    var slot = str.text(name)
+    if host.project_cache():
+        slot = wire.View(data: slot.data, len: 1)
+    bin.append(slot)
     bin.raw(".units")
     generation = str.capture(at)
-    bin.append(str.text(name))
+    bin.append(slot)
     bin.raw(".stats")
     stats = str.capture(at)
     return name
@@ -270,7 +362,7 @@ uses io:
 func compiler_key() -> Int
 uses io:
     let at = bin.pos()
-    bin.raw("tetra-bodies-v8")
+    bin.raw("tetra-bodies-v9")
     bin.append(host.image_digest())
     key_field(files.executable())
     key_field(files.current_dir())
@@ -300,8 +392,19 @@ uses io:
                 bin.append(sha.bytes(catalog.unit_source(m, j)))
     return snapshot(at)
 
+var unavailable: Bool
+
+func decline_cache() -> Int
+uses io:
+    unavailable = true
+    if host.force_units():
+        return host.fail("project cache unavailable")
+    return host.profile_counters(wire.text_view("incremental bypass: project cache unavailable\n"))
+
 func open_cache() -> Int
 uses io:
+    if unavailable:
+        return 0
     let path = host.incremental()
     if path.len == 0:
         if host.force_units():
@@ -314,17 +417,37 @@ uses io:
         if host.force_units():
             return host.fail("incremental units unavailable for this configuration")
         return host.bypass()
+    if host.project_cache():
+        let parent = files.directory(-100, wire.text_view("."), false)
+        if parent < 0:
+            return decline_cache()
+        let trusted = files.owned_directory(parent, false)
+        files.close(parent)
+        if !trusted:
+            return decline_cache()
     directory = files.directory(-100, path, true)
     if directory < 0 || !files.owned_directory(directory, true):
+        if directory >= 0:
+            files.close(directory)
+            directory = -1
+        if host.project_cache():
+            return decline_cache()
         return host.fail("expected an owner-only incremental cache directory")
     str.start()
     old_units = wire.allocate(LIMIT + 1)
     fresh = wire.allocate(LIMIT)
-    columns = wire.allocate(9 * 65536 * 4)
+    columns = wire.allocate(COLUMN_COUNT * 65536 * 4)
     if old_units.status != 0 || fresh.status != 0 || columns.status != 0:
+        if host.project_cache():
+            wire.close(old_units)
+            wire.close(fresh)
+            wire.close(columns)
+            files.close(directory)
+            directory = -1
+            return decline_cache()
         return host.fail("cannot allocate incremental storage")
     unsafe:
-        cells = wire.write_ptr(columns, 0, 9 * 65536 * 4) as *mut Int
+        cells = wire.write_ptr(columns, 0, COLUMN_COUNT * 65536 * 4) as *mut Int
     read_base = wire.view(old_units, 0, LIMIT).data
     write_base = wire.write_ptr(fresh, 0, LIMIT)
     names()
@@ -391,7 +514,12 @@ uses io:
 func publish(leaf: Int, data: wire.View) -> Bool
 uses io:
     sha.count(13, data.len)
-    return files.publish_generation(directory, str.terminated(leaf), data)
+    if data.len <= LIMIT && files.publish_generation(directory, str.terminated(leaf), data):
+        return true
+    if !host.project_cache():
+        return false
+    host.profile_counters(wire.text_view("incremental: skipped project cache write\n"))
+    return true
 
 func write_generation() -> Int
 uses io:
@@ -440,6 +568,8 @@ uses io:
             bin.raw(" miss=source")
         else:
             bin.raw(" miss=no-link")
+        if full_invalidation:
+            bin.raw(" rebuild=all-layout")
     else if cache_state == 4:
         bin.raw("path=unchanged")
     else if cache_state == 6:
@@ -460,10 +590,18 @@ uses io:
         bin.raw(" code_reused=")
         bin.number(restored[m])
         bin.byte0(10)
+        if entry_at(async_hits, m) != 0 || entry_at(packet_hits, m) != 0:
+            bin.append(catalog.module_request(m))
+            bin.raw(" async_reused=")
+            bin.number(entry_at(async_hits, m))
+            bin.raw(" adapters_reused=")
+            bin.number(entry_at(packet_hits, m))
+            bin.byte0(10)
         if cache_state == 3 && checked[m] != 0:
             bin.raw("recheck ")
             bin.append(catalog.module_request(m))
-            if start_fn[m] != 0 && entry_at(old_id, start_fn[m]) == 0:
+            let prior = entry_at(old_id, start_fn[m])
+            if start_fn[m] != 0 && (prior == 0 || entry_at(layout_change, m) != 0):
                 bin.raw(" interface-or-new-module")
             else:
                 bin.raw(" changed=")

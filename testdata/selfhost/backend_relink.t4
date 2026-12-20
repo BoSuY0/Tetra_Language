@@ -12,6 +12,7 @@ import runtime.files as files
 import runtime.stream as stream
 
 var compiler: Int
+var candidate: Bool
 var optimized: Bool
 var cross: Bool
 var heap: Bool
@@ -84,6 +85,8 @@ uses io, link:
         t.arg(cmd, "cache")
         if profile:
             t.arg(cmd, "--incremental-profile")
+    else if candidate:
+        t.arg(cmd, "--no-incremental")
     t.arg(cmd, "-o")
     if cached:
         t.arg(cmd, "warm")
@@ -203,6 +206,7 @@ uses io, link:
     swap(t.parameter(2))
     pair(30, "")
     swap(t.cc())
+    candidate = true
     pair(30, "miss=context")
     pair(30, "path=unchanged")
     replace_image()

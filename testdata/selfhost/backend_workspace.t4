@@ -15,6 +15,7 @@ import runtime.files as files
 import runtime.stream as stream
 
 var checker: Int
+var selected_compiler: Int
 var generator: Int
 var source: Int
 var proofs: Int
@@ -122,7 +123,7 @@ uses io:
 func checked(label: borrow String, count: Int, legacy: Bool) -> Int
 uses io, link:
     var cmd = t.command(checker)
-    t.path(cmd, t.cc())
+    t.path(cmd, selected_compiler)
     t.path(cmd, source)
     t.path(cmd, proofs)
     if legacy:
@@ -145,6 +146,7 @@ func clean(i: Int, rc: Int) -> Int
 uses io, link:
     var cmd = t.command(t.cc())
     t.arg(cmd, "check")
+    t.arg(cmd, "--no-incremental")
     t.arg(cmd, "--target")
     t.arg(cmd, "linux-x64")
     t.path(cmd, paths.join(source, entry[i]))
@@ -171,6 +173,8 @@ uses io, link:
             t.arg(cmd, "--incremental-force")
         else:
             t.path(cmd, objects)
+    else:
+        t.arg(cmd, "--no-incremental")
     if i == 0:
         t.arg(cmd, "-l")
         t.arg(cmd, "ssl")
@@ -218,7 +222,7 @@ uses io, link:
 
 func focused() -> Int
 uses io, link:
-    var cmd = t.command(t.cc())
+    var cmd = t.command(selected_compiler)
     t.arg(cmd, "test")
     t.arg(cmd, "--require-tests")
     t.arg(cmd, "client0/price_test.t4")
@@ -400,12 +404,64 @@ uses io, link:
     checked("recovery us", 0, false)
     return boundary()
 
+// Both compilers see the same path and the same transition. Restore the
+// previous revision outside the clock before starting the other writer.
+pub func paired_checks() -> Int
+uses io, link:
+    t.open("paired", 4)
+    defer:
+        t.close()
+    checker = t.parameter(2)
+    let candidate = t.parameter(3)
+    generate()
+    let saved = t.read("source/client0/rates.t4")
+    for c in 0..<2:
+        selected_compiler = t.cc()
+        proofs = t.path_in("before")
+        if c == 1:
+            selected_compiler = candidate
+            proofs = t.path_in("after")
+        t.log("compiler", c)
+        checked("empty us", 10, false)
+        checked("unchanged us", 0, false)
+    var previous = saved
+    for i in 0..<20:
+        let literal = str.join(str.literal("return "), "", t.numeric(i + 31))
+        let next = t.replace(saved, "return 30", literal)
+        for k in 0..<2:
+            let c = (i + k) & 1
+            if k == 1:
+                t.write("source/client0/rates.t4", previous)
+            proofs = t.path_in("before")
+            selected_compiler = t.cc()
+            if c == 1:
+                proofs = t.path_in("after")
+                selected_compiler = candidate
+            t.log("compiler", c)
+            let start = clock.now()
+            t.write("source/client0/rates.t4", next)
+            checked("one changed entry us", 1, false)
+            let elapsed = t.since(start)
+            if c == 1:
+                insert(i, "candidate check", elapsed, 0)
+                insert(i, "candidate test", focused(), 2)
+            else:
+                sample(i, "baseline check", elapsed)
+                sample(i, "baseline test", focused())
+        previous = next
+    t.log("candidate check p95 us", edits[18])
+    t.log("candidate test p95 us", tests[18])
+    t.require(edits[18] < 2000000, "edit-to-check p95 must stay below two seconds")
+    print("PASS 20 check and focused-test pairs\n")
+    return 0
+
 func main() -> Int
 uses io, link:
     t.open("workload", 4)
     defer:
         t.close()
     checker = t.parameter(2)
+    selected_compiler = t.cc()
     generator = t.parameter(3)
     generate()
     let saved = t.read("source/client0/rates.t4")

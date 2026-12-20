@@ -332,13 +332,46 @@ pub func publish_costs(
 uses io:
     return wire.c_string(leaf) && install(parent, tmp, leaf.data, data, prior, 384) == 0
 
-// PID reuse after an interrupted writer must not prevent the next generation.
-// Never truncate or unlink another writer's pending file. install() still uses
-// exclusive creation and verifies the old generation immediately before rename.
+// Unlike build outputs these files are disposable. Readers validate the
+// complete checksum, so a crash can lose a hit but never requires a repair.
+// Do not force unrelated dirty data to disk on the edit path.
+func publish_units(parent: Int, tmp: wire.View, leaf: wire.View, data: wire.View,
+    replace: Bool) -> Int
+uses io:
+    let fd = open(parent, wire.View(data: tmp.data, len: tmp.len - 1), 193)
+    if fd < 0:
+        return fd
+    let ok = stream.send(fd, data)
+    let done = close(fd) == 0
+    unsafe:
+        let dir = parent as u64
+        let pending = tmp.data as u64
+        if ok && done && (!replace || current(parent, leaf.data)):
+            var flags = 1u64
+            if replace:
+                flags = 0u64
+            let rc = linux.syscall5(316u64, dir, pending, dir, leaf.data as u64, flags)
+            if rc == 0i64:
+                return 0
+        linux.syscall3(263u64, dir, pending, 0u64)
+    return -1
+
+// Never truncate or unlink another writer's pending file. The project cache
+// shares sixteen exclusive temporary names even across interrupted writes.
 pub func publish_generation(parent: Int, leaf: wire.View, data: wire.View) -> Bool
 uses io:
     if !wire.c_string(leaf):
         return false
+    // A competing compiler can populate the cache. Never make its lock
+    // part of this build's critical path. Readers use immutable snapshots.
+    let lock = linux.syscall2(73u64, parent as u64, 6u64)
+    if lock == -11i64:
+        host.profile_counters(wire.text_view("incremental: cache writer busy\n"))
+        return true
+    if lock != 0i64:
+        return false
+    defer:
+        linux.syscall2(73u64, parent as u64, 8u64)
     let name = wire.View(data: leaf.data, len: leaf.len - 1)
     let old = open(parent, name, 2048)
     if old >= 0:
@@ -352,7 +385,9 @@ uses io:
     let hex = "0123456789abcdef"
     for i in 0..<prefix.len:
         temporary[i] = prefix[i]
-    let pid = linux.syscall0(39u64) as Int
+    var pid = linux.syscall0(39u64) as Int
+    if host.project_cache():
+        pid = 0
     for i in 0..<8:
         temporary[prefix.len + i] = hex[(pid >> (4 * i)) & 15]
     temporary[prefix.len + 9] = 0
@@ -360,13 +395,10 @@ uses io:
         temporary[prefix.len + 8] = hex[slot]
         unsafe:
             let p = temporary.ptr as *const u8
-            let fd = open(parent, wire.View(data: p, len: prefix.len + 9), 2097152)
-            if fd == -2:
-                let tmp = wire.View(data: p, len: prefix.len + 10)
-                return publish_costs(parent, tmp, leaf, data, old >= 0)
-            if fd < 0:
-                return false
-            close(fd)
+            let tmp = wire.View(data: p, len: prefix.len + 10)
+            let rc = publish_units(parent, tmp, leaf, data, old >= 0)
+            if rc != -17:
+                return rc == 0
     return false
 
 // Serialize only writers for the same leaf, not unrelated outputs of

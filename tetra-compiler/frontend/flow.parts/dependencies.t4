@@ -1,11 +1,35 @@
 module frontend.flow
 
+// A forward type reference can reserve an ID before earlier declarations
+// in another part. Walk the record spans in source order.
+func insert_record(m: Int, id: Int) -> Int:
+    let last = entry_at(tail_record, m)
+    let pos = lex.begin(sym.token(id))
+    if last == 0:
+        remember(first_record, m, id)
+    else if lex.begin(sym.token(last)) > pos:
+        var prev = 0
+        var cursor = entry_at(first_record, m)
+        while cursor != 0 && lex.begin(sym.token(cursor)) < pos:
+            prev = cursor
+            cursor = entry_at(following, cursor)
+        remember(following, id, cursor)
+        if prev == 0:
+            return remember(first_record, m, id)
+        return remember(following, prev, id)
+    else:
+        remember(following, last, id)
+    return remember(tail_record, m, id)
+
 // The same module can have different symbol numbers after a preceding
-// dependency gains a declaration. Match by the complete transitive interface
-// (including paths and ordered declaration bytes), then bind by ordinal.
-// An unmatched call target makes the containing body ineligible.
+// dependency gains a declaration. Match by the transitive shape and bind
+// by ordinal. Compare the full interface separately, including field lists.
+var full_invalidation: Bool
+
 func bind_units() -> Int
 uses io:
+    var changed_layout = false
+    var candidate = false
     for m in 1..<(catalog.module_count() + 1):
         let first = start_fn[m]
         if first == 0:
@@ -15,26 +39,83 @@ uses io:
         while id != 0:
             count += 1
             id = entry_at(following, id)
-        let at = unit_record(m, count * 4, 5, 0, signatures[m])
+        let shape = entry_at(shapes, m)
+        let size = 32 + count * 4
+        let at = unit_record(m, size, 5, 0, shape)
         if at == 0:
             continue
+        wire.put_view(fresh, at, str.text(signatures[m]))
         var prior = 0
         if cache_state == 3:
             for j in 1..<512:
                 let row = directories[j]
-                if row != 0 && read_word(row + 4) == count * 4 && matches(row, signatures[m]):
-                    prior = row + HEADER
+                if row != 0 && read_word(row + 4) == size && matches(row, shape):
+                    prior = row + HEADER + 32
+                    if !equal_bytes(wire.view(old_units, prior - 32, 32), str.text(signatures[m])):
+                        remember(layout_change, m, 1)
+                        changed_layout = true
+                    else:
+                        candidate = true
                     break
         id = first
         for i in 0..<count:
-            write_word(at + 4 * i, id)
+            write_word(at + 32 + 4 * i, id)
             if prior != 0:
                 let old = read_word(prior + 4 * i)
                 if old > 0 && old < 65536 && entry_at(current_id, old) == 0:
                     remember(old_id, id, old)
                     remember(current_id, old, id)
+                    if !candidate && portable(id, old):
+                        candidate = true
             id = entry_at(following, id)
+    full_invalidation = changed_layout && !candidate
     return 0
+
+func portable(id: Int, old: Int) -> Bool
+uses io:
+    let at = entry_at(keys, old)
+    if at == 0:
+        return false
+    if read_word(at + 12) < 0:
+        let digest = query_key(id)
+        return digest != 0 && matches(at, digest)
+    return read_word(at + 16) == 1
+
+// Only the selected concrete record determines a direct layout query.
+// Include field order, visibility, names, declared and resolved types.
+// Aggregates, generics and custom representations keep the full digest.
+func query_key(id: Int) -> Int
+uses io:
+    let t = sym.body(id)
+    let end = catalog.function_end(id)
+    if end < t + 7 || !lex.eq(t, "return") || !lex.eq(t + 2, "(") ||
+       !lex.eq(end - 3, ")") || !lex.eq(end - 2, "as") || !lex.eq(end - 1, "Int"):
+        return 0
+    var m = sym.owner(id)
+    var name = t + 3
+    if lex.eq(name + 1, "."):
+        m = sym.namespace(m, name)
+        name += 2
+    if lex.eq(t + 1, "offsetof"):
+        if name + 6 != end || !lex.eq(name + 1, ","):
+            return 0
+    else if name + 4 != end || !lex.eq(t + 1, "sizeof") && !lex.eq(t + 1, "alignof"):
+        return 0
+    var item = entry_at(first_record, m)
+    while item != 0 && !lex.same(name, sym.token(item)):
+        item = entry_at(following, item)
+    if item == 0:
+        return 0
+    for k in 0..<sym.size(item):
+        let ty = sym.argtype(item, k)
+        if !sym.integer(ty) && ty != 2:
+            return 0
+    let mark = bin.pos()
+    let start = lex.begin(sym.token(item))
+    key_field(host.view(start, lex.end(catalog.fields_end(item) - 1) - start))
+    for k in 0..<sym.size(item):
+        bin.word(sym.argtype(item, k))
+    return snapshot(mark)
 
 // Unaligned word reads are valid on this native x64 cache path. Never
 // inspect the padding after either slice, even for the last partial word.
@@ -70,7 +151,82 @@ func operator_index(id: Int, token: Int, cursor: Int) -> Int:
         return -1 - (i - first)
     return end
 
+// Direct await is stackful. The turn, if present, is a call into the
+// authenticated scheduler. Rebind by role, never by an old symbol number.
+var scheduler: Int
+var enter_scheduler: Int
+var leave_scheduler: Int
+var finish_scheduler: Int
+const TURN: Int = 65536
+
+func call_key(id: Int) -> Int:
+    if id == scheduler && id != 0:
+        return TURN
+    if id == enter_scheduler && id != 0 && finish_scheduler != 0:
+        return TURN + 1
+    if id == leave_scheduler && id != 0:
+        return TURN + 2
+    return id
+
+func callable(id: Int) -> Bool:
+    return id > 0 && (call_key(id) >= TURN || scalar(id))
+
 func call_id(old: Int) -> Int:
+    if old == TURN:
+        return scheduler
+    if old == TURN + 1 && finish_scheduler != 0:
+        return enter_scheduler
+    if old == TURN + 2:
+        return leave_scheduler
     if old < 1 || old >= 65536:
         return 0
     return entry_at(current_id, old)
+
+// Packed scalar jobs have a compiler-generated adapter with no source
+// tokens. Its packet offsets and result slot depend on the worker ABI.
+// Admission, ownership transfer, cleanup and cancellation stay in the
+// submitting body. Those operations are never elided by adapter replay.
+func bind_adapter(id: Int, worker: Int) -> Bool
+uses io:
+    if directory < 0 || !scalar(worker) || !sym.asynchronous(worker) ||
+       sym.typ(worker) == 3 || sym.size(worker) <= 4 || start_fn[sym.owner(id)] == 0:
+        return false
+    let row = unit_record(worker, 4, 7, 0, 0)
+    if row == 0:
+        return false
+    write_word(row, id)
+    let old = entry_at(adapter_ids, entry_at(old_id, worker))
+    if old != 0 && entry_at(current_id, old) == 0:
+        remember(old_id, id, old)
+        remember(current_id, old, id)
+    return true
+
+// A folded sizeof is indistinguishable from an integer in the IR. Check
+// the source too. Accept only straight-line expressions over parameters,
+// earlier local bindings and integer literals. No lookups, casts or calls.
+func independent(id: Int) -> Bool:
+    let first = sym.body(id)
+    let end = catalog.function_end(id)
+    if end - first > 128 || sym.typ(id) != 1 || sym.asynchronous(id):
+        return false
+    for t in first..<end:
+        if lex.kind(t) == 2 || lex.eq(t, "return") || lex.eq(t, "let") ||
+           lex.eq(t, "+") || lex.eq(t, "-") || lex.eq(t, "*") || lex.eq(t, "="):
+            continue
+        if lex.kind(t) != 1:
+            return false
+        if t > first && lex.eq(t - 1, "let") && lex.eq(t + 1, "="):
+            continue
+        var local = false
+        for k in 0..<sym.size(id):
+            if lex.same(t, sym.argname(id, k)):
+                local = true
+                break
+        if !local:
+            for k in first..<t:
+                if lex.eq(k, "let") && lex.line(k) < lex.line(t) && lex.same(t, k + 1):
+                    local = true
+                    break
+        if !local:
+            return false
+    return true

@@ -1,0 +1,45 @@
+// Pin this worker to one core. Bound time and writes even if the
+// benchmark supervisor exits early. Reuse the same 16 KiB extent.
+module backend_contention
+
+import backend_tool as t
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.clock as clock
+import runtime.files as files
+
+func main() -> Int
+uses io:
+    t.enter(t.open("pressure", 2))
+    defer:
+        t.close()
+    let fd = files.open(-100, wire.text_view("data"), 193)
+    t.require(fd >= 0, "cannot open contention fixture")
+    var page = wire.allocate(16384)
+    t.require(page.status == 0, "allocation failed")
+    defer:
+        files.close(fd)
+        wire.close(page)
+    var value = 17
+    let start = clock.now()
+    var count = 0
+    while count < 24000 && clock.now() - start < 600000000000i64:
+        let stop = files.open(-100, wire.text_view("stop"), 2048)
+        if stop >= 0:
+            files.close(stop)
+            t.log("completed syncs", count)
+            t.log("elapsed us", t.since(start))
+            return 0
+        let next = clock.now() + 25000000i64
+        for i in 0..<16384:
+            value = value * 1664525 + 1013904223
+            wire.put_byte(page, i, (value >> 16) as u8)
+        t.require(linux.lseek(fd as i64, 0i64, 0) == 0i64, "seek failed")
+        t.require(files.write(fd, wire.view(page, 0, 16384)), "write failed")
+        count += 1
+        if count == 1:
+            t.put("ready", "1")
+        while clock.now() < next:
+            for k in 0..<8192:
+                value = value * 1664525 + 1013904223
+    return t.require(false, "contention time limit reached")

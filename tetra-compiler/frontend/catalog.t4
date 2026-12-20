@@ -862,6 +862,12 @@ var function_ends: [65536]Int
 pub func function_end(id: Int) -> Int:
     return function_ends[id]
 
+// Only plain, non-generic record declarations have a negative boundary.
+pub func fields_end(id: Int) -> Int:
+    if sym.kind(id) == 6 && function_ends[id] < 0:
+        return -function_ends[id]
+    return 0
+
 func function(exported: Bool, indent: Int, receiver: Int) -> Int
 uses io:
     var name = lex.ident()
@@ -1130,6 +1136,8 @@ uses io:
         constraints.copy(sym.key(id, sym.size(id) - 1), 0, ty)
     lex.close_block(braces)
     gen.finish()
+    if representation == 0 && sym.arity(id) == 0 && sym.size(id) != 0:
+        function_ends[id] = -lex.at()
     return id
 
 func ui_declaration(exported: Bool, view: Bool) -> Int

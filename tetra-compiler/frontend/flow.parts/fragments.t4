@@ -24,9 +24,10 @@ uses io:
         var destination = 0
         if ir.op(pc) == ir.ENTER:
             destination = ir.aux(pc)
-            if wire.view_byte(data, site - 1) != 0xe8 || !scalar(destination):
+            if wire.view_byte(data, site - 1) != 0xe8 || !callable(destination):
                 used = undo
                 return 0
+            destination = call_key(destination)
         else:
             let local = fixups.offset(pc) - code_start
             if pc <= sym.value(id) || pc >= stop_pc || local < 0 || local >= data.len:
@@ -69,7 +70,7 @@ uses io:
             let live = call_id(dest)
             fixups.call_at(site, sym.value(live))
             if out != 0:
-                write_word(out + 8 + i * 8, live)
+                write_word(out + 8 + i * 8, call_key(live))
         else:
             bin.patch(site, base - 1 - dest - site - 4)
     return true

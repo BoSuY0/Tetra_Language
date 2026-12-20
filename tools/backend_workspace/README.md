@@ -36,7 +36,20 @@ path to a private bundled compiler and a fresh private work directory:
     -o "$work/service" examples/services/tetra-api/main.t4
 ```
 
-Omit the option for an independent clean compile. The compiler resolves imports,
+Caching is opt-in. Use `--no-incremental` for an independent clean build or check.
+In a trusted project, `--incremental-auto` selects `.tetra-incremental/` in the
+working directory. Do not share it or accept a cache from another checkout.
+The owner-only directory holds 16 slots. An entry maps to one slot. A collision
+replaces that slot after the normal identity checks. Each slot holds one generation
+and a statistics file, each at most 16 MiB. At most 16 pending files of the same
+size can exist. There is no directory sweep. The explicit directory option keeps
+the existing per-entry names. Neither mode publishes partial files: writers use
+exclusive creation, a nonblocking directory lock and atomic rename. The cache is
+disposable after a crash. Normal outputs still use their durable publication path.
+A busy writer skips publication. An unavailable project cache falls back to a
+clean compile. Use `--incremental-profile` to see the reason.
+
+The compiler resolves imports,
 validates locks and scans the selected sources. It stores validated scalar bodies and
 typed IR by module in a checksummed `.units` generation per entry and command.
 It reads and hashes the running compiler on every incremental invocation. On eligible
@@ -54,7 +67,21 @@ keeps unlinked scalar fragments and their local branches and direct calls. It
 resolves the calls against current labels and rebuilds single-exit unwind records.
 A changed body excludes its old code. Dependent interface keys include imported declarations,
 generic and explicit inline bodies, layouts, effects, parameter modes, ordered parts
-and resolved paths. Other implementations conservatively invalidate importers.
+and resolved paths. A second key identifies changes confined to plain record
+fields. A matching key alone never authorizes replay. Local integer expressions
+without external lookups can survive such edits. Direct size, alignment and
+offset queries on scalar records must also match the exact selected record and
+field types. More complex uses require the full transitive layout and ABI.
+When a layout invalidates every candidate the compiler skips unit serialization
+and can still publish a new link (`rebuild=all-layout`).
+
+Stackful async functions can reuse checked scalar bodies, including tasks-only
+workers and direct awaits. The compiler rebinds scheduler calls and restores the
+exit hook. It can also reuse generated packet adapters for scalar workers with
+more than four arguments. The counters `async_reused` and `adapters_reused` are
+subsets of `ir_reused`. The frame, await sequence, callee signatures and scheduler
+mode must match. Transfers, borrowed captures, scoped cancellation and cleanup
+outside this subset still go through normal checks and lowering.
 Unit replay runs whole-program analysis. Pass `--incremental-force` together with
 `--incremental DIR` to require this path for tests. It rejects unsupported configurations.
 Debug and report builds, symbol searches and rename checks do not use the link cache.
@@ -134,12 +161,15 @@ and runtime trees. Use ordinary `check` for other layouts.
 "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/units-test" testdata/selfhost/backend_incremental.t4
 "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
+    -o "$work/cache-test" testdata/selfhost/backend_project_cache.t4
+"$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/workspace-test" testdata/selfhost/backend_workspace.t4
 "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost \
     -o "$work/packages-test" testdata/selfhost/backend_packages.t4
 "$cc" build -O2 -I tetra-compiler -I . -I testdata/selfhost -l ssl -l crypto \
     -o "$work/editor-test" testdata/selfhost/backend_editor.t4
 env -i PATH='' "$work/units-test" "$cc" "$work"
+env -i PATH='' "$work/cache-test" "$cc" "$work"
 env -i PATH='' "$work/editor-test" "$cc" "$work"
 env -i PATH='' "$work/workspace-test" "$cc" "$work" "$work/check" "$work/gen"
 env -i PATH='' "$work/packages-test" "$cc" "$work" "$work/check"
@@ -188,7 +218,8 @@ timed build. It prints each sample before computing the gate. See
 [the Linux x64 results](../../docs/plans/b10-incremental-linux-x64.md) for the column
 definitions, noise rule, coverage and measurements.
 
-For structural edits, use the bundled compiler from `4128e3132` as `$work/base`.
+For the SSD comparison, use the prior bundled compiler from `dce162aca` as
+`$work/base`. Use the same local library overlay on both sides if testing local changes.
 Run from the candidate checkout. Use the same library directory for both compilers.
 
 ```sh
@@ -202,8 +233,21 @@ env -i PATH='' "$work/handler-test" "$cc" "$work/changes"
 
 The driver alternates calls, local bindings and branches. The service case changes
 the jobs handler's cursor test. The separate handler test checks both responses
-against a disposable database. The final shared layout case measures broad
-invalidation separately. To measure the old compiler before making changes, build
+against a disposable database. The suspend case changes code around direct awaits.
+The layout case must preserve 128 siblings per group. Only the final fanout
+case measures a full layout rebuild outside the localized gates.
+
+Keep sources, work directories, outputs and TMPDIR on the same SSD. Run the drivers
+once idle and once with `testdata/selfhost/backend_contention.t4` built like the
+other drivers. Pin that worker to one shared core. Pass the compiler and a fresh
+private directory, wait for `pressure/ready`, then create `pressure/stop` there
+after the runs. It overwrites and syncs 16 KiB at most 40 times per second for
+at most ten minutes. The compiler under test must support `--no-incremental`.
+For alternating edit-to-check and focused test pairs, build
+`testdata/selfhost/backend_check_pairs.t4` like the other drivers. Pass the baseline
+compiler, private directory, workspace checker and candidate compiler in that order.
+
+To measure the old compiler before making changes, build
 `backend_before.t4` instead and supply two distinct paths to the same baseline bytes.
 That driver checks parity and reports timing misses without requiring the new counters.
 

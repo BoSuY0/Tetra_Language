@@ -1,0 +1,96 @@
+// Run every automatic cache operation in a fresh, owner-only fixture.
+module backend_project_cache
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as str
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.files as files
+import runtime.process as process
+
+func build(entry: Int, output: borrow String, clean: Bool) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    if clean:
+        t.arg(cmd, "--no-incremental")
+    else:
+        t.arg(cmd, "--incremental-auto")
+        t.arg(cmd, "--incremental-profile")
+    t.arg(cmd, "-o")
+    t.arg(cmd, output)
+    t.path(cmd, entry)
+    t.run(cmd, 0)
+    return t.err()
+
+func pair(entry: Int, expected: Int) -> Int
+uses io, link:
+    build(entry, "plain", true)
+    let log = build(entry, "automatic", false)
+    let a = t.path_in("plain")
+    let b = t.path_in("automatic")
+    t.require(content.file(a).hash == content.file(b).hash, "cache collision changed executable")
+    var left = t.command(a)
+    var right = t.command(b)
+    t.require(t.run(left, expected) == t.run(right, expected), "different output")
+    return log
+
+func race(entry: Int) -> Int
+uses io, link:
+    let a = process.fork()
+    if a == 0:
+        build(entry, "first", false)
+        linux.syscall1(231u64, 0u64)
+    let b = process.fork()
+    if b == 0:
+        build(entry, "second", false)
+        linux.syscall1(231u64, 0u64)
+    let first = process.wait(a, true)
+    let second = process.wait(b, true)
+    t.require(first == 0 && second == 0, "concurrent writers failed")
+    build(entry, "plain", true)
+    let digest = content.file(t.path_in("plain")).hash
+    return t.require(content.file(t.path_in("first")).hash == digest &&
+        content.file(t.path_in("second")).hash == digest, "writer changed output")
+
+func main() -> Int
+uses io, link:
+    t.enter(t.open("automatic", 2))
+    defer:
+        t.close()
+    let dir = t.path_in(".tetra-incremental")
+    let entry = str.literal("main.t4")
+    t.put("main.t4", "module main\nfunc main() -> Int:\n    return 7\n")
+    build(entry, "plain", true)
+    t.require(files.directory(-100, str.text(dir), false) == -2, "clean build created cache")
+    race(entry)
+    let fd = files.directory(-100, str.text(dir), false)
+    t.require(fd >= 0 && files.owned_directory(fd, true), "not private")
+    defer:
+        files.close(fd)
+    t.require(t.occurrences(pair(entry, 7), "path=unchanged") == 1, "writer lost generation")
+    let units = t.nth(dir, ".units", 0)
+    let old = paths.read(units)
+    paths.install(units, old, wire.text_view("truncated"))
+    t.require(linux.syscall2(73u64, fd as u64, 6u64) == 0i64, "cannot lock fixture")
+    t.require(t.occurrences(pair(entry, 7), "cache writer busy") > 0, "ignored cache lock")
+    t.require(linux.syscall2(73u64, fd as u64, 8u64) == 0i64, "cannot release fixture")
+    t.require(t.occurrences(pair(entry, 7), "miss=damaged") == 1, "ignored damage")
+    t.put(".tetra-incremental/keep", "unrelated")
+    for i in 0..<20:
+        let name = str.join(str.literal("example"), "", str.join(t.numeric(i), ".t4", 0))
+        let text = str.join(str.literal("module main\nfunc main() -> Int:\n    return "), "",
+            str.join(t.numeric(i), "\n", 0))
+        paths.install(name, -1, str.text(text))
+        pair(name, i)
+    pair(entry, 7)
+    t.require(t.nth(dir, ".units", 16) == 0 && t.nth(dir, ".stats", 16) == 0, "unbounded")
+    t.require(t.nth(dir, ".units", 1) != 0, "missing slots")
+    t.require(str.is(t.read(".tetra-incremental/keep"), "unrelated"), "unrelated eviction")
+    t.require(linux.syscall2(91u64, fd as u64, 493u64) == 0i64, "cannot change fixture mode")
+    let log = pair(entry, 7)
+    t.require(t.occurrences(log, "project cache unavailable") == 1, "unsafe permissions")
+    print("PASS private project cache, clean flag, collision, damage, fallback and writers\n")
+    return 0

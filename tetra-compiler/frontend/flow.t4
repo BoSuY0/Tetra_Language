@@ -1469,8 +1469,18 @@ uses io:
             ir.emit(ir.RET, 0, 0)
             id = ir.next_function()
             continue
-        if dynamic.adapter(id) || futures.adapter(id):
+        if dynamic.adapter(id):
             ir.patch(head, sym.stack())
+            id = ir.next_function()
+            continue
+        let worker = futures.packet_worker(id)
+        if worker != 0:
+            let cacheable = bind_adapter(id, worker)
+            if !cacheable || !replay(id, head):
+                futures.adapter(id)
+                ir.patch(head, sym.stack())
+                if cacheable:
+                    retain(id, head)
             id = ir.next_function()
             continue
         let deferred = cleanup.mark()

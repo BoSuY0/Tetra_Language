@@ -29,6 +29,8 @@ var paired: Int
 var missed: Int
 var structural: Bool
 var broad: Bool
+var global_edit: Bool
+var suspends: Bool
 var measuring: Bool
 
 func key(c: Int, lane: Int, i: Int) -> Int
@@ -65,6 +67,8 @@ uses io, link:
     if lane == 2 || lane == 3 || lane == 6:
         t.arg(cmd, "--incremental")
         t.path(cmd, key(c, lane, i))
+    else if c == 1 && !measuring:
+        t.arg(cmd, "--no-incremental")
     t.arg(cmd, "-o")
     t.path(cmd, output(c, lane))
     t.path(cmd, entry)
@@ -179,7 +183,7 @@ uses io:
             number(50 + q * 45)
             number(gain)
             number(noise)
-            if gain <= noise && !broad:
+            if gain <= noise && !global_edit:
                 bin.raw(" MISS")
                 missed += 1
             flush()
@@ -210,6 +214,15 @@ uses io:
         return str.capture(0)
     if n == 30:
         return original
+    if suspends:
+        bin.raw("let captured = x + ")
+        bin.number(n)
+        bin.raw("\n    let value = await adjust(captured)\n")
+        if n % 2 == 0:
+            bin.raw("    return value")
+        else:
+            bin.raw("    return await adjust(value)")
+        return t.replace(original, "return x + 30", str.capture(0))
     let client = str.is(scenario, "body")
     if n % 2 == 0:
         bin.raw("if ")
@@ -316,7 +329,7 @@ uses io, link:
         let path = paths.read(t.nth(cache, ".stats", 0))
         if structural:
             t.require(t.occurrences(path, "path=unchanged") == 0, "unexpected graph hit")
-            if !measuring && !broad:
+            if !measuring && !global_edit:
                 if service:
                     t.require(t.occurrences(path, "path=guards units=blocks") == 1 &&
                         t.occurrences(path, "@root checked=1 ir_reused=") == 1,
@@ -336,6 +349,16 @@ uses io, link:
         if groups != 0 && !measuring && !broad:
             t.require(t.occurrences(path, "code_reused=129\n") == groups,
                 "expected all reachable transform and sum functions")
+        if suspends && !measuring:
+            t.require(t.occurrences(path, "async_reused=129 ") == groups, "async group miss")
+        if broad && !measuring:
+            if global_edit:
+                t.require(t.occurrences(path, "rebuild=all-layout") == 1, "expected global miss")
+                t.require(t.occurrences(path, "ir_reused=0 ") ==
+                    t.occurrences(path, "ir_reused="), "stale layout")
+            else:
+                let proof = "checked=1 ir_reused=128 codegen=1 code_reused=128"
+                t.require(t.occurrences(path, proof) == groups, "invalid layout fan-out")
         if str.is(scenario, "client"):
             let rates = "rates checked=0 ir_reused=1 codegen=0 code_reused=2"
             t.require(t.occurrences(path, rates) == 1, "expected quote and exactly one rate")
@@ -366,14 +389,25 @@ uses io:
     if broad:
         bin.raw("import shared as s\n")
     for j in 0..<128:
+        if suspends:
+            bin.raw("async ")
         bin.raw("func transform")
         bin.number(j)
         bin.raw("(x: Int) -> Int:\n    let a = x + ")
         bin.number(i * 128 + j)
-        bin.raw("\n    let b = a * 3\n    return b - x\n\n")
-    bin.raw("pub func sum(n: Int) -> Int:\n    var result = 0\n")
+        bin.raw("\n    let b = a * 3\n    return b - x")
+        if global_edit:
+            bin.raw(" + (sizeof(s.Layout) as Int)")
+        bin.raw("\n\n")
+    bin.raw("pub ")
+    if suspends:
+        bin.raw("async ")
+    bin.raw("func sum(n: Int) -> Int:\n    var result = 0\n")
     for j in 0..<128:
-        bin.raw("    result += transform")
+        bin.raw("    result += ")
+        if suspends:
+            bin.raw("await ")
+        bin.raw("transform")
         bin.number(j)
         bin.raw("(n)\n")
     if broad:
@@ -391,30 +425,49 @@ uses io, link:
     t.enter(dir)
     for i in 0..<count:
         group(i)
-    bin.raw("module main\nimport delta as d\n")
+    bin.raw("module main\n")
+    if !global_edit:
+        bin.raw("import delta as d\n")
     for i in 0..<count:
         bin.raw("import group")
         bin.number(i)
         bin.raw(" as m")
         bin.number(i)
         bin.byte0(10)
-    bin.raw("\nfunc main() -> Int:\n    var n = 0\n")
+    bin.byte0(10)
+    if suspends:
+        bin.raw("async ")
+    bin.raw("func main() -> Int:\n    var n = 0\n")
     for i in 0..<count:
-        bin.raw("    n += m")
+        bin.raw("    n += ")
+        if suspends:
+            bin.raw("await ")
+        bin.raw("m")
         bin.number(i)
         bin.raw(".sum(5)\n")
     let n = count * 128
     bin.raw("    return n - ")
     bin.number(10 * n + 3 * n * (n - 1) / 2)
-    bin.raw(" + d.offset()\n")
+    if global_edit:
+        bin.raw(" + 30\n")
+    else if suspends:
+        bin.raw(" + await d.offset()\n")
+    else:
+        bin.raw(" + d.offset()\n")
     let main0 = str.capture(0)
     paths.install(str.literal("main.t4"), -1, str.text(main0))
-    bin.raw("module delta\nfunc step(x: Int) -> Int:\n    return x + 30\n")
-    bin.raw("pub func offset() -> Int:\n    return step(0)\n")
-    if structural:
+    if suspends:
+        bin.raw("module delta\nasync func step(x: Int) -> Int:\n    return x + 30\n")
+        bin.raw("pub async func offset() -> Int:\n    return await step(0)\n")
+        bin.raw("async func adjust(x: Int) -> Int:\n    return x\n")
+    else:
+        bin.raw("module delta\nfunc step(x: Int) -> Int:\n    return x + 30\n")
+        bin.raw("pub func offset() -> Int:\n    return step(0)\n")
+    if structural && !suspends:
         bin.raw("func adjust(x: Int) -> Int:\n    return x\n")
     let source = str.capture(0)
-    paths.install(str.literal("delta.t4"), -1, str.text(source))
+    if !global_edit:
+        paths.install(str.literal("delta.t4"), -1, str.text(source))
     if broad:
         paths.install(str.literal("shared.t4"), -1, str.text(logic(30)))
         return benchmark(label, "main.t4", "shared.t4", count)
@@ -439,8 +492,13 @@ uses io, link:
     scalable("branch512", 4)
     scalable("branch1536", 12)
     scalable("branch4096", 32)
+    suspends = true
+    scalable("suspend", 4)
+    suspends = false
     broad = true
     scalable("layout", 4)
+    global_edit = true
+    scalable("fanout", 4)
     return missed
 
 func main() -> Int

@@ -1,0 +1,7 @@
+module backend_check_pairs
+
+import backend_workspace as workspace
+
+func main() -> Int
+uses io, link:
+    return workspace.paired_checks()

@@ -44,6 +44,8 @@ uses io, link:
             t.arg(cmd, "objects")
         else:
             t.arg(cmd, "checks")
+    else:
+        t.arg(cmd, "--no-incremental")
     t.arg(cmd, "main.t4")
     t.run(cmd, rc)
     return t.err()
@@ -242,6 +244,62 @@ uses io, link:
     contains(summary, "@root checked=1 ir_reused=0")
     return contains(summary, stable)
 
+func fields() -> Int
+uses io, link:
+    bin.raw("module main\nstruct Pair:\n    a: Int\n    b: Int\n")
+    bin.raw("struct Other:\n    c: Int\nfunc fixed() -> Int:\n    return sizeof(Other) as Int\n")
+    bin.raw("func bits() -> Int:\n    return (sizeof(Pair) as Int) + (alignof(Pair) as Int)\n")
+    bin.raw("func offset() -> Int:\n    return offsetof(Pair, b) as Int\n")
+    bin.raw("func scale(n: Int) -> Int:\n    let v = n * 2\n    return v + n\n")
+    bin.raw("func main() -> Int:\n    return bits() + offset() + scale(2) + fixed() - 4\n")
+    let before = str.capture(0)
+    t.write("main.t4", before)
+    executable(22, false)
+    let after = t.replace(before, "a: Int", str.literal("a: i64"))
+    t.write("main.t4", after)
+    let changed = executable(38, false)
+    contains(changed, "@root checked=3 ir_reused=2 codegen=3 code_reused=2")
+    t.write("main.t4", t.replace(after, "b: Int", str.literal("c: Int")))
+    failure()
+    let scope = paths.child(t.repo(), "testdata/selfhost/scoped_jobs.t4")
+    t.write("main.t4", paths.read(scope))
+    executable(0, false)
+    executable(0, false)
+    return 0
+
+func packed() -> Int
+uses io, link:
+    bin.raw("module main\nasync func convert(n: Int) -> Int:\n    return n + 1\n")
+    bin.raw("async func compute(a: Int, b: Int, c: Int, d: Int, e: Int) -> Int\nuses tasks:\n")
+    bin.raw("    let captured = a + b + c\n    let n = await convert(d)\n")
+    bin.raw("    return captured + n + e\n")
+    bin.raw("async func main() -> Int\nuses tasks:\n")
+    bin.raw("    let scope = core.task_scope_open(-1)\n")
+    bin.raw("    let job = core.start_async(scope, compute(1, 2, 3, 4, 5))\n")
+    bin.raw("    let result = await job\n    let status = core.task_scope_close(scope)\n")
+    bin.raw("    match result:\n    case FutureResult<Int>.ready(value):\n")
+    bin.raw("        return value + status\n    case _:\n        return 1\n")
+    let start = str.capture(0)
+    t.write("main.t4", start)
+    executable(16, false)
+    let change = t.replace(start, "n + 1", str.literal("n * 2"))
+    t.write("main.t4", change)
+    let proof = executable(19, false)
+    contains(proof, "@root checked=2 ir_reused=2 codegen=3 code_reused=2")
+    contains(proof, "@root async_reused=1 adapters_reused=1")
+    let before = t.replace(change, "a + b + c", str.literal("a * b + c"))
+    t.write("main.t4", before)
+    contains(executable(18, false), "@root async_reused=1 adapters_reused=1")
+    let after = t.replace(before, "captured + n + e", str.literal("captured + n - e"))
+    t.write("main.t4", after)
+    contains(executable(8, false), "@root async_reused=1 adapters_reused=1")
+    let wait = str.literal("await convert(d)\n    let next = await convert(n)")
+    let more = t.replace(after, "await convert(d)", wait)
+    t.write("main.t4", t.replace(more, "captured + n - e", str.literal("captured + next - e")))
+    executable(16, false)
+    t.write("main.t4", t.replace(after, "async func convert", str.literal("func convert")))
+    return failure()
+
 func worker() -> Int
 uses io, link:
     bin.raw("module main\nimport right as r\n")
@@ -304,5 +362,8 @@ uses io, link:
     print("PASS same graph: 14 identical builds, 3 refused edits, layout, recovery, live LSP\n")
     siblings()
     worker()
+    fields()
+    packed()
+    print("PASS layout, field errors, nested await, generated adapters and cancellation\n")
     print("PASS declaration moves, calls, branch fixups, transitive generic, async and move\n")
     return 0
