@@ -303,6 +303,18 @@ uses io:
             return id
     return lex.ownership(start, "use after move: reinitialization requires an owned local")
 
+func check_metadata(ty: Int, field: Int) -> Int
+uses io:
+    if lex.eq(field, "ptr") || lex.eq(field, "len"):
+        if ty == 3:
+            return lex.error(field, "cannot assign to string internals ('ptr'/'len')")
+        if sym.slice(ty) || sym.fixed(ty) && !sym.vector(ty):
+            let hint = wire.text_view(" ('ptr'/'len'); assign elements via index instead")
+            if sym.slice(ty):
+                return lex.detail(field, "cannot assign to slice internals", hint)
+            return lex.detail(field, "cannot assign to fixed-array internals", hint)
+    return ty
+
 func assign() -> Int
 uses io:
     let t = lex.ident()
@@ -336,6 +348,8 @@ uses io:
         sensitive.escape(t, previous, sym.element(array))
         return physical.row(ir.ROW_STORE, array, 0)
     let external = sym.kind(id) == sym.C_STATIC
+    if lex.eq(lex.at(), "."):
+        check_metadata(ty, lex.at() + 1)
     if !external && sym.kind(id) != 2 && sym.kind(id) != 5:
         return closures.readonly(id, t)
     if external && sym.record(ty):
@@ -358,6 +372,7 @@ uses io:
         var offset = sym.offset(owner, field)
         var target = sym.argtype(owner, field)
         while lex.accept("."):
+            check_metadata(target, lex.at())
             if sym.overlay(owner):
                 return lex.error(t, "assign the complete union member")
             if !sym.record(target) || variants.tagged(target):
@@ -1122,7 +1137,7 @@ uses io:
             return lex.error(t, "throw inside defer")
         let signature = sym.typ(sym.current())
         if !outcome.checked(signature):
-            return lex.error(t, "error does not match the enclosing throws declaration")
+            return lex.error(t, "throw type mismatch with the enclosing throws declaration")
         let expected = sym.argtype(signature - 32, 2)
         expr.callback_type(expected)
         let error_start = lex.at()

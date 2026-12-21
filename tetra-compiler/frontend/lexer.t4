@@ -227,8 +227,24 @@ uses io:
     position(t)
     return host.failure(prefix, host.view(start, size))
 
+pub func reset_loan(t: Int, loan: Int) -> Int
+uses io:
+    let name = t + 2
+    if !eq(t + 1, "(") || kind(name) != 1 || !eq(name + 1, ")") || kind(loan) != 1:
+        return ownership(t, "cannot reset island while a borrowed view is alive")
+    diagnostic.mark(2101)
+    let start = host.generated(host.view(begin(name), end(name) - begin(name)))
+    host.append("' while borrowed slice '")
+    host.generated(host.view(begin(loan), end(loan) - begin(loan)))
+    host.append("' is alive")
+    let size = host.length() - start
+    position(t)
+    return host.failure("cannot reset island '", host.view(start, size))
+
 pub func readonly(t: Int, decl: Int) -> Int
 uses io:
+    if decl > 0 && eq(decl - 1, "const"):
+        return error(t, "cannot assign to const")
     if analysis.active() && decl > 0 && eq(decl - 1, "let"):
         analysis.mutable(begin(decl - 1))
     return error(t, "assignment to read-only binding")

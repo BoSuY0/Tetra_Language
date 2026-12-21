@@ -214,6 +214,11 @@ uses io:
     while i < depth:
         if entries[i] == id && starts[i] < end && begin < ends[i]:
             if mode != 1 || modes[i] != 1 && i >= first:
+                if modes[i] == 2 && i >= first:
+                    if mode == 2:
+                        return lex.named_owner(t, t, t,
+                            "overlapping mutable borrow: inout argument '", "' used more than once")
+                    return lex.ownership(t, "overlapping mutable borrow: aliases inout argument")
                 return lex.ownership(t, "overlapping mutable borrow: owner used more than once")
         i += 1
     if mode == 3:

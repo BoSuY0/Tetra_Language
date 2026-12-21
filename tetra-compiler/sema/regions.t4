@@ -133,8 +133,7 @@ uses io:
         return lex.ownership(t, "drop requires a unique owned island")
     if reset:
         leases.resettable(t)
-    leases.finalize(t, places.RELEASED)
-    if reset:
+        leases.finalize(t, places.RESET)
         let slot = sym.reserve(8)
         ir.emit(ir.SAVE, slot, 0)
         ir.emit(ir.LOCAL, slot, 0)
@@ -142,6 +141,7 @@ uses io:
         ir.emit(ir.LOCAL, slot, 0)
         ir.emit(ir.ISLAND_CLOSE, 1, 0)
         return create(t)
+    leases.finalize(t, places.RELEASED)
     var mode: Int = 1
     if rights == leases.SCOPED:
         mode = 0

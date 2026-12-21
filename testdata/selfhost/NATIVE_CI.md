@@ -29,7 +29,7 @@ separate `--self-host-check` integration tests need additional host tools.
 
 The entry point invokes `./t test --require-tests lib examples packages`. A failure,
 no matches, a missing summary or fewer than the 48 baseline results fails the gate.
-It also builds each of these 23 executables from source, with incremental compilation
+It also builds each of these 24 executables from source, with incremental compilation
 disabled for suite builds. A missing input, abnormal termination, timeout, failure,
 or missing or duplicate completion message fails the gate. Look for the final
 `PASS native Linux x64 CI` and exit status zero. An individual PASS line is insufficient.
@@ -41,6 +41,7 @@ or missing or duplicate completion message fails the gate. Look for the final
 | native_contracts | CLI status, lock repair, text and JSON errors, target rows and isolation |
 | native_reports | Doctor, Markdown, HTML, format errors, interfaces and release hashes |
 | native_lifetimes | 206 complete CLI diagnostics, storage guards and slice writeback |
+| native_semantics | 418 complete direct helper cases, including 363 required rejections |
 | native_fixtures | Current paths for the legacy Capsule matrix, lock digest and NeedMap |
 | native_products | Web sidecars and hashes, native events, traps, Surface and PE images |
 | native_examples | Kernels, bounded actor tasks, islands, services and runtime traps |
@@ -103,6 +104,23 @@ severity, message, path and positive coordinates. The typed-task case requires
 only severity and message in the reference (number zero in the book). Separate
 negative tests require imported owned slice globals to fail even without a store.
 A runnable test checks that self-assignment preserves an inout slice's backing.
+
+`semantics.entries` preserves the full programs and expected substrings from
+direct semantic assertions in the compiler driver and compiler tests. Each
+record gives the test name, declaration location, helper, expected substring
+and source. A line that starts with `-` includes the newline. A line that
+starts with `+` does not. The last `|` is a delimiter. The test includes
+the shared island factory where the source expression requires it.
+
+`native_semantics` requires all 55 positive programs to check and all 363
+negatives to fail for the stated reason. It compares exit status, stdout
+and stderr across clean, automatic and explicit checks. It does not run
+the programs or claim to test Go lowering objects. Cache parity alone does
+not satisfy a diagnostic assertion. This suite currently exposes unresolved
+diagnostic differences. They fail the command. Read the individual FAIL
+lines even if the cache parity counter is zero. Table-driven, generated and
+multi-file reference cases need separate fixtures; there is no implicit
+pass for those tests.
 
 The consumer cases in `backend_incremental` cover reuse after an unused export,
 a sibling signature edit, a transitive signature edit and an allocating producer

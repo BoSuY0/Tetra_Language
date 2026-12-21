@@ -1,0 +1,154 @@
+// Direct semantic helper calls. The expected verdict and message belong
+// to the source test; equivalence of the cache modes is a separate check.
+module native_semantics
+
+import backend_tool as t
+import driver.content as content
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import link.image as bin
+import runtime.children as children
+import runtime.files as files
+
+var book: Int
+var cursor: Int
+var output: w.Buffer
+var errors: w.Buffer
+var stdout: Int
+var stderr: Int
+var input: Int
+var failures: Int
+var parity_errors: Int
+
+// One field per tag. '+' continues a line, '-' includes the line feed.
+// The final delimiter preserves all whitespace in source and messages.
+func field(tag: Int) -> Int
+uses io:
+    let data = s.text(book)
+    t.require(cursor + 2 <= data.len && w.view_byte(data, cursor) == tag &&
+        w.view_byte(data, cursor + 1) == 10, "missing semantic case field")
+    cursor += 2
+    let start = bin.pos()
+    while cursor < data.len:
+        let marker = w.view_byte(data, cursor)
+        if marker != 43 && marker != 45:
+            break
+        let end = lines.end(data, cursor)
+        t.require(end >= cursor + 2 && end < data.len && w.view_byte(data, end - 1) == 124,
+            "invalid semantic case line")
+        bin.append(paths.slice(data, cursor + 1, end - 1))
+        if marker == 45:
+            bin.byte0(10)
+        cursor = end + 1
+    return s.capture(start)
+
+func check(mode: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    defer:
+        proc.close_command(cmd)
+    t.arg(cmd, "check")
+    if mode == 0:
+        t.arg(cmd, "--no-incremental")
+    else if mode == 2:
+        t.arg(cmd, "--incremental")
+        t.arg(cmd, "units")
+    t.path(cmd, input)
+    t.require(children.begin(), "semantic supervisor")
+    let result = capture.output_group(cmd, output, errors, 30000)
+    t.require(children.finish() && result.status == 0 && result.exit.status == 0 &&
+        result.exit.signal == 0, "compiler process failed")
+    stdout = s.intern(w.view(output, 0, result.stdout_len))
+    stderr = s.intern(w.view(errors, 0, result.stderr_len))
+    return result.exit.code
+
+func contains(text: Int, expected: Int) -> Bool
+uses io:
+    let data = s.text(text)
+    let want = s.text(expected)
+    var i = 0
+    while i + want.len <= data.len:
+        if bin.compare(paths.slice(data, i, i + want.len), want) == 0:
+            return true
+        i += 1
+    return false
+
+func run(index: Int) -> Bool
+uses io, link:
+    let name = field(58)
+    let origin = field(64)
+    let helper = field(61)
+    let expected = field(33)
+    let src = field(62)
+    let positive = s.is(helper, "RequireCheckOK") || s.is(helper, "RequireFileCheckOK")
+    t.require(name != 0 && origin != 0 && src != 0 &&
+        (positive || s.is(helper, "RequireCheckErrorContains") ||
+        s.is(helper, "RequireFileCheckErrorContains") ||
+        s.is(helper, "RequireFileSemanticCheckErrorContains")) &&
+        positive == (expected == 0), "invalid semantic helper case")
+    let dir = paths.join(t.root(), t.numeric(index))
+    files.close(paths.directories(dir, true))
+    t.enter(dir)
+    input = paths.child(dir, "test.tetra")
+    paths.install(input, -1, s.text(src))
+    let code = check(0)
+    let out = stdout
+    let err = stderr
+    var parity = true
+    for mode in 1..<3:
+        if check(mode) != code || out != stdout || err != stderr:
+            parity = false
+    if !parity:
+        parity_errors += 1
+    var matches = code == 0 && err == 0
+    if !positive:
+        matches = code == 1 && out == 0 && contains(err, expected)
+    if !matches || !parity:
+        failures += 1
+        bin.raw("FAIL ")
+        s.emit(name)
+        bin.byte0(32)
+        s.emit(origin)
+        if !parity:
+            bin.raw(" cache parity")
+        bin.raw(" expected ")
+        s.emit(helper)
+        bin.byte0(32)
+        s.emit(expected)
+        bin.raw("; clean exit ")
+        bin.number(code)
+        bin.byte0(10)
+        s.emit(err)
+        bin.send(2)
+        bin.rewind(0)
+    return positive
+
+func main() -> Int
+uses io, link:
+    t.open("semantics", 2)
+    output = w.allocate(1048576)
+    errors = w.allocate(1048576)
+    defer:
+        w.close(output)
+        w.close(errors)
+        t.close()
+    book = paths.read(s.literal("testdata/selfhost/semantics.entries"))
+    let pin = "62a34e23f3482b6385833da97f601536c2e7bd69edf67719fb9f21a5a917a49c"
+    t.require(s.is(content.hash(s.text(book)), pin), "unreviewed semantic fixtures")
+    var count = 0
+    var positives = 0
+    while cursor < s.text(book).len:
+        count += 1
+        if run(count):
+            positives += 1
+    t.log("semantic cases", count)
+    t.log("semantic positives", positives)
+    t.log("semantic parity errors", parity_errors)
+    t.log("semantic mismatches", failures)
+    t.require(count == 418 && positives == 55 && failures == 0, "semantic contracts")
+    print("PASS 418 direct semantic checks with reference expectations\n")
+    return 0

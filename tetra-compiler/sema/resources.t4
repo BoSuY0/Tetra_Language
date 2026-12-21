@@ -229,7 +229,7 @@ uses io:
         i += 1
     return id
 
-func visit(tree: Int, t: Int, reason: Int) -> Int
+func visit(tree: Int, t: Int, reason: Int, view: Bool) -> Int
 uses io:
     var row = tree
     while row != 0 && visited[row] != generation:
@@ -246,13 +246,13 @@ uses io:
                     if deepest < lifetimes[row]:
                         deepest = lifetimes[row]
             else if reason == 0:
-                places.verify(row, t, inquiry == t)
+                places.verify(row, t, inquiry == t, view)
             else:
                 places.finalize(row, t, reason)
         else:
             if fields[row] == ALIAS && reason < 0:
                 aliased = true
-            visit(item, t, reason)
+            visit(item, t, reason, view)
         row = tails[row] as Int
     return tree
 
@@ -265,7 +265,7 @@ uses io:
     generation += 1
     deepest = 0
     authority = 0
-    visit(current, 0, -1)
+    visit(current, 0, -1, false)
     return authority
 
 pub func floor() -> Int:
@@ -422,17 +422,23 @@ uses io:
             while at != 0:
                 generation += 1
                 if includes(places.source(at), identity):
+                    if sym.slice(ty):
+                        return lex.reset_loan(t, sym.token(slot + 65536))
                     return lex.ownership(t, "cannot reset island while a borrowed view is alive")
                 at = places.alternative(at)
         slot -= 1
     return identity
 
-pub func verify(t: Int) -> Int
+func validate(t: Int, view: Bool) -> Int
 uses io:
     if current != 0:
         generation += 1
-        visit(current, t, 0)
+        visit(current, t, 0, view)
     return current
+
+pub func verify(t: Int) -> Int
+uses io:
+    return validate(t, false)
 
 // A slice can carry an existing island identity. An ordinary slice does
 // not create one, so no ownership journal is needed for a plain array.
@@ -454,13 +460,13 @@ uses io:
     // on use, without consulting an inactive arm's slice dependencies.
     if mask == VIEW && variants.tagged(ty) && lex.eq(t - 1, "match"):
         return current
-    return verify(t)
+    return validate(t, mask == VIEW)
 
 pub func finalize(t: Int, reason: Int) -> Int
 uses io:
     if current != 0:
         generation += 1
-        visit(current, t, reason)
+        visit(current, t, reason, false)
     return set(0)
 
 pub func read(id: Int) -> Int
@@ -605,7 +611,7 @@ pub func project(tree: Int, column: Int, t: Int) -> Int
 uses io:
     if masks[tree] as Int & WINDOW != 0:
         generation += 1
-        visit(tree, t, 0)
+        visit(tree, t, 0, false)
     return set(field(tree, column, t))
 
 pub func member(tree: Int, column: Int, t: Int) -> Int

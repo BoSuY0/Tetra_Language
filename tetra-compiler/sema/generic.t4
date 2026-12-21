@@ -243,15 +243,16 @@ uses io:
     if sym.argtype(actual, 0) != ty:
         return lex.error(sym.argname(actual, 0), "self parameter must match the receiver type")
     if !equivalent(substitute(sym.typ(requirement), -pair), sym.typ(actual)):
-        return lex.error(sym.token(actual), "protocol result mismatch")
+        return lex.error(sym.token(actual), "protocol result mismatch: return type differs")
     if sym.effect(actual) & sym.effect(requirement) != sym.effect(requirement):
         return lex.effects(t, "protocol method is missing required effects")
     var i: Int = 0
     while i < sym.size(actual):
         let required = substitute(sym.argtype(requirement, i), -pair)
-        if !equivalent(required, sym.argtype(actual, i)) ||
-           sym.mode(requirement, i) != sym.mode(actual, i):
+        if !equivalent(required, sym.argtype(actual, i)):
             return lex.error(sym.argname(actual, i), "protocol parameter mismatch")
+        if sym.mode(requirement, i) != sym.mode(actual, i):
+            return lex.error(sym.argname(actual, i), "protocol parameter ownership mismatch")
         i += 1
     return actual
 

@@ -21,6 +21,7 @@ const VACANT: Int = 12
 const FILLED: Int = 13
 const UNCERTAIN: Int = 14
 const WATCH: Int = 15
+pub const RESET: Int = 16
 
 // Store bindings, resource state and slot initialization in the same
 // branch journal as moves. Positive facts require all paths to agree.
@@ -382,20 +383,55 @@ pub func fresh(node: Int) -> Int:
 pub func transferred(node: Int) -> Bool:
     return reasons[heads[RESOURCES + node] as Int] == TRANSFER as u8
 
-pub func verify(node: Int, t: Int, status: Bool) -> Int
+// Only resource journal entries use a negative path to mark a conditional
+// finalization. Never treat a conditional finalization as a live resource.
+func unavailable(state: Int, t: Int, view: Bool) -> Int
+uses io:
+    let reason = reasons[state] as Int
+    var first = t
+    var last = t
+    let projection = lex.eq(t, "[") || lex.eq(t, ".")
+    if projection && t > 1 && lex.kind(t - 1) == 1:
+        last -= 1
+        first = last
+        while first > 2 && lex.eq(first - 1, ".") && lex.kind(first - 2) == 1:
+            first -= 2
+    else if lex.kind(t) == 1:
+        last = end(t) - 1
+    let named = lex.kind(first) == 1 && lex.end(last) - lex.begin(first) <= 160
+    if reason == RELEASED && !view && !projection:
+        if paths[state] < 0:
+            return lex.ownership(t, "resource may have been dropped after control-flow merge")
+        if named:
+            return lex.named_owner(t, first, last, "cannot use dropped resource '", "'")
+        return lex.ownership(t, "cannot use dropped island resource")
+    if reason == CLOSED:
+        if paths[state] < 0:
+            if named:
+                return lex.named_owner(t, first, last, "cannot use closed resource '",
+                    "': it may have been closed after control-flow merge")
+            return lex.ownership(t, "resource may have been closed after control-flow merge")
+        if named:
+            return lex.named_owner(t, first, last, "cannot use closed resource '", "'")
+        return lex.ownership(t, "cannot use closed resource")
+    if reason == JOINED:
+        if paths[state] < 0:
+            return lex.ownership(t, "resource may have been joined after control-flow merge")
+        if named:
+            return lex.named_owner(t, first, last, "cannot use joined resource '", "'")
+        return lex.ownership(t, "cannot use joined resource")
+    if named:
+        return lex.named_owner(t, first, last, "cannot use consumed value '", "'")
+    return lex.ownership(t, "cannot use consumed value")
+
+pub func verify(node: Int, t: Int, status: Bool, view: Bool) -> Int
 uses io:
     let encoded = RESOURCES + node
     let state = heads[encoded] as Int
     if state != 0:
-        if reasons[state] == RELEASED as u8:
-            return lex.ownership(t, "cannot use dropped island resource")
-        if reasons[state] == CLOSED as u8:
-            if status:
-                return node
-            return lex.ownership(t, "cannot use closed resource")
-        if reasons[state] == JOINED as u8:
-            return lex.ownership(t, "cannot use joined resource")
-        return lex.ownership(t, "cannot use consumed value")
+        if reasons[state] == CLOSED as u8 && status:
+            return node
+        return unavailable(state, t, view)
     if registering:
         if count >= 8192:
             return lex.ownership(t, "deferred resource limit")
@@ -785,6 +821,11 @@ pub func join_paths(mark: Int, ways: Int) -> Int:
         let slot = slots[i] as Int
         if reasons[i] == FILLED as u8 && paths[i] != 0 && ways > 1 && !all_filled(mark, i, ways):
             reasons[i] = 0u8
+        // A finalization observed on an incoming path may reach the use.
+        // There is no projection path in a resource entry. Keep this flag
+        // for the diagnostic without scanning sibling arms at every join.
+        if slot >= RESOURCES && slot < CELLS && ways > 1:
+            paths[i] = -1
         previous[i] = heads[slot]
         heads[slot] = i as u16
     return changes

@@ -829,14 +829,14 @@ uses io:
             ty = closures.contextual_literal(sym.argtype(id, index), env)
         else if mode == 2:
             if lex.kind(start) != 1:
-                return lex.ownership(start, "inout argument requires a mutable binding")
+                return lex.ownership(start, "inout argument must be a mutable local value")
             ty = mutable_argument(lex.ident(), mark, true)
             if sym.slice(ty) || ty == 3 || sym.record(ty):
                 let cell_id = sym.lookup(sym.owner(sym.current()), start)
                 let unknown = dynamic || interfaces.imported(sym.owner(id))
                 loans.mutation(cell_id, start, ty, id, index, unknown)
             if !lex.eq(lex.at(), ",") && !lex.eq(lex.at(), ")"):
-                return lex.ownership(start, "inout argument requires a mutable binding")
+                return lex.ownership(start, "inout argument must be a mutable local value")
         else if single && raw.handle(sym.argtype(id, index)):
             let owner_id = sym.lookup(sym.owner(sym.current()), lex.ident())
             sym.compatible(start, sym.argtype(id, index), sym.typ(owner_id))
@@ -2456,7 +2456,7 @@ uses io:
             sym.require(t, 513)
             permission(t, 1)
         if unsafe_depth == 0:
-            return lex.effects(t, "capability acquisition requires unsafe")
+            return lex.effects(t, "capability acquisition is only allowed in unsafe blocks")
         lex.need("(")
         lex.need(")")
         ir.emit(ir.IMM, 1, 1)
