@@ -45,7 +45,7 @@ uses io, link:
     files.close(parent)
     return exe
 
-func compile(exe: Int, file: borrow String, bundled: Bool) -> Int
+func compile(exe: Int, file: borrow String, bundled: Bool, first: Bool) -> Int
 uses io, link:
     let dst = t.path_in(file)
     var cmd = t.command(exe)
@@ -53,7 +53,7 @@ uses io, link:
     t.arg(cmd, "--no-incremental")
     if bundled:
         t.arg(cmd, "--bundle-toolchain")
-    else:
+    else if first:
         t.arg(cmd, "--memory-runtime-v2")
     t.arg(cmd, "-I")
     t.arg(cmd, ".")
@@ -81,10 +81,15 @@ uses io, link:
     t.open("rebuild", 2)
     defer:
         t.close()
-    let first = compile(seed(), "stage1", false)
-    let second = compile(first, "stage2", true)
-    let third = compile(second, "stage3", true)
+    let bootstrap = seed()
+    let first = compile(bootstrap, "stage1", false, true)
+    let second = compile(first, "stage2", true, false)
+    let third = compile(second, "stage3", true, false)
     same(second, third)
     same(second, t.cc())
-    print("PASS verified seed, identical stages 2 and 3 and launcher\n")
+    // A stage-one heap belongs to its creator. A forked CLI operation
+    // such as Surface golden cannot finalize that heap in the child.
+    // Rebuild the seed with the ordinary allocator, without the bundle.
+    same(bootstrap, compile(third, "recovery", false, false))
+    print("PASS verified seed, identical stages 2 and 3, launcher and recovery build\n")
     return 0

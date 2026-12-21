@@ -37,7 +37,7 @@ or missing or duplicate completion message fails the gate. Look for the final
 | Suite | Behavior checked |
 | --- | --- |
 | native_smoke | Asset indexes and pins, 140 live smoke results, copied CLI and heap routes |
-| native_rebuild | Both seed digests, three stages, byte equality of stages 2, 3 and the CLI |
+| native_rebuild | Both seed digests, exact seed rebuild, identical stages 2, 3 and CLI |
 | native_contracts | CLI status, lock repair, text and JSON errors, target rows and isolation |
 | native_reports | Doctor, Markdown, HTML, format errors, interfaces and release hashes |
 | native_fixtures | Current paths for the legacy Capsule matrix, lock digest and NeedMap |
@@ -62,6 +62,13 @@ or missing or duplicate completion message fails the gate. Look for the final
 The workspace and package suites use a verified, byte-identical compiler copy in
 the private directory. This isolates the compiler from undeclared library roots.
 The source and asset tests use the checkout directly.
+
+The unbundled recovery seed must reproduce itself with the default allocator.
+Only stage 1 uses `--memory-runtime-v2`. Never store stage 1 as the recovery seed:
+its heap shutdown checks require the original process, and a child of
+`surface golden` cannot finalize that heap. The native gate builds the ordinary
+unbundled compiler with stage 3 and compares it byte for byte with the decoded seed.
+See the [seed procedure](../../docs/plans/b10-incremental-linux-x64.md#bootstrap-seed).
 
 ## Oracle and boundaries
 
