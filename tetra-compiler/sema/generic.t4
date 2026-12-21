@@ -256,13 +256,19 @@ uses io:
             return lex.error(sym.argname(actual, i), "protocol parameter mismatch")
         if sym.mode(requirement, i) != sym.mode(actual, i):
             let start = bin.pos()
-            bin.number(i + 1)
+            if i == 0:
+                bin.raw("self")
+            else:
+                bin.number(i + 1)
             bin.raw(" ownership differs: expected '")
             bin.raw(sig.qualifier(sym.mode(requirement, i)))
             bin.raw("', got '")
             bin.raw(sig.qualifier(sym.mode(actual, i)))
             bin.byte0(39)
             diagnostic.mark(2101)
+            if i == 0:
+                return lex.detail(sym.argname(actual, i), "protocol parameter mismatch: ",
+                    bin.tail(start))
             return lex.detail(sym.argname(actual, i), "protocol parameter ", bin.tail(start))
         i += 1
     return actual

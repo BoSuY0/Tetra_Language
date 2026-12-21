@@ -135,9 +135,9 @@ uses io, link:
         limit = 5
     let prefix = s.join(s.literal(worker), root, t.numeric(maximum))
     t.write("edge.t4", s.join(prefix, "", body))
-    return edge_status(maximum, limit, detail)
+    return edge_status(maximum, limit, detail, false)
 
-func edge_status(maximum: Int, limit: Int, detail: borrow String) -> Int
+func edge_status(maximum: Int, limit: Int, detail: borrow String, indirect: Bool) -> Int
 uses io, link:
     var cmd = t.command(t.cc())
     t.arg(cmd, "check")
@@ -150,7 +150,10 @@ uses io, link:
     var d = fields.parse(t.err())
     defer:
         doc.close(d)
-    let lead = s.join(s.literal("budget context for "), detail, 0)
+    var prefix = "budget context for "
+    if indirect:
+        prefix = "insufficient caller budget context: "
+    let lead = s.join(s.literal(prefix), detail, 0)
     let minimum = s.join(lead, " requires caller budget at least ", t.numeric(limit))
     let want = s.join(minimum, ", got ", t.numeric(maximum))
     if fields.required(d, 0, "message") != want:
@@ -177,6 +180,10 @@ uses io, link:
     var detail = "call to callback 'f'"
     if kind == 0:
         bin.raw("    let f: fn(Int) -> Int uses budget = callee\n    return f(41)\n")
+    else if kind == 4:
+        bin.raw("    let cb: fn(Int) -> Int uses budget = callee\n")
+        bin.raw("    let forwarded = cb\n    return forwarded(41)\n")
+        detail = "call to callback 'forwarded'"
     else if kind == 1:
         bin.raw("    return cb(41)\n")
         detail = "function-typed global call 'cb'"
@@ -186,7 +193,29 @@ uses io, link:
         bin.raw("    return apply(41, callee)\n")
         detail = "call to 'callee'"
     t.write("edge.t4", s.capture(0))
-    return edge_status(maximum, 6, detail)
+    return edge_status(maximum, 6, detail, kind != 2)
+
+func receiver() -> Int
+uses io, link:
+    let ty = "struct Box:\n    x: Int\nprotocol P:\n    func get(self: Self) -> Int\n"
+    let method = "extension Box:\n    func get(self: borrow Box) -> Int:\n        return self.x\n"
+    let entry = "impl Box: P\nfunc main() -> Int:\n    return 0\n"
+    let src = s.join(s.literal(ty), method, s.literal(entry))
+    let msg = "protocol parameter mismatch: self ownership differs: expected 'owned', got 'borrow'"
+    for i in 0..<2:
+        var input = src
+        if i == 0:
+            input = t.replace(input, "borrow Box", s.literal("Box"))
+        t.write("receiver.t4", input)
+        var cmd = t.command(t.cc())
+        t.arg(cmd, "check")
+        t.path(cmd, t.path_in("receiver.t4"))
+        t.run(cmd, i)
+        if i == 0:
+            t.require(t.err() == 0, "valid receiver")
+        else:
+            t.require(t.occurrences(t.err(), msg) == 1, "receiver qualifier")
+    return 0
 
 func main() -> Int
 uses io, link:
@@ -211,5 +240,8 @@ uses io, link:
         callback(i, 6)
     callback(3, 5)
     callback(3, 6)
+    callback(4, 5)
+    callback(4, 6)
+    receiver()
     print("PASS caller budget denial and executable result\n")
     return 0

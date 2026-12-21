@@ -521,6 +521,9 @@ uses io:
         bin.raw(", got ")
         bin.number(budgets[active])
         diagnostic.mark(2105)
+        // An indirect edge names the binding, not the underlying declaration.
+        if name != token(id):
+            return lex.detail(t, "insufficient caller budget context: ", bin.tail(start))
         return lex.detail(t, "budget context for ", bin.tail(start))
     return id
 
