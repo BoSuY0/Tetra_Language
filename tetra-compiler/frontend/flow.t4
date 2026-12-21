@@ -884,7 +884,7 @@ uses io:
     let base = places.loop_start(incoming)
     let falls = block(indent) != 1
     if falls:
-        places.loop_ready(lex.at())
+        places.loop_ready(lex.at(), false)
     places.next_path(incoming, sym.depth(), falls)
     places.join_paths(incoming, 2)
     places.loop_end(base, saved, lex.at())
@@ -1121,6 +1121,14 @@ uses io:
         return 0
     if lex.eq(t, "free"):
         return lex.ownership(t, "free(island) is no longer accepted; use drop(island)")
+    // A match is a value expression, not a place. Resolve its alternatives
+    // before rejecting the drop so a common loan still has a source.
+    if lex.eq(t, "drop") && lex.eq(t + 1, "(") && lex.eq(t + 2, "match"):
+        lex.take()
+        lex.take()
+        let result = value(indent, 0)
+        lex.need(")")
+        return leases.reject_temporary(t, result)
     if lex.accept("defer"):
         if deferring != 0:
             return lex.error(t, "nested defer")
@@ -1585,6 +1593,7 @@ uses io:
                 return lex.error(sym.token(id), "missing return")
             ir.emit(ir.IMM, 0, 0)
             outcome.finish(false)
+        leases.verify_returns()
         cleanup.leave(deferred)
         ir.patch(head, sym.stack())
         retain(id, head)

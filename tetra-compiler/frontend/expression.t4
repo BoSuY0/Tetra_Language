@@ -478,7 +478,7 @@ uses io:
             if !implicit_integer(start, expected, ty):
                 convert(t, expected, ty)
             if sym.slice(ty) && leases.value() == 0:
-                leases.message_view(start)
+                leases.payload_loan(start, views.argument_source(prior, 0, ty))
             tree = leases.variant(tree, tag, field, start)
             if sym.slice(ty) && members.supported():
                 slots.observe(t, start)
@@ -1006,6 +1006,7 @@ uses io:
         cleanup.commit(pending)
         views.combine(provenance)
         return construct(id + 32)
+    leases.result(t, id, dynamic)
     views.result(provenance, id, dynamic, suspend)
     if suspend && host.object():
         if host.ilp32():

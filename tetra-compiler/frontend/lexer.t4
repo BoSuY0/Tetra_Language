@@ -228,6 +228,14 @@ uses io:
     diagnostic.mark(2102)
     return named(t, name, name, prefix, suffix)
 
+// The text diagnostic already identifies the operation. Give structured
+// clients the enclosing declaration, as in the editor's missing-uses fix.
+pub func missing_io(t: Int, name: Int) -> Int
+uses io:
+    if diagnostic.enabled() && name > 0:
+        return named_effect(t, name, "function '", "' uses effect 'io' but does not declare it")
+    return effects(t, "missing uses effect 'io'")
+
 pub func named_effect(t: Int, name: Int, prefix: borrow String, suffix: borrow String) -> Int
 uses io:
     diagnostic.mark(2103)

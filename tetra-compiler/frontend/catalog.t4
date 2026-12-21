@@ -1853,7 +1853,8 @@ uses io:
                     scheduler = true
                 if (host.deterministic_clock() || host.desktop_scheduler()) && clock:
                     scheduler = true
-                if lex.eq(t, "task_spawn_i32") || actor_api.task(t) || actor_api.typed(t):
+                if lex.eq(t, "task_spawn_i32") || lex.eq(t, "task_join_i32") ||
+                   actor_api.task(t) || actor_api.typed(t):
                     scheduler = true
                 if lex.eq(t, "sleep_ms") || lex.eq(t, "sleep_until") || lex.eq(t, "timer_ready"):
                     scheduler = true

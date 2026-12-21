@@ -116,9 +116,12 @@ the shared island factory where the source expression requires it.
 negatives to fail for the stated reason. It compares exit status, stdout
 and stderr across clean, bare, project and explicit directory checks. It does not run
 the programs or claim to test Go lowering objects. Cache parity alone does
-not satisfy a diagnostic assertion. This suite currently exposes unresolved
-diagnostic differences. They fail the command. Read the individual FAIL
-lines even if the cache parity counter is zero. Table-driven, generated and
+not satisfy a diagnostic assertion. For the three independent setup errors documented
+in [n44c](../../tetra-compiler/MIGRATION.md), require the original program's exact earlier
+error, the reference assertion on a valid setup and a passing control. The mixed pointer
+and integer arms, forged task and invalid task error type remain negative inputs.
+Additional controls check origin, ownership transfer and loop edges in all four modes.
+Read the individual FAIL lines even if the cache parity counter is zero. Table-driven, generated and
 multi-file reference cases need separate fixtures; there is no implicit
 pass for those tests.
 

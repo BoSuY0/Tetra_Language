@@ -1615,6 +1615,10 @@ uses io:
             if colon > name && lex.eq(colon, ":"):
                 let insert = lex.begin(colon)
                 analysis.missing_io(lex.begin(name), lex.end(name), insert, actions[active] != 0)
+        if mask == 1:
+            return lex.missing_io(t, ids[active])
+        if mask == 64:
+            return lex.effects(t, "missing uses effect 'runtime'")
         if mask & 1 != 0 && actions[active] & 1 == 0:
             return lex.effects(t, "missing uses effect 'io'")
         return lex.effects(t, "missing uses effect")

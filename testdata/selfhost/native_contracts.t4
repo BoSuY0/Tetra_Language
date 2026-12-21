@@ -171,7 +171,14 @@ uses io, link:
     t.require(s.is(doc.required(d, 0, "severity"), "error") &&
         paths.absolute(doc.required(d, 0, "file")) == path &&
         json.integer(d, 0, "line") > 0 && json.integer(d, 0, "column") > 0 &&
-        t.occurrences(code, "TETRA") == 1 && t.occurrences(msg, diagnostic) > 0, name)
+        t.occurrences(code, "TETRA") == 1, name)
+    if s.is(fixture, "effect"):
+        // CLI diagnostics have six scalar fields. The edit belongs to LSP.
+        t.require(json.token(d, 0).next == 13 && json.integer(d, 0, "line") == 4 &&
+            json.integer(d, 0, "column") == 5 &&
+            s.is(msg, "function 'main' uses effect 'io' but does not declare it"), name)
+    else:
+        t.require(t.occurrences(msg, diagnostic) > 0, name)
     if s.is(fixture, "move") || s.is(fixture, "resource_move"):
         t.require(s.is(code, "TETRA2101"), "ownership code")
     if s.is(fixture, "effect") || s.is(fixture, "cap"):
@@ -196,8 +203,10 @@ uses io, link:
             t.arg(cmd, "--incremental")
             t.path(cmd, t.path_in("cache"))
         t.path(cmd, file)
-        t.run(cmd, 1)
+        t.require(t.run(cmd, 1) == 0, "text diagnostic on stdout")
         t.require(t.occurrences(t.err(), diagnostic) > 0, "wrong diagnostic")
+        if s.is(s.literal(name), "effect"):
+            t.require(s.is(t.err(), "4:5: 'print': missing uses effect 'io'\n"), name)
         if i == 0:
             reference = t.err()
         else if t.err() != reference:

@@ -91,9 +91,10 @@ uses io:
 
 func fixes() -> Int
 uses io:
-    fix("module main\nfunc main() -> Int:\n    print(\"🌐\")\n    return 0\n")
-    fix("module main\nfunc main() -> Int:\n    let x = 2\n    x = 0\n    return x\n")
-    fix("module main\nfunc main() -> Int:\n    return item.cost() - 9\n")
+    fix("module main\nfunc main() -> Int:\n    print(\"🌐\")\n    return 0\n", false)
+    fix("module main\n\nfunc main() -> Int:\n    print(\"no grant\")\n    return 0\n", true)
+    fix("module main\nfunc main() -> Int:\n    let x = 2\n    x = 0\n    return x\n", false)
+    fix("module main\nfunc main() -> Int:\n    return item.cost() - 9\n", false)
     print("PASS rechecked effect, mutability and import fixes\n")
     return 0
 

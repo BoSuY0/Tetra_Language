@@ -383,6 +383,12 @@ uses io:
 // Use the live loan edges (including their token identity), never the alias spelling.
 func loan_source(first: Int, local: Int) -> Int:
     let id = sym.current()
+    var binding = local
+    if binding == 0 && sources >> INPUT_SHIFT == first + 1:
+        binding = inputs[first]
+    let projected = leases.projected_loan(binding)
+    if projected != 0:
+        return projected
     var owner = 0
     var i = 0
     while i < sym.size(id):

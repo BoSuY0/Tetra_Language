@@ -40,6 +40,7 @@ var labels: [4096]Int
 var revoked: [16384]Int
 const ELEMENT: Int = -1
 const MERGED: Int = -2
+const BREAK_MOVE: Int = -3
 var direct_argument: Int
 var call_mark: Int
 var guards: [4096]Int
@@ -556,6 +557,9 @@ uses io:
             "' consumed more than once in this call")
     let path = paths[entry]
     let part = revoked[entry]
+    if part == BREAK_MOVE:
+        return lex.named_owner(t, name, name, "cannot use consumed value '",
+            "' after loop (break: consumed)")
     if part == ELEMENT:
         return lex.named_owner(t, name, name, "use after move: cannot use consumed value '",
             ".$elem'")
@@ -812,7 +816,12 @@ uses io:
     var part = 0
     while index > 0:
         let exits = lex.eq(t - 1, "return") && !registering
-        if index <= repeated && !exits && (field == 0 || owners[index] == 0 || !lex.eq(t - 1, "=")):
+        // A whole value passed by consume may exit the loop on this path.
+        // Keep the move in the branch journal until we see the actual edge.
+        let whole = index == slot && field == t && t != 0 && end(t) == t + 1 &&
+            owners[index] == 0 && !registering
+        if index <= repeated && !exits && !whole &&
+           (field == 0 || owners[index] == 0 || !lex.eq(t - 1, "=")):
             if lex.kind(t) == 1:
                 return lex.named_owner(t, t, end(t) - 1, "cannot use consumed value '",
                     "' on the next iteration: cannot consume an outer owner in a repeated block")
@@ -848,12 +857,20 @@ pub func edge_mark() -> Int:
 
 // A loop-local handoff can use an incoming owner only if every back
 // edge restores it. Checking at lookup alone misses a final continue.
-pub func loop_ready(t: Int) -> Int
+pub func loop_ready(t: Int, explicit: Bool) -> Int
 uses io:
     var i = loop_base
     while i < changes:
         i += 1
         let slot = slots[i] as Int
+        if slot <= repeated && reasons[i] == CONSUMED as u8 && !restored(i) &&
+           !(explicit && lex.eq(t, "break")):
+            let source = paths[i]
+            if explicit:
+                return lex.named_owner(t, source, source, "cannot use consumed value '",
+                    "' on the next iteration (continue: consumed)")
+            return lex.named_owner(source, source, source, "cannot use consumed value '",
+                "' on the next iteration: cannot consume an outer owner in a repeated block")
         if slot <= repeated && reasons[i] == EMPTY as u8 && !restored(i):
             return lex.ownership(t, "collection element must be restored on every loop path")
         if slot <= repeated && owners[slot] != 0 && gone(slot):
@@ -864,13 +881,14 @@ uses io:
 // can reach the loop exit without applying them to a sibling branch.
 pub func loop_edge(t: Int) -> Int
 uses io:
-    loop_ready(t)
+    loop_ready(t, true)
     var i = loop_base
     while i < changes:
         i += 1
         let slot = slots[i] as Int
         if slot < ALIASES:
-            if slot > repeated || reasons[i] != WATCH as u8 || restored(i):
+            let moved = reasons[i] == CONSUMED as u8 && lex.eq(t, "break")
+            if slot > repeated || !moved && reasons[i] != WATCH as u8 || restored(i):
                 continue
         else:
             if slot >= CELLS || slot < RESOURCES && slot - ALIASES > repeated:
@@ -895,6 +913,8 @@ uses io:
         let slot = loop_slots[edge_count] as Int
         let reason = loop_states[edge_count] as Int
         record(slot, loop_values[edge_count], reason, t)
+        if slot < ALIASES && reason == CONSUMED:
+            revoked[changes] = BREAK_MOVE
     return edge_count
 
 // Unlink all local changes before checking a sibling path. Only unrepaired
