@@ -45,6 +45,7 @@ pub func source(i: Int) -> Int:
 pub func callback(i: Int, id: Int) -> Int
 uses io:
     roots.address(id)
+    sym.remember_callback(initialized[i], id)
     if sym.kind(initialized[i]) == 1:
         sym.bind(initialized[i], id)
     values[i] = id

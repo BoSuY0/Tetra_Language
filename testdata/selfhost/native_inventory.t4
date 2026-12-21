@@ -1,0 +1,443 @@
+// Maintenance only. Read the frozen cross-run inventory and the declarations
+// as data. Never execute a legacy test or give credit for a literal match.
+module native_inventory
+
+import backend_tool as t
+import case_records as rec
+import driver.content as content
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import link.image as bin
+import native_review as review
+import runtime.files as files
+import runtime.stream as stream
+
+var data: w.Buffer
+var size: Int
+var at: Int
+var col: [13]Int
+var kind: [1048576]Int
+var verdict: [1048576]Int
+var declared: [1048576]Int
+var roots: [16000]Int
+var names: [1048576]Int
+var first: [1048576]Int
+var sibling: [1048576]Int
+var matched: [1048576]Int
+var location: [1048576]Int
+var helpers: [1048576]Int
+var seen_name: [1048576]Int
+var duplicates: Int
+var parents: Int
+var nested: Int
+var outputs: Int
+var top: Int
+var path: Int
+var historical: Bool
+var line: Int
+var base: Int
+var start: Int
+var label: Int
+var total: Int
+var sites: Int
+var full: Int
+var count: Int
+var offsets: [131072]Int
+var lengths: [131072]Int
+var rows: [131072]Int
+var columns: [131072]Int
+
+func read(file: Int) -> Int
+uses io:
+    size = files.read(-100, s.text(file), data)
+    at = 0
+    return t.require(size > 0 && size < 16777216, "empty or truncated inventory input")
+
+func byte(i: Int) -> Int:
+    if i < 0 || i >= size:
+        return -1
+    return w.byte_at(data, i)
+
+func slice(a: Int, b: Int) -> Int
+uses io:
+    return s.intern(w.view(data, a, b - a))
+
+func record(limit: Int) -> Bool
+uses io:
+    if at >= size:
+        return false
+    var n = 0
+    while at < size:
+        let from = at
+        while at < size && byte(at) != 10 && byte(at) != 9:
+            at += 1
+        if n < limit:
+            col[n] = slice(from, at)
+        n += 1
+        at += 1
+        if byte(at - 1) == 10:
+            break
+    t.require(n >= limit && at <= size, "short inventory record")
+    return true
+
+func status(id: Int) -> Int
+uses io:
+    if s.is(id, "pass"):
+        return 112
+    if s.is(id, "fail"):
+        return 102
+    if s.is(id, "skip"):
+        return 115
+    t.require(s.is(id, ""), "unknown historical outcome")
+    return 45
+
+func outcomes(first0: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    for i in first0..<first0 + 3:
+        bin.byte0(status(col[i]))
+    return s.capture(mark)
+
+func group(id: Int) -> Int
+uses io:
+    if s.is(id, "unmapped: no per-test equivalence asserted"):
+        return 85
+    if s.is(id, "native_corpus (literal check/build only; see IDs)"):
+        return 76
+    if s.is(id, "reference API or internal; no equivalence claimed"):
+        return 73
+    if s.is(id, "reference tooling; not evidence of native behavior"):
+        return 84
+    if t.occurrences(id, "native_semantics:") == 1:
+        return 83
+    if t.occurrences(id, "native_lifetimes:") == 1:
+        return 66
+    if t.occurrences(id, "native_corpus.diagnostic_pair") == 1:
+        return 74
+    return 79
+
+func prefix(id: Int, stop: Int) -> Int
+uses io:
+    let name = s.text(id)
+    var i = 0
+    while i < name.len && w.view_byte(name, i) != stop:
+        i += 1
+    return s.intern(paths.slice(name, 0, i))
+
+func tables() -> Int
+uses io:
+    read(t.parameter(2))
+    t.require(record(7) && s.is(col[6], "coverage"), "map header")
+    while record(7):
+        let id = s.join(col[0], "\t", col[1])
+        t.require(kind[id] == 0 && parents < 16000, "duplicate historical mapping")
+        kind[id] = group(col[6])
+        verdict[id] = outcomes(2)
+        roots[parents] = id
+        parents += 1
+        if seen_name[col[1]] != 0:
+            duplicates += 1
+        seen_name[col[1]] = id
+    read(t.parameter(3))
+    while record(6):
+        let key = s.join(col[0], "\t", col[1])
+        t.require(names[key] == 0, "duplicate inventory result")
+        names[key] = col[1]
+        if s.is(col[2], "0"):
+            t.require(kind[key] != 0 && verdict[key] == outcomes(3), "map/inventory conflict")
+            top += 1
+        else:
+            let parent = s.join(col[0], "\t", prefix(col[1], 47))
+            t.require(kind[parent] != 0 && key != parent, "orphan nested test")
+            verdict[key] = outcomes(3)
+            sibling[key] = first[parent]
+            first[parent] = key
+            nested += 1
+    return t.require(top == parents && top == 15458 && nested == 28414, "inventory drift")
+
+func evidence(id: Int, proof: Int) -> Int
+uses io:
+    t.require(names[id] != 0 && matched[id] == 0, "missing or duplicate evidence")
+    matched[id] = proof
+    return 0
+
+func semantics() -> Int
+uses io:
+    rec.open(paths.read(s.literal("testdata/selfhost/semantics.entries")))
+    var index = 0
+    while rec.tag() != 0:
+        let name = rec.field(58)
+        let where = rec.field(64)
+        let helper = rec.field(61)
+        rec.field(33)
+        rec.field(62)
+        let id = s.join(paths.parent(prefix(where, 58)), "\t", name)
+        index += 1
+        t.require(kind[id] == 83, "unexpected semantic credit")
+        evidence(id, s.join(s.literal("S"), "", t.numeric(index)))
+        location[id] = where
+        helpers[id] = s.join(s.literal("testkit."), "", helper)
+    return t.require(index == 418, "semantic book count")
+
+func lifetimes(book: borrow String, symbol: borrow String) -> Int
+uses io:
+    read(s.literal(book))
+    var index = 0
+    while at < size:
+        let end = lines.end(w.view(data, 0, size), at)
+        if byte(at) == 58:
+            index += 1
+            let lead = s.literal("cli/internal/cmd\tTestCheckCommandJSONDiagnosticsFor")
+            var name = slice(at + 1, end)
+            if t.occurrences(name, " ") > 0:
+                name = t.replace(name, " ", s.literal("_"))
+            let id = s.join(lead, "", name)
+            t.require(kind[s.join(lead, "", prefix(name, 47))] == 66, "CLI test drift")
+            evidence(id, s.join(s.literal(symbol), "", t.numeric(index)))
+        at = end + 1
+    return index
+
+func advance() -> Int:
+    if byte(at) == 10:
+        line += 1
+        base = at + 1
+    at += 1
+    return at
+
+func word(c: Int) -> Bool:
+    return c == 95 || c >= 97 && c < 123 || c >= 65 && c < 91 || c >= 48 && c <= 57
+
+func quoted(c: Int) -> Int
+uses io:
+    advance()
+    while at < size && byte(at) != c:
+        if c != 96 && byte(at) == 92:
+            advance()
+        advance()
+    t.require(at < size, "unterminated string or rune")
+    return advance()
+
+func token(i: Int) -> Int
+uses io:
+    if i < 0 || i >= count:
+        return 0
+    return slice(offsets[i], offsets[i] + lengths[i])
+
+func equal(i: Int, text: borrow String) -> Bool:
+    return i >= 0 && i < count && files.equal(w.view(data, offsets[i], lengths[i]), text)
+
+func site(i: Int) -> Bool:
+    if i + 1 >= count || !equal(i + 1, "(") || !word(byte(offsets[i])):
+        return false
+    // Include helper dispatch, not just direct failures. No assumption
+    // that an indirect call or one Run site proves all dynamic variants.
+    return equal(i + 2, "t") || w.equals_text(data, offsets[i], "t.") ||
+        w.equals_text(data, offsets[i], "testkit.") || w.equals_text(data, offsets[i], "assert")
+
+func emit_site(i: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    bin.number(rows[i])
+    bin.byte0(58)
+    bin.number(columns[i])
+    bin.byte0(32)
+    s.emit(token(i))
+    rec.put(65, s.capture(mark))
+    sites += 1
+    return 0
+
+func result(id: Int, name: Int, tag: Int) -> Int
+uses io:
+    let mark = bin.pos()
+    s.emit(verdict[id])
+    bin.byte0(32)
+    if matched[id] != 0:
+        s.emit(matched[id])
+        full += 1
+    else:
+        bin.byte0(63)
+    bin.byte0(32)
+    s.emit(name)
+    rec.put(tag, s.capture(mark))
+    outputs += 1
+    return 0
+
+func finish() -> Int
+uses io:
+    let id = s.join(paths.parent(path), "\t", label)
+    let old = s.is(verdict[id], "p--") || s.is(verdict[id], "s--")
+    if kind[id] == 0 || historical != old:
+        return 0
+    t.require(declared[id] == 0, "ambiguous test declaration")
+    let mark = bin.pos()
+    s.emit(path)
+    bin.byte0(58)
+    bin.number(start)
+    bin.byte0(45)
+    bin.number(line)
+    let where = s.capture(mark)
+    declared[id] = where
+    port(id, where)
+    if location[id] != 0:
+        t.require(location[id] == where, "semantic declaration drift")
+    rec.put(68, where)
+    bin.byte0(75)
+    bin.byte0(kind[id])
+    bin.byte0(10)
+    result(id, label, 84)
+    var calls = 0
+    for i in 0..<count:
+        if site(i):
+            emit_site(i)
+            if helpers[id] != 0 && token(i) == helpers[id]:
+                calls += 1
+    t.require(helpers[id] == 0 || calls == 1, "semantic assertion drift")
+    var child = first[id]
+    while child != 0:
+        let suffix = files.suffix(s.text(names[child]), s.text(label).len + 1)
+        result(child, s.intern(suffix), 78)
+        child = sibling[child]
+    bin.send(1)
+    bin.rewind(0)
+    total += 1
+    return 0
+
+func inspect() -> Int
+uses io:
+    if historical:
+        read(paths.join(t.parameter(5), path))
+    else:
+        read(path)
+    line = 1
+    base = 0
+    label = 0
+    var depth = 0
+    let before = total
+    rec.put(70, path)
+    rec.put(72, content.hash(w.view(data, 0, size)))
+    while at < size:
+        let c = byte(at)
+        if c <= 32:
+            advance()
+        else if w.equals_text(data, at, "//"):
+            while at < size && byte(at) != 10:
+                advance()
+        else if w.equals_text(data, at, "/*"):
+            at += 2
+            while at < size && !w.equals_text(data, at, "*/"):
+                advance()
+            at += 2
+        else if depth == 0 && at == base && (w.equals_text(data, at, "func Test") ||
+           w.equals_text(data, at, "func Fuzz")):
+            at += 5
+            let begin = at
+            while word(byte(at)):
+                advance()
+            label = slice(begin, at)
+            start = line
+            count = 0
+        else:
+            let begin = at
+            let row0 = line
+            let column = at - base + 1
+            if c == 34 || c == 39 || c == 96:
+                quoted(c)
+            else if word(c):
+                while word(byte(at)) || byte(at) == 46:
+                    advance()
+            else:
+                advance()
+            if label != 0:
+                t.require(count < 131072, "test token limit")
+                offsets[count] = begin
+                lengths[count] = at - begin
+                rows[count] = row0
+                columns[count] = column
+                count += 1
+            if c == 123:
+                depth += 1
+            if c == 125:
+                depth -= 1
+                if depth == 0 && label != 0:
+                    finish()
+                    label = 0
+    t.require(depth == 0 && label == 0 && at == size, "unbalanced test source")
+    if total == before:
+        bin.rewind(0)
+    return 0
+
+func older(file: borrow String) -> Int
+uses io:
+    path = s.literal(file)
+    return inspect()
+
+// Reuse the unchanged page that exercises WebGPU presentation. Nothing
+// from the Go harness is compiled, translated or run in the native gate.
+func studio() -> Int
+uses io:
+    read(s.literal("compiler/codegen/backend/wasm32_web/studio_web_test.go"))
+    let anchor = "const studioWebPage = `"
+    while at < size && !w.equals_text(data, at, anchor):
+        at += 1
+    at += anchor.len
+    let begin = at
+    while at < size && byte(at) != 96:
+        at += 1
+    t.require(at > begin && at < size, "missing Studio browser fixture")
+    rec.block(62, slice(begin, at))
+    t.write("studio.entries", s.capture(0))
+    return 0
+
+func main() -> Int
+uses io, link:
+    t.open("inventory", 6)
+    fd = files.open_mode(-100, s.text(t.path_in("projects.entries")), 193, 384)
+    t.require(fd >= 0, "cannot create exclusive project book")
+    data = w.allocate(16777216)
+    tables()
+    studio()
+    semantics()
+    review.open()
+    for i in 0..<review.size():
+        let src = review.source(i)
+        let id = s.join(paths.parent(prefix(src, 58)), "\t", review.name(i))
+        evidence(id, review.proof(i))
+        location[id] = src
+    let a = lifetimes("testdata/selfhost/lifetime.entries", "L")
+    let b = lifetimes("testdata/selfhost/ownership.entries", "O")
+    t.require(a + b == 206, "CLI diagnostic case count")
+    let list = s.text(paths.read(t.parameter(4)))
+    var j = 0
+    print("tetra.coverage.v1\n")
+    while j < list.len:
+        let end = lines.end(list, j)
+        path = s.intern(paths.slice(list, j, end))
+        t.require(files.ends(s.text(path), "_test.go") && t.occurrences(path, "..") == 0 &&
+            w.view_byte(list, j) != 47, "test list path")
+        inspect()
+        j = end + 1
+    historical = true
+    older("tools/internal/repocmd/validate-doctor/main_test.go")
+    older("tools/internal/repocmd/validate-test-report/main_test.go")
+    older("tools/internal/repocmd/validate-test-report/source_test.go")
+    older("tools/internal/verify/native/native_test.go")
+    older("tools/scriptstest/workflows/ci_workflow_test.go")
+    for k in 0..<parents:
+        if declared[roots[k]] == 0:
+            stream.write(2, s.text(s.join(roots[k], "\n", 0)))
+    t.require(total == parents && outputs == parents + nested, "unmapped declaration")
+    files.close(fd)
+    bin.raw("Z")
+    bin.number(total)
+    bin.byte0(32)
+    bin.number(nested)
+    bin.byte0(32)
+    bin.number(sites)
+    bin.byte0(32)
+    bin.number(duplicates)
+    bin.byte0(32)
+    bin.number(full)
+    bin.byte0(10)
+    return bin.send(1)

@@ -1,0 +1,72 @@
+examples/cli/flow/flow_grammar_surface_smoke.tetra
+:grammar surface
+examples/cli/projects/dogfood_cli/src/main.tetra
+:cli status code
+examples/cli/projects/hello_t4/tests/main_test.t4
+:hello t4 project
+examples/cli/smoke/basic/tooling_tests.tetra
+:math
+examples/services/microservices/backend_capsule_source_root_service/tests/gateway_routes.tetra
+:capsule gateway routes
+examples/services/microservices/backend_capsule_source_root_service/tests/policy_clamps.tetra
+:capsule policy clamps queries
+examples/services/microservices/compiler/pipeline/compiler_test_command_service.tetra
+:adds
+examples/services/microservices/parallel/task_result/parallel_task_test_command_service.tetra
+:worker value
+lib/core/actors/relations.tetra
+:TD-005-RS relation status ordinals are closed
+lib/core/actors/supervisor.tetra
+:supervisor strategies and policies are closed
+lib/core/actors/task_payload_v1.tetra
+:task payload and transfer failures are closed
+lib/core/actors/task_scope.tetra
+:structured scope cancellation causes are closed
+lib/core/actors/typed_actor_v1.tetra
+:typed Actor full-v1 status projection
+lib/core/actors/typed_send_v1.tetra
+:typed send full-v1 failure status projection
+packages/tetra-surface/lib/core/surface/text_document_v1.tetra
+:text document exact limits and plus one
+:text rope legal leaf boundaries
+:text document authenticates only the Surface TEXT row
+packages/tetra-surface/lib/core/surface/text_history_v1.tetra
+:text history evicts one complete oldest group
+:text history clears redo only with exact scrub
+packages/tetra-surface/lib/core/surface/text_snapshot_v1.tetra
+:text snapshot reader transition is one way
+:text snapshot evidence reader is digest only
+packages/tetra-surface/lib/core/surface_prepared_raster_plan.tetra
+:prepared raster capacity equation
+:prepared raster ten section and partition contract
+:prepared raster fused tile and first edge contract
+:prepared raster privacy and immutable publication
+:prepared cache snapshot generation privacy and accounting
+packages/tetra-surface/lib/core/surface_render_domain.tetra
+:surface render domain eager typed owners
+:surface render domain lazy authenticated map
+:surface render domain deterministic lane assignment
+:surface render domain continuation and cancellation
+:surface render domain coordinator and frame lease
+packages/tetra-surface/tests/engine_caps_test.t4
+:engine caps describe and materialize targets through the protocol
+:engine caps reject mismatched formats samples sizes and features
+packages/tetra-surface/tests/engine_graph_test.t4
+:engine graph orders color depth and storage dependencies and ignores dead readers
+:engine graph aliases only compatible targets with nonoverlapping lifetimes
+:engine graph rejects disconnected cycles and missing or duplicate writers
+:engine graph rejects invalid attachment roles and accepts unchanged imported present
+packages/tetra-surface/tests/engine_layout_test.t4
+:engine layout redistributes shrink at bounds and preserves minimum sizes on overflow
+:engine layout solves a dirty subrange with vertical padding and space between
+:engine layout recomputes if only a child is dirty
+:engine layout preserves the exact minimum after large shrink
+packages/tetra-surface/tests/engine_spatial_test.t4
+:engine spatial culls against viewport and oblique frustum planes
+:engine spatial handles empty scenes and validates query geometry
+:engine spatial prefix queries skip zero extents and preserve wide updates
+packages/tetra-surface/tests/engine_text_test.t4
+:engine text steps UTF-8 scalars and Unicode graphemes without splitting clusters
+:engine text honors CRLF, cursor boundaries, and capacity-limited selection
+:engine text supports extra break opportunities and shared caret x coordinates
+:engine text records glyph advances and ink overhang in visual order

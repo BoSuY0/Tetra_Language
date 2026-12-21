@@ -1,0 +1,88 @@
+@cli/internal/cmd/cli_contract_test.go:12-22
+:TestVersionCommand
+=native_contracts.defaults:version
+!Exit 0; the version line contains the compiler version.
+@cli/internal/cmd/cli_contract_test.go:24-68
+:TestCLIContractDocumentedCommandsHaveHelpAndInvalidArgBehavior
+=native_reports.documented:discovery
+!Discover all documented commands; each needs both child assertions.
+@cli/internal/cmd/build_test.go:48-64
+:TestBuildCommandJSONDiagnosticsForOptionValidation
+=native_contracts.usage:runtime
+!Unknown runtime: exit 2, empty stdout, TETRA0001 error, exact quoted runtime.
+@cli/internal/cmd/build_test.go:66-92
+:TestBuildCommandWritesHashBoundReleaseManifest
+=native_reports.manifest:release
+!Release schema v2, target, emit, optimization, compiler, unit and output hashes.
+@cli/internal/cmd/build_test.go:94-117
+:TestBuildManifestRejectsUnprovenExternalObjectBeforeBuild
+=native_reports.manifest:unproven
+!Unverified object: exit 2, exact consumed bytes diagnostic and neither artifact.
+@cli/internal/cmd/build_test.go:576-627
+:TestBuildCommandWASMTargetWritesWasmModule
+=native_public.targets:wasm
+!Both v1 Wasm headers; the web loader names tetra_web_v0.4.0 and tetra_main.
+@cli/internal/cmd/build_test.go:629-664
+:TestBuildCommandLinuxX32AutoRuntimeWritesSelfHostELF
+=native_public.targets:x32
+!Build a live clock call via x32 alias; ELFCLASS32 with EM_X86_64.
+@cli/internal/cmd/build_test.go:666-726
+:TestBuildCommandUIWritesBackendSidecars
+=native_public.sidecars:present
+!Build the counter for web and Linux and require nonempty backend sidecars.
+@cli/internal/cmd/build_test.go:728-789
+:TestBuildCommandWASMWebPackageOutputIsDeterministic
+=native_public.sidecars:determinism
+!Compare five package files from independent output directories by length and SHA-256.
+@cli/internal/cmd/fmt_test.go:154-171
+:TestFmtCommandJSONDiagnosticsForInvalidModeCombination
+=native_reports.format_error:conflict
+!Check plus write: exit 2, empty stdout, TETRA0001 error and exclusive modes text.
+@cli/internal/cmd/fmt_test.go:173-180
+:TestFmtCommandJSONDiagnosticsForMissingPath
+=native_reports.format_error:missing
+!No path: exit 2, empty stdout, TETRA0001 error and required path text.
+@cli/internal/cmd/fmt_test.go:182-198
+:TestFmtCommandJSONDiagnosticsForMultipleStdoutFiles
+=native_reports.format_error:multiple
+!Two inputs: exit 2, empty stdout, TETRA0001 error and single input requirement.
+@cli/internal/cmd/fmt_test.go:200-213
+:TestFmtCheckJSONDiagnosticsForUnformattedFile
+=native_reports.formatting:identity
+!Unformatted input: exit 1, empty stdout, TETRA_FMT002 error, file and message.
+@cli/internal/cmd/fmt_test.go:230-247
+:TestFormatCommandCheckJSONDiagnosticsIncludesFirstDiffPosition
+=native_reports.formatting:position
+!First difference in the identical input at line 1, column 19.
+@cli/internal/cmd/test_command_test.go:252-260
+:TestTestCommandJSONDiagnosticsForHostTargetMismatch
+=native_public.usage:host
+!macos-x64 on Linux: exit 2, empty stdout and TETRA3003 error naming the target.
+@cli/internal/cmd/test_command_test.go:262-269
+:TestTestCommandJSONDiagnosticsForUnsupportedReportFormat
+=native_public.usage:report
+!YAML report: exit 2, empty stdout and TETRA0001 with unsupported --report format.
+@compiler/codegen/backend/wasm32_web/studio_interaction_test.go:26-28
+:TestStudioAdaptiveInteraction
+=native_studio.scenario:interaction
+!Build responsive Studio and require exit:0 from the original adaptive interaction page.
+@compiler/codegen/backend/wasm32_web/studio_web_test.go:13-15
+:TestStudioUsesBrowserHost
+=native_studio.scenario:presentation
+!Original first-frame timer, WebGPU pixels, interactions, resize and quit must reach exit:0.
+@compiler/driver/compiler_core_runtime_test.go:433-477
+:TestBuildBudgetRuntimeGuardAllowsAndFailsDeterministically
+=native_public.budget:call
+!Budget 4 returns 9 with no output; budget 0 refuses the call naming tick and both limits.
+@compiler/tests/safety/plan250_safety_runtime_test.go:549-589
+:TestPlan250SafetyBudgetContextRejectsOversizedDirectTaskAndActorTargets
+=native_public.edge:undersized
+!Below the limit, direct, task and actor calls identify kind, callee and required budget.
+@compiler/tests/safety/plan250_safety_runtime_test.go:591-630
+:TestPlan250SafetyBudgetContextRejectsOversizedFunctionTypedTargets
+=native_public.callback:undersized
+!Report the closure, global or passed function with required 6 and actual 5.
+@compiler/tests/safety/plan250_safety_runtime_test.go:632-672
+:TestPlan250SafetyBudgetContextRejectsZeroCallerBudgetForBudgetedEdges
+=native_public.edge:zero
+!Zero budget refuses direct, task and actor dispatch with TETRA2105 and exact limits.

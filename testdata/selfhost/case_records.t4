@@ -1,0 +1,113 @@
+// Length-independent text fields. The continuation marker and terminator
+// keep trailing spaces in both legacy source and expected program output.
+module case_records
+
+import backend_tool as t
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import link.image as bin
+
+var input: Int
+var cursor: Int
+
+pub func open(id: Int) -> Int:
+    input = id
+    cursor = 0
+    return 0
+
+pub func tag() -> Int
+uses io:
+    let data = s.text(input)
+    if cursor >= data.len:
+        return 0
+    return w.view_byte(data, cursor)
+
+pub func take(kind: Int) -> Int
+uses io:
+    let data = s.text(input)
+    t.require(kind > 0 && tag() == kind, "unexpected field")
+    let start = bin.pos()
+    while true:
+        let end = lines.end(data, cursor)
+        t.require(end > cursor && end < data.len, "truncated field")
+        bin.append(paths.slice(data, cursor + 1, end))
+        cursor = end + 1
+        if tag() != 43:
+            break
+        cursor += 1
+    return s.capture(start)
+
+pub func put(kind: Int, id: Int) -> Int
+uses io:
+    let data = s.text(id)
+    bin.byte0(kind)
+    var i = 0
+    while i < data.len:
+        var end = i + 90
+        if end > data.len:
+            end = data.len
+        while end < data.len && (w.view_byte(data, end) & 192) == 128:
+            end -= 1
+        t.require(end > i, "invalid UTF-8 field")
+        bin.append(paths.slice(data, i, end))
+        i = end
+        if i < data.len:
+            bin.raw("\n+ ")
+    return bin.byte0(10)
+
+pub func block(kind: Int, id: Int) -> Int
+uses io:
+    let data = s.text(id)
+    bin.byte0(kind)
+    bin.byte0(10)
+    var i = 0
+    while i < data.len:
+        let end = lines.end(data, i)
+        var part = end
+        if part > i + 90:
+            part = i + 90
+            while part > i && (w.view_byte(data, part) & 192) == 128:
+                part -= 1
+            t.require(part > i, "invalid UTF-8 block")
+        if part == end && end < data.len:
+            bin.byte0(45)
+        else:
+            bin.byte0(43)
+        bin.append(paths.slice(data, i, part))
+        bin.raw("|\n")
+        i = part
+        if part == end:
+            i += 1
+    return 0
+
+pub func field(kind: Int) -> Int
+uses io:
+    let data = s.text(input)
+    t.require(tag() == kind && cursor + 1 < data.len &&
+        w.view_byte(data, cursor + 1) == 10, "missing case field")
+    cursor += 2
+    let start = bin.pos()
+    while tag() == 43 || tag() == 45:
+        let end = lines.end(data, cursor)
+        t.require(end >= cursor + 2 && end < data.len &&
+            w.view_byte(data, end - 1) == 124, "invalid case line")
+        bin.append(paths.slice(data, cursor + 1, end - 1))
+        if tag() == 45:
+            bin.byte0(10)
+        cursor = end + 1
+    return s.capture(start)
+
+pub func decimal(id: Int) -> Int
+uses io:
+    let data = s.text(id)
+    if data.len == 0 || data.len > 8:
+        return -1
+    var n = 0
+    for i in 0..<data.len:
+        let c = w.view_byte(data, i) - 48
+        if c < 0 || c > 9:
+            return -1
+        n = n * 10 + c
+    return n

@@ -1,0 +1,264 @@
+// The ordinary gate verifies the reviewed ledger and fixture references.
+// Regeneration is a separate maintenance operation; it reads no compiler output.
+module native_coverage
+
+import backend_tool as t
+import case_records as rec
+import driver.content as content
+import driver.lines as lines
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import link.image as bin
+import native_review as review
+
+var registered: [1048576]Int
+var claimed: [1048576]Int
+var seen: [1048576]Int
+var ranges: [1048576]Int
+var names: [1048576]Int
+var groups: [128]Int
+var assigned: [128]Int
+var nested_gaps: [128]Int
+var declarations: Int
+var children: Int
+var sites: Int
+var repeated: Int
+var indexed: Int
+var credits: Int
+var gaps: Int
+var category: Int
+var origin: Int
+var pkg: Int
+var parent: Int
+
+func book(path: borrow String, pin: borrow String) -> Int
+uses io:
+    let data = paths.bounded(s.literal(path), 8388608)
+    t.require(s.is(content.hash(s.text(data)), pin), "coverage input changed")
+    return data
+
+func register(series: borrow String, n: Int, name: Int, source: Int) -> Int
+uses io:
+    let key = s.join(s.literal(series), "", t.numeric(n))
+    t.require(registered[key] == 0 && name > 0, "missing or duplicate assertion")
+    registered[key] = name
+    ranges[key] = source
+    indexed += 1
+    return 0
+
+func cases(project: Bool) -> Int
+uses io:
+    var index = 0
+    while rec.tag() != 0:
+        index += 1
+        let name = rec.field(58)
+        let source = rec.field(64)
+        rec.field(61)
+        if project:
+            rec.field(35)
+        rec.field(33)
+        rec.field(62)
+        if project:
+            t.require(rec.tag() == 70, "empty project")
+            while rec.tag() == 70:
+                rec.field(70)
+                rec.field(83)
+            register("P", index, name, source)
+        else:
+            register("S", index, name, source)
+    return index
+
+func cli(file: Int, series: borrow String) -> Int
+uses io:
+    let data = s.text(file)
+    let prefix = s.literal("TestCheckCommandJSONDiagnosticsFor")
+    var at = 0
+    var n = 0
+    while at < data.len:
+        let end = lines.end(data, at)
+        if w.view_byte(data, at) == 58:
+            var name = s.intern(paths.slice(data, at + 1, end))
+            if t.occurrences(name, " ") > 0:
+                name = t.replace(name, " ", s.literal("_"))
+            n += 1
+            register(series, n, s.join(prefix, "", name), 0)
+        at = end + 1
+    return n
+
+// A reviewed role must still name a real procedure in the suite roster.
+func present(data: w.View, key: Int) -> Bool
+uses io:
+    let prefix = s.text(key)
+    var i = 0
+    while i + prefix.len <= data.len:
+        if bin.compare(paths.slice(data, i, i + prefix.len), prefix) == 0:
+            return true
+        i = lines.end(data, i) + 1
+    return false
+
+func reviewed(roster: w.View, proof: Int) -> Int
+uses io:
+    let key = s.text(proof)
+    let dot = split(key, 0, 46)
+    let colon = split(key, dot + 1, 58)
+    let suite = s.intern(paths.slice(key, 0, dot))
+    let method = s.intern(paths.slice(key, dot + 1, colon))
+    let label = s.join(s.literal(":"), "", s.join(suite, "\n", 0))
+    t.require(present(roster, label), "review refers to absent suite")
+    let path = s.join(s.literal("testdata/selfhost/"), "", s.join(suite, ".t4", 0))
+    let source = s.text(paths.read(path))
+    let signature = s.join(s.literal("func "), "", s.join(method, "(", 0))
+    return t.require(present(source, signature), "review refers to absent procedure")
+
+func fixtures() -> Int
+uses io:
+    review.open()
+    let roster = s.text(paths.read(s.literal("testdata/selfhost/suites.entries")))
+    for i in 0..<review.size():
+        let key = review.proof(i)
+        reviewed(roster, key)
+        registered[key] = review.name(i)
+        ranges[key] = review.source(i)
+        indexed += 1
+    rec.open(book("testdata/selfhost/semantics.entries",
+        "62a34e23f3482b6385833da97f601536c2e7bd69edf67719fb9f21a5a917a49c"))
+    t.require(cases(false) == 418, "semantic links")
+    rec.open(book("testdata/selfhost/projects.entries",
+        "936e3d5acb2f502dfce2fb835fd3fe97d18349da1df8ef25bbfe55611deaacaf"))
+    t.require(cases(true) == 616, "project links")
+    let a = book("testdata/selfhost/lifetime.entries",
+        "f2a2af868b296d2d565153eaceaa237143ad79e1bb2c9754c774514797a8749b")
+    let b = book("testdata/selfhost/ownership.entries",
+        "fa1c60f1fed4981e9bc3ea6f791f3b23b9c578221f8bf8a52da8a146351e125f")
+    return t.require(cli(a, "L") == 89 && cli(b, "O") == 117, "diagnostic links")
+
+func outcome(nested: Bool) -> Int
+uses io:
+    var tag = 84
+    if nested:
+        tag = 78
+    let row = s.text(rec.take(tag))
+    t.require(row.len >= 7 && w.view_byte(row, 3) == 32, "missing outcome")
+    for i in 0..<3:
+        let c = w.view_byte(row, i)
+        t.require(c == 112 || c == 102 || c == 115 || c == 45, "invalid outcome")
+    var end = 4
+    while end < row.len && w.view_byte(row, end) != 32:
+        end += 1
+    t.require(end > 4 && end + 1 < row.len, "invalid mapping")
+    let proof = s.intern(paths.slice(row, 4, end))
+    var name = s.intern(paths.slice(row, end + 1, row.len))
+    if nested:
+        children += 1
+        name = s.join(parent, "/", name)
+    else:
+        parent = name
+        declarations += 1
+        if names[name] != 0:
+            repeated += 1
+        names[name] = origin
+    let id = s.join(pkg, "\t", name)
+    t.require(seen[id] == 0, "duplicate test identity")
+    seen[id] = origin
+    if s.is(proof, "?"):
+        gaps += 1
+        if nested:
+            nested_gaps[category] += 1
+    else:
+        t.require(registered[proof] == name && claimed[proof] == 0, "stale or duplicate proof")
+        if ranges[proof] == 0:
+            t.require(category == 66 && s.is(pkg, "cli/internal/cmd"), "wrong CLI source")
+        else:
+            t.require(ranges[proof] == origin, "wrong test declaration")
+        credits += 1
+        if !nested:
+            assigned[category] += 1
+        claimed[proof] = id
+    return 0
+
+func split(data: w.View, start: Int, delim: Int) -> Int
+uses io:
+    var i = start
+    while i < data.len && w.view_byte(data, i) != delim:
+        i += 1
+    t.require(i > start && i + 1 < data.len, "malformed assertion key")
+    return i
+
+func decimal(data: w.View, start: Int, end: Int) -> Int
+uses io:
+    let number = rec.decimal(s.intern(paths.slice(data, start, end)))
+    t.require(number > 0, "invalid source position")
+    return number
+
+func declaration(path: Int) -> Int
+uses io:
+    origin = rec.take(68)
+    let loc = s.text(origin)
+    let n = s.text(path).len
+    t.require(loc.len > n && w.view_byte(loc, n) == 58 &&
+        s.intern(paths.slice(loc, 0, n)) == path, "wrong source file")
+    let dash = split(loc, n + 1, 45)
+    let first = decimal(loc, n + 1, dash)
+    let last = decimal(loc, dash + 1, loc.len)
+    t.require(first <= last, "inverted declaration")
+    let marker = s.text(rec.take(75))
+    t.require(marker.len == 1, "malformed category")
+    category = w.view_byte(marker, 0)
+    t.require(category > 0 && category < 128, "category range")
+    groups[category] += 1
+    outcome(false)
+    var row = 0
+    var column = 0
+    while rec.tag() == 65:
+        let site = s.text(rec.take(65))
+        let colon = split(site, 0, 58)
+        let space = split(site, colon + 1, 32)
+        let line = decimal(site, 0, colon)
+        let pos = decimal(site, colon + 1, space)
+        t.require(first <= line && line <= last && (line > row || line == row && pos > column),
+            "stale, duplicate or unordered assertion location")
+        row = line
+        column = pos
+        sites += 1
+    while rec.tag() == 78:
+        outcome(true)
+    return 0
+
+func totals(group: Int, expected: Int, label: borrow String) -> Int
+uses io:
+    t.require(groups[group] == expected, "review group changed")
+    t.log(label, groups[group] - assigned[group])
+    t.log("  open nested", nested_gaps[group])
+    return 0
+
+func main() -> Int
+uses io, link:
+    t.open("coverage", 2)
+    fixtures()
+    let data = book("testdata/selfhost/coverage.entries",
+        "557f291782f4a9f7fc7a6c042f06a508dc1620e106c1e8036289a8f32108d955")
+    rec.open(data)
+    t.require(s.is(rec.take(116), "etra.coverage.v1"), "coverage schema")
+    while rec.tag() == 70:
+        let path = rec.take(70)
+        pkg = paths.parent(path)
+        t.require(s.text(rec.take(72)).len == 64 && rec.tag() == 68, "empty source group")
+        while rec.tag() == 68:
+            declaration(path)
+    t.require(s.is(rec.take(90), "15458 28414 87673 250 1306") && rec.tag() == 0,
+        "missing or stale inventory footer")
+    t.require(declarations == 15458 && children == 28414 && repeated == 250 && sites == 87673 &&
+        credits == indexed && gaps + credits == declarations + children, "incomplete inventory")
+    totals(85, 2135, "open formerly unmapped")
+    totals(76, 2667, "open literal-only")
+    totals(73, 5598, "open reference API/internal")
+    totals(84, 4265, "open reference tooling")
+    totals(83, 418, "open direct semantics")
+    totals(66, 79, "open lifetime and ownership parents")
+    totals(74, 58, "open diagnostic pairs")
+    totals(79, 238, "open other")
+    t.log("native case links", credits)
+    t.log("unresolved inventory rows", gaps)
+    print("PASS coverage integrity: 15458 declarations and 28414 nested results\n")
+    return 0

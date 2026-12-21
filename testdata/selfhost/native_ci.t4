@@ -4,6 +4,7 @@
 module native_ci
 
 import backend_tool as t
+import ci_checks as checks
 import driver.content as content
 import driver.paths as paths
 import driver.spelling as s
@@ -16,6 +17,7 @@ import runtime.stream as stream
 
 var count: Int
 var passed: Int
+var coverage_closed: Bool
 var alternate: Int
 var checker: Int
 var generator: Int
@@ -81,25 +83,16 @@ uses io, link:
     stream.write(1, data)
     stream.write(2, wire.view(err, 0, started.stderr_len))
     count += 1
+    let complete = checks.completed(label, data)
+    if s.is(label, "native_coverage"):
+        let report = s.intern(data)
+        coverage_closed = t.occurrences(report, "\nunresolved inventory rows ") == 1 &&
+            t.occurrences(report, "\nunresolved inventory rows 0\n") == 1
     if !reaped || started.status != 0 || started.exit.status != 0 || started.exit.code != 0 ||
-       started.exit.signal != 0 || t.occurrences(s.intern(data), evidence) != 1:
+       started.exit.signal != 0 || !complete || t.occurrences(s.intern(data), evidence) != 1:
         stream.write(2, s.text(s.join(s.literal("FAIL "), "", s.join(label, "\n", 0))))
         return 1
     passed += 1
-    return 0
-
-func source_tests() -> Int
-uses io, link:
-    var cmd = t.command(t.cc())
-    t.arg(cmd, "test")
-    t.arg(cmd, "--require-tests")
-    t.arg(cmd, "lib")
-    t.arg(cmd, "examples")
-    t.arg(cmd, "packages")
-    let result = t.run(cmd, 0)
-    stream.write(1, s.text(result))
-    t.require(t.occurrences(result, "PASS ") >= 48 && t.occurrences(result, "FAIL ") == 0 &&
-        t.occurrences(result, "Tetra tests: ") == 1, "missing source tests")
     return 0
 
 func main() -> Int
@@ -107,7 +100,7 @@ uses io, link:
     t.open("native", 2)
     defer:
         t.close()
-    source_tests()
+    checks.start()
     t.copy_compiler(t.cc())
     t.require(content.file(t.cc()).hash == content.file(t.path_in("compiler")).hash,
         "compiler changed on copy")
@@ -122,6 +115,9 @@ uses io, link:
     suite("native_reports", "PASS release source and artifact hashes", false, 0, 0)
     suite("native_lifetimes", "PASS 206 complete lifetime and ownership cases", false, 0, 0)
     suite("native_semantics", "PASS 418 direct semantic checks", false, 0, 0)
+    suite("native_projects", "PASS 457 ELF executions", false, 0, 0)
+    suite("native_public", "PASS caller budget denial", false, 0, 0)
+    suite("native_studio", "PASS Studio adaptive interaction", false, 0, 0)
     suite("native_fixtures", "PASS source and Capsule check", false, 0, 0)
     suite("native_products", "PASS negative length, assets", false, 0, 0)
     suite("native_examples", "PASS four task examples", false, 0, 0)
@@ -140,8 +136,11 @@ uses io, link:
     suite("backend_mesh", "PASS mutual TLS renewal", true, compose, 0)
     suite("backend_controls", "PASS matched allocation profiles", true, 0, 0)
     suite("native_corpus", "PASS 6135 checks and 6135 builds", false, 0, 0)
+    suite("native_coverage", "PASS coverage integrity", false, 0, 0)
+    checks.finish()
     t.log("required suites", count)
     t.log("completed suites", passed)
-    t.require(count == 24 && passed == count, "incomplete or failed native CI")
+    t.require(count == 28 && passed == count, "incomplete or failed native CI")
+    t.require(coverage_closed, "migration incomplete: unresolved coverage obligations")
     print("PASS native Linux x64 CI\n")
     return 0

@@ -12,6 +12,7 @@ import driver.spelling as s
 import driver.structured as doc
 import lib.core.wire as wire
 import link.image as bin
+import native_review as review
 
 var commands: [128]Int
 
@@ -77,6 +78,19 @@ uses io, link:
             check_usage(name)
             count += 1
     t.log("documented commands", count)
+    let required = s.text(review.commands())
+    var pos = 0
+    while pos < required.len:
+        let from = pos
+        while pos < required.len && wire.view_byte(required, pos) != 32:
+            pos += 1
+        let key = s.intern(paths.slice(required, from, pos))
+        var found = false
+        for i in 0..<count:
+            if commands[i] == key:
+                found = true
+        t.require(found, "missing documented command")
+        pos += 1
     return t.require(count >= 22, "missing CLI contracts")
 
 func detail(d: borrow json.Document, key: borrow String) -> Int
@@ -279,6 +293,7 @@ uses io, link:
         if i == 0:
             t.run(cmd, 2)
             t.require(t.occurrences(t.err(), "requires one internally linked executable") == 1 &&
+                t.occurrences(t.err(), "exact consumed bytes") == 1 &&
                 paths.kind(t.path_in("app")) == 0 && paths.kind(t.path_in("app.build.json")) == 0,
                 "unproven object produced an artifact")
         else:

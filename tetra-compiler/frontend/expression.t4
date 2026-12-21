@@ -3424,6 +3424,8 @@ uses io:
     if sym.callable(sym.typ(id)) && sym.kind(sym.typ(id) - 65568) == 7:
         return call(name, sym.typ(id) - 65568, false)
     if sym.callable(sym.typ(id)) && direct_call:
+        if id <= 65536:
+            sym.global_callback(id, name)
         sym.check_callback(name, sym.typ(id), false, 0)
     if raw.view(sym.typ(id)):
         sym.require_live(sym.typ(id) - sym.RAW_VIEW, name)

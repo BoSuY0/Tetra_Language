@@ -1,0 +1,213 @@
+// Run whole declarations: write every companion file before invoking
+// the compiler, then check the specified diagnostic or real ELF process.
+module native_projects
+
+import backend_tool as t
+import case_records as rec
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import link.image as bin
+import runtime.children as children
+import runtime.files as files
+import runtime.stream as stream
+
+var out: w.Buffer
+var err: w.Buffer
+var image: w.Buffer
+var stdout: Int
+var stderr: Int
+var code: Int
+var compiled: Int
+var rejected: Int
+var output_checks: Int
+var sources: Int
+var projects: Int
+var failures: Int
+var controls: Int
+var subject: Int
+
+func little(at: Int, count: Int) -> i64:
+    var result = 0i64
+    for i in 0..<count:
+        result = result * 256i64 + w.byte_at(image, at + count - i - 1) as i64
+    return result
+
+func elf(path: Int) -> Bool
+uses io:
+    let size = files.read(-100, s.text(path), image)
+    return size >= 64 && little(0, 7) == 0x10102464c457fi64 && little(16, 2) >= 2i64 &&
+        little(16, 2) <= 3i64 && little(18, 2) == 62i64 && little(24, 8) != 0i64
+
+func run(cmd: inout proc.Command) -> Int
+uses io, link:
+    defer:
+        proc.close_command(cmd)
+    t.require(children.begin(), "project child supervisor")
+    let child = capture.output_group(cmd, out, err, 30000)
+    t.require(children.finish() && child.status == 0 && child.exit.status == 0 &&
+        child.exit.signal == 0, "project child incomplete")
+    stdout = s.intern(w.view(out, 0, child.stdout_len))
+    stderr = s.intern(w.view(err, 0, child.stderr_len))
+    code = child.exit.code
+    return code
+
+func contains(haystack: Int, needle: Int) -> Bool
+uses io:
+    let text = s.text(haystack)
+    let want = s.text(needle)
+    for i in 0..<(text.len - want.len + 1):
+        if bin.compare(paths.slice(text, i, i + want.len), want) == 0:
+            return true
+    return false
+
+func check(entry: Int, want: Int) -> Bool
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    t.arg(cmd, "--no-incremental")
+    t.path(cmd, entry)
+    if want == 0:
+        return run(cmd) == 0 && stderr == 0
+    return run(cmd) == 1 && stdout == 0 && contains(stderr, want)
+
+func control(entry: Int, from: borrow String, to: borrow String, want: Int) -> Bool
+uses io, link:
+    let old = paths.read(subject)
+    t.require(t.occurrences(old, from) == 1, "ambiguous project control")
+    paths.install(subject, old, s.text(t.replace(old, from, s.literal(to))))
+    controls += 1
+    return check(entry, want)
+
+func negative(entry: Int, mode: Int, want: Int) -> Bool
+uses io, link:
+    if s.is(mode, "inout"):
+        // The relay is checked before the imported producer. Fix only the
+        // immutable argument, then remove only the borrowed return.
+        return check(entry, s.literal("'value': inout requires a mutable binding")) &&
+            control(entry, "let value: ptr =", "var value: ptr =", want) &&
+            control(entry, "return x\n", "return 0\n", 0)
+    if s.is(mode, "move"):
+        // After constructing the box the original handle has moved.
+        return check(entry, s.literal("cannot use consumed value 'isl'")) &&
+            control(entry, "drop(isl)", "let alias = other\n            drop(alias)", want) &&
+            control(entry, "            drop(other)\n", "", 0)
+    if s.is(mode, "merge"):
+        // A conditional drop is ambiguous. Force the invalid use into
+        // the taken arm to check the definite-drop assertion too.
+        let reason = "ambiguous resource provenance for 'returned.$elem' after control-flow merge"
+        return check(entry, s.literal(reason)) &&
+            control(entry, "        return use(returned)", "            return use(returned)",
+                want) && control(entry, "            drop(other)\n", "", 0)
+    t.require(s.is(mode, "reject"), "unknown check operation")
+    return check(entry, want)
+
+func execute(entry: Int, mode: Int, expected: Int, want: Int, v2: Bool) -> Bool
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    if v2:
+        t.arg(cmd, "--memory-runtime-v2")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    t.arg(cmd, "-o")
+    var exe = s.literal("./app.bin")
+    if v2:
+        exe = s.literal("./v2.bin")
+    t.path(cmd, exe)
+    t.path(cmd, entry)
+    if run(cmd) != 0 || stderr != 0 || !elf(exe):
+        return false
+    var job = t.command(exe)
+    run(job)
+    if !s.is(mode, "exit"):
+        if !v2:
+            output_checks += 1
+        return code == expected && stdout == want && stderr == 0
+    return code == expected && want == 0
+
+func exercise(entry: Int, mode: Int, expected: Int, want: Int) -> Bool
+uses io, link:
+    if s.is(mode, "bounds"):
+        // The default ABI traps at 70; the explicit v2 memory provider
+        // distinguishes an invalid address from a language trap (status 2).
+        compiled += 1
+        controls += 1
+        return expected == 2 && execute(entry, mode, 70, want, false) &&
+            execute(entry, mode, expected, want, true)
+    if s.is(mode, "run") || s.is(mode, "exit"):
+        compiled += 1
+        return execute(entry, mode, expected, want, false)
+    rejected += 1
+    t.require(expected == 1 && want != 0, "missing negative assertion")
+    return negative(entry, mode, want)
+
+func fixture(folder: Int, name: Int) -> Int
+uses io:
+    t.require(name != 0 && w.view_byte(s.text(name), 0) != 47 && t.occurrences(name, "..") == 0 &&
+        paths.clean(s.text(name)) == name, "invalid project path")
+    return paths.join(folder, name)
+
+func project() -> Int
+uses io, link:
+    let label = rec.field(58)
+    let origin = rec.field(64)
+    let mode = rec.field(61)
+    let expected = rec.decimal(rec.field(35))
+    let want = rec.field(33)
+    projects += 1
+    let root = paths.join(t.root(), t.numeric(projects))
+    files.close(paths.directories(root, true))
+    let entry = fixture(root, rec.field(62))
+    subject = entry
+    while rec.tag() == 70:
+        let file = fixture(root, rec.field(70))
+        let src = rec.field(83)
+        if s.is(mode, "inout") && t.occurrences(src, "let value: ptr =") == 1:
+            subject = file
+        files.close(paths.directories(paths.parent(file), false))
+        paths.install(file, -1, s.text(src))
+        sources += 1
+    t.require(paths.kind(entry) == 8 && expected >= 0 && expected <= 255, "project inputs")
+    t.enter(root)
+    if !exercise(entry, mode, expected, want):
+        failures += 1
+        bin.raw("FAIL ")
+        s.emit(label)
+        bin.byte0(32)
+        s.emit(origin)
+        bin.raw(" expected ")
+        bin.number(expected)
+        bin.byte0(32)
+        s.emit(want)
+        bin.raw("; got ")
+        bin.number(code)
+        bin.byte0(10)
+        bin.send(2)
+        bin.rewind(0)
+        stream.write(2, s.text(stdout))
+        stream.write(2, s.text(stderr))
+    return 0
+
+func main() -> Int
+uses io, link:
+    t.open("projects", 2)
+    let book = paths.read(s.literal("testdata/selfhost/projects.entries"))
+    let pin = "936e3d5acb2f502dfce2fb835fd3fe97d18349da1df8ef25bbfe55611deaacaf"
+    t.require(s.is(content.hash(s.text(book)), pin), "unreviewed project cases")
+    rec.open(book)
+    out = w.allocate(1048576)
+    err = w.allocate(1048576)
+    image = w.allocate(16777216)
+    while rec.tag() != 0:
+        project()
+    t.log("project entries", projects)
+    t.log("project failures", failures)
+    t.require(projects == 616 && sources == 907 && compiled == 457 && rejected == 159 &&
+        output_checks == 63 && controls == 29 && failures == 0, "incomplete or failed projects")
+    print("PASS 457 ELF executions and 159 cross-module diagnostic assertions\n")
+    return 0

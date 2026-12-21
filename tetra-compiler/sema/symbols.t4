@@ -5,7 +5,9 @@ import frontend.lexer as lex
 import lib.core.wire as wire
 import runtime.analysis as analysis
 import runtime.column as column
+import runtime.diagnostic as diagnostic
 import runtime.host as host
+import runtime.output as bin
 import sema.environments as environments
 import sema.places as places
 import sema.widths as widths
@@ -37,7 +39,7 @@ var restrictions: [65536]u8
 var bodies: [65536]Int
 var budgets: [65536]Int
 var guarantees: [65536]u8
-var callback_targets: [4096]Int
+var callback_targets: [69632]Int
 var producers: [4096]Int
 var island_headers: [65536]Int
 var island_shapes: [65536]u16
@@ -503,10 +505,23 @@ pub func policy(id: Int, indent: Int, maximum: Int) -> Int:
 
 pub func call_budget(id: Int, t: Int) -> Int
 uses io:
+    return edge_budget(id, t, "call to", token(id))
+
+pub func edge_budget(id: Int, t: Int, edge: borrow String, name: Int) -> Int
+uses io:
     if guarantees[active] as Int & NOBLOCK != 0 && actions[id] & BLOCKING != 0:
         return lex.effects(t, "noblock forbids a call that may block")
     if budgets[id] > budgets[active]:
-        return lex.budget_error(t, "insufficient caller budget")
+        let start = bin.pos()
+        bin.raw(edge)
+        bin.raw(" '")
+        bin.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+        bin.raw("' requires caller budget at least ")
+        bin.number(budgets[id])
+        bin.raw(", got ")
+        bin.number(budgets[active])
+        diagnostic.mark(2105)
+        return lex.detail(t, "budget context for ", bin.tail(start))
     return id
 
 pub func guarantee(id: Int, rules: Int, mask: Int, throwing: Bool) -> Int
@@ -526,18 +541,30 @@ uses io:
 // Keep the largest known target across reassignments, including conditional
 // writes. A function type lists effects but does not encode a numeric budget.
 pub func remember_callback(id: Int, target: Int) -> Int:
-    if id <= 65536 || target == 0:
+    if id <= 0 || target == 0:
         return id
-    if budgets[target] > budgets[callback_targets[id - 65536]]:
-        callback_targets[id - 65536] = target
+    if budgets[target] > budgets[callback_targets[id]]:
+        callback_targets[id] = target
     return id
+
+pub func global_callback(id: Int, t: Int) -> Int
+uses io:
+    let target = callback_targets[id]
+    if target != 0:
+        return edge_budget(target, t, "function-typed global call", t)
+    return 0
 
 pub func callback_target(ty: Int, t: Int) -> Int
 uses io:
     if !callable(ty):
         return 0
-    if lex.at() == t + 1 && local_name(t):
-        let original = callback_targets[lookup(owners[active], t) - 65536]
+    if lex.at() == t + 1 && lex.kind(t) == 1:
+        var id = local_id(t)
+        if id == 0:
+            id = table[bucket(owners[active], t)]
+            if kind(id) == SELECTED:
+                id = values[id]
+        let original = callback_targets[id]
         if original != 0:
             return original
     return ty - 65568
@@ -558,6 +585,8 @@ uses io:
         return lex.effects(t, "callback argument requires a known target under this clause")
     if rules & NOALLOC != 0 && actions[target] & 2 != 0:
         return lex.effects(t, "noalloc forbids a callback that may allocate")
+    if callee == 0 && local_name(t):
+        return edge_budget(target, t, "call to callback", t)
     return call_budget(target, t)
 
 pub func entry() -> Int:
@@ -922,6 +951,7 @@ uses io:
     if globals >= 65504:
         return lex.error(t, "symbol limit reached")
     let id = globals
+    callback_targets[id] = 0
     ids[id] = t
     owners[id] = unit
     kinds[id] = category as u8
@@ -1459,7 +1489,7 @@ uses io:
     direct[live] = 0u8
     view_state[live] = 0
     provenance[live] = 0u16
-    callback_targets[live] = 0
+    callback_targets[live + 65536] = 0
     producers[live] = 0
     dependents[live] = 0u16
     access[id] = 0

@@ -2223,8 +2223,13 @@ uses io:
     if bare() != (freestanding != 0):
         return fail("--freestanding requires a matching freestanding target")
     link_options()
+    if build_manifest_path != 0 && (runtime_object != 0 || external_count != 0 ||
+       object_total != 0):
+        let why = "cannot verify the exact consumed bytes of external objects"
+        return error_status(2, "--build-manifest requires one internally linked executable: ",
+            wire.text_view(why))
     if build_manifest_path != 0 && (all_targets || representation != 0 || supervising() ||
-       runtime_object != 0 || external_count != 0 || object_total != 0 || system_link()):
+       system_link()):
         return usage_error("--build-manifest requires one internally linked executable")
     if kernel() && !check_only():
         if command != 1 || debug() || representation != 0 && !native_object() && !flat():
