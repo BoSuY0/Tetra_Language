@@ -30,14 +30,14 @@ func admissible(id: Int, tag: Int, a: Int, b: Int, binding: Int) -> Bool:
     if jump(tag):
         return true
     if tag == ir.CALL:
-        return callable(a) && b == sym.size(a)
+        return callable(id, a) && b == sym.size(a)
     if tag == ir.RET || tag == ir.NOT:
         return a == 0 && b == 0
     if tag == ir.IMM:
         return b == 1 || b == 0 || b == 2 || b == 8
     return (tag == ir.LOCAL || tag == ir.SAVE || tag == ir.NEG) && (b == 0 || b == 1)
 
-func bound_calls(at: Int) -> Bool:
+func bound_calls(id: Int, at: Int) -> Bool:
     let size = read_word(at + 4)
     let end = at + HEADER + size
     var i = at + HEADER
@@ -47,8 +47,8 @@ func bound_calls(at: Int) -> Bool:
         // The file checksum, compiler, interface and body must all agree.
         // Only references to other units require a new binding.
         if tag == ir.CALL:
-            let callee = call_id(read_word(i + 4))
-            if !callable(callee) || sym.size(callee) != read_word(i + 8):
+            let callee = call_id(id, read_word(i + 4))
+            if !callable(id, callee) || sym.size(callee) != read_word(i + 8):
                 return false
         i += 16
     return true
@@ -69,8 +69,9 @@ uses io:
     // Even when every function needs new code, a verified scalar
     // expression can be checked again at its one live layout operand.
     if full_invalidation && query == 0 || at == 0 || !packet && !identical(id) ||
+       !same && direct_target(id) != 0 ||
        !same && query == 0 && !portable(id, entry_at(old_id, id)) ||
-       !bound_calls(at):
+       !bound_calls(id, at):
         if at != 0 && same:
             edited[m] += 1
         checked[m] += 1
@@ -110,7 +111,7 @@ uses io:
             if entry_at(published, id) != 0:
                 write_word(out + i - at - HEADER + 4, a)
         if tag == ir.CALL:
-            a = call_id(a)
+            a = call_id(id, a)
             if a == enter_scheduler:
                 constants.finalizer(finish_scheduler)
             if entry_at(published, id) != 0:
@@ -153,12 +154,22 @@ uses io:
     if directory < 0 || full_invalidation:
         return 0
     let packet = futures.packet_worker(id) != 0
-    if !packet && (!scalar(id) || lex.at() != catalog.function_end(id)) ||
+    let callee = direct_target(id)
+    if !packet && (!scalar(id) && callee == 0 || lex.at() != catalog.function_end(id)) ||
        start_fn[sym.owner(id)] == 0 || entry_at(published, id) != 0 || sym.first_header(id) != 0:
         return 0
     let count = ir.pc() - head - 1
     if count <= 0 || count > MAX_OPS:
         return 0
+    // The qualified-call proof rebinds just one direct call. Reject any
+    // implicit instruction, conversion or different resolution.
+    if callee != 0:
+        if count != sym.size(callee) + 2 || ir.op(head + count - 1) != ir.CALL ||
+           ir.arg(head + count - 1) != callee:
+            return 0
+        for k in 1..<(count - 1):
+            if ir.op(head + k) != ir.IMM:
+                return 0
     let undo = used
     var pos = unit_record(id, count * 16, 1, ir.arg(head), signatures[sym.owner(id)])
     if pos == 0:
@@ -253,7 +264,7 @@ uses io:
             if detailed:
                 key_field(host.view(lex.begin(a), lex.end(a) - lex.begin(a)))
         else if op == ir.CALL:
-            if host.level_three() || !callable(a):
+            if host.level_three() || !callable(id, a):
                 break
             if detailed:
                 bin.word(a)

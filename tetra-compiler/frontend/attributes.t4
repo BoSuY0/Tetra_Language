@@ -228,6 +228,9 @@ uses io:
         return lex.effects(t, "export with normalized 'uses mem' is forbidden by CallABI v3")
     return id
 
+pub func attributed(id: Int) -> Bool:
+    return flags[id] != 0 || alignments[id] != 0 || sections[id] != 0 || names[id] != 0
+
 pub func naked(id: Int) -> Bool:
     return flags[id] & NAKED != 0
 

@@ -1,0 +1,2593 @@
+:OwnershipBorrowPtrEnumPayloadCallEscapeCodes/owned
+=2101 6
+!borrowed value derived from 'msg' cannot be passed to non-borrow parameter 1 of 'sink'
+@6
+enum PtrMsg:
+    case raw(ptr)
+    case empty
+
+func sink(raw: ptr) -> Int:
+    return 0
+
+func leak(msg: borrow PtrMsg) -> Int:
+    match msg:
+    case PtrMsg.raw(raw):
+        return sink(raw)
+    case PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowPtrEnumPayloadCallEscapeCodes/consume
+=2101 6
+!borrowed value derived from 'msg' cannot be consumed by 'sink'
+@6
+enum PtrMsg:
+    case raw(ptr)
+    case empty
+
+func sink(raw: consume ptr) -> Int:
+    return 0
+
+func leak(msg: borrow PtrMsg) -> Int:
+    match msg:
+    case PtrMsg.raw(raw):
+        return sink(raw)
+    case PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowPtrEnumPayloadCallEscapeCodes/inout
+=2101 6
+!borrowed value derived from 'msg' cannot be passed as inout to 'sink'
+@6
+enum PtrMsg:
+    case raw(ptr)
+    case empty
+
+func sink(raw: inout ptr) -> Int:
+    raw = 0
+    return 0
+
+func leak(msg: borrow PtrMsg) -> Int:
+    match msg:
+    case PtrMsg.raw(raw):
+        return sink(raw)
+    case PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrEnumPayloadCallEscapeCodes/owned
+=2101 5
+!borrowed value derived from 'msg' cannot be passed to non-borrow parameter 1 of
+!'app.main.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub enum PtrMsg:
+    case raw(ptr)
+    case empty
+@5
+module app.main
+import lib.model as model
+
+func sink(raw: ptr) -> Int:
+    return 0
+
+func leak(msg: borrow model.PtrMsg) -> Int:
+    match msg:
+    case model.PtrMsg.raw(raw):
+        return sink(raw)
+    case model.PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrEnumPayloadCallEscapeCodes/consume
+=2101 5
+!borrowed value derived from 'msg' cannot be consumed by 'app.main.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub enum PtrMsg:
+    case raw(ptr)
+    case empty
+@5
+module app.main
+import lib.model as model
+
+func sink(raw: consume ptr) -> Int:
+    return 0
+
+func leak(msg: borrow model.PtrMsg) -> Int:
+    match msg:
+    case model.PtrMsg.raw(raw):
+        return sink(raw)
+    case model.PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrEnumPayloadCallEscapeCodes/inout
+=2101 5
+!borrowed value derived from 'msg' cannot be passed as inout to 'app.main.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub enum PtrMsg:
+    case raw(ptr)
+    case empty
+@5
+module app.main
+import lib.model as model
+
+func sink(raw: inout ptr) -> Int:
+    raw = 0
+    return 0
+
+func leak(msg: borrow model.PtrMsg) -> Int:
+    match msg:
+    case model.PtrMsg.raw(raw):
+        return sink(raw)
+    case model.PtrMsg.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowPtrOptionalPayloadOwnedCallEscapeCode
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1 of 'sink'
+@6
+func sink(raw: ptr) -> Int:
+    return 0
+
+func leak(maybe: borrow ptr?) -> Int:
+    match maybe:
+    case some(raw):
+        return sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrOptionalPayloadOwnedCallEscapeCode
+=2101 5
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1 of
+!'lib.sink.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func leak(maybe: borrow ptr?) -> Int:
+    match maybe:
+    case some(raw):
+        return sinker.sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub func sink(raw: ptr) -> Int:
+    return 0
+:OwnershipBorrowPtrOptionalPayloadConsumeInoutCallEscapeCodes/consume
+=2101 6
+!borrowed value derived from 'maybe' cannot be consumed by 'sink'
+@6
+func sink(raw: consume ptr) -> Int:
+    return 0
+
+func leak(maybe: borrow ptr?) -> Int:
+    match maybe:
+    case some(raw):
+        return sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowPtrOptionalPayloadConsumeInoutCallEscapeCodes/inout
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed as inout to 'sink'
+@6
+func sink(raw: inout ptr) -> Int:
+    raw = 0
+    return 0
+
+func leak(maybe: borrow ptr?) -> Int:
+    match maybe:
+    case some(raw):
+        return sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrOptionalPayloadConsumeInoutCallEscapeCodes/consume
+=2101 5
+!borrowed value derived from 'maybe' cannot be consumed by 'lib.sink.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func leak(maybe: borrow ptr?) -> Int:
+    match maybe:
+    case some(raw):
+        return sinker.sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub func sink(raw: consume ptr) -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrOptionalPayloadConsumeInoutCallEscapeCodes/inout
+=2101 5
+!borrowed value derived from 'maybe' cannot be passed as inout to 'lib.sink.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func leak(maybe: borrow ptr?) -> Int:
+    match maybe:
+    case some(raw):
+        return sinker.sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub func sink(raw: inout ptr) -> Int:
+    raw = 0
+    return 0
+:OwnershipBorrowSliceOptionalPayloadBindingEscapeCodes/owned
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1 of 'sink'
+@6
+func sink(raw: []u8) -> Int:
+    return 0
+
+func leak(maybe: borrow []u8?) -> Int:
+    match maybe:
+    case some(raw):
+        return sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceOptionalPayloadBindingEscapeCodes/consume
+=2101 6
+!borrowed value derived from 'maybe' cannot be consumed by 'sink'
+@6
+func sink(raw: consume []u8) -> Int:
+    return 0
+
+func leak(maybe: borrow []u8?) -> Int:
+    match maybe:
+    case some(raw):
+        return sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceOptionalPayloadBindingEscapeCodes/inout-call
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed as inout to 'sink'
+@6
+func sink(raw: inout []u8) -> Int:
+    raw = raw
+    return 0
+
+func leak(maybe: borrow []u8?) -> Int:
+    match maybe:
+    case some(raw):
+        return sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceOptionalPayloadBindingEscapeCodes/inout-assignment
+=2102 6
+!borrowed local 'maybe' cannot escape via inout assignment to 'out'
+@6
+func leak(maybe: borrow []u8?, out: inout []u8) -> Int:
+    if let raw = maybe:
+        out = raw
+        return 0
+    else:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceOptionalPayloadBindingEscapeCodes/owned
+=2101 5
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1 of
+!'lib.sink.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func leak(maybe: borrow []u8?) -> Int:
+    match maybe:
+    case some(raw):
+        return sinker.sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub func sink(raw: []u8) -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceOptionalPayloadBindingEscapeCodes/consume
+=2101 5
+!borrowed value derived from 'maybe' cannot be consumed by 'lib.sink.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func leak(maybe: borrow []u8?) -> Int:
+    match maybe:
+    case some(raw):
+        return sinker.sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub func sink(raw: consume []u8) -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceOptionalPayloadBindingEscapeCodes/inout-call
+=2101 5
+!borrowed value derived from 'maybe' cannot be passed as inout to 'lib.sink.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func leak(maybe: borrow []u8?) -> Int:
+    match maybe:
+    case some(raw):
+        return sinker.sink(raw)
+    case none:
+        return 0
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub func sink(raw: inout []u8) -> Int:
+    raw = raw
+    return 0
+:CrossModuleOwnershipBorrowSliceOptionalPayloadBindingEscapeCodes/inout-assignment
+=2102 4
+!borrowed local 'maybe' cannot escape via inout assignment to 'out'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub func leak(maybe: borrow []u8?, out: inout []u8) -> Int:
+    match maybe:
+    case some(raw):
+        out = raw
+        return 0
+    case none:
+        return 0
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowPtrOptionalAssignmentConsumeCode
+=2101 6
+!borrowed value derived from 'x' cannot be consumed by 'sink'
+@6
+func sink(value: consume ptr?) -> Int:
+    return 0
+
+func leak(x: borrow ptr) -> Int:
+    var maybe: ptr? = none
+    maybe = x
+    return sink(maybe)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowPtrAggregateCallEscapeCodes/owned
+=2101 6
+!borrowed value derived from 'box' cannot be passed to non-borrow parameter 1 of 'sink'
+@6
+struct PtrBox:
+    raw: ptr
+
+func sink(value: PtrBox) -> Int:
+    return 0
+
+func leak(box: borrow PtrBox) -> Int:
+    return sink(box)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowPtrAggregateCallEscapeCodes/consume
+=2101 6
+!borrowed value derived from 'box' cannot be consumed by 'sink'
+@6
+struct PtrBox:
+    raw: ptr
+
+func sink(value: consume PtrBox) -> Int:
+    return 0
+
+func leak(box: borrow PtrBox) -> Int:
+    return sink(box)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowPtrAggregateCallEscapeCodes/inout
+=2101 6
+!borrowed value derived from 'box' cannot be passed as inout to 'sink'
+@6
+struct PtrBox:
+    raw: ptr
+
+func sink(value: inout PtrBox) -> Int:
+    value = PtrBox(raw: 0)
+    return 0
+
+func leak(box: borrow PtrBox) -> Int:
+    return sink(box)
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrAggregateCallEscapeCodes/owned
+=2101 5
+!borrowed value derived from 'box' cannot be passed to non-borrow parameter 1 of
+!'app.main.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+@5
+module app.main
+import lib.model as model
+
+func sink(value: model.PtrBox) -> Int:
+    return 0
+
+func leak(box: borrow model.PtrBox) -> Int:
+    return sink(box)
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrAggregateCallEscapeCodes/consume
+=2101 5
+!borrowed value derived from 'box' cannot be consumed by 'app.main.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+@5
+module app.main
+import lib.model as model
+
+func sink(value: consume model.PtrBox) -> Int:
+    return 0
+
+func leak(box: borrow model.PtrBox) -> Int:
+    return sink(box)
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrAggregateCallEscapeCodes/inout
+=2101 5
+!borrowed value derived from 'box' cannot be passed as inout to 'app.main.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+@5
+module app.main
+import lib.model as model
+
+func sink(value: inout model.PtrBox) -> Int:
+    value = model.PtrBox(raw: 0)
+    return 0
+
+func leak(box: borrow model.PtrBox) -> Int:
+    return sink(box)
+
+func main() -> Int:
+    return 0
+:ImportedOwnershipBorrowPtrAggregateCallEscapeCodes/owned
+=2101 5
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of 'lib.sink.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow ptr) -> Int:
+    return sinker.sink(sinker.PtrBox(raw: x))
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub struct PtrBox:
+    raw: ptr
+
+pub func sink(value: PtrBox) -> Int:
+    return 0
+:ImportedOwnershipBorrowPtrAggregateCallEscapeCodes/consume
+=2101 5
+!borrowed value derived from 'x' cannot be consumed by 'lib.sink.take'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow ptr) -> Int:
+    let box: sinker.PtrBox = sinker.PtrBox(raw: x)
+    return sinker.take(box)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub struct PtrBox:
+    raw: ptr
+
+pub func take(value: consume PtrBox) -> Int:
+    return 0
+:ImportedOwnershipBorrowPtrAggregateCallEscapeCodes/inout
+=2101 5
+!borrowed value derived from 'x' cannot be passed as inout to 'lib.sink.mutate'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow ptr) -> Int:
+    var box: sinker.PtrBox = sinker.PtrBox(raw: x)
+    return sinker.mutate(box)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub struct PtrBox:
+    raw: ptr
+
+pub func mutate(value: inout PtrBox) -> Int:
+    value = value
+    return 0
+:ImportedOwnershipBorrowPtrNestedAggregateCallEscapeCodes/owned
+=2101 5
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of 'lib.sink.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow ptr) -> Int:
+    return sinker.sink(sinker.OuterBox(box: sinker.PtrBox(raw: x)))
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+
+pub func sink(value: OuterBox) -> Int:
+    return 0
+:ImportedOwnershipBorrowPtrNestedAggregateCallEscapeCodes/consume
+=2101 5
+!borrowed value derived from 'x' cannot be consumed by 'lib.sink.take'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow ptr) -> Int:
+    let outer: sinker.OuterBox = sinker.OuterBox(box: sinker.PtrBox(raw: x))
+    return sinker.take(outer)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+
+pub func take(value: consume OuterBox) -> Int:
+    return 0
+:ImportedOwnershipBorrowPtrNestedAggregateCallEscapeCodes/inout
+=2101 5
+!borrowed value derived from 'x' cannot be passed as inout to 'lib.sink.mutate'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow ptr) -> Int:
+    var outer: sinker.OuterBox = sinker.OuterBox(box: sinker.PtrBox(raw: x))
+    return sinker.mutate(outer)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+
+pub func mutate(value: inout OuterBox) -> Int:
+    value = value
+    return 0
+:OwnershipBorrowPtrNestedAggregateCallEscapeCodes/owned
+=2101 6
+!borrowed value derived from 'outer' cannot be passed to non-borrow parameter 1 of 'sink'
+@6
+struct PtrBox:
+    raw: ptr
+
+struct OuterBox:
+    box: PtrBox
+
+func sink(value: OuterBox) -> Int:
+    return 0
+
+func leak(outer: borrow OuterBox) -> Int:
+    return sink(outer)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowPtrNestedAggregateCallEscapeCodes/consume
+=2101 6
+!borrowed value derived from 'outer' cannot be consumed by 'sink'
+@6
+struct PtrBox:
+    raw: ptr
+
+struct OuterBox:
+    box: PtrBox
+
+func sink(value: consume OuterBox) -> Int:
+    return 0
+
+func leak(outer: borrow OuterBox) -> Int:
+    return sink(outer)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowPtrNestedAggregateCallEscapeCodes/inout
+=2101 6
+!borrowed value derived from 'outer' cannot be passed as inout to 'sink'
+@6
+struct PtrBox:
+    raw: ptr
+
+struct OuterBox:
+    box: PtrBox
+
+func sink(value: inout OuterBox) -> Int:
+    value = OuterBox(box: PtrBox(raw: 0))
+    return 0
+
+func leak(outer: borrow OuterBox) -> Int:
+    return sink(outer)
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrNestedAggregateCallEscapeCodes/owned
+=2101 5
+!borrowed value derived from 'outer' cannot be passed to non-borrow parameter 1 of
+!'app.main.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+@5
+module app.main
+import lib.model as model
+
+func sink(value: model.OuterBox) -> Int:
+    return 0
+
+func leak(outer: borrow model.OuterBox) -> Int:
+    return sink(outer)
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrNestedAggregateCallEscapeCodes/consume
+=2101 5
+!borrowed value derived from 'outer' cannot be consumed by 'app.main.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+@5
+module app.main
+import lib.model as model
+
+func sink(value: consume model.OuterBox) -> Int:
+    return 0
+
+func leak(outer: borrow model.OuterBox) -> Int:
+    return sink(outer)
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowPtrNestedAggregateCallEscapeCodes/inout
+=2101 5
+!borrowed value derived from 'outer' cannot be passed as inout to 'app.main.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@2
+module lib.model
+
+pub struct PtrBox:
+    raw: ptr
+
+pub struct OuterBox:
+    box: PtrBox
+@5
+module app.main
+import lib.model as model
+
+func sink(value: inout model.OuterBox) -> Int:
+    value = model.OuterBox(box: model.PtrBox(raw: 0))
+    return 0
+
+func leak(outer: borrow model.OuterBox) -> Int:
+    return sink(outer)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateCallEscapeCodes/struct-owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1
+@6
+struct BufBox:
+    buf: []u8
+
+func sink(value: BufBox) -> Int:
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    return sink(BufBox(buf: x))
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateCallEscapeCodes/struct-consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed by 'sink'
+@6
+struct BufBox:
+    buf: []u8
+
+func sink(value: consume BufBox) -> Int:
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    let box: BufBox = BufBox(buf: x)
+    return sink(box)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateCallEscapeCodes/struct-inout
+=2101 6
+!borrowed value derived from 'x' cannot be passed as inout to 'mutate'
+@6
+struct BufBox:
+    buf: []u8
+
+func mutate(value: inout BufBox) -> Int:
+    value = value
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    var box: BufBox = BufBox(buf: x)
+    return mutate(box)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateCallEscapeCodes/enum-owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of 'sink'
+@6
+enum BufMsg:
+    case send([]u8)
+
+func sink(value: BufMsg) -> Int:
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    return sink(BufMsg.send(x))
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateCallEscapeCodes/enum-consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed by 'sink'
+@6
+enum BufMsg:
+    case send([]u8)
+
+func sink(value: consume BufMsg) -> Int:
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    let msg: BufMsg = BufMsg.send(x)
+    return sink(msg)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateCallEscapeCodes/enum-inout
+=2101 6
+!borrowed value derived from 'x' cannot be passed as inout to 'mutate'
+@6
+enum BufMsg:
+    case send([]u8)
+
+func mutate(value: inout BufMsg) -> Int:
+    value = value
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    var msg: BufMsg = BufMsg.send(x)
+    return mutate(msg)
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateCallEscapeCodes/struct-owned
+=2101 4
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of
+!'lib.leaks.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub func sink(value: BufBox) -> Int:
+    return 0
+
+pub func caller(x: borrow []u8) -> Int:
+    return sink(BufBox(buf: x))
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateCallEscapeCodes/struct-consume
+=2101 4
+!borrowed value derived from 'x' cannot be consumed by 'lib.leaks.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub func sink(value: consume BufBox) -> Int:
+    return 0
+
+pub func caller(x: borrow []u8) -> Int:
+    let box: BufBox = BufBox(buf: x)
+    return sink(box)
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateCallEscapeCodes/struct-inout
+=2101 4
+!borrowed value derived from 'x' cannot be passed as inout to 'lib.leaks.mutate'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub struct BufBox:
+    buf: []u8
+
+pub func mutate(value: inout BufBox) -> Int:
+    value = value
+    return 0
+
+pub func caller(x: borrow []u8) -> Int:
+    var box: BufBox = BufBox(buf: x)
+    return mutate(box)
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateCallEscapeCodes/enum-owned
+=2101 4
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of
+!'lib.leaks.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub func sink(value: BufMsg) -> Int:
+    return 0
+
+pub func caller(x: borrow []u8) -> Int:
+    return sink(BufMsg.send(x))
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateCallEscapeCodes/enum-consume
+=2101 4
+!borrowed value derived from 'x' cannot be consumed by 'lib.leaks.sink'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub func sink(value: consume BufMsg) -> Int:
+    return 0
+
+pub func caller(x: borrow []u8) -> Int:
+    let msg: BufMsg = BufMsg.send(x)
+    return sink(msg)
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateCallEscapeCodes/enum-inout
+=2101 4
+!borrowed value derived from 'x' cannot be passed as inout to 'lib.leaks.mutate'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@4
+module lib.leaks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub func mutate(value: inout BufMsg) -> Int:
+    value = value
+    return 0
+
+pub func caller(x: borrow []u8) -> Int:
+    var msg: BufMsg = BufMsg.send(x)
+    return mutate(msg)
+@5
+module app.main
+import lib.leaks as leaks
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateGenericCallEscapeCodes/struct-owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1
+@6
+struct BufBox:
+    buf: []u8
+
+func sink<T>(value: T) -> Int:
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    return sink(BufBox(buf: x))
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateGenericCallEscapeCodes/struct-consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed
+@6
+struct BufBox:
+    buf: []u8
+
+func take<T>(value: consume T) -> Int:
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    let box: BufBox = BufBox(buf: x)
+    return take(box)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateGenericCallEscapeCodes/struct-inout
+=2101 6
+!borrowed value derived from 'x' cannot be passed as inout
+@6
+struct BufBox:
+    buf: []u8
+
+func mutate<T>(value: inout T) -> Int:
+    value = value
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    var box: BufBox = BufBox(buf: x)
+    return mutate(box)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateGenericCallEscapeCodes/enum-owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1
+@6
+enum BufMsg:
+    case send([]u8)
+
+func sink<T>(value: T) -> Int:
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    let msg: BufMsg = BufMsg.send(x)
+    return sink(msg)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateGenericCallEscapeCodes/enum-consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed
+@6
+enum BufMsg:
+    case send([]u8)
+
+func take<T>(value: consume T) -> Int:
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    let msg: BufMsg = BufMsg.send(x)
+    return take(msg)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateGenericCallEscapeCodes/enum-inout
+=2101 6
+!borrowed value derived from 'x' cannot be passed as inout
+@6
+enum BufMsg:
+    case send([]u8)
+
+func mutate<T>(value: inout T) -> Int:
+    value = value
+    return 0
+
+func caller(x: borrow []u8) -> Int:
+    var msg: BufMsg = BufMsg.send(x)
+    return mutate(msg)
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateGenericCallEscapeCodes/struct-owned
+=2101 5
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow []u8) -> Int:
+    return sinker.sink(sinker.BufBox(buf: x))
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub struct BufBox:
+    buf: []u8
+
+pub func sink<T>(value: T) -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateGenericCallEscapeCodes/struct-consume
+=2101 5
+!borrowed value derived from 'x' cannot be consumed
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow []u8) -> Int:
+    let box: sinker.BufBox = sinker.BufBox(buf: x)
+    return sinker.take(box)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub struct BufBox:
+    buf: []u8
+
+pub func take<T>(value: consume T) -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateGenericCallEscapeCodes/struct-inout
+=2101 5
+!borrowed value derived from 'x' cannot be passed as inout
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow []u8) -> Int:
+    var box: sinker.BufBox = sinker.BufBox(buf: x)
+    return sinker.mutate(box)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub struct BufBox:
+    buf: []u8
+
+pub func mutate<T>(value: inout T) -> Int:
+    value = value
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateGenericCallEscapeCodes/enum-owned
+=2101 5
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow []u8) -> Int:
+    return sinker.sink(sinker.BufMsg.send(x))
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub func sink<T>(value: T) -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateGenericCallEscapeCodes/enum-consume
+=2101 5
+!borrowed value derived from 'x' cannot be consumed
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow []u8) -> Int:
+    let msg: sinker.BufMsg = sinker.BufMsg.send(x)
+    return sinker.take(msg)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub func take<T>(value: consume T) -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateGenericCallEscapeCodes/enum-inout
+=2101 5
+!borrowed value derived from 'x' cannot be passed as inout
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(x: borrow []u8) -> Int:
+    var msg: sinker.BufMsg = sinker.BufMsg.send(x)
+    return sinker.mutate(msg)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub func mutate<T>(value: inout T) -> Int:
+    value = value
+    return 0
+:OwnershipBorrowOptionalPtrGenericCallEscapeCodes/owned
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1
+@6
+func sink<T>(value: T) -> Int:
+    return 0
+
+func caller(maybe: borrow ptr?) -> Int:
+    return sink(maybe)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowOptionalPtrGenericCallEscapeCodes/consume
+=2101 6
+!borrowed value derived from 'maybe' cannot be consumed
+@6
+func take<T>(value: consume T) -> Int:
+    return 0
+
+func caller(maybe: borrow ptr?) -> Int:
+    let alias: ptr? = maybe
+    return take(alias)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowOptionalPtrGenericCallEscapeCodes/inout
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed as inout
+@6
+func mutate<T>(value: inout T) -> Int:
+    value = value
+    return 0
+
+func caller(maybe: borrow ptr?) -> Int:
+    var alias: ptr? = maybe
+    return mutate(alias)
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowOptionalPtrGenericCallEscapeCodes/owned
+=2101 5
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(maybe: borrow ptr?) -> Int:
+    return sinker.sink(maybe)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub func sink<T>(value: T) -> Int:
+    return 0
+:CrossModuleOwnershipBorrowOptionalPtrGenericCallEscapeCodes/consume
+=2101 5
+!borrowed value derived from 'maybe' cannot be consumed
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(maybe: borrow ptr?) -> Int:
+    let alias: ptr? = maybe
+    return sinker.take(alias)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub func take<T>(value: consume T) -> Int:
+    return 0
+:CrossModuleOwnershipBorrowOptionalPtrGenericCallEscapeCodes/inout
+=2101 5
+!borrowed value derived from 'maybe' cannot be passed as inout
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.sink as sinker
+
+func caller(maybe: borrow ptr?) -> Int:
+    var alias: ptr? = maybe
+    return sinker.mutate(alias)
+
+func main() -> Int:
+    return 0
+@7
+module lib.sink
+
+pub func mutate<T>(value: inout T) -> Int:
+    value = value
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedParameterCallEscapeCodes/struct-owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of callback 'cb'
+@6
+struct BufBox:
+    buf: []u8
+
+func caller(cb: fn(BufBox) -> Int, x: borrow []u8) -> Int:
+    return cb(BufBox(buf: x))
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedParameterCallEscapeCodes/struct-consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed by callback 'cb'
+@6
+struct BufBox:
+    buf: []u8
+
+func caller(cb: fn(consume BufBox) -> Int, x: borrow []u8) -> Int:
+    let box: BufBox = BufBox(buf: x)
+    return cb(box)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedParameterCallEscapeCodes/struct-inout
+=2101 6
+!borrowed value derived from 'x' cannot be passed as inout to callback 'cb'
+@6
+struct BufBox:
+    buf: []u8
+
+func caller(cb: fn(inout BufBox) -> Int, x: borrow []u8) -> Int:
+    var box: BufBox = BufBox(buf: x)
+    return cb(box)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedParameterCallEscapeCodes/enum-owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of callback 'cb'
+@6
+enum BufMsg:
+    case send([]u8)
+
+func caller(cb: fn(BufMsg) -> Int, x: borrow []u8) -> Int:
+    return cb(BufMsg.send(x))
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedParameterCallEscapeCodes/enum-consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed by callback 'cb'
+@6
+enum BufMsg:
+    case send([]u8)
+
+func caller(cb: fn(consume BufMsg) -> Int, x: borrow []u8) -> Int:
+    let msg: BufMsg = BufMsg.send(x)
+    return cb(msg)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedParameterCallEscapeCodes/enum-inout
+=2101 6
+!borrowed value derived from 'x' cannot be passed as inout to callback 'cb'
+@6
+enum BufMsg:
+    case send([]u8)
+
+func caller(cb: fn(inout BufMsg) -> Int, x: borrow []u8) -> Int:
+    var msg: BufMsg = BufMsg.send(x)
+    return cb(msg)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/struct-owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of function-typed
+!struct field call 'h.cb'
+@6
+struct BufBox:
+    buf: []u8
+
+struct Handler:
+    cb: fn(BufBox) -> Int
+
+func caller(h: Handler, x: borrow []u8) -> Int:
+    return h.cb(BufBox(buf: x))
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/struct-consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed by function-typed struct field call 'h.cb'
+@6
+struct BufBox:
+    buf: []u8
+
+struct Handler:
+    cb: fn(consume BufBox) -> Int
+
+func caller(h: Handler, x: borrow []u8) -> Int:
+    let box: BufBox = BufBox(buf: x)
+    return h.cb(box)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/struct-inout
+=2101 6
+!borrowed value derived from 'x' cannot be passed as inout to function-typed struct field call
+!'h.cb'
+@6
+struct BufBox:
+    buf: []u8
+
+struct Handler:
+    cb: fn(inout BufBox) -> Int
+
+func caller(h: Handler, x: borrow []u8) -> Int:
+    var box: BufBox = BufBox(buf: x)
+    return h.cb(box)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/enum-owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of function-typed
+!struct field call 'h.cb'
+@6
+enum BufMsg:
+    case send([]u8)
+
+struct Handler:
+    cb: fn(BufMsg) -> Int
+
+func caller(h: Handler, x: borrow []u8) -> Int:
+    return h.cb(BufMsg.send(x))
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/enum-consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed by function-typed struct field call 'h.cb'
+@6
+enum BufMsg:
+    case send([]u8)
+
+struct Handler:
+    cb: fn(consume BufMsg) -> Int
+
+func caller(h: Handler, x: borrow []u8) -> Int:
+    let msg: BufMsg = BufMsg.send(x)
+    return h.cb(msg)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/enum-inout
+=2101 6
+!borrowed value derived from 'x' cannot be passed as inout to function-typed struct field call
+!'h.cb'
+@6
+enum BufMsg:
+    case send([]u8)
+
+struct Handler:
+    cb: fn(inout BufMsg) -> Int
+
+func caller(h: Handler, x: borrow []u8) -> Int:
+    var msg: BufMsg = BufMsg.send(x)
+    return h.cb(msg)
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/struct-owned
+=2101 5
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of function-typed
+!struct field call 'h.cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(h: callbacks.Handler, x: borrow []u8) -> Int:
+    return h.cb(callbacks.BufBox(buf: x))
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub struct BufBox:
+    buf: []u8
+
+pub struct Handler:
+    cb: fn(BufBox) -> Int
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/struct-consume
+=2101 5
+!borrowed value derived from 'x' cannot be consumed by function-typed struct field call 'h.cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(h: callbacks.Handler, x: borrow []u8) -> Int:
+    let box: callbacks.BufBox = callbacks.BufBox(buf: x)
+    return h.cb(box)
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub struct BufBox:
+    buf: []u8
+
+pub struct Handler:
+    cb: fn(consume BufBox) -> Int
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/struct-inout
+=2101 5
+!borrowed value derived from 'x' cannot be passed as inout to function-typed struct field call
+!'h.cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(h: callbacks.Handler, x: borrow []u8) -> Int:
+    var box: callbacks.BufBox = callbacks.BufBox(buf: x)
+    return h.cb(box)
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub struct BufBox:
+    buf: []u8
+
+pub struct Handler:
+    cb: fn(inout BufBox) -> Int
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/enum-owned
+=2101 5
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of function-typed
+!struct field call 'h.cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(h: callbacks.Handler, x: borrow []u8) -> Int:
+    return h.cb(callbacks.BufMsg.send(x))
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub struct Handler:
+    cb: fn(BufMsg) -> Int
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/enum-consume
+=2101 5
+!borrowed value derived from 'x' cannot be consumed by function-typed struct field call 'h.cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(h: callbacks.Handler, x: borrow []u8) -> Int:
+    let msg: callbacks.BufMsg = callbacks.BufMsg.send(x)
+    return h.cb(msg)
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub struct Handler:
+    cb: fn(consume BufMsg) -> Int
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedStructFieldCallEscapeCodes/enum-inout
+=2101 5
+!borrowed value derived from 'x' cannot be passed as inout to function-typed struct field call
+!'h.cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(h: callbacks.Handler, x: borrow []u8) -> Int:
+    var msg: callbacks.BufMsg = callbacks.BufMsg.send(x)
+    return h.cb(msg)
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub struct Handler:
+    cb: fn(inout BufMsg) -> Int
+:OwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/struct-owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of function-typed
+!enum payload call 'cb'
+@6
+struct BufBox:
+    buf: []u8
+
+enum Choice:
+    case some(fn(BufBox) -> Int)
+    case empty
+
+func caller(choice: Choice, x: borrow []u8) -> Int:
+    match choice:
+    case Choice.some(cb):
+        return cb(BufBox(buf: x))
+    case Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/struct-consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed by function-typed enum payload call 'cb'
+@6
+struct BufBox:
+    buf: []u8
+
+enum Choice:
+    case some(fn(consume BufBox) -> Int)
+    case empty
+
+func caller(choice: Choice, x: borrow []u8) -> Int:
+    let box: BufBox = BufBox(buf: x)
+    match choice:
+    case Choice.some(cb):
+        return cb(box)
+    case Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/struct-inout
+=2101 6
+!borrowed value derived from 'x' cannot be passed as inout to function-typed enum payload call
+!'cb'
+@6
+struct BufBox:
+    buf: []u8
+
+enum Choice:
+    case some(fn(inout BufBox) -> Int)
+    case empty
+
+func caller(choice: Choice, x: borrow []u8) -> Int:
+    var box: BufBox = BufBox(buf: x)
+    match choice:
+    case Choice.some(cb):
+        return cb(box)
+    case Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/enum-owned
+=2101 6
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of function-typed
+!enum payload call 'cb'
+@6
+enum BufMsg:
+    case send([]u8)
+
+enum Choice:
+    case some(fn(BufMsg) -> Int)
+    case empty
+
+func caller(choice: Choice, x: borrow []u8) -> Int:
+    match choice:
+    case Choice.some(cb):
+        return cb(BufMsg.send(x))
+    case Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/enum-consume
+=2101 6
+!borrowed value derived from 'x' cannot be consumed by function-typed enum payload call 'cb'
+@6
+enum BufMsg:
+    case send([]u8)
+
+enum Choice:
+    case some(fn(consume BufMsg) -> Int)
+    case empty
+
+func caller(choice: Choice, x: borrow []u8) -> Int:
+    let msg: BufMsg = BufMsg.send(x)
+    match choice:
+    case Choice.some(cb):
+        return cb(msg)
+    case Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/enum-inout
+=2101 6
+!borrowed value derived from 'x' cannot be passed as inout to function-typed enum payload call
+!'cb'
+@6
+enum BufMsg:
+    case send([]u8)
+
+enum Choice:
+    case some(fn(inout BufMsg) -> Int)
+    case empty
+
+func caller(choice: Choice, x: borrow []u8) -> Int:
+    var msg: BufMsg = BufMsg.send(x)
+    match choice:
+    case Choice.some(cb):
+        return cb(msg)
+    case Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/struct-owned
+=2101 5
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of function-typed
+!enum payload call 'cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(choice: callbacks.Choice, x: borrow []u8) -> Int:
+    match choice:
+    case callbacks.Choice.some(cb):
+        return cb(callbacks.BufBox(buf: x))
+    case callbacks.Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub struct BufBox:
+    buf: []u8
+
+pub enum Choice:
+    case some(fn(BufBox) -> Int)
+    case empty
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/struct-consume
+=2101 5
+!borrowed value derived from 'x' cannot be consumed by function-typed enum payload call 'cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(choice: callbacks.Choice, x: borrow []u8) -> Int:
+    let box: callbacks.BufBox = callbacks.BufBox(buf: x)
+    match choice:
+    case callbacks.Choice.some(cb):
+        return cb(box)
+    case callbacks.Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub struct BufBox:
+    buf: []u8
+
+pub enum Choice:
+    case some(fn(consume BufBox) -> Int)
+    case empty
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/struct-inout
+=2101 5
+!borrowed value derived from 'x' cannot be passed as inout to function-typed enum payload call
+!'cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(choice: callbacks.Choice, x: borrow []u8) -> Int:
+    var box: callbacks.BufBox = callbacks.BufBox(buf: x)
+    match choice:
+    case callbacks.Choice.some(cb):
+        return cb(box)
+    case callbacks.Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub struct BufBox:
+    buf: []u8
+
+pub enum Choice:
+    case some(fn(inout BufBox) -> Int)
+    case empty
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/enum-owned
+=2101 5
+!borrowed value derived from 'x' cannot be passed to non-borrow parameter 1 of function-typed
+!enum payload call 'cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(choice: callbacks.Choice, x: borrow []u8) -> Int:
+    match choice:
+    case callbacks.Choice.some(cb):
+        return cb(callbacks.BufMsg.send(x))
+    case callbacks.Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub enum Choice:
+    case some(fn(BufMsg) -> Int)
+    case empty
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/enum-consume
+=2101 5
+!borrowed value derived from 'x' cannot be consumed by function-typed enum payload call 'cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(choice: callbacks.Choice, x: borrow []u8) -> Int:
+    let msg: callbacks.BufMsg = callbacks.BufMsg.send(x)
+    match choice:
+    case callbacks.Choice.some(cb):
+        return cb(msg)
+    case callbacks.Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub enum Choice:
+    case some(fn(consume BufMsg) -> Int)
+    case empty
+:CrossModuleOwnershipBorrowSliceAggregateFunctionTypedEnumPayloadCallEscapeCodes/enum-inout
+=2101 5
+!borrowed value derived from 'x' cannot be passed as inout to function-typed enum payload call
+!'cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(choice: callbacks.Choice, x: borrow []u8) -> Int:
+    var msg: callbacks.BufMsg = callbacks.BufMsg.send(x)
+    match choice:
+    case callbacks.Choice.some(cb):
+        return cb(msg)
+    case callbacks.Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub enum BufMsg:
+    case send([]u8)
+
+pub enum Choice:
+    case some(fn(inout BufMsg) -> Int)
+    case empty
+:OwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/value-owned
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1 of callback
+!'cb'
+@6
+
+func caller(cb: fn(ptr?) -> Int, maybe: borrow ptr?) -> Int:
+    return cb(maybe)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/value-consume
+=2101 6
+!borrowed value derived from 'maybe' cannot be consumed by callback 'cb'
+@6
+
+func caller(cb: fn(consume ptr?) -> Int, maybe: borrow ptr?) -> Int:
+    let alias: ptr? = maybe
+    return cb(alias)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/value-inout
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed as inout to callback 'cb'
+@6
+
+func caller(cb: fn(inout ptr?) -> Int, maybe: borrow ptr?) -> Int:
+    var alias: ptr? = maybe
+    return cb(alias)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/field-owned
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1 of
+!function-typed struct field call 'h.cb'
+@6
+
+struct Handler:
+    cb: fn(ptr?) -> Int
+
+func caller(h: Handler, maybe: borrow ptr?) -> Int:
+    return h.cb(maybe)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/field-consume
+=2101 6
+!borrowed value derived from 'maybe' cannot be consumed by function-typed struct field call
+!'h.cb'
+@6
+
+struct Handler:
+    cb: fn(consume ptr?) -> Int
+
+func caller(h: Handler, maybe: borrow ptr?) -> Int:
+    let alias: ptr? = maybe
+    return h.cb(alias)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/field-inout
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed as inout to function-typed struct field
+!call 'h.cb'
+@6
+
+struct Handler:
+    cb: fn(inout ptr?) -> Int
+
+func caller(h: Handler, maybe: borrow ptr?) -> Int:
+    var alias: ptr? = maybe
+    return h.cb(alias)
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/enum-payload-owned
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1 of
+!function-typed enum payload call 'cb'
+@6
+
+enum Choice:
+    case some(fn(ptr?) -> Int)
+    case empty
+
+func caller(choice: Choice, maybe: borrow ptr?) -> Int:
+    match choice:
+    case Choice.some(cb):
+        return cb(maybe)
+    case Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/enum-payload-consume
+=2101 6
+!borrowed value derived from 'maybe' cannot be consumed by function-typed enum payload call
+!'cb'
+@6
+
+enum Choice:
+    case some(fn(consume ptr?) -> Int)
+    case empty
+
+func caller(choice: Choice, maybe: borrow ptr?) -> Int:
+    let alias: ptr? = maybe
+    match choice:
+    case Choice.some(cb):
+        return cb(alias)
+    case Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:OwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/enum-payload-inout
+=2101 6
+!borrowed value derived from 'maybe' cannot be passed as inout to function-typed enum payload
+!call 'cb'
+@6
+
+enum Choice:
+    case some(fn(inout ptr?) -> Int)
+    case empty
+
+func caller(choice: Choice, maybe: borrow ptr?) -> Int:
+    var alias: ptr? = maybe
+    match choice:
+    case Choice.some(cb):
+        return cb(alias)
+    case Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+:CrossModuleOwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/field-owned
+=2101 5
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1 of
+!function-typed struct field call 'h.cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(h: callbacks.Handler, maybe: borrow ptr?) -> Int:
+    return h.cb(maybe)
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub struct Handler:
+    cb: fn(ptr?) -> Int
+:CrossModuleOwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/field-consume
+=2101 5
+!borrowed value derived from 'maybe' cannot be consumed by function-typed struct field call
+!'h.cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(h: callbacks.Handler, maybe: borrow ptr?) -> Int:
+    let alias: ptr? = maybe
+    return h.cb(alias)
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub struct Handler:
+    cb: fn(consume ptr?) -> Int
+:CrossModuleOwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/field-inout
+=2101 5
+!borrowed value derived from 'maybe' cannot be passed as inout to function-typed struct field
+!call 'h.cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(h: callbacks.Handler, maybe: borrow ptr?) -> Int:
+    var alias: ptr? = maybe
+    return h.cb(alias)
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub struct Handler:
+    cb: fn(inout ptr?) -> Int
+:CrossModuleOwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/enum-payload-owned
+=2101 5
+!borrowed value derived from 'maybe' cannot be passed to non-borrow parameter 1 of
+!function-typed enum payload call 'cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(choice: callbacks.Choice, maybe: borrow ptr?) -> Int:
+    match choice:
+    case callbacks.Choice.some(cb):
+        return cb(maybe)
+    case callbacks.Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub enum Choice:
+    case some(fn(ptr?) -> Int)
+    case empty
+:CrossModuleOwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/enum-payload-consume
+=2101 5
+!borrowed value derived from 'maybe' cannot be consumed by function-typed enum payload call
+!'cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(choice: callbacks.Choice, maybe: borrow ptr?) -> Int:
+    let alias: ptr? = maybe
+    match choice:
+    case callbacks.Choice.some(cb):
+        return cb(alias)
+    case callbacks.Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub enum Choice:
+    case some(fn(consume ptr?) -> Int)
+    case empty
+:CrossModuleOwnershipBorrowOptionalPtrFunctionTypedCallbackCodes/enum-payload-inout
+=2101 5
+!borrowed value derived from 'maybe' cannot be passed as inout to function-typed enum payload
+!call 'cb'
+@1
+capsule App:
+    id "tetra://app"
+    version "0.1.0"
+    entry "src/app/main.t4"
+    sources:
+        src
+@5
+module app.main
+import lib.callbacks as callbacks
+
+func caller(choice: callbacks.Choice, maybe: borrow ptr?) -> Int:
+    var alias: ptr? = maybe
+    match choice:
+    case callbacks.Choice.some(cb):
+        return cb(alias)
+    case callbacks.Choice.empty:
+        return 0
+
+func main() -> Int:
+    return 0
+@8
+module lib.callbacks
+
+pub enum Choice:
+    case some(fn(inout ptr?) -> Int)
+    case empty
+:CapturedFunctionTypedLocalOwnershipAliasCodes/borrow-inout-alias
+=2101 6
+!inout argument 'a' aliases borrowed argument in function-typed callback 'cb'
+@6
+
+func main() -> Int:
+    var a: Int = 1
+    let bias: Int = 0
+    let cb: fn(borrow Int, inout Int) -> Int = fn(read: borrow Int, write: inout Int) -> Int:
+        write = write + read + bias
+        return write
+    return cb(a, a)
+:CapturedFunctionTypedLocalOwnershipAliasCodes/consume-inout-alias
+=2101 6
+!inout argument 'a' aliases consumed argument in function-typed callback 'cb'
+@6
+
+func main() -> Int:
+    var a: Int = 1
+    let bias: Int = 0
+    let cb: fn(consume Int, inout Int) -> Int = fn(taken: consume Int, write: inout Int) -> Int:
+        write = write + taken + bias
+        return write
+    return cb(a, a)
+:CapturedFunctionTypedLocalOwnershipAliasCodes/use-after-consume
+=2101 6
+!cannot use consumed value 'value'
+@6
+
+func main() -> Int:
+    let value: Int = 1
+    let bias: Int = 0
+    let cb: fn(consume Int) -> Int = fn(taken: consume Int) -> Int:
+        return taken + bias
+    let moved: Int = cb(value)
+    return value + moved

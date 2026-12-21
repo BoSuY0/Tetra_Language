@@ -29,7 +29,7 @@ separate `--self-host-check` integration tests need additional host tools.
 
 The entry point invokes `./t test --require-tests lib examples packages`. A failure,
 no matches, a missing summary or fewer than the 48 baseline results fails the gate.
-It also builds each of these 22 executables from source, with incremental compilation
+It also builds each of these 23 executables from source, with incremental compilation
 disabled for suite builds. A missing input, abnormal termination, timeout, failure,
 or missing or duplicate completion message fails the gate. Look for the final
 `PASS native Linux x64 CI` and exit status zero. An individual PASS line is insufficient.
@@ -40,6 +40,7 @@ or missing or duplicate completion message fails the gate. Look for the final
 | native_rebuild | Both seed digests, exact seed rebuild, identical stages 2, 3 and CLI |
 | native_contracts | CLI status, lock repair, text and JSON errors, target rows and isolation |
 | native_reports | Doctor, Markdown, HTML, format errors, interfaces and release hashes |
+| native_lifetimes | 206 complete CLI diagnostics, storage guards and slice writeback |
 | native_fixtures | Current paths for the legacy Capsule matrix, lock digest and NeedMap |
 | native_products | Web sidecars and hashes, native events, traps, Surface and PE images |
 | native_examples | Kernels, bounded actor tasks, islands, services and runtime traps |
@@ -84,6 +85,31 @@ exit code, stdout and stderr. The 183 CLI diagnostic literals also run with JSON
 output in both modes. A literal is evidence for that input only. It does not
 reproduce a surrounding Go test's generated files or assertions. For example, a
 missing companion module may trigger an import error before an ownership check.
+
+The lifetime suite also reconstructs 79 complete CLI tests. Each case label names
+the suffix of `TestCheckCommandJSONDiagnosticsFor`, followed by the optional table
+row after `/`. The two pinned books have the following sources in `cli/internal/cmd`:
+
+| Book | Test files | Tests | Cases |
+| --- | --- | ---: | ---: |
+| lifetime.entries | check_diagnostics_lifetime_{ptr,global_assignment,borrow}_test.go | 50 | 89 |
+| ownership.entries | check_diagnostics_ownership_borrow_*_test.go | 29 | 117 |
+
+In a book, `=` specifies the diagnostic number and file, `!` a required message
+fragment and `@` the file slot for a complete source. Use the matching CLI test
+as the oracle, including all companion files. Compare clean, bare and explicit
+checks for exit status, empty stdout and identical structured stderr. Verify
+severity, message, path and positive coordinates. The typed-task case requires
+only severity and message in the reference (number zero in the book). Separate
+negative tests require imported owned slice globals to fail even without a store.
+A runnable test checks that self-assignment preserves an inout slice's backing.
+
+The consumer cases in `backend_incremental` cover reuse after an unused export,
+a sibling signature edit, a transitive signature edit and an allocating producer
+change. Force unit replay and require both IR and machine-code counters in the
+unchanged caller. Compare clean and warm executable bytes and exit codes. A
+shifted ordinal must still call the correct function. Private targets, arity,
+effect, result type and producer errors must keep the same diagnostics.
 
 The native tests use public compiler behavior. They do not claim equivalence to Go
 AST or IR objects, Go package layout, replay internals, release evidence, a browser,

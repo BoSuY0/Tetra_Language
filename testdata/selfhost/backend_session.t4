@@ -153,6 +153,19 @@ uses io, link:
         t.occurrences(shifted, "leaf checked=0 ir_reused=1") == 1, "lost local word bindings")
     t.write("main.t4", original)
     compare(7, false)
+    // Aa and BB share an initial probe. The root introduces them in a
+    // different order. A repeated word in a cached dependency must bind
+    // to its spelling, even after the earlier token positions change.
+    bin.raw("module leaf\npub func answer() -> Int:\n")
+    bin.raw("    let Aa = 7\n    let BB = 2\n    return Aa + Aa - BB\n")
+    t.write("leaf.t4", str.capture(0))
+    compare(12, false)
+    let shadow = str.literal("let BB = 5\n    let Aa = 3\n    return v.number() + BB - Aa")
+    t.write("main.t4", t.replace(original, "return v.number()", shadow))
+    compare(14, false)
+    let rebound = server_check()
+    t.require(t.occurrences(rebound, "leaf repeated_names=") == 1, "no collision replay")
+    t.write("main.t4", original)
     // Equal-size source substitution, then an interface and path change.
     t.put("leaf.t4", "module leaf\npub func answer() -> Int:\n    return 9\n")
     compare(9, false)

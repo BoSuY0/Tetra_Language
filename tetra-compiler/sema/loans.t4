@@ -21,6 +21,14 @@ pub const BORROWED: Int = 1
 pub func mark() -> Int:
     return depth
 
+pub func borrowed_since(first: Int, id: Int) -> Bool:
+    var i = first
+    while i < depth:
+        if entries[i] == id && modes[i] == 1:
+            return true
+        i += 1
+    return false
+
 func formal(id: Int, index: Int) -> Int:
     let template = gen.template_id(id)
     if template != 0:

@@ -5,6 +5,7 @@ module sema.roots
 import frontend.lexer as lex
 import ir.code as ir
 import runtime.column as column
+import runtime.host as host
 import sema.generic as gen
 import sema.loans as loans
 import sema.places as places
@@ -21,10 +22,32 @@ var callbacks: ptr
 var text_proofs: ptr
 var proofs: Int
 
-pub func declare(id: Int, start: Int, limit: Int, immutable: Bool) -> Int
+// For a private empty slice, check the assignments before diagnosing its
+// storage. A borrow escaping here is invalid even in the entry module.
+// Keep other initializers and all declaration-only paths fail-fast.
+var invalid_storage: Int
+
+pub func pending_storage_error() -> Bool:
+    return invalid_storage != 0
+
+func storage_error(id: Int) -> Int
 uses io:
-    if sym.owner(id) != 1 || sym.exported(id):
-        return lex.ownership(sym.token(id), "owned globals require private entry-module storage")
+    return lex.ownership(sym.token(id), "owned globals require private entry-module storage")
+
+pub func declare(id: Int, ty: Int, start: Int, limit: Int, immutable: Bool) -> Int
+uses io:
+    if sym.exported(id):
+        return storage_error(id)
+    if sym.owner(id) != 1:
+        let empty = sym.slice(ty) && start == 0 || sym.record(ty) && sym.kind(ty - 32) == 15 &&
+            sym.slice(sym.argtype(ty - 32, 1)) && start > 0 && limit == start + 1 &&
+            lex.eq(start, "none")
+        let full = host.check_program() || host.kind() == 1 && !host.check_only()
+        if immutable || !empty || !full || host.mesh() || host.render_ir() ||
+           host.spirv() || host.cpu_shader():
+            return storage_error(id)
+        if invalid_storage == 0:
+            invalid_storage = id
     if count == 0:
         bindings = column.reserve(65536)
         starts = column.reserve(65536)
@@ -177,6 +200,8 @@ uses io:
 // points, including tasks, actors and callback constants.
 pub func verify() -> Int
 uses io:
+    if pending_storage_error():
+        return storage_error(invalid_storage)
     if count == 0:
         return 0
     let main_id = sym.entry()

@@ -120,6 +120,7 @@ uses io, link:
     compose = build(s.literal("tools/backend_workspace/compose.t4"), t.path_in("compose"), false)
     suite("native_contracts", "PASS all 140 target rows", false, 0, 0)
     suite("native_reports", "PASS release source and artifact hashes", false, 0, 0)
+    suite("native_lifetimes", "PASS 206 complete lifetime and ownership cases", false, 0, 0)
     suite("native_fixtures", "PASS source and Capsule check", false, 0, 0)
     suite("native_products", "PASS negative length, assets", false, 0, 0)
     suite("native_examples", "PASS four task examples", false, 0, 0)
@@ -140,6 +141,6 @@ uses io, link:
     suite("native_corpus", "PASS 6135 checks and 6135 builds", false, 0, 0)
     t.log("required suites", count)
     t.log("completed suites", passed)
-    t.require(count == 22 && passed == count, "incomplete or failed native CI")
+    t.require(count == 23 && passed == count, "incomplete or failed native CI")
     print("PASS native Linux x64 CI\n")
     return 0

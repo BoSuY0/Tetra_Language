@@ -397,7 +397,7 @@ uses io:
         return lex.error(t, "typed task error argument must be an enum")
     let width = task_slots(failure, 0)
     if width < 0:
-        return lex.error(t, "typed task error payload must be transferable")
+        return lex.error(t, "typed task error payload must be sendable across task boundary")
     if width + 2 > 8:
         return lex.error(t, "typed task supports at most 8 slots")
     if sym.returned(failure) > 30:

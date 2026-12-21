@@ -459,6 +459,11 @@ uses io:
         let live = places.movable(id) && !places.reinitializing(id)
         views.restore(0)
         sym.compatible(t, ty, value(lex.col(t), ty))
+        // Reading an inout slice and assigning the same descriptor back
+        // does not replace its backing. Never retire the live allocation.
+        if table && sym.inout_slice(id) && !slots.managed(ty) && lex.at() == assigned + 1 &&
+           lex.kind(assigned) == 1 && sym.local_id(assigned) == id:
+            return ir.emit(ir.POP, 0, 0)
         if table && id > 65536:
             if ir.op(ir.pc() - 1) == ir.NEW:
                 places.vacant(id, assigned)
@@ -1418,8 +1423,11 @@ uses io:
     while declaration < ui.limit():
         declaration = check_ui(declaration)
     var index = 1
+    // An invalid imported root must never have a constructor or request
+    // permissions. Its stores still undergo the normal borrow checks.
     while index <= roots.size():
-        initialize_root(index)
+        if sym.owner(roots.binding(index)) == 1:
+            initialize_root(index)
         index += 1
     bodies()
     if actors.prepare_clock(catalog.actor_unit()) != 0:

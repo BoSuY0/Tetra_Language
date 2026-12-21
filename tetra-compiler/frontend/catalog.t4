@@ -1389,7 +1389,7 @@ uses io:
                 lex.take()
             if lex.at() == init_start:
                 return lex.syntax(name, "expected a global initializer")
-        roots.declare(id, init_start, lex.at(), category == 1 || immutable)
+        roots.declare(id, ty, init_start, lex.at(), category == 1 || immutable)
         return sym.variable(id, ty, 0)
     if category == 1 && !sym.callable(ty):
         lex.need("=")

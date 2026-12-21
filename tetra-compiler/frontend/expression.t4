@@ -35,7 +35,10 @@ import ir.strings as strings
 import ir.surface as surface
 import ir.ui as ui
 import opt.layout as layout
+import runtime.diagnostic as diagnostic
 import runtime.host as host
+import runtime.output as bin
+import sema.signature as sig
 import sema.generic as gen
 import sema.loans as loans
 import sema.physical as boundary
@@ -565,6 +568,78 @@ uses io:
         sym.parameter(expanded, start, ty)
     return expanded
 
+// Report the resolved module for a normal call. A callback signature has
+// no declaration name; describe the actual binding or field at the call.
+func call_name(t: Int, target: Int, dynamic: Bool) -> Int:
+    if dynamic && lex.eq(t, "(") && lex.kind(t - 1) == 1:
+        let name = t - 1
+        if lex.eq(name - 1, ".") && lex.kind(name - 2) == 1:
+            bin.raw("function-typed struct field call '")
+            sig.token(name - 2)
+            bin.byte0(46)
+        else if places.pattern_binding(sym.local_id(name)):
+            bin.raw("function-typed enum payload call '")
+        else:
+            bin.raw("callback '")
+        sig.token(name)
+        return bin.byte0(39)
+    if dynamic:
+        return bin.raw("callback")
+    let unit = sym.owner(target)
+    let first = catalog.name_start(unit)
+    let stop = catalog.name_end(unit)
+    bin.byte0(39)
+    if stop > first:
+        bin.append(host.view(first, stop - first))
+        bin.byte0(46)
+    sig.token(sym.token(target))
+    return bin.byte0(39)
+
+func argument_error(t: Int, owner: Int, mode: Int, target: Int, index: Int,
+    site: Int, dynamic: Bool) -> Int
+uses io:
+    let start = bin.pos()
+    sig.token(sym.token(owner))
+    if mode == 3:
+        bin.raw("' cannot be consumed by ")
+    else if mode == 2:
+        bin.raw("' cannot be passed as inout to ")
+    else:
+        bin.raw("' cannot be passed to non-borrow parameter ")
+        bin.number(index + 1)
+        bin.raw(" of ")
+    call_name(site, target, dynamic)
+    diagnostic.mark(2101)
+    return lex.detail(t, "borrowed value derived from '", bin.tail(start))
+
+// Only label a conflict when both actuals are direct references to the
+// same local in this call. The ordinary checks handle projected places.
+func callback_overlap(site: Int, target: Int, index: Int, first: Int, t: Int,
+    local: Int, mark: Int) -> Int
+uses io:
+    if index == 0 || t != first + 2 * index || !lex.eq(site, "(") ||
+       lex.kind(site - 1) != 1 || !sym.local_name(site - 1):
+        return 0
+    var prior = 0
+    for i in 0..<index:
+        let p = first + 2 * i
+        if lex.kind(p) != 1 || !lex.eq(p + 1, ","):
+            return 0
+        if lex.same(p, t) && (sym.mode(target, i) == 1 || sym.mode(target, i) == 3):
+            prior = sym.mode(target, i)
+    if prior == 0 || prior == 1 && !loans.borrowed_since(mark, local) ||
+       prior == 3 && !places.gone(local - 65536):
+        return 0
+    let start = bin.pos()
+    sig.token(t)
+    if prior == 1:
+        bin.raw("' aliases borrowed argument in function-typed ")
+    else:
+        bin.raw("' aliases consumed argument in function-typed ")
+    call_name(site, target, true)
+    diagnostic.mark(2101)
+    return lex.detail(t, "inout argument '", bin.tail(start))
+
 func call(t: Int, source: Int, dynamic: Bool) -> Int
 uses io:
     return call_args(t, source, dynamic, false, 0)
@@ -740,6 +815,14 @@ uses io:
         let parent_view = views.argument()
         var ty: Int = 0
         let single = lex.kind(start) == 1 && (lex.eq(start + 1, ",") || lex.eq(start + 1, ")"))
+        if single && (mode == 2 || mode == 3) && sym.kind(id) != 6:
+            let local = sym.local_id(start)
+            if local != 0:
+                if dynamic && mode == 2:
+                    callback_overlap(t, id, index, first_arg, start, local, mark)
+                let owner = views.argument_source(parent_view, local, sym.typ(local))
+                if owner != 0:
+                    return argument_error(start, owner, mode, id, index, t, dynamic)
         if trailing:
             if mode == 2:
                 return lex.ownership(start, "inout callback needs a mutable binding")
@@ -828,7 +911,12 @@ uses io:
                sym.slice(ty) && leases.region() == 0 && views.private_result():
                 members.pending(ty)
         views.callback_argument(id, start, ty, mode, dynamic)
-        views.finish(parent_view, start, ty, mode, sym.kind(id) == 6 || foreign)
+        let literal = sym.kind(id) == 6 || foreign
+        if !literal && mode != 1:
+            let owner = views.argument_source(parent_view, 0, ty)
+            if owner != 0:
+                return argument_error(start, owner, mode, id, index, t, dynamic)
+        views.finish(parent_view, start, ty, mode, literal)
         if i == 0:
             first_stop = lex.at()
         if i == 1:

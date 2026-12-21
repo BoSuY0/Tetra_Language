@@ -170,18 +170,32 @@ uses io:
         message[2] = p.offset(7isize) as u64
         message[3] = 1u64
         message[4] = p.offset(9isize) as u64
-        message[5] = 24u64
-        message[6] = 0u64
         message[7] = marker.ptr as u64
         message[8] = 1u64
         message[9] = 24u64
         message[10] = 4294967297u64
         message[11] = 8589934593u64
+        // The client can send both descriptors while the worker starts.
+        // Do not poll a second time when the message is already queued.
+        // Neither interruptions nor backpressure renew the admission limit.
+        var n = -1i64
+        while true:
+            let now = poll.now_ms(work)
+            if now < 0i64 || now >= until:
+                return false
+            message[5] = 24u64
+            message[6] = 0u64
+            var events = poll.READ
+            if offer:
+                events = poll.WRITE
+                n = linux.syscall3(46u64, fd as u64, p as u64, 16448u64)
+            else:
+                n = linux.syscall3(47u64, fd as u64, p as u64, 1073741888u64)
+            if n == -4i64 || n == -11i64 && poll.until(work, fd, events, until) == 0:
+                continue
+            break
         if offer:
-            return linux.syscall3(46u64, fd as u64, p as u64, 16448u64) == 1i64
-        if poll.until(work, fd, poll.READ, until) != 0:
-            return false
-        let n = linux.syscall3(47u64, fd as u64, p as u64, 1073741888u64)
+            return n == 1i64
         if n != 1i64 || message[5] != 24u64 || message[6] & 8u64 != 0u64 ||
            message[9] != 24u64 || message[10] != 4294967297u64:
             return false

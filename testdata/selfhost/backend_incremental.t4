@@ -369,6 +369,82 @@ uses io, link:
     t.write("main.t4", paths.read(paths.child(t.repo(), "testdata/selfhost/invalid_move.t4")))
     return failure()
 
+// Consumer behavior in compiler/tests/runtime/cache_test.go. Force the
+// per-function path and check both the resulting image and the saved work.
+func consumers() -> Int
+uses io, link:
+    let hit = "@root checked=0 ir_reused=1 codegen=0 code_reused=1"
+    let one = "module render\npub func add(x: Int) -> Int:\n    return x + 1\n"
+    let imp = str.literal("module main\nimport render as r\n")
+    let body = str.literal("func main() -> Int:\n    return r.add(41)\n")
+    t.put("render.t4", one)
+    t.write("main.t4", str.join(imp, "", body))
+    executable(42, false)
+    let same = executable(42, false)
+    contains(same, hit)
+    contains(same, "render checked=0 ir_reused=1 codegen=0 code_reused=1")
+    let update = str.literal("module render\npub func add(x: Int) -> Int:\n    return x + 2\n")
+    t.write("render.t4", update)
+    let direct = executable(43, false)
+    contains(direct, hit)
+    contains(direct, "render checked=1 ir_reused=0 codegen=1 code_reused=0")
+    t.write("render.t4", str.join(update, "pub func other() -> Int:\n    return 0\n", 0))
+    contains(executable(43, false), hit)
+    t.write("main.t4", str.join(imp, "import audio as a\n", body))
+    t.put("audio.t4", "module audio\npub func beep(x: Int) -> Int:\n    return x\n")
+    executable(43, false)
+    t.put("audio.t4", "module audio\npub func beep(x: Int, y: Int) -> Int:\n    return x\n")
+    let unrelated = executable(43, false)
+    contains(unrelated, hit)
+    contains(unrelated, "render checked=0 ir_reused=")
+    t.write("main.t4", str.join(imp, "", body))
+    t.put("inc.t4", "module inc\npub func value(x: Int) -> Int:\n    return x + 1\n")
+    let import0 = str.literal("module render\nimport inc as i\n")
+    let call = str.join(import0, "pub func add(x: Int) -> Int:\n    return i.value(x)\n", 0)
+    t.write("render.t4", call)
+    executable(42, false)
+    t.put("inc.t4", "module inc\npub func value(x: Int, y: Int) -> Int:\n    return x + y\n")
+    t.write("render.t4", t.replace(call, "i.value(x)", str.literal("i.value(x, 2)")))
+    let changed = executable(43, false)
+    contains(changed, hit)
+    contains(changed, "render checked=1 ir_reused=0")
+    contains(changed, "inc checked=1 ir_reused=0")
+    let entry = str.literal("module main\nimport arr as a\nfunc main() -> Int\n")
+    t.write("main.t4", str.join(entry, "uses alloc, mem:\n    return a.sum()\n", 0))
+    let start = str.literal("module arr\npub func sum() -> Int\nuses alloc, mem:\n")
+    let three = str.join(start, "    var xs: []Int = make_i32(3)\n    xs[0] = 1\n", 0)
+    let result = "    xs[1] = 2\n    xs[2] = xs[0] + xs[1]\n    return xs[2]\n"
+    t.write("arr.t4", str.join(three, result, 0))
+    executable(3, false)
+    let two = str.join(start, "    var xs: []Int = make_i32(2)\n    xs[0] = 3\n", 0)
+    t.write("arr.t4", str.join(two, "    xs[1] = 4\n    return xs[0] + xs[1]\n", 0))
+    let slice = executable(7, false)
+    contains(slice, "arr checked=1 ir_reused=0")
+    contains(slice, hit)
+    // Adding a declaration before the called export changes its ordinal.
+    let shifted = t.replace(two, "pub func sum", str.literal(
+        "pub func first() -> Int:\n    return 31\npub func sum"))
+    let valid = str.join(shifted, "    xs[1] = 5\n    return xs[0] + xs[1]\n", 0)
+    t.write("arr.t4", valid)
+    contains(executable(8, false), hit)
+    step(false, true, false, 0)
+    t.write("arr.t4", t.replace(valid, "pub func sum", str.literal("func sum")))
+    failure()
+    t.write("arr.t4", t.replace(valid, "sum()", str.literal("sum(x: Int)")))
+    failure()
+    t.write("arr.t4", t.replace(valid, "uses alloc, mem:", str.literal("uses alloc, mem, io:")))
+    failure()
+    t.write("arr.t4", t.replace(valid, "sum() -> Int", str.literal("sum() -> Bool")))
+    failure()
+    t.write("arr.t4", t.replace(valid, "xs[1] = 5", str.literal("xs[1] = unknown")))
+    failure()
+    t.write("arr.t4", valid)
+    contains(executable(8, false), hit)
+    // Never redirect a qualified call after the caller changed.
+    t.write("main.t4", str.join(entry, "uses alloc, mem:\n    return a.first()\n", 0))
+    contains(executable(31, false), "@root checked=1 ir_reused=0")
+    return 0
+
 func main() -> Int
 uses io, link:
     t.enter(t.open("incremental", 2))
@@ -416,6 +492,8 @@ uses io, link:
     layout_values()
     fanout()
     packed()
+    consumers()
+    print("PASS qualified consumers, changed ordinals and five refused edits\n")
     print("PASS layout, field errors, nested await, generated adapters and cancellation\n")
     print("PASS declaration moves, calls, branch fixups, transitive generic, async and move\n")
     return 0
