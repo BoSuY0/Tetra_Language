@@ -13,7 +13,7 @@ pub struct File:
 var result: [32]u8
 var name: [64]u8
 var metering: Bool
-var totals: [23]i64
+var totals: [25]i64
 var stamp: [4]Int
 var scratch: wire.Buffer
 

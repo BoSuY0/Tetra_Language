@@ -1,0 +1,251 @@
+// The experimental unit is four adjacent, order-balanced pairs. Resample
+// the same 50 blocks for both lanes, both input states and both quantiles.
+module backend_blocks
+
+import backend_tool as t
+import driver.spelling as str
+import link.image as bin
+
+pub const PAIRS: Int = 200
+const DRAWS: Int = 10000
+const SCALE: Int = 1000000
+var state: i64
+var seed: Int
+var order: [400]Int
+var times: [1600]Int
+var ranks: [1600]Int
+var weights: [50]Int
+var draws: [40000]Int
+var estimates: [16]Int
+var scratch: [200]Int
+
+func random(limit: Int) -> Int:
+    state = state * 48271i64 % 2147483647i64
+    return (state % limit as i64) as Int
+
+// Codes 0..2 put plain first within the pair, 3..5 put warm first.
+// Remainders place the extra legacy plain at the start, middle or end.
+pub func init(key: Int) -> Int:
+    seed = 730201 + key * 8191
+    state = seed as i64
+    for group in 0..<100:
+        let start = group * 4
+        for i in 0..<2:
+            let a = random(6)
+            order[start + i] = a
+            order[start + i + 2] = 5 - a
+        for j in 1..<4:
+            let k = start + random(j + 1)
+            let prior = order[k]
+            order[k] = order[start + j]
+            order[start + j] = prior
+    return seed
+
+pub func sequence(i: Int, kind: Int) -> Int:
+    return order[kind * PAIRS + i]
+
+pub func record(i: Int, k: Int, plain: Int, other: Int, warm: Int) -> Int
+uses io:
+    t.require(plain > 0 && warm > 0 && other > 0, "nonpositive timing")
+    let base = 4 * PAIRS * k + i
+    times[base] = plain
+    times[base + PAIRS] = warm
+    times[base + 2 * PAIRS] = other
+    var delta = plain - other
+    if delta < 0:
+        delta = -delta
+    times[base + 3 * PAIRS] = delta
+    return 0
+
+func emit(n: Int) -> Int:
+    bin.byte0(32)
+    if n < 0:
+        bin.byte0(45)
+        return bin.number(-n)
+    return bin.number(n)
+
+// Integer ppm truncation does not change whether the upper bound is
+// strictly below one. Classify a rounded lower endpoint of one as uncertain.
+func ratio(a: Int, b: Int) -> Int:
+    let value = a as i64 * 1000000i64 / b as i64
+    if value > 2147483647i64:
+        return 2147483647
+    return value as Int
+
+func prepare() -> Int:
+    for lane in 0..<8:
+        let base = lane * PAIRS
+        for i in 0..<PAIRS:
+            let x = times[base + i]
+            var j = base + i
+            while j > base && times[ranks[j - 1]] > x:
+                ranks[j] = ranks[j - 1]
+                j -= 1
+            ranks[j] = base + i
+    return 0
+
+func sample(lane: Int) -> Int:
+    var n = 0
+    var median = 0
+    for i in 0..<PAIRS:
+        let at = ranks[lane * PAIRS + i]
+        n += weights[at % PAIRS / 4]
+        if median == 0 && n >= 100:
+            median = times[at]
+        if n >= 190:
+            estimates[2 * lane] = median
+            estimates[2 * lane + 1] = times[at]
+            return 0
+    return -1
+
+func bootstrap() -> Int:
+    state = (seed + 2000003) as i64
+    for i in 0..<DRAWS:
+        for j in 0..<50:
+            weights[j] = 0
+        for j in 0..<50:
+            let slot = random(50)
+            weights[slot] += 1
+        for k in 0..<2:
+            sample(4 * k)
+            sample(4 * k + 1)
+            for q in 0..<2:
+                let a = 8 * k + q
+                draws[(k * 2 + q) * DRAWS + i] = ratio(estimates[a + 2], estimates[a])
+    return 0
+
+func bound(base: Int, pos: Int) -> Int:
+    var lo = base
+    var hi = base + DRAWS - 1
+    let target = base + pos
+    while lo < hi:
+        let pivot = draws[(lo + hi) / 2]
+        var i = lo
+        var j = hi
+        while i <= j:
+            while draws[i] < pivot:
+                i += 1
+            while draws[j] > pivot:
+                j -= 1
+            if i <= j:
+                let tmp = draws[i]
+                draws[i] = draws[j]
+                draws[j] = tmp
+                i += 1
+                j -= 1
+        if target <= j:
+            hi = j
+        else if target >= i:
+            lo = i
+        else:
+            break
+    return draws[target]
+
+func first_minus_second(k: Int) -> Int:
+    let base = k * 4 * PAIRS
+    for i in 0..<PAIRS:
+        var delta = times[base + i] - times[base + PAIRS + i]
+        if sequence(i, k) >= 3:
+            delta = -delta
+        var j = i
+        while j > 0 && scratch[j - 1] > delta:
+            scratch[j] = scratch[j - 1]
+            j -= 1
+        scratch[j] = delta
+    return scratch[99]
+
+func subset(lane: Int, rank: Int, start: Int, end: Int) -> Int:
+    var n = 0
+    for i in 0..<PAIRS:
+        let at = ranks[lane * PAIRS + i]
+        if at % PAIRS >= start && at % PAIRS < end:
+            n += 1
+            if n == rank:
+                return times[at]
+    return -1
+
+func legacy(base: Int, q: Int, count: Int) -> Int:
+    let pos = q * count / 100
+    let a = subset(base, pos, 0, count)
+    let b = subset(base + 2, pos, 0, count)
+    let c = subset(base + 1, pos, 0, count)
+    var noise = subset(base + 3, pos, 0, count)
+    var plain = a
+    if b < plain:
+        plain = b
+    let gap = a + b - 2 * plain
+    if gap > noise:
+        noise = gap
+    emit(plain - c)
+    return emit(noise)
+
+pub func report(name: Int) -> Int
+uses io:
+    prepare()
+    bootstrap()
+    var wins = 0
+    for k in 0..<2:
+        let lane = k * 4
+        for j in 0..<2:
+            let q = 50 + j * 45
+            let p = subset(lane, q * 2, 0, PAIRS)
+            let w = subset(lane + 1, q * 2, 0, PAIRS)
+            let base = (k * 2 + j) * DRAWS
+            let upper = bound(base, 9499)
+            let lower = bound(base, 499)
+            t.require(lower > 0 && upper >= lower, "invalid bootstrap interval")
+            bin.raw("gate ")
+            str.emit(name)
+            emit(k)
+            emit(q)
+            emit(p)
+            emit(w)
+            emit(ratio(w, p))
+            emit(lower)
+            emit(upper)
+            emit(first_minus_second(k))
+            for h in 0..<2:
+                let start = h * 100
+                emit(ratio(subset(lane + 1, q, start, start + 100),
+                    subset(lane, q, start, start + 100)))
+            legacy(lane, q, PAIRS)
+            legacy(lane, q, 20)
+            if upper < SCALE:
+                wins += 1
+                bin.raw(" win")
+            else if lower > SCALE:
+                bin.raw(" loss")
+            else:
+                bin.raw(" uncertain")
+            bin.byte0(10)
+            bin.send(1)
+            bin.rewind(0)
+    return wins
+
+func known(key: Int, scale: Int, expected: Int) -> Int
+uses io:
+    init(key)
+    for k in 0..<2:
+        var balance = 0
+        for i in 0..<PAIRS:
+            if sequence(i, k) < 3:
+                balance += 1
+            if i % 4 == 3:
+                t.require(balance == 2, "unbalanced order")
+                balance = 0
+            let x = 100 + random(10000) + (i / 4) * 800
+            record(i, k, x * 10, x * 10, x * scale)
+    let wins = report(str.literal("known"))
+    t.require(wins == expected, "known effect misclassified")
+    for i in 0..<(4 * DRAWS):
+        t.require(draws[i] == scale * 100000, "pairing or ratio failure")
+    return 0
+
+func main() -> Int
+uses io:
+    str.start()
+    known(1, 10, 0)
+    known(2, 8, 4)
+    known(3, 12, 0)
+    print("PASS paired identity, 20% faster and 20% slower with clustered delays\n")
+    return 0

@@ -13,13 +13,23 @@ import frontend.catalog as catalog
 import ir.suite as suite
 import runtime.analysis as analysis
 import runtime.host as host
+import runtime.resident as resident
+import runtime.session as daemon
 
 func main() -> Int
 uses alloc, io, islands, mem:
-    let early = cli.dispatch()
+    var early = cli.dispatch()
+    if early == -2 && resident.active():
+        early = cli.dispatch()
     if early >= 0:
         return early
     let command = host.options()
+    if host.session_cache() && !resident.active():
+        let remote = daemon.forward()
+        if remote >= 0:
+            return remote
+    if resident.active() && (!host.session_cache() || command != 1 && command != 2):
+        return host.fail("invalid daemon operation")
     if command == 0:
         return 0
     if host.watching():

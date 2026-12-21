@@ -1,25 +1,23 @@
-// A foreground Linux x64 compiler cache service. Only the compiler image
-// and two checked generations survive a request. No client code runs here.
+// Foreground Linux x64 compiler. A serialized, supervised fork inherits
+// resident state and clean compiler globals. Only build and check are admitted.
 module runtime.session
 
 import lib.core.net.poll as poll
 import lib.core.net.socket as net
 import lib.core.wire as wire
 import lib.sys.linux as linux
-import runtime.digest as sha
+import runtime.clock as clock
+import runtime.process as process
+import runtime.resident as resident
 import runtime.files as files
 import runtime.host as host
 
-const LIMIT: Int = 16777216
 const IDLE: i64 = 30000i64
 var header: wire.Buffer
 var work: wire.Buffer
-var bank: wire.Buffer
-var slots: [3]Int
-var sizes: [3]Int
+var args0: wire.Buffer
 var credentials: [4]Int
 var link: [64]u8
-var online: Bool
 var until: i64
 
 func setup() -> Bool
@@ -93,7 +91,9 @@ uses io:
     let pid = credentials[0]
     return credentials[3] == 12 && pid > 0 &&
         credentials[1] == linux.syscall0(107u64) as Int &&
-        same(pid, "/proc/self/exe", "/exe") && same(pid, ".", "/cwd")
+        credentials[2] == linux.syscall0(108u64) as Int &&
+        same(pid, "/proc/self/exe", "/exe") && same(pid, ".", "/cwd") &&
+        same(pid, "/", "/root") && same(pid, "/proc/self/ns/mnt", "/ns/mnt")
 
 // The whole frame has one monotonic deadline, even on short transfers.
 // MSG_NOSIGNAL and MSG_DONTWAIT let a disconnected client cancel safely.
@@ -147,40 +147,139 @@ uses io:
         return -1
     return client.fd
 
-// A session miss is an empty generation. A transport failure falls back
-// to the ordinary project cache, including hashing the executable.
+// On Linux x64 send just two descriptors in one SCM_RIGHTS record. After
+// admission, diagnostics and receipts go to the invoking client's streams.
+// Neither executable images nor source paths are opened by the listener.
+var message: [12]u64
+var marker: [1]u8
+
+func streams(fd: Int, offer: Bool) -> Bool
+uses io:
+    unsafe:
+        let p = message.ptr as *mut u64
+        message[2] = p.offset(7isize) as u64
+        message[3] = 1u64
+        message[4] = p.offset(9isize) as u64
+        message[5] = 24u64
+        message[6] = 0u64
+        message[7] = marker.ptr as u64
+        message[8] = 1u64
+        message[9] = 24u64
+        message[10] = 4294967297u64
+        message[11] = 8589934593u64
+        if offer:
+            return linux.syscall3(46u64, fd as u64, p as u64, 16448u64) == 1i64
+        if poll.until(work, fd, poll.READ, until) != 0:
+            return false
+        let n = linux.syscall3(47u64, fd as u64, p as u64, 1073741888u64)
+        if n != 1i64 || message[5] != 24u64 || message[6] & 8u64 != 0u64 ||
+           message[9] != 24u64 || message[10] != 4294967297u64:
+            return false
+        let stdout = message[11] & 4294967295u64
+        let stderr = message[11] >> 32
+        if stdout < 3u64 || stderr < 3u64 ||
+           linux.syscall2(33u64, stdout, 1u64) != 1i64 ||
+           linux.syscall2(33u64, stderr, 2u64) != 2i64:
+            return false
+        linux.close(stdout as i64)
+        linux.close(stderr as i64)
+    return true
+
+// Only ordinary file builds and checks enter the daemon. In particular,
+// never allow run, test, watch, stdin, targets with helper tools or scripts.
+// Parse the normal options again in the worker; this is only admission.
+func eligible() -> Int:
+    let op = host.next_arg(0)
+    var kind = 0
+    if host.argument(op, "build"):
+        kind = 1
+    else if host.argument(op, "check"):
+        kind = 2
+    else:
+        return 0
+    var selected = false
+    var source = false
+    var pos = host.next_arg(op)
+    while pos < host.end_args():
+        let next = host.next_arg(pos)
+        let paths = host.argument(pos, "-l") || host.argument(pos, "-I")
+        if host.argument(pos, "--incremental-daemon"):
+            selected = true
+        else if paths || host.argument(pos, "--target") || host.argument(pos, "-o"):
+            if next >= host.end_args() || host.argument(next, "-") ||
+               host.argument(pos, "--target") && !host.argument(next, "linux-x64"):
+                return 0
+            pos = host.next_arg(next)
+            continue
+        else if host.starts_with(pos, "-"):
+            if !host.argument(pos, "--incremental-profile") && !host.argument(pos, "-O0") &&
+               !host.argument(pos, "-O1") && !host.argument(pos, "-O2") &&
+               !host.argument(pos, "-O3") && !host.argument(pos, "-Os"):
+                return 0
+        else:
+            let name = host.argument_view(pos)
+            if source || !files.ends(name, ".t4") && !files.ends(name, ".tetra"):
+                return 0
+            source = true
+        pos = next
+    if !source || !selected:
+        return 0
+    return kind
+
+// A refused request can compile locally. Once we transfer the output
+// descriptors the worker may have committed, so never launch a second writer.
+pub func forward() -> Int
+uses io:
+    if eligible() == 0 || !setup():
+        return -1
+    let start = clock.now()
+    let mask = linux.syscall1(95u64, 511u64)
+    if mask < 0i64:
+        return -1
+    linux.syscall1(95u64, mask as u64)
+    let args = host.command_line()
+    let fd = connect(1 + mask as Int, args.len)
+    if fd < 0:
+        return -1
+    defer:
+        files.close(fd)
+    if !send(fd, args) || !receive(fd, header, 0, 4) ||
+       wire.u32be_at(header, 0) != 1i64 || !streams(fd, true):
+        return -1
+    let sent = clock.now()
+    until = poll.now_ms(work) + 120000i64
+    if !receive(fd, header, 0, 4):
+        return host.fail("compiler daemon disconnected during compilation; check the output")
+    let code = wire.u32be_at(header, 0)
+    var pos = host.next_arg(0)
+    while pos < host.end_args():
+        if host.argument(pos, "--incremental-profile"):
+            host.message("daemon client us admission=")
+            host.number(((sent - start) / 1000i64) as Int)
+            host.message(" service_wait=")
+            host.number(((clock.now() - sent) / 1000i64) as Int)
+            host.message("\n")
+        pos = host.next_arg(pos)
+    if code < 0i64 || code > 255i64:
+        return host.fail("compiler daemon worker interrupted")
+    return code as Int
+
 pub func load(dst: inout wire.Buffer) -> Int
 uses io:
-    if !setup():
+    if !resident.active():
         return -1
-    let kind = host.kind()
-    let fd = connect(kind, 0)
-    if fd < 0:
-        return -1
-    defer:
-        files.close(fd)
-    if !receive(fd, header, 0, 72) || wire.u32be_at(header, 0) != kind as i64:
-        return -1
-    let n = wire.u32be_at(header, 4)
-    if n > LIMIT as i64 || n < 0i64 || !receive(fd, dst, 0, n as Int):
-        return -1
-    online = true
-    host.resident(wire.view(header, 8, 64))
-    host.profile_counters(wire.text_view("daemon=connected\n"))
-    return n as Int
+    host.profile_counters(wire.text_view("daemon=server\n"))
+    return resident.load(dst)
 
-pub func save(data: wire.View) -> Bool
+pub func save(data: wire.View) -> Bool:
+    return resident.save(data)
+
+func reply(fd: Int, value: Int) -> Bool
 uses io:
-    if !online:
-        return false
-    let fd = connect(host.kind() + 2, data.len)
-    if fd < 0:
-        return false
-    defer:
-        files.close(fd)
-    return send(fd, data) && receive(fd, header, 0, 4) && wire.u32be_at(header, 0) == 1i64
+    until = poll.now_ms(work) + 500i64
+    wire.put_u32be(header, 0, value as u32)
+    return send(fd, wire.view(header, 0, 4))
 
-// Use the third slot as scratch. Publish only complete, verified frames.
 func request(fd: Int) -> Int
 uses io:
     until = poll.now_ms(work) + 500i64
@@ -189,31 +288,30 @@ uses io:
     let op = wire.u32be_at(header, 0)
     let n = wire.u32be_at(header, 4)
     if op == 0i64 && n == 0i64:
-        wire.put_u32be(header, 0, 1u32)
-        send(fd, wire.view(header, 0, 4))
+        reply(fd, 1)
         return -1
-    if op < 1i64 || op > 4i64:
+    if op <= 0i64 || op > 512i64 || n <= 0i64 || n >= 16384i64 ||
+       !receive(fd, args0, 0, n as Int) || !host.accept_line(wire.view(args0, 0, n as Int)):
         return 0
-    let key = (op as Int - 1) & 1
-    if op <= 2i64 && n == 0i64:
-        wire.put_u32be(header, 4, sizes[key] as u32)
-        if send(fd, wire.view(header, 0, 72)):
-            send(fd, wire.view(bank, slots[key], sizes[key]))
-        return 1
-    if op < 3i64 || n < 64i64 || n > LIMIT as i64:
+    let kind = eligible()
+    if kind == 0 || !reply(fd, 1):
         return 0
-    let start = slots[2]
-    if !receive(fd, bank, start, n as Int):
-        return 0
-    let sum = sha.bytes(wire.view(bank, start + 32, n as Int - 32))
-    for i in 0..<32:
-        if wire.byte_at(bank, start + i) != wire.view_byte(sum, i):
-            return 0
-    slots[2] = slots[key]
-    slots[key] = start
-    sizes[key] = n as Int
-    wire.put_u32be(header, 0, 1u32)
-    send(fd, wire.view(header, 0, 4))
+    resident.select_slot(kind)
+    let pid = process.fork()
+    if pid == 0:
+        if !streams(fd, false) || !peer(fd):
+            linux.syscall1(231u64, 1u64)
+        linux.syscall1(95u64, (op - 1i64) as u64)
+        host.resident(wire.view(header, 8, 64))
+        resident.enter(fd)
+        return -2
+    let status = process.wait(pid, true)
+    var result = 256
+    if status >= 0 && status & 127 == 0:
+        result = status >> 8 & 255
+    if result == 0:
+        resident.commit()
+    reply(fd, result)
     return 1
 
 // The service directory lock lasts for the listener's lifetime. Only a
@@ -250,11 +348,9 @@ uses io:
         files.close(dir)
     if linux.syscall2(73u64, dir as u64, 6u64) != 0i64 || !clear(dir):
         return host.fail("compiler session busy or socket occupied")
-    bank = wire.allocate(3 * LIMIT)
-    if bank.status != 0:
+    args0 = wire.allocate(16384)
+    if args0.status != 0 || !resident.allocate():
         return host.fail("cannot allocate session storage")
-    slots[1] = LIMIT
-    slots[2] = 2 * LIMIT
     let image = host.image_digest()
     if image.len != 64 || !wire.put_view(header, 8, image):
         return host.fail("cannot identify session compiler")
@@ -264,7 +360,8 @@ uses io:
         return host.fail("cannot open compiler session")
     defer:
         net.close_listener(listener)
-        clear(dir)
+        if !resident.active():
+            clear(dir)
     print("compiler session ready\n")
     var deadline = poll.now_ms(work) + IDLE
     while poll.until(work, listener.fd, poll.READ, deadline) == 0:
@@ -272,6 +369,8 @@ uses io:
         if client.status != 0:
             continue
         let ok = request(client.fd)
+        if ok == -2:
+            return -2
         net.close(client)
         if ok < 0:
             break

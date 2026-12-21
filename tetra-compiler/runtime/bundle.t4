@@ -103,6 +103,13 @@ uses io:
     file_size = length as Int
     return true
 
+// Return only an immutable view of this process's actual executable.
+pub func mapped_image() -> wire.View
+uses io:
+    if map_image():
+        return image()
+    return wire.text_view("")
+
 // Hash the running image in place, including any trailer. Do not require a
 // bundle, or use its index as a substitute for the compiler's identity.
 pub func identity() -> digest.File

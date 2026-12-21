@@ -37,7 +37,7 @@ uses io:
     bin.raw("tooling commands:\n")
     bin.raw("  version targets features formats doctor actor-net project workspace new\n")
     bin.raw("  run smoke surface fmt test bench doc inspect interface clean eco lsp\n")
-    bin.raw("  add remove update net\n")
+    bin.raw("  add remove update net cache-server cache-stop\n")
     bin.send(fd)
     if fd == 2:
         return 2
@@ -135,7 +135,8 @@ uses io:
         if host.argument(op, commands.build_name()) || host.argument(op, commands.check_name()):
             bin.raw("  --incremental DIR    use a trusted private Linux x64 cache\n")
             bin.raw("  --incremental-auto   use a private .tetra-incremental in a trusted cwd\n")
-            bin.raw("  --incremental-daemon use an optional local cache-server for this project\n")
+            bin.raw("  --incremental-daemon compile through the local cache-server if eligible\n")
+            bin.raw("                       otherwise use the project cache when available\n")
             bin.raw("  --no-incremental     compile without reading or writing this cache\n")
             bin.raw("  --incremental-profile  report hits, worker time, output and cache I/O\n")
         if host.argument(op, commands.build_name()) || host.argument(op, commands.run_name()):

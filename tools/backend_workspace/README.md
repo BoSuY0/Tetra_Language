@@ -36,9 +36,13 @@ path to a private bundled compiler and a fresh private work directory:
     -o "$work/service" examples/services/tetra-api/main.t4
 ```
 
-Caching is opt-in. Use `--no-incremental` for an independent clean build or check.
-In a trusted project, `--incremental-auto` selects `.tetra-incremental/` in the
-working directory. Do not share it or accept a cache from another checkout.
+Eligible Linux x64 file builds now use `.tetra-incremental/` in the trusted
+working directory by default. Use `--no-incremental` for a clean build or check.
+Checks remain opt-in. Use `--incremental-auto` to select the project cache
+explicitly. `--incremental DIR` selects a separate, trusted private directory.
+The default excludes debug and report builds, cross targets, bundled toolchains
+and projects with unsupported inputs. Use a clean build for untrusted sources.
+Do not share the cache or accept one from another checkout.
 The owner-only directory holds 16 slots. An entry maps to one slot. A collision
 replaces that slot after the normal identity checks. Each slot holds one generation
 and a statistics file, each at most 16 MiB. At most 16 pending files of the same
@@ -69,13 +73,30 @@ project. Use the **same executable and working directory** in both terminals:
 
 No service is installed. The daemon stops after 30 seconds without requests.
 Restart it after a crash or a compiler upgrade. A lock protects socket recovery.
-Both peers check the user, executable and working directory. The socket lives in
-the private project cache. The server keeps one build and one check generation,
-plus a staging buffer (16 MiB each). A canceled transfer cannot publish partial
-state. Clients still read the inputs, verify the generation and run compilation.
-The daemon never runs application code. `storage=daemon` identifies the source
-of the generation, including an empty slot; inspect the unit counters for reuse.
-If the server is unavailable, the client tries the ordinary project cache.
+Both peers check the user, group, executable, working directory, root and mount
+namespace. The socket lives in the private project cache. Use a regular Linux x64
+file build or check. The daemon accepts the target, output, import and library
+options, optimization level and incremental profile. It never runs the program.
+It serializes requests and forks a compiler worker for each one. The worker uses
+the client's output streams and creation mask. It reads the live inputs, checks
+locks, resolves imports and validates the current generation. The listener does
+not retain request descriptors or symbol pointers between calls.
+
+One build and one check generation survive client exit. Each has up to 16 MiB of
+validated unit and link data and 16 MiB of source, token and import data. A spare
+pair stages the next generation. Successful workers replace the previous slot of
+that kind. Failed workers cannot promote partial state. Oversize documents are
+scanned normally. An exact source match permits restoring a parsed token stream;
+names are interned again. Import hints must match the current path. The ordinary
+transitive interface and body rules still apply to semantic, IR and code reuse.
+`storage=daemon` identifies the generation source, including an empty slot.
+`sources_reused` and `imports_reused` count restored documents and import paths.
+Look for separate IR and code counters on edited builds.
+
+If the server refuses the request or is unavailable before admission, the client
+tries the ordinary project cache. Once it passes its streams, a lost connection
+is an error. Check the output before retrying. A worker checks for cancellation
+between modules and before publication. Publication already in progress can finish.
 Choose only one cache mode. LSP clients can continue using their own directory.
 
 The compiler resolves imports,
@@ -83,7 +104,12 @@ validates locks and scans the selected sources. It stores validated scalar bodie
 typed IR by module in a checksummed `.units` generation per entry and command.
 Standalone clients hash the running compiler on every incremental invocation.
 The daemon hashes its running image once and checks each client's live image. On eligible
-builds a supervised worker overlaps this read with parsing. The bundled x64 compiler
+builds a supervised worker overlaps this read with parsing. For large mapped files,
+the worker takes successive chunks from the start. Once the parser finishes, it
+can take remaining chunks from the end. The two processes use a shared Linux
+event counter. They must account for all 32 chunks before hashing the image length
+and ordered SHA-256 digests together. Without the counter the compiler uses a
+single full-image digest. The bundled x64 compiler
 uses its existing hardware SHA-256 implementation for the pinned standard module
 when supported. A different module or unsupported CPU uses the portable implementation.
 
@@ -162,11 +188,16 @@ metadata and loader traffic. Omit this flag for performance measurements.
 `interval` runs from profile option processing to the final report. Compare
 it with the parent process's wall time to see startup, reporting and exit overhead.
 `main_cpu` and `worker_cpu` are process CPU times. `worker_start` measures launch
-to entry and `worker_wait` measures the exposed wait for the identity worker.
+to entry. `assist` measures time spent by the caller hashing `chunks` blocks.
+`worker_wait` measures the remaining wait for the identity worker.
 `output` includes file checks and publication within `link_output`. `sync` counts
 file and directory sync time. `file_sync`, `write`, `rename` and `dir_sync`
 separate publication costs. `publish` includes `lock` within `cache_write`.
 `main_queue` and `worker_queue` use Linux scheduler accounting for runnable delay.
+`tokens` and `discover` measure module tokenization and runtime dependency scanning.
+For a server request, `admission` runs through descriptor transfer. `service_wait`
+includes compilation and the final reply. `cache_kib` counts resident shared pages.
+`worker_peak_kib` reports peak worker RSS and may overlap those pages.
 Do not add overlapping times.
 
 Clean and incremental builds can preserve a matching executable. The compiler
@@ -299,6 +330,48 @@ For alternating edit-to-check and focused test pairs, build
 `testdata/selfhost/backend_check_pairs.t4` like the other drivers. Pass the baseline
 compiler, private directory, workspace checker and candidate compiler in that order.
 
+### Paired acceptance
+
+Build `backend_ssd.t4` and the estimator self-test `backend_blocks.t4` like
+`backend_builds.t4`. Run the latter with no arguments. Run the former once per
+case and condition, in a new private parent. For example:
+
+```sh
+taskset -c 0,2,4,6,8,10,12,14 env -i PATH='' TMPDIR="$work/tmp" \
+    "$work/ssd" "$cc" "$work/parent" "$cc" "$PWD" opt suspend
+```
+
+Use `client`, `api`, `small`, `medium`, `large`, `body`, `handler`, `branch512`,
+`branch1536`, `branch4096`, `suspend` and `layout`. Score `fanout` separately.
+Use `aa` with two copies of the same executable before comparing modes.
+Both control lanes use `--no-incremental`. With a temporary default-on compiler
+use `default` for bare builds versus `--no-incremental`. Use `opt` for explicit
+caching versus the same clean option. Use `daemon` for a separate comparison
+with standalone caching. Append `-load` to the mode under the bounded worker
+above. The suffix selects the order seed; it does not start the worker.
+Use `order`, `phases` and `rpc` for separate instrumented probes of the control,
+standalone and daemon paths. `smoke-bare` and `smoke-opt` do not produce scores.
+
+Collect 200 pairs per input state. Each block of four pairs balances the order
+using two random permutations and their reversals. Each case logs the seed.
+The standalone driver logs index, state (0 unchanged, 1 edited), revision, order
+code, primary plain, second plain and warm microseconds. The primary plain runs
+before warm for codes 0–2. Code modulo three gives the second plain's position.
+The control omits the extra plain and repeats its right value in that column.
+
+Each `gate` gives the case, state, percentile, two quantiles in microseconds,
+ratio in parts per million, lower and upper one-sided 95% bounds, first-minus-second
+median, ratios in each half, legacy gain and noise over all pairs and over the
+first 20, and decision. Only standalone trials with a second plain measure legacy
+noise. Resample 50 whole blocks with replacement 10,000 times, keeping lanes and
+states together. Recompute the warm/plain ratios of matching nearest-rank
+quantiles. An upper bound below 1,000,000 wins. A lower bound above 1,000,000
+indicates a slowdown. Report all other results as inconclusive. Require all
+48 wins both idle and loaded to change the default. Inspect the four decisions
+and sample counts even if the process exits successfully.
+
+### Legacy comparison
+
 For a baseline with all three incremental flags, build `backend_ssd.t4` like
 `backend_builds.t4`. Choose a fresh private parent for each invocation:
 
@@ -319,8 +392,8 @@ It compares a bare candidate build with a baseline using `--incremental-auto`.
 Both modes use `--no-incremental` for the two clean repeats. The driver moves
 each project cache into the same working directory outside the timed interval.
 The actual compiler selects, validates and publishes that cache inside the timer.
-Use `backend_default_cache.t4` for that candidate and `backend_project_cache.t4`
-for the opt-in compiler, with the same arguments as the cache test above.
+Use `backend_default_cache.t4` for implicit selection and `backend_project_cache.t4`
+for explicit automatic mode, with the same arguments as the cache test above.
 
 Run `profile changes`, `profile branches` or `profile service` separately.
 The trace columns are case, zero-based edit

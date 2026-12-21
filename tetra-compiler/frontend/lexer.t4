@@ -5,6 +5,7 @@ import frontend.quoted as quoted
 import lib.core.string.utf8 as utf8
 import lib.core.wire as wire
 import runtime.host as host
+import runtime.resident as resident
 import runtime.analysis as analysis
 import runtime.diagnostic as diagnostic
 import sema.widths as widths
@@ -646,6 +647,30 @@ pub func invalid_utf8(text: wire.View) -> Int:
         if bad >= 0:
             return i + bad
     return -1
+
+pub func next_provider(t: Int) -> Int:
+    return tape.candidate(t, count, quoted.INTERPOLATION)
+
+pub func module_tokens(unit: Int, start: Int) -> Int
+uses io:
+    let started = host.tick()
+    defer:
+        host.took(23, started)
+    if !resident.active():
+        return scan(start)
+    let first = count + 1
+    let data = host.view(start, host.length() - start)
+    let n = resident.open(unit, first, tape.kind(count), data)
+    if n > 0 && n < tape.LIMIT - count:
+        tape.restore(first, n, start)
+        count += n
+        for t in first..<(count + 1):
+            if tape.kind(t) == 1:
+                tape.set_name(t, intern(t))
+    else:
+        scan(start)
+    tape.retain(first, count - first + 1, start)
+    return first
 
 pub func scan(start: Int) -> Int
 uses io:

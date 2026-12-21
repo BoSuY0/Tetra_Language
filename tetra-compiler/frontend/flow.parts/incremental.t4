@@ -658,6 +658,13 @@ uses io:
         bin.raw(" code_reused=")
         bin.number(restored[m])
         bin.byte0(10)
+        if memory_generation:
+            bin.append(catalog.module_request(m))
+            bin.raw(" sources_reused=")
+            bin.number(resident.documents(m))
+            bin.raw(" imports_reused=")
+            bin.number(resident.edges(m))
+            bin.byte0(10)
         if entry_at(layout_queries, m) != 0:
             bin.append(catalog.module_request(m))
             bin.raw(" layout_rechecked=")

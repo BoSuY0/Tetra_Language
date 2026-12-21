@@ -10,6 +10,7 @@ import runtime.digest as sha
 import runtime.files as files
 import runtime.input_log as inputs
 import runtime.session as session
+import runtime.resident as resident
 import runtime.output as bin
 import link.fixups as fixups
 import frontend.manifest as manifest

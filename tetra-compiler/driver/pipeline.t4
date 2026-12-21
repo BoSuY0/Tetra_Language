@@ -11,6 +11,7 @@ import ir.suite as suite
 import link.mesh as mesh
 import link.objects as objects
 import runtime.host as host
+import runtime.resident as resident
 import runtime.process as process
 
 var builders: [4]Int
@@ -55,6 +56,7 @@ uses io:
 
 func join_hash(pid: Int) -> Int
 uses io:
+    host.assist_identity()
     let start = host.tick()
     let status = process.wait(pid, true)
     host.took(14, start)
@@ -73,6 +75,8 @@ uses io:
     var injected = false
     var source: Int = -1
     while true:
+        if resident.active() && resident.cancelled():
+            return host.fail("compiler client disconnected")
         if !catalog.pending():
             if injected:
                 mesh.bind()

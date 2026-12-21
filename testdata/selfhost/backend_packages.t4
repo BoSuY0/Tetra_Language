@@ -219,6 +219,8 @@ uses io, link:
     if cached:
         t.arg(cmd, "--incremental")
         t.path(cmd, t.path_in("units"))
+    else:
+        t.arg(cmd, "--no-incremental")
     t.compile(cmd, client, "")
     let file = t.path_in(name)
     var run = t.command(file)

@@ -6,33 +6,92 @@ var worker_cpu: i64
 var worker_queue: i64
 var worker_start: i64
 var trace_start: i64
+var image_view: wire.View
+var tickets: i64
+var assisted: Int
+var assist_time: i64
+var ticket: [1]i64
+const PIECES: Int = 32
 
 // Hash every byte of the actual running image, including the trailer. A
 // single supervised worker overlaps this read with source discovery. There
 // is no persistent metadata hint or path-based shortcut to authenticate.
 pub func start_identity() -> Bool
 uses io:
-    if incremental_at == 0 || !link_cache() || mesh() || analysis.active() || kernel() ||
+    if uncached || !link_cache() || mesh() || analysis.active() || kernel() ||
        debug() || profiling() || reports.requested():
         return false
+    if incremental_at == 0:
+        incremental_at = -1
+        log.for_cache()
     identity_page = linux.mmap(0usize, 4096usize, 3u64, 33u64, -1i64, 0u64)
+    if identity_page <= 0i64:
+        return false
+    image_view = bundle.mapped_image()
+    tickets = -1i64
+    if image_view.len >= 1048576:
+        // EFD_SEMAPHORE | EFD_NONBLOCK | EFD_CLOEXEC. Both sides inherit
+        // the same counter. Fall back to a single full digest on failure.
+        tickets = linux.syscall2(290u64, PIECES as u64, 526337u64)
     identity_start = sha.now()
-    return identity_page > 0i64
+    return true
+
+// After parsing, take unclaimed chunks from the end while the worker
+// continues from the start. Neither side waits on the counter or writes
+// the same slot. Only a successful join permits reading the full vector.
+func chunks(reverse: Bool) -> Int
+uses io:
+    var done = 0
+    unsafe:
+        let page = identity_page as *mut u8
+        while done < PIECES:
+            let n = linux.read(tickets, ticket.ptr as *mut u8, 8usize)
+            if n == -4i64:
+                continue
+            if n == -11i64:
+                break
+            if n != 8i64 || ticket[0] != 1i64:
+                return fail("cannot allocate compiler hash work")
+            var i = done
+            if reverse:
+                i = PIECES - 1 - done
+            let begin = i * image_view.len / PIECES
+            let end = (i + 1) * image_view.len / PIECES
+            let base = image_view.data.offset(begin as isize)
+            let key = sha.bytes(wire.View(data: base, len: end - begin))
+            let dest = page.offset((136 + i * 32) as isize)
+            for j in 0..<32:
+                dest.offset(j as isize).write(wire.view_byte(key, j) as u8)
+            done += 1
+    return done
+
+pub func assist_identity() -> Int
+uses io:
+    if tickets >= 0i64:
+        let start = sha.now()
+        assisted = chunks(true)
+        assist_time = sha.now() - start
+        linux.close(tickets)
+    return assisted
 
 pub func hash_image() -> Int
 uses io:
     let start = sha.now()
-    let file = bundle.identity()
     unsafe:
         let words = identity_page as *mut i64
-        words.write(file.bytes)
+        if tickets >= 0i64:
+            words.offset(13isize).write(chunks(false) as i64)
+            words.write(image_view.len as i64)
+        else:
+            let file = bundle.identity()
+            words.write(file.bytes)
+            let p = identity_page as *mut u8
+            for i in 0..<64:
+                p.offset((16 + i) as isize).write(wire.view_byte(file.hash, i) as u8)
         words.offset(1isize).write(sha.now() - start)
         words.offset(10isize).write(sha.cpu())
         words.offset(11isize).write(start - identity_start)
         words.offset(12isize).write(sha.runnable())
-        let p = identity_page as *mut u8
-        for i in 0..<64:
-            p.offset((16 + i) as isize).write(wire.view_byte(file.hash, i) as u8)
         linux.syscall1(231u64, 0u64)
     return 0
 
@@ -43,7 +102,22 @@ uses io:
         if status != 0 || words.read() <= 0i64:
             return fail("cannot hash incremental compiler")
         sha.count(11, words.read() as Int)
-        sha.count(12, words.read() as Int)
+        var remaining = words.read() as Int
+        if tickets >= 0i64:
+            let done = words.offset(13isize).read() as Int
+            if done + assisted != PIECES || remaining != image_view.len:
+                return fail("incomplete compiler hash")
+            // The cache key covers length and all 32 ordered SHA-256
+            // digests. The split point does not affect the result.
+            let page = identity_page as *mut i64
+            page.offset(16isize).write(words.read())
+            let base = page.offset(16isize) as *const u8
+            let hash = sha.hex(wire.View(data: base, len: 8 + PIECES * 32))
+            let p = identity_page as *mut u8
+            for i in 0..<64:
+                p.offset((16 + i) as isize).write(wire.view_byte(hash, i) as u8)
+            remaining = done * image_view.len / PIECES
+        sha.count(12, remaining)
         sha.worker_time(words.offset(1isize).read())
         worker_cpu = words.offset(10isize).read()
         worker_start = words.offset(11isize).read()
@@ -109,6 +183,8 @@ uses io:
     metric("incremental us compiler_hash=", sha.total(0) / 1000i64)
     metric(" input_hash=", sha.total(1) / 1000i64)
     metric(" parse=", sha.total(2) / 1000i64)
+    metric(" tokens=", sha.total(23) / 1000i64)
+    metric(" discover=", sha.total(24) / 1000i64)
     metric(" invalidate=", sha.total(3) / 1000i64)
     metric(" cache_read=", sha.total(4) / 1000i64)
     metric(" validate=", sha.total(5) / 1000i64)
@@ -122,6 +198,8 @@ uses io:
     metric(" worker_queue=", worker_queue / 1000i64)
     metric(" main_queue=", queue / 1000i64)
     metric(" worker_wait=", sha.total(14) / 1000i64)
+    metric(" assist=", assist_time / 1000i64)
+    metric(" chunks=", assisted as i64)
     metric(" lock=", sha.total(15) / 1000i64)
     metric(" output=", sha.total(16) / 1000i64)
     metric(" sync=", sha.total(17) / 1000i64)
@@ -132,6 +210,9 @@ uses io:
     metric(" dir_sync=", sha.total(22) / 1000i64)
     metric(" main_cpu=", cpu_time / 1000i64)
     metric(" interval=", interval / 1000i64)
+    if shared.active():
+        metric(" cache_kib=", shared.cache_kib())
+        metric(" worker_peak_kib=", shared.peak_kib())
     metric(" bytes_read=", sha.total(11))
     metric(" hashed=", sha.total(12))
     metric(" written=", sha.total(13))

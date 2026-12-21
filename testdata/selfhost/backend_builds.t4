@@ -1,8 +1,9 @@
 // Pair both compilers on the same files. Warm and edited paths have independent
-// generations. Each cache is primed at revision 30; edited inputs never repeat.
+// generations. Each cache is primed at revision 30; adjacent edits differ.
 module backend_builds
 
 import backend_tool as t
+import backend_blocks as blocks
 import backend_session as daemon
 import lib.core.wire as wire
 import runtime.process as process
@@ -40,6 +41,7 @@ var section: Int
 var project: Bool
 var tracing: Bool
 var resident: Bool
+var remote_series: Bool
 var usage: [18]i64
 
 // Move a private project generation between invocations. Do not change
@@ -385,22 +387,36 @@ uses io, link:
             t.path(cmd, key(0, 2, i))
         else:
             t.path(cmd, key(0, 6, 0))
+    if tracing:
+        t.arg(cmd, "--incremental-profile")
     t.path(cmd, entry)
     t.run(cmd, 0)
+    if tracing:
+        stream.write(1, str.text(t.err()))
     return t.micros()
 
 func timed(lane: Int, i: Int, kind: Int) -> Int
 uses io, link:
     var left = 0
     var right = 0
+    var turn = i & 1
+    var k = 0
+    if lane == 6:
+        k = 1
+    if remote_series && i >= 0:
+        turn = 0
+        if blocks.sequence(i, k) >= 3:
+            turn = 1
     for j in 0..<2:
-        let c = (i + j) & 1
+        let c = (turn + j) & 1
         let us = resident_run(c, lane, i, kind)
         if c == 0:
             left = us
         else:
             right = us
     if kind == 0:
+        if remote_series && lane != 2 && i >= 0:
+            blocks.record(i, k, left, left, right)
         let digest = content.file(output(0, lane)).hash
         var oracle = 0
         if lane == 6 || lane == 3 && i >= 0:
@@ -411,7 +427,7 @@ uses io, link:
             var run = t.command(output(1, lane))
             var expected = 30
             if oracle == 4:
-                expected = i + 31
+                expected = i % 20 + 31
             if broad:
                 expected = (30 + 16 * (expected - 29)) & 255
             t.run(run, expected)
@@ -422,6 +438,7 @@ uses io, link:
     number(lane)
     number(left)
     number(right)
+    number(turn)
     return flush()
 
 func receipt(cold: Bool, i: Int) -> Int
@@ -441,6 +458,11 @@ uses io:
     t.require(t.occurrences(log, "storage=daemon") == 1, "missing memory state")
     if cold:
         return t.require(t.occurrences(log, "miss=empty") == 1, "unexpected warm state")
+    if remote_series:
+        t.require(t.occurrences(log, " sources_reused=") >
+            t.occurrences(log, " sources_reused=0 "), "server lost the parsed graph")
+        t.require(t.occurrences(log, " imports_reused=") >
+            t.occurrences(log, " imports_reused=0\n"), "server lost the import graph")
     if i == 0:
         stream.write(1, str.text(log))
     if global_edit:
@@ -453,16 +475,23 @@ uses io:
 
 func repeated() -> Int
 uses io, link:
-    // Start from revision 30. Keep one server alive through all 20 edits.
+    // Start from revision 30. Keep one server alive across all clients.
     resident_run(0, 0, 0, 0)
     resident_run(1, 0, 0, 0)
     timed(3, -1, 0)
     timed(3, -1, 1)
-    for i in 0..<20:
-        edit(i + 31)
+    var samples = 20
+    if remote_series:
+        samples = blocks.PAIRS
+        if tracing:
+            samples = 4
+    for i in 0..<samples:
+        edit(i % 20 + 31)
         var p = 0
         var q = 0
-        if i % 2 == 0:
+        if remote_series:
+            p = resident_run(0, 4, i, 0)
+        else if i % 2 == 0:
             p = resident_run(0, 4, i, 0)
             q = resident_run(0, 5, i, 0)
         else:
@@ -478,6 +507,8 @@ uses io, link:
         receipt(false, i)
         timed(3, i, 0)
         timed(6, i, 1)
+    if remote_series && !tracing:
+        t.log("wins", blocks.report(scenario))
     if service:
         // The existing service runner expects a pair of revision-30 images.
         resident_run(1, 4, 0, 0)
@@ -489,11 +520,14 @@ uses io, link:
 func session_case() -> Int
 uses io, link:
     resident_run(0, 0, 0, 0)
-    for i in 0..<21:
+    var cold = 20
+    if tracing:
+        cold = 0
+    for i in 0..<(cold + 1):
         let startup = daemon.start()
         let child = process.fork()
         if child == 0:
-            if i == 20:
+            if i == cold:
                 return daemon.exit(repeated())
             timed(2, i, 0)
             return daemon.exit(receipt(true, i))
@@ -509,6 +543,198 @@ uses io, link:
         flush()
     return 0
 
+func proof(i: Int, groups: Int) -> Int
+uses io:
+    let hit = paths.read(t.nth(key(1, 3, i), ".stats", 0))
+    t.require(t.occurrences(hit, "path=unchanged") == 1, "missing unchanged link")
+    let cache = key(1, 6, i)
+    let path = paths.read(t.nth(cache, ".stats", 0))
+    if structural:
+        t.require(t.occurrences(path, "path=unchanged") == 0, "unexpected graph hit")
+        if !measuring && !global_edit:
+            if service:
+                t.require(t.occurrences(path, "path=guards units=blocks") == 1 &&
+                    t.occurrences(path, "@root checked=1 ir_reused=") == 1,
+                    "missing edited handler block")
+            else:
+                t.require(t.occurrences(path, "path=units miss=source") == 1,
+                    "missing structural unit replay")
+            t.require(t.occurrences(path, " code_reused=") >
+                t.occurrences(path, " code_reused=0\n") &&
+                t.occurrences(path, " ir_reused=") > t.occurrences(path, " ir_reused=0 "),
+                "missing structural reuse")
+    else:
+        t.require(t.occurrences(path, "path=relink") == 1 &&
+            t.occurrences(path, "ir_reused=1 ") == 1 &&
+            t.occurrences(path, " code_reused=") > t.occurrences(path, " code_reused=0\n"),
+            "no edited unit or machine-code reuse")
+    if groups != 0 && !measuring && !broad:
+        t.require(t.occurrences(path, "code_reused=129\n") == groups,
+            "expected all reachable transform and sum functions")
+    if suspends && !measuring:
+        t.require(t.occurrences(path, "async_reused=129 ") == groups, "async group miss")
+    if broad && !measuring:
+        if global_edit:
+            t.require(t.occurrences(path, "rebuild=all-layout") == 1, "expected global miss")
+            t.require(t.occurrences(path, "ir_reused=0 ") ==
+                t.occurrences(path, "ir_reused="), "stale layout")
+            let rebuilt = "checked=129 ir_reused=0 codegen=129 code_reused=0"
+            t.require(t.occurrences(path, rebuilt) == groups, "missing layout consumers")
+        else:
+            let proof = "checked=1 ir_reused=128 codegen=1 code_reused=128"
+            t.require(t.occurrences(path, proof) == groups, "invalid layout fan-out")
+            t.require(t.occurrences(path, "layout_rechecked=1") == groups,
+                "missing layout revalidation")
+    if str.is(scenario, "client"):
+        let rates = "rates checked=0 ir_reused=1 codegen=0 code_reused=2"
+        t.require(t.occurrences(path, rates) == 1, "expected quote and exactly one rate")
+    return 0
+
+var trial: Int
+var control: Bool
+var batch: Int
+var smoke: Bool
+
+func plain(i: Int, lane: Int, right: Bool) -> Int
+uses io, link:
+    var c = 1
+    if control && !right:
+        c = 0
+    return compile(c, lane, i)
+
+func one_pair(i: Int, k: Int) -> Int
+uses io, link:
+    var revision = 30
+    let p = k * 4
+    let warm = 3 + 3 * k
+    if k == 1:
+        revision = 31 + i % 20
+    edit(revision)
+    let order = blocks.sequence(i, k)
+    var x = 0
+    var y = 0
+    var repeat = 0
+    var at = 0
+    for turn in 0..<3:
+        if turn == order % 3:
+            if !control:
+                repeat = plain(i, p + 1, false)
+            continue
+        if (at == 0) == (order < 3):
+            x = plain(i, p, false)
+        else if control:
+            y = plain(i, p, true)
+        else:
+            y = compile(1, warm, i)
+        at += 1
+    if control:
+        repeat = y
+    blocks.record(i, k, x, repeat, y)
+    bin.raw("block ")
+    str.emit(scenario)
+    number(i)
+    number(k)
+    number(revision)
+    number(order)
+    number(x)
+    number(repeat)
+    number(y)
+    flush()
+    var expected = revision
+    if broad:
+        expected = (30 + 16 * (revision - 29)) & 255
+    if control:
+        let a = verify(0, p, p + 1, expected)
+        return t.require(a == verify(1, p, p + 1, expected), "control image mismatch")
+    let image = verify(1, p, p + 2, expected)
+    t.require(image == verify(1, warm, warm + 1, expected), "paired image mismatch")
+    if k == 0 && i < 20:
+        let empty = compile(1, 2, i)
+        t.require(image == verify(1, 2, 3, expected), "empty-cache mismatch")
+        t.log("empty us", empty)
+    return 0
+
+func trial_run(groups: Int) -> Int
+uses io, link:
+    var key0 = batch
+    for i in 0..<str.text(scenario).len:
+        key0 = (key0 * 31 + wire.view_byte(str.text(scenario), i)) % 100003
+    t.log("block seed", blocks.init(key0))
+    if remote_series:
+        return session_case()
+    if tracing && control:
+        for k in 0..<2:
+            plain(-1, 4 * k, false)
+            plain(-1, 4 * k, true)
+        for i in 0..<20:
+            one_pair(i, 0)
+            one_pair(i, 1)
+        return 0
+    if tracing:
+        for lane in 0..<7:
+            if lane != 2:
+                compile(1, lane, -1)
+        for j in 0..<20:
+            edit(30)
+            compile(1, 3, j)
+            edit(j + 31)
+            compile(1, 4, j)
+            compile(1, 6, j)
+            t.require(content.file(output(1, 4)).hash ==
+                content.file(output(1, 6)).hash, "trace mismatch")
+        return 0
+    for k in 0..<2:
+        let lane = k * 4
+        plain(-1, lane, false)
+        if control:
+            plain(-1, lane, true)
+        else:
+            plain(-1, lane + 1, false)
+            compile(1, 3 + k * 3, -1)
+    var count = blocks.PAIRS
+    if smoke:
+        count = 2
+    for i in 0..<count:
+        one_pair(i, 0)
+        one_pair(i, 1)
+        if !control:
+            proof(i, groups)
+            if i == 0:
+                stream.write(1, str.text(paths.read(t.nth(key(1, 6, i), ".stats", 0))))
+    if smoke:
+        print("PASS smoke only: no performance score\n")
+        return 0
+    if !control:
+        t.log("empty bytes", bytes(key(1, 2, 19)))
+        t.log("warm bytes", bytes(key(1, 3, 19)))
+        t.log("edited bytes", bytes(key(1, 6, 19)))
+        if service:
+            // Populate the four companion oracle images for backend_handler
+            // and backend_build_service without touching the measured lanes.
+            for i in 0..<2:
+                edit(30 + 20 * i)
+                for j in 0..<2:
+                    let lane = i * 4 + j * (3 - i)
+                    var cmd = t.command(compiler[1])
+                    t.arg(cmd, "build")
+                    t.arg(cmd, "--no-incremental")
+                    t.arg(cmd, "--target")
+                    t.arg(cmd, "linux-x64")
+                    t.arg(cmd, "-I")
+                    t.path(cmd, roots)
+                    t.arg(cmd, "-l")
+                    t.arg(cmd, "ssl")
+                    t.arg(cmd, "-l")
+                    t.arg(cmd, "crypto")
+                    t.arg(cmd, "-o")
+                    t.path(cmd, output(0, lane))
+                    t.path(cmd, entry)
+                    t.run(cmd, 0)
+                    t.require(content.file(output(0, lane)).hash ==
+                        content.file(output(1, lane)).hash, "service oracle mismatch")
+    t.log("wins", blocks.report(scenario))
+    return 0
+
 func benchmark(
     label: borrow String,
     main_file: borrow String,
@@ -517,11 +743,15 @@ func benchmark(
 ) -> Int
 uses io, link:
     scenario = str.literal(label)
+    if trial != 0 && trial != scenario:
+        return 0
     entry = str.literal(main_file)
     leaf = str.literal(source)
     original = paths.read(leaf)
     service = str.is(scenario, "api") || str.is(scenario, "handler")
     edit(30)
+    if trial != 0:
+        return trial_run(groups)
     if resident:
         return session_case()
     if tracing:
@@ -550,49 +780,7 @@ uses io, link:
         pair(i, false)
         pair(i, true)
         record(i)
-        let hit = paths.read(t.nth(key(1, 3, i), ".stats", 0))
-        t.require(t.occurrences(hit, "path=unchanged") == 1, "missing unchanged link")
-        let cache = key(1, 6, i)
-        let path = paths.read(t.nth(cache, ".stats", 0))
-        if structural:
-            t.require(t.occurrences(path, "path=unchanged") == 0, "unexpected graph hit")
-            if !measuring && !global_edit:
-                if service:
-                    t.require(t.occurrences(path, "path=guards units=blocks") == 1 &&
-                        t.occurrences(path, "@root checked=1 ir_reused=") == 1,
-                        "missing edited handler block")
-                else:
-                    t.require(t.occurrences(path, "path=units miss=source") == 1,
-                        "missing structural unit replay")
-                t.require(t.occurrences(path, " code_reused=") >
-                    t.occurrences(path, " code_reused=0\n") &&
-                    t.occurrences(path, " ir_reused=") > t.occurrences(path, " ir_reused=0 "),
-                    "missing structural reuse")
-        else:
-            t.require(t.occurrences(path, "path=relink") == 1 &&
-                t.occurrences(path, "ir_reused=1 ") == 1 &&
-                t.occurrences(path, " code_reused=") > t.occurrences(path, " code_reused=0\n"),
-                "no edited unit or machine-code reuse")
-        if groups != 0 && !measuring && !broad:
-            t.require(t.occurrences(path, "code_reused=129\n") == groups,
-                "expected all reachable transform and sum functions")
-        if suspends && !measuring:
-            t.require(t.occurrences(path, "async_reused=129 ") == groups, "async group miss")
-        if broad && !measuring:
-            if global_edit:
-                t.require(t.occurrences(path, "rebuild=all-layout") == 1, "expected global miss")
-                t.require(t.occurrences(path, "ir_reused=0 ") ==
-                    t.occurrences(path, "ir_reused="), "stale layout")
-                let rebuilt = "checked=129 ir_reused=0 codegen=129 code_reused=0"
-                t.require(t.occurrences(path, rebuilt) == groups, "missing layout consumers")
-            else:
-                let proof = "checked=1 ir_reused=128 codegen=1 code_reused=128"
-                t.require(t.occurrences(path, proof) == groups, "invalid layout fan-out")
-                t.require(t.occurrences(path, "layout_rechecked=1") == groups,
-                    "missing layout revalidation")
-        if str.is(scenario, "client"):
-            let rates = "rates checked=0 ir_reused=1 codegen=0 code_reused=2"
-            t.require(t.occurrences(path, rates) == 1, "expected quote and exactly one rate")
+        proof(i, groups)
         if i == 0:
             for c in 0..<2:
                 let folder = key(c, 6, i)
@@ -651,6 +839,8 @@ uses io:
 
 func scalable(label: borrow String, count: Int) -> Int
 uses io, link:
+    if trial != 0 && !str.is(trial, label):
+        return 0
     let dir = paths.child(t.root(), label)
     files.close(paths.directories(dir, true))
     t.enter(dir)
@@ -769,6 +959,22 @@ uses io, link:
     matched = true
     let mode = str.intern(files.basename(str.text(t.parameter(4))))
     let suite = str.intern(files.basename(str.text(t.parameter(5))))
+    tracing = str.is(mode, "phases") || str.is(mode, "rpc") || str.is(mode, "order")
+    smoke = str.is(mode, "smoke-bare") || str.is(mode, "smoke-opt")
+    remote_series = str.is(mode, "daemon") || str.is(mode, "daemon-load") || str.is(mode, "rpc")
+    if tracing || remote_series || smoke || str.is(mode, "aa") || str.is(mode, "aa-load") ||
+       str.is(mode, "default") || str.is(mode, "default-load") ||
+       str.is(mode, "opt") || str.is(mode, "opt-load"):
+        control = str.is(mode, "aa") || str.is(mode, "aa-load") || str.is(mode, "order")
+        project = str.is(mode, "default") || str.is(mode, "default-load") ||
+            str.is(mode, "smoke-bare")
+        if files.ends(str.text(mode), "-load"):
+            batch = 1
+        trial = suite
+        if str.is(suite, "api") || str.is(suite, "client") || str.is(suite, "small") ||
+           str.is(suite, "medium") || str.is(suite, "large"):
+            return originals()
+        return edits(false)
     project = str.is(mode, "bare")
     tracing = str.is(mode, "profile")
     resident = str.is(mode, "session")

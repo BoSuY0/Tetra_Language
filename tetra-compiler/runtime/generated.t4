@@ -8,6 +8,7 @@ import lib.sys.linux as linux
 import runtime.digest as digest
 import runtime.files as files
 import runtime.host as host
+import runtime.resident as resident
 import runtime.stream as stream
 
 const ATTRIBUTE: String = "user.tetra.generated.sha256\x00"
@@ -90,6 +91,8 @@ uses io:
 
 func prepare(path: wire.View, permissions: Int, companion: Bool, expected: wire.View) -> Int
 uses io:
+    if resident.cancelled():
+        return host.fail("build cancelled before publication")
     let name = files.basename(path)
     if pending != 0 || name.len <= 0 || name.len >= 4096 || !wire.no_nul(path):
         return host.fail("invalid compiler output path")

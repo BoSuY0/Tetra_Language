@@ -9,6 +9,7 @@ import lib.core.net.socket as net
 import lib.core.process as proc
 import lib.core.wire as wire
 import lib.sys.linux as linux
+import link.image as bin
 import runtime.clock as clock
 import runtime.files as files
 import runtime.process as process
@@ -114,14 +115,89 @@ uses io, link:
         t.require(t.run(live, code) == t.run(clean, code), "session changed behavior")
     return 0
 
+func server_check() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    t.arg(cmd, "--incremental-daemon")
+    t.arg(cmd, "--incremental-profile")
+    t.arg(cmd, "main.t4")
+    t.run(cmd, 0)
+    let log = t.err()
+    t.require(t.occurrences(log, "daemon=server") == 1 &&
+        t.occurrences(log, "daemon client us admission=") == 1, "check ran outside server")
+    return log
+
+func graph() -> Int
+uses io, link:
+    let body = str.literal("pub func number() -> Int:\n    return l.answer()\n")
+    t.write("value.t4", str.join(str.literal("module value\nimport leaf as l\n"), "", body))
+    t.put("leaf.t4", "module leaf\npub func answer() -> Int:\n    return 7\n")
+    compare(7, false)
+    server_check()
+    let warm = server_check()
+    t.require(t.occurrences(warm, " sources_reused=1 imports_reused=1") == 2 &&
+        t.occurrences(warm, " ir_reused=1 ") > 0, "lost parsed dependency graph")
+    // Equal-size source substitution, then an interface and path change.
+    t.put("leaf.t4", "module leaf\npub func answer() -> Int:\n    return 9\n")
+    compare(9, false)
+    t.put("leaf.t4", "module leaf\npub func answer() -> Bool:\n    return true\n")
+    compare(-1, false)
+    t.put("leaf.t4", "module leaf\npub func answer() -> Int\nuses io:\n    return 9\n")
+    compare(-1, false)
+    bin.raw("module leaf\npub func answer() -> Int:\n    return identity<Int>(9)\n")
+    bin.raw("func identity<T>(x: T) -> T:\n    return x\n")
+    let generic = str.capture(0)
+    t.write("leaf.t4", generic)
+    compare(9, false)
+    t.write("leaf.t4", t.replace(generic, "return x", str.literal("return x + 1")))
+    compare(10, false)
+    bin.raw("module leaf\nstruct Item:\n    field: Int\n")
+    bin.raw("pub func answer() -> Int:\n    return sizeof(Item) as Int\n")
+    let layout = str.capture(0)
+    t.write("leaf.t4", layout)
+    compare(4, false)
+    t.write("leaf.t4", t.replace(layout, "field: Int", str.literal("field: i64")))
+    compare(8, false)
+    t.put("next.t4", "module next\npub func answer() -> Int:\n    return 6\n")
+    t.write("value.t4", str.join(str.literal("module value\nimport next as l\n"), "", body))
+    compare(6, false)
+    t.put("value.t4", "module value\npub func number() -> Int:\n    return 7\n")
+    return compare(7, false)
+
+func suspension() -> Int
+uses io, link:
+    let previous = t.read("main.t4")
+    bin.raw("module main\nimport value as v\n")
+    bin.raw("async func step(n: Int) -> Int:\n    return n + 1\n")
+    bin.raw("async func main() -> Int\nuses tasks:\n    let x = v.number()\n")
+    bin.raw("    let y = await step(x)\n    return x + y\n")
+    let start = str.capture(0)
+    t.write("main.t4", start)
+    compare(15, false)
+    let next = str.literal("let z = await step(y)\n    return x + z")
+    let two = t.replace(start, "return x + y", next)
+    t.write("main.t4", two)
+    compare(16, false)
+    t.write("main.t4", t.replace(two, "async func step", str.literal("func step")))
+    compare(-1, false)
+    t.write("main.t4", paths.read(paths.child(t.repo(), "testdata/selfhost/invalid_move.t4")))
+    compare(-1, false)
+    t.write("main.t4", previous)
+    return compare(7, false)
+
 func client(replacement: Int) -> Int
 uses io, link:
     compare(7, false)
     compare(7, false)
+    graph()
+    suspension()
     compare(7, true)
     let cache = t.path_in(".tetra-incremental")
     let log = paths.read(t.nth(cache, ".stats", 0))
     t.require(t.occurrences(log, "storage=daemon") == 1, "daemon did not serve project")
+    t.require(t.occurrences(log, " sources_reused=1 imports_reused=1") == 1,
+        "build did not restore graph across client exits")
     t.put("value.t4", "module value\npub func number() -> Int:\n    return 8\n")
     compare(8, false)
     t.put("value.t4", "module value\npub func number() -> Int:\n    return true\n")
@@ -194,5 +270,6 @@ uses io, link:
     start()
     let done = proc.wait(server)
     t.require(done.status == 0 && done.signal == 0 && done.code == 0, "idle shutdown failed")
+    print("PASS server builds, checks, transitive edits, graph reuse and changed imports\n")
     print("PASS restart, crash fallback, edits, deletion, flags, peers and concurrent checks\n")
     return t.close()

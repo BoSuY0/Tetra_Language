@@ -24,6 +24,7 @@ import frontend.services as links
 import frontend.shader as shader
 import lib.core.wire as wire
 import runtime.host as host
+import runtime.resident as resident
 import runtime.digest as digest
 import sema.generic as gen
 import sema.methods as methods
@@ -385,14 +386,29 @@ uses io:
 func dependency(exposed: Bool) -> Int
 uses io:
     let a = lex.at()
-    let z = path()
+    var width = 0
+    if resident.active():
+        width = resident.path_width(a)
+    var z = a + width - 1
+    if width > 0:
+        lex.seek(z + 1)
+    else:
+        z = path()
     var target: Int = 2
     if unit == injected && a == z && lex.name(a) == lex.name(links.module_token(1)):
         target = 1
     if lex.eq(a, "lib") && z >= a + 4 && lex.eq(a + 2, "sys"):
         manifest.foreign(a)
-    while target > 1 && target <= total && !same_path(target, a, z):
+    var reused = false
+    if width > 0 && target > 1:
+        let prior = resident.target()
+        if prior > 1 && prior <= total && same_path(prior, a, z):
+            target = prior
+            reused = true
+    while !reused && target > 1 && target <= total && !same_path(target, a, z):
         target += 1
+    if resident.active():
+        resident.remember(a, z - a + 1, target, width > 0 && target == resident.target())
     if target > total:
         if target >= 512:
             return lex.error(a, "module limit")
@@ -1547,7 +1563,9 @@ uses io:
         total = 1
     heads[unit] = tokens0
     if tokens0 == 0:
-        heads[unit] = lex.scan(offset)
+        heads[unit] = lex.module_tokens(unit, offset)
+    else if resident.active():
+        resident.forget()
     lex.seek(heads[unit])
     if lex.accept("module"):
         let module_start = lex.at()
@@ -1689,7 +1707,7 @@ uses io:
                 return lex.error(lex.at(), "module parts limit")
             part_offsets[part_count] = source
             part_sizes[part_count] = host.length() - 1 - source
-            fragments[part_count] = lex.scan(source)
+            fragments[part_count] = lex.module_tokens(unit, source)
             lex.seek(fragments[part_count])
             lex.need("module")
             let start = lex.begin(lex.at())
@@ -1773,11 +1791,18 @@ uses io:
 
 func discover() -> Int
 uses io:
+    let started = host.tick()
+    defer:
+        host.took(24, started)
     if unit != actors:
         var t = lex.at()
         var scheduler = false
         var in_effects = false
-        while lex.kind(t) != 0:
+        while true:
+            if !in_effects:
+                t = lex.next_provider(t)
+            if lex.kind(t) == 0:
+                break
             if lex.kind(t) == quoted.INTERPOLATION:
                 if host.legacy():
                     return lex.error(t, "string interpolation requires the global allocator")

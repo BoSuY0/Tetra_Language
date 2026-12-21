@@ -11,6 +11,7 @@ import runtime.diagnostic as diagnostic
 import runtime.digest as sha
 import runtime.input_log as log
 import runtime.reports as reports
+import runtime.resident as shared
 import runtime.stream as stream
 import runtime.targets as targets
 
@@ -1103,6 +1104,19 @@ uses io:
     argument_end = at + bytes.len
     arguments[argument_end] = 0u8
     return argument_end
+
+pub func command_line() -> wire.View:
+    unsafe:
+        return wire.View(data: arguments.ptr as *const u8, len: argument_end)
+
+pub func accept_line(data: wire.View) -> Bool:
+    if data.len < 2 || data.len >= 16384 || wire.view_byte(data, data.len - 1) != 0:
+        return false
+    for i in 0..<data.len:
+        arguments[i] = wire.view_byte(data, i) as u8
+    arguments[data.len] = 0u8
+    argument_end = data.len
+    return true
 
 pub func read_args() -> Int
 uses io:
