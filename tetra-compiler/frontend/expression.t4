@@ -1759,6 +1759,8 @@ uses io:
 func raw_call(t: Int) -> Int
 uses io:
     if unsafe_depth == 0:
+        if lex.eq(t, "raw_slice_u8_from_parts"):
+            return lex.effects(t, "'core.raw_slice_u8_from_parts' is only allowed in unsafe blocks")
         return lex.effects(t, "raw memory requires unsafe")
     let device = lex.eq(t, "mmio_write_i32") || lex.eq(t, "mmio_read_i32")
     if device:
@@ -2456,7 +2458,9 @@ uses io:
             sym.require(t, 513)
             permission(t, 1)
         if unsafe_depth == 0:
-            return lex.effects(t, "capability acquisition is only allowed in unsafe blocks")
+            if memory:
+                return lex.effects(t, "'core.cap_mem' is only allowed in unsafe blocks")
+            return lex.effects(t, "capability acquisition requires unsafe")
         lex.need("(")
         lex.need(")")
         ir.emit(ir.IMM, 1, 1)

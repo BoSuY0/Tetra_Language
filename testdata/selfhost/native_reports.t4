@@ -30,7 +30,8 @@ uses io, link:
             described = true
     t.require(described, "missing command help")
     if s.is(name, "build") || s.is(name, "check"):
-        t.require(t.occurrences(text, "cache separately by default") == 1 &&
+        t.require(t.occurrences(text, "builds cache by default. Checks require opt-in.") == 1 &&
+            t.occurrences(text, "cache separately by default") == 0 &&
             t.occurrences(text, "--no-incremental") == 2 &&
             t.occurrences(text, "--incremental DIR") == 1 &&
             t.occurrences(text, "--incremental-auto") == 2 &&
