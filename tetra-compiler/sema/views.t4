@@ -643,7 +643,7 @@ uses io:
         sig.token(sym.token(id))
         bin.raw("'")
         diagnostic.mark(2102)
-        return lex.detail(t, "", bin.tail(start))
+        return lex.detail(t, "global assignment: ", bin.tail(start))
     let owner = loan_source(0, 0)
     if owner != 0 || sources >> INPUT_SHIFT == 1:
         bin.raw("local '")
