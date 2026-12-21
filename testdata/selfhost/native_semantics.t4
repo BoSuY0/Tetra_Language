@@ -57,6 +57,8 @@ uses io, link:
     else if mode == 2:
         t.arg(cmd, "--incremental")
         t.arg(cmd, "units")
+    else if mode == 3:
+        t.arg(cmd, "--incremental-auto")
     t.path(cmd, input)
     t.require(children.begin(), "semantic supervisor")
     let result = capture.output_group(cmd, output, errors, 30000)
@@ -99,7 +101,7 @@ uses io, link:
     let out = stdout
     let err = stderr
     var parity = true
-    for mode in 1..<3:
+    for mode in 1..<4:
         if check(mode) != code || out != stdout || err != stderr:
             parity = false
     if !parity:

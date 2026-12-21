@@ -21,7 +21,7 @@ uses io, link:
     t.arg(cmd, "check")
     if clean:
         t.arg(cmd, "--no-incremental")
-    else if mode == 1:
+    else if mode == 1 || mode == 3 || mode == 4:
         t.arg(cmd, "--incremental-auto")
     else if mode == 2:
         t.arg(cmd, "--incremental")
@@ -95,6 +95,7 @@ uses io, link:
             chmod(cache, 493)
         var cmd = t.command(selected)
         t.arg(cmd, "check")
+        t.arg(cmd, "--incremental-auto")
         t.arg(cmd, "--incremental-profile")
         t.arg(cmd, "main.t4")
         t.require(t.run(cmd, 0) == expected && content.file(units).hash == hash,
@@ -130,8 +131,11 @@ uses io, link:
     t.put("right.t4", "module right\npub func body() -> Int:\n    return 1\n")
     let imports = s.literal("module main\nimport left as l\nimport right as r\n")
     t.write("main.t4", s.join(imports, "func main() -> Int:\n    return l.read() + r.body()\n", 0))
-    run(true, 0)
+    let oracle = run(true, 0)
     t.require(paths.kind(folder) == 0, "clean check published")
+    t.require(run(false, 0) == oracle && t.err() == 0 && paths.kind(folder) == 0,
+        "bare check must remain clean")
+    mode = 1
     expect_log(pair(0), "miss=empty")
     expect_log(pair(0), "right checked=0 ir_reused=1")
     t.write("leaf.t4", t.replace(leaf, "return 4", s.literal("return 5")))
@@ -156,6 +160,10 @@ uses io, link:
     paths.install(units, paths.read(units), w.text_view("damaged"))
     run(true, 0)
     t.require(s.is(paths.read(units), "damaged"), "clean check repaired units")
+    mode = 0
+    run(false, 0)
+    t.require(s.is(paths.read(units), "damaged"), "bare check repaired units")
+    mode = 1
     expect_log(pair(0), "miss=damaged")
     t.replace_image()
     expect_log(pair(0), "miss=context")

@@ -14,19 +14,13 @@ var assist_time: i64
 var ticket: [1]i64
 const PIECES: Int = 32
 
-// Select checks before reading the manifest or validating a lock. The
-// input log must include dependencies discovered during project setup.
+// Explicit cache modes enable the input log before project setup.
+// A bare check must not start a hash worker or open a project cache.
 func ordinary_check() -> Bool:
     return check_program() && target_id() == 1 && representation == 0 &&
         !system_link() && !has_provider() && !sandboxed() && !multiple() &&
         !check_inputs && !watching() && !force_units() && !automatic() &&
         !mesh() && !kernel() && !debug() && !profiling() && !reports.requested()
-
-pub func select_check_cache() -> Int:
-    if incremental_at == 0 && !uncached && ordinary_check():
-        incremental_at = -1
-        log.for_cache()
-    return 0
 
 // Hash every byte of the actual running image, including the trailer. A
 // single supervised worker overlaps this read with source discovery. There

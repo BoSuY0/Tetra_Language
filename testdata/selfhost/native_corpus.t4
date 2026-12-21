@@ -292,15 +292,17 @@ uses io:
     return false
 
 // The cold result is checked against the ledger before it can serve as
-// an oracle for either stream of a bare check. Never execute a literal.
-func check(src: Int, dir: Int, structured: Bool, clean: Bool, expected: Int) -> Int
+// an oracle for bare and project-cache checks. Never execute a literal.
+func check(src: Int, dir: Int, structured: Bool, mode: Int, expected: Int) -> Int
 uses io, link:
     var cmd = t.command(t.cc())
     t.arg(cmd, "check")
     if structured:
         t.arg(cmd, "--diagnostics=json")
-    if clean:
+    if mode == 0:
         t.arg(cmd, "--no-incremental")
+    else if mode == 2:
+        t.arg(cmd, "--incremental-auto")
     t.path(cmd, src)
     t.require(proc.env_view(cmd, "TMPDIR", s.text(dir)) == 0 &&
         proc.env_view(cmd, "XDG_CACHE_HOME", s.text(dir)) == 0, "check environment")
@@ -308,10 +310,11 @@ uses io, link:
 
 func diagnostic_pair(src: Int, dir: Int, expected: Int) -> Int
 uses io, link:
-    let text = check(src, dir, true, true, expected)
+    let text = check(src, dir, true, 0, expected)
     let diagnostic = t.err()
-    t.require(text == check(src, dir, true, false, expected) && diagnostic == t.err(),
-        "structured diagnostic drift")
+    for mode in 1..<3:
+        t.require(text == check(src, dir, true, mode, expected) && diagnostic == t.err(),
+            "structured diagnostic drift")
     if expected != 0:
         var d = fields.parse(diagnostic)
         defer:
@@ -353,9 +356,11 @@ uses io, link:
     else if rc == 0:
         accepted += 1
     if op == 0 && ok:
-        let result = check(src, dir, false, false, expected)
-        ok = bin.compare(w.view(output, 0, r.stdout_len), s.text(result)) == 0 &&
-            bin.compare(w.view(errors, 0, r.stderr_len), s.text(t.err())) == 0
+        for mode in 1..<3:
+            let result = check(src, dir, false, mode, expected)
+            if bin.compare(w.view(output, 0, r.stdout_len), s.text(result)) != 0 ||
+               bin.compare(w.view(errors, 0, r.stderr_len), s.text(t.err())) != 0:
+                ok = false
     if op == 1 && rc == 0:
         let web = t.occurrences(src, "dogfood_web_ui/src/main") == 1 ||
             t.occurrences(src, "tetra_control_center/src/main") == 1
@@ -423,6 +428,6 @@ uses io, link:
     t.log("rejected", refused)
     t.log("failures", failures)
     t.require(failures == 0, "native replay failed")
-    print("PASS 6135 bare and clean check pairs, 183 additional JSON pairs\n")
+    print("PASS 6135 clean, bare and project checks, 183 additional JSON cases\n")
     print("PASS 6135 checks and 6135 builds against reviewed outcomes\n")
     return 0

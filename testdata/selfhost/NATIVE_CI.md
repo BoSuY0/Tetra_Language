@@ -59,7 +59,7 @@ or missing or duplicate completion message fails the gate. Look for the final
 | backend_editor | Live stdio, denied and canceled edits and a real API handler |
 | backend_mesh | Local service graph, negotiation, mutual TLS and revocation |
 | backend_controls | Signals, resource misuse, heap and allocation profiles |
-| native_corpus | 6,135 paired checks, 183 extra JSON pairs and 6,135 clean builds |
+| native_corpus | 6,135 three-way checks, 183 extra JSON cases and 6,135 clean builds |
 
 The workspace and package suites use a verified, byte-identical compiler copy in
 the private directory. This isolates the compiler from undeclared library roots.
@@ -81,9 +81,9 @@ frozen check and build bitmaps plus the explicit, reviewed decisions in
 [the migration record](../../tetra-compiler/MIGRATION.md). It does not learn
 expected results from the test compiler. There are 5,234 literals and 901 checkout
 entries. The runner never executes arbitrary extracted programs. It checks failures
-and inspects successful ELF or Wasm output. Every bare check must match the clean
-exit code, stdout and stderr. The 183 CLI diagnostic literals also run with JSON
-output in both modes. A literal is evidence for that input only. It does not
+and inspects successful ELF or Wasm output. Bare and project-cache checks must
+match the clean exit code, stdout and stderr. The 183 CLI diagnostic literals
+also run with JSON in all three modes. A literal is evidence for that input only. It does not
 reproduce a surrounding Go test's generated files or assertions. For example, a
 missing companion module may trigger an import error before an ownership check.
 
@@ -98,7 +98,7 @@ row after `/`. The two pinned books have the following sources in `cli/internal/
 
 In a book, `=` specifies the diagnostic number and file, `!` a required message
 fragment and `@` the file slot for a complete source. Use the matching CLI test
-as the oracle, including all companion files. Compare clean, bare and explicit
+as the oracle, including all companion files. Compare clean, bare, project and explicit directory
 checks for exit status, empty stdout and identical structured stderr. Verify
 severity, message, path and positive coordinates. The typed-task case requires
 only severity and message in the reference (number zero in the book). Separate
@@ -114,7 +114,7 @@ the shared island factory where the source expression requires it.
 
 `native_semantics` requires all 55 positive programs to check and all 363
 negatives to fail for the stated reason. It compares exit status, stdout
-and stderr across clean, automatic and explicit checks. It does not run
+and stderr across clean, bare, project and explicit directory checks. It does not run
 the programs or claim to test Go lowering objects. Cache parity alone does
 not satisfy a diagnostic assertion. This suite currently exposes unresolved
 diagnostic differences. They fail the command. Read the individual FAIL

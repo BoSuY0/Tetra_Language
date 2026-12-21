@@ -127,6 +127,8 @@ uses io, link:
     else if mode == 2:
         t.arg(cmd, "--incremental")
         t.arg(cmd, "units")
+    else if mode == 3:
+        t.arg(cmd, "--incremental-auto")
     t.path(cmd, input)
     t.require(children.begin(), "compiler supervision")
     let r = capture.output_group(cmd, output, errors, 30000)
@@ -151,7 +153,8 @@ uses io, link:
         let clean = check(0)
         let bare = check(1)
         let explicit = check(2)
-        if clean == 0 || clean != bare || clean != explicit || !matches(clean):
+        let project = check(3)
+        if clean == 0 || clean != bare || clean != explicit || clean != project || !matches(clean):
             failures += 1
             bin.raw("FAIL ")
             s.emit(label)
@@ -177,7 +180,7 @@ uses io, link:
     t.enter(project)
     for build in 0..<2:
         var prior = 0
-        for mode in 0..<3:
+        for mode in 0..<4:
             var cmd = t.command(t.cc())
             if build == 0:
                 t.arg(cmd, "check")
@@ -191,6 +194,8 @@ uses io, link:
             else if mode == 2:
                 t.arg(cmd, "--incremental")
                 t.arg(cmd, "units")
+            else if mode == 3:
+                t.arg(cmd, "--incremental-auto")
             t.arg(cmd, "src/app/main.t4")
             t.require(t.run(cmd, 1) == 0, "unexpected storage result")
             let text = t.err()

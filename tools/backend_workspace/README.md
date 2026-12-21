@@ -38,10 +38,11 @@ path to a private bundled compiler and a fresh private work directory:
 
 Eligible Linux x64 file builds now use `.tetra-incremental/` in the trusted
 working directory by default. Use `--no-incremental` for a clean build or check.
-Single-file checks on this target also cache by default. The input-report mode,
-multi-input checks and unsupported targets do not opt in. The editor still uses
-its own directory. Use `--incremental-auto` to select the project cache
-explicitly. `--incremental DIR` selects a separate, trusted private directory.
+Single-file checks on this target require opt-in. The automatic check experiment
+missed its latency gate. Use `check --incremental-auto` for the project cache
+or `check --incremental DIR` for a separate, trusted private directory. A bare
+check uses neither. Input reports, multi-input checks and unsupported targets
+do not opt in. The editor still uses its own directory.
 The default excludes debug and report builds, cross targets, bundled toolchains
 and projects with unsupported inputs. Use a clean build for untrusted sources.
 Do not share the cache or accept one from another checkout.
@@ -360,8 +361,9 @@ Use `order`, `phases` and `rpc` for separate instrumented probes of the control,
 standalone and daemon paths. `smoke-bare` and `smoke-opt` do not produce scores.
 
 For checks, use `small` and `large`. Use `null` for two uncached copies and
-`check` for bare checks versus `--no-incremental`. `check-opt` uses an explicit
-cache instead. `smoke-check` and `check-phases` are separate non-scoring probes.
+`check` for bare checks versus `--no-incremental` only with a default-on candidate.
+`check-opt` measures explicit caching on an opt-in compiler. `smoke-check` and
+`check-phases` are separate non-scoring probes.
 The driver compares stdout and diagnostics and requires edited module counters.
 A missing generation or a clean fallback cannot produce a passing pair.
 
