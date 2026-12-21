@@ -375,9 +375,9 @@ pub func callback_argument(id: Int, t: Int, ty: Int, mode: Int, dynamic: Bool) -
             environments.require_copy(producer, t, false)
     return ty
 
-pub func check_argument(t: Int, ty: Int) -> Int
+pub func check_argument(t: Int, ty: Int, callee: Int) -> Int
 uses io:
-    return sym.check_callback(t, ty, sources & CALLBACK_INPUT != 0)
+    return sym.check_callback(t, ty, sources & CALLBACK_INPUT != 0, callee)
 
 // Name the borrowed parameter only when it is unambiguous.
 // Use the live loan edges (including their token identity), never the alias spelling.
@@ -413,12 +413,12 @@ pub func argument_source(before: u64, local: Int, ty: Int) -> Int:
         return 0
     return loan_source(before as Int >> INPUT_SHIFT, local)
 
-pub func finish(before: u64, t: Int, ty: Int, mode: Int, literal: Bool) -> Int
+pub func finish(before: u64, t: Int, ty: Int, mode: Int, literal: Bool, callee: Int) -> Int
 uses io:
     if sources & GLOBAL != 0 && mode != 1 && mode != 2 && carries(ty):
         return lex.ownership(t, "process root requires a declared borrow or inout parameter")
     if !literal && mode != 3 && sym.callable(ty):
-        check_argument(t, ty)
+        check_argument(t, ty, callee)
     if !literal && mode == 3 && sym.slice(ty) && sources & (INPUT | loans.BORROWED) != 0:
         return lex.ownership(t, "cannot consume a borrowed slice")
     if !literal && mode == 3 && callable(ty, 0) && sources & loans.BORROWED != 0:
@@ -637,7 +637,8 @@ uses io:
     if id > 65536 && !sym.inout_binding(id):
         return id
     let start = bin.pos()
-    if id <= 65536 && variants.optional(sym.typ(id)) && slice_field(sym.typ(id), 0):
+    let direct = sources >> INPUT_SHIFT == 1 && sym.slice(sym.typ(inputs[0]))
+    if id <= 65536 && (variants.optional(sym.typ(id)) || direct) && slice_field(sym.typ(id), 0):
         bin.raw("be stored in global '")
         sig.token(sym.token(id))
         bin.raw("'")
@@ -681,6 +682,17 @@ uses io:
             sym.track_producer(id, producer)
             sym.track_source(id, sources & CALLABLES)
         else if sources & CALLBACK_INPUT != 0:
+            let local = sym.local_id(lex.at() - 1)
+            if local > 65536 && local <= 65536 + sym.size(sym.current()) &&
+               sym.callable(ty) && sym.callable(sym.typ(local)):
+                let start = bin.pos()
+                sig.token(sym.token(local))
+                bin.raw("' cannot be stored in global function-typed value '")
+                sig.token(sym.token(id))
+                bin.byte0(39)
+                diagnostic.mark(2102)
+                return lex.detail(sym.token(id),
+                    "function parameter cannot escape: function-typed parameter '", bin.tail(start))
             return lex.lifetime(sym.token(id), "function parameter cannot escape to a global")
         else if sources & SNAPSHOT != 0:
             return lex.lifetime(sym.token(id), "mutable capture cannot escape to a global")
@@ -714,6 +726,9 @@ uses io:
 pub func throwing(t: Int, ty: Int) -> Int
 uses io:
     if sources & (PARAMETER | loans.BORROWED) != 0 && (contains(ty, 0) || callable(ty, 0)):
+        if sources >> INPUT_SHIFT == 1 && inputs[0] > 65536:
+            return lex.named_lifetime(t, sym.token(inputs[0]), "borrowed local '",
+                "' cannot escape via throw")
         return lex.lifetime(t, "borrowed value cannot escape via throw")
     if callable(ty, 0):
         environments.returning(sym.current(), producer)
@@ -756,6 +771,8 @@ uses io:
             if sym.source_flags(field) & CAPTURE_INPUT != 0:
                 return field
             index += 1
+        if sym.slice(ty):
+            return lex.lifetime(t, "borrowed slice return requires caller-visible borrow source")
         return lex.lifetime(t, "borrowed return must derive from a borrowed parameter")
     return return_parameter
 
@@ -854,6 +871,9 @@ uses io:
                             return lex.named_owner(t, p, p + 2,
                                 "borrowed slice return derives from local owner '", "'")
                         p += 1
+                if sym.slice(ty):
+                    return lex.lifetime(t,
+                        "borrowed slice return requires caller-visible borrow source")
                 return lex.lifetime(t, "borrowed return must derive from a borrowed parameter")
             result_source(t, ty)
     else if sources & (loans.BORROWED | PARAMETER) != 0 && contains(ty, 0) ||

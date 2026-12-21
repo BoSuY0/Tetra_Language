@@ -252,7 +252,8 @@ uses io:
         if !equivalent(required, sym.argtype(actual, i)):
             return lex.error(sym.argname(actual, i), "protocol parameter mismatch")
         if sym.mode(requirement, i) != sym.mode(actual, i):
-            return lex.error(sym.argname(actual, i), "protocol parameter ownership mismatch")
+            return lex.error(sym.argname(actual, i),
+                "protocol parameter mismatch: ownership differs")
         i += 1
     return actual
 

@@ -4,6 +4,7 @@ module sema.actor_types
 
 import frontend.lexer as lex
 import ir.outcome as outcome
+import link.image as bin
 import sema.symbols as sym
 import sema.variants as variants
 
@@ -103,7 +104,9 @@ uses io:
         used = used | family(sym.argtype(id, i))
         i += 1
     if used == 3:
-        return lex.error(sym.token(id), "cannot mix legacy and typed actor or task handles")
+        let start = bin.pos()
+        bin.raw("legacy actor/task alias is not available in a full-v1 Actor/Task type graph")
+        return lex.detail(sym.token(id), "cannot mix legacy and typed handles: ", bin.tail(start))
     return id
 
 func token(text: borrow String) -> Int

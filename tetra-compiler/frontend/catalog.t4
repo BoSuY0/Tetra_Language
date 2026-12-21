@@ -888,7 +888,8 @@ func function(exported: Bool, indent: Int, receiver: Int) -> Int
 uses io:
     var name = lex.ident()
     if lex.eq(name, "deinit"):
-        return lex.ownership(name, "deinit is reserved; implement Drop instead")
+        return lex.ownership(name,
+            "user-defined 'deinit' is reserved and unsupported in Memory Closure v2; use Drop")
     if actor_prefix != 0:
         let start = lex.begin(actor_prefix)
         let at = host.generated(host.view(start, lex.end(actor_prefix) - start))

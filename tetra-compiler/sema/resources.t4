@@ -4,6 +4,9 @@
 module sema.resources
 
 import frontend.lexer as lex
+import link.image as bin
+import runtime.diagnostic as diagnostic
+import sema.signature as sig
 import sema.imported_paths as paths
 import sema.places as places
 import sema.projections as projections
@@ -229,7 +232,30 @@ uses io:
         i += 1
     return id
 
-func visit(tree: Int, t: Int, reason: Int, view: Bool) -> Int
+// A simple if-let projects an optional into a local. Keep the error
+// anchored at the invalid read, but identify the inaccessible payload.
+func dropped_payload(t: Int, ty: Int, view: Bool, state: Int) -> Int
+uses io:
+    if lex.kind(t) != 1:
+        return 0
+    if !view && state < 0 && sym.argtype(ty - 32, 1) == 25:
+        return lex.named_owner(t, t, t, "ambiguous resource provenance for '",
+            ".$elem' after control-flow merge: payload may have been dropped")
+    if !view || t <= 4 || !lex.eq(t - 4, "if") || !lex.eq(t - 3, "let") ||
+       lex.kind(t - 2) != 1 || !lex.eq(t - 1, "=") || !lex.eq(t + 1, ":"):
+        return 0
+    let payload = sym.argtype(ty - 32, 1)
+    let start = bin.pos()
+    sig.token(t - 2)
+    if sym.record(payload) && sym.kind(payload - 32) == 6 && sym.size(payload - 32) == 1 &&
+       sym.slice(sym.argtype(payload - 32, 0)):
+        bin.byte0(46)
+        sig.token(sym.argname(payload - 32, 0))
+    bin.raw("': cannot use dropped island storage")
+    diagnostic.mark(2101)
+    return lex.detail(t, "cannot use consumed value '", bin.tail(start))
+
+func visit(tree: Int, t: Int, reason: Int, view: Bool, subject: Int) -> Int
 uses io:
     var row = tree
     while row != 0 && visited[row] != generation:
@@ -246,13 +272,17 @@ uses io:
                     if deepest < lifetimes[row]:
                         deepest = lifetimes[row]
             else if reason == 0:
+                if subject != 0:
+                    let state = places.dropped(row)
+                    if state != 0:
+                        dropped_payload(t, subject, view, state)
                 places.verify(row, t, inquiry == t, view)
             else:
                 places.finalize(row, t, reason)
         else:
             if fields[row] == ALIAS && reason < 0:
                 aliased = true
-            visit(item, t, reason, view)
+            visit(item, t, reason, view, subject)
         row = tails[row] as Int
     return tree
 
@@ -265,7 +295,7 @@ uses io:
     generation += 1
     deepest = 0
     authority = 0
-    visit(current, 0, -1, false)
+    visit(current, 0, -1, false, 0)
     return authority
 
 pub func floor() -> Int:
@@ -324,7 +354,7 @@ pub func unique(t: Int) -> Int
 uses io:
     let rights = region()
     if identity < 0:
-        return lex.ownership(t, "ambiguous island provenance after control-flow merge")
+        return places.ambiguous(t)
     return rights
 
 // Distinct owner columns may have different identities. A single column
@@ -345,7 +375,7 @@ uses io:
         else if masks[item] as Int & ISLAND != 0:
             let column = fields[row]
             if column == CHOICE && masks[tail] as Int & ISLAND != 0:
-                return lex.ownership(t, "ambiguous island provenance after control-flow merge")
+                return places.ambiguous(t)
             if column == ALIAS && !owner_only(ty):
                 return 0
             if column == CHOICE || column == ALIAS:
@@ -429,16 +459,16 @@ uses io:
         slot -= 1
     return identity
 
-func validate(t: Int, view: Bool) -> Int
+func validate(t: Int, view: Bool, subject: Int) -> Int
 uses io:
     if current != 0:
         generation += 1
-        visit(current, t, 0, view)
+        visit(current, t, 0, view, subject)
     return current
 
 pub func verify(t: Int) -> Int
 uses io:
-    return validate(t, false)
+    return validate(t, false, 0)
 
 // A slice can carry an existing island identity. An ordinary slice does
 // not create one, so no ownership journal is needed for a plain array.
@@ -460,13 +490,15 @@ uses io:
     // on use, without consulting an inactive arm's slice dependencies.
     if mask == VIEW && variants.tagged(ty) && lex.eq(t - 1, "match"):
         return current
-    return validate(t, mask == VIEW)
+    if variants.optional(ty):
+        return validate(t, mask == VIEW, ty)
+    return validate(t, mask == VIEW, 0)
 
 pub func finalize(t: Int, reason: Int) -> Int
 uses io:
     if current != 0:
         generation += 1
-        visit(current, t, reason, false)
+        visit(current, t, reason, false, 0)
     return set(0)
 
 pub func read(id: Int) -> Int
@@ -611,7 +643,7 @@ pub func project(tree: Int, column: Int, t: Int) -> Int
 uses io:
     if masks[tree] as Int & WINDOW != 0:
         generation += 1
-        visit(tree, t, 0, false)
+        visit(tree, t, 0, false, 0)
     return set(field(tree, column, t))
 
 pub func member(tree: Int, column: Int, t: Int) -> Int

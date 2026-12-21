@@ -221,11 +221,33 @@ pub func named_owner(t: Int, first: Int, last: Int, prefix: borrow String,
                      suffix: borrow String) -> Int
 uses io:
     diagnostic.mark(2101)
+    return named(t, first, last, prefix, suffix)
+
+pub func named_lifetime(t: Int, name: Int, prefix: borrow String, suffix: borrow String) -> Int
+uses io:
+    diagnostic.mark(2102)
+    return named(t, name, name, prefix, suffix)
+
+pub func named_effect(t: Int, name: Int, prefix: borrow String, suffix: borrow String) -> Int
+uses io:
+    diagnostic.mark(2103)
+    return named(t, name, name, prefix, suffix)
+
+pub func named(t: Int, first: Int, last: Int, prefix: borrow String, suffix: borrow String) -> Int
+uses io:
     let start = host.generated(host.view(begin(first), end(last) - begin(first)))
     host.append(suffix)
     let size = host.length() - start
     position(t)
     return host.failure(prefix, host.view(start, size))
+
+pub func reserved_export(t: Int) -> Int
+uses io:
+    let start = host.generated(host.view(begin(t) + 1, end(t) - begin(t) - 2))
+    host.append("' is reserved for runtime modules")
+    let size = host.length() - start
+    position(t)
+    return host.failure("reserved internal runtime symbol: @export name '", host.view(start, size))
 
 pub func reset_loan(t: Int, loan: Int) -> Int
 uses io:
@@ -244,7 +266,7 @@ uses io:
 pub func readonly(t: Int, decl: Int) -> Int
 uses io:
     if decl > 0 && eq(decl - 1, "const"):
-        return error(t, "cannot assign to const")
+        return error(t, "assignment to read-only binding: cannot assign to const")
     if analysis.active() && decl > 0 && eq(decl - 1, "let"):
         analysis.mutable(begin(decl - 1))
     return error(t, "assignment to read-only binding")

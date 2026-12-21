@@ -21,10 +21,10 @@ pub const BORROWED: Int = 1
 pub func mark() -> Int:
     return depth
 
-pub func borrowed_since(first: Int, id: Int) -> Bool:
+pub func held_since(first: Int, id: Int, mode: Int) -> Bool:
     var i = first
     while i < depth:
-        if entries[i] == id && modes[i] == 1:
+        if entries[i] == id && modes[i] == mode:
             return true
         i += 1
     return false
@@ -219,6 +219,8 @@ uses io:
                         return lex.named_owner(t, t, t,
                             "overlapping mutable borrow: inout argument '", "' used more than once")
                     return lex.ownership(t, "overlapping mutable borrow: aliases inout argument")
+                if modes[i] == 1 && i >= first:
+                    return lex.ownership(t, "overlapping mutable borrow: aliases borrowed argument")
                 return lex.ownership(t, "overlapping mutable borrow: owner used more than once")
         i += 1
     if mode == 3:

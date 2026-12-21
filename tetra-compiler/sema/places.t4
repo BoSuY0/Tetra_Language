@@ -3,6 +3,9 @@
 module sema.places
 
 import frontend.lexer as lex
+import link.image as bin
+import runtime.diagnostic as diagnostic
+import runtime.host as host
 import sema.writeback as writeback
 
 const RESTORE: Int = 0
@@ -31,6 +34,14 @@ const CELLS: Int = 24576
 var heads: [28672]u16
 var branches: [16384]u16
 var parents: [4096]u16
+// Diagnostic provenance only. A physical column may be shared between
+// different cases. Snapshot the matched path before its local is reused.
+var labels: [4096]Int
+var revoked: [16384]Int
+const ELEMENT: Int = -1
+const MERGED: Int = -2
+var direct_argument: Int
+var call_mark: Int
 var guards: [4096]Int
 var owners: [4096]u8
 var bases: [4096]Int
@@ -78,6 +89,7 @@ var cleanup_arm: Int
 
 pub func enter() -> Int:
     changes = 0
+    direct_argument = 0
     holes = 0
     repeated_name = 0
     repeated = 0
@@ -96,6 +108,7 @@ pub func declare(slot: Int, t: Int) -> Int:
     heads[slot + ALIASES] = 0u16
     heads[slot + CELLS] = 0u16
     parents[slot] = 0u16
+    labels[slot] = 0
     guards[slot] = 0
     owners[slot] = 0u8
     bases[slot] = 0
@@ -148,6 +161,14 @@ pub func payload_base(id: Int) -> Int:
 pub func payload_field(id: Int) -> Int:
     return columns[id - 65536]
 
+pub func matched_path(slot: Int, optional: Bool, tag: Int, field: Int) -> Int:
+    if optional:
+        labels[slot] = ELEMENT
+    else:
+        // Enum cases have fewer than 32 payloads. Zero means no path.
+        labels[slot] = tag * 32 + field + 1
+    return slot
+
 pub func payload(first: Int, last: Int, parent: Int) -> Int:
     if parent <= 65536:
         return 0
@@ -198,6 +219,7 @@ uses io:
     slots[changes] = slot as u16
     paths[changes] = path
     reasons[changes] = reason as u8
+    revoked[changes] = 0
     lengths[changes] = 0
     sinks[changes] = 0u16
     previous[changes] = heads[slot]
@@ -383,11 +405,20 @@ pub func fresh(node: Int) -> Int:
 pub func transferred(node: Int) -> Bool:
     return reasons[heads[RESOURCES + node] as Int] == TRANSFER as u8
 
+// A direct consume argument cannot have a nested call. Only report a
+// duplicate transfer if this call retired the value or one of its aliases.
+pub func taking(t: Int, mark: Int) -> Int:
+    direct_argument = t
+    call_mark = mark
+    return t
+
 // Only resource journal entries use a negative path to mark a conditional
 // finalization. Never treat a conditional finalization as a live resource.
 func unavailable(state: Int, t: Int, view: Bool) -> Int
 uses io:
     let reason = reasons[state] as Int
+    if reason == TRANSFER && t == direct_argument && t > 0 && state > call_mark:
+        return lex.named_owner(t, t, t, "resource '", "' consumed more than once in this call")
     var first = t
     var last = t
     let projection = lex.eq(t, "[") || lex.eq(t, ".")
@@ -399,11 +430,22 @@ uses io:
     else if lex.kind(t) == 1:
         last = end(t) - 1
     let named = lex.kind(first) == 1 && lex.end(last) - lex.begin(first) <= 160
-    if reason == RELEASED && !view && !projection:
+    if reason == RELEASED:
+        if view || projection:
+            if named:
+                return lex.named_owner(t, first, last, "cannot use consumed value '",
+                    "': views cannot use dropped island storage")
+            return lex.ownership(t, "cannot use dropped island storage through a view")
         if paths[state] < 0:
             return lex.ownership(t, "resource may have been dropped after control-flow merge")
+        let dropped = revoked[state]
+        if named && dropped > 0 && lex.kind(dropped) == 1 && lex.same(dropped, first) &&
+           end(dropped) - dropped > last - first + 1:
+            return lex.named_owner(t, dropped, end(dropped) - 1,
+                "cannot use dropped resource '", "'")
         if named:
-            return lex.named_owner(t, first, last, "cannot use dropped resource '", "'")
+            return lex.named_owner(t, first, last, "cannot use dropped resource '",
+                "': cannot use dropped island resource through any alias")
         return lex.ownership(t, "cannot use dropped island resource")
     if reason == CLOSED:
         if paths[state] < 0:
@@ -416,6 +458,9 @@ uses io:
         return lex.ownership(t, "cannot use closed resource")
     if reason == JOINED:
         if paths[state] < 0:
+            if named:
+                return lex.named_owner(t, first, last, "cannot use joined resource '",
+                    "': it may have been joined after control-flow merge")
             return lex.ownership(t, "resource may have been joined after control-flow merge")
         if named:
             return lex.named_owner(t, first, last, "cannot use joined resource '", "'")
@@ -423,6 +468,34 @@ uses io:
     if named:
         return lex.named_owner(t, first, last, "cannot use consumed value '", "'")
     return lex.ownership(t, "cannot use consumed value")
+
+pub func ambiguous(t: Int) -> Int
+uses io:
+    var first = t
+    if lex.eq(t, "return") || lex.eq(t, "throw"):
+        first += 1
+    if lex.kind(first) == 1 && !lex.eq(first + 1, "("):
+        return lex.named_owner(t, first, end(first) - 1, "ambiguous resource provenance for '",
+            "' after control-flow merge")
+    return lex.ownership(t, "ambiguous island provenance after control-flow merge")
+
+pub func denied_drop(t: Int, borrowed: Bool, mutable: Bool) -> Int
+uses io:
+    let last = end(t) - 1
+    if borrowed:
+        return lex.named_owner(t, t, last, "drop requires an owned value, but '", "' is borrowed")
+    if mutable:
+        return lex.named_owner(t, t, last, "drop requires an owned value, but '", "' is inout")
+    return lex.named_owner(t, t, last,
+        "drop requires explicit consume ownership for parameter-derived value '", "'")
+
+pub func dropped(node: Int) -> Int:
+    let state = heads[RESOURCES + node] as Int
+    if reasons[state] != RELEASED as u8:
+        return 0
+    if paths[state] < 0:
+        return -1
+    return 1
 
 pub func verify(node: Int, t: Int, status: Bool, view: Bool) -> Int
 uses io:
@@ -449,12 +522,16 @@ uses io:
     while i < count:
         if held[i] as Int == encoded:
             if !registering || i < prior:
+                if reason == RELEASED && releases[i] == RELEASED as u8:
+                    return lex.ownership(t, "deferred cleanup: already scheduled for drop by defer")
                 return lex.ownership(t, "deferred cleanup would reuse a finalized resource")
             releases[i] = reason as u8
         i += 1
-    return record(encoded, 0, reason, t)
+    let result = record(encoded, 0, reason, t)
+    revoked[changes] = t
+    return result
 
-func blocked(slot: Int, path: Int) -> Int:
+func conflict(slot: Int, path: Int) -> Int:
     var i = heads[slot] as Int
     while i != 0:
         // An assignment to a field repairs that field only. The other
@@ -462,9 +539,52 @@ func blocked(slot: Int, path: Int) -> Int:
         if reasons[i] == RESTORE as u8 && covers(paths[i], path):
             return 0
         if paths[i] >= 0 && reasons[i] != 0 && overlaps(paths[i], path) && !restored(i):
-            return reasons[i] as Int
+            return i
         i = previous[i] as Int
     return 0
+
+func blocked(slot: Int, path: Int) -> Int:
+    return reasons[conflict(slot, path)] as Int
+
+// A read of the whole record can conflict with a move of just one field.
+// Report the path of that move, even if the read has no field selector.
+pub func moved(slot: Int, t: Int, name: Int) -> Int
+uses io:
+    let entry = conflict(slot, t)
+    if t == direct_argument && t > 0 && entry > call_mark && reasons[entry] == CONSUMED as u8:
+        return lex.named_owner(t, name, name, "use after move: value '",
+            "' consumed more than once in this call")
+    let path = paths[entry]
+    let part = revoked[entry]
+    if part == ELEMENT:
+        return lex.named_owner(t, name, name, "use after move: cannot use consumed value '",
+            ".$elem'")
+    if part > 0:
+        let start = bin.pos()
+        bin.raw("use after move: cannot use consumed value '")
+        bin.append(host.view(lex.begin(name), lex.end(name) - lex.begin(name)))
+        bin.raw(".$case")
+        bin.number((part - 1) / 32)
+        bin.raw(".payload")
+        bin.number((part - 1) % 32)
+        bin.byte0(39)
+        diagnostic.mark(2101)
+        return lex.detail(t, "", bin.tail(start))
+    if part == MERGED:
+        let start = bin.pos()
+        let local = host.view(lex.begin(name), lex.end(name) - lex.begin(name))
+        bin.append(local)
+        bin.raw("': value '")
+        bin.append(local)
+        bin.raw("' may have been consumed after ownership join")
+        diagnostic.mark(2101)
+        return lex.detail(t, "use after move: cannot use consumed value '", bin.tail(start))
+    if path > 0 && lex.kind(path) == 1 && lex.name(path) == lex.name(name):
+        let last = end(path) - 1
+        if last > path && lex.end(last) - lex.begin(path) <= 160:
+            return lex.named_owner(t, path, last,
+                "use after move: cannot use consumed value '", "'")
+    return lex.named_owner(t, name, name, "use after move: cannot use consumed value '", "'")
 
 pub func gone(slot: Int) -> Bool:
     return blocked(slot, 0) != 0
@@ -573,7 +693,7 @@ uses io:
                 i = previous[i] as Int
         let cause = blocked(slot, t)
         if cause == SUSPEND:
-            return lex.lifetime(t, "borrowed value cannot be used after await suspension")
+            return -SUSPEND
         let replaceable = cause != CONDITIONAL &&
             (cause != CONSUMED || lex.eq(t + 1, ".") || owners[slot] != 0)
         let repair = lex.eq(end(t), "=") && replaceable
@@ -619,6 +739,9 @@ uses io:
     var i = 0
     while i < count:
         if releases[i] != 0 && held[i] as Int == id - 65536 && overlaps(held_path[i], path):
+            if lex.kind(t) == 1 && lex.eq(end(t), "="):
+                return lex.named_owner(t, t, end(t) - 1, "cannot overwrite '",
+                    "' because it is scheduled for drop by defer")
             return lex.ownership(t, "value is scheduled for drop by defer")
         i += 1
     return id
@@ -675,6 +798,8 @@ uses io:
     while i < count:
         if held[i] as Int == slot && overlaps(held_path[i], path):
             if !registering || i < prior:
+                if releases[i] == MOVE as u8 && registering && t > 2 && lex.eq(t - 2, "drop"):
+                    return lex.ownership(t, "deferred cleanup: already scheduled for drop by defer")
                 return lex.ownership(t, "deferred cleanup would use a moved value")
             releases[i] = MOVE as u8
         i += 1
@@ -684,15 +809,21 @@ pub func consume(slot: Int, path: Int, t: Int) -> Int
 uses io:
     var index = slot
     var field = path
+    var part = 0
     while index > 0:
         let exits = lex.eq(t - 1, "return") && !registering
         if index <= repeated && !exits && (field == 0 || owners[index] == 0 || !lex.eq(t - 1, "=")):
+            if lex.kind(t) == 1:
+                return lex.named_owner(t, t, end(t) - 1, "cannot use consumed value '",
+                    "' on the next iteration: cannot consume an outer owner in a repeated block")
             return lex.ownership(t, "cannot consume an outer owner in a repeated block")
         pending(index, field, t)
         var reason = MOVE
         if field != 0 && end(field) == field + 1:
             reason = CONSUMED
         record(index, field, reason, t)
+        revoked[changes] = part
+        part = labels[index]
         index = parents[index] as Int
         field = 0
     return slot
@@ -789,6 +920,7 @@ pub func next_path(mark: Int, locals: Int, reaches: Bool) -> Int:
                 slots[at] = slots[i]
                 paths[at] = paths[i]
                 reasons[at] = reasons[i]
+                revoked[at] = revoked[i]
                 branches[at] = mark as u16
                 // The snapshot is not initialized on the sibling path.
                 lengths[at] = 0
@@ -819,6 +951,8 @@ pub func join_paths(mark: Int, ways: Int) -> Int:
     while i < changes:
         i += 1
         let slot = slots[i] as Int
+        if slot < ALIASES && ways > 1 && reasons[i] == CONSUMED as u8:
+            revoked[i] = MERGED
         if reasons[i] == FILLED as u8 && paths[i] != 0 && ways > 1 && !all_filled(mark, i, ways):
             reasons[i] = 0u8
         // A finalization observed on an incoming path may reach the use.

@@ -42,6 +42,8 @@ uses io:
     let n = sym.size(ty - 32)
     if at < 0 || sym.collection(item) != actual || ir.op(at + 1) != ir.NEW ||
        sym.collection(ir.arg(at + 1)) != actual || ir.op(at) != ir.IMM || ir.arg(at) != n:
+        if item == 3:
+            return lex.error(t, "array element type 'str' is not supported by this allocation")
         return lex.error(t, "fixed collection requires a matching constant allocation")
     ir.rewind(at)
     ir.emit(ir.REF, sym.reserve(n * 8), 0)

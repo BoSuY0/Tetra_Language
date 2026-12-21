@@ -126,5 +126,6 @@ uses io:
     else if sym.callable(expected) && sym.callable(error_type):
         sym.compatible(t, expected, error_type)
     else if expected != error_type:
-        return lex.error(t, "error does not match the enclosing throws declaration")
+        return lex.error(t,
+            "throw type mismatch: error does not match the enclosing throws declaration")
     return finish(true)

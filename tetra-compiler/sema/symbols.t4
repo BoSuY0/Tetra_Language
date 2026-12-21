@@ -542,11 +542,19 @@ uses io:
             return original
     return ty - 65568
 
-pub func check_callback(t: Int, ty: Int, unknown: Bool) -> Int
+pub func check_callback(t: Int, ty: Int, unknown: Bool, callee: Int) -> Int
 uses io:
     let target = callback_target(ty, t)
     let rules = guarantees[active] as Int
     if unknown && rules & (NOALLOC | NOBLOCK) != 0:
+        if callee > 0 && ids[callee] > 0 && lex.kind(ids[callee]) == 1:
+            if rules & NOALLOC != 0:
+                return lex.named_effect(t, ids[callee],
+                    "noalloc requires a known target: callback argument for '",
+                    "' has no known fnptr target under semantic clause 'noalloc'")
+            return lex.named_effect(t, ids[callee],
+                "noblock requires a known target: callback argument for '",
+                "' has no known fnptr target under semantic clause 'noblock'")
         return lex.effects(t, "callback argument requires a known target under this clause")
     if rules & NOALLOC != 0 && actions[target] & 2 != 0:
         return lex.effects(t, "noalloc forbids a callback that may allocate")
@@ -864,6 +872,8 @@ uses io:
     if k != 6 && k != 9 && k != 14 && k != 15 && k != TUPLE && k != ENUM_TEMPLATE:
         return id
     if layout_state[id] == 2u8 || depth0 > 32:
+        if k == 14 || k == ENUM_TEMPLATE:
+            return lex.error(ids[id], "recursive record layout: recursive enum payload")
         return lex.error(ids[id], "recursive record layout")
     layout_state[id] = 2u8
     var i: Int = 0
@@ -1161,14 +1171,22 @@ uses io:
         p = next_loan[p] as Int
     if loan && !places.consumed(id - 65536):
         return lex.disjoint(t, name)
-    return lex.named_owner(t, name, name, "use after move: cannot use consumed value '", "'")
+    return places.moved(id - 65536, t, name)
 
 pub func require_live(id: Int, t: Int) -> Int
 uses io:
     if id > 65536 + live:
         return lex.ownership(t, "use after move")
     if id > 65536:
-        if places.read(id - 65536, t) == 0:
+        let live_state = places.read(id - 65536, t)
+        if live_state < 0:
+            if callable(types[id]):
+                return lex.lifetime(t, "callable capture cannot be used after await suspension")
+            if asynchronous(active):
+                return lex.named_lifetime(t, ids[id], "borrowed view '",
+                    "' cannot be used after await suspension")
+            return lex.lifetime(t, "borrowed value cannot be used after await suspension")
+        if live_state == 0:
             return moved(id, t)
         if id <= 65536 + size(active) && access[id] != 3 && nested_slice(types[id]):
             var arg = 65537
@@ -1350,6 +1368,8 @@ uses io:
     actions[id] = mask
     bodies[id] = first
     if owners[id] == 1 && lex.eq(ids[id], "main") && table[bucket(1, ids[id])] == id:
+        if record(ty) && kind(ty - 32) == OUTCOME:
+            return lex.syntax(ids[id], "main must not throw: expected main() -> Int")
         if kinds[id] != 3 || ty != 1 || lengths[id] != 0:
             return lex.syntax(ids[id], "expected main() -> Int")
         root = id
@@ -1575,6 +1595,15 @@ uses io:
         return actual
     if int32_like(expected) && int32_like(actual):
         return expected
+    if t > 1 && lex.eq(t - 1, "style"):
+        return lex.named(t, t, t, "style '", "' type mismatch")
+    if expected == 2:
+        if lex.eq(t, "!"):
+            return lex.error(t, "type mismatch: unary '!' expects bool or i32/u8")
+        if lex.eq(t, "&&") || lex.eq(t, "||"):
+            return lex.error(t, "type mismatch: logical operators require bool")
+        if actual == 1:
+            return lex.error(t, "type mismatch: expected 'bool', got 'i32'")
     return lex.error(t, "type mismatch")
 
 pub func require(t: Int, mask: Int) -> Int
@@ -1586,5 +1615,7 @@ uses io:
             if colon > name && lex.eq(colon, ":"):
                 let insert = lex.begin(colon)
                 analysis.missing_io(lex.begin(name), lex.end(name), insert, actions[active] != 0)
+        if mask & 1 != 0 && actions[active] & 1 == 0:
+            return lex.effects(t, "missing uses effect 'io'")
         return lex.effects(t, "missing uses effect")
     return mask

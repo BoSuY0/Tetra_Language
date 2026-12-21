@@ -10,7 +10,9 @@ import frontend.quoted as quoted
 import ir.code as ir
 import ir.members as members
 import ir.outcome as outcome
+import link.image as bin
 import runtime.column as column
+import runtime.diagnostic as diagnostic
 import runtime.host as host
 import sema.environments as policy
 import sema.generic as gen
@@ -204,6 +206,17 @@ uses io:
     let ty = sym.typ(outer)
     leases.capture(outer, token)
     if sensitive.borrowed(outer) || !safe_type(ty, 0) || gen.destructor(ty) != 0:
+        if ty == sym.TASK_GROUP && sym.asynchronous(sym.current()):
+            return lex.lifetime(token,
+                "cannot capture task group: callable capture cannot be used after await suspension")
+        if ty == 25 && initializer != 0 && binding != 0 && sym.callable(declared):
+            let start = bin.pos()
+            bin.append(host.view(lex.begin(binding), lex.end(binding) - lex.begin(binding)))
+            bin.raw("' captures unsupported local '")
+            bin.append(host.view(lex.begin(token), lex.end(token) - lex.begin(token)))
+            bin.raw("' of type 'island': cannot capture an island")
+            diagnostic.mark(2102)
+            return lex.detail(token, "function-typed storage '", bin.tail(start))
         return lex.lifetime(token,
             "cannot capture an island, raw pointer, private value or resource")
     if sym.direct_only(outer):
@@ -211,7 +224,8 @@ uses io:
     let field = sym.parameter(record, sym.token(outer), ty)
     if sym.view(outer) != 0 || sym.origin(outer) != 0:
         if !stack || !sym.slice(ty) && ty != 3:
-            return lex.lifetime(token, "borrowed local cannot escape via function capture")
+            return lex.named_lifetime(token, token, "borrowed local '",
+                "' cannot escape via function capture")
         sym.pass(record, field, 1)
         views.borrow_capture(outer)
         return ir.emit(ir.LOCAL, sym.value(outer), 0)

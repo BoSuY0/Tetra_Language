@@ -69,7 +69,7 @@ uses io:
             mode = sym.stride(ty)
         size = 2
     else if !sym.integer(ty) && ty != 2 && !sym.floating(ty):
-        return lex.error(t, "actor payload requires a sendable value")
+        return lex.error(t, "typed actor message payload must be value-only and sendable")
     if nested_sum != 0 && mode != 0:
         return lex.error(t, "nested message sums cannot contain references")
     if width + size > 8:

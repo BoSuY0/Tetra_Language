@@ -197,7 +197,7 @@ uses io:
     let runtime_name = runtime_export(id)
     let named = lex.eq(head, "module")
     if runtime_name && (!named || !lex.prefix(head + 1, "__")):
-        return lex.error(t, "reserved internal runtime export")
+        return lex.reserved_export(t)
     let trusted = runtime_name && named && lex.eq(head + 1, "__rt")
     var prior = first_export
     while prior != 0:
@@ -225,7 +225,8 @@ uses io:
     if sym.effect(id) & 4096 != 0:
         return lex.confidential(t, "export cannot declare privacy")
     if sym.effect(id) & 8 != 0 && host.native_scalars() && !host.ilp32():
-        return lex.effects(t, "export with normalized 'uses mem' is forbidden by CallABI v3")
+        return lex.effects(t,
+            "@export function with normalized 'uses mem' is forbidden by CallABI v3")
     return id
 
 pub func attributed(id: Int) -> Bool:
