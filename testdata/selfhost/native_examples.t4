@@ -1,0 +1,122 @@
+// Review the return codes independently of the compiler's check/build verdict.
+// These are single executions of bounded example programs.
+module native_examples
+
+import backend_tool as t
+import driver.document as json
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as doc
+
+var count: Int
+
+func example(file: Int, exit: Int, output: borrow String) -> Int
+uses io, link:
+    count += 1
+    let path = paths.join(t.root(), t.numeric(count))
+    var compile = t.command(t.cc())
+    t.arg(compile, "build")
+    t.arg(compile, "--no-incremental")
+    t.arg(compile, "-o")
+    t.path(compile, path)
+    t.path(compile, file)
+    t.run(compile, 0)
+    var run = t.command(path)
+    return t.require(s.is(t.run(run, exit), output), "unexpected output from example")
+
+func kernel(path: borrow String) -> Int
+uses io, link:
+    return example(paths.child(s.literal("examples/cli/benchmarks"), path), 0, "")
+
+func kernels() -> Int
+uses io, link:
+    kernel("classic/clbg_fannkuch_redux.tetra")
+    kernel("classic/clbg_integer_mandelbrot.tetra")
+    kernel("classic/energy_languages_checksum.tetra")
+    kernel("classic/awfy_closure_dispatch.tetra")
+    kernel("classic/pyperformance_call_mix.tetra")
+    kernel("classic/rustc_perf_frontend_mix.tetra")
+    kernel("parallel/plb2_bedcov_scan.tetra")
+    kernel("parallel/plb2_matrix_multiply_i32.tetra")
+    kernel("parallel/plb2_nqueen.tetra")
+    kernel("parallel/plb2_sudoku_checksum.tetra")
+    kernel("parallel/pbbs_breadth_first_search.tetra")
+    kernel("parallel/pbbs_integer_sort.tetra")
+    kernel("systems/llvm_loop_unroll_kernel.tetra")
+    kernel("systems/polybench_jacobi_i32.tetra")
+    kernel("systems/nas_integer_cg.tetra")
+    kernel("systems/spec_cpu_branch_mix.tetra")
+    kernel("systems/techempower_plaintext_kernel.tetra")
+    kernel("jvm/jvm_dacapo_object_kernel.tetra")
+    kernel("jvm/jvm_renaissance_streams_i32.tetra")
+    return t.require(count == 19, "missing kernel")
+
+func islands(file: borrow String) -> Int
+uses io, link:
+    let base = s.literal("examples/services/microservices/memory/islands")
+    for k in 0..<8:
+        count += 1
+        let path = paths.join(t.root(), t.numeric(count))
+        var cmd = t.command(t.cc())
+        t.arg(cmd, "build")
+        t.arg(cmd, "--no-incremental")
+        t.arg(cmd, "--emit-memory-report")
+        if k & 1 == 1:
+            t.arg(cmd, "--memory-runtime-v2")
+        if k & 2 != 0:
+            t.arg(cmd, "--islands-debug")
+        if k & 4 != 0:
+            t.arg(cmd, "-O3")
+        else:
+            t.arg(cmd, "-O0")
+        t.arg(cmd, "-o")
+        t.path(cmd, path)
+        t.path(cmd, paths.child(base, file))
+        t.run(cmd, 0)
+        var report = doc.parse(paths.read(s.join(path, ".memory-runtime.json", 0)))
+        defer:
+            json.close(report)
+        t.require(s.is(doc.required(report, 0, "selected_route"), "v2"), "wrong memory route")
+        var exe = t.command(path)
+        t.require(t.run(exe, 0) == 0 && t.err() == 0, "island service error")
+    return 0
+
+func overflow() -> Int
+uses io, link:
+    for i in 0..<4:
+        var cmd = t.command(t.cc())
+        t.arg(cmd, "run")
+        if i & 1 == 1:
+            t.arg(cmd, "-O3")
+        else:
+            t.arg(cmd, "-O0")
+        if i > 1:
+            t.arg(cmd, "--islands-debug")
+        else:
+            t.arg(cmd, "--memory-runtime-v2")
+        t.arg(cmd, "examples/cli/memory/islands/islands_overflow.tetra")
+        t.require(t.run(cmd, 70) == 0 && s.is(t.err(), "island_resource_exhausted\n"),
+            "wrong overflow failure")
+    return 0
+
+func main() -> Int
+uses io, link:
+    t.open("examples", 2)
+    defer:
+        t.close()
+    kernels()
+    print("PASS 19 benchmark examples\n")
+    example(s.literal("examples/actors/tasks/task_bounded_stress.tetra"), 42, "")
+    example(s.literal("examples/actors/tasks/task_group_cancel_smoke.tetra"), 1, "")
+    example(s.literal("examples/actors/tasks/task_group_lifecycle_smoke.tetra"), 42, "")
+    example(s.literal("examples/cli/projects/dogfood_actor_task/src/main.tetra"), 0, "")
+    example(s.literal("examples/cli/memory/islands/islands_hello.tetra"), 0, "Hello\n")
+    example(s.literal("examples/cli/memory/islands/islands_i32.tetra"), 55, "")
+    islands("optional/island_optional_generic_box_service.tetra")
+    islands("optional/island_optional_struct_box_service.tetra")
+    islands("core/island_bool_flags_service.tetra")
+    islands("core/island_slice_matrix_service.tetra")
+    overflow()
+    t.require(count == 57, "incomplete execution set")
+    print("PASS four task examples, two islands, 32 service builds and four overflow failures\n")
+    return 0

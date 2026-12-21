@@ -1,0 +1,178 @@
+// The oracle never looks at a project generation. Use separate compiler
+// processes, including after replacing the image without changing its times.
+module backend_check_cache
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.wire as w
+import lib.sys.linux as linux
+import runtime.files as files
+import runtime.process as process
+
+var selected: Int
+var mode: Int
+var folder: Int
+
+func run(clean: Bool, rc: Int) -> Int
+uses io, link:
+    var cmd = t.command(selected)
+    t.arg(cmd, "check")
+    if clean:
+        t.arg(cmd, "--no-incremental")
+    else if mode == 1:
+        t.arg(cmd, "--incremental-auto")
+    else if mode == 2:
+        t.arg(cmd, "--incremental")
+        t.arg(cmd, "explicit")
+    if mode == 3:
+        t.arg(cmd, "-I")
+        t.arg(cmd, ".")
+    if mode == 4:
+        t.arg(cmd, "--target")
+        t.arg(cmd, "linux-x86")
+    t.arg(cmd, "main.t4")
+    return t.run(cmd, rc)
+
+func pair(rc: Int) -> Int
+uses io, link:
+    let plain = run(true, rc)
+    let why = t.err()
+    let result = run(false, rc)
+    t.require(plain == result && why == t.err() && (rc == 0 || why != 0), "check parity")
+    if rc != 0 || mode == 4:
+        return why
+    var dir = folder
+    if mode == 2:
+        dir = t.path_in("explicit")
+    return paths.read(t.nth(dir, ".stats", 0))
+
+func expect_log(log: Int, token: borrow String) -> Int
+uses io:
+    return t.require(t.occurrences(log, token) == 1, token)
+
+func race() -> Int
+uses io, link:
+    let first = process.fork()
+    if first == 0:
+        run(false, 0)
+        linux.syscall1(231u64, 0u64)
+    let second = process.fork()
+    if second == 0:
+        run(false, 0)
+        linux.syscall1(231u64, 0u64)
+    let one = process.wait(first, true)
+    let two = process.wait(second, true)
+    return t.require(one == 0 && two == 0, "concurrent check writers")
+
+func chmod(fd: Int, mode: Int) -> Int
+uses io:
+    return t.require(linux.syscall2(91u64, fd as u64, mode as u64) == 0i64, "fixture modes")
+
+func fallback(units: Int) -> Int
+uses io, link:
+    let here = files.directory(-100, w.text_view("."), false)
+    let cache = files.directory(-100, s.text(folder), false)
+    t.require(here >= 0 && cache >= 0, "missing project root or cache")
+    defer:
+        chmod(here, 448)
+        chmod(cache, 448)
+        files.close(here)
+        files.close(cache)
+    let expected = run(true, 0)
+    let hash = content.file(units).hash
+    for i in 0..<4:
+        chmod(here, 448)
+        chmod(cache, 448)
+        if i == 0:
+            chmod(here, 504)
+        else if i == 1:
+            chmod(here, 320)
+        else if i == 2:
+            chmod(cache, 320)
+        else:
+            chmod(cache, 493)
+        var cmd = t.command(selected)
+        t.arg(cmd, "check")
+        t.arg(cmd, "--incremental-profile")
+        t.arg(cmd, "main.t4")
+        t.require(t.run(cmd, 0) == expected && content.file(units).hash == hash,
+            "check fallback result")
+        expect_log(t.err(), "project cache unavailable")
+        expect_log(t.err(), "compiler_hash=0 ")
+    return 0
+
+func build(clean: Bool) -> Int
+uses io, link:
+    var cmd = t.command(selected)
+    t.arg(cmd, "build")
+    if clean:
+        t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "-o")
+    t.arg(cmd, "program")
+    t.arg(cmd, "main.t4")
+    t.run(cmd, 0)
+    return content.file(t.path_in("program")).hash
+
+func main() -> Int
+uses io, link:
+    t.enter(t.open("check-cache", 2))
+    defer:
+        t.close()
+    selected = t.path_in("compiler")
+    t.copy_compiler(t.cc())
+    folder = t.path_in(".tetra-incremental")
+    let leaf = s.literal("module leaf\npub func value() -> Int:\n    return 4\n")
+    t.write("leaf.t4", leaf)
+    let module0 = s.literal("module left\nimport leaf as v\n")
+    t.write("left.t4", s.join(module0, "pub func read() -> Int:\n    return v.value()\n", 0))
+    t.put("right.t4", "module right\npub func body() -> Int:\n    return 1\n")
+    let imports = s.literal("module main\nimport left as l\nimport right as r\n")
+    t.write("main.t4", s.join(imports, "func main() -> Int:\n    return l.read() + r.body()\n", 0))
+    run(true, 0)
+    t.require(paths.kind(folder) == 0, "clean check published")
+    expect_log(pair(0), "miss=empty")
+    expect_log(pair(0), "right checked=0 ir_reused=1")
+    t.write("leaf.t4", t.replace(leaf, "return 4", s.literal("return 5")))
+    let edit = pair(0)
+    expect_log(edit, "leaf checked=1")
+    expect_log(edit, "right checked=0 ir_reused=1")
+    let units = t.nth(folder, ".units", 0)
+    fallback(units)
+    let prior = content.file(units).hash
+    t.write("leaf.t4", t.replace(leaf, "return 4", s.literal("return true")))
+    pair(1)
+    t.write("leaf.t4", t.replace(leaf, "Int:", s.literal("Int\nuses io:")))
+    pair(1)
+    let name = "leaf.t4\x00"
+    unsafe:
+        let cwd = -100
+        t.require(linux.syscall3(263u64, cwd as u64, name.ptr as u64, 0u64) == 0i64, "delete")
+    pair(1)
+    t.require(content.file(units).hash == prior, "failed checks published")
+    t.write("leaf.t4", leaf)
+    expect_log(pair(0), "right checked=0 ir_reused=1")
+    paths.install(units, paths.read(units), w.text_view("damaged"))
+    run(true, 0)
+    t.require(s.is(paths.read(units), "damaged"), "clean check repaired units")
+    expect_log(pair(0), "miss=damaged")
+    t.replace_image()
+    expect_log(pair(0), "miss=context")
+    mode = 3
+    expect_log(pair(0), "miss=context")
+    mode = 4
+    let before = content.file(units).hash
+    pair(0)
+    t.require(content.file(units).hash == before, "unsupported check replaced units")
+    mode = 1
+    race()
+    expect_log(pair(0), "right checked=0 ir_reused=1")
+    mode = 2
+    expect_log(pair(0), "miss=empty")
+    expect_log(pair(0), "right checked=0 ir_reused=1")
+    let hash = content.file(units).hash
+    t.require(build(true) == build(false) && content.file(units).hash == hash &&
+        t.nth(folder, ".units", 1) != 0, "build/check collision")
+    print("PASS isolated check cache, changes, diagnostics, recovery, flags and writers\n")
+    return 0

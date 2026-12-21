@@ -1,0 +1,176 @@
+// Exercise the original fixtures at their current paths. Explicit manifest
+// inputs form a closed graph, even when the dependency has no local path.
+module native_fixtures
+
+import backend_tool as t
+import driver.document as json
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as doc
+import lib.core.wire as wire
+import link.image as bin
+
+const ROOT: String = "cli/internal/cmd/testdata/eco_capsules/matrix"
+
+func fixture(folder: borrow String, name: borrow String) -> Int
+uses io:
+    return paths.child(paths.child(s.literal(ROOT), folder), name)
+
+func graph(folder: borrow String, child: Bool, error: borrow String) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "eco")
+    t.arg(cmd, "verify")
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    t.arg(cmd, "--lock")
+    let location = t.path_in(folder)
+    t.path(cmd, location)
+    t.path(cmd, fixture(folder, "Tetra.capsule"))
+    if child:
+        t.path(cmd, fixture(folder, "Core.capsule"))
+    if error.len == 0:
+        let result = t.run(cmd, 0)
+        t.require(s.is(result, "Capsule graph OK: 2 capsules\n"), "missing graph result")
+        var lock = doc.parse(paths.read(location))
+        defer:
+            json.close(lock)
+        let items = doc.array(lock, 0, "capsules")
+        let first = items + 1
+        let next = json.token(lock, first).next
+        t.require(items > 0 && s.is(doc.required(lock, 0, "schema"), "tetra.eco.lock.v1") &&
+            s.is(doc.required(lock, first, "id"), "tetra://fixture/app") &&
+            s.is(doc.required(lock, next, "id"), "tetra://fixture/core") &&
+            json.token(lock, next).next == json.token(lock, items).next, "bad lock members")
+        return location
+    let reply = t.run(cmd, 1)
+    t.require(t.occurrences(t.err(), error) == 1, error)
+    return t.require(reply == 0 && paths.kind(location) == 0, "published invalid graph")
+
+func map(lock: Int, name: borrow String, code: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "eco")
+    t.arg(cmd, "needmap")
+    t.arg(cmd, "-o")
+    let out = t.path_in(name)
+    t.path(cmd, out)
+    if lock == 0:
+        t.path(cmd, fixture("valid", "Core.capsule"))
+        t.path(cmd, fixture("valid", "Tetra.capsule"))
+    else:
+        t.arg(cmd, "--lock")
+        t.path(cmd, lock)
+    t.run(cmd, code)
+    if code == 0:
+        return paths.read(out)
+    t.require(t.occurrences(t.err(), "graph_sha256 mismatch") == 1, "bad lock digest accepted")
+    return t.require(paths.kind(out) == 0, "published invalid NeedMap")
+
+// The file input hashes the exact supplied bytes, including indentation.
+// Manifest input hashes the compact JSON. This fixture has no escapes.
+func compact(lock: Int) -> Int
+uses io:
+    let raw = s.text(lock)
+    let at = bin.pos()
+    var quoted = false
+    for i in 0..<raw.len:
+        let c = wire.view_byte(raw, i)
+        t.require(c != 92, "unexpected escape in fixture")
+        if c == 34:
+            quoted = !quoted
+        if quoted || c > 32:
+            bin.byte0(c)
+    return s.capture(at)
+
+func matrix() -> Int
+uses io, link:
+    let lock = graph("valid", true, "")
+    graph("missing_dependency", false, "missing dependency tetra://fixture/missing")
+    graph("malformed", false, "expected quoted string")
+    graph("unsupported_target", false, "unsupported target plan9-x64")
+    graph("duplicate_dependency", true, "duplicate dependency tetra://fixture/core 0.1.0")
+    graph("permission_mismatch", true,
+        "missing required permission mmio for dependency tetra://fixture/core")
+    map(fixture("lock_mismatch", "tetra.lock.json"), "refused", 1)
+    let generated = map(lock, "from-lock", 0)
+    let raw = paths.read(lock)
+    let digest = doc.digest(s.text(raw))
+    let other = doc.digest(s.text(compact(raw)))
+    let direct = map(0, "from-sources", 0)
+    var from_manifest = doc.parse(direct)
+    defer:
+        json.close(from_manifest)
+    t.require(doc.required(from_manifest, 0, "lock_sha256") == other, "compact digest")
+    let expected = s.text(generated)
+    let mark = bin.pos()
+    var i = 0
+    let n = s.text(digest).len
+    while i < expected.len:
+        if i + n <= expected.len &&
+           bin.compare(paths.slice(expected, i, i + n), s.text(digest)) == 0:
+            s.emit(other)
+            i += n
+        else:
+            bin.byte0(wire.view_byte(expected, i))
+            i += 1
+    t.require(s.capture(mark) == direct, "NeedMap or lock digest mismatch")
+    var parsed = doc.parse(generated)
+    defer:
+        json.close(parsed)
+    t.require(doc.required(parsed, 0, "lock_sha256") == digest, "wrong file digest")
+    let edges = doc.array(parsed, 0, "edges")
+    return t.require(edges > 0 && json.token(parsed, edges).next ==
+        json.token(parsed, edges + 1).next, "expected a single dependency edge")
+
+func command(name: borrow String, entry: Int, out: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, name)
+    t.arg(cmd, "--target")
+    t.arg(cmd, "linux-x64")
+    if out != 0:
+        t.arg(cmd, "--no-incremental")
+        t.arg(cmd, "-o")
+        t.path(cmd, out)
+    if s.is(s.literal(name), "test"):
+        t.arg(cmd, "--require-tests")
+    t.path(cmd, entry)
+    return t.run(cmd, 0)
+
+func project(path: borrow String, service: Bool) -> Int
+uses io, link:
+    let entry = s.literal(path)
+    var check = t.command(t.cc())
+    t.arg(check, "check")
+    t.arg(check, "--no-incremental")
+    t.path(check, entry)
+    let result = t.run(check, 0)
+    if service:
+        t.require(t.occurrences(result, "src/app/main.tetra") == 1, "wrong Capsule entry")
+    var exe = t.path_in("program")
+    if service:
+        exe = t.path_in("gateway")
+    command("build", entry, exe)
+    var app = t.command(exe)
+    let stdout = t.run(app, 0)
+    t.require(command("run", entry, 0) == stdout, "run/build behavior mismatch")
+    let tests = command("test", entry, 0)
+    if service:
+        return t.require(t.occurrences(tests, "PASS capsule policy clamps queries") == 1 &&
+            t.occurrences(tests, "PASS capsule gateway routes") == 1 &&
+            t.occurrences(tests, "2/2 passed") == 1, "missing service tests")
+    return t.require(t.occurrences(stdout, "tetra dogfood cli: ok") == 1 &&
+        t.occurrences(tests, "PASS cli status code") == 1, "missing CLI tests")
+
+func main() -> Int
+uses io, link:
+    t.open("fixtures", 2)
+    defer:
+        t.close()
+    matrix()
+    print("PASS six legacy manifests, lock digest and generated NeedMap\n")
+    project("examples/cli/projects/dogfood_cli/src/main.tetra", false)
+    project("examples/services/microservices/backend_capsule_source_root_service", true)
+    print("PASS source and Capsule check, build, execution and test discovery\n")
+    return 0

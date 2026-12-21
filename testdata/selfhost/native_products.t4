@@ -1,0 +1,242 @@
+// Port the product assertions independently of any browser or host compiler.
+// Only reviewed Linux examples, never arbitrary cutover literals, are executed.
+module native_products
+
+import backend_tool as t
+import driver.content as content
+import driver.document as json
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as doc
+import lib.core.wire as wire
+import runtime.files as files
+
+const SHELL: String = "examples/apps/ui/ui_native_shell_smoke.tetra"
+const WEB: String = "examples/apps/ui/ui_web_smoke.tetra"
+
+func side(path: Int, suffix: borrow String) -> Int
+uses io:
+    return s.join(path, suffix, 0)
+
+func read(path: Int, suffix: borrow String) -> Int
+uses io:
+    let body = paths.read(side(path, suffix))
+    t.require(body != 0, "empty product")
+    return body
+
+func has(text: Int, value: borrow String) -> Int
+uses io:
+    return t.require(t.occurrences(text, value) > 0, value)
+
+func build(dir: borrow String, input: borrow String, target: borrow String) -> Int
+uses io, link:
+    let root = t.path_in(dir)
+    files.close(paths.directories(root, true))
+    let out = paths.child(root, "program")
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "--target")
+    t.arg(cmd, target)
+    if s.is(s.literal(target), "linux-x64"):
+        t.arg(cmd, "--memory-runtime-v2")
+    t.arg(cmd, "-o")
+    t.path(cmd, out)
+    t.arg(cmd, input)
+    t.run(cmd, 0)
+    t.require(content.file(out).bytes > 0i64, "missing build output")
+    return out
+
+func entry(d: borrow json.Document, parent: Int, field: borrow String) -> Int
+uses io:
+    let index = doc.array(d, parent, field)
+    t.require(index > 0 && index + 1 < json.token(d, index).next, "empty metadata")
+    return index + 1
+
+func check_asset(d: borrow json.Document, field: borrow String, path: Int) -> Int
+uses io:
+    let ref = json.field(d, 0, field)
+    let file = content.file(path)
+    return t.require(ref > 0 && doc.required(d, ref, "file") == paths.leaf(path) &&
+        doc.required(d, ref, "sha256") == file.hash &&
+        json.integer(d, ref, "bytes") as i64 == file.bytes, "asset and generation disagree")
+
+func web(path: Int, view: borrow String) -> Int
+uses io:
+    var generation = doc.parse(read(path, ".wasm-web-generation.json"))
+    var ui = doc.parse(read(path, ".ui.json"))
+    var kit = doc.parse(read(path, ".ui.toolkit.json"))
+    defer:
+        json.close(kit)
+        json.close(ui)
+        json.close(generation)
+    t.require(s.is(doc.required(generation, 0, "schema"), "tetra.wasm-web-generation.v1") &&
+        s.is(doc.required(ui, 0, "schema"), "tetra.ui.v0.4.0") &&
+        s.is(doc.required(kit, 0, "schema"), "tetra.ui.toolkit.v1"), "web schemas")
+    check_asset(generation, "app", path)
+    check_asset(generation, "loader", side(path, ".mjs"))
+    let first = entry(ui, 0, "views")
+    t.require(s.is(doc.required(ui, first, "name"), view) &&
+        doc.required(ui, first, "state_type") == doc.required(ui, entry(ui, 0, "states"), "name"),
+        "wrong UI view or binding")
+    let script = read(path, ".ui.web.mjs")
+    has(script, "tetra_ui: unsupported schema")
+    has(script, "data-tetra-style-")
+    has(script, "data-tetra-accessibility-")
+    has(script, "host.setAttribute(\"role\", value)")
+    has(script, "host.setAttribute(\"aria-label\", value)")
+    let page = read(path, ".ui.html")
+    has(page, "mountTetraUI")
+    has(page, "runTetra")
+    return read(path, ".ui.json")
+
+func same(a: Int, b: Int, suffix: borrow String) -> Int
+uses io:
+    return t.require(content.file(side(a, suffix)).hash ==
+        content.file(side(b, suffix)).hash, "output depends on build directory")
+
+func browser() -> Int
+uses io, link:
+    let path = "examples/cli/projects/dogfood_web_ui/src/main.tetra"
+    let capsule = s.literal("examples/cli/projects/dogfood_web_ui/Tetra.capsule")
+    has(paths.read(capsule), "target \"wasm32-web\"")
+    let todo = build("todo", path, "wasm32-web")
+    let ui = web(todo, "TodoView")
+    has(ui, "\"state_type\": \"TodoState\"")
+    let a = build("first", WEB, "wasm32-web")
+    let b = build("second", WEB, "wasm32-web")
+    let counter = web(a, "CounterView")
+    has(counter, "\"name\": \"role\"")
+    has(counter, "\"name\": \"label\"")
+    has(counter, "Increment counter")
+    same(a, b, "")
+    same(a, b, ".ui.json")
+    same(a, b, ".ui.toolkit.json")
+    same(a, b, ".ui.web.mjs")
+    same(a, b, ".ui.html")
+    same(a, b, ".mjs")
+    same(a, b, ".wasm-web-generation.json")
+    let shell = web(build("shell-web", SHELL, "wasm32-web"), "ShellView")
+    has(shell, "\"name\": \"role\"")
+    has(shell, "\"name\": \"description\"")
+    return has(shell, "Native shell preview")
+
+func native_shell() -> Int
+uses io, link:
+    let path = build("shell", SHELL, "linux-x64")
+    let text = read(path, ".ui.shell.txt")
+    has(text, "schema: tetra.ui.v0.4.0")
+    has(text, "runtime: native shell command dispatch")
+    has(text, "view ShellView (state: ShellState)")
+    has(text, "dispatch submit -> toggle")
+    has(text, "state.toggles = 1")
+    has(text, "dispatch reset -> decrement")
+    has(text, "op state_sub state.toggles 1")
+    has(text, "state.toggles = 0")
+    has(text, "dispatch rename -> rename")
+    has(text, "op state_set state.label \"Native shell renamed\"")
+    has(text, "state.label = Native shell renamed")
+    has(text, "bind labelText: str = Native shell renamed")
+    has(text, "dispatch copy -> copy")
+    has(text, "op state_set state.label state.textSource")
+    has(text, "state.label = Copied from state")
+    has(text, "bind labelText: str = Copied from state")
+    has(text, "dispatch copyAfterToggle -> copyAfterToggle")
+    has(text, "op state_add state.toggles 2")
+    has(text, "op state_set state.source state.toggles")
+    has(text, "state.source = 2")
+    has(text, "dispatch compound -> compound")
+    has(text, "op state_add state.toggles 3")
+    has(text, "op state_sub state.toggles 1")
+    has(text, "state.toggles = 4")
+    let trace = read(path, ".ui.shell.json")
+    var d = doc.parse(trace)
+    defer:
+        json.close(d)
+    t.require(s.is(doc.required(d, 0, "schema"), "tetra.ui.native-shell.v1") &&
+        s.is(doc.required(d, 0, "ui_schema"), "tetra.ui.v0.4.0") &&
+        s.is(doc.required(d, 0, "runtime"), "native shell command dispatch"), "shell schemas")
+    let first = entry(d, 0, "views")
+    var i = entry(d, first, "widgets")
+    let stop = json.token(d, i - 1).next
+    var found = 0
+    while i < stop:
+        let id = doc.required(d, i, "id")
+        let kind = doc.required(d, i, "kind")
+        if s.is(id, "ShellView.labelText") && s.is(kind, "text"):
+            found += 1
+        if s.is(id, "ShellView.submit") && s.is(kind, "action"):
+            found += 10
+        i = json.token(d, i).next
+    t.require(found == 11, "wrong shell widgets")
+    has(trace, "\"name\": \"submit\"")
+    has(trace, "\"state_field\": \"toggles\"")
+    has(trace, "\"state_value\": \"4\"")
+    has(trace, "\"name\": \"labelText\"")
+    return has(trace, "\"value\": \"Copied from state\"")
+
+func execute(name: borrow String, input: borrow String, code: Int) -> Int
+uses io, link:
+    let path = build(name, input, "linux-x64")
+    var cmd = t.command(path)
+    return t.require(t.run(cmd, code) == 0, "unexpected product output")
+
+func half(b: borrow wire.Buffer, offset: Int) -> Int:
+    return wire.byte_at(b, offset) + 256 * wire.byte_at(b, offset + 1)
+
+func adapters() -> Int
+uses io, link:
+    let source = "examples/cli/core/surface/core_surface2_smoke.tetra"
+    for i in 0..<2:
+        var cmd = t.command(t.cc())
+        t.arg(cmd, "build")
+        t.arg(cmd, "--no-incremental")
+        if i == 1:
+            t.arg(cmd, "--allocator=arena")
+        let exe = t.path_in("surface")
+        t.arg(cmd, "-o")
+        t.path(cmd, exe)
+        t.arg(cmd, source)
+        t.run(cmd, 0)
+        var run = t.command(exe)
+        t.require(t.run(run, 42) == 0 && t.err() == 0, "Surface intrinsic result")
+
+    // The native emitter supports this PE route. Do not require a Go
+    // backend's missing-adapter error. Parse, but do not execute, the PE.
+    let input = "examples/cli/memory/islands/islands_hello.tetra"
+    let path = build("windows", input, "windows-x64")
+    var b = wire.allocate(4194304)
+    defer:
+        wire.close(b)
+    let n = files.read(-100, s.text(path), b)
+    t.require(n >= 256 && wire.equals_text(b, 0, "MZ"), "DOS header")
+    let offset = half(b, 60) + 65536 * half(b, 62)
+    t.require(offset >= 64 && offset <= n - 136 && wire.equals_text(b, offset, "PE\x00\x00") &&
+        half(b, offset + 4) == 34404 && half(b, offset + 24) == 523, "PE32+ AMD64 header")
+    let sections = half(b, offset + 6)
+    let table = offset + 24 + half(b, offset + 20)
+    t.require(sections > 0 && table <= n - sections * 40, "truncated PE section table")
+    var executable = false
+    for i in 0..<sections:
+        let flags = wire.byte_at(b, table + 40 * i + 39)
+        if flags & 32 != 0:
+            t.require(flags & 128 == 0, "writable executable PE section")
+            executable = true
+    return t.require(executable, "no PE code")
+
+func main() -> Int
+uses io, link:
+    t.open("products", 2)
+    defer:
+        t.close()
+    browser()
+    native_shell()
+    print("PASS deterministic web metadata and native shell events\n")
+    execute("length", "examples/cli/core/memory/core_memory_negative_length_smoke.tetra", 2)
+    // These two examples signal successful self-validation with exit 1.
+    execute("assets", "examples/apps/surface/block_render/surface_block_assets.tetra", 1)
+    execute("layers", "examples/apps/surface/block_render/surface_block_paint_layers.tetra", 0)
+    execute("a11y", "examples/apps/surface/block_render/surface_block_accessibility.tetra", 1)
+    adapters()
+    print("PASS negative length, assets, paint and accessibility; Surface and PE adapters\n")
+    return 0

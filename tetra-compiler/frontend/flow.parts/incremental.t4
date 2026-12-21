@@ -386,13 +386,17 @@ uses io:
     bin.rewind(at)
     // Direct mapping evicts only the selected slot. The complete identity
     // still guards the payload, even if two entries share a slot.
-    var slot = str.text(name)
+    let slot = str.text(name)
     if host.project_cache():
-        slot = wire.View(data: slot.data, len: 1)
-    bin.append(slot)
+        bin.byte0(sha.project_slot(slot, host.check_program()))
+    else:
+        bin.append(slot)
     bin.raw(".units")
     generation = str.capture(at)
-    bin.append(slot)
+    if host.project_cache():
+        bin.byte0(sha.project_slot(slot, host.check_program()))
+    else:
+        bin.append(slot)
     bin.raw(".stats")
     stats = str.capture(at)
     return name
@@ -646,6 +650,8 @@ uses io:
         bin.raw(" declarations=reused")
     if memory_generation:
         bin.raw(" storage=daemon")
+    if host.check_program():
+        bin.raw(" operation=check")
     bin.byte0(10)
     for m in 1..<(catalog.module_count() + 1):
         bin.append(catalog.module_request(m))
@@ -665,6 +671,11 @@ uses io:
             bin.raw(" imports_reused=")
             bin.number(resident.edges(m))
             bin.byte0(10)
+            if resident.names(m) != 0:
+                bin.append(catalog.module_request(m))
+                bin.raw(" repeated_names=")
+                bin.number(resident.names(m))
+                bin.byte0(10)
         if entry_at(layout_queries, m) != 0:
             bin.append(catalog.module_request(m))
             bin.raw(" layout_rechecked=")

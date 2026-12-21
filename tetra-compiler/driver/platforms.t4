@@ -13,18 +13,12 @@ import runtime.host as host
 import runtime.process as process
 import runtime.targets as targets
 
-// Keep the release order stable; the experimental cross targets follow it.
-const ORDER: [16]i32 = [1, 6, 7, 12, 2, 4, 13, 14, 15, 5, 16, 3, 8, 9, 10, 11]
-pub const SUPPORTED: Int = 7
-pub const RELEASED: Int = 12
-
-pub func ordinal(i: Int) -> Int:
-    return ORDER[i]
+pub import runtime.target_order.{SUPPORTED, RELEASED, ordinal}
 
 pub func build_only(id: Int) -> Bool:
     var i: Int = 0
     while i < SUPPORTED:
-        if ORDER[i] == id:
+        if ordinal(i) == id:
             return false
         i += 1
     return true
@@ -79,7 +73,7 @@ func names(key: borrow String, first: Int, end: Int) -> Int:
     var i = first
     while i < end:
         json.item()
-        json.string(targets.name(ORDER[i]))
+        json.string(targets.name(ordinal(i)))
         i += 1
     return json.close()
 
@@ -160,7 +154,7 @@ uses io:
         while i < end:
             if i == SUPPORTED:
                 bin.raw("Build-only targets:\n")
-            describe(ORDER[i], i >= SUPPORTED)
+            describe(ordinal(i), i >= SUPPORTED)
             i += 1
         bin.raw("Planned targets:\n")
     else:
@@ -171,7 +165,7 @@ uses io:
         json.key("targets")
         json.array()
         while i < end:
-            facts(ORDER[i], i >= SUPPORTED)
+            facts(ordinal(i), i >= SUPPORTED)
             i += 1
         json.close()
         json.close()

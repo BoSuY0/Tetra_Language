@@ -53,6 +53,7 @@ uses alloc, io, islands, mem:
             return format.source()
         catalog.register(0)
     else:
+        host.select_check_cache()
         if !context.prepare():
             capsule = host.manifest()
         if host.history() && capsule < 0:

@@ -1,0 +1,428 @@
+// Replay the pinned cutover entries. Never execute a product of a captured literal.
+// Neither the corpus nor its expected answers come from the compiler under test.
+module native_corpus
+
+import backend_tool as t
+import driver.content as content
+import driver.document as json
+import driver.paths as paths
+import driver.spelling as s
+import driver.structured as fields
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as w
+import link.image as bin
+import runtime.children as children
+import runtime.files as files
+import runtime.stream as stream
+
+const ROWS: Int = 6135
+var ledger: w.Buffer
+var table: [12270]Int
+var reason: [6135]Int
+var changed: [6135]Bool
+var input: w.Buffer
+var output: w.Buffer
+var errors: w.Buffer
+var product: w.Buffer
+var failures: Int
+var refused: Int
+var accepted: Int
+
+func digit(c: Int) -> Int
+uses io:
+    if c >= 48 && c <= 57:
+        return c - 48
+    t.require(c >= 97 && c <= 102, "invalid verdict map")
+    return c - 87
+
+func answers(at: Int, op: Int) -> Int
+uses io:
+    var i = 0
+    var pos = at
+    while i < ROWS:
+        if w.byte_at(ledger, pos) == 10:
+            pos += 1
+            continue
+        let mask = digit(w.byte_at(ledger, pos)) * 16 + digit(w.byte_at(ledger, pos + 1))
+        for bit in 0..<8:
+            if i < ROWS:
+                table[i * 2 + op] = mask >> bit & 1
+                i += 1
+        pos += 2
+    return pos
+
+func decision(first: Int, end: Int) -> Int
+uses io:
+    var mark = first + 5
+    while mark < end && w.byte_at(ledger, mark) != 124:
+        mark += 1
+    var text = 0
+    if mark < end:
+        text = s.intern(w.view(ledger, mark + 2, end - mark - 2))
+    var at = first + 5
+    while at < mark:
+        var row = 0
+        while at < mark && w.byte_at(ledger, at) != 32:
+            row = row * 10 + digit(w.byte_at(ledger, at))
+            at += 1
+        at += 1
+        t.require(row >= 0 && row < ROWS && !changed[row], "invalid review index")
+        for op in 0..<2:
+            let k = row * 2 + op
+            t.require(table[k] == digit(w.byte_at(ledger, first + op)), "review mismatch")
+            table[k] = digit(w.byte_at(ledger, first + 2 + op))
+        changed[row] = true
+        reason[row] = text
+    return 0
+
+func load_ledger() -> Int
+uses io:
+    ledger = w.allocate(500000)
+    let n = files.read(-100, w.text_view("tetra-compiler/MIGRATION.md"), ledger)
+    let pin = "478b92e319c688647f1bf119483c98ae9c4865d841e4906152db3bc90ec8e159"
+    t.require(n > 0 && s.is(content.hash(w.view(ledger, 0, n)), pin), "unreviewed ledger")
+    var lane = 0
+    var group = false
+    var reference = false
+    for pass in 0..<2:
+        var at = 0
+        while at < n:
+            let first = at
+            while at < n && w.byte_at(ledger, at) != 10:
+                at += 1
+            if w.equals_text(ledger, first, "### Go "):
+                reference = true
+            if pass == 0 && reference && w.equals_text(ledger, first, "```hex\n"):
+                reference = false
+                t.require(lane < 2, "extra verdict map")
+                answers(at + 1, lane)
+                lane += 1
+            if pass == 1:
+                if w.equals_text(ledger, first, "```cases\n"):
+                    group = true
+                else if w.equals_text(ledger, first, "```"):
+                    group = false
+                else if group:
+                    decision(first, at)
+            at += 1
+    t.require(lane == 2 && !group, "missing verdicts")
+    return w.close(ledger)
+
+// Each LF-delimited record is a fragment of canonical ASCII JSON followed
+// by '|'. Verify the original digest before trusting any name or source.
+func corpus() -> json.Document
+uses io:
+    var raw = w.allocate(4000000)
+    let bytes = files.read(-100, w.text_view("testdata/selfhost/native.entries"), raw)
+    t.require(bytes > 0, "missing native entries")
+    var doc = json.Document(body: w.allocate(bytes), tokens: w.allocate(2097152),
+        size: 0, count: 0)
+    var start = 0
+    var used = 0
+    for i in 0..<bytes:
+        if w.byte_at(raw, i) != 10:
+            continue
+        let count = i - start - 1
+        t.require(count > 0 && count <= 96 && w.byte_at(raw, i - 1) == 124 &&
+            w.copy(doc.body, used, raw, start, count), "bad corpus frame")
+        used += count
+        start = i + 1
+    w.close(raw)
+    let pin = "37677889c899551044c43b845d6b50d95b0f5f8f44bc3814b11c8555e851f091"
+    t.require(start == bytes && s.is(content.hash(w.view(doc.body, 0, used)), pin) &&
+        json.parse(doc, used) == 0, "wrong native input corpus")
+    return doc
+
+func module_path(size: Int) -> Int
+uses io:
+    for i in 0..<size:
+        if i > 0 && w.byte_at(input, i - 1) != 10 || !w.equals_text(input, i, "module "):
+            continue
+        var at = i + 7
+        while at < size && w.byte_at(input, at) == 32:
+            at += 1
+        let base = bin.pos()
+        while at < size:
+            let c = w.byte_at(input, at)
+            if c == 46:
+                bin.byte0(47)
+            else if c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122 ||
+               c >= 48 && c <= 57:
+                bin.byte0(c)
+            else:
+                break
+            at += 1
+        while at < size && w.byte_at(input, at) == 32:
+            at += 1
+        if bin.pos() > base && (at == size || w.byte_at(input, at) == 10):
+            bin.raw(".t4")
+            return s.capture(base)
+        bin.rewind(base)
+    return s.literal("main.t4")
+
+func le(at: Int, count: Int) -> i64:
+    var n = 0i64
+    for i in 0..<count:
+        n = n * 256i64 + w.byte_at(product, at + count - i - 1) as i64
+    return n
+
+var cursor: Int
+
+func unsigned(end: Int) -> Int
+uses io:
+    var value = 0
+    for i in 0..<5:
+        t.require(cursor < end, "truncated Wasm integer")
+        let part = w.byte_at(product, cursor)
+        cursor += 1
+        t.require(i < 4 || part < 8, "oversized Wasm field")
+        value = value | ((part & 127) << (7 * i))
+        if part < 128:
+            return value
+    return -1
+
+func exports(end: Int, wasi: Bool) -> Bool
+uses io:
+    let count = unsigned(end)
+    var entry = 0
+    var memory = 0
+    for i in 0..<count:
+        let length = unsigned(end)
+        if length >= end - cursor:
+            return false
+        let kind = w.byte_at(product, cursor + length)
+        if length == 6 && w.equals_text(product, cursor, "memory"):
+            if kind != 2:
+                return false
+            memory += 1
+        let start = length == 6 && w.equals_text(product, cursor, "_start")
+        if start || length == 10 && w.equals_text(product, cursor, "tetra_main"):
+            if kind != 0 || start != wasi:
+                return false
+            entry += 1
+        cursor += length + 1
+        unsigned(end)
+    return cursor == end && entry == 1 && memory == 1
+
+func wasm(n: Int, wasi: Bool) -> Bool
+uses io:
+    if n < 8 || le(0, 8) != 0x16d736100i64:
+        return false
+    cursor = 8
+    var found = false
+    var preview = false
+    var definitions = 0
+    var bodies = 0
+    while cursor < n:
+        let kind = w.byte_at(product, cursor)
+        cursor += 1
+        let size = unsigned(n)
+        if size > n - cursor:
+            return false
+        let end = cursor + size
+        if kind == 2:
+            for i in cursor..<end:
+                if w.equals_text(product, i, "wasi_snapshot_preview1"):
+                    preview = true
+        if kind == 3:
+            definitions = unsigned(end)
+        if kind == 7:
+            if found || !exports(end, wasi):
+                return false
+            found = true
+        if kind == 10:
+            bodies = unsigned(end)
+        cursor = end
+    return found && preview == wasi && definitions > 0 && definitions == bodies
+
+func image(path: Int, web: Bool, wasi: Bool) -> Bool
+uses io:
+    let n = files.read(-100, s.text(path), product)
+    if web || wasi:
+        if wasi && (paths.kind(s.join(path, ".ui.json", 0)) != 0 ||
+           paths.kind(s.join(path, ".ui.web.mjs", 0)) != 0 ||
+           paths.kind(s.join(path, ".ui.html", 0)) != 0):
+            return false
+        return wasm(n, wasi)
+    if n < 64 || le(0, 7) != 0x10102464c457fi64 || le(16, 2) < 2i64 || le(16, 2) > 3i64 ||
+       le(18, 2) != 62i64 || le(20, 4) != 1i64 || le(52, 2) != 64i64 || le(54, 2) != 56i64:
+        return false
+    let mode = content.file(path).mode
+    if mode & 64 == 0:
+        return false
+    let entry = le(24, 8)
+    let offset = le(32, 8)
+    let count = le(56, 2)
+    let end = offset + count * 56i64
+    if offset < 64i64 || offset > n as i64 || end > n as i64:
+        return false
+    var stack = false
+    var code = false
+    for i in 0..<(count as Int):
+        let p = offset as Int + i * 56
+        let kind = le(p, 4)
+        let flags = le(p + 4, 4) as Int
+        if kind == 0x6474e551i64:
+            if flags & 1 != 0:
+                return false
+            stack = true
+        if kind != 1i64:
+            continue
+        let start = le(p + 8, 8)
+        let va = le(p + 16, 8)
+        let size = le(p + 32, 8)
+        let memory = le(p + 40, 8)
+        let align = le(p + 48, 8)
+        if start < 0i64 || size < 0i64 || size > memory || start > n as i64 - size ||
+           flags & 3 == 3 || va < 0i64 || align < 0i64:
+            return false
+        if align > 1i64 && (align & (align - 1i64) != 0i64 || (va - start) % align != 0i64):
+            return false
+        if flags & 1 == 1 && entry >= va && entry - va < size && start + entry - va >= end:
+            code = true
+    return stack && code
+
+func includes(n: Int, pattern: Int) -> Bool
+uses io:
+    let text = s.text(pattern)
+    for i in 0..<(n - text.len + 1):
+        if bin.compare(w.view(errors, i, text.len), text) == 0:
+            return true
+    return false
+
+// The cold result is checked against the ledger before it can serve as
+// an oracle for either stream of a bare check. Never execute a literal.
+func check(src: Int, dir: Int, structured: Bool, clean: Bool, expected: Int) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    if structured:
+        t.arg(cmd, "--diagnostics=json")
+    if clean:
+        t.arg(cmd, "--no-incremental")
+    t.path(cmd, src)
+    t.require(proc.env_view(cmd, "TMPDIR", s.text(dir)) == 0 &&
+        proc.env_view(cmd, "XDG_CACHE_HOME", s.text(dir)) == 0, "check environment")
+    return t.run(cmd, expected)
+
+func diagnostic_pair(src: Int, dir: Int, expected: Int) -> Int
+uses io, link:
+    let text = check(src, dir, true, true, expected)
+    let diagnostic = t.err()
+    t.require(text == check(src, dir, true, false, expected) && diagnostic == t.err(),
+        "structured diagnostic drift")
+    if expected != 0:
+        var d = fields.parse(diagnostic)
+        defer:
+            json.close(d)
+        // A literal from a multi-file case can fail at import resolution.
+        // Locations and exact diagnostic families have separate fixtures.
+        let code = fields.required(d, 0, "code")
+        fields.required(d, 0, "message")
+        t.require(text == 0 && t.occurrences(code, "TETRA") == 1 &&
+            s.is(fields.required(d, 0, "severity"), "error"), "invalid check diagnostic")
+    return 1
+
+func invoke(id: Int, src: Int, dir: Int, key: Int, op: Int) -> Int
+uses io, link:
+    let path = paths.child(dir, "out")
+    var cmd = t.command(t.cc())
+    defer:
+        proc.close_command(cmd)
+    if op == 0:
+        t.arg(cmd, "check")
+    else:
+        t.arg(cmd, "build")
+        t.arg(cmd, "-O3")
+        t.arg(cmd, "-o")
+        t.path(cmd, path)
+    t.arg(cmd, "--no-incremental")
+    t.path(cmd, src)
+    t.require(proc.env_view(cmd, "TMPDIR", s.text(dir)) == 0 &&
+        proc.env_view(cmd, "XDG_CACHE_HOME", s.text(dir)) == 0, "fixture environment")
+    t.require(children.begin(), "cannot supervise compiler")
+    let r = capture.output_group(cmd, output, errors, 45000)
+    t.require(children.finish(), "compiler left children")
+    let expected = table[id * 2 + op]
+    let rc = r.exit.code
+    var ok = r.status == 0 && r.exit.status == 0 && r.exit.signal == 0 && rc == expected
+    if rc == 1:
+        refused += 1
+        ok = ok && r.stderr_len > 0 && (reason[id] == 0 || includes(r.stderr_len, reason[id]))
+    else if rc == 0:
+        accepted += 1
+    if op == 0 && ok:
+        let result = check(src, dir, false, false, expected)
+        ok = bin.compare(w.view(output, 0, r.stdout_len), s.text(result)) == 0 &&
+            bin.compare(w.view(errors, 0, r.stderr_len), s.text(t.err())) == 0
+    if op == 1 && rc == 0:
+        let web = t.occurrences(src, "dogfood_web_ui/src/main") == 1 ||
+            t.occurrences(src, "tetra_control_center/src/main") == 1
+        let wasi = t.occurrences(src, "dogfood_wasi/src/main") == 1
+        ok = ok && image(path, web, wasi)
+    else:
+        ok = ok && paths.kind(path) == 0
+    if !ok:
+        failures += 1
+        bin.raw("FAIL case ")
+        bin.number(id)
+        bin.byte0(32)
+        s.emit(key)
+        bin.raw(" operation ")
+        bin.number(op)
+        bin.raw(" expected ")
+        bin.number(expected)
+        bin.raw(" status ")
+        bin.number(rc)
+        bin.byte0(10)
+        stream.write(2, bin.view())
+        bin.rewind(0)
+        stream.write(2, w.view(errors, 0, r.stderr_len))
+    return 0
+
+func main() -> Int
+uses io, link:
+    t.open("corpus", 2)
+    load_ledger()
+    var doc = corpus()
+    input = w.allocate(2097152)
+    output = w.allocate(2097152)
+    errors = w.allocate(2097152)
+    product = w.allocate(16777217)
+    var at = 1
+    var literals = 0
+    var structured = 0
+    for row in 0..<ROWS:
+        let key = s.intern(json.string(doc, at))
+        let obj = at + 1
+        let source = json.field(doc, obj, "src")
+        let dir = paths.join(t.root(), t.numeric(row))
+        files.close(paths.directories(dir, true))
+        var src = key
+        if source >= 0:
+            let n = json.decode(doc, source, input, 0)
+            t.require(n > 0, "cannot decode literal")
+            src = paths.join(dir, module_path(n))
+            paths.install(src, -1, w.view(input, 0, n))
+            literals += 1
+        else:
+            t.require(paths.kind(src) != 0, "missing repository fixture")
+        invoke(row, src, dir, key, 0)
+        if source >= 0:
+            let path = fields.required(doc, obj, "path")
+            if t.occurrences(path, "cli/internal/cmd/check_diagnostics_") == 1:
+                structured += diagnostic_pair(src, dir, table[row * 2])
+        invoke(row, src, dir, key, 1)
+        at = json.token(doc, obj).next
+    t.require(at == doc.count && literals == 5234 && accepted + refused == ROWS * 2,
+        "incomplete replay")
+    t.require(structured == 183, "incomplete structured diagnostic replay")
+    t.log("structured pairs", structured)
+    t.log("accepted", accepted)
+    t.log("rejected", refused)
+    t.log("failures", failures)
+    t.require(failures == 0, "native replay failed")
+    print("PASS 6135 bare and clean check pairs, 183 additional JSON pairs\n")
+    print("PASS 6135 checks and 6135 builds against reviewed outcomes\n")
+    return 0

@@ -558,6 +558,10 @@ uses io:
     return error_status(1, text, detail)
 
 // Usage errors and compiler rejections have distinct CLI exit codes.
+pub func unsupported_target(value: wire.View) -> Int
+uses io:
+    return error_status(2, "unsupported target: ", diagnostic.option_value(value, true))
+
 pub func usage_error(text: borrow String) -> Int
 uses io:
     return error_status(2, text, wire.text_view(""))
@@ -1879,7 +1883,8 @@ uses io:
             else if argument(index, "auto"):
                 runtime_profile = 0
             else:
-                return usage_error("expected --runtime auto, builtin or selfhost")
+                let value = diagnostic.option_value(argument_view(index), false)
+                return error_status(2, "unsupported --runtime ", value)
             index = next_arg(index)
             continue
         if argument(index, "--no-pie"):
@@ -2022,11 +2027,13 @@ uses io:
             if target == 0:
                 if command == 6:
                     return fail("unsupported target")
-                return usage_error("unsupported target")
+                return unsupported_target(argument_view(index))
 
         else:
             if listing() && files > 0:
                 return usage_error("interface requires exactly one input path")
+            if files > 0 && command == 1 && arguments[index] != 45:
+                return usage_error("build accepts at most one input path")
             if arguments[index] == 45 || files > 0 && !testing():
                 return usage_error("unsupported option or multiple inputs")
             if testing():

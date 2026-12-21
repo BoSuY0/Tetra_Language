@@ -24,16 +24,23 @@ uses io:
 
 pub func fork() -> Int
 uses io:
+    let child = try_fork()
+    if child < 0:
+        return host.fail("cannot start service worker")
+    return child
+
+pub func try_fork() -> Int
+uses io:
     let parent = linux.syscall0(39u64)
     let child = linux.syscall0(57u64)
-    if child < 0i64:
-        return host.fail("cannot start service worker")
     if child == 0i64:
         // PR_SET_PDEATHSIG, then close the fork/prctl race.
         if linux.syscall5(157u64, 1u64, 9u64, 0u64, 0u64, 0u64) != 0i64:
             return host.fail("cannot bind service lifetime")
         if linux.syscall0(110u64) != parent:
-            return host.fail("supervisor already exited")
+            // The supervisor already returned its result. Match the
+            // death signal path: never append to its diagnostic stream.
+            linux.syscall1(231u64, 1u64)
     return child as Int
 
 pub func wait(pid: Int, block: Bool) -> Int

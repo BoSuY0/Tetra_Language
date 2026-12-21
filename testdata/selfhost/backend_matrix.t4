@@ -1,0 +1,127 @@
+// Run the frozen series once. Keep preparation and contention outside the clock.
+module backend_matrix
+
+import backend_tool as t
+import driver.spelling as str
+import driver.paths as paths
+import lib.core.process as proc
+import lib.core.wire as wire
+import lib.sys.linux as linux
+import runtime.clock as clock
+import runtime.files as files
+import runtime.process as process
+import runtime.stream as stream
+
+var mode: Int
+var loaded: Bool
+var mask: [16]u64
+
+func start(dir: Int, load: Bool, name: Int) -> Int
+uses io, link:
+    let child = process.fork()
+    if child != 0:
+        return child
+    var exe = t.parameter(3)
+    var label = "trial.log"
+    if load:
+        label = "pressure.log"
+        exe = t.parameter(4)
+        mask[0] = 1u64
+        unsafe:
+            let rc = linux.syscall3(203u64, 0u64, 128u64, mask.ptr as u64)
+            t.require(rc == 0i64, "cannot pin load")
+    let fd = files.open(-100, str.text(paths.child(dir, label)), 193)
+    t.require(fd > 2, "cannot create log")
+    process.redirect(fd, 1)
+    process.redirect(fd, 2)
+    files.close(fd)
+    var cmd = t.command(exe)
+    t.require(proc.env_view(cmd, "TMPDIR", str.text(dir)) == 0, "cannot set TMPDIR")
+    t.path(cmd, t.cc())
+    t.path(cmd, dir)
+    if !load:
+        t.path(cmd, t.parameter(2))
+        if str.is(mode, "focused"):
+            t.path(cmd, t.cc())
+        else:
+            t.path(cmd, t.repo())
+            var argument = mode
+            if loaded && !str.is(mode, "rpc") && !str.is(mode, "order") &&
+               !files.ends(str.text(mode), "phases"):
+                argument = str.join(mode, "-load", 0)
+            t.path(cmd, argument)
+            t.path(cmd, name)
+    var worker = proc.spawn(cmd, 0)
+    proc.close_command(cmd)
+    t.require(worker.status == 0, "spawn failed")
+    let result = proc.wait(worker)
+    t.require(result.status == 0 && result.code == 0 && result.signal == 0, "trial failed")
+    linux.syscall1(231u64, 0u64)
+    return 0
+
+func measure(label: borrow String) -> Int
+uses io, link:
+    let name = str.literal(label)
+    var prefix = "idle-"
+    if loaded:
+        prefix = "load-"
+    let dir = paths.join(t.root(), str.join(str.literal(prefix), "", name))
+    files.close(paths.directories(dir, true))
+    stream.write(1, str.text(str.join(dir, "\n", 0)))
+    var pid = 0
+    if loaded:
+        pid = start(dir, true, name)
+        let deadline = clock.now() + 10000000000i64
+        let marker = paths.child(dir, "pressure/ready")
+        while paths.kind(marker) != 8:
+            t.require(clock.now() < deadline && process.wait(pid, false) < 0, "missing load")
+            linux.syscall3(7u64, 0u64, 0u64, 5u64)
+        t.require(str.is(paths.read(marker), "1"), "invalid load marker")
+    let result = process.wait(start(dir, false, name), true)
+    if loaded:
+        paths.install(paths.child(dir, "pressure/stop"), -1, wire.text_view("1"))
+        t.require(process.wait(pid, true) == 0, "load expired")
+    return t.require(result == 0, "failed trial; keep the log")
+
+func main() -> Int
+uses io, link:
+    t.open("matrix", 6)
+    defer:
+        t.close()
+    mode = str.intern(files.basename(str.text(t.parameter(5))))
+    let server = str.is(mode, "daemon") || str.is(mode, "rpc")
+    let checks = str.is(mode, "check") || str.is(mode, "null") || str.is(mode, "check-opt") ||
+        str.is(mode, "check-phases")
+    t.require(server || checks || str.is(mode, "default") || str.is(mode, "aa") ||
+        str.is(mode, "phases") || str.is(mode, "order") || str.is(mode, "focused"),
+        "expected a trial mode")
+    for batch in 0..<2:
+        loaded = batch == 1
+        if str.is(mode, "focused"):
+            measure("workspace")
+            continue
+        if str.is(mode, "order"):
+            measure("small")
+            measure("suspend")
+            continue
+        if checks:
+            measure("small")
+            measure("large")
+            continue
+        if !server:
+            measure("client")
+        measure("api")
+        if !server:
+            measure("small")
+            measure("medium")
+            measure("large")
+            measure("body")
+        measure("handler")
+        measure("branch512")
+        if !server:
+            measure("branch1536")
+            measure("branch4096")
+        measure("suspend")
+        measure("layout")
+        measure("fanout")
+    return 0

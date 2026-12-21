@@ -132,8 +132,11 @@ uses io:
         return 2
     if flags.size() != 0:
         return output.invalid("smoke does not accept positional arguments")
-    target = targets.parse(str.text(flags.option("target", "linux-x64")))
-    if target == 0 || targets.bare(target):
+    let value = str.text(flags.option("target", "linux-x64"))
+    target = targets.parse(value)
+    if target == 0:
+        return host.unsupported_target(value)
+    if targets.bare(target):
         return output.invalid("smoke requires a hosted target")
     var format = output.TEXT
     if flags.has("format"):

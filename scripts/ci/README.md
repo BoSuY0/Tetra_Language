@@ -2,6 +2,10 @@
 
 CI-facing entrypoints live here.
 
+For Linux x64 without Go, Node or Python, run the
+[native gate](../../testdata/selfhost/NATIVE_CI.md) with a bundled self-hosted compiler.
+It reports its own result. It does not change the legacy gate below.
+
 Pushes and pull requests run the Linux bootstrap, native smoke suite, a copied
 CLI outside the checkout, and frontend and CLI tests. The two slow Surface
 fixtures run in the full CLI suite at night. The nightly workflow also runs the

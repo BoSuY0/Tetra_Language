@@ -6,7 +6,6 @@ import driver.content as content
 import driver.paths as paths
 import driver.spelling as str
 import lib.core.wire as wire
-import lib.sys.linux as linux
 import link.image as bin
 import runtime.files as files
 import runtime.stream as stream
@@ -18,8 +17,6 @@ var cross: Bool
 var heap: Bool
 var profile: Bool
 var compared: Int
-var attributes: [18]u64
-var padding: [1]u8
 var names: [20000]Int
 
 func interner() -> Int
@@ -30,41 +27,6 @@ uses io:
     for i in 0..<20000:
         let j = 19999 - i
         t.require(names[j] == t.numeric(100000 + j), "string id changed on table growth")
-    return 0
-
-// Change only ELF identification padding. Preserve the inode, file length
-// and nanosecond timestamps so only a content check can see the replacement.
-func replace_image() -> Int
-uses io:
-    let fd = files.open(-100, str.text(compiler), 2)
-    t.require(fd >= 0, "cannot reopen private compiler")
-    defer:
-        files.close(fd)
-    unsafe:
-        let stat = attributes.ptr as *mut u64
-        let data = padding.ptr as *mut u8
-        t.require(linux.syscall2(5u64, fd as u64, stat as u64) == 0i64, "cannot stat compiler")
-        t.require(linux.syscall4(17u64, fd as u64, data as u64, 1u64, 9u64) == 1i64, "read ELF")
-        padding[0] = (padding[0] as Int ^ 1) as u8
-        t.require(linux.syscall4(18u64, fd as u64, data as u64, 1u64, 9u64) == 1i64, "write ELF")
-        let times = stat.offset(9isize)
-        t.require(linux.syscall4(280u64, fd as u64, 0u64, times as u64, 0u64) == 0i64,
-            "cannot restore compiler timestamps")
-    return 0
-
-func swap(source: Int) -> Int
-uses io:
-    let input = files.source(str.text(source))
-    let out = files.open_mode(-100, str.text(compiler), 577, 448)
-    t.require(input >= 0 && out >= 0, "cannot create private compiler")
-    defer:
-        files.close(input)
-        files.close(out)
-    while true:
-        let n = linux.syscall4(40u64, out as u64, input as u64, 0u64, 1048576u64)
-        if n == 0i64:
-            break
-        t.require(n > 0i64, "cannot copy compiler")
     return 0
 
 func build(cached: Bool, status: Int) -> Int
@@ -203,13 +165,13 @@ uses io, link:
     let initial = str.capture(0)
     let edit = t.replace(initial, "return 30", str.literal("return 31"))
     t.write("lib0.t4", initial)
-    swap(t.parameter(2))
+    t.copy_compiler(t.parameter(2))
     pair(30, "")
-    swap(t.cc())
+    t.copy_compiler(t.cc())
     candidate = true
     pair(30, "miss=context")
     pair(30, "path=unchanged")
-    replace_image()
+    t.replace_image()
     pair(30, "miss=context")
     pair(30, "path=unchanged declarations=reused")
     t.write("lib0.t4", edit)

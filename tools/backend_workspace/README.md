@@ -38,12 +38,14 @@ path to a private bundled compiler and a fresh private work directory:
 
 Eligible Linux x64 file builds now use `.tetra-incremental/` in the trusted
 working directory by default. Use `--no-incremental` for a clean build or check.
-Checks remain opt-in. Use `--incremental-auto` to select the project cache
+Single-file checks on this target also cache by default. The input-report mode,
+multi-input checks and unsupported targets do not opt in. The editor still uses
+its own directory. Use `--incremental-auto` to select the project cache
 explicitly. `--incremental DIR` selects a separate, trusted private directory.
 The default excludes debug and report builds, cross targets, bundled toolchains
 and projects with unsupported inputs. Use a clean build for untrusted sources.
 Do not share the cache or accept one from another checkout.
-The owner-only directory holds 16 slots. An entry maps to one slot. A collision
+The owner-only directory holds eight build slots and eight check slots. A collision
 replaces that slot after the normal identity checks. Each slot holds one generation
 and a statistics file, each at most 16 MiB. At most 16 pending files of the same
 size can exist. There is no directory sweep. The explicit directory option keeps
@@ -87,7 +89,10 @@ validated unit and link data and 16 MiB of source, token and import data. A spar
 pair stages the next generation. Successful workers replace the previous slot of
 that kind. Failed workers cannot promote partial state. Oversize documents are
 scanned normally. An exact source match permits restoring a parsed token stream;
-names are interned again. Import hints must match the current path. The ordinary
+the first occurrence of each name is interned against the new graph. A repeated
+identifier can refer back to that occurrence in the same exact document. The
+`repeated_names` counter records those references. A different document always
+rebuilds its own identifiers. Import hints must match the current path. The ordinary
 transitive interface and body rules still apply to semantic, IR and code reuse.
 `storage=daemon` identifies the generation source, including an empty slot.
 `sources_reused` and `imports_reused` count restored documents and import paths.
@@ -104,7 +109,7 @@ validates locks and scans the selected sources. It stores validated scalar bodie
 typed IR by module in a checksummed `.units` generation per entry and command.
 Standalone clients hash the running compiler on every incremental invocation.
 The daemon hashes its running image once and checks each client's live image. On eligible
-builds a supervised worker overlaps this read with parsing. For large mapped files,
+builds and checks a supervised worker overlaps this read with parsing. For large mapped files,
 the worker takes successive chunks from the start. Once the parser finishes, it
 can take remaining chunks from the end. The two processes use a shared Linux
 event counter. They must account for all 32 chunks before hashing the image length
@@ -196,7 +201,9 @@ separate publication costs. `publish` includes `lock` within `cache_write`.
 `main_queue` and `worker_queue` use Linux scheduler accounting for runnable delay.
 `tokens` and `discover` measure module tokenization and runtime dependency scanning.
 For a server request, `admission` runs through descriptor transfer. `service_wait`
-includes compilation and the final reply. `cache_kib` counts resident shared pages.
+includes compilation and the final reply. The server records request validation
+(`server_admit`), fork to worker entry (`server_fork`), then stream receipt and peer
+revalidation (`server_streams`). `cache_kib` counts resident shared pages.
 `worker_peak_kib` reports peak worker RSS and may overlap those pages.
 Do not add overlapping times.
 
@@ -351,6 +358,30 @@ with standalone caching. Append `-load` to the mode under the bounded worker
 above. The suffix selects the order seed; it does not start the worker.
 Use `order`, `phases` and `rpc` for separate instrumented probes of the control,
 standalone and daemon paths. `smoke-bare` and `smoke-opt` do not produce scores.
+
+For checks, use `small` and `large`. Use `null` for two uncached copies and
+`check` for bare checks versus `--no-incremental`. `check-opt` uses an explicit
+cache instead. `smoke-check` and `check-phases` are separate non-scoring probes.
+The driver compares stdout and diagnostics and requires edited module counters.
+A missing generation or a clean fallback cannot produce a passing pair.
+
+Compile `backend_matrix.t4` with the same roots as the SSD driver. To run both
+conditions use a new private directory and absolute tool paths:
+
+```sh
+taskset -c 0,2,4,6,8,10,12,14 env -i PATH='' TMPDIR="$work/tmp" \
+    "$work/matrix" "$cc" "$work/parent" "$cc" "$work/ssd" "$work/contention" check
+```
+
+The matrix runs idle first. It starts the bounded worker on CPU 0 for each loaded
+case, waits for readiness and requires a successful stop after the driver exits.
+Inspect each trial log for the raw rows, proof, confidence bounds and decisions.
+A completed run is not necessarily a performance pass.
+
+The separate workspace check and focused-test run uses `focused` instead of `check`.
+Pass the workspace checker instead of the second compiler, and `backend_check_pairs`
+instead of the SSD driver. This runs the 20 real edit pairs with independent proof
+directories. It does not replace the standalone 200-pair comparisons.
 
 Collect 200 pairs per input state. Each block of four pairs balances the order
 using two random permutations and their reversals. Each case logs the seed.

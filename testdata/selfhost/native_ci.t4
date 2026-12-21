@@ -1,0 +1,145 @@
+// Linux x64 validation. No shell, interpreter, compiler search or test cache.
+// Each required suite is compiled in a new directory, run and checked for
+// completion. A tool returning zero without its assertions cannot pass.
+module native_ci
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.spelling as s
+import lib.core.process as proc
+import lib.core.process.capture as capture
+import lib.core.wire as wire
+import runtime.children as children
+import runtime.files as files
+import runtime.stream as stream
+
+var count: Int
+var passed: Int
+var alternate: Int
+var checker: Int
+var generator: Int
+var compose: Int
+
+func build(source: Int, dest: Int, tls: Bool) -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "-O2")
+    t.arg(cmd, "-I")
+    t.arg(cmd, ".")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "tetra-compiler")
+    t.arg(cmd, "-I")
+    t.arg(cmd, "testdata/selfhost")
+    if tls:
+        t.arg(cmd, "-l")
+        t.arg(cmd, "ssl")
+        t.arg(cmd, "-l")
+        t.arg(cmd, "crypto")
+    t.arg(cmd, "-o")
+    t.path(cmd, dest)
+    t.path(cmd, source)
+    t.run(cmd, 0)
+    t.require(paths.kind(dest) == 8 && content.file(dest).bytes > 0i64, "missing suite executable")
+    return dest
+
+func suite(name: borrow String, evidence: borrow String, tls: Bool, a: Int, b: Int) -> Int
+uses io, link:
+    let label = s.literal(name)
+    let src = s.join(s.literal("testdata/selfhost/"), "", s.join(label, ".t4", 0))
+    let exe = t.path_in(name)
+    let tmp = paths.join(t.root(), s.join(label, "-work", 0))
+    files.close(paths.directories(tmp, true))
+    stream.write(1, s.text(s.join(s.literal("RUN "), "", s.join(label, "\n", 0))))
+    build(src, exe, tls)
+    var cmd = t.command(exe)
+    defer:
+        proc.close_command(cmd)
+    if !s.is(label, "backend_blocks"):
+        // The workspace checker accepts only a bundled compiler outside
+        // the repository or a compiler next to its declared library root.
+        if s.is(label, "backend_workspace") || s.is(label, "backend_packages"):
+            t.path(cmd, t.path_in("compiler"))
+        else:
+            t.path(cmd, t.cc())
+        t.path(cmd, tmp)
+    if a != 0:
+        t.path(cmd, a)
+    if b != 0:
+        t.path(cmd, b)
+    var out = wire.allocate(4194304)
+    var err = wire.allocate(4194304)
+    defer:
+        wire.close(out)
+        wire.close(err)
+    t.require(children.begin(), "missing child supervisor")
+    let started = capture.output_group(cmd, out, err, 1800000)
+    let reaped = children.finish()
+    let data = wire.view(out, 0, started.stdout_len)
+    stream.write(1, data)
+    stream.write(2, wire.view(err, 0, started.stderr_len))
+    count += 1
+    if !reaped || started.status != 0 || started.exit.status != 0 || started.exit.code != 0 ||
+       started.exit.signal != 0 || t.occurrences(s.intern(data), evidence) != 1:
+        stream.write(2, s.text(s.join(s.literal("FAIL "), "", s.join(label, "\n", 0))))
+        return 1
+    passed += 1
+    return 0
+
+func source_tests() -> Int
+uses io, link:
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "test")
+    t.arg(cmd, "--require-tests")
+    t.arg(cmd, "lib")
+    t.arg(cmd, "examples")
+    t.arg(cmd, "packages")
+    let result = t.run(cmd, 0)
+    stream.write(1, s.text(result))
+    t.require(t.occurrences(result, "PASS ") >= 48 && t.occurrences(result, "FAIL ") == 0 &&
+        t.occurrences(result, "Tetra tests: ") == 1, "missing source tests")
+    return 0
+
+func main() -> Int
+uses io, link:
+    t.open("native", 2)
+    defer:
+        t.close()
+    source_tests()
+    t.copy_compiler(t.cc())
+    t.require(content.file(t.cc()).hash == content.file(t.path_in("compiler")).hash,
+        "compiler changed on copy")
+    let assets = build(s.literal("tools/native_assets/main.t4"), t.path_in("assets"), false)
+    suite("native_smoke", "PASS copied CLI", false, assets, 0)
+    suite("native_rebuild", "PASS verified seed", false, 0, 0)
+    alternate = build(s.literal("tetra-compiler"), t.path_in("replacement"), false)
+    checker = build(s.literal("tools/backend_workspace/check.t4"), t.path_in("check"), false)
+    generator = build(s.literal("tools/backend_adapters/main.t4"), t.path_in("generate"), false)
+    compose = build(s.literal("tools/backend_workspace/compose.t4"), t.path_in("compose"), false)
+    suite("native_contracts", "PASS all 140 target rows", false, 0, 0)
+    suite("native_reports", "PASS release source and artifact hashes", false, 0, 0)
+    suite("native_fixtures", "PASS source and Capsule check", false, 0, 0)
+    suite("native_products", "PASS negative length, assets", false, 0, 0)
+    suite("native_examples", "PASS four task examples", false, 0, 0)
+    suite("native_sources", "PASS one and two linked", false, 0, 0)
+    suite("backend_blocks", "PASS paired identity", false, 0, 0)
+    suite("backend_incremental", "PASS declaration moves", false, 0, 0)
+    suite("backend_default_cache", "PASS private project cache", false, 0, 0)
+    suite("backend_project_cache", "PASS private project cache", false, 0, 0)
+    suite("backend_check_cache", "PASS isolated check cache", false, 0, 0)
+    suite("backend_output", "PASS durable output", false, 0, 0)
+    suite("backend_relink", "PASS replacement", false, alternate, 0)
+    suite("backend_session", "PASS restart", false, alternate, 0)
+    suite("backend_workspace", "PASS 20 clean edit comparisons", false, checker, generator)
+    suite("backend_packages", "PASS two offline locks", false, checker, 0)
+    suite("backend_editor", "PASS 3 files", true, 0, 0)
+    suite("backend_mesh", "PASS mutual TLS renewal", true, compose, 0)
+    suite("backend_controls", "PASS matched allocation profiles", true, 0, 0)
+    suite("native_corpus", "PASS 6135 checks and 6135 builds", false, 0, 0)
+    t.log("required suites", count)
+    t.log("completed suites", passed)
+    t.require(count == 22 && passed == count, "incomplete or failed native CI")
+    print("PASS native Linux x64 CI\n")
+    return 0

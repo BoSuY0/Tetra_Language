@@ -14,6 +14,7 @@ var row: Int
 var begin: Int
 var indent: Int
 var values: [64]Int
+var quotes: [64]Bool
 var count: Int
 
 pub func start(source: Int) -> Int:
@@ -36,6 +37,9 @@ pub func margin() -> Int:
 
 pub func size() -> Int:
     return count
+
+pub func is_quoted(i: Int) -> Bool:
+    return i >= 0 && i < count && quotes[i]
 
 pub func get(i: Int) -> Int:
     if i < 0 || i >= count:
@@ -120,6 +124,7 @@ uses io:
                 fail("too many metadata fields")
             if count == 0:
                 indent = i
+            quotes[count] = c == 34
             if c == 34:
                 i = quoted(s, i)
                 if i < s.len && !space(wire.view_byte(s, i)):

@@ -1,0 +1,39 @@
+module backend_tool
+
+var attributes: [18]u64
+var padding: [1]u8
+
+// Change only ELF identification padding. Preserve the inode, file length
+// and nanosecond timestamps so only a content check can see the replacement.
+pub func replace_image() -> Int
+uses io:
+    let fd = files.open(-100, str.text(path_in("compiler")), 2)
+    require(fd >= 0, "cannot reopen private compiler")
+    defer:
+        files.close(fd)
+    unsafe:
+        let stat = attributes.ptr as *mut u64
+        let data = padding.ptr as *mut u8
+        require(linux.syscall2(5u64, fd as u64, stat as u64) == 0i64, "cannot stat compiler")
+        require(linux.syscall4(17u64, fd as u64, data as u64, 1u64, 9u64) == 1i64, "read ELF")
+        padding[0] = (padding[0] as Int ^ 1) as u8
+        require(linux.syscall4(18u64, fd as u64, data as u64, 1u64, 9u64) == 1i64, "write ELF")
+        let times = stat.offset(9isize)
+        require(linux.syscall4(280u64, fd as u64, 0u64, times as u64, 0u64) == 0i64,
+            "cannot restore compiler timestamps")
+    return 0
+
+pub func copy_compiler(source: Int) -> Int
+uses io:
+    let input = files.source(str.text(source))
+    let out = files.open_mode(-100, str.text(path_in("compiler")), 577, 448)
+    require(input >= 0 && out >= 0, "cannot create private compiler")
+    defer:
+        files.close(input)
+        files.close(out)
+    while true:
+        let n = linux.syscall4(40u64, out as u64, input as u64, 0u64, 1048576u64)
+        if n == 0i64:
+            break
+        require(n > 0i64, "cannot copy compiler")
+    return 0

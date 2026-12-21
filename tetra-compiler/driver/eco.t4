@@ -19,6 +19,7 @@ import driver.toon_reader as reader
 import driver.trust as trust
 import driver.vault as vault
 import link.image as bin
+import runtime.files as files
 import runtime.host as host
 import runtime.targets as targets
 
@@ -43,7 +44,16 @@ uses io:
 func load(automatic: Bool) -> Int
 uses io:
     let first = cap.load(input(flags.at(0)))
-    if automatic && flags.size() <= 1:
+    // Legacy v1 dependencies without locators name members of the
+    // manifest list. Preserve discovery for explicit paths and git URLs.
+    var discover = automatic && flags.size() <= 1
+    if discover && files.ends(str.text(cap.file(first)), ".capsule"):
+        var dep = cap.first(first, cap.DEP)
+        while dep != 0:
+            if cap.get(dep, 2) == 0:
+                discover = false
+            dep = cap.next(dep)
+    if discover:
         graph.require(first)
     else:
         graph.register(first)

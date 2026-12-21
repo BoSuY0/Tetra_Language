@@ -1,0 +1,168 @@
+// Exercise relocated examples and emitted products. Only temporary copies
+// are writable. The native formatter verifies tokens before replacement.
+module native_sources
+
+import backend_tool as t
+import driver.content as content
+import driver.paths as paths
+import driver.sources as sources
+import driver.spelling as s
+import lib.core.wire as w
+import runtime.files as files
+import runtime.stream as stream
+
+func need(body: Int, text: borrow String) -> Int
+uses io:
+    return t.require(t.occurrences(body, text) > 0, text)
+
+func grammar() -> Int
+uses io:
+    let path = "examples/cli/flow/flow_grammar_surface_smoke.tetra"
+    let body = paths.read(s.literal(path))
+    need(body, "module examples.cli.flow.flow_grammar_surface_smoke")
+    need(body, "state CounterState:")
+    need(body, "view CounterView(state: CounterState):")
+    need(body, "func id<T>(x: T) -> T:")
+    need(body, "borrow Int")
+    need(body, "inout Int")
+    need(body, "consume Int")
+    need(body, "let f: ptr = fn(x: Int) -> Int:")
+    need(body, "let value: Int = try read(flag)")
+    need(body, "let value: Int = await async_answer()")
+    return need(body, "test \"grammar surface\":")
+
+func formatted(input: Int) -> Int
+uses io, link:
+    let copy = t.path_in("format.t4")
+    t.write("format.t4", paths.read(input))
+    var once = t.command(t.cc())
+    t.arg(once, "fmt")
+    t.arg(once, "--write")
+    t.path(once, copy)
+    t.run(once, 0)
+    var twice = t.command(t.cc())
+    t.arg(twice, "fmt")
+    t.path(twice, copy)
+    if t.run(twice, 0) != paths.read(copy):
+        stream.write(2, s.text(input))
+        return t.require(false, ": formatter changed its own output")
+    return 0
+
+func formatting() -> Int
+uses io, link:
+    sources.add(w.text_view("examples"))
+    sources.add(w.text_view("lib"))
+    sources.add(w.text_view("runtime/selfhost"))
+    let n = sources.finish()
+    var count = 0
+    for i in 0..<n:
+        if files.ends(sources.path(i), ".tetra"):
+            formatted(s.intern(sources.path(i)))
+            count += 1
+    t.log("formatted examples, library and runtime", count)
+    t.require(count >= 900, "incomplete format corpus")
+    return formatted(s.literal("examples/apps/ai_control/main.t4"))
+
+func surface(path: borrow String, reject: Bool) -> Int
+uses io, link:
+    let src = paths.child(s.literal("examples/apps/surface"), path)
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "check")
+    t.arg(cmd, "--no-incremental")
+    if !reject:
+        t.arg(cmd, "--check-inputs")
+    t.path(cmd, src)
+    if reject:
+        t.run(cmd, 1)
+        return need(t.err(), "theme_dark")
+    return t.run(cmd, 0)
+
+func migration() -> Int
+uses io, link:
+    surface("migration/surface_migration_ui_web_smoke.tetra", false)
+    surface("migration/surface_migration_ui_native_shell_smoke.tetra", false)
+    surface("migration/surface_migration_dogfood_web_ui.tetra", false)
+    surface("migration/surface_migration_tetra_control_center.tetra", true)
+    let text = surface("release/surface_release_text_input.tetra", false)
+    need(text, "surface/surface.tetra")
+    need(text, "surface/draw.tetra")
+    need(text, "surface/text.tetra")
+    let counter = surface("runtime/surface_component_counter.tetra", false)
+    need(counter, "surface/component.tetra")
+    var cmd = t.command(t.cc())
+    t.arg(cmd, "build")
+    t.arg(cmd, "--no-incremental")
+    t.arg(cmd, "-o")
+    t.path(cmd, t.path_in("release"))
+    t.arg(cmd, "examples/apps/surface/release/surface_release_text_input.tetra")
+    t.run(cmd, 0)
+    return t.require(content.file(t.path_in("release")).bytes > 0i64, "missing release image")
+
+func product(name: borrow String, value: Int) -> Int
+uses io, link:
+    let module0 = s.literal(name)
+    let src = s.join(module0, ".t4", 0)
+    let start = s.join(s.literal("module "), "", module0)
+    let body = s.join(start, "\npub func get() -> Int:\n    return ", t.numeric(value))
+    paths.install(src, -1, s.text(s.join(body, "\n", 0)))
+    for i in 0..<2:
+        var cmd = t.command(t.cc())
+        var dest = s.join(module0, ".tobj", 0)
+        if i == 0:
+            t.arg(cmd, "build")
+            t.arg(cmd, "--emit=library")
+        else:
+            t.arg(cmd, "interface")
+            dest = paths.child(t.path_in("app"), name)
+            dest = s.join(dest, ".t4i", 0)
+        t.arg(cmd, "-o")
+        t.path(cmd, dest)
+        t.path(cmd, src)
+        t.run(cmd, 0)
+        t.require(content.file(dest).bytes > 0i64, "missing library or interface")
+    return 0
+
+func link_pair() -> Int
+uses io, link:
+    t.enter(t.root())
+    files.close(paths.directories(t.path_in("app"), true))
+    product("one", 17)
+    product("two", 25)
+    for i in 0..<2:
+        let one = s.literal("module main\nimport one as a\n")
+        var body = s.join(one, "func main() -> Int:\n    return a.get()\n", 0)
+        if i == 1:
+            let both = s.join(one, "import two as b\n", 0)
+            body = s.join(both, "func main() -> Int:\n    return a.get() + b.get()\n", 0)
+        t.write("app/main.t4", body)
+        var cmd = t.command(t.cc())
+        t.arg(cmd, "build")
+        t.arg(cmd, "--no-incremental")
+        t.arg(cmd, "-I")
+        t.arg(cmd, "app")
+        t.arg(cmd, "--link-object")
+        t.arg(cmd, "one.tobj")
+        if i == 1:
+            t.arg(cmd, "--link-object")
+            t.arg(cmd, "two.tobj")
+        t.arg(cmd, "-o")
+        t.arg(cmd, "linked")
+        t.arg(cmd, "app/main.t4")
+        t.run(cmd, 0)
+        var run = t.command(t.path_in("linked"))
+        t.require(t.run(run, 17 + 25 * i) == 0 && t.err() == 0, "library result")
+    return 0
+
+func main() -> Int
+uses io, link:
+    t.open("sources", 2)
+    defer:
+        t.close()
+    grammar()
+    migration()
+    print("PASS Surface modules, migration checks and text input build\n")
+    formatting()
+    print("PASS Flow syntax and format round trips\n")
+    link_pair()
+    print("PASS one and two linked library objects\n")
+    return 0

@@ -11,6 +11,7 @@ pub const LIMIT: Int = 2097144
 
 var records: ptr
 var wide: ptr
+var local_names: [8192]Int
 
 pub func prepare() -> Int
 uses io:
@@ -93,25 +94,48 @@ pub func retain(first: Int, count: Int, offset: Int) -> Int:
             let position0 = __method.read(src.offset(2isize))
             if kind0 >> 16 & 65535 == 65535 || position0 < 0:
                 return 0
-            let dst = target.offset((j * 3) as isize)
+            // An identity from a different worker is meaningless. Store
+            // only a backward distance to an equal word in THIS document.
+            // A table collision merely costs an extra lookup on restore.
+            var distance = 0
+            if kind0 & 65535 == 1:
+                let key = __method.read(src.offset(3isize))
+                let prev = local_names[key & 8191]
+                if key > 0 && prev >= first && prev < first + j && name(prev) == key:
+                    distance = first + j - prev
+                else:
+                    local_names[key & 8191] = first + j
+            let dst = target.offset((j * 4) as isize)
             dst.write(src.read() - offset)
             dst.offset(1isize).write(kind0)
             dst.offset(2isize).write(position0)
+            dst.offset(3isize).write(distance)
     return resident.retain(count)
 
 pub func restore(first: Int, n: Int, offset: Int) -> Int
 uses io:
     prepare()
+    let at = resident.reserve(n)
     unsafe:
         let base = records as *mut Int
         let data = resident.prior_tape()
+        let target = resident.address(at)
         for j in 0..<n:
-            let src = data.offset((j * 3) as isize)
+            let src = data.offset((j * 4) as isize)
             let dst = base.offset(((first + j) * 4 + 1) as isize)
             dst.write(src.read() + offset)
             dst.offset(1isize).write(__method.read(src.offset(1isize)))
             dst.offset(2isize).write(__method.read(src.offset(2isize)))
-            dst.offset(3isize).write(0)
+            dst.offset(3isize).write(__method.read(src.offset(3isize)))
+            // Carry forward the already validated, relocatable tape. Do
+            // not encode it again after changing offsets and identities.
+            if at != 0:
+                let from = src as *const i64
+                let to = target.offset((j * 4) as isize) as *mut i64
+                to.write(from.read())
+                to.offset(1isize).write(__method.read(from.offset(1isize)))
+    if at != 0:
+        resident.retain(n)
     return first
 
 // Outside a uses clause, only a qualified name, interpolation, uses,

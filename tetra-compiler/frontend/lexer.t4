@@ -664,12 +664,19 @@ uses io:
     if n > 0 && n < tape.LIMIT - count:
         tape.restore(first, n, start)
         count += n
+        var rebound = 0
         for t in first..<(count + 1):
             if tape.kind(t) == 1:
-                tape.set_name(t, intern(t))
+                let distance = tape.name(t)
+                if distance > 0 && distance <= t - first:
+                    tape.set_name(t, tape.name(t - distance))
+                    rebound += 1
+                else:
+                    tape.set_name(t, intern(t))
+        resident.rebound(rebound)
     else:
         scan(start)
-    tape.retain(first, count - first + 1, start)
+        tape.retain(first, count - first + 1, start)
     return first
 
 pub func scan(start: Int) -> Int

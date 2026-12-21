@@ -22,7 +22,9 @@ var until: i64
 
 func setup() -> Bool
 uses io:
-    header = wire.allocate(72)
+    // Clients can submit the entire bounded command in one stream write.
+    // In the listener the bytes after the header hold its image identity.
+    header = wire.allocate(16384 + 8)
     work = wire.allocate(poll.WORK_BYTES)
     return header.status == 0 && work.status == 0
 
@@ -101,12 +103,15 @@ func send(fd: Int, data: wire.View) -> Bool
 uses io:
     var offset = 0
     while offset < data.len:
-        if poll.until(work, fd, poll.WRITE, until) != 0:
+        let now = poll.now_ms(work)
+        if now < 0i64 || now >= until:
             return false
         unsafe:
             let p = data.data.offset(offset as isize)
             let n = linux.syscall6(44u64, fd as u64, p as u64, (data.len - offset) as u64,
                 16448u64, 0u64, 0u64) as Int
+            if n == -4 || n == -11 && poll.until(work, fd, poll.WRITE, until) == 0:
+                continue
             if n <= 0:
                 return false
             offset += n
@@ -118,19 +123,24 @@ uses io:
         return false
     var offset = 0
     while offset < length:
-        if poll.until(work, fd, poll.READ, until) != 0:
+        let now = poll.now_ms(work)
+        if now < 0i64 || now >= until:
             return false
         unsafe:
             let p = wire.write_ptr(dst, start + offset, length - offset)
             let n = linux.syscall6(45u64, fd as u64, p as u64, (length - offset) as u64,
                 64u64, 0u64, 0u64) as Int
+            if n == -4 || n == -11 && poll.until(work, fd, poll.READ, until) == 0:
+                continue
             if n <= 0:
                 return false
             offset += n
     return true
 
-func connect(op: Int, length: Int) -> Int
+func connect(op: Int, args: wire.View) -> Int
 uses io:
+    if args.len >= 16384 || !wire.put_view(header, 8, args):
+        return -1
     let dir = trusted(false)
     if dir < 0:
         return -1
@@ -141,8 +151,8 @@ uses io:
         return -1
     until = poll.now_ms(work) + 500i64
     wire.put_u32be(header, 0, op as u32)
-    wire.put_u32be(header, 4, length as u32)
-    if !peer(client.fd) || !send(client.fd, wire.view(header, 0, 8)):
+    wire.put_u32be(header, 4, args.len as u32)
+    if !peer(client.fd) || !send(client.fd, wire.view(header, 0, args.len + 8)):
         files.close(client.fd)
         return -1
     return client.fd
@@ -238,12 +248,12 @@ uses io:
         return -1
     linux.syscall1(95u64, mask as u64)
     let args = host.command_line()
-    let fd = connect(1 + mask as Int, args.len)
+    let fd = connect(1 + mask as Int, args)
     if fd < 0:
         return -1
     defer:
         files.close(fd)
-    if !send(fd, args) || !receive(fd, header, 0, 4) ||
+    if !receive(fd, header, 0, 4) ||
        wire.u32be_at(header, 0) != 1i64 || !streams(fd, true):
         return -1
     let sent = clock.now()
@@ -282,6 +292,7 @@ uses io:
 
 func request(fd: Int) -> Int
 uses io:
+    let accepted = clock.now()
     until = poll.now_ms(work) + 500i64
     if !peer(fd) || !receive(fd, header, 0, 8):
         return 0
@@ -297,12 +308,15 @@ uses io:
     if kind == 0 || !reply(fd, 1):
         return 0
     resident.select_slot(kind)
+    let launch = clock.now()
     let pid = process.fork()
     if pid == 0:
+        let started = clock.now()
         if !streams(fd, false) || !peer(fd):
             linux.syscall1(231u64, 1u64)
         linux.syscall1(95u64, (op - 1i64) as u64)
         host.resident(wire.view(header, 8, 64))
+        resident.startup(launch - accepted, started - launch, clock.now() - started)
         resident.enter(fd)
         return -2
     let status = process.wait(pid, true)
@@ -333,7 +347,7 @@ uses io:
     if !setup():
         return host.fail("cannot allocate session buffers")
     if stop:
-        let fd = connect(0, 0)
+        let fd = connect(0, wire.text_view(""))
         if fd < 0:
             return host.fail("no matching compiler session")
         defer:

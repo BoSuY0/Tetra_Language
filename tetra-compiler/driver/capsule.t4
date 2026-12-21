@@ -102,6 +102,9 @@ uses io:
         if order == 0:
             if kind == SOURCE:
                 return i
+            if kind == DEP:
+                let item = str.join(a, " ", b)
+                return host.failure("duplicate dependency ", str.text(item))
             return line.fail("duplicate Capsule value")
         if order > 0:
             break
@@ -135,7 +138,7 @@ func platform(id: Int) -> Int
 uses io:
     let target = targets.parse(str.text(id))
     if target == 0:
-        return line.fail("unsupported target in Capsule")
+        return host.failure("unsupported target ", str.text(id))
     return str.literal(targets.name(target))
 
 func artifact(doc: Int, a: Int, b: Int, c: Int) -> Int
@@ -295,6 +298,9 @@ uses io:
             section = 0
         else if kind != 0:
             section = 0
+            if schema && kind == ID && files.ends(str.text(path), ".capsule") &&
+               !line.is_quoted(1):
+                return line.fail("expected quoted string for Capsule ID")
             item(count, kind, 1)
         else if section != 0:
             item(count, section, 0)
